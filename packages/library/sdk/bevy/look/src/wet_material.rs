@@ -297,7 +297,7 @@ fn record_at(i: u32) -> vec4<f32> {
 
 fn fixture_state(tag: u32, uv: vec2<f32>) -> f32 {
     @if(ASHFOX_INSTANCE_FACTORS) {
-        let code = u32(round(uv.y)) >> 16u;
+        let code = (u32(round(uv.y)) >> 14u) & 3u;
         return select(f32(code), -1.0, code == 2u);
     } @else {
     let emitter = uv.x;
@@ -401,9 +401,17 @@ fn fragment(
 ) -> FragmentOutput {
     var in = vertex_output;{BEFORE_SAMPLE}
     var here = wet;
+    var sky = 1.;
+    var covered_fixture = false;
+    @if(ASHFOX_TRIM && VERTEX_UVS_B) {
+        sky = in.uv_b.y;
+    }
     @if(ASHFOX_VOXEL_PAGES) {
-        let visibility = voxel_visibility(get_tag(in.instance_index), in.color.rgb, u32(round(in.uv_b.y)));
+        let fixture_layer = u32(in.color.a * 255.0 + 0.5) >= layers.glow_from;
+        let visibility = voxel_visibility(get_tag(in.instance_index), in.color.rgb, u32(round(in.uv_b.y)), fixture_layer);
         in.color = vec4<f32>(vec3<f32>(visibility.x), in.color.a);
+        sky = visibility.z;
+        covered_fixture = visibility.w > 0.;
         here.surface_wetness *= visibility.y;
         here.puddle_coverage *= visibility.y;
         here.rain_intensity *= visibility.y;
@@ -418,8 +426,8 @@ fn fragment(
         state = fixture_state(tag, in.uv_b);
     }
     @if(ASHFOX_INSTANCE_FACTORS) {
-        let high = u32(round(in.uv_b.y)) & 65535u;
-        let source = u32(round(in.uv_b.x)) + (high << 16u);
+        let high = u32(round(in.uv_b.y)) & 16383u;
+        let source = (u32(round(in.uv_b.x)) & 4095u) + (high << 12u);
         let factors = instance_factors[source * 4u];
         pbr_input.material.emissive = vec4<f32>(factors.xyz, 1.0);
         pbr_input.material.perceptual_roughness = factors.w;
@@ -481,7 +489,7 @@ fn fragment(
             pbr_input.material.metallic *= mr.b;
             let fixture = layer >= layers.glow_from;
             let stage = select(0.0, layers.glow_gain, fixture && room == layers.room_end);
-            let gain = select(stage, 1.0, state != 0.0 || layers.emission_gain > 0.0);
+            let gain = select(stage, 1.0, covered_fixture || state != 0.0 || layers.emission_gain > 0.0);
             let glow = pbr_input.material.emissive.rgb * base.rgb * gain;
             pbr_input.material.emissive = vec4<f32>(glow, 1.0);
             if traits.w != 0.0 && traits.z == 0.0 {
@@ -538,6 +546,11 @@ fn fragment(
         );
     }
     pbr_input.N = wet_res.normal;
+    @if(ASHFOX_INSTANCE_FACTORS) {
+        sky = f32(u32(round(in.uv_b.x)) >> 12u) / 255.;
+        let block = f32(u32(round(in.uv_b.y)) >> 16u) / 15.;
+        pbr_input.material.emissive += vec4(pbr_input.material.base_color.rgb * (block * block / 3.141593), 0.);
+    }
 
     var out: FragmentOutput;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
@@ -545,6 +558,10 @@ fn fragment(
             let emission = pbr_input.material.emissive;
             out.color = room_light(room,pbr_input,emission.rgb*mix(1.0,view.exposure,emission.a));
         } else {
+            // Only outdoor PBR samples the sky. Room lighting already resolves
+            // its apertures and applies diffuse occlusion to local lamps too.
+            pbr_input.diffuse_occlusion *= sky;
+            pbr_input.specular_occlusion *= sky;
             out.color = apply_pbr_lighting(pbr_input);
         }
     } else {
@@ -563,7 +580,7 @@ fn fragment(
             wet_res.perceptual_roughness,
         ) * view.exposure;
         let fr = clamp(wet_res.pool_mask * ashfox_wet_fresnel(max(dot(v, wet_res.normal), 0.0)), 0.0, 1.0);
-        out.color = vec4<f32>(mix(out.color.rgb, sky_miss, fr), out.color.a);
+        out.color = vec4<f32>(mix(out.color.rgb, sky_miss * sky, fr), out.color.a);
     }
 {AFTER_LIGHTING}    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;

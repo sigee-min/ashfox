@@ -136,7 +136,7 @@ const run = async (): Promise<void> => {
       const header = {blockMeters:1,arrays:{},archetypes:[{id:'room',pivot:[0,0],
         bounds:{min:[-1,-1,-1],max:[2,4,1]},files:[{role:'exterior.glb',bytes:bytes.byteLength}],
         targets:[{key:id,role:'exterior',faces:[[0,0,0,36]],exclude:[],joints:[]}],
-        lights:[{id,appearance:{id:'interior',weight:1,halo:true},sourceKind:'building',room:'r',when:'interior',position:[1.5,3.5,1.5],radius:6,color:'#ffffff',intensity:6,members:[{id,target:0}]}],
+        lights:[{id,appearance:{id:'interior',weight:1,halo:true},sourceKind:'building',room:'r',position:[1.5,3.5,1.5],radius:6,color:'#ffffff',intensity:6,members:[{id,target:0}]}],
         interior:{origin:[0,1,0],rooms:[{id:'r',clear:[0,16,0,64,80,64],
           openings:[{kind:'window',transmits:true,beyond:'exterior',clearArea:256,outward:[0,0,1]}],
           emitters:[{id,at:[24,40,24],defaultOn:false}]}]}}]};
@@ -179,7 +179,7 @@ const run = async (): Promise<void> => {
           draw.show(tile,true);
           draw.flush();
         }
-        const active = regionalFixtures(header,placements,new Map(owner ? [[owner+'/bulb',true]] : []));
+        const active = regionalFixtures(header,placements,new Map(owner ? [[owner+'/bulb',true]] : []),()=>false);
         pool.setLights(active); pool.update(camera,0); draw.lightWindows(pool.rooms.windows);
         renderer.render(root,camera);
         renderer.readRenderTargetPixels(target,0,0,4,1,bytesOut);
@@ -196,17 +196,16 @@ const run = async (): Promise<void> => {
       for (const p of placements) { p.turn = p.x+1; p.y = 4; }
       for (const [mode,exposure,expected] of [
         ['switch',1,[16,0]], ['replace',1,[0,0]], ['plain',1,[16,16]],
-        ['cluster',0.5,[8,8]], ['day',1,[0,0]], ['night',1,[16,16]], ['absent',1,[0,0]],
+        ['cluster',0.5,[8,8]], ['day',1,[16,16]], ['night',1,[16,16]], ['absent',1,[0,0]],
       ]) {
         if (mode==='replace') placements[0] = {...placements[0],id:'new'};
         if (mode==='plain') room.emitters = [];
         if (mode==='cluster') lamp.members.push({id:'other',target:1});
-        if (mode==='day') lamp.when = 'night';
         if (mode==='absent') design.lights = [];
         placements.reverse();
         draw.show(tile,true);
         draw.flush();
-        const active = regionalFixtures(header,placements,new Map([['0/bulb',true]]));
+        const active = regionalFixtures(header,placements,new Map([['0/bulb',true]]),()=>false);
         pool.setLights(active);
         pool.setStage(mode,{preExposure:exposure,emissionLevel:mode==='day'?0:1});
         pool.update(camera,0); draw.lightWindows(pool.rooms.windows);
@@ -214,7 +213,7 @@ const run = async (): Promise<void> => {
           camera.position.y = 2;
           renderer.render(root,camera);
           renderer.readRenderTargetPixels(target,0,0,4,1,bytesOut);
-          if (bytesOut[0] !== (mode==='day'?0:255)) throw Error(mode+' surface '+bytesOut[0]);
+          if (bytesOut[0] !== 255) throw Error(mode+' surface '+bytesOut[0]);
           camera.position.y = 5;
         }
         renderer.render(root,camera);

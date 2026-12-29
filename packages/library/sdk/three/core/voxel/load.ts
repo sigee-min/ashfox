@@ -374,6 +374,7 @@ async function loadRegionalVoxels(
         },
         {
           root: buildings,
+          shadowOnly: cover.shadowOnly,
           sources,
           layers,
           prepare,

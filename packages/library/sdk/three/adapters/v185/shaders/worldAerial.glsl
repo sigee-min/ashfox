@@ -410,6 +410,10 @@ float ashfoxPomDispFade(float distM, float reliefDepthM, float projScalePx, int 
 #endif
 
 // @section vert_pars
+#ifdef ASHFOX_CELL_LIGHT
+attribute float ashfoxCellLight;
+flat out float vAshfoxCellBlock;
+#endif
 #if defined(ASHFOX_HAS_SKY_ACCESS) || defined(ASHFOX_HAS_SKY_EXPOSURE)
 attribute vec4 _sky_edge;
 #endif
@@ -517,8 +521,11 @@ vec4 worldFog(vec3 worldPos, float access) {
 
 // @section vert_body
 #include <worldpos_vertex>
-// Structure light is already baked. Its sky byte drives surface weathering only.
-#if defined(ASHFOX_HAS_SKY_ACCESS) && !defined(ASHFOX_ARCHETYPE_ARRAY) && !defined(ASHFOX_ATLAS_COUNT)
+// Pulled terrain carries committed sky in its corners even on array materials.
+#ifdef ASHFOX_CELL_LIGHT
+vAshfoxSkyAccess = mod(ashfoxCellLight, 256.0) / 255.0;
+vAshfoxCellBlock = floor(ashfoxCellLight / 256.0) / 15.0;
+#elif defined(ASHFOX_VOXEL_CORNERS) || (defined(ASHFOX_HAS_SKY_ACCESS) && !defined(ASHFOX_ARCHETYPE_ARRAY) && !defined(ASHFOX_ATLAS_COUNT))
 vAshfoxSkyAccess = clamp(_sky_edge.x, 0.0, 1.0);
 #else
 vAshfoxSkyAccess = 1.0;
@@ -631,6 +638,9 @@ float ashfoxViewRoomWeight(vec3 position, vec3 normal) {
 }
 
 // @section frag_pars
+#ifdef ASHFOX_CELL_LIGHT
+flat in float vAshfoxCellBlock;
+#endif
 varying float vAshfoxSkyAccess;
 varying float vAshfoxSkyExposure;
 varying vec3 vAshfoxWetPos;
@@ -889,10 +899,12 @@ if (!uAshfoxOpenAir) ashfoxRoom = ashfoxReceiverRoom(ashfoxReceiver, ashfoxRoomN
 #endif
 #ifdef ASHFOX_VOXEL_SHELL
 float ashfoxExposure = voxelExposure();
+float ashfoxFaceSky = voxelSky();
 #else
 float ashfoxExposure = vAshfoxSkyExposure;
+float ashfoxFaceSky = vAshfoxSkyAccess;
 #endif
-float ashfoxSkyAtten = vAshfoxSkyAccess;
+float ashfoxSkyAtten = ashfoxFaceSky;
 vec4 ashfoxRoomReturn = vec4(0.0);
 int ashfoxFixtureCount = 0;
 uint ashfoxVisible = 0u, ashfoxPane = 0u;
@@ -921,7 +933,7 @@ if (ashfoxRoom != 0) {
   ashfoxSkyAtten = 0.0;
   if (keyOn || any(greaterThan(uAshfoxRoomSky,vec3(0.0))))
     ashfoxIndirect = ashfoxRoomSky(ashfoxRoom,ashfoxReceiver,ashfoxRoomN,ashfoxRoomReturn.y/ashfoxRoomReturn.x,ashfoxSunRay,ashfoxKey,ashfoxSkyAtten);
-  ashfoxSkyAtten = mix(vAshfoxSkyAccess, ashfoxSkyAtten, ashfoxRoomWeight);
+  ashfoxSkyAtten = mix(ashfoxFaceSky, ashfoxSkyAtten, ashfoxRoomWeight);
   #if NUM_DIR_LIGHTS > 0
     ashfoxRoomSun = keyOn && dot(ashfoxRoomN,ashfoxSunRay) > 0.0 ? ashfoxRoomRay(ashfoxRoom,ashfoxReceiver,ashfoxSunRay*10000.0) : 0.0;
     ashfoxRoomSun = mix(1.0, ashfoxRoomSun, ashfoxRoomWeight);
@@ -1040,12 +1052,15 @@ if (ashfoxRoom != 0) {
     directLight.visible = true;
     RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
   }
-  reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse * vAshfoxSkyAccess,
+  reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse * ashfoxFaceSky,
     ashfoxIndirect * BRDF_Lambert(material.diffuseContribution), ashfoxRoomWeight);
 } else {
   reflectedLight.indirectDiffuse *= ashfoxSkyAtten;
 }
 reflectedLight.indirectSpecular *= ashfoxSkyAtten;
+#ifdef ASHFOX_CELL_LIGHT
+reflectedLight.indirectDiffuse += BRDF_Lambert(material.diffuseContribution) * (vAshfoxCellBlock * vAshfoxCellBlock * uAshfoxRoomLight.x);
+#endif
 #include <aomap_fragment>
 
 // @section frag_body

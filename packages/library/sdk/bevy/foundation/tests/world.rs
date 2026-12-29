@@ -618,16 +618,22 @@ fn regional_vectors_select_and_walk_alike() {
                     p[2].as_i64().map(|n| n as i32),
                 )
             });
-            json!(find_regional_way(ground, from, to, |x, z| {
-                case["upper"]
-                    .get((z - oz) as usize)
-                    .and_then(Value::as_str)
-                    .and_then(|row| row.chars().nth((x - ox) as usize))
-                    .and_then(|m| m.to_digit(10))
-                    .map(|d| d as i32)
-                    .into_iter()
-                    .collect()
-            }))
+            json!(find_regional_way(
+                ground,
+                from,
+                to,
+                |x, z| {
+                    case["upper"]
+                        .get((z - oz) as usize)
+                        .and_then(Value::as_str)
+                        .and_then(|row| row.chars().nth((x - ox) as usize))
+                        .and_then(|m| m.to_digit(10))
+                        .map(|d| d as i32)
+                        .into_iter()
+                        .collect()
+                },
+                |_, _| Some(true)
+            ))
         } else {
             let home = pair(&case["home"]).map(|v| v as f64 + 0.5);
             let legs = plan_regional_walk(ground, actor["id"].as_str().unwrap(), home);

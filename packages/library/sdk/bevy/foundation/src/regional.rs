@@ -21,10 +21,10 @@ pub use index::{
     RegionalBrickPack, RegionalClosing, RegionalClusterRun, RegionalDecoration, RegionalDrawRange,
     RegionalError, RegionalExtent, RegionalFileRef, RegionalFlight, RegionalFragment,
     RegionalFragments, RegionalHeader, RegionalIndex, RegionalInterior, RegionalLight,
-    RegionalLightMember, RegionalLightWhen, RegionalPlacement, RegionalPoint, RegionalPropLayer,
-    RegionalPropPage, RegionalRange, RegionalRevision, RegionalTarget, RegionalTileRecord,
-    RegionalVoxelDirectory, RoomEmitter, RoomOpeningRecord, RoomSurface, RoomWall,
-    StructureRoomRecord, TileKey, read_regional_index,
+    RegionalLightMember, RegionalPlacement, RegionalPoint, RegionalPropLayer, RegionalPropPage,
+    RegionalRange, RegionalRevision, RegionalTarget, RegionalTileRecord, RegionalVoxelDirectory,
+    RoomEmitter, RoomOpeningRecord, RoomSurface, RoomWall, StructureRoomRecord, TileKey,
+    read_regional_index,
 };
 pub use movement::{
     REGIONAL_WALK_RADIUS, RegionalCell, RegionalFlightPose, RegionalGroundFn, RegionalPose,

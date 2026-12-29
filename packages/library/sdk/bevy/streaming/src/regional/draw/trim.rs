@@ -1,5 +1,5 @@
 //! Keep the ordinary material and one shared primitive for all placements.
-//! A carrier set selects a placement-local count of missing supports.
+//! A carrier set stores missing supports and the sky of the most exposed support face.
 use super::voxel_material::ORDINAL;
 use crate::regional::voxels::Section;
 use ashfox_bevy_look::{AshfoxGlassMaterial, AshfoxWetMaterial};
@@ -59,6 +59,9 @@ impl MaterialExtension for VisibilityPage {
         layout: &MeshVertexBufferLayoutRef,
         _: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(f) = &mut desc.fragment {
+            f.shader_defs.push("ASHFOX_TRIM".into());
+        }
         let ordinal = layout.0.get_layout(&[ORDINAL.at_shader_location(9)])?;
         desc.vertex.buffers[0].attributes.extend(ordinal.attributes);
         Ok(())
@@ -107,6 +110,9 @@ impl Section<'_> {
         }
         mesh.insert_indices(Indices::U32(indices));
         mesh.duplicate_vertices();
+        if !mesh.contains_attribute(Mesh::ATTRIBUTE_UV_1) {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.0f32; 2]; ids.len()]);
+        }
         mesh.insert_attribute(ORDINAL, ids);
         Ok(Some(mesh))
     }
@@ -116,7 +122,9 @@ pub(super) struct DetailSet {
     pub(super) placement: u64,
     anchors: Vec<Anchor>,
     pages: [VisibilityPage; 2],
-    counts: [Vec<[u8; 4]>; 2],
+    records: [Vec<[u8; 4]>; 2],
+    samples: std::sync::Mutex<[Vec<u8>; 2]>,
+    dirty: bool,
     active: usize,
 }
 impl DetailSet {
@@ -136,8 +144,7 @@ impl DetailSet {
                 result => result?,
             };
             if world.cell(support)? != required {
-                let count = &mut initial[id as usize];
-                *count = (u32::from_le_bytes(*count) + 1).to_le_bytes();
+                initial[id as usize][0] += 1;
             }
             if required == 0 {
                 return Err(Error::Invalid);
@@ -165,48 +172,96 @@ impl DetailSet {
         Ok((
             Self {
                 placement,
+                samples: std::sync::Mutex::new(std::array::from_fn(|_| vec![0; anchors.len()])),
+                dirty: false,
                 anchors,
                 pages: pages.clone(),
-                counts: [initial.clone(), initial],
+                records: [initial.clone(), initial],
                 active: 0,
             },
             pages,
         ))
     }
 
+    // Capture the actual shell upload, including the face outside each support.
+    // The loading jobs can deliver bricks of the same placement in parallel.
+    fn sample(&self, bank: usize, key: [i32; 3], bytes: &[u8]) {
+        let mut samples = self.samples.lock().unwrap();
+        for (anchor, sky) in self.anchors.iter().zip(&mut samples[bank]) {
+            let (brick, j) = ashfox_voxel_core::address(anchor.support.1);
+            if brick == key {
+                *sky = (0..6)
+                    .map(|f| bytes[2 * (4096 * f + j)] & 254)
+                    .max()
+                    .unwrap();
+            }
+        }
+    }
+    pub(super) fn load(&self, key: [i32; 3], bytes: &[u8]) {
+        self.sample(0, key, bytes);
+    }
+    pub(super) fn update(&mut self, key: [i32; 3], bytes: &[u8]) {
+        if !self.dirty {
+            let [src, dst] = self
+                .samples
+                .get_mut()
+                .unwrap()
+                .get_disjoint_mut([self.active, self.active ^ 1])
+                .unwrap();
+            dst.copy_from_slice(src);
+            self.dirty = true;
+        }
+        self.sample(self.active ^ 1, key, bytes);
+    }
+    pub(super) fn reset(&mut self) {
+        self.dirty = false;
+    }
+    fn resolve(&mut self, bank: usize) {
+        let rows = &mut self.records[bank];
+        for row in &mut *rows {
+            row[1] = 0;
+        }
+        for (a, &sky) in self
+            .anchors
+            .iter()
+            .zip(&self.samples.get_mut().unwrap()[bank])
+        {
+            let open = &mut rows[a.id as usize][1];
+            *open = (*open).max(sky);
+        }
+    }
+    pub(super) fn initialize(&mut self, queue: &RenderQueue) {
+        self.resolve(0);
+        queue.write_buffer(&self.pages[0].data, 0, self.records[0].as_flattened());
+    }
     pub(super) fn stage(&mut self, queue: &RenderQueue, pending: &Pending) -> Option<(u64, usize)> {
         let mut changed = pending.anchors(&self.anchors).peekable();
-        changed.peek()?;
+        if !self.dirty && changed.peek().is_none() {
+            return None;
+        }
         let next = self.active ^ 1;
-        let [current, staged] = self.counts.get_disjoint_mut([self.active, next]).unwrap();
-        // Each bank mirrors its own last upload, including refused revisions.
-        // Carrier sets and their anchors are decoded in ascending id order.
-        let write = |start: usize, words: &[[u8; 4]]| {
-            queue.write_buffer(
-                &self.pages[next].data,
-                start as u64 * 4,
-                words.as_flattened(),
-            );
-        };
-        let mut start = 0;
-        for (id, &word) in current.iter().enumerate() {
-            let mut missing = u32::from_le_bytes(word);
-            while let Some((_, show)) = changed.next_if(|&(set, _)| set == id as u64) {
-                missing = if show { missing - 1 } else { missing + 1 };
-            }
-            let value = missing.to_le_bytes();
-            if staged[id] == value {
-                if start < id {
-                    write(start, &staged[start..id]);
-                }
-                start = id + 1;
-            } else {
-                staged[id] = value;
-            }
+        if !self.dirty {
+            let [src, dst] = self
+                .samples
+                .get_mut()
+                .unwrap()
+                .get_disjoint_mut([self.active, next])
+                .unwrap();
+            dst.copy_from_slice(src);
         }
-        if start < staged.len() {
-            write(start, &staged[start..]);
+        let [src, dst] = self.records.get_disjoint_mut([self.active, next]).unwrap();
+        dst.copy_from_slice(src);
+        for (id, show) in changed {
+            let n = &mut dst[id as usize][0];
+            *n = if show { *n - 1 } else { *n + 1 };
         }
+        self.resolve(next);
+        let samples = self.samples.get_mut().unwrap();
+        if self.records[next] == self.records[self.active] && samples[next] == samples[self.active]
+        {
+            return None;
+        }
+        queue.write_buffer(&self.pages[next].data, 0, self.records[next].as_flattened());
         Some((self.placement, next))
     }
     pub(super) fn commit(&mut self, id: u64, slot: usize) {

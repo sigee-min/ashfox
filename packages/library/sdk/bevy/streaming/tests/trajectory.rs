@@ -188,7 +188,7 @@ fn regional_vectors_take_memory_in_one_order() {
           "files":[{"role":"exterior.glb","path":"lamp.glb","bytes":1,"sha256":"sha256:0"}],
           "bounds":{"min":[0,0,0],"max":[1,1,1]},
           "targets":[{"key":key,"role":"exterior","faces":[[0,0,first,3]],"exclude":[],"joints":[2]}],
-          "lights":[{"id":member,"members":[{"id":member,"target":0}],"when":"night","sourceKind":"poi",
+          "lights":[{"id":member,"members":[{"id":member,"target":0}],"sourceKind":"poi",
             "appearance":{"id":"pendant","weight":1,"halo":true},"position":[0,0,0],"radius":1,"intensity":1,"color":"#ffffff"}]}]);
         let input = [&[test.to_string()], &lines[1..]].concat().join("\n");
         let result = read_regional_index(&input);

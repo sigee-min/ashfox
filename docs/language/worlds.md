@@ -132,6 +132,24 @@ In the `traverse` example,
   with a tapered underside and no noise. Use `op = protect` for rock that must
   remain solid after every cut and intersection. The default shape is `box`.
 
+#### Join a passage to a door
+
+Give a sweep both `start` and `end` to require a walk in both directions. Each
+endpoint names a rectangular subtraction with an `outward` face, another sweep's
+`.start` or `.end`, or the `std.entry` anchor of one placed structure. For example,
+`start = sill; end = dungeon.gate;` joins the sill to the lower door in Traverse.
+The last axis cell stands one cell outside the centre of the opening, at the same
+floor height. The sweep faces into the opening and owns the approach and arch.
+The structure supplies its door. Set `lanes` for clear width and `clearance` for
+headroom. Defaults are one cell and two blocks. A step needs this space above
+the higher floor on both sides.
+
+To position a structure precisely, set `count = 1` and `at = (x, y, z)` in blocks
+on its `place`. This places local cell (0, 0) at the given world X and Z with
+ground at Y. Optional `turn` counts quarter turns from south toward east.
+The footprint must fit its zone. Omit `front` and `side`. Written cells, including
+explicit air, replace terrain. Unwritten gaps and protected rock remain.
+
 #### Blend terrain sources
 
 Place up to 15 more terrain rectangles inside the domain terrain. Give each one a world-space

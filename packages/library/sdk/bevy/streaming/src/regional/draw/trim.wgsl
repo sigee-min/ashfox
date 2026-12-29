@@ -6,12 +6,13 @@ import bevy_pbr::prepass::io::{Vertex, VertexOutput, decompress_vertex};
 @else
 import bevy_pbr::render::forward_io::{Vertex, VertexOutput, decompress_vertex};
 
-@group(3) @binding(109) var<storage,read> missing: array<u32>;
+@group(3) @binding(109) var<storage,read> supports: array<u32>;
 
 @vertex
 fn vertex(input: Vertex, @location(9) part: u32) -> VertexOutput {
     var out: VertexOutput;
-    if missing[part] != 0u {
+    let support = supports[part];
+    if (support & 255u) != 0u {
         out.position = vec4<f32>(0.,0.,0.,1.);
         return out;
     }
@@ -37,6 +38,8 @@ fn vertex(input: Vertex, @location(9) part: u32) -> VertexOutput {
     out.uv = v.uv;
     @if(VERTEX_UVS_B)
     out.uv_b = v.uv_b;
+    @if(!PREPASS_PIPELINE)
+    out.uv_b.y = select(1., f32((support >> 8u) & 254u) / 254., part != 0u);
     @if(VERTEX_COLORS)
     out.color = v.color;
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)

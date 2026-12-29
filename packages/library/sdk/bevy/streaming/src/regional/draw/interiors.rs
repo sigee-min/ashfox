@@ -10,7 +10,7 @@ use crate::regional::world::OpenWorld;
 use ashfox_bevy_foundation::assets::game::PackBlock;
 use ashfox_bevy_foundation::regional::{
     REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
-    RegionalHeader, RegionalLight, RegionalLightWhen, RegionalPlacement, TileKey,
+    RegionalHeader, RegionalLight, RegionalPlacement, TileKey,
 };
 use ashfox_bevy_look::interiors::{RoomLighting, WindowOpacity};
 use bevy::prelude::Transform;
@@ -121,6 +121,7 @@ pub(crate) struct Interiors {
     motions: Motions,
     cover: Option<Cover>,
     revision: Option<u64>,
+    edited: HashSet<TileKey>,
     batches: HashMap<(TileKey, String), CellBatches>,
     bounds: HashMap<String, Vec<[f64; 6]>>,
     lamps: HashMap<String, CellBatches>,
@@ -315,12 +316,13 @@ fn committed_batches(
             }
             let [x, y, z] = frame.world_cell(local).unwrap();
             let bits = (v.facing + frame.yaw()) & 3 | (v.state << 2) | (u8::from(switch) << 6);
+            let light = world.model_light(Cell(frame.id, local)).unwrap_or_default();
             let outdoor = emits && !enclosed && (!switch || v.state != 0);
             batch.entry(at).or_default().push([
                 x,
                 y,
                 z,
-                i32::from(bits) | (i32::from(outdoor) << 7),
+                i32::from(bits) | (i32::from(outdoor) << 7) | (i32::from(light) << 8),
             ]);
         }
     }
@@ -361,11 +363,6 @@ fn room_lights(
                 light.id = format!("{x}/{y}/{z}/{}", lamp.id);
                 light.members.clear();
                 light.room = Some(room.id.clone());
-                light.when = if light.position[1] < 0. {
-                    RegionalLightWhen::Basement
-                } else {
-                    RegionalLightWhen::Interior
-                };
                 if bits & 64 != 0 {
                     off.push(lights.len());
                 }
@@ -380,6 +377,7 @@ fn room_lights(
 pub(crate) fn furnish(
     mut commands: Commands,
     scenes: Scenes,
+    ground: bevy::prelude::Res<crate::regional::AshfoxRegionalGround>,
     mut state: ResMut<AshfoxRegionalState>,
     mut assets: ClusterAssets,
     look: bevy::prelude::Res<super::look::AshfoxRegionalLook>,
@@ -392,7 +390,7 @@ pub(crate) fn furnish(
             open,
             staged,
             &mut commands,
-            &scenes,
+            (&scenes, &ground),
             &mut assets,
             &look.key,
             &origin,
@@ -409,7 +407,7 @@ fn furnish_world(
     open: &mut OpenWorld,
     staged: bool,
     commands: &mut Commands,
-    scenes: &Scenes,
+    (scenes, ground): (&Scenes, &crate::regional::AshfoxRegionalGround),
     assets: &mut ClusterAssets,
     look: &ashfox_bevy_foundation::AssetKey,
     anchor: &super::spawn::Origin,
@@ -422,6 +420,12 @@ fn furnish_world(
     if let Some(cells) = open.voxels.as_deref()
         && (inside.revision != Some(open.base.revision) || inside.cover != open.cover)
     {
+        if !staged && inside.revision != Some(open.base.revision) {
+            // Include the tiles whose last edit has just been reverted.
+            open.picture.lamp_updates.extend(inside.edited.drain());
+            inside.edited.extend(ground.edited_tiles());
+            open.picture.lamp_updates.extend(&inside.edited);
+        }
         inside.revision = Some(open.base.revision);
         inside.cover.clone_from(&open.cover);
         inside.bounds.clear();
@@ -464,7 +468,17 @@ fn furnish_world(
         }
         inside.batches = next;
     }
-    for key in open.picture.lamp_updates.drain() {
+    // Uploads can precede publication. Sample ground only when the tile is
+    // shown, including on first entry and after a staged replacement.
+    for key in &open.step.release {
+        open.picture.lamp_updates.remove(key);
+    }
+    let shown = &open.picture.shown;
+    for key in open
+        .picture
+        .lamp_updates
+        .extract_if(|key| !staged && shown.contains(key))
+    {
         let Some((tile, resident)) = open
             .tiles
             .get(&key)
@@ -493,6 +507,7 @@ fn furnish_world(
         let Some(root) = resident.root else { continue };
         let mut sources = super::lamps::Sources {
             header,
+            ground,
             catalog: &mut open.picture.lamps,
             origin: resident.origin,
             root,
@@ -621,34 +636,34 @@ fn furnish_world(
             progress: None,
             backing: None,
         });
-        if let Some(batch) = inside.batches.get(&(key, name.clone())) {
-            if !inside.rows.contains_key(&id) {
-                let mut ready = true;
-                for &part in batch.keys() {
-                    models.request(source, &header.archetypes, part);
-                    ready &= clusters.contains(part) && models.dressed.contains(&part);
-                    if let Some(Err(why)) = models.settled(part) {
-                        let message = format!("interior of {}: {why}", name);
-                        inside.failed.insert(name.clone(), message.clone());
-                        failed.push((key, message));
-                        break;
-                    }
+        if let Some(batch) = inside.batches.get(&(key, name.clone()))
+            && !inside.rows.contains_key(&id)
+        {
+            let mut ready = true;
+            for &part in batch.keys() {
+                models.request(source, &header.archetypes, part);
+                ready &= clusters.contains(part) && models.dressed.contains(&part);
+                if let Some(Err(why)) = models.settled(part) {
+                    let message = format!("interior of {}: {why}", name);
+                    inside.failed.insert(name.clone(), message.clone());
+                    failed.push((key, message));
+                    break;
                 }
-                if !ready {
-                    continue;
-                }
-                let Some(rows) = clusters.prepare(
-                    Submission::Cells(root, batch, header.block_meters, &inside.motions),
-                    commands,
-                    origin,
-                    assets,
-                    None,
-                    false,
-                ) else {
-                    continue;
-                };
-                inside.rows.insert(id.clone(), rows);
             }
+            if !ready {
+                continue;
+            }
+            let Some(rows) = clusters.prepare(
+                Submission::Cells(root, batch, header.block_meters, &inside.motions),
+                commands,
+                origin,
+                assets,
+                None,
+                false,
+            ) else {
+                continue;
+            };
+            inside.rows.insert(id.clone(), rows);
         }
         if let Some(p) = p {
             let Some((building, pane)) = room.backing.or_else(|| scenes.backing(root, &p.id))

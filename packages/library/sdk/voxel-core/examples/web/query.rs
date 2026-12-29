@@ -56,7 +56,10 @@ pub extern "C" fn inspect(tile: usize, x: i32, y: i32, z: i32) -> i32 {
             w.links(cell, Network::Openings)?,
             w.links(cell, Network::Navigation)?,
         ];
-        s.output[3] = f64::from(w.value(id)?.state);
+        let state = w.value(id)?.state;
+        let light = w.model_light(cell).unwrap_or_default();
+        s.output[4] = f64::from(light);
+        s.output[3] = f64::from(state);
         s.output[..3].copy_from_slice(&values.map(f64::from));
         Ok(id as usize)
     })

@@ -3,7 +3,7 @@
  * walkable ground per column, the floors of its basements, and its GI and ray bricks.
  */
 import { buildGiPayload, buildRayPayload } from './bricks';
-import { columnAt, eachDug } from './columns';
+import { columnAt } from './columns';
 import { CELL_FLAG, COLUMN_FLAG, NO_WATER } from './types';
 import type { LeafInput, RegionalContext, Sidecar } from './types';
 import { ASUB_WIRE } from '../../../../../../../library/sdk/spec/worldWire';
@@ -73,19 +73,31 @@ function columnFloor(volume: LocalVolume, floors: Floor[], x: number, z: number,
   };
 }
 
-/** Enumerate upward faces, including the ordinary face when it has a roof.
- * Search occupied windows only. A sky-open span has no finite ceiling. */
-function verticalFloors(volume: LocalVolume, input: LeafInput, context: RegionalContext): Floor[] {
+function structureBounds(input: LeafInput, context: RegionalContext) {
   const { columns, placements, tx, tz } = input;
   const { side } = columns;
-  const dug = new Map<number, number>();
-  for (const placement of placements) {
-    eachDug(placement, context.solids.get(placement.packId)!, (wx, wz, layer) => {
-      const [x, z] = [wx - tx * side, wz - tz * side];
-      if (x >= 0 && x < side && z >= 0 && z < side)
-        dug.set(z * side + x, placement.y + ROWS * layer);
-    });
+  const bounds = new Map<number, number>();
+  for (const p of placements) {
+    if (p.kind !== 'structure') continue;
+    const bottom = p.y + ROWS * context.solids.get(p.packId)!.originY;
+    for (let z = Math.max(0, p.minZ - tz * side); z <= Math.min(side - 1, p.maxZ - tz * side); z++)
+      for (
+        let x = Math.max(0, p.minX - tx * side);
+        x <= Math.min(side - 1, p.maxX - tx * side);
+        x++
+      ) {
+        const cell = z * side + x;
+        bounds.set(cell, Math.min(bounds.get(cell) ?? Infinity, bottom));
+      }
   }
+  return bounds;
+}
+
+/** Read supported faces of the final volume, including each occupied storey below the surface. */
+function verticalFloors(volume: LocalVolume, input: LeafInput, context: RegionalContext): Floor[] {
+  const { columns } = input;
+  const { side } = columns;
+  const bounds = structureBounds(input, context);
   const floors: Floor[] = [];
   for (let cell = 0; cell < side * side; cell++) {
     const x = cell % side,
@@ -93,7 +105,7 @@ function verticalFloors(volume: LocalVolume, input: LeafInput, context: Regional
     const at = columnAt(columns, x, z);
     const runs = columns.solids[at]!;
     const ground = columns.ground[at]!;
-    const base = dug.get(cell);
+    const base = bounds.get(cell);
     if (
       base === undefined &&
       (runs.length === 0 || (runs.length === 1 && runs[0]!.high === ground))
@@ -101,7 +113,12 @@ function verticalFloors(volume: LocalVolume, input: LeafInput, context: Regional
       continue;
     const add = columnFloor(volume, floors, x, z, cell);
     if (base !== undefined) for (const y of occupiedTicks(volume, base, ground)) add(y);
-    for (const run of runs) if (run.high !== ground || runs.length > 1) add(run.high);
+    for (const run of runs)
+      if (
+        (run.high !== ground || runs.length > 1) &&
+        !(base !== undefined && run.high >= base && run.high < ground)
+      )
+        add(run.high);
   }
   return floors;
 }

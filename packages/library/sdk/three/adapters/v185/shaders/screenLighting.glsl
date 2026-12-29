@@ -44,6 +44,7 @@ uniform highp sampler2D uSceneColorTex;
 uniform highp sampler2D uDepthNormalTex;
 uniform highp sampler2D uMaterialTex;
 uniform highp sampler2D uEmissiveTex;
+uniform highp sampler2D uVelocityTex;
 uniform mat4 uProj;
 uniform mat4 uInvProj;
 uniform mat4 uInvView;
@@ -245,6 +246,9 @@ void main() {
       vec3 upRef = abs(worldNorm.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
       vec3 tanW = normalize(cross(upRef, worldNorm));
       vec3 bitW = cross(worldNorm, tanW);
+      // Ray bricks carry albedo, occupancy and emission but no face sky.
+      // Use the committed receiver sample, including for off-screen hits.
+      float faceSky = 1.0 + min(0.0, texture(uVelocityTex, vUv).a);
       vec3 giRayAccum = vec3(0.0);
       float resolvedRays = 0.0;
       float giReach = min(uAshfoxRayMaxReach, 10.0);
@@ -263,13 +267,18 @@ void main() {
         if (hSt == 1) {
           resolvedRays += 1.0;
         } else if (hSt == 2) {
-          vec3 rad = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, sunWorldDir, uAshfoxRaySunColor);
           // A hit inside the receiver's 1 m footprint can be the next cell of the
           // same stair. Keep occlusion and emission, but only gather reflected light
           // as the two cells separate along the receiver normal.
-          rad = mix(hEm, rad, smoothstep(0.5, 1.0, hDist * cosT));
-          float att = 1.0 / (1.0 + hDist * hDist * 0.16);
+          float separation = smoothstep(0.5, 1.0, hDist * cosT);
           float reachFade = 1.0 - smoothstep(giReach * 0.55, giReach, hDist);
+          vec3 rad = hEm;
+          if (separation > 0.0 && reachFade > 0.0) {
+            vec3 hit = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, rayOriginW + rDir * hDist,
+                                               faceSky, sunWorldDir, uAshfoxRaySunColor);
+            rad = mix(hEm, hit, separation);
+          }
+          float att = 1.0 / (1.0 + hDist * hDist * 0.16);
           // Cosine-weighted PDF: misses contribute 0, so normalize by total resolved rays.
           giRayAccum += rad * (att * reachFade);
           resolvedRays += 1.0;

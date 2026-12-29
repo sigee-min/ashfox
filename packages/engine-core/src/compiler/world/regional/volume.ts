@@ -143,7 +143,27 @@ function evaluate(x: number, z: number, ops: readonly Operand[]): Run[] {
   return runs;
 }
 
+/** The sign of each quantized run is exact at every tick centre. Reuse it as the
+ * prefix of the final composition after the zone has graded its contacts. */
+export function placedRuns(
+  x: number,
+  z: number,
+  runs: readonly Run[],
+  cuts: readonly Run[],
+  guards: readonly Stamp[],
+) {
+  return evaluate(x, z, [
+    ...runs.map((r) => surfaceOperand(r.low, r.high)),
+    ...cuts.map((r) => ({ ...surfaceOperand(r.low, r.high), op: 'subtract' as const })),
+    ...guards.flatMap((guard) => {
+      const span = section(guard, x + 0.5, z + 0.5);
+      return span ? [{ ...guard, ...span }] : [];
+    }),
+  ]);
+}
+
 export interface TerrainField {
+  readonly protectedRock: ReadonlyMap<string, readonly Stamp[]>;
   readonly floor: number;
   readonly top: number;
   readonly clipped: boolean;
@@ -182,9 +202,28 @@ function section({ volume: v, lift }: Stamp, x: number, z: number) {
   return { low, high, edge };
 }
 
+export function incident(v: Volume, end: boolean, lift: number) {
+  const edges = v.sweep!.edges;
+  const { a, b } = end ? edges.at(-1)! : edges[0]!;
+  const p = end ? b : a,
+    q = end ? a : b;
+  const x = p.x - q.x,
+    z = p.z - q.z;
+  const dx = Math.abs(x) > Math.abs(z) ? Math.sign(x) : 0,
+    dz = dx ? 0 : Math.sign(z);
+  return { x: p.x, z: p.z, y: lift + p.floor, dx, dz, width: 2 * p.radius, height: p.clearance };
+}
+
+// Trim the rounded end cap at a claimed aperture. The cell across the
+// threshold belongs to the mouth or doorway, including its lining.
+function beyondEnd(v: Volume, end: boolean, x: number, z: number) {
+  const p = incident(v, end, 0);
+  return (Math.floor(x) - p.x) * p.dx + (Math.floor(z) - p.z) * p.dz > 0;
+}
+
 // A join chooses the nearest covered axis sample. Stable edge ids settle equal
 // distances independently of the tile that supplied the candidates.
-function nearest(edges: readonly Edge[], x: number, z: number, lining: number) {
+export function nearest(v: Volume, edges: readonly Edge[], x: number, z: number, lining: number) {
   let best: { edge: Edge; t: number; distance: number; radius: number } | undefined;
   for (const edge of edges) {
     if (x < edge.minX || x >= edge.maxX || z < edge.minZ || z >= edge.maxZ) continue;
@@ -195,13 +234,18 @@ function nearest(edges: readonly Edge[], x: number, z: number, lining: number) {
     if (!best || distance < best.distance || (distance === best.distance && edge.id < best.edge.id))
       best = { edge, t, distance, radius };
   }
+  if (best && v.start) {
+    const { a, b } = best.edge;
+    if (a.length < best.radius + lining && beyondEnd(v, false, x, z)) return;
+    if (v.sweep!.length - b.length < best.radius + lining && beyondEnd(v, true, x, z)) return;
+  }
   return best;
 }
 
 function sweep(ops: Operand[], stamp: Stamp, x: number, z: number) {
   const { volume: v, lift, edges } = stamp;
   const lining = v.lining ?? 0;
-  const hit = nearest(edges, x, z, lining);
+  const hit = nearest(v, edges, x, z, lining);
   if (!hit) return;
   const {
     edge: { a, b },
@@ -383,11 +427,14 @@ export function terrainField(
   const { bins, intersections } = binVolumes(block, seed, side);
   const tiles = new Map<string, Map<number, readonly Run[]>>();
   const cuts: SignedCell[] = [];
+  const protectedRock = new Map<string, Stamp[]>();
   const layers = layersOf(spec, seed, floor, bins, side);
   for (const [key, { stamps, bounds }] of bins) {
     const [tx, tz] = key.split(',').map(Number) as [number, number];
     const tile = region(seed, spec, { tx, tz }, { number: 0, edits: [] }, summary);
     const rows = new Map<number, readonly Run[]>();
+    const guards = stamps.filter((s) => s.volume.op === 'protect');
+    if (guards.length) protectedRock.set(key, guards);
     const mask = footprint(bounds, tile.minX, tile.minZ, side);
     for (let i = mask.indexOf(1); i >= 0; i = mask.indexOf(1, i + 1)) {
       const x = tile.minX + (i % side),
@@ -413,6 +460,7 @@ export function terrainField(
     floor,
     top,
     tiles,
+    protectedRock,
     clipped: intersections > 0,
     water: new Map<string, WaterSpan>(),
   };

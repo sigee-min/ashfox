@@ -440,8 +440,6 @@ export interface RegionalLight {
     readonly min: RegionalPoint;
     readonly max: RegionalPoint;
   };
-  /** `night` is a lamp outdoors; the two others burn in the room of `enclosure`. */
-  readonly when: 'night' | 'interior' | 'basement';
 }
 
 /** Particles a design gives off, such as the smoke of a chimney. */
@@ -1489,7 +1487,6 @@ const checkMembers = (kind: RegionalArchetype) => {
         shadow: wireOptional('flag'),
         room: wireOptional('text'),
         enclosure: wireOptional('record'),
-        when: wireRequired('enum', ['night', 'interior', 'basement']),
       },
       kind.id,
     );

@@ -239,6 +239,7 @@ type WorldLightingOptions = NonNullable<AshfoxRegionalWorldLoadOptions['lighting
   readonly quality?: LookQualityTier;
   /** Keeps the whole pool of the tier: lights that arrive later must not recompile a shader. */
   readonly reserve?: boolean;
+  readonly darkFloor?: (eye: THREE.Vector3) => number | undefined;
 };
 
 function resolveLightPoolBudget(
@@ -458,7 +459,7 @@ export function createWorldLighting(
     resetQueues();
     initial = 'live';
   };
-  const rooms = createRoomLight(() => slots);
+  const rooms = createRoomLight(() => slots, options?.darkFloor);
   const impacts = new AshfoxImpactLights();
   const controller = {
     rooms,
@@ -505,7 +506,7 @@ export function createWorldLighting(
       if (dt > 0) lightTime.advance(dt);
       selection.frustum = viewFrustum(camera);
       const outdoor = resolvedSchedule?.emissionLevel ?? windowNightLevel(stage);
-      const fixtures = index.roomFixtures(outdoor);
+      const fixtures = index.roomFixtures;
       const residents = count - impactShare(count, options?.reserve);
       const peak = peakLightExposure(root, resolvedSchedule);
       selection.roomLighting = rooms.texture !== null;

@@ -63,7 +63,6 @@ const gridLights = (
   return clusterWorldLights(lights, { switches: switched }).map((light) => ({
     ...light,
     sourceKind: 'building',
-    when: !light.enclosure ? 'night' : light.position[1] < 0 ? 'basement' : 'interior',
   }));
 };
 
@@ -138,7 +137,6 @@ export function blockLights(
     members: [{ id, target }],
     appearance: fixtures.outside,
     sourceKind: 'poi',
-    when: 'night',
     intensity: Number(props.intensity),
     radius: Number(props.radius),
     color: String(props.color),
@@ -159,10 +157,10 @@ const modelDesign = (
   const { lightSockets, lightParts } = regionalModelFrame(model);
   const lights = modelLamps(fixtures, asset, lightSockets).map((lamp, at): RegionalLight => {
     const id = model.lightAnchors?.[at]?.id ?? lightParts[at]?.[0] ?? `lamp${at}`;
-    const shared = { id, sourceKind: 'poi' as const, when: 'night' as const };
     return {
-      ...shared,
-      members: [{ id: shared.id, target: at }],
+      id,
+      sourceKind: 'poi',
+      members: [{ id, target: at }],
       ...lamp,
       position: scaled(lamp.position),
     };

@@ -64,35 +64,50 @@ static SKY: [Direction; 64] = {
 struct Column {
     solid: u64,
     covered: u64,
+    missing: u64,
 }
 impl Column {
+    fn below(bits: u64) -> u64 {
+        u64::MAX.checked_shr(bits.leading_zeros()).unwrap_or(0)
+    }
+
     fn new(solid: u64, above: bool) -> Self {
         Self {
             solid,
-            covered: if above {
-                u64::MAX
-            } else {
-                u64::MAX.checked_shr(solid.leading_zeros()).unwrap_or(0)
-            },
+            missing: 0,
+            covered: if above { u64::MAX } else { Self::below(solid) },
         }
     }
 }
 
 // One bit per half-block height. Each shift tests 32 origins at once, with
 // 24 bits of headroom. Endpoints must also connect vertically to the sky.
-fn visibility(cols: &[Column], side: usize, at: usize) -> [u8; 32] {
+#[inline]
+fn visibility(cols: &[Column], side: usize, at: usize, required: u32) -> Result<[u8; 32], Error> {
+    let center = cols[at];
+    if required & !center.covered as u32 & Column::below(center.missing) as u32 != 0 {
+        return Err(Error::Unavailable);
+    }
     let mut counts = [0u32; 7];
     for dir in &SKY {
         let samples = &dir.samples[..dir.len];
         let index =
             |[x, _, z]: [i8; 3]| at.wrapping_add_signed(x as isize + z as isize * side as isize);
         let end = samples[dir.len - 1];
-        let mut blocked = (cols[index(end)].covered >> end[1]) as u32;
+        let last = cols[index(end)];
+        let mut blocked = (last.covered >> end[1]) as u32;
+        let mut missing = (Column::below(last.missing) >> end[1]) as u32;
         for &p in samples {
             if blocked == u32::MAX {
                 break;
             }
-            blocked |= (cols[index(p)].solid >> p[1]) as u32;
+            let col = cols[index(p)];
+            blocked |= (col.solid >> p[1]) as u32;
+            missing |= (col.missing >> p[1]) as u32;
+        }
+        // A cold page can only change an otherwise clear ray.
+        if missing & required & !blocked != 0 {
+            return Err(Error::Unavailable);
         }
         let mut carry = !blocked;
         for bits in &mut counts {
@@ -104,13 +119,13 @@ fn visibility(cols: &[Column], side: usize, at: usize) -> [u8; 32] {
             carry = next;
         }
     }
-    core::array::from_fn(|y| {
+    Ok(core::array::from_fn(|y| {
         let mut clear = 0;
         for (i, b) in counts.iter().enumerate() {
             clear |= ((b >> y) & 1) << i;
         }
         ((255 * clear + 32) / 64) as u8
-    })
+    }))
 }
 
 /// Column-major opacity followed by one bit-valued byte per column for
@@ -160,7 +175,7 @@ pub fn diffuse_sky(data: &mut [u8], side: usize, height: usize) -> Result<(), Er
                 // No ray can reach a blocker above the highest occupied tick.
                 out.fill(255);
             } else {
-                out.copy_from_slice(&visibility(&cols, side, i)[..n]);
+                out.copy_from_slice(&visibility(&cols, side, i, 0)?[..n]);
             }
         }
     }
@@ -196,7 +211,12 @@ impl World<'_> {
         ]))
     }
     #[inline]
-    fn near_tick(&self, p: Tick, pending: bool, tile: usize) -> Result<Option<(u16, u16)>, Error> {
+    pub(crate) fn near_tick(
+        &self,
+        p: Tick,
+        pending: bool,
+        tile: usize,
+    ) -> Result<Option<(u16, u16)>, Error> {
         let (key, j) = address_tick(p);
         let i = if self.tiles.get(tile).is_some_and(|t| t.key == key.1) {
             tile
@@ -266,6 +286,36 @@ impl World<'_> {
         }
         Ok(())
     }
+    pub(crate) fn terrain_cover(
+        &self,
+        point: Tick,
+        pending: bool,
+        left: &mut usize,
+    ) -> Result<u64, Error> {
+        Ok(self.sky_column(point, pending, left, false)?.covered)
+    }
+
+    /// Committed sky and block light at a model, including the terrain at its world cell.
+    pub fn model_light(&self, cell: Cell) -> Result<u16, Error> {
+        let (key, j) = cell.address();
+        let i = self.lookup(key)?.ok_or(Error::Unavailable)?;
+        let page = &self.live[i];
+        if page.ids[j] == 0 || self.blocks[page.ids[j] as usize - 1].pose().is_none() {
+            return Ok(0);
+        }
+        let point = self.tiles[i].placement.world_cell(cell.1)?;
+        let roof = shift(shift(point, 3)?, 3)?;
+        let mut left = self.budget.steps;
+        // Above terrain the renderer already has the full outdoor light field.
+        if self.terrain_cover(roof, false, &mut left)? == 0 {
+            return Ok(255);
+        }
+        let ground = self.near_tick(point, false, usize::MAX)?.map_or(0, |v| v.0);
+        let sky = page.sky[j].min(ground as u8);
+        let block = page.light[j].max((ground >> 8) as u8 & 15);
+        Ok(u16::from_le_bytes([sky, block]))
+    }
+
     pub fn corner(&self, tile: usize, at: Tick, face: usize) -> Result<[u8; 4], Error> {
         self.sample_corner(tile, at, face, false)
     }
@@ -370,7 +420,7 @@ fn affects(old: u16, from: u16, to: u16, loss: u16) -> bool {
 // placement. Keys are independent of draw ownership and directory order.
 #[derive(Default)]
 pub(crate) struct Occluders {
-    placed: BTreeMap<[i32; 2], Vec<usize>>,
+    pub(crate) placed: BTreeMap<[i32; 2], Vec<usize>>,
     pub(crate) decks: BTreeMap<[i32; 2], [i32; 2]>,
 }
 impl Occluders {
@@ -457,6 +507,7 @@ impl World<'_> {
         [x, y, z]: Tick,
         pending: bool,
         left: &mut usize,
+        include_cover: bool,
     ) -> Result<Column, Error> {
         let (a, b) = (x >> 4, z >> 4);
         if self.outside_ground([x, y, z]) {
@@ -465,6 +516,11 @@ impl World<'_> {
         let j = ((z & 15) * 16 + (x & 15)) as usize;
         let mut solid = 0u64;
         let mut above = false;
+        let mut missing = 0;
+        // Bit 63 also records unresolved vertical cover above the ray window.
+        let mut cold = |dy: i64, end: i64| {
+            missing |= (u64::MAX >> (64 - end.min(64))) & (u64::MAX << dy.clamp(0, 63));
+        };
         let mut merge = |bits: u32, dy: i64| {
             if bits == 0 {
                 return;
@@ -481,11 +537,16 @@ impl World<'_> {
         };
         for (&[_, _, layer], &i) in self.terrain.range([a, b, y >> 5]..=[a, b, i32::MAX]) {
             spend(left, 1)?;
+            let dy = i64::from(layer) * 32 - i64::from(y);
             let i = i.ok_or(Error::Unavailable)?;
-            merge(
-                self.column_bits(i, j, pending)?,
-                i64::from(layer) * 32 - i64::from(y),
-            );
+            if include_cover && self.tiles[i].base.is_none() {
+                cold(dy, dy + 32);
+            } else {
+                merge(self.column_bits(i, j, pending)?, dy);
+            }
+        }
+        if !include_cover {
+            return Ok(Column::new(solid, above));
         }
         if let Some(&[lo, hi]) = self.occluders.decks.get(&[x, z]) {
             let start = (i64::from(lo) - i64::from(y)).clamp(0, 64);
@@ -511,13 +572,26 @@ impl World<'_> {
                 if dx >> 4 != i64::from(t.key[0]) || dz >> 4 != i64::from(t.key[2]) {
                     continue;
                 }
+                if t.base.is_none() {
+                    // Bound a cold page by the real shell, excluding brick padding.
+                    let Lighting::Structure { size, .. } = t.lighting else {
+                        return Err(Error::Unavailable);
+                    };
+                    let roof = i64::from(ty) + 2 * i64::from(size[1]) - i64::from(y);
+                    if dx < i64::from(size[0]) && dz < i64::from(size[2]) && roof > 0 {
+                        cold(dy, (dy + 32).min(roof));
+                    }
+                    continue;
+                }
                 merge(
                     self.column_bits(i, ((dz & 15) * 16 + (dx & 15)) as usize, pending)?,
                     dy,
                 );
             }
         }
-        Ok(Column::new(solid, above))
+        let mut column = Column::new(solid, above);
+        column.missing = missing;
+        Ok(column)
     }
 
     fn sky_window(
@@ -539,6 +613,7 @@ impl World<'_> {
                     ],
                     pending,
                     left,
+                    true,
                 )?);
             }
         }
@@ -563,7 +638,7 @@ impl World<'_> {
             &mut left,
         )?;
         let at = cols.len() / 2;
-        let sky = visibility(&cols, WIDTH, at)[0];
+        let sky = visibility(&cols, WIDTH, at, 1)?[0];
         Ok((
             u16::from(sky) | (u16::from(cols[at].covered & 1 == 0) << 12),
             0,
@@ -672,7 +747,7 @@ impl World<'_> {
         for (p, i, j, mut mask) in origins {
             let at = (p[0] - x + reach) as usize + side * (p[2] - z + reach) as usize;
             spend(left, SKY.len() + mask.count_ones() as usize)?;
-            let bytes = visibility(&cols, side, at);
+            let bytes = visibility(&cols, side, at, mask)?;
             while mask != 0 {
                 let h = mask.trailing_zeros() as usize;
                 mask &= mask - 1;
@@ -759,7 +834,7 @@ impl World<'_> {
         for j in 0..256 {
             spend(left, 64)?;
             let at = j % 16 + 12 + 40 * (j / 16 + 12);
-            let bytes = visibility(&cols, 40, at);
+            let bytes = visibility(&cols, 40, at, u32::MAX)?;
             for (h, sky) in bytes.into_iter().enumerate() {
                 let rain = u16::from(cols[at].covered >> h & 1 == 0) << 12;
                 values[j + 256 * h] = rain | u16::from(sky);

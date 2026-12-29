@@ -7,6 +7,7 @@ import {
   WATER_STREAM,
   type WaterKind,
 } from '../regions';
+import { proveRoutes } from './portal';
 import { planGround } from './columns';
 import { planFlights, type Flyer } from './flights';
 import { contentOf } from './lookup';
@@ -96,6 +97,11 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
       heard.push(...planned.warnings);
     }
     const flights = planFlights(terrain, zones, flyers);
+    const grids = new Map(
+      input.intent.places.flatMap(({ use, span }) =>
+        use.map((ref) => [ref.id, contentOf(input.packs, ref, 'structure', span).grid] as const),
+      ),
+    );
     const laidOut = {
       seed: terrain.seed,
       terrain: terrain.spec,
@@ -107,10 +113,11 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
       start: planStart(input.intent, zones),
       waterKinds: waterKindsOf(terrain),
       flights,
-      tiles: indexTiles(zones, flights, terrain.tileBlocks),
+      tiles: indexTiles(grids, zones, flights, terrain.tileBlocks),
       stats,
     };
     const plan = { ...laidOut, warnings: [...heard, ...unheardRules(input, laidOut)] };
+    proveRoutes(input, plan, grids);
     return { ok: true, plan };
   } catch (error) {
     // A failed build publishes nothing.

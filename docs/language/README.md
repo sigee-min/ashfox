@@ -820,6 +820,8 @@ Buildings on the lots of a zone. A zone that places structures states walk_width
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `at` | `{"kind":"vec3","unit":"block"}` | true | — | Fixed world origin of one structure, in blocks from the domain centre. |
+| `turn` | `{"kind":"number","integer":true,"unit":"plain","min":0,"max":3}` | true | — | Quarter turns from south towards east. When written, needs at. |
 | `in` | `{"kind":"ref","target":"local"}` | false | — | Local zone block where structures are placed. |
 | `use` | `{"kind":"ref","target":"export"}` | false | — | Structure to place, or [a, b, ...] with at least two that alternate in that order. |
 | `count` | `{"kind":"number","integer":true,"unit":"plain","min":1,"max":10000}` | false | — | Exact whole number of structures to place, from 1 to 10000. |
@@ -1395,6 +1397,11 @@ Ordered density operation in a terrain.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `start` | `{"kind":"tag"}` | true | — | Required sweep entrance, a named mouth, sweep endpoint or place.socket. When written, needs end. |
+| `end` | `{"kind":"tag"}` | true | — | Required sweep exit, a named mouth, sweep endpoint or place.socket. When written, needs start. |
+| `lanes` | `{"kind":"number","integer":true,"unit":"plain","min":1,"max":16}` | true | — | Clear route width in whole cells. When written, needs start. |
+| `clearance` | `{"kind":"number","unit":"block","min":2,"max":16383}` | true | — | Required common headroom over steps. When written, needs start. |
+| `outward` | `{"kind":"enum","values":["north","south","east","west"]}` | true | — | Normal of the opening on a rectangular cut. |
 | `op` | `{"kind":"enum","values":["union","intersection","subtract","protect"]}` | false | — | Apply in written order. Protected solids survive all cuts. |
 | `shape` | `{"kind":"enum","values":["box","sweep","chamber","shaft","dome","landing"]}` | true | — | Bounded shape. Defaults to a box. |
 | `axis_x` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | true | — | X coordinates from the domain centre. |

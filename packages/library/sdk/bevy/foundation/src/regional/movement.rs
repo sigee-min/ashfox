@@ -60,6 +60,7 @@ fn flood(
     within: impl Fn(i64, i64) -> bool,
     goal: Option<RegionalCell>,
     floors: impl Fn(i64, i64) -> Vec<i32>,
+    cross: impl Fn(RegionalCell, RegionalCell) -> Option<bool>,
 ) -> Flood {
     let mut order = vec![start];
     let mut from = HashMap::from([(start, None)]);
@@ -85,8 +86,14 @@ fn flood(
                     && tick.abs_diff(cell.2) <= CLIMB_TICKS as u32
                     && let std::collections::hash_map::Entry::Vacant(entry) = from.entry(next)
                 {
-                    entry.insert(Some(cell));
-                    order.push(next);
+                    match cross(cell, next) {
+                        None => unloaded = true,
+                        Some(false) => (),
+                        Some(true) => {
+                            entry.insert(Some(cell));
+                            order.push(next);
+                        }
+                    }
                 }
             }
         }
@@ -102,6 +109,7 @@ pub fn find_regional_way(
     from: ([i64; 2], Option<i32>),
     to: ([i64; 2], Option<i32>),
     floors: impl Fn(i64, i64) -> Vec<i32>,
+    cross: impl Fn(RegionalCell, RegionalCell) -> Option<bool>,
 ) -> RegionalWay {
     let resolve = |([x, z], reference): ([i64; 2], Option<i32>)| {
         let road = ground(x, z)?;
@@ -119,7 +127,7 @@ pub fn find_regional_way(
     let (Some(start), Some(goal)) = (start, goal) else {
         return RegionalWay::NoPath;
     };
-    let found = flood(&ground, start, |_, _| true, Some(goal), floors);
+    let found = flood(&ground, start, |_, _| true, Some(goal), floors, cross);
     match found.way_to(goal) {
         Some(cells) => RegionalWay::Found(cells),
         None if found.cut => RegionalWay::Unavailable,
@@ -152,7 +160,15 @@ pub fn plan_regional_walk(
         }
     }
     let start = (hx, hz, ground(hx, hz)??);
-    let reachable = flood(&ground, start, within, None, |_, _| Vec::new()).order;
+    let reachable = flood(
+        &ground,
+        start,
+        within,
+        None,
+        |_, _| Vec::new(),
+        |_, _| Some(true),
+    )
+    .order;
     let places =
         (0..STOPS).map(|at| reachable[hash(&format!("{id}/{at}")) as usize % reachable.len()]);
     let mut legs = Vec::new();
@@ -160,7 +176,15 @@ pub fn plan_regional_walk(
     for next in places.chain([start]) {
         // A step down may not lead back up, so a place without a way from here is passed over.
         let goal = next;
-        if let Some(way) = flood(&ground, here, within, Some(goal), |_, _| Vec::new()).way_to(goal)
+        if let Some(way) = flood(
+            &ground,
+            here,
+            within,
+            Some(goal),
+            |_, _| Vec::new(),
+            |_, _| Some(true),
+        )
+        .way_to(goal)
         {
             legs.push(way);
             here = next;

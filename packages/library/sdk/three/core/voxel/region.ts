@@ -264,6 +264,7 @@ interface VoxelSight {
   eye: VoxelPoint;
   ahead?: VoxelPoint;
   sees(at: VoxelPoint, max?: VoxelPoint): boolean;
+  casts(at: VoxelPoint): boolean;
   position: VoxelPoint;
   target?: VoxelPoint;
 }
@@ -329,6 +330,24 @@ function voxelFragmentCover(
     }
   return { fragments, selected, signature };
 }
+function voxelTerrainCover(
+  directory: VoxelResident['directory'],
+  sight: VoxelSight,
+  visible: Set<VoxelPoint>,
+  shadowOnly: Set<VoxelPoint>,
+) {
+  let signature = '';
+  for (const [index, { at }] of directory.bricks.entries()) {
+    if (!sight.sees(at)) {
+      if (!sight.casts(at)) continue;
+      shadowOnly.add(at);
+      signature += 's';
+    }
+    visible.add(at);
+    signature += ':' + index;
+  }
+  return signature;
+}
 function voxelCover(
   residents: readonly VoxelResident[],
   keys: Set<string>,
@@ -336,6 +355,7 @@ function voxelCover(
   header: RegionalHeader,
 ) {
   const visible = new Set<VoxelPoint>();
+  const shadowOnly = new Set<VoxelPoint>();
   const views = new Map<
     DataView,
     { eye: VoxelPoint; ahead: VoxelPoint | undefined; visible: Set<VoxelPoint> }
@@ -351,11 +371,7 @@ function voxelCover(
   for (const { tile, directory, placements, placed } of residents) {
     if (tile && keys.has(regionalTileKey(0, tile.x, tile.z))) {
       signature += '|' + tile.x + ',' + tile.z;
-      for (const [index, { at }] of directory.bricks.entries()) {
-        if (!sight.sees(at)) continue;
-        visible.add(at);
-        signature += ':' + index;
-      }
+      signature += voxelTerrainCover(directory, sight, visible, shadowOnly);
     }
     for (const [slot, transform] of (placements ?? []).entries()) {
       const { eye, ahead, world } = voxelLocalView(transform, sight);
@@ -377,6 +393,7 @@ function voxelCover(
     keys,
     signature,
     visible,
+    shadowOnly,
     eye: sight.eye,
     ahead: sight.ahead,
     views,

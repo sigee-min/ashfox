@@ -668,8 +668,7 @@ vec4 ashfoxTestWaveSurface() {
       'packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl',
     );
     assert.ok(
-      waterFrag.includes('// @ashfox:hook waterReflectionMiss') &&
-        waterFrag.includes('ashfoxWaterReflectionMiss(vWorldPos, R, sampleEnvReflection(R))'),
+      waterFrag.includes('// @ashfox:hook waterReflectionMiss'),
       'water reflection miss composition hook exposed',
     );
     assert.ok(

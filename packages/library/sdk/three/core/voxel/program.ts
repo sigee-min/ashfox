@@ -11,7 +11,7 @@ interface VoxelTables {
   voxelCount: { value: number };
   voxelGaps: { value: Int32Array };
   voxelTrim?: { value: THREE.DataTexture };
-  voxelHidden?: { value: Uint32Array };
+  voxelSupport?: { value: THREE.DataTexture };
   voxelRows: { value: THREE.DataTexture };
   voxelLight: { value: THREE.DataTexture };
 }
@@ -22,7 +22,7 @@ uniform ivec2 voxelGaps[7];
 #ifdef VOXEL_TRIM
 uniform highp sampler2D voxelTrim;
 uniform int voxelCount;
-uniform highp uvec4 voxelHidden[VOXEL_TRIM];
+uniform highp sampler2D voxelSupport;
 vec4 voxelVertexData(int k) { return texelFetch(voxelTrim,ivec2(k&1023,k>>10),0); }
 #endif
 uniform highp usampler2D voxelRows;
@@ -64,8 +64,9 @@ if(quad>=voxelCount){
   int k=((quad-voxelCount)*3+min(2,corner))*5;
   vec4 pos=voxelVertexData(k),norm=voxelVertexData(k+1),stId=voxelVertexData(k+3);
   int id=int(stId.z);
-  uint hidden=voxelHidden[id>>7][(id>>5)&3] & (1u<<uint(id&31));
-  position=(hidden!=0u||((stId.w<0.)!=VOXEL_PANE))?vec3(0.):pos.xyz;
+  ivec2 at=ivec2(id&511,id>>9);
+  vec4 support=texelFetch(voxelSupport,at,0);
+  position=(support.x!=0.||((stId.w<0.)!=VOXEL_PANE))?vec3(0.):pos.xyz;
   normal=norm.xyz;
   voxelLocal=pos.xyz;
   voxelOutward=norm.xyz;
@@ -80,7 +81,7 @@ if(quad>=voxelCount){
   ashfoxLayer=uint(pos.w);
   uv=stId.xy;
   _pom_bounds=voxelVertexData(k+4);
-  voxelTint=vec4(VOXEL_PANE?_pom_bounds.rgb:vec3(norm.w),0.);
+  voxelTint=vec4(VOXEL_PANE?_pom_bounds.rgb:vec3(norm.w),-round(support.y*255.)/254.);
 }else
 #endif
 {
@@ -184,9 +185,13 @@ uint voxelByte(int i){
 bool voxelFilled(int i){return (voxelByte(i>>3)&(1u<<uint(i&7)))!=0u;}
 #endif
 float voxelExposure(){
-  return voxelTint.a==0.?1.:mod(round(voxelFaceLight().x*255.),2.);
+  // Downward faces reserve their weather bit for fixture cover.
+  return voxelTint.a<=0.?1.:(voxelOutward.y<0.?0.:mod(round(voxelFaceLight().x*255.),2.));
 }
-float voxelVisibility(){
+float voxelSky(){
+  return voxelTint.a<=0.?-voxelTint.a:floor(voxelFaceLight().x*127.5+.25)/127.;
+}
+float voxelContact(){
   vec3 n=voxelOutward;
   int axis=n.x!=0.?0:(n.y!=0.?1:2);
   vec3 c=clamp(floor(voxelLocal-n*.0001),vec3(0),vec3(15));
@@ -197,7 +202,7 @@ float voxelVisibility(){
   vec3 q=voxelLocal-vec3(c)-.5;
   vec2 st=clamp(vec2(dot(q,u),dot(q,cross(n,u)))+.5,0.,1.);
   if(ao.x+ao.z>ao.y+ao.w){ao=ao.yxwz;st.x=1.-st.x;}
-  vec4 shade=round(255.*mix(.35,1.,floor(info.x*127.5+.25)/127.)*(1.-ao*(.65/3.)))/255.;
+  vec4 shade=round(255.*(1.-ao*(.65/3.)))/255.;
   return shade.x+(shade.y-shade.x)*st.x+(shade.w-shade.x)*st.y+
     (shade.x+shade.z-shade.y-shade.w)*min(st.x,st.y);
 }
@@ -238,24 +243,24 @@ function bindVoxelProgram(
   tables: VoxelTables,
   surface: number,
   terrain: boolean,
-  mask: number,
+  trim: boolean,
   at: readonly number[],
   owner?: { id: string; lights: readonly RegionalLight[] },
 ) {
   const material = mesh.material as THREE.Material;
   const pane = surface === 3;
-  const key = '|voxel:' + surface + Number(terrain) + ':' + (terrain ? 0 : mask);
+  const key = '|voxel:' + surface + Number(terrain) + ':' + Number(trim);
   const voxelUvScale = { value: getArraySurface(material)?.uvScale ?? 1 };
   const bridge = threeAdapter().materialHooks;
   const lighting = (terrain ? '' : '#define ASHFOX_VOXEL_SHELL\n') + voxelLighting;
-  const visibility = terrain ? '1.' : '(voxelTint.a==0.?1.:voxelVisibility())';
+  const visibility = terrain ? '1.' : '(voxelTint.a<=0.?1.:voxelContact())';
   function vertex(
     shader: Pick<THREE.WebGLProgramParametersWithUniforms, 'uniforms' | 'vertexShader'>,
     corners = terrain,
   ) {
     Object.assign(shader.uniforms, tables, { voxelUvScale });
     shader.vertexShader =
-      (mask && !corners ? '#define VOXEL_TRIM ' + mask + '\n' : '') +
+      (trim && !corners ? '#define VOXEL_TRIM\n' : '') +
       voxelDeclarations +
       shader.vertexShader.replace(
         /void main\s*\(\s*\)\s*\{/,

@@ -188,8 +188,9 @@ vec3 ashfoxWaterReflectionMiss(vec3 worldPos, vec3 reflDir, vec3 envResult) {
   vec3 hEm;
   vec3 hN;
   float hDist;
+  vec3 origin = worldPos + vec3(0.0, 0.12, 0.0);
   int st = ashfoxTraceVoxelDda(
-    worldPos + vec3(0.0, 0.12, 0.0),
+    origin,
     reflDir,
     uAshfoxRayMaxReach,
     0.05,
@@ -199,8 +200,10 @@ vec3 ashfoxWaterReflectionMiss(vec3 worldPos, vec3 reflDir, vec3 envResult) {
     hDist
   );
   if (st == 2) {
-    vec3 hitCol = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, uSunDir, uSunColor * max(uDaylight, 0.12));
     float distFade = 1.0 - smoothstep(uAshfoxRayMaxReach * 0.72, uAshfoxRayMaxReach, hDist);
+    if (distFade <= 0.0) return envResult;
+    vec3 hitCol = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, origin + reflDir * hDist,
+                                        clamp(vSkyAccess, 0.0, 1.0), uSunDir, uSunColor * max(uDaylight, 0.12));
     return mix(envResult, hitCol, distFade);
   }
   return envResult;

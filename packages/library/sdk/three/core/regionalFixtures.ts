@@ -19,12 +19,6 @@ export interface RegionalFixtures {
   readonly emitters: readonly WorldAmbientEmitter[];
 }
 
-const HELD = {
-  night: 'nightLights',
-  interior: 'interiorLights',
-  basement: 'subterraneanLights',
-} as const;
-
 const fixtureLights = (
   id: string,
   lights: readonly RegionalLight[] = [],
@@ -50,16 +44,24 @@ const installedDesign = (
   id: string,
   contacts?: VoxelContacts,
 ) => contacts?.design(id, base) ?? base;
+const fixtureGroup = (lamp: AshfoxWorldNightLight, sheltered: boolean) => {
+  if (sheltered) return 'subterraneanLights';
+  return lamp.room ? 'interiorLights' : 'nightLights';
+};
 export const regionalFixtures = (
   header: RegionalHeader,
   placements: readonly RegionalPlacement[],
   switches: ReadonlyMap<string, boolean>,
+  sheltered: (x: number, y: number, z: number) => boolean,
   contacts?: VoxelContacts,
 ): RegionalFixtures => {
-  const lights: Record<(typeof HELD)[keyof typeof HELD], AshfoxWorldNightLight[]> = {
+  const lights: Record<Exclude<keyof RegionalFixtures, 'emitters'>, AshfoxWorldNightLight[]> = {
     nightLights: [],
     interiorLights: [],
     subterraneanLights: [],
+  };
+  const add = (lamp: AshfoxWorldNightLight) => {
+    lights[fixtureGroup(lamp, sheltered(...lamp.position))].push(lamp);
   };
   const emitters: WorldAmbientEmitter[] = [];
   const matrix = new THREE.Matrix4();
@@ -72,7 +74,7 @@ export const regionalFixtures = (
     const design = installedDesign(base, placement.id, contacts);
     if (!design.lights && !design.emitters) continue;
     regionalPlacementMatrix(header, { pivot: [0, 0] }, placement, matrix);
-    for (const { when, enclosure, position, ...light } of fixtureLights(
+    for (const { enclosure, position, ...light } of fixtureLights(
       placement.id,
       design.lights,
       contacts,
@@ -90,9 +92,8 @@ export const regionalFixtures = (
           max: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
         };
       }
-      lights[HELD[when]].push({
+      add({
         ...light,
-
         id,
         position: moved(position),
         ...(room ? { enclosure: room } : {}),
@@ -110,8 +111,8 @@ export const regionalFixtures = (
       });
     }
   }
-  for (const { when, position, ...lamp } of contacts?.lights('') ?? []) {
-    lights[HELD[when]].push({
+  for (const { position, ...lamp } of contacts?.lights('') ?? []) {
+    add({
       ...lamp,
       position: point
         .set(...position)

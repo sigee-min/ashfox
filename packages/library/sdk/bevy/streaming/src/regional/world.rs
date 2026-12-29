@@ -86,19 +86,40 @@ impl Eye {
         (away, self.intersects(header, low, high))
     }
     pub(super) fn intersects(&self, header: &RegionalHeader, low: DVec3, high: DVec3) -> bool {
-        !self.view.as_ref().is_some_and(|view| {
-            view.half_spaces.iter().any(|plane| {
-                let normal = plane.normal().as_dvec3();
-                let support = DVec3::select(normal.cmpge(DVec3::ZERO), high, low);
-                normal.dot(support) * header.block_meters + f64::from(plane.d()) < 0.0
-            })
-        })
+        self.swept_view(header, low, high, DVec3::ZERO)
+    }
+
+    // A caster reaches the frustum only if the same point of its sweep
+    // satisfies all six half-spaces, up to the last cascade.
+    fn swept_view(&self, header: &RegionalHeader, low: DVec3, high: DVec3, sun: DVec3) -> bool {
+        let Some(view) = &self.view else {
+            return true;
+        };
+        let (mut start, mut end) = (0.0_f64, 1.0_f64);
+        for plane in &view.half_spaces {
+            let normal = plane.normal().as_dvec3();
+            let support = DVec3::select(normal.cmpge(DVec3::ZERO), high, low);
+            let distance = normal.dot(support) * header.block_meters + f64::from(plane.d());
+            let slope = normal.dot(sun);
+            if slope > 0. {
+                end = end.min(distance / slope);
+            } else if slope < 0. {
+                start = start.max(distance / slope);
+            } else if distance < 0. {
+                return false;
+            }
+            if start > end {
+                return false;
+            }
+        }
+        true
     }
 }
 
 /// How a step reads and admits tiles.
 #[derive(Clone, Copy)]
 pub(crate) struct Drive {
+    pub sun: Option<DVec3>,
     pub(crate) eye: Eye,
     pub(crate) reach: u32,
     pub(crate) still: bool,
@@ -277,17 +298,26 @@ impl OpenWorld {
         let frames = self.frames.as_ref().unwrap();
         let keys = self.stream.coverage();
         let mut visible = std::collections::BTreeSet::new();
+        let mut shadow_only = std::collections::BTreeSet::new();
         for key in &keys {
             let Some(directory) = &self.index.tiles[key].voxels else {
                 continue;
             };
             for row in &directory.bricks {
                 let origin = DVec3::from_array(row.at.map(|n| f64::from(n) * 16.));
-                if std::iter::once(by.eye).chain(predicted).any(|view| {
+                let mut views = std::iter::once(by.eye).chain(predicted);
+                if views.clone().any(|view| {
                     let low = origin - view.at;
                     view.intersects(&self.index.header, low, low + DVec3::splat(16.))
                 }) {
                     visible.insert(row.at);
+                } else if let Some(sun) = by.sun
+                    && views.any(|view| {
+                        let low = origin - view.at;
+                        view.swept_view(&self.index.header, low, low + DVec3::splat(16.), sun)
+                    })
+                {
+                    shadow_only.insert(row.at);
                 }
             }
         }
@@ -330,6 +360,7 @@ impl OpenWorld {
         }
         let cover = super::voxels::Cover {
             structures,
+            shadow_only: Arc::new(shadow_only),
             parts,
             eye: brick(by.eye),
             keys,

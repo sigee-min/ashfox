@@ -212,7 +212,7 @@ export function binWorldLights(
   const buildingFixtures = new Set<string>();
   const buildingIds = new Set<string>();
   const byId = new Map<string, RankedLight>();
-  const rooms = roomFixtures();
+  const rooms = new Map<string, AshfoxWorldNightLight>();
   const insert = ({ data, fixture, key }: PreparedFixture, outdoor: boolean) => {
     if (byId.has(data.id)) return;
     if (key !== undefined) {
@@ -220,7 +220,7 @@ export function binWorldLights(
       buildingFixtures.add(key);
       buildingIds.add(data.id);
     }
-    if (data.room) rooms.add(data, outdoor);
+    if (data.room) rooms.set(data.id, data);
     const [x, , z] = data.position;
     const bx = Math.floor(x / LIGHT_BIN_METRES);
     const bz = Math.floor(z / LIGHT_BIN_METRES);
@@ -261,7 +261,7 @@ export function binWorldLights(
   add(state?.subterraneanLights ?? [], 'subterraneanLights');
   return {
     bins,
-    roomFixtures: rooms.at,
+    roomFixtures: rooms,
     byId,
     hasLights: () => binCount > 0,
     totalLights: () => byId.size,
@@ -270,21 +270,6 @@ export function binWorldLights(
     addInteriorLights(lights: Iterable<AshfoxWorldNightLight>) {
       add(lights, 'interiorLights');
     },
-  };
-}
-
-// Keep a stable map between schedule changes. Only a night-only room light
-// needs a second set for daylight, when its surface and meter both go dark.
-function roomFixtures() {
-  const all = new Map<string, AshfoxWorldNightLight>();
-  let day: typeof all | undefined;
-  return {
-    add(light: AshfoxWorldNightLight, outdoor: boolean) {
-      if (outdoor) day ??= new Map(all);
-      else day?.set(light.id, light);
-      all.set(light.id, light);
-    },
-    at: (outdoor: number) => (outdoor > 0 ? all : (day ?? all)),
   };
 }
 

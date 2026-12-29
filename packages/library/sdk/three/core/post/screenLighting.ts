@@ -148,6 +148,7 @@ export class PostScreenLightingPass {
         uSceneColorTex: { value: this.fallbackTex },
         uDepthNormalTex: { value: this.fallbackTex },
         uMaterialTex: { value: this.fallbackTex },
+        uVelocityTex: { value: this.fallbackTex },
         uEmissiveTex: { value: this.fallbackTex },
         uProj: { value: this.projTmp },
         uInvProj: { value: this.invProjTmp },
@@ -331,6 +332,7 @@ export class PostScreenLightingPass {
     tu.uSceneColorTex!.value = sceneColorTex;
     tu.uDepthNormalTex!.value = dnTex!;
     tu.uMaterialTex!.value = matTex!;
+    tu.uVelocityTex!.value = velocityTex;
     tu.uEmissiveTex!.value = emTex!;
     tu.uDirections!.value = cfg.directions;
     tu.uSteps!.value = cfg.steps;

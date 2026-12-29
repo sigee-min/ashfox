@@ -137,7 +137,7 @@ impl Input {
                     key: b.at,
                     solid: b.solid,
                     edited: edited.contains(&b.at),
-                    visible: cover.visible.contains(&b.at),
+                    visible: cover.visible.contains(&b.at) || cover.shadow_only.contains(&b.at),
                     reachable: cover.near(b.at)
                         || (cover.keys.contains(key) && edited.contains(&b.at)),
                 })
@@ -393,6 +393,7 @@ pub(crate) struct Cover {
     pub parts: BTreeMap<String, (usize, BTreeSet<String>)>,
     pub keys: BTreeSet<TileKey>,
     pub visible: BTreeSet<[i32; 3]>,
+    pub shadow_only: Arc<BTreeSet<[i32; 3]>>,
     pub ahead: Option<[i32; 3]>,
 }
 impl Cover {

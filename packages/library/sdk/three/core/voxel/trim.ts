@@ -15,7 +15,11 @@ interface VoxelTrimSource {
   points: THREE.DataTexture;
   triangles: number;
   bounds: THREE.Box3;
-  rows: (VoxelTrim & { panes: number; opaque: number; shadowBounds: THREE.Box3 })[];
+  rows: (VoxelTrim & {
+    panes: number;
+    opaque: number;
+    shadowBounds: THREE.Box3;
+  })[];
 }
 
 // GLTFLoader keeps the quantization transform on joint zero for leaf rigs.
@@ -143,12 +147,20 @@ async function voxelTrims(
     model.scene.traverse((node) => {
       const mesh = node as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const ref = model.parser.associations.get(mesh) as { meshes: number; primitives: number };
+      const ref = model.parser.associations.get(mesh) as {
+        meshes: number;
+        primitives: number;
+      };
       parts.set(ref.meshes * 65536 + ref.primitives, voxelTrimPart(mesh, origin));
     });
     const base = rows.length;
     for (const row of table.rows)
-      rows.push({ ...row, panes: 0, opaque: 0, shadowBounds: new THREE.Box3() });
+      rows.push({
+        ...row,
+        panes: 0,
+        opaque: 0,
+        shadowBounds: new THREE.Box3(),
+      });
     voxelTrimRuns(table, model.parser.json, (key, start, n, id) => {
       const part = parts.get(key);
       checkVoxel(part);
@@ -162,7 +174,8 @@ async function voxelTrims(
 }
 
 class VoxelTrimPlacement {
-  readonly hidden: Uint32Array;
+  readonly supports: THREE.DataTexture;
+  readonly pages = new Map<string, Uint8Array>();
   panes = 0;
   opaque = 0;
   changed?: (bounds: THREE.Box3) => void;
@@ -171,11 +184,32 @@ class VoxelTrimPlacement {
       this.panes += row.panes;
       this.opaque += row.opaque;
     }
-    this.hidden = new Uint32Array(4 * Math.ceil(source.rows.length / 128));
+    const width = Math.min(512, source.rows.length);
+    const height = Math.ceil(source.rows.length / width);
+    this.supports = new THREE.DataTexture(
+      new Uint8Array(width * height * 2),
+      width,
+      height,
+      THREE.RGFormat,
+    );
+  }
+  // The open side belongs to the carrier set. A bevel normal can point into
+  // the wall, so use the most exposed published face of the supports.
+  resolve() {
+    const data = this.supports.image.data!;
+    for (const [id, row] of this.source.rows.entries()) {
+      let sky = 0;
+      for (const [x, y, z] of row.cells) {
+        const page = this.pages.get([x >> 4, y >> 4, z >> 4].join());
+        if (!page) continue;
+        const cell = (x & 15) + 16 * (z & 15) + 256 * (y & 15);
+        for (let f = 0; f < 6; f++) sky = Math.max(sky, page[2 * (4096 * f + cell)]! & 254);
+      }
+      data[id * 2 + 1] = sky;
+    }
+    this.supports.needsUpdate = true;
   }
   carrier(id: number) {
-    const word = id >> 5,
-      bit = 1 << (id & 31);
     let missing = 0;
     return (shown: boolean) => {
       const visible = missing === 0;
@@ -184,8 +218,8 @@ class VoxelTrimPlacement {
       const row = this.source.rows[id]!;
       this.panes += shown ? row.panes : -row.panes;
       this.opaque += shown ? row.opaque : -row.opaque;
-      if (missing) this.hidden[word]! |= bit;
-      else this.hidden[word]! &= ~bit;
+      this.supports.image.data![id * 2] = Number(!shown);
+      this.supports.needsUpdate = true;
       this.changed?.(row.shadowBounds);
     };
   }

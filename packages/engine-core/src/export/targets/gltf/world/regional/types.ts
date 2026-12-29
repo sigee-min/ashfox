@@ -56,11 +56,6 @@ export interface Solid {
   readonly originY: number;
   /** By `(y * sizeZ + z) * sizeX + x`; 0 and below are empty. */
   readonly voxels: BrickField;
-  /**
-   * Per grid column, by `sz * sizeX + sx`: the lowest layer below ground that the file carves or
-   * fills, or 0 where it leaves the ground alone.
-   */
-  readonly dig: Int16Array;
   /** Spans per grid column, by `sz * sizeX + sx`, in cell layers from `originY`. */
   readonly stacks: readonly Stack[];
   /** Per state: whether it gives light. */

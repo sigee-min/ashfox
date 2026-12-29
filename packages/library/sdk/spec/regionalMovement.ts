@@ -42,7 +42,8 @@ const STEPS = [
   [0, -1],
 ] as const;
 
-function regionalFrontier(start: RegionalCell) {
+type Crossing = (from: RegionalCell, to: RegionalCell) => boolean | undefined;
+function regionalFrontier(start: RegionalCell, cross: Crossing) {
   const order: RegionalCell[] = [start];
   const from = new Map<string, RegionalCell | null>([[start.join(), null]]);
   const visit = (cell: RegionalCell, x: number, z: number, y: number) => {
@@ -54,6 +55,7 @@ function regionalFrontier(start: RegionalCell) {
     const next: RegionalCell = [x, z, y];
     const key = next.join();
     if (from.has(key)) return;
+    if (!cross(cell, next)) return;
     from.set(key, cell);
     order.push(next);
   };
@@ -72,11 +74,16 @@ const flood = (
   ground: RegionalGround,
   start: RegionalCell,
   within: (x: number, z: number) => boolean,
+  cross: Crossing,
   goal?: RegionalCell,
   floors?: (x: number, z: number) => readonly number[],
 ) => {
-  const { order, visit, wayTo } = regionalFrontier(start);
   let unloaded = false;
+  const { order, visit, wayTo } = regionalFrontier(start, (a, b) => {
+    const allowed = cross(a, b);
+    if (allowed === undefined) unloaded = true;
+    return allowed;
+  });
   for (let at = 0; at < order.length && order.length < REGIONAL_MOVEMENT.searchCells; at += 1) {
     const cell = order[at]!;
     if (goal && cell.every((n, i) => goal[i] === n)) break;
@@ -90,10 +97,14 @@ const flood = (
         continue;
       }
       if (tick !== null) visit(cell, x, z, tick);
-      if (floors) for (const y of floors(x, z)) visit(cell, x, z, y);
+      for (const y of floors?.(x, z) ?? []) visit(cell, x, z, y);
     }
   }
-  return { order, wayTo, cut: unloaded || order.length >= REGIONAL_MOVEMENT.searchCells };
+  return {
+    order,
+    wayTo,
+    cut: unloaded || order.length >= REGIONAL_MOVEMENT.searchCells,
+  };
 };
 
 /**
@@ -104,19 +115,20 @@ export const findRegionalWay = (
   ground: RegionalGround,
   from: readonly [number, number, number?],
   to: readonly [number, number, number?],
-  floors?: (x: number, z: number) => readonly number[],
+  floors: (x: number, z: number) => readonly number[],
+  cross: Crossing,
 ): RegionalWay => {
   const resolve = ([x, z, y]: typeof from) => {
     const road = ground(x, z);
     if (road === undefined || y === undefined || y === road) return road;
-    return floors?.(x, z).includes(y) ? y : null;
+    return floors(x, z).includes(y) ? y : null;
   };
   const start = resolve(from),
     end = resolve(to);
   if (start === undefined || end === undefined) return { status: 'unavailable' };
   if (start === null || end === null) return { status: 'no-path' };
   const goal: RegionalCell = [to[0], to[1], end];
-  const found = flood(ground, [from[0], from[1], start], () => true, goal, floors);
+  const found = flood(ground, [from[0], from[1], start], () => true, cross, goal, floors);
   const cells = found.wayTo(goal);
   return cells ? { status: 'found', cells } : { status: found.cut ? 'unavailable' : 'no-path' };
 };
@@ -166,7 +178,7 @@ export const planRegionalWalk = (
   const tick = ground(hx, hz);
   if (typeof tick !== 'number') return undefined;
   const home: RegionalCell = [hx, hz, tick];
-  const reachable = flood(ground, home, within).order;
+  const reachable = flood(ground, home, within, () => true).order;
   const places = Array.from(
     { length: stops },
     (_, at) => reachable[hash(`${id}/${at}`) % reachable.length]!,
@@ -175,7 +187,7 @@ export const planRegionalWalk = (
   let here = home;
   for (const next of [...places, home]) {
     // A step down may not lead back up, so a place without a way from here is passed over.
-    const way = flood(ground, here, within, next).wayTo(next);
+    const way = flood(ground, here, within, () => true, next).wayTo(next);
     if (!way) continue;
     legs.push(way);
     here = next;
@@ -250,6 +262,7 @@ export const answerRegionalCase = (
         const value = upper?.[z - origin[1]!]?.[x - origin[0]!];
         return value ? [Number(value)] : [];
       },
+      () => true,
     );
   const walker = {
     id: actor.id,

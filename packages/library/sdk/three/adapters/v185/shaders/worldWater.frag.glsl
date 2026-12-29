@@ -915,7 +915,7 @@ void main() {
     envMiss = ashfoxWaterPath(envMiss, travel, 1.0);
     ssrRgb = ashfoxWaterPath(ssrRgb, hitT, 1.0);
   } else if (ssrConf < 0.999) {
-    envMiss = ashfoxWaterReflectionMiss(vWorldPos, R, sampleEnvReflection(R)) * reflAccess;
+    envMiss = ashfoxWaterReflectionMiss(vWorldPos, R, sampleEnvReflection(R) * reflAccess);
   }
   vec3 refl = mix(envMiss, ssrRgb, ssrConf);
   float reflWeight = clamp(fresnel, 0.0, 1.0);

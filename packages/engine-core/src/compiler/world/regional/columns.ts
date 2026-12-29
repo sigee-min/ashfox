@@ -186,23 +186,25 @@ function choose(
   low: number,
   samples: ReturnType<typeof contributors>,
 ): GroundChoice {
-  let family = plan.ground.domain;
-  let { soil: soilId, rock: rockId } = family.surfaceOf;
-  if (samples.length) {
-    family = familyAt(plan, x, z, high - 0.5, samples);
+  const base = high === terrain.heights[at];
+  const family = samples.length ? familyAt(plan, x, z, high - 0.5, samples) : plan.ground.domain;
+  const { surfaceOf, shoreBlocks, rockSlope } = family;
+  // Only the sky-facing skin grows topsoil. A buried cut exposes its own bed.
+  const soilDepth = base ? family.soilDepthTicks : 0;
+  let soilId = base ? surfaceOf.soil : surfaceOf.rock;
+  let rockId = surfaceOf.rock;
+  if (base && samples.length) {
     // Sample the first half-cell of each underlying band below the one-block skin.
     soilId = familyAt(plan, x, z, high - 2.5, samples).surfaceOf.soil;
     rockId = familyAt(plan, x, z, high - 2.5 - family.soilDepthTicks, samples).surfaceOf.rock;
   }
-  const { surfaceOf, shoreBlocks, rockSlope, soilDepthTicks: soilDepth } = family;
   const pick = (surface: number) => {
     const mix = plan.surfaces[surface]!;
     return mix.layers.length > 1 ? mixLayer(plan.seed, mix, x, z, 0) : 0;
   };
-  const base = high === terrain.heights[at];
   const skin = terrain.skin ?? terrain;
-  const slope = base ? skin.slope[at]! : 0;
-  let role: GroundRole = rockSlope !== undefined && slope / 2 >= rockSlope ? 'rock' : 'top';
+  const cliff = rockSlope !== undefined && skin.slope[at]! / 2 >= rockSlope;
+  let role: GroundRole = !base || cliff ? 'rock' : 'top';
   if (base && skin.waterDistance[at]! <= shoreBlocks) role = 'shore';
   if (base && terrain.waterKind[at]) role = 'bed';
   const rock = pick(rockId);

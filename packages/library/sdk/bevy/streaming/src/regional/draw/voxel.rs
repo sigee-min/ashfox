@@ -540,9 +540,21 @@ impl Arena {
         }
         layout.illuminate(world, |i, bytes| {
             let draw = self.next[i].1;
+            if let Some(tile) = world.tile(i)
+                && tile.placement.id != 0
+                && let Some(detail) = self
+                    .details
+                    .iter()
+                    .find(|d| d.placement == tile.placement.id)
+            {
+                detail.load(tile.key, bytes);
+            }
             self.write_corners(i, &draw, bytes);
             Ok(())
         })?;
+        for detail in &mut self.details {
+            detail.initialize(&self.queue);
+        }
         self.flush()?;
         self.exchange();
         self.revision = Some((world.revision().generation, world.revision().revision));
@@ -551,6 +563,9 @@ impl Arena {
 
     fn reset(&mut self) {
         self.next.clear();
+        for detail in &mut self.details {
+            detail.reset();
+        }
         self.orders.clear();
         for bank in &mut self.banks {
             bank.reset();
@@ -617,6 +632,15 @@ impl Arena {
                 |out| pending.shade(slot, out),
                 |at, f| pending.corner(slot, at, f),
             )?;
+            if !page.1.is_empty()
+                && tile.placement.id != 0
+                && let Some(detail) = self
+                    .details
+                    .iter_mut()
+                    .find(|d| d.placement == tile.placement.id)
+            {
+                detail.update(tile.key, self.shell.as_flattened());
+            }
             self.next.push((i, draw));
         }
         self.switched.clear();
@@ -665,6 +689,7 @@ pub(crate) struct Picture {
     materials: Vec<u32>,
     surfaces: Vec<Surface>,
     owners: Vec<Option<TileKey>>,
+    shadow_only: Arc<std::collections::BTreeSet<[i32; 3]>>,
     side: i32,
     draws: Vec<[Option<Entity>; GROUPS]>,
     pub(super) retained: super::trim::Retained,
@@ -688,7 +713,12 @@ impl Picture {
         )
     }
 
-    fn new(ecs: &mut Ecs, open: &OpenWorld, live: &Resident) -> Result<Self, Error> {
+    fn new(
+        ecs: &mut Ecs,
+        open: &OpenWorld,
+        live: &Resident,
+        cover: &crate::regional::voxels::Cover,
+    ) -> Result<Self, Error> {
         let layout = live.borrow_layout();
         let linked = live.borrow_linked();
         let world = live.borrow_world();
@@ -794,6 +824,7 @@ impl Picture {
             materials,
             surfaces,
             owners,
+            shadow_only: cover.shadow_only.clone(),
             retained: HashMap::new(),
             bindings: super::trim::Bindings::new(ecs),
             details,
@@ -815,7 +846,12 @@ impl Picture {
         }
         let surface = &self.surfaces[draw.bank];
 
-        for (group, entity) in self.draws[i].iter_mut().enumerate() {
+        let first = if tile.placement.id == 0 && self.shadow_only.contains(&tile.key) {
+            CASTERS
+        } else {
+            0
+        };
+        for (group, entity) in self.draws[i].iter_mut().enumerate().skip(first) {
             if let Some(id) = *entity {
                 self.buckets.update(ecs, id, draw, group);
                 if !shown {
@@ -953,7 +989,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     open.incoming = Some((cover, candidate));
                     continue;
                 };
-                let Ok(mut next) = Picture::new(ecs, open, &candidate) else {
+                let Ok(mut next) = Picture::new(ecs, open, &candidate, &cover) else {
                     continue;
                 };
                 if let Err(why) =
@@ -984,7 +1020,10 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 continue;
             }
             if open.picture.pages.is_none() {
-                match Picture::new(ecs, open, &live) {
+                let Some(cover) = &open.cover else {
+                    continue;
+                };
+                match Picture::new(ecs, open, &live, cover) {
                     Ok(picture) => {
                         open.picture.pages = Some(picture);
                         swapped = true;

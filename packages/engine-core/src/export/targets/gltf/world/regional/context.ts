@@ -122,7 +122,6 @@ const boxSolid = (model: CompiledModel, shading: Shading): Solid => {
     size,
     originY: 0,
     voxels,
-    dig: new Int16Array(width * depth),
     stacks: gridStacks({ size, ground: 0, voxels }),
     light: Uint8Array.of(0, 0, 1),
     code: Uint16Array.of(0, 0, 0, 0, lamp, lamp),
@@ -140,19 +139,6 @@ interface Shading {
   /** The code of a lamp head, which stands in for a model. */
   readonly lamp: number;
 }
-
-/** A voxel below zero leaves what was there; 0 carves it and above 0 fills it. */
-const digOf = (grid: StructureShapeGrid): Int16Array => {
-  const [width, , depth] = grid.size;
-  const originY = grid.originY ?? 0;
-  const dig = new Int16Array(width * depth);
-  for (const i of cellIndices(grid.voxels)) {
-    const y = Math.floor(i / dig.length) + originY;
-    if (y >= 0) break;
-    if (!dig[i % dig.length]) dig[i % dig.length] = y;
-  }
-  return dig;
-};
 
 const gridSolid = (grid: StructureShapeGrid, shading: Shading): Solid => {
   const { blockMeters } = shading;
@@ -174,7 +160,6 @@ const gridSolid = (grid: StructureShapeGrid, shading: Shading): Solid => {
     size: grid.size,
     originY,
     voxels,
-    dig: digOf(grid),
     stacks: gridStacks({ size: grid.size, ground: Math.max(0, -originY), voxels }),
     light,
     code,

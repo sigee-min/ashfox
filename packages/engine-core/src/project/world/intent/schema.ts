@@ -260,6 +260,14 @@ const WORLD_FIELD_TABLE = deepFreeze({
     style: packRef(['square'], 'Pack square: its field, rings, centre and surroundings.', true),
   },
   place: {
+    at: field(
+      { valueKind: 'coord3', units: ['block'] },
+      'Fixed world origin of one structure, in blocks from the domain centre.',
+    ),
+    turn: field(
+      { valueKind: 'int', units: PLAIN, min: 0, max: 3, needs: ['at'] },
+      'Quarter turns from south towards east.',
+    ),
     in: localRef(['zone'], 'Local zone block where structures are placed.', true),
     use: field(
       { valueKind: 'refOrList', packRefs: ['structure'], required: true },
@@ -328,6 +336,27 @@ const controls = (help: string, min: number, max: number) =>
 // At period p, trilinear integer weights sum to (2p)(4p)(2p).
 // With 16-bit corners, 16 * 1024 ** 3 * 65536 = 2 ** 50, exact in a Number.
 export const WORLD_VOLUME_TABLE = deepFreeze({
+  start: field(
+    { valueKind: 'ref', needs: ['end'] },
+    'Required sweep entrance, a named mouth, sweep endpoint or place.socket.',
+  ),
+  end: field(
+    { valueKind: 'ref', needs: ['start'] },
+    'Required sweep exit, a named mouth, sweep endpoint or place.socket.',
+  ),
+  lanes: field(
+    { valueKind: 'int', units: PLAIN, min: 1, max: 16, needs: ['start'] },
+    'Clear route width in whole cells.',
+  ),
+  clearance: field(
+    { valueKind: 'height', units: ['block'], min: 2, max: 16383, needs: ['start'] },
+    'Required common headroom over steps.',
+  ),
+  outward: enumField(
+    ['north', 'south', 'east', 'west'],
+    'Normal of the opening on a rectangular cut.',
+  ),
+
   op: enumField(
     ['union', 'intersection', 'subtract', 'protect'],
     'Apply in written order. Protected solids survive all cuts.',
@@ -575,6 +604,22 @@ const zoneStates = (
   kind,
   help,
   check: ({ name, fields, resolved, bySymbol, fail }) => {
+    if (kind === 'place' && resolved.at) {
+      if (
+        resolved.count !== 1 ||
+        !Array.isArray(resolved.use) ||
+        resolved.use.length !== 1 ||
+        resolved.front ||
+        resolved.support !== 'land'
+      )
+        fail(
+          'world.invalid-placement',
+          `Place "${name}" needs one structure without a frontage at a fixed origin.`,
+          fields.at!.span,
+          'Use count = 1 and a single land structure.',
+        );
+      return;
+    }
     const zone = typeof resolved.in === 'string' ? bySymbol.get(resolved.in) : undefined;
     if (!zone) return;
     for (const key of keys) {

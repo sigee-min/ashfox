@@ -6,7 +6,7 @@ import { brickOrigin, cellIndices, readCell } from '../../../../../compiler/stru
  * all read it.
  */
 import { LIGHT_SOLID, propagateBlockLight } from '../../../../../lighting/voxelLight';
-import { skinAt, cellOf, columnAt, eachDug, groundBand, turnFaces } from './columns';
+import { skinAt, cellOf, columnAt, groundBand, turnFaces } from './columns';
 import { CELL_FLAG, COLUMN_FLAG } from './types';
 import type { LeafInput, Placement, RegionalContext, Solid } from './types';
 
@@ -135,21 +135,13 @@ const fillTerrain = ({ volume }: Cells, input: LeafInput, context: RegionalConte
   }
 };
 
-/** A structure or prop, cell by cell; a basement takes the ground of its footprint first. */
+/** A structure or prop, cell by cell. */
 const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void => {
   const { volume, originX, originZ } = cells;
   const { size, height, y0, codes, closed, pad } = volume;
   const [width, layers, depth] = solid.size;
   const base = placement.y + ROWS * solid.originY - y0;
   const inside = (x: number, z: number) => x >= 0 && x < size && z >= 0 && z < size;
-  eachDug(placement, solid, (wx, wz, layer) => {
-    const [x, z] = [wx - originX + pad, wz - originZ + pad];
-    const at = (z * size + x) * height;
-    const ground = placement.y - y0;
-    if (!inside(x, z) || ground <= 0 || ground + ROWS * layer >= height) return;
-    codes.fill(0, at + Math.max(0, ground + ROWS * layer), at + Math.min(ground, height));
-    closed.fill(0, at + Math.max(0, ground + ROWS * layer), at + Math.min(ground, height));
-  });
   const overlaps = ([x, y, z]: readonly number[]) => {
     return (
       base + ROWS * y! < height &&

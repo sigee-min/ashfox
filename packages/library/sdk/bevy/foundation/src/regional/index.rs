@@ -147,18 +147,6 @@ pub struct RegionalArchetypeFile {
     pub sha256: String,
 }
 
-/// When a lamp burns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RegionalLightWhen {
-    /// Outdoors, from dusk to dawn.
-    Night,
-    /// In a room.
-    Interior,
-    /// Under the ground.
-    Basement,
-}
-
 /// A box in blocks from the pivot.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -424,8 +412,6 @@ pub struct RegionalLight {
     /// The room of an indoor lamp.
     #[serde(default)]
     pub enclosure: Option<RegionalBox>,
-    /// When it burns.
-    pub when: RegionalLightWhen,
 }
 
 /// Metres from the box of a placement within which its interior is loaded.

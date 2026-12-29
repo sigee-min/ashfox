@@ -4,7 +4,7 @@
 //! from the terrain centre.
 
 use ashfox_bevy_foundation::regional::{
-    RegionalHeader, RegionalPlacement, RegionalWay, TileKey, find_regional_way,
+    RegionalCell, RegionalHeader, RegionalPlacement, RegionalWay, TileKey, find_regional_way,
 };
 use bevy::ecs::resource::Resource;
 use bevy::math::DVec3;
@@ -79,8 +79,8 @@ pub struct AshfoxRegionalGround {
     world: Option<[[i64; 2]; 2]>,
     tiles: HashMap<[i32; 2], Arc<RegionalGroundData>>,
     cells: Option<Arc<super::spatial::Cells>>,
-    // A ground change invalidates the floor. A structure change only
-    // invalidates clearance. Neither the floor nor the route is cached.
+    // Absolute half-block ticks of committed edits. Both terrain and placed
+    // cells can change support and clearance at any storey.
     changed: HashMap<[i64; 2], BTreeMap<i32, bool>>,
 }
 
@@ -139,15 +139,65 @@ impl AshfoxRegionalGround {
     pub(crate) fn refresh(&mut self, resident: &super::voxels::Resident) {
         self.changed.clear();
         for change in resident.borrow_world().delta() {
-            let [x, y, z] = resident
-                .borrow_layout()
-                .absolute(change.cell)
-                .expect("committed regional cell");
+            let (owner, cell) = (change.cell.0, change.cell.1);
+            let [x, y, z] = if owner == 0 {
+                [cell[0], 2 * cell[1], cell[2]]
+            } else {
+                let tiles = &resident.borrow_layout().tiles;
+                let i = tiles.partition_point(|t| t.placement.id < owner);
+                tiles[i]
+                    .placement
+                    .world_cell(cell)
+                    .expect("committed regional cell")
+            };
             let changes = self.changed.entry([x.into(), z.into()]).or_default();
-            if change.cell.0 == 0 {
-                changes.insert(y, change.value.block_id != 0);
-            }
+            changes.insert(y, Self::supports(resident.borrow_world(), change.cell));
         }
+    }
+
+    // An open leaf still occupies the cell, but does not support its centre.
+    fn supports(world: &ashfox_voxel_core::World, cell: ashfox_voxel_core::Cell) -> bool {
+        world
+            .cell_box(cell, 0)
+            .ok()
+            .flatten()
+            .is_some_and(|b| b.min[0] <= 0.5 && b.max[0] > 0.5 && b.min[2] <= 0.5 && b.max[2] > 0.5)
+    }
+
+    #[cfg(feature = "render")]
+    pub(crate) fn edited_tiles(&self) -> impl Iterator<Item = TileKey> + '_ {
+        self.changed.keys().map(|&[x, z]| {
+            TileKey::new(
+                0,
+                x.div_euclid(self.tile_blocks) as i32,
+                z.div_euclid(self.tile_blocks) as i32,
+            )
+        })
+    }
+
+    #[cfg(feature = "render")]
+    pub(crate) fn sheltered(&self, at: DVec3) -> bool {
+        let (x, z) = (self.block(at.x), self.block(at.z));
+        let Some((data, i)) = self.column(x, z) else {
+            return false;
+        };
+        let y = at.y / self.block_meters;
+        let top = i32::from(data.height[i]);
+        let Some(changes) = self.changed.get(&[x, z]) else {
+            return top != self.floor_tick && f64::from(top) * 0.5 > y;
+        };
+        let Some(cells) = &self.cells else {
+            return false;
+        };
+        let live = cells.live.read().unwrap();
+        let world = live.borrow_world();
+        let covered =
+            |row| Self::supports(world, ashfox_voxel_core::Cell(0, [x as i32, row, z as i32]));
+        let start = y.floor() as i32 + 1;
+        changes
+            .range(2 * start..)
+            .any(|(&tick, &solid)| solid && covered(tick.div_euclid(2)))
+            || (start..(top + 1).div_euclid(2)).rev().any(covered)
     }
 
     fn floor(&self, bx: i64, bz: i64) -> Option<(Option<i32>, bool)> {
@@ -178,23 +228,24 @@ impl AshfoxRegionalGround {
                 .ok()
         };
         let mut foot = f64::from(tick) * 0.5;
-        if !changes.is_empty() {
-            while changes.get(&(foot.ceil() as i32)) == Some(&true) {
-                foot = foot.ceil() + 1.;
-            }
-            let start = foot + 0.25;
-            let depth = start - (f64::from(self.floor_tick) * 0.5).min(foot - 1.);
-            let Some(hit) = trace(start, -depth)? else {
-                return Some((None, false, f64::INFINITY));
-            };
-            foot = start - hit.time * depth;
+        while let Some(base) = [foot, foot.ceil()]
+            .into_iter()
+            .find(|y| changes.get(&((y * 2.) as i32)) == Some(&true))
+        {
+            foot = base + 1.;
         }
+        let start = foot + 0.25;
+        let depth = start - (f64::from(self.floor_tick) * 0.5).min(foot - 1.);
+        let Some(hit) = trace(start, -depth)? else {
+            return Some((None, false, f64::INFINITY));
+        };
+        foot = start - hit.time * depth;
         let start = foot + 0.001;
         let reach = upper.map_or(2., |end| (end - foot).max(2.));
         let ceiling = trace(start, reach)?.map_or(f64::INFINITY, |h| start + h.time * reach);
         Some((
             Some((foot * 2.).round() as i32),
-            ceiling > start + 2.,
+            ceiling >= foot + 2.,
             ceiling,
         ))
     }
@@ -216,9 +267,8 @@ impl AshfoxRegionalGround {
             end = end.max(span.floor_y / self.block_meters + 1.);
         }
         for (&y, &solid) in changes {
-            let top = y + i32::from(solid);
-            candidates.entry(top * 2).or_insert(0.);
-            end = end.max(f64::from(y) + 1.);
+            candidates.entry(y + 2 * i32::from(solid)).or_insert(0.);
+            end = end.max(f64::from(y) * 0.5 + 1.);
         }
         let mut floors = BTreeMap::new();
         for (tick, sky) in candidates {
@@ -333,6 +383,21 @@ impl AshfoxRegionalGround {
         Some(tick.filter(|_| walkable))
     }
 
+    // Sweep at the higher support so the two cells share the full headroom.
+    fn crossing(&self, (x, z, a): RegionalCell, (u, v, b): RegionalCell) -> Option<bool> {
+        let foot = f64::from(a.max(b)) * 0.5;
+        let bounds = ashfox_voxel_core::Bounds {
+            min: [x as f64 + 0.25, foot + 0.001, z as f64 + 0.25],
+            max: [x as f64 + 0.75, foot + 1.999, z as f64 + 0.75],
+        };
+        let resident = self.cells.as_ref()?.live.read().ok()?;
+        let hit = resident
+            .borrow_world()
+            .sweep(bounds, [(u - x) as f64, 0., (v - z) as f64], 1)
+            .ok()?;
+        Some(hit.is_none())
+    }
+
     /// Resolve endpoints to the road unless the caller stands on another floor.
     pub fn find_path(&self, from: DVec3, to: DVec3) -> RegionalPath {
         let levels = |x, z| {
@@ -358,12 +423,12 @@ impl AshfoxRegionalGround {
         let (Some(from), Some(to)) = (end(from), end(to)) else {
             return RegionalPath::Unavailable;
         };
-        let additional = from.1.is_some() || to.1.is_some();
         match find_regional_way(
             |x, z| self.walk_tick(x, z),
             from,
             to,
-            |x, z| if additional { levels(x, z) } else { vec![] },
+            levels,
+            |a, b| self.crossing(a, b),
         ) {
             RegionalWay::Found(cells) => RegionalPath::Found(
                 cells

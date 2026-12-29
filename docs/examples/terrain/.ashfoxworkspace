@@ -47,6 +47,30 @@
           }
         ]
       }
+    },
+    {
+      "name": "structures",
+      "root": "assets/structures",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "vault",
+            "path": "vault.ashfox"
+          },
+          {
+            "name": "marker",
+            "path": "marker.ashfox"
+          }
+        ],
+        "modules": [],
+        "dependencies": [
+          {
+            "name": "std"
+          }
+        ]
+      }
     }
   ],
   "include": [

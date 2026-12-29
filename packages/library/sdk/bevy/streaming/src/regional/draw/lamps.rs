@@ -23,6 +23,7 @@ pub(super) fn fitting(
 
 pub(super) struct Sources<'a> {
     pub header: &'a RegionalHeader,
+    pub ground: &'a crate::regional::AshfoxRegionalGround,
     pub catalog: &'a mut Catalog,
     pub origin: DVec3,
     pub root: Entity,
@@ -43,11 +44,13 @@ impl Sources<'_> {
                 })
                 .collect()
         });
-        self.tile.heads.extend(
-            definitions
-                .iter()
-                .map(|(offset, lamp)| (anchor + turn * *offset, fixture, lamp.clone())),
-        );
+        self.tile
+            .heads
+            .extend(definitions.iter().map(|(offset, lamp)| {
+                let point = anchor + turn * *offset;
+                let sheltered = self.ground.sheltered(self.origin + point.as_dvec3());
+                (point, fixture, lamp.clone(), sheltered)
+            }));
     }
     pub fn placements(&mut self, placements: &[RegionalPlacement]) {
         for (index, p) in placements.iter().enumerate() {
