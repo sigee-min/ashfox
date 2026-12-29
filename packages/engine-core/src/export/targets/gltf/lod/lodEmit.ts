@@ -1,6 +1,15 @@
 import { MODEL_LOD, type ModelBudget } from '../../../../model/compiled';
 import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
-import type { StructureProduct } from '../../../../compiler/structure/contract';
+import {
+  collectLodStats,
+  lod1TriangleTarget,
+  structurePerformanceBudget,
+} from '../../../../audit/model/performance';
+import { countMultiQuadSavings } from '../../../../compiler/structure/mesh/atlasDemote';
+import type {
+  StructureBakedBatch,
+  StructureProduct,
+} from '../../../../compiler/structure/contract';
 import type { StructureBatchLight } from '../../../../compiler/structure/mesh/lightBake';
 import type { ProjectDocument } from '../../../../model';
 import type { TextureAsset } from '../../../../model/texture';
@@ -323,20 +332,42 @@ const buildStructLod2Combined = (
   };
 };
 
+// Packing a repeating tile into an atlas splits each run at tile boundaries.
+// Preserve native repeats when the actual packed index streams exceed the budget.
+function packLod1(
+  st: StructureLodState,
+  batches: readonly StructureBakedBatch[],
+  textures: Readonly<Record<string, TextureAsset>>,
+  prefix: string,
+  target: number,
+) {
+  const pack = (sources: readonly StructureBakedBatch[]) =>
+    collapseStructureBatches(sources, textures, st.bakedLod1Prims, prefix, new Set(['opaque']));
+  const packed = pack(batches);
+  const cost = packed.batches.reduce((sum, b) => sum + b.indices.length / 3, 0);
+  if (cost <= target) return packed;
+  const repeats = batches.filter((b) => b.layer === 'opaque' && countMultiQuadSavings(b.uvs) > 0);
+  if (!repeats.length) return packed;
+  const standalone = collapseStructureBatches(repeats, textures, [], prefix, new Set());
+  const rest = pack(batches.filter((b) => !repeats.includes(b)));
+  return { ...rest, batches: [...rest.batches, ...standalone.batches] };
+}
+
 const buildStructLod1 = (
   product: StructureProduct,
   st: StructureLodState,
   sampleLight: StructureBatchLight,
+  target: number,
 ): QMesh | undefined => {
   const lod1 = product.lodLevels?.lod1;
   const rawActive = lod1?.batches.filter((b) => isActiveBatch(b, false)) ?? [];
   if (!lod1 || (rawActive.length === 0 && st.bakedLod1Prims.length === 0)) return undefined;
-  const collapsed = collapseStructureBatches(
+  const collapsed = packLod1(
+    st,
     rawActive,
     { ...st.propTextures, ...lod1.textures },
-    st.bakedLod1Prims,
     `${product.id}_lod1_atlas`,
-    new Set(['opaque']),
+    target,
   );
   const mats = buildLod1BaseMatMap(st.materials);
   const bounds = computePositionsBounds(collapsed.batches.map((b) => b.positions));
@@ -415,7 +446,7 @@ const assembleStructureHierarchy = (
     children: [l0Idx, l1Idx, l2Idx],
     extras: { ...(st.nodes[0]!.extras ?? {}), ashfoxLod: meta },
   };
-  return finalizeLodGltf(compiled, st, [0]);
+  return finalizeLodGltf(compiled, st, compiled.document.scenes[0]!.nodes);
 };
 
 /** Attach `[LOD0, LOD1, LOD2]` directly as children of root `nodes[0]` with `ashfoxLod` extras. */
@@ -445,7 +476,15 @@ export const attachStructureLods = (
       }) - 1,
     );
   }
-  const l1Voxel = buildStructLod1(product, st, sampleLight);
+  const base = collectLodStats(compiled.document).triangles[0]!;
+  const fixed = collectLodStats({
+    nodes: st.nodes,
+    meshes: st.meshes,
+    accessors: st.writer.state.accessors,
+    scenes: [{ nodes: l1Kids }],
+  }).triangles[0]!;
+  const target = lod1TriangleTarget(base, structurePerformanceBudget(product.grid.auditProfile));
+  const l1Voxel = buildStructLod1(product, st, sampleLight, target - fixed);
   if (l1Voxel) {
     l1Kids.unshift(
       st.nodes.push({
