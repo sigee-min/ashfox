@@ -10,6 +10,7 @@ default = []
 client = ["dep:meshopt-pure", "bevy/bevy_sprite", "bevy/png", "bevy/bevy_gltf"]
 
 [dependencies]
+ashfox-voxel-core = { path = "../../voxel-core", features = ["spatial"] }
 ashfox-pose = { path = "../../voxel-core/pose" }
 bevy = { version = "=0.20.1", default-features = false, features = [
     "std",

@@ -7,6 +7,7 @@ struct Bridge {
     bytes: Vec<u8>,
     input: Vec<f64>,
     output: Vec<f32>,
+    scratch: PoseScratch,
 }
 thread_local! {static DATA:RefCell<Bridge>=RefCell::default();}
 #[unsafe(no_mangle)]
@@ -98,15 +99,8 @@ pub extern "C" fn pose_sample(n: usize, controls: bool) -> i32 {
             })
             .collect();
         let pose = evaluate_layers(&b.rig, &layers, &c)?;
-        b.output.clear();
-        for t in pose.local {
-            b.output.extend(t.translation.to_array());
-            b.output.extend(t.rotation.to_array());
-            b.output.extend(t.scale.to_array());
-        }
-        for t in pose.world {
-            b.output.extend(t.to_cols_array())
-        }
+        b.output.resize(b.rig.joints.len() * 26, 0.);
+        pose.write_transforms(&mut b.output)?;
         Ok(b.output.as_ptr() as usize)
     })
 }
@@ -130,5 +124,47 @@ pub extern "C" fn pose_hits() -> i32 {
         let hit = match_zone(&shapes, id.as_deref(), bone.as_deref(), point);
         b.bytes = serde_json::to_vec(&(hit, shapes)).map_err(|e| e.to_string())?;
         Ok(b.bytes.len())
+    })
+}
+
+/// Clip and time columns followed by optional instance matrices.
+#[unsafe(no_mangle)]
+pub extern "C" fn pose_batch(n: usize, zones: bool) -> i32 {
+    run(|b| {
+        if n.checked_mul(if zones { 18 } else { 2 }) != Some(b.input.len()) {
+            return Err("invalid pose columns".into());
+        }
+        let width = b.rig.joints.len() * 26 + if zones { b.rig.zones.len() * 16 } else { 0 };
+        let length = n
+            .checked_mul(width)
+            .filter(|&k| k <= (1 << 26))
+            .ok_or("pose capacity")?;
+        b.output
+            .try_reserve(length.saturating_sub(b.output.len()))
+            .map_err(|_| "pose capacity")?;
+        b.output.resize(length, 0.);
+        for i in 0..n {
+            let clip = b.input[i];
+            if clip < 0. || clip.fract() != 0. {
+                return Err("invalid clip".into());
+            }
+            let instance = zones.then(|| {
+                [Mat4::from_cols_array(&std::array::from_fn(|j| {
+                    b.input[2 * n + 16 * i + j] as f32
+                }))]
+            });
+            Samples {
+                clips: &[clip as usize],
+                seconds: &[b.input[n + i]],
+                instances: instance.as_ref().map(|m| m.as_slice()),
+            }
+            .at(
+                &b.rig,
+                0,
+                &mut b.scratch,
+                &mut b.output[i * width..(i + 1) * width],
+            )?;
+        }
+        Ok(b.output.as_ptr() as usize)
     })
 }

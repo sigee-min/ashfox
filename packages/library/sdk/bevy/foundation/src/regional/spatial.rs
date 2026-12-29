@@ -6,6 +6,9 @@ use bevy::math::{DMat3, DVec3 as V};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashSet};
 
+use ashfox_voxel_core::contact::{
+    Cast, Edge, Vertex, box_contact, convex_box, corners, hull, topology,
+};
 mod world;
 pub use world::*;
 
@@ -207,7 +210,7 @@ impl<'a> Instance<'a> {
 }
 
 /// Closed probe centered at the query origin.
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Probe {
     /// Ray or point overlap.
@@ -226,7 +229,7 @@ pub enum Probe {
     },
 }
 /// Path of the probe centre.
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Path {
     /// Zero travel.
@@ -296,25 +299,6 @@ pub struct SpatialResult {
     pub hits: Vec<Hit>,
 }
 
-fn corners(lo: V, hi: V) -> [V; 8] {
-    std::array::from_fn(|n| {
-        V::new(
-            if n & 1 == 1 { hi.x } else { lo.x },
-            if n & 2 == 2 { hi.y } else { lo.y },
-            if n & 4 == 4 { hi.z } else { lo.z },
-        )
-    })
-}
-#[derive(Clone, Copy)]
-struct Cast {
-    direction: V,
-    travel: f64,
-    radius: f64,
-    offsets: [V; 8],
-    count: usize,
-    min: V,
-    max: V,
-}
 impl SpatialQuery {
     fn prepare(&self) -> Option<Cast> {
         let (direction, travel) = match self.path {
@@ -322,208 +306,17 @@ impl SpatialQuery {
             Path::Ground { travel } => (V::NEG_Y, travel),
             Path::Cast { direction, travel } => (V::from(direction), travel),
         };
-        if self.limit == 0
-            || !direction.is_finite()
-            || !travel.is_finite()
-            || travel < 0.
-            || (direction.length() - 1.).abs() > 1e-12
-        {
+        if self.limit == 0 {
             return None;
         }
-        let mut offsets = [V::ZERO; 8];
-        let (count, radius, extent) = match self.probe {
-            Probe::Point => (1, 0., V::ZERO),
-            Probe::Box { half }
-                if V::from(half).is_finite() && V::from(half).min_element() > 0. =>
-            {
-                let h = V::from(half);
-                offsets = corners(-h, h);
-                (8, 0., h)
-            }
-            Probe::Capsule { axis, radius } if radius > 0. => {
-                let a = V::from(axis);
-                offsets[0] = a;
-                offsets[1] = -a;
-                (
-                    if a == V::ZERO { 1 } else { 2 },
-                    radius,
-                    a.abs() + V::splat(radius),
-                )
-            }
+        let (shape, radius) = match self.probe {
+            Probe::Point => (V::ZERO, 0.),
+            Probe::Box { half } if V::from(half).min_element() > 0. => (V::from(half), 0.),
+            Probe::Capsule { axis, radius } if radius > 0. => (V::from(axis), radius),
             _ => return None,
         };
-        let start = V::from(self.origin);
-        let end = start + direction * travel;
-        let min = start.min(end) - extent;
-        let max = start.max(end) + extent;
-        (min.is_finite() && max.is_finite()).then_some(Cast {
-            direction,
-            travel,
-            offsets,
-            count,
-            radius,
-            min,
-            max,
-        })
+        Cast::prepare(self.origin.into(), direction, travel, shape, radius)
     }
-}
-
-#[derive(Clone, Copy)]
-struct Vertex {
-    p: V,
-    point: V,
-}
-#[derive(Clone, Copy)]
-struct Contact {
-    distance: f64,
-    normal: V,
-    point: V,
-    depth: f64,
-}
-fn better(best: &mut Option<Contact>, hit: Contact) {
-    let rank = |h: Contact| {
-        (
-            h.distance,
-            if h.distance == 0. { h.depth.abs() } else { 0. },
-            h.normal.to_array(),
-        )
-    };
-    if best.is_none_or(|b| rank(hit) < rank(b)) {
-        *best = Some(hit)
-    }
-}
-
-fn entry(off: V, vel: V, r: f64) -> Option<f64> {
-    let speed = vel.length_squared();
-    if speed == 0. {
-        return None;
-    }
-    let closest = off.dot(vel) / speed;
-    let gap = (off - vel * closest).length();
-    if closest < 0. || gap > r {
-        return None;
-    }
-    Some(closest - ((r - gap) * (r + gap) / speed).sqrt())
-}
-
-fn rounded(a: Vertex, b: Vertex, cast: &Cast) -> Option<Contact> {
-    let edge = b.p - a.p;
-    let project = |v: V| {
-        if edge == V::ZERO {
-            0.
-        } else {
-            v.dot(edge) / edge.length_squared()
-        }
-    };
-    let reject = |v: V| v - edge * project(v);
-    let off = reject(a.p);
-    let vel = reject(cast.direction);
-    let r = cast.radius;
-    let distance = if off.length() <= r {
-        0.
-    } else {
-        entry(off, vel, r)?.max(0.)
-    };
-    if distance > cast.travel {
-        return None;
-    }
-    let center = cast.direction * distance;
-    let u = project(center - a.p);
-    if !(0. ..=1.).contains(&u) {
-        return None;
-    }
-    let p = a.p + edge * u;
-    Some(Contact {
-        distance,
-        normal: (center - p).normalize_or(V::X),
-        point: a.point + (b.point - a.point) * u,
-        depth: p.length(),
-    })
-}
-
-const EPS: f64 = 1e-12;
-fn support(vertices: &[Vertex], a: V, cross: V) -> Option<V> {
-    let n = cross.try_normalize()?;
-    let (mut pos, mut neg) = (false, false);
-    for v in vertices {
-        let side = n.dot(v.p - a);
-        pos |= side > EPS;
-        neg |= side < -EPS;
-        if pos && neg {
-            return None;
-        }
-    }
-    (pos != neg).then_some(if pos { -n } else { n })
-}
-
-// Exhaustive reference: supporting planes, edge cylinders, then vertex spheres.
-// Preserve the solid witness while expanding by the moving segment or box.
-fn hull(
-    points: impl Iterator<Item = V>,
-    cast: &Cast,
-    vertices: &mut Vec<Vertex>,
-) -> Option<Contact> {
-    vertices.clear();
-    vertices.extend(points.flat_map(|point| {
-        cast.offsets[..cast.count]
-            .iter()
-            .map(move |&offset| Vertex {
-                p: point + offset,
-                point,
-            })
-    }));
-    let (mut inside, mut inner, mut outer) = (true, None, None);
-    for (i, &a) in vertices.iter().enumerate() {
-        for (j, &b) in vertices.iter().enumerate().skip(i + 1) {
-            for &c in &vertices[j + 1..] {
-                let cross = (b.p - a.p).cross(c.p - a.p);
-                let Some(normal) = support(vertices, a.p, cross) else {
-                    continue;
-                };
-                let depth = normal.dot(a.p);
-                inside &= depth >= 0.;
-                let speed = -normal.dot(cast.direction);
-                let gap = -depth - cast.radius;
-                if gap > 0. && speed <= 0. {
-                    return None;
-                }
-                let distance = if gap > 0. { gap / speed } else { 0. };
-                if distance > cast.travel {
-                    return None;
-                }
-                let center = cast.direction * distance;
-                let delta = center + normal * (depth - normal.dot(center)) - a.p;
-                let u = delta.cross(c.p - a.p).dot(cross) / cross.length_squared();
-                let v = (b.p - a.p).cross(delta).dot(cross) / cross.length_squared();
-                if u < -EPS || v < -EPS || u + v > 1. + EPS {
-                    continue;
-                }
-                let point = a.point + (b.point - a.point) * u + (c.point - a.point) * v;
-                better(
-                    if depth >= 0. { &mut inner } else { &mut outer },
-                    Contact {
-                        distance,
-                        normal,
-                        point,
-                        depth,
-                    },
-                );
-            }
-        }
-    }
-    if inside {
-        return inner;
-    }
-    if cast.radius > 0. {
-        for (i, &a) in vertices.iter().enumerate() {
-            for &b in &vertices[i..] {
-                if let Some(hit) = rounded(a, b, cast) {
-                    better(&mut outer, hit)
-                }
-            }
-        }
-    }
-    outer
 }
 
 impl Instance<'_> {
@@ -747,24 +540,6 @@ fn room_record<'a>(
     inside.rooms.iter().find(|r| {
         (0..3).all(|i| at[i] >= f64::from(r.clear[i]) && at[i] < f64::from(r.clear[i + 3]))
     })
-}
-
-impl Cast {
-    fn tiles(&self, side: f64) -> Option<(V, V)> {
-        let lo = (self.min / side).ceil() - V::ONE;
-        let hi = (self.max / side).floor();
-        let size = hi - lo + V::ONE;
-        if !side.is_finite()
-            || side <= 0.
-            || size.x * size.z > 4096.
-            || [lo.x, lo.z, hi.x, hi.z]
-                .iter()
-                .any(|&v| !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&v))
-        {
-            return None;
-        }
-        Some((lo, hi))
-    }
 }
 
 /// Placement owners whose rotated extent could intersect this leaf.

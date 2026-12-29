@@ -10,7 +10,7 @@ type ProxyBounds = { min: [number, number, number]; max: [number, number, number
 export interface SpatialProxy
   extends ProxyBounds, Pick<Feature, 'layer' | 'surface' | 'frame' | 'points'> {
   readonly id: string;
-  readonly entity: SpatialInstance;
+  readonly entity: Pick<SpatialInstance, 'id' | 'velocityAt'>;
   aligned: boolean;
   update?: () => void;
 }

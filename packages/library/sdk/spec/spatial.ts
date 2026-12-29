@@ -18,6 +18,7 @@
  * Plane and direction classification use 1e-12 in f64. Rebase large coordinates
  * before precision approaches the smallest feature or gap.
  */
+import { requireSimulationModule } from './simulation.ts';
 import { regionalChunkKey } from './regionalIndex.ts';
 import { spaceListError, type GameSolid, type GameSpace } from './gameNested.ts';
 import type {
@@ -145,173 +146,10 @@ const addScaled3 = (a: SpatialPoint, b: SpatialPoint, scalar: number): SpatialPo
 /** Compute the Euclidean dot product of two 3D vectors. */
 const dot3 = (a: SpatialPoint, b: SpatialPoint): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-/** Compute the right-handed cross product of two 3D vectors. */
-const cross3 = (a: SpatialPoint, b: SpatialPoint): SpatialPoint => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
-
-/** Compute the Euclidean length of a 3D vector. */
-const length3 = (v: SpatialPoint): number => Math.hypot(v[0], v[1], v[2]);
-
-/** Normalize a 3D vector, returning `fallback` when shorter than `eps`. */
-const normalize3 = (
-  v: SpatialPoint,
-  eps = 1e-6,
-  fallback: SpatialPoint = [1, 0, 0],
-): SpatialPoint => {
-  const length = length3(v);
-  return length > eps ? [v[0] / length, v[1] / length, v[2] / length] : fallback;
-};
-// The moving centre starts at zero. Keep the original solid witness through
-// Minkowski expansion so a swept box reports a point on the actual solid.
-interface Vertex {
-  readonly p: SpatialPoint;
-  readonly witness: SpatialPoint;
-}
 interface SpatialContact {
   readonly distance: number;
   readonly normal: SpatialPoint;
   readonly point: SpatialPoint;
-}
-interface Cast {
-  readonly direction: SpatialPoint;
-  readonly travel: number;
-  readonly radius: number;
-}
-
-const roundoff = 1e-12;
-
-const blend = (a: Vertex, b: Vertex, t: number): Vertex => ({
-  p: addScaled3(a.p, sub3(b.p, a.p), t),
-  witness: addScaled3(a.witness, sub3(b.witness, a.witness), t),
-});
-
-// Solve for first entry into a sphere or infinite cylinder in the
-// perpendicular subspace. Closest approach avoids subtracting squared ranges.
-function roundedEntry(offset: SpatialPoint, velocity: SpatialPoint, cast: Cast) {
-  if (length3(offset) <= cast.radius) return 0;
-  const speed2 = dot3(velocity, velocity);
-  if (!speed2) return;
-  const closest = dot3(offset, velocity) / speed2;
-  if (closest < 0) return;
-  const separation = length3(addScaled3(offset, velocity, -closest));
-  if (separation > cast.radius) return;
-  const t = closest - Math.sqrt(((cast.radius - separation) * (cast.radius + separation)) / speed2);
-  return Math.max(0, t);
-}
-
-function roundedContact(a: Vertex, b: Vertex, cast: Cast) {
-  const edge = sub3(b.p, a.p);
-  const squared = dot3(edge, edge);
-  const project = (v: SpatialPoint) => (squared ? dot3(v, edge) / squared : 0);
-  const reject = (v: SpatialPoint) => addScaled3(v, edge, -project(v));
-  const distance = roundedEntry(reject(a.p), reject(cast.direction), cast);
-  if (distance === undefined || distance > cast.travel) return;
-  const center = scale3(cast.direction, distance);
-  const u = project(sub3(center, a.p));
-  if (u < 0 || u > 1) return;
-  const vertex = blend(a, b, u);
-  return {
-    depth: length3(vertex.p),
-    distance,
-    normal: normalize3(sub3(center, vertex.p), 0),
-    point: vertex.witness,
-  };
-}
-
-function supportNormal(vertices: readonly Vertex[], a: SpatialPoint, cross: SpatialPoint) {
-  if (!length3(cross)) return;
-  const n = normalize3(cross, 0);
-  let positive = false,
-    negative = false;
-  for (const v of vertices) {
-    const side = dot3(n, sub3(v.p, a));
-    if (side > roundoff) positive = true;
-    if (side < -roundoff) negative = true;
-    if (positive && negative) return;
-  }
-  if (positive !== negative) return positive ? scale3(n, -1) : n;
-}
-
-function facePoint(a: Vertex, b: Vertex, c: Vertex, cross: SpatialPoint, p: SpatialPoint) {
-  const delta = sub3(p, a.p);
-  const squared = dot3(cross, cross);
-  const u = dot3(cross3(delta, sub3(c.p, a.p)), cross) / squared;
-  const v = dot3(cross3(sub3(b.p, a.p), delta), cross) / squared;
-  if (u < -roundoff || v < -roundoff || u + v > 1 + roundoff) return;
-  return addScaled3(blend(a, b, u).witness, sub3(c.witness, a.witness), v);
-}
-
-function faceContact(a: Vertex, b: Vertex, c: Vertex, vertices: readonly Vertex[], cast: Cast) {
-  const cross = cross3(sub3(b.p, a.p), sub3(c.p, a.p));
-  const normal = supportNormal(vertices, a.p, cross);
-  if (!normal) return;
-  const depth = dot3(normal, a.p);
-  const speed = -dot3(normal, cast.direction);
-  const gap = -depth - cast.radius;
-  if (gap > 0 && speed <= 0) return { depth, separated: true };
-  const distance = gap > 0 ? gap / speed : 0;
-  if (distance > cast.travel) return { depth, separated: true };
-  const center = scale3(cast.direction, distance);
-  const projected = addScaled3(center, normal, depth - dot3(normal, center));
-  const point = facePoint(a, b, c, cross, projected);
-  return { depth, contact: point ? { normal, distance, point } : undefined };
-}
-
-const compareNormal = (a: SpatialPoint, b: SpatialPoint) =>
-  a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-
-// A closed convex hull dilated by a ball consists of shifted faces,
-// edge cylinders and vertex spheres. Interior chords cannot precede entry.
-// Exhaustive support triples are intentional here, independent of SDK BVHs.
-function castHull(points: readonly SpatialPoint[], offsets: readonly SpatialPoint[], cast: Cast) {
-  const vertices = points.flatMap((witness) =>
-    offsets.map((offset) => ({ p: add3(witness, offset), witness })),
-  );
-  let best: SpatialContact | undefined;
-  let nearest = Infinity;
-  const supports = Array.from(faces(vertices, cast));
-  // No barycentric tolerance can bridge a strictly separating plane.
-  if (supports.some((face) => face.separated)) return;
-  const inside = supports.every((face) => face.depth >= 0);
-  function consider(hit: SpatialContact | undefined, depth: number) {
-    if (!hit) return;
-    const rank = hit.distance === 0 ? depth : 0;
-    if (
-      best &&
-      (hit.distance - best.distance || rank - nearest || compareNormal(hit.normal, best.normal)) >=
-        0
-    )
-      return;
-    best = hit;
-    nearest = rank;
-  }
-  for (const face of supports) {
-    if (!inside && face.depth >= 0) continue;
-    consider(face.contact, Math.abs(face.depth));
-  }
-  if (!inside && cast.radius > 0) {
-    for (const [i, a] of vertices.entries()) {
-      for (let j = i; j < vertices.length; j++) {
-        const hit = roundedContact(a, vertices[j]!, cast);
-        if (hit) consider(hit, hit.depth);
-      }
-    }
-  }
-  return best;
-}
-
-function* faces(vertices: readonly Vertex[], cast: Cast) {
-  for (const [i, a] of vertices.entries()) {
-    for (let j = i + 1; j < vertices.length; j++) {
-      for (let k = j + 1; k < vertices.length; k++) {
-        const face = faceContact(a, vertices[j]!, vertices[k]!, vertices, cast);
-        if (face) yield face;
-      }
-    }
-  }
 }
 type Probe =
   | { readonly kind: 'point' }
@@ -346,75 +184,108 @@ function corners(min: SpatialPoint, max: SpatialPoint): SpatialPoint[] {
   ]);
 }
 
+function probeVector(probe: SpatialQuery['probe']) {
+  switch (probe.kind) {
+    case 'point':
+      return zero;
+    case 'box':
+      return probe.half;
+    case 'capsule':
+      return probe.axis;
+  }
+}
+
 /** Reusable swept bounds and support offsets for native indexes and the reference. */
 export class SpatialSweep {
   readonly bounds = {
     min: [0, 0, 0] as [number, number, number],
     max: [0, 0, 0] as [number, number, number],
   };
-  readonly offsets = corners(zero, zero) as [number, number, number][];
   direction: SpatialPoint = down;
   travel = 0;
   radius = 0;
   count = 0;
-  get axial() {
-    const axis = this.offsets[0]!;
-    return this.count !== 2 || Number(!!axis[0]) + Number(!!axis[1]) + Number(!!axis[2]) <= 1;
-  }
-
-  private shape(probe: Probe) {
-    this.radius = 0;
-    switch (probe.kind) {
-      case 'point':
-        this.count = 1;
-        return zero;
-      case 'box': {
-        const h = probe.half;
-        if (!finite(h) || h[0] <= 0 || h[1] <= 0 || h[2] <= 0) return;
-        this.count = 8;
-        for (let j = 0; j < 8; j++)
-          for (let i = 0; i < 3; i++) this.offsets[j]![i] = j & (1 << i) ? h[i]! : -h[i]!;
-        return h;
-      }
-      case 'capsule': {
-        const { axis, radius } = probe;
-        if (!finite(axis) || !Number.isFinite(radius) || radius <= 0) return;
-        this.radius = radius;
-        this.count = axis[0] || axis[1] || axis[2] ? 2 : 1;
-        for (let i = 0; i < 3; i++) {
-          this.offsets[0]![i] = axis[i]!;
-          this.offsets[1]![i] = -axis[i]!;
-        }
-        return axis;
-      }
+  axial = false;
+  distance = Infinity;
+  readonly point: [number, number, number] = [0, 0, 0];
+  readonly normal: [number, number, number] = [0, 0, 0];
+  private api?: SpatialAbi;
+  private buffer?: Float64Array;
+  private words(api: SpatialAbi) {
+    if (this.buffer?.buffer !== api.memory.buffer) {
+      const ptr = api.spatial_input();
+      this.buffer = new Float64Array(api.memory.buffer, ptr, 384);
     }
+    return this.buffer;
   }
-
   prepare({ origin, probe, path, limit, layers: filter }: SpatialQuery) {
+    const api = (this.api ??= new WebAssembly.Instance(requireSimulationModule())
+      .exports as SpatialAbi);
     if (filter)
       for (let i = 0; i < filter.length; i++) if (!layers.includes(filter[i]!)) return false;
     if (path.kind !== 'cast' && path.kind !== 'ground' && path.kind !== 'overlap') return false;
-    const shape = this.shape(probe);
-    if (!shape || !finite(origin) || !Number.isSafeInteger(limit) || limit <= 0) return false;
-    const direction = (this.direction = path.kind === 'cast' ? path.direction : down);
-    const travel = (this.travel = path.kind === 'overlap' ? 0 : path.travel);
-    if (
-      !Number.isFinite(travel) ||
-      travel < 0 ||
-      !finite(direction) ||
-      Math.abs(Math.sqrt(dot3(direction, direction)) - 1) > 1e-12
-    )
+    if (!finite(origin) || !Number.isSafeInteger(limit) || limit <= 0) return false;
+    const shape = probeVector(probe);
+    if (!shape || !finite(shape) || (probe.kind === 'box' && shape.some((v) => v <= 0)))
       return false;
-    for (let i = 0; i < 3; i++) {
-      if (this.count === 1) this.offsets[0]![i] = 0;
-      const start = origin[i]!,
-        end = start + direction[i]! * travel,
-        extent = Math.abs(shape[i]!) + this.radius;
-      this.bounds.min[i] = Math.min(start, end) - extent;
-      this.bounds.max[i] = Math.max(start, end) + extent;
+    this.direction = path.kind === 'cast' ? path.direction : down;
+    this.travel = path.kind === 'overlap' ? 0 : path.travel;
+    this.radius = probe.kind === 'capsule' ? probe.radius : 0;
+    if (!finite(this.direction) || (probe.kind === 'capsule' && !(this.radius > 0))) return false;
+    const w = this.words(api);
+    w.set(origin);
+    w.set(this.direction, 3);
+    w[6] = this.travel;
+    w.set(shape, 7);
+    w[10] = this.radius;
+    if (!api.spatial_prepare()) return false;
+    for (let j = 0; j < 3; j++) {
+      this.bounds.min[j] = w[j]!;
+      this.bounds.max[j] = w[3 + j]!;
     }
-    return finite(this.bounds.min) && finite(this.bounds.max);
+    this.count = w[6]!;
+    this.axial = !!w[7];
+    return true;
   }
+
+  private readonly span = { x0: 0, z0: 0, x1: 0, z1: 0 };
+  tiles(side: number) {
+    const api = this.api!;
+    if (!api.spatial_tiles(side)) return;
+    const w = this.words(api),
+      span = this.span;
+    span.x0 = w[0]!;
+    span.z0 = w[1]!;
+    span.x1 = w[2]!;
+    span.z1 = w[3]!;
+    return span;
+  }
+  contact(points: readonly SpatialPoint[], min?: SpatialPoint, max?: SpatialPoint) {
+    const api = this.api!;
+    const input = this.words(api);
+    if (min && max) {
+      input.set(min);
+      input.set(max, 3);
+    } else {
+      if (!points.length || points.length * 3 > input.length) return false;
+      for (let i = 0; i < points.length; i++) input.set(points[i]!, i * 3);
+    }
+    const result = api.spatial_contact(min ? 0 : points.length);
+    const w = this.words(api);
+    this.distance = result === 1 ? w[0]! : Infinity;
+    for (let i = 0; i < 3; i++) {
+      this.point[i] = w[1 + i]!;
+      this.normal[i] = w[4 + i]!;
+    }
+    return result >= 0;
+  }
+}
+interface SpatialAbi extends WebAssembly.Exports {
+  memory: WebAssembly.Memory;
+  spatial_input(): number;
+  spatial_prepare(): number;
+  spatial_tiles(side: number): number;
+  spatial_contact(n: number): number;
 }
 
 /** Frame columns map local metres into world metres, including nonuniform scale.
@@ -532,19 +403,10 @@ export function spatialRooms(entity: SpatialInstance, point: SpatialPoint, block
     }));
 }
 
-function candidates(snapshot: SpatialSnapshot, { min, max }: SpatialBounds) {
-  const side = snapshot.tileBlocks * snapshot.blockMeters;
-  const x0 = Math.ceil(min[0] / side) - 1,
-    z0 = Math.ceil(min[2] / side) - 1;
-  const x1 = Math.floor(max[0] / side),
-    z1 = Math.floor(max[2] / side);
-  if (
-    ![x0, z0, x1, z1].every(
-      (n) => Number.isSafeInteger(n) && n >= -2147483648 && n <= 2147483647,
-    ) ||
-    (x1 - x0 + 1) * (z1 - z0 + 1) > 4096
-  )
-    return;
+function candidates(snapshot: SpatialSnapshot, cast: SpatialSweep) {
+  const span = cast.tiles(snapshot.tileBlocks * snapshot.blockMeters);
+  if (!span) return;
+  const { x0, z0, x1, z1 } = span;
   const all = new Map<string, SpatialInstance>();
   for (let z = z0; z <= z1; z++)
     for (let x = x0; x <= x1; x++) {
@@ -616,20 +478,16 @@ function inspect(
   cast: SpatialSweep,
   hits: SpatialHit[],
 ) {
-  const bounds = {
-    min: sub3(cast.bounds.min, query.origin),
-    max: sub3(cast.bounds.max, query.origin),
-  };
-  for (const f of spatialFeatures(entity, blockMeters, query.origin)) {
+  for (const f of spatialFeatures(entity, blockMeters)) {
     if (query.layers && !query.layers.includes(f.layer)) continue;
     const ground = query.path.kind === 'ground';
     if (ground && (f.layer === 'water' || f.layer === 'trigger')) continue;
     const { points } = f;
-    if (outside(points, bounds)) continue;
-    const contact = castHull(points, cast.offsets.slice(0, cast.count), cast);
-    if (!contact || (ground && contact.normal[1] <= 0)) continue;
-    const { distance, normal } = contact;
-    const point = add3(query.origin, contact.point);
+    if (outside(points, cast.bounds) || !cast.contact(points)) continue;
+    if (cast.distance === Infinity || (ground && cast.normal[1] <= 0)) continue;
+    const distance = cast.distance;
+    const point: SpatialPoint = [...cast.point];
+    const normal: SpatialPoint = [...cast.normal];
     hits.push({
       id: JSON.stringify([entity.id, f.index]),
       entity: entity.id,
@@ -653,11 +511,14 @@ function inspect(
  * Ties use ordinal UTF-16 feature ID, then lexicographic normal within a feature.
  * Ground returns upward-facing support only. Returned IDs are scoped to revision.
  */
-export function querySpatial(snapshot: SpatialSnapshot, query: SpatialQuery): SpatialResult {
+export function querySpatial(
+  snapshot: SpatialSnapshot,
+  query: SpatialQuery,
+  cast = new SpatialSweep(),
+): SpatialResult {
   const { revision, blockMeters } = snapshot;
-  const cast = new SpatialSweep();
   if (!cast.prepare(query)) return { revision, status: 'invalid', hits: [] };
-  const instances = candidates(snapshot, cast.bounds);
+  const instances = candidates(snapshot, cast);
   if (!instances) return { revision, status: 'unknown', hits: [] };
   const hits: SpatialHit[] = [];
   for (const entity of instances) {

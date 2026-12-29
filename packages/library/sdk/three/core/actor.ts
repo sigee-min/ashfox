@@ -1,3 +1,4 @@
+import { requireSimulationModule } from '../../spec/simulation';
 import { resolveRelUrl } from './assetUrl';
 import type { ModelStates } from '../../spec/gameNested';
 import { validModelStates } from '../../spec/gameManifest';
@@ -11,7 +12,7 @@ import { createActorPose, actorAllows, actorRig, poseSources } from './actorPose
 import { isTravelCurve, type TravelCurve } from '../../language/motion';
 import { createTravelScratch, localDelta } from './travel';
 import * as THREE from 'three';
-import { requirePoseModule, poseTime, type AshfoxPoseLayer } from './pose';
+import { poseTime, type AshfoxPoseLayer } from './pose';
 import { createOffhandIk } from './armIk';
 import {
   AshfoxEquipError,
@@ -1553,7 +1554,7 @@ export function createActorInstance(
   hooks: AshfoxHooksDoc | undefined,
   { services, getManifest, baseUrl, spawnChild, onDispose }: AshfoxActorContext,
 ): AshfoxActor {
-  requirePoseModule();
+  requireSimulationModule();
   const root = instance.root;
   let lod = buildLodGroup(root);
   const eng: LayerEngine = {

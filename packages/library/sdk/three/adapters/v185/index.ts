@@ -7,6 +7,9 @@ export {
 } from './adapter';
 export * from './shaderAdapter';
 export * from '../../core/actor';
+export * from '../../core/batch';
+export { serveSimulation } from '../../core/worker';
+export { installSimulationModule } from '../../../spec/simulation';
 export { loadPoseModule } from '../../core/actorPose';
 export { openVoxelWorld } from '../../core/voxel/operations';
 export { VoxelRuntime } from '../../core/voxel/runtime';
@@ -15,7 +18,6 @@ export {
   evaluatePose,
   hitzonesAt,
   poseHit,
-  installPoseModule,
   type AshfoxPoseRig,
   type AshfoxPose,
   type AshfoxPoseLayer,

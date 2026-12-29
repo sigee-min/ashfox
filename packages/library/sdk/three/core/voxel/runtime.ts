@@ -1,3 +1,5 @@
+import { compileSimulation, type SimulationInput } from '../../../spec/simulation';
+import { SimulationRevision, immutableBytes } from '../batch';
 import type { ModelBlock, ModelStates } from '../../../spec/gameNested';
 import type { Box16 } from '../../../spec/regionalIndex';
 import type { DeltaCell } from '../../../spec/gameplay/delta';
@@ -7,18 +9,6 @@ import {
   voxelInput,
   type VoxelRecordAbi,
 } from '../../../spec/voxelRecords';
-// TypeScript ships WebAssembly globals with the browser libraries. A Node project
-// using only ES and Node declarations can always provide the binary directly.
-export type SimulationModule = typeof globalThis extends {
-  WebAssembly: { Module: { prototype: infer Module } };
-}
-  ? Module
-  : never;
-export type SimulationInput = ArrayBuffer | ArrayBufferView<ArrayBuffer> | SimulationModule;
-export function compileSimulation(input: SimulationInput): SimulationModule {
-  return input instanceof WebAssembly.Module ? input : new WebAssembly.Module(input);
-}
-
 /** One WebAssembly instance per resident generation. All offsets are byte offsets. */
 interface VoxelPageSink {
   page(
@@ -108,6 +98,7 @@ interface VoxelAbi extends VoxelRecordAbi {
   apply(revision: number, cut: number, cancelled: number): number;
   cell_box(tile: number, x: number, y: number, z: number, index: number): number;
   known(
+    pin: number,
     x: number,
     y: number,
     z: number,
@@ -213,6 +204,7 @@ function voxelAddress(c: VoxelCell) {
  * Save returns owned data. Dispose releases all pins and detaches borrowed WASM views. */
 export class VoxelRuntime {
   private instance?: VoxelAbi;
+  private source?: QuerySource;
   private words = new Uint32Array(0);
   private results = new Float64Array(0);
   private readonly snapshot = new Float64Array(16);
@@ -234,9 +226,20 @@ export class VoxelRuntime {
     bytes: SimulationInput,
     private readonly generation: VoxelGeneration,
     private readonly sink?: VoxelPageSink,
+    capture = true,
+    previous?: VoxelRuntime,
   ) {
     const instance = new WebAssembly.Instance(compileSimulation(bytes));
-    this.instance = instance.exports as WebAssembly.Exports & VoxelAbi;
+    const abi = instance.exports as WebAssembly.Exports & VoxelAbi;
+    const prior = previous?.source;
+    if (capture) this.source = new QuerySource(generation, prior);
+    this.instance = this.source?.record(abi, prior) ?? abi;
+  }
+  /** Own immutable installation blocks independently of edits and eviction. */
+  pinQueries() {
+    if (!this.source || !this.instance || !this.offset)
+      throw new Error('Voxel generation unavailable');
+    return this.source.pin(this);
   }
   /** Borrowed until memory growth or disposal. Reacquire views after every WASM call. */
   get abi() {
@@ -415,6 +418,7 @@ export class VoxelRuntime {
   private behind = false;
   supportChanged(changed: ReadonlyMap<bigint, boolean>) {
     for (const [id, present] of changed) this.abi.attachment(id, present);
+    this.source?.attachments(changed);
     this.sink?.supportChanged(changed);
   }
   retryProjection() {
@@ -628,9 +632,106 @@ export class VoxelRuntime {
     // Detach every outstanding view, including views retained by projection callbacks.
     this.instance.memory.grow(0);
     this.instance = undefined;
+    this.source = undefined;
     this.words = new Uint32Array(0);
     this.results = new Float64Array(0);
     this.sink?.dispose();
   }
 }
 export type { VoxelPoint, VoxelPageSink, VoxelGeneration, VoxelDeltaCell };
+
+type CoverOp = 'palette' | 'block' | 'demand' | 'tile';
+type VoxelCommand = { kind: 'record'; op: CoverOp; args: number[]; data: Uint8Array };
+export type CoverBase = { kind: 'base'; generation: VoxelGeneration };
+export type QueryCut = { kind: 'cut'; cut: ReturnType<VoxelRuntime['save']>; detached: bigint[] };
+export type QueryCover = CoverBase | VoxelCommand | QueryCut;
+
+function recordKey(op: CoverOp, args: number[], data: Uint8Array) {
+  const id =
+    op === 'tile'
+      ? new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(0, true)
+      : 0n;
+  return op + '/' + id + '/' + args.join('/');
+}
+
+/** Record only the verified inputs needed to install a cover. Validation-only grid
+ * and placement probes, pages, projection subscriptions and memory views never cross ports. */
+class QuerySource {
+  private readonly base: CoverBase;
+  private used = 0;
+  private readonly records: VoxelCommand[] = [];
+  private readonly detached = new Set<bigint>();
+  private admission = { pins: 0, bytes: 0 };
+  private readers = 0;
+  private current?: { revision: number; block: QueryCover };
+  constructor(generation: VoxelGeneration, previous?: QuerySource) {
+    if (previous) this.admission = previous.admission;
+    const { blocks: _, ...settings } = generation;
+    this.base = { kind: 'base', generation: structuredClone(settings) };
+  }
+  attachments(changed: ReadonlyMap<bigint, boolean>) {
+    for (const [id, present] of changed) {
+      if (present) this.detached.delete(id);
+      else this.detached.add(id);
+    }
+    this.current = undefined;
+  }
+  record(api: VoxelRuntime['abi'], previous?: QuerySource) {
+    const available = new Map(
+      previous?.records.map((record) => [recordKey(record.op, record.args, record.data), record]),
+    );
+    let offset = 0,
+      length = 0;
+    const source = {
+      ...api,
+      reserve(n: number) {
+        length = n;
+        return (offset = api.reserve(n));
+      },
+    };
+    for (const op of ['palette', 'block', 'demand', 'tile'] as const) {
+      source[op] = (...args: number[]) => {
+        if (this.used + length > 2 ** 29) throw new RangeError('Simulation cover capacity');
+        const bytes = new Uint8Array(api.memory.buffer, offset, length);
+        const key = available.size ? recordKey(op, args, bytes) : undefined;
+        const old = key === undefined ? undefined : available.get(key);
+        const record: VoxelCommand =
+          old && old.data.length === length && old.data.every((x, i) => x === bytes[i])
+            ? old
+            : { kind: 'record', op, args, data: immutableBytes(bytes) };
+        const value = (api[op] as (...args: number[]) => number)(...args);
+        if (value >= 0) {
+          if (key !== undefined) available.delete(key);
+          this.used += length;
+          this.records.push(record);
+        }
+        return value;
+      };
+    }
+    return {
+      ...source,
+      open: (...args: Parameters<typeof api.open>) => {
+        available.clear();
+        return api.open(...args);
+      },
+    };
+  }
+  pin(runtime: VoxelRuntime) {
+    const admission = this.admission;
+    // Pin the immutable cover once, even when simultaneous jobs read different edits.
+    const retained = admission.bytes + (this.readers ? 0 : this.used);
+    if (admission.pins >= 8 || retained > 2 ** 29) throw new RangeError('Simulation pin capacity');
+    if (this.current?.revision !== runtime.revision)
+      this.current = {
+        revision: runtime.revision,
+        block: { kind: 'cut', cut: runtime.save(), detached: [...this.detached] },
+      };
+    admission.pins++;
+    admission.bytes = retained;
+    this.readers++;
+    return new SimulationRevision([this.base, this.current.block, ...this.records], () => {
+      admission.pins--;
+      if (!--this.readers) admission.bytes -= this.used;
+    });
+  }
+}

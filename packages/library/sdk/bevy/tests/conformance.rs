@@ -929,18 +929,32 @@ fn client_gltf_label_helper_and_exit_cleanup() {
         let w = a.world_mut();
         let bytes = std::fs::read(Path::new(&r).join("ranger.glb")).unwrap();
         let data = evaluation::read_rig(&bytes, vec![]).unwrap();
-        std::thread::scope(|scope| {
-            let sample = |t| evaluation::evaluate_pose(&data, "walk", t).unwrap();
-            let [late, early, repeat] = [0.35, 0.1, 0.35]
-                .map(|t| scope.spawn(move || sample(t)))
-                .map(|h| h.join().unwrap());
-            assert_eq!(late.world, repeat.world);
-            assert_ne!(late.world, early.world);
+        let batch = evaluation::Samples {
+            clips: &[data.clip_index("walk").unwrap(); 3],
+            seconds: &[0.35, 0.1, 0.35],
+            instances: None,
+        };
+        let cancelled = std::sync::atomic::AtomicBool::new(false);
+        let mut rows = [(); 3].map(|_| vec![0.; data.joints.len() * 26]);
+        let mut lanes = [(); 2].map(|_| evaluation::PoseScratch::default());
+        let run = |i, lane: &mut evaluation::PoseScratch, row: &mut Vec<f32>| {
+            batch.at(&data, i, lane, row).unwrap()
+        };
+        streaming::batch::run_batch(&mut rows, &mut lanes, &cancelled, run).unwrap();
+        for (row, &time) in rows.iter().zip(batch.seconds) {
+            let pose = evaluation::evaluate_pose(&data, "walk", time).unwrap();
             assert_eq!(
-                late.socket("main_hand").unwrap(),
-                repeat.socket("main_hand").unwrap()
+                row[data.joints.len() * 10..],
+                pose.world
+                    .iter()
+                    .flat_map(|m| m.to_cols_array())
+                    .collect::<Vec<_>>()
             );
-        });
+        }
+        assert_eq!(rows[0], rows[2]);
+        assert_ne!(rows[0], rows[1]);
+        cancelled.store(true, std::sync::atomic::Ordering::Release);
+        assert!(streaming::batch::run_batch(&mut rows, &mut lanes, &cancelled, run).is_err());
         let names = ["left_arm", "right_arm"];
         let sockets = w.get::<AshfoxSocketMap>(host).unwrap();
         let arms = names.map(|n| sockets.cue_target(n).unwrap());

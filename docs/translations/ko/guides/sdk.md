@@ -16,12 +16,27 @@ Ashfox는 컴파일된 빌드 산출물과 함께 Three.js와 Bevy 0.20.1 런타
 
 | 타겟    | 생성 파일                                                                                                                                         | 런타임 역할                                                                                                                                  |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `three` | `ashfox-three.ts`, `examples/`, `ashfox-voxel.wasm`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LOD, 훅, 큐, 풀링된 3D 오디오·VFX, GPU-BAT 군중, 스트리밍 월드, 대기·후처리 파이프라인, `getStats()` |
+| `three` | `ashfox-three.ts`, `ashfox-simulation.mjs`, `ashfox-simulation.d.mts`, `examples/`, `ashfox-voxel.wasm`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LOD, 훅, 큐, 풀링된 3D 오디오·VFX, GPU-BAT 군중, 스트리밍 월드, 대기·후처리 파이프라인, `getStats()` |
 | `bevy`  | `bevy/` 워크스페이스(`Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/hooks.rs`, `foundation/`, `streaming/`, `look/`, `animation/`, `examples/`) | Bevy `=0.20.1`용 `AshfoxPlugins`, 기본 헤드리스 서버 프로필, GLB 정규화와 네이티브 룩 바인딩을 포함하는 선택적 `client` 기능                 |
 
 ### Three.js
 
 `<build.directory>/sdk/`의 `ashfox-three.ts`를 임포트하세요. 외부 런타임 의존성은 `three`뿐입니다. SDK를 포함한 자바스크립트 모듈과 같은 경로에 `ashfox-voxel.wasm`, `basis_transcoder.js`, `basis_transcoder.wasm`을 두세요.
+
+Node나 브라우저에서 독립적으로 조회하려면 `ashfox-simulation.mjs`에서 `installSimulationModule`, `SpatialWorld`, `querySpatial`을 임포트하세요. 공간 조회나 리그 샘플링 전에 실행 환경마다 한 번씩 컴파일된 `ashfox-voxel.wasm`을 `installSimulationModule(module)`에 전달하세요. Three.js 로더는 같은 모듈을 자동으로 설치합니다. 설치 전 조회는 초기화 오류를 던집니다. 유효한 쿼리의 지형이 로드되지 않았으면 `unknown`을 반환합니다.
+
+편집이나 타일 해제 전의 공간 리비전을 유지하려면 `world.pin()`을 사용하세요. 같은 리더로 다시 조회하기 전에 접촉 결과를 복사하고 사용 후 `release()`를 호출하세요. 병렬 작업에는 워커마다 전용 MessagePort를 하나씩 `SimulationWorkers`에 전달하고 반대쪽 포트는 워커의 `serveSimulation`에 전달하세요. 호스트가 워커 예산과 종료를 관리합니다. 워커는 컴파일된 모듈을 받고 각 리비전의 준비를 확인한 뒤 조회합니다. `reader.workers()`, `runtime.pinQueries()`, `pinRig(glb, zones)` 중 하나와 해당 입력 열을 `run`에 전달하세요. 제출 후 핸들을 해제하세요. 워커 완료 순서와 관계없이 입력 순서대로 결과가 나옵니다.
+
+기본 풀은 지역 지오메트리 작업과 CPU 예산을 공유합니다. 더 작은 `SimulationBudget`을 전달해 풀의 한도를 낮출 수 있습니다. 여유가 없으면 작업을 보내기 전에 거부합니다. 배치 결과에는 다음 행이 순서대로 들어갑니다.
+
+| 입력 | 요청별 출력 |
+| --- | --- |
+| `ray`, `sweep` | 재질 또는 상태, 타일과 XYZ 셀, 이동 비율과 XYZ 법선 |
+| `route` | 경로 길이 또는 상태 다음에 출발점부터 타일과 XYZ 셀을 최대 `steps`개 기록 |
+| `contacts` | 상태와 개수 다음에 거리, XYZ 지점, XYZ 법선을 최대 `limit`개 기록 |
+| `pose`, `hitzones` | 관절마다 로컬 TRS 값 10개를 기록한 뒤 관절마다 모델 행렬 값 16개를 기록합니다. 히트존은 영역마다 월드 행렬 값 16개를 추가합니다 |
+
+공간 행은 Float64, 포즈는 Float32를 사용합니다. 빗나가면 0, 데이터가 없으면 `-8`, 접촉 입력이 잘못되면 `-7`, 출력이 잘리면 `-5`를 반환합니다. 접촉 형상에는 요청마다 값 세 개를 전달하세요. 점은 모두 0, 상자는 각 변의 절반, 캡슐은 축의 절반과 양수 반지름을 사용합니다.
 
 ### Bevy 0.20.1
 

@@ -114,8 +114,7 @@ impl AshfoxRegionalState {
     }
     /// Read one immutable revision of the cells, collision and navigation in block units.
     pub fn voxels<T>(&self, read: impl FnOnce(&core::World) -> T) -> Option<T> {
-        let live = self.open.as_ref()?.voxels.as_ref()?.live.load();
-        Some(read(&live.snapshot()))
+        Some(read(self.pin_voxels()?.world()))
     }
     /// Cast a displacement in absolute metres and return the cell for an ordinary edit.
     pub fn pick_block(
@@ -406,7 +405,11 @@ fn publish(
                     open.picture.interiors.transition(cell, motion);
                 }
             }
-            open.collision.publish(_ecs, &open.base);
+            open.collision.publish(
+                _ecs,
+                &open.base,
+                open.voxels.as_ref().ok_or(Error::Unavailable)?.pin(),
+            );
             Ok(open.base.clone())
         })
         .ok_or(Error::Unavailable)??;

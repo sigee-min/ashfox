@@ -170,11 +170,12 @@ rotate by XYZ degrees, translate by `origin`, then apply the bone transform.
 For parallel reads, order batches by stable game ID and queries by simulation order. Preallocate one `world.scratch()` per simultaneous reader. Reserve credit before dispatch, independently of the pool size. For example, two equally weighted batches can share the remaining work as follows.
 
 ```rust
-let world = &*world;
+let revision = world.pin()?;
+let world = &*revision;
 let total = frame.remaining();
 let first = frame.split(total.div_ceil(2));
 let second = frame.split(total / 2);
-let unused = ComputeTaskPool::get().scope(|scope| {
+let unused = AsyncComputeTaskPool::get().scope(|scope| {
     for ((queries, scratch), mut share) in batches.into_iter().zip([first, second]) {
         scope.spawn(async move {
             for q in queries {
@@ -190,7 +191,7 @@ for share in unused {
 }
 ```
 
-Keep the shared world borrowed until the join. Publish edits, refit poses, shift the origin or evict leaves only afterwards. Consume hits before reusing scratch. Only `miss` certifies clear space. A stale or foreign share returns `invalid`, and insufficient work or scratch returns `truncated`.
+Keep the revision guard through the join. Edits, pose refits, origin shifts and leaf eviction can proceed while the tasks read the captured state. Drop the guard to return its reservation. For voxel casts and routes, `AshfoxRegionalState::pin_voxels()` retains both the resident tables and their exact cell revision. Consume hits before reusing scratch. Only `miss` certifies clear space. A stale or foreign share returns `invalid`, and insufficient work or scratch returns `truncated`.
 
 ### Build and load a hollow model
 

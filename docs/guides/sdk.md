@@ -24,12 +24,27 @@ Generated files are written deterministically to `<build.directory>/sdk/`:
 
 | Target  | Emitted files                                                                                                                                     | Runtime focus                                                                                                                                         |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `three` | `ashfox-three.ts`, `examples/`, `ashfox-voxel.wasm`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LODs, hooks, cues, pooled 3D audio and VFX, GPU-BAT crowds, streamed worlds, atmosphere, post pipeline, `getStats()` |
+| `three` | `ashfox-three.ts`, `ashfox-simulation.mjs`, `ashfox-simulation.d.mts`, `examples/`, `ashfox-voxel.wasm`, `basis_transcoder.js`, `basis_transcoder.wasm`, `THIRD_PARTY_NOTICES.basis-transcoder.md`                                      | `GLTFLoader` + `MeshoptDecoder`, LODs, hooks, cues, pooled 3D audio and VFX, GPU-BAT crowds, streamed worlds, atmosphere, post pipeline, `getStats()` |
 | `bevy`  | `bevy/` workspace (`Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/hooks.rs`, `foundation/`, `streaming/`, `look/`, `animation/`, `examples/`) | `AshfoxPlugins` for Bevy `=0.20.1`, headless server default profile, optional `client` feature with GLB normalization and native look bindings        |
 
 ### Three.js
 
 Import `ashfox-three.ts` from `<build.directory>/sdk/`. It has no external runtime dependency beyond `three`. Serve `ashfox-voxel.wasm`, `basis_transcoder.js` and `basis_transcoder.wasm` beside the JavaScript module that contains the SDK.
+
+For standalone reads in Node or a browser, import `installSimulationModule`, `SpatialWorld` and `querySpatial` from `ashfox-simulation.mjs`. Call `installSimulationModule(module)` once per execution context with the compiled `ashfox-voxel.wasm` before querying or sampling a rig. The Three.js loader installs the same module automatically. A read before installation throws an initialization error. A valid query over unloaded terrain returns `unknown`.
+
+Use `world.pin()` to keep one spatial revision across edits and eviction. Copy contacts before the next call on that reader and call `release()` when done. For parallel work, pass one dedicated MessagePort per Worker to `SimulationWorkers` and the other end to `serveSimulation` in the Worker. The host supplies the worker budget and owns termination. Workers receive the compiled module and acknowledge each revision before reading it. Submit `reader.workers()`, `runtime.pinQueries()` or `pinRig(glb, zones)` with the matching input columns to `run`. Release these handles after submission. Results follow input order even when workers finish out of order.
+
+The default pool shares CPU permits with regional geometry jobs. Pass a smaller `SimulationBudget` to cap a pool. A busy pool refuses work before dispatch. Batch results use these consecutive rows.
+
+| Input | Output per request |
+| --- | --- |
+| `ray`, `sweep` | Material or status, tile and XYZ cell, time fraction and XYZ normal |
+| `route` | Path length or status followed by up to `steps` groups of tile and XYZ cell, starting at the origin |
+| `contacts` | Status and count followed by up to `limit` groups of distance, XYZ point and XYZ normal |
+| `pose`, `hitzones` | Ten local TRS floats per joint, then sixteen model matrix floats per joint. Hitzones append sixteen world matrix floats per zone |
+
+Spatial rows use Float64 and poses use Float32. A miss is zero. Unavailable data returns `-8`, invalid contact input returns `-7` and truncated output returns `-5`. For contacts, provide three shape values per request. Use zeroes for points, half extents for boxes, or a capsule half axis with a positive radius.
 
 ### Bevy 0.20.1
 

@@ -4,6 +4,7 @@
 use ashfox_voxel_core::*;
 use std::{cell::RefCell, sync::Arc};
 
+mod contact;
 mod pose;
 mod query;
 mod records;
@@ -11,6 +12,7 @@ const ORDINARY: usize = 4096;
 
 #[derive(Default)]
 struct Runtime {
+    spatial: contact::Lane,
     input: Vec<u8>,
     summary: Vec<u32>,
     palettes: Vec<&'static Arc<Palette>>,

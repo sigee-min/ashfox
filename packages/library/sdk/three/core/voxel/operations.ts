@@ -1,3 +1,8 @@
+import {
+  installSimulationModule,
+  requireSimulationModule,
+  type SimulationInput,
+} from '../../../spec/simulation';
 import type {
   BlockCue,
   RevisionListener,
@@ -10,7 +15,7 @@ import { DeltaError, deltaRequire } from '../gameplay/delta/codec';
 import { readVoxelCut, voxelProjection } from '../gameplay/delta';
 import { RegionalSpatial } from '../spatial/regional';
 import { VoxelContacts } from './contacts';
-import type { VoxelPoint, SimulationInput } from './runtime';
+import type { VoxelPoint } from './runtime';
 import { absoluteVoxelCell, openVoxelData, voxelResidents, type VoxelInterest } from './resident';
 import {
   type RegionalSource,
@@ -338,6 +343,7 @@ export async function openVoxelWorld(
   interest: VoxelInterest,
   options: Parameters<typeof openRegionalSource>[1],
 ) {
+  installSimulationModule(module);
   const source = await openRegionalSource(url, options);
   const signal = options.signal ?? new AbortController().signal;
   const spatial = new RegionalSpatial(source, world);
@@ -354,7 +360,7 @@ export async function openVoxelWorld(
     const { residents, decks } = data;
     const { generation, baseDigest: digest } = spatial.revision;
     const linked = await openVoxelData(
-      module,
+      requireSimulationModule(),
       { world, digest, generation, blocks, decks, ...VOXEL_BUDGET },
       residents,
       interest,

@@ -1,3 +1,4 @@
+import type { SimulationInput } from '../../../spec/simulation';
 import {
   regionalTileKey,
   regionalSupportOrder,
@@ -18,13 +19,7 @@ import {
   voxelInput,
   voxelResult,
 } from '../../../spec/voxelRecords';
-import {
-  type SimulationInput,
-  VoxelRuntime,
-  type VoxelPageSink,
-  type VoxelGeneration,
-  type VoxelPoint,
-} from './runtime';
+import { VoxelRuntime, type VoxelPageSink, type VoxelGeneration, type VoxelPoint } from './runtime';
 import {
   readRegionalInputs,
   regionalGridOrigin,
@@ -480,7 +475,7 @@ export async function openVoxelData(
   let faceCount = 0;
   const mapping = new Map<number, Uint16Array>();
   const links = new Map<string, VoxelPaletteLink[]>();
-  const runtime = new VoxelRuntime(module, generation, projection?.sink);
+  const runtime = new VoxelRuntime(module, generation, projection?.sink, true, previous);
   try {
     const ordered = [...residents].sort(voxelSectionOrder);
     const { carriers, slices } = await voxelSupports(ordered, cover, signal);

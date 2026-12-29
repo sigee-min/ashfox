@@ -25,7 +25,7 @@ pub(crate) use operations::Scratch;
 pub use operations::{RegionalVoxels, VoxelError, VoxelRevision};
 mod resident;
 mod trim;
-pub(crate) use resident::{BUDGET, Cover, Resident};
+pub(crate) use resident::{BUDGET, Cover, Published, Resident};
 
 #[derive(Deserialize)]
 struct Directory {

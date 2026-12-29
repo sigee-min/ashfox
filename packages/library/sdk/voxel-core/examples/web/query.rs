@@ -14,6 +14,7 @@ impl Runtime {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn known(
+    pin: usize,
     x: f64,
     y: f64,
     z: f64,
@@ -27,7 +28,11 @@ pub extern "C" fn known(
     stop: f64,
 ) -> f64 {
     STATE.with_borrow(|s| {
-        let Some(world) = s.world.as_ref() else {
+        let Some(world) = (if pin == 0 {
+            s.world.as_ref()
+        } else {
+            s.pins.get(&pin)
+        }) else {
             return 0.;
         };
         let mut path = Traversal::new(stop, movement, s.visits.len());

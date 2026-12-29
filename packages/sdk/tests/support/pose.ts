@@ -1,4 +1,4 @@
 import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
-import { installPoseModule } from '../../../library/sdk/three/core/pose';
+import { installSimulationModule } from '../../../library/sdk/spec/simulation';
 export const installTestPoseModule = () =>
-  installPoseModule(new WebAssembly.Module(new Uint8Array(loadVoxelModule())));
+  installSimulationModule(new WebAssembly.Module(new Uint8Array(loadVoxelModule())));

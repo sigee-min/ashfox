@@ -1,7 +1,8 @@
 # ashfox-voxel-core
 
-Unpublished, dependency-free Rust for native and wasm32. The engine supplies immutable
-tables. The optional `projection` feature adds meshing, seams and lighting.
+Unpublished `no_std` Rust for native and wasm32. The engine supplies immutable
+tables. The optional `projection` feature adds meshing, seams and lighting. The
+`spatial` feature provides the shared f64 contact kernel using glam and libm.
 The first edit to a shared `Brick` detaches its grid. A unique grid accepts further edits in place. Meshing uses temporary
 endpoint storage bounded by the local rectangles and incident pages.
 

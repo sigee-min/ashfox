@@ -1,4 +1,4 @@
-import { compileSimulation, type SimulationModule, type SimulationInput } from './voxel/runtime';
+import { requireSimulationModule } from '../../spec/simulation';
 type AshfoxHitZoneShape = 'box' | 'capsule' | 'sphere';
 
 export interface AshfoxHitZone {
@@ -23,6 +23,7 @@ interface PoseExports extends WebAssembly.Exports {
   pose_open(doc: number, bin: number): number;
   pose_sample(n: number, controls: number): number;
   pose_hits(): number;
+  pose_batch(n: number, zones: number): number;
   pose_clock(seconds: number, duration: number, loop: number): number;
 }
 interface PoseJoint {
@@ -92,6 +93,7 @@ export interface AshfoxWorldZone {
   transform: number[];
 }
 export interface AshfoxPoseRig extends PoseMetadata {
+  samples(clips: Uint32Array, seconds: Float64Array, instances?: Float32Array): Float32Array;
   sample(layers: readonly AshfoxPoseLayer[], controls?: AshfoxPoseControls): AshfoxPose;
   query(
     world: Float32Array,
@@ -102,28 +104,12 @@ export interface AshfoxPoseRig extends PoseMetadata {
     point?: readonly number[],
   ): [number | null, AshfoxWorldZone[]];
 }
-let poseModule: SimulationModule | undefined;
+
 let poseClock: PoseExports | undefined;
 
 let clockResult: Float64Array | undefined;
 function poseInstance(module: WebAssembly.Module) {
   return new WebAssembly.Instance(module).exports as PoseExports;
-}
-/** Retain a compiled module for new rigs. Existing readers own independent instances. */
-export function installPoseModule(module: SimulationInput) {
-  poseModule = compileSimulation(module);
-  poseClock = undefined;
-  clockResult = undefined;
-}
-export function installedPoseModule(): SimulationModule | undefined {
-  return poseModule;
-}
-export function requirePoseModule(): SimulationModule {
-  if (!poseModule)
-    throw new Error(
-      'Call installPoseModule(module) or await loadPoseModule() before binding an actor or crowd',
-    );
-  return poseModule;
 }
 const poseDecode = new TextDecoder();
 const poseEncode = new TextEncoder();
@@ -143,11 +129,11 @@ function poseNumbers(api: PoseExports, n: number) {
   return new Float64Array(api.memory.buffer, ptr, n);
 }
 export function poseTime(seconds: number, duration: number, loop: boolean) {
-  const api = (poseClock ??= poseInstance(requirePoseModule()));
+  const api = (poseClock ??= poseInstance(requireSimulationModule()));
   const ptr = poseResult(api, api.pose_clock(seconds, duration, +loop));
   if (clockResult?.buffer !== api.memory.buffer || clockResult.byteOffset !== ptr)
     clockResult = new Float64Array(api.memory.buffer, ptr, 2);
-  return clockResult;
+  return clockResult.slice();
 }
 function poseLayers(api: PoseExports, layers: readonly AshfoxPoseLayer[]) {
   let size = 0;
@@ -182,7 +168,7 @@ export function readPoseRig(
   zones: readonly AshfoxHitZone[] = [],
   documentData?: unknown,
 ): AshfoxPoseRig {
-  const api = poseInstance(requirePoseModule());
+  const api = poseInstance(requireSimulationModule());
   const doc = poseEncode.encode(documentData ? JSON.stringify(documentData) : '');
   const encoded = poseEncode.encode(JSON.stringify(zones));
   const input = poseBytes(api, doc.length + bin.length + encoded.length);
@@ -193,6 +179,18 @@ export function readPoseRig(
   const count = data.joints.length;
   return Object.freeze<AshfoxPoseRig>({
     ...data,
+    samples(clips, seconds, instances) {
+      const n = clips.length;
+      if (seconds.length !== n || (instances && instances.length !== n * 16))
+        throw new RangeError('Incomplete pose columns');
+      const numbers = poseNumbers(api, n * (instances ? 18 : 2));
+      numbers.set(clips);
+      numbers.set(seconds, n);
+      if (instances) numbers.set(instances, n * 2);
+      const ptr = poseResult(api, api.pose_batch(n, Number(!!instances)));
+      const stride = count * 26 + (instances ? data.zones.length * 16 : 0);
+      return new Float32Array(api.memory.buffer, ptr, n * stride).slice();
+    },
     sample(layers, controls) {
       poseLayers(api, layers);
       if (controls) {

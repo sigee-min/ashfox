@@ -1,3 +1,5 @@
+import { installedSimulationModule } from '../../../library/sdk/spec/simulation';
+import { installTestPoseModule } from '../support/pose';
 import { Combat, impactControls } from '../../../library/sdk/three/examples/gameplay/combat';
 import { GameplayView } from '../../../library/sdk/three/examples/gameplay/view';
 import { PlayerInput } from '../../../library/sdk/three/examples/gameplay/view/input';
@@ -777,6 +779,10 @@ const testGameplayAndUxContracts = (): void => {
     const chunk = (key: string) => ('missing' in row && key === row.missing ? undefined : [entity]);
     const snapshot = { revision, blockMeters: 1, tileBlocks: 64, chunk };
     const query = JSON.parse(JSON.stringify(row.query));
+    if (!installedSimulationModule()) {
+      assert.throws(() => querySpatial(snapshot, query), /installSimulationModule/);
+      installTestPoseModule();
+    }
     const result = querySpatial(snapshot, query);
     const native = new SpatialWorld(revision, 1, 64);
     for (const x of [-1, 0])

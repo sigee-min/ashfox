@@ -1,3 +1,6 @@
+import type { VoxelRuntime } from '../voxel/runtime';
+import { SimulationRevision, type SimulationBatch } from '../batch';
+import { requireSimulationModule } from '../../../spec/simulation';
 import { regionalChunkKey, type RegionalRevision } from '../../../spec/regionalIndex';
 import {
   SpatialSweep,
@@ -7,7 +10,6 @@ import {
   type SpatialResult,
   type SpatialHit,
 } from '../../../spec/spatial';
-import { SpatialHull } from './hull';
 import {
   indexInstances,
   combineTrees,
@@ -70,19 +72,23 @@ export class SpatialWorld {
   }
   private movers?: SpatialTree;
   protected available?: (sweep: SpatialSweep, stop: number) => number;
+  protected captureCoverage?: () => {
+    read: (sweep: SpatialSweep, stop: number) => number;
+    revision: SimulationRevision;
+    release: () => void;
+  };
   private readonly sweep = new SpatialSweep();
-  private readonly hull = new SpatialHull();
   private readonly pool: ContactSlot[];
   private readonly views: ContactSlot[][];
   private answer: Writable<SpatialResult>;
-  private remaining = 0;
+  private credit = { remaining: 0 };
   private allowance = 0;
   private count = 0;
   private overflow = false;
-  private locked = false;
+  private readers = 0;
   private reading = false;
   private disposed = false;
-  private closing = false;
+
   readonly stats = { calls: 0, candidates: 0, work: 0, incomplete: 0 };
   readonly side: number;
   constructor(
@@ -106,7 +112,7 @@ export class SpatialWorld {
     this.pool = Array.from({ length: budget.contacts }, slot);
     this.views = Array.from({ length: budget.contacts + 1 }, (_, i) => this.pool.slice(0, i));
     this.answer = { revision, status: 'unknown', hits: this.views[0]! };
-    this.remaining = budget.frame;
+    this.credit.remaining = budget.frame;
   }
   get revision() {
     return this.answer.revision;
@@ -119,13 +125,16 @@ export class SpatialWorld {
   }
 
   writable() {
-    if (this.locked || this.reading || this.disposed)
-      throw new Error('Spatial world pinned or disposed');
+    if (this.disposed) throw new Error('Disposed spatial world');
   }
 
+  private resetAllowance() {
+    this.credit.remaining = this.budget.frame - this.motionCost;
+  }
   frame() {
     this.writable();
-    this.remaining = this.budget.frame - this.motionCost;
+    if (this.readers) this.credit = { remaining: 0 };
+    this.resetAllowance();
     this.stats.work = this.motionCost;
     this.stats.calls = this.stats.candidates = this.stats.incomplete = 0;
     this.refit();
@@ -227,27 +236,120 @@ export class SpatialWorld {
     this.answer = { revision: next, status: 'unknown', hits: this.views[0]! };
   }
 
-  batch<T>(read: (world: SpatialWorld) => T) {
+  /** Pin trees, sampled poses and scale together. A reader has independent scratch. */
+  pin() {
     this.writable();
-    this.locked = true;
+    if (this.readers >= 8) throw new RangeError('Spatial pin capacity');
+    const reader = new SpatialWorld(
+      this.revision,
+      this.blockMeters,
+      this.side / this.blockMeters,
+      this.budget,
+    );
+    for (const leaf of this.keys.values()) reader.installLeaf({ ...leaf });
+    for (const id of this.dynamic.keys()) reader.dynamic.set(id, { cost: 0 });
+    reader.movers = this.movers && captureTree(this.movers);
+    let coverage = this.captureCoverage?.();
+    reader.available = coverage?.read ?? this.available;
+    reader.changes = this.changes;
+    reader.credit = this.credit;
+    reader.motionCost = this.motionCost;
+    this.readers++;
+    let live = true;
+    let users = 1;
+    const drop = () => {
+      if (!--users) this.readers--;
+    };
+    const check = () => {
+      if (!live) throw new Error('Released spatial revision');
+    };
+    return Object.freeze({
+      revision: reader.revision,
+      epoch: reader.epoch,
+      query: (q: SpatialQuery) => {
+        check();
+        return reader.query(q);
+      },
+      workers: () => {
+        check();
+        const revision = reader.workerRevision(drop, coverage?.revision);
+        users++;
+        return revision;
+      },
+      release: () => {
+        if (!live) return;
+        live = false;
+        drop();
+        coverage?.release();
+        coverage = undefined;
+        reader.dispose();
+      },
+    });
+  }
+
+  batch<T>(read: (world: Pick<SpatialWorld, 'query' | 'epoch' | 'revision'>) => T) {
+    const reader = this.pin();
     try {
-      return read(this);
+      return read(reader);
     } finally {
-      this.locked = false;
-      if (this.closing) this.dispose();
+      reader.release();
     }
+  }
+
+  private workerRevision(drop: () => void, coverage?: SimulationRevision) {
+    const blocks: SpatialBlock[] = [
+      {
+        kind: 'spatial',
+        revision: this.revision,
+        meters: this.blockMeters,
+        side: this.side,
+        budget: this.budget,
+        movers: this.movers && workerTree(this.movers),
+        dynamic: [...this.dynamic.keys()],
+      },
+    ];
+    for (const { x, z, tree } of this.keys.values()) {
+      let block = tree && spatialBlocks.get(tree);
+      if (!block || block.x !== x || block.z !== z) {
+        block = { kind: 'leaf', x, z, tree: tree && workerTree(tree) };
+        if (tree) spatialBlocks.set(tree, block);
+      }
+      blocks.push(block);
+    }
+    return new SimulationRevision(blocks, drop, coverage);
+  }
+
+  static fromBlocks(blocks: SpatialBlock[], runtime?: VoxelRuntime) {
+    const head = blocks[0];
+    if (head?.kind !== 'spatial') throw new Error('Missing spatial header');
+    const world = new SpatialWorld(
+      head.revision,
+      head.meters,
+      head.side / head.meters,
+      head.budget,
+    );
+    for (const leaf of blocks)
+      if (leaf.kind === 'leaf') world.installLeaf({ ...leaf, rooms: new Map() });
+    if (runtime)
+      world.available = (sweep, stop) => terrainCoverage(runtime.abi, sweep, head.meters, stop);
+    world.movers = head.movers;
+    for (const id of head.dynamic) world.dynamic.set(id, { cost: 0 });
+    return (q: SpatialQuery) => {
+      world.resetAllowance();
+      return world.query(q);
+    };
   }
 
   private charge(cost: number) {
     if (cost > this.allowance) return false;
     this.allowance -= cost;
-    this.remaining -= cost;
+    this.credit.remaining -= cost;
     this.stats.work += cost;
     return true;
   }
 
   private record(p: SpatialProxy, limit: number) {
-    const h = this.hull;
+    const h = this.sweep;
     let at = 0;
     for (; at < this.count; at++) {
       const other = this.pool[at]!;
@@ -268,8 +370,10 @@ export class SpatialWorld {
     hit.distance = h.distance;
     hit.startOverlap = h.distance === 0;
     hit.fraction = this.sweep.travel ? h.distance / this.sweep.travel : 0;
-    h.point.toArray(hit.point as [number, number, number]);
-    h.normal.toArray(hit.normal as [number, number, number]);
+    for (let j = 0; j < 3; j++) {
+      (hit.point as [number, number, number])[j] = h.point[j]!;
+      (hit.normal as [number, number, number])[j] = h.normal[j]!;
+    }
     hit.velocity = p.entity.velocityAt?.(p.frame, hit.point) ?? stationaryVelocity;
   }
 
@@ -285,9 +389,9 @@ export class SpatialWorld {
     this.stats.candidates++;
     const size = (node.aligned ? 8 : node.points.length) * this.sweep.count;
     if (!this.charge(node.aligned && this.sweep.axial ? 4 : size * size)) return false;
-    const h = this.hull;
-    if (!h.cast(node.min, node.max, node.points, node.aligned, q.origin, this.sweep)) return false;
-    if (h.distance !== Infinity && (!ground || h.normal.y > 0))
+    const h = this.sweep;
+    if (!h.contact(node.points, node.aligned ? node.min : undefined, node.max)) return false;
+    if (h.distance !== Infinity && (!ground || h.normal[1] > 0))
       this.record(node, Math.min(q.limit, this.pool.length));
     return true;
   }
@@ -298,19 +402,13 @@ export class SpatialWorld {
 
   private scan(q: SpatialQuery): SpatialResult['status'] {
     if (this.disposed) return 'unknown';
-    this.allowance = Math.min(this.remaining, this.budget.call);
+    this.allowance = Math.min(this.credit.remaining, this.budget.call);
     if (!this.charge(1 + (q.layers?.length ?? 0))) return 'truncated';
     if (!this.sweep.prepare(q)) return 'invalid';
-    const { min, max } = this.sweep.bounds,
-      d = this.side;
-    const x0 = Math.ceil(min[0] / d) - 1,
-      x1 = Math.floor(max[0] / d),
-      z0 = Math.ceil(min[2] / d) - 1,
-      z1 = Math.floor(max[2] / d);
-    if (x0 < -2147483648 || z0 < -2147483648 || x1 > 2147483647 || z1 > 2147483647)
-      return 'unknown';
+    const span = this.sweep.tiles(this.side);
+    if (!span) return 'unknown';
+    const { x0, z0, x1, z1 } = span;
     const cells = (x1 - x0 + 1) * (z1 - z0 + 1);
-    if (cells > 4096) return 'unknown';
     if (!this.charge(cells)) return 'truncated';
     for (let z = z0; z <= z1; z++)
       for (let x = x0; x <= x1; x++) if (!this.rows.get(z)?.has(x)) return 'unknown';
@@ -323,6 +421,7 @@ export class SpatialWorld {
   }
 
   query(q: SpatialQuery): SpatialResult {
+    requireSimulationModule();
     if (this.reading) throw new Error('Recursive spatial query');
     this.reading = true;
     try {
@@ -352,20 +451,140 @@ export class SpatialWorld {
       return this.answer;
     } finally {
       this.reading = false;
-      if (this.closing && !this.locked) this.dispose();
     }
   }
 
   dispose() {
     if (this.disposed) return;
-    if (this.locked || this.reading) {
-      this.closing = true;
-      return;
-    }
     this.disposed = true;
+    this.available = undefined;
+    this.captureCoverage = undefined;
     this.rows.clear();
     this.keys.clear();
     this.dynamic.clear();
     this.movers = undefined;
   }
+}
+
+type SpatialLeafBlock = {
+  kind: 'leaf';
+  x: number;
+  z: number;
+  tree?: SpatialTree;
+};
+export type SpatialBlock =
+  | SpatialLeafBlock
+  | {
+      kind: 'spatial';
+      revision: RegionalRevision;
+      meters: number;
+      side: number;
+      budget: SpatialBudget;
+      movers?: SpatialTree;
+      dynamic: string[];
+    };
+const spatialBlocks = new WeakMap<SpatialTree, SpatialLeafBlock>();
+function captureTree(tree: SpatialTree): SpatialTree {
+  const min: [number, number, number] = [...tree.min],
+    max: [number, number, number] = [...tree.max];
+  if ('left' in tree)
+    return {
+      min,
+      max,
+      left: captureTree(tree.left),
+      right: captureTree(tree.right),
+    };
+  return {
+    ...tree,
+    update: undefined,
+    min,
+    max,
+    points: tree.points.map((p) => [...p]),
+  };
+}
+function workerTree(tree: SpatialTree): SpatialTree {
+  if ('left' in tree)
+    return {
+      ...tree,
+      left: workerTree(tree.left),
+      right: workerTree(tree.right),
+    };
+  return { ...tree, update: undefined, entity: { id: tree.entity.id } };
+}
+export function openSpatialReader(blocks: SpatialBlock[], runtime?: VoxelRuntime) {
+  const query = SpatialWorld.fromBlocks(blocks, runtime);
+  return (batch: SimulationBatch) => {
+    if (batch.kind !== 'contacts') throw new Error('Expected spatial contacts');
+    const { origins, directions, travel, shapes, radii, limit } = batch;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 256)
+      throw new RangeError('Invalid contact span');
+    const stride = 2 + 7 * limit;
+    const out = new Float64Array(stride * travel.length);
+    const origin: [number, number, number] = [0, 0, 0],
+      direction: [number, number, number] = [0, 0, 0],
+      shape: [number, number, number] = [0, 0, 0];
+    const path = { kind: 'cast' as const, direction, travel: 0 };
+    const capsule = { kind: 'capsule' as const, axis: shape, radius: 0 };
+    const box = { kind: 'box' as const, half: shape };
+    const point = { kind: 'point' as const };
+    const q: {
+      origin: typeof origin;
+      path: typeof path;
+      probe: SpatialQuery['probe'];
+      limit: number;
+    } = { origin, path, probe: point, limit };
+    for (let i = 0; i < travel.length; i++) {
+      for (let k = 0; k < 3; k++) {
+        origin[k] = origins[i * 3 + k]!;
+        direction[k] = directions[i * 3 + k]!;
+        shape[k] = shapes[i * 3 + k]!;
+      }
+      path.travel = travel[i]!;
+      capsule.radius = radii[i]!;
+      q.probe = capsule.radius ? capsule : shape[0] || shape[1] || shape[2] ? box : point;
+      const result = query(q);
+      const start = i * stride;
+      out[start] = contactStatus[result.status];
+      out[start + 1] = result.hits.length;
+      for (let j = 0; j < result.hits.length; j++) {
+        const h = result.hits[j]!,
+          at = start + 2 + j * 7;
+        out[at] = h.distance;
+        out.set(h.point, at + 1);
+        out.set(h.normal, at + 4);
+      }
+    }
+    return out;
+  };
+}
+const contactStatus = {
+  invalid: -7,
+  unknown: -8,
+  truncated: -5,
+  miss: 0,
+  hit: 1,
+};
+
+/** The core resolves terrain availability using the exact same swept bounds as contacts. */
+export function terrainCoverage(
+  api: Pick<VoxelRuntime['abi'], 'known'>,
+  { bounds: { min, max }, direction, travel, count, radius }: SpatialSweep,
+  meters: number,
+  stop: number,
+  pin = 0,
+) {
+  return api.known(
+    pin,
+    min[0] / meters,
+    min[1] / meters,
+    min[2] / meters,
+    max[0] / meters,
+    max[1] / meters,
+    max[2] / meters,
+    (direction[0] * travel) / meters,
+    (direction[1] * travel) / meters,
+    (direction[2] * travel) / meters,
+    count !== 1 || radius > 0,
+    stop,
+  );
 }

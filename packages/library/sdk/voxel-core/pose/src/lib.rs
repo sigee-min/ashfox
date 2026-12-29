@@ -147,6 +147,22 @@ pub struct Pose<'a> {
     pub world: Vec<Mat4>,
 }
 impl Pose<'_> {
+    /// Local translation, quaternion and scale followed by column-major model matrices.
+    pub fn write_transforms(&self, row: &mut [f32]) -> Result<()> {
+        let n = self.local.len();
+        if row.len() != n * 26 || self.world.len() != n {
+            return Err("invalid pose row".into());
+        }
+        for (t, out) in self.local.iter().zip(row.chunks_exact_mut(10)) {
+            out[..3].copy_from_slice(&t.translation.to_array());
+            out[3..7].copy_from_slice(&t.rotation.to_array());
+            out[7..].copy_from_slice(&t.scale.to_array());
+        }
+        for (m, out) in self.world.iter().zip(row[n * 10..].chunks_exact_mut(16)) {
+            out.copy_from_slice(&m.to_cols_array());
+        }
+        Ok(())
+    }
     pub fn socket(&self, name: &str) -> Option<Mat4> {
         let rig = self.rig;
         self.world.get(*rig.sockets.get(name)?).copied()
@@ -197,104 +213,168 @@ pub fn local_time(seconds: f64, duration: f64, looping: bool) -> Result<(u64, f6
 }
 pub fn evaluate_pose<'a>(rig: &'a Rig, clip: &str, t: f64) -> Result<Pose<'a>> {
     let i = rig.clip_index(clip).ok_or("unknown clip")?;
-    evaluate_layers(
-        rig,
-        &[Layer {
-            clip: i,
-            seconds: t,
-            weight: 1.,
-            looping: rig.clips[i].looping,
-            selected: None,
-            additive: false,
-            group: 0,
-        }],
-        &Controls::default(),
-    )
+    evaluate_layers(rig, &[sample_layer(rig, i, t)?], &Controls::default())
+}
+fn sample_layer(rig: &Rig, clip: usize, seconds: f64) -> Result<Layer<'static>> {
+    Ok(Layer {
+        clip,
+        seconds,
+        weight: 1.,
+        looping: rig.clips.get(clip).ok_or("unknown clip")?.looping,
+        selected: None,
+        additive: false,
+        group: 0,
+    })
 }
 pub fn evaluate_layers<'a>(
     rig: &'a Rig,
     layers: &[Layer<'_>],
     controls: &Controls,
 ) -> Result<Pose<'a>> {
-    let mut pose = Pose {
-        rig,
-        local: rig.joints.iter().map(|j| j.rest).collect(),
-        world: Vec::with_capacity(rig.joints.len()),
-    };
-    let mut group = None;
-    let mut base = Vec::new();
-    let mut weights: Vec<(Quat, f32)> = Vec::new();
-    for l in layers {
-        if layers.len() > 1 && group != Some(l.group) {
-            group = Some(l.group);
-            base.clone_from(&pose.local);
-            weights.clear();
-            weights.resize(rig.joints.len(), (Quat::IDENTITY, 0.));
-        }
+    let mut scratch = PoseScratch::default();
+    scratch.evaluate(rig, layers, controls)
+}
 
-        if l.weight == 0. {
-            continue;
+/// One set of bounded joint and mixing buffers per lane.
+#[derive(Default)]
+pub struct PoseScratch {
+    local: Vec<Local>,
+    world: Vec<Mat4>,
+    base: Vec<Local>,
+    weights: Vec<(Quat, f32)>,
+}
+
+/// Explicit clip indices and times, with optional world matrices for anatomical queries.
+pub struct Samples<'a> {
+    pub clips: &'a [usize],
+    pub seconds: &'a [f64],
+    pub instances: Option<&'a [Mat4]>,
+}
+impl Samples<'_> {
+    /// Write local TRS, model matrices and optional zone matrices into one caller-owned row.
+    pub fn at(&self, rig: &Rig, i: usize, lane: &mut PoseScratch, row: &mut [f32]) -> Result<()> {
+        let clip = *self.clips.get(i).ok_or("missing clip")?;
+        let seconds = *self.seconds.get(i).ok_or("missing time")?;
+        let instance = self
+            .instances
+            .map(|m| m.get(i).copied().ok_or("missing instance"))
+            .transpose()?;
+        let n = rig.joints.len();
+        let width = n * 26
+            + if instance.is_some() {
+                rig.zones.len() * 16
+            } else {
+                0
+            };
+        if row.len() != width {
+            return Err("invalid pose row".into());
         }
-        let clip = rig.clips.get(l.clip).ok_or("unknown layer clip")?;
-        let t = local_time(l.seconds, clip.duration, l.looping)?.1 as f32;
-        if !(0. ..=1.).contains(&l.weight)
-            || l.selected
-                .is_some_and(|s| s.iter().any(|&i| i >= rig.joints.len()))
-        {
-            return Err("invalid layer".into());
-        }
-        for track in clip.tracks.iter() {
-            let i = track.joint;
-            if i >= pose.local.len() {
-                return Err("invalid joint".into());
+        let pose = lane.evaluate(
+            rig,
+            &[sample_layer(rig, clip, seconds)?],
+            &Controls::default(),
+        )?;
+        pose.write_transforms(&mut row[..n * 26])?;
+        let result = if let Some(world) = instance {
+            hits::zone_matrices(&pose, world, &mut row[n * 26..])
+        } else {
+            Ok(())
+        };
+        lane.local = pose.local;
+        lane.world = pose.world;
+        result
+    }
+}
+impl PoseScratch {
+    fn evaluate<'a>(
+        &mut self,
+        rig: &'a Rig,
+        layers: &[Layer<'_>],
+        controls: &Controls,
+    ) -> Result<Pose<'a>> {
+        self.local.clear();
+        self.local.extend(rig.joints.iter().map(|j| j.rest));
+        let mut pose = Pose {
+            rig,
+            local: std::mem::take(&mut self.local),
+            world: std::mem::take(&mut self.world),
+        };
+        let mut group = None;
+        let base = &mut self.base;
+        base.clear();
+        let weights = &mut self.weights;
+        for l in layers {
+            if layers.len() > 1 && group != Some(l.group) {
+                group = Some(l.group);
+                base.clone_from(&pose.local);
+                weights.clear();
+                weights.resize(rig.joints.len(), (Quat::IDENTITY, 0.));
             }
-            if l.selected.is_some_and(|s| !s.contains(&i)) {
+
+            if l.weight == 0. {
                 continue;
             }
-            let v = track.sample(t);
-            let p = &mut pose.local[i];
-            let r = if l.additive {
-                rig.joints[i].rest
-            } else if layers.len() > 1 {
-                base[i]
-            } else {
-                *p
-            };
-            match track.path {
-                Path::Translation => p.translation += (v.truncate() - r.translation) * l.weight,
-                Path::Scale => p.scale += (v.truncate() - r.scale) * l.weight,
-                Path::Rotation => {
-                    let q = Quat::from_vec4(v);
-                    let (sample, weight) = if layers.len() > 1 {
-                        let (prior, total) = &mut weights[i];
-                        *total += l.weight;
-                        *prior = if *total == l.weight {
-                            q
+            let clip = rig.clips.get(l.clip).ok_or("unknown layer clip")?;
+            let t = local_time(l.seconds, clip.duration, l.looping)?.1 as f32;
+            if !(0. ..=1.).contains(&l.weight)
+                || l.selected
+                    .is_some_and(|s| s.iter().any(|&i| i >= rig.joints.len()))
+            {
+                return Err("invalid layer".into());
+            }
+            for track in clip.tracks.iter() {
+                let i = track.joint;
+                if i >= pose.local.len() {
+                    return Err("invalid joint".into());
+                }
+                if l.selected.is_some_and(|s| !s.contains(&i)) {
+                    continue;
+                }
+                let v = track.sample(t);
+                let p = &mut pose.local[i];
+                let r = if l.additive {
+                    rig.joints[i].rest
+                } else if layers.len() > 1 {
+                    base[i]
+                } else {
+                    *p
+                };
+                match track.path {
+                    Path::Translation => p.translation += (v.truncate() - r.translation) * l.weight,
+                    Path::Scale => p.scale += (v.truncate() - r.scale) * l.weight,
+                    Path::Rotation => {
+                        let q = Quat::from_vec4(v);
+                        let (sample, weight) = if layers.len() > 1 {
+                            let (prior, total) = &mut weights[i];
+                            *total += l.weight;
+                            *prior = if *total == l.weight {
+                                q
+                            } else {
+                                prior.slerp(q, l.weight / *total)
+                            };
+                            (*prior, total.min(1.))
                         } else {
-                            prior.slerp(q, l.weight / *total)
+                            (q, l.weight)
                         };
-                        (*prior, total.min(1.))
-                    } else {
-                        (q, l.weight)
-                    };
-                    let origin = base.get(i).copied().unwrap_or(*p).rotation;
-                    let target = if l.additive {
-                        origin * r.rotation.inverse() * sample
-                    } else {
-                        sample
-                    };
-                    p.rotation = if weight == 1. {
-                        target
-                    } else {
-                        origin.slerp(target, weight).normalize()
-                    };
+                        let origin = base.get(i).copied().unwrap_or(*p).rotation;
+                        let target = if l.additive {
+                            origin * r.rotation.inverse() * sample
+                        } else {
+                            sample
+                        };
+                        p.rotation = if weight == 1. {
+                            target
+                        } else {
+                            origin.slerp(target, weight).normalize()
+                        };
+                    }
                 }
             }
         }
+        controls.apply(rig, &mut pose)?;
+        pose.compose(rig)?;
+        Ok(pose)
     }
-    controls.apply(rig, &mut pose)?;
-    pose.compose(rig)?;
-    Ok(pose)
 }
 
 impl Rig {
