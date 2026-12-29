@@ -28,13 +28,12 @@ pub extern "C" fn palette(base: u32, first: i32) -> i32 {
         for i in 1..=u16::MAX {
             let Some(row) = p.state(i) else { break };
             out[1] += 1;
-            let material = row.boxes().iter().max_by_key(|b| b.high[1])
+            let material = row
+                .boxes()
+                .iter()
+                .max_by_key(|b| b.high[1])
                 .map_or(u32::MAX, |b| p.faces()[b.faces[3] as usize].material);
-            out.extend([
-                row.collision,
-                row.transmission,
-                material,
-            ]);
+            out.extend([row.collision, row.transmission, material]);
         }
         p.offset_materials(base)?;
         let id = s.palettes.len();
@@ -49,7 +48,19 @@ pub extern "C" fn summary() -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn grid(index: usize, x: i32, y: i32, z: i32, a: i32, b: i32, c: i32) -> i32 {
+pub extern "C" fn grid(
+    index: usize,
+    x: i32,
+    y: i32,
+    z: i32,
+    a: i32,
+    b: i32,
+    c: i32,
+    bx: i32,
+    by: i32,
+    bz: i32,
+    collect: bool,
+) -> i32 {
     run(|s| {
         s.building()?;
         let &p = s.palettes.get(index).ok_or(Error::Palette)?;
@@ -71,12 +82,24 @@ pub extern "C" fn grid(index: usize, x: i32, y: i32, z: i32, a: i32, b: i32, c: 
         if !occupied {
             return Err(Error::Occupancy);
         }
-        // Only the verified occupancy is needed for external support references.
+        // External support references consume the validated occupancy.
         s.summary.clear();
         for &word in brick.occupancy() {
             s.summary.extend([word as u32, (word >> 32) as u32]);
         }
+        if collect {
+            s.section.push(([bx, by, bz], brick));
+        }
         Ok(s.summary.as_ptr() as usize)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn check_pages() -> i32 {
+    run(|s| {
+        s.building()?;
+        ashfox_voxel_core::check_pages(std::mem::take(&mut s.section))?;
+        Ok(0)
     })
 }
 

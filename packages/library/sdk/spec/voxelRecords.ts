@@ -12,8 +12,48 @@ interface VoxelRecordAbi {
   reserve(size: number): number;
   palette(base: number, first: number): number;
   summary(): number;
-  grid(id: number, x: number, y: number, z: number, a: number, b: number, c: number): number;
+  grid(
+    id: number,
+    x: number,
+    y: number,
+    z: number,
+    a: number,
+    b: number,
+    c: number,
+    bx: number,
+    by: number,
+    bz: number,
+    collect: number,
+  ): number;
+  refused(): number;
+  check_pages(): number;
   placement(): number;
+}
+
+class VoxelPageError extends Error {
+  constructor(
+    message: string,
+    readonly intrinsic: boolean,
+  ) {
+    super(message);
+  }
+}
+
+function voxelPageResult(abi: VoxelRecordAbi, result: number, owner?: string) {
+  if (result !== -11) return voxelResult(result);
+  const row = new Float64Array(abi.memory.buffer, abi.refused(), 10);
+  const stage = ['reservation', 'meshing', 'edge finishing'][row[4]!];
+  const placement = BigInt(row[8]!) + (BigInt(row[9]!) << 32n);
+  const name = owner ?? (placement ? 'placement ' + placement : 'terrain');
+  const limit = row[7] === 0;
+  const units = row[7] === 2 ? 'transaction pages' : 'records';
+  throw new VoxelPageError(
+    `${name} tile ${row[3]} brick [${row.subarray(0, 3)}] during ${stage} needs ${limit ? 'at least ' : ''}${row[5]} ${units}, ` +
+      (limit
+        ? `page budget ${row[6]}. Reduce exposed faces or spread detail across bricks.`
+        : `${row[6]} available in the resident pool.`),
+    limit,
+  );
 }
 
 function voxelResult(value: number) {
@@ -113,7 +153,7 @@ function voxelCarriers(trim: VoxelTrimTables) {
 /** The envelope owns external references and bounds. Only Rust decodes the records. */
 function readVoxelRecords(
   abi: VoxelRecordAbi,
-  input: VoxelInput,
+  input: VoxelInput & { verifyPages?: string },
   layers: number,
   tile?: VoxelTileBounds,
   base = 0,
@@ -125,12 +165,12 @@ function readVoxelRecords(
   const carriers = voxelCarriers(section.trim);
   const edge = (n: number) => Math.min(16, Math.max(0, n));
   // A ground section starts with the fixed world half-tick table.
-  let first = tile ? -2 : -1;
+  let dictionary = tile ? -2 : -1;
   for (const [i, { at, palette, grid }] of d.bricks.entries()) {
     let row = palettes.get(palette);
     if (!row) {
-      row = voxelPalette(abi, slice(palette), d, base, first);
-      if (first < 0) first = row.id;
+      row = voxelPalette(abi, slice(palette), d, base, dictionary);
+      dictionary = row.id;
       palettes.set(palette, row);
     }
     if (input.selected?.has(i) === false) continue;
@@ -154,12 +194,23 @@ function readVoxelRecords(
         edge(dx + (tile?.side ?? d.size![0])),
         tile ? 16 : edge(d.size![1] - y),
         edge(dz + (tile?.side ?? d.size![2])),
+        ...at,
+        Number(input.verifyPages !== undefined),
       ),
     );
     carriers.check(abi, at, occupied);
   }
   carriers.finish();
+  if (input.verifyPages !== undefined) voxelPageResult(abi, abi.check_pages(), input.verifyPages);
   return { ...section, palettes };
 }
-export { readVoxelRecords, voxelResult, voxelInput, voxelRange, voxelPlacement };
+export {
+  readVoxelRecords,
+  voxelResult,
+  voxelInput,
+  voxelRange,
+  voxelPlacement,
+  voxelPageResult,
+  VoxelPageError,
+};
 export type { VoxelRecordAbi };

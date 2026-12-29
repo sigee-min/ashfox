@@ -220,7 +220,6 @@ pub struct Arena {
     writes: AtomicU64,
     upload_peak: AtomicU64,
     banks: Vec<Bank>,
-    quads: usize,
     scratch: Vec<u8>,
     shell: Vec<[u8; 2]>,
     terrain: Vec<[u8; 4]>,
@@ -250,10 +249,9 @@ impl Arena {
             .min(limits.max_storage_buffer_binding_size)
             .min(u32::MAX as u64) as usize
             / 4;
-        if budget.quads == 0 || budget.quads > capacity / 6 {
-            return Err(Error::Capacity);
-        }
-        let largest = words(2048, budget.quads, true).max(words(2048, budget.quads, false));
+        // Pool the existing edit allowance per bank. Admission of a live
+        // page depends on its actual packed length, including edge records.
+        let edit = words(2048, 2 * CELLS, true);
         let mut active = vec![Draw::default(); tiles];
         let mut banks = Vec::new();
         let mut buffers = Vec::new();
@@ -278,7 +276,7 @@ impl Arena {
                 let record = words(brick.palette().faces().len(), quads.len(), ground);
                 let extra = record
                     + if ground { SHORE } else { 0 }
-                    + if count < budget.pages { largest } else { 0 };
+                    + if count < budget.pages { edit } else { 0 };
                 if size + extra > capacity {
                     break;
                 }
@@ -291,7 +289,7 @@ impl Arena {
                 size += extra;
             }
             if remaining.is_empty() {
-                size = capacity.min(largest + SHORE);
+                size = capacity.min(edit + SHORE);
             } else if count == 0 {
                 return Err(Error::Capacity);
             }
@@ -313,10 +311,9 @@ impl Arena {
             writes: AtomicU64::new(0),
             upload_peak: AtomicU64::new(0),
             banks,
-            quads: budget.quads,
-            scratch: vec![0; (QUADS + budget.quads * 2) * 4],
+            scratch: Vec::new(),
             shell: vec![[0; 2]; 6 * CELLS],
-            terrain: vec![[0; 4]; 4 * budget.quads],
+            terrain: Vec::new(),
             initial: tiles,
             active,
             next: Vec::with_capacity(drawable.len()),
@@ -386,9 +383,7 @@ impl Arena {
                 ..Default::default()
             });
         }
-        if quads.len() > self.quads {
-            return Err(Error::Capacity);
-        }
+        self.scratch.resize((QUADS + quads.len() * 2) * 4, 0);
         let yaw = record.placement.yaw();
         let ground = matches!(record.lighting, Lighting::Ground(_));
         let palette = brick.palette();
@@ -507,6 +502,7 @@ impl Arena {
         }
         match lighting {
             Lighting::Ground(_) => {
+                self.terrain.resize(4 * quads.len(), [0; 4]);
                 ground_vertices(&mut self.terrain, quads, corner)?;
                 self.write_corners(tile, draw, self.terrain[..quads.len() * 4].as_flattened());
             }
@@ -804,7 +800,7 @@ impl Picture {
                 casters.insert(i, shell);
             }
         }
-        let buckets = Buckets::new(&mut ecs.resource_mut(), BUDGET.quads)?;
+        let buckets = Buckets::default();
         let mut base = AshfoxWetMaterial::default();
         base.base.emissive = bevy::color::LinearRgba::WHITE;
         base.base.metallic = 1.;
@@ -934,7 +930,7 @@ impl Picture {
                     *ecs.get_mut::<Visibility>(id).unwrap() = Visibility::Hidden;
                 }
             } else if shown && draw.counts[group] > 0 {
-                let b = &self.buckets;
+                let b = &mut self.buckets;
                 let corners = usize::from(matches!(tile.lighting, Lighting::Ground(_)));
                 *entity = Some(if material(group) == 0 {
                     b.spawn(ecs, surface.terrain.clone(), tile, draw, group, meters)?
@@ -1152,7 +1148,16 @@ pub(super) fn sync(ecs: &mut Ecs) {
                         swapped = true;
                     }
                     Err(why) => {
-                        open.failure = Some(format!("voxel pages: {why:?}"));
+                        let owner = match why {
+                            Error::BrickCapacity { brick, .. } => {
+                                live.borrow_linked().owners.get(&brick.0).map_or_else(
+                                    || "terrain: ".to_owned(),
+                                    |(key, name, _)| format!("{name} in {key:?}: "),
+                                )
+                            }
+                            _ => String::new(),
+                        };
+                        open.failure = Some(format!("voxel pages: {owner}{why:?}"));
                         continue;
                     }
                 }

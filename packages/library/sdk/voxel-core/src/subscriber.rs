@@ -21,20 +21,21 @@ pub(crate) struct Page<'a> {
     pub ends: [u32; 13],
 }
 impl Page<'_> {
-    fn new(cap: usize) -> Result<Self, Error> {
-        let mut quads = Vec::new();
-        quads.try_reserve_exact(cap).map_err(|_| Error::Capacity)?;
-        Ok(Self {
+    fn new(brick: Brick) -> Self {
+        Self {
             section_state: 0,
             ids: Cow::Borrowed(&[0; CELLS]),
             light: Cow::Borrowed(&[0; CELLS]),
             sky: Cow::Borrowed(&[255; CELLS]),
             ground: None,
-            brick: Brick::empty(Arc::new(Palette::decode(&[0; 5])?)),
+            brick,
             mapping: Vec::new(),
-            quads,
+            quads: Vec::new(),
             ends: [0; 13],
-        })
+        }
+    }
+    fn empty() -> Result<Self, Error> {
+        Ok(Self::new(Brick::empty(Arc::new(Palette::decode(&[0; 5])?))))
     }
     fn copy(&mut self, src: &Self) {
         self.section_state = src.section_state;
@@ -149,7 +150,7 @@ impl<'a> Projection<'a> {
                 }
             }
             if let Some(ids) = tile.base {
-                let mut page = Page::new(0)?;
+                let mut page = Page::empty()?;
                 tile.lighting.load(&mut page)?;
                 page.section_state = if i < snapshot.baked { section_state } else { 0 };
                 page.ids = Cow::Borrowed(ids);
@@ -171,16 +172,10 @@ impl<'a> Projection<'a> {
             occluders: ground::Occluders::index(tiles)?,
             budget,
             live,
-            staged: (0..n)
-                .map(|_| Page::new(budget.quads))
-                .collect::<Result<_, _>>()?,
+            staged: (0..n).map(|_| Page::empty()).collect::<Result<_, _>>()?,
             dirty: Vec::with_capacity(n),
             slots: vec![None; count],
-            mesher: {
-                let mut mesher = Mesher::new(budget.quads)?;
-                mesher.dense = budget.dense;
-                mesher
-            },
+            mesher: Mesher::pooled(budget.records)?,
             edits: Vec::new(),
             queue: Vec::new(),
         }
@@ -328,11 +323,11 @@ impl<'a> Projection<'a> {
     }
 
     fn insert_page(&mut self, key: Cell, i: usize) -> Result<usize, Error> {
-        let mut page = Page::new(0)?;
+        let mut page = Page::empty()?;
         Lighting::Ground(&[0, 0]).load(&mut page)?;
         page.repack(self.directory.blocks, &[])?;
         if self.staged.len() < self.budget.pages && self.staged.len() <= self.resident() {
-            self.staged.push(Page::new(self.budget.quads)?);
+            self.staged.push(Page::empty()?);
         }
 
         Arc::make_mut(&mut self.directory).insert_at(key, Demand::Draw, i)?;
@@ -375,10 +370,18 @@ impl<'a> Projection<'a> {
             s
         } else {
             let s = self.dirty.len();
-            let page = self.staged.get_mut(s).ok_or(Error::Capacity)?;
+            let brick = self.directory.tiles[i].index();
+            let page = self.staged.get_mut(s).ok_or(Error::BrickCapacity {
+                tile: i,
+                brick,
+                stage: PageStage::Reserve,
+                resource: PageResource::TransactionPages,
+                required: s + 1,
+                available: self.budget.pages,
+            })?;
+            self.mesher.target = Some((i, brick, PageStage::Reserve));
             self.mesher
-                .reserve(&mut page.quads, self.live[i].quads.len())
-                .map_err(|_| Error::BrickCapacity(self.directory.tiles[i].key))?;
+                .reserve(&mut page.quads, self.live[i].quads.len())?;
             page.copy(&self.live[i]);
             self.dirty.push(Dirty {
                 tile: i,
@@ -390,15 +393,8 @@ impl<'a> Projection<'a> {
         self.dirty[s].geometry |= geometry;
         Ok(&mut self.staged[s])
     }
-    // A shared line can belong to a face or edge neighbour, never a corner.
     fn incident(&self, i: usize) -> impl Iterator<Item = (usize, [i32; 3])> + '_ {
-        let key = self.tiles[i].index();
-        (0..27).filter_map(move |k: i32| {
-            let delta = [k % 3 - 1, k / 3 % 3 - 1, k / 9 - 1];
-            if !(1..=2).contains(&delta.iter().map(|x| x.abs()).sum::<i32>()) {
-                return None;
-            }
-            let pos = Cell(key.0, core::array::from_fn(|a| key.1[a] + delta[a]));
+        incident(self.tiles[i].index()).filter_map(move |(pos, delta)| {
             let n = self.lookup(pos).ok()??;
             (self.tiles[n].demand == Demand::Draw).then_some((n, delta))
         })
@@ -430,15 +426,9 @@ impl<'a> Projection<'a> {
         } else {
             &mut self.staged[self.slots[self.live.slots[i] as usize].unwrap()]
         };
+        self.mesher.target = Some((i, self.directory.tiles[i].index(), PageStage::Finish));
         self.mesher
             .finish(&mut page.quads, &mut page.ends, border.points)
-            .map_err(|e| {
-                if e == Error::Capacity {
-                    Error::BrickCapacity(self.directory.tiles[i].key)
-                } else {
-                    e
-                }
-            })
     }
 
     fn refresh_edges(&mut self, cancel: &mut dyn FnMut() -> bool) -> Result<(), Error> {
@@ -488,14 +478,8 @@ impl<'a> Projection<'a> {
         } else {
             &mut self.staged[self.slots[self.live.slots[i] as usize].unwrap()]
         };
+        self.mesher.target = Some((i, self.directory.tiles[i].index(), PageStage::Mesh));
         page.mesh(self.directory.blocks, halos, &mut self.mesher, extra)
-            .map_err(|e| {
-                if e == Error::Capacity {
-                    Error::BrickCapacity(self.directory.tiles[i].key)
-                } else {
-                    e
-                }
-            })
     }
     // Only the projected contact and occlusion rule affect the opposing
     // mesh. In particular, replacing a full opaque material keeps it intact.
@@ -621,4 +605,67 @@ impl<'a> Draw<'_, 'a> {
         self.world.revision = self.revision;
         self.revision
     }
+}
+
+// A shared line can belong to a face or edge neighbour, never a corner.
+fn incident(key: Cell) -> impl Iterator<Item = (Cell, [i32; 3])> {
+    (0..27).filter_map(move |k: i32| {
+        let delta = [k % 3 - 1, k / 3 % 3 - 1, k / 9 - 1];
+        if !(1..=2).contains(&delta.iter().map(|x| x.abs()).sum::<i32>()) {
+            return None;
+        }
+        let pos = Cell(key.0, core::array::from_fn(|a| key.1[a] + delta[a]));
+        Some((pos, delta))
+    })
+}
+
+/// Check one authored structure with its complete section dictionary and halos.
+/// The build needs no linked gameplay catalogue, light bake or placement copies.
+pub fn check_pages(bricks: Vec<([i32; 3], Brick)>) -> Result<(), Error> {
+    if bricks
+        .windows(2)
+        .any(|pair| pair[0].1.palette().fractions() != pair[1].1.palette().fractions())
+    {
+        return Err(Error::Palette);
+    }
+    let mut worker = Mesher::pooled(Limits::DEFAULT.bytes / size_of::<Quad>())?;
+    let mut index = alloc::collections::BTreeMap::new();
+    let mut pages = Vec::with_capacity(bricks.len());
+    for (key, brick) in bricks {
+        if key.iter().any(|v| v.checked_mul(16).is_none())
+            || index.insert(key, pages.len()).is_some()
+        {
+            return Err(Error::Coordinate);
+        }
+        pages.push(Page::new(brick));
+    }
+    for (&key, &i) in &index {
+        let cell = Cell(0, key);
+        let mut neighbors = [const { None }; 6];
+        for (d, n) in neighbors.iter_mut().enumerate() {
+            *n = index
+                .get(&adjacent(cell, d)?.1)
+                .map(|&j| pages[j].brick.clone());
+        }
+        worker.target = Some((i, cell, PageStage::Mesh));
+        let page = &mut pages[i];
+        page.ends = worker.page(
+            &page.brick,
+            neighbors.each_ref().map(Option::as_ref),
+            &mut page.quads,
+        )?;
+    }
+    for (&key, &i) in &index {
+        let cell = Cell(0, key);
+        let mut border = mesh::Boundary::default();
+        for (pos, delta) in incident(cell) {
+            if let Some(&j) = index.get(&pos.1) {
+                border.collect(delta, &pages[j], &pages[i]);
+            }
+        }
+        worker.target = Some((i, cell, PageStage::Finish));
+        let page = &mut pages[i];
+        worker.finish(&mut page.quads, &mut page.ends, border.points)?;
+    }
+    Ok(())
 }

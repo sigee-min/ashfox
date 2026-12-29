@@ -231,28 +231,22 @@ fn select_faces(
 
 /// One native indexed mesh per size class, irrespective of the placement,
 /// palette and generation. Only terrain and glass keep full brick bounds.
-pub struct Buckets(Vec<Handle<Mesh>>);
+#[derive(Default)]
+pub struct Buckets(std::collections::BTreeMap<u32, Handle<Mesh>>);
 impl Buckets {
-    /// Share one indexed mesh for each power-of-two quad count.
-    pub fn new(meshes: &mut Assets<Mesh>, quads: usize) -> Result<Self, Error> {
-        let max = u32::try_from(quads).map_err(|_| Error::Capacity)?;
-        if max == 0 || max > u32::MAX / 6 {
-            return Err(Error::Capacity);
-        }
-        Ok(Self(
-            (0..=max.next_power_of_two().ilog2())
-                .map(|i| meshes.add(mesh((1 << i).min(max))))
-                .collect(),
-        ))
-    }
-
-    fn select(&self, count: u32) -> Mesh3d {
-        Mesh3d(self.0[count.next_power_of_two().ilog2() as usize].clone())
+    fn select(&mut self, world: &mut World, count: u32) -> Mesh3d {
+        let size = count.next_power_of_two();
+        Mesh3d(
+            self.0
+                .entry(size)
+                .or_insert_with(|| world.resource_mut::<Assets<Mesh>>().add(mesh(size)))
+                .clone(),
+        )
     }
 
     /// Create a culled draw for a tile and material group, hidden when empty.
     pub fn spawn<M: Material>(
-        &self,
+        &mut self,
         world: &mut World,
         material: Handle<M>,
         tile: &Tile,
@@ -280,13 +274,14 @@ impl Buckets {
         transform.scale = Vec3::splat(meters as f32);
         let min = Vec3::new(if sx { -16. } else { 0. }, 0., if sz { -16. } else { 0. });
         let count = draw.counts[group];
+        let bucket = self.select(world, count);
         let id = world
             .spawn((
                 cell,
                 local,
                 ashfox_bevy_foundation::FloatingOriginRoot,
                 transform,
-                self.select(count),
+                bucket,
                 MeshMaterial3d(material),
                 draw.tag(group),
                 NoAutoAabb,
@@ -316,16 +311,15 @@ impl Buckets {
         Ok(id)
     }
     /// Switch the mesh size, tag and visibility after a successful commit.
-    pub fn update(&self, world: &mut World, entity: Entity, draw: Draw, group: usize) {
+    pub fn update(&mut self, world: &mut World, entity: Entity, draw: Draw, group: usize) {
         let count = draw.counts[group];
+        let bucket = self.select(world, count);
         let mut row = world.entity_mut(entity);
         *row.get_mut::<bevy::mesh::MeshTag>().unwrap() = draw.tag(group);
         if let Some(bounds) = draw.bounds(group) {
             row.get_mut::<Aabb>().unwrap().set_if_neq(bounds);
         }
-        row.get_mut::<Mesh3d>()
-            .unwrap()
-            .set_if_neq(self.select(count));
+        row.get_mut::<Mesh3d>().unwrap().set_if_neq(bucket);
         row.get_mut::<Visibility>()
             .unwrap()
             .set_if_neq(if count == 0 {
@@ -420,7 +414,7 @@ fn split_face(
     cells: &[([u32; 3], usize)],
 ) {
     const {
-        assert!(crate::regional::voxels::BUDGET.quads <= 1 << 21);
+        assert!(ashfox_voxel_core::PAGE_RECORDS <= 1 << 21);
     }
     let axis = (lo >> 30) as usize;
     let u = if axis == 0 { 2 } else { 0 };

@@ -9,6 +9,7 @@ import type {
 } from '../../../../library/sdk/spec/regionalIndex';
 import {
   readVoxelRecords,
+  VoxelPageError,
   voxelPlacement,
   type VoxelRecordAbi,
 } from '../../../../library/sdk/spec/voxelRecords';
@@ -42,7 +43,9 @@ function verified(path: string, run: (abi: VoxelRecordAbi) => void) {
   }
   try {
     run(abi);
-  } catch {
+  } catch (error) {
+    if (error instanceof VoxelPageError)
+      throw new BuildFailure('quality.gate', `World gate: ${error.message}`, 3);
     throw new BuildFailure('quality.gate', `World gate: ${path} has invalid bricks`, 3);
   }
 }
@@ -85,7 +88,7 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
         finish,
       } = readVoxelRecords(
         abi,
-        { ...voxelInputOf(directory, read), fragments },
+        { ...voxelInputOf(directory, read), fragments, verifyPages: model.id },
         header.arrays.archetype?.layers.length ?? 0,
       );
       checkBlockNames(d, masks);
