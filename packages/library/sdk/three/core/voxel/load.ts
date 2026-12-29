@@ -6,7 +6,6 @@ import { checkVoxel } from '../../../spec/regionalVoxels';
 import {
   regionalTileKey,
   type RegionalTileRecord,
-  type RegionalLight,
   type RegionalScene,
   type RegionalPlacement,
   type RegionalFragment,
@@ -25,6 +24,7 @@ import type { RegionalSpatial } from '../spatial/regional';
 import { VoxelContacts } from './contacts';
 import { voxelCover, type VoxelCover, type VoxelSight } from './region';
 import { VoxelOperations } from './operations';
+import type { VoxelSource } from './program';
 import type { VoxelMount } from './arena';
 
 type VoxelReader = ReturnType<typeof regionalGeometry>;
@@ -48,7 +48,8 @@ async function voxelResidents(source: RegionalSource, signal: AbortSignal) {
   const residents: Parameters<VoxelReader['openVoxels']>[3][number][] = [];
   const models = new Map<number, { view: DataView; placement: RegionalPlacement }[]>(),
     names = new Map<bigint, string>();
-  const sources = new Map<bigint, { id: string; lights: readonly RegionalLight[] }>();
+  const sources = new Map<bigint, VoxelSource>();
+  const removed = new Set<string>();
   const leaves = [...tiles.values()]
     .filter((t) => t.voxels)
     .map((tile) => {
@@ -103,8 +104,8 @@ async function voxelResidents(source: RegionalSource, signal: AbortSignal) {
         const key = voxelFrameId(source, placement, view);
         checkVoxel(key !== 0n && !names.has(key));
         names.set(key, id);
-        const { lights } = header.archetypes[archetype]!;
-        if (lights) sources.set(key, { id, lights });
+        const design = header.archetypes[archetype]!;
+        if (design.lights?.length) sources.set(key, { id, design, removed });
         const list = models.get(archetype) ?? [];
         list.push({ view, placement });
         models.set(archetype, list);
@@ -122,7 +123,7 @@ async function voxelResidents(source: RegionalSource, signal: AbortSignal) {
       model: id,
     });
   }
-  return { residents, names, sources, decks };
+  return { residents, names, sources, decks, removed };
 }
 
 type FragmentModels = ReturnType<typeof createRegionalModels>;
@@ -341,7 +342,7 @@ async function loadRegionalVoxels(
   const response = await fetchFn(voxelModuleUrl, { signal });
   if (!response.ok) throw new Error('Cannot load ' + voxelModuleUrl + ' (' + response.status + ')');
   const module = await response.arrayBuffer();
-  const { residents, names, sources, decks } = await voxelResidents(source, signal);
+  const { residents, names, sources, decks, removed } = await voxelResidents(source, signal);
   const { world, baseDigest: digest, generation } = spatial.revision;
   const { blockMeters: meters, tileBlocks } = source.index.header;
   const current = () =>
@@ -418,6 +419,7 @@ async function loadRegionalVoxels(
     source.index.header,
     tileBlocks,
     source.index.header.floorTick / 2,
+    removed,
   );
   const operations = new VoxelOperations(linked, spatial, meters, contacts);
   operations.reindex();

@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 import type { VoxelPrimaryView } from './visibility';
 import { publishPageCaster } from '../shadowCasters';
-import type { RegionalLight } from '../../../spec/regionalIndex';
 import { VoxelTrimPlacement, type VoxelTrimSource } from './trim';
 
-import { bindVoxelProgram, type VoxelTables } from './program';
+import { bindVoxelProgram, type VoxelTables, type VoxelSource } from './program';
 import type { VoxelPageSink, VoxelPoint } from './runtime';
 
 interface VoxelFace {
@@ -24,7 +23,7 @@ interface VoxelMount {
   shadowOnly: ReadonlySet<VoxelPoint>;
   renderer: THREE.WebGLRenderer;
   root: THREE.Object3D;
-  sources: ReadonlyMap<bigint, { id: string; lights: readonly RegionalLight[] }>;
+  sources: ReadonlyMap<bigint, VoxelSource>;
   meters: number;
   /** Rechecks residency, permission and the occupant snapshot at publication. */
   current(): boolean;

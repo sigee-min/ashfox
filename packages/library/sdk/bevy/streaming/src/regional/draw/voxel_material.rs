@@ -126,7 +126,11 @@ impl MaterialExtension for Pages {
 
 /// Shared by every brick in the bucket. The shader collapses its unused tail.
 fn mesh(quads: u32) -> Mesh {
-    let ordinals: Vec<_> = (0..quads).flat_map(|i| [i; 4]).collect();
+    indexed(0..quads)
+}
+fn indexed(rows: impl ExactSizeIterator<Item = u32>) -> Mesh {
+    let quads = rows.len() as u32;
+    let ordinals: Vec<_> = rows.flat_map(|i| [i; 4]).collect();
     let indices = (0..quads)
         .map(|i| 4 * i)
         .flat_map(|i| [i, i + 1, i + 2, i, i + 2, i + 3])
@@ -329,5 +333,121 @@ impl Buckets {
             } else {
                 Visibility::Inherited
             });
+    }
+}
+
+use ashfox_bevy_look::impact_lights::{FixtureCaster, LightInstance, LightOwnerId};
+use ashfox_voxel_core::{Geometry, quad_owner};
+
+pub(super) struct ShellCasters {
+    pub instance: LightInstance,
+    pub cells: Vec<(ashfox_voxel_core::Cell, u16, usize)>,
+    pub groups: [Vec<(Option<usize>, Handle<Mesh>)>; 2],
+}
+
+impl ShellCasters {
+    pub fn rebuild(
+        &self,
+        meshes: &mut Assets<Mesh>,
+        (_, quads, ends): Geometry,
+        snapshot: &ashfox_voxel_core::Snapshot,
+    ) -> [Vec<(Option<usize>, Handle<Mesh>)>; 2] {
+        let cells: Vec<_> = self
+            .cells
+            .iter()
+            .filter_map(|&(cell, base, source)| {
+                (snapshot.cell(cell) == Ok(base))
+                    .then_some((cell.1.map(|k| k.rem_euclid(16) as u32), source))
+            })
+            .collect();
+        let mut start = 0;
+        [ends[5], ends[11]].map(|end| {
+            let first = start;
+            start = end as usize;
+            let mut groups = std::collections::BTreeMap::<_, Vec<u32>>::new();
+            for i in first..start {
+                let owner = quad_owner(quads, i).expect("verified shell geometry");
+                split_face(&mut groups, (i - first) as u32, owner, &cells);
+            }
+            if groups.keys().all(Option::is_none) {
+                return Vec::new();
+            }
+            groups
+                .into_iter()
+                .map(|(source, rows)| (source, meshes.add(indexed(rows.into_iter()))))
+                .collect()
+        })
+    }
+
+    pub fn bind(
+        &self,
+        ecs: &mut World,
+        root: Entity,
+        slot: usize,
+        material: Handle<Shell>,
+        draw: Draw,
+        group: usize,
+    ) {
+        for (i, (source, handle)) in self.groups[slot].iter().enumerate() {
+            let id = if i == 0 {
+                root
+            } else {
+                ecs.spawn((
+                    ChildOf(root),
+                    MeshMaterial3d(material.clone()),
+                    draw.tag(group),
+                    NoAutoAabb,
+                    draw.bounds(group).unwrap(),
+                    CasterRange,
+                ))
+                .id()
+            };
+            ecs.entity_mut(id).insert(Mesh3d(handle.clone()));
+            if let Some(source) = source {
+                ecs.entity_mut(id)
+                    .insert(FixtureCaster(LightOwnerId(self.instance.clone(), *source)));
+            }
+        }
+    }
+}
+
+// The validated 10-bit ranks address exactly 16 cells. Split only a touched
+// greedy face, keeping every other ordinal identical to its shared bucket.
+fn split_face(
+    groups: &mut std::collections::BTreeMap<Option<usize>, Vec<u32>>,
+    ordinal: u32,
+    [lo, hi]: [u32; 2],
+    cells: &[([u32; 3], usize)],
+) {
+    const {
+        assert!(crate::regional::voxels::BUDGET.quads <= 1 << 21);
+    }
+    let axis = (lo >> 30) as usize;
+    let u = if axis == 0 { 2 } else { 0 };
+    let v = 3 - axis - u;
+    let low = [lo, lo >> 10, lo >> 20].map(|r| r & 1023);
+    let x = low[u] / 64..=(low[u] + (hi & 1023)) / 64;
+    let y = low[v] / 64..=(low[v] + ((hi >> 10) & 1023)) / 64;
+    let mut at = low.map(|r| r / 64);
+    if !cells
+        .iter()
+        .any(|(p, _)| p[axis] == at[axis] && x.contains(&p[u]) && y.contains(&p[v]))
+    {
+        groups.entry(None).or_default().push(ordinal);
+        return;
+    }
+    let whole = x.start() == x.end() && y.start() == y.end();
+    for j in y {
+        at[v] = j;
+        for i in x.clone() {
+            at[u] = i;
+            let source = cells.iter().find(|(p, _)| *p == at).map(|c| c.1);
+            let clip = if whole {
+                0
+            } else {
+                (1 << 31) | (j << 26) | (i << 21)
+            };
+            groups.entry(source).or_default().push(ordinal | clip);
+        }
     }
 }

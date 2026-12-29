@@ -1,12 +1,17 @@
 /** Compact quad vertex pulling is identical in depth, distance, ID, G-buffer and lit passes. */
 import * as THREE from 'three';
-import type { RegionalLight } from '../../../spec/regionalIndex';
-import { pointSources } from '../regionalCasters';
+import type { RegionalArchetype } from '../../../spec/regionalIndex';
+import { pointSources, lightOwnerId } from '../regionalCasters';
 import { threeAdapter } from '../adapter';
 import { getArraySurface, getArrayCutout, patchArrayCutout } from '../arraySurface';
 import { bindGbufferProgram } from '../postGbuffer';
 import { clusterIds } from '../post/motion';
 
+interface VoxelSource {
+  id: string;
+  design: RegionalArchetype;
+  removed: ReadonlySet<string>;
+}
 interface VoxelTables {
   voxelCount: { value: number };
   voxelGaps: { value: Int32Array };
@@ -41,12 +46,18 @@ float voxelEndpoint(int rank){
 vec3 voxelPoint(ivec3 p){
   return vec3(voxelEndpoint(p.x),voxelEndpoint(p.y),voxelEndpoint(p.z));
 }
+#ifdef VOXEL_FIXTURE
+flat out int voxelFixture;
+#endif
 out vec3 voxelLocal;
 flat out vec3 voxelOutward;
 flat out vec3 voxelAxis;
 out vec4 voxelTint;
 `;
 const voxelVertex = `
+#ifdef VOXEL_FIXTURE
+voxelFixture=-1;
+#endif
 int quad=gl_VertexID>>2;
 for(int i=0;i<7;i++){
   ivec2 gap=voxelGaps[i];
@@ -61,6 +72,10 @@ float voxelWeight=0.;
 uint ashfoxLayer;
 #ifdef VOXEL_TRIM
 if(quad>=voxelCount){
+  #ifdef VOXEL_FIXTURE
+  int tri=quad-voxelCount;
+  voxelFixture=int(voxelVertexData(textureSize(voxelTrim,0).y*1024-1-(tri>>2))[3-(tri&3)]);
+  #endif
   int k=((quad-voxelCount)*3+min(2,corner))*5;
   vec4 pos=voxelVertexData(k),norm=voxelVertexData(k+1),stId=voxelVertexData(k+3);
   int id=int(stId.z);
@@ -212,31 +227,40 @@ float voxelContact(){
 function voxelShadowMask(
   mesh: THREE.Mesh,
   at: readonly number[],
-  owner: { id: string; lights: readonly RegionalLight[] },
+  owner: VoxelSource,
+  trim: boolean,
 ) {
-  const masks = new Map<string, Uint32Array<ArrayBuffer>>();
-  for (const light of owner.lights) {
+  const masks = new Map<string, { slot: number; cells: Map<string, number> }>();
+  for (const [index, light] of owner.design.lights!.entries()) {
+    const cells = new Map<string, number>();
     for (const member of light.members) {
-      if (!member.id.startsWith('light_')) continue;
+      if (
+        !owner.design.targets?.[member.target]?.exclude.length ||
+        !/^light_-?\d+_-?\d+_-?\d+$/.test(member.id)
+      )
+        continue;
       const cell = member.id
         .slice(6)
         .split('_')
         .map((n, i) => Number(n) - at[i]! * 16);
       if (cell.some((n) => n < 0 || n >= 16)) continue;
-      const key = owner.id + '/' + light.id;
-      const bits = masks.get(key) ?? new Uint32Array(128);
-      const i = cell[0]! + 16 * cell[2]! + 256 * cell[1]!;
-      bits[i >> 5]! |= 1 << (i & 31);
-      masks.set(key, bits);
+      cells.set(lightOwnerId(owner.id, member.id), cell[0]! + 16 * cell[2]! + 256 * cell[1]!);
     }
+    if (trim || cells.size) masks.set(lightOwnerId(owner.id, light.id), { slot: index + 1, cells });
   }
   if (!masks.size) return;
-  const empty = new Uint32Array(128),
-    mask = { value: empty };
+  const mask = { value: new Uint32Array(128) },
+    fixture = { value: 0 };
   mesh.onBeforeShadow = (_r, _o, _c, camera) => {
-    mask.value = masks.get(pointSources.get(camera)!) ?? empty;
+    const current = masks.get(pointSources.get(camera)!);
+    fixture.value = current?.slot ?? 0;
+    const bits = mask.value;
+    bits.fill(0);
+    if (current)
+      for (const [member, i] of current.cells)
+        if (!owner.removed.has(member)) bits[i >> 5]! |= 1 << (i & 31);
   };
-  return mask;
+  return { mask, fixture };
 }
 function bindVoxelProgram(
   mesh: THREE.Mesh,
@@ -245,7 +269,7 @@ function bindVoxelProgram(
   terrain: boolean,
   trim: boolean,
   at: readonly number[],
-  owner?: { id: string; lights: readonly RegionalLight[] },
+  owner?: VoxelSource,
 ) {
   const material = mesh.material as THREE.Material;
   const pane = surface === 3;
@@ -286,20 +310,25 @@ function bindVoxelProgram(
         if (shadow && cut) patchArrayCutout(shader, cut);
         vertex(shader);
         if (distanceMask) {
-          shader.uniforms.voxelExcluded = distanceMask;
+          shader.vertexShader = '#define VOXEL_FIXTURE\n' + shader.vertexShader;
+          shader.uniforms.voxelExcluded = distanceMask.mask;
+          shader.uniforms.voxelSource = distanceMask.fixture;
           shader.fragmentShader =
             `
             in vec3 voxelLocal;
             flat in vec3 voxelOutward;
             uniform highp uvec4 voxelExcluded[32];
+            flat in int voxelFixture;
+            uniform int voxelSource;
           ` +
             shader.fragmentShader.replace(
               /void main\s*\(\s*\)\s*\{/,
               (m) =>
                 m +
                 `
+            if(voxelFixture>0 && voxelFixture==voxelSource)discard;
             ivec3 c=ivec3(floor(voxelLocal-voxelOutward*.0001));
-            if(all(greaterThanEqual(c,ivec3(0)))&&all(lessThan(c,ivec3(16)))){
+            if(voxelFixture<0 && all(greaterThanEqual(c,ivec3(0)))&&all(lessThan(c,ivec3(16)))){
               int i=c.x+16*c.z+256*c.y;
               if((voxelExcluded[i>>7][(i>>5)&3] & (1u<<uint(i&31)))!=0u)discard;
             }
@@ -336,8 +365,8 @@ function bindVoxelProgram(
       alphaTest: material.alphaTest,
     });
     install(mesh.customDepthMaterial, true);
-    install(mesh.customDistanceMaterial, true, owner && voxelShadowMask(mesh, at, owner));
+    install(mesh.customDistanceMaterial, true, owner && voxelShadowMask(mesh, at, owner, trim));
   }
 }
 export { bindVoxelProgram };
-export type { VoxelTables };
+export type { VoxelTables, VoxelSource };

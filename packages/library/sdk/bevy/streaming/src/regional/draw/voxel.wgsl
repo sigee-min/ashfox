@@ -31,7 +31,11 @@ fn voxel_bank(shore: u32, p: vec3<f32>, scale: f32, origin: f32) -> vec2<f32> {
 
 @vertex
 fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: u32,
-          @location(0) quad: u32) -> VertexOutput {
+          @location(0) packed: u32) -> VertexOutput {
+    @if(PREPASS_PIPELINE)
+    let quad = packed & 2097151u;
+    @else
+    let quad = packed;
     var out: VertexOutput;
     let tag = mesh_functions::get_tag(instance);
     let head = tag;
@@ -80,6 +84,14 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
         rank[fixed_axis] = low[fixed_axis] + select(0u,select(w,h,side < 2u),(side & 1u) != 0u);
         let offsets = vec4<u32>(end,(bits>>15u)&1023u,cuts&1023u,select(end,second,second!=0u));
         rank[along] = low[along] + offsets[k];
+    }
+    @if(PREPASS_PIPELINE) {
+        if (packed >> 31u) != 0u {
+            // Intersect the actual corners, including rim offsets, with the generating cell.
+            let cell = ((vec2<u32>(packed) >> vec2<u32>(21u,26u)) & vec2<u32>(31u)) * 64u;
+            rank[u] = clamp(rank[u],cell.x,cell.x+64u);
+            rank[v] = clamp(rank[v],cell.y,cell.y+64u);
+        }
     }
     let p = vec3<f32>(unpack_rank(rank.x,table),unpack_rank(rank.y,table),unpack_rank(rank.z,table));
     let material = pages[table + 64u + (hi >> 21u)];

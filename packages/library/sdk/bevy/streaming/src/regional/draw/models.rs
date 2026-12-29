@@ -110,7 +110,7 @@ pub(crate) type Placement = (
     usize,
     Transform,
     Option<String>,
-    Option<ashfox_bevy_look::impact_lights::Fitting>,
+    Option<ashfox_bevy_look::impact_lights::LightInstance>,
 );
 
 /// A tile whose meshes exist and whose models are still on their way.
@@ -126,6 +126,7 @@ pub(crate) struct Raising {
 }
 
 async fn read_model(
+    cuts: super::lamps::Exclusions,
     targets: Vec<ashfox_bevy_foundation::regional::RegionalTarget>,
     source: RegionalSource,
     file: RegionalFileRef,
@@ -173,7 +174,7 @@ async fn read_model(
             }
             let shape = batch
                 .map(|(b, block)| {
-                    cluster_shape::decode(&glb.0, &b, block.as_ref())
+                    cluster_shape::decode(&glb.0, &b, block.as_ref(), &cuts)
                         .ok_or("invalid prop cluster ranges")
                 })
                 .transpose()?;
@@ -233,7 +234,15 @@ fn start(
             return Model::Missing(why);
         }
     };
-    let read = read_model(targets, source.clone(), file, maps.to_vec(), batch, actor);
+    let read = read_model(
+        super::lamps::Exclusions::new(a, id.as_deref()),
+        targets,
+        source.clone(),
+        file,
+        maps.to_vec(),
+        batch,
+        actor,
+    );
     // Bevy can reuse an in-flight request by path even after its last handle was dropped.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let owner = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -241,9 +250,10 @@ fn start(
     Model::Reading(IoTaskPool::get().spawn(read), path)
 }
 
-struct Building {
-    name: String,
-    at: usize,
+pub(super) struct Building {
+    pub instance: Option<ashfox_bevy_look::impact_lights::LightInstance>,
+    pub name: String,
+    pub at: usize,
     live: Option<FragmentSet>,
     pending: Option<FragmentSet>,
 }
@@ -349,7 +359,14 @@ fn stage_fragments(open: &mut OpenWorld, commands: &mut Commands, scenes: &Scene
                     Visibility::Hidden,
                 ));
                 look.apply(&mut entity);
-                models.fixtures(&mut entity, design, b.at, building, Some(id));
+                models.fixtures(
+                    &mut entity,
+                    design,
+                    b.at,
+                    building,
+                    Some(id),
+                    b.instance.clone(),
+                );
                 roots.push(entity.id());
             }
             b.pending = Some(FragmentSet { ids, roots });
@@ -401,7 +418,15 @@ impl Models {
                 let file = self
                     .file(b.at, id)
                     .ok_or(ashfox_voxel_core::Error::Unavailable)?;
-                super::trim::partition(ecs, pages, live, root, file, (b.at, id), &b.name)?;
+                super::trim::partition(
+                    ecs,
+                    pages,
+                    live,
+                    root,
+                    file,
+                    (b, id),
+                    &header.archetypes[b.at],
+                )?;
             }
         }
         let mut changed = false;
@@ -634,6 +659,7 @@ impl Models {
         at: usize,
         building: Entity,
         fragment: Option<&str>,
+        instance: Option<ashfox_bevy_look::impact_lights::LightInstance>,
     ) {
         let model = match fragment {
             Some(id) => self.fragments.get(&(at, id.to_owned())),
@@ -650,6 +676,9 @@ impl Models {
                 building,
                 fragment: fragment.map(str::to_owned),
                 targets: design.targets.clone(),
+                caster: instance
+                    .filter(|_| design.voxels.is_none())
+                    .map(|instance| (instance, super::lamps::Exclusions::new(design, fragment))),
             });
         }
     }
@@ -943,9 +972,10 @@ fn raise(
             let model = WorldAssetRoot(model.clone());
             let mut entity = commands.spawn((model, place, ChildOf(tile.root)));
             look.apply(&mut entity);
-            if let Some(owner) = fixture {
-                entity.insert(ashfox_bevy_look::impact_lights::FixtureCaster(owner));
-            }
+            let building = entity.id();
+            picture
+                .models
+                .fixtures(&mut entity, design, at, building, None, fixture.clone());
             if let Some(id) = id {
                 picture.models.play(at, &mut entity, &id, 0);
                 if let Some(inside) = design.interior.as_ref().filter(|i| !i.rooms.is_empty()) {
@@ -963,16 +993,13 @@ fn raise(
                         placed.restore(changes);
                     }
                     entity.insert(placed);
-                    let building = entity.id();
-                    picture
-                        .models
-                        .fixtures(&mut entity, design, at, building, None);
                 }
                 if design.interior.is_some() {
                     picture.models.buildings.insert(
                         entity.id(),
                         Building {
                             name: id.clone(),
+                            instance: fixture,
                             at,
                             live: None,
                             pending: None,

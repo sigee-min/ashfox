@@ -8,24 +8,25 @@ import type {
 import type { ThreePointShadowCaster } from './adapter';
 
 export type CasterCut = { first: number; end: number; target: number };
-export const owners = new WeakMap<
-  THREE.Matrix4,
-  Map<number, { id: string; room?: string; off: boolean }>
->();
-export const pointSources = new WeakMap<THREE.Camera, string>();
+export type LightOwnerId = string;
+export const lightOwnerId = (instance: string, local: string): LightOwnerId =>
+  instance ? instance + '/' + local : local;
+export type FixtureOwners = Map<number, { id: LightOwnerId; room?: string; off: boolean }>;
+export const owners = new WeakMap<THREE.Matrix4, FixtureOwners>();
+export const pointSources = new WeakMap<THREE.Camera, LightOwnerId>();
+
+export function fixtureOwners(instance: string, lights: NonNullable<RegionalArchetype['lights']>) {
+  const claimed: FixtureOwners = new Map();
+  for (const light of lights) {
+    const id = lightOwnerId(instance, light.id);
+    for (const member of light.members)
+      claimed.set(member.target, { id, room: light.room, off: false });
+  }
+  return claimed;
+}
 
 export function casterSpot(spot: THREE.Matrix4, design: RegionalArchetype, at: RegionalPlacement) {
-  for (const light of design.lights ?? []) {
-    for (const member of light.members) {
-      let claimed = owners.get(spot);
-      if (!claimed) owners.set(spot, (claimed = new Map()));
-      claimed.set(member.target, {
-        id: at.id + '/' + light.id,
-        room: light.room,
-        off: false,
-      });
-    }
-  }
+  if (design.lights?.length) owners.set(spot, fixtureOwners(at.id, design.lights));
   return spot;
 }
 
@@ -66,10 +67,10 @@ export function partitionCuts(ranges: readonly CasterCut[] | undefined, elements
 export function* casterRuns(
   geometry: THREE.BufferGeometry,
   cuts: readonly CasterCut[] | undefined,
-  spot: THREE.Matrix4,
+  spot: THREE.Matrix4 | FixtureOwners,
 ) {
   let first = 0;
-  const targets = owners.get(spot);
+  const targets = spot instanceof Map ? spot : owners.get(spot);
   if (targets)
     for (const cut of cuts ?? []) {
       const source = targets.get(cut.target)?.id;
@@ -123,22 +124,19 @@ type Draw = { start: number; count: number };
 type Instances = Map<number, Draw[]>;
 const masks = new WeakMap<
   ThreePointShadowCaster,
-  { geometry: THREE.BufferGeometry; sources: ReadonlyMap<string, Instances | number> }
+  { geometry: THREE.BufferGeometry; sources: ReadonlyMap<LightOwnerId, Instances> }
 >();
-
-export function bindCellCasters(mesh: THREE.InstancedMesh, sources: ReadonlyMap<string, number>) {
-  masks.set(mesh, { geometry: mesh.geometry, sources });
-}
 
 export function bindCasterSlots(
   mesh: THREE.InstancedMesh,
   cuts: readonly CasterCut[] | undefined,
-  spots: readonly THREE.Matrix4[],
+  spots?: Iterable<[number, THREE.Matrix4 | FixtureOwners | undefined]>,
 ) {
-  if (!cuts) return;
+  if (!mesh.castShadow || !cuts || !spots) return;
   const layout = shadowLayout(mesh.geometry, cuts);
   const sources = new Map<string, Instances>();
-  for (const [slot, spot] of spots.entries()) {
+  for (const [slot, spot] of spots) {
+    if (!spot) continue;
     for (const { first, end, source } of casterRuns(layout.geometry, layout.cuts, spot)) {
       if (!source) continue;
       let slots = sources.get(source);
@@ -193,11 +191,11 @@ function placeRange(draw: THREE.Mesh, caster: THREE.InstancedMesh, slot: number)
 function appendOtherCasters(
   out: ThreePointShadowCaster[],
   caster: THREE.InstancedMesh,
-  slots: Instances | number,
+  slots: Instances,
   batch: { others?: THREE.InstancedMesh },
 ) {
   const { geometry, material } = caster;
-  if ((typeof slots === 'number' ? 1 : slots.size) < caster.count) {
+  if (slots.size < caster.count) {
     if (!batch.others) {
       const other = (batch.others = new THREE.InstancedMesh(
         geometry,
@@ -209,8 +207,7 @@ function appendOtherCasters(
     const other = batch.others;
     other.count = 0;
     for (let i = 0; i < caster.count; i++) {
-      if (typeof slots === 'number' ? slots !== i : !slots.has(i))
-        copyCaster(other, other.count++, caster, i);
+      if (!slots.has(i)) copyCaster(other, other.count++, caster, i);
     }
     other.instanceMatrix.needsUpdate = true;
     other.matrixWorld.copy(caster.matrixWorld);
@@ -233,7 +230,6 @@ export function appendPointCaster(
   if (!batch) scratch.set(caster, (batch = { runs: [] }));
   const { geometry } = caster;
   appendOtherCasters(out, caster, slots, batch);
-  if (typeof slots === 'number') return;
   let used = 0;
   for (const [slot, skip] of slots) {
     let start = 0;

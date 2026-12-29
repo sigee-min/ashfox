@@ -104,6 +104,7 @@ registerTest(
           const pendants = world.root.getObjectByName(pendant.id)!.children;
           const voxelDepth = new Set<string>();
           let sunlight = 0;
+          const probes = new Map<string, WebGLQuery>();
           const casts = new Map<string, Set<string>>();
           const pose = new THREE.Matrix4();
           const skyward = cam.clone();
@@ -118,6 +119,24 @@ registerTest(
                 ['voxel_wall', 'voxel_ground'].includes(object.material.name)) {
               eq(material.side, THREE.DoubleSide, 'voxel contact depth');
               voxelDepth.add(object.material.name);
+            }
+            // Probe both sides of the three-high lantern strip with the scheduled light's distance material.
+            if (material.isMeshDistanceMaterial && !geometry.attributes._sky_edge &&
+                object.worldToLocal(camera.position.clone()).distanceTo(new THREE.Vector3(7.5,5.25,5.5)) < .01 && !probes.size) {
+              const view = new THREE.OrthographicCamera(-.08,.08,.08,-.08,.01,.7);
+              const prior = object.modelViewMatrix.clone(), { depthTest, depthWrite } = material;
+              material.depthTest = material.depthWrite = false;
+              for (const side of [-1,1]) for (const y of [4,5,6]) {
+                const point = (z:number) => object.localToWorld(new THREE.Vector3(7.5,y+.5,z));
+                view.position.copy(point(5+side*1.4)); view.lookAt(point(5)); view.updateMatrixWorld();
+                object.modelViewMatrix.multiplyMatrices(view.matrixWorldInverse,object.matrixWorld);
+                const q=gl.createQuery()!; probes.set([side,y].join(),q);
+                gl.beginQuery(gl.ANY_SAMPLES_PASSED,q);
+                direct.call(renderer,view,scene,geometry,material,object,null);
+                gl.endQuery(gl.ANY_SAMPLES_PASSED);
+              }
+              Object.assign(material, { depthTest, depthWrite });
+              object.modelViewMatrix.copy(prior);
             }
             if (material.isMeshDistanceMaterial && pendants.some(m => m.geometry === geometry)) {
               const { start, count } = geometry.drawRange;
@@ -161,6 +180,9 @@ registerTest(
             // Only the 366 housing indices cast in each copy. The flame and tip stay visible.
             eq([...casts.values()].map(s => s.size).sort().join(','), '366,366,366', 'pendant shadow coverage');
           }
+          for(let i=0;i<60 && [...probes.values()].some(q=>!gl.getQueryParameter(q,gl.QUERY_RESULT_AVAILABLE));i++) await new Promise(requestAnimationFrame);
+          const coverage=[...probes.values()].map(q=>{const cast=gl.getQueryParameter(q,gl.QUERY_RESULT);gl.deleteQuery(q);return Number(cast)});
+          eq(coverage.join(), '1,1,1,1,0,1', 'only the declared middle housing is absent from the positive face');
           eq(voxelDepth.size, 2, 'wall and terrain shadow draws');
           ok(sunlight > 0, 'sunlight casts through the day and night cycle');
           const farSplits = [];

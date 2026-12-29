@@ -13,14 +13,18 @@ use bevy::prelude::*;
 
 const LIGHT_RANGE_M: f32 = 84.;
 
-/// One fitting in a resident tile, independent of the ordering of other cells.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Fitting {
-    /// Immutable placement ordinal within the root.
-    Placement(Entity, usize),
+/// A placement shared across tile levels, or an edited block under its resident root.
+#[derive(Clone, PartialEq, Eq)]
+pub enum LightInstance {
+    /// World generation and immutable placement name.
+    Placement(u64, std::sync::Arc<str>),
     /// Absolute block coordinates within the root.
     Cell(Entity, [i32; 3]),
 }
+
+/// A physical fixture in the resident generation and its immutable archetype.
+#[derive(Clone, PartialEq, Eq)]
+pub struct LightOwnerId(pub LightInstance, pub usize);
 
 /// Sources in tile space. Only roots with active lamps carry this component.
 #[derive(Component)]
@@ -28,7 +32,7 @@ pub struct RegionalLamps {
     /// Owning look.
     pub key: AssetKey,
     /// Local position, caster identity, shared photometry and terrain cover.
-    pub heads: Vec<(Vec3, Option<Fitting>, std::sync::Arc<RegionalLamp>, bool)>,
+    pub heads: Vec<(Vec3, LightOwnerId, std::sync::Arc<RegionalLamp>, bool)>,
 }
 
 /// Shared definition for one head.
@@ -233,11 +237,11 @@ fn select_pulse(slots: &mut [Option<Pulse>; 2], hit: Pulse) {
 }
 
 /// Mesh range belonging to one emitting placement.
-#[derive(Component, Clone, Copy)]
-pub struct FixtureCaster(pub Fitting);
+#[derive(Component, Clone)]
+pub struct FixtureCaster(pub LightOwnerId);
 
 struct Source {
-    fixture: Option<Fitting>,
+    fixture: Option<LightOwnerId>,
     at: Vec3,
     rank: f64,
     weight: f64,
@@ -265,12 +269,12 @@ pub(crate) fn remove_self_casters(
     for pool in pools.0.values() {
         for (&slot, source) in pool.slots.iter().zip(&pool.lights) {
             if source.point.shadow_maps_enabled
-                && let Some(owner) = source.fixture
+                && let Some(owner) = &source.fixture
                 && let Ok(mut cube) = cubes.get_mut(slot)
             {
                 for face in cube.iter_mut() {
                     face.entities
-                        .retain(|e| !casters.get(*e).is_ok_and(|c| c.0 == owner));
+                        .retain(|e| !casters.get(*e).is_ok_and(|c| &c.0 == owner));
                 }
             }
         }
@@ -364,7 +368,7 @@ impl Pool {
                 let mut point = lamp.point;
                 point.intensity *= gain;
                 admit(
-                    *fixture,
+                    Some(fixture.clone()),
                     pose.transform_point(*offset),
                     point,
                     lamp.weight,

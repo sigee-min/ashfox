@@ -515,8 +515,13 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         .sum::<f32>();
     assert!((0.005 - kept).abs() < 1. / 255., "{kept}");
     let rig = w.spawn(Transform::IDENTITY).id();
+    use bevy::camera::visibility::CubemapVisibleEntities;
     use bevy::camera::visibility::InheritedVisibility;
-    use impact_lights::RegionalLamp;
+    use impact_lights::{
+        FixtureCaster,
+        LightInstance::{Cell, Placement},
+        LightOwnerId, RegionalLamp,
+    };
     let pair = [1., 9.].map(|x| {
         w.spawn((
             Transform::from_xyz(x, 0., -10.),
@@ -524,22 +529,34 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         ))
         .id()
     });
+    let owners = [
+        LightOwnerId(Placement(1, "hall".into()), 0),
+        LightOwnerId(Placement(1, "hall".into()), 1),
+        LightOwnerId(Placement(1, "peer".into()), 0),
+        LightOwnerId(Cell(pair[0], [1, 2, 3]), 0),
+    ];
+    let casters = owners.clone().map(|id| w.spawn(FixtureCaster(id)).id());
+    let wall = w.spawn_empty().id();
     // Thirteen neutral sources leave one resident slot after the impact reserve.
     let tiny = f64::from_bits(1);
-    for (moving, x, weights, winner, regional) in [
-        (cam, 10., [1., 1.], 9., false),
-        (rig, 0., [1., 1.], 1., false),
-        (rig, 10., [1., 1.], 9., false),
-        (rig, 5., [4., 1.], 1., false),
-        (rig, 5., [1., 4.], 9., false),
-        (rig, 5., [tiny * 2., tiny], 1., false),
-        (rig, 5., [tiny, tiny * 2.], 9., false),
-        (rig, 5., [f64::MAX, 1e308], 1., false),
-        (rig, 5., [1e308, f64::MAX], 9., false),
-        (rig, 5., [4., 1.], 1., true),
-        (rig, 5., [1., 4.], 9., true),
-        (rig, 5., [1., 0.], 1., true),
+    for (moving, x, weights, winner, fixtures) in [
+        (cam, 10., [1., 1.], 9., None),
+        (rig, 0., [1., 1.], 1., None),
+        (rig, 10., [1., 1.], 9., None),
+        (rig, 5., [4., 1.], 1., None),
+        (rig, 5., [1., 4.], 9., None),
+        (rig, 5., [tiny * 2., tiny], 1., None),
+        (rig, 5., [tiny, tiny * 2.], 9., None),
+        (rig, 5., [f64::MAX, 1e308], 1., None),
+        (rig, 5., [1e308, f64::MAX], 9., None),
+        (rig, 5., [4., 1.], 1., Some([0, 1])),
+        (rig, 5., [1., 4.], 9., Some([0, 1])),
+        (rig, 5., [1., 0.], 1., Some([0, 1])),
+        (rig, 5., [1., 4.], 9., Some([2, 3])),
+        (rig, 5., [1., 0.], 1., Some([2, 3])),
+        (rig, 5., [1., 4.], 9., Some([2, 3])),
     ] {
+        let regional = fixtures.is_some();
         let lights = &mut scene["worldState"]["nightLights"];
         *lights = (2..15).map(|i| lamp(i, 5., 0., 1.)).collect();
         for (i, weight) in weights.into_iter().enumerate() {
@@ -548,7 +565,9 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
             if !regional {
                 lights.as_array_mut().unwrap().push(source);
             } else if weight == 0. {
-                a.world_mut().despawn(pair[i]);
+                a.world_mut()
+                    .entity_mut(pair[i])
+                    .remove::<impact_lights::RegionalLamps>();
             } else {
                 source["members"] = serde_json::json!([{"id":source["id"],"target":i}]);
                 source["sourceKind"] = "poi".into();
@@ -559,7 +578,12 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
                     .entity_mut(pair[i])
                     .insert(impact_lights::RegionalLamps {
                         key: hk.clone(),
-                        heads: vec![(Vec3::ZERO, None, lamp.into(), false)],
+                        heads: vec![(
+                            Vec3::ZERO,
+                            owners[fixtures.unwrap()[i]].clone(),
+                            lamp.into(),
+                            false,
+                        )],
                     });
             }
         }
@@ -569,6 +593,13 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         if moving == rig {
             w.entity_mut(cam)
                 .insert((Transform::IDENTITY, hierarchy::ChildOf(rig)));
+        }
+        for mut cube in w.query::<&mut CubemapVisibleEntities>().iter_mut(w) {
+            for face in cube.iter_mut() {
+                face.entities.clear();
+                face.entities.extend(casters);
+                face.entities.push(wall);
+            }
         }
         w.entity_mut(moving).insert(Transform::from_xyz(x, 0., 0.));
         a.update();
@@ -581,6 +612,22 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
             .map(|(p, t)| (t.translation.x, p.intensity, p.range, p.shadow_maps_enabled))
             .collect::<Vec<_>>();
         assert_eq!(edge, [(winner, 4. * std::f32::consts::PI, 8., regional)]);
+        if let Some(ids) = fixtures {
+            let mut query = w.query::<(&PointLight, &Transform, &CubemapVisibleEntities)>();
+            let (_, _, cube) = query
+                .iter(w)
+                .find(|(l, t, _)| l.shadow_maps_enabled && t.translation.z == -10.)
+                .unwrap();
+            for face in cube.iter() {
+                assert!(face.entities.contains(&wall));
+                for (i, caster) in casters.iter().enumerate() {
+                    assert_eq!(
+                        face.entities.contains(caster),
+                        i != ids[usize::from(winner == 9.)]
+                    );
+                }
+            }
+        }
     }
     a.world_mut()
         .entity_mut(cam)

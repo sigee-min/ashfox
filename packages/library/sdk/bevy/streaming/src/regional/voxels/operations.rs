@@ -362,7 +362,7 @@ fn publish(
                         && let Some(view) = view.as_mut()
                         && let Ok(draw) = view.consume(&root, &diff)
                     {
-                        let _ = pages.project(_ecs, draw, &diff, scale, &open.stream);
+                        let _ = pages.project(_ecs, draw, &root, &diff, scale, &open.stream);
                     }
                 });
             }

@@ -1,3 +1,4 @@
+import { fixtureOwners, lightOwnerId, type FixtureOwners } from '../regionalCasters';
 import type {
   SpatialBox,
   SpatialInstance,
@@ -57,7 +58,7 @@ function cutVoxelContact(box: SpatialBox, { origin, layer }: VoxelContact): Spat
 
 export interface RegionalCellRows {
   values: number[];
-  casters?: Map<string, number>;
+  casters?: Map<number, FixtureOwners>;
 }
 
 class VoxelContacts {
@@ -70,7 +71,6 @@ class VoxelContacts {
   private readonly openings = new Map<string, Box16[]>();
   private readonly kinds: Map<string, number>;
   private readonly touched = new Set<string>();
-  private readonly removed = new Set<string>();
   private changes = new Map<string, Map<string, VoxelContact>>();
   private terrainTile?: number;
   private readonly columns = new Map<string, Map<number, boolean>>();
@@ -80,6 +80,7 @@ class VoxelContacts {
     private readonly header: RegionalHeader,
     private readonly side: number,
     private readonly floor: number,
+    private readonly removed: Set<string>,
   ) {
     this.kinds = new Map(header.archetypes.map((a, i) => [a.id, i]));
   }
@@ -149,13 +150,10 @@ class VoxelContacts {
   ) {
     const heads = this.header.archetypes[key]!.lights;
     if (heads?.length) {
-      for (const head of heads) {
-        const source = [x, y, z, head.id].join('/');
-        (batch.casters ??= new Map()).set(
-          owner ? owner + '/' + source : source,
-          batch.values.length / 4 - 1,
-        );
-      }
+      (batch.casters ??= new Map()).set(
+        batch.values.length / 4 - 1,
+        fixtureOwners(lightOwnerId(owner, [x, y, z].join('/')), heads),
+      );
       let lamps = this.lamps.get(owner);
       if (!lamps) this.lamps.set(owner, (lamps = []));
       lamps.push(key, x, y, z, bits);
@@ -249,7 +247,7 @@ class VoxelContacts {
         if (bits & 64) off.add(lights.length);
         lights.push({
           ...lamp,
-          id: [x, y, z, lamp.id].join('/'),
+          id: lightOwnerId([x, y, z].join('/'), lamp.id),
           position: [ox + x + 0.5 + dx, oy + y + dy, oz + z + 0.5 + dz],
           room: room?.id,
           enclosure,
@@ -378,16 +376,11 @@ class VoxelContacts {
     const value = runtime.sample(at);
     const boxes = value === undefined ? (prior.get(id)?.get(key)?.boxes ?? []) : [];
     const state = blocks[(value ?? 0) - 1];
-    if (placement && before) this.detach(id, cell, before, after);
+    if (placement && before) this.removed.add(id + '/light_' + key);
     if (state && !('block' in state)) this.boxes(at, state, boxes, origin, layer);
     changes.set(key, { origin, layer, boxes });
     this.changes.set(id, changes);
     this.extendColumn(column, tick, value !== undefined && this.supports(at));
-  }
-  private detach(id: string, cell: SpatialPoint, before: number, after: number) {
-    const emits = (id: number) => this.linked.blocks[id - 1]!.emission;
-    if (emits(before) && !(after && emits(after)))
-      this.removed.add(id + '/light_' + cell.join('_'));
   }
   private supports(at: { tile: number; x: number; y: number; z: number }) {
     const b = this.linked.runtime.bounds(at, 0);

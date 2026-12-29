@@ -664,7 +664,7 @@ impl Arena {
 
 use super::{
     trim::VisibilityPage as BankPage,
-    voxel_material::{Buckets, Ground, Pages, Pane, Shading, Shell},
+    voxel_material::{Buckets, Ground, Pages, Pane, Shading, Shell, ShellCasters},
 };
 use crate::regional::{
     AshfoxRegionalState,
@@ -673,7 +673,9 @@ use crate::regional::{
 };
 use ashfox_bevy_foundation::regional::TileKey;
 use ashfox_bevy_look::{AshfoxGlassMaterial, AshfoxWetMaterial};
-use bevy::prelude::{AlphaMode, Assets, Commands, Entity, Handle, Mut, Visibility, World as Ecs};
+use bevy::prelude::{
+    AlphaMode, Assets, Commands, DetectChangesMut, Entity, Handle, Mut, Visibility, World as Ecs,
+};
 use std::collections::HashMap;
 
 struct Surface {
@@ -685,6 +687,7 @@ pub(crate) struct Picture {
     retired: Arc<AtomicBool>,
     arena: Arena,
     buckets: Buckets,
+    casters: HashMap<usize, ShellCasters>,
     materials: Vec<u32>,
     surfaces: Vec<Surface>,
     owners: Vec<Option<TileKey>>,
@@ -751,6 +754,51 @@ impl Picture {
             }
         }
         arena.populate(world, layout, &materials)?;
+        let mut declared = HashMap::new();
+        for (&id, (_, name, _)) in &linked.owners {
+            let Some((at, _)) = cover.parts.get(name) else {
+                continue;
+            };
+            let design = &open.index.header.archetypes[*at];
+            for (source, light) in design.lights.iter().enumerate() {
+                for member in &light.members {
+                    if design.targets[member.target].exclude.is_empty() {
+                        continue;
+                    }
+                    let Some(at) = super::lamps::member_cell(&member.id) else {
+                        continue;
+                    };
+                    let Ok(base) = snapshot.base(ashfox_voxel_core::Cell(id, at)) else {
+                        continue;
+                    };
+                    if base == 0 {
+                        continue;
+                    }
+                    let brick = (id, at.map(|k| k.div_euclid(16)));
+                    let shell = declared.entry(brick).or_insert_with(|| ShellCasters {
+                        instance: ashfox_bevy_look::impact_lights::LightInstance::Placement(
+                            open.base.generation,
+                            name.as_str().into(),
+                        ),
+                        cells: Vec::new(),
+                        groups: Default::default(),
+                    });
+                    shell
+                        .cells
+                        .push((ashfox_voxel_core::Cell(id, at), base, source));
+                }
+            }
+        }
+        let mut casters = HashMap::new();
+        for i in 0..world.tile_count() {
+            if let Some(t) = world.tile(i)
+                && let Some(mut shell) = declared.remove(&(t.placement.id, t.key))
+                && let Some(page) = world.geometry(i)
+            {
+                shell.groups = shell.rebuild(&mut ecs.resource_mut(), page, &snapshot);
+                casters.insert(i, shell);
+            }
+        }
         let buckets = Buckets::new(&mut ecs.resource_mut(), BUDGET.quads)?;
         let mut base = AshfoxWetMaterial::default();
         base.base.emissive = bevy::color::LinearRgba::WHITE;
@@ -829,6 +877,7 @@ impl Picture {
             retired: Arc::new(AtomicBool::new(true)),
             arena,
             buckets,
+            casters,
             materials,
             surfaces,
             owners,
@@ -860,7 +909,19 @@ impl Picture {
             0
         };
         for (group, entity) in self.draws[i].iter_mut().enumerate().skip(first) {
+            let split = (group > CASTERS)
+                .then(|| self.casters.get(&i))
+                .flatten()
+                .filter(|s| !s.groups[group - CASTERS - 1].is_empty());
             if let Some(id) = *entity {
+                if split.is_some() {
+                    ecs.get_mut::<Visibility>(id).unwrap().set_if_neq(if shown {
+                        Visibility::Inherited
+                    } else {
+                        Visibility::Hidden
+                    });
+                    continue;
+                }
                 self.buckets.update(ecs, id, draw, group);
                 if !shown {
                     *ecs.get_mut::<Visibility>(id).unwrap() = Visibility::Hidden;
@@ -889,6 +950,17 @@ impl Picture {
                         meters,
                     )?
                 });
+                if let Some(shell) = split {
+                    let slot = group - CASTERS - 1;
+                    shell.bind(
+                        ecs,
+                        entity.unwrap(),
+                        slot,
+                        surface.solids[corners][slot].clone(),
+                        draw,
+                        group,
+                    );
+                }
             }
         }
         Ok(())
@@ -903,6 +975,7 @@ impl Picture {
         &mut self,
         ecs: &mut Ecs,
         pending: DrawUpdate<'_, 'a>,
+        snapshot: &ashfox_voxel_core::Snapshot,
         diff: &WorldDiff,
         meters: f64,
         stream: &crate::regional::RegionalStream,
@@ -923,7 +996,30 @@ impl Picture {
                 Ok((d.tile, t))
             })
             .collect::<Result<Vec<_>, Error>>()?;
+        let mut changed = Vec::new();
+        for (slot, d) in pending.dirty().iter().enumerate() {
+            if let Some(shell) = self.casters.get(&d.tile) {
+                let page = if d.geometry {
+                    pending.geometry(slot)
+                } else {
+                    pending.current().geometry(d.tile)
+                }
+                .ok_or(Error::Unavailable)?;
+                changed.push((
+                    d.tile,
+                    shell.rebuild(&mut ecs.resource_mut(), page, snapshot),
+                ));
+            }
+        }
         let revision = self.arena.publish(pending, &self.materials, diff)?;
+        for (i, groups) in changed {
+            self.casters.get_mut(&i).unwrap().groups = groups;
+            for entity in &mut self.draws[i][CASTERS + 1..] {
+                if let Some(id) = entity.take() {
+                    ecs.despawn(id);
+                }
+            }
+        }
         for &(id, slot) in &self.arena.switched {
             self.details.get_mut(&id).unwrap().1 = slot;
             self.bindings.select(ecs, revision.generation, id, slot);
