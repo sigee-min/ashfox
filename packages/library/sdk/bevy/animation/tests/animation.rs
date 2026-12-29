@@ -178,6 +178,35 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             }
         }
     }
+    let asset = &mut pack["assets"][0];
+    asset["colliders"]["hitzones"] = json!([]);
+    asset["crowd"] = json!({"schemaVersion":2,"boneCount":4,"texelsPerBone":3,
+        "width":12,"height":8,"fps":30,"format":"rgba16f","texture":"hero.bin","meta":"hero.json",
+        "clips":{"idle":{"id":0,"clipId":"i","durationSeconds":0.25,"loop":"loop"}}});
+    for (start, frames, valid) in [
+        (0, 8, true),
+        (0, 9, false),
+        (1, 8, false),
+        (0, 0, false),
+        (u64::MAX, 1, false),
+        (7, 1, true),
+    ] {
+        let crowd = &mut pack["assets"][0]["crowd"];
+        crowd["clips"]["idle"]["startRow"] = json!(start);
+        crowd["clips"]["idle"]["frameCount"] = json!(frames);
+        let mut sidecar = crowd.as_object().unwrap().clone();
+        sidecar.remove("texture");
+        sidecar.remove("meta");
+        let bytes = serde_json::to_vec(&sidecar).unwrap();
+        let bat = ashfox_bevy_foundation::assets::game::BatMetadata::read(&bytes);
+        assert_eq!(bat.is_ok(), valid, "{bat:?}");
+        let result = parse_game_manifest(pack.to_string().as_bytes(), &"manifest.json".into());
+        assert_eq!(result.is_ok(), valid, "{start}+{frames}: {result:?}");
+    }
+    pack["assets"][0]["crowd"]["boneCount"] = json!(u64::MAX);
+    let error =
+        parse_game_manifest(pack.to_string().as_bytes(), &"manifest.json".into()).unwrap_err();
+    assert!(error.to_string().contains(".crowd.width"));
     let mut app = App::new();
     app.init_resource::<Time>().init_resource::<Log>();
     app.add_plugins((AssetPlugin::default(), AshfoxAnimationPlugin));

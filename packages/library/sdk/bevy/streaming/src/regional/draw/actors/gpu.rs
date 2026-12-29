@@ -1,7 +1,8 @@
 //! Native mesh instances share a rigid mesh and BAT. The tag indexes just
 //! two frame addresses and the STEP selection, so Bevy can reorder instances independently per view.
-use super::bat::{Bat, Meta};
+use super::bat::Bat;
 use ashfox_bevy_animation::gltf::CrowdRig;
+use ashfox_bevy_foundation::assets::game::BatMetadata;
 use ashfox_bevy_look::{ASHFOX_SHELTER_TAG, AshfoxWetMaterial, AshfoxWetnessState};
 use bevy::{
     asset::{RenderAssetUsages, uuid_handle},
@@ -163,7 +164,7 @@ struct Part {
 }
 pub(super) struct Batch {
     pub rig: CrowdRig,
-    pub meta: Meta,
+    pub meta: BatMetadata<u32>,
     parts: Vec<Part>,
     bounds: Aabb,
     frames: Handle<ShaderBuffer>,
@@ -184,7 +185,7 @@ impl Upload<'_> {
         let world = &self.worlds.get(scene).ok_or("missing actor scene")?.world;
         let rig = CrowdRig::from_world(world).ok_or("missing actor binding")?;
         let mut parts = Vec::new();
-        bat.meta.validate(rig.data(), &bat.actions)?;
+        bat.validate(rig.data())?;
         let mut anchors = HashMap::new();
         for node in world.iter_entities() {
             let Some(handle) = node.get::<Mesh3d>() else {
