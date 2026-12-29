@@ -441,6 +441,7 @@ async function loadRegionalVoxels(
       return move ? move.then(() => stage(keys)) : stage(keys);
     },
     stats: () => ({
+      voxelProjectionError: linked.runtime.projectionError,
       voxelPages: linked.runtime.resident,
       voxelWasmBytes: linked.runtime.memoryBytes,
       voxelGpuBytes: linked.arena.gpuBytes,

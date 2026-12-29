@@ -94,6 +94,8 @@ export interface RegionalStreamStats {
   readonly voxelGpuBytes?: number;
   readonly voxelWasmBytes?: number;
   readonly voxelUploadPeak?: number;
+  /** The latest committed revision is still waiting for a complete draw. */
+  readonly voxelProjectionError?: Error;
 }
 
 interface Node<Loaded, Mounted> {

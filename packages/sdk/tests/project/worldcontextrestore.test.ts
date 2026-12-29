@@ -194,6 +194,18 @@ registerTest(
       try {
         // Face away from the terrain so entry publishes only the spawn ring.
         cam.position.set(48, 30, 60); cam.lookAt(48, 100, 60); cam.updateMatrixWorld();
+        const Instance = WebAssembly.Instance, report = globalThis.reportError, reports = [];
+        let fault, attempts = 0;
+        WebAssembly.Instance = class extends Instance {
+          get exports() {
+            const api = super.exports;
+            return !api.project ? api : {...api, project(full) {
+              attempts++;
+              if (fault instanceof VoxelPageError) throw fault;
+              return api.project(full);
+            }};
+          }
+        };
         const w = await rt.loadWorld('current.json', { camera: cam, transcoder, quality: 'mobile', enableAtmosphere: false });
         const key = ({ level, x, z }) => [level, x, z].join();
         const seen = new Set(w.shownTiles().map(key));
@@ -223,7 +235,45 @@ registerTest(
         eq(stats.queuedUploads, 0, 'drained');
         ok(stats.uploadAllowanceMs >= 2 && stats.uploadAllowanceMs <= 4, 'bounded allowance');
         eq(gl.getError(), 0, 'restored uploads');
+        cam.position.set(48, 30, 60); cam.lookAt(48, 100, 60); cam.updateMatrixWorld();
+        await w.streamAround(cam);
+        WebAssembly.Instance = Instance;
+        globalThis.reportError = e => reports.push(e);
+        const upload = gl.texSubImage2D.bind(gl), broken = Error('transfer interrupted');
+        const limit = new VoxelPageError('brick [3,0,3] during meshing needs 7 records, 6 available', true);
+        const pressure = new VoxelPageError('transaction pages exhausted', false);
+        let commits = 0, published = w.revision.revision;
+        const off = w.onRevision(() => commits++);
+        const geometry = () => w.root.getObjectsByProperty('isMesh', true).filter(m => m.material.name === 'voxel_ground').map(m => m.geometry.id).join();
+        for (const [error, recover, work] of [[broken,false,2],[null,true,1],[pressure,true,2],[pressure,false,2],[limit,false,1]]) {
+          const x = 49 + commits, y = Math.ceil(w.heightAt(x,60)), blockId = w.blockId('terrain.GrassTopSurface');
+          const before = geometry(), next = w.revision.revision + 1, count = commits;
+          attempts = reports.length = 0;
+          fault = error;
+          if (error === broken) gl.texSubImage2D = () => { throw broken; };
+          eq(w.applyEdits(w.revision, [{cell:[x,y,60],blockId,facing:0,state:0}]).revision?.revision, next, 'accepted once');
+          eq(w.pickBlock([x+.5,y+2,60.5],[0,-3,0])?.blockId, blockId, 'committed query');
+          await Promise.resolve();
+          if (error) {
+            eq(geometry(), before, 'held draw');
+            eq(w.stats().voxelProjectionError?.cause, error, 'original refusal');
+            ok(reports[0].message.includes('generation '+w.revision.generation+', committed '+next+', published '+published) && reports[0].message.includes(error.message), 'projection context');
+          }
+          if (recover) fault = null;
+          w.update(.016, cam);
+          gl.texSubImage2D = upload;
+          w.update(.016, cam);
+          await Promise.resolve();
+          eq(attempts, work, 'bounded refresh');
+          eq(commits, count+1, 'single cue delivery');
+          eq(reports.length, recover ? work - 1 : work, 'one report per transition '+reports);
+          eq(!!w.stats().voxelProjectionError, !recover, 'outstanding refusal');
+          eq(geometry() !== before, recover, 'complete publication');
+          if (recover) published = next;
+        }
+        w.render(cam); off(); globalThis.reportError = report;
         w.dispose();
+        eq(w.stats().voxelProjectionError, undefined, 'released refusal');
       } finally { rt.dispose(); renderer.dispose(); renderer.forceContextLoss(); }
     }
   `,
