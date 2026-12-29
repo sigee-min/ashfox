@@ -10,17 +10,29 @@ import type {
   RegionalMaterialExtras,
 } from '../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type {
+  BlockRenderLayer,
   StructureBakedBatch,
   RegionalStructure,
 } from '../../../../compiler/structure/contract';
 import { lightFace } from '../../../../lighting/voxelLight';
-import { buildPackedStructureAtlases } from '../../../../compiler/structure/mesh/atlasSheet';
-import { isGlazedPane } from '../../../../compiler/structure/tiles';
+import {
+  buildStructureTileTextures,
+  structureTileTextureId,
+} from '../../../../compiler/structure/mesh/atlasSheet';
+import {
+  baseTileId,
+  hasMasonryCapSurface,
+  masonryCapTileId,
+} from '../../../../textures/surface/materials/shared';
 import { surfaceOf } from '../../../../compiler/surface/surfaceLookup';
 import { appendRepeatBounds } from '../../../../compiler/structure/mesh/atlasTiles';
 import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
 import { prepareStructureLightBake } from '../../../../compiler/structure/mesh/lightBake';
-import { OUTWARD, structureFrameOffset } from '../../../../compiler/structure/spatial';
+import {
+  OUTWARD,
+  structureFrameOffset,
+  resolveStructureLayerMaterial,
+} from '../../../../compiler/structure/spatial';
 import type { MaterialPolicy } from '../../../../model/materialPolicy';
 import type { SurfaceTile, TextureAsset } from '../../../../model/texture';
 import { linearVertexColors } from '../../../../textures/vertexColor';
@@ -82,8 +94,7 @@ export interface StructureProp {
 export interface StructureArchetype {
   readonly grid: RegionalStructure['grid'];
   readonly sky: RegionalStructure['lighting']['sky'];
-  readonly surfaces: RegionalStructure['surfaces'];
-  readonly textures: RegionalStructure['bakedMesh']['textures'];
+  readonly voxelTiles: () => ReturnType<typeof voxelTiles>;
   readonly tiles: readonly ArrayTile[];
   /** Box of the model in its own frame, in blocks. */
   readonly bounds: {
@@ -153,8 +164,7 @@ const cut = (
 const arrayTiles = new WeakMap<TextureAsset, Map<string, ArrayTile>>();
 
 /** The tiles of the textures of one structure, each made once. */
-const createTiles = () => {
-  const tiles: ArrayTile[] = [];
+const createTiles = (tiles: ArrayTile[] = []) => {
   const made = new Map<string, number>();
   const tileOf = (
     texture: TextureAsset,
@@ -479,26 +489,62 @@ const trackQuads = (faces: MaterialFaces, batch: StructureBakedBatch, quads: rea
   }
 };
 
-function addPaneLayers(product: RegionalStructure, tiles: ReturnType<typeof createTiles>) {
-  // Room glazing suppresses covered pane quads. Their cells still reference the
-  // glowing surface when an adjacent cell changes.
-  const missing = new Set<string>();
-  for (const { descriptor } of product.grid.states) {
-    if (!isGlazedPane(descriptor)) continue;
-    const tile = descriptor.paneGlow;
-    const surface = surfaceOf(product, tile).id;
-    if (!tiles.tiles.some((t) => t.glows && t.surface === surface)) missing.add(tile);
+const layerKey = (surface: string, glow: boolean) => [surface, glow].join();
+
+function renderedLayers(tiles: readonly ArrayTile[]) {
+  const keys = new Map<string, { first: number; last: number }>();
+  // Opaque and cutout batches can bake the same surface on different sheets.
+  // Preserve their published directional order. The voxel face owns the cutout rule.
+  for (const [i, t] of tiles.entries()) {
+    const key = layerKey(t.surface, t.glows);
+    keys.set(key, { first: keys.get(key)?.first ?? i, last: i });
   }
-  if (missing.size) {
-    const { textures } = buildPackedStructureAtlases(
-      [...missing].map((tileId) => ({ layer: 'emissive', tileId })),
+  return keys;
+}
+
+/** Start with the rendered tiles. Only placed, editable structures request the remaining faces. */
+function voxelTiles(product: RegionalStructure, rendered: readonly ArrayTile[]) {
+  const { tiles, tileOf } = createTiles([...rendered]);
+  const keys = renderedLayers(rendered);
+  function resolve(
+    tile: string,
+    mode: BlockRenderLayer,
+    cap: boolean,
+    foliage: boolean,
+  ): { surface: string; index: number | null; tint?: string } {
+    const record = surfaceOf(product, baseTileId(tile));
+    const surface = record.id;
+    const tileId = cap && hasMasonryCapSurface(record) ? masonryCapTileId(surface) : surface;
+    const glows = mode === 'emissive';
+    const key = layerKey(tileId, glows);
+    const pane = !glows && record.value.pane !== undefined;
+    const known = keys.get(key);
+    if (!pane && known)
+      return { surface, index: cap && tileId === surface ? known.last : known.first };
+    const id = structureTileTextureId(mode, tileId);
+    const texture = buildStructureTileTextures(
+      [{ layer: mode, tileId }],
       product,
       product.blockSettings,
-      'pane',
-    );
-    for (const texture of Object.values(textures))
-      texture.surfaceTiles!.forEach((_, i) => tiles.tileOf(texture, i, { glows: true }));
+    )[id]!;
+    if (pane) {
+      const tint = texture.metadata!.ashfoxPane;
+      if (typeof tint !== 'string')
+        throw new Error(product.id + ' missing pane tint for ' + tileId);
+      return { surface, index: null, tint };
+    }
+    const cutoff = foliage
+      ? buildTreeLeafBlockMaterial(0).alphaCutoff
+      : resolveStructureLayerMaterial(mode, texture).alphaCutoff;
+    const border = record.value.border;
+    const frame = border && resolve(border, mode === 'emissive' ? 'opaque' : mode, false, foliage);
+    const index = tileOf(texture, 0, { glows, cutoff });
+    if (frame && frame.index !== null)
+      tiles[index] = { ...tiles[index]!, border: tiles[frame.index]! };
+    keys.set(key, { first: index, last: index });
+    return { surface, index };
   }
+  return { tiles, resolve };
 }
 
 /** Assign shared layers before the writer requests either GLB. Keep only source quad references. */
@@ -525,7 +571,6 @@ const planFaces = (product: RegionalStructure) => {
         for (let i = quad * 12; i < quad * 12 + 12; i++) positions.push(batch.positions[i]!);
     }
   }
-  addPaneLayers(product, tiles);
   return {
     tiles: tiles.tiles,
     exterior,
@@ -848,8 +893,7 @@ export const structureArchetype = (
     tiles,
     grid: product.grid,
     sky: product.lighting.sky,
-    surfaces: product.surfaces,
-    textures: product.bakedMesh.textures,
+    voxelTiles: () => voxelTiles(product, tiles),
     bounds: {
       min: [center[0] - halfExtent[0], center[1] - halfExtent[1], center[2] - halfExtent[2]],
       max: [center[0] + halfExtent[0], center[1] + halfExtent[1], center[2] + halfExtent[2]],

@@ -5,7 +5,7 @@
  */
 import { lightFace } from '../../../../../lighting/voxelLight';
 import { turnFaces } from './columns';
-import { voxelSection } from './voxelSection';
+import type { voxelSection } from './voxelSection';
 import { WORLD_DELIVERY_MAX_FILE_BYTES } from '../../../../../../../../packages/library/sdk/spec/worldDelivery';
 import { type spatialModel, spatialVolumes } from '../../../../../compiler/structure/meta/spatial';
 import { compareText } from '@ashfox/internal-contracts';
@@ -42,7 +42,7 @@ import {
   type RegionalEncoder,
 } from './arrays';
 import { buildContext } from './context';
-import { voxelStructure } from './voxelStructure';
+import { planVoxelFaces, voxelStructure } from './voxelStructure';
 import { blockLights, fromPivot } from './designs';
 import { coverageReach } from './coverage';
 import { exteriorOf, type Exterior } from './exterior';
@@ -398,8 +398,7 @@ async function* modelFiles(
   model: RegionalModel,
   body: ReturnType<typeof spatialModel>['body'] | undefined,
   files: RegionalArchetype['files'],
-  trim: ReturnType<typeof voxelSection> | undefined,
-  id: string,
+  plan: ReturnType<typeof planVoxelFaces> | undefined,
   layers: readonly number[],
   definitions: ReadonlyMap<string, { id: string; state: number }>,
 ): AsyncGenerator<RegionalOutput, Pick<RegionalArchetype, 'files' | 'voxels'>> {
@@ -415,15 +414,32 @@ async function* modelFiles(
     write.partBytes,
   );
   const assets = [...files, { role: 'spatial.json', ...spatial }];
-  if (trim && 'structure' in model) {
+  if (plan && 'structure' in model) {
     const packed = packVoxels(
       'archetypes/' + at + '_bricks',
-      voxelStructure(id, model.structure, layers, trim, definitions),
+      voxelStructure(model.structure, plan, layers, definitions),
     );
     for (const file of packed.files) yield { kind: 'file', ...file };
     return { files: assets, voxels: packed.voxels };
   }
   return { files: assets };
+}
+
+function planArray(sources: readonly Kind[], structures: ReadonlySet<string>, file: string) {
+  const plans = new Map<string, ReturnType<typeof planVoxelFaces>>();
+  const tiles = sources.map(({ id, model }) => {
+    if (!('structure' in model)) return [];
+    if (!structures.has(id)) return model.structure.tiles;
+    const faces = planVoxelFaces(id, model.structure);
+    plans.set(id, faces);
+    return faces.tiles;
+  });
+  const array = archetypeArray(tiles.flat(), file);
+  let taken = 0;
+  const byKind = new Map(
+    sources.map(({ id }, at) => [id, array.placed.slice(taken, (taken += tiles[at]!.length))]),
+  );
+  return { plans, array, byKind };
 }
 
 /**
@@ -463,12 +479,7 @@ async function* writeArchetypes(
   for (const { path, bytes } of blockFiles)
     sharedFiles.push({ role: path, ...(yield* output(path, bytes)) });
   const sources = [...own, ...props.kinds];
-  const tiles = sources.map(({ model }) => ('structure' in model ? model.structure.tiles : []));
-  const array = archetypeArray(tiles.flat(), write.input.intent.sourcePath);
-  let taken = 0;
-  const byKind = new Map(
-    sources.map(({ id }, at) => [id, array.placed.slice(taken, (taken += tiles[at]!.length))]),
-  );
+  const { plans, array, byKind } = planArray(sources, structures, write.input.intent.sourcePath);
   const { variants, byPlacement } = leafVariants(plan, own, byKind);
   own.push(...variants);
   const kinds = [...own, ...props.kinds];
@@ -489,7 +500,7 @@ async function* writeArchetypes(
       !design?.behaviour &&
       !design?.interior?.rooms.length &&
       ('structure' in model || model.files.length === 1);
-    const trim = structures.has(id) ? voxelSection(id) : undefined;
+    const faces = plans.get(id);
     const {
       files: sourceFiles,
       fragments,
@@ -506,7 +517,7 @@ async function* writeArchetypes(
       eligible ? pages : undefined,
       at >= own.length,
       variant?.omitted,
-      trim,
+      faces?.section,
     );
     let files = sourceFiles;
     if (!('structure' in model) && sharedFiles.length) files = [...files, ...sharedFiles.splice(0)];
@@ -520,7 +531,7 @@ async function* writeArchetypes(
       id: variant?.id ?? id,
       pivot,
       bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
-      ...(yield* modelFiles(write, at, model, body, files, trim, id, layers, props.definitions)),
+      ...(yield* modelFiles(write, at, model, body, files, faces, layers, props.definitions)),
       fragments,
       targets: targets?.length ? targets : undefined,
       maps,

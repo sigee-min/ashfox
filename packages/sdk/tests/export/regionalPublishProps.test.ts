@@ -78,6 +78,18 @@ registerTest(
           'utf8',
         )
           .replace('../module/quay/', './')
+          .replace(
+            'palette {',
+            'palette { upright = trees.block_oak_log; across = trees.block_dark_oak_log(axis = x);',
+          )
+          .replace(
+            '  anchor entrance',
+            `  set { at = (3b, 1b, 16b); block = upright; }
+            box { from = (7b, 1b, 16b); to = (9b, 1b, 16b); block = wall; }
+            box { from = (8b, 1b, 15b); to = (8b, 1b, 17b); block = wall; }
+            set { at = (8b, 1b, 16b); block = across; }
+            anchor entrance`,
+          )
           .replace('solids.block_deepslate_bricks', 'solids.block_terracotta')
           .replace('solids.block_bookshelf', 'solids.block_barrel'),
         'a/quay.ashfox': quaySource(),
@@ -100,12 +112,28 @@ registerTest(
     );
     const { header: road, tiles: roadTiles } = rd.readIndex(directory);
     const archive = road.archetypes.find(({ id }) => id === 'kit.hall')!;
-    assert.ok(archive.voxels!.materials.some(({ block }) => block === 'structure:barrel'));
+    const { materials } = archive.voxels!;
+    const { glowFrom } = road.arrays.archetype!;
+    assert.ok(materials.some(({ block }) => block === 'structure:barrel'));
+    for (const [wood, side] of [
+      ['oak', 'ArchOakLogSurface'],
+      ['dark_oak', 'ArchDarkOakLogSurface'],
+    ]) {
+      const logs = materials.filter((m) => m.block.startsWith('structure:' + wood + '_log'));
+      assert.deepEqual(
+        new Set(logs.map((m) => m.surface)),
+        new Set([side, 'Block_' + wood + '_log_top']),
+      );
+      assert.equal(new Set(logs.map((m) => m.layer)).size, 2);
+      assert.ok(logs.every((m) => m.layer !== null && m.layer < glowFrom));
+    }
+    const pane = materials.find((m) => m.surface === 'ArchWindowGlowSurface');
+    assert.ok(pane?.emission && pane.layer !== null && pane.layer >= glowFrom);
     for (const [id, surface] of [
       ['terracotta', 'ArchTerracottaSurface'],
       ['stone_bricks', 'ArchStoneBrickSurface'],
     ]) {
-      const faces = archive.voxels!.materials.filter(({ block }) => block === 'structure:' + id);
+      const faces = materials.filter(({ block }) => block === 'structure:' + id);
       assert.ok(faces.length);
       for (const face of faces) {
         assert.equal(face.surface, surface);
