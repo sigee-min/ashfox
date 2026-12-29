@@ -22,10 +22,9 @@ export type LibraryOptionFlag =
   '--json' | '--domain' | '--kind' | '--limit' | '--workspace' | '--to' | '--force';
 
 interface LibraryOptionSpec {
-  readonly flag: LibraryOptionFlag;
   readonly syntax: string;
   readonly description: string;
-  readonly repeatable: boolean;
+  readonly repeatable?: true;
 }
 
 interface LibraryActionSpec {
@@ -52,48 +51,23 @@ const SINGLE_ASSET: readonly VerbOption[] = [
 
 export const LIBRARY_OPTIONS: Readonly<Record<LibraryOptionFlag, LibraryOptionSpec>> =
   Object.freeze({
-    '--json': {
-      flag: '--json',
-      syntax: JSON_OPTION.flag,
-      description: JSON_OPTION.description,
-      repeatable: false,
-    },
-    '--domain': {
-      flag: '--domain',
-      syntax: '--domain <d>',
-      description: 'Filter search results by domain (search)',
-      repeatable: false,
-    },
+    '--json': { syntax: JSON_OPTION.flag, description: JSON_OPTION.description },
+    '--domain': { syntax: '--domain <d>', description: 'Filter search results by domain (search)' },
     '--kind': {
-      flag: '--kind',
       syntax: '--kind <k>',
       description: 'Filter search results by export kind (search)',
-      repeatable: false,
     },
-    '--limit': {
-      flag: '--limit',
-      syntax: '--limit <n>',
-      description: 'Maximum search matches to return (search)',
-      repeatable: false,
-    },
+    '--limit': { syntax: '--limit <n>', description: 'Maximum search matches to return (search)' },
     '--workspace': {
-      flag: '--workspace',
       syntax: '--workspace <path>',
       description: 'Resolve workspace imports in catalog output (catalog, repeatable)',
       repeatable: true,
     },
     '--to': {
-      flag: '--to',
       syntax: '--to <dir>',
       description: 'Eject destination directory (eject, default: assets/module)',
-      repeatable: false,
     },
-    '--force': {
-      flag: '--force',
-      syntax: '--force',
-      description: 'Overwrite an existing ejected file (eject)',
-      repeatable: false,
-    },
+    '--force': { syntax: '--force', description: 'Overwrite an existing ejected file (eject)' },
   });
 
 export const LIBRARY_ACTIONS: Readonly<Record<LibraryAction, LibraryActionSpec>> = Object.freeze({

@@ -8,8 +8,7 @@ import {
 } from '@ashfox/asset-build';
 import { compileModelGlbBytes, joinPackagePath } from '@ashfox/engine-core';
 import type { ModelEquipmentInput } from '@ashfox/render-core';
-import { assertObservationActive } from './cancellation';
-import type { SourceInput } from './contract';
+import { assertObservationActive, type SourceInput } from './contract';
 import { collectMemoryDependencies, prepare, sealObservation } from './prepare';
 import { prepareWorker } from './worker';
 import { memoryKey } from './read';
@@ -20,17 +19,12 @@ export const mergeEquipmentSpecs = (
   cliEquipment: Readonly<Record<string, string>> | undefined,
 ): Readonly<Record<string, string>> | undefined => {
   if (!inputEquipment && !cliEquipment) return undefined;
-  const merged: Record<string, string> = { ...(inputEquipment ?? {}) };
+  const merged = Object.assign(Object.create(null) as Record<string, string>, inputEquipment);
   for (const [slot, target] of Object.entries(cliEquipment ?? {})) {
-    if (Object.prototype.hasOwnProperty.call(merged, slot)) {
+    if (Object.hasOwn(merged, slot)) {
       throw new BuildFailure('observe.arguments', `Duplicate equipment slot: ${slot}`, 2);
     }
-    Object.defineProperty(merged, slot, {
-      value: target,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+    merged[slot] = target;
   }
   return Object.keys(merged).length > 0 ? merged : undefined;
 };
@@ -76,7 +70,7 @@ export const resolveRenderEquipment = async (
 ): Promise<Readonly<Record<string, ModelEquipmentInput>> | undefined> => {
   if (!input.equipment || Object.keys(input.equipment).length === 0) return undefined;
   const baseDir = input.file ? path.dirname(path.resolve(input.file)) : process.cwd();
-  const out: Record<string, ModelEquipmentInput> = {};
+  const out = Object.create(null) as Record<string, ModelEquipmentInput>;
   for (const [slot, target] of Object.entries(input.equipment).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
   )) {
@@ -125,12 +119,7 @@ export const resolveRenderEquipment = async (
     } else {
       throw new BuildFailure('observe.equipment', `Equipment asset not found: ${target}`, 2);
     }
-    Object.defineProperty(out, slot, {
-      value,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+    out[slot] = value;
   }
   return out;
 };

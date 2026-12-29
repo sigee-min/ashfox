@@ -1,8 +1,33 @@
-import { checkNodeSnapshot, readSnapshot, verifyCurrent } from '@ashfox/asset-build';
+import * as fs from 'node:fs';
+import { BuildFailure, checkNodeSnapshot, readSnapshot, verifyCurrent } from '@ashfox/asset-build';
 import { hasSettingsOverride } from '@ashfox/engine-core';
 import { writeCliResult } from '../diagnostics';
-import { parseCheckArgs, runAssetCheck } from '../observe/cli';
+import { loadSourceInput, parseObserveArgs } from '../observe/cli';
+import { checkWorker } from '../observe/worker';
 import { parseEnvSettings } from '../settings/env';
+
+const parseCheckArgs = (args: readonly string[]) => {
+  const { flags, source } = parseObserveArgs(args, {
+    '--json': 'b',
+    '--no-cache': 'b',
+  });
+  const target = source.file;
+  if (!target) return { mode: 'memory' as const, input: source };
+  if (target.endsWith('.png')) {
+    throw new BuildFailure(
+      'observe.input',
+      'PNG inputs are not supported; pass .ashfox or workspace',
+      2,
+    );
+  }
+  const noCache = flags.has('--no-cache');
+  if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+    if (noCache)
+      throw new BuildFailure('cli.arguments', 'Directory verification accepts only --json', 2);
+    return { mode: 'directory' as const, target };
+  }
+  return { mode: 'path' as const, target, noCache };
+};
 
 /**
  * Source checks honor validated environment overrides. Directory checks validate the same
@@ -23,7 +48,12 @@ export const runCheckCommand = async (
   const snapshot = checkArgs.mode === 'memory' ? undefined : readSnapshot(checkArgs.target);
   if (checkArgs.mode === 'memory' || !snapshot || snapshot.outputSource) {
     const input = checkArgs.mode === 'memory' ? checkArgs.input : { file: checkArgs.target };
-    const { value, warnings } = await runAssetCheck(input, executable, signal, settings);
+    const { value, warnings } = await checkWorker(
+      executable,
+      await loadSourceInput(input, signal),
+      signal,
+      settings,
+    );
     writeCliResult('check', true, value, warnings);
     return;
   }

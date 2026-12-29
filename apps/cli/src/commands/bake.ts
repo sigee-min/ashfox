@@ -1,30 +1,32 @@
-import { parseArgs } from 'node:util';
 import { bakeModelSprites, BuildFailure, checkSnapshot } from '@ashfox/asset-build';
 import { encodeTransportJson } from '@ashfox/internal-contracts';
 import type { sampleModelSprites } from '@ashfox/render-core/observation/browser';
-import { ChromeRenderer } from '../observe/chrome';
+import { withChromeRenderer } from '../observe/chrome';
 import { prepare, readObservationFileSnapshot } from '../observe/prepare';
 import { extractModelGlbMeta } from '../observe/operations';
+import { parseCliArgs } from './args';
+
+const BAKE_OPTIONS = {
+  '--clip': 's*=',
+  '--ticks': 's*=',
+  '--rate': 's*=',
+  '--camera': 's*=',
+  '--directions': 's*=',
+  '--scale': 's*=',
+  '--canvas': 's*=',
+  '--anchor': 's*=',
+  '--palette': 's*=',
+  '--output': 's*=',
+  '--sprite': 's*=',
+  '--no-outline': 'b*',
+} as const;
 
 function argumentsForBake(args: readonly string[]) {
-  const value = { type: 'string' } as const;
-  const { values, positionals } = parseArgs({
-    args: args.slice(1),
-    allowPositionals: true,
-    options: {
-      clip: value,
-      ticks: value,
-      rate: value,
-      camera: value,
-      directions: value,
-      scale: value,
-      canvas: value,
-      anchor: value,
-      palette: value,
-      output: value,
-      sprite: { ...value, multiple: true },
-      'no-outline': { type: 'boolean' },
-    },
+  const { flags, values, lists, positionals } = parseCliArgs(args, {
+    options: BAKE_OPTIONS,
+    code: 'build.failure',
+    exitCode: 3,
+    nodeStyle: true,
   });
   const required = (v: string | undefined) => {
     if (!v?.trim())
@@ -46,46 +48,39 @@ function argumentsForBake(args: readonly string[]) {
     return [parts[0]!, parts[1]!] as const;
   };
   if (positionals.length !== 1) throw new BuildFailure('cli.arguments', 'Expected one model', 2);
-  const [width, height] = pair(values.canvas);
-  const [x, y] = pair(values.anchor);
-  const [azimuth, elevation] = pair(values.camera);
+  const [width, height] = pair(values['--canvas']);
+  const [x, y] = pair(values['--anchor']);
+  const [azimuth, elevation] = pair(values['--camera']);
   return {
     file: required(positionals[0]),
-    output: required(values.output),
-    sprites: values.sprite ?? [],
+    output: required(values['--output']),
+    sprites: lists['--sprite'] ?? [],
     view: {
-      clip: required(values.clip),
+      clip: required(values['--clip']),
       width,
       height,
       pivot: { x, y },
       azimuth,
       elevation,
-      scale: Number(required(values.scale)),
-      ticks: numbers(values.ticks),
-      ticksPerSecond: Number(required(values.rate)),
-      directions: Number(required(values.directions)),
-      outline: !values['no-outline'],
-      ramp: required(values.palette).split(','),
+      scale: Number(required(values['--scale'])),
+      ticks: numbers(values['--ticks']),
+      ticksPerSecond: Number(required(values['--rate'])),
+      directions: Number(required(values['--directions'])),
+      outline: !flags.has('--no-outline'),
+      ramp: required(values['--palette']).split(','),
     },
   };
 }
 
-async function capture(input: Parameters<typeof sampleModelSprites>[0], signal: AbortSignal) {
-  const renderer = new ChromeRenderer();
-  const cancel = () => renderer.interrupt();
-  signal.addEventListener('abort', cancel, { once: true });
-  try {
+const capture = (input: Parameters<typeof sampleModelSprites>[0], signal: AbortSignal) =>
+  withChromeRenderer(signal, async (renderer) => {
     await renderer.start();
     signal.throwIfAborted();
     const payload = JSON.stringify(encodeTransportJson(input));
     return (await renderer.evaluate(
       'AshfoxObserver.sampleModelSprites(JSON.parse(' + payload + '))',
     )) as Awaited<ReturnType<typeof sampleModelSprites>>;
-  } finally {
-    signal.removeEventListener('abort', cancel);
-    await renderer.close();
-  }
-}
+  });
 
 export async function runBakeCommand(args: readonly string[], signal: AbortSignal) {
   const { file, output, sprites, view } = argumentsForBake(args);

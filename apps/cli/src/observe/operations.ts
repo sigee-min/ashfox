@@ -22,9 +22,8 @@ import {
   type ViewOptions,
   type WorldObservationPayload,
 } from '@ashfox/render-core/observation/contract';
-import { assertObservationActive } from './cancellation';
 import type { ChromeRenderer } from './chrome';
-import type { Media, Prepared } from './contract';
+import { assertObservationActive, type Media, type Prepared } from './contract';
 import { captureStudio, presetLook, resolveStudioPresets, studioPresets } from './studioLook';
 import { traceRender } from './trace';
 import { resolveValidatedPreviewView } from './viewValidation';

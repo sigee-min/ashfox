@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { BuildFailure } from '@ashfox/asset-build';
+import { parseCliArgs } from '../commands/args';
 import { formatDiagnosticLine } from '../diagnostics';
 import { startDevSession } from './watch';
 
@@ -10,31 +11,21 @@ interface DevCliOptions {
 }
 
 const DEFAULT_PORT = 4173;
+const INVALID_PORT = 'Invalid --port value; expected 0..65535';
 
 const parseDevArgs = (args: readonly string[]): DevCliOptions => {
+  const { flags, lists, positionals } = parseCliArgs(args, {
+    options: { '--no-open': 'b*', '--port': 's*' },
+    onUnknown: (flag) => `Unknown option "${flag}" for ashfox dev`,
+    onMissing: () => INVALID_PORT,
+  });
   let port = DEFAULT_PORT;
-  let open = true;
-  const positionals: string[] = [];
-  for (let i = 1; i < args.length; i++) {
-    const arg = args[i]!;
-    if (arg === '--no-open') {
-      open = false;
-      continue;
+  for (const raw of lists['--port'] ?? []) {
+    const parsed = Number(raw);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+      throw new BuildFailure('cli.arguments', INVALID_PORT, 2);
     }
-    if (arg === '--port') {
-      const raw = args[i + 1];
-      const parsed = raw ? Number(raw) : NaN;
-      if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
-        throw new BuildFailure('cli.arguments', 'Invalid --port value; expected 0..65535', 2);
-      }
-      port = parsed;
-      i += 1;
-      continue;
-    }
-    if (arg.startsWith('--')) {
-      throw new BuildFailure('cli.arguments', `Unknown option "${arg}" for ashfox dev`, 2);
-    }
-    positionals.push(arg);
+    port = parsed;
   }
   if (positionals.length !== 1) {
     throw new BuildFailure(
@@ -43,7 +34,7 @@ const parseDevArgs = (args: readonly string[]): DevCliOptions => {
       2,
     );
   }
-  return { input: positionals[0]!, port, open };
+  return { input: positionals[0]!, port, open: !flags.has('--no-open') };
 };
 
 const openBrowserUrl = (url: string): void => {

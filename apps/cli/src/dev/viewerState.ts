@@ -14,7 +14,7 @@ import {
   renderMedia,
   soundWaveBins,
 } from '../observe/operations';
-import { ChromeRenderer } from '../observe/chrome';
+import { withChromeRenderer } from '../observe/chrome';
 import type { Prepared } from '../observe/contract';
 import { prepareObservation, singleWorldEntry } from '../observe/prepare';
 
@@ -86,15 +86,14 @@ const worldPicture = async (
   const top = { ...view, camera: 'top' as const };
   const asset = { ...prepared, worldView: { ...world, selections: new Map() } };
   asset.worldView.selections.set('default', { view: top, gif });
-  const renderer = new ChromeRenderer();
   try {
-    const media = await renderMedia(asset, 'default', renderer, signal);
-    return { png: Buffer.from(media.bytes).toString('base64') };
+    return await withChromeRenderer(signal, async (renderer) => {
+      const media = await renderMedia(asset, 'default', renderer, signal);
+      return { png: Buffer.from(media.bytes).toString('base64') };
+    });
   } catch (error) {
     if (error instanceof BuildFailure && error.code === 'capture.browser') return {};
     throw error;
-  } finally {
-    await renderer.close();
   }
 };
 

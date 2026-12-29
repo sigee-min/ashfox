@@ -1,4 +1,4 @@
-import type { FailureDiagnostic, Snapshot } from '@ashfox/asset-build';
+import { BuildFailure, type FailureDiagnostic, type Snapshot } from '@ashfox/asset-build';
 import type {
   AssetDeclarations,
   AssetProject,
@@ -103,3 +103,7 @@ export interface Media {
   readonly mime: string;
   readonly bytes: Uint8Array;
 }
+
+export const assertObservationActive = (signal: AbortSignal): void => {
+  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+};

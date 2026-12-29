@@ -10,6 +10,7 @@ import {
   publishBundle,
   readSnapshot,
   withOutputLocks,
+  type FailureDiagnostic,
   type Snapshot,
 } from '@ashfox/asset-build';
 import {
@@ -18,90 +19,85 @@ import {
   SDK_TARGETS,
   type SdkTarget,
 } from '@ashfox/engine-core';
-import { assertNoStrictWarnings, writeCliSuccess } from '../diagnostics';
+import { writeCliSuccess } from '../diagnostics';
 import { parseCliSettings } from '../settings/env';
+import { parseCliArgs } from './args';
 import { CLI_USAGE } from './usage';
 
 const BUILD_USAGE = `Usage: ashfox ${CLI_USAGE.build.synopsis}`;
 const SDK_TARGET_USAGE = SDK_TARGETS.join('|');
 
-const readSdkTargets = (raw: string | undefined, targets: Set<SdkTarget>): void => {
-  if (raw === undefined || raw.startsWith('--'))
-    throw new BuildFailure(
-      'cli.arguments',
-      `Missing target list after --sdk (${SDK_TARGET_USAGE})`,
-      2,
-    );
-  const parts = raw
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length === 0)
-    throw new BuildFailure(
-      'cli.arguments',
-      `Expected at least one --sdk target (${SDK_TARGET_USAGE})`,
-      2,
-    );
-  for (const part of parts) {
-    const target = SDK_TARGETS.find((c) => c === part);
-    if (target === undefined)
+const assertNoStrictWarnings = (warnings: readonly FailureDiagnostic[], strict: boolean): void => {
+  if (!strict || warnings.length === 0) return;
+  throw new BuildFailure(
+    'cli.strict',
+    `${warnings.length} warning(s) are errors under --strict`,
+    3,
+    warnings.map((w) => ({ ...w, severity: 'error' as const })),
+  );
+};
+
+const readSdkTargets = (
+  rawValues: readonly string[],
+): readonly [SdkTarget, ...SdkTarget[]] | undefined => {
+  if (rawValues.length === 0) return undefined;
+  const targets = new Set<SdkTarget>();
+  for (const raw of rawValues) {
+    const parts = raw
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length === 0)
       throw new BuildFailure(
         'cli.arguments',
-        `Unknown --sdk target "${part}"; expected ${SDK_TARGET_USAGE}`,
+        `Expected at least one --sdk target (${SDK_TARGET_USAGE})`,
         2,
       );
-    targets.add(target);
+    for (const part of parts) {
+      const target = SDK_TARGETS.find((c) => c === part);
+      if (target === undefined)
+        throw new BuildFailure(
+          'cli.arguments',
+          `Unknown --sdk target "${part}"; expected ${SDK_TARGET_USAGE}`,
+          2,
+        );
+      targets.add(target);
+    }
   }
+  const [first, ...rest] = targets;
+  return first === undefined ? undefined : [first, ...rest];
 };
 
 const parseBuildArgs = (args: readonly string[]) => {
-  let json = false;
-  let noCache = false;
-  let strict = false;
-  const targets = new Set<SdkTarget>();
-  const setValues: string[] = [];
-  const positional: string[] = [];
-  for (let i = 1; i < args.length; i += 1) {
-    const arg = args[i]!;
-    if (arg === '--json') {
-      if (json) throw new BuildFailure('cli.arguments', 'Duplicate --json', 2);
-      json = true;
-    } else if (arg === '--no-cache') {
-      if (noCache) throw new BuildFailure('cli.arguments', 'Duplicate --no-cache', 2);
-      noCache = true;
-    } else if (arg === '--strict') {
-      if (strict) throw new BuildFailure('cli.arguments', 'Duplicate --strict', 2);
-      strict = true;
-    } else if (arg === '--sdk') {
-      readSdkTargets(args[++i], targets);
-    } else if (arg === '--set') {
-      const next = args[++i];
-      if (!next || next.startsWith('--'))
-        throw new BuildFailure('cli.arguments', 'Missing key=value after --set', 2);
-      setValues.push(next);
-    } else if (arg.startsWith('--set=')) {
-      setValues.push(arg.slice('--set='.length));
-    } else if (arg.startsWith('--')) {
-      throw new BuildFailure('cli.arguments', `Unknown option "${arg}". ${BUILD_USAGE}`, 2);
-    } else {
-      positional.push(arg);
-    }
-  }
-  if (positional.length === 0)
+  const { flags, lists, positionals } = parseCliArgs(args, {
+    options: {
+      '--json': 'b',
+      '--no-cache': 'b',
+      '--strict': 'b',
+      '--sdk': 's*e',
+      '--set': 's*=',
+    },
+    onUnknown: (flag) => `Unknown option "${flag}". ${BUILD_USAGE}`,
+    onMissing: (flag) =>
+      flag === '--sdk'
+        ? `Missing target list after --sdk (${SDK_TARGET_USAGE})`
+        : 'Missing key=value after --set',
+  });
+  if (positionals.length === 0)
     throw new BuildFailure('cli.arguments', `Missing <input>. ${BUILD_USAGE}`, 2);
-  if (positional.length > 1)
+  if (positionals.length > 1)
     throw new BuildFailure(
       'cli.arguments',
-      `Unexpected argument "${positional[1]}"; build takes one <input>. ${BUILD_USAGE}`,
+      `Unexpected argument "${positionals[1]}"; build takes one <input>. ${BUILD_USAGE}`,
       2,
     );
-  const [first, ...rest] = targets;
   return {
-    input: positional[0]!,
-    noCache,
-    strict,
-    sdk: first === undefined ? undefined : ([first, ...rest] as const),
-    setValues,
+    input: positionals[0]!,
+    json: flags.has('--json'),
+    noCache: flags.has('--no-cache'),
+    strict: flags.has('--strict'),
+    sdk: readSdkTargets(lists['--sdk'] ?? []),
+    setValues: lists['--set'] ?? [],
   };
 };
 
@@ -127,7 +123,7 @@ export const runBuildCommand = async (
   executable: string,
   signal: AbortSignal,
 ): Promise<void> => {
-  const { input, noCache, strict, sdk, setValues } = parseBuildArgs(args);
+  const { input, json, noCache, strict, sdk, setValues } = parseBuildArgs(args);
   const parsedSettings = parseCliSettings(process.env, setValues);
   const settings = hasSettingsOverride(parsedSettings) ? parsedSettings : undefined;
   const snapshot = readSnapshot(input);
@@ -142,7 +138,7 @@ export const runBuildCommand = async (
         (found) => assertNoStrictWarnings(found, strict),
       ),
     );
-    writeCliSuccess('build', args, result, warnings);
+    writeCliSuccess('build', json, result, warnings);
     return;
   }
   const { warnings, ...bundleRest } = await withOutputLocks(snapshot, async () => {
@@ -160,5 +156,5 @@ export const runBuildCommand = async (
     assertNoStrictWarnings(bundleWarnings ?? [], strict);
     return { warnings: bundleWarnings, ...(await publishBundle(snapshot, cleanBundle)) };
   });
-  writeCliSuccess('build', args, bundleRest, warnings ?? []);
+  writeCliSuccess('build', json, bundleRest, warnings ?? []);
 };

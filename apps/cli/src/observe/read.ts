@@ -30,14 +30,14 @@ const readStringMap = (
   if (value === undefined) return undefined;
   if (!isClosedContractRecord(value))
     throw new BuildFailure('observe.contract', `${label} must map keys to nonempty strings`, 2);
-  const entries: Record<string, string> = {};
+  const entries = Object.create(null) as Record<string, string>;
   for (const [raw, content] of Object.entries(value)) {
     const name = text(raw, label);
     const key = label === 'files' ? memoryKey(name) : name;
     if (key === undefined) throw new BuildFailure('observe.path', name, 2);
     if (Object.hasOwn(entries, key))
       throw new BuildFailure('observe.source', 'Duplicate memory source: ' + key, 2);
-    Object.defineProperty(entries, key, { value: text(content, name), enumerable: true });
+    entries[key] = text(content, name);
   }
   return entries;
 };

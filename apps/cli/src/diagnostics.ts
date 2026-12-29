@@ -1,5 +1,5 @@
 import { type DiagnosticDetails } from '@ashfox/internal-contracts';
-import { BuildFailure, toBuildFailure, type FailureDiagnostic } from '@ashfox/asset-build';
+import { BuildFailure, toBuildFailure } from '@ashfox/asset-build';
 import type { SourceLocation } from '@ashfox/engine-core';
 import { isOnboardingCommand } from './commands/usage';
 
@@ -48,33 +48,15 @@ export const writeCliResult = (
   process.stdout.write(formatCliResult(command, ok, value, diagnostics));
 };
 
-/**
- * Writes a successful result whose warnings are also printed to stderr unless
- * `--json` asked for the envelope alone.
- */
+/** Writes a successful result whose warnings are also printed to stderr unless `--json` was set. */
 export const writeCliSuccess = (
   command: string,
-  args: readonly string[],
+  json: boolean,
   value: unknown,
   warnings: readonly DiagnosticLike[],
 ): void => {
-  if (!args.includes('--json'))
-    warnings.forEach((w) => process.stderr.write(formatDiagnosticLine(w)));
+  if (!json) warnings.forEach((w) => process.stderr.write(formatDiagnosticLine(w)));
   writeCliResult(command, true, value, warnings);
-};
-
-/** `--strict` turns any build warning into a quality-gate failure (exit code 3). */
-export const assertNoStrictWarnings = (
-  warnings: readonly FailureDiagnostic[],
-  strict: boolean,
-): void => {
-  if (!strict || warnings.length === 0) return;
-  throw new BuildFailure(
-    'cli.strict',
-    `${warnings.length} warning(s) are errors under --strict`,
-    3,
-    warnings.map((w) => ({ ...w, severity: 'error' as const })),
-  );
 };
 
 export const failureDiagnostics = (failure: BuildFailure): readonly DiagnosticLike[] =>

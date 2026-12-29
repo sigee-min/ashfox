@@ -8,8 +8,8 @@ import {
 import { BuildFailure } from '@ashfox/asset-build';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { parseArgs } from 'node:util';
 import { inflateRawSync } from 'node:zlib';
+import { parseCliArgs } from '../commands/args';
 import { writeTree } from './write';
 import { emitCliResult } from '../diagnostics';
 import { renderSchema } from './schema';
@@ -23,42 +23,22 @@ interface Catalogue {
 const catalogue = (): Catalogue =>
   JSON.parse(inflateRawSync(Buffer.from(ASHFOX_DOCS, 'base64')).toString());
 
-const parse = (args: readonly string[]) => {
-  try {
-    const value = { type: 'string' } as const;
-    const parsed = parseArgs({
-      args: args.slice(1),
-      allowPositionals: true,
-      tokens: true,
-      options: {
-        json: { type: 'boolean' },
-        replace: { type: 'boolean' },
-        scope: value,
-        client: value,
-        out: value,
-      },
-    });
-    const names = new Set<string>();
-    for (const token of parsed.tokens) {
-      if (token.kind !== 'option') continue;
-      if (names.has(token.name)) throw new Error('Duplicate --' + token.name);
-      names.add(token.name);
-    }
-    return parsed;
-  } catch (error) {
-    throw new BuildFailure(
-      'cli.arguments',
-      error instanceof Error ? error.message : String(error),
-      2,
-    );
-  }
-};
+const DOCS_OPTIONS = {
+  '--json': 'b',
+  '--replace': 'b',
+  '--scope': 's',
+  '--client': 's',
+  '--out': 's',
+} as const;
 
 export const runSkillsCommand = (args: readonly string[]) => {
-  const {
-    values: { json = false, client, scope, replace, out },
-    positionals,
-  } = parse(args);
+  const { flags, values, positionals } = parseCliArgs(args, {
+    options: DOCS_OPTIONS,
+    nodeStyle: true,
+  });
+  const json = flags.has('--json');
+  const replace = flags.has('--replace');
+  const { '--client': client, '--scope': scope, '--out': out } = values;
   const { skill } = catalogue();
   const version = ASHFOX_VERSION;
   const [action, name] = positionals;
@@ -108,7 +88,11 @@ export const runSkillsCommand = (args: readonly string[]) => {
   const files = Object.fromEntries(
     selected(target.client).map((file) => [file.path, file.content]),
   );
-  const changed = writeTree(relative, files, { base, version, replace: replace ?? false });
+  const changed = writeTree(relative, files, {
+    base,
+    version,
+    replace: replace ?? false,
+  });
   emitCliResult(
     'skills',
     { version, client, scope, directory, files: Object.keys(files), changed },
@@ -122,10 +106,13 @@ export const runDocsCommand = (args: readonly string[]): void => {
     process.stdout.write(renderSchema(args.slice(2)));
     return;
   }
-  const {
-    values: { json = false, out, scope, client, replace },
-    positionals,
-  } = parse(args);
+  const { flags, values, positionals } = parseCliArgs(args, {
+    options: DOCS_OPTIONS,
+    nodeStyle: true,
+  });
+  const json = flags.has('--json');
+  const replace = flags.has('--replace');
+  const { '--out': out, '--scope': scope, '--client': client } = values;
   const topic = positionals[0];
   if (
     positionals.length > 1 ||

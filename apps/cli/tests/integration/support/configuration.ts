@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
 import type { RegionalScene } from '../../../../../packages/library/sdk/spec/regionalIndex';
 import { prepareObservation, sealObservation } from '../../../src/observe/prepare';
-import { runCliAsync } from './observecheck';
+import { exportSpec, pkgSpec, runCliAsync, withTempDir, writeWorkspace } from './observecheck';
 
 // Nothing here reads a pixel: the views state no size and the world covers little, so that the
 // builds of these tests spend their time on the bounds and not on the ground around them.
@@ -21,45 +20,18 @@ world bay { import "std/world/terrain/landscapes" as lands; seed = 7; block = 1m
 
 export const createWaterFixture = (temp: string) => {
   const waterRoot = path.join(temp, 'water-settings-cli');
-  fs.mkdirSync(path.join(waterRoot, 'assets/worlds'), { recursive: true });
   const waterSourcePath = path.join(waterRoot, 'assets/worlds/bay.ashfox');
-  fs.writeFileSync(waterSourcePath, WATER_WORLD);
   const waterCfgPath = path.join(waterRoot, '.ashfoxworkspace');
   const writeWaterCfg = (settings?: Record<string, unknown>) =>
-    fs.writeFileSync(
-      waterCfgPath,
-      JSON.stringify({
-        libraries: [{ name: 'std' }],
-        format: 'ashfox-workspace',
-        version: 1,
-        name: 'water_settings_cli',
-        packages: [
-          {
-            name: 'worlds',
-            root: 'assets/worlds',
-            manifest: {
-              format: 'ashfox-package',
-              version: 1,
-              entries: [{ name: 'bay', path: 'bay.ashfox' }],
-              modules: [],
-              dependencies: [],
-            },
-          },
-        ],
-        include: ['assets/**/*.ashfox'],
-        ignore: [],
-        build: { directory: 'build/compiler' },
-        exports: [
-          {
-            name: 'bay',
-            entry: { packageName: 'worlds', entryName: 'bay' },
-            format: 'glb',
-            directory: 'dist/bay',
-          },
-        ],
-        ...(settings ? { settings } : {}),
-      }),
-    );
+    writeWorkspace(waterRoot, {
+      name: 'water_settings_cli',
+      packages: [pkgSpec({ name: 'worlds', root: 'assets/worlds', entries: ['bay'] })],
+      build: { directory: 'build/compiler' },
+      exports: [exportSpec('bay', 'worlds', 'bay', 'glb', 'dist/bay')],
+      files: { 'assets/worlds/bay.ashfox': WATER_WORLD },
+      ...(settings ? { settings } : {}),
+    });
+  writeWaterCfg();
   const readWaterOut = (report: { result: { bundlePath: string } }) => {
     const directory = path.join(report.result.bundlePath, 'assets/bay');
     const current = fs.readFileSync(path.join(directory, 'current.json'), 'utf8');
@@ -116,9 +88,8 @@ export const runObservationParity = async (
   tc: ObservationParityCase,
   /** Settings observed first, so that the case is read in a process that has used others. */
   before?: Pick<ObservationParityCase, 'ws' | 'caller' | 'views'>,
-) => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), tempPrefix));
-  try {
+) =>
+  withTempDir(tempPrefix, async (temp) => {
     const { waterSourcePath, writeWaterCfg } = createWaterFixture(temp);
     const built = await waterBuilds(temp).built(tc.buildArgs, tc.ws);
     assert.deepEqual(
@@ -148,7 +119,4 @@ export const runObservationParity = async (
       assert.ok(fs.readFileSync(path.join(built.directory, name)).equals(bytes), name);
     }
     console.log(`World observation settings parity: ${tc.name} pass`);
-  } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
-  }
-};
+  });
