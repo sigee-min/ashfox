@@ -25,7 +25,6 @@ type ReadSecond = (
   value: TypedExpressionEntry['startTime'],
   loc: ExpressionLocation,
 ) => number | null;
-type ReportIssue = (loc: ExpressionLocation, code: string, message: string) => void;
 
 interface ApertureInterval {
   readonly start: number;
@@ -34,12 +33,15 @@ interface ApertureInterval {
   readonly source: ExpressionLocation;
 }
 
-const expressionDiagnostic = (
-  path: string,
-  span: SourceSpan,
+export const pushRigDiagnostic = (
+  diagnostics: AssetDiagnostic[],
+  loc: ExpressionLocation,
   code: string,
   message: string,
-): AssetDiagnostic => freeze({ severity: 'error', code, message, path, span });
+): void => {
+  if (diagnostics.length < ASSET_BUDGET.diagnostics)
+    diagnostics.push(freeze({ severity: 'error', code, message, path: loc.path, span: loc.span }));
+};
 
 const expressionTime = (seconds: number, duration: number): number => {
   const t = Math.fround(seconds);
@@ -84,18 +86,20 @@ const sweepAperture = (
   ];
 };
 
+interface ExpandedExpressionEntry {
+  readonly first: ExpressionMotionEntry[];
+  readonly second: ExpressionMotionEntry[];
+  readonly span: ApertureInterval;
+}
+
 const expandAperture = (
   contact: ExpressionMotionEntry,
   input: NonNullable<TypedExpressionEntry['aperture']>,
   source: ExpressionLocation,
   duration: number,
   readSecond: ReadSecond,
-  report: ReportIssue,
-): {
-  first: ExpressionMotionEntry[];
-  second: ExpressionMotionEntry[];
-  span: ApertureInterval;
-} | null => {
+  diagnostics: AssetDiagnostic[],
+): ExpandedExpressionEntry | null => {
   const [close, reopen, stagger] = [
     readSecond(input.close, source),
     readSecond(input.reopen, source),
@@ -112,7 +116,8 @@ const expandAperture = (
     end > duration + 1e-9 ||
     new Set([...input.stages, contact.variant]).size !== input.stages.length + 1
   ) {
-    report(
+    pushRigDiagnostic(
+      diagnostics,
       source,
       'asset.invalid-motion-key',
       'Aperture needs distinct stages and a contact range with room for close, reopen and stagger inside the clip.',
@@ -123,7 +128,8 @@ const expandAperture = (
   const second =
     stagger === 0 ? first : sweepAperture(contact, input.stages, close, reopen, stagger, duration);
   if (first.some(collapsedWindow) || (second !== first && second.some(collapsedWindow))) {
-    report(
+    pushRigDiagnostic(
+      diagnostics,
       source,
       'asset.invalid-motion-key',
       'Each aperture phase must span distinct animation timestamps.',
@@ -133,44 +139,56 @@ const expandAperture = (
   return { first, second, span: { start, end, progressive: true, source } };
 };
 
-export const lowerExpressionSchedule = (
-  exp: TypedMotionExpression,
-  duration: number,
+const expandExpressionEntry = (
+  entry: TypedExpressionEntry,
   location: ExpressionLocation,
+  duration: number,
   readSecond: ReadSecond,
-  report: ReportIssue,
-): ExpressionMotionSlotSpec => {
-  const entries: ExpressionMotionEntry[] = [];
-  let paired: ExpressionMotionEntry[] | undefined;
-  const spans: ApertureInterval[] = [];
-  for (const entry of exp.entries) {
-    const startTime = readSecond(entry.startTime, location);
-    const endTime = entry.endTime ? readSecond(entry.endTime, location) : null;
-    if (startTime === null || (entry.endTime !== null && endTime === null)) continue;
-    const source = { ...location, span: entry.span };
-    if (!entry.aperture) {
-      const window = expressionWindow(entry.variant, startTime, endTime, duration);
-      if (collapsedWindow(window)) {
-        report(
-          source,
-          'asset.invalid-motion-key',
-          'Expression ranges must span distinct animation timestamps.',
-        );
-        continue;
-      }
-      entries.push(window);
-      paired?.push(window);
-      spans.push({ start: startTime, end: endTime ?? startTime, progressive: false, source });
-      continue;
-    }
-    const expanded = expandAperture(
+  diagnostics: AssetDiagnostic[],
+): ExpandedExpressionEntry | null => {
+  const startTime = readSecond(entry.startTime, location);
+  const endTime = entry.endTime ? readSecond(entry.endTime, location) : null;
+  if (startTime === null || (entry.endTime !== null && endTime === null)) return null;
+  const source = { ...location, span: entry.span };
+  if (entry.aperture)
+    return expandAperture(
       { startTime, endTime, variant: entry.variant },
       entry.aperture,
       source,
       duration,
       readSecond,
-      report,
+      diagnostics,
     );
+  const window = expressionWindow(entry.variant, startTime, endTime, duration);
+  if (collapsedWindow(window)) {
+    pushRigDiagnostic(
+      diagnostics,
+      source,
+      'asset.invalid-motion-key',
+      'Expression ranges must span distinct animation timestamps.',
+    );
+    return null;
+  }
+  const single = [window];
+  return {
+    first: single,
+    second: single,
+    span: { start: startTime, end: endTime ?? startTime, progressive: false, source },
+  };
+};
+
+export const lowerExpressionSchedule = (
+  exp: TypedMotionExpression,
+  duration: number,
+  location: ExpressionLocation,
+  readSecond: ReadSecond,
+  diagnostics: AssetDiagnostic[],
+): ExpressionMotionSlotSpec => {
+  const entries: ExpressionMotionEntry[] = [];
+  let paired: ExpressionMotionEntry[] | undefined;
+  const spans: ApertureInterval[] = [];
+  for (const entry of exp.entries) {
+    const expanded = expandExpressionEntry(entry, location, duration, readSecond, diagnostics);
     if (!expanded) continue;
     if (expanded.first !== expanded.second) paired ??= entries.slice();
     entries.push(...expanded.first);
@@ -180,7 +198,8 @@ export const lowerExpressionSchedule = (
   let [lastEnd, lastSweep] = [-Infinity, -Infinity];
   for (const span of spans.sort((a, b) => a.start - b.start || b.end - a.end)) {
     if (span.start + 1e-9 < (span.progressive ? lastEnd : lastSweep)) {
-      report(
+      pushRigDiagnostic(
+        diagnostics,
         span.source,
         'asset.invalid-motion-key',
         'Aperture travel and contact cannot overlap another expression in the same slot.',
@@ -201,13 +220,11 @@ const validateExpressionRefs = (
 ): void => {
   const matched = slots.get(exp.slot) ?? [];
   if (matched.length === 0) {
-    diagnostics.push(
-      expressionDiagnostic(
-        path,
-        exp.span,
-        'asset.invalid-expression-slot',
-        `Expression schedule references unknown slot "${exp.slot}".`,
-      ),
+    pushRigDiagnostic(
+      diagnostics,
+      { path, span: exp.span },
+      'asset.invalid-expression-slot',
+      `Expression schedule references unknown slot "${exp.slot}".`,
     );
     return;
   }
@@ -216,13 +233,11 @@ const validateExpressionRefs = (
       for (const { id: slotId, variants } of matched) {
         if (diagnostics.length >= ASSET_BUDGET.diagnostics) return;
         if (!variants.has(variant))
-          diagnostics.push(
-            expressionDiagnostic(
-              path,
-              entry.span,
-              'asset.invalid-expression-variant',
-              `Expression slot "${slotId}" has no declared variant "${variant}".`,
-            ),
+          pushRigDiagnostic(
+            diagnostics,
+            { path, span: entry.span },
+            'asset.invalid-expression-variant',
+            `Expression slot "${slotId}" has no declared variant "${variant}".`,
           );
       }
 };
@@ -256,18 +271,16 @@ export const planMotionExpressions = (
       animations[id]!.durationSeconds,
       id,
     );
-    if (!plan.ok)
-      return {
-        ok: false as const,
-        diagnostics: [
-          expressionDiagnostic(
-            plan.spec.path,
-            plan.spec.span,
-            'asset.instantiation-limit',
-            'Asset instantiation exceeds the motionKeys budget for expression scale channels.',
-          ),
-        ],
-      };
+    if (!plan.ok) {
+      const diagnostics: AssetDiagnostic[] = [];
+      pushRigDiagnostic(
+        diagnostics,
+        { path: plan.spec.path, span: plan.spec.span },
+        'asset.instantiation-limit',
+        'Asset instantiation exceeds the motionKeys budget for expression scale channels.',
+      );
+      return { ok: false as const, diagnostics };
+    }
     remaining = plan.remaining;
     plans.set(id, plan.emit);
   }

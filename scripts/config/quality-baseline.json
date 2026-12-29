@@ -94,15 +94,6 @@
     "packages/engine-core/src/compiler/program/asset/hir.ts::buildAssetHir": {
       "cognitive": 34
     },
-    "packages/engine-core/src/compiler/program/asset/hir/motion.ts::buildMotionExpressions": {
-      "cognitive": 26
-    },
-    "packages/engine-core/src/compiler/program/asset/hir/motion.ts::buildSingleCombatOp": {
-      "cognitive": 33
-    },
-    "packages/engine-core/src/compiler/program/asset/hir/motion.ts::buildWaves": {
-      "cognitive": 29
-    },
     "packages/engine-core/src/compiler/program/asset/hir/rig.ts::buildAssemblyUse": {
       "cognitive": 30
     },
@@ -132,18 +123,6 @@
     },
     "packages/engine-core/src/compiler/program/asset/instantiate.ts::placeConnections": {
       "cognitive": 29
-    },
-    "packages/engine-core/src/compiler/program/asset/rig.ts::buildRigSpec": {
-      "cognitive": 26
-    },
-    "packages/engine-core/src/compiler/program/asset/rig.ts::lowerSingleMotion": {
-      "cognitive": 30
-    },
-    "packages/engine-core/src/compiler/program/asset/rig.ts::lowerStaticChannel": {
-      "cognitive": 26
-    },
-    "packages/engine-core/src/compiler/program/asset/rigExpression.ts::lowerExpressionSchedule": {
-      "cognitive": 26
     },
     "packages/engine-core/src/compiler/program/asset/value.ts::expectedChildren": {
       "cognitive": 35
