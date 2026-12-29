@@ -97,7 +97,7 @@ const ATELIER = `ashfox 1 module atelier {
   export design stacked : arrangement { anchor = { query = { all = [rack]; }; };
     items = [{query = { all = [rack]; }; at = above; facing = outward;}]; }
   export design lattice : interior_profile { layer = floor_pattern; parts = [{u = (1, 15); y = (0, 1); v = (1, 15); tile = primary;}]; }
-  export design sliding_shoji : interior_profile { layer = partition; parts = [{u_at = (0, 1); y_at = (0, 1); v = (0, 2); tile = timber;}, {role = door; u_at = (0, 1); y_at = (0, 1); v = (2, 4); tile = primary;}]; }
+  export design sliding_shoji : interior_profile { layer = partition; parts = [{u_at = (0, 1); y_at = (0, 1); v = (0, 2); tile = timber;}, {role = door; u_at = (0, 1); y_at = (0, 0.5); v = (2, 4); tile = primary;}, {role = door; u_at = (0, 1); y_at = (0.5, 1); v = (2, 4); tile = metal;}]; }
   export design ledge : interior_profile { layer = wainscot; parts = [{u = (0, 16); y = (0, 2); v = (0, 6); tile = primary;}]; }
   export design noren : interior_profile { layer = drapery; form = slits; }
   export design tapestry : interior_profile { layer = drapery; form = panel; }
@@ -127,18 +127,18 @@ const stoveStd = new Map(loadStdLibsCached()).set(
   loadStdLibsCached().get(RACK)!.replace('contact = wood; }', 'contact = wood; exhaust = true; }'),
 );
 
-const compileFiles = (source: string, studio?: string) => {
+const compileFiles = (source: string, studio?: string, atelier = ATELIER) => {
   const files = [
     { path: 'assets/structures/target_room.ashfox', source },
-    { path: 'assets/structures/atelier.ashfox', source: ATELIER },
+    { path: 'assets/structures/atelier.ashfox', source: atelier },
   ];
   if (studio) files.push({ path: 'assets/structures/studio.ashfox', source: studio });
   const names = studio ? ['atelier', 'studio'] : ['atelier'];
   return compileDirectoryWorkspace(userWorkspace(names), files, stoveStd);
 };
 
-const compileUser = (source: string, studio?: string) => {
-  const result = compileFiles(source, studio);
+const compileUser = (source: string, studio?: string, atelier = ATELIER) => {
+  const result = compileFiles(source, studio, atelier);
   assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.diagnostics));
   const product = result.products.find((p) => p.kind === 'structure');
   assert.ok(product?.kind === 'structure');
@@ -445,24 +445,60 @@ const testInteriorTargetValidation = (): void => {
     const item = `partition screen { style = atelier.sliding_shoji; at = 5; ${options} }`;
     const product = compileUser(interiorSource(item));
     const leaves = product.grid.interiors![0]!.ir.boxes.filter((b) => b.panel);
-    assert.equal(leaves.length, travel / 16);
+    assert.equal(leaves.length, 2 * (travel / 16));
     const { panels } = structureArchetype(product, {});
     const i = axis === 'x' ? 0 : 2;
-    for (const leaf of leaves) {
-      const { cell } = leaf.panel!;
-      assert.equal(leaf.from_16[i] - cell[i] * 16, offset, item);
-      const anchor = product.hooks!.anchors.find((a) => a.placement === 'cell:' + cell.join(':'))!;
+    for (let index = 0; index < leaves.length; index += 2) {
+      const { cell } = leaves[index]!.panel!;
+      const boxes = leaves.filter((b) => b.panel!.cell[i] === cell[i]);
+      for (const box of boxes) assert.equal(box.from_16[i] - cell[i] * 16, offset, item);
+      assert.deepEqual(
+        boxes.flatMap((b) => [b.from_16[1], b.to_16[1]]),
+        [16, 48, 48, 80],
+      );
+      const tiles = boxes.map((b) => b.tile_id);
+      assert.deepEqual(tiles, ['oak_planks', 'iron_flue']);
+      const anchors = product.hooks!.anchors.filter(
+        (a) => a.placement === 'cell:' + cell.join(':'),
+      );
+      assert.equal(anchors.length, 1);
+      const anchor = anchors[0]!;
       assert.deepEqual(anchor.capability, {
         kind: 'slide',
         target: 'panel',
         travelBlocks: travel / 16,
       });
-      const { source, state, rotation } = panels.cells.find((c) =>
+      const placements = panels.cells.filter((c) =>
         c.position.every((v, k) => v === anchor.position[k]),
-      )!;
+      );
+      assert.equal(placements.length, 1);
+      const { source, state, rotation } = placements[0]!;
       assert.equal(rotation, i === 0 ? 0 : 270);
       assert.equal(state, offset === 0 ? 0 : offset === travel ? 1 : 2);
-      const doc = parseGlbJson<GltfDocument>(panels.definitions.get(source)!().bytes);
+      const { bytes, colliders } = panels.definitions.get(source)!();
+      const doc = parseGlbJson<GltfDocument>(bytes);
+      const parts = doc.meshes![0]!.primitives;
+      assert.deepEqual(
+        parts.map((p) => doc.materials![p.material!]!.name),
+        tiles,
+      );
+      const spans = parts.map((p) => doc.accessors![p.attributes.POSITION]!);
+      assert.deepEqual(
+        spans.flatMap((a) => [a.min![1], a.max![1]]),
+        [-32767, 0, 0, 32767],
+      );
+      const solids = colliders.colliders;
+      assert.ok(solids.every((b) => b.shape === 'box' && b.bone === 'panel'));
+      assert.deepEqual(
+        solids.flatMap((b) => (b.shape === 'box' ? [b.min[1], b.max[1]] : [])),
+        [0, 2, 2, 4],
+      );
+      assert.deepEqual([colliders.aabb.min[1], colliders.aabb.max[1]], [0, 4]);
+      if (travel === 16) {
+        const variant = ATELIER.replace('tile = metal;', 'tile = timber;');
+        const changed = compileUser(interiorSource(item), undefined, variant);
+        assert.ok(!structureArchetype(changed, {}).panels.definitions.has(source));
+      }
       const { poses, transitions } = doc.extras!.ashfox!.states!;
       assert.equal(poses.find((p) => p.code === state)!.values[0], offset);
       assert.equal(poses[1]!.values[0], travel);

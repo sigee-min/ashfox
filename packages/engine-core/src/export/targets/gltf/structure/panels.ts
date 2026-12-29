@@ -32,7 +32,7 @@ import type {
 } from '../../../../compiler/structure/contract';
 import { add3, sub3, scale3 } from '../../../../math/vec3';
 import type { Vec3 } from '../../../../model/identity';
-import type { ModelColliderSet } from '../../../../model/collider';
+import { partBounds, type ModelColliderSet } from '../../../../model/collider';
 import type { CompiledModel } from '../../../../model/compiled';
 import { stateKey } from '../../../../project/structure/block';
 import { sha256Digest } from '../../../../provenance/digest';
@@ -47,7 +47,7 @@ type States = NonNullable<CompiledModel['states']>;
 type PanelBox = Omit<LocalBoxSpec, 'layer'> & { layer: BatchLayer };
 type Shape = Pick<StructurePanel, 'pivot' | 'motion' | 'travel'> & {
   boxes: readonly PanelBox[];
-  proxy: Pick<LocalBoxSpec, 'from' | 'to'>;
+  proxies: readonly Pick<LocalBoxSpec, 'from' | 'to'>[];
   held?: number;
 };
 function poses({ motion, travel, held }: Shape): States {
@@ -105,7 +105,7 @@ const center: Vec3 = [8, 0, 8];
 const metres = (point: Vec3, origin: Vec3) => scale3(sub3(point, origin), 1 / 16);
 export type PanelModel = { bytes: Uint8Array; colliders: ModelColliderSet };
 function encodePanel(product: RegionalStructure, id: string, shape: Shape): PanelModel {
-  const { pivot, boxes, proxy } = shape;
+  const { pivot, boxes, proxies } = shape;
   const batches = new BatchStore(),
     uv: number[] = [],
     white = Array(12).fill(1);
@@ -146,10 +146,13 @@ function encodePanel(product: RegionalStructure, id: string, shape: Shape): Pane
   });
   const colliders: ModelColliderSet = {
     profile: 'block',
-    aabb: { min: metres(proxy.from, center), max: metres(proxy.to, center) },
-    colliders: [
-      { shape: 'box', bone: joint, min: metres(proxy.from, pivot), max: metres(proxy.to, pivot) },
-    ],
+    aabb: partBounds(proxies.flatMap(({ from, to }) => [metres(from, center), metres(to, center)])),
+    colliders: proxies.map(({ from, to }) => ({
+      shape: 'box',
+      bone: joint,
+      min: metres(from, pivot),
+      max: metres(to, pivot),
+    })),
   };
   const bytes = finalizeGlbSync(
     writer.assembleDocument({
@@ -215,7 +218,7 @@ function doorPanel(
   const proxy: LocalBoxSpec = lid
     ? boxes[0]!
     : { from: [0, 0, DOOR_LEAF_CENTER - 1.5], to: [16, 16, DOOR_LEAF_CENTER + 1.5] };
-  return { id, shape: { boxes, proxy, motion, pivot, travel } };
+  return { id, shape: { boxes, proxies: [proxy], motion, pivot, travel } };
 }
 
 export function panelBlocks(product: RegionalStructure) {
@@ -236,20 +239,25 @@ export function panelBlocks(product: RegionalStructure) {
   return { definitions, cells };
 }
 
-function partitionPanel(b: Exclude<StructurePanel['source'], number>, panel: StructurePanel) {
-  const { profile, axis, offset, state } = b.panel!;
-  const { cell, motion, pivot, travel } = panel;
-  const local = ([x, y, z]: Vec3): Vec3 =>
-    axis === 'x' ? [x - offset, y, z] : [z - offset, y, 16 - x];
-  const a = local(sub3(b.from_16, scale3(cell, 16))),
-    c = local(sub3(b.to_16, scale3(cell, 16)));
-  const box: PanelBox = {
-    from: [a[0], a[1], Math.min(a[2], c[2])],
-    to: [c[0], c[1], Math.max(a[2], c[2])],
-    tileOverride: b.tile_id,
-    layer: b.layer,
+function partitionPanel(source: Exclude<StructurePanel['source'], number>, panel: StructurePanel) {
+  const { profile, axis, offset } = source;
+  const { cell, motion, pivot, travel, state } = panel;
+  const origin = scale3(cell, 16);
+  const local = (point: Vec3): Vec3 => {
+    const [x, y, z] = sub3(point, origin);
+    return axis === 'x' ? [x - offset, y, z] : [z - offset, y, 16 - x];
   };
+  const boxes = source.boxes.map((b): PanelBox => {
+    const a = local(b.from_16),
+      c = local(b.to_16);
+    return {
+      from: [a[0], a[1], Math.min(a[2], c[2])],
+      to: [c[0], c[1], Math.max(a[2], c[2])],
+      tileOverride: b.tile_id,
+      layer: b.layer,
+    };
+  });
   const held = state === 2 ? offset : undefined;
-  const id = 'panel.' + sha256Digest(JSON.stringify([profile, box, travel, held])).slice(-64);
-  return { id, shape: { boxes: [box], proxy: box, motion, pivot, travel, held } };
+  const id = 'panel.' + sha256Digest(JSON.stringify([profile, boxes, travel, held])).slice(-64);
+  return { id, shape: { boxes, proxies: boxes, motion, pivot, travel, held } };
 }

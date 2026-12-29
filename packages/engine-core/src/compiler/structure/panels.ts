@@ -1,6 +1,11 @@
 import type { Vec3 } from '../../model/identity';
 import { cellIndices, readCell } from './bricks';
-import type { StructureGrid, StructureOpeningMeta, StructurePanel } from './contract';
+import type {
+  StructureGrid,
+  StructureOpeningMeta,
+  StructurePanel,
+  SubVoxelBoxIR,
+} from './contract';
 import { cacheBlockState } from './mesh/atlasTiles';
 import { DOOR_LEAF_CENTER, trapdoorPivot } from './mesh/subvoxel';
 import { northForwardInstanceYaw } from './spatial';
@@ -67,22 +72,27 @@ export function compilePanels(grid: StructureGrid, catalog: StructureCatalog) {
     const panel = cellPanel(grid, i, byCell, sliding);
     if (panel) panels.push(panel);
   }
+  const leaves = new Map<NonNullable<SubVoxelBoxIR['panel']>, SubVoxelBoxIR[]>();
   for (const room of grid.interiors ?? [])
     for (const box of room.ir.boxes) {
       if (!box.panel) continue;
-      const { cell, axis, state, travel } = box.panel;
-      const facing = axis === 'x' ? 'north' : 'east';
-      panels.push({
-        placement: 'cell:' + cell.join(':'),
-        source: box,
-        cell,
-        facing,
-        rotation: northForwardInstanceYaw(facing),
-        state,
-        motion: 'slide_x',
-        pivot: [8, 0, 8],
-        travel,
-      });
+      const boxes = leaves.get(box.panel);
+      if (boxes) boxes.push(box);
+      else leaves.set(box.panel, [box]);
     }
+  for (const [{ cell, axis, state, travel, profile, offset }, boxes] of leaves) {
+    const facing = axis === 'x' ? 'north' : 'east';
+    panels.push({
+      placement: 'cell:' + cell.join(':'),
+      source: { boxes, profile, axis, offset },
+      cell,
+      facing,
+      rotation: northForwardInstanceYaw(facing),
+      state,
+      motion: 'slide_x',
+      pivot: [8, 0, 8],
+      travel,
+    });
+  }
   return panels;
 }
