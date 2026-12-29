@@ -77,7 +77,7 @@
       "cognitive": 28
     },
     "packages/engine-core/src/compiler/directory/structure.ts::collectStructureGraph": {
-      "cognitive": 34
+      "cognitive": 31
     },
     "packages/engine-core/src/compiler/directory/vfx.ts::applyVfxUse": {
       "cognitive": 28

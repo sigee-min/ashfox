@@ -11,7 +11,11 @@ import { joinPackagePath } from '../../project/directory/closure';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { readDirectoryWorkspace } from '../../project/directory/read';
 import { parseAssetSource } from '../../project/program/asset/parse';
-import { SourceFailureError, sourceLocation } from '../../project/source/failure';
+import {
+  parseFailureError,
+  SourceFailureError,
+  sourceLocation,
+} from '../../project/source/failure';
 import { readWorldPack, type WorldIntentDiagnostic } from '../../project/world/intent';
 import { resolveSettings, type AshfoxSettingsOverride } from '../../settings';
 import type { StructureAuditEvaluator } from '../structure/contract';
@@ -84,15 +88,18 @@ const compilerOf = (
     const item = modelFiles.get(path);
     if (!item) return undefined;
     const text = filesByPath.get(path)!.source;
-    const entryName = readUnit(cache.assetUnits, parseAssetSource, text, path).unit!.id;
+    const parsed = readUnit(cache.assetUnits, parseAssetSource, text, path);
+    if (!parsed.unit || parsed.diagnostics.length > 0)
+      throw parseFailureError(path, parsed.diagnostics);
     return {
-      entry: { packageName: item.packageName, entryName },
+      entry: { packageName: item.packageName, entryName: parsed.unit.id },
       path,
       relativePath: item.relativePath,
     };
   };
   const resources = { cameraFor: createCameraLookup(), cache };
   const loadModel = createPropLoader({ ...config, packages }, filesByPath, moduleOf, resources);
+  const loadImportedModel = (path: string) => loadModel(path)[0];
   const compiled = new Map<string, CompiledObject>();
   /** `key` is a file, or `file#design` for a named design of a structure file. */
   const compile = (key: string): CompiledObject => {
@@ -113,6 +120,7 @@ const compilerOf = (
         path,
         blocks,
         source.signal,
+        loadImportedModel,
       );
       const product = design === undefined ? structure : variants[design]!;
       object = { kind: 'structure', product, modelSources };

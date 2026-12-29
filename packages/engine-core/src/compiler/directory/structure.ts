@@ -49,6 +49,7 @@ import {
 import { qualifyCustomAssetKey, type StructureGrid } from '../structure/contract';
 import { resolveStructureCatalog } from '../structure/tiles';
 import { assetImportResolver, ImportDepth } from './imports';
+import type { ModelCompileProduct } from './models';
 import {
   collectHookModuleClosure,
   countNonEmptySourceLines,
@@ -160,39 +161,43 @@ const compileImportedModel = (
   );
 };
 
-interface StructureGraphOptions {
-  readonly rootUnit?: StructureSourceUnit;
-  readonly cache?: Partial<
-    Pick<StructureCache, 'structureUnits' | 'topKinds' | 'assetUnits' | 'customModels'>
-  >;
-  readonly customModelPaths?: Set<string>;
-  readonly visitedPaths?: Set<string>;
-  readonly onMissing?: (owner: string, imp: SourceImport) => never;
-}
+const furnitureModelFromProduct = (product: ModelCompileProduct): CachedCustomModel => {
+  const { furniture, collisionBoxes } = measureFurniture(product.model);
+  const sockets = product.assetProfile.sockets.filter(
+    (s) => s.schema !== 'rig.anchor' && s.schema !== 'rig.socket',
+  );
+  return Object.freeze({
+    model: product.model,
+    profile: deepFreeze({ ...product.assetProfile, sockets, furniture, collisionBoxes }),
+    closurePaths: Object.freeze([product.sourcePath]),
+  });
+};
 
 const collectStructureGraph = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
   packages: DirectoryWorkspace['packages'],
-  options: StructureGraphOptions = {},
+  cache?: Partial<
+    Pick<StructureCache, 'structureUnits' | 'topKinds' | 'assetUnits' | 'customModels'>
+  >,
+  loadModel?: (path: string) => ModelCompileProduct | undefined,
 ) => {
   const units = new Map<string, StructureSourceUnit>();
   const customModels: Record<string, CompiledModel> = {};
   const profiles = new Map<string, CachedCustomModel['profile']>();
   const modelSources: Record<string, string> = {};
-  const modelCache = options.cache?.customModels ?? new Map<string, CachedCustomModel>();
-  const customModelPaths = options.customModelPaths ?? new Set<string>();
+  const modelCache = cache?.customModels ?? new Map<string, CachedCustomModel>();
+  const customModelPaths = new Set<string>();
   const depth = new ImportDepth(
     (path) => new Error(`Structure import cycle: ${path}`),
     (_path, limit) => new Error(`Structure import depth exceeds ${limit}`),
   );
   const visitUnit = (filePath: string, unit: StructureSourceUnit): void => {
     depth.visit(filePath, () => {
-      if (!options.rootUnit && filePath !== entryPath && unit.kind !== 'module') {
+      if (filePath !== entryPath && unit.kind !== 'module') {
         throw new Error(`Structure import must refer to a module or asset: ${filePath}`);
       }
       units.set(filePath, unit);
-      if (filePath !== entryPath) options.visitedPaths?.add(filePath);
       for (const dep of unit.imports) {
         visitPath(
           resolveCachedImport(packages, filePath, dep.path) ?? importPath(filePath, dep),
@@ -206,7 +211,6 @@ const collectStructureGraph = (
     const source = readSource(filePath);
     if (source === undefined) {
       if (!ownerPath || !imp) throw new Error(`Missing or ignored source: ${filePath}`);
-      if (options.onMissing) options.onMissing(ownerPath, imp);
       throw new StructureInputError({
         code: 'structure.import',
         file: ownerPath,
@@ -216,19 +220,23 @@ const collectStructureGraph = (
         span: imp.pathSpan,
       });
     }
-    if (readTopKind(filePath, source, options.cache?.topKinds) === 'model') {
+    if (readTopKind(filePath, source, cache?.topKinds) === 'model') {
       if (!imp || !ownerPath || filePath === entryPath) {
         throw new Error(`Unexpected model entry: ${filePath}`);
       }
       const key = qualifyCustomAssetKey(ownerPath, imp.alias);
-      const { model, profile } = compileImportedModel(
-        filePath,
-        packages,
-        readSource,
-        modelCache,
-        customModelPaths,
-        options.cache?.assetUnits,
-      );
+      const shared = loadModel?.(filePath);
+      const { model, profile, closurePaths } = shared
+        ? furnitureModelFromProduct(shared)
+        : compileImportedModel(
+            filePath,
+            packages,
+            readSource,
+            modelCache,
+            customModelPaths,
+            cache?.assetUnits,
+          );
+      for (const p of closurePaths) customModelPaths.add(p);
       customModels[key] = model;
       profiles.set(key, profile);
       modelSources[key] = filePath;
@@ -237,7 +245,7 @@ const collectStructureGraph = (
     const unit =
       units.get(filePath) ??
       readUnit(
-        options.cache?.structureUnits,
+        cache?.structureUnits,
         (src, path) => {
           const parsed = parseStructureSource(src, path);
           return path === optionalDefault(packages, 'structure_surfaces', entryPath)
@@ -249,8 +257,7 @@ const collectStructureGraph = (
       );
     visitUnit(filePath, unit);
   };
-  if (options.rootUnit) visitUnit(entryPath, options.rootUnit);
-  else visitPath(entryPath);
+  visitPath(entryPath);
   return { units, customModels, profiles, customModelPaths, modelSources };
 };
 
@@ -263,12 +270,14 @@ export const compileDirectoryStructure = (
   profileId = entryPath,
   blockSettings: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
   signal?: AbortSignal,
+  loadModel?: (path: string) => ModelCompileProduct | undefined,
 ) => {
   const { units, customModels, profiles, customModelPaths, modelSources } = collectStructureGraph(
     entryPath,
     (path) => filesByPath.get(path)?.source,
     packages,
-    { cache },
+    cache,
+    loadModel,
   );
   const rootUnit = units.get(entryPath)!;
   if (rootUnit.imports.length === 0 && rootUnit.prefabs.length >= 3) {

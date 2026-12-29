@@ -125,7 +125,20 @@ export const structureOf = (path: string) => {
   let cached = structures.get(path);
   if (!cached) {
     const { product, modelSources } = compiled(path);
-    cached = delivery.structureArchetype(product, modelSources);
+    const raw = delivery.structureArchetype(product, modelSources);
+    const encoded = new Map<string, ReturnType<(typeof raw.fragments)[number]['encode']>>();
+    const encode =
+      (part: (typeof raw.fragments)[number]): typeof part.encode =>
+      (layers, editable) => {
+        const key = `${part.id}:${Number(editable)}:${layers.join()}`;
+        let hit = encoded.get(key);
+        if (!hit) encoded.set(key, (hit = part.encode(layers, editable)));
+        return hit;
+      };
+    cached = {
+      ...raw,
+      fragments: raw.fragments.map((part) => ({ ...part, encode: encode(part) })),
+    };
     structures.set(path, cached);
   }
   return cached;
@@ -407,7 +420,12 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
  * costs. A check that does not ask that builds this world.
  */
 export const NEAR = WORLD.replace('projection_scale = 107', 'projection_scale = 1');
-const propCache = regionalCache(createDiskCache('.', 'memory', { noCache: true }));
+export const COMPACT_KIT = KIT.replace(/landform bay [^}]+}/, '');
+export const COMPACT = NEAR.replaceAll('192m', '96m')
+  .replace('48m, 30m, 60m', '16m, 30m, 16m')
+  .replace('count = 4', 'count = 1')
+  .replace('projection_scale = 1', 'projection_scale = 0.25');
+export const propCache = regionalCache(createDiskCache('.', 'memory', { noCache: true }));
 const cachedPropModels = new Map<string, Promise<delivery.RegionalModel>>();
 const loadPropModel = (file: string, object: Parameters<typeof regionalModel>[1]) => {
   let model = cachedPropModels.get(file);
