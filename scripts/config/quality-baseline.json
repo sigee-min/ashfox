@@ -32,7 +32,7 @@
       "cognitive": 31
     },
     "packages/asset-build/src/packs/game/worldRewrite.ts::remapPropUvs": {
-      "cognitive": 31
+      "cognitive": 29
     },
     "packages/audio-core/src/fx.ts::createVoiceFxRack": {
       "cognitive": 29

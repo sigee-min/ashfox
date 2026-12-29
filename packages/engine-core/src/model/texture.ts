@@ -143,6 +143,7 @@ export interface TextureAsset {
     readonly roughness: number;
   };
   readonly surfaceTiles?: readonly SurfaceTile[];
+  readonly materialEffects?: import('../../../library/sdk/spec/materialEffects').MaterialPreset;
   readonly surfaceRoles?: readonly TextureSurfaceRole[];
   readonly defaultSurfaceRole?: string;
   id: AssetId;

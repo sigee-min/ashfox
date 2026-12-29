@@ -119,3 +119,48 @@ flat 차트는 `mask { … }`로 픽셀을 선택합니다. 계약이 `binary`�
 | `protect` | 기본 `true` (스탬프 셀 보호), `false` (tone/grain 변조 허용), 또는 음이 아닌 `texel` 여백          |
 
 배치는 스탬프를 확대하지 않습니다. 전체 스탬프·보호 사각형이 면 안에 있어야 합니다. 반 texel에 걸친 중앙 배치는 반올림하지 않고 실패합니다. flip은 내용만 바꾸며 이후 명시적 스탬프는 보호 픽셀에도 덧칠할 수 있습니다.
+
+## 표면 효과
+
+재사용할 표면의 재질 블록에 효과를 선언합니다. 아래 순서대로 단위 없는 수를 씁니다. 색은 선형 sRGB입니다. sRGB 성분 c가 0.04045 이하면 c / 12.92, 그보다 크면 ((c + 0.055) / 1.055)의 2.4제곱으로 변환합니다.
+
+첫 튜플은 기본값입니다. 트랙은 절대 시간(초)과 제어값을 담은 튜플을 이어 씁니다. 시간은 0 이상이며 엄격히 증가해야 합니다. 첫 키 전에는 기본값, 마지막 키 이후에는 마지막 값을 유지합니다. 키 사이에서 마스크는 계단식으로, 나머지는 선형으로 보간합니다. 분해 임계값 1은 모든 텍셀을 숨깁니다. 발광은 위상 0에서 가장 밝습니다. 스크롤은 선택된 면 안에서 반복됩니다. 발광 전용 표면에는 효과를 지정할 수 없습니다.
+
+```text
+material opaque {
+  hit_flash = ((1, 0.4, 0, 0), (0, 1, 0.4, 0, 1), (0.3, 1, 0.4, 0, 0));
+  uv_scroll = (0.25, 0);
+}
+```
+
+<!-- ashfox:effects:start -->
+
+| 슬롯 | 값 | 범위 | 중립값 | 단위 |
+| --- | --- | --- | --- | --- |
+| `dissolve` | `threshold` | 0–1 | 0 | ratio |
+| `dissolve` | `edge_width` | 0–1 | 0 | ratio |
+| `dissolve` | `red` | 0–1 | 0 | linear |
+| `dissolve` | `green` | 0–1 | 0 | linear |
+| `dissolve` | `blue` | 0–1 | 0 | linear |
+| `dissolve` | `mask` | 0–2 | 0 | 0 noise, 1 alpha, 2 linear luminance |
+| `hit_flash` | `red` | 0–1 | 0 | linear |
+| `hit_flash` | `green` | 0–1 | 0 | linear |
+| `hit_flash` | `blue` | 0–1 | 0 | linear |
+| `hit_flash` | `mix` | 0–1 | 0 | ratio |
+| `outline` | `width` | 0–16 | 0 | screen px |
+| `outline` | `red` | 0–1 | 0 | linear |
+| `outline` | `green` | 0–1 | 0 | linear |
+| `outline` | `blue` | 0–1 | 0 | linear |
+| `fresnel` | `exponent` | 0–64 | 0 | power (0 off) |
+| `fresnel` | `red` | 0–1 | 0 | linear |
+| `fresnel` | `green` | 0–1 | 0 | linear |
+| `fresnel` | `blue` | 0–1 | 0 | linear |
+| `uv_scroll` | `u` | -64–64 | 0 | tiles/s |
+| `uv_scroll` | `v` | -64–64 | 0 | tiles/s |
+| `emissive_pulse` | `intensity` | 0–64 | 0 | linear gain |
+| `emissive_pulse` | `frequency` | 0–64 | 0 | Hz |
+| `emissive_pulse` | `phase` | 0–1 | 0 | cycles |
+
+<!-- ashfox:effects:end -->
+
+Three.js에서는 복제한 모델에 `bindAshfoxMaterialEffects(root)`를 호출하고 `surfaces`에서 이름을 골라 `set(surface, slot, controls)`로 제어합니다. Bevy에서는 `MaterialEffectsPlugin`을 추가하고 재질 부가 정보를 `MaterialEffects::read`로 읽어 메시 엔티티에 삽입한 뒤 `set(MaterialControl::...)`로 제어합니다. `seek(seconds)`로 시간을 지정하고 `reset()`으로 초기화합니다. Three.js의 `dispose()` 또는 Bevy 컴포넌트 제거로 바인딩을 해제합니다.

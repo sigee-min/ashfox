@@ -1,3 +1,4 @@
+import type { MaterialRect } from '../../../../../../library/sdk/spec/materialEffects';
 import { DEFAULT_MATERIAL_ROUGHNESS } from '../../../../model/materialPolicy';
 import { decodePngBytesRgba } from '../../../../audit/raster/pngDecode';
 import type { AssetId, ProjectDocument, TextureAsset } from '../../../../model';
@@ -13,6 +14,8 @@ import type { ResolvedBlob } from '../../../contract';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import {
+  insetChartUvs,
+  uvInsetTexelsFor,
   assembleAtlasPage,
   ensureGltfSampler,
   packShelfGroups,
@@ -22,6 +25,7 @@ import {
 import { createGltfMaterial } from './material';
 
 export interface NodeTextureUsage {
+  readonly effectRects: ReadonlyMap<string, ReadonlyMap<string, MaterialRect>>;
   readonly planeTextureIds: ReadonlySet<string>;
   readonly nonPlaneTextureIds: ReadonlySet<string>;
   readonly tiledTextureIds: ReadonlySet<string>;
@@ -42,9 +46,36 @@ const faceUvOutOfRange = (
   );
 };
 
+function recordEffectFace(
+  effectRects: Map<string, Map<string, MaterialRect>>,
+  texture: TextureAsset,
+  uv: readonly [number, number, number, number] | undefined,
+) {
+  if (!uv || faceUvOutOfRange(uv, texture))
+    throw new Error('Material effects require bounded face UVs');
+  const [a, b, c, d] = uv;
+  const raw = [
+    Math.min(a, c) / texture.width,
+    Math.min(b, d) / texture.height,
+    Math.max(a, c) / texture.width,
+    Math.max(b, d) / texture.height,
+  ];
+  const [x, y, u, v] = insetChartUvs(
+    raw,
+    texture.width,
+    texture.height,
+    uvInsetTexelsFor(texture.sampling),
+  )!.map((value) => Math.round(value * 65535) / 65535);
+  if (!(u > x && v > y)) throw new Error('Material effects require a nonempty face');
+  const rects = effectRects.get(texture.id) ?? new Map<string, MaterialRect>();
+  rects.set(raw.join(','), [x, y, u - x, v - y]);
+  effectRects.set(texture.id, rects);
+}
+
 /** Collect visible plane vs non-plane texture usage and out-of-bounds tiled textures. */
 export const collectNodeTextureUsage = (document: ProjectDocument): NodeTextureUsage => {
   const visible = effectivelyVisibleSceneNodeIds(document);
+  const effectRects = new Map<string, Map<string, MaterialRect>>();
   const planeTextureIds = new Set<string>();
   const nonPlaneTextureIds = new Set<string>();
   const tiledTextureIds = new Set<string>();
@@ -54,12 +85,16 @@ export const collectNodeTextureUsage = (document: ProjectDocument): NodeTextureU
     for (const face of Object.values(node.faces)) {
       if (!face.enabled || face.textureId === null) continue;
       target.add(face.textureId);
-      if (faceUvOutOfRange(face.uv, document.textures[face.textureId])) {
+      const texture = document.textures[face.textureId];
+      if (texture?.materialEffects) {
+        recordEffectFace(effectRects, texture, face.uv);
+      }
+      if (faceUvOutOfRange(face.uv, texture)) {
         tiledTextureIds.add(face.textureId);
       }
     }
   }
-  return { planeTextureIds, nonPlaneTextureIds, tiledTextureIds };
+  return { effectRects, planeTextureIds, nonPlaneTextureIds, tiledTextureIds };
 };
 
 interface ResolvedTexRgba {
@@ -162,6 +197,7 @@ const collectBuckets = (
   const buckets = new Map<string, ResolvedTexRgba[]>();
   for (const tex of textures) {
     if (
+      tex.materialEffects ||
       usage.tiledTextureIds.has(tex.id) ||
       tex.width + ATLAS_PAD_PX * 2 > 4096 ||
       tex.height + ATLAS_PAD_PX * 2 > 4096

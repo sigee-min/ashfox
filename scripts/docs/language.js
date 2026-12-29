@@ -41,6 +41,7 @@ const updateTables = (source, language, header) => {
 };
 
 const syncTables = (language, write) => {
+  require('./materialEffects')(write);
   for (const [file, header] of targets) {
     const target = path.resolve(__dirname, '../..', file);
     const source = fs.readFileSync(target, 'utf8');

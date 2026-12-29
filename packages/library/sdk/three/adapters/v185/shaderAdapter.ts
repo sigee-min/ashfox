@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+export { bindAshfoxMaterialEffects } from './materialEffects';
 import { FOLIAGE_MAX_LOD } from '../../../spec/foliage';
 import type { AmbientTuningSpec } from '../../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../spec/look';

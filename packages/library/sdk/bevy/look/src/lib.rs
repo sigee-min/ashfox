@@ -19,6 +19,8 @@ pub mod art_direction;
 pub mod atmosphere;
 mod bloom;
 #[cfg(feature = "render")]
+pub mod effects;
+#[cfg(feature = "render")]
 pub mod glass_material;
 #[cfg(feature = "render")]
 pub mod impact_lights;

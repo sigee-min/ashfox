@@ -227,6 +227,7 @@ export const compileGltfTextures = (
   );
   for (const texture of textures) {
     if (packed.packedTextureIds.has(texture.id)) continue;
+    const first = acc.materials.length;
     compileSingleGltfTexture(
       document,
       texture,
@@ -237,6 +238,13 @@ export const compileGltfTextures = (
       materialByTextureId,
       singleSidedMaterialByTextureId,
     );
+    if (texture.materialEffects) {
+      const rects = [...(usage.effectRects.get(texture.id)?.values() ?? [])];
+      if (!rects.length) throw new Error('Missing material effect face binding');
+      const binding = { surface: texture.id, slots: texture.materialEffects, rects };
+      for (const material of acc.materials.slice(first))
+        material.extras = { ...material.extras, ashfoxMaterialEffects: binding };
+    }
   }
   return {
     ...acc,

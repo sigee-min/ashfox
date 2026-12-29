@@ -12,7 +12,7 @@ import {
   type GlbTextureInfo,
   type GlbTextureTransform,
 } from './glbCodec';
-import { rewriteUvAccessorViews, type UvOutput } from './glbUv';
+import { packUv, rewriteUvAccessorViews, type UvOutput } from './glbUv';
 import type { PackedRect } from './raster';
 
 export interface BuiltWorldAtlas {
@@ -157,13 +157,10 @@ const remapPropUvs = (
     outputs.set(
       idx,
       Array.from(groups.values(), ({ plan, primitives, attribute }) => {
-        const { atlas, transform } = plan;
-        const slot = atlas.slotByKey.get(plan.slotKey)!;
-        const [sx, sy] = transform?.scale ?? [1, 1];
-        const [ox, oy] = transform?.offset ?? [0, 0];
+        const { u, v } = atlasMapping(plan);
         return {
-          u: (u) => (slot.x + clamp01(u * sx + ox) * slot.width) / atlas.width,
-          v: (v) => (slot.y + clamp01(v * sy + oy) * slot.height) / atlas.height,
+          u,
+          v,
           bind: (outIdx) => {
             for (const prim of primitives) prim.attributes[attribute] = outIdx;
           },
@@ -370,19 +367,43 @@ const texSlotInfo = (
     ? undefined
     : { index, ...(extra !== undefined && extraKey ? { [extraKey]: extra } : {}) };
 
+function atlasMapping({ atlas, slotKey, transform }: MaterialRewritePlan) {
+  const slot = atlas.slotByKey.get(slotKey)!;
+  const [sx, sy] = transform?.scale ?? [1, 1];
+  const [ox, oy] = transform?.offset ?? [0, 0];
+  const axis = (start: number, span: number, size: number) => ({
+    point: (value: number) => (start + value * span) / size,
+    length: (value: number) => (value * span) / size,
+  });
+  const x = axis(slot.x, slot.width, atlas.width);
+  const y = axis(slot.y, slot.height, atlas.height);
+  return {
+    u: (u: number) => x.point(clamp01(u * sx + ox)),
+    v: (v: number) => y.point(clamp01(v * sy + oy)),
+    // Rectangles are already in texture coordinates after KHR_texture_transform.
+    rect: ([u, v, w, h]: readonly number[], packed: boolean) => {
+      if (!packed) return [x.point(u), y.point(v), x.length(w), y.length(h)];
+      const left = packUv(x.point(u)),
+        top = packUv(y.point(v));
+      return [left, top, packUv(x.point(u + w)) - left, packUv(y.point(v + h)) - top].map(
+        (value) => value / 65535,
+      );
+    },
+  };
+}
+
 function remapAtlasLayers(extras: NonNullable<GlbMaterial['extras']>, plan: MaterialRewritePlan) {
-  const meta = extras.ashfoxTerrainArray as
-    { rects?: readonly (readonly [number, number, number, number])[] } | undefined;
-  if (!meta?.rects) return extras;
-  const { atlas } = plan;
-  const slot = atlas.slotByKey.get(plan.slotKey)!;
-  const rects = meta.rects.map(([x, y, w, h]) => [
-    (slot.x + x * slot.width) / atlas.width,
-    (slot.y + y * slot.height) / atlas.height,
-    (w * slot.width) / atlas.width,
-    (h * slot.height) / atlas.height,
-  ]);
-  return { ...extras, ashfoxTerrainArray: { ...meta, rects } };
+  const out = { ...extras };
+  const { rect } = atlasMapping(plan);
+  for (const key of ['ashfoxTerrainArray', 'ashfoxMaterialEffects']) {
+    const meta = extras[key] as { rects?: readonly (readonly number[])[] } | undefined;
+    if (meta?.rects)
+      out[key] = {
+        ...meta,
+        rects: meta.rects.map((r) => rect(r, key === 'ashfoxMaterialEffects')),
+      };
+  }
+  return out;
 }
 const buildRewrittenMaterial = (
   ensureAtlasTexture: ReturnType<typeof indexAtlasTextures>,

@@ -166,3 +166,48 @@ Placement never scales the stamp. The complete stamp and protection rectangle
 must fit the face. Center placement that falls on half a texel fails rather than
 rounding. A flip changes contents, not placement. Later explicit stamps can still
 overpaint protected pixels.
+
+## Surface effects
+
+A reusable surface can declare effects in its material block. Supply plain numbers in the order shown. Tints use linear sRGB. Decode each sRGB component c as c / 12.92 up to 0.04045 and ((c + 0.055) / 1.055) raised to 2.4 above it.
+
+Use one tuple for defaults. For a track, follow it with tuples of absolute seconds and controls. Times must be nonnegative and strictly increasing. Defaults hold until the first key. Values interpolate linearly between keys, except that masks step. The last key holds. A dissolve threshold of one hides every texel. The pulse peaks at phase zero. Scroll wraps inside the selected face. Emission-only surfaces cannot bind effects.
+
+```text
+material opaque {
+  hit_flash = ((1, 0.4, 0, 0), (0, 1, 0.4, 0, 1), (0.3, 1, 0.4, 0, 0));
+  uv_scroll = (0.25, 0);
+}
+```
+
+<!-- ashfox:effects:start -->
+
+| Slot | Control | Range | Neutral | Unit |
+| --- | --- | --- | --- | --- |
+| `dissolve` | `threshold` | 0–1 | 0 | ratio |
+| `dissolve` | `edge_width` | 0–1 | 0 | ratio |
+| `dissolve` | `red` | 0–1 | 0 | linear |
+| `dissolve` | `green` | 0–1 | 0 | linear |
+| `dissolve` | `blue` | 0–1 | 0 | linear |
+| `dissolve` | `mask` | 0–2 | 0 | 0 noise, 1 alpha, 2 linear luminance |
+| `hit_flash` | `red` | 0–1 | 0 | linear |
+| `hit_flash` | `green` | 0–1 | 0 | linear |
+| `hit_flash` | `blue` | 0–1 | 0 | linear |
+| `hit_flash` | `mix` | 0–1 | 0 | ratio |
+| `outline` | `width` | 0–16 | 0 | screen px |
+| `outline` | `red` | 0–1 | 0 | linear |
+| `outline` | `green` | 0–1 | 0 | linear |
+| `outline` | `blue` | 0–1 | 0 | linear |
+| `fresnel` | `exponent` | 0–64 | 0 | power (0 off) |
+| `fresnel` | `red` | 0–1 | 0 | linear |
+| `fresnel` | `green` | 0–1 | 0 | linear |
+| `fresnel` | `blue` | 0–1 | 0 | linear |
+| `uv_scroll` | `u` | -64–64 | 0 | tiles/s |
+| `uv_scroll` | `v` | -64–64 | 0 | tiles/s |
+| `emissive_pulse` | `intensity` | 0–64 | 0 | linear gain |
+| `emissive_pulse` | `frequency` | 0–64 | 0 | Hz |
+| `emissive_pulse` | `phase` | 0–1 | 0 | cycles |
+
+<!-- ashfox:effects:end -->
+
+In Three.js, call `bindAshfoxMaterialEffects(root)` on the cloned model and use `set(surface, slot, controls)` with a name from `surfaces`. In Bevy, add `MaterialEffectsPlugin` and insert the component returned by `MaterialEffects::read` on the mesh with the material extras. Use `set(MaterialControl::...)` for overrides. Call `seek(seconds)` to sample time and `reset()` to restore the preset. Call `dispose()` in Three.js or remove the Bevy component to release the binding.
