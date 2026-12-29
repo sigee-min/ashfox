@@ -7,14 +7,12 @@ import {
 } from '../../src/compiler/structure/mesh/subvoxel';
 import { describeBlockState } from '../../src/compiler/structure/tiles';
 import { registerTest } from '../support/pending';
-import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
+import { testInteriorLayoutsInGlb } from '../support/interiorglb';
 import { assertShowcaseStructureLods } from '../support/structurelod';
 
-const assertRecessedDoorAndWindowLodContracts = (): void => {
-  const name = showcaseEntryNames('structures')[0]!;
-  const product = sliceShowcaseWorkspaceCached({ structures: [name] }).products.find(
-    (p) => p.kind === 'structure' && p.entry.entryName === name,
-  )!;
+const assertRecessedDoorAndWindowLodContracts = (
+  product: Awaited<ReturnType<typeof assertShowcaseStructureLods>>,
+): void => {
   assert.equal(product.kind, 'structure');
   const doorState = product.structure.grid.states.find((s) => s.descriptor.shape === 'door');
   assert.ok(doorState, 'showcase structure exposes a door state');
@@ -75,7 +73,8 @@ const assertRecessedDoorAndWindowLodContracts = (): void => {
 };
 
 registerTest(
-  assertShowcaseStructureLods(false).then(() => {
-    assertRecessedDoorAndWindowLodContracts();
+  assertShowcaseStructureLods(false).then((product) => {
+    assertRecessedDoorAndWindowLodContracts(product);
+    return testInteriorLayoutsInGlb('nested');
   }),
 );
