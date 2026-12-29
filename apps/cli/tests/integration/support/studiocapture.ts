@@ -104,9 +104,9 @@ export const studioPresets = ['sunlit_voxel', 'golden_hour', 'moonlit_lantern'] 
 export const studioFixture = (
   name: string,
   source: string,
-  preset: (typeof studioPresets)[number],
+  preset?: (typeof studioPresets)[number],
 ) => {
-  const block = `look { preset = ${preset}; }
+  const block = `${preset ? `look { preset = ${preset}; }` : ''}
  preview sample { size = (192, 160); background = transparent; }`;
   return {
     name: name + '.ashfox',
@@ -201,6 +201,12 @@ export async function testStudioLooks(root: string, browser: ChromeRenderer) {
     for (const preset of studioPresets) {
       const frame = await studioFrame(browser, studioFixture(name, source, preset), 'sample');
       if (frames.length === 0) {
+        const plain = studioFixture(name, source);
+        const inspection = await studioFrame(browser, plain, 'sample');
+        // Enclosed captures keep their HDR lighting pass even without an authored look.
+        if (name === 'stone_pad') assert.equal(countLightingDelta(inspection, frame), 0);
+        else checkLighting(inspection, frame, name, 'inspection');
+        assert.deepEqual(await studioFrame(browser, plain, 'sample', preset), frame);
         assert.equal(
           countLightingDelta(frame, frame),
           0,

@@ -397,12 +397,13 @@ const inspectionLight: ResolvedLook = deepFreeze(
 
 export const resolveAssetLook = (...args: Parameters<typeof resolveLook>) => {
   const [spec, file, read] = args;
-  return typeof spec !== 'string' &&
-    spec.preset.kind === 'default' &&
-    spec.preset.id === undefined &&
-    !optionalDefault(read.packages ?? [], 'look', file)
-    ? { look: inspectionLight, paths: [] }
-    : resolveLook(...args);
+  if (typeof spec === 'string' || spec.preset.kind !== 'default' || spec.preset.id !== undefined)
+    return resolveLook(...args);
+  if (!optionalDefault(read.packages ?? [], 'look', file))
+    return { look: inspectionLight, paths: [] };
+  // An implicit provider supplies the light. Only an authored look requests world grading.
+  const { look, paths } = resolveLook(...args);
+  return { look: { ...look, preset: inspectionLight.preset }, paths };
 };
 
 /** Resolves a source LookBlockSpec or bare preset id into a closed ResolvedLook. */
