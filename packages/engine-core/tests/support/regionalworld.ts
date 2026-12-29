@@ -41,11 +41,14 @@ export const WORLD_CORE = `terrain ground { preset = k.coast; size = (192m, 192m
   path main { in = core; rank = local; street = k.lane; surface = k.gravel; }`;
 
 const source = (lanterns: string, block: number): Parameters<typeof openRegionalWorld>[0] => {
-  // A floor below the ground gives the hall a cellar.
+  // Carve the two blocks of headroom above the cellar floor.
   const dug = kilnHallSource()
     .replace('  roof {', lanterns + '  roof {')
     .replace('size = (17b, 24b, 14b);', 'size = (17b, 27b, 14b); origin_y = -3b;')
-    .replace(/\}\s*$/, 'box { from = (4b, -3b, 4b); to = (12b, -3b, 8b); block = base; } }');
+    .replace(
+      /\}\s*$/,
+      'box { from = (4b, -3b, 4b); to = (12b, -3b, 8b); block = base; } carve { from = (4b, -2b, 4b); to = (12b, -1b, 8b); } }',
+    );
   return regionalSource({
     'a/kiln.ashfox': dug.replace('"../module/quay/', '"./'),
     'a/quay.ashfox': quaySource(),
