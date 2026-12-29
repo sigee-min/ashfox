@@ -160,6 +160,28 @@ export const checkBevyRealExport = (): void => {
     );
     assert.match(out, /^Ready for play with [1-9]\d* tiles$/m);
     assert.match(out, /Headless server completed cleanly/);
+    const spatial = path.join(sdkDir, 'spatial/Cargo.toml');
+    const current = path.join(packDir, 'worlds/beacon_cove/current.json');
+    const read = () =>
+      spawnChecked(
+        'cargo',
+        ['run', '--locked', '--manifest-path', spatial, '--example', 'regional', '--', current],
+        wsDir,
+        cargoEnv,
+      );
+    const opened = read();
+    assert.match(opened, /beacon_cove: [1-9]\d+ placements/);
+    assert.match(opened, /Ground at origin: Some/);
+    const root = JSON.parse(fs.readFileSync(current, 'utf8'));
+    const [page, ...rest] = root.pages;
+    for (const [change, error] of [
+      [{ pages: rest }, /Error: Invalid/],
+      [{ pages: [{ ...page, sha256: rest[0].sha256 }, ...rest] }, /Error: Stale/],
+      [{ generation: '0'.repeat(root.generation.length) }, /Error: Unavailable/],
+    ] as const) {
+      fs.writeFileSync(current, JSON.stringify({ ...root, ...change }));
+      assert.throws(read, error);
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

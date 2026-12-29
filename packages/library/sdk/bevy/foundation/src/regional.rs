@@ -4,32 +4,27 @@
 //! and when to load them, never what a tile holds. This module needs no renderer.
 
 pub mod acoustics;
-mod arrays;
-mod index;
 mod movement;
 mod ray;
 mod select;
 pub mod spatial;
-
-pub use arrays::{
-    RegionalArrays, RegionalGlow, RegionalLayer, RegionalMaps, RegionalTextureArray, SurfaceFamily,
-};
-pub use index::{
+pub use ashfox_spatial::{
     Box16, LightAppearance, OpeningKind, REGIONAL_INDEX_FILE, REGIONAL_INDEX_FORMAT,
     REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
-    RegionalArchetypeFile, RegionalBatch, RegionalBounds, RegionalBox, RegionalBrick,
-    RegionalBrickPack, RegionalClosing, RegionalClusterRun, RegionalDecoration, RegionalDrawRange,
-    RegionalError, RegionalExtent, RegionalFileRef, RegionalFlight, RegionalFragment,
-    RegionalFragments, RegionalHeader, RegionalIndex, RegionalInterior, RegionalLight,
-    RegionalLightMember, RegionalPlacement, RegionalPoint, RegionalPropLayer, RegionalPropPage,
-    RegionalRange, RegionalRevision, RegionalSupport, RegionalTarget, RegionalTileRecord,
-    RegionalVoxelDirectory, RoomEmitter, RoomOpeningRecord, RoomSurface, RoomWall,
-    StructureRoomRecord, TileKey, read_regional_index,
+    RegionalArchetypeFile, RegionalArrays, RegionalBatch, RegionalBounds, RegionalBox,
+    RegionalBrick, RegionalBrickPack, RegionalCell, RegionalClosing, RegionalClusterRun,
+    RegionalDecoration, RegionalDrawRange, RegionalError, RegionalExtent, RegionalFileRef,
+    RegionalFlight, RegionalFragment, RegionalFragments, RegionalGlow, RegionalGroundFn,
+    RegionalHeader, RegionalIndex, RegionalInterior, RegionalLayer, RegionalLight,
+    RegionalLightMember, RegionalMaps, RegionalPlacement, RegionalPoint, RegionalPropLayer,
+    RegionalPropPage, RegionalRange, RegionalRevision, RegionalSupport, RegionalTarget,
+    RegionalTextureArray, RegionalTileRecord, RegionalVoxelDirectory, RegionalWay, RoomEmitter,
+    RoomOpeningRecord, RoomSurface, RoomWall, StructureRoomRecord, SurfaceFamily, TileKey,
+    find_regional_way, read_regional_index,
 };
 pub use movement::{
-    REGIONAL_WALK_RADIUS, RegionalCell, RegionalFlightPose, RegionalGroundFn, RegionalPose,
-    RegionalWay, find_regional_way, plan_regional_walk, regional_flight_at, regional_life_share,
-    regional_pose_at,
+    REGIONAL_WALK_RADIUS, RegionalFlightPose, RegionalPose, plan_regional_walk, regional_flight_at,
+    regional_life_share, regional_pose_at,
 };
 pub use ray::{RayBrick, RaySection, read_ray_section};
 pub use select::{RegionalRoots, select_regional_tiles};

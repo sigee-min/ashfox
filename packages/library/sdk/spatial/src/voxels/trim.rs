@@ -3,7 +3,7 @@
 use super::{Section, core::Error};
 
 #[derive(Default)]
-pub(crate) struct Trim<'a> {
+pub struct Trim<'a> {
     pub cells: Vec<([i32; 3], u32)>,
     pub sets: u32,
     documents: Vec<Document<'a>>,
@@ -12,12 +12,12 @@ struct Document<'a> {
     fragment: String,
     bytes: &'a [u8],
     groups: Vec<Group>,
-    #[cfg(feature = "render")]
+    #[cfg(feature = "projection")]
     base: u32,
 }
 struct Group {
     key: (usize, usize),
-    #[cfg(feature = "render")]
+    #[cfg(feature = "projection")]
     runs: std::ops::Range<usize>,
     count: usize,
 }
@@ -74,7 +74,7 @@ impl<'a> Trim<'a> {
     }
     fn add(&mut self, fragment: &str, bytes: &'a [u8], size: [i32; 3]) -> Result<(), Error> {
         let mut data = bytes;
-        #[cfg(feature = "render")]
+        #[cfg(feature = "projection")]
         let base = self.sets;
         let n = wide(&mut data)?;
         if n > u16::MAX.into() {
@@ -125,7 +125,7 @@ impl<'a> Trim<'a> {
             }
             groups.push(Group {
                 key,
-                #[cfg(feature = "render")]
+                #[cfg(feature = "projection")]
                 runs: bytes.len() - data.len() - length..bytes.len() - data.len(),
                 count,
             });
@@ -137,14 +137,14 @@ impl<'a> Trim<'a> {
             fragment: fragment.to_owned(),
             bytes,
             groups,
-            #[cfg(feature = "render")]
+            #[cfg(feature = "projection")]
             base,
         });
         Ok(())
     }
 
-    #[cfg(feature = "render")]
-    pub(crate) fn owners(
+    #[cfg(feature = "projection")]
+    pub fn owners(
         &self,
         fragment: &str,
         key: (usize, usize),
@@ -185,7 +185,7 @@ impl Section<'_> {
             .iter()
             .find(|d| d.fragment == fragment)
             .ok_or(Error::Invalid)?;
-        if extras["ashfoxTrim"] != ashfox_bevy_foundation::sha256_hex(doc.bytes) {
+        if extras["ashfoxTrim"] != crate::sha256_hex(doc.bytes) {
             return Err(Error::Invalid);
         }
         for group in &doc.groups {

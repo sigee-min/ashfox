@@ -1,14 +1,15 @@
 //! Logical streaming is driven by gameplay residency, independently of render LOD.
+use super::plugin::AshfoxRegionalState;
 use super::world::OpenWorld;
-use super::{plugin::AshfoxRegionalState, tile::read_list};
 use ashfox_bevy_foundation::regional::RegionalIndex;
 use ashfox_bevy_foundation::regional::{
-    RegionalFileRef, RegionalHeader, RegionalPlacement, TileKey,
+    RegionalFileRef, RegionalHeader, TileKey,
     spatial::{
-        SpatialAllowance, SpatialBody, SpatialLeaf, SpatialTicket, SpatialWorld, read_spatial,
-        spatial_leaf, spatial_neighbours, spatial_owners,
+        SpatialAllowance, SpatialBody, SpatialLeaf, SpatialTicket, SpatialWorld, spatial_leaf,
+        spatial_neighbours, spatial_owners,
     },
 };
+use ashfox_spatial::Delivery;
 use bevy::math::DVec3;
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on, poll_once};
 
@@ -215,9 +216,9 @@ type Read = Task<Result<(SpatialLeaf, Pins), String>>;
 
 pub(super) fn ring(h: &RegionalHeader, at: DVec3) -> impl Iterator<Item = TileKey> {
     let cell = (at / f64::from(h.tile_blocks)).floor().as_ivec3();
-    let b = h.bounds;
-    let inside = (b.min_tx..b.max_tx).contains(&cell.x) && (b.min_tz..b.max_tz).contains(&cell.z);
-    spatial_neighbours(TileKey::new(0, cell.x, cell.z), h).filter(move |_| inside)
+    let tile = TileKey::new(0, cell.x, cell.z);
+    let inside = h.bounds.contains(tile);
+    spatial_neighbours(tile, h).filter(move |_| inside)
 }
 
 #[derive(Default)]
@@ -426,11 +427,12 @@ impl OpenWorld {
             let mut ground = None;
             for (key, id, names, digest) in owners {
                 let record = &index.tiles[&key];
-                let expected = record.placements;
+                let catalogue = index.clone();
                 let sections = source.sections(record, names).await?;
                 let list = AsyncComputeTaskPool::get()
                     .spawn(async move {
-                        let list = read_list::<RegionalPlacement>(sections.get("placements"))?;
+                        let list =
+                            catalogue.tiles[&key].read_placements(&sections, &catalogue.header)?;
                         Ok::<_, String>((list, sections))
                     })
                     .await?;
@@ -446,31 +448,13 @@ impl OpenWorld {
                             .acquire(sha, size, async move {
                                 AsyncComputeTaskPool::get()
                                     .spawn(async move {
-                                        let mut body = read_spatial(
-                                            sections
-                                                .get("spatial")
-                                                .ok_or("missing spatial range")?,
-                                        )
-                                        .map_err(|e| e.to_string())?;
-                                        if body.media.as_ref().is_none_or(|rows| {
-                                            rows.iter().any(|m| {
-                                                water_count.is_some_and(|n| m.body as usize >= n)
-                                            })
-                                        }) {
-                                            return Err("invalid terrain water profile".to_owned());
-                                        }
-                                        if voxels {
-                                            body.boxes.retain(|b| b.0 != Layer::Terrain);
-                                        }
-                                        Ok(body)
+                                        ashfox_spatial::read_terrain(&sections, voxels, water_count)
+                                            .map_err(|e| e.to_string())
                                     })
                                     .await
                             })
                             .await?,
                     );
-                }
-                if list.len() != expected as usize || list.iter().any(|p| p.turn >= 4) {
-                    return Err("invalid spatial placements".into());
                 }
                 for p in &list {
                     needed.insert(p.archetype);
@@ -479,11 +463,9 @@ impl OpenWorld {
             }
             let mut bodies = BTreeMap::new();
             for at in needed {
-                let file = header
-                    .archetypes
-                    .get(at)
-                    .and_then(|a| a.files.iter().find(|f| f.role == "spatial.json"))
-                    .ok_or("missing spatial archetype")?;
+                let file = header.archetypes[at]
+                    .spatial_file()
+                    .map_err(|e| e.to_string())?;
                 let file = RegionalFileRef {
                     parts: None,
                     path: file.path.clone(),
@@ -496,16 +478,8 @@ impl OpenWorld {
                     .acquire(file.sha256, file.bytes, async move {
                         AsyncComputeTaskPool::get()
                             .spawn(async move {
-                                let mut body = read_spatial(&data).map_err(|e| e.to_string())?;
-                                if editable {
-                                    body.boxes.retain(|b| {
-                                        b.0 != Layer::Structure
-                                            || b.8
-                                                .as_ref()
-                                                .is_some_and(|key| !key.starts_with("cell/"))
-                                    });
-                                }
-                                Ok(body)
+                                ashfox_spatial::read_structure(&data, editable)
+                                    .map_err(|e| e.to_string())
                             })
                             .await
                     })
@@ -537,180 +511,8 @@ impl OpenWorld {
     }
 }
 
-use super::voxels::{
-    Resident,
-    core::{Bounds, Cell, Error, Lighting, Placement, Traversal},
-};
-use arc_swap::ArcSwap;
-use ashfox_bevy_foundation::regional::{
-    RegionalRevision,
-    spatial::{Layer, SpatialVoxels, VoxelBox},
-};
-
-pub(crate) struct Cells {
-    pub live: ArcSwap<Resident>,
-    meters: f64,
-    frames: Vec<(Placement, Option<[i32; 3]>)>,
-    ground: BTreeMap<[i32; 2], String>,
-    side: i32,
-}
-
-impl Cells {
-    pub(crate) fn new(resident: Resident, h: &RegionalHeader) -> Result<Self, Error> {
-        let linked = resident.borrow_linked();
-        let mut frames = Vec::new();
-        if !linked.ground.is_empty() {
-            frames.push((Placement::decode(&[0; 21])?, None));
-        }
-        for tile in &resident.borrow_layout().tiles {
-            let p = tile.placement;
-            if frames
-                .last()
-                .is_some_and(|(prev, _): &(Placement, _)| prev.id == p.id)
-            {
-                continue;
-            }
-            let size = match tile.lighting {
-                Lighting::Structure { size, .. } => Some(size),
-                _ => None,
-            };
-            frames.push((p, size));
-        }
-        let world = resident.snapshot().revision().world;
-        let ground = linked
-            .ground
-            .iter()
-            .map(|k| ([k.x, k.z], k.chunk_key(world)))
-            .collect();
-        Ok(Self {
-            live: ArcSwap::from_pointee(resident),
-            meters: h.block_meters,
-            frames,
-            ground,
-            side: h.tile_blocks as i32,
-        })
-    }
-}
-struct CellRead {
-    source: Arc<Cells>,
-    data: crate::batch::VoxelRead,
-}
-impl Cells {
-    pub(crate) fn pin(self: &Arc<Self>) -> Arc<dyn SpatialVoxels> {
-        Arc::new(CellRead {
-            source: self.clone(),
-            data: crate::batch::VoxelRead::capture(self.live.load_full(), self.meters),
-        })
-    }
-}
-impl SpatialVoxels for CellRead {
-    fn detached(&self) -> Arc<BTreeSet<String>> {
-        self.data.published().lost.clone()
-    }
-    fn visit(
-        &self,
-        [min, max]: [DVec3; 2],
-        displacement: DVec3,
-        movement: bool,
-        limit: usize,
-        stop: f64,
-        visit: &mut dyn FnMut(VoxelBox) -> Option<f64>,
-    ) -> Option<(usize, f64)> {
-        let live = self.data.cover();
-        let catalogue = live.borrow_catalogue();
-        let linked = live.borrow_linked();
-        let world = self.data.published();
-        let mut path = Traversal::new(stop, movement, limit);
-        for &(p, size) in &self.source.frames {
-            if p.id != 0 && world.lost.contains(&linked.owners[&p.id].1) {
-                continue;
-            }
-            let [tx, ty, tz] = p.translation.map(f64::from);
-            let origin = DVec3::new(tx, ty * 0.5, tz);
-            let local = |mut a: DVec3| {
-                for _ in 0..p.yaw() {
-                    a = DVec3::new(a.z, a.y, -a.x)
-                }
-                a
-            };
-            let a = local(min / self.source.meters - origin);
-            let b = local(max / self.source.meters - origin);
-            let delta = local(displacement / self.source.meters);
-            let bounds = Bounds {
-                min: a.min(b).to_array(),
-                max: a.max(b).to_array(),
-            }
-            .initial(delta.to_array());
-            path.visit(
-                world,
-                p.id,
-                bounds,
-                delta.to_array(),
-                size,
-                |Cell(_, cell), id| {
-                    let [x, y, z] = cell;
-                    let mut stop = f64::INFINITY;
-                    let shape = &catalogue.collision[usize::from(id) - 1];
-                    let flags = shape.flags;
-                    let surface = &shape.surface;
-                    if flags & 16 == 0 {
-                        return Ok(stop);
-                    }
-                    let (owner, layer) = if p.id == 0 {
-                        (
-                            self.source
-                                .ground
-                                .get(&[
-                                    x.div_euclid(self.source.side),
-                                    z.div_euclid(self.source.side),
-                                ])
-                                .ok_or(Error::Invalid)?,
-                            Layer::Terrain,
-                        )
-                    } else {
-                        (
-                            &linked.owners.get(&p.id).ok_or(Error::Invalid)?.1,
-                            Layer::Structure,
-                        )
-                    };
-                    let corner = |r: [f64; 3]| {
-                        let mut a = DVec3::from_array(cell.map(f64::from)) + DVec3::from_array(r);
-                        for _ in 0..p.yaw() {
-                            a = DVec3::new(-a.z, a.y, a.x)
-                        }
-                        (a + origin) * self.source.meters
-                    };
-                    for part in 0.. {
-                        let Some(shape) = world.cell_box(Cell(p.id, cell), part)? else {
-                            break;
-                        };
-                        let (lo, hi) = (corner(shape.min), corner(shape.max));
-                        let mut top = lo.max(hi);
-                        if movement && flags & 32 != 0 {
-                            top.y = (origin.y + f64::from(y) + 1.5) * self.source.meters
-                        }
-                        let bottom = lo.min(hi);
-                        if bottom.cmple(max).all() && top.cmpge(min).all() {
-                            stop = visit(VoxelBox {
-                                owner,
-                                cell,
-                                part,
-                                surface,
-                                layer,
-                                min: bottom,
-                                max: top,
-                            })
-                            .ok_or(Error::Capacity)?;
-                        }
-                    }
-                    Ok(stop)
-                },
-            )
-            .ok()?;
-        }
-        Some((limit - path.remaining(), path.unknown()))
-    }
-}
+pub(crate) use super::voxels::Cells;
+use ashfox_bevy_foundation::regional::{RegionalRevision, spatial::SpatialVoxels};
 impl Collision {
     pub(crate) fn publish(
         &mut self,

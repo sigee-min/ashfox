@@ -82,14 +82,7 @@ fn read_ground(
     Ok(data)
 }
 
-pub(crate) fn read_list<T: serde::de::DeserializeOwned>(
-    bytes: Option<&[u8]>,
-) -> Result<Vec<T>, String> {
-    bytes.map_or_else(
-        || Ok(Vec::new()),
-        |bytes| serde_json::from_slice(bytes).map_err(|e| e.to_string()),
-    )
-}
+pub(crate) use ashfox_spatial::read_list;
 
 /// The tile without its picture.
 pub(crate) fn read_tile(

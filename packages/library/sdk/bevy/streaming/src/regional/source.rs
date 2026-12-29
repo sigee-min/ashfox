@@ -9,8 +9,8 @@ use ashfox_bevy_foundation::{regional_file_path, verify_regional_bytes};
 use bevy::asset::{AssetPath, AssetServer, AsyncReadExt, AsyncSeekExt};
 use bevy::tasks::{IoTaskPool, Task};
 use std::any::{Any, TypeId};
-use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::ops::Range;
+use std::collections::{HashMap, VecDeque};
+
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Poll, Waker};
 
@@ -211,23 +211,7 @@ impl Cache {
     }
 }
 
-/// The wanted sections of one tile.
-pub(crate) struct RegionalSections {
-    bytes: Arc<Vec<u8>>,
-    ranges: BTreeMap<String, Range<usize>>,
-}
-
-impl RegionalSections {
-    pub(crate) fn get(&self, name: &str) -> Option<&[u8]> {
-        self.bytes.get(self.ranges.get(name)?.clone())
-    }
-}
-
-/// Bytes from the start of its pack that reading `names` of a tile takes.
-pub(crate) fn prefix_bytes(tile: &RegionalTileRecord, names: &[&str]) -> u64 {
-    let held = names.iter().filter_map(|name| tile.sections.get(*name));
-    held.map(|r| r.offset + r.length).max().unwrap_or(0)
-}
+pub(crate) use ashfox_spatial::{RegionalSections, prefix_bytes};
 
 /// One generation of a world.
 #[derive(Clone)]
@@ -414,95 +398,6 @@ impl RegionalSource {
         Ok(bytes)
     }
 
-    pub(crate) async fn voxel_ranges(
-        &self,
-        d: &ashfox_bevy_foundation::regional::RegionalVoxelDirectory,
-        needed: &[bool],
-    ) -> Result<Vec<Option<Vec<u8>>>, String> {
-        let mut out = Vec::with_capacity(needed.len());
-        for pack in &d.packs {
-            let at = out.len();
-            if !needed[at..at + pack.ranges.len()].contains(&true) {
-                out.resize_with(at + pack.ranges.len(), || None);
-                continue;
-            }
-            let path = self.path(&pack.file.path)?;
-            let source = self
-                .server
-                .get_source(path.source())
-                .map_err(|e| e.to_string())?;
-            let mut reader = source
-                .reader()
-                .read(path.path())
-                .await
-                .map_err(|e| e.to_string())?;
-            let mut cursor = 0;
-            for r in &pack.ranges {
-                if !needed[out.len()] {
-                    out.push(None);
-                    continue;
-                }
-                if cursor != r.offset {
-                    reader
-                        .seekable()
-                        .map_err(|e| e.to_string())?
-                        .seek(std::io::SeekFrom::Start(r.offset))
-                        .await
-                        .map_err(|e| e.to_string())?;
-                }
-                let mut bytes = vec![0; r.length as usize];
-                reader
-                    .read_exact(&mut bytes)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                cursor = r.offset + r.length;
-                verify_regional_bytes(&bytes, &r.sha256, &pack.file.path)
-                    .map_err(|e| e.to_string())?;
-                out.push(Some(bytes));
-            }
-        }
-        Ok(out)
-    }
-
-    /// Those of the named sections that the tile holds, from one read of the front of its pack.
-    pub(crate) async fn sections(
-        &self,
-        tile: &RegionalTileRecord,
-        names: &[&str],
-    ) -> Result<RegionalSections, String> {
-        let path = self.path(&tile.pack.path)?;
-        let end = prefix_bytes(tile, names);
-        let server = self.server.clone();
-        let at = path.clone();
-        let id = format!("{}:{end}", tile.pack.sha256);
-        let bytes = self
-            .acquire(id.clone(), end, async move {
-                Self::read(&server, &at, end, false).await
-            })
-            .await?;
-        let mut ranges = BTreeMap::new();
-        for name in names {
-            let Some(range) = tile.sections.get(*name) else {
-                continue;
-            };
-            let start = range.offset as usize;
-            let span = start..start + range.length as usize;
-            let verified = bytes
-                .get(span.clone())
-                .ok_or_else(|| "section past its read".to_owned())
-                .and_then(|section| {
-                    verify_regional_bytes(section, &range.sha256, &format!("{path} {name}"))
-                        .map_err(|e| e.to_string())
-                });
-            if let Err(why) = verified {
-                self.cache.lock().unwrap().reject(id, &bytes);
-                return Err(why);
-            }
-            ranges.insert((*name).to_owned(), span);
-        }
-        Ok(RegionalSections { bytes, ranges })
-    }
-
     /// A whole file of the generation, verified.
     pub(crate) async fn file(&self, file: &RegionalFileRef) -> Result<Arc<Vec<u8>>, String> {
         let path = self.path(&file.path)?;
@@ -550,5 +445,72 @@ impl RegionalSource {
             })
             .await?;
         Ok(bytes)
+    }
+}
+impl ashfox_spatial::Delivery for RegionalSource {
+    type Failure = String;
+    fn blocks(&self) -> ashfox_spatial::PackBlocks {
+        self.blocks.clone()
+    }
+    fn generation(&self) -> &str {
+        &self.generation
+    }
+    /// Those of the named sections that the tile holds, from one read of the front of its pack.
+    async fn sections(
+        &self,
+        tile: &RegionalTileRecord,
+        names: &[&str],
+    ) -> Result<RegionalSections, String> {
+        let path = self.path(&tile.pack.path)?;
+        let end = prefix_bytes(tile, names);
+        let server = self.server.clone();
+        let at = path.clone();
+        let id = format!("{}:{end}", tile.pack.sha256);
+        let bytes = self
+            .acquire(id.clone(), end, async move {
+                Self::read(&server, &at, end, false).await
+            })
+            .await?;
+        RegionalSections::verify(bytes.clone(), tile, names).map_err(|e| {
+            self.cache.lock().unwrap().reject(id, &bytes);
+            e.to_string()
+        })
+    }
+
+    async fn read_pack(
+        &self,
+        file: &RegionalFileRef,
+        ranges: &[&ashfox_spatial::RegionalRange],
+    ) -> Result<Vec<Vec<u8>>, String> {
+        let mut out = Vec::with_capacity(ranges.len());
+        let path = self.path(&file.path)?;
+        let source = self
+            .server
+            .get_source(path.source())
+            .map_err(|e| e.to_string())?;
+        let mut reader = source
+            .reader()
+            .read(path.path())
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut cursor = 0;
+        for r in ranges {
+            if cursor != r.offset {
+                reader
+                    .seekable()
+                    .map_err(|e| e.to_string())?
+                    .seek(std::io::SeekFrom::Start(r.offset))
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            let mut bytes = vec![0; r.length as usize];
+            reader
+                .read_exact(&mut bytes)
+                .await
+                .map_err(|e| e.to_string())?;
+            cursor = r.offset + r.length;
+            out.push(bytes);
+        }
+        Ok(out)
     }
 }

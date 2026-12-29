@@ -5,9 +5,9 @@
 
 pub mod game;
 mod regional;
-mod sha256;
+
 mod tracker;
-pub use sha256::sha256_hex;
+pub use ashfox_spatial::{sha256_hex, verify_regional_bytes};
 
 pub use game::impact::{ImpactMatrix, ImpactMatrixLoader};
 pub use game::sprite::{SpriteAtlas, SpriteAtlasLoader, SpritePlayer, SpriteSample};
@@ -16,10 +16,7 @@ pub use game::{
     AshfoxGameManifest, AshfoxGameManifestLoader, AshfoxWorldEntry, GAME_ASSETS_FORMAT,
     GAME_ASSETS_VERSION, GameAssetEntry, GameFileRecord,
 };
-pub use regional::{
-    AshfoxRegionalGeneration, AshfoxRegionalGenerationLoader, regional_file_path,
-    verify_regional_bytes,
-};
+pub use regional::{AshfoxRegionalGeneration, AshfoxRegionalGenerationLoader, regional_file_path};
 pub use tracker::{
     AshfoxAssetRequest, AshfoxAssetState, AshfoxAssetStatusEvent, AshfoxAssetTracker,
 };
@@ -35,6 +32,9 @@ use thiserror::Error;
 /// Fail-closed manifest loading and validation error.
 #[derive(Debug, Error)]
 pub enum AshfoxManifestError {
+    /// A regional generation failed verification.
+    #[error(transparent)]
+    Regional(#[from] ashfox_spatial::RegionalError),
     /// No baked glyph for this NFC scalar.
     #[error("MissingGlyph U+{0:04X}")]
     MissingGlyph(u32),

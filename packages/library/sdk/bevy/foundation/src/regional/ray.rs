@@ -1,7 +1,7 @@
 //! ARAY 2, as specified by spec/voxelGi/ray.ts. Validate the borrowed section once.
 //! The renderer can skip this range, and a reader can sample a brick without expanding its peers.
 
-use super::index::{RegionalError, fail};
+use ashfox_spatial::{RegionalError, fail};
 
 const CELLS: usize = 512;
 const SIDE: i32 = 8;

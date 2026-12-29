@@ -68,58 +68,56 @@ impl MaterialExtension for VisibilityPage {
     }
 }
 
-impl Section<'_> {
-    /// Consume the decoded primitive once, keeping only the articulated parts
-    /// and the exact final indices of non-cell details. No per-placement mesh.
-    fn retained(
-        &self,
-        mesh: &Mesh,
-        fragment: &str,
-        m: usize,
-        p: usize,
-        cuts: &super::lamps::Exclusions,
-    ) -> Result<Vec<(Option<usize>, Mesh)>, Error> {
-        let ix = mesh.indices().ok_or(Error::Invalid)?;
-        let mut owner = vec![0; ix.len()];
-        self.trim.owners(fragment, (m, p), &mut owner)?;
-        let vertices = mesh.count_vertices();
-        let joints = match mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX) {
-            Some(VertexAttributeValues::Uint16x4(values)) => Some(values),
-            None => None,
-            _ => return Err(Error::Invalid),
-        };
-        let mut groups = std::collections::BTreeMap::<_, (Vec<u32>, Vec<u32>)>::new();
-        for (i, id) in ix.iter().enumerate() {
-            if id >= vertices {
-                return Err(Error::Length);
-            }
-            let moving = joints.is_some_and(|v| v[id][0] != 0);
-            if moving && owner[i] != 0 {
+/// Consume the decoded primitive once, keeping only the articulated parts
+/// and the exact final indices of non-cell details. No per-placement mesh.
+fn retained(
+    section: &Section,
+    mesh: &Mesh,
+    fragment: &str,
+    m: usize,
+    p: usize,
+    cuts: &super::lamps::Exclusions,
+) -> Result<Vec<(Option<usize>, Mesh)>, Error> {
+    let ix = mesh.indices().ok_or(Error::Invalid)?;
+    let mut owner = vec![0; ix.len()];
+    section.trim.owners(fragment, (m, p), &mut owner)?;
+    let vertices = mesh.count_vertices();
+    let joints = match mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX) {
+        Some(VertexAttributeValues::Uint16x4(values)) => Some(values),
+        None => None,
+        _ => return Err(Error::Invalid),
+    };
+    let mut groups = std::collections::BTreeMap::<_, (Vec<u32>, Vec<u32>)>::new();
+    for (i, id) in ix.iter().enumerate() {
+        if id >= vertices {
+            return Err(Error::Length);
+        }
+        let moving = joints.is_some_and(|v| v[id][0] != 0);
+        if moving && owner[i] != 0 {
+            return Err(Error::Invalid);
+        }
+        if moving || owner[i] != 0 {
+            let (indices, ids) = groups.entry(cuts.owner((m, p), i)).or_default();
+            indices.push(id as u32);
+            ids.push(owner[i]);
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(source, (indices, ids))| {
+            let mut mesh = mesh.clone();
+            if !indices.len().is_multiple_of(3) {
                 return Err(Error::Invalid);
             }
-            if moving || owner[i] != 0 {
-                let (indices, ids) = groups.entry(cuts.owner((m, p), i)).or_default();
-                indices.push(id as u32);
-                ids.push(owner[i]);
+            mesh.insert_indices(Indices::U32(indices));
+            mesh.duplicate_vertices();
+            if !mesh.contains_attribute(Mesh::ATTRIBUTE_UV_1) {
+                mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.0f32; 2]; ids.len()]);
             }
-        }
-        groups
-            .into_iter()
-            .map(|(source, (indices, ids))| {
-                let mut mesh = mesh.clone();
-                if !indices.len().is_multiple_of(3) {
-                    return Err(Error::Invalid);
-                }
-                mesh.insert_indices(Indices::U32(indices));
-                mesh.duplicate_vertices();
-                if !mesh.contains_attribute(Mesh::ATTRIBUTE_UV_1) {
-                    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.0f32; 2]; ids.len()]);
-                }
-                mesh.insert_attribute(ORDINAL, ids);
-                Ok((source, mesh))
-            })
-            .collect()
-    }
+            mesh.insert_attribute(ORDINAL, ids);
+            Ok((source, mesh))
+        })
+        .collect()
 }
 
 pub(super) struct DetailSet {
@@ -423,8 +421,7 @@ pub(super) fn partition(
                 let cuts = cuts
                     .get_or_insert_with(|| super::lamps::Exclusions::new(design, Some(fragment)));
                 entry.insert(
-                    section
-                        .retained(original, fragment, m, p, cuts)?
+                    retained(section, original, fragment, m, p, cuts)?
                         .into_iter()
                         .map(|(source, m)| (source, shapes.add(m)))
                         .collect(),

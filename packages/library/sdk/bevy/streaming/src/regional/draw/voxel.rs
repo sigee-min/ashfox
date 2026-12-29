@@ -2,7 +2,7 @@
 //! Never overwrite a range referenced by the current picture.
 //! Bevy owns view, shadow and depth draws.
 use super::trim::{DetailSet, VisibilityPage};
-use crate::regional::voxels::{Layout, Section};
+use crate::regional::voxels::{Illuminate, Layout, Section};
 use ashfox_voxel_core::{
     Budget, CELLS, Draw as DrawUpdate, Error, Geometry, Lighting, Projection, Quad, Revision, Tile,
     World, WorldDiff, ground_vertices,

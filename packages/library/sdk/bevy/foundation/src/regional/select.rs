@@ -1,6 +1,6 @@
 //! Which tiles to show from a point. All in whole numbers, so that every host picks the same.
 
-use super::index::TileKey;
+use super::TileKey;
 
 /// Where a selection starts.
 #[derive(Debug, Clone, Copy)]

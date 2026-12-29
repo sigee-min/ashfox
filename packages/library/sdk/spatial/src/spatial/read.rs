@@ -34,7 +34,7 @@ impl SpatialWorld {
             revision: self.revision.clone(),
             scale: self.scale,
             side: self.side,
-            origin: self.origin,
+
             budget: self.budget,
             owner: self.owner.clone(),
             frame: self.frame,

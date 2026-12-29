@@ -14,7 +14,7 @@ use bevy::{
     math::Vec2,
     sprite::{Anchor, Sprite},
 };
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "sprite_control.rs"]
@@ -119,11 +119,7 @@ pub struct NineSlice {
     /// Fixed bottom margin.
     pub bottom: u32,
 }
-pub(super) fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<Option<T>, D::Error> {
-    T::deserialize(d).map(Some)
-}
+pub(super) use ashfox_spatial::present;
 /// Spatial data for one frame. A blank hold has neither rectangle.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
