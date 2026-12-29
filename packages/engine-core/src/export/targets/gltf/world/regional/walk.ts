@@ -158,7 +158,7 @@ const ask = (
 const askLeaf = (asking: Asking, x: number, z: number): Pending => {
   const leaf = asking.cut([x, z]);
   const owned = new Set(leaf.owned);
-  const placements = leaf.placements.filter(({ id }) => owned.has(id));
+  const placements = leaf.placements.filter(({ id, cell }) => !cell && owned.has(id));
   const { decorations } = leaf;
   const tile = { level: 0, x, z, children: 0, placements, decorations };
   return ask(asking, tile, asking.input.pool.run({ kind: 'leaf', input: leaf }));

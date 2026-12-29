@@ -252,6 +252,16 @@ const nestedKindCases = (): readonly (readonly [string, Doc, RegExp])[] => [
     /nineSlice margins exceed sprite dimensions/,
   ],
   [
+    'structure inverted bounds',
+    withAsset(2, { colliders: { ...MODEL.colliders, aabb: { min: [1, 1, 1], max: [0, 1, 1] } } }),
+    /invalid bounds/,
+  ],
+  [
+    'structure with rig geometry',
+    withAsset(2, { colliders: MODEL.colliders }),
+    /structure root solids/,
+  ],
+  [
     'structure size wrong length',
     withAsset(2, { size: [4, 4] }),
     /size must be a 3-tuple of positive integers/,

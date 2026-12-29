@@ -78,6 +78,11 @@ function bindWorldCues(
   return cue;
 }
 
+function blockIdOf(object: CompiledObject) {
+  if (object.kind !== 'model') return;
+  const { model, entry } = object.product;
+  return model.states || model.profile === 'block' ? entry.entryName : undefined;
+}
 export const readRegionalWorld = (source: RegionalWorldSource) => {
   const { entryPath } = source;
   const workspace = openWorkspace(source);
@@ -124,7 +129,11 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
       if (object.kind === 'structure') return object.product.grid;
       const { model, hooks } = object.product;
       const lightAnchors = hooks?.anchors.filter((a) => a.capability?.kind === 'ownership');
-      return lightAnchors?.length ? { ...model, lightAnchors } : model;
+      return {
+        ...model,
+        ...(lightAnchors?.length && { lightAnchors }),
+        blockId: blockIdOf(object),
+      };
     },
   };
   /** Fails the build at the place in the world source that an error of the plan names. */
@@ -155,11 +164,7 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
   const placeable = () =>
     dependencies.sources.filter((path) => {
       if (readTopKind(path, read(path) ?? '', cache.topKinds) !== 'model') return false;
-      const unit = compile(path);
-      return (
-        unit.kind === 'model' &&
-        !!(unit.product.model.states || unit.product.hooks?.colliders?.profile === 'block')
-      );
+      return blockIdOf(compile(path)) !== undefined;
     });
   const laid = { layOut, records, refuse, cue, placeable };
   return { intent, input, dependencies, inputDigest, read, gridOf, compile, ...laid };

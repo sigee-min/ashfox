@@ -36,6 +36,7 @@ export interface House {
 /** A prop or actor file as the build compiles it. */
 export type ObjectSource =
   | (CompiledModel & {
+      readonly blockId?: string;
       readonly lightAnchors?: readonly import('../../../hooks/contract').CompiledAnchor[];
     })
   | StructureShapeGrid;
@@ -116,6 +117,8 @@ export interface PlacedStructure {
 export type Hanging = readonly [x: number, z: number, ticks: number];
 
 export interface PlacedObject {
+  readonly anchor: readonly [number, number];
+  readonly cell?: { readonly id: string; readonly state: number };
   readonly binding: ResolvedSupport;
   readonly id: string;
   readonly kind: 'prop' | 'actor';

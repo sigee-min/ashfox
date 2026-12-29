@@ -104,10 +104,10 @@ const structure = compileStructureUnits(
     {},
     relativePosix,
   );
-  const boxes = result.playableMeta.colliders;
-  assert.ok(!boxes.some((b) => b.to[2] > 2 && b.to[1] > 1));
-  assert.ok(boxes.some((b) => b.from[0] === -1 && b.to[0] === 1 && b.to[1] === 2.5));
-  assert.ok(boxes.some((b) => b.to[1] === 5));
+  const boxes = result.hooks.colliders.colliders.filter((b) => b.shape === 'box');
+  assert.ok(!boxes.some((b) => b.max[2] > 2 && b.max[1] > 1));
+  assert.ok(boxes.some((b) => b.min[0] === -1 && b.max[0] === 1 && b.max[1] === 2.5));
+  assert.ok(boxes.some((b) => b.max[1] === 5));
 }
 const glbA = buildStructureGlbBytes(structure, { includeLods: true });
 const glbB = buildStructureGlbBytes(structure, { includeLods: true });
@@ -574,8 +574,7 @@ structure mini_oak {
       const prod = compiled.products[0]!;
       assert.equal(prod.kind, 'structure');
       if (packed) {
-        const { colliders, lights } = prod.structure.playableMeta;
-        assert.ok(colliders.some((c) => c.material === 'metal'));
+        const { lights } = prod.structure.playableMeta;
         assert.deepEqual(
           lights.map(({ kind, color, intensity, radius }) => [kind, color, intensity, radius]),
           family === 'mixed'

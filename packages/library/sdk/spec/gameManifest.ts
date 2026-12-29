@@ -23,6 +23,7 @@ import {
   GAME_WIRE_LIMITS,
   spaceListError,
   type GameSpace,
+  type GameColliderSet,
   type ModelBlock,
   type ModelStates,
   type GameSolid,
@@ -77,7 +78,7 @@ export const GAME_ASSET_WIRES = {
     unitsPerMeter: wireRequired('positive'),
     clips: wireRequired('list'),
     requiredExtensions: wireRequired('texts'),
-    colliders: wireOptional('record'),
+    colliders: wireRequired('record'),
     damageState: wireOptional('record'),
     states: wireOptional('record'),
     block: wireOptional('record'),
@@ -92,6 +93,7 @@ export const GAME_ASSET_WIRES = {
     model: wireRequired('text'),
     meta: wireRequired('text'),
     coordinateSystem: wireRequired('const', GLTF2),
+    colliders: wireRequired('record'),
     unitsPerBlock: wireRequired('const', 1),
     requiredExtensions: wireRequired('texts'),
     size: wireRequired('list'),
@@ -166,11 +168,13 @@ export interface GameFileWire {
 }
 
 /** Fields every reader may rely on for each `assets[]` entry after `readGameAssetsManifest`. */
-export interface GameAssetWire {
+export type GameAssetWire = (
+  | { readonly kind: 'model' | 'structure'; readonly colliders: GameColliderSet }
+  | { readonly kind: Exclude<GameAssetKind, 'model' | 'structure'>; readonly colliders?: never }
+) & {
   readonly id: string;
-  readonly kind: GameAssetKind;
   readonly files: readonly GameFileWire[];
-}
+};
 
 /** Narrow a validated manifest entry to the source canvas and world scale shared by its frames. */
 export function isGameSprite(asset: GameAssetWire): asset is GameAssetWire & {
@@ -247,6 +251,8 @@ const gameCollidersError = (
   if (err !== null || !isWireRecord(raw)) return err;
   const aabbErr = wireRecordError(raw.aabb, GAME_NESTED_WIRES.GameAabb, `${label}.aabb`, true);
   if (aabbErr !== null) return aabbErr;
+  const { min, max } = raw.aabb as { min: number[]; max: number[] };
+  if (min.some((v, i) => v > max[i]!)) return label + ' invalid bounds';
   const colliders = raw.colliders as readonly unknown[];
   for (let i = 0; i < colliders.length; i += 1) {
     const item = colliders[i];
@@ -417,9 +423,17 @@ const gameAssetPayloadError = (
   if (kind === 'model') return gameModelPayloadError(asset, label);
   if (kind === 'structure') {
     const size = asset.size;
-    return Array.isArray(size) && size.length === 3 && size.every((dim) => isWireWhole(dim, 1))
+    if (!Array.isArray(size) || size.length !== 3 || !size.every((dim) => isWireWhole(dim, 1)))
+      return `${label}.size must be a 3-tuple of positive integers`;
+    const error = gameCollidersError(asset.colliders, `${label}.colliders`, []);
+    if (error) return error;
+    const set = asset.colliders as GameColliderSet;
+    return set.profile === 'prop' &&
+      !set.hitzones?.length &&
+      !set.spaces?.length &&
+      set.colliders.every((part) => part.bone === 'root')
       ? null
-      : `${label}.size must be a 3-tuple of positive integers`;
+      : `${label} requires structure root solids`;
   }
   if (kind === 'sprite') {
     return Object.hasOwn(asset, 'nineSlice')

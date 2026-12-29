@@ -22,7 +22,7 @@ import { stateKey } from '../../../../../project/structure/block';
 import type { Vec3 } from '../../../../../model/identity';
 import { editableState, installedPoint } from '../../structure/fragments';
 import type { StructureArchetype } from '../../structure/structureArchetype';
-import { type Grid, type CellState, voxelSection } from './voxelSection';
+import { type Grid, type CellState, installedState, voxelSection } from './voxelSection';
 
 const directions = ['west', 'east', 'down', 'up', 'north', 'south'] as const;
 const full: LocalBoxSpec = { from: [0, 0, 0], to: [16, 16, 16] };
@@ -211,11 +211,9 @@ function installedCells(
     writeCell(
       installed,
       index,
-      values.push({
-        boxes: [],
-        collision: ids.get(def.id)!,
-        transmission: (('state' in entry ? entry.state : def.state) << 2) | ((-rotation / 90) & 3),
-      }),
+      values.push(
+        installedState(ids.get(def.id)!, 'state' in entry ? entry.state : def.state, rotation / 90),
+      ),
     );
   }
   return { blocks, installed, values };

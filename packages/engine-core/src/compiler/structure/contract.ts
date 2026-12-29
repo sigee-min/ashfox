@@ -35,7 +35,6 @@ import type { WorldSurface } from '../surface/surfaceLookup';
 import type {
   CompiledInteriorRoom,
   InteriorAuditReport,
-  PlayableCollider,
   PlayableInteriorMeta,
   StructureOpeningMeta,
   StructureStairMeta,
@@ -296,7 +295,6 @@ export interface PlayableStructureMeta {
   readonly unitsPerBlock: 1;
   readonly bounds: { readonly min: Vec3; readonly max: Vec3 };
   readonly subterraneanVolumes?: readonly PlayableSubterraneanVolume[];
-  readonly colliders: readonly PlayableCollider[];
   readonly zones: readonly PlayableZone[];
   readonly lights: readonly PlayableLight[];
   readonly interactables: readonly PlayableInteractable[];
@@ -360,16 +358,8 @@ export interface EvaluatedStructureResult {
 // the imported model graphs. Keep those out of the worker handoff.
 export type RegionalStructure = Pick<
   StructureProduct,
-  | 'id'
-  | 'grid'
-  | 'lighting'
-  | 'bakedMesh'
-  | 'blockSettings'
-  | 'surfaces'
-  | 'playableMeta'
-  | 'hooks'
-  | 'audit'
->;
+  'id' | 'grid' | 'lighting' | 'bakedMesh' | 'blockSettings' | 'surfaces' | 'playableMeta' | 'audit'
+> & { readonly hooks?: HooksDocument };
 
 export interface StructureProduct {
   readonly assetProfile: AssetProfile;
@@ -384,7 +374,9 @@ export interface StructureProduct {
   readonly bakedMesh: StructureBakedMesh;
   readonly lodLevels?: StructureLodLevels;
   readonly playableMeta: PlayableStructureMeta;
-  readonly hooks?: HooksDocument;
+  readonly hooks: HooksDocument & {
+    readonly colliders: import('../../model/collider').ModelColliderSet;
+  };
   readonly document: ProjectDocument;
   readonly audit: StructureAuditReport;
   readonly interiorAudits?: readonly InteriorAuditReport[];

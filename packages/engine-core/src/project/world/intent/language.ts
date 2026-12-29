@@ -94,6 +94,7 @@ const BLOCK_DOCS: Readonly<Record<WorldBlockKind, string>> = {
   path: 'A street or track through a zone.',
   plaza: 'An open paved square in a zone.',
   place: 'Buildings on the lots of a zone.',
+  at: 'One asset at a fixed world position before procedural fill.',
   populate: 'Props or actors along a path or over a zone.',
   preview: 'A named camera view.',
 };

@@ -288,9 +288,18 @@ export const hosted = async (
     const pick = () => world.pickBlock([-15.5, 11.5, 0.5], [0, -2.5, 0]);
     const cap = pick();
     assert.equal(cap?.cell[1], 10);
+    const sweep = () =>
+      world.spatial.query({
+        origin: [-15.5, 11.5, 0.5],
+        probe: { kind: 'box', half: [0.1, 0.1, 0.1] },
+        path: { kind: 'cast', direction: [0, -1, 0], travel: 0.8 },
+        limit: 3,
+      }).hits;
+    assert.equal(sweep().length, 1);
     apply([{ ...air, cell: [-16, 8, 0] }]);
     const remaining = banded === 'contact' ? null : cap;
     assert.deepEqual(pick(), remaining);
+    assert.equal(sweep().length, Number(!!remaining));
     const cut = world.save();
     restore(empty);
     assert.deepEqual(pick(), cap);

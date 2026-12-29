@@ -5,6 +5,7 @@
  * This module reaches no world compiler, so that a domain without worlds reads an orphan pack
  * module without one in its build.
  */
+import { hasHooksContent } from '../../hooks/resolve';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { sourceReader } from '../../project/stdlib/defaults';
 import { joinPackagePath } from '../../project/directory/closure';
@@ -18,7 +19,11 @@ import {
 } from '../../project/source/failure';
 import { readWorldPack, type WorldIntentDiagnostic } from '../../project/world/intent';
 import { resolveSettings, type AshfoxSettingsOverride } from '../../settings';
-import type { RegionalStructure, StructureAuditEvaluator } from '../structure/contract';
+import type {
+  RegionalStructure,
+  StructureProduct,
+  StructureAuditEvaluator,
+} from '../structure/contract';
 import type { RegionalPack } from '../world/regional';
 import { createCameraLookup } from './cameraLookup';
 import type { ModelCompileProduct } from './models';
@@ -64,6 +69,10 @@ export const reject = (file: string, diagnostics: readonly WorldIntentDiagnostic
     })),
   );
 };
+
+function visualHooks({ colliders: _physical, ...visual }: StructureProduct['hooks']) {
+  return hasHooksContent(visual) ? visual : undefined;
+}
 
 const compilerOf = (
   source: WorkspaceModuleSource,
@@ -136,7 +145,7 @@ const compilerOf = (
         blockSettings,
         surfaces,
         playableMeta,
-        hooks,
+        hooks: visualHooks(hooks),
         audit,
       };
       object = { kind: 'structure', product, modelSources };

@@ -167,6 +167,11 @@ const originOf = (shape: StructureShape, rotation: QuarterTurn, box: Bounds2) =>
   return { x: box.minX - Math.min(first.x, last.x), z: box.minZ - Math.min(first.z, last.z) };
 };
 
+export function lotId(seed: number, symbol: string, box: Bounds2, segment?: number) {
+  const id = `lot:${seed}:${symbol}:${box.minX}:${box.minZ}`;
+  return segment === undefined ? id : id + ':' + segment;
+}
+
 const siteLot = (
   { input: { seed }, ground: { grid } }: LotContext,
   state: BlockState,
@@ -179,8 +184,9 @@ const siteLot = (
   const doors = asked.map((door) => shape.ports.find((port) => port.portId === door.portId)!);
   const box = lot.footprintBounds;
   const origin = { ...originOf(shape, lot.rotation, box), y: lot.padTick };
+  const site = lotId(seed, state.block.symbol, box);
   const structure: PlacedStructure = {
-    id: `lot:${seed}:${state.block.symbol}:${box.minX}:${box.minZ}`,
+    id: site,
     blockSymbol: state.block.symbol,
     packId,
     ordinal: place,
@@ -218,7 +224,7 @@ const siteLot = (
       lot.support === 'water'
         ? []
         : lot.doors.map(({ portId, threshold, outward, width, targetId }) => {
-            const id = `lot:${seed}:${state.block.symbol}:${box.minX}:${box.minZ}/${portId}`;
+            const id = `${site}/${portId}`;
             return { id, threshold, outward, width, targetId };
           }),
   };

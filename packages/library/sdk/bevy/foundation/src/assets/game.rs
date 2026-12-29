@@ -241,7 +241,7 @@ pub enum ColliderProfile {
     Block,
 }
 
-/// Model collision and verified access.
+/// Asset collision and verified access.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GameColliderSet {
@@ -261,12 +261,18 @@ pub struct GameColliderSet {
 
 impl GameColliderSet {
     fn valid(&self, clips: &[GameModelClip]) -> bool {
-        self.colliders.iter().all(|part| match part {
-            GameSolid::Box { bone, min, max } => {
-                !bone.is_empty() && min.iter().zip(max).all(|(a, b)| a < b)
-            }
-            GameSolid::Convex { bone, vertices } => !bone.is_empty() && vertices.len() >= 4,
-        }) && GameSpace::valid_list(&self.spaces)
+        self.aabb
+            .min
+            .iter()
+            .zip(self.aabb.max)
+            .all(|(&lo, hi)| lo <= hi)
+            && self.colliders.iter().all(|part| match part {
+                GameSolid::Box { bone, min, max } => {
+                    !bone.is_empty() && min.iter().zip(max).all(|(a, b)| a < b)
+                }
+                GameSolid::Convex { bone, vertices } => !bone.is_empty() && vertices.len() >= 4,
+            })
+            && GameSpace::valid_list(&self.spaces)
             && self.spaces.iter().all(|s| {
                 s.clip.as_ref().is_none_or(|name| {
                     clips
@@ -546,9 +552,8 @@ pub enum GameAssetEntry {
         clips: Vec<GameModelClip>,
         /// Required glTF extension names.
         required_extensions: Vec<String>,
-        /// Optional collider payload.
-        #[serde(default)]
-        colliders: Option<Box<GameColliderSet>>,
+        /// Physical solids in local metres.
+        colliders: Box<GameColliderSet>,
         /// Optional damage state payload.
         #[serde(default)]
         damage_state: Option<Value>,
@@ -571,6 +576,8 @@ pub enum GameAssetEntry {
         files: Vec<GameFileRecord>,
         /// Relative glTF/GLB path.
         model: String,
+        /// Physical solids in local metres.
+        colliders: Box<GameColliderSet>,
         /// Relative structure metadata path.
         meta: String,
         /// Must be `"gltf2"`.
@@ -929,7 +936,7 @@ fn validate_entry(
             if clips
                 .iter()
                 .any(|c| c.name.is_empty() || c.clip_id.is_empty() || c.duration_seconds < 0.)
-                || colliders.as_ref().is_some_and(|set| !set.valid(clips))
+                || !colliders.valid(clips)
             {
                 return Err(invalid(format!(
                     "{label} invalid clip or collision geometry"
@@ -948,11 +955,22 @@ fn validate_entry(
             meta,
             coordinate_system,
             units_per_block,
+            colliders,
             size,
             ..
         } => {
             if coordinate_system != "gltf2" || *units_per_block != 1 {
                 return Err(invalid(format!("{label} invalid gltf2/unitsPerBlock")));
+            }
+            if !colliders.valid(&[])
+                || !matches!(colliders.profile, ColliderProfile::Prop)
+                || !colliders.hitzones.is_empty()
+                || !colliders.spaces.is_empty()
+                || !colliders.colliders.iter().all(|part| match part {
+                    GameSolid::Box { bone, .. } | GameSolid::Convex { bone, .. } => bone == "root",
+                })
+            {
+                return Err(invalid(format!("{label} invalid collision geometry")));
             }
             if size.contains(&0) {
                 return Err(invalid(format!("{label}.size dimensions must be >= 1")));
@@ -1103,10 +1121,7 @@ fn check_state_links(assets: &[GameAssetEntry]) -> Result<PackBlocks, AshfoxMani
                 }
             }
         }
-        let required = states.is_some()
-            || colliders
-                .as_ref()
-                .is_some_and(|c| matches!(c.profile, ColliderProfile::Block));
+        let required = states.is_some() || matches!(colliders.profile, ColliderProfile::Block);
         if required != block.is_some() {
             return Err(invalid("Missing or unexpected block definition"));
         }
@@ -1122,11 +1137,7 @@ fn check_state_links(assets: &[GameAssetEntry]) -> Result<PackBlocks, AshfoxMani
                 states: states.clone(),
             });
         }
-        for name in colliders
-            .iter()
-            .flat_map(|c| &c.spaces)
-            .filter_map(|s| s.state.as_ref())
-        {
+        for name in colliders.spaces.iter().filter_map(|s| s.state.as_ref()) {
             if !states
                 .as_ref()
                 .is_some_and(|t| t.poses.iter().any(|p| p.name == *name))

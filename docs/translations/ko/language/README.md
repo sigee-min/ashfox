@@ -282,6 +282,17 @@ Placement facts declared on a model or structure.
 | `join` | `{"kind":"enum","values":["none","run","corner"]}` | true | `"none"` | Permitted joining mode. |
 | `activities` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Open activity tags. |
 
+### `at`
+
+One asset at a fixed world position before procedural fill.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `use` | `{"kind":"ref","target":"export"}` | false | — | Asset to place once. |
+| `position` | `{"kind":"vec3","unit":"block"}` | false | — | Signed world position (x, y, z) in blocks or metres. Grid fixtures address whole cells. |
+| `facing` | `{"kind":"enum","values":["south","east","north","west"]}` | false | — | World direction of the front. |
+| `mount` | `{"kind":"enum","values":["floor","floating"]}` | true | — | Require support below, or explicitly float. |
+
 ### `audio_rule`
 
 rule name { } in an export audio.

@@ -22,12 +22,12 @@ import type { AshfoxCameraTarget } from './worldTypes';
 export type { AshfoxCameraTarget };
 import type { AshfoxImpacts } from './impact';
 import type { ImpactMatrix } from '../../spec/impact';
-import type { GameAssetsWire, GameFileWire, GameSoundVariant } from '../../spec/gameManifest';
+import type { GameAssetsWire, GameAssetWire, GameSoundVariant } from '../../spec/gameManifest';
 import type {
   GameCrowdClip,
   GameCrowdMeta,
   GameSolid,
-  GameSpace,
+  GameColliderSet,
   ModelBlock,
   ModelStates,
 } from '../../spec/gameNested';
@@ -121,16 +121,7 @@ export interface AshfoxDamageStateMeta {
   readonly variants?: Readonly<Record<string, string>>;
 }
 
-export interface AshfoxColliderSet {
-  readonly profile: 'creature' | 'prop' | 'block';
-  readonly aabb: {
-    readonly min: readonly [number, number, number];
-    readonly max: readonly [number, number, number];
-  };
-  readonly colliders: readonly AshfoxCollider[];
-  readonly spaces?: readonly GameSpace[];
-  readonly hitzones?: readonly AshfoxHitZone[];
-}
+export type AshfoxColliderSet = GameColliderSet;
 
 export interface AshfoxHookAnchor {
   readonly id: string;
@@ -170,10 +161,7 @@ export interface AshfoxArmorMeta {
   readonly setId?: string;
 }
 
-export interface AshfoxManifestAsset {
-  readonly id: string;
-  readonly kind: 'model' | 'structure' | 'sprite' | 'sound' | 'vfx' | 'world';
-  readonly files: readonly GameFileWire[];
+export type AshfoxManifestAsset = GameAssetWire & {
   readonly meta?: string;
   readonly model?: string;
   readonly unitsPerMeter?: number;
@@ -184,7 +172,6 @@ export interface AshfoxManifestAsset {
   readonly markStartSeconds?: number;
   readonly codec?: 'wav' | 'ogg';
   readonly variants?: readonly AshfoxSoundVariant[];
-  readonly colliders?: AshfoxColliderSet;
   readonly damageState?: AshfoxDamageStateMeta;
   readonly states?: ModelStates;
   readonly block?: ModelBlock;
@@ -196,7 +183,7 @@ export interface AshfoxManifestAsset {
   readonly pixelsPerUnit?: number;
   readonly filter?: AshfoxSpriteFilter;
   readonly nineSlice?: AshfoxNineSlice;
-}
+};
 
 /**
  * Typed SDK view of a game asset manifest validated by `readGameAssetsManifest`

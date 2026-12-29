@@ -133,7 +133,7 @@ export interface RegionalVoxelDirectory {
     standable?: boolean;
   }[];
   transmissions: number[];
-  /** Definition names addressed by the zero-cuboid entries in a structure palette. */
+  /** Definition names addressed by the zero-cuboid entries in a brick palette. */
   blocks?: string[];
   placements?: { id: string; transform: number }[];
   /** Response policy only. The placement owns the resolved support. */

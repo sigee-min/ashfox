@@ -4,6 +4,7 @@ import { brickField, writeCell, cellIndices, readCell, type BrickField } from '.
 import type { Vec3 } from '../../../model/identity';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 import type {
+  PlayableCollider,
   PlayableInteractable,
   PlayableLight,
   PlayableStructureMeta,
@@ -131,7 +132,7 @@ const buildInteractables = (
   return out;
 };
 
-const openObstructions = (grid: StructureGrid, interiors: PlayableStructureMeta['colliders']) => {
+const openObstructions = (grid: StructureGrid, interiors: readonly PlayableCollider[]) => {
   const [w, , d] = grid.size;
   const obstacles = new ColliderBoundsIndex(interiors);
   return (x: number, y: number, z: number) => {
@@ -192,7 +193,7 @@ const buildNavigation = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
   walkable: BrickField | undefined,
-  interiors: PlayableStructureMeta['colliders'],
+  interiors: readonly PlayableCollider[],
 ): PlayableStructureMeta['navigation'] => {
   const [w, , d] = grid.size;
   const originY = grid.originY ?? 0;
@@ -239,7 +240,11 @@ export const buildPlayableStructureMeta = (
   lights: readonly PlayableLight[],
   hooks: HooksDocument | undefined,
   descriptors: readonly BlockDescriptor[] = grid.states.map(describeBlockState),
-): { playableMeta: PlayableStructureMeta; walkable: BrickField | undefined } => {
+): {
+  colliders: import('../../../model/collider').ModelColliderSet;
+  playableMeta: PlayableStructureMeta;
+  walkable: BrickField | undefined;
+} => {
   const [w, h, d] = grid.size;
   const originY = grid.originY ?? 0;
   const boundsMin: Vec3 = [-w / 2, originY, -d / 2];
@@ -265,13 +270,19 @@ export const buildPlayableStructureMeta = (
   const interiors = collectInteriorColliders(catalog, grid);
   return {
     walkable,
+    colliders: {
+      profile: 'prop',
+      aabb: { min: boundsMin, max: boundsMax },
+      colliders: [...mergeGridColliders(grid, descriptors), ...interiors].map(
+        ({ from: min, to: max }) => ({ shape: 'box', bone: 'root', min, max }),
+      ),
+    },
     playableMeta: {
       schemaVersion: 1,
       id: grid.id,
       unitsPerBlock: 1,
       bounds: { min: boundsMin, max: boundsMax },
       ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
-      colliders: [...mergeGridColliders(grid, descriptors), ...interiors],
       zones,
       lights,
       interactables: buildInteractables(grid, descriptors, hooks),

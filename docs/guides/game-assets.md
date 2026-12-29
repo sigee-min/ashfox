@@ -135,7 +135,7 @@ inside the game folder. Build receipts remain in the canonical build bundle.
 | Asset kind  | Runtime fields                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `model`     | `model` file path, glTF coordinate convention, `unitsPerMeter`, required extensions, action names, `clipId` values and durations, model `colliders` (solid parts, rest bounds and usable spaces), and optional `crowd` (`settings { crowd = true; }` `.bat.bin`/`.bat.json` paths + clip row metadata)                                                                                                                                     |
-| `structure` | `model` file path, `meta` (`.structure.json`), `unitsPerBlock`, required extensions, `size`, zone/light/interactable counts                                                                                                                                                                                                                                                                                           |
+| `structure` | `model` file path, `meta` (`.structure.json`), `colliders`, `unitsPerBlock`, required extensions, `size`, zone/light/interactable counts                                                                                                                                                                                                                                                                              |
 | `sprite`    | Canvas `width`, `height` and `pixelsPerUnit`. The atlas holds frame geometry. Separate images carry `image`, `filter` and optional `nineSlice` margins.                                                                                                                                                                                                                                                              |
 | `sound`     | codec and named variants with file paths, `frames`, `durationSeconds`, `sampleRate`, `channels`, `playback`, gapless OGG loop bounds (`loopStartSample`, `loopEndSample`), and `stream` (loops and variants of 6 s or longer stream; short one-shots preload into memory). In a `wav` pack built with a Vorbis encoder available, streamed variants are transcoded to `.ogg` and carry a variant-level `codec: "ogg"` |
 | `vfx`       | `model` file path, `vfxSpec` (`.vfx.json`), required extensions, `loop` (`once` or `loop`) and `durationSeconds` copied from the compiled spec, so runtimes retire `once` effects at their end and keep `loop` effects until stopped                                                                                                                                                                                  |
@@ -312,15 +312,17 @@ handle while using the atlas. Spawn the `(Sprite, Anchor)` from `atlas.frame(id)
 at the pivot when present. All sprites share one image handle. Use
 `sourceToWorld` or `source_to_world` for sockets and box corners.
 
-A structure's `.structure.json` `colliders` are the structure's collision: local
-axis-aligned boxes in blocks (x and z centred on the footprint, y up from the pad),
-derived per block shape. Stairs are stepped treads no taller than `0.5` block per
-step, slabs are half blocks, fences and walls stand `1.5` blocks tall, and doors,
-ladders, carpets, torches, lanterns, pots and vines have no collider. A runtime
-places them with the placement transform (translate to the pad, then rotate about
-Y by the placement facing) and reads `navigation` for entry cells and floor
-levels. Do not
-replace them with one footprint box: that seals doors and interiors.
+Models and structures both publish `asset.colliders`. Its `colliders` list holds
+physical boxes or convex hulls in local metres, with the same right-handed axes as
+the GLB and +Y up. An empty list means no solid, even with a nonzero visual
+`aabb`. Apply the named model bone transform or the identity frame `root` of a
+structure, then the placement rotation and translation once. A structure has
+one metre per block, with X and Z centred on the footprint and Y measured from
+the pad. Read entry cells and floor levels from `meta.navigation`.
+
+Use `SpatialBody` for moving instances. Grid cells already provide committed
+collision and picks. Registering the same object again produces duplicate contacts.
+Rig hit zones are separate from physical solids.
 
 ## Build a mixed infected pack
 

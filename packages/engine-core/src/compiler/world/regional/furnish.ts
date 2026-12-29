@@ -281,6 +281,7 @@ const hung = (
     if (!face) continue;
     if (!freeAlong(setter, anchor)) return [];
     const { object, low, high, heightTicks } = face;
+    if (object.cell && (from === 'top' ? high : low) % 2) continue;
     const [least, most] = reach!;
     const drawn = 2 * least + (hashAt(setter, slot, 5) % (Math.round(2 * (most - least)) + 1));
     const count = Math.min(Math.floor((high - low) / heightTicks), Math.ceil(drawn / heightTicks));

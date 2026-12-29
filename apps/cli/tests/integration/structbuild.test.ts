@@ -136,7 +136,10 @@ const assertStructureOutputs = (nbtExp: Output, glbExp: Output): void => {
   const playableMeta = JSON.parse(
     fs.readFileSync(path.join(glbExp.directory, `${glbExp.id}.structure.json`), 'utf8'),
   );
-  assert.ok(Array.isArray(playableMeta.colliders) && playableMeta.colliders.length > 0);
+  const hooks = JSON.parse(
+    fs.readFileSync(path.join(glbExp.directory, `${glbExp.id}.hooks.json`), 'utf8'),
+  );
+  assert.ok(hooks.colliders.colliders.length > 0);
   assert.ok(Array.isArray(playableMeta.zones));
   assert.deepEqual(
     playableMeta.zones.map((zone: { id: string }) => zone.id),
@@ -266,6 +269,7 @@ const testStandaloneStructureChecks = async (temp: string): Promise<void> => {
   const built = (await runJson('build', cfg, '--json')).result;
   const out = built.exports[0].directory;
   const meta = JSON.parse(fs.readFileSync(path.join(out, 'arcade.structure.json'), 'utf8'));
+  const hooks = JSON.parse(fs.readFileSync(path.join(out, 'arcade.hooks.json'), 'utf8'));
   assert.equal(meta.navigation.walkableCellCount, 12);
   assert.deepEqual(meta.navigation.floorLevels, [0, 1]);
   for (const point of [
@@ -274,8 +278,8 @@ const testStandaloneStructureChecks = async (temp: string): Promise<void> => {
     [2, 5.5, 0],
   ])
     assert.ok(
-      meta.colliders.some((c: { from: number[]; to: number[] }) =>
-        point.every((n, i) => c.from[i]! < n && n < c.to[i]!),
+      hooks.colliders.colliders.some((c: { min: number[]; max: number[] }) =>
+        point.every((n, i) => c.min[i]! < n && n < c.max[i]!),
       ),
     );
 };

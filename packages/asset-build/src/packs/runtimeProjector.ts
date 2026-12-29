@@ -38,8 +38,8 @@ export const readCatalogHooksMeta = (
   hooksPath: string | undefined,
   clips: CatalogAsset<'model'>['metadata']['clips'],
   readBytes: (path: string) => Uint8Array | undefined,
-): { readonly colliders?: ModelColliderSet; readonly damageState?: ModelDamageStateMeta } => {
-  if (!hooksPath) return {};
+): { readonly colliders: ModelColliderSet; readonly damageState?: ModelDamageStateMeta } => {
+  if (!hooksPath) throw new BuildFailure('pack.source', 'Missing asset hooks');
   const bytes = readBytes(hooksPath);
   if (!bytes) throw new BuildFailure('pack.source', `${hooksPath}: missing hooks input`);
   const record = readJsonRecord(
@@ -48,14 +48,12 @@ export const readCatalogHooksMeta = (
     `${hooksPath}: invalid hooks document`,
   );
   const hooks = {
-    ...(Object.hasOwn(record, 'colliders') ? { colliders: record.colliders } : {}),
+    colliders: record.colliders,
     ...(Object.hasOwn(record, 'damageState') ? { damageState: record.damageState } : {}),
   };
-  if (Object.hasOwn(hooks, 'colliders') || Object.hasOwn(hooks, 'damageState')) {
-    validateModelMeta(hooksPath, { ...hooks, clips });
-  }
+  validateModelMeta(hooksPath, { ...hooks, clips });
   return hooks as {
-    readonly colliders?: ModelColliderSet;
+    readonly colliders: ModelColliderSet;
     readonly damageState?: ModelDamageStateMeta;
   };
 };

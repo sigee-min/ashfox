@@ -14,6 +14,11 @@ export interface CellState {
   boxes: CellBox[];
 }
 
+/** The same installed cell encoding in terrain and structure bricks. */
+export function installedState(collision: number, state: number, turn: number): CellState {
+  return { boxes: [], collision, transmission: (state << 2) | (-turn & 3) };
+}
+
 function dictionary<T>() {
   const rows: T[] = [];
   const keys = new Map<string, number>();

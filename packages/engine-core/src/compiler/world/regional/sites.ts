@@ -7,8 +7,10 @@ import { binding, patch, type SupportCell } from '../support';
 import { turnedCell, solidTicks } from './shape';
 import { socket, firstLane } from './portal';
 import { contentOf } from './lookup';
-import type { LotPlan } from './lots';
-import type { ZoneGround } from './terrain';
+import { lotId, type LotPlan } from './lots';
+import { sampleZone, type WorldTerrain, type ZoneGround } from './terrain';
+import { turned } from './measure';
+import { objectItem, placed } from './spots';
 import { nearest, type Run } from './volume';
 import {
   RegionalFailure,
@@ -23,7 +25,11 @@ type Owner = { site: PlacedStructure; house: House };
 type Site = { origin: WalkCell; rotation: QuarterTurn; anchors?: SupportCell[] };
 const directions = [OUTWARD.south!, OUTWARD.east!, OUTWARD.north!, OUTWARD.west!] as const;
 
-function reject(p: Place, reason: string): never {
+type SiteRequest = Pick<
+  Place,
+  'name' | 'span' | 'symbol' | 'mount' | 'support' | 'use' | 'search' | 'clearance'
+>;
+function reject(p: Pick<Place, 'name' | 'span'>, reason: string): never {
   throw new RegionalFailure({
     code: 'world.invalid-placement',
     span: p.span,
@@ -80,7 +86,7 @@ function reservations(
   input: RegionalInput,
   ground: ZoneGround,
   earlier: readonly ZonePlan[],
-  planned: LotPlan,
+  planned?: LotPlan,
 ) {
   const { grid } = ground;
   const claims = new Map<number, Run[]>();
@@ -109,16 +115,26 @@ function reservations(
       )
         hold(x, z, low, high);
   }
+  const addStructure = (p: PlacedStructure) => occupy(p.footprint, p.bottomTick, p.topTick);
+  const addGround = (c: WalkCell) => hold(c.x, c.z, c.y - 1, c.y + 4);
   for (const zone of earlier) {
-    for (const p of zone.structures) occupy(p.footprint, p.bottomTick, p.topTick);
-    for (const p of zone.objects) occupy(p.footprint, p.origin.y, p.origin.y + p.heightTicks);
-    for (const c of zone.ground) hold(c.x, c.z, c.y - 1, c.y + 4);
+    zone.structures.forEach(addStructure);
+    zone.ground.forEach(addGround);
+    for (const p of zone.objects) {
+      const top = p.origin.y + p.heightTicks;
+      occupy(p.footprint, p.origin.y, top);
+      for (const [dx, dz, low] of p.hanging ?? [])
+        hold(p.origin.x + dx, p.origin.z + dz, p.origin.y + low, top);
+    }
   }
-  for (const p of planned.structures) occupy(p.footprint, p.bottomTick, p.topTick);
-  for (const c of [...planned.frontage.publicCells, ...planned.frontage.walk, ...planned.porches])
-    hold(c.x, c.z, c.y - 1, c.y + 4);
-  for (const c of planned.contacts) hold(c.x, c.z, c.y - 1, c.y);
-  return { index, occupy, claims, grid, blocked: routeEnvelope(input) };
+  if (planned) {
+    planned.structures.forEach(addStructure);
+    planned.frontage.publicCells.forEach(addGround);
+    planned.frontage.walk.forEach(addGround);
+    planned.porches.forEach(addGround);
+    for (const c of planned.contacts) hold(c.x, c.z, c.y - 1, c.y);
+  }
+  return { seed: input.intent.seed, index, occupy, claims, grid, blocked: routeEnvelope(input) };
 }
 
 function routeEnvelope(input: RegionalInput) {
@@ -192,7 +208,7 @@ function bankPatch(
   return cells;
 }
 
-function mountNormal(block: Place) {
+function mountNormal(block: SiteRequest) {
   const face = OUTWARD[block.mount ?? 'floor'];
   return face
     ? { x: face.dx, y: 0, z: face.dz }
@@ -239,19 +255,17 @@ function occupiedHeight({ grid }: House) {
 function resolveSite(
   space: Space,
   house: House,
-  block: Place,
+  block: SiteRequest,
   site: Site,
-  owner: Owner | undefined,
-  id: string,
-  ordinal: number,
   height: number,
+  owner?: Owner,
+  ordinal?: number,
 ): PlacedStructure {
   const box = footprint(site, house);
   const normal = mountNormal(block);
-  const [a, b] = block.search ?? [0, 0];
+  const { search: [a, b] = [0, 0], clearance = 0 } = block;
   const { rotation, origin } = site;
   const interval = [origin.y + 2 * a, origin.y + 2 * b] as const;
-  const clearance = block.clearance ?? 0;
   const floating = block.mount === 'floating';
   const below = normal.y < 0 || floating ? clearance : 0;
   const above = normal.y < 0 ? 0 : clearance;
@@ -272,9 +286,9 @@ function resolveSite(
     if (!floating && !contacts.length) continue;
     space.occupy(box, low, high);
     return {
-      id,
+      id: lotId(space.seed, block.symbol, box, ordinal),
       blockSymbol: block.symbol,
-      ordinal,
+      ordinal: ordinal ?? 0,
       packId: block.use[0]!.id,
       origin: position,
       rotation,
@@ -297,6 +311,129 @@ function resolveSite(
     };
   }
   return reject(block, 'has no clear supported transform within its bounds');
+}
+
+type Exact = WorldBlockIntent<'at'>;
+
+function exactSpace(
+  input: RegionalInput,
+  terrain: WorldTerrain,
+  earlier: readonly ZonePlan[],
+  block: Exact,
+  box: Bounds2,
+) {
+  const { minX, maxX, minZ, maxZ } = terrain.bounds;
+  if (
+    !Object.values(box).every(Number.isSafeInteger) ||
+    box.minX < minX ||
+    box.maxX > maxX ||
+    box.minZ < minZ ||
+    box.maxZ > maxZ
+  )
+    reject(block, 'is outside the terrain');
+  return reservations(input, sampleZone(terrain, box), earlier);
+}
+
+function exactObject(
+  input: RegionalInput,
+  terrain: WorldTerrain,
+  earlier: readonly ZonePlan[],
+  block: Exact,
+) {
+  const {
+    position: [x, y, z],
+    mount,
+  } = block;
+  const { item } = objectItem(input, block, 'land');
+  const facing = OUTWARD[block.facing]!;
+  const size = turned(item.size, facing);
+  if (size.cell && (mount === 'floating' || ![x, y / 2, z].every(Number.isSafeInteger)))
+    reject(block, 'requires an integral supported grid cell');
+  const anchor = size.cell ? ([x + 0.5, z + 0.5] as const) : ([x, z] as const);
+  const left = Math.floor(anchor[0] - size.sizeX / 2),
+    near = Math.floor(anchor[1] - size.sizeZ / 2);
+  const width = Math.ceil(anchor[0] + size.sizeX / 2) - left,
+    depth = Math.ceil(anchor[1] + size.sizeZ / 2) - near;
+  const object = placed(
+    item,
+    { x: left, z: near, facing },
+    y,
+    { sizeX: width, sizeZ: depth },
+    anchor,
+  );
+  const box = object.footprint;
+  const extent = { ...box };
+  for (const [dx, dz] of object.hanging ?? []) {
+    extent.minX = Math.min(extent.minX, left + dx);
+    extent.maxX = Math.max(extent.maxX, left + dx);
+    extent.minZ = Math.min(extent.minZ, near + dz);
+    extent.maxZ = Math.max(extent.maxZ, near + dz);
+  }
+  const space = exactSpace(input, terrain, earlier, block, extent);
+  const top = y + size.heightTicks;
+  if (!free(space, box, y, top, y)) reject(block, 'has no clearance');
+  for (const [dx, dz, ticks] of object.hanging ?? []) {
+    const u = left + dx,
+      v = near + dz;
+    if (!free(space, { minX: u, maxX: u, minZ: v, maxZ: v }, y + ticks, top, y + ticks))
+      reject(block, 'has no overhead clearance');
+  }
+  const normal = { x: 0, y: 1, z: 0 };
+  const interval = [y, y] as const;
+  const floating = mount === 'floating';
+  const cells = floating ? [] : supports(space, undefined, box, normal, y, top, 'land', y);
+  if (!floating && !cells.length) reject(block, 'has no support at the requested height');
+  return {
+    ...object,
+    binding: floating
+      ? {
+          mode: 'floating' as const,
+          origin: object.origin,
+          interval,
+          facing,
+          footprint: box,
+          clearance: size.heightTicks,
+        }
+      : binding(box, facing, interval, size.heightTicks, 'land', normal, cells),
+  };
+}
+
+export function exactSites(input: RegionalInput, terrain: WorldTerrain) {
+  const zones: ZonePlan[] = [];
+  for (const block of input.intent.ats) {
+    const {
+      use,
+      position: [x, y, z],
+      symbol,
+    } = block;
+    const common = {
+      id: symbol,
+      ground: [],
+      contacts: [],
+      headroom: [],
+      kit: new Map<string, string>(),
+    };
+    if (use.kind !== 'structure') {
+      const object = exactObject(input, terrain, zones, block);
+      zones.push({ ...common, bounds: object.footprint, objects: [object], structures: [] });
+      continue;
+    }
+    if (![x, y / 2, z].every(Number.isSafeInteger))
+      reject(block, 'requires whole grid coordinates');
+    const house = contentOf(input.packs, use, 'structure', block.span);
+    const site = {
+      origin: { x, y, z },
+      rotation: directions.indexOf(OUTWARD[block.facing]!) as QuarterTurn,
+    };
+    const bounds = footprint(site, house);
+    const space = exactSpace(input, terrain, zones, block, bounds);
+    const height = occupiedHeight(house);
+    if (!height) reject(block, 'has no occupied cells');
+    const request = { ...block, support: 'land' as const, use: [use] };
+    const structure = resolveSite(space, house, request, site, height);
+    zones.push({ ...common, bounds, objects: [], structures: [structure] });
+  }
+  return zones;
 }
 
 function span(
@@ -401,16 +538,15 @@ export function resolveSites(
     const height = occupiedHeight(house);
     if (!height) reject(block, 'has no occupied cells');
     sites.forEach((site, i) => {
-      const box = footprint(site, house);
-      const id = [
-        'lot',
-        input.intent.seed,
-        block.symbol,
-        box.minX,
-        box.minZ,
-        ...(block.join ? [i] : []),
-      ].join(':');
-      const result = resolveSite(space, house, block, site, owner, id, i, height);
+      const result = resolveSite(
+        space,
+        house,
+        block,
+        site,
+        height,
+        owner,
+        block.join ? i : undefined,
+      );
       structures.push(result);
       remember(result);
     });
@@ -472,7 +608,7 @@ function topological<T extends { symbol: string }>(
 function heights(
   space: Space,
   owner: Owner | undefined,
-  block: Place,
+  block: SiteRequest,
   box: Bounds2,
   normal: WalkCell,
   origin: WalkCell,

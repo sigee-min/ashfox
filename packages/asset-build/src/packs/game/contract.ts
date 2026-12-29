@@ -30,7 +30,7 @@ export type RuntimeAsset = RuntimeAssetBase &
         unitsPerMeter: number;
         requiredExtensions: readonly string[];
         clips: readonly Readonly<{ name: string; clipId: string; durationSeconds: number }>[];
-        colliders?: ModelColliderSet;
+        colliders: ModelColliderSet;
         damageState?: ModelDamageStateMeta;
         block?: import('@ashfox/engine-core/exports/nonWorld').ModelBlock;
         states?: import('@ashfox/engine-core/exports/nonWorld').ModelStates;
@@ -40,6 +40,7 @@ export type RuntimeAsset = RuntimeAssetBase &
       }>
     | Readonly<{
         kind: 'structure';
+        colliders: ModelColliderSet;
         model: string;
         meta: string;
         coordinateSystem: 'gltf2';

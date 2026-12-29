@@ -9,8 +9,7 @@ const voxelIndex = (n: number, count: number) => Number.isInteger(n) && n >= 0 &
 function checkVoxelTables(d: RegionalVoxelDirectory, layers: number) {
   if (d.blocks !== undefined)
     checkVoxel(
-      d.size &&
-        Array.isArray(d.blocks) &&
+      Array.isArray(d.blocks) &&
         d.blocks.length > 0 &&
         d.blocks.length <= 65535 &&
         d.blocks.every((name) => typeof name === 'string' && name.length) &&

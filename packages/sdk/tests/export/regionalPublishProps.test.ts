@@ -58,60 +58,75 @@ registerTest(
     );
     const pack = rd.COMPACT_KIT.replace(
       'export prop post = "./post.ashfox";',
-      'export prop hedge = "std/asset/nature/hedge"; ' +
+      'export prop candle = "std/asset/furniture/candle"; export prop hedge = "std/asset/nature/hedge"; ' +
         posts.map((id) => `export prop ${id} = "./${id}.ashfox";`).join(' '),
     );
     const street = rd.COMPACT.replace(
       /populate lamps[^}]+}/,
-      'populate hedge { along = main; use = k.hedge; spacing = 1b; } ' +
+      'at lamp { use = k.candle; position = (-33b, 4b, -32b); facing = west; } ' +
+        'at fixed { use = k.north; position = (-16.25m, 24.5m, 0m); facing = east; mount = floating; } ' +
+        'populate hedge { along = main; use = k.hedge; spacing = 1b; } ' +
         posts.map((id) => `populate ${id} { in = core; use = k.${id}; count = 32; }`).join(' '),
     );
-    const streetWorld = compiler.openRegionalWorld(
-      regionalSource({
-        'a/kit.ashfox': pack.replace(
-          'module kit {',
-          'module kit { import "std/asset/furniture/barrel" as barrel;',
-        ),
-        'a/w.ashfox': street,
-        'a/kiln.ashfox': readFileSync(
-          join(__dirname, '../../../../docs/showcase/assets/structures/cliff_archive.ashfox'),
-          'utf8',
-        )
-          .replace('../module/quay/', './')
-          .replace('(13b, 24b, 18b)', '(17b, 24b, 18b)')
-          .replace(
-            'room gallery {',
-            `room wing {
+    const openStreet = (source: string) =>
+      compiler.openRegionalWorld(
+        regionalSource({
+          'a/kit.ashfox': pack.replace(
+            'module kit {',
+            'module kit { import "std/asset/furniture/barrel" as barrel;',
+          ),
+          'a/w.ashfox': source,
+          'a/kiln.ashfox': readFileSync(
+            join(__dirname, '../../../../docs/showcase/assets/structures/cliff_archive.ashfox'),
+            'utf8',
+          )
+            .replace('../module/quay/', './')
+            .replace('(13b, 24b, 18b)', '(17b, 24b, 18b)')
+            .replace(
+              'room gallery {',
+              `room wing {
             from = (12b, 2b); size = (4b, 7b); kind = storage;
             plinth = wall; wall = wall; floor = wall; ceiling = boards; frame = post;
           } room gallery {`,
-          )
-          .replace(
-            'palette {',
-            'palette { upright = trees.block_oak_log; across = trees.block_dark_oak_log(axis = x);',
-          )
-          .replace(
-            '  anchor entrance',
-            `  set { at = (3b, 1b, 16b); block = upright; }
+            )
+            .replace(
+              'palette {',
+              'palette { upright = trees.block_oak_log; across = trees.block_dark_oak_log(axis = x);',
+            )
+            .replace(
+              '  anchor entrance',
+              `  set { at = (3b, 1b, 16b); block = upright; }
             box { from = (7b, 1b, 16b); to = (9b, 1b, 16b); block = wall; }
             box { from = (8b, 1b, 15b); to = (8b, 1b, 17b); block = wall; }
             set { at = (8b, 1b, 16b); block = across; }
             anchor entrance`,
-          )
-          .replace('solids.block_deepslate_bricks', 'solids.block_terracotta')
-          .replace('solids.block_bookshelf', 'solids.block_barrel'),
-        'a/quay.ashfox': quaySource(),
-        ...lampFiles,
-      }),
-      worldContent(),
-    );
+            )
+            .replace('solids.block_deepslate_bricks', 'solids.block_terracotta')
+            .replace('solids.block_bookshelf', 'solids.block_barrel'),
+          'a/quay.ashfox': quaySource(),
+          ...lampFiles,
+        }),
+        worldContent(),
+      );
+    for (const [at, reason] of [
+      ['-33.5b, 4b', /integral/],
+      ['-33b, 12b', /support/],
+      ['-129b, 4b', /outside/],
+    ] as const)
+      assert.throws(() => openStreet(street.replace('-33b, 4b', at)).layOut(), reason);
+    const crowded = street.replace(/at lamp ([^}]+})/, '$& at duplicate $1');
+    assert.throws(() => openStreet(crowded).layOut(), /clearance/);
+    const streetWorld = openStreet(street);
     const town = streetWorld.layOut();
     const { directory } = await publishRegional(
       join(root, 'street'),
       compiler.writeRegional({
         ...world,
         ...town,
-        placeable: [virtualLibraryLogicalPath('std/asset/furniture/barrel')],
+        placeable: [
+          ...streetWorld.placeable(),
+          virtualLibraryLogicalPath('std/asset/furniture/barrel'),
+        ],
         ...regionalBlockModels(streetWorld, town.modelAt, (_, model) =>
           regionalModel(cache, model, false),
         ),
@@ -170,6 +185,17 @@ registerTest(
     const placements = [...roadTiles.values()].flatMap((tile) =>
       tile.level ? [] : rd.placementsOf(directory, tile),
     );
+    assert.ok([...roadTiles.values()].some((t) => t.voxels?.blocks?.includes('candle')));
+    assert.ok(!placements.some((p) => p.id.includes('at:lamp')));
+    const fixed = placements.filter((p) => p.id.includes('at:fixed'));
+    assert.equal(fixed.length, 1);
+    assert.partialDeepStrictEqual(fixed[0], {
+      x: -16.25,
+      y: 49,
+      z: 0,
+      turn: 3,
+      support: { mode: 'floating' },
+    });
     const UP = new THREE.Vector3(0, 1, 0);
     const loadGlb = (rel: string) => {
       const { doc, bin } = parseGlb(readFileSync(join(directory, rel)));

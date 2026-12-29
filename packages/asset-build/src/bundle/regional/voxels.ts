@@ -74,6 +74,17 @@ export function voxelInputOf(
 }
 export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8Array) {
   const masks = blockMasks(header, (file) => read(file.path));
+  function checkStates(
+    d: RegionalVoxelDirectory,
+    palettes: ReturnType<typeof readVoxelRecords>['palettes'],
+  ) {
+    for (const { refs } of palettes.values())
+      for (let i = 0; i < refs.length; i += 3) {
+        if (refs[i + 2] !== 0xffffffff) continue;
+        const mask = masks.get(d.blocks![refs[i]!]!);
+        check(mask && mask & (1 << (refs[i + 1]! >> 2)));
+      }
+  }
   const origins = new Map<string, number>();
   const ids = new Set<bigint>();
   for (const model of header.archetypes) {
@@ -93,12 +104,7 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
       );
       checkBlockNames(d, masks);
       check(Number.isInteger(d.originY));
-      for (const { refs } of palettes.values())
-        for (let i = 0; i < refs.length; i += 3) {
-          if (refs[i + 2] !== 0xffffffff) continue;
-          const mask = masks.get(d.blocks![refs[i]!]!);
-          check(mask && mask & (1 << (refs[i + 1]! >> 2)));
-        }
+      checkStates(d, palettes);
       for (const { id, file } of fragments) {
         const table = trim.get(id);
         check(table);
@@ -124,6 +130,7 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
     verified(tile.pack.path, (abi) => {
       const {
         directory: d,
+        palettes,
         slice,
         finish,
       } = readVoxelRecords(abi, input, header.arrays.terrain.layers.length, {
@@ -132,6 +139,7 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
         side: header.tileBlocks,
       });
       checkBlockNames(d, masks);
+      checkStates(d, palettes);
       check(d.supportLoss?.prop === 'detach' && d.supportLoss.actor === 'release');
       const placed = placements.filter((p) => p.id.startsWith('lot:'));
       check(d.placements && d.placements.length === placed.length);

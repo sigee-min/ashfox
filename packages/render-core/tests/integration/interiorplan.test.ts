@@ -34,7 +34,6 @@ const payload = (rooms: readonly Room[]): StructureObservationPayload => ({
     id: 'interior-sheet',
     unitsPerBlock: 1,
     bounds: { min: [-60, 0, -20], max: [60, 20, 20] },
-    colliders: [],
     zones: [],
     lights: [],
     interactables: [],

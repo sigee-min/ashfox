@@ -17,6 +17,7 @@ import type { RegionalPlan } from '../../../../../compiler/world/regional';
 import type { ObjectSource, RegionalInput } from '../../../../../compiler/world/regional';
 import type { StructureShapeGrid } from '../../../../../compiler/world/regional';
 import { contentOf } from '../../../../../compiler/world/regional/lookup';
+import { structureSources } from '../../../../../compiler/world/regional/plan';
 import { measureObject } from '../../../../../compiler/world/regional/measure';
 import type { CompiledModel } from '../../../../../model/compiled';
 import type { WorldAtmosphereWire } from '../../../../../../../library/sdk/spec/lookWire';
@@ -182,16 +183,12 @@ export const sourcesOf = (
   input: RegionalInput,
   plan: RegionalPlan,
 ): ReadonlyMap<string, PlacedSource> => {
-  const { places, populates } = input.intent;
+  const { populates, ats } = input.intent;
   const sources = new Map<string, PlacedSource>();
   const add = (id: string, file: string) => sources.set(id, { object: input.objectOf(file), file });
-  for (const { use, span } of places) {
-    for (const ref of use) {
-      const { grid, sources: files } = contentOf(input.packs, ref, 'structure', span);
-      sources.set(ref.id, { object: grid, file: files[0]! });
-    }
-  }
-  for (const { use, span } of populates) {
+  for (const [id, { grid, sources: files }] of structureSources(input))
+    sources.set(id, { object: grid, file: files[0]! });
+  for (const { use, span } of [...populates, ...ats.filter((b) => b.use.kind !== 'structure')]) {
     const kind = use.kind === 'actor' ? 'actor' : 'prop';
     add(use.id, contentOf(input.packs, use, kind, span).object);
   }
