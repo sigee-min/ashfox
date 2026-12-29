@@ -1,7 +1,7 @@
+import type { ClipSpec } from './rigIndex';
 import { TRANSFORM_CHANNELS } from '../model/motion';
 import { add3, length3, lerp3, mul3 } from '../math/vec3';
 import type {
-  ClipSpec,
   ContactCue,
   FootLockWindow,
   IkLimbSpec,
@@ -9,11 +9,9 @@ import type {
   LayerSpec,
   Quat,
   RigJoint,
-  RigSpec,
 } from './contract';
 import type { Vec3 } from '../model/identity';
 import { compileGait, type FootTrajectory } from './gait';
-import { buildRigJointIndex, computeRestWorldTransforms } from './rigIndex';
 import {
   applyPreparedWaves,
   prepareJointTrackSamplers,
@@ -130,14 +128,12 @@ const evaluateBinding = (
   return applyPreparedWaves(b.waves, time, dur, raw);
 };
 
-const deriveGaitRigMetrics = (rig: RigSpec) => {
-  const legs = (rig.ikLimbs ?? []).filter((ik) => {
-    const end = rig.joints.find((j) => j.id === ik.endEffectorId);
+const deriveGaitRigMetrics = ({ rig, ikLimbs }: ClipSpec) => {
+  const legs = ikLimbs.filter((ik) => {
+    const end = rig.byId.get(ik.endEffectorId);
     return end?.limb === 'leg' && end.role === 'end_limb';
   });
   if (legs.length === 0) return undefined;
-  const rigIndex = buildRigJointIndex(rig.joints);
-  const restWorld = computeRestWorldTransforms(rigIndex);
   let sumLen = 0;
   let reference = 0;
   let sumHipX = 0;
@@ -145,9 +141,9 @@ const deriveGaitRigMetrics = (rig: RigSpec) => {
   let minTotal = Infinity;
   let maxDiff = 0;
   for (const ik of legs) {
-    const lower = rigIndex.byId.get(ik.chain[1]);
-    const end = rigIndex.byId.get(ik.endEffectorId);
-    const upper = rigIndex.byId.get(ik.chain[0]);
+    const lower = rig.byId.get(ik.chain[1]);
+    const end = rig.byId.get(ik.endEffectorId);
+    const upper = rig.byId.get(ik.chain[0]);
     if (!lower || !end || !upper) continue;
     const uLen = length3(lower.restPosition);
     const lLen = length3(end.restPosition);
@@ -156,8 +152,8 @@ const deriveGaitRigMetrics = (rig: RigSpec) => {
     reference += ik.referenceLength ?? total;
     minTotal = Math.min(minTotal, total);
     maxDiff = Math.max(maxDiff, Math.abs(uLen - lLen));
-    const upperPos = restWorld.get(upper.id)?.pos;
-    const endPos = restWorld.get(end.id)?.pos;
+    const upperPos = rig.restWorld.get(upper.id)?.pos;
+    const endPos = rig.restWorld.get(end.id)?.pos;
     sumHipX += Math.abs(upperPos?.[0] ?? 0);
     sumHipH += Math.max(0.1, (upperPos?.[1] ?? 0) - (endPos?.[1] ?? 0));
   }
@@ -173,7 +169,7 @@ const deriveGaitRigMetrics = (rig: RigSpec) => {
 };
 
 const resolveOptionalGaitMetrics = (clip: ClipSpec) =>
-  clip.layers.some((l) => l.gait) ? deriveGaitRigMetrics(clip.rig) : undefined;
+  clip.layers.some((l) => l.gait) ? deriveGaitRigMetrics(clip) : undefined;
 
 // Look a quarter-cycle into a turn, on the torso and authored look joints.
 const turnLook = (gait: LayerSpec['gait'], joint: RigJoint) => {
@@ -183,7 +179,6 @@ const turnLook = (gait: LayerSpec['gait'], joint: RigJoint) => {
 
 /** Pre-compile gait tracks, prepared channel samplers, waves, and per-joint layer plans once. */
 export const prepareLayerEvaluator = (clip: ClipSpec) => {
-  const jointsById = new Map(clip.rig.joints.map((j) => [j.id, j]));
   const posesById = new Map((clip.poses ?? []).map((p) => [p.id, p]));
   const gaitCues: ContactCue[] = [];
   const loop = clip.loop === 'loop';
@@ -249,7 +244,7 @@ export const prepareLayerEvaluator = (clip: ClipSpec) => {
     };
   });
 
-  return { gaitRig, clip, jointsById, posesById, layers, jointPlans, gaitCues };
+  return { gaitRig, clip, posesById, layers, jointPlans, gaitCues };
 };
 
 type PreparedClipEvaluator = ReturnType<typeof prepareLayerEvaluator>;

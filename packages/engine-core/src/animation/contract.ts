@@ -48,11 +48,6 @@ export interface RigJoint extends JointBinding {
   readonly limits?: JointLimits;
 }
 
-interface ChainSpec {
-  readonly id: string;
-  readonly joints: readonly string[];
-}
-
 export interface FootLockWindow {
   readonly start: number;
   readonly end: number;
@@ -254,12 +249,6 @@ export interface BakedChannel {
   readonly keys: readonly BakedKey[];
 }
 
-export interface RigSpec {
-  readonly joints: readonly RigJoint[];
-  readonly chains?: readonly ChainSpec[];
-  readonly ikLimbs?: readonly IkLimbSpec[];
-}
-
 export interface SkinBonePoints {
   readonly boneId: string;
   readonly localPoints: readonly Vec3[];
@@ -282,21 +271,6 @@ export type MotionSource =
       anchored: boolean;
       loads: readonly LoadWindow[];
     };
-export interface ClipSpec {
-  readonly source?: MotionSource;
-  readonly id: string;
-  readonly name: string;
-  readonly duration: number;
-  readonly fps: number;
-  readonly loop: 'once' | 'loop';
-  readonly rig: RigSpec;
-  readonly layers: readonly LayerSpec[];
-  readonly poses?: readonly MotionPose[];
-  readonly secondaries?: readonly SecondarySpec[];
-  readonly combat?: CombatOps;
-  readonly cues?: readonly CueEvent[];
-}
-
 export interface BakedClip {
   readonly travel?: import('../../../library/sdk/language/motion').TravelCurve;
   readonly purpose?: import('../model/motion').MotionPurpose;

@@ -1,5 +1,15 @@
 import type { Vec3 } from '../model/identity';
-import type { Quat, RigJoint } from './contract';
+import type {
+  CombatOps,
+  CueEvent,
+  IkLimbSpec,
+  LayerSpec,
+  MotionPose,
+  MotionSource,
+  Quat,
+  RigJoint,
+  SecondarySpec,
+} from './contract';
 import { IDENTITY_WORLD, composeWorldPose, worldPoseFromTrs, type WorldPose } from './worldPose';
 
 interface IndexedRigJoint {
@@ -12,6 +22,28 @@ export interface RigJointIndex {
   readonly byId: ReadonlyMap<string, RigJoint>;
   readonly childrenByParent: ReadonlyMap<string, readonly RigJoint[]>;
   readonly order: readonly IndexedRigJoint[];
+}
+
+export interface RigSpec extends RigJointIndex {
+  readonly joints: readonly RigJoint[];
+  readonly chains: Readonly<Record<string, { readonly joints: readonly string[] }>>;
+  readonly restWorld: ReadonlyMap<string, WorldPose>;
+}
+
+export interface ClipSpec {
+  readonly source?: MotionSource;
+  readonly id: string;
+  readonly name: string;
+  readonly duration: number;
+  readonly fps: number;
+  readonly loop: 'once' | 'loop';
+  readonly rig: RigSpec;
+  readonly ikLimbs: readonly IkLimbSpec[];
+  readonly layers: readonly LayerSpec[];
+  readonly poses?: readonly MotionPose[];
+  readonly secondaries?: readonly SecondarySpec[];
+  readonly combat?: CombatOps;
+  readonly cues?: readonly CueEvent[];
 }
 
 const collectRigMaps = (
@@ -123,11 +155,8 @@ export const computeWorldTransforms = (
   writeWorldTransforms(rigIndex, localPose, new Map<string, WorldPose>());
 
 /** Evaluate parent-first rest-pose TRS world transforms in O(N) without allocating a pose map. */
-export const computeRestWorldTransforms = (
-  rigIndex: RigJointIndex,
-  out: Map<string, WorldPose> = new Map<string, WorldPose>(),
-): Map<string, WorldPose> => {
-  out.clear();
+export const computeRestWorldTransforms = (rigIndex: RigJointIndex): Map<string, WorldPose> => {
+  const out = new Map<string, WorldPose>();
   for (const { joint, parentId } of rigIndex.order) {
     if (!joint.parentId) {
       out.set(joint.id, worldPoseFromTrs(joint.restPosition, joint.restRotation, joint.restScale));
