@@ -421,11 +421,13 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
         let rough = clamp(sqrt(optics.roughness * optics.roughness + rip.w)
             + smoothstep(0.0, max(0.001, optics.toksvig_dist_meters), distance(view.world_position, p)) * optics.toksvig_roughness_gain * rip.w, 0.045, 1.0);
         let light = surface_light(in.pixel, in.world, n, v, rough, ASHFOX_WATER_F0);
-        let sky = light.diffuse * (view.exposure * in.sky.x);
-        // Project the shadowed beam onto the receiving face. Entrained
-        // bubbles scatter the unshadowed environment through the whole sheet.
+        // A vertical sheet collects sky light from both sides. Bubbles redirect
+        // the open hemisphere over 4π, including where the face is in shadow.
+        let beam = water.sun_color * (view.exposure / 3.14159265);
+        let air = select(max(in.channels.w, in.channels.y), 1.0, sheet) * optics.foam_strength;
+        let sky = (light.diffuse * view.exposure + beam * (0.25 * air)) * in.sky.x;
         let incidence = select(water.sun_dir.y, dot(face, water.sun_dir), sheet);
-        let sun = water.sun_color * (view.exposure * light.sun_visibility * max(0.0, incidence) / 3.14159265);
+        let sun = beam * (light.sun_visibility * max(0.0, incidence));
         let r = reflect(-v, n);
         let env = light.sky * (view.exposure * in.sky.x);
         var reflection = env;
