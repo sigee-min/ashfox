@@ -2,18 +2,10 @@ import type { GameFileWire } from '../../spec/gameManifest';
 import * as THREE from 'three';
 import { ANIM_CULL_DISTANCE, DEFAULT_LOD_DISTANCES } from '../../spec/runtime';
 import { AshfoxEquipError } from './armor';
-import type {
-  AshfoxCameraTarget,
-  AshfoxHitZone,
-  AshfoxHooksDoc,
-  AshfoxSpawnOptions,
-} from './types';
+import type { AshfoxCameraTarget, AshfoxHooksDoc, AshfoxSpawnOptions } from './types';
 
 export const CAM_SCRATCH = new THREE.Vector3();
 const ACTOR_SCRATCH = new THREE.Vector3();
-const HIT_SCRATCH = new THREE.Vector3();
-const HITZONES_BY_PRIORITY = new WeakMap<readonly AshfoxHitZone[], readonly AshfoxHitZone[]>();
-
 export function collectRootMeshes(root: THREE.Object3D): THREE.Mesh[] {
   const meshes: THREE.Mesh[] = [];
   root.traverse((obj) => {
@@ -263,100 +255,6 @@ export function resolveSocketMount(
     );
   }
   return mount;
-}
-
-function pointInHitZone(localPt: THREE.Vector3, hz: AshfoxHitZone): boolean {
-  const dx = localPt.x - hz.center[0];
-  const dy = localPt.y - hz.center[1];
-  const dz = localPt.z - hz.center[2];
-  if (hz.shape === 'sphere') {
-    const r = hz.radius ?? 0.25;
-    return dx * dx + dy * dy + dz * dz <= r * r + 1e-5;
-  }
-  if (hz.shape === 'capsule') {
-    const r = hz.radius ?? 0.25;
-    const half = Math.max(0, (hz.height ?? r * 2) * 0.5 - r);
-    const cy = Math.max(-half, Math.min(half, dy));
-    return dx * dx + (dy - cy) * (dy - cy) + dz * dz <= r * r + 1e-5;
-  }
-  const sz = hz.size ?? [0.5, 0.5, 0.5];
-  return (
-    Math.abs(dx) <= sz[0] * 0.5 + 1e-5 &&
-    Math.abs(dy) <= sz[1] * 0.5 + 1e-5 &&
-    Math.abs(dz) <= sz[2] * 0.5 + 1e-5
-  );
-}
-
-function hitzonesByPriority(hitzones: readonly AshfoxHitZone[]): readonly AshfoxHitZone[] {
-  let sorted = HITZONES_BY_PRIORITY.get(hitzones);
-  if (!sorted) {
-    sorted = [...hitzones].sort((a, b) => b.multiplier - a.multiplier);
-    HITZONES_BY_PRIORITY.set(hitzones, sorted);
-  }
-  return sorted;
-}
-
-function uniqueBoneZone(
-  hitzones: readonly AshfoxHitZone[],
-  bone: string,
-): AshfoxHitZone | undefined {
-  let match: AshfoxHitZone | undefined;
-  for (const h of hitzones) {
-    if (h.bone !== bone) continue;
-    if (match) return undefined;
-    match = h;
-  }
-  return match;
-}
-
-export function matchHitZone(
-  root: THREE.Object3D,
-  hitzones: readonly AshfoxHitZone[] | undefined,
-  collider: unknown,
-): AshfoxHitZone | undefined {
-  if (!hitzones || hitzones.length === 0) return undefined;
-  if (typeof collider === 'string') {
-    return hitzones.find(
-      (h) =>
-        h.id === collider ||
-        h.bone === collider ||
-        h.tag === collider ||
-        `hitzone_${h.id}` === collider,
-    );
-  }
-  if (!collider || typeof collider !== 'object') return undefined;
-  const rec = collider as {
-    object?: THREE.Object3D;
-    point?: THREE.Vector3 | readonly [number, number, number];
-    isObject3D?: boolean;
-  };
-  const obj = rec.object ?? (rec.isObject3D ? (collider as THREE.Object3D) : undefined);
-  for (let cur: THREE.Object3D | null = obj ?? null; cur; cur = cur.parent) {
-    const hzUd = cur.userData as { ashfox?: { hitzone?: { id?: string } }; ashfoxId?: string };
-    const hid =
-      hzUd?.ashfox?.hitzone?.id ??
-      (cur.name.startsWith('hitzone_') ? cur.name.slice(8) : undefined);
-    if (hid) {
-      const hit = hitzones.find((h) => h.id === hid);
-      if (hit) return hit;
-    }
-    const byBone = uniqueBoneZone(hitzones, hzUd?.ashfoxId ?? cur.name);
-    if (byBone) return byBone;
-    if (cur === root) break;
-  }
-  const pt = HIT_SCRATCH;
-  if (Array.isArray(rec.point)) pt.set(rec.point[0], rec.point[1], rec.point[2]);
-  else if (rec.point && 'x' in rec.point) pt.copy(rec.point as THREE.Vector3);
-  else if (obj) {
-    obj.updateWorldMatrix(true, false);
-    obj.getWorldPosition(pt);
-  } else return undefined;
-  root.updateWorldMatrix(true, false);
-  root.worldToLocal(pt);
-  for (const h of hitzonesByPriority(hitzones)) {
-    if (pointInHitZone(pt, h)) return h;
-  }
-  return undefined;
 }
 
 export function applySpawnTransform(

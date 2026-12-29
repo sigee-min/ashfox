@@ -1,3 +1,4 @@
+import * as sampler from '../../../library/sdk/three/core/pose';
 import assert from 'node:assert/strict';
 import vectors from '../fixtures/pose.json';
 import {
@@ -24,6 +25,7 @@ import {
 } from '../project/harness';
 import {
   armorJoints,
+  installTestPoseModule,
   bipedSource,
   compileActors,
   quadrupedSource,
@@ -180,6 +182,23 @@ registerTest(
       assertBoneParentedAnchor(footman.gltf, slotId, boneId, 'rig.socket', 'bipedskeleton');
     }
     const zones = actors.get('bipedskeleton')!.hooks!.colliders!.hitzones!;
+    installTestPoseModule();
+    const model = sampler.readPoseRig(footman.bytes, zones);
+    const [late, early, repeat] = await Promise.all(
+      [0.35, 0.1, 0.35].map(async (t) => sampler.evaluatePose(model, 'biped_walk', t)),
+    );
+    assert.deepEqual(late!.world, repeat!.world);
+    assert.notDeepEqual(late!.world, early!.world);
+    const instance = [2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1, 0, 4, 1, 0, 1];
+    for (const { transform } of sampler.hitzonesAt(late!, instance))
+      assert.ok(sampler.poseHit(late!, instance, transform.slice(12, 15)));
+    assert.throws(() =>
+      sampler.hitzonesAt(
+        late!,
+        instance.map(() => 0),
+      ),
+    );
+    assert.throws(() => sampler.readPoseRig(footman.bytes, [{ ...zones[0]!, bone: 'missing' }]));
     assert.deepEqual(new Set(zones.map((z) => z.shape)), new Set(['box', 'sphere', 'capsule']));
     for (const z of zones) {
       const i = footman.gltf.nodes.findIndex((n) => n.name === 'hitzone_' + z.id);

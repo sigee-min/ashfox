@@ -245,15 +245,12 @@
     "packages/library/sdk/three/core/assets.ts::createTemplateCache": {
       "cognitive": 30
     },
-    "packages/library/sdk/three/core/helpers.ts::matchHitZone": {
-      "cognitive": 31
-    },
     "packages/library/sdk/three/core/hotReload.ts::createHotReloadHandle": {
       "cognitive": 33
     },
     "packages/library/sdk/three/core/runtime.ts::createAshfoxRuntime": {
-      "lines": 243,
-      "cognitive": 65
+      "lines": 242,
+      "cognitive": 64
     },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
       "lines": 232,

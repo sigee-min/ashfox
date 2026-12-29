@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateRuntimeSdk } from '../../../engine-core/src';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
-import { runBrowserModule } from '../../../engine-core/tests/support/chromeHarness';
+import { runBrowserModule, voxelModuleUrl } from '../../../engine-core/tests/support/chromeHarness';
 import { REGIONAL_PAGE } from '../../../engine-core/tests/support/regionalworld';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 import { soundVariant as variant } from '../../../engine-core/tests/project/harness';
@@ -257,6 +257,7 @@ export async function run(manifest: Record<string, unknown>) {
       channel.port2.postMessage(0);
     });
   const fetchFn = (url: string) =>
+    url.endsWith('ashfox-voxel.wasm') ? fetch('${voxelModuleUrl()}') :
     trackAudio(
       Promise.resolve().then(() => {
         fetches.set(url, (fetches.get(url) ?? 0) + 1);

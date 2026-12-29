@@ -7,7 +7,7 @@ use bevy::{
     color::ColorToComponents,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
-use bevy::{camera::primitives::Aabb, gltf::gltf, prelude::*};
+use bevy::{camera::primitives::Aabb, prelude::*};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -72,16 +72,11 @@ impl Files {
         })
     }
 
-    pub async fn read(
-        self,
-        source: &RegionalSource,
-        glb: std::sync::Arc<(Vec<u8>, Option<super::super::playback::Timing>)>,
-    ) -> Result<Bat, String> {
+    pub async fn read(self, source: &RegionalSource) -> Result<Bat, String> {
         let raw = source.file(&self.meta).await?;
         let texture = self.texture.clone();
-        let (meta, size, rows) = bevy::tasks::AsyncComputeTaskPool::get()
+        let (meta, size) = bevy::tasks::AsyncComputeTaskPool::get()
             .spawn(async move {
-                let bytes = &glb.0;
                 let meta: Meta =
                     serde_json::from_slice(&raw).map_err(|e| format!("BAT metadata: {e}"))?;
                 let limit = 16384;
@@ -104,10 +99,7 @@ impl Files {
                 if size > 64 * 1024 * 1024 || size != self.texture.bytes {
                     return Err("invalid BAT length".into());
                 }
-                let glb = gltf::binary::Glb::from_slice(bytes).map_err(|e| e.to_string())?;
-                let doc: Value = serde_json::from_slice(&glb.json).map_err(|e| e.to_string())?;
-                let rows = meta.validate(&doc, &self.actions)?;
-                Ok::<_, String>((meta, size, rows))
+                Ok::<_, String>((meta, size))
             })
             .await?;
         let data = source.file(&texture).await?;
@@ -131,7 +123,7 @@ impl Files {
                 let mut bat = Bat {
                     meta,
                     image,
-                    rows,
+                    actions: self.actions,
                     bounds: Aabb::default(),
                 };
                 bat.bounds = bat.bounds();
@@ -142,70 +134,46 @@ impl Files {
 }
 
 impl Meta {
-    fn validate(&self, doc: &Value, actions: &Value) -> Result<u32, String> {
-        let skins = doc["skins"].as_array().ok_or("missing BAT skin")?;
-        let joints = skins
-            .first()
-            .and_then(|s| s["joints"].as_array())
-            .ok_or("missing BAT joints")?;
-        if skins.len() != 1 || joints.len() != self.bone_count as usize {
+    pub(super) fn validate(
+        &self,
+        rig: &ashfox_bevy_animation::evaluation::Rig,
+        actions: &Value,
+    ) -> Result<(), String> {
+        if rig.skin.len() != self.bone_count as usize {
             return Err("BAT skin size mismatch".into());
         }
         let mut previous = "";
-        for index in joints {
-            let i = index.as_u64().ok_or("invalid BAT joint index")? as usize;
-            let id = doc["nodes"][i]["extras"]["ashfoxId"]
-                .as_str()
-                .ok_or("unnamed BAT joint")?;
+        for &joint in &rig.skin {
+            let id = rig.joints[joint].id.as_deref().ok_or("unnamed BAT joint")?;
             if previous >= id {
                 return Err(format!("invalid BAT joint order at {id}"));
             }
             previous = id;
         }
-        let mut clips = doc["animations"]
-            .as_array()
-            .ok_or("missing BAT animations")?
-            .iter()
-            .collect::<Vec<_>>();
-        clips.sort_by_key(|c| c["name"].as_str());
+        let mut clips = rig.clips.iter().collect::<Vec<_>>();
+        clips.sort_by_key(|c| &c.name);
         let mut rows = 0;
         let mut count = 0;
         for (id, animation) in clips.into_iter().enumerate() {
-            let extra = &animation["extras"];
-            let duration = extra["ashfoxDurationSeconds"]
-                .as_f64()
-                .ok_or("missing BAT duration")?;
-            let rigid = animation["channels"].as_array().is_some_and(|channels| {
-                !channels.is_empty()
-                    && channels.iter().all(|c| {
-                        c["target"]["node"].as_u64().is_some_and(|i| {
-                            doc["nodes"][i as usize]["extras"]
-                                .get("ashfoxPatch")
-                                .is_some()
-                        })
-                    })
-            });
+            let duration = animation.duration;
+            let rigid = animation.tracks.is_empty() && !animation.paint.is_empty();
             let frames = if rigid || duration <= 1e-6 {
                 1
             } else {
                 ((duration * self.fps as f64 - 1e-6).ceil() as u32).saturating_add(1)
             };
-            for action in extra["ashfoxActions"]
-                .as_array()
-                .ok_or("missing BAT actions")?
-            {
-                let key = action.as_str().ok_or("invalid BAT action")?;
+            for key in &animation.actions {
                 let clip = self
                     .clips
                     .get(key)
                     .ok_or_else(|| format!("missing BAT action {key}"))?;
                 if clip.id != id
-                    || animation["name"] != clip.clip_id
+                    || animation.name != clip.clip_id
                     || clip.start_row != rows
                     || clip.frame_count != frames
                     || duration < 0.
                     || duration != clip.duration_seconds
-                    || extra["ashfoxLoop"] != clip.r#loop
+                    || animation.extras["ashfoxLoop"] != clip.r#loop
                     || !matches!(clip.r#loop.as_str(), "loop" | "once" | "hold_on_last_frame")
                 {
                     return Err(format!("invalid BAT clip or range for {key}"));
@@ -225,7 +193,7 @@ impl Meta {
         {
             return Err("BAT actions or rows disagree with GLB".into());
         }
-        Ok(rows)
+        Ok(())
     }
 }
 
@@ -233,7 +201,7 @@ pub(in crate::regional::draw) struct Bat {
     pub(super) meta: Meta,
     pub(super) image: Image,
     pub(super) bounds: Aabb,
-    rows: u32,
+    pub(super) actions: Value,
 }
 
 pub(super) fn texel(image: &Image, at: u32) -> Vec4 {
@@ -250,7 +218,7 @@ impl Bat {
     fn bounds(&self) -> Aabb {
         let mut lo = Vec3::splat(f32::INFINITY);
         let mut hi = -lo;
-        for at in (0..self.rows * self.meta.width).step_by(3) {
+        for at in (0..self.meta.height * self.meta.width).step_by(3) {
             for i in 0..3 {
                 let v = texel(&self.image, at + i);
                 let radius = v.truncate().abs().element_sum();

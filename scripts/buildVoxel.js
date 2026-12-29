@@ -26,7 +26,8 @@ const inputs = () =>
     'Cargo.toml',
     'Cargo.lock',
     'README.md',
-    ...['src', 'examples/web'].flatMap((dir) =>
+    'pose/Cargo.toml',
+    ...['src', 'examples/web', 'pose/src'].flatMap((dir) =>
       fs
         .readdirSync(path.join(root, dir), { recursive: true })
         .filter((file) => file.endsWith('.rs'))
@@ -56,6 +57,12 @@ function instantiate(bytes, arena) {
   const api = new WebAssembly.Instance(module, { arena }).exports;
   assert(api.memory instanceof WebAssembly.Memory);
   const arity = {
+    pose_open: 2,
+    pose_bytes: 1,
+    pose_input: 1,
+    pose_sample: 2,
+    pose_hits: 0,
+    pose_clock: 3,
     reserve: 1,
     diffuse: 2,
     palette: 2,

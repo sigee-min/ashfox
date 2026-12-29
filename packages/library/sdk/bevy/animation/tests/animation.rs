@@ -1,11 +1,7 @@
 //! Bevy 0.20.1 masked layers, cue parity, sockets, and handle-sharing contract test.
 use ashfox_bevy_animation::*;
 use ashfox_bevy_foundation::{AssetKey, SocketId};
-use bevy::animation::{
-    AnimatedBy, AnimationClip, AnimationPlayer, AnimationTargetId, animated_field,
-    animation_curves::{AnimatableCurve, AnimatableKeyframeCurve},
-    graph::AnimationGraph,
-};
+use bevy::animation::{AnimatedBy, AnimationPlayer, AnimationTargetId, graph::AnimationGraph};
 use bevy::math::Vec3;
 use bevy::transform::components::Transform;
 use bevy::{app::App, asset::*, ecs::prelude::*, ecs::system::RunSystemOnce, time::Time};
@@ -23,10 +19,9 @@ struct Trace {
     cues: Vec<CueRecord>,
     steps: Vec<(String, f32, String)>,
 }
-fn clip(ca: &mut Assets<AnimationClip>, row: &str) -> ClipSpec {
+fn clip(row: &str) -> ClipSpec {
     let p: Vec<&str> = row.split('|').collect();
-    let (duration, mut raw) = (p[1].parse().unwrap(), AnimationClip::default());
-    raw.set_duration(duration);
+    let duration: f32 = p[1].parse().unwrap();
     let x = if p[0] == "full_a" {
         1.0
     } else if p[0] == "full_b" {
@@ -34,12 +29,6 @@ fn clip(ca: &mut Assets<AnimationClip>, row: &str) -> ClipSpec {
     } else {
         0.0
     };
-    let kf = AnimatableKeyframeCurve::new([(0.0, Vec3::X * x), (duration, Vec3::X * x)]).unwrap();
-    let tid = AnimationTargetId::from_iter(["pelvis"]);
-    raw.add_curve_to_target(
-        tid,
-        AnimatableCurve::new(animated_field!(Transform::translation), kf),
-    );
     let cues = p[5]
         .split(',')
         .filter(|s| !s.is_empty())
@@ -65,7 +54,13 @@ fn clip(ca: &mut Assets<AnimationClip>, row: &str) -> ClipSpec {
         target_joints: p[4].split(',').map(Into::into).collect(),
         travel: None,
         cues: cues.collect(),
-        handle: ca.add(raw),
+        tracks: [evaluation::Track::linear(
+            1,
+            evaluation::Path::Translation,
+            [(0., (Vec3::X * x).extend(0.))],
+        )
+        .unwrap()]
+        .into(),
     }
 }
 
@@ -204,10 +199,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         assert!(step.translation.distance(bevy::math::DVec3::new(x, y, z)) < 1e-12);
         assert!((step.radians - yaw).abs() < 1e-12);
     }
-    let mut sp: Vec<_> = rows
-        .split(';')
-        .map(|r| clip(&mut app.world_mut().resource_mut(), r))
-        .collect();
+    let mut sp: Vec<_> = rows.split(';').map(clip).collect();
     let timeline = sp.iter_mut().find(|c| c.id == "track_timeline").unwrap();
     timeline.cues = fixture.cues;
     timeline.travel = Some(fixture.travel.into());

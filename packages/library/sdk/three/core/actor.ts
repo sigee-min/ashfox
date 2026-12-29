@@ -6,10 +6,11 @@ import {
   type PoseOwner,
   type PoseMask,
 } from '../../language/poseBindings';
-import { createActorPose, actorAllows } from './actorPose';
+import { createActorPose, actorAllows, actorRig, poseSources } from './actorPose';
 import { isTravelCurve, type TravelCurve } from '../../language/motion';
 import { createTravelScratch, localDelta } from './travel';
 import * as THREE from 'three';
+import { requirePoseModule, poseTime, type AshfoxPoseLayer } from './pose';
 import { createOffhandIk } from './armIk';
 import {
   AshfoxEquipError,
@@ -28,7 +29,6 @@ import {
   collectAnchors,
   createGenerationTracker,
   holdPosedLod,
-  matchHitZone,
   resolveRelUrl,
   resolveSocketMount,
   resolveWorldPos,
@@ -76,7 +76,10 @@ export class AshfoxActorLayerError extends Error {
   }
 }
 
-type BoundCue = AshfoxCueRecord & { readonly target?: THREE.Object3D };
+type BoundCue = AshfoxCueRecord & {
+  readonly target?: THREE.Object3D;
+  readonly sampleAnchor?: () => void;
+};
 
 interface LayerSlot {
   travel?: AshfoxPlayOptions['travel'];
@@ -123,96 +126,10 @@ interface LayerSlot {
   stopWhenWeightZero: boolean;
 }
 
-// A partial override owns only the bound properties of the playing clips.
-function actorTrackSelection() {
-  const cache = new WeakMap<THREE.AnimationClip, Set<string>>();
-  const read = (action: THREE.AnimationAction | null) => {
-    if (!action) return;
-    const clip = action.getClip();
-    let keys = cache.get(clip);
-    if (!keys) {
-      keys = new Set(clip.tracks.map((t) => t.name));
-      cache.set(clip, keys);
-    }
-    return keys;
-  };
-  let active: Set<string> | undefined, outgoing: Set<string> | undefined;
-  return {
-    sync(slot: LayerSlot) {
-      active = read(slot.action);
-      outgoing = read(slot.outgoingAction);
-    },
-    has(key: string) {
-      return active?.has(key) || outgoing?.has(key);
-    },
-  };
-}
-
-function actorMaskSampler(mask: PoseMask, all: Map<string, THREE.Object3D>) {
-  const tracks = actorTrackSelection();
-  const root = new THREE.Group(),
-    q = new THREE.Quaternion(),
-    v = new THREE.Vector3();
-  const joints = mask.joints.map((id) => {
-    const node = all.get(id)!;
-    const sample = new THREE.Object3D();
-    sample.position.copy(node.position);
-    sample.quaternion.copy(node.quaternion);
-    sample.scale.copy(node.scale);
-    sample.name = node.name || node.uuid;
-    root.add(sample);
-    return {
-      node,
-      sample,
-      rest: sample.clone(false),
-      saved: sample.clone(false),
-      position: sample.name + '.position',
-      rotation: sample.name + '.quaternion',
-      scale: sample.name + '.scale',
-    };
-  });
-  let applied = false;
-  const transfer = (to: THREE.Object3D, from: THREE.Object3D) => {
-    to.position.copy(from.position);
-    to.quaternion.copy(from.quaternion);
-    to.scale.copy(from.scale);
-  };
-  return {
-    root,
-    restore() {
-      if (!applied) return;
-      for (const j of joints) transfer(j.node, j.saved);
-      applied = false;
-    },
-    apply(weight: number, slot: LayerSlot) {
-      if (!weight) return;
-      tracks.sync(slot);
-      for (const j of joints) {
-        const { node, sample, rest, saved } = j;
-        transfer(saved, node);
-        if (mask.mode === 'override') {
-          if (tracks.has(j.position)) node.position.lerp(sample.position, weight);
-          if (tracks.has(j.scale)) node.scale.lerp(sample.scale, weight);
-          if (tracks.has(j.rotation)) node.quaternion.slerp(sample.quaternion, weight);
-        } else {
-          node.position.addScaledVector(v.subVectors(sample.position, rest.position), weight);
-          node.scale.addScaledVector(v.subVectors(sample.scale, rest.scale), weight);
-          q.copy(rest.quaternion).invert().multiply(sample.quaternion);
-          node.quaternion.multiply(q.slerp(actorDeltaIdentity, 1 - weight)).normalize();
-        }
-      }
-      applied = true;
-    },
-  };
-}
-const actorDeltaIdentity = new THREE.Quaternion();
+const poseBindings = new WeakMap<THREE.AnimationClip, { clip: number; selection?: number[] }>();
 interface SkeletonMasks {
-  readonly targets: Map<string, string>;
   readonly all: Map<string, THREE.Object3D>;
-  readonly masks: Map<
-    string,
-    PoseMask & { members: Set<string>; sampler?: ReturnType<typeof actorMaskSampler> }
-  >;
+  readonly masks: Map<string, PoseMask & { members: Set<string>; ordered: boolean }>;
 }
 
 /** Gameplay borrows the existing mixer, joints and equipment bindings. */
@@ -224,7 +141,13 @@ export function updateUnmanagedActor(actor: AshfoxActor, dt: number, eye?: THREE
 function releaseEquipment(child: AshfoxActor) {
   if (!actorEngines.get(child)?.fixed) child.dispose();
 }
-type PaintTrack = { mask: number; value: number; track: THREE.KeyframeTrack };
+type PaintTrack = {
+  mask: number;
+  value: number;
+  track?: THREE.KeyframeTrack;
+  joint?: number;
+  keys?: [number, boolean][];
+};
 const paintTracks = new WeakMap<THREE.AnimationClip, PaintTrack[]>();
 export function bindPaintTracks(root: THREE.Object3D, clips: readonly THREE.AnimationClip[]) {
   const targets = new Map<string, { mask: number; value: number }>();
@@ -236,11 +159,14 @@ export function bindPaintTracks(root: THREE.Object3D, clips: readonly THREE.Anim
   if (!targets.size) return;
   for (const clip of clips) {
     if (paintTracks.has(clip)) continue;
-    const tracks: PaintTrack[] = [];
-    for (const track of clip.tracks) {
-      const target = targets.get(THREE.PropertyBinding.parseTrackName(track.name).nodeName);
-      if (target) tracks.push({ ...target, track });
-    }
+    const tracks: PaintTrack[] =
+      poseSources.get(clip)?.paint.map(([joint, choice, keys]) => ({ ...choice, joint, keys })) ??
+      [];
+    if (!poseSources.has(clip))
+      for (const track of clip.tracks) {
+        const target = targets.get(THREE.PropertyBinding.parseTrackName(track.name).nodeName);
+        if (target) tracks.push({ ...target, track });
+      }
     paintTracks.set(clip, tracks);
   }
   return meshes;
@@ -249,7 +175,14 @@ function selectPaint(slot: Pick<LayerSlot, 'sourceClip' | 'time'> | undefined, w
   if (!slot?.sourceClip) return word;
   const tracks = paintTracks.get(slot.sourceClip);
   if (!tracks) return word;
-  for (const { track, mask, value } of tracks) {
+  for (const { track, mask, value, keys } of tracks) {
+    if (keys) {
+      let i = 0;
+      while (i + 1 < keys.length && keys[i + 1]![0] <= Math.fround(slot.time)) i++;
+      if (keys[i]?.[1]) word = (word & ~mask) | value;
+      continue;
+    }
+    if (!track) continue;
     let index = 0;
     while (index + 1 < track.times.length && track.times[index + 1]! <= Math.fround(slot.time))
       index++;
@@ -367,15 +300,15 @@ const clearLayerSlot = (eng: LayerEngine, slot: LayerSlot): void => {
   const revision = slot.revision + 1;
   interrupt(eng, slot);
   if (revision !== slot.revision) return;
-  restoreActorLayers(eng);
+
   slot.action?.stop().setEffectiveWeight(0);
   slot.outgoingAction?.stop().setEffectiveWeight(0);
   Object.assign(slot, createLayerSlot(slot.layer), { revision });
 };
 
 function clearActorLayers(eng: LayerEngine) {
-  restoreActorLayers(eng);
   for (const id of eng.order) clearLayerSlot(eng, eng.layers[id]!);
+  eng.pose.apply([], undefined, []);
 }
 const bumpMotionEpoch = (root: THREE.Object3D): void => {
   const ud = root.userData as { __ashfoxMotionEpoch?: number };
@@ -413,7 +346,7 @@ function bindPoseMasks(raw: PoseMask[], all: Map<string, THREE.Object3D>) {
     masks.set(mask.id, {
       ...mask,
       members,
-      sampler: ordered ? actorMaskSampler(mask, all) : undefined,
+      ordered,
     });
     for (const id of members) covered.add(id);
   }
@@ -421,7 +354,6 @@ function bindPoseMasks(raw: PoseMask[], all: Map<string, THREE.Object3D>) {
 }
 
 const buildSkeletonMasks = (root: THREE.Object3D): SkeletonMasks => {
-  const targets = new Map<string, string>();
   const all = new Map<string, THREE.Object3D>();
   const raw: PoseMask[] = [];
   root.traverse((node) => {
@@ -429,29 +361,28 @@ const buildSkeletonMasks = (root: THREE.Object3D): SkeletonMasks => {
     const id = ashfoxPatch ? node.parent?.userData.ashfox?.id : ashfox?.id;
     if (!id) return;
     const target = node.name || node.uuid;
-    if ((!ashfoxPatch && all.has(id)) || targets.has(target))
+    if (!ashfoxPatch && all.has(id))
       throw new Error(
         `Ambiguous animation target "${target}" for joint "${id}" on "${root.name}".`,
       );
-    targets.set(target, id);
+
     if (!ashfoxPatch) all.set(id, node);
     if (ashfox?.masks) raw.push(...ashfox.masks);
   });
-  return { targets, all, masks: bindPoseMasks(raw, all) };
+  return { all, masks: bindPoseMasks(raw, all) };
 };
 
 const bindActorSkeleton = (
   root: THREE.Object3D,
+  template: AshfoxInstance['template'],
   hooks?: AshfoxHooksDoc,
   equipped?: ReadonlyMap<string, AshfoxActor>,
 ) => {
   const anchors = collectAnchors(root, hooks);
-  const required =
-    root.userData.ashfox?.weapon?.hands === 2 ||
-    root.children.some((node) => node.userData.ashfox?.weapon?.hands === 2);
+  const rig = actorRig(template.scene, root, template.animations);
   const offhand = createOffhandIk(
     anchors,
-    required,
+    rig,
     (child) => actorEngines.get(child)?.offhand.support,
   );
   for (const [socket, child] of equipped ?? []) if (anchors[socket]) offhand.bind(socket, child);
@@ -467,7 +398,7 @@ const bindActorSkeleton = (
     skeletonMasks,
     order,
     layers,
-    pose: createActorPose(skeletonMasks.all),
+    pose: createActorPose(rig, skeletonMasks.all, root),
   };
 };
 
@@ -507,34 +438,6 @@ const resolveValidatedMask = (
   }
   return subset;
 };
-
-function actorTracks(
-  clip: THREE.AnimationClip,
-  layer: AshfoxActorLayer,
-  masks: SkeletonMasks,
-  explicit?: readonly string[],
-) {
-  const mask = resolveValidatedMask(layer, explicit, masks);
-  if (!clip.tracks.length || (layer === 'full' && !explicit && !mask.size)) return clip.tracks;
-  const tracks = clip.tracks.filter((track) => {
-    const target = THREE.PropertyBinding.parseTrackName(track.name).nodeName;
-    const joint = masks.targets.get(target);
-    if (!joint)
-      throw new AshfoxActorLayerError(
-        'layer.unknown-joint',
-        'Unknown animation target ' + target,
-        layer,
-      );
-    return mask.has(joint);
-  });
-  if (!tracks.length)
-    throw new AshfoxActorLayerError(
-      'layer.channel-outside-mask',
-      'No eligible tracks in ' + clip.name,
-      layer,
-    );
-  return tracks;
-}
 
 const readClipPurpose = (
   clip: THREE.AnimationClip,
@@ -628,8 +531,7 @@ const advanceLayerFade = (eng: LayerEngine, slot: LayerSlot, dt: number): void =
     const out = slot.outgoingAction,
       duration = out.getClip().duration;
     const elapsed = slot.outgoingTime + dt * out.timeScale;
-    slot.outgoingTime =
-      duration && out.loop === THREE.LoopRepeat ? elapsed % duration : Math.min(duration, elapsed);
+    slot.outgoingTime = poseTime(elapsed, duration, out.loop === THREE.LoopRepeat)[1]!;
   }
   if (slot.fadeDuration > 0 && slot.fadeElapsed < slot.fadeDuration) {
     slot.fadeElapsed = Math.min(slot.fadeDuration, slot.fadeElapsed + dt);
@@ -669,8 +571,7 @@ const syncAllLayerWeights = (eng: LayerEngine): void => {
   applySlotWeights(eng.layers.full, 1);
   for (const mask of eng.skeletonMasks.masks.values()) {
     const slot = eng.layers[mask.id]!;
-    const sum = slotIncoming(slot) + slotOutgoing(slot);
-    applySlotWeights(slot, mask.sampler && sum ? 1 / sum : mask.weight * (1 - override));
+    applySlotWeights(slot, mask.weight * (1 - override));
   }
 };
 
@@ -685,11 +586,33 @@ const getCachedClip = (
   const key = JSON.stringify([clip.name, layer, slotIndex, explicit]);
   let cached = eng.clipCache.get(key);
   if (!cached) {
-    const tracks = actorTracks(clip, layer, eng.skeletonMasks, explicit);
-    const paint = paintTracks.get(clip)?.filter(({ track }) => tracks.includes(track));
-    const curves = paint?.length ? tracks.filter((t) => !paint.some((p) => p.track === t)) : tracks;
-    cached = new THREE.AnimationClip(clip.name, duration, curves);
-    if (paint?.length) paintTracks.set(cached, paint);
+    const paint = paintTracks.get(clip);
+    cached = new THREE.AnimationClip(clip.name, duration, []);
+    const rig = eng.pose.rig;
+    const index = rig?.clips.findIndex((c) => c.name === clip.name) ?? -1;
+    const source = rig?.clips[index];
+    if (!rig || !source) throw new Error('Unbound clip ' + clip.name);
+    const mask = resolveValidatedMask(layer, explicit, eng.skeletonMasks);
+    let selection: number[] | undefined;
+    if (layer !== 'full' || explicit) {
+      const selected = [
+        ...new Set([...source.tracks.map((t) => t.joint), ...source.paint.map((p) => p[0])]),
+      ].filter((i) => mask.has(rig.joints[i]!.id!));
+      if (!selected.length)
+        throw new AshfoxActorLayerError(
+          'layer.channel-outside-mask',
+          'No eligible tracks in ' + clip.name,
+          layer,
+        );
+      selection = selected;
+    }
+    poseBindings.set(cached, { clip: index, selection });
+    if (paint?.length) {
+      paintTracks.set(
+        cached,
+        selection ? paint.filter((p) => selection.includes(p.joint!)) : paint,
+      );
+    }
     cached.userData = clip.userData;
     eng.clipCache.set(key, cached);
   }
@@ -712,13 +635,35 @@ function poseActorFrame(
     applyPose(eng);
 }
 
-function restoreActorLayers(eng: LayerEngine) {
-  eng.pose.restore();
-  for (let i = eng.order.length - 2; i >= 0; i--)
-    eng.skeletonMasks.masks.get(eng.order[i]!)!.sampler?.restore();
+function poseContributions(eng: LayerEngine) {
+  const rig = eng.pose.rig;
+  const layers: AshfoxPoseLayer[] = [];
+  if (!rig) return layers;
+  const full = eng.layers.full;
+  if (full.action && !full.outgoingAction && full.action.getEffectiveWeight() === 1) {
+    const { clip, selection } = poseBindings.get(full.action.getClip())!;
+    return [{ clip, selection, seconds: full.time, weight: 1 }];
+  }
+  for (const [index, key] of eng.order.entries()) {
+    const slot = eng.layers[key]!;
+    const mask = eng.skeletonMasks.masks.get(key);
+    for (const action of [slot.outgoingAction, slot.action]) {
+      if (!action || !action.getEffectiveWeight()) continue;
+      const source = action.getClip();
+      const { clip, selection } = poseBindings.get(source)!;
+      layers.push({
+        clip,
+        seconds: action.time,
+        weight: action.getEffectiveWeight(),
+        selection,
+        additive: mask?.mode === 'additive',
+        group: mask?.ordered ? index + 1 : 0,
+      });
+    }
+  }
+  return layers.sort((a, b) => a.group! - b.group!);
 }
 function applyPose(eng: LayerEngine) {
-  restoreActorLayers(eng);
   for (const layer of eng.order) {
     const slot = eng.layers[layer]!;
     if (slot.action) {
@@ -727,7 +672,7 @@ function applyPose(eng: LayerEngine) {
     }
     if (slot.outgoingAction) slot.outgoingAction.time = slot.outgoingTime;
   }
-  eng.mixer.update(0);
+
   if (eng.paint) {
     let word = selectPaint(eng.ambient, 0);
     for (const layer of eng.order) {
@@ -736,14 +681,6 @@ function applyPose(eng: LayerEngine) {
     }
     for (const mesh of eng.paint) mesh.userData.ashfoxChoice = word;
   }
-  for (const mask of eng.skeletonMasks.masks.values())
-    if (mask.sampler) {
-      const slot = eng.layers[mask.id]!;
-      mask.sampler.apply(
-        (slotIncoming(slot) + slotOutgoing(slot)) * mask.weight * (1 - fullBodyOverride(eng)),
-        slot,
-      );
-    }
   let active = eng.layers.full;
   for (const key of eng.order) {
     const candidate = eng.layers[key]!;
@@ -756,8 +693,7 @@ function applyPose(eng: LayerEngine) {
     actorAllows(owner, 'grip') &&
     !active.stopWhenWeightZero &&
     (!active.duration || gripActive(active.cues, active.time / active.duration));
-  eng.pose.apply(owner, grip);
-  if (grip) eng.offhand.apply(eng.equipped);
+  eng.pose.apply(poseContributions(eng), owner, grip ? eng.offhand.inputs(eng.equipped) : []);
 }
 
 type CueContext = Pick<
@@ -888,6 +824,7 @@ const emitEngineCue = (
   }
   if (slot && cue.edge === 'close' && !slot.open.delete(cue.eventId)) return;
   const revision = slot?.revision;
+  cue.sampleAnchor?.();
   const anchorObj = cue.target ?? eng.root;
   if (!eng.fixed && (cue.kind !== 'sound' || cue.semantic !== 'footstep'))
     playAssetCue(eng.services, cue, anchorObj, eng.cueOwner);
@@ -985,7 +922,7 @@ function interrupt(eng: CueContext, slot: LayerSlot) {
 
 const CLOCK_EPSILON = 1e-12;
 function loopCount(slot: LayerSlot, delta: number) {
-  const wraps = Math.floor((slot.time + delta) / slot.duration + CLOCK_EPSILON);
+  const wraps = poseTime(slot.time + delta, slot.duration, true)[0]!;
   return wraps <= MAX_LOOP_WRAPS && Number.isSafeInteger(slot.cycle + wraps) ? wraps : -1;
 }
 
@@ -1002,7 +939,13 @@ function canUpdateActor(
     if (!slot.action) continue;
     const delta = dt * slot.timeScale;
     if (!Number.isFinite(slot.time + delta) || delta <= 0) return false;
-    if (slot.loop && slot.duration > 0 && loopCount(slot, delta) < 0) return false;
+    if (
+      slot.loop &&
+      slot.duration > 0 &&
+      delta >= slot.duration - slot.time &&
+      loopCount(slot, delta) < 0
+    )
+      return false;
   }
   return Number.isFinite(eng.actorTime + dt);
 }
@@ -1023,11 +966,11 @@ function advanceClock(slot: LayerSlot, dt: number, owner: boolean) {
     if (!Number.isFinite(delta) || delta < 0 || loopCount(slot, delta) < 0)
       throw new RangeError('Invalid host distance');
   }
-  const wraps = slot.loop ? loopCount(slot, delta) : 0;
+  const clock = poseTime(time + delta, duration, slot.loop);
+  const wraps = clock[0]!;
   slot.previous = time;
   slot.previousCycle = cycle;
-  slot.time = Math.max(0, Math.min(duration, time + delta - wraps * duration));
-  if (!slot.loop && duration - slot.time <= CLOCK_EPSILON * duration) slot.time = duration;
+  slot.time = clock[1]!;
   slot.cycle += wraps;
   if (!owner || !delta || !slot.cues.length || slot.stopWhenWeightZero) return;
   slot.queued = true;
@@ -1129,10 +1072,11 @@ const ownsLayer = (eng: LayerEngine, slot: LayerSlot) => {
 const seekLayer = (eng: LayerEngine, slot: LayerSlot, seconds: number) => {
   assertFiniteNonNegative(seconds, 'layer.invalid-duration', 'seek', slot.layer);
   if (!slot.action || slot.duration <= 0) return;
-  const cycle = slot.loop ? Math.floor(seconds / slot.duration) : 0;
+  const clock = poseTime(seconds, slot.duration, slot.loop);
+  const cycle = clock[0]!;
   if (!Number.isSafeInteger(cycle)) throw new RangeError('Seek cycle overflow');
   retireActorCues(eng, true);
-  const time = slot.loop ? seconds - cycle * slot.duration : Math.min(seconds, slot.duration);
+  const time = clock[1]!;
   slot.queued = false;
   slot.revision++;
   slot.cycle = cycle;
@@ -1367,9 +1311,9 @@ const startEngineClip = (
   const revision = slot.revision + 1;
   interrupt(eng, slot);
   if (revision !== slot.revision) return slot.action;
-  restoreActorLayers(eng);
+
   prepareSlotTransition(slot, transitionDuration);
-  const action = eng.mixer.clipAction(cached, eng.skeletonMasks.masks.get(layer)?.sampler?.root);
+  const action = eng.mixer.clipAction(cached);
   applyAshfoxLoop(action, loop);
   action.reset();
   action.setEffectiveTimeScale(timeScale);
@@ -1607,9 +1551,9 @@ export function createActorInstance(
   instance: AshfoxInstance,
   asset: AshfoxManifestAsset,
   hooks: AshfoxHooksDoc | undefined,
-  ctx: AshfoxActorContext,
+  { services, getManifest, baseUrl, spawnChild, onDispose }: AshfoxActorContext,
 ): AshfoxActor {
-  const { services, getManifest, baseUrl, spawnChild, onDispose } = ctx;
+  requirePoseModule();
   const root = instance.root;
   let lod = buildLodGroup(root);
   const eng: LayerEngine = {
@@ -1620,7 +1564,7 @@ export function createActorInstance(
     clipCache: new Map(),
     vPos: new THREE.Vector3(),
     vDir: new THREE.Vector3(),
-    ...bindActorSkeleton(root, hooks),
+    ...bindActorSkeleton(root, instance.template, hooks),
     mixer: new THREE.AnimationMixer(root),
     cueOwner: {},
     generation: 0,
@@ -1747,7 +1691,7 @@ export function createActorInstance(
     },
     getAnchor: (name) => (Object.hasOwn(eng.anchors, name) ? eng.anchors[name] : undefined),
     getHitZone: (collider) =>
-      lifecycle === 'alive' ? matchHitZone(root, colliders?.hitzones, collider) : undefined,
+      lifecycle === 'alive' ? eng.pose.hit(root, colliders?.hitzones, collider) : undefined,
     async setDamageState(nextState) {
       if (actorDisposed) return;
       const gen = damageGen.next('state');
@@ -1771,7 +1715,7 @@ export function createActorInstance(
         }
         let bindings: ReturnType<typeof bindActorSkeleton>;
         try {
-          bindings = bindActorSkeleton(next.root, hooks, equipped);
+          bindings = bindActorSkeleton(next.root, next.template, hooks, equipped);
         } catch (err) {
           services.templates.release(next.template);
           throw err;

@@ -1,3 +1,5 @@
+import { loadPoseModule } from './pose';
+import { actorRigPlugin } from './actorPose';
 import type * as THREE from 'three';
 import { registerFeedback } from './gameplay/feedback';
 import { bindModelStates, actorEngines, createActorInstance, updateUnmanagedActor } from './actor';
@@ -238,10 +240,20 @@ function createImpactLoader(
   return { loadImpacts, clearImpacts };
 }
 
+function createRuntimeTemplates(loader: AshfoxGltfLoaderLike | undefined, fetchFn?: typeof fetch) {
+  const bridge = threeAdapter().loader;
+  const gltfLoader: AshfoxGltfLoaderLike = loader ?? bridge.createGltfLoader();
+  bridge.attachMeshopt(gltfLoader);
+  // The template cache also serves VFX clips, which stay on the renderer mixer.
+  gltfLoader.register?.((parser) =>
+    parser.json.scenes?.[parser.json.scene ?? 0]?.extras?.ashfox?.rig
+      ? actorRigPlugin(parser, fetchFn)
+      : { name: 'ASHFOX_actor_pose' },
+  );
+  return createTemplateCache(gltfLoader);
+}
+
 export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
-  const loaderBridge = threeAdapter().loader;
-  const gltfLoader: AshfoxGltfLoaderLike = opts.loader ?? loaderBridge.createGltfLoader();
-  loaderBridge.attachMeshopt(gltfLoader);
   const fetchFn =
     opts.fetchFn ??
     (typeof fetch === 'function' &&
@@ -251,7 +263,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   let disposed = false;
   const { getManifest, findModel, loadImpacts, spriteHandlers, invalidateManifest } =
     createManifestLoader(opts, fetchFn, () => disposed);
-  const templates = createTemplateCache(gltfLoader);
+  const templates = createRuntimeTemplates(opts.loader, fetchFn);
   const releaseSkyBake = registerSkyBakeOwner(opts.renderer);
   const playback = createServices(opts, getManifest, templates, fetchFn);
   const actors = new Set<AshfoxActor>();
@@ -285,6 +297,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     let actor: AshfoxActor | undefined;
     try {
       const hooks = instance.template.hooks;
+      await loadPoseModule(fetchFn);
       if (disposed) throw new Error('Ashfox runtime disposed');
       const created = createActorInstance(id, instance, asset, hooks, {
         services,
@@ -393,6 +406,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     const template = await templates.acquire(url);
     let created: AshfoxCrowdHandle | undefined;
     try {
+      await loadPoseModule(fetchFn);
       const words = await loadCrowdWords(crowdOpts.batBuffer, asset.crowd.texture, base, fetchFn);
       if (disposed) throw new Error('Ashfox runtime disposed');
       const handle = createCrowdGroup(
