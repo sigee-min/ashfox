@@ -241,9 +241,13 @@ const readRig = (reader: AssetReader) => {
   return reader.qualified('Expected rig contract name.');
 };
 
-export function readPose(reader: AssetReader, scope: 'module'): AssetModulePoseDecl;
+export function readPose(
+  reader: AssetReader,
+  scope: 'module',
+  exported: boolean,
+): AssetModulePoseDecl;
 export function readPose(reader: AssetReader, scope: 'motion'): AssetPoseDecl;
-export function readPose(reader: AssetReader, scope: 'module' | 'motion') {
+export function readPose(reader: AssetReader, scope: 'module' | 'motion', exported = false) {
   const start = reader.expectWord('pose', 'Expected pose.');
   const id = reader.id('Expected pose name.');
   const rig = scope === 'module' ? readRig(reader) : undefined;
@@ -257,20 +261,20 @@ export function readPose(reader: AssetReader, scope: 'module' | 'motion') {
     entries: Object.freeze(entries),
     span: join(start.span, close.span),
   };
-  return Object.freeze(rig ? { ...pose, rig, exported: false as const } : pose);
+  return Object.freeze(rig ? { ...pose, rig, exported } : pose);
 }
 
 const readPoseKey = (reader: AssetReader): AssetPoseKeyDecl => {
   const start = reader.expectWord('at', 'Expected at.');
   const time = reader.expression();
   reader.expectWord('pose', 'Expected pose after at <time>.');
-  const poseId = reader.id('Expected pose identifier.');
-  const curve = readOptionalCurve(reader, poseId.span, false);
+  const pose = reader.qualified('Expected pose identifier.');
+  const curve = readOptionalCurve(reader, pose.span, false);
   reader.finish();
   return Object.freeze({
     kind: 'pose-key',
     time,
-    poseId: poseId.value,
+    pose,
     curve,
     span: join(start.span, curve.span),
   });

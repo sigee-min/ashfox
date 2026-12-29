@@ -149,6 +149,34 @@ for (const [source, error] of [
   const bad = compile('fwd', source);
   assert.ok(!bad.ok && bad.diagnostics.some((d) => d.code === error || d.message.includes(error)));
 }
+const [r0, ep] = [otherRig.replace('Other', 'R'), raised.replace('raised', 'raised : rig.R')];
+const f = (n: string, source: string) => ({ path: `dragon/${n}.ashfox`, source });
+const mods = ['rig', 'p'].map((n) => ({ subpath: `./${n}`, path: `${n}.ashfox` }));
+const c = (files: readonly ReturnType<typeof f>[], o = {}) =>
+  compileWorkspaceCandidate(workspaceFixture(files, o));
+const xp = (p: string, m: string) => {
+  const r = f('rig', `ashfox 1\nmodule rig { ${r0} ${otherRig} }`);
+  const pm = f('p', `ashfox 1\nmodule p { import "dragon/rig" as rig; ${p} }`);
+  return c([r, pm, f('main', m)], { modules: mods });
+};
+const xm = shared
+  .replace('model fwd {', 'model main { import "dragon/rig" as rig; import "dragon/p" as p;')
+  .replace(raised.replace('raised', 'raised : R'), '')
+  .replace(r0, '')
+  .replaceAll(' R', ' rig.R')
+  .replaceAll('pose raised;', 'pose p.raised;');
+const [extOk, baseD] = [xp(`export ${ep}`, xm), c([f('main', localPoses.replace('fwd', 'main'))])];
+assert.ok(extOk.ok && baseD.ok);
+assert.deepEqual(extOk.products[0]!.model.animations, baseD.products[0]!.model.animations);
+for (const [p, m, e] of [
+  [`export ${ep}`, xm.replace('p.raised', 'p.missing'), 'asset.unresolved-symbol'],
+  [`export ${ep.replace('R', 'Other')}`, xm, 'different rig'],
+  [ep, xm, 'asset.unresolved-symbol'],
+  [`export ${ep}`, xm.replaceAll('at 0s pose p.raised;', ''), 'asset.unused-import'],
+] as const) {
+  const r = xp(p, m);
+  assert.ok(!r.ok && r.diagnostics.some((d) => d.code === e || d.message.includes(e)), e);
+}
 
 const rootTrack = forwardSource.match(/track root\.rotation \{[^}]+\}/u)![0];
 const boundTracks = forwardSource

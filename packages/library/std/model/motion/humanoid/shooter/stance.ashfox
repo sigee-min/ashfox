@@ -2,7 +2,7 @@ ashfox 1
 module stance {
   import "std/model/rig/biped" as biped;
 
-  pose lowered : biped.BipedRig {
+  export pose lowered : biped.BipedRig {
     spine.rotation = (-1.8deg, -0.9deg, 0);
     chest.rotation = (-2.1991deg, -1.1007deg, 0.0346deg);
     head.rotation = (4.0024deg, 1.9951deg, -0.1396deg);
@@ -13,7 +13,7 @@ module stance {
     left_forearm.rotation = (10.5492deg, 3.6433deg, 11.5009deg);
     left_hand.rotation = (-114.4123deg, -24.5133deg, -80.9879deg);
   }
-  pose shouldered : biped.BipedRig {
+  export pose shouldered : biped.BipedRig {
     spine.rotation = (0, -1.8deg, 0);
     chest.rotation = (0, -2.2deg, 0);
     head.rotation = (0, 4deg, 0);

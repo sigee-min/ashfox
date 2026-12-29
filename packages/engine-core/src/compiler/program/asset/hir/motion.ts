@@ -1044,14 +1044,27 @@ const readDurationTime = (
   return sec as TypedMotionKey['time'] | null;
 };
 
-const resolvePose = ({ s, rig, poses, modulePoses }: MotionScope, key: AssetPoseKeyDecl) => {
-  if (poses[key.poseId]) return;
-  const symbol = s.state.symbols.get(key.poseId)?.symbol;
-  const shared = symbol && modulePoses[symbol.key];
-  if (!shared) s.badProp(key.span, `Unknown pose "${key.poseId}" in motion or module.`);
-  else if (shared.rig !== rig.symbol.key)
-    s.badProp(key.span, `Pose "${key.poseId}" belongs to a different rig.`);
-  else poses[key.poseId] = shared.pose;
+const resolvePose = (
+  { s, rig, poses, modulePoses }: MotionScope,
+  key: AssetPoseKeyDecl,
+): string => {
+  const poseId = key.pose.segments.join('.');
+  if (poses[poseId]) return poseId;
+  const local = key.pose.segments.length === 1 && !s.state.direct.has(poseId);
+  const symbol = local ? s.state.symbols.get(poseId)?.symbol : s.resolve(key.pose, 'pose')?.symbol;
+  if (!symbol) {
+    if (local) s.badProp(key.span, `Unknown pose "${poseId}" in motion or module.`);
+    return poseId;
+  }
+  const shared = modulePoses[symbol.key];
+  if (!shared) {
+    if (local) s.badProp(key.span, `Unknown pose "${poseId}" in motion or module.`);
+  } else if (shared.rig !== rig.symbol.key) {
+    s.badProp(key.span, `Pose "${poseId}" belongs to a different rig.`);
+  } else {
+    poses[poseId] = shared.pose.id === poseId ? shared.pose : { ...shared.pose, id: poseId };
+  }
+  return poseId;
 };
 
 const buildPoseKeys = (
@@ -1060,12 +1073,12 @@ const buildPoseKeys = (
 ): readonly TypedPoseKey[] => {
   const result: TypedPoseKey[] = [];
   for (const pk of keys) {
-    resolvePose(m, pk);
+    const poseId = resolvePose(m, pk);
     const t = readDurationTime(m, pk.time, 'Pose key time must lie within duration.');
     if (t?.type === 'second')
       result.push({
         time: t,
-        poseId: pk.poseId,
+        poseId,
         curve: lowerCurveSpec(m.s, pk.curve),
         span: pk.span,
       });
