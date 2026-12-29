@@ -2,30 +2,23 @@
 //! No renderer, asset server or compiler is needed to query a resident generation.
 pub use ashfox_voxel_core as core;
 
-use crate::regional::{source::RegionalSource, tile::read_list};
-use ashfox_bevy_foundation::regional::{RegionalIndex, RegionalPlacement, TileKey};
+use crate::{RegionalIndex, RegionalPlacement, TileKey};
 use std::collections::BTreeMap;
 
-use super::world::Eye;
-use ashfox_bevy_foundation::regional::{
-    REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype, RegionalHeader,
-};
-use bevy::math::DVec3;
+use crate::RegionalArchetype;
+use glam::DVec3;
 use std::collections::BTreeSet;
 
-use ashfox_bevy_foundation::regional::spatial::Surface as ContactSurface;
+use crate::spatial::Surface as ContactSurface;
 use ashfox_voxel_core::{
     Block, Brick, CELLS, Error, Light, Lighting, Palette, Placement, Surface, Tile,
 };
 use serde::Deserialize;
 use std::sync::Arc;
 
-mod operations;
-pub(crate) use operations::Scratch;
-pub use operations::{RegionalVoxels, VoxelError, VoxelRevision};
 mod resident;
 mod trim;
-pub(crate) use resident::{BUDGET, Cover, Published, Resident};
+pub use resident::*;
 
 #[derive(Deserialize)]
 struct Directory {
@@ -97,7 +90,7 @@ pub struct Collision {
 /// Verified brick sections of one immutable delivery.
 pub struct Generation<'a> {
     /// Pack definitions are independent of the resident section selection.
-    pub blocks: &'a [ashfox_bevy_foundation::assets::game::PackBlock],
+    pub blocks: &'a [crate::PackBlock],
     /// Sections in decode order.
     pub sections: Vec<Section<'a>>,
     /// Face materials addressed by linked palettes.
@@ -105,7 +98,7 @@ pub struct Generation<'a> {
 }
 /// Borrowed brick data for ground or a shared structure.
 pub struct Section<'a> {
-    pub(crate) trim: trim::Trim<'a>,
+    pub trim: trim::Trim<'a>,
 
     blocks: Vec<String>,
     bricks: Vec<GridSource<'a>>,
@@ -264,14 +257,14 @@ struct Grid<'a> {
     lighting: Lighting<'a>,
 }
 
-pub(crate) struct Collider {
+pub struct Collider {
     pub flags: u8,
     pub surface: Arc<ContactSurface>,
 }
 
 /// Block states shared by all instances of a generation.
 pub struct Catalogue<'a> {
-    pub(crate) collision: Vec<Collider>,
+    pub collision: Vec<Collider>,
     /// Canonical block table passed to the transaction core.
     pub blocks: Vec<Block<'a>>,
     grids: Vec<Grid<'a>>,
@@ -454,8 +447,8 @@ impl Generation<'_> {
 pub struct Layout<'a> {
     /// Bricks sorted by placement and brick key.
     pub tiles: Vec<Tile<'a>>,
-    #[cfg(feature = "render")]
-    pub(crate) sections: Vec<Vec<usize>>,
+    #[cfg(feature = "projection")]
+    pub sections: Vec<Vec<usize>>,
 }
 
 impl Catalogue<'_> {
@@ -506,7 +499,7 @@ impl Catalogue<'_> {
             }
         }
         tiles.sort_unstable_by_key(|(_, t)| (t.placement.id, t.key));
-        #[cfg(feature = "render")]
+        #[cfg(feature = "projection")]
         let sections = {
             let mut groups = vec![Vec::new(); self.grids.last().map_or(0, |g| g.section + 1)];
             for (i, (section, _)) in tiles.iter().enumerate() {
@@ -517,13 +510,13 @@ impl Catalogue<'_> {
         let tiles = tiles.into_iter().map(|(_, tile)| tile).collect();
         Ok(Layout {
             tiles,
-            #[cfg(feature = "render")]
+            #[cfg(feature = "projection")]
             sections,
         })
     }
 }
 
-fn grid_origin(row: &RegionalPlacement, model: &RegionalArchetype) -> DVec3 {
+pub fn grid_origin(row: &RegionalPlacement, model: &RegionalArchetype) -> DVec3 {
     let mut origin = DVec3::from_array(model.interior.as_ref().unwrap().origin);
     for _ in 0..row.turn {
         origin = DVec3::new(origin.z, origin.y, -origin.x);
@@ -533,16 +526,16 @@ fn grid_origin(row: &RegionalPlacement, model: &RegionalArchetype) -> DVec3 {
 
 /// Placement frames are immutable for the generation. A view never has to read
 /// a remote owner tile again to find the piece under the camera.
-pub(crate) struct Instances(
+pub struct Instances(
     pub BTreeMap<u64, (TileKey, RegionalPlacement, Placement)>,
     pub Vec<RegionalPlacement>,
     Vec<(String, Vec<core::Cell>)>,
 );
 impl Instances {
-    pub async fn read(
-        source: RegionalSource,
+    pub async fn read<E: From<String> + From<&'static str>>(
+        source: impl Delivery<Failure = E>,
         index: Arc<RegionalIndex>,
-    ) -> Result<Arc<Self>, String> {
+    ) -> Result<Arc<Self>, E> {
         let mut frames = BTreeMap::new();
         let mut decor = Vec::new();
         let mut owned = Vec::new();
@@ -560,14 +553,7 @@ impl Instances {
                     .ok_or("invalid placement range")? = true;
             }
             let sections = source.sections(tile, &["placements"]).await?;
-            let rows = read_list::<RegionalPlacement>(sections.get("placements"))?;
-            if rows.len() != tile.placements as usize
-                || rows
-                    .iter()
-                    .any(|p| p.turn > 3 || p.archetype >= index.header.archetypes.len())
-            {
-                return Err("invalid structure placement".into());
-            }
+            let rows = tile.read_placements(&sections, &index.header)?;
             owned.extend(rows.iter().cloned());
             decor.extend(
                 rows.iter()
@@ -616,9 +602,7 @@ impl Instances {
             .collect();
         let mut graph = Vec::new();
         for row in order {
-            if let ashfox_bevy_foundation::regional::RegionalSupport::Contact { cells } =
-                row.support
-            {
+            if let crate::RegionalSupport::Contact { cells } = row.support {
                 let cells = cells
                     .into_iter()
                     .map(|(owner, x, y, z)| {
@@ -635,94 +619,63 @@ impl Instances {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct LocalView {
-    eyes: Vec<[i32; 3]>,
-    ahead: Option<[i32; 3]>,
-    visible: BTreeSet<[i32; 3]>,
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct LocalView {
+    pub eyes: Vec<[i32; 3]>,
+    pub ahead: Option<[i32; 3]>,
+    pub visible: BTreeSet<[i32; 3]>,
     pub fragments: BTreeSet<String>,
 }
-impl LocalView {
-    pub fn new(
-        row: &RegionalPlacement,
-        model: &RegionalArchetype,
-        h: &RegionalHeader,
-        keys: &BTreeSet<TileKey>,
-        eyes: &[Eye],
-        ahead: Option<Eye>,
-    ) -> Self {
-        let yaw = (4 - row.turn) % 4;
-        let origin = grid_origin(row, model);
-        let local = |view: Eye| {
-            let mut p = view.at - origin;
-            for _ in 0..yaw {
-                p = DVec3::new(p.z, p.y, -p.x);
+
+mod cells;
+use crate::Delivery;
+pub use cells::{Cells, VoxelRead};
+use core::Cell;
+impl Layout<'_> {
+    pub fn local(&self, [x, y, z]: [i32; 3]) -> Result<Cell, Error> {
+        let mut owner = None;
+        let mut tiles = &self.tiles[..];
+        while let Some(t) = tiles.first() {
+            let p = t.placement;
+            tiles = &tiles[tiles.partition_point(|t| t.placement.id == p.id)..];
+            let Lighting::Structure { size, .. } = t.lighting else {
+                continue;
+            };
+            let [tx, ty, tz] = p.translation;
+            let (mut u, mut w) = (i64::from(x) - i64::from(tx), i64::from(z) - i64::from(tz));
+            for _ in 0..p.yaw() {
+                (u, w) = (w, !u)
             }
-            (p / 16.).floor().as_ivec3().to_array()
-        };
-        let world = |mut p: DVec3| {
-            for _ in 0..yaw {
-                p = DVec3::new(-p.z, p.y, p.x);
-            }
-            p + origin
-        };
-        let side = h.tile_blocks as f64;
-        let views = eyes.iter().copied().chain(ahead);
-        let list = model.fragments.as_ref().unwrap();
-        let envelope = &list.distant[0];
-        let a = world(DVec3::from_array(envelope.min.map(f64::from)));
-        let b = world(DVec3::from_array(envelope.max.map(f64::from)));
-        let near = views.clone().any(|v| {
-            (v.at.clamp(a.min(b), a.max(b)) - v.at).length() * h.block_meters
-                <= REGIONAL_INTERIOR_LOAD_METERS
-        });
-        let sees = |min: DVec3, max: DVec3, inside: bool| {
-            if !near {
-                return false;
-            }
-            let (a, b) = (world(min), world(max));
-            let (lo, hi) = (a.min(b), a.max(b));
-            if !views.clone().any(|v| {
-                let distance = (v.at.clamp(lo, hi) - v.at).length();
-                if inside && distance * h.block_meters > REGIONAL_INTERIOR_LOAD_METERS {
-                    return false;
-                }
-                distance <= 16.
-                    || (v.view.is_some() || (lo.y <= v.at.y + 16. && hi.y >= v.at.y - 16.))
-                        && v.intersects(h, lo - v.at, hi - v.at)
-            }) {
-                return false;
-            }
-            keys.iter().any(|k| {
-                let x = f64::from(k.x) * side;
-                let z = f64::from(k.z) * side;
-                x < hi.x && z < hi.z && x + side > lo.x && z + side > lo.z
-            })
-        };
-        let mut visible = BTreeSet::new();
-        for b in model.voxels.iter().flat_map(|d| &d.bricks) {
-            let lo = DVec3::from_array(b.at.map(f64::from)) * 16.;
-            if sees(lo, lo + DVec3::splat(16.), false) {
-                visible.insert(b.at);
+            let local = [u, i64::from(y) - i64::from(ty.div_euclid(2)), w];
+            if local
+                .iter()
+                .zip(size)
+                .all(|(&a, b)| (0..i64::from(b)).contains(&a))
+                && owner.replace(Cell(p.id, local.map(|v| v as i32))).is_some()
+            {
+                return Err(Error::Invalid);
             }
         }
-        let mut fragments = BTreeSet::new();
-        for (inside, rows) in [(false, &list.exterior), (true, &list.interior)] {
-            for f in rows {
-                if sees(
-                    DVec3::from_array(f.min.map(f64::from)),
-                    DVec3::from_array(f.max.map(f64::from)),
-                    inside,
-                ) {
-                    fragments.insert(f.id.clone());
-                }
-            }
+        if let Some(cell) = owner {
+            return Ok(cell);
         }
-        Self {
-            eyes: eyes.iter().copied().map(local).collect(),
-            ahead: ahead.map(local),
-            visible,
-            fragments,
+        if self.tiles.first().is_none_or(|t| t.placement.id != 0) {
+            return Err(Error::Unavailable);
         }
+        Ok(Cell(0, [x, y, z]))
+    }
+    pub fn absolute(&self, cell: Cell) -> Result<[i32; 3], Error> {
+        if cell.0 == 0 {
+            return Ok(cell.1);
+        }
+        let i = self.tiles.partition_point(|t| t.placement.id < cell.0);
+        let p = self
+            .tiles
+            .get(i)
+            .filter(|t| t.placement.id == cell.0)
+            .ok_or(Error::Unavailable)?
+            .placement;
+        let [x, y, z] = p.world_cell(cell.1)?;
+        Ok([x, y.div_euclid(2), z])
     }
 }

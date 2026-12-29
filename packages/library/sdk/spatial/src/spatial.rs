@@ -1,8 +1,8 @@
 //! Pure f64 reader and reference queries for regional spatial sections.
 //! No renderer, mesh readback or simulation clock is involved.
 use super::{RegionalError, RegionalRevision, TileKey, index::fail};
-use crate::assets::game::{GameSolid, GameSpace};
-use bevy::math::{DMat3, DVec3 as V};
+use crate::game::{GameSolid, GameSpace};
+use glam::{DMat3, DVec3 as V};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashSet};
 

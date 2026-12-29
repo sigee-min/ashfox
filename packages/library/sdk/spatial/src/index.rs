@@ -13,6 +13,15 @@ pub const REGIONAL_INDEX_FILE: &str = "index.jsonl";
 /// An index that does not hold what it says, or a file of it that does not match.
 #[derive(Debug, Error)]
 pub enum RegionalError {
+    /// The host could not supply required data.
+    #[error("regional input unavailable: {0}")]
+    Unavailable(String),
+    /// Bytes or samples belong to another generation or revision.
+    #[error("stale regional input: {0}")]
+    Stale(String),
+    /// The host's read allowance was exhausted.
+    #[error("regional input budget exhausted")]
+    Budget,
     /// A line is not the record its place asks for.
     #[error("regional index: {0}")]
     Json(#[from] serde_json::Error),
@@ -21,7 +30,7 @@ pub enum RegionalError {
     Invalid(String),
 }
 
-pub(super) fn fail<T>(message: impl Into<String>) -> Result<T, RegionalError> {
+pub fn fail<T>(message: impl Into<String>) -> Result<T, RegionalError> {
     Err(RegionalError::Invalid(message.into()))
 }
 
@@ -86,7 +95,7 @@ pub struct RegionalVoxelDirectory {
     #[serde(flatten)]
     pub tables: serde_json::Value,
 }
-fn file_digest(s: &str) -> bool {
+pub(super) fn file_digest(s: &str) -> bool {
     s.strip_prefix("sha256:").is_some_and(|v| {
         v.len() == 64
             && v.bytes()

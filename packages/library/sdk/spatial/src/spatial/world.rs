@@ -1,10 +1,6 @@
 //! Bounded native queries. One immutable tree per logical leaf, independent of draw residency.
 use super::*;
 
-use crate::{AshfoxOriginConfig, AshfoxSet, OriginAnchor};
-use bevy::prelude::{
-    App, Commands, First, IntoScheduleConfigs, Plugin, Res, ResMut, Resource, Update,
-};
 use std::{
     borrow::Cow,
     sync::{Arc, LazyLock},
@@ -208,7 +204,7 @@ impl Tree {
 
 /// Non-cloneable work credit. Split in logical order before dispatch, then
 /// join after all readers finish. Dropping a share forfeits its unused work.
-#[derive(Resource)]
+
 pub struct SpatialAllowance {
     owner: Arc<()>,
     frame: u64,
@@ -427,7 +423,7 @@ pub struct SpatialTicket {
 pub struct SpatialLeaf {
     ticket: SpatialTicket,
     tree: Tree,
-    rooms: BTreeMap<String, crate::regional::RegionalPlacement>,
+    rooms: BTreeMap<String, crate::RegionalPlacement>,
 }
 impl SpatialTicket {
     /// Block span in metres.
@@ -506,16 +502,11 @@ pub trait SpatialVoxels: Send + Sync {
     ) -> Option<(usize, f64)>;
 }
 
-/// Logical collision residency. Insert as a resource on either client or server.
-/// Use `Commands::queue` in StreamDiff to publish loads before SpawnBudget.
-/// Capture a read handle before launching tasks that may outlive a frame.
-#[derive(Resource)]
 pub struct SpatialWorld {
     epoch: u64,
     revision: RegionalRevision,
     scale: f64,
     side: f64,
-    origin: V,
     budget: SpatialBudget,
     owner: Arc<()>,
     frame: u64,
@@ -586,7 +577,7 @@ impl SpatialWorld {
             epoch: 0,
             revision,
             scale: block_meters / 16.,
-            origin: V::ZERO,
+
             side,
             budget,
             owner: Arc::new(()),
@@ -604,6 +595,11 @@ impl SpatialWorld {
         Ok((world, credit))
     }
 
+    /// Begin a new work interval. Invalidates outstanding shares.
+    pub fn next_frame(&mut self) -> SpatialAllowance {
+        self.frame += 1;
+        self.allowance()
+    }
     fn allowance(&self) -> SpatialAllowance {
         SpatialAllowance {
             owner: self.owner.clone(),
@@ -754,11 +750,11 @@ impl SpatialWorld {
         Arc::make_mut(&mut self.leaves).insert(tile, Arc::new(leaf));
         true
     }
-    pub(in crate::regional) fn acoustic_space<'a>(
+    pub fn acoustic_space<'a>(
         &self,
         p: V,
         id: &str,
-        header: &'a crate::regional::RegionalHeader,
+        header: &'a crate::RegionalHeader,
     ) -> Option<&'a str> {
         let tile = TileKey::new(
             0,
@@ -767,10 +763,6 @@ impl SpatialWorld {
         );
         let placement = self.leaves.get(&tile)?.rooms.get(id)?;
         Some(&room_record(placement, header, p)?.acoustic_space)
-    }
-    /// Convert a local probe or pose after OriginShift to absolute metres.
-    pub fn world_point(&self, local: V) -> V {
-        self.origin + local
     }
     /// Release a logical leaf and all pending reads. Render eviction does not call this.
     pub fn evict(&mut self, tile: TileKey) {
@@ -999,36 +991,5 @@ impl SpatialWorld {
             hits: &s.hits,
             candidates: s.candidates,
         }
-    }
-}
-
-/// Replenish a shared frame budget on both server and client.
-pub struct SpatialPlugin;
-impl Plugin for SpatialPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(
-            First,
-            |world: Option<ResMut<SpatialWorld>>, mut commands: Commands| {
-                if let Some(mut world) = world {
-                    world.frame += 1;
-                    commands.insert_resource(world.allowance());
-                }
-            },
-        );
-        app.add_systems(
-            Update,
-            sync_origin
-                .after(AshfoxSet::OriginShift)
-                .before(AshfoxSet::StreamDiff),
-        );
-    }
-}
-fn sync_origin(
-    anchor: Option<Res<OriginAnchor>>,
-    config: Option<Res<AshfoxOriginConfig>>,
-    world: Option<ResMut<SpatialWorld>>,
-) {
-    if let (Some(anchor), Some(config), Some(mut world)) = (anchor, config, world) {
-        world.origin = anchor.cell.0.as_dvec3() * config.cell_size_m;
     }
 }

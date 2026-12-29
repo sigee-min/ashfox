@@ -1,5 +1,6 @@
 //! One verified product owns all borrows, including the published simulation root.
 //! Retiring the product releases the world before its grids and backing bytes.
+use super::Cells;
 use super::{
     Catalogue, Generation, Instances, Layout, LocalView,
     core::{
@@ -7,11 +8,8 @@ use super::{
         World, structure_demand, terrain_demand,
     },
 };
-use crate::regional::{source::RegionalSource, spatial::Cells};
-use ashfox_bevy_foundation::regional::{
-    RegionalIndex, RegionalRevision, RegionalVoxelDirectory, TileKey,
-};
-use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task};
+use crate::Delivery;
+use crate::{RegionalIndex, RegionalRevision, RegionalVoxelDirectory, TileKey};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -24,14 +22,14 @@ pub(super) struct Payload {
     pub slices: Vec<Option<Vec<u8>>>,
 }
 impl Payload {
-    async fn read(
-        source: &RegionalSource,
+    async fn read<E: From<String> + From<&'static str>>(
+        source: &impl Delivery<Failure = E>,
         d: &RegionalVoxelDirectory,
         demand: Vec<Demand>,
         fragments: Vec<(String, usize)>,
         trim: Vec<Option<Vec<u8>>>,
         previous: Option<&Payload>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, E> {
         let mut needed = vec![false; d.packs.iter().map(|p| p.ranges.len()).sum()];
         for (r, level) in d.bricks.iter().zip(&demand) {
             needed[r.palette] = true;
@@ -68,10 +66,10 @@ impl Payload {
         })
     }
 }
-pub(crate) struct Input {
-    blocks: ashfox_bevy_foundation::assets::game::PackBlocks,
+pub struct Input {
+    blocks: crate::PackBlocks,
     leaves: Vec<GroundLeaf>,
-    #[cfg(feature = "render")]
+    #[cfg(feature = "projection")]
     decks: Vec<[i32; 6]>,
     halo: BTreeSet<[i32; 3]>,
     ground: Vec<(TileKey, Payload)>,
@@ -81,10 +79,10 @@ pub(crate) struct Input {
     layers: [usize; 2],
     revision: RegionalRevision,
 }
-pub(crate) struct Linked<'a> {
-    #[cfg(feature = "render")]
+pub struct Linked<'a> {
+    #[cfg(feature = "projection")]
     pub textures: BTreeSet<(usize, u32)>,
-    #[cfg(feature = "render")]
+    #[cfg(feature = "projection")]
     pub block_materials: usize,
     pub data: Generation<'a>,
     pub demands: &'a BTreeMap<u64, Vec<Demand>>,
@@ -120,15 +118,15 @@ impl Input {
         payload + directory + super::core::PinPlan::grid_bytes(ids, masks)
     }
 
-    async fn read(
-        source: RegionalSource,
+    async fn read<E: From<String> + From<&'static str>>(
+        source: impl Delivery<Failure = E>,
         index: Arc<RegionalIndex>,
         revision: RegionalRevision,
         cover: &Cover,
         changes: &BTreeSet<(u64, [i32; 3])>,
         frames: Arc<Instances>,
         previous: Option<&Input>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, E> {
         let edited: BTreeSet<_> = changes
             .iter()
             .filter_map(|&(id, at)| (id == 0).then_some(at))
@@ -138,7 +136,7 @@ impl Input {
         let h = &index.header;
         let mut ground = Vec::new();
         let mut structures = BTreeMap::new();
-        if source.generation != revision.base_digest {
+        if source.generation() != revision.base_digest {
             return Err("stale voxel generation".into());
         }
         let mut leaves: Vec<_> = index
@@ -201,12 +199,12 @@ impl Input {
         let plan = terrain_demand(&rows, real, &cover.eyes)
             .map_err(|e| format!("invalid voxel cover: {e:?}"))?;
         let mut start = 0;
-        #[cfg(feature = "render")]
+        #[cfg(feature = "projection")]
         let mut decks = Vec::new();
         for (key, _tile, d) in leaves {
-            #[cfg(feature = "render")]
+            #[cfg(feature = "projection")]
             if cover.draw && _tile.deck_indices != 0 {
-                use ashfox_bevy_foundation::regional::spatial::{Layer, read_spatial};
+                use crate::spatial::{Layer, read_spatial};
                 let data = source.sections(_tile, &["spatial"]).await?;
                 let spatial = read_spatial(data.get("spatial").ok_or("missing spatial terrain")?)
                     .map_err(|e| e.to_string())?;
@@ -331,9 +329,9 @@ impl Input {
             );
         }
         Ok(Self {
-            blocks: source.blocks,
+            blocks: source.blocks(),
             leaves: owners,
-            #[cfg(feature = "render")]
+            #[cfg(feature = "projection")]
             decks,
             frames,
             demands,
@@ -361,7 +359,7 @@ impl Input {
             sections.insert(at, section);
         }
         // Sections append their face materials in link order.
-        #[cfg(feature = "render")]
+        #[cfg(feature = "projection")]
         let block_materials = data.materials.len();
         for (key, payload) in &self.ground {
             let s = data.read(payload, self.layers[0])?;
@@ -376,9 +374,9 @@ impl Input {
             instances.push((section, *p));
         }
         // A synchronous edit can introduce any linked palette into a draw brick.
-        #[cfg(feature = "render")]
+        #[cfg(feature = "projection")]
         let mut textures = BTreeSet::new();
-        #[cfg(feature = "render")]
+        #[cfg(feature = "projection")]
         if data
             .sections
             .iter()
@@ -393,9 +391,9 @@ impl Input {
             }
         }
         Ok(Linked {
-            #[cfg(feature = "render")]
+            #[cfg(feature = "projection")]
             textures,
-            #[cfg(feature = "render")]
+            #[cfg(feature = "projection")]
             block_materials,
             data,
             demands: &self.demands,
@@ -407,7 +405,7 @@ impl Input {
 }
 
 // Resident slots are bounded by cell storage. Draw pages belong to the subscriber.
-pub(crate) const BUDGET: Budget = Budget {
+pub const BUDGET: Budget = Budget {
     resident: Limits::DEFAULT.bytes / size_of::<[u16; CELLS]>(),
     pages: 32,
     records: 0,
@@ -415,10 +413,10 @@ pub(crate) const BUDGET: Budget = Budget {
     steps: 1 << 20,
 };
 
-pub(crate) struct Published<'a> {
+pub struct Published<'a> {
     world: Snapshot<'a>,
-    pub(crate) detached: BTreeSet<u64>,
-    pub(crate) lost: Arc<BTreeSet<String>>,
+    pub detached: BTreeSet<u64>,
+    pub lost: Arc<BTreeSet<String>>,
 }
 impl<'a> std::ops::Deref for Published<'a> {
     type Target = Snapshot<'a>;
@@ -427,7 +425,7 @@ impl<'a> std::ops::Deref for Published<'a> {
     }
 }
 impl<'a> Published<'a> {
-    pub(super) fn new(world: Snapshot<'a>, input: &Input) -> Self {
+    pub fn new(world: Snapshot<'a>, input: &Input) -> Self {
         let absent = world
             .changes()
             .filter(|e| e.after == 0)
@@ -461,37 +459,34 @@ impl<'a> Published<'a> {
         }
     }
 }
-pub(crate) struct State<'a> {
-    pub(crate) root: arc_swap::ArcSwap<Published<'a>>,
-    #[cfg(feature = "render")]
-    pub(crate) projection: std::sync::Mutex<Option<Box<super::core::Projection<'a>>>>,
+pub struct State<'a> {
+    pub root: arc_swap::ArcSwap<Published<'a>>,
+    #[cfg(feature = "projection")]
+    pub projection: std::sync::Mutex<Option<Box<super::core::Projection<'a>>>>,
 }
 
-// The generated Heads and BorrowedFields expose every owner, even those
-// used only during construction. Keep the expectation local to the macro.
-#[expect(dead_code, reason = "unused fields of generated ownership views")]
 mod storage {
     use super::*;
     #[ouroboros::self_referencing(pub_extras)]
-    pub(crate) struct Resident {
-        pub(crate) input: Input,
+    pub struct Resident {
+        pub input: Input,
         #[borrows(input)]
         #[covariant]
-        pub(crate) linked: Linked<'this>,
+        pub linked: Linked<'this>,
         #[borrows(linked)]
         #[covariant]
-        pub(crate) catalogue: Catalogue<'this>,
+        pub catalogue: Catalogue<'this>,
         #[borrows(catalogue, linked)]
         #[covariant]
-        pub(crate) layout: Layout<'this>,
+        pub layout: Layout<'this>,
         #[borrows(input, catalogue, layout)]
         #[not_covariant]
-        pub(crate) state: State<'this>,
+        pub state: State<'this>,
     }
 }
-pub(crate) use storage::Resident;
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct Cover {
+pub use storage::Resident;
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct Cover {
     pub draw: bool,
     pub eyes: Vec<[i32; 3]>,
     pub epoch: u64,
@@ -512,12 +507,12 @@ impl Cover {
     }
 }
 impl Resident {
-    pub(crate) fn snapshot(&self) -> Arc<Published<'_>> {
+    pub fn snapshot(&self) -> Arc<Published<'_>> {
         self.with(|r| r.state.root.load_full())
     }
 
-    #[cfg(feature = "render")]
-    pub(crate) fn subscribe<T>(
+    #[cfg(feature = "projection")]
+    pub fn subscribe<T>(
         &self,
         upload: impl FnOnce(&super::core::Projection) -> Result<T, Error>,
     ) -> Result<T, Error> {
@@ -541,128 +536,84 @@ impl Resident {
         })
     }
 
-    pub(crate) fn load(
-        source: RegionalSource,
+    pub fn open(
+        input: Input,
+        header: &crate::RegionalHeader,
+        prior: Option<&Arc<Cells>>,
+    ) -> Result<Cells, Error> {
+        Self::try_new(
+            input,
+            Input::link,
+            |l| l.data.link(),
+            |c, l| c.layout(&l.instances, l.demands),
+            |i, c, l| {
+                let r = &i.revision;
+                let revision = Revision {
+                    world: &r.world,
+                    digest: &r.base_digest,
+                    generation: r.generation,
+                    revision: r.revision,
+                };
+                let prior = prior.map(|p| p.live.load());
+                let old = prior.as_ref().map(|p| p.snapshot());
+                let (world, cut, changes) = if let Some(w) = old {
+                    (
+                        w.reopen(revision, &c.blocks, &l.tiles, BUDGET)?,
+                        w.cut(),
+                        w.changes().copied().collect::<Vec<_>>(),
+                    )
+                } else {
+                    (
+                        World::open(revision, &c.blocks, &l.tiles, BUDGET)?,
+                        0,
+                        Vec::new(),
+                    )
+                };
+                let world = world
+                    .with_input(i.bytes(l))?
+                    .with_ground(i.leaves.clone())?
+                    .resume(revision, cut, &changes, &i.halo, &mut || false)?;
+                Ok(State {
+                    root: arc_swap::ArcSwap::from_pointee(Published::new(Arc::new(world), i)),
+                    #[cfg(feature = "projection")]
+                    projection: std::sync::Mutex::default(),
+                })
+            },
+        )
+        .and_then(|resident| Cells::new(resident, header))
+    }
+}
+impl Input {
+    pub async fn prepare<E: From<String> + From<&'static str>>(
+        source: impl Delivery<Failure = E>,
         index: Arc<RegionalIndex>,
         revision: RegionalRevision,
         cover: Cover,
         frames: Arc<Instances>,
-        prior: Option<Arc<Cells>>,
-    ) -> Task<Result<Cells, String>> {
-        IoTaskPool::get().spawn(async move {
-            let edited = prior
-                .as_ref()
-                .map(|cells| {
-                    cells
-                        .live
-                        .load()
-                        .snapshot()
-                        .changes()
-                        .map(|e| (e.cell.0, super::core::address(e.cell.1).0))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let previous = prior.as_ref().map(|p| p.live.load_full());
-            let input = Input::read(
-                source,
-                index.clone(),
-                revision,
-                &cover,
-                &edited,
-                frames,
-                previous.as_ref().map(|p| p.borrow_input()),
-            )
-            .await?;
-            drop(previous);
-            AsyncComputeTaskPool::get()
-                .spawn(async move {
-                    Self::try_new(
-                        input,
-                        Input::link,
-                        |l| l.data.link(),
-                        |c, l| c.layout(&l.instances, l.demands),
-                        |i, c, l| {
-                            let r = &i.revision;
-                            let revision = Revision {
-                                world: &r.world,
-                                digest: &r.base_digest,
-                                generation: r.generation,
-                                revision: r.revision,
-                            };
-                            let prior = prior.as_ref().map(|p| p.live.load());
-                            let old = prior.as_ref().map(|p| p.snapshot());
-                            let (world, cut, changes) = if let Some(w) = old {
-                                (
-                                    w.reopen(revision, &c.blocks, &l.tiles, BUDGET)?,
-                                    w.cut(),
-                                    w.changes().copied().collect::<Vec<_>>(),
-                                )
-                            } else {
-                                (
-                                    World::open(revision, &c.blocks, &l.tiles, BUDGET)?,
-                                    0,
-                                    Vec::new(),
-                                )
-                            };
-                            let world = world
-                                .with_input(i.bytes(l))?
-                                .with_ground(i.leaves.clone())?
-                                .resume(revision, cut, &changes, &i.halo, &mut || false)?;
-                            Ok(State {
-                                root: arc_swap::ArcSwap::from_pointee(Published::new(
-                                    Arc::new(world),
-                                    i,
-                                )),
-                                #[cfg(feature = "render")]
-                                projection: std::sync::Mutex::default(),
-                            })
-                        },
-                    )
-                    .and_then(|resident| Cells::new(resident, &index.header))
-                    .map_err(|e| format!("regional brick product: {e:?}"))
-                })
-                .await
-        })
-    }
-}
-
-#[cfg(feature = "render")]
-impl Layout<'_> {
-    /// Cold lighting reads one shared linked world, including neighbouring
-    /// sections. Each task owns one pair of scratch pages and writes only its
-    /// section's exposed ranges. Return after all workers finish.
-    pub fn illuminate(
-        &self,
-        world: &super::core::Projection,
-        emit: impl Fn(usize, &[u8]) -> Result<(), Error> + Sync,
-    ) -> Result<(), Error> {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        let pool = AsyncComputeTaskPool::get();
-        let next = AtomicUsize::new(0);
-        let inserted: Vec<_> = (self.tiles.len()..world.tile_count()).collect();
-        let jobs = pool.scope(|scope| {
-            for _ in 0..pool
-                .thread_num()
-                .min(self.sections.len() + usize::from(!inserted.is_empty()))
-            {
-                scope.spawn(async {
-                    let mut shell = vec![[0; 2]; 6 * CELLS];
-                    let mut terrain = vec![[0; 4]; 4 * world.quad_capacity()];
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(indices) = self
-                            .sections
-                            .get(i)
-                            .or_else(|| (i == self.sections.len()).then_some(&inserted))
-                        else {
-                            break;
-                        };
-                        world.light_section(indices, &mut shell, &mut terrain, &emit)?;
-                    }
-                    Ok(())
-                });
-            }
-        });
-        jobs.into_iter().collect()
+        prior: Option<&Arc<Cells>>,
+    ) -> Result<Self, E> {
+        let edited = prior
+            .as_ref()
+            .map(|cells| {
+                cells
+                    .live
+                    .load()
+                    .snapshot()
+                    .changes()
+                    .map(|e| (e.cell.0, super::core::address(e.cell.1).0))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let previous = prior.as_ref().map(|p| p.live.load_full());
+        Input::read(
+            source,
+            index.clone(),
+            revision,
+            &cover,
+            &edited,
+            frames,
+            previous.as_ref().map(|p| p.borrow_input()),
+        )
+        .await
     }
 }

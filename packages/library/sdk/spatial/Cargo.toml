@@ -1,0 +1,21 @@
+[package]
+name = "ashfox-spatial"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+
+[features]
+projection = ["ashfox-voxel-core/projection"]
+
+[dependencies]
+ashfox-voxel-core = { path = "../voxel-core", features = ["spatial"] }
+arc-swap = "=1.9.5"
+ouroboros = "0.18.5"
+glam = "0.33"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+thiserror = "2"
+
+[lints.rust]
+unsafe_code = "deny"
