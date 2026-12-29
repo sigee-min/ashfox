@@ -183,7 +183,9 @@ module decor_finishes {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
-      chart oak1 : oak {}
+      chart oak1 : oak {
+        pattern gradient { to = fill.light; axis = y; space = local; soft = 0.3; }
+      }
       chart spruce1 : spruce {}
     }
   }

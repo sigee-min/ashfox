@@ -11,5 +11,5 @@ model desk_set {
   skeleton = rigid.RigidRoot;
   use book : accounts.Ledger { across = -5u; depth = -6u; rigging = rigid.RigidRig; book = finishes.OpenLedgerFinish; }
   use ink : accounts.Quill { across = 1u; depth = -6u; rigging = rigid.RigidRig; ink = finishes.QuillAndInkFinish; detail = accounts.Detail; }
-  use scale : accounts.Scales { across = 8u; depth = -7u; rigging = rigid.RigidRig; scale = finishes.BalanceScalesFinish; }
+  use scale : accounts.Scales { across = 4u; depth = -3u; rigging = rigid.RigidRig; scale = finishes.BalanceScalesFinish; }
 }

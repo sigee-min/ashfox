@@ -1,8 +1,10 @@
 ashfox 1
 model bunk_head {
   import "std/model/rig/rigid" as rigid;
+  import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/finishes" as finishes;
 
+  anchor inspect : frame.Examine { at = (0u, 8u, 0u); action = "inspect"; }
   traits { tags = [bed, bunk_head]; contact = wood; }
   component BunkBed {
     requires rig rigging : rigid.RigidRig;

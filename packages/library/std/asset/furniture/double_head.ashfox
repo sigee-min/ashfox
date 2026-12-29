@@ -1,8 +1,10 @@
 ashfox 1
 model double_head {
   import "std/model/rig/rigid" as rigid;
+  import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/finishes" as finishes;
 
+  anchor inspect : frame.Examine { at = (8u, 8u, 0u); action = "inspect"; }
   traits { tags = [bed, double_head]; contact = wood; }
   component DoubleBed {
     requires rig rigging : rigid.RigidRig;
