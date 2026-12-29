@@ -281,6 +281,13 @@ const readBack = async (root: string): Promise<void> => {
     const read = (sections: typeof mesh) =>
       tileReader.read({ ...groundTile, sections }, new AbortController().signal);
     const bare = await read(mesh);
+    const terrainMeshes = bare.meshes.filter(
+      (part) => (part.material as THREE.Material).userData.ashfoxArray === 'terrain',
+    );
+    assert.equal(
+      terrainMeshes.reduce((n, part) => n + part.geometry.index!.count, 0),
+      groundTile.deckIndices,
+    );
     assert.ok(bare.bytes > 0 && !bare.height);
     const walk = await read({ ...mesh, nav: nav! });
     assert.equal(walk.bytes - bare.bytes, nav!.length);
