@@ -1,13 +1,80 @@
+import assert from 'node:assert/strict';
+import { buildSync } from 'esbuild';
+import { generateRuntimeSdk } from '../../../engine-core/src';
 import { contextRestore } from '../../../engine-core/tests/support/contextrestore';
 import * as browser from '../../../engine-core/tests/support/chromeHarness';
 import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 
+// The same delivered files and trace run in Node and a browser Worker without a renderer.
+const simulation = regionalFixture().then(async (fixture) => {
+  const sdk = generateRuntimeSdk('three');
+  const entry = sdk.find((f) => f.fileName === 'ashfox-simulation.mjs')!.content;
+  const test = buildSync({
+    stdin: {
+      loader: 'ts',
+      resolveDir: process.cwd(),
+      contents: `
+ ${REGIONAL_PAGE}
+ export async function replay(url,fixture){
+   const s=await import(url), {files,fetchFn}=await regionalPage(fixture);
+   const bytes=files.get('ashfox-voxel.wasm'), module=new WebAssembly.Module(bytes);
+   s.installPoseModule(module);
+   const model=[...files].find(([key])=>key.includes('_exterior/')&&key.endsWith('.glb'))[1];
+   const pose=s.readPoseRig(model).sample([]).world;
+   const open=()=>s.openVoxelWorld('current.json','w',module,{keys:new Set(['0/0/0']),eye:[0,0,0]},{fetchFn});
+   const a=await open(), b=await open(), {runtime:r,operations:o,spatial}=a;
+   await spatial.load(0,0);
+   const at={tile:0,x:2,y:14,z:2}, cell=[2,14,2], origin=[2.5,14.5,.5], travel=[0,0,3];
+   const pin=r.pin(), old=spatial.revision, first=r.abi.memory.buffer;
+   r.abi.memory.grow(1);
+   const edit={cell,blockId:o.blockId('terrain.GrassTopSurface'),facing:0,state:0};
+   const change=o.submit(old,[edit]), cut=o.save();
+   const held=pin.sample(at);
+   pin.release();
+   const rejected=fn=>{try{fn();return false}catch{return true}};
+   const results=[spatial instanceof s.SpatialWorld,spatial.resident===1,r instanceof s.VoxelRuntime,
+     pose.length>0,first.byteLength===0,held===0,rejected(()=>pin.sample(at)),
+     'revision' in change,o.submit(old,[edit]).failure==='stale',r.sample({...at,x:50,y:-3})===undefined,
+     o.pick(origin,travel)?.blockId===edit.blockId,r.trace(origin,[2.6,14.6,.6],travel,1)>0,
+     b.runtime.sample(at)===0,b.operations.submit(b.spatial.revision,cut.slice(1)).failure==='invalid',
+     'revision' in b.operations.submit(b.spatial.revision,cut),b.operations.pick(origin,travel)?.blockId===edit.blockId];
+   const last=r.abi.memory.buffer;
+   a.dispose();b.dispose();
+   if(!results.every(Boolean)||last.byteLength||!rejected(()=>r.sample(at)))throw Error('simulation: '+results);
+   return [[...cut],[...pose]];
+ }
+ `,
+    },
+    write: false,
+    bundle: true,
+    format: 'esm',
+  }).outputFiles[0]!.text;
+  const url = (source: string) =>
+    'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
+  const inputs = [url(test), url(entry), fixture] as const;
+  const node = await (await import(inputs[0])).replay(inputs[1], fixture);
+  const worker = await browser.getSharedChrome().withPage((page) =>
+    page.evaluate(`
+      (async inputs=>{
+        const blob=text=>URL.createObjectURL(new Blob([text],{type:'text/javascript'}));
+        const worker=new Worker(blob('self.onmessage=({data:[test,...args]})=>import(test).then(m=>m.replay(...args)).then(v=>postMessage(v),e=>postMessage(String(e)))'));
+        try{return await new Promise((resolve,reject)=>{
+          worker.onmessage=e=>resolve(e.data);worker.onerror=e=>reject(Error(e.message));worker.postMessage(inputs);
+        })} finally {worker.terminate()}
+      })(${JSON.stringify(inputs)})
+    `),
+  );
+  assert.deepEqual(worker, node);
+});
+
 /** A night world whose atmosphere is switched off while the context is away. */
 registerTest(
-  contextRestore({ id: 'disabled_lit', night: true, detach: true, compare: false }).then(async () =>
-    browser.runBrowserModule(
-      `
+  simulation
+    .then(() => contextRestore({ id: 'disabled_lit', night: true, detach: true, compare: false }))
+    .then(async () =>
+      browser.runBrowserModule(
+        `
     import * as THREE from 'three';
     import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
     ${browser.THREE_TEST_PRELUDE}
@@ -67,7 +134,7 @@ registerTest(
       } finally { rt.dispose(); renderer.dispose(); renderer.forceContextLoss(); }
     }
   `,
-      await regionalFixture(),
+        await regionalFixture(),
+      ),
     ),
-  ),
 );

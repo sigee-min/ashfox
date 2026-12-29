@@ -1,19 +1,98 @@
-import * as THREE from 'three';
 import type { SpatialPoint, SpatialSweep } from '../../../spec/spatial';
+
+// Mutable scratch for the contact solver. Query results use ordinary coordinate tuples.
+export class ContactVector {
+  x = 0;
+  y = 0;
+  z = 0;
+  set(x: number, y: number, z: number) {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    return this;
+  }
+  copy(v: ContactVector) {
+    return this.set(v.x, v.y, v.z);
+  }
+  fromArray(v: readonly number[]) {
+    return this.set(v[0]!, v[1]!, v[2]!);
+  }
+  toArray(v: [number, number, number]) {
+    v[0] = this.x;
+    v[1] = this.y;
+    v[2] = this.z;
+  }
+  getComponent(i: number) {
+    return i === 0 ? this.x : i === 1 ? this.y : this.z;
+  }
+  setComponent(i: number, value: number) {
+    if (i === 0) this.x = value;
+    else if (i === 1) this.y = value;
+    else this.z = value;
+    return this;
+  }
+  dot(v: ContactVector) {
+    return this.x * v.x + this.y * v.y + this.z * v.z;
+  }
+  lengthSq() {
+    return this.dot(this);
+  }
+  length() {
+    return Math.sqrt(this.lengthSq());
+  }
+  normalize() {
+    return this.multiplyScalar(1 / (this.length() || 1));
+  }
+  negate() {
+    return this.multiplyScalar(-1);
+  }
+  multiplyScalar(k: number) {
+    return this.set(this.x * k, this.y * k, this.z * k);
+  }
+  addScaledVector(v: ContactVector, k: number) {
+    return this.set(this.x + v.x * k, this.y + v.y * k, this.z + v.z * k);
+  }
+  add(v: ContactVector) {
+    return this.addScaledVector(v, 1);
+  }
+  sub(v: ContactVector) {
+    return this.subVectors(this, v);
+  }
+  subVectors(a: ContactVector, b: ContactVector) {
+    return this.set(a.x - b.x, a.y - b.y, a.z - b.z);
+  }
+  crossVectors(a: ContactVector, b: ContactVector) {
+    return this.set(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+  }
+  distanceToSquared(v: ContactVector) {
+    const x = this.x - v.x,
+      y = this.y - v.y,
+      z = this.z - v.z;
+    return x * x + y * y + z * z;
+  }
+  clamp(low: ContactVector, high: ContactVector) {
+    for (let i = 0; i < 3; i++)
+      this.setComponent(
+        i,
+        Math.max(low.getComponent(i), Math.min(high.getComponent(i), this.getComponent(i))),
+      );
+    return this;
+  }
+}
 
 const epsilon = 1e-12;
 
 export class SweepContact {
-  readonly point = new THREE.Vector3();
-  readonly normal = new THREE.Vector3();
+  readonly point = new ContactVector();
+  readonly normal = new ContactVector();
   distance = Infinity;
-  protected readonly direction = new THREE.Vector3();
-  protected readonly low = new THREE.Vector3();
-  protected readonly high = new THREE.Vector3();
-  protected readonly delta = new THREE.Vector3();
-  protected readonly speed = new THREE.Vector3();
-  protected readonly center = new THREE.Vector3();
-  protected readonly n = new THREE.Vector3();
+  protected readonly direction = new ContactVector();
+  protected readonly low = new ContactVector();
+  protected readonly high = new ContactVector();
+  protected readonly delta = new ContactVector();
+  protected readonly speed = new ContactVector();
+  protected readonly center = new ContactVector();
+  protected readonly n = new ContactVector();
   protected rank = Infinity;
   private readonly breaks = new Float64Array(8);
 

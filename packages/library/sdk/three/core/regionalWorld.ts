@@ -1,8 +1,6 @@
 import type { BlockCue } from '../../spec/gameplay/edits';
 import type { AshfoxServices } from './vfx';
 import type { AshfoxManifest } from './types';
-import { validSwitchBinding, readGameAssetsManifest } from '../../spec/gameManifest';
-import { resolveRelUrl } from './assetUrl';
 /**
  * A regional world in a three.js scene: it streams tiles around the camera and runs sky, water,
  * weather and light over them.
@@ -43,7 +41,12 @@ import { RegionalSpatial } from './spatial/regional';
 import { createRegionalBricks } from './regionalBricks';
 import { createRegionalShore } from './regionalShore';
 import { createRegionalSound } from './regionalSound';
-import { openRegionalSource, verifiedRegionalFile, type RegionalSource } from './regionalSource';
+import {
+  openRegionalSource,
+  regionalPack,
+  regionalBlocksFromPack,
+  type RegionalSource,
+} from './regionalSource';
 import { REGIONAL_REQUEST_BYTES } from './regionalResidency';
 import { createRegionalTextures } from './regionalTextures';
 import { createRegionalStream, type RegionalStreamStats } from './regionalStream';
@@ -230,74 +233,6 @@ const createStream = (
     },
     { ...STREAM_BUDGET, residentBytes },
   );
-
-async function regionalPack(
-  source: RegionalSource,
-  url: string,
-  signal: AbortSignal,
-): Promise<AshfoxManifest | undefined> {
-  const files = source.index.header.archetypes.flatMap((a) => a.files);
-  const manifests = files.filter((f) => f.role === 'game-assets/manifest.json');
-  const ref = manifests[0];
-  if (!ref) return;
-  if (manifests.length !== 1 || ref.path !== ref.role)
-    throw new Error('Ambiguous regional game manifest');
-  const bytes = await source.file(ref, signal);
-  const pack = readGameAssetsManifest(
-    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
-  );
-  const records = new Map(files.map((f) => [f.path, f]));
-  for (const asset of pack.assets)
-    for (const file of asset.files) {
-      const local = records.get('game-assets/' + file.path);
-      if (!local || local.bytes !== file.byteLength || local.sha256 !== 'sha256:' + file.sha256)
-        throw new Error('Invalid regional game file ' + file.path);
-    }
-  return {
-    ...pack,
-    baseUrl: resolveRelUrl('generations/' + source.generation + '/' + ref.path, url),
-  };
-}
-
-async function regionalBlocksFromPack(
-  pack: AshfoxManifest | undefined,
-  fetchFn: typeof fetch,
-  signal: AbortSignal,
-) {
-  const blocks = [];
-  for (const { id, model, states, block, files } of pack?.assets ?? []) {
-    if (!block) continue;
-    const url = resolveRelUrl(model!, pack?.baseUrl);
-    if (states?.parts.length === 0) {
-      const file = files.find((f) => f.path === model)!;
-      const res = await fetchFn(url, { signal });
-      if (!res.ok) throw new Error('Missing block model ' + id);
-      const bytes = await verifiedRegionalFile(
-        new Uint8Array(await res.arrayBuffer()),
-        'sha256:' + file.sha256,
-        url,
-      );
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      if (
-        bytes.length !== file.byteLength ||
-        view.getUint32(0, true) !== 0x46546c67 ||
-        view.getUint32(4, true) !== 2 ||
-        view.getUint32(8, true) !== bytes.length ||
-        view.getUint32(16, true) !== 0x4e4f534a
-      )
-        throw new Error('Invalid block model ' + id);
-      const doc = JSON.parse(
-        new TextDecoder('utf-8', { fatal: true }).decode(
-          new Uint8Array(bytes.buffer, bytes.byteOffset + 20, view.getUint32(12, true)),
-        ),
-      );
-      if (!validSwitchBinding(states, doc.extras?.ashfox?.hooks?.anchors))
-        throw new Error('Invalid switch binding ' + id);
-    }
-    blocks.push({ name: id, model: url, states, block });
-  }
-  return blocks;
-}
 
 class RegionalWorld {
   private readonly extent: ReturnType<typeof extentOf>;
@@ -1723,7 +1658,7 @@ class RegionalWorld {
     };
     const release =
       this.voxels?.settled() && this.interiors.readyForView && this.stream.stats().readyForView
-        ? this.voxels.operations.primary(camera, root)
+        ? this.voxels.primary(camera, root)
         : undefined;
     try {
       post.render(this.options.scene, camera, frame);

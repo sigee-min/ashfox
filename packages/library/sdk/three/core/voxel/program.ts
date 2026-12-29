@@ -1,7 +1,8 @@
 /** Compact quad vertex pulling is identical in depth, distance, ID, G-buffer and lit passes. */
 import * as THREE from 'three';
 import type { RegionalArchetype } from '../../../spec/regionalIndex';
-import { pointSources, lightOwnerId } from '../regionalCasters';
+import { lightOwnerId } from '../regionalSource';
+import { pointSources } from '../regionalCasters';
 import { threeAdapter } from '../adapter';
 import { getArraySurface, getArrayCutout, patchArrayCutout } from '../arraySurface';
 import { bindGbufferProgram } from '../postGbuffer';

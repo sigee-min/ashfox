@@ -34,6 +34,13 @@ import {
 import { spawnRing } from '../../spec/streaming/index';
 import { REGIONAL_REQUEST_BYTES, RegionalResidency, regionalWait } from './regionalResidency';
 import { resolveRelUrl } from './assetUrl';
+import {
+  validSwitchBinding,
+  readGameAssetsManifest,
+  type GameAssetWire,
+  type GameAssetsWire,
+} from '../../spec/gameManifest';
+import type { ModelBlock, ModelStates } from '../../spec/gameNested';
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
@@ -517,6 +524,21 @@ const catalogReader = (
 };
 
 type FragmentPoint = readonly [number, number, number];
+export type LightOwnerId = string;
+export const lightOwnerId = (instance: string, local: string): LightOwnerId =>
+  instance ? instance + '/' + local : local;
+export type FixtureOwners = Map<number, { id: LightOwnerId; room?: string; off: boolean }>;
+
+export function fixtureOwners(instance: string, lights: NonNullable<RegionalArchetype['lights']>) {
+  const claimed: FixtureOwners = new Map();
+  for (const light of lights) {
+    const id = lightOwnerId(instance, light.id);
+    for (const member of light.members)
+      claimed.set(member.target, { id, room: light.room, off: false });
+  }
+  return claimed;
+}
+
 export function regionalGridOrigin(design: RegionalArchetype, p: RegionalPlacement): FragmentPoint {
   let [x, y, z] = design.interior!.origin;
   for (let i = 0; i < p.turn; i++) [x, z] = [z, -x];
@@ -712,4 +734,80 @@ async function installedArchetypes(
     if (furniture.size !== names.size) failSource('missing block archetype');
   }
   return furniture;
+}
+
+interface RegionalPack extends GameAssetsWire {
+  readonly baseUrl?: string;
+  readonly assets: readonly (GameAssetWire & {
+    readonly model?: string;
+    readonly block?: ModelBlock;
+    readonly states?: ModelStates;
+  })[];
+}
+export async function regionalPack(
+  source: RegionalSource,
+  url: string,
+  signal: AbortSignal,
+): Promise<RegionalPack | undefined> {
+  const files = source.index.header.archetypes.flatMap((a) => a.files);
+  const manifests = files.filter((f) => f.role === 'game-assets/manifest.json');
+  const ref = manifests[0];
+  if (!ref) return;
+  if (manifests.length !== 1 || ref.path !== ref.role)
+    throw new Error('Ambiguous regional game manifest');
+  const bytes = await source.file(ref, signal);
+  const pack = readGameAssetsManifest(
+    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+  );
+  const records = new Map(files.map((f) => [f.path, f]));
+  for (const asset of pack.assets)
+    for (const file of asset.files) {
+      const local = records.get('game-assets/' + file.path);
+      if (!local || local.bytes !== file.byteLength || local.sha256 !== 'sha256:' + file.sha256)
+        throw new Error('Invalid regional game file ' + file.path);
+    }
+  return {
+    ...pack,
+    baseUrl: resolveRelUrl('generations/' + source.generation + '/' + ref.path, url),
+  };
+}
+
+export async function regionalBlocksFromPack(
+  pack: RegionalPack | undefined,
+  fetchFn: typeof fetch,
+  signal: AbortSignal,
+) {
+  const blocks = [];
+  for (const { id, model, states, block, files } of pack?.assets ?? []) {
+    if (!block) continue;
+    const url = resolveRelUrl(model!, pack?.baseUrl);
+    if (states?.parts.length === 0) {
+      const file = files.find((f) => f.path === model)!;
+      const res = await fetchFn(url, { signal });
+      if (!res.ok) throw new Error('Missing block model ' + id);
+      const bytes = await verifiedRegionalFile(
+        new Uint8Array(await res.arrayBuffer()),
+        'sha256:' + file.sha256,
+        url,
+      );
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      if (
+        bytes.length !== file.byteLength ||
+        view.getUint32(0, true) !== 0x46546c67 ||
+        view.getUint32(4, true) !== 2 ||
+        view.getUint32(8, true) !== bytes.length ||
+        view.getUint32(16, true) !== 0x4e4f534a
+      )
+        throw new Error('Invalid block model ' + id);
+      const doc = JSON.parse(
+        new TextDecoder('utf-8', { fatal: true }).decode(
+          new Uint8Array(bytes.buffer, bytes.byteOffset + 20, view.getUint32(12, true)),
+        ),
+      );
+      if (!validSwitchBinding(states, doc.extras?.ashfox?.hooks?.anchors))
+        throw new Error('Invalid switch binding ' + id);
+    }
+    blocks.push({ name: id, model: url, states, block });
+  }
+  return blocks;
 }

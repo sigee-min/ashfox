@@ -1,5 +1,20 @@
-import type { AshfoxHitZone } from './types';
-import { sdkModuleBaseUrl } from './adapter';
+import { compileSimulation, type SimulationModule, type SimulationInput } from './voxel/runtime';
+type AshfoxHitZoneShape = 'box' | 'capsule' | 'sphere';
+
+export interface AshfoxHitZone {
+  readonly id: string;
+  readonly bone: string;
+  readonly shape: AshfoxHitZoneShape;
+  readonly multiplier: number;
+  readonly tag: string;
+  readonly center: readonly [number, number, number];
+  readonly localCenter: readonly [number, number, number];
+  readonly size?: readonly [number, number, number];
+  readonly min?: readonly [number, number, number];
+  readonly max?: readonly [number, number, number];
+  readonly radius?: number;
+  readonly height?: number;
+}
 
 interface PoseExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
@@ -87,37 +102,28 @@ export interface AshfoxPoseRig extends PoseMetadata {
     point?: readonly number[],
   ): [number | null, AshfoxWorldZone[]];
 }
-let poseModule: { module: WebAssembly.Module; clock: PoseExports } | undefined;
-let posePending: Promise<void> | undefined;
+let poseModule: SimulationModule | undefined;
+let poseClock: PoseExports | undefined;
+
 let clockResult: Float64Array | undefined;
 function poseInstance(module: WebAssembly.Module) {
-  const unused = () => {
-    throw new Error('Unexpected arena access');
-  };
-  return new WebAssembly.Instance(module, {
-    arena: { page: unused, anchor: unused, ready: unused },
-  }).exports as PoseExports;
+  return new WebAssembly.Instance(module).exports as PoseExports;
 }
-export function installPoseModule(module: WebAssembly.Module) {
-  poseModule = { module, clock: poseInstance(module) };
+/** Retain a compiled module for new rigs. Existing readers own independent instances. */
+export function installPoseModule(module: SimulationInput) {
+  poseModule = compileSimulation(module);
+  poseClock = undefined;
+  clockResult = undefined;
 }
-export function requirePoseModule() {
-  if (!poseModule) throw new Error('Call await loadPoseModule() before binding an actor or crowd');
+export function installedPoseModule(): SimulationModule | undefined {
   return poseModule;
 }
-/** Await before synchronous actor, crowd or rig construction. Runtime loaders do this automatically. */
-export async function loadPoseModule(fetchFn: typeof fetch = fetch) {
-  if (poseModule) return;
-  const file = 'ashfox-voxel.wasm';
-  const url = URL.canParse(file, sdkModuleBaseUrl) ? new URL(file, sdkModuleBaseUrl).href : file;
-  return (posePending ??= fetchFn(url)
-    .then(async (r) => {
-      if (!r.ok) throw new Error('Cannot load ' + url);
-      installPoseModule(await WebAssembly.compile(await r.arrayBuffer()));
-    })
-    .finally(() => {
-      posePending = undefined;
-    }));
+export function requirePoseModule(): SimulationModule {
+  if (!poseModule)
+    throw new Error(
+      'Call installPoseModule(module) or await loadPoseModule() before binding an actor or crowd',
+    );
+  return poseModule;
 }
 const poseDecode = new TextDecoder();
 const poseEncode = new TextEncoder();
@@ -137,7 +143,7 @@ function poseNumbers(api: PoseExports, n: number) {
   return new Float64Array(api.memory.buffer, ptr, n);
 }
 export function poseTime(seconds: number, duration: number, loop: boolean) {
-  const api = requirePoseModule().clock;
+  const api = (poseClock ??= poseInstance(requirePoseModule()));
   const ptr = poseResult(api, api.pose_clock(seconds, duration, +loop));
   if (clockResult?.buffer !== api.memory.buffer || clockResult.byteOffset !== ptr)
     clockResult = new Float64Array(api.memory.buffer, ptr, 2);
@@ -169,13 +175,14 @@ function freezePoseData<T>(value: T): T {
   }
   return value;
 }
-/** Read only actor channels and bindings. No resources referenced by images are requested. */
+/** Read actor channels from borrowed GLB bytes without resolving images. Samples own their arrays.
+ * Release the reader and its samples to reclaim the private WASM instance. */
 export function readPoseRig(
   bin: Uint8Array,
   zones: readonly AshfoxHitZone[] = [],
   documentData?: unknown,
 ): AshfoxPoseRig {
-  const api = poseInstance(requirePoseModule().module);
+  const api = poseInstance(requirePoseModule());
   const doc = poseEncode.encode(documentData ? JSON.stringify(documentData) : '');
   const encoded = poseEncode.encode(JSON.stringify(zones));
   const input = poseBytes(api, doc.length + bin.length + encoded.length);

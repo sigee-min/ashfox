@@ -20,13 +20,8 @@ import {
   type RegionalHeader,
   type RegionalPlacement,
 } from '../../spec/regionalIndex';
-import {
-  casterSpot,
-  casterRanges,
-  partitionCuts,
-  bindCasterSlots,
-  type FixtureOwners,
-} from './regionalCasters';
+import { casterSpot, casterRanges, partitionCuts, bindCasterSlots } from './regionalCasters';
+import type { FixtureOwners } from './regionalSource';
 import {
   bindEmission,
   indexEmission,

@@ -34,6 +34,7 @@ import {
   getSharedChrome,
   gf,
   probeSwitch,
+  resolveSimulationModule,
   runBrowserModule,
   runWebgl2Probes,
 } from '../../../engine-core/tests/support/chromeHarness';
@@ -244,7 +245,7 @@ const producerSubsets: [string, string][] = [];
   });
   withLib(fxGi, () => assert.ok(emit3().includes('__disposed')));
   withLib({}, () => assert.ok(!emit3().includes('__disposed')));
-  const transpile3 = () => toEsm(emit3());
+  const transpile3 = () => resolveSimulationModule(toEsm(emit3()));
   // The runtime part loads a world with water, which draws with the real depth surface.
   const depth = Object.entries(baseLib).filter(([k]) => k.includes('/depthSurface/'));
   withLib(
@@ -310,6 +311,8 @@ const producerSubsets: [string, string][] = [];
   const appPath = path.resolve(pDir, '__consumer.ts');
   const sdkFiles: Record<string, string> = {
     [sdkPath]: full3,
+    [path.resolve(pDir, '../adapters/v185/ashfox-simulation.d.mts')]:
+      baseLib['ashfox-simulation.d.mts']!,
     [appPath]:
       "import type * as T from 'three';\nimport { createAshfoxRuntime } from './__emitted_ashfox_three';\nexport const go = async (s: T.Scene, r: T.WebGLRenderer, u: string) => createAshfoxRuntime({ scene: s, renderer: r }).loadWorld(u, { transcoder: { jsUrl: '/a.js', wasmUrl: '/a.wasm' } });",
   };
@@ -1320,7 +1323,9 @@ registerTest(
           tf(`examples/jsm/${s}`),
         )
         .replace("'three'", tf('build/three.module.js'));
-      return import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
+      return import(
+        `data:text/javascript;base64,${Buffer.from(resolveSimulationModule(js)).toString('base64')}`
+      );
     };
     const [outEmpty, outSun, outAll] = nodeEsmOuts;
     const ctrlArgs = { root: new THREE.Group(), renderer: {}, tier: 'high' };

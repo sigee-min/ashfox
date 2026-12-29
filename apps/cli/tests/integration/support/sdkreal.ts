@@ -21,7 +21,9 @@ export const loadThreeSdk = (sdkDir: string) => {
       '""',
     );
   const mod = { exports: {} as Record<string, unknown> };
-  const sdkRequire = (id: string) => (id === 'three' ? THREE : repoRequire(id));
+  const installed = createRequire(path.resolve(sdkDir, 'ashfox-three.ts'));
+  const sdkRequire = (id: string) =>
+    id === 'three' ? THREE : id.startsWith('.') ? installed(id) : repoRequire(id);
   new Function('exports', 'require', 'module', js)(mod.exports, sdkRequire, mod);
   return mod.exports.createAshfoxRuntime as (opts: Record<string, unknown>) => any;
 };

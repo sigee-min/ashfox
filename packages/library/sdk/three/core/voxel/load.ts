@@ -1,7 +1,9 @@
-import { readSpatial } from '../../../spec/spatial';
+import { voxelResidents } from './resident';
+import { loadPoseModule } from '../actorPose';
+import { requirePoseModule } from '../pose';
 import type { VoxelModelBlock } from './runtime';
 import * as THREE from 'three';
-import { threeAdapter, sdkModuleBaseUrl } from '../adapter';
+import { threeAdapter } from '../adapter';
 import { checkVoxel } from '../../../spec/regionalVoxels';
 import {
   regionalTileKey,
@@ -10,121 +12,19 @@ import {
   type RegionalPlacement,
   type RegionalFragment,
 } from '../../../spec/regionalIndex';
-import {
-  readRegionalInputs,
-  regionalGridOrigin,
-  regionalVoxelBytes,
-  regionalPlacements,
-  type RegionalSource,
-} from '../regionalSource';
+import { readRegionalInputs, type RegionalSource } from '../regionalSource';
 import type { createRegionalModels, RegionalFragmentCover } from '../regionalDraw';
 import type { ThreeGltf } from '../adapter';
 import type { regionalGeometry } from '../regionalGeometry';
 import type { RegionalSpatial } from '../spatial/regional';
-import { VoxelContacts } from './contacts';
+import type { VoxelContacts } from './contacts';
+import { VoxelPrimaryView } from './visibility';
+import { DeltaError } from '../gameplay/delta/codec';
 import { voxelCover, type VoxelCover, type VoxelSight } from './region';
-import { VoxelOperations } from './operations';
-import type { VoxelSource } from './program';
+import { type VoxelOperations, bindVoxelOperations, VOXEL_BUDGET } from './operations';
 import type { VoxelMount } from './arena';
 
 type VoxelReader = ReturnType<typeof regionalGeometry>;
-
-function voxelFrameId(source: RegionalSource, placement: RegionalPlacement, view: DataView) {
-  const design = source.index.header.archetypes[placement.archetype]!;
-  checkVoxel(design.voxels && view.byteLength === 21 && placement.turn < 4);
-  const [x, y, z] = regionalGridOrigin(design, placement);
-  checkVoxel(
-    view.getInt32(8, true) === x &&
-      view.getInt32(12, true) === 2 * y &&
-      view.getInt32(16, true) === z &&
-      view.getUint8(20) === (4 - placement.turn) % 4,
-  );
-  return view.getBigUint64(0, true);
-}
-async function voxelResidents(source: RegionalSource, signal: AbortSignal) {
-  const { header, tiles } = source.index;
-  const { arrays, tileBlocks: side } = header;
-  const decks: [number, number, number, number, number, number][] = [];
-  const residents: Parameters<VoxelReader['openVoxels']>[3][number][] = [];
-  const models = new Map<number, { view: DataView; placement: RegionalPlacement }[]>(),
-    names = new Map<bigint, string>();
-  const sources = new Map<bigint, VoxelSource>();
-  const removed = new Set<string>();
-  const leaves = [...tiles.values()]
-    .filter((t) => t.voxels)
-    .map((tile) => {
-      const directory = tile.voxels!;
-      const { x, z } = tile;
-      const leaf: (typeof residents)[number] = {
-        directory,
-        fetch: (ids, scope) => source.voxelRanges(directory, ids, scope),
-        tile: { x, z, side },
-        layers: arrays.terrain!.layers.length,
-      };
-      residents.push(leaf);
-      const rows = directory.placements!;
-      return {
-        tile,
-        leaf,
-        directory,
-        rows,
-        ids: new Set(rows.map((r) => r.transform)),
-      };
-    });
-  await readRegionalInputs(
-    leaves.filter(({ tile, rows }) => rows.length || tile.placements || tile.deckIndices),
-    signal,
-    ({ directory, ids, tile }) =>
-      regionalVoxelBytes(directory, ids) +
-      (tile.sections.placements?.length ?? 0) +
-      (tile.deckIndices ? tile.sections.spatial!.length : 0),
-    ({ directory, ids, tile }, scope) =>
-      Promise.all([
-        source.voxelRanges(directory, ids, scope),
-        regionalPlacements(source, tile, scope),
-        tile.deckIndices ? source.sections(tile, ['spatial'], scope) : undefined,
-      ]),
-    ({ leaf, rows, tile }, [data, owned, sections]) => {
-      if (sections) {
-        const spatial = sections.get('spatial');
-        checkVoxel(spatial);
-        for (const [layer, , x, y, z, u, v, w] of readSpatial(spatial).boxes)
-          if (layer === 'bridge') {
-            const a = tile.x * side,
-              b = tile.z * side;
-            decks.push([a + x / 16, y / 8, b + z / 16, a + u / 16, v / 8, b + w / 16]);
-          }
-      }
-      leaf.transforms = data;
-      leaf.placed = owned;
-      for (const { id, transform } of rows) {
-        const placement = owned.find((p) => p.id === id)!;
-        const { archetype } = placement;
-        const view = data[transform]!;
-        const key = voxelFrameId(source, placement, view);
-        checkVoxel(key !== 0n && !names.has(key));
-        names.set(key, id);
-        const design = header.archetypes[archetype]!;
-        if (design.lights?.length) sources.set(key, { id, design, removed });
-        const list = models.get(archetype) ?? [];
-        list.push({ view, placement });
-        models.set(archetype, list);
-      }
-    },
-  );
-  for (const [id, rows] of models) {
-    const directory = header.archetypes[id]!.voxels!;
-    residents.push({
-      directory,
-      placements: rows.map((r) => r.view),
-      placed: rows.map((r) => r.placement),
-      layers: arrays.archetype!.layers.length,
-      fetch: (ids, scope) => source.voxelRanges(directory, ids, scope),
-      model: id,
-    });
-  }
-  return { residents, names, sources, decks, removed };
-}
 
 type FragmentModels = ReturnType<typeof createRegionalModels>;
 async function voxelFragments(cover: VoxelCover, models: FragmentModels, scope: AbortSignal) {
@@ -314,6 +214,39 @@ function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
   return { groups, terrain, shown };
 }
 
+function voxelPrimary(linked: VoxelView, operations: VoxelOperations, meters: number) {
+  return function primary(camera: THREE.PerspectiveCamera, root: THREE.Object3D) {
+    if (
+      camera.near > meters / 8 ||
+      camera.fov > 100 ||
+      camera.aspect > 3 ||
+      camera.view ||
+      camera.zoom < 1 ||
+      camera.filmOffset
+    )
+      return;
+    const eye = root
+      .worldToLocal(camera.getWorldPosition(new THREE.Vector3()))
+      .divideScalar(meters);
+    if (!root.matrixWorld.equals(new THREE.Matrix4())) return;
+    const { runtime, arena } = linked;
+    try {
+      const { tile } = operations.address([
+        Math.floor(eye.x),
+        Math.floor(eye.y),
+        Math.floor(eye.z),
+      ]);
+      if (!runtime.abi.room_view(tile, eye.x, eye.y, eye.z)) return;
+      arena.primary = new VoxelPrimaryView(camera, meters, runtime.abi);
+      return () => {
+        arena.primary = undefined;
+      };
+    } catch (e) {
+      if (!(e instanceof DeltaError)) throw e;
+    }
+  };
+}
+
 // A batch is a packed sequence of x,y,z in metres and the oriented state code.
 export type RegionalBlockBatches = VoxelContacts['batches'];
 async function loadRegionalVoxels(
@@ -335,13 +268,9 @@ async function loadRegionalVoxels(
 ) {
   const panes = palette.filter((m) => m.surfaceState === 'glass');
   const spawn = sight();
-  const file = 'ashfox-voxel.wasm';
-  const voxelModuleUrl = URL.canParse(file, sdkModuleBaseUrl)
-    ? new URL(file, sdkModuleBaseUrl).href
-    : file;
-  const response = await fetchFn(voxelModuleUrl, { signal });
-  if (!response.ok) throw new Error('Cannot load ' + voxelModuleUrl + ' (' + response.status + ')');
-  const module = await response.arrayBuffer();
+  await loadPoseModule(fetchFn);
+  signal.throwIfAborted();
+  const module = requirePoseModule();
   const { residents, names, sources, decks, removed } = await voxelResidents(source, signal);
   const { world, baseDigest: digest, generation } = spatial.revision;
   const { blockMeters: meters, tileBlocks } = source.index.header;
@@ -373,9 +302,7 @@ async function loadRegionalVoxels(
           generation,
           blocks,
           decks,
-          pages: 32,
-          edits: 4096,
-          steps: 65536,
+          ...VOXEL_BUDGET,
         },
         {
           root: buildings,
@@ -413,18 +340,10 @@ async function loadRegionalVoxels(
   };
   const linked = await open(active, current, signal);
   linked.publish();
-  const contacts = new VoxelContacts(
-    linked,
-    names,
-    source.index.header,
-    tileBlocks,
-    source.index.header.floorTick / 2,
-    removed,
-  );
-  const operations = new VoxelOperations(linked, spatial, meters, contacts);
-  operations.reindex();
+  const { contacts, operations } = bindVoxelOperations(linked, spatial, source, names, removed);
   return {
     operations,
+    primary: voxelPrimary(linked, operations, meters),
     batches: (): RegionalBlockBatches => contacts.batches,
     contacts,
     ...stageVoxelCover(linked, open, active, select, current, renderer, signal, operations),

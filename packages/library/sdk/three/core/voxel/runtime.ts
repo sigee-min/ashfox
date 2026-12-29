@@ -7,6 +7,18 @@ import {
   voxelInput,
   type VoxelRecordAbi,
 } from '../../../spec/voxelRecords';
+// TypeScript ships WebAssembly globals with the browser libraries. A Node project
+// using only ES and Node declarations can always provide the binary directly.
+export type SimulationModule = typeof globalThis extends {
+  WebAssembly: { Module: { prototype: infer Module } };
+}
+  ? Module
+  : never;
+export type SimulationInput = ArrayBuffer | ArrayBufferView<ArrayBuffer> | SimulationModule;
+export function compileSimulation(input: SimulationInput): SimulationModule {
+  return input instanceof WebAssembly.Module ? input : new WebAssembly.Module(input);
+}
+
 /** One WebAssembly instance per resident generation. All offsets are byte offsets. */
 interface VoxelPageSink {
   page(
@@ -27,7 +39,6 @@ interface VoxelPageSink {
     capacity: number,
   ): boolean;
   anchor(id: number, visible: boolean): void;
-
   ready(): boolean;
   publish(): void;
   cancel(): void;
@@ -196,7 +207,9 @@ function voxelAddress(c: VoxelCell) {
   voxelInteger(c.y, -2147483648, 2147483647);
   voxelInteger(c.z, -2147483648, 2147483647);
 }
-class VoxelRuntime {
+/** One instance owns one generation. Input bytes are borrowed only during each call.
+ * Save returns owned data. Dispose releases all pins and detaches borrowed WASM views. */
+export class VoxelRuntime {
   private instance?: VoxelAbi;
   private words = new Uint32Array(0);
   private results = new Float64Array(0);
@@ -216,13 +229,14 @@ class VoxelRuntime {
   private readonly origins = new Map<bigint, number>();
   private readonly encoder = new TextEncoder();
   constructor(
-    bytes: BufferSource,
+    bytes: SimulationInput,
     private readonly generation: VoxelGeneration,
     private readonly sink?: VoxelPageSink,
   ) {
-    const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes));
+    const instance = new WebAssembly.Instance(compileSimulation(bytes));
     this.instance = instance.exports as WebAssembly.Exports & VoxelAbi;
   }
+  /** Borrowed until memory growth or disposal. Reacquire views after every WASM call. */
   get abi() {
     if (!this.instance || this.busy) throw new Error('Voxel generation unavailable');
     return this.instance;
@@ -444,10 +458,25 @@ class VoxelRuntime {
   get memoryBytes() {
     return this.abi.memory.buffer.byteLength;
   }
+  /** Scratch copy, overwritten by the next output read. */
   get output() {
     this.refresh();
     this.snapshot.set(this.results);
     return this.snapshot;
+  }
+  /** Hold this revision across commits. Release explicitly when finished.
+   * The handle expires on release or generation disposal. */
+  pin() {
+    const pin = voxelResult(this.abi.pin());
+    return Object.freeze({
+      revision: this.revision,
+      sample: (c: VoxelCell) => {
+        voxelAddress(c);
+        const value = this.abi.pinned(pin, c.tile, c.x, c.y, c.z);
+        return value === -10 || value === -8 ? undefined : voxelResult(value);
+      },
+      release: () => voxelResult(this.abi.release(pin)),
+    });
   }
   sample(c: VoxelCell) {
     voxelAddress(c);
@@ -590,11 +619,12 @@ class VoxelRuntime {
     if (!this.instance) return;
     this.lifetime?.removeEventListener('abort', this.release);
     this.lifetime = undefined;
+    // Detach every outstanding view, including views retained by projection callbacks.
+    this.instance.memory.grow(0);
     this.instance = undefined;
     this.words = new Uint32Array(0);
     this.results = new Float64Array(0);
     this.sink?.dispose();
   }
 }
-export { VoxelRuntime };
 export type { VoxelPoint, VoxelPageSink, VoxelGeneration, VoxelDeltaCell };

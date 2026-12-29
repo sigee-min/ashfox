@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import {
   spatialFeatures,
   type SpatialBody,
@@ -92,10 +91,7 @@ function split(items: SpatialTree[], start = 0, end = items.length): SpatialTree
 // Each spatial leaf also names placements of its eight neighbours. Reject whole
 // immutable bodies before transforming their features, including interior props.
 export class SpatialClip {
-  private readonly local = new WeakMap<SpatialBody, THREE.Box3>();
-  private readonly box = new THREE.Box3();
-  private readonly matrix = new THREE.Matrix4();
-  private readonly point = new THREE.Vector3();
+  private readonly local = new WeakMap<SpatialBody, ProxyBounds>();
   private readonly identity: SpatialInstance['root'] = {
     pos: [0, 0, 0],
     basis: [
@@ -109,36 +105,28 @@ export class SpatialClip {
     if (entity.poses) return false;
     let local = this.local.get(entity.body);
     if (!local) {
-      local = new THREE.Box3();
+      local = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
       for (const f of spatialFeatures({ ...entity, root: this.identity }, this.meters)) {
-        for (const p of f.points) local.expandByPoint(this.point.fromArray(p));
+        for (const p of f.points)
+          for (const i of [0, 1, 2] as const) {
+            local.min[i] = Math.min(local.min[i], p[i]);
+            local.max[i] = Math.max(local.max[i], p[i]);
+          }
       }
       this.local.set(entity.body, local);
     }
-    const {
-      pos,
-      basis: [x, y, z],
-    } = entity.root;
-    this.matrix.set(
-      x[0],
-      y[0],
-      z[0],
-      pos[0],
-      x[1],
-      y[1],
-      z[1],
-      pos[1],
-      x[2],
-      y[2],
-      z[2],
-      pos[2],
-      0,
-      0,
-      0,
-      1,
-    );
-    const { min, max } = this.box.copy(local).applyMatrix4(this.matrix);
-    return max.x < clip.min[0] || min.x > clip.max[0] || max.z < clip.min[2] || min.z > clip.max[2];
+    const { pos, basis } = entity.root;
+    for (const i of [0, 2] as const) {
+      let low = 0,
+        high = 0;
+      for (const j of [0, 1, 2] as const) {
+        const k = basis[j][i];
+        low += k * (k < 0 ? local.max : local.min)[j];
+        high += k * (k < 0 ? local.min : local.max)[j];
+      }
+      if (high + pos[i] < clip.min[i] || low + pos[i] > clip.max[i]) return true;
+    }
+    return false;
   }
 }
 

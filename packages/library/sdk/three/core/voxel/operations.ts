@@ -1,5 +1,3 @@
-import * as THREE from 'three';
-import { VoxelPrimaryView } from './visibility';
 import type {
   BlockCue,
   RevisionListener,
@@ -10,12 +8,18 @@ import type {
 import type { RegionalRevision } from '../../../spec/regionalIndex';
 import { DeltaError, deltaRequire } from '../gameplay/delta/codec';
 import { readVoxelCut, voxelProjection } from '../gameplay/delta';
-import type { RegionalSpatial } from '../spatial/regional';
-import type { VoxelContacts } from './contacts';
-import type { VoxelPoint } from './runtime';
-import { absoluteVoxelCell, type openVoxelRegion } from './region';
+import { RegionalSpatial } from '../spatial/regional';
+import { VoxelContacts } from './contacts';
+import type { VoxelPoint, SimulationInput } from './runtime';
+import { absoluteVoxelCell, openVoxelData, voxelResidents, type VoxelInterest } from './resident';
+import {
+  type RegionalSource,
+  openRegionalSource,
+  regionalPack,
+  regionalBlocksFromPack,
+} from '../regionalSource';
 
-type LinkedVoxels = Awaited<ReturnType<typeof openVoxelRegion>>;
+type LinkedVoxels = Awaited<ReturnType<typeof openVoxelData>>;
 type VoxelOwner = LinkedVoxels['bricks'][number];
 
 function localVoxelCell({ frame, section }: VoxelOwner, cell: VoxelPoint): VoxelPoint | undefined {
@@ -35,7 +39,7 @@ interface CellMotion {
   duration: number;
   elapsed: number;
 }
-class VoxelOperations {
+export class VoxelOperations {
   private readonly motions = new Map<string, CellMotion>();
   sample(x: number, y: number, z: number) {
     if (this.motions.size)
@@ -80,7 +84,7 @@ class VoxelOperations {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
-  private address(point: VoxelPoint) {
+  address(point: VoxelPoint) {
     deltaRequire(point.length === 3 && point.every(Number.isInteger));
     let tile = this.owners.get(0n),
       cell = point,
@@ -130,32 +134,6 @@ class VoxelOperations {
       facing: bits & 3,
       state: bits >> 2,
     };
-  }
-  primary(camera: THREE.PerspectiveCamera, root: THREE.Object3D) {
-    if (
-      camera.near > this.meters / 8 ||
-      camera.fov > 100 ||
-      camera.aspect > 3 ||
-      camera.view ||
-      camera.zoom < 1 ||
-      camera.filmOffset
-    )
-      return;
-    const eye = root
-      .worldToLocal(camera.getWorldPosition(new THREE.Vector3()))
-      .divideScalar(this.meters);
-    if (!root.matrixWorld.equals(new THREE.Matrix4())) return;
-    const { runtime, arena } = this.linked;
-    try {
-      const { tile } = this.address([Math.floor(eye.x), Math.floor(eye.y), Math.floor(eye.z)]);
-      if (!runtime.abi.room_view(tile, eye.x, eye.y, eye.z)) return;
-      arena.primary = new VoxelPrimaryView(camera, this.meters, runtime.abi);
-      return () => {
-        arena.primary = undefined;
-      };
-    } catch (e) {
-      if (!(e instanceof DeltaError)) throw e;
-    }
   }
   blockPart(point: VoxelPoint, joint: string) {
     try {
@@ -324,4 +302,73 @@ class VoxelOperations {
     return { revision };
   }
 }
-export { VoxelOperations };
+
+export function bindVoxelOperations(
+  linked: LinkedVoxels,
+  spatial: RegionalSpatial,
+  source: RegionalSource,
+  names: ReadonlyMap<bigint, string>,
+  removed: Set<string>,
+) {
+  const { blockMeters: meters, tileBlocks } = source.index.header;
+  const contacts = new VoxelContacts(
+    linked,
+    names,
+    source.index.header,
+    tileBlocks,
+    source.index.header.floorTick / 2,
+    removed,
+  );
+  const operations = new VoxelOperations(linked, spatial, meters, contacts);
+  operations.reindex();
+
+  return { contacts, operations };
+}
+
+/**
+ * Open current.json through the supplied reader. No default network or file access.
+ * Use spatial.load(x,z) to pin individual collision leaves. Operations take the
+ * current spatial.revision, and save() returns caller-owned AFXD v2 bytes.
+ * Dispose releases the runtime, spatial pins and all decoded source data.
+ */
+export async function openVoxelWorld(
+  url: string,
+  world: string,
+  module: SimulationInput,
+  interest: VoxelInterest,
+  options: Parameters<typeof openRegionalSource>[1],
+) {
+  const source = await openRegionalSource(url, options);
+  const signal = options.signal ?? new AbortController().signal;
+  const spatial = new RegionalSpatial(source, world);
+  let runtime: LinkedVoxels['runtime'] | undefined;
+  const dispose = () => {
+    spatial.dispose();
+    runtime?.dispose();
+    source.residency.dispose();
+  };
+  try {
+    const pack = await regionalPack(source, url, signal);
+    const blocks = await regionalBlocksFromPack(pack, options.fetchFn, signal);
+    const { residents, names, decks, removed } = await voxelResidents(source, signal);
+    const { generation, baseDigest: digest } = spatial.revision;
+    const linked = await openVoxelData(
+      module,
+      { world, digest, generation, blocks, decks, ...VOXEL_BUDGET },
+      residents,
+      interest,
+      signal,
+    );
+    runtime = linked.runtime;
+    const { operations } = bindVoxelOperations(linked, spatial, source, names, removed);
+    return { runtime, spatial, operations, dispose };
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+}
+export const VOXEL_BUDGET = Object.freeze({
+  pages: 32,
+  edits: 4096,
+  steps: 65536,
+});
