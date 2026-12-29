@@ -1,3 +1,4 @@
+import { cellIndices, readCell, brickOrigin } from '../../../../compiler/structure/bricks';
 import type { RegionalFragments } from '../../../../../../library/sdk/spec/regionalIndex';
 import type { StructureGrid } from '../../../../compiler/structure/contract';
 import { structureFrameOffset } from '../../../../compiler/structure/spatial';
@@ -53,16 +54,82 @@ function include(bin: Bin, point: Point) {
 function corner(p: readonly number[], offset: number, origin: readonly number[]): Point {
   return [p[offset]! - origin[0]!, p[offset + 1]! - origin[1]!, p[offset + 2]! - origin[2]!];
 }
-function ownerAddress(grid: StructureGrid, point: Point) {
-  return axes.map((a) =>
-    Math.floor(Math.min(grid.size[a] - 1, Math.max(0, point[a])) / 16),
-  ) as Point;
+export function editableState(grid: StructureGrid, i: number) {
+  const v = readCell(grid.voxels, i);
+  if (v <= 0 || grid.customTags.has(i)) return;
+  const shape = grid.states[v]!.descriptor.shape;
+  if (shape !== 'door' && shape !== 'trapdoor') return v;
+}
+
+export function installedPoint(grid: StructureGrid, position: readonly number[]): Point {
+  return [
+    position[0]! + grid.size[0] / 2 - 0.5,
+    position[1]! - (grid.originY ?? 0),
+    position[2]! + grid.size[2] / 2 - 0.5,
+  ];
+}
+
+function brickKey(grid: StructureGrid, x: number, y: number, z: number) {
+  return (x >> 4) + (z >> 4) * grid.voxels.stride + (y >> 4) * grid.voxels.layer;
+}
+
+/** Only native cells and installed models can own a page. Keep wire order Y/Z/X. */
+export function occupiedBricks(
+  grid: StructureGrid,
+  installed: readonly { position: readonly number[] }[],
+) {
+  const keys = new Set<number>();
+  const [w, , d] = grid.size;
+  for (const i of cellIndices(grid.voxels, 1)) {
+    const row = Math.floor(i / w);
+    const key = brickKey(grid, i % w, Math.floor(row / d), row % d);
+    if (!keys.has(key) && editableState(grid, i)) keys.add(key);
+  }
+  for (const { position } of installed) keys.add(brickKey(grid, ...installedPoint(grid, position)));
+  return new Map(
+    [...keys]
+      .sort((a, b) => a - b)
+      .map((key) => [key, brickOrigin(grid.voxels, key).map((n) => n >> 4) as Point]),
+  );
+}
+
+function ownerAddress(
+  grid: StructureGrid,
+  bricks: ReturnType<typeof occupiedBricks>,
+  point: Point,
+  support?: readonly number[],
+) {
+  const at = axes.map((a) => Math.min(grid.size[a] - 1, Math.max(0, point[a]))) as Point;
+  const local = bricks.get(brickKey(grid, ...at));
+  if (local) return local;
+  // Overhanging trim stays with its carrier. An unlabelled decal or opening
+  // keeps its full bounds and belongs to the closest occupied brick.
+  if (support) {
+    const carrier = bricks.get(brickKey(grid, support[0]!, support[1]!, support[2]!));
+    if (!carrier) throw new Error(grid.id + ' missing trim brick at ' + support);
+    return carrier;
+  }
+  let best: Point | undefined,
+    distance = Infinity;
+  for (const brick of bricks.values()) {
+    let sum = 0;
+    for (const a of axes) {
+      const offset = point[a] - 16 * brick[a];
+      sum += Math.max(0, -offset, offset - 16) ** 2;
+    }
+    if (sum < distance) {
+      best = brick;
+      distance = sum;
+    }
+  }
+  if (!best) throw new Error(grid.id + ' missing structure brick at ' + point);
+  return best;
 }
 function split(
   role: Role,
   group: FaceGroup,
   origin: readonly number[],
-  owner: (role: Role, point: Point, key?: string) => Bin,
+  owner: (role: Role, point: Point, key?: string, support?: readonly number[]) => Bin,
 ) {
   const lists = new Map<Bin, number[]>();
   for (const q of group.own) {
@@ -76,7 +143,12 @@ function split(
     const p = corner(group.batch.positions, q * 12, origin);
     const opposite = corner(group.batch.positions, q * 12 + 6, origin);
     for (const a of axes) p[a] = (p[a] + opposite[a]) / 2 - group.batch.normals[q * 12 + a]! / 32;
-    const bin = owner(role, p, key);
+    const bin = owner(
+      role,
+      p,
+      key,
+      typeof label === 'object' && 'trim' in label ? label.trim[0] : undefined,
+    );
     for (let k = q * 12; k < q * 12 + 12; k += 3)
       include(bin, corner(group.batch.positions, k, origin));
     let list = lists.get(bin);
@@ -88,16 +160,17 @@ function split(
 /** A quad is never split. Discover its one owner. */
 export function partitionFaces(
   grid: StructureGrid,
+  bricks: ReturnType<typeof occupiedBricks>,
   roles: Record<'exterior' | 'interior', FaceGroup[]>,
   backings: readonly Backing[],
 ) {
   const origin = structureFrameOffset(grid);
   const bins = new Map<string, Bin>();
   const owners = new Map<string, Bin>();
-  function owner(role: Role, point: Point, key?: string) {
+  function owner(role: Role, point: Point, key?: string, support?: readonly number[]) {
     const known = key && owners.get(key);
     if (known) return known;
-    const at = role === 'distant' ? [0, 0, 0] : ownerAddress(grid, point);
+    const at = role === 'distant' ? [0, 0, 0] : ownerAddress(grid, bricks, point, support);
     const id = [role, ...at].join('/');
     let bin = bins.get(id);
     if (!bin) {

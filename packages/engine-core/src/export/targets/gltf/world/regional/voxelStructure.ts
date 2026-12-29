@@ -1,17 +1,11 @@
-import { skyValue } from '../../../../../compiler/structure/mesh/lighting';
+import { cellLightId, skyValue } from '../../../../../compiler/structure/mesh/lighting';
 import {
   brickField,
-  brickOrigin,
+  cellIndices,
   readCell,
   writeCell,
 } from '../../../../../compiler/structure/bricks';
 
-import {
-  isPaneTile,
-  structureTileTextureId,
-} from '../../../../../compiler/structure/mesh/atlasSheet';
-import { surfaceOf } from '../../../../../compiler/surface/surfaceLookup';
-import { baseTileId, masonryCapTileId } from '../../../../../textures/surface/materials/shared';
 import {
   cacheBlockState,
   isPillarSideRotated,
@@ -20,116 +14,122 @@ import {
 import { buildWindowCoverage } from '../../../../../compiler/structure/interior/glazing';
 import { isGlazedPane } from '../../../../../compiler/structure/tiles';
 import { createShapeLookup } from '../../../../../compiler/structure/mesh/greedyMask';
-import { cellLightId } from '../../../../../compiler/structure/mesh/lighting';
 import { partitionBoxes, type LocalBoxSpec } from '../../../../../compiler/structure/mesh/shapes';
 import { gridOccupancyQuery } from '../../../../../compiler/structure/meta/physics';
 import { resolveStructureTrimProfile } from '../../../../../compiler/structure/trim/context';
 import { sha256Digest } from '../../../../../provenance/digest';
 import { stateKey } from '../../../../../project/structure/block';
 import type { Vec3 } from '../../../../../model/identity';
+import { editableState, installedPoint } from '../../structure/fragments';
 import type { StructureArchetype } from '../../structure/structureArchetype';
-import type { Grid, CellState, voxelSection } from './voxelSection';
+import { type Grid, type CellState, voxelSection } from './voxelSection';
 
 const directions = ['west', 'east', 'down', 'up', 'north', 'south'] as const;
 const full: LocalBoxSpec = { from: [0, 0, 0], to: [16, 16, 16] };
 const fraction = (n: number) => Math.fround(n / 16);
 const point = ([x, y, z]: Vec3): Vec3 => [fraction(x), fraction(y), fraction(z)];
 
-function paneTint(model: StructureArchetype, mode: 'opaque' | 'cutout' | 'emissive', tile: string) {
-  const { grid, surfaces, textures } = model;
-  if (mode === 'emissive' || !isPaneTile({ id: grid.id, surfaces }, tile)) return;
-  const tint = textures[structureTileTextureId(mode, tile)]?.metadata?.ashfoxPane;
-  if (typeof tint !== 'string') throw new Error(grid.id + ' missing pane tint for ' + tile);
-  return tint;
-}
-
-// The static atlas contains only exposed layers. Use the matching end or
-// side when both exist, and the sole baked layer for a newly exposed face.
-function faceLayer(
-  tiles: StructureArchetype['tiles'],
-  surface: string,
-  glow: boolean,
-  cap: boolean,
-) {
-  const end = masonryCapTileId(surface);
-  const preferred = cap ? end : surface;
-  let only = -1;
-  for (const [i, t] of tiles.entries()) {
-    if (t.glows !== glow) continue;
-    if (t.surface === preferred) return i;
-    if (t.surface === surface || t.surface === end) only = i;
-  }
-  return only;
-}
-
-function boxOf(
-  id: string,
-  model: StructureArchetype,
-  layers: readonly number[],
-  section: ReturnType<typeof voxelSection>,
-  v: number,
-  block: string,
-  x: number,
-  y: number,
-  z: number,
-  parsed: ReturnType<typeof cacheBlockState>,
-  covered: boolean,
-) {
-  const { grid, tiles, surfaces } = model;
-  const desc = grid.states[v]!.descriptor;
-  const light = desc.emissive;
-  const source = light && { intensity: light.intensity, color: light.color, radius: light.radius };
-  return (spec: LocalBoxSpec) => {
-    const mode = spec.layer ?? (spec.emissive ? 'emissive' : desc.layer);
-    const faces = directions.map((dir) => {
-      const tile = tileForBoxFace(desc, spec, dir, parsed, grid.auditProfile === 'tree');
-      const surface = surfaceOf({ id, surfaces }, baseTileId(tile)).id;
-      const tint = paneTint(model, mode, tile);
-      const glow = mode === 'emissive';
-      const index = faceLayer(
-        tiles,
-        surface,
-        glow,
-        (dir === 'up' || dir === 'down') &&
-          (desc.shape === 'full' || desc.shape === 'stair' || desc.shape === 'slab'),
-      );
-      const layer = tint ? null : layers[index];
-      if (layer === undefined)
-        throw new Error(id + ' missing voxel layer for ' + tile + ' at ' + [x, y, z]);
-      const material = section.material({
-        block,
-        surface,
-        layer,
-        tint,
-        ...(glow
-          ? {
-              emission: {
-                joint: cellLightId(x, y, z),
-                source,
-              },
-            }
-          : {}),
+/** Shape lookup interns each local trim and lighting variant. Resolve it once, before
+ * the shared array assigns indices, even if the static mesh culled every face. */
+export function planVoxelFaces(id: string, model: StructureArchetype) {
+  const { grid } = model;
+  const {
+    states,
+    size: [w, , d],
+  } = grid;
+  const parsedStates = states.map(cacheBlockState);
+  const descriptors = states.map((s) => s.descriptor);
+  const lookup = createShapeLookup(
+    { grid, parsedStates, descriptors },
+    resolveStructureTrimProfile(grid),
+  );
+  const { tiles, resolve } = model.voxelTiles();
+  function boxes(v: number, specs: readonly LocalBoxSpec[]) {
+    const desc = descriptors[v]!,
+      parsed = parsedStates[v]!;
+    const caps = desc.shape === 'full' || desc.shape === 'stair' || desc.shape === 'slab';
+    return partitionBoxes(specs).map((spec) => {
+      const mode = spec.layer ?? (spec.emissive ? 'emissive' : desc.layer);
+      const faces = directions.map((dir) => {
+        const tile = tileForBoxFace(desc, spec, dir, parsed, grid.auditProfile === 'tree');
+        const { surface, index, tint } = resolve(
+          tile,
+          mode,
+          caps && (dir === 'up' || dir === 'down'),
+          desc.foliage,
+        );
+        const uv = Number(isPillarSideRotated(desc, dir, parsed.axis));
+        const rule = tint
+          ? 2 + parseInt(tint.slice(1), 16)
+          : Number(mode === 'cutout' || desc.foliage);
+        return { surface, index, tint, uv, rule, glow: mode === 'emissive' };
       });
-      const uv = Number(isPillarSideRotated(desc, dir, parsed.axis));
-      const rule = tint
-        ? 2 + parseInt(tint.slice(1), 16)
-        : Number(mode === 'cutout' || desc.foliage);
-      // Room glazing already owns this pane in the delivered GLB. Its cell
-      // still carries support and the same collision boxes as an ordinary pane.
-      return [material, uv, covered ? 0xffffffff : rule] as const;
+      return { low: point(spec.from), high: point(spec.to), faces };
     });
-    return { low: point(spec.from), high: point(spec.to), faces };
+  }
+  const whole = [full];
+  const variants = states.map(() => new Map<readonly LocalBoxSpec[], ReturnType<typeof boxes>>());
+  const shape = (v: number, x: number, y: number, z: number) =>
+    descriptors[v]!.shape === 'full' ? whole : lookup(v, x, y, z);
+  for (const i of cellIndices(grid.voxels, 1)) {
+    const v = editableState(grid, i);
+    if (!v) continue;
+    const row = Math.floor(i / w);
+    const specs = shape(v, i % w, Math.floor(row / d), row % d);
+    const cache = variants[v]!;
+    if (!cache.has(specs)) cache.set(specs, boxes(v, specs));
+  }
+  return {
+    tiles,
+    section: voxelSection(id),
+    at: (v: number, x: number, y: number, z: number) => variants[v]!.get(shape(v, x, y, z))!,
   };
 }
-function structureCells(
-  id: string,
-  model: StructureArchetype,
+
+function cellBoxes(
+  grid: StructureArchetype['grid'],
+  plan: ReturnType<typeof planVoxelFaces>,
   layers: readonly number[],
-  section: ReturnType<typeof voxelSection>,
+) {
+  const { section } = plan;
+  const [w, h, d] = grid.size;
+  const coverage = buildWindowCoverage(grid, h);
+  return (v: number, block: string, x: number, y: number, z: number) => {
+    const desc = grid.states[v]!.descriptor;
+    const light = desc.emissive;
+    const source = light && {
+      intensity: light.intensity,
+      color: light.color,
+      radius: light.radius,
+    };
+    const covered = readCell(coverage, (y * d + z) * w + x) === 1 && isGlazedPane(desc);
+    return plan.at(v, x, y, z).map(({ low, high, faces }) => ({
+      low,
+      high,
+      faces: faces.map(({ surface, index, tint, uv, rule, glow }) => {
+        const layer = index === null ? null : layers[index]!;
+        const material = section.material({
+          block,
+          surface,
+          layer,
+          tint,
+          ...(glow ? { emission: { joint: cellLightId(x, y, z), source } } : {}),
+        });
+        // Room glazing owns the visible pane. Its cell still carries support and collision.
+        return [material, uv, covered ? 0xffffffff : rule] as const;
+      }),
+    }));
+  };
+}
+
+function structureCells(
+  model: StructureArchetype,
+  plan: ReturnType<typeof planVoxelFaces>,
+  layers: readonly number[],
 ) {
   const { grid } = model;
   const { states } = grid;
-  const parsedStates = states.map(cacheBlockState);
+  const { section } = plan;
   const blockNames = states.map((state) => {
     const key = state.collision
       ? stateKey({ ...state, collision: undefined, mountCollision: undefined }) +
@@ -138,26 +138,15 @@ function structureCells(
       : stateKey(state);
     return 'structure:' + key;
   });
-  const descriptors = states.map((s) => s.descriptor);
-  const lookup = createShapeLookup(
-    { grid, parsedStates, descriptors },
-    resolveStructureTrimProfile(grid),
-  );
   const occupancy = gridOccupancyQuery(grid);
-  const [w, h, d] = grid.size;
-  const coverage = buildWindowCoverage(grid, h);
+  const boxesAt = cellBoxes(grid, plan, layers);
   const fullStates = new Map<number, CellState>();
   return function cell(v: number, x: number, y: number, z: number) {
     const known = fullStates.get(v);
     if (known) return known;
-    const desc = descriptors[v]!;
-    const parsed = parsedStates[v]!;
 
-    const specs = desc.shape === 'full' ? [full] : partitionBoxes(lookup(v, x, y, z));
-    const covered = readCell(coverage, (y * d + z) * w + x) === 1 && isGlazedPane(desc);
-    const boxes = specs.map(
-      boxOf(id, model, layers, section, v, blockNames[v]!, x, y, z, parsed, covered),
-    );
+    const desc = states[v]!.descriptor;
+    const boxes = boxesAt(v, blockNames[v]!, x, y, z);
     const { material, standable, climbable } = desc;
     const proxy = states[v]!.collision;
     const solid = occupancy.solidAt(x, y, z).length > 0;
@@ -191,7 +180,6 @@ function installedCells(
   const {
     grid: {
       size: [w, h, d],
-      originY = 0,
     },
     props,
   } = model;
@@ -206,9 +194,7 @@ function installedCells(
   const values: CellState[] = [];
   for (const { entry, def } of entries) {
     const { source, position, rotation } = entry;
-    const x = position[0] + w / 2 - 0.5,
-      y = position[1] - originY,
-      z = position[2] + d / 2 - 0.5;
+    const [x, y, z] = installedPoint(model.grid, position);
     if (
       ![x, y, z, rotation / 90].every(Number.isInteger) ||
       x < 0 ||
@@ -236,18 +222,15 @@ function installedCells(
 }
 
 function* structurePages(
-  grid: StructureArchetype['grid'],
+  { grid, bricks }: StructureArchetype,
   cell: ReturnType<typeof structureCells>,
   { installed, values }: ReturnType<typeof installedCells>,
 ): Generator<Grid> {
   const {
-    voxels,
     size: [w, h, d],
   } = grid;
-  for (const key of [...new Set([...voxels.pages.keys(), ...installed.pages.keys()])].sort(
-    (a, b) => a - b,
-  )) {
-    const [ox, oy, oz] = brickOrigin(voxels, key);
+  for (const [key, at] of bricks) {
+    const [ox, oy, oz] = at.map((n) => n * 16) as [number, number, number];
     const cells: CellState[] = [];
     const custom = installed.pages.get(key);
     custom?.forEach((value, slot) => {
@@ -259,29 +242,27 @@ function* structurePages(
         z = oz + ((slot >> 4) & 15);
       if (x >= w || y >= h || z >= d) continue;
       const i = (y * d + z) * w + x,
-        v = readCell(voxels, i);
-      if (v <= 0 || grid.customTags.has(i)) continue;
-      const shape = grid.states[v]!.descriptor.shape;
-      if (shape === 'door' || shape === 'trapdoor') continue;
+        v = editableState(grid, i);
+      if (!v) continue;
       if (cells[slot]) throw new Error(grid.id + ' occupied structure cell at ' + [x, y, z]);
       cells[slot] = cell(v, x, y, z);
     }
-    if (cells.length) yield { at: [ox >> 4, oy >> 4, oz >> 4], cells };
+    if (!cells.length) throw new Error(grid.id + ' empty structure brick at ' + at);
+    yield { at, cells };
   }
 }
 export function voxelStructure(
-  id: string,
   model: StructureArchetype,
+  plan: ReturnType<typeof planVoxelFaces>,
   layers: readonly number[],
-  section: ReturnType<typeof voxelSection>,
   definitions: ReadonlyMap<string, { id: string; state: number }>,
 ) {
   const entries = installedCells(model, definitions);
   const { grid } = model;
   const { size, originY = 0 } = grid;
   const [w, h, d] = size;
-  const cell = structureCells(id, model, layers, section);
-  return section.finish(
+  const cell = structureCells(model, plan, layers);
+  return plan.section.finish(
     ([bx, by, bz]) => {
       const sky = Uint8Array.from({ length: 4096 }, (_, i) => {
         const x = bx * 16 + (i & 15),
@@ -296,6 +277,6 @@ export function voxelStructure(
       originY,
       blocks: entries.blocks.length ? entries.blocks : undefined,
     },
-    () => structurePages(grid, cell, entries),
+    () => structurePages(model, cell, entries),
   );
 }
