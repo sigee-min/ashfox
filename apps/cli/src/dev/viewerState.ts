@@ -15,7 +15,7 @@ import {
   soundWaveBins,
 } from '../observe/operations';
 import { withChromeRenderer } from '../observe/chrome';
-import type { Prepared } from '../observe/contract';
+import { assertObservationActive, type Prepared } from '../observe/contract';
 import { prepareObservation, singleWorldEntry } from '../observe/prepare';
 
 const WAVE_BINS = 128;
@@ -93,6 +93,7 @@ const worldPicture = async (
     });
   } catch (error) {
     if (error instanceof BuildFailure && error.code === 'capture.browser') return {};
+    assertObservationActive(signal);
     throw error;
   }
 };

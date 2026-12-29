@@ -244,47 +244,50 @@ export const runMediaCommand = async (
       controls.cameraOverrides?.preset,
     ),
   );
-  await withChromeRenderer(signal, async (renderer) => {
-    const warmup = new BroadcastChannel(randomUUID());
-    warmup.addEventListener(
-      'message',
-      () => {
-        if (!signal.aborted) renderer.warmup();
-      },
-      { once: true },
-    );
-    try {
-      void traceRender('prepare');
-      const prepared = await prepareWorker(
-        executable,
-        sealed,
-        signal,
-        {
-          previewViews: parsed.views,
-          controls,
-          ...(!input.equipment ? { warmupChannel: warmup.name } : {}),
+  try {
+    await withChromeRenderer(signal, async (renderer) => {
+      const warmup = new BroadcastChannel(randomUUID());
+      warmup.addEventListener(
+        'message',
+        () => {
+          if (!signal.aborted) renderer.warmup();
         },
-        input.file,
+        { once: true },
       );
-      const equipment = await resolveRenderEquipment(input, executable, signal);
-      const asset = equipment ? { ...prepared, equipment } : prepared;
-      assertObservationActive(signal);
-      void traceRender('prepared');
-      for (const { view, output } of resolveViewOutputs(parsed.views, directory, parsed.output)) {
-        void traceRender(`rendering ${view}`);
-        const media = await renderMedia(
-          asset,
-          view,
-          renderer,
+      try {
+        void traceRender('prepare');
+        const prepared = await prepareWorker(
+          executable,
+          sealed,
           signal,
-          asset.worldView ? undefined : controls,
+          {
+            previewViews: parsed.views,
+            controls,
+            ...(!input.equipment ? { warmupChannel: warmup.name } : {}),
+          },
+          input.file,
         );
-        if (directory) fs.mkdirSync(directory, { recursive: true });
-        await writeMedia(media, output, signal);
+        const equipment = await resolveRenderEquipment(input, executable, signal);
+        const asset = equipment ? { ...prepared, equipment } : prepared;
+        assertObservationActive(signal);
+        void traceRender('prepared');
+        for (const { view, output } of resolveViewOutputs(parsed.views, directory, parsed.output)) {
+          void traceRender(`rendering ${view}`);
+          const media = await renderMedia(
+            asset,
+            view,
+            renderer,
+            signal,
+            asset.worldView ? undefined : controls,
+          );
+          if (directory) fs.mkdirSync(directory, { recursive: true });
+          await writeMedia(media, output, signal);
+        }
+      } finally {
+        warmup.close();
       }
-    } finally {
-      warmup.close();
-    }
-  });
-  assertObservationActive(signal);
+    });
+  } finally {
+    assertObservationActive(signal);
+  }
 };
