@@ -207,16 +207,13 @@ export const resolveChain = <T>(
   return value;
 };
 
+export const CHANNEL_UNITS = { position: 'unit', rotation: 'degree', scale: 'ratio' } as const;
+
 export type Fraction = Pick<AssetNumberValue['value'], 'numerator' | 'denominator'>;
 export const fractionToFloat = (v: Fraction): number => Number(v.numerator) / Number(v.denominator);
 export const toFloat = (v: AssetNumberValue): number => fractionToFloat(v.value);
 export const exactLess = (l: Fraction, r: Fraction): boolean =>
   l.numerator * r.denominator < r.numerator * l.denominator;
-export const exactCompare = (l: AssetExactNumber, r: AssetExactNumber): -1 | 0 | 1 | null => {
-  if (l.unit !== r.unit || l.denominator <= 0n || r.denominator <= 0n) return null;
-  const d = l.numerator * r.denominator - r.numerator * l.denominator;
-  return d < 0n ? -1 : d > 0n ? 1 : 0;
-};
 
 // ── Exact signed affine frames ───────────────────────────────────────────────────────────────
 

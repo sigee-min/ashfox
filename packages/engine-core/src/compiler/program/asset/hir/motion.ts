@@ -51,6 +51,7 @@ import type { SourceSpan } from '../../../../project/source/contract';
 import { docsHint } from '../../../../project/source/suggest';
 import {
   ASSET_BUDGET,
+  CHANNEL_UNITS,
   exactLess,
   fractionToFloat,
   toFloat,
@@ -130,6 +131,16 @@ const checkJointChannel = (
   if (!joint.channels.includes(prop))
     s.issue(span, 'asset.motion-channel', `Rig joint "${target}" does not expose ${prop}.`);
   return true;
+};
+
+const requireRootPositionJoint = (
+  s: LowerScope,
+  rig: TypedRigContract,
+  span: SourceSpan,
+  message: string,
+): void => {
+  if (resolveRootPositionJointId(Object.values(rig.joints)) === undefined)
+    s.issue(span, 'asset.motion-channel', message);
 };
 
 const badKey = (m: MotionScope, span: SourceSpan, msg: string) =>
@@ -576,15 +587,14 @@ const COMBAT_FIELDS: Readonly<Record<AssetCombatOpDecl['kind'], readonly PropFie
   ],
 };
 
-const buildSingleCombatOp = (
+const COMBAT_CHANNELS = { recoil: 'rotation', smear: 'scale', squash: 'scale' } as const;
+
+const resolveCombatWindow = (
   m: MotionScope,
-  before: number,
   op: AssetCombatOpDecl,
-): HitstopOp | RecoilOp | SquashOp | SmearOp | null => {
-  const p = propMap(op.properties);
-  const joint = op.target ?? nameValue(p.get('joint')?.value);
-  if (joint !== null && !Object.hasOwn(m.rig.joints, joint))
-    return m.s.fail(op.span, 'asset.motion-target', `Unknown rig joint "${joint}".`);
+  p: ReadonlyMap<string, AssetPropertyDecl>,
+  before: number,
+): readonly [number, number] | null => {
   const [at, range] = [p.get('at'), op.timeRange];
   if (p.has('range') || (op.kind === 'smear' ? at : range))
     return badKey(
@@ -611,39 +621,47 @@ const buildSingleCombatOp = (
   )
     return null;
   const [start, end] = [fractionToFloat(startTime), fractionToFloat(endTime)];
-  if (!Number.isFinite(start) || !Number.isFinite(end))
-    return badKey(m, op.span, 'Combat times must be finite.');
-  if (op.kind === 'hitstop' && (joint !== null || !p.has('joint'))) {
-    const hs = {
-      kind: 'hitstop',
-      at: start,
-      ...readProps(m.s, p, COMBAT_FIELDS.hitstop),
-      ...(joint && { jointId: joint }),
-    } as HitstopOp;
-    if (hs.shake === 0) return hs;
-    const hasRoot = resolveRootPositionJointId(Object.values(m.rig.joints)) !== undefined;
+  return Number.isFinite(start) && Number.isFinite(end)
+    ? [start, end]
+    : badKey(m, op.span, 'Combat times must be finite.');
+};
+
+const buildSingleCombatOp = (
+  m: MotionScope,
+  before: number,
+  op: AssetCombatOpDecl,
+): HitstopOp | RecoilOp | SquashOp | SmearOp | null => {
+  const p = propMap(op.properties);
+  const joint = op.target ?? nameValue(p.get('joint')?.value);
+  if (joint !== null && !Object.hasOwn(m.rig.joints, joint))
+    return m.s.fail(op.span, 'asset.motion-target', `Unknown rig joint "${joint}".`);
+  const window = resolveCombatWindow(m, op, p, before);
+  if (!window) return null;
+  const [start, end] = window;
+  if (joint === null && (op.kind !== 'hitstop' || p.has('joint')))
+    return m.s.fail(op.span, 'asset.motion-target', `${op.kind} requires a joint name.`);
+  if (op.kind !== 'hitstop') {
+    checkJointChannel(m.s, m.rig, joint!, COMBAT_CHANNELS[op.kind], op.span);
+    if (m.s.context.errorCount() > before) return null;
+  }
+  const fields = readProps(m.s, p, COMBAT_FIELDS[op.kind]);
+  if (op.kind === 'hitstop' && fields.shake !== 0) {
     if (joint !== null) checkJointChannel(m.s, m.rig, joint, 'position', op.span);
-    else if (!hasRoot)
-      m.s.issue(
+    else
+      requireRootPositionJoint(
+        m.s,
+        m.rig,
         op.span,
-        'asset.motion-channel',
         'Hitstop shake lands on root/pelvis-role joints, but none exposes position; name a joint with position or set shake = 0u.',
       );
-    return hs;
-  }
-  if (joint === null)
-    return m.s.fail(op.span, 'asset.motion-target', `${op.kind} requires a joint name.`);
-  checkJointChannel(m.s, m.rig, joint, op.kind === 'recoil' ? 'rotation' : 'scale', op.span);
-  if (m.s.context.errorCount() > before) return null;
-  const fields = readProps(m.s, p, COMBAT_FIELDS[op.kind]);
-  if (op.kind === 'squash' && fields.axis === 'y' && fields.pivotHeight)
-    checkJointChannel(m.s, m.rig, joint, 'position', op.span);
+  } else if (op.kind === 'squash' && fields.axis === 'y' && fields.pivotHeight)
+    checkJointChannel(m.s, m.rig, joint!, 'position', op.span);
   return {
     kind: op.kind,
-    jointId: joint,
+    ...(joint ? { jointId: joint } : {}),
     ...(op.kind === 'smear' ? { start, end } : { at: start }),
     ...fields,
-  } as RecoilOp | SquashOp | SmearOp;
+  } as HitstopOp | RecoilOp | SquashOp | SmearOp;
 };
 
 const COMBAT_KEYS = {
@@ -850,8 +868,7 @@ const buildWaves = (
   const result: TypedWaveBinding[] = [];
   for (const decl of waves) {
     if (!checkJointChannel(s, rig, decl.target, decl.property, decl.span)) continue;
-    const scaleType: AssetValueType =
-      decl.property === 'position' ? 'unit' : decl.property === 'rotation' ? 'degree' : 'ratio';
+    const scaleType = CHANNEL_UNITS[decl.property];
     const scale = decl.scale ? (s.scalar(decl.scale, scaleType) ?? 1) : 1;
     const bound = bindWaveArgs(s, decl.waveKind, decl.args);
     if (!bound) continue;
@@ -861,18 +878,16 @@ const buildWaves = (
     };
     for (const [param, outKey, rawType, fallback] of WAVE_SPECS[decl.waveKind]) {
       const expr = bound.get(param);
-      const val =
-        (expr ? s.scalar(expr, rawType === 'amp' ? scaleType : rawType) : null) ?? fallback;
+      const fieldType = rawType === 'amp' ? scaleType : rawType;
+      const val = (expr ? s.scalar(expr, fieldType) : null) ?? fallback;
       if (val !== undefined) spec[outKey] = val;
     }
     const waveSpec = spec as WaveSpec;
-    if (
-      flapComLiftAmp(waveSpec) !== 0 &&
-      resolveRootPositionJointId(Object.values(rig.joints)) === undefined
-    )
-      s.issue(
+    if (flapComLiftAmp(waveSpec) !== 0)
+      requireRootPositionJoint(
+        s,
+        rig,
         decl.span,
-        'asset.motion-channel',
         'Flap com_lift lands on root/hips-role joints, but none exposes position; add position to a root/hips joint or set com_lift = 0u.',
       );
     result.push({
@@ -1120,13 +1135,35 @@ const validateMotionHeader = (s: LowerScope, decl: AssetMotionDecl) => {
   return { duration, fps: fps as AssetIntegerValue, loop, purpose, restRelative };
 };
 
+const readExpressionEntry = (
+  m: MotionScope,
+  entry: NonNullable<AssetMotionDecl['expressions']>[number]['entries'][number],
+): TypedExpressionEntry | null => {
+  const msg = 'Expression key time must lie within the declared duration.';
+  const startTime = readDurationTime(m, entry.startTime, msg);
+  const endTime = entry.endTime ? readDurationTime(m, entry.endTime, msg) : null;
+  if (!startTime || (entry.endTime && !endTime)) return null;
+  if (endTime && !exactLess(startTime.value, endTime.value))
+    return badKey(m, entry.span, 'Expression time range start must precede end.');
+  let aperture: TypedExpressionEntry['aperture'] = null;
+  if (entry.aperture) {
+    const [close, reopen, stagger] = [
+      entry.aperture.close,
+      entry.aperture.reopen,
+      entry.aperture.stagger,
+    ].map((expr) => readDurationTime(m, expr, msg));
+    if (!close || !reopen || !stagger) return null;
+    aperture = { stages: entry.aperture.stages, close, reopen, stagger };
+  }
+  return { aperture, startTime, endTime, variant: entry.variant, span: entry.span };
+};
+
 const buildMotionExpressions = (
   m: MotionScope,
   decl: AssetMotionDecl,
 ): readonly TypedMotionExpression[] => {
   const out: TypedMotionExpression[] = [];
   const slots = new Set<string>();
-  const msg = 'Expression key time must lie within the declared duration.';
   for (const exp of decl.expressions ?? []) {
     if (
       !m.s.unique(
@@ -1138,27 +1175,9 @@ const buildMotionExpressions = (
       )
     )
       continue;
-    const entries: TypedExpressionEntry[] = [];
-    for (const entry of exp.entries) {
-      const startTime = readDurationTime(m, entry.startTime, msg);
-      const endTime = entry.endTime ? readDurationTime(m, entry.endTime, msg) : null;
-      if (!startTime || (entry.endTime && !endTime)) continue;
-      if (endTime && !exactLess(startTime.value, endTime.value)) {
-        badKey(m, entry.span, 'Expression time range start must precede end.');
-        continue;
-      }
-      let aperture = null;
-      if (entry.aperture) {
-        const [close, reopen, stagger] = [
-          readDurationTime(m, entry.aperture.close, msg),
-          readDurationTime(m, entry.aperture.reopen, msg),
-          readDurationTime(m, entry.aperture.stagger, msg),
-        ];
-        if (!close || !reopen || !stagger) continue;
-        aperture = { stages: entry.aperture.stages, close, reopen, stagger };
-      }
-      entries.push({ aperture, startTime, endTime, variant: entry.variant, span: entry.span });
-    }
+    const entries = exp.entries
+      .map((entry) => readExpressionEntry(m, entry))
+      .filter((entry): entry is TypedExpressionEntry => entry !== null);
     out.push({ slot: exp.slot, entries, span: exp.span });
   }
   return out;
