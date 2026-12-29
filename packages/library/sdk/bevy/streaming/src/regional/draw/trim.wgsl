@@ -38,11 +38,8 @@ fn vertex(input: Vertex, @location(9) part: u32) -> VertexOutput {
     out.uv = v.uv;
     @if(VERTEX_UVS_B)
     out.uv_b = v.uv_b;
-    @if(!PREPASS_PIPELINE) {
-        if part != 0u {
-            out.uv_b.y = f32((support >> 8u) & 254u) / 254.;
-        }
-    }
+    @if(!PREPASS_PIPELINE)
+    out.uv_b.y = select(1., f32((support >> 8u) & 254u) / 254., part != 0u);
     @if(VERTEX_COLORS)
     out.color = v.color;
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
