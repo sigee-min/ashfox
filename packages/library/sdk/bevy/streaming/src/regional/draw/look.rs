@@ -72,3 +72,44 @@ pub(crate) fn bind_look(
     }
     *planned = open;
 }
+
+/// Read the propagated eye in the same world frame as the committed spans.
+pub(crate) fn meter_terrain(
+    state: Res<AshfoxRegionalState>,
+    look: Res<AshfoxRegionalLook>,
+    ground: Res<crate::regional::AshfoxRegionalGround>,
+    anchor: super::spawn::Origin,
+    mut commands: bevy::prelude::Commands,
+    cameras: bevy::prelude::Query<(
+        bevy::prelude::Entity,
+        &ashfox_bevy_look::render::AshfoxLookCamera,
+        &bevy::prelude::GlobalTransform,
+        Option<&ashfox_bevy_look::interiors::ShelteredEye>,
+    )>,
+) {
+    use ashfox_bevy_look::interiors::ShelteredEye;
+    let floor = state
+        .open
+        .as_ref()
+        .and_then(|o| o.look.atmosphere.as_ref())
+        .map(|a| {
+            a.photometry
+                .iter()
+                .map(|p| p.min_ev100 as f32)
+                .fold(f32::INFINITY, f32::min)
+        });
+    let origin = anchor.anchor_cell().0.as_dvec3() * anchor.config().cell_size_m;
+    for (entity, camera, at, prior) in &cameras {
+        let limit = floor.filter(|_| {
+            camera.key == look.key && ground.sheltered(origin + at.translation().as_dvec3())
+        });
+        if prior.map(|p| p.0) == limit {
+            continue;
+        }
+        if let Some(value) = limit {
+            commands.entity(entity).insert(ShelteredEye(value));
+        } else {
+            commands.entity(entity).remove::<ShelteredEye>();
+        }
+    }
+}

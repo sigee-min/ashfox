@@ -721,10 +721,15 @@ impl Field {
     }
 }
 
+/// Dark limit of the current look at an eye under committed terrain.
+#[derive(Component)]
+pub struct ShelteredEye(pub f32);
+
 type RoomCamera = (
     Ref<'static, AshfoxLookCamera>,
     &'static GlobalTransform,
     &'static mut Exposure,
+    Option<&'static ShelteredEye>,
 );
 
 /// Weight of the distant radiance over the resident view. Kept separate
@@ -767,6 +772,15 @@ pub(crate) struct RoomBindings<'w, 's> {
     writes: bevy::prelude::ResMut<'w, RoomWrites>,
     images: ResMut<'w, Assets<Image>>,
     cameras: Query<'w, 's, RoomCamera>,
+    points: Query<
+        'w,
+        's,
+        (
+            &'static crate::render::AshfoxLookPointLight,
+            &'static bevy::light::PointLight,
+            &'static GlobalTransform,
+        ),
+    >,
     commands: Commands<'w, 's>,
 }
 
@@ -905,18 +919,35 @@ impl RoomBindings<'_, '_> {
                 field.upload(&mut self.images);
             }
         }
-        for (cam, at, mut ev) in &mut self.cameras {
+        for (cam, at, mut ev, sheltered) in &mut self.cameras {
             let meter = self
                 .fields
                 .0
                 .get(&cam.key)
-                .and_then(|f| f.meter(at.translation()));
+                .and_then(|f| f.meter(at.translation()))
+                .or_else(|| {
+                    sheltered.map(|_| {
+                        self.points
+                            .iter()
+                            .filter(|(source, _, _)| source.key == cam.key)
+                            .map(|(_, light, pos)| {
+                                let d2 = pos.translation().distance_squared(at.translation());
+                                let cosine =
+                                    (1. - (d2 / light.range.powi(2)).powi(2)).max(0.).powi(2);
+                                light.intensity * cosine / (4. * PI * d2.max(0.01))
+                            })
+                            .sum()
+                    })
+                });
             let Some(plan) = registry.get(&cam.key) else {
                 continue;
             };
             let exposure = plan.exposure;
             let target = meter.map_or(exposure.ev100, |lux| {
                 let [lo, hi] = exposure.limits;
+                let lo = sheltered.map_or(lo, |limit| {
+                    crate::exposure_ev_to_ev100(exposure.exposure_ev, limit.0)
+                });
                 ((lux / (1.2 * PI)).log2() - exposure.exposure_ev as f32).clamp(lo, hi)
             });
             let dt = time.map_or(0., Time::delta_secs);

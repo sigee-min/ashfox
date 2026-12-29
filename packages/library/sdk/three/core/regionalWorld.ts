@@ -404,7 +404,12 @@ class RegionalWorld {
     };
 
     this.particleBudget = createWorldParticleBudget(quality);
+    const darkFloor = world.atmosphere?.photometry?.reduce(
+      (min, stage) => Math.min(min, stage.minEv100),
+      Infinity,
+    );
     this.lighting = createWorldLighting(this.root, this.worldState, {
+      darkFloor: ({ x, y, z }) => (this.queries.sheltered(x, y, z) ? darkFloor : undefined),
       quality,
       reserve: true,
       maxLights: options.lighting?.maxLights,

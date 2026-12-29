@@ -560,25 +560,40 @@ const insideRoom = ({ box, bounds, portals }: Room, eye: THREE.Vector3) => {
 
 // Average flux per wall area, metered before exposure. A still samples the
 // settled value. A moving eye adapts more slowly to the dark than to the sun.
+const incidentAt = (eye: THREE.Vector3, slots: Sources) => {
+  let energy = 0;
+  for (const { light } of slots) {
+    if (!light.visible || !light.intensity) continue;
+    const d2 = eye.distanceToSquared(light.position);
+    const range2 = light.distance ** 2;
+    if (d2 >= range2) continue;
+    energy +=
+      (light.intensity * luma(light.color) * (1 - (d2 / range2) ** 2) ** 2) / Math.max(0.01, d2);
+  }
+  return energy;
+};
+
 const meter = (
   room: Room | undefined,
   lamps: LampHazeUniforms | undefined,
   slots: Sources,
+  eye: THREE.Vector3,
+  floor: number | undefined,
   schedule?: ResolvedLightSchedule,
 ) => {
-  if (!room) return 0;
-  const sky = lamps?.uAshfoxRoomSky.value;
-  let energy =
-    (room.flux * (schedule?.preExposure ?? 1)) / room.surface + (sky ? room.sky * luma(sky) : 0);
-  for (const { light, entry } of slots)
-    if (!entry?.source.data.room && light.visible && room.box.containsPoint(light.position))
-      energy += (4 * Math.PI * light.intensity * luma(light.color)) / room.surface;
-  // A Lambertian mid-grey card reflects irradiance divided by pi.
-  return THREE.MathUtils.clamp(
-    Math.log2(Math.PI / (energy * room.returnGain)),
-    schedule?.minShift ?? 0,
-    schedule?.maxShift ?? 0,
-  );
+  if (!schedule || (!room && floor === undefined)) return 0;
+  let energy = 0;
+  if (room) {
+    const sky = lamps?.uAshfoxRoomSky.value;
+    energy = (room.flux * schedule.preExposure) / room.surface + (sky ? room.sky * luma(sky) : 0);
+    for (const { light, entry } of slots)
+      if (!entry?.source.data.room && light.visible && room.box.containsPoint(light.position))
+        energy += (4 * Math.PI * light.intensity * luma(light.color)) / room.surface;
+    energy *= room.returnGain;
+  } else energy = incidentAt(eye, slots);
+  const max =
+    floor === undefined ? schedule.maxShift : -Math.log2(1.2 * schedule.preExposure) - floor;
+  return THREE.MathUtils.clamp(Math.log2(Math.PI / energy), schedule.minShift, max);
 };
 
 export interface RoomPlacement {
@@ -734,7 +749,10 @@ export const windowRadiance = (
   };
 };
 
-export const createRoomLight = (getSlots: () => Sources) => {
+export const createRoomLight = (
+  getSlots: () => Sources,
+  darkFloor?: (eye: THREE.Vector3) => number | undefined,
+) => {
   const resident: Resident = new Map();
   let table: ReturnType<typeof pack> | undefined;
   const empty: Fixtures = new Map();
@@ -792,7 +810,7 @@ export const createRoomLight = (getSlots: () => Sources) => {
         lamps.uAshfoxRoomCell.value = cell;
       }
       const room = rooms.find((r) => insideRoom(r, eye));
-      target = meter(room, lamps, slots, schedule);
+      target = meter(room, lamps, slots, eye, darkFloor?.(eye), schedule);
       if (dt > 0) ev = THREE.MathUtils.damp(ev, target, target > ev ? 2 : 4, dt);
       else if (dt === 0) ev = target;
       if (Math.abs(ev - target) < 1e-4) ev = target;
