@@ -1,5 +1,11 @@
 *.ashfox text eol=lf
 .ashfoxworkspace text eol=lf
 .ashfoxworkspace.mjs text eol=lf
+*.md text eol=lf
+*.yaml text eol=lf
 
 scripts/release/project/* text eol=lf
+scripts/docs/web-game/* text eol=lf
+docs/showcase/.gitignore text eol=lf
+packages/internal-contracts/src/language.d.ts text eol=lf
+LICENSE text eol=lf

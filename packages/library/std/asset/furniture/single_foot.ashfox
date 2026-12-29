@@ -11,10 +11,15 @@ model single_foot {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = #563728; }
-      chart crimson : crimson {}
+      chart crimson : crimson {
+        pattern gradient { to = fill.light; axis = z; space = model; soft = 0.7; }
+      }
       chart oak : oak {}
       chart spruce : spruce {}
-      chart linen : linen {}
+      chart linen : linen {
+        pattern gradient { to = fill.light; axis = z; space = model; soft = 0.7; }
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
     }
   }
   component SingleBed {

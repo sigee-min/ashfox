@@ -10,5 +10,5 @@ model weighing_set {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
   use book : accounts.Ledger { across = -4u; depth = -5u; rigging = rigid.RigidRig; book = finishes.OpenLedgerFinish; }
-  use scale : accounts.Scales { across = 4u; depth = -6u; rigging = rigid.RigidRig; scale = finishes.BalanceScalesFinish; }
+  use scale : accounts.Scales { across = 1u; depth = -7u; rigging = rigid.RigidRig; scale = finishes.BalanceScalesFinish; }
 }

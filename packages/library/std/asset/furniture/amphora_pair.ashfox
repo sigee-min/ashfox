@@ -9,8 +9,8 @@ model amphora_pair {
   anchor inspect : frame.Examine { at = (0u, 6u, 0u); action = "pour"; }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use foot0 : vessel.DisplayJugFoot { frame = rigid.RigidRig; skin = finishes.TerracottaFinish; offset = -5u; }
-  use shell0 : vessel.HandledVessel { offset = -5u;
+  use foot0 : vessel.DisplayJugFoot { frame = rigid.RigidRig; skin = finishes.TerracottaFinish; offset = -4u; }
+  use shell0 : vessel.HandledVessel { offset = -4u;
     height = 5u; depth = 3u; mouth = 4u; spout = 0u;
     frame = rigid.RigidRig; skin = finishes.TerracottaFinish; hardware = vessel.GripFinish;
   }
