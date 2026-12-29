@@ -25,6 +25,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   '../spatial/src/arrays.rs',
   '../spatial/src/directory.rs',
   '../spatial/src/game.rs',
+  '../spatial/src/glb.rs',
   '../spatial/src/index.rs',
   '../spatial/src/lib.rs',
   '../spatial/src/movement.rs',

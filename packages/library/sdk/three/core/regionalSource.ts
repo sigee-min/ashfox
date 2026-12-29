@@ -794,6 +794,32 @@ export async function regionalPack(
   };
 }
 
+/** Validate the complete GLB envelope, decoding only its JSON metadata. */
+function readRegionalGlbMetadata(bytes: Bytes, label: string) {
+  const invalid = (reason: string) => failSource(`Invalid GLB ${label}: ${reason}`);
+  if (bytes.length < 20 || bytes.length > 64 * 1024 * 1024) return invalid('input size');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  const word = (at: number) => view.getUint32(at, true);
+  if (word(0) !== 0x46546c67 || word(4) !== 2 || word(8) !== bytes.length) return invalid('header');
+  const length = word(12);
+  const end = 20 + length;
+  if (word(16) !== 0x4e4f534a || length % 4 || length > 32 * 1024 * 1024 || end > bytes.length)
+    return invalid('JSON chunk');
+  if (end !== bytes.length) {
+    if (end + 8 > bytes.length || word(end + 4) !== 0x004e4942) return invalid('BIN header');
+    const size = word(end);
+    if (size % 4 || end + 8 + size !== bytes.length) return invalid('BIN extent');
+  }
+  try {
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    const doc = JSON.parse(decoder.decode(bytes.subarray(20, end)));
+    if (doc && typeof doc === 'object' && !Array.isArray(doc)) return doc;
+  } catch {
+    return invalid('JSON encoding or syntax');
+  }
+  return invalid('JSON root');
+}
+
 export async function regionalBlocksFromPack(
   pack: RegionalPack | undefined,
   fetchFn: typeof fetch,
@@ -812,20 +838,8 @@ export async function regionalBlocksFromPack(
         'sha256:' + file.sha256,
         url,
       );
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      if (
-        bytes.length !== file.byteLength ||
-        view.getUint32(0, true) !== 0x46546c67 ||
-        view.getUint32(4, true) !== 2 ||
-        view.getUint32(8, true) !== bytes.length ||
-        view.getUint32(16, true) !== 0x4e4f534a
-      )
-        throw new Error('Invalid block model ' + id);
-      const doc = JSON.parse(
-        new TextDecoder('utf-8', { fatal: true }).decode(
-          new Uint8Array(bytes.buffer, bytes.byteOffset + 20, view.getUint32(12, true)),
-        ),
-      );
+      if (bytes.length !== file.byteLength) throw new Error('Invalid block model length ' + id);
+      const doc = readRegionalGlbMetadata(bytes, id);
       if (!validSwitchBinding(states, doc.extras?.ashfox?.hooks?.anchors))
         throw new Error('Invalid switch binding ' + id);
     }
