@@ -75,6 +75,8 @@ function instantiate(bytes, arena) {
     model_page: 1,
     change: 7,
     apply: 2,
+    room_view: 4,
+    in_view: 6,
     known: 11,
     inspect: 4,
     cell_box: 5,

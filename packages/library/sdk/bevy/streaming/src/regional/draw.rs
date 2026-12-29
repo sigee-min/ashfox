@@ -17,6 +17,7 @@ mod ready;
 mod spawn;
 mod textures;
 pub(super) mod trim;
+mod visibility;
 pub(super) mod voxel;
 pub(super) mod voxel_material;
 

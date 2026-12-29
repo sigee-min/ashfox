@@ -179,12 +179,14 @@ fn select_faces(
         &GlobalTransform,
         &Projection,
         &mut bevy::camera::visibility::VisibleEntities,
+        Has<ashfox_bevy_foundation::FloatingOriginObserver>,
     )>,
+    primary: super::visibility::Primary,
     spans: Query<(&GlobalTransform, &FacePlane)>,
     casters: Query<(), With<CasterRange>>,
 ) {
     let class = std::any::TypeId::of::<FacePlane>();
-    for (camera, projection, mut visible) in &mut views {
+    for (camera, projection, mut visible, observer) in &mut views {
         let mesh = std::any::TypeId::of::<Mesh3d>();
         let [Some(meshes), Some(faces)] = visible.entities.get_disjoint_mut([&mesh, &class]) else {
             continue;
@@ -192,6 +194,9 @@ fn select_faces(
         if faces.is_empty() {
             continue;
         }
+        let room = observer
+            .then(|| primary.room_view(camera, projection))
+            .flatten();
         meshes.retain(|&id| !casters.contains(id));
         meshes.extend(faces.drain(..).filter(|&id| {
             let Ok((transform, plane)) = spans.get(id) else {
@@ -212,6 +217,9 @@ fn select_faces(
             };
             !distance.is_finite() || distance >= -32. * f32::EPSILON
         }));
+        if let Some(view) = room {
+            primary.clip(&view, meshes);
+        }
         // Bevy diffs sorted visible entity lists during extraction.
         meshes.sort_unstable();
     }
