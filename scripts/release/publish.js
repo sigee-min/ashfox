@@ -3,18 +3,26 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { readJson } = require('../shared');
-const { names, hash, verify } = require('./artifacts');
-const { isStrictSemVer } = require('./validate');
-const { repository: releaseRepository, repositoryUrl, assetUrl } = require('./repository');
+const { hash, verify } = require('./artifacts');
+
+const {
+  repository: releaseRepository,
+  repositoryUrl,
+  assetUrl,
+  isStrictSemVer,
+  assets,
+  cli,
+} = require('../../apps/cli/src/upgrade/contract.ts');
 const { instructions } = require('./instructions');
 
 const buildReleaseBody = (tag, sha, changelog) => {
   const copy = instructions({
-    cli: assetUrl(tag, 'ashfox-cli.tgz'),
+    tag,
+    cli: assetUrl(tag, cli),
     onboarding: true,
     grouped: true,
   });
-  return `## Get started\n\nRequires Node.js 24+ and npm. Run in your game or asset project:\n\n${copy.install}\n\n${copy.start}\n\n${copy.check}\n\nGLB, PNG, WAV and OGG exports need no additional tools. Chrome is optional for capture.\n\n[CLI reference](https://ashfox.io/docs/guides/cli/) · [Installation guide](https://ashfox.io/docs/guides/install/)\n\n${changelog}\n\n## Artifacts\n\nCLI, starter sources and SHA256SUMS were built from ${sha}.\n`;
+  return `## Get started\n\nRequires Node.js 24+ and npm. Run in your game or asset project:\n\n${copy.install}\n\n${copy.start}\n\n${copy.check}\n\n${copy.direct}\n\nGLB, PNG, WAV and OGG exports need no additional tools. Chrome is optional for capture.\n\n[CLI reference](https://ashfox.io/docs/guides/cli/) · [Installation guide](https://ashfox.io/docs/guides/install/)\n\n${changelog}\n\n## Artifacts\n\nCLI, starter sources and SHA256SUMS were built from ${sha}.\n`;
 };
 
 const ensureReleaseRecord = async (api, { base, tag, sha, version, changelog, body }) => {
@@ -76,7 +84,7 @@ const publish = async ({ api, repository, sha, version, directory, changelog }) 
   const base = `/repos/${repository}/releases`;
   const body = buildReleaseBody(tag, sha, changelog);
   const release = await ensureReleaseRecord(api, { base, tag, sha, version, changelog, body });
-  await syncReleaseAssets(api, base, release, directory, [...names, 'SHA256SUMS']);
+  await syncReleaseAssets(api, base, release, directory, assets);
   if (release.draft) {
     const published = await api(`${base}/${release.id}`, {
       method: 'PATCH',

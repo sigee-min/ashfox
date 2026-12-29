@@ -14,6 +14,15 @@ import { settingsBuild } from './support/standalone';
 import { readObservationFileSnapshot } from '../../src/observe/prepare';
 
 withTempDir('ashfox-standalone-', async (temp) => {
+  writeFiles(temp, {
+    'offline.cjs': "require('node:net').Socket.prototype.connect=()=>process.exit(99)",
+  });
+  const invalid = ['--version', '--version 1', '--check --check', '--check --version v1.0.0', '-x'];
+  const env = { ...process.env, NODE_OPTIONS: '--require ./offline.cjs' };
+  for (const flags of invalid) {
+    const args = ['upgrade', ...flags.split(' ')];
+    assert.match(runCliBin(args, { cwd: temp, env }).stderr, /cli.arguments/);
+  }
   // 1. Cycle and missing import fail closed on standalone snapshot.
   const diagDir = path.join(temp, 'diag');
   writeFiles(diagDir, {

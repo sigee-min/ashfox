@@ -4,41 +4,104 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
-const { spawn } = require('node:child_process');
+const executeFile = require('node:util').promisify(require('node:child_process').execFile);
 const { unzipSync } = require('fflate');
-const { verify } = require('./artifacts');
-const { repositoryUrl } = require('./repository');
+const { verify, hash } = require('./artifacts');
+const contract = require('../../apps/cli/src/upgrade/contract.ts');
+const { repositoryUrl, repository, assetUrl, assets, checksums, cli, manifest } = contract;
+const { gzipSync, gunzipSync } = require('node:zlib');
+const { version, engines } = require('../../package.json');
+const older = '1.0.' + '1'.padEnd(version.length - 4, '0');
+// Preload only in isolated fixture children. Neither the release URL nor the user's profile is contacted.
+if (require.main !== module) {
+  const [dir, fault] = process.argv.splice(2, 2);
+  os.userInfo = () => ({ homedir: dir });
+  require('node:net').Socket.prototype.connect = () => assert.fail('external network');
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => {
+    if (fault === 'interrupt' && to.endsWith('active')) process.exit(19);
+    if (fault === 'locked' && to.endsWith('active')) throw Error('EBUSY');
+    if (fault === 'activation' && from.endsWith('next')) {
+      const read = fs.readFileSync;
+      fs.readFileSync = () => {
+        fs.readFileSync = read;
+        throw Error('Activation read failed');
+      };
+    }
+    return rename(from, to);
+  };
+  const write = fs.writeFileSync;
+  fs.writeFileSync = (file, ...args) => {
+    if (['ENOSPC', 'EACCES'].includes(fault)) throw Object.assign(Error(fault), { code: fault });
+    if (fault === 'stage' && file.includes('stage')) process.exit(20);
+    return write(file, ...args);
+  };
+  require('node:https').get = (url, options, reply) => {
+    const tag = 'v' + (url.pathname.includes('v' + older) || fault === 'ahead' ? older : version);
+    const base = 'https://api.github.com/repos/' + repository + '/releases';
+    const data = { [cli]: fs.readFileSync(path.join(dir, tag === 'v' + older ? 'old.tgz' : cli)) };
+    if (['escape', 'probe', 'wrong', 'archive'].includes(fault))
+      data[cli] = fs.readFileSync(path.join(dir, fault));
+    data[manifest] = Buffer.from(
+      checksums((name) => hash(name === cli && fault !== 'checksum' ? data[cli] : 'starter')),
+    );
+    if (fault === 'malformed') data[manifest][0] = 65;
+    const metadata = {
+      id: 1,
+      url: base + '/1',
+      html_url: repositoryUrl + '/releases/tag/' + tag,
+      tag_name: fault === 'tag' ? 'v0.0.0' : tag,
+      draft: fault === 'draft',
+      immutable: fault !== 'mutable',
+      published_at: new Date(),
+      prerelease: tag.includes('-'),
+      assets: assets.map((name, i) => ({
+        name,
+        id: i + 1,
+        state: 'uploaded',
+        digest: fault === 'digest' && name === contract.starter ? 'sha256:' + hash('wrong') : null,
+        url: base + '/assets/' + (i + 1),
+        browser_download_url: assetUrl(tag, name),
+        size: data[name]?.length ?? 1,
+      })),
+    };
+    const body =
+      url.host === 'api.github.com'
+        ? Buffer.from(JSON.stringify(metadata))
+        : data[path.basename(url.pathname)];
+    if (process.argv.includes('--check')) assert.equal(url.host, 'api.github.com');
+    if (fault === 'network' || !body) throw Error('Unexpected download');
+    reply(
+      Object.assign(require('node:stream').Readable.from([body]), {
+        complete: fault !== 'truncated',
+        statusCode:
+          fault === 'rate' ? 403 : fault === 'redirect' && url.host === 'github.com' ? 302 : 200,
+        headers: { location: 'http://example.org' },
+      }),
+    );
+    return new (require('node:events').EventEmitter)();
+  };
+  return;
+}
+const installed = (folder) => path.join(folder, 'node_modules/@ashfox/cli/dist/ashfox.cjs');
 const root = path.resolve(__dirname, '../..');
 const directory = path.resolve(process.argv[2] || path.join(root, 'dist/release'));
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-release-smoke-'));
-const run = (exe, args, cwd, input) =>
-  new Promise((resolve, reject) => {
-    const child = spawn(exe, args, {
+const run = async (exe, args, cwd) =>
+  (
+    await executeFile(exe, args, {
       cwd,
+      encoding: 'buffer',
       shell: process.platform === 'win32' && ['npm', 'npx'].includes(exe),
       env: { ...process.env, npm_config_cache: path.join(temp, 'cache') },
       timeout: 120000,
-    });
-    const stdout = [],
-      stderr = [];
-    child.stdout.on('data', (bytes) => stdout.push(bytes));
-    child.stderr.on('data', (bytes) => stderr.push(bytes));
-    child.stdin.end(input);
-    child.on('error', reject);
-    child.on('close', (code) =>
-      code === 0
-        ? resolve(Buffer.concat(stdout))
-        : reject(new Error(`${exe} failed (${code}): ${Buffer.concat(stderr)}`)),
-    );
-  });
+    })
+  ).stdout;
 const startTgzServer = async (dir) => {
   const server = http.createServer((request, response) => {
-    if (request.url !== '/ashfox-cli.tgz') {
-      response.writeHead(404).end();
-      return;
-    }
+    if (request.url !== '/' + cli) return response.writeHead(404).end();
     response.setHeader('Content-Type', 'application/octet-stream');
-    response.end(fs.readFileSync(path.join(dir, 'ashfox-cli.tgz')));
+    response.end(fs.readFileSync(path.join(dir, cli)));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return server;
@@ -46,7 +109,7 @@ const startTgzServer = async (dir) => {
 
 const extractStarterZip = (dir, folder) => {
   fs.mkdirSync(folder);
-  const archive = unzipSync(fs.readFileSync(path.join(dir, 'starter.zip')));
+  const archive = unzipSync(fs.readFileSync(path.join(dir, contract.starter)));
   for (const [name, bytes] of Object.entries(archive)) {
     assert.ok(!name.split('/').includes('..') && !path.isAbsolute(name));
     const file = path.join(folder, name);
@@ -59,28 +122,21 @@ const verifyInstalledCliMetadata = (folder) => {
   const metadata = JSON.parse(
     fs.readFileSync(path.join(folder, 'node_modules/@ashfox/cli/package.json')),
   );
-  const rootManifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));
-  assert.equal(metadata.version, rootManifest.version);
-  assert.deepEqual(metadata.repository, {
-    type: 'git',
-    url: `${repositoryUrl}.git`,
-  });
-  assert.deepEqual(metadata.engines, rootManifest.engines);
+  assert.equal(metadata.version, version);
+  assert.deepEqual(metadata.repository, { type: 'git', url: repositoryUrl + '.git' });
+  assert.deepEqual(metadata.engines, engines);
   assert.equal(metadata.scripts, undefined);
   assert.equal(metadata.dependencies, undefined);
   assert.ok(fs.existsSync(path.join(folder, 'node_modules/@ashfox/cli/LICENSE')));
-  require('./sound').verifySoundCli(path.join(folder, 'node_modules/@ashfox/cli/dist/ashfox.cjs'));
+  require('./sound').verifySoundCli(installed(folder));
   return metadata;
 };
 
 const verifyCreatedProject = async (execute, folder) => {
   await execute('init', 'created', '--json');
   for (const [name, source] of Object.entries(require('./project').projectFiles(root))) {
-    assert.equal(
-      fs.readFileSync(path.join(folder, 'created', name), 'utf8'),
-      source,
-      'offline init matches the grouped project template',
-    );
+    const actual = fs.readFileSync(path.join(folder, 'created', name), 'utf8');
+    assert.equal(actual, source, 'offline init matches the grouped project template');
   }
   const built = JSON.parse(await execute('build', 'created/.ashfoxworkspace.mjs', '--json')).result;
   const verified = JSON.parse(
@@ -88,26 +144,17 @@ const verifyCreatedProject = async (execute, folder) => {
   ).result;
   assert.equal(built.bundleHash, verified.bundleHash);
   assert.equal(verified.catalog.assets.length, 5);
-  const adapted = JSON.parse(
-    await run(
-      process.execPath,
-      ['created/assets.mjs', path.join(folder, 'node_modules/@ashfox/cli/dist/ashfox.cjs')],
-      folder,
-    ),
-  );
+  const args = ['created/assets.mjs', installed(folder)];
+  const adapted = JSON.parse(await run(process.execPath, args, folder));
   assert.equal(adapted.bundleHash, built.bundleHash);
-  const builtDial = JSON.parse(
-    await execute('build', 'created/assets/sprites/wayfinder_dial.ashfox', '--json'),
-  ).result;
+  const dial = 'created/assets/sprites/wayfinder_dial.ashfox';
+  const builtDial = JSON.parse(await execute('build', dial, '--json')).result;
   const dialExport = builtDial.exports.find((item) => item.id === 'items_wayfinder_dial');
   assert.ok(dialExport);
   const png = fs.readFileSync(path.join(dialExport.directory, 'items_wayfinder_dial.png'));
   assert.equal(png.subarray(1, 4).toString(), 'PNG');
-  await assert.rejects(execute('export', 'created/assets/sprites/wayfinder_dial.ashfox'));
-  const checkedDial = JSON.parse(
-    (await execute('check', 'created/assets/sprites/wayfinder_dial.ashfox', '--json')).toString(),
-  );
-  assert.equal(checkedDial.ok, true);
+  await assert.rejects(execute('export', dial));
+  assert.equal(JSON.parse(await execute('check', dial, '--json')).ok, true);
   assert.equal(JSON.parse(await execute('doctor', '--json')).ok, true);
 };
 
@@ -118,43 +165,27 @@ const verifyStandaloneBuilds = async (execute) => {
     ['assets/sounds/glass_chime.ashfox', 'glass_chime/base.wav', 'RIFF'],
   ];
   for (const [source, artifact, magic] of cases) {
-    const standaloneBuilt = JSON.parse(
-      (await execute('build', source, '--json')).toString(),
-    ).result;
-    const firstDir = standaloneBuilt.exports[0].directory;
-    assert.equal(
-      fs.readFileSync(path.join(firstDir, artifact)).subarray(0, 4).toString('latin1'),
-      magic,
-    );
+    const { exports } = JSON.parse(await execute('build', source, '--json')).result;
+    const file = path.join(exports[0].directory, artifact);
+    assert.equal(fs.readFileSync(file).subarray(0, 4).toString('latin1'), magic);
   }
 };
 
 const verifyInstallationMode = async (dir, server, mode) => {
   const folder = path.join(temp, mode);
   extractStarterZip(dir, folder);
-  fs.copyFileSync(path.join(dir, 'ashfox-cli.tgz'), path.join(folder, 'ashfox-cli.tgz'));
-  const target =
-    mode === 'url'
-      ? `http://127.0.0.1:${server.address().port}/ashfox-cli.tgz`
-      : './ashfox-cli.tgz';
-  await run(
-    'npm',
-    [
-      'install',
-      '--ignore-scripts',
-      '--no-audit',
-      '--no-fund',
-      '--save-dev',
-      ...(mode === 'offline' ? ['--offline'] : []),
-      target,
-    ],
-    folder,
-  );
+  fs.copyFileSync(path.join(dir, cli), path.join(folder, cli));
+  const prefix = mode === 'url' ? `http://127.0.0.1:${server.address().port}` : '.';
+  const target = prefix + '/' + cli;
+  const install = ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-dev'];
+  if (mode === 'offline') install.push('--offline');
+  await run('npm', [...install, target], folder);
   const metadata = verifyInstalledCliMetadata(folder);
   const execute = (...args) => run('npx', ['--no-install', '--offline', 'ashfox', ...args], folder);
   assert.equal((await execute('--version')).toString().trim(), metadata.version);
   assert.match((await execute('--help')).toString(), /init <new-folder>/);
   assert.equal(JSON.parse(await execute('doctor', '--json')).ok, true);
+  if (mode === 'offline') await direct(folder);
   await verifyCreatedProject(execute, folder);
   await verifyStandaloneBuilds(execute);
   fs.rmSync(path.join(folder, 'node_modules'), { recursive: true });
@@ -162,6 +193,64 @@ const verifyInstallationMode = async (dir, server, mode) => {
   assert.equal(JSON.parse(await execute('doctor', '--json')).ok, true);
 };
 
+async function direct(folder) {
+  const bin = installed(folder);
+  const root = path.join(folder, '.ashfox-direct'),
+    launcher = path.join(root, 'ashfox.cjs');
+  const call = (file, args, fault = 'ok') =>
+    run(process.execPath, ['-r', __filename, file, folder, fault, ...args.split(' ')], folder);
+  const check = 'upgrade --check',
+    pin = '--version v' + older;
+  const tar = gunzipSync(fs.readFileSync(path.join(folder, cli))).toString('latin1');
+  for (const [name, text] of [
+    ['old.tgz', tar.replaceAll(version, older)],
+    ['wrong', tar.replace('"version": "' + version, '"version": "' + older)],
+    ['probe', tar.replace('#!/usr/bin/env node', 'throw Error("bad");')],
+    ['archive', 'bad'],
+    // Same byte sum and width preserve the tar header checksum.
+    ['escape', tar.replace('package/LICENSE', 'package/../badQ')],
+  ])
+    fs.writeFileSync(path.join(folder, name), gzipSync(Buffer.from(text, 'latin1')));
+  const snapshot = () =>
+    fs
+      .readdirSync(folder, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => hash(fs.readFileSync(path.join(e.parentPath, e.name))));
+  const before = snapshot();
+  await assert.rejects(call(bin, 'upgrade'), /upgrade.refused/);
+  assert.match(String(await call(bin, check)), /equal/);
+  assert.deepEqual(snapshot(), before);
+  await call(bin, 'install-direct ' + pin);
+  const launch = (args, fault) => call(launcher, args, fault);
+  const skill = 'skills install ashfox --client codex --scope project';
+  const next = path.join(root, 'next');
+  fs.linkSync(bin, next);
+  await assert.rejects(launch('upgrade'), /upgrade.refused/);
+  fs.unlinkSync(next);
+  const old = JSON.parse(fs.readFileSync(path.join(root, 'active'))).generation;
+  await launch(skill);
+  assert.match(String(await launch(check)), /behind/);
+  for (const fault of 'network rate redirect truncated tag draft mutable digest malformed checksum escape archive wrong probe ENOSPC EACCES locked stage interrupt activation'.split(
+    ' ',
+  )) {
+    const invalid = ['digest', 'malformed', 'checksum', 'escape', 'archive', 'wrong'].includes(
+      fault,
+    );
+    const expected = invalid ? /upgrade.verification/ : undefined;
+    await assert.rejects(launch('upgrade', fault), expected, fault);
+    assert.equal(String(await launch('--version')).trim(), older);
+  }
+  const race = [launch('upgrade'), launch('upgrade')];
+  const results = await Promise.all([Promise.allSettled(race), launch('--help')]);
+  assert.ok(results[0].some((result) => result.status === 'fulfilled'));
+  assert.equal(JSON.parse(await launch('doctor --json')).result.version, version);
+  assert.match(String(await launch('upgrade')), /equal/);
+  assert.match(String(await launch('upgrade', 'ahead')), /ahead/);
+  await assert.rejects(call(path.join(root, old, 'ashfox.cjs'), 'upgrade'), /upgrade.refused/);
+  await launch(skill + ' --replace');
+  await launch('upgrade ' + pin);
+  assert.equal(String(await launch('--version')).trim(), older);
+}
 const main = async () => {
   verify(directory);
   const server = await startTgzServer(directory);

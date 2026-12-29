@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { isStrictSemVer } = require('./validate');
+const { isStrictSemVer } = require('../../apps/cli/src/upgrade/contract.ts');
 const { repositoryUrl, assetUrl } = require('./repository');
 const { instructions } = require('./instructions');
 const root = path.resolve(__dirname, '../..');

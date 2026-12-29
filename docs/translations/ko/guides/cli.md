@@ -15,6 +15,8 @@
 | `build <input> [--json] [--no-cache] [--strict] [--sdk three\|bevy] [--set <key=value>]`                                                                                                | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs`                                                                                                | `outputs { ... }` 선언 또는 워크스페이스 출력, `<target>.hooks.json` 및 선택적 런타임 SDK·훅 스키마 빌드                                                                                                           |
 | `dev <input> [--port 4173] [--no-open]`                                                                                                                                                  | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs`                                                                                                | 감시 서버와 Three.js 뷰어 실행: 워크스페이스의 모든 진입점 선택(`?entry=package/entry`), 모델 클립·VFX·사운드 변형 재생, SSE 자동 새로고침과 클릭 검사. 저장할 때마다 바뀐 진입점만 서버 스레드 밖에서 다시 컴파일 |
 | `library <command> [args] [--json]`                                                                                                                                                      | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | 내장 표준 라이브러리(`std/*`) 검색·목록 조회·원문 확인·`assets/module/`로 꺼내기(eject)                                                                                                                            |
+| `install-direct --version <tag>` | 정확한 릴리스 태그 | 새 개인용 설치 |
+| `upgrade [--check \| --version <tag>]` | 버전 비교 또는 정확한 릴리스 | 버전 비교 또는 개인용 설치의 원자적 업데이트 |
 | `skills [show ashfox \| install ashfox --client <id> --scope project\|user] [--json]` | 클라이언트 및 설치 범위, 업데이트 시 `--replace` | 스킬과 클라이언트 목록, Markdown 또는 로컬 설치 결과 |
 | `docs export --out <directory> [--json]` | 대상 폴더 | 오프라인 문서와 참조 파일 |
 | `docs [topic] [--json]`                                                                                                                                                                  | 선택적 토픽(`agent`, `grammar`, `model`, `rig`, `surface`, `animation`, `vfx`, `sprite`, `sound`, `structure`, `world`, `hooks`, `sdk`)                         | 오프라인 문서 토픽 목록 또는 단일 원본 Markdown 출력                                                                                                                                                               |
@@ -23,6 +25,23 @@
 
 `ashfox library std show`와 `ashfox library std eject`에는 짧은 모듈 이름(`model/rig/biped`)이나
 `list`, `search`, `catalog` 결과에 표시된 import 경로(`std/model/rig/biped`)를 그대로 사용할 수 있습니다.
+
+## 개인용 설치와 이전 버전 복원
+
+도움말에 `install-direct`가 있는 신뢰할 수 있는 CLI가 필요합니다. 해당 CLI가 설치된 프로젝트에서
+`npx --no-install ashfox install-direct --version <tag>`를 실행하세요. `<tag>`에는 `v2.1.0`처럼 게시된 태그를 정확히 입력합니다.
+`~/.ashfox-direct`에 별도로 설치하며 npm 패키지, 프로젝트 파일, PATH는 변경하지 않습니다.
+`node ~/.ashfox-direct/ashfox.cjs --version`(PowerShell에서는 `node "$HOME/.ashfox-direct/ashfox.cjs" --version`)으로 버전을 확인하고 이 실행기로 다음 명령을 실행하세요.
+
+- `upgrade --check`는 설치 방식과 관계없이 GitHub 메타데이터만 읽고 현재 버전과 최신 안정 버전을 비교합니다.
+- `upgrade`는 더 새로운 안정 버전만 설치합니다. npm 설치는 [설치 안내](install.md)의 버전 고정 명령을 다시 실행하고 잠금 파일을 커밋하세요. 소스에서는 `npm run build:cli`로 다시 빌드하세요.
+- `upgrade --version <tag>`로 이전 버전이나 시험판을 선택할 수 있습니다. 직접 업데이트를 지원하는 호환 패키지만 사용할 수 있습니다.
+- 전환 후 `skills`로 클라이언트를 확인하세요. 관리 중인 스킬은 `skills install ashfox --client codex --scope project --replace`로 직접 갱신합니다. 로컬 편집 내용은 보호됩니다.
+
+지원되는 로컬 파일 시스템(Windows는 NTFS)의 개인 홈 폴더가 필요합니다.
+설치기는 HTTPS로 변경 불가능한 GitHub 릴리스를 확인하고 같은 릴리스의 SHA256SUMS로 압축 패키지를 검증합니다.
+이 검사는 독립적인 게시자 서명을 제공하지 않습니다. 오프라인 실행기는 활성 버전 하나만 읽으며 실행 중인 프로세스를 위해 이전 버전은 보존합니다.
+전환이 실패하면 포인터 파일을 잠근 프로그램을 닫고 다시 시도하세요.
 
 ## 첫 실행 명령
 

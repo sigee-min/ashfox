@@ -3,12 +3,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { sha256 } = require('../shared');
 const root = path.resolve(__dirname, '../..');
-const names = ['ashfox-cli.tgz', 'starter.zip'];
+const { names, manifest, checksums } = require('../../apps/cli/src/upgrade/contract.ts');
+const sums = (directory) =>
+  checksums((name) => sha256(fs.readFileSync(path.join(directory, name))));
 const verify = (directory) => {
-  const expected = names
-    .map((name) => `${sha256(fs.readFileSync(path.join(directory, name)))}  ${name}\n`)
-    .join('');
-  if (fs.readFileSync(path.join(directory, 'SHA256SUMS'), 'utf8') !== expected) {
+  if (!fs.readFileSync(path.join(directory, manifest)).equals(Buffer.from(sums(directory)))) {
     throw new Error('Release checksum mismatch');
   }
 };
@@ -18,10 +17,7 @@ if (require.main === module) {
   fs.mkdirSync(out, { recursive: true });
   for (const name of names)
     fs.copyFileSync(path.join(root, 'dist', 'docs-delivery', name), path.join(out, name));
-  fs.writeFileSync(
-    path.join(out, 'SHA256SUMS'),
-    names.map((name) => `${sha256(fs.readFileSync(path.join(out, name)))}  ${name}\n`).join(''),
-  );
+  fs.writeFileSync(path.join(out, manifest), sums(out));
   verify(out);
 }
 module.exports = { names, hash: sha256, verify };

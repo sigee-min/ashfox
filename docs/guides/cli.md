@@ -15,6 +15,8 @@ After [installation](install.md), use `ashfox` in the consuming project. All exa
 | `build <input> [--json] [--no-cache] [--strict] [--sdk three\|bevy] [--set <key=value>]`                                                                                                | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`                                                                                                     | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional runtime SDK + hook schemas                                                                                                      |
 | `dev <input> [--port 4173] [--no-open]`                                                                                                                                                  | `.ashfox` entry, `.ashfoxworkspace`, or `.ashfoxworkspace.mjs`                                                                                                  | Live watch server + Three.js viewer: pick any workspace entry (`?entry=package/entry`), play model clips, VFX and sound variants, SSE reload and click-to-inspect source refs; each save recompiles only changed entries, off the server thread |
 | `library <command> [args] [--json]`                                                                                                                                                      | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | Browse, search, inspect, or eject embedded standard-library modules (`std/*`) into `assets/module/`                                                                                                                                             |
+| `install-direct --version <tag>` | Exact release tag | New private installation |
+| `upgrade [--check \| --version <tag>]` | Optional comparison or exact release | Version comparison or atomic direct upgrade |
 | `skills [show ashfox \| install ashfox --client <id> --scope project\|user] [--json]` | Client and scope for installation, `--replace` for upgrades | Bundled skill and client list, Markdown or local installation |
 | `docs export --out <directory> [--json]` | Destination directory | Offline guides and linked files |
 | `docs [topic] [--json]`                                                                                                                                                                  | Optional topic (`agent`, `grammar`, `model`, `rig`, `surface`, `animation`, `vfx`, `sprite`, `sound`, `structure`, `world`, `hooks`, `sdk`)                     | List documentation topics or print offline single-source-of-truth Markdown                                                                                                                                                                      |
@@ -26,6 +28,25 @@ There is no `export`, `clean`, or automatic game-install command.
 
 `ashfox library std show` and `ashfox library std eject` accept either the short module name
 (`model/rig/biped`) or the import specifier (`std/model/rig/biped`) returned by `list`, `search`, and `catalog`.
+
+## Direct installation and rollback
+
+Start with a trusted Ashfox CLI that lists `install-direct` in help. In a project with that CLI,
+run `npx --no-install ashfox install-direct --version <tag>`, replacing `<tag>` with an exact
+published tag such as `v2.1.0`. This creates a separate installation under `~/.ashfox-direct`.
+It leaves npm packages, project files and PATH alone. Run `node ~/.ashfox-direct/ashfox.cjs --version`
+(PowerShell: `node "$HOME/.ashfox-direct/ashfox.cjs" --version`). Use that launcher for the commands below.
+
+- `upgrade --check` compares the installed version with the latest stable release on any installation. It reads only GitHub metadata.
+- `upgrade` installs only a newer stable version. For npm installations, rerun the pinned npm command in the [installation guide](install.md) and commit the lockfile. Rebuild source checkouts with `npm run build:cli`.
+- `upgrade --version <tag>` can roll back or select a prerelease. Only compatible packages with direct upgrade support work.
+- After activation, run `skills` to list clients. Update a managed copy explicitly with `skills install ashfox --client codex --scope project --replace`. Local edits are protected.
+
+The installer requires a private home on a supported local filesystem (NTFS on Windows).
+It checks the immutable GitHub release over HTTPS and verifies the compressed package against
+the same release's SHA256SUMS. This provides integrity without an independent publisher signature.
+The offline launcher reads one active version. Older versions remain available to running
+processes. Retry a failed switch after closing programs that lock the pointer.
 
 ## First-run commands
 

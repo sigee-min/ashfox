@@ -3,7 +3,18 @@
  * `usage` string, and the docs/guides/cli.md command table (checked by the docs test).
  */
 export type CliVerb =
-  'init' | 'doctor' | 'check' | 'render' | 'bake' | 'build' | 'dev' | 'library' | 'docs' | 'skills';
+  | 'init'
+  | 'doctor'
+  | 'check'
+  | 'render'
+  | 'bake'
+  | 'build'
+  | 'dev'
+  | 'library'
+  | 'docs'
+  | 'skills'
+  | 'upgrade'
+  | 'install-direct';
 
 interface VerbOption {
   readonly flag: string;
@@ -217,6 +228,25 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
     synopsis: 'library <command> [args] [--json]',
     summary: 'Browse, catalog, search, inspect, or eject built-in std library modules',
     options: deriveLibraryHelpOptions(),
+  },
+  upgrade: {
+    synopsis: 'upgrade [--check | --version <tag>]',
+    summary: 'Upgrade a direct installation to the latest stable release',
+    options: [
+      {
+        flag: '--check',
+        description: 'Compare versions without downloading assets or writing files',
+      },
+      {
+        flag: '--version <tag>',
+        description: 'Select an exact release, including rollback or prerelease',
+      },
+    ],
+  },
+  'install-direct': {
+    synopsis: 'install-direct --version <tag>',
+    summary: 'Create a private direct installation from an immutable release',
+    options: [{ flag: '--version <tag>', description: 'Select a published tag such as v2.1.0' }],
   },
   skills: {
     synopsis: 'skills [show ashfox | install ashfox --client <id> --scope project|user] [--json]',
