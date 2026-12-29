@@ -38,7 +38,7 @@ interface WeldPrimitiveInput {
   readonly indices: ArrayLike<number>;
 }
 
-type StreamKind = 'float' | 'unitByte' | 'bytePair' | 'uint' | 'noWeld';
+type StreamKind = 'float' | 'unitByte' | 'uint' | 'noWeld';
 
 interface ActiveStream {
   readonly key: OptionalStreamKey;
@@ -55,8 +55,8 @@ const FIXED_STREAMS: readonly (readonly [OptionalStreamKey, number, StreamKind, 
   ['waterCascade', 3, 'float', 'VEC3'],
   ['skyAccess', 1, 'unitByte', 'SCALAR'],
   ['skyExposure', 1, 'unitByte', 'SCALAR'],
-  ['faceEdge', 2, 'bytePair', 'VEC2'],
-  ['faceSt', 2, 'bytePair', 'VEC2'],
+  ['faceEdge', 2, 'float', 'VEC2'],
+  ['faceSt', 2, 'float', 'VEC2'],
   ['lightBake', 4, 'noWeld', 'VEC4'],
   ['tangents', 4, 'float', 'VEC4'],
   ['joints', 1, 'uint', 'SCALAR'],
@@ -91,7 +91,10 @@ const hashSlice = (h: number, values: ArrayLike<number>, base: number, stride: n
 
 const resolveActiveStreams = (
   input: WeldPrimitiveInput,
-): { readonly vertexCount: number; readonly streams: readonly ActiveStream[] } => {
+): {
+  readonly vertexCount: number;
+  readonly streams: readonly ActiveStream[];
+} => {
   if (input.positions.length % 3 !== 0 || input.normals.length !== input.positions.length) {
     throw new Error('WeldMeshInput positions and normals must be matching VEC3 arrays.');
   }
@@ -113,31 +116,20 @@ const resolveActiveStreams = (
     if (!stride) {
       throw new Error('WeldMeshInput colors must match VEC3 or VEC4 vertex count.');
     }
-    streams.push({ key: 'colors', values: input.colors, stride, kind: 'float' });
+    streams.push({
+      key: 'colors',
+      values: input.colors,
+      stride,
+      kind: 'float',
+    });
   }
   return { vertexCount: n, streams };
 };
 
-const hashStreamAt = (h: number, stream: ActiveStream, v: number): number => {
-  const { values, stride, kind } = stream;
-  if (kind === 'noWeld') return h;
-  if (kind === 'unitByte') return mixWord(h, quantizeUnitByte(values[v]!));
-  if (kind === 'bytePair') {
-    return mixWord(h, (values[v * 2]! & 0xff) | ((values[v * 2 + 1]! & 0xff) << 8));
-  }
-  if (kind === 'uint') return mixWord(h, values[v]! >>> 0);
-  return hashSlice(h, values, v * stride, stride);
-};
-
-const hashVertex = (
-  input: WeldPrimitiveInput,
-  streams: readonly ActiveStream[],
-  v: number,
-): number => {
-  let h = hashSlice(hashSlice(FNV1A_OFFSET, input.positions, v * 3, 3), input.normals, v * 3, 3);
-  for (const s of streams) h = hashStreamAt(h, s, v);
-  return finalizeHash(h);
-};
+// Only coincident vertices can weld. Compare attributes exactly on a bucket hit
+// instead of hashing every component of every optional stream.
+const hashVertex = (input: WeldPrimitiveInput, v: number): number =>
+  finalizeHash(hashSlice(FNV1A_OFFSET, input.positions, v * 3, 3));
 
 const sliceEq = (arr: ArrayLike<number>, baseA: number, baseB: number, stride: number): boolean => {
   for (let i = 0; i < stride; i += 1) {
@@ -193,7 +185,7 @@ const deduplicateVertices = (
   const next = new Int32Array(vertexCount);
   let canon: Uint32Array | null = null;
   for (let v = 0; v < vertexCount; v += 1) {
-    const slot = hashVertex(input, streams, v) & mask;
+    const slot = hashVertex(input, v) & mask;
     const match = findDuplicateVertex(input, streams, buckets, next, slot, v);
     if (match !== -1) {
       if (canon === null) {
@@ -295,7 +287,7 @@ const copyStrided = <T extends Float64Array | Uint32Array>(
   return dst;
 };
 
-/** Welds identical vertices by spatial + attribute hash and strips degenerate triangles. */
+/** Welds identical vertices by spatial hash and exact attribute comparison and strips degenerate triangles. */
 export const weldPrimitiveGeometry = (
   input: WeldPrimitiveInput,
   owners?: import('../contract').TriangleOwners,

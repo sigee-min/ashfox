@@ -108,17 +108,24 @@ export function voxelTerrain(
 
   const section = voxelSection(`tile ${tx},${tz}`);
   const state = terrainStates(section, context);
+  // Equal vertical profiles share a stack within this tile. Resolve cells in
+  // traversal order so the first occurrence still assigns each palette entry.
+  const stacks = new Map<string, CellState[]>();
 
   for (let z = 0; z < side; z++)
     for (let x = 0; x < side; x++) {
       const i = columnAt(view, x, z);
       for (const { low: floor, high: height } of view.solids[i]!) {
         const skin = skinAt(view, i, height);
+        const key = JSON.stringify([floor, height, skin]);
+        let stack = stacks.get(key);
+        if (!stack) stacks.set(key, (stack = []));
         section.column(
           tx * side + x,
           tz * side + z,
           Math.floor(floor / 2),
           Math.ceil(height / 2),
+          stack,
           (y) => {
             const low = Math.max(floor - 2 * y, 0),
               high = Math.min(height - 2 * y, 2);

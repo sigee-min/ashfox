@@ -13,7 +13,6 @@ import {
   WORLD_TERRAIN_ARRAYS_ENCODER_ID,
   WORLD_TERRAIN_ARRAY_PROFILE,
 } from '../../../library/sdk/spec/worldDelivery';
-import { ktx2Blocks, writeKtx2Layer } from '../bundle/delivery/terrainArrays';
 import { digest } from '../shared/digest';
 import type { RegionalCache } from './regionalCache';
 import {
@@ -38,46 +37,21 @@ export const createRegionalEncoder = (
   let assets: ReturnType<typeof resolveKtx2EncoderAssets> | undefined;
   let closed = false;
 
-  const encodeLevels = async (image: RegionalImage) =>
-    Promise.all(
-      layerMips(image, 0).map(({ width, height, data }) =>
-        withKtx2WorkerSlot(limit, async () => {
-          if (closed) throw new Error('The texture encoder is closed');
-          let worker = idle.pop();
-          if (!worker) {
-            assets ??= resolveKtx2EncoderAssets();
-            worker = createTerrainPoolWorker(assets, signal);
-            workers.push(worker);
-          }
-          try {
-            const template = await worker.send({
-              kind: 'encode',
-              width,
-              height,
-              mipGen: false,
-              srgb: image.slot === 'base',
-              normalRenorm: false,
-              uastcLevel: WORLD_TERRAIN_ARRAY_PROFILE.uastcLevel,
-              rdoScalar: WORLD_TERRAIN_ARRAY_PROFILE.rdoScalar,
-              layers: [data],
-            });
-            const raw = ktx2Blocks(template);
-            return {
-              template,
-              // A one-shot frame sizes Zstd's tables for this mip and has no worker history.
-              data: await worker.send({
-                kind: 'zstd',
-                raw,
-                zstdLevel: WORLD_TERRAIN_ARRAY_PROFILE.zstdLevel,
-              }),
-              uncompressedLen: raw.length,
-            };
-          } finally {
-            idle.push(worker);
-          }
-        }),
-      ),
-    );
+  const encodeLayer = (image: RegionalImage) =>
+    withKtx2WorkerSlot(limit, async () => {
+      if (closed) throw new Error('The texture encoder is closed');
+      let worker = idle.pop();
+      if (!worker) {
+        assets ??= resolveKtx2EncoderAssets();
+        worker = createTerrainPoolWorker(assets, signal);
+        workers.push(worker);
+      }
+      try {
+        return await worker.send({ srgb: image.slot === 'base', levels: layerMips(image, 0) });
+      } finally {
+        idle.push(worker);
+      }
+    });
 
   const pending = new Map<string, Promise<Uint8Array>>();
   const encode = async (image: RegionalImage) => {
@@ -98,10 +72,7 @@ export const createRegionalEncoder = (
     const built = cache.reuse(
       'layer',
       inputs,
-      async () => {
-        const levels = await encodeLevels(image);
-        return writeKtx2Layer(levels[0]!.template, levels);
-      },
+      () => encodeLayer(image),
       (bytes) => bytes.length,
     );
     pending.set(key, built);

@@ -162,13 +162,22 @@ export function voxelSection(place: string) {
     return grid.cells;
   }
   const index = (x: number, y: number, z: number) => (x & 15) + 16 * (z & 15) + 256 * (y & 15);
-  function column(x: number, z: number, y: number, end: number, stateAt: (y: number) => CellState) {
+  function column(
+    x: number,
+    z: number,
+    y: number,
+    end: number,
+    stack: CellState[],
+    stateAt: (y: number) => CellState,
+  ) {
     if (!Number.isSafeInteger(end) || end > 2147483648 || end <= y)
       throw new RangeError(`${place} invalid column bounds`);
+    const start = y;
     while (y < end) {
       const cells = cellsAt(x, y, z);
       const stop = Math.min(end, y + 16 - (y & 15));
-      for (let i = index(x, y, z); y < stop; y++, i += 256) cells[i] = stateAt(y);
+      for (let i = index(x, y, z); y < stop; y++, i += 256)
+        cells[i] = stack[y - start] ??= stateAt(y);
     }
   }
   function finish(

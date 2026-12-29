@@ -138,7 +138,17 @@ try {
       noCache: true,
     });
     await withOutputLocks(snapshot, async () => publishBundle(snapshot, built));
-    assert.equal(verifyCurrent(path.join(deliveryRoot, delivery)).bundleHash, built.bundleHash);
+    const output = path.join(deliveryRoot, delivery);
+    const before = fs.readdirSync(output).sort();
+    const collision = { ...built, artifacts: [built.artifacts[0]!, ...built.artifacts] };
+    await assert.rejects(
+      withOutputLocks(snapshot, () => publishBundle(snapshot, collision)),
+      {
+        code: 'EEXIST',
+      },
+    );
+    assert.deepEqual(fs.readdirSync(output).sort(), before);
+    assert.equal(verifyCurrent(output).bundleHash, built.bundleHash);
   } finally {
     fs.rmSync(deliveryRoot, { recursive: true, force: true });
   }
