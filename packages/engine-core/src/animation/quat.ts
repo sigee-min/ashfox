@@ -176,10 +176,7 @@ export const prepareQuatCurve = (
   for (const key of [...keys].sort((a, b) => a.time - b.time)) {
     const q = normalizeQuat(key.quat);
     const prev = aligned.at(-1);
-    aligned.push({
-      ...key,
-      quat: prev ? alignQuatHemisphere(prev.quat, q) : q,
-    });
+    aligned.push({ ...key, quat: prev ? alignQuatHemisphere(prev.quat, q) : q });
   }
   if (aligned.length === 1) {
     const first = aligned[0]!.quat;
@@ -193,10 +190,7 @@ export const prepareQuatCurve = (
         const b = aligned[i + 1]!;
         const dt = b.time - a.time;
         const delta = quatToRotVec(mulQuat(conjugateQuat(a.quat), b.quat));
-        return {
-          delta,
-          velocity: dt > EPS ? scale3(delta, 1 / dt) : ([0, 0, 0] as Vec3),
-        };
+        return { delta, velocity: dt > EPS ? scale3(delta, 1 / dt) : ([0, 0, 0] as Vec3) };
       })
     : [];
   let velocities: readonly Vec3[] = [];

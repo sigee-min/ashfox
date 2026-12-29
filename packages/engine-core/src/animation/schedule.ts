@@ -72,10 +72,7 @@ const addChannelJump = (state: ScheduleBuilder, channelKey: string, t: number): 
   state.jumpsByChannel.set(channelKey, set);
 };
 
-type AuthoredKey = {
-  readonly time: number;
-  readonly curve?: { readonly kind: string };
-};
+type AuthoredKey = { readonly time: number; readonly curve?: { readonly kind: string } };
 
 /** Schedules every key time and the jump into each key that follows a STEP key. */
 const collectStepKeyJumps = (

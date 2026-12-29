@@ -76,8 +76,5 @@ export const collectSceneSkinBounds = (
   const restWorld = poseBonesAt(Object.fromEntries(boneMap), new Map(), 0);
   const byBone = new Map<string, Vec3[]>();
   for (const node of geomNodes) appendNodeBounds(node, nodeMap, boneMap, restWorld, byBone);
-  return [...byBone.entries()].map(([boneId, localPoints]) => ({
-    boneId,
-    localPoints,
-  }));
+  return [...byBone.entries()].map(([boneId, localPoints]) => ({ boneId, localPoints }));
 };

@@ -274,17 +274,8 @@ export interface LoadWindow extends FootLockWindow {
   readonly slip: Vec3;
 }
 export type MotionSource =
-  | {
-      kind: 'flight';
-      keys: readonly import('../../../library/sdk/language/motion').TravelKey[];
-    }
-  | {
-      kind: 'patch';
-      width: number;
-      depth: number;
-      heading: number;
-      loads: readonly LoadWindow[];
-    }
+  | { kind: 'flight'; keys: readonly import('../../../library/sdk/language/motion').TravelKey[] }
+  | { kind: 'patch'; width: number; depth: number; heading: number; loads: readonly LoadWindow[] }
   | {
       kind: 'chain';
       joints: readonly string[];

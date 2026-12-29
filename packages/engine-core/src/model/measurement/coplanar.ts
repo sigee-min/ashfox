@@ -238,11 +238,7 @@ const treeOf = (boxes: Box[], leaves: Leaf[]): Tree => {
     // The outer diagnostic loop visits the private box list in root-axis order.
     if (!prior.length) boxes.sort((a, b) => compareCenter(a, b, axis));
     else partition(indices, start, end, mid, boxes, order);
-    return {
-      ...bounds,
-      left: build(start, mid, order),
-      right: build(mid, end, order),
-    };
+    return { ...bounds, left: build(start, mid, order), right: build(mid, end, order) };
   };
   return build(0, boxes.length, []);
 };

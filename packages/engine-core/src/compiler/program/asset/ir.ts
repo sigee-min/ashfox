@@ -88,10 +88,7 @@ export type AssetIssue = (
 export const abortResult = (
   diagnostics: readonly AssetDiagnostic[],
 ): Readonly<{ ok: false; diagnostics: readonly AssetDiagnostic[] }> =>
-  freeze({
-    ok: false as const,
-    diagnostics: freeze([...diagnostics].sort(compareDiagnostics)),
-  });
+  freeze({ ok: false as const, diagnostics: freeze([...diagnostics].sort(compareDiagnostics)) });
 
 export class AssetBudgetAbort extends Error {
   constructor() {
@@ -113,33 +110,19 @@ export type CompileAssetWorkspaceFailure = Readonly<{
   ok: false;
   diagnostics: readonly WorkspaceDiagnostic[];
 }>;
-export type RootLocation = Readonly<{
-  packageName: string;
-  path: string;
-  span: SourceSpan;
-}>;
+export type RootLocation = Readonly<{ packageName: string; path: string; span: SourceSpan }>;
 
 const sourceRef = (packageName: string, path: string, span: SourceSpan): SourceRef =>
-  freeze({
-    packageName,
-    path,
-    start: freeze({ ...span.start }),
-    end: freeze({ ...span.end }),
-  });
+  freeze({ packageName, path, start: freeze({ ...span.start }), end: freeze({ ...span.end }) });
 
 export const failWithDiagnostics = (
   diagnostics: readonly WorkspaceDiagnostic[],
 ): CompileAssetWorkspaceFailure =>
-  deepFreeze({
-    ok: false as const,
-    diagnostics: sortWorkspaceDiagnostics(diagnostics),
-  });
+  deepFreeze({ ok: false as const, diagnostics: sortWorkspaceDiagnostics(diagnostics) });
 
 export const mapWorkspaceDiagnostics = (
   diagnostics: readonly AssetDiagnostic[],
-  files: readonly Readonly<{
-    identity: Readonly<{ packageName: string; path: string }>;
-  }>[],
+  files: readonly Readonly<{ identity: Readonly<{ packageName: string; path: string }> }>[],
   fallbackPackage: string,
 ): readonly WorkspaceDiagnostic[] =>
   diagnostics.map((item) =>
@@ -417,12 +400,8 @@ export type AssetSymbolId = Readonly<{
   kind: AssetSymbolKind;
   key: string;
 }>;
-type TypedNum<T extends AssetValueType> = AssetNumberValue & {
-  readonly type: T;
-};
-type TypedVec<T extends AssetValueType> = AssetVectorValue & {
-  readonly type: T;
-};
+type TypedNum<T extends AssetValueType> = AssetNumberValue & { readonly type: T };
+type TypedVec<T extends AssetValueType> = AssetVectorValue & { readonly type: T };
 export type AssetIntegerValue = TypedNum<'integer'>;
 export type AssetTexelValue = TypedNum<'texel'>;
 export type TypedFrame = AssetExactFrame;
@@ -610,11 +589,7 @@ export type TypedGeometryStatement =
       chart: string;
       span: SourceSpan;
     }>
-  | Readonly<{
-      kind: 'typed-geometry-mirror';
-      targetId: string;
-      span: SourceSpan;
-    }>
+  | Readonly<{ kind: 'typed-geometry-mirror'; targetId: string; span: SourceSpan }>
   | Readonly<{
       kind: 'typed-geometry-option';
       name: 'axis' | 'slope';

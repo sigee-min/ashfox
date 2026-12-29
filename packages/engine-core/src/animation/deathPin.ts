@@ -78,9 +78,8 @@ const computeMinMeshY = (
 
 const sampleVec3Ch = (ch: TransformChannel | undefined, time: number, fallback: Vec3): Vec3 =>
   ch
-    ? ((sampleComposedNumericTransformChannel(ch, time, {
-        restValue: fallback,
-      }) as Vec3 | null) ?? fallback)
+    ? ((sampleComposedNumericTransformChannel(ch, time, { restValue: fallback }) as Vec3 | null) ??
+      fallback)
     : fallback;
 
 const frameLocalSampler =

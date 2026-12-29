@@ -278,10 +278,7 @@ const alignKneeTwist = (
   if (perpLen <= 1e-5) return { quat: swingQuat, poleUsed: poleHat };
   const kneeHat = scale3(perp, 1 / perpLen);
   const phi = Math.atan2(dot3(aimDir, cross3(kneeHat, poleHat)), dot3(kneeHat, poleHat));
-  return {
-    quat: mulQuat(quatFromAxisAngle(aimDir, phi), swingQuat),
-    poleUsed: poleHat,
-  };
+  return { quat: mulQuat(quatFromAxisAngle(aimDir, phi), swingQuat), poleUsed: poleHat };
 };
 
 const solveNonUniformUpperLimb = (
@@ -764,10 +761,7 @@ const refineNearExtensionMidpoints = (
       idx += 1;
       continue;
     }
-    const midFrame: IkSampledFrame = {
-      time: 0.5 * (fa.time + fb.time),
-      pose: midPose,
-    };
+    const midFrame: IkSampledFrame = { time: 0.5 * (fa.time + fb.time), pose: midPose };
     for (const [parentId, groupPlans] of groups) {
       const activeLocked: ActiveFrameTarget[] = [];
       for (const plan of groupPlans) {
@@ -803,16 +797,8 @@ const refineNearExtensionMidpoints = (
         idx + 1,
         0,
         keepLocked
-          ? {
-              target: lerpMidVec3(aT.target, bT.target),
-              weight: 1,
-              groupIndex: aT.groupIndex,
-            }
-          : {
-              target: lerpMidVec3(aT.target, bT.target),
-              weight: 0,
-              groupIndex: -1,
-            },
+          ? { target: lerpMidVec3(aT.target, bT.target), weight: 1, groupIndex: aT.groupIndex }
+          : { target: lerpMidVec3(aT.target, bT.target), weight: 0, groupIndex: -1 },
       );
     }
     inserted += 1;

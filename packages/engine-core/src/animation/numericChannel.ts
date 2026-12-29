@@ -165,11 +165,7 @@ const prepareTransformQuatKeys = (keys: TransformChannel['keys']): QuatSampler |
       if (!euler) return null;
       q = quatFromEulerXyzDeg(euler);
     }
-    out.push({
-      time: key.timeSeconds,
-      quat: q,
-      curve: toQuatCurve(key.interpolation),
-    });
+    out.push({ time: key.timeSeconds, quat: q, curve: toQuatCurve(key.interpolation) });
   }
   return prepareQuatCurve(out);
 };
