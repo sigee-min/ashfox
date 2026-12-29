@@ -46,6 +46,36 @@ const geometryBytes = (geometry: THREE.BufferGeometry): number => {
   return [...arrays].reduce((sum, array) => sum + array.byteLength, 0);
 };
 
+/** Voxels replace the ground and its closing walls. Only the deck remains a mesh. */
+const regionalDeck = (geometry: THREE.BufferGeometry, tile: RegionalTileRecord) => {
+  const end = tile.closing.east.first;
+  const vertices = new Map<number, number>();
+  const indices: number[] = [];
+  const index = geometry.index;
+  if (!index || end > index.count) throw new Error('Invalid regional deck range');
+  for (let i = end - tile.deckIndices; i < end; i++) {
+    const vertex = index.getX(i);
+    if (vertex >= geometry.attributes.position!.count)
+      throw new Error('Invalid regional deck vertex');
+    if (!vertices.has(vertex)) vertices.set(vertex, vertices.size);
+    indices.push(vertices.get(vertex)!);
+  }
+  const deck = new THREE.BufferGeometry().setIndex(indices);
+  for (const [name, source] of Object.entries(geometry.attributes)) {
+    const { array, itemSize, normalized } = source;
+    const compact = new THREE.BufferAttribute(
+      array.slice(0, vertices.size * itemSize),
+      itemSize,
+      normalized,
+    );
+    if ('data' in source) throw new Error('Expected packed regional deck attributes');
+    compact.gpuType = source.gpuType;
+    for (const [vertex, at] of vertices) compact.copyAt(at, source, vertex);
+    deck.setAttribute(name, compact);
+  }
+  return deck;
+};
+
 /** Refuses water that names a body the scene does not have. */
 const checkWaterBodies = (mesh: THREE.Mesh, bodies: number, tile: string): void => {
   const extras = (mesh.material as THREE.Material).userData;
@@ -174,7 +204,7 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
       if (!materials.has(material.name)) materials.set(material.name, material);
       part.material = materials.get(material.name)!;
       if (tile.voxels && material.userData.ashfoxArray === 'terrain')
-        part.geometry.setDrawRange(tile.closing.east.first - tile.deckIndices, tile.deckIndices);
+        part.geometry = regionalDeck(part.geometry, tile);
 
       bytes += geometryBytes(part.geometry);
       root.add(part);
