@@ -31,6 +31,7 @@ structure port_watchhall {
   outputs = [java_structure, glb];
   palette {
     base = mix(4b, solids.block_stone_bricks * 80%, solids.block_mossy_stone_bricks * 20%);
+    stone = solids.block_stone_bricks;
     wall = solids.block_calcite;
     accent = solids.block_terracotta;
     boards = solids.block_spruce_planks;
@@ -135,7 +136,7 @@ structure port_watchhall {
   roof {
     on = watch; style = hip; axis = x; pitch = steep; overhang = 1b;
     stair = roof_blue; trim = roof_blue; ridge = cap; gable = accent; under_eave = true;
-    chimney { room = hall; corner = center; offset = (-4b, 1b); width = 1b; rise = 1b; block = wall; cap = true; }
+    chimney { room = hall; corner = center; offset = (-4b, 1b); width = 1b; rise = 1b; block = stone; cap = true; }
   }
   // Upper lookout cupola with glowing watch lantern and copper roof cap.
   walls { from = (4b, 15b, 4b); to = (8b, 19b, 8b); block = accent; }

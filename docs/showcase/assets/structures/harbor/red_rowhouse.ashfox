@@ -22,6 +22,7 @@ structure red_rowhouse {
   outputs = [java_structure, glb];
   palette {
     base = solids.block_stone_bricks;
+    brick = solids.block_bricks;
     wall = solids.block_white_terracotta;
     boards = solids.block_spruce_planks;
     post = trees.block_dark_oak_log(axis = y);
@@ -105,7 +106,7 @@ structure red_rowhouse {
   roof {
     on = loft; style = gable; axis = z; pitch = steep; overhang = 1b;
     stair = roof_red; trim = roof_red; ridge = roof_red; gable = wall; under_eave = true;
-    chimney { room = home; corner = center; offset = (-3b, 1b); width = 1b; rise = 1b; block = wall; cap = true; }
+    chimney { room = home; corner = center; offset = (-3b, 1b); width = 1b; rise = 1b; block = brick; cap = true; }
   }
   box { from = (2b, 4b, 7b); to = (6b, 4b, 8b); block = boards; }
   box { from = (2b, 5b, 8b); to = (6b, 5b, 8b); block = rail; }

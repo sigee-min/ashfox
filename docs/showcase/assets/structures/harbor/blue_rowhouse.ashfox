@@ -111,7 +111,7 @@ structure blue_rowhouse {
   roof {
     on = loft; style = gable; axis = z; pitch = steep; overhang = 1b;
     stair = roof_blue; trim = roof_blue; ridge = ridge; gable = wall; under_eave = true;
-    chimney { room = loft; corner = center; offset = (3b, 2b); width = 1b; rise = 1b; block = wall; cap = true; }
+    chimney { room = loft; corner = center; offset = (3b, 2b); width = 1b; rise = 1b; block = base; cap = true; }
   }
   box { from = (2b, 4b, 7b); to = (6b, 4b, 8b); block = boards; }
   box { from = (2b, 5b, 8b); to = (6b, 5b, 8b); block = rail; }
