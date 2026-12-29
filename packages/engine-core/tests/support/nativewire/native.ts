@@ -160,6 +160,7 @@ export const checkBevyRealExport = (): void => {
     );
     assert.match(out, /^Ready for play with [1-9]\d* tiles$/m);
     assert.match(out, /Headless server completed cleanly/);
+    const spatial = path.join(sdkDir, 'spatial/Cargo.toml');
     const current = path.join(packDir, 'worlds/beacon_cove/current.json');
     const opened = spawnChecked(
       'cargo',

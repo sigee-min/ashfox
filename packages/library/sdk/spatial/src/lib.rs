@@ -132,7 +132,11 @@ impl RegionalSections {
             let section = bytes
                 .get(span.clone())
                 .ok_or_else(|| RegionalError::Invalid(name.into()))?;
-            verify_regional_bytes(section, &range.sha256, name)?;
+            verify_regional_bytes(
+                section,
+                &range.sha256,
+                &format!("{} {name}", tile.pack.path),
+            )?;
             ranges.insert(name.to_owned(), span);
         }
         Ok(Self { bytes, ranges })
