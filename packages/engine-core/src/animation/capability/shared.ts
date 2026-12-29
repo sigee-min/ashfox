@@ -1,10 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
-import type {
-  AnimationClip,
-  AnimationScalar,
-  AnimationTriggerTrack,
-  TransformChannel,
-} from '../../model';
+import type { AnimationClip } from '../../model';
 import type {
   AnimationExportAdaptation,
   AnimationExportAdaptationCode,
@@ -16,19 +11,6 @@ import type {
 
 export const sortedById = <T extends { readonly id: string }>(values: readonly T[]): readonly T[] =>
   [...values].sort((left, right) => compareText(left.id, right.id));
-
-export const isNumericAnimationScalar = (value: AnimationScalar): boolean =>
-  typeof value === 'number' && Number.isFinite(value);
-
-export const channelUsesMolang = (channel: TransformChannel): boolean =>
-  channel.keys.some((keyframe) =>
-    [
-      ...keyframe.value,
-      ...(keyframe.preValue ?? []),
-      ...(keyframe.postValue ?? []),
-      ...(keyframe.easing?.arguments ?? []),
-    ].some((value) => !isNumericAnimationScalar(value)),
-  );
 
 export const minecraftTimestampKey = (timeSeconds: number): string =>
   String(Number(timeSeconds.toFixed(4)));
@@ -68,7 +50,7 @@ export const exportAdaptation = (
   code: AnimationExportAdaptationCode,
   path: string,
   message: string,
-  ids: Pick<AnimationExportAdaptation, 'channelId' | 'triggerId' | 'keyframeId'> = {},
+  ids: Pick<AnimationExportAdaptation, 'channelId' | 'keyframeId'> = {},
 ): AnimationExportAdaptation => ({
   disposition,
   code,
@@ -78,7 +60,3 @@ export const exportAdaptation = (
   message,
   ...ids,
 });
-
-export const triggerIssueCode = (
-  trigger: AnimationTriggerTrack,
-): 'sound_trigger' | 'particle_trigger' | 'timeline_trigger' => `${trigger.type}_trigger`;

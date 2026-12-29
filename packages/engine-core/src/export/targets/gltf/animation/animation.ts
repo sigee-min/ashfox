@@ -1,6 +1,6 @@
 import type { CueBoundary } from '../../../../../../library/sdk/language/motion';
 import { compareText } from '@ashfox/internal-contracts';
-import type { AnimationClip, ProjectDocument, TransformChannel } from '../../../../model';
+import type { AnimationClip, ProjectDocument, TransformChannel, Vec3 } from '../../../../model';
 import type { ExportAdaptedDocument } from '../../../adapter';
 import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import type { Quat } from '../../../../animation/contract';
@@ -12,7 +12,6 @@ import {
 import {
   prepareComposedNumericTransformChannel,
   prepareComposedQuaternionChannel,
-  type NumericAnimationVec3,
 } from '../../../../animation/numericChannel';
 import { assertValidatedExportTargetDocument } from '../../../targetValidate';
 import { GltfBinaryWriter } from '../mesh/binary';
@@ -109,7 +108,7 @@ const optimizeGltfAnimationSamples = (
 
 interface SampledChannel {
   times: number[];
-  values: NumericAnimationVec3[];
+  values: Vec3[];
   interpolation: 'LINEAR' | 'STEP';
 }
 
@@ -122,9 +121,7 @@ interface GltfAnimationCompileOptions {
   unitScale: number;
 }
 
-const compileVec3Values = (
-  values: readonly NumericAnimationVec3[],
-): { values: number[]; componentCount: 3 } => ({
+const compileVec3Values = (values: readonly Vec3[]): { values: number[]; componentCount: 3 } => ({
   values: values.flatMap((value) => value),
   componentCount: 3,
 });
@@ -163,7 +160,7 @@ const buildKeyTimes = (channel: TransformChannel, clip: AnimationClip): number[]
 const bakeCanonicalFrames = (
   channel: TransformChannel,
   clip: AnimationClip,
-  sampleAt: (timeSeconds: number) => NumericAnimationVec3,
+  sampleAt: (timeSeconds: number) => Vec3,
 ): SampledChannel => {
   const times = buildDenseFrameTimes(channel, clip);
   return {
@@ -176,7 +173,7 @@ const bakeCanonicalFrames = (
 const restValueForChannel = (
   channel: TransformChannel,
   options: GltfAnimationCompileOptions,
-): NumericAnimationVec3 => {
+): Vec3 => {
   if (channel.property === 'position') {
     return options.restTranslationById.get(channel.targetNodeId) ?? [0, 0, 0];
   }
@@ -193,10 +190,10 @@ const mixedPreTimes = (channel: TransformChannel): ReadonlyMap<number, number> =
 const sampleMixedChannel = (
   channel: TransformChannel,
   clip: AnimationClip,
-  sampleAt: (timeSeconds: number) => NumericAnimationVec3,
+  sampleAt: (timeSeconds: number) => Vec3,
 ): SampledChannel => {
   const times: number[] = [];
-  const values: NumericAnimationVec3[] = [];
+  const values: Vec3[] = [];
   const keys = channel.keys;
   const preTimes = mixedPreTimes(channel);
   if (keys[0]!.timeSeconds > 0.000001) {
@@ -236,7 +233,7 @@ const sampleChannel = (
   if (!prepared) {
     throw new Error('glTF animation compilation requires numeric keyframe values.');
   }
-  const sampleAt = (timeSeconds: number): NumericAnimationVec3 => {
+  const sampleAt = (timeSeconds: number): Vec3 => {
     const sampled = prepared(timeSeconds);
     if (!sampled) {
       throw new Error('glTF animation compilation requires numeric keyframe values.');
@@ -304,7 +301,7 @@ const finalizeRotationSamples = (
 const compileBakedRotationSamples = (
   channel: TransformChannel,
   clip: AnimationClip,
-  restEuler: NumericAnimationVec3,
+  restEuler: Vec3,
 ): GltfAnimationSamples => {
   const mixed = isMixedStepLinearChannel(channel);
   const preTimes = mixed ? mixedPreTimes(channel) : new Map<number, number>();
@@ -376,7 +373,7 @@ const buildMixedNativeRotationTimes = (
 const compileNativeRotationSamples = (
   channel: TransformChannel,
   clip: AnimationClip,
-  restEuler: NumericAnimationVec3,
+  restEuler: Vec3,
 ): GltfAnimationSamples => {
   const mixed = isMixedStepLinearChannel(channel);
   const times = mixed

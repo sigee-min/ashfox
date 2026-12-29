@@ -1,14 +1,7 @@
 import type { AnimationClip, TransformChannel } from '../../model';
-import {
-  channelUsesMolang,
-  exportAdaptation,
-  exportIssue,
-  sortedById,
-  triggerIssueCode,
-} from './shared';
+import { exportAdaptation, exportIssue, sortedById } from './shared';
 import type {
   AnimationExportAdaptation,
-  AnimationExportAdaptationCode,
   AnimationExportIssue,
   AnimationExportTarget,
 } from './types';
@@ -101,125 +94,26 @@ export const analyzeGltfClip = (
   const issues: AnimationExportIssue[] = [];
   for (const channel of sortedById(Object.values(clip.channels))) {
     if (channel.keys.length === 0) continue;
-    const channelPath = `animations.${clip.id}.channels.${channel.id}`;
-    const ids = { channelId: channel.id };
-    if (channel.property === 'rotation' && channel.rotationSpace === 'entity') {
-      issues.push(
-        exportIssue(
-          targetId,
-          clip,
-          'entity_rotation',
-          `${channelPath}.rotationSpace`,
-          'glTF animation rotations must be node-local.',
-          ids,
-        ),
-      );
-    }
-    if (channelUsesMolang(channel)) {
-      issues.push(
-        exportIssue(
-          targetId,
-          clip,
-          'molang',
-          `${channelPath}.keys`,
-          'glTF animation values must be finite numbers; Molang is Minecraft-specific.',
-          ids,
-        ),
-      );
-    }
     const firstInterp = channel.keys[0]!.interpolation;
-    if (channel.keys.some((k) => k.interpolation !== firstInterp)) {
-      const mixed = isMixedStepLinearChannel(channel);
-      if (!mixed || !canApproximateMixedStepLinear(channel)) {
-        issues.push(
-          exportIssue(
-            targetId,
-            clip,
-            'mixed_interpolation',
-            `${channelPath}.keys`,
-            mixed
-              ? 'A mixed STEP/LINEAR channel cannot be approximated in glTF within the 0.1ms Float32 transition bound.'
-              : 'A glTF sampler requires one interpolation mode per channel.',
-            ids,
-          ),
-        );
-      }
-    }
-    for (const kf of channel.keys) {
-      const keyPath = `${channelPath}.keys.${kf.id}`;
-      const kfIds = { channelId: channel.id, keyframeId: kf.id };
-      if (kf.easing !== undefined) {
-        issues.push(
-          exportIssue(
-            targetId,
-            clip,
-            'easing',
-            `${keyPath}.easing`,
-            'Core glTF cannot preserve GeckoLib keyframe easing.',
-            kfIds,
-          ),
-        );
-      }
-      if (kf.preValue !== undefined || kf.postValue !== undefined) {
-        issues.push(
-          exportIssue(
-            targetId,
-            clip,
-            'split_value',
-            keyPath,
-            'Core glTF cannot preserve split pre/post keyframe values.',
-            kfIds,
-          ),
-        );
-      }
+    if (!channel.keys.some((k) => k.interpolation !== firstInterp)) continue;
+    const mixed = isMixedStepLinearChannel(channel);
+    if (!mixed || !canApproximateMixedStepLinear(channel)) {
+      issues.push(
+        exportIssue(
+          targetId,
+          clip,
+          'mixed_interpolation',
+          `animations.${clip.id}.channels.${channel.id}.keys`,
+          mixed
+            ? 'A mixed STEP/LINEAR channel cannot be approximated in glTF within the 0.1ms Float32 transition bound.'
+            : 'A glTF sampler requires one interpolation mode per channel.',
+          { channelId: channel.id },
+        ),
+      );
     }
   }
   return issues;
 };
-
-const CLIP_OMISSIONS: readonly (readonly [
-  AnimationExportAdaptationCode,
-  string,
-  (clip: AnimationClip) => boolean,
-  string,
-])[] = [
-  [
-    'channels_missing',
-    'channels',
-    (c) => Object.keys(c.channels).length === 0,
-    'The clip has no transform channels, so core glTF omits the empty animation while the ashfox project keeps it.',
-  ],
-  [
-    'start_delay',
-    'startDelay',
-    (c) => c.startDelay !== undefined,
-    'Core glTF has no playback start-delay contract; the export omits it while the ashfox project keeps it.',
-  ],
-  [
-    'loop_delay',
-    'loopDelay',
-    (c) => c.loopDelay !== undefined,
-    'Core glTF has no playback loop-delay contract; the export omits it while the ashfox project keeps it.',
-  ],
-  [
-    'animation_time_update',
-    'animationTimeUpdate',
-    (c) => c.animationTimeUpdate !== undefined,
-    'Core glTF has no custom playback-time expression; the export omits it while the ashfox project keeps it.',
-  ],
-  [
-    'blend_weight',
-    'blendWeight',
-    (c) => c.blendWeight !== undefined && c.blendWeight !== 1,
-    'Core glTF has no clip blend-weight contract; the export omits it while the ashfox project keeps it.',
-  ],
-  [
-    'override_previous_animation',
-    'overridePreviousAnimation',
-    (c) => c.overridePreviousAnimation === true,
-    'Core glTF has no animation override contract; the export omits it while the ashfox project keeps it.',
-  ],
-];
 
 export const analyzeGltfClipAdaptations = (
   clip: AnimationClip,
@@ -227,25 +121,19 @@ export const analyzeGltfClipAdaptations = (
 ): readonly AnimationExportAdaptation[] => {
   const clipPath = `animations.${clip.id}`;
   const out: AnimationExportAdaptation[] = [];
-  for (const [code, field, applies, message] of CLIP_OMISSIONS) {
-    if (applies(clip))
-      out.push(exportAdaptation(targetId, clip, 'omitted', code, `${clipPath}.${field}`, message));
-  }
-  for (const trigger of sortedById(Object.values(clip.triggers))) {
-    if (trigger.keys.length === 0) continue;
+  const channels = sortedById(Object.values(clip.channels));
+  if (channels.length === 0) {
     out.push(
       exportAdaptation(
         targetId,
         clip,
         'omitted',
-        triggerIssueCode(trigger),
-        `${clipPath}.triggers.${trigger.id}`,
-        `Core glTF has no ${trigger.type} trigger contract; the export omits this track while the ashfox project keeps it.`,
-        { triggerId: trigger.id },
+        'channels_missing',
+        `${clipPath}.channels`,
+        'The clip has no transform channels, so core glTF omits the empty animation while the ashfox project keeps it.',
       ),
     );
   }
-  const channels = sortedById(Object.values(clip.channels));
   for (const ch of channels) {
     if (ch.keys.length === 0) {
       out.push(

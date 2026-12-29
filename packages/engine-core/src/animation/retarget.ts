@@ -25,11 +25,7 @@ const scalePelvisPosKey = (
   const [vx, vy, vz] = k.value;
   return {
     ...k,
-    value: [
-      typeof vx === 'number' ? round6(vx * strideScale) : vx,
-      typeof vy === 'number' ? round6(vy * pelvisScale) : vy,
-      typeof vz === 'number' ? round6(vz * strideScale) : vz,
-    ] as const,
+    value: [round6(vx * strideScale), round6(vy * pelvisScale), round6(vz * strideScale)] as const,
   };
 };
 
@@ -39,9 +35,7 @@ const retargetArmRotKey = (
   adductDeg: number,
 ): TransformKeyframe => {
   const [rx, ry, rz] = k.value;
-  if (typeof rx !== 'number' || typeof ry !== 'number' || typeof rz !== 'number' || rx <= 25) {
-    return k;
-  }
+  if (rx <= 25) return k;
   // Adduct forward-raised arms across wide-chested proportions (e.g. Dwarf, Brute).
   const nextRy = round6(ry - inwardZSign * adductDeg * 0.45);
   const nextRz = round6(rz + inwardZSign * adductDeg);
@@ -85,7 +79,10 @@ export const bindRetarget = (
       const height = heights.get(ch.targetNodeId);
       const angle = arms.get(ch.targetNodeId);
       if (!locked && height && ch.property === 'position' && (height !== 1 || stride !== 1))
-        channels[id] = { ...ch, keys: ch.keys.map((k) => scalePelvisPosKey(k, stride, height)) };
+        channels[id] = {
+          ...ch,
+          keys: ch.keys.map((k) => scalePelvisPosKey(k, stride, height)),
+        };
       else if (angle && ch.property === 'rotation')
         channels[id] = {
           ...ch,

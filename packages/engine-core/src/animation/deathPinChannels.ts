@@ -126,7 +126,6 @@ const buildSprawlRotationChannel = (
     id: channelId,
     targetNodeId: bone.id,
     property: 'rotation',
-    rotationSpace: 'bone',
     keys: freeze(keys),
   });
 };

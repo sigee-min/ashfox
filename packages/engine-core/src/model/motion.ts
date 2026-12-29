@@ -1,35 +1,19 @@
 import type { MotionPurpose, CueBoundary } from '../../../library/sdk/language/motion';
 export type { MotionPurpose } from '../../../library/sdk/language/motion';
 
-import type { ChannelId, ClipId, EntityId, KeyframeId } from './identity';
+import type { ChannelId, ClipId, EntityId, KeyframeId, Vec3 } from './identity';
 
 export const TRANSFORM_CHANNELS = ['position', 'rotation', 'scale'] as const;
 export type TransformChannelProperty = (typeof TRANSFORM_CHANNELS)[number];
 type KeyframeInterpolation = 'linear' | 'step' | 'catmullrom';
 export type AnimationLoopMode = 'once' | 'loop' | 'hold_on_last_frame';
 
-interface MolangExpression {
-  kind: 'molang';
-  source: string;
-}
-
-export type AnimationScalar = number | MolangExpression;
-export type AnimationVec3 = readonly [AnimationScalar, AnimationScalar, AnimationScalar];
-
-export interface KeyframeEasing {
-  type: string;
-  arguments?: readonly AnimationScalar[];
-}
-
 export interface TransformKeyframe {
   id: KeyframeId;
   timeSeconds: number;
-  value: AnimationVec3;
+  value: Vec3;
   quaternion?: readonly [number, number, number, number];
-  preValue?: AnimationVec3;
-  postValue?: AnimationVec3;
   interpolation: KeyframeInterpolation;
-  easing?: KeyframeEasing;
 }
 
 export interface MotionCue extends Omit<CueBoundary, 'phase' | 'edge'> {
@@ -57,44 +41,8 @@ export interface TransformChannel {
   id: ChannelId;
   targetNodeId: EntityId;
   property: TransformChannelProperty;
-  rotationSpace?: 'bone' | 'entity';
   keys: readonly TransformKeyframe[];
 }
-
-interface AnimationTriggerKeyframe<TValue> {
-  id: KeyframeId;
-  timeSeconds: number;
-  value: TValue;
-}
-
-export interface AnimationEffect {
-  effect: string;
-  locatorId?: EntityId;
-  preEffectScript?: MolangExpression;
-  bindToActor?: boolean;
-}
-
-export type AnimationEffectValue = AnimationEffect | readonly AnimationEffect[];
-
-interface SoundTriggerTrack {
-  id: ChannelId;
-  type: 'sound';
-  keys: readonly AnimationTriggerKeyframe<AnimationEffectValue>[];
-}
-
-interface ParticleTriggerTrack {
-  id: ChannelId;
-  type: 'particle';
-  keys: readonly AnimationTriggerKeyframe<AnimationEffectValue>[];
-}
-
-interface TimelineTriggerTrack {
-  id: ChannelId;
-  type: 'timeline';
-  keys: readonly AnimationTriggerKeyframe<string | readonly string[]>[];
-}
-
-export type AnimationTriggerTrack = SoundTriggerTrack | ParticleTriggerTrack | TimelineTriggerTrack;
 
 export interface AnimationClip {
   readonly travel?: import('../../../library/sdk/language/motion').TravelCurve;
@@ -105,13 +53,7 @@ export interface AnimationClip {
   durationSeconds: number;
   fps: number;
   loop: AnimationLoopMode;
-  startDelay?: MolangExpression;
-  loopDelay?: MolangExpression;
-  animationTimeUpdate?: MolangExpression;
-  blendWeight?: AnimationScalar;
-  overridePreviousAnimation?: boolean;
   channels: Readonly<Record<ChannelId, TransformChannel>>;
-  triggers: Readonly<Record<ChannelId, AnimationTriggerTrack>>;
   cues?: readonly MotionCue[];
 }
 

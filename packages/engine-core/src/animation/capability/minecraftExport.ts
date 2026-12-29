@@ -1,63 +1,27 @@
-import type { AnimationClip, AnimationTriggerTrack, TransformChannel } from '../../model';
-import { rotationValueKinds, targetRotationChannel } from '../minecraftRotation';
-import { minecraftCueTracks } from './minecraftCues';
+import type { AnimationClip, TransformChannel } from '../../model';
+import { targetRotationChannel } from '../minecraftRotation';
+import { minecraftCueTracks, type MinecraftCueTrack } from './minecraftCues';
 import { exportIssue, sortedById, timestampCollisionIndexes } from './shared';
 import type { AnimationExportIssue } from './types';
 
 type MinecraftTarget = 'minecraft.bedrock' | 'minecraft.java.geckolib5';
 
-interface TriggerKeyRef {
-  readonly trigger: AnimationTriggerTrack;
+interface CueKeyRef {
+  readonly trigger: MinecraftCueTrack;
   readonly keyIndex: number;
 }
 
-const bedrockEasingIssues = (
-  clip: AnimationClip,
-  targetId: MinecraftTarget,
-  channel: TransformChannel,
-  channelPath: string,
-): readonly AnimationExportIssue[] => {
-  if (targetId !== 'minecraft.bedrock') return [];
-  return channel.keys
-    .filter((keyframe) => keyframe.easing !== undefined)
-    .map((keyframe) =>
-      exportIssue(
-        targetId,
-        clip,
-        'easing',
-        `${channelPath}.keys.${keyframe.id}`,
-        'Bedrock animation 1.8.0 encodes linear, step and Catmull-Rom keys, not GeckoLib easing.',
-        { channelId: channel.id, keyframeId: keyframe.id },
-      ),
-    );
-};
-
 /**
- * Minecraft rotation keys have one numeric authority (minecraftRotation).  A
- * channel mixing numeric and Molang triples has no single Euler vocabulary,
- * and a linear segment the target blend cannot follow is not exported inexactly.
+ * Minecraft rotation keys have one numeric authority (minecraftRotation).
+ * A linear segment the target blend cannot follow is not exported inexactly.
  */
 const rotationIssues = (
   clip: AnimationClip,
   targetId: MinecraftTarget,
   channel: TransformChannel,
   channelPath: string,
-): readonly AnimationExportIssue[] => {
-  if (channel.property !== 'rotation') return [];
-  const kinds = rotationValueKinds(channel);
-  if (kinds.numeric && kinds.symbolic) {
-    return [
-      exportIssue(
-        targetId,
-        clip,
-        'mixed_rotation_value',
-        channelPath,
-        'Minecraft rotation channels must be all numeric or all Molang; split the channel.',
-        { channelId: channel.id },
-      ),
-    ];
-  }
-  return (targetRotationChannel(channel)?.impreciseKeyIds ?? []).map((keyframeId) =>
+): readonly AnimationExportIssue[] =>
+  (targetRotationChannel(channel)?.impreciseKeyIds ?? []).map((keyframeId) =>
     exportIssue(
       targetId,
       clip,
@@ -67,7 +31,6 @@ const rotationIssues = (
       { channelId: channel.id, keyframeId },
     ),
   );
-};
 
 const channelCollisionIssues = (
   clip: AnimationClip,
@@ -76,7 +39,7 @@ const channelCollisionIssues = (
   channelPath: string,
 ): readonly AnimationExportIssue[] =>
   timestampCollisionIndexes(channel.keys.map((keyframe) => keyframe.timeSeconds)).map((index) => {
-    const keyframe = channel.keys[index];
+    const keyframe = channel.keys[index]!;
     return exportIssue(
       targetId,
       clip,
@@ -90,7 +53,7 @@ const channelCollisionIssues = (
 const geckolibMultiValueIssues = (
   clip: AnimationClip,
   targetId: MinecraftTarget,
-  trigger: AnimationTriggerTrack,
+  trigger: MinecraftCueTrack,
   clipPath: string,
 ): readonly AnimationExportIssue[] => {
   if (targetId !== 'minecraft.java.geckolib5') return [];
@@ -108,17 +71,17 @@ const geckolibMultiValueIssues = (
     );
 };
 
-const triggerCollisionIssues = (
+const cueCollisionIssues = (
   clip: AnimationClip,
   targetId: MinecraftTarget,
-  entries: readonly TriggerKeyRef[],
+  entries: readonly CueKeyRef[],
   clipPath: string,
 ): readonly AnimationExportIssue[] =>
   timestampCollisionIndexes(
-    entries.map(({ trigger, keyIndex }) => trigger.keys[keyIndex].timeSeconds),
+    entries.map(({ trigger, keyIndex }) => trigger.keys[keyIndex]!.timeSeconds),
   ).map((index) => {
-    const { trigger, keyIndex } = entries[index];
-    const keyframe = trigger.keys[keyIndex];
+    const { trigger, keyIndex } = entries[index]!;
+    const keyframe = trigger.keys[keyIndex]!;
     return exportIssue(
       targetId,
       clip,
@@ -129,22 +92,21 @@ const triggerCollisionIssues = (
     );
   });
 
-const triggerIssues = (
+const cueIssues = (
   clip: AnimationClip,
   targetId: MinecraftTarget,
   clipPath: string,
 ): readonly AnimationExportIssue[] => {
   const issues: AnimationExportIssue[] = [];
-  const triggerTimesByType = new Map<AnimationTriggerTrack['type'], TriggerKeyRef[]>();
-  const tracks = [...sortedById(Object.values(clip.triggers)), ...minecraftCueTracks(clip)];
-  for (const trigger of tracks) {
-    const entries = triggerTimesByType.get(trigger.type) ?? [];
+  const cueTimesByType = new Map<MinecraftCueTrack['type'], CueKeyRef[]>();
+  for (const trigger of minecraftCueTracks(clip)) {
+    const entries = cueTimesByType.get(trigger.type) ?? [];
     entries.push(...trigger.keys.map((_, keyIndex) => ({ trigger, keyIndex })));
-    triggerTimesByType.set(trigger.type, entries);
+    cueTimesByType.set(trigger.type, entries);
     issues.push(...geckolibMultiValueIssues(clip, targetId, trigger, clipPath));
   }
-  for (const entries of triggerTimesByType.values()) {
-    issues.push(...triggerCollisionIssues(clip, targetId, entries, clipPath));
+  for (const entries of cueTimesByType.values()) {
+    issues.push(...cueCollisionIssues(clip, targetId, entries, clipPath));
   }
   return issues;
 };
@@ -157,10 +119,9 @@ export const analyzeMinecraftClip = (
   const channelIssues = sortedById(Object.values(clip.channels)).flatMap((channel) => {
     const channelPath = `${clipPath}.channels.${channel.id}`;
     return [
-      ...bedrockEasingIssues(clip, targetId, channel, channelPath),
       ...channelCollisionIssues(clip, targetId, channel, channelPath),
       ...rotationIssues(clip, targetId, channel, channelPath),
     ];
   });
-  return [...channelIssues, ...triggerIssues(clip, targetId, clipPath)];
+  return [...channelIssues, ...cueIssues(clip, targetId, clipPath)];
 };

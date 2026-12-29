@@ -1,8 +1,24 @@
-import type { AnimationClip, AnimationEffect, AnimationTriggerTrack, MotionCue } from '../../model';
+import type { AnimationClip, MotionCue } from '../../model';
 import { exportAdaptation, minecraftTimestampKey } from './shared';
 import type { AnimationExportAdaptation } from './types';
 
 type MinecraftTarget = 'minecraft.bedrock' | 'minecraft.java.geckolib5';
+
+interface MinecraftCueEffect {
+  readonly effect: string;
+}
+
+export interface MinecraftCueKey {
+  readonly id: string;
+  readonly timeSeconds: number;
+  readonly value: MinecraftCueEffect | readonly MinecraftCueEffect[];
+}
+
+export interface MinecraftCueTrack {
+  readonly id: string;
+  readonly type: 'sound' | 'particle';
+  readonly keys: readonly MinecraftCueKey[];
+}
 
 /** Trigger track ids reserved for authored motion cues lowered into Minecraft effects. */
 const MINECRAFT_CUE_TRACK_IDS = {
@@ -14,8 +30,8 @@ const cueTrack = (
   type: 'sound' | 'particle',
   id: string,
   cues: readonly (readonly [number, MotionCue])[],
-): AnimationTriggerTrack | null => {
-  const byStamp = new Map<string, { time: number; index: number; effects: AnimationEffect[] }>();
+): MinecraftCueTrack | null => {
+  const byStamp = new Map<string, { time: number; index: number; effects: MinecraftCueEffect[] }>();
   for (const [index, cue] of cues) {
     const stamp = minecraftTimestampKey(cue.time);
     const slot = byStamp.get(stamp) ?? { time: cue.time, index, effects: [] };
@@ -30,14 +46,14 @@ const cueTrack = (
       timeSeconds: slot.time,
       value: slot.effects.length === 1 ? slot.effects[0]! : slot.effects,
     }));
-  return { id, type, keys } as AnimationTriggerTrack;
+  return { id, type, keys };
 };
 
 /**
  * Lower a clip's `sound` / `vfx` cues into Minecraft `sound_effects` / `particle_effects`
  * tracks (one key per timestamp). `event` cues have no Minecraft form; see the adaptations.
  */
-export const minecraftCueTracks = (clip: AnimationClip): readonly AnimationTriggerTrack[] => {
+export const minecraftCueTracks = (clip: AnimationClip): readonly MinecraftCueTrack[] => {
   const indexed = (clip.cues ?? []).map((cue, index) => [index, cue] as const);
   return [
     cueTrack(
@@ -50,7 +66,7 @@ export const minecraftCueTracks = (clip: AnimationClip): readonly AnimationTrigg
       MINECRAFT_CUE_TRACK_IDS.vfx,
       indexed.filter(([, cue]) => cue.kind === 'vfx'),
     ),
-  ].filter((track): track is AnimationTriggerTrack => track !== null);
+  ].filter((track): track is MinecraftCueTrack => track !== null);
 };
 
 /** Report every cue detail the Minecraft lowering cannot carry. */

@@ -51,13 +51,7 @@ export {
 export {
   collectAnimatedNodeIds,
   type AnimationClip,
-  type AnimationEffect,
-  type AnimationEffectValue,
   type AnimationLoopMode,
-  type AnimationScalar,
-  type AnimationTriggerTrack,
-  type AnimationVec3,
-  type KeyframeEasing,
   type MotionCue,
   type TransformChannel,
   type TransformKeyframe,

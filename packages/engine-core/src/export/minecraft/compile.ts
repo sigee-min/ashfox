@@ -6,14 +6,14 @@ import type { ExportAdaptedDocument } from '../adapter';
 import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
 import { compileMinecraftAnimationChannel } from './channel';
 import { minecraftActorAnimationNames } from './names';
-import { compileMinecraftAnimationTriggers } from './triggers';
 import type {
   MinecraftActorAnimation,
   MinecraftActorAnimationFile,
   MinecraftAnimationCompileOptions,
+  MinecraftAnimationEffect,
   MinecraftBoneAnimation,
 } from './types';
-import { serializeAnimationScalar } from './values';
+import { formatAnimationTimestamp } from './values';
 
 const animatedBone = (
   document: ExportAdaptedDocument,
@@ -45,11 +45,7 @@ const compileClipBones = (
   for (const channel of channels) {
     const target = animatedBone(document, channel.targetNodeId, visibleNodeIds);
     const bone = bones[target.name] ?? {};
-    const compiled = compileMinecraftAnimationChannel(channel, options);
-    if (channel.property === 'rotation' && channel.rotationSpace === 'entity') {
-      bone.relative_to = options.dialect === 'bedrock' ? { rotation: 'entity' } : 'entity';
-    }
-    bone[channel.property] = compiled;
+    bone[channel.property] = compileMinecraftAnimationChannel(channel, options);
     bones[target.name] = bone;
   }
   return bones;
@@ -61,21 +57,28 @@ const clipLoop = (clip: AnimationClip): Pick<MinecraftActorAnimation, 'loop'> =>
   return {};
 };
 
-const clipPlayback = (clip: AnimationClip) => ({
-  ...(clip.startDelay ? { start_delay: clip.startDelay.source } : {}),
-  ...(clip.loopDelay ? { loop_delay: clip.loopDelay.source } : {}),
-  ...(clip.animationTimeUpdate ? { anim_time_update: clip.animationTimeUpdate.source } : {}),
-  ...(clip.blendWeight !== undefined
-    ? {
-        blend_weight: serializeAnimationScalar(clip.blendWeight, false),
-      }
-    : {}),
-  ...(clip.overridePreviousAnimation !== undefined
-    ? {
-        override_previous_animation: clip.overridePreviousAnimation,
-      }
-    : {}),
-});
+type CompiledEffects = Record<string, MinecraftAnimationEffect | MinecraftAnimationEffect[]>;
+
+const compileClipCues = (
+  clip: AnimationClip,
+): Pick<MinecraftActorAnimation, 'sound_effects' | 'particle_effects'> => {
+  const soundEffects: CompiledEffects = {};
+  const particleEffects: CompiledEffects = {};
+  for (const track of minecraftCueTracks(clip)) {
+    const effects = track.type === 'sound' ? soundEffects : particleEffects;
+    for (const keyframe of track.keys) {
+      const timestamp = formatAnimationTimestamp(keyframe.timeSeconds);
+      effects[timestamp] =
+        'effect' in keyframe.value
+          ? { effect: keyframe.value.effect }
+          : keyframe.value.map(({ effect }) => ({ effect }));
+    }
+  }
+  return {
+    ...(Object.keys(soundEffects).length > 0 ? { sound_effects: soundEffects } : {}),
+    ...(Object.keys(particleEffects).length > 0 ? { particle_effects: particleEffects } : {}),
+  };
+};
 
 const compileClip = (
   document: ExportAdaptedDocument,
@@ -87,17 +90,8 @@ const compileClip = (
   return {
     ...clipLoop(clip),
     animation_length: clip.durationSeconds,
-    ...clipPlayback(clip),
     ...(Object.keys(bones).length > 0 ? { bones } : {}),
-    ...compileMinecraftAnimationTriggers(
-      document,
-      [
-        ...Object.values(clip.triggers).sort((left, right) => compareText(left.id, right.id)),
-        ...minecraftCueTracks(clip),
-      ],
-      options,
-      visibleNodeIds,
-    ),
+    ...compileClipCues(clip),
   };
 };
 

@@ -6,8 +6,7 @@ type ProductionReadinessCode =
   | 'production.idle_missing'
   | 'production.idle_channels_missing'
   | 'production.idle_loop_invalid'
-  | 'production.animation_loop_invalid'
-  | 'production.animation_preview_unfaithful';
+  | 'production.animation_loop_invalid';
 
 export interface ProductionReadinessFinding {
   readonly code: ProductionReadinessCode;
@@ -31,7 +30,6 @@ interface ProductionReadinessCounts {
   readonly idleClips: number;
   readonly idleChannels: number;
   readonly animationClips: number;
-  readonly previewableAnimationClips: number;
 }
 
 export interface ProductionReadinessReport {
