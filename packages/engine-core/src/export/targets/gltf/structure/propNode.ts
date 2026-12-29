@@ -2,8 +2,8 @@ import type { StructureProduct } from '../../../../compiler/structure/contract';
 import type { CompiledModel } from '../../../../model/compiled';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfNode } from '../contract';
-import { canonicalQuaternionFromEuler } from '../../../../model/transform';
-import { IDENTITY_QUAT, rotateVec3ByQuat } from '../../../../animation/quat';
+import { canonicalQuaternionFromEuler, rotateVec3ByQuat } from '../../../../model/transform';
+import { IDENTITY_QUAT } from '../../../../animation/quat';
 import type { PositionBounds } from '../mesh/binary';
 
 type PropInstance = StructureProduct['bakedMesh']['instances'][number];

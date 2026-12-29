@@ -1,11 +1,11 @@
 import { compareText, round2 } from '@ashfox/internal-contracts';
-import { rotateVec3ByQuat } from '../../animation/quat';
 import { worldPointOf, type WorldPose } from '../../animation/worldPose';
 import { closestPointOnObb, nearestObb, obbPointMargin } from '../../math/obb';
 import { add3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
+import { rotateVec3ByQuat } from '../../model/transform';
 import {
   makeAuditGate,
   makeIssueGate,

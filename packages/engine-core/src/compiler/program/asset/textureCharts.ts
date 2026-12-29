@@ -131,7 +131,6 @@ interface ChartPlanEnv {
   readonly context: TextureExpressionContext;
   readonly palette: ReadonlyMap<string, PaletteRole>;
   readonly defaultPbr: ChartPbrSettings;
-  readonly defaultSurfaceRole?: string;
 }
 
 export const identOption = (
@@ -270,7 +269,6 @@ const readChartOriginAndFill = (
     paintKey: paintKeyRaw?.replaceAll('__', ':'),
     fillRole: selected.name,
     pbr,
-    surfaceRole,
   };
 };
 
@@ -296,7 +294,6 @@ const prepareChart = (
   }
   if (coverage === null && contractChart.coverage === 'binary') return null;
   if (placement.origin !== null) originSpans.set(chart, placement.originSpan);
-  const surfaceRole = placement.surfaceRole ?? env.defaultSurfaceRole;
   return {
     chart,
     abiWidth: resolved.width,
@@ -308,7 +305,6 @@ const prepareChart = (
     regions: resolved.regions,
     coverage,
     pbr: placement.pbr,
-    ...(surfaceRole !== undefined ? { surfaceRole } : {}),
   };
 };
 

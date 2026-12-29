@@ -53,7 +53,7 @@ export const rigSocketProps = ({ contract, role, assist, links }: RigSocketAutho
   ...(role && { role }),
 });
 
-export interface GripFrameTelemetry {
+interface GripFrameTelemetry {
   readonly origin: readonly [number, number, number];
   readonly normal: readonly [number, number, number];
 }

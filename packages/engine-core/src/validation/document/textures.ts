@@ -226,20 +226,6 @@ const validateTextureMetadata = (value: unknown, mp: string, ctx: ContractContex
       reject(ctx, childPath(mp, key), `${childPath(mp, key)} must be a finite JSON scalar.`);
 };
 
-const validateTextureSurfaceRoles = (value: unknown, rp: string, ctx: ContractContext): void => {
-  expectArray(value, rp, ctx)?.forEach((item, i) => {
-    const ep = `${rp}[${i}]`;
-    const entry = closedRecord(item, ep, ['rect', 'role'], [], ctx);
-    if (!entry) return;
-    const rect = expectArray(entry.rect, `${ep}.rect`, ctx);
-    if (rect) {
-      if (rect.length !== 4) reject(ctx, `${ep}.rect`, `${ep}.rect must contain 4 numbers.`);
-      else rect.forEach((v, j) => expectFiniteNumber(v, `${ep}.rect[${j}]`, ctx));
-    }
-    expectString(entry.role, `${ep}.role`, ctx);
-  });
-};
-
 const validateTexture = (value: unknown, path: string, context: ContractContext): void => {
   const record = closedRecord(
     value,
@@ -256,15 +242,7 @@ const validateTexture = (value: unknown, path: string, context: ContractContext)
       'renderMode',
       'renderSides',
     ],
-    [
-      'pbr',
-      'raster',
-      'metadata',
-      'emissionOnly',
-      'materialEffects',
-      'surfaceRoles',
-      'defaultSurfaceRole',
-    ],
+    ['pbr', 'raster', 'metadata', 'emissionOnly', 'materialEffects'],
     context,
   );
   if (!record) return;
@@ -295,10 +273,6 @@ const validateTexture = (value: unknown, path: string, context: ContractContext)
     validateTextureRaster(record.raster, `${path}.raster`, context, record.width, record.height);
   if (hasOwn(record, 'metadata'))
     validateTextureMetadata(record.metadata, `${path}.metadata`, context);
-  if (hasOwn(record, 'surfaceRoles'))
-    validateTextureSurfaceRoles(record.surfaceRoles, `${path}.surfaceRoles`, context);
-  if (hasOwn(record, 'defaultSurfaceRole'))
-    expectString(record.defaultSurfaceRole, `${path}.defaultSurfaceRole`, context);
 };
 
 export const validateTextures = (value: unknown, context: ContractContext): void => {

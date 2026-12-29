@@ -21,11 +21,10 @@ export interface ModelAabb {
   readonly max: Vec3;
 }
 
-export type ModelCollider = GameSolid;
 export interface ModelColliderSet {
   readonly profile: 'creature' | 'prop' | 'block';
   readonly aabb: ModelAabb;
-  readonly colliders: readonly ModelCollider[];
+  readonly colliders: readonly GameSolid[];
   readonly spaces?: readonly GameSpace[];
   readonly hitzones?: readonly ModelHitZone[];
 }
@@ -107,7 +106,7 @@ const measurePart = (
   return { node, vertices, local, proxies, box: partBounds(vertices) };
 };
 
-type Box = Extract<ModelCollider, { shape: 'box' }>;
+type Box = Extract<GameSolid, { shape: 'box' }>;
 const axes = [0, 1, 2] as const;
 
 // Only join intersecting intervals with identical cross sections on the same bone.
@@ -140,9 +139,9 @@ const mergeRows = (boxes: readonly Box[], axis: 0 | 1 | 2): Box[] => {
 const physicalParts = (part: MeasuredPart) =>
   part.proxies ?? (part.node.kind === 'plane' ? [] : [part]);
 
-const solids = (parts: readonly MeasuredPart[]): ModelCollider[] => {
+const solids = (parts: readonly MeasuredPart[]): GameSolid[] => {
   let boxes: Box[] = [];
-  const hulls: ModelCollider[] = [];
+  const hulls: GameSolid[] = [];
   for (const part of parts) {
     const { node, proxies } = part;
     for (const { local } of physicalParts(part)) {

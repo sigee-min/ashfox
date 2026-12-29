@@ -3,8 +3,12 @@ import { resolveMezzanineRect, resolvePlatformRect } from './shellTypes';
 import { partBoxes } from './profileShell';
 import type { InteriorProfile } from './contract';
 import type { Vec3 } from '../../../model/identity';
-import { VANILLA_NAMESPACE } from '../../../model/minecraftFormat';
-import { AIR_STATE, stateLiteral, type BlockState } from '../../../project/structure/block';
+import {
+  AIR_STATE,
+  VANILLA_NAMESPACE,
+  stateLiteral,
+  type BlockState,
+} from '../../../project/structure/block';
 import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
 import {
   MIN_VANILLA_HEADROOM_BLOCKS,

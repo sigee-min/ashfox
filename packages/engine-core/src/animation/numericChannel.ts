@@ -1,4 +1,6 @@
+import { clamp01 } from '@ashfox/internal-contracts';
 import { eulerXYZFromLinear, linearFromQuatScale } from '../math/affine';
+import { lerp3 } from '../math/vec3';
 import type { AnimationVec3, TransformChannel } from '../model';
 import type { BakedChannel, CurveSpec, Quat } from './contract';
 import {
@@ -57,15 +59,10 @@ const sampleVec3Keys = (
   const start = keys[lo]!;
   const end = keys[lo + 1]!;
   if (start.interpolation === 'step') return start.value;
-  const u = Math.min(
-    1,
-    Math.max(0, (timeSeconds - start.timeSeconds) / (end.timeSeconds - start.timeSeconds)),
-  );
+  const u = clamp01((timeSeconds - start.timeSeconds) / (end.timeSeconds - start.timeSeconds));
   const s = start.value;
   const e = end.value;
-  if (start.interpolation !== 'catmullrom') {
-    return [s[0] + (e[0] - s[0]) * u, s[1] + (e[1] - s[1]) * u, s[2] + (e[2] - s[2]) * u];
-  }
+  if (start.interpolation !== 'catmullrom') return lerp3(s, e, u);
   const p = keys[Math.max(0, lo - 1)]!.value;
   const n = keys[Math.min(last, lo + 2)]!.value;
   const u2 = u * u;
@@ -182,15 +179,6 @@ const prepareBakedQuatKeys = (keys: BakedChannel['keys']): QuatSampler | null =>
   return (time, antiphase) => Object.freeze(sample(time, antiphase));
 };
 
-export const sampleNumericTransformChannel = (
-  channel: TransformChannel,
-  timeSeconds: number,
-): NumericAnimationVec3 | null =>
-  Number.isFinite(timeSeconds)
-    ? (cachedSampler(channel.keys, numericVec3Curves, prepareTransformVec3Keys)?.(timeSeconds) ??
-      null)
-    : null;
-
 export const quaternionToEulerXyzDegrees = (quaternion: Quat): NumericAnimationVec3 =>
   eulerXYZFromLinear(linearFromQuatScale(quaternion, [1, 1, 1]));
 
@@ -208,19 +196,6 @@ export const prepareComposedQuaternionChannel = (
   const restQuat = quatFromEulerXyzDeg(restEulerDeg);
   return (t) => (Number.isFinite(t) ? mulQuat(restQuat, sample(t)) : null);
 };
-
-/**
- * Samples a rotation `TransformChannel` natively in unit-quaternion space (SLERP / Hermite)
- * and composes onto `restEulerDeg` without Euler round-trip gimbal singularities.
- */
-export const sampleComposedQuaternionChannel = (
-  channel: TransformChannel,
-  timeSeconds: number,
-  restEulerDeg: NumericAnimationVec3 = [0, 0, 0],
-): Quat | null =>
-  Number.isFinite(timeSeconds)
-    ? (prepareComposedQuaternionChannel(channel, restEulerDeg)?.(timeSeconds) ?? null)
-    : null;
 
 /** Prepare a composed numeric transform channel sampler once across all query timestamps. */
 export const prepareComposedNumericTransformChannel = (
@@ -256,26 +231,6 @@ export const prepareComposedNumericTransformChannel = (
     const s = sampleVec3(t);
     return s ? [rest[0] * s[0], rest[1] * s[1], rest[2] * s[2]] : null;
   };
-};
-
-export const sampleComposedNumericTransformChannel = (
-  channel: TransformChannel,
-  timeSeconds: number,
-  options: NumericTransformCompositionOptions,
-): NumericAnimationVec3 | null =>
-  Number.isFinite(timeSeconds)
-    ? (prepareComposedNumericTransformChannel(channel, options)?.(timeSeconds) ?? null)
-    : null;
-
-/** Prepare an absolute baked quaternion channel sampler once for repeated timestamp queries. */
-export const prepareBakedQuatChannel = (
-  channel: BakedChannel | undefined,
-  fallback: Quat = IDENTITY_QUAT,
-): ((timeSeconds: number) => Quat) => {
-  if (!channel || channel.keys.length === 0) return () => fallback;
-  const sample = cachedSampler(channel.keys, bakedRotationCurves, prepareBakedQuatKeys);
-  if (!sample) return () => fallback;
-  return (t) => (Number.isFinite(t) ? sample(t) : fallback);
 };
 
 /** Evaluation-local baked curve snapshots, including mutable input channels. */

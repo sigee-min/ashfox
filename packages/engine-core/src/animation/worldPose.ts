@@ -19,8 +19,6 @@ import {
 } from './numericChannel';
 import { IDENTITY_QUAT, mulQuat, quatFromEulerXyzDeg } from './quat';
 
-export { mulMat3Vec3, type Mat3 };
-
 const REL_SINGULAR_EPS = 1e-9;
 
 /**

@@ -5,11 +5,12 @@ import { applyAffine3, composeAffine3, type Affine3 } from '../math/affine';
 import { add3, isIdentityPosition, isIdentityScale, length3, normalize3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { RigSocketAuthoringTelemetry } from '../model/telemetry';
+import { rotateVec3ByQuat } from '../model/transform';
 import type { RigJoint } from './contract';
 import { orthogonalPole } from './ellipsoidReach';
 import { solveTwoBoneIk } from './footLock';
 import type { LocalPose } from './layers';
-import { conjugateQuat, mulQuat, rotateVec3ByQuat } from './quat';
+import { conjugateQuat, mulQuat } from './quat';
 import type { RigJointIndex } from './rigIndex';
 import { localVectorOf, worldPointOf, type WorldPose } from './worldPose';
 

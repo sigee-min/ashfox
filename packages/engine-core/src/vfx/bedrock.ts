@@ -1,6 +1,5 @@
 import { burstLayout, isFragment } from './flipbook';
 import type { CompiledVfx } from './contract';
-import { BEDROCK_COMPONENT } from '../model/minecraftFormat';
 import { encodeCanonicalPng } from '../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../textures/textureRecipe/raster';
 import { VFX_UNIT_SCALE, type VfxBlendMode, type VfxEmitterSpec, type VfxRecipe } from './contract';
@@ -8,6 +7,20 @@ import { resolveEmitterShape, type ResolvedEmitterShape } from './emitterShape';
 import { paletteRampStops } from './particleCurves';
 import { bakedParticleCount } from './particles';
 import { num, bedrockSpawnWindow, lifeCurveMolang } from './particleTiming';
+
+const BEDROCK_COMPONENT = {
+  emitter_shape_custom: 'minecraft:emitter_shape_custom',
+  emitter_shape_box: 'minecraft:emitter_shape_box',
+  emitter_shape_point: 'minecraft:emitter_shape_point',
+  emitter_lifetime_expression: 'minecraft:emitter_lifetime_expression',
+  particle_initial_speed: 'minecraft:particle_initial_speed',
+  particle_initial_spin: 'minecraft:particle_initial_spin',
+  particle_lifetime_expression: 'minecraft:particle_lifetime_expression',
+  particle_motion_dynamic: 'minecraft:particle_motion_dynamic',
+  particle_appearance_billboard: 'minecraft:particle_appearance_billboard',
+  particle_appearance_tinting: 'minecraft:particle_appearance_tinting',
+  emitter_rate_steady: 'minecraft:emitter_rate_steady',
+} as const;
 
 /**
  * Minecraft Bedrock `.particle.json` lowering. This module is the single authority for

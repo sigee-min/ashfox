@@ -4,13 +4,7 @@ export {
   isClosedContractRecord,
   isNonEmptyContractText,
 } from '@ashfox/internal-contracts';
-export {
-  publishReadonly,
-  ownedCopy,
-  readonlyCache,
-  type ReadonlyUint8Array,
-  type ReadonlyInt32Array,
-} from '../readonlyBuffer';
+export { publishReadonly, ownedCopy, type ReadonlyUint8Array } from '../readonlyBuffer';
 export { canonicalJsonString } from '../canonicalJson';
 export {
   readGltfTextureFilter,
@@ -19,36 +13,20 @@ export {
   type TextureFilter,
 } from '../model/textureFilter';
 export {
-  sealCanonicalTextureRaster,
   computeModelColliders,
   type ModelColliderSet,
   type ModelDamageStateMeta,
   type AnimationClip,
-  type PlaneNode,
   type ProjectDocument,
-  type AssetQualityProfile,
-  type CompiledModel,
   type ProjectForwardDirection,
   type SceneNode,
   type TextureAsset,
   type Transform,
-  type TransformChannel,
   type Vec3,
 } from '../model';
 export { clipPlaybackTime } from '../animation/playback';
-export { analyzeAnimationPreview, animationPreviewIssues } from '../animation/capability/preview';
-export {
-  sampleComposedNumericTransformChannel,
-  sampleComposedQuaternionChannel,
-  sampleNumericTransformChannel,
-} from '../animation/numericChannel';
-export { bakeClip } from '../animation/bake';
-export type { BakedClip, ClipSpec } from '../animation/contract';
-export {
-  rasterizeCanonicalTexture,
-  rasterizeTexture,
-  type CanonicalTextureRaster,
-} from '../textures/textureRecipe/raster';
+export { analyzeAnimationPreview } from '../animation/capability/preview';
+export { rasterizeCanonicalTexture, rasterizeTexture } from '../textures/textureRecipe/raster';
 export { encodeCanonicalPng } from '../textures/textureRecipe/png';
 export {
   decodePngBytesRgba,

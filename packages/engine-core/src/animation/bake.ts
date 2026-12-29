@@ -13,12 +13,7 @@ import type {
 } from './contract';
 import type { Vec3 } from '../model/identity';
 import { normalizeMotionCues } from '../model/motion';
-import {
-  decimateBakedQuatChannel,
-  decimateBakedVec3Channel,
-  decimateQuatSamples,
-  decimateVec3Samples,
-} from './bakeDecimate';
+import { decimateBakedQuatChannel, decimateBakedVec3Channel } from './bakeDecimate';
 import { evaluateCombatForJoint, evaluateHitstop } from './combat';
 import { buildFootLockGateSpecs, type FootLockGateSpec } from './footLock';
 import { applyIkPass } from './ik';
@@ -29,13 +24,11 @@ import {
   resolveLimbConstraints,
   type EvaluatedJointTransform,
 } from './layers';
-import { prepareBakedQuatChannel } from './numericChannel';
+import { prepareBakedChannels } from './numericChannel';
 import { IDENTITY_QUAT, mulQuat, quatFromAxisAngle } from './quat';
 import { buildRigJointIndex, computeWorldTransforms, type RigJointIndex } from './rigIndex';
 import { buildTransitionSchedule, type TransitionSchedule } from './schedule';
 import { solveSecondaryChain, type SecondaryJointInput } from './spring';
-
-export { decimateQuatSamples, decimateVec3Samples };
 
 interface SampledFrame {
   readonly time: number;
@@ -86,11 +79,11 @@ const applySecondaryPass = (
     loop: clip.loop === 'loop',
   });
 
+  const prepared = prepareBakedChannels(solvedChannels);
   for (const ch of solvedChannels) {
     const rest = rigIndex.byId.get(ch.jointId)?.restRotation ?? IDENTITY_QUAT;
-    const sampleQuat = prepareBakedQuatChannel(ch, rest);
     for (const frame of frames) {
-      const q = sampleQuat(frame.time);
+      const q = prepared.sampleQuat(ch, frame.time, rest);
       frame.pose[ch.jointId] = { ...frame.pose[ch.jointId]!, rotation: q };
     }
   }
@@ -283,9 +276,3 @@ export const bakeClipWithFootLockSpecs = (
   });
   return { baked, footLockSpecs };
 };
-
-/**
- * Full 120Hz deterministic Animation pipeline:
- * Layer Stack -> Multi-limb IK & Foot-Lock -> RK4 Secondary Physics -> Combat Ops -> Quat RDP Bake + Cues.
- */
-export const bakeClip = (clip: ClipSpec): BakedClip => bakeClipWithFootLockSpecs(clip).baked;

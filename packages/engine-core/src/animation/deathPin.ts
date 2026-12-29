@@ -5,16 +5,11 @@ import type { Vec3 } from '../model/identity';
 import type { AnimationClip, TransformChannel } from '../model/motion';
 import { nodeOrigin, type BoneNode, type SceneNode } from '../model/scene';
 import type { Quat, SkinBonePoints } from './contract';
-import {
-  assembleModifiedDeathClip,
-  collectClipTimes,
-  type DecimateQuatFn,
-  type DecimateVec3Fn,
-} from './deathPinChannels';
+import { assembleModifiedDeathClip, collectClipTimes } from './deathPinChannels';
 import { findLowestVertex, solveFloorSprawl, type SprawlFrameState } from './deathSprawl';
 import {
-  sampleComposedNumericTransformChannel,
-  sampleComposedQuaternionChannel,
+  prepareComposedNumericTransformChannel,
+  prepareComposedQuaternionChannel,
 } from './numericChannel';
 import { IDENTITY_QUAT, quatFromEulerXyzDeg } from './quat';
 import { collectSceneSkinBounds } from './skinBounds';
@@ -78,8 +73,9 @@ const computeMinMeshY = (
 
 const sampleVec3Ch = (ch: TransformChannel | undefined, time: number, fallback: Vec3): Vec3 =>
   ch
-    ? ((sampleComposedNumericTransformChannel(ch, time, { restValue: fallback }) as Vec3 | null) ??
-      fallback)
+    ? ((prepareComposedNumericTransformChannel(ch, { restValue: fallback })?.(
+        time,
+      ) as Vec3 | null) ?? fallback)
     : fallback;
 
 const frameLocalSampler =
@@ -116,7 +112,7 @@ const sampleClipFrame = (
     localQuat.set(
       bone.id,
       rotCh
-        ? (sampleComposedQuaternionChannel(rotCh, time, bone.transform.rotation) ??
+        ? (prepareComposedQuaternionChannel(rotCh, bone.transform.rotation)?.(time) ??
             quatFromEulerXyzDeg(bone.transform.rotation))
         : quatFromEulerXyzDeg(bone.transform.rotation),
     );
@@ -143,8 +139,6 @@ const pinSingleClip = (
   boundsByBone: ReadonlyMap<string, readonly Vec3[]>,
   roles: ReturnType<typeof deathPartition>,
   restMinBodyY: number,
-  decimateVec3Fn: DecimateVec3Fn,
-  decimateQuatFn: DecimateQuatFn,
 ): AnimationClip => {
   const chMap = new Map<string, TransformChannel>();
   for (const ch of Object.values(clip.channels)) chMap.set(`${ch.targetNodeId}:${ch.property}`, ch);
@@ -210,8 +204,6 @@ const pinSingleClip = (
         stage1Moved,
         modifiedJoints,
         frames,
-        decimateVec3Fn,
-        decimateQuatFn,
       });
 };
 
@@ -220,8 +212,6 @@ export const pinDeathAnimationsToGround = (
   bones: readonly BoneNode[],
   geomNodes: readonly SceneNode[],
   animations: Readonly<Record<string, AnimationClip>>,
-  decimateVec3Fn: DecimateVec3Fn,
-  decimateQuatFn: DecimateQuatFn,
 ): Readonly<Record<string, AnimationClip>> => {
   const entries = Object.entries(animations);
   if (!entries.some(([, c]) => isDeathCollapseClip(c.purpose, c.loop))) return animations;
@@ -264,8 +254,6 @@ export const pinDeathAnimationsToGround = (
       boundsByBone,
       roles,
       restMinBodyY,
-      decimateVec3Fn,
-      decimateQuatFn,
     );
   }
   return freeze(out);
