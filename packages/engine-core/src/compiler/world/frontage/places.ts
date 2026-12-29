@@ -77,6 +77,12 @@ export interface Places {
   readonly fronts: (claims: Claims, street: StreetClass) => Cell2[];
 }
 
+export const footprintSize = ({ sizeX, sizeZ, face }: FootprintEnvelope, normal = face) =>
+  normal.dz !== 0 ? { span: sizeX, depth: sizeZ } : { span: sizeZ, depth: sizeX };
+
+export const frontageGap = (span: number, cover: number): number =>
+  Math.round(span * (1 / cover - 1));
+
 export const housesOf = (
   placements: readonly LotRequest[],
   width: number,
@@ -86,13 +92,13 @@ export const housesOf = (
   const shapes = new Map<string, House>();
   for (const { sourceId, count, front, footprint: fp, support = 'land' } of placements) {
     if (support === 'water') continue;
-    const deep = fp.face.dz !== 0 ? fp.sizeZ : fp.sizeX;
+    const size = footprintSize(fp);
     const yard = fp.doors.length > 0 ? walkWidth : 0;
     // A door elsewhere than the front walks round the house, down one side and behind it.
     const turned = (d: Cardinal) => d.dx !== fp.face.dx || d.dz !== fp.face.dz;
     const round = fp.doors.some((door) => turned(door.outward)) ? walkWidth : 0;
-    const [span, depth] = [fp.sizeX + fp.sizeZ - deep + round, deep + round];
-    const gap = Math.round((span - round) * (1 / cover - 1));
+    const [span, depth] = [size.span + round, size.depth + round];
+    const gap = frontageGap(size.span, cover);
     const { plinth } = fp;
     const key = `${span} ${depth} ${plinth} ${yard} ${gap} ${support} ${front ?? ''}`;
     const known = shapes.get(key);
@@ -216,24 +222,26 @@ const banked = (grid: UsableGrid, at: Bounds2, dir: Cardinal): boolean => {
   return true;
 };
 
-/** The footprint of a house that stands `start` cells off `from` towards `dir`. */
-const standingAt = (from: Cell2, dir: Cardinal, start: number, { span, depth }: House): Bounds2 => {
-  const lo = -Math.floor((span - 1) / 2);
-  const near = { x: from.x + dir.dx * start, z: from.z + dir.dz * start };
-  const far = { x: near.x + dir.dx * (depth - 1), z: near.z + dir.dz * (depth - 1) };
-  if (dir.dx !== 0) {
-    return {
-      minX: Math.min(near.x, far.x),
-      maxX: Math.max(near.x, far.x),
-      minZ: from.z + lo,
-      maxZ: from.z + lo + span - 1,
-    };
-  }
+export const stepAt = (a: Cell2, d: Cardinal, k: number, t: number): [number, number] => [
+  a.x + d.dx * k - d.dz * t,
+  a.z + d.dz * k + d.dx * t,
+];
+
+/** A street proposal centres on the positive grid axis. A placed lot aligns to its door. */
+export const standingAt = (
+  from: Cell2,
+  dir: Cardinal,
+  start: number,
+  { span, depth }: Pick<House, 'span' | 'depth'>,
+  first = dir.dx - dir.dz > 0 ? crossOffsets(span).lo : -crossOffsets(span).hi,
+): Bounds2 => {
+  const [x, z] = stepAt(from, dir, start, first);
+  const [farX, farZ] = stepAt(from, dir, start + depth - 1, first + span - 1);
   return {
-    minX: from.x + lo,
-    maxX: from.x + lo + span - 1,
-    minZ: Math.min(near.z, far.z),
-    maxZ: Math.max(near.z, far.z),
+    minX: Math.min(x, farX),
+    minZ: Math.min(z, farZ),
+    maxX: Math.max(x, farX),
+    maxZ: Math.max(z, farZ),
   };
 };
 
