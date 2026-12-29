@@ -19,7 +19,7 @@ import { finishLot } from './interval';
 import { doorOf, solveLots, type DoorLog, type SolvedLot, type SolvedLots } from './lots';
 import { solveNetwork, type Builder } from './network';
 import type { Demand, Network } from './networkState';
-import { groundFor } from './places';
+import { footprintSize, frontageGap, groundFor } from './places';
 import type { FrontageError, FrontageInput, FrontageResult, UsableGrid } from './types';
 
 export { coverAt, crossOffsets, sideOf } from './grid';
@@ -96,9 +96,8 @@ const demandOf = ({ placements = [], paths, zone }: FrontageInput): Demand => {
   let depth = Infinity;
   for (const { count, footprint: fp, support } of placements) {
     if (support === 'water') continue;
-    const deep = fp.face.dz !== 0 ? fp.sizeZ : fp.sizeX;
-    const wide = fp.sizeX + fp.sizeZ - deep;
-    length += count * (wide + Math.round(wide * (1 / cover - 1)));
+    const { span: wide, depth: deep } = footprintSize(fp);
+    length += count * (wide + frontageGap(wide, cover));
     front = Math.min(front, wide);
     depth = Math.min(depth, deep + 1);
   }
@@ -163,7 +162,7 @@ const layoutOf = (
   const net = builder.network();
   const full = assemble(input, net, [], net.streets);
   if (!full.ok) return undefined;
-  const { lots = [] } = solveLots(input, input.maxCutFill, net, full.built, doorLog, true);
+  const { lots = [] } = solveLots(input, net, full.built, doorLog, true);
   const held = new Uint8Array(grid.sizeX * grid.sizeZ);
   for (const { x, z } of [...full.built.publicCells, ...full.built.sides])
     held[gridIndex(grid, x, z)] = 1;
@@ -199,7 +198,7 @@ const solveOnce = (input: FrontageInput, builder: Builder, doorLog: DoorLog): So
   const net = builder.network();
   const full = assemble(input, net, [], net.streets);
   if (!full.ok) return full;
-  const placed = solveLots(input, input.maxCutFill, net, full.built, doorLog);
+  const placed = solveLots(input, net, full.built, doorLog);
   if (!placed.ok) return { ...placed, roomy: leavesRoom(input, full.built) };
   return { ...placed, built: full.built };
 };
