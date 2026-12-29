@@ -66,6 +66,10 @@ for (const entry of builtCatalog) {
     assert.equal(existsSync(path.join(repoRoot, 'dist/landing', `${prefix}.zip`)), false);
     const fetchFn = async (u) => new Response(readFileSync(catalogDisk(u)));
     const url = `https://t.local${entry.outputHref}`;
+    await assert.rejects(
+      assembleRegionalZip(url, { fetchFn, prefix: '界'.repeat(21841) }),
+      /ZIP name length/,
+    );
     const blob = await assembleRegionalZip(url, { fetchFn, prefix });
     const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
     assert.ok(files[file], 'the ZIP lacks the file the snippets load');

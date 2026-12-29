@@ -118,7 +118,7 @@ const createDownload = (link, copy) => {
   const packWorld = async () => {
     const controller = (abort = new AbortController());
     link.setAttribute('aria-busy', 'true');
-    let failed = false;
+    let failure;
     try {
       // The entries lie where the snippets look for them: under the path of the live preview.
       const blob = await assembleRegionalZip(entry.outputHref, {
@@ -137,13 +137,13 @@ const createDownload = (link, copy) => {
       anchor.click();
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(href), 10_000);
-    } catch {
-      failed = true;
+    } catch (error) {
+      failure = error instanceof RangeError ? `${error.message} · ${copy.retry}` : copy.retry;
     }
     if (abort !== controller) return;
     abort = null;
     link.removeAttribute('aria-busy');
-    link.textContent = failed ? copy.retry : label();
+    link.textContent = failure ?? label();
   };
   link.addEventListener('click', (event) => {
     if (entry.domain !== 'world') return;
