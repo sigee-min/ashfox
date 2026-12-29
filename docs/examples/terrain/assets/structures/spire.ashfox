@@ -6,7 +6,9 @@ structure spire {
   size = (3b, 3b, 3b);
   palette {
     stone = solids.block_tuff;
-    vein = solids.block_andesite;
+    vein = solids.block_cobblestone;
+    slope = shapes.block_cobblestone_stairs(facing = east, half = bottom);
+    ledge = shapes.block_cobblestone_stairs(facing = north, half = bottom);
     tip = shapes.block_cobblestone_wall;
     lip = shapes.block_cobblestone_slab(type = bottom);
   }
@@ -14,8 +16,8 @@ structure spire {
   box { from = (1b, 0b, 2b); to = (2b, 0b, 2b); block = vein; }
   set { at = (0b, 0b, 2b); block = lip; }
   set { at = (1b, 1b, 1b); block = vein; }
-  set { at = (1b, 1b, 2b); block = lip; }
-  set { at = (0b, 1b, 1b); block = lip; }
-  set { at = (1b, 2b, 1b); block = tip; }
-  set { at = (2b, 1b, 0b); block = tip; }
+  set { at = (0b, 1b, 1b); block = slope; }
+  set { at = (1b, 1b, 2b); block = ledge; }
+  set { at = (1b, 2b, 1b); block = slope; }
+  box { from = (2b, 1b, 0b); to = (2b, 2b, 0b); block = tip; }
 }

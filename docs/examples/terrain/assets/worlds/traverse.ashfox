@@ -115,9 +115,9 @@ world traverse {
   place citadel { in = keep; use = p.watch; count = 1; at = (-46b, 37b, -4b); mount = floating; }
   place orchard { in = keep; use = p.garden; count = 1; at = (-45b, 43b, -2b); owner = citadel; }
   place skywalk { in = keep; use = p.deck; count = 1; join = bridge; start = outpost.gate; end = citadel.gate; clearance = 2b; }
-  place clipper { in = keep; use = p.airship; count = 1; at = (-37b, 44b, 8b); mount = floating; }
-  place stalactite { in = keep; use = p.tooth; count = 1; at = (-64b, 10b, -2b); mount = ceiling; }
-  place stalagmite { in = keep; use = p.spire; count = 1; at = (-64b, 6b, -2b); }
+  place clipper { in = keep; use = p.airship; count = 1; at = (-36b, 43b, -2b); mount = floating; }
+  place stalactite { in = keep; use = p.tooth; count = 1; at = (-64b, 10b, -4b); mount = ceiling; }
+  place stalagmite { in = keep; use = p.spire; count = 1; at = (-64b, 6b, -4b); }
   place alcove_lamp { in = keep; use = p.marker; count = 1; at = (-67b, 9b, -1b); mount = east; }
   place gallery_lamp { in = keep; use = p.marker; count = 1; at = (-59b, 8b, -1b); }
   place hanging_lamp { in = keep; use = p.marker; count = 1; at = (-47b, 40b, 2b); owner = citadel; mount = west; }

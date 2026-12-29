@@ -6,12 +6,13 @@ structure roots {
   seed = 417;
   size = (8b, 8b, 9b);
   palette {
-    rock = solids.block_andesite;
+    point = shapes.block_cobblestone_slab(type = top);
+    rock = solids.block_cobblestone;
     face = solids.block_tuff;
     core = solids.block_stone;
     moss = solids.block_mossy_cobblestone;
     ivy = trees.block_moss_vine_leaves;
-    root = shapes.block_dark_oak_fence;
+    root = shapes.block_dark_oak_fence(north = false, south = false, east = false, west = false);
   }
   box { from = (0b, 7b, 1b); to = (7b, 7b, 7b); block = rock; }
   box { from = (1b, 7b, 0b); to = (5b, 7b, 8b); block = rock; }
@@ -21,7 +22,8 @@ structure roots {
   box { from = (2b, 4b, 2b); to = (5b, 4b, 5b); block = core; }
   box { from = (2b, 3b, 3b); to = (4b, 3b, 5b); block = face; }
   box { from = (2b, 2b, 4b); to = (3b, 2b, 5b); block = rock; }
-  box { from = (2b, 0b, 4b); to = (2b, 1b, 4b); block = rock; }
+  set { at = (2b, 0b, 4b); block = point; }
+  set { at = (2b, 1b, 4b); block = rock; }
   box { from = (5b, 3b, 2b); to = (5b, 5b, 3b); block = rock; }
   set { at = (5b, 2b, 2b); block = face; }
   box { from = (1b, 4b, 6b); to = (2b, 5b, 7b); block = rock; }
@@ -30,7 +32,8 @@ structure roots {
   set { at = (0b, 6b, 2b); block = ivy; }
   box { from = (0b, 4b, 2b); to = (0b, 5b, 2b); block = root; }
   set { at = (6b, 7b, 7b); block = moss; }
-  set { at = (6b, 6b, 7b); block = ivy; }
+  box { from = (5b, 6b, 7b); to = (6b, 6b, 7b); block = ivy; }
+  box { from = (5b, 4b, 7b); to = (5b, 5b, 7b); block = ivy; }
   box { from = (6b, 2b, 7b); to = (6b, 5b, 7b); block = root; }
   set { at = (3b, 7b, 8b); block = moss; }
   set { at = (3b, 6b, 8b); block = ivy; }
@@ -41,7 +44,7 @@ structure roots {
   set { at = (4b, 7b, 0b); block = moss; }
   set { at = (4b, 6b, 0b); block = ivy; }
   box { from = (4b, 3b, 0b); to = (4b, 5b, 0b); block = root; }
-  set { at = (0b, 7b, 5b); block = moss; }
+  box { from = (0b, 5b, 6b); to = (0b, 7b, 6b); block = ivy; }
   set { at = (0b, 6b, 5b); block = ivy; }
   box { from = (0b, 2b, 5b); to = (0b, 5b, 5b); block = root; }
   box { from = (0b, 7b, 3b); to = (0b, 7b, 5b); block = ivy; }
