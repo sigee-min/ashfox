@@ -26,8 +26,8 @@ export interface SynthEntry {
 
 type Modules = ReadonlyMap<string, StdModule>;
 
-const tone = (imports: Imports) =>
-  `palette { k = #171b24; w = #f0ebe2; i = #6a4139; a = #805031; ink = ramp(#182030, ${imports.ref({ spec: 'std/core/palette/ramps', name: 'cool' })}); void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); }`;
+const tone = (imports: Imports, roles = '') =>
+  `palette { ${roles} ink = ramp(#182030, ${imports.ref({ spec: 'std/core/palette/ramps', name: 'cool' })}); void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); }`;
 const FRAME =
   'frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
 const HOST_RIG =
@@ -64,7 +64,23 @@ const skeletonFor = (modules: Modules, rig: StdRef): StdRef => {
   throw new Error(`No std skeleton implements ${rig.spec}#${rig.name}`);
 };
 
-const surfaceInstance = (imports: Imports, id: string, surface: StdExport) => {
+// The host supplies the palette for component-authored patch rows.
+const patchPalette = (decls: readonly StdExport[]) => {
+  const rows: string[] = [];
+  for (const { body } of decls) {
+    for (let i = 0; i < body.length; i++) {
+      if (body[i]!.value !== 'rows' || body[i + 2]?.value !== '[') continue;
+      for (let j = i + 3; j < body.length && body[j]!.value !== ']'; j++) {
+        if (body[j]!.kind === 'str') rows.push(body[j]!.value);
+      }
+    }
+  }
+  const keys = new Set(rows.join(''));
+  keys.delete('.');
+  return [...keys].map((key) => `${key} = #171b24;`).join(' ');
+};
+
+const surfaceInstance = (imports: Imports, id: string, surface: StdExport, roles: string) => {
   const { charts, material } = surfaceCharts(surface);
   const fills = charts
     .map(([chart, kind, cover]) => {
@@ -77,7 +93,7 @@ const surfaceInstance = (imports: Imports, id: string, surface: StdExport) => {
       return `chart ${chart} { layout = ${kind}; ${mask}fill = tone; }`;
     })
     .join(' ');
-  return `  surface ${id}: ${imports.ref(surface)} { material = ${material}; texture atlas { density = 2; atlas = (256px, 256px); background = void; background_alpha = 255; ${tone(imports)} ${fills} } }`;
+  return `  surface ${id}: ${imports.ref(surface)} { material = ${material}; texture atlas { density = ${roles ? 4 : 2}; atlas = (256px, 256px); background = void; background_alpha = 255; ${tone(imports, roles)} ${fills} } }`;
 };
 
 interface RigChoice {
@@ -146,6 +162,7 @@ const componentEntry = (modules: Modules, decls: readonly StdExport[], name: str
   if (rigs.size > 1) throw new Error(`Family needs several rigs: ${[...rigs].join(', ')}`);
   const rigRef = parts.flatMap((p) => p.requires).find((r) => r.role === 'rig')?.ref;
   const rig = rigChoice(modules, imports, rigRef);
+  const roles = patchPalette(decls);
   const surfaces = new Map<string, string>();
   const surfaceDecls: string[] = [];
   const sockets: [string, string][] = [];
@@ -165,7 +182,7 @@ const componentEntry = (modules: Modules, decls: readonly StdExport[], name: str
           const surface = findExport(modules, req.ref);
           const bound = surface.kind === 'surface';
           id = bound ? imports.ref(req.ref) : `sk_${surfaces.size}`;
-          if (!bound) surfaceDecls.push(surfaceInstance(imports, id, surface));
+          if (!bound) surfaceDecls.push(surfaceInstance(imports, id, surface, roles));
           surfaces.set(key, id);
         }
         args.push(`${req.param} = ${id};`);
@@ -201,17 +218,16 @@ const componentEntry = (modules: Modules, decls: readonly StdExport[], name: str
   return modelEntry(name, imports, body.join('\n'));
 };
 
-/** Components of `decl`'s module that share one of its surface_contracts (itself first). */
+/** Components sharing a resolved surface contract, including imported contracts. */
 export const componentFamily = (modules: Modules, decl: StdExport): StdExport[] => {
-  const module = modules.get(decl.spec)!;
   const skins = (d: StdExport) =>
-    componentRequires(d, module)
+    componentRequires(d, modules.get(d.spec)!)
       .filter((r) => r.role === 'surface')
       .map((r) => refKey(r.ref));
   const own = new Set(skins(decl));
-  const others = module.exports.filter(
-    (d) => d !== decl && d.kind === 'component' && skins(d).some((k) => own.has(k)),
-  );
+  const others = [...modules.values()]
+    .flatMap((m) => m.exports)
+    .filter((d) => d !== decl && d.kind === 'component' && skins(d).some((k) => own.has(k)));
   return [decl, ...others];
 };
 
