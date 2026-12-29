@@ -7,7 +7,7 @@ import {
   type PlaneNode,
   type ProjectDocument,
 } from '../../model';
-import { isNonEmptyString, validateVec } from '../shared/value';
+import { isNonEmptyString } from '../shared/value';
 import type { FindingSink } from '../contract';
 import { validateFaceRecord } from './cube';
 
@@ -15,7 +15,7 @@ type PlaneBasis = PlaneNode['basis'];
 type SurfaceDensity = ProjectDocument['settings']['surfacePixelDensity'];
 
 const isLatticeSpan = (size: number, density: SurfaceDensity): boolean => {
-  if (!isSurfacePixelDensity(density) || !Number.isFinite(size) || size <= 0) return false;
+  if (!isSurfacePixelDensity(density) || size <= 0) return false;
   const scaled = size * density;
   const rounded = Math.round(scaled);
   return rounded > 0 && Number.isSafeInteger(rounded) && Math.abs(scaled - rounded) <= 1e-9;
@@ -40,7 +40,6 @@ const validatePlaneShape = (
   path: string,
   add: FindingSink,
 ): void => {
-  validateVec(plane.size, 2, `${path}.size`, add, plane.id);
   const density = document.settings.surfacePixelDensity;
   if (!plane.size.every((size) => isLatticeSpan(size, density))) {
     add({
@@ -48,15 +47,6 @@ const validatePlaneShape = (
       severity: 'error',
       message: 'Plane size must contain two positive project-lattice spans.',
       path: `${path}.size`,
-      entityIds: [plane.id],
-    });
-  }
-  if (plane.sidedness !== 'front' && plane.sidedness !== 'double') {
-    add({
-      code: 'plane.invalid_sidedness',
-      severity: 'error',
-      message: 'Plane sidedness must be front or double.',
-      path: `${path}.sidedness`,
       entityIds: [plane.id],
     });
   }
@@ -69,7 +59,7 @@ const validatePlaneShape = (
       entityIds: [plane.id],
     });
   }
-  if (!plane.basis || !isValidBasis(plane.basis)) {
+  if (!isValidBasis(plane.basis)) {
     add({
       code: 'plane.invalid_face',
       severity: 'error',

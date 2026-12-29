@@ -18,8 +18,6 @@ const validateIdentity = (document: ProjectDocument, add: FindingSink): void => 
       });
 };
 
-const FORWARD_DIRECTIONS = ['north', 'south', 'east', 'west'] as const;
-
 const validateSettings = (document: ProjectDocument, add: FindingSink): void => {
   const { width, height } = document.settings.textureResolution;
   if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0)
@@ -36,28 +34,6 @@ const validateSettings = (document: ProjectDocument, add: FindingSink): void => 
       message: 'Surface pixel density must be 1, 2, 4, or 8.',
       path: 'settings.surfacePixelDensity',
     });
-  if (!FORWARD_DIRECTIONS.includes(document.settings.forward))
-    add({
-      code: 'document.invalid_setting',
-      severity: 'error',
-      message: 'Project forward direction must be north, south, east, or west.',
-      path: 'settings.forward',
-    });
-  const coordinate = document.settings.coordinateSystem;
-  if (
-    coordinate.up !== 'y' ||
-    coordinate.handedness !== 'right' ||
-    coordinate.unit !== 'pixel' ||
-    coordinate.rotationUnit !== 'degree' ||
-    coordinate.rotationOrder !== 'xyz'
-  ) {
-    add({
-      code: 'document.invalid_setting',
-      severity: 'error',
-      message: 'Projects require right-handed Y-up degree-XYZ coordinates.',
-      path: 'settings.coordinateSystem',
-    });
-  }
 };
 
 export const validateDocument = (document: ProjectDocument, add: FindingSink): void => {

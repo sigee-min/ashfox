@@ -1,11 +1,9 @@
 import type { AnimationClip, ProjectDocument } from '../../model';
-import { isFiniteNumber, isNonEmptyString } from '../shared/value';
+import { isNonEmptyString } from '../shared/value';
 import type { FindingSink, IdRegistrar } from '../contract';
 import { isValidMolang, validateAnimationScalar, type ClipValidationContext } from './value';
 import { validateTransformChannels } from './channel';
 import { validateTriggerTracks } from './trigger';
-
-const LOOP_MODES = new Set<string>(['once', 'loop', 'hold_on_last_frame']);
 
 export const validateAnimationClip = (
   clip: AnimationClip,
@@ -24,7 +22,7 @@ export const validateAnimationClip = (
       clipIds: [clip.id],
     });
   }
-  if (!isFiniteNumber(clip.durationSeconds) || clip.durationSeconds <= 0) {
+  if (clip.durationSeconds <= 0) {
     add({
       code: 'animation.invalid_timing',
       severity: 'error',
@@ -33,21 +31,12 @@ export const validateAnimationClip = (
       clipIds: [clip.id],
     });
   }
-  if (!isFiniteNumber(clip.fps) || clip.fps <= 0) {
+  if (clip.fps <= 0) {
     add({
       code: 'animation.invalid_timing',
       severity: 'error',
       message: 'Animation FPS must be greater than zero.',
       path: `${path}.fps`,
-      clipIds: [clip.id],
-    });
-  }
-  if (!LOOP_MODES.has(clip.loop)) {
-    add({
-      code: 'animation.invalid_loop',
-      severity: 'error',
-      message: 'Animation loop must be once, loop, or hold_on_last_frame.',
-      path: `${path}.loop`,
       clipIds: [clip.id],
     });
   }
@@ -68,18 +57,6 @@ export const validateAnimationClip = (
   }
   if (clip.blendWeight !== undefined)
     validateAnimationScalar(clip.blendWeight, `${path}.blendWeight`, clip.id, add);
-  if (
-    clip.overridePreviousAnimation !== undefined &&
-    typeof clip.overridePreviousAnimation !== 'boolean'
-  ) {
-    add({
-      code: 'animation.invalid_value',
-      severity: 'error',
-      message: 'overridePreviousAnimation must be a boolean.',
-      path: `${path}.overridePreviousAnimation`,
-      clipIds: [clip.id],
-    });
-  }
   validateTransformChannels(context);
   validateTriggerTracks(context);
 };

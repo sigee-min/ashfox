@@ -1,6 +1,5 @@
 import type { ProjectDocument } from '../../model';
 import {
-  TEXTURE_MAX_RESOLUTION,
   texturePaintBudget,
   preserveRasterDetailLimit,
   preserveRasterTotalDetailLimit,
@@ -24,12 +23,6 @@ const isOutsideTexture = (r: Rect, tex: Texture): boolean =>
   r.x + r.width > tex.width ||
   r.y + r.height > tex.height;
 
-const isValidAlphaValue = (alpha: number, soft: boolean): boolean =>
-  soft ? Number.isSafeInteger(alpha) && alpha >= 0 && alpha <= 255 : alpha === 0 || alpha === 255;
-
-const isValidDimension = (v: number): boolean =>
-  Number.isInteger(v) && v > 0 && v <= TEXTURE_MAX_RESOLUTION;
-
 /** Registers entry IDs up to the first invalid entry, as the bounded scan stops there. */
 const hasInvalidEntry = <T extends { readonly id: string }>(
   entries: readonly T[],
@@ -38,7 +31,6 @@ const hasInvalidEntry = <T extends { readonly id: string }>(
   registerId: IdRegistrar,
   isInvalid: (entry: T) => boolean,
 ): boolean =>
-  !Array.isArray(entries) ||
   entries.length > limit ||
   entries.some((entry, i) => {
     registerId(entry.id, `${path}.${i}`);
@@ -78,15 +70,6 @@ export const validateTextures = (
         assetIds: [texture.id],
       });
     }
-    if (!isValidDimension(texture.width) || !isValidDimension(texture.height)) {
-      add({
-        code: 'texture.invalid_dimensions',
-        severity: 'error',
-        message: `Texture dimensions must be positive integers no larger than ${TEXTURE_MAX_RESOLUTION}.`,
-        path,
-        assetIds: [texture.id],
-      });
-    }
     const { source } = texture;
     if (
       !isNonEmptyString(source.bucket) ||
@@ -108,7 +91,6 @@ export const validateTextures = (
       });
     }
     if (!texture.raster) continue;
-    const soft = texture.raster.alphaMode === 'soft';
     const admits = texturePaintBudget(texture.width, texture.height);
     const invalidCanvas = hasInvalidEntry(
       texture.raster.canvasDetails,
@@ -117,7 +99,6 @@ export const validateTextures = (
       registerId,
       (d) =>
         !COLOR_PATTERN.test(d.color) ||
-        !isValidAlphaValue(d.alpha, soft) ||
         !Number.isInteger(d.x) ||
         !Number.isInteger(d.y) ||
         !Number.isInteger(d.width) ||
@@ -130,23 +111,9 @@ export const validateTextures = (
       limit,
       `${path}.raster.alphaMasks`,
       registerId,
-      (m) =>
-        !admits(m) ||
-        !isNonEmptyString(m.id) ||
-        !Number.isSafeInteger(m.x) ||
-        !Number.isSafeInteger(m.y) ||
-        !Number.isSafeInteger(m.width) ||
-        !Number.isSafeInteger(m.height) ||
-        isOutsideTexture(m, texture) ||
-        !/^[01]+$/.test(m.bits) ||
-        m.bits.length !== m.width * m.height,
+      (m) => !admits(m) || !isNonEmptyString(m.id),
     );
-    if (
-      !COLOR_PATTERN.test(texture.raster.background) ||
-      !isValidAlphaValue(texture.raster.backgroundAlpha, soft) ||
-      invalidCanvas ||
-      invalidMasks
-    ) {
+    if (!COLOR_PATTERN.test(texture.raster.background) || invalidCanvas || invalidMasks) {
       add({
         code: 'texture.invalid_raster',
         severity: 'error',

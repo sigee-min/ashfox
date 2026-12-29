@@ -9,7 +9,7 @@ import {
   type SceneNode,
 } from '../../model';
 import { INFLATED_BOX_MESSAGE, isInflatedBoxValid } from '../../model/boxExtent';
-import { EPSILON, isFiniteNumber, isNonEmptyString, validateVec } from '../shared/value';
+import { EPSILON, isNonEmptyString, validateVec } from '../shared/value';
 import type { FindingSink, InvariantFinding } from '../contract';
 import { validateOrientedCubeAuthority } from './orientedCube';
 
@@ -38,19 +38,8 @@ export const validateBoxBoundsAndInflate = (
   boundsPath: string,
   inflatePath: string,
   invalidBoundsMessage: string,
-  nonFiniteInflateMessage: string,
   add: FindingSink,
 ): void => {
-  const inflateFinite = isFiniteNumber(inflate);
-  if (!inflateFinite) {
-    add({
-      code: 'value.not_finite',
-      severity: 'error',
-      message: nonFiniteInflateMessage,
-      path: inflatePath,
-      entityIds: [nodeId],
-    });
-  }
   const positiveAxes = bounds.from.reduce(
     (c, f, i) => c + (bounds.to[i]! - f > EPSILON ? 1 : 0),
     0,
@@ -64,7 +53,6 @@ export const validateBoxBoundsAndInflate = (
       entityIds: [nodeId],
     });
   } else if (
-    inflateFinite &&
     !isInflatedBoxValid(
       bounds.from.map((f, i) => bounds.to[i]! - f),
       inflate,
@@ -228,22 +216,7 @@ export const validateCube = (
   add: FindingSink,
 ): void => {
   const bounds = cubeUnrotatedBounds(cube);
-  const axisBox = cube.geometryMode === 'axis-box';
-  const boundsPath = axisBox ? `${path}.bounds` : `${path}.orientedBox`;
-  validateVec(
-    bounds.from,
-    3,
-    axisBox ? `${boundsPath}.from` : `${boundsPath}.unrotatedFrom`,
-    add,
-    cube.id,
-  );
-  validateVec(
-    bounds.to,
-    3,
-    axisBox ? `${boundsPath}.to` : `${boundsPath}.unrotatedTo`,
-    add,
-    cube.id,
-  );
+  const boundsPath = cube.geometryMode === 'axis-box' ? `${path}.bounds` : `${path}.orientedBox`;
   if (cube.geometryMode === 'oriented-box') validateOrientedCubeAuthority(cube, path, add);
   validateBoxBoundsAndInflate(
     cube.id,
@@ -252,7 +225,6 @@ export const validateCube = (
     boundsPath,
     `${path}.inflate`,
     'Cube bounds must not be reversed and must span at least two axes.',
-    'Cube inflate must be finite.',
     add,
   );
   validateBoxFaces(cube.faces, cube, document, path, add);

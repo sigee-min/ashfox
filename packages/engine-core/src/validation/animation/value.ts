@@ -5,7 +5,7 @@ import type {
   KeyframeEasing,
   ProjectDocument,
 } from '../../model';
-import { isFiniteNumber, isNonEmptyString } from '../shared/value';
+import { isNonEmptyString } from '../shared/value';
 import type { FindingSink, IdRegistrar } from '../contract';
 
 export interface ClipValidationContext {
@@ -16,10 +16,8 @@ export interface ClipValidationContext {
   readonly registerId: IdRegistrar;
 }
 
-export const isValidMolang = (value: {
-  readonly kind: unknown;
-  readonly source: unknown;
-}): boolean => value.kind === 'molang' && isNonEmptyString(value.source);
+export const isValidMolang = (value: { readonly source: unknown }): boolean =>
+  isNonEmptyString(value.source);
 
 export const validateKeyedEntries = <T extends { readonly id: string }>(
   entries: Readonly<Record<string, T>>,
@@ -70,11 +68,7 @@ export const validateOrderedKeys = <
     const keyPath = `${trackPath}.keys[${keyIndex}]`;
     registerId(keyframe.id, keyPath);
     validatePayload(keyframe, keyPath);
-    if (
-      !isFiniteNumber(keyframe.timeSeconds) ||
-      keyframe.timeSeconds < 0 ||
-      keyframe.timeSeconds > clip.durationSeconds
-    ) {
+    if (keyframe.timeSeconds < 0 || keyframe.timeSeconds > clip.durationSeconds) {
       add({
         code: 'animation.key_out_of_range',
         severity: 'error',
@@ -102,19 +96,7 @@ export const validateAnimationScalar = (
   clipId: string,
   add: FindingSink,
 ): void => {
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) {
-      add({
-        code: 'animation.invalid_value',
-        severity: 'error',
-        message: 'Animation numeric values must be finite.',
-        path,
-        clipIds: [clipId],
-      });
-    }
-    return;
-  }
-  if (typeof value !== 'object' || value === null || !isValidMolang(value)) {
+  if (typeof value !== 'number' && !isValidMolang(value)) {
     add({
       code: 'animation.invalid_value',
       severity: 'error',
@@ -131,16 +113,6 @@ export const validateAnimationVector = (
   clipId: string,
   add: FindingSink,
 ): void => {
-  if (!Array.isArray(value) || value.length !== 3) {
-    add({
-      code: 'animation.invalid_value',
-      severity: 'error',
-      message: 'Animation transforms require a three-component vector.',
-      path,
-      clipIds: [clipId],
-    });
-    return;
-  }
   value.forEach((component, index) =>
     validateAnimationScalar(component, `${path}[${index}]`, clipId, add),
   );
