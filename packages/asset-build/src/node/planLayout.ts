@@ -129,9 +129,8 @@ export const validateDeclaredSnapshotFiles = (
   }
 };
 
-export const buildSubConfigJson = (
+const buildSubConfigJson = (
   config: DirectoryWorkspace,
-  _ownerEntry: WorkspaceEntrySelector,
   ownerPath: string,
   closureSet: ReadonlySet<string>,
 ): string =>
@@ -143,9 +142,9 @@ export const buildSubConfigJson = (
     includeUndeclaredDeps: true,
   }).configJson;
 
-export interface VariantEntrySlice {
+interface EntrySlice {
   readonly entry: WorkspaceEntrySelector;
-  readonly variantPath: string;
+  readonly variantPath?: string;
   readonly files: readonly DirectoryFile[];
   readonly subConfigJson: string;
   readonly damageState?: ModelDamageStateMeta;
@@ -164,13 +163,13 @@ const variantPaths = (
   return [variantRel, joinPackagePath(pkgRoot, variantRel)];
 };
 
-const buildVariantEntrySlice = (
+const buildVariantSlice = (
   config: DirectoryWorkspace,
   item: { readonly entry: WorkspaceEntrySelector; readonly path: string },
   closurePaths: readonly string[],
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   variant: ElaboratedVariantSource,
-): VariantEntrySlice => {
+): EntrySlice => {
   const pkg = config.packages.find((p) => p.name === item.entry.packageName)!;
   const [variantRel, variantFull] = variantPaths(pkg.root, item.path, variant.modelId);
   const selector = { packageName: pkg.name, entryName: variant.modelId };
@@ -199,54 +198,31 @@ const buildVariantEntrySlice = (
     entry: selector,
     variantPath: variantFull,
     files,
-    subConfigJson: buildSubConfigJson(vConfig, selector, variantFull, new Set(nextClosure)),
+    subConfigJson: buildSubConfigJson(vConfig, variantFull, new Set(nextClosure)),
     ...(variant.damageState ? { damageState: variant.damageState } : {}),
   };
 };
 
-/** Expands a model into independent compiler slices, preserving the declared closure for callers. */
-export const sliceModelEntryVariants = (
+export const sliceWorkspaceEntry = (
   config: DirectoryWorkspace,
   item: { readonly entry: WorkspaceEntrySelector; readonly path: string },
+  kind: DeclaredAssetKind,
   closurePaths: readonly string[],
   filesByPath: ReadonlyMap<string, DirectoryFile>,
-): readonly VariantEntrySlice[] => {
-  const src = filesByPath.get(item.path)?.source;
-  if (!src || !/\bvariant\b/.test(src)) return [];
-  return elaborateModelVariants(src, item.path).map((variant) =>
-    buildVariantEntrySlice(config, item, closurePaths, filesByPath, variant),
-  );
-};
-
-/** Validates a model entry's sliced workspace through the same sealed graph used by compilation. */
-const validateModelEntryGraph = (
-  config: DirectoryWorkspace,
-  entry: WorkspaceEntrySelector,
-  ownerPath: string,
-  files: readonly DirectoryFile[],
-): void => {
-  const closurePaths = files.map((file) => file.path);
-  const variants = sliceModelEntryVariants(
-    config,
-    { entry, path: ownerPath },
-    closurePaths,
-    new Map(files.map((file) => [file.path, file])),
-  );
-  const slices = variants.length
-    ? variants
-    : [
-        {
-          subConfigJson: buildSubConfigJson(config, entry, ownerPath, new Set(closurePaths)),
-          files,
-        },
-      ];
-  for (const slice of slices) {
-    prepareDirectoryModelGraph(
-      readDirectoryWorkspace(slice.subConfigJson),
-      slice.files,
-      new Set(slice.files.map((f) => f.path)),
-    ).validate();
-  }
+): readonly EntrySlice[] => {
+  const src = kind === 'model' ? filesByPath.get(item.path)?.source : undefined;
+  const variants = src && /\bvariant\b/.test(src) ? elaborateModelVariants(src, item.path) : [];
+  if (variants.length)
+    return variants.map((variant) =>
+      buildVariantSlice(config, item, closurePaths, filesByPath, variant),
+    );
+  return [
+    {
+      entry: item.entry,
+      files: closurePaths.map((path) => filesByPath.get(path)!),
+      subConfigJson: buildSubConfigJson(config, item.path, new Set(closurePaths)),
+    },
+  ];
 };
 
 export const requireWorkspaceEntries = (
@@ -298,14 +274,15 @@ export const resolveWorkspaceEntryClosures = (snapshot: Snapshot) => {
     };
   });
   assertAllSourcesReachable(snapshot.files, reachable);
-  for (const item of closures) {
-    if (metaByPath.get(item.entryPath)?.kind === 'model') {
-      validateModelEntryGraph(
-        snapshot.config,
-        { packageName: item.packageName, entryName: item.entryName },
-        item.entryPath,
-        item.closure.map((p) => filesByPath.get(p)!),
-      );
+  for (const { entryPath, packageName, entryName, closure } of closures) {
+    if (metaByPath.get(entryPath)?.kind !== 'model') continue;
+    const item = { entry: { packageName, entryName }, path: entryPath };
+    for (const slice of sliceWorkspaceEntry(snapshot.config, item, 'model', closure, filesByPath)) {
+      prepareDirectoryModelGraph(
+        readDirectoryWorkspace(slice.subConfigJson),
+        slice.files,
+        new Set(slice.files.map((f) => f.path)),
+      ).validate();
     }
   }
   return closures;
