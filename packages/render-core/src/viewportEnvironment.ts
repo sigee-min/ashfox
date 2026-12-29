@@ -201,7 +201,9 @@ const createProbeGrid = (bounds: THREE.Box3, blockOrigin: THREE.Vector3): LightP
  */
 const withDiffuseStandIns = (root: THREE.Object3D, run: () => void): void => {
   const standIns = new Map<THREE.MeshStandardMaterial, THREE.MeshLambertMaterial>();
-  const standIn = (source: THREE.MeshStandardMaterial): THREE.MeshLambertMaterial => {
+  const standIn = (source: THREE.Material): THREE.Material => {
+    // Relighting an unlit effect would bounce unshadowed sunlight into sealed rooms.
+    if (!isThreeStandardMaterial(source)) return source;
     const known = standIns.get(source);
     if (known) return known;
     const { map, color, emissive, emissiveMap, emissiveIntensity, vertexColors } = source;
