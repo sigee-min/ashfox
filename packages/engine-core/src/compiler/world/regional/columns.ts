@@ -34,8 +34,8 @@ const BUILT = GROUND_ROLES.indexOf('built');
 /** A decoration is a small thing on its cell: one that is wider or has a crown is refused. */
 const checkSmall = (input: RegionalInput, decoration: WorldDecoration, span: SourceSpan) => {
   const source = input.objectOf(decoration.source);
-  const { sizeX, sizeZ, crown, heightTicks } = measureObject(source, input.intent.block / 1000);
-  if (sizeX === 1 && sizeZ === 1 && crown === 0) return heightTicks;
+  const { sizeX, sizeZ, crown } = measureObject(source, input.intent.block / 1000);
+  if (sizeX === 1 && sizeZ === 1 && crown === 0) return;
   const size = `${sizeX} by ${sizeZ} cells${crown ? ' with a crown' : ''}`;
   const message = `Decoration "${decoration.use.name}" takes ${size}; it must fit into one cell.`;
   throw new RegionalFailure({ code: 'world.decoration-too-large', message, span });
@@ -62,8 +62,8 @@ function groundFamilies(
     const { ground } = contentOf(packs, block.preset, 'terrain', block.span);
     const roles = (['top', 'shore', 'rock', 'bed', 'soil'] as const).map((role) => {
       const surface = surfaceOf(packs, ground[role], block.span);
-      const height = surface.decoration && checkSmall(input, surface.decoration, block.span);
-      return [role, indexOf(height ? { ...surface, decorationHeight: height } : surface)] as const;
+      if (surface.decoration) checkSmall(input, surface.decoration, block.span);
+      return [role, indexOf(surface)] as const;
     });
     const thresholds = block.preset.thresholds ?? {};
     const family = {
@@ -200,9 +200,10 @@ function choose(
     return mix.layers.length > 1 ? mixLayer(plan.seed, mix, x, z, 0) : 0;
   };
   const base = high === terrain.heights[at];
-  let role: GroundRole =
-    base && rockSlope !== undefined && terrain.slope[at]! / 2 >= rockSlope ? 'rock' : 'top';
-  if (base && terrain.waterDistance[at]! <= shoreBlocks) role = 'shore';
+  const skin = terrain.skin ?? terrain;
+  const slope = base ? skin.slope[at]! : 0;
+  let role: GroundRole = rockSlope !== undefined && slope / 2 >= rockSlope ? 'rock' : 'top';
+  if (base && skin.waterDistance[at]! <= shoreBlocks) role = 'shore';
   if (base && terrain.waterKind[at]) role = 'bed';
   const rock = pick(rockId);
   return {
@@ -247,6 +248,7 @@ export const tileColumns = (
     const z = minZ + Math.floor(at / tileBlocks) * stride;
     const samples = sources?.length ? contributors(sources, x, z, plan.seed) : empty;
     const top = terrain.heights[at]!;
+    const runs = rows?.get(at);
     const choice = choose(plan, terrain, at, x, z, top, top - terrain.slope[at]!, samples);
     if (choice.beds) strata.set(at, new Map([[top, choice]]));
     for (const key of [
@@ -260,8 +262,7 @@ export const tileColumns = (
       'soilDepth',
     ] as const)
       columns[key][at] = choice[key];
-    if (!samples.length) continue;
-    for (const { low, high } of rows?.get(at) ?? []) {
+    for (const { low, high } of runs ?? []) {
       if (high === terrain.heights[at]) continue;
       if (!strata.has(at)) strata.set(at, new Map());
       strata.get(at)!.set(high, choose(plan, terrain, at, x, z, high, low, samples));
@@ -305,16 +306,19 @@ export const tileDecorations = (
       }
     }
   }
-  const rows = plan.field.tiles.get(`${terrain.tile.tx},${terrain.tile.tz}`);
   const salt = blockSalt('decoration', plan.seed);
   const groups = new Map<WorldDecoration, { cells: number[]; turns: number[] }>();
   for (let at = 0; at < taken.length; at += 1) {
-    const { decoration, decorationHeight } = plan.surfaces[columns.surface[at]!]!;
-    if (terrain.heights[at] === plan.field.floor || taken[at] || !decoration) continue;
+    const { decoration } = plan.surfaces[columns.surface[at]!]!;
+    if (
+      terrain.heights[at] === plan.field.floor ||
+      terrain.skin?.cut[at] ||
+      taken[at] ||
+      !decoration
+    )
+      continue;
     const x = minX + (at % tileBlocks);
     const z = minZ + Math.floor(at / tileBlocks);
-    const base = terrain.heights[at]!;
-    if (rows?.get(at)?.some((r) => r.low >= base && r.low < base + decorationHeight!)) continue;
     const hash = worldBlockHash(x, 0, z, salt);
     if (hash / 0x100000000 >= decoration.density) continue;
     let group = groups.get(decoration);

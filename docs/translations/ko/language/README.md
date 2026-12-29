@@ -1388,7 +1388,18 @@ Ordered density operation in a terrain.
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `op` | `{"kind":"enum","values":["union","intersection","subtract"]}` | false | — | Apply in written order. |
+| `op` | `{"kind":"enum","values":["union","intersection","subtract","protect"]}` | false | — | Apply in written order. Protected solids survive all cuts. |
+| `shape` | `{"kind":"enum","values":["box","sweep","chamber","shaft","dome","landing"]}` | true | — | Bounded shape. Defaults to a box. |
+| `axis_x` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | true | — | X coordinates from the domain centre. |
+| `axis_z` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | true | — | Z coordinates from the domain centre. |
+| `width` | `{"kind":"list","of":{"kind":"number","unit":"block","min":1,"max":65536},"maxItems":9007199254740991}` | true | — | Sweep radius. |
+| `floor` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-16383,"max":16383},"maxItems":9007199254740991}` | true | — | Elevation of the route floor. |
+| `headroom` | `{"kind":"list","of":{"kind":"number","unit":"block","min":1,"max":32767},"maxItems":9007199254740991}` | true | — | Height of the cut above the floor. |
+| `depth` | `{"kind":"list","of":{"kind":"number","unit":"block","min":0,"max":32767},"maxItems":9007199254740991}` | true | — | Incision from the rim to the floor. |
+| `bank` | `{"kind":"list","of":{"kind":"number","unit":"plain","min":0,"max":1},"maxItems":9007199254740991}` | true | — | Fraction of the radius occupied by the bank. When written, needs depth. |
+| `falloff` | `{"kind":"list","of":{"kind":"number","unit":"plain","min":0,"max":16},"maxItems":9007199254740991}` | true | — | Exponent of the bank profile. When written, needs bank. |
+| `fade` | `{"kind":"number","unit":"block","min":1,"max":65536}` | true | — | Distance over which the incision tapers at both ends. When written, needs depth. |
+| `lining` | `{"kind":"number","unit":"block","min":0.5,"max":16383}` | true | — | Thickness of the solid shell outside a sweep. |
 | `low` | `{"kind":"vec3","unit":"block"}` | false | — | Inclusive lower corner in terrain blocks. |
 | `high` | `{"kind":"vec3","unit":"block"}` | false | — | Exclusive upper corner in terrain blocks. |
 | `noise` | `{"kind":"number","unit":"block","min":0,"max":16384}` | true | — | Amplitude of signed three-dimensional noise in blocks. When written, needs period. |

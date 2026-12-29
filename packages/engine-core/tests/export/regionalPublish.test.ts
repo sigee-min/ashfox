@@ -8,7 +8,7 @@ import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
-import { KIT, deliveryWorld, NEAR, poolOf } from '../support/regionaldelivery';
+import { BANDED, KIT, deliveryWorld, NEAR, poolOf } from '../support/regionaldelivery';
 
 /** A publication of a regional world is atomic, and the same input gives the same bytes (#3720). */
 const unread = encodeGlbContainer({}, new Uint8Array(0)).subarray(1);
@@ -111,6 +111,59 @@ registerTest(
     assert.equal(actual.generation, control.generation);
     const flat = KIT.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, '');
     const plain = NEAR.replace(/zone core[^]*?preview/, 'preview');
+    // Removing the stream bed at x=63 exposes the lower outlet across the tile edge.
+    const reach = 'volume reach { op = subtract; low = (60b, 0b, -2b); high = (97b, 22b, 35b); }';
+    const flooded = deliveryWorld(
+      plain
+        .replaceAll('192m', '640m')
+        .replace('seed = 3', 'seed = 417')
+        .replace('terrain ground {', `terrain ground { ${reach}`),
+      flat.replace('relief = 0m', 'relief = 5m'),
+    );
+    for (const tx of [0, 1, 1, 0]) {
+      const t = regionalTile(flooded.plan, { tx, tz: 0 }).terrain;
+      const i = 32 * 64 + (tx ? 0 : 63);
+      assert.deepEqual(
+        [t.heights[i], t.waterKind[i], t.waterLevelTicks[i], t.waterDistance[i]],
+        [0, 1, 14, 0],
+      );
+    }
+    const carved = deliveryWorld(
+      plain.replace(
+        'terrain ground {',
+        `terrain ground {
+      volume cellar { op = subtract; shape = chamber; low = (-6b, -6b, -5b); high = (6b, -2b, 6b); }
+      volume deck { op = union; shape = landing; low = (-2b, -8b, -2b); high = (2b, -5b, 3b); }
+      volume pier { op = protect; low = (2b, 1b, 0b); high = (3b, 4b, 1b); }
+      volume tunnel { op = subtract; shape = sweep; low = (-16b, 0b, -5b); high = (16b, 8b, 5b);
+        axis_x = [-10b, 0b, 10b]; axis_z = [-1b, 0b, 1b]; width = [2b, 3b, 2b];
+        floor = [1b, 1b, 1b]; headroom = [3b, 3b, 3b]; }
+      volume shaft { op = subtract; shape = shaft; low = (6b, 4b, -1b); high = (9b, 8b, 2b); }`,
+      ),
+      BANDED.replace('relief = 10m', 'relief = 0m')
+        .replace(/landform bay [^}]+}/, '')
+        .replace('top = ground.MossSurface', 'top = gravel')
+        .replace(
+          'export surface gravel {',
+          'export surface gravel { decoration { use = post; density = 1; }',
+        ),
+    );
+    for (const tx of [0, -1]) {
+      const { solids, columns, decorations, heights } = regionalTile(carved.plan, { tx, tz: 0 });
+      assert.deepEqual(solids[tx ? 63 : 0], [
+        { low: -18, high: -10 },
+        { low: -4, high: 2 },
+        { low: 8, high: 14 },
+      ]);
+      if (!tx) {
+        const cover = (i: number) =>
+          decorations.some(({ cells }) => cells.includes(i)) && heights[i];
+        assert.deepEqual([cover(0), cover(7)], [14, false]);
+        assert.equal(columns.surface[12], columns.surface[20]);
+        assert.deepEqual(solids[2]?.at(-1), { low: -4, high: 14 });
+        assert.deepEqual(solids[7], [{ low: -18, high: 2 }]);
+      }
+    }
     const before = deliveryWorld(plain.replace('terrain ground', source + ' terrain ground'), flat);
     const after = deliveryWorld(plain.replace('preview', source + ' preview'), flat);
     for (const tx of [0, -1]) {

@@ -107,6 +107,31 @@ Use `noise` and `period` together to roughen a box inside its bounds. The amplit
 half-block steps from zero to 16384 blocks. The period is 1 to 1024 whole blocks. The
 world seed and volume name determine the noise. Renaming a box keeps its place in the order.
 
+#### Cut a route
+
+Use a named `volume` with `op = subtract` and `shape = sweep` on the domain terrain.
+For a route that starts in daylight and enters a hillside, set `headroom` above the
+hill at the first control and lower it to the tunnel height at the last control.
+In the `traverse` example,
+`sound` meets the sea, `passage` runs under the plain and `fork` joins `gorge`.
+
+- Write matching lists of 2 to 16 controls for `axis_x`, `axis_z`, `width`,
+  `floor` and `headroom`. Use whole blocks. Coordinates follow the same frame as
+  `low` and `high`. The width is a radius. The floor sets the grade, and the cut
+  ends at floor plus headroom. Keep bends, ends and the whole lining inside the bounds.
+- For sloping banks, add `depth` from rim to floor and `bank` from 0 to 1, the
+  fraction of each radius taken up by the slope. A zero bank leaves a vertical wall.
+  An optional positive `falloff` exponent up to 16 shapes the rise. The default is 1.
+  These lists have one value per control. Depth cannot exceed headroom.
+- `fade` raises the floor by the incision depth at each end, tapering over the given
+  number of blocks along the axis. The two fades must fit without overlap. A sweep
+  with vertical walls can use `depth` with `fade` alone. Optional `lining` adds a
+  solid shell in half-block steps before the cut. Later cuts can open branches.
+- For an ellipsoid, vertical cylinder or flat-bottomed vault use `shape = chamber`,
+  `shaft` or `dome` with the bounding corners. A `landing` is a flat-topped union
+  with a tapered underside and no noise. Use `op = protect` for rock that must
+  remain solid after every cut and intersection. The default shape is `box`.
+
 #### Blend terrain sources
 
 Place up to 15 more terrain rectangles inside the domain terrain. Give each one a world-space

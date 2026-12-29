@@ -8,6 +8,7 @@ import { deepFreeze } from '../../../immutable';
 import { resolveImportPath } from '../../stdlib/resolve';
 import type { SourceSpan } from '../../source/contract';
 import { compareStrings, indexPackClosure, lookupPackExport } from './packs';
+import { checkAxis, sweepOf } from './sweep';
 import { worldPreview } from './preview';
 import { createDiagSink, hintClosest, parseValueText, type ParsedWorldDraft } from './parse';
 import { WORLD_PACK_TABLE } from './packSchema';
@@ -19,7 +20,7 @@ import {
   WORLD_VOLUME_TABLE,
   fieldsForBlock,
 } from './schema';
-import type { WorldBlockKind, WorldIntent, WorldNamedBlockKind } from './schema';
+import type { TerrainVolume, WorldBlockKind, WorldIntent, WorldNamedBlockKind } from './schema';
 import type {
   DiagSink,
   ParsedWorldField,
@@ -460,6 +461,7 @@ function resolveVolumes(
   fields: Record<string, unknown>,
 ) {
   return volumes.map(({ name, span, fields: body }) => {
+    const start = ctx.diags.length;
     const values = resolveFields(ctx, READERS, WORLD_VOLUME_TABLE, 'volume', body, span);
     const { low, high } = values;
     if (Array.isArray(low) && Array.isArray(high) && Array.isArray(fields.size)) {
@@ -483,7 +485,17 @@ function resolveVolumes(
           'Increase each axis within the terrain and signed tick range.',
         );
     }
-    return { name, span, ...values };
+    const volume = { name, span, ...values } as TerrainVolume;
+    if (ctx.diags.length !== start) return volume;
+    const sweep = sweepOf(volume, (reason) => {
+      ctx.fail(
+        'world.invalid-volume',
+        `Volume "${name}" ${reason}.`,
+        span,
+        'Check the shape, bounds and profile controls.',
+      );
+    });
+    return sweep ? { ...volume, sweep } : volume;
   });
 }
 
@@ -620,23 +632,13 @@ function validateProfile(
   for (const band of [altitude, depth, climate])
     if (band && band[0] === band[1]) invalid('has an empty band');
   if (phase !== undefined && phase >= terrace!) invalid('needs phase smaller than terrace');
-  checkAxis(source, invalid);
+  const { axis_x, axis_z, width, relief, falloff } = source;
+  if ([axis_x, axis_z, width, relief, falloff].some(Boolean)) {
+    const error = checkAxis(axis_x, axis_z, [width, relief, falloff]);
+    if (error) invalid(error);
+  }
   if (source.priority !== undefined) {
     if (source.frame !== 'world' || source.volumes)
       invalid('needs a world origin and cannot own volume operations');
-  }
-}
-
-function checkAxis(
-  { axis_x, axis_z, width, relief, falloff }: WorldIntent['terrains'][number],
-  invalid: (reason: string) => void,
-) {
-  const controls = [axis_x, axis_z, width, relief, falloff];
-  if (controls.some(Boolean)) {
-    const n = axis_x?.length ?? 0;
-    if (n < 2 || n > 16 || controls.some((row) => row?.length !== n))
-      return invalid('needs 2 to 16 matching controls');
-    else if (axis_x!.some((x, i) => i > 0 && x === axis_x![i - 1] && axis_z![i] === axis_z![i - 1]))
-      invalid('has coincident consecutive controls');
   }
 }

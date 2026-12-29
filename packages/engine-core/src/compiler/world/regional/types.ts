@@ -146,7 +146,6 @@ export interface PlanSurface {
   readonly patchBlocks: number;
   readonly layers: readonly WorldSurfaceLayer[];
   readonly decoration?: WorldDecoration;
-  readonly decorationHeight?: number;
 }
 
 /** What a column is, as the index in `TileColumns.role`; `built` holds a constructed surface. */

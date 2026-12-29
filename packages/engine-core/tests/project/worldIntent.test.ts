@@ -129,6 +129,14 @@ const PACK_BAD: [string, string, string][] = [
   ['plinth = 2b;', '', 'world.missing-field'],
 ];
 const PLACED_BAD: [string, string, string][] = [
+  ...['width = [1b]', 'width = [1b, 9b]', 'width = [1b, 1b]; headroom = [4b, 4b]'].map(
+    (profile, i): [string, string, string] => [
+      'terrain ground {',
+      `terrain ground { volume cut { op = subtract; shape = sweep; low = (-4b, 0b, -2b); high = (4b, 3b, 2b);
+        axis_x = [-2b, 2b]; axis_z = [0b, 0b]; floor = [0b, 0b]; ${profile}; ${i < 2 ? 'headroom = [2b, 2b];' : ''} }`,
+      'world.invalid-volume',
+    ],
+  ),
   [
     'terrain ground {',
     'terrain ground { volume shelf { op = union; low = (-1b, -0.5b, 0b); high = (1b, 1b, 2b); period = 1025b; noise = 1b; }',

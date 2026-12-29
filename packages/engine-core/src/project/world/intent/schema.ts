@@ -322,10 +322,56 @@ const WORLD_FIELD_TABLE = deepFreeze({
   },
 } as const satisfies WorldSchema);
 
+const controls = (help: string, min: number, max: number) =>
+  field({ valueKind: 'numberList', units: ['block'], min, max }, help);
+
 // At period p, trilinear integer weights sum to (2p)(4p)(2p).
 // With 16-bit corners, 16 * 1024 ** 3 * 65536 = 2 ** 50, exact in a Number.
 export const WORLD_VOLUME_TABLE = deepFreeze({
-  op: enumField(['union', 'intersection', 'subtract'], 'Apply in written order.', true),
+  op: enumField(
+    ['union', 'intersection', 'subtract', 'protect'],
+    'Apply in written order. Protected solids survive all cuts.',
+    true,
+  ),
+  shape: enumField(
+    ['box', 'sweep', 'chamber', 'shaft', 'dome', 'landing'],
+    'Bounded shape. Defaults to a box.',
+  ),
+  axis_x: controls('X coordinates from the domain centre.', -65536, 65536),
+  axis_z: controls('Z coordinates from the domain centre.', -65536, 65536),
+  width: controls('Sweep radius.', 1, 65536),
+  floor: controls('Elevation of the route floor.', -16383, 16383),
+  headroom: controls('Height of the cut above the floor.', 1, 32767),
+  depth: controls('Incision from the rim to the floor.', 0, 32767),
+  bank: field(
+    { valueKind: 'numberList', units: PLAIN, min: 0, max: 1, needs: ['depth'] },
+    'Fraction of the radius occupied by the bank.',
+  ),
+  falloff: field(
+    {
+      valueKind: 'numberList',
+      units: PLAIN,
+      min: 0,
+      minExclusive: true,
+      max: 16,
+      needs: ['bank'],
+    },
+    'Exponent of the bank profile.',
+  ),
+  fade: field(
+    {
+      valueKind: 'dist',
+      units: ['block'],
+      min: 1,
+      max: 65536,
+      needs: ['depth'],
+    },
+    'Distance over which the incision tapers at both ends.',
+  ),
+  lining: field(
+    { valueKind: 'height', units: ['block'], min: 0.5, max: 16383 },
+    'Thickness of the solid shell outside a sweep.',
+  ),
   low: field(
     { valueKind: 'coord3', units: ['block'], required: true },
     'Inclusive lower corner in terrain blocks.',
@@ -398,7 +444,30 @@ type Fields<T> = {
 };
 
 export type WorldBlockFields<K extends WorldBlockKind> = Fields<Table[K]>;
-type TerrainVolume = Fields<typeof WORLD_VOLUME_TABLE> & {
+interface SweepPoint {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+  readonly floor: number;
+  readonly clearance: number;
+  readonly depth: number;
+  readonly bank: number;
+  readonly exponent: number;
+  readonly length: number;
+}
+
+interface SweepEdge {
+  readonly id: string;
+  readonly a: SweepPoint;
+  readonly b: SweepPoint;
+  readonly minX: number;
+  readonly minZ: number;
+  readonly maxX: number;
+  readonly maxZ: number;
+}
+
+export type TerrainVolume = Fields<typeof WORLD_VOLUME_TABLE> & {
+  readonly sweep?: { readonly edges: readonly SweepEdge[]; readonly length: number };
   readonly name: string;
   readonly span: SourceSpan;
 };

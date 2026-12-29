@@ -8,7 +8,44 @@ world traverse {
   projection_scale = 850;
   look = p.day;
 
-  terrain ground { preset = p.mainland; size = (640m, 640m); }
+  terrain ground {
+    preset = p.mainland; size = (640m, 640m);
+    volume sound {
+      op = subtract; shape = sweep; low = (-172b, -5b, -32b); high = (-85b, 42b, 18b);
+      axis_x = [-156b, -138b, -129b, -116b, -107b]; axis_z = [-12b, -6b, -8b, -5b, -7b];
+      width = [12b, 8b, 5b, 6b, 4b]; floor = [-4b, -3b, -2b, 0b, 1b];
+      headroom = [40b, 40b, 40b, 39b, 36b]; depth = [12b, 22b, 26b, 24b, 24b];
+      bank = [0.5, 0.27, 0.1, 0.22, 0.32]; falloff = [2, 1, 2, 3, 1]; fade = 6b;
+    }
+    volume passage {
+      op = subtract; shape = sweep; low = (-126b, 4b, -18b); high = (-30b, 42b, 22b);
+      axis_x = [-116b, -106b, -93b, -80b, -68b, -55b, -46b];
+      axis_z = [-4b, 2b, 5b, 1b, 6b, 9b, 7b];
+      width = [6b, 4b, 3b, 3b, 3b, 4b, 4b]; floor = [5b, 5b, 5b, 5b, 5b, 5b, 5b];
+      headroom = [34b, 8b, 5b, 5b, 5b, 6b, 6b];
+    }
+    volume hall {
+      op = subtract; shape = dome; low = (-58b, 5b, -1b); high = (-34b, 13b, 17b);
+      noise = 0.5b; period = 3b;
+    }
+    volume gorge {
+      op = subtract; shape = sweep; low = (-6b, -8b, -92b); high = (70b, 55b, 96b);
+      axis_x = [41b, 46b, 39b, 29b, 35b, 46b, 42b, 33b];
+      axis_z = [-73b, -51b, -27b, -6b, 15b, 33b, 54b, 76b];
+      width = [7b, 10b, 12b, 11b, 12b, 10b, 8b, 6b];
+      floor = [4b, -1b, -4b, -7b, -5b, -3b, 0b, 6b];
+      headroom = [46b, 46b, 46b, 46b, 46b, 46b, 46b, 46b];
+      depth = [28b, 31b, 34b, 38b, 36b, 34b, 32b, 24b];
+      bank = [0.8, 0.4, 0.27, 0.25, 0.15, 0.4, 0.5, 0.8];
+      falloff = [1, 2, 3, 2, 3, 1, 2, 1]; fade = 15b;
+    }
+    volume fork {
+      op = subtract; shape = sweep; low = (20b, -8b, -32b); high = (95b, 52b, 12b);
+      axis_x = [30b, 48b, 63b, 77b]; axis_z = [-6b, -9b, -17b, -18b];
+      width = [6b, 5b, 5b, 3b]; floor = [-7b, -4b, 2b, 8b]; headroom = [46b, 46b, 46b, 42b];
+      depth = [30b, 35b, 30b, 26b]; bank = [0, 0.25, 0.5, 0.8]; fade = 7b;
+    }
+  }
   terrain coast {
     preset = p.outcrop; size = (134m, 422m); at = (-143m, 0m, -30m); frame = world;
     priority = 3; transition = 20b;

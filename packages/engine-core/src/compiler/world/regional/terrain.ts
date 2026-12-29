@@ -3,6 +3,7 @@
  * tile by tile. The datum and `at` of the terrain are applied here, once: X and Z stay counted
  * from the terrain centre, and world-framed coordinates are shifted by `offsetX` and `offsetZ`.
  */
+import { terrainAxis } from '../../../math/terrainAxis';
 import type { TerrainSource } from '../regions/types';
 import type { WorldIntent, WorldBlockIntent } from '../../../project/world/intent';
 import type { Bounds2, UsableGrid } from '../frontage';
@@ -35,7 +36,6 @@ export interface WorldTerrain {
 export interface ZoneGround {
   readonly grid: UsableGrid & { readonly waterLevelTicks: Int32Array };
   readonly tiles: number;
-  readonly overhead: Int32Array;
 }
 
 type Terrain = WorldBlockIntent<'terrain'>;
@@ -59,38 +59,6 @@ function presetOf(
     seaLevelMeters: preset.seaLevelMeters + lift,
     baseElevationMeters: preset.baseElevationMeters + lift,
   };
-}
-
-// Catmull-Rom interpolates the authored positions. Linear attributes prevent
-// overshoot of positive widths and exponents between controls.
-function axisOf(block: Terrain) {
-  const axis: TerrainSource['axis'][number][] = [];
-  const n = block.axis_x?.length ?? 0;
-  for (let i = 1; i < n; i++) {
-    for (let j = i === 1 ? 0 : 1; j <= 8; j++) {
-      const t = j / 8;
-      const cubic = (row: readonly number[]) => {
-        const a = row[Math.max(0, i - 2)]!,
-          b = row[i - 1]!,
-          c = row[i]!,
-          d = row[Math.min(n - 1, i + 1)]!;
-        return b + t * 0.5 * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
-      };
-      const mix = (row: readonly number[]) => row[i - 1]! + (row[i]! - row[i - 1]!) * t;
-      const x = cubic(block.axis_x!),
-        z = cubic(block.axis_z!);
-      const last = axis.at(-1);
-      if (last?.x === x && last.z === z) continue;
-      axis.push({
-        x,
-        z,
-        radius: mix(block.width!),
-        relief: 2 * mix(block.relief!),
-        falloff: mix(block.falloff!),
-      });
-    }
-  }
-  return axis;
 }
 
 function sourceOf(
@@ -135,7 +103,11 @@ function sourceOf(
     erosion: block.erosion ?? 0,
     terrace: block.terrace ?? 0,
     phase: block.phase ?? 0,
-    axis: axisOf(block),
+    axis: terrainAxis(block.axis_x ?? [], block.axis_z ?? [], (mix) => ({
+      radius: mix(block.width!),
+      relief: 2 * mix(block.relief!),
+      falloff: mix(block.falloff!),
+    })),
   };
 }
 
@@ -203,7 +175,6 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
   const { minX, minZ, maxX, maxZ } = bounds;
   const sizeX = maxX - minX + 1;
   const sizeZ = maxZ - minZ + 1;
-  const overhead = new Int32Array(sizeX * sizeZ).fill(0x7fffffff);
   const usable = new Uint8Array(sizeX * sizeZ);
   const water = new Uint8Array(sizeX * sizeZ);
   const heightTicks = new Int32Array(sizeX * sizeZ);
@@ -220,7 +191,6 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
         0,
         projectTerrain(terrain.field, tileBlocks),
       );
-      const rows = terrain.field.tiles.get(`${tx},${tz}`);
       tiles += 1;
       const lastZ = Math.min(maxZ, tile.minZ + tileBlocks - 1);
       const lastX = Math.min(maxX, tile.minX + tileBlocks - 1);
@@ -228,8 +198,6 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
         for (let x = Math.max(minX, tile.minX); x <= lastX; x += 1) {
           const from = (z - tile.minZ) * tileBlocks + (x - tile.minX);
           const to = (z - minZ) * sizeX + (x - minX);
-          const ceiling = rows?.get(from)?.find((r) => r.low >= tile.heights[from]!);
-          if (ceiling) overhead[to] = ceiling.low;
           usable[to] = tile.buildable[from]!;
           water[to] = tile.waterKind[from]!;
           heightTicks[to] = tile.heights[from]!;
@@ -239,5 +207,5 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
     }
   }
   const grid = { minX, minZ, sizeX, sizeZ, usable, water, heightTicks, waterLevelTicks };
-  return { grid, tiles, overhead };
+  return { grid, tiles };
 };

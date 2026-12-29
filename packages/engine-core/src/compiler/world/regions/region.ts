@@ -615,7 +615,7 @@ export interface WaterSpan {
 }
 interface Projection {
   readonly floor: number;
-  readonly height: (x: number, z: number) => number | undefined;
+  readonly height: (x: number, z: number, eyeTick?: number) => number | undefined;
   readonly water: ReadonlyMap<string, WaterSpan>;
   readonly ceiling: (x: number, z: number) => number;
 }
@@ -646,21 +646,27 @@ function held(
   original: WaterSpan | undefined,
 ) {
   if (h !== undefined && h <= projection.floor) return;
-  if (original && (h === undefined || h < original.level)) return original;
-  return projection.water.get(`${x},${z}`);
+  const water = projection.water.get(`${x},${z}`) ?? original;
+  return water && (h === undefined || h < water.level) ? water : undefined;
 }
 
 // A breach can expose an existing low pocket beyond the footprint of the cut.
 // Visit only tiles the water reaches and stop at the signed domain boundary.
-function openGround(s: CatchmentSummary, spec: RegionTerrainSpec, projection: Projection) {
+function groundAt(s: CatchmentSummary, spec: RegionTerrainSpec, projection: Projection) {
   const terrain = normalizeTerrain(spec);
   const tiles = new Map<string, RegionTile>();
   const side = s.tileBlocks;
-  return (x: number, z: number, level: number) => {
+  const square: SquareState = {
+    kind: WATER_NONE,
+    level: 0,
+    root: -1,
+    rim: -INF,
+  };
+  return (x: number, z: number) => {
     const tx = floorDiv(x, side),
       tz = floorDiv(z, side);
     if (tx < terrain.minTx || tx >= terrain.maxTx || tz < terrain.minTz || tz >= terrain.maxTz)
-      return false;
+      return;
     const key = `${tx},${tz}`;
     let tile = tiles.get(key);
     if (!tile) {
@@ -668,15 +674,27 @@ function openGround(s: CatchmentSummary, spec: RegionTerrainSpec, projection: Pr
       tiles.set(key, tile);
     }
     const i = (z - tile.minZ) * side + x - tile.minX;
-    const h = projection.height(x, z) ?? tile.heights[i]!;
-    return (
-      !tile.waterKind[i] && h > projection.floor && h < level && level <= projection.ceiling(x, z)
-    );
+    const bed = tile.heights[i]!;
+    const h = projection.height(x, z) ?? bed;
+    if (h <= projection.floor) return;
+    const kind = tile.waterKind[i]! as WaterKind;
+    const level = tile.waterLevelTicks[i]!;
+    if (!kind || h >= level) return { h };
+    const flow = tile.flow[i]!;
+    // Lowered beds can receive water but cannot seed a flood from their old surface.
+    if (h < bed) {
+      if (kind !== WATER_STREAM) return { h };
+      const surface = Math.min(h + (level - bed), projection.ceiling(x, z));
+      return { h, stream: { kind, level: surface, flow, root: -1 } };
+    }
+    if (kind === WATER_LAKE) evalSquareRim(s, x, z, square);
+    const root = kind === WATER_LAKE ? square.root : -1;
+    return { h, water: { kind, level, flow, root } };
   };
 }
 
 function fillOpening(
-  open: ReturnType<typeof openGround>,
+  open: (x: number, z: number, level: number) => boolean,
   filled: Map<string, WaterSpan>,
   start: SignedCell,
   water: WaterSpan,
@@ -699,42 +717,42 @@ export function floodCuts(
   projection: Projection,
   cuts: readonly SignedCell[],
 ) {
-  const open = openGround(s, spec, projection);
+  const sample = groundAt(s, spec, projection);
+  const open = (x: number, z: number, level: number) => {
+    const cell = sample(x, z);
+    return !!cell && !cell.water && cell.h < level && level <= projection.ceiling(x, z);
+  };
   const sources: { cut: SignedCell; water: WaterSpan }[] = [];
-  let last: string | undefined, sample: ReturnType<typeof waterSampler>;
+  const streams = new Map<string, WaterSpan>();
   for (const cut of cuts) {
     const { x, z } = cut;
-    const tx = floorDiv(x, s.tileBlocks),
-      tz = floorDiv(z, s.tileBlocks);
-    if (last !== `${tx},${tz}`) {
-      last = `${tx},${tz}`;
-      sample = waterSampler(s, { tx, tz }, 1);
-    }
-    if (sample!(x, z)) continue;
-
+    const cell = sample(x, z);
+    if (!cell || cell.water) continue;
+    if (cell.stream) streams.set(`${x},${z}`, cell.stream);
     for (const [, dx, dz] of CARDINAL_DIRS) {
-      const u = x + dx,
-        v = z + dz;
-      const water = sample!(u, v);
-      if (!water) continue;
-      const h = projection.height(u, v);
-      if (held(projection, u, v, h, water)) sources.push({ cut, water });
+      const water = sample(x + dx, z + dz)?.water;
+      if (water) sources.push({ cut, water });
     }
   }
   const filled = new Map<string, WaterSpan>();
   sources.sort((a, b) => a.water.level - b.water.level || a.cut.z - b.cut.z || a.cut.x - b.cut.x);
   for (const { cut, water } of sources) fillOpening(open, filled, cut, water);
+  for (const [key, stream] of streams) if (!filled.has(key)) filled.set(key, stream);
   return filled;
 }
 
 function projectGround(square: PaddedTile, minX: number, minZ: number, projection: Projection) {
   const { size, heights, waterKinds, waterLevels, flows, lakeRoots } = square;
+  let original: Int32Array | undefined;
   for (let i = 0; i < heights.length; i++) {
     const x = minX + (i % size) - 1,
       z = minZ + Math.floor(i / size) - 1;
-    const h = projection.height(x, z);
+    const h = projection.height(x, z, Infinity);
     if (h === undefined && !projection.water.size) continue;
-    if (h !== undefined) heights[i] = h;
+    if (h !== undefined && h !== heights[i]) {
+      original ??= heights.slice();
+      heights[i] = h;
+    }
     const kind = waterKinds[i]! as WaterKind;
     const water = held(
       projection,
@@ -748,6 +766,17 @@ function projectGround(square: PaddedTile, minX: number, minZ: number, projectio
     flows[i] = water?.flow ?? 0;
     lakeRoots[i] = water?.root ?? -1;
   }
+  return original;
+}
+
+function stepAt(heights: Int32Array, i: number, size: number) {
+  const h = heights[i]!;
+  return Math.max(
+    Math.abs(h - heights[i - 1]!),
+    Math.abs(h - heights[i + 1]!),
+    Math.abs(h - heights[i - size]!),
+    Math.abs(h - heights[i + size]!),
+  );
 }
 
 /** Distances to water; cells around the tile are read as their own tiles would make them. */
@@ -756,23 +785,52 @@ const shoreSamples = (
   terrain: NormalizedTerrain,
   tile: SignedTile,
   band: number,
-  waterKind: Uint8Array,
+  padded: PaddedTile,
   projection?: Projection,
 ): Uint16Array => {
   const T = terrain.tileBlocks;
   const [minX, minZ] = [tile.tx * T, tile.tz * T];
   const sample = band > 0 ? waterSampler(s, tile, band) : undefined;
   return waterDistances(T, band, (x, z) => {
-    if (x >= 0 && z >= 0 && x < T && z < T) return waterKind[z * T + x] !== WATER_NONE;
+    if (x >= 0 && z >= 0 && x < T && z < T)
+      return padded.waterKinds[(z + 1) * padded.size + x + 1] !== WATER_NONE;
     const [wx, wz] = [minX + x, minZ + z];
     // Beyond the domain there are no tiles, so no water.
     if (wx < terrain.minTx * T || wx >= terrain.maxTx * T) return false;
     if (wz < terrain.minTz * T || wz >= terrain.maxTz * T) return false;
     const original = sample!(wx, wz);
-    const h = projection?.height(wx, wz);
+    const h = projection?.height(wx, wz, Infinity);
     return !!(projection ? held(projection, wx, wz, h, original) : original);
   });
 };
+
+// A cut changes the face it exposes. The intact rim keeps its original
+// material even beside a new cliff or inlet. Buildability uses the final steps.
+function projectSurface(
+  s: CatchmentSummary,
+  terrain: NormalizedTerrain,
+  tile: SignedTile,
+  band: number,
+  padded: PaddedTile,
+  projection?: Projection,
+) {
+  const side = terrain.tileBlocks;
+  const shore = projection && band ? shoreSamples(s, terrain, tile, band, padded) : undefined;
+  const original = projection && projectGround(padded, tile.tx * side, tile.tz * side, projection);
+  const waterDistance = shoreSamples(s, terrain, tile, band, padded, projection);
+  if (!projection) return { waterDistance };
+  const slope = new Uint16Array(side * side);
+  const cut = new Uint8Array(side * side);
+  for (let i = 0; i < slope.length; i++) {
+    const pi = (Math.floor(i / side) + 1) * padded.size + (i % side) + 1;
+    const h = padded.heights[pi]!;
+    const prior = original?.[pi] ?? h;
+    slope[i] = stepAt(original && prior === h ? original : padded.heights, pi, padded.size);
+    if (shore && prior !== h) shore[i] = waterDistance[i]!;
+    if (prior > h) cut[i] = 1;
+  }
+  return { waterDistance, skin: { slope, waterDistance: shore ?? waterDistance, cut } };
+}
 
 /**
  * Evaluates one signed 64 m tile deterministically inside the terrain domain. `shoreBandBlocks`
@@ -810,8 +868,8 @@ export const region = (
     buffer,
     computeBanks(buffer.level, size),
   );
-  if (projection) projectGround(padded, minX, minZ, projection);
   const n = T * T;
+  const { skin, waterDistance } = projectSurface(s, terrain, tile, band, padded, projection);
   const [heights, waterKind, waterLevelTicks] = [
     new Int32Array(n),
     new Uint8Array(n),
@@ -830,12 +888,7 @@ export const region = (
       waterLevelTicks[i] = padded.waterLevels[pi]!;
       flow[i] = padded.flows[pi]!;
       if (padded.lakeRoots[pi]! >= 0) roots.add(padded.lakeRoots[pi]!);
-      const ms = Math.max(
-        Math.abs(h - padded.heights[pi - 1]!),
-        Math.abs(h - padded.heights[pi + 1]!),
-        Math.abs(h - padded.heights[pi - padded.size]!),
-        Math.abs(h - padded.heights[pi + padded.size]!),
-      );
+      const ms = stepAt(padded.heights, pi, padded.size);
       slope[i] = Math.min(65535, ms);
       buildable[i] =
         h !== projection?.floor &&
@@ -859,8 +912,9 @@ export const region = (
     heights,
     waterKind,
     waterLevelTicks,
-    waterDistance: shoreSamples(s, terrain, tile, band, waterKind, projection),
+    waterDistance,
     slope,
+    ...(skin && { skin }),
     buildable,
     flow,
     lakeOwners: Object.freeze([...roots].sort((a, b) => a - b).map((r) => lakeAt(s, r))),
