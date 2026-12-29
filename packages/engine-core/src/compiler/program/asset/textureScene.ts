@@ -1,9 +1,11 @@
 import { compareText } from '@ashfox/internal-contracts';
 import {
+  aabbDisjoint,
   cylinderLocalBounds,
   distanceToObb,
   rotateDirByChain,
   transformPointByChain,
+  unionObbBounds,
   worldAabbFromBasis,
   type TransformLink,
 } from '../../../math/obb';
@@ -338,25 +340,16 @@ export const buildTextureSceneContext = (ir: InstantiatedAssetIr): TextureSceneC
         : ZERO3;
     collectObbs(instance.geometry, offset, [], obbs);
   }
-  const min: [number, number, number] =
-    obbs.length === 0 ? [0, 0, 0] : [Infinity, Infinity, Infinity];
-  const max: [number, number, number] =
-    obbs.length === 0 ? [1, 1, 1] : [-Infinity, -Infinity, -Infinity];
+  const { min: boundsMin, max: boundsMax } = unionObbBounds(obbs, [1, 1, 1]);
   const byChart = groupBy(
     obbs.filter((obb): obb is SceneObb & { readonly chartKey: string } => obb.chartKey !== null),
     (obb) => obb.chartKey,
   );
-  for (const obb of obbs) {
-    for (let i = 0; i < 3; i += 1) {
-      min[i] = Math.min(min[i]!, obb.aabbMin[i]!);
-      max[i] = Math.max(max[i]!, obb.aabbMax[i]!);
-    }
-  }
   return {
     obbs,
     byChart,
-    boundsMin: min,
-    boundsMax: max,
+    boundsMin,
+    boundsMax,
     worldPointFor: (chartKey, region, x, y) => {
       const obb = byChart.get(chartKey)?.[0];
       return obb === undefined
@@ -383,11 +376,7 @@ const collectAoNeighbors = (
   const pad = radius + probeOffset;
   const nearby: SceneObb[] = [];
   for (const other of scene.obbs) {
-    let skip = other.id === owner.id;
-    for (let i = 0; !skip && i < 3; i += 1)
-      skip =
-        other.aabbMax[i]! < owner.aabbMin[i]! - pad || other.aabbMin[i]! > owner.aabbMax[i]! + pad;
-    if (skip) continue;
+    if (other.id === owner.id || aabbDisjoint(other, owner, pad)) continue;
     if (nearby.length === maxNeighbors) return null;
     nearby.push(other);
   }

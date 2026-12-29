@@ -221,3 +221,20 @@ export const nearestObb = <T extends ObbBasis>(
   }
   return best;
 };
+
+/** Axis-aligned world bounds enclosing every OBB in `obbs` (or `[0, emptyMax]` when empty). */
+export const unionObbBounds = (
+  obbs: readonly ObbBasis[],
+  emptyMax: Vec3 = ZERO_VEC,
+): Readonly<{ readonly min: Vec3; readonly max: Vec3 }> => {
+  if (obbs.length === 0) return { min: ZERO_VEC, max: emptyMax };
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (const obb of obbs) {
+    for (let i = 0; i < 3; i += 1) {
+      if (obb.aabbMin[i]! < min[i]!) min[i] = obb.aabbMin[i]!;
+      if (obb.aabbMax[i]! > max[i]!) max[i] = obb.aabbMax[i]!;
+    }
+  }
+  return { min, max };
+};

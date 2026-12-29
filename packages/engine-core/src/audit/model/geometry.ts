@@ -3,9 +3,11 @@ import {
   cylinderLocalBounds,
   obbBasisFromPoints,
   transformPointByChain,
+  unionObbBounds,
   type TransformLink,
 } from '../../math/obb';
 import { add3, cross3, dot3, length3, scale3, sub3 } from '../../math/vec3';
+import { inflatedBoxBounds } from '../../model/boxExtent';
 import type { Vec3 } from '../../model/identity';
 import { planeCorner } from '../../model/planeCorner';
 import {
@@ -197,11 +199,7 @@ const solidLocalBounds = (
     return cylinderLocalBounds(node.origin, node.radius, node.radiusTop, node.height, node.axis);
   }
   const b = node.kind === 'cube' ? cubeUnrotatedBounds(node) : node.bounds;
-  const inf = node.inflate;
-  return [
-    [b.from[0] - inf, b.from[1] - inf, b.from[2] - inf],
-    [b.to[0] + inf, b.to[1] + inf, b.to[2] + inf],
-  ];
+  return inflatedBoxBounds(b.from, b.to, node.inflate);
 };
 
 const buildNodeObb = (
@@ -366,8 +364,6 @@ export const analyzeSceneGeometry = (
   const coverage = createFaceCoverage(textures);
   const obbs: AuditObb[] = [];
   const pairs: Array<{ readonly node: GeomNode; readonly obb: AuditObb }> = [];
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   const boneParents = new Map<string, string | null>();
   for (const node of nodes) {
     if (!visible.has(node.id)) continue;
@@ -382,15 +378,8 @@ export const analyzeSceneGeometry = (
     const obb = owner?.kind === 'bone' && owner.role ? { ...box, jointRole: owner.role } : box;
     obbs.push(obb);
     pairs.push({ node, obb });
-    min[0] = Math.min(min[0], obb.aabbMin[0]);
-    min[1] = Math.min(min[1], obb.aabbMin[1]);
-    min[2] = Math.min(min[2], obb.aabbMin[2]);
-    max[0] = Math.max(max[0], obb.aabbMax[0]);
-    max[1] = Math.max(max[1], obb.aabbMax[1]);
-    max[2] = Math.max(max[2], obb.aabbMax[2]);
   }
-  const worldMin: Vec3 = obbs.length > 0 ? min : [0, 0, 0];
-  const worldMax: Vec3 = obbs.length > 0 ? max : [0, 0, 0];
+  const { min: worldMin, max: worldMax } = unionObbBounds(obbs);
   const worldCenterY = obbs.length > 0 ? (worldMin[1] + worldMax[1]) * 0.5 : 0;
   const enabledFaces: AuditFaceBinding[] = [];
   for (const pair of pairs) collectNodeFaces(pair.node, pair.obb, worldCenterY, enabledFaces);

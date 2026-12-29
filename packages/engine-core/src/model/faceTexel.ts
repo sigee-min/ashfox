@@ -1,5 +1,6 @@
+import { addScaled3, dot3, sub3 } from '../math/vec3';
 import type { Vec2, Vec3 } from './identity';
-import type { CubeFaceDirection } from './scene';
+import { CUBE_FACE_FRAMES, type CubeFaceDirection } from './scene';
 
 type FaceCorners = readonly [Vec3, Vec3, Vec3, Vec3];
 
@@ -22,52 +23,13 @@ export const cubeFaceCorners = (
   from: Vec3,
   to: Vec3,
 ): FaceCorners => {
-  if (direction === 'north') {
-    return [
-      [to[0], from[1], from[2]],
-      [from[0], from[1], from[2]],
-      [from[0], to[1], from[2]],
-      [to[0], to[1], from[2]],
-    ];
-  }
-  if (direction === 'south') {
-    return [
-      [from[0], from[1], to[2]],
-      [to[0], from[1], to[2]],
-      [to[0], to[1], to[2]],
-      [from[0], to[1], to[2]],
-    ];
-  }
-  if (direction === 'east') {
-    return [
-      [to[0], from[1], to[2]],
-      [to[0], from[1], from[2]],
-      [to[0], to[1], from[2]],
-      [to[0], to[1], to[2]],
-    ];
-  }
-  if (direction === 'west') {
-    return [
-      [from[0], from[1], from[2]],
-      [from[0], from[1], to[2]],
-      [from[0], to[1], to[2]],
-      [from[0], to[1], from[2]],
-    ];
-  }
-  if (direction === 'up') {
-    return [
-      [from[0], to[1], to[2]],
-      [to[0], to[1], to[2]],
-      [to[0], to[1], from[2]],
-      [from[0], to[1], from[2]],
-    ];
-  }
-  return [
-    [from[0], from[1], from[2]],
-    [to[0], from[1], from[2]],
-    [to[0], from[1], to[2]],
-    [from[0], from[1], to[2]],
+  const sel = CUBE_FACE_FRAMES[direction].corners;
+  const corner = (i: number): Vec3 => [
+    sel[i]! ? to[0] : from[0],
+    sel[i + 1]! ? to[1] : from[1],
+    sel[i + 2]! ? to[2] : from[2],
   ];
+  return [corner(0), corner(3), corner(6), corner(9)];
 };
 
 /** Face frame: the `(s, t) = (0, 0)` corner plus the `s` and `t` edge vectors. */
@@ -78,11 +40,7 @@ const faceFrame = (
 ): Readonly<{ origin: Vec3; sEdge: Vec3; tEdge: Vec3 }> => {
   const c = cubeFaceCorners(direction, from, to);
   const origin = c[3];
-  return {
-    origin,
-    sEdge: [c[2][0] - origin[0], c[2][1] - origin[1], c[2][2] - origin[2]],
-    tEdge: [c[0][0] - origin[0], c[0][1] - origin[1], c[0][2] - origin[2]],
-  };
+  return { origin, sEdge: sub3(c[2], origin), tEdge: sub3(c[0], origin) };
 };
 
 /** Map a normalized face-rect weight `(s, t)` to its point on the box face `[from, to]`. */
@@ -94,18 +52,13 @@ export const faceTexelToLocal = (
   t: number,
 ): Vec3 => {
   const { origin, sEdge, tEdge } = faceFrame(direction, from, to);
-  return [
-    origin[0] + sEdge[0] * s + tEdge[0] * t,
-    origin[1] + sEdge[1] * s + tEdge[1] * t,
-    origin[2] + sEdge[2] * s + tEdge[2] * t,
-  ];
+  return addScaled3(addScaled3(origin, sEdge, s), tEdge, t);
 };
 
 const projectOnEdge = (relative: Vec3, edge: Vec3): number => {
-  const lengthSquared = edge[0] * edge[0] + edge[1] * edge[1] + edge[2] * edge[2];
+  const lengthSquared = dot3(edge, edge);
   if (lengthSquared <= 0) return 0;
-  const value =
-    (relative[0] * edge[0] + relative[1] * edge[1] + relative[2] * edge[2]) / lengthSquared;
+  const value = dot3(relative, edge) / lengthSquared;
   return value === 0 ? 0 : value;
 };
 
@@ -117,6 +70,6 @@ export const faceLocalToWeight = (
   point: Vec3,
 ): Vec2 => {
   const { origin, sEdge, tEdge } = faceFrame(direction, from, to);
-  const relative: Vec3 = [point[0] - origin[0], point[1] - origin[1], point[2] - origin[2]];
+  const relative = sub3(point, origin);
   return [projectOnEdge(relative, sEdge), projectOnEdge(relative, tEdge)];
 };
