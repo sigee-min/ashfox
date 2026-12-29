@@ -526,7 +526,7 @@ class RegionalWorld {
   }
 
   private async enter() {
-    const { header, tiles } = this.source.index;
+    const { header } = this.source.index;
     const { start } = this.world;
     // A world that starts beyond its edge can be looked at. Without a ring no cell is clear to walk.
     const ring = new Set(spawnRing({ ...header, position: start.position }));
@@ -535,12 +535,7 @@ class RegionalWorld {
     const camera = this.options.camera ?? this.spawnCamera(position);
     this.lookFrom(camera);
     this.retarget(0);
-    const collision = [...ring].map((key) => {
-      const tile = tiles.get(key);
-      if (!tile) throw new Error('Missing spawn cell ' + key);
-      return this.spatial.load(tile.x, tile.z, this.life.signal);
-    });
-    await Promise.all([...collision, this.stream.enter(ring, this.inView, this.rank)]);
+    await this.stream.enter(ring, this.inView, this.rank);
     this.life.signal.throwIfAborted();
     this.afterSwap();
     this.lookFrom(position);

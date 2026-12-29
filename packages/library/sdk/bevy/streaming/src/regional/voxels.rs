@@ -118,7 +118,7 @@ struct GridSource<'a> {
     palette: Arc<Palette>,
     bytes: Option<&'a [u8]>,
     lighting: Lighting<'a>,
-    draw: bool,
+    demand: core::Demand,
 }
 impl Directory {
     fn validate(&self, layers: usize) -> Result<(), Error> {
@@ -230,7 +230,7 @@ impl<'a> Generation<'a> {
                     None
                 },
                 lighting,
-                draw: demand == core::Demand::Draw,
+                demand,
             });
         }
         let index = self.sections.len();
@@ -251,7 +251,7 @@ struct Grid<'a> {
     section: usize,
     key: [i32; 3],
     ids: Option<Box<[u16; CELLS]>>,
-    draw: bool,
+    demand: core::Demand,
     lighting: Lighting<'a>,
 }
 
@@ -423,7 +423,7 @@ impl Generation<'_> {
                     key: source.key,
                     ids,
                     lighting: source.lighting,
-                    draw: source.draw,
+                    demand: source.demand,
                 })
             })
             .collect::<Result<_, Error>>()?;
@@ -471,7 +471,7 @@ impl Catalogue<'_> {
                             .ids
                             .as_deref()
                             .filter(|_| demand != Some(core::Demand::Absent)),
-                        draw: demand.map_or(g.draw, |d| d == core::Demand::Draw),
+                        demand: demand.unwrap_or(g.demand),
                         lighting: g.lighting,
                     },
                 ));
@@ -609,7 +609,7 @@ impl Instances {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct LocalView {
-    eye: [i32; 3],
+    eyes: Vec<[i32; 3]>,
     ahead: Option<[i32; 3]>,
     visible: BTreeSet<[i32; 3]>,
     pub fragments: BTreeSet<String>,
@@ -620,7 +620,7 @@ impl LocalView {
         model: &RegionalArchetype,
         h: &RegionalHeader,
         keys: &BTreeSet<TileKey>,
-        eye: Eye,
+        eyes: &[Eye],
         ahead: Option<Eye>,
     ) -> Self {
         let yaw = (4 - row.turn) % 4;
@@ -639,7 +639,7 @@ impl LocalView {
             p + origin
         };
         let side = h.tile_blocks as f64;
-        let views = std::iter::once(eye).chain(ahead);
+        let views = eyes.iter().copied().chain(ahead);
         let list = model.fragments.as_ref().unwrap();
         let envelope = &list.distant[0];
         let a = world(DVec3::from_array(envelope.min.map(f64::from)));
@@ -691,7 +691,7 @@ impl LocalView {
             }
         }
         Self {
-            eye: local(eye),
+            eyes: eyes.iter().copied().map(local).collect(),
             ahead: ahead.map(local),
             visible,
             fragments,

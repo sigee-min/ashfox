@@ -81,7 +81,7 @@ impl<'a> World<'a> {
         let (k, j) = p.address();
         match self.lookup(k)? {
             Some(i) => Ok(self.tiles[i].base.unwrap()[j]),
-            None if self.air_owner(k) == Some(true) => Ok(0),
+            None if matches!(self.air_owner(k), Some(Demand::Simulation | Demand::Draw)) => Ok(0),
             None => Err(Error::Unavailable),
         }
     }

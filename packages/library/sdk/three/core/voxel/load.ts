@@ -83,6 +83,30 @@ function voxelFenceReady(gl: WebGL2RenderingContext, fence: WebGLSync | null) {
   return state !== gl.TIMEOUT_EXPIRED;
 }
 
+function voxelUploadFence(gl: WebGL2RenderingContext, next: VoxelView) {
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) {
+    next.release();
+    throw new Error('Missing voxel upload fence');
+  }
+  gl.flush();
+  return fence;
+}
+
+async function voxelWaitForFence(
+  gl: WebGL2RenderingContext,
+  fence: WebGLSync | null,
+  scope: AbortSignal,
+  available: () => boolean,
+) {
+  while (available() && !voxelFenceReady(gl, fence)) {
+    scope.throwIfAborted();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  }
+  scope.throwIfAborted();
+  checkVoxel(available());
+}
+
 function stageVoxelCover(
   linked: VoxelView,
   open: (
@@ -92,7 +116,7 @@ function stageVoxelCover(
     prior?: VoxelView['runtime'],
   ) => Promise<VoxelView>,
   active: VoxelCover,
-  select: (keys: Set<string>) => VoxelCover,
+  select: (keys: Set<string>, pins: ReadonlySet<string>) => VoxelCover,
   current: () => boolean,
   renderer: THREE.WebGLRenderer,
   signal: AbortSignal,
@@ -130,43 +154,61 @@ function stageVoxelCover(
     { signal },
   );
   const stage = (keys: Set<string>) => {
-    const cover = select(keys);
+    const cover = select(keys, active.pins);
     if (requested.signature !== cover.signature) {
       requested = cover;
       pending?.abort();
     }
     return advance();
   };
+  async function prepare(cover: VoxelCover, scope: AbortSignal) {
+    const prior = linked.runtime,
+      revision = prior.revision;
+    let published = false;
+    const valid = () =>
+      available() &&
+      (published || (!scope.aborted && prior === linked.runtime && prior.revision === revision));
+    const next = await open(cover, valid, scope, prior);
+    return (accepted = true) => {
+      if (!accepted || !valid()) {
+        next.release();
+        return;
+      }
+      releaseFence();
+      fence = voxelUploadFence(gl, next);
+      published = true;
+      linked.release();
+      Object.assign(linked, next);
+      linked.publish();
+      operations.reindex();
+      active = cover;
+    };
+  }
+  async function replace(pins: ReadonlySet<string>, scope: AbortSignal) {
+    pending?.abort();
+    await loading;
+    await voxelWaitForFence(gl, fence, scope, available);
+    const cover = select(requested.keys, pins);
+    const publish = await prepare(cover, AbortSignal.any([signal, scope]));
+    return (accepted: boolean) => {
+      if (!accepted) return publish(false);
+      pending?.abort();
+      publish();
+      checkVoxel(active === cover);
+      requested = cover;
+    };
+  }
   function advance() {
     if (loading || !available() || settled()) return loading;
     const cover = requested;
-    if (!voxelFenceReady(gl, fence))
-      return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    releaseFence();
-    const rev = linked.runtime.revision;
+    const revision = linked.runtime.revision;
     pending = new AbortController();
     const scope = AbortSignal.any([signal, pending.signal]);
-    let published = false;
-    const valid = () =>
-      available() && (published || (!scope.aborted && linked.runtime.revision === rev));
-    loading = open(cover, valid, scope, linked.runtime)
-      .then((next) => {
-        fence = valid() ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
-        if (!fence) {
-          next.release();
-          checkVoxel(!valid());
-          return;
-        }
-        gl.flush();
-        published = true;
-        linked.release();
-        Object.assign(linked, next);
-        linked.publish();
-        operations.reindex();
-        active = cover;
-      })
+    loading = voxelWaitForFence(gl, fence, scope, available)
+      .then(() => prepare(cover, scope))
+      .then((publish) => publish())
       .catch((error) => {
-        if (valid()) throw error;
+        if (!scope.aborted && available() && revision === linked.runtime.revision) throw error;
       })
       .finally(() => {
         pending = undefined;
@@ -177,6 +219,7 @@ function stageVoxelCover(
   const settled = () => active.signature === requested.signature && linked.arena.current();
   return {
     stage,
+    replace,
     has: (key: string) => active.keys.has(key),
     settled,
   };
@@ -249,6 +292,19 @@ function voxelPrimary(linked: VoxelView, operations: VoxelOperations, meters: nu
 
 // A batch is a packed sequence of x,y,z in metres and the oriented state code.
 export type RegionalBlockBatches = VoxelContacts['batches'];
+function voxelObserver(source: RegionalSource, spatial: RegionalSpatial, tileBlocks: number) {
+  const observer = spatial.pinSet();
+  let previousKey: string | undefined;
+  return function observe({ eye }: VoxelSight) {
+    const x = Math.floor((eye[0] * 16) / tileBlocks),
+      z = Math.floor((eye[2] * 16) / tileBlocks);
+    const key = regionalTileKey(0, x, z);
+    if (previousKey === key) return;
+    previousKey = key;
+    return observer.keep_loaded(source.index.tiles.get(key)?.sections.spatial ? [[x, z]] : []);
+  };
+}
+
 async function loadRegionalVoxels(
   source: RegionalSource,
   palette: RegionalScene['artDirection']['palette'],
@@ -283,8 +339,20 @@ async function loadRegionalVoxels(
   buildings.visible = false;
   root.add(buildings);
   const { groups, terrain, shown } = voxelTerrainGroups(root, tileBlocks);
-  const select = (keys: Set<string>) => voxelCover(residents, keys, sight(), source.index.header);
-  const active = voxelCover(residents, initial(), spawn, source.index.header);
+  const select = (keys: Set<string>, pins: ReadonlySet<string>) =>
+    voxelCover(residents, keys, sight(), source.index.header, pins);
+  let initialPins: ReadonlySet<string> = new Set();
+  let stream: ReturnType<typeof stageVoxelCover> | undefined;
+  spatial.bindRegions(module, async (pins, scope) =>
+    stream
+      ? stream.replace(pins, scope)
+      : () => {
+          initialPins = pins;
+        },
+  );
+  const observe = voxelObserver(source, spatial, tileBlocks);
+  checkVoxel((await observe(spawn)) === 'ready');
+  const active = voxelCover(residents, initial(), spawn, source.index.header, initialPins);
   const open = async (
     cover: VoxelCover,
     valid: () => boolean,
@@ -342,12 +410,18 @@ async function loadRegionalVoxels(
   const linked = await open(active, current, signal);
   linked.publish();
   const { contacts, operations } = bindVoxelOperations(linked, spatial, source, data);
+  stream = stageVoxelCover(linked, open, active, select, current, renderer, signal, operations);
+  const { stage } = stream;
   return {
     operations,
     primary: voxelPrimary(linked, operations, meters),
     batches: (): RegionalBlockBatches => contacts.batches,
     contacts,
-    ...stageVoxelCover(linked, open, active, select, current, renderer, signal, operations),
+    ...stream,
+    stage(keys: Set<string>) {
+      const move = observe(sight());
+      return move ? move.then(() => stage(keys)) : stage(keys);
+    },
     stats: () => ({
       voxelPages: linked.runtime.resident,
       voxelWasmBytes: linked.runtime.memoryBytes,

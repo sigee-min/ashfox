@@ -111,6 +111,7 @@ function voxelCover(
   keys: Set<string>,
   sight: VoxelSight,
   header: RegionalHeader,
+  pins: ReadonlySet<string>,
 ) {
   const visible = new Set<VoxelPoint>();
   const shadowOnly = new Set<VoxelPoint>();
@@ -118,7 +119,7 @@ function voxelCover(
     DataView,
     { eye: VoxelPoint; ahead: VoxelPoint | undefined; visible: Set<VoxelPoint> }
   >();
-  let signature = JSON.stringify([sight.eye, sight.ahead]);
+  let signature = JSON.stringify([sight.eye, sight.ahead, ...pins]);
   const side = header.tileBlocks;
   const {
     fragments,
@@ -149,6 +150,7 @@ function voxelCover(
   }
   return {
     keys,
+    pins,
     signature,
     visible,
     shadowOnly,
@@ -181,7 +183,7 @@ async function voxelPlacementTrims(
   for (const [i, transform] of (input.placements ?? []).entries()) {
     const rows = cover.selected.get(input.placed![i]!.id) ?? [];
     if (!rows.length) continue;
-    const first = directory.bricks.find((_, index) => demands[i]![index] === 2);
+    const first = directory.bricks.find((_, index) => demands[i]![index] === 3);
     const key = JSON.stringify([first?.at, rows.map((f) => f.id)]);
     if (!shared.has(key))
       shared.set(
@@ -275,7 +277,7 @@ async function openVoxelRegion(
           arena.add({ ...brick, trim });
         }
         // Any linked state can enter a drawable brick through a synchronous edit.
-        if (bricks.some((brick) => brick.demand === 2))
+        if (bricks.some((brick) => brick.demand === 3))
           await Promise.all([
             mount.layers('terrain', [...terrain]),
             mount.layers('archetype', [...archetype]),

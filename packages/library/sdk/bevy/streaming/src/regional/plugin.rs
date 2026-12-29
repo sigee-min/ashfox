@@ -228,10 +228,17 @@ impl AshfoxRegionalState {
             stats.dependencies = dependencies;
             stats.staging_bytes += staging;
             stats.dependency_bytes = held;
-            stats.voxel_pages = o
-                .voxels
-                .as_ref()
-                .map_or(0, |p| p.live.load().snapshot().resident());
+            #[cfg(feature = "render")]
+            if let Some(pages) = &o.voxels {
+                stats.voxel_pages = pages.live.load().with(|r| {
+                    r.state
+                        .projection
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .map_or(0, |p| p.resident())
+                });
+            }
             if let Some((_, why)) = &o.rejected {
                 stats.failed += 1;
                 stats.last_error = Some(why.clone());
@@ -540,43 +547,63 @@ fn drive_regional_world(
     for world in state.open.iter_mut().chain(&mut state.next) {
         world.step = Default::default();
     }
-    let Some(observer) = host.observer.iter().next() else {
-        if state.filling_spawn() {
-            state.entry = Entry::Done;
-        }
-        return;
-    };
-    let metres = observer.cell.0.as_dvec3() * host.origin.cell_size_m + observer.local.0;
-    // Use this update's rotation and projection, before PostUpdate rebases the camera.
-    #[cfg(feature = "render")]
-    let view = observer.projection.map(|projection| {
-        let rotation = GlobalTransform::from_rotation(observer.transform.rotation);
-        projection.compute_frustum(&rotation).0
+    let mut views: Vec<_> = host
+        .observer
+        .iter()
+        .map(|observer| {
+            let metres = observer.cell.0.as_dvec3() * host.origin.cell_size_m + observer.local.0;
+            // Use this update's rotation and projection, before PostUpdate rebases the camera.
+            #[cfg(feature = "render")]
+            let view = observer.projection.map(|projection| {
+                let rotation = GlobalTransform::from_rotation(observer.transform.rotation);
+                projection.compute_frustum(&rotation).0
+            });
+            #[cfg(not(feature = "render"))]
+            let view = None;
+            #[cfg(feature = "render")]
+            let screen = observer.camera.and_then(|camera| {
+                Some(screen_of(
+                    observer.projection?,
+                    observer.transform.rotation,
+                    camera.physical_viewport_size()?,
+                ))
+            });
+            #[cfg(not(feature = "render"))]
+            let screen: Option<(bevy::math::DMat4, bevy::math::DVec2)> = None;
+            Eye {
+                at: metres,
+                view,
+                screen,
+            }
+        })
+        .collect();
+    views.sort_by(|a, b| {
+        a.at.to_array()
+            .partial_cmp(&b.at.to_array())
+            .unwrap_or(std::cmp::Ordering::Equal)
     });
-    #[cfg(not(feature = "render"))]
-    let view = None;
-    #[cfg(feature = "render")]
-    let screen = observer.camera.and_then(|camera| {
-        Some(screen_of(
-            observer.projection?,
-            observer.transform.rotation,
-            camera.physical_viewport_size()?,
-        ))
-    });
-    #[cfg(not(feature = "render"))]
-    let screen: Option<(bevy::math::DMat4, bevy::math::DVec2)> = None;
-    match (&state.entry, screen) {
-        (Entry::Waiting, Some((matrix, size)))
-            if host.renderer.is_some() && size.min_element() > 0. =>
-        {
-            state.entry = Entry::Filling(metres, matrix, size);
+    if let [
+        Eye {
+            at: metres, screen, ..
+        },
+    ] = views.as_slice()
+    {
+        let metres = *metres;
+        match (&state.entry, *screen) {
+            (Entry::Waiting, Some((matrix, size)))
+                if host.renderer.is_some() && size.min_element() > 0. =>
+            {
+                state.entry = Entry::Filling(metres, matrix, size);
+            }
+            (Entry::Filling(at, matrix, size), now)
+                if *at != metres || now != Some((*matrix, *size)) =>
+            {
+                state.entry = Entry::Done;
+            }
+            _ => {}
         }
-        (Entry::Filling(at, matrix, size), now)
-            if *at != metres || now != Some((*matrix, *size)) =>
-        {
-            state.entry = Entry::Done;
-        }
-        _ => {}
+    } else {
+        state.entry = Entry::Done;
     }
     let flush = host.config.still || state.filling_spawn();
     #[cfg(feature = "render")]
@@ -595,15 +622,17 @@ fn drive_regional_world(
     let sun = None;
     let by = |index: &RegionalIndex| Drive {
         sun,
-        eye: Eye {
-            at: metres / index.header.block_meters,
-            view,
-            screen,
-        },
+        eyes: views
+            .iter()
+            .map(|v| Eye {
+                at: v.at / index.header.block_meters,
+                ..*v
+            })
+            .collect(),
         reach: host.config.reach,
         still: host.config.still,
         flush,
-        draw: host.renderer.is_some(),
+        draw: host.renderer.is_some() && !views.is_empty(),
     };
     let drive = |world: &mut OpenWorld, commands: &mut Commands| {
         let failed = world.drive(commands, by(&world.index));
@@ -618,7 +647,9 @@ fn drive_regional_world(
         // A query-only cover may exist without any active mover. Replacing a live
         // simulation additionally requires the replacement's exact collision.
         let live = state.open.as_ref().is_some_and(|open| open.installed);
-        if live && let Err(why) = next.update_collision(by(&next.index).eye.at, None) {
+        if (live || views.is_empty())
+            && let Err(why) = next.update_collision(None)
+        {
             next.failure = Some(why);
         }
         next.stream.hold = live && !next.collision.ready;
@@ -648,16 +679,21 @@ fn drive_regional_world(
         failed.extend(drive(open, &mut commands));
         arrived = !covered && open.covers();
     }
-    if open.failure.is_none() && !(arrived && open.installed) {
-        let at = by(&open.index).eye.at;
-        if let Err(why) = open.update_collision(at, spatial.as_deref_mut()) {
-            open.failure = Some(why);
-        }
+    if open.failure.is_none()
+        && !(arrived && open.installed)
+        && let Err(why) = open.update_collision(spatial.as_deref_mut())
+        && !open
+            .interests
+            .lock()
+            .unwrap()
+            .reject(open.epoch, super::PinStatus::Unavailable)
+    {
+        open.failure = Some(why);
     }
     for (key, message) in failed {
         commands.trigger(AshfoxTileFailed { key, message });
     }
-    if arrived {
+    if arrived || (!open.announced && open.covers()) {
         ground.open(&open.index.header, open.voxels.clone());
     }
     for &key in &open.step.hide {
@@ -670,6 +706,7 @@ fn drive_regional_world(
         }
         commands.trigger(AshfoxTileShown { key });
     }
+    open.collision.ground(&mut ground, &open.stream);
     if let Some(why) = &open.failure {
         // The retained cover cannot answer a pending or failed replacement request.
         if state.error.is_none()
@@ -688,7 +725,7 @@ fn drive_regional_world(
     #[cfg(not(feature = "render"))]
     let view = open.covers();
     #[cfg(feature = "render")]
-    let view = if host.renderer.is_some() {
+    let view = if host.renderer.is_some() && !views.is_empty() {
         open.picture.presented() && stats.ready_for_view
     } else {
         open.covers()

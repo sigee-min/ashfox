@@ -1,4 +1,6 @@
-import { voxelResult } from '../../../spec/voxelRecords';
+import type { SimulationModule } from '../../../spec/simulation';
+import { voxelInput, voxelResult } from '../../../spec/voxelRecords';
+import type { VoxelRuntime } from '../voxel/runtime';
 import type { VoxelContacts } from '../voxel/contacts';
 import type { SpatialInstance } from '../../../spec/spatial';
 import {
@@ -21,10 +23,188 @@ async function regionalBody(source: RegionalSource, index: number, signal: Abort
 
 let epoch = 0;
 
+export type RegionId = readonly [number, number];
+export type PinStatus = 'requested' | 'ready' | 'unavailable' | 'over-budget';
+export interface PinSet {
+  readonly status: PinStatus;
+  keep_loaded(ids: readonly RegionId[]): Promise<PinStatus>;
+  release(): Promise<PinStatus>;
+}
+
+type RegionLoad = (
+  pins: ReadonlySet<string>,
+  scope: AbortSignal,
+) => Promise<(accepted: boolean) => void>;
+
+function regionalPinCatalog(source: RegionalSource) {
+  const catalog: number[] = [];
+  for (const t of source.index.tiles.values()) {
+    if (t.level || !t.sections.spatial) continue;
+    let bytes = 0;
+    for (const name of ['spatial', 'placements', 'height', 'nav', 'sub'] as const)
+      bytes += t.sections[name]?.length ?? 0;
+    const packs = t.voxels?.packs.reduce((sum, pack) => sum + pack.file.bytes, 0) ?? 0;
+    catalog.push(
+      t.x,
+      t.z,
+      Math.min(bytes, 0xffffffff),
+      t.voxels?.bricks.length ?? 0,
+      Math.min(packs, 0xffffffff),
+    );
+  }
+  return catalog;
+}
+
+function regionPlanner(source: RegionalSource, module: SimulationModule, concurrency: number) {
+  const abi = new WebAssembly.Instance(module).exports as WebAssembly.Exports & VoxelRuntime['abi'];
+  const catalog = regionalPinCatalog(source);
+  return (previous: ReadonlyMap<string, RegionId>, sets: Iterable<readonly RegionId[]>) => {
+    const input = catalog.slice();
+    for (const [x, z] of previous.values()) input.push(x, z);
+    for (const ids of sets)
+      for (const id of ids) {
+        if (!Array.isArray(id) || id.length !== 2 || (id[0] | 0) !== id[0] || (id[1] | 0) !== id[1])
+          return 'unavailable';
+        input.push(id[0], id[1]);
+      }
+    const data = new Int32Array(input);
+    const result = voxelInput(abi, new Uint8Array(data.buffer)).regions(
+      catalog.length / 5,
+      previous.size,
+      Math.min(0xffffffff, source.residency.limit),
+      concurrency,
+    );
+    if (result < 0) return result === -5 ? 'over-budget' : 'unavailable';
+    const words = new Int32Array(abi.memory.buffer, result);
+    const keys = new Map<string, RegionId>();
+    for (let i = 0; i < words[0]!; i++) {
+      const x = words[3 + i * 2]!,
+        z = words[4 + i * 2]!;
+      keys.set(regionalTileKey(0, x, z), [x, z]);
+    }
+    return { keys, concurrency: words[1]! };
+  };
+}
+
 /** Request logical cells explicitly, including both owners of a seam. They survive
  * changes of camera, render LOD and visibility. Evict only after simulation leaves.
  * Await load(x,z) before querying. Failed reads reject and leave the cell unknown. */
 export class RegionalSpatial extends SpatialWorld {
+  private regions?: ReturnType<typeof regionPlanner>;
+  private swap?: RegionLoad;
+  private interests = new Map<PinSet, readonly RegionId[]>();
+  private retained = new Map<string, RegionId>();
+  private serial = Promise.resolve();
+  private readonly life = new AbortController();
+
+  bindRegions(module: SimulationModule, swap: RegionLoad, concurrency = 4) {
+    this.regions = regionPlanner(this.source, module, concurrency);
+    this.swap = swap;
+  }
+
+  pinSet(): PinSet {
+    let status: PinStatus = 'ready';
+    let pending: AbortController | undefined;
+    let released = false;
+    const replace = async (ids: readonly RegionId[], release: boolean): Promise<PinStatus> => {
+      if (released || this.closed || !Array.isArray(ids)) return 'unavailable';
+      released = release;
+      pending?.abort();
+      const ticket = (pending = new AbortController());
+      status = 'requested';
+      const scope = AbortSignal.any([ticket.signal, this.life.signal]);
+      const copy = ids.map((id) => (Array.isArray(id) ? ([...id] as [number, number]) : id));
+      const work = this.serial.then(async () => {
+        if (scope.aborted) return 'unavailable' as const;
+        const result = await this.replacePins(handle, copy, scope);
+        if (pending === ticket) {
+          pending = undefined;
+          status = result;
+          released = release && result === 'ready';
+        }
+        return result;
+      });
+      this.serial = work.then(() => {});
+      return work;
+    };
+    const life = this.life.signal;
+    const handle: PinSet = {
+      get status() {
+        return life.aborted ? 'unavailable' : status;
+      },
+      keep_loaded: (ids) => replace(ids, false),
+      release: () => replace([], true),
+    };
+    return handle;
+  }
+
+  private async replacePins(
+    handle: PinSet,
+    ids: readonly RegionId[],
+    scope: AbortSignal,
+  ): Promise<PinStatus> {
+    if (!this.regions || !this.swap) return 'unavailable';
+    const sets = new Map(this.interests);
+    if (ids.length) sets.set(handle, ids);
+    else sets.delete(handle);
+    const staged = new Map<string, AbortController>();
+    try {
+      const plan = this.regions(this.retained, sets.values());
+      if (typeof plan === 'string') return plan;
+      const { keys, concurrency } = plan;
+      const missing = [...keys].filter(([k]) => !this.installed.has(k));
+      const rows = new Map<string, readonly SpatialInstance[]>();
+      const revision = this.revision;
+      const read = async () => {
+        while (missing.length) {
+          scope.throwIfAborted();
+          const [key, [x, z]] = missing.shift()!;
+          const owner = new AbortController();
+          staged.set(key, owner);
+          const cancel = () => owner.abort();
+          scope.addEventListener('abort', cancel, { once: true });
+          try {
+            rows.set(key, await this.leaf(x, z, owner.signal));
+          } finally {
+            scope.removeEventListener('abort', cancel);
+          }
+        }
+      };
+      try {
+        await Promise.all(Array.from({ length: concurrency }, read));
+      } finally {
+        missing.length = 0;
+      }
+      scope.throwIfAborted();
+      this.writable();
+      if (revision !== this.revision) return 'unavailable';
+      if (keys.size !== this.retained.size || [...keys.keys()].some((k) => !this.retained.has(k))) {
+        const commit = await this.swap(new Set(keys.keys()), scope);
+        const accepted = !scope.aborted && revision === this.revision;
+        commit(accepted);
+        if (!accepted) return 'unavailable';
+      }
+      for (const [key, [x, z]] of keys) {
+        const data = rows.get(key);
+        if (data) {
+          this.publishCell(x, z, data);
+          this.pins.set(key, staged.get(key)!);
+          staged.delete(key);
+        }
+      }
+      const old = this.retained;
+      this.retained = keys;
+      this.interests = sets;
+      for (const [key, [x, z]] of old) if (!keys.has(key)) this.evict(x, z);
+      return 'ready';
+    } catch (e) {
+      return e instanceof Error && /budget|capacity|refused \(-5\)/i.test(e.message)
+        ? 'over-budget'
+        : 'unavailable';
+    } finally {
+      for (const owner of staged.values()) owner.abort();
+    }
+  }
   private readonly pending = new Map<string, AbortController>();
   private readonly pins = new Map<string, AbortController>();
   private readonly installed = new Map<string, () => void>();
@@ -191,6 +371,7 @@ export class RegionalSpatial extends SpatialWorld {
   }
 
   override evict(x: number, z: number) {
+    if (this.retained.has(regionalTileKey(0, x, z))) return;
     super.evict(x, z);
     const key = regionalTileKey(0, x, z);
     this.installed.delete(key);
@@ -202,6 +383,11 @@ export class RegionalSpatial extends SpatialWorld {
   override dispose() {
     super.dispose();
     this.closed = true;
+    this.life.abort();
+    this.retained.clear();
+    this.interests.clear();
+    this.regions = undefined;
+    this.swap = undefined;
     this.installed.clear();
     this.contacts = undefined;
     this.available = undefined;

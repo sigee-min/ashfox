@@ -103,7 +103,7 @@ fn main() -> Result<(), Error> {
     let mut base = empty.clone();
     base.set(0, 1)?;
     let tiles = [Tile {
-        draw: true,
+        demand: Demand::Draw,
         key: [0; 3],
         placement: raised,
         lighting: Lighting::Unlit,
@@ -245,11 +245,11 @@ fn main() -> Result<(), Error> {
             ends.set(x, 1 + (x % 2) as u16)?;
         }
         diagonal[1].base = Some(ends.cells());
-        diagonal[1].draw = false;
+        diagonal[1].demand = Demand::Halo;
         let evicted = World::open(expected, &blocks, &diagonal, budget2)?;
         let view = Projection::subscribe(&evicted, &[], budget2)?;
         assert_eq!(view.geometry(0).unwrap().1.len(), 6);
-        diagonal[1].draw = true;
+        diagonal[1].demand = Demand::Draw;
         let scene = World::open(expected, &blocks, &diagonal, budget2)?;
         let mut view = Projection::subscribe(&scene, &[], budget2)?;
         let (_, q, ranges) = view.geometry(0).unwrap();
@@ -362,7 +362,7 @@ fn main() -> Result<(), Error> {
             .map(|at| GroundLeaf {
                 at,
                 side: 32,
-                active: true,
+                demand: Demand::Draw,
             })
             .to_vec(),
     )?;
@@ -421,6 +421,18 @@ fn main() -> Result<(), Error> {
         before: 0,
         after: 1,
     });
+    let pins = unlit.map(|t| Tile {
+        demand: Demand::Simulation,
+        ..t
+    });
+    let pinned = World::open(expected, &wall, &pins, limits)?;
+    let mut empty = Projection::subscribe(&pinned, &[], limits)?;
+    let update = pinned.commit(cmd, &batch, &[], &[], &mut || false)?;
+    empty.consume(&update.snapshot, &update.diff)?.publish();
+    assert_eq!(empty.resident(), 0);
+    for e in batch {
+        assert_eq!(update.snapshot.cell(e.cell)?, e.after);
+    }
     let committed = signed.commit(cmd, &batch, &[], &[], &mut || false)?;
     assert_eq!(
         committed.diff.bricks,
@@ -494,7 +506,7 @@ fn main() -> Result<(), Error> {
     diffuse_sky(&mut hall, 42, 42)?;
     assert_eq!(hall[42 * (21 * 42 + 21)], 0);
     let mut surface = tiles[0];
-    surface.draw = false;
+    surface.demand = Demand::Halo;
     let mut missing = surface;
     missing.base = None;
     let evicted = [missing];

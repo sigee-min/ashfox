@@ -51,7 +51,8 @@ interface VoxelAbi extends VoxelRecordAbi {
     nameLength: number,
   ): number;
   deck(x: number, y: number, z: number, u: number, v: number, w: number): number;
-  demand(x: number, y: number, z: number): number;
+  regions(leaves: number, held: number, bytes: number, concurrency: number): number;
+  demand(count: number): number;
   tile(
     x: number,
     y: number,
@@ -475,17 +476,24 @@ export class VoxelRuntime {
     return this.snapshot;
   }
   /** Hold this revision across commits. Release explicitly when finished.
-   * The handle expires on release or generation disposal. */
+   * The reader keeps its snapshot across residency changes until release. */
   pin() {
-    const pin = voxelResult(this.abi.pin());
+    let abi: VoxelAbi | undefined = this.abi;
+    const pin = voxelResult(abi.pin());
     return Object.freeze({
       revision: this.revision,
       sample: (c: VoxelCell) => {
         voxelAddress(c);
-        const value = this.abi.pinned(pin, c.tile, c.x, c.y, c.z);
+        if (!abi) throw new Error('Released voxel snapshot');
+        const value = abi.pinned(pin, c.tile, c.x, c.y, c.z);
         return value === -10 || value === -8 ? undefined : voxelResult(value);
       },
-      release: () => voxelResult(this.abi.release(pin)),
+      release: () => {
+        if (!abi) throw new Error('Released voxel snapshot');
+        const result = voxelResult(abi.release(pin));
+        abi = undefined;
+        return result;
+      },
     });
   }
   sample(c: VoxelCell) {

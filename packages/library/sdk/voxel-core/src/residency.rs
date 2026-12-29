@@ -14,12 +14,14 @@ pub struct Coverage {
     pub edited: bool,
     pub visible: bool,
     pub reachable: bool,
+    pub pinned: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum Demand {
     Absent,
+    Simulation,
     Halo,
     Draw,
 }
@@ -35,7 +37,11 @@ pub struct TerrainPlan {
 
 /// Insertions follow authenticated directory rows. They need neighbours during
 /// replay but can never name a grid or light range in the base product.
-pub fn terrain_demand(rows: &[Coverage], real: usize, eye: [i32; 3]) -> Result<TerrainPlan, Error> {
+pub fn terrain_demand(
+    rows: &[Coverage],
+    real: usize,
+    eyes: &[[i32; 3]],
+) -> Result<TerrainPlan, Error> {
     if real > rows.len() || rows[real..].iter().any(|r| !r.edited) {
         return Err(Error::Invalid);
     }
@@ -53,13 +59,15 @@ pub fn terrain_demand(rows: &[Coverage], real: usize, eye: [i32; 3]) -> Result<T
         // The nearest potential support below a spawn or fall can be many
         // empty bricks away. No intermediate air keys enter the cover.
         let [x, y, z] = r.key;
-        let support = x.abs_diff(eye[0]) <= 1
-            && z.abs_diff(eye[2]) <= 1
-            && y <= eye[1]
-            && directory
-                .range([x, z, y]..=[x, z, eye[1]])
-                .next_back()
-                .is_some_and(|(_, j)| *j == i);
+        let support = eyes.iter().any(|eye| {
+            x.abs_diff(eye[0]) <= 1
+                && z.abs_diff(eye[2]) <= 1
+                && y <= eye[1]
+                && directory
+                    .range([x, z, y]..=[x, z, eye[1]])
+                    .next_back()
+                    .is_some_and(|(_, j)| *j == i)
+        });
         if !support && !r.reachable && !r.visible {
             continue;
         }
@@ -70,11 +78,13 @@ pub fn terrain_demand(rows: &[Coverage], real: usize, eye: [i32; 3]) -> Result<T
             // A back-facing external wall cannot be seen from inside the extent.
             surface |= directory.get(&column(n)).map_or_else(
                 || {
-                    if d % 2 == 0 {
-                        eye[a] < r.key[a]
-                    } else {
-                        eye[a] > r.key[a]
-                    }
+                    eyes.iter().any(|eye| {
+                        if d % 2 == 0 {
+                            eye[a] < r.key[a]
+                        } else {
+                            eye[a] > r.key[a]
+                        }
+                    })
                 },
                 |&j| !rows[j].solid || rows[j].edited,
             );
@@ -87,8 +97,10 @@ pub fn terrain_demand(rows: &[Coverage], real: usize, eye: [i32; 3]) -> Result<T
     }
     // A falling body can request several contacts in one sweep. Keep the
     // depth of its brick column queryable without drawing buried interiors.
-    for (_, &i) in directory.range([eye[0], eye[2], i32::MIN]..=column(eye)) {
-        demand[i] = demand[i].max(Demand::Halo);
+    for eye in eyes {
+        for (_, &i) in directory.range([eye[0], eye[2], i32::MIN]..=column(*eye)) {
+            demand[i] = demand[i].max(Demand::Halo);
+        }
     }
     // An edited halo is a live light source. Replay can dirty a neighbour,
     // whose lattice in turn samples the next page. Never seed it from the bake.
@@ -101,10 +113,16 @@ pub fn terrain_demand(rows: &[Coverage], real: usize, eye: [i32; 3]) -> Result<T
     for key in edits {
         halo(&directory, &mut demand, &mut stop, key, 2);
     }
+    // Draw halos win over physics. Simulation never seeds a projection.
+    for (row, level) in rows.iter().zip(&mut demand) {
+        if row.pinned {
+            *level = (*level).max(Demand::Simulation);
+        }
+    }
     let replay = rows[real..]
         .iter()
         .zip(&demand[real..])
-        .filter(|(_, d)| **d != Demand::Absent)
+        .filter(|(_, d)| **d >= Demand::Halo)
         .map(|(r, _)| r.key)
         .collect();
     demand.truncate(real);
@@ -146,11 +164,11 @@ fn halo(
 
 /// Direct sky can cross an arbitrary air gap. A local edit needs the columns
 /// around it, including one page for the flood and one for lattice samples.
-pub fn structure_demand(rows: &[Coverage], eye: [i32; 3]) -> Result<TerrainPlan, Error> {
-    let mut plan = terrain_demand(rows, rows.len(), eye)?;
+pub fn structure_demand(rows: &[Coverage], eyes: &[[i32; 3]]) -> Result<TerrainPlan, Error> {
+    let mut plan = terrain_demand(rows, rows.len(), eyes)?;
     let mut columns = BTreeSet::new();
     for (r, demand) in rows.iter().zip(&plan.baked) {
-        if !(r.reachable || r.edited && *demand != Demand::Absent) {
+        if !(r.reachable || r.edited && *demand >= Demand::Halo) {
             continue;
         }
         let [x, _, z] = r.key;
@@ -166,4 +184,67 @@ pub fn structure_demand(rows: &[Coverage], eye: [i32; 3]) -> Result<TerrainPlan,
         }
     }
     Ok(plan)
+}
+
+/// Signed, level-zero regional identity, in absolute tile coordinates.
+pub type RegionId = [i32; 2];
+
+/// A candidate is independent of its caller. Old and new leaves coexist until publication.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct PinPlan {
+    pub requested: BTreeSet<RegionId>,
+    pub retained: BTreeSet<RegionId>,
+    pub bytes: u64,
+    pub concurrency: usize,
+}
+
+impl PinPlan {
+    /// Charge verified packs, decoded grids and the regional decoder's section reservation.
+    pub fn charge(sections: u64, bricks: usize, packs: u64) -> u64 {
+        sections
+            .saturating_mul(4)
+            .saturating_add((bricks as u64).saturating_mul(size_of::<[u16; crate::CELLS]>() as u64))
+            .saturating_add(packs)
+    }
+
+    /// Each row is an authenticated leaf and its resident payload cost.
+    /// The one-leaf margin covers cross-boundary collision and placement data.
+    pub fn union(
+        directory: &BTreeMap<RegionId, u64>,
+        interests: impl IntoIterator<Item = RegionId>,
+        previous: &BTreeSet<RegionId>,
+        bytes: u64,
+        concurrency: usize,
+    ) -> Result<Self, Error> {
+        let mut plan = Self::default();
+        for at in interests {
+            if !directory.contains_key(&at) {
+                return Err(Error::Unavailable);
+            }
+            if !plan.requested.insert(at) {
+                continue;
+            }
+            let [x, z] = at;
+            for i in x.saturating_sub(1)..=x.saturating_add(1) {
+                for j in z.saturating_sub(1)..=z.saturating_add(1) {
+                    if directory.contains_key(&[i, j]) {
+                        plan.retained.insert([i, j]);
+                    }
+                }
+            }
+        }
+        for id in plan.retained.union(previous) {
+            plan.bytes = plan
+                .bytes
+                .checked_add(*directory.get(id).ok_or(Error::Unavailable)?)
+                .ok_or(Error::Capacity)?;
+        }
+        plan.concurrency = concurrency.min(plan.retained.difference(previous).count());
+        if plan.bytes > bytes
+            || (concurrency == 0 && plan.retained.difference(previous).next().is_some())
+        {
+            return Err(Error::Capacity);
+        }
+        Ok(plan)
+    }
 }

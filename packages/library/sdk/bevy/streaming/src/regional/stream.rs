@@ -152,7 +152,7 @@ pub struct RegionalStream {
     pub(crate) query_only: bool,
     pub(crate) apply: bool,
     blocked: Option<Blocked>,
-    eye: Option<[i64; 2]>,
+    eyes: Vec<[i64; 2]>,
     moving: bool,
     pub(super) progressed: bool,
     margin: bool,
@@ -196,7 +196,7 @@ impl RegionalStream {
             query_only: false,
             apply: false,
             blocked: None,
-            eye: None,
+            eyes: Vec::new(),
             moving: false,
             progressed: false,
             margin: true,
@@ -212,6 +212,9 @@ impl RegionalStream {
         }
     }
 
+    pub(super) fn no_views(&self) -> bool {
+        self.eyes.is_empty()
+    }
     fn select(
         index: &RegionalIndex,
         eye: [i64; 2],
@@ -242,17 +245,38 @@ impl RegionalStream {
         select_regional_tiles(start, node, eye, reach, |key| scale(record(key).unwrap()))
     }
 
-    /// Selects the tiles to reach from `eye`, with physical pixels per block over a tile.
+    /// Pick the finest requested level per branch across all client views.
     pub fn retarget(
         &mut self,
-        eye: [i64; 2],
+        eyes: &[[i64; 2]],
         reach: u32,
         scale: impl Fn(&RegionalTileRecord) -> f64,
     ) {
-        self.moving = self.eye.replace(eye).is_some_and(|old| old != eye);
-        self.roots = Self::select(&self.index, eye, 0, self.query_only, &scale)
-            .into_iter()
-            .collect();
+        self.moving = !self.eyes.is_empty() && self.eyes != eyes;
+        self.eyes.clear();
+        self.eyes.extend_from_slice(eyes);
+        let select = |reach, multiplier: f64| {
+            let mut keys = HashSet::new();
+            for &eye in eyes {
+                keys.extend(Self::select(
+                    &self.index,
+                    eye,
+                    reach,
+                    self.query_only,
+                    |tile| scale(tile) * multiplier,
+                ));
+            }
+            if eyes.len() > 1 {
+                for mut key in keys.clone() {
+                    while key.level < self.index.header.root_level {
+                        key = key.parent();
+                        keys.remove(&key);
+                    }
+                }
+            }
+            keys
+        };
+        self.roots = select(0, 1.);
         self.pixels.clear();
         for &key in &self.shown {
             let tile = &self.index.tiles[&key];
@@ -262,9 +286,7 @@ impl RegionalStream {
             }
         }
         let ahead = self.margin && self.preparation.is_none() && !self.recovering();
-        let next = Self::select(&self.index, eye, reach, self.query_only, |tile| {
-            scale(tile) * if ahead { 2. } else { 1. }
-        });
+        let next = select(reach, if ahead { 2. } else { 1. });
         self.above.clear();
         for mut key in next.iter().copied() {
             while key.level < self.index.header.root_level {
@@ -286,7 +308,7 @@ impl RegionalStream {
                     .or_insert_with(|| scale(tile) * f64::from(tile.way_edge_error_blocks));
             }
         }
-        self.target = next.into_iter().collect();
+        self.target = next;
     }
 
     /// The ring prioritizes existing view coverage. Collision still reads every
@@ -742,6 +764,17 @@ impl RegionalStream {
     ) -> RegionalStep {
         let mut step = RegionalStep::default();
         self.blocked = None;
+        if self.target.is_empty() {
+            self.cancel_preparation();
+            for key in self.shown.clone() {
+                self.set_shown(key, false, &mut step);
+            }
+            for key in self.nodes.keys().copied().collect::<Vec<_>>() {
+                self.drop_tile(key);
+            }
+            step.release = std::mem::take(&mut self.release);
+            return step;
+        }
         if self.apply {
             if let Some(staged) = self.preparation.take()
                 && staged

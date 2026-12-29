@@ -29,7 +29,7 @@ export class RegionalResidency {
   private staging = 0;
   private readonly waiting = new Set<() => boolean>();
   private closed = false;
-  constructor(private readonly limit: number) {}
+  constructor(readonly limit: number) {}
 
   get bytes() {
     return this.used;

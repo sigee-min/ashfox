@@ -191,13 +191,66 @@ pub extern "C" fn deck(x: i32, y: i32, z: i32, u: i32, v: i32, w: i32) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn demand(x: i32, y: i32, z: i32) -> i32 {
+pub extern "C" fn regions(leaves: usize, held: usize, bytes: u32, concurrency: usize) -> i32 {
+    run(|s| {
+        let (catalog, rest) = s
+            .input
+            .split_at_checked(leaves.checked_mul(20).ok_or(Error::Length)?)
+            .ok_or(Error::Length)?;
+        let (rows, tail) = rest.as_chunks::<8>();
+        if !tail.is_empty() {
+            return Err(Error::Length);
+        }
+        let (previous, interests) = rows.split_at_checked(held).ok_or(Error::Length)?;
+        let id = |b: &[u8; 8]| [0, 4].map(|i| i32::from_le_bytes(b[i..i + 4].try_into().unwrap()));
+        let costs = catalog
+            .chunks_exact(20)
+            .map(|b| {
+                let [sections, bricks, packs] =
+                    [8, 12, 16].map(|i| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()));
+                (
+                    id(b[..8].try_into().unwrap()),
+                    PinPlan::charge(sections.into(), bricks as usize, packs.into()),
+                )
+            })
+            .collect();
+        let plan = PinPlan::union(
+            &costs,
+            interests.iter().map(id),
+            &previous.iter().map(id).collect(),
+            bytes.into(),
+            concurrency,
+        )?;
+        s.summary.clear();
+        s.summary.extend([
+            plan.retained.len() as u32,
+            plan.concurrency as u32,
+            plan.bytes as u32,
+        ]);
+        for [x, z] in plan.retained {
+            s.summary.extend([x as u32, z as u32]);
+        }
+        Ok(s.summary.as_ptr() as usize)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn demand(count: usize) -> i32 {
     run(|s| {
         s.building()?;
         let (rows, tail) = s.input.as_chunks::<13>();
         if !tail.is_empty() {
             return Err(Error::Length);
         }
+        let (views, rows) = rows.split_at_checked(count).ok_or(Error::Length)?;
+        let eyes: Vec<_> = views
+            .iter()
+            .map(|b| {
+                core::array::from_fn(|i| {
+                    i32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap())
+                })
+            })
+            .collect();
         let split = rows.partition_point(|b| b[12] & 16 != 0);
         for b in &rows[..split] {
             let [x, side, z] = core::array::from_fn(|i| {
@@ -206,7 +259,13 @@ pub extern "C" fn demand(x: i32, y: i32, z: i32) -> i32 {
             s.leaves.push(GroundLeaf {
                 at: [x, z],
                 side,
-                active: b[12] & 1 != 0,
+                demand: if b[12] & 1 != 0 {
+                    Demand::Draw
+                } else if b[12] & 2 != 0 {
+                    Demand::Simulation
+                } else {
+                    Demand::Absent
+                },
             });
         }
         let real = rows[split..].partition_point(|b| b[12] & 32 == 0);
@@ -216,6 +275,7 @@ pub extern "C" fn demand(x: i32, y: i32, z: i32) -> i32 {
                 key: core::array::from_fn(|i| {
                     i32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap())
                 }),
+                pinned: b[12] & 64 != 0,
                 visible: b[12] & 1 != 0,
                 reachable: b[12] & 2 != 0,
                 solid: b[12] & 4 != 0,
@@ -223,9 +283,9 @@ pub extern "C" fn demand(x: i32, y: i32, z: i32) -> i32 {
             })
             .collect();
         let plan = if split == 0 {
-            structure_demand(&rows, [x, y, z])?
+            structure_demand(&rows, &eyes)?
         } else {
-            terrain_demand(&rows, real, [x, y, z])?
+            terrain_demand(&rows, real, &eyes)?
         };
         s.halo = plan.replay;
         s.input.clear();
@@ -248,7 +308,7 @@ pub extern "C" fn tile(
 ) -> i32 {
     run(|s| {
         s.building()?;
-        if demand > 2 || (index < 0) != (demand == 0) || demand == 0 && length != 0 {
+        if demand > 3 || (index < 0) != (demand == 0) || demand == 0 && length != 0 {
             return Err(Error::Invalid);
         }
         let (transform, tail) = s.input.split_at_checked(21).ok_or(Error::Length)?;
@@ -290,7 +350,12 @@ pub extern "C" fn tile(
             Some(&*Box::leak(base))
         };
         s.tiles.push(Tile {
-            draw: demand == Demand::Draw as u8,
+            demand: [
+                Demand::Absent,
+                Demand::Simulation,
+                Demand::Halo,
+                Demand::Draw,
+            ][demand as usize],
             key: [x, y, z],
             placement,
             base,
@@ -415,7 +480,11 @@ pub extern "C" fn project(full: bool) -> i32 {
             s.uploads.extend(
                 draw.dirty()
                     .iter()
-                    .filter(|d| draw.current().tile(d.tile).is_some_and(|t| t.draw))
+                    .filter(|d| {
+                        draw.current()
+                            .tile(d.tile)
+                            .is_some_and(|t| t.demand == Demand::Draw)
+                    })
                     .copied(),
             );
             draw.publish();
@@ -432,8 +501,9 @@ pub extern "C" fn project(full: bool) -> i32 {
                 .iter()
                 .any(|t| matches!(t.lighting, Lighting::Ground(_)));
             let extra = if terrain { pages.min(edits) } else { 0 };
-            let resident = snapshot
-                .resident()
+            let resident = (0..snapshot.tile_count())
+                .filter(|&i| snapshot.tile(i).is_some_and(|t| t.demand >= Demand::Halo))
+                .count()
                 .checked_add(extra)
                 .ok_or(Error::Capacity)?;
             let held = s.held;
@@ -450,7 +520,7 @@ pub extern "C" fn project(full: bool) -> i32 {
                 .saturating_sub(held as u64)
                 .saturating_sub(core::arch::wasm32::memory_size(0) as u64 * 65536);
             let mut slots = available.saturating_sub(bytes) / slot;
-            for tile in s.tiles.iter().filter(|t| t.draw) {
+            for tile in s.tiles.iter().filter(|t| t.demand == Demand::Draw) {
                 slots = slots.checked_sub(1).ok_or(Error::BrickCapacity(tile.key))?;
             }
             if bytes > available {
@@ -512,6 +582,7 @@ pub extern "C" fn project(full: bool) -> i32 {
             }
             s.projection = Some(Box::new(view));
         }
+        s.output[15] = s.projection.as_ref().unwrap().resident() as f64;
         Ok(s.uploads.len())
     })
 }

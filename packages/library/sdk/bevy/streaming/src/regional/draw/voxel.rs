@@ -258,7 +258,11 @@ impl Arena {
         let mut banks = Vec::new();
         let mut buffers = Vec::new();
         let drawable: Vec<_> = (0..tiles)
-            .filter(|&i| world.tile(i).is_some_and(|t| t.draw))
+            .filter(|&i| {
+                world
+                    .tile(i)
+                    .is_some_and(|t| t.demand == ashfox_voxel_core::Demand::Draw)
+            })
             .collect();
         let mut remaining = &drawable[..];
         while !remaining.is_empty() || banks.is_empty() {
@@ -614,7 +618,7 @@ impl Arena {
         for (slot, d) in pending.dirty().iter().enumerate() {
             let i = d.tile;
             let tile = pending.current().tile(i).ok_or(Error::Unavailable)?;
-            if !tile.draw {
+            if tile.demand != ashfox_voxel_core::Demand::Draw {
                 continue;
             }
             let page = if d.geometry {
@@ -901,7 +905,7 @@ impl Picture {
     ) -> Result<(), Error> {
         let shown = shown && !self.detached.contains(&tile.placement.id);
         let draw = self.arena.active[i];
-        if !tile.draw {
+        if tile.demand != ashfox_voxel_core::Demand::Draw {
             return Ok(());
         }
         let surface = &self.surfaces[draw.bank];
@@ -1030,7 +1034,7 @@ impl Picture {
         self.owners.resize(self.arena.active.len(), None);
         self.draws.resize(self.arena.active.len(), [None; GROUPS]);
         for (i, tile) in records {
-            if !tile.draw {
+            if tile.demand != ashfox_voxel_core::Demand::Draw {
                 continue;
             }
             if tile.placement.id == 0 {
@@ -1075,7 +1079,10 @@ pub(super) fn sync(ecs: &mut Ecs) {
             }
             if let Some((cover, candidate)) = open.incoming.take() {
                 let revision = candidate.snapshot().revision();
-                if revision.generation != open.base.generation
+                let interests = open.interests.clone();
+                let mut book = interests.lock().unwrap();
+                if book.epoch != cover.epoch
+                    || revision.generation != open.base.generation
                     || revision.revision != open.base.revision
                     || revision.digest != open.base.base_digest
                 {
@@ -1093,6 +1100,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     continue;
                 }
                 let Ok(mut next) = Picture::new(ecs, open, &candidate, &cover) else {
+                    book.reject(cover.epoch, super::super::PinStatus::OverBudget);
                     continue;
                 };
                 if let Err(why) =
@@ -1100,6 +1108,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                         .models
                         .publish(ecs, &candidate, &mut next, &open.index.header)
                 {
+                    book.reject(cover.epoch, super::super::PinStatus::Unavailable);
                     open.rejected = Some((cover, format!("fragment binding: {why:?}")));
                     continue;
                 }
@@ -1182,7 +1191,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                         continue;
                     };
                     if pages.arena.active[i].end == 0
-                        || !tile.draw
+                        || tile.demand != ashfox_voxel_core::Demand::Draw
                         || pages.owners[i] != Some(*key)
                         || tile.placement.id != 0
                     {

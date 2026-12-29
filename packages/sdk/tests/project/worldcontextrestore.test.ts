@@ -26,9 +26,49 @@ const simulation = regionalFixture().then(async (fixture) => {
    if(cold.query(q).status!=='unknown')throw Error('missing terrain');
    const model=[...files].find(([key])=>key.includes('_exterior/')&&key.endsWith('.glb'))[1];
    const pose=s.readPoseRig(model).sample([]).world;
-   const open=()=>s.openVoxelWorld('current.json','w',module,{keys:new Set(['0/0/0']),eye:[0,0,0]},{fetchFn});
-   const a=await open(), b=await open(), {runtime:r,operations:o,spatial}=a;
-   await spatial.load(0,0);
+   let reads=0, pause;
+   const open=(options={})=>s.openVoxelWorld('current.json','w',module,{...options,fetchFn:async(...args)=>{
+     reads++;await pause?.();return fetchFn(...args);
+   }});
+   let a=await open();
+   const left=a.pinSet(),right=a.pinSet();
+   const west=[-2,-2],east=[1,1],both=[west,east];
+   for(const [user,ids,count,expected='ready'] of [
+     [left,[west],4],[right,both,8],[left,[east,west,west],8],[right,[],8],
+     [left,[[9,9]],8,'unavailable'],[left,[east],4],[left,both,8],
+   ]){
+     const prior=reads, size=a.spatial.resident;
+     if(await user.keep_loaded(ids)!==expected||a.spatial.resident!==count||size===count&&reads!==prior)
+       throw Error('regional union '+user.status+' '+a.spatial.resident);
+   }
+   const snapshot=a.runtime.pin();
+   for(const x of [-94,94]){
+     const start={tile:0,x,y:14,z:x}, edit={cell:[x,14,x],blockId:a.operations.blockId('terrain.GrassTopSurface'),facing:0,state:0};
+     if(!a.runtime.route(start,{...start,x:x+1})||!('revision' in a.operations.submit(a.spatial.revision,[edit]))||
+       a.operations.pick([x+.5,14.5,x-1.5],[0,0,3])?.blockId!==edit.blockId)throw Error('distant simulation '+x);
+   }
+   await left.release();
+   if(a.spatial.resident||snapshot.sample({tile:0,x:94,y:14,z:94})!==0)throw Error('snapshot lifetime');
+   snapshot.release();
+   let resume,started;
+   const began=new Promise(resolve=>started=resolve),gate=new Promise(resolve=>resume=resolve);
+   pause=()=>{started();return gate};
+   const late=right.keep_loaded([east]);
+   await began;
+   const retired=right.release();
+   pause=undefined;resume();
+   if(await late!=='unavailable'||await retired!=='ready'||a.spatial.resident)throw Error('late load');
+   const capped=await open({residentBytes:a.runtime.memoryBytes}), one=capped.pinSet();
+   if(await one.keep_loaded([east])!=='ready'||await one.keep_loaded(both)!=='over-budget'||
+     capped.spatial.resident!==4||capped.runtime.sample({tile:0,x:94,y:14,z:94})!==0)throw Error('lost accepted pin');
+   capped.dispose();
+   const limited=await open({concurrency:0});
+   if(await limited.pinSet().keep_loaded(both)!=='over-budget'||limited.spatial.resident)throw Error('saturation');
+   limited.dispose();
+   a.dispose();a=await open();const b=await open();
+   await b.pinSet().keep_loaded([[0,0]]);
+   await a.pinSet().keep_loaded([[0,0]]);
+   const {runtime:r,operations:o,spatial}=a;
    const at={tile:0,x:2,y:14,z:2}, cell=[2,14,2], origin=[2.5,14.5,.5], travel=[0,0,3];
    const pin=r.pin(), old=spatial.revision, first=r.abi.memory.buffer;
    const ports=[new MessageChannel(),new MessageChannel()];
@@ -36,7 +76,7 @@ const simulation = regionalFixture().then(async (fixture) => {
    const dispatch=ports[0].port2.postMessage.bind(ports[0].port2);
    ports[0].port2.postMessage=(...args)=>setTimeout(()=>dispatch(...args),10);
    const pool=n=>new s.SimulationWorkers(ports.slice(0,n).map(p=>p.port1),new s.SimulationBudget(n));
-   const batch={kind:'ray',min:new Float64Array([...origin,50,-3,50]),mask:new Uint32Array([1,1]),
+   const batch={kind:'ray',min:new Float64Array([...origin,-94,-3,2]),mask:new Uint32Array([1,1]),
      displacement:new Float64Array([...travel,...travel])};
    const before=r.pinQueries(), parallel=pool(2), expected=await parallel.run(before,batch);
    const reader=spatial.pin(), frozen=reader.workers(), probe={...q,origin,path:{kind:'cast',direction:[0,0,1],travel:3}};
@@ -62,9 +102,9 @@ const simulation = regionalFixture().then(async (fixture) => {
    for(const {port1,port2} of ports){port1.close();port2.close()}
    pin.release();
    const rejected=fn=>{try{fn();return false}catch{return true}};
-   const results=[spatial instanceof s.SpatialWorld,spatial.resident===1,r instanceof s.VoxelRuntime,
+   const results=[spatial instanceof s.SpatialWorld,spatial.resident===9,r instanceof s.VoxelRuntime,
      pose.length>0,first.byteLength===0,held===0,rejected(()=>pin.sample(at)),
-     'revision' in change,o.submit(old,[edit]).failure==='stale',r.sample({...at,x:50,y:-3})===undefined,
+     'revision' in change,o.submit(old,[edit]).failure==='stale',r.sample({...at,x:-94,y:-3})===undefined,
      o.pick(origin,travel)?.blockId===edit.blockId,r.trace(origin,[2.6,14.6,.6],travel,1)>0,
      b.runtime.sample(at)===0,b.operations.submit(b.spatial.revision,cut.slice(1)).failure==='invalid',
      'revision' in b.operations.submit(b.spatial.revision,cut),b.operations.pick(origin,travel)?.blockId===edit.blockId];
