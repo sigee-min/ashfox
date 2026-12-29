@@ -200,11 +200,35 @@ const residency = async (
     assert.equal(cut.stats().readyForView, false);
     cut.dispose();
     let reads = 0;
-    const nested = createRegionalStream(
-      single,
-      { ...host, load: (tile) => (++reads, host.load(tile)) },
-      given.budget,
-    );
+    const counted = {
+      ...host,
+      load: (tile: spec.RegionalTileRecord) => (++reads, host.load(tile)),
+    };
+    for (eye of [0, 1]) {
+      const turn = createRegionalStream(index, counted, given.budget);
+      await turn.enter(new Set([left.key]), (t) => t.x === eye, rank);
+      turn.retarget([5000, 0], 0, rank);
+      await turn.settle(rank);
+      assert.equal(turn.shown().length, header.roots.length);
+      for (let pass = 0; pass < 2; pass++) {
+        eye = 0;
+        assert.equal(turn.hold(room + tileBytes), true);
+        assert.deepEqual(turn.shown(), [left]);
+        eye = 1;
+        turn.retarget([5000, 0], 0, rank);
+        await turn.settle(rank);
+        assert.ok(
+          turn.stats().readyForView && turn.stats().residentBytes <= given.budget.residentBytes,
+        );
+        const settledLoads = reads;
+        await turn.settle(rank);
+        assert.equal(reads, settledLoads);
+        turn.free(room + tileBytes);
+      }
+      turn.dispose();
+    }
+    reads = 0;
+    const nested = createRegionalStream(single, counted, given.budget);
     const held = room - tileBytes;
     assert.equal(nested.hold(held), true);
     nested.retarget([given.eye[0]!, given.eye[1]!], given.reach);

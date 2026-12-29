@@ -101,7 +101,12 @@ interface Node<Loaded, Mounted> {
   tile: RegionalTileRecord;
   abort?: AbortController;
   loaded?: { readonly value: Loaded };
-  mounted?: { readonly value: Mounted; readonly bytes: number; linking: boolean };
+  mounted?: {
+    readonly value: Mounted;
+    readonly bytes: number;
+    readonly viewOnly: boolean;
+    linking: boolean;
+  };
   failures: number;
   retryAt: number;
   used: number;
@@ -136,7 +141,7 @@ class RegionalStream<Loaded, Mounted> {
   private margin = true;
   private roots: readonly string[];
   private readonly unseen = new Set<string>();
-  private entering = false;
+  private entering?: ReadonlySet<string>;
   private constrained = false;
   private inView?: (tile: RegionalTileRecord) => boolean;
   private readonly pixels = new Map<string, number>();
@@ -288,7 +293,7 @@ class RegionalStream<Loaded, Mounted> {
     this.roots = this.roots.flatMap(visit);
     this.target = new Set(this.roots);
     this.above.clear();
-    this.entering = true;
+    this.entering = ring;
     try {
       while (this.target.size && !this.visible.size && !this.disposed) {
         this.step((tile) =>
@@ -307,7 +312,7 @@ class RegionalStream<Loaded, Mounted> {
         await Promise.race(work);
       }
     } finally {
-      this.entering = false;
+      this.entering = undefined;
     }
   }
 
@@ -418,11 +423,14 @@ class RegionalStream<Loaded, Mounted> {
     return false;
   }
 
-  /** Roots stay mounted through every swap. All other terrain can yield to rooms. */
+  /** Only the mandatory cover must stay mounted through every swap. */
   roomBytes(): number {
     return (
       this.budget.residentBytes * REFINE_SHARE -
-      this.roots.reduce((sum, key) => sum + (this.nodes.get(key)?.mounted?.bytes ?? 0), 0)
+      this.roots.reduce((sum, key) => {
+        const node = this.nodes.get(key);
+        return node?.mounted && !this.offscreenRoot(node) ? sum + node.mounted.bytes : sum;
+      }, 0)
     );
   }
 
@@ -432,7 +440,7 @@ class RegionalStream<Loaded, Mounted> {
     let over = this.resident + bytes - this.budget.residentBytes * REFINE_SHARE;
     if (over > 0) {
       const spares = [...this.nodes.values()]
-        .filter((node) => this.spare(node) && node.key !== this.replacement)
+        .filter((node) => this.spare(node, true) && node.key !== this.replacement)
         .sort((a, b) => this.rank(b.tile) - this.rank(a.tile) || a.used - b.used);
       if (spares.reduce((sum, node) => sum + node.mounted!.bytes, 0) < over) {
         this.reclaim();
@@ -454,8 +462,14 @@ class RegionalStream<Loaded, Mounted> {
     this.resident -= bytes;
   }
 
-  /** A mounted tile that nothing on screen needs. */
-  private spare({ key, mounted }: Node<Loaded, Mounted>): boolean {
+  /** View-only roots can return to unseen. Collision and swap cover stay pinned. */
+  private offscreenRoot({ key, mounted, tile }: Node<Loaded, Mounted>): boolean {
+    return !!mounted?.viewOnly && !this.preparation?.has(key) && !this.inView?.(tile);
+  }
+
+  private spare(node: Node<Loaded, Mounted>, required = false): boolean {
+    const { key, mounted } = node;
+    if (required && this.offscreenRoot(node) && this.roots.includes(key)) return true;
     return (
       Boolean(mounted) &&
       !this.visible.has(key) &&
@@ -613,6 +627,11 @@ class RegionalStream<Loaded, Mounted> {
   }
 
   private drop(node: Node<Loaded, Mounted>): void {
+    if (this.visible.has(node.key)) {
+      this.show(node.key, false);
+      this.unseen.add(node.key);
+      this.constrained = true;
+    }
     node.abort?.abort();
     node.abort = undefined;
     node.loaded = undefined;
@@ -695,10 +714,14 @@ class RegionalStream<Loaded, Mounted> {
    * Releases one hidden tile: the unwanted one shown least recently, else the last of the wanted
    * ones `behind` the tile that needs the room. False when there is none.
    */
-  private evict(keep: ReadonlySet<string>, behind: readonly Upload<Loaded, Mounted>[]): boolean {
+  private evict(
+    keep: ReadonlySet<string>,
+    behind: readonly Upload<Loaded, Mounted>[],
+    required: boolean,
+  ): boolean {
     let victim: Node<Loaded, Mounted> | undefined;
     for (const node of this.nodes.values()) {
-      if (keep.has(node.key) || !this.spare(node)) continue;
+      if (keep.has(node.key) || !this.spare(node, required)) continue;
       if (!victim || node.used < victim.used) victim = node;
     }
     for (let at = behind.length - 1; !victim && at >= 0; at -= 1) {
@@ -722,7 +745,7 @@ class RegionalStream<Loaded, Mounted> {
     const prefetch = this.prefetch(node);
     const limit = this.budget.residentBytes * (refines || prefetch ? REFINE_SHARE : 1);
     while (this.resident + bytes > limit) {
-      if (this.evict(keep, behind)) continue;
+      if (this.evict(keep, behind, !prefetch && !refines)) continue;
       // Stop speculative reads under pressure. A shown group can only yield
       // through a drawable parent, even when the current camera faces away.
       if (prefetch) {
@@ -746,11 +769,17 @@ class RegionalStream<Loaded, Mounted> {
     }
     let mounted = this.host.mount(node.tile, loaded);
     while (mounted === null) {
-      if (!this.evict(keep, behind)) return null;
+      if (!this.evict(keep, behind, !prefetch && !refines)) return null;
       mounted = this.host.mount(node.tile, loaded);
     }
     node.loaded = undefined;
-    node.mounted = { value: mounted, bytes, linking: false };
+    node.mounted = {
+      value: mounted,
+      bytes,
+      viewOnly:
+        this.unseen.has(node.key) || (!!this.entering?.size && !this.entering.has(node.key)),
+      linking: false,
+    };
     this.link(node);
     node.used = ++this.clock;
     this.resident += bytes;
