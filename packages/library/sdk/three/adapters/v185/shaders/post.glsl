@@ -415,6 +415,10 @@ vec3 ashfoxFilmGrade(vec3 colorLinear, float saturation, float shadowFade, float
 }
 // @ashfox:generated-end filmGrade
 
+float ashfoxReceiverSky(sampler2D velocity, vec2 uv) {
+  return 1.0 + min(0.0, texture(velocity, uv).a);
+}
+
 vec3 ashfoxSampleHalfResShafts(
   sampler2D shaftTex,
   vec2 uv,
@@ -1153,6 +1157,15 @@ uniform vec3 uRaySunColor;
 in vec2 vUv;
 out vec4 outColor;
 
+// A single hit samples only the part of the GGX lobe subtended by its footprint.
+// Integrate the projected normal distribution to half the reflected cone angle.
+// The remaining energy stays in the prefiltered environment.
+float reflectionCoverage(float rough, float distanceM, float radiusM) {
+  float alpha = rough * rough;
+  float width = alpha * (distanceM + length(vec2(distanceM, radiusM)));
+  return radiusM * radiusM / (radiusM * radiusM + width * width);
+}
+
 vec2 projectViewToUv(vec3 viewPos, mat4 proj) {
   vec4 clip = proj * vec4(viewPos, 1.0);
   if (abs(clip.w) < 1e-5) return vec2(-1.0);
@@ -1183,7 +1196,7 @@ void main() {
 
   vec3 reflDir = reflect(viewDir, viewNorm);
   vec3 wRefl = ashfoxPostSafeNormalize(mat3(uInvView) * reflDir);
-  float faceSky = 1.0 + min(0.0, texture(uVelocityTex, vUv).a);
+  float faceSky = ashfoxReceiverSky(uVelocityTex, vUv);
   vec3 envMiss = faceSky * ashfoxPostStormEnvRadiance(
     wRefl,
     uEnvHorizon,
@@ -1195,13 +1208,14 @@ void main() {
   vec3 currColor = vec3(0.0);
   float hitConf = 0.0;
   float hitEmissive = 0.0;
+  float coverage = 1.0;
 
   if (reflDir.z < 0.95) {
     float invSteps = 1.0 / float(max(uSteps, 1));
     vec3 rayPos = viewPos + geom * max(0.18, depthM * 0.012);
     float prevT = 0.0;
-    bool hit = false;
     vec2 bestUv = vec2(-1.0);
+    float hitDistance = 0.0;
     for (int i = 1; i <= 40; i++) {
       if (i > uSteps) break;
       float frac = float(i) * invSteps;
@@ -1239,12 +1253,12 @@ void main() {
             hi = mid;
           }
         }
-        hit = true;
+        hitDistance = hi;
         break;
       }
       prevT = t;
     }
-    if (hit) {
+    if (hitDistance > 0.0) {
       float fade = ashfoxPostSsrEdgeFade(bestUv, 0.08);
       vec3 hitRgb = texture(uSceneColorTex, bestUv).rgb;
       vec4 hitEm = texture(uEmissiveTex, bestUv);
@@ -1252,6 +1266,9 @@ void main() {
       if (hitEm.a > 0.5) {
         hitRgb = max(hitRgb, hitEm.rgb);
       }
+      float hitDepth = -(rayPos.z + reflDir.z * hitDistance);
+      float radius = hitDepth * uTexelSize.y * uInvProj[1][1];
+      coverage = reflectionCoverage(rough, hitDistance, radius);
       currColor = hitRgb;
       hitConf = fade;
     } else if (wRefl.y > -0.05) {
@@ -1283,9 +1300,13 @@ void main() {
       }
     }
   }
+  // Only a geometric miss can fall through to voxels. The rest of a broad
+  // lobe already comes from the environment in the forward pass.
+  float miss = 1.0 - hitConf;
+  hitConf *= coverage;
 #ifdef ASHFOX_VOXEL_DDA_AVAILABLE
   // Priority order: SSR hit, resident 1 m DDA miss recovery, remaining sky/storm env.
-  if (uAshfoxRayReady > 0.5 && uAshfoxRayMaxSteps > 0 && hitConf < 0.99) {
+  if (uAshfoxRayReady > 0.5 && uAshfoxRayMaxSteps > 0 && miss > 0.01) {
     vec3 wOrigin = (uInvView * vec4(viewPos + geom * max(0.14, depthM * 0.012), 1.0)).xyz;
     vec3 hAlb;
     vec3 hEm;
@@ -1294,7 +1315,7 @@ void main() {
     int st = ashfoxTraceVoxelDda(wOrigin, wRefl, uAshfoxRayMaxReach, 0.06, hAlb, hEm, hN, hDist);
     if (st == 2) {
       float distFade = 1.0 - smoothstep(uAshfoxRayMaxReach * 0.72, uAshfoxRayMaxReach, hDist);
-      float ddaW = (1.0 - hitConf) * distFade * 0.88;
+      float ddaW = miss * distFade * 0.88;
       float totW = hitConf + ddaW;
       if (totW > 1e-4 && ddaW > 0.0) {
         vec3 voxelCol = toneMappingExposure * ashfoxShadeVoxelRayHit(hAlb, hEm, hN, wOrigin + wRefl * hDist,
@@ -1713,7 +1734,11 @@ void main() {
   vec4 mat = texture(uMaterialTex, vUv);
   vec4 em = texture(uEmissiveTex, vUv);
   float ao = uUseGtao != 0 ? texture(uGtaoTex, vUv).r : 1.0;
-  vec4 ssr = uUseSsr != 0 ? texture(uSsrTex, vUv) : vec4(0.0);
+  // Match the nearest G-buffer receiver. Linear filtering would multiply
+  // one ray's radiance by a different ray's confidence at half resolution.
+  vec4 ssr = uUseSsr != 0
+    ? texelFetch(uSsrTex, ivec2(vUv * vec2(textureSize(uSsrTex, 0))), 0)
+    : vec4(0.0);
   vec3 bloom = uUseBloom != 0 ? texture(uBloomTex, vUv).rgb : vec3(0.0);
 
   if (uDebugView == 1) {
@@ -1800,40 +1825,18 @@ void main() {
     vec3 viewDir = ashfoxPostSafeNormalize(viewPos);
     vec3 reflDir = reflect(viewDir, viewNorm);
     vec3 wRefl = ashfoxPostSafeNormalize(mat3(uInvView) * reflDir);
-    if (mat.g > 0.001) {
-      float cosTheta = max(dot(-viewDir, viewNorm), 0.0);
-      float filmR = clamp(mat.g * ashfoxPostWaterFresnel(cosTheta), 0.0, 1.0);
-      float filmT = 1.0 - filmR;
-      vec3 prevEnvRef = vec3(0.0);
-      if (dn.a > 0.0 && uEnvIntensity > 0.0001) {
-        prevEnvRef = ashfoxPostStormEnvRadiance(
-          wRefl,
-          uEnvHorizon,
-          uEnvZenith,
-          uEnvStorm,
-          uEnvCloudCover,
-          mat.r
-        ) * uEnvIntensity;
-      }
-      vec3 prevSpec = min(nonEm, max(prevEnvRef, vec3(0.0)) * filmR);
-      vec3 baseDiff = max(nonEm - prevSpec, vec3(0.0));
-      lit = baseDiff * filmT + max(ssr.rgb, vec3(0.0)) * filmR + emOut;
-    } else {
-      float specShare = clamp(ssr.a, 0.0, 1.0);
-      vec3 envRef = vec3(0.0);
-      if (dn.a > 0.0 && uEnvIntensity > 0.0001) {
-        envRef = ashfoxPostStormEnvRadiance(
-          wRefl,
-          uEnvHorizon,
-          uEnvZenith,
-          uEnvStorm,
-          uEnvCloudCover,
-          mat.r
-        ) * uEnvIntensity;
-      }
-      vec3 prevSpec = min(nonEm, max(envRef, vec3(0.0)) * specShare);
-      lit = (nonEm - prevSpec) + max(ssr.rgb, vec3(0.0)) * specShare + emOut;
+    float skyIntensity = uEnvIntensity * ashfoxReceiverSky(uVelocityTex, vUv);
+    // The forward pass has no sky reflection to replace on a sealed receiver.
+    vec3 envRef = vec3(0.0);
+    if (dn.a > 0.0 && skyIntensity > 0.0) {
+      envRef = ashfoxPostStormEnvRadiance(
+        wRefl, uEnvHorizon, uEnvZenith, uEnvStorm, uEnvCloudCover, mat.r
+      ) * skyIntensity;
     }
+    bool film = mat.g > 0.001;
+    float share = film ? mat.g * ashfoxPostWaterFresnel(dot(-viewDir, viewNorm)) : ssr.a;
+    vec3 substrate = max(nonEm - envRef * share, vec3(0.0));
+    lit = substrate * (film ? 1.0 - share : 1.0) + max(ssr.rgb, vec3(0.0)) * share + emOut;
     if (uEffectWeight < 1.0) lit = mix(unreflected, lit, uEffectWeight);
   }
   vec3 exposed = lit + bloom * uBloomIntensity;

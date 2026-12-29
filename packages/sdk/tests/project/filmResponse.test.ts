@@ -21,7 +21,7 @@ export async function run(p: { postGlsl: string; dda: string }) {
   const sec = (s: string, n: string) => s.split('// @section ' + n)[1]!.split('// @section ')[0]!;
   const core = sec(p.postGlsl, 'postCore'), vert = sec(p.postGlsl, 'quadVert');
   const tex = (c: number[]) => {
-    const t = new THREE.DataTexture(new Float32Array(c), 1, 1, THREE.RGBAFormat, THREE.FloatType);
+    const t = new THREE.DataTexture(new Float32Array(c), c.length / 4, 1, THREE.RGBAFormat, THREE.FloatType);
     t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; trash.push(t); return t;
   };
   const v4 = (x: number | number[], a = 1) => Array.isArray(x) ? [...x, a] : [x, x, x, a];
@@ -43,6 +43,9 @@ export async function run(p: { postGlsl: string; dda: string }) {
     uGtaoTex: { value: ao }, uSsrTex: { value: zero4 }, uBloomTex: { value: zero4 }, uHistoryTex: { value: zero4 },
     uVelocityTex: { value: zero4 }, uTaaTex: { value: zero4 }, uShaftTex: { value: zero4 },
     uShaftHalfTexel: { value: half }, uShaftSigmaM: { value: 1 }, uShaftIntensity: { value: 0 }, uCameraFar: { value: 200 },
+    uEffectWeight: { value: 1 }, uEnvIntensity: { value: 1 },
+    uEnvHorizon: { value: [1,1,1] }, uEnvZenith: { value: [1,1,1] },
+    uInvView: { value: new THREE.Matrix4() }, uInvProj: { value: new THREE.Matrix4().makeScale(1,1,-1) },
     uBloomIntensity: { value: 0.82 }, uVignetteStrength: { value: 0 },
     uGradeSaturation: { value: 1 }, uGradeShadowFade: { value: 0 }, uGradeHighlightFade: { value: 0 }, uGradeContrast: { value: 1 },
     uUseGtao: { value: 1 }, uUseSsr: { value: 0 }, uUseBloom: { value: 1 }, uUseAgx: { value: 1 }, uUseTaa: { value: 0 },
@@ -91,6 +94,7 @@ export async function run(p: { postGlsl: string; dda: string }) {
   const ssr = mk('#define ASHFOX_VOXEL_DDA_AVAILABLE 1\\n' + p.dda + core + sec(p.postGlsl, 'ssrFrag'), {
     ...cMat.uniforms, uDepthNormalTex: { value: tex([.8,0,.6,1]) }, uMaterialTex: { value: tex([.1,0,1,1]) },
     uInvProj: { value: new THREE.Matrix4().makeScale(1,1,-1) }, uInvView: { value: new THREE.Matrix4().makeTranslation(4.5,1.5,5.5) },
+    uProj: { value: new THREE.Matrix4() }, uTexelSize: { value: [1/1440,1/900] }, uSteps: { value: 0 }, uMaxDistM: { value: .6 },
     toneMappingExposure: { value: 1 }, uRaySunDir: { value: [-.2,1,0] }, uRaySunColor: { value: [20,20,20] },
     uAshfoxRayIndirection3D: { value: grid }, uAshfoxRayGeom3D: { value: wall }, uAshfoxRayEmissive3D: { value: dark },
     uAshfoxRayPoolBricks: { value: [1,1,1] },
@@ -104,6 +108,26 @@ export async function run(p: { postGlsl: string; dda: string }) {
       uAshfoxRayMaxSteps: { value: steps }, uAshfoxRayMaxReach: { value: reach }, uAshfoxRayIndirSize: { value: [1,height,1] } });
     const red = render(ssr)[0];
     ok(lit ? red > 1 : red === 0, 'secondary sun ' + [sky, ready, steps, reach, height, blocked, red]);
+  }
+  // A single bright screen hit fills a mirror ray but only a fraction of a rough lobe.
+  const strip = tex([0,0,1,1, .8,0,.6,1, -1,0,0,1]);
+  Object.assign(ssr.uniforms, { uDepthNormalTex: { value: strip }, uSteps: { value: 1 },
+    uSceneColorTex: { value: tex(v4(4)) }, uAshfoxRayReady: { value: 0 } });
+  for (const rough of [.01,.5]) {
+    ssr.uniforms.uMaterialTex!.value = tex([rough,0,0,1]);
+    const reflected = render(ssr)[0] * buf[3];
+    ok(rough < .1 ? reflected > .1 : reflected < .01, 'screen hit ' + rough + ': ' + reflected);
+  }
+  // A dark reflection cannot replace sky radiance on a sealed, lamp-lit wall.
+  // Adjacent radiance with zero confidence belongs to another receiver.
+  const adjacent = new THREE.DataTexture(new Uint8Array([255,255,255,0, 0,0,0,128]),2,1);
+  adjacent.magFilter = adjacent.minFilter = THREE.LinearFilter;
+  adjacent.needsUpdate = true; trash.push(adjacent);
+  for (const [sky, hit] of [[0,tex(v4(0,.5))],[1,adjacent],[0,adjacent]] as const) {
+    Object.assign(cMat.uniforms, { uSceneColorTex: { value: tex(v4(.25)) }, uSsrTex: { value: hit },
+      uUseSsr: { value: 1 }, uUseAgx: { value: 0 }, uVelocityTex: { value: tex([0,0,0,sky-1]) } });
+    const red = render(cMat)[0];
+    ok(sky ? red === 0 : Math.abs(red - .5371) < .001, 'wall sky ' + sky + ': ' + red);
   }
   [wall, grid, dark, ssr, up, cMat, bMat].forEach((m) => m.dispose()); trash.forEach((t) => t.dispose()); rt.dispose(); geo.dispose();
   const glErr = gl.getError(); r.dispose();
