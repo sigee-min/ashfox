@@ -302,10 +302,23 @@ function validateCapability(ctx: ValidationContext, schema: HookSchemaDecl) {
     pushDiag(
       ctx,
       'hooks.schema-target-mismatch',
-      'Motion requires an anchor.',
+      'Capability requires an anchor.',
       schema.span,
       schema.id,
     );
+  if (cap.kind === 'seat') {
+    check(cap.pose, 'union');
+    const type = schema.fields.find((f) => f.name === cap.pose)?.type;
+    if (type?.kind === 'union' && !type.profiles)
+      pushDiag(
+        ctx,
+        'hooks.invalid-capability',
+        'Seat pose must reference a profile field.',
+        schema.span,
+        cap.pose,
+      );
+    return;
+  }
   check(cap.target, 'string');
   if (cap.kind === 'hinge') check(cap.swing, 'float', 'degree');
   else check(cap.travel, 'float', 'block');
@@ -481,7 +494,7 @@ export const compilePropsAgainstSchema = (
   assignments: readonly HookPropAssignment[],
   span: HookSourceSpan,
 ): {
-  readonly capability?: HookSchemaDecl['capability'];
+  readonly schema?: HookSchemaDecl;
   readonly canonicalSchema: string;
   readonly schemaMcBlock?: string;
   readonly props: Readonly<Record<string, HookCompiledValue>>;
@@ -513,7 +526,7 @@ export const compilePropsAgainstSchema = (
   const sorted = Object.fromEntries(Object.entries(raw).sort(([a], [b]) => compareText(a, b)));
   return {
     canonicalSchema: schema.id,
-    capability: schema.capability,
+    schema,
     ...(schema.mcBlock !== undefined ? { schemaMcBlock: schema.mcBlock } : {}),
     props: Object.freeze(sorted),
   };

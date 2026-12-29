@@ -4,6 +4,8 @@ import type { Vec2, Vec3 } from '../model/identity';
 import { docsHint } from '../project/source/suggest';
 import {
   createHookDiagnostic,
+  profileType,
+  type SeatProfile,
   type HookAnchorDecl,
   type HookAstValue,
   type HookCapability,
@@ -334,10 +336,43 @@ const readFieldDefault = (state: ParseState, unit: HookNumberUnit | undefined): 
   return Object.freeze({ kind: 'number', value, unit, span: authored.span });
 };
 
+const profileVector = (state: ParseState, unit: 'block' | 'degree'): Vec3 => {
+  const v = readParenVec(state);
+  if (v.kind !== 'vec3' || v.unit !== unit || !v.value.every(Number.isFinite))
+    return fail(state, 'hooks.invalid-unit', 'Expected a finite 3D ' + unit + ' vector.');
+  return v.value;
+};
+
+function readProfiles(state: ParseState): HookFieldType {
+  take(state, '(');
+  const profiles: SeatProfile[] = [];
+  do {
+    if (profiles.length) take(state, ',');
+    const name = readIdent(state, 'pose profile');
+    take(state, '=');
+    take(state, '{');
+    take(state, 'offset');
+    take(state, '=');
+    const offsetBlocks = profileVector(state, 'block');
+    take(state, ';');
+    if (offsetBlocks[1] < -2 || offsetBlocks[1] > 4)
+      return fail(state, 'hooks.out-of-range', 'Seat height must be between -2b and 4b.', name);
+    take(state, 'rotation');
+    take(state, '=');
+    const rotationDegrees = profileVector(state, 'degree');
+    take(state, ';');
+    take(state, '}');
+    profiles.push({ id: name.value, offsetBlocks, rotationDegrees });
+  } while (peek(state).value === ',');
+  take(state, ')');
+  return profileType(profiles);
+}
+
 const readFieldType = (
   state: ParseState,
 ): { readonly type: HookFieldType; readonly unit?: HookNumberUnit } => {
   const kw = readIdent(state, 'field type');
+  if (kw.value === 'profile') return { type: readProfiles(state) };
   if (kw.value === 'enum') return { type: readEnumType(state) };
   if (
     kw.value === 'string' ||
@@ -430,7 +465,7 @@ const resolveSchemaNames = (raw: string, unitKind: HookUnitKind, unitId: string)
 function readCapability(state: ParseState): HookCapability {
   take(state, 'capability');
   const kind = readIdent(state, 'capability kind').value;
-  if (kind !== 'hinge' && kind !== 'slide')
+  if (kind !== 'hinge' && kind !== 'slide' && kind !== 'seat')
     return fail(state, 'hooks.syntax', 'Unknown hook capability ' + kind);
   take(state, '{');
   const fields = new Map<string, string>();
@@ -443,6 +478,12 @@ function readCapability(state: ParseState): HookCapability {
   }
   take(state, '}');
   const target = fields.get('target');
+  if (kind === 'seat') {
+    const pose = fields.get('pose');
+    if (!pose || target !== 'placement' || fields.get('transform') !== 'at' || fields.size !== 3)
+      return fail(state, 'hooks.syntax', 'Expected transform = at, target = placement and pose.');
+    return { kind, transform: 'at', target, pose };
+  }
   const distance = fields.get(kind === 'hinge' ? 'swing' : 'travel');
   if (!target || !distance || fields.get('pivot') !== 'at' || fields.size !== 3)
     return fail(

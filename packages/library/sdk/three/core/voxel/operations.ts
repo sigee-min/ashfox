@@ -157,6 +157,20 @@ class VoxelOperations {
       if (!(e instanceof DeltaError)) throw e;
     }
   }
+  blockPart(point: VoxelPoint, joint: string) {
+    try {
+      const { tile, placement, cell } = this.address(point);
+      const [x, y, z] = cell;
+      const { runtime, blocks } = this.linked;
+      const id = runtime.sample({ tile, x, y, z });
+      const block = id && blocks[id - 1];
+      if (!block || !('block' in block)) return;
+      const part = block.states?.parts.find((p) => p.joint === joint);
+      if (part) return { placement, cell, state: runtime.output[3]!, part: { ...part } };
+    } catch (e) {
+      if (!(e instanceof DeltaError) || e.code !== 'unavailable') throw e;
+    }
+  }
   blockId(name: string) {
     return this.linked.runtime.definitions.get(name);
   }

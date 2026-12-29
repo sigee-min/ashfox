@@ -82,6 +82,10 @@ const DRAPERY_CHOICES = ['windows', 'doors', 'ceiling_span', 'wall', 'shelf'] as
 const FACING_CHOICES = ['north', 'south', 'east', 'west'] as const;
 
 const ATELIER = `ashfox 1 module atelier {
+  export schema Perch : anchor {
+    field rest : profile(lean = { offset = (0b,0.25b,0b); rotation = (12deg,0deg,0deg); });
+    capability seat { transform = at; target = placement; pose = rest; }
+  }
   export schema Hatch : anchor {
     field leaf : string; field angle : deg;
     capability hinge { pivot = at; target = leaf; swing = angle; }
@@ -244,6 +248,7 @@ const testInteriorTargetValidation = (): void => {
   const bench = `ashfox 1 model bench {
   import "std/core/palette/ramps" as ramps;
    import "./atelier.ashfox" as rules;
+   anchor perch : rules.Perch { at = (0u,13u,0u); facing = north; rest = lean; }
    anchor pull : rules.Hatch { at = (0u,12u,7u); leaf = "lid"; angle = 90deg; }
    resource Rig : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
@@ -307,6 +312,18 @@ const testInteriorTargetValidation = (): void => {
       '',
     ),
     bench,
+  );
+  const seats = pair.hooks!.anchors.filter((a) => a.capability?.kind === 'seat');
+  assert.equal(new Set(seats.map((a) => a.placement)).size, 2);
+  for (const seat of seats)
+    assert.deepEqual(seat.capability, {
+      kind: 'seat',
+      target: 'perch',
+      profile: { id: 'lean', offsetBlocks: [0, 0.25, 0], rotationDegrees: [12, 0, 0] },
+    });
+  assert.equal(
+    compileFiles(opening(flush), bench.replace('rest = lean', 'rest = missing')).ok,
+    false,
   );
   const hatches = pair.hooks!.anchors.filter((a) => a.schema === 'atelier.Hatch');
   assert.equal(new Set(hatches.map((a) => a.placement)).size, 4);

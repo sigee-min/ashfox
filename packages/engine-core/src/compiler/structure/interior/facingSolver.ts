@@ -22,7 +22,7 @@ import { CLOCKWISE_FACING } from '../../../project/structure/facings';
 export type CellRect = ZoneFootprint;
 
 export const isSeat = (spec: InteriorPropSpec): boolean =>
-  Boolean(spec.profile?.sockets.some((s) => s.schema === 'std.sit'));
+  Boolean(spec.profile?.sockets.some((s) => s.capability?.kind === 'seat'));
 
 export const isFocalProp = (spec: InteriorPropSpec): boolean =>
   Boolean(spec.profile?.sockets.some((s) => s.schema === 'std.station'));

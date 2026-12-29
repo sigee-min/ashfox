@@ -106,8 +106,25 @@ function bindCapability(
   a: HookAnchorDecl,
   compiled: ReturnType<typeof compilePropsAgainstSchema>,
 ): CompiledAnchor['capability'] {
-  const { capability: cap, props } = compiled;
+  const { schema, props } = compiled;
+  const cap = schema?.capability;
   if (!cap) return;
+  if (cap.kind === 'seat') {
+    const profile = schema.fields
+      .find((f) => f.name === cap.pose)
+      ?.type.profiles?.find((p) => p.id === props[cap.pose]);
+    if (!a.at || a.space !== '3d' || !profile) {
+      pushDiag(
+        ctx,
+        'hooks.invalid-capability',
+        'Expected a 3D seat transform and a declared pose.',
+        a.span,
+        a.id,
+      );
+      return;
+    }
+    return { kind: cap.kind, target: a.id, profile };
+  }
   const target = props[cap.target];
   const value = props[cap.kind === 'hinge' ? cap.swing : cap.travel];
   if (

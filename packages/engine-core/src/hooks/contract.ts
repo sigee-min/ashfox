@@ -78,7 +78,19 @@ export const createHookDiagnostic = (
   });
 };
 
-export type HookFieldType = HookLiteralType;
+export interface SeatProfile {
+  readonly id: string;
+  readonly offsetBlocks: Vec3;
+  readonly rotationDegrees: Vec3;
+}
+
+export type HookFieldType = HookLiteralType & { readonly profiles?: readonly SeatProfile[] };
+
+export const profileType = (profiles: readonly SeatProfile[]): HookFieldType => ({
+  kind: 'union',
+  values: profiles.map((p) => p.id),
+  profiles,
+});
 
 export type HookCompiledValue = string | number | boolean | Vec2 | Vec3;
 
@@ -107,6 +119,7 @@ export interface HookSchemaField {
 }
 
 export type HookCapability =
+  | Readonly<{ kind: 'seat'; transform: 'at'; target: 'placement'; pose: string }>
   | Readonly<{ kind: 'hinge'; pivot: 'at'; target: string; swing: string }>
   | Readonly<{ kind: 'slide'; pivot: 'at'; target: string; travel: string }>;
 
@@ -260,6 +273,7 @@ export interface CompiledAnchor {
   readonly placement?: string;
   readonly aperture?: string;
   readonly capability?:
+    | Readonly<{ kind: 'seat'; target: string; profile: SeatProfile }>
     | Readonly<{ kind: 'hinge'; target: string; swingDegrees: number }>
     | Readonly<{ kind: 'slide'; target: string; travelBlocks: number }>;
   readonly [LIGHT_PARTS]?: { span: HookSourceSpan; emits?: string[]; exclude?: string[] };

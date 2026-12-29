@@ -328,14 +328,6 @@ export interface VanillaNbtLoweringIR {
 
 export type PlayableInteriorHook =
   | Readonly<{
-      kind: 'sit';
-      id: string;
-      position: Vec3;
-      facing: CardinalFacing;
-      seat_height_16: number;
-      prop_id: string;
-    }>
-  | Readonly<{
       kind: 'toggle_light';
       id: string;
       position: Vec3;

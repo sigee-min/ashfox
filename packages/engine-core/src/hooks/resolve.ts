@@ -96,7 +96,7 @@ export const summarizeHookSchemas = (
                 type.kind === 'int' || type.kind === 'float'
                   ? { kind: type.kind, min: type.min ?? null, max: type.max ?? null }
                   : type.kind === 'union'
-                    ? { kind: type.kind, values: [...type.values] }
+                    ? type
                     : { kind: type.kind },
               optional: field.optional,
               unit: field.unit ?? null,
@@ -298,7 +298,7 @@ function validateParts(
   const spans = new Map(unit.anchors.map((a) => [a.id, a.span]));
   for (const anchor of document.anchors) {
     const cap = anchor.capability;
-    if (!cap) continue;
+    if (!cap || cap.kind === 'seat') continue;
     const index = states?.parts.findIndex((part) => part.joint === cap.target) ?? -1;
     const pivot = transformAnchor(
       { ...anchor, parent: { kind: 'bone', id: cap.target }, position: [0, 0, 0] },

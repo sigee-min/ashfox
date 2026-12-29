@@ -1,12 +1,13 @@
 import { interiorKinds } from '../project/structure/interiorKinds';
 import type { SourcePosition } from '../project/source/contract';
-import type {
-  HookFieldType,
-  HookNumberUnit,
-  HookSchemaDecl,
-  HookSchemaField,
-  HookSourceSpan,
-  HookTargetKind,
+import {
+  profileType,
+  type HookFieldType,
+  type HookNumberUnit,
+  type HookSchemaDecl,
+  type HookSchemaField,
+  type HookSourceSpan,
+  type HookTargetKind,
 } from './contract';
 
 const STD_POS: SourcePosition = Object.freeze({ offset: 0, line: 1, column: 1 });
@@ -111,14 +112,18 @@ export const STD_SCHEMAS: readonly HookSchemaDecl[] = Object.freeze([
     [
       field(
         'pose',
-        unionType('chair', 'bench', 'stool', 'throne', 'mount'),
-        true,
-        enumVal('chair'),
+        profileType([
+          { id: 'chair', offsetBlocks: [0, 0.5, 0], rotationDegrees: [0, 0, 0] },
+          { id: 'bench', offsetBlocks: [0, 0.5, 0], rotationDegrees: [0, 0, 0] },
+          { id: 'stool', offsetBlocks: [0, 0.5, 0], rotationDegrees: [0, 0, 0] },
+          { id: 'throne', offsetBlocks: [0, 0.5, 0], rotationDegrees: [0, 0, 0] },
+          { id: 'mount', offsetBlocks: [0, 0.5, 0], rotationDegrees: [0, 0, 0] },
+        ]),
+        false,
       ),
-      field('height_offset', { kind: 'float', min: -2, max: 4 }, true, numVal(0.5)),
       field('allow_player', { kind: 'bool' }, true, boolVal(true)),
-      field('prop_id', { kind: 'string' }, true),
     ],
+    { kind: 'seat', transform: 'at', target: 'placement', pose: 'pose' },
   ),
   stdSchema(
     'door_hinge',

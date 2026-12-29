@@ -474,17 +474,6 @@ const interactionForAnchor = ({
   switch (schema) {
     case 'std.toggle_light':
       return [lightHook(id, position, props)];
-    case 'std.sit':
-      return [
-        {
-          kind: 'sit',
-          id,
-          position,
-          facing,
-          seat_height_16: Number(props.height_offset) * SUBVOXEL_UNITS_PER_BLOCK,
-          prop_id: String(props.prop_id),
-        },
-      ];
     case 'std.sfx':
       return sfxHook(id, position, props);
     case 'std.station':
@@ -508,12 +497,7 @@ const mountAnchor = (
     kind: 'rotate',
     degrees: [0, northForwardInstanceYaw(mount.facing, mount.rotation_y_deg), 0],
   } as const;
-  const nextProps =
-    schema === 'std.toggle_light'
-      ? { ...props, light_id: id }
-      : schema === 'std.sit'
-        ? { ...props, prop_id: mount.id }
-        : props;
+  const nextProps = schema === 'std.toggle_light' ? { ...props, light_id: id } : props;
   return transformHookAnchor(
     {
       id,
