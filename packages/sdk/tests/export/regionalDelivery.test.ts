@@ -81,6 +81,27 @@ const readBack = async (root: string): Promise<void> => {
       return new Response(body, { status: body === file ? 200 : 206 });
     }) as typeof fetch;
     const source = await openRegionalSource('current.json', { fetchFn });
+    const shared = [...source.index.tiles.values()].find((t) => t.placements)!;
+    const [owner, second, next] = [
+      new AbortController(),
+      new AbortController(),
+      new AbortController(),
+    ] as const;
+    const cache = source.residency;
+    const normal = cache.limit;
+    const rows = await regionalPlacements(source, shared, owner.signal);
+    const charge = cache.bytes;
+    cache.resize(charge - 1);
+    assert.equal(await regionalPlacements(source, shared, second.signal), rows);
+    owner.abort();
+    assert.equal(cache.bytes, charge);
+    second.abort();
+    assert.equal(cache.bytes, 0);
+    await assert.rejects(regionalPlacements(source, shared, next.signal), /budget/);
+    cache.resize(charge);
+    assert.deepEqual(await regionalPlacements(source, shared, next.signal), rows);
+    next.abort();
+    cache.resize(normal);
     const spatial = new RegionalSpatial(
       source,
       'w',

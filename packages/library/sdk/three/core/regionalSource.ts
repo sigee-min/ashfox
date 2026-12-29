@@ -32,6 +32,7 @@ import {
   type RegionalVoxelDirectory,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
+import { STOCK_QUALITY } from '../../spec/quality';
 import { spawnRing } from '../../spec/streaming/index';
 import { REGIONAL_REQUEST_BYTES, RegionalResidency, regionalWait } from './regionalResidency';
 import { resolveRelUrl } from './assetUrl';
@@ -418,7 +419,9 @@ const openRegionalPages = async (
     all: async () => ({
       ...files,
       index: await all(),
-      residency: new RegionalResidency(options.residentBytes ?? 128 << 20),
+      residency: new RegionalResidency(
+        options.residentBytes ?? STOCK_QUALITY.balanced.residentMb << 20,
+      ),
     }),
     ring: ringReader(pages, readPage, files, options.signal),
   };

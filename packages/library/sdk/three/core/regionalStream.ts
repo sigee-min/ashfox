@@ -78,6 +78,8 @@ export interface RegionalStreamStats {
   readonly failed: number;
   readonly lastError: string | null;
   readonly requestBytes: number;
+  readonly residentLimit: number;
+  readonly dependencyLimit?: number;
   readonly residentBytes: number;
   /** Tiles mounted by the last step. */
   readonly uploads: number;
@@ -162,7 +164,12 @@ class RegionalStream<Loaded, Mounted> {
   private inBytes = 0;
   private resident = 0;
   private uploads = 0;
-  private lastError: string | null = null;
+  private failure: string | null = null;
+  private get lastError() {
+    return this.budgetBlocked
+      ? 'The minimum regional cover exceeds the resident budget'
+      : this.failure;
+  }
   private disposed = false;
   private rank: (tile: RegionalTileRecord) => number = () => 0;
 
@@ -344,7 +351,8 @@ class RegionalStream<Loaded, Mounted> {
     this.forget(keys);
     this.upload(keys, flush);
     this.swap();
-    this.ask(flush);
+    if (this.resident > this.budget.residentBytes) this.trim();
+    else this.ask(flush);
   }
 
   /** Steps until nothing more can happen without time passing or the eye moving. */
@@ -412,6 +420,7 @@ class RegionalStream<Loaded, Mounted> {
       failed,
       lastError: pageError ?? this.lastError,
       requestBytes: this.inBytes,
+      residentLimit: this.budget.residentBytes,
       residentBytes: this.resident,
       uploads: this.uploads,
     };
@@ -423,6 +432,24 @@ class RegionalStream<Loaded, Mounted> {
     if (this.constrained || this.budgetBlocked || this.lastError) return false;
     for (const key of this.unseen) if (this.rank(this.index.tiles.get(key)!) <= reach) return true;
     return false;
+  }
+
+  refreshBudget(): void {
+    this.constrained = false;
+    this.margin = true;
+    this.budgetBlocked = false;
+    this.trim();
+  }
+
+  private trim(): void {
+    const limit = this.budget.residentBytes;
+    if (this.resident <= limit) return;
+    for (const node of this.nodes.values()) {
+      if (node.key !== this.replacement && this.spare(node, true)) this.drop(node);
+      if (this.resident <= limit) return;
+    }
+    this.budgetBlocked = true;
+    this.reclaim();
   }
 
   /** Only the mandatory cover must stay mounted through every swap. */
@@ -523,6 +550,7 @@ class RegionalStream<Loaded, Mounted> {
       const tile = this.index.tiles.get(key)!;
       if (tile.level === this.index.header.rootLevel) continue;
       const parent = parentKey(tile);
+      if (this.resident > this.budget.residentBytes && !this.ready(parent)) continue;
       if (this.error(parent) > 1 || this.nodes.get(parent)?.failures) continue;
       const children = childKeys(this.index.tiles.get(parent)!);
       if (children[0] !== key || !children.every((child) => this.visible.has(child))) continue;
@@ -763,10 +791,7 @@ class RegionalStream<Loaded, Mounted> {
         this.margin = false;
         this.clock += 1;
       } else if (refines) this.reclaim(node.tile);
-      else {
-        this.budgetBlocked = true;
-        this.lastError = 'The minimum regional cover exceeds the resident budget';
-      }
+      else this.budgetBlocked = true;
       return null;
     }
     let mounted = this.host.mount(node.tile, loaded);
@@ -884,8 +909,8 @@ class RegionalStream<Loaded, Mounted> {
       error instanceof RegionalLinkError
         ? Infinity
         : this.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (node.failures - 1));
-    this.lastError = error instanceof Error ? error.message : String(error);
-    this.host.failed?.(node.tile, this.lastError);
+    this.failure = error instanceof Error ? error.message : String(error);
+    this.host.failed?.(node.tile, this.failure);
   }
 }
 

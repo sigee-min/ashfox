@@ -252,7 +252,14 @@ registerTest(
         /supported transform|cyclic support/,
       );
     const publishStack = (source: string, parallel = false) => {
-      const { world } = deliveryWorld(source, posts);
+      const tier = source === pools ? 'mobile' : 'ultra';
+      const { world } = deliveryWorld(
+        source.replace('seed =', 'quality = k.view; seed ='),
+        posts.replace(
+          'export terrain',
+          `export design view : quality_profile { base = ${tier}; } export terrain`,
+        ),
+      );
       const output = delivery.writeRegional(
         parallel ? { ...world, poolOf: poolOf(Infinity) } : world,
       );
