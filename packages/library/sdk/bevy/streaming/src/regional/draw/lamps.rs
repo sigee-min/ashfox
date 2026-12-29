@@ -1,10 +1,14 @@
 //! One packed list per lit tile. Head photometry belongs to the shared archetype.
 use super::spawn::{anchor_of, quarter};
-use ashfox_bevy_foundation::regional::{RegionalHeader, RegionalPlacement};
+use ashfox_bevy_foundation::regional::{RegionalHeader, RegionalLight, RegionalPlacement};
 use ashfox_bevy_look::impact_lights::{LightInstance, LightOwnerId, RegionalLamp, RegionalLamps};
 use bevy::math::DVec3;
 use bevy::prelude::*;
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 pub(super) type Catalog = HashMap<usize, Vec<(usize, Vec3, Arc<RegionalLamp>)>>;
 
@@ -49,6 +53,23 @@ impl Exclusions {
     }
 }
 
+/// Keep the authored identity and scale a cluster by its surviving members.
+pub(super) fn installed<'a>(
+    light: &'a RegionalLight,
+    removed: Option<&HashSet<usize>>,
+) -> Option<Cow<'a, RegionalLight>> {
+    let Some(removed) = removed else {
+        return Some(Cow::Borrowed(light));
+    };
+    if !light.members.iter().any(|m| removed.contains(&m.target)) {
+        return Some(Cow::Borrowed(light));
+    }
+    let mut kept = light.clone();
+    kept.members.retain(|m| !removed.contains(&m.target));
+    kept.intensity *= kept.members.len() as f32 / light.members.len() as f32;
+    (!kept.members.is_empty()).then_some(Cow::Owned(kept))
+}
+
 pub(super) struct Sources<'a> {
     pub header: &'a RegionalHeader,
     pub ground: &'a crate::regional::AshfoxRegionalGround,
@@ -64,7 +85,7 @@ impl Sources<'_> {
         anchor: Vec3,
         turn: Quat,
         instance: LightInstance,
-        present: impl Fn(usize) -> bool,
+        removed: Option<&HashSet<usize>>,
     ) {
         let definitions = self.catalog.entry(at).or_insert_with(|| {
             self.header.archetypes[at]
@@ -81,59 +102,38 @@ impl Sources<'_> {
                 })
                 .collect()
         });
-        self.tile.heads.extend(
-            definitions
-                .iter()
-                .filter(|(source, _, _)| present(*source))
-                .map(|(source, offset, lamp)| {
-                    let point = anchor + turn * *offset;
-                    let sheltered = self.ground.sheltered(self.origin + point.as_dvec3());
-                    (
-                        point,
-                        LightOwnerId(instance.clone(), *source),
-                        lamp.clone(),
-                        sheltered,
-                    )
-                }),
-        );
+        self.tile
+            .heads
+            .extend(definitions.iter().filter_map(|(source, offset, lamp)| {
+                let light = &self.header.archetypes[at].lights[*source];
+                let lamp = match installed(light, removed)? {
+                    Cow::Borrowed(_) => lamp.clone(),
+                    Cow::Owned(l) => Arc::new(RegionalLamp::outdoor(&l)?),
+                };
+                let point = anchor + turn * *offset;
+                let sheltered = self.ground.sheltered(self.origin + point.as_dvec3());
+                Some((
+                    point,
+                    LightOwnerId(instance.clone(), *source),
+                    lamp,
+                    sheltered,
+                ))
+            }));
     }
-    pub fn placements(
+    pub fn placement(
         &mut self,
-        placements: &[RegionalPlacement],
-        lost: &std::collections::BTreeSet<String>,
+        p: &RegionalPlacement,
         generation: u64,
-        live: Option<&crate::regional::voxels::Resident>,
+        removed: Option<&HashSet<usize>>,
     ) {
-        let snapshot = live.map(|v| v.snapshot());
-        for p in placements {
-            if !lost.contains(&p.id) && !self.header.archetypes[p.archetype].lights.is_empty() {
-                let placement = live.and_then(|v| {
-                    v.borrow_linked()
-                        .owners
-                        .iter()
-                        .find(|(_, (_, name, _))| name == &p.id)
-                        .map(|(&id, _)| id)
-                });
-                let design = &self.header.archetypes[p.archetype];
-                self.add(
-                    p.archetype,
-                    anchor_of(self.header, p, self.origin),
-                    quarter(p.turn),
-                    LightInstance::Placement(generation, Arc::from(p.id.as_str())),
-                    |source| {
-                        placement.zip(snapshot.as_ref()).is_none_or(|(id, world)| {
-                            design.lights[source].members.iter().any(|m| {
-                                member_cell(&m.id).is_none_or(|at| {
-                                    let cell = ashfox_voxel_core::Cell(id, at);
-                                    world
-                                        .base(cell)
-                                        .map_or(true, |base| world.cell(cell) == Ok(base))
-                                })
-                            })
-                        })
-                    },
-                );
-            }
+        if !self.header.archetypes[p.archetype].lights.is_empty() {
+            self.add(
+                p.archetype,
+                anchor_of(self.header, p, self.origin),
+                quarter(p.turn),
+                LightInstance::Placement(generation, Arc::from(p.id.as_str())),
+                removed,
+            );
         }
     }
     pub fn cells(&mut self, batch: &super::clusters::CellBatches) {
@@ -153,7 +153,7 @@ impl Sources<'_> {
                     anchor,
                     quarter((4 - (bits & 3)) as u8 & 3),
                     fixture,
-                    |_| true,
+                    None,
                 );
             }
         }
