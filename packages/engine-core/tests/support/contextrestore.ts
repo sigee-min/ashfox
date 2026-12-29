@@ -125,7 +125,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
           ok('revision' in edit('break'), 'edit after restore');
           // A building of the shared texture arrays, water with its body index and a model placed by instance.
           const drawn = new Set<number>();
-          [(o: any) => o.material.name === 'kiln_hall_opaque', (o: any) => o.material.name === 'world_water', (o: any) => o.isInstancedMesh && o.count > 0 && o.material.type === 'MeshStandardMaterial'].forEach((kind, i) => {
+          [(o: any) => o.material.name === 'kiln_hall_opaque', (o: any) => o.material.userData.ashfoxWater !== undefined, (o: any) => o.isInstancedMesh && o.count > 0 && o.material.type === 'MeshStandardMaterial'].forEach((kind, i) => {
             const mesh = hidden.find(kind); ok(mesh, 'no mesh of kind ' + i);
             for (let at = mesh; at; at = at.parent) at.visible = true;
             mesh.frustumCulled = false; mesh.onBeforeRender = () => drawn.add(i);

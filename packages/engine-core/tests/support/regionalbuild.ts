@@ -181,13 +181,15 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
       .flatMap((tile) => (tile.level ? [] : placementsOf(first.directory, tile)))
       .filter((placed) => placed.archetype === kind);
     assert.equal(standing.length, 3, 'trees placed');
-    const tree = parseGlb(read(header.archetypes[kind]!.fragments!.distant[0]!.file.path)).doc;
+    const tree = parseGlb<GltfDocument>(
+      read(header.archetypes[kind]!.fragments!.distant[0]!.file.path),
+    ).doc;
     const leaves = tree.materials!.findIndex(
-      (m) => m.name === 'world_leaf_block' && m.alphaMode === 'MASK',
+      (m) => m.extras?.ashfoxRole === 'leaf_block' && m.alphaMode === 'MASK',
     );
     const leafy = tree.nodes.some(({ mesh }) =>
-      tree.meshes[mesh ?? -1]?.primitives.some(
-        (part) => part.material === leaves && tree.accessors[part.indices!]!.count > 0,
+      tree.meshes![mesh ?? -1]?.primitives.some(
+        (part) => part.material === leaves && tree.accessors![part.indices!]!.count > 0,
       ),
     );
     assert.ok(leaves >= 0 && leafy, 'a placed tree without leaves');

@@ -375,10 +375,11 @@ structure mini_oak {
     const treeDefMats = inspectGlb(treeDef);
     // Whole-cell faces and native cutout coverage in the delivered oak.
     {
-      const { doc, bin } = parseGlb(treeDef);
+      const { doc, bin, binBytes } = parseGlb(treeDef);
       const lNode = doc.nodes.find((n) => n.name?.endsWith('_leaves'))!;
       const prim = doc.meshes[lNode.mesh!]!.primitives[0]!;
-      assert.partialDeepStrictEqual(doc.materials![prim.material!]!, {
+      const leaf = doc.materials![prim.material!]!;
+      assert.partialDeepStrictEqual(leaf, {
         alphaMode: 'MASK',
         extras: { ashfoxRole: 'leaf_block' },
       });
@@ -417,9 +418,12 @@ structure mini_oak {
         qCenters.add(k);
       }
       assert.equal(turns.size, 8);
-      const leaf = treeDefMats.get('world_leaf_block')!;
-      assert.equal(leaf.normal, undefined);
-      const { rgba, width, height } = leaf.base;
+      assert.equal(leaf.normalTexture, undefined);
+      const { rgba, width, height } = readImage(
+        doc,
+        binBytes,
+        leaf.pbrMetallicRoughness?.baseColorTexture?.index,
+      );
       const us = uv.filter((_, i) => i % 2 === 0);
       const vs = uv.filter((_, i) => i % 2 === 1);
       const x0 = Math.floor(Math.min(...us) * width);

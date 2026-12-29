@@ -111,7 +111,7 @@ registerTest(
           const ground = new Map<THREE.Mesh, number>();
           // Stop at draw submission for the ground and shadow counts. Only rain and panes need pixels.
           renderer.renderBufferDirect = function(camera, scene, geometry, material, object) {
-            if (camera === skyward && object.parent?.name.startsWith('tile_') && material.name !== 'world_water')
+            if (camera === skyward && object.parent?.name.startsWith('tile_') && material.userData.ashfoxWater === undefined)
               ground.set(object, Math.min(geometry.drawRange.count, geometry.index.count));
             if (material.isMeshDepthMaterial && object.castShadow) sunlight++;
             if ((material.isMeshDepthMaterial || material.isMeshDistanceMaterial) &&
