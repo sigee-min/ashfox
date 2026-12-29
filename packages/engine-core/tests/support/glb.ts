@@ -92,7 +92,10 @@ export interface GlbDoc {
       readonly strength?: number;
     };
     readonly extras?: {
-      readonly ashfoxTerrainArray?: { readonly uvScale: number };
+      readonly ashfoxTerrainArray?: {
+        readonly uvScale?: number;
+        readonly rects?: readonly (readonly [number, number, number, number])[];
+      };
       readonly ashfoxFlora?: { readonly windSway?: boolean };
       readonly ashfoxPane?: true;
       readonly ashfoxBackingRoom?: string;
