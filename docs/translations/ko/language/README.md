@@ -4,6 +4,11 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 
 좁은 화면에서는 표를 가로로 스크롤해 오른쪽 열을 읽을 수 있습니다. 키보드에서는 표의 스크롤 영역에 초점을 두고 왼쪽·오른쪽 방향키를 사용하세요.
 
+## 발광
+
+블록이나 표면에 `emissive = { kind = lantern; intensity = 1.2; color = (1, 0.6308, 0.2159); radius = 8m; };`를 선언할 수 있습니다.
+선택 필드인 `emission.kind`로 조명의 동작을 지정합니다. 선형 RGB 색상을 바꿔도 동작은 그대로입니다. `kind`를 생략하면 깜박임이나 굴뚝 연기, 매달림 동작 없이 빛만 냅니다. 블록에 직접 선언한 발광 설정이 표면 설정보다 우선합니다.
+
 ## 배치 필드
 
 | 필드 | 의미 | 예시 |
@@ -313,7 +318,7 @@ Surface and Java ID
 | `alternate_boxes` | `{"kind":"list","of":{"kind":"record","schema":"block_box"},"maxItems":64}` | true | `[]` | Ordered local prisms. |
 | `alternate` | `{"kind":"enum","values":["hanging","head"]}` | true | — | State selecting alternate prisms. |
 | `layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | true | `"opaque"` | Render pass. |
-| `emissive` | `{"kind":"record","schema":"emission"}` | true | — | Emission record { intensity, color, radius }. |
+| `emissive` | `{"kind":"record","schema":"emission"}` | true | — | Light emitted in place of the surface emission. |
 | `interact` | `{"kind":"enum","values":["door","chest","furnace","repair","sleep","workstation"]}` | true | — | Interaction. |
 | `pillar` | `{"kind":"bool"}` | true | `false` | Orient end faces along the state axis. |
 | `walkable` | `{"kind":"bool"}` | true | — | Supports standing. |
@@ -385,6 +390,7 @@ Physical linear emission
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
+| `kind` | `{"kind":"enum","values":["lantern","torch","hearth","soul_lantern","emissive_prop"]}` | true | — | Fixture behaviour. Omit for a steady light without fixture effects. |
 | `intensity` | `{"kind":"number","unit":"none","min":0}` | false | — | Emission intensity in linear scene units. |
 | `color` | `{"kind":"vec3","unit":"none","min":0}` | false | — | Linear nonnegative RGB emission colour. |
 | `radius` | `{"kind":"number","unit":"metre","min":0}` | false | — | Emission radius in metres. |
@@ -1057,8 +1063,7 @@ World material
 | `texture` | `{"kind":"tag"}` | false | — | Source texture. |
 | `roughness` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Roughness. |
 | `metallic` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Metal fraction. |
-| `emissive` | `{"kind":"record","schema":"emission"}` | true | — | Emission record { intensity, color, radius }. |
-| `emission_color` | `{"kind":"vec3","unit":"none"}` | true | — | Linear RGB emission tint. |
+| `emissive` | `{"kind":"record","schema":"emission"}` | true | — | Light emitted by this surface. |
 | `relief_depth` | `{"kind":"number","unit":"metre","min":0,"max":0.05}` | true | — | Physical relief depth in metres. |
 | `relief_steps` | `{"kind":"number","unit":"none","min":0,"max":32,"integer":true}` | true | `32` | Maximum parallax steps before the quality cap. |
 | `relief_fade_start` | `{"kind":"number","unit":"metre","min":0,"max":1024}` | true | `16` | Start of the parallax fade in metres. |

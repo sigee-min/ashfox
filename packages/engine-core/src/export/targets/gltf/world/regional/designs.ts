@@ -76,7 +76,7 @@ const gridDesign = (
 ) => {
   const { initial, all } = collectInteriorLights(
     grid,
-    collectBlockLights(grid, grid.states.map(describeBlockState), {}),
+    collectBlockLights(grid, grid.states.map(describeBlockState)),
     true,
   );
   const smokes =
@@ -86,7 +86,7 @@ const gridDesign = (
         (hook) =>
           hook.kind === 'toggle_light' &&
           hook.default_on &&
-          hook.emission?.kind === HEARTH_LIGHT_KIND,
+          hook.emission.kind === HEARTH_LIGHT_KIND,
       ),
     );
   const [ox, oy, oz] = structureFrameOffset(grid);
@@ -139,13 +139,10 @@ export function blockLights(
     appearance: fixtures.outside,
     sourceKind: 'poi',
     when: 'night',
-    intensity: Number(props.intensity ?? 12),
-    radius: Number(props.radius ?? 6),
+    intensity: Number(props.intensity),
+    radius: Number(props.radius),
     color: String(props.color),
-    ...buildingLightEffects(
-      (props.emission ?? 'emissive_prop') as PlayableLight['kind'],
-      undefined,
-    ),
+    ...buildingLightEffects(props.emission as PlayableLight['kind'], undefined),
   }));
 }
 

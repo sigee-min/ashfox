@@ -1,8 +1,10 @@
 import { linearChannelToSrgb, srgbChannelToLinear } from '@ashfox/internal-contracts';
-import { modSchema, num, req } from './schemaDsl';
+import { interiorKinds, type LightEmission } from '../../structure/interiorKinds';
+import { enm, modSchema, num, opt, req } from './schemaDsl';
 
 /** Canonical linear emission record shared across blocks, surfaces, bakers, and runtimes. */
 export interface EmissionRecord {
+  readonly kind?: LightEmission;
   /** Linear scene-unit intensity (`>= 0`). Zero emits no light. */
   readonly intensity: number;
   /** Linear nonnegative RGB emission colour. */
@@ -11,33 +13,23 @@ export interface EmissionRecord {
   readonly radius: number;
 }
 
-/** Default metric radius when normalizing legacy numeric surface emission without a radius. */
-export const DEFAULT_SURFACE_EMISSION_RADIUS_M = 6;
-
 const VEC3_NONNEG = { kind: 'vec3', unit: 'none', min: 0 } as const;
 
 export const emissionSchema = modSchema(
   'emission',
   'Physical linear emission',
-  'intensity = 1.2; color = (1, 0.6308, 0.2159); radius = 8m;',
+  'kind = lantern; intensity = 1.2; color = (1, 0.6308, 0.2159); radius = 8m;',
   {
+    kind: opt(
+      enm(interiorKinds.emission),
+      'Fixture behaviour. Omit for a steady light without fixture effects.',
+    ),
     intensity: req(num(0), 'Emission intensity in linear scene units.'),
     color: req(VEC3_NONNEG, 'Linear nonnegative RGB emission colour.'),
     radius: req(num(0, undefined, 'metre'), 'Emission radius in metres.'),
   },
   { name: 'WarmLantern' },
 );
-
-export const freezeEmission = (
-  intensity: number,
-  color: readonly [number, number, number],
-  radius: number,
-): EmissionRecord =>
-  Object.freeze({
-    intensity,
-    color: Object.freeze([color[0], color[1], color[2]] as const),
-    radius,
-  });
 
 export const hexToLinearRgb = (hex: string): readonly [number, number, number] => {
   const clean = hex.startsWith('#') ? hex.slice(1) : hex;
@@ -55,14 +47,6 @@ const byteHex = (channel: number): string =>
 
 export const linearRgbToHex = (rgb: readonly [number, number, number]): string =>
   `#${byteHex(rgb[0])}${byteHex(rgb[1])}${byteHex(rgb[2])}`;
-
-export const isFiniteEmission = (value: EmissionRecord): boolean =>
-  Number.isFinite(value.intensity) &&
-  value.intensity >= 0 &&
-  Number.isFinite(value.radius) &&
-  value.radius >= 0 &&
-  value.color.length === 3 &&
-  value.color.every((c) => Number.isFinite(c) && c >= 0);
 
 /** Emits any HDR/surface or direct light contribution. */
 export const emissionEmits = (

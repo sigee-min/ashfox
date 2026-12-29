@@ -5,7 +5,7 @@ import type { Vec3 } from '../../../model/identity';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 import type { PlayableCollider, StructureGrid } from '../contract';
 import { structureFrameOffset } from '../spatial';
-import { isInteriorVoxelDescriptor, tileSemantics, type BlockDescriptor } from '../tiles';
+import { tileSemantics, type BlockDescriptor } from '../tiles';
 import {
   ColliderBoundsIndex,
   mergeIndexedColliders,
@@ -392,7 +392,7 @@ const shapedColliders = (
           z + box.from[2] / 16 - hd,
         ],
         to: [x + box.to[0] / 16 - hw, y + box.to[1] / 16 + originY, z + box.to[2] / 16 - hd],
-        material: descriptors[v]!.material,
+        material: descriptors[v]!.material!,
       });
     }
   }
@@ -403,7 +403,6 @@ const collectFullBlockColliders = (
   grid: StructureGrid,
   mats: readonly (ColliderMaterial | null)[],
   visited: BrickField,
-  exact: boolean,
   originY: number,
 ): PlayableCollider[] => {
   const [w, , d] = grid.size;
@@ -414,7 +413,7 @@ const collectFullBlockColliders = (
     const mat = v > 0 ? mats[v]! : null;
     if (!mat) continue;
     const [x, z, y] = [idx % w, Math.floor(idx / w) % d, Math.floor(idx / (w * d))];
-    if (!exact && isOccludedSolidVoxel(grid, mats, x, y, z)) continue;
+    if (isOccludedSolidVoxel(grid, mats, x, y, z)) continue;
     const b = expandColliderBox(grid, mats, visited, x, y, z, mat);
     colliders.push({
       from: [b[0] - hw, b[1] + originY, b[2] - hd],
@@ -428,22 +427,14 @@ const collectFullBlockColliders = (
 export const mergeGridColliders = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
-  staticShell: boolean,
 ): readonly PlayableCollider[] => {
   const originY = grid.originY ?? 0;
-  const palette = staticShell
-    ? descriptors.map((desc): BlockDescriptor => ({
-        ...desc,
-        material: 'stone',
-        passable: desc.passable || isInteriorVoxelDescriptor(desc),
-      }))
-    : descriptors;
-  const mats: (ColliderMaterial | null)[] = palette.map((desc, idx) =>
-    idx === 0 || desc.collision || desc.passable || desc.shape !== 'full' ? null : desc.material,
+  const mats: (ColliderMaterial | null)[] = descriptors.map((desc, idx) =>
+    idx === 0 || desc.collision || desc.passable || desc.shape !== 'full' ? null : desc.material!,
   );
   const visited = brickField(grid.size);
-  const colliders = collectFullBlockColliders(grid, mats, visited, staticShell, originY);
-  const shaped = shapedColliders(grid, palette, originY);
+  const colliders = collectFullBlockColliders(grid, mats, visited, originY);
+  const shaped = shapedColliders(grid, descriptors, originY);
   const full = mergeCoplanarColliders(colliders);
   if (shaped.length === 0) return full;
   let work: readonly PlayableCollider[] = full.length === 0 ? shaped : [...full, ...shaped];
@@ -474,8 +465,7 @@ const collectRoomInteriorBoxes = (
 ): void => {
   for (const box of room.ir.boxes) {
     if (!box.collides) continue;
-    const material: ColliderMaterial =
-      box.layer === 'translucent' ? 'glass' : tileSemantics(catalog, box.tile_id).material;
+    const material: ColliderMaterial = tileSemantics(catalog, box.tile_id).material;
     raw.push({
       roomIndex,
       id: box.id,

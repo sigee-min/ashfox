@@ -61,9 +61,6 @@ export interface StructureCustomPlacement {
   readonly facing: CardinalFacing;
 }
 
-/** JSON-safe membership index keyed by the qualified custom asset alias. */
-export type EmissiveAliases = Readonly<Record<string, true>>;
-
 /** Qualifies a structure custom-model alias by its declaring unit path to prevent collisions. */
 export const qualifyCustomAssetKey = (ownerPath: string, alias: string): string =>
   `${ownerPath}#${alias}`;
@@ -253,7 +250,7 @@ export interface PlayableLight {
   readonly color: string;
   readonly intensity: number;
   readonly radius: number;
-  readonly kind: LightEmission;
+  readonly kind?: LightEmission;
 }
 
 export interface PlayableInteractable {
@@ -377,7 +374,11 @@ export interface BlockPhysicsFlags {
 }
 
 export type BlockRecord = RecordEntry<'block'>;
-export type BlockCatalog = ReadonlyMap<BlockId, BlockRecord>;
+export type ResolvedBlock = BlockRecord & {
+  readonly contact: SurfaceMaterial;
+  readonly litEmission?: EmissionRecord;
+};
+export type BlockCatalog = ReadonlyMap<BlockId, ResolvedBlock>;
 
 export type BuildingTraits = {
   readonly activities?: readonly string[];
@@ -421,7 +422,7 @@ export interface BlockDescriptor extends BlockPhysicsFlags {
   readonly furniture: boolean;
   readonly light: boolean;
   readonly emissive: EmissionRecord | null;
-  readonly material: SurfaceMaterial;
+  readonly material?: SurfaceMaterial;
   readonly interact: BlockInteractKind;
   readonly framing: boolean;
   readonly glazed: boolean;

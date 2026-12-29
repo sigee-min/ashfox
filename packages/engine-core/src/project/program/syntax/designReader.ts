@@ -1,4 +1,3 @@
-import { readEmissionDesign } from './emissionReader';
 import { readLookFields } from './lookFields';
 import { declFailure, readDeclaration } from '@ashfox/internal-contracts';
 import type { AshfoxNamedBlock, AshfoxBlock, AshfoxMapEntry, AshfoxStatement } from './blockAst';
@@ -46,13 +45,11 @@ export const readTypedDesign = (
   const result =
     schema === 'look_preset'
       ? readLookFields(name ?? schema, entries, span)
-      : schema === 'block' || schema === 'surface'
-        ? readEmissionDesign(schema, entries, span, declarationSchemas.design, state.imports)
-        : readDeclaration(
-            schema,
-            { entries, span },
-            { schemas: declarationSchemas.design, imports: state.imports },
-          );
+      : readDeclaration(
+          schema,
+          { entries, span },
+          { schemas: declarationSchemas.design, imports: state.imports },
+        );
   for (const diagnostic of result.diagnostics)
     state.diagnostics.push({ ...diagnostic, path: state.path });
   return result.value ? (Object.freeze({ schema, value: result.value }) as TypedDesign) : null;

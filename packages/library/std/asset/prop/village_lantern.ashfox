@@ -4,7 +4,7 @@ model village_lantern{
 import "std/model/rig/rigid" as rigid;
 import "std/core/material/metal"{buoy_dark,buoy_flame,buoy_patina};
 traits{tags=[lantern,lighting,metal];}
- anchor glow : std.toggle_light { at = (0u, 62.5u, 0u); emits = "lamp/root/globe"; }
+ anchor glow : std.toggle_light { at = (0u, 62.5u, 0u); emits = "lamp/root/globe"; emission = lantern; intensity = 12; radius = 6; color = "#ffd080"; }
  surface verdigris{
   material=opaque;
   texture metalwork{

@@ -7,7 +7,7 @@ model wall_lantern {
 
   traits { tags = [lantern, light]; contact = metal; mount = wall; }
   // The cage bars stand around the light and would shade what it lights.
-  anchor glow : std.toggle_light { at = (0u, 45u, -5u); }
+  anchor glow : std.toggle_light { at = (0u, 45u, -5u); emission = lantern; intensity = 12; radius = 6; color = "#ffd080"; }
 
   style patina { fill = patina; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = verdigris; axis = y; space = local; soft = 0.35; }

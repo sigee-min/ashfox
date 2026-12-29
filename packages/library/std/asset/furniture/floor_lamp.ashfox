@@ -5,7 +5,7 @@ model floor_lamp {
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [floor_lamp, lamp, light]; access = [north]; activities = [illuminate]; contact = metal; }
-  anchor glow : std.toggle_light { at = (0u, 26u, 0u); emission = lantern; intensity = 5; radius = 11; default_on = true; }
+  anchor glow : std.toggle_light { at = (0u, 26u, 0u); emission = lantern; intensity = 5; radius = 11; default_on = true; color = "#ffd080"; }
   component FloorLamp {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.FloorLampFinish;

@@ -7,6 +7,11 @@ and version the source to change the asset.
 
 On narrow screens, scroll wide reference tables horizontally to read the remaining columns. With a keyboard, focus the table’s scroll area and use the Left and Right arrows.
 
+## Emission
+
+A block or surface can declare `emissive = { kind = lantern; intensity = 1.2; color = (1, 0.6308, 0.2159); radius = 8m; };`.
+The optional `emission.kind` selects fixture behaviour. Changing the linear RGB colour leaves that behaviour unchanged. Omit `kind` for plain light without flicker, chimney smoke or hanging behaviour. A block's own emission takes precedence over its surface.
+
 ## Placement fields
 
 | Field | Meaning | Example |
@@ -325,7 +330,7 @@ Surface and Java ID
 | `alternate_boxes` | `{"kind":"list","of":{"kind":"record","schema":"block_box"},"maxItems":64}` | true | `[]` | Ordered local prisms. |
 | `alternate` | `{"kind":"enum","values":["hanging","head"]}` | true | — | State selecting alternate prisms. |
 | `layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | true | `"opaque"` | Render pass. |
-| `emissive` | `{"kind":"record","schema":"emission"}` | true | — | Emission record { intensity, color, radius }. |
+| `emissive` | `{"kind":"record","schema":"emission"}` | true | — | Light emitted in place of the surface emission. |
 | `interact` | `{"kind":"enum","values":["door","chest","furnace","repair","sleep","workstation"]}` | true | — | Interaction. |
 | `pillar` | `{"kind":"bool"}` | true | `false` | Orient end faces along the state axis. |
 | `walkable` | `{"kind":"bool"}` | true | — | Supports standing. |
@@ -397,6 +402,7 @@ Physical linear emission
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `kind` | `{"kind":"enum","values":["lantern","torch","hearth","soul_lantern","emissive_prop"]}` | true | — | Fixture behaviour. Omit for a steady light without fixture effects. |
 | `intensity` | `{"kind":"number","unit":"none","min":0}` | false | — | Emission intensity in linear scene units. |
 | `color` | `{"kind":"vec3","unit":"none","min":0}` | false | — | Linear nonnegative RGB emission colour. |
 | `radius` | `{"kind":"number","unit":"metre","min":0}` | false | — | Emission radius in metres. |
@@ -1069,8 +1075,7 @@ World material
 | `texture` | `{"kind":"tag"}` | false | — | Source texture. |
 | `roughness` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Roughness. |
 | `metallic` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Metal fraction. |
-| `emissive` | `{"kind":"record","schema":"emission"}` | true | — | Emission record { intensity, color, radius }. |
-| `emission_color` | `{"kind":"vec3","unit":"none"}` | true | — | Linear RGB emission tint. |
+| `emissive` | `{"kind":"record","schema":"emission"}` | true | — | Light emitted by this surface. |
 | `relief_depth` | `{"kind":"number","unit":"metre","min":0,"max":0.05}` | true | — | Physical relief depth in metres. |
 | `relief_steps` | `{"kind":"number","unit":"none","min":0,"max":32,"integer":true}` | true | `32` | Maximum parallax steps before the quality cap. |
 | `relief_fade_start` | `{"kind":"number","unit":"metre","min":0,"max":1024}` | true | `16` | Start of the parallax fade in metres. |

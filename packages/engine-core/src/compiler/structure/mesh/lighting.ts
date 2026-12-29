@@ -4,18 +4,11 @@ import { ART_DIRECTION_CONTACT } from '../../../../../library/sdk/spec/artDirect
 import { WORLD_FACE_EDGE as edge } from '../../../../../library/sdk/spec/lightBake';
 import { classifyContact, packFaceEdgeWord, remapFaceEdgeToUv } from '../../../math/faceEdge';
 import { voxelAoLevel } from '../../../math/voxelAo';
-import type { CompiledModel } from '../../../model/compiled';
 import { CUBE_FACE_FRAMES, mapCubeFaces } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
-import {
-  emissionEmitsPointLight,
-  hexToLinearRgb,
-  linearRgbToHex,
-  type EmissionRecord,
-} from '../../../project/program/syntax/emission';
+import { emissionEmitsPointLight, linearRgbToHex } from '../../../project/program/syntax/emission';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
-  type EmissiveAliases,
   type PlayableLight,
   type StructureBakedBatch,
   type StructureGrid,
@@ -548,54 +541,8 @@ export const FACE_BASIS = CUBE_FACE_FRAMES;
 
 export const FACE_CORNER_TABLE = mapCubeFaces((dir) => CUBE_FACE_FRAMES[dir].corners);
 
-/** The kind of light a fire gives: a furnace or a lit piece of furniture. */
-export const HEARTH_LIGHT_KIND: PlayableLight['kind'] = 'hearth';
-
-/** Runtime light descriptor derived from a canonical linear `EmissionRecord`. */
-interface ActiveLightDescriptor {
-  readonly offset?: readonly [number, number, number];
-  readonly kind: PlayableLight['kind'];
-  readonly color: string;
-  readonly intensity: number;
-  readonly radius: number;
-}
-
-const PROP_FALLBACK_EMISSION: EmissionRecord = Object.freeze({
-  intensity: 0.95,
-  color: Object.freeze(hexToLinearRgb('#6ee6f5') as [number, number, number]),
-  radius: 6,
-});
-
-const PROP_FALLBACK_LIGHT: ActiveLightDescriptor = Object.freeze({
-  kind: 'emissive_prop',
-  color: '#6ee6f5',
-  intensity: PROP_FALLBACK_EMISSION.intensity,
-  radius: PROP_FALLBACK_EMISSION.radius,
-});
-
-const classifyBlockLightKind = (
-  desc: BlockDescriptor,
-  emission: EmissionRecord,
-): PlayableLight['kind'] => {
-  if (desc.interact === 'furnace' || (desc.furniture && !desc.overlay)) return HEARTH_LIGHT_KIND;
-  if (desc.overlay && desc.passable) return 'torch';
-  return emission.color[2] > emission.color[0] ? 'soul_lantern' : 'lantern';
-};
-
-export const collectEmissiveAliases = (
-  customModels: Readonly<Record<string, CompiledModel>>,
-): EmissiveAliases => {
-  const aliases: Record<string, true> = {};
-  for (const [alias, model] of Object.entries(customModels)) {
-    for (const tex of Object.values(model.textures)) {
-      if (tex.renderMode === 'emissive') {
-        aliases[alias] = true;
-        break;
-      }
-    }
-  }
-  return aliases;
-};
+/** Authored fire intent shared by flicker and chimney smoke. */
+export const HEARTH_LIGHT_KIND = 'hearth';
 
 // A single glowing box locates the bulb. Whole blocks and distributed glows use the cell centre.
 const bulbOffset = (desc: BlockDescriptor, state: StructureGrid['states'][number]) => {
@@ -605,15 +552,12 @@ const bulbOffset = (desc: BlockDescriptor, state: StructureGrid['states'][number
   return [(from[0] + to[0]) / 32, (from[1] + to[1]) / 32, (from[2] + to[2]) / 32] as const;
 };
 
-const precomputeStateProfiles = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-): readonly (ActiveLightDescriptor | null)[] =>
+const precomputeStateProfiles = (grid: StructureGrid, descs: readonly BlockDescriptor[]) =>
   descs.map((desc, index) => {
     const emission = desc.emissive;
     if (!emissionEmitsPointLight(emission)) return null;
     return {
-      kind: classifyBlockLightKind(desc, emission),
+      kind: emission.kind,
       offset: bulbOffset(desc, grid.states[index]!),
       color: linearRgbToHex(emission.color),
       intensity: emission.intensity,
@@ -726,32 +670,19 @@ function floodSkyLight(grid: StructureGrid, descs: readonly BlockDescriptor[]): 
   return sky;
 }
 
-const lightProfileAt = (
-  grid: StructureGrid,
-  emissiveAliases: EmissiveAliases,
-  stateProfiles: readonly (ActiveLightDescriptor | null)[],
-  idx: number,
-): ActiveLightDescriptor | null => {
-  const v = readCell(grid.voxels, idx);
-  if (v <= 0) return null;
-  const tag = grid.customTags.get(idx) ?? null;
-  return stateProfiles[v] ?? (tag && emissiveAliases[tag] === true ? PROP_FALLBACK_LIGHT : null);
-};
-
 export const cellLightId = (x: number, y: number, z: number) => `light_${x}_${y}_${z}`;
 
-/** Emits one runtime light descriptor per emissive block or prop; nothing is baked into COLOR_0. */
+/** Emits one runtime light descriptor per emitting block; nothing is baked into COLOR_0. */
 export const collectBlockLights = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
-  emissiveAliases: EmissiveAliases,
 ): readonly PlayableLight[] => {
   const [w, , d] = grid.size;
   const [dx, dy, dz] = structureFrameOffset(grid);
   const stateProfiles = precomputeStateProfiles(grid, descs);
   const lights: PlayableLight[] = [];
   for (const idx of cellIndices(grid.voxels, 1)) {
-    const active = lightProfileAt(grid, emissiveAliases, stateProfiles, idx);
+    const active = stateProfiles[readCell(grid.voxels, idx)];
     if (!active) continue;
     const x = idx % w;
     const z = Math.floor(idx / w) % d;
@@ -769,12 +700,6 @@ export const collectBlockLights = (
   return lights;
 };
 
-const collectStructureLights = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  emissiveAliases: EmissiveAliases,
-) => collectInteriorLights(grid, collectBlockLights(grid, descs, emissiveAliases));
-
 /**
  * Sky visibility (view-independent occlusion) plus the runtime light descriptors. Block,
  * torch, window and interior bounce light are never baked: the engine lights the structure
@@ -783,7 +708,6 @@ const collectStructureLights = (
 export const computeStructureLighting = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
-  emissiveAliases: EmissiveAliases,
 ): {
   readonly lighting: StructureLightingField;
   readonly lights: readonly PlayableLight[];
@@ -791,7 +715,7 @@ export const computeStructureLighting = (
   const sky = floodSkyLight(grid, descs);
   return {
     lighting: { size: grid.size, sky },
-    lights: collectStructureLights(grid, descs, emissiveAliases).initial,
+    lights: collectInteriorLights(grid, collectBlockLights(grid, descs)).initial,
   };
 };
 

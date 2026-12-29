@@ -5,7 +5,7 @@ model lit_candlestick {
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [brass_candlestick, candle, light]; access = [north]; activities = [illuminate]; contact = metal; mount = surface; }
-  anchor glow : std.toggle_light { at = (0u, 7u, 0u); default_on = true; }
+  anchor glow : std.toggle_light { at = (0u, 7u, 0u); default_on = true; emission = lantern; intensity = 12; radius = 6; color = "#ffd080"; }
   component LitCandlestick {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.LitCandlestickFinish;

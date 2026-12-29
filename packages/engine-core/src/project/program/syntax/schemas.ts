@@ -21,7 +21,7 @@ import {
 } from '../../world/ambienceSchema';
 import { traitsExample } from './traitsExample';
 import { CARDINAL_FACINGS } from '../../structure/facings';
-import { T_BOOL, T_COLOR, T_METRE, def, enm, lst, opt, rec, req } from './schemaDsl';
+import { T_BOOL, T_COLOR, T_METRE, def, enm, lst, opt, req } from './schemaDsl';
 
 const assetTraits = {
   id: 'asset_traits',
@@ -96,13 +96,7 @@ export const LANGUAGE_SCHEMAS = deepFreeze({
   ...roomSchemas,
   ...trimSchemas,
   [emissionSchema.id]: emissionSchema,
-  [surface.id]: {
-    ...surface,
-    fields: {
-      ...surface.fields,
-      emissive: opt(rec('emission'), 'Emission record { intensity, color, radius }.'),
-    },
-  },
+  [surface.id]: surface,
   [surfaceFlags.id]: surfaceFlags,
   [assetRef.id]: assetRef,
   [ambienceLayer.id]: ambienceLayer,

@@ -32,7 +32,6 @@ const field = (
     span: STD_SPAN,
   });
 
-const strVal = (value: string) => Object.freeze({ kind: 'string' as const, value, span: STD_SPAN });
 const enumVal = (value: string) => Object.freeze({ kind: 'ref' as const, value, span: STD_SPAN });
 const numVal = (value: number, unit: HookNumberUnit = 'plain') =>
   Object.freeze({ kind: 'number' as const, value, unit, span: STD_SPAN });
@@ -80,7 +79,7 @@ export const STD_SCHEMAS: readonly HookSchemaDecl[] = Object.freeze([
       field('facing', FACING_TYPE, true),
       field('wall', FACING_TYPE, true),
       field('width', { kind: 'int', min: 1, max: 16 }, true, numVal(3)),
-      field('surface', { kind: 'string' }, true, strVal('cobblestone')),
+      field('surface', { kind: 'string' }, true),
     ],
   ),
   stdSchema(
@@ -101,7 +100,7 @@ export const STD_SCHEMAS: readonly HookSchemaDecl[] = Object.freeze([
       field('pool', { kind: 'string' }, true),
       field('target', { kind: 'string' }, true),
       field('enclosure', unionType('open', 'semi_open'), true, enumVal('open')),
-      field('surface', { kind: 'string' }, true, strVal('stone')),
+      field('surface', { kind: 'string' }, true),
     ],
   ),
   stdSchema(
@@ -153,10 +152,10 @@ export const STD_SCHEMAS: readonly HookSchemaDecl[] = Object.freeze([
     'toggle_light',
     ['anchor'],
     [
-      field('color', { kind: 'string' }, true, strVal('#ffd080')),
+      field('color', { kind: 'string' }, false),
       field('default_on', { kind: 'bool' }, true, boolVal(true)),
-      field('intensity', { kind: 'float', min: 0 }, true),
-      field('radius', { kind: 'float', min: 0 }, true),
+      field('intensity', { kind: 'float', min: 0 }, false),
+      field('radius', { kind: 'float', min: 0 }, false),
       field('emission', { kind: 'union', values: interiorKinds.emission }, true),
       field('light_id', { kind: 'string' }, true),
       field('emits', { kind: 'string' }, true),

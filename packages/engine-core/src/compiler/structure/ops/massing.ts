@@ -298,10 +298,10 @@ export const emitRoomShell = (
     op.kind === 'courtyard'
       ? 'outdoor'
       : op.wall
-        ? resolveGridState(
+        ? (resolveGridState(
             ctx.state.catalog.blocks,
             ctx.resolvePalette(op.wall, bounds.from, ownerPath).state,
-          ).descriptor.material
+          ).descriptor.material ?? 'open')
         : 'open';
   return {
     name: op.name,

@@ -77,6 +77,8 @@ function boxOf(
 ) {
   const { grid, tiles, surfaces } = model;
   const desc = grid.states[v]!.descriptor;
+  const light = desc.emissive;
+  const source = light && { intensity: light.intensity, color: light.color, radius: light.radius };
   return (spec: LocalBoxSpec) => {
     const mode = spec.layer ?? (spec.emissive ? 'emissive' : desc.layer);
     const faces = directions.map((dir) => {
@@ -103,7 +105,7 @@ function boxOf(
           ? {
               emission: {
                 joint: cellLightId(x, y, z),
-                source: desc.emissive,
+                source,
               },
             }
           : {}),
@@ -161,7 +163,7 @@ function structureCells(
     const solid = occupancy.solidAt(x, y, z).length > 0;
     const emissive = desc.layer === 'emissive';
     const collision = section.collision({
-      material,
+      material: material!,
       standable,
       climbable,
       ...(proxy?.length && {

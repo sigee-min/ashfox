@@ -1,6 +1,5 @@
 import { skyValue } from '../mesh/lighting';
 import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './propFootprint';
-import type { CompiledAnchor } from '../../../hooks/contract';
 import type { Vec3 } from '../../../model/identity';
 import { linearTintFromHex } from '../../../textures/colorSpace';
 import { clamp01 } from '@ashfox/internal-contracts';
@@ -238,8 +237,6 @@ const bakeBoxCorners = (
  * multi-sample contact/ambient occlusion with unified directional sky visibility.
  */
 interface RoomLightSource {
-  readonly id: string;
-  readonly source: 'mount' | 'box';
   readonly cx: number;
   readonly cy: number;
   readonly cz: number;
@@ -249,39 +246,9 @@ interface RoomLightSource {
   readonly color: readonly [number, number, number];
 }
 
-const DEFAULT_BOX_RADIUS = 84;
-const DEFAULT_LIGHT_INTENSITY = 12;
-const DEFAULT_WARM_COLOR: readonly [number, number, number] = [0.72, 0.44, 0.14];
-const DEFAULT_HEARTH_COLOR: readonly [number, number, number] = [0.95, 0.46, 0.16];
-const MOUNT_DEDUP_DIST_SQ = 10 * 10;
+const MOUNT_DEDUP_DIST_SQ = (10 / U) ** 2;
 const MAX_BOUNCE_CHANNEL = 0.24;
 const SELF_LIGHT_CLEAR_SQ = 6 * 6;
-
-const parseAnchorColor = (raw: unknown, isHearth: boolean): readonly [number, number, number] => {
-  if (typeof raw === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw)) {
-    const parsed = linearTintFromHex(raw);
-    if (parsed) return parsed;
-  }
-  return isHearth ? DEFAULT_HEARTH_COLOR : DEFAULT_WARM_COLOR;
-};
-
-const mountLightStrength = (emission: string, intensity: number | undefined): number => {
-  if (emission === 'hearth') return 0.22;
-  if (emission === 'candle') return 0.1;
-  if (typeof intensity === 'number' && Number.isFinite(intensity)) {
-    return Math.min(0.22, Math.max(0.08, 0.08 + (intensity / 80) * 0.14));
-  }
-  return 0.16;
-};
-
-const mountLightRadius = (emission: string, radius: number | undefined): number => {
-  if (typeof radius === 'number' && Number.isFinite(radius) && radius > 0) {
-    return Math.min(180, Math.max(56, radius * 10));
-  }
-  if (emission === 'hearth') return 144;
-  if (emission === 'candle') return 72;
-  return 112;
-};
 
 const isNearAnyPoint = (
   x: number,
@@ -298,69 +265,37 @@ const isNearAnyPoint = (
   return false;
 };
 
-/**
- * Resolves mounted `std.toggle_light` emitters and emissive box lights once in 1/16 room
- * coordinates, honoring `default_on` and deduplicating colocated box lights.
- */
-const resolveRoomLightSources = (
-  ir: InteriorSubVoxelIR,
-  anchors: readonly CompiledAnchor[] = [],
-  boundsFrom?: readonly [number, number, number],
-  boundsTo?: readonly [number, number, number],
-): readonly RoomLightSource[] => {
+const resolveRoomLightSources = ({
+  playable_meta,
+  anchors,
+  input,
+}: CompiledInteriorRoom): readonly RoomLightSource[] => {
   const out: RoomLightSource[] = [];
-  const mountPositions: [number, number, number][] = [];
-  for (const anchor of anchors) {
-    if (anchor.schema !== 'std.toggle_light') continue;
-    const cx = anchor.position[0] * U;
-    const cy = anchor.position[1] * U;
-    const cz = anchor.position[2] * U;
-    mountPositions.push([cx, cy, cz]);
-    if (anchor.props.default_on === false) continue;
-    const emission = typeof anchor.props.emission === 'string' ? anchor.props.emission : 'lantern';
-    const isHearth = emission === 'hearth';
-    const r = mountLightRadius(
-      emission,
-      typeof anchor.props.radius === 'number' ? anchor.props.radius : undefined,
-    );
-    const rawIntensity =
-      typeof anchor.props.intensity === 'number' && Number.isFinite(anchor.props.intensity)
-        ? anchor.props.intensity
-        : undefined;
+  const mounts = new Map(
+    anchors?.filter((a) => a.schema === 'std.toggle_light').map((a) => [a.id, a.position]),
+  );
+  const positions = [...mounts.values()];
+  for (const hook of playable_meta.hooks) {
+    if (hook.kind !== 'toggle_light' || !hook.default_on) continue;
+    const { intensity, radius, kind } = hook.emission;
+    const color = linearTintFromHex(hook.color);
+    if (!color || intensity <= 0 || radius <= 0) continue;
+    const mounted = mounts.has(hook.id);
+    const [x, y, z] = hook.position;
+    if (!mounted && isNearAnyPoint(x, y, z, positions)) continue;
+    const r = Math.min(180, Math.max(56, radius * (mounted ? 10 : 14)));
     out.push({
-      id: anchor.id,
-      source: 'mount',
-      cx,
-      cy,
-      cz,
-      intensity: rawIntensity ?? DEFAULT_LIGHT_INTENSITY,
-      strength: mountLightStrength(emission, rawIntensity),
+      cx: x * U,
+      cy: y * U,
+      cz: z * U,
+      intensity,
+      strength:
+        kind === 'hearth' ? 0.22 : mounted ? Math.min(0.22, 0.08 + (intensity / 80) * 0.14) : 0.14,
       radiusSq: r * r,
-      color: parseAnchorColor(anchor.props.color, isHearth),
+      color,
     });
   }
-  for (const box of ir.boxes) {
-    if (!box.lightSource) continue;
-    const cx = (box.from_16[0] + box.to_16[0]) * 0.5;
-    const cy = (box.from_16[1] + box.to_16[1]) * 0.5;
-    const cz = (box.from_16[2] + box.to_16[2]) * 0.5;
-    if (isNearAnyPoint(cx, cy, cz, mountPositions)) continue;
-    const isHearth =
-      Boolean(box.semantic_tag?.includes('hearth')) ||
-      Boolean(box.semantic_tag?.startsWith('alcove_'));
-    out.push({
-      id: box.id,
-      source: 'box',
-      cx,
-      cy,
-      cz,
-      intensity: DEFAULT_LIGHT_INTENSITY,
-      strength: isHearth ? 0.22 : 0.14,
-      radiusSq: DEFAULT_BOX_RADIUS * DEFAULT_BOX_RADIUS,
-      color: parseAnchorColor(box.color_tint, isHearth),
-    });
-  }
-  if (!boundsFrom || !boundsTo || out.length === 0) return out;
+  const { bounds_from: boundsFrom, bounds_to: boundsTo } = input;
   const totalIntensity = out.reduce((sum, l) => sum + l.intensity, 0);
   const scale = cavityLightScale(boundsFrom, boundsTo, totalIntensity);
   if (scale >= 1) return out;
@@ -594,8 +529,8 @@ export const bakeRoomSurfaceLighting = (
   lighting?: StructureLightingField,
   previous?: RoomBake,
 ) => {
-  const { ir, contact_ao_strength: aoStrength, anchors, input } = room;
-  const lights = resolveRoomLightSources(ir, anchors, input.bounds_from, input.bounds_to);
+  const { ir, contact_ao_strength: aoStrength } = room;
+  const lights = resolveRoomLightSources(room);
   const settings = JSON.stringify([aoStrength, lights]);
   const grid = buildRoomCasterGrid(ir);
   const cells = new Map<number, readonly SubVoxelBoxIR[]>();

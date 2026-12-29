@@ -19,7 +19,6 @@ import { aoQuadFlip } from '../../../math/voxelAo';
 import { type CubeFaceDirection } from '../../../model/scene';
 import { srgbChannelToLinear } from '../../../textures/colorSpace';
 import {
-  SUBVOXEL_UNITS_PER_BLOCK,
   type StructureBakedBatch,
   type StructureGrid,
   type StructureLightingField,
@@ -125,7 +124,6 @@ const shellAlbedoTile = (desc: BlockDescriptor, continuousBark: boolean): string
 
 const prepareShell = (product: LightInputs) => {
   const { grid } = product;
-  const [w, , d] = grid.size;
   const descs = grid.states.map(describeBlockState);
   const closed = grid.states.map(closedFaces);
   const solidStates = new Set<number>();
@@ -140,25 +138,11 @@ const prepareShell = (product: LightInputs) => {
     if (emissionEmitsPointLight({ intensity, color: hexToLinearRgb(color), radius }))
       seeds.push([Math.floor(x - origin[0]), Math.floor(y - origin[1]), Math.floor(z - origin[2])]);
   }
-  for (const room of grid.interiors ?? [])
-    for (const box of room.ir.boxes) {
-      if (box.lightSource)
-        seeds.push(
-          axes.map((a) =>
-            Math.floor((box.from_16[a] + box.to_16[a]) / (2 * SUBVOXEL_UNITS_PER_BLOCK)),
-          ) as [number, number, number],
-        );
-    }
   for (const i of cellIndices(grid.voxels, 1)) {
     if (grid.customTags.has(i)) continue;
     const state = readCell(grid.voxels, i),
       desc = descs[state]!;
     if (desc.solidOpaque) solidStates.add(state);
-    if (
-      emissionEmitsPointLight(desc.emissive) ||
-      (desc.layer === 'emissive' && desc.emissive === null)
-    )
-      seeds.push([i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d]);
   }
   const albedo = new Float64Array((descs.length - 1) * 3);
   const continuousBark = grid.auditProfile === 'tree';

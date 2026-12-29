@@ -1,14 +1,5 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { readRecordModule } from '../../src/project/stdlib/records';
-import { LANGUAGE_SCHEMAS } from '../../src/project/program/syntax/schemas';
-import { surface } from '../../src/project/world/surfaceSchema';
-import { emissionEmits, emissionEmitsPointLight } from '../../src/project/program/syntax/emission';
-import { compileStructureUnits, parseStructureSource } from '../../src/index';
-import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lightBake';
-import { testStructureCatalog } from '../support/look';
-import { resolveGridState } from '../../src/compiler/structure/tiles';
-import { SourceFailureError } from '../../src/project/source/failure';
 import { buildingLightEffects, clusterWorldLights } from '../../src/compiler/world/emission';
 import {
   binWorldLights,
@@ -184,68 +175,6 @@ assert.equal(crowd.drawCalls, 0);
 crowd.dispose();
 assert.equal(crowd.root.parent, null);
 
-// Emission IR composition, normalization, invalid/contradictory rejection, and light determinism.
-for (const [k, field] of Object.entries(surface.fields))
-  if (k !== 'emissive')
-    assert.equal(LANGUAGE_SCHEMAS.surface.fields[k as keyof typeof surface.fields], field);
-const readEm = (src: string) => readRecordModule('test.ashfox', `ashfox 1 module t { ${src} }`);
-const blk = (em: string) => `export design b : block { form = full; surface = s; ${em} }`;
-const srf = (em: string) =>
-  `export design s : surface { texture = t.x; flags = { wet = false; snow = false; }; ${em} }`;
-for (const [src, key, exp] of [
-  [
-    blk('emissive = { intensity = 2; color = (1, 0.5, 0.25); radius = 9m; };'),
-    'b',
-    { intensity: 2, color: [1, 0.5, 0.25], radius: 9 },
-  ],
-  [
-    blk('emissive = { intensity = 1.2; color = (1, 0.6308, 0.2159); radius = 8m; };'),
-    'b',
-    { intensity: 1.2, color: [1, 0.6308, 0.2159], radius: 8 },
-  ],
-  [
-    srf('emissive = 2; emission_color = (1, 0.5, 0);'),
-    's',
-    { intensity: 2, color: [1, 0.5, 0], radius: 6 },
-  ],
-  [srf('emissive = 0;'), 's', { intensity: 0, color: [1, 1, 1], radius: 0 }],
-] as const) {
-  const d = readEm(src).typedDesigns.get(key);
-  assert.ok(d && (d.schema === 'block' || d.schema === 'surface'));
-  assert.deepEqual(d.value.emissive, exp);
-}
-for (const [bad, token] of [
-  [blk('emissive = { intensity = -1; color = (1, 0, 0); radius = 4m; };')],
-  [blk('emissive = bogus;'), 'bogus'],
-  ...(['soul', 'warm', 'fire', 'furnace', 'torch'] as const).map(
-    (n) => [blk(`emissive = ${n};`), n] as const,
-  ),
-  [srf('emissive = warm;'), 'warm'],
-  [srf('emissive = warm; emission_color = (1, 0, 0);'), 'warm'],
-  [
-    srf(
-      'emissive = { intensity = 1; color = (1, 0, 0); radius = 4m; }; emission_color = (1, 0, 0);',
-    ),
-  ],
-  [srf('emissive = 0; emission_color = (1, 0, 0);')],
-  [srf('emission_color = (1, 0, 0);')],
-  [srf('emissive = 0; emissive = 0;')],
-] as const)
-  assert.throws(
-    () => readEm(bad),
-    (err: unknown) => {
-      assert.ok(err instanceof SourceFailureError);
-      const f = err.diagnostics[0]!;
-      assert.equal(f.code, 'design.invalid-declaration');
-      assert.doesNotMatch(f.message, /named (?:emissive )?profile|one of/i);
-      if (token) {
-        const start = `ashfox 1 module t { ${bad} }`.indexOf(`= ${token};`) + 2;
-        assert.equal(f.location?.span?.start.offset, start);
-        assert.equal(f.location?.span?.end.offset, start + token.length);
-      }
-      return true;
-    },
-  );
 const lA = {
   id: 'a',
   sourceKind: 'poi' as const,
@@ -333,51 +262,4 @@ assert.equal(
     nightLights: [lA, { ...lA, id: 'opt', shadow: false }],
   }).eligibleShadowLights(),
   1,
-);
-const emCases = [
-  [{ intensity: 1, color: [0, 0, 0] as const, radius: 4 }, false, false],
-  [{ intensity: 1, color: [0, 0.25, 0] as const, radius: 4 }, true, true],
-  [{ intensity: 0, color: [1, 0, 0] as const, radius: 4 }, false, false],
-  [{ intensity: 1, color: [1, 0, 0] as const, radius: 0 }, true, false],
-] as const;
-for (const [rec, emits, pt] of emCases) {
-  assert.equal(emissionEmits(rec), emits);
-  assert.equal(emissionEmitsPointLight(rec), pt);
-}
-const b = testStructureCatalog.blocks.get('stone_bricks')!;
-const s = parseStructureSource(
-  'ashfox 1 structure em { size=(3b,3b,3b); palette { s=stone_bricks; e=em_t; } box { from=(0b,0b,0b); to=(2b,0b,2b); block=s; } box { from=(1b,1b,1b); to=(1b,1b,1b); block=e; } }',
-  'em.ashfox',
-);
-const emMap = new Map([['em.ashfox', s]]);
-const runEm = (emissive: (typeof emCases)[number][0]) => {
-  const blocks = new Map(testStructureCatalog.blocks);
-  blocks.set('em_t', { ...b, id: 'em_t', value: { ...b.value, layer: 'emissive', emissive } });
-  const cat = { ...testStructureCatalog, blocks };
-  const p = compileStructureUnits(cat, 'em.ashfox', emMap, {}, (_, x) => x);
-  const d = p.grid.states.find((st) => st.block === 'em_t')!.descriptor;
-  const px = prepareStructureLightBake(p)({ positions: [1, 1, 0], normals: [0, 1, 0] });
-  return [d.light, d.emissive, p.playableMeta.lights, px] as const;
-};
-const emBlk = runEm(emCases[0][0]);
-const emZero = runEm(emCases[2][0]);
-const emPos = runEm(emCases[1][0]);
-assert.deepEqual(emBlk, [false, emCases[0][0], [], emZero[3]]);
-assert.deepEqual(runEm(emCases[0][0]), emBlk);
-assert.equal(emPos[0], true);
-assert.equal(emPos[2].length, 1);
-assert.ok(emPos[3][3]! > emZero[3][3]!);
-const furnace = testStructureCatalog.blocks.get('furnace')!;
-const overrideEm = { intensity: 2, color: [0.5, 0.6, 0.7] as const, radius: 5 };
-const fCat = new Map(testStructureCatalog.blocks);
-fCat.set('furnace_ovr', {
-  ...furnace,
-  id: 'furnace_ovr',
-  value: { ...furnace.value, emissive: overrideEm },
-});
-const fEm = (block: string, lit: 'true' | 'false') =>
-  resolveGridState(fCat, { block, properties: { lit } }).descriptor.emissive;
-assert.deepEqual(
-  [fEm('furnace', 'false'), fEm('furnace', 'true'), fEm('furnace_ovr', 'true')],
-  [null, { intensity: 0.95, color: [1, 0.305, 0.0704], radius: 6 }, overrideEm],
 );

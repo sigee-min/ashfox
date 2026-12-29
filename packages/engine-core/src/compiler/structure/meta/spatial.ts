@@ -99,7 +99,7 @@ export function spatialGrid(grid: StructureGrid, meters: number): SpatialBody {
       z = Math.floor(i / w) % d,
       y = Math.floor(i / (w * d));
     const { material, shape } = grid.states[state]!.descriptor;
-    if (shape === 'door' || shape === 'trapdoor') continue;
+    if (!material || shape === 'door' || shape === 'trapdoor') continue;
     const cell = add3(offset, [x * 16, y * 16, z * 16]);
     const pieces = occupancy.solidAt(x, y, z);
     for (const b of pieces) {
