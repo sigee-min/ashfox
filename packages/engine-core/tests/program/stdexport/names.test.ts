@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { describeVirtualModule } from '../../../src';
 import { scanStdLibrary, type StdModule } from './scan';
 
 // Gate: one std definition per exported component or contract name, so `library std search`
@@ -38,6 +39,25 @@ const duplicateNames = (modules: ReadonlyMap<string, StdModule>): string[] => {
 
 const modules = scanStdLibrary();
 assert.deepEqual(duplicateNames(modules), [], 'Duplicate std export names');
+
+for (const [module, pose, motion] of [
+  ['shooter/stance', 'lowered', 'low_ready'],
+  ['shooter/stance', 'shouldered', 'shoulder'],
+  ['twohand_melee', 'ready', 'twohand_idle'],
+] as const) {
+  const spec = `std/model/motion/humanoid/${module}`;
+  const { exports } = describeVirtualModule(spec, modules.get(spec)!.source);
+  const rig = 'biped.BipedRig';
+  assert.equal(exports.find((e) => e.kind === 'pose' && e.name === pose)?.target, rig, pose);
+  assert.equal(exports.find((e) => e.kind === 'motion' && e.name === motion)?.target, rig, motion);
+}
+assert.deepEqual(
+  describeVirtualModule(
+    'std/model/motion/local',
+    'ashfox 1\nmodule local { pose hidden : R {} export pose shown : R {} }',
+  ).exports,
+  [{ kind: 'pose', name: 'shown', target: 'R' }],
+);
 
 // The staff family has exactly one owner, defining MageStaffSurface.
 const staffOwners = [...modules.values()]

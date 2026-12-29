@@ -176,7 +176,8 @@ const parseExportDecl = (
 ): number => {
   const keyword = tokens[idx + 1]?.value;
   const { name, nextIdx } = readQualifiedName(tokens, idx + 2);
-  const base = tokens[nextIdx]?.value === ':' ? tokens[nextIdx + 1]?.value : undefined;
+  const base =
+    tokens[nextIdx]?.value === ':' ? readQualifiedName(tokens, nextIdx + 1).name : undefined;
   const kind = keyword === 'resource' ? base : keyword;
   const target = keyword === 'resource' ? undefined : base;
   const stmtEnd = readStmtEnd(tokens, idx, end);
