@@ -125,6 +125,7 @@ const regionalColumnReader = (
     return {
       floors: () => (live ? changedFloors(live, baked ?? [], cell, blockMeters) : baked),
       data,
+      base,
       ticks,
       walkable: live
         ? live.walkable
@@ -189,6 +190,14 @@ export const createRegionalQueries = (
         (a, b) => contacts()?.crossing(a, b),
       ),
     ground,
+    sheltered: (x: number, y: number, z: number) => {
+      const { base } = column(x, z);
+      if (base === undefined || base === floorTick) return false;
+      const bx = Math.floor(x / blockMeters),
+        bz = Math.floor(z / blockMeters);
+      const top = base / 2;
+      return contacts()?.sheltered(bx, y / blockMeters, bz, top) ?? top > y / blockMeters;
+    },
     sampleVerticalSpanAt: (wx: number, wz: number, refY: number) => span(wx, wz, refY, false),
     heightAt: (wx: number, wz: number, refY?: number): number | undefined =>
       refY === undefined ? column(wx, wz).surfaceY : span(wx, wz, refY, true)?.floorY,

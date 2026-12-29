@@ -290,13 +290,15 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
   }
   const ids = planned.flatMap((tile) => [...tile.structures, ...tile.objects].map(({ id }) => id));
   assert.deepEqual(delivered.sort(), ids.sort(), 'delivered ids');
-  const lamps = header.archetypes.flatMap((a) => (a.lights ?? []).map((l) => `${a.id} ${l.when}`));
+  const lamps = header.archetypes.flatMap((a) =>
+    (a.lights ?? []).map((l) => `${a.id} ${l.room ? 'room' : 'outside'}`),
+  );
   const lit = [
-    'fireplace night',
-    'kit.hall interior',
-    'kit.hall night',
-    'kit.post night',
-    'pendant night',
+    'fireplace outside',
+    'kit.hall outside',
+    'kit.hall room',
+    'kit.post outside',
+    'pendant outside',
   ];
   assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
   const floored = [...tiles.values()].some((t) => t.sections.sub);

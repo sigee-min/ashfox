@@ -71,6 +71,7 @@ class VoxelContacts {
   private readonly touched = new Set<string>();
   private readonly removed = new Set<string>();
   private readonly changes = new Map<string, VoxelContact[]>();
+  private terrainTile?: number;
   private readonly columns = new Map<string, Map<number, boolean>>();
   constructor(
     private readonly linked: Awaited<ReturnType<typeof openVoxelRegion>>,
@@ -249,7 +250,6 @@ class VoxelContacts {
           position: [ox + x + 0.5 + dx, oy + y + dy, oz + z + 0.5 + dz],
           room: room?.id,
           enclosure,
-          when: room ? (oy + y + dy < 0 ? 'basement' : 'interior') : 'night',
         });
       }
     }
@@ -319,7 +319,8 @@ class VoxelContacts {
     }
   }
   refresh(owners: ReadonlyMap<bigint, number>) {
-    this.fixturesChanged = this.removed.size > 0 || this.proxies.size > 0;
+    this.terrainTile = owners.get(0n);
+    this.fixturesChanged = this.columns.size > 0 || this.proxies.size > 0;
     this.touched.clear();
     for (const id of this.changes.keys()) this.touched.add(id);
     this.removed.clear();
@@ -360,7 +361,8 @@ class VoxelContacts {
       this.changes.set(id, changes);
       const brick = bricks[tile]!;
       const [wx, , wz] = absoluteVoxelCell(brick, [x, y, z]);
-      this.extendColumn(wx + ',' + wz, 2 * y + brick.frame.y, after);
+      this.fixturesChanged = true;
+      this.extendColumn(wx + ',' + wz, 2 * y + brick.frame.y, this.supports(at));
     }
   }
   private detach(id: string, cell: SpatialPoint, before: number, after: number) {
@@ -370,10 +372,14 @@ class VoxelContacts {
       this.removed.add(id + '/light_' + cell.join('_'));
     this.fixturesChanged ||= this.removed.size > 0;
   }
-  private extendColumn(key: string, y: number, after: number) {
+  private supports(at: { tile: number; x: number; y: number; z: number }) {
+    const b = this.linked.runtime.bounds(at, 0);
+    return !!b && b[0]! <= 0.5 && b[3]! > 0.5 && b[2]! <= 0.5 && b[5]! > 0.5;
+  }
+  private extendColumn(key: string, y: number, after: boolean) {
     let changes = this.columns.get(key);
     if (!changes) this.columns.set(key, (changes = new Map()));
-    changes.set(y, !!after);
+    changes.set(y, after);
   }
   affects(data: readonly SpatialInstance[]) {
     return (
@@ -410,6 +416,21 @@ class VoxelContacts {
       1,
     );
     return hit === undefined ? undefined : !hit;
+  }
+  // The height sidecar is the highest terrain span. Only edited columns
+  // need a bounded scan of resident terrain above the lamp's own cell.
+  sheltered(x: number, y: number, z: number, top: number) {
+    const changes = this.columns.get(x + ',' + z);
+    const tile = this.terrainTile;
+    if (!changes || tile === undefined) return top > y;
+    const start = Math.floor(y) + 1;
+    for (const [tick, solid] of changes)
+      if (solid && tick >= 2 * start && this.supports({ tile, x, y: Math.floor(tick / 2), z }))
+        return true;
+    for (let row = Math.ceil(top) - 1; row >= start; row--) {
+      if (this.supports({ tile, x, y: row, z })) return true;
+    }
+    return false;
   }
   column(x: number, z: number, ticks: number) {
     const changed = this.columns.get(x + ',' + z);

@@ -505,7 +505,7 @@ export function createWorldLighting(
       if (dt > 0) lightTime.advance(dt);
       selection.frustum = viewFrustum(camera);
       const outdoor = resolvedSchedule?.emissionLevel ?? windowNightLevel(stage);
-      const fixtures = index.roomFixtures(outdoor);
+      const fixtures = index.roomFixtures;
       const residents = count - impactShare(count, options?.reserve);
       const peak = peakLightExposure(root, resolvedSchedule);
       selection.roomLighting = rooms.texture !== null;

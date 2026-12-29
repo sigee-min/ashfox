@@ -151,8 +151,53 @@ impl AshfoxRegionalGround {
                     .expect("committed regional cell")
             };
             let changes = self.changed.entry([x.into(), z.into()]).or_default();
-            changes.insert(y, change.value.block_id != 0);
+            changes.insert(y, Self::supports(resident.borrow_world(), change.cell));
         }
+    }
+
+    // An open leaf still occupies the cell, but does not support its centre.
+    fn supports(world: &ashfox_voxel_core::World, cell: ashfox_voxel_core::Cell) -> bool {
+        world
+            .cell_box(cell, 0)
+            .ok()
+            .flatten()
+            .is_some_and(|b| b.min[0] <= 0.5 && b.max[0] > 0.5 && b.min[2] <= 0.5 && b.max[2] > 0.5)
+    }
+
+    #[cfg(feature = "render")]
+    pub(crate) fn edited_tiles(&self) -> impl Iterator<Item = TileKey> + '_ {
+        self.changed.keys().map(|&[x, z]| {
+            TileKey::new(
+                0,
+                x.div_euclid(self.tile_blocks) as i32,
+                z.div_euclid(self.tile_blocks) as i32,
+            )
+        })
+    }
+
+    #[cfg(feature = "render")]
+    pub(crate) fn sheltered(&self, at: DVec3) -> bool {
+        let (x, z) = (self.block(at.x), self.block(at.z));
+        let Some((data, i)) = self.column(x, z) else {
+            return false;
+        };
+        let y = at.y / self.block_meters;
+        let top = i32::from(data.height[i]);
+        let Some(changes) = self.changed.get(&[x, z]) else {
+            return top != self.floor_tick && f64::from(top) * 0.5 > y;
+        };
+        let Some(cells) = &self.cells else {
+            return false;
+        };
+        let live = cells.live.read().unwrap();
+        let world = live.borrow_world();
+        let covered =
+            |row| Self::supports(world, ashfox_voxel_core::Cell(0, [x as i32, row, z as i32]));
+        let start = y.floor() as i32 + 1;
+        changes
+            .range(2 * start..)
+            .any(|(&tick, &solid)| solid && covered(tick.div_euclid(2)))
+            || (start..(top + 1).div_euclid(2)).rev().any(covered)
     }
 
     fn floor(&self, bx: i64, bz: i64) -> Option<(Option<i32>, bool)> {

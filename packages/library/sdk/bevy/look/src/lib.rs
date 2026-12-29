@@ -1277,17 +1277,6 @@ pub struct EmissivePlan {
     pub emission_level: f32,
 }
 
-impl EmissivePlan {
-    /// Fraction of the authored luminous intensity active at this stage.
-    pub fn level(&self, when: ashfox_bevy_foundation::regional::RegionalLightWhen) -> f32 {
-        use ashfox_bevy_foundation::regional::RegionalLightWhen;
-        match when {
-            RegionalLightWhen::Basement | RegionalLightWhen::Interior => 1.,
-            RegionalLightWhen::Night => self.emission_level,
-        }
-    }
-}
-
 /// Exposed-linear HDR bloom, applied before the display transform.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BloomPlan {
@@ -2023,12 +2012,7 @@ fn build_plan(
         (true, &world_state.night_lights),
         (false, &world_state.interior_lights),
     ] {
-        use ashfox_bevy_foundation::regional::RegionalLightWhen;
-        let level = emissive.level(if outdoor {
-            RegionalLightWhen::Night
-        } else {
-            RegionalLightWhen::Interior
-        });
+        let level = if outdoor { emissive.emission_level } else { 1. };
         for l in src {
             // Regional emitters belong to their placement. A standalone room
             // name cannot identify one, even if a placement is currently loaded.

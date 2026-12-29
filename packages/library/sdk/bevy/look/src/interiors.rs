@@ -251,12 +251,11 @@ impl RoomLighting {
             .position(|l| l.members.iter().any(|m| m.target == target))
     }
 
-    /// The lamp and its controlled parts share the same switch and schedule.
-    pub fn powered(&self, source: usize, plan: &AshfoxLookPlan) -> bool {
+    /// The lamp and its controlled parts share the same switch.
+    pub fn powered(&self, source: usize) -> bool {
         let l = &self.lamps[source];
         l.radius > 0.
             && l.intensity > 0.
-            && plan.emissive.level(l.when) > 0.
             && self.rooms.iter().any(|room| {
                 l.room.as_ref() == Some(&room.id)
                     && self.overrides.get(&l.id).copied().unwrap_or_else(|| {
@@ -268,7 +267,6 @@ impl RoomLighting {
     fn lamps<'a>(
         &'a self,
         room: &'a StructureRoomRecord,
-        plan: &'a AshfoxLookPlan,
         at: &'a GlobalTransform,
     ) -> impl Iterator<Item = (Vec3, Vec3, &'a RegionalLight)> {
         let pose = at.to_isometry();
@@ -276,14 +274,13 @@ impl RoomLighting {
             .iter()
             .enumerate()
             .filter_map(move |(source, l)| {
-                if l.room.as_ref() != Some(&room.id) || !self.powered(source, plan) {
+                if l.room.as_ref() != Some(&room.id) || !self.powered(source) {
                     return None;
                 }
                 let rgb = crate::lamp_chromaticity(srgb_bytes_to_linear(
                     parse_hex_srgb(&l.color, "light.color").ok()?,
                 ));
-                let level = plan.emissive.level(l.when);
-                let power = Vec3::from_array(rgb) * (level * l.intensity);
+                let power = Vec3::from_array(rgb) * l.intensity;
                 let point = pose
                     * ((self.pivot + Vec3::from_array(l.position.map(|x| x as f32))) * self.scale);
                 Some((point, power, l))
@@ -315,7 +312,7 @@ impl RoomLighting {
                 * area
                 / (area + ray.length_squared());
         }
-        for (p, power, l) in self.lamps(room, plan, at) {
+        for (p, power, l) in self.lamps(room, at) {
             let d2 = p.distance_squared(point);
             flux += power * (1. - (d2 / l.radius.powi(2)).powi(2)).max(0.).powi(2) / d2.max(0.01);
         }
@@ -355,7 +352,7 @@ impl RoomLighting {
         // Sample the resident bounce directly below each lamp. The isotropic
         // 4π and Lambertian 1/π cancel. Only gain minus one is indirect.
         let power: Vec3 = self
-            .lamps(room, plan, at)
+            .lamps(room, at)
             .map(|(point, power, lamp)| {
                 let d2 = (point.y - min.y).max(0.).powi(2);
                 let distance = d2.max(0.04);
@@ -489,7 +486,7 @@ impl RoomLighting {
                 }
             }
             let first = rows.len();
-            for (point, power, l) in self.lamps(room, plan, at) {
+            for (point, power, l) in self.lamps(room, at) {
                 flux += power * (4. * PI);
                 rows.extend([point.extend(l.radius), power.extend(l.flicker)]);
             }
@@ -890,11 +887,7 @@ impl RoomBindings<'_, '_> {
                             let mut row = Vec4::ZERO;
                             for (i, slot) in slots.iter().enumerate() {
                                 if let Some(source) = slot {
-                                    row[i] = if owner.powered(*source, plan) {
-                                        1.
-                                    } else {
-                                        -1.
-                                    };
+                                    row[i] = if owner.powered(*source) { 1. } else { -1. };
                                 }
                             }
                             field.rows.push(row);

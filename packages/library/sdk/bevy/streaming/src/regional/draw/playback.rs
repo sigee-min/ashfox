@@ -2,7 +2,6 @@
 //! and placement determine the pose even on the frame a room comes back into range.
 use ashfox_bevy_foundation::regional::RegionalTarget;
 use ashfox_bevy_look::{
-    AshfoxLookRegistry,
     impact_lights::FixtureCaster,
     interiors::{FixtureSurface, RoomLighting},
     render::AshfoxLookCamera,
@@ -466,26 +465,21 @@ pub(super) fn bind_fixtures(
 
 pub(crate) fn switch_joints(
     mut commands: Commands,
-    registry: Res<AshfoxLookRegistry>,
     lights: Query<Ref<RoomLighting>>,
     added: Query<(), Added<Driven>>,
     mut joints: Query<(Entity, Ref<Driven>, &mut Transform, Option<&AnimatedBy>)>,
 ) {
-    if !registry.is_changed() && added.is_empty() && !lights.iter().any(|light| light.is_changed())
-    {
+    if added.is_empty() && !lights.iter().any(|light| light.is_changed()) {
         return;
     }
     for (entity, joint, mut transform, player) in &mut joints {
         let Ok(owner) = lights.get(joint.building) else {
             continue;
         };
-        let Some(plan) = registry.get(&owner.key) else {
-            continue;
-        };
-        if !owner.is_changed() && !registry.is_changed() && !joint.is_added() {
+        if !owner.is_changed() && !joint.is_added() {
             continue;
         }
-        if owner.powered(joint.source, plan) {
+        if owner.powered(joint.source) {
             if player.is_none() {
                 commands.entity(entity).insert(joint.player);
             }

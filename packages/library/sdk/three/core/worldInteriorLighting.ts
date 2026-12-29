@@ -697,13 +697,15 @@ export const windowRadiance = (
   const floorY = interior!.origin[1] + b / 16;
   const sources = lights
     .filter((lamp) => lamp.room === room.id)
-    .map(({ id, position, radius, when }) => {
+    .map(({ id, position, radius }) => {
       const height = Math.max(0, position[1] - floorY) * scale;
       const d2 = height * height;
       const cutoff = Math.max(0, 1 - (height / radius) ** 4);
       const falloff = (cutoff * cutoff) / Math.max(d2, 0.01);
-      const level = when === 'night' ? (schedule?.emissionLevel ?? 1) : 1;
-      return { id, fraction: (4 * level * falloff * d2) / (surface + 4 * Math.PI * d2) };
+      return {
+        id,
+        fraction: (4 * falloff * d2) / (surface + 4 * Math.PI * d2),
+      };
     });
   const color = new THREE.Color(),
     tint = new THREE.Color();

@@ -10,7 +10,7 @@ use crate::regional::world::OpenWorld;
 use ashfox_bevy_foundation::assets::game::PackBlock;
 use ashfox_bevy_foundation::regional::{
     REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
-    RegionalHeader, RegionalLight, RegionalLightWhen, RegionalPlacement, TileKey,
+    RegionalHeader, RegionalLight, RegionalPlacement, TileKey,
 };
 use ashfox_bevy_look::interiors::{RoomLighting, WindowOpacity};
 use bevy::prelude::Transform;
@@ -121,6 +121,7 @@ pub(crate) struct Interiors {
     motions: Motions,
     cover: Option<Cover>,
     revision: Option<u64>,
+    edited: HashSet<TileKey>,
     batches: HashMap<(TileKey, String), CellBatches>,
     bounds: HashMap<String, Vec<[f64; 6]>>,
     lamps: HashMap<String, CellBatches>,
@@ -361,11 +362,6 @@ fn room_lights(
                 light.id = format!("{x}/{y}/{z}/{}", lamp.id);
                 light.members.clear();
                 light.room = Some(room.id.clone());
-                light.when = if light.position[1] < 0. {
-                    RegionalLightWhen::Basement
-                } else {
-                    RegionalLightWhen::Interior
-                };
                 if bits & 64 != 0 {
                     off.push(lights.len());
                 }
@@ -380,6 +376,7 @@ fn room_lights(
 pub(crate) fn furnish(
     mut commands: Commands,
     scenes: Scenes,
+    ground: bevy::prelude::Res<crate::regional::AshfoxRegionalGround>,
     mut state: ResMut<AshfoxRegionalState>,
     mut assets: ClusterAssets,
     look: bevy::prelude::Res<super::look::AshfoxRegionalLook>,
@@ -392,7 +389,7 @@ pub(crate) fn furnish(
             open,
             staged,
             &mut commands,
-            &scenes,
+            (&scenes, &ground),
             &mut assets,
             &look.key,
             &origin,
@@ -409,7 +406,7 @@ fn furnish_world(
     open: &mut OpenWorld,
     staged: bool,
     commands: &mut Commands,
-    scenes: &Scenes,
+    (scenes, ground): (&Scenes, &crate::regional::AshfoxRegionalGround),
     assets: &mut ClusterAssets,
     look: &ashfox_bevy_foundation::AssetKey,
     anchor: &super::spawn::Origin,
@@ -422,6 +419,12 @@ fn furnish_world(
     if let Some(cells) = open.voxels.as_deref()
         && (inside.revision != Some(open.base.revision) || inside.cover != open.cover)
     {
+        if !staged && inside.revision != Some(open.base.revision) {
+            // Include the tiles whose last edit has just been reverted.
+            open.picture.lamp_updates.extend(inside.edited.drain());
+            inside.edited.extend(ground.edited_tiles());
+            open.picture.lamp_updates.extend(&inside.edited);
+        }
         inside.revision = Some(open.base.revision);
         inside.cover.clone_from(&open.cover);
         inside.bounds.clear();
@@ -464,7 +467,9 @@ fn furnish_world(
         }
         inside.batches = next;
     }
-    for key in open.picture.lamp_updates.drain() {
+    // A staged replacement still shares the outgoing world's ground resource.
+    // Resolve the pending heads once its own finest tiles have been published.
+    for key in open.picture.lamp_updates.extract_if(|_| !staged) {
         let Some((tile, resident)) = open
             .tiles
             .get(&key)
@@ -493,6 +498,7 @@ fn furnish_world(
         let Some(root) = resident.root else { continue };
         let mut sources = super::lamps::Sources {
             header,
+            ground,
             catalog: &mut open.picture.lamps,
             origin: resident.origin,
             root,

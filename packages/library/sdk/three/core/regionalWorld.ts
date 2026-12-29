@@ -506,7 +506,7 @@ class RegionalWorld {
         // A tile beyond the bounds has no height: there is no ground to ask about.
         return tiles.get(key)?.sections.height ? this.stream.mountedOf(key) : null;
       },
-      (x, z, ticks) => this.voxels?.contacts.column(x, z, ticks),
+      () => this.voxels?.contacts,
     );
     const walkers = new THREE.Group();
     walkers.name = 'ashfoxWorldLife';
@@ -525,7 +525,7 @@ class RegionalWorld {
       header,
       this.models.models,
     );
-    this.fixtures = regionalFixtures(header, [], this.switches);
+    this.fixtures = regionalFixtures(header, [], this.switches, this.queries.sheltered);
     this.handle = this.createHandle();
     this.shelters = trackWetWorld(this.root, this.handle.queryWetExposureAt);
   }
@@ -1115,6 +1115,7 @@ class RegionalWorld {
       this.source.index.header,
       present,
       this.switches,
+      this.queries.sheltered,
       this.voxels?.contacts,
     );
     this.lighting.setLights({ ...this.worldState, ...this.fixtures });

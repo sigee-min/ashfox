@@ -4,7 +4,7 @@ use crate::{
     render::{AshfoxLookCamera, AshfoxLookPointLight},
 };
 use ashfox_bevy_foundation::regional::{RegionalBox, RegionalLight};
-use ashfox_bevy_foundation::{AssetKey, assets::game::impact::Flash, regional::RegionalLightWhen};
+use ashfox_bevy_foundation::{AssetKey, assets::game::impact::Flash};
 use bevy::camera::primitives::{Frustum, Sphere};
 use bevy::ecs::{lifecycle::HookContext, world::DeferredWorld};
 use bevy::light::cluster::{ClusterConfig, ClusterFarZMode};
@@ -27,8 +27,8 @@ pub enum Fitting {
 pub struct RegionalLamps {
     /// Owning look.
     pub key: AssetKey,
-    /// Local position, caster identity and shared photometry.
-    pub heads: Vec<(Vec3, Option<Fitting>, std::sync::Arc<RegionalLamp>)>,
+    /// Local position, caster identity, shared photometry and terrain cover.
+    pub heads: Vec<(Vec3, Option<Fitting>, std::sync::Arc<RegionalLamp>, bool)>,
 }
 
 /// Shared definition for one head.
@@ -39,8 +39,6 @@ pub struct RegionalLamp {
     pub weight: f64,
     /// Authored flicker fraction.
     pub flicker: f32,
-    /// Stage schedule.
-    pub when: RegionalLightWhen,
 }
 
 impl RegionalLamp {
@@ -67,7 +65,6 @@ impl RegionalLamp {
             point,
             weight: light.appearance.weight,
             flicker: light.flicker,
-            when: light.when,
         })
     }
 }
@@ -355,8 +352,12 @@ impl Pool {
             let Ok(pose) = poses.compute_global_transform(root) else {
                 continue;
             };
-            for (offset, fixture, lamp) in &tile.heads {
-                let gain = plan.emissive.level(lamp.when);
+            for (offset, fixture, lamp, sheltered) in &tile.heads {
+                let gain = if *sheltered {
+                    1.
+                } else {
+                    plan.emissive.emission_level
+                };
                 if gain <= 0. {
                     continue;
                 }
