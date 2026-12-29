@@ -1308,7 +1308,7 @@ void main() {
     float hDist;
     int st = ashfoxTraceVoxelDda(wOrigin, wRefl, uAshfoxRayMaxReach, 0.06, hAlb, hEm, hN, hDist);
     if (st == 2) {
-      vec3 voxelCol = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, uRaySunDir, uRaySunColor);
+      vec3 voxelCol = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, faceSky, uRaySunDir, uRaySunColor);
       float distFade = 1.0 - smoothstep(uAshfoxRayMaxReach * 0.72, uAshfoxRayMaxReach, hDist);
       float ddaW = (1.0 - hitConf) * distFade * 0.88;
       float totW = hitConf + ddaW;

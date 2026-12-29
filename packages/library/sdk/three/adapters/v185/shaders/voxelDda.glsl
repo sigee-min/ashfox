@@ -186,11 +186,12 @@ vec3 ashfoxShadeVoxelRayHit(
   vec3 albedo,
   vec3 emissive,
   vec3 hitNormal,
+  float skyVisibility,
   vec3 sunDir,
   vec3 sunColor
 ) {
   float skyW = clamp(hitNormal.y * 0.5 + 0.5, 0.0, 1.0);
-  vec3 amb = mix(uAshfoxRayGroundBounce, uAshfoxRaySkyBounce, skyW);
+  vec3 amb = mix(uAshfoxRayGroundBounce, uAshfoxRaySkyBounce, skyW) * skyVisibility;
   float sLen = length(sunDir);
   vec3 direct = sLen > 1e-4 ? sunColor * max(dot(hitNormal, sunDir / sLen), 0.0) : vec3(0.0);
   // Lambertian diffuse BRDF (albedo / PI) keeps hit radiance aligned with Three.js PBR units.

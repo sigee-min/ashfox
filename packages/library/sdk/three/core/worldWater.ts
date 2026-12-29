@@ -199,7 +199,8 @@ vec3 ashfoxWaterReflectionMiss(vec3 worldPos, vec3 reflDir, vec3 envResult) {
     hDist
   );
   if (st == 2) {
-    vec3 hitCol = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, uSunDir, uSunColor * max(uDaylight, 0.12));
+    // The water pass applies its reflection access to the resolved miss.
+    vec3 hitCol = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, 1.0, uSunDir, uSunColor * max(uDaylight, 0.12));
     float distFade = 1.0 - smoothstep(uAshfoxRayMaxReach * 0.72, uAshfoxRayMaxReach, hDist);
     return mix(envResult, hitCol, distFade);
   }
