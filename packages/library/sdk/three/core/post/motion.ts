@@ -392,8 +392,7 @@ export class PostMotionPass {
   private readonly fragMotion: string;
   private readonly vertId: string;
   private readonly fragId: string;
-  private readonly resolveMat: THREE.ShaderMaterial;
-  private readonly copyMat: THREE.ShaderMaterial;
+  readonly resolveMat: THREE.ShaderMaterial;
   private readonly dummyBoneTex: THREE.DataTexture;
   private readonly dummyInstTex: THREE.DataTexture;
   private readonly texelTmp = new THREE.Vector2(1, 1);
@@ -423,7 +422,6 @@ export class PostMotionPass {
   private nextObjectId = 1;
   private frameCounter = 0;
   private hasPrevFrame = false;
-  private pendingReset = true;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -461,29 +459,13 @@ export class PostMotionPass {
       blending: THREE.NoBlending,
       toneMapped: false,
     });
-    this.copyMat = new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      vertexShader: sections.quadVert!,
-      fragmentShader: sections.copyDepthNormalFrag!,
-      uniforms: { uSourceTex: { value: this.fallbackTex } },
-      depthTest: false,
-      depthWrite: false,
-      blending: THREE.NoBlending,
-      toneMapped: false,
-    });
   }
 
   needsReset(): boolean {
-    return this.pendingReset || !this.hasPrevFrame;
+    return !this.hasPrevFrame;
   }
 
   invalidate(): void {
-    this.pendingReset = true;
-    this.hasPrevFrame = false;
-  }
-
-  markFrameFailed(): void {
-    this.pendingReset = true;
     this.hasPrevFrame = false;
     this.frameMeshes.length = this.frameRecs.length = 0;
     this.frameDynMeshes.length = this.frameDynRecs.length = this.frameDynValid.length = 0;
@@ -664,10 +646,6 @@ export class PostMotionPass {
     return entry;
   }
 
-  get quadMaterials() {
-    return [this.resolveMat, this.copyMat];
-  }
-
   prepareVariants(mesh: THREE.Mesh, materials: THREE.Material[]) {
     const src = this.primaryMaterial(mesh);
     if (!src) return;
@@ -803,13 +781,13 @@ export class PostMotionPass {
     src: THREE.Material,
     rec: MotionRecord,
     poseValid: boolean,
-    effectiveReset: boolean,
+    resetMotion: boolean,
     windTime: number,
     waveTime: number,
   ): void {
     const isWater = isWorldWaterMesh(mesh);
     const wave = resolveWaveParams(src, isWater, waveTime, waveTime, false);
-    const validityAlpha = poseValid && !effectiveReset ? 1 : 0.5;
+    const validityAlpha = poseValid && !resetMotion ? 1 : 0.5;
     let b = this.idBindingPool[slot];
     if (!b) {
       b = {
@@ -966,7 +944,6 @@ export class PostMotionPass {
     this.frameCounter += 1;
     this.frameMeshes.length = this.frameRecs.length = 0;
     this.frameDynMeshes.length = this.frameDynRecs.length = this.frameDynValid.length = 0;
-    const effectiveReset = resetMotion || this.pendingReset || !this.hasPrevFrame;
 
     let drawn = 0;
     let bindIdx = 0;
@@ -977,7 +954,7 @@ export class PostMotionPass {
         this.frameMeshes.push(mesh);
         this.frameRecs.push(rec);
         if (!isDynamicMotionMesh(mesh)) return null;
-        const poseValid = this.evaluateRecord(mesh, rec, effectiveReset);
+        const poseValid = this.evaluateRecord(mesh, rec, resetMotion);
         this.frameDynMeshes.push(mesh);
         this.frameDynRecs.push(rec);
         this.frameDynValid.push(poseValid);
@@ -994,7 +971,7 @@ export class PostMotionPass {
           waveTime,
           prevWindTime,
           prevWaveTime,
-          effectiveReset,
+          resetMotion,
         );
         bindIdx += 1;
         return proxy.motionMat;
@@ -1098,7 +1075,6 @@ export class PostMotionPass {
     waveTime: number,
     resetMotion: boolean,
   ): void {
-    const effectiveReset = resetMotion || this.pendingReset || !this.hasPrevFrame;
     const prevClearAlpha = this.renderer.getClearAlpha();
     this.renderer.getClearColor(this.clearColorTmp);
     this.dynValidMap.clear();
@@ -1118,7 +1094,7 @@ export class PostMotionPass {
           const rec = this.getOrCreateRecord(obj);
           const poseValid = this.dynValidMap.has(obj)
             ? this.dynValidMap.get(obj)!
-            : this.evaluateRecord(obj, rec, effectiveReset);
+            : this.evaluateRecord(obj, rec, resetMotion);
           const proxyMat = this.getOrCreateProxy(obj, src).idMat;
           const acquired = this.acquireIdProxy(obj, proxyMat, rigidIdx, instIdx, skinIdx);
           rigidIdx = acquired.rigidIdx;
@@ -1131,7 +1107,7 @@ export class PostMotionPass {
             src,
             rec,
             poseValid,
-            effectiveReset,
+            resetMotion,
             windTime,
             waveTime,
           );
@@ -1181,7 +1157,7 @@ export class PostMotionPass {
     u.uPrevDepthNormalTex!.value = prevDepthNormal.texture;
     u.uPrevObjectIdTex!.value = prevObjectId.texture;
     this.texelTmp.set(1 / Math.max(1, target.width), 1 / Math.max(1, target.height));
-    u.uResetMotion!.value = resetMotion || this.pendingReset || !this.hasPrevFrame ? 1 : 0;
+    u.uResetMotion!.value = resetMotion ? 1 : 0;
     this.quadMesh.material = this.resolveMat;
     this.renderer.setRenderTarget(target);
     this.renderer.render(this.quadScene, this.quadCam);
@@ -1189,10 +1165,8 @@ export class PostMotionPass {
 
   /** Commits current poses and depth/normal snapshot strictly after a successful frame. */
   commitFrame(gbuffer: THREE.WebGLRenderTarget, prevDepthNormal: THREE.WebGLRenderTarget): void {
-    this.copyMat.uniforms.uSourceTex!.value = gbuffer.textures[0]!;
-    this.quadMesh.material = this.copyMat;
-    this.renderer.setRenderTarget(prevDepthNormal);
-    this.renderer.render(this.quadScene, this.quadCam);
+    this.renderer.initRenderTarget(prevDepthNormal);
+    this.renderer.copyTextureToTexture(gbuffer.textures[0]!, prevDepthNormal.texture);
 
     for (let i = 0; i < this.frameMeshes.length; i += 1) {
       const mesh = this.frameMeshes[i]!;
@@ -1216,7 +1190,6 @@ export class PostMotionPass {
     }
     this.frameMeshes.length = this.frameRecs.length = 0;
     this.frameDynMeshes.length = this.frameDynRecs.length = this.frameDynValid.length = 0;
-    this.pendingReset = false;
     this.hasPrevFrame = true;
   }
 

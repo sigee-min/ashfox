@@ -158,8 +158,12 @@ fn ashfox_needs_cloud(origin: vec2<i32>, size: vec2<i32>) -> bool {
     let hi = min(origin + 3, size);
     for (var y = lo.y; y < hi.y; y += 1) {
         for (var x = lo.x; x < hi.x; x += 1) {
-            if textureLoad(depth_texture, vec2<i32>(x, y), 0) <= 0.0 {
-                return true;
+            @if(MULTISAMPLED) let samples = textureNumSamples(depth_texture);
+            @else let samples = 1u;
+            for (var sample = 0u; sample < samples; sample++) {
+                if textureLoad(depth_texture, vec2<i32>(x, y), i32(sample)) <= 0.0 {
+                    return true;
+                }
             }
         }
     }
@@ -171,7 +175,7 @@ fn ashfox_needs_cloud(origin: vec2<i32>, size: vec2<i32>) -> bool {
 fn cloud_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let origin = vec2<i32>(in.position.xy) * 2;
     let size = vec2<i32>(textureDimensions(depth_texture));
-    if settings.view_params.w <= 0.5 || settings.sky_extra.y <= 0.5 || !ashfox_needs_cloud(origin, size) {
+    if !ashfox_needs_cloud(origin, size) {
         return vec4<f32>(0.0);
     }
     let dir = normalize(ashfox_ray_dir_from_uv(vec2<f32>(origin + 1) / vec2<f32>(size)));

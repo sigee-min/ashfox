@@ -440,11 +440,3 @@ void main() {
 
   outVelocity = vec4(vel, reject ? 1.0 : reactive, currVel.a);
 }
-
-// @section copyDepthNormalFrag
-uniform highp sampler2D uSourceTex;
-in vec2 vUv;
-out vec4 outColor;
-void main() {
-  outColor = texelFetch(uSourceTex, ivec2(gl_FragCoord.xy), 0);
-}

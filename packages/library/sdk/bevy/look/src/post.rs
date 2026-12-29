@@ -2,13 +2,18 @@
 
 use crate::AERIAL_CLEAR_AIR_M;
 use crate::atmosphere::SKY_TABLE_TEXELS;
-use bevy::app::App;
+use crate::interiors::MeteredRoom;
+use bevy::anti_alias::taa::TemporalAntiAliasing;
+use bevy::app::{App, Last};
 use bevy::asset::{Assets, Handle};
+use bevy::camera::Camera;
 use bevy::camera::Exposure;
 use bevy::core_pipeline::FullscreenShader;
 use bevy::core_pipeline::core_3d::main_transparent_pass_3d;
+use bevy::core_pipeline::prepass::PreviousViewData;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy::core_pipeline::tonemapping::tonemapping;
+use bevy::ecs::change_detection::{DetectChanges, Ref};
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::error::BevyError;
@@ -17,6 +22,7 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Commands, Query, Res, ResMut};
 use bevy::image::Image;
+use bevy::math::URect;
 use bevy::math::Vec4;
 use bevy::pbr::{DistanceFog, FogMeta, GpuFog, ViewFogUniformOffset, main_transmissive_pass_3d};
 use bevy::post_process::bloom::{BloomPlugin, bloom as bloom_pass};
@@ -47,11 +53,12 @@ use bevy::render::render_resource::{
     StorageTextureAccess, TextureViewDimension, binding_types::texture_storage_2d_array,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
-use bevy::render::texture::{GpuImage, TextureCache};
+use bevy::render::texture::{FallbackImageZero, GpuImage, TextureCache};
 use bevy::render::view::ViewDepthStencilTexture;
 use bevy::render::view::{Msaa, ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::{Shader, ShaderDefVal};
+use bevy::transform::components::GlobalTransform;
 
 /// Combined canonical WGSL source (`agx.wgsl` + `atmosphere.wgsl` + 40 m aerial fog wrapper).
 pub const ASHFOX_AERIAL_AGX_WGSL: &str = concat!(
@@ -65,7 +72,7 @@ pub const ASHFOX_AERIAL_AGX_WGSL: &str = concat!(
 /// Per-camera uniform parameters for [`AshfoxAerialAgxPass`].
 #[derive(Component, ExtractComponent, Clone, Copy, Debug, PartialEq, ShaderType)]
 #[extract_app(RenderApp)]
-#[require(CameraMedium)]
+#[require(CameraMedium, CameraHistory, MeteredRoom)]
 pub struct AshfoxAerialAgxSettings {
     /// `xyz` = fog linear RGB, `w` = fog enabled (`1.0` or `0.0`).
     pub fog_color: Vec4,
@@ -304,16 +311,72 @@ struct AerialAgxView {
     offset: u32,
     waves: Option<(CachedRenderPipelineId, BindGroup, u32)>,
     id: CachedRenderPipelineId,
-    cloud_id: CachedRenderPipelineId,
     medium_id: CachedRenderPipelineId,
     shared: BindGroup,
-    clouds: TextureView,
+    clouds: Option<(CachedRenderPipelineId, TextureView)>,
 }
 
 #[derive(Resource, Clone)]
 struct AerialAgxShader(Handle<Shader>);
 
-pub(crate) fn install_post_plugin(_app: &mut App) {}
+#[derive(Component, Default)]
+struct CameraHistory {
+    viewport: Option<URect>,
+    underwater: bool,
+}
+
+type HistoryCamera = (
+    Ref<'static, crate::render::AshfoxLookCamera>,
+    &'static Camera,
+    &'static GlobalTransform,
+    &'static CameraMedium,
+    Ref<'static, MeteredRoom>,
+    &'static mut CameraHistory,
+    Option<&'static mut PreviousViewData>,
+    Option<&'static mut TemporalAntiAliasing>,
+);
+
+// Bevy snapshots view matrices in PreUpdate. A cut must use the final global
+// transform and projection, after parenting, viewport changes and water probes.
+fn reset_camera_history(mut cameras: Query<HistoryCamera>) {
+    for (look, camera, pose, medium, room, mut history, previous, taa) in &mut cameras {
+        let viewport = camera.physical_viewport_rect();
+        let underwater = medium.extinction.w != 0.;
+        if !look.is_changed()
+            && !room.is_changed()
+            && history.viewport == viewport
+            && history.underwater == underwater
+        {
+            continue;
+        }
+        *history = CameraHistory {
+            viewport,
+            underwater,
+        };
+        if let Some(mut taa) = taa {
+            taa.reset = true;
+        }
+        if let Some(mut previous) = previous {
+            let world_from_view = pose.to_matrix();
+            let view_from_world = world_from_view.inverse();
+            let clip_from_view = camera.clip_from_view();
+            let view_from_clip = clip_from_view.inverse();
+            let clip_from_world = clip_from_view * view_from_world;
+            *previous = PreviousViewData {
+                view_from_world,
+                clip_from_view,
+                view_from_clip,
+                clip_from_world,
+                unjittered_clip_from_world: clip_from_world,
+                world_from_clip: world_from_view * view_from_clip,
+            };
+        }
+    }
+}
+
+pub(crate) fn install_post_plugin(app: &mut App) {
+    app.add_systems(Last, reset_camera_history);
+}
 
 pub(crate) fn finish_post_plugin(app: &mut App) {
     let shader_handle = app
@@ -579,7 +642,37 @@ fn prepare_aerial_agx(
                 },
             )
         };
-        let cloud_id = specialize(TextureFormat::Rgba16Float, false, Pass::Cloud)?;
+        let sky = &settings.sky;
+        let clouds = if depth.is_some()
+            && settings.water_extinction.w == 0.
+            && sky.view_params.w > 0.5
+            && sky.sky_extra.y > 0.5
+            && sky.sky_haze.w > 0.
+            && (sky.sky_mean.w > 0. || sky.sky_zenith.w > 0.)
+        {
+            let id = specialize(TextureFormat::Rgba16Float, false, Pass::Cloud)?;
+            let size = view_target.main_texture().size();
+            let clouds = textures.get(
+                &render_device,
+                TextureDescriptor {
+                    label: Some("ashfox_clouds"),
+                    size: Extent3d {
+                        width: size.width.div_ceil(2),
+                        height: size.height.div_ceil(2),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: TextureDimension::D2,
+                    format: TextureFormat::Rgba16Float,
+                    usage: TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                },
+            );
+            Some((id, clouds.default_view))
+        } else {
+            None
+        };
         let format = view_target.main_texture_format();
         let id = specialize(format, false, Pass::Display)?;
         let medium_id = specialize(
@@ -620,32 +713,13 @@ fn prepare_aerial_agx(
                 view_binding.clone(),
             )),
         );
-        let size = view_target.main_texture().size();
-        let clouds = textures.get(
-            &render_device,
-            TextureDescriptor {
-                label: Some("ashfox_clouds"),
-                size: Extent3d {
-                    width: size.width.div_ceil(2),
-                    height: size.height.div_ceil(2),
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: TextureDimension::D2,
-                format: TextureFormat::Rgba16Float,
-                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            },
-        );
         commands.entity(entity).insert(AerialAgxView {
             offset: stage.0.push(settings),
             waves,
             id,
-            cloud_id,
             medium_id,
             shared,
-            clouds: clouds.default_view,
+            clouds,
         });
     }
     stage.0.write_buffer(&render_device, &queue);
@@ -757,6 +831,7 @@ fn finish_water_capture(
 }
 
 fn air_pass(
+    zero: Res<FallbackImageZero>,
     view: ViewQuery<AerialPassView>,
     aerial: Res<AerialAgxPipeline>,
     cache: Res<PipelineCache>,
@@ -766,20 +841,20 @@ fn air_pass(
     if settings.water_extinction.w != 0. || settings.sky.view_params.w <= 0. {
         return;
     }
-    let (Some(cloud), Some(air)) = (
-        cache.get_render_pipeline(prepared.cloud_id),
-        cache.get_render_pipeline(prepared.medium_id),
-    ) else {
+    let Some(air) = cache.get_render_pipeline(prepared.medium_id) else {
         return;
     };
     let offsets = [view_idx.offset];
-    if settings.sky.sky_extra.y > 0.5 {
+    let texture = if let Some((id, texture)) = &prepared.clouds {
+        let Some(cloud) = cache.get_render_pipeline(*id) else {
+            return;
+        };
         let mut pass = ctx
             .command_encoder()
             .begin_render_pass(&RenderPassDescriptor {
                 label: Some("ashfox_cloud_pass"),
                 color_attachments: &[Some(RenderPassColorAttachment {
-                    view: &prepared.clouds,
+                    view: texture,
                     depth_slice: None,
                     resolve_target: None,
                     ops: Operations::default(),
@@ -789,11 +864,14 @@ fn air_pass(
         pass.set_pipeline(cloud);
         pass.set_bind_group(0, &prepared.shared, &offsets);
         pass.draw(0..3, 0..1);
-    }
+        texture
+    } else {
+        &zero.texture_view
+    };
     let clouds = ctx.render_device().create_bind_group(
         "ashfox_air",
         &cache.get_bind_group_layout(&aerial.air),
-        &BindGroupEntries::sequential((&aerial.sampler, &prepared.clouds)),
+        &BindGroupEntries::sequential((&aerial.sampler, texture)),
     );
     let mut pass = ctx
         .command_encoder()

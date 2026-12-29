@@ -2,6 +2,7 @@
  * Three.js WebGL2 Look C post-processing graph orchestrator.
  */
 import * as THREE from 'three';
+import { sceneWaterMedium } from './worldUnderwater';
 import type { LookQualityTier } from '../../spec/look';
 import {
   DEFAULT_POST_PASS_FLAGS,
@@ -89,6 +90,7 @@ export class AshfoxPostGraph {
   private readonly pipe: PostPipeline;
   private tier: LookQualityTier;
   private historyResets = 0;
+  private underwater = false;
   private targetAllocations = 0;
   private lastScene?: THREE.Scene;
   private lastCamera?: THREE.Camera;
@@ -407,7 +409,7 @@ export class AshfoxPostGraph {
       if (this.pipe.historyHasData || this.pipe.taaHistoryHasData || this.pipe.exposureHasData)
         this.historyResets += 1;
     }
-    if (frameReset || !runScreenPasses || this.pipe.motionNeedsReset()) {
+    if (frameReset || !runScreenPasses) {
       this.pipe.historyHasData = this.pipe.taaHistoryHasData = false;
       this.pipe.invalidateTemporal();
     }
@@ -417,7 +419,7 @@ export class AshfoxPostGraph {
     if (frameReset || !useAutoExp) this.pipe.exposureHasData = false;
     const ssrReset = !this.pipe.historyHasData;
     const taaReset = !this.pipe.taaHistoryHasData;
-    const resetMotion = ssrReset && taaReset;
+    const resetMotion = this.pipe.motionNeedsReset();
     return { frameReset, ssrReset, taaReset, resetMotion };
   }
 
@@ -478,7 +480,9 @@ export class AshfoxPostGraph {
       (scene.userData as { __ashfoxPhase2Producers?: Phase2ProducerBundle })
         .__ashfoxPhase2Producers;
     const resized = this.pipe.targets.width !== width || this.pipe.targets.height !== height;
+    const underwater = Boolean(sceneWaterMedium(scene)?.uAshfoxUnderwater.value);
     const worldChanged =
+      this.underwater !== underwater ||
       this.lastProducers !== producers ||
       (this.lastCamera !== undefined && this.lastCamera !== camera) ||
       (this.lastScene !== undefined && this.lastScene !== scene) ||
@@ -535,6 +539,7 @@ export class AshfoxPostGraph {
         options,
       ),
     );
+    this.underwater = underwater;
     if (runScreenPasses) void this.prewarm(scene, camera, options).catch(() => undefined);
   }
 

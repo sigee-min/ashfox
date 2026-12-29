@@ -321,7 +321,7 @@ export class PostPipeline {
   }
 
   private get quadMaterials() {
-    return [...this.mats.all, ...this.motion.quadMaterials, ...this.screenLighting.quadMaterials];
+    return [...this.mats.all, this.motion.resolveMat, ...this.screenLighting.quadMaterials];
   }
 
   /** Submit both target variants before polling either. No pass runs, no
@@ -378,8 +378,7 @@ export class PostPipeline {
   }
 
   onRenderFailed(): void {
-    this.motion.markFrameFailed();
-    this.screenLighting.resetHistory();
+    this.invalidateTemporal();
     this.historyHasData = this.taaHistoryHasData = this.exposureHasData = false;
   }
 
@@ -497,18 +496,18 @@ export class PostPipeline {
     gu.uSteps!.value = spec.gtaoSteps;
     gu.uRadiusM!.value = spec.gtaoRadiusM;
     gu.uPower!.value = spec.gtaoPower;
-    this.drawQuad(this.mats.gtao, this.targets.gtaoA!);
+    this.drawQuad(this.mats.gtao, this.targets.gtao!);
     const bu = uniformsOf(this.mats.gtaoBlur);
     bu.uDepthNormalTex!.value = dnTex!;
     bu.uMaterialTex!.value = matTex!;
     bu.uEmissiveTex!.value = emTex!;
     bu.uRadiusM!.value = spec.gtaoRadiusM;
-    bu.uGtaoTex!.value = this.targets.gtaoA!.texture;
+    bu.uGtaoTex!.value = this.targets.gtao!.texture;
     bu.uAxis!.value = this.axisX;
-    this.drawQuad(this.mats.gtaoBlur, this.targets.gtaoB!);
-    bu.uGtaoTex!.value = this.targets.gtaoB!.texture;
+    this.drawQuad(this.mats.gtaoBlur, this.targets.lightingScratch);
+    bu.uGtaoTex!.value = this.targets.lightingScratch.texture;
     bu.uAxis!.value = this.axisY;
-    this.drawQuad(this.mats.gtaoBlur, this.targets.gtaoA!);
+    this.drawQuad(this.mats.gtaoBlur, this.targets.gtao!);
     return 3;
   }
 
@@ -798,7 +797,7 @@ export class PostPipeline {
         : { tex: this.fallbackTex, passes: 0 };
     cu.uMaterialTex!.value = matTex!;
     cu.uEmissiveTex!.value = emTex!;
-    cu.uGtaoTex!.value = this.targets.gtaoA!.texture;
+    cu.uGtaoTex!.value = this.targets.gtao!.texture;
     cu.uSsrTex!.value = writeHist.texture;
     cu.uBloomTex!.value = bloom.tex;
     cu.uHistoryTex!.value = readHist.texture;
@@ -838,6 +837,7 @@ export class PostPipeline {
     producers?: Phase2ProducerBundle,
   ): { readonly tex: THREE.Texture; readonly passes: number } {
     if (!useGtao || transparent || (debugView !== 'final' && debugView !== 'taa')) {
+      this.screenLighting.resetHistory();
       return { tex: sceneColorTex, passes: 0 };
     }
     const passes = this.screenLighting.render(
@@ -845,10 +845,10 @@ export class PostPipeline {
       this.targets.gbuffer!,
       this.targets.prevDepthNormal!,
       this.targets.resolvedVelocity!.texture,
-      this.targets.gtaoA!.texture,
+      this.targets.gtao!.texture,
       this.targets.screenLightA!,
       this.targets.screenLightB!,
-      this.targets.screenLightScratch!,
+      this.targets.lightingScratch,
       this.targets.sceneLit!,
       camera,
       proj,

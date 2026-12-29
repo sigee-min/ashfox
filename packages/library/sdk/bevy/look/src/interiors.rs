@@ -62,7 +62,7 @@ use bevy::{
     asset::{Assets, Handle, RenderAssetUsages},
     camera::Exposure,
     ecs::{
-        change_detection::{DetectChanges, Ref},
+        change_detection::{DetectChanges, DetectChangesMut, Ref},
         component::Component,
         entity::Entity,
         system::{Commands, Query, ResMut, SystemParam},
@@ -704,17 +704,23 @@ impl Field {
         images.insert(handle.id(), image).expect("live room image");
     }
 
-    fn meter(&self, eye: Vec3) -> Option<f32> {
+    fn meter(&self, eye: Vec3) -> Option<(MeteredRoom, f32)> {
         let first = self.rows.first()?.w as usize;
         for i in (0..first).step_by(2) {
             let mut row = self.rows[i].w as usize;
+            let mut index = 0;
             while row < self.rows[i + 1].w as usize {
                 let min = self.rows[row];
                 if eye.cmpge(min.truncate()).all() && eye.cmplt(self.rows[row + 1].truncate()).all()
                 {
-                    return Some(self.rows[row + 3].w);
+                    let room = match self.placements.get(i / 2) {
+                        Some(&(entity, _, _)) => MeteredRoom::Placed(entity, index),
+                        None => MeteredRoom::Standalone(i / 2 - self.placements.len()),
+                    };
+                    return Some((room, self.rows[row + 3].w));
                 }
                 row = min.w as usize;
+                index += 1;
             }
         }
         None
@@ -725,11 +731,21 @@ impl Field {
 #[derive(Component)]
 pub struct ShelteredEye(pub f32);
 
+#[derive(Component, Default, PartialEq)]
+pub(crate) enum MeteredRoom {
+    #[default]
+    Outside,
+    Sheltered,
+    Placed(Entity, usize),
+    Standalone(usize),
+}
+
 type RoomCamera = (
     Ref<'static, AshfoxLookCamera>,
     &'static GlobalTransform,
     &'static mut Exposure,
     Option<&'static ShelteredEye>,
+    Option<&'static mut MeteredRoom>,
 );
 
 /// Weight of the distant radiance over the resident view. Kept separate
@@ -919,26 +935,32 @@ impl RoomBindings<'_, '_> {
                 field.upload(&mut self.images);
             }
         }
-        for (cam, at, mut ev, sheltered) in &mut self.cameras {
-            let meter = self
+        for (cam, at, mut ev, sheltered, metered) in &mut self.cameras {
+            let room = self
                 .fields
                 .0
                 .get(&cam.key)
-                .and_then(|f| f.meter(at.translation()))
-                .or_else(|| {
-                    sheltered.map(|_| {
-                        self.points
-                            .iter()
-                            .filter(|(source, _, _)| source.key == cam.key)
-                            .map(|(_, light, pos)| {
-                                let d2 = pos.translation().distance_squared(at.translation());
-                                let cosine =
-                                    (1. - (d2 / light.range.powi(2)).powi(2)).max(0.).powi(2);
-                                light.intensity * cosine / (4. * PI * d2.max(0.01))
-                            })
-                            .sum()
+                .and_then(|f| f.meter(at.translation()));
+            let (identity, meter) = if let Some((id, lux)) = room {
+                (id, Some(lux))
+            } else if sheltered.is_some() {
+                let lux = self
+                    .points
+                    .iter()
+                    .filter(|(source, _, _)| source.key == cam.key)
+                    .map(|(_, light, pos)| {
+                        let d2 = pos.translation().distance_squared(at.translation());
+                        let cosine = (1. - (d2 / light.range.powi(2)).powi(2)).max(0.).powi(2);
+                        light.intensity * cosine / (4. * PI * d2.max(0.01))
                     })
-                });
+                    .sum();
+                (MeteredRoom::Sheltered, Some(lux))
+            } else {
+                (MeteredRoom::Outside, None)
+            };
+            if let Some(mut metered) = metered {
+                metered.set_if_neq(identity);
+            }
             let Some(plan) = registry.get(&cam.key) else {
                 continue;
             };
