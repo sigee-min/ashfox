@@ -1,6 +1,11 @@
-use crate::{Brick, CELLS, Cuboid, Error, Mask, Palette, State, WORDS};
+use crate::{
+    Brick, CELLS, Cell, Cuboid, Error, Mask, PageResource, PageStage, Palette, State, WORDS,
+};
 use alloc::vec::Vec;
 
+/// Every record (including edge cuts) addresses four corner texels.
+/// The portable terrain light table is 64 texels wide by 2048 rows.
+pub const PAGE_RECORDS: usize = 64 * 2048 / 4;
 pub type Quad = [u32; 2];
 const STRIDE: [usize; 3] = [1, 256, 16];
 
@@ -130,8 +135,9 @@ impl<'a> Surface<'a> {
 /// One worker owns one staging buffer. The caller's page is untouched on any refusal.
 pub struct Mesher {
     staged: Vec<Quad>,
-    pub(super) dense: usize,
-    ordinary: usize,
+    remaining: usize,
+    limit: usize,
+    pub(super) target: Option<(usize, Cell, PageStage)>,
     pub(super) fractions: Vec<f32>,
     keys: [u16; CELLS],
     rows: [u64; 64],
@@ -145,8 +151,9 @@ impl Mesher {
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             staged,
-            dense: 0,
-            ordinary: capacity,
+            remaining: 0,
+            limit: capacity,
+            target: None,
             fractions: Vec::with_capacity(63),
             keys: [0; CELLS],
             rows: [0; 64],
@@ -218,26 +225,43 @@ impl Mesher {
         self.staged.capacity()
     }
 
-    pub(super) fn release(&mut self, out: &mut Vec<Quad>) {
-        if out.capacity() > self.ordinary {
-            *out = Vec::new();
-            self.dense += 1;
+    pub(super) fn pooled(records: usize) -> Result<Self, Error> {
+        let mut worker = Self::new(CELLS)?;
+        worker.limit = PAGE_RECORDS;
+        worker.remaining = records;
+        Ok(worker)
+    }
+
+    fn refused(&self, resource: PageResource, required: usize, available: usize) -> Error {
+        let Some((tile, brick, stage)) = self.target else {
+            return Error::Capacity;
+        };
+        Error::BrickCapacity {
+            tile,
+            brick,
+            stage,
+            resource,
+            required,
+            available,
         }
     }
 
-    // Only a buffer crossing the ordinary tier consumes a second slot.
-    // Exact growth also prevents clone_from from doubling a sparse allocation.
+    pub(super) fn release(&mut self, out: &mut Vec<Quad>) {
+        self.remaining += out.capacity();
+        *out = Vec::new();
+    }
+
     pub(super) fn reserve(&mut self, out: &mut Vec<Quad>, count: usize) -> Result<(), Error> {
-        if count <= self.ordinary {
-            self.release(out);
+        let available = self.remaining + out.capacity();
+        if count > available {
+            return Err(self.refused(PageResource::ResidentRecords, count, available));
         }
-        let grow = count > self.ordinary && out.capacity() <= self.ordinary;
-        if grow && self.dense == 0 {
-            return Err(Error::Capacity);
+        if out.capacity() != count {
+            self.release(out);
+            out.try_reserve_exact(count).map_err(|_| Error::Capacity)?;
+            self.remaining -= out.capacity();
         }
         out.clear();
-        out.try_reserve_exact(count).map_err(|_| Error::Capacity)?;
-        self.dense -= usize::from(grow);
         Ok(())
     }
 
@@ -351,12 +375,13 @@ impl Mesher {
     }
 
     fn emit(&mut self, q: Quad) -> Result<(), Error> {
-        if self.staged.len() == self.staged.capacity() {
-            if self.dense == 0 || self.staged.len() != self.ordinary {
-                return Err(Error::Capacity);
-            }
+        let n = self.staged.len();
+        if n == self.limit {
+            return Err(self.refused(PageResource::Records, n + 1, self.limit));
+        }
+        if n == self.staged.capacity() {
             self.staged
-                .try_reserve_exact(self.ordinary)
+                .try_reserve_exact(n.max(1).min(self.limit - n))
                 .map_err(|_| Error::Capacity)?;
         }
         self.staged.push(q);

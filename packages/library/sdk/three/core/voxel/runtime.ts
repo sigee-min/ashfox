@@ -6,6 +6,8 @@ import type { DeltaCell } from '../../../spec/gameplay/delta';
 import {
   voxelRange,
   voxelResult,
+  voxelPageResult,
+  VoxelPageError,
   voxelInput,
   type VoxelRecordAbi,
 } from '../../../spec/voxelRecords';
@@ -64,7 +66,6 @@ interface VoxelAbi extends VoxelRecordAbi {
     h: number,
     d: number,
   ): number;
-  refused(): number;
   open(
     split: number,
     generation: number,
@@ -416,32 +417,31 @@ export class VoxelRuntime {
     if (this.sink) this.project(abi, true);
   }
   private anchors = 0;
-  private behind = false;
+  private behind: false | 'retry' | 'blocked' = false;
   supportChanged(changed: ReadonlyMap<bigint, boolean>) {
     for (const [id, present] of changed) this.abi.attachment(id, present);
     this.source?.attachments(changed);
     this.sink?.supportChanged(changed);
   }
   retryProjection() {
-    if (this.behind && this.instance && !this.busy) this.draw(this.instance);
+    if (this.behind === 'retry' && this.instance && !this.busy) this.draw(this.instance);
   }
   private draw(api: VoxelAbi) {
     if (!this.sink) return;
     try {
       this.project(api);
-    } catch {
-      this.behind = true;
+    } catch (error) {
+      // A full subscription can free pending slots. Retrying the same rejected
+      // generation every frame cannot change its geometry or storage limit.
+      this.behind =
+        error instanceof VoxelPageError && (error.intrinsic || this.behind) ? 'blocked' : 'retry';
       this.sink.cancel();
     }
   }
   private project(abi: VoxelAbi, initial = false) {
     const sink = this.sink!;
-    const count = abi.project(Number(initial || this.behind));
-    if (count === -11) {
-      const at = new Float64Array(abi.memory.buffer, abi.refused(), 3);
-      throw new Error('Voxel capacity exceeded at brick [' + at.join(',') + ']');
-    }
-    voxelResult(count);
+    const count = abi.project(Number(initial || !!this.behind));
+    voxelPageResult(abi, count);
     for (let i = 0; i < count; i++) {
       const ptr = voxelResult(abi.page(i));
       const v = new Int32Array(abi.memory.buffer, ptr, 16);

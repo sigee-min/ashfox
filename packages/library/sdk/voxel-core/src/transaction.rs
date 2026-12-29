@@ -225,9 +225,8 @@ pub struct Budget {
     /// Includes both covers during a handoff. Transaction scratch is separate.
     pub resident: usize,
     pub pages: usize,
-    pub quads: usize,
-    /// Additional double-sized draw slots, shared by live and pending pages.
-    pub dense: usize,
+    /// Shared by live and pending meshes. Only actual records are charged.
+    pub records: usize,
     pub edits: usize,
     pub steps: usize,
 }

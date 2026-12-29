@@ -92,6 +92,26 @@ fn main() -> Result<(), Error> {
         }
     }
     assert_eq!(empty.cells()[0], 0);
+    // Two opposite octants per cell, plus two isolated pairs of different materials.
+    let end = bytes.len();
+    bytes[end - 33..end - 30].fill(1);
+    bytes[end - 16] = 1;
+    let mut detail = Brick::empty(Arc::new(Palette::decode(&bytes)?));
+    for i in [3840, 3844] {
+        detail.set(i, 1)?;
+        detail.set(i + 1, 2)?;
+    }
+    for i in 0..(PAGE_RECORDS - 20) / 12 - 1 {
+        detail.set(i, 6)?;
+    }
+    for n in [PAGE_RECORDS - 12, PAGE_RECORDS, PAGE_RECORDS + 12] {
+        assert_eq!(mesh.mesh(&detail, [None; 6], &mut out)?, n);
+        assert_eq!(
+            check_pages(vec![([0; 3], detail.clone())]).is_ok(),
+            n <= PAGE_RECORDS
+        );
+        detail.set((n - 20) / 12, 6)?;
+    }
     let light = Light {
         emission: 4,
         loss: 255,
@@ -112,8 +132,7 @@ fn main() -> Result<(), Error> {
     let budget = Budget {
         resident: 2,
         pages: 1,
-        quads: out.len(),
-        dense: 0,
+        records: out.len(),
         edits: 2,
         steps: CELLS,
     };
@@ -207,26 +226,38 @@ fn main() -> Result<(), Error> {
         sequence: 1,
     };
     let budget2 = Budget { pages: 2, ..budget };
-    for (quads, dense) in [(8192, 0), (4096, 4)] {
-        let tier = Budget {
-            quads,
-            dense,
-            ..budget2
-        };
-        let w = World::open(expected, &blocks[..1], &pair, tier)?;
-        let mut view = Projection::subscribe(&w, &[], tier)?;
+    let w = World::open(expected, &blocks[..1], &pair, budget2)?;
+    let edit = Edit {
+        cell: Cell(raised.id, [3, 0, 7]),
+        before: 0,
+        after: 1,
+    };
+    let result = w.commit(cmd, &[edit], &[], &[], &mut || false)?;
+    let count = |view: &Projection| {
+        (0..2)
+            .map(|i| view.geometry(i).unwrap().1.len())
+            .sum::<usize>()
+    };
+    let live = count(&Projection::subscribe(&w, &[], budget2)?);
+    let complete = Projection::subscribe(&result.snapshot, &[], budget2)?;
+    let needed = live + count(&complete);
+    assert_eq!(complete.geometry(0).unwrap().1.len(), 8194);
+    for records in [live, needed - 1, needed, needed + 1] {
+        let mut view = Projection::subscribe(&w, &[], Budget { records, ..budget2 })?;
         let before = view.geometry(0).unwrap().1.to_vec();
-        let edit = Edit {
-            cell: Cell(raised.id, [3, 0, 7]),
-            before: 0,
-            after: 1,
-        };
-        let result = w.commit(cmd, &[edit], &[], &[], &mut || false)?;
-        assert!(matches!(
-            view.consume(&result.snapshot, &result.diff),
-            Err(Error::BrickCapacity([0, -1, 0]))
-        ));
-        assert_eq!(view.geometry(0).unwrap().1, before);
+        if records < needed {
+            assert!(matches!(
+                view.consume(&result.snapshot, &result.diff),
+                Err(Error::BrickCapacity {
+                    resource: PageResource::ResidentRecords,
+                    ..
+                })
+            ));
+            assert_eq!(view.geometry(0).unwrap().1, before);
+        } else {
+            view.consume(&result.snapshot, &result.diff)?.publish();
+            assert_eq!(view.geometry(0).unwrap().1, complete.geometry(0).unwrap().1);
+        }
         assert_eq!(result.snapshot.cell(edit.cell)?, 1);
         assert_eq!(w.revision(), expected);
         assert_eq!(w.cell(edit.cell)?, 0);

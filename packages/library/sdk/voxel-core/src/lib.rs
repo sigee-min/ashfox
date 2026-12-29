@@ -49,7 +49,7 @@ pub use ground::diffuse_sky;
 pub use lattice::ground_vertices;
 
 #[cfg(feature = "projection")]
-pub use mesh::{Mesher, Quad, quad_owner};
+pub use mesh::{Mesher, PAGE_RECORDS, Quad, quad_owner};
 pub use navigation::*;
 pub use projection::Cell;
 pub use query::*;
@@ -76,7 +76,28 @@ pub enum Error {
     Unavailable,
     Obstructed,
     Cancelled,
-    BrickCapacity([i32; 3]),
+    BrickCapacity {
+        tile: usize,
+        brick: Cell,
+        stage: PageStage,
+        resource: PageResource,
+        required: usize,
+        available: usize,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageStage {
+    Reserve,
+    Mesh,
+    Finish,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageResource {
+    Records,
+    ResidentRecords,
+    TransactionPages,
 }
 
 #[derive(Clone)]

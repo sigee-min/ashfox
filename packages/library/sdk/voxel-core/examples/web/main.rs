@@ -8,12 +8,12 @@ mod contact;
 mod pose;
 mod query;
 mod records;
-const ORDINARY: usize = 4096;
 
 #[derive(Default)]
 struct Runtime {
     spatial: contact::Lane,
     input: Vec<u8>,
+    section: Vec<([i32; 3], Brick)>,
     summary: Vec<u32>,
     palettes: Vec<&'static Arc<Palette>>,
     blocks: Vec<Block<'static>>,
@@ -64,8 +64,24 @@ fn run(f: impl FnOnce(&mut Runtime) -> Result<usize, Error>) -> i32 {
         Err(Error::Unavailable) => -8,
         Err(Error::Obstructed) => -9,
         Err(Error::Cancelled) => -10,
-        Err(Error::BrickCapacity(at)) => {
+        Err(Error::BrickCapacity {
+            tile,
+            brick: Cell(id, at),
+            stage,
+            resource,
+            required,
+            available,
+        }) => {
             s.output[..3].copy_from_slice(&at.map(f64::from));
+            s.output[3..10].copy_from_slice(&[
+                tile as f64,
+                stage as u8 as f64,
+                required as f64,
+                available as f64,
+                resource as u8 as f64,
+                id as u32 as f64,
+                (id >> 32) as f64,
+            ]);
             -11
         }
     })
@@ -426,8 +442,7 @@ pub extern "C" fn open(
         let budget = Budget {
             resident,
             pages,
-            quads: ORDINARY,
-            dense: 0,
+            records: 0,
             edits,
             steps,
         };
@@ -510,34 +525,20 @@ pub extern "C" fn project(full: bool) -> i32 {
             let scratch = pages.min(resident) as u64;
             let grids = resident as u64 * (CELLS as u64 * 3 + 1024 + CELLS as u64 / 8)
                 + scratch * (CELLS as u64 * 10 + 1024);
-            let slot = (ORDINARY * size_of::<Quad>()) as u64;
-            let bytes = (extra as u64 + scratch + 1)
-                .saturating_mul(slot)
-                .saturating_add(grids)
+            let scratch_bytes = PAGE_RECORDS
+                * (size_of::<Quad>() + if terrain { 4 * size_of::<[u8; 4]>() } else { 0 });
+            let bytes = grids
+                .saturating_add(scratch_bytes as u64)
                 .saturating_add(extra as u64 * (CELLS as u64 * 6))
                 .saturating_add(steps as u64 * size_of::<(Cell, u16)>() as u64);
             let available = (Limits::default().bytes as u64)
                 .saturating_sub(held as u64)
                 .saturating_sub(core::arch::wasm32::memory_size(0) as u64 * 65536);
-            let mut slots = available.saturating_sub(bytes) / slot;
-            for tile in s.tiles.iter().filter(|t| t.demand == Demand::Draw) {
-                slots = slots.checked_sub(1).ok_or(Error::BrickCapacity(tile.key))?;
-            }
-            if bytes > available {
-                return Err(Error::Capacity);
-            }
-            // Dense draws share a larger mesher and, on terrain, one upload
-            // of four RGBA vertices per quad. Neither grows until needed.
-            let terrain_bytes = if terrain {
-                2 * ORDINARY * 4 * size_of::<[u8; 4]>()
-            } else {
-                0
-            };
             let budget = Budget {
                 resident,
                 pages,
-                quads: ORDINARY,
-                dense: slots.saturating_sub(1 + terrain_bytes as u64 / slot) as usize,
+                records: available.checked_sub(bytes).ok_or(Error::Capacity)? as usize
+                    / size_of::<Quad>(),
                 edits,
                 steps,
             };

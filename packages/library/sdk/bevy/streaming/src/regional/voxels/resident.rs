@@ -396,8 +396,7 @@ impl Input {
 pub(crate) const BUDGET: Budget = Budget {
     resident: Limits::DEFAULT.bytes / size_of::<[u16; CELLS]>(),
     pages: 32,
-    quads: 8192,
-    dense: 0,
+    records: 0,
     edits: 65536,
     steps: 1 << 20,
 };
@@ -510,10 +509,14 @@ impl Resident {
     ) -> Result<T, Error> {
         self.with(|r| {
             let pin = r.state.root.load();
-            let scratch = BUDGET.pages
-                * (10 * CELLS + 2 * CELLS / 8 + BUDGET.quads * size_of::<super::core::Quad>());
+            let scratch = BUDGET.pages * (10 * CELLS + 2 * CELLS / 8)
+                + super::core::PAGE_RECORDS * size_of::<super::core::Quad>();
             let available = Limits::DEFAULT.bytes.saturating_sub(scratch);
-            let view = super::core::Projection::subscribe(&pin, &r.input.decks, BUDGET)?;
+            let budget = Budget {
+                records: available / size_of::<super::core::Quad>(),
+                ..BUDGET
+            };
+            let view = super::core::Projection::subscribe(&pin, &r.input.decks, budget)?;
             if view.page_bytes() > available {
                 return Err(Error::Capacity);
             }
@@ -630,7 +633,7 @@ impl Layout<'_> {
             {
                 scope.spawn(async {
                     let mut shell = vec![[0; 2]; 6 * CELLS];
-                    let mut terrain = vec![[0; 4]; 4 * BUDGET.quads];
+                    let mut terrain = vec![[0; 4]; 4 * world.quad_capacity()];
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(indices) = self
