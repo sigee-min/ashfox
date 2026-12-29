@@ -1,8 +1,9 @@
 ashfox 1
 module bounds {
   import "std/model/rig/biped" as biped;
+  import "std/model/motion/humanoid/infected/calls" as calls;
 
-  pose charge_ready : biped.BipedRig {
+  export pose charge_ready : biped.BipedRig {
     pelvis.position = (0, 0, 0);
     pelvis.rotation = (0, 0, 0);
     spine.rotation = (-6.8deg, 0, 1.2deg);
@@ -27,18 +28,6 @@ module bounds {
     fps = 30;
     loop = hold_on_last_frame;
     rest_relative = true;
-    pose ready {
-      pelvis.position = (0, 0, 0);
-      pelvis.rotation = (0, 0, 0);
-      spine.rotation = (-6.8deg, 0, 1.2deg);
-      chest.rotation = (-10.2deg, 0, 1.8deg);
-      neck.rotation = (5.44deg, 0, 0);
-      head.rotation = (9deg, 0, 8deg);
-      left_arm.rotation = (43deg, 0, -23deg);
-      left_forearm.rotation = (37deg, 0, 0);
-      right_arm.rotation = (58deg, 0, 22deg);
-      right_forearm.rotation = (25deg, 0, 0);
-    }
     pose look {
       pelvis.position = (0.4u, -1u, 1u);
       pelvis.rotation = (0, 12deg, 0);
@@ -77,7 +66,7 @@ module bounds {
     }
     layer body : override {
       mask = [pelvis, spine, chest, neck, head, left_arm, left_forearm, right_arm, right_forearm];
-      at 0s pose ready linear;
+      at 0s pose calls.ready linear;
       at 0.133333s pose look linear;
       at 0.3s pose sink linear;
       at 0.433333s pose coil linear;

@@ -1,6 +1,7 @@
 ashfox 1
 module manual {
   import "std/model/rig/biped" as biped;
+  import "std/model/motion/humanoid/shooter/magazine" as magazine;
   import "std/model/motion/humanoid/shooter/stance" as stance;
 
   export motion insert_shell : biped.BipedRig {
@@ -149,28 +150,6 @@ module manual {
     fps = 30;
     loop = once;
     rest_relative = true;
-    pose f5 {
-      spine.rotation = (-2.7deg, 1.8deg, 0);
-      chest.rotation = (-3.2944deg, 2.203deg, -0.1037deg);
-      head.rotation = (6.0145deg, -3.9781deg, 0.4188deg);
-      right_arm.rotation = (65.2596deg, -9.8934deg, -10.8651deg);
-      right_forearm.rotation = (-4.9788deg, -54.1345deg, -98.557deg);
-      right_hand.rotation = (-65.5877deg, -65.0021deg, 47.5541deg);
-      left_arm.rotation = (59.8899deg, 15.3385deg, 36.2915deg);
-      left_forearm.rotation = (23.0238deg, 9.8847deg, 23.2438deg);
-      left_hand.rotation = (-22.7669deg, -45.618deg, -53.5209deg);
-    }
-    pose f9 {
-      spine.rotation = (-2.7deg, 1.8deg, 0);
-      chest.rotation = (-3.2944deg, 2.203deg, -0.1037deg);
-      head.rotation = (6.0145deg, -3.9781deg, 0.4188deg);
-      right_arm.rotation = (65.2596deg, -9.8934deg, -10.8651deg);
-      right_forearm.rotation = (-4.9788deg, -54.1345deg, -98.557deg);
-      right_hand.rotation = (-65.5877deg, -65.0021deg, 47.5541deg);
-      left_arm.rotation = (64.1555deg, 21.7401deg, 43.6961deg);
-      left_forearm.rotation = (23.99deg, 12.4358deg, 26.9259deg);
-      left_hand.rotation = (-44.679deg, -42.5944deg, -71.2284deg);
-    }
     pose f11 {
       spine.rotation = (-2.7deg, 1.8deg, 0);
       chest.rotation = (-3.2944deg, 2.203deg, -0.1037deg);
@@ -196,14 +175,14 @@ module manual {
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
       at 0s pose stance.shouldered linear;
-      at 0.166667s pose f5 linear;
-      at 0.3s pose f9 linear;
+      at 0.166667s pose magazine.bolt_reach linear;
+      at 0.3s pose magazine.bolt_grip linear;
       at 0.366667s pose f11 linear;
       at 0.433333s pose f13 linear;
       at 0.533333s pose f13 linear;
       at 0.6s pose f11 linear;
-      at 0.666667s pose f9 linear;
-      at 0.8s pose f5 linear;
+      at 0.666667s pose magazine.bolt_grip linear;
+      at 0.8s pose magazine.bolt_reach linear;
       at 1s pose stance.shouldered linear;
     }
     cue 0s..0.166667s event "support" as grip_window;

@@ -2,7 +2,7 @@ ashfox 1
 module shield {
   import "std/model/rig/biped" as biped;
 
-  pose guard : biped.BipedRig {
+  export pose guard : biped.BipedRig {
     spine.rotation = (-3.6deg, -8.8deg, 0);
     chest.rotation = (-5.4deg, -13.2deg, 0);
     head.rotation = (9deg, 22deg, 0);
@@ -14,23 +14,24 @@ module shield {
     left_hand.rotation = (-17.39deg, -33.16deg, -69.78deg);
   }
 
+  export pose ready : biped.BipedRig {
+    spine.rotation = (-1.6deg, -3.2deg, 0);
+    chest.rotation = (-2.4deg, -4.8deg, 0);
+    head.rotation = (4deg, 8deg, 0);
+    right_arm.rotation = (-6.36deg, -1.96deg, 34.31deg);
+    right_forearm.rotation = (68.17deg, -41.16deg, -30.6deg);
+    weapon.rotation = (-32.49deg, -18.47deg, 29.07deg);
+    left_arm.rotation = (7.33deg, -1.75deg, -26.86deg);
+    left_forearm.rotation = (52.63deg, 39.4deg, 49.44deg);
+    left_hand.rotation = (-2.17deg, -16.47deg, -37.45deg);
+  }
+
   export motion shield_idle : biped.BipedRig {
     purpose = rest;
     duration = 2s;
     fps = 30;
     loop = loop;
     rest_relative = true;
-    pose ready {
-      spine.rotation = (-1.6deg, -3.2deg, 0);
-      chest.rotation = (-2.4deg, -4.8deg, 0);
-      head.rotation = (4deg, 8deg, 0);
-      right_arm.rotation = (-6.36deg, -1.96deg, 34.31deg);
-      right_forearm.rotation = (68.17deg, -41.16deg, -30.6deg);
-      weapon.rotation = (-32.49deg, -18.47deg, 29.07deg);
-      left_arm.rotation = (7.33deg, -1.75deg, -26.86deg);
-      left_forearm.rotation = (52.63deg, 39.4deg, 49.44deg);
-      left_hand.rotation = (-2.17deg, -16.47deg, -37.45deg);
-    }
     pose breathe {
       spine.rotation = (-0.8deg, -4.4deg, 0);
       chest.rotation = (-1.2deg, -6.6deg, 0);
