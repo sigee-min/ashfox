@@ -187,25 +187,16 @@ const limits = async (published: string, root: string): Promise<void> => {
           inGlb((g, p) => (g.accessors[p.attributes.TEXCOORD_0].componentType = 5126)),
         ] as const,
     ),
-    ...[
-      undefined,
-      { mode: 'contact', cells: [] },
-      {
-        mode: 'contact',
-        cells: [
-          ['', -1, 0, 0],
-          ['', -1, 0, 0],
-        ],
-      },
-    ].map(
-      (support) =>
+    ...[undefined, 0, 2].map(
+      (count) =>
         [
           /invalid support/,
           placed,
           'placements',
           (bytes: Buffer) => {
             const rows = JSON.parse(bytes.toString());
-            rows[0].support = support;
+            const cells = Array(count ?? 0).fill(['', -1, 0, 0]);
+            rows[0].support = count === undefined ? undefined : { mode: 'contact', cells };
             return Buffer.from(JSON.stringify(rows));
           },
         ] as const,

@@ -202,11 +202,11 @@ const siteLot = (
           return [];
         const { x, z } = worldCell({ origin, rotation: lot.rotation }, cell);
         const i = (z - grid.minZ) * grid.sizeX + x - grid.minX;
-        if (lot.support === 'shore' && grid.water[i]) return [];
-        return [{ x, z, y: Math.floor((origin.y - 1) / 2) }];
+        // A shore pile bears on the wet side of the bank at the waterline.
+        const level = grid.water[i] ? grid.waterLevelTicks[i]! : origin.y;
+        return [{ x, z, y: Math.floor((level - 1) / 2) }];
       }),
     ),
-    support: state.block.support,
     origin,
     rotation: lot.rotation,
     footprint: box,

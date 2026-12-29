@@ -2,6 +2,7 @@
  * Records of the regional plan (#3719): input, macro plan, failure and region tiles.
  * Positions are integer blocks in X and Z and half-block ticks in Y, from the terrain centre.
  */
+import type { ResolvedSupport } from '../support';
 import type { Run, TerrainField } from './volume';
 import type { AshfoxSettings } from '../../../settings';
 import type { CompiledModel } from '../../../model/compiled';
@@ -45,7 +46,6 @@ export type ObjectSource =
     })
   | StructureShapeGrid;
 export type Support = WorldBlockIntent<'place'>['support'];
-import type { ResolvedSupport } from '../support';
 
 export interface RegionalInput {
   readonly intent: WorldIntent;
@@ -102,7 +102,6 @@ export interface PlacedStructure {
   /** Number of the placement within its block, from 0; it picks `use[ordinal % length]`. */
   readonly ordinal: number;
   readonly binding: ResolvedSupport;
-  readonly support: Support;
   /** World cell of the structure cell (0, 0) on the ground under it. */
   readonly origin: WalkCell;
   readonly rotation: QuarterTurn;

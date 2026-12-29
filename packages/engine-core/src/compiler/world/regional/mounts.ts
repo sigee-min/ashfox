@@ -47,6 +47,8 @@ const columnsOf = (
 ): ReadonlyMap<string, Column> => {
   const columns = new Map<string, Column>();
   for (const structure of structures) {
+    // Wall-foot lines belong to street lots. A stacked fixed site cannot take their anchors.
+    if (!structure.frontPathId) continue;
     const house = houses.get(structure.packId)!;
     const [sizeX, , sizeZ] = house.grid.size;
     for (let z = 0; z < sizeZ; z += 1) {

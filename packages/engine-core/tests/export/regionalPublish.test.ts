@@ -8,14 +8,13 @@ import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
+import * as rd from '../../../sdk/tests/support/regionaldelivery';
 import {
   BANDED,
   KIT,
   deliveryWorld,
   NEAR,
   poolOf,
-  placementsOf,
-  readIndex,
 } from '../../../sdk/tests/support/regionaldelivery';
 
 /** A publication of a regional world is atomic, and the same input gives the same bytes (#3720). */
@@ -250,28 +249,21 @@ registerTest(
         () => deliveryWorld(stacked.replace(from, to), posts),
         /supported transform|cyclic support/,
       );
-    const stackedWorld = deliveryWorld(stacked, posts).world;
-    const firstStack = await publishRegional(root, delivery.writeRegional(stackedWorld));
-    assert.equal(
-      (
-        await publishRegional(
-          root,
-          delivery.writeRegional({ ...stackedWorld, poolOf: poolOf(Infinity) }),
-        )
-      ).generation,
-      firstStack.generation,
-    );
+    const publishStack = (source: string, parallel = false) => {
+      const { world } = deliveryWorld(source, posts);
+      const output = delivery.writeRegional(
+        parallel ? { ...world, poolOf: poolOf(Infinity) } : world,
+      );
+      return publishRegional(root, output);
+    };
+    const firstStack = await publishStack(stacked);
+    assert.equal((await publishStack(stacked, true)).generation, firstStack.generation);
     const cap = (dir: string) =>
-      [...readIndex(dir).tiles.values()]
-        .flatMap((t) => (t.level ? [] : placementsOf(dir, t)))
+      [...rd.readIndex(dir).tiles.values()]
+        .flatMap((t) => (t.level ? [] : rd.placementsOf(dir, t)))
         .find((p) => p.turn === 1)!;
     const fixed = cap(firstStack.directory);
-    const free = await publishRegional(
-      root,
-      delivery.writeRegional(
-        deliveryWorld(stacked.replace('owner = foot', 'mount = floating'), posts).world,
-      ),
-    );
+    const free = await publishStack(stacked.replace('owner = foot', 'mount = floating'));
     assert.equal(fixed.support.mode, 'contact');
     assert.deepEqual(cap(free.directory), { ...fixed, support: { mode: 'floating' } });
     const before = deliveryWorld(plain.replace('terrain ground', source + ' terrain ground'), flat);

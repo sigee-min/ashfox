@@ -5,7 +5,7 @@ import type { Bounds2, QuarterTurn } from '../frontage';
 import type { WalkCell } from '../access';
 import { binding, patch, type SupportCell } from '../support';
 import { turnedCell, solidTicks } from './shape';
-import { socket } from './portal';
+import { socket, firstLane } from './portal';
 import { contentOf } from './lookup';
 import type { LotPlan } from './lots';
 import type { ZoneGround } from './terrain';
@@ -128,11 +128,16 @@ function routeEnvelope(input: RegionalInput) {
   function blocked(x: number, z: number, low: number, high: number) {
     return routes.some((v) => {
       const hit = nearest(v, v.sweep!.edges, x + 0.5, z + 0.5, 0);
-      if (!hit || hit.distance >= (v.lanes ?? 1) / 2) return false;
+      if (!hit) return false;
       const {
         edge: { a, b },
         t,
       } = hit;
+      const alongX = Math.abs(b.x - a.x) > Math.abs(b.z - a.z);
+      const axis = alongX ? 'z' : 'x';
+      const width = v.lanes ?? 1;
+      const lane = (alongX ? z : x) - firstLane(a[axis] + t * (b[axis] - a[axis]), width);
+      if (lane < 0 || lane >= width) return false;
       const y = lift + Math.round(a.floor + t * (b.floor - a.floor));
       return low < y + (v.clearance ?? 4) && high > y;
     });
@@ -252,7 +257,6 @@ function resolveSite(
       bottomTick,
       topTick,
       doors: [],
-      support: block.support,
       binding: floating
         ? { ...frame, mode: 'floating', origin: position }
         : binding(

@@ -201,12 +201,17 @@ function supports(runs: Run[], water: number, base: number) {
   return spans;
 }
 
+/** An even number of lanes includes the centre cell and extends one farther on the negative side. */
+export function firstLane(center: number, width: number) {
+  return Math.floor(center) - Math.floor(width / 2);
+}
+
 function corridor(v: Volume, read: ReturnType<typeof passageColumns>) {
   const width = v.lanes ?? 1;
   const across = (x: number, z: number, y: number, alongX: boolean) => {
     let ceiling = Infinity;
     for (let i = 0; i < width; i++) {
-      const d = i - Math.floor(width / 2);
+      const d = i + firstLane(0, width);
       const span = read(x + (alongX ? 0 : d), z + (alongX ? d : 0)).find((s) => s.low === y);
       if (!span) return -Infinity;
       ceiling = Math.min(ceiling, span.high);
