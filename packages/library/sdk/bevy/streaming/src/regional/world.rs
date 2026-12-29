@@ -6,7 +6,7 @@ use super::source::{RegionalSections, RegionalSource, prefix_bytes};
 use super::stream::{RegionalStep, RegionalStream};
 use super::tile::{QUERY_SECTIONS, RegionalTile, read_tile};
 use ashfox_bevy_foundation::regional::{
-    RegionalHeader, RegionalIndex, RegionalTileRecord, TileKey,
+    RegionalHeader, RegionalIndex, RegionalRevision, RegionalTileRecord, TileKey,
 };
 use ashfox_bevy_foundation::{AshfoxRegionalGeneration, AshfoxWorldPhase};
 use bevy::ecs::component::Component;
@@ -128,15 +128,52 @@ pub(crate) struct Drive {
     pub(crate) draw: bool,
 }
 
+pub(super) struct CoverRead {
+    cover: super::voxels::Cover,
+    revision: u64,
+    task: Task<Result<super::spatial::Cells, String>>,
+}
+
+pub(super) enum CoverFailure {
+    Load(String),
+    #[cfg(feature = "render")]
+    Pages(ashfox_voxel_core::Error),
+    #[cfg(feature = "render")]
+    Binding(ashfox_voxel_core::Error),
+}
+
+pub(super) struct Rejection {
+    cover: super::voxels::Cover,
+    revision: RegionalRevision,
+    // The requesting tile is known even when a whole subscription fails.
+    tile: Option<TileKey>,
+    reason: CoverFailure,
+}
+
+impl Rejection {
+    pub(super) fn message(&self) -> String {
+        let why = match &self.reason {
+            CoverFailure::Load(why) => why.clone(),
+            #[cfg(feature = "render")]
+            CoverFailure::Pages(why) => format!("voxel pages: {why:?}"),
+            #[cfg(feature = "render")]
+            CoverFailure::Binding(why) => format!("fragment binding: {why:?}"),
+        };
+        format!(
+            "generation {} revision {} request {:?}: {why}",
+            self.revision.generation, self.revision.revision, self.tile
+        )
+    }
+}
+
 pub(crate) struct OpenWorld {
-    pub(super) base: ashfox_bevy_foundation::regional::RegionalRevision,
+    pub(super) base: RegionalRevision,
     pub(crate) scratch: super::voxels::Scratch,
     pub(crate) voxels: Option<Arc<super::spatial::Cells>>,
-    pub(crate) loading: Option<Task<Result<super::spatial::Cells, String>>>,
+    pub(super) loading: Option<CoverRead>,
     pub(crate) cover: Option<super::voxels::Cover>,
     pub(crate) incoming: Option<(super::voxels::Cover, Arc<super::voxels::Resident>)>,
-    pub(crate) rejected: Option<(super::voxels::Cover, String)>,
-    requested: Option<super::voxels::Cover>,
+    pub(super) rejected: Option<Rejection>,
     frames: Option<Arc<super::voxels::Instances>>,
     reading_frames: Option<Task<Result<Arc<super::voxels::Instances>, String>>>,
     pub(super) interests: Arc<std::sync::Mutex<super::spatial::Interests>>,
@@ -206,7 +243,7 @@ impl OpenWorld {
         config: &super::plugin::AshfoxRegionalConfig,
     ) -> Self {
         let since = Instant::now();
-        let base = ashfox_bevy_foundation::regional::RegionalRevision {
+        let base = RegionalRevision {
             world,
             generation: serial,
             revision: 0,
@@ -227,7 +264,6 @@ impl OpenWorld {
             loading: None,
             cover: None,
             incoming: None,
-            requested: None,
             rejected: None,
             frames: None,
             reading_frames: None,
@@ -281,11 +317,66 @@ impl OpenWorld {
         })
     }
 
-    /// Takes in finished reads, then carries one step of the stream out. Answers the tiles whose
-    /// read failed, each with why.
+    pub(super) fn rejected(&self, cover: &super::voxels::Cover) -> bool {
+        self.rejected
+            .as_ref()
+            .is_some_and(|r| r.revision == self.base && r.cover == *cover)
+    }
+
+    pub(super) fn reject(&mut self, cover: super::voxels::Cover, reason: CoverFailure) {
+        use super::PinStatus;
+        let side = self.index.header.tile_blocks as i32 / 16;
+        let tile = cover
+            .eyes
+            .first()
+            .map(|[x, _, z]| TileKey::new(0, x.div_euclid(side), z.div_euclid(side)))
+            .or_else(|| cover.pins.first().copied());
+        let rejected = Rejection {
+            cover,
+            revision: self.base.clone(),
+            tile,
+            reason,
+        };
+        if !self.announced {
+            self.failure = Some(rejected.message());
+            return;
+        }
+        let budget = match &rejected.reason {
+            CoverFailure::Load(why) => why.contains("Capacity"),
+            #[cfg(feature = "render")]
+            CoverFailure::Pages(error) | CoverFailure::Binding(error) => matches!(
+                error,
+                ashfox_voxel_core::Error::Capacity | ashfox_voxel_core::Error::BrickCapacity { .. }
+            ),
+        };
+        let status = if budget {
+            PinStatus::OverBudget
+        } else {
+            PinStatus::Unavailable
+        };
+        self.interests
+            .lock()
+            .unwrap()
+            .reject(rejected.cover.epoch, status);
+        self.rejected = Some(rejected);
+    }
+
+    /// A voxel leaf has no static ground mesh. Until the draw exists, even
+    /// the first resident snapshot cannot authorize a terrain swap.
+    #[cfg(feature = "render")]
+    pub(crate) fn draw_ready(&self) -> bool {
+        self.stream.query_only
+            || self.voxels.is_none()
+            || (self.picture.voxel_ready
+                && self.picture.pages.as_ref().is_some_and(|p| p.current(self)))
+    }
+
     fn ready_pages(&mut self, by: &Drive, predicted: Option<Eye>) -> bool {
         if !self.index.tiles.values().any(|t| t.voxels.is_some()) {
             return true;
+        }
+        if self.failure.is_some() {
+            return false;
         }
         if self.frames.is_none() {
             let task = self.reading_frames.get_or_insert_with(|| {
@@ -386,17 +477,16 @@ impl OpenWorld {
             visible,
             ahead: predicted.filter(|_| by.draw).map(brick),
         };
-        if self
-            .rejected
-            .as_ref()
-            .is_some_and(|(failed, _)| failed == &cover)
-        {
+        if self.rejected(&cover) {
             return false;
         }
         self.rejected = None;
-        if self.requested.as_ref().is_some_and(|r| r != &cover) {
+        if self
+            .loading
+            .as_ref()
+            .is_some_and(|r| r.cover != cover || r.revision != self.base.revision)
+        {
             self.loading = None;
-            self.requested = None;
         }
         if let Some((pending, _)) = &self.incoming {
             if pending == &cover {
@@ -408,29 +498,14 @@ impl OpenWorld {
             return false;
         }
         if let Some(job) = &mut self.loading {
-            let Some(result) = block_on(poll_once(job)) else {
+            let Some(result) = block_on(poll_once(&mut job.task)) else {
                 return false;
             };
             self.loading = None;
-            if self.requested.take().as_ref() != Some(&cover) {
-                return false;
-            }
             let cells = match result {
                 Ok(c) => c,
                 Err(why) => {
-                    if self.voxels.is_none() {
-                        self.failure = Some(why);
-                    } else {
-                        self.interests.lock().unwrap().reject(
-                            cover.epoch,
-                            if why.contains("Capacity") {
-                                super::PinStatus::OverBudget
-                            } else {
-                                super::PinStatus::Unavailable
-                            },
-                        );
-                        self.rejected = Some((cover, why));
-                    }
+                    self.reject(cover, CoverFailure::Load(why));
                     return false;
                 }
             };
@@ -456,15 +531,19 @@ impl OpenWorld {
         if self.cover.as_ref() == Some(&cover) {
             return true;
         }
-        self.loading = Some(super::voxels::Resident::load(
+        let task = super::voxels::Resident::load(
             self.source.clone(),
             self.index.clone(),
             self.base.clone(),
             cover.clone(),
             frames.clone(),
             self.voxels.clone(),
-        ));
-        self.requested = Some(cover);
+        );
+        self.loading = Some(CoverRead {
+            cover,
+            revision: self.base.revision,
+            task,
+        });
         false
     }
 
@@ -564,6 +643,10 @@ impl OpenWorld {
             _ => None,
         });
         if !self.ready_pages(&by, predicted) {
+            return failed;
+        }
+        #[cfg(feature = "render")]
+        if !self.draw_ready() {
             return failed;
         }
         let h = &self.index.header;

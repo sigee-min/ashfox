@@ -550,6 +550,9 @@ fn regional_vectors_take_memory_in_one_order() {
         until(a, &|a| regional(a).error().is_some());
         let error = regional(a).error().unwrap();
         assert!(error.contains(reason), "{error}");
+        let stats = regional(a).stats().unwrap();
+        assert!(stats.failed > 0 && !stats.ready_for_view);
+        assert_eq!(stats.last_error.as_deref(), Some(error));
     };
     // A slow cover keeps its deadline alive, then the absent collision ring stalls.
     until(&mut a, &|a| regional(a).stats().is_some());

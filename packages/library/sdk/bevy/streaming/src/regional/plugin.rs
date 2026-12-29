@@ -239,9 +239,16 @@ impl AshfoxRegionalState {
                         .map_or(0, |p| p.resident())
                 });
             }
-            if let Some((_, why)) = &o.rejected {
+            if let Some(why) = self
+                .error
+                .as_ref()
+                .or(o.failure.as_ref())
+                .cloned()
+                .or_else(|| o.rejected.as_ref().map(|r| r.message()))
+            {
                 stats.failed += 1;
-                stats.last_error = Some(why.clone());
+                stats.last_error = Some(why);
+                stats.prepared = false;
                 stats.ready_for_view = false;
             }
             if o.loading.is_some() || o.incoming.is_some() {
@@ -256,7 +263,7 @@ impl AshfoxRegionalState {
                     (stats.voxel_gpu_bytes, stats.voxel_upload_peak) = p.usage();
                 }
                 let rooms = &o.picture.interiors;
-                stats.ready_for_view &= !rooms.inside_pending;
+                stats.ready_for_view &= o.draw_ready() && !rooms.inside_pending;
                 stats.failed += rooms.failed.len();
                 if stats.last_error.is_none() {
                     stats.last_error = rooms.failed.values().next().cloned();
