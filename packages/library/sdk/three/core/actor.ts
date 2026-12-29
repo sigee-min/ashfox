@@ -224,6 +224,7 @@ function bindActorActions(eng: LayerEngine, clips: readonly THREE.AnimationClip[
 }
 
 interface LayerEngine {
+  hostRig?: AshfoxRigMeta;
   paint?: THREE.Mesh[];
   ambient?: ReturnType<typeof ambientLayer>;
   fixed?: () => void;
@@ -363,8 +364,10 @@ const bindActorSkeleton = (
   root: THREE.Object3D,
   template: AshfoxInstance['template'],
   hooks?: AshfoxHooksDoc,
+  fallback?: AshfoxRigMeta,
   equipped?: ReadonlyMap<string, AshfoxActor>,
 ) => {
+  const hostRig = readAshfoxRigMeta(root, fallback);
   const anchors = collectAnchors(root, hooks);
   const rig = actorRig(template.scene, root, template.animations);
   const offhand = createOffhandIk(
@@ -372,7 +375,8 @@ const bindActorSkeleton = (
     rig,
     (child) => actorEngines.get(child)?.offhand.support,
   );
-  for (const [socket, child] of equipped ?? []) if (anchors[socket]) offhand.bind(socket, child);
+  for (const [socket, child] of equipped ?? [])
+    if (anchors[socket]) validateChild({ anchors, offhand, hostRig }, socket, child);
   const skeletonMasks = buildSkeletonMasks(root);
   const order = [...skeletonMasks.masks.keys(), 'full'];
   const layers: LayerEngine['layers'] = Object.assign(Object.create(null), {
@@ -381,6 +385,7 @@ const bindActorSkeleton = (
   for (const id of skeletonMasks.masks.keys()) layers[id] = createLayerSlot(id);
   return {
     anchors,
+    hostRig,
     offhand,
     skeletonMasks,
     order,
@@ -1489,17 +1494,17 @@ function actorPlayback(
 }
 
 export const validateChild = (
-  eng: LayerEngine,
-  hostRig: AshfoxActor['rig'],
+  eng: Pick<LayerEngine, 'offhand' | 'anchors' | 'hostRig'>,
   socket: string,
   child: AshfoxActor,
 ): THREE.Object3D => {
   eng.offhand.bind(socket, child);
   return validateEquipBinding(
     eng.anchors,
-    hostRig,
+    eng.hostRig,
     socket,
     readAshfoxArmorMeta(child.root, undefined, socket) ?? child.armor,
+    child.anchors,
   );
 };
 
@@ -1541,7 +1546,7 @@ export function createActorInstance(
     clipCache: new Map(),
     vPos: new THREE.Vector3(),
     vDir: new THREE.Vector3(),
-    ...bindActorSkeleton(root, instance.template, hooks),
+    ...bindActorSkeleton(root, instance.template, hooks, asset.rig),
     mixer: new THREE.AnimationMixer(root),
     cueOwner: {},
     generation: 0,
@@ -1549,7 +1554,6 @@ export function createActorInstance(
     gripRequested: false,
     equipped: new Map(),
   };
-  let hostRig: AshfoxRigMeta | undefined = readAshfoxRigMeta(root, asset.rig);
   const { equipped } = eng;
   const equipGen = createGenerationTracker();
   const damageGen = createGenerationTracker();
@@ -1586,7 +1590,7 @@ export function createActorInstance(
     if (actorDisposed) {
       throw new AshfoxEquipError('equip.disposed', `Cannot equip onto disposed actor "${id}".`, {
         socket,
-        hostRig: hostRig?.contract,
+        hostRig: eng.hostRig?.contract,
       });
     }
   };
@@ -1614,7 +1618,6 @@ export function createActorInstance(
     services.templates.release(activeTemplate);
     activeAssetId = target.id;
     activeTemplate = next.template;
-    hostRig = readAshfoxRigMeta(next.root, target.rig ?? hostRig);
     eng.mixer.stopAllAction();
     eng.clipCache.clear();
     actions = bindActorActions(eng, activeTemplate.animations);
@@ -1647,7 +1650,7 @@ export function createActorInstance(
       return eng.anchors;
     },
     get rig() {
-      return hostRig;
+      return eng.hostRig;
     },
     get armor() {
       return readAshfoxArmorMeta(root, asset.armor);
@@ -1690,9 +1693,10 @@ export function createActorInstance(
           services.templates.release(next.template);
           return;
         }
+        const nextRig = target.rig ?? eng.hostRig;
         let bindings: ReturnType<typeof bindActorSkeleton>;
         try {
-          bindings = bindActorSkeleton(next.root, next.template, hooks, equipped);
+          bindings = bindActorSkeleton(next.root, next.template, hooks, nextRig, equipped);
         } catch (err) {
           services.templates.release(next.template);
           throw err;
@@ -1743,7 +1747,7 @@ export function createActorInstance(
           child.dispose();
           return null;
         }
-        commitEquippedChild(eng, socket, validateChild(eng, hostRig, socket, child), child);
+        commitEquippedChild(eng, socket, validateChild(eng, socket, child), child);
       } catch (err) {
         child.dispose();
         throw err;
@@ -1792,7 +1796,7 @@ export function createActorInstance(
         }
         for (const item of staged) {
           item.mount = item.child
-            ? validateChild(eng, hostRig, item.socket, item.child)
+            ? validateChild(eng, item.socket, item.child)
             : resolveSocketMount(eng.anchors, item.socket);
         }
       } catch (err) {

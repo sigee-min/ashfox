@@ -1,12 +1,17 @@
 import {
   spatialFeatures,
+  spatialLayerNames,
   type SpatialBody,
   type SpatialInstance,
   type SpatialPoint,
 } from '../../../spec/spatial';
 
 type Feature = ReturnType<typeof spatialFeatures> extends Generator<infer F> ? F : never;
-type ProxyBounds = { min: [number, number, number]; max: [number, number, number] };
+type ProxyBounds = {
+  authored?: ReadonlySet<string>;
+  min: [number, number, number];
+  max: [number, number, number];
+};
 export interface SpatialProxy
   extends ProxyBounds, Pick<Feature, 'layer' | 'surface' | 'medium' | 'frame' | 'points'> {
   readonly id: string;
@@ -130,8 +135,17 @@ export class SpatialClip {
   }
 }
 
+function buildTree(items: SpatialTree[], names: Set<string>) {
+  if (!items.length) return;
+  const tree = split(items);
+  if (names.size) tree.authored = names;
+  return tree;
+}
+
 export function combineTrees(items: SpatialTree[]) {
-  return items.length ? split(items) : undefined;
+  const names = new Set<string>();
+  for (const item of items) if (item.authored) for (const name of item.authored) names.add(name);
+  return buildTree(items, names);
 }
 
 export function indexInstances(
@@ -141,7 +155,9 @@ export function indexInstances(
   bodies?: SpatialClip,
 ) {
   const proxies: SpatialTree[] = [];
+  const names = new Set<string>();
   for (const entity of instances) {
+    for (const name of spatialLayerNames(entity.body)) names.add(name);
     if (clip && bodies?.outside(entity, clip)) continue;
     for (const f of spatialFeatures(entity, meters)) {
       const bounds = enclose(f.points);
@@ -162,7 +178,7 @@ export function indexInstances(
       });
     }
   }
-  return combineTrees(proxies);
+  return buildTree(proxies, names);
 }
 
 export function refit(tree: SpatialTree) {

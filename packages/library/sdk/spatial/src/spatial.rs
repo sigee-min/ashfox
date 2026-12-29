@@ -55,7 +55,7 @@ impl Frame {
 }
 
 /// Canonical collision and sensor layers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Layer {
     /// Finished grade.
@@ -72,6 +72,24 @@ pub enum Layer {
     Water,
     /// Sensor volume.
     Trigger,
+    /// Category declared by name on the spatial box.
+    Authored(std::sync::Arc<str>),
+}
+impl Layer {
+    fn valid(&self) -> bool {
+        let Self::Authored(name) = self else {
+            return true;
+        };
+        !name.is_empty()
+            && name
+                .bytes()
+                .enumerate()
+                .all(|(i, c)| c == b'_' || c.is_ascii_alphabetic() || i > 0 && c.is_ascii_digit())
+            && !matches!(
+                name.as_ref(),
+                "terrain" | "bridge" | "structure" | "door" | "model" | "water" | "trigger"
+            )
+    }
 }
 
 /// Material or terrain layer / water kind.
@@ -146,6 +164,8 @@ pub struct SpatialMedium {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpatialBody {
+    #[serde(skip)]
+    authored: HashSet<std::sync::Arc<str>>,
     /// Required on terrain, absent on archetypes.
     pub media: Option<Vec<SpatialMedium>>,
     /// Merged cells, doors, water and sensors.
@@ -203,7 +223,7 @@ pub struct MediumInterval {
 
 /// Decode one verified spatial range or spatial.json archetype file.
 pub fn read_spatial(bytes: &[u8]) -> Result<SpatialBody, RegionalError> {
-    let b: SpatialBody = serde_json::from_slice(bytes)?;
+    let mut b: SpatialBody = serde_json::from_slice(bytes)?;
     let valid = |lo: Point, hi: Point| V::from(lo).cmplt(hi.into()).all();
     let has = |k: &String| b.frames.contains_key(k);
     if b.media.is_none() && b.boxes.iter().any(|b| b.0 == Layer::Water) {
@@ -235,8 +255,9 @@ pub fn read_spatial(bytes: &[u8]) -> Result<SpatialBody, RegionalError> {
     if !b
         .boxes
         .iter()
-        .all(|SpatialBox(_, surface, x, y, z, u, v, w, key)| {
-            !matches!(surface, Surface::Name(name) if name.is_empty())
+        .all(|SpatialBox(layer, surface, x, y, z, u, v, w, key)| {
+            layer.valid()
+                && !matches!(surface, Surface::Name(name) if name.is_empty())
                 && valid([*x, *y, *z], [*u, *v, *w])
                 && key.as_ref().is_none_or(has)
         })
@@ -253,6 +274,15 @@ pub fn read_spatial(bytes: &[u8]) -> Result<SpatialBody, RegionalError> {
         })
     {
         return fail("invalid spatial body");
+    }
+    for item in &mut b.boxes {
+        if let Layer::Authored(name) = &mut item.0 {
+            if let Some(known) = b.authored.get(name) {
+                *name = known.clone();
+            } else {
+                b.authored.insert(name.clone());
+            }
+        }
     }
     Ok(b)
 }
@@ -393,13 +423,22 @@ pub struct SpatialResult {
 }
 
 impl SpatialQuery {
+    fn authored(&self) -> impl Iterator<Item = &str> {
+        self.layers.iter().flatten().filter_map(|l| {
+            if let Layer::Authored(name) = l {
+                Some(name.as_ref())
+            } else {
+                None
+            }
+        })
+    }
     fn prepare(&self) -> Option<Cast> {
         let (direction, travel) = match self.path {
             Path::Overlap => (V::NEG_Y, 0.),
             Path::Ground { travel } => (V::NEG_Y, travel),
             Path::Cast { direction, travel } => (V::from(direction), travel),
         };
-        if self.limit == 0 {
+        if self.limit == 0 || self.layers.iter().flatten().any(|l| !l.valid()) {
             return None;
         }
         let (shape, radius) = match self.probe {
@@ -421,7 +460,7 @@ impl Instance<'_> {
         for (i, SpatialBox(l, s, x, y, z, u, v, w, key)) in self.body.boxes.iter().enumerate() {
             visit(
                 i,
-                *l,
+                l.clone(),
                 s.clone(),
                 key.as_deref(),
                 corners(V::new(*x, *y, *z) * scale, V::new(*u, *v, *w) * scale).to_vec(),
@@ -530,6 +569,7 @@ impl SpatialQuery {
             return result("unknown", vec![]);
         };
         let mut seen = HashSet::new();
+        let mut missing: HashSet<_> = self.authored().collect();
         let mut hits = vec![];
         for z in lo.z as i32..=hi.z as i32 {
             for x in lo.x as i32..=hi.x as i32 {
@@ -538,6 +578,9 @@ impl SpatialQuery {
                     return result("unknown", vec![]);
                 };
                 for entity in items {
+                    for name in &entity.body.authored {
+                        missing.remove(name.as_ref());
+                    }
                     if self.exclude.as_deref() != Some(entity.id.as_str())
                         && seen.insert(entity.id.as_str())
                     {
@@ -545,6 +588,9 @@ impl SpatialQuery {
                     }
                 }
             }
+        }
+        if !missing.is_empty() {
+            return result("invalid", vec![]);
         }
         hits.sort_by(|a, b| {
             a.distance

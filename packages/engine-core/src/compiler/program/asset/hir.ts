@@ -253,10 +253,13 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
     fill('motion', tables.motions, (s, e) => buildMotion(s, e, poses, trackGroups));
     fill('asset', tables.assets, buildAssetAssembly);
     if (diagnostics.length > 0) throw new AssetBudgetAbort();
-    const { socketContracts: _, ...hirTables } = tables;
     return freeze({
       ok: true as const,
-      hir: deepFreeze({ rootPath: closure.root.identity.path, modules, ...hirTables }),
+      hir: deepFreeze({
+        rootPath: closure.root.identity.path,
+        modules,
+        ...tables,
+      }),
     });
   } catch (error) {
     if (!(error instanceof AssetBudgetAbort)) throw error;

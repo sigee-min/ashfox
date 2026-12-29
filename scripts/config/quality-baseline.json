@@ -116,7 +116,7 @@
       "cognitive": 31
     },
     "packages/engine-core/src/compiler/program/asset/instantiate.ts::placeConnections": {
-      "cognitive": 29
+      "cognitive": 27
     },
     "packages/engine-core/src/compiler/structure/interior/audit.ts::checkSeatAlignment": {
       "cognitive": 30
@@ -170,7 +170,7 @@
       "cognitive": 35
     },
     "packages/engine-core/src/export/targets/gltf/hooksEmit.ts::collectRigSocketAnchors": {
-      "cognitive": 31
+      "cognitive": 29
     },
     "packages/engine-core/src/export/targets/gltf/mesh/binary.ts::GltfBinaryWriter/addInterleavedVertexAccessors": {
       "cognitive": 29
@@ -230,7 +230,7 @@
       "cognitive": 28
     },
     "packages/library/sdk/three/core/actor.ts::createActorInstance": {
-      "lines": 422,
+      "lines": 421,
       "cognitive": 162
     },
     "packages/library/sdk/three/core/assets.ts::createTemplateCache": {

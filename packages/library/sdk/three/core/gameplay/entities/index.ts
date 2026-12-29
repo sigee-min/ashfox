@@ -229,7 +229,7 @@ class EntitySlot implements EntityState {
     const eng = actorEngines.get(host)!;
     if (eng.equipped.has(socket)) return;
     try {
-      validateChild(eng, host.rig, socket, this.actor);
+      validateChild(eng, socket, this.actor);
     } catch {
       return;
     }

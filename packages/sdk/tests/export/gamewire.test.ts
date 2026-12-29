@@ -803,6 +803,8 @@ const testGameplayAndUxContracts = (): void => {
     }
     const got = native.query(query);
     assert.equal(result.status, row.status, row.name);
+    if (row.name === 'authored behind excluded')
+      assert.deepEqual(got.hits[0]!.layer, { authored: 'ornament' });
     assert.equal(got.status, result.status, row.name);
     assert.equal(got.hits.length, result.hits.length, row.name);
     for (const [i, hit] of got.hits.entries()) {

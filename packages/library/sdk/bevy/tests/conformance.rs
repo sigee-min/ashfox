@@ -692,6 +692,39 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     assert!(m.resident(&tool) && a.world().get::<ChildOf>(id).is_none());
     let pose = a.world().get::<EntityPose>(id).unwrap();
     assert_eq!(pose.current.translation.x, 1.);
+    let w = a.world_mut();
+    let seat = SocketId::new("harness.saddle_mount").unwrap();
+    let bind = |entity, id: &str, min: &str, max: &str, size: f64| {
+        let props =
+            serde_json::json!({"contract":"Mount","capacity":"one",(min):[0,0,0],(max):[size,1,1]});
+        let hook = serde_json::json!({"kind":"anchor","schema":"rig.socket","bone":"renamed","id":id,"props":props});
+        let doc = serde_json::json!({"nodes":[{"children":[1],"extras":{"ashfox":{"id":"renamed"}}},{"extras":{"ashfox":{"hook":hook}}}]});
+        let rig = evaluation::read_document(&doc, &[], vec![]).unwrap();
+        AshfoxSocketMap::from_rig(rig.into(), |_| Some(entity)).unwrap()
+    };
+    let anchor = w.spawn(Transform::from_scale(Vec3::splat(1.6))).id();
+    let carrier = bind(anchor, seat.as_str(), "clearanceMin", "clearanceMax", 1.);
+    w.entity_mut(id).insert(carrier);
+    let mut last = None;
+    for size in [1., 2., 0.5] {
+        let plug = w.spawn(Transform::IDENTITY).id();
+        let socket = bind(plug, "mount", "boundsMin", "boundsMax", size);
+        let child = w.spawn((Transform::IDENTITY, socket)).id();
+        equip(w, child, tool.clone(), seat.clone());
+        assert_eq!(w.get::<ChildOf>(child).is_some(), size <= 1.);
+        if let Some(old) = last {
+            assert_eq!(w.get::<ChildOf>(old).is_some(), size > 1.);
+        }
+        if size <= 1. {
+            last = Some(child);
+        }
+    }
+    let child = last.unwrap();
+    w.entity_mut(child).remove::<Att>();
+    let map = w.get::<AshfoxSocketMap>(id).unwrap();
+    assert_eq!(map.resolve(&seat).unwrap(), anchor);
+    equip(w, child, tool.clone(), seat);
+    assert_eq!(w.get::<ChildOf>(child).unwrap().parent(), anchor);
 }
 #[cfg(feature = "client")]
 fn equipped_grip(w: &mut World, host: Entity, tool: Entity) {

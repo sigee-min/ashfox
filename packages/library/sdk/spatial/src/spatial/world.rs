@@ -113,6 +113,7 @@ struct Node {
 }
 #[derive(Default, Clone)]
 struct Tree {
+    authored: HashSet<Arc<str>>,
     features: Vec<Feature>,
     nodes: Vec<Node>,
 }
@@ -161,6 +162,7 @@ impl Tree {
         velocity: impl Fn(Option<&str>) -> V,
     ) {
         let entity: Arc<str> = e.id.as_str().into();
+        self.authored.extend(e.body.authored.iter().cloned());
         e.features(scale, |index, layer, surface, key, points| {
             let frame = e.frame(key);
             let velocity = velocity(key);
@@ -879,6 +881,12 @@ impl SpatialWorld {
                 if !self.leaves.contains_key(&key) {
                     return Some("unknown");
                 }
+            }
+            if q.authored().any(|name| {
+                !self.moving.authored.contains(name)
+                    && !cells().any(|k| self.leaves[&k].tree.authored.contains(name))
+            }) {
+                return Some("invalid");
             }
             let detached = self.voxels.as_ref().map(|v| v.detached());
             for key in cells() {

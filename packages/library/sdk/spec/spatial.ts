@@ -31,7 +31,19 @@ import type {
 
 export type SpatialPoint = readonly [number, number, number];
 type SpatialBounds = { readonly min: SpatialPoint; readonly max: SpatialPoint };
-type Layer = 'terrain' | 'bridge' | 'structure' | 'door' | 'model' | 'water' | 'trigger';
+const layers = ['terrain', 'bridge', 'structure', 'door', 'model', 'water', 'trigger'] as const;
+export type Layer = (typeof layers)[number] | { readonly authored: string };
+export function validSpatialLayer(layer: Layer) {
+  if (typeof layer === 'string') return layers.includes(layer);
+  return (
+    !!layer &&
+    Object.keys(layer).length === 1 &&
+    Object.hasOwn(layer, 'authored') &&
+    typeof layer.authored === 'string' &&
+    /^[A-Za-z_][A-Za-z0-9_]*$/.test(layer.authored) &&
+    !layers.some((name) => name === layer.authored)
+  );
+}
 /** Local sixteenths, including fractional details. Surface is a material or terrain array layer.
  * Terrain water uses a leaf-local medium index. A frame names a door hinge or a rotated fixture. */
 export type SpatialBox = readonly [Layer, string | number, ...Box16, string?];
@@ -71,15 +83,6 @@ const finite = (v: SpatialPoint) =>
   Number.isFinite(v[2]);
 const ordered = (a: SpatialPoint, b: SpatialPoint) =>
   finite(a) && finite(b) && axes.every((i) => a[i] < b[i]);
-const layers: readonly Layer[] = [
-  'terrain',
-  'bridge',
-  'structure',
-  'door',
-  'model',
-  'water',
-  'trigger',
-];
 const spatialName = (value: unknown) => typeof value === 'string' && value.length > 0;
 function validSpatialPort(p: SpatialBody['ports'][number]) {
   return (
@@ -93,7 +96,7 @@ function validSpatialBox(b: SpatialBox) {
   const [layer, surface, x, y, z, u, v, w, frame] = b;
   return (
     (b.length === 8 || b.length === 9) &&
-    layers.includes(layer) &&
+    validSpatialLayer(layer) &&
     (typeof surface === 'number'
       ? Number.isInteger(surface) && surface >= 0 && surface <= 0xffffffff
       : spatialName(surface)) &&
@@ -116,6 +119,16 @@ function validMedium(m: SpatialMedium) {
     (m.effect === null || spatialName(m.effect)) &&
     (m.outlet === null || (spatialName(m.outlet) && m.id !== m.outlet))
   );
+}
+
+const declaredLayers = new WeakMap<SpatialBody['boxes'], ReadonlySet<string>>();
+export function spatialLayerNames(body: SpatialBody): ReadonlySet<string> {
+  const known = declaredLayers.get(body.boxes);
+  if (known) return known;
+  const names = new Set<string>();
+  for (const [layer] of body.boxes) if (typeof layer !== 'string') names.add(layer.authored);
+  declaredLayers.set(body.boxes, names);
+  return names;
 }
 
 export function readSpatial(bytes: Uint8Array, terrain = false): SpatialBody {
@@ -245,6 +258,14 @@ export class SpatialSweep {
   distance = Infinity;
   readonly point: [number, number, number] = [0, 0, 0];
   readonly normal: [number, number, number] = [0, 0, 0];
+  private filter?: readonly Layer[];
+  readonly authored = new Set<string>();
+  accepts(layer: Layer) {
+    return (
+      !this.filter ||
+      (typeof layer === 'string' ? this.filter.includes(layer) : this.authored.has(layer.authored))
+    );
+  }
   private api?: SpatialAbi;
   private buffer?: Float64Array;
   private words(api: SpatialAbi) {
@@ -257,8 +278,12 @@ export class SpatialSweep {
   prepare({ origin, probe, path, limit, layers: filter }: SpatialQuery) {
     const api = (this.api ??= new WebAssembly.Instance(requireSimulationModule())
       .exports as SpatialAbi);
-    if (filter)
-      for (let i = 0; i < filter.length; i++) if (!layers.includes(filter[i]!)) return false;
+    this.filter = filter;
+    this.authored.clear();
+    for (const layer of filter ?? []) {
+      if (!validSpatialLayer(layer)) return false;
+      if (typeof layer !== 'string') this.authored.add(layer.authored);
+    }
     if (path.kind !== 'cast' && path.kind !== 'ground' && path.kind !== 'overlap') return false;
     if (!finite(origin) || !Number.isSafeInteger(limit) || limit <= 0) return false;
     const shape = probeVector(probe);
@@ -452,7 +477,7 @@ function candidates(snapshot: SpatialSnapshot, cast: SpatialSweep) {
       if (!chunk) return;
       for (const entity of chunk) all.set(entity.id, entity);
     }
-  return all.values();
+  return all;
 }
 
 export function* spatialFeatures(
@@ -520,7 +545,7 @@ function inspect(
   hits: SpatialHit[],
 ) {
   for (const f of spatialFeatures(entity, blockMeters)) {
-    if (query.layers && !query.layers.includes(f.layer)) continue;
+    if (!cast.accepts(f.layer)) continue;
     const ground = query.path.kind === 'ground';
     if (ground && (f.layer === 'water' || f.layer === 'trigger')) continue;
     const { points } = f;
@@ -566,7 +591,15 @@ export function querySpatial(
   const instances = candidates(snapshot, cast);
   if (!instances) return { revision, status: 'unknown', hits: [] };
   const hits: SpatialHit[] = [];
-  for (const entity of instances) {
+  if (cast.authored.size) {
+    const missing = new Set(cast.authored);
+    for (const entity of instances.values()) {
+      for (const name of spatialLayerNames(entity.body)) missing.delete(name);
+      if (!missing.size) break;
+    }
+    if (missing.size) return { revision, status: 'invalid', hits: [] };
+  }
+  for (const entity of instances.values()) {
     if (entity.id === query.exclude) continue;
     inspect(entity, blockMeters, query, cast, hits);
   }

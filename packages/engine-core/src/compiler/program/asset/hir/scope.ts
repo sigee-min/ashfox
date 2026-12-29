@@ -80,7 +80,7 @@ export interface BuildState {
 }
 
 export interface HirTables {
-  readonly socketContracts: Record<string, 'right' | 'left'>;
+  readonly socketContracts: Record<string, import('../ir').TypedSocketContract>;
   readonly rigs: Record<string, TypedRigContract>;
   readonly skeletons: Record<string, TypedSkeleton>;
   readonly surfaceContracts: Record<string, TypedSurfaceContract>;

@@ -389,7 +389,7 @@ export class SpatialWorld {
     if ('left' in node)
       return this.visit(node.left, q, dynamic) && this.visit(node.right, q, dynamic);
     if (!dynamic && this.dynamic.has(node.entity.id)) return true;
-    if (node.entity.id === q.exclude || (q.layers && !q.layers.includes(node.layer))) return true;
+    if (node.entity.id === q.exclude || !this.sweep.accepts(node.layer)) return true;
     const ground = q.path.kind === 'ground';
     if (ground && (node.layer === 'water' || node.layer === 'trigger')) return true;
     this.stats.candidates++;
@@ -406,6 +406,21 @@ export class SpatialWorld {
     return !tree || this.visit(tree, q, false);
   }
 
+  private knownLayers({ x0, x1, z0, z1 }: NonNullable<ReturnType<SpatialSweep['tiles']>>) {
+    for (const name of this.sweep.authored) {
+      if (this.movers?.authored?.has(name)) continue;
+      let known = false;
+      for (let z = z0; z <= z1 && !known; z++)
+        for (let x = x0; x <= x1; x++)
+          if (this.rows.get(z)!.get(x)!.tree?.authored?.has(name)) {
+            known = true;
+            break;
+          }
+      if (!known) return false;
+    }
+    return true;
+  }
+
   private scan(q: SpatialQuery): SpatialResult['status'] {
     if (this.disposed) return 'unknown';
     this.allowance = Math.min(this.credit.remaining, this.budget.call);
@@ -418,6 +433,7 @@ export class SpatialWorld {
     if (!this.charge(cells)) return 'truncated';
     for (let z = z0; z <= z1; z++)
       for (let x = x0; x <= x1; x++) if (!this.rows.get(z)?.has(x)) return 'unknown';
+    if (!this.knownLayers(span)) return 'invalid';
     for (let z = z0; z <= z1; z++)
       for (let x = x0; x <= x1; x++) {
         if (!this.visitCell(this.rows.get(z)!.get(x)!, q)) return 'truncated';
@@ -526,6 +542,7 @@ function captureTree(tree: SpatialTree): SpatialTree {
     return {
       min,
       max,
+      authored: tree.authored,
       left: captureTree(tree.left),
       right: captureTree(tree.right),
     };

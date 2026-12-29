@@ -731,7 +731,7 @@ const buildSocketBindings = (
   for (const b of decl.socketBindings) {
     const port = portsById.get(b.port);
     const handedness =
-      port?.domain === 'socket' ? s.tables.socketContracts[port.type.key] : undefined;
+      port?.domain === 'socket' ? s.tables.socketContracts[port.type.key]?.handedness : undefined;
     if (port?.domain !== 'socket' || !handedness) {
       s.issue(
         b.span,

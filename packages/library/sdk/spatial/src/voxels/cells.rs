@@ -207,7 +207,7 @@ impl SpatialVoxels for CellRead {
                                 cell,
                                 part,
                                 surface,
-                                layer,
+                                layer: layer.clone(),
                                 min: bottom,
                                 max: top,
                             })

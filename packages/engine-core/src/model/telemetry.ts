@@ -1,3 +1,5 @@
+import { scale3 } from '../math/vec3';
+import type { Vec3 } from './identity';
 import type { AuditWaivers } from '../audit/gates';
 import type { SocketRole } from './joint';
 
@@ -34,6 +36,10 @@ interface AnchorAuthoringTelemetry {
 }
 
 export interface RigSocketAuthoringTelemetry {
+  readonly capacity?: 'one' | 'many';
+  readonly clearance?: Readonly<{ clearanceMin: Vec3; clearanceMax: Vec3 }>;
+  readonly bounds?: Readonly<{ boundsMin: Vec3; boundsMax: Vec3 }>;
+  readonly mirror?: boolean;
   readonly assist?: string;
   readonly links?: readonly string[];
   readonly role?: SocketRole;
@@ -46,7 +52,30 @@ export interface RigSocketAuthoringTelemetry {
   readonly zAxis?: readonly [number, number, number];
 }
 
-export const rigSocketProps = ({ contract, role, assist, links }: RigSocketAuthoringTelemetry) => ({
+// glTF stores the reflected X axis in scale, leaving a proper rotation.
+export const rigSocketBasis = ({
+  xAxis = [1, 0, 0],
+  upAxis = [0, 1, 0],
+  zAxis = [0, 0, 1],
+  mirror,
+}: RigSocketAuthoringTelemetry): readonly [Vec3, Vec3, Vec3] => [
+  mirror ? scale3(xAxis, -1) : xAxis,
+  upAxis,
+  zAxis,
+];
+
+export const rigSocketProps = ({
+  contract,
+  role,
+  assist,
+  links,
+  capacity,
+  clearance,
+  bounds,
+}: RigSocketAuthoringTelemetry) => ({
+  capacity: capacity ?? 'one',
+  ...clearance,
+  ...bounds,
   ...(assist && { assist }),
   ...(links && { root: links[0]!, bend: links[1]!, end: links[2]! }),
   contract,

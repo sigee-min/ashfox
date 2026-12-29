@@ -162,11 +162,24 @@ duplicate.removeFromParent();
 registerTest(
   (async () => {
     const host = root.clone(),
-      item = new THREE.Group();
+      item = mk(new THREE.Scene(), 'item', 0);
     const socket = (node: THREE.Object3D, id: string, role: string) => {
-      const hook = { kind: 'anchor', schema: 'rig.socket', id, props: { role } };
+      const props = { role, contract: 'Test', capacity: 'one' };
+      const bone = node.parent!.userData.ashfox.id;
+      const hook = { kind: 'anchor', schema: 'rig.socket', bone, id, props };
       return Object.assign(node, { userData: { ashfox: { hook } } });
     };
+    const slot = 'harness.saddle_mount';
+    const holder = socket(mk(host, 'fixture', 1), slot, 'grip');
+    Object.assign(holder.userData.ashfox.hook.props, {
+      clearanceMin: [0, 0, 0],
+      clearanceMax: [1, 1, 1],
+    });
+    const mount = socket(mk(item, 'plug', 0), 'mount', 'grip');
+    const props = Object.assign(mount.userData.ashfox.hook.props, {
+      boundsMin: [0, 0, 0],
+      boundsMax: [1, 1, 1],
+    });
     const main = host.getObjectByName('weapon')!;
     Object.assign(main.userData.ashfox, { limb: 'arm', side: 'right', role: 'end_limb' });
     Object.assign(socket(main.children[0]!, 'grasp', 'grip').userData.ashfox.hook.props, {
@@ -184,8 +197,24 @@ registerTest(
       end: 'joint_end_limb',
     });
     socket(mk(item, 'decoy', 0), 'offhand_grip', 'effect').position.x = -1;
+    const carrier = spawn(host.clone(), { ...ctx, spawnChild: async () => spawn(item.clone()) });
+    const attach = () => carrier.equip(slot, 'tool');
+    carrier.root.scale.setScalar(1.6);
+    await attach();
+    const ornament = (await attach())!;
+    const anchor = carrier.getAnchor(slot)!;
+    anchor.parent!.rotation.z = Math.PI / 2;
+    props.boundsMax[0] = 2;
+    await assert.rejects(attach(), /Incompatible/);
+    assert.equal(ornament.root.parent, anchor);
+    assert.ok(Math.abs(ornament.root.getWorldPosition(new THREE.Vector3()).x + 1.6) < 1e-6);
+    carrier.unequip(slot);
+    assert.equal(carrier.getAnchor(slot), anchor);
+    props.boundsMax[0] = 1;
+    await attach();
+    carrier.dispose();
     const target = socket(mk(item, 'target', 0), 'rail', 'support');
-    item.userData.ashfox = { weapon: { hands: 2 } };
+    item.userData.ashfox.weapon = { hands: 2 };
     const owner = spawn(host, { ...ctx, spawnChild: async () => spawn(item.clone()) });
     const equip = () => owner.equip('grasp', 'tool');
     const rail = (await equip())!.anchors.rail!;

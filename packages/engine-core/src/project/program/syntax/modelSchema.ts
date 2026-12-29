@@ -218,6 +218,7 @@ export const modelSchemas = deepFreeze({
   }),
   bind: rig('bind', { parent_origin: expressionField }),
   socketContract: rig('socket contract', {
+    ...expressions('clearance_min', 'clearance_max'),
     handedness,
     role: choices(SOCKET_ROLES),
   }),

@@ -1,7 +1,7 @@
 import type { GameFileWire } from '../../spec/gameManifest';
 import * as THREE from 'three';
 import { ANIM_CULL_DISTANCE, DEFAULT_LOD_DISTANCES } from '../../spec/runtime';
-import { AshfoxEquipError } from './armor';
+import { AshfoxEquipError, readSocketMetadata } from './armor';
 import type { AshfoxCameraTarget, AshfoxHooksDoc, AshfoxSpawnOptions } from './types';
 
 export const CAM_SCRATCH = new THREE.Vector3();
@@ -189,6 +189,7 @@ export function collectAnchors(
       throw new Error(
         `ashfox: ${root.name || 'asset'} has ambiguous anchor "${hook.id}" on "${obj.name}".`,
       );
+    readSocketMetadata(obj);
     anchors[hook.id] = obj;
   };
   visit(root);
