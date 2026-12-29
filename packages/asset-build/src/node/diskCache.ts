@@ -37,7 +37,6 @@ let memoizedCompilerDigest: string | null = null;
 let tempSequence = 0;
 
 export interface NodeBuildOptions {
-  readonly stageWorld?: import('./workerPool').WorkerEventEmitter;
   readonly noCache?: boolean;
   readonly cacheDir?: string;
   readonly compilerInvalidator?: string;

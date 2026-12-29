@@ -152,6 +152,35 @@ const run = async (): Promise<void> => {
       .replace('room timber ', 'room loft ')
       .replace('profile = timber;', 'profile = loft;');
     write(bank, custom);
+    // Interrupt a worker after it has begun writing the generation.
+    const scratch = path.join(root, 'scratch');
+    fs.mkdirSync(scratch);
+    const key = process.platform === 'win32' ? 'TEMP' : 'TMPDIR';
+    const previous = process.env[key];
+    process.env[key] = scratch;
+    const abort = new AbortController();
+    const watch = setInterval(() => {
+      if (fs.readdirSync(scratch, { recursive: true }).length > 1) abort.abort();
+    }, 10);
+    try {
+      await assert.rejects(
+        compileNodeBundle(
+          readSnapshot(path.join(root, '.ashfoxworkspace')),
+          'cancel',
+          abort.signal,
+          {
+            noCache: true,
+            offloadSingleTask: true,
+          },
+        ),
+        { code: 'build.cancelled' },
+      );
+      assert.deepEqual(fs.readdirSync(scratch), []);
+    } finally {
+      clearInterval(watch);
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
     const built = await build();
     const first = inspectPack(built);
     await refusesPartWorld(built);

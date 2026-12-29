@@ -349,17 +349,29 @@ export const checkGroundHere: CheckGround = async (tasks) => {
   return tasks.map(runGroundTask);
 };
 
-/** Every ground is closed, walkable where it says so, and stands on the floor of the others. */
-export const assertGrounds = (
-  tasks: readonly GroundTask[],
-  replies: readonly GroundReply[],
-): void => {
-  let floor: number | undefined;
-  replies.forEach(({ result }, at) => {
-    const { path } = tasks[at]!.tile.pack;
-    if ('fault' in result) refuseWorld(`${path} ${result.fault}`);
-    else if ((floor ??= result.floor) !== result.floor) {
-      refuseWorld(`${path} stands on another floor than ${tasks[0]!.tile.pack.path}`);
+/** Hold one window of inputs and replies, reporting the first fault in tile order. */
+export const assertGrounds = async (
+  tasks: AsyncIterable<GroundTask>,
+  check: CheckGround,
+  size: number,
+): Promise<void> => {
+  let first: { floor: number; path: string } | undefined;
+  const window: GroundTask[] = [];
+  const flush = async () => {
+    const replies = await check(window);
+    for (const [at, reply] of replies.entries()) {
+      const { result } = reply;
+      const { path } = window[at]!.tile.pack;
+      if ('fault' in result) return refuseWorld(`${path} ${result.fault}`);
+      first ??= { path, floor: result.floor };
+      if (first.floor !== result.floor)
+        refuseWorld(`${path} stands on another floor than ${first.path}`);
     }
-  });
+    window.length = 0;
+  };
+  for await (const task of tasks) {
+    window.push(task);
+    if (window.length === size) await flush();
+  }
+  if (window.length) await flush();
 };

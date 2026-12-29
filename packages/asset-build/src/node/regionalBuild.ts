@@ -16,8 +16,7 @@
 import { loadVoxelModule } from '../bundle/sdk';
 import { worldContent } from '../../../library/sdk/content/worldLife';
 import { randomUUID } from 'node:crypto';
-import * as fs from 'node:fs';
-import * as os from 'node:os';
+import { generationFiles, withWorldDirectory } from './regionalFiles';
 import * as path from 'node:path';
 import { serialize } from 'node:v8';
 import { isMainThread, workerData } from 'node:worker_threads';
@@ -45,9 +44,7 @@ import {
 } from '../bundle/contract';
 import { currentOf, publishRegional } from '../bundle/regional/publish';
 import { runGroundTask } from '../bundle/regional/gate';
-import type { CheckGround } from '../bundle/regional/gate';
 import { verifyGeneration } from '../bundle/regional/verify';
-import { compareText } from '@ashfox/internal-contracts';
 import { digest, json } from '../shared/digest';
 import {
   createDiskCache,
@@ -145,24 +142,7 @@ const tilePool =
     };
   };
 
-// Bound the number of requests and surface the first failure in tile order.
-const groundPool =
-  (jobs: ReturnType<typeof regionalJobs>): CheckGround =>
-  async (tasks) => {
-    const results = [];
-    for (let start = 0; start < tasks.length; start += jobs.size) {
-      const chunk = tasks.slice(start, start + jobs.size);
-      const replies = await Promise.allSettled(chunk.map((task) => jobs.run(task, runGroundTask)));
-      for (const reply of replies) {
-        if (reply.status === 'rejected') throw reply.reason;
-        results.push(reply.value);
-      }
-    }
-    return results;
-  };
-
 interface Publication {
-  readonly stage?: (file: Artifact | string) => void;
   /** Files the workspace delivers on their own: each passes the gate of its kind here too. */
   readonly delivered: ReadonlySet<string>;
   readonly cache: DiskCacheContext;
@@ -223,23 +203,30 @@ const prepareWorld = async (
 };
 
 /** Lays a world out and publishes it under `root`. */
-const publishWorld = async (root: string, world: RegionalWorld, options: Publication) => {
+export const publishWorld = async (root: string, world: RegionalWorld, options: Publication) => {
   const { cache, signal, check } = options;
   const jobs = regionalJobs(options.jobs, signal);
-  const { write, work } = await prepareWorld(world, options, jobs);
-  const { plan } = write;
-  const outputs = writeRegional(write);
-  let report: RegionalReport | undefined;
-  const checked = async function* () {
-    report = yield* outputs;
-    check?.(plan.warnings);
-  };
   try {
-    const checkGround = groundPool(jobs);
+    const { write, work } = await prepareWorld(world, options, jobs);
+    const { plan } = write;
+    const outputs = writeRegional(write);
+    let report: RegionalReport | undefined;
+    const checked = async function* () {
+      report = yield* outputs;
+      check?.(plan.warnings);
+    };
     const published = await publishRegional(root, checked(), {
       signal,
-      checkGround,
-      stageFile: options.stage,
+      jobs: jobs.size,
+      checkGround: async (tasks) => {
+        const replies = await Promise.allSettled(
+          tasks.map((task) => jobs.run(task, runGroundTask)),
+        );
+        return replies.map((reply) => {
+          if (reply.status === 'rejected') throw reply.reason;
+          return reply.value;
+        });
+      },
     });
     return {
       ...published,
@@ -259,22 +246,6 @@ const publishWorld = async (root: string, world: RegionalWorld, options: Publica
   }
 };
 
-const filesUnder = (root: string, directory = ''): readonly Artifact[] =>
-  fs
-    .readdirSync(path.join(root, directory), { withFileTypes: true })
-    .sort((a, b) => compareText(a.name, b.name))
-    .flatMap((entry) => {
-      const name = directory ? `${directory}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) return filesUnder(root, name);
-      // A small file is read into a shared pool; a copy owns its bytes and can be handed over.
-      return [
-        {
-          path: name,
-          bytes: new Uint8Array(fs.readFileSync(path.join(root, name))),
-        },
-      ];
-    });
-
 /**
  * Publishes a world into memory: the files a build of it would write under its directory. Placed
  * files are not gated here, since each delivered one is checked as an entry of its own. Without a
@@ -284,12 +255,10 @@ export const worldGenerationFiles = async (
   world: RegionalWorld,
   {
     cache,
-    stage,
     jobs = resolveWorkerCount(Number.MAX_SAFE_INTEGER),
     signal,
   }: {
     readonly cache?: DiskCacheContext;
-    readonly stage?: Publication['stage'];
     readonly jobs?: number;
     readonly signal?: AbortSignal;
   },
@@ -297,20 +266,15 @@ export const worldGenerationFiles = async (
   readonly files: readonly Artifact[];
   readonly warnings: Warnings;
 }> => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-'));
-  try {
-    const { warnings, generation } = await publishWorld(root, world, {
-      stage,
+  return withWorldDirectory(async (root) => {
+    const { warnings } = await publishWorld(root, world, {
       delivered: new Set(),
       cache: cache ?? createDiskCache(root, 'memory', { noCache: true }),
       jobs,
       signal,
     });
-    stage?.(generation);
-    return { files: filesUnder(root), warnings };
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+    return { files: generationFiles(root), warnings };
+  });
 };
 
 /** The world at `entryPath` of a snapshot, as the planner, its views and its build read it. */

@@ -32,12 +32,12 @@ const GENERATIONS = 'generations';
 const STAGING = '.staging-';
 
 interface PublishOptions {
-  readonly stageFile?: (file: { path: string; bytes: Uint8Array }) => void;
   readonly signal?: AbortSignal;
   /** As the writer of the files takes it. */
   readonly partBytes?: number;
   /** Runs the geometry checks, on a pool where the caller has one. */
   readonly checkGround?: CheckGround;
+  readonly jobs?: number;
 }
 
 interface RegionalPublication {
@@ -145,12 +145,11 @@ const stage = async (
   files: AsyncIterable<RegionalOutput> | Iterable<RegionalOutput>,
   staging: string,
   previous: string | null,
-  { signal, partBytes, stageFile }: PublishOptions,
+  { signal, partBytes }: PublishOptions,
 ) => {
   const index = createHash('sha256');
   const tally = { written: 0, linked: 0, writtenBytes: 0 };
   const place = (path: string, bytes: Uint8Array): void => {
-    stageFile?.({ path, bytes });
     const target = join(staging, path);
     mkdirSync(dirname(target), { recursive: true });
     const old = previous && join(previous, path);
@@ -224,7 +223,13 @@ export const publishRegional = async (
   try {
     const { pointer, indexFiles, ...tally } = await stage(files, staging, previous, options);
     const { generation } = pointer;
-    const named = await verifyGeneration(staging, pointer, options.checkGround);
+    const named = await verifyGeneration(
+      staging,
+      pointer,
+      options.checkGround,
+      options.signal,
+      options.jobs,
+    );
     if (named !== tally.written + tally.linked + indexFiles) {
       throw new Error('Regional output refused: it holds files that its index does not name');
     }

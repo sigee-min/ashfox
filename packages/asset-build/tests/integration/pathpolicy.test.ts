@@ -144,8 +144,7 @@ try {
     const mirrors = fs.readdirSync(mirror).sort();
     await assert.rejects(
       withOutputLocks(snapshot, () =>
-        publishBundle(snapshot, async (stage) => {
-          stage('seed_pouch', built.artifacts[0]!);
+        publishBundle(snapshot, async () => {
           throw new Error('compiler failure');
         }),
       ),

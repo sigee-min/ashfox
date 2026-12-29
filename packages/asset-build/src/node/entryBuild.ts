@@ -4,6 +4,8 @@ import {
   type WorkspaceCueModelTarget,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
+import { join } from 'node:path';
+import { generationFiles, withWorldDirectory } from './regionalFiles';
 import { compileChecked } from '../bundle/compileCore';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type FailureDiagnostic, type DiskCacheContext } from '../bundle/contract';
@@ -366,7 +368,7 @@ const scheduleBuildJobs = (
   outerSignal: AbortSignal | undefined,
   options: NodeBuildOptions | undefined,
 ): Promise<void>[] => {
-  const { settings, stageWorld } = options ?? {};
+  const { settings } = options ?? {};
   const byKind = new Map<AssetBuildKind, PlannedEntry[]>();
   for (const entry of uncached) {
     const list = byKind.get(entry.kind) ?? [];
@@ -386,32 +388,41 @@ const scheduleBuildJobs = (
         batchSignal,
       );
 
-    const tasks = entries.map((e) => {
-      const task = buildEntryTask(
-        e,
-        targetsByEntry.get(entrySelectorKey(e.entry)) ?? [],
-        cache,
-        settings,
+    const build = async (directory?: string) => {
+      const tasks = entries.map((e, i) => {
+        const task = buildEntryTask(
+          e,
+          targetsByEntry.get(entrySelectorKey(e.entry)) ?? [],
+          cache,
+          settings,
+        );
+        return task.kind === 'build-world'
+          ? { ...task, structures, root: directory && join(directory, String(i)) }
+          : task;
+      });
+      const replies = await pool.run(
+        tasks,
+        (task) => executor.executeWorkerTask(task, batchSignal),
+        batchSignal,
       );
-      return task.kind === 'build-world' ? { ...task, structures, stage: !!stageWorld } : task;
-    });
-    const replies = await pool.run(
-      tasks,
-      (task) => executor.executeWorkerTask(task, stageWorld),
-      batchSignal,
-      undefined,
-      stageWorld,
-    );
-    assertNotAborted(outerSignal);
-    entries.forEach((entry, idx) =>
-      storeBuildReply(
-        entry,
-        replies[idx]! as CompleteReply,
-        targetsByEntry.get(entrySelectorKey(entry.entry)) ?? [],
-        cache,
-        resolved,
-      ),
-    );
+      assertNotAborted(outerSignal);
+      entries.forEach((entry, idx) => {
+        const targets = targetsByEntry.get(entrySelectorKey(entry.entry)) ?? [];
+        let reply = replies[idx]! as CompleteReply;
+        if (reply.kind === 'world-generation') {
+          const files = generationFiles(join(directory!, String(idx)));
+          reply = {
+            kind: 'build-entry',
+            productKind: 'world',
+            metadata: {},
+            warnings: reply.warnings,
+            targets: targets.map(({ name }) => ({ targetName: name, files })),
+          };
+        }
+        storeBuildReply(entry, reply, targets, cache, resolved);
+      });
+    };
+    return kind === 'world' ? withWorldDirectory(build) : build();
   });
 };
 

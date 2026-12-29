@@ -19,7 +19,8 @@ import {
   openRegionalWorld,
 } from '@ashfox/engine-core/exports/regional';
 import { BuildFailure } from '../bundle/contract';
-import { worldGenerationFiles } from './regionalBuild';
+import { publishWorld } from './regionalBuild';
+import { resolveWorkerCount } from './workerPool';
 import type {
   PrepareStructures,
   PreparedStructures,
@@ -59,7 +60,7 @@ const preparedStructure = (bytes?: SharedArrayBuffer) => {
 
 export const runBuildWorldTask = async (
   task: BuildWorldTaskInput,
-  emit?: import('./workerPool').WorkerEventEmitter,
+  signal?: AbortSignal,
 ): Promise<NonWorldWorkerTaskResult> => {
   const { entry, entryPath, targets, cache } = task;
   const world = openRegionalWorld(
@@ -81,19 +82,11 @@ export const runBuildWorldTask = async (
     const { warnings } = world.layOut().plan;
     return { kind: 'check-entry', productKind: 'world', entry, warnings };
   }
-  const { files, warnings } = await worldGenerationFiles(world, {
+  const { warnings } = await publishWorld(task.root!, world, {
     cache,
-    stage: task.stage
-      ? (value) => {
-          for (const target of targets) emit!(target.name, value);
-        }
-      : undefined,
+    signal,
+    delivered: new Set(),
+    jobs: resolveWorkerCount(Infinity),
   });
-  return {
-    warnings,
-    kind: 'build-entry',
-    productKind: 'world',
-    metadata: {},
-    targets: targets.map(({ name }) => ({ targetName: name, files })),
-  };
+  return { kind: 'world-generation', warnings };
 };
