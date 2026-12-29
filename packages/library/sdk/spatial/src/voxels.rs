@@ -251,7 +251,7 @@ struct Grid<'a> {
     section: usize,
     key: [i32; 3],
     ids: Option<Box<[u16; CELLS]>>,
-    #[cfg(feature = "render")]
+    #[cfg(feature = "projection")]
     mask: Option<Box<core::SkyMask>>,
     demand: core::Demand,
     lighting: Lighting<'a>,
@@ -417,7 +417,7 @@ impl Generation<'_> {
                 } else {
                     None
                 };
-                #[cfg(feature = "render")]
+                #[cfg(feature = "projection")]
                 let mask = if matches!(source.lighting, Lighting::Structure { .. }) {
                     ids.as_deref()
                         .map(|cells| core::SkyMask::new(&blocks, cells).map(Box::new))
@@ -428,7 +428,7 @@ impl Generation<'_> {
                 Ok(Grid {
                     section,
                     key: source.key,
-                    #[cfg(feature = "render")]
+                    #[cfg(feature = "projection")]
                     mask,
                     ids: ids.filter(|_| source.demand != core::Demand::Sky),
                     lighting: source.lighting,
@@ -472,7 +472,7 @@ impl Catalogue<'_> {
             for (index, g) in self.grids[start..end].iter().enumerate() {
                 let demand = plan.map_or(g.demand, |d| d[index]);
                 let lighting = g.lighting;
-                #[cfg(feature = "render")]
+                #[cfg(feature = "projection")]
                 let lighting = match lighting {
                     Lighting::Structure { sky, size, .. } if demand != core::Demand::Absent => {
                         Lighting::Structure {
