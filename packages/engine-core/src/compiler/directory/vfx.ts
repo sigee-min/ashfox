@@ -381,12 +381,7 @@ const lookupVfxPalette = (
   let resolved = target?.scope.palettes.get(target.name);
   if (!resolved && target) {
     const fields = target.scope.unit.designs?.[target.name];
-    const [core, mid, edge, smoke] = [
-      fields?.core,
-      fields?.mid,
-      fields?.edge ?? fields?.outer,
-      fields?.smoke,
-    ];
+    const [core, mid, edge, smoke] = [fields?.core, fields?.mid, fields?.edge, fields?.smoke];
     if (
       core?.kind === 'color' &&
       mid?.kind === 'color' &&

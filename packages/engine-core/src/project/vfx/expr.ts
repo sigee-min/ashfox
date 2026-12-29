@@ -15,6 +15,7 @@ import {
 } from '../program/syntax/blockLowering';
 import type { VfxCurveEasing, VfxLifeStop, VfxPaletteRole } from '../../vfx/contract';
 import { VfxInputError } from './contract';
+import type { VfxBlockFieldTable, VfxFieldDecoder } from './schema';
 
 export const failVfx = createDomainFail('vfx.syntax', 'vfx', (detail) => {
   throw new VfxInputError(detail);
@@ -128,7 +129,7 @@ export const asSize = (
     return failVfx(file, v.span, '(width, height)', v.kind);
   return [asNumber(v.elements[0]!, file, env), asNumber(v.elements[1]!, file, env)];
 };
-export const asVec3 = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): Vec3 => {
+const asVec3 = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): Vec3 => {
   const resolved = resolveExprRef(expr, env);
   return readVec3(
     resolved.kind === 'tuple' ? resolved.elements : null,
@@ -137,18 +138,14 @@ export const asVec3 = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): Vec3 
   );
 };
 
-export const asPointList = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): readonly Vec3[] => {
+const asPointList = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): readonly Vec3[] => {
   const resolved = resolveExprRef(expr, env);
   if (resolved.kind !== 'list')
     return failVfx(file, resolved.span, 'list of points', resolved.kind);
   return Object.freeze(resolved.elements.map((el) => asVec3(el, file, env)));
 };
 
-export const asRange = (
-  expr: AshfoxExpr,
-  file: string,
-  env?: VfxParamEnv,
-): readonly [number, number] => {
+const asRange = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): readonly [number, number] => {
   const resolved = resolveExprRef(expr, env);
   if (resolved.kind === 'range') {
     return [asNumber(resolved.min, file, env), asNumber(resolved.max, file, env)];
@@ -159,7 +156,7 @@ export const asRange = (
 
 const EASINGS: readonly VfxCurveEasing[] = ['linear', 'ease_out', 'ease_in', 'ease_in_out', 'snap'];
 
-export const asNumberCurve = (
+const asNumberCurve = (
   expr: AshfoxExpr,
   file: string,
   env?: VfxParamEnv,
@@ -193,19 +190,6 @@ export const asNumberCurve = (
   ]);
 };
 
-export const readEmission = (
-  props: ReadonlyMap<string, AshfoxExpr>,
-  file: string,
-  env?: VfxParamEnv,
-) => {
-  const gain = props.get('emissive');
-  const curve = props.get('emissive_over_life');
-  return {
-    ...(gain ? { emissive: asNumber(gain, file, env) } : {}),
-    ...(curve ? { emissiveOverLife: asNumberCurve(curve, file, env) } : {}),
-  };
-};
-
 const VALID_ROLES = new Set<VfxPaletteRole>(['core', 'mid', 'edge', 'smoke']);
 
 export const asPaletteRole = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): VfxPaletteRole =>
@@ -218,7 +202,7 @@ export const asPaletteRole = (expr: AshfoxExpr, file: string, env?: VfxParamEnv)
     failVfx,
   );
 
-export const asColorRoleList = (
+const asColorRoleList = (
   expr: AshfoxExpr,
   file: string,
   env?: VfxParamEnv,
@@ -238,4 +222,66 @@ export const asColorRoleList = (
     return Object.freeze(resolved.elements.map((e) => asPaletteRole(e, file, env)));
   }
   return Object.freeze([asPaletteRole(resolved, file, env)]);
+};
+
+const decodeVfxField = (
+  kind: Exclude<VfxFieldDecoder, 'skip'>,
+  expr: AshfoxExpr,
+  file: string,
+  env?: VfxParamEnv,
+): unknown => {
+  if (Array.isArray(kind)) return asChoice(expr, kind, file, env);
+  switch (kind) {
+    case 'num':
+      return asNumber(expr, file, env);
+    case 'bool': {
+      const resolved = resolveExprRef(expr, env);
+      return resolved.kind === 'boolean'
+        ? resolved.value
+        : failVfx(file, resolved.span, 'true | false', resolved.kind);
+    }
+    case 'vec3':
+      return asVec3(expr, file, env);
+    case 'range':
+      return asRange(expr, file, env);
+    case 'points':
+      return asPointList(expr, file, env);
+    case 'curve':
+      return asNumberCurve(expr, file, env);
+    case 'role':
+      return asPaletteRole(expr, file, env);
+    case 'roles':
+      return asColorRoleList(expr, file, env);
+    case 'subdiv': {
+      const n = asNumber(expr, file, env);
+      return n === 1 || n === 2 ? n : failVfx(file, expr.span, '1 | 2', String(n));
+    }
+  }
+};
+
+export const readVfxProps = (
+  props: ReadonlyMap<string, AshfoxExpr>,
+  table: VfxBlockFieldTable,
+  file: string,
+  env?: VfxParamEnv,
+): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  for (const [key, { kind, to, fallback }] of Object.entries(table)) {
+    if (kind === 'skip') continue;
+    const expr = props.get(key);
+    if (!expr && fallback === undefined) continue;
+    const value = expr
+      ? decodeVfxField(kind, expr, file, env)
+      : Array.isArray(fallback)
+        ? [...fallback]
+        : fallback;
+    if (Array.isArray(to)) {
+      const [a, b] = value as readonly [unknown, unknown];
+      out[to[0]] = a;
+      out[to[1]] = b;
+    } else {
+      out[(to as string | undefined) ?? key] = value;
+    }
+  }
+  return out;
 };
