@@ -68,7 +68,7 @@ fn main() -> Result<(), Error> {
         #[cfg(not(target_arch = "wasm32"))]
         if trace && case == 7 {
             let n = mesh.mesh(&b, [None; 6], &mut out)?;
-            assert_eq!(n, 6062);
+            assert_eq!(out[..n].iter().filter(|q| q[0] >> 30 != 3).count(), 6062);
             println!("[{raw:?},{:?}]", &out[..n]);
         }
         raw[0] ^= 1;
@@ -148,6 +148,99 @@ fn main() -> Result<(), Error> {
         placement: Placement::decode(&[0; 21])?,
         ..tiles[0]
     }];
+    let mut lower = empty.clone();
+    for i in 0..2724 {
+        lower.set(i, ((i + i / 16 + i / 256) % 2) as u16)?;
+    }
+    for z in [3, 7, 11] {
+        for x in 3..11 {
+            lower.set(3840 + z * 16 + x, 1)?;
+        }
+    }
+    let mut upper = empty.clone();
+    upper.set(3 * 16 + 3, 1)?;
+    let mut pair = [tiles[0]; 2];
+    pair[0].key[1] = -1;
+    pair[0].base = Some(lower.cells());
+    pair[1].base = Some(upper.cells());
+    let cmd = Command {
+        expected,
+        sequence: 1,
+    };
+    let budget2 = Budget { pages: 2, ..budget };
+    for (quads, dense) in [(8192, 0), (4096, 4)] {
+        let tier = Budget {
+            quads,
+            dense,
+            ..budget2
+        };
+        let mut w = World::open(expected, &blocks[..1], &pair, tier)?;
+        let before = w.geometry(0).unwrap().1.to_vec();
+        let edit = Edit {
+            cell: Cell(raised.id, [3, 0, 7]),
+            before: 0,
+            after: 1,
+        };
+        assert!(matches!(
+            w.stage(cmd, &[edit], &[], &mut || false),
+            Err(Error::BrickCapacity([0, -1, 0]))
+        ));
+        assert_eq!(w.geometry(0).unwrap().1, before);
+        assert_eq!(w.revision(), expected);
+        assert_eq!(w.cell(edit.cell)?, 0);
+    }
+    let mut beam = empty.clone();
+    for x in 0..8 {
+        beam.set(4080 + x, 1)?;
+    }
+
+    for n in [1, 2, 5] {
+        let mut ends = empty.clone();
+        let mut diagonal = pair;
+        diagonal[0].base = Some(beam.cells());
+        diagonal[1].key = [0, 0, 1];
+        for x in 0..n {
+            ends.set(x, 1 + (x % 2) as u16)?;
+        }
+        diagonal[1].base = Some(ends.cells());
+        diagonal[1].draw = false;
+        let evicted = World::open(expected, &blocks, &diagonal, budget2)?;
+        assert_eq!(evicted.geometry(0).unwrap().1.len(), 6);
+        diagonal[1].draw = true;
+        let mut scene = World::open(expected, &blocks, &diagonal, budget2)?;
+        let (_, q, ranges) = scene.geometry(0).unwrap();
+        let mut cuts = Vec::new();
+        for (i, &[a, b]) in q.iter().enumerate() {
+            if a >> 30 != 3 {
+                continue;
+            }
+            let [lo, hi] = quad_owner(q, i)?;
+            let face = ((lo >> 30) * 2 + (hi >> 20 & 1)) as usize;
+            assert!((ranges[face - 1]..ranges[face]).contains(&(i as u32)));
+            assert_eq!(hi & 1023, 511);
+            if face == 5 {
+                cuts.extend([b & 1023, b >> 10].into_iter().filter(|&v| v != 0));
+            }
+        }
+        assert_eq!(cuts, (1..=n as u32).map(|x| 64 * x).collect::<Vec<_>>());
+        let edit = Edit {
+            cell: Cell(raised.id, [0, 0, 16]),
+            before: 1,
+            after: 0,
+        };
+        let pending = scene.stage(cmd, &[edit], &[], &mut || false)?;
+        if n == 1 {
+            assert_eq!(pending.geometry(1).unwrap().1.len(), 6);
+        }
+    }
+    for edge in [
+        [3 << 30, 1],
+        [3 << 30 | 2, 1],
+        [3 << 30 | 1, 64],
+        [3 << 30 | 1, 2 | 1 << 10],
+    ] {
+        assert!(quad_owner(&[[0, 63], edge], 1).is_err());
+    }
     let mixed = blocks
         .into_iter()
         .chain(Block::custom("widget", 0x24, &boxes)?)
@@ -414,7 +507,8 @@ fn main() -> Result<(), Error> {
         let (brick, quads, ends) = w.geometry(0).unwrap();
         let mut start = 0;
         for (span, &end) in ends.iter().enumerate() {
-            for &[lo, hi] in &quads[start..end as usize] {
+            for i in start..end as usize {
+                let [lo, hi] = quad_owner(quads, i)?;
                 let rule = brick.palette().faces()[(hi >> 21) as usize].rule;
                 assert_eq!(span / 6, rule.min(2) as usize);
                 if rule < 2 {
@@ -495,6 +589,9 @@ fn compare(brick: &Brick, wrap: bool, quads: &[Quad]) {
     }
     let half = |r: usize| r / 64 * 2 + [0, 1][r % 64];
     for &[a, b] in quads {
+        if a >> 30 == 3 {
+            continue;
+        }
         let (axis, sign) = ((a >> 30) as usize, (b >> 20 & 1) as usize);
         let mut p = [0usize, 10, 20].map(|s| (a as usize >> s) & 1023);
         p[axis] += sign;

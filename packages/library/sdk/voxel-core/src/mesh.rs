@@ -166,7 +166,9 @@ impl Mesher {
         {
             return Err(Error::Palette);
         }
-        let quads = self.build(brick, neighbors)?;
+        let raw = self.build(brick, neighbors)?.to_vec();
+        self.conform(&raw, &mut [0; 13], Vec::new())?;
+        let quads = &self.staged;
         out.get_mut(..quads.len())
             .ok_or(Error::Capacity)?
             .copy_from_slice(quads);
@@ -245,6 +247,107 @@ impl Mesher {
             self.direction(brick, halo, Direction::new(face))?;
         }
         Ok(&self.staged)
+    }
+
+    // Only a line with a splittable interval needs endpoints. A collision in
+    // the coarse line mask costs an extra lookup but cannot create a cut.
+    fn conform(
+        &mut self,
+        raw: &[Quad],
+        ends: &mut [u32; 13],
+        mut points: Vec<u64>,
+    ) -> Result<(), Error> {
+        let integer = points.iter().all(|p| p & 63 == 0)
+            && raw.iter().all(|&[lo, hi]| {
+                let axis = lo >> 30;
+                axis == 3
+                    || (lo & 0x03f0_fc3f == (63 * (hi >> 20 & 1)) << (axis * 10)
+                        && hi & 0xfc3f == 0xfc3f)
+            });
+        let step = if integer { 64 } else { 1 };
+        let mut needed = [0u64; 64];
+        let slot = |line: u64| {
+            let hash = (line >> 11).wrapping_mul(0x9e3779b97f4a7c15);
+            ((hash >> 58) as usize, 1u64 << ((hash >> 52) & 63))
+        };
+        let splittable =
+            |[lo, hi]: Quad| lo >> 30 != 3 && ((hi & 1023) >= step || (hi >> 10 & 1023) >= step);
+        for &q in raw.iter().filter(|&&q| splittable(q)) {
+            for (line, start, end) in edges(q) {
+                if end - start > u64::from(step) {
+                    let (i, bit) = slot(line);
+                    needed[i] |= bit;
+                }
+            }
+        }
+        for &q in raw {
+            if q[0] >> 30 == 3 {
+                continue;
+            }
+            for (line, start, end) in edges(q) {
+                let (i, bit) = slot(line);
+                if needed[i] & bit != 0 {
+                    points.extend([line | start, line | end]);
+                }
+            }
+        }
+        points.sort_unstable();
+        points.dedup();
+        self.staged.clear();
+        let mut ranges = ends.iter_mut().peekable();
+        for (index, &q) in raw.iter().enumerate() {
+            while ranges.peek().is_some_and(|end| **end == index as u32) {
+                *ranges.next().unwrap() = self.staged.len() as u32;
+            }
+            if q[0] >> 30 == 3 {
+                continue;
+            }
+            let owner = self.staged.len();
+            self.emit(q)?;
+            if !splittable(q) {
+                continue;
+            }
+            for (side, (line, start, end)) in edges(q).into_iter().enumerate() {
+                if end - start <= u64::from(step) {
+                    continue;
+                }
+                let lo = points.partition_point(|&v| v <= line + start);
+                let mut prev = 0;
+                for pair in points[lo..].chunks(2) {
+                    if pair[0] >= line + end {
+                        break;
+                    }
+                    let a = pair[0] - line - start;
+                    let b = pair
+                        .get(1)
+                        .filter(|&&x| x < line + end)
+                        .map_or(0, |&x| x - line - start);
+                    let i = self.staged.len();
+                    self.emit([
+                        3 << 30 | (prev as u32) << 15 | (side as u32) << 13 | (i - owner) as u32,
+                        (a | b << 10) as u32,
+                    ])?;
+                    quad_owner(&self.staged, i)?;
+                    prev = b;
+                }
+            }
+        }
+        for end in ranges {
+            *end = self.staged.len() as u32;
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(
+        &mut self,
+        out: &mut Vec<Quad>,
+        ends: &mut [u32; 13],
+        points: Vec<u64>,
+    ) -> Result<(), Error> {
+        self.conform(out, ends, points)?;
+        self.reserve(out, self.staged.len())?;
+        out.extend_from_slice(&self.staged);
+        Ok(())
     }
 
     fn emit(&mut self, q: Quad) -> Result<(), Error> {
@@ -456,5 +559,197 @@ impl Mesher {
             }
         }
         Ok(())
+    }
+}
+
+/// Resolve a page-local record, rejecting indirect owners and malformed cuts.
+pub fn quad_owner(quads: &[Quad], i: usize) -> Result<Quad, Error> {
+    let &[bits, cuts] = quads.get(i).ok_or(Error::Coordinate)?;
+    if bits >> 30 != 3 {
+        return Ok([bits, cuts]);
+    }
+    let back = (bits & 8191) as usize;
+    let owner = quads[i.checked_sub(back).ok_or(Error::Coordinate)?];
+    let side = bits >> 13 & 3;
+    let span = (owner[1] >> ((side / 2) * 10) & 1023) + 1;
+    let prev = bits >> 15 & 1023;
+    let first = cuts & 1023;
+    let second = cuts >> 10;
+    if owner[0] >> 30 == 3
+        || bits >> 25 & 31 != 0
+        || prev >= first
+        || first >= span
+        || second != 0 && (first >= second || second >= span)
+    {
+        return Err(Error::Coordinate);
+    }
+    if back == 1 {
+        if prev != 0 {
+            return Err(Error::Coordinate);
+        }
+    } else {
+        let [last, pair] = quads[i - 1];
+        let prior_side = last >> 13 & 3;
+        if last >> 30 != 3
+            || (last & 8191) as usize + 1 != back
+            || prior_side > side
+            || if prior_side == side {
+                prev == 0 || prev != pair >> 10
+            } else {
+                prev != 0
+            }
+        {
+            return Err(Error::Coordinate);
+        }
+    }
+    Ok(owner)
+}
+
+// Axis and two fixed 11-bit coordinates identify a line, including rank
+// 1024 on the high brick boundary. The low 11 bits sort points along it.
+fn edges([lo, hi]: Quad) -> [(u64, u64, u64); 4] {
+    let d = Direction::new((lo >> 30) as usize * 2);
+    let mut p = [lo, lo >> 10, lo >> 20].map(|x| u64::from(x & 1023));
+    p[d.axis] += u64::from(hi >> 20 & 1);
+    let mut q = p;
+    q[d.u] += u64::from((hi & 1023) + 1);
+    q[d.v] += u64::from((hi >> 10 & 1023) + 1);
+    core::array::from_fn(|i| {
+        let (u, v) = if i < 2 { (d.u, d.v) } else { (d.v, d.u) };
+        let mut r = p;
+        if i % 2 != 0 {
+            r[v] = q[v];
+        }
+        let line = (u as u64) << 33 | r[(u + 1) % 3] << 22 | r[(u + 2) % 3] << 11;
+        (line, p[u], q[u])
+    })
+}
+
+// Translate only the fixed coordinates here. Along the shared line a
+// neighbour may introduce an interior fraction absent from the destination.
+#[derive(Default, PartialEq)]
+pub(super) struct Boundary {
+    pub points: Vec<u64>,
+    pub missing: Vec<f32>,
+}
+
+impl Boundary {
+    pub fn collect(
+        &mut self,
+        offset: [i32; 3],
+        src: &crate::transaction::Page,
+        dst: &crate::transaction::Page,
+    ) {
+        let source = src.brick.palette();
+        let target = dst.brick.palette();
+        let rank = |x: u64| {
+            if x & 63 == 0 || source.fractions == target.fractions {
+                return Some(x);
+            }
+            let f = crate::compact::fraction(source, (x & 63) as u8);
+            target
+                .fractions
+                .binary_search_by(|v| v.total_cmp(&f))
+                .ok()
+                .map(|i| (x & !63) + i as u64 + 1)
+        };
+        let map = |x: u64, d: i32| match (x, d) {
+            (0, 1) => Some(1024),
+            (1024, -1) => Some(0),
+            (_, 0) => rank(x),
+            _ => None,
+        };
+        // Reject rectangles away from the shared plane before enumerating
+        // their four lines. For edge neighbours either plane is sufficient.
+        let plane = offset.iter().position(|&v| v != 0).unwrap();
+        let shift = plane * 10;
+        for &q @ [lo, hi] in &src.quads {
+            let normal = (lo >> 30) as usize;
+            if normal == 3 {
+                continue;
+            }
+            let low = (lo >> shift) & 1023;
+            if offset[plane] > 0 {
+                if low != 0 {
+                    continue;
+                }
+            } else {
+                let reach = if normal == plane {
+                    hi >> 20 & 1
+                } else if Direction::new(2 * normal).u == plane {
+                    (hi & 1023) + 1
+                } else {
+                    (hi >> 10 & 1023) + 1
+                };
+                if low + reach != 1024 {
+                    continue;
+                }
+            }
+            for (line, start, end) in edges(q) {
+                let axis = (line >> 33) as usize;
+                if offset[axis] != 0 {
+                    continue;
+                }
+                let Some(a) = map((line >> 22) & 2047, offset[(axis + 1) % 3]) else {
+                    continue;
+                };
+                let Some(b) = map((line >> 11) & 2047, offset[(axis + 2) % 3]) else {
+                    continue;
+                };
+                let key = (axis as u64) << 33 | a << 22 | b << 11;
+                for x in [start, end] {
+                    if let Some(t) = rank(x) {
+                        self.points.push(key | t);
+                    } else {
+                        let f = crate::compact::fraction(source, (x & 63) as u8);
+                        let insertion =
+                            target.fractions.partition_point(|&v| v < f) as u64 + (x & !63);
+                        if !self.missing.contains(&f)
+                            && dst.quads.iter().filter(|q| q[0] >> 30 != 3).any(|&q| {
+                                edges(q)
+                                    .iter()
+                                    .any(|&(l, s, e)| l == key && s <= insertion && insertion < e)
+                            })
+                        {
+                            self.missing.push(f);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    pub fn changed(
+        src: &crate::transaction::Page,
+        old: &crate::transaction::Page,
+        dst: &crate::transaction::Page,
+        offset: [i32; 3],
+    ) -> bool {
+        let border = |page| {
+            let mut b = Self::default();
+            b.collect(offset, page, dst);
+            b.points.sort_unstable();
+            b.points.dedup();
+            b
+        };
+        let a = border(src);
+        let b = border(old);
+        if a == b {
+            return false;
+        }
+        if !a.missing.is_empty() {
+            return true;
+        }
+        // Boundary vertices outside every destination interval cannot
+        // change its records and must not spend a pending page.
+        dst.quads.iter().filter(|q| q[0] >> 30 != 3).any(|&q| {
+            edges(q).iter().any(|&(line, start, end)| {
+                let cuts = |points: &[u64]| {
+                    let lo = points.partition_point(|&p| p <= line + start);
+                    let hi = points.partition_point(|&p| p < line + end);
+                    lo..hi
+                };
+                a.points[cuts(&a.points)] != b.points[cuts(&b.points)]
+            })
+        })
     }
 }

@@ -16,6 +16,7 @@ interface VoxelTables {
   voxelLight: { value: THREE.DataTexture };
 }
 const voxelDeclarations = `
+#define ASHFOX_VOXEL_CORNERS
 uniform float voxelUvScale;
 uniform ivec2 voxelGaps[7];
 #ifdef VOXEL_TRIM
@@ -26,6 +27,14 @@ vec4 voxelVertexData(int k) { return texelFetch(voxelTrim,ivec2(k&1023,k>>10),0)
 #endif
 uniform highp usampler2D voxelRows;
 uniform highp sampler2D voxelLight;
+uvec2 voxelRecord(int address,int firstRow){
+  uvec4 pair=texelFetch(voxelRows,ivec2((address>>1)&63,firstRow+(address>>7)),0);
+  return (address&1)==0?pair.xy:pair.zw;
+}
+vec4 voxelSample(int slot){
+  vec4 value=texelFetch(voxelLight,ivec2(slot&63,slot>>6),0);
+  return vec4(value.x,round(value.yzw*255.));
+}
 float voxelEndpoint(int rank){
   return float(rank >> 6) + uintBitsToFloat(texelFetch(voxelRows,ivec2(rank & 63,0),0).r);
 }
@@ -44,66 +53,12 @@ for(int i=0;i<7;i++){
   if(gap.y==0 || quad<gap.x)break;
   quad+=gap.y;
 }
-int address=quad;
-#ifdef VOXEL_TRIM
-if(quad>=voxelCount)address=0;
-#endif
-int firstQuadRow=int(texelFetch(voxelRows,ivec2(0),0).g);
-uvec4 pair=texelFetch(voxelRows,ivec2((address>>1)&63,firstQuadRow+(address>>7)),0);
-uvec2 packedQuad=(quad&1)==0?pair.xy:pair.zw;
-uint qa=packedQuad.x, qb=packedQuad.y;
-int axis=int(qa>>30u), positive=int((qb>>20u)&1u);
-int u=axis==0?2:0, v=3-axis-u;
-ivec3 low=ivec3(uvec3(qa,qa>>10u,qa>>20u)&1023u);
-low[axis]+=positive;
-ivec3 high=low;
-high[u]+=int(qb&1023u)+1;
-high[v]+=int((qb>>10u)&1023u)+1;
-vec3 normal=vec3(0.);
-normal[axis]=float(positive*2-1);
-vec3 faceU=vec3(0.);
-faceU[u]=axis==1?1.:(axis==0?-normal.x:normal.z);
-vec3 faceV=cross(normal,faceU);
 int corner=gl_VertexID&3;
-ivec3 endpoint=low;
-if((corner==1 || corner==2)!=(faceU[u]<0.))endpoint[u]=high[u];
-if((corner>=2)!=(faceV[v]<0.))endpoint[v]=high[v];
-vec3 position=voxelPoint(endpoint);
-voxelLocal=position;
-voxelOutward=normal;
-int row=int(qb>>21u);
-uvec4 face=texelFetch(voxelRows,ivec2(row&63,1+(row>>6)),0);
-uint ashfoxLayer=face.x;
-vec2 uv=vec2(dot(position,faceU),-dot(position,faceV)+float(face.y&128u)/256.);
-vec2 limits=vec2(dot(voxelPoint(high)-voxelPoint(low),abs(faceU)),dot(voxelPoint(high)-voxelPoint(low),abs(faceV)));
-vec2 st=vec2(corner==1 || corner==2?limits.x:0.,corner>=2?0.:limits.y);
-vec3 tangentU=faceU;
-if((face.y&1u)!=0u){
-  uv=vec2(-uv.y,uv.x);
-  st=vec2(limits.y-st.y,st.x);
-  limits=limits.yx;
-  tangentU=faceV;
-}
-// A partial box owns a cell edge only on a complete, grid-aligned side.
-voxelAxis=all(equal((low|high)&63,ivec3(0)))?tangentU:vec3(0.);
-vec4 tangent=vec4(tangentU,-1.);
-vec4 _pom_bounds=vec4(uv-st,uv-st+limits);
-uv/=voxelUvScale;
-_pom_bounds/=voxelUvScale;
-vec2 uv1=vec2(1.,0.);
-vec4 _sky_edge=vec4(1.,1.,0.,0.);
-vec4 _light_st=vec4(0.,0.,limits);
-vec3 color=vec3(1.);
-if(VOXEL_TERRAIN){
-  int slot=4*quad+int(endpoint[u]==high[u])+2*int(endpoint[v]==high[v]);
-  vec4 sampleAt=texelFetch(voxelLight,ivec2(slot&63,slot>>6),0);
-  _sky_edge.xy=vec2(sampleAt.x,round(sampleAt.y*255.));
-  _light_st.xy=round(sampleAt.zw*255.);
-  color*=1.-.2*floor(_light_st.x/64.);
-  _light_st.x=mod(_light_st.x,64.);
-}
-voxelTint=vec4(vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/255.,1.);
-if(face.w!=VOXEL_SURFACE)position=vec3(0.);
+vec3 position,normal=vec3(0.),color=vec3(1.);
+vec2 uv,uv1=vec2(1.,0.);
+vec4 tangent,_pom_bounds,_sky_edge=vec4(1.,1.,0.,0.),_light_st=vec4(0.);
+float voxelWeight=0.;
+uint ashfoxLayer;
 #ifdef VOXEL_TRIM
 if(quad>=voxelCount){
   int k=((quad-voxelCount)*3+min(2,corner))*5;
@@ -116,7 +71,6 @@ if(quad>=voxelCount){
   voxelOutward=norm.xyz;
   tangent=voxelVertexData(k+2);
   voxelAxis=vec3(0.);
-  _light_st.zw=vec2(0.);
   if(stId.w>0.){
     uint edge=uint(stId.w-1.), size=uint(abs(tangent.w)-1.);
     tangent.w=sign(tangent.w);
@@ -127,8 +81,83 @@ if(quad>=voxelCount){
   uv=stId.xy;
   _pom_bounds=voxelVertexData(k+4);
   voxelTint=vec4(VOXEL_PANE?_pom_bounds.rgb:vec3(norm.w),0.);
-}
+}else
 #endif
+{
+int firstQuadRow=int(texelFetch(voxelRows,ivec2(0),0).g);
+uvec2 record=voxelRecord(quad,firstQuadRow);
+uint edgeBits=record.x, cuts=record.y;
+bool edge=(edgeBits>>30u)==3u;
+if(edge){
+  quad-=int(edgeBits&8191u);
+  record=voxelRecord(quad,firstQuadRow);
+}
+uint qa=record.x, qb=record.y;
+int axis=int(qa>>30u), positive=int((qb>>20u)&1u);
+int u=axis==0?2:0, v=3-axis-u;
+ivec3 low=ivec3(uvec3(qa,qa>>10u,qa>>20u)&1023u);
+low[axis]+=positive;
+ivec3 high=low;
+high[u]+=int(qb&1023u)+1;
+high[v]+=int((qb>>10u)&1023u)+1;
+
+normal[axis]=float(positive*2-1);
+vec3 faceU=vec3(0.);
+faceU[u]=axis==1?1.:(axis==0?-normal.x:normal.z);
+vec3 faceV=cross(normal,faceU);
+
+ivec3 endpoint=low;
+if((corner==1 || corner==2)!=(faceU[u]<0.))endpoint[u]=high[u];
+if((corner>=2)!=(faceV[v]<0.))endpoint[v]=high[v];
+int side=int((edgeBits>>13u)&3u);
+int along=side<2?u:v;
+if(edge){
+  int fixedAxis=side<2?v:u;
+  bool forward=((axis==2)==(positive==1))==(side==0||side==3);
+  int k=forward?corner:(4-corner)&3;
+  int first=int((edgeBits>>15u)&1023u), second=int((cuts>>10u)&1023u);
+  endpoint[fixedAxis]=(side&1)==0?low[fixedAxis]:high[fixedAxis];
+  endpoint[along]=k==0?high[along]:k==1?low[along]+first:k==2?low[along]+int(cuts&1023u):second!=0?low[along]+second:high[along];
+}
+position=voxelPoint(endpoint);
+voxelLocal=position;
+voxelOutward=normal;
+int row=int(qb>>21u);
+uvec4 face=texelFetch(voxelRows,ivec2(row&63,1+(row>>6)),0);
+ashfoxLayer=face.x;
+uv=vec2(dot(position,faceU),-dot(position,faceV)+float(face.y&128u)/256.);
+vec3 origin=voxelPoint(low), extent=voxelPoint(high)-origin;
+vec2 limits=vec2(extent[u],extent[v]);
+vec2 st=vec2(faceU[u]>0.?position[u]-origin[u]:limits.x-(position[u]-origin[u]),
+             faceV[v]<0.?position[v]-origin[v]:limits.y-(position[v]-origin[v]));
+vec3 tangentU=faceU;
+if((face.y&1u)!=0u){
+  uv=vec2(-uv.y,uv.x);
+  st=vec2(limits.y-st.y,st.x);
+  limits=limits.yx;
+  tangentU=faceV;
+}
+// A partial box owns a cell edge only on a complete, grid-aligned side.
+voxelAxis=all(equal((low|high)&63,ivec3(0)))?tangentU:vec3(0.);
+tangent=vec4(tangentU,-1.);
+_pom_bounds=vec4(uv-st,uv-st+limits);
+uv/=voxelUvScale;
+_pom_bounds/=voxelUvScale;
+_light_st.zw=limits;
+if(VOXEL_TERRAIN){
+  int slot=4*quad+int(endpoint[u]==high[u])+2*int(endpoint[v]==high[v]);
+  vec4 a=voxelSample(slot), b=a;
+  if(edge && endpoint[along]!=low[along] && endpoint[along]!=high[along]){
+    b=voxelSample(slot+(along==u?1:2));
+    voxelWeight=(position[along]-origin[along])/extent[along];
+  }
+  _sky_edge.xy=mix(a.xy,b.xy,voxelWeight);
+  color*=1.-.2*mix(floor(a.z/64.),floor(b.z/64.),voxelWeight);
+  _light_st.xy=mod(vec2(a.z,b.z),64.);
+}
+voxelTint=vec4(vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/255.,1.);
+if(face.w!=VOXEL_SURFACE)position=vec3(0.);
+}
 `;
 const voxelLighting = `
 precision highp float;

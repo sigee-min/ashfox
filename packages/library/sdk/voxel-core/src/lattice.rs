@@ -50,7 +50,13 @@ pub fn ground_vertices<'a>(
     mut corner: impl FnMut([i32; 3], usize) -> Result<[u8; 4], Error>,
 ) -> Result<&'a [[u8; 4]], Error> {
     let rows = out.get_mut(..4 * quads.len()).ok_or(Error::Capacity)?;
-    for (&quad, vertices) in quads.iter().zip(rows.chunks_exact_mut(4)) {
+    for (j, vertices) in rows.chunks_exact_mut(4).enumerate() {
+        let quad = crate::quad_owner(quads, j)?;
+        if quads[j][0] >> 30 == 3 {
+            // The vertex decoder samples the owner and interpolates in physical units.
+            vertices.fill([0; 4]);
+            continue;
+        }
         let Span {
             face,
             u,

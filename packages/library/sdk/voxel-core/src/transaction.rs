@@ -493,7 +493,12 @@ impl<'a> World<'a> {
         };
         for (i, t) in tiles.iter().enumerate() {
             if t.draw && t.base.is_some() {
-                world.remesh(i, true)?;
+                world.remesh(i, true, &[])?;
+            }
+        }
+        for (i, t) in tiles.iter().enumerate() {
+            if t.draw && t.base.is_some() {
+                world.conform(i, true)?;
             }
         }
         world.illuminate(true, &mut || false)?;
@@ -729,7 +734,90 @@ impl<'a> World<'a> {
         self.dirty[s].geometry |= geometry;
         Ok(&mut self.staged[s])
     }
-    fn remesh(&mut self, i: usize, initial: bool) -> Result<(), Error> {
+    // A shared line can belong to a face or edge neighbour, never a corner.
+    fn incident(&self, i: usize) -> impl Iterator<Item = (usize, [i32; 3])> + '_ {
+        let key = self.tiles[i].index();
+        (0..27).filter_map(move |k: i32| {
+            let delta = [k % 3 - 1, k / 3 % 3 - 1, k / 9 - 1];
+            if !(1..=2).contains(&delta.iter().map(|x| x.abs()).sum::<i32>()) {
+                return None;
+            }
+            let pos = Cell(key.0, core::array::from_fn(|a| key.1[a] + delta[a]));
+            let n = self.lookup(pos).ok()??;
+            self.tiles[n].draw.then_some((n, delta))
+        })
+    }
+
+    fn conform(&mut self, i: usize, initial: bool) -> Result<(), Error> {
+        if !self.tiles[i].draw || self.page(i).quads.is_empty() {
+            return Ok(());
+        }
+        let gather = |world: &Self| {
+            let mut border = mesh::Boundary::default();
+            for (n, delta) in world.incident(i) {
+                border.collect(delta, world.page(n), world.page(i));
+            }
+            border
+        };
+        let mut border = gather(self);
+        // Repacking can drop a rank used only by a previous diagonal cut.
+        // Keep all cuts still needed in this edit, without retaining dead ranks.
+        let mut cuts = Vec::new();
+        while !border.missing.is_empty() {
+            cuts.append(&mut border.missing);
+            cuts.sort_unstable_by(f32::total_cmp);
+            self.remesh(i, initial, &cuts)?;
+            border = gather(self);
+        }
+        let page = if initial {
+            &mut self.live[i]
+        } else {
+            &mut self.staged[self.slots[self.live.slots[i] as usize].unwrap()]
+        };
+        self.mesher
+            .finish(&mut page.quads, &mut page.ends, border.points)
+            .map_err(|e| {
+                if e == Error::Capacity {
+                    Error::BrickCapacity(self.tiles[i].key)
+                } else {
+                    e
+                }
+            })
+    }
+
+    fn refresh_edges(&mut self, cancel: &mut dyn FnMut() -> bool) -> Result<(), Error> {
+        // Compare the two exposed endpoint sets after greedy merging. An
+        // interior edit can shorten a rectangle all the way to the border.
+        let mut changed = BTreeSet::new();
+        for d in &self.dirty {
+            for (n, delta) in self.incident(d.tile) {
+                if self.slots[self.live.slots[n] as usize].is_some()
+                    || self.live[n].quads.is_empty()
+                {
+                    continue;
+                }
+                if mesh::Boundary::changed(
+                    self.page(d.tile),
+                    &self.live[d.tile],
+                    &self.live[n],
+                    delta.map(|v| -v),
+                ) {
+                    changed.insert(n);
+                }
+            }
+        }
+        for n in changed {
+            self.touch(n, true)?;
+        }
+        for s in 0..self.dirty.len() {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            self.conform(self.dirty[s].tile, false)?;
+        }
+        Ok(())
+    }
+    fn remesh(&mut self, i: usize, initial: bool, extra: &[f32]) -> Result<(), Error> {
         if !self.tiles[i].draw {
             return Ok(());
         }
@@ -744,7 +832,7 @@ impl<'a> World<'a> {
         } else {
             &mut self.staged[self.slots[self.live.slots[i] as usize].unwrap()]
         };
-        page.mesh(self.blocks, halos, &mut self.mesher)
+        page.mesh(self.blocks, halos, &mut self.mesher, extra)
             .map_err(|e| {
                 if e == Error::Capacity {
                     Error::BrickCapacity(self.tiles[i].key)
@@ -799,6 +887,26 @@ impl<'a> World<'a> {
         pending.world.apply(restore, occupants, cancel)?;
         Ok(pending)
     }
+    // Only the projected contact and occlusion rule affect the opposing
+    // mesh. In particular, replacing a full opaque material keeps it intact.
+    fn contact(&self, id: u16, d: usize) -> impl Iterator<Item = ([[f32; 2]; 2], u32)> + '_ {
+        let shape = id.checked_sub(1).and_then(|index| {
+            let block = self.blocks[index as usize];
+            let p = block.palette?;
+            Some((p, p.state(block.state)?))
+        });
+        let axis = d / 2;
+        shape.into_iter().flat_map(move |(p, state)| {
+            state.boxes().iter().filter_map(move |b| {
+                if [b.low, b.high][d % 2][axis] != 64 * (d % 2) as u8 {
+                    return None;
+                }
+                let sides = [(axis + 1) % 3, (axis + 2) % 3];
+                let bounds = [b.low, b.high].map(|end| sides.map(|a| compact::fraction(p, end[a])));
+                Some((bounds, p.faces[b.faces[d] as usize].rule))
+            })
+        })
+    }
     fn apply(
         &mut self,
         restore: Option<u64>,
@@ -840,10 +948,16 @@ impl<'a> World<'a> {
             }
             self.touch(i, true)?.ids.to_mut()[j] = after;
             for d in 0..6 {
-                let key = adjacent(e.cell, d)?.address().0;
+                let (key, j) = adjacent(e.cell, d)?.address();
                 if key != k {
                     if let Some(n) = self.lookup(key)? {
-                        self.touch(n, true)?;
+                        if self.tiles[n].draw
+                            && self.live[n].brick.at(j).is_some()
+                            && (d == 2 && self.live[n].ground.is_some()
+                                || !self.contact(e.before, d).eq(self.contact(after, d)))
+                        {
+                            self.touch(n, true)?;
+                        }
                     } else {
                         // Even an opaque replacement must not depend on an unknown seam.
                         let mut seam = self.neighbors(e.cell, d, false)?;
@@ -863,8 +977,9 @@ impl<'a> World<'a> {
             if cancel() {
                 return Err(Error::Cancelled);
             }
-            self.remesh(self.dirty[s].tile, false)?;
+            self.remesh(self.dirty[s].tile, false, &[])?;
         }
+        self.refresh_edges(cancel)?;
         self.illuminate(false, cancel)?;
         self.relight(cancel)?;
         self.relight_ground(cancel)?;

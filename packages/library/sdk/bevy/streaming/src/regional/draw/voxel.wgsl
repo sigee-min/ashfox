@@ -17,6 +17,18 @@ fn turn(p: vec3<f32>, yaw: u32) -> vec3<f32> {
     return select(q, vec3<f32>(-q.x,q.y,-q.z), yaw >= 2u);
 }
 
+fn voxel_tint(sample: u32) -> vec3<f32> {
+    return vec3<f32>((vec3<u32>(sample) >> vec3<u32>(16u,18u,20u)) & vec3<u32>(3u));
+}
+
+fn voxel_bank(shore: u32, p: vec3<f32>, scale: f32, origin: f32) -> vec2<f32> {
+    let tick = vec2<u32>(round(p.xz));
+    let bank = pages[shore + tick.x + 17u * tick.y];
+    let coverage = f32(bank & 1u);
+    let height = f32(bitcast<i32>(bank) >> 1u) * 0.5 * scale + origin;
+    return vec2<f32>(height * coverage, coverage);
+}
+
 @vertex
 fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: u32,
           @location(0) quad: u32) -> VertexOutput {
@@ -31,8 +43,15 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     let table = pages[head + 2u];
     let info = pages[head + 3u];
     let yaw = info >> 30u;
-    let lo = pages[start];
-    let hi = pages[start + 1u];
+    let bits = pages[start];
+    let cuts = pages[start+1u];
+    let back = select(0u,bits&8191u,bits>>30u==3u);
+    var lo = bits;
+    var hi = cuts;
+    if back != 0u {
+        lo = pages[start - 2u * back];
+        hi = pages[start - 2u * back + 1u];
+    }
     let axis = lo >> 30u;
     let positive = (hi & 1048576u) != 0u;
     let u = select(0u, 2u, axis == 0u);
@@ -43,10 +62,25 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     tangent[u] = select(1.,-1.,(axis == 0u && positive) || (axis == 2u && !positive));
     let across = cross(normal,tangent);
     let corner = (index - mesh[instance].first_vertex_index) & 3u;
-    var rank = (vec3<u32>(lo) >> vec3<u32>(0u,10u,20u)) & vec3<u32>(1023u);
-    rank[axis] += select(0u,1u,positive);
-    rank[u] += select(0u,(hi & 1023u)+1u,(corner == 1u || corner == 2u) == (tangent[u] > 0.));
-    rank[v] += select(0u,((hi >> 10u) & 1023u)+1u,(corner >= 2u) == (across[v] > 0.));
+    var low = (vec3<u32>(lo) >> vec3<u32>(0u,10u,20u)) & vec3<u32>(1023u);
+    low[axis] += select(0u,1u,positive);
+    var rank = low;
+    let side = (bits >> 13u) & 3u;
+    let along = select(v,u,side < 2u);
+    let w = (hi & 1023u) + 1u;
+    let h = ((hi >> 10u) & 1023u) + 1u;
+    let end = select(h,w,side < 2u);
+    rank[u] += select(0u,w,(corner == 1u || corner == 2u) == (tangent[u] > 0.));
+    rank[v] += select(0u,h,(corner >= 2u) == (across[v] > 0.));
+    if back != 0u {
+        let fixed_axis = select(u,v,side < 2u);
+        let forward = ((axis == 2u) == positive) == (side == 0u || side == 3u);
+        let k = select((4u-corner)&3u,corner,forward);
+        let second = (cuts >> 10u) & 1023u;
+        rank[fixed_axis] = low[fixed_axis] + select(0u,select(w,h,side < 2u),(side & 1u) != 0u);
+        let offsets = vec4<u32>(end,(bits>>15u)&1023u,cuts&1023u,select(end,second,second!=0u));
+        rank[along] = low[along] + offsets[k];
+    }
     let p = vec3<f32>(unpack_rank(rank.x,table),unpack_rank(rank.y,table),unpack_rank(rank.z,table));
     let material = pages[table + 64u + (hi >> 21u)];
     let uv = vec2<f32>(dot(p,tangent),-dot(p,across));
@@ -67,24 +101,37 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     let base = info & 1073741823u;
     var visibility = 1.;
     @if(ASHFOX_CORNERS) {
-        let high_u = (corner == 1u || corner == 2u) == (tangent[u] > 0.);
-        let high_v = (corner >= 2u) == (across[v] > 0.);
-        let sample = pages[base + 4u * quad + select(0u,1u,high_u) + select(0u,2u,high_v)];
-        let sky = f32(sample & 255u) / 255.;
-        let contact = 1. - f32((sample >> 22u) & 3u) * 0.2;
-        visibility = contact * sky;
+        let slot = base + 4u * (quad-back) + select(0u,1u,rank[u]==low[u]+w) + select(0u,2u,rank[v]==low[v]+h);
+        let a = pages[slot];
+        var b = a;
+        var weight = 0.;
+        var left = p;
+        var right = p;
+        if back != 0u && rank[along] != low[along] && rank[along] != low[along]+end {
+            b = pages[slot + select(2u,1u,side < 2u)];
+            left[along] = unpack_rank(low[along],table);
+            right[along] = unpack_rank(low[along]+end,table);
+            weight = (p[along]-left[along])/(right[along]-left[along]);
+        }
+        let samples = vec2<u32>(a,b);
+        let sky = vec2<f32>(samples & vec2<u32>(255u)) / 255.;
+        let contact = 1. - vec2<f32>((samples >> vec2<u32>(22u)) & vec2<u32>(3u)) * 0.2;
+        visibility = mix(contact.x*sky.x,contact.y*sky.y,weight);
         @if(ASHFOX_GROUND) {
-            let tick = vec3<u32>(round(p * vec3<f32>(1.,2.,1.)));
             @if(!PREPASS_PIPELINE) {
-                let bank = pages[pages[table - 1u] + tick.x + 17u * tick.z];
-                let coverage = f32(bank & 1u);
-                let height = f32(bitcast<i32>(bank) >> 1u) * 0.5 * model[1].y + model[3].y;
-                out.world_tangent = vec4<f32>(height * coverage, coverage, 0., 0.);
+                let shore = pages[table - 1u];
+                let a_bank = voxel_bank(shore,left,model[1].y,model[3].y);
+                var bank = a_bank;
+                if weight != 0. {
+                    bank = mix(a_bank,voxel_bank(shore,right,model[1].y,model[3].y),weight);
+                }
+                out.world_tangent = vec4<f32>(bank,0.,0.);
             }
-            let tint = (vec3<u32>(sample) >> vec3<u32>(16u,18u,20u)) & vec3<u32>(3u);
-            out.uv = vec2<f32>(sky,f32((sample >> 8u) & 1u));
-            out.uv_b = vec2<f32>((0.5 + contact * 15.) / 16.,f32((layer << 8u) | ((material >> 8u) & 128u)));
-            out.color = vec4<f32>(1. + vec3<f32>(tint)*0.175,0.);
+            let exposure = vec2<f32>((samples >> vec2<u32>(8u)) & vec2<u32>(1u));
+            out.uv = mix(vec2<f32>(sky.x,exposure.x),vec2<f32>(sky.y,exposure.y),weight);
+            out.uv_b = vec2<f32>((0.5 + mix(contact.x,contact.y,weight) * 15.) / 16.,f32((layer << 8u) | ((material >> 8u) & 128u)));
+            let tint = mix(voxel_tint(a),voxel_tint(b),weight);
+            out.color = vec4<f32>(1. + tint*0.175,0.);
         }
     }
     @if(!ASHFOX_GROUND) {

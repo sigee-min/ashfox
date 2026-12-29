@@ -24,7 +24,7 @@ pub use delta::*;
 pub use ground::diffuse_sky;
 pub use lattice::ground_vertices;
 pub use light::Light;
-pub use mesh::{Mesher, Quad};
+pub use mesh::{Mesher, Quad, quad_owner};
 pub use navigation::*;
 pub use projection::Cell;
 pub use query::*;
