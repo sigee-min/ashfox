@@ -17,7 +17,7 @@ import { exteriorOf } from '../../src/export/targets/gltf/world/regional/exterio
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { decodePrimitive, parseGlb, readAccessor } from '../support/glb';
 import { registerTest } from '../support/pending';
-import * as rd from '../support/regionaldelivery';
+import * as rd from '../../../sdk/tests/support/regionaldelivery';
 import { withDelivery } from '../support/regionalfaces';
 
 /** Each hard limit of a finished regional world refuses bytes that pass it by (#3720). */

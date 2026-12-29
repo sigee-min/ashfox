@@ -3,10 +3,7 @@ import fs from 'node:fs';
 import { after, test } from 'node:test';
 import * as chrome from '../../../../packages/engine-core/tests/support/chromeHarness';
 import { CSM_PAGE, CSM_RENDERER } from '../../../sdk/tests/support/csm';
-import {
-  REGIONAL_PAGE,
-  regionalFixture,
-} from '../../../../packages/engine-core/tests/support/regionalworld';
+import { REGIONAL_PAGE, regionalFixture } from '../../../sdk/tests/support/regionalworld';
 import * as see from './support/interiordetect';
 
 // A 6 x 6 x 3 room with a 2 x 1.2 window in the far wall. Camera (0, 1.6, 2.6) toward (0, 1, -3),

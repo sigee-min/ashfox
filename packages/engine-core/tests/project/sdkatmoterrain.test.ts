@@ -3,7 +3,7 @@ import { generateAllRuntimeSdks } from '../../src';
 import { NIGHT } from '../../../sdk/tests/support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
+import { regionalFixture, REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
 
 /** Atmosphere lifecycle over the terrain of a streamed regional world, in real Chrome WebGL2. */
 const run = async (): Promise<void> => {

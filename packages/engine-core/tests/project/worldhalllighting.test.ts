@@ -1,5 +1,5 @@
 import { registerTest } from '../support/pending';
-import { runHallScene } from '../support/regionalworld';
+import { runHallScene } from '../../../sdk/tests/support/regionalworld';
 
 registerTest(
   runHallScene(`

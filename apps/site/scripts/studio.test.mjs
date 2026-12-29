@@ -26,9 +26,7 @@ const { applyRenderedThumbnails } = require(
 );
 const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/thumbs.js'));
 require(path.join(repoRoot, 'scripts/tests/tsRegister.js'));
-const { assembleRegionalZip } = require(
-  path.join(repoRoot, 'packages/library/sdk/three/core/regionalZip.ts'),
-);
+const { assembleRegionalZip } = require('../../../packages/library/sdk/three/archive.ts');
 const catalogDisk = (u) =>
   path.join(repoRoot, 'dist/landing', new URL(u, 'https://t.local').pathname.slice(15));
 

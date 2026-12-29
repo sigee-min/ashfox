@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { generateRuntimeSdk } from '../../src';
 import { testCamera } from '../../../sdk/tests/support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
-import { built } from '../support/regionaldelivery';
+import { built } from '../../../sdk/tests/support/regionaldelivery';
 import { parseGlbJson } from '../support/glb';
 import { registerTest } from '../support/pending';
-import { publishedHall, REGIONAL_PAGE } from '../support/regionalworld';
+import { publishedHall, REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
 
 const run = async (): Promise<void> => {
   const threeTs = generateRuntimeSdk('three', ['world.alpine'])[0]!.content;

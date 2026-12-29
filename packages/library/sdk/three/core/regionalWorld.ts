@@ -2,7 +2,7 @@ import type { BlockCue } from '../../spec/gameplay/edits';
 import type { AshfoxServices } from './vfx';
 import type { AshfoxManifest } from './types';
 import { validSwitchBinding, readGameAssetsManifest } from '../../spec/gameManifest';
-import { resolveRelUrl } from './helpers';
+import { resolveRelUrl } from './assetUrl';
 /**
  * A regional world in a three.js scene: it streams tiles around the camera and runs sky, water,
  * weather and light over them.

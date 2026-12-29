@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 import { baseAtmosphere } from '../../../sdk/tests/support/worldatmo';
-import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
+import { regionalFixture, REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import {

@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
 import { runBrowserModule, THREE_TEST_PRELUDE } from './chromeHarness';
-import { regionalFixture, REGIONAL_PAGE } from './regionalworld';
+import { regionalFixture, REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
 
 export interface RestoredWorld {
   readonly id: string;

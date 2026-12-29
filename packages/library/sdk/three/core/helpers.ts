@@ -14,18 +14,6 @@ export function collectRootMeshes(root: THREE.Object3D): THREE.Mesh[] {
   return meshes;
 }
 
-export function resolveRelUrl(rel: string, base?: string): string {
-  if (!base || /^[a-z]+:/i.test(rel) || rel.startsWith('/')) return rel;
-  const q = base.indexOf('?');
-  const h = base.indexOf('#');
-  const cut = q >= 0 && h >= 0 ? Math.min(q, h) : Math.max(q, h);
-  const clean = cut >= 0 ? base.slice(0, cut) : base;
-  const query = q >= 0 ? base.slice(q, h > q ? h : base.length) : '';
-  const idx = clean.lastIndexOf('/');
-  const out = (idx >= 0 ? clean.slice(0, idx + 1) : '') + rel;
-  return query && !out.includes('?') ? `${out}${query}` : out;
-}
-
 export function resolveWorldPos(target: AshfoxCameraTarget, out: THREE.Vector3): THREE.Vector3 {
   if (Array.isArray(target)) return out.set(target[0], target[1], target[2]);
   if ((target as { isObject3D?: boolean }).isObject3D) {

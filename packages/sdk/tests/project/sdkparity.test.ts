@@ -39,7 +39,7 @@ import {
 } from '../../../engine-core/tests/support/chromeHarness';
 import { checkLayerDecoder } from '../../../engine-core/tests/support/layerdecoder';
 import { registerTest } from '../../../engine-core/tests/support/pending';
-import { regionalFixture, REGIONAL_PAGE } from '../../../engine-core/tests/support/regionalworld';
+import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 import { readRepo } from '../../../engine-core/tests/project/harness';
 
 import { testSurfaceCatalog } from '../../../engine-core/tests/support/look';

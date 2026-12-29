@@ -33,7 +33,7 @@ import {
 } from '../../spec/regionalIndex';
 import { spawnRing } from '../../spec/streaming/index';
 import { REGIONAL_REQUEST_BYTES, RegionalResidency, regionalWait } from './regionalResidency';
-import { resolveRelUrl } from './helpers';
+import { resolveRelUrl } from './assetUrl';
 
 type Bytes = Uint8Array<ArrayBuffer>;
 

@@ -11,8 +11,8 @@ import { decodePrimitive, parseGlb } from '../support/glb';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import { loadStdLibsCached } from './stdlibs';
 import { withDelivery } from './regionalfaces';
-import { placementsOf, readIndex } from './regionaldelivery';
-import { regionalWorkspaceConfig } from './regionalworld';
+import { placementsOf, readIndex } from '../../../sdk/tests/support/regionaldelivery';
+import { regionalWorkspaceConfig } from '../../../sdk/tests/support/regionalworld';
 
 /** A workspace build keeps a generation by the bytes of its inputs and publishes it whole. */
 // Its lamp is too plain to ship alone: it is only placed, then also declared as an entry.

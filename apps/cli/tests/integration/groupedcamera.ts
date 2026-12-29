@@ -1,7 +1,7 @@
 import { writeWorldPreview } from './support/cameraPanel';
 import assert from 'node:assert/strict';
 import { resolveRegionalViews } from '@ashfox/engine-core/exports/regional';
-import { regionalSource } from '../../../../packages/engine-core/tests/support/regionalworld';
+import { regionalSource } from '../../../../packages/sdk/tests/support/regionalworld';
 const { createCameraPanel } = require('../../../site/src/studio/camera.js') as {
   createCameraPanel: (panel: {
     replaceChildren: (...children: unknown[]) => void;

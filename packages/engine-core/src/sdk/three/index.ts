@@ -101,6 +101,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldWaterMath.ts',
   'worldSurface.ts',
   'armor.ts',
+  'assetUrl.ts',
   'helpers.ts',
   'worldFrame.ts',
   'glbPrepare.ts',

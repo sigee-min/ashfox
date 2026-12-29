@@ -15,7 +15,7 @@ import {
 } from '../../../engine-core/tests/support/chromeHarness';
 import { THREE_V185_SHADERS } from '../../../library/sdk/three/adapters/v185';
 import { registerTest } from '../../../engine-core/tests/support/pending';
-import { regionalSource } from '../../../engine-core/tests/support/regionalworld';
+import { regionalSource } from '../support/regionalworld';
 
 const { worldSkyFrag: WORLD_SKY_FRAGMENT_GLSL } = THREE_V185_SHADERS;
 

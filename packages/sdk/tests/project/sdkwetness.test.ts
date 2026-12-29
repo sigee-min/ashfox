@@ -28,7 +28,7 @@ import {
 } from '../../../engine-core/tests/support/chromeHarness';
 import { testWorldAmbient } from '../../../engine-core/tests/support/look';
 import { registerTest } from '../../../engine-core/tests/support/pending';
-import { regionalFixture, REGIONAL_PAGE } from '../../../engine-core/tests/support/regionalworld';
+import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 import {
   STD_AMBIENT_PATH,
   STD_AMBIENT_SOURCE,

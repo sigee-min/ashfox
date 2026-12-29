@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { impactVariant, type ImpactSound } from '../../spec/impact';
-import { resolveRelUrl } from './helpers';
+import { resolveRelUrl } from './assetUrl';
 import { SoundMixer } from './soundMixer';
 import type { AshfoxManifest, AshfoxRuntimeOptions, AshfoxSoundVariant } from './types';
 

@@ -10,7 +10,8 @@ const { getSourceAst } = require('./workspaceContext');
 const readModuleSpecifiers = (file, source) => {
   // Keep imports in browser module strings visible alongside ordinary TS and JS edges.
   const specifiers = new Set(importSpecifiers(source, file, true));
-  const pattern = /(?:\bfrom\s+|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)['"]([^'"]+)['"]/g;
+  const pattern =
+    /(?:\bfrom\s+|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)(?:path\.(?:join|resolve)\(\s*repoRoot\s*,\s*)?['"]([^'"]+)['"]/g;
   let match;
   while ((match = pattern.exec(source)) !== null) {
     specifiers.add(match[1]);
