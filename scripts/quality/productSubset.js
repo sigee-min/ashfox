@@ -299,13 +299,14 @@ const allEntries = (config) =>
   config.packages.flatMap((pkg) => pkg.manifest.entries.map((entry) => ({ pkg, entry })));
 
 const traceEntryPaths = (config, metaByPath, seedList) => {
-  const { joinPackagePath } = nonWorldEngine();
+  const { joinPackagePath, libraryPackages } = nonWorldEngine();
   const { requireEntryClosure } = planLayout();
+  const packages = libraryPackages(config, metaByPath.keys());
   const visitedFiles = new Set();
   for (const { pkg, entry } of seedList) {
     for (const file of requireEntryClosure(
       joinPackagePath(pkg.root, entry.path),
-      config,
+      packages,
       metaByPath,
     ).paths) {
       visitedFiles.add(file);
