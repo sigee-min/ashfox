@@ -2,7 +2,7 @@ import { ramp, round4 } from '@ashfox/internal-contracts';
 import type { StructureAuditGate, StructureGrid } from '../../compiler/structure/contract';
 import { SEMANTIC_INTERIOR_GATE_IDS } from '../../compiler/structure/interior/audit';
 import type { CirculationResult } from './circulation';
-import { scoreStructureSpecs } from '../contract';
+import { makeAuditGate, scoreStructureSpecs } from '../contract';
 
 /** Aggregates per-room semantic interior gates into structure-level hard gates. */
 export const buildInteriorSemanticGates = (grid: StructureGrid): readonly StructureAuditGate[] => {
@@ -19,18 +19,18 @@ export const buildInteriorSemanticGates = (grid: StructureGrid): readonly Struct
       );
     if (failed.length === 0) {
       const sample = interiors[0]!.audit.hard_gates.find((g) => g.id === gateId);
-      return {
-        id: gateId,
-        passed: true,
-        message: sample?.message ?? `${gateId} passed.`,
-        targets: [],
-        fix: sample?.fix ?? 'Keep interior props oriented and accessible.',
-      };
+      return makeAuditGate(
+        gateId,
+        true,
+        sample?.message ?? `${gateId} passed.`,
+        [],
+        sample?.fix ?? 'Keep interior props oriented and accessible.',
+      );
     }
     const targets = failed.flatMap((f) => (f.gate.targets ?? []).map((t) => `${f.roomId}:${t}`));
     const message = failed.map((f) => `[${f.roomId}] ${f.gate.message}`).join(' ');
     const fix = failed.map((f) => `[${f.roomId}] ${f.gate.fix}`).join(' ');
-    return { id: gateId, passed: false, message, targets, fix };
+    return makeAuditGate(gateId, false, message, targets, fix);
   });
 };
 

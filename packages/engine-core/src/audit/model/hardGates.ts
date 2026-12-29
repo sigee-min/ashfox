@@ -1,10 +1,10 @@
 import { round2, type AuditSuggestedFix } from '@ashfox/internal-contracts';
-import { poseBonesAt, type WorldPose } from '../../animation/worldPose';
+import type { WorldPose } from '../../animation/worldPose';
+import { closestPointOnObb, nearestObb } from '../../math/obb';
 import { firstSurfaceIssue } from '../../model/measurement/coplanar';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
-import type { AuditGateResult } from '../contract';
-import { closestPointOnObb, nearestObb } from './solidDistance';
+import { makeAuditGate, type AuditGateResult } from '../contract';
 import type { AuditObb, AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from '../raster/rasterStats';
 import { evaluateJointIntegrityGate } from './jointIntegrity';
@@ -70,25 +70,25 @@ const groundContactGate = (
   restWorld: ReadonlyMap<string, WorldPose>,
 ): AuditGateResult => {
   if (socketMounted) {
-    return {
-      id: 'ground_contact',
-      passed: true,
-      message: 'Socket-mounted equipment prop centered at attachment mount frame.',
-      targets: [],
-      fix: '',
-    };
+    return makeAuditGate(
+      'ground_contact',
+      true,
+      'Socket-mounted equipment prop centered at attachment mount frame.',
+      [],
+      '',
+    );
   }
   const failure = grounded ? null : buildGroundSuggestedFix(scene, restWorld);
-  return {
-    id: 'ground_contact',
-    passed: grounded,
-    message: grounded
+  return makeAuditGate(
+    'ground_contact',
+    grounded,
+    grounded
       ? `Grounded at minY = ${scene.worldMin[1].toFixed(2)}.`
       : `Model rests at minY = ${scene.worldMin[1].toFixed(2)} (expected -0.5..1.0).`,
-    targets: failure ? failure.targets : [],
-    fix: 'Align lowest feet/base geometry to Y = 0.',
-    ...(failure ? { suggestedFix: failure.suggestedFix } : {}),
-  };
+    failure ? failure.targets : [],
+    'Align lowest feet/base geometry to Y = 0.',
+    failure?.suggestedFix,
+  );
 };
 
 const spatialGates = (
@@ -210,8 +210,8 @@ export const evaluateHardGates = (
   scene: AuditSceneGeometry,
   raster: AuditRasterStats,
   model: CompiledModel,
-  rawTelemetry?: AssetAuthoringTelemetry,
-  restWorld: ReadonlyMap<string, WorldPose> = poseBonesAt(model.scene.nodes, new Map(), 0),
+  rawTelemetry: AssetAuthoringTelemetry | undefined,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): readonly AuditGateResult[] => {
   const issue = firstSurfaceIssue(model.scene);
   const cleanNoise =
@@ -238,60 +238,56 @@ export const evaluateHardGates = (
       ? 'Add hierarchical body/head/limb bones and >= 6 articulated visible parts.'
       : 'Add secondary structural parts to meet the profile minimum.';
   return [
-    {
-      id: 'no_coplanar_overlap',
-      passed: !issue,
-      message: issue?.message ?? 'No overlapping coplanar cube faces.',
-      targets: issue?.targets ?? [],
-      fix: 'Partition shared exterior surfaces and verify rest transforms.',
-    },
+    makeAuditGate(
+      'no_coplanar_overlap',
+      !issue,
+      issue?.message ?? 'No overlapping coplanar cube faces.',
+      issue?.targets ?? [],
+      'Partition shared exterior surfaces and verify rest transforms.',
+    ),
     ...spatialGates(profile, scene, restWorld, rawTelemetry),
     evaluateHandheldGripGate(model, scene, rawTelemetry, restWorld),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry, restWorld),
     evaluateJointIntegrityGate(model, scene, restWorld),
-    {
-      id: 'texture_coverage_complete',
-      passed: raster.allFacesCovered,
-      message: raster.allFacesCovered
+    makeAuditGate(
+      'texture_coverage_complete',
+      raster.allFacesCovered,
+      raster.allFacesCovered
         ? 'All enabled faces map to valid opaque/masked texture regions.'
         : `${raster.missingFaceTargets.length} enabled face(s) lack valid texture coverage.`,
-      targets: raster.missingFaceTargets,
-      fix: 'Bind every enabled face to a surface texture with non-empty UV coordinates.',
-      ...(raster.allFacesCovered
-        ? {}
+      raster.missingFaceTargets,
+      'Bind every enabled face to a surface texture with non-empty UV coordinates.',
+      raster.allFacesCovered
+        ? undefined
         : {
-            suggestedFix: {
-              target: raster.missingFaceTargets[0] ?? 'surface',
-              field: 'surface',
-              hint: `Bind "${raster.missingFaceTargets[0] ?? 'missing face'}" to a surface chart with valid UV coverage.`,
-            },
-          }),
-    },
-    {
-      id: 'anti_noise_coherence',
-      passed: cleanNoise,
-      message: cleanNoise
+            target: raster.missingFaceTargets[0] ?? 'surface',
+            field: 'surface',
+            hint: `Bind "${raster.missingFaceTargets[0] ?? 'missing face'}" to a surface chart with valid UV coverage.`,
+          },
+    ),
+    makeAuditGate(
+      'anti_noise_coherence',
+      cleanNoise,
+      cleanNoise
         ? `Noise / checker / clutter (${noiseSummary}) within limits.`
         : `Excessive 1px noise or checkerboard (${noiseSummary}).`,
-      targets: cleanNoise ? [] : raster.noisyTextureIds,
-      fix: 'Replace confetti noise and 1px checker dithering with cohesive organic gradients and clustered textures.',
-      ...(cleanNoise
-        ? {}
+      cleanNoise ? [] : raster.noisyTextureIds,
+      'Replace confetti noise and 1px checker dithering with cohesive organic gradients and clustered textures.',
+      cleanNoise
+        ? undefined
         : {
-            suggestedFix: {
-              target: raster.noisyTextureIds[0] ?? 'texture',
-              field: 'grain',
-              hint: `Replace high-frequency noise on "${raster.noisyTextureIds[0] ?? 'texture'}" with cohesive gradients or clustered patterns.`,
-            },
-          }),
-    },
-    {
-      id: 'profile_structural_minimum',
-      passed: minOk,
-      message: minOk ? `Meets structural minimum for ${profile} (${parts} parts).` : minMsg,
-      targets: [],
-      fix: minFix,
-      ...(minOk ? {} : { suggestedFix: { target: profile, field: 'geometry', hint: minFix } }),
-    },
+            target: raster.noisyTextureIds[0] ?? 'texture',
+            field: 'grain',
+            hint: `Replace high-frequency noise on "${raster.noisyTextureIds[0] ?? 'texture'}" with cohesive gradients or clustered patterns.`,
+          },
+    ),
+    makeAuditGate(
+      'profile_structural_minimum',
+      minOk,
+      minOk ? `Meets structural minimum for ${profile} (${parts} parts).` : minMsg,
+      [],
+      minFix,
+      minOk ? undefined : { target: profile, field: 'geometry', hint: minFix },
+    ),
   ];
 };

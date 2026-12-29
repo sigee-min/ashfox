@@ -91,7 +91,7 @@ export const worldAabbFromBasis = (
 };
 
 /** Corners and axis-aligned bounds of the box spanned from `p000` by edge vectors `vx`, `vy`, `vz`. */
-export const obbCornersAndBounds = (p000: Vec3, vx: Vec3, vy: Vec3, vz: Vec3) => {
+const obbCornersAndBounds = (p000: Vec3, vx: Vec3, vy: Vec3, vz: Vec3) => {
   const corners: Vec3[] = [];
   const aabbMin: [number, number, number] = [Infinity, Infinity, Infinity];
   const aabbMax: [number, number, number] = [-Infinity, -Infinity, -Infinity];
@@ -169,4 +169,55 @@ export const distanceToObb = (
     Math.abs(dx0 * obb.az[0] + dy0 * obb.az[1] + dz0 * obb.az[2]) - obb.half[2],
   );
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
+};
+
+/** Return true when two OBB AABBs are strictly separated beyond `margin` on any axis. */
+export const aabbDisjoint = (a: ObbBasis, b: ObbBasis, margin = 0): boolean =>
+  a.aabbMax[0] + margin < b.aabbMin[0] ||
+  b.aabbMax[0] + margin < a.aabbMin[0] ||
+  a.aabbMax[1] + margin < b.aabbMin[1] ||
+  b.aabbMax[1] + margin < a.aabbMin[1] ||
+  a.aabbMax[2] + margin < b.aabbMin[2] ||
+  b.aabbMax[2] + margin < a.aabbMin[2];
+
+/** Max signed axis excess of `(px, py, pz)` outside `obb` (negative strictly inside). */
+export const obbPointMargin = (px: number, py: number, pz: number, obb: ObbBasis): number => {
+  const dx = px - obb.center[0];
+  const dy = py - obb.center[1];
+  const dz = pz - obb.center[2];
+  return Math.max(
+    Math.abs(dx * obb.ax[0] + dy * obb.ax[1] + dz * obb.ax[2]) - obb.half[0],
+    Math.abs(dx * obb.ay[0] + dy * obb.ay[1] + dz * obb.ay[2]) - obb.half[1],
+    Math.abs(dx * obb.az[0] + dy * obb.az[1] + dz * obb.az[2]) - obb.half[2],
+  );
+};
+
+/** Return the closest point on an OBB to `p` in world space. */
+export const closestPointOnObb = (p: Vec3, obb: ObbBasis): Vec3 => {
+  const dx = p[0] - obb.center[0];
+  const dy = p[1] - obb.center[1];
+  const dz = p[2] - obb.center[2];
+  const clamp = (ax: Vec3, half: number): number =>
+    Math.max(-half, Math.min(half, dx * ax[0] + dy * ax[1] + dz * ax[2]));
+  const cx = clamp(obb.ax, obb.half[0]);
+  const cy = clamp(obb.ay, obb.half[1]);
+  const cz = clamp(obb.az, obb.half[2]);
+  return [
+    obb.center[0] + cx * obb.ax[0] + cy * obb.ay[0] + cz * obb.az[0],
+    obb.center[1] + cx * obb.ax[1] + cy * obb.ay[1] + cz * obb.az[1],
+    obb.center[2] + cx * obb.ax[2] + cy * obb.ay[2] + cz * obb.az[2],
+  ];
+};
+
+/** Find the closest OBB to `point` in world space. */
+export const nearestObb = <T extends ObbBasis>(
+  point: Vec3,
+  obbs: readonly T[],
+): { readonly obb: T; readonly dist: number } | undefined => {
+  let best: { readonly obb: T; readonly dist: number } | undefined;
+  for (const obb of obbs) {
+    const dist = distanceToObb(point[0], point[1], point[2], obb, best ? best.dist : Infinity);
+    if (!best || dist < best.dist) best = { obb, dist };
+  }
+  return best;
 };

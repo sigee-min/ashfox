@@ -1,19 +1,23 @@
-import { compareText, round2, type AuditSuggestedFix } from '@ashfox/internal-contracts';
+import { compareText, round2 } from '@ashfox/internal-contracts';
 import { rotateVec3ByQuat } from '../../animation/quat';
-import { poseBonesAt, worldPointOf, type WorldPose } from '../../animation/worldPose';
+import { worldPointOf, type WorldPose } from '../../animation/worldPose';
+import { closestPointOnObb, nearestObb, obbPointMargin } from '../../math/obb';
 import { add3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
-import { pointInsideObb } from './anatomy';
+import {
+  makeAuditGate,
+  makeIssueGate,
+  type AuditGateIssue,
+  type AuditGateResult,
+} from '../contract';
 import {
   boneIsOrDescendsFrom,
   boneOwnedByAny,
-  closestPointOnObb,
-  nearestObb,
-} from './solidDistance';
-import type { AuditGateId, AuditGateResult } from '../contract';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+  type AuditObb,
+  type AuditSceneGeometry,
+} from './geometry';
 import { findFirstPoseClearanceViolation, inversePoseDelta } from './poseObb';
 
 interface SeatTarget {
@@ -26,14 +30,6 @@ interface SeatTarget {
 const SEAT_PROBE_HEIGHTS = [2.5, 4.5, 6.5] as const;
 const MAX_DOOR_HINGE_DIST = 0.25;
 const MAX_DOOR_CLIP_DEPTH = 0.25;
-
-const skipGate = (id: AuditGateId, message: string, fix: string): AuditGateResult => ({
-  id,
-  passed: true,
-  message,
-  targets: [],
-  fix,
-});
 
 const collectSeatTargets = (rawTelemetry?: AssetAuthoringTelemetry): readonly SeatTarget[] => {
   const out: SeatTarget[] = [];
@@ -59,11 +55,6 @@ const collectSeatTargets = (rawTelemetry?: AssetAuthoringTelemetry): readonly Se
   }
   return out.sort((a, b) => compareText(a.label, b.label));
 };
-
-interface CabinIssue {
-  readonly message: string;
-  readonly suggestedFix: AuditSuggestedFix;
-}
 
 const obbExitDelta = (probe: Vec3, blocker: AuditObb): readonly [number, number, number] => {
   const dx = probe[0] - blocker.center[0];
@@ -94,7 +85,7 @@ const checkSeatClearance = (
   seat: SeatTarget,
   opaqueSolids: readonly AuditObb[],
   restWorld: ReadonlyMap<string, WorldPose>,
-): CabinIssue | null => {
+): AuditGateIssue | null => {
   const pose = restWorld.get(seat.jointId);
   if (!pose) {
     return {
@@ -110,7 +101,9 @@ const checkSeatClearance = (
   for (const dy of SEAT_PROBE_HEIGHTS) {
     const localUp: Vec3 = [seat.upAxis[0] * dy, seat.upAxis[1] * dy, seat.upAxis[2] * dy];
     const probe = add3(seatWorld, rotateVec3ByQuat(localUp, pose.quat));
-    const blocker = opaqueSolids.find((s) => pointInsideObb(probe[0], probe[1], probe[2], s));
+    const blocker = opaqueSolids.find(
+      (s) => obbPointMargin(probe[0], probe[1], probe[2], s) < -0.02,
+    );
     if (blocker) {
       const delta = inversePoseDelta(obbExitDelta(probe, blocker), pose);
       const field = seat.label.startsWith('socket:') ? 'frame.origin' : 'offset';
@@ -150,9 +143,11 @@ const evaluateSeatCavityGate = (
     'Replace solid cab blocks with a hollow cabin shell (floor, firewall, pillars, roof) and align seat-role / SeatMount to open seat cushions.';
   const seats = collectSeatTargets(rawTelemetry);
   if (seats.length === 0) {
-    return skipGate(
+    return makeAuditGate(
       'seat_cavity_clearance',
+      true,
       'No seat-role anchors or SeatMount sockets declared.',
+      [],
       fix,
     );
   }
@@ -162,26 +157,21 @@ const evaluateSeatCavityGate = (
   );
   const issues = seats
     .map((seat) => checkSeatClearance(seat, opaqueSolids, restWorld))
-    .filter((issue): issue is CabinIssue => issue !== null);
-  const passed = issues.length === 0;
-  return {
-    id: 'seat_cavity_clearance',
-    passed,
-    message: passed
-      ? `${seats.length} seat anchor/socket volume(s) have open head and chest clearance.`
-      : issues[0]!.message,
-    targets: issues.slice(0, 6).map((i) => i.message),
+    .filter((issue): issue is AuditGateIssue => issue !== null);
+  return makeIssueGate(
+    'seat_cavity_clearance',
+    issues,
+    `${seats.length} seat anchor/socket volume(s) have open head and chest clearance.`,
     fix,
-    ...(passed ? {} : { suggestedFix: issues[0]!.suggestedFix }),
-  };
+  );
 };
 
 const checkDoorHingeTouch = (
   doorId: string,
   solids: readonly AuditObb[],
-  boneParents: ReadonlyMap<string, string | null> | undefined,
+  boneParents: ReadonlyMap<string, string | null>,
   restWorld: ReadonlyMap<string, WorldPose>,
-): CabinIssue | null => {
+): AuditGateIssue | null => {
   const owned = solids.filter((s) => boneIsOrDescendsFrom(s.parentId, doorId, boneParents));
   if (owned.length === 0) {
     return {
@@ -226,13 +216,13 @@ const evaluateDoorHingeGate = (
     .map((b) => b.id)
     .sort(compareText);
   if (doorIds.length === 0) {
-    return skipGate('door_hinge_flush', 'No role = door joints declared.', fix);
+    return makeAuditGate('door_hinge_flush', true, 'No role = door joints declared.', [], fix);
   }
   const solids = scene.obbs.filter((o) => !o.isPlane);
   const doorSet = new Set(doorIds);
   const issues = doorIds
     .map((id) => checkDoorHingeTouch(id, solids, scene.boneParents, restWorld))
-    .filter((issue): issue is CabinIssue => issue !== null);
+    .filter((issue): issue is AuditGateIssue => issue !== null);
   const doorSolids = solids.filter((s) => boneOwnedByAny(s.parentId, doorSet, scene.boneParents));
   const cabSolids = solids.filter(
     (s) => s.opaque && !boneOwnedByAny(s.parentId, doorSet, scene.boneParents),
@@ -256,25 +246,20 @@ const evaluateDoorHingeGate = (
       },
     });
   }
-  const passed = issues.length === 0;
-  return {
-    id: 'door_hinge_flush',
-    passed,
-    message: passed
-      ? `${doorIds.length} door joint(s) align flush with hinge pivots and swing clear of cab walls.`
-      : issues[0]!.message,
-    targets: issues.slice(0, 6).map((i) => i.message),
+  return makeIssueGate(
+    'door_hinge_flush',
+    issues,
+    `${doorIds.length} door joint(s) align flush with hinge pivots and swing clear of cab walls.`,
     fix,
-    ...(passed ? {} : { suggestedFix: issues[0]!.suggestedFix }),
-  };
+  );
 };
 
 /** Evaluate hollow seat cavity clearance and A-pillar door hinge flush/swing gates. */
 export const evaluateVehicleCabinGates = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
-  rawTelemetry?: AssetAuthoringTelemetry,
-  restWorld: ReadonlyMap<string, WorldPose> = poseBonesAt(model.scene.nodes, new Map(), 0),
+  rawTelemetry: AssetAuthoringTelemetry | undefined,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): readonly [AuditGateResult, AuditGateResult] => [
   evaluateSeatCavityGate(scene, rawTelemetry, restWorld),
   evaluateDoorHingeGate(model, scene, restWorld),

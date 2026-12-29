@@ -23,7 +23,7 @@ import { deepFreeze } from '../immutable';
 import type { AssetQualityProfile, CompiledModel } from '../model/compiled';
 import type { AssetAuthoringTelemetry } from '../model/telemetry';
 
-export type AuditProfileSource = 'authored' | 'override' | 'neutral';
+type AuditProfileSource = 'authored' | 'override' | 'neutral';
 type AuditPillarId = 'form' | 'texture' | 'rig';
 
 export type { AuditGateId };
@@ -189,14 +189,19 @@ export const failedGateDeductions = (
       ...(g.suggestedFix ? { suggestedFix: g.suggestedFix } : {}),
     }));
 
-export const makeStructureGate = (
-  id: string,
+export interface AuditGateIssue {
+  readonly message: string;
+  readonly suggestedFix: AuditSuggestedFix;
+}
+
+export const makeAuditGate = <TId extends string = string>(
+  id: TId,
   passed: boolean,
   message: string,
   targets: readonly string[],
   fix: string,
   suggestedFix?: AuditSuggestedFix,
-): StructureAuditGate => ({
+): AuditGateBase<TId> => ({
   id,
   passed,
   message,
@@ -204,6 +209,21 @@ export const makeStructureGate = (
   fix,
   ...(suggestedFix ? { suggestedFix } : {}),
 });
+
+export const makeIssueGate = <TId extends string>(
+  id: TId,
+  issues: readonly AuditGateIssue[],
+  passMessage: string,
+  fix: string,
+): AuditGateBase<TId> =>
+  makeAuditGate(
+    id,
+    issues.length === 0,
+    issues.length === 0 ? passMessage : issues[0]!.message,
+    issues.slice(0, 6).map((issue) => issue.message),
+    fix,
+    issues[0]?.suggestedFix,
+  );
 
 export const makeStructurePillar = (
   id: StructureAuditPillar['id'],

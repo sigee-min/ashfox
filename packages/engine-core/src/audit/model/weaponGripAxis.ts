@@ -1,4 +1,3 @@
-import type { AuditSuggestedFix } from '@ashfox/internal-contracts';
 import { rotateVec3ByQuat } from '../../animation/quat';
 import {
   buildChannelLookup,
@@ -11,6 +10,7 @@ import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { BoneNode } from '../../model/scene';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
+import type { AuditGateIssue } from '../contract';
 import type { AuditObb } from './geometry';
 import { collectClipSampleTimes } from './poseObb';
 
@@ -18,11 +18,6 @@ export interface HandheldSocket {
   readonly bone: BoneNode;
   readonly fromPort: string;
   readonly toPort: string;
-}
-
-export interface GripIssue {
-  readonly message: string;
-  readonly suggestedFix: AuditSuggestedFix;
 }
 
 export const gripSocket = (telemetry?: AssetAuthoringTelemetry) =>
@@ -99,7 +94,7 @@ export const checkStandaloneWeaponAxis = (
   solids: readonly AuditObb[],
   restWorld: ReadonlyMap<string, WorldPose>,
   rawTelemetry?: AssetAuthoringTelemetry,
-): GripIssue | null => {
+): AuditGateIssue | null => {
   if (!isPrimaryAxisMainHandWeapon(model, sockets, rawTelemetry) || solids.length === 0) {
     return null;
   }
@@ -151,7 +146,7 @@ export const findWeaponAimBoneId = (
 export const checkWeaponForwardInStanceClips = (
   model: CompiledModel,
   sockets: readonly HandheldSocket[],
-): GripIssue | null => {
+): AuditGateIssue | null => {
   const weaponBoneId = findWeaponAimBoneId(model, sockets);
   if (!weaponBoneId) return null;
   for (const clip of Object.values(model.animations)) {

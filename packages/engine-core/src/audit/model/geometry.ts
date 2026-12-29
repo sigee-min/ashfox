@@ -2,7 +2,6 @@ import { compareText } from '@ashfox/internal-contracts';
 import {
   cylinderLocalBounds,
   obbBasisFromPoints,
-  obbCornersAndBounds,
   transformPointByChain,
   type TransformLink,
 } from '../../math/obb';
@@ -34,7 +33,7 @@ import {
 } from '../../textures/textureRecipe/raster';
 import { buildObbBroadPhase, type AuditObb, type ObbBroadPhase } from './broadPhase';
 
-export { obbCornersAndBounds, type AuditObb };
+export type { AuditObb };
 
 export interface AuditFaceBinding {
   readonly nodeId: string;
@@ -55,8 +54,35 @@ export interface AuditSceneGeometry {
   readonly boneCount: number;
   readonly maxBoneDepth: number;
   readonly hasOrphanEmptyBones: boolean;
-  readonly boneParents?: ReadonlyMap<string, string | null>;
+  readonly boneParents: ReadonlyMap<string, string | null>;
 }
+
+/** Return true when `boneId` equals or descends from `ownerId` in `boneParents`. */
+export const boneIsOrDescendsFrom = (
+  boneId: string | null,
+  ownerId: string,
+  boneParents: ReadonlyMap<string, string | null>,
+): boolean => {
+  const visited = new Set<string>();
+  for (let cur = boneId; cur !== null; cur = boneParents.get(cur) ?? null) {
+    if (cur === ownerId) return true;
+    if (visited.has(cur)) break;
+    visited.add(cur);
+  }
+  return false;
+};
+
+/** Return true when `boneId` equals or descends from any bone in `owners`. */
+export const boneOwnedByAny = (
+  boneId: string | null,
+  owners: Iterable<string>,
+  boneParents: ReadonlyMap<string, string | null>,
+): boolean => {
+  for (const id of owners) {
+    if (boneIsOrDescendsFrom(boneId, id, boneParents)) return true;
+  }
+  return false;
+};
 
 type GeomNode = CubeNode | PlaneNode | TaperNode | WedgeNode | CylinderNode;
 

@@ -1,18 +1,18 @@
 import { round2 } from '@ashfox/internal-contracts';
+import { aabbDisjoint, type ObbBasis } from '../../math/obb';
 import { add3, cross3, dot3, length3, scale3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
-import type { AuditObb } from './geometry';
 
-const obbRadius = (obb: AuditObb, axis: Vec3): number =>
+const obbRadius = (obb: ObbBasis, axis: Vec3): number =>
   obb.half[0] * Math.abs(dot3(obb.ax, axis)) +
   obb.half[1] * Math.abs(dot3(obb.ay, axis)) +
   obb.half[2] * Math.abs(dot3(obb.az, axis));
 
-const obbAxisVec = (obb: AuditObb, index: number): Vec3 =>
+const obbAxisVec = (obb: ObbBasis, index: number): Vec3 =>
   index === 0 ? obb.ax : index === 1 ? obb.ay : obb.az;
 
 /** Unnormalized face normal of a (possibly sheared) affine box: cross product of the two face edge directions. */
-const obbFaceNormal = (obb: AuditObb, index: number): Vec3 => {
+const obbFaceNormal = (obb: ObbBasis, index: number): Vec3 => {
   const u = obbAxisVec(obb, (index + 1) % 3);
   const v = obbAxisVec(obb, (index + 2) % 3);
   return cross3(u, v);
@@ -20,8 +20,8 @@ const obbFaceNormal = (obb: AuditObb, index: number): Vec3 => {
 
 /** Signed projection overlap in world units, i.e. negative for a separating axis. */
 const minAxisOverlap = (
-  a: AuditObb,
-  b: AuditObb,
+  a: ObbBasis,
+  b: ObbBasis,
   delta: Vec3,
   axis: Vec3,
   best: number,
@@ -32,7 +32,7 @@ const minAxisOverlap = (
   return Math.min(best, depth);
 };
 
-const minSatOverlap = (a: AuditObb, b: AuditObb, delta: Vec3, cutoff: number): number => {
+const minSatOverlap = (a: ObbBasis, b: ObbBasis, delta: Vec3, cutoff: number): number => {
   let best = Infinity;
   for (let i = 0; i < 3; i += 1) {
     best = minAxisOverlap(a, b, delta, obbFaceNormal(a, i), best);
@@ -51,25 +51,16 @@ const minSatOverlap = (a: AuditObb, b: AuditObb, delta: Vec3, cutoff: number): n
 };
 
 /** Exact 15-axis SAT penetration depth between two affine boxes (parallelepipeds) in world units (0 when separated). */
-export const obbPenetrationDepth = (a: AuditObb, b: AuditObb): number => {
-  if (
-    a.aabbMax[0] <= b.aabbMin[0] ||
-    b.aabbMax[0] <= a.aabbMin[0] ||
-    a.aabbMax[1] <= b.aabbMin[1] ||
-    b.aabbMax[1] <= a.aabbMin[1] ||
-    a.aabbMax[2] <= b.aabbMin[2] ||
-    b.aabbMax[2] <= a.aabbMin[2]
-  ) {
-    return 0;
-  }
+export const obbPenetrationDepth = (a: ObbBasis, b: ObbBasis): number => {
+  if (aabbDisjoint(a, b)) return 0;
   const minOverlap = minSatOverlap(a, b, sub3(b.center, a.center), 0);
   return Number.isFinite(minOverlap) ? Math.max(0, minOverlap) : 0;
 };
 
 /** Minimum world-space translation along a face axis that separates `moving` from `obstacle`. */
 export const obbSeparationDelta = (
-  moving: AuditObb,
-  obstacle: AuditObb,
+  moving: ObbBasis,
+  obstacle: ObbBasis,
   fallbackDepth: number,
 ): readonly [number, number, number] => {
   const delta = sub3(moving.center, obstacle.center);
@@ -99,7 +90,7 @@ export const obbSeparationDelta = (
   ];
 };
 
-const halfEdges = (obb: AuditObb): readonly Vec3[] => [
+const halfEdges = (obb: ObbBasis): readonly Vec3[] => [
   scale3(obb.ax, obb.half[0]),
   scale3(obb.ay, obb.half[1]),
   scale3(obb.az, obb.half[2]),
@@ -144,7 +135,7 @@ const offsetByFixedEdges = (delta: Vec3, fixed: readonly Vec3[], mask: number): 
  * fixed at an endpoint. Enumerate these parallelograms, including edges and
  * vertices, to resolve Euclidean gaps that SAT projection bounds alone cannot.
  */
-const separatedWithin = (a: AuditObb, b: AuditObb, delta: Vec3, margin: number): boolean => {
+const separatedWithin = (a: ObbBasis, b: ObbBasis, delta: Vec3, margin: number): boolean => {
   const edges = [...halfEdges(a), ...halfEdges(b)];
   const marginSq = margin * margin;
   for (let i = 0; i < edges.length; i += 1) {
@@ -160,17 +151,8 @@ const separatedWithin = (a: AuditObb, b: AuditObb, delta: Vec3, margin: number):
 };
 
 /** True when the closed affine boxes overlap or their Euclidean world-space gap is within margin. */
-export const obbsTouchWithin = (a: AuditObb, b: AuditObb, margin: number): boolean => {
-  if (
-    a.aabbMax[0] + margin < b.aabbMin[0] ||
-    b.aabbMax[0] + margin < a.aabbMin[0] ||
-    a.aabbMax[1] + margin < b.aabbMin[1] ||
-    b.aabbMax[1] + margin < a.aabbMin[1] ||
-    a.aabbMax[2] + margin < b.aabbMin[2] ||
-    b.aabbMax[2] + margin < a.aabbMin[2]
-  ) {
-    return false;
-  }
+export const obbsTouchWithin = (a: ObbBasis, b: ObbBasis, margin: number): boolean => {
+  if (aabbDisjoint(a, b, margin)) return false;
   const delta = sub3(b.center, a.center);
   // An isotropic margin bounds the gap along every unit SAT axis equally.
   // It is necessary but not sufficient for diagonal (edge/vertex) separation.

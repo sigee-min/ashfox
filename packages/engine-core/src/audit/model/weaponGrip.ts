@@ -1,19 +1,24 @@
 import { compareText, round2 } from '@ashfox/internal-contracts';
 import { rotateVec3ByQuat } from '../../animation/quat';
-import { poseBonesAt, type WorldPose } from '../../animation/worldPose';
+import type { WorldPose } from '../../animation/worldPose';
+import { closestPointOnObb, nearestObb } from '../../math/obb';
 import { dot3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { BoneNode, SceneNode } from '../../model/scene';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import {
+  makeAuditGate,
+  makeIssueGate,
+  type AuditGateIssue,
+  type AuditGateResult,
+} from '../contract';
+import {
   boneIsOrDescendsFrom,
   boneOwnedByAny,
-  closestPointOnObb,
-  nearestObb,
-} from './solidDistance';
-import type { AuditGateResult } from '../contract';
-import type { AuditObb, AuditSceneGeometry } from './geometry';
+  type AuditObb,
+  type AuditSceneGeometry,
+} from './geometry';
 import {
   findFirstPoseClearanceViolation,
   inverseObbOriginDelta,
@@ -24,7 +29,6 @@ import {
   checkWeaponForwardInStanceClips,
   findWeaponAimBoneId,
   isPrimaryAxisMainHandWeapon,
-  type GripIssue,
   type HandheldSocket,
 } from './weaponGripAxis';
 
@@ -67,7 +71,7 @@ const checkSocketHandTouch = (
   nodes: Readonly<Record<string, SceneNode>>,
   solids: readonly AuditObb[],
   restWorld: ReadonlyMap<string, WorldPose>,
-): GripIssue | null => {
+): AuditGateIssue | null => {
   const handOwner = resolveHandOwnerId(bone, nodes, solids);
   if (handOwner === null) return null;
   const handHit = nearestObb(
@@ -93,7 +97,7 @@ const checkSocketHandTouch = (
 const checkSocketDorsalAlign = (
   bone: BoneNode,
   restWorld: ReadonlyMap<string, WorldPose>,
-): GripIssue | null => {
+): AuditGateIssue | null => {
   const childPose = restWorld.get(bone.id);
   const parentPose = bone.parentId ? restWorld.get(bone.parentId) : undefined;
   if (!childPose || !parentPose) return null;
@@ -117,9 +121,9 @@ const checkHandleAndHandAlignment = (
   socket: HandheldSocket,
   nodes: Readonly<Record<string, SceneNode>>,
   solids: readonly AuditObb[],
-  boneParents: ReadonlyMap<string, string | null> | undefined,
+  boneParents: ReadonlyMap<string, string | null>,
   restWorld: ReadonlyMap<string, WorldPose>,
-): GripIssue | null => {
+): AuditGateIssue | null => {
   const { bone } = socket;
   const weaponSolids = solids.filter((s) => boneIsOrDescendsFrom(s.parentId, bone.id, boneParents));
   if (weaponSolids.length === 0) return null;
@@ -166,9 +170,9 @@ const checkWeaponBodyClearance = (
   model: CompiledModel,
   sockets: readonly HandheldSocket[],
   solids: readonly AuditObb[],
-  boneParents: ReadonlyMap<string, string | null> | undefined,
+  boneParents: ReadonlyMap<string, string | null>,
   restWorld: ReadonlyMap<string, WorldPose>,
-): GripIssue | null => {
+): AuditGateIssue | null => {
   const weaponRootIds = sockets.map((s) => s.bone.id);
   const weaponObbs = solids.filter((s) => boneOwnedByAny(s.parentId, weaponRootIds, boneParents));
   const nodes = Object.values(model.scene.nodes);
@@ -200,12 +204,12 @@ const checkWeaponBodyClearance = (
 export const evaluateHandheldGripGate = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
-  rawTelemetry?: AssetAuthoringTelemetry,
-  restWorld: ReadonlyMap<string, WorldPose> = poseBonesAt(model.scene.nodes, new Map(), 0),
+  rawTelemetry: AssetAuthoringTelemetry | undefined,
+  restWorld: ReadonlyMap<string, WorldPose>,
 ): AuditGateResult => {
   const sockets = collectHandheldSockets(model.scene.nodes, rawTelemetry);
   const solids = scene.obbs.filter((o) => !o.isPlane);
-  const issues: GripIssue[] = [];
+  const issues: AuditGateIssue[] = [];
   for (const socket of sockets) {
     const alignIssue = checkHandleAndHandAlignment(
       socket,
@@ -236,23 +240,18 @@ export const evaluateHandheldGripGate = (
     !isPrimaryAxisMainHandWeapon(model, sockets, rawTelemetry) &&
     !weaponBone
   ) {
-    return {
-      id: 'handheld_grip_alignment',
-      passed: true,
-      message: 'No handheld weapon/item sockets declared.',
-      targets: [],
-      fix: '',
-    };
+    return makeAuditGate(
+      'handheld_grip_alignment',
+      true,
+      'No handheld weapon/item sockets declared.',
+      [],
+      '',
+    );
   }
-  const passed = issues.length === 0;
-  return {
-    id: 'handheld_grip_alignment',
-    passed,
-    message: passed
-      ? `${Math.max(1, sockets.length)} handheld grip/weapon check(s) align with canonical -Z orientation.`
-      : issues[0]!.message,
-    targets: issues.slice(0, 6).map((i) => i.message),
-    fix: 'Center handheld weapon grip at (0u,0u,0u) with -Z forward and +Y up, align hand socket to palm center, and keep weapon tip forward (dir.z <= +0.20) in stance/cast/aim.',
-    ...(passed ? {} : { suggestedFix: issues[0]!.suggestedFix }),
-  };
+  return makeIssueGate(
+    'handheld_grip_alignment',
+    issues,
+    `${Math.max(1, sockets.length)} handheld grip/weapon check(s) align with canonical -Z orientation.`,
+    'Center handheld weapon grip at (0u,0u,0u) with -Z forward and +Y up, align hand socket to palm center, and keep weapon tip forward (dir.z <= +0.20) in stance/cast/aim.',
+  );
 };
