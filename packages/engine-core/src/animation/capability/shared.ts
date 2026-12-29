@@ -33,7 +33,7 @@ export const exportIssue = (
   code: AnimationExportIssueCode,
   path: string,
   message: string,
-  ids: Pick<AnimationExportIssue, 'channelId' | 'triggerId' | 'keyframeId'> = {},
+  ids: Pick<AnimationExportIssue, 'channelId' | 'keyframeId'> = {},
 ): AnimationExportIssue => ({
   code,
   targetId,

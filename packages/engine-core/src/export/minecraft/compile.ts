@@ -1,5 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
-import { minecraftCueTracks } from '../../animation/capability/minecraftCues';
+import { minecraftCueGroups } from '../../animation/capability/minecraftCues';
 import type { AnimationClip } from '../../model';
 import { assertValidatedExportTargetDocument } from '../targetValidate';
 import type { ExportAdaptedDocument } from '../adapter';
@@ -13,7 +13,6 @@ import type {
   MinecraftAnimationEffect,
   MinecraftBoneAnimation,
 } from './types';
-import { formatAnimationTimestamp } from './values';
 
 const animatedBone = (
   document: ExportAdaptedDocument,
@@ -64,15 +63,10 @@ const compileClipCues = (
 ): Pick<MinecraftActorAnimation, 'sound_effects' | 'particle_effects'> => {
   const soundEffects: CompiledEffects = {};
   const particleEffects: CompiledEffects = {};
-  for (const track of minecraftCueTracks(clip)) {
-    const effects = track.type === 'sound' ? soundEffects : particleEffects;
-    for (const keyframe of track.keys) {
-      const timestamp = formatAnimationTimestamp(keyframe.timeSeconds);
-      effects[timestamp] =
-        'effect' in keyframe.value
-          ? { effect: keyframe.value.effect }
-          : keyframe.value.map(({ effect }) => ({ effect }));
-    }
+  for (const { type, stamp, cues } of minecraftCueGroups(clip)) {
+    const effects = type === 'sound' ? soundEffects : particleEffects;
+    const values = cues.map(({ cue }) => ({ effect: cue.name }));
+    effects[stamp] = values.length === 1 ? values[0]! : values;
   }
   return {
     ...(Object.keys(soundEffects).length > 0 ? { sound_effects: soundEffects } : {}),
