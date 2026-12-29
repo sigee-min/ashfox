@@ -2,71 +2,27 @@ import type { AnimationClip, MotionCue } from '../../model';
 import { exportAdaptation, minecraftTimestampKey } from './shared';
 import type { AnimationExportAdaptation } from './types';
 
-type MinecraftTarget = 'minecraft.bedrock' | 'minecraft.java.geckolib5';
+export type MinecraftTarget = 'minecraft.bedrock' | 'minecraft.java.geckolib5';
 
-interface MinecraftCueEffect {
-  readonly effect: string;
-}
-
-export interface MinecraftCueKey {
-  readonly id: string;
-  readonly timeSeconds: number;
-  readonly value: MinecraftCueEffect | readonly MinecraftCueEffect[];
-}
-
-export interface MinecraftCueTrack {
-  readonly id: string;
+interface CueGroup {
   readonly type: 'sound' | 'particle';
-  readonly keys: readonly MinecraftCueKey[];
+  readonly stamp: string;
+  readonly cues: { index: number; cue: MotionCue }[];
 }
 
-/** Trigger track ids reserved for authored motion cues lowered into Minecraft effects. */
-const MINECRAFT_CUE_TRACK_IDS = {
-  sound: 'ashfox_cue_sound',
-  vfx: 'ashfox_cue_particle',
-} as const;
-
-const cueTrack = (
-  type: 'sound' | 'particle',
-  id: string,
-  cues: readonly (readonly [number, MotionCue])[],
-): MinecraftCueTrack | null => {
-  const byStamp = new Map<string, { time: number; index: number; effects: MinecraftCueEffect[] }>();
-  for (const [index, cue] of cues) {
+/** Group effects by Minecraft timestamp while preserving authored order within each group. */
+export const minecraftCueGroups = (clip: AnimationClip): readonly CueGroup[] => {
+  const groups = new Map<string, CueGroup>();
+  for (const [index, cue] of (clip.cues ?? []).entries()) {
+    if (cue.kind === 'event') continue;
+    const type = cue.kind === 'sound' ? 'sound' : 'particle';
     const stamp = minecraftTimestampKey(cue.time);
-    const slot = byStamp.get(stamp) ?? { time: cue.time, index, effects: [] };
-    slot.effects.push({ effect: cue.name });
-    byStamp.set(stamp, slot);
+    const key = type + ':' + stamp;
+    const group = groups.get(key);
+    if (group) group.cues.push({ index, cue });
+    else groups.set(key, { type, stamp, cues: [{ index, cue }] });
   }
-  if (byStamp.size === 0) return null;
-  const keys = [...byStamp.values()]
-    .sort((left, right) => left.time - right.time)
-    .map((slot) => ({
-      id: `cue_${slot.index}`,
-      timeSeconds: slot.time,
-      value: slot.effects.length === 1 ? slot.effects[0]! : slot.effects,
-    }));
-  return { id, type, keys };
-};
-
-/**
- * Lower a clip's `sound` / `vfx` cues into Minecraft `sound_effects` / `particle_effects`
- * tracks (one key per timestamp). `event` cues have no Minecraft form; see the adaptations.
- */
-export const minecraftCueTracks = (clip: AnimationClip): readonly MinecraftCueTrack[] => {
-  const indexed = (clip.cues ?? []).map((cue, index) => [index, cue] as const);
-  return [
-    cueTrack(
-      'sound',
-      MINECRAFT_CUE_TRACK_IDS.sound,
-      indexed.filter(([, cue]) => cue.kind === 'sound'),
-    ),
-    cueTrack(
-      'particle',
-      MINECRAFT_CUE_TRACK_IDS.vfx,
-      indexed.filter(([, cue]) => cue.kind === 'vfx'),
-    ),
-  ].filter((track): track is MinecraftCueTrack => track !== null);
+  return [...groups.values()].sort((a, b) => Number(a.stamp) - Number(b.stamp));
 };
 
 /** Report every cue detail the Minecraft lowering cannot carry. */

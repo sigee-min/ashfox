@@ -12,7 +12,6 @@ export interface AnimationExportIssue {
   path: string;
   message: string;
   channelId?: string;
-  triggerId?: string;
   keyframeId?: string;
 }
 

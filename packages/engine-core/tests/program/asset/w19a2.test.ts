@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { validateExportTarget } from '../../../src/export/targetValidate';
+import { ProjectExportError } from '../../../src/export/contract';
+import { buildMinecraftActorAnimation } from '../../../src/export/minecraft/compile';
 import { evaluateAssetQuality, compiledModelToProjectDocument } from '../../../src';
 import { evaluateProductionReadiness } from '../../../src/readiness/evaluate';
 import { evaluateWave } from '../../../src/animation/wave';
@@ -157,6 +160,56 @@ const boundTracks = forwardSource
 const [baseFwd, boundFwd] = [compile('fwd', forwardSource), compile('fwd', boundTracks)];
 assert.ok(baseFwd.ok && boundFwd.ok);
 assert.deepEqual(boundFwd.products[0]!.model.animations, baseFwd.products[0]!.model.animations);
+{
+  const doc = compiledModelToProjectDocument(baseFwd.products[0]!.model);
+  doc.animations = structuredClone(doc.animations);
+  const clip = Object.values(doc.animations)[0]!;
+  const check = (target: 'bedrock' | 'geckolib5') => {
+    const profileId = target === 'bedrock' ? 'minecraft.bedrock' : 'minecraft.java.geckolib5';
+    const input = { target, namespace: 'test', modelPath: 'fwd' };
+    const { validation } = validateExportTarget(doc, input, { profileId, errorMessage: target });
+    return validation.document;
+  };
+  const gecko = () => check('geckolib5');
+  const path = `animations.${clip.id}`;
+  const kinds = ['sound', 'vfx', 'sound', 'vfx', 'sound'] as const;
+  for (const delta of [0, 0.00001, 0.01]) {
+    clip.cues = kinds.map((kind, i) => {
+      const time = 0.25 + Math.floor(i / 2) * delta;
+      const semantic = kind === 'sound' ? 'sound_cue' : 'vfx_trigger';
+      return { kind, time, semantic, name: 'fx' + i, eventId: 'id' + i };
+    });
+    if (delta === 0.01) {
+      gecko();
+      break;
+    }
+    assert.throws(gecko, (error) => {
+      assert.ok(error instanceof ProjectExportError);
+      const issues = error.findings.filter((f) => f.severity === 'error');
+      assert.equal(issues.length, 3);
+      issues.forEach((issue, i) => {
+        assert.equal(issue.path, `${path}.cues[${i + 2}]`);
+        const details = ['0.25s', 'id' + (i + 2), 'id' + (i % 2), `cues[${i % 2}]`];
+        for (const text of details) assert.ok(issue.message.includes(text), issue.message);
+      });
+      return true;
+    });
+    const options = { dialect: 'bedrock', formatVersion: '1.8.0' } as const;
+    const file = buildMinecraftActorAnimation(check('bedrock'), options);
+    const anim = Object.values(file.animations)[0]!;
+    const effect = (i: number) => ({ effect: 'fx' + i });
+    assert.deepEqual(anim.sound_effects?.['0.25'], [0, 2, 4].map(effect));
+    assert.deepEqual(anim.particle_effects?.['0.25'], [1, 3].map(effect));
+  }
+  const channel = Object.values(clip.channels).find((c) => c.keys.length > 1)!;
+  const key = channel.keys[1]!;
+  key.timeSeconds = channel.keys[0]!.timeSeconds + 0.00001;
+  const keyPath = `${path}.channels.${channel.id}.keys.${key.id}.timeSeconds`;
+  assert.throws(
+    gecko,
+    (e) => e instanceof ProjectExportError && e.findings.some((f) => f.path === keyPath),
+  );
+}
 for (const [source, error] of [
   [boundTracks.replace('limb = root;', 'limb = missing;'), 'asset.motion-target'],
   [boundTracks.replace('limb = root;', ''), 'Missing target binding'],
