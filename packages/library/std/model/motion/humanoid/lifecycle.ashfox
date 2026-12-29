@@ -1,6 +1,7 @@
 ashfox 1
 module lifecycle {
  import "std/model/rig/biped" as biped;
+ import "std/model/motion/humanoid/shield" as shield;
 
 pose upright : biped.BipedRig {
  pelvis.position=(0u,0u,0u);
@@ -98,17 +99,6 @@ pose upright : biped.BipedRig {
   duration=0.933333s;
   fps=30; loop=once;
   rest_relative=true;
-  pose guard {
-   spine.rotation=(-3.6deg,-8.8deg,0);
-   chest.rotation=(-5.4deg,-13.2deg,0);
-   head.rotation=(9deg,22deg,0);
-   right_arm.rotation=(-6.36deg,-1.96deg,34.31deg);
-   right_forearm.rotation=(68.17deg,-41.16deg,-30.6deg);
-   weapon.rotation=(-32.49deg,-18.47deg,29.07deg);
-   left_arm.rotation=(41.23deg,-6.45deg,-17.03deg);
-   left_forearm.rotation=(38.03deg,47.45deg,55.67deg);
-   left_hand.rotation=(-17.39deg,-33.16deg,-69.78deg);
-  }
   pose fold {
    spine.rotation=(-6deg,-3.2deg,0);
    chest.rotation=(-9deg,-4.8deg,0);
@@ -142,25 +132,14 @@ pose upright : biped.BipedRig {
    left_forearm.rotation=(54.12deg,29.1deg,29.6deg);
    left_hand.rotation=(28.39deg,13.67deg,-24.59deg);
   }
-  pose ready {
-   spine.rotation=(-1.6deg,-3.2deg,0);
-   chest.rotation=(-2.4deg,-4.8deg,0);
-   head.rotation=(4deg,8deg,0);
-   right_arm.rotation=(-6.36deg,-1.96deg,34.31deg);
-   right_forearm.rotation=(68.17deg,-41.16deg,-30.6deg);
-   weapon.rotation=(-32.49deg,-18.47deg,29.07deg);
-   left_arm.rotation=(7.33deg,-1.75deg,-26.86deg);
-   left_forearm.rotation=(52.63deg,39.4deg,49.44deg);
-   left_hand.rotation=(-2.17deg,-16.47deg,-37.45deg);
-  }
   layer upper : override {
    mask=[spine,chest,head,right_arm,right_forearm,weapon,left_arm,left_forearm,left_hand];
-   at 0s pose guard linear;
+   at 0s pose shield.guard linear;
    at 0.1s pose fold linear;
    at 0.233333s pose open linear;
    at 0.366667s pose open linear;
    at 0.6s pose sink linear;
-   at 0.933333s pose ready linear;
+   at 0.933333s pose shield.ready linear;
   }
   cue 0.1s event "guard_broken" at left_hand as impact;
   cue 0.7s..0.9s event "dodge" as cancel_window;

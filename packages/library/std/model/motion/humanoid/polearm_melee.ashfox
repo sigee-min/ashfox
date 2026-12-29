@@ -3,17 +3,6 @@ module polearm_melee {
   import "std/model/rig/biped" as biped;
   import "std/model/motion/humanoid/twohand_melee" as twohand_melee;
 
-  pose brace : biped.BipedRig {
-    spine.rotation = (-2.4deg, -5.6deg, 0);
-    chest.rotation = (-3.6deg, -8.4deg, 0);
-    head.rotation = (6deg, 14deg, 0);
-    right_arm.rotation = (-1.31deg, -0.11deg, 9.97deg);
-    right_forearm.rotation = (26.77deg, -24.95deg, -101.47deg);
-    left_arm.rotation = (36.92deg, -0.9deg, -2.68deg);
-    left_forearm.rotation = (28.14deg, 38.62deg, 76.01deg);
-    weapon.rotation = (-47.37deg, 0.97deg, 76.77deg);
-  }
-
   export motion spear_thrust : biped.BipedRig {
     purpose = action;
     duration = 0.866667s;
@@ -62,13 +51,13 @@ module polearm_melee {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
-      at 0s pose brace linear;
+      at 0s pose twohand_melee.brace linear;
       at 0.166667s pose draw linear;
       at 0.266667s pose sight linear;
       at 0.366667s pose drive linear;
       at 0.5s pose drive linear;
       at 0.6s pose hook linear;
-      at 0.866667s pose brace linear;
+      at 0.866667s pose twohand_melee.brace linear;
     }
     cue 0.316667s sound "melee_whoosh" at weapon;
     cue 0.366667s..0.5s event "spear_point" as hit_window;
@@ -123,13 +112,13 @@ module polearm_melee {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
-      at 0s pose brace linear;
+      at 0s pose twohand_melee.brace linear;
       at 0.233333s pose open linear;
       at 0.333333s pose wind linear;
       at 0.433333s pose reap linear;
       at 0.5s pose reap linear;
       at 0.633333s pose carry linear;
-      at 0.966667s pose brace linear;
+      at 0.966667s pose twohand_melee.brace linear;
     }
     cue 0.383333s sound "melee_whoosh" at weapon;
     cue 0.433333s..0.5s event "reap" as hit_window;

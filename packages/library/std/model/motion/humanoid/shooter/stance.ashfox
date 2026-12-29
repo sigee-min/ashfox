@@ -25,6 +25,18 @@ module stance {
     left_hand.rotation = (-63.9685deg, 36.7084deg, -86.3172deg);
   }
 
+  export pose hip : biped.BipedRig {
+    spine.rotation = (-1.8deg, -1.8deg, 0);
+    chest.rotation = (-2.1963deg, -2.2013deg, 0.0691deg);
+    head.rotation = (4.0097deg, 3.9902deg, -0.2795deg);
+    right_arm.rotation = (76.2296deg, -7.4753deg, -15.322deg);
+    right_forearm.rotation = (-26.7176deg, -54.3647deg, -105.5811deg);
+    right_hand.rotation = (-43.2443deg, -54.6489deg, 104.0329deg);
+    left_arm.rotation = (70.4986deg, 31.7713deg, 42.3758deg);
+    left_forearm.rotation = (14.358deg, 5.654deg, 16.0097deg);
+    left_hand.rotation = (-117.6864deg, -19.7388deg, -80.3936deg);
+  }
+
   export motion low_ready : biped.BipedRig {
     purpose = action;
     duration = 1.5s;
@@ -124,17 +136,6 @@ module stance {
     fps = 30;
     loop = loop;
     rest_relative = true;
-    pose f0 {
-      spine.rotation = (-1.8deg, -1.8deg, 0);
-      chest.rotation = (-2.1963deg, -2.2013deg, 0.0691deg);
-      head.rotation = (4.0097deg, 3.9902deg, -0.2795deg);
-      right_arm.rotation = (76.2296deg, -7.4753deg, -15.322deg);
-      right_forearm.rotation = (-26.7176deg, -54.3647deg, -105.5811deg);
-      right_hand.rotation = (-43.2443deg, -54.6489deg, 104.0329deg);
-      left_arm.rotation = (70.4986deg, 31.7713deg, 42.3758deg);
-      left_forearm.rotation = (14.358deg, 5.654deg, 16.0097deg);
-      left_hand.rotation = (-117.6864deg, -19.7388deg, -80.3936deg);
-    }
     pose f19 {
       spine.rotation = (-1.35deg, -1.8deg, 0);
       chest.rotation = (-1.6472deg, -2.2007deg, 0.0519deg);
@@ -148,9 +149,9 @@ module stance {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
-      at 0s pose f0 linear;
+      at 0s pose hip linear;
       at 0.633333s pose f19 linear;
-      at 1.2s pose f0 linear;
+      at 1.2s pose hip linear;
     }
 
   }

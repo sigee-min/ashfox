@@ -2,7 +2,7 @@ ashfox 1
 module calls {
   import "std/model/rig/biped" as biped;
 
-  pose ready : biped.BipedRig {
+  export pose ready : biped.BipedRig {
     pelvis.position = (0, 0, 0);
     pelvis.rotation = (0, 0, 0);
     spine.rotation = (-6.8deg, 0, 1.2deg);
