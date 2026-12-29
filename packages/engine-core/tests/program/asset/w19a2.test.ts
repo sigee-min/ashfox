@@ -347,7 +347,7 @@ for (const [name, source, expected] of INVALID_CASES) {
 const PRIVATE_GRAIN = VALID_ASSET_SOURCE.replace('export resource speckle', 'resource speckle');
 const TONE = 'tone cluster { cell = (2, 2, 2); mid_cell = (3, 3, 3); }';
 const DECLARATION = /export resource speckle : grain \{\s*tone cluster \{[^}]*\}\s*\}/u;
-const GRAIN_MODULE = `ashfox 1\nmodule grains { ${DECLARATION.exec(VALID_ASSET_SOURCE)![0]} }`;
+const GRAIN_MODULE = `ashfox 1\nmodule grains { export design Red { dye: color = #a83a1f; } ${DECLARATION.exec(VALID_ASSET_SOURCE)![0]} }`;
 const importing = (clause: string, use: string) =>
   VALID_ASSET_SOURCE.replace(DECLARATION, '')
     .replace('model wolf {', `model wolf { import "./grains.ashfox" ${clause};`)
@@ -373,6 +373,35 @@ const pixels = (source: string) => {
   assert.ok(res.ok, JSON.stringify(res));
   return res.products[0]!.model.textures;
 };
+const dyed = importing('as mine', 'mine.speckle')
+  .replace('#a83a1f', 'dye')
+  .replace('component Body {', 'component Body { param x: unit = -2u;')
+  .replace('(-2u, 0u, -2u)', '(x, 0u, -2u)')
+  .replace(
+    'export resource CreatureRig',
+    'design Blue { dye: color = #4854ab; } export resource CreatureRig',
+  )
+  .replace(
+    'skin = red_fur; }',
+    `skin = bind(red_fur, mine.Red); }
+    use other : Body { x = 2u; skeleton = CreatureRig; skin = bind(red_fur, Blue); }`,
+  );
+const hashes = Object.values(pixels(dyed)).map((t) => t.source.contentHash);
+assert.equal(new Set(hashes).size, 2);
+assert.equal(Object.keys(pixels(dyed.replace('#4854ab', '#A83A1F'))).length, 1);
+for (const bad of [
+  dyed.replace('dye: color', 'missing: color'),
+  dyed.replace('color = #4854ab', 'unit = 1u'),
+  dyed.replace('Blue);', 'Blue, mine.Red);'),
+]) {
+  const result = compileGrain(bad);
+  assert.ok(
+    !result.ok &&
+      result.diagnostics.some(
+        (d) => d.source?.start.line === bad.split('use other')[0]!.split('\n').length,
+      ),
+  );
+}
 const local = pixels(PRIVATE_GRAIN);
 const [standard, three, low, high] = ['', 'octaves = 3;', 'octaves = 1;', 'octaves = 4;'].map(
   (field) => {

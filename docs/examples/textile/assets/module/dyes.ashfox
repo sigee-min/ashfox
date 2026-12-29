@@ -1,0 +1,7 @@
+ashfox 1
+module dyes {
+  import "std/core/palette/medieval" as colors;
+  export design Madder { yarn: color = colors.HeraldryBanner.crimson_base; hem: color = #ffcf91; }
+  export design Indigo { yarn: color = colors.HeraldryBanner.cobalt_base; hem: color = #98dfde; }
+  export design Moss { yarn: color = #397463; hem: color = #e7e69a; }
+}

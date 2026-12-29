@@ -39,8 +39,8 @@ ${
 }
   settings { density = 16; forward = north; profile = creature; } skeleton = biped.${skelName};
   ${motions ?? 'motions = [biped_death_front = life.biped_death_front, biped_death_back = life.biped_death_back, biped_sprint = move.biped_sprint, biped_walk = move.biped_walk, onehand_idle = m1.onehand_idle, twohand_idle = m2.twohand_idle, biped_bow_aim_hold = mb.biped_bow_aim_hold, biped_crossbow_aim = mx.biped_crossbow_aim, staff_idle = ms.staff_idle, shield_block_hold = msh.shield_block_hold];'}
-  use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = kit.uniform; complexion = kit.duelist_skin; }
-  use hair : portrait.Haircut { frame = biped.BipedRig; paint = kit.duelist_skin; }
+  use body : body_kit.HumanBody { skeleton = biped.BipedRig; skin = kit.uniform; complexion = bind(kit.complexion, kit.Duelist); }
+  use hair : portrait.Haircut { frame = biped.BipedRig; paint = bind(kit.complexion, kit.Duelist); }
   use look : portrait.Face { frame = biped.BipedRig; paint = kit.duelist_face; }
 }`;
 

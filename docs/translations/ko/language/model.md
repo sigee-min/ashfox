@@ -203,6 +203,25 @@ cube·plane 크기는 양수여야 합니다. plane의 size는 unit 두 성분�
 
 chart는 `box`·`flat`, coverage는 기본값인 `opaque`·`binary`·`optional`, material은 `opaque`·`cutout`·`double`입니다. 레시피에는 atlas·background·palette·chart가 있고 `grain`은 선택입니다([grain 리소스](textures.md#grain-resources) 또는 `none`, 예: `grain grains.clustered { seed = ...; }`). `tone voxel`은 조명을 받지 않는 `emissive` 텍스처에만 픽셀 명암을 적용하며, 면 로컬 stamp로 의도한 무늬를 추가하세요. 정밀 가이드는 정확한 픽셀 무늬·앵커 스탬프를 보여줍니다.
 
+### 하나의 표면에 여러 배색 적용하기
+
+직물 예제의 세 견본은 리그, 컴포넌트, 차트 하나를 공유합니다. 저장소 루트에서
+`ashfox build docs/examples/textile/.ashfoxworkspace`를 실행하면 예제를 빌드할 수 있습니다.
+
+1. 표면 팔레트에 `fabric = ramp(yarn, ramps.cool); edge = ramp(hem, ramps.warm);`를 씁니다.
+   한정자 없이 쓴 `yarn`과 `hem`은 사용 시 지정할 색상 이름입니다. 단색이나 세 가지 색으로
+   구성한 튜플의 각 항목에도 이름을 쓸 수 있습니다. 리터럴, 한정자가 있는 디자인 필드,
+   램프 프로필은 표면에 고정됩니다.
+2. 배색마다 `export design Moss { yarn: color = #397463; hem: color = #e7e69a; }`처럼
+   디자인을 하나씩 선언합니다.
+3. 컴포넌트의 `use` 블록에서 필수 표면 포트에 `paint = bind(cloth.weave, dyes.Moss);`를
+   지정합니다. 표면과 디자인 모듈을 각각 `cloth`와 `dyes`로 가져오거나 같은 파일의 선언을
+   직접 쓰세요. 다른 인스턴스나 모델에서도 디자인만 바꿔 색을 변경할 수 있습니다.
+
+요청한 이름마다 `color` 필드가 있는 디자인 하나를 지정하세요. 필드가 없거나 타입이 다르거나
+포트를 중복 지정하면 사용 위치에 오류가 표시됩니다. 같은 표면에 같은 색을 지정하면 구운
+텍스처를 공유합니다. 색상 역할이 없는 팔레트는 `skin = warm_fur;`처럼 표면을 직접 지정합니다.
+
 ## 4. 리그와 스켈레톤
 
 rig contract는 관절 이름·부모 관계·로컬 프레임·허용 채널·선택적 대칭 파트너를 선언합니다. skeleton은 각 관절의 구체 정지 원점·프레임으로 구현합니다.

@@ -1,0 +1,29 @@
+{
+  "format": "ashfox-workspace",
+  "version": 1,
+  "name": "textiles",
+  "libraries": [{"name": "std"}],
+  "packages": [{
+    "name": "samples",
+    "root": "assets",
+    "manifest": {
+      "format": "ashfox-package",
+      "version": 1,
+      "entries": [{"name": "textile", "path": "models/textile.ashfox"}],
+      "modules": [
+        {"subpath": "./cloth", "path": "module/cloth.ashfox"},
+        {"subpath": "./dyes", "path": "module/dyes.ashfox"}
+      ],
+      "dependencies": []
+    }
+  }],
+  "include": ["assets/**/*.ashfox"],
+  "ignore": [],
+  "build": {"directory": "build"},
+  "exports": [{
+    "name": "swatches",
+    "entry": {"packageName": "samples", "entryName": "textile"},
+    "format": "glb",
+    "directory": "exports"
+  }]
+}
