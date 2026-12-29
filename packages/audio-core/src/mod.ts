@@ -1,7 +1,7 @@
 import { clamp } from '@ashfox/internal-contracts';
 import type { VoiceDriftSpec } from './contract';
+import { readLinearDelay, TAU } from './dsp';
 
-const TAU = Math.PI * 2;
 const RADIUS = 1.65;
 const SQRT1_2 = Math.SQRT1_2;
 const GRADS: readonly (readonly [number, number])[] = [
@@ -81,20 +81,6 @@ interface PitchDriftNode {
   readonly process: (inL: number, inR: number, driftVal: number, outLR: Float64Array) => void;
 }
 
-const readFrac = (
-  buf: Float64Array,
-  writeIdx: number,
-  delaySamples: number,
-  len: number,
-): number => {
-  const pos = writeIdx - delaySamples;
-  const i0 = Math.floor(pos);
-  const frac = pos - i0;
-  const idx0 = ((i0 % len) + len) % len;
-  const idx1 = (idx0 + 1) % len;
-  return buf[idx0]! * (1 - frac) + buf[idx1]! * frac;
-};
-
 /** Bounded stereo fractional-delay pitch drift processor driven by `sampleCircularDrift`. */
 export const createPitchDrift = (rate: number, spec: VoiceDriftSpec): PitchDriftNode => {
   const center = Math.max(16, Math.round(0.012 * rate));
@@ -115,8 +101,8 @@ export const createPitchDrift = (rate: number, spec: VoiceDriftSpec): PitchDrift
       bufR[writeIdx] = inR;
       const normDrift = clamp(driftVal * depthScale, -1, 1);
       const delay = clamp(center + normDrift * maxSwing, 1, len - 3);
-      outLR[0] = readFrac(bufL, writeIdx, delay, len);
-      outLR[1] = readFrac(bufR, writeIdx, delay, len);
+      outLR[0] = readLinearDelay(bufL, writeIdx, delay);
+      outLR[1] = readLinearDelay(bufR, writeIdx, delay);
       writeIdx = (writeIdx + 1) % len;
     },
   };

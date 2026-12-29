@@ -1,26 +1,10 @@
-import { clamp, lerp, smoothstep01 } from '@ashfox/internal-contracts';
+import { clamp } from '@ashfox/internal-contracts';
 import type { WhooshSource } from './contract';
 import { evaluate } from './curve';
 import { createSvf } from './filter';
+import { createSmoothNoise } from './random';
 
 const TAU = Math.PI * 2;
-
-interface SmoothNoise {
-  readonly stepFrames: number;
-  frame: number;
-  prev: number;
-  next: number;
-}
-
-const stepSmooth = (node: SmoothNoise, rand: () => number): number => {
-  if (node.frame >= node.stepFrames) {
-    node.prev = node.next;
-    node.next = rand();
-    node.frame = 0;
-  }
-  const t = node.frame++ / node.stepFrames;
-  return lerp(node.prev, node.next, smoothstep01(t));
-};
 
 const findPeakProgress = (velocity: WhooshSource['velocity']): number => {
   if (typeof velocity === 'number') return 0.5;
@@ -56,7 +40,7 @@ interface WhooshEngine {
   readonly airLpR: SvfNode;
   readonly airHpL: SvfNode;
   readonly airHpR: SvfNode;
-  readonly turbNode: SmoothNoise;
+  readonly nextTurb: () => number;
   readonly vortexRand: () => number;
   vortexPhase: number;
 }
@@ -67,7 +51,7 @@ const sampleWhooshFrame = (e: WhooshEngine, i: number, outLR: Float64Array): voi
   const pressure = Math.min(4, v * v * v);
   const dopplerCurve = 0.08 - 0.2 * (0.5 + 0.5 * Math.tanh((u - e.uPeak) * 6));
   const doppler = 1 + e.dopplerAmt * dopplerCurve;
-  const turb = stepSmooth(e.turbNode, e.vortexRand);
+  const turb = e.nextTurb();
 
   // Limit the derived vortex frequency, not the validated thickness control.
   const aeroCeil = Math.min(3950, e.rate * 0.42);
@@ -132,8 +116,8 @@ export const createWhoosh = (
     pitchShift,
     invLen: 1 / Math.max(1, length - 1),
     thickness: source.thickness ?? 0.4,
-    dopplerAmt: clamp(source.doppler ?? 0.7, 0, 1),
-    noiseTone: clamp(source.noiseTone ?? 0.5, 0, 1),
+    dopplerAmt: source.doppler ?? 0.7,
+    noiseTone: source.noiseTone ?? 0.5,
     uPeak: findPeakProgress(source.velocity),
     vortexBp1: createSvf('bandpass', rate),
     vortexBp2: createSvf('bandpass', rate),
@@ -142,12 +126,7 @@ export const createWhoosh = (
     airLpR: createSvf('lowpass', rate),
     airHpL: createSvf('highpass', rate),
     airHpR: createSvf('highpass', rate),
-    turbNode: {
-      stepFrames: Math.max(48, Math.round(rate * 0.03)),
-      frame: 0,
-      prev: vortexRand(),
-      next: vortexRand(),
-    },
+    nextTurb: createSmoothNoise(Math.max(48, Math.round(rate * 0.03)), vortexRand),
     vortexRand,
     vortexPhase: vortexRand() * TAU,
   };

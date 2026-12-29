@@ -1,17 +1,14 @@
-import { smoothstep01 } from '@ashfox/internal-contracts';
 import type { ChirpSource } from './contract';
 import { evaluate } from './curve';
+import { createSmoothNoise } from './random';
 
 const TAU = Math.PI * 2;
 
 interface ChirpState {
   phase: number;
-  jitterFrom: number;
-  jitterTo: number;
-  jitterFrame: number;
   air: number;
   readonly trillPhase: number;
-  readonly jitterPeriod: number;
+  readonly nextJitter: () => number;
 }
 
 const chirpHarmonics = (
@@ -33,20 +30,12 @@ const sampleChirp = (
   source: ChirpSource,
   rate: number,
   pitchShift: number,
-  random: () => number,
   breath: () => number,
   time: number,
   progress: number,
 ): number => {
   const pitch = evaluate(source.pitch, progress) * pitchShift;
-  if (state.jitterFrame >= state.jitterPeriod) {
-    state.jitterFrom = state.jitterTo;
-    state.jitterTo = random();
-    state.jitterFrame = 0;
-  }
-  const jitter =
-    state.jitterFrom +
-    (state.jitterTo - state.jitterFrom) * smoothstep01(state.jitterFrame++ / state.jitterPeriod);
+  const jitter = state.nextJitter();
   const trillHz = source.trillHz ?? 0;
   const trill = trillHz === 0 ? 0 : Math.sin(TAU * trillHz * time + state.trillPhase);
   const frequency =
@@ -74,15 +63,12 @@ export const createChirp = (
 ): ((time: number, progress: number, outLR: Float64Array) => void) => {
   const state: ChirpState = {
     phase: 0,
-    jitterFrom: random(),
-    jitterTo: random(),
-    jitterFrame: 0,
     air: 0,
     trillPhase: trillRandom() * 0.25,
-    jitterPeriod: Math.round(rate * 0.018),
+    nextJitter: createSmoothNoise(Math.round(rate * 0.018), random),
   };
   return (time: number, progress: number, outLR: Float64Array): void => {
-    const sample = sampleChirp(state, source, rate, pitchShift, random, breath, time, progress);
+    const sample = sampleChirp(state, source, rate, pitchShift, breath, time, progress);
     outLR[0] = sample;
     outLR[1] = sample;
   };

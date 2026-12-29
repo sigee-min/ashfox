@@ -1,45 +1,6 @@
 import { clamp } from '@ashfox/internal-contracts';
 import type { MasterSpec } from './contract';
-import { shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
-
-const butterworthCoeffs = (kind: 'low' | 'high', hz: number, rate: number): BiquadCoeffs => {
-  const w0 = (2 * Math.PI * clamp(hz, 20, rate * 0.45)) / rate;
-  const cosW0 = Math.cos(w0);
-  const alpha = Math.sin(w0) / (2 * Math.SQRT1_2);
-  const a0 = 1 + alpha;
-  const b1 = kind === 'low' ? (1 - cosW0) / a0 : -(1 + cosW0) / a0;
-  const b0 = kind === 'low' ? b1 * 0.5 : -b1 * 0.5;
-  return { b0, b1, b2: b0, a1: (-2 * cosW0) / a0, a2: (1 - alpha) / a0 };
-};
-
-const bandpassCoeffs = (hz: number, q: number, rate: number): BiquadCoeffs => {
-  const w0 = (2 * Math.PI * clamp(hz, 20, rate * 0.45)) / rate;
-  const cosW0 = Math.cos(w0);
-  const alpha = Math.sin(w0) / (2 * q);
-  const a0 = 1 + alpha;
-  return {
-    b0: alpha / a0,
-    b1: 0,
-    b2: -alpha / a0,
-    a1: (-2 * cosW0) / a0,
-    a2: (1 - alpha) / a0,
-  };
-};
-
-const peakCoeffs = (hz: number, dbGain: number, q: number, rate: number): BiquadCoeffs => {
-  const amp = 10 ** (dbGain / 40);
-  const w0 = (2 * Math.PI * clamp(hz, 20, rate * 0.45)) / rate;
-  const cosW0 = Math.cos(w0);
-  const alpha = Math.sin(w0) / (2 * q);
-  const a0 = 1 + alpha / amp;
-  return {
-    b0: (1 + alpha * amp) / a0,
-    b1: (-2 * cosW0) / a0,
-    b2: (1 - alpha * amp) / a0,
-    a1: (-2 * cosW0) / a0,
-    a2: (1 - alpha / amp) / a0,
-  };
-};
+import { peakCoeffs, rbjCoeffs, shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
 
 const softKneeGainDb = (over: number, ratio: number, knee: number): number => {
   const half = knee * 0.5;
@@ -98,7 +59,7 @@ export const initConditioner = (policy: MasterSpec, rate: number): Conditioner =
   const air = clamp(policy.air ?? 0, -1, 1);
   const glue = clamp(policy.glue ?? 0, 0, 1);
   return {
-    hpf: mkBiquad(butterworthCoeffs('high', 20, rate)),
+    hpf: mkBiquad(rbjCoeffs('high', 20, Math.SQRT1_2, rate)),
     punch: clamp(policy.punch ?? 0, -1, 1),
     attFast: Math.exp(-1 / (0.002 * rate)),
     relFast: Math.exp(-1 / (0.012 * rate)),
@@ -114,8 +75,8 @@ export const initConditioner = (policy: MasterSpec, rate: number): Conditioner =
     glueEnv: 0,
     warm: warmth !== 0 ? mkBiquad(shelfCoeffs('low', 180, warmth * 4.5, rate)) : null,
     air: air !== 0 ? mkBiquad(peakCoeffs(9800, air * 4.2, 0.85, rate)) : null,
-    ultra: mkBiquad(butterworthCoeffs('low', Math.min(15800, rate * 0.44), rate)),
-    harsh: mkBiquad(bandpassCoeffs(6000, 1.4, rate)),
+    ultra: mkBiquad(rbjCoeffs('low', Math.min(15800, rate * 0.44), Math.SQRT1_2, rate)),
+    harsh: mkBiquad(rbjCoeffs('band', 6000, 1.4, rate)),
     harshAtt: Math.exp(-1 / (0.0015 * rate)),
     harshRel: Math.exp(-1 / (0.045 * rate)),
     bodyAtt: Math.exp(-1 / (0.02 * rate)),

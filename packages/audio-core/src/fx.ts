@@ -1,8 +1,14 @@
 import { clamp } from '@ashfox/internal-contracts';
-import type { SoundVoice, VoiceFxItem } from './contract';
-import { createOversampledStereoShaper, shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
-import { createVoiceExciter } from './exciter';
-import { FX_BOUNDS } from './fxBounds';
+import type { SoundVoice, VoiceExciterSpec, VoiceFxItem } from './contract';
+import {
+  createOversampledStereoShaper,
+  createStereoBiquad,
+  peakCoeffs,
+  readLinearDelay,
+  shelfCoeffs,
+  TAU,
+} from './dsp';
+import { createSvf } from './filter';
 
 type StereoFilter = (lr: Float64Array) => void;
 interface BufferFx {
@@ -12,7 +18,6 @@ interface BufferFx {
   readonly apply: (buf: Float64Array, channels: 1 | 2, startFrame: number) => void;
 }
 
-const TAU = Math.PI * 2;
 const CHORUS_PAN_L = [0.85, 0.5, 0.15];
 const CHORUS_PAN_R = [0.15, 0.5, 0.85];
 const SHIFT_TAP_OFFSET = 2;
@@ -24,27 +29,39 @@ const phaseAtFrame = (frame: number, increment: number, period: number, bias = 0
   return phase;
 };
 
-const createStereoBiquad = (c: BiquadCoeffs): StereoFilter => {
-  const sL = new Float64Array(4);
-  const sR = new Float64Array(4);
-  return (lr) => {
-    lr[0] = stepBiquad(sL, c, lr[0]!);
-    lr[1] = stepBiquad(sR, c, lr[1]!);
-  };
-};
-
-const peakCoeffs = (hz: number, db: number, q: number, rate: number): BiquadCoeffs => {
-  const amp = 10 ** (db / 40);
-  const w0 = (TAU * clamp(hz, 20, rate * 0.45)) / rate;
-  const cosW0 = Math.cos(w0);
-  const alpha = Math.sin(w0) / (2 * clamp(q, 0.1, 18));
-  const a0 = 1 + alpha / amp;
-  return {
-    b0: (1 + alpha * amp) / a0,
-    b1: (-2 * cosW0) / a0,
-    b2: (1 - alpha * amp) / a0,
-    a1: (-2 * cosW0) / a0,
-    a2: (1 - alpha / amp) / a0,
+/** 4x-oversampled presence and air harmonic exciter operating on upper-mid/presence energy. */
+const createVoiceExciter = (
+  spec: VoiceExciterSpec | undefined,
+  rate: number,
+): StereoFilter | null => {
+  if (!spec || spec.amount <= 0) return null;
+  const { amount } = spec;
+  const splitHz = spec.freq ?? 2400;
+  const airTilt = spec.air ?? 0.5;
+  const drive = 1.6 + amount * 2.2;
+  const oversample = createOversampledStereoShaper(
+    rate,
+    Math.min(16500, rate * 0.36),
+    Math.min(12600, rate * 0.34),
+    (x) => Math.tanh(drive * x) + 0.45 * Math.tanh(drive * x * x),
+  );
+  const hpL = createSvf('highpass', rate);
+  const hpR = createSvf('highpass', rate);
+  const bandHpL = createSvf('highpass', rate);
+  const bandHpR = createSvf('highpass', rate);
+  const shelf = createStereoBiquad(shelfCoeffs('high', 5500, -1 + airTilt * 5.0, rate));
+  const mix = amount * 0.72;
+  return (lr: Float64Array): void => {
+    const inL = lr[0]!;
+    const inR = lr[1]!;
+    lr[0] = hpL(inL, splitHz * 0.72, 0.75);
+    lr[1] = hpR(inR, splitHz * 0.72, 0.75);
+    oversample(lr);
+    lr[0] = bandHpL(lr[0]!, splitHz, 0.7071);
+    lr[1] = bandHpR(lr[1]!, splitHz, 0.7071);
+    shelf(lr);
+    lr[0] = inL + lr[0]! * mix;
+    lr[1] = inR + lr[1]! * mix;
   };
 };
 
@@ -107,15 +124,6 @@ const buildDrive = (drive: SoundVoice['drive'], rate: number): StereoFilter | nu
   );
 };
 
-const readLinear = (buf: Float64Array, writeIdx: number, delaySamples: number): number => {
-  const len = buf.length;
-  const pos = writeIdx - delaySamples;
-  const i0 = Math.floor(pos);
-  const frac = pos - i0;
-  const idx0 = ((i0 % len) + len) % len;
-  return buf[idx0]! * (1 - frac) + buf[(idx0 + 1) % len]! * frac;
-};
-
 const writeDryWet = (
   buf: Float64Array,
   channels: 1 | 2,
@@ -155,8 +163,9 @@ const readShifted = (buf: Float64Array, writeIdx: number, phase: number, win: nu
   const pB = (phase + 0.5) % 1;
   return (
     (0.5 - 0.5 * Math.cos(TAU * phase)) *
-      readLinear(buf, writeIdx, (1 - phase) * win + SHIFT_TAP_OFFSET) +
-    (0.5 - 0.5 * Math.cos(TAU * pB)) * readLinear(buf, writeIdx, (1 - pB) * win + SHIFT_TAP_OFFSET)
+      readLinearDelay(buf, writeIdx, (1 - phase) * win + SHIFT_TAP_OFFSET) +
+    (0.5 - 0.5 * Math.cos(TAU * pB)) *
+      readLinearDelay(buf, writeIdx, (1 - pB) * win + SHIFT_TAP_OFFSET)
   );
 };
 
@@ -164,9 +173,9 @@ const createShimmerFx = (
   item: Extract<VoiceFxItem, { readonly kind: 'shimmer' }>,
   rate: number,
 ): BufferFx => {
-  const mix = clamp(item.mix, ...FX_BOUNDS.mix);
-  const fb = clamp(item.feedback ?? 0.45, ...FX_BOUNDS.shimmerFeedback);
-  const speed = 2 ** (clamp(item.shiftSemitones ?? 12, ...FX_BOUNDS.shimmerShiftSemitones) / 12);
+  const { mix } = item;
+  const fb = item.feedback ?? 0.45;
+  const speed = 2 ** ((item.shiftSemitones ?? 12) / 12);
   const win = Math.max(256, Math.round(0.042 * rate));
   const tankFramesL = Math.max(16, Math.round(0.065 * rate));
   const tankFramesR = Math.max(16, Math.round(0.083 * rate));
@@ -213,14 +222,10 @@ const createDelayFx = (
   item: Extract<VoiceFxItem, { readonly kind: 'delay' }>,
   rate: number,
 ): BufferFx => {
-  const mix = clamp(item.mix, ...FX_BOUNDS.mix);
-  const delaySamp = Math.max(
-    1,
-    Math.round((clamp(item.timeMs, ...FX_BOUNDS.delayTimeMs) * rate) / 1000),
-  );
-  const fb = clamp(item.feedback ?? 0.35, ...FX_BOUNDS.delayFeedback);
-  const dampAlpha =
-    1 - Math.exp((-TAU * clamp(item.damping ?? 4800, ...FX_BOUNDS.delayDamping)) / rate);
+  const { mix } = item;
+  const delaySamp = Math.max(1, Math.round((item.timeMs * rate) / 1000));
+  const fb = item.feedback ?? 0.35;
+  const dampAlpha = 1 - Math.exp((-TAU * (item.damping ?? 4800)) / rate);
   const pingPong = item.pingPong ?? false;
   return {
     tailFrames: fb === 0 ? delaySamp : Infinity,
@@ -252,12 +257,12 @@ const createDelayFx = (
 const buildFxNode = (item: VoiceFxItem, rate: number): BufferFx => {
   if (item.kind === 'shimmer') return createShimmerFx(item, rate);
   if (item.kind === 'delay') return createDelayFx(item, rate);
-  const mix = clamp(item.mix, ...FX_BOUNDS.mix);
+  const { mix } = item;
   if (item.kind === 'chorus') {
-    const depthSamp = (clamp(item.depth ?? 0.5, ...FX_BOUNDS.chorusDepth) * 4.5 * rate) / 1000;
+    const depthSamp = ((item.depth ?? 0.5) * 4.5 * rate) / 1000;
     const bases = [0.009 * rate, 0.014 * rate, 0.019 * rate];
     const bufLen = Math.ceil(0.03 * rate) + 4;
-    const phaseInc = (TAU * clamp(item.rate ?? 0.65, ...FX_BOUNDS.modulationRate)) / rate;
+    const phaseInc = (TAU * (item.rate ?? 0.65)) / rate;
     return {
       tailFrames: Math.ceil(bases[2]! + depthSamp),
       frameWeight: 2 * bases.length,
@@ -277,8 +282,8 @@ const buildFxNode = (item: VoiceFxItem, rate: number): BufferFx => {
             wetR = 0;
           for (let t = 0; t < 3; t += 1) {
             const mod = Math.sin(phase + (t * TAU) / 3) * depthSamp;
-            wetL += readLinear(ringL, writeIdx, bases[t]! + mod) * CHORUS_PAN_L[t]!;
-            wetR += readLinear(ringR, writeIdx, bases[t]! - mod) * CHORUS_PAN_R[t]!;
+            wetL += readLinearDelay(ringL, writeIdx, bases[t]! + mod) * CHORUS_PAN_L[t]!;
+            wetR += readLinearDelay(ringR, writeIdx, bases[t]! - mod) * CHORUS_PAN_R[t]!;
           }
           writeDryWet(buf, channels, i, inL, inR, wetL * 0.66, wetR * 0.66, 1 - mix, mix);
           writeIdx = (writeIdx + 1) % bufLen;
@@ -287,8 +292,8 @@ const buildFxNode = (item: VoiceFxItem, rate: number): BufferFx => {
       },
     };
   }
-  const phaseInc = (TAU * clamp(item.rate ?? 0.45, ...FX_BOUNDS.modulationRate)) / rate;
-  const stages = clamp(Math.round(item.stages ?? 4), ...FX_BOUNDS.phaserStages);
+  const phaseInc = (TAU * (item.rate ?? 0.45)) / rate;
+  const stages = item.stages ?? 4;
   return {
     tailFrames: Infinity,
     frameWeight: 2 * stages,

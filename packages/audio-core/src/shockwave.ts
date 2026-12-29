@@ -1,9 +1,8 @@
 import { clamp } from '@ashfox/internal-contracts';
 import type { ShockwaveSource } from './contract';
 import { evaluate } from './curve';
+import { stepDcBlock, TAU } from './dsp';
 import { createSvf } from './filter';
-
-const TAU = Math.PI * 2;
 
 interface ShockwaveParams {
   readonly rate: number;
@@ -54,13 +53,6 @@ const friedlanderWave = (t: number, riseSec: number, posSec: number, rate: numbe
   const u = (t - riseSec) / posSec;
   if (u > 6) return 0;
   return (1 - u) * Math.exp(-1.85 * u);
-};
-
-const stepDcBlock = (st: ShockwaveState, x: number, pole: number): number => {
-  const y = x - st.dcX + pole * st.dcY;
-  st.dcX = x;
-  st.dcY = y;
-  return y;
 };
 
 const sampleShockwaveFrame = (e: ShockwaveEngine, i: number, outLR: Float64Array): void => {
@@ -118,16 +110,16 @@ export const createShockwave = (
       rate,
       invLen: 1 / Math.max(1, length - 1),
       pitchShift,
-      riseSec: clamp(source.riseMs ?? 0.35, 0.1, 2.0) / 1000,
-      posSec: clamp(source.durationMs ?? 4.5, 1.0, 30.0) / 1000,
+      riseSec: (source.riseMs ?? 0.35) / 1000,
+      posSec: (source.durationMs ?? 4.5) / 1000,
       dcPole: 0.9965 ** (48000 / rate),
       pitchDropSec: (source.pitchDropMs ?? 8.5) / 1000,
       punchSec: (source.punchMs ?? 35) / 1000,
-      punchAmt: clamp(source.punch ?? 0.85, 0, 1),
-      crackAmt: clamp(source.crack ?? 0.85, 0, 1),
-      tailAmt: clamp(source.tail ?? 0.55, 0, 1),
-      driveGain: 1 + clamp(source.drive ?? 1.8, 0, 4) * 0.85,
-      spread: clamp(source.stereoSpread ?? 0.35, 0, 1),
+      punchAmt: source.punch ?? 0.85,
+      crackAmt: source.crack ?? 0.85,
+      tailAmt: source.tail ?? 0.55,
+      driveGain: 1 + (source.drive ?? 1.8) * 0.85,
+      spread: source.stereoSpread ?? 0.35,
       crackDecay: Math.exp(-1 / (((source.crackMs ?? 17) / 1000) * rate)),
       tailDecay: Math.exp(-1 / (((source.tailMs ?? 95) / 1000) * rate)),
     },
