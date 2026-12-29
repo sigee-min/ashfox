@@ -116,8 +116,6 @@ function forEachSceneTexture(root: THREE.Object3D, visit: (tex: THREE.Texture) =
   });
 }
 
-const DEFAULT_ATLAS_SAMPLER_KEY = '{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}';
-
 interface OwnedBitmapState {
   readonly bitmap: ImageBitmap;
   users: number;
@@ -149,6 +147,7 @@ function isImageBitmapLike(value: unknown): value is ImageBitmap {
   return typeof ImageBitmap !== 'undefined' && value instanceof ImageBitmap;
 }
 
+const skippedTextureEntry = { key: '__ashfox_skipped_terrain__' };
 let skippedPlaceholderTex: THREE.DataTexture | null = null;
 
 const stripTexUrlQuery = (url: string): string => url.split(/[?#]/u)[0] ?? url;
@@ -339,10 +338,6 @@ function fetchScopeToken(fetchFn?: typeof fetch): string {
   return `\0s${id}`;
 }
 
-function sharedTextureKey(identityUrl: string, samplerKey: string, fetchFn?: typeof fetch): string {
-  return `${identityUrl}${fetchScopeToken(fetchFn)}#${samplerKey}`;
-}
-
 function createBitmapReloadDescriptor(
   key: string,
   identityUrl: string,
@@ -370,6 +365,8 @@ function canonicalSamplerKey(
     wrapT: sampler?.wrapT ?? 10497,
   });
 }
+
+const DEFAULT_ATLAS_SAMPLER_KEY = canonicalSamplerKey(null);
 
 function configureLosslessImageBitmapLoader(loader: unknown): void {
   if (
@@ -442,23 +439,10 @@ interface SharedTexture {
 
 type SharedRef = SharedTexture | SharedTexView;
 
-interface TextureAdoptOptions {
-  readonly ownsBitmap: boolean;
-  readonly identityUrl: string;
-  readonly reloadUrl: string;
-  readonly fetchFn?: typeof fetch;
-}
-
 interface SharedTexStore {
   /** Claims the parse's root releases; `drafts` are the direct ones, released by disposal. */
   readonly owned: Set<SharedRef>;
   readonly drafts: Map<() => void, SharedTexture>;
-  readonly bySource: WeakMap<THREE.Source<unknown>, Map<string, SharedTexture>>;
-  readonly byKey: Map<string, SharedTexture>;
-  readonly keyOf: WeakMap<THREE.Texture, string>;
-  readonly keyOfSource: WeakMap<THREE.Source<unknown>, string>;
-  readonly entryOf: WeakMap<THREE.Texture, SharedTexture>;
-  readonly pathQueries: Map<string, string>;
   readonly fetchFn?: typeof fetch;
   readonly query?: string;
   readonly skipUrls?: ReadonlySet<string>;
@@ -484,47 +468,41 @@ function releaseClaims(store: SharedTexStore): void {
   releaseRefs(store.owned);
 }
 
-function evictSourceBucket(
-  bySource: SharedTexStore['bySource'],
-  entry: SharedTexture,
-  tex?: THREE.Texture,
-) {
+function evictSourceBucket(entry: SharedTexture, tex?: THREE.Texture) {
   if (!tex?.source) return;
-  const bucket = bySource.get(tex.source);
+  const bucket = sharedTexBySource.get(tex.source);
   const sig = texSamplerSig(tex);
   if (bucket?.get(sig) !== entry) return;
   bucket.delete(sig);
-  if (bucket.size === 0) bySource.delete(tex.source);
+  if (bucket.size === 0) sharedTexBySource.delete(tex.source);
 }
 
-function registerSourceBucket(
-  bySource: SharedTexStore['bySource'],
-  entry: SharedTexture,
-  tex: THREE.Texture,
-) {
+function registerSourceBucket(entry: SharedTexture, tex: THREE.Texture) {
   if (!tex.source) return;
-  let bucket = bySource.get(tex.source);
+  let bucket = sharedTexBySource.get(tex.source);
   if (!bucket) {
     bucket = new Map();
-    bySource.set(tex.source, bucket);
+    sharedTexBySource.set(tex.source, bucket);
   }
   bucket.set(texSamplerSig(tex), entry);
 }
 
 function cacheSharedTexture(
-  store: SharedTexStore,
-  key: string,
-  load: () => Promise<THREE.Texture>,
-  adopt: TextureAdoptOptions,
+  parser: ThreeGltfParser,
+  { effUri, identityUrl, resolvedUrl }: ReturnType<typeof resolveSharedTexUrl>,
+  samplerKey: string,
+  fetchFn: typeof fetch | undefined,
+  load: (loader: ReturnType<typeof resolveTextureLoader>['loader']) => Promise<THREE.Texture>,
 ) {
-  const { byKey, keyOf, keyOfSource, entryOf, bySource } = store;
-  const cached = byKey.get(key);
+  const key = `${identityUrl}${fetchScopeToken(fetchFn)}#${samplerKey}`;
+  const { loader, ownsBitmap } = resolveTextureLoader(parser, effUri);
+  const cached = sharedTexByKey.get(key);
   if (cached) return cached;
   const evict = (event?: { target: THREE.Texture }) => {
     const tex = event?.target;
     tex?.removeEventListener('dispose', evict);
-    evictSourceBucket(bySource, entry, tex);
-    if (byKey.get(key) === entry) byKey.delete(key);
+    evictSourceBucket(entry, tex);
+    if (sharedTexByKey.get(key) === entry) sharedTexByKey.delete(key);
   };
   const loaded = (tex: THREE.Texture) => {
     if (!tex) {
@@ -534,41 +512,36 @@ function cacheSharedTexture(
     entry.texture = tex;
     entry.sourceData = tex.source?.data;
     entry.sourceVersion = tex.source?.version;
-    keyOf.set(tex, key);
-    entryOf.set(tex, entry);
-    if (tex.source && !keyOfSource.has(tex.source)) keyOfSource.set(tex.source, key);
-    if (adopt.ownsBitmap && isImageBitmapLike(tex.image)) {
+    sharedTexEntryOf.set(tex, entry);
+    if (tex.source && !sharedTexKeyOfSource.has(tex.source))
+      sharedTexKeyOfSource.set(tex.source, key);
+    if (ownsBitmap && isImageBitmapLike(tex.image)) {
       attachOwnedBitmapToTexture(tex, tex.image);
       if (!textureReloadDescriptors.has(tex)) {
-        const desc = createBitmapReloadDescriptor(
-          key,
-          adopt.identityUrl,
-          adopt.reloadUrl,
-          adopt.fetchFn,
-        );
+        const desc = createBitmapReloadDescriptor(key, identityUrl, resolvedUrl, fetchFn);
         if (desc) textureReloadDescriptors.set(tex, desc);
       }
     }
-    registerSourceBucket(bySource, entry, tex);
+    registerSourceBucket(entry, tex);
     tex.addEventListener('dispose', evict);
     if (!entry.refs) entry.release();
     return tex;
   };
   const entry: SharedTexture = {
     key,
-    pending: load().then(loaded),
+    pending: load(loader).then(loaded),
     views: new Map(),
     refs: 0,
     release: () => entry.texture?.dispose(),
   };
   void entry.pending.catch(() => evict());
-  byKey.set(key, entry);
+  sharedTexByKey.set(key, entry);
   return entry;
 }
 
 function resolveSharedTexUrl(store: SharedTexStore, parser: ThreeGltfParser, uri: string) {
   const baseDir = parser.options.path ?? '';
-  const q = store.query ?? (store.fetchFn ? undefined : store.pathQueries.get(baseDir));
+  const q = store.query ?? (store.fetchFn ? undefined : sharedTexPathQueries.get(baseDir));
   const effUri = q && !uri.includes('?') ? `${uri}${q}` : uri;
   const raw = THREE.LoaderUtils.resolveURL(effUri, baseDir);
   const rawUrl = /^https?:/i.test(raw) ? new URL(raw).href : raw;
@@ -579,23 +552,22 @@ function resolveSharedTexUrl(store: SharedTexStore, parser: ThreeGltfParser, uri
 }
 
 function loadSharedExtraUri(store: SharedTexStore, parser: ThreeGltfParser, uri: string) {
-  const { effUri, rawUrl, resolvedUrl, identityUrl } = resolveSharedTexUrl(store, parser, uri);
-  if (isSkippedTextureUrl(store, rawUrl, identityUrl)) {
+  const urls = resolveSharedTexUrl(store, parser, uri);
+  if (isSkippedTextureUrl(store, urls.rawUrl, urls.identityUrl)) {
     return Promise.resolve(getSkippedPlaceholderTexture());
   }
-  const key = sharedTextureKey(identityUrl, DEFAULT_ATLAS_SAMPLER_KEY, store.fetchFn);
-  const { loader, ownsBitmap } = resolveTextureLoader(parser, effUri);
   const entry = cacheSharedTexture(
-    store,
-    key,
-    async () => {
-      const tex = await loadTextureUrl(loader, resolvedUrl);
+    parser,
+    urls,
+    DEFAULT_ATLAS_SAMPLER_KEY,
+    store.fetchFn,
+    async (loader) => {
+      const tex = await loadTextureUrl(loader, urls.resolvedUrl);
       tex.flipY = false;
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
       return tex;
     },
-    { ownsBitmap, identityUrl, reloadUrl: resolvedUrl, fetchFn: store.fetchFn },
   );
   retainRef(store.owned, entry);
   return entry.pending;
@@ -626,15 +598,11 @@ async function attachTerrainNormals(
   await Promise.all(jobs);
 }
 
-function attachEmbeddedBitmaps(
-  scene: THREE.Object3D,
-  parser: ThreeGltfParser,
-  isShared: (tex: THREE.Texture) => boolean,
-): void {
+function attachEmbeddedBitmaps(scene: THREE.Object3D, parser: ThreeGltfParser): void {
   if (THREE.Cache.enabled || !('isImageBitmapLoader' in parser.textureLoader)) return;
   const seen = new Set<THREE.Texture>();
   forEachSceneTexture(scene, (tex) => {
-    if (seen.has(tex) || isShared(tex) || detachBitmapCallbacks.has(tex)) return;
+    if (seen.has(tex) || isSharedTexture(tex) || detachBitmapCallbacks.has(tex)) return;
     seen.add(tex);
     if (isImageBitmapLike(tex.image)) attachOwnedBitmapToTexture(tex, tex.image);
   });
@@ -652,19 +620,20 @@ function loadSharedTexture(store: SharedTexStore, parser: ThreeGltfParser, index
   if (source === undefined || !uri || uri.startsWith('data:') || uri.startsWith('blob:')) {
     return null;
   }
-  const { effUri, rawUrl, resolvedUrl, identityUrl } = resolveSharedTexUrl(store, parser, uri);
-  if (isSkippedTextureUrl(store, rawUrl, identityUrl)) {
+  const urls = resolveSharedTexUrl(store, parser, uri);
+  if (isSkippedTextureUrl(store, urls.rawUrl, urls.identityUrl)) {
     const placeholder = getSkippedPlaceholderTexture();
-    store.keyOf.set(placeholder, '__ashfox_skipped_terrain__');
+    sharedTexEntryOf.set(placeholder, skippedTextureEntry);
     return Promise.resolve(placeholder);
   }
   const sampler = def?.sampler === undefined ? null : (json.samplers?.[def.sampler] ?? null);
-  const key = sharedTextureKey(identityUrl, canonicalSamplerKey(sampler), store.fetchFn);
-  const { loader: texLoader, ownsBitmap } = resolveTextureLoader(parser, effUri);
   const entry = cacheSharedTexture(
-    store,
-    key,
-    () => {
+    parser,
+    urls,
+    canonicalSamplerKey(sampler),
+    store.fetchFn,
+    (texLoader) => {
+      const { resolvedUrl, rawUrl, effUri } = urls;
       const imgDef = json.images![source]!;
       const prevUri = imgDef.uri;
       const targetUri = resolvedUrl !== rawUrl ? resolvedUrl : effUri;
@@ -675,7 +644,6 @@ function loadSharedTexture(store: SharedTexStore, parser: ThreeGltfParser, index
         imgDef.uri = prevUri;
       }
     },
-    { ownsBitmap, identityUrl, reloadUrl: resolvedUrl, fetchFn: store.fetchFn },
   );
   entry.refs += 1;
   const drop = () => {
@@ -685,19 +653,14 @@ function loadSharedTexture(store: SharedTexStore, parser: ThreeGltfParser, index
   return entry.pending.then((orig) => {
     if (!orig || !entry.refs) return orig;
     const draft = orig.clone();
-    store.keyOf.set(draft, entry.key);
-    store.entryOf.set(draft, entry);
+    sharedTexEntryOf.set(draft, entry);
     // A direct caller releases only its own claim; after afterRoot the root holds it instead.
     draft.addEventListener('dispose', drop);
     return draft;
   });
 }
 
-function acquireTexView(
-  store: SharedTexStore,
-  entry: SharedTexture,
-  val: THREE.Texture,
-): SharedTexView {
+function acquireTexView(entry: SharedTexture, val: THREE.Texture): SharedTexView {
   const sig = texViewSig(val);
   const existing = entry.views.get(sig);
   // An edited view keeps its state for its holders; an equal request gets a new one.
@@ -719,8 +682,7 @@ function acquireTexView(
   };
   entry.views.set(sig, view);
   entry.refs += 1;
-  store.entryOf.set(viewTex, entry);
-  store.keyOf.set(viewTex, entry.key);
+  sharedTexEntryOf.set(viewTex, entry);
   viewTex.addEventListener('dispose', evictView);
   return view;
 }
@@ -728,9 +690,9 @@ function acquireTexView(
 function bindMaterialSharedViews(mat: THREE.Material, store: SharedTexStore): void {
   for (const [slot, val] of Object.entries(mat)) {
     if (!isLoadedTexture(val) || !val.source) continue;
-    const entry = store.bySource.get(val.source)?.get(texSamplerSig(val));
+    const entry = sharedTexBySource.get(val.source)?.get(texSamplerSig(val));
     if (!entry || !store.owned.has(entry)) continue;
-    const view = acquireTexView(store, entry, val);
+    const view = acquireTexView(entry, val);
     if (val !== view.texture) Reflect.set(mat, slot, view.texture);
     retainRef(store.owned, view);
   }
@@ -748,16 +710,10 @@ function restoreEntrySourceVersion(ref: SharedRef): void {
   }
 }
 
-function bindSharedTexViews(scene: THREE.Object3D, store: SharedTexStore): void {
-  forEachSceneMaterial(scene, (mat) => bindMaterialSharedViews(mat, store));
-  for (const ref of store.owned) restoreEntrySourceVersion(ref);
-}
-
 async function finalizeSharedRoot(
   result: { readonly scene?: THREE.Object3D; readonly scenes?: readonly THREE.Object3D[] },
   store: SharedTexStore,
   parser: ThreeGltfParser,
-  owned: WeakMap<THREE.Object3D, Set<SharedRef>>,
   isFailed: () => boolean,
 ): Promise<void> {
   const scene = result.scene ?? result.scenes?.[0];
@@ -767,11 +723,12 @@ async function finalizeSharedRoot(
     retainRef(store.owned, entry);
     drop();
   }
-  bindSharedTexViews(scene, store);
-  attachEmbeddedBitmaps(scene, parser, (tex) => store.keyOf.has(tex));
+  forEachSceneMaterial(scene, (mat) => bindMaterialSharedViews(mat, store));
+  for (const ref of store.owned) restoreEntrySourceVersion(ref);
+  attachEmbeddedBitmaps(scene, parser);
   await attachTerrainNormals(store, parser, scene, isFailed);
   if (isFailed()) return releaseClaims(store);
-  owned.set(scene, store.owned);
+  sharedTexOwned.set(scene, store.owned);
 }
 
 interface SharedTexturePluginOptions {
@@ -780,9 +737,8 @@ interface SharedTexturePluginOptions {
   readonly skipTextureUrls?: readonly string[];
 }
 
-const sharedTexKeyOf = new WeakMap<THREE.Texture, string>();
 const sharedTexKeyOfSource = new WeakMap<THREE.Source<unknown>, string>();
-const sharedTexEntryOf = new WeakMap<THREE.Texture, SharedTexture>();
+const sharedTexEntryOf = new WeakMap<THREE.Texture, Pick<SharedTexture, 'key' | 'texture'>>();
 const sharedTexBySource = new WeakMap<THREE.Source<unknown>, Map<string, SharedTexture>>();
 const sharedTexByKey = new Map<string, SharedTexture>();
 const sharedTexPathQueries = new Map<string, string>();
@@ -798,12 +754,6 @@ function trackSharedTexUrlQuery(url: string): void {
 function createSharedTexturePlugin(options?: SharedTexturePluginOptions) {
   return (parser: ThreeGltfParser): ThreeGltfLoaderPlugin => {
     const store: SharedTexStore = {
-      byKey: sharedTexByKey,
-      keyOf: sharedTexKeyOf,
-      keyOfSource: sharedTexKeyOfSource,
-      entryOf: sharedTexEntryOf,
-      bySource: sharedTexBySource,
-      pathQueries: sharedTexPathQueries,
       owned: new Set(),
       drafts: new Map(),
       fetchFn: options?.fetchFn,
@@ -822,8 +772,7 @@ function createSharedTexturePlugin(options?: SharedTexturePluginOptions) {
       });
     return {
       name: 'ashfox_shared_textures',
-      afterRoot: (result) =>
-        finalizeSharedRoot(result, store, parser, sharedTexOwned, () => failed),
+      afterRoot: (result) => finalizeSharedRoot(result, store, parser, () => failed),
       loadTexture: (index) => (failed ? null : loadSharedTexture(store, parser, index)),
     };
   };
@@ -831,9 +780,9 @@ function createSharedTexturePlugin(options?: SharedTexturePluginOptions) {
 
 const sharedTexDefaultPlugin = createSharedTexturePlugin();
 
-export const isSharedTexture = (tex: THREE.Texture): boolean => sharedTexKeyOf.has(tex);
+export const isSharedTexture = (tex: THREE.Texture): boolean => sharedTexEntryOf.has(tex);
 export const getSharedTextureKey = (tex: THREE.Texture): string | undefined =>
-  sharedTexKeyOf.get(tex) ?? (tex.source ? sharedTexKeyOfSource.get(tex.source) : undefined);
+  sharedTexEntryOf.get(tex)?.key ?? (tex.source ? sharedTexKeyOfSource.get(tex.source) : undefined);
 export const hasSharedTextureSource = (tex: THREE.Texture): boolean =>
   Boolean(tex.source && sharedTexBySource.has(tex.source));
 export const releaseSharedTextures = (root: THREE.Object3D): void => {
