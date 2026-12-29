@@ -1,3 +1,5 @@
+import { STOCK_QUALITY, type SunVisibilityTierSpec } from '../quality.ts';
+export type { SunVisibilityTierSpec };
 /**
  * Canonical engine-agnostic sun visibility contract (Layer 1 spec SSOT).
  *
@@ -32,57 +34,6 @@ export const SUN_VISIBILITY_CLOUD_DRIFT_1_X = 0.015;
 export const SUN_VISIBILITY_CLOUD_DRIFT_1_Z = 0.0055;
 export const SUN_VISIBILITY_CLOUD_DRIFT_2_X = 0.024;
 export const SUN_VISIBILITY_CLOUD_DRIFT_2_Z = 0.007;
-
-export interface SunVisibilityTierSpec {
-  readonly blockerTaps: number;
-  readonly filterTaps: number;
-  readonly shaftSteps: number;
-  readonly shaftScale: number;
-  readonly depthAtlasScale: number;
-  readonly maxPenumbraTexels: number;
-  readonly cloudLayers: 1 | 2 | 3;
-}
-
-/** Per-tier budgets aligned with #3048 starting caps; active on balanced/high/ultra. */
-export const SUN_VISIBILITY_TIERS: Readonly<Record<LookQualityTier, SunVisibilityTierSpec>> =
-  Object.freeze({
-    balanced: Object.freeze({
-      blockerTaps: 4,
-      filterTaps: 8,
-      shaftSteps: 6,
-      shaftScale: 0.25,
-      depthAtlasScale: 0.25,
-      maxPenumbraTexels: 6,
-      cloudLayers: 2,
-    }),
-    high: Object.freeze({
-      blockerTaps: 8,
-      filterTaps: 12,
-      shaftSteps: 8,
-      shaftScale: 0.25,
-      depthAtlasScale: 0.25,
-      maxPenumbraTexels: 8,
-      cloudLayers: 2,
-    }),
-    ultra: Object.freeze({
-      blockerTaps: 12,
-      filterTaps: 16,
-      shaftSteps: 12,
-      shaftScale: 0.25,
-      depthAtlasScale: 0.25,
-      maxPenumbraTexels: 12,
-      cloudLayers: 3,
-    }),
-    mobile: Object.freeze({
-      blockerTaps: 0,
-      filterTaps: 0,
-      shaftSteps: 0,
-      shaftScale: 0,
-      depthAtlasScale: 0,
-      maxPenumbraTexels: 0,
-      cloudLayers: 1,
-    }),
-  });
 
 export interface SunVisibilityConfig {
   readonly tier: LookQualityTier;
@@ -128,7 +79,7 @@ function svRequireBounded(name: string, value: number, min: number, max: number)
 }
 
 function svIsQualityTier(value: string): value is LookQualityTier {
-  return Object.prototype.hasOwnProperty.call(SUN_VISIBILITY_TIERS, value);
+  return Object.prototype.hasOwnProperty.call(STOCK_QUALITY, value);
 }
 
 /** Fail-closed validation of physical sun visibility declarations and defaults. */
@@ -524,7 +475,7 @@ export function compileSunVisibilityIr(
   });
   return Object.freeze({
     config,
-    tierSpec: SUN_VISIBILITY_TIERS[config.tier],
+    tierSpec: STOCK_QUALITY[config.tier].sun,
     sunElevationDeg,
     sunAzimuthDeg,
     sunDir: svSunDirectionFromAngles(sunAzimuthDeg, sunElevationDeg),

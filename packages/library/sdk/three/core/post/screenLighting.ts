@@ -2,7 +2,7 @@
  * Depth/normal-aware pixel SSGI and metric contact shadow pass weighted against W1 voxel GI.
  */
 import * as THREE from 'three';
-import type { LookQualityTier } from '../../../spec/look';
+import { STOCK_QUALITY, type LookQualityTier } from '../../../spec/look';
 import aerialGlsl from '../../adapters/v185/shaders/worldAerial.glsl';
 import screenLightingGlsl from '../../adapters/v185/shaders/screenLighting.glsl';
 import ddaGlsl from '../../adapters/v185/shaders/voxelDda.glsl';
@@ -13,55 +13,6 @@ import {
   syncRayTraceUniforms,
   type Phase2ProducerBundle,
 } from '../temporalCamera/frame/contracts';
-
-interface ScreenLightTierConfig {
-  readonly directions: number;
-  readonly steps: number;
-  readonly radiusM: number;
-  readonly contactRadiusM: number;
-  readonly ssgiIntensity: number;
-  readonly contactStrength: number;
-  readonly historyAlpha: number;
-}
-
-const SCREEN_LIGHT_TIERS: Readonly<Record<LookQualityTier, ScreenLightTierConfig>> = {
-  ultra: {
-    directions: 8,
-    steps: 6,
-    radiusM: 3.8,
-    contactRadiusM: 0.6,
-    ssgiIntensity: 0.85,
-    contactStrength: 0.78,
-    historyAlpha: 0.14,
-  },
-  high: {
-    directions: 6,
-    steps: 4,
-    radiusM: 3.2,
-    contactRadiusM: 0.52,
-    ssgiIntensity: 0.75,
-    contactStrength: 0.72,
-    historyAlpha: 0.16,
-  },
-  balanced: {
-    directions: 4,
-    steps: 3,
-    radiusM: 2.4,
-    contactRadiusM: 0.42,
-    ssgiIntensity: 0.62,
-    contactStrength: 0.6,
-    historyAlpha: 0.2,
-  },
-  mobile: {
-    directions: 0,
-    steps: 0,
-    radiusM: 0,
-    contactRadiusM: 0,
-    ssgiIntensity: 0,
-    contactStrength: 0,
-    historyAlpha: 1,
-  },
-};
 
 const EMPTY_BRICK_KEYS: THREE.Vector4[] = Array.from(
   { length: GI_MAX_BRICKS },
@@ -316,7 +267,7 @@ export class PostScreenLightingPass {
     historyRatio = 1,
     weight = 1,
   ): number {
-    const cfg = SCREEN_LIGHT_TIERS[tier];
+    const cfg = STOCK_QUALITY[tier].screen;
     if (cfg.directions <= 0) return 0;
 
     const [dnTex, matTex, emTex] = gbuffer.textures as THREE.Texture[];

@@ -1,3 +1,4 @@
+import { STOCK_QUALITY } from '../../../spec/quality';
 /**
  * Resident 3D voxel opacity & linear radiance volume GI pass for Three.js (#3210).
  * Retires the high-tier 2D LPV ping-pong path in favor of opacity-aware 3D mip reduction
@@ -8,7 +9,6 @@ import {
   VOXEL_GI_ATLAS_HEIGHT,
   VOXEL_GI_ATLAS_WIDTH,
   VOXEL_GI_MAX_BOUNCES,
-  VOXEL_GI_TIERS,
   VOXEL_GI_VOL_DEPTH,
   VOXEL_GI_VOL_HEIGHT,
   VOXEL_GI_VOL_MIP_LEVELS,
@@ -77,7 +77,7 @@ const selectRayForRenderer = (
 ) =>
   selectVoxelRayTierConfig(
     hasGpu ? (renderer.getContext() as WebGL2RenderingContext) : null,
-    true,
+    hasGpu,
     tier,
   );
 
@@ -90,6 +90,7 @@ const createRayAccessors = (
   initialTier: VoxelGiQualityTier,
   isDisposed: () => boolean,
 ) => {
+  let requestedTier = initialTier;
   let raySel = selectRayForRenderer(renderer, hasGpu, initialTier);
   let rayGrid: VoxelRayGridResidency | null = makeRayGrid(raySel);
   return {
@@ -110,9 +111,15 @@ const createRayAccessors = (
       }
       rayGrid.syncUniforms(uniforms);
     },
-    getRayDiagnostics: (): VoxelRayGridDiagnostics =>
-      rayGrid?.getDiagnostics() ?? EMPTY_RAY_DIAGNOSTICS(raySel.tier),
+    getRayDiagnostics: (): VoxelRayGridDiagnostics => ({
+      ...(rayGrid?.getDiagnostics() ?? EMPTY_RAY_DIAGNOSTICS(raySel.tier)),
+      requestedTier,
+      ...(raySel.tier !== requestedTier
+        ? { capReason: hasGpu ? ('MAX_3D_TEXTURE_SIZE' as const) : ('WebGL2' as const) }
+        : {}),
+    }),
     setTier: (next: VoxelGiQualityTier) => {
+      requestedTier = next;
       const nextRay = selectRayForRenderer(renderer, hasGpu, next);
       if (nextRay.tier === raySel.tier) return;
       rayGrid?.dispose();
@@ -127,7 +134,7 @@ const createRayAccessors = (
 };
 
 function voxelSolveParams(tier: VoxelGiQualityTier, bounceOverride: number | null) {
-  const cfg = VOXEL_GI_TIERS[tier];
+  const cfg = STOCK_QUALITY[tier].gi;
   const bounces =
     bounceOverride !== null
       ? Math.max(0, Math.min(VOXEL_GI_MAX_BOUNCES, Math.trunc(bounceOverride)))

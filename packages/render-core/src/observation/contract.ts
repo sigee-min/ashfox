@@ -1,5 +1,5 @@
 import {
-  LOOK_QUALITY_TIERS,
+  STOCK_QUALITY,
   type LookQualityTier,
   type ResolvedLook,
 } from '../../../../packages/library/sdk/spec/look';
@@ -93,8 +93,8 @@ export const readRenderControls = (input: {
 const isLookPreset = (value: string): value is NonNullable<ViewOptions['look']> =>
   /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?$/u.test(value);
 
-const isQualityTier = (value: string): value is keyof typeof LOOK_QUALITY_TIERS =>
-  Object.hasOwn(LOOK_QUALITY_TIERS, value);
+const isQualityTier = (value: string): value is keyof typeof STOCK_QUALITY =>
+  Object.hasOwn(STOCK_QUALITY, value);
 
 export type WorldObservationWeather = NonNullable<ViewOptions['weather']>;
 

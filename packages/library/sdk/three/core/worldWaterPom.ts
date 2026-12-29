@@ -11,7 +11,7 @@ import {
 import { bindPomTier, refreshPomTier, type BindWorldPomOptions } from './worldPomTier';
 import * as THREE from 'three';
 import { isAdditiveMaterial } from './glbPrepare';
-import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../spec/look';
+import { STOCK_QUALITY, type LookQualitySpec } from '../../spec/look';
 import { validPomDepth } from '../../spec/surface';
 import { setArraySurface, type ArraySurface } from './arraySurface';
 import {
@@ -735,7 +735,7 @@ export function injectAshfoxTerrainArrayShader(
   shader: THREE.WebGLProgramParametersWithUniforms,
   bundle: AshfoxTerrainArrayBundle,
   waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,
-  quality: LookQualitySpec = LOOK_QUALITY_TIERS.balanced,
+  quality: LookQualitySpec = STOCK_QUALITY.balanced,
   sunElevation = { value: 1 },
 ): void {
   patchTerrainProgram(shader, bundle, { waterTuning, quality, sunElevation });

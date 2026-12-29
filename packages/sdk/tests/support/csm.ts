@@ -16,7 +16,7 @@ export const worldState = {
 
 export const CSM_PAGE = `
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from './packages/library/sdk/spec/look';
+import { STOCK_QUALITY, type LookQualityTier } from './packages/library/sdk/spec/look';
 import {
   createAshfoxRuntime,
   createAshfoxWorldAtmosphere,

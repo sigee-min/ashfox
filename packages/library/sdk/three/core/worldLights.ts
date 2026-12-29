@@ -2,7 +2,7 @@ import { windowNightLevel } from '../../spec/timeStages';
 import { WORLD_POINT_LIGHT } from '../../spec/lightFixtures';
 import * as THREE from 'three';
 import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
-import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
+import { STOCK_QUALITY, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { AshfoxImpactLights, impactShare } from './impactLights';
 import { createRoomLight, lampChromaticity } from './worldInteriorLighting';
 import type { LampHazeUniforms } from './lampHaze';
@@ -250,7 +250,7 @@ function resolveLightPoolBudget(
   readonly shadows: number;
   readonly faceBudget: number;
 } {
-  const spec: LookQualitySpec = LOOK_QUALITY_TIERS[options?.quality ?? 'balanced'];
+  const spec: LookQualitySpec = STOCK_QUALITY[options?.quality ?? 'balanced'];
   const requested = options?.maxLights ?? state?.maxPointLights ?? spec.maxPointLights;
   const countBudget = Number.isFinite(requested)
     ? Math.max(0, Math.min(spec.maxPointLights, Math.floor(requested)))

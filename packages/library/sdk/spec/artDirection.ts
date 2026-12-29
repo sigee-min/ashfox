@@ -3,9 +3,11 @@
  *
  * Sole authority for the muted palette, stable material IDs, ordered linear
  * luminance bands, 70/20/10 area masks, mip semantics, stage lighting,
- * continuous 40 m clear-air atmosphere, contact visibility and moisture
+ * continuous clear-air atmosphere, contact visibility and moisture
  * response shared by TypeScript and Rust SDKs.
  */
+import { STOCK_ART_TARGETS } from './quality.ts';
+export { STOCK_ART_TARGETS };
 import { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
 import { isWireRecord, wireRecordError, wireRequired, type WireTable } from './wire.ts';
 
@@ -109,21 +111,12 @@ export const ART_DIRECTION_WIRE_NAMES = Object.freeze({
 } as const);
 
 export const ART_DIRECTION_BOUNDS = Object.freeze({
-  nonmetalAlbedoMin: 0.04,
-  nonmetalAlbedoMax: 0.65,
-  dryRoughnessMin: 0.78,
-  dryRoughnessMax: 0.95,
   dryCoatMax: 0,
-  wetRoughnessMin: 0.04,
   wetRoughnessFloor: 0.04,
   metalRoughnessMin: 0.04,
   glassRoughnessMax: 0.25,
   waterRoughnessMax: 0.3,
   phaseGAbsMax: 0.99,
-  luminanceToleranceMin: 0.08,
-  luminanceToleranceMax: 0.12,
-  defaultLuminanceTolerance: 0.1,
-  clearAirMinM: 40,
 } as const);
 
 export interface ArtDirectionBand {
@@ -323,7 +316,7 @@ export const ART_DIRECTION_STAGES: Readonly<Record<WorldTimeStage, ArtDirectionS
   });
 
 export const ART_DIRECTION_ATMOSPHERE: ArtDirectionAtmosphere = Object.freeze({
-  clearAirM: 40,
+  clearAirM: STOCK_ART_TARGETS.clearAirMinM,
   mediaKind: 'authored',
   layers: Object.freeze([
     Object.freeze({
@@ -371,7 +364,7 @@ export const createArtDirectionContract = (
     units: ART_DIRECTION_UNITS,
     precedence: ART_DIRECTION_PRECEDENCE,
     combinationOrder: ART_DIRECTION_COMBINATION_ORDER,
-    luminanceTolerance: ART_DIRECTION_BOUNDS.defaultLuminanceTolerance,
+    luminanceTolerance: STOCK_ART_TARGETS.defaultLuminanceTolerance,
     luminanceBands: ART_DIRECTION_LUMINANCE_BANDS,
     areaMasks: ART_DIRECTION_AREA_MASKS,
     mipSemantics: ART_DIRECTION_MIP_SEMANTICS,
@@ -388,7 +381,7 @@ const CONTRACT_WIRE = {
   units: wireRequired('record'),
   precedence: wireRequired('texts'),
   combinationOrder: wireRequired('texts'),
-  luminanceTolerance: wireRequired('positive'),
+  luminanceTolerance: wireRequired('nonneg'),
   luminanceBands: wireRequired('record'),
   areaMasks: wireRequired('record'),
   mipSemantics: wireRequired('record'),
@@ -506,24 +499,10 @@ const checkOptics = (
     if (transmission <= 0) failLook(`${id}.transmission must be > 0`);
     return;
   }
-  if (metallic === 0) {
-    checkVec3Range(albedo, b.nonmetalAlbedoMin, b.nonmetalAlbedoMax, `${id}.albedoLinear`);
-    const minR = state === 'dry' ? b.dryRoughnessMin : b.wetRoughnessMin;
-    checkRange(roughness, minR, b.dryRoughnessMax, `${id}.roughness`);
-    if (state === 'dry' && coat > b.dryCoatMax) failLook(`${id}.coat must be 0 on dry nonmetal`);
-    return;
-  }
-  checkVec3Range(albedo, b.nonmetalAlbedoMin, 1, `${id}.albedoLinear`);
-  checkRange(roughness, b.metalRoughnessMin, 1, `${id}.roughness`);
-  if (metallic < 1) {
-    checkVec3Range(
-      albedo.map((c) => c * (1 - metallic)),
-      0,
-      b.nonmetalAlbedoMax,
-      `${id}.dielectricDiffuse`,
-    );
-    if (state === 'dry' && coat > b.dryCoatMax) failLook(`${id}.coat must be 0 on dry mixed metal`);
-  }
+  checkVec3Range(albedo, 0, 1, `${id}.albedoLinear`);
+  checkRange(roughness, metallic === 0 ? 0 : b.metalRoughnessMin, 1, `${id}.roughness`);
+  if (metallic < 1 && state === 'dry' && coat > b.dryCoatMax)
+    failLook(`${id}.coat must be 0 on dry dielectric`);
 };
 
 /** Decodes one IEC 61966-2-1 sRGB channel in [0, 1] to linear light exactly once. */
@@ -704,7 +683,6 @@ const checkBands = (value: unknown): Readonly<Record<ArtDirectionBandId, ArtDire
     failLook('luminanceBands key set mismatch');
   }
   const out: Partial<Record<ArtDirectionBandId, ArtDirectionBand>> = {};
-  let prevMax = -Infinity;
   for (const id of ART_DIRECTION_BAND_ORDER) {
     if (!Object.hasOwn(rec, id)) failLook(`luminanceBands missing '${id}'`);
     const b = checkRecord(rec[id], BAND_WIRE, `luminanceBands.${id}`);
@@ -712,8 +690,7 @@ const checkBands = (value: unknown): Readonly<Record<ArtDirectionBandId, ArtDire
     const hi = Number(b.max);
     checkRange(lo, 0, 1, `luminanceBands.${id}.min`);
     checkRange(hi, 0, 1, `luminanceBands.${id}.max`);
-    if (hi <= lo || lo < prevMax) failLook(`luminanceBands.${id} is inverted or overlaps`);
-    prevMax = hi;
+    if (hi <= lo) failLook(`luminanceBands.${id} is inverted`);
     out[id] = { min: lo, max: hi };
   }
   return {
@@ -724,12 +701,8 @@ const checkBands = (value: unknown): Readonly<Record<ArtDirectionBandId, ArtDire
   };
 };
 
-/** Validates one material entry against physical reflectance, roughness, coat and band rules. */
-export const validateArtDirectionMaterial = (
-  value: unknown,
-  bands: Readonly<Record<ArtDirectionBandId, ArtDirectionBand>> = ART_DIRECTION_LUMINANCE_BANDS,
-  tolerance: number = ART_DIRECTION_BOUNDS.defaultLuminanceTolerance,
-): ArtDirectionMaterialSpec => {
+/** Validates one material entry against physical reflectance, roughness, coat and transmission. */
+export const validateArtDirectionMaterial = (value: unknown): ArtDirectionMaterialSpec => {
   const rec = requireRecord(value, 'material');
   const rawBand = rec.band;
   const normalized = rawBand === null ? { ...rec, band: 'roofs' } : rec;
@@ -754,13 +727,6 @@ export const validateArtDirectionMaterial = (
   checkRange(transmission, 0, 1, `${id}.transmission`);
   checkVec3Range(emission, 0, Number.MAX_VALUE, `${id}.emissionLinear`);
   checkOptics(id, state, albedo, roughness, metallic, coat, transmission);
-  if (bandId !== null) {
-    const band = bands[bandId];
-    const y = linearLuminance(albedo);
-    if (y < band.min * (1 - tolerance) || y > band.max * (1 + tolerance)) {
-      failLook(`${id} luminance ${y.toFixed(4)} outside band ${bandId}`);
-    }
-  }
   return {
     id,
     index: Number(rec.index),
@@ -852,9 +818,7 @@ const readStages = (value: unknown): Readonly<Record<WorldTimeStage, ArtDirectio
 const readAtmosphere = (value: unknown): ArtDirectionAtmosphere => {
   const a = checkRecord(value, ATMOSPHERE_WIRE, 'atmosphere');
   const clearAirM = Number(a.clearAirM);
-  if (clearAirM < ART_DIRECTION_BOUNDS.clearAirMinM) {
-    failLook(`atmosphere.clearAirM must be >= ${ART_DIRECTION_BOUNDS.clearAirMinM}`);
-  }
+  checkRange(clearAirM, 0, 3.4028234663852886e38, 'atmosphere.clearAirM');
   const mediaKind = String(a.mediaKind) as ArtDirectionMediaKind;
   const rawLayers = a.layers as readonly unknown[];
   if (mediaKind === 'clear') {
@@ -931,12 +895,7 @@ export const readArtDirectionContract = (value: unknown): ArtDirectionContract =
     'artDirection.combinationOrder',
   );
   const tol = Number(doc.luminanceTolerance);
-  checkRange(
-    tol,
-    ART_DIRECTION_BOUNDS.luminanceToleranceMin,
-    ART_DIRECTION_BOUNDS.luminanceToleranceMax,
-    'artDirection.luminanceTolerance',
-  );
+  checkRange(tol, 0, 1, 'artDirection.luminanceTolerance');
   const bands = checkBands(doc.luminanceBands);
   checkExactTable(doc.areaMasks, { ...ART_DIRECTION_AREA_MASKS }, 'artDirection.areaMasks');
   checkExactTable(
@@ -948,7 +907,7 @@ export const readArtDirectionContract = (value: unknown): ArtDirectionContract =
   if (!rawPalette.length) failLook('artDirection.palette length mismatch');
   const seen = new Set<string>();
   const palette = rawPalette.map((m, i) => {
-    const spec = validateArtDirectionMaterial(m, bands, tol);
+    const spec = validateArtDirectionMaterial(m);
     if (spec.index !== i || seen.has(spec.id))
       failLook(`artDirection.palette index/id error at ${i}`);
     seen.add(spec.id);

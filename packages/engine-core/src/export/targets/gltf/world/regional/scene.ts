@@ -31,7 +31,9 @@ import { resolveWorldWaterModule } from '../../../../../compiler/world/waterLibr
 import { applyBodyWaterSettings } from '../../../../../compiler/world/waterLook';
 import { bindLookBlock } from '../../../../../project/directory/lookDecl';
 import { capabilityPath } from '../../../../../project/stdlib/defaults';
-import { resolveArtDirection } from '../../../../../compiler/surface/palette';
+import { POST_BLOOM, resolveQuality } from '../../../../../../../library/sdk/spec/quality';
+import { SourceFailureError } from '../../../../../project/source/failure';
+import { artPolicyDiagnostics, resolveArtDirection } from '../../../../../compiler/surface/palette';
 import type { RecordScope } from '../../../../../project/stdlib/records';
 import { failWorld } from '../../../../../project/world/failure';
 import {
@@ -199,8 +201,33 @@ export const resolveRegionalScene = (
   );
   const ambientPresets = pickWorldAmbientPresets(ambient, emitters, weatherPresets);
   const previews = previewsOf(input, sources);
-  const { artDirection, snowMaterial } = resolveArtDirection(sources.scope.records);
+  const ref = input.intent.quality;
+  const profile = ref
+    ? contentOf(input.packs, ref, 'quality', input.intent.span).profile
+    : undefined;
+  const { artDirection, snowMaterial } = resolveArtDirection(
+    sources.scope.records,
+    profile?.clear_air,
+  );
+  const policy = profile?.art_policy ?? 'off';
+  const warnings = policy === 'off' ? [] : artPolicyDiagnostics(artDirection);
+  if (policy === 'error' && warnings.length)
+    throw new SourceFailureError(
+      warnings.map((message) => ({ file: ref!.packPath, code: 'art.policy', message })),
+    );
+  const base = profile?.base ?? 'balanced';
   const file: RegionalScene = {
+    quality: {
+      name: ref?.id ?? base,
+      ...resolveQuality(base, profile),
+      policy,
+      warnings,
+      bloom: {
+        onset: profile?.bloom_onset ?? POST_BLOOM.onset,
+        knee: profile?.bloom_knee ?? POST_BLOOM.knee,
+        energy: profile?.bloom_energy ?? POST_BLOOM.energy,
+      },
+    },
     artDirection,
     id: name,
     atmosphere: atmosphereFromLook(look),

@@ -1,7 +1,7 @@
 /** Host simulation ticks throughout. Preserve crossing order (including ties) from the
  * cue owner. Seek retires pending work and reconciles without emitting past points.
  * Only the host judges hits and applies hitstop or camera feedback. */
-import { LOOK_QUALITY_TIERS } from './look.ts';
+import { STOCK_QUALITY } from './look.ts';
 import { isWireRecord, isWireWhole, wireRecordError, wireOptional, wireRequired } from './wire.ts';
 import type { GameAssetWire, GameSoundVariant } from './gameManifest.ts';
 
@@ -266,7 +266,7 @@ export const IMPACT_VOICE_LIMITS = Object.freeze({
   Impact: 24,
   Foley: 12,
   UI: 8,
-  Ambience: LOOK_QUALITY_TIERS.ultra.ambientVoicesMax,
+  Ambience: STOCK_QUALITY.ultra.ambientVoicesMax,
 });
 export const IMPACT_CATEGORIES = Object.keys(IMPACT_VOICE_LIMITS) as ImpactSound['category'][];
 type ImpactAsset = Pick<GameAssetWire, 'id' | 'kind'>;

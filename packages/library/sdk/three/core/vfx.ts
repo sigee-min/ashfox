@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { isAdditiveMaterial } from './glbPrepare';
 import { particleMesh } from './worldParticlePass';
 import { threeAdapter } from './adapter';
-import { LOOK_QUALITY_TIERS } from '../../spec/look';
+import { STOCK_QUALITY } from '../../spec/look';
 import { effectAtlasBytes, validateEffectLayer, type EffectLayer } from '../../spec/vfx';
 
 function flashDepthReporter(opts: AshfoxRuntimeOptions) {
@@ -240,7 +240,7 @@ export function bindShockWaves(
 
 function effectCapacity(scene?: THREE.Scene) {
   const programs = new Map<THREE.Side, THREE.ShaderMaterial>();
-  const limits = LOOK_QUALITY_TIERS.mobile;
+  const limits = STOCK_QUALITY.mobile;
   const shared = new Map<EffectLayer, ReturnType<typeof effectBatch>>();
   let instances = 0,
     bytes = 0;
@@ -528,7 +528,7 @@ function impactStroke(scene: THREE.Scene, point: THREE.Vector3, spawn: AshfoxVfx
 const scarTint = new THREE.Color(0x231710);
 function impactBatch(scene: THREE.Scene) {
   const geometry = new THREE.BufferGeometry();
-  const count = LOOK_QUALITY_TIERS.mobile.ambientParticlesMax;
+  const count = STOCK_QUALITY.mobile.ambientParticlesMax;
   const position = new THREE.BufferAttribute(new Float32Array(count * 12), 3).setUsage(
     THREE.DynamicDrawUsage,
   );

@@ -6,7 +6,7 @@ import {
   type WorldAmbienceWire,
   type AmbienceVec3,
 } from '../../spec/ambience';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
+import { STOCK_QUALITY, type LookQualityTier } from '../../spec/look';
 import type { AmbiencePool } from './soundPool';
 import {
   ambienceBusOcclusion,
@@ -196,7 +196,7 @@ function ambienceVoices(
   }
   return {
     setQuality(quality: LookQualityTier) {
-      limit = LOOK_QUALITY_TIERS[quality].ambientVoicesMax;
+      limit = STOCK_QUALITY[quality].ambientVoicesMax;
       pending.length = 0;
     },
     advance(now: number) {
@@ -239,7 +239,7 @@ export async function createWorldAmbience(
     pool,
     wire,
     clips,
-    LOOK_QUALITY_TIERS[tier].ambientVoicesMax,
+    STOCK_QUALITY[tier].ambientVoicesMax,
     roomAt,
     room,
   );

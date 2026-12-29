@@ -34,7 +34,7 @@ assert.throws(
 // 1. Real Chrome WebGL2 studio lighting parity across capture, dev, landing and night.
 const BROWSER_STUDIO_RIG = `
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import { STOCK_QUALITY } from '../../../../packages/library/sdk/spec/look';
 import type { StudioOptions } from '../../../../packages/render-core/src/observation/contract';
 import { createStudioEnvironment } from '../../../../packages/render-core/src/viewportEnvironment';
 function meanRgb(r: THREE.WebGLRenderer, w: number, h: number): [number, number, number] {
@@ -62,14 +62,14 @@ export async function run(cases: Record<string, StudioOptions>) {
     const studio = createStudioEnvironment(renderer, scene, camera, options);
     const subject = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color: 0xc0c0c0 }));
     scene.add(subject); studio.prepare(subject);
-    const pcssMatch = (subject.material.defines?.ASHFOX_CSM_PCSS !== undefined) === (LOOK_QUALITY_TIERS[options.quality].shadowFilter === 'pcss');
+    const pcssMatch = (subject.material.defines?.ASHFOX_CSM_PCSS !== undefined) === (STOCK_QUALITY[options.quality].shadowFilter === 'pcss');
     let hasEnv = false, skyMatch = false, cascadeCountMatch = false, envPreserved = false, lightingBefore: number[][] = [], lightingAfterNeutral: number[][] = [];
     let skyRgb: [number, number, number] | undefined, neutralRgb: [number, number, number] | undefined;
     try {
       const env = scene.environment; hasEnv = Boolean(env);
       const sky = scene.getObjectByName('ashfoxWorldSky'); skyMatch = Boolean(sky) && sky!.visible === (options.backdrop === 'sky');
       const sun = scene.getObjectsByProperty('isDirectionalLight', true) as THREE.DirectionalLight[];
-      cascadeCountMatch = sun.length === LOOK_QUALITY_TIERS[options.quality].csmCascades;
+      cascadeCountMatch = sun.length === STOCK_QUALITY[options.quality].csmCascades;
       const readLights = () => sun.map((l) => [l.intensity, ...l.color.toArray()]);
       lightingBefore = readLights(); if (wantSky) { studio.render(camera); skyRgb = meanRgb(renderer, 80, 60); }
       studio.setBackdrop('neutral'); envPreserved = sky!.visible === false && scene.environment === env;

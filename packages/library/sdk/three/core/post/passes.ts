@@ -1,3 +1,4 @@
+import { POST_BLOOM, STOCK_QUALITY } from '../../../spec/quality';
 /**
  * Stateless post-processing traversal, continuation overlay, and pooled pass executor.
  */
@@ -10,12 +11,7 @@ import {
   prepareForwardExposure,
 } from '../regionalPrograms';
 import type { LookQualityTier } from '../../../spec/look';
-import {
-  POST_BLOOM,
-  POST_QUALITY_TIERS,
-  TEMPORAL_CAMERA_TIERS,
-  type AutoExposureConfig,
-} from '../../../spec/post';
+import { type AutoExposureConfig } from '../../../spec/post';
 import postGlsl from '../../adapters/v185/shaders/post.glsl';
 import ddaGlsl from '../../adapters/v185/shaders/voxelDda.glsl';
 import { parseGlslSections } from '../glslSections';
@@ -466,9 +462,11 @@ export class PostPipeline {
     return passes;
   }
 
-  private runBloom(sceneTex: THREE.Texture) {
+  private runBloom(sceneTex: THREE.Texture, settings = POST_BLOOM) {
     const { bloomDown, bloomUp } = this.targets;
     const eu = uniformsOf(this.mats.bloomExtract);
+    eu.uThreshold!.value = settings.onset + settings.knee;
+    eu.uKnee!.value = settings.knee;
     eu.uSceneColorTex!.value = sceneTex;
     this.drawQuad(this.mats.bloomExtract, bloomDown[0]!);
     let passes = 1 + this.downPyramid(this.mats.bloomDown, 'uSourceTex', bloomDown);
@@ -488,7 +486,7 @@ export class PostPipeline {
     return { tex, passes };
   }
 
-  private runGtao(spec: (typeof POST_QUALITY_TIERS)[LookQualityTier]): number {
+  private runGtao(spec: (typeof STOCK_QUALITY)[LookQualityTier]['post']): number {
     const [dnTex, matTex, emTex] = this.targets.gbuffer!.textures as THREE.Texture[];
     const gu = uniformsOf(this.mats.gtao);
     gu.uDepthNormalTex!.value = dnTex!;
@@ -517,7 +515,7 @@ export class PostPipeline {
   private runSsr(
     scene: THREE.Scene,
     proj: THREE.Matrix4,
-    spec: (typeof POST_QUALITY_TIERS)[LookQualityTier],
+    spec: (typeof STOCK_QUALITY)[LookQualityTier]['post'],
     ssrReset: boolean,
     useHistory: boolean,
     options?: PostRenderOptions,
@@ -643,7 +641,7 @@ export class PostPipeline {
     options?: PostRenderOptions,
     producers?: Phase2ProducerBundle,
   ): { readonly gbufferSwaps: number; readonly texture: THREE.Texture } {
-    const spec = POST_QUALITY_TIERS[tier];
+    const spec = STOCK_QUALITY[tier].post;
     const gbufferSwaps = this.renderGbufferForFrame(
       scene,
       camera,
@@ -723,7 +721,7 @@ export class PostPipeline {
     shaftIntensity: number,
     readHist: THREE.WebGLRenderTarget,
     writeHist: THREE.WebGLRenderTarget,
-    camSpec: (typeof TEMPORAL_CAMERA_TIERS)[LookQualityTier],
+    camSpec: (typeof STOCK_QUALITY)[LookQualityTier]['sampling'],
     flags: number,
     options?: PostRenderOptions,
   ): number {
@@ -792,7 +790,7 @@ export class PostPipeline {
     const bloomSourceTex = useTaa ? writeTaa.texture : sceneColorTex;
     const bloom =
       useBloom && this.targets.bloomDown.length > 0
-        ? this.runBloom(bloomSourceTex)
+        ? this.runBloom(bloomSourceTex, options?.bloom)
         : { tex: this.fallbackTex, passes: 0 };
     cu.uMaterialTex!.value = matTex!;
     cu.uEmissiveTex!.value = emTex!;
@@ -803,7 +801,7 @@ export class PostPipeline {
     cu.uTaaTex!.value = writeTaa.texture;
     const weight = options?.effectWeight ?? 1;
     cu.uEffectWeight!.value = weight;
-    cu.uBloomIntensity!.value = POST_BLOOM.energy * weight;
+    cu.uBloomIntensity!.value = (options?.bloom ?? POST_BLOOM).energy * weight;
     cu.uVignetteStrength!.value = options?.transparent ? 0 : 0.18 * weight;
     bindFilmGradeUniforms(cu, options?.filmGrade);
     cu.uUseGtao!.value = useGtao ? 1 : 0;
@@ -882,7 +880,10 @@ export class PostPipeline {
     precomputedSsrSwaps = -1,
     hasWater = false,
   ): PostFrameStats {
-    const [spec, camSpec] = [POST_QUALITY_TIERS[tier], TEMPORAL_CAMERA_TIERS[tier]];
+    const [spec, camSpec] = [
+      STOCK_QUALITY[tier].post,
+      STOCK_QUALITY[options?.sampling ?? tier].sampling,
+    ];
     const [useGtao, useSsr, useBloom, useHistory, useAgx] = [
       passFlag(options, 'gtao'),
       passFlag(options, 'ssr'),
@@ -1006,7 +1007,7 @@ export class PostPipeline {
       exposure.adaptedEv,
       gbufferSwaps,
       jitterIndex,
-      0,
+      useTaa ? camSpec.jitterFrames : 0,
       useAutoExp,
       useTaa,
     );

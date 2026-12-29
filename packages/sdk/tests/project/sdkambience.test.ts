@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import { environment } from '../../../library/sdk/spec/ambient';
-import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
+import { STOCK_QUALITY } from '../../../library/sdk/spec/look';
 import { WetnessController } from '../../../library/sdk/spec/wetness';
 import { createWorldWeatherController } from '../../../library/sdk/three/adapters/v185';
 import { projectSdkEnvironment } from '../../../engine-core/src/compiler/world/ambientDesign';
@@ -37,7 +37,7 @@ interface AmbienceAudioReport {
 
 const BROWSER_PROBE = `
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS } from './packages/library/sdk/spec/look';
+import { STOCK_QUALITY } from './packages/library/sdk/spec/look';
 import { WORLD_AMBIENCE_TUNING } from './packages/library/sdk/spec/ambience';
 import { GAME_ASSETS_FORMAT, GAME_ASSETS_VERSION } from './packages/library/sdk/spec/gameManifest';
 import { createSoundService } from './packages/library/sdk/three/core/soundPool';
@@ -140,7 +140,7 @@ async function runCrossfadeAndPool() {
   const heard: string[] = [];
   const service = createSoundService({ scene: new THREE.Scene(), audioListener: listener, manifest,
     onSoundPlay: ({variant}) => heard.push(variant.id) }, async () => manifest, fetch);
-  const limit = LOOK_QUALITY_TIERS.mobile.ambientVoicesMax;
+  const limit = STOCK_QUALITY.mobile.ambientVoicesMax;
   const emitters = Array.from({ length: limit }, (_, i) => ({
     preset: 'river_flow',
     stageMask: 3,
@@ -225,7 +225,7 @@ export async function run(data: { wire: any; assets: any }) {
   const mix = await renderTravel(data);
   const river = await renderTravel(data, 'river_flow');
   const wind = await renderTravel(data, 'wind_open');
-  const limit = LOOK_QUALITY_TIERS.balanced.ambientVoicesMax;
+  const limit = STOCK_QUALITY.balanced.ambientVoicesMax;
   const emitters = Array.from({ length: limit * 3 }, (_, i) => ({
     ...data.wire.emitters[i % data.wire.emitters.length],
     seed: String(i),
@@ -276,7 +276,7 @@ const runAudioChecks = async (): Promise<void> => {
   assert.ok(report.crossfadeEndRms > 0.02, `crossfade dawn silent: ${report.crossfadeEndRms}`);
   assert.equal(
     report.crossfadePeak,
-    LOOK_QUALITY_TIERS.mobile.ambientVoicesMax,
+    STOCK_QUALITY.mobile.ambientVoicesMax,
     `crossfade voice cap: ${report.crossfadePeak}`,
   );
 

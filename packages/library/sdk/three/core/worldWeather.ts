@@ -9,7 +9,7 @@ import {
   type WorldAmbientPreset,
   type WorldAmbientPresetMap,
 } from '../../spec/ambient';
-import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
+import { STOCK_QUALITY, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { type WetnessController, type WorldPrecipKind } from '../../spec/wetness';
 import { threeAdapter } from './adapter';
 import { resolveTargetFramebuffer, withRenderPassState } from './depthSurface/index';
@@ -155,7 +155,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     this.budget =
       options.particleBudget ?? createWorldParticleBudget(options.quality ?? 'balanced');
     this.tier = this.budget.tier;
-    this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
+    this.tierSpec = STOCK_QUALITY[this.tier];
     this.wetness = options.wetness;
     const state = options.worldState;
     this.presets = state?.life?.ambientPresets;
@@ -222,7 +222,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   private syncQualityFromBudget(): void {
     if (this.disposed || this.budget.tier === this.tier) return;
     this.tier = this.budget.tier;
-    this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
+    this.tierSpec = STOCK_QUALITY[this.tier];
     if (this.activeKind !== 'none' && this.effects[this.activeKind] !== null) {
       this.syncLayers(this.activeKind, this.activeIntensity);
     }

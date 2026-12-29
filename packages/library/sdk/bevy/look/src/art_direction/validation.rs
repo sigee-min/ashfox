@@ -1,14 +1,10 @@
 //! Fail-closed semantic validation for [`ArtDirectionContract`].
-//!
-//! Strictly acyclic: depends on `super` wire types, `super::evaluation::linear_luminance`,
-//! and shared `crate` numeric checks.
 
-use super::evaluation::linear_luminance;
 use super::{
-    ART_DIRECTION_CLEAR_AIR_MIN_M, ART_DIRECTION_SCHEMA_VERSION, ArtDirectionAtmosphere,
-    ArtDirectionBand, ArtDirectionBandId, ArtDirectionContact, ArtDirectionContract,
-    ArtDirectionMaterialSpec, ArtDirectionMediaKind, ArtDirectionMipSemantics,
-    ArtDirectionMoisture, ArtDirectionStageSpec, ArtDirectionSurfaceState,
+    ART_DIRECTION_SCHEMA_VERSION, ArtDirectionAtmosphere, ArtDirectionBand, ArtDirectionBandId,
+    ArtDirectionContact, ArtDirectionContract, ArtDirectionMaterialSpec, ArtDirectionMediaKind,
+    ArtDirectionMipSemantics, ArtDirectionMoisture, ArtDirectionStageSpec,
+    ArtDirectionSurfaceState,
 };
 use crate::{LookError, LookStage, check_finite, check_range, check_vec3_nonneg};
 use std::collections::{BTreeMap, HashSet};
@@ -64,18 +60,11 @@ const EXPECTED_UNITS: [(&str, &str); 23] = [
     ("transmission", "transmission_0_1"),
 ];
 
-const NONMETAL_ALBEDO_MIN: f64 = 0.04;
-const NONMETAL_ALBEDO_MAX: f64 = 0.65;
-const DRY_ROUGHNESS_MIN: f64 = 0.78;
-const DRY_ROUGHNESS_MAX: f64 = 0.95;
 const DRY_COAT_MAX: f64 = 0.0;
-const WET_ROUGHNESS_MIN: f64 = 0.04;
 const METAL_ROUGHNESS_MIN: f64 = 0.04;
 const GLASS_ROUGHNESS_MAX: f64 = 0.25;
 const WATER_ROUGHNESS_MAX: f64 = 0.3;
 const PHASE_G_ABS_MAX: f64 = 0.99;
-const LUM_TOL_MIN: f64 = 0.08;
-const LUM_TOL_MAX: f64 = 0.12;
 const RATIO_EPS: f64 = 1e-6;
 
 fn invalid(field: &'static str, expected: &'static str) -> LookError {
@@ -142,42 +131,19 @@ fn check_optics(mat: &ArtDirectionMaterialSpec) -> Result<(), LookError> {
                 return Err(invalid("palette.transmission", "> 0 for glass/water"));
             }
         }
-        _ if mat.metallic == 0.0 => {
-            check_vec3_range(
-                mat.albedo_linear,
-                NONMETAL_ALBEDO_MIN,
-                NONMETAL_ALBEDO_MAX,
-                "palette.albedoLinear",
-            )?;
-            let min_r = if mat.surface_state == ArtDirectionSurfaceState::Dry {
-                DRY_ROUGHNESS_MIN
-            } else {
-                WET_ROUGHNESS_MIN
-            };
-            check_range(mat.roughness, min_r, DRY_ROUGHNESS_MAX, "palette.roughness")?;
-            if mat.surface_state == ArtDirectionSurfaceState::Dry && mat.coat > DRY_COAT_MAX {
-                return Err(invalid("palette.coat", "0 on dry nonmetal"));
-            }
-        }
         _ => {
-            check_vec3_range(
-                mat.albedo_linear,
-                NONMETAL_ALBEDO_MIN,
-                1.0,
-                "palette.albedoLinear",
-            )?;
-            check_range(mat.roughness, METAL_ROUGHNESS_MIN, 1.0, "palette.roughness")?;
-            if mat.metallic < 1.0 {
-                let diffuse = mat.albedo_linear.map(|c| c * (1.0 - mat.metallic));
-                check_vec3_range(
-                    diffuse,
-                    0.0,
-                    NONMETAL_ALBEDO_MAX,
-                    "palette.dielectricDiffuse",
-                )?;
-                if mat.surface_state == ArtDirectionSurfaceState::Dry && mat.coat > DRY_COAT_MAX {
-                    return Err(invalid("palette.coat", "0 on dry mixed metal"));
-                }
+            check_vec3_range(mat.albedo_linear, 0.0, 1.0, "palette.albedoLinear")?;
+            let min_r = if mat.metallic == 0.0 {
+                0.0
+            } else {
+                METAL_ROUGHNESS_MIN
+            };
+            check_range(mat.roughness, min_r, 1.0, "palette.roughness")?;
+            if mat.metallic < 1.0
+                && mat.surface_state == ArtDirectionSurfaceState::Dry
+                && mat.coat > DRY_COAT_MAX
+            {
+                return Err(invalid("palette.coat", "0 on dry dielectric"));
             }
         }
     }
@@ -218,8 +184,8 @@ pub fn validate_art_direction_contract(contract: &ArtDirectionContract) -> Resul
     )?;
     check_range(
         contract.luminance_tolerance,
-        LUM_TOL_MIN,
-        LUM_TOL_MAX,
+        0.0,
+        1.0,
         "artDirection.luminanceTolerance",
     )?;
     validate_bands(&contract.luminance_bands)?;
@@ -231,11 +197,7 @@ pub fn validate_art_direction_contract(contract: &ArtDirectionContract) -> Resul
         ));
     }
     validate_mip_semantics(&contract.mip_semantics)?;
-    validate_palette(
-        &contract.palette,
-        &contract.luminance_bands,
-        contract.luminance_tolerance,
-    )?;
+    validate_palette(&contract.palette)?;
     validate_stages(&contract.stages)?;
     validate_atmosphere(&contract.atmosphere)?;
     validate_contact(&contract.contact)?;
@@ -250,20 +212,15 @@ fn validate_bands(bands: &BTreeMap<ArtDirectionBandId, ArtDirectionBand>) -> Res
             "all 4 ordered bands",
         ));
     }
-    let mut prev_max = f64::NEG_INFINITY;
     for id in EXPECTED_BAND_ORDER {
         let Some(b) = bands.get(&id) else {
             return Err(invalid("artDirection.luminanceBands", "missing band"));
         };
         check_range(b.min, 0.0, 1.0, "luminanceBands.min")?;
         check_range(b.max, 0.0, 1.0, "luminanceBands.max")?;
-        if b.max <= b.min || b.min < prev_max {
-            return Err(invalid(
-                "artDirection.luminanceBands",
-                "strictly ordered non-overlapping",
-            ));
+        if b.max <= b.min {
+            return Err(invalid("artDirection.luminanceBands", "positive interval"));
         }
-        prev_max = b.max;
     }
     Ok(())
 }
@@ -287,11 +244,7 @@ fn validate_mip_semantics(mip: &ArtDirectionMipSemantics) -> Result<(), LookErro
     }
 }
 
-fn validate_palette(
-    palette: &[ArtDirectionMaterialSpec],
-    bands: &BTreeMap<ArtDirectionBandId, ArtDirectionBand>,
-    tol: f64,
-) -> Result<(), LookError> {
+fn validate_palette(palette: &[ArtDirectionMaterialSpec]) -> Result<(), LookError> {
     if palette.is_empty() {
         return Err(invalid("artDirection.palette", "nonempty palette"));
     }
@@ -310,18 +263,6 @@ fn validate_palette(
         check_range(mat.transmission, 0.0, 1.0, "palette.transmission")?;
         check_vec3_nonneg(mat.emission_linear, "palette.emissionLinear")?;
         check_optics(mat)?;
-        if let Some(band_id) = mat.band {
-            let b = &bands[&band_id];
-            let y = linear_luminance(mat.albedo_linear, EXPECTED_LUMA_WEIGHTS)?;
-            if y < b.min * (1.0 - tol) || y > b.max * (1.0 + tol) {
-                return Err(LookError::OutOfRange {
-                    field: "palette.albedoLuminance",
-                    value: y,
-                    min: b.min * (1.0 - tol),
-                    max: b.max * (1.0 + tol),
-                });
-            }
-        }
     }
     Ok(())
 }
@@ -358,8 +299,8 @@ fn validate_stages(stages: &BTreeMap<LookStage, ArtDirectionStageSpec>) -> Resul
 fn validate_atmosphere(atmo: &ArtDirectionAtmosphere) -> Result<(), LookError> {
     check_range(
         atmo.clear_air_m,
-        ART_DIRECTION_CLEAR_AIR_MIN_M,
-        f64::MAX,
+        0.0,
+        f32::MAX as f64,
         "atmosphere.clearAirM",
     )?;
     if atmo.media_kind == ArtDirectionMediaKind::Clear {

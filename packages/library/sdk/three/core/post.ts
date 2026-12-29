@@ -1,3 +1,4 @@
+import { STOCK_QUALITY } from '../../spec/quality';
 /**
  * Three.js WebGL2 Look C post-processing graph orchestrator.
  */
@@ -9,8 +10,6 @@ import {
   DEFAULT_POST_PASS_FLAGS,
   POST_CONTRACT_VERSION,
   POST_PROJECTION_ERROR,
-  POST_QUALITY_TIERS,
-  TEMPORAL_CAMERA_TIERS,
   isFiniteMatrix16,
   jitterOffsetPx,
   shouldResetPostHistory,
@@ -40,7 +39,7 @@ import {
 export type { PostFrameStats, PostRenderOptions } from './post/config';
 
 const usesAutoExposure = (tier: LookQualityTier, options?: PostRenderOptions) =>
-  POST_QUALITY_TIERS[tier].enabled &&
+  STOCK_QUALITY[tier].post.enabled &&
   (options?.exposureMode === 'auto' ||
     (options?.exposureMode !== 'manual' &&
       (Boolean(options?.autoExposure) || Boolean(options?.passes?.autoExposure))));
@@ -161,7 +160,7 @@ export class AshfoxPostGraph {
       0,
       0,
       0,
-      TEMPORAL_CAMERA_TIERS[tier].jitterFrames,
+      STOCK_QUALITY[tier].sampling.jitterFrames,
     );
     this.syncPrewarmContext();
   }
@@ -528,8 +527,8 @@ export class AshfoxPostGraph {
         options?.worldKey !== undefined &&
         this.lastWorldKey !== options.worldKey);
     this.ensureTargets(width, height);
-    const runScreenPasses = POST_QUALITY_TIERS[this.tier].enabled && options?.effectWeight !== 0;
-    const camSpec = TEMPORAL_CAMERA_TIERS[this.tier];
+    const runScreenPasses = STOCK_QUALITY[this.tier].post.enabled && options?.effectWeight !== 0;
+    const camSpec = STOCK_QUALITY[options?.sampling ?? this.tier].sampling;
     const useTaa = Boolean(
       runScreenPasses &&
       camSpec.enabled &&
@@ -629,7 +628,7 @@ export class AshfoxPostGraph {
           width,
           height,
           producers,
-          POST_QUALITY_TIERS[this.tier].enabled,
+          STOCK_QUALITY[this.tier].post.enabled,
           Boolean(options?.transparent),
           runScreenPasses && passFlag(options, 'ssr'),
           ssrReset,

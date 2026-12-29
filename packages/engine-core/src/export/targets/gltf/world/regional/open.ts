@@ -22,9 +22,16 @@ export const openRegionalWorld = (source: RegionalWorldSource, content: WorldCon
   const world = readRegionalWorld(source);
   const layOut = () => {
     const { input, read, gridOf, compile } = world;
-    const plan = world.layOut();
+    const layout = world.layOut();
     const scope = world.records();
-    const scene = resolveRegionalScene(input, plan, { scope, read, gridOf });
+    const scene = resolveRegionalScene(input, layout, { scope, read, gridOf });
+    const warnings = scene.file.quality.warnings.map((message) => ({
+      severity: 'warning' as const,
+      code: 'art.policy',
+      file: input.intent.quality!.packPath,
+      message,
+    }));
+    const plan: typeof layout = { ...layout, warnings: [...layout.warnings, ...warnings] };
     const refused = coverageRefusal(input, plan, scene);
     if (refused) world.refuse(refused);
     const surfaces = { records: scope.records, ...SURFACE_BLOCKS };

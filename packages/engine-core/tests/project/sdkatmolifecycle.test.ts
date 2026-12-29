@@ -206,7 +206,7 @@ const run = async (): Promise<void> => {
               const u = m.material.uniforms;
               eq(u.uRippleMap, undefined, 'no baked rippleMap');
               eq(u.uHasRippleMap, undefined, 'no baked hasRipple');
-              eq(u.uWaterCausticOctaves?.value, LOOK_QUALITY_TIERS[tier].waterCausticOctaves, 'caustics');
+              eq(u.uWaterCausticOctaves?.value, STOCK_QUALITY[tier].waterCausticOctaves, 'caustics');
             });
             ok(waterMeshes > 0, 'world water bound');
           }

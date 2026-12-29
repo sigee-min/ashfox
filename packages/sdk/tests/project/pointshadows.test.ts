@@ -8,7 +8,7 @@ import { registerTest } from '../../../engine-core/tests/support/pending';
 const BROWSER_POINT_SHADOWS = `
 import * as THREE from 'three';
 import './packages/library/sdk/three/adapters/v185';
-import { LOOK_QUALITY_TIERS } from './packages/library/sdk/spec/look';
+import { STOCK_QUALITY } from './packages/library/sdk/spec/look';
 import { POINT_SHADOW_FADE_FRAMES } from './packages/library/sdk/spec/pointShadows';
 import { resolveImpact } from './packages/library/sdk/spec/impact';
 import { createWorldLighting } from './packages/library/sdk/three/core/worldLights';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { ART_DIRECTION_BOUNDS } from '../../../library/sdk/spec/artDirection';
+import { STOCK_ART_TARGETS } from '../../../library/sdk/spec/artDirection';
 import * as THREE from 'three';
 import {
   bindAshfoxMaterialEffects,
@@ -906,7 +906,7 @@ for (const rows of [8, 12, 5]) {
     gs[3] === 0 && gs[0]! < 0.7 && gs[2]! > 0.005 && gs[2]! < 0.04,
     `grass=${fmtChroma(gs)}`,
   );
-  const { dryRoughnessMin: rMin, dryRoughnessMax: rMax } = ART_DIRECTION_BOUNDS;
+  const { dryRoughnessMin: rMin, dryRoughnessMax: rMax } = STOCK_ART_TARGETS;
   for (const px of [256, 512] as const) {
     const b = bakePbrSurfaceTile(grassRec, px);
     const n = tileSurfaceNormals(b);
@@ -1046,7 +1046,7 @@ for (const rows of [8, 12, 5]) {
 // #3600: contrast=1, dry roughness bounds, unclipped micro-roughness, profiles & unit normals.
 {
   const readStd = (rel: string) => fs.readFileSync(`packages/library/std/${rel}.ashfox`, 'utf8');
-  const { dryRoughnessMin: rMin, dryRoughnessMax: rMax } = ART_DIRECTION_BOUNDS;
+  const { dryRoughnessMin: rMin, dryRoughnessMax: rMax } = STOCK_ART_TARGETS;
   for (const rel of ['structure/surface/fixtures', 'structure/orbital/crust'] as const) {
     for (const [id, e] of readRecordModule(rel, readStd(rel)).typedDesigns) {
       if (e.schema !== 'surface_texture') continue;

@@ -165,7 +165,7 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
         (256.0, 2.0, 50.0, 0.348470),
         (1000.0, 60.0, 2.0, 0.853217),
     ] {
-        let s = eval_aerial_fog(d, cy, wy, 0.0, 0.0024, 0.01, 11.0, 0.00036);
+        let s = eval_aerial_fog(40., d, cy, wy, 0.0, 0.0024, 0.01, 11.0, 0.00036);
         assert!((s.alpha - ea).abs() < 1e-4 && (s.transmittance - (1.0 - s.alpha)).abs() < 1e-6);
     }
     let h = |f| {
@@ -908,7 +908,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         let [r, g, b] = pf.color_linear;
         assert!(fog.fog_color.to_array() == [r, g, b, 1.0] && w.get::<DistanceFog>(cam).is_none());
         assert!((fog.fog_params.x - pf.density).abs() < 1e-6);
-        assert!((fog.view_params.y - AERIAL_CLEAR_AIR_M).abs() < 1e-6);
+        assert!((fog.view_params.y - 40.).abs() < 1e-6);
         assert!(fog.sky_table[0].x > 0.0 && fog.sky_table[192].w > 0.0);
         let (ld, tr) = (w.get::<Dir>(sun).unwrap(), w.get::<Transform>(sun).unwrap());
         assert!((ld.illuminance - pl.illuminance_lux).abs() < 1e-3);
@@ -1035,7 +1035,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         ("{}".into(), [1.0, 0.0, 0.0, 1.0], 0.25, 0.),
     ] {
         let mut p = pr("harbor", b.as_bytes(), Some(Noon)).unwrap();
-        p.bloom = BloomPlan {
+        p.quality.bloom = BloomPlan {
             onset: knee,
             knee,
             energy,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { testSurfaceCatalog } from '../support/look';
 import {
-  ART_DIRECTION_BOUNDS as B,
+  STOCK_ART_TARGETS as B,
   ART_DIRECTION_LUMINANCE_BANDS as BANDS,
   type ArtDirectionBandId,
 } from '../../../library/sdk/spec/artDirection';

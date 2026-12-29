@@ -425,6 +425,15 @@ const startViews = (authored: spec.RegionalScene['start']) => {
       '  path main',
       '  plaza square { in = core; size = (12b, 12b); style = k.yard; }\n  path main',
     );
+  const source = square.replace('seed =', 'quality = k.dusk; seed =');
+  const profile =
+    'export design dusk : quality_profile { base = high; gi = balanced; bloom_energy = 0; clear_air = 2m; art_policy = warning; }';
+  const kit = COMPACT_KIT.replace('export terrain', profile + ' export terrain');
+  const { quality, artDirection } = deliveryWorld(source, kit).scene.file;
+  assert.equal(artDirection.atmosphere.clearAirM, 2);
+  assert.deepEqual([quality.post, quality.gi, quality.bloom.energy], ['high', 'balanced', 0]);
+  assert.match(quality.warnings[0]!, /clearAirM/);
+  assert.throws(() => deliveryWorld(source, kit.replace('warning', 'error')), /clearAirM/);
   const { scene, plan } = deliveryWorld(square, COMPACT_KIT);
   const { start } = scene.file;
   const cellAt = ([x, , z]: readonly number[]) =>

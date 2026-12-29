@@ -351,7 +351,7 @@ creates projectiles or summoned actors.
 
 - `plan_world_look_from_json` builds a validated `AshfoxLookPlan` from regional scene bytes for any `LookStage` (`Dawn`, `Noon`, `GoldenHour`, `Night`). Store active plans in `AshfoxLookRegistry`.
 - Tag owned entities with `AshfoxLookCamera`, `AshfoxLookSun`, `AshfoxLookSceneRoot`, and optional `AshfoxLookEnvironmentMaps`.
-- With the `render` feature (enabled by `client`), `AshfoxLookPlugin` binds `DirectionalLight`, physical sky/clouds with 40 m clear-air height aerial fog, shared AgX display transform, additive HDR bloom, `Exposure`, emissive scaling on Ashfox-owned materials, wet-surface/puddle/water/glass extensions, and exclusive camera IBL (`AtmosphereIbl` or caller-owned cubemaps).
+- With the `render` feature (enabled by `client`), `AshfoxLookPlugin` binds `DirectionalLight`, physical sky/clouds with height fog starting at the authored clear distance (40 m by default), shared AgX display transform, additive HDR bloom, `Exposure`, emissive scaling on Ashfox-owned materials, wet-surface/puddle/water/glass extensions, and exclusive camera IBL (`AtmosphereIbl` or caller-owned cubemaps).
 - Water reads the scene behind it through Bevy's screen-space transmission, so a camera needs `DepthPrepass` and `ScreenSpaceTransmission`. The plugin adds both to every `AshfoxLookCamera` and keeps a `ScreenSpaceTransmission` you set yourself. A camera without them draws no water; for a tagged camera `AshfoxLookDiagnostics` reports `MissingWaterInput`. Water optics come from the world's `water[]` record that each water mesh names (`bodyIndex`); a mesh without one is not drawn and is reported the same way.
 
 ### Relief and rain on voxel surfaces
@@ -388,9 +388,27 @@ Enable `flags.wet` and set weather `wetness` and `puddle_level` in [0, 1]. An ex
 
 ## Limits
 
+### Rendering profiles
+
+A pack can export a named rendering profile. Select it with `quality = kit.dusk;` in a world that imports the pack as `kit`.
+
+```ashfox
+ashfox 1
+module profiles {
+  export design dusk : quality_profile {
+    base = high; gi = balanced; sampling = ultra;
+    clear_air = 2m; bloom_energy = 0.6; art_policy = warning;
+  }
+}
+```
+
+The base supplies omitted `look`, `post`, `gi` and `sampling` groups. Bloom accepts linear `bloom_onset`, `bloom_knee` and `bloom_energy`. Omit `art_policy` to skip stock nonmetal, visibility and luminance targets. Use `warning` to publish findings in `world.quality.warnings` and `AshfoxLookPlan.quality.warnings`, or `error` to stop publication. Physical bounds always apply.
+
 ### Three.js
 
-Quality-tier budgets are defined once in `LOOK_QUALITY_TIERS`:
+A host quality override replaces all four groups. Compare the scene's `quality` with the handle's `effectiveQuality`. The GI producer's `getRayDiagnostics()` reports `requestedTier`, effective `tier` and `capReason` when the device limits tracing.
+
+Stock budgets come from `STOCK_QUALITY`.
 
 | Tier       | CSM cascades | Max point lights | Shadowed point lights | Point shadow faces/frame | Ambient particles | Weather particles |
 | ---------- | ------------ | ---------------- | --------------------- | ------------------------ | ----------------- | ----------------- |

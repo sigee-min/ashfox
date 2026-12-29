@@ -71,25 +71,30 @@ assert.deepEqual(counts, exp.maskCounts100);
 assert.ok(linearLuminance([0.1, 0.1, 0.1]) < linearLuminance([0.4, 0.4, 0.4]));
 assert.deepEqual(p.stages.dawn.directSpectralRatio, [1, 0.72, 0.46]);
 
-// 3. Fail-closed negative cases: 10/20/70, sub-40 m air, missing/nonfinite fields and bounds.
+// 3. Fail-closed negative cases: 10/20/70, negative distances, missing/nonfinite fields and bounds.
 const base = JSON.parse(wire);
+const stylized = structuredClone(base);
+stylized.atmosphere.clearAirM = 2;
+stylized.palette[3].roughness = 0.15;
+stylized.palette[3].albedoLinear = [0.01, 0.9, 1];
+stylized.luminanceBands.roads.min = 0.2;
+assert.deepEqual(readArtDirectionContract(stylized), stylized);
 const bad: readonly [(d: typeof base) => void, RegExp][] = [
   [(d) => void delete d.atmosphere, /missing required field/],
   [(d) => void delete d.contact, /missing required field/],
   [(d) => void (d.luminanceBands.terrain = { min: 0.3, max: 0.2 }), /inverted/],
-  [(d) => void (d.luminanceBands.roads.min = 0.2), /inverted or overlaps/],
-  [(d) => void (d.luminanceTolerance = 0.05), /luminanceTolerance/],
+  [(d) => void (d.luminanceTolerance = 1.05), /luminanceTolerance/],
   [(d) => void Object.assign(d.areaMasks, { primary: 0.1, accent: 0.7 }), /areaMasks\.primary/],
-  [(d) => void (d.atmosphere.clearAirM = 35), /clearAirM/],
+  [(d) => void (d.atmosphere.clearAirM = -1), /clearAirM/],
   [(d) => void (d.atmosphere.mediaKind = 'clear'), /must be empty/],
   [(d) => void (d.atmosphere.layers[1].baseHeightM = 100), /vertical gap/],
   [(d) => void (d.stages.noon.skySpectralRatio = [1, 1, 1]), /skySpectralRatio/],
   [(d) => void (d.palette[0].id = d.palette[1].id), /index\/id error/],
   [(d) => void (d.palette[0].coat = 0.1), /coat must be 0/],
-  [(d) => void (d.palette[0].albedoLinear = [0.02, 0.1, 0.1]), /albedoLinear/],
-  [(d) => void (d.palette[12].albedoLinear = [0.7, 0.5, 0.4]), /albedoLinear/],
-  [(d) => void (d.palette[3].roughness = 0.5), /roughness/],
-  [(d) => void (d.palette[3].roughness = 0.99), /roughness/],
+  [(d) => void (d.palette[0].albedoLinear = [-0.02, 0.1, 0.1]), /albedoLinear/],
+  [(d) => void (d.palette[12].albedoLinear = [1.1, 0.5, 0.4]), /albedoLinear/],
+  [(d) => void (d.palette[3].roughness = -0.5), /roughness/],
+  [(d) => void (d.palette[3].roughness = 1.01), /roughness/],
   [(d) => void (d.extra = 1), /unknown field/],
 ];
 for (const [mutate, pattern] of bad) {

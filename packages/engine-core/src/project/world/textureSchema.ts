@@ -1,3 +1,4 @@
+import { QUALITY_NAMES } from '../../../../library/sdk/spec/quality';
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import {
   ART_DIRECTION_BAND_ORDER,
@@ -12,6 +13,7 @@ import {
 import {
   T_BOOL,
   T_RATIO,
+  T_METRE,
   flag,
   num,
   T_COLOR,
@@ -188,7 +190,29 @@ const leafCluster = modSchema(
   { kinds, name: 'crown' },
 );
 
+const recipe = enm(QUALITY_NAMES);
 export const textureSchemas = {
+  quality_profile: modSchema(
+    'quality_profile',
+    'Named rendering profile. Each omitted group uses the base recipe.',
+    'base = balanced; clear_air = 40m;',
+    {
+      base: req(recipe, 'Base rendering recipe.'),
+      look: opt(recipe, 'Shadows, lighting and surface detail.'),
+      post: opt(recipe, 'Screen passes and bloom pyramid.'),
+      sampling: opt(recipe, 'Temporal sampling and reconstruction.'),
+      gi: opt(recipe, 'Voxel light transport and ray tracing.'),
+      bloom_onset: opt(num(0, 65504), 'Exposed linear bloom onset.'),
+      bloom_knee: opt(num(0, 65504), 'Bloom transition half width.'),
+      bloom_energy: opt(num(0, 65504), 'Additive bloom gain.'),
+      clear_air: opt(T_METRE, 'Distance before height fog.'),
+      art_policy: opt(
+        enm(['warning', 'error'] as const),
+        'Report stock nonmetal, visibility and luminance targets at this severity.',
+      ),
+    },
+    { kinds, name: 'daylight' },
+  ),
   ramp_profile: rampProfile,
   weather_response: modSchema(
     'weather_response',

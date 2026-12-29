@@ -1,3 +1,4 @@
+import { QUALITY_NAMES, type BloomSettings, type QualityGroups } from './quality.ts';
 /**
  * The index of a regional world (#3720): one JSON record per line, a header, then every tile after
  * its children, then an end record. A runtime decides which tiles to show and when to load them.
@@ -540,7 +541,14 @@ const REGIONAL_WATER_WIRE = {
   waveClock: wireOptional('nonneg'),
 } satisfies Record<keyof RegionalWater, WireTable[string]>;
 
+export interface RegionalQuality extends QualityGroups {
+  readonly name: string;
+  readonly bloom: BloomSettings;
+  readonly policy: 'off' | 'warning' | 'error';
+  readonly warnings: readonly string[];
+}
 const REGIONAL_SCENE_WIRE = {
+  quality: wireRequired('record'),
   artDirection: wireRequired('record'),
   id: wireRequired('text'),
   atmosphere: wireRequired('record'),
@@ -560,6 +568,28 @@ export function readRegionalScene(bytes: Uint8Array): RegionalScene {
     if (error) throw new Error(error);
   };
   check(scene, REGIONAL_SCENE_WIRE, 'regional scene');
+  const group = wireRequired('enum', QUALITY_NAMES);
+  check(
+    scene.quality,
+    {
+      name: wireRequired('text'),
+      look: group,
+      post: group,
+      sampling: group,
+      gi: group,
+      bloom: wireRequired('record'),
+      policy: wireRequired('enum', ['off', 'warning', 'error']),
+      warnings: wireRequired('texts'),
+    },
+    'quality',
+  );
+  check(
+    scene.quality.bloom,
+    { onset: wireRequired('nonneg'), knee: wireRequired('nonneg'), energy: wireRequired('nonneg') },
+    'quality.bloom',
+  );
+  if (Object.values(scene.quality.bloom).some((v) => v > 65504))
+    fail('Bloom exceeds half float range');
   check(
     scene.worldState,
     {
@@ -624,6 +654,7 @@ export interface RegionalPreview {
 
 /** The scene file of a generation: what holds for the whole world. */
 export interface RegionalScene {
+  readonly quality: RegionalQuality;
   readonly artDirection: ArtDirectionContract;
   readonly id: string;
   readonly atmosphere: WorldAtmosphereWire;

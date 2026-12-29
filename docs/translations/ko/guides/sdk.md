@@ -270,7 +270,7 @@ frames(caster, 40);
 
 - `plan_world_look_from_json`은 리전 장면 파일의 바이트에서 지정한 `LookStage`(`Dawn`, `Noon`, `GoldenHour`, `Night`)의 검증된 `AshfoxLookPlan`을 만듭니다. 활성 플랜은 `AshfoxLookRegistry`에 저장합니다.
 - 관리할 엔티티에는 `AshfoxLookCamera`, `AshfoxLookSun`, `AshfoxLookSceneRoot`, 그리고 선택적으로 `AshfoxLookEnvironmentMaps`를 붙입니다.
-- `render` 기능(`client`에 포함)을 켜면 `AshfoxLookPlugin`이 `DirectionalLight`, 물리 하늘/구름 및 40m 청정 대기 고도 안개, 공유 AgX 디스플레이 변환, 가산 HDR 블룸, `Exposure`, Ashfox가 소유한 재질의 발광 배율, 젖음/물웅덩이/물/유리 확장, 전용 카메라 IBL(`AtmosphereIbl` 또는 호출자 제공 큐브맵)을 바인딩합니다.
+- `render` 기능(`client`에 포함)을 켜면 `AshfoxLookPlugin`이 `DirectionalLight`, 물리 하늘/구름 및 지정한 거리(기본 40m)부터 적용되는 높이 안개, 공유 AgX 디스플레이 변환, 가산 HDR 블룸, `Exposure`, Ashfox가 소유한 재질의 발광 배율, 젖음/물웅덩이/물/유리 확장, 전용 카메라 IBL(`AtmosphereIbl` 또는 호출자 제공 큐브맵)을 바인딩합니다.
 - 물은 Bevy의 화면 공간 투과로 뒤쪽 장면을 읽으므로 카메라에 `DepthPrepass`와 `ScreenSpaceTransmission`이 필요합니다. 플러그인은 모든 `AshfoxLookCamera`에 둘 다 추가하며, 직접 설정한 `ScreenSpaceTransmission`은 유지합니다. 둘 중 하나라도 없는 카메라는 물을 그리지 않습니다. 태그가 붙은 카메라는 `AshfoxLookDiagnostics`에 `MissingWaterInput`으로 보고됩니다. 물의 광학값은 각 물 메시가 `bodyIndex`로 가리키는 월드의 `water[]` 레코드에서 옵니다. 레코드가 없는 메시는 그리지 않으며 같은 방식으로 보고됩니다.
 
 ### 복셀 표면의 요철과 빗물
@@ -304,7 +304,25 @@ frames(caster, 40);
 
 ### Three.js
 
-품질 단계별 예산은 `LOOK_QUALITY_TIERS` 한 곳에서 정의합니다.
+### 렌더링 프로필
+
+팩에서 이름 있는 렌더링 프로필을 내보낼 수 있습니다. 팩을 `kit`으로 가져온 월드에서 `quality = kit.dusk;`로 선택합니다.
+
+```ashfox
+ashfox 1
+module profiles {
+  export design dusk : quality_profile {
+    base = high; gi = balanced; sampling = ultra;
+    clear_air = 2m; bloom_energy = 0.6; art_policy = warning;
+  }
+}
+```
+
+생략한 `look`, `post`, `gi`, `sampling`은 기본 단계에서 가져옵니다. 블룸은 선형 값 `bloom_onset`, `bloom_knee`, `bloom_energy`로 조절합니다. `art_policy`를 생략하면 비금속, 시야 거리, 휘도 목표를 검사하지 않습니다. `warning`은 `world.quality.warnings`와 `AshfoxLookPlan.quality.warnings`에 결과를 기록하고 `error`는 배포를 중단합니다. 물리적 범위는 항상 검사합니다.
+
+호스트가 품질 단계를 지정하면 네 그룹이 함께 바뀝니다. 장면의 `quality`와 핸들의 `effectiveQuality`를 비교하세요. GI의 `getRayDiagnostics()`에서 요청한 `requestedTier`, 적용한 `tier`, 기기 제한 사유 `capReason`을 확인할 수 있습니다.
+
+품질 단계별 예산은 `STOCK_QUALITY` 한 곳에서 정의합니다.
 
 | 단계       | CSM 캐스케이드 | 최대 점광원 | 그림자 점광원 | 프레임당 점광원 그림자 면 | 주변 파티클 | 날씨 파티클 |
 | ---------- | -------------- | ----------- | ------------- | ------------------------- | ----------- | ----------- |

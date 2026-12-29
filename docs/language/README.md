@@ -483,6 +483,13 @@ export prop name = "./lamp.ashfox"; or export prop name = alias.design;. Still o
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 
+### `export_quality`
+
+export design name : quality_profile { base = balanced; }. World rendering profile.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+
 ### `export_square`
 
 The frame of a square for plaza.style and for the ends and junctions of streets.
@@ -918,6 +925,23 @@ Profile box
 | `role` | `{"kind":"enum","values":["trim","overhead","truss","grate","divider","door","rail","inset","recess"]}` | true | — | Collision and clearance role. |
 | `shade` | `{"kind":"bool"}` | true | `false` | Take contact shading. |
 | `flat` | `{"kind":"bool"}` | true | `false` | Draw only the top and bottom faces of a thin box. |
+
+### `quality_profile`
+
+Named rendering profile. Each omitted group uses the base recipe.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `base` | `{"kind":"enum","values":["ultra","high","balanced","mobile"]}` | false | — | Base rendering recipe. |
+| `look` | `{"kind":"enum","values":["ultra","high","balanced","mobile"]}` | true | — | Shadows, lighting and surface detail. |
+| `post` | `{"kind":"enum","values":["ultra","high","balanced","mobile"]}` | true | — | Screen passes and bloom pyramid. |
+| `sampling` | `{"kind":"enum","values":["ultra","high","balanced","mobile"]}` | true | — | Temporal sampling and reconstruction. |
+| `gi` | `{"kind":"enum","values":["ultra","high","balanced","mobile"]}` | true | — | Voxel light transport and ray tracing. |
+| `bloom_onset` | `{"kind":"number","unit":"none","min":0,"max":65504}` | true | — | Exposed linear bloom onset. |
+| `bloom_knee` | `{"kind":"number","unit":"none","min":0,"max":65504}` | true | — | Bloom transition half width. |
+| `bloom_energy` | `{"kind":"number","unit":"none","min":0,"max":65504}` | true | — | Additive bloom gain. |
+| `clear_air` | `{"kind":"number","unit":"metre","min":0}` | true | — | Distance before height fog. |
+| `art_policy` | `{"kind":"enum","values":["warning","error"]}` | true | — | Report stock nonmetal, visibility and luminance targets at this severity. |
 
 ### `ramp_profile`
 
@@ -1539,6 +1563,7 @@ The world itself: seed, block size, sky and sound. World block size must evenly 
 | --- | --- | --- | --- | --- |
 | `seed` | `{"kind":"number","integer":true,"unit":"plain","min":0,"max":2147483647}` | false | — | Non-negative integer that makes terrain, placement, and ids reproducible. |
 | `block` | `{"kind":"number","unit":"metre","min":0,"max":64}` | false | — | Side length of one voxel block in metres; must evenly divide a 64m tile. |
+| `quality` | `{"kind":"ref","target":"export"}` | true | — | Named rendering profile and optional art policy. |
 | `look` | `{"kind":"ref","target":"export"}` | true | — | Optional pack export for sky, sun, fog, clouds, and weather. |
 | `audio` | `{"kind":"ref","target":"export"}` | true | — | Optional pack export for ambient sound. |
 | `eye_above` | `{"kind":"number","unit":"metre","min":0}` | true | — | Greatest height of a camera over the ground or water under it; a build needs it. When written, needs travel. |

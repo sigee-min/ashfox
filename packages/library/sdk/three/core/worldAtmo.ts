@@ -4,9 +4,9 @@ import {
   disposeWorldPassMaterial,
   verifyWorldPrograms,
 } from './regionalPrograms';
-import { ART_DIRECTION_STAGES } from '../../spec/artDirection';
+import { ART_DIRECTION_STAGES, STOCK_ART_TARGETS } from '../../spec/artDirection';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
-import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
+import { STOCK_QUALITY, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import type { WaterTuningSpec } from '../../spec/water';
 import {
   DEFAULT_WETNESS_STATE,
@@ -30,7 +30,6 @@ import {
   SunVisibilityPass,
   syncSunVisUniformValues,
 } from './sunVisibility/index';
-import { SUN_VISIBILITY_TIERS } from '../../spec/sunVisibility/index';
 import { WorldCascades } from './worldCascades';
 import { refreshWorldTransform, resolveCameraWorldPosition, WorldFrameClock } from './worldFrame';
 import {
@@ -1104,6 +1103,7 @@ const uVal = <T>(value: T): { value: T } => ({ value });
 export function createAerialUniforms(
   t: AtmoTuningSpec,
   medium = createWaterMedium(),
+  clearAirM: number = STOCK_ART_TARGETS.clearAirMinM,
 ): AshfoxAerialUniforms {
   const sunDir = new THREE.Vector3(0.45, 0.78, -0.42).normalize();
   // No air until a stage is applied: the fog colour comes from that stage's sky table.
@@ -1116,6 +1116,7 @@ export function createAerialUniforms(
     uAerialFogDensity: uVal(0),
     uAerialHeightFalloff: uVal(t.defaultFogHeightFalloff),
     uAerialRefY: uVal(0),
+    uAerialClearAirM: uVal(clearAirM),
     uAerialMistAltitude: uVal(0),
     uAerialMistDensity: uVal(0),
     uCameraSubterraneanFactor: uVal(0),
@@ -1563,6 +1564,7 @@ interface WorldAtmosphereOptions {
   readonly wetnessController?: WetnessController;
   readonly startSky?: (sky: THREE.Mesh, clouds: THREE.Material[], fill: SkyBounce) => void;
   readonly quality?: LookQualityTier;
+  readonly clearAirM?: number;
 }
 
 function createAtmosphereLighting(
@@ -1656,10 +1658,10 @@ export function createAshfoxWorldAtmosphere(
 ): AshfoxWorldAtmosphere {
   const tuning = options?.tuning ?? WORLD_ATMO_TUNING;
   const tier: LookQualityTier = options?.quality ?? 'balanced';
-  const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
+  const qualitySpec: LookQualitySpec = STOCK_QUALITY[tier];
   const medium = createWaterMedium();
-  const aerial = createAerialUniforms(tuning, medium);
-  const sunVisUniforms = createSunVisUniforms(SUN_VISIBILITY_TIERS[tier]);
+  const aerial = createAerialUniforms(tuning, medium, options?.clearAirM);
+  const sunVisUniforms = createSunVisUniforms(STOCK_QUALITY[tier].sun);
   const lampHazeUniforms = createLampHazeUniforms();
   const cloudVolumeUniforms = createCloudVolumeUniforms(tier);
   const worldMaterialAerial = { ...aerial, ...sunVisUniforms, ...lampHazeUniforms };

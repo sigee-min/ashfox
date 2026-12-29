@@ -1,10 +1,5 @@
 import * as THREE from 'three';
-import type { LookQualityTier } from '../../spec/look';
-
-interface CloudStepBudget {
-  readonly viewSteps: number;
-  readonly lightSteps: number;
-}
+import { STOCK_QUALITY, type LookQualityTier } from '../../spec/look';
 
 export interface CloudVolumeUniforms {
   readonly uCloudCamPos: { value: THREE.Vector3 };
@@ -44,18 +39,9 @@ export function computeCloudFieldWindow(
   return out.set(cx, cz, 1 / span, baseAlt);
 }
 
-// Total per-ray evaluation cap (base march + bounded midpoint refinements) per quality tier.
-// Single step-budget SSOT; worldSky.frag.glsl derives footprint-aware steps strictly within it.
-const CLOUD_TIER_BUDGETS: Readonly<Record<LookQualityTier, CloudStepBudget>> = Object.freeze({
-  mobile: Object.freeze({ viewSteps: 48, lightSteps: 3 }),
-  balanced: Object.freeze({ viewSteps: 72, lightSteps: 4 }),
-  high: Object.freeze({ viewSteps: 96, lightSteps: 4 }),
-  ultra: Object.freeze({ viewSteps: 128, lightSteps: 4 }),
-});
-
 /** Allocates reusable uniforms once per atmosphere instance (zero per-frame allocations). */
 export function createCloudVolumeUniforms(tier: LookQualityTier): CloudVolumeUniforms {
-  const budget = CLOUD_TIER_BUDGETS[tier];
+  const budget = STOCK_QUALITY[tier].clouds;
   const invLen = 1 / Math.hypot(CLOUD_VOLUME_CONFIG.baseWindDirX, CLOUD_VOLUME_CONFIG.baseWindDirZ);
   return {
     uCloudCamPos: { value: new THREE.Vector3(0, 0, 0) },
@@ -83,7 +69,7 @@ export function syncCloudVolumeUniforms(
   uniforms.uCloudWindSpeed.value =
     CLOUD_VOLUME_CONFIG.baseWindSpeedMps + CLOUD_VOLUME_CONFIG.rainWindBoostMps * rain;
   if (tier) {
-    const budget = CLOUD_TIER_BUDGETS[tier];
+    const budget = STOCK_QUALITY[tier].clouds;
     uniforms.uCloudSteps.value = budget.viewSteps;
     uniforms.uCloudLightSteps.value = budget.lightSteps;
   }

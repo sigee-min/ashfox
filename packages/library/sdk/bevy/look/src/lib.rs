@@ -18,6 +18,8 @@
 pub mod art_direction;
 pub mod atmosphere;
 mod bloom;
+mod stock;
+pub use bloom::BloomPlan;
 #[cfg(feature = "render")]
 pub mod effects;
 #[cfg(feature = "render")]
@@ -39,10 +41,10 @@ pub mod water_material;
 pub mod wet_material;
 
 pub use art_direction::{
-    ART_DIRECTION_CLEAR_AIR_MIN_M, ART_DIRECTION_SCHEMA_VERSION, ArtDirectionAreaClass,
-    ArtDirectionAreaMasks, ArtDirectionAtmosphere, ArtDirectionAtmosphereLayer,
-    ArtDirectionAtmosphereSample, ArtDirectionBand, ArtDirectionBandId, ArtDirectionColorSpace,
-    ArtDirectionContact, ArtDirectionContract, ArtDirectionMaterialSpec, ArtDirectionMediaKind,
+    ART_DIRECTION_SCHEMA_VERSION, ArtDirectionAreaClass, ArtDirectionAreaMasks,
+    ArtDirectionAtmosphere, ArtDirectionAtmosphereLayer, ArtDirectionAtmosphereSample,
+    ArtDirectionBand, ArtDirectionBandId, ArtDirectionColorSpace, ArtDirectionContact,
+    ArtDirectionContract, ArtDirectionMaterialSpec, ArtDirectionMediaKind,
     ArtDirectionMipSemantics, ArtDirectionMoisture, ArtDirectionStageSpec,
     ArtDirectionSurfaceSample, ArtDirectionSurfaceState, area_mask_at, evaluate_atmosphere_segment,
     evaluate_contact_visibility, evaluate_surface_response, linear_luminance,
@@ -520,9 +522,72 @@ pub struct LookWorldStateInput {
     pub interior_lights: Vec<LookLightInput>,
 }
 
+struct NativeSettings {
+    lights: (usize, usize),
+    #[cfg(feature = "render")]
+    bloom_size: u32,
+    #[cfg(feature = "render")]
+    occlusion: bevy::pbr::ScreenSpaceAmbientOcclusionQualityLevel,
+    #[cfg(feature = "render")]
+    reconstruction: bevy::anti_alias::smaa::SmaaPreset,
+}
+/// A group of native rendering settings.
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QualityLevel {
+    /// Smallest budget.
+    Mobile,
+    /// Standard budget.
+    #[default]
+    Balanced,
+    /// High detail.
+    High,
+    /// Largest budget.
+    Ultra,
+}
+
+/// The pack-selected recipes and compiler diagnostics for this scene.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RenderQuality {
+    /// Resolved name of the selected profile.
+    pub name: String,
+    /// Surface and light budget.
+    pub look: QualityLevel,
+    /// Screen pass budget.
+    pub post: QualityLevel,
+    /// Indirect lighting budget.
+    pub gi: QualityLevel,
+    /// Reconstruction budget.
+    pub sampling: QualityLevel,
+    /// Exposed linear bloom settings.
+    pub bloom: BloomPlan,
+    /// Art policy severity.
+    pub policy: String,
+    /// Source findings in deterministic order.
+    pub warnings: Vec<String>,
+}
+
+impl Default for RenderQuality {
+    fn default() -> Self {
+        Self {
+            name: "balanced".into(),
+            look: QualityLevel::Balanced,
+            post: QualityLevel::Balanced,
+            gi: QualityLevel::Balanced,
+            sampling: QualityLevel::Balanced,
+            bloom: BloomPlan::default(),
+            policy: "off".into(),
+            warnings: Vec::new(),
+        }
+    }
+}
+
 /// Parsed look-relevant sections extracted from a regional scene file.
 #[derive(Debug, Clone, Default)]
 pub struct LookManifestSection {
+    /// Resolved profile.
+    pub quality: RenderQuality,
     /// Optional closed `atmosphere` record.
     pub atmosphere: Option<LookAtmosphereInput>,
     /// Optional canonical Color Script (`artDirection`) contract.
@@ -711,6 +776,7 @@ struct RegionalSound {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RawWorldLook {
+    quality: Option<RenderQuality>,
     id: Option<String>,
     sea_level: Option<f64>,
     previews: Option<Vec<RegionalView>>,
@@ -731,6 +797,7 @@ impl RawWorldLook {
             expected: "complete regional metadata",
         };
         let Self {
+            quality: Some(_),
             id: Some(id),
             sea_level: Some(_),
             previews: Some(views),
@@ -885,6 +952,7 @@ impl LookManifestSection {
             water: raw.water.unwrap_or_default(),
             atmosphere: raw.atmosphere,
             art_direction: raw.art_direction,
+            quality: raw.quality.unwrap_or_default(),
             world_state: LookWorldStateInput {
                 default_stage: ws
                     .default_stage
@@ -905,6 +973,23 @@ impl LookManifestSection {
     /// and `water`.
     pub fn validate(&self) -> Result<(), LookError> {
         validate_water(&self.water)?;
+        let quality = &self.quality;
+        if quality.name.is_empty()
+            || !matches!(quality.policy.as_str(), "off" | "warning" | "error")
+            || quality.warnings.iter().any(String::is_empty)
+        {
+            return Err(LookError::InvalidType {
+                field: "quality",
+                expected: "named rendering profile with explicit policy severity",
+            });
+        }
+        for value in [
+            quality.bloom.onset,
+            quality.bloom.knee,
+            quality.bloom.energy,
+        ] {
+            check_range(f64::from(value), 0., 65504., "quality.bloom")?;
+        }
         if let Some(ref contract) = self.art_direction {
             validate_art_direction_contract(contract)?;
         }
@@ -1133,15 +1218,13 @@ pub struct AtmospherePlan {
     pub scattering_density_scale: f32,
 }
 
-/// Canonical clear near-air start distance (m), matching `aerial.core.glsl` and `lookAtmosphere.ts`.
-pub const AERIAL_CLEAR_AIR_M: f32 = 40.0;
 const VALLEY_MIST_EXTINCTION_SCALE: f64 = 0.0005;
 const CLEAR_DAY_REF_ELEVATION_DEG: f64 = 48.0;
 
-/// Result of evaluating the shared 40 m height-dependent aerial fog function.
+/// Result of evaluating the shared height-dependent aerial fog function.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AerialFogSample {
-    /// Integrated optical depth starting at [`AERIAL_CLEAR_AIR_M`].
+    /// Integrated optical depth starting at the configured clear distance.
     pub optical_depth: f32,
     /// Remaining transmittance (`1.0 - alpha`).
     pub transmittance: f32,
@@ -1179,9 +1262,10 @@ pub fn height_fog_optical_depth(
     rho * d * (below + (1.0 - below) * (-k * h0).exp() * h_term)
 }
 
-/// Evaluates height-dependent aerial fog starting at [`AERIAL_CLEAR_AIR_M`], matching `aerial.core.glsl`.
+/// Evaluates height-dependent aerial fog starting at the configured clear distance, matching `aerial.core.glsl`.
 #[allow(clippy::too_many_arguments)]
 pub fn eval_aerial_fog(
+    clear_air_m: f32,
     dist: f32,
     cam_y: f32,
     world_y: f32,
@@ -1191,15 +1275,15 @@ pub fn eval_aerial_fog(
     mist_altitude: f32,
     mist_density: f32,
 ) -> AerialFogSample {
-    if dist <= AERIAL_CLEAR_AIR_M {
+    if dist <= clear_air_m {
         return AerialFogSample {
             optical_depth: 0.0,
             transmittance: 1.0,
             alpha: 0.0,
         };
     }
-    let y0 = cam_y + (world_y - cam_y) * (AERIAL_CLEAR_AIR_M / dist);
-    let seg_dist = dist - AERIAL_CLEAR_AIR_M;
+    let y0 = cam_y + (world_y - cam_y) * (clear_air_m / dist);
+    let seg_dist = dist - clear_air_m;
     let od = height_fog_optical_depth(seg_dist, y0, world_y, ref_y, density, height_falloff)
         + height_fog_optical_depth(
             seg_dist,
@@ -1227,6 +1311,8 @@ pub fn eval_aerial_fog(
 /// Validated distance and height-dependent aerial fog parameters.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FogPlan {
+    /// Distance in metres before extinction begins.
+    pub clear_air_m: f32,
     /// Linear RGB fog color.
     pub color_linear: [f32; 3],
     /// Exponential fog density in `m⁻¹` (preserves explicit `0.0`).
@@ -1282,23 +1368,6 @@ pub struct EmissivePlan {
     pub stage_gain: f32,
     /// Normalized emission schedule in `[0, 1]` matching `worldAtmoMath.ts: emissionLevel`.
     pub emission_level: f32,
-}
-
-/// Exposed-linear HDR bloom, applied before the display transform.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BloomPlan {
-    /// Peak channel where the soft knee begins.
-    pub onset: f32,
-    /// Half-width of the transition to linear extraction.
-    pub knee: f32,
-    /// Additive energy of the filtered excess. Zero disables bloom.
-    pub energy: f32,
-}
-
-impl Default for BloomPlan {
-    fn default() -> Self {
-        bloom::BLOOM
-    }
 }
 
 struct RoomSurfaces {
@@ -1400,11 +1469,6 @@ fn sealed_rooms(lights: &[LookLightPlan]) -> Result<Vec<SealedRoom>, LookError> 
     Ok(rooms)
 }
 
-/// Default active point-light budget matching `LOOK_QUALITY_TIERS.balanced.maxPointLights`.
-pub const BALANCED_MAX_POINT_LIGHTS: usize = 16;
-/// Default shadow-casting point-light budget matching `LOOK_QUALITY_TIERS.balanced.shadowedPointLights`.
-pub const BALANCED_SHADOWED_POINT_LIGHTS: usize = 1;
-
 /// Complete validated, renderer-free parameter plan produced from an Ashfox world manifest.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AshfoxLookPlan {
@@ -1430,8 +1494,8 @@ pub struct AshfoxLookPlan {
     pub exposure: ExposurePlan,
     /// Emissive scaling parameters.
     pub emissive: EmissivePlan,
-    /// Shared HDR bloom parameters derived from `spec/post.ts`.
-    pub bloom: BloomPlan,
+    /// Resolved pack quality and diagnostics.
+    pub quality: RenderQuality,
     /// Display-linear film grade parameters applied after AgX.
     pub grade: GradePlan,
     /// Canonical physical sky parameters shared by background, aerial fog, and IBL cubemaps.
@@ -1441,9 +1505,9 @@ pub struct AshfoxLookPlan {
     pub sky_reflection: [[f32; 3]; 2],
     /// Resolved local point lights for the active stage schedule.
     pub lights: Vec<LookLightPlan>,
-    /// Active point-light budget from `LOOK_QUALITY_TIERS` (`spec/look.ts`).
+    /// Active point-light budget from `STOCK_QUALITY` (`spec/quality.ts`).
     pub max_point_lights: usize,
-    /// Shadow-casting point-light budget from `LOOK_QUALITY_TIERS` (`spec/look.ts`).
+    /// Shadow-casting point-light budget from `STOCK_QUALITY` (`spec/quality.ts`).
     pub shadowed_point_lights: usize,
     /// Camera tonemapping mode.
     pub tonemapping: TonemappingPlan,
@@ -1744,7 +1808,7 @@ pub fn plan_world_look(
         stage,
         inputs,
         stage_override,
-        &section.world_state,
+        section,
         env_source,
         diagnostics,
     )?;
@@ -1800,10 +1864,12 @@ fn build_plan(
     stage: LookStage,
     inputs: LookInputs<'_>,
     stage_override: Option<&LookTimeStageInput>,
-    world_state: &LookWorldStateInput,
+    section: &LookManifestSection,
     env_source: EnvironmentEnergySource,
     diagnostics: Vec<LookDiagnostic>,
 ) -> Result<AshfoxLookPlan, LookError> {
+    let world_state = &section.world_state;
+    let (max_point_lights, shadowed_point_lights) = section.quality.look.settings().lights;
     let urban = world_state.urban_stage_lighting;
     let sun_az = stage_override
         .and_then(|s| s.sun_azimuth_deg)
@@ -2069,6 +2135,10 @@ fn build_plan(
             scattering_density_scale: (1.0 + rain_haze * 0.6) as f32,
         },
         fog: FogPlan {
+            clear_air_m: section
+                .art_direction
+                .as_ref()
+                .map_or(stock::CLEAR_AIR_M, |art| art.atmosphere.clear_air_m as f32),
             color_linear: fog_linear,
             density: fog_density,
             height_falloff: inputs.fog_height_falloff as f32,
@@ -2096,13 +2166,13 @@ fn build_plan(
             linear_scale: (-ev100).exp2() / 1.2,
         },
         emissive,
-        bloom: BloomPlan::default(),
+        quality: section.quality.clone(),
         grade: inputs.grade,
         sky_reflection: [[0.0, 0.08, -1.0], [0.0, 1.0, 0.0]].map(|d| eval_physical_sky(d, &sky)),
         sky,
         lights,
-        max_point_lights: BALANCED_MAX_POINT_LIGHTS,
-        shadowed_point_lights: BALANCED_SHADOWED_POINT_LIGHTS,
+        max_point_lights,
+        shadowed_point_lights,
         tonemapping: TonemappingPlan::AgX,
         water: Vec::new(),
         diagnostics,

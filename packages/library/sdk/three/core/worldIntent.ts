@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { readResolvedCamera, type ResolvedCamera } from '../../spec/camera';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
+import { STOCK_QUALITY, type LookQualityTier } from '../../spec/look';
 
 export function applyWorldLens(camera: THREE.Camera | undefined, intent: ResolvedCamera): void {
   if (camera instanceof THREE.PerspectiveCamera && camera.fov !== intent.fov) {
@@ -29,7 +29,7 @@ export function setWorldCamera(
 
 export function readWorldQuality(tier: LookQualityTier): LookQualityTier {
   if (typeof tier !== 'string') throw new Error('Invalid quality tier');
-  if (!Object.hasOwn(LOOK_QUALITY_TIERS, tier)) throw new Error('Invalid quality "' + tier + '"');
+  if (!Object.hasOwn(STOCK_QUALITY, tier)) throw new Error('Invalid quality "' + tier + '"');
   return tier;
 }
 

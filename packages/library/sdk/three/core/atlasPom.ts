@@ -1,7 +1,7 @@
 import { packSurfaceResponse, packTerrainSurfaceLayerUniforms } from './worldSurface';
 import type { AshfoxTerrainSurfaceLayerMeta } from './worldSurface';
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
+import { STOCK_QUALITY, type LookQualityTier } from '../../spec/look';
 import {
   SURFACE_RESPONSE,
   validPomDepth,
@@ -130,7 +130,7 @@ function bindAtlasPom(
   const std = mat as THREE.MeshStandardMaterial;
   const depth: unknown = std.userData.pomDepthM;
   const tier = options?.quality ?? 'balanced';
-  const quality = LOOK_QUALITY_TIERS[tier];
+  const quality = STOCK_QUALITY[tier];
   const surface = atlasSurface(mat);
   if (
     !std.isMeshStandardMaterial ||
@@ -190,7 +190,7 @@ function patchAtlasShader(shader: SurfaceProgram, settings: AtlasSettings) {
       shader.vertexShader,
       shader.fragmentShader,
       settings.waterTuning,
-      LOOK_QUALITY_TIERS[settings.quality],
+      STOCK_QUALITY[settings.quality],
       surface?.layers.length,
       table?.families,
     ),

@@ -1,3 +1,4 @@
+import { STOCK_QUALITY } from '../../../spec/quality';
 import * as THREE from 'three';
 import {
   compileWorldPass,
@@ -13,7 +14,6 @@ import {
   SUN_VISIBILITY_SHAFT_ANISOTROPY_G,
   SUN_VISIBILITY_SHAFT_EXTINCTION,
   SUN_VISIBILITY_SHAFT_MAX_DIST_M,
-  SUN_VISIBILITY_TIERS,
   type SunVisibilityTierSpec,
 } from '../../../spec/sunVisibility/index';
 import type { ThreeCsm } from '../adapter';
@@ -320,7 +320,7 @@ export class SunVisibilityPass {
 
   constructor(tier: LookQualityTier, isSkyVisible: () => boolean = () => true) {
     this.tier = tier;
-    this.tierSpec = SUN_VISIBILITY_TIERS[tier];
+    this.tierSpec = STOCK_QUALITY[tier].sun;
     this.active = tier !== 'mobile';
     this.isSkyVisible = isSkyVisible;
     this.uniforms = createSunVisUniforms(this.tierSpec);

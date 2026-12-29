@@ -1,5 +1,5 @@
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
-import { ART_DIRECTION_BOUNDS } from '../../../../library/sdk/spec/artDirection';
+import { STOCK_ART_TARGETS } from '../../../../library/sdk/spec/artDirection';
 import type { SurfaceTilePx } from '../../../../library/sdk/spec/surface';
 import type { RecordEntry } from '../../project/stdlib/records';
 import { weightedSrgbLuminance } from '../color';
@@ -50,8 +50,8 @@ const leafReflectance = (rgb: LinearTriple): LinearTriple => {
   const y = weightedSrgbLuminance(rgb[0], rgb[1], rgb[2]);
   if (!y) return clampDryReflectance(rgb);
   const gain = Math.min(
-    ART_DIRECTION_BOUNDS.nonmetalAlbedoMax / Math.max(...rgb),
-    Math.max(1, ART_DIRECTION_BOUNDS.nonmetalAlbedoMin / y),
+    STOCK_ART_TARGETS.nonmetalAlbedoMax / Math.max(...rgb),
+    Math.max(1, STOCK_ART_TARGETS.nonmetalAlbedoMin / y),
   );
   return gain === 1 ? rgb : [rgb[0] * gain, rgb[1] * gain, rgb[2] * gain];
 };

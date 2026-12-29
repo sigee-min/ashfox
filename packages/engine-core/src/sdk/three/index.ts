@@ -21,6 +21,7 @@ export const SIMULATION_MODULES = Object.freeze([
   'spec/timeStages.ts',
   'spec/wire.ts',
   'spec/artDirection.ts',
+  'spec/quality.ts',
   'spec/lightFixtures.ts',
   'spec/surface.ts',
   'spec/water.ts',

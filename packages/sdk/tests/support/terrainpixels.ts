@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_FACE_EDGE as edge } from '../../../library/sdk/spec/lightBake';
-import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
+import { STOCK_QUALITY } from '../../../library/sdk/spec/look';
 import {
   injectAshfoxTerrainArrayShader,
   packTerrainSurfaceLayerUniforms,
@@ -167,7 +167,7 @@ export function verifyTerrainPixels() {
         pomDepthM: classes.map(() => 0.01),
       },
       undefined,
-      LOOK_QUALITY_TIERS.high,
+      STOCK_QUALITY.high,
     );
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',

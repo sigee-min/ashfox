@@ -13,7 +13,7 @@ export {
 } from './ambient.ts';
 export { WORLD_ATMO_TUNING, type AtmoTuningSpec } from './atmo.ts';
 export {
-  LOOK_QUALITY_TIERS,
+  STOCK_QUALITY,
   type LookAnchorStage,
   type LookPresetId,
   type LookQualitySpec,

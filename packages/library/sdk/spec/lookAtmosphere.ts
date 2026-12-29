@@ -1,10 +1,7 @@
-import { ART_DIRECTION_BOUNDS } from './artDirection.ts';
+import { STOCK_ART_TARGETS } from './artDirection.ts';
 import type { ResolvedLook } from './look.ts';
 import { WORLD_TIME_STAGES, type WorldTimeStage as TimeStage } from './timeStages.ts';
 import type { WorldAtmosphereWire } from './lookWire.ts';
-
-/** Canonical clear near-air start distance (m), matching `aerial.core.glsl`. */
-export const AERIAL_CLEAR_AIR_M = ART_DIRECTION_BOUNDS.clearAirMinM;
 
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
@@ -31,7 +28,7 @@ export const heightFogOpticalDepth = (
   return rho * d * (below + (1 - below) * Math.exp(-k * h0) * hTerm);
 };
 
-/** Numerical reference for `ashfoxEvalAerialFog` with exact clear near air up to `AERIAL_CLEAR_AIR_M`. */
+/** Numerical reference for `ashfoxEvalAerialFog` with exact clear near air up to `clearAirM`. */
 export const evalAerialFog = (
   dist: number,
   camY: number,
@@ -44,17 +41,18 @@ export const evalAerialFog = (
   skyScatter: readonly [number, number, number],
   skyAccess: number,
   cameraSubterranean: number,
+  clearAirM: number = STOCK_ART_TARGETS.clearAirMinM,
 ): {
   readonly opticalDepth: number;
   readonly transmittance: number;
   readonly alpha: number;
   readonly inScatter: readonly [number, number, number];
 } => {
-  if (dist <= AERIAL_CLEAR_AIR_M) {
+  if (dist <= clearAirM) {
     return { opticalDepth: 0, transmittance: 1, alpha: 0, inScatter: [0, 0, 0] };
   }
-  const y0 = camY + (worldY - camY) * (AERIAL_CLEAR_AIR_M / dist);
-  const segDist = dist - AERIAL_CLEAR_AIR_M;
+  const y0 = camY + (worldY - camY) * (clearAirM / dist);
+  const segDist = dist - clearAirM;
   const od =
     heightFogOpticalDepth(segDist, y0, worldY, refY, density, heightFalloff) +
     heightFogOpticalDepth(

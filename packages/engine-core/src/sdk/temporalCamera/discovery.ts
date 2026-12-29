@@ -284,7 +284,7 @@ export const renderThreeProducerRegistry = (
         `    ${registerPass}(ctx.root, pass);`,
         `    return pass;`,
         `  };`,
-        `  let activeSunVisibility = makeSunVisibility(ctx.tier);`,
+        `  let activeSunVisibility = makeSunVisibility(ctx.sunTier ?? ctx.tier);`,
       );
       disposeLines.push(`      activeSunVisibility.dispose();`);
       fields.push(

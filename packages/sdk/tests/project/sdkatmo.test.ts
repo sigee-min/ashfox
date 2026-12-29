@@ -54,7 +54,7 @@ const run = async (): Promise<void> => {
             const atmo = createAshfoxWorldAtmosphere(scene, renderer);
             atmo.attach(root, new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000));
             eq(atmo.setEnabled(true), true, 'nightFill enable');
-            const count = shadowed ? LOOK_QUALITY_TIERS.balanced.csmCascades : 1;
+            const count = shadowed ? STOCK_QUALITY.balanced.csmCascades : 1;
             const day = readFill(scene, count, atmo);
             const noon = p.atmosphere.photometry[1], scale = 2 ** -noon.ev100 / 1.2;
             eq(renderer.toneMappingExposure, scale, 'noon camera gain');

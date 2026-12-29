@@ -1,7 +1,7 @@
 import { createAerialUniforms } from './worldAtmo';
 import * as THREE from 'three';
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
-import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
+import { STOCK_QUALITY, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import {
   WATER_BODY_KINDS,
   WORLD_WATER_DEFAULT_SETTINGS,
@@ -259,7 +259,7 @@ export function createAshfoxWaterMaterial(
   const hasSkyAccess = opts?.hasSkyAccess ?? hasSkyEdge;
   const hasSkyExposure = opts?.hasSkyExposure ?? (meshes.size > 0 && hasSkyEdge);
   const d = WORLD_WATER_DEFAULT_SETTINGS;
-  const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[opts?.quality ?? 'balanced'];
+  const qualitySpec: LookQualitySpec = STOCK_QUALITY[opts?.quality ?? 'balanced'];
   const causticOctaves = qualitySpec.waterCausticOctaves;
   const fb3d = createEmptyRay3DTex();
   const mat = new THREE.ShaderMaterial({

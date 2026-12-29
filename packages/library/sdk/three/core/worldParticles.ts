@@ -15,7 +15,7 @@ import {
   type WorldAmbientPreset,
   type WorldAmbientPresetMap,
 } from '../../spec/ambient';
-import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
+import { STOCK_QUALITY, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import type { WorldAmbientEmitter } from '../../spec/ambient';
 import { WORLD_TIME_STAGES } from '../../spec/timeStages';
 import { threeAdapter } from './adapter';
@@ -57,7 +57,7 @@ export function createWorldParticleBudget(
   };
   const applyTier = (nextTier: LookQualityTier): void => {
     tier = nextTier;
-    const spec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
+    const spec: LookQualitySpec = STOCK_QUALITY[tier];
     totalMax = spec.ambientParticlesMax;
     weatherMax = Math.min(spec.weatherParticlesMax, totalMax);
     if (weatherUsed > weatherMax) weatherUsed = weatherMax;
@@ -640,7 +640,7 @@ export function createWorldParticlesController(
   const sharedBudget =
     options.particleBudget ?? createWorldParticleBudget(options.quality ?? 'balanced');
   let tier: LookQualityTier = sharedBudget.tier;
-  let tierSpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
+  let tierSpec: LookQualitySpec = STOCK_QUALITY[tier];
   const fadeRatio = Math.min(
     0.95,
     tuning.distanceFadeStartM / Math.max(1, tuning.distanceFadeEndM),
@@ -803,7 +803,7 @@ export function createWorldParticlesController(
   const syncTier = (nextTier: LookQualityTier): void => {
     if (nextTier === tier) return;
     tier = nextTier;
-    tierSpec = LOOK_QUALITY_TIERS[tier];
+    tierSpec = STOCK_QUALITY[tier];
     for (let b = 0; b < buckets.length; b += 1) {
       const bucket = buckets[b]!;
       const needed = Math.max(1, Math.min(tierSpec.ambientParticlesMax, bucket.maxPossible));

@@ -12,7 +12,7 @@ import {
   discoverLookPhase2Inventory,
   renderThreeProducerRegistry,
 } from '../../../engine-core/src/sdk/temporalCamera/discovery';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../library/sdk/spec/look';
+import { STOCK_QUALITY, type LookQualityTier } from '../../../library/sdk/spec/look';
 import type { ThreeGltf } from '../../../library/sdk/three/core/adapter';
 import { createTemplateCache } from '../../../library/sdk/three/core/assets';
 import * as post from '../../../library/sdk/spec/post';
@@ -86,19 +86,18 @@ for (const pomDepthM of [0.05, 0.0501]) {
   );
   assert.deepEqual(errors, pomDepthM > 0.05 ? ['textures.tile.pbr.pomDepthM'] : []);
 }
-assert.equal(floraCoverage(LOOK_QUALITY_TIERS.mobile, 4), false);
-assert.equal(floraCoverage(LOOK_QUALITY_TIERS.high, 2), true);
+assert.equal(floraCoverage(STOCK_QUALITY.mobile, 4), false);
+assert.equal(floraCoverage(STOCK_QUALITY.high, 2), true);
 {
   const tiers = ['mobile', 'balanced', 'high', 'ultra'] as const;
-  assert.equal(LOOK_QUALITY_TIERS.mobile.pomSteps, 0);
-  assert.equal(LOOK_QUALITY_TIERS.mobile.pomShadowSteps, 0);
-  assert.ok(LOOK_QUALITY_TIERS.balanced.pomSteps > 4);
-  assert.ok(LOOK_QUALITY_TIERS.balanced.pomShadowSteps > 0);
+  assert.equal(STOCK_QUALITY.mobile.pomSteps, 0);
+  assert.equal(STOCK_QUALITY.mobile.pomShadowSteps, 0);
+  assert.ok(STOCK_QUALITY.balanced.pomSteps > 4);
+  assert.ok(STOCK_QUALITY.balanced.pomShadowSteps > 0);
   for (let i = 1; i < tiers.length; i += 1) {
-    assert.ok(LOOK_QUALITY_TIERS[tiers[i]!].pomSteps > LOOK_QUALITY_TIERS[tiers[i - 1]!].pomSteps);
+    assert.ok(STOCK_QUALITY[tiers[i]!].pomSteps > STOCK_QUALITY[tiers[i - 1]!].pomSteps);
     assert.ok(
-      LOOK_QUALITY_TIERS[tiers[i]!].pomShadowSteps >
-        LOOK_QUALITY_TIERS[tiers[i - 1]!].pomShadowSteps,
+      STOCK_QUALITY[tiers[i]!].pomShadowSteps > STOCK_QUALITY[tiers[i - 1]!].pomShadowSteps,
     );
   }
 }
@@ -136,7 +135,7 @@ const producerSubsets: [string, string][] = [];
   assert.throws(() => post.planPostTargets(1920 * 1080, 1, 'balanced'), /tier budget/);
   assert.deepEqual(
     ['mobile', 'balanced', 'high', 'ultra'].map(
-      (t) => post.TEMPORAL_CAMERA_TIERS[t as LookQualityTier].jitterFrames,
+      (t) => STOCK_QUALITY[t as LookQualityTier].sampling.jitterFrames,
     ),
     [0, 8, 16, 32],
   );
@@ -690,7 +689,7 @@ registerTest(
       readonly glErr: number;
     }>(`
       import * as THREE from 'three';
-      import { LOOK_QUALITY_TIERS, type LookQualityTier } from './packages/library/sdk/spec/look';
+      import { STOCK_QUALITY, type LookQualityTier } from './packages/library/sdk/spec/look';
       import { POM_BOUNDS_ATTRIBUTE } from './packages/library/sdk/spec/surface';
       import { bindWorldRootPom, bindChunkFloraMeshes, floraCoverage } from './packages/library/sdk/three/adapters/v185';
       export async function run() {
@@ -701,7 +700,7 @@ registerTest(
         cam.position.set(0, 0, 4);
         let threwBadDepth = false;
         try {
-          for (const tier of Object.keys(LOOK_QUALITY_TIERS) as LookQualityTier[]) {
+          for (const tier of Object.keys(STOCK_QUALITY) as LookQualityTier[]) {
             const map = new THREE.DataTexture(new Uint8Array(64).fill(180), 4, 4);
             map.needsUpdate = true;
             const mat = new THREE.MeshPhysicalMaterial({ map, roughnessMap: map });
@@ -741,7 +740,7 @@ registerTest(
             bindWorldRootPom(new THREE.Mesh(new THREE.BoxGeometry(), mat), new THREE.Group(), { quality: 'high' });
           } catch (err) { threwBadDepth = /Invalid terrain layer relief depths/.test(String(err)); }
 
-          const env = { windSpeed: 1, sunColor: { value: new THREE.Color(1, 0.6, 0.25) }, alphaToCoverage: floraCoverage(LOOK_QUALITY_TIERS.high, 2) };
+          const env = { windSpeed: 1, sunColor: { value: new THREE.Color(1, 0.6, 0.25) }, alphaToCoverage: floraCoverage(STOCK_QUALITY.high, 2) };
           const mat = new THREE.MeshStandardMaterial({ alphaTest: 0.5, userData: { ashfoxRole: 'leaf_block' } });
           mat.userData.ashfoxFlora = { windSway: true, swayAmplitude: 0.1 };
           mat.userData.ashfoxSss = { grid: [2, 1], transmission: [0.125, 0.75] };

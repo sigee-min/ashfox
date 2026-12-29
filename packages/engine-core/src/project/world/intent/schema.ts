@@ -5,7 +5,7 @@
  */
 import { WATER_BODY_KINDS } from '../../../../../library/sdk/spec/water';
 import { CAMERA_FOCUS_MODES } from '../../../../../library/sdk/spec/camera';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../../library/sdk/spec/look';
+import { STOCK_QUALITY, type LookQualityTier } from '../../../../../library/sdk/spec/look';
 import { WORLD_TIME_STAGES } from '../../../../../library/sdk/spec/timeStages';
 import { deepFreeze } from '../../../immutable';
 import { WORLD_BACKGROUNDS, type RawDeclaredPreview } from '../../directory/previewDecl';
@@ -73,6 +73,7 @@ const WORLD_FIELD_TABLE = deepFreeze({
       { valueKind: 'length', units: METRE, min: 0, minExclusive: true, max: 64, required: true },
       'Side length of one voxel block in metres; must evenly divide a 64m tile.',
     ),
+    quality: packBind('quality', 'Named rendering profile and optional art policy.'),
     look: packBind('look', 'Optional pack export for sky, sun, fog, clouds, and weather.'),
     audio: packBind('audio', 'Optional pack export for ambient sound.'),
     eye_above: field(
@@ -365,7 +366,7 @@ const WORLD_FIELD_TABLE = deepFreeze({
       { valueKind: 'ref' },
       'A look preset such as golden_hour; replaces that of the world.',
     ),
-    quality: enumField(Object.keys(LOOK_QUALITY_TIERS) as LookQualityTier[], 'Quality tier.'),
+    quality: enumField(Object.keys(STOCK_QUALITY) as LookQualityTier[], 'Quality tier.'),
     background: enumField(WORLD_BACKGROUNDS, 'transparent leaves out the sky and keeps its light.'),
   },
 } as const satisfies WorldSchema);
