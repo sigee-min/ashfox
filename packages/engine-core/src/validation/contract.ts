@@ -36,8 +36,6 @@ export type InvariantCode =
   | 'animation.target_missing'
   | 'animation.key_order'
   | 'animation.key_out_of_range'
-  | 'animation.invalid_value'
-  | 'animation.invalid_effect'
   | 'animation.channel_duplicate'
   | 'animation.name_duplicate'
   | 'format.invalid_namespace'

@@ -1,7 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import { eulerXYZFromLinear, linearFromQuatScale } from '../math/affine';
 import { lerp3 } from '../math/vec3';
-import type { AnimationVec3, TransformChannel } from '../model';
+import type { TransformChannel, Vec3 } from '../model';
 import type { BakedChannel, CurveSpec, Quat } from './contract';
 import {
   IDENTITY_QUAT,
@@ -13,38 +13,26 @@ import {
   type QuatSampler,
 } from './quat';
 
-export type NumericAnimationVec3 = readonly [number, number, number];
-
 interface NumericTransformCompositionOptions {
-  restValue: NumericAnimationVec3;
+  restValue: Vec3;
   translationScale?: number;
 }
 
-type NumericVec3Sampler = (timeSeconds: number) => NumericAnimationVec3 | null;
+type NumericVec3Sampler = (timeSeconds: number) => Vec3 | null;
 type ComposedQuatSampler = (timeSeconds: number) => Quat | null;
 
-const numericVector = (value: AnimationVec3): NumericAnimationVec3 | null => {
+const finiteVec3 = (value: Vec3): Vec3 | null => {
   const [x, y, z] = value;
-  return typeof x === 'number' &&
-    typeof y === 'number' &&
-    typeof z === 'number' &&
-    Number.isFinite(x) &&
-    Number.isFinite(y) &&
-    Number.isFinite(z)
-    ? [x, y, z]
-    : null;
+  return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) ? [x, y, z] : null;
 };
 
 interface NumericKey {
   timeSeconds: number;
-  value: NumericAnimationVec3;
+  value: Vec3;
   interpolation: TransformChannel['keys'][number]['interpolation'];
 }
 
-const sampleVec3Keys = (
-  keys: readonly NumericKey[],
-  timeSeconds: number,
-): NumericAnimationVec3 | null => {
+const sampleVec3Keys = (keys: readonly NumericKey[], timeSeconds: number): Vec3 | null => {
   if (keys.length === 0) return null;
   if (keys.length === 1 || timeSeconds <= keys[0]!.timeSeconds) return keys[0]!.value;
   const last = keys.length - 1;
@@ -125,7 +113,7 @@ const prepareTransformVec3Keys = (keys: TransformChannel['keys']): NumericVec3Sa
   if (keys.length === 0) return null;
   const out: NumericKey[] = [];
   for (const key of keys) {
-    const value = numericVector(key.value);
+    const value = finiteVec3(key.value);
     if (!value) return null;
     out.push({
       timeSeconds: key.timeSeconds,
@@ -141,7 +129,7 @@ const prepareBakedVec3Keys = (keys: BakedChannel['keys']): NumericVec3Sampler | 
   if (keys.length === 0) return null;
   const out: NumericKey[] = keys
     .map((k) => {
-      const v = k.value as NumericAnimationVec3;
+      const v = k.value as Vec3;
       return {
         timeSeconds: k.time,
         value: Object.freeze([v[0], v[1], v[2]] as const),
@@ -158,7 +146,7 @@ const prepareTransformQuatKeys = (keys: TransformChannel['keys']): QuatSampler |
   for (const key of keys) {
     let q = key.quaternion ? normalizeQuat(key.quaternion) : null;
     if (!q) {
-      const euler = numericVector(key.value);
+      const euler = finiteVec3(key.value);
       if (!euler) return null;
       q = quatFromEulerXyzDeg(euler);
     }
@@ -179,7 +167,7 @@ const prepareBakedQuatKeys = (keys: BakedChannel['keys']): QuatSampler | null =>
   return (time, antiphase) => Object.freeze(sample(time, antiphase));
 };
 
-export const quaternionToEulerXyzDegrees = (quaternion: Quat): NumericAnimationVec3 =>
+export const quaternionToEulerXyzDegrees = (quaternion: Quat): Vec3 =>
   eulerXYZFromLinear(linearFromQuatScale(quaternion, [1, 1, 1]));
 
 /**
@@ -188,7 +176,7 @@ export const quaternionToEulerXyzDegrees = (quaternion: Quat): NumericAnimationV
  */
 export const prepareComposedQuaternionChannel = (
   channel: TransformChannel,
-  restEulerDeg: NumericAnimationVec3 = [0, 0, 0],
+  restEulerDeg: Vec3 = [0, 0, 0],
 ): ComposedQuatSampler | null => {
   if (channel.property !== 'rotation' || restEulerDeg.some((c) => !Number.isFinite(c))) return null;
   const sample = cachedSampler(channel.keys, rotationCurves, prepareTransformQuatKeys);
@@ -203,11 +191,7 @@ export const prepareComposedNumericTransformChannel = (
   options: NumericTransformCompositionOptions,
 ): NumericVec3Sampler | null => {
   if (options.restValue.some((c) => !Number.isFinite(c))) return null;
-  const rest: NumericAnimationVec3 = [
-    options.restValue[0],
-    options.restValue[1],
-    options.restValue[2],
-  ];
+  const rest: Vec3 = [options.restValue[0], options.restValue[1], options.restValue[2]];
   if (channel.property === 'rotation') {
     const sampleQuat = prepareComposedQuaternionChannel(channel, rest);
     return sampleQuat
@@ -236,11 +220,7 @@ export const prepareComposedNumericTransformChannel = (
 /** Evaluation-local baked curve snapshots, including mutable input channels. */
 export interface PreparedBakedChannels {
   readonly sampleQuat: (channel: BakedChannel | undefined, time: number, fallback?: Quat) => Quat;
-  readonly sampleVec3: (
-    channel: BakedChannel | undefined,
-    time: number,
-    fallback: NumericAnimationVec3,
-  ) => NumericAnimationVec3;
+  readonly sampleVec3: (channel: BakedChannel | undefined, time: number, fallback: Vec3) => Vec3;
 }
 
 export const prepareBakedChannels = (channels: readonly BakedChannel[]): PreparedBakedChannels => {

@@ -1,45 +1,25 @@
-import type { AnimationScalar, AnimationVec3, TransformChannel } from '../../model';
-import type { MinecraftAnimationScalar, MinecraftAnimationVector } from './types';
+import type { TransformChannel, Vec3 } from '../../model';
+import type { MinecraftAnimationVector } from './types';
 
-export const serializeAnimationScalar = (
-  value: AnimationScalar,
-  negate: boolean,
-): MinecraftAnimationScalar => {
-  if (typeof value === 'number') {
-    const result = negate ? -value : value;
-    return Math.abs(result) <= 0.000001 ? 0 : result;
-  }
-  const source = value.source.trim();
-  return negate ? `-(${source})` : source;
+const serializeScalar = (value: number, negate: boolean): number => {
+  const result = negate ? -value : value;
+  return Math.abs(result) <= 0.000001 ? 0 : result;
 };
 
 export const serializeAnimationVector = (
-  value: AnimationVec3,
+  value: Vec3,
   property: TransformChannel['property'],
-): MinecraftAnimationVector => {
-  if (property === 'rotation') {
-    // Numeric rotation keys are converted only by animation/minecraftRotation.
-    // A fully symbolic Molang Euler is serialized axis-wise, exact for the six
-    // signed single-axis expressions; numeric+Molang channels are rejected by
-    // the Minecraft capability gate.
-    return [
-      serializeAnimationScalar(value[0], false),
-      serializeAnimationScalar(value[1], true),
-      serializeAnimationScalar(value[2], true),
-    ];
-  }
-  return [
-    serializeAnimationScalar(value[0], property === 'position'),
-    serializeAnimationScalar(value[1], false),
-    serializeAnimationScalar(value[2], false),
-  ];
-};
+): MinecraftAnimationVector => [
+  serializeScalar(value[0], property === 'position'),
+  serializeScalar(value[1], false),
+  serializeScalar(value[2], false),
+];
 
 /** Serialize a rotation already converted into the target Euler vocabulary. */
-export const serializeTargetRotation = (value: AnimationVec3): MinecraftAnimationVector => [
-  serializeAnimationScalar(value[0], false),
-  serializeAnimationScalar(value[1], false),
-  serializeAnimationScalar(value[2], false),
+export const serializeTargetRotation = (value: Vec3): MinecraftAnimationVector => [
+  serializeScalar(value[0], false),
+  serializeScalar(value[1], false),
+  serializeScalar(value[2], false),
 ];
 
 export const formatAnimationTimestamp = (timeSeconds: number): string => {

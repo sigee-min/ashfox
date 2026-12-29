@@ -25,7 +25,6 @@ export {
   type Vec3,
 } from '../model';
 export { clipPlaybackTime } from '../animation/playback';
-export { analyzeAnimationPreview } from '../animation/capability/preview';
 export { rasterizeCanonicalTexture, rasterizeTexture } from '../textures/textureRecipe/raster';
 export { encodeCanonicalPng } from '../textures/textureRecipe/png';
 export {

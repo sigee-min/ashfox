@@ -1,6 +1,5 @@
 import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
 import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
-import type { AnimationEffect } from '../../model';
 import type { FindingSink, InvariantFinding } from '../../validation/contract';
 import type { ExportAdaptedDocument } from '../adapter';
 import { targetDisplayName } from './profile';
@@ -9,7 +8,6 @@ const MAX_TARGET_ANIMATION_SAMPLES = 1_000_000;
 const MAX_TARGET_ANIMATION_OUTPUT_SCALARS = 8_000_000;
 
 type AnimationClip = ExportAdaptedDocument['animations'][string];
-type TriggerChannel = AnimationClip['triggers'][string];
 type ErrorExtra = Partial<Pick<InvariantFinding, 'entityIds' | 'clipIds' | 'fix'>>;
 
 const addError = (
@@ -89,7 +87,10 @@ const validateAnimationSamplingBudget = (
         add,
         `animations.${clip.id}.durationSeconds`,
         'Animation duration and FPS exceed the bounded target sampling budget.',
-        { clipIds: [clip.id], fix: 'Reduce duration or FPS before exporting this target.' },
+        {
+          clipIds: [clip.id],
+          fix: 'Reduce duration or FPS before exporting this target.',
+        },
       );
       continue;
     }
@@ -147,57 +148,6 @@ const validateClipChannel = (
   targetProperties.set(propKey, channelId);
 };
 
-const validateLocatorKeyframe = (
-  document: ExportAdaptedDocument,
-  targetName: 'Bedrock' | 'GeckoLib 5',
-  clip: AnimationClip,
-  trigger: TriggerChannel,
-  keyIndex: number,
-  keyframe: TriggerChannel['keys'][number],
-  visibleNodeIds: ReadonlySet<string>,
-  add: FindingSink,
-): void => {
-  const values = Array.isArray(keyframe.value) ? keyframe.value : [keyframe.value];
-  for (const [effectIndex, value] of values.entries()) {
-    const effect = value as AnimationEffect;
-    if (effect.locatorId === undefined) continue;
-    const locator = document.scene.nodes[effect.locatorId];
-    if (locator !== undefined && visibleNodeIds.has(locator.id)) continue;
-    const valuePath = Array.isArray(keyframe.value) ? `.value[${effectIndex}]` : '.value';
-    addError(
-      add,
-      `animations.${clip.id}.triggers.${trigger.id}.keys[${keyIndex}]${valuePath}.locatorId`,
-      `${targetName} ${trigger.type} effect locator "${effect.locatorId}" is hidden and would be omitted.`,
-      { entityIds: [effect.locatorId], clipIds: [clip.id] },
-    );
-  }
-};
-
-const validateAnimationLocatorVisibility = (
-  document: ExportAdaptedDocument,
-  targetName: 'Bedrock' | 'GeckoLib 5',
-  visibleNodeIds: ReadonlySet<string>,
-  add: FindingSink,
-): void => {
-  for (const clip of Object.values(document.animations)) {
-    for (const trigger of Object.values(clip.triggers)) {
-      if (trigger.type !== 'sound' && trigger.type !== 'particle') continue;
-      for (const [keyIndex, keyframe] of trigger.keys.entries()) {
-        validateLocatorKeyframe(
-          document,
-          targetName,
-          clip,
-          trigger,
-          keyIndex,
-          keyframe,
-          visibleNodeIds,
-          add,
-        );
-      }
-    }
-  }
-};
-
 export const validateAnimationExportCapabilities = (
   document: ExportAdaptedDocument,
   visibleNodeIds: ReadonlySet<string>,
@@ -220,9 +170,6 @@ export const validateAnimationExportCapabilities = (
           add,
         );
       }
-    }
-    if (targetName !== 'glTF') {
-      validateAnimationLocatorVisibility(document, targetName, visibleNodeIds, add);
     }
   }
   const report = analyzeProjectAnimationCapabilities(document, document.formatProfile.id);

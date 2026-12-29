@@ -150,7 +150,6 @@ const toExportAdaptation = (adaptation: AnimationExportAdaptation): ExportAdapta
   message: adaptation.message,
   clipId: adaptation.clipId,
   ...(adaptation.channelId ? { channelId: adaptation.channelId } : {}),
-  ...(adaptation.triggerId ? { triggerId: adaptation.triggerId } : {}),
   ...(adaptation.keyframeId ? { keyframeId: adaptation.keyframeId } : {}),
 });
 

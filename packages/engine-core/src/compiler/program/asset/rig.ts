@@ -207,7 +207,6 @@ const beginChannel = (
       id,
       targetNodeId,
       property,
-      ...(property === 'rotation' ? { rotationSpace: 'bone' as const } : {}),
       keys,
     }),
   };
@@ -543,7 +542,6 @@ const makeClip = (
   fps: timing.fps,
   loop: timing.loop,
   channels: Object.fromEntries(channels.map((c) => [c.id, c])),
-  triggers: {},
   ...(cues.length > 0 ? { cues } : {}),
   ...(travel && { travel }),
 });

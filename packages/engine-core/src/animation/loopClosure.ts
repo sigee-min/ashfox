@@ -1,18 +1,11 @@
-import type { AnimationClip, AnimationScalar, TransformChannel } from '../model';
+import type { AnimationClip, TransformChannel } from '../model';
 
 const LOOP_CLOSURE_EPSILON = 0.000001;
 
-const scalarExactlyMatches = (opening: AnimationScalar, closing: AnimationScalar): boolean => {
-  if (typeof opening === 'number' && typeof closing === 'number') {
-    return Math.abs(closing - opening) <= LOOP_CLOSURE_EPSILON;
-  }
-  return JSON.stringify(opening) === JSON.stringify(closing);
-};
+const scalarExactlyMatches = (opening: number, closing: number): boolean =>
+  Math.abs(closing - opening) <= LOOP_CLOSURE_EPSILON;
 
-const rotationScalarCloses = (opening: AnimationScalar, closing: AnimationScalar): boolean => {
-  if (typeof opening !== 'number' || typeof closing !== 'number') {
-    return scalarExactlyMatches(opening, closing);
-  }
+const rotationScalarCloses = (opening: number, closing: number): boolean => {
   const turns = (closing - opening) / 360;
   return Math.abs(turns - Math.round(turns)) <= LOOP_CLOSURE_EPSILON;
 };

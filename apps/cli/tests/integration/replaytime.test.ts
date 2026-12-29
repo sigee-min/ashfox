@@ -59,7 +59,6 @@ test('model replay poses and encodes every planned frame', async () => {
           ],
         },
       },
-      triggers: {},
     },
   } as unknown as ProjectDocument['animations'];
   const modelHandle = await loadModelGlbScene(document, { showTextures: false });

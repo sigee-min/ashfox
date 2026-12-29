@@ -2,8 +2,6 @@ import { compareText } from '@ashfox/internal-contracts';
 import {
   nodeOrigin,
   sealCanonicalBoneFrame,
-  type AnimationScalar,
-  type AnimationVec3,
   type AxisCubeNode,
   type BoneNode,
   type CubeFace,
@@ -154,34 +152,16 @@ const reflectNode = (node: SceneNode, fold: Fold): SceneNode => {
 const canReflect = (node: SceneNode): boolean =>
   node.kind === 'bone' || node.kind === 'locator' || isAxisCube(node);
 
-/** Inner source of a balanced `-(...)` wrapper, so negation stays an involution. */
-const negatedInner = (source: string): string | null => {
-  if (!source.startsWith('-(') || !source.endsWith(')')) return null;
-  let open = 0;
-  for (let i = 1; i < source.length; i += 1) {
-    if (source[i] === '(') open += 1;
-    else if (source[i] === ')' && (open -= 1) === 0 && i !== source.length - 1) return null;
-  }
-  return open === 0 ? source.slice(2, -1) : null;
-};
-
-const negScalar = (value: AnimationScalar): AnimationScalar =>
-  typeof value === 'number'
-    ? neg(value)
-    : { kind: 'molang', source: negatedInner(value.source) ?? `-(${value.source})` };
-
-const reflectVec = (value: AnimationVec3, property: TransformChannel['property']): AnimationVec3 =>
+const reflectVec = (value: Vec3, property: TransformChannel['property']): Vec3 =>
   property === 'position'
-    ? [negScalar(value[0]), value[1], value[2]]
+    ? [neg(value[0]), value[1], value[2]]
     : property === 'rotation'
-      ? [value[0], negScalar(value[1]), negScalar(value[2])]
+      ? [value[0], neg(value[1]), neg(value[2])]
       : value;
 
 const reflectKey = (key: TransformKeyframe, property: TransformChannel['property']) => ({
   ...key,
   value: reflectVec(key.value, property),
-  ...(key.preValue ? { preValue: reflectVec(key.preValue, property) } : {}),
-  ...(key.postValue ? { postValue: reflectVec(key.postValue, property) } : {}),
   ...(key.quaternion && property === 'rotation'
     ? {
         quaternion: [
@@ -220,22 +200,13 @@ const indexHierarchy = (nodes: Readonly<Record<string, SceneNode>>): SceneHierar
   return { order, depths };
 };
 
-/** Nodes with a descendant, or a descendant's channel, that the reflection cannot express. */
-const blockedAncestors = (
-  order: readonly SceneNode[],
-  animations: ProjectDocument['animations'],
-): ReadonlySet<string> => {
-  const entityTargets = new Set<string>();
-  for (const clip of Object.values(animations)) {
-    for (const channel of Object.values(clip.channels)) {
-      if (channel.rotationSpace === 'entity') entityTargets.add(channel.targetNodeId);
-    }
-  }
+/** Nodes with a descendant that the reflection cannot express. */
+const blockedAncestors = (order: readonly SceneNode[]): ReadonlySet<string> => {
   const blocked = new Set<string>();
   for (let i = order.length - 1; i >= 0; i -= 1) {
     const node = order[i]!;
     if (node.parentId === null) continue;
-    if (blocked.has(node.id) || entityTargets.has(node.id) || !canReflect(node)) {
+    if (blocked.has(node.id) || !canReflect(node)) {
       blocked.add(node.parentId);
     }
   }
@@ -328,7 +299,7 @@ export const bakeMirroredBoneFrames = (
   );
   if (mirrored.length === 0) return { document, bakedBoneIds: [] };
   const { order, depths } = indexHierarchy(document.scene.nodes);
-  const blocked = blockedAncestors(order, document.animations);
+  const blocked = blockedAncestors(order);
   const bakedBoneIds = mirrored
     .map((node) => node.id)
     .filter((id) => !blocked.has(id))

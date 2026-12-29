@@ -1,4 +1,3 @@
-import { blockingCanonicalAnimationPreviewIssues } from '../animation/capability/project';
 import { isRestPurpose } from '../../../library/sdk/language/motion';
 import { idleClipNumericallyCloses } from '../animation/idle/contract';
 import { loopClipTransformChannelsClose } from '../animation/loopClosure';
@@ -13,7 +12,6 @@ interface AnimationReadiness {
     readonly idleClips: number;
     readonly idleChannels: number;
     readonly animationClips: number;
-    readonly previewableAnimationClips: number;
   };
 }
 
@@ -85,27 +83,6 @@ const loopFindings = (document: ProjectDocument): readonly ProductionReadinessFi
     ];
   });
 
-const canonicalPreviewFindings = (
-  document: ProjectDocument,
-): readonly ProductionReadinessFinding[] =>
-  Object.values(document.animations).flatMap((clip) => {
-    const previewIssues = blockingCanonicalAnimationPreviewIssues(clip);
-    if (previewIssues.length === 0) return [];
-    const issueCodes = [...new Set(previewIssues.map((issue) => issue.code))];
-    return [
-      {
-        code: 'production.animation_preview_unfaithful',
-        severity: 'error',
-        message:
-          `Animation "${clip.name}" uses semantics the live numeric ` +
-          `renderer cannot faithfully preview: ${issueCodes.join(', ')}.`,
-        path: `animations.${clip.id}`,
-        clipIds: [clip.id],
-        fix: RECOMPILE_FIX,
-      },
-    ];
-  });
-
 export const evaluateAnimationReadiness = (
   document: ProjectDocument,
   /** Nodes that are, or parent, visible geometry with enabled faces. */
@@ -119,9 +96,6 @@ export const evaluateAnimationReadiness = (
     Object.values(clip.channels).filter((channel) => geometryCarrierIds.has(channel.targetNodeId)),
   );
   const clips = Object.values(document.animations);
-  const previewableClips = clips.filter(
-    (clip) => blockingCanonicalAnimationPreviewIssues(clip).length === 0,
-  );
   const findings: ProductionReadinessFinding[] = [];
   if (requireIdle && idleClips.length === 0) {
     findings.push(missingIdleFinding());
@@ -129,14 +103,13 @@ export const evaluateAnimationReadiness = (
   idleClips.forEach((clip, index) => {
     findings.push(...idleClipFindings(clip, visibleIdleChannels[index] ?? []));
   });
-  findings.push(...loopFindings(document), ...canonicalPreviewFindings(document));
+  findings.push(...loopFindings(document));
   return {
     findings,
     counts: {
       idleClips: idleClips.length,
       idleChannels: visibleIdleChannels.reduce((count, channels) => count + channels.length, 0),
       animationClips: clips.length,
-      previewableAnimationClips: previewableClips.length,
     },
   };
 };

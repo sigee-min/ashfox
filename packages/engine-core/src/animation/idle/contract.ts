@@ -1,10 +1,8 @@
-import type { AnimationClip, TransformChannel } from '../../model';
+import type { AnimationClip, TransformChannel, Vec3 } from '../../model';
 import { transformChannelClosesLoop } from '../loopClosure';
 
-const isFiniteNumericVec3 = (value: unknown): value is readonly [number, number, number] =>
-  Array.isArray(value) &&
-  value.length === 3 &&
-  value.every((component) => typeof component === 'number' && Number.isFinite(component));
+const isFiniteVec3 = (value: Vec3 | undefined): boolean =>
+  value !== undefined && value.every(Number.isFinite);
 
 const transformChannelNumericallyCloses = (
   channel: TransformChannel,
@@ -12,8 +10,8 @@ const transformChannelNumericallyCloses = (
 ): boolean => {
   const keys = [...channel.keys].sort((left, right) => left.timeSeconds - right.timeSeconds);
   return (
-    isFiniteNumericVec3(keys[0]?.value) &&
-    isFiniteNumericVec3(keys.at(-1)?.value) &&
+    isFiniteVec3(keys[0]?.value) &&
+    isFiniteVec3(keys.at(-1)?.value) &&
     transformChannelClosesLoop(channel, durationSeconds)
   );
 };

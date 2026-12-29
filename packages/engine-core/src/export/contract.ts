@@ -45,7 +45,6 @@ export interface ExportAdaptation {
   readonly message: string;
   readonly clipId?: string;
   readonly channelId?: string;
-  readonly triggerId?: string;
   readonly keyframeId?: string;
 }
 
