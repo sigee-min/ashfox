@@ -54,7 +54,9 @@ bind bone nock to skeleton.nock;
 bind bone arrow to skeleton.arrow;
 geometry{
 bone root{
-cube grip_wrap{at=(-1.5u,-2u,-2u);size=(3u,4u,2u);surface=skin.grip;}
+cube grip_wrap{at=(0.5u,-2u,-2u);size=(1u,4u,2u);surface=skin.grip;}
+cube grip_rest{at=(-1.5u,-2.5u,-2u);size=(2u,2u,2u);surface=skin.riser;}
+cube grip_upper{at=(-1.5u,1u,-2u);size=(2u,2u,2u);surface=skin.riser;}
 cube riser_upper{at=(-1u,2u,-2u);size=(2u,2u,2u);pivot=(0,2u,-1u);rotate=(-10deg,0,0);surface=skin.riser;}
 cube riser_lower{at=(-1u,-4u,-2u);size=(2u,2u,2u);pivot=(0,-2u,-1u);rotate=(10deg,0,0);surface=skin.riser;}
 bone upper_limb{
