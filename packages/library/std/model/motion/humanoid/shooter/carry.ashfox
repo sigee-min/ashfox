@@ -1,18 +1,8 @@
 ashfox 1
 module carry {
   import "std/model/rig/biped" as biped;
+  import "std/model/motion/humanoid/shooter/stance" as stance;
 
-  pose drawn : biped.BipedRig {
-    spine.rotation = (-1.8deg, -0.9deg, 0);
-    chest.rotation = (-2.1991deg, -1.1007deg, 0.0346deg);
-    head.rotation = (4.0024deg, 1.9951deg, -0.1396deg);
-    right_arm.rotation = (74.6446deg, -6.5431deg, -11.8642deg);
-    right_forearm.rotation = (-30.4723deg, -53.4879deg, -112.162deg);
-    right_hand.rotation = (-37.7436deg, -56.1343deg, 102.9791deg);
-    left_arm.rotation = (70.361deg, 31.3495deg, 44.1867deg);
-    left_forearm.rotation = (10.5492deg, 3.6433deg, 11.5009deg);
-    left_hand.rotation = (-114.4123deg, -24.5133deg, -80.9879deg);
-  }
   pose holstered : biped.BipedRig {
     spine.rotation = (-2.25deg, 5.4deg, 0);
     chest.rotation = (-2.7079deg, 6.6061deg, -0.2604deg);
@@ -55,7 +45,7 @@ module carry {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
-      at 0s pose drawn linear;
+      at 0s pose stance.lowered linear;
       at 0.133333s pose f4 linear;
       at 0.3s pose f9 linear;
       at 0.433333s pose holstered linear;
@@ -113,7 +103,7 @@ module carry {
       at 0.133333s pose f4 linear;
       at 0.266667s pose f8 linear;
       at 0.4s pose f12 linear;
-      at 0.533333s pose drawn linear;
+      at 0.533333s pose stance.lowered linear;
     }
     cue 0.033333s event "equip" at weapon;
     cue 0.066667s sound "leather_snap" at weapon;
@@ -151,12 +141,12 @@ module carry {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, right_hand, left_arm, left_forearm, left_hand];
-      at 0s pose drawn linear;
+      at 0s pose stance.lowered linear;
       at 0.133333s pose f4 linear;
       at 0.266667s pose holstered linear;
       at 0.366667s pose f11 linear;
-      at 0.5s pose drawn linear;
-      at 0.7s pose drawn linear;
+      at 0.5s pose stance.lowered linear;
+      at 0.7s pose stance.lowered linear;
     }
     cue 0s..0.1s event "support" as grip_window;
     cue 0.1s event "release_grip" at weapon;

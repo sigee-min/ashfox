@@ -1,17 +1,8 @@
 ashfox 1
 module livelihood {
   import "std/model/rig/biped" as biped;
+  import "std/model/motion/humanoid/twohand_melee" as twohand_melee;
 
-  pose ready : biped.BipedRig {
-    spine.rotation = (-1.6deg, 4.8deg, 0);
-    chest.rotation = (-2.4deg, 7.2deg, 0);
-    head.rotation = (4deg, -12deg, 0);
-    right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
-    right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
-    left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
-    left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
-    weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
-  }
   pose low : biped.BipedRig {
     spine.rotation = (-2deg, -4deg, 0);
     chest.rotation = (-3deg, -6deg, 0);
@@ -81,14 +72,14 @@ module livelihood {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
-      at 0s pose ready linear;
+      at 0s pose twohand_melee.ready linear;
       at 0.1s pose coil linear;
       at 0.2s pose raise linear;
       at 0.266667s pose crest linear;
       at 0.4s pose split linear;
       at 0.533333s pose split linear;
       at 0.666667s pose pry linear;
-      at 1s pose ready linear;
+      at 1s pose twohand_melee.ready linear;
     }
     cue 0.35s sound "melee_whoosh" at weapon;
     cue 0.4s..0.533333s event "chip" as hit_window;
@@ -153,14 +144,14 @@ module livelihood {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
-      at 0s pose ready linear;
+      at 0s pose twohand_melee.ready linear;
       at 0.2s pose coil linear;
       at 0.3s pose wind linear;
       at 0.4s pose notch linear;
       at 0.533333s pose notch linear;
       at 0.633333s pose twist linear;
       at 0.8s pose pull linear;
-      at 1s pose ready linear;
+      at 1s pose twohand_melee.ready linear;
     }
     cue 0.35s sound "melee_whoosh" at weapon;
     cue 0.4s..0.533333s event "chop" as hit_window;

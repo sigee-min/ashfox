@@ -2,7 +2,7 @@ ashfox 1
 module twohand_melee {
   import "std/model/rig/biped" as biped;
 
-  pose ready : biped.BipedRig {
+  export pose ready : biped.BipedRig {
     spine.rotation = (-1.6deg, 4.8deg, 0);
     chest.rotation = (-2.4deg, 7.2deg, 0);
     head.rotation = (4deg, -12deg, 0);

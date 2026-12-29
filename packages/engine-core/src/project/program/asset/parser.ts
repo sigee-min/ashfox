@@ -295,7 +295,7 @@ export class Parser implements AssetReader {
     if (keyword === 'style') return parseStyle(this, exported);
     if (keyword === 'surface') return parseSurface(this, exported);
     if (keyword === 'component') return parseComponent(this, exported);
-    if (!exported && keyword === 'pose') return readPose(this, 'module');
+    if (keyword === 'pose') return readPose(this, 'module', exported);
     if (keyword === 'tracks') return parseTracks(this, exported);
     if (keyword === 'motion') return parseMotion(this, exported);
     this.fail(

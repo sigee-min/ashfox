@@ -127,8 +127,8 @@ const recordQNameDep = (qname: AssetQualifiedName | null | undefined, refs: File
 
 /** Pose keys, track bindings and grain recipes can reference module declarations. */
 const recordNameDep = (node: Record<string, unknown>, refs: FileRefSet): void => {
-  if (node.kind === 'pose-key' && typeof node.poseId === 'string') {
-    refs.dependencies.add(declarationKey(refs.localKey, 'pose', node.poseId));
+  if (node.kind === 'pose-key') {
+    recordQNameDep(node.pose as AssetQualifiedName, refs);
     return;
   }
   if (node.kind === 'track-binding') {

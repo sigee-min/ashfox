@@ -1,6 +1,7 @@
 ashfox 1
 module polearm_melee {
   import "std/model/rig/biped" as biped;
+  import "std/model/motion/humanoid/twohand_melee" as twohand_melee;
 
   pose brace : biped.BipedRig {
     spine.rotation = (-2.4deg, -5.6deg, 0);
@@ -11,16 +12,6 @@ module polearm_melee {
     left_arm.rotation = (36.92deg, -0.9deg, -2.68deg);
     left_forearm.rotation = (28.14deg, 38.62deg, 76.01deg);
     weapon.rotation = (-47.37deg, 0.97deg, 76.77deg);
-  }
-  pose ready : biped.BipedRig {
-    spine.rotation = (-1.6deg, 4.8deg, 0);
-    chest.rotation = (-2.4deg, 7.2deg, 0);
-    head.rotation = (4deg, -12deg, 0);
-    right_arm.rotation = (16.7deg, 0.45deg, 3.05deg);
-    right_forearm.rotation = (29.54deg, -30.98deg, -76.54deg);
-    left_arm.rotation = (41.3deg, 7.05deg, 18.55deg);
-    left_forearm.rotation = (21deg, 14.04deg, 51.64deg);
-    weapon.rotation = (-34.69deg, 0.72deg, 72.08deg);
   }
 
   export motion spear_thrust : biped.BipedRig {
@@ -193,13 +184,13 @@ module polearm_melee {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
-      at 0s pose ready linear;
+      at 0s pose twohand_melee.ready linear;
       at 0.2s pose load linear;
       at 0.3s pose drop linear;
       at 0.4s pose bite linear;
       at 0.533333s pose bite linear;
       at 0.7s pose wrench linear;
-      at 1.033333s pose ready linear;
+      at 1.033333s pose twohand_melee.ready linear;
     }
     cue 0.35s sound "melee_whoosh" at weapon;
     cue 0.4s..0.533333s event "axe_edge" as hit_window;
@@ -264,14 +255,14 @@ module polearm_melee {
     }
     layer upper : override {
       mask = [spine, chest, head, right_arm, right_forearm, left_arm, left_forearm, weapon];
-      at 0s pose ready linear;
+      at 0s pose twohand_melee.ready linear;
       at 0.233333s pose dip linear;
       at 0.466667s pose raise linear;
       at 0.566667s pose peak linear;
       at 0.7s pose crush linear;
       at 0.866667s pose crush linear;
       at 1.033333s pose bounce linear;
-      at 1.366667s pose ready linear;
+      at 1.366667s pose twohand_melee.ready linear;
     }
     cue 0.65s sound "melee_whoosh" at weapon;
     cue 0.7s..0.866667s event "hammer_face" as hit_window;

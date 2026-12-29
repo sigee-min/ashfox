@@ -78,13 +78,13 @@ export interface AssetPoseDecl {
 
 export interface AssetModulePoseDecl extends AssetPoseDecl {
   readonly rig: AssetQualifiedName;
-  readonly exported: false;
+  readonly exported: boolean;
 }
 
 export interface AssetPoseKeyDecl {
   readonly kind: 'pose-key';
   readonly time: ProgramExpr;
-  readonly poseId: string;
+  readonly pose: AssetQualifiedName;
   readonly curve: AssetCurveDecl;
   readonly span: SourceSpan;
 }

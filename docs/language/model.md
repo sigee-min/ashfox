@@ -578,10 +578,11 @@ corresponding channel. Motions also support `wave`, `pose`, `at ... pose`,
 
 ### Sharing a pose across motions
 
-Declare a private `pose` beside the motions in a module or model. Give it the
-same rig contract as each motion that uses it. A motion or layer can key that
-pose by name, with its own timing and curve. Keep a pose used by just one
-motion inside that motion. Local and shared pose names must be distinct.
+Declare a `pose` beside the motions in a module or model, and add `export` to
+share it across modules. Give it the same rig contract as each motion that uses
+it. A motion or layer can key that pose by local or qualified name, with its own
+timing and curve. Keep a pose used by just one motion inside that motion. Local
+and shared pose names must be distinct.
 
 An omitted channel stays absent. Writing a zero rotation explicitly keys the
 rest rotation. Here the arm rises in one clip and stays raised in the next.
