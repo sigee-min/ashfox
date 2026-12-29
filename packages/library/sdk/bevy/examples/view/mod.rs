@@ -89,25 +89,9 @@ impl ViewPose {
             .looking_to(self.forward.as_vec3(), Vec3::Y);
         lens.fov = self.fov.to_radians() as f32;
         if self.camera_cut {
-            use bevy::camera::CameraProjection;
             camera
                 .entry::<ashfox_bevy::AshfoxLookCamera>()
                 .and_modify(|mut look| look.set_changed());
-            // An absent component leaves the extracted view's previous value
-            // untouched. Seed the cut with zero camera motion instead.
-            let world_from_view = transform.to_matrix();
-            let view_from_world = world_from_view.inverse();
-            let clip_from_view = lens.get_clip_from_view();
-            let view_from_clip = clip_from_view.inverse();
-            let clip_from_world = clip_from_view * view_from_world;
-            camera.insert(bevy::core_pipeline::prepass::PreviousViewData {
-                view_from_world,
-                clip_from_view,
-                view_from_clip,
-                clip_from_world,
-                unjittered_clip_from_world: clip_from_world,
-                world_from_clip: world_from_view * view_from_clip,
-            });
         }
     }
 }

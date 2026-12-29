@@ -332,6 +332,7 @@ class RegionalWorld {
   private post?: AshfoxPostGraph;
   private frameDelta = 0;
   private pendingExposureCut = false;
+  private lastRoom: object | boolean = false;
   private cadence = 0;
   private slowFrames = 0;
   private effectWeight = 1;
@@ -1718,6 +1719,7 @@ class RegionalWorld {
       envStorm: env?.cloudStorm,
       envCloudCover: env?.cloudCoverage,
       ...options,
+      invalidHistory: options?.invalidHistory || this.lastRoom !== this.lighting.rooms.meteredRoom,
     };
     const release =
       this.voxels?.settled() && this.interiors.readyForView && this.stream.stats().readyForView
@@ -1728,7 +1730,9 @@ class RegionalWorld {
     } finally {
       release?.();
     }
-    return !gl.isContextLost();
+    if (gl.isContextLost()) return false;
+    this.lastRoom = this.lighting.rooms.meteredRoom;
+    return true;
   }
 
   private updateStill(camera: THREE.Camera, time: number): void {

@@ -785,6 +785,32 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     assert!(w.get::<Dir>(hsun).unwrap().illuminance == 42.0);
     assert!(w.get::<Dir>(sun).unwrap().illuminance > 1000.0);
     assert!(w.get::<OcclusionCulling>(cam).is_none());
+    use bevy::anti_alias::taa::TemporalAntiAliasing as Taa;
+    w.entity_mut(cam).insert(Taa { reset: false });
+    use ashfox_bevy_look::interiors::ShelteredEye;
+    for (cut, sheltered, reset) in [
+        (false, false, false),
+        (true, false, true),
+        (false, true, true),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let w = a.world_mut();
+        w.get_mut::<Taa>(cam).unwrap().reset = false;
+        if cut {
+            w.entity_mut(cam)
+                .insert(AshfoxLookCamera { key: hk.clone() });
+        }
+        if sheltered {
+            w.entity_mut(cam).insert(ShelteredEye(1.));
+        } else {
+            w.entity_mut(cam).remove::<ShelteredEye>();
+        }
+        a.update();
+        assert_eq!(a.world().get::<Taa>(cam).unwrap().reset, reset);
+    }
+    let w = a.world_mut();
+    w.entity_mut(cam).remove::<Taa>();
     let meshes = w
         .spawn_batch(vec![Mesh3d::default(); 512])
         .collect::<Vec<_>>();

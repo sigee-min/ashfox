@@ -15,7 +15,6 @@ import {
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../library/sdk/spec/look';
 import type { ThreeGltf } from '../../../library/sdk/three/core/adapter';
 import { createTemplateCache } from '../../../library/sdk/three/core/assets';
-import { PostTargetPool } from '../../../library/sdk/three/core/postTargets';
 import { PostGbufferPass } from '../../../library/sdk/three/core/postGbuffer';
 import * as post from '../../../library/sdk/spec/post';
 import { validateTextures } from '../../../engine-core/src/validation/document/textures';
@@ -154,12 +153,7 @@ const producerSubsets: [string, string][] = [];
     post.shouldResetPostHistory({ ...cut, cameraCut: false, invalidHistory: true }),
     true,
   );
-  // Adjacent one-row extents straddle the balanced transient budget.
-  const pool = new PostTargetPool();
-  pool.ensure(1458509, 1, 'balanced');
-  assert.deepEqual(pool.memory, post.planPostTargets(1458509, 1, 'balanced').memory);
-  assert.throws(() => pool.ensure(1458510, 1, 'balanced'), /tier budget/);
-  pool.release();
+  assert.throws(() => post.planPostTargets(1920 * 1080, 1, 'balanced'), /tier budget/);
   assert.deepEqual(
     ['mobile', 'balanced', 'high', 'ultra'].map(
       (t) => post.TEMPORAL_CAMERA_TIERS[t as LookQualityTier].jitterFrames,

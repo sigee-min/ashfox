@@ -63,9 +63,7 @@ export class PostTargetPool {
   resolvedVelocity?: THREE.WebGLRenderTarget;
   screenLightA?: THREE.WebGLRenderTarget;
   screenLightB?: THREE.WebGLRenderTarget;
-  screenLightScratch?: THREE.WebGLRenderTarget;
-  gtaoA?: THREE.WebGLRenderTarget;
-  gtaoB?: THREE.WebGLRenderTarget;
+  gtao?: THREE.WebGLRenderTarget;
   historyA?: THREE.WebGLRenderTarget;
   historyB?: THREE.WebGLRenderTarget;
   taaHistoryA?: THREE.WebGLRenderTarget;
@@ -101,9 +99,7 @@ export class PostTargetPool {
       this.resolvedVelocity =
       this.screenLightA =
       this.screenLightB =
-      this.screenLightScratch =
-      this.gtaoA =
-      this.gtaoB =
+      this.gtao =
       this.historyA =
       this.historyB =
       this.taaHistoryA =
@@ -138,6 +134,14 @@ export class PostTargetPool {
       throw err;
     }
     return true;
+  }
+
+  // GTAO blur and screen lighting both finish with this scratch space before
+  // lighting writes sceneLit or bloom starts downsampling the composed scene.
+  get lightingScratch() {
+    return this.gbuffer!.width === this.width && this.gbuffer!.height === this.height
+      ? this.sceneLit!
+      : this.bloomDown[0]!;
   }
 
   swapObjectIds(): void {

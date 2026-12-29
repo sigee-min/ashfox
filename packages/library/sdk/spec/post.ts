@@ -468,11 +468,11 @@ export interface PostTargetDescriptor {
     | 'currObjectId'
     | 'prevObjectId'
     | 'resolvedVelocity'
-    | 'screenLightScratch'
+    | 'gtao'
     | 'lumaMips'
     | 'bloomDown'
     | 'bloomUp'
-    | `${'taaHistory' | 'history' | 'screenLight' | 'gtao' | 'exposure'}${'A' | 'B'}`;
+    | `${'taaHistory' | 'history' | 'screenLight' | 'exposure'}${'A' | 'B'}`;
   w: number;
   h: number;
   colors: (keyof typeof postColorBytes)[];
@@ -533,8 +533,7 @@ export function planPostTargets(width: number, height: number, tier: LookQuality
   add('resolvedVelocity', false, sw, sh, ['hdr'], false, true);
   for (const slot of ['screenLightA', 'screenLightB', 'historyA', 'historyB'] as const)
     add(slot, true);
-  add('screenLightScratch', false);
-  for (const slot of ['gtaoA', 'gtaoB'] as const) add(slot, false, sw, sh, ['rg']);
+  add('gtao', false, sw, sh, ['rg']);
   for (const dim of LUMA_PYRAMID_SIZES.slice(0, -1)) add('lumaMips', false, dim, dim, ['rg']);
   for (const slot of ['exposureA', 'exposureB'] as const)
     add(slot, true, 1, 1, ['hdr'], false, true);

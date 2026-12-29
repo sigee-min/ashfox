@@ -760,6 +760,7 @@ export const createRoomLight = (
   let rooms: Room[] = [];
   const previous: (RankedLight | undefined)[] = [];
   let cell = 0;
+  let meteredRoom: Room | boolean = false;
   let ev = 0;
   let target = 0;
   const frame = new THREE.Matrix4();
@@ -781,6 +782,9 @@ export const createRoomLight = (
     },
     get cell() {
       return cell;
+    },
+    get meteredRoom(): object | boolean {
+      return meteredRoom;
     },
     resetExposure() {
       ev = target;
@@ -810,7 +814,9 @@ export const createRoomLight = (
         lamps.uAshfoxRoomCell.value = cell;
       }
       const room = rooms.find((r) => insideRoom(r, eye));
-      target = meter(room, lamps, slots, eye, darkFloor?.(eye), schedule);
+      const floor = darkFloor?.(eye);
+      meteredRoom = room ?? floor !== undefined;
+      target = meter(room, lamps, slots, eye, floor, schedule);
       if (dt > 0) ev = THREE.MathUtils.damp(ev, target, target > ev ? 2 : 4, dt);
       else if (dt === 0) ev = target;
       if (Math.abs(ev - target) < 1e-4) ev = target;

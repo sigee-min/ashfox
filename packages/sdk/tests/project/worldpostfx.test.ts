@@ -30,6 +30,7 @@ import { baseAtmosphere } from '../support/worldatmo';
 const BROWSER_SKY = `
 import * as THREE from 'three';
 import { POST_QUALITY_TIERS, TEMPORAL_CAMERA_TIERS, planPostTargets } from './packages/library/sdk/spec/post';
+import { mountWater } from './packages/engine-core/tests/support/watermount';
 import { renderSky, skyModes } from './packages/sdk/tests/support/skypixels';
 import { registerWorldSunVisibilityPass } from './packages/library/sdk/three/core/sunVisibility';
 import { ThreeWaterSnapshotPool } from './packages/library/sdk/three/core/depthSurface';
@@ -301,6 +302,15 @@ export async function run(atmosphere) {
   const oPom = oPut(oPomGeo, oPomMat, 1.5, -0.3, 1); let oPomDraws = 0; oPom.onBeforeRender = () => { oPomDraws += 1; };
   oFrame(); const oNear = oFrame(); oPomDraws = 0; const oNext = oFrame();
   const once = { off: oOff(oWith.px, oRef.px), sky: [oWith.sky, oRef.sky, oNext.sky], repeat: oOff(oNear.px, oNext.px), pomDraws: oPomDraws };
+  const mounted = mountWater(oSc);
+  for (const [y, reset] of [[1, 0], [-0.2, 1], [-0.3, 0], [0.1, 1]]) {
+    oCam.position.set(-1.5, y, 0); oCam.updateMatrixWorld();
+    mounted.prepareCamera(oSc, oCam);
+    const before = graph.getStats().historyResets;
+    graph.render(oSc, oCam);
+    if (y !== 1) eq(graph.getStats().historyResets - before, reset, 'Eye crossed water surface');
+  }
+  mounted.dispose();
   oPool.dispose(); oOrmh.dispose(); oSc.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
   const shaftData = new Uint16Array([0, THREE.DataUtils.toHalfFloat(1), 0, THREE.DataUtils.toHalfFloat(10)]);
   const shaftRt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false });
