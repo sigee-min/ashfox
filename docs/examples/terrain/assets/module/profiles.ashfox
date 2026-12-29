@@ -4,6 +4,7 @@ module profiles {
   import "std/world/surface/terrain" as natural;
 
   export structure vault = "../structures/vault.ashfox" { plinth = 0b; vines = []; }
+  export structure marker = "../structures/marker.ashfox" { plinth = 0b; vines = []; }
   export curve sparse { distance = [0b]; cover = [0.1]; between = step; }
 
   export look day {

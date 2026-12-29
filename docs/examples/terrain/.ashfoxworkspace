@@ -58,6 +58,10 @@
           {
             "name": "vault",
             "path": "vault.ashfox"
+          },
+          {
+            "name": "marker",
+            "path": "marker.ashfox"
           }
         ],
         "modules": [],

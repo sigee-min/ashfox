@@ -1,0 +1,13 @@
+ashfox 1
+structure marker {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/lighting" as lighting;
+  seed = 417;
+  size = (1b, 2b, 1b);
+  palette {
+    stone = solids.block_deepslate_bricks;
+    lamp = lighting.block_lantern(hanging = false);
+  }
+  set { at = (0b, 0b, 0b); block = stone; }
+  set { at = (0b, 1b, 0b); block = lamp; }
+}
