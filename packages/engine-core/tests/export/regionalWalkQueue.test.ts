@@ -55,7 +55,6 @@ const run = async (): Promise<void> => {
   };
   const inline: string[] = [];
   await drain(delivery.writeRegional(world), inline);
-  const half = inline.length >> 1;
 
   const reversed = newestFirst();
   const written: string[] = [];
@@ -85,7 +84,8 @@ const run = async (): Promise<void> => {
     assert.ok(asked < tiles, `${label}: the walk was at its end`);
   };
 
-  const dying = newestFirst(tiles >> 1);
+  const half = tiles >> 1;
+  const dying = newestFirst(half);
   const beforeDeath: string[] = [];
   await assert.rejects(
     drain(delivery.writeRegional({ ...world, poolOf: dying.poolOf }), beforeDeath),
@@ -102,15 +102,13 @@ const run = async (): Promise<void> => {
     signal: cancel.signal,
   });
   await assert.rejects(async () => {
-    let count = 0;
-    for await (const _ of outputs) if ((count += 1) === half) cancel.abort();
+    for await (const _ of outputs) if (cancelled.log.asked >= half) cancel.abort();
   }, /abort/i);
   await quiet(cancelled.log, 'a cancel');
 
   const left = newestFirst();
-  let count = 0;
   for await (const _ of delivery.writeRegional({ ...world, poolOf: left.poolOf })) {
-    if ((count += 1) === half) break;
+    if (left.log.asked >= half) break;
   }
   await quiet(left.log, 'a caller that stops early');
   console.log(
