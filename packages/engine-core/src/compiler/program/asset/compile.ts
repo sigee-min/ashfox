@@ -143,13 +143,14 @@ const recordNameDep = (node: Record<string, unknown>, refs: FileRefSet): void =>
 };
 
 const recordExprDep = (expr: ProgramExpr, refs: FileRefSet): void => {
-  if (expr.kind === 'call' && expr.name === 'ramp') {
-    const profile = expr.args[1];
-    if (profile?.kind === 'name')
-      recordQNameDep(
-        { kind: 'qualified-name', segments: profile.value.split('.'), span: profile.span },
-        refs,
-      );
+  if (expr.kind === 'call') {
+    const symbols =
+      expr.name === 'bind' ? expr.args : expr.name === 'ramp' ? expr.args.slice(1) : [];
+    for (const arg of symbols) {
+      const name = dottedExprName(arg);
+      if (name)
+        recordQNameDep({ kind: 'qualified-name', segments: name.split('.'), span: arg.span }, refs);
+    }
   } else if (expr.kind === 'name' || expr.kind === 'member') {
     const dotted = dottedExprName(expr);
     if (dotted !== null) recordDottedRef(dotted, refs);

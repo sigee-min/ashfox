@@ -334,6 +334,28 @@ recipes declare a background, palette, and charts, with optional `grain`
 [model textures](textures.md) for patterns, face fills/mirroring, 3D contact AO,
 and stamps.
 
+### Colorways of one surface
+
+In the textile example, three swatches share a rig, a component and one chart.
+Build it from the repository root with
+`ashfox build docs/examples/textile/.ashfoxworkspace`.
+
+1. In the surface palette, write `fabric = ramp(yarn, ramps.cool); edge = ramp(hem, ramps.warm);`.
+   The bare names `yarn` and `hem` request colors. You can also use a name as a
+   single color or as a stop in a three-color tuple. Literals, qualified design
+   fields and ramp profiles stay fixed on the surface.
+2. Give each colorway one design, for example
+   `export design Moss { yarn: color = #397463; hem: color = #e7e69a; }`.
+3. In a component use, write `paint = bind(cloth.weave, dyes.Moss);`.
+   Here `paint` is the required surface port. Import the surface and design
+   modules as `cloth` and `dyes`, or use local declarations directly. Choose
+   a different design in another use or model to change only the colors.
+
+Supply exactly one design with a `color` field for each requested name.
+A missing field, wrong type or second binding fails at the use. Equal colors
+on the same surface share a baked texture. For a palette with no color roles,
+assign the surface directly, as in `skin = warm_fur;`.
+
 ## 4. Rigs and skeletons
 
 A rig contract gives joints their names, parent relationships, local frames,
@@ -862,9 +884,9 @@ model courier {
   skeleton = rig.BipedSkeleton;
   motions = [ambient = human.rest_lids, walk = travel.biped_walk, run = travel.biped_run];
   use body : human.HumanBody {
-    skeleton = rig.BipedRig; skin = kit.uniform; complexion = kit.duelist_skin;
+    skeleton = rig.BipedRig; skin = kit.uniform; complexion = bind(kit.complexion, kit.Duelist);
   }
-  use hair : portrait.Haircut { frame = rig.BipedRig; paint = kit.duelist_skin; }
+  use hair : portrait.Haircut { frame = rig.BipedRig; paint = bind(kit.complexion, kit.Duelist); }
   use face : portrait.Face { frame = rig.BipedRig; paint = kit.duelist_face; }
 }
 ```

@@ -12,6 +12,9 @@ import type {
   AssetSkeletonDecl,
   AssetSocketContractDecl,
 } from '../../../../project/program/asset/contract';
+import type { ProgramExpr } from '../../../../project/program/syntax/contract';
+import { sha256Digest } from '../../../../provenance/digest';
+import type { ResolvedDesignExpr } from '../textureBinding';
 import type { SourceSpan } from '../../../../project/source/contract';
 import {
   IDENTITY_FRAME,
@@ -29,9 +32,11 @@ import {
   type TypedComponent,
   type TypedHitZone,
   type TypedMotion,
+  type TypedPort,
   type TypedRigContract,
   type TypedRigIkLimb,
   type TypedSkeleton,
+  type TypedSurface,
 } from '../ir';
 import { dottedExprName, toAssetCanonicalNumber, type AssetValue } from '../value';
 import { buildProfiles } from './motion';
@@ -702,25 +707,66 @@ export const buildSkeleton = (s: LowerScope, entry: AssemblyEntry): TypedSkeleto
 
 type AssemblyInstance = Readonly<{ use: AssetAssemblyUse; component: TypedComponent }>;
 
+const bindSurface = (
+  s: LowerScope,
+  surface: TypedSurface,
+  binding: AssetParamSetDecl,
+  design?: ResolvedDesignExpr,
+): AssetSymbolId | null => {
+  const source = surface.textureSource;
+  const span = design?.span ?? binding.value.span;
+  const colors: string[] = [];
+  const before = s.context.errorCount();
+  const color = (expr: ProgramExpr): ProgramExpr => {
+    if (expr.kind !== 'name') return expr;
+    const field = design?.fields?.get(expr.value);
+    if (field?.kind !== 'color') {
+      s.issue(
+        span,
+        'asset.invalid-color-role',
+        `Surface role "${expr.value}" requires a color field.`,
+      );
+      return expr;
+    }
+    const value = field.value.toLowerCase();
+    colors.push(value);
+    return { kind: 'color', value, span: expr.span };
+  };
+  const resolve = (expr: ProgramExpr): ProgramExpr => {
+    if (expr.kind === 'call' && expr.name === 'ramp' && expr.args.length === 2)
+      return { ...expr, args: [color(expr.args[0]!), expr.args[1]!] };
+    if (expr.kind === 'vector') return { ...expr, values: expr.values.map(color) };
+    return color(expr);
+  };
+  const statements = source?.payload.statements.map((st) => {
+    if (st.kind !== 'palette') return st;
+    s.context.chargeTree(s.path, span, st.properties.length);
+    return { ...st, properties: st.properties.map((p) => ({ ...p, value: resolve(p.value) })) };
+  });
+  if (s.context.errorCount() !== before) return null;
+  if (!design) return surface.symbol;
+  if (!source || !statements || !colors.length)
+    return s.fail(
+      span,
+      'asset.invalid-color-role',
+      'Expected a design supplying surface color roles.',
+    );
+  const key = surface.symbol.key + ':' + sha256Digest(colors.join(''));
+  const bound = (s.tables.surfaces[key] ??= {
+    ...surface,
+    symbol: { ...surface.symbol, key },
+    textureSource: { ...source, payload: { ...source.payload, statements } },
+  });
+  return bound.symbol;
+};
+
 const bindUsePort = (
   s: LowerScope,
-  b: { port: string; target: AssetQualifiedName; span: SourceSpan },
-  comp: TypedComponent,
+  b: AssetParamSetDecl,
+  port: TypedPort,
   skeleton: TypedSkeleton,
   portBindings: Record<string, AssetSymbolId>,
 ): void => {
-  const port = comp.ports.find((p) => p.id === b.port);
-  if (!port)
-    return s.issue(
-      b.span,
-      'asset.unknown-port-binding',
-      `Component binding names an undeclared port "${b.port}".`,
-      undefined,
-      choices(
-        b.port,
-        comp.ports.map((p) => p.id),
-      ),
-    );
   if (port.domain === 'socket')
     return s.issue(
       b.span,
@@ -733,11 +779,24 @@ const bindUsePort = (
       'asset.provided-port-binding',
       'Provided component ports cannot be bound by an assembly use.',
     );
-  const target = s.resolve(b.target, port.domain === 'rig' ? 'rig-contract' : 'surface');
+  const expr = b.value;
+  const args =
+    port.domain === 'surface' && expr.kind === 'call' && expr.name === 'bind' ? expr.args : null;
+  const name = args ? args.length === 2 && dottedExprName(args[0]!) : dottedExprName(expr);
+  if (!name)
+    return s.issue(
+      expr.span,
+      'asset.invalid-port-binding',
+      `Expected a qualified ${port.domain} name${port.domain === 'surface' ? ' or bind(surface, design)' : ''}.`,
+    );
+  const target = s.resolve(
+    { kind: 'qualified-name', segments: name.split('.'), span: expr.span },
+    port.domain === 'rig' ? 'rig-contract' : 'surface',
+  );
   if (!target) return;
   if (port.domain === 'rig') {
     if (target.symbol.key === skeleton.rig.symbol.key && target.symbol.key === port.type.key)
-      portBindings[b.port] = target.symbol;
+      portBindings[b.id] = target.symbol;
     else
       s.issue(
         b.span,
@@ -747,8 +806,10 @@ const bindUsePort = (
     return;
   }
   const surface = s.tables.surfaces[target.symbol.key];
-  if (surface && surface.contract.key === port.type.key) portBindings[b.port] = target.symbol;
-  else
+  if (surface && surface.contract.key === port.type.key) {
+    const symbol = bindSurface(s, surface, b, args?.[1]);
+    if (symbol) portBindings[b.id] = symbol;
+  } else
     s.issue(
       b.span,
       'asset.port-binding-mismatch',
@@ -765,37 +826,25 @@ const buildAssemblyUse = (
 ): TypedAssetUse => {
   if (instances.has(use.id))
     s.dup(use.span, 'asset.duplicate-instance', 'Component instance', use.id);
-  const portNames = new Set(comp.ports.map((p) => p.id));
-  const paramSets: AssetParamSetDecl[] = [];
-  const portList: { port: string; target: AssetQualifiedName; span: SourceSpan }[] = [];
-  for (const entry of use.parameterSets) {
-    if (!portNames.has(entry.id)) {
-      paramSets.push(entry);
-      continue;
-    }
-    const expr = entry.value;
-    const segs =
-      expr.kind === 'name'
-        ? expr.value.split('.')
-        : expr.kind === 'member' && expr.object.kind === 'name'
-          ? (dottedExprName(expr)?.split('.') ?? null)
-          : null;
-    if (!segs)
-      s.issue(
-        expr.span,
-        'asset.invalid-port-binding',
-        `Component port binding "${entry.id}" requires a qualified symbol.`,
-      );
-    else
-      portList.push({
-        port: entry.id,
-        target: { kind: 'qualified-name', segments: segs, span: expr.span },
-        span: entry.span,
-      });
-  }
+  const ports = new Map(comp.ports.map((port) => [port.id, port]));
+  const portBindings = nullRecord<AssetSymbolId>();
+  const seenPorts = new Set<string>();
   const parameters = nullRecord<AssetValue>();
   const seenParams = new Set<string>();
-  for (const set of paramSets) {
+  for (const set of use.parameterSets) {
+    const port = ports.get(set.id);
+    if (port) {
+      s.uniqueDup(
+        seenPorts,
+        set.id,
+        set.span,
+        'asset.duplicate-port-binding',
+        'Component port',
+        'bound',
+      );
+      bindUsePort(s, set, port, skeleton, portBindings);
+      continue;
+    }
     s.uniqueDup(
       seenParams,
       set.id,
@@ -828,19 +877,6 @@ const buildAssemblyUse = (
         'asset.missing-parameter',
         `Component parameter "${id}" must be set exactly once.`,
       );
-  }
-  const portBindings = nullRecord<AssetSymbolId>();
-  const seenPorts = new Set<string>();
-  for (const b of portList) {
-    s.uniqueDup(
-      seenPorts,
-      b.port,
-      b.span,
-      'asset.duplicate-port-binding',
-      'Component port',
-      'bound',
-    );
-    bindUsePort(s, b, comp, skeleton, portBindings);
   }
   for (const port of comp.ports)
     if (port.direction === 'requires' && port.domain !== 'socket' && !seenPorts.has(port.id))

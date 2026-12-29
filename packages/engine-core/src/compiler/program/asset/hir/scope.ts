@@ -435,6 +435,7 @@ interface DesignEvalState {
   readonly states: ReadonlyMap<string, BuildState>;
   readonly cached: Map<AssetDesignField, AssetValue | null>;
   readonly active: Set<AssetDesignField>;
+  readonly sets: Map<DesignOwner, ReadonlyMap<string, AssetValue | null>>;
   readonly issue: AssetIssue;
   nodes: number;
 }
@@ -507,6 +508,7 @@ const resolveDesignRefExpr = (
   state: DesignEvalState,
   ownerState: BuildState,
   expr: ProgramExpr,
+  whole: boolean,
 ): ResolvedDesignExpr | null => {
   const raw = dottedExprName(expr);
   if (raw === null) return null;
@@ -526,6 +528,16 @@ const resolveDesignRefExpr = (
   }
   if (segments.length === fieldIndex && owner.declaration.typedDesign)
     return { kind: 'name', value: raw, span: expr.span, design: owner.declaration.typedDesign };
+  if (whole && segments.length === fieldIndex) {
+    let fields = state.sets.get(owner);
+    if (!fields) {
+      fields = new Map(
+        [...owner.fields].map(([id, field]) => [id, evaluateDesignField(state, owner, field)]),
+      );
+      state.sets.set(owner, fields);
+    }
+    return { kind: 'name', value: raw, span: expr.span, fields };
+  }
   if (segments.length === 1) return null;
   const field = owner.fields.get(segments[fieldIndex]!);
   const suffix = segments.slice(fieldIndex + 1);
@@ -555,7 +567,8 @@ const transformDesignValue = <T>(
   ownerState: BuildState,
   input: T,
   depth = 0,
-  scope?: unknown,
+  parent?: Record<string, unknown>,
+  index?: number,
 ): T => {
   if (++state.nodes > ASSET_BUDGET.treeNodes * 16 || depth > 128)
     designLimit(
@@ -569,8 +582,8 @@ const transformDesignValue = <T>(
     let out: unknown[] | null = null;
     for (let i = 0; i < input.length; i += 1) {
       const item = input[i];
-      if (isFillToneProperty(scope, item)) continue;
-      const next = transformDesignValue(state, ownerState, item, depth + 1);
+      if (isFillToneProperty(parent?.kind, item)) continue;
+      const next = transformDesignValue(state, ownerState, item, depth + 1, parent, i);
       if (next !== item) {
         out ??= input.slice();
         out[i] = next;
@@ -579,7 +592,12 @@ const transformDesignValue = <T>(
     return (out ?? input) as T;
   }
   if (isRefExpr(input)) {
-    const replacement = resolveDesignRefExpr(state, ownerState, input);
+    const replacement = resolveDesignRefExpr(
+      state,
+      ownerState,
+      input,
+      parent?.kind === 'call' && parent.name === 'bind' && index === 1,
+    );
     if (replacement !== null) return replacement as T;
   }
   const rec = input as Record<string, unknown>;
@@ -587,7 +605,7 @@ const transformDesignValue = <T>(
   for (const key of Object.keys(rec)) {
     if (key === 'span') continue;
     const value = rec[key];
-    const next = transformDesignValue(state, ownerState, value, depth + 1, rec.kind);
+    const next = transformDesignValue(state, ownerState, value, depth + 1, rec);
     if (next === value) continue;
     out ??= { ...rec };
     out[key] = next;
@@ -668,7 +686,14 @@ export const resolveClosureDesigns = (
         issue(os.path, item.span, 'asset.duplicate-symbol', `Import conflicts with ${item.alias}.`);
     }
   }
-  const ds: DesignEvalState = { states, cached: new Map(), active: new Set(), issue, nodes: 0 };
+  const ds: DesignEvalState = {
+    states,
+    cached: new Map(),
+    sets: new Map(),
+    active: new Set(),
+    issue,
+    nodes: 0,
+  };
   for (const os of states.values()) {
     for (const owner of os.designs.values()) {
       for (const field of owner.fields.values()) evaluateDesignField(ds, owner, field);

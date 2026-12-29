@@ -57,12 +57,13 @@ module expedition {
       chart chin : portrait.relief { fill = skin; }
     }
   }
-  export surface duelist_skin : body.Complexion {
+  export design Duelist { skin: color = #bc7b58; hair: color = #40252a; shade: color = #241724; }
+  export surface complexion : body.Complexion {
     material = double;
     texture atlas {
       density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#bc7b58, ramps.warm); hair = ramp(#40252a, ramps.warm); shade = ramp(#241724, ramps.warm);
+        skin = ramp(skin, ramps.warm); hair = ramp(hair, ramps.warm); shade = ramp(shade, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
       chart head : finish.skin_finish { fill = skin; }

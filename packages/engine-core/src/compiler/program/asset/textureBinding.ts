@@ -337,7 +337,10 @@ const rampRole = (
   tones: expandRampFive([shadow, base, light]),
 });
 
-export type ResolvedDesignExpr = ProgramExpr & { readonly design?: TypedDesign };
+export type ResolvedDesignExpr = ProgramExpr & {
+  readonly design?: TypedDesign;
+  readonly fields?: ReadonlyMap<string, AssetValue | null>;
+};
 
 const readPaletteRole = (
   entry: ProgramProperty,

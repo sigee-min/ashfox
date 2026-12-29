@@ -1,0 +1,12 @@
+ashfox 1
+model textile {
+  import "std/model/rig/rigid" as rig;
+  import "samples/cloth" as cloth;
+  import "samples/dyes" as dyes;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rig.RigidRoot;
+  use red : cloth.Swatch { x = -12u; frame = rig.RigidRig; paint = bind(cloth.weave, dyes.Madder); }
+  use blue : cloth.Swatch { x = -4u; frame = rig.RigidRig; paint = bind(cloth.weave, dyes.Indigo); }
+  use green : cloth.Swatch { x = 4u; frame = rig.RigidRig; paint = bind(cloth.weave, dyes.Moss); }
+}

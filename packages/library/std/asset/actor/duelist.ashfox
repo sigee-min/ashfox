@@ -60,8 +60,8 @@ model duelist {
     shield_block_hold = shield.shield_block_hold,
     shield_bash = shield.shield_bash
   ];
-  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; complexion = kit.duelist_skin; }
+  use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; complexion = bind(kit.complexion, kit.Duelist); }
   use item : Equipment { frame = rig.BipedRig; skin = Gear; }
-  use hair : portrait.Haircut { frame = rig.BipedRig; paint = kit.duelist_skin; }
+  use hair : portrait.Haircut { frame = rig.BipedRig; paint = bind(kit.complexion, kit.Duelist); }
   use look : portrait.Face { frame = rig.BipedRig; paint = kit.duelist_face; }
 }

@@ -1,0 +1,31 @@
+ashfox 1
+module cloth {
+  import "std/model/rig/rigid" as rig;
+  import "std/model/grain" as grain;
+  import "std/core/palette/ramps" as ramps;
+
+  export surface weave {
+    material = opaque;
+    texture atlas {
+      density = 2; atlas = (64px, 32px); background = edge; background_alpha = 0;
+      palette { ink = ramp(#221934, ramps.cool); fabric = ramp(yarn, ramps.cool); edge = ramp(hem, ramps.warm); }
+      chart panel { layout = box;
+        fill = fabric; grain = grain.cloth; roughness = 0.83; roughness_variation = 0.08;
+        pattern gradient { from = fabric; to = edge; axis = v; soft = 0.25; }
+        pattern stripe { paint = ink; axis = v; period = 8px; width = 1px; }
+        pattern border { paint = edge; width = 2px; edges = bottom; }
+      }
+    }
+  }
+  export component Swatch {
+    param x: unit;
+    requires rig frame: rig.RigidRig;
+    requires surface paint: weave;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube panel { at = (x, 0u, 0u); size = (8u, 12u, 1u); surface = paint.panel; }
+      }
+    }
+  }
+}
