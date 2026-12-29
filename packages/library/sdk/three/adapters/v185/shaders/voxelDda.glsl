@@ -186,6 +186,7 @@ vec3 ashfoxShadeVoxelRayHit(
   vec3 albedo,
   vec3 emissive,
   vec3 hitNormal,
+  vec3 hitPosition,
   float skyVisibility,
   vec3 sunDir,
   vec3 sunColor
@@ -194,6 +195,16 @@ vec3 ashfoxShadeVoxelRayHit(
   vec3 amb = mix(uAshfoxRayGroundBounce, uAshfoxRaySkyBounce, skyW) * skyVisibility;
   float sLen = length(sunDir);
   vec3 direct = sLen > 1e-4 ? sunColor * max(dot(hitNormal, sunDir / sLen), 0.0) : vec3(0.0);
+  // Test the actual path to the sun. Unknown or out-of-reach bricks
+  // are not evidence of an occluder, just as for finite emitters.
+  if (skyVisibility < 1.0 && any(greaterThan(direct, vec3(0.0)))) {
+    vec3 alb, em, n;
+    float dist;
+    if (ashfoxTraceVoxelDda(hitPosition + hitNormal * 0.14, sunDir,
+                            uAshfoxRayMaxReach, 0.05, alb, em, n, dist) == 2) {
+      direct = vec3(0.0);
+    }
+  }
   // Lambertian diffuse BRDF (albedo / PI) keeps hit radiance aligned with Three.js PBR units.
   return albedo * (amb + direct) * 0.31830989 + emissive;
 }
