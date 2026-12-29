@@ -879,14 +879,9 @@ interface AshfoxTemplateCacheOptions {
   readonly maxEntries?: number;
 }
 
-interface ResourceCharge {
-  readonly key: object;
+interface TemplateResource {
   readonly bytes: number;
-}
-
-interface ResourceRef {
-  readonly bytes: number;
-  refs: number;
+  readonly owners: Set<AshfoxTemplate>;
 }
 
 function arrayByteLength(value: unknown): number {
@@ -937,7 +932,7 @@ function collectTextureCharge(tex: THREE.Texture, out: Map<object, number>): voi
   if (bytes > 0) out.set(key, bytes);
 }
 
-function collectTemplateResources(root: THREE.Object3D): ResourceCharge[] {
+function collectTemplateResources(root: THREE.Object3D): Map<object, number> {
   const out = new Map<object, number>();
   const geoms = new Set<THREE.BufferGeometry>();
   root.traverse((obj) => {
@@ -947,51 +942,18 @@ function collectTemplateResources(root: THREE.Object3D): ResourceCharge[] {
     collectGeometryCharges(mesh.geometry, out);
   });
   forEachSceneTexture(root, (tex) => collectTextureCharge(tex, out));
-  return [...out].map(([key, bytes]) => ({ key, bytes }));
+  return out;
 }
 
 function additionalResourceBytes(
-  charges: readonly ResourceCharge[],
-  resourceRefs: ReadonlyMap<object, ResourceRef>,
+  charges: ReadonlyMap<object, number>,
+  resources: ReadonlyMap<object, TemplateResource>,
 ): number {
   let added = 0;
-  for (const charge of charges) {
-    if (!resourceRefs.has(charge.key)) added += charge.bytes;
+  for (const [key, bytes] of charges) {
+    if (!resources.has(key)) added += bytes;
   }
   return added;
-}
-
-function chargeResources(
-  charges: readonly ResourceCharge[],
-  resourceRefs: Map<object, ResourceRef>,
-): number {
-  let added = 0;
-  for (const charge of charges) {
-    const existing = resourceRefs.get(charge.key);
-    if (existing) existing.refs += 1;
-    else {
-      resourceRefs.set(charge.key, { bytes: charge.bytes, refs: 1 });
-      added += charge.bytes;
-    }
-  }
-  return added;
-}
-
-function unchargeResources(
-  charges: readonly ResourceCharge[],
-  resourceRefs: Map<object, ResourceRef>,
-): number {
-  let freed = 0;
-  for (const charge of charges) {
-    const existing = resourceRefs.get(charge.key);
-    if (!existing) continue;
-    existing.refs -= 1;
-    if (existing.refs <= 0) {
-      resourceRefs.delete(charge.key);
-      freed += existing.bytes;
-    }
-  }
-  return freed;
 }
 
 const DISPOSED_ERROR = () => new Error('Ashfox runtime disposed');
@@ -1064,9 +1026,8 @@ interface TemplateCacheState {
   readonly waiters: Map<Promise<AshfoxTemplate>, TemplateWaiterState>;
   readonly pendingOf: Map<AshfoxTemplate, Promise<AshfoxTemplate>>;
   readonly resolved: Map<Promise<AshfoxTemplate>, AshfoxTemplate>;
-  readonly templateCharges: Map<AshfoxTemplate, ResourceCharge[]>;
-  readonly resourceRefs: Map<object, ResourceRef>;
-  readonly resourceOwners: Map<object, Set<AshfoxTemplate>>;
+  readonly templateCharges: Map<AshfoxTemplate, Map<object, number>>;
+  readonly resources: Map<object, TemplateResource>;
   /** FIFO of queued acquisitions: settle callback to cache key. */
   readonly pressureWaiters: Map<(err?: Error) => void, string>;
   heldBytes: number;
@@ -1090,8 +1051,7 @@ function createCacheState(options: AshfoxTemplateCacheOptions): TemplateCacheSta
     pendingOf: new Map(),
     resolved: new Map(),
     templateCharges: new Map(),
-    resourceRefs: new Map(),
-    resourceOwners: new Map(),
+    resources: new Map(),
     pressureWaiters: new Map(),
     heldBytes: 0,
     highWaterBytes: 0,
@@ -1140,14 +1100,16 @@ function reclaimTemplateEntry(s: TemplateCacheState, tpl: AshfoxTemplate): boole
   const charges = s.templateCharges.get(tpl);
   if (charges) {
     s.templateCharges.delete(tpl);
-    for (const c of charges) {
-      const owners = s.resourceOwners.get(c.key);
-      if (owners) {
-        owners.delete(tpl);
-        if (owners.size === 0) s.resourceOwners.delete(c.key);
+    let freed = 0;
+    for (const key of charges.keys()) {
+      const resource = s.resources.get(key)!;
+      resource.owners.delete(tpl);
+      if (resource.owners.size === 0) {
+        s.resources.delete(key);
+        freed += resource.bytes;
       }
     }
-    s.heldBytes = Math.max(0, s.heldBytes - unchargeResources(charges, s.resourceRefs));
+    s.heldBytes = Math.max(0, s.heldBytes - freed);
   }
   releaseSceneResources(tpl.scene);
   return true;
@@ -1161,22 +1123,11 @@ function trackBitmapRelease(s: TemplateCacheState, key: object): void {
     bitmapReleaseListeners.set(key, listeners);
   }
   listeners.add(() => {
-    const ref = s.resourceRefs.get(key);
-    if (!ref) return;
-    s.resourceRefs.delete(key);
-    s.heldBytes = Math.max(0, s.heldBytes - ref.bytes);
-    const owners = s.resourceOwners.get(key);
-    if (owners) {
-      for (const tpl of owners) {
-        const list = s.templateCharges.get(tpl);
-        if (list)
-          s.templateCharges.set(
-            tpl,
-            list.filter((c) => c.key !== key),
-          );
-      }
-      s.resourceOwners.delete(key);
-    }
+    const resource = s.resources.get(key);
+    if (!resource) return;
+    s.resources.delete(key);
+    s.heldBytes = Math.max(0, s.heldBytes - resource.bytes);
+    for (const tpl of resource.owners) s.templateCharges.get(tpl)?.delete(key);
     notifyTemplatePressure(s);
   });
 }
@@ -1239,21 +1190,23 @@ function admitLoadedTemplate(
   }
   prepareAshfoxTemplate(gltf.scene);
   const charges = collectTemplateResources(gltf.scene);
-  evictUnpinnedTemplates(s, additionalResourceBytes(charges, s.resourceRefs), 1);
+  evictUnpinnedTemplates(s, additionalResourceBytes(charges, s.resources), 1);
   const hooks = (gltf.scene.userData as { ashfox?: { hooks?: AshfoxHooksDoc } } | undefined)?.ashfox
     ?.hooks;
   const tpl: AshfoxTemplate = { scene: gltf.scene, animations: gltf.animations, hooks };
-  s.heldBytes += chargeResources(charges, s.resourceRefs);
   s.templateCharges.set(tpl, charges);
-  for (const c of charges) {
-    let owners = s.resourceOwners.get(c.key);
-    if (!owners) {
-      owners = new Set();
-      s.resourceOwners.set(c.key, owners);
-      trackBitmapRelease(s, c.key);
+  let added = 0;
+  for (const [key, bytes] of charges) {
+    let resource = s.resources.get(key);
+    if (!resource) {
+      resource = { bytes, owners: new Set() };
+      s.resources.set(key, resource);
+      added += bytes;
+      trackBitmapRelease(s, key);
     }
-    owners.add(tpl);
+    resource.owners.add(tpl);
   }
+  s.heldBytes += added;
   s.ready.add(tpl);
   s.pendingOf.set(tpl, pending);
   s.resolved.set(pending, tpl);
@@ -1278,8 +1231,7 @@ function disposeCacheState(s: TemplateCacheState): void {
   s.pendingOf.clear();
   s.resolved.clear();
   s.templateCharges.clear();
-  s.resourceRefs.clear();
-  s.resourceOwners.clear();
+  s.resources.clear();
   s.entries.clear();
   s.heldBytes = 0;
   s.inflightLoads = 0;
