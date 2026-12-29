@@ -145,14 +145,6 @@ impl GameColliderSet {
                         .any(|c| c.name == *name && s.time <= c.duration_seconds)
                 })
             })
-            && self.hitzones.iter().all(|z| {
-                !z.id.is_empty()
-                    && !z.bone.is_empty()
-                    && !z.tag.is_empty()
-                    && z.multiplier > 0.
-                    && z.radius.is_none_or(|v| v > 0.)
-                    && z.height.is_none_or(|v| v > 0.)
-            })
     }
 }
 
@@ -577,6 +569,8 @@ fn validate_entry(
                     "{label} invalid clip or collision geometry"
                 )));
             }
+            ashfox_pose::validate_hit_zones(&colliders.hitzones)
+                .map_err(|reason| invalid(format!("{label}.colliders.{reason}")))?;
             resolve_manifest_relative(owner, model)?;
             for ext in required_extensions {
                 check_non_empty(ext, &format!("{label}.requiredExtensions[]"))?;

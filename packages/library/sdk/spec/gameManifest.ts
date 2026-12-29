@@ -24,6 +24,7 @@ import {
   spaceListError,
   type GameSpace,
   type GameColliderSet,
+  type GameHitZone,
   type ModelBlock,
   type ModelStates,
   type GameSolid,
@@ -274,13 +275,24 @@ const gameCollidersError = (
         return label + '.spaces invalid access pose';
     }
   }
-  return Object.hasOwn(raw, 'hitzones')
-    ? gameListError(
-        raw.hitzones as readonly unknown[],
-        GAME_NESTED_WIRES.GameHitZone,
-        `${label}.hitzones`,
-      )
-    : null;
+  return hitZoneListError((raw.hitzones ?? []) as readonly GameHitZone[], label);
+};
+
+const hitZoneListError = (zones: readonly GameHitZone[], label: string): string | null => {
+  const ids = new Set<string>();
+  for (const [index, zone] of zones.entries()) {
+    const path = `${label}.hitzones[${index}]`;
+    const issue = wireRecordError(zone, GAME_NESTED_WIRES.GameHitZone, path, true);
+    if (issue) return issue;
+    if (!zone.id.trim() || !zone.bone.trim() || !zone.tag.trim()) return path + ' has a blank name';
+    if (ids.has(zone.id)) return path + ' duplicates zone ' + zone.id;
+    ids.add(zone.id);
+    if (zone.shape === 'box') {
+      if (!zone.size?.every((v) => v > 0)) return path + '.size must have positive dimensions';
+    } else if (zone.radius === undefined) return path + '.radius is required';
+    if (zone.shape === 'capsule' && zone.height === undefined) return path + '.height is required';
+  }
+  return null;
 };
 
 const gameRigError = (raw: unknown, label: string): string | null => {
