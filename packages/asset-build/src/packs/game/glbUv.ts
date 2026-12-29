@@ -1,15 +1,8 @@
 import { POM_BOUNDS_LAYOUT } from '../../../../library/sdk/spec/surface';
 import { MAX_DECODED_VIEW_BYTES, encodeMeshoptGltfView } from '@ashfox/engine-core/exports/atlas';
 import { clamp01 } from '@ashfox/internal-contracts';
-import {
-  groupUvLayouts,
-  scanVec2,
-  scanChartBounds,
-  type GlbJson,
-  type GlbBufferView,
-  type UvLayout,
-} from './glbCodec';
-import { decodeViewBytes } from './glbView';
+import { groupUvLayouts, scanVec2, scanChartBounds, type GlbJson, type UvLayout } from './glbCodec';
+import { decodeViewBytes, type GlbBufferView } from './glbView';
 
 export interface UvOutput {
   readonly u: (value: number) => number;

@@ -1,7 +1,6 @@
 import { POM_BOUNDS_LAYOUT } from '../../../../library/sdk/spec/surface';
 import {
   MAX_DECODED_VIEW_BYTES,
-  parseGlbContainer,
   type GltfAccessor,
   type GltfDocument,
   type GltfImage,
@@ -16,9 +15,7 @@ import {
 import { align4 } from '@ashfox/internal-contracts';
 import { fitsRange, rangeKey, type GlbBufferView } from './glbView';
 
-export type { GlbBufferView } from './glbView';
-
-export type GlbSampler = Partial<Record<keyof GltfSampler, number>>;
+type GlbSampler = Partial<Record<keyof GltfSampler, number>>;
 export type GlbTextureTransform = Omit<GltfKhrTextureTransform, 'texCoord'>;
 export type GlbTextureInfo = Omit<GltfTextureInfo, 'extensions'> & {
   scale?: number;
@@ -93,8 +90,17 @@ export type GlbJson = Omit<
   extensionsRequired?: string[];
 };
 
-export const parseGlb = (bytes: Uint8Array): { gltf: GlbJson; binChunk: Uint8Array } | null =>
-  parseGlbContainer<GlbJson>(bytes);
+export const forEachPrimMaterialRef = (
+  prim: GlbPrimitive,
+  visit: (matIndex: number, update: (next: number) => void) => void,
+): void => {
+  if (prim.material !== undefined) visit(prim.material, (next) => (prim.material = next));
+  for (const mapping of prim.extensions?.KHR_materials_variants?.mappings ?? []) {
+    if (typeof mapping.material === 'number') {
+      visit(mapping.material, (next) => (mapping.material = next));
+    }
+  }
+};
 
 export const relativePackUri = (glbPath: string, targetPath: string): string => {
   const slash = glbPath.lastIndexOf('/');

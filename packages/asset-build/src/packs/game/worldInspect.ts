@@ -14,6 +14,7 @@ import {
 } from '@ashfox/engine-core/exports/atlas';
 import { digest } from '../../shared/digest';
 import {
+  forEachPrimMaterialRef,
   groupUvLayouts,
   scanVec2,
   uvComponentReader,
@@ -22,7 +23,6 @@ import {
   type UvLayout,
   type GlbMaterial,
   type GlbPrimitive,
-  type GlbSampler,
   type GlbTextureInfo,
   type GlbTextureTransform,
 } from './glbCodec';
@@ -141,9 +141,8 @@ const imageReader = ({ gltf, binChunk }: PropRewriteTarget, inspection: AtlasIns
 const readTextureSource = (gltf: GlbJson, texIndex: number): TextureSource | null => {
   const tex = gltf.textures?.[texIndex];
   if (!tex || tex.source === undefined) return null;
-  const filter = samplerFilter(
-    tex.sampler !== undefined ? gltf.samplers?.[tex.sampler] : undefined,
-  );
+  const sampler = tex.sampler !== undefined ? gltf.samplers?.[tex.sampler] : undefined;
+  const filter = readGltfTextureFilter(sampler?.magFilter, sampler?.minFilter);
   return filter ? { imageIndex: tex.source, filter } : null;
 };
 
@@ -171,27 +170,17 @@ const isUnitUv = (u: number, v: number): boolean =>
   v >= -UV_EPS &&
   v <= 1 + UV_EPS;
 
-const addPrimMat = (
-  map: Map<number, Set<GlbPrimitive>>,
-  matIdx: number | undefined,
-  prim: GlbPrimitive,
-): void => {
-  if (matIdx === undefined) return;
-  const group = map.get(matIdx);
-  if (group) group.add(prim);
-  else map.set(matIdx, new Set([prim]));
-};
-
 const groupPrimitivesByMaterial = (
   gltf: GlbJson,
 ): ReadonlyMap<number, ReadonlySet<GlbPrimitive>> => {
   const map = new Map<number, Set<GlbPrimitive>>();
   for (const mesh of gltf.meshes ?? []) {
     for (const prim of mesh.primitives) {
-      addPrimMat(map, prim.material, prim);
-      for (const mapping of prim.extensions?.KHR_materials_variants?.mappings ?? []) {
-        addPrimMat(map, mapping.material, prim);
-      }
+      forEachPrimMaterialRef(prim, (matIdx) => {
+        const group = map.get(matIdx);
+        if (group) group.add(prim);
+        else map.set(matIdx, new Set([prim]));
+      });
     }
   }
   return map;
@@ -382,10 +371,6 @@ const readMaterialCandidate = (
   if (depth !== undefined && (!validPomDepth(depth) || mr === undefined)) return null;
   return { matIndex, pbr, transform, filter: base.filter, sources: [base.imageIndex, mr, normal] };
 };
-
-/** Classifies a prop sampler through the engine filter authority; unknown codes are ineligible. */
-const samplerFilter = (sampler?: GlbSampler): TextureFilter | null =>
-  readGltfTextureFilter(sampler?.magFilter, sampler?.minFilter);
 
 const buildEligibleMaterial = (
   propIndex: number,
