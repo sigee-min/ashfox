@@ -358,7 +358,7 @@ class VoxelSlot {
   private bindRanges(mesh: THREE.Mesh, surface: number) {
     const material = mesh.material as THREE.Material;
     const before = material.onBeforeRender;
-    const shadowOnly = this.draw.terrain && this.mount.shadowOnly.has(this.draw.at);
+    const shadowOnly = this.mount.shadowOnly.has(this.draw.at);
     const gaps = this.tables.voxelGaps.value;
     material.onBeforeRender = (renderer, scene, camera, geometry, object, group) => {
       before.call(material, renderer, scene, camera, geometry, object, group);

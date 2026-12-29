@@ -330,6 +330,24 @@ function voxelFragmentCover(
     }
   return { fragments, selected, signature };
 }
+function voxelTerrainCover(
+  directory: VoxelResident['directory'],
+  sight: VoxelSight,
+  visible: Set<VoxelPoint>,
+  shadowOnly: Set<VoxelPoint>,
+) {
+  let signature = '';
+  for (const [index, { at }] of directory.bricks.entries()) {
+    if (!sight.sees(at)) {
+      if (!sight.casts(at)) continue;
+      shadowOnly.add(at);
+      signature += 's';
+    }
+    visible.add(at);
+    signature += ':' + index;
+  }
+  return signature;
+}
 function voxelCover(
   residents: readonly VoxelResident[],
   keys: Set<string>,
@@ -353,15 +371,7 @@ function voxelCover(
   for (const { tile, directory, placements, placed } of residents) {
     if (tile && keys.has(regionalTileKey(0, tile.x, tile.z))) {
       signature += '|' + tile.x + ',' + tile.z;
-      for (const [index, { at }] of directory.bricks.entries()) {
-        if (!sight.sees(at)) {
-          if (!sight.casts(at)) continue;
-          shadowOnly.add(at);
-          signature += 's';
-        }
-        visible.add(at);
-        signature += ':' + index;
-      }
+      signature += voxelTerrainCover(directory, sight, visible, shadowOnly);
     }
     for (const [slot, transform] of (placements ?? []).entries()) {
       const { eye, ahead, world } = voxelLocalView(transform, sight);
