@@ -173,7 +173,9 @@ export interface ThreeAerialChunks {
   readonly vertPars: string;
   readonly vertBody: string;
   readonly fragPars: string;
-  readonly wetnessBody: string;
+  readonly weather: string;
+  readonly weatherPars: string;
+  closeWorldSurface(source: string): string;
   readonly lightsBody: string;
   readonly fragBody: string;
 }

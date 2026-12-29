@@ -333,8 +333,49 @@ const SNOW_DEFINES = [
   '#define ASHFOX_SNOW_ROUGHNESS uAshfoxSnowMaterial.a',
   `#define ASHFOX_WET_FLOOR ${fmtFloat(WETNESS_TUNING.wetRoughnessFloor)}`,
 ].join('\n');
-export const WORLD_AERIAL_FRAG_PARS = `${waterMedium}${fog}${SHARED_SURFACE_FILM}\n${SNOW_DEFINES}\n${AERIAL_SECTIONS.room_lookup!}\n${AERIAL_SECTIONS.frag_pars!}`;
-export const WORLD_AERIAL_WETNESS_BODY = AERIAL_SECTIONS.wetness_body!;
+const WEATHER_PARS = `${SNOW_DEFINES}\n${AERIAL_SECTIONS.weather_pars!}`;
+export const WORLD_AERIAL_FRAG_PARS = `${waterMedium}${fog}${SHARED_SURFACE_FILM}\n${WEATHER_PARS}\n${AERIAL_SECTIONS.room_lookup!}\n${AERIAL_SECTIONS.frag_pars!}`;
+// Replace r185's additive geometric estimate for the base lobe. Derivatives
+// must run before per-fragment cutouts and after every normal edit.
+const physicalSurface = THREE.ShaderChunk.lights_physical_fragment
+  .replace(
+    /vec3 dxy =[\s\S]*?material\.roughness = min\( material\.roughness, 1\.0 \);/u,
+    'material.roughness = ashfoxSurface.roughness;',
+  )
+  .replace(
+    'material.clearcoatRoughness += geometryRoughness;',
+    'material.clearcoatRoughness = ashfoxLobe(material.clearcoatRoughness, ashfoxSurface.kernel);',
+  );
+
+function closePhysicalSurface(source: string, weather = '') {
+  const anchor = '#include <lights_physical_fragment>';
+  if (!source.includes(anchor)) return source.replace('// @ashfox:weather', () => weather);
+  const alpha = source.includes(WORLD_FLORA_FADE_FRAG_BODY)
+    ? WORLD_FLORA_FADE_FRAG_BODY
+    : '#include <alphatest_fragment>';
+  return source
+    .replace('#include <clipping_planes_fragment>', '')
+    .replace(alpha, '')
+    .replace('#include <alphahash_fragment>', '')
+    .replace(
+      anchor,
+      () => `${weather || '// @ashfox:weather'}
+AshfoxSurface ashfoxSurface = finalizeSurface(normal, roughnessFactor);
+normal = ashfoxSurface.normal;
+#include <clipping_planes_fragment>
+${alpha}
+#include <alphahash_fragment>
+${physicalSurface}`,
+    );
+}
+
+function closeWorldSurface(source: string) {
+  const weather = AERIAL_SECTIONS.wetness_body! + '\n' + AERIAL_SECTIONS.surface_weather!;
+  return closePhysicalSurface(source, weather).replace(
+    '#include <lights_fragment_begin>',
+    `${AERIAL_SECTIONS.film_specular!}\n#include <lights_fragment_begin>`,
+  );
+}
 export const WORLD_AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
 export const WORLD_AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
 
@@ -362,7 +403,9 @@ export function patchThreeTerrainArrayShaderSource(
     (layers ? '#define ASHFOX_ATLAS_COUNT ' + layers + '\n' : '');
   const atlas = layers ? ATLAS_SECTIONS.atlas_surface! : '';
   const vertPars = edges + regionalNormal + POM_SECTIONS.arr_vert_pars!;
-  const header = edges + buildPomTuningHeader(waterTuning, quality);
+  const screen = fragmentShader.includes('// @ashfox:surface-inputs');
+  const header =
+    edges + buildPomTuningHeader(waterTuning, screen ? { ...quality, pomShadowSteps: 0 } : quality);
   const fragPars = `${atlas}\n${POM_SECTIONS.arr_frag_pars!}\n${ATLAS_SECTIONS.pom_shared!}\n${POM_SECTIONS.terrain_surface!}\n${worldEdgesGlsl}`;
   const fragSetup =
     quality.pomSteps > 0
@@ -371,6 +414,25 @@ export function patchThreeTerrainArrayShaderSource(
           /\/\/ @ashfox:frag-depth-start[\s\S]*?\/\/ @ashfox:frag-depth-end\n?/u,
           '',
         );
+  if (screen) {
+    return {
+      vertexShader: vertexShader
+        .replace('// @ashfox:surface-vertex', POM_SECTIONS.arr_vert_body!)
+        .replace('// @ashfox:surface-varyings', edges + POM_SECTIONS.arr_vert_pars!),
+      fragmentShader: fragmentShader
+        .replace('// @ashfox:surface-pars', header + '\n' + fragPars)
+        .replace(
+          '// @ashfox:surface-inputs',
+          [
+            fragSetup,
+            POM_SECTIONS.arr_rough_frag,
+            POM_SECTIONS.arr_metal_frag,
+            POM_SECTIONS.arr_norm_begin_frag,
+            POM_SECTIONS.arr_norm_frag,
+          ].join('\n'),
+        ),
+    };
+  }
   return {
     vertexShader: vertexShader
       .replace('#include <common>', `#include <common>\n${vertPars}`)
@@ -392,23 +454,25 @@ ${arrayShadowVertex}
 #endif`,
       )
       .replace('#include <worldpos_vertex>', POM_SECTIONS.arr_vert_body!),
-    fragmentShader: fragmentShader
-      .replace(
-        layers ? '#include <roughnessmap_pars_fragment>' : '#include <common>',
-        (include) => include + '\n' + fragPars,
-      )
-      .replace('#include <common>', (include) => `${include}\n${header}\n${SHARED_SURFACE_FILM}`)
-      .replace('#include <logdepthbuf_fragment>', fragSetup)
-      .replace('#include <map_fragment>', POM_SECTIONS.arr_map_frag!)
-      .replace('#include <roughnessmap_fragment>', POM_SECTIONS.arr_rough_frag!)
-      .replace('#include <metalnessmap_fragment>', POM_SECTIONS.arr_metal_frag!)
-      .replace('#include <normal_fragment_begin>', POM_SECTIONS.arr_norm_begin_frag!)
-      .replace('#include <normal_fragment_maps>', POM_SECTIONS.arr_norm_frag!)
-      .replace('#include <lights_physical_pars_fragment>', POM_SECTIONS.arr_direct_pars!)
-      .replace('#include <lights_physical_fragment>', POM_SECTIONS.arr_physical_frag!)
-      .replace('#include <opaque_fragment>', POM_SECTIONS.arr_coat_frag!)
-      .replace('#include <aomap_fragment>', POM_SECTIONS.arr_ao_frag!)
-      .replace('#include <emissivemap_fragment>', POM_SECTIONS.arr_emissive_frag!),
+    fragmentShader: closePhysicalSurface(
+      fragmentShader
+        .replace(
+          layers ? '#include <roughnessmap_pars_fragment>' : '#include <common>',
+          (include) => include + '\n' + fragPars,
+        )
+        .replace('#include <common>', (include) => `${include}\n${header}\n${SHARED_SURFACE_FILM}`)
+        .replace('#include <logdepthbuf_fragment>', fragSetup)
+        .replace('#include <map_fragment>', POM_SECTIONS.arr_map_frag!)
+        .replace('#include <roughnessmap_fragment>', POM_SECTIONS.arr_rough_frag!)
+        .replace('#include <metalnessmap_fragment>', POM_SECTIONS.arr_metal_frag!)
+        .replace('#include <normal_fragment_begin>', POM_SECTIONS.arr_norm_begin_frag!)
+        .replace('#include <normal_fragment_maps>', POM_SECTIONS.arr_norm_frag!)
+        .replace('#include <lights_physical_pars_fragment>', POM_SECTIONS.arr_direct_pars!)
+        .replace('#include <lights_physical_fragment>', POM_SECTIONS.arr_physical_frag!)
+        .replace('#include <opaque_fragment>', POM_SECTIONS.arr_coat_frag!)
+        .replace('#include <aomap_fragment>', POM_SECTIONS.arr_ao_frag!)
+        .replace('#include <emissivemap_fragment>', POM_SECTIONS.arr_emissive_frag!),
+    ),
   };
 }
 
@@ -430,27 +494,32 @@ function patchAtlasPom(
       layers,
     );
   const attribute = POM_BOUNDS_ATTRIBUTE.toLowerCase();
-  const surfacePars = [
-    buildPomTuningHeader(water, quality),
-    SHARED_NOISE,
-    AERIAL_SECTIONS.surface_pars,
-  ].join('\n');
+  const screen = fragmentShader.includes('// @ashfox:atlas-setup');
+  const tuning = buildPomTuningHeader(water, screen ? { ...quality, pomShadowSteps: 0 } : quality);
   const header = [
     '#define ASHFOX_ATLAS_POM',
     ATLAS_SECTIONS.atlas_pars,
     ATLAS_SECTIONS.pom_shared,
   ].join('\n');
+  const bounds = 'attribute vec4 ' + attribute + ';\nflat varying vec4 vAshfoxBounds;';
+  if (screen) {
+    return {
+      vertexShader: vertexShader
+        .replace('// @ashfox:surface-varyings', bounds)
+        .replace('// @ashfox:surface-vertex', 'vAshfoxBounds = ' + attribute + ';'),
+      fragmentShader: fragmentShader
+        .replace('// @ashfox:surface-pars', tuning + '\n' + header)
+        .replace('// @ashfox:atlas-setup', ATLAS_SECTIONS.atlas_setup!),
+    };
+  }
   return {
     vertexShader: vertexShader
-      .replace(
-        '#include <common>',
-        '#include <common>\nattribute vec4 ' + attribute + ';\nflat varying vec4 vAshfoxBounds;',
-      )
+      .replace('#include <common>', '#include <common>\n' + bounds)
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAshfoxBounds = ' + attribute + ';'),
-    fragmentShader: fragmentShader
+    fragmentShader: closePhysicalSurface(fragmentShader)
       .replace(
         '#include <lights_physical_pars_fragment>',
-        surfacePars + '\n' + POM_SECTIONS.arr_direct_pars!,
+        tuning + '\n' + SHARED_SURFACE_FILM + '\n' + POM_SECTIONS.arr_direct_pars!,
       )
       .replace(
         '#include <roughnessmap_pars_fragment>',
@@ -493,7 +562,9 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
     vertPars: WORLD_AERIAL_VERT_PARS,
     vertBody: WORLD_AERIAL_VERT_BODY,
     fragPars: WORLD_AERIAL_FRAG_PARS,
-    wetnessBody: WORLD_AERIAL_WETNESS_BODY,
+    weather: AERIAL_SECTIONS.surface_weather!,
+    weatherPars: WEATHER_PARS,
+    closeWorldSurface,
     lightsBody: WORLD_AERIAL_LIGHTS_BODY,
     fragBody: WORLD_AERIAL_FRAG_BODY,
   }),

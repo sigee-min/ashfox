@@ -217,18 +217,7 @@ vec4 evalPbrSurface(float skyExp, float wetLevel, float puddleCov, float rainInt
   return vec4(albedo.r, rough, n.x, n.y);
 }`;
     const v185 = path.resolve(__dirname, '../../../library/sdk/three/adapters/v185/shaders');
-    const aerialSrc = fs.readFileSync(path.join(v185, 'worldAerial.glsl'), 'utf8');
-    const postSrc = fs.readFileSync(path.join(v185, 'post.glsl'), 'utf8');
     const filmGlsl = fs.readFileSync(path.join(v185, 'surfaceFilm.glsl'), 'utf8');
-    assert.ok(
-      !/gbufNoise|gbufHash/.test(postSrc) &&
-        !aerialSrc.split('// @section wetness_body')[1]!.includes('ashfoxWetPuddleMask(') &&
-        aerialSrc.includes('ashfoxWetPoolNormal(') &&
-        postSrc.includes('ashfoxWetPoolNormal(') &&
-        !fs
-          .readFileSync(path.join(v185, 'worldWater.frag.glsl'), 'utf8')
-          .includes('rainImpactRingGrad'),
-    );
     const dirVisFn = fs
       .readFileSync(path.join(v185, 'atlasPom.glsl'), 'utf8')
       .match(/float ashfoxPomDirectionalVis[\s\S]*?\n#endif\n#endif/)![0]

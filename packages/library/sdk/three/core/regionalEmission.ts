@@ -135,7 +135,7 @@ flat out float vAshfoxOff;
           `void main() {
 vAshfoxOff = uAshfoxHasEmitters && ashfoxEmitter > 0.0 ? texelFetch(uAshfoxOff, ivec2(int(ashfoxEmitter)-1,gl_InstanceID),0).r : 0.0;`,
         );
-      const before = proxy ? 'float emLuma =' : '#include <lights_physical_fragment>';
+      const before = proxy ? 'float emLuma =' : '#include <lights_fragment_begin>';
       const emission = proxy ? 'em' : 'totalEmissiveRadiance';
       shader.fragmentShader =
         'flat in float vAshfoxOff;\n' +

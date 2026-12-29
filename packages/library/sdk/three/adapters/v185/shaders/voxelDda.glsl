@@ -68,9 +68,9 @@ int ashfoxTraceVoxelDda(
     abs(d.z) > 1e-6 ? 1.0 / d.z : 1e20
   );
   ivec3 stepDir = ivec3(
-    d.x > 0.0 ? 1 : (d.x < 0.0 ? -1 : 0),
-    d.y > 0.0 ? 1 : (d.y < 0.0 ? -1 : 0),
-    d.z > 0.0 ? 1 : (d.z < 0.0 ? -1 : 0)
+    d.x > 1e-6 ? 1 : (d.x < -1e-6 ? -1 : 0),
+    d.y > 1e-6 ? 1 : (d.y < -1e-6 ? -1 : 0),
+    d.z > 1e-6 ? 1 : (d.z < -1e-6 ? -1 : 0)
   );
   vec3 nextBound = vec3(cell) + vec3(
     d.x > 0.0 ? 1.0 : 0.0,
@@ -187,23 +187,29 @@ vec3 ashfoxShadeVoxelRayHit(
   vec3 emissive,
   vec3 hitNormal,
   vec3 hitPosition,
-  float skyVisibility,
+  float receiverSky,
   vec3 sunDir,
   vec3 sunColor
 ) {
   float skyW = clamp(hitNormal.y * 0.5 + 0.5, 0.0, 1.0);
-  vec3 amb = mix(uAshfoxRayGroundBounce, uAshfoxRaySkyBounce, skyW) * skyVisibility;
+  vec3 amb = mix(uAshfoxRayGroundBounce, uAshfoxRaySkyBounce, skyW) * receiverSky;
   float sLen = length(sunDir);
   vec3 direct = sLen > 1e-4 ? sunColor * max(dot(hitNormal, sunDir / sLen), 0.0) : vec3(0.0);
-  // Test the actual path to the sun. Unknown or out-of-reach bricks
-  // are not evidence of an occluder, just as for finite emitters.
-  if (skyVisibility < 1.0 && any(greaterThan(direct, vec3(0.0)))) {
+  // The receiver classifies the fallback, never the sun visibility of the hit.
+  // In a sealed cell prove the entire upward path to the last resident layer.
+  if (receiverSky < 1.0 && any(greaterThan(direct, vec3(0.0)))) {
+    vec3 start = hitPosition + hitNormal * 0.14;
+    float reach = uAshfoxRayMaxReach;
+    if (receiverSky <= 0.0) {
+      float top = float(uAshfoxRayOriginBrick.y + uAshfoxRayIndirSize.y) * 8.0;
+      // Stop just inside the half-open grid. Exiting through a side is unresolved.
+      reach = sunDir.y > 0.0 ? (top - start.y - 0.001) * sLen / sunDir.y : 0.0;
+    }
     vec3 alb, em, n;
     float dist;
-    if (ashfoxTraceVoxelDda(hitPosition + hitNormal * 0.14, sunDir,
-                            uAshfoxRayMaxReach, 0.05, alb, em, n, dist) == 2) {
-      direct = vec3(0.0);
-    }
+    bool clear = reach > 0.0 && reach <= uAshfoxRayMaxReach &&
+      ashfoxTraceVoxelDda(start, sunDir, reach, 0.0, alb, em, n, dist) == 1;
+    if (!clear) direct = vec3(0.0);
   }
   // Lambertian diffuse BRDF (albedo / PI) keeps hit radiance aligned with Three.js PBR units.
   return albedo * (amb + direct) * 0.31830989 + emissive;

@@ -607,9 +607,6 @@ roughnessFactor += ashfoxWeather.a;
 #if ASHFOX_SURFACE_DETAIL
   roughnessFactor += ashfoxMicroRough;
 #endif
-float ashfoxMinRough = metalness * ashfoxOrmh.b > 0.5 ? 0.04 : 0.12;
-roughnessFactor = clamp(roughnessFactor, ashfoxMinRough, 0.98);
-
 // @section arr_metal_frag
 float metalnessFactor = metalness * ashfoxOrmh.b;
 
@@ -735,6 +732,9 @@ if (!ashfoxFarTier && uAshfoxHasOrmhArr > 0.5 && ashfoxPomRayOffsetM > 0.0005 &&
 if (ashfoxBevel.z > 0.0) normal = normalize(normal + ASHFOX_BEVEL_STRENGTH * ashfoxEdgeTilt);
 #endif
 
+// Dry material limits precede weather. A water film has its own physical floor.
+roughnessFactor = clamp(roughnessFactor, metalnessFactor > 0.5 ? 0.0525 : 0.12, 0.98);
+
 // @section arr_direct_pars
 #include <lights_physical_pars_fragment>
 #if defined(ASHFOX_SURFACE_CLEARCOAT) && ASHFOX_SURFACE_CLEARCOAT
@@ -779,10 +779,10 @@ void ashfoxTerrainDirect(const in IncidentLight incident, const in vec3 position
 
 // @section arr_physical_frag
 ashfoxTransmission = ashfoxFoliage ? ashfoxRelief.w : 0.0;
-#if ASHFOX_SURFACE_CLEARCOAT
-ashfoxCoat = ashfoxClassOptics.zw;
-#endif
 #include <lights_physical_fragment>
+#if ASHFOX_SURFACE_CLEARCOAT
+ashfoxCoat = vec2(ashfoxClassOptics.z, ashfoxLobe(ashfoxClassOptics.w, ashfoxSurface.kernel));
+#endif
 // Apply class F0 directly to the dielectric term and retain unit grazing reflectance.
 if (ashfoxArrLayer >= 0.0 && ashfoxClassOptics.x >= 0.0) {
 #ifdef USE_TRANSMISSION
@@ -809,7 +809,7 @@ reflectedLight.indirectSpecular *= computeSpecularOcclusion(saturate(dot(geometr
 if (uAshfoxHasOrmhArr > 0.5) {
   float ashfoxJointAo = ashfoxPomCavityAmbient(ashfoxOrmh.r, ashfoxOrmh.a, ashfoxSunTransmission);
   float ashfoxSpecAo = mix(ashfoxOrmh.r, 1.0, ashfoxFilmCov);
-  float ashfoxSpecOcc = ashfoxSpecularOcclusion(saturate(dot(normal, geometryViewDir)), ashfoxSpecAo, roughnessFactor);
+  float ashfoxSpecOcc = ashfoxSpecularOcclusion(saturate(dot(normal, geometryViewDir)), ashfoxSpecAo, material.roughness);
   reflectedLight.indirectDiffuse *= ashfoxJointAo;
   reflectedLight.indirectSpecular *= ashfoxSpecOcc;
 }

@@ -147,11 +147,21 @@ fn ashfox_wet_pool_normal(world_xz: vec2<f32>, ripple_time: f32, rain_intensity:
     return normalize(vec3<f32>(-dir.x * ring, 1.0, -dir.y * ring));
 }
 
+// Kaplanyan–Hill: convolve GGX alpha squared with the normal footprint.
+// Use Bevy's perceptual minimum before converting to alpha.
+fn finalizeSurface(normal: vec3<f32>, roughness: f32) -> vec4<f32> {
+    let n = normalize(normal);
+    let dx = dpdx(n);
+    let dy = dpdy(n);
+    let kernel = min((dot(dx, dx) + dot(dy, dy)) / 6.0, 0.18);
+    let r = clamp(roughness, 0.089, 1.0);
+    let alpha = r * r;
+    return vec4(n, sqrt(sqrt(min(1.0, alpha * alpha + kernel))));
+}
+
 struct AshfoxWetSurfaceResult {
     base_color: vec3<f32>,
     perceptual_roughness: f32,
-    clearcoat: f32,
-    clearcoat_roughness: f32,
     normal: vec3<f32>,
     pool_mask: f32,
     film_cov: f32,
@@ -162,8 +172,6 @@ fn ashfox_eval_wet_surface(
     base_color: vec3<f32>,
     dry_roughness: f32,
     metallic: f32,
-    clearcoat: f32,
-    clearcoat_roughness: f32,
     shading_normal: vec3<f32>,
     geom_normal: vec3<f32>,
     world_pos: vec3<f32>,
@@ -173,8 +181,6 @@ fn ashfox_eval_wet_surface(
     var res = AshfoxWetSurfaceResult(
         base_color,
         dry_roughness,
-        clearcoat,
-        clearcoat_roughness,
         shading_normal,
         0.0,
         0.0,
@@ -193,7 +199,7 @@ fn ashfox_eval_wet_surface(
     var n = shading_normal;
     if (pool_mask > 0.001 && wet.ripple_rate > 0.0) {
         let pn = ashfox_wet_pool_normal(world_pos.xz, wet.ripple_time, wet.rain_intensity);
-        n = normalize(mix(n, pn, pool_mask));
+        n = mix(normalize(n), pn, pool_mask);
     }
     res.normal = n;
     res.pool_mask = pool_mask;

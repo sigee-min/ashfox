@@ -123,6 +123,8 @@ vec4 ashfoxSlSampleVoxelGi(vec3 viewPos, vec3 viewNorm) {
 void main() {
   vec4 dn = texture(uDepthNormalTex, vUv);
   float depthM = dn.a;
+  vec3 viewPos = ashfoxSlReconstructView(vUv, depthM, uInvProj);
+  vec3 geom = ashfoxSlSafeNorm(cross(dFdx(viewPos), dFdy(viewPos)));
   if (depthM <= 0.0) {
     outScreenLight = vec4(0.0, 0.0, 0.0, 1.0);
     return;
@@ -134,10 +136,9 @@ void main() {
     return;
   }
 
-  vec3 viewPos = ashfoxSlReconstructView(vUv, depthM, uInvProj);
   vec3 viewNorm = ashfoxSlSafeNorm(dn.rgb);
-  bool room = ashfoxViewRoomWeight(viewPos, viewNorm) == 1.0;
-  vec3 originPos = viewPos + viewNorm * max(0.03, depthM * 0.008);
+  bool room = ashfoxViewRoomWeight(viewPos, geom) == 1.0;
+  vec3 originPos = viewPos + geom * max(0.03, depthM * 0.008);
   float jitterAng = ashfoxSlIgn(gl_FragCoord.xy, uFramePhase);
   float jitterDist = ashfoxSlIgn(gl_FragCoord.xy + vec2(37.0, 17.0), uFramePhase);
   float pxScale = 0.5 / max(uTexelSize.y, 1e-4);
@@ -235,6 +236,7 @@ void main() {
   if (uAshfoxRayReady > 0.5 && uAshfoxRayMaxSteps > 0) {
     vec3 worldPos = (uInvView * vec4(viewPos, 1.0)).xyz;
     vec3 worldNorm = ashfoxSlSafeNorm(mat3(uInvView) * viewNorm);
+    vec3 worldGeom = mat3(uInvView) * geom;
     vec3 sunWorldDir = uLightDirView.w > 0.001
       ? ashfoxSlSafeNorm(mat3(uInvView) * uLightDirView.xyz)
       : vec3(0.0, 1.0, 0.0);
@@ -249,7 +251,7 @@ void main() {
       vec3 giRayAccum = vec3(0.0);
       float resolvedRays = 0.0;
       float giReach = min(uAshfoxRayMaxReach, 10.0);
-      vec3 rayOriginW = worldPos + worldNorm * max(0.14, depthM * 0.008);
+      vec3 rayOriginW = worldPos + worldGeom * max(0.14, depthM * 0.008);
       for (int r = 0; r < 6; r++) {
         if (r >= uAshfoxRayGiRays) break;
         float phi = (float(r) + jitterAng) * (6.2831853 / float(uAshfoxRayGiRays));
@@ -316,13 +318,13 @@ void main() {
       if (topA >= 0) {
         vec4 lp = uAshfoxAreaLightPosRadius[topA];
         vec4 lc = uAshfoxAreaLightColorExt[topA];
-        visSum += ashfoxTraceAreaShadowDda(worldPos, worldNorm, lp.xyz, lc.w, uAshfoxRayShadowRays, uFramePhase + float(topA) * 3.1) * wA;
+        visSum += ashfoxTraceAreaShadowDda(worldPos, worldGeom, lp.xyz, lc.w, uAshfoxRayShadowRays, uFramePhase + float(topA) * 3.1) * wA;
         visW += wA;
       }
       if (topB >= 0) {
         vec4 lp = uAshfoxAreaLightPosRadius[topB];
         vec4 lc = uAshfoxAreaLightColorExt[topB];
-        visSum += ashfoxTraceAreaShadowDda(worldPos, worldNorm, lp.xyz, lc.w, max(2, uAshfoxRayShadowRays / 2), uFramePhase + float(topB) * 3.1) * wB;
+        visSum += ashfoxTraceAreaShadowDda(worldPos, worldGeom, lp.xyz, lc.w, max(2, uAshfoxRayShadowRays / 2), uFramePhase + float(topB) * 3.1) * wB;
         visW += wB;
       }
       if (visW > 1e-4) {
@@ -333,7 +335,7 @@ void main() {
 #endif
   // Single normalized partition across R3 DDA, confidence-weighted W2-C SSGI, and W1 residual.
   // Identical constant-radiance inputs remain strictly invariant as coverage shifts between estimators.
-  vec4 w1Sample = !room && uAshfoxGiReady > 0.5 ? ashfoxSlSampleVoxelGi(viewPos, viewNorm) : vec4(0.0);
+  vec4 w1Sample = !room && uAshfoxGiReady > 0.5 ? ashfoxSlSampleVoxelGi(viewPos, geom) : vec4(0.0);
   vec3 w1Rad = w1Sample.rgb * (toneMappingExposure * 0.31830989);
   // A resident voxel hit knows the surface but not its forward lamp lighting.
   // Give visible hits their measured radiance and trace the missing coverage.

@@ -415,6 +415,10 @@ vec3 ashfoxFilmGrade(vec3 colorLinear, float saturation, float shadowFade, float
 }
 // @ashfox:generated-end filmGrade
 
+float ashfoxReceiverSky(sampler2D velocity, vec2 uv) {
+  return 1.0 + min(0.0, texture(velocity, uv).a);
+}
+
 vec3 ashfoxSampleHalfResShafts(
   sampler2D shaftTex,
   vec2 uv,
@@ -449,6 +453,8 @@ void main() {
 }
 
 // @section gbufferVert
+#include <common>
+// @ashfox:surface-varyings
 uniform mat4 uPrevModelMatrix;
 #ifdef ASHFOX_JOINTS
 uniform highp sampler2D uPrevJoints;
@@ -489,19 +495,22 @@ uniform vec4 uTerrainAtlas;
 #ifdef ASHFOX_CELL_LIGHT
 attribute float ashfoxCellLight;
 #endif
-#ifdef ASHFOX_GBUF_SKY_EDGE
+#ifndef ASHFOX_FACE_DATA
+#define ASHFOX_FACE_DATA 0
+#endif
+#if defined(ASHFOX_GBUF_SKY_EDGE) && !ASHFOX_FACE_DATA
 attribute vec4 _sky_edge;
 #endif
 #ifdef ASHFOX_GBUF_WET_EXP
 attribute float aAshfoxWetExposure;
 #endif
-#ifdef ASHFOX_GBUF_ATLAS_LAYER
+#if defined(ASHFOX_GBUF_ATLAS_LAYER) && !defined(ASHFOX_ATLAS_COUNT)
 attribute float ashfoxAtlasLayer;
 #endif
 #ifdef ASHFOX_GBUF_UV1_LAYER
 attribute vec2 uv1;
 #endif
-#ifdef ASHFOX_GBUF_ARRAY_LAYER
+#if defined(ASHFOX_GBUF_ARRAY_LAYER) && !defined(ASHFOX_ARCHETYPE_ARRAY) && !defined(ASHFOX_GROUND_ARRAY)
 attribute uint ashfoxLayer;
 #endif
 
@@ -511,7 +520,6 @@ out vec3 vWorldPos;
 out vec3 vWorldNormal;
 out vec2 vUv;
 out vec2 vTileUv;
-out float vWorldUp;
 out float vSkyExposure;
 out float vFaceSky;
 flat out float vAtlasLayer;
@@ -576,7 +584,11 @@ void main() {
   vWorldNormal = worldNorm;
   vViewPos = viewPos.xyz;
   vViewNormal = normalize(mat3(viewMatrix) * worldNorm);
-  vWorldUp = worldNorm.y;
+  vec3 transformed = position;
+  vec3 objectNormal = ashfoxNormal(normal);
+  vec3 transformedNormal = vViewNormal;
+  vec2 vMapUv = uv;
+  // @ashfox:surface-vertex
   vFaceSky = 1.0;
   #ifdef ASHFOX_GBUF_SKY_EDGE
     vFaceSky = clamp(_sky_edge.x, 0.0, 1.0);
@@ -617,13 +629,7 @@ void main() {
 // @section gbufferFrag
 uniform float uRoughness;
 uniform float uMetalness;
-uniform float uPuddleCoverage;
 uniform float uReflectMask;
-uniform float uSurfaceWetness;
-uniform float uRainIntensity;
-uniform vec2 uWetRippleParams;
-uniform vec4 uWetTuning;
-uniform float uWetDryCutoff;
 uniform float uWetExposureMode;
 uniform float uHasPackedOrmh;
 uniform float uHasLayerWetTex;
@@ -646,8 +652,13 @@ uniform highp sampler2DArray uNormalMap;
 #else
 uniform sampler2D uNormalMap;
 #endif
+#define normalMap uNormalMap
+#define roughnessMap uRoughnessMap
+#if defined(USE_NORMALMAP_TANGENTSPACE)
+#include <normalmap_pars_fragment>
+uniform vec2 normalScale;
+#endif
 uniform vec3 uRippleParams;
-uniform float uRippleTime;
 uniform float uHasEmissiveMap;
 uniform vec2 uEmissiveArrGrid;
 #ifdef ASHFOX_GBUF_ARR_EMISSIVE
@@ -675,7 +686,6 @@ in vec3 vWorldPos;
 in vec3 vWorldNormal;
 in vec2 vUv;
 in vec2 vTileUv;
-in float vWorldUp;
 in float vSkyExposure;
 in float vFaceSky;
 flat in float vAtlasLayer;
@@ -686,6 +696,10 @@ in vec4 vCurrClip;
 in vec4 vPrevClip;
 in vec3 vCurrViewDir;
 in vec3 vPrevViewDir;
+
+#define vAshfoxWetPos vWorldPos
+#define vAshfoxWetNorm vWorldNormal
+// @ashfox:surface-pars
 
 layout(location = 0) out vec4 outDepthNormal;
 layout(location = 1) out vec4 outMaterial;
@@ -732,15 +746,33 @@ vec3 gbufSampleRipple(vec2 uv, float gain) {
 }
 
 void main() {
+  vec2 surfaceUv = vUv;
+  #ifdef ASHFOX_ATLAS_POM
+  vec3 vNormal = vViewNormal, vViewPosition = -vViewPos;
+  vec2 vRoughnessMapUv = vUv;
+  float ashfoxSunTransmission;
+  // @ashfox:atlas-setup
+  surfaceUv = ashfoxUv;
+  #endif
+  bool cutout = false;
   if (uAlphaTest > 0.0 && uHasMap > 0.5) {
-    float a = texture(uMap, vUv).a;
-    if (a < uAlphaTest) discard;
+    float a = texture(uMap, surfaceUv).a;
+    cutout = a < uAlphaTest;
   }
   #ifdef ASHFOX_GBUF_SURFACE
   float patternScale = uHasLayerWetTex > 0.5 ? texelFetch(uLayerWetTex, ivec2(int(vAtlasLayer), 0), 0).b : 1.0;
   vec4 surfaceBase = texture(uSurfaceBase, vec3(vTileUv * patternScale, vAtlasLayer));
-  if (uAlphaTest > 0.0 && surfaceBase.a < uAlphaTest) discard;
+  cutout = cutout || surfaceBase.a < uAlphaTest;
   #endif
+  float depthM = max(-vViewPos.z, 0.001);
+  float ao = uStaticAo;
+  #ifdef ASHFOX_TERRAIN_FLAGS
+  float roughness = uRoughness, metalness = uMetalness;
+  float ashfoxMaterialAo, ashfoxSunTransmission;
+  vec3 vNormal = vViewNormal;
+  vec3 vViewPosition = -vViewPos;
+  // @ashfox:surface-inputs
+  #else
   vec3 n = normalize(vViewNormal);
   #ifdef ASHFOX_WATER_BODIES
   float rippleGain = min(0.45, vWaterSurface.y * (0.42 / 0.065));
@@ -753,7 +785,7 @@ void main() {
     float fade = 1.0 - smoothstep(45.0, 160.0, distM);
     float gain = clamp(rippleGain * 0.14, 0.0, 0.18) * fade;
     if (gain > 0.002) {
-      float t = uRippleTime;
+      float t = uAshfoxRippleTime;
       #ifdef ASHFOX_WATER_BODIES
       t *= vWaterSurface.x;
       #endif
@@ -772,13 +804,11 @@ void main() {
     }
   }
   if (!gl_FrontFacing) n = -n;
-  float depthM = max(-vViewPos.z, 0.001);
-
   bool layerWet = true;
   float wallCoating = 0.48;
   float basinPot = 0.0;
   float lpPorosity = 0.0;
-  vec4 rainResponse = vec4(0.0, 0.0, 1.0, uWetTuning.z);
+  vec4 rainResponse = vec4(0.0, 0.0, 1.0, uAshfoxWetTuning.z);
   vec2 tileUv = vTileUv;
   vec2 rawTileDx = dFdx(vTileUv);
   vec2 rawTileDy = dFdy(vTileUv);
@@ -830,7 +860,7 @@ void main() {
         #else
           float rawBasin = uTerrainAtlas.x > 0.5
             ? gbufSampleAtlas2d(tileUv, tileDx, tileDy, vAtlasLayer, uNormalMap, uTerrainAtlas, uAtlasFlipY.x).a
-            : texture(uNormalMap, vUv).a;
+            : texture(uNormalMap, surfaceUv).a;
         #endif
         basinPot = clamp(rawBasin, 0.0, 1.0);
       }
@@ -839,7 +869,6 @@ void main() {
 
   float metal = uMetalness;
   float rough = uRoughness;
-  float ao = uStaticAo;
   if (uHasRoughnessMap > 0.5) {
     #ifdef ASHFOX_GBUF_ARR_ORMH
         float arrOrmhLayer = clamp(floor(vAtlasLayer + 0.5), 0.0, float(textureSize(uRoughnessMap, 0).z - 1));
@@ -847,75 +876,37 @@ void main() {
     #else
       vec4 orm = uTerrainAtlas.x > 0.5
         ? gbufSampleAtlas2d(tileUv, tileDx, tileDy, vAtlasLayer, uRoughnessMap, uTerrainAtlas, uAtlasFlipY.y)
-        : texture(uRoughnessMap, vUv);
+        : texture(uRoughnessMap, surfaceUv);
     #endif
     rough *= orm.g;
     if (uHasPackedOrmh > 0.5) metal *= orm.b;
   }
-  // Match forward PBR wet response (surfaceFilm.glsl): separate alpha-tested foliage and water,
-  // respect sky exposure shelter, per-layer wet/basin flags, porosity, mortar-first pooling, slope.
-  float puddle = 0.0;
-  float reflectMask = 0.0;
-  if (uFoliage > 0.5) {
-    rough = max(rough, 0.78);
-    puddle = 0.0;
-    reflectMask = 0.0;
-  } else if (uIsWater > 0.5) {
-    #ifdef ASHFOX_WATER_BODIES
-    rough = vWaterSurface.z;
-    #endif
-    puddle = 0.0;
-    reflectMask = 1.0;
-  } else {
-    float upFacing = clamp(normalize(vWorldNormal).y, -1.0, 1.0);
-    #ifdef ASHFOX_VOXEL_SHELL
-    float skyExp = voxelExposure();
-    #else
-    float skyExp = uWetExposureMode > 0.5 ? clamp(vSkyExposure, 0.0, 1.0) : 1.0;
-    #endif
-    float rainWet = ashfoxWetSkyMask(skyExp, uSurfaceWetness, uWetDryCutoff);
-    float porosity = uHasLayerWetTex > 0.5 && vAtlasLayer >= -0.25
-      ? lpPorosity
-      : (1.0 - clamp(metal, 0.0, 1.0)) * clamp(rough, 0.15, 1.0);
-    if (layerWet && rainWet > 0.001) {
-      float rainAbsorb = ashfoxRainAbsorption(rainWet, upFacing, wallCoating);
-      float poolMask = 0.0;
-      if (metal < 0.5) {
-        poolMask = ashfoxSurfacePoolFilm(vWorldPos.xz, basinPot, porosity, rainWet,
-          uPuddleCoverage, upFacing, rainResponse.xy);
-      }
-      if (rainAbsorb > 0.001 || poolMask > 0.001) {
-        float dryRough = rough;
-        rough = ashfoxWetSurfaceRoughness(
-          dryRough,
-          rainAbsorb,
-          0.0,
-          poolMask,
-          porosity,
-          metal < 0.5 ? max(rainAbsorb, poolMask) : 0.0,
-          uWetTuning.y,
-          rainResponse.w
-        );
-        puddle = poolMask;
-        if (poolMask > 0.001) {
-          float poolFoot = max(length(wpDx.xz), length(wpDy.xz));
-          vec3 poolWorldN = ashfoxWetPoolNormal(
-            vWorldPos.xz,
-            uRippleTime,
-            uRainIntensity,
-            uWetRippleParams,
-            poolFoot
-          );
-          vec3 poolViewN = normalize(mat3(viewMatrix) * poolWorldN);
-          n = normalize(mix(n, poolViewN, poolMask));
-        }
-      }
-    }
-    reflectMask = clamp(max(uReflectMask, uIsTransparent), 0.0, 1.0);
-    if (uIsTransparent > 0.5) {
-      rough = min(rough, 0.08);
-    }
-  }
+  #ifdef ASHFOX_WATER_BODIES
+  rough = vWaterSurface.z;
+  #endif
+  #ifdef USE_NORMALMAP_TANGENTSPACE
+    vec3 mapN = texture(uNormalMap, surfaceUv).xyz * 2.0 - 1.0;
+    mapN.xy *= normalScale;
+    n = normalize(getTangentFrame(vViewPos, n, surfaceUv) * mapN);
+  #endif
+  vec3 normal = n;
+  float roughnessFactor = uFoliage > 0.5 ? max(rough, 0.78) : rough;
+  float metalnessFactor = metal;
+  vec4 ashfoxRelief = vec4(0.0, 0.0, 0.0, wallCoating);
+  vec4 ashfoxRainResponse = rainResponse;
+  float ashfoxNormAlpha = basinPot;
+  #define ASHFOX_SCREEN_LAYER
+  #endif
+  #ifdef ASHFOX_VOXEL_SHELL
+  float ashfoxExposure = voxelExposure();
+  #else
+  float ashfoxExposure = uWetExposureMode > 0.5 ? clamp(vSkyExposure, 0.0, 1.0) : 1.0;
+  #endif
+  vec4 diffuseColor = vec4(1.0);
+  // @ashfox:weather
+  AshfoxSurface surface = finalizeSurface(normal, roughnessFactor);
+  float puddle = ashfoxPoolMask;
+  float reflectMask = uFoliage > 0.5 ? 0.0 : clamp(max(uReflectMask, uIsTransparent), 0.0, 1.0);
 
   vec3 em = uEmissiveColor * uEmissiveIntensity;
   if (uHasEmissiveMap > 0.5) {
@@ -960,10 +951,11 @@ void main() {
     reactiveWeight = 0.35;
   }
 
-  outDepthNormal = vec4(n, depthM);
-  outMaterial = vec4(rough, puddle, reflectMask, ao);
+  if (cutout) discard;
+  outDepthNormal = vec4(surface.normal, depthM);
+  outMaterial = vec4(surface.roughness, puddle, reflectMask, ao);
   // A receiver never consumes emission as reflectance. Reuse its otherwise empty RGB.
-  vec3 receiver = uReceiverColor * (1.0 - metal);
+  vec3 receiver = uReceiverColor * (1.0 - metalnessFactor);
   #ifdef ASHFOX_VOXEL_SHELL
     receiver *= voxelTint.rgb;
   #endif
@@ -1165,6 +1157,15 @@ uniform vec3 uRaySunColor;
 in vec2 vUv;
 out vec4 outColor;
 
+// A single hit samples only the part of the GGX lobe subtended by its footprint.
+// Integrate the projected normal distribution to half the reflected cone angle.
+// The remaining energy stays in the prefiltered environment.
+float reflectionCoverage(float rough, float distanceM, float radiusM) {
+  float alpha = rough * rough;
+  float width = alpha * (distanceM + length(vec2(distanceM, radiusM)));
+  return radiusM * radiusM / (radiusM * radiusM + width * width);
+}
+
 vec2 projectViewToUv(vec3 viewPos, mat4 proj) {
   vec4 clip = proj * vec4(viewPos, 1.0);
   if (abs(clip.w) < 1e-5) return vec2(-1.0);
@@ -1174,6 +1175,8 @@ vec2 projectViewToUv(vec3 viewPos, mat4 proj) {
 void main() {
   vec4 dn = texture(uDepthNormalTex, vUv);
   float depthM = dn.a;
+  vec3 viewPos = ashfoxPostReconstructViewPos(vUv, depthM, uInvProj);
+  vec3 geom = ashfoxPostSafeNormalize(cross(dFdx(viewPos), dFdy(viewPos)));
   if (depthM <= 0.0) {
     outColor = vec4(0.0);
     return;
@@ -1182,7 +1185,6 @@ void main() {
   float rough = mat.r;
   float puddle = mat.g;
   float reflectMask = mat.b;
-  vec3 viewPos = ashfoxPostReconstructViewPos(vUv, depthM, uInvProj);
   vec3 viewNorm = ashfoxPostSafeNormalize(dn.rgb);
   vec3 viewDir = ashfoxPostSafeNormalize(viewPos);
   float cosTheta = max(dot(-viewDir, viewNorm), 0.0);
@@ -1194,26 +1196,26 @@ void main() {
 
   vec3 reflDir = reflect(viewDir, viewNorm);
   vec3 wRefl = ashfoxPostSafeNormalize(mat3(uInvView) * reflDir);
-  float effRough = rough;
-  float faceSky = 1.0 + min(0.0, texture(uVelocityTex, vUv).a);
+  float faceSky = ashfoxReceiverSky(uVelocityTex, vUv);
   vec3 envMiss = faceSky * ashfoxPostStormEnvRadiance(
     wRefl,
     uEnvHorizon,
     uEnvZenith,
     uEnvStorm,
     uEnvCloudCover,
-    puddle > 0.001 ? 0.02 : effRough
+    rough
   );
   vec3 currColor = vec3(0.0);
   float hitConf = 0.0;
   float hitEmissive = 0.0;
+  float coverage = 1.0;
 
   if (reflDir.z < 0.95) {
     float invSteps = 1.0 / float(max(uSteps, 1));
-    vec3 rayPos = viewPos + viewNorm * max(0.18, depthM * 0.012);
+    vec3 rayPos = viewPos + geom * max(0.18, depthM * 0.012);
     float prevT = 0.0;
-    bool hit = false;
     vec2 bestUv = vec2(-1.0);
+    float hitDistance = 0.0;
     for (int i = 1; i <= 40; i++) {
       if (i > uSteps) break;
       float frac = float(i) * invSteps;
@@ -1251,12 +1253,12 @@ void main() {
             hi = mid;
           }
         }
-        hit = true;
+        hitDistance = hi;
         break;
       }
       prevT = t;
     }
-    if (hit) {
+    if (hitDistance > 0.0) {
       float fade = ashfoxPostSsrEdgeFade(bestUv, 0.08);
       vec3 hitRgb = texture(uSceneColorTex, bestUv).rgb;
       vec4 hitEm = texture(uEmissiveTex, bestUv);
@@ -1264,6 +1266,9 @@ void main() {
       if (hitEm.a > 0.5) {
         hitRgb = max(hitRgb, hitEm.rgb);
       }
+      float hitDepth = -(rayPos.z + reflDir.z * hitDistance);
+      float radius = hitDepth * uTexelSize.y * uInvProj[1][1];
+      coverage = reflectionCoverage(rough, hitDistance, radius);
       currColor = hitRgb;
       hitConf = fade;
     } else if (wRefl.y > -0.05) {
@@ -1271,7 +1276,7 @@ void main() {
       vec2 skyUv = projectViewToUv(viewPos + reflDir * 240.0, uProj);
       if (skyUv.x > 0.0 && skyUv.x < 1.0 && skyUv.y > 0.0 && skyUv.y < 1.0) {
         float skyFade = ashfoxPostSsrEdgeFade(skyUv, 0.10) * smoothstep(-0.05, 0.10, wRefl.y);
-        float blurR = (puddle > 0.001 ? 0.01 : effRough) * 0.045;
+        float blurR = rough * 0.045;
         vec3 skyAcc = vec3(0.0);
         float skyW = 0.0;
         vec2 offsets[5];
@@ -1295,10 +1300,14 @@ void main() {
       }
     }
   }
+  // Only a geometric miss can fall through to voxels. The rest of a broad
+  // lobe already comes from the environment in the forward pass.
+  float miss = 1.0 - hitConf;
+  hitConf *= coverage;
 #ifdef ASHFOX_VOXEL_DDA_AVAILABLE
   // Priority order: SSR hit, resident 1 m DDA miss recovery, remaining sky/storm env.
-  if (uAshfoxRayReady > 0.5 && uAshfoxRayMaxSteps > 0 && hitConf < 0.99) {
-    vec3 wOrigin = (uInvView * vec4(viewPos + viewNorm * max(0.14, depthM * 0.012), 1.0)).xyz;
+  if (uAshfoxRayReady > 0.5 && uAshfoxRayMaxSteps > 0 && miss > 0.01) {
+    vec3 wOrigin = (uInvView * vec4(viewPos + geom * max(0.14, depthM * 0.012), 1.0)).xyz;
     vec3 hAlb;
     vec3 hEm;
     vec3 hN;
@@ -1306,7 +1315,7 @@ void main() {
     int st = ashfoxTraceVoxelDda(wOrigin, wRefl, uAshfoxRayMaxReach, 0.06, hAlb, hEm, hN, hDist);
     if (st == 2) {
       float distFade = 1.0 - smoothstep(uAshfoxRayMaxReach * 0.72, uAshfoxRayMaxReach, hDist);
-      float ddaW = (1.0 - hitConf) * distFade * 0.88;
+      float ddaW = miss * distFade * 0.88;
       float totW = hitConf + ddaW;
       if (totW > 1e-4 && ddaW > 0.0) {
         vec3 voxelCol = toneMappingExposure * ashfoxShadeVoxelRayHit(hAlb, hEm, hN, wOrigin + wRefl * hDist,
@@ -1414,11 +1423,10 @@ void main() {
   s += texture(uSourceTex, vUv + vec2(-o.x, -o.y)) * 2.0;
   vec4 base = texture(uBaseTex, vUv);
   s /= 12.0;
-  // Recover the four-child footprint for sparse glints. Roll off only the
-  // extra three shares over six stops, keeping the core linear underneath.
-  float peak = max(base.r, max(base.g, base.b));
-  float fine = 1.0 + 3.0 / (1.0 + peak / 64.0);
-  outColor = vec4(base.rgb * mix(fine, 1.0 - uBlendWeight, s.a) + uBlendWeight * s.rgb, base.a);
+  // Reconstruct only the overlapping share at each scale. A lone core
+  // keeps its own energy, while a full field retains the octave average.
+  float overlap = min(base.a, s.a);
+  outColor = vec4(base.rgb * (1.0 - uBlendWeight * overlap) + uBlendWeight * s.rgb, base.a);
 }
 
 // @section lumaInitFrag
@@ -1726,7 +1734,11 @@ void main() {
   vec4 mat = texture(uMaterialTex, vUv);
   vec4 em = texture(uEmissiveTex, vUv);
   float ao = uUseGtao != 0 ? texture(uGtaoTex, vUv).r : 1.0;
-  vec4 ssr = uUseSsr != 0 ? texture(uSsrTex, vUv) : vec4(0.0);
+  // Match the nearest G-buffer receiver. Linear filtering would multiply
+  // one ray's radiance by a different ray's confidence at half resolution.
+  vec4 ssr = uUseSsr != 0
+    ? texelFetch(uSsrTex, ivec2(vUv * vec2(textureSize(uSsrTex, 0))), 0)
+    : vec4(0.0);
   vec3 bloom = uUseBloom != 0 ? texture(uBloomTex, vUv).rgb : vec3(0.0);
 
   if (uDebugView == 1) {
@@ -1813,40 +1825,18 @@ void main() {
     vec3 viewDir = ashfoxPostSafeNormalize(viewPos);
     vec3 reflDir = reflect(viewDir, viewNorm);
     vec3 wRefl = ashfoxPostSafeNormalize(mat3(uInvView) * reflDir);
-    if (mat.g > 0.001) {
-      float cosTheta = max(dot(-viewDir, viewNorm), 0.0);
-      float filmR = clamp(mat.g * ashfoxPostWaterFresnel(cosTheta), 0.0, 1.0);
-      float filmT = 1.0 - filmR;
-      vec3 prevEnvRef = vec3(0.0);
-      if (dn.a > 0.0 && uEnvIntensity > 0.0001) {
-        prevEnvRef = ashfoxPostStormEnvRadiance(
-          wRefl,
-          uEnvHorizon,
-          uEnvZenith,
-          uEnvStorm,
-          uEnvCloudCover,
-          clamp(mat.r, 0.02, 1.0)
-        ) * uEnvIntensity;
-      }
-      vec3 prevSpec = min(nonEm, max(prevEnvRef, vec3(0.0)) * filmR);
-      vec3 baseDiff = max(nonEm - prevSpec, vec3(0.0));
-      lit = baseDiff * filmT + max(ssr.rgb, vec3(0.0)) * filmR + emOut;
-    } else {
-      float specShare = clamp(ssr.a, 0.0, 1.0);
-      vec3 envRef = vec3(0.0);
-      if (dn.a > 0.0 && uEnvIntensity > 0.0001) {
-        envRef = ashfoxPostStormEnvRadiance(
-          wRefl,
-          uEnvHorizon,
-          uEnvZenith,
-          uEnvStorm,
-          uEnvCloudCover,
-          clamp(mat.r, 0.02, 1.0)
-        ) * uEnvIntensity;
-      }
-      vec3 prevSpec = min(nonEm, max(envRef, vec3(0.0)) * specShare);
-      lit = (nonEm - prevSpec) + max(ssr.rgb, vec3(0.0)) * specShare + emOut;
+    float skyIntensity = uEnvIntensity * ashfoxReceiverSky(uVelocityTex, vUv);
+    // The forward pass has no sky reflection to replace on a sealed receiver.
+    vec3 envRef = vec3(0.0);
+    if (dn.a > 0.0 && skyIntensity > 0.0) {
+      envRef = ashfoxPostStormEnvRadiance(
+        wRefl, uEnvHorizon, uEnvZenith, uEnvStorm, uEnvCloudCover, mat.r
+      ) * skyIntensity;
     }
+    bool film = mat.g > 0.001;
+    float share = film ? mat.g * ashfoxPostWaterFresnel(dot(-viewDir, viewNorm)) : ssr.a;
+    vec3 substrate = max(nonEm - envRef * share, vec3(0.0));
+    lit = substrate * (film ? 1.0 - share : 1.0) + max(ssr.rgb, vec3(0.0)) * share + emOut;
     if (uEffectWeight < 1.0) lit = mix(unreflected, lit, uEffectWeight);
   }
   vec3 exposed = lit + bloom * uBloomIntensity;

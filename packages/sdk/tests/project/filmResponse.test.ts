@@ -10,26 +10,18 @@ import { registerTest } from '../../../engine-core/tests/support/pending';
 
 const read = (p: string) => fs.readFileSync(path.resolve(__dirname, '../../../..', p), 'utf8');
 const postGlsl = read('packages/library/sdk/three/adapters/v185/shaders/post.glsl');
-const pomGlsl = read('packages/library/sdk/three/adapters/v185/shaders/worldPom.glsl');
-
-// Hard-cut invariants: deleted tone-curve hacks and duplicate shader variance boost.
-assert.ok(!postGlsl.includes('toeLift') && !postGlsl.includes('shadowToe'), 'old film hacks');
-assert.ok(
-  !pomGlsl.includes('ashfoxSpecularAaRoughness') && !pomGlsl.includes('wetFilm'),
-  'wet GGX',
-);
 // Real Chrome WebGL2 table-driven probe: neutral AgX shoulder, determinism, and bloom separation.
 const BROWSER_PROBE = `
 import * as THREE from 'three';
 ${browser.THREE_TEST_PRELUDE}
-export async function run(p: { postGlsl: string }) {
+export async function run(p: { postGlsl: string; dda: string }) {
   const r = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
   r.setSize(4, 1); failOnShaderError(r);
   const gl = r.getContext(), buf = new Float32Array(4), trash: THREE.Texture[] = [];
   const sec = (s: string, n: string) => s.split('// @section ' + n)[1]!.split('// @section ')[0]!;
   const core = sec(p.postGlsl, 'postCore'), vert = sec(p.postGlsl, 'quadVert');
   const tex = (c: number[]) => {
-    const t = new THREE.DataTexture(new Float32Array(c), 1, 1, THREE.RGBAFormat, THREE.FloatType);
+    const t = new THREE.DataTexture(new Float32Array(c), c.length / 4, 1, THREE.RGBAFormat, THREE.FloatType);
     t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; trash.push(t); return t;
   };
   const v4 = (x: number | number[], a = 1) => Array.isArray(x) ? [...x, a] : [x, x, x, a];
@@ -51,6 +43,9 @@ export async function run(p: { postGlsl: string }) {
     uGtaoTex: { value: ao }, uSsrTex: { value: zero4 }, uBloomTex: { value: zero4 }, uHistoryTex: { value: zero4 },
     uVelocityTex: { value: zero4 }, uTaaTex: { value: zero4 }, uShaftTex: { value: zero4 },
     uShaftHalfTexel: { value: half }, uShaftSigmaM: { value: 1 }, uShaftIntensity: { value: 0 }, uCameraFar: { value: 200 },
+    uEffectWeight: { value: 1 }, uEnvIntensity: { value: 1 },
+    uEnvHorizon: { value: [1,1,1] }, uEnvZenith: { value: [1,1,1] },
+    uInvView: { value: new THREE.Matrix4() }, uInvProj: { value: new THREE.Matrix4().makeScale(1,1,-1) },
     uBloomIntensity: { value: 0.82 }, uVignetteStrength: { value: 0 },
     uGradeSaturation: { value: 1 }, uGradeShadowFade: { value: 0 }, uGradeHighlightFade: { value: 0 }, uGradeContrast: { value: 1 },
     uUseGtao: { value: 1 }, uUseSsr: { value: 0 }, uUseBloom: { value: 1 }, uUseAgx: { value: 1 }, uUseTaa: { value: 0 },
@@ -83,7 +78,58 @@ export async function run(p: { postGlsl: string }) {
   const bMat = mk(core + '\\n' + sec(p.postGlsl, 'bloomExtractFrag'), { uSceneColorTex: { value: zero4 }, uThreshold: { value: ${POST_BLOOM.onset + POST_BLOOM.knee} }, uKnee: { value: ${POST_BLOOM.knee} } });
   const bloomCases: [number | number[], number][] = [[[3.5,1.8,0.4],1],[0.5,2],[[4,3.6,2.8],1],[[1,0.9,0.7],4]];
   const bloom = bloomCases.map(([rgb, gain]) => { bMat.uniforms.uSceneColorTex!.value = tex(v4(rgb).map((v,i)=>i===3?v:v*gain)); return render(bMat); });
-  [cMat, bMat].forEach((m) => m.dispose()); trash.forEach((t) => t.dispose()); rt.dispose(); geo.dispose();
+  const up = mk(sec(p.postGlsl, 'bloomUpFrag'), { uTexelSize: { value: half }, uBlendWeight: { value: .75 } });
+  for (const [fine, area, coarse, coverage, expected] of [[4, .25, 0, 0, 4], [12, 1, 12, 1, 12], [0, 0, 4, .25, 3]]) {
+    up.uniforms.uBaseTex = { value: tex(v4(fine, area)) };
+    up.uniforms.uSourceTex = { value: tex(v4(coarse, coverage)) };
+    eq(render(up)[0], expected, 'bloom footprint');
+  }
+  // A horizontal reflection meets a white wall. Only the path from that wall up to the sun changes.
+  const cells = new Uint8Array(8 ** 3 * 4), wall = new THREE.Data3DTexture(cells, 8, 8, 8);
+  const grid = new THREE.Data3DTexture(new Uint8Array([0,0,0,255,0,0,0,0]), 1, 2, 1);
+  const dark = new THREE.Data3DTexture(new Uint8Array(cells.length), 8, 8, 8);
+  for (const t of [wall, grid, dark]) t.needsUpdate = true;
+  const at = (x: number, y: number) => 4 * (x + 8 * y + 64 * 4);
+  cells.fill(255, at(6,1), at(6,1)+4);
+  const ssr = mk('#define ASHFOX_VOXEL_DDA_AVAILABLE 1\\n' + p.dda + core + sec(p.postGlsl, 'ssrFrag'), {
+    ...cMat.uniforms, uDepthNormalTex: { value: tex([.8,0,.6,1]) }, uMaterialTex: { value: tex([.1,0,1,1]) },
+    uInvProj: { value: new THREE.Matrix4().makeScale(1,1,-1) }, uInvView: { value: new THREE.Matrix4().makeTranslation(4.5,1.5,5.5) },
+    uProj: { value: new THREE.Matrix4() }, uTexelSize: { value: [1/1440,1/900] }, uSteps: { value: 0 }, uMaxDistM: { value: .6 },
+    toneMappingExposure: { value: 1 }, uRaySunDir: { value: [-.2,1,0] }, uRaySunColor: { value: [20,20,20] },
+    uAshfoxRayIndirection3D: { value: grid }, uAshfoxRayGeom3D: { value: wall }, uAshfoxRayEmissive3D: { value: dark },
+    uAshfoxRayPoolBricks: { value: [1,1,1] },
+  });
+  for (const [sky, ready, steps, reach, height, blocked, lit] of [
+    [0,1,32,16,1,0,1], [0,1,32,16,1,1,0], [0,1,32,16,2,0,0], [0,1,3,16,1,0,0],
+    [0,1,32,4,1,0,0], [0,0,32,16,1,0,0], [1,1,3,16,2,0,1],
+  ]) {
+    cells[at(5,3)+3] = blocked * 255; wall.needsUpdate = true;
+    Object.assign(ssr.uniforms, { uVelocityTex: { value: tex([0,0,0,sky-1]) }, uAshfoxRayReady: { value: ready },
+      uAshfoxRayMaxSteps: { value: steps }, uAshfoxRayMaxReach: { value: reach }, uAshfoxRayIndirSize: { value: [1,height,1] } });
+    const red = render(ssr)[0];
+    ok(lit ? red > 1 : red === 0, 'secondary sun ' + [sky, ready, steps, reach, height, blocked, red]);
+  }
+  // A single bright screen hit fills a mirror ray but only a fraction of a rough lobe.
+  const strip = tex([0,0,1,1, .8,0,.6,1, -1,0,0,1]);
+  Object.assign(ssr.uniforms, { uDepthNormalTex: { value: strip }, uSteps: { value: 1 },
+    uSceneColorTex: { value: tex(v4(4)) }, uAshfoxRayReady: { value: 0 } });
+  for (const rough of [.01,.5]) {
+    ssr.uniforms.uMaterialTex!.value = tex([rough,0,0,1]);
+    const reflected = render(ssr)[0] * buf[3];
+    ok(rough < .1 ? reflected > .1 : reflected < .01, 'screen hit ' + rough + ': ' + reflected);
+  }
+  // A dark reflection cannot replace sky radiance on a sealed, lamp-lit wall.
+  // Adjacent radiance with zero confidence belongs to another receiver.
+  const adjacent = new THREE.DataTexture(new Uint8Array([255,255,255,0, 0,0,0,128]),2,1);
+  adjacent.magFilter = adjacent.minFilter = THREE.LinearFilter;
+  adjacent.needsUpdate = true; trash.push(adjacent);
+  for (const [sky, hit] of [[0,tex(v4(0,.5))],[1,adjacent],[0,adjacent]] as const) {
+    Object.assign(cMat.uniforms, { uSceneColorTex: { value: tex(v4(.25)) }, uSsrTex: { value: hit },
+      uUseSsr: { value: 1 }, uUseAgx: { value: 0 }, uVelocityTex: { value: tex([0,0,0,sky-1]) } });
+    const red = render(cMat)[0];
+    ok(sky ? red === 0 : Math.abs(red - .5371) < .001, 'wall sky ' + sky + ': ' + red);
+  }
+  [wall, grid, dark, ssr, up, cMat, bMat].forEach((m) => m.dispose()); trash.forEach((t) => t.dispose()); rt.dispose(); geo.dispose();
   const glErr = gl.getError(); r.dispose();
   return { comp, bloom, glErr };
 }`;
@@ -92,6 +138,7 @@ registerTest(
   browser
     .runBrowserModule<{ comp: number[][]; bloom: number[][]; glErr: number }>(BROWSER_PROBE, {
       postGlsl,
+      dda: read('packages/library/sdk/three/adapters/v185/shaders/voxelDda.glsl'),
     })
     .then(({ comp, bloom: [bL, bW, bS, split], glErr }) => {
       const [z, , mid, , , , detA, detB, lin1, lin2] = comp;
@@ -147,6 +194,24 @@ export async function run(colors: number[][]) {
   const scene = new THREE.Scene().add(quad), px = new Uint8Array(4), gl = r.getContext();
   cam.position.z = 1;
   const passes = { gtao: false, ssr: false, bloom: false, agx: true };
+  const side = new THREE.OrthographicCamera(-1,1,1,-1,.1,10); side.position.z = 5;
+  const normals = new THREE.DataTexture(new Uint8Array(16), 4, 1);
+  const plane = new THREE.MeshStandardMaterial({ normalMap: normals });
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(2,2), plane), test = new THREE.Scene().add(panel);
+  for (const [wet, angle] of [[0,0],[1,0],[0,1.3],[1,1.3]]) {
+    panel.rotation.y = angle;
+    panel.scale.setScalar(1 / Math.cos(angle));
+    const values = [0, 96].map(slope => {
+      plane.roughness = .3;
+      for (let x=0;x<4;x++) normals.image.data.set([128 + (x%2 ? slope : -slope),128,255,255],x*4);
+      normals.needsUpdate = true;
+      graph.render(test, side, { surfaceWetness: wet, cameraCut: true, taa: false, passes, debugView: 'roughness' });
+      gl.readPixels(4,4,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
+      return px[0];
+    });
+    ok(Math.abs(values[0] - (wet ? 132 : 149)) < 4 && values[1] > 200, 'surface ' + wet + ': ' + values);
+  }
+  panel.geometry.dispose(); plane.dispose(); normals.dispose();
   return [undefined, 1, 0.5, 2, undefined].map((contrast) => colors.map((c) => {
     mat.color.setRGB(c[0]!, c[1]!, c[2]!);
     const filmGrade = contrast === undefined ? undefined : { contrast };

@@ -21,7 +21,13 @@ interface AtlasSettings {
   table: ReturnType<typeof packTerrainSurfaceLayerUniforms> | undefined;
 }
 
+type SurfaceProgram = Pick<
+  THREE.WebGLProgramParametersWithUniforms,
+  'uniforms' | 'vertexShader' | 'fragmentShader'
+>;
+
 interface PomBinding {
+  readonly inject: (shader: SurfaceProgram) => void;
   readonly base: ThreeProgramHook;
   readonly tag: () => string;
   readonly atlas?: AtlasSettings;
@@ -32,12 +38,12 @@ const pomBindings = new WeakMap<THREE.Material, PomBinding>();
 export function installPomMaterialHook(
   std: THREE.MeshStandardMaterial,
   tag: () => string,
-  inject: (shader: THREE.WebGLProgramParametersWithUniforms) => void,
+  inject: PomBinding['inject'],
   atlas?: AtlasSettings,
 ): void {
   const hooks = threeAdapter().materialHooks;
   const base = pomBindings.get(std)?.base ?? hooks.read(std);
-  pomBindings.set(std, { base, tag, atlas });
+  pomBindings.set(std, { base, tag, atlas, inject });
   hooks.install(std, {
     cacheKey: () => `${base.cacheKey?.call(std) ?? ''}|${tag()}`,
     compile: (shader, r) => {
@@ -46,6 +52,25 @@ export function installPomMaterialHook(
     },
   });
   std.needsUpdate = true;
+}
+
+// Replay the material's surface program at the screen pass resolution.
+export function bindScreenSurface(source: THREE.Material, proxy: THREE.ShaderMaterial) {
+  if (!(source instanceof THREE.MeshStandardMaterial)) return;
+  if (source.normalMap && !proxy.defines.ASHFOX_GBUF_ARR_NORM)
+    proxy.defines.USE_NORMALMAP_TANGENTSPACE = 1;
+  proxy.uniforms.normalScale = { value: source.normalScale };
+  const binding = pomBindings.get(source);
+  if (!binding) return;
+  for (const key of [
+    'ASHFOX_GROUND_ARRAY',
+    'ASHFOX_ARCHETYPE_ARRAY',
+    'ASHFOX_SCATTER_COLS',
+    'ASHFOX_SCATTER_ROWS',
+  ]) {
+    if (source.defines?.[key] !== undefined) proxy.defines[key] = source.defines[key];
+  }
+  binding.inject(proxy);
 }
 
 // Aerial variants start from the authored hook and own their live atlas uniforms.
@@ -57,6 +82,7 @@ export function installVariantHooks(
   const binding = pomBindings.get(source);
   const hooks = threeAdapter().materialHooks;
   if (!binding?.atlas) {
+    if (binding) pomBindings.set(clone, binding);
     hooks.install(clone, inherited);
     return;
   }
@@ -139,10 +165,7 @@ function bindAtlasPom(
   );
 }
 
-function patchAtlasShader(
-  shader: THREE.WebGLProgramParametersWithUniforms,
-  settings: AtlasSettings,
-) {
+function patchAtlasShader(shader: SurfaceProgram, settings: AtlasSettings) {
   const { surface, table } = settings;
   const response = surface && packSurfaceResponse(surface.layers, surface.layers.length);
   if (surface && table)

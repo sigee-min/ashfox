@@ -6,6 +6,8 @@ import { POST_MATERIAL_DEFAULTS } from '../../spec/post';
 import { WETNESS_TUNING } from '../../spec/wetness';
 import { threeAdapter, withRenderState } from './adapter';
 import { bindProxyEmission } from './regionalEmission';
+import { bindScreenSurface } from './atlasPom';
+import { surfaceWeather } from './worldAtmoMaterials';
 import { regionalNormal } from './regionalNormal';
 import { regionalPoses } from './post/motion';
 import { isFoliage, readFloraSwayConfig } from './worldFlora';
@@ -73,8 +75,6 @@ const DEFAULT_WET_RIPPLE = new THREE.Vector4(
   WETNESS_TUNING.verticalSheenGain,
   WETNESS_TUNING.skyExposureDryCutoff,
 );
-
-const wetRippleTmp = new THREE.Vector4();
 
 const isPositiveFinite = (v: number | undefined): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -190,7 +190,7 @@ const resolveTerrainSources = (
         std?.normalMap ??
         ud.__ashfoxNormalTex ??
         findAtlasEntry(obj, '__ashfoxArrOwners', 'terrain_normal', gridAtlas))
-      : null;
+      : (std?.normalMap ?? null);
   const emissiveTex = isWater
     ? null
     : (std?.emissiveMap ??
@@ -390,30 +390,32 @@ const syncProxyWetness = (
   // glTF packed terrain sets metallicFactor=1 as a multiplier for orm.b (0 on dielectrics).
   const metal =
     hasPackedAtlas && !ormhTex ? 0 : std ? std.metalness : readUniformFloat(src, 'metalness', 0);
-  const puddle = readUniformFloat(src, 'uAshfoxPuddleCoverage', puddleCoverage);
-  const wet = readUniformFloat(src, 'uAshfoxSurfaceWetness', surfaceWetness);
-  const rain = readUniformFloat(src, 'uAshfoxRainIntensity', rainIntensity);
-  // Without a bound ORMH atlas, keep uncrushed dielectric base roughness for wet/puddle parity.
-  const baseRough = isWater
-    ? rough
-    : hasPackedAtlas && !ormhTex
-      ? Math.max(rough, 0.82)
-      : Math.max(0.04, Math.min(1, rough));
-  u.uRoughness!.value = baseRough;
+  u.uRoughness!.value = rough;
   u.uMetalness!.value = Math.max(0, Math.min(1, metal));
-  u.uPuddleCoverage!.value = isWater ? 0 : Math.max(0, Math.min(1, puddle));
-  u.uSurfaceWetness!.value = Math.max(0, Math.min(1, wet));
-  u.uRainIntensity!.value = isWater ? 0 : Math.max(0, Math.min(1, rain));
   u.uWetExposureMode!.value = isWater ? 0 : wetMode;
-  readUniformVec4(
-    src,
-    'uAshfoxWetTuning',
-    u.uWetTuning!.value as THREE.Vector4,
-    DEFAULT_WET_TUNING,
-  );
-  readUniformVec4(src, 'uAshfoxWetRipple', wetRippleTmp, DEFAULT_WET_RIPPLE);
-  (u.uWetRippleParams!.value as THREE.Vector2).set(wetRippleTmp.x, wetRippleTmp.y);
-  u.uWetDryCutoff!.value = wetRippleTmp.w;
+  if (!surfaceWeather.has(src)) {
+    u.uAshfoxPuddleCoverage!.value = isWater
+      ? 0
+      : readUniformFloat(src, 'uAshfoxPuddleCoverage', puddleCoverage);
+    u.uAshfoxSurfaceWetness!.value = isWater
+      ? 0
+      : readUniformFloat(src, 'uAshfoxSurfaceWetness', surfaceWetness);
+    u.uAshfoxRainIntensity!.value = isWater
+      ? 0
+      : readUniformFloat(src, 'uAshfoxRainIntensity', rainIntensity);
+    readUniformVec4(
+      src,
+      'uAshfoxWetTuning',
+      u.uAshfoxWetTuning!.value as THREE.Vector4,
+      DEFAULT_WET_TUNING,
+    );
+    readUniformVec4(
+      src,
+      'uAshfoxWetRipple',
+      u.uAshfoxWetRipple!.value as THREE.Vector4,
+      DEFAULT_WET_RIPPLE,
+    );
+  }
   u.uHasPackedOrmh!.value = ormhTex && (hasPackedAtlas || std?.metalnessMap === ormhTex) ? 1 : 0;
   u.uHasLayerWetTex!.value = layerWet.active;
   u.uLayerWetTex!.value = layerWet.tex;
@@ -439,9 +441,10 @@ const syncProxyNormals = (
   u.uWaveAmplitude!.value = waveAmplitude;
   u.uWaveTime!.value = matWaveTime;
   u.uWavePrevTime!.value = resetMotion ? matWaveTime : prevWaveTime;
-  u.uRippleTime!.value = isWater
-    ? matWaveTime * Math.max(0, readUniformFloat(src, 'uMotionSpeed', 1))
-    : readUniformFloat(src, 'uAshfoxRippleTime', rippleTime);
+  if (!surfaceWeather.has(src))
+    u.uAshfoxRippleTime!.value = isWater
+      ? matWaveTime * Math.max(0, readUniformFloat(src, 'uMotionSpeed', 1))
+      : readUniformFloat(src, 'uAshfoxRippleTime', rippleTime);
   setTexUniform(u, 'uHasNormalMap', 'uNormalMap', basinNorm, fallbackTex);
 };
 
@@ -492,7 +495,7 @@ export class PostGbufferPass {
   ) {
     const aerial = threeAdapter().shaders.aerial;
     this.vertShader = regionalNormal + vertShader;
-    this.fragShader = `${aerial.surfaceFilm}\n${fragShader}`;
+    this.fragShader = `${aerial.surfaceFilm}\n${aerial.weatherPars}\n${fragShader.replace('// @ashfox:weather', aerial.weather)}`;
   }
   private readonly vertShader: string;
   private readonly fragShader: string;
@@ -593,15 +596,20 @@ export class PostGbufferPass {
           : {}),
         uRoughness: { value: POST_MATERIAL_DEFAULTS.roughness },
         uMetalness: { value: 0 },
-        uPuddleCoverage: { value: POST_MATERIAL_DEFAULTS.puddleCoverage },
         uReflectMask: { value: POST_MATERIAL_DEFAULTS.reflectMask },
-        uSurfaceWetness: { value: 0 },
-        uRainIntensity: { value: 0 },
-        uWetRippleParams: {
-          value: new THREE.Vector2(WETNESS_TUNING.rippleFrequency, WETNESS_TUNING.rippleSpeed),
-        },
-        uWetTuning: { value: DEFAULT_WET_TUNING.clone() },
-        uWetDryCutoff: { value: WETNESS_TUNING.skyExposureDryCutoff },
+        ...(surfaceWeather.get(source) ?? {
+          uAshfoxPuddleCoverage: { value: POST_MATERIAL_DEFAULTS.puddleCoverage },
+          uAshfoxSurfaceWetness: { value: 0 },
+          uAshfoxRainIntensity: { value: 0 },
+          uAshfoxRippleTime: { value: 0 },
+          uAshfoxWetRipple: { value: DEFAULT_WET_RIPPLE.clone() },
+          uAshfoxWetTuning: { value: DEFAULT_WET_TUNING.clone() },
+          uAshfoxShoreMap: { value: this.fallbackTex },
+          uAshfoxShoreRange: { value: new THREE.Vector4(0, 0, 0, 0) },
+          uAshfoxShoreBounds: { value: new THREE.Vector4() },
+          uAshfoxSnowIntensity: { value: 0 },
+          uAshfoxSnowMaterial: { value: new THREE.Vector4() },
+        }),
         uWetExposureMode: { value: isWater ? 0 : wetMode },
         uEntityWetExposure: { value: 1 },
         uHasPackedOrmh: { value: 0 },
@@ -619,7 +627,6 @@ export class PostGbufferPass {
         uHasNormalMap: { value: 0 },
         uNormalMap: { value: sources.arrNorm ? sources.basinNorm! : this.fallbackTex },
         uRippleParams: { value: new THREE.Vector3(0, 0, 0) },
-        uRippleTime: { value: 0 },
         uHasEmissiveMap: { value: 0 },
         uEmissiveMap: { value: sources.arrEmissive ? sources.emissiveTex! : this.fallbackTex },
         uEmissiveArrGrid: { value: new THREE.Vector2(1, 1) },
@@ -662,6 +669,7 @@ export class PostGbufferPass {
       if (ref) mat.uniforms.uEntityWetExposure!.value = ref.value;
       mat.uniformsNeedUpdate = true;
     };
+    bindScreenSurface(source, mat);
     geometryPrograms.get(source)?.(mat);
     variants.byKey.set(key, mat);
     return mat;

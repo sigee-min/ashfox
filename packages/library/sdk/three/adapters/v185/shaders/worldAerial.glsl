@@ -645,12 +645,7 @@ varying float vAshfoxSkyAccess;
 varying float vAshfoxSkyExposure;
 varying vec3 vAshfoxWetPos;
 varying vec3 vAshfoxWetNorm;
-uniform float uAshfoxRainIntensity;
 uniform bool uAshfoxOpenAir;
-uniform float uAshfoxSurfaceWetness;
-uniform float uAshfoxSnowIntensity;
-uniform float uAshfoxPuddleCoverage;
-uniform float uAshfoxRippleTime;
 uniform vec4 uAshfoxLampHazeParams;
 #define ASHFOX_ROOM_LIGHT
 uniform mat4 uAshfoxLampFrame;
@@ -765,6 +760,12 @@ bool ashfoxInLampRoom(int i, vec3 p) {
 }
 
 #endif
+// @section weather_pars
+uniform float uAshfoxRainIntensity;
+uniform float uAshfoxSurfaceWetness;
+uniform float uAshfoxSnowIntensity;
+uniform float uAshfoxPuddleCoverage;
+uniform float uAshfoxRippleTime;
 uniform sampler2D uAshfoxShoreMap;
 uniform vec4 uAshfoxShoreBounds;
 uniform vec4 uAshfoxShoreRange;
@@ -944,26 +945,37 @@ if (ashfoxRoom != 0) {
 int ashfoxLampEnd = uAshfoxLampPool.x == NUM_POINT_LIGHTS ? uAshfoxLampPool.y : NUM_POINT_LIGHTS;
 uint ashfoxLampMask = 0u;
 #endif
+// @section surface_weather
+// r185's base mip applies to the dry substrate, before the film.
+roughnessFactor = max(roughnessFactor, 0.0525);
+float ashfoxWetFoot = max(length(dFdx(vAshfoxWetPos.xz)), length(dFdy(vAshfoxWetPos.xz)));
+float ashfoxLocalFilmCov = 0.0;
+float ashfoxPoolMask = 0.0;
 #ifdef ASHFOX_TERRAIN_FLAGS
 if ((ashfoxSurfaceFlags & 16u) == 0u && uAshfoxSnowIntensity > 0.0) {
   float snowCover = ashfoxWetSkyMask(ashfoxExposure, uAshfoxSnowIntensity, uAshfoxWetRipple.w)
     * max(normalize(vAshfoxWetNorm).y, 0.0);
-  material.diffuseColor = mix(material.diffuseColor, ASHFOX_SNOW_ALBEDO, snowCover);
-  material.diffuseContribution = material.diffuseColor * (1.0 - material.metalness);
-  material.roughness = mix(material.roughness, ASHFOX_SNOW_ROUGHNESS, snowCover);
+  diffuseColor.rgb = mix(diffuseColor.rgb, ASHFOX_SNOW_ALBEDO, snowCover);
+  roughnessFactor = mix(roughnessFactor, ASHFOX_SNOW_ROUGHNESS, snowCover);
 }
 if ((ashfoxSurfaceFlags & 8u) == 0u)
+#elif defined(ASHFOX_SCREEN_LAYER)
+if (layerWet && uFoliage < 0.5 && uIsWater < 0.5)
 #endif
 if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
   vec3 ashfoxWetN = normalize(vAshfoxWetNorm);
   float ashfoxUpFacing = clamp(ashfoxWetN.y, -1.0, 1.0);
   float ashfoxSkyExp = clamp(ashfoxExposure, 0.0, 1.0);
-  float ashfoxPorosity = (1.0 - material.metalness) * clamp(material.roughness, 0.15, 1.0);
+  float ashfoxPorosity = (1.0 - metalnessFactor) * clamp(roughnessFactor, 0.15, 1.0);
   float ashfoxWall = 0.48;
   float ashfoxDarkening = 1.0;
   float ashfoxFloor = ASHFOX_WET_FLOOR;
 #ifdef ASHFOX_TERRAIN_FLAGS
   ashfoxPorosity = float((ashfoxSurfaceFlags >> 6u) & 255u) / 255.0;
+#elif defined(ASHFOX_SCREEN_LAYER)
+  if (uHasLayerWetTex > 0.5 && vAtlasLayer >= -0.25) ashfoxPorosity = lpPorosity;
+#endif
+#if defined(ASHFOX_TERRAIN_FLAGS) || defined(ASHFOX_SCREEN_LAYER)
   ashfoxWall = ashfoxRelief.w;
   ashfoxDarkening = ashfoxRainResponse.z;
   ashfoxFloor = ashfoxRainResponse.w;
@@ -974,7 +986,7 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
   if (uAshfoxShoreRange.z > 0.5) {
     vec2 ashfoxShoreUv = (vAshfoxWetPos.xz - uAshfoxShoreBounds.xy) * uAshfoxShoreBounds.zw;
     if (ashfoxShoreUv.x >= 0.0 && ashfoxShoreUv.x <= 1.0 && ashfoxShoreUv.y >= 0.0 && ashfoxShoreUv.y <= 1.0) {
-      vec4 ashfoxShoreTex = texture2D(uAshfoxShoreMap, ashfoxShoreUv);
+      vec4 ashfoxShoreTex = textureLod(uAshfoxShoreMap, ashfoxShoreUv, 0.0);
       float ashfoxLocalWaterY = uAshfoxShoreRange.x + ((ashfoxShoreTex.r * 65280.0 + ashfoxShoreTex.g * 255.0) / 65535.0) * uAshfoxShoreRange.y;
       ashfoxShoreWet = ashfoxBankCapillaryMask(vAshfoxWetPos.y, ashfoxLocalWaterY, ashfoxShoreTex.b, ashfoxUpFacing, ashfoxPorosity);
     }
@@ -982,21 +994,20 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
   // Separate absorbed moisture from eligible pooled water-film coverage (shared with G-buffer).
   float ashfoxRainAbsorb = ashfoxRainAbsorption(ashfoxRainWet, ashfoxUpFacing, ashfoxWall);
   float ashfoxAbsorbWet = max(ashfoxRainAbsorb, ashfoxShoreWet);
-  float ashfoxPoolMask = 0.0;
-#ifdef ASHFOX_TERRAIN_FLAGS
-  if (material.metalness < 0.5) {
+#if defined(ASHFOX_TERRAIN_FLAGS) || defined(ASHFOX_SCREEN_LAYER)
+  if (metalnessFactor < 0.5) {
     ashfoxPoolMask = ashfoxSurfacePoolFilm(vAshfoxWetPos.xz, ashfoxNormAlpha, ashfoxPorosity,
       ashfoxRainWet, uAshfoxPuddleCoverage, ashfoxUpFacing, ashfoxRainResponse.xy);
   }
 #endif
   if (ashfoxAbsorbWet > 0.001 || ashfoxPoolMask > 0.001) {
     float ashfoxWetAmt = clamp(max(ashfoxAbsorbWet, ashfoxPoolMask), 0.0, 1.0);
-    vec3 ashfoxWetAlbedo = material.metalness < 0.5
-      ? ashfoxLeknerDorfWetAlbedo(material.diffuseColor, ashfoxWetAmt * ashfoxDarkening, ashfoxPorosity)
-      : material.diffuseColor;
-    float ashfoxLocalFilmCov = material.metalness < 0.5 ? ashfoxWetAmt : 0.0;
-    float ashfoxFinalRough = ashfoxWetSurfaceRoughness(
-      material.roughness,
+    vec3 ashfoxWetAlbedo = metalnessFactor < 0.5
+      ? ashfoxLeknerDorfWetAlbedo(diffuseColor.rgb, ashfoxWetAmt * ashfoxDarkening, ashfoxPorosity)
+      : diffuseColor.rgb;
+    ashfoxLocalFilmCov = metalnessFactor < 0.5 ? ashfoxWetAmt : 0.0;
+    roughnessFactor = ashfoxWetSurfaceRoughness(
+      roughnessFactor,
       ashfoxAbsorbWet,
       ashfoxShoreWet,
       ashfoxPoolMask,
@@ -1005,19 +1016,8 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
       uAshfoxWetTuning.y,
       ashfoxFloor
     );
-    if (material.metalness < 0.5) {
-      float ashfoxFilmF0 = mix(0.04, 0.0203732, ashfoxLocalFilmCov);
-      material.specularColor = mix(material.specularColor, vec3(ashfoxFilmF0), ashfoxPoolMask > 0.001 ? ashfoxPoolMask : ashfoxLocalFilmCov * 0.5);
-      material.specularColorBlended = mix(material.specularColor, ashfoxWetAlbedo, material.metalness);
-    }
-#ifdef ASHFOX_TERRAIN_FLAGS
-    ashfoxFilmCov = ashfoxLocalFilmCov;
-#endif
-    material.diffuseColor = ashfoxWetAlbedo;
-    material.diffuseContribution = ashfoxWetAlbedo * (1.0 - material.metalness);
-    material.roughness = ashfoxFinalRough;
+    diffuseColor.rgb = ashfoxWetAlbedo;
     if (ashfoxPoolMask > 0.001) {
-      float ashfoxWetFoot = max(length(dFdx(vAshfoxWetPos.xz)), length(dFdy(vAshfoxWetPos.xz)));
       vec3 ashfoxPoolWorldN = ashfoxWetPoolNormal(
         vAshfoxWetPos.xz,
         uAshfoxRippleTime,
@@ -1030,6 +1030,16 @@ if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
     }
   }
 }
+
+// @section film_specular
+if (ashfoxLocalFilmCov > 0.0) {
+  float f0 = mix(0.04, 0.0203732, ashfoxLocalFilmCov);
+  material.specularColor = mix(material.specularColor, vec3(f0), ashfoxPoolMask > 0.001 ? ashfoxPoolMask : ashfoxLocalFilmCov * 0.5);
+  material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, material.metalness);
+}
+#ifdef ASHFOX_TERRAIN_FLAGS
+ashfoxFilmCov = ashfoxLocalFilmCov;
+#endif
 
 // @section lights_body
 if (ashfoxRoom != 0) {

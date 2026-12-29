@@ -419,6 +419,7 @@ fn fragment(
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let room = room_at(in.world_position.xyz, in.world_normal);
     var basin = 0.0;
+    var leaf_transmission = 0.0;
     let tag = get_tag(in.instance_index);
     var state = 0.0;
     var opacity = 1.0;
@@ -461,22 +462,11 @@ fn fragment(
 
             let packed = textureSampleGrad(layer_normal, surface_sampler, uv, slice, dx, dy);
             let n = packed.xyz * 2.0 - vec3<f32>(1.0);
-            pbr_input.N = normalize(t * n.x + b * n.y + wn * n.z);
+            pbr_input.N = t * n.x + b * n.y + wn * n.z;
             let ao = pbr_input.diffuse_occlusion;
             pbr_input.diffuse_occlusion = select(ao * mr.r, min(ao, vec3(mr.r)), room < layers.room_end);
             if traits.w < 0.0 {
-                // The layer owns transmission. Shape its backlit lobe with the
-                // delivered power, leaving Bevy to light and shadow both sides.
-                var transmission = traits.x * layers.flora.w;
-                if lights.n_directional_lights > 0u {
-                    let sun = lights.directional_lights[0].direction_to_light;
-                    let half_dir = normalize(sun + pbr_input.N * 0.35);
-                    let back = pow(max(dot(pbr_input.V,-half_dir),0.00001), layers.flora.z);
-                    let wrap = saturate(0.42 - 0.58 * dot(pbr_input.N,sun));
-                    // Redistribute only the remaining diffuse energy.
-                    transmission += transmission * (1.0 - transmission) * saturate(back + 0.38 * wrap);
-                }
-                pbr_input.material.diffuse_transmission = transmission;
+                leaf_transmission = traits.x * layers.flora.w;
             } else if traits.w > 0.0 {
                 basin = packed.a;
                 here.response = layers.surfaces[layer * 3u + 1u];
@@ -504,7 +494,25 @@ fn fragment(
             pbr_input.material.emissive = vec4(pbr_input.material.base_color.rgb,1.0);
         }
     }
+    // Emission-only draws need no BRDF. The material uniform keeps the
+    // normal derivatives uniform, ahead of per-pixel cutouts.
     let only = layers.emission_gain > 0.0;
+    var wet_res: AshfoxWetSurfaceResult;
+    if !only {
+        wet_res = ashfox_eval_wet_surface(
+            pbr_input.material.base_color.rgb,
+            pbr_input.material.perceptual_roughness,
+            pbr_input.material.metallic,
+            pbr_input.N,
+            in.world_normal,
+            in.world_position.xyz,
+            basin,
+            here,
+        );
+        let closed = finalizeSurface(wet_res.normal, wet_res.perceptual_roughness);
+        pbr_input.N = closed.xyz;
+        pbr_input.material.perceptual_roughness = closed.w;
+    }
     if only && state < 0.0 { discard; }
     let gain = select(1.0, layers.emission_gain, only);
     pbr_input.material.emissive = vec4(surface_emission(state, pbr_input.material.emissive.rgb, gain), 1.0);
@@ -513,29 +521,13 @@ fn fragment(
         pbr_input.material.alpha_cutoff,
         pbr_input.material.base_color,
     );
-    if layers.emission_gain > 0.0 {
+    if only {
         var result: FragmentOutput;
         let emitted = pbr_input.material.emissive.rgb * view.exposure;
         result.color = main_pass_post_lighting_processing(pbr_input, vec4(emitted, pbr_input.material.base_color.a));
         return result;
     }
-    let geom_n = normalize(in.world_normal);
-    let wet_res = ashfox_eval_wet_surface(
-        pbr_input.material.base_color.rgb,
-        pbr_input.material.perceptual_roughness,
-        pbr_input.material.metallic,
-        pbr_input.material.clearcoat,
-        pbr_input.material.clearcoat_perceptual_roughness,
-        pbr_input.N,
-        geom_n,
-        in.world_position.xyz,
-        basin,
-        here,
-    );
     pbr_input.material.base_color = vec4<f32>(wet_res.base_color, pbr_input.material.base_color.a);
-    pbr_input.material.perceptual_roughness = wet_res.perceptual_roughness;
-    pbr_input.material.clearcoat = wet_res.clearcoat;
-    pbr_input.material.clearcoat_perceptual_roughness = wet_res.clearcoat_roughness;
     if (wet_res.film_cov > 0.001) {
         let f0 = mix(0.04, ASHFOX_WET_F0, wet_res.film_cov);
         let f0_blend = select(wet_res.film_cov * 0.5, wet_res.pool_mask, wet_res.pool_mask > 0.001);
@@ -545,7 +537,17 @@ fn fragment(
             f0_blend,
         );
     }
-    pbr_input.N = wet_res.normal;
+    // Shape the transmitted lobe with the same closed normal as Bevy lighting.
+    if leaf_transmission > 0.0 {
+        if lights.n_directional_lights > 0u {
+            let sun = lights.directional_lights[0].direction_to_light;
+            let half_dir = normalize(sun + pbr_input.N * 0.35);
+            let back = pow(max(dot(pbr_input.V,-half_dir),0.00001), layers.flora.z);
+            let wrap = saturate(0.42 - 0.58 * dot(pbr_input.N,sun));
+            leaf_transmission += leaf_transmission * (1.0 - leaf_transmission) * saturate(back + 0.38 * wrap);
+        }
+        pbr_input.material.diffuse_transmission = leaf_transmission;
+    }
     @if(ASHFOX_INSTANCE_FACTORS) {
         sky = f32(u32(round(in.uv_b.x)) >> 12u) / 255.;
         let block = f32(u32(round(in.uv_b.y)) >> 16u) / 15.;
@@ -569,7 +571,7 @@ fn fragment(
     }
     if room == layers.room_end && wet_res.pool_mask > 0.001 {
         let v = normalize(view.world_position - in.world_position.xyz);
-        let refl = reflect(-v, wet_res.normal);
+        let refl = reflect(-v, pbr_input.N);
         let sky_miss = ashfox_wet_storm_env_radiance(
             refl,
             wet.env_horizon,
@@ -577,9 +579,9 @@ fn fragment(
             wet.storm,
             wet.cloud_cover,
             wet.daylight,
-            wet_res.perceptual_roughness,
+            pbr_input.material.perceptual_roughness,
         ) * view.exposure;
-        let fr = clamp(wet_res.pool_mask * ashfox_wet_fresnel(max(dot(v, wet_res.normal), 0.0)), 0.0, 1.0);
+        let fr = clamp(wet_res.pool_mask * ashfox_wet_fresnel(max(dot(v, pbr_input.N), 0.0)), 0.0, 1.0);
         out.color = vec4<f32>(mix(out.color.rgb, sky_miss * sky, fr), out.color.a);
     }
 {AFTER_LIGHTING}    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
