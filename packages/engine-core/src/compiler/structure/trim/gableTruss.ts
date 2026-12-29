@@ -52,21 +52,21 @@ const resolveGableTrussTiles = (
   readonly postTile: string;
   readonly collarTile: string;
 } => {
-  if (!prof.timberFrame) {
+  if (!prof.timber_frame) {
     return {
-      beamTile: prof.slots.frame.beltTile,
-      postTile: prof.slots.frame.primaryTile,
-      collarTile: prof.slots.opening.headerTile,
+      beamTile: prof.frame.belt_tile,
+      postTile: prof.frame.primary_tile,
+      collarTile: prof.opening.header_tile,
     };
   }
   if (masonryWall) {
-    const stone = prof.slots.opening.keystoneTile;
-    return { beamTile: stone, postTile: stone, collarTile: prof.archTile };
+    const stone = prof.opening.keystone_tile;
+    return { beamTile: stone, postTile: stone, collarTile: prof.arch_tile };
   }
   return {
-    beamTile: prof.slots.frame.beltTile,
-    postTile: prof.slots.frame.primaryTile,
-    collarTile: prof.slots.crown.eaveTile,
+    beamTile: prof.frame.belt_tile,
+    postTile: prof.frame.primary_tile,
+    collarTile: prof.crown.eave_tile,
   };
 };
 
@@ -543,7 +543,7 @@ const emitSingleGable = (
   const openings = collectGableOpenings(t, g, isTrimOpeningCell);
   const feature = hasOpening || openings.exclusions.length ? null : pickGableFeatureCell(t, g);
   if (feature)
-    openings.addFeature(feature.uMid, feature.row.y, feature.useWindow && prof.timberFrame);
+    openings.addFeature(feature.uMid, feature.row.y, feature.useWindow && prof.timber_frame);
   let count = emitGableTrussFraming(t, g, prof, openings);
   if (feature) {
     count += feature.useWindow

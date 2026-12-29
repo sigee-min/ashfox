@@ -99,9 +99,9 @@ export const resolveSurfaces = (
     highlight,
     trim: fittings,
     glazing,
-    pane: trim.slots.opening.paneTile,
+    pane: trim.opening.pane_tile,
     foliage,
-    pipe: trim.slots.details.pipeBracketTile,
+    pipe: trim.details.pipe_bracket_tile,
   };
 };
 

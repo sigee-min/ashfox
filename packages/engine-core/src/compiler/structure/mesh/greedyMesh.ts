@@ -711,17 +711,10 @@ export const buildStructureBakedMesh = (
     customModels,
     options,
     masonryCapLookup(catalog),
-    (tile) => isPaneTile(catalog, options.trimProfiles?.tileSource(tile) ?? tile),
+    (tile) => isPaneTile(catalog, tile),
   );
   const { blockSettings } = options;
-  const packed = packGreedyMesh(
-    catalog,
-    g,
-    grid,
-    blockSettings,
-    options.tileTextureCache,
-    options.trimProfiles,
-  );
+  const packed = packGreedyMesh(catalog, g, grid, blockSettings, options.tileTextureCache);
   const maxY = Math.min(grid.size[1], options.cutawayY ?? grid.size[1]);
   const descriptors = options.descriptors ?? grid.states.map(describeBlockState);
   const crown = emitVoxelFoliageBatch(

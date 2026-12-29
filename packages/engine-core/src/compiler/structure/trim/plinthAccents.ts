@@ -40,29 +40,30 @@ const emitPlinthSpan = (
   prof: TrimProfile,
   smp: V3,
 ): number => {
-  const p = prof.slots.plinth;
+  const p = prof.plinth;
+  const [depth, height] = p.size;
   const back = DIR_BIT[OPPOSITE[dir]];
   const skip = back | (pos[1] === 0 ? DIR_BIT.down : 0);
   const isReveal = p.style === 'shadow_reveal';
-  const capD = isReveal ? Math.max(0.8, p.depth - 0.5) : p.depth + 0.5;
-  const capTile = isReveal ? (p.revealTile ?? p.capTile) : p.capTile;
+  const capD = isReveal ? Math.max(0.8, depth - 0.5) : depth + 0.5;
+  const capTile = isReveal ? (p.reveal_tile ?? p.cap_tile) : p.cap_tile;
   const specs: Parameters<typeof emitOutwardBoxes>[3][number][] = [
-    [0, p.depth, uStart, uEnd, 0, p.height, p.tile, skip],
-    [0, capD, uStart, uEnd, p.height, p.height + p.capHeight, capTile, back | DIR_BIT.down],
+    [0, depth, uStart, uEnd, 0, height, p.tile, skip],
+    [0, capD, uStart, uEnd, height, height + p.cap_height, capTile, back | DIR_BIT.down],
   ];
   if (p.style === 'stepped_masonry')
-    specs.unshift([0, p.depth + 0.85, uStart, uEnd, 0, 3.6, p.tile, skip]);
-  if (p.style === 'armored_skirt' && p.revealTile) {
+    specs.unshift([0, depth + 0.85, uStart, uEnd, 0, 3.6, p.tile, skip]);
+  if (p.style === 'armored_skirt' && p.reveal_tile) {
     specs.push([
-      p.depth,
-      p.depth + 0.35,
+      depth,
+      depth + 0.35,
       uStart,
       uEnd,
-      p.height - 2.2,
-      p.height - 1.0,
-      p.revealTile,
+      height - 2.2,
+      height - 1.0,
+      p.reveal_tile,
       back,
-      prof.accentLayer,
+      prof.accent_layer,
     ]);
   }
   return emitOutwardBoxes(t, pos, dir, specs, smp);
@@ -91,7 +92,7 @@ const emitPlinthDirRow = (
     const p0 = at(u0);
     const p1 = at(u1);
     const mid = at(Math.floor((u0 + u1) / 2));
-    const d = prof.slots.plinth.depth;
+    const d = prof.plinth.size[0];
     const ext0 = ax ? 0 : cornerWrapExt(t, p0[0], y, p0[2], ox, -1, d);
     const ext1 = ax ? 0 : cornerWrapExt(t, p1[0], y, p1[2], ox, 1, d);
     return emitPlinthSpan(t, p0, dir, -ext0, (u1 - u0 + 1) * 16 + ext1, prof, [
@@ -240,10 +241,10 @@ export const emitCornerQuoins = (t: TrimCtx): number => {
   for (const r of t.ctx.grid.rooms) {
     if (!r.enclosed || r.shape === 'octagon') continue;
     const prof = resolveRoomTrimProfile(t.ctx.grid, r.name, t.profile);
-    if (prof.slots.frame.alwaysCornerPilasters || isTimberRoom(t.ctx.grid, t.ctx.descriptors, r)) {
+    if (prof.frame.always_corner_pilasters || isTimberRoom(t.ctx.grid, t.ctx.descriptors, r)) {
       continue;
     }
-    const tileId = prof.slots.opening.keystoneTile;
+    const tileId = prof.opening.keystone_tile;
     const corners: readonly [number, number, CardinalFacing, CardinalFacing][] = [
       [r.from[0], r.from[2], 'west', 'north'],
       [r.to[0], r.from[2], 'east', 'north'],
@@ -274,7 +275,7 @@ const emitDownspoutCol = (
   const yStart = room.from[1] + 1;
   const yEnd = Math.min(room.to[1], t.ctx.maxY - 1);
   if (yEnd - yStart < 1) return 0;
-  const a = prof.slots.details;
+  const a = prof.details;
   const backSkip = DIR_BIT[OPPOSITE[dir]];
   return emitRuns(
     yStart,
@@ -294,9 +295,9 @@ const emitDownspoutCol = (
         pos,
         dir,
         [
-          [0, 1.5, u0, u1, 0, h16, a.pipeTile, backSkip],
-          [1.5, 2.4, u0 - 0.3, u1 + 0.3, h16 - 3, h16, a.pipeBracketTile, backSkip],
-          [1.5, 2.6, u0 - 0.2, u1 + 0.2, 0, 2.5, a.pipeBracketTile, backSkip],
+          [0, 1.5, u0, u1, 0, h16, a.pipe_tile, backSkip],
+          [1.5, 2.4, u0 - 0.3, u1 + 0.3, h16 - 3, h16, a.pipe_bracket_tile, backSkip],
+          [1.5, 2.6, u0 - 0.2, u1 + 0.2, 0, 2.5, a.pipe_bracket_tile, backSkip],
         ],
         smp,
       );
@@ -336,14 +337,14 @@ const emitSingleSconce = (
   if (!trimSolid(t, fx, y, fz) || trimVox(t, fx + ox, y, fz + oz) > 0) return 0;
   if (isInteriorRoomAirCell(t.ctx.grid, fx + ox, y, fz + oz)) return 0;
   if (isOpeningCell(t.ctx.grid.openings, fx, y, fz)) return 0;
-  const a = prof.slots.details;
+  const a = prof.details;
   const back = DIR_BIT[OPPOSITE[wall]];
   return emitOutwardBoxes(t, [fx, y, fz], wall, [
-    [0, 0.8, 6.5, 9.5, 6.0, 11.0, a.sconceFrameTile, back],
-    [0.8, 3.2, 7.4, 8.6, 9.2, 10.6, a.sconceFrameTile, back],
-    [2.0, 5.0, 6.4, 9.6, 10.6, 12.0, a.sconceFrameTile],
-    [2.0, 5.0, 6.4, 9.6, 4.6, 5.8, a.sconceFrameTile],
-    [2.3, 4.7, 6.8, 9.2, 5.8, 10.6, a.sconceGlowTile, DIR_BIT.up | DIR_BIT.down, 'emissive'],
+    [0, 0.8, 6.5, 9.5, 6.0, 11.0, a.sconce_frame_tile, back],
+    [0.8, 3.2, 7.4, 8.6, 9.2, 10.6, a.sconce_frame_tile, back],
+    [2.0, 5.0, 6.4, 9.6, 10.6, 12.0, a.sconce_frame_tile],
+    [2.0, 5.0, 6.4, 9.6, 4.6, 5.8, a.sconce_frame_tile],
+    [2.3, 4.7, 6.8, 9.2, 5.8, 10.6, a.sconce_glow_tile, DIR_BIT.up | DIR_BIT.down, 'emissive'],
   ]);
 };
 
@@ -368,12 +369,12 @@ const emitVentGrille = (
   dBase: number,
   prof: TrimProfile,
 ): number => {
-  const a = prof.slots.details;
+  const a = prof.details;
   const back = DIR_BIT[OPPOSITE[dir]];
   return emitOutwardBoxes(t, pos, dir, [
-    [dBase, dBase + 0.7, 4.5, 11.5, 2.2, 6.2, a.ventFrameTile, back],
-    [dBase + 0.7, dBase + 1.0, 5.2, 10.8, 2.9, 3.7, a.ventGrilleTile, back],
-    [dBase + 0.7, dBase + 1.0, 5.2, 10.8, 4.5, 5.3, a.ventGrilleTile, back],
+    [dBase, dBase + 0.7, 4.5, 11.5, 2.2, 6.2, a.vent_frame_tile, back],
+    [dBase + 0.7, dBase + 1.0, 5.2, 10.8, 2.9, 3.7, a.vent_grille_tile, back],
+    [dBase + 0.7, dBase + 1.0, 5.2, 10.8, 4.5, 5.3, a.vent_grille_tile, back],
   ]);
 };
 
@@ -421,7 +422,7 @@ const emitRoomFoundationVents = (t: TrimCtx, r: StructureRoomMeta, seen: Set<num
   const y = r.from[1];
   if (!r.enclosed || r.shape === 'octagon' || y < 0 || y >= t.ctx.maxY) return 0;
   const prof = resolveRoomTrimProfile(t.ctx.grid, r.name, t.profile);
-  const dBase = prof.slots.plinth.depth;
+  const dBase = prof.plinth.size[0];
   let count = 0;
   for (const dir of CARDINALS) {
     count += emitDirFoundationVents(t, r, dir, dBase, prof, seen);

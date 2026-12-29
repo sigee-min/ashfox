@@ -442,7 +442,7 @@ export const createShapeLookup = (
     const desc = descriptors[v]!;
     const req = shapeRecipeRequirements(desc);
     const glow = req.needsGlow && isNearEnclosedRoom(grid, x, y, z);
-    const trim = req.needsTrim ? resolveTrimProfileAt(grid, x, y, z, baseProfile).mullionTile : '';
+    const trim = req.needsTrim ? resolveTrimProfileAt(grid, x, y, z, baseProfile).mullion_tile : '';
     const palette = glow ? lit : unlit;
     const variants = (palette[v] ??= new Map<string, ReturnType<ShapeLookup>>());
     const hit = variants.get(trim);

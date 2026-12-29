@@ -340,17 +340,17 @@ const emitGableFrameAndSill = (
   prof: TrimProfile,
   smp: V3,
 ): number => {
-  const o = prof.slots.opening;
+  const o = prof.opening;
   const back = DIR_BIT[OPPOSITE[dir]];
   return emitOutwardBoxes(
     t,
     pos,
     dir,
     [
-      [0, 2.2, 1.2, 3.0, 2.0, 14.2, o.jambTile, back],
-      [0, 2.2, 13.0, 14.8, 2.0, 14.2, o.jambTile, back],
-      [0, 2.6, 0.8, 15.2, 13.5, 15.8, o.headerTile, back],
-      [0, 2.8, 0.8, 15.2, 0.5, 2.5, o.sillTile, back],
+      [0, 2.2, 1.2, 3.0, 2.0, 14.2, o.jamb_tile, back],
+      [0, 2.2, 13.0, 14.8, 2.0, 14.2, o.jamb_tile, back],
+      [0, 2.6, 0.8, 15.2, 13.5, 15.8, o.header_tile, back],
+      [0, 2.8, 0.8, 15.2, 0.5, 2.5, o.sill_tile, back],
     ],
     smp,
   );
@@ -365,8 +365,8 @@ const emitGableShutterWing = (
   prof: TrimProfile,
   smp: V3,
 ): number => {
-  const eave = prof.slots.crown.eaveTile;
-  const trim = prof.slots.opening.jambTile;
+  const eave = prof.crown.eave_tile;
+  const trim = prof.opening.jamb_tile;
   const back = DIR_BIT[OPPOSITE[dir]];
   return emitOutwardBoxes(
     t,
@@ -395,7 +395,7 @@ export const emitGableWindowAssembly = (
   const at = (u: number): V3 => [ax ? u : fixed, gy, ax ? fixed : u];
   const pos = at(uMid);
   const smp: V3 = [pos[0] + ox, gy, pos[2] + oz];
-  const o = prof.slots.opening;
+  const o = prof.opening;
   const back = DIR_BIT[OPPOSITE[dir]];
   let count =
     emitOutwardBoxes(
@@ -403,13 +403,13 @@ export const emitGableWindowAssembly = (
       pos,
       dir,
       [
-        [0, 0.85, 2.8, 13.2, 2.5, 13.5, o.paneTile, back, o.paneLayer],
-        [0.85, 1.65, 7.3, 8.7, 2.5, 13.5, o.mullionTile, back],
-        [0.85, 1.65, 2.8, 13.2, 7.3, 8.7, o.mullionTile, back],
+        [0, 0.85, 2.8, 13.2, 2.5, 13.5, o.pane_tile, back, o.pane_layer],
+        [0.85, 1.65, 7.3, 8.7, 2.5, 13.5, o.mullion_tile, back],
+        [0.85, 1.65, 2.8, 13.2, 7.3, 8.7, o.mullion_tile, back],
       ],
       smp,
     ) + emitGableFrameAndSill(t, pos, dir, prof, smp);
-  if (!withShutters || !prof.timberFrame) return count;
+  if (!withShutters || !prof.timber_frame) return count;
   for (const [u, a, b] of [
     [uMid - 1, 9.5, 15.8],
     [uMid + 1, 0.2, 6.5],
@@ -434,7 +434,7 @@ export const emitGableLouverVent = (
   const [ox, oz] = OUTWARD[dir];
   const pos: V3 = [ax ? uMid : fixed, gy, ax ? fixed : uMid];
   const smp: V3 = [pos[0] + ox, gy, pos[2] + oz];
-  const slatTile = prof.slots.crown.eaveTile;
+  const slatTile = prof.crown.eave_tile;
   const back = DIR_BIT[OPPOSITE[dir]];
   return (
     emitGableFrameAndSill(t, pos, dir, prof, smp) +
@@ -443,7 +443,7 @@ export const emitGableLouverVent = (
       pos,
       dir,
       [
-        [0, 0.75, 2.8, 13.2, 2.4, 13.6, prof.slots.details.ventGrilleTile, back],
+        [0, 0.75, 2.8, 13.2, 2.4, 13.6, prof.details.vent_grille_tile, back],
         ...[3.4, 6.2, 9.0, 11.6].map(
           (sy) => [0.75, 1.8, 2.8, 13.2, sy, sy + 1.3, slatTile, back] as const,
         ),

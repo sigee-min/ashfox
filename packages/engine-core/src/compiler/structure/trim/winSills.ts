@@ -113,19 +113,19 @@ const emitSillRuns = (
   );
 
 const emitWindowFlowerBox = (f: OpeningFrame): number => {
-  const o = f.prof.slots.opening;
+  const o = f.prof.opening;
   return emitSillRuns(
     f,
     (pos, span) => {
-      const boxTile = o.accentTile;
+      const boxTile = o.accent_tile;
       if (!boxTile) {
         throw new Error(
           `Trim profile "${f.prof.arch}" uses flower_box window_accent without opening.accent_tile.`,
         );
       }
       return emitOutwardBoxes(f.t, pos, f.op.wall, [
-        [0, o.sillDepth + 3.5, 1, span - 1, 8, 13, boxTile, f.backSkip],
-        [0, o.sillDepth + 2.5, 2, span - 2, 6.5, 8, o.jambTile, f.backSkip | DIR_BIT.up],
+        [0, o.sill_depth + 3.5, 1, span - 1, 8, 13, boxTile, f.backSkip],
+        [0, o.sill_depth + 2.5, 2, span - 2, 6.5, 8, o.jamb_tile, f.backSkip | DIR_BIT.up],
       ]);
     },
     (u) =>
@@ -151,7 +151,7 @@ const emitUpperBriseLouver = (f: OpeningFrame): number => {
         (u1 - u0 + 1) * 16,
         14.2,
         16.0,
-        f.prof.slots.opening.jambTile,
+        f.prof.opening.jamb_tile,
         upSkip,
       ]);
     },
@@ -159,16 +159,16 @@ const emitUpperBriseLouver = (f: OpeningFrame): number => {
 };
 
 const emitBriseSoleil = (f: OpeningFrame): number => {
-  const o = f.prof.slots.opening;
+  const o = f.prof.opening;
   const lower = emitSillRuns(f, (pos, span) =>
     emitOutwardBox(f.t, pos, f.op.wall, [
-      o.sillDepth,
-      o.sillDepth + 0.9,
+      o.sill_depth,
+      o.sill_depth + 0.9,
       0,
       span,
       13.5,
       15.0,
-      o.jambTile,
+      o.jamb_tile,
       f.backSkip,
     ]),
   );
@@ -176,13 +176,13 @@ const emitBriseSoleil = (f: OpeningFrame): number => {
 };
 
 const emitSillBrackets = (f: OpeningFrame): number => {
-  const o = f.prof.slots.opening;
+  const o = f.prof.opening;
   const ends = f.len > 1 ? [0, f.len - 1] : [0];
   let count = 0;
   for (const u of ends) {
     if (!isSillClear(f, u)) continue;
     const [cx, cz] = [f.op.from[0] + u * f.tx, f.op.from[2] + u * f.tz];
-    const d = Math.max(1.0, o.sillDepth - 1.1);
+    const d = Math.max(1.0, o.sill_depth - 1.1);
     count += emitOutwardBox(f.t, [cx, f.sy, cz], f.op.wall, [
       0,
       d,
@@ -190,7 +190,7 @@ const emitSillBrackets = (f: OpeningFrame): number => {
       u === 0 ? 4 : 15,
       7.5,
       10.5,
-      o.keystoneTile,
+      o.keystone_tile,
       f.backSkip | DIR_BIT.up,
     ]);
   }
@@ -198,22 +198,22 @@ const emitSillBrackets = (f: OpeningFrame): number => {
 };
 
 const emitWindowAccentDetail = (f: OpeningFrame): number => {
-  const o = f.prof.slots.opening;
-  if (o.windowAccent === 'flower_box') return emitWindowFlowerBox(f);
-  if (o.windowAccent === 'brise_soleil') return emitBriseSoleil(f);
-  if (o.windowAccent === 'shutter_bracket') return emitSillBrackets(f);
-  if (o.windowAccent === 'diagnostic_trim' && f.prof.accentTile) {
+  const o = f.prof.opening;
+  if (o.window_accent === 'flower_box') return emitWindowFlowerBox(f);
+  if (o.window_accent === 'brise_soleil') return emitBriseSoleil(f);
+  if (o.window_accent === 'shutter_bracket') return emitSillBrackets(f);
+  if (o.window_accent === 'diagnostic_trim' && f.prof.accent_tile) {
     return emitSillRuns(f, (pos, span) =>
       emitOutwardBox(f.t, pos, f.op.wall, [
-        o.sillDepth - 1.1,
-        o.sillDepth - 0.6,
+        o.sill_depth - 1.1,
+        o.sill_depth - 0.6,
         0,
         span,
         11.2,
         12.5,
-        f.prof.accentTile!,
+        f.prof.accent_tile!,
         f.backSkip,
-        f.prof.accentLayer,
+        f.prof.accent_layer,
       ]),
     );
   }
@@ -221,12 +221,12 @@ const emitWindowAccentDetail = (f: OpeningFrame): number => {
 };
 
 const emitWindowSillExtras = (f: OpeningFrame): number => {
-  const o = f.prof.slots.opening;
+  const o = f.prof.opening;
   const sillCount = emitSillRuns(f, (pos, span) => {
-    const lipD = Math.max(1.2, o.sillDepth - 1.1);
+    const lipD = Math.max(1.2, o.sill_depth - 1.1);
     return emitOutwardBoxes(f.t, pos, f.op.wall, [
-      [0, o.sillDepth, 0, span, 13, 16, o.sillTile, f.backSkip],
-      [0, lipD, 0, span, 10.5, 13, o.sillTile, f.backSkip | DIR_BIT.up],
+      [0, o.sill_depth, 0, span, 13, 16, o.sill_tile, f.backSkip],
+      [0, lipD, 0, span, 10.5, 13, o.sill_tile, f.backSkip | DIR_BIT.up],
     ]);
   });
   return sillCount + emitWindowAccentDetail(f);
@@ -254,15 +254,7 @@ export const emitWindowExtras = (
   const sill = sy >= 0 && sy < t.ctx.maxY ? emitWindowSillExtras(frame) : 0;
   return (
     sill +
-    emitWindowMullions(
-      t,
-      op,
-      span.alongX,
-      span.tx,
-      span.tz,
-      span.len,
-      prof.slots.opening.mullionTile,
-    )
+    emitWindowMullions(t, op, span.alongX, span.tx, span.tz, span.len, prof.opening.mullion_tile)
   );
 };
 
@@ -297,8 +289,8 @@ const emitBracketArm = (
   uB: number,
   prof: TrimProfile,
 ): number => {
-  const c = prof.slots.canopy;
-  const { depth: dLo, cap: dHi, split: ySplit, top } = headerSection(prof.slots.opening);
+  const c = prof.canopy;
+  const { depth: dLo, cap: dHi, split: ySplit, top } = headerSection(prof.opening);
   const skip = DIR_BIT[OPPOSITE[op.wall]] | DIR_BIT.up;
   const arm = bracketArmInterval(c, dHi);
   return emitOutwardBoxes(
@@ -306,10 +298,10 @@ const emitBracketArm = (
     pos,
     op.wall,
     c.style === 'flat_cantilever'
-      ? [[arm.start, arm.end, uA, uB, top, 7.0, c.bracketTile, skip]]
+      ? [[arm.start, arm.end, uA, uB, top, 7.0, c.bracket_tile, skip]]
       : [
-          [arm.start, arm.end, uA, uB, ySplit, 6.5, c.bracketTile, skip],
-          [dLo, dLo + 2.8, uA, uB, 0.8, ySplit, c.bracketTile, skip],
+          [arm.start, arm.end, uA, uB, ySplit, 6.5, c.bracket_tile, skip],
+          [dLo, dLo + 2.8, uA, uB, 0.8, ySplit, c.bracket_tile, skip],
         ],
   );
 };
@@ -341,28 +333,38 @@ const emitCanopyHood = (
   uEnd: number,
   prof: TrimProfile,
 ): number => {
-  const c = prof.slots.canopy;
+  const c = prof.canopy;
   const back = DIR_BIT[OPPOSITE[op.wall]];
   if (c.style === 'flat_cantilever') {
     return emitOutwardBoxes(t, pos, op.wall, [
-      [0, c.projection, uStart, uEnd, 7.0, 9.5, c.roofTile, back],
-      [c.projection, c.projection + 0.8, uStart, uEnd, 6.2, 9.8, c.trimTile, back],
+      [0, c.projection, uStart, uEnd, 7.0, 9.5, c.roof_tile, back],
+      [c.projection, c.projection + 0.8, uStart, uEnd, 6.2, 9.8, c.trim_tile, back],
     ]);
   }
   const upperProj = Math.max(4, Math.floor(c.projection * 0.58));
   const specs: Parameters<typeof emitOutwardBoxes>[3][number][] = [
-    [0, c.projection, uStart, uEnd, 6.5, 9.5, c.roofTile, back],
-    [0, upperProj, uStart, uEnd, 9.5, 12.0, c.trimTile, back | DIR_BIT.down],
+    [0, c.projection, uStart, uEnd, 6.5, 9.5, c.roof_tile, back],
+    [0, upperProj, uStart, uEnd, 9.5, 12.0, c.trim_tile, back | DIR_BIT.down],
   ];
-  if (c.style === 'armored_visor' && c.accentTile) {
-    specs.push([4.5, 7.5, uStart + 2, uEnd - 2, 6.0, 6.5, c.accentTile, DIR_BIT.up, c.accentLayer]);
+  if (c.style === 'armored_visor' && c.accent_tile) {
+    specs.push([
+      4.5,
+      7.5,
+      uStart + 2,
+      uEnd - 2,
+      6.0,
+      6.5,
+      c.accent_tile,
+      DIR_BIT.up,
+      c.accent_layer,
+    ]);
   }
   return emitOutwardBoxes(t, pos, op.wall, specs);
 };
 
 const emitSingleCanopy = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProfile): number => {
   const hy = op.to[1] + 1;
-  if (hy <= 0 || hy >= t.ctx.maxY || prof.slots.canopy.style === 'none') return 0;
+  if (hy <= 0 || hy >= t.ctx.maxY || prof.canopy.style === 'none') return 0;
   const { tx, tz, len } = openingSpan(op);
   if (!hasCanopyClearance(t, op, hy, tx, tz, len)) return 0;
   const [ox, oz] = OUTWARD[op.wall];

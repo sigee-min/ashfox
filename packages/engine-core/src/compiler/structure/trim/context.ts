@@ -202,7 +202,6 @@ export const resolveStructureTrimProfile = (
   const arch = override?.arch ?? grid.trim.defaultArch;
   if (!arch) throw new Error('No default structure style');
   return resolveTrimProfile(grid.trim, arch, {
-    trimProfiles: override?.trimProfiles,
     trimTile: override?.trimTile ?? spec?.trim_tile,
     accentHex: spec?.strip_light_color ?? spec?.accent_color,
   });

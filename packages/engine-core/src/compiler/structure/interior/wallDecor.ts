@@ -414,7 +414,7 @@ export const emitWallDecor = (
     display_tile,
     metal,
     highlight,
-    emissive: trim.slots.opening.paneTile,
+    emissive: trim.opening.pane_tile,
     fixture_tint: catalog.mood(input.style_dna.mood).fixture_tint,
   };
   for (const wc of walls) placeWallFocalAndFlanks(wc, wallInput, props, p, wallSkipCells, out);
