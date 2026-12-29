@@ -24,7 +24,7 @@ structure harbor_lighthouse {
   size = (9b, 26b, 9b);
   outputs = [java_structure, glb];
   palette {
-    base = mix(solids.block_stone_bricks * 80%, solids.block_cobblestone * 20%);
+    base = solids.block_stone_bricks;
     white = solids.block_calcite;
     stripe = solids.block_red_terracotta;
     boards = solids.block_spruce_planks;
@@ -63,7 +63,7 @@ structure harbor_lighthouse {
       door {
         at = center; size = (1b, 2b); block = door; hinge = left;
         frame = post; lintel = beam;
-        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+        porch { depth = 1; floor = base; canopy = boards; pillars = post; lamps = lamp; steps = step; }
       }
     }
     facade ports {

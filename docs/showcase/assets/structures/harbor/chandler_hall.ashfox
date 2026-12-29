@@ -24,7 +24,8 @@ structure chandler_hall {
   outputs = [java_structure, glb];
   palette {
     stair_wood = shapes.block_dark_oak_stairs;
-    base = mix(solids.block_stone_bricks * 80%, solids.block_mossy_stone_bricks * 20%);
+    base = mix(4b, solids.block_stone_bricks * 80%, solids.block_mossy_stone_bricks * 20%);
+    threshold = solids.block_stone_bricks;
     brick = solids.block_bricks;
     wall = solids.block_calcite;
     boards = solids.block_oak_planks;
@@ -37,7 +38,6 @@ structure chandler_hall {
     bed_foot = bluebed.block_blue_bed(facing = west, occupied = false, part = foot);
     door = shapes.block_spruce_door(facing = north, half = lower, hinge = left, open = false);
     roof_blue = shapes.block_polished_deepslate_stairs;
-    trim = solids.block_cyan_concrete;
     ridge = solids.block_oxidized_copper;
     lamp = lighting.block_lantern(hanging = false);
     lamp_hang = lighting.block_lantern(hanging = true);
@@ -64,7 +64,7 @@ structure chandler_hall {
       door {
         at = center; size = (1b, 2b); block = door; hinge = left;
         frame = post; lintel = beam;
-        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+        porch { depth = 1; floor = threshold; canopy = boards; pillars = post; lamps = lamp; steps = step; }
       }
     }
     facade shop.north {
@@ -118,7 +118,7 @@ structure chandler_hall {
   set { at = (4b, 5b, 6b); block = bed_foot; }
   roof {
     on = home; style = hip; axis = z; pitch = steep; overhang = 1b;
-    stair = roof_blue; trim = trim; ridge = ridge; gable = wall; under_eave = true;
+    stair = roof_blue; trim = roof_blue; ridge = ridge; gable = wall; under_eave = true;
     chimney { room = shop; corner = nw; offset = (5b, 2b); width = 1b; rise = 2b; block = brick; cap = true; }
     chimney { room = shop; corner = nw; offset = (5b, 3b); width = 1b; rise = 2b; block = brick; cap = true; }
   }

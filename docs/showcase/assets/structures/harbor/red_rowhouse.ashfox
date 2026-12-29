@@ -21,7 +21,7 @@ structure red_rowhouse {
   size = (9b, 22b, 10b);
   outputs = [java_structure, glb];
   palette {
-    base = mix(solids.block_stone_bricks * 80%, solids.block_cobblestone * 20%);
+    base = solids.block_stone_bricks;
     wall = solids.block_white_terracotta;
     boards = solids.block_spruce_planks;
     post = trees.block_dark_oak_log(axis = y);
@@ -31,13 +31,10 @@ structure red_rowhouse {
     rail = shapes.block_dark_oak_fence;
     door = shapes.block_oak_door(facing = north, half = lower, hinge = left, open = false);
     roof_red = shapes.block_brick_stairs;
-    trim = solids.block_red_nether_bricks;
-    ridge = shapes.block_brick_stairs;
     lamp = lighting.block_lantern(hanging = false);
     lamp_hang = lighting.block_lantern(hanging = true);
     step = shapes.block_cobblestone_stairs(facing = north, half = bottom);
     stair_wood = shapes.block_spruce_stairs;
-    flue = solids.block_cobblestone;
   }
   floor ground {
     at = 0b; height = 4b;
@@ -61,7 +58,7 @@ structure red_rowhouse {
       door {
         at = center; size = (1b, 2b); block = door; hinge = left;
         frame = post; lintel = beam;
-        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+        porch { depth = 1; floor = base; canopy = boards; pillars = post; lamps = lamp; steps = step; }
       }
     }
     facade home_win {
@@ -107,9 +104,8 @@ structure red_rowhouse {
   set { at = (5b, 5b, 3b); block = rail; }
   roof {
     on = loft; style = gable; axis = z; pitch = steep; overhang = 1b;
-    stair = roof_red; trim = trim; ridge = ridge; gable = wall; under_eave = true;
-    chimney { room = home; corner = nw; offset = (-1b, 2b); width = 1b; rise = 2b; block = flue; cap = true; }
-    chimney { room = home; corner = nw; offset = (-1b, 3b); width = 1b; rise = 2b; block = flue; cap = true; }
+    stair = roof_red; trim = roof_red; ridge = roof_red; gable = wall; under_eave = true;
+    chimney { room = home; corner = center; offset = (-3b, 1b); width = 1b; rise = 1b; block = wall; cap = true; }
   }
   box { from = (2b, 4b, 7b); to = (6b, 4b, 8b); block = boards; }
   box { from = (2b, 5b, 8b); to = (6b, 5b, 8b); block = rail; }

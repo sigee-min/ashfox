@@ -15,7 +15,7 @@ structure quay_parapet {
   size = (12b, 11b, 12b);
   outputs = [java_structure, glb];
   palette {
-    base = mix(solids.block_stone_bricks * 75%, solids.block_mossy_stone_bricks * 25%);
+    base = mix(4b, solids.block_stone_bricks * 75%, solids.block_mossy_stone_bricks * 25%);
     brick = solids.block_bricks;
     brick_trim = shapes.block_brick_stairs;
     cap = solids.block_smooth_stone;
@@ -52,7 +52,7 @@ structure quay_parapet {
       door {
         at = 2b; size = (1b, 2b); block = door; hinge = left;
         frame = post; lintel = beam;
-        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+        porch { depth = 1; floor = base; canopy = boards; pillars = post; lamps = lamp; steps = step; }
       }
     }
     facade booth_win {
