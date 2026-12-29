@@ -45,7 +45,8 @@ const server = createServer(async (req, res) => {
 
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const baseUrl = `http://127.0.0.1:${server.address().port}`;
-const chrome = new ChromeRenderer({ observerBundle: null });
+const sharedChrome = globalThis.__ashfoxSiteChrome;
+const chrome = sharedChrome ?? new ChromeRenderer({ observerBundle: null });
 const clickGesture = async (page) => {
   for (const type of ['mousePressed', 'mouseReleased'])
     await page.cdp('Input.dispatchMouseEvent', {
@@ -122,7 +123,7 @@ try {
     'stageAudio: real Chrome Canvas2D waveform, HTMLAudioElement & landing audio verified',
   );
 } finally {
-  await chrome.close();
+  if (!sharedChrome) await chrome.close();
   server.closeAllConnections();
   await new Promise((r) => server.close(r));
 }

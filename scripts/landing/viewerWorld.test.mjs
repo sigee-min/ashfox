@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 require('../tests/tsRegister.js');
 const { acquireGlbBuffer } = require('../../packages/render-core/src/glbBuffers.ts');
+const sharedChrome = globalThis.__ashfoxSiteChrome;
 const {
   getSharedChrome,
   closeSharedChrome,
@@ -124,7 +125,7 @@ try {
   const srv = http.createServer((_, r) => r.writeHead(200).end('<!doctype html>'));
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const runGpu = (src) =>
-    getSharedChrome().withPage(async (p) => {
+    (sharedChrome ?? getSharedChrome()).withPage(async (p) => {
       const bundle = {
         stdin: { contents: `${src}\nglobalThis.__r=run;`, loader: 'ts', resolveDir: repoRoot },
         bundle: true,
@@ -164,5 +165,5 @@ try {
   assert.equal(gpu.ok, true);
   console.log('viewerWorld: GLB buffer and template cache bounds verified');
 } finally {
-  await closeSharedChrome();
+  if (!sharedChrome) await closeSharedChrome();
 }

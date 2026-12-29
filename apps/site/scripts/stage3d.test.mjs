@@ -57,7 +57,8 @@ const server = createServer(async (req, res) => {
 
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const baseUrl = `http://127.0.0.1:${server.address().port}`;
-const chrome = new ChromeRenderer({ observerBundle: null });
+const sharedChrome = globalThis.__ashfoxSiteChrome;
+const chrome = sharedChrome ?? new ChromeRenderer({ observerBundle: null });
 
 try {
   const report = await chrome.withPage(async (page) => {
@@ -117,7 +118,7 @@ try {
       await until(() => q('[data-stage-loading]').hidden && q('[data-inspector-3d]').hidden, '404 hid host3d');
       ok(!q('[data-stage-poster]').hidden && !q('[data-stage-retry]').hidden, '404 keeps the picture and offers a retry');
       await ctrl('unfail', firefly); open('climbing_gecko');
-      await until(() => !q('[data-inspector-3d]').hidden && q('[data-inspector-3d]').dataset.ready === 'true', 'remount ready');
+      await until(() => !q('[data-inspector-3d]').hidden && q('[data-inspector-3d]').dataset.ready === 'true' && q('[data-inspector-3d] canvas')?.width > 0, 'remount ready');
       const canvas = q('[data-inspector-3d] canvas');
       ok(canvas && canvas.width > 0 && canvas.height > 0, 'WebGL2 canvas mounted after remount');
       eq(errors.length, 0, 'zero page errors: ' + errors.join('; '));
@@ -127,7 +128,7 @@ try {
   assert.equal(report.ok, true);
   console.log('stage3d: real Chrome WebGL2 Studio 3D stage verified');
 } finally {
-  await chrome.close();
+  if (!sharedChrome) await chrome.close();
   for (const { res } of held.values()) res.destroy();
   server.closeAllConnections();
   await new Promise((r) => server.close(r));
