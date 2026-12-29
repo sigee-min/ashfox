@@ -127,7 +127,10 @@ export const checkBevyRealExport = (): void => {
     const packRoot = path.join(wsDir, 'dist/game');
     const manifests = fs
       .readdirSync(packRoot, { recursive: true, encoding: 'utf8' })
-      .filter((rel) => path.basename(rel) === 'manifest.json');
+      .filter(
+        (rel) =>
+          path.basename(rel) === 'manifest.json' && !rel.split(path.sep).includes('generations'),
+      );
     assert.equal(manifests.length, 1, 'CLI emitted exactly one game pack manifest.json');
     const packDir = path.dirname(path.join(packRoot, manifests[0]!));
     const sdkDir = path.join(wsDir, 'dist/build/sdk');

@@ -2,7 +2,7 @@ import type { EntityFrame } from './entities';
 import type { SpatialPoint } from '../spatial';
 import type { RegionalRevision } from '../regionalIndex';
 
-/** AFXD, version 1. Little endian, UTF-8 with u16 lengths, u32 counts,
+/** AFXD, version 2. Little endian, UTF-8 with u16 lengths, u32 counts,
  * one-byte tags/booleans, f64 metres and seconds, safe u64 counts.
  * Strings sort by UTF-8 bytes. Optional values use a presence byte. */
 export interface DeltaAction {
@@ -32,9 +32,10 @@ export interface DeltaEntity {
 }
 export interface DeltaCell {
   cell: readonly [number, number, number];
-  /** Absence means air. */
-  before?: string;
-  after?: string;
+  /** One-based definition ordinal. Zero with zero facing and state is air. */
+  blockId: number;
+  facing: number;
+  state: number;
 }
 export interface DeltaInteraction {
   id: string;

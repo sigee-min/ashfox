@@ -31,15 +31,16 @@ model chandelier {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube cup { at = (-10u, 1u, -2u); size = (4u, 1u, 4u); mirror_x = eastCup; surface = skin.cup; }
-        cube hub { at = (-2u, 1u, -2u); size = (4u, 1u, 4u); surface = skin.hub; }
+        cube cup { collision { mode = exclude; } at = (-10u, 1u, -2u); size = (4u, 1u, 4u); mirror_x = eastCup; surface = skin.cup; }
+        cube hub { collision { mode = exclude; } at = (-2u, 1u, -2u); size = (4u, 1u, 4u); surface = skin.hub; }
         cube stem { at = (-1u, 2u, -1u); size = (2u, 14u, 2u); surface = skin.worn_steel1; }
-        cube beam { at = (-10u, 0u, -1u); size = (20u, 1u, 2u); surface = skin.brass1; }
-        cube left { at = (-9u, 2u, -1u); size = (2u, 4u, 2u); surface = glow.core; }
-        cube right { at = (7u, 2u, -1u); size = (2u, 4u, 2u); surface = glow.core; }
+        cube beam { collision { mode = proxy; box { from = (0u, 0u, -1u); to = (20u, 2u, 3u); } } at = (-10u, 0u, -1u); size = (20u, 1u, 2u); surface = skin.brass1; }
+        cube left { collision { mode = exclude; } at = (-9u, 2u, -1u); size = (2u, 4u, 2u); surface = glow.core; }
+        cube right { collision { mode = exclude; } at = (7u, 2u, -1u); size = (2u, 4u, 2u); surface = glow.core; }
       }
     }
   }
+  states { initial = on; state off = 0 {} state on = 1 {} }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
   use body : Chandelier { rigging = rigid.RigidRig; skin = ChandelierFinish; glow = frame.Lamplight; }

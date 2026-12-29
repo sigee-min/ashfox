@@ -12,25 +12,25 @@ import type { StructuralOccupancy } from './shellTypes';
 
 export function measureFurniture(model: CompiledModel) {
   const { parts, colliders, collisionBoxes } = measureModelPhysics(model);
-  const { leaves } = spatialModel(model.scene, colliders);
   const paths = new Map<string, PartTravel>();
-  for (const { id, axis, pivot, motion, rest } of leaves ?? []) {
-    const hinge = motion === 'hinge';
-    const index = axis.indexOf(1);
-    let lo = rest,
-      hi = rest;
-    for (const clip of Object.values(model.animations)) {
-      for (const channel of Object.values(clip.channels)) {
-        if (channel.targetNodeId !== id || channel.property !== (hinge ? 'rotation' : 'position'))
-          continue;
-        for (const key of channel.keys) {
-          const value = Number(key.value[index]);
-          lo = Math.min(lo, value);
-          hi = Math.max(hi, value);
-        }
-      }
+  const { states } = model;
+  if (states?.parts.length) {
+    const { body } = spatialModel(model.scene, colliders);
+    for (const [i, part] of states.parts.entries()) {
+      const frame = body.frames[part.joint];
+      if (!frame) continue;
+      const values = states.poses.map((p) => p.values[i]!);
+      const lo = Math.min(0, ...values),
+        hi = Math.max(0, ...values);
+      if (lo < hi)
+        paths.set(part.joint, {
+          axis: frame.basis['xyz'.indexOf(part.motion.slice(-1))]!,
+          pivot: scale3(frame.pos, 16),
+          motion: part.motion.startsWith('hinge') ? 'hinge' : 'slide',
+          lo,
+          hi,
+        });
     }
-    if (lo < hi) paths.set(id, { axis, pivot, motion, lo, hi });
   }
   const furniture = parts
     .filter((p) => p.node.kind !== 'plane')

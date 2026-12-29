@@ -4,49 +4,11 @@ model scored_loaf {
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/decor_finishes" as finishes;
 
+  import "std/asset/furniture/tableware" as ware;
+
   traits { tags = [bread_loaf, bread, food]; access = [north]; activities = [eat]; contact = wood; mount = surface; }
   anchor inspect : frame.Examine { at = (0u, 2u, 0u); action = "eat"; }
-  surface Detail {
-    material opaque { edge_wear = 0.15; }
-    texture atlas {
-      density = 2; background = base; background_alpha = 255;
-      palette { base = #ad6026; crumb = #ffda83; crust = (#8b3719, #cf722b, #f8aa4c); }
-      stamp cut {
-        size = (3px, 5px);
-        rect start { at = (2px, 0px); size = (1px, 2px); fill = crumb; }
-        rect middle { at = (1px, 1px); size = (1px, 3px); fill = crumb; }
-        rect end { at = (0px, 3px); size = (1px, 2px); fill = crumb; }
-      }
-      chart crust : frame.hide { fill = crust; grain = none; }
-      chart crown : frame.oak {
-        fill = crust; grain = none;
-        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.7; }
-        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
-        face up {
-          stamp cut { at = (0px, 0px); }
-          stamp cut { at = (2px, 0px); }
-          stamp cut { at = (5px, 0px); }
-        }
-      }
-    }
-  }
-  component ScoredLoaf {
-    requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.ScoredLoafFinish;
-    requires surface detail : Detail;
-    bind bone root to rigging.root;
-    geometry {
-      bone root {
-        cube heel { at = (-2.5u, 0u, -1.5u); size = (5u, 1u, 3u); surface = skin.hide1; }
-        cube loaf { at = (-3u, 1u, -1u); size = (5u, 1u, 2u); surface = skin.oak1; }
-        cube slice { at = (2u, 1u, -1u); size = (1u, 1u, 2u); surface = skin.birch1; }
-        cube front { at = (-2.5u, 1u, -2u); size = (5u, 1u, 1u); surface = detail.crust; }
-        cube back { at = (-2.5u, 1u, 1u); size = (5u, 1u, 1u); surface = detail.crust; }
-        cube dome { at = (-2u, 2u, -1.5u); size = (4u, 1u, 3u); surface = detail.crown; }
-      }
-    }
-  }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : ScoredLoaf { rigging = rigid.RigidRig; skin = finishes.ScoredLoafFinish; detail = Detail; }
+  use body : ware.ScoredLoaf { rigging = rigid.RigidRig; skin = finishes.ScoredLoafFinish; detail = ware.Detail; }
 }

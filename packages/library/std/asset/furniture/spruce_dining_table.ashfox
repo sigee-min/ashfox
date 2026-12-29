@@ -5,7 +5,7 @@ model spruce_dining_table {
   import "std/core/material/wood" as wood;
 
   traits { tags = [table, dining, rustic]; access = [west]; activities = [dine]; contact = wood; join = run; }
-  anchor use_point : std.station { at = (0u, 16u, 0u); facing = north; station_kind = "dine"; }
+  anchor use_point : std.station { at = (8u, 16u, 0u); facing = north; station_kind = "dine"; }
   surface SpruceDiningTableSkin {
     material opaque { edge_wear = 0.15; }
     texture atlas {
@@ -29,27 +29,27 @@ model spruce_dining_table {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube foot_lf { at = (-14u, 0u, -6u); size = (3u, 2u, 3u); surface = skin.spruce_1; }
-        cube foot_lr { at = (-14u, 0u, 3u); size = (3u, 2u, 3u); surface = skin.spruce_1; }
-        cube foot_rf { at = (11u, 0u, -6u); size = (3u, 2u, 3u); surface = skin.spruce_1; }
-        cube foot_rr { at = (11u, 0u, 3u); size = (3u, 2u, 3u); surface = skin.spruce_1; }
-        cube leg_lf { at = (-14u, 2u, -6u); size = (2u, 12u, 2u); surface = skin.spruce_2; }
-        cube leg_lr { at = (-14u, 2u, 4u); size = (2u, 12u, 2u); surface = skin.spruce_2; }
-        cube leg_rf { at = (12u, 2u, -6u); size = (2u, 12u, 2u); surface = skin.spruce_2; }
-        cube leg_rr { at = (12u, 2u, 4u); size = (2u, 12u, 2u); surface = skin.spruce_2; }
-        cube stretch_l { at = (-14u, 3u, -4u); size = (2u, 2u, 8u); surface = skin.spruce_3; }
-        cube stretch_r { at = (12u, 3u, -4u); size = (2u, 2u, 8u); surface = skin.spruce_3; }
-        cube stretch_mid { at = (-12u, 3u, -1u); size = (24u, 2u, 2u); surface = skin.spruce_4; }
-        cube apron_n { at = (-12u, 11u, -6u); size = (24u, 3u, 1u); surface = skin.birch_1; }
-        cube apron_s { at = (-12u, 11u, 5u); size = (24u, 3u, 1u); surface = skin.birch_1; }
-        cube apron_w { at = (-14u, 11u, -4u); size = (1u, 3u, 8u); surface = skin.birch_2; }
-        cube apron_e { at = (13u, 11u, -4u); size = (1u, 3u, 8u); surface = skin.birch_2; }
-        cube cleat_l { at = (-16u, 14u, -8u); size = (3u, 1u, 16u); surface = skin.spruce_5; }
-        cube cleat_r { at = (13u, 14u, -8u); size = (3u, 1u, 16u); surface = skin.spruce_5; }
-        cube plank_n { at = (-13u, 14u, -8u); size = (26u, 1u, 5u); surface = skin.oak_1; }
-        cube plank_c { at = (-13u, 14u, -3u); size = (26u, 1u, 6u); surface = skin.birch_3; }
-        cube plank_s { at = (-13u, 14u, 3u); size = (26u, 1u, 5u); surface = skin.oak_1; }
-        cube top_cap { at = (-16u, 15u, -8u); size = (32u, 1u, 16u); surface = skin.oak_2; }
+        cube foot_lf { collision { mode = exclude; } at = (-6u, 0u, -6u); size = (3u, 2u, 3u); surface = skin.spruce_1; }
+        cube foot_lr { collision { mode = exclude; } at = (-6u, 0u, 3u); size = (3u, 2u, 3u); surface = skin.spruce_1; }
+        cube foot_rf { collision { mode = exclude; } at = (19u, 0u, -6u); size = (3u, 2u, 3u); surface = skin.spruce_1; }
+        cube foot_rr { collision { mode = exclude; } at = (19u, 0u, 3u); size = (3u, 2u, 3u); surface = skin.spruce_1; }
+        cube leg_lf { collision { mode = exclude; } at = (-6u, 2u, -6u); size = (2u, 12u, 2u); surface = skin.spruce_2; }
+        cube leg_lr { collision { mode = exclude; } at = (-6u, 2u, 4u); size = (2u, 12u, 2u); surface = skin.spruce_2; }
+        cube leg_rf { collision { mode = exclude; } at = (20u, 2u, -6u); size = (2u, 12u, 2u); surface = skin.spruce_2; }
+        cube leg_rr { collision { mode = exclude; } at = (20u, 2u, 4u); size = (2u, 12u, 2u); surface = skin.spruce_2; }
+        cube stretch_l { collision { mode = exclude; } at = (-6u, 3u, -4u); size = (2u, 2u, 8u); surface = skin.spruce_3; }
+        cube stretch_r { collision { mode = exclude; } at = (20u, 3u, -4u); size = (2u, 2u, 8u); surface = skin.spruce_3; }
+        cube stretch_mid { collision { mode = exclude; } at = (-4u, 3u, -1u); size = (24u, 2u, 2u); surface = skin.spruce_4; }
+        cube apron_n { collision { mode = exclude; } at = (-4u, 11u, -6u); size = (24u, 3u, 1u); surface = skin.birch_1; }
+        cube apron_s { collision { mode = exclude; } at = (-4u, 11u, 5u); size = (24u, 3u, 1u); surface = skin.birch_1; }
+        cube apron_w { at = (-6u, 11u, -4u); size = (1u, 3u, 8u); surface = skin.birch_2; }
+        cube apron_e { collision { mode = exclude; } at = (21u, 11u, -4u); size = (1u, 3u, 8u); surface = skin.birch_2; }
+        cube cleat_l { collision { mode = exclude; } at = (-8u, 14u, -8u); size = (3u, 1u, 16u); surface = skin.spruce_5; }
+        cube cleat_r { collision { mode = exclude; } at = (21u, 14u, -8u); size = (3u, 1u, 16u); surface = skin.spruce_5; }
+        cube plank_n { collision { mode = exclude; } at = (-5u, 14u, -8u); size = (26u, 1u, 5u); surface = skin.oak_1; }
+        cube plank_c { collision { mode = exclude; } at = (-5u, 14u, -3u); size = (26u, 1u, 6u); surface = skin.birch_3; }
+        cube plank_s { collision { mode = exclude; } at = (-5u, 14u, 3u); size = (26u, 1u, 5u); surface = skin.oak_1; }
+        cube top_cap { collision { mode = proxy; box { from = (0u, -1u, 0u); to = (32u, 1u, 16u); } } at = (-8u, 15u, -8u); size = (32u, 1u, 16u); surface = skin.oak_2; }
       }
     }
   }

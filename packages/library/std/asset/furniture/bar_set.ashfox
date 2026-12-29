@@ -1,0 +1,31 @@
+ashfox 1
+model bar_set {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/prop/vessel" as vessel;
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  import "std/asset/furniture/tableware" as ware;
+
+  traits { tags = [bar_set]; access = [north]; activities = [pour]; contact = glass; mount = surface; }
+  anchor inspect : frame.Examine { at = (-2u, 4u, -6u); action = "pour"; }
+  component CupBase {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : finishes.BrassTankardFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube foot { collision { mode = proxy; box { from = (-1u, 0u, -0.5u); to = (3u, 4u, 2.5u); } } at = (-5u, 0u, -7.5u); size = (2u, 1u, 2u); surface = skin.spruce1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use foot0 : vessel.DisplayJugFoot { frame = rigid.RigidRig; skin = finishes.HandledJugFinish; offset = -6u; }
+  use shell0 : vessel.HandledVessel { offset = -6u;
+    height = 5u; depth = 3u; shoulder = 3u;
+    frame = rigid.RigidRig; skin = finishes.HandledJugFinish; hardware = vessel.GripFinish;
+  }
+  use base : CupBase { rigging = rigid.RigidRig; skin = finishes.BrassTankardFinish; }
+  use cup : ware.BrassTankard { rigging = rigid.RigidRig; skin = finishes.BrassTankardFinish; }
+}

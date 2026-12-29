@@ -8,8 +8,8 @@ model air_tank {
     geometry {
       bone root {
         cube foot { at = (-5u, 0u, -5u); size = (10u, 2u, 10u); surface = coat.rail0; }
-        cube cyl { at = (-4u, 2u, -4u); size = (8u, 14u, 8u); surface = coat.casing0; }
-        cube cap { at = (-3u, 16u, -3u); size = (6u, 3u, 6u); surface = coat.diode0; }
+        cube cyl { collision { mode = proxy; box { from = (0u, 0u, 0u); to = (8u, 17u, 8u); } } at = (-4u, 2u, -4u); size = (8u, 14u, 8u); surface = coat.casing0; }
+        cube cap { collision { mode = exclude; } at = (-3u, 16u, -3u); size = (6u, 3u, 6u); surface = coat.diode0; }
       }
     }
   }

@@ -3,7 +3,7 @@
 mod draw;
 
 use crate::{AshfoxAnimationCue, AshfoxGameManifest, AshfoxPostSet, AshfoxWorldPhase, CueKind};
-use ashfox_bevy_foundation::{GameAssetEntry, resolve_manifest_relative};
+use ashfox_bevy_foundation::GameAssetEntry;
 use ashfox_bevy_look::post::AshfoxAirMaterial;
 use bevy::{
     asset::{DependencyLoadState, LoadState, RecursiveDependencyLoadState},
@@ -17,13 +17,14 @@ use std::{
     sync::{Arc, Weak},
 };
 
-/// Insert the game manifest loaded through the client's GLB asset source to enable
-/// cue and direct playback. Use the source configured with
-/// [`register_ashfox_glb_source`](crate::register_ashfox_glb_source) so the manifest
-/// and its compressed models share a root. Removing or replacing this resource
-/// retires its live effects.
+/// Load the manifest through the raw asset source. The game loader checks the
+/// original bytes and decodes each effect once. Removing or replacing this
+/// resource retires its live effects.
 #[derive(Resource)]
 pub struct AshfoxEffects(pub Handle<AshfoxGameManifest>);
+
+#[derive(Component)]
+pub(crate) struct EffectPack(pub AshfoxEffects);
 
 /// Space of a resolved effect request.
 #[derive(Clone, Copy, Debug)]
@@ -44,10 +45,9 @@ pub enum AshfoxAttach {
 /// use ashfox_bevy::*;
 /// use bevy::prelude::*;
 /// let mut app = App::new();
-/// register_ashfox_glb_source(&mut app, "pack", "assets", default());
 /// app.add_plugins((MinimalPlugins, AssetPlugin::default(), AshfoxPlugins));
 /// let world = app.world_mut();
-/// let pack = world.resource::<AssetServer>().load("pack://manifest.json");
+/// let pack = world.resource::<AssetServer>().load("manifest.json");
 /// world.insert_resource(AshfoxEffects(pack));
 /// let socket = world.spawn(Transform::default()).id();
 /// let actor = world.spawn_empty().id();
@@ -379,13 +379,19 @@ fn advance(
     time: Res<Time>,
     catalog: Option<Res<AshfoxEffects>>,
     mut clocks: ResMut<Playback>,
-    mut effects: Query<(Entity, &mut Playing, &mut AnimationPlayer)>,
+    mut effects: Query<(
+        Entity,
+        &mut Playing,
+        &mut AnimationPlayer,
+        Option<&EffectPack>,
+    )>,
 ) {
-    for (entity, mut effect, mut player) in &mut effects {
+    for (entity, mut effect, mut player, local) in &mut effects {
         effect.elapsed += time.delta_secs_f64();
         let duration = effect.source.duration;
-        if catalog
-            .as_ref()
+        if local
+            .map(|p| &p.0)
+            .or(catalog.as_deref())
             .is_none_or(|c| c.0.id() != effect.source.catalog)
         {
             commands.entity(entity).despawn();
@@ -436,7 +442,7 @@ fn resolve(
     }
     let manifest = manifests.get(&catalog.0).ok_or("Manifest unloaded")?;
     let Some(GameAssetEntry::Vfx {
-        model,
+        loaded,
         duration_seconds,
         mark_start_seconds,
         loop_mode,
@@ -448,11 +454,9 @@ fn resolve(
     else {
         return Err(format!("Unknown effect {name}"));
     };
-    let path = resolve_manifest_relative(catalog.0.path().ok_or("Missing manifest path")?, model)
-        .map_err(|e| e.to_string())?;
     Ok(Some(Loading {
         catalog: catalog.0.id(),
-        model: server.load(path),
+        model: loaded.clone(),
         duration: *duration_seconds,
         mark_start: *mark_start_seconds,
         repeat: loop_mode == "loop",
@@ -465,6 +469,7 @@ type PendingEffect<'a> = (
     Option<&'a crate::impact::ImpactVisual>,
     Option<&'a Loading>,
     Option<&'a Stroke>,
+    Option<&'a EffectPack>,
 );
 fn load(
     mut commands: Commands,
@@ -480,7 +485,7 @@ fn load(
     mut clocks: ResMut<Playback>,
 ) {
     let (catalog, server, manifests) = sources;
-    for (entity, request, impact, pending, stroke) in &requests {
+    for (entity, request, impact, pending, stroke, local) in &requests {
         if let Some(impact) = impact {
             let Ok(handle) = impacts.get(impact.0) else {
                 commands.entity(entity).despawn();
@@ -497,7 +502,7 @@ fn load(
             }
         }
         let mut start = || -> Result<(), String> {
-            let Some(catalog) = catalog.as_ref() else {
+            let Some(catalog) = local.map(|p| &p.0).or(catalog.as_deref()) else {
                 if pending.is_some() {
                     commands.entity(entity).despawn();
                     return Ok(());

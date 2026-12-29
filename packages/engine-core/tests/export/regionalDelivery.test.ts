@@ -1,7 +1,6 @@
 import { compileDirModel, minimalRootRig } from '../audit/harness';
 import { compileModelBlock, readGlbAshfoxMeta } from '../../src/exports/nonWorld';
 import { exportModelProductToGlb } from '../project/harness';
-import { createRegionalInteriors } from '../../../library/sdk/three/core/regionalInteriors';
 import { worldContent } from '../../../library/sdk/content/worldLife';
 import { parseGlb, decodePrimitive } from '../support/glb';
 import { GameplayView } from '../../../library/sdk/three/examples/gameplay/view';
@@ -17,9 +16,13 @@ import {
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { getEventListeners } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { checkWorldFiles } from '../../../asset-build/src/bundle/regional/files';
 import { join } from 'node:path';
-import { regionalModel } from '../../../asset-build/src/node/regionalArchetype';
+import {
+  regionalBlockModels,
+  regionalModel,
+} from '../../../asset-build/src/node/regionalArchetype';
 import { regionalCache } from '../../../asset-build/src/node/regionalCache';
 import { createDiskCache } from '../../../asset-build/src/node/diskCache';
 import * as compiler from '../../src/exports/regional';
@@ -76,9 +79,9 @@ import { createRecordScope } from '../../src/project/stdlib/records';
 import { checkDelivery, insides, withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
 import {
-  initialLights,
   KIT,
   BANDED,
+  NEAR,
   WORLD,
   post,
   structureOf,
@@ -123,51 +126,6 @@ for (const tz of [-2, -1]) {
 const { bounds: lit, fragments: outdoors } = structureOf('a/beacon.ashfox');
 assert.equal(lit.max[1] - lit.min[1], 2);
 assert.ok(!outdoors.some((f) => f.role === 'interior'), 'a lamp out of doors loads as an inside');
-const checkLid = async (
-  source: RegionalSource,
-  tile: spec.RegionalTileRecord,
-  placed: spec.RegionalPlacement,
-) => {
-  const spatial = new RegionalSpatial(source, 'w');
-  const neighbour = tile.x < 0 ? tile.x + 1 : tile.x - 1;
-  const loadPair = (world: RegionalSpatial) =>
-    Promise.all([world.load(tile.x, tile.z), world.load(neighbour, tile.z)]);
-  const warm = new RegionalSpatial(source, 'w');
-  await loadPair(warm);
-  await loadPair(spatial);
-  warm.dispose();
-  const design = source.index.header.archetypes[placed.archetype]!;
-  assert.equal(design.leaves?.[0]?.id, 'lid');
-  const pose = {
-    placement: placed.id,
-    generation: spatial.revision.generation,
-    leaf: 'lid',
-    value: 86,
-    expectedRevision: 0,
-  };
-  const [dx, dz] = turned(...design.pivot, placed.turn);
-  const sight = {
-    origin: [placed.x - dx, placed.y / 2 + 1.5, placed.z - dz],
-    probe: { kind: 'point' },
-    path: { kind: 'cast', direction: [0, -1, 0], travel: 1 },
-    layers: ['model'],
-    limit: 4,
-  } as const;
-  const hit = spatial.query(sight).hits[0]!;
-  assert.equal(hit.frame, 'lid');
-  assert.ok(Math.abs(hit.fraction - (1.5 - 11 / 16)) < 1e-6);
-  assert.equal(spatial.poseLeaf(pose), 1);
-  assert.equal(spatial.query(sight).status, 'miss');
-  spatial.evict(neighbour, tile.z);
-  assert.equal(spatial.leafRevision(placed.id), 1);
-  spatial.evict(tile.x, tile.z);
-  assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
-  await spatial.load(tile.x, tile.z);
-  assert.equal(spatial.query(sight).status, 'miss');
-  assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
-  spatial.dispose();
-};
-
 const readBack = async (root: string): Promise<void> => {
   let flip = false;
   for (const ranges of [true, false]) {
@@ -228,14 +186,12 @@ const readBack = async (root: string): Promise<void> => {
         if (id === 'kit.hall') homes.push(row);
         if (id === 'kit.chest') {
           chests++;
-          if (ranges) await checkLid(source, tile, row);
         }
       }
     }
     assert.equal(chests, 1);
-    const [home, peer] = homes;
-    const placement = home!.id,
-      generation = spatial.revision.generation;
+    const [home] = homes;
+    const generation = spatial.revision.generation;
     const hall = source.index.header.archetypes[home!.archetype]!;
     const file = hall.files.find((f) => f.role === 'spatial.json')!;
     const exported = await source.file(file);
@@ -248,20 +204,10 @@ const readBack = async (root: string): Promise<void> => {
       [port!.id, port!.schema, port!.position, port!.normal],
       ['entrance', 'std.entry', [0, 1, 3.5], 'south'],
     );
-    const leaf = hall.leaves![0]!.id;
-    const pose = { placement, generation, leaf, value: 45, expectedRevision: 0 };
-    assert.equal(spatial.poseLeaf({ ...pose, generation: generation + 1 }), undefined);
-    assert.equal(spatial.poseLeaf(pose), 1);
-    assert.equal(spatial.poseLeaf(pose), undefined);
-    assert.equal(spatial.leafRevision(peer!.id), 0);
     const actor = { id: 'viewer', generation },
       target = { id: 'token', generation };
     const use = new Interactions(),
-      world = {
-        spatial,
-        leafRevision: spatial.leafRevision.bind(spatial),
-        poseLeaf: spatial.poseLeaf.bind(spatial),
-      };
+      world = { spatial };
     const command = { actor, target, expectedRevision: 0, action: 'use', sequence: 1 } as const;
     const peerActor = { ...actor, id: 'peer' };
     const inspect = { ...command, actor: peerActor, action: 'inspect' } as const;
@@ -275,7 +221,6 @@ const readBack = async (root: string): Promise<void> => {
     const input = {
       tick: 1,
       views: [view, { ...view, actor: peerActor }],
-      bodies: [],
       targets: [{ target, prompt: 'Take', point: [-0.5, 99, -0.5], exclusive: true }],
       commands: [inspect, inspect, command, command, { ...command, actor: peerActor, sequence: 2 }],
       permit: () => true,
@@ -289,7 +234,6 @@ const readBack = async (root: string): Promise<void> => {
     const beforeReload = reads;
     await spatial.load(-1, -1);
     assert.equal(reads, beforeReload);
-    assert.equal(spatial.poseLeaf({ ...pose, expectedRevision: 1 }), undefined);
     assert.throws(() => spatial.batch(() => spatial.evict(-1, -1)));
     assert.equal(spatial.query(ground).status, 'hit');
     const pending = spatial.load(-1, -1);
@@ -565,84 +509,6 @@ const residency = async (
     show: () => undefined,
     release: (at: number) => void gone.push(uploads[at - 1]!),
   };
-  if (!lost) {
-    const bank = createRegionalStream(index, host, given.budget);
-    const pivot = [0, 0],
-      bounds = { min: [-1, 0, -1], max: [1, 2, 1] };
-    const house = (...keys: number[]) => ({
-      pivot,
-      bounds,
-      interior: {
-        rooms: [],
-        props: keys.map((archetype) => ({ archetype, position: [0, 0, 0], rotation: 0 })),
-      },
-    });
-    const chair = { pivot, files: [{ role: 'exterior.glb', bytes: tileBytes }] };
-    const world = { blockMeters: 1, archetypes: [house(2, 3), house(2), chair, chair] };
-    const at = { x: 0, y: 0, z: 0, turn: 0 } as const;
-    const placements = [
-      { ...at, id: 'a', archetype: 0 },
-      { ...at, id: 'b', archetype: 1, x: 150 },
-    ];
-    const ground = [{ tile: index.tiles.values().next().value!, placements }];
-    const models = new Map([0, 1].map((k) => [k, null as never] as const)),
-      errors = new Map<number, string>();
-    let open = '',
-      loads = 0,
-      space = 0;
-    const rooms = createRegionalInteriors(world as unknown as spec.RegionalHeader, {
-      hidden: new Set(),
-      stream: { roomBytes: () => space, hold: (n) => bank.hold(n), free: (n) => bank.free(n) },
-      draw: {
-        cover() {},
-        forget() {},
-        furnish: (_, ids) => {
-          open = [...ids].sort().join('');
-        },
-      },
-      models: {
-        models,
-        errors,
-        drop: (k) => errors.delete(k) || models.delete(k),
-        loadInside: async (k) => {
-          if (++loads === 2) errors.set(k, 'lost');
-          else models.set(k, null as never);
-        },
-      },
-    });
-    const events: Parameters<typeof rooms.update>[2] = [];
-    // Distance from the first centre, admission, held models, reads, reports, unbacked windows.
-    for (const [x, accept, held, reads, reports, shown] of [
-      [-74, true, 0, 0, 0, ''],
-      [-73, true, 0, 0, 1, ''],
-      [-73, true, 2, 2, 1, ''],
-      [0, true, 0, 2, 2, ''],
-      [0, true, 0, 2, 2, ''],
-      [-100, true, 0, 2, 2, ''],
-      [-73, true, 2, 4, 2, ''],
-      [-89, true, 2, 4, 2, 'a'],
-      [-90, true, 0, 4, 2, ''],
-      [0, true, 2, 6, 2, ''],
-      [0, true, 2, 6, 2, 'a'],
-      [85, true, 2, 6, 2, 'ab'],
-      [90, false, 2, 6, 2, 'ab'],
-      [90, true, 1, 6, 2, 'b'],
-      [250, true, 0, 6, 2, ''],
-    ] as const) {
-      rooms.update(ground, new THREE.Vector3(x, 0, 0), events, () => accept);
-      await rooms.loading();
-      assert.deepEqual(
-        [bank.stats().residentBytes, loads, events.length, open],
-        [held * tileBytes, reads, reports, shown],
-      );
-      if (events.length) space = bank.roomBytes();
-    }
-    assert.deepEqual(
-      events.map((e) => e.type === 'failed' && e.reason),
-      ['interior of a: the memory budget has no room for it', 'interior of a: lost'],
-    );
-    bank.dispose();
-  }
   const stream = createRegionalStream(index, host, given.budget);
   stream.retarget([given.eye[0]!, given.eye[1]!], given.reach);
   await stream.settle((tile) => tile.z);
@@ -1431,7 +1297,25 @@ const run = async (root: string): Promise<void> => {
     'utf8',
   );
   const workspace = openWorkspace(
-    regionalSource({ 'a/kit.ashfox': kit, 'a/w.ashfox': village, 'a/panel.ashfox': panel }),
+    regionalSource({
+      'a/kit.ashfox': kit,
+      'a/w.ashfox': village,
+      'a/panel.ashfox': panel
+        .replace(
+          'resource SignalRig',
+          'import "std/asset/furniture/firelight" as light; resource SignalRig',
+        )
+        .replace(
+          'requires surface skin',
+          'requires surface lens : light.FlameGlow; requires surface skin',
+        )
+        .replace(
+          'cube sign',
+          `cube window { collision { mode = exclude; } at = (-6u,3u,-2u); size = (4u,4u,1u); surface = lens.flame_body; }
+        cube indicator { collision { mode = exclude; } at = (-5u,7u,-2u); size = (2u,1u,1u); surface = lens.flame_tip; } cube sign`,
+        )
+        .replace('skin = finishes.', 'lens = light.FlameGlow; skin = finishes.'),
+    }),
   );
   const file = virtualLibraryLogicalPath(chestPath);
   const crate = workspace.compile(file);
@@ -1453,7 +1337,13 @@ const run = async (root: string): Promise<void> => {
     assert.deepEqual(definition.cues, refs);
     assert.equal(definition.boxes.length, 4);
     if (path === file) assert.deepEqual(definition.frames[0]!.slice(12, 15), [8, 10, 12]);
-    else
+    else {
+      assert.deepEqual(definition.runs.map(([m, , , , id]) => [m, id]).sort(), [
+        [0, 0],
+        [0, 1],
+        [1, 1],
+      ]);
+      assert.deepEqual(definition.meshes[0], definition.meshes[1]);
       assert.deepEqual(
         [definition.boxes[0], definition.boxes[2]],
         [
@@ -1461,6 +1351,7 @@ const run = async (root: string): Promise<void> => {
           [9, 1, 7, 15, 9, 9],
         ],
       );
+    }
     assert.throws(() =>
       compileModelBlock(
         bytes,
@@ -1531,36 +1422,69 @@ const run = async (root: string): Promise<void> => {
         : access.read(virtualLibraryLogicalPath('std/asset/street/' + id))!,
     ]),
   );
-  const pack = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
-    export terrain land { base = 7m; relief = 1m; sea = 0m; top = ground.GrassTopSurface; }
-    export curve inner { distance = [0b]; cover = [0.6]; between = step; }
-    ${posts.map((id) => `export prop ${id} = "./${id}.ashfox";`).join(' ')} }`;
-  const street = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
-    eye_above = 32m; travel = (32m, 32m); projection_scale = 1;
-    terrain ground { preset = k.land; size = (32m, 32m); }
-    zone core { on = ground; scale = small; density = k.inner; }
-    ${posts.map((id) => `populate ${id} { in = core; use = k.${id}; count = 32; }`).join(' ')}
-    preview gate { at = (16m, 30m, 16m); target = (0m, 10m, 0m); } }`;
-  const town = compiler
-    .openRegionalWorld(
-      regionalSource({
-        'a/kit.ashfox': pack,
-        'a/w.ashfox': street,
-        ...lampFiles,
-      }),
-      worldContent(),
-    )
-    .layOut();
+  // Publish the archive's covered window panes in the same world as the street lights.
+  const pack = KIT.replace(/landform bay [^}]+}/, '').replace(
+    'export prop post = "./post.ashfox";',
+    posts.map((id) => `export prop ${id} = "./${id}.ashfox";`).join(' '),
+  );
+  const street = NEAR.replaceAll('192m', '96m')
+    .replace('48m, 30m, 60m', '16m, 30m, 16m')
+    .replace('count = 4', 'count = 1')
+    .replace(
+      /populate lamps[^}]+}/,
+      posts.map((id) => `populate ${id} { in = core; use = k.${id}; count = 32; }`).join(' '),
+    );
+  const streetWorld = compiler.openRegionalWorld(
+    regionalSource({
+      'a/kit.ashfox': pack.replace(
+        'module kit {',
+        'module kit { import "std/asset/furniture/barrel" as barrel;',
+      ),
+      'a/w.ashfox': street,
+      'a/kiln.ashfox': readFileSync(
+        join(__dirname, '../../../../docs/showcase/assets/structures/cliff_archive.ashfox'),
+        'utf8',
+      )
+        .replace('../module/quay/', './')
+        .replace('solids.block_bookshelf', 'solids.block_barrel'),
+      'a/quay.ashfox': access.read('a/quay/quay.ashfox')!,
+      ...lampFiles,
+    }),
+    worldContent(),
+  );
+  const town = streetWorld.layOut();
   const { directory } = await publishRegional(
     join(root, 'street'),
     compiler.writeRegional({
       ...world,
       ...town,
+      placeable: [virtualLibraryLogicalPath('std/asset/furniture/barrel')],
+      ...regionalBlockModels(streetWorld, town.modelAt, (_, model) =>
+        regionalModel(cache, model, false),
+      ),
       archetypeOf: (id) => regionalModel(cache, town.objectOf(id).object, false),
     }),
   );
   const { header: road, tiles: roadTiles } = spec.readRegionalIndex(
     readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8'),
+  );
+  const archive = road.archetypes.find(({ id }) => id === 'kit.hall')!;
+  assert.ok(archive.voxels!.materials.some(({ block }) => block === 'structure:barrel'));
+  assert.equal(road.archetypes.filter(({ id }) => id === 'barrel').length, 1);
+  const streetRoot = join(root, 'street');
+  const names = readdirSync(streetRoot, { recursive: true, encoding: 'utf8' }).filter((name) =>
+    statSync(join(streetRoot, name)).isFile(),
+  );
+  const read = (name: string) => readFileSync(join(streetRoot, name));
+  checkWorldFiles(names, read);
+  assert.throws(
+    () =>
+      checkWorldFiles(names, (name) =>
+        name.endsWith(spec.REGIONAL_INDEX_FILE)
+          ? Buffer.from(read(name).toString().replace('structure:barrel', 'barrel'))
+          : read(name),
+      ),
+    /ambiguous block barrel/,
   );
   const placements = [...roadTiles.values()].flatMap((tile) =>
     tile.level ? [] : placementsOf(directory, tile),
@@ -1675,63 +1599,17 @@ const run = async (root: string): Promise<void> => {
     const line = JSON.stringify(header, (_, value) => (value === record ? wrong : value));
     assert.throws(() => spec.readRegionalHeader(line), path);
   };
-  const room = inside.rooms.find((r) => r.emitters.some((e) => !e.defaultOn))!;
-  const opening = room.openings.find((o) => o.kind === 'door')!;
-  const [doorLeaf] = hall.leaves!;
-  assert.deepEqual(opening.leafIds, [doorLeaf!.id]);
-  reject(opening, { ...opening, leafIds: [] }, /leaf binding/);
-  reject(hall, { ...hall, leaves: [doorLeaf, doorLeaf] }, /invalid leaf/);
   const face = hall.fragments!.exterior[0]!;
   reject(face, { ...face, max: face.min }, /fragment/i);
-  reject(doorLeaf!, { ...doorLeaf, fragment: 'absent' }, /leaf|fragment/i);
   reject(hall.fragments!, { ...hall.fragments, exterior: [face, face] }, /fragment/i);
   reject(face, { ...face, trim: -1 }, /trim|fragment/i);
-  const [x, y, z, u, v] = opening.rect;
-  for (const [degrees, travel] of [
-    [0, 0],
-    [30, 0],
-    [45, 0],
-    [90, 0],
-    [0, 8],
-  ] as const) {
-    const angle = (degrees * Math.PI) / 180,
-      c = Math.cos(angle),
-      s = Math.sin(angle);
-    const pose = {
-      origin: [x + travel, y, z],
-      basis: [
-        [c, 0, -s],
-        [0, 1, 0],
-        [s, 0, c],
-      ],
-      boxes: [[0, 0, 0, u - x, v - y, 3]],
-    } as const;
-    const result = spec.effectiveOpening(opening, new Map([[doorLeaf!.id, pose]]));
-    assert.ok(
-      Math.abs(result.clearArea - (v - y) * Math.max(travel, (u - x) * (1 - c) - 3 * s)) < 1e-8,
-    );
-  }
-  const off = room.emitters.find((e) => !e.defaultOn)!;
-  assert.ok(!initialLights.some((l) => l.id === off.id));
-  const light = hall.lights!.find((l) => l.id === off.id)!;
-  assert.equal(light?.room, room.id);
-  const pendant = initialLights.find((l) => l.id === 'gallery:light:glow')!;
+  const light = header.archetypes.find((a) => a.id === 'fireplace')!.lights![0]!;
   assert.equal(light.radius, 15);
-  assert.equal(light.intensity, 2 * pendant.intensity);
-  reject(
-    hall.lights!,
-    hall.lights!.filter((l) => l !== light),
-    /stale emitter/,
-  );
+  assert.equal(light.intensity, 16);
+  assert.equal(light.position[1], 13 / 16);
   const member = light.members[0]!;
-  const prop = inside.props[member.prop!]!;
-  assert.equal(light.position[1] - prop.position[1], 13 / 16);
-  assert.equal(
-    prop.occurrence + ':' + header.archetypes[prop.archetype]!.targets![member.target]!.key,
-    off.id,
-  );
   const local = hall.targets!.find((t) => t.faces.length)!;
-  reject(member, { ...member, prop: inside.props.length }, /invalid light member/);
+  reject(member, { ...member, target: member.target + 1 }, /invalid light member/);
   reject(light, { ...light, members: [member, member] }, /invalid light member/);
   reject(local, { ...local, faces: [[0, 0, 1, 3]] }, /triangle range/);
   const overlap = [
@@ -1803,11 +1681,8 @@ const run = async (root: string): Promise<void> => {
   assert.deepEqual(fine, fine.map(own), 'the finest ring ground lost an octave');
   const relief = [6, 7].map((n) => new Set(at(n)).size > 1);
   assert.deepEqual(relief, [true, false], 'octaves of a coarse ring tile');
-  for (const { files: own, lights } of insides(first.directory, text, header))
-    assert.deepEqual(
-      [own.map(({ role }) => role), lights],
-      [['exterior.glb', 'spatial.json'], undefined],
-    );
+  for (const model of insides(first.directory, text, header))
+    assert.ok(model.files.some((f) => f.role === 'exterior.glb'));
   bricksInWindow();
   await readBack(root);
   await hosted(root, true);

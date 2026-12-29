@@ -489,8 +489,15 @@ pub struct PackBlock {
     pub model: String,
     /// Resolved geometry.
     pub definition: std::sync::Arc<ModelBlock>,
+    switch_bound: bool,
     /// Shared held endpoints.
     pub states: Option<std::sync::Arc<ModelStates>>,
+}
+impl PackBlock {
+    /// A bare state table cannot authorize a switch without the model's light hook.
+    pub fn ready(&self) -> bool {
+        self.states.as_ref().is_none_or(|s| !s.parts.is_empty()) || self.switch_bound
+    }
 }
 /// Immutable block definitions shared by the worlds of a pack.
 pub type PackBlocks = std::sync::Arc<[PackBlock]>;
@@ -515,7 +522,13 @@ impl ModelStates {
         let mut names = HashSet::new();
         let mut codes = HashSet::new();
         let mut edges = HashSet::new();
-        (1..=16).contains(&self.parts.len())
+        self.parts.len() <= 16
+            && (!self.parts.is_empty()
+                || (self.poses.len() == 2
+                    && self
+                        .poses
+                        .iter()
+                        .all(|p| matches!((p.name.as_str(), p.code), ("off", 0) | ("on", 1)))))
             && self
                 .parts
                 .iter()
@@ -647,6 +660,10 @@ pub enum GameAssetEntry {
         files: Vec<GameFileRecord>,
         /// Relative glTF/GLB path.
         model: String,
+        /// Client model loaded from the verified GLB of this entry.
+        #[cfg(feature = "client")]
+        #[serde(skip)]
+        loaded: bevy::asset::Handle<bevy::gltf::Gltf>,
         /// Relative VFX spec path.
         vfx_spec: String,
         /// Must be `"gltf2"`.
@@ -775,6 +792,8 @@ pub struct AshfoxGameManifest {
     pub format: String,
     /// Schema version (`1`).
     pub version: u32,
+    /// All validated block models, even for packs without a world entry.
+    pub blocks: PackBlocks,
     /// Validated asset entries.
     pub assets: Vec<GameAssetEntry>,
     /// Optional lazy response table relative to this manifest.
@@ -791,6 +810,14 @@ pub struct AshfoxGameManifest {
     pub resolved_dependencies: HashMap<AssetKey, Vec<AssetPath<'static>>>,
     /// The regional worlds of the pack; loading the manifest loads none of them.
     pub worlds: HashMap<AssetKey, AshfoxWorldEntry>,
+}
+
+impl AshfoxGameManifest {
+    /// Look up a dependency by its manifest-relative name, including for labeled assets.
+    pub fn file(&self, entry: &GameAssetEntry, name: &str) -> Option<AssetPath<'static>> {
+        let i = entry.files().iter().position(|file| file.path == name)?;
+        self.resolved_dependencies.get(entry.id())?.get(i).cloned()
+    }
 }
 
 fn validate_files(
@@ -1128,6 +1155,7 @@ fn check_state_links(assets: &[GameAssetEntry]) -> Result<PackBlocks, AshfoxMani
                 return Err(invalid("Invalid block definition"));
             }
             blocks.push(PackBlock {
+                switch_bound: false,
                 name: asset.id().as_str().to_owned(),
                 model: model.clone(),
                 definition: definition.clone(),
@@ -1256,6 +1284,7 @@ pub fn parse_game_manifest(
         entry.blocks = blocks.clone();
     }
     Ok(AshfoxGameManifest {
+        blocks,
         format: wire.format,
         version: wire.version,
         assets: wire.assets,
@@ -1267,6 +1296,124 @@ pub fn parse_game_manifest(
         resolved_dependencies,
         worlds,
     })
+}
+
+fn switch_matches(bytes: &[u8], initial: u8) -> bool {
+    let Some(header) = bytes.get(..20) else {
+        return false;
+    };
+    let word = |i| u32::from_le_bytes(header[i..i + 4].try_into().unwrap()) as usize;
+    if &header[..4] != b"glTF" || word(4) != 2 || word(8) != bytes.len() || &header[16..] != b"JSON"
+    {
+        return false;
+    }
+    let Some(json) = bytes[20..].get(..word(12)) else {
+        return false;
+    };
+    let Ok(doc) = serde_json::from_slice::<Value>(json) else {
+        return false;
+    };
+    let Some(anchors) = doc
+        .pointer("/extras/ashfox/hooks/anchors")
+        .and_then(Value::as_array)
+    else {
+        return false;
+    };
+    let mut lights = anchors.iter().filter(|a| a["schema"] == "std.toggle_light");
+    lights
+        .next()
+        .is_some_and(|a| a["props"]["default_on"].as_bool() == Some(initial == 1))
+        && lights.next().is_none()
+}
+
+async fn verified_model(
+    context: &mut LoadContext<'_>,
+    path: &AssetPath<'_>,
+    record: &GameFileRecord,
+) -> Result<Vec<u8>, AshfoxManifestError> {
+    let bytes = context
+        .read_asset_bytes(path.clone_owned())
+        .await
+        .map_err(|e| invalid(format!("{path}: {e}")))?;
+    if bytes.len() as u64 != record.byte_length
+        || super::sha256::sha256_hex(&bytes) != record.sha256
+    {
+        return Err(invalid(format!("{path}: model integrity")));
+    }
+    Ok(bytes)
+}
+
+#[cfg(feature = "client")]
+async fn bind_effects(
+    pack: &mut AshfoxGameManifest,
+    context: &mut LoadContext<'_>,
+) -> Result<(), AshfoxManifestError> {
+    for entry in &mut pack.assets {
+        let GameAssetEntry::Vfx {
+            id,
+            model,
+            files,
+            loaded,
+            ..
+        } = entry
+        else {
+            continue;
+        };
+        let i = files
+            .iter()
+            .position(|f| &f.path == model)
+            .ok_or_else(|| invalid(format!("missing effect {model}")))?;
+        let path = &pack.resolved_dependencies[id][i];
+        let bytes = verified_model(context, path, &files[i]).await?;
+        let normalized = crate::normalize_glb(&bytes, &path.to_string(), &Default::default())
+            .map_err(|e| invalid(e.to_string()))?;
+        let mut reader = bevy::asset::io::VecReader::new(normalized.bytes);
+        let asset = context
+            .load_builder()
+            .load_value_from_reader::<bevy::gltf::Gltf>(path.clone_owned(), &mut reader)
+            .await
+            .map_err(|e| invalid(format!("{path}: {e}")))?;
+        *loaded = context.add_loaded_labeled_asset(format!("effect/{}", id.as_str()), asset);
+    }
+    Ok(())
+}
+
+pub(super) async fn load_bound_pack(
+    bytes: &[u8],
+    owner: &AssetPath<'_>,
+    context: &mut LoadContext<'_>,
+) -> Result<AshfoxGameManifest, AshfoxManifestError> {
+    let mut pack = parse_game_manifest(bytes, owner)?;
+    #[cfg(feature = "client")]
+    bind_effects(&mut pack, context).await?;
+    if pack.blocks.iter().all(PackBlock::ready) {
+        return Ok(pack);
+    }
+    let mut blocks = pack.blocks.to_vec();
+    for block in blocks.iter_mut().filter(|b| !b.ready()) {
+        let missing = || invalid(format!("invalid switch binding {}", block.name));
+        let entry = pack
+            .assets
+            .iter()
+            .find(|a| a.id().as_str() == block.name)
+            .ok_or_else(missing)?;
+        let path = pack.file(entry, &block.model).ok_or_else(missing)?;
+        let file = entry
+            .files()
+            .iter()
+            .find(|f| f.path == block.model)
+            .ok_or_else(missing)?;
+        let model = verified_model(context, &path, file).await?;
+        if !switch_matches(&model, block.states.as_ref().unwrap().initial) {
+            return Err(missing());
+        }
+        block.switch_bound = true;
+    }
+    pack.blocks = blocks.into();
+    for entry in pack.worlds.values_mut() {
+        entry.blocks = pack.blocks.clone();
+    }
+    Ok(pack)
 }
 
 /// Custom async [`AssetLoader`] for `manifest.json` (`ashfox-game-assets`).
@@ -1288,7 +1435,7 @@ impl AssetLoader for AshfoxGameManifestLoader {
     ) -> Result<Self::Asset, Self::Error> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        parse_game_manifest(&bytes, &load_context.path().clone_owned())
+        load_bound_pack(&bytes, &load_context.path().clone_owned(), load_context).await
     }
 
     fn extensions(&self) -> &[&str] {

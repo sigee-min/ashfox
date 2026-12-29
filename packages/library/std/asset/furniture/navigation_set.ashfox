@@ -1,0 +1,13 @@
+ashfox 1
+model navigation_set {
+  import "std/model/rig/rigid" as rigid;
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/navigation_tools" as tools;
+
+  traits { tags = [navigation_set, instrument]; access = [north]; activities = [inspect]; contact = metal; mount = surface; }
+  anchor inspect : frame.Examine { at = (-5u, 4u, -6u); action = "inspect"; }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use body : tools.MountedAstrolabe { rigging = rigid.RigidRig; skin = tools.MountedAstrolabeFinish; across = -5u; depth = -6u; }
+  use scroll : tools.SealedScroll { rigging = rigid.RigidRig; skin = tools.Finish; across = 1u; depth = -7u; }
+}

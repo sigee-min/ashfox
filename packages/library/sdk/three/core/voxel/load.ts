@@ -309,6 +309,8 @@ function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
   return { groups, terrain, shown };
 }
 
+// A batch is a packed sequence of x,y,z in metres and the oriented state code.
+export type RegionalBlockBatches = VoxelContacts['batches'];
 async function loadRegionalVoxels(
   source: RegionalSource,
   palette: RegionalScene['artDirection']['palette'],
@@ -318,7 +320,6 @@ async function loadRegionalVoxels(
   renderer: THREE.WebGLRenderer,
   fetchFn: typeof fetch,
   signal: AbortSignal,
-  hidden: Set<string>,
   layers: VoxelMount['layers'],
   prepare: VoxelMount['prepare'],
   sight: () => VoxelSight,
@@ -409,14 +410,15 @@ async function loadRegionalVoxels(
   const contacts = new VoxelContacts(
     linked,
     names,
-    hidden,
+    source.index.header,
     tileBlocks,
     source.index.header.floorTick / 2,
   );
-  spatial.reindex(contacts);
   const operations = new VoxelOperations(linked, spatial, meters, contacts);
+  operations.reindex();
   return {
     operations,
+    batches: (): RegionalBlockBatches => contacts.batches,
     contacts,
     ...stageVoxelCover(linked, open, active, select, current, renderer, signal, operations),
     stats: () => ({

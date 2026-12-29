@@ -219,7 +219,10 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
     period,
     tick: sim.tick,
     entities,
-    cells: [],
+    cells: [
+      { cell: [-1, 0, 0], blockId: 0, facing: 0, state: 0 },
+      { cell: [0, 0, 0], blockId: 2, facing: 3, state: 5 },
+    ],
     removed: [],
     sequences: [],
     windows: [],
@@ -231,6 +234,8 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
   const saved = validateDelta(bytes, base),
     restored = new EntitySimulation(period),
     trace: string[] = [];
+  assert.deepEqual(saved.cells, cut.cells);
+  assert.deepEqual(serializeDelta({ ...cut, cells: [...cut.cells].reverse() }), bytes);
   for (const { id } of saved.entities)
     restored.ready(restored.spawn(id), { actor: spawn(root.clone()) });
   restored.onCue(({ eventId, edge }) => trace.push(eventId + ':' + edge));
@@ -246,6 +251,10 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
   });
   for (const bad of [
     { revision: 0 },
+    { cells: [...cut.cells, cut.cells[0]!] },
+    { cells: [{ ...cut.cells[0]!, state: 1 }] },
+    { cells: [{ ...cut.cells[1]!, facing: 4 }] },
+    { cells: [{ ...cut.cells[1]!, state: 16 }] },
     { baseDigest: 'b'.repeat(64) },
     { entities: [...entities, entities[0]!] },
     { entities: [linked('missing')] },

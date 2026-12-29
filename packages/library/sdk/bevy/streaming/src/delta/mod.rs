@@ -81,7 +81,7 @@ impl DeltaDocument {
         self.check_order()?;
         require(self.revision > 0 || self.cells.is_empty())?;
         for c in &self.cells {
-            require(c.before != c.after && base.cell(c))?;
+            require(base.cell(c))?;
         }
         self.resolve(base, end)
     }
@@ -209,10 +209,7 @@ impl DeltaDocument {
             return Err(DeltaError::ApplicationContent);
         }
         doc.check_order()?;
-        require(
-            (doc.revision != 0 || doc.cells.is_empty())
-                && doc.cells.iter().all(|c| c.before != c.after),
-        )?;
+        require(doc.revision != 0 || doc.cells.is_empty())?;
         Ok(doc)
     }
 

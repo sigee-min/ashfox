@@ -56,6 +56,7 @@ pub extern "C" fn inspect(tile: usize, x: i32, y: i32, z: i32) -> i32 {
             w.links(cell, Network::Openings)?,
             w.links(cell, Network::Navigation)?,
         ];
+        s.output[3] = f64::from(w.value(id)?.state);
         s.output[..3].copy_from_slice(&values.map(f64::from));
         Ok(id as usize)
     })
@@ -156,7 +157,11 @@ pub extern "C" fn save(index: usize) -> i32 {
         let cut = w.cut();
         let row = w.changes().get(index).copied();
         if let Some(row) = row {
+            let value = w.value(row.after)?;
             let ids = [row.before, row.after];
+            let bits = value.packed()?;
+            s.output[7] = value.block_id as f64;
+            s.output[8] = bits as f64;
             s.output_cell(row.cell)?;
             s.output[4..6].copy_from_slice(&ids.map(|n| n as f64));
         }

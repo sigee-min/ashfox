@@ -40,7 +40,6 @@ import {
 } from './designResolve';
 import { compileEvaluatedInteriors } from './interior/compile';
 import { resolveRoomGeometry } from './interior/roomRecords';
-import { bindLeaves } from './meta/leaves';
 import { structureFault, type StructureFault } from './interior/bearing';
 import { buildStructureBakedMesh } from './mesh/greedyMesh';
 import { collectEmissiveAliases, computeStructureLighting } from './mesh/lighting';
@@ -135,6 +134,23 @@ const attachGridExtras = (
   ...(state.shafts.length > 0 ? { chimneyTops: state.shafts.map((s) => s.top) } : {}),
 });
 
+function doorMotion(grid: StructureGrid, state: EvalState) {
+  const interiors = grid.interiors ?? [];
+  const openings = state.openingPlan.committed;
+  const [w, , d] = grid.size;
+  const slidingDoors = new Set<number>();
+  for (const { input } of interiors) {
+    if (!state.catalog.style(input.style_dna.arch).sliding_doors) continue;
+    for (const op of openings) {
+      if (op.kind !== 'door' || op.room !== input.room_id) continue;
+      for (let y = op.from[1]; y <= op.to[1]; y++)
+        for (let z = op.from[2]; z <= op.to[2]; z++)
+          for (let x = op.from[0]; x <= op.to[0]; x++) slidingDoors.add((y * d + z) * w + x);
+    }
+  }
+  return slidingDoors.size ? { ...grid, slidingDoors } : grid;
+}
+
 const finalizeEvalResult = (
   rootPath: string,
   root: ResolvedStructureUnit,
@@ -194,7 +210,7 @@ const finalizeEvalResult = (
   if (fault) fail(fault);
   return {
     unit: root,
-    grid: bindLeaves(grid, state.catalog, fail),
+    grid: doorMotion(grid, state),
     prefabUses: state.prefabUses,
   };
 };

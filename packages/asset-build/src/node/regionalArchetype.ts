@@ -14,7 +14,20 @@ import {
   type CompiledObject,
   type RegionalModel,
   type RegionalTarget,
+  type RegionalWrite,
 } from '@ashfox/engine-core/exports/regional';
+import { exportPreparedVfx } from '@ashfox/engine-core/exports/nonWorld';
+import type { RegionalWorld } from '@ashfox/engine-core/exports/regional';
+import { encodeUtf8 } from '@ashfox/internal-contracts';
+import { digest, json } from '../shared/digest';
+import type { Artifact, CatalogAsset, CatalogMetadata } from '../bundle/contract';
+import { compileGamePack } from '../packs/game/compile';
+import {
+  buildSoundMetadata,
+  compileSoundArtifacts,
+  assertSoundGate,
+} from '../bundle/delivery/sound';
+import { vfxDeliveryStrategy } from '../bundle/delivery/vfx';
 import type { RegionalCache } from './regionalCache';
 import { modelDeliveryStrategy, openModelProject } from '../bundle/delivery/model';
 import { assertStructureGate } from '../bundle/delivery/structure';
@@ -98,3 +111,133 @@ export const regionalModel = async (
     ...encoded,
   };
 };
+
+type Product = Extract<CompiledObject, { kind: 'model' }>['product'];
+
+export function regionalBlockModels(
+  world: Pick<RegionalWorld, 'name' | 'cue'>,
+  modelAt: (file: string) => CompiledObject,
+  load: (
+    file: string,
+    object: CompiledObject,
+    models: Map<string, Promise<RegionalModel>>,
+  ) => Promise<RegionalModel>,
+) {
+  const blocks = new Map<string, RegionalBlockSource>();
+  return {
+    propOf: async (file: string, models = new Map<string, Promise<RegionalModel>>()) => {
+      const object = modelAt(file);
+      const model = await load(file, object, models);
+      if (object.kind !== 'model' || !('files' in model)) throw new Error('Expected model ' + file);
+      const product = object.product;
+      const id = product.entry.entryName;
+      if (blocks.has(id) && blocks.get(id)!.product !== product)
+        throw new Error('Ambiguous block ' + id);
+      blocks.set(id, { product, bytes: model.files.find((f) => f.role === 'exterior.glb')!.bytes });
+      return {
+        ...model,
+        block: {
+          id,
+          state: product.model.states?.initial ?? 0,
+          lamps: product.hooks?.anchors.filter((a) => a.schema === 'std.toggle_light') ?? [],
+        },
+      };
+    },
+    blockFiles: (panels: Panels) => regionalBlocks(world, blocks, panels),
+  };
+}
+
+type Panels = Parameters<NonNullable<RegionalWrite['blockFiles']>>[0];
+type RegionalBlockSource = { product: Product; bytes: Uint8Array };
+async function addBlockCues(
+  world: Pick<RegionalWorld, 'cue'>,
+  blocks: ReadonlyMap<string, RegionalBlockSource>,
+  bindings: Map<string, string>,
+  add: (id: string, asset: CatalogMetadata, files: readonly Artifact[]) => void,
+  { model, sourcePath }: Product,
+) {
+  for (const edge of model.states?.transitions ?? [])
+    for (const { kind, name } of edge.cues) {
+      const where = sourcePath + ' ' + edge.from + ' -> ' + edge.to;
+      if (blocks.has(name) || (bindings.has(name) && bindings.get(name) !== kind))
+        throw new Error(where + ': ambiguous binding ' + name);
+      if (bindings.has(name)) continue;
+      bindings.set(name, kind);
+      const cue = world.cue(name, kind, where);
+      if (cue.sounds) {
+        assertSoundGate(name, cue.sounds);
+        add(
+          name,
+          { kind: 'sound', metadata: buildSoundMetadata(cue.sounds) },
+          compileSoundArtifacts(name, cue.sounds),
+        );
+      } else {
+        const effect = exportPreparedVfx(cue.prepared);
+        vfxDeliveryStrategy.assertGate(name, effect);
+        const { files } = await vfxDeliveryStrategy.compileArtifacts(
+          { name, format: 'glb' },
+          effect,
+          { buildKey: NO_BUILD },
+        );
+        add(name, { kind: 'vfx', metadata: vfxDeliveryStrategy.buildMetadata(effect) }, files);
+      }
+    }
+}
+
+async function regionalBlocks(
+  world: Pick<RegionalWorld, 'name' | 'cue'>,
+  blocks: ReadonlyMap<string, RegionalBlockSource>,
+  panels: Panels,
+) {
+  if (!blocks.size && !panels.size) return [];
+  const assets: CatalogAsset[] = [];
+  const artifacts: Artifact[] = [];
+  const bindings = new Map<string, string>();
+  function add(id: string, asset: CatalogMetadata, files: readonly Artifact[]) {
+    const directory = asset.kind + '/' + id;
+    const records = files.map(({ path, bytes }) => {
+      path = directory + '/' + path;
+      artifacts.push({ path, bytes });
+      return { path, byteLength: bytes.length, sha256: digest(bytes) };
+    });
+    assets.push({ ...asset, id, directory, files: records });
+  }
+  for (const [id, { bytes, colliders }] of panels)
+    add(id, { kind: 'model', metadata: { clips: [] } }, [
+      { path: id + '.glb', bytes },
+      { path: id + '.hooks.json', bytes: encodeUtf8(json({ colliders })) },
+    ]);
+  for (const [id, { product, bytes }] of blocks) {
+    const { sourcePath, hooks } = product;
+    if (!hooks?.colliders) throw new Error(sourcePath + ' requires a block proxy');
+    add(id, { kind: 'model', metadata: modelDeliveryStrategy.buildMetadata(product) }, [
+      { path: id + '.glb', bytes },
+      {
+        path: id + '.hooks.json',
+        bytes: encodeUtf8(json({ ...hooks, colliders: { ...hooks.colliders, profile: 'block' } })),
+      },
+    ]);
+    await addBlockCues(world, blocks, bindings, add, product);
+  }
+  return compileGamePack(
+    {
+      name: world.name,
+      format: 'game_assets',
+      directory: 'game-assets',
+      archive: false,
+      audio: 'wav',
+      unitsPerMeter: 1,
+      pixelsPerUnit: 16,
+      spriteFilter: 'nearest',
+      assets: assets.map(({ id, directory, kind }) => ({
+        id,
+        source: id,
+        path: kind === 'model' ? kind : directory,
+      })),
+    },
+    assets,
+    artifacts,
+    undefined,
+    { deduplicateTextures: false, packAtlases: false },
+  );
+}

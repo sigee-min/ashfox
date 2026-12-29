@@ -12,7 +12,7 @@ mod spatial;
 mod stream;
 mod tile;
 pub mod voxels;
-pub use voxels::{RegionalVoxels, VoxelAction, VoxelEdit, VoxelError, VoxelRevision};
+pub use voxels::{RegionalVoxels, VoxelError, VoxelRevision};
 mod world;
 
 #[cfg(feature = "render")]

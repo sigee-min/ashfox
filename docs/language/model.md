@@ -419,7 +419,7 @@ A `transition` connects two different states in one direction. Its optional `dur
 
 Use at most one `sound` and one `vfx` per edge. Both refer to one-shot game pack IDs. They start at the model root in declaration order once per successful change. Initial binding, repeated input, failure, seeking, restoration and interpolation completion are silent. The compiler rejects duplicate names, codes and edges, invalid joints or units and unknown states. Pack publication rejects missing or looping cues.
 
-Save these models as `spruce_chest.ashfox` and `signal_panel.ashfox`. Include `hinge_creak`, `latch_clack` and `spark` from the Quay example's `devices` folder with those same pack IDs. A game pack that includes `std/asset/furniture/spruce_chest` must provide the one-shot sounds `hinge_creak` and `latch_clack` under those IDs. The panel snaps silently from 5 back to 2.
+Save these models as `spruce_chest.ashfox` and `signal_panel.ashfox`. Use `hinge_creak` and `latch_clack` from `std/asset/furniture` and `spark` from the Quay example's `devices` folder. Import one-shot units into a world pack under the IDs named by transitions. A game pack that includes `std/asset/furniture/spruce_chest` must provide the one-shot sounds `hinge_creak` and `latch_clack` under those IDs. The panel snaps silently from 5 back to 2.
 
 ```ashfox
 ashfox 1

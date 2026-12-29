@@ -6,8 +6,6 @@ use bevy::math::{DMat3, DVec3 as V};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashSet};
 
-mod leaves;
-pub use leaves::*;
 mod world;
 pub use world::*;
 
@@ -178,7 +176,6 @@ pub struct Instance<'a> {
     /// World frames sampled at this step.
     pub poses: BTreeMap<String, Frame>,
     placement: Option<super::RegionalPlacement>,
-    leaves: Option<(usize, std::sync::Arc<StructureLeaves>)>,
 }
 impl<'a> Instance<'a> {
     /// Bind shared rest geometry to a placement before sampling moving frames.
@@ -189,7 +186,6 @@ impl<'a> Instance<'a> {
             root,
             poses: BTreeMap::new(),
             placement: None,
-            leaves: None,
         }
     }
     /// Apply one pose to a bone or hinge. None means the root.
@@ -704,53 +700,27 @@ pub fn spatial_leaf<'a>(
         terrain,
         Frame::yaw(origin, 0.),
     )];
-    let mut templates = BTreeMap::new();
-    let mut add = |id: String,
-                   index: usize,
-                   anchor: Frame,
-                   placement: Option<&super::RegionalPlacement>|
-     -> Option<()> {
-        let [x, z] = header.archetypes.get(index)?.pivot;
-        let root = Frame {
-            pos: anchor.point(V::new(-x, 0., -z) * meters).into(),
-            ..anchor
-        };
-        let mut item = Instance::new(id, body_of(index)?, root);
-        if header.archetypes[index]
-            .interior
-            .as_ref()
-            .is_some_and(|i| !i.rooms.is_empty())
-        {
-            item.placement = placement.cloned();
-        }
-        let specs = &header.archetypes[index].leaves;
-        if !specs.is_empty() {
-            let template = templates.entry(index).or_insert_with(|| {
-                StructureLeaves::bind(specs, item.body).map(std::sync::Arc::new)
-            });
-            item.leaves = Some((index, template.clone()?));
-        }
-        out.push(item);
-        Some(())
-    };
     for neighbour in spatial_owners(tile, header) {
-        for p in placements(&neighbour.chunk_key(&revision.world))? {
+        for placement in placements(&neighbour.chunk_key(&revision.world))? {
+            let index = placement.archetype;
             let anchor = Frame::yaw(
-                V::new(p.x, f64::from(p.y) * 0.5, p.z) * meters,
-                90. * f64::from(p.turn),
+                V::new(placement.x, f64::from(placement.y) * 0.5, placement.z) * meters,
+                90. * f64::from(placement.turn),
             );
-            add(p.id.clone(), p.archetype, anchor, Some(p))?;
-            if let Some(inside) = &header.archetypes[p.archetype].interior {
-                for (i, prop) in inside.props.iter().enumerate() {
-                    let frame = Frame::yaw(V::from(prop.position) * meters, prop.rotation);
-                    add(
-                        serde_json::json!([p.id, i]).to_string(),
-                        prop.archetype,
-                        anchor.compose(frame),
-                        None,
-                    )?;
-                }
+            let [x, z] = header.archetypes.get(index)?.pivot;
+            let root = Frame {
+                pos: anchor.point(V::new(-x, 0., -z) * meters).into(),
+                ..anchor
+            };
+            let mut item = Instance::new(placement.id.clone(), body_of(index)?, root);
+            if header.archetypes[index]
+                .interior
+                .as_ref()
+                .is_some_and(|i| !i.rooms.is_empty())
+            {
+                item.placement = Some(placement.clone());
             }
+            out.push(item);
         }
     }
     Some(out)

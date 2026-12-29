@@ -6,7 +6,7 @@ model oak_sconce {
 
   traits { tags = [sconce, light]; access = [north]; activities = [illuminate]; contact = metal; mount = wall; }
   // 2700 K, linear (1, 0.423, 0.100), oil wall lamp
-  anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; color = "#ffae59"; intensity = 2; radius = 9; default_on = true; }
+  anchor glow : std.toggle_light { at = (0u, 5u, 3u); emission = lantern; color = "#ffae59"; intensity = 2; radius = 9; default_on = true; }
   component OakSconce {
     requires rig rigging : fire.FlameRig;
     requires surface skin : finishes.OakSconceFinish;
@@ -16,18 +16,19 @@ model oak_sconce {
     bind bone tip to rigging.tip;
     geometry {
       bone root {
-        cube base { at = (-3u, 0u, -3u); size = (6u, 2u, 6u); surface = skin.brass1; }
-        cube hood { at = (-3u, 8u, -3u); size = (6u, 2u, 6u); surface = skin.basalt1; }
-        cube plate { at = (-2u, 0u, 3u); size = (4u, 10u, 2u); surface = skin.oak1; }
+        cube base { collision { mode = proxy; box { from = (0u, 0u, 0u); to = (6u, 10u, 6u); } } at = (-3u, 0u, 0u); size = (6u, 2u, 6u); surface = skin.brass1; }
+        cube hood { collision { mode = exclude; } at = (-3u, 8u, 0u); size = (6u, 2u, 6u); surface = skin.basalt1; }
+        cube plate { at = (-2u, 0u, 6u); size = (4u, 10u, 2u); surface = skin.oak1; }
       }
       bone flame {
-        cube flame_base { at = (-2u, 2u, -2u); size = (3u, 3u, 3u); surface = glow.flame_body; }
+        cube flame_base { collision { mode = exclude; } at = (-2u, 2u, 1u); size = (3u, 3u, 3u); surface = glow.flame_body; }
       }
       bone tip {
-        cube flame_top { at = (-1u, 5u, -1u); size = (1u, 2u, 1u); surface = glow.flame_tip; }
+        cube flame_top { collision { mode = exclude; } at = (-1u, 5u, 2u); size = (1u, 2u, 1u); surface = glow.flame_tip; }
       }
     }
   }
+  states { initial = on; state off = 0 {} state on = 1 {} }
   settings { density = 16; forward = north; profile = prop; }
   motions = [burn = fire.burn];
   skeleton = fire.LampFrame;

@@ -25,7 +25,6 @@ type Leaf = {
   x: number;
   z: number;
   tree?: SpatialTree;
-  doors: Map<string, SpatialTree>;
 };
 export interface SpatialBudget {
   /** Units cover filters, cells, BVH nodes and exact contact work. Aligned boxes
@@ -170,7 +169,6 @@ export class SpatialWorld {
 
   protected buildLeaf(x: number, z: number, instances: readonly SpatialInstance[]): Leaf {
     const d = this.side;
-    const doors = new Map<string, SpatialTree>();
     const tree = indexInstances(
       instances,
       this.blockMeters,
@@ -179,11 +177,10 @@ export class SpatialWorld {
         max: [(x + 1) * d, Infinity, (z + 1) * d],
       },
       this.clip,
-      doors,
     );
     const rooms = new Map<string, SpatialInstance>();
     for (const e of instances) if (e.interior?.rooms.length) rooms.set(e.id, e);
-    return { x, z, tree, doors, rooms };
+    return { x, z, tree, rooms };
   }
 
   acousticSpace(point: SpatialQuery['origin'], entity: string) {
@@ -206,14 +203,6 @@ export class SpatialWorld {
     this.changes++;
     row.set(x, leaf);
     this.keys.set(regionalChunkKey(this.revision.world, { level: 0, x, z }), leaf);
-  }
-
-  protected refitDoors(id: string, cells: Iterable<readonly [number, number]>) {
-    this.invalidateMotion();
-    for (const [x, z] of cells) {
-      const parts = this.rows.get(z)?.get(x)?.doors.get(id);
-      if (parts) refit(parts);
-    }
   }
 
   evict(x: number, z: number) {
@@ -303,8 +292,7 @@ export class SpatialWorld {
     return true;
   }
 
-  private visitCell({ tree, doors }: Leaf, q: SpatialQuery) {
-    for (const part of doors.values()) if (!this.visit(part, q, false)) return false;
+  private visitCell({ tree }: Leaf, q: SpatialQuery) {
     return !tree || this.visit(tree, q, false);
   }
 

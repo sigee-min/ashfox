@@ -133,20 +133,14 @@ export interface RegionalVoxelDirectory {
     standable?: boolean;
   }[];
   transmissions: number[];
+  /** Definition names addressed by the zero-cuboid entries in a structure palette. */
+  blocks?: string[];
   placements?: { id: string; transform: number }[];
   /** Independent GLBs retain their placement id. Their support is (floor(x), ceil(y/2)-1,
    * floor(z)) from the placements range. Release actors to the engine on loss of support. */
   supportLoss?: { prop: 'detach'; actor: 'release' };
   size?: RegionalPoint;
   originY?: number;
-  /** Prop index in interior.props. Detach its draw and contacts together when support disappears. */
-  anchors?: {
-    prop: number;
-    occurrence?: string;
-    on: StructureRoomRecord['supports'][number]['on'];
-    cell: number[];
-    loss: 'detach';
-  }[];
 }
 
 /** What a writer hands a publisher: `index` parts are appended, every other file comes whole. */
@@ -372,8 +366,6 @@ export interface RegionalMaps {
 export interface RegionalLightMember {
   /** Local cell or qualified occurrence and anchor, scoped by placement when instantiated. */
   readonly id: string;
-  /** Index in this design's interior.props, omitted for a local source. */
-  readonly prop?: number;
   /** Index in the selected archetype's targets. */
   readonly target: number;
 }
@@ -639,22 +631,10 @@ export interface RegionalScene {
 export const REGIONAL_INTERIOR_LOAD_METERS = 72;
 export const REGIONAL_INTERIOR_HYSTERESIS_METERS = 16;
 
-/** A model standing in a building, drawn as the `exterior.glb` of its archetype. */
-export interface RegionalProp {
-  readonly occurrence?: string;
-  /** Number of its archetype in the header. */
-  readonly archetype: number;
-  /** Where its pivot stands, in blocks from the pivot of the building. */
-  readonly position: readonly [number, number, number];
-  /** Yaw in degrees about +Y, in the frame of the building. */
-  readonly rotation: number;
-}
-
 /** Structure-local, in 1/16 block, +Y up and half-open. */
 export type Box16 = readonly [number, number, number, number, number, number];
 
 export interface RoomOpeningRecord {
-  readonly leafIds?: readonly string[];
   readonly id: string;
   readonly kind: 'door' | 'window' | 'arch' | 'bay_window' | 'arcade' | 'stair';
   readonly side: 'north' | 'south' | 'east' | 'west' | 'up';
@@ -695,12 +675,6 @@ export interface StructureRoomRecord {
     readonly defaultOn: boolean;
     readonly at: RegionalPoint;
   }[];
-  /** The surface each placed asset rests on or hangs from. */
-  readonly supports: readonly {
-    readonly id: string;
-    readonly on: 'floor' | 'wall' | 'ceiling' | 'counter_top' | 'alcove';
-    readonly at: RegionalPoint;
-  }[];
 }
 
 /** The shared room graph and contents of a building. */
@@ -710,21 +684,6 @@ export interface RegionalInterior {
   readonly rooms: readonly StructureRoomRecord[];
   /** Whether interior fragments are required. No shell and no props is intentionally empty. */
   readonly shell: boolean;
-  readonly props: readonly RegionalProp[];
-}
-
-/** The spatial frame and the GLB moving node share id. Pivot in room grid sixteenths.
- * Rest is the authored value in degrees or sixteenths along the signed axis. Closed is zero. */
-export interface RegionalLeaf {
-  /** Visual opening coverage when collision differs from the rendered leaf. */
-  readonly cover?: readonly Box16[];
-  readonly id: string;
-  readonly pivot: RegionalPoint;
-  readonly axis: RegionalPoint;
-  readonly motion: 'hinge' | 'slide';
-  readonly rest: number;
-  readonly role: 'exterior' | 'interior';
-  readonly fragment?: string;
 }
 
 /** Half-open block bounds in the grid frame of interior.origin, including swept motion. */
@@ -746,7 +705,6 @@ export interface RegionalFragments {
 export interface RegionalArchetype extends RegionalDesign {
   readonly fragments?: RegionalFragments;
   readonly voxels?: RegionalVoxelDirectory;
-  readonly leaves?: readonly RegionalLeaf[];
   readonly targets?: readonly RegionalTarget[];
   readonly batch?: RegionalBatch;
   readonly id: string;
@@ -924,13 +882,6 @@ const TILE_WIRE: WireTable = {
   placements: wireRequired('index'),
   pack: wireRequired('record'),
   sections: wireRequired('record'),
-};
-
-const PROP_WIRE: WireTable = {
-  occurrence: wireOptional('text'),
-  archetype: wireRequired('index'),
-  position: wireRequired('vec3'),
-  rotation: wireRequired('finite'),
 };
 
 const FILE_WIRE: WireTable = {
@@ -1152,8 +1103,7 @@ const validRoofCut = (room: StructureRoomRecord, op: RoomOpeningRecord) => {
     v - y === 16 &&
     w - z === 16 &&
     op.clearArea === 256 &&
-    !op.blockers.length &&
-    !op.leafIds
+    !op.blockers.length
   );
 };
 
@@ -1176,7 +1126,6 @@ const checkOpening = (
       beyond: wireRequired('text'),
       transmits: wireRequired('flag'),
       blockers: wireRequired('list'),
-      leafIds: wireOptional('list'),
       treads: wireOptional('list'),
       recesses: wireOptional('list'),
       clearArea: wireRequired('index'),
@@ -1243,7 +1192,6 @@ const checkRoomShape = (room: StructureRoomRecord, label: string) => {
       occluders: wireRequired('list'),
       adjacent: wireRequired('texts'),
       emitters: wireRequired('list'),
-      supports: wireRequired('list'),
     },
     label,
   );
@@ -1283,16 +1231,6 @@ const checkRoom = (
       fail(`${label} invalid link ${op.id}`);
     seen.add(op.id);
   }
-  for (const support of room.supports)
-    checked(
-      support,
-      {
-        id: wireRequired('text'),
-        at: wireRequired('vec3'),
-        on: wireRequired('enum', ['floor', 'wall', 'ceiling', 'counter_top', 'alcove']),
-      },
-      label,
-    );
 };
 
 const emitterMatches = (
@@ -1315,7 +1253,6 @@ const checkInterior = (
         shell: wireRequired('flag'),
         origin: wireRequired('vec3'),
         rooms: wireRequired('list'),
-        props: wireRequired('list'),
       },
       `${id}.interior`,
     );
@@ -1495,24 +1432,8 @@ const checkTargets = (kind: RegionalArchetype) => {
   }
 };
 
-const memberKey = (
-  kind: RegionalArchetype,
-  kinds: readonly RegionalArchetype[],
-  { prop, target }: RegionalLightMember,
-) => {
-  const props = kind.interior?.props ?? [];
-  const mount = prop === undefined ? undefined : props[prop];
-  const owner = prop === undefined ? kind : mount?.occurrence ? kinds[mount.archetype] : undefined;
-  const binding = owner?.targets?.[target];
-  return binding && (mount ? mount.occurrence + ':' + binding.key : binding.key);
-};
-
-const checkMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetype[]) => {
+const checkMembers = (kind: RegionalArchetype) => {
   const seen = new Set<string>();
-  const props = kind.interior?.props ?? [];
-  const occurrences = props.flatMap((p) => (p.occurrence ? [p.occurrence] : []));
-  if (new Set(occurrences).size !== occurrences.length)
-    fail(kind.id + ' duplicate prop occurrence');
   const switches = new Set(kind.interior?.rooms.flatMap((room) => room.emitters.map((e) => e.id)));
   for (const lamp of kind.lights ?? []) {
     checked(
@@ -1542,13 +1463,12 @@ const checkMembers = (kind: RegionalArchetype, kinds: readonly RegionalArchetype
         {
           id: wireRequired('text'),
           target: wireRequired('index'),
-          prop: wireOptional('index'),
         },
         kind.id,
       );
       const { id } = member;
       if (
-        id !== memberKey(kind, kinds, member) ||
+        id !== kind.targets?.[member.target]?.key ||
         id <= last ||
         seen.has(id) ||
         (switches.has(id) && lamp.members.length !== 1)
@@ -1584,87 +1504,29 @@ const openingClearArea = (rect: Box16, u: 0 | 2, blockers: Box16[]) => {
   return clearArea;
 };
 
-/** Project frame-local spatial boxes perpendicular to the opening. Positions are posed
- * frame origins in grid sixteenths, axes are the columns of the current rotation. */
-export const effectiveOpening = (
+export function effectiveOpening(
   opening: RoomOpeningRecord,
-  poses: ReadonlyMap<
-    string,
-    {
-      origin: RegionalPoint;
-      basis: readonly [RegionalPoint, RegionalPoint, RegionalPoint];
-      boxes: readonly Box16[];
-    }
-  >,
-): RoomOpeningRecord => {
-  if (!opening.leafIds?.length) return opening;
+  boxes: readonly Box16[],
+): RoomOpeningRecord {
   const { rect } = opening;
+  if (opening.kind !== 'door') return opening;
   const u = opening.outward[0] ? 2 : 0;
   const blockers = [...opening.blockers];
-  for (const id of opening.leafIds) {
-    const pose = poses.get(id);
-    if (!pose) throw new Error('Missing leaf pose ' + id);
-    for (const box of pose.boxes) {
-      const projected: [...Box16] = [...rect];
-      for (const axis of [u, 1]) {
-        let lo = pose.origin[axis]!,
-          hi = lo;
-        for (const [i, column] of pose.basis.entries()) {
-          const a = box[i]! * column[axis]!,
-            b = box[i + 3]! * column[axis]!;
-          lo += Math.min(a, b);
-          hi += Math.max(a, b);
-        }
-        projected[axis] = Math.max(rect[axis]!, lo);
-        projected[axis + 3] = Math.min(rect[axis + 3]!, hi);
-      }
-      if (projected[u] < projected[u + 3]! && projected[1] < projected[4]) blockers.push(projected);
-    }
+  for (const box of boxes) {
+    if (
+      box[0] < rect[3] &&
+      box[3] > rect[0] &&
+      box[1] < rect[4] &&
+      box[4] > rect[1] &&
+      box[2] < rect[5] &&
+      box[5] > rect[2]
+    )
+      blockers.push(box);
   }
+  if (blockers.length === opening.blockers.length) return opening;
   const clearArea = openingClearArea(rect, u, blockers);
   return { ...opening, blockers, clearArea, transmits: clearArea > 0 };
-};
-
-const checkLeaves = (kind: RegionalArchetype) => {
-  const { id, leaves = [], interior, batch } = kind;
-  const ids = new Set<string>();
-  if (!Array.isArray(leaves)) fail(id + ' invalid leaves');
-  for (const leaf of leaves) {
-    checked(
-      leaf,
-      {
-        id: wireRequired('text'),
-        pivot: wireRequired('vec3'),
-        axis: wireRequired('vec3'),
-        motion: wireRequired('enum', ['hinge', 'slide']),
-        cover: wireOptional('list'),
-        rest: wireRequired('finite'),
-        role: wireRequired('enum', ['exterior', 'interior']),
-        fragment: wireOptional('text'),
-      },
-      id + '.leaves',
-    );
-    if (
-      batch ||
-      ids.has(leaf.id) ||
-      (leaf.cover && (!leaf.cover.length || !leaf.cover.every(validBox))) ||
-      Math.hypot(...leaf.axis) !== 1 ||
-      !ownsGeometry(kind, leaf)
-    )
-      fail(id + ' invalid leaf ' + leaf.id);
-    ids.add(leaf.id);
-  }
-  for (const room of interior?.rooms ?? [])
-    for (const op of room.openings) {
-      const links = op.leafIds ?? [];
-      if (
-        (op.kind === 'door') !== Boolean(links.length) ||
-        new Set(links).size !== links.length ||
-        links.some((k) => !ids.has(k))
-      )
-        fail(id + ' invalid leaf binding ' + op.id);
-    }
-};
+}
 
 interface TargetDocument {
   readonly meshes?: readonly {
@@ -1734,38 +1596,9 @@ const animated = (doc: TargetDocument, joint: number) =>
     }),
   );
 
-const checkLeafGeometry = (
-  kind: Pick<RegionalArchetype, 'id' | 'leaves'>,
-  role: RegionalLeaf['role'],
-  doc: TargetDocument,
-  fragment?: string,
-) => {
-  const expected = new Set(
-    kind.leaves?.filter((l) => l.role === role && l.fragment === fragment).map((l) => l.id),
-  );
-  if (expected.size && doc.animations?.length) fail(kind.id + ' clip on placement rig');
-  const joints = new Set<number>();
-  for (const node of doc.nodes ?? []) {
-    if (
-      node.skin === undefined ||
-      node.mesh === undefined ||
-      !doc.meshes?.[node.mesh]?.primitives.length
-    )
-      continue;
-    for (const j of doc.skins?.[node.skin]?.joints ?? []) joints.add(j);
-  }
-  for (const [i, node] of (doc.nodes ?? []).entries()) {
-    const extras = node.extras as { ashfoxRole?: string; ashfoxId?: string } | undefined;
-    if (extras?.ashfoxRole !== 'structure_leaf') continue;
-    if (!extras.ashfoxId || !expected.delete(extras.ashfoxId) || !joints.has(i))
-      fail(kind.id + ' invalid leaf geometry');
-  }
-  if (expected.size) fail(kind.id + ' missing leaf geometry');
-};
-
 /** Resolve only against the delivered GLB of this role, before any mesh is exposed. */
 export const checkRegionalGeometry = (
-  kind: Pick<RegionalArchetype, 'id' | 'leaves' | 'targets'>,
+  kind: Pick<RegionalArchetype, 'id' | 'targets'>,
   inside: boolean,
   doc: TargetDocument,
   fragment?: string,
@@ -1788,7 +1621,6 @@ export const checkRegionalGeometry = (
       if (!drivers?.has(joint) || !animated(doc, joint))
         fail(kind.id + ' invalid emitter joint ' + t.key);
   }
-  checkLeafGeometry(kind, role, doc, fragment);
 };
 
 const checkFragmentFile = (file: RegionalFileRef, id: string) => {
@@ -1884,17 +1716,10 @@ export function checkRegionalDesign(
   for (const file of archetype.files) checkFile(file, archetype.id, false);
   checkInterior(archetype, live);
   checkTargets(archetype);
-  checkLeaves(archetype);
-  for (const prop of archetype.interior?.props ?? []) {
-    checked<RegionalProp>(prop, PROP_WIRE, `${archetype.id}.interior.props`);
-    if (prop.archetype >= header.archetypes.length) {
-      fail(`${archetype.id} stands a prop that names no archetype`);
-    }
-  }
   for (const { base, mr, normal } of archetype.maps ?? []) {
     for (const file of [base, mr, normal]) if (file) checkFile(file, `${archetype.id} map`);
   }
-  checkMembers(archetype, header.archetypes);
+  checkMembers(archetype);
 }
 
 export const readRegionalHeader = (line: string): RegionalHeader => {

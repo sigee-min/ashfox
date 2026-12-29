@@ -310,6 +310,7 @@ export class SoundMixer {
     cleanup: () => void,
     anchor?: THREE.Object3D,
     bus?: AudioNode,
+    position?: THREE.Vector3,
   ) {
     v.cleanup = cleanup;
     let slot = this.free.pop();
@@ -319,6 +320,7 @@ export class SoundMixer {
     }
     v.slot = slot;
     v.started = this.listener!.context.currentTime;
+    if (position) slot.position.copy(position);
     slot.bindSource(v, source, anchor, bus);
     return slot;
   }

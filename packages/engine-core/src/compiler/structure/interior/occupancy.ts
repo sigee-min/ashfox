@@ -14,6 +14,7 @@ import {
 } from './shellTypes';
 import {
   boxCellRange16,
+  orientedPropFootprint,
   propCellRect,
   propFootprintCoords,
   snapRotateFacing,
@@ -502,6 +503,17 @@ export const propGridConflict = (
   footprint?: ResolvedFootprint,
 ): readonly [number, number, number] | undefined => {
   const { bounds, gridSolids } = structure;
+  if (spec.profile) {
+    const [left, back, right, front] = orientedPropFootprint(
+      spec,
+      spec.size ?? [1, 1],
+      spec.facing,
+      x,
+      z,
+    ).bounds;
+    if (left < bounds.x0 || back < bounds.z0 || right > bounds.x1 + 1 || front > bounds.z1 + 1)
+      return [x, spec.at[1], z];
+  }
   const span = propSpanY(spec);
   const body =
     isMounted(spec) || isPassable(spec) || spec.group_support

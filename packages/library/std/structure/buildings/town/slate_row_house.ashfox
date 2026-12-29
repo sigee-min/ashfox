@@ -1,19 +1,20 @@
 ashfox 1
 // Slate row house: a scribe's desk by the north window, the hearth beside it, the bedchamber above.
 module slate_row_house {
+  import "std/asset/furniture/writing_set" as f_accounts;
+  import "std/structure/arrangement/groups" as groups;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
-  import "std/asset/furniture/double_bed" as f_double_bed;
+  import "std/asset/furniture/double_head" as f_double_bed_head;
+  import "std/asset/furniture/double_foot" as f_double_bed_foot;
   import "std/asset/furniture/fireplace" as f_fireplace;
   import "std/asset/furniture/framed_painting" as f_framed_painting;
   import "std/asset/furniture/oak_sconce" as f_oak_sconce;
-  import "std/asset/furniture/open_ledger" as f_open_ledger;
   import "std/asset/furniture/pendant" as f_pendant;
-  import "std/asset/furniture/quill_and_ink" as f_quill_and_ink;
   import "std/asset/furniture/tap_stool" as f_tap_stool;
   import "std/asset/furniture/wardrobe" as f_wardrobe;
-  import "std/asset/furniture/washstand" as f_washstand;
+  import "std/asset/furniture/fitted_basin" as f_washstand;
   import "std/asset/furniture/writing_desk" as f_writing_desk;
   import "std/structure/room/programs" as rooms;
   palette {
@@ -45,8 +46,7 @@ module slate_row_house {
           place hearth { asset = f_fireplace; at = (6, 1, 4); facing = west; against = wall; }
           place desk { asset = f_writing_desk; at = (5, 1, 2); facing = west; }
           place stool { asset = f_tap_stool; at = (4, 1, 2); facing = east; }
-          scatter quill { query = { all = [parchment]; }; on = desk; count = 1; }
-          scatter ledger { query = { all = [ledger_coins]; }; on = desk; count = 1; }
+          scatter accounts { query = { all = [writing_set]; }; on = desk; count = 1; }
           place picture { asset = f_framed_painting; at = (4, 3, 2); facing = south; }
           place wall_lamp { asset = f_oak_sconce; at = (4, 3, 5); facing = north; }
           lighting { contact_ao_strength = 0.42; }
@@ -71,7 +71,7 @@ module slate_row_house {
         interior {
           dna { arch = nordic; mood = warm_hearth; }
           architecture { ceiling = open_truss; baseboard = trim; }
-          place bed { asset = f_double_bed; at = (5, 5, 4); facing = north; against = wall; }
+          place bed_head { asset = f_double_bed_head; group = groups.DoubleBed; at = (5, 5, 5); facing = north; against = wall; }
           place press { asset = f_wardrobe; at = (5, 5, 2); facing = south; against = wall; }
           place wash { asset = f_washstand; at = (6, 5, 3); facing = west; }
           place light { asset = f_pendant; }

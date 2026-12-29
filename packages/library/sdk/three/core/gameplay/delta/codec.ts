@@ -120,7 +120,9 @@ function deltaList<T>(field: DeltaField<T>): DeltaField<T[]> {
 function deltaTriple<T>(field: DeltaField<T>): DeltaField<readonly [T, T, T]> {
   return (s, v) => [field(s, v?.[0]), field(s, v?.[1]), field(s, v?.[2])];
 }
-function deltaRecord<T>(fields: { [K in keyof T]-?: DeltaField<T[K]> }): DeltaField<T> {
+function deltaRecord<T>(fields: {
+  [K in keyof T]-?: DeltaField<T[K]>;
+}): DeltaField<T> {
   return (s, v) => {
     const row = {} as T;
     for (const key in fields) row[key] = fields[key](s, v?.[key]);
@@ -170,13 +172,22 @@ const deltaRow = deltaRecord<DeltaDocument>({
   revision: deltaCount,
   tick: deltaCount,
   period: deltaReal,
-  cells: deltaList(
-    deltaRecord<DeltaCell>({
-      cell: deltaTriple(deltaInt),
-      before: deltaOptional(deltaText),
-      after: deltaOptional(deltaText),
-    }),
-  ),
+  cells: deltaList<DeltaCell>((s, value) => {
+    const cell = deltaTriple(deltaInt)(s, value?.cell);
+    const blockId = s.number(2, value?.blockId);
+    if (value)
+      deltaRequire(
+        Number.isInteger(value.facing) &&
+          value.facing >= 0 &&
+          value.facing < 4 &&
+          Number.isInteger(value.state) &&
+          value.state >= 0 &&
+          value.state < 16,
+      );
+    const bits = s.number(1, value && value.state * 4 + value.facing);
+    deltaRequire(bits < 64 && (blockId !== 0 || bits === 0));
+    return { cell, blockId, facing: bits & 3, state: bits >> 2 };
+  }),
   removed: deltaList(deltaText),
   entities: deltaList(deltaActor),
   interactions: deltaList(
@@ -221,14 +232,14 @@ export function copyDelta(doc: DeltaDocument) {
 export function encodeDelta(doc: DeltaDocument) {
   const s = new DeltaStream();
   s.number(4, deltaMagic);
-  s.number(1, 1);
+  s.number(1, 2);
   deltaRow(s, doc);
   return new Uint8Array(s.view.buffer.slice(0, s.offset));
 }
 export function decodeDelta(bytes: Uint8Array) {
   try {
     const s = new DeltaStream(bytes);
-    deltaRequire(s.number(4) === deltaMagic && s.number(1) === 1);
+    deltaRequire(s.number(4) === deltaMagic && s.number(1) === 2);
     const doc = deltaRow(s);
     deltaRequire(s.offset === bytes.length);
     return doc;

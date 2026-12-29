@@ -437,7 +437,8 @@ const run = async (): Promise<void> => {
     const propOf = async (file: string) => {
       if (sizes.size === 3) return world.propOf(file);
       const size = [2044, 2048, 2052][sizes.size]!;
-      sizes.set(file, size);
+      const { block } = await world.propOf(file);
+      sizes.set(block!.id, size);
       const model = cube(1);
       const { gltf } = parseGlbContainer<any>(model.files[0]!.bytes)!;
       gltf.materials = [];
@@ -450,7 +451,7 @@ const run = async (): Promise<void> => {
       gltf.nodes[0].name = 'é'.repeat((size - encodeGlbContainer(gltf, binary).length) / 2);
       model.files[0]!.bytes = encodeGlbContainer(gltf, binary);
       assert.equal(model.files[0]!.bytes.length, size);
-      return model;
+      return { ...model, block };
     };
     const published = delivery.writeRegional({ ...world, propOf, poolOf: counted });
     const first = await publishRegional(root, published);

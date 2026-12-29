@@ -14,7 +14,8 @@ interface ClusterSurface {
   readonly page: PropTextures;
 }
 export interface RegionalArchetypePart {
-  leaves?: readonly string[];
+  held?: readonly THREE.Matrix4[];
+  sample?: (values: readonly number[]) => THREE.Matrix4;
   surface?: ClusterSurface;
   cuts?: readonly CasterCut[];
   emissionTarget?: number;
@@ -203,7 +204,7 @@ const clusterLayout = (source: THREE.BufferGeometry) => {
   return geometry;
 };
 
-export const caster = (material: THREE.Material | undefined) => {
+const caster = (material: THREE.Material | undefined) => {
   if (!material) return;
   const copy = material.clone();
   const hooks = threeAdapter().materialHooks;

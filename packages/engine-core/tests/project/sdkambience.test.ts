@@ -69,7 +69,8 @@ async function renderTravel(data: { wire: any; assets: any }, preset?: string) {
   const camera = new THREE.PerspectiveCamera();
   listener.setMasterVolume(0.25);
   camera.add(listener);
-  const service = createSoundService({ audioListener: listener }, async () => ({ assets: data.assets }), fetch);
+  const manifest = { format: GAME_ASSETS_FORMAT, version: GAME_ASSETS_VERSION, assets: data.assets };
+  const service = createSoundService({ audioListener: listener, manifest }, async () => manifest, fetch);
   const presets = preset ? { [preset]: data.wire.presets[preset] } : data.wire.presets;
   const player = await createWorldAmbience(service.ambience!, { ...data.wire, presets }, 'balanced');
   if (!player) throw new Error('Expected ambience player');
@@ -134,7 +135,7 @@ async function runCrossfadeAndPool() {
   THREE.AudioContext.setContext(ctx);
   const listener = new THREE.AudioListener();
   const heard: string[] = [];
-  const service = createSoundService({ scene: new THREE.Scene(), audioListener: listener,
+  const service = createSoundService({ scene: new THREE.Scene(), audioListener: listener, manifest,
     onSoundPlay: ({variant}) => heard.push(variant.id) }, async () => manifest, fetch);
   const limit = LOOK_QUALITY_TIERS.mobile.ambientVoicesMax;
   const emitters = Array.from({ length: limit }, (_, i) => ({

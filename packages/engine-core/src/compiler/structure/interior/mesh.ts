@@ -554,8 +554,8 @@ function meshRoom(
     const reads = new Set<number>();
     const faces = new Set<string>();
     emitBoxQuads(batch, box, { ...ctx, reads, faces, faceNeighbors: neighbors, lighting: surface });
-    const owner = box.leaf
-      ? { leaf: box.leaf.id }
+    const owner = box.panel
+      ? { panel: true as const }
       : {
           trim: box.bearings ?? [boxSupport(box, ctx.floorY)],
           ...(layer === 'emissive' ? { fixture: room.lightScope + ':' + box.id } : {}),

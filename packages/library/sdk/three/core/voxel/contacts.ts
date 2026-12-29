@@ -4,7 +4,14 @@ import type {
   SpatialPoint,
   SpatialSweep,
 } from '../../../spec/spatial';
-import { regionalChunkKey } from '../../../spec/regionalIndex';
+import {
+  effectiveOpening,
+  type RegionalArchetype,
+  type RegionalLight,
+  type RegionalHeader,
+  type Box16,
+  regionalChunkKey,
+} from '../../../spec/regionalIndex';
 import { absoluteVoxelCell, type openVoxelRegion } from './region';
 
 interface VoxelContact {
@@ -46,9 +53,20 @@ function cutVoxelContact(box: SpatialBox, { origin, layer }: VoxelContact): Spat
   return pieces;
 }
 
+export interface RegionalCellRows {
+  values: number[];
+  casters?: Map<string, number>;
+}
+
 class VoxelContacts {
   fixturesChanged = false;
-  private readonly supports = new Map<string, string[]>();
+  batches = new Map<string, Map<number, RegionalCellRows>>();
+  private readonly proxies = new Map<string, SpatialBox[]>();
+  private readonly designs = new Map<string, RegionalArchetype>();
+  private readonly lamps = new Map<string, number[]>();
+  private readonly scales = new Map<string, { power: number; scale: number }>();
+  private readonly openings = new Map<string, Box16[]>();
+  private readonly kinds: Map<string, number>;
   private readonly touched = new Set<string>();
   private readonly removed = new Set<string>();
   private readonly changes = new Map<string, VoxelContact[]>();
@@ -56,20 +74,206 @@ class VoxelContacts {
   constructor(
     private readonly linked: Awaited<ReturnType<typeof openVoxelRegion>>,
     private readonly names: ReadonlyMap<bigint, string>,
-    private readonly hidden: Set<string>,
+    private readonly header: RegionalHeader,
     private readonly side: number,
     private readonly floor: number,
   ) {
-    const known = new Set<bigint>();
-    for (const { frame, section } of linked.bricks) {
-      if (!frame.id || known.has(frame.id)) continue;
-      known.add(frame.id);
-      for (const { cell, prop } of section.directory.anchors ?? []) {
-        const key = frame.id + '/' + cell.join();
-        const list = this.supports.get(key) ?? [];
-        list.push(JSON.stringify([names.get(frame.id)!, prop]));
-        this.supports.set(key, list);
+    this.kinds = new Map(header.archetypes.map((a, i) => [a.id, i]));
+  }
+  private readModels(world: string) {
+    const { runtime } = this.linked;
+    this.batches = new Map();
+    this.proxies.clear();
+    this.openings.clear();
+    this.designs.clear();
+    this.lamps.clear();
+    for (let tile = 0; ; tile++) {
+      const offset = runtime.abi.model_page(tile);
+      if (offset < 0) break;
+      if (!offset) continue;
+      this.readModelPage(world, tile, offset);
+    }
+    this.fixturesChanged ||= this.proxies.size > 0;
+  }
+  private readModelPage(world: string, tile: number, offset: number) {
+    const { bricks, blocks, runtime } = this.linked;
+    const meters = this.header.blockMeters;
+    const frame = bricks[tile]?.frame;
+    const owner = frame?.id ? this.names.get(frame.id)! : '';
+    const yaw = frame?.yaw ?? 0;
+    const cells = new Uint16Array(runtime.abi.memory.buffer, offset, 4096);
+    const group = this.batches.get(owner) ?? new Map<number, RegionalCellRows>();
+    this.batches.set(owner, group);
+    const [ox, oy, oz] = [
+      runtime.output[10]! * 16,
+      runtime.output[11]! * 16,
+      runtime.output[12]! * 16,
+    ];
+    for (let i = 0; i < cells.length; i++) {
+      const value = blocks[cells[i]! - 1];
+      if (!value || !('block' in value)) continue;
+      const key = this.kinds.get(value.name);
+      if (key === undefined) throw new Error('Missing block archetype ' + value.name);
+      const x = ox + (i & 15),
+        z = oz + ((i >> 4) & 15),
+        y = oy + (i >> 8);
+      let wx = x + 0.5,
+        wz = z + 0.5;
+      for (let n = 0; n < yaw; n++) [wx, wz] = [-wz, wx];
+      let batch = group.get(key);
+      if (!batch) group.set(key, (batch = { values: [] }));
+      const off = value.states?.parts.length === 0 && value.bits < 4 ? 64 : 0;
+      batch.values.push(
+        (wx + (frame?.x ?? 0)) * meters,
+        (y + (frame?.y ?? 0) * 0.5) * meters,
+        (wz + (frame?.z ?? 0)) * meters,
+        (value.bits & 60) | ((value.bits + yaw) & 3) | off,
+      );
+      this.recordLamp(batch, owner, key, x, y, z, value.bits | off);
+      this.modelBoxes(world, tile, owner, x, y, z, value);
+    }
+  }
+  private recordLamp(
+    batch: RegionalCellRows,
+    owner: string,
+    key: number,
+    x: number,
+    y: number,
+    z: number,
+    bits: number,
+  ) {
+    const heads = this.header.archetypes[key]!.lights;
+    if (heads?.length) {
+      for (const head of heads) {
+        const source = [x, y, z, head.id].join('/');
+        (batch.casters ??= new Map()).set(
+          owner ? owner + '/' + source : source,
+          batch.values.length / 4 - 1,
+        );
       }
+      let lamps = this.lamps.get(owner);
+      if (!lamps) this.lamps.set(owner, (lamps = []));
+      lamps.push(key, x, y, z, bits);
+    }
+  }
+  private modelBoxes(
+    world: string,
+    tile: number,
+    owner: string,
+    x: number,
+    y: number,
+    z: number,
+    value: { material: string; layer: number },
+  ) {
+    const tx = Math.floor(x / this.side),
+      tz = Math.floor(z / this.side);
+    const id = owner || regionalChunkKey(world, { level: 0, x: tx, z: tz });
+    const boxes = this.proxies.get(id) ?? [];
+    this.proxies.set(id, boxes);
+    const { size, originY } = this.linked.bricks[tile]?.section.directory ?? {};
+    const dx = size ? -size[0] / 2 : -tx * this.side,
+      dy = originY ?? 0,
+      dz = size ? -size[2] / 2 : -tz * this.side;
+    const start = boxes.length;
+    this.boxes(
+      { tile, x, y, z },
+      value,
+      boxes,
+      [(x + dx) * 16, (y + dy) * 16, (z + dz) * 16],
+      owner ? 'structure' : 'terrain',
+    );
+    if (!owner) return;
+    const openings = this.openings.get(owner) ?? [];
+    this.openings.set(owner, openings);
+    for (let i = start; i < boxes.length; i++) {
+      const [, , a, b, c, u, v, w] = boxes[i]!;
+      openings.push([a - dx * 16, b - dy * 16, c - dz * 16, u - dx * 16, v - dy * 16, w - dz * 16]);
+    }
+  }
+  private cavityLightScale(key: string, clear: Box16, power: number) {
+    const cached = this.scales.get(key);
+    if (cached?.power === power) return cached.scale;
+    const [x, y, z, u, v, w] = clear;
+    const a = Math.max(1, (u - x) / 16),
+      b = Math.max(1, (v - y) / 16),
+      c = Math.max(1, (w - z) / 16);
+    const scale = Math.min(1, (28 * ((a * b * c) / (a * b + a * c + b * c)) ** 2) / power);
+    this.scales.set(key, { power, scale });
+    return scale;
+  }
+  design(id: string, base: RegionalArchetype) {
+    const cached = this.designs.get(id);
+    if (cached) return cached;
+    const inside = base.interior;
+    if (!inside) return base;
+    const boxes = this.openings.get(id) ?? [];
+    const rooms = inside.rooms.map((room) => ({
+      ...room,
+      openings: room.openings.map((o) => effectiveOpening(o, boxes)),
+    }));
+    const lights = this.lights(id, { ...inside, rooms }, base.lights);
+    const design = { ...base, interior: { ...inside, rooms }, lights };
+    this.designs.set(id, design);
+    return design;
+  }
+  lights(
+    id: string,
+    inside?: RegionalArchetype['interior'],
+    sources: readonly RegionalLight[] = [],
+  ) {
+    const lights = [...sources];
+    const [ox, oy, oz] = inside?.origin ?? [0, 0, 0];
+    const rows = this.lamps.get(id) ?? [];
+    const off = new Set<number>();
+    for (let i = 0; i < rows.length; i += 5) {
+      const x = rows[i + 1]!,
+        y = rows[i + 2]!,
+        z = rows[i + 3]!,
+        bits = rows[i + 4]!;
+      const room = inside?.rooms.find(
+        ({ clear: [a, b, c, u, v, w] }) =>
+          x * 16 >= a && x * 16 < u && y * 16 >= b && y * 16 < v && z * 16 >= c && z * 16 < w,
+      );
+      const enclosure = room && {
+        min: [ox + room.clear[0] / 16, oy + room.clear[1] / 16, oz + room.clear[2] / 16] as const,
+        max: [ox + room.clear[3] / 16, oy + room.clear[4] / 16, oz + room.clear[5] / 16] as const,
+      };
+      for (const lamp of this.header.archetypes[rows[i]!]!.lights!) {
+        let [dx, dy, dz] = lamp.position;
+        for (let turn = 0; turn < (bits & 3); turn++) [dx, dz] = [-dz, dx];
+        if (bits & 64) off.add(lights.length);
+        lights.push({
+          ...lamp,
+          id: [x, y, z, lamp.id].join('/'),
+          position: [ox + x + 0.5 + dx, oy + y + dy, oz + z + 0.5 + dz],
+          room: room?.id,
+          enclosure,
+          when: room ? (oy + y + dy < 0 ? 'basement' : 'interior') : 'night',
+        });
+      }
+    }
+    this.scaleRooms(id, inside, lights, sources.length);
+    return lights.filter((_, i) => !off.has(i));
+  }
+  private scaleRooms(
+    id: string,
+    inside: RegionalArchetype['interior'],
+    lights: RegionalLight[],
+    fixed: number,
+  ) {
+    for (const room of inside?.rooms ?? []) {
+      let power = 0;
+      const slots: number[] = [];
+      for (let i = 0; i < lights.length; i++) {
+        const light = lights[i]!;
+        if (light.room !== room.id || (i < fixed && !room.emitters.some((e) => e.id === light.id)))
+          continue;
+        slots.push(i);
+        power += light.intensity;
+      }
+      if (!power) continue;
+      const scale = this.cavityLightScale(id + '/' + room.id, room.clear, power);
+      for (const i of slots) lights[i] = { ...lights[i]!, intensity: lights[i]!.intensity * scale };
     }
   }
   covers(
@@ -114,8 +318,7 @@ class VoxelContacts {
     }
   }
   refresh(owners: ReadonlyMap<bigint, number>) {
-    this.fixturesChanged = this.removed.size > 0 || this.hidden.size > 0;
-    this.hidden.clear();
+    this.fixturesChanged = this.removed.size > 0 || this.proxies.size > 0;
     this.touched.clear();
     for (const id of this.changes.keys()) this.touched.add(id);
     this.removed.clear();
@@ -124,6 +327,7 @@ class VoxelContacts {
     this.columns.clear();
     const { runtime, bricks, blocks } = this.linked;
     const { world, cells } = runtime.save();
+    this.readModels(world);
     for (const {
       placement,
       before,
@@ -148,8 +352,8 @@ class VoxelContacts {
           ? (prior.get(id)?.find((c) => c.origin.every((v, i) => v === origin[i]))?.boxes ?? [])
           : [];
       const state = blocks[(value ?? 0) - 1];
-      if (placement && before) this.detach(placement, id, [x, y, z], before, after);
-      if (state) this.boxes(at, state, boxes, origin, layer);
+      if (placement && before) this.detach(id, [x, y, z], before, after);
+      if (state && !('block' in state)) this.boxes(at, state, boxes, origin, layer);
       const changes = this.changes.get(id) ?? [];
       changes.push({ origin, layer, boxes });
       this.changes.set(id, changes);
@@ -157,23 +361,14 @@ class VoxelContacts {
       this.extendColumn(wx + ',' + wz, placement, y, after);
     }
   }
-  private detach(
-    placement: bigint,
-    id: string,
-    cell: SpatialPoint,
-    before: string,
-    after?: string,
-  ) {
+  private detach(id: string, cell: SpatialPoint, before: number, after: number) {
     if (before === after) return;
-    for (const prop of this.supports.get(placement + '/' + cell.join()) ?? [])
-      this.hidden.add(prop);
-    const { blocks, runtime } = this.linked;
-    const emits = (material: string) => blocks[runtime.ids.get(material)! - 1]!.emission;
+    const emits = (id: number) => this.linked.blocks[id - 1]!.emission;
     if (emits(before) && !(after && emits(after)))
       this.removed.add(id + '/light_' + cell.join('_'));
-    this.fixturesChanged ||= this.hidden.size > 0 || this.removed.size > 0;
+    this.fixturesChanged ||= this.removed.size > 0;
   }
-  private extendColumn(key: string, placement: bigint, y: number, after?: string) {
+  private extendColumn(key: string, placement: bigint, y: number, after: number) {
     let changes = this.columns.get(key);
     if (!changes) this.columns.set(key, (changes = new Map()));
     if (!placement) changes.set(y, !!after);
@@ -184,19 +379,23 @@ class VoxelContacts {
     );
   }
   active(id: string, member: { id: string; prop?: number }) {
-    return member.prop === undefined
-      ? !this.removed.has(id + '/' + member.id)
-      : !this.hidden.has(JSON.stringify([id, member.prop]));
+    return !this.removed.has(id + '/' + member.id);
   }
   instances(data: readonly SpatialInstance[]) {
-    return data.flatMap((item) => {
-      if (this.hidden.has(item.id)) return [];
-      const changes = this.changes.get(item.id);
-      if (!changes) return [item];
+    return data.map((item) => {
+      const changes = this.changes.get(item.id),
+        proxies = this.proxies.get(item.id);
+      if (!changes && !proxies) return item;
       let boxes = item.body.boxes;
-      for (const change of changes) boxes = boxes.flatMap((box) => cutVoxelContact(box, change));
-      boxes = boxes.concat(changes.flatMap((change) => change.boxes));
-      return [{ ...item, body: { ...item.body, boxes } }];
+      for (const change of changes ?? [])
+        boxes = boxes.flatMap((box) => cutVoxelContact(box, change));
+      return {
+        ...item,
+        body: {
+          ...item.body,
+          boxes: boxes.concat(changes?.flatMap((c) => c.boxes) ?? [], proxies ?? []),
+        },
+      };
     });
   }
   column(x: number, z: number, ticks: number) {

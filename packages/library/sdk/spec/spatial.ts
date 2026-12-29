@@ -480,7 +480,7 @@ function yaw(pos: SpatialPoint, degrees: number): Frame {
   };
 }
 
-/** One placement plus its interior props. A missing archetype leaves the chunk unknown. */
+/** One structure or freestanding model. A missing archetype leaves the chunk unknown. */
 export function spatialPlacement(
   p: RegionalPlacement,
   archetypes: readonly RegionalArchetype[],
@@ -504,10 +504,6 @@ export function spatialPlacement(
   }
   const anchor = yaw(scale3([p.x, p.y / 2, p.z], blockMeters), 90 * p.turn);
   if (!add(p.id, p.archetype, anchor)) return;
-  for (const [i, prop] of (result[0]!.interior?.props ?? []).entries()) {
-    const local = yaw(scale3(prop.position, blockMeters), prop.rotation);
-    if (!add(JSON.stringify([p.id, i]), prop.archetype, composeSpatialFrame(anchor, local))) return;
-  }
   return result;
 }
 

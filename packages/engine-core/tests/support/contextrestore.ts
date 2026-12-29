@@ -25,7 +25,9 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
   const published = (Date.now() - began) / 1000;
   const threeTs = generateAllRuntimeSdks(['world.restore_fx']).three[0]!.content;
   // Point-shadow cubes (active and idle), sun visibility, GI, uploads and disposal.
-  const { seconds } = await runBrowserModule<{ readonly seconds: readonly number[] }>(
+  const { seconds } = await runBrowserModule<{
+    readonly seconds: readonly number[];
+  }>(
     `${threeTs}\n${THREE_TEST_PRELUDE}\n${REGIONAL_PAGE}
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     export async function run(p: any) {
@@ -55,7 +57,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         c.position.set(lamp.x, lamp.y + 4, lamp.z + 5); c.lookAt(lamp.x, lamp.y - 2, lamp.z); c.updateMatrixWorld(true);
         await w.streamAround(c);
         const x = Math.floor(lamp.x) + 12, z = Math.floor(lamp.z), y = Math.ceil(w.heightAt(x + 0.5, z + 0.5));
-        const edit = (action: string) => w.applyEdits(w.revision, [{ action, cell: [x, y, z], material: 'terrain.GrassTopSurface' }]);
+        const edit = (action: string) => w.applyEdits(w.revision, [{ facing: 0, state: 0, cell: [x, y, z], blockId: action === 'break' ? 0 : w.blockId('terrain.GrassTopSurface') }]);
         if (rest) ok('revision' in edit('place'), 'place before loss');
         const saved = String(w.save()), revision = w.revision.revision;
         // Every restore compiles each program anew, so of the world only its ground is drawn.

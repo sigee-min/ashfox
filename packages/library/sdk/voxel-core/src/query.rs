@@ -75,9 +75,14 @@ impl Bounds {
     }
 }
 impl Block<'_> {
-    fn bounds(&self, index: usize) -> Option<Bounds> {
+    pub(crate) fn bounds(&self, index: usize) -> Option<Bounds> {
         if !self.boxes.is_empty() {
-            let b = self.boxes.get(index)?;
+            let mut b = *self.boxes.get(index)?;
+            if self.palette.is_none() {
+                for _ in 0..self.state & 3 {
+                    b = [16. - b[5], b[1], b[0], 16. - b[2], b[4], b[3]];
+                }
+            }
             return Some(Bounds {
                 min: core::array::from_fn(|i| b[i] / 16.),
                 max: core::array::from_fn(|i| b[i + 3] / 16.),
@@ -252,7 +257,7 @@ impl Traversal {
         size: Option<[i32; 3]>,
         mut visit: impl FnMut(Cell, u16) -> Result<f64, Error>,
     ) -> Result<(), Error> {
-        self.walk(world, b, d, size, 1., |cell| {
+        self.walk(world, b, d, size, (1., id), |cell| {
             let p = Cell(id, cell);
             match world.cell(p)? {
                 0 => Ok(f64::INFINITY),
@@ -262,7 +267,7 @@ impl Traversal {
     }
     /// The web spatial index already has exact contacts. Only visit terrain brick keys.
     pub fn terrain(&mut self, world: &World<'_>, b: Bounds, d: Point) -> Result<(), Error> {
-        self.walk(world, b, d, None, 16., |key| {
+        self.walk(world, b, d, None, (16., 0), |key| {
             world.lookup(Cell(0, key))?;
             Ok(f64::INFINITY)
         })
@@ -273,15 +278,20 @@ impl Traversal {
         mut b: Bounds,
         d: Point,
         size: Option<[i32; 3]>,
-        side: f64,
+        (side, owner): (f64, u64),
         mut visit: impl FnMut([i32; 3]) -> Result<f64, Error>,
     ) -> Result<(), Error> {
+        let reach = if owner == 0 {
+            world.terrain_reach
+        } else {
+            world.overhang
+        };
         for i in 0..3 {
-            b.min[i] -= world.overhang.max[i];
-            b.max[i] -= world.overhang.min[i];
+            b.min[i] -= reach.max[i];
+            b.max[i] -= reach.min[i];
         }
         if self.movement {
-            b.min[1] -= (world.fence - world.overhang.max[1]).max(0.);
+            b.min[1] -= (world.fence - reach.max[1]).max(0.);
         }
         let d = d.map(|x| x / side);
         b.min = b.min.map(|x| x / side);

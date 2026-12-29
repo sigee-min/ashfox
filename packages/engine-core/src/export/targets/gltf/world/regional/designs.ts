@@ -3,6 +3,8 @@
  * its lamps and what it gives off. Positions are points of the file in blocks until the writer
  * moves them to the pivot of the archetype.
  */
+import { collectInteriorLights } from '../../../../../compiler/structure/meta/playable';
+import type { CompiledAnchor } from '../../../../../hooks/contract';
 import { spatialGrid } from '../../../../../compiler/structure/meta/spatial';
 import type {
   RegionalDesign,
@@ -12,7 +14,7 @@ import type {
 import type { PlayableLight, StructureGrid } from '../../../../../compiler/structure/contract';
 import { structureFrameOffset } from '../../../../../compiler/structure/spatial';
 import {
-  collectStructureLights,
+  collectBlockLights,
   HEARTH_LIGHT_KIND,
 } from '../../../../../compiler/structure/mesh/lighting';
 import { describeBlockState } from '../../../../../compiler/structure/tiles';
@@ -72,8 +74,21 @@ const gridDesign = (
   meters: number,
   fixtures: FixtureCatalog,
 ) => {
-  const { initial, all } = collectStructureLights(grid, grid.states.map(describeBlockState), {});
-  const smokes = initial.some(({ kind }) => kind === HEARTH_LIGHT_KIND);
+  const { initial, all } = collectInteriorLights(
+    grid,
+    collectBlockLights(grid, grid.states.map(describeBlockState), {}),
+    true,
+  );
+  const smokes =
+    initial.some(({ kind }) => kind === HEARTH_LIGHT_KIND) ||
+    grid.interiors?.some((room) =>
+      room.playable_meta.hooks.some(
+        (hook) =>
+          hook.kind === 'toggle_light' &&
+          hook.default_on &&
+          hook.emission?.kind === HEARTH_LIGHT_KIND,
+      ),
+    );
   const [ox, oy, oz] = structureFrameOffset(grid);
   const tops = smokes ? (grid.chimneyTops ?? []) : [];
   const emitters = tops.map(([x, y, z]): RegionalEmitter => ({
@@ -112,6 +127,27 @@ const modelLamps = (
   const { offsets, ...properties } = declared;
   return offsets.map((position) => ({ position, ...properties }));
 };
+
+export function blockLights(
+  anchors: readonly CompiledAnchor[],
+  fixtures: FixtureCatalog,
+): RegionalLight[] {
+  return anchors.map(({ id, position, props }, target) => ({
+    id,
+    position: [position[0] / 16, position[1] / 16, position[2] / 16],
+    members: [{ id, target }],
+    appearance: fixtures.outside,
+    sourceKind: 'poi',
+    when: 'night',
+    intensity: Number(props.intensity ?? 12),
+    radius: Number(props.radius ?? 6),
+    color: String(props.color),
+    ...buildingLightEffects(
+      (props.emission ?? 'emissive_prop') as PlayableLight['kind'],
+      undefined,
+    ),
+  }));
+}
 
 const modelDesign = (
   source: PlacedSource,

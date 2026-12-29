@@ -1,4 +1,5 @@
 import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
+import { blockMasks, checkBlockNames } from './files';
 import { createHash } from 'node:crypto';
 import type {
   RegionalHeader,
@@ -16,7 +17,6 @@ import { BuildFailure } from '../contract';
 
 import {
   checkVoxel as check,
-  voxelVector as vector,
   voxelTrimDigest,
   voxelTrimRuns,
   type VoxelDocument,
@@ -75,6 +75,7 @@ export function voxelInputOf(
   return { directory, data };
 }
 export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8Array) {
+  const masks = blockMasks(header, (file) => read(file.path));
   const origins = new Map<string, number>();
   const ids = new Set<bigint>();
   for (const model of header.archetypes) {
@@ -84,6 +85,7 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
       const fragments = [...model.fragments!.exterior, ...model.fragments!.interior];
       const {
         directory: d,
+        palettes,
         trim,
         finish,
       } = readVoxelRecords(
@@ -91,12 +93,14 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
         { ...voxelInputOf(directory, read), fragments },
         header.arrays.archetype?.layers.length ?? 0,
       );
-      check(
-        d.anchors &&
-          d.anchors.length === model.interior?.props.length &&
-          Number.isInteger(d.originY),
-      );
-      d.anchors.forEach((a, i) => check(a.prop === i && vector(a.cell) && a.loss === 'detach'));
+      checkBlockNames(d, masks);
+      check(Number.isInteger(d.originY));
+      for (const { refs } of palettes.values())
+        for (let i = 0; i < refs.length; i += 3) {
+          if (refs[i + 2] !== 0xffffffff) continue;
+          const mask = masks.get(d.blocks![refs[i]!]!);
+          check(mask && mask & (1 << (refs[i + 1]! >> 2)));
+        }
       for (const { id, file } of fragments) {
         const table = trim.get(id);
         check(table);
@@ -129,6 +133,7 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
         z: tile.z,
         side: header.tileBlocks,
       });
+      checkBlockNames(d, masks);
       check(d.supportLoss?.prop === 'detach' && d.supportLoss.actor === 'release');
       const placed = placements.filter((p) => p.id.startsWith('lot:'));
       check(d.placements && d.placements.length === placed.length);

@@ -287,7 +287,6 @@ pub(crate) fn animate(
 pub(super) struct Fixtures {
     pub file: Handle<Gltf>,
     pub building: Entity,
-    pub prop: Option<usize>,
     pub fragment: Option<String>,
     pub targets: Vec<RegionalTarget>,
 }
@@ -383,7 +382,7 @@ pub(super) fn bind_fixtures(
         if t.fragment != binding.fragment {
             continue;
         }
-        let source = owner.source(binding.prop, target);
+        let source = owner.source(target);
         for &[m, p, first, count] in &t.faces {
             let part = &parts
                 .get(&file.meshes[m as usize])
@@ -422,7 +421,7 @@ pub(super) fn bind_fixtures(
             };
             let sources = targets
                 .into_iter()
-                .map(|t| owner.source(binding.prop, t))
+                .map(|t| owner.source(t))
                 .collect::<Vec<_>>();
             if sources.iter().any(Option::is_some) {
                 commands

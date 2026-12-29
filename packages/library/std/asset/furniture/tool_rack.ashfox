@@ -4,22 +4,22 @@ model tool_rack {
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [tool_rack, smithy]; access = [north]; activities = [craft]; contact = wood; mount = wall; }
-  anchor use_point : std.station { at = (0u, 8u, 0u); facing = north; station_kind = "craft"; }
+  anchor use_point : std.station { at = (0u, 8u, 6u); facing = north; station_kind = "craft"; }
   component ToolRack {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.ToolRackFinish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube brace { at = (-12u, 5u, 0u); size = (24u, 1u, 1u); surface = skin.spruce1; }
-        cube board { at = (-12u, 6u, 0u); size = (24u, 5u, 2u); surface = skin.oak1; }
-        cube rail { at = (-12u, 7u, -1u); size = (24u, 1u, 1u); surface = skin.spruce1; }
-        cube birch0 { at = (-8u, 0u, -2u); size = (1u, 10u, 1u); surface = skin.birch1; }
-        cube worn_steel0 { at = (-8u, 10u, -2u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
-        cube birch8 { at = (0u, 0u, -2u); size = (1u, 10u, 1u); surface = skin.birch1; }
-        cube worn_steel8 { at = (0u, 10u, -2u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
-        cube birch16 { at = (8u, 0u, -2u); size = (1u, 10u, 1u); surface = skin.birch1; }
-        cube worn_steel16 { at = (8u, 10u, -2u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
+        cube brace { at = (-12u, 5u, 6u); size = (24u, 1u, 1u); surface = skin.spruce1; }
+        cube board { at = (-12u, 6u, 6u); size = (24u, 5u, 2u); surface = skin.oak1; }
+        cube rail { collision { mode = exclude; } at = (-12u, 7u, 5u); size = (24u, 1u, 1u); surface = skin.spruce1; }
+        cube birch0 { collision { mode = exclude; } at = (-8u, 0u, 4u); size = (1u, 10u, 1u); surface = skin.birch1; }
+        cube worn_steel0 { collision { mode = exclude; } at = (-8u, 10u, 4u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
+        cube birch8 { collision { mode = exclude; } at = (0u, 0u, 4u); size = (1u, 10u, 1u); surface = skin.birch1; }
+        cube worn_steel8 { collision { mode = exclude; } at = (0u, 10u, 4u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
+        cube birch16 { collision { mode = exclude; } at = (8u, 0u, 4u); size = (1u, 10u, 1u); surface = skin.birch1; }
+        cube worn_steel16 { collision { mode = exclude; } at = (8u, 10u, 4u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
       }
     }
   }

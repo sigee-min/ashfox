@@ -13,8 +13,8 @@ model oak_bench {
       bone root {
         cube front { at = (-16u, 6u, -6u); size = (32u, 2u, 5u); surface = skin.plank; }
         cube rear { at = (-16u, 6u, 1u); size = (32u, 2u, 5u); surface = skin.plank; }
-        cube west { at = (-13u, 0u, -5u); size = (2u, 6u, 10u); surface = skin.bark; }
-        cube east { at = (11u, 0u, -5u); size = (2u, 6u, 10u); surface = skin.bark; }
+        cube west { collision { mode = exclude; } at = (-13u, 0u, -5u); size = (2u, 6u, 10u); surface = skin.bark; }
+        cube east { collision { mode = exclude; } at = (11u, 0u, -5u); size = (2u, 6u, 10u); surface = skin.bark; }
       }
     }
   }

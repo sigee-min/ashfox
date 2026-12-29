@@ -5,7 +5,7 @@ model framed_painting {
   import "std/asset/furniture/decor_finishes" as finishes;
 
   traits { tags = [painting, art]; access = [north]; activities = [inspect]; contact = wood; mount = wall; }
-  anchor inspect : frame.Examine { at = (0u, 13u, 0u); action = "inspect"; }
+  anchor inspect : frame.Examine { at = (0u, 13u, 7u); action = "inspect"; }
   surface Seascape {
     material opaque { edge_wear = 0.05; }
     texture canvas {
@@ -49,12 +49,12 @@ model framed_painting {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube back { at = (-9u, 0u, 0u); size = (18u, 13u, 1u); surface = skin.spruce1; }
-        cube rail { at = (-9u, 13u, 0u); size = (18u, 1u, 1u); surface = skin.birch1; }
-        cube canvas { at = (-8u, 1u, -1u); size = (16u, 12u, 1u); surface = paint.scene; }
-        cube bottom { at = (-9u, 0u, -2u); size = (18u, 1u, 2u); surface = skin.hide1; }
-        cube top { at = (-9u, 13u, -2u); size = (18u, 1u, 2u); surface = skin.hide1; }
-        cube left { at = (-9u, 1u, -2u); size = (1u, 12u, 2u); mirror_x = right; surface = skin.brass1; }
+        cube back { collision { mode = proxy; box { from = (0u, 0u, -1u); to = (18u, 14u, 1u); } } at = (-9u, 0u, 7u); size = (18u, 13u, 1u); surface = skin.spruce1; }
+        cube rail { collision { mode = exclude; } at = (-9u, 13u, 7u); size = (18u, 1u, 1u); surface = skin.birch1; }
+        cube canvas { collision { mode = exclude; } at = (-8u, 1u, 6u); size = (16u, 12u, 1u); surface = paint.scene; }
+        cube bottom { collision { mode = exclude; } at = (-9u, 0u, 5u); size = (18u, 1u, 2u); surface = skin.hide1; }
+        cube top { collision { mode = exclude; } at = (-9u, 13u, 5u); size = (18u, 1u, 2u); surface = skin.hide1; }
+        cube left { collision { mode = exclude; } at = (-9u, 1u, 5u); size = (1u, 12u, 2u); mirror_x = right; surface = skin.brass1; }
       }
     }
   }

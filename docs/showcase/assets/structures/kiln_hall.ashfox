@@ -7,11 +7,11 @@ structure kiln_hall {
   import "std/structure/style/interiors" as styles;
   import "std/asset/furniture/barrel_rack" as f_barrel_rack;
   import "std/asset/furniture/cabinet" as f_cabinet;
-  import "std/asset/furniture/counter" as f_counter;
+  import "std/asset/furniture/market_counter" as f_counter;
   import "std/asset/furniture/fireplace" as f_fireplace;
-  import "std/asset/furniture/footed_vase" as f_footed_vase;
-  import "std/asset/furniture/handled_amphora" as f_handled_amphora;
-  import "std/asset/furniture/handled_jug" as f_handled_jug;
+  import "std/asset/furniture/vase_pair" as f_vase_pair;
+  import "std/asset/furniture/amphora_pair" as f_amphora_pair;
+  import "std/asset/furniture/display_jug" as f_display_jug;
   import "std/asset/furniture/pendant" as f_pendant;
   import "std/asset/furniture/shelving" as f_shelving;
   import "std/asset/furniture/spruce_crate" as f_spruce_crate;
@@ -71,8 +71,8 @@ structure kiln_hall {
         place firing_table { asset = f_spruce_dining_table; at = (11, 1, 6); facing = north; }
         place sorter_stool { asset = f_tap_stool; at = (11, 1, 7); facing = north; }
         place clay_crate { asset = f_spruce_crate; at = (13, 1, 9); facing = west; against = wall; }
-        scatter green_ware { query = { all = [vase]; }; on = drying; count = 2; }
-        scatter fired_ware { query = { all = [amphora]; }; on = firing_table; count = 2; }
+        scatter green_ware { query = { all = [vase]; }; on = drying; count = 1; }
+        scatter fired_ware { query = { all = [amphora]; }; on = firing_table; count = 1; }
         scatter slip_jug { query = { all = [jug]; }; on = wheel_bench; count = 1; }
         place light { asset = f_pendant; }
         lighting { contact_ao_strength = 0.41; }

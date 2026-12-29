@@ -5,7 +5,7 @@ structure harbor_warehouse {
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/surface/materials" as styles;
-  import "std/asset/furniture/balance_scales" as f_scales;
+  import "std/asset/furniture/desk_set" as f_set;
   import "std/asset/furniture/barrel" as f_barrel;
   import "std/asset/furniture/barrel_rack" as f_barrel_rack;
   import "std/asset/furniture/cabinet" as f_cabinet;
@@ -14,9 +14,7 @@ structure harbor_warehouse {
   import "std/asset/furniture/linen_grain_sacks" as f_sacks;
   import "std/asset/furniture/oak_chair" as f_chair;
   import "std/asset/furniture/oak_sconce" as f_sconce;
-  import "std/asset/furniture/open_ledger" as f_ledger;
   import "std/asset/furniture/pendant" as f_pendant;
-  import "std/asset/furniture/quill_and_ink" as f_quill;
   import "std/asset/furniture/shelving" as f_shelving;
   import "std/asset/furniture/writing_desk" as f_desk;
   import "std/structure/room/programs" as rooms;
@@ -90,9 +88,7 @@ structure harbor_warehouse {
         place hearth { asset = f_fireplace; at = (9, 5, 6); facing = west; against = wall; }
         place desk { asset = f_desk; at = (8, 5, 3); facing = west; }
         place clerk_chair { asset = f_chair; at = (7, 5, 4); facing = east; }
-        scatter ledger { query = { all = [ledger]; }; on = desk; count = 1; }
-        scatter quill { query = { all = [parchment]; }; on = desk; count = 1; }
-        scatter scales { query = { all = [scales]; }; on = desk; count = 1; }
+        scatter accounts { query = { all = [desk_set]; }; on = desk; count = 1; }
         scatter lamp_desk { query = { all = [candle]; }; on = desk; count = 1; }
         place bales { asset = f_sacks; at = (5, 5, 7); facing = north; }
         place loft_casks { asset = f_barrel; at = (3, 5, 7); facing = east; }

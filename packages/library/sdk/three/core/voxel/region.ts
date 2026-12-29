@@ -38,6 +38,11 @@ interface VoxelResident {
   /** Transform slices from the owning leaf, one per occurrence of this archetype. */
   placements?: readonly DataView[];
 }
+interface VoxelPaletteLink {
+  ids: Uint16Array;
+  slot: number;
+  bits: number;
+}
 interface VoxelBlockRow {
   layer: number;
   name: string;
@@ -73,6 +78,7 @@ function voxelCatalog(
   section: VoxelSection,
   faces: VoxelFace[],
   blocks: VoxelBlockRow[],
+  links: Map<string, VoxelPaletteLink[]>,
   mapping: Map<number, Uint16Array>,
 ) {
   const d = section.directory;
@@ -96,6 +102,13 @@ function voxelCatalog(
     const ids = new Uint16Array(refs.length / 3);
     mapping.set(id, ids);
     for (let i = 0; i < ids.length; i++) {
+      if (refs[i * 3 + 2] === 0xffffffff) {
+        const name = d.blocks![refs[i * 3]!]!;
+        const entries = links.get(name) ?? [];
+        entries.push({ ids, slot: i, bits: refs[i * 3 + 1]! });
+        links.set(name, entries);
+        continue;
+      }
       const collision = d.collisions[refs[i * 3]!]!;
       const transmission = d.transmissions[refs[i * 3 + 1]!]!;
       const material = d.materials[refs[i * 3 + 2]!]!;
@@ -168,20 +181,49 @@ function voxelTileBytes(brick: VoxelBrick, ids: Uint16Array) {
 function linkVoxelBlocks(
   runtime: VoxelRuntime,
   rows: VoxelBlockRow[],
+  links: Map<string, VoxelPaletteLink[]>,
   models: NonNullable<VoxelGeneration['blocks']>,
 ) {
   const blocks: (
     | VoxelBlockRow
-    | ((typeof models)[number] & { material: string; layer: number; emission: number })
+    | ((typeof models)[number] & {
+        bits: number;
+        material: string;
+        layer: number;
+        emission: number;
+      })
   )[] = rows;
-  for (const m of models) blocks.push({ ...m, material: m.name, layer: 0, emission: 0 });
+  for (const m of models) blocks.push({ ...m, bits: 0, material: m.name, layer: 0, emission: 0 });
   blocks.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const linked: typeof blocks = [];
   for (const [i, b] of blocks.entries()) {
     if ('block' in b) {
       checkVoxel(blocks[i - 1]?.name !== b.name && blocks[i + 1]?.name !== b.name);
-      runtime.block(b.name, 0, 0, b.block.mask, 0, 1, 0, 0, 0, [0, 0, 0], b.block.boxes);
+      const end = runtime.block(
+        b.name,
+        0,
+        0,
+        b.block.mask,
+        0,
+        1,
+        0,
+        0,
+        0,
+        [0, 0, 0],
+        b.block.boxes,
+      );
+      const variants = new Uint16Array(64);
+      for (let bits = 0; bits < 64; bits++)
+        if (b.block.mask & (1 << (bits >> 2))) variants[bits] = linked.push({ ...b, bits });
+      checkVoxel(linked.length === end);
+      for (const { ids, slot, bits } of links.get(b.name) ?? []) {
+        checkVoxel(variants[bits]);
+        ids[slot] = variants[bits]!;
+      }
+      links.delete(b.name);
       continue;
     }
+    linked.push(b);
     const mask = Number(b.solid);
     b.ids[b.state - 1] = runtime.block(
       b.name,
@@ -197,7 +239,8 @@ function linkVoxelBlocks(
       b.boxes,
     );
   }
-  return blocks;
+  checkVoxel(!links.size);
+  return linked;
 }
 function linkVoxelAnchors(runtime: VoxelRuntime, arena: VoxelArena, bricks: VoxelBrick[]) {
   for (const [tile, { trim }] of bricks.entries()) {
@@ -578,6 +621,7 @@ async function openVoxelRegion(
     rows: VoxelBlockRow[] = [],
     bricks: VoxelBrick[] = [];
   const mapping = new Map<number, Uint16Array>();
+  const links = new Map<string, VoxelPaletteLink[]>();
   const arena = new VoxelArena(mount, faces);
   let owned: VoxelRuntime | VoxelArena = arena;
   try {
@@ -611,12 +655,12 @@ async function openVoxelRegion(
         const layers = input.tile ? terrain : archetype;
         for (const palette of section.palettes.values())
           for (const layer of palette.layers) layers.add(layer);
-        voxelCatalog(section, faces, rows, mapping);
+        voxelCatalog(section, faces, rows, links, mapping);
         const trims = await voxelPlacementTrims(input, section, models, cover, demands);
         voxelBricks(runtime, input, section, bricks, arena, demands, trims);
       },
     );
-    const blocks = linkVoxelBlocks(runtime, rows, generation.blocks ?? []);
+    const blocks = linkVoxelBlocks(runtime, rows, links, generation.blocks ?? []);
     bindVoxelDirectory(bricks, runtime, arena, mapping);
     for (const data of held) data.length = 0;
     // Any linked state can enter a drawable brick through a synchronous edit.

@@ -6,9 +6,9 @@ import { TRIANGLE_OWNERS, type GltfDocument, type TriangleOwners } from '../cont
 type Cell = readonly [number, number, number];
 
 function carrier(grid: StructureGrid, point: Cell): Cell {
-  const [w, , d] = grid.size;
-  const [x, y, z] = point;
-  if (nativeVoxelAt(grid, ...point) <= 0 || grid.leafCells?.[(y * d + z) * w + x])
+  const v = nativeVoxelAt(grid, ...point);
+  const shape = grid.states[v]?.descriptor.shape;
+  if (v <= 0 || shape === 'door' || shape === 'trapdoor')
     throw new Error(grid.id + ' unsupported trim at ' + point);
   return point;
 }

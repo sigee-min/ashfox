@@ -57,7 +57,7 @@ import {
 } from './diskCache';
 import { cachedTiles, regionalCache, regionalCounters } from './regionalCache';
 import { contained } from './paths';
-import { regionalModel } from './regionalArchetype';
+import { regionalModel, regionalBlockModels } from './regionalArchetype';
 import { createRegionalEncoder } from './regionalTextures';
 import {
   runRegionalTileTask,
@@ -208,7 +208,8 @@ const prepareWorld = async (
       const { file, object, actions } = objectOf(id);
       return modelOf(models, file, object, actions);
     },
-    propOf: async (file, models) => modelOf(models, file, modelAt(file)),
+    ...regionalBlockModels(world, modelAt, (file, object, models) => modelOf(models, file, object)),
+    placeable: world.placeable(),
     encode: encoder.encode,
     poolOf: (context, inline) =>
       cachedTiles(work, context, jobs.size > 1 ? tilePool(jobs)(context) : inline),

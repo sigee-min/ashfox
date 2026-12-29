@@ -568,7 +568,6 @@ impl SpatialScratch {
         cast: &Cast,
         seconds: f64,
         overrides: Option<&HashSet<String>>,
-        voxels: Option<&dyn SpatialVoxels>,
     ) -> Option<()> {
         let overlaps = |lo: V, hi: V| lo.cmple(cast.max).all() && hi.cmpge(cast.min).all();
         let mut i = 0;
@@ -584,7 +583,6 @@ impl SpatialScratch {
                 self.candidates += 1;
                 let hit = &feature.hit;
                 if !overlaps(feature.min, feature.max)
-                    || voxels.is_some_and(|v|!v.attached(&hit.entity))
                     || q.exclude.as_deref() == Some(&hit.entity)
                     || overrides.is_some_and(|ids| ids.contains(hit.entity.as_ref()))
                     || q.layers.as_ref().is_some_and(|l| !l.contains(&hit.layer))
@@ -702,29 +700,6 @@ pub struct SpatialLeaf {
     ticket: SpatialTicket,
     tree: Tree,
     rooms: BTreeMap<String, crate::regional::RegionalPlacement>,
-    structures: BTreeMap<String, DoorTree>,
-}
-struct DoorTree {
-    archetype: usize,
-    root: Frame,
-    rest: Arc<StructureLeaves>,
-    tree: Tree,
-}
-impl DoorTree {
-    fn pose(&mut self, state: &StructureLeaves, meters: f64) {
-        for f in &mut self.tree.features {
-            let leaf = &state.frames[f.hit.frame.as_deref().unwrap()];
-            f.place(self.root.compose(leaf.local(meters)), V::ZERO, 0.);
-        }
-        self.tree.nodes.clear();
-        self.tree.build(0..self.tree.features.len());
-    }
-}
-struct PlacedLeaves {
-    archetype: usize,
-    revision: u64,
-    cells: std::collections::BTreeSet<TileKey>,
-    state: Arc<StructureLeaves>,
 }
 impl SpatialTicket {
     /// Block span in metres.
@@ -742,32 +717,8 @@ impl SpatialTicket {
     /// Build off-thread from a complete `spatial_leaf` result.
     pub fn prepare(&self, items: &[Instance<'_>]) -> SpatialLeaf {
         let mut tree = Tree::default();
-        let mut structures = BTreeMap::new();
         for e in items {
-            let first = tree.features.len();
             tree.insert(e, self.scale, 0., |_| V::ZERO);
-            if let Some((archetype, rest)) = &e.leaves {
-                let mut doors = Tree::default();
-                for i in (first..tree.features.len()).rev() {
-                    if tree.features[i]
-                        .hit
-                        .frame
-                        .as_deref()
-                        .is_some_and(|id| rest.frames.contains_key(id))
-                    {
-                        doors.features.push(tree.features.swap_remove(i));
-                    }
-                }
-                structures.insert(
-                    e.id.clone(),
-                    DoorTree {
-                        root: e.root,
-                        archetype: *archetype,
-                        rest: rest.clone(),
-                        tree: doors,
-                    },
-                );
-            }
         }
         // The compiler supplies neighbouring placement owners, including many objects
         // that never reach this tile. Keep closed boundaries for tangency at seams.
@@ -785,7 +736,6 @@ impl SpatialTicket {
                 .filter_map(|e| e.placement.as_ref().map(|p| (e.id.clone(), p.clone())))
                 .collect(),
             tree,
-            structures,
         }
     }
 }
@@ -821,8 +771,6 @@ pub trait SpatialVoxels: Send + Sync {
         stop: f64,
         visit: &mut dyn FnMut(VoxelBox) -> Option<f64>,
     ) -> Option<(usize, f64)>;
-    /// A model attached to a removed support has no contacts.
-    fn attached(&self, entity: &str) -> bool;
 }
 
 /// Logical collision residency. Insert as a resource on either client or server.
@@ -839,7 +787,6 @@ pub struct SpatialWorld {
     owner: Arc<()>,
     frame: u64,
     leaves: BTreeMap<TileKey, SpatialLeaf>,
-    structures: BTreeMap<String, PlacedLeaves>,
     pending: BTreeMap<TileKey, Arc<()>>,
     voxels: Option<Arc<dyn SpatialVoxels>>,
     moving: Tree,
@@ -911,7 +858,6 @@ impl SpatialWorld {
             owner: Arc::new(()),
             frame: 0,
             leaves: BTreeMap::new(),
-            structures: BTreeMap::new(),
             pending: BTreeMap::new(),
             voxels: None,
             moving: Tree::default(),
@@ -971,31 +917,13 @@ impl SpatialWorld {
         true
     }
     /// Publish one complete `spatial_leaf` result. Missing input must stay unavailable.
-    pub fn publish(&mut self, mut leaf: SpatialLeaf) -> bool {
+    pub fn publish(&mut self, leaf: SpatialLeaf) -> bool {
         let tile = leaf.ticket.tile;
         if !self.cancel(&leaf.ticket) || tile.level != 0 {
             return false;
         }
         self.epoch += 1;
         self.evict(tile);
-        for (id, doors) in &mut leaf.structures {
-            let held = self
-                .structures
-                .entry(id.clone())
-                .or_insert_with(|| PlacedLeaves {
-                    archetype: doors.archetype,
-                    revision: 0,
-                    cells: Default::default(),
-                    state: doors.rest.clone(),
-                });
-            if held.archetype != doors.archetype {
-                held.archetype = doors.archetype;
-                held.state = doors.rest.clone();
-                held.revision += 1;
-            }
-            held.cells.insert(tile);
-            doors.pose(&held.state, self.scale * 16.);
-        }
         self.leaves.insert(tile, leaf);
         true
     }
@@ -1020,55 +948,9 @@ impl SpatialWorld {
     /// Release a logical leaf and all pending reads. Render eviction does not call this.
     pub fn evict(&mut self, tile: TileKey) {
         self.pending.remove(&tile);
-        if let Some(leaf) = self.leaves.remove(&tile) {
-            for id in leaf.structures.keys() {
-                let held = self.structures.get_mut(id).unwrap();
-                held.cells.remove(&tile);
-                if held.cells.is_empty() {
-                    held.revision += 1;
-                }
-            }
+        if self.leaves.remove(&tile).is_some() {
             self.epoch += 1;
         }
-    }
-    /// Immediately after a successful swap, invalidate its exact dependency set together.
-    /// Placement revision for a live logical resident.
-    pub fn leaf_revision(&self, id: &str) -> Option<u64> {
-        let held = self.structures.get(id)?;
-        (!held.cells.is_empty()).then_some(held.revision)
-    }
-    /// Poses persist across render and logical eviction in this world generation.
-    pub fn structure_leaves(&self, id: &str, archetype: usize) -> Option<(u64, &StructureLeaves)> {
-        self.structures
-            .get(id)
-            .filter(|s| s.archetype == archetype)
-            .map(|s| (s.revision, s.state.as_ref()))
-    }
-    /// Publish before the native transform and lighting systems run this step.
-    pub fn pose_leaf(&mut self, pose: StructurePose<'_>) -> Option<u64> {
-        if pose.generation != self.revision.generation
-            || self.leaf_revision(pose.placement) != Some(pose.expected_revision)
-            || !(pose.value as f32).is_finite()
-        {
-            return None;
-        }
-        let held = self.structures.get_mut(pose.placement)?;
-        if !held.state.frames.contains_key(pose.leaf) {
-            return None;
-        }
-        Arc::make_mut(&mut held.state).sample(pose.leaf, pose.value, self.scale * 16.)?;
-        for key in &held.cells {
-            self.leaves
-                .get_mut(key)
-                .unwrap()
-                .structures
-                .get_mut(pose.placement)
-                .unwrap()
-                .pose(&held.state, self.scale * 16.);
-        }
-        held.revision += 1;
-        self.epoch += 1;
-        Some(held.revision)
     }
     /// Replace the complete set of moving instances from the current authoritative pose.
     /// Positive casts follow each part's linear motion over `seconds`. Overlap and support sample now.
@@ -1179,33 +1061,9 @@ impl SpatialWorld {
             }
             for key in cells() {
                 let tree = &self.leaves[&key];
-                s.visit(
-                    &tree.tree,
-                    q,
-                    &cast,
-                    0.,
-                    Some(&self.overrides),
-                    self.voxels.as_deref(),
-                )?;
-                for doors in tree.structures.values() {
-                    s.visit(
-                        &doors.tree,
-                        q,
-                        &cast,
-                        0.,
-                        Some(&self.overrides),
-                        self.voxels.as_deref(),
-                    )?;
-                }
+                s.visit(&tree.tree, q, &cast, 0., Some(&self.overrides))?;
             }
-            s.visit(
-                &self.moving,
-                q,
-                &cast,
-                self.seconds,
-                None,
-                self.voxels.as_deref(),
-            )?;
+            s.visit(&self.moving, q, &cast, self.seconds, None)?;
             if let Some(voxels) = &self.voxels {
                 let stop = |s: &SpatialScratch| {
                     if q.limit == 1 || s.truncated {

@@ -179,16 +179,16 @@ For a second skin, copy the sprite sources referenced in `art` into a user pack 
 
 ## Save and restore a play session
 
-Keep `ashfox-voxel.wasm` beside `ashfox-three.ts`. Use signed block coordinates and material names from the loaded world. Each cell appears once in a batch, which can cross brick and tile borders. Break requires the named material. Place requires air and chooses the first available canonical state. Pass occupant bounds in world metres to prevent placing solids inside them. A refusal leaves the revision unchanged and sends no event.
+Keep `ashfox-voxel.wasm` beside `ashfox-three.ts`. Look up a definition with `world.blockId(name)`. Write its ID, facing (0–3) and declared state code at a signed block coordinate. Write three zeroes to remove a block. Each cell appears once in a batch, which can cross brick and tile borders. To operate both halves of a door, include both cells explicitly. Pass occupant bounds in world metres to prevent placing solids inside them. A refusal leaves the revision unchanged and sends no event.
 
-Use the same verified regional index in both engines. For a full AFXD v1 save, supply `DeltaBase` with the world ID, index digest, saved revision, initial actors and checks for cells, assets, action cues, sockets and interactions. The application owns storage.
+Use the same verified regional index in both engines. For a full AFXD v2 save, supply `DeltaBase` with the world ID, index digest, saved revision, initial actors and checks for cells, assets, action cues, sockets and interactions. The application owns storage.
 
 ```ts
 import { serializeDelta, validateDelta, voxelProjection, withVoxelCut } from './ashfox-three';
 
 const stop = world.onRevision((revision) => console.log(revision.revision));
 const result = world.applyEdits(world.revision, [
-  { cell: [-1, 1, 0], action: 'break', material: 'stone' },
+  { cell: [-1, 1, 0], blockId: 0, facing: 0, state: 0 },
 ], occupants);
 if ('failure' in result) console.warn(result.failure);
 stop();

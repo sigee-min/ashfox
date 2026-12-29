@@ -62,6 +62,7 @@ function playBuffer(
   buffer: AudioBuffer,
   anchor?: THREE.Object3D,
   bus?: AudioNode,
+  position?: THREE.Vector3,
 ): THREE.Object3D & { readonly gain: GainNode } {
   const source = listener.context.createBufferSource();
   source.buffer = buffer;
@@ -84,6 +85,7 @@ function playBuffer(
     },
     anchor,
     bus,
+    position,
   );
   source.start();
   started = true;
@@ -97,6 +99,7 @@ function playStream(
   { v }: SoundPick,
   el: HTMLMediaElement,
   anchor: THREE.Object3D,
+  position?: THREE.Vector3,
 ) {
   v.stream = true;
   const release = () => mixer.release(v);
@@ -123,18 +126,21 @@ function playStream(
       el.load();
     },
     anchor,
+    undefined,
+    position,
   );
   void el.play().catch(fail);
 }
 
 function createAmbiencePool(
-  listener: THREE.AudioListener,
+  opts: AshfoxRuntimeOptions,
   mixer: SoundMixer,
   getManifest: () => Promise<AshfoxManifest>,
   cache: ReturnType<typeof soundCache>,
-  manifestUrl: string | undefined,
   live: () => boolean,
 ) {
+  if (!opts.audioListener || !(opts.manifest || opts.manifestUrl)) return;
+  const { audioListener: listener, manifestUrl } = opts;
   async function prepare(ids: Set<string>, transient = false) {
     const requested = mixer.generation;
     const manifest = await getManifest();
@@ -210,7 +216,7 @@ function createAmbiencePool(
     live,
   };
 }
-export type AmbiencePool = ReturnType<typeof createAmbiencePool>;
+export type AmbiencePool = NonNullable<ReturnType<typeof createAmbiencePool>>;
 
 function soundMedia(url: string) {
   if (typeof document === 'undefined') return;
@@ -259,18 +265,19 @@ async function deliverSound(
   anchor: THREE.Object3D,
   url: string,
   scope?: SoundOptions['scope'],
+  position?: THREE.Vector3,
 ) {
   const { variant, v } = pick;
   try {
     const el = variant.stream ? (opts.createMediaElement ?? soundMedia)(url) : undefined;
     if (!mixer.alive(v)) return;
-    if (el) return playStream(mixer, listener, pick, el, anchor);
+    if (el) return playStream(mixer, listener, pick, el, anchor, position);
     const buffer = await cache.load(url, variant.stream);
     if (!mixer.alive(v)) return;
     if (scope && !(await scope.ready())) return mixer.release(v);
     if (!mixer.alive(v)) return;
     if (buffer) {
-      playBuffer(mixer, listener, pick, buffer, anchor);
+      playBuffer(mixer, listener, pick, buffer, anchor, undefined, position);
       return;
     }
   } catch {
@@ -281,6 +288,17 @@ async function deliverSound(
   mixer.release(v);
 }
 
+function soundDistance(
+  listener: THREE.AudioListener | undefined,
+  anchor: THREE.Object3D,
+  point: THREE.Vector3,
+  ear: THREE.Vector3,
+  at?: THREE.Vector3,
+) {
+  if (!listener) return 0;
+  const source = at ? anchor.localToWorld(point.copy(at)) : anchor.getWorldPosition(point);
+  return listener.getWorldPosition(ear).distanceTo(source);
+}
 export function createSoundService(
   opts: AshfoxRuntimeOptions,
   getManifest: () => Promise<AshfoxManifest>,
@@ -299,10 +317,11 @@ export function createSoundService(
     anchor: THREE.Object3D,
     owner: object | null = null,
     options: SoundOptions = {},
+    at?: { position: THREE.Vector3; pack?: AshfoxManifest },
   ): Promise<(() => void) | undefined> {
     const room = mixer.room;
     const requested = mixer.generation;
-    const manifest = await getManifest();
+    const manifest = at?.pack ?? (await getManifest());
     if (
       (options.scope && !(await options.scope.ready())) ||
       disposed ||
@@ -337,9 +356,7 @@ export function createSoundService(
       return;
     }
     const distance =
-      listener && layer.category !== 'UI'
-        ? anchor.getWorldPosition(point).distanceTo(listener.getWorldPosition(ear))
-        : 0;
+      layer.category === 'UI' ? 0 : soundDistance(listener, anchor, point, ear, at?.position);
     const pick = mixer.admit(
       owner ?? anchor,
       layer,
@@ -371,13 +388,12 @@ export function createSoundService(
       anchor,
       resolveRelUrl(variant.file, manifest.baseUrl ?? opts.manifestUrl),
       scope,
+      at?.position,
     );
     return () => mixer.release(v);
   }
   return {
-    ambience: listener
-      ? createAmbiencePool(listener, mixer, getManifest, cache, opts.manifestUrl, live)
-      : undefined,
+    ambience: createAmbiencePool(opts, mixer, getManifest, cache, live),
     play,
     live,
     retire: (owner: object) => {

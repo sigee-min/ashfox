@@ -1,0 +1,17 @@
+ashfox 1
+model display_jug {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/prop/vessel" as vessel;
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  traits { tags = [water_jug, jug]; access = [north]; activities = [pour]; contact = glass; mount = surface; }
+  anchor inspect : frame.Examine { at = (0u, 6u, 0u); action = "pour"; }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use foot0 : vessel.DisplayJugFoot { frame = rigid.RigidRig; skin = finishes.HandledJugFinish; offset = -3u; }
+  use shell0 : vessel.HandledVessel { offset = -3u;
+    height = 5u; depth = 3u; shoulder = 3u;
+    frame = rigid.RigidRig; skin = finishes.HandledJugFinish; hardware = vessel.GripFinish;
+  }
+}

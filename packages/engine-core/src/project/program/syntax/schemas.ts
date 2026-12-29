@@ -157,7 +157,6 @@ export type RoomProgram = Pick<ProgramFields, 'slots'> & {
           Fields<typeof roomSchemas.wall_decor.fields>
       >
     | undefined;
-  readonly light?: ProgramFields['light'];
 };
 type TraitFields = Fields<typeof assetTraits.fields>;
 type OptionalTraits = 'face' | 'contact' | 'exhaust';

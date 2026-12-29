@@ -30,34 +30,11 @@ import { isStandCell } from './physics';
 
 // --- Interior lights & playable structure metadata ---
 
-const tintHexWarm = (color: string, warmth: number) => {
-  if (!warmth || !/^#[0-9a-f]{6}$/i.test(color)) return color;
-  const ch = (start: number, loss: number) =>
-    Math.round(parseInt(color.slice(start, start + 2), 16) * (1 - warmth * loss))
-      .toString(16)
-      .padStart(2, '0');
-  return color.slice(0, 3) + ch(3, 0.2) + ch(5, 0.5);
-};
-
-const applyRoomLightTarget = (
-  out: PlayableLight[],
-  start: number,
-  target: { readonly level: number; readonly warmth: number },
-): void => {
-  let total = 0;
-  for (let n = start; n < out.length; n++) total += out[n]!.intensity;
-  if (!total) return;
-  for (let n = start; n < out.length; n++) {
-    const light = out[n]!;
-    out[n] = {
-      ...light,
-      color: tintHexWarm(light.color, target.warmth),
-      intensity: target.level * (light.intensity / total),
-    };
-  }
-};
-
-export const collectInteriorLights = (grid: StructureGrid, existing: readonly PlayableLight[]) => {
+export const collectInteriorLights = (
+  grid: StructureGrid,
+  existing: readonly PlayableLight[],
+  installed = false,
+) => {
   const [dx, dy, dz] = structureFrameOffset(grid);
   const seen = new Set(existing.map((l) => l.id));
   const out: PlayableLight[] = [...existing];
@@ -65,6 +42,7 @@ export const collectInteriorLights = (grid: StructureGrid, existing: readonly Pl
   for (const room of grid.interiors ?? []) {
     const start = out.length;
     for (const hook of room.playable_meta.hooks) {
+      if (installed && room.anchors?.some((a) => a.id === hook.id)) continue;
       if (hook.kind !== 'toggle_light' || seen.has(hook.light_id)) continue;
       seen.add(hook.light_id);
       if (!hook.default_on) inactive.add(hook.light_id);
@@ -78,16 +56,14 @@ export const collectInteriorLights = (grid: StructureGrid, existing: readonly Pl
         color: hook.color,
       });
     }
-    if (room.input.program?.light) applyRoomLightTarget(out, start, room.input.program.light);
-    else {
-      let total = 0;
-      for (let n = start; n < out.length; n++) total += out[n]!.intensity;
-      const scale = cavityLightScale(room.input.bounds_from, room.input.bounds_to, total);
-      if (scale < 1) {
-        for (let n = start; n < out.length; n++) {
-          const light = out[n]!;
-          out[n] = { ...light, intensity: light.intensity * scale };
-        }
+    if (installed) continue;
+    let total = 0;
+    for (let n = start; n < out.length; n++) total += out[n]!.intensity;
+    const scale = cavityLightScale(room.input.bounds_from, room.input.bounds_to, total);
+    if (scale < 1) {
+      for (let n = start; n < out.length; n++) {
+        const light = out[n]!;
+        out[n] = { ...light, intensity: light.intensity * scale };
       }
     }
   }

@@ -5,10 +5,55 @@ use crate::{
     AshfoxLookPlan, AshfoxLookRegistry, RoomSurfaces, parse_hex_srgb, render::AshfoxLookCamera,
     srgb_bytes_to_linear,
 };
-use ashfox_bevy_foundation::regional::{
-    RoomOpeningRecord,
-    spatial::{Aperture, StructureLeaves},
-};
+use ashfox_bevy_foundation::regional::RoomOpeningRecord;
+/// Fractional cover in room sixteenths. The authored record stays unchanged.
+#[derive(Clone, Debug)]
+pub struct Aperture {
+    /// Area of the uncovered union.
+    pub clear_area: f64,
+    /// Static and projected blockers.
+    pub blockers: Vec<[f64; 6]>,
+}
+fn effective_opening(op: &RoomOpeningRecord, boxes: &[[f64; 6]]) -> Aperture {
+    let u = if op.outward[0] == 0 { 0 } else { 2 };
+    let rect = op.rect.map(f64::from);
+    let mut blockers: Vec<_> = op.blockers.iter().map(|b| b.map(f64::from)).collect();
+    blockers.extend(
+        boxes
+            .iter()
+            .copied()
+            .filter(|b| (0..3).all(|i| b[i] < rect[i + 3] && b[i + 3] > rect[i])),
+    );
+    let mut edges = vec![rect[u], rect[u + 3]];
+    let mut by_y = Vec::new();
+    for b in &blockers {
+        edges.extend([b[u], b[u + 3]]);
+        by_y.push(b);
+    }
+    edges.sort_by(f64::total_cmp);
+    by_y.sort_by(|a, b| a[1].total_cmp(&b[1]));
+    let mut clear_area = 0.;
+    for pair in edges.windows(2) {
+        let (x, end) = (pair[0], pair[1]);
+        if x < rect[u] || end > rect[u + 3] {
+            continue;
+        }
+        let mut y = rect[1];
+        for b in &by_y {
+            if b[u] > x || b[u + 3] < end {
+                continue;
+            }
+            clear_area += (end - x) * (b[1].min(rect[4]) - y).max(0.);
+            y = y.max(b[4]);
+        }
+        clear_area += (end - x) * (rect[4] - y).max(0.);
+    }
+    Aperture {
+        clear_area,
+        blockers,
+    }
+}
+
 use ashfox_bevy_foundation::{
     AssetKey,
     regional::{Box16, OpeningKind, RegionalInterior, RegionalLight, StructureRoomRecord},
@@ -48,8 +93,8 @@ pub struct RoomLighting {
     rooms: Arc<[StructureRoomRecord]>,
     apertures: HashMap<String, HashMap<String, Aperture>>,
     pose_revision: u64,
-    reserve: usize,
     lamps: Arc<[RegionalLight]>,
+    scales: Vec<(f32, f32)>,
     overrides: HashMap<String, bool>,
     edited: bool,
     pivot: Vec3,
@@ -68,9 +113,9 @@ impl RoomLighting {
         Self {
             key,
             rooms: Arc::from(interior.rooms.as_slice()),
+            scales: vec![(0., 1.); interior.rooms.len()],
             apertures: Default::default(),
             pose_revision: 0,
-            reserve: 0,
             furnished: true,
             pivot: Vec3::ZERO,
             overrides: HashMap::default(),
@@ -132,19 +177,47 @@ impl RoomLighting {
         self.overrides.clone_from(switches);
     }
 
+    /// Recompute room power only if installed wattage changes. Off lamps still consume their share.
+    pub fn install_lights(&mut self, mut lamps: Vec<RegionalLight>, off: &[usize]) {
+        for (room, cache) in self.rooms.iter().zip(&mut self.scales) {
+            let included = |l: &RegionalLight| {
+                l.room.as_ref() == Some(&room.id)
+                    && (l.members.is_empty() || room.emitters.iter().any(|e| e.id == l.id))
+            };
+            let total = lamps
+                .iter()
+                .filter(|l| included(l))
+                .map(|l| l.intensity)
+                .sum::<f32>();
+            if total != cache.0 {
+                let [a, b, c] =
+                    [0, 1, 2].map(|i| ((room.clear[i + 3] - room.clear[i]) as f64 / 16.).max(1.));
+                let radius = a * b * c / (a * b + a * c + b * c);
+                *cache = (
+                    total,
+                    if total > 0. {
+                        (28. * radius * radius / f64::from(total)).min(1.) as f32
+                    } else {
+                        1.
+                    },
+                );
+            }
+            for lamp in lamps.iter_mut().filter(|l| included(l)) {
+                lamp.intensity *= cache.1;
+            }
+        }
+        for &i in off.iter().rev() {
+            lamps.remove(i);
+        }
+        self.lamps = lamps.into();
+    }
+
     /// Replace the linked apertures on this placement only.
-    pub fn pose_leaves(&mut self, state: &StructureLeaves) {
+    pub fn update_openings(&mut self, boxes: &[[f64; 6]]) {
         self.pose_revision += 1;
-        self.reserve = 0;
         for room in self.rooms.iter() {
-            for op in room.openings.iter().filter(|o| !o.leaf_ids.is_empty()) {
-                let aperture = state.effective_opening(op);
-                self.reserve += 4 + 2
-                    * (op.blockers.len()
-                        + op.leaf_ids
-                            .iter()
-                            .map(|id| state.frames[id].box_count())
-                            .sum::<usize>());
+            for op in room.openings.iter().filter(|o| o.kind == OpeningKind::Door) {
+                let aperture = effective_opening(op, boxes);
                 self.apertures
                     .entry(room.id.clone())
                     .or_default()
@@ -172,12 +245,10 @@ impl RoomLighting {
     }
 
     /// Index a target once when its placed mesh or animation arrives.
-    pub fn source(&self, prop: Option<usize>, target: usize) -> Option<usize> {
-        self.lamps.iter().position(|l| {
-            l.members
-                .iter()
-                .any(|m| m.prop == prop && m.target == target)
-        })
+    pub fn source(&self, target: usize) -> Option<usize> {
+        self.lamps
+            .iter()
+            .position(|l| l.members.iter().any(|m| m.target == target))
     }
 
     /// The lamp and its controlled parts share the same switch and schedule.
@@ -571,8 +642,8 @@ impl Field {
         rooms: &RoomLighting,
         at: &GlobalTransform,
         plan: &AshfoxLookPlan,
-        writes: &mut RoomWrites,
-    ) {
+        writes: &mut Vec<RoomWrite>,
+    ) -> bool {
         let start = self.rows[i * 2].w as usize;
         let mut data = Vec::new();
         let mut bounds = rooms.write(at, plan, &mut data);
@@ -588,7 +659,11 @@ impl Field {
             b.w += start as f32;
         }
         let end = start + data.len();
-        debug_assert!(end <= self.placements[i].2);
+        // An added lamp or a newly exposed aperture can grow this receiver.
+        // Repack the field before publishing any partial writes in that case.
+        if end > self.placements[i].2 {
+            return false;
+        }
         self.placements[i].1 = rooms.pose_revision;
         self.rows[start..end].copy_from_slice(&data);
         self.rows[2 * i..2 * i + 2].copy_from_slice(&bounds);
@@ -597,12 +672,9 @@ impl Field {
                 .iter()
                 .flat_map(|v| v.to_array().into_iter().flat_map(f32::to_ne_bytes))
                 .collect();
-            writes
-                .0
-                .get_mut()
-                .unwrap()
-                .push((self.image.clone().unwrap(), offset, bytes));
+            writes.push((self.image.clone().unwrap(), offset, bytes));
         }
+        true
     }
 
     fn upload(&mut self, images: &mut Assets<Image>) {
@@ -764,12 +836,15 @@ impl RoomBindings<'_, '_> {
                         || (r.is_changed() && (r.edited || revision == r.pose_revision))
                 });
             if !rebuild {
-                for (i, (_, r, t)) in placed.enumerate() {
-                    if r.is_changed() {
-                        field.patch(i, &r, &t, plan, &mut self.writes);
+                let mut pending = Vec::new();
+                if placed.clone().enumerate().all(|(i, (_, r, t))| {
+                    !r.is_changed() || field.patch(i, &r, &t, plan, &mut pending)
+                }) {
+                    if !pending.is_empty() {
+                        self.writes.0.get_mut().unwrap().extend(pending);
                     }
+                    continue;
                 }
-                continue;
             }
             {
                 field.placements.clear();
@@ -780,9 +855,9 @@ impl RoomBindings<'_, '_> {
                 for (index, (id, rooms, at)) in placed.enumerate() {
                     let bounds = rooms.write(&at, plan, &mut field.rows);
                     field.rows[index * 2..index * 2 + 2].copy_from_slice(&bounds);
-                    let end = field.rows.len() + rooms.reserve;
-                    field.rows.resize(end, Vec4::ZERO);
-                    field.placements.push((id, rooms.pose_revision, end));
+                    field
+                        .placements
+                        .push((id, rooms.pose_revision, field.rows.len()));
                 }
                 for (index, room) in rooms.iter().enumerate() {
                     let index = (count + index) * 2;

@@ -58,14 +58,29 @@ module decor_finishes {
   export surface FootedVaseFinish : vessel.VesselSurface {
     material opaque { edge_wear = 0.15; }
     texture atlas {
-      density = 2; background = base; background_alpha = 255;
+      density = 4; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
-      chart foot : spruce {}
-      chart bottom : birch {}
-      chart side : birch {}
-      chart end : birch {}
-      chart rim : crimson {}
-      chart lip : crimson {}
+      chart foot : spruce {
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart bottom : birch {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.7; }
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart side : birch {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.7; }
+        pattern stripe { paint = fill.shadow; axis = u; period = 8px; width = 2px; }
+      }
+      chart end : birch {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.7; }
+        pattern stripe { paint = fill.shadow; axis = u; period = 8px; width = 2px; }
+      }
+      chart rim : crimson {
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+      }
+      chart lip : crimson {
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+      }
     }
   }
   export surface MetalCanisterFinish : vessel.VesselSurface {
@@ -108,14 +123,29 @@ module decor_finishes {
   export surface HandledJugFinish : vessel.VesselSurface {
     material opaque { edge_wear = 0.15; }
     texture atlas {
-      density = 2; background = base; background_alpha = 255;
+      density = 4; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
-      chart foot : spruce {}
-      chart bottom : glaze {}
-      chart side : glaze {}
-      chart end : glaze {}
-      chart rim : spruce {}
-      chart lip : spruce {}
+      chart foot : spruce {
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart bottom : glaze {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.7; }
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
+      chart side : glaze {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.7; }
+        pattern stripe { paint = fill.shadow; axis = y; period = 8px; width = 2px; }
+      }
+      chart end : glaze {
+        pattern gradient { to = fill.light; axis = y; space = model; soft = 0.7; }
+        pattern stripe { paint = fill.shadow; axis = y; period = 8px; width = 2px; }
+      }
+      chart rim : spruce {
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+      }
+      chart lip : spruce {
+        pattern border { paint = fill.light; width = 1px; edges = top; }
+      }
     }
   }
   export surface BrassTankardFinish {

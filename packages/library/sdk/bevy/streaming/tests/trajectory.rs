@@ -81,8 +81,7 @@ fn regional_vectors_take_memory_in_one_order() {
         period: 0.05,
         cells: vec![DeltaCell {
             cell: [-1, 1, 0],
-            before: Some("stone".into()),
-            after: None,
+            value: Default::default(),
         }],
         interactions: vec![DeltaInteraction {
             id: "lever".into(),
@@ -100,7 +99,7 @@ fn regional_vectors_take_memory_in_one_order() {
     let cut = full.voxel_projection().unwrap();
     assert_eq!(
         sha256_hex(&cut),
-        "b53b3236477e09df8d12c89c979d208d5c396e91c443dc0803d9d7b32708aedd"
+        "556c8074c72bfefe166000119a0abdce23e13228d933fef122f86fc3620979dc"
     );
     assert_eq!(
         full.clone().with_voxel_cut(&bytes).unwrap_err(),
@@ -238,16 +237,14 @@ fn regional_vectors_take_memory_in_one_order() {
         "file":{"path":format!("{role}.glb"),"bytes":1,"sha256":format!("sha256:{}","0".repeat(64))}})
     };
     let fragments = serde_json::json!({"exterior":[part("exterior")],"interior":[],"distant":[part("distant")]});
-    // A building names what stands in it by the number of an archetype.
-    for (prop, shell, held) in [(0, false, true), (1, false, false), (0, true, false)] {
-        let inside = serde_json::json!({ "shell":shell,"origin":[0,0,0],"rooms":[], "props": [{ "archetype": prop, "position": [1, 0, 1],
-            "rotation": 90 }] });
+    for (shell, held) in [(false, true), (true, false)] {
+        let inside = serde_json::json!({"shell":shell,"origin":[0,0,0],"rooms":[]});
         let mut furnished = header.clone();
         furnished["archetypes"] = serde_json::json!([{ "id": "house", "pivot": [0, 0],
             "bounds": { "min": [0, 0, 0], "max": [1, 1, 1] }, "files": [], "fragments":fragments,"interior": inside }]);
         let lines = [&[furnished.to_string()], &lines[1..]].concat();
         let read = read_regional_index(&lines.join("\n"));
-        assert_eq!(read.is_ok(), held, "a prop of archetype {prop}");
+        assert_eq!(read.is_ok(), held);
         if held {
             for bad in [
                 serde_json::json!([part("exterior"), part("exterior")]),
@@ -262,7 +259,7 @@ fn regional_vectors_take_memory_in_one_order() {
     }
     let base = serde_json::json!({"id":"hall","acousticSpace":"stone_hall","clear":[0,16,0,32,48,32],
         "slab":{"owner":"hall","box":[0,0,0,32,16,32]},"ceiling":[],"walls":[],"openings":[],
-        "adjacent":["loft"],"occluders":[],"emitters":[],"supports":[]});
+        "adjacent":["loft"],"occluders":[],"emitters":[]});
     let mut loft = base.clone();
     loft["id"] = "loft".into();
     loft["adjacent"] = serde_json::json!(["hall"]);
@@ -285,7 +282,7 @@ fn regional_vectors_take_memory_in_one_order() {
         }
         let mut furnished = header.clone();
         furnished["archetypes"] = serde_json::json!([{"id":"house","pivot":[0,0],"files":[],
-            "bounds":{"min":[0,0,0],"max":[2,6,2]},"fragments":fragments,"interior":{"shell":false,"origin":[-0.5,0,-0.5],"props":[],"rooms":[hall,loft]}}]);
+            "bounds":{"min":[0,0,0],"max":[2,6,2]},"fragments":fragments,"interior":{"shell":false,"origin":[-0.5,0,-0.5],"rooms":[hall,loft]}}]);
         let input = [&[furnished.to_string()], &lines[1..]].concat().join("\n");
         assert_eq!(read_regional_index(&input).is_ok(), valid, "{peer} {area}");
         if valid && area > 0 {
@@ -494,17 +491,21 @@ fn regional_vectors_take_memory_in_one_order() {
         }
     }
     // The same index published, without the finest ground, so those tiles fail.
-    let (dir, scene) = (Dir::default(), sha256_hex(b"{}"));
+    let scene_json = r#"{"id":"published"}"#;
+    let (dir, scene) = (Dir::default(), sha256_hex(scene_json.as_bytes()));
     let body = r#"{"boxes":[],"solids":[],"ports":[],"sockets":[],"frames":{}}"#;
     let pack = format!("x{body}");
     let publish = |revision: &str, header: &serde_json::Value, lines: &[String]| {
         let mut header = header.clone();
         header["revision"] = revision.into();
-        header["scene"] =
-            serde_json::json!({ "path": "s", "bytes": 2, "sha256": format!("sha256:{scene}") });
+        header["scene"] = serde_json::json!({ "path": "s", "bytes": scene_json.len(), "sha256": format!("sha256:{scene}") });
         let text = [&[header.to_string()], &lines[1..]].concat().join("\n");
         let name = sha256_hex(text.as_bytes());
-        for (at, bytes) in [("index.jsonl", text.as_str()), ("s", "{}"), ("p", &pack)] {
+        for (at, bytes) in [
+            ("index.jsonl", text.as_str()),
+            ("s", scene_json),
+            ("p", &pack),
+        ] {
             dir.insert_asset_text(Path::new(&format!("w/generations/{name}/{at}")), bytes);
         }
         let current = serde_json::json!({"generation":name,"pages":[{"kind":"metadata","offset":0,"length":text.len(),"sha256":format!("sha256:{name}")}]}).to_string();
@@ -642,6 +643,7 @@ fn regional_vectors_take_memory_in_one_order() {
         tick(&mut a, 1);
         let state = regional(&a);
         assert_eq!(state.stats().unwrap().failed, failed, "{name}");
+        assert_eq!(state.revision().unwrap().world, "published");
         assert!(rs::<Log>(&a).0.contains(&(x, z)));
         assert!(state.shown_tiles().contains(&TileKey::new(1, x / 2, 0)));
         assert_eq!(state.shown_tiles().len(), if failed == 1 { 5 } else { 2 });

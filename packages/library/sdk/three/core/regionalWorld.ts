@@ -1,4 +1,8 @@
-import type { VoxelModelBlock } from './voxel/runtime';
+import type { BlockCue } from '../../spec/gameplay/edits';
+import type { AshfoxServices } from './vfx';
+import type { AshfoxManifest } from './types';
+import { validSwitchBinding, readGameAssetsManifest } from '../../spec/gameManifest';
+import { resolveRelUrl } from './helpers';
 /**
  * A regional world in a three.js scene: it streams tiles around the camera and runs sky, water,
  * weather and light over them.
@@ -39,7 +43,7 @@ import { RegionalSpatial } from './spatial/regional';
 import { createRegionalBricks } from './regionalBricks';
 import { createRegionalShore } from './regionalShore';
 import { createRegionalSound } from './regionalSound';
-import { openRegionalSource, type RegionalSource } from './regionalSource';
+import { openRegionalSource, verifiedRegionalFile, type RegionalSource } from './regionalSource';
 import { REGIONAL_REQUEST_BYTES } from './regionalResidency';
 import { createRegionalTextures } from './regionalTextures';
 import { createRegionalStream, type RegionalStreamStats } from './regionalStream';
@@ -97,7 +101,9 @@ export interface AshfoxRegionalWorldOptions extends AshfoxRegionalWorldLoadOptio
   readonly url: string;
   /** What a package manifest records of that file; any other bytes are refused. */
   readonly sha256?: string;
-  readonly blocks?: readonly VoxelModelBlock[];
+  readonly pack?: AshfoxManifest;
+  readonly playback?: AshfoxServices;
+  readonly localPack?: AshfoxManifest;
   readonly scene: THREE.Scene;
   /** Picks the compressed format of the textures and takes their upload. */
   readonly renderer: THREE.WebGLRenderer;
@@ -200,6 +206,74 @@ const createStream = (
     { ...STREAM_BUDGET, residentBytes },
   );
 
+async function regionalPack(
+  source: RegionalSource,
+  url: string,
+  signal: AbortSignal,
+): Promise<AshfoxManifest | undefined> {
+  const files = source.index.header.archetypes.flatMap((a) => a.files);
+  const manifests = files.filter((f) => f.role === 'game-assets/manifest.json');
+  const ref = manifests[0];
+  if (!ref) return;
+  if (manifests.length !== 1 || ref.path !== ref.role)
+    throw new Error('Ambiguous regional game manifest');
+  const bytes = await source.file(ref, signal);
+  const pack = readGameAssetsManifest(
+    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+  );
+  const records = new Map(files.map((f) => [f.path, f]));
+  for (const asset of pack.assets)
+    for (const file of asset.files) {
+      const local = records.get('game-assets/' + file.path);
+      if (!local || local.bytes !== file.byteLength || local.sha256 !== 'sha256:' + file.sha256)
+        throw new Error('Invalid regional game file ' + file.path);
+    }
+  return {
+    ...pack,
+    baseUrl: resolveRelUrl('generations/' + source.generation + '/' + ref.path, url),
+  };
+}
+
+async function regionalBlocksFromPack(
+  pack: AshfoxManifest | undefined,
+  fetchFn: typeof fetch,
+  signal: AbortSignal,
+) {
+  const blocks = [];
+  for (const { id, model, states, block, files } of pack?.assets ?? []) {
+    if (!block) continue;
+    const url = resolveRelUrl(model!, pack?.baseUrl);
+    if (states?.parts.length === 0) {
+      const file = files.find((f) => f.path === model)!;
+      const res = await fetchFn(url, { signal });
+      if (!res.ok) throw new Error('Missing block model ' + id);
+      const bytes = await verifiedRegionalFile(
+        new Uint8Array(await res.arrayBuffer()),
+        'sha256:' + file.sha256,
+        url,
+      );
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      if (
+        bytes.length !== file.byteLength ||
+        view.getUint32(0, true) !== 0x46546c67 ||
+        view.getUint32(4, true) !== 2 ||
+        view.getUint32(8, true) !== bytes.length ||
+        view.getUint32(16, true) !== 0x4e4f534a
+      )
+        throw new Error('Invalid block model ' + id);
+      const doc = JSON.parse(
+        new TextDecoder('utf-8', { fatal: true }).decode(
+          new Uint8Array(bytes.buffer, bytes.byteOffset + 20, view.getUint32(12, true)),
+        ),
+      );
+      if (!validSwitchBinding(states, doc.extras?.ashfox?.hooks?.anchors))
+        throw new Error('Invalid switch binding ' + id);
+    }
+    blocks.push({ name: id, model: url, states, block });
+  }
+  return blocks;
+}
+
 class RegionalWorld {
   private readonly extent: ReturnType<typeof extentOf>;
   private readonly root = new THREE.Group();
@@ -216,7 +290,6 @@ class RegionalWorld {
   private readonly draw: ReturnType<typeof createRegionalDraw>;
   private readonly stream: ReturnType<typeof createStream>;
   private readonly spatial: RegionalSpatial;
-  private readonly hiddenProps = new Set<string>();
   private voxels?: Awaited<ReturnType<typeof loadRegionalVoxels>>;
   private readonly queries: ReturnType<typeof createRegionalQueries>;
   private readonly bricks: ReturnType<typeof createRegionalBricks>;
@@ -386,6 +459,7 @@ class RegionalWorld {
         this.draw.forget(key);
         this.draw.slots.defer(release);
       },
+      options.localPack?.assets,
     );
     this.draw = this.createDraw();
     this.bricks = createRegionalBricks(
@@ -418,21 +492,13 @@ class RegionalWorld {
       },
     );
     this.interiors = createRegionalInteriors(header, {
-      hidden: this.hiddenProps,
+      batches: () => this.voxels?.batches() ?? new Map(),
+      covered: () => this.voxels?.settled() ?? false,
       stream: this.stream,
       models: this.models,
       draw: this.draw,
     });
-    this.spatial = new RegionalSpatial(
-      source,
-      world.id,
-      options.spatialBudget,
-      (key, id, state) => {
-        this.draw.moveLeaf(key, id, state);
-        if (state.interior)
-          this.lighting.rooms.moveLeaf(id, state.interior, this.spatial.blockMeters);
-      },
-    );
+    this.spatial = new RegionalSpatial(source, world.id, options.spatialBudget);
     this.queries = createRegionalQueries(
       header,
       (tx, tz) => {
@@ -549,6 +615,22 @@ class RegionalWorld {
     return this.frustum.intersectsBox(this.boxScratch.applyMatrix4(this.root.matrixWorld));
   };
 
+  private playBlockCues(cues: readonly BlockCue[]) {
+    const { options, root, source } = this;
+    const { playback, localPack } = options;
+    if (playback)
+      for (const { cell, kind, name } of cues) {
+        const position = new THREE.Vector3(...cell)
+          .addScalar(0.5)
+          .multiplyScalar(source.index.header.blockMeters);
+        const at = {
+          position,
+          pack: localPack?.assets.some((a) => a.id === name) ? localPack : options.pack,
+        };
+        if (kind === 'sound') void playback.playSound(name, root, root, {}, at);
+        else void playback.spawnVfx(name, root, root, { attach: 'world' }, undefined, at);
+      }
+  }
   async open(): Promise<AshfoxRegionalWorldHandle> {
     const { options, source, root, handle } = this;
     const { scene, signal } = options;
@@ -582,35 +664,41 @@ class RegionalWorld {
       // Binding needs the atmosphere, but neither binding nor the occupied
       // links depend on completion of the display sky or fullscreen programs.
       const skyLinks = this.skyReady.then(() => this.programs.linked());
-      const entry = this.queueEntry();
+      const entry = this.queueEntry(),
+        loader = this.reader.loader;
       [this.voxels] = await Promise.all([
-        loadRegionalVoxels(
-          source,
-          this.world.artDirection.palette,
-          this.reader.loader,
-          this.spatial,
-          root,
-          options.renderer,
-          options.fetchFn ?? fetch,
-          this.life.signal,
-          this.hiddenProps,
-          (name, indices) => this.textures.layers(name, indices, this.life.signal),
-          (mesh, bind) => {
-            bindWorldRootPom(
-              mesh,
-              root,
-              { quality: this.quality, sunElevation: this.sunElevation },
-              [mesh],
-            );
-            // Atmosphere variants must capture the page vertex inputs in their base hook.
-            bind();
-            this.atmosphere?.prepareRoot(mesh, [mesh]);
-          },
-          () => this.voxelSight(),
-          () => this.stream.coverage(),
-          this.models,
-          (cover) => this.draw.publishFragments(cover),
-          options.blocks,
+        Promise.all(
+          [options.localPack, options.pack].map((pack) =>
+            regionalBlocksFromPack(pack, options.fetchFn ?? fetch, signal!),
+          ),
+        ).then((blocks) =>
+          loadRegionalVoxels(
+            source,
+            this.world.artDirection.palette,
+            loader,
+            this.spatial,
+            root,
+            options.renderer,
+            options.fetchFn ?? fetch,
+            this.life.signal,
+            (name, indices) => this.textures.layers(name, indices, this.life.signal),
+            (mesh, bind) => {
+              bindWorldRootPom(
+                mesh,
+                root,
+                { quality: this.quality, sunElevation: this.sunElevation },
+                [mesh],
+              );
+              // Atmosphere variants must capture the page vertex inputs in their base hook.
+              bind();
+              this.atmosphere?.prepareRoot(mesh, [mesh]);
+            },
+            () => this.voxelSight(),
+            () => this.stream.coverage(),
+            this.models,
+            (cover) => this.draw.publishFragments(cover),
+            blocks.flat(),
+          ),
         ),
         entry,
         skyLinks,
@@ -619,7 +707,8 @@ class RegionalWorld {
       this.stream.pages = this.voxels;
       this.voxels.show(this.stream.shown());
       this.compile(this.voxels.entryMeshes());
-      this.voxels.operations.subscribe(() => {
+      this.voxels.operations.subscribe((_, cues) => {
+        this.playBlockCues(cues);
         if (this.voxels!.contacts.fixturesChanged) {
           this.syncLights(this.draw.placements());
           this.furnish();
@@ -664,7 +753,8 @@ class RegionalWorld {
     return createRegionalDraw(
       {
         root: this.root,
-        leaves: (id, base) => this.spatial.restored(id, base),
+        sample: (x, y, z) => this.voxels?.operations.sample(x, y, z),
+        design: (id, base) => this.voxels?.contacts.design(id, base) ?? base,
         context: () => options.renderer.getContext?.() as WebGL2RenderingContext | undefined,
         waterMeshes: water.meshes,
         adoptWaterConfig: water.adoptExportedConfig,
@@ -1145,19 +1235,21 @@ class RegionalWorld {
       this.events,
       (standing) =>
         this.lighting.rooms.setRooms(
-          standing.map((at): RoomPlacement => ({
-            id: at.id,
-            interior:
-              this.spatial.restored(at.id, this.models.models.get(at.archetype)?.leaves)
-                ?.interior ?? header.archetypes[at.archetype]!.interior!,
-            lights: header.archetypes[at.archetype]!.lights,
-            matrix: regionalPlacementMatrix(
-              header,
-              { pivot: [0, 0] },
-              at,
-              new THREE.Matrix4(),
-            ).scale(new THREE.Vector3(bm, bm, bm)),
-          })),
+          standing.map((at): RoomPlacement => {
+            const base = header.archetypes[at.archetype]!;
+            const design = this.voxels?.contacts.design(at.id, base) ?? base;
+            return {
+              id: at.id,
+              interior: design.interior!,
+              lights: design.lights,
+              matrix: regionalPlacementMatrix(
+                header,
+                { pivot: [0, 0] },
+                at,
+                new THREE.Matrix4(),
+              ).scale(new THREE.Vector3(bm, bm, bm)),
+            };
+          }),
           bm,
           still,
         ),
@@ -1343,6 +1435,7 @@ class RegionalWorld {
     const sky = () => this.atmosphere?.getSkyColor();
     this.weather.update(dt, activeTime, wind, camera, sky(), profile?.precipKind);
     this.draw.lightWindows(this.lighting.rooms.windows);
+    if (!still) this.voxels?.operations.advance(dt, (name) => this.draw.animateBlock(name));
     this.draw.animate(still ? null : this.clock.value, this.eyePoint);
     this.actors.update(still ? 0 : dt, activeTime);
     if (this.particles) {
@@ -1602,6 +1695,7 @@ class RegionalWorld {
     this.disposed = true;
     this.options.signal?.removeEventListener('abort', this.stop);
     this.life.abort();
+    this.options.playback?.retireOwner(this.root);
     this.ambience?.dispose();
     this.bricks.dispose();
     this.releasePasses();
@@ -1654,6 +1748,8 @@ class RegionalWorld {
     return {
       id: world.id,
       spatial: this.spatial,
+      pickBlock: (origin, displacement) => this.voxels?.operations.pick(origin, displacement),
+      blockId: (name) => this.voxels?.operations.blockId(name),
       applyEdits: (expected, changes, occupants) =>
         Array.isArray(changes)
           ? this.voxels!.operations.submit(expected, changes, occupants)
@@ -1664,8 +1760,6 @@ class RegionalWorld {
           : { failure: 'invalid' },
       save: () => this.voxels!.operations.save(),
       onRevision: (listener) => this.voxels!.operations.subscribe(listener),
-      leafRevision: (id) => this.spatial.leafRevision(id),
-      poseLeaf: (pose) => this.spatial.poseLeaf(pose),
       world,
       root,
       get activeTimeStage() {
@@ -1771,10 +1865,18 @@ export async function loadRegionalWorld(
       sha256,
       residentBytes: RESIDENT_MB[quality] << 20,
     });
+    const localPack = await regionalPack(source, url, signal);
     const sceneFile = await source.file(source.index.header.scene, signal);
     const world = readRegionalScene(sceneFile);
     signal?.throwIfAborted();
-    const regional = new RegionalWorld({ ...options, signal }, quality, source, world, life, stop);
+    const regional = new RegionalWorld(
+      { ...options, localPack, signal },
+      quality,
+      source,
+      world,
+      life,
+      stop,
+    );
     signal?.addEventListener('abort', stop, { once: true });
     return await regional.open();
   } catch (error) {

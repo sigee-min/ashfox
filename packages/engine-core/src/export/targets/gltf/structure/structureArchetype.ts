@@ -13,6 +13,9 @@ import type {
   StructureBakedBatch,
   StructureProduct,
 } from '../../../../compiler/structure/contract';
+import { buildPackedStructureAtlases } from '../../../../compiler/structure/mesh/atlasSheet';
+import { isGlazedPane } from '../../../../compiler/structure/tiles';
+import { surfaceOf } from '../../../../compiler/surface/surfaceLookup';
 import { appendRepeatBounds } from '../../../../compiler/structure/mesh/atlasTiles';
 import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
 import { prepareStructureLightBake } from '../../../../compiler/structure/mesh/lightBake';
@@ -23,7 +26,7 @@ import { linearVertexColors } from '../../../../textures/vertexColor';
 import type { RegionalTarget } from '../../../../../../library/sdk/spec/regionalIndex';
 import { packedTargets } from '../ownership';
 import { packedTrim } from './trim';
-import type { GltfMaterial, GltfMesh, GltfNode, GltfSkin, TriangleOwners } from '../contract';
+import type { GltfMaterial, GltfMesh, GltfNode, TriangleOwners } from '../contract';
 import { appendHooksToGltfDocument } from '../hooksEmit';
 import { buildGltfMaterial, buildTreeLeafBlockMaterial } from '../material/material';
 import {
@@ -35,6 +38,7 @@ import { encodeRegionalGlb } from '../mesh/glb';
 import { compressGltfWithMeshoptSync, waitForMeshoptEncoder } from '../mesh/meshopt';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
+import { panelBlocks } from './panels';
 import { partitionFaces, lookOf, type FaceGroup, type Backing } from './fragments';
 
 /**
@@ -79,7 +83,6 @@ export interface StructureArchetype {
   readonly sky: StructureProduct['lighting']['sky'];
   readonly surfaces: StructureProduct['surfaces'];
   readonly textures: StructureProduct['bakedMesh']['textures'];
-  readonly leaves?: StructureProduct['grid']['leaves'];
   readonly tiles: readonly ArrayTile[];
   /** Box of the model in its own frame, in blocks. */
   readonly bounds: {
@@ -94,13 +97,13 @@ export interface StructureArchetype {
       editable: boolean,
     ) => Promise<{ bytes: Uint8Array; targets: RegionalTarget[]; trim?: Uint8Array }>;
   })[];
+  readonly panels: ReturnType<typeof panelBlocks>;
   readonly props: readonly StructureProp[];
 }
 
 /** The faces of one material, as parallel streams. */
 interface MaterialFaces {
   owners?: TriangleOwners;
-  moving?: Map<number, string>;
   readonly policy: MaterialPolicy;
   readonly foliage: boolean;
   glows: boolean;
@@ -215,6 +218,7 @@ const within = ([x, y, w, h]: SurfaceTile['rect'], u: number, v: number): boolea
   u >= x && v >= y && u <= x + w && v <= y + h;
 
 /** The quads of a batch by the tile they show, their UVs counting that tile. */
+const isPanel = (key: unknown) => !!key && typeof key === 'object' && 'panel' in key;
 const quadsByTile = (
   batch: StructureBakedBatch,
   texture: TextureAsset,
@@ -228,9 +232,11 @@ const quadsByTile = (
   const uvs = Float64Array.from(batch.uvs);
   const byTile = new Map<number, [number[], number[]]>();
   const add = (tile: number, quad: number): void => {
+    const owner = batch.owners?.[quad];
+    if (isPanel(owner)) return;
     if (tile < 0) throw new Error(`A face of "${texture.id}" lies in no surface`);
-    let list = byTile.get(tile);
-    if (!list) byTile.set(tile, (list = [[], []]));
+    const list = byTile.get(tile) ?? [[], []];
+    byTile.set(tile, list);
     list[Number(hidden(quad))]!.push(quad);
   };
   const repeated = new Set<number>();
@@ -367,8 +373,6 @@ const withinRooms = (
   const [hw, hd] = [grid.size[0] / 2, grid.size[2] / 2];
   const origin = [hw, -(grid.originY ?? 0), hd];
   return (quad: number): boolean => {
-    const label = batch.owners?.[quad];
-    if (typeof label === 'object' && 'leaf' in label) return batch.role === 'interior';
     if (!inside) return false;
     const owner = [0, 1, 2].map((axis) => {
       let middle = 0;
@@ -405,7 +409,6 @@ const join = (
 /** Adds faces to faces; `turned` adds their other side, wound and facing the other way. */
 const addFaces = (into: MaterialFaces, from: MaterialFaces, turned = false): void => {
   const base = into.positions.length / 3;
-  from.moving?.forEach((id, vertex) => (into.moving ??= new Map()).set(base + vertex, id));
   join(into, from.uv1, 'uv1', from.positions.length / 3);
   join(into, from.bounds, 'bounds', from.positions.length / 3);
   for (let i = 0; i < from.indices.length; i += 3) {
@@ -462,11 +465,7 @@ const trackQuads = (faces: MaterialFaces, batch: StructureBakedBatch, quads: rea
     const key = batch.owners?.[quad];
     if (!key) throw new Error('Unowned structure quad ' + batch.textureId + ' ' + quad);
     if (key === true) continue;
-    if (typeof key === 'object' && 'leaf' in key) {
-      const base = faces.positions.length / 3 + offset * 4;
-      for (let i = 0; i < 4; i++) (faces.moving ??= new Map()).set(base + i, key.leaf);
-      continue;
-    }
+    if (typeof key === 'object' && 'panel' in key) continue;
     const owner =
       typeof key === 'string'
         ? { key, emits: batch.layer === 'emissive', exclude: true }
@@ -476,6 +475,28 @@ const trackQuads = (faces: MaterialFaces, batch: StructureBakedBatch, quads: rea
     faces.owners[t + 1] = owner;
   }
 };
+
+function addPaneLayers(product: StructureProduct, tiles: ReturnType<typeof createTiles>) {
+  // Room glazing suppresses covered pane quads. Their cells still reference the
+  // glowing surface when an adjacent cell changes.
+  const missing = new Set<string>();
+  for (const { descriptor } of product.grid.states) {
+    if (!isGlazedPane(descriptor)) continue;
+    const tile = descriptor.paneGlow;
+    const surface = surfaceOf(product, tile).id;
+    if (!tiles.tiles.some((t) => t.glows && t.surface === surface)) missing.add(tile);
+  }
+  if (missing.size) {
+    const { textures } = buildPackedStructureAtlases(
+      [...missing].map((tileId) => ({ layer: 'emissive', tileId })),
+      product,
+      product.blockSettings,
+      'pane',
+    );
+    for (const texture of Object.values(textures))
+      texture.surfaceTiles!.forEach((_, i) => tiles.tileOf(texture, i, { glows: true }));
+  }
+}
 
 /** Assign shared layers before the writer requests either GLB. Keep only source quad references. */
 const planFaces = (product: StructureProduct) => {
@@ -501,6 +522,7 @@ const planFaces = (product: StructureProduct) => {
         for (let i = quad * 12; i < quad * 12 + 12; i++) positions.push(batch.positions[i]!);
     }
   }
+  addPaneLayers(product, tiles);
   return {
     tiles: tiles.tiles,
     exterior,
@@ -663,43 +685,6 @@ const inUvUnits = (id: string, counts: readonly number[]): number[] =>
     return unit;
   });
 
-// Keep the original quantization transform on every rigid joint. Joint zero alone
-// owns fixed faces. The weld key includes the joint, so no vertex straddles a hinge.
-function rigidParts(
-  own: MaterialFaces[],
-  nodes: GltfNode[],
-  children: number[],
-  bounds: ReturnType<typeof computePositionsBounds>,
-) {
-  const ids = new Map<string, number>();
-  for (const faces of own)
-    faces.moving?.forEach((id) => {
-      if (!ids.has(id)) ids.set(id, ids.size + 1);
-    });
-  if (!ids.size) return;
-  const joints = [undefined, ...ids.keys()].map((id) => {
-    const index =
-      nodes.push({
-        name: id ?? 'fixed',
-        translation: [...bounds.center],
-        scale: [...bounds.halfExtent],
-        extras: id
-          ? { ashfoxId: id, ashfoxRole: 'structure_leaf', ashfoxCastShadow: true }
-          : { ashfoxRole: 'structure_shell', ashfoxCastShadow: true },
-      }) - 1;
-    children.push(index);
-    return index;
-  });
-  return {
-    skin: { joints, skeleton: 0 },
-    attributes(faces: MaterialFaces) {
-      const slots = new Uint16Array(faces.positions.length / 3);
-      faces.moving?.forEach((id, i) => (slots[i] = ids.get(id)!));
-      return slots;
-    },
-  };
-}
-
 const writeFaces = (
   writer: GltfBinaryWriter,
   id: string,
@@ -707,7 +692,6 @@ const writeFaces = (
   layers: readonly number[],
   gltfMaterials: GltfMaterial[],
   bounds: ReturnType<typeof computePositionsBounds>,
-  joints?: Uint16Array,
 ) => {
   const material = gltfMaterials.push(materialOf(id, faces)) - 1;
   const colors: number[] = [];
@@ -725,7 +709,7 @@ const writeFaces = (
     normalizePositionsWithBounds(faces.positions, bounds),
     faces.normals,
     inUvUnits(id, faces.uvs),
-    joints,
+    undefined,
     material,
     { indices: faces.indices, owners: faces.owners?.slice() },
     linearVertexColors(colors, 4),
@@ -758,22 +742,15 @@ const structureGeometry = (
   ] as const;
   const gltfMaterials: GltfMaterial[] = [];
   const children: number[] = [];
-  const skins: GltfSkin[] = [];
   const rootNodes = [0];
-  for (const [foliage, name, fixed] of parts) {
+  for (const [foliage, name, extras] of parts) {
     const own = materials.filter((faces) => faces.foliage === foliage);
     if (own.length === 0) continue;
     const bounds = computePositionsBounds(own.map((faces) => faces.positions));
-    const rig = rigidParts(own, nodes, children, bounds);
-    const extras = rig ? { ashfoxRole: 'structure_rig' as const, ashfoxCastShadow: true } : fixed;
     const primitives = own.map((faces) =>
-      writeFaces(writer, id, faces, layers, gltfMaterials, bounds, rig?.attributes(faces)),
+      writeFaces(writer, id, faces, layers, gltfMaterials, bounds),
     );
     const mesh = meshes.push({ name, primitives, extras }) - 1;
-    if (rig) {
-      rootNodes.push(nodes.push({ name, mesh, skin: skins.push(rig.skin) - 1, extras }) - 1);
-      continue;
-    }
     children.push(
       nodes.push({
         name,
@@ -790,7 +767,6 @@ const structureGeometry = (
     name: id,
     nodes,
     meshes,
-    skins,
     rootNodes,
     materials: gltfMaterials,
     usesTextureTransform: false,
@@ -842,13 +818,8 @@ export const structureArchetype = (
     interior,
     bounds: { center, halfExtent },
   } = planFaces(product);
-  const { bins, leaves } = partitionFaces(
-    product.grid,
-    { exterior, interior },
-    backingsOf(product),
-  );
-  const staticShell =
-    !product.hooks && !interior.length && !leaves?.length && !product.bakedMesh.instances.length;
+  const bins = partitionFaces(product.grid, { exterior, interior }, backingsOf(product));
+  const staticShell = !product.hooks && !interior.length && !product.bakedMesh.instances.length;
   const sampleFaces = structureFaceSampler(product);
   let sampleLight: ReturnType<typeof prepareStructureLightBake> | undefined;
   return {
@@ -857,7 +828,6 @@ export const structureArchetype = (
     sky: product.lighting.sky,
     surfaces: product.surfaces,
     textures: product.bakedMesh.textures,
-    leaves,
     bounds: {
       min: [center[0] - halfExtent[0], center[1] - halfExtent[1], center[2] - halfExtent[2]],
       max: [center[0] + halfExtent[0], center[1] + halfExtent[1], center[2] + halfExtent[2]],
@@ -886,6 +856,7 @@ export const structureArchetype = (
           index === 0 ? product.bakedMesh.buriedLights : undefined,
         ),
     })),
+    panels: panelBlocks(product),
     props: propsOf(product, sources),
   };
 };

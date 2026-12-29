@@ -49,6 +49,7 @@ interface RegionalSources {
 }
 
 export interface ResolvedRegionalScene {
+  readonly fixtures: ReturnType<typeof resolveFixtures>;
   readonly file: RegionalScene;
   /** By pack id. */
   readonly designs: ReturnType<typeof resolveDesigns>;
@@ -185,5 +186,5 @@ export const resolveRegionalScene = (
     },
     soundscape: soundscapeOf(input, plan, sources),
   };
-  return { file, designs };
+  return { file, designs, fixtures };
 };

@@ -28,11 +28,12 @@ pub extern "C" fn palette(base: u32, first: i32) -> i32 {
         for i in 1..=u16::MAX {
             let Some(row) = p.state(i) else { break };
             out[1] += 1;
-            let top = row.boxes().iter().max_by_key(|b| b.high[1]).unwrap().faces[3];
+            let material = row.boxes().iter().max_by_key(|b| b.high[1])
+                .map_or(u32::MAX, |b| p.faces()[b.faces[3] as usize].material);
             out.extend([
                 row.collision,
                 row.transmission,
-                p.faces()[top as usize].material,
+                material,
             ]);
         }
         p.offset_materials(base)?;

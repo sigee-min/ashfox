@@ -33,11 +33,21 @@ ashfox 1 module groups {
     ];
   }
   export design TeaCeremony : arrangement {
-    anchor = { query = { all = [low_table]; }; };
+    anchor = { query = { all = [tea_set]; }; };
     items = [
-      { query = { all = [cushion]; }; at = beside; count = (2, 2); facing = anchor; },
-      { query = { all = [cup]; }; at = on_top; },
-      { query = { all = [pitcher]; }; at = on_top; }
+      { query = { all = [cushion]; }; at = beside; count = (2, 2); facing = anchor; }
     ];
+  }
+  export design SingleBed : arrangement {
+    anchor = { query = { all = [single_head]; }; };
+    items = [{ query = { all = [single_foot]; }; at = around; facing = parallel; }];
+  }
+  export design DoubleBed : arrangement {
+    anchor = { query = { all = [double_head]; }; };
+    items = [{ query = { all = [double_foot]; }; at = around; facing = parallel; }];
+  }
+  export design BunkBed : arrangement {
+    anchor = { query = { all = [bunk_head]; }; };
+    items = [{ query = { all = [bunk_foot]; }; at = around; facing = parallel; }];
   }
 }

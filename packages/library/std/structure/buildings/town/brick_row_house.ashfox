@@ -1,6 +1,7 @@
 ashfox 1
 // Brick row house: blind party walls, a parlour hearth with a writing corner, a bedroom over the street.
 module brick_row_house {
+  import "std/structure/arrangement/groups" as groups;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
@@ -9,7 +10,8 @@ module brick_row_house {
   import "std/asset/furniture/fireplace" as f_fireplace;
   import "std/asset/furniture/oak_sconce" as f_oak_sconce;
   import "std/asset/furniture/pendant" as f_pendant;
-  import "std/asset/furniture/single_bed" as f_single_bed;
+  import "std/asset/furniture/single_head" as f_single_bed_head;
+  import "std/asset/furniture/single_foot" as f_single_bed_foot;
   import "std/asset/furniture/spice_shelf" as f_spice_shelf;
   import "std/asset/furniture/spruce_chest" as f_spruce_chest;
   import "std/asset/furniture/tap_stool" as f_tap_stool;
@@ -72,7 +74,7 @@ module brick_row_house {
         interior {
           dna { arch = rustic; mood = warm_hearth; }
           architecture { ceiling = open_truss; baseboard = trim; }
-          place bed { asset = f_single_bed; at = (2, 5, 4); facing = north; against = wall; }
+          place bed_head { asset = f_single_bed_head; group = groups.SingleBed; at = (2, 5, 5); facing = north; against = wall; }
           place press { asset = f_wardrobe; at = (2, 5, 2); facing = south; against = wall; }
           place chest { asset = f_spruce_chest; at = (3, 5, 5); facing = north; }
           place light { asset = f_pendant; }

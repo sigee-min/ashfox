@@ -35,8 +35,6 @@ type AshfoxRenderRole =
   | 'flora_ground'
   | 'leaf_block'
   | 'scatter_solid'
-  | 'structure_rig'
-  | 'structure_leaf'
   | 'structure_shell'
   | 'window_backing'
   | 'interior_props'
@@ -355,7 +353,6 @@ export interface GltfPrimitiveData {
 }
 
 export interface GltfBuildOptions {
-  readonly leaves?: ReadonlySet<string>;
   readonly owners?: ReadonlyMap<string, FaceOwner>;
   readonly preservePartNodes?: boolean;
   readonly deferVertexCache?: boolean;

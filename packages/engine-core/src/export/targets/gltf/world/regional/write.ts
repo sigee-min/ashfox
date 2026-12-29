@@ -27,9 +27,9 @@ import type {
 } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import { normalizeTerrain, type TileRange } from '../../../../../compiler/world/regions';
 import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/regional';
-import { sha256ByteDigest } from '../../../../../provenance/digest';
 import { bindSources } from '../../ownership';
 import { parseGlbContainer } from '../../mesh/glb';
+import type { PanelModel } from '../../structure/panels';
 import type { StructureArchetype } from '../../structure/structureArchetype';
 import {
   ArrayLayers,
@@ -41,7 +41,7 @@ import {
 } from './arrays';
 import { buildContext } from './context';
 import { voxelStructure } from './voxelStructure';
-import { fromPivot } from './designs';
+import { blockLights, fromPivot } from './designs';
 import { coverageReach } from './coverage';
 import { exteriorOf, type Exterior } from './exterior';
 import { externalModel, regionalClusterRuns, structureLayers, type ExternalModel } from './maps';
@@ -59,6 +59,7 @@ export type RegionalModel = { readonly volumes?: Parameters<typeof spatialVolume
     | { readonly structure: StructureArchetype }
     /** A model with its own images: `exterior.glb` and the files beside it. */
     | {
+        readonly block?: { id: string; state: number; lamps: Parameters<typeof blockLights>[0] };
         readonly physics?: ReturnType<typeof spatialModel>;
         readonly actions?: WorldModelBinding['actions'];
         readonly targets?: readonly RegionalTarget[];
@@ -81,6 +82,11 @@ export interface RegionalWrite {
   readonly archetypeOf: (packId: string, models: ArchetypeModels) => Promise<RegionalModel>;
   /** The model in a file that a structure places. */
   readonly propOf: (file: string, models: ArchetypeModels) => Promise<RegionalModel>;
+  /** One verified game pack for this generation. */
+  readonly placeable?: readonly string[];
+  readonly blockFiles?: (
+    panels: Map<string, PanelModel>,
+  ) => Promise<readonly { path: string; bytes: Uint8Array }[]>;
   /** Makes the KTX2 file of an array or of a map. */
   readonly encode: RegionalEncoder;
   /** Workers for this context; without it tiles are built here, one after the other. */
@@ -209,7 +215,6 @@ async function* writeStructure(
     batch,
     fragments,
     targets,
-    leaves: structure.leaves,
   };
 }
 
@@ -224,10 +229,7 @@ async function* writeModel(
   trim: ReturnType<typeof voxelSection> | undefined,
 ): AsyncGenerator<
   RegionalOutput,
-  Pick<
-    RegionalArchetype,
-    'files' | 'bounds' | 'maps' | 'batch' | 'fragments' | 'targets' | 'leaves'
-  > & {
+  Pick<RegionalArchetype, 'files' | 'bounds' | 'maps' | 'batch' | 'fragments' | 'targets'> & {
     body?: ReturnType<typeof spatialModel>['body'];
   }
 > {
@@ -244,7 +246,7 @@ async function* writeModel(
       files.push({ role, ...(yield* output(path(role), bytes, write.partBytes)) });
       continue;
     }
-    const external = await externalModel(bytes, !!pages && !spatial?.leaves, spatial?.leaves);
+    const external = await externalModel(bytes, !!pages);
     bounds = external.bounds;
     files.push({ role, ...(yield* output(path(role), external.glb, write.partBytes)) });
     if (external.runs && pages) {
@@ -262,127 +264,71 @@ interface Kind {
   readonly pivot: readonly [number, number];
 }
 
-/** The digest of a single file. The file can still contain animation clips. */
-const singleFileDigest = (model: RegionalModel): string | null =>
-  'files' in model && model.files.length === 1
-    ? sha256ByteDigest(model.files[0]!.bytes) +
-      (model.volumes?.length ? sha256ByteDigest(jsonLine(model.volumes)) : '') +
-      (model.physics ? sha256ByteDigest(jsonLine(model.physics)) : '') +
-      (model.targets?.length ? JSON.stringify(model.targets) : '')
-    : null;
-
-/**
- * The models that structures place beyond the planned kinds, and the number of the archetype that
- * draws each file. A model is stored once however many files or buildings bring it, and in the
- * order of its content; motion is not drawn, so only its `exterior.glb` goes in.
- */
 const propKinds = async (
   write: RegionalWrite,
   models: ArchetypeModels,
   planned: readonly Kind[],
 ) => {
-  type Prop = StructureArchetype['props'][number];
-  const key = ({ source, collision }: Prop) =>
-    collision ? source + '#' + sha256ByteDigest(jsonLine(collision)) : source;
-  const files = new Map(
-    planned.flatMap(({ model }) =>
-      'structure' in model ? model.structure.props.map((prop) => [key(prop), prop] as const) : [],
+  const files = new Set([
+    ...(write.placeable ?? []),
+    ...planned.flatMap(({ model }) =>
+      'structure' in model ? model.structure.props.map((p) => p.source) : [],
     ),
-  );
-  const stored = new Map<string, number>();
-  for (const [at, { model }] of planned.entries()) {
-    const digest = singleFileDigest(model);
-    if (digest) stored.set(digest, at);
-  }
+  ]);
+  const stored = new Set(planned.map((k) => k.id));
   const added = new Map<string, Kind>();
-  const digests = new Map<string, string>();
-  for (const file of [...files.keys()].sort(compareText)) {
-    const { source, collision } = files.get(file)!;
+  const definitions = new Map<string, { id: string; state: number }>();
+  for (const source of [...files].sort(compareText)) {
     const whole = await modelOf(write.propOf, models, source);
-    if ('structure' in whole) throw new Error(`A structure cannot stand in another: ${file}`);
-    const model = {
-      physics:
-        collision && whole.physics
-          ? {
-              ...whole.physics,
-              body: {
-                ...whole.physics.body,
-                solids: [],
-                boxes: collision.map(({ from, to }) => ['model', source, ...from, ...to] as const),
-              },
-            }
-          : whole.physics,
-      volumes: whole.volumes,
-      targets: whole.targets,
-      files: whole.files.filter(({ role }) => role === 'exterior.glb'),
-    };
-    const digest = singleFileDigest(model)!;
-    digests.set(file, digest);
-    if (!stored.has(digest) && !added.has(digest)) {
-      added.set(digest, { id: file, model, pivot: [0, 0] });
-    }
+    if (!('files' in whole) || !whole.block)
+      throw new Error('Missing block definition for ' + source);
+    const { id } = whole.block;
+    if (stored.has(id)) throw new Error('Ambiguous block ' + id);
+    definitions.set(source, whole.block);
+    added.set(id, {
+      id,
+      model: {
+        block: whole.block,
+        targets: whole.targets,
+        files: whole.files.filter((f) => f.role === 'exterior.glb'),
+      },
+      pivot: [0, 0],
+    });
   }
-  const kinds: Kind[] = [];
-  for (const [digest, kind] of [...added].sort(([a], [b]) => compareText(a, b))) {
-    stored.set(digest, planned.length + kinds.push(kind) - 1);
-  }
-  const numberOf = (prop: Prop): number => stored.get(digests.get(key(prop))!)!;
-  return { kinds, numberOf };
+  const panels = new Map<string, PanelModel>();
+  for (const { model } of planned)
+    if ('structure' in model)
+      for (const [id, encode] of model.structure.panels.definitions) {
+        if (panels.has(id)) continue;
+        if (added.has(id) || stored.has(id)) throw new Error('Ambiguous block ' + id);
+        const data = encode();
+        panels.set(id, data);
+        definitions.set(id, { id, state: 0 });
+        added.set(id, {
+          id,
+          model: { files: [{ role: 'exterior.glb', bytes: data.bytes }] },
+          pivot: [0, 0],
+        });
+      }
+  const kinds = [...added.values()].sort((a, b) => compareText(a.id, b.id));
+  return { kinds, definitions, panels };
 };
 
-/**
- * The inside of a structure as its archetype states it. A reader turns a prop about the pivot of
- * its archetype and puts that pivot at `position` from the pivot of the building, so the position
- * carries the pivot of the prop turned with it.
- */
 const insideOf = (
-  { props, fragments }: StructureArchetype,
+  { fragments }: StructureArchetype,
   geometry: Pick<RegionalInterior, 'rooms' | 'origin'>,
   [x, z]: readonly [number, number],
-  numberOf: (prop: StructureArchetype['props'][number]) => number,
-  kinds: readonly Kind[],
-  propOrder: number[],
 ): RegionalInterior => ({
   rooms: geometry.rooms,
   origin: [geometry.origin[0] - x, geometry.origin[1], geometry.origin[2] - z],
   shell: fragments.some((f) => f.role === 'interior'),
-  props: props
-    .map((entry, index) => {
-      const { position, rotation, occurrence } = entry;
-      const archetype = numberOf(entry);
-      const {
-        pivot: [px, pz],
-        model,
-      } = kinds[archetype]!;
-      const turn = (rotation * Math.PI) / 180;
-      const [cos, sin] = [Math.round(Math.cos(turn)), Math.round(Math.sin(turn))];
-      const at = [
-        position[0] + cos * px + sin * pz - x,
-        position[1],
-        position[2] - sin * px + cos * pz - z,
-      ] as const;
-      return {
-        archetype,
-        index,
-        position: at,
-        rotation,
-        ...('files' in model && model.targets?.length ? { occurrence } : {}),
-      };
-    })
-    .sort(
-      (a, b) =>
-        a.archetype - b.archetype ||
-        a.position[0] - b.position[0] ||
-        a.position[1] - b.position[1] ||
-        a.position[2] - b.position[2] ||
-        a.rotation - b.rotation,
-    )
-    .map(({ index, ...prop }) => {
-      propOrder.push(index);
-      return prop;
-    }),
 });
 
+function installedDesign(model: RegionalModel, scene: RegionalWrite['scene']) {
+  return 'files' in model && model.block?.lamps.length
+    ? { lights: blockLights(model.block.lamps, scene.fixtures) }
+    : {};
+}
 const placedDesign = (
   design: Parameters<typeof fromPivot>[0],
   model: RegionalModel,
@@ -403,7 +349,7 @@ async function* modelFiles(
   trim: ReturnType<typeof voxelSection> | undefined,
   id: string,
   layers: readonly number[],
-  order: readonly number[],
+  definitions: ReadonlyMap<string, { id: string; state: number }>,
 ): AsyncGenerator<RegionalOutput, Pick<RegionalArchetype, 'files' | 'voxels'>> {
   if ('structure' in model && !body) throw new Error('Missing spatial grid');
 
@@ -420,7 +366,7 @@ async function* modelFiles(
   if (trim && 'structure' in model) {
     const packed = packVoxels(
       'archetypes/' + at + '_bricks',
-      voxelStructure(id, model.structure, layers, order, trim),
+      voxelStructure(id, model.structure, layers, trim, definitions),
     );
     for (const file of packed.files) yield { kind: 'file', ...file };
     return { files: assets, voxels: packed.voxels };
@@ -460,6 +406,10 @@ async function* writeArchetypes(
   }
   const props = await propKinds(write, models, own);
   const kinds = [...own, ...props.kinds];
+  const blockFiles = (await write.blockFiles?.(props.panels)) ?? [];
+  const sharedFiles: RegionalArchetype['files'][number][] = [];
+  for (const { path, bytes } of blockFiles)
+    sharedFiles.push({ role: path, ...(yield* output(path, bytes)) });
   const tiles = kinds.map(({ model }) => ('structure' in model ? model.structure.tiles : []));
   const array = archetypeArray(tiles.flat(), write.input.intent.sourcePath);
   let shared: RegionalArrays['archetype'];
@@ -468,11 +418,6 @@ async function* writeArchetypes(
     shared = { ...files, glowFrom: array.glowFrom };
   }
   const pages = new PropPages();
-  const furnished = new Set(
-    own.flatMap(({ model }) =>
-      'structure' in model ? model.structure.props.map(props.numberOf) : [],
-    ),
-  );
   const moving = new Set(plan.flights.map((f) => f.packId));
   const archetypes: RegionalArchetype[] = [];
   let taken = 0;
@@ -480,7 +425,6 @@ async function* writeArchetypes(
     const layers = array.placed.slice(taken, (taken += tiles[at]!.length));
     const design = scene.designs.get(id);
     const eligible =
-      at < own.length &&
       !structures.has(id) &&
       !moving.has(id) &&
       !design?.behaviour &&
@@ -488,13 +432,12 @@ async function* writeArchetypes(
       ('structure' in model || model.files.length === 1);
     const trim = structures.has(id) ? voxelSection(id) : undefined;
     const {
-      files,
+      files: sourceFiles,
       fragments,
       bounds,
       maps,
       batch,
       targets,
-      leaves,
       body = design?.spatial,
     } = yield* writeModel(
       write,
@@ -502,41 +445,33 @@ async function* writeArchetypes(
       model,
       () => layers,
       eligible ? pages : undefined,
-      furnished.has(at),
+      at >= own.length,
       trim,
     );
+    let files = sourceFiles;
+    if (!('structure' in model) && sharedFiles.length) files = [...files, ...sharedFiles.splice(0)];
     const [x, z] = pivot;
     const { min, max } = bounds;
-    const propOrder: number[] = [];
     const inside =
       'structure' in model
-        ? insideOf(
-            model.structure,
-            scene.designs.get(id)!.interior!,
-            pivot,
-            props.numberOf,
-            kinds,
-            propOrder,
-          )
+        ? insideOf(model.structure, scene.designs.get(id)!.interior!, pivot)
         : undefined;
     archetypes.push({
       id,
       pivot,
       bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
-      ...(yield* modelFiles(write, at, model, body, files, trim, id, layers, propOrder)),
+      ...(yield* modelFiles(write, at, model, body, files, trim, id, layers, props.definitions)),
       fragments,
-      leaves,
       targets: targets?.length ? targets : undefined,
       maps,
       batch,
-      // A model that only stands in structures has no design: its light is in theirs.
-      ...(at < own.length ? placedDesign(design!, model, pivot) : {}),
+      ...(at < own.length ? placedDesign(design!, model, pivot) : installedDesign(model, scene)),
       ...(inside ? { interior: inside } : {}),
     });
   }
   const propPages = yield* pages.write(store);
   return {
-    archetypes: archetypes.map((k) => bindSources(k, archetypes)),
+    archetypes: archetypes.map(bindSources),
     shared,
     propPages,
     setBy: array.largest,

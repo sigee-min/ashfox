@@ -1,6 +1,7 @@
 ashfox 1
 // Narrow village cottage: a kitchen hearth below, two cots under the thatch above.
 module narrow_cottage {
+  import "std/structure/arrangement/groups" as groups;
   import "std/structure/block/lighting" as lighting;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
@@ -10,7 +11,8 @@ module narrow_cottage {
   import "std/asset/furniture/oak_chair" as f_chair;
   import "std/asset/furniture/oak_sconce" as f_sconce;
   import "std/asset/furniture/pendant" as f_pendant;
-  import "std/asset/furniture/single_bed" as f_single_bed;
+  import "std/asset/furniture/single_head" as f_single_bed_head;
+  import "std/asset/furniture/single_foot" as f_single_bed_foot;
   import "std/asset/furniture/wardrobe" as f_wardrobe;
   import "std/asset/furniture/spruce_dining_table" as f_table;
   import "std/asset/furniture/woodpile" as f_woodpile;
@@ -74,8 +76,8 @@ module narrow_cottage {
         interior {
           dna { arch = nordic; mood = warm_hearth; }
           architecture { ceiling = open_truss; baseboard = trim; }
-          place cot_west { asset = f_single_bed; at = (2, 5, 4); facing = east; }
-          place cot_east { asset = f_single_bed; at = (5, 5, 5); facing = west; }
+          place cot_west_head { asset = f_single_bed_head; group = groups.SingleBed; at = (2, 5, 4); facing = east; }
+          place cot_east_head { asset = f_single_bed_head; group = groups.SingleBed; at = (6, 5, 5); facing = west; }
           place press { asset = f_wardrobe; at = (2, 5, 2); facing = east; against = wall; }
           place light { asset = f_pendant; }
           lighting { contact_ao_strength = 0.42; }

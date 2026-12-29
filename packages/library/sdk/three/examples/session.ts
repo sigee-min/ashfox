@@ -27,10 +27,8 @@ interface Harbor {
   turns: WorldPlacement['turns'];
   wheel: [string, number, number][];
   door: Point;
+  panels: Point[];
   cell: Point;
-  pivot: Point;
-  placement: string;
-  leaf: string;
   title: string;
   bank: string[];
   keys: Record<string, string>;
@@ -369,27 +367,11 @@ class HarborView {
     const step: InteractionStep = {
       tick: this.tick,
       views: [{ actor, eye: data.eye, forward, reach: data.reach, minCosine: 0.65 }],
-      bodies: [],
       targets: [
         {
           target: { id: verb, generation: 1 },
           point: place || gather ? [x + 0.5, y + 1, z + 0.5] : data.door,
           prompt: verb,
-          leaf:
-            verb === 'Open'
-              ? {
-                  placement: data.placement,
-                  id: data.leaf,
-                  pivot: data.pivot,
-                  axis: [0, 1, 0],
-                  motion: 'hinge',
-                  initial: 0,
-                  closed: 0,
-                  open: 90,
-                  step: 90,
-                  obstruction: 'reverse',
-                }
-              : undefined,
         },
       ],
       commands: pending ? [pending.command] : [],
@@ -399,8 +381,10 @@ class HarborView {
     if (pending) {
       this.pending = undefined;
       this.sequence++;
-      if (result.results[0]?.status === 'accepted') this.accept(verb);
-      else host.message = 'Access denied';
+      if (result.results[0]?.status === 'accepted') {
+        if (verb === 'Open') this.openDoor(world);
+        this.accept(verb);
+      } else host.message = 'Access denied';
     }
     const shown = this.prompt.present(
       focus,
@@ -416,6 +400,13 @@ class HarborView {
     );
     this.verb = this.time < this.noticeEnd ? '' : (shown?.verb ?? '');
     return shown?.placement;
+  }
+  openDoor(world: AshfoxRegionalWorldHandle) {
+    const edits = this.data.panels.flatMap(([x, y, z]) => {
+      const hit = world.pickBlock([x + 0.5, y + 0.5, z + 1], [0, 0, -1]);
+      return hit && hit.cell[2] === z ? [{ ...hit, state: 1 }] : [];
+    });
+    if (edits.length) world.applyEdits(world.revision, edits);
   }
   accept(verb: string) {
     const { host, focus } = this;

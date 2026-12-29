@@ -1,0 +1,17 @@
+ashfox 1
+model display_carafe {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/prop/vessel" as vessel;
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  traits { tags = [coffee_carafe, pot]; access = [north]; activities = [pour]; contact = metal; mount = surface; }
+  anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "pour"; }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use foot0 : vessel.DisplayCarafeFoot { frame = rigid.RigidRig; skin = finishes.HandledCarafeFinish; offset = -3u; }
+  use shell0 : vessel.HandledVessel { offset = -3u;
+    shoulder = 4u; spout = 0u;
+    frame = rigid.RigidRig; skin = finishes.HandledCarafeFinish; hardware = vessel.GripFinish;
+  }
+}

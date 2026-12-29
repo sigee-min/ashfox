@@ -1,5 +1,10 @@
 import { skyValue } from '../../../../../compiler/structure/mesh/lighting';
-import { brickOrigin, readCell } from '../../../../../compiler/structure/bricks';
+import {
+  brickField,
+  brickOrigin,
+  readCell,
+  writeCell,
+} from '../../../../../compiler/structure/bricks';
 
 import {
   isPaneTile,
@@ -123,13 +128,14 @@ function structureCells(
   const { grid } = model;
   const { states } = grid;
   const parsedStates = states.map(cacheBlockState);
-  const blockNames = states.map((state) =>
-    state.collision
+  const blockNames = states.map((state) => {
+    const key = state.collision
       ? stateKey({ ...state, collision: undefined, mountCollision: undefined }) +
         '#' +
         sha256Digest(JSON.stringify(state.collision)).slice(-64)
-      : stateKey(state),
-  );
+      : stateKey(state);
+    return 'structure:' + key;
+  });
   const descriptors = states.map((s) => s.descriptor);
   const lookup = createShapeLookup(
     { grid, parsedStates, descriptors },
@@ -176,51 +182,88 @@ function structureCells(
     return result;
   };
 }
-function anchorsOf({ grid, props }: StructureArchetype, order: readonly number[]) {
+function installedCells(
+  model: StructureArchetype,
+  definitions: ReadonlyMap<string, { id: string; state: number }>,
+) {
   const {
-    size: [w, , d],
-    originY = 0,
-  } = grid;
-  const mounts = new Map(
-    grid.interiors?.flatMap((room) =>
-      room.custom_mounts.map((m) => [room.lightScope + ':' + m.id, m] as const),
-    ),
-  );
-  return order.map((source, prop) => {
-    const { occurrence, position } = props[source]!;
-    const mount = occurrence ? mounts.get(occurrence) : undefined;
-    const on = mount?.mount_on ?? 'floor';
-    const [x, y, z] = position;
-    const at = [x + w / 2, y - originY, z + d / 2];
-    const cell = at.map(Math.floor);
-    if (on === 'floor' || on === 'counter_top') cell[1] = Math.ceil(at[1]!) - 1;
-    if (on === 'wall' && mount) {
-      const axis = mount.facing === 'north' || mount.facing === 'south' ? 2 : 0;
-      if (mount.facing === 'south' || mount.facing === 'east')
-        cell[axis] = Math.ceil(at[axis]!) - 1;
-    }
-    return { prop, occurrence, on, cell, loss: 'detach' as const };
+    grid: {
+      size: [w, h, d],
+      originY = 0,
+    },
+    props,
+  } = model;
+  const entries = [...props, ...model.panels.cells].map((entry) => {
+    const def = definitions.get(entry.source);
+    if (!def) throw new Error('Missing block ' + entry.source);
+    return { entry, def };
   });
+  const blocks = [...new Set(entries.map(({ def }) => def.id))].sort();
+  const ids = new Map(blocks.map((id, i) => [id, i]));
+  const installed = brickField(model.grid.size);
+  const values: CellState[] = [];
+  for (const { entry, def } of entries) {
+    const { source, position, rotation } = entry;
+    const x = position[0] + w / 2 - 0.5,
+      y = position[1] - originY,
+      z = position[2] + d / 2 - 0.5;
+    if (
+      ![x, y, z, rotation / 90].every(Number.isInteger) ||
+      x < 0 ||
+      y < 0 ||
+      z < 0 ||
+      x >= w ||
+      y >= h ||
+      z >= d
+    )
+      throw new Error(source + ' is not aligned to a cell at ' + [x, y, z]);
+    const index = (y * d + z) * w + x;
+    if (readCell(installed, index))
+      throw new Error(source + ' overlaps another block at ' + [x, y, z]);
+    writeCell(
+      installed,
+      index,
+      values.push({
+        boxes: [],
+        collision: ids.get(def.id)!,
+        transmission: (('state' in entry ? entry.state : def.state) << 2) | ((-rotation / 90) & 3),
+      }),
+    );
+  }
+  return { blocks, installed, values };
 }
+
 function* structurePages(
   grid: StructureArchetype['grid'],
   cell: ReturnType<typeof structureCells>,
+  { installed, values }: ReturnType<typeof installedCells>,
 ): Generator<Grid> {
   const {
     voxels,
     size: [w, h, d],
   } = grid;
-  for (const key of [...voxels.pages.keys()].sort((a, b) => a - b)) {
+  for (const key of [...new Set([...voxels.pages.keys(), ...installed.pages.keys()])].sort(
+    (a, b) => a - b,
+  )) {
     const [ox, oy, oz] = brickOrigin(voxels, key);
     const cells: CellState[] = [];
-    for (let y = oy; y < Math.min(h, oy + 16); y++)
-      for (let z = oz; z < Math.min(d, oz + 16); z++)
-        for (let x = ox; x < Math.min(w, ox + 16); x++) {
-          const i = (y * d + z) * w + x,
-            v = readCell(voxels, i);
-          if (v <= 0 || grid.customTags.has(i) || grid.leafCells?.[i]) continue;
-          cells[(y - oy) * 256 + (z - oz) * 16 + x - ox] = cell(v, x, y, z);
-        }
+    const custom = installed.pages.get(key);
+    custom?.forEach((value, slot) => {
+      if (value) cells[slot] = values[value - 1]!;
+    });
+    for (let slot = 0; slot < 4096; slot++) {
+      const x = ox + (slot & 15),
+        y = oy + (slot >> 8),
+        z = oz + ((slot >> 4) & 15);
+      if (x >= w || y >= h || z >= d) continue;
+      const i = (y * d + z) * w + x,
+        v = readCell(voxels, i);
+      if (v <= 0 || grid.customTags.has(i)) continue;
+      const shape = grid.states[v]!.descriptor.shape;
+      if (shape === 'door' || shape === 'trapdoor') continue;
+      if (cells[slot]) throw new Error(grid.id + ' occupied structure cell at ' + [x, y, z]);
+      cells[slot] = cell(v, x, y, z);
+    }
     if (cells.length) yield { at: [ox >> 4, oy >> 4, oz >> 4], cells };
   }
 }
@@ -228,9 +271,10 @@ export function voxelStructure(
   id: string,
   model: StructureArchetype,
   layers: readonly number[],
-  order: readonly number[],
   section: ReturnType<typeof voxelSection>,
+  definitions: ReadonlyMap<string, { id: string; state: number }>,
 ) {
+  const entries = installedCells(model, definitions);
   const { grid } = model;
   const { size, originY = 0 } = grid;
   const [w, h, d] = size;
@@ -248,8 +292,8 @@ export function voxelStructure(
     {
       size,
       originY,
-      anchors: anchorsOf(model, order),
+      blocks: entries.blocks.length ? entries.blocks : undefined,
     },
-    () => structurePages(grid, cell),
+    () => structurePages(grid, cell, entries),
   );
 }

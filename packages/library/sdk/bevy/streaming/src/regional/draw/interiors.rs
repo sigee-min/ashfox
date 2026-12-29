@@ -1,41 +1,31 @@
 //! Interior props follow room admission. Shell fragments share the placement cover.
-use super::models::{Dress, Scenes};
-use super::spawn::{anchor_of, quarter};
+use super::clusters::{CellBatches, ClusterAssets, Submission, TileRows};
+use super::models::Scenes;
+use super::spawn::quarter;
 use crate::regional::plugin::{AshfoxRegionalState, AshfoxTileFailed};
 use crate::regional::spatial::Cells;
 use crate::regional::stream::RegionalStream;
+use crate::regional::voxels::{Cover, core::Cell};
 use crate::regional::world::OpenWorld;
-use ashfox_bevy_foundation::regional::spatial::SpatialVoxels;
+use ashfox_bevy_foundation::assets::game::PackBlock;
 use ashfox_bevy_foundation::regional::{
     REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
-    RegionalHeader, RegionalPlacement, RegionalProp, TileKey,
+    RegionalHeader, RegionalLight, RegionalLightWhen, RegionalPlacement, TileKey,
 };
 use ashfox_bevy_look::interiors::{RoomLighting, WindowOpacity};
+use bevy::prelude::Transform;
 
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
-use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::system::{Commands, ResMut};
-use bevy::math::{DVec3, Quat, Vec3};
-use bevy::prelude::DetectChangesMut;
-use bevy::transform::components::Transform;
-use bevy::world_serialization::WorldAssetRoot;
+use bevy::math::DVec3;
 use std::collections::{HashMap, HashSet};
 
 /// One furnished placement.
 struct Room {
-    archetype: usize,
-    /// A room carried by the exterior needs no additional entities.
-    entities: Vec<(Entity, Option<String>)>,
+    key: TileKey,
     progress: Option<f64>,
     backing: Option<(Entity, Option<Entity>)>,
-}
-
-fn enable_room_light(commands: &mut Commands, building: Entity) {
-    commands
-        .entity(building)
-        .entry::<RoomLighting>()
-        .and_modify(|mut light| light.furnished = true);
 }
 
 impl Room {
@@ -45,7 +35,6 @@ impl Room {
         building: Entity,
         pane: Option<Entity>,
         metres: f64,
-        cells: Option<&Cells>,
     ) {
         // The outer hysteresis band holds files only. Inside the admission radius
         // use the same smooth curve in both directions, before pane transmission.
@@ -77,28 +66,9 @@ impl Room {
                 commands.entity(backing).insert(visibility(t == 1.));
             }
         }
-        if (previous == 0.) != (t == 0.) {
-            for (entity, id) in &self.entities {
-                let detached = cells
-                    .zip(id.as_deref())
-                    .is_some_and(|(c, id)| !c.attached(id));
-                commands
-                    .entity(*entity)
-                    .insert(visibility(t == 0. || detached));
-            }
-        }
     }
 }
 
-fn parts(header: &RegionalHeader, at: usize) -> impl Iterator<Item = usize> {
-    header.archetypes[at]
-        .interior
-        .as_ref()
-        .unwrap()
-        .props
-        .iter()
-        .map(|p| p.archetype)
-}
 fn weight(header: &RegionalHeader, at: usize) -> u64 {
     let design = &header.archetypes[at];
     let glb: u64 = design.fragments.as_ref().map_or_else(
@@ -121,10 +91,40 @@ fn weight(header: &RegionalHeader, at: usize) -> u64 {
         .sum::<u64>()
 }
 
+pub(super) type Motions = HashMap<[i32; 3], Motion>;
+pub(super) struct Motion {
+    block: PackBlock,
+    start: Vec<f64>,
+    end: Vec<f64>,
+    shown: Vec<f64>,
+    elapsed: f64,
+    duration: f64,
+    pub(super) parts: Vec<Transform>,
+}
+impl Motion {
+    pub(super) fn finished(&self) -> bool {
+        self.elapsed >= self.duration
+    }
+    fn step(&mut self, dt: f64) {
+        self.elapsed = (self.elapsed + dt).min(self.duration);
+        let t = self.elapsed / self.duration;
+        for (i, value) in self.shown.iter_mut().enumerate() {
+            *value = self.start[i] * (1. - t) + self.end[i] * t;
+        }
+        self.parts = super::cluster_shape::held_parts(&self.block, &self.shown);
+    }
+}
 /// Those of one open world, by placement id.
 #[derive(Default)]
 pub(crate) struct Interiors {
     rooms: HashMap<(Entity, String), Room>,
+    motions: Motions,
+    cover: Option<Cover>,
+    revision: Option<u64>,
+    batches: HashMap<(TileKey, String), CellBatches>,
+    bounds: HashMap<String, Vec<[f64; 6]>>,
+    lamps: HashMap<String, CellBatches>,
+    rows: HashMap<(Entity, String), TileRows>,
     /// Bytes held for what the rooms need.
     held: HashMap<usize, u64>,
     /// Placements that were told to have no room in the budget.
@@ -135,26 +135,39 @@ pub(crate) struct Interiors {
 }
 
 impl Interiors {
-    pub(crate) fn sync_anchors(&self, ecs: &mut bevy::prelude::World, cells: &Cells) {
-        for room in self
-            .rooms
-            .values()
-            .filter(|r| r.progress.is_some_and(|t| t > 0.))
-        {
-            for (entity, id) in &room.entities {
-                if let Some(id) = id
-                    && let Some(mut visible) = ecs.get_mut::<Visibility>(*entity)
-                {
-                    visible.set_if_neq(if cells.attached(id) {
-                        Visibility::Inherited
-                    } else {
-                        Visibility::Hidden
-                    });
-                }
-            }
-        }
+    pub(crate) fn restore_poses(&mut self) {
+        self.motions.clear();
     }
-
+    pub(crate) fn transition(&mut self, cell: [i32; 3], edge: Option<(PackBlock, u8, u8, f64)>) {
+        let previous = self.motions.remove(&cell);
+        let Some((block, from, to, duration)) = edge else {
+            return;
+        };
+        let states = block.states.as_ref().unwrap();
+        let pose = |code| {
+            states
+                .poses
+                .iter()
+                .find(|p| p.code == code)
+                .unwrap()
+                .values
+                .clone()
+        };
+        let start = previous.map_or_else(|| pose(from), |m| m.shown);
+        let end = pose(to);
+        self.motions.insert(
+            cell,
+            Motion {
+                block,
+                start: start.clone(),
+                end,
+                shown: start,
+                elapsed: 0.,
+                duration,
+                parts: Vec::new(),
+            },
+        );
+    }
     pub(super) fn uses(&self, at: usize) -> bool {
         self.held.contains_key(&at)
     }
@@ -176,15 +189,16 @@ impl Interiors {
                 commands.entity(backing).try_insert(Visibility::Inherited);
             }
         }
-        for (entity, _) in room.entities {
-            commands.entity(entity).try_despawn();
-        }
     }
 
     /// Gives back what no room needs any more.
-    fn release(&mut self, header: &RegionalHeader, stream: &mut RegionalStream) {
-        let rooms = self.rooms.values();
-        let used: HashSet<usize> = rooms.flat_map(|r| parts(header, r.archetype)).collect();
+    fn release(&mut self, stream: &mut RegionalStream) {
+        let used: HashSet<usize> = self
+            .rooms
+            .iter()
+            .filter_map(|((_, name), room)| self.batches.get(&(room.key, name.clone())))
+            .flat_map(|batch| batch.keys().copied())
+            .collect();
         self.held.retain(|&part, &mut bytes| {
             let stays = used.contains(&part);
             if !stays {
@@ -204,14 +218,162 @@ fn away(archetype: &RegionalArchetype, p: &RegionalPlacement, eye: DVec3) -> f64
     eye.distance(eye.clamp(anchor + a.min(b), anchor + a.max(b)))
 }
 
-/// The place of a prop from the origin of the tile: its pivot lands on its spot in the building.
-fn spot(header: &RegionalHeader, prop: &RegionalProp, anchor: Vec3, turn: u8) -> Transform {
-    let building = quarter(turn);
-    let yaw = building * Quat::from_rotation_y(prop.rotation.to_radians() as f32);
-    let metres = |v: [f64; 3]| (DVec3::from(v) * header.block_meters).as_vec3();
-    let [x, z] = header.archetypes[prop.archetype].pivot;
-    let at = anchor + building * metres(prop.position) - yaw * metres([x, 0.0, z]);
-    Transform::from_translation(at).with_rotation(yaw)
+fn room_at(
+    interior: &ashfox_bevy_foundation::regional::RegionalInterior,
+    cell: [i32; 3],
+) -> Option<&ashfox_bevy_foundation::regional::StructureRoomRecord> {
+    interior.rooms.iter().find(|r| {
+        cell.into_iter()
+            .enumerate()
+            .all(|(i, n)| n * 16 >= r.clear[i] && n * 16 < r.clear[i + 3])
+    })
+}
+
+fn committed_batches(
+    cells: &Cells,
+    tiles: &HashMap<TileKey, crate::regional::tile::RegionalTile>,
+    header: &RegionalHeader,
+    bounds: &mut HashMap<String, Vec<[f64; 6]>>,
+    lamps: &mut HashMap<String, CellBatches>,
+) -> HashMap<(TileKey, String), CellBatches> {
+    let live = cells.live.read().unwrap();
+    let world = live.borrow_world();
+    let linked = live.borrow_linked();
+    let mut out = HashMap::new();
+    let mut keys = HashMap::new();
+    for block in linked.data.blocks {
+        if let Some(id) = world.block_id(&block.name)
+            && let Some(at) = header.archetypes.iter().position(|a| a.id == block.name)
+        {
+            keys.insert(
+                id,
+                (
+                    at,
+                    block.states.as_ref().is_some_and(|s| s.parts.is_empty()),
+                ),
+            );
+        }
+    }
+    for n in 0..world.tile_count() {
+        let Some(page) = world.model_page(n) else {
+            continue;
+        };
+        let tile = world.tile(n).unwrap();
+        let frame = tile.placement;
+        let key = if let Some((key, name, _)) = linked.owners.get(&frame.id) {
+            (*key, name.clone())
+        } else {
+            (
+                super::voxel::terrain_owner(tile, header.tile_blocks as i32 / 16),
+                String::new(),
+            )
+        };
+        let interior = if frame.id == 0 {
+            None
+        } else {
+            tiles
+                .get(&key.0)
+                .and_then(|t| t.ground.placements.iter().find(|p| p.id == key.1))
+                .and_then(|p| header.archetypes[p.archetype].interior.as_ref())
+        };
+        let boxes = bounds.entry(key.1.clone()).or_default();
+        let lights = lamps.entry(key.1.clone()).or_default();
+        let batch = out.entry(key).or_insert_with(CellBatches::new);
+        let [a, b, c] = tile.key.map(|v| 16 * v);
+        for (i, &raw) in page.iter().enumerate() {
+            if raw == 0 {
+                continue;
+            }
+            let v = world.value(raw).unwrap();
+            let Some(&(at, switch)) = keys.get(&v.block_id) else {
+                continue;
+            };
+            let i = i as i32;
+            let local = [a + (i & 15), b + (i >> 8), c + ((i >> 4) & 15)];
+            if frame.id != 0 {
+                for part in 0..2 {
+                    let Some(shape) = world.cell_box(Cell(frame.id, local), part).unwrap() else {
+                        break;
+                    };
+                    boxes.push(std::array::from_fn(|n| {
+                        let j = n % 3;
+                        (f64::from(local[j]) + if n < 3 { shape.min[j] } else { shape.max[j] })
+                            * 16.
+                    }));
+                }
+            }
+            let emits = !header.archetypes[at].lights.is_empty();
+            let enclosed = emits && interior.and_then(|r| room_at(r, local)).is_some();
+            if enclosed {
+                let [x, y, z] = local;
+                lights.entry(at).or_default().push([
+                    x,
+                    y,
+                    z,
+                    i32::from(v.facing) | if switch && v.state == 0 { 64 } else { 0 },
+                ]);
+            }
+            let [x, y, z] = frame.world_cell(local).unwrap();
+            let bits = (v.facing + frame.yaw()) & 3 | (v.state << 2) | (u8::from(switch) << 6);
+            let outdoor = emits && !enclosed && (!switch || v.state != 0);
+            batch.entry(at).or_default().push([
+                x,
+                y,
+                z,
+                i32::from(bits) | (i32::from(outdoor) << 7),
+            ]);
+        }
+    }
+    out
+}
+
+fn room_lights(
+    header: &RegionalHeader,
+    at: usize,
+    cells: Option<&CellBatches>,
+) -> (Vec<RegionalLight>, Vec<usize>) {
+    let base = &header.archetypes[at];
+    let mut lights: Vec<_> = base
+        .lights
+        .iter()
+        .filter(|l| l.room.is_some())
+        .cloned()
+        .collect();
+    let mut off = Vec::new();
+    let interior = base.interior.as_ref().unwrap();
+    for (&key, rows) in cells.into_iter().flatten() {
+        for &[x, y, z, bits] in rows {
+            let Some(room) = room_at(interior, [x, y, z]) else {
+                continue;
+            };
+            for lamp in &header.archetypes[key].lights {
+                let mut light = lamp.clone();
+                let [mut dx, dy, mut dz] = light.position;
+                for _ in 0..(bits & 3) {
+                    (dx, dz) = (-dz, dx);
+                }
+                let [ox, oy, oz] = interior.origin;
+                light.position = [
+                    ox + f64::from(x) + 0.5 + dx,
+                    oy + f64::from(y) + dy,
+                    oz + f64::from(z) + 0.5 + dz,
+                ];
+                light.id = format!("{x}/{y}/{z}/{}", lamp.id);
+                light.members.clear();
+                light.room = Some(room.id.clone());
+                light.when = if light.position[1] < 0. {
+                    RegionalLightWhen::Basement
+                } else {
+                    RegionalLightWhen::Interior
+                };
+                if bits & 64 != 0 {
+                    off.push(lights.len());
+                }
+                lights.push(light);
+            }
+        }
+    }
+    (lights, off)
 }
 
 /// Furnishes the buildings near the eye of each open world.
@@ -219,15 +381,22 @@ pub(crate) fn furnish(
     mut commands: Commands,
     scenes: Scenes,
     mut state: ResMut<AshfoxRegionalState>,
+    mut assets: ClusterAssets,
+    look: bevy::prelude::Res<super::look::AshfoxRegionalLook>,
+    origin: super::spawn::Origin,
 ) {
     let state = &mut *state;
     for (world, staged) in [(&mut state.open, false), (&mut state.next, true)] {
         let Some(open) = world else { continue };
-        let look = Dress {
-            key: scenes.look.key.clone(),
-            arrays: open.picture.arrays.clone(),
-        };
-        for (key, message) in furnish_world(open, staged, &mut commands, &scenes, &look) {
+        for (key, message) in furnish_world(
+            open,
+            staged,
+            &mut commands,
+            &scenes,
+            &mut assets,
+            &look.key,
+            &origin,
+        ) {
             if staged {
                 open.failure = Some(message.clone());
             }
@@ -241,12 +410,114 @@ fn furnish_world(
     staged: bool,
     commands: &mut Commands,
     scenes: &Scenes,
-    look: &Dress,
+    assets: &mut ClusterAssets,
+    look: &ashfox_bevy_foundation::AssetKey,
+    anchor: &super::spawn::Origin,
 ) -> Vec<(TileKey, String)> {
     let index = &open.index;
     let source = &open.source;
     let header = &index.header;
     let inside = &mut open.picture.interiors;
+    let clusters = &mut open.picture.clusters;
+    if let Some(cells) = open.voxels.as_deref()
+        && (inside.revision != Some(open.base.revision) || inside.cover != open.cover)
+    {
+        inside.revision = Some(open.base.revision);
+        inside.cover.clone_from(&open.cover);
+        inside.bounds.clear();
+        inside.lamps.clear();
+        let next = committed_batches(
+            cells,
+            &open.tiles,
+            header,
+            &mut inside.bounds,
+            &mut inside.lamps,
+        );
+        let mut changed = HashSet::new();
+        for (key, group) in inside.batches.iter().chain(next.iter()) {
+            if inside.batches.get(key) != Some(group) || next.get(key) != Some(group) {
+                changed.insert(key);
+                open.picture.lamp_updates.insert(key.0);
+            }
+        }
+        for ((_, name), room) in &mut inside.rooms {
+            if changed.contains(&(room.key, name.clone())) {
+                room.backing = None;
+            }
+        }
+        for id in inside
+            .rows
+            .iter()
+            .filter(|(id, rows)| {
+                rows.animated
+                    .iter()
+                    .any(|row| !inside.motions.contains_key(&row.0))
+                    || inside
+                        .rooms
+                        .get(*id)
+                        .is_some_and(|r| changed.contains(&(r.key, id.1.clone())))
+            })
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>()
+        {
+            clusters.release(inside.rows.remove(&id), &assets.changes, commands);
+        }
+        inside.batches = next;
+    }
+    for key in open.picture.lamp_updates.drain() {
+        let Some((tile, resident)) = open
+            .tiles
+            .get(&key)
+            .zip(open.picture.resident.get_mut(&key))
+        else {
+            continue;
+        };
+        let terrain = inside.batches.get(&(key, String::new()));
+        if resident.root.is_none() && terrain.is_some() {
+            let Some(placed) =
+                super::spawn::place(resident.origin, anchor.config(), anchor.anchor_cell())
+            else {
+                return vec![(key, "tile outside the floating origin grid".into())];
+            };
+            let visible = if open.picture.visible.contains(&key) {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            resident.root = Some(
+                commands
+                    .spawn((placed, visible, ashfox_bevy_foundation::FloatingOriginRoot))
+                    .id(),
+            );
+        }
+        let Some(root) = resident.root else { continue };
+        let mut sources = super::lamps::Sources {
+            header,
+            catalog: &mut open.picture.lamps,
+            origin: resident.origin,
+            root,
+            tile: ashfox_bevy_look::impact_lights::RegionalLamps {
+                key: look.clone(),
+                heads: Vec::new(),
+            },
+        };
+        sources.placements(&tile.ground.placements);
+        if let Some(batch) = terrain {
+            sources.cells(batch);
+        }
+        for p in &tile.ground.placements {
+            if let Some(batch) = inside.batches.get(&(key, p.id.clone())) {
+                sources.cells(batch);
+            }
+        }
+        if sources.tile.heads.is_empty() {
+            commands
+                .entity(root)
+                .remove::<ashfox_bevy_look::impact_lights::RegionalLamps>();
+        } else {
+            commands.entity(root).insert(sources.tile);
+        }
+    }
     let mut near = Vec::new();
     inside.pending = false;
     inside.inside_pending = false;
@@ -264,13 +535,18 @@ fn furnish_world(
             let Some(root) = resident.root else {
                 continue;
             };
+            if inside.batches.contains_key(&(key, String::new())) {
+                let id = (root, String::new());
+                inside.pending |= !inside.rows.contains_key(&id);
+                near.push((0., key, root, origin, None, id));
+            }
             for p in &tile.ground.placements {
                 let archetype = &header.archetypes[p.archetype];
-                if archetype
-                    .interior
-                    .as_ref()
-                    .is_none_or(|i| i.rooms.is_empty() && !i.shell && i.props.is_empty())
-                {
+                if archetype.interior.as_ref().is_none_or(|i| {
+                    i.rooms.is_empty()
+                        && !i.shell
+                        && !inside.batches.contains_key(&(key, p.id.clone()))
+                }) {
                     continue;
                 }
                 // No exterior entity will ever arrive. Excluding this placement before
@@ -299,115 +575,122 @@ fn furnish_world(
                                 Some(format!("required interior {} unavailable in {key:?}", p.id));
                         }
                     }
-                    near.push((metres, key, root, origin, p, id));
+                    near.push((metres, key, root, origin, Some(p), id));
                 }
             }
         }
     }
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let ids: HashSet<&str> = near.iter().map(|n| n.4.id.as_str()).collect();
+    let ids: HashSet<&str> = near.iter().map(|n| n.5.1.as_str()).collect();
     let live: HashSet<_> = near.iter().map(|n| &n.5).collect();
     let gone = inside.rooms.keys().filter(|id| !live.contains(*id));
     for id in gone.cloned().collect::<Vec<_>>() {
+        clusters.release(inside.rows.remove(&id), &assets.changes, commands);
         inside.empty(&id, commands);
     }
     inside.failed.retain(|id, _| ids.contains(id.as_str()));
     inside.crowded.retain(|id| ids.contains(id.as_str()));
     let (stream, models) = (&mut open.stream, &mut open.picture.models);
-    inside.release(header, stream);
+    inside.release(stream);
     let mut failed = Vec::new();
     for (metres, key, root, origin, p, id) in near {
-        let at = p.archetype;
-        let Some(interior) = &header.archetypes[at].interior else {
-            continue;
-        };
-        if inside.failed.contains_key(&p.id) {
+        let name = &id.1;
+        if inside.failed.contains_key(name) {
             continue;
         }
-        if !inside.rooms.contains_key(&id) {
-            let need = parts(header, at).filter(|part| !inside.held.contains_key(part));
+        if let Some(batch) = inside.batches.get(&(key, name.clone())) {
+            let need = batch
+                .keys()
+                .copied()
+                .filter(|part| !inside.held.contains_key(part));
             let need: HashSet<usize> = need.collect();
             let bytes = need.iter().map(|&part| weight(header, part)).sum();
             if bytes > 0 && !stream.hold(bytes) {
-                if inside.crowded.insert(p.id.clone()) {
+                if inside.crowded.insert(name.clone()) {
                     let why = "the memory budget has no room for it";
-                    failed.push((key, format!("interior of {}: {why}", p.id)));
+                    failed.push((key, format!("interior of {}: {why}", name)));
                 }
                 continue;
             }
             let need = need.into_iter().map(|part| (part, weight(header, part)));
             inside.held.extend(need);
         }
-        inside.crowded.remove(&p.id);
+        inside.crowded.remove(name);
         let room = inside.rooms.entry(id.clone()).or_insert(Room {
-            archetype: at,
-            entities: Vec::new(),
+            key,
             progress: None,
             backing: None,
         });
-        // Until every scene is ready the backing alone covers the opening.
-        if let Some((building, pane)) = room.backing {
-            if room.progress.is_some() || room.entities.iter().all(|&(e, _)| scenes.stands(e)) {
-                room.reveal(commands, building, pane, metres, open.voxels.as_deref());
+        if let Some(batch) = inside.batches.get(&(key, name.clone())) {
+            if !inside.rows.contains_key(&id) {
+                let mut ready = true;
+                for &part in batch.keys() {
+                    models.request(source, &header.archetypes, part);
+                    ready &= clusters.contains(part) && models.dressed.contains(&part);
+                    if let Some(Err(why)) = models.settled(part) {
+                        let message = format!("interior of {}: {why}", name);
+                        inside.failed.insert(name.clone(), message.clone());
+                        failed.push((key, message));
+                        break;
+                    }
+                }
+                if !ready {
+                    continue;
+                }
+                let Some(rows) = clusters.prepare(
+                    Submission::Cells(root, batch, header.block_meters, &inside.motions),
+                    commands,
+                    origin,
+                    assets,
+                    None,
+                    false,
+                ) else {
+                    continue;
+                };
+                inside.rows.insert(id.clone(), rows);
             }
-            continue;
         }
-
-        for prop in &interior.props {
-            models.request(source, &header.archetypes, prop.archetype);
-        }
-        let anchor = anchor_of(header, p, origin);
-        let props = interior.props.iter().map(|prop| {
-            let model = models.settled(prop.archetype);
-            model.map(|model| (model, spot(header, prop, anchor, p.turn)))
-        });
-        let parts = props.collect::<Vec<_>>();
-        if let Some(message) = parts.iter().flatten().find_map(|(m, _)| m.err()) {
-            let message = format!("interior of {}: {message}", p.id);
-            inside.failed.insert(p.id.clone(), message.clone());
-            failed.push((key, message));
-            inside.empty(&id, commands);
-            continue;
-        }
-        if parts.iter().any(Option::is_none) {
-            continue;
-        }
-        // Prepare receiver data while the hidden shell and props spawn. The backing stays
-        // visible until their first lit frame.
-        let Some((building, pane)) = scenes.backing(root, &p.id) else {
-            continue;
-        };
-        room.backing = Some((building, pane));
-        enable_room_light(commands, building);
-        for (slot, (model, place)) in parts.into_iter().flatten().enumerate() {
-            let held = WorldAssetRoot(model.unwrap().clone());
-            let mut entity = commands.spawn((held, place, ChildOf(root), Visibility::Hidden));
-            look.apply(&mut entity);
-            let prop = &interior.props[slot];
-            let index = slot;
-            let id = serde_json::json!([p.id, index]).to_string();
-            if !header.archetypes[prop.archetype].leaves.is_empty() {
-                entity.insert(super::models::LeafRig::new(
-                    &id,
-                    prop.archetype,
-                    open.base.generation,
-                ));
+        if let Some(p) = p {
+            let Some((building, pane)) = room.backing.or_else(|| scenes.backing(root, &p.id))
+            else {
+                continue;
+            };
+            if room.backing.is_none() {
+                room.backing = Some((building, pane));
+                let boxes = inside.bounds.get(name).cloned().unwrap_or_default();
+                let (lamps, off) = room_lights(header, p.archetype, inside.lamps.get(name));
+                commands
+                    .entity(building)
+                    .entry::<RoomLighting>()
+                    .and_modify(move |mut light| {
+                        light.furnished = true;
+                        light.install_lights(lamps, &off);
+                        light.update_openings(&boxes);
+                    });
             }
-            let anchor = Some(id);
-            models.play(prop.archetype, &mut entity, &p.id, slot);
-            models.fixtures(
-                &mut entity,
-                &header.archetypes[prop.archetype],
-                prop.archetype,
-                building,
-                Some(index),
-                None,
-            );
-            room.entities.push((entity.id(), anchor));
+            room.reveal(commands, building, pane, metres);
+        } else {
+            room.progress = Some(1.);
         }
+        clusters.visibility(
+            inside.rows.get_mut(&id),
+            room.progress.is_some_and(|t| t > 0.),
+            commands,
+            models,
+            &assets.changes,
+        );
+    }
+    if !inside.motions.is_empty() {
+        for m in inside.motions.values_mut() {
+            m.step(assets.time.delta_secs_f64());
+        }
+        for tile in inside.rows.values_mut() {
+            clusters.animate(tile, &inside.motions, &assets.changes);
+        }
+        inside.motions.retain(|_, m| !m.finished());
     }
     if !failed.is_empty() {
-        inside.release(header, stream);
+        inside.release(stream);
     }
     failed
 }

@@ -297,7 +297,7 @@ const modelPrimitives = (
       allPrimitives.push(primitive);
     }
   }
-  if (!opts.leaves && opts.owners?.size && animated.size)
+  if (!doc.states && opts.owners?.size && animated.size)
     assignDrivers(doc, allPrimitives, animated, nodeIdx);
   return { allPrimitives, volumes };
 };

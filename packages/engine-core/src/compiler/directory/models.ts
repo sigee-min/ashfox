@@ -1,3 +1,4 @@
+import { validSwitchBinding, validModelStates } from '../../../../library/sdk/spec/gameManifest';
 import { isArmorPieceMetaSchema } from '../../hooks/armor/contract';
 import type { CompiledAnchor, HooksDocument } from '../../hooks/contract';
 import { buildHooksBoneContext, emptyHooksDocument } from '../../hooks/resolve';
@@ -143,6 +144,23 @@ const resolvePlacement = (
     colliders,
     ...(model.damageState ? { damageState: model.damageState } : {}),
   };
+  if (
+    model.states &&
+    (!validModelStates(model.states) || !validSwitchBinding(model.states, hooks.anchors))
+  )
+    return {
+      failure: {
+        ok: false as const,
+        diagnostics: [
+          {
+            code: 'model.invalid-states',
+            file: sourcePath,
+            message:
+              'A stationary switch requires off = 0 and on = 1 with one light matching its initial state.',
+          },
+        ],
+      },
+    };
   const grip = hooks.anchors.find((a) => a.props.hand === 'main');
   return {
     parts,

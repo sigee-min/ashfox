@@ -1,5 +1,7 @@
 ashfox 1
 module harbor {
+  import "std/asset/furniture/hinge_creak" as hinge_creak;
+  import "std/asset/furniture/latch_clack" as latch_clack;
   import "../../models/harbor/port_sailor.ashfox" as port_sailor;
   import "../../models/harbor/harbor_gull.ashfox" as harbor_gull;
 

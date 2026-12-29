@@ -75,6 +75,7 @@ interface VoxelAbi extends VoxelRecordAbi {
   support(tile: number, x: number, y: number, z: number): number;
   begin(): void;
   occupant(x: number, y: number, z: number, a: number, b: number, c: number): void;
+  resolve(blockId: number, facing: number, state: number): number;
   change(
     tile: number,
     x: number,
@@ -126,6 +127,7 @@ interface VoxelAbi extends VoxelRecordAbi {
   ): number;
   visit(index: number): number;
   save(index: number): number;
+  model_page(tile: number): number;
 }
 
 interface VoxelCell {
@@ -140,6 +142,8 @@ interface VoxelChange extends VoxelCell {
 }
 interface VoxelDeltaCell extends DeltaCell {
   placement: bigint;
+  before: number;
+  after: number;
 }
 interface VoxelCut {
   world: string;
@@ -190,23 +194,13 @@ class VoxelRuntime {
   private busy = false;
   private lifetime?: AbortSignal;
   private readonly release = () => this.dispose();
-  private bakedPages = 0;
-  private readonly inserted = new Set<number>();
-  private readonly stagedPages = new Map<number, boolean>();
   get resident() {
-    return this.bakedPages + this.inserted.size;
-  }
-  private commitPages() {
-    for (const [tile, live] of this.stagedPages) {
-      if (live) this.inserted.add(tile);
-      else this.inserted.delete(tile);
-    }
-    this.stagedPages.clear();
+    this.refresh();
+    return this.results[15]!;
   }
   failure = 0;
   private revisionValue = 0;
-  private readonly names: string[] = [];
-  readonly ids = new Map<string, number>();
+  readonly definitions = new Map<string, number>();
   private readonly placements: bigint[] = [];
   private readonly origins = new Map<bigint, number>();
   private readonly encoder = new TextEncoder();
@@ -275,7 +269,6 @@ class VoxelRuntime {
       !voxelRange(n, shade, bytes, 1)
     )
       return false;
-    if (tile >= this.placements.length) this.stagedPages.set(tile, !empty);
     try {
       return this.sink.page(
         tile,
@@ -336,8 +329,7 @@ class VoxelRuntime {
         text.length,
       ),
     );
-    this.names[id] = name;
-    if (state && !this.ids.has(name)) this.ids.set(name, id);
+    if (!this.definitions.has(name)) this.definitions.set(name, this.definitions.size + 1);
     return id;
   }
   tile(
@@ -362,7 +354,6 @@ class VoxelRuntime {
         size?.[2] ?? 0,
       ),
     );
-    if (demand) this.bakedPages++;
     this.placements[tile] = placement;
     if (!this.origins.has(placement)) this.origins.set(placement, tile);
     return tile;
@@ -408,7 +399,6 @@ class VoxelRuntime {
     this.offset = voxelResult(offset);
     if (!voxelRange(abi.memory.buffer.byteLength, this.offset, 128, 8) || !this.sink.ready())
       throw new Error('Voxel generation refused');
-    this.commitPages();
     this.words = new Uint32Array(abi.memory.buffer);
     this.results = new Float64Array(abi.memory.buffer, this.offset, 16);
   }
@@ -474,8 +464,11 @@ class VoxelRuntime {
       cells.push({
         placement: this.placements[v[0]!]!,
         cell: [v[1]!, v[2]!, v[3]!],
-        before: this.names[v[4]!],
-        after: this.names[v[5]!],
+        before: v[4]!,
+        after: v[5]!,
+        blockId: v[7]!,
+        facing: v[8]! & 3,
+        state: v[8]! >> 2,
       });
     }
     return { world, digest, revision: v[6]!, cells };
@@ -483,20 +476,26 @@ class VoxelRuntime {
   edit(expected: number, changes: readonly VoxelChange[], occupants: readonly VoxelBounds[]) {
     return this.submit(expected, changes, occupants, -1);
   }
-  restore(expected: number, cut: VoxelCut, occupants: readonly VoxelBounds[]) {
+  restore(
+    expected: number,
+    cut: Omit<VoxelCut, 'cells'> & {
+      cells: readonly (DeltaCell & { placement: bigint })[];
+    },
+    occupants: readonly VoxelBounds[],
+  ) {
     if (cut.world !== this.generation.world || cut.digest !== this.generation.digest)
       throw new Error('Wrong voxel product');
     if (cut.cells.length > this.generation.edits) {
       this.failure = -5;
       return false;
     }
-    const changes = cut.cells.map(({ placement, cell, before, after }) => ({
+    const changes = cut.cells.map(({ placement, cell, blockId, facing, state }) => ({
       tile: this.origins.get(placement) ?? -1,
       x: cell[0],
       y: cell[1],
       z: cell[2],
-      before: before === undefined ? 0 : (this.ids.get(before) ?? -1),
-      after: after === undefined ? 0 : (this.ids.get(after) ?? -1),
+      before: blockId,
+      after: state * 4 + facing,
     }));
     return this.submit(expected, changes, occupants, voxelInteger(cut.revision));
   }
@@ -540,7 +539,6 @@ class VoxelRuntime {
       this.failure = api.apply(voxelInteger(expected), cut);
       accepted = this.failure >= 0;
       if (accepted) {
-        this.commitPages();
         this.sink.publish();
         this.revisionValue++;
       }
@@ -549,7 +547,6 @@ class VoxelRuntime {
       this.busy = false;
       if (this.instance) this.refresh();
       if (!accepted) {
-        this.stagedPages.clear();
         this.sink.cancel();
       }
     }

@@ -18,19 +18,18 @@ module containers {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube foot { at = (-6u, 0u, -6u); size = (12u, 2u, 12u); surface = skin.foot; }
-        cube stave { at = (-6u, 2u, -6u); size = (12u, 10u, 1u); surface = skin.stave; }
-        cube back { at = (-6u, 2u, 5u); size = (12u, 10u, 1u); surface = skin.stave; }
-        cube side { at = (-6u, 2u, -5u); size = (1u, 10u, 10u); mirror_x = east; surface = skin.side; }
-        cube lower { at = (-6u, 1u, -7u); size = (12u, 1u, 1u); surface = skin.lower; }
-        cube lowerBack { at = (-6u, 1u, 6u); size = (12u, 1u, 1u); surface = skin.lower; }
-        cube lowerEnd { at = (-7u, 1u, -6u); size = (1u, 1u, 12u); mirror_x = eastLower; surface = skin.lowerEnd; }
-        cube hoop { at = (-6u, 9u, -7u); size = (12u, 1u, 1u); surface = skin.lower; }
-        cube hoopBack { at = (-6u, 9u, 6u); size = (12u, 1u, 1u); surface = skin.lower; }
-        cube hoopEnd { at = (-7u, 9u, -6u); size = (1u, 1u, 12u); mirror_x = eastHoop; surface = skin.lowerEnd; }
-        cube lip { at = (-6u, 12u, -6u); size = (12u, 2u, 1u); surface = skin.lip; }
-        cube lipBack { at = (-6u, 12u, 5u); size = (12u, 2u, 1u); surface = skin.lip; }
-        cube lipEnd { at = (-6u, 12u, -5u); size = (1u, 2u, 10u); mirror_x = eastLip; surface = skin.lipEnd; }
+        cube stave { collision { mode = exclude; } at = (-6u, 2u, -6u); size = (12u, 10u, 1u); surface = skin.stave; }
+        cube back { collision { mode = exclude; } at = (-6u, 2u, 5u); size = (12u, 10u, 1u); surface = skin.stave; }
+        cube side { collision { mode = exclude; } at = (-6u, 2u, -5u); size = (1u, 10u, 10u); mirror_x = east; surface = skin.side; }
+        cube lower { collision { mode = exclude; } at = (-6u, 1u, -7u); size = (12u, 1u, 1u); surface = skin.lower; }
+        cube lowerBack { collision { mode = exclude; } at = (-6u, 1u, 6u); size = (12u, 1u, 1u); surface = skin.lower; }
+        cube lowerEnd { collision { mode = exclude; } at = (-7u, 1u, -6u); size = (1u, 1u, 12u); mirror_x = eastLower; surface = skin.lowerEnd; }
+        cube hoop { collision { mode = exclude; } at = (-6u, 9u, -7u); size = (12u, 1u, 1u); surface = skin.lower; }
+        cube hoopBack { collision { mode = exclude; } at = (-6u, 9u, 6u); size = (12u, 1u, 1u); surface = skin.lower; }
+        cube hoopEnd { collision { mode = exclude; } at = (-7u, 9u, -6u); size = (1u, 1u, 12u); mirror_x = eastHoop; surface = skin.lowerEnd; }
+        cube lip { collision { mode = exclude; } at = (-6u, 12u, -6u); size = (12u, 2u, 1u); surface = skin.lip; }
+        cube lipBack { collision { mode = exclude; } at = (-6u, 12u, 5u); size = (12u, 2u, 1u); surface = skin.lip; }
+        cube lipEnd { collision { mode = exclude; } at = (-6u, 12u, -5u); size = (1u, 2u, 10u); mirror_x = eastLip; surface = skin.lipEnd; }
       }
     }
   }
@@ -69,20 +68,19 @@ module containers {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube skid { at = (-8u, 0u, -7u); size = (2u, 1u, 14u); mirror_x = farSkid; surface = skin.skid; }
-        cube bottom { at = (-8u, 1u, -6u); size = (16u, 1u, 12u); surface = skin.bottom; }
-        cube post { at = (-8u, 2u, -7u); size = (2u, 10u, 2u); mirror_x = farPost; surface = skin.post; }
-        cube rear { at = (-8u, 2u, 5u); size = (2u, 10u, 2u); mirror_x = farRear; surface = skin.post; }
-        cube low { at = (-6u, 2u, -6u); size = (12u, 3u, 1u); surface = skin.low; }
-        cube lowBack { at = (-6u, 2u, 5u); size = (12u, 3u, 1u); surface = skin.low; }
-        cube mid { at = (-6u, 6u, -6u); size = (12u, 2u, 1u); surface = skin.mid; }
-        cube midBack { at = (-6u, 6u, 5u); size = (12u, 2u, 1u); surface = skin.mid; }
-        cube top { at = (-6u, 9u, -6u); size = (12u, 3u, 1u); surface = skin.low; }
-        cube topBack { at = (-6u, 9u, 5u); size = (12u, 3u, 1u); surface = skin.low; }
-        cube lowEnd { at = (-7u, 2u, -5u); size = (1u, 3u, 10u); mirror_x = lowEast; surface = skin.lowEnd; }
-        cube midEnd { at = (-7u, 6u, -5u); size = (1u, 2u, 10u); mirror_x = midEast; surface = skin.midEnd; }
-        cube topEnd { at = (-7u, 9u, -5u); size = (1u, 3u, 10u); mirror_x = topEast; surface = skin.lowEnd; }
-        cube strap { at = (-5u, 2u, -7u); size = (1u, 10u, 1u); mirror_x = farStrap; surface = skin.strap; }
+        cube bottom { collision { mode = exclude; } at = (-8u, 1u, -6u); size = (16u, 1u, 12u); surface = skin.bottom; }
+        cube post { collision { mode = exclude; } at = (-8u, 2u, -7u); size = (2u, 10u, 2u); mirror_x = farPost; surface = skin.post; }
+        cube rear { collision { mode = exclude; } at = (-8u, 2u, 5u); size = (2u, 10u, 2u); mirror_x = farRear; surface = skin.post; }
+        cube low { collision { mode = exclude; } at = (-6u, 2u, -6u); size = (12u, 3u, 1u); surface = skin.low; }
+        cube lowBack { collision { mode = exclude; } at = (-6u, 2u, 5u); size = (12u, 3u, 1u); surface = skin.low; }
+        cube mid { collision { mode = exclude; } at = (-6u, 6u, -6u); size = (12u, 2u, 1u); surface = skin.mid; }
+        cube midBack { collision { mode = exclude; } at = (-6u, 6u, 5u); size = (12u, 2u, 1u); surface = skin.mid; }
+        cube top { collision { mode = exclude; } at = (-6u, 9u, -6u); size = (12u, 3u, 1u); surface = skin.low; }
+        cube topBack { collision { mode = exclude; } at = (-6u, 9u, 5u); size = (12u, 3u, 1u); surface = skin.low; }
+        cube lowEnd { collision { mode = exclude; } at = (-7u, 2u, -5u); size = (1u, 3u, 10u); mirror_x = lowEast; surface = skin.lowEnd; }
+        cube midEnd { collision { mode = exclude; } at = (-7u, 6u, -5u); size = (1u, 2u, 10u); mirror_x = midEast; surface = skin.midEnd; }
+        cube topEnd { collision { mode = exclude; } at = (-7u, 9u, -5u); size = (1u, 3u, 10u); mirror_x = topEast; surface = skin.lowEnd; }
+        cube strap { collision { mode = exclude; } at = (-5u, 2u, -7u); size = (1u, 10u, 1u); mirror_x = farStrap; surface = skin.strap; }
       }
     }
   }
@@ -103,20 +101,19 @@ module containers {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube bottom { at = (-6u, 0u, -5u); size = (12u, 1u, 10u); surface = skin.oak1; }
-        cube wickerFront { at = (-6u, 1u, -5u); size = (12u, 6u, 1u); surface = skin.wall; }
-        cube wickerBack { at = (-6u, 1u, 4u); size = (12u, 6u, 1u); surface = skin.wall; }
-        cube wickerLeft { at = (-6u, 1u, -4u); size = (1u, 6u, 8u); surface = skin.end; }
-        cube wickerRight { at = (5u, 1u, -4u); size = (1u, 6u, 8u); surface = skin.end; }
-        cube lipFront { at = (-7u, 7u, -6u); size = (14u, 2u, 2u); surface = skin.spruce1; }
-        cube lipBack { at = (-7u, 7u, 4u); size = (14u, 2u, 2u); surface = skin.spruce1; }
-        cube lipLeft { at = (-7u, 7u, -4u); size = (2u, 2u, 8u); surface = skin.rimEnd; }
-        cube lipRight { at = (5u, 7u, -4u); size = (2u, 2u, 8u); surface = skin.rimEnd; }
-        cube weaveLow { at = (-6u, 1u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
-        cube weaveMid { at = (-6u, 3u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
-        cube weaveHigh { at = (-6u, 5u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
-        cube earLeft { at = (-8u, 6u, -2u); size = (1u, 4u, 4u); surface = skin.hide1; }
-        cube earRight { at = (7u, 6u, -2u); size = (1u, 4u, 4u); surface = skin.hide1; }
+        cube wickerFront { collision { mode = exclude; } at = (-6u, 1u, -5u); size = (12u, 6u, 1u); surface = skin.wall; }
+        cube wickerBack { collision { mode = exclude; } at = (-6u, 1u, 4u); size = (12u, 6u, 1u); surface = skin.wall; }
+        cube wickerLeft { collision { mode = exclude; } at = (-6u, 1u, -4u); size = (1u, 6u, 8u); surface = skin.end; }
+        cube wickerRight { collision { mode = exclude; } at = (5u, 1u, -4u); size = (1u, 6u, 8u); surface = skin.end; }
+        cube lipFront { collision { mode = exclude; } at = (-7u, 7u, -6u); size = (14u, 2u, 2u); surface = skin.spruce1; }
+        cube lipBack { collision { mode = exclude; } at = (-7u, 7u, 4u); size = (14u, 2u, 2u); surface = skin.spruce1; }
+        cube lipLeft { collision { mode = exclude; } at = (-7u, 7u, -4u); size = (2u, 2u, 8u); surface = skin.rimEnd; }
+        cube lipRight { collision { mode = exclude; } at = (5u, 7u, -4u); size = (2u, 2u, 8u); surface = skin.rimEnd; }
+        cube weaveLow { collision { mode = exclude; } at = (-6u, 1u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
+        cube weaveMid { collision { mode = exclude; } at = (-6u, 3u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
+        cube weaveHigh { collision { mode = exclude; } at = (-6u, 5u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
+        cube earLeft { collision { mode = exclude; } at = (-8u, 6u, -2u); size = (1u, 4u, 4u); surface = skin.hide1; }
+        cube earRight { collision { mode = exclude; } at = (7u, 6u, -2u); size = (1u, 4u, 4u); surface = skin.hide1; }
       }
     }
   }
@@ -132,8 +129,7 @@ module containers {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube foot { at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1; }
-        cube bowl { at = (-2u, 1u, -2u); size = (4u, 1u, 4u); surface = skin.oak1; }
+        cube bowl { collision { mode = exclude; } at = (-2u, 1u, -2u); size = (4u, 1u, 4u); surface = skin.oak1; }
       }
     }
   }
@@ -163,8 +159,8 @@ module containers {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube apple { at = (-1.25u, 2u, -1u); size = (1u, 1u, 1u); surface = skin.fruit; }
-        cube pear { at = (0.25u, 2u, -1u); size = (1u, 1u, 1u); surface = skin.fruit; }
+        cube apple { collision { mode = exclude; } at = (-1.25u, 2u, -1u); size = (1u, 1u, 1u); surface = skin.fruit; }
+        cube pear { collision { mode = exclude; } at = (0.25u, 2u, -1u); size = (1u, 1u, 1u); surface = skin.fruit; }
       }
     }
   }
@@ -207,9 +203,60 @@ module containers {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube bottom { at = (-width / 2, level, -depth / 2); size = (width, height, depth); surface = skin.bottom; }
-        cube cloth { at = (-width / 2, level + height, -depth / 2); size = (width, 2u - inset, depth); surface = skin.cloth; }
-        cube top { at = (width / 2 - fold, level + height + 2u - inset, inset - depth / 2); size = (fold, 1u, depth - inset); surface = skin.top; }
+        cube bottom { collision { mode = exclude; } at = (-width / 2, level, -depth / 2); size = (width, height, depth); surface = skin.bottom; }
+        cube cloth { collision { mode = exclude; } at = (-width / 2, level + height, -depth / 2); size = (width, 2u - inset, depth); surface = skin.cloth; }
+        cube top { collision { mode = exclude; } at = (width / 2 - fold, level + height + 2u - inset, inset - depth / 2); size = (fold, 1u, depth - inset); surface = skin.top; }
+      }
+    }
+  }
+  export component EmptyFoot {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : FruitBowlSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (-1u, 1u, -1u); to = (3u, 2u, 3u); }
+            box { from = (0u, 0u, 0u); to = (2u, 1u, 2u); }
+          }
+          at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1;
+        }
+      }
+    }
+  }
+  export component FruitFoot {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : FruitBowlSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube foot {
+          collision {
+            mode = proxy;
+            box { from = (-1u, 1u, -1u); to = (3u, 2u, 3u); }
+            box { from = (0u, 0u, 0u); to = (2u, 1u, 2u); }
+            box { from = (-0.25u, 2u, 0u); to = (0.75u, 3u, 1u); }
+            box { from = (1.25u, 2u, 0u); to = (2.25u, 3u, 1u); }
+            box { from = (-0.75u, 2u, -0.75u); to = (2.75u, 2.5u, -0.25u); }
+            box { from = (-0.75u, 2u, 2.25u); to = (2.75u, 2.5u, 2.75u); }
+            box { from = (0.5u, 2u, 1.25u); to = (1.5u, 3u, 2.25u); }
+            box { from = (-0.75u, 2u, -0.25u); to = (-0.25u, 2.5u, 2.25u); }
+            box { from = (2.25u, 2u, -0.25u); to = (2.75u, 2.5u, 2.25u); }
+          }
+          at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1;
+        }
+      }
+    }
+  }
+  export component DisplayFoot {
+    requires rig rigging : rigid.RigidRig;
+    requires surface skin : FruitBowlSurface;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube foot { collision { mode = proxy; box { from = (-1u, 0u, -1u); to = (3u, 3u, 3u); } } at = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1; }
       }
     }
   }

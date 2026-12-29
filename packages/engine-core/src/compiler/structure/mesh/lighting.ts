@@ -741,7 +741,7 @@ const lightProfileAt = (
 export const cellLightId = (x: number, y: number, z: number) => `light_${x}_${y}_${z}`;
 
 /** Emits one runtime light descriptor per emissive block or prop; nothing is baked into COLOR_0. */
-const collectBlockLights = (
+export const collectBlockLights = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
   emissiveAliases: EmissiveAliases,
@@ -769,7 +769,7 @@ const collectBlockLights = (
   return lights;
 };
 
-export const collectStructureLights = (
+const collectStructureLights = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
   emissiveAliases: EmissiveAliases,

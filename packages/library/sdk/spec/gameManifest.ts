@@ -542,6 +542,13 @@ function validStateEdges(states: ModelStates, codes: Set<number>) {
   return true;
 }
 
+export function validSwitchBinding(states: ModelStates | undefined, anchors: unknown) {
+  if (!states || states.parts.length) return true;
+  if (!Array.isArray(anchors)) return false;
+  const lights = anchors.filter((a) => a?.schema === 'std.toggle_light');
+  return lights.length === 1 && lights[0]?.props?.default_on === (states.initial === 1);
+}
+
 export function validModelStates(value: unknown): value is ModelStates {
   const states = value as ModelStates;
   if (
@@ -559,8 +566,7 @@ export function validModelStates(value: unknown): value is ModelStates {
   )
     return false;
   const { parts, poses } = states;
-  if (!parts.length || parts.length > 16 || poses.length > 16 || states.transitions.length > 240)
-    return false;
+  if (parts.length > 16 || poses.length > 16 || states.transitions.length > 240) return false;
   const joints = new Set<string>();
   for (const part of parts) {
     if (
@@ -611,6 +617,11 @@ export function validModelStates(value: unknown): value is ModelStates {
     codes.add(pose.code);
     names.add(pose.name);
   }
+  if (
+    !parts.length &&
+    (poses.length !== 2 || poses.some(({ code, name }) => name !== ['off', 'on'][code]))
+  )
+    return false;
   return codes.has(states.initial) && validStateEdges(states, codes);
 }
 

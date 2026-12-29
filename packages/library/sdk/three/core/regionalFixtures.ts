@@ -45,6 +45,11 @@ const fixtureLights = (
       : [];
   });
 };
+const installedDesign = (
+  base: RegionalHeader['archetypes'][number],
+  id: string,
+  contacts?: VoxelContacts,
+) => contacts?.design(id, base) ?? base;
 export const regionalFixtures = (
   header: RegionalHeader,
   placements: readonly RegionalPlacement[],
@@ -63,7 +68,8 @@ export const regionalFixtures = (
   const moved = ([x, y, z]: RegionalLight['position']): [number, number, number] =>
     point.set(x, y, z).multiplyScalar(bm).applyMatrix4(matrix).toArray();
   for (const placement of placements) {
-    const design = header.archetypes[placement.archetype]!;
+    const base = header.archetypes[placement.archetype]!;
+    const design = installedDesign(base, placement.id, contacts);
     if (!design.lights && !design.emitters) continue;
     regionalPlacementMatrix(header, { pivot: [0, 0] }, placement, matrix);
     for (const { when, enclosure, position, ...light } of fixtureLights(
@@ -103,6 +109,15 @@ export const regionalFixtures = (
         stageMask: 15,
       });
     }
+  }
+  for (const { when, position, ...lamp } of contacts?.lights('') ?? []) {
+    lights[HELD[when]].push({
+      ...lamp,
+      position: point
+        .set(...position)
+        .multiplyScalar(bm)
+        .toArray(),
+    });
   }
   return { ...lights, emitters };
 };

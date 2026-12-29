@@ -56,6 +56,7 @@ model empty_bowl {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
+  use foot : containers.EmptyFoot { rigging = rigid.RigidRig; skin = Bowl; }
   use body : containers.FruitBowl { rigging = rigid.RigidRig; skin = Bowl; }
   use opening : Opening { rigging = rigid.RigidRig; skin = FruitBowlRim; }
 }

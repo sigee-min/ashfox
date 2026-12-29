@@ -797,7 +797,6 @@ structure jamb_cut {
       return parseGlb((await part.encode(layers, false)).bytes);
     };
     const near = await delivered(model, 'exterior');
-    const { doc: closed, bin: rigBin } = near;
     const coverage = ({ doc, bin }: typeof near) => {
       const area = new Map<number, number>();
       const frame = doc.nodes.find((n) => n.name === 'fixed' || n.mesh === 0)!;
@@ -816,22 +815,6 @@ structure jamb_cut {
       return area;
     };
     assert.deepEqual(coverage(await delivered(model, 'distant')), coverage(near));
-    const nodes = closed.nodes.filter((n) => n.extras?.ashfoxRole === 'structure_leaf');
-    assert.equal(nodes.length, 3);
-    assert.deepEqual(model.leaves?.find((l) => l.axis[0] === 1)?.pivot, [8, 1.5, 14.5]);
-    const slots = new Set<number>();
-    for (const { attributes } of closed.meshes.flatMap((m) => m.primitives))
-      for (const slot of readAccessor(closed, rigBin, attributes.JOINTS_0!)) slots.add(slot);
-    assert.deepEqual(slots, new Set([0, 1, 2, 3]));
-    assert.equal(pair.grid.roomRecords![0]!.openings[0]!.leafIds!.length, 2);
-    assert.throws(
-      () => jamb(jambSrc.replace(/oak_door\([^)]+\)/u, 'stone_bricks')),
-      (error: unknown) =>
-        error instanceof StructureInputError &&
-        error.detail.code === 'structure.leaf' &&
-        error.detail.file === 'jamb_cut.ashfox' &&
-        !!error.detail.span,
-    );
     const collectUpCaps = (mesh: StructureBakedMesh, targetY: number, wallZ: number) => {
       const caps: { x0: number; x1: number; z0: number; z1: number }[] = [];
       for (const b of mesh.batches) {

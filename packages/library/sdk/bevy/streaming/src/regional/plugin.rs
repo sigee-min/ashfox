@@ -266,6 +266,13 @@ impl AshfoxRegionalState {
         self.open.as_ref().map(|o| &o.index)
     }
 
+    /// Game assets bound by this generation, if it declares custom blocks.
+    pub fn block_pack(
+        &self,
+    ) -> Option<&bevy::asset::Handle<ashfox_bevy_foundation::AshfoxGameManifest>> {
+        self.open.as_ref()?.source.pack.as_ref()
+    }
+
     /// The scene file of the open world, which the look plans its stages from.
     pub fn scene(&self) -> Option<&[u8]> {
         self.open.as_ref().map(|o| &o.scene[..])
@@ -424,8 +431,8 @@ fn follow_request(
             let shown = state.open.as_ref();
             if shown.is_some_and(|o| {
                 o.source.is(current, &found.name)
-                    && (world.blocks.is_empty() && o.source.blocks.is_empty()
-                        || std::sync::Arc::ptr_eq(&world.blocks, &o.source.blocks))
+                    && (world.blocks.is_empty() && o.source.host.is_empty()
+                        || std::sync::Arc::ptr_eq(&world.blocks, &o.source.host))
             }) {
                 return;
             }
@@ -436,6 +443,7 @@ fn follow_request(
                 current.clone(),
                 found.name.clone(),
                 world.blocks.clone(),
+                found.pack.clone(),
             );
             #[cfg(feature = "render")]
             let look = match ashfox_bevy_look::LookManifestSection::from_regional_json(&found.scene)
@@ -449,7 +457,7 @@ fn follow_request(
             state.serial += 1;
             let new = OpenWorld::new(
                 state.serial,
-                world.key.as_str().to_owned(),
+                found.world.clone(),
                 source,
                 found,
                 #[cfg(feature = "render")]

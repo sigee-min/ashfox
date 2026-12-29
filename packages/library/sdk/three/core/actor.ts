@@ -796,7 +796,7 @@ export class AshfoxStateBinding {
     private readonly table: ModelStates,
     private readonly emit: (cue: StateCue) => void,
   ) {
-    if (!validModelStates(table)) throw new Error('Invalid model states');
+    if (!validModelStates(table) || !table.parts.length) throw new Error('Invalid model states');
     const joints = new Map<string, StateJoint | null>();
     root.traverse((node) => {
       const id = node.userData.ashfoxId;

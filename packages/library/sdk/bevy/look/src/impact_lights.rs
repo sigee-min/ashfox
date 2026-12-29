@@ -13,13 +13,26 @@ use bevy::prelude::*;
 
 const LIGHT_RANGE_M: f32 = 84.;
 
-/// Tile-owned source. Only the look scheduler owns native lights.
+/// One fitting in a resident tile, independent of the ordering of other cells.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Fitting {
+    /// Immutable placement ordinal within the root.
+    Placement(Entity, usize),
+    /// Absolute block coordinates within the root.
+    Cell(Entity, [i32; 3]),
+}
+
+/// Sources in tile space. Only roots with active lamps carry this component.
 #[derive(Component)]
-pub struct RegionalLamp {
-    /// Placement shared by all heads of this fitting.
-    pub fixture: Option<Entity>,
-    /// World owning this placement.
+pub struct RegionalLamps {
+    /// Owning look.
     pub key: AssetKey,
+    /// Local position, caster identity and shared photometry.
+    pub heads: Vec<(Vec3, Option<Fitting>, std::sync::Arc<RegionalLamp>)>,
+}
+
+/// Shared definition for one head.
+pub struct RegionalLamp {
     /// Linear colour and native cutoff, before applying the stage gain.
     pub point: PointLight,
     /// Relative selection priority in the native point pool.
@@ -32,7 +45,7 @@ pub struct RegionalLamp {
 
 impl RegionalLamp {
     /// Builds the tile-owned source for an outdoor placement.
-    pub fn outdoor(key: &AssetKey, light: &RegionalLight) -> Option<Self> {
+    pub fn outdoor(light: &RegionalLight) -> Option<Self> {
         let srgb = crate::parse_hex_srgb(&light.color, "light.color").ok()?;
         if light.room.is_some()
             || light.enclosure.is_some()
@@ -51,8 +64,6 @@ impl RegionalLamp {
             ..Default::default()
         };
         Some(Self {
-            fixture: None,
-            key: key.clone(),
             point,
             weight: light.appearance.weight,
             flicker: light.flicker,
@@ -226,10 +237,10 @@ fn select_pulse(slots: &mut [Option<Pulse>; 2], hit: Pulse) {
 
 /// Mesh range belonging to one emitting placement.
 #[derive(Component, Clone, Copy)]
-pub struct FixtureCaster(pub Entity);
+pub struct FixtureCaster(pub Fitting);
 
 struct Source {
-    fixture: Option<Entity>,
+    fixture: Option<Fitting>,
     at: Vec3,
     rank: f64,
     weight: f64,
@@ -276,7 +287,7 @@ impl Pool {
         plan: &crate::AshfoxLookPlan,
         seconds: f32,
         poses: &TransformHelper,
-        lamps: &Query<(&RegionalLamp, Entity, &InheritedVisibility)>,
+        lamps: &Query<(&RegionalLamps, Entity, &InheritedVisibility)>,
     ) {
         let lights = &mut self.lights;
         lights.clear();
@@ -337,26 +348,28 @@ impl Pool {
                 0.,
             );
         }
-        for (lamp, place, visible) in lamps {
-            if &lamp.key != key || !visible.get() {
+        for (tile, root, visible) in lamps {
+            if &tile.key != key || !visible.get() {
                 continue;
             }
-            let gain = plan.emissive.level(lamp.when);
-            if gain <= 0. {
-                continue;
-            }
-            let Ok(pose) = poses.compute_global_transform(place) else {
+            let Ok(pose) = poses.compute_global_transform(root) else {
                 continue;
             };
-            let mut point = lamp.point;
-            point.intensity *= gain;
-            admit(
-                lamp.fixture,
-                pose.translation(),
-                point,
-                lamp.weight,
-                lamp.flicker,
-            );
+            for (offset, fixture, lamp) in &tile.heads {
+                let gain = plan.emissive.level(lamp.when);
+                if gain <= 0. {
+                    continue;
+                }
+                let mut point = lamp.point;
+                point.intensity *= gain;
+                admit(
+                    *fixture,
+                    pose.transform_point(*offset),
+                    point,
+                    lamp.weight,
+                    lamp.flicker,
+                );
+            }
         }
         // Adjacent weights can have identical logarithms. Keep the exact weight for ties.
         lights.sort_unstable_by(|a, b| {
@@ -399,7 +412,7 @@ type NativePoint = (
 pub(crate) fn sync_look_point_lights(
     registry: Res<AshfoxLookRegistry>,
     mut cameras: Query<LightCamera, Without<AshfoxLookPointLight>>,
-    lamps: Query<(&RegionalLamp, Entity, &InheritedVisibility)>,
+    lamps: Query<(&RegionalLamps, Entity, &InheritedVisibility)>,
     mut poses: ParamSet<(
         TransformHelper,
         Query<NativePoint, With<AshfoxLookPointLight>>,

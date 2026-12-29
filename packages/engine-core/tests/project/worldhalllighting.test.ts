@@ -27,24 +27,7 @@ registerTest(
           cam.position.set(mid.x + 10, top + 4, mid.z + 10); cam.lookAt(mid.x, top, mid.z);
           const prefix = 'generations/' + world.revision.baseDigest + '/';
           const text = new TextDecoder().decode(files.get(prefix + 'index.jsonl'));
-          const { createRoomLight } = await import('./packages/library/sdk/three/core/worldInteriorLighting');
-          const rooms = createRoomLight(() => []);
-          const building = JSON.parse(text.split(String.fromCharCode(10))[0]).archetypes.find(a => a.interior?.rooms.length);
-          const { interior } = building;
-          const op = interior.rooms.flatMap(r => r.openings).find(o => o.kind === 'window' && o.beyond === 'exterior');
-          for (const yaw of [0, Math.PI]) {
-            const matrix = new THREE.Matrix4().makeRotationY(yaw);
-            const eye = new THREE.Vector3(...op.rect.slice(0,3)).lerp(new THREE.Vector3(...op.rect.slice(3)),0.5)
-              .multiplyScalar(1/16).add(new THREE.Vector3(...interior.origin)).applyMatrix4(matrix);
-            rooms.setRooms([{id:'home',interior,matrix}],1);
-            for (const revealSplit of [0.2,0.8]) {
-              op.revealSplit = revealSplit;
-              rooms.moveLeaf('home',interior,1);
-              rooms.update(scene,eye,0,undefined,new Map(),{minShift:0,maxShift:1},0);
-              ok(rooms.ev === Number(revealSplit > 0.5), 'exterior exposure ' + [yaw,revealSplit,rooms.ev]);
-            }
-          }
-          rooms.dispose();
+          const pendant = JSON.parse(text.split(String.fromCharCode(10))[0]).archetypes.find(a => a.id === 'pendant');
           const glass: THREE.Mesh[] = [];
           world.root.traverse((o) => {
             const extras = ((o as THREE.Mesh).material as THREE.Material | undefined)?.userData;
@@ -54,7 +37,7 @@ registerTest(
           const inside = cam.clone(), far = cam.clone();
           inside.position.set(mid.x, hall.min.y + 6, mid.z); far.position.y = top + 160;
           world.updateStill(far);
-          shell = prefix + building.fragments.interior[0].file.path;
+          shell = prefix + pendant.files.find(f => f.role === 'exterior.glb').path;
           world.updateStill(cam);
           ok(world.stats().readyForView, 'prefetch is optional');
           world.updateStill(inside);
@@ -118,7 +101,7 @@ registerTest(
           world.setTimeStage('night');
           cam.position.set(mid.x, hall.min.y + 6, mid.z); cam.lookAt(mid.x, hall.min.y, mid.z - 2);
           world.updateStill(cam);
-          const pendants = world.root.getObjectByName('library/std/asset/furniture/pendant.ashfox')!.children;
+          const pendants = world.root.getObjectByName(pendant.id)!.children;
           const voxelDepth = new Set<string>();
           let sunlight = 0;
           const casts = new Map<string, Set<string>>();
@@ -168,6 +151,8 @@ registerTest(
             const box = hallBox(world.root, slot), centre = box.getCenter(new THREE.Vector3());
             cam.position.set(centre.x, box.min.y + 6, centre.z);
             cam.lookAt(centre.x, box.min.y, centre.z - 2);
+            // Load the full ring for this point so the second pendant also casts behind the camera.
+            await world.streamAround(cam.position.toArray());
             world.updateStill(cam); casts.clear();
             for (let i = 0; i < 8 && casts.size < 3; i++) {
               world.update(0.1, cam);
@@ -188,8 +173,8 @@ registerTest(
           cam.position.set(0, 30, 12); cam.lookAt(0, 5, 0); await world.streamAround(cam);
           world.updateStill(cam); renderSum(scene, cam);
           const cell = [-1, Math.ceil(world.heightAt(-1, 0)), 0];
-          for (const material of ['terrain.GrassTopSurface', 'bricks']) for (const action of ['place', 'break']) {
-            const apply = () => world.applyEdits(world.revision, [{ action, cell, material }]);
+          for (const material of ['terrain.GrassTopSurface', 'structure:bricks']) for (const action of ['place', 'break']) {
+            const apply = () => world.applyEdits(world.revision, [{ facing: 0, state: 0, cell, blockId: action === 'break' ? 0 : world.blockId(material) }]);
             let edit = apply();
             // The previous edit's page can still be in use by the GPU.
             for (let i = 0; edit.failure === 'unavailable' && i < 60; i++) {
@@ -201,7 +186,7 @@ registerTest(
             world.root.traverse(o => {
               if (o.visible && o.isMesh && o.geometry.attributes._sky_edge && o.material.name === 'voxel_wall' && o.castShadow) blocks++;
             });
-            eq(blocks, Number(material === 'bricks' && action === 'place'), 'block caster on terrain');
+            eq(blocks, Number(material === 'structure:bricks' && action === 'place'), 'block caster on terrain');
             for (const changed of [true, false]) {
               pages = 0;
               world.update(0, cam); renderSum(scene, cam);

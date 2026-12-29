@@ -3,6 +3,7 @@
 //! bytes whose digest is the generation and the scene the bytes the index names; anything else
 //! fails the load with its reason.
 
+use super::game::{AshfoxGameManifest, load_bound_pack};
 use super::sha256::sha256_hex;
 use super::{AshfoxManifestError, invalid, resolve_manifest_relative};
 use crate::regional::{REGIONAL_INDEX_FILE, RegionalIndex, read_regional_index};
@@ -135,10 +136,17 @@ impl RegionalDirectory {
 /// One published generation of a regional world, loaded by the path of its `current.json`.
 #[derive(Asset, TypePath, Debug)]
 pub struct AshfoxRegionalGeneration {
+    /// Published scene identity used by edits and saves independently of the host asset key.
+    pub world: String,
     /// The digest of the index, which names the generation.
     pub name: String,
     /// Digest of the `current.json` that named it.
     pub current_sha256: String,
+    /// Pack delivered by this generation, with paths rooted beside its manifest.
+    pub pack: Option<(
+        bevy::asset::Handle<AshfoxGameManifest>,
+        super::game::PackBlocks,
+    )>,
     /// The index of the generation.
     pub index: Arc<RegionalIndex>,
     /// The scene file of the generation.
@@ -228,7 +236,56 @@ impl AssetLoader for AshfoxRegionalGenerationLoader {
             .await
             .map_err(|e| invalid(format!("{at}: {e}")))?;
         verify_regional_bytes(&scene, &file.sha256, &file.path)?;
+        #[derive(Deserialize)]
+        struct Scene {
+            id: String,
+        }
+        let Scene { id: world } = serde_json::from_slice(&scene)?;
+        super::check_non_empty(&world, "regional world")?;
+        let mut manifests = index
+            .header
+            .archetypes
+            .iter()
+            .flat_map(|a| &a.files)
+            .filter(|f| f.role == "game-assets/manifest.json");
+        let pack = if let Some(file) = manifests.next() {
+            if manifests.next().is_some() || file.path != file.role {
+                return Err(invalid("ambiguous regional game manifest"));
+            }
+            let at = regional_file_path(&current, name, &file.path)?;
+            let bytes = load_context
+                .read_asset_bytes(at.clone())
+                .await
+                .map_err(|e| invalid(format!("{at}: {e}")))?;
+            verify_regional_bytes(&bytes, &file.sha256, &file.path)?;
+            if bytes.len() as u64 != file.bytes {
+                return Err(invalid("game manifest length"));
+            }
+            let pack = load_bound_pack(&bytes, &at, load_context).await?;
+            let files = index
+                .header
+                .archetypes
+                .iter()
+                .flat_map(|a| &a.files)
+                .map(|file| (file.path.as_str(), file))
+                .collect::<std::collections::HashMap<_, _>>();
+            for record in pack.assets.iter().flat_map(|entry| entry.files()) {
+                let path = format!("game-assets/{}", record.path);
+                if files.get(path.as_str()).is_none_or(|file| {
+                    file.bytes != record.byte_length
+                        || file.sha256.strip_prefix("sha256:") != Some(&record.sha256)
+                }) {
+                    return Err(invalid(format!("invalid regional game file {path}")));
+                }
+            }
+            let blocks = pack.blocks.clone();
+            Some((load_context.add_labeled_asset("blocks", pack), blocks))
+        } else {
+            None
+        };
         Ok(AshfoxRegionalGeneration {
+            world,
+            pack,
             name: name.to_owned(),
             current_sha256: sha256_hex(&pointer),
             index: Arc::new(index),

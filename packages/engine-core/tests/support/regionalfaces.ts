@@ -291,7 +291,13 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
   const ids = planned.flatMap((tile) => [...tile.structures, ...tile.objects].map(({ id }) => id));
   assert.deepEqual(delivered.sort(), ids.sort(), 'delivered ids');
   const lamps = header.archetypes.flatMap((a) => (a.lights ?? []).map((l) => `${a.id} ${l.when}`));
-  const lit = ['kit.hall interior', 'kit.hall night', 'kit.post night'];
+  const lit = [
+    'fireplace night',
+    'kit.hall interior',
+    'kit.hall night',
+    'kit.post night',
+    'pendant night',
+  ];
   assert.deepEqual([...new Set(lamps)].sort(), lit, 'lamps');
   const floored = [...tiles.values()].some((t) => t.sections.sub);
   assert.ok(header.rootLevel && floored, 'no parent or cellar floor');
@@ -365,8 +371,6 @@ export const insides = (
   assert.deepEqual(roles, ['spatial.json']);
   assert.ok(hall.fragments!.exterior.length > 1 && hall.fragments!.interior.length);
   const brick = hall.voxels!;
-  assert.equal(brick.anchors!.length, hall.interior!.props.length);
-  assert.ok(brick.anchors!.every((a) => a.loss === 'detach'));
   assert.ok(brick.collisions.some((c) => c.flags & 16));
   const { doc } = parseGlb(readFileSync(join(directory, hall.fragments!.exterior[0]!.file.path)));
   const panes = doc.materials!.filter((m) => m.alphaMode === 'BLEND');
@@ -374,17 +378,13 @@ export const insides = (
   assert.ok(!panes[0]!.pbrMetallicRoughness?.baseColorTexture);
   assert.equal(panes[0]!.extras?.ashfoxPane, true);
   assert.ok(doc.materials!.some((m) => m.extras?.ashfoxBackingRoom === 'gallery'));
-  const { props } = hall.interior!;
-  const [x, z] = hall.pivot;
-  assert.deepEqual(
-    props.map(({ position }) => position.join()).sort(),
-    built.props.map(({ position: [px, py, pz] }) => [px - x, py, pz - z].join()).sort(),
+  const models = header.archetypes.filter((a) => brick.blocks!.includes(a.id));
+  assert.equal(
+    models.length,
+    new Set(built.props.map((p) => p.source)).size + built.panels.definitions.size,
   );
-  const models = [...new Set(props.map((prop) => prop.archetype))];
-  assert.equal(models.length, 2, 'one archetype for one model');
-  const [named, none] = [models[0], header.archetypes.length].map((at) => `"archetype":${at}`);
-  assert.throws(() => spec.readRegionalIndex(text.replace(named!, none!)), /names no archetype/);
-  return models.map((at) => header.archetypes[at]!);
+  assert.deepEqual(models.map((a) => a.id).sort(), [...brick.blocks!].sort());
+  return models;
 };
 
 export const withDelivery = async (check: (root: string) => Promise<void>) => {

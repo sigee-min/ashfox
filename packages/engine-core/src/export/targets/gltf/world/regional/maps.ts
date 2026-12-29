@@ -2,12 +2,10 @@
  * The model of a prop or an actor as a regional world delivers it: its images leave the GLB and
  * become the maps of its materials, and its box is measured from what it draws.
  */
-import { checkRegionalGeometry } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { decodePngBytesRgba } from '../../../../../audit/raster/pngDecode';
 import { multiplyMat4, transformPointMat4, trsMat4, type Mat4 } from '../../../../../math/affine';
 import type {
-  RegionalArchetype,
   RegionalBatch,
   RegionalClusterRun,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
@@ -152,7 +150,7 @@ const elements = (document: GltfDocument, binary: Uint8Array, index: number): nu
 };
 
 /** The transform of every node of the scene. */
-export const worldsOf = (document: GltfDocument): ReadonlyMap<number, Mat4> => {
+export const worldsOf = (document: GltfDocument, baseOnly = false): ReadonlyMap<number, Mat4> => {
   const worlds = new Map<number, Mat4>();
   const place = (index: number, parent: Mat4 | null): void => {
     if (worlds.has(index)) throw new Error('Repeated model node');
@@ -166,7 +164,10 @@ export const worldsOf = (document: GltfDocument): ReadonlyMap<number, Mat4> => {
     worlds.set(index, world);
     for (const child of node.children ?? []) place(child, world);
   };
-  for (const root of document.scenes![document.scene ?? 0]!.nodes ?? []) place(root, null);
+  // The exporter labels each outer LOD root, including meshless groups.
+  // Untiered roots also carry the skeleton shared by all tiers.
+  for (const root of document.scenes![document.scene ?? 0]!.nodes ?? [])
+    if (!baseOnly || !document.nodes![root]!.extras?.ashfoxTier) place(root, null);
   return worlds;
 };
 
@@ -402,18 +403,20 @@ const batchRuns = (
 ): RegionalClusterRun[] | undefined => {
   const nodes = document.nodes ?? [];
   const channels = propChannels(document);
-  if (channels.some((c) => !['rotation', 'translation'].includes(c.target.path))) return;
+  const stationary = !!document.extras?.ashfox?.states;
+  if (!stationary && channels.some((c) => !['rotation', 'translation'].includes(c.target.path)))
+    return;
   if (document.samplers?.some((s) => s.wrapS !== 10497 || s.wrapT !== 10497)) return;
   if (
     document.materials?.some(
       (m) =>
-        m.alphaMode === 'BLEND' ||
+        (m.alphaMode === 'BLEND' && !(stationary && m.extras?.ashfoxPane)) ||
         m.extensions?.KHR_materials_unlit ||
-        m.extras?.ashfoxEmissionOnly,
+        (!stationary && m.extras?.ashfoxEmissionOnly),
     )
   )
     return;
-  const driver = driverOf(document);
+  const driver = driverOf(document, stationary ? new Set<number>() : undefined);
   const runs: RegionalClusterRun[] = [];
   for (const node of worldsOf(document).keys()) {
     const mesh = nodes[node]!.mesh;
@@ -449,16 +452,11 @@ export const regionalClusterRuns = (bytes: Uint8Array): RegionalClusterRun[] | u
   return parsed ? batchRuns(parsed.gltf, parsed.binChunk) : undefined;
 };
 
-export const externalModel = async (
-  bytes: Uint8Array,
-  batch = false,
-  leaves?: RegionalArchetype['leaves'],
-): Promise<ExternalModel> => {
+export const externalModel = async (bytes: Uint8Array, batch = false): Promise<ExternalModel> => {
   await waitForMeshoptEncoder();
   const parsed = parseGlbContainer<GltfDocument>(bytes);
   if (!parsed) throw new Error('Not a GLB');
   const document = parsed.gltf;
-  if (leaves) checkRegionalGeometry({ id: 'model', leaves }, false, document);
   const materials = document.materials ?? [];
   const maps = materials.map((material) => mapsOf(document, material));
   const slots = new Map<number, RegionalImage['slot']>();

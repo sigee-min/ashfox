@@ -264,7 +264,7 @@ const buildKeptGltfNodes = (
   readonly rootNodeIndices: number[];
   readonly animated: ReadonlySet<string>;
 } => {
-  const animated = options.leaves ?? collectAnimatedNodeIds(document, true);
+  const animated = collectAnimatedNodeIds(document, true);
   const keptSet = options.preservePartNodes
     ? new Set(orderedNodes.map((n) => n.id))
     : selectKeptNodeIds(document, orderedNodes, animated);
@@ -278,7 +278,6 @@ const buildKeptGltfNodes = (
     const gltf = createGltfNode(node, restTranslationById.get(node.id)!, compactExtras);
     const patch = choices.get(node.id);
     if (patch) gltf.extras!.ashfoxPatch = patch;
-    if (options.leaves?.has(node.id)) gltf.extras!.ashfoxRole = 'structure_leaf';
     nodes.push(gltf);
   }
   linkGltfHierarchy(keptNodes, nodes, nodeIndexById);
@@ -333,8 +332,6 @@ export const compileGltfScene = (
     sceneOpts,
   );
   for (const meshNode of compiled.meshNodes) {
-    if (options.leaves && meshNode.skin !== undefined)
-      meshNode.extras = { ashfoxRole: 'structure_rig' };
     hierarchy.rootNodeIndices.push(hierarchy.nodes.length);
     hierarchy.nodes.push(meshNode);
   }

@@ -1,22 +1,24 @@
 ashfox 1
 structure port_watchhall {
+  import "std/structure/arrangement/groups" as groups;
   import "std/structure/block/lighting" as lighting;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
   import "std/structure/style/interiors" as styles;
-  import "std/asset/furniture/bunk_bed" as f_bunk_bed;
+  import "std/asset/furniture/bunk_head" as f_bunk_bed_head;
+  import "std/asset/furniture/bunk_foot" as f_bunk_bed_foot;
+  import "std/asset/furniture/reading_candle" as f_reading;
   import "std/asset/furniture/candle" as f_candle;
-  import "std/asset/furniture/counter" as f_counter;
+  import "std/asset/furniture/market_counter" as f_counter;
   import "std/asset/furniture/fireplace" as f_fireplace;
   import "std/asset/furniture/framed_painting" as f_painting;
-  import "std/asset/furniture/mounted_astrolabe" as f_astrolabe;
+  import "std/asset/furniture/navigation_set" as f_navigation;
   import "std/asset/furniture/oak_bench" as f_bench;
   import "std/asset/furniture/oak_chair" as f_chair;
   import "std/asset/furniture/oak_sconce" as f_sconce;
   import "std/asset/furniture/open_ledger" as f_ledger;
   import "std/asset/furniture/pendant" as f_pendant;
-  import "std/asset/furniture/sealed_scroll" as f_scroll;
   import "std/asset/furniture/spruce_chest" as f_chest;
   import "std/asset/furniture/shelving" as f_shelving;
   import "std/asset/furniture/spruce_dining_table" as f_dining;
@@ -64,8 +66,7 @@ structure port_watchhall {
         place duty_counter { asset = f_counter; at = (3, 1, 3); facing = east; }
         place table { asset = f_dining; at = (7, 1, 5); facing = north; }
         place bench_s { asset = f_bench; at = (7, 1, 6); facing = north; }
-        scatter astrolabe { query = { all = [astrolabe]; }; on = table; count = 1; }
-        scatter scroll { query = { all = [scroll]; }; on = table; count = 1; }
+        scatter instruments { query = { all = [navigation_set]; }; on = table; count = 1; }
         scatter taper { query = { all = [candle]; }; on = table; count = 1; }
         scatter ledger { query = { all = [ledger]; }; on = duty_counter; count = 1; }
         place art { asset = f_painting; at = (4, 3, 8); facing = north; }
@@ -100,14 +101,14 @@ structure port_watchhall {
       interior {
         dna { arch = nordic; mood = warm_hearth; }
         architecture { ceiling = open_truss; baseboard = trim; }
-        place bunk_w { asset = f_bunk_bed; at = (3, 6, 5); facing = east; against = wall; }
-        place bunk_e { asset = f_bunk_bed; at = (3, 6, 4); facing = east; against = wall; }
+        place bunk_w_head { asset = f_bunk_bed_head; group = groups.BunkBed; at = (3, 6, 5); facing = east; against = wall; }
+        place bunk_e_head { asset = f_bunk_bed_head; group = groups.BunkBed; at = (3, 6, 4); facing = east; against = wall; }
         place sconce_w { asset = f_sconce; at = (3, 8, 8); facing = east; }
         place sea_chest { asset = f_chest; at = (4, 6, 3); facing = south; }
         place desk { asset = f_desk; at = (4, 6, 6); facing = north; }
         place duty_chair { asset = f_chair; at = (4, 6, 7); facing = north; }
         scatter log { query = { all = [ledger]; }; on = desk; count = 1; }
-        scatter taper_up { query = { all = [candle]; }; on = desk; count = 1; }
+        scatter taper_up { query = { all = [reading_candle]; }; on = desk; count = 1; }
         place light_up { asset = f_pendant; }
         lighting { contact_ao_strength = 0.44; }
       }

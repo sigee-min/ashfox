@@ -297,7 +297,7 @@
       "cognitive": 33
     },
     "packages/library/sdk/three/core/runtime.ts::createAshfoxRuntime": {
-      "lines": 245,
+      "lines": 243,
       "cognitive": 65
     },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
@@ -305,7 +305,7 @@
       "cognitive": 68
     },
     "packages/library/sdk/three/core/vfx.ts::createVfxService": {
-      "cognitive": 54
+      "cognitive": 51
     },
     "packages/library/sdk/three/core/worldAmbienceMix.ts::createAmbienceMixer": {
       "cognitive": 29

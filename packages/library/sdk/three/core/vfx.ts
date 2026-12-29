@@ -631,7 +631,12 @@ function reportDiagnostic(opts: AshfoxRuntimeOptions, diagnostic: AshfoxRuntimeD
   }
 }
 
-function placement(scene: THREE.Scene, anchor: THREE.Object3D, spawn: AshfoxVfxSpawn) {
+function placement(
+  scene: THREE.Scene,
+  anchor: THREE.Object3D,
+  spawn: AshfoxVfxSpawn,
+  offset?: THREE.Vector3,
+) {
   const {
     attach,
     normal = new THREE.Vector3(0, 1, 0),
@@ -652,7 +657,8 @@ function placement(scene: THREE.Scene, anchor: THREE.Object3D, spawn: AshfoxVfxS
     throw new Error('Invalid effect spawn');
   const position = new THREE.Vector3();
   const world = attach === 'world';
-  if (world) scene.worldToLocal(anchor.getWorldPosition(position));
+  if (offset) position.copy(offset);
+  if (world) scene.worldToLocal(anchor.localToWorld(position));
   const orientation = new THREE.Quaternion().setFromUnitVectors(
     new THREE.Vector3(0, 1, 0),
     normal.clone().normalize(),
@@ -777,6 +783,30 @@ function retireOwnedVfx(activeVfx: VfxInstance[], owner: object, retire: (index:
   return detached;
 }
 
+function retireEffect(
+  activeVfx: VfxInstance[],
+  index: number,
+  generation: number,
+  releaseVfxInst: (inst: VfxInstance) => void,
+  vfxPool: Map<string, VfxInstance[]>,
+) {
+  const inst = activeVfx[index]!;
+  inst.activation = 0;
+  inst.root.visible = false;
+  inst.root.removeFromParent();
+  inst.owner = null;
+  inst.anchor = null;
+  const last = activeVfx.pop()!;
+  if (last !== inst) activeVfx[index] = last;
+  if (inst.stroke || inst.generation !== generation || inst.effect.hasParticles) {
+    releaseVfxInst(inst);
+    return;
+  }
+  inst.action?.stop();
+  const bucket = vfxPool.get(inst.id) ?? [];
+  bucket.push(inst);
+  vfxPool.set(inst.id, bucket);
+}
 function createVfxService(
   opts: AshfoxRuntimeOptions,
   getManifest: () => Promise<AshfoxManifest>,
@@ -797,22 +827,7 @@ function createVfxService(
     templates.release(inst.template);
   };
   const retire = (index: number): void => {
-    const inst = activeVfx[index]!;
-    inst.activation = 0;
-    inst.root.visible = false;
-    inst.root.removeFromParent();
-    inst.owner = null;
-    inst.anchor = null;
-    const last = activeVfx.pop()!;
-    if (last !== inst) activeVfx[index] = last;
-    if (inst.stroke || inst.generation !== generation || inst.effect.hasParticles) {
-      releaseVfxInst(inst);
-      return;
-    }
-    inst.action?.stop();
-    const bucket = vfxPool.get(inst.id) ?? [];
-    bucket.push(inst);
-    vfxPool.set(inst.id, bucket);
+    retireEffect(activeVfx, index, generation, releaseVfxInst, vfxPool);
   };
   const spawnVfx = async (
     id: string,
@@ -820,28 +835,30 @@ function createVfxService(
     owner: object | null = null,
     spawn: AshfoxVfxSpawn = { attach: 'local' },
     ready?: () => Promise<boolean>,
+    at?: { position: THREE.Vector3; pack?: AshfoxManifest },
   ): Promise<AshfoxVfxHandle | null> => {
     const requested = generation;
     try {
-      const pose = placement(opts.scene, anchor, spawn);
+      const pose = placement(opts.scene, anchor, spawn, at?.position);
       const stroke = impactStroke(opts.scene, pose.position, spawn);
       const tracked = spawn.attach === 'local' && attached(opts.scene, anchor) ? anchor : null;
       const current = () =>
         requested === generation && live(owner) && (!tracked || attached(opts.scene, tracked));
-      const manifest = await getManifest();
+      const manifest = at?.pack ?? (await getManifest());
       if (!current()) return null;
       const asset = resolveVfx(opts, manifest, id);
       if (!asset) return null;
       if (stroke && asset.loop === 'loop')
         throw new Error('Impact surfaces require a one-shot effect');
+      const key = at?.pack ? JSON.stringify([manifest.baseUrl, id]) : id;
       const inst =
-        (stroke ? undefined : vfxPool.get(id)?.pop()) ??
+        (stroke ? undefined : vfxPool.get(key)?.pop()) ??
         (await createVfxInstance(
           templates,
           capacity,
           missingDepth,
           generation,
-          id,
+          key,
           asset,
           manifest.baseUrl ?? opts.manifestUrl,
           stroke,

@@ -243,9 +243,9 @@ const testInteriorTargetValidation = (): void => {
     joint root { parent = none; role = root; channels = rotation; }
     joint lid { parent = root; leaf = hinge_x; role = prop; channels = rotation; }
    }
-   skeleton Fixed : Rig { bind root { parent_origin = (0,0,0); } bind lid { parent_origin = (0,12u,2u); } }
-   motion lift : Rig { purpose = action; duration = 1s; fps = 24; loop = once;
-    track lid.rotation { key 0s = (0,0,0) linear; key 1s = (90deg,0,0) linear; } }
+   skeleton Fixed : Rig { bind root { parent_origin = (0,0,0); } bind lid { parent_origin = (0,12u,7u); } }
+   states { initial = shut; state shut = 0 { lid.rotation = (0deg,0deg,0deg); }
+    state open = 1 { lid.rotation = (90deg,0deg,0deg); } }
    resource Wood : surface_contract { chart board { layout = box; } chart top { layout = box; } material = opaque; }
    surface oak : Wood { material = opaque; texture tile { background = wood; background_alpha = 255;
     palette { wood = ramp(#a96532, ramps.warm); } chart board { layout = box; fill = wood; } chart top { layout = box; fill = wood; } } }
@@ -253,12 +253,12 @@ const testInteriorTargetValidation = (): void => {
     requires rig rigging : Rig; requires surface skin : Wood;
     bind bone root to rigging.root; bind bone lid to rigging.lid;
     geometry {
-     bone root { cube back { at = (-7u,0u,2u); size = (14u,12u,1u); surface = skin.board; } }
-     bone lid { cube panel { at = (-7u,12u,-12u); size = (14u,1u,14u); surface = skin.top; } cube flap { at = (-7u,0u,-12u); size = (14u,12u,1u); surface = skin.board; } }
+     bone root { cube back { at = (-7u,0u,7u); size = (14u,12u,1u); surface = skin.board; } }
+     bone lid { cube panel { at = (-7u,12u,-7u); size = (14u,1u,14u); surface = skin.top; } cube flap { at = (-7u,0u,-7u); size = (14u,12u,1u); surface = skin.board; } }
     }
    }
    settings { density = 16; forward = north; profile = prop; }
-   skeleton = Fixed; motions = [lift = lift]; use body : Box { rigging = Rig; skin = oak; }
+   skeleton = Fixed; use body : Box { rigging = Rig; skin = oak; }
   }`;
   const opening = (pose: string, extra = '', ops = '') =>
     interiorSource(
@@ -545,8 +545,6 @@ const testLoadsAndRecords = async (): Promise<void> => {
         [96, 132],
       );
   }
-  const [fired] = compileUser(interiorSource(STOVE, FLUE)).grid.roomRecords!;
-  assert.equal(fired!.supports[0]!.on, 'floor');
   const glazed = compileUser(interiorSource('', GLAZED)).grid.roomRecords![0]!;
   for (const op of glazed.openings) {
     assert.equal(op.revealSplit, op.kind === 'door' ? 10.5 / 16 : 0.5, op.id);
@@ -606,10 +604,6 @@ const testLoadsAndRecords = async (): Promise<void> => {
       .replace('hall.east', 'hall.south')
       .replace('hall.south { door', 'hall.east { door'),
   ).grid;
-  assert.deepEqual(
-    door.roomRecords!.map((r) => r.openings.find((o) => o.kind === 'door')!.leafIds),
-    [[door.leaves![0]!.id], [door.leaves![0]!.id]],
-  );
   assert.deepEqual(door.openings.find((o) => o.kind === 'door')!.connectsRooms, ['hall', 'side']);
   assert.deepEqual(
     left!.walls.filter((w) => w.side === 'east').map((w) => w.box),

@@ -2,6 +2,14 @@
  * The one small world of the delivery, publication and gate suites of the regional writer: a
  * hall with a cellar, a lamp post and a coast, with stand-ins for its textures and props.
  */
+import {
+  regionalBlockModels,
+  regionalModel,
+} from '../../../asset-build/src/node/regionalArchetype';
+import { regionalCache } from '../../../asset-build/src/node/regionalCache';
+import { createDiskCache } from '../../../asset-build/src/node/diskCache';
+import { readRegionalWorld } from '../../src/compiler/directory/regionalWorld';
+import { regionalSource, STREETS } from './regionalworld';
 import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -13,8 +21,6 @@ import {
   createAshfoxRuntime,
 } from '../../../library/sdk/three/adapters/v185';
 import { bindKtx2Reader } from '../../../library/sdk/three/core/regionalTextures';
-import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
-import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import * as regional from '../../src/compiler/world/regional';
 import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
@@ -33,7 +39,13 @@ const files = new Map<string, { path: string; source: string }>();
 const put = (path: string, source: string) => files.set(path, { path, source });
 for (const [name, source] of loadStdLibsCached()) put(virtualLibraryLogicalPath(name), source);
 const hearth = virtualLibraryLogicalPath('std/asset/furniture/fireplace');
-put(hearth, files.get(hearth)!.source.replace('default_on = true', 'default_on = false'));
+put(
+  hearth,
+  files
+    .get(hearth)!
+    .source.replace('default_on = true', 'default_on = false')
+    .replace('initial = on', 'initial = off'),
+);
 const kiln = require.resolve('../../../../docs/showcase/assets/structures/kiln_hall.ashfox');
 const cellar = `carve { from = (0b,-3b,0b); to = (0b,-1b,0b); } floor vault { at = -3b; height = 3b;
   room pit { from = (2b, 2b); size = (13b, 9b); kind = storage; } } floor ground {`;
@@ -63,13 +75,6 @@ put(
   box { from = (0b, 0b, 0b); to = (0b, 17b, 0b); block = post; }
   ${MAST_LAMPS.map((y) => `set { at = (0b, ${y}b, 0b); block = lamp; }`).join(' ')} }`,
 );
-/** What a gravel kit states for the density of its zones, its streets and its squares. */
-export const STREETS = `
-  export curve inner { distance = [0b]; cover = [0.6]; between = step; }
-  export street lane { width = 3b; bend = 5b; grade = 0.5; headroom = 3b; setback = (0b, 2b);
-    shore_limit = 1b; shore_wish = 4b; turn_cost = 4b; span = 24b; shoulder { width = 1b; surface = gravel; } junction = gravel; crossing = gravel; stair = gravel;
-    steps { flight = 8b; landing = (3b, 7b); bank = gravel; } end { square = yard; size = (7b, 7b); } }
-  export square yard { field = gravel; }`;
 export const KIT = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
@@ -93,20 +98,29 @@ export const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; b
   preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;
 const { packages, read, resolve } = standardFixture(files);
 const hallPath = 'a/kiln.ashfox';
-const structures = new Map<string, ReturnType<typeof compileDirectoryStructure>>();
+const sourceWorld = readRegionalWorld(
+  regionalSource(
+    {
+      'a/w.ashfox': WORLD,
+      'a/kit.ashfox': KIT,
+      'a/kiln.ashfox': files.get(hallPath)!.source.replace('./quay/', './'),
+      'a/quay.ashfox': files.get('a/quay/quay.ashfox')!.source,
+      'a/mast.ashfox': files.get('a/mast.ashfox')!.source,
+      'a/beacon.ashfox': files.get('a/beacon.ashfox')!.source,
+      'a/post.ashfox': files.get('a/post.ashfox')!.source,
+    },
+    new Map([['std/asset/furniture/fireplace', files.get(hearth)!.source]]),
+  ),
+);
 const compiled = (path: string) => {
-  const found = structures.get(path);
-  if (found) return found;
-  const product = compileDirectoryStructure(files, path, evaluateStructureQuality, packages);
-  structures.set(path, product);
-  return product;
+  const object = sourceWorld.compile(path);
+  assert.equal(object.kind, 'structure');
+  return object;
 };
-export const kilnStructure = compiled(hallPath);
-export const initialLights = kilnStructure.structure.playableMeta.lights;
-const solveStructure = (path: string) => compiled(path).structure.grid;
+const solveStructure = (path: string) => compiled(path).product.grid;
 export const structureOf = (path: string) => {
-  const { structure, modelSources } = compiled(path);
-  return delivery.structureArchetype(structure, modelSources);
+  const { product, modelSources } = compiled(path);
+  return delivery.structureArchetype(product, modelSources);
 };
 export const access = { read, resolve, solveStructure };
 export const ground = virtualLibraryLogicalPath('std/world/surface/terrain');
@@ -140,12 +154,9 @@ export const cube = (side: number) => {
   const targets = ['glow', 'light_0_1_0'].map((key) => ({ ...target, key }));
   return { targets, files: [{ role: 'exterior.glb', bytes }] };
 };
-/** The hearth of a hall is one model and the rest of its furniture another. */
-const propOf = async (file: string) => cube(file.includes('fireplace') ? 2 : 1);
 const beacon = structureOf('a/beacon.ashfox');
 const kinds = {
   encode,
-  propOf,
   archetypeOf: async (id: string) => ({ structure: id.startsWith('kit.post') ? beacon : built }),
 };
 /** Four workers whose results arrive out of order; they die after `jobs`. */
@@ -222,8 +233,13 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
   const initial = world.revision,
     empty = world.save();
   const height = world.heightAt(-1, 0)!;
+  const air = { blockId: 0, facing: 0, state: 0 };
   const place = [
-    { action: 'place', cell: [-1, Math.ceil(height), 0], material: 'terrain.GrassTopSurface' },
+    {
+      ...air,
+      cell: [-1, Math.ceil(height), 0],
+      blockId: world.blockId('terrain.GrassTopSurface')!,
+    },
   ] as const;
   let events = 0;
   const stop = world.onRevision(() => events++);
@@ -254,12 +270,12 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
       return draws;
     };
     const baseline = panes();
-    const glass = { ...place[0], material: 'glass' };
+    const glass = { ...place[0], blockId: world.blockId('structure:glass')! };
     assert.ok('revision' in world.restore(world.revision, empty));
     assert.ok('revision' in world.applyEdits(world.revision, [glass]));
     const glazed = world.save();
     assert.equal(panes(), baseline + 1);
-    assert.ok('revision' in world.applyEdits(world.revision, [{ ...glass, action: 'break' }]));
+    assert.ok('revision' in world.applyEdits(world.revision, [{ ...glass, ...air }]));
     assert.equal(panes(), baseline);
     assert.ok('revision' in world.restore(world.revision, glazed));
     assert.equal(panes(), baseline + 1);
@@ -275,16 +291,16 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
       for (const y of [4, 3, 2]) {
         const cell = [0, y, z] as const;
         const material = y === 2 ? rock : band;
-        for (const action of ['break', 'place'] as const)
+        for (const blockId of [0, world.blockId(material)!])
           assert.ok(
-            'revision' in world.applyEdits(world.revision, [{ action, cell, material }]),
+            'revision' in world.applyEdits(world.revision, [{ ...air, cell, blockId }]),
             cell.join(),
           );
         assert.ok('revision' in world.restore(world.revision, empty));
         assert.deepEqual(world.save(), empty);
       }
     }
-    const dig = (y: number) => ({ action: 'break', cell: [0, y, 56], material: rock }) as const;
+    const dig = (y: number) => ({ ...air, cell: [0, y, 56] }) as const;
     await world.streamAround([0.5, 8, 56.5]);
     const pit = [5, 4, 3, 2].map(dig);
     const check = (floor?: number, z = 56.5) => {
@@ -314,7 +330,10 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
     check(6);
     for (const edit of pit) assert.ok('revision' in world.applyEdits(world.revision, [edit]));
     check(2);
-    assert.ok('revision' in world.applyEdits(world.revision, [{ ...dig(4), action: 'place' }]));
+    assert.ok(
+      'revision' in
+        world.applyEdits(world.revision, [{ ...dig(4), blockId: world.blockId(rock)! }]),
+    );
     check(5);
     assert.ok('revision' in world.restore(world.revision, dug));
     check(2);
@@ -325,7 +344,7 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
     check();
     assert.ok('revision' in world.restore(world.revision, empty));
     await world.streamAround([0.5, 8, 0.5]);
-    const seam = { action: 'break', cell: [0, -1, 0], material: 'terrain.MossSurface' } as const;
+    const seam = { ...air, cell: [0, -1, 0] } as const;
     assert.ok('revision' in world.applyEdits(world.revision, [seam]));
     check(0.5, 0.5);
     assert.ok('revision' in world.restore(world.revision, empty));
@@ -391,6 +410,12 @@ export const deliveryWorld = (
   assert.ok(planned.ok, planned.ok ? '' : planned.error.message);
   const { plan } = planned;
   const scene = delivery.resolveRegionalScene(input, plan, { scope, read: access.read, gridOf });
+  const cache = regionalCache(createDiskCache('.', 'memory', { noCache: true }));
+  const blocks = regionalBlockModels(
+    { name: sourceWorld.intent.name, cue: sourceWorld.cue },
+    sourceWorld.compile,
+    (_, object) => regionalModel(cache, object, false),
+  );
   const world = {
     input,
     plan,
@@ -399,6 +424,7 @@ export const deliveryWorld = (
     revision: 'test',
     voxelModule: loadVoxelModule(),
     ...kinds,
+    ...blocks,
   };
   return { pack, input, plan, scene, world };
 };

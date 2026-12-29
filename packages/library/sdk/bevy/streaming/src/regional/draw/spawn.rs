@@ -65,8 +65,10 @@ pub(crate) struct WorldPicture {
     pub(super) presented: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(super) surfaces: Option<Surfaces>,
     pub(super) resident: HashMap<TileKey, Resident>,
+    pub(super) lamps: lamps::Catalog,
+    pub(super) lamp_updates: HashSet<TileKey>,
     hidden: HashSet<TileKey>,
-    visible: HashSet<TileKey>,
+    pub(super) visible: HashSet<TileKey>,
     layers: Layers,
     pub(crate) voxel_ready: bool,
     /// The array of buildings and trees, in a world that has one.
@@ -334,7 +336,6 @@ pub(crate) fn stand(
 
 /// Uploads, shows, hides and releases tiles as the last step of each open world says.
 pub(crate) fn draw_tiles(
-    look: Res<super::look::AshfoxRegionalLook>,
     mut commands: Commands,
     origin: Origin,
     uploads: Res<Uploads>,
@@ -351,7 +352,6 @@ pub(crate) fn draw_tiles(
             &origin,
             &changes,
             &uploads,
-            &look.key,
         );
     }
     for (serial, key) in uploads.take() {
@@ -377,7 +377,6 @@ fn follow(
     origin: &Origin,
     changes: &Changes,
     uploads: &Uploads,
-    look: &ashfox_bevy_foundation::AssetKey,
 ) {
     let draw = &mut open.picture;
     for key in &open.step.release {
@@ -497,17 +496,25 @@ fn follow(
                 rows: None,
             },
         );
-        let wanted = tile.ground.placements.iter().filter_map(|p| {
-            let fixture = lamps::hang(commands, root, look, header, p, picture.origin);
-            if header.archetypes[p.archetype].behaviour.is_some() {
-                return None;
-            }
-            let at = p.archetype;
-            draw.models.request(source, &header.archetypes, at);
-            let anchor = anchor_of(header, p, picture.origin);
-            let place = stand(header, p.archetype, anchor, p.turn);
-            Some((at, place, Some(p.id.clone()), fixture))
-        });
+        if dynamic {
+            draw.lamp_updates.insert(key);
+        }
+        let wanted = tile
+            .ground
+            .placements
+            .iter()
+            .enumerate()
+            .filter_map(|(index, p)| {
+                let fixture = lamps::fitting(header, root, index, p);
+                if header.archetypes[p.archetype].behaviour.is_some() {
+                    return None;
+                }
+                let at = p.archetype;
+                draw.models.request(source, &header.archetypes, at);
+                let anchor = anchor_of(header, p, picture.origin);
+                let place = stand(header, p.archetype, anchor, p.turn);
+                Some((at, place, Some(p.id.clone()), fixture))
+            });
         let wanted = wanted.collect();
         let side = header.tile_blocks;
         let corner = [key.x, key.z].map(|at| f64::from(at) * f64::from(side));

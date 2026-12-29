@@ -7,16 +7,16 @@
  * and one that cannot be had is one event while the building keeps its outside.
  */
 import * as THREE from 'three';
+import type { RegionalCellRows } from './voxel/contacts';
+import type { RegionalBlockBatches } from './voxel/load';
 
 import {
   REGIONAL_INTERIOR_HYSTERESIS_METERS,
   REGIONAL_INTERIOR_LOAD_METERS,
-  type RegionalArchetype,
   type RegionalHeader,
   type RegionalPlacement,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
-import { casterSpot } from './regionalCasters';
 import { regionalPlacementMatrix, type createRegionalModels } from './regionalDraw';
 import type { AshfoxTileEvent } from './regionalTypes';
 
@@ -27,7 +27,8 @@ type RegionalShown = readonly {
 }[];
 
 interface RegionalInteriorsDeps {
-  readonly hidden: ReadonlySet<string>;
+  batches(): RegionalBlockBatches;
+  covered(): boolean;
   readonly stream: {
     roomBytes(): number;
     hold(bytes: number): boolean | 'pending';
@@ -38,10 +39,7 @@ interface RegionalInteriorsDeps {
     'models' | 'errors' | 'loadInside' | 'drop'
   >;
   readonly draw: {
-    furnish(
-      spots: ReadonlyMap<number, readonly THREE.Matrix4[]>,
-      standing: ReadonlySet<string>,
-    ): void;
+    furnish(spots: ReadonlyMap<number, RegionalCellRows>, standing: ReadonlySet<string>): void;
     cover(opacity: ReadonlyMap<string, number>): void;
     forget(key: number): void;
   };
@@ -54,36 +52,12 @@ interface Near {
   readonly away: number;
 }
 
-type Archetypes = RegionalHeader['archetypes'];
-
-/** Each prop model of an archetype, with the bytes of its files. */
-const partsOf = (archetypes: Archetypes, archetype: number): Map<number, number> => {
-  const bytes = (at: number, roles: readonly string[]) =>
-    archetypes[at]!.files.filter(({ role }) => roles.includes(role)).reduce(
-      (sum, file) => sum + file.bytes,
-      0,
-    );
-  const parts = new Map<number, number>();
-  const { props } = archetypes[archetype]!.interior!;
-  for (const { archetype: prop } of props) {
-    const maps = (archetypes[prop]!.maps ?? []).flatMap(({ base, mr, normal }) => [
-      base,
-      mr,
-      normal,
-    ]);
-    parts.set(
-      prop,
-      maps.reduce((sum, file) => sum + (file?.bytes ?? 0), bytes(prop, ['exterior.glb'])),
-    );
-  }
-  return parts;
-};
-
 /** What is near: a held room is kept a little past the reach that loads one. */
 const createReach = (
   header: RegionalHeader,
   rooms: ReadonlySet<string>,
   reports: ReturnType<typeof createReports>,
+  batches: RegionalInteriorsDeps['batches'],
 ) => {
   const { blockMeters: bm } = header;
   const box = new THREE.Box3();
@@ -104,7 +78,7 @@ const createReach = (
       for (const at of placements) {
         const inside = header.archetypes[at.archetype]!.interior;
         if (!inside || !reports.available(at, tile, events)) continue;
-        if (!inside.rooms.length && !inside.shell && !inside.props.length) continue;
+        if (!inside.rooms.length && !inside.shell && !batches().has(at.id)) continue;
         const away = awayFrom(at, eye);
         const past = rooms.has(at.id) ? REGIONAL_INTERIOR_HYSTERESIS_METERS : 0;
         if (away <= REGIONAL_INTERIOR_LOAD_METERS + past) near.push({ at, tile, away });
@@ -112,43 +86,6 @@ const createReach = (
     }
     return near.sort((a, b) => a.away - b.away);
   };
-};
-
-/** Where the shell and the props of each room stand. */
-const spotsOf = (header: RegionalHeader, rooms: readonly Near[], hidden: ReadonlySet<string>) => {
-  const { blockMeters: bm } = header;
-  const archetypes = header.archetypes;
-  const matrix = new THREE.Matrix4();
-  const spots = new Map<number, THREE.Matrix4[]>();
-  const stand = (key: number, spot: THREE.Matrix4) => {
-    const list = spots.get(key);
-    if (list) list.push(spot);
-    else spots.set(key, [spot]);
-  };
-  for (const { at } of rooms) {
-    const building = archetypes[at.archetype]!;
-    const shell = regionalPlacementMatrix(
-      header,
-      { pivot: building.pivot },
-      at,
-      new THREE.Matrix4(),
-    );
-    for (const [prop, { archetype, position, rotation }] of building.interior!.props.entries()) {
-      if (hidden.has(JSON.stringify([at.id, prop]))) continue;
-      const [px, pz] = archetypes[archetype]!.pivot;
-      const spot = new THREE.Matrix4()
-        .makeRotationY(THREE.MathUtils.degToRad(rotation))
-        .setPosition(
-          (building.pivot[0] + position[0]) * bm,
-          position[1] * bm,
-          (building.pivot[1] + position[2]) * bm,
-        )
-        .multiply(matrix.makeTranslation(-px * bm, 0, -pz * bm))
-        .premultiply(shell);
-      stand(archetype, casterSpot(spot, building, at, prop));
-    }
-  }
-  return spots;
 };
 
 /** The models the rooms hold: loaded once, counted against the budget, given back together. */
@@ -217,7 +154,51 @@ const createReports = ({ models }: RegionalInteriorsDeps) => {
  * cannot be had does not stand: its building keeps the backings of its windows.
  */
 type BindRooms = (placements: readonly RegionalPlacement[]) => boolean;
-const createStanding = (header: RegionalHeader, { draw, hidden }: RegionalInteriorsDeps) => {
+function roomCover(
+  active: readonly Near[],
+  still: boolean,
+  previous: Map<string, number>,
+  glazed: (key: number) => number | undefined,
+) {
+  const progress = new Map<string, number>();
+  const standing = new Set<string>();
+  const opacity = new Map<string, number>();
+  for (const { at, away } of active) {
+    const target = (REGIONAL_INTERIOR_LOAD_METERS - away) / REGIONAL_INTERIOR_HYSTERESIS_METERS;
+    // A late load can miss the beginning of the band. Limit catch-up to half
+    // a metre per frame, without delaying a view opened inside the building.
+    const start = still ? 1 : (previous.get(at.id) ?? (target >= 1 ? 1 : 0));
+    const t = Math.min(target, start + 0.5 / REGIONAL_INTERIOR_HYSTERESIS_METERS, 1);
+    progress.set(at.id, t);
+    if (!glazed(at.archetype) || t === 1) standing.add(at.id);
+    else opacity.set(at.id, 1 - t * t * (3 - 2 * t));
+  }
+  return { standing, opacity, progress };
+}
+function roomInstances(rows: RegionalBlockBatches, available: boolean, active: readonly Near[]) {
+  const packed = new Map<number, RegionalCellRows>();
+  const append = (id: string) => {
+    for (const [key, { values, casters }] of rows.get(id) ?? []) {
+      let target = packed.get(key);
+      if (!target) packed.set(key, (target = { values: [] }));
+      if (casters) {
+        const base = target.values.length / 4;
+        for (const [source, slot] of casters)
+          (target.casters ??= new Map()).set(source, base + slot);
+      }
+      for (const value of values) target.values.push(value);
+    }
+  };
+  if (available) append('');
+  for (const room of active) append(room.at.id);
+  return packed;
+}
+const createStanding = (
+  header: RegionalHeader,
+  { draw, batches, models }: RegionalInteriorsDeps,
+) => {
+  let prior: RegionalBlockBatches | undefined;
+  let terrainReady = false;
   let furnished = '';
   let open = '';
   let progress = new Map<string, number>();
@@ -232,53 +213,58 @@ const createStanding = (header: RegionalHeader, { draw, hidden }: RegionalInteri
       .map(({ at }) => JSON.stringify([at.id, at.archetype, at.x, at.y, at.z, at.turn]))
       .sort()
       .join();
-    if (stated !== furnished && bind && !bind(active.map(({ at }) => at))) return false;
-    const previous = progress;
-    progress = new Map();
-    const standing = new Set<string>();
-    const opacity = new Map<string, number>();
-    for (const { at, away } of active) {
-      const target = (REGIONAL_INTERIOR_LOAD_METERS - away) / REGIONAL_INTERIOR_HYSTERESIS_METERS;
-      // A late load can miss the beginning of the band. Limit catch-up to half
-      // a metre per frame, without delaying a view opened inside the building.
-      const start = still ? 1 : (previous.get(at.id) ?? (target >= 1 ? 1 : 0));
-      const t = Math.min(target, start + 0.5 / REGIONAL_INTERIOR_HYSTERESIS_METERS, 1);
-      progress.set(at.id, t);
-      if (!glazed(at.archetype) || t === 1) standing.add(at.id);
-      else opacity.set(at.id, 1 - t * t * (3 - 2 * t));
-    }
+    const rows = batches();
+    if ((stated !== furnished || rows !== prior) && bind && !bind(active.map(({ at }) => at)))
+      return false;
+    const {
+      standing,
+      opacity,
+      progress: nextProgress,
+    } = roomCover(active, still, progress, glazed);
+    progress = nextProgress;
     draw.cover(opacity);
-    const next = [...standing].sort().join() + '|' + [...hidden].join();
-    if (stated !== furnished || next !== open) {
+    const terrain = rows.get('');
+    const available = !terrain || [...terrain.keys()].every((k) => models.models.has(k));
+    const next = [...standing].sort().join();
+    if (stated !== furnished || next !== open || rows !== prior || terrainReady !== available) {
       furnished = stated;
       open = next;
-      draw.furnish(spotsOf(header, active, hidden), standing);
+      prior = rows;
+      terrainReady = available;
+      const packed = roomInstances(rows, available, active);
+      draw.furnish(packed, standing);
     }
     return true;
   };
   return { stand, furnishedAt: (id: string) => progress.has(id) };
 };
 
+const roomModelSizes = (header: RegionalHeader) =>
+  header.archetypes.map(({ files, maps }) =>
+    [
+      ...files.filter((f) => f.role === 'exterior.glb'),
+      ...(maps ?? []).flatMap(({ base, mr, normal }) => [base, mr, normal]),
+    ].reduce((sum, f) => sum + (f?.bytes ?? 0), 0),
+  );
 /** Decide the whole view before releasing anything, counting common models only once. */
 const createRoomPlan = (
   header: RegionalHeader,
-  { stream, models }: RegionalInteriorsDeps,
+  { stream, models, batches }: RegionalInteriorsDeps,
   reports: ReturnType<typeof createReports>,
 ) => {
-  const cache = new WeakMap<RegionalArchetype, ReturnType<typeof partsOf>>();
-  const parts = (key: number) => {
-    const design = header.archetypes[key]!;
-    const files = cache.get(design) ?? partsOf(header.archetypes, key);
-    cache.set(design, files);
+  const sizes = roomModelSizes(header);
+  const parts = (id: string) => {
+    const files = new Map<number, number>();
+    for (const key of batches().get(id)?.keys() ?? []) files.set(key, sizes[key]!);
     return files;
   };
   const select = (near: readonly Near[], events: AshfoxTileEvent[]) => {
-    const needed = new Map<number, number>();
-    let left = stream.roomBytes();
+    const needed = parts('');
+    let left = stream.roomBytes() - [...needed.values()].reduce((a, b) => a + b, 0);
     const selected = near.filter((room) => {
-      const { id, archetype } = room.at;
+      const { id } = room.at;
       if (reports.issues.get(id)?.retry === false) return false;
-      const files = [...parts(archetype)];
+      const files = [...parts(id)];
       for (const [key] of files) {
         const why = models.errors.get(key);
         if (why === undefined) continue;
@@ -303,7 +289,7 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
   /** Placements whose interior is held, by id. */
   const rooms = new Set<string>();
   const reports = createReports(deps);
-  const nearOf = createReach(header, rooms, reports);
+  const nearOf = createReach(header, rooms, reports, deps.batches);
   const held = createHeldModels(deps);
   const { stand, furnishedAt } = createStanding(header, deps);
   let readyForView = true;
@@ -323,17 +309,18 @@ export const createRegionalInteriors = (header: RegionalHeader, deps: RegionalIn
       const near = nearOf(ground, eye, events).filter((room) => !insideOnly || room.away === 0);
       reports.keep(new Set(near.map(({ at }) => at.id)));
       const { selected, needed } = select(near, events);
-      const ready = selected.filter(({ at }) =>
-        [...parts(at.archetype).keys()].every(held.arrived),
-      );
+      const ready = selected.filter(({ at }) => [...parts(at.id).keys()].every(held.arrived));
       // Keep the published models charged until lighting accepts their replacement and
       // furnish restores the departing windows' backings.
       const published = stand(ready, still, bind);
       // Only occupied buildings are required. A time-sliced lighting bind can
       // leave the previous furnishings on screen after every model has linked.
-      readyForView = near.every(
-        (room) => room.away > 0 || (ready.includes(room) && furnishedAt(room.at.id)),
-      );
+      readyForView =
+        [...parts('').keys()].every(held.arrived) &&
+        near.every(
+          (room) =>
+            room.away > 0 || (deps.covered() && ready.includes(room) && furnishedAt(room.at.id)),
+        );
       if (!published) return;
       const reserved = held.reserve(needed);
       rooms.clear();

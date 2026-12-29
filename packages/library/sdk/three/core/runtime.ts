@@ -86,6 +86,7 @@ function bindCrowdExposure(handle: AshfoxCrowdHandle, release: () => void) {
 interface RuntimeWorldDeps {
   readonly getManifest: () => Promise<AshfoxManifest>;
   readonly fetchFn: typeof fetch | undefined;
+  readonly playback: AshfoxRegionalWorldOptions['playback'];
   readonly ambiencePool: AshfoxRegionalWorldOptions['ambiencePool'];
   readonly worlds: Set<AshfoxRegionalWorldHandle>;
   readonly isDisposed: () => boolean;
@@ -105,12 +106,16 @@ async function findWorld(
   );
   if (!entry) return { url: idOrUrl };
   const base = manifest!.baseUrl ?? opts.manifestUrl;
-  const blocks = manifest!.assets.flatMap(({ id, model, states, block }) =>
-    block ? [{ name: id, model: model!, states, block }] : [],
-  );
-  return { url: resolveRelUrl(entry.meta!, base), sha256: entry.files[0]!.sha256, blocks };
+  return {
+    url: resolveRelUrl(entry.meta!, base),
+    sha256: entry.files[0]!.sha256,
+    pack: { ...manifest!, baseUrl: base },
+  };
 }
 
+function bindWorldEntity(world: AshfoxEntityWorld, root: THREE.Object3D) {
+  return { world, unbind: world.bindDynamicEntity(root) };
+}
 function createRuntimeWorldLoader(
   opts: AshfoxRuntimeOptions,
   deps: RuntimeWorldDeps,
@@ -128,6 +133,7 @@ function createRuntimeWorldLoader(
       quality,
       fetchFn: deps.fetchFn,
       ambiencePool: deps.ambiencePool,
+      playback: deps.playback,
       onDiagnostic: opts.onDiagnostic,
     });
     const release = world.dispose;
@@ -252,14 +258,11 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const instancedGroups = new Set<AshfoxInstancedGroup>();
   const crowds = new Set<AshfoxCrowdHandle>();
   const worlds = new Set<AshfoxRegionalWorldHandle>();
-  const entityBindings = new Map<
-    THREE.Object3D,
-    { world: AshfoxEntityWorld; unbind: () => void }
-  >();
+  const entityBindings = new Map<THREE.Object3D, ReturnType<typeof bindWorldEntity>>();
   const services = registerFeedback(playback, actorEngines, entityBindings);
   const hotReloadHandles = new Set<AshfoxHotReloadHandle>();
   const bindEntity = (root: THREE.Object3D, world: AshfoxEntityWorld): void => {
-    entityBindings.set(root, { world, unbind: world.bindDynamicEntity(root) });
+    entityBindings.set(root, bindWorldEntity(world, root));
   };
   const unbindEntity = (root: THREE.Object3D): void => {
     entityBindings.get(root)?.unbind();
@@ -352,6 +355,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     getManifest,
     fetchFn,
     ambiencePool: services.ambience,
+    playback,
     worlds,
     isDisposed: () => disposed,
     disposeEntities: disposeWorldEntities,

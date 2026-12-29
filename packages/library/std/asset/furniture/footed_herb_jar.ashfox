@@ -37,5 +37,6 @@ model footed_herb_jar {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : vessel.Vessel { height = 3u; frame = rigid.RigidRig; skin = FootedHerbJarFinish; }
+  use body : vessel.FootedHerbJarBase { frame = rigid.RigidRig; skin = FootedHerbJarFinish; }
+  use shell : vessel.Vessel { height = 3u; frame = rigid.RigidRig; skin = FootedHerbJarFinish; }
 }

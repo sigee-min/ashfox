@@ -7,9 +7,9 @@ model locker_vault {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube base { at = (-6u, 0u, -4u); size = (12u, 12u, 8u); surface = coat.rail0; }
+        cube base { collision { mode = proxy; box { from = (0u, 0u, 0u); to = (12u, 14u, 8u); } } at = (-6u, 0u, -4u); size = (12u, 12u, 8u); surface = coat.rail0; }
         cube door { at = (-5u, 2u, -5u); size = (10u, 8u, 1u); surface = coat.band0; }
-        cube lock { at = (-2u, 12u, -2u); size = (4u, 2u, 4u); surface = coat.diode0; }
+        cube lock { collision { mode = exclude; } at = (-2u, 12u, -2u); size = (4u, 2u, 4u); surface = coat.diode0; }
       }
     }
   }

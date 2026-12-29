@@ -1,0 +1,16 @@
+ashfox 1
+model vase_pair {
+  import "std/model/rig/rigid" as rigid;
+  import "std/model/prop/vessel" as vessel;
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  traits { tags = [ceramic_vase, vase]; access = [north]; activities = [pour]; contact = stone; mount = surface; }
+  anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "pour"; }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use foot0 : vessel.DisplayVaseFoot { frame = rigid.RigidRig; skin = finishes.FootedVaseFinish; offset = -5u; }
+  use shell0 : vessel.Vessel { offset = -5u; height = 4u; frame = rigid.RigidRig; skin = finishes.FootedVaseFinish; }
+  use foot1 : vessel.DisplayVaseFoot { frame = rigid.RigidRig; skin = finishes.FootedVaseFinish; offset = 0u; }
+  use shell1 : vessel.Vessel { offset = 0u; height = 4u; frame = rigid.RigidRig; skin = finishes.FootedVaseFinish; }
+}

@@ -130,13 +130,14 @@ export async function run() {
     const matrix = new THREE.Matrix4().makeTranslation(i ? -1 : 1, 0, 0);
     return { geometry, material, matrix, joint: i ? { driver, local: matrix } : undefined };
   });
-  const model = { design: { id: 'drawer', pivot: [0, 0], batch: {} }, parts, bounds: new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(3, 1, 1)),
+  const model = { design: { id: 'drawer', pivot: [0, 0] }, parts, bounds: new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(3, 1, 1)),
     motion: { pose: (_, t) => driver.matrixWorld.makeTranslation(t, 0, 0) } };
   const draw = createRegionalDraw({ root: room, atmosphere: noop, bindFlora: noop, pomOptions: () => ({}), uniformsOf: noop, compile: noop, waterMeshes: new Set() },
     { blockMeters: 1, archetypes: [model.design] }, new Map([[0, model]]));
-  const places = [0, 1.4].map(y => new THREE.Matrix4().makeTranslation(0, y, 0));
-  const furnish = () => draw.furnish(new Map([[0, places]]), new Set());
-  furnish();
+  const tile = { tile: { level: 0, x: 0, z: 0 }, root: new THREE.Group(), meshes: [], plants: [],
+    placements: [0, 3].map(y => ({ archetype: 0, turn: 0, x: 0, y, z: 0 })) };
+  const show = (visible) => { draw.show(tile, visible); draw.flush(); };
+  show(true);
   let mrt, ids, previous, resolved, fail = false;
   const render = r.render.bind(r);
   r.render = (scene, camera) => {
@@ -166,12 +167,12 @@ export async function run() {
   const prior = project(1);
   pdCam.position.x += 0.15; pdCam.updateMatrixWorld();
   sample(0.25, prior - project(1), 'camera');
-  places.reverse(); furnish(); sample(0.25, 0, 'swap');
-  draw.furnish(new Map(), new Set()); draw.forget(0); furnish(); sample(0, 0, 'reload');
+  show(false); tile.placements.reverse(); show(true); sample(0.25, 0, 'swap');
+  show(false); draw.forget(0); show(true); sample(0, 0, 'reload');
   sample(0.3, 0, 'reset', true);
   sample(0, 0, 'rest', false, new THREE.Vector3(80, 0, 0));
   sample(0.4, 0, 'resume');
-  draw.furnish(new Map(), new Set());
+  show(false); draw.forget(0);
   const pixels = new Uint8Array(32).fill(255); pixels[19] = pixels[27] = 0;
   const base = new THREE.DataArrayTexture(pixels, 2, 2, 2); base.needsUpdate = true;
   const page = { base, mr: layer, normal: layer, layers: 2, size: 2 };
@@ -179,9 +180,9 @@ export async function run() {
     part.surface = { page, layer: { layer: i, page: 0, width: 2, height: 2 } };
     part.material = new THREE.MeshStandardMaterial({ alphaTest: 0.5, emissive: new THREE.Color(0, i * 0.5, 0) });
   });
-  const tile = { tile: { level: 0, x: 0, z: 0 }, root: new THREE.Group(), meshes: [], plants: [],
-    placements: [-4, 0].map(x => ({ archetype: 0, turn: 0, x, y: 0, z: 0 })) };
-  draw.show(tile, true); draw.flush();
+  model.design.batch = {};
+  tile.placements = [-4, 0].map(x => ({ archetype: 0, turn: 0, x, y: 0, z: 0 }));
+  show(true);
   const at = (x) => Math.floor((0.5 + project(x)) * mrt.width);
   const id = (x, target = ids) => { r.setRenderTarget(target); const [lo, mid, hi] = px(at(x), mrt.height / 2); r.setRenderTarget(null); return lo + 256 * mid + 65536 * hi; };
   const check = (label, t, reject, { same = true, cut = false, eye = pdCam.position } = {}) => {

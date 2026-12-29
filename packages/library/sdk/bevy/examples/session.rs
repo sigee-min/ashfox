@@ -6,9 +6,8 @@ use ashfox_bevy::{
             sprite::{SpriteDraw, SpriteView},
             ui::{BitmapRun, Face},
         },
-        regional::{
-            LeafMotion,
-            spatial::{Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld},
+        regional::spatial::{
+            Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld,
         },
     },
     *,
@@ -66,10 +65,8 @@ struct Harbor {
     wheel: Vec<(String, i32, i32)>,
     turns: u8,
     door: [f64; 3],
+    panels: Vec<[i32; 3]>,
     cell: [i32; 3],
-    pivot: [f64; 3],
-    placement: String,
-    leaf: String,
     title: String,
     bank: Vec<String>,
     keys: BTreeMap<String, String>,
@@ -455,6 +452,7 @@ impl Session {
         world: &mut SpatialWorld,
         credit: &mut SpatialAllowance,
         logic: &mut Interactions,
+        commands: &mut Commands,
         forward: V,
     ) {
         let data = &self.host.data;
@@ -523,18 +521,6 @@ impl Session {
             exclusive: false,
             occupied: false,
             passage: None,
-            leaf: (verb == "Open").then(|| InteractionLeaf {
-                placement: data.placement.clone(),
-                id: data.leaf.clone(),
-                pivot: data.pivot.into(),
-                axis: V::Y,
-                motion: LeafMotion::Hinge,
-                initial: 0.,
-                closed: 0.,
-                open: 90.,
-                step: 90.,
-                obstruction: Obstruction::Reverse,
-            }),
         }];
         let views = [InteractionView {
             actor: id("viewer"),
@@ -544,7 +530,7 @@ impl Session {
             min_cosine: 0.65,
         }];
         let pending = self.pending.take();
-        let commands = pending
+        let requests = pending
             .as_ref()
             .map_or(&[][..], |p| std::slice::from_ref(&p.command));
         let permit = |_: &InteractionCommand| {
@@ -556,8 +542,7 @@ impl Session {
             tick: self.tick,
             views: &views,
             targets: &targets,
-            bodies: &[],
-            commands,
+            commands: requests,
             permit: &permit,
         };
         let result = logic
@@ -589,6 +574,29 @@ impl Session {
         if let Some(r) = result.results.first() {
             self.sequence += 1;
             if r.status == InteractionStatus::Accepted {
+                if verb == "Open" {
+                    let panels = data.panels.clone();
+                    commands.queue(move |world: &mut World| {
+                        let state = world.resource::<AshfoxRegionalState>();
+                        let Some(base) = state.revision().cloned() else {
+                            return;
+                        };
+                        let edits: Vec<_> = panels
+                            .into_iter()
+                            .filter_map(|cell| {
+                                let [x, y, z] = cell.map(f64::from);
+                                let mut hit = state
+                                    .pick_block([x + 0.5, y + 0.5, z + 1.], [0., 0., -1.])
+                                    .ok()??;
+                                hit.value.state = 1;
+                                (hit.cell == cell).then_some(hit)
+                            })
+                            .collect();
+                        if !edits.is_empty() {
+                            let _ = world.apply_edits(&base, &edits, &[]);
+                        }
+                    });
+                }
                 self.accept(verb, focus)
             } else {
                 self.host.message = "Access denied".into()
@@ -697,6 +705,7 @@ fn advance(
     mut world: ResMut<SpatialWorld>,
     mut credit: ResMut<SpatialAllowance>,
     mut logic: ResMut<Interactions>,
+    mut commands: Commands,
 ) {
     let g = &mut *game;
     let (window, cursor) = &mut *window;
@@ -752,6 +761,7 @@ fn advance(
         &mut world,
         &mut credit,
         &mut logic,
+        &mut commands,
         pose.forward().as_dvec3(),
     );
     window.ime_enabled = g.entry.active(&focus);
@@ -1585,10 +1595,8 @@ fn capsule_travel() {
                     prompt: "Take".into(),
                     occupied: false,
                     exclusive: true,
-                    leaf: None,
                     passage: None,
                 }],
-                bodies: &[],
                 commands: &[cmd.clone(), cmd],
                 permit: &|_| true,
             },

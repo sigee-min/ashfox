@@ -1,12 +1,14 @@
 ashfox 1
 // Loft cottage: the hearth warms the west gable; the stair climbs the east wall to a parents' chamber.
 module loft_cottage {
+  import "std/structure/arrangement/groups" as groups;
   import "std/structure/block/shapes" as shapes;
   import "std/structure/block/solids" as solids;
   import "std/structure/block/trees" as trees;
-  import "std/asset/furniture/double_bed" as f_double_bed;
+  import "std/asset/furniture/double_head" as f_double_bed_head;
+  import "std/asset/furniture/double_foot" as f_double_bed_foot;
   import "std/asset/furniture/fireplace" as f_fireplace;
-  import "std/asset/furniture/handled_jug" as f_handled_jug;
+  import "std/asset/furniture/display_jug" as f_display_jug;
   import "std/asset/furniture/linen_grain_sacks" as f_linen_grain_sacks;
   import "std/asset/furniture/oak_chair" as f_oak_chair;
   import "std/asset/furniture/oak_sconce" as f_oak_sconce;
@@ -77,7 +79,7 @@ module loft_cottage {
         interior {
           dna { arch = rustic; mood = warm_hearth; }
           architecture { ceiling = open_truss; baseboard = trim; }
-          place bed { asset = f_double_bed; at = (2, 5, 4); facing = east; against = wall; }
+          place bed_head { asset = f_double_bed_head; group = groups.DoubleBed; at = (2, 5, 4); facing = east; against = wall; }
           place press { asset = f_wardrobe; at = (4, 5, 5); facing = north; against = wall; }
           place light { asset = f_pendant; }
           lighting { contact_ao_strength = 0.42; }

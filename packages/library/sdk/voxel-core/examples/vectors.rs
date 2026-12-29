@@ -32,18 +32,6 @@ fn main() -> Result<(), Error> {
         assert!(Palette::decode(&bad).is_err());
     }
     let boxes = [[1., 0., 3., 5., 6., 9.], [2., 1., 3., 8., 9., 10.]];
-    let panel = Block::custom("panel", 0x24, &boxes)?;
-    for (i, code) in [2, 5].into_iter().enumerate() {
-        let mut expected = boxes[i];
-        for facing in 0..4 {
-            let (bits, mut shape) = panel.pose(facing, code)?;
-            assert_eq!(bits, code * 4 + facing);
-            assert_eq!(shape.next(), Some(expected));
-            let [x, y, z, a, b, c] = expected;
-            expected = [16. - c, y, x, 16. - z, b, a];
-        }
-    }
-    assert!(panel.pose(4, 2).is_err() && panel.pose(0, 1).is_err());
     assert!(Block::custom("bad", 0, &boxes).is_err());
     assert!(Block::custom("bad", 1, &[[0.; 6]; 3]).is_err());
     let mut placement = [0; 21];
@@ -160,6 +148,48 @@ fn main() -> Result<(), Error> {
         placement: Placement::decode(&[0; 21])?,
         ..tiles[0]
     }];
+    let mixed = blocks
+        .into_iter()
+        .chain(Block::custom("widget", 0x24, &boxes)?)
+        .collect::<Vec<_>>();
+    let mut installed = World::open(expected, &mixed, &flat, budget)?;
+    let cell = Cell(0, [0; 3]);
+    for state in [2, 5] {
+        for facing in 0..4 {
+            let value = CellValue {
+                block_id: 2,
+                facing,
+                state,
+            };
+            let after = installed.resolve(value, 1)?;
+            let before = installed.cell(cell)?;
+            let expected = installed.revision();
+            let cmd = Command {
+                expected,
+                sequence: expected.revision + 1,
+            };
+            let pending = installed.stage(
+                cmd,
+                &[Edit {
+                    cell,
+                    before,
+                    after,
+                }],
+                &[],
+                &mut || false,
+            )?;
+            let n = pending.dirty().len();
+            pending.commit(n, &[])?;
+            assert_eq!(installed.delta().next(), Some(DeltaCell { cell, value }));
+            let bounds = installed.cell_box(cell, 0)?.unwrap();
+            let [x, y, z] = core::array::from_fn(|i| (bounds.min[i] + bounds.max[i]) / 2.);
+            assert_eq!(
+                installed.ray([x, y, z], [0., 1., 0.], 1)?.unwrap().cell,
+                cell
+            );
+            assert_eq!(installed.ray([0., 0., 0.], [0., 1., 0.], 1)?, None);
+        }
+    }
     let world = World::open(expected, &rows, &flat, budget)?;
     let diagonal = [64. / 3f64.sqrt(); 3];
     assert_eq!(world.ray([2.; 3], diagonal, 1)?, None);
@@ -194,7 +224,7 @@ fn main() -> Result<(), Error> {
         steps: 65536,
         ..budget
     };
-    let mut sparse_world = World::open(expected, &blocks, &floating, sky_budget)?.with_ground(
+    let mut sparse_world = World::open(expected, &mixed, &floating, sky_budget)?.with_ground(
         [[-1, -1], [-1, 0], [0, -1], [0, 0]]
             .map(|at| GroundLeaf {
                 at,
@@ -204,7 +234,7 @@ fn main() -> Result<(), Error> {
             .to_vec(),
     )?;
     let cell = Cell(0, [8, 8192, 8]);
-    for (before, after) in [(0, 1), (1, 0)] {
+    for (before, after) in [(0, 1), (1, 3), (3, 0)] {
         let rev = sparse_world.revision();
         let cmd = Command {
             expected: rev,
@@ -222,13 +252,13 @@ fn main() -> Result<(), Error> {
         let n = pending.dirty().len();
         pending.commit(n, &[])?;
         assert_eq!(sparse_world.cell(cell)?, after);
-        assert_eq!(sparse_world.corner(0, [8, 31, 8], 3)?[0] < 255, after != 0);
-        assert_eq!(sparse_world.resident(), 1 + usize::from(after));
+        assert_eq!(sparse_world.corner(0, [8, 31, 8], 3)?[0] < 255, after == 1);
+        assert_eq!(sparse_world.resident(), 1 + usize::from(after != 0));
         assert_eq!(
             sparse_world
-                .ray([8.5, 9000., 8.5], [0., -9001., 0.], 1)?
+                .ray([8.2, 9000., 8.5], [0., -9001., 0.], 1)?
                 .map(|h| h.cell),
-            (after == 1).then_some(cell)
+            (after != 0).then_some(cell)
         );
     }
     // All eight incident bricks read the shared vertex. Compare each face

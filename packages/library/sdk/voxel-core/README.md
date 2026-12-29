@@ -177,8 +177,8 @@ Only points on exposed spans are initialized and sampled. Both adapters derive t
 
 1. Check permissions in the adapter. Pass the exact world, digest, generation
    and revision with the next contiguous command sequence (revision plus one).
-   A batch gives one absolute before and after per cell. Live edits place into
-   air or remove a named block. Supply current occupant bounds at both boundaries.
+   A batch gives one absolute before and after per cell. Use `block_id` and `resolve` to select
+   a linked variant for a write. Air removes a block. Supply current occupant bounds at both boundaries.
 2. `stage` returns an exclusive `Pending` borrow. Its `current()` still reads the
    published revision. Each dirty slot names one tile and a complete light page.
    A geometry flag requests replacement of that brick's quad prefix and palette.
@@ -193,18 +193,19 @@ Only points on exposed spans are initialized and sampled. Both adapters derive t
    sparse patch without allocating. Read geometry, light and queries from the
    returned revision together.
 
-### AFXD v1
+### AFXD v2
 
-The existing document codec validates the envelope, revision cut and unrelated
-gameplay sections. Project only its cells into `Delta`, resolving placement and
-local coordinate from the immutable delivery and sorting by cell identity.
-The placement ID is runtime context. Persist only the existing AFXD coordinates
-and optional logical names. `restore` checks each before value against the base,
-undoes omitted substitutions and stages differences through the live transaction.
-It can restore a material substitution directly. Replaying the same cut leaves
-no dirty pages. Use `Pending::replay` to suppress historical effects. Save
-`World::delta()` and `cut()` through the codec with the other document fields
-unchanged. Runtime command order remains monotonic across restores.
+The codec checks the world ID and base digest, revision, tick, period and application
+sections. Sort changes by signed absolute X, Y and Z. Each row stores those three
+little-endian i32 coordinates, a one-based little-endian u16 definition ID and
+one byte with facing in bits 0–1 and pose in bits 2–5. The top two bits are zero.
+Air is the all-zero triple. Omit cells equal to their baked values.
+
+Use the immutable delivery to resolve placement and local coordinates, then sort
+by local cell identity for `restore`. The kernel checks each final value against
+the linked definitions and stages omitted changes back to their baked values.
+The saved cut is independent of the monotonic command revision. Restore never
+dispatches presentation cues.
 
 ## Local WebAssembly artifact
 

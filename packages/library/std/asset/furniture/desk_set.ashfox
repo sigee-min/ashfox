@@ -1,0 +1,15 @@
+ashfox 1
+model desk_set {
+  import "std/model/rig/rigid" as rigid;
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  import "std/asset/furniture/accounts" as accounts;
+  traits { tags = [desk_set]; access = [north]; activities = [trade, write, weigh]; contact = wood; mount = surface; }
+  anchor inspect : frame.Examine { at = (1u, 4u, -6u); action = "trade"; }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = rigid.RigidRoot;
+  use book : accounts.Ledger { across = -5u; depth = -6u; rigging = rigid.RigidRig; book = finishes.OpenLedgerFinish; }
+  use ink : accounts.Quill { across = 1u; depth = -6u; rigging = rigid.RigidRig; ink = finishes.QuillAndInkFinish; detail = accounts.Detail; }
+  use scale : accounts.Scales { across = 8u; depth = -7u; rigging = rigid.RigidRig; scale = finishes.BalanceScalesFinish; }
+}

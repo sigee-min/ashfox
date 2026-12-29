@@ -87,7 +87,7 @@ export function deltaCheck(doc: DeltaDocument, base: DeltaBase) {
       Number.isFinite(doc.period * doc.tick),
   );
   deltaRequire(doc.revision > 0 || !doc.cells.length);
-  for (const c of doc.cells) deltaRequire(c.before !== c.after && base.cell(c));
+  for (const c of doc.cells) deltaRequire(base.cell(c));
   const actors = new Map(base.entities);
   for (const id of doc.removed) deltaRequire(actors.delete(id));
   for (const e of doc.entities) {
@@ -152,9 +152,7 @@ function readVoxelCut(bytes: Uint8Array) {
       !doc.windows.length,
     'application',
   );
-  deltaRequire(
-    (doc.revision > 0 || !doc.cells.length) && doc.cells.every((c) => c.before !== c.after),
-  );
+  deltaRequire(doc.revision > 0 || !doc.cells.length);
   return doc;
 }
 

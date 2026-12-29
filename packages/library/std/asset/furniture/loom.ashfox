@@ -11,17 +11,17 @@ model loom {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube leftFront { at = (-13u, 0u, -5u); size = (2u, 4u, 2u); surface = skin.spruce1; }
-        cube leftRear { at = (-13u, 0u, 3u); size = (2u, 4u, 2u); surface = skin.spruce1; }
-        cube rightFront { at = (11u, 0u, -5u); size = (2u, 4u, 2u); surface = skin.spruce1; }
-        cube rightRear { at = (11u, 0u, 3u); size = (2u, 4u, 2u); surface = skin.spruce1; }
+        cube leftFront { collision { mode = exclude; } at = (-13u, 0u, -5u); size = (2u, 4u, 2u); surface = skin.spruce1; }
+        cube leftRear { collision { mode = exclude; } at = (-13u, 0u, 3u); size = (2u, 4u, 2u); surface = skin.spruce1; }
+        cube rightFront { collision { mode = exclude; } at = (11u, 0u, -5u); size = (2u, 4u, 2u); surface = skin.spruce1; }
+        cube rightRear { collision { mode = exclude; } at = (11u, 0u, 3u); size = (2u, 4u, 2u); surface = skin.spruce1; }
         cube base { at = (-13u, 4u, -5u); size = (26u, 2u, 10u); surface = skin.oak1; }
-        cube roller { at = (-11u, 24u, 1u); size = (22u, 2u, 2u); surface = skin.birch1; }
-        cube warp { at = (-9u, 6u, 1u); size = (18u, 18u, 1u); surface = skin.linen1; }
-        cube weft { at = (-9u, 6u, 0u); size = (18u, 7u, 1u); surface = skin.crimson1; }
-        cube shuttle { at = (-11u, 14u, 0u); size = (22u, 1u, 1u); surface = skin.oak2; }
-        cube left { at = (-13u, 6u, 0u); size = (2u, 21u, 4u); surface = skin.spruce2; }
-        cube right { at = (11u, 6u, 0u); size = (2u, 21u, 4u); surface = skin.spruce2; }
+        cube roller { collision { mode = exclude; } at = (-11u, 24u, 1u); size = (22u, 2u, 2u); surface = skin.birch1; }
+        cube warp { collision { mode = proxy; box { from = (-4u, 0u, -1u); to = (22u, 21u, 3u); } } at = (-9u, 6u, 1u); size = (18u, 18u, 1u); surface = skin.linen1; }
+        cube weft { collision { mode = exclude; } at = (-9u, 6u, 0u); size = (18u, 7u, 1u); surface = skin.crimson1; }
+        cube shuttle { collision { mode = exclude; } at = (-11u, 14u, 0u); size = (22u, 1u, 1u); surface = skin.oak2; }
+        cube left { collision { mode = exclude; } at = (-13u, 6u, 0u); size = (2u, 21u, 4u); surface = skin.spruce2; }
+        cube right { collision { mode = exclude; } at = (11u, 6u, 0u); size = (2u, 21u, 4u); surface = skin.spruce2; }
       }
     }
   }

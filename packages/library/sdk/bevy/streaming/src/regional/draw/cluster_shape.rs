@@ -1,6 +1,6 @@
 //! Resolve the writer's joint runs once, in the local frame of the moving
 //! ancestor. The native animation player then moves the cluster as a child.
-use ashfox_bevy_foundation::regional::RegionalBatch;
+use ashfox_bevy_foundation::{assets::game::PackBlock, regional::RegionalBatch};
 use bevy::{
     animation::{AnimatedBy, AnimationTargetId},
     camera::primitives::Aabb,
@@ -15,6 +15,8 @@ type Corner = [[f32; 4]; 4];
 pub(super) struct Surface {
     pub page: Option<usize>,
     pub cutoff: u32,
+    pub blend: bool,
+    pub emission: u32,
     pub flora: [u32; 4],
     pub two_sided: bool,
 }
@@ -74,6 +76,7 @@ pub(super) struct Shape {
     pub corners: Vec<Corner>,
     pub rig: Rig,
     pub rows: Vec<Row>,
+    pub poses: [Vec<Transform>; 16],
 }
 #[derive(Default)]
 struct Scene {
@@ -162,10 +165,18 @@ fn points(
         .ok()?
         .unwrap_or_default()
         .params();
+    let emission = material
+        .extras()
+        .as_ref()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s.get()).ok())
+        .and_then(|e| e["ashfoxEmissionOnly"]["gain"].as_f64())
+        .unwrap_or_default() as f32;
     let surface = Surface {
+        emission: emission.to_bits(),
         flora: flora.to_array().map(f32::to_bits),
         page: map.map(|m| m.page),
         cutoff: cutoff.to_bits(),
+        blend: material.alpha_mode() == gltf::material::AlphaMode::Blend,
         two_sided: material.double_sided(),
     };
     let read = p.reader(|_| Some(bin));
@@ -221,7 +232,7 @@ fn points(
             Vec3::from_array(material.emissive_factor())
                 .extend(pbr.roughness_factor())
                 .to_array(),
-            [pbr.metallic_factor(), 0., 0., 0.],
+            [pbr.metallic_factor(), tint.w, 0., 0.],
             [0.; 4],
             [0.; 4],
         ],
@@ -303,14 +314,46 @@ impl Shape {
                 driver,
                 bounds: Aabb::from_min_max(min, max),
                 surface: points.surface,
-                shadow,
+                shadow: shadow && !points.surface.blend,
             });
         }
         Some(())
     }
 }
 
-pub(super) fn decode(bytes: &[u8], batch: &RegionalBatch) -> Option<Shape> {
+// The published frames are in sixteenths from the cell corner. Vertices
+// here are in metres from its centre, already transformed into their bind pose.
+pub(super) fn held_parts(block: &PackBlock, values: &[f64]) -> Vec<Transform> {
+    let mut parts = vec![Transform::IDENTITY];
+    if let Some(states) = &block.states {
+        for ((frame, part), &value) in block
+            .definition
+            .frames
+            .iter()
+            .zip(&states.parts)
+            .zip(values)
+        {
+            let mut frame = Mat4::from_cols_array(&frame.map(|n| n as f32));
+            frame.w_axis -= Vec4::new(8., 0., 8., 0.);
+            let bind = Mat4::from_scale(Vec3::splat(1. / 16.)) * frame;
+            let (index, slide) = part.motion.axis();
+            let axis = [Vec3::X, Vec3::Y, Vec3::Z][index];
+            let delta = if slide {
+                Mat4::from_translation(axis * (value as f32 / 16.))
+            } else {
+                Mat4::from_axis_angle(axis, (value as f32).to_radians())
+            };
+            parts.push(Transform::from_matrix(bind * delta * bind.inverse()));
+        }
+    }
+    parts
+}
+
+pub(super) fn decode(
+    bytes: &[u8],
+    batch: &RegionalBatch,
+    block: Option<&PackBlock>,
+) -> Option<Shape> {
     let glb = gltf::Gltf::from_slice_without_validation(bytes).ok()?;
     let bin = glb.blob.as_deref()?;
     let mut scene = Scene::default();
@@ -318,6 +361,13 @@ pub(super) fn decode(bytes: &[u8], batch: &RegionalBatch) -> Option<Shape> {
         scene.walk(node, None, &mut Vec::new());
     }
     let mut shape = Shape::default();
+    if let Some(b) = block
+        && let Some(states) = &b.states
+    {
+        for pose in &states.poses {
+            shape.poses[pose.code as usize] = held_parts(b, &pose.values);
+        }
+    }
     for node in glb
         .nodes()
         .filter(|n| scene.matrices.contains_key(&n.index()))
@@ -329,31 +379,46 @@ pub(super) fn decode(bytes: &[u8], batch: &RegionalBatch) -> Option<Shape> {
             let held = points(p, bin, &matrices, batch)?;
             let mut groups = Vec::<(Option<usize>, Vec<u32>)>::new();
             let mut next = 0;
-            for run in batch
-                .runs
-                .iter()
-                .filter(|r| r.node == node.index() && r.primitive == index)
-            {
-                if run.first != next {
+            let mut append = |first: u32, count: u32, driver: Option<usize>| {
+                if first != next {
                     return None;
                 }
-                next = next.checked_add(run.count)?;
+                next = first.checked_add(count)?;
                 let group = groups
                     .iter()
-                    .position(|g| g.0 == run.driver)
+                    .position(|g| g.0 == driver)
                     .unwrap_or_else(|| {
-                        groups.push((run.driver, Vec::new()));
+                        groups.push((driver, Vec::new()));
                         groups.len() - 1
                     });
                 groups[group]
                     .1
-                    .extend_from_slice(held.indices.get(run.first as usize..next as usize)?);
+                    .extend_from_slice(held.indices.get(first as usize..next as usize)?);
+                Some(())
+            };
+            if let Some(b) = block {
+                for &[m, p, first, count, part] in &b.definition.runs {
+                    if m as usize == mesh.index() && p as usize == index {
+                        append(first, count, (part != 0).then_some(part as usize))?;
+                    }
+                }
+                if next == 0 {
+                    continue;
+                }
+            } else {
+                for run in batch
+                    .runs
+                    .iter()
+                    .filter(|r| r.node == node.index() && r.primitive == index)
+                {
+                    append(run.first, run.count, run.driver)?;
+                }
             }
             if next as usize != held.indices.len() {
                 return None;
             }
             for (driver, indices) in groups {
-                let local = if let Some(d) = driver {
+                let local = if let Some(d) = driver.filter(|_| block.is_none()) {
                     scene.matrices.get(&d)?.inverse()
                 } else {
                     Mat4::IDENTITY
@@ -362,8 +427,8 @@ pub(super) fn decode(bytes: &[u8], batch: &RegionalBatch) -> Option<Shape> {
             }
         }
     }
-    if shape.rows.iter().any(|r| r.driver.is_some()) {
+    if block.is_none() && shape.rows.iter().any(|r| r.driver.is_some()) {
         shape.rig = scene.rig;
     }
-    Some(shape)
+    (!shape.rows.is_empty()).then_some(shape)
 }
