@@ -264,11 +264,9 @@ export const bakeClipWithFootLockSpecs = (
   const baked = deepFreeze({
     id: clip.id,
     name: clip.name,
-    ...(clip.purpose && { purpose: clip.purpose }),
     duration: clip.duration,
     fps: clip.fps,
     loop: clip.loop,
-    loopMode: clip.loopMode ?? clip.loop,
     channels,
     cues: normalizeMotionCues(clip.cues ?? [], evaluator.gaitCues),
     ...(travel && { travel }),

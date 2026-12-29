@@ -12,7 +12,6 @@ export interface AssetKeyframeDecl {
   readonly kind: 'keyframe';
   readonly time: ProgramExpr;
   readonly value: ProgramExpr;
-  readonly interpolation: 'linear' | 'step' | 'catmullrom';
   readonly curve: AssetCurveDecl;
   readonly span: SourceSpan;
 }

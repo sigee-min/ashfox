@@ -1,7 +1,7 @@
 import type { LoadWindow, MotionSource } from '../../../../animation/contract';
 import type { AssetPropertyDecl, AssetValueType } from '../../../../project/program/asset/contract';
 import type { ProgramExpr } from '../../../../project/program/syntax/contract';
-import { toFloat, type TypedRigContract } from '../ir';
+import type { TypedRigContract } from '../ir';
 import { nameValue, type LowerScope } from './scope';
 
 const tuple = (expr: ProgramExpr, count: number) => {
@@ -10,10 +10,10 @@ const tuple = (expr: ProgramExpr, count: number) => {
   return expr.values;
 };
 const scalar = (s: LowerScope, expr: ProgramExpr, type: AssetValueType = 'ratio') => {
-  const number = s.eval(expr, type);
-  if (number?.kind !== 'number' || !Number.isFinite(toFloat(number)))
+  const value = s.scalar(expr, type);
+  if (value === null || !Number.isFinite(value))
     throw new RangeError('Expected a finite ' + type + ' in travel.');
-  return toFloat(number);
+  return value;
 };
 const angle = (s: LowerScope, e: ProgramExpr) => (scalar(s, e, 'degree') * Math.PI) / 180;
 const interval = (s: LowerScope, a: ProgramExpr, b: ProgramExpr) => {

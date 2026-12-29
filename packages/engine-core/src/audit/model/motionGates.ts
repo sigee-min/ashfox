@@ -89,9 +89,7 @@ const maxPelvisRelY = (animClip: AnimationClip, hipId: string | undefined): numb
   const ch = Object.values(animClip.channels).find(
     (c) => c.targetNodeId === hipId && c.property === 'position',
   );
-  return ch && ch.keys.length > 0
-    ? Math.max(...ch.keys.map((k) => (typeof k.value[1] === 'number' ? k.value[1] : 0)))
-    : 0;
+  return ch && ch.keys.length > 0 ? Math.max(...ch.keys.map((k) => k.value[1])) : 0;
 };
 
 const sampleObbFrameMetrics = (
