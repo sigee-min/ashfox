@@ -7,7 +7,7 @@ import {
 } from '@ashfox/internal-contracts';
 import type { ScoringData, SoundProduct } from './contract';
 import { fail } from './validate';
-import { analyzeSoundProducts, type AnalyzedVariant, type SoundAnalysis } from './soundVariants';
+import { analyzeSoundProducts, type AnalyzedVariant, type SoundAnalysis } from './auditMetrics';
 import {
   evaluateDynamics,
   evaluatePolish,

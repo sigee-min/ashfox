@@ -1,6 +1,7 @@
-import { clamp, lerp, smoothstep01 } from '@ashfox/internal-contracts';
+import { clamp } from '@ashfox/internal-contracts';
 import type { GrainBankData, GranularSource } from './contract';
 import { evaluate } from './curve';
+import { createSmoothNoise } from './random';
 
 const TAU = Math.PI * 2;
 const MAX_GRAINS = 24;
@@ -216,39 +217,21 @@ export const createGranular = (
   const ringL = new Float64Array(RING_SIZE);
   const ringR = new Float64Array(RING_SIZE);
   let ringIdx = 0;
-  const slowStep = Math.max(64, Math.round(rate * 0.14));
-  const fastStep = Math.max(32, Math.round(rate * 0.045));
-  let slowFrame = 0,
-    slowPrev = turbRand(),
-    slowNext = turbRand();
-  let fastFrame = 0,
-    fastPrev = turbRand(),
-    fastNext = turbRand();
+  const nextSlow = createSmoothNoise(Math.max(64, Math.round(rate * 0.14)), turbRand);
+  const nextFast = createSmoothNoise(Math.max(32, Math.round(rate * 0.045)), turbRand);
   const invLen = 1 / Math.max(1, length - 1);
   const grainMs = source.grainMs ?? bank.length;
   const spread = source.spread ?? bank.spread;
   const burstAmt = source.burstiness ?? 0.25;
   const turbAmt = source.turbulence ?? 0.3;
-  const stereoWidth = clamp(source.stereoWidth ?? 0.75, 0, 1);
+  const stereoWidth = source.stereoWidth ?? 0.75;
   const itdMs = source.itdMs ?? 0.28;
   let burstRemaining = 0,
     burstCountdown = 0;
 
   return (i: number, outLR: Float64Array): void => {
     const u = i * invLen;
-    if (slowFrame >= slowStep) {
-      slowPrev = slowNext;
-      slowNext = turbRand();
-      slowFrame = 0;
-    }
-    if (fastFrame >= fastStep) {
-      fastPrev = fastNext;
-      fastNext = turbRand();
-      fastFrame = 0;
-    }
-    const turbVal =
-      0.7 * lerp(slowPrev, slowNext, smoothstep01(slowFrame++ / slowStep)) +
-      0.3 * lerp(fastPrev, fastNext, smoothstep01(fastFrame++ / fastStep));
+    const turbVal = 0.7 * nextSlow() + 0.3 * nextFast();
     const turbMod = Math.max(0.15, 1 + turbAmt * (turbVal * 2 - 1) * 0.85);
     const baseHz =
       (source.pitch !== undefined ? evaluate(source.pitch, u) : bank.pitch) *

@@ -1,7 +1,11 @@
 import { forEachPixelFontDot } from '@ashfox/internal-contracts';
 import { evaluateSoundAnalysis, type SoundAuditReport } from './audit';
-import { type SoundMetrics } from './auditMetrics';
-import { analyzeSoundProducts, type AnalyzedVariant, type SoundAnalysis } from './soundVariants';
+import {
+  analyzeSoundProducts,
+  type AnalyzedVariant,
+  type SoundAnalysis,
+  type SoundMetrics,
+} from './auditMetrics';
 import { FFT_SIZE } from './auditSpectrum';
 import type { SoundProduct } from './contract';
 

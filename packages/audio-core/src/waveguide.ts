@@ -1,12 +1,40 @@
 import { clamp } from '@ashfox/internal-contracts';
 import type { WaveguideSource } from './contract';
 import { evaluate } from './curve';
+import { stepDcBlock, TAU } from './dsp';
 import { createSvf } from './filter';
-import { DC_BLOCK_POLE, tunedLoopDelay, type LoopFilters } from './waveguideTuning';
 
 const BUF_SIZE = 8192;
 const BUF_MASK = BUF_SIZE - 1;
-const TAU = Math.PI * 2;
+const DC_BLOCK_POLE = 0.996;
+
+interface LoopFilters {
+  readonly allpass?: number;
+  readonly lowpass: number;
+}
+
+/** Phase (radians) of a first-order section (b0 + b1 z^-1) / (1 + a1 z^-1) at `w` rad/sample. */
+const firstOrderPhase = (b0: number, b1: number, a1: number, w: number): number => {
+  const c = Math.cos(w);
+  const s = Math.sin(w);
+  return Math.atan2(-b1 * s, b0 + b1 * c) - Math.atan2(-a1 * s, 1 + a1 * c);
+};
+
+const tunedLoopDelay = (
+  filters: LoopFilters,
+  rate: number,
+  hz: number,
+  inverted = false,
+  extraPhase = 0,
+): number => {
+  const w = (TAU * hz) / rate;
+  const target = inverted ? rate / (2 * hz) : rate / hz;
+  const ap =
+    filters.allpass === undefined ? 0 : firstOrderPhase(filters.allpass, 1, filters.allpass, w);
+  const lp = firstOrderPhase(filters.lowpass, 0, filters.lowpass - 1, w);
+  const dc = firstOrderPhase(1, -1, -DC_BLOCK_POLE, w);
+  return target + (ap + lp + dc + extraPhase) / w;
+};
 
 interface DelayLoop {
   readonly buf: Float64Array;
@@ -48,13 +76,6 @@ const stepDispersion = (loop: DelayLoop, x: number, coeff: number): number => {
   const y = coeff * (x - loop.apY) + loop.apX;
   loop.apX = x;
   loop.apY = y;
-  return y;
-};
-
-const stepDcBlock = (loop: DelayLoop, x: number): number => {
-  const y = x - loop.dcX + DC_BLOCK_POLE * loop.dcY;
-  loop.dcX = x;
-  loop.dcY = y;
   return y;
 };
 
@@ -121,7 +142,11 @@ const createPluckSampler = (
     const bridge = readFractional(loop.buf, loop.writeIdx, Math.max(2, delay * 0.18));
     const disp = stepDispersion(loop, main, apCoeff);
     loop.lp += lpAlpha * (disp - loop.lp);
-    const next = stepDcBlock(loop, Math.tanh((exc + loop.lp * fbGain) * 1.05) / 1.05);
+    const next = stepDcBlock(
+      loop,
+      Math.tanh((exc + loop.lp * fbGain) * 1.05) / 1.05,
+      DC_BLOCK_POLE,
+    );
     writeLoop(loop, next);
     const body = main - 0.35 * bridge;
     outLR[0] = body * 0.85 + main * 0.2;
@@ -166,8 +191,8 @@ const createCoupledSampler = (
     loopA.lp += lpAlpha * (dispA - loopA.lp);
     loopB.lp += lpAlpha * (dispB - loopB.lp);
 
-    writeLoop(loopA, stepDcBlock(loopA, Math.tanh(exc + loopA.lp * fbGain)));
-    writeLoop(loopB, stepDcBlock(loopB, Math.tanh(exc * 0.75 + loopB.lp * fbGain)));
+    writeLoop(loopA, stepDcBlock(loopA, Math.tanh(exc + loopA.lp * fbGain), DC_BLOCK_POLE));
+    writeLoop(loopB, stepDcBlock(loopB, Math.tanh(exc * 0.75 + loopB.lp * fbGain), DC_BLOCK_POLE));
     outLR[0] = aOut * 0.75 + bOut * 0.35;
     outLR[1] = bOut * 0.65 + aOut * 0.45;
   };
@@ -209,7 +234,7 @@ const createFrictionSampler = (
     const friction = Math.tanh(dv * (5 + 6 * bowPressure)) * mu * bowPressure * source.friction!;
     const disp = stepDispersion(loop, waveOut, apCoeff);
     loop.lp += lpAlpha * (disp - loop.lp);
-    const next = stepDcBlock(loop, Math.tanh(loop.lp * fbGain + friction));
+    const next = stepDcBlock(loop, Math.tanh(loop.lp * fbGain + friction), DC_BLOCK_POLE);
     writeLoop(loop, next);
 
     const bodyLow = woodBody(next, clamp(hz * 2.2, 180, 900), 2.4);
@@ -261,7 +286,7 @@ const createJetSampler = (
 
     const reflected = -boreOut * fbGain + jetForce * 0.34;
     loop.lp += lpAlpha * (reflected - loop.lp);
-    const next = stepDcBlock(loop, Math.tanh(loop.lp));
+    const next = stepDcBlock(loop, Math.tanh(loop.lp), DC_BLOCK_POLE);
     writeLoop(loop, next);
 
     const mouth = jetForce * 0.32 + breathNoise * 0.08 * attack;

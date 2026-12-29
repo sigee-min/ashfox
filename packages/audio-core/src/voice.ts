@@ -206,14 +206,14 @@ export const createVoice = (
   random: () => number,
   breath: () => number,
 ): ((progress: number, outLR: Float64Array) => void) => {
-  const jitterAmt = clamp01(source.jitter ?? 0);
-  const roughAmt = clamp01(source.roughness ?? 0);
-  const breathAmt = clamp01(source.breath ?? 0);
-  const growlAmt = clamp01(source.growl ?? 0);
-  const chestAmt = clamp01(source.chest ?? 0.25);
-  const nasalAmt = clamp01(source.nasal ?? 0);
-  const rattleAmt = clamp01(source.rattle ?? 0);
-  const biteAmt = clamp01(source.bite ?? 0);
+  const jitterAmt = source.jitter ?? 0;
+  const roughAmt = source.roughness ?? 0;
+  const breathAmt = source.breath ?? 0;
+  const growlAmt = source.growl ?? 0;
+  const chestAmt = source.chest ?? 0.25;
+  const nasalAmt = source.nasal ?? 0;
+  const rattleAmt = source.rattle ?? 0;
+  const biteAmt = source.bite ?? 0;
   const widthDelay = Math.max(1, Math.min(WIDTH_RING - 2, Math.round(rate * 0.00018)));
   const stops = source.vowels ?? [];
   const cascade: CascadeNode[] = Array.from({ length: 4 }, () => ({
