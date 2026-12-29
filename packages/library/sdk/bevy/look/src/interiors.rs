@@ -206,8 +206,8 @@ impl RoomLighting {
                 lamp.intensity *= cache.1;
             }
         }
-        for &i in off.iter().rev() {
-            lamps.remove(i);
+        for &i in off {
+            lamps[i].intensity = 0.;
         }
         self.lamps = lamps.into();
     }
@@ -244,16 +244,23 @@ impl RoomLighting {
         [a.min(b), a.max(b)]
     }
 
-    /// Index a target once when its placed mesh or animation arrives.
-    pub fn source(&self, target: usize) -> Option<usize> {
+    fn fixture(&self, target: usize) -> Option<&RegionalLight> {
         self.lamps
             .iter()
-            .position(|l| l.members.iter().any(|m| m.target == target))
+            .find(|l| l.members.iter().any(|m| m.target == target))
+    }
+
+    /// Mesh and joint bindings keep the immutable target across lamp removals.
+    pub fn source(&self, target: usize) -> Option<usize> {
+        self.fixture(target).map(|_| target)
     }
 
     /// The lamp and its controlled parts share the same switch.
-    pub fn powered(&self, source: usize) -> bool {
-        let l = &self.lamps[source];
+    pub fn powered(&self, target: usize) -> bool {
+        self.fixture(target).is_some_and(|l| self.on(l))
+    }
+
+    fn on(&self, l: &RegionalLight) -> bool {
         l.radius > 0.
             && l.intensity > 0.
             && self.rooms.iter().any(|room| {
@@ -270,21 +277,18 @@ impl RoomLighting {
         at: &'a GlobalTransform,
     ) -> impl Iterator<Item = (Vec3, Vec3, &'a RegionalLight)> {
         let pose = at.to_isometry();
-        self.lamps
-            .iter()
-            .enumerate()
-            .filter_map(move |(source, l)| {
-                if l.room.as_ref() != Some(&room.id) || !self.powered(source) {
-                    return None;
-                }
-                let rgb = crate::lamp_chromaticity(srgb_bytes_to_linear(
-                    parse_hex_srgb(&l.color, "light.color").ok()?,
-                ));
-                let power = Vec3::from_array(rgb) * l.intensity;
-                let point = pose
-                    * ((self.pivot + Vec3::from_array(l.position.map(|x| x as f32))) * self.scale);
-                Some((point, power, l))
-            })
+        self.lamps.iter().filter_map(move |l| {
+            if l.room.as_ref() != Some(&room.id) || !self.on(l) {
+                return None;
+            }
+            let rgb = crate::lamp_chromaticity(srgb_bytes_to_linear(
+                parse_hex_srgb(&l.color, "light.color").ok()?,
+            ));
+            let power = Vec3::from_array(rgb) * l.intensity;
+            let point =
+                pose * ((self.pivot + Vec3::from_array(l.position.map(|x| x as f32))) * self.scale);
+            Some((point, power, l))
+        })
     }
 
     /// Incident radiance at the mouth of a connecting door or stair. Only the

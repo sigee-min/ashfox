@@ -1392,6 +1392,16 @@ fn water_attenuates_the_bed_once_per_channel() {
                 shot(&mut a).z
             });
             assert!(one > 0. && one == again && (two/one-2.).abs()<0.06, "{one} {two} {again}");
+            let fixed = placed.source(0).unwrap();
+            let switched = placed.source(1).unwrap();
+            placed.install_lights(lamps[1..].to_vec(), &[]);
+            assert!(!placed.powered(fixed) && !placed.powered(switched));
+            assert!(placed.set_emitter("switch", true) && placed.powered(switched));
+            placed.install_lights(lamps.to_vec(), &[0]);
+            assert_eq!(placed.source(0), Some(fixed));
+            assert!(!placed.powered(fixed) && placed.powered(switched));
+            placed.install_lights(lamps.to_vec(), &[]);
+            assert!(placed.powered(fixed) && placed.powered(switched));
             a.world_mut().entity_mut(flame).insert(Visibility::Inherited);
             let [off, on, lit] = [0., 1800., 3600.].map(|power| {
                 lamps[0].intensity = if power == 0. { 1800. } else { power };
