@@ -11,7 +11,6 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import {
   regionalIndexFile,
   checkRegionalSections,
-  checkRegionalSupport,
   regionalSupportOrder,
   joinRegionalFile,
   readRegionalHeader,
@@ -87,24 +86,9 @@ const checkTile = (
       length === pack.length ? tile.pack.sha256 : sha256Of(pack.subarray(offset, offset + length));
     if (digest !== sha256) refuse(`${tile.pack.path} has a broken ${name} section`);
   }
-  const range = tile.sections.placements;
-  if (gate && range) {
-    const rows = JSON.parse(
-      new TextDecoder().decode(pack.subarray(range.offset, range.offset + range.length)),
-    ) as RegionalPlacement[];
-    if (!Array.isArray(rows) || rows.length !== tile.placements) refuse('invalid placement list');
-    for (const row of rows) {
-      checkRegionalSupport(row.support);
-      if (!tile.level) {
-        if (placements.has(row.id)) refuse('duplicate placement ' + row.id);
-        placements.set(row.id, row);
-      } else if (JSON.stringify(placements.get(row.id)) !== JSON.stringify(row))
-        refuse('inconsistent placement ' + row.id);
-    }
-  }
   const d = tile.voxels;
   const input = d && voxelInputOf(d, (path) => named.get(path)!);
-  return gate?.(tile, pack, input) ?? [];
+  return gate?.(tile, pack, input, placements) ?? [];
 };
 
 /**

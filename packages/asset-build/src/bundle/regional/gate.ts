@@ -13,6 +13,7 @@ import {
 } from '@ashfox/engine-core/exports/regional';
 import {
   checkRegionalGeometry,
+  checkRegionalSupport,
   validSurfaceBindings,
 } from '../../../../library/sdk/spec/regionalIndex';
 import type {
@@ -244,6 +245,7 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
     tile: RegionalTileRecord,
     pack: Uint8Array,
     voxels: ReturnType<typeof voxelInputOf> | undefined,
+    owners: Map<string, RegionalPlacement>,
   ): Built[] => {
     const name = tile.pack.path;
     const cut = (section: string): Uint8Array | undefined => {
@@ -251,13 +253,27 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
       return range && pack.subarray(range.offset, range.offset + range.length);
     };
     const terrain = terrainDraws(name, cut('mesh')!);
-    if (!voxels) return [];
-    checkHeights(name, cut('height')!, header);
     const list = <T>(section: string): readonly T[] => {
       const bytes = cut(section);
       return bytes ? (JSON.parse(decodeUtf8(bytes)) as T[]) : [];
     };
     const placements = list<RegionalPlacement>('placements');
+    if (!Array.isArray(placements) || placements.length !== tile.placements)
+      refuseWorld(name + ' has invalid placement count');
+    for (const p of placements) {
+      try {
+        checkRegionalSupport(p.support);
+      } catch {
+        refuseWorld(name + ' has invalid support for ' + p.id);
+      }
+      if (!tile.level) {
+        if (owners.has(p.id)) refuseWorld('duplicate placement ' + p.id);
+        owners.set(p.id, p);
+      } else if (JSON.stringify(owners.get(p.id)) !== JSON.stringify(p))
+        refuseWorld('inconsistent placement ' + p.id);
+    }
+    if (!voxels) return [];
+    checkHeights(name, cut('height')!, header);
     checkVoxels(tile, voxels, placements);
     const scatter = placements.filter(
       ({ id, archetype }) => !id.startsWith('lot:') && !header.archetypes[archetype]!.behaviour,

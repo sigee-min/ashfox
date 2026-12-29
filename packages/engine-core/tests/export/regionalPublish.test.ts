@@ -14,6 +14,8 @@ import {
   deliveryWorld,
   NEAR,
   poolOf,
+  placementsOf,
+  readIndex,
 } from '../../../sdk/tests/support/regionaldelivery';
 
 /** A publication of a regional world is atomic, and the same input gives the same bytes (#3720). */
@@ -259,6 +261,19 @@ registerTest(
       ).generation,
       firstStack.generation,
     );
+    const cap = (dir: string) =>
+      [...readIndex(dir).tiles.values()]
+        .flatMap((t) => (t.level ? [] : placementsOf(dir, t)))
+        .find((p) => p.turn === 1)!;
+    const fixed = cap(firstStack.directory);
+    const free = await publishRegional(
+      root,
+      delivery.writeRegional(
+        deliveryWorld(stacked.replace('owner = foot', 'mount = floating'), posts).world,
+      ),
+    );
+    assert.equal(fixed.support.mode, 'contact');
+    assert.deepEqual(cap(free.directory), { ...fixed, support: { mode: 'floating' } });
     const before = deliveryWorld(plain.replace('terrain ground', source + ' terrain ground'), flat);
     const after = deliveryWorld(plain.replace('preview', source + ' preview'), flat);
     for (const tx of [0, -1]) {
