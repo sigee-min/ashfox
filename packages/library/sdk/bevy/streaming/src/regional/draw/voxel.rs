@@ -669,7 +669,7 @@ use super::{
 use crate::regional::{
     AshfoxRegionalState,
     voxels::{BUDGET, Resident},
-    world::OpenWorld,
+    world::{CoverFailure, OpenWorld},
 };
 use ashfox_bevy_foundation::regional::TileKey;
 use ashfox_bevy_look::{AshfoxGlassMaterial, AshfoxWetMaterial};
@@ -1057,6 +1057,67 @@ impl Picture {
         }
         Ok(revision.revision)
     }
+
+    // Stage every fallible draw before replacing the visible entities.
+    fn stage(
+        ecs: &mut Ecs,
+        open: &OpenWorld,
+        resident: &Resident,
+        cover: &crate::regional::voxels::Cover,
+    ) -> Result<Self, Error> {
+        let mut next = Self::new(ecs, open, resident, cover)?;
+        if let Err(why) = next.draw(
+            ecs,
+            &resident.snapshot(),
+            &open.stream,
+            open.index.header.block_meters,
+            None,
+        ) {
+            next.despawn(ecs);
+            return Err(why);
+        }
+        Ok(next)
+    }
+
+    fn draw(
+        &mut self,
+        ecs: &mut Ecs,
+        snapshot: &crate::regional::voxels::Published,
+        stream: &crate::regional::RegionalStream,
+        meters: f64,
+        step: Option<&crate::regional::RegionalStep>,
+    ) -> Result<(), Error> {
+        if self.detached != snapshot.detached {
+            self.detached.clone_from(&snapshot.detached);
+        } else if step.is_some_and(|s| s.show.is_empty() && s.hide.is_empty()) {
+            return Ok(());
+        }
+        for i in 0..self.owners.len() {
+            let (Some(key), Some(tile)) = (self.owners[i], snapshot.tile(i)) else {
+                continue;
+            };
+            let shown = if tile.placement.id == 0 {
+                if step.is_some_and(|s| !s.show.contains(&key) && !s.hide.contains(&key)) {
+                    continue;
+                }
+                stream.is_shown(key)
+            } else {
+                stream.shown().next().is_some()
+            };
+            self.show(ecs, tile, i, meters, shown)?;
+        }
+        Ok(())
+    }
+
+    fn despawn(self, ecs: &mut Ecs) {
+        for id in self.draws.into_iter().flatten().flatten() {
+            ecs.despawn(id);
+        }
+    }
+
+    pub(crate) fn current(&self, open: &OpenWorld) -> bool {
+        self.arena.revision == Some((open.base.generation, open.base.revision))
+    }
 }
 
 pub(super) fn sync(ecs: &mut Ecs) {
@@ -1076,7 +1137,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
             if let Some((cover, candidate)) = open.incoming.take() {
                 let revision = candidate.snapshot().revision();
                 let interests = open.interests.clone();
-                let mut book = interests.lock().unwrap();
+                let book = interests.lock().unwrap();
                 if book.epoch != cover.epoch
                     || revision.generation != open.base.generation
                     || revision.revision != open.base.revision
@@ -1095,17 +1156,22 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     open.incoming = Some((cover, candidate));
                     continue;
                 }
-                let Ok(mut next) = Picture::new(ecs, open, &candidate, &cover) else {
-                    book.reject(cover.epoch, super::super::PinStatus::OverBudget);
-                    continue;
+                let mut next = match Picture::stage(ecs, open, &candidate, &cover) {
+                    Ok(next) => next,
+                    Err(why) => {
+                        drop(book);
+                        open.reject(cover, CoverFailure::Pages(why));
+                        continue;
+                    }
                 };
                 if let Err(why) =
                     open.picture
                         .models
                         .publish(ecs, &candidate, &mut next, &open.index.header)
                 {
-                    book.reject(cover.epoch, super::super::PinStatus::Unavailable);
-                    open.rejected = Some((cover, format!("fragment binding: {why:?}")));
+                    next.despawn(ecs);
+                    drop(book);
+                    open.reject(cover, CoverFailure::Binding(why));
                     continue;
                 }
                 if let Some(old) = open.picture.pages.take() {
@@ -1114,9 +1180,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     old.arena
                         .queue
                         .on_submitted_work_done(move || done.store(true, Ordering::Release));
-                    for id in old.draws.into_iter().flatten().flatten() {
-                        ecs.despawn(id);
-                    }
+                    old.despawn(ecs);
                 }
                 open.picture.pages = Some(next);
                 live.live.store(candidate);
@@ -1128,11 +1192,13 @@ pub(super) fn sync(ecs: &mut Ecs) {
             // A failed incremental upload leaves the previous draw intact. Reuse
             // the normal cover subscription to replace it, including trim banks.
             if let Some(pages) = &open.picture.pages
-                && pages.arena.revision != Some((open.base.generation, open.base.revision))
+                && !pages.current(open)
                 && let Some(cover) = &open.cover
             {
-                open.picture.models.prepared = None;
-                open.incoming = Some((cover.clone(), Arc::clone(&live)));
+                if !open.rejected(cover) {
+                    open.picture.models.prepared = None;
+                    open.incoming = Some((cover.clone(), Arc::clone(&live)));
+                }
                 continue;
             }
             if open.failure.is_some() {
@@ -1142,7 +1208,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 let Some(cover) = &open.cover else {
                     continue;
                 };
-                match Picture::new(ecs, open, &live, cover) {
+                match Picture::stage(ecs, open, &live, cover) {
                     Ok(picture) => {
                         open.picture.pages = Some(picture);
                         swapped = true;
@@ -1224,36 +1290,16 @@ pub(super) fn sync(ecs: &mut Ecs) {
                         .write(draw.bank, draw.shore as usize, table.as_flattened());
                 }
             }
-            let changed = pages.detached != snapshot.detached;
-            if changed {
-                pages.detached.clone_from(&snapshot.detached);
-            }
-            if !swapped && !changed && open.step.show.is_empty() && open.step.hide.is_empty() {
-                continue;
-            }
-            for i in 0..pages.owners.len() {
-                let (Some(key), Some(tile)) = (pages.owners[i], snapshot.tile(i)) else {
-                    continue;
-                };
-                if (swapped
-                    || tile.placement.id != 0
-                    || open.step.show.contains(&key)
-                    || open.step.hide.contains(&key))
-                    && let Err(why) = pages.show(
-                        ecs,
-                        tile,
-                        i,
-                        open.index.header.block_meters,
-                        if tile.placement.id == 0 {
-                            open.stream.is_shown(key)
-                        } else {
-                            open.stream.shown().next().is_some()
-                        },
-                    )
-                {
-                    open.failure = Some(format!("voxel draw: {why:?}"));
-                    break;
-                }
+            if !swapped
+                && let Err(why) = pages.draw(
+                    ecs,
+                    &snapshot,
+                    &open.stream,
+                    open.index.header.block_meters,
+                    Some(&open.step),
+                )
+            {
+                open.failure = Some(format!("voxel draw: {why:?}"));
             }
         }
     });

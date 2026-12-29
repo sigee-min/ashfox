@@ -12,6 +12,7 @@ import {
   floorDiv,
   normalizeTerrain,
   region,
+  sampleBaseTicks,
   type CatchmentSummary,
   type RegionRevision,
   type RegionTerrainSpec,
@@ -112,13 +113,56 @@ function sourceOf(
   };
 }
 
+// Radial falloff is monotone. Each form peaks at its nearest point in a box,
+// and moving outside the box of centres cannot increase their sum. Split only
+// where those individual peaks could beat a depth already sampled together.
+function peak(preset: TerrainSource['preset'], kind: 'basin' | 'ridge') {
+  const forms = preset.landforms.filter((l) => l.kind === kind);
+  if (forms.length < 2) return forms[0]?.deltaTicks ?? 0;
+  const flat = { ...preset, reliefTicks: 0, baseElevationTicks: 0, sources: [] };
+  const samples = forms.map((form) => ({ ...flat, landforms: [form] }));
+  let best = Math.max(...forms.map((l) => l.deltaTicks));
+  const search = (
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    candidates: typeof samples,
+  ) => {
+    const x = Math.floor((minX + maxX) / 2);
+    const z = Math.floor((minZ + maxZ) / 2);
+    let upper = 0,
+      value = 0;
+    const active = [];
+    for (const sample of candidates) {
+      const centre = sample.landforms[0]!;
+      const u = Math.min(maxX, Math.max(minX, centre.x));
+      const v = Math.min(maxZ, Math.max(minZ, centre.z));
+      const limit = Math.abs(sampleBaseTicks(u, v, 0, sample, []));
+      if (!limit) continue;
+      upper += limit;
+      value += Math.abs(sampleBaseTicks(x, z, 0, sample, []));
+      active.push(sample);
+    }
+    best = Math.max(best, value);
+    if (upper <= best) return;
+    if (maxX - minX > maxZ - minZ) {
+      search(minX, x, minZ, maxZ, active);
+      search(x + 1, maxX, minZ, maxZ, active);
+    } else {
+      search(minX, maxX, minZ, z, active);
+      search(minX, maxX, z + 1, maxZ, active);
+    }
+  };
+  const xs = forms.map((l) => l.x),
+    zs = forms.map((l) => l.z);
+  search(Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs), samples);
+  return best;
+}
+
 function limits(preset: TerrainSource['preset'], axis: TerrainSource['axis'] = [], terrace = 0) {
-  let low = preset.baseElevationTicks - preset.reliefTicks,
-    high = preset.baseElevationTicks + preset.reliefTicks;
-  for (const l of preset.landforms) {
-    if (l.kind === 'basin') low -= Math.abs(l.deltaTicks);
-    else high += Math.abs(l.deltaTicks);
-  }
+  const low = preset.baseElevationTicks - preset.reliefTicks - peak(preset, 'basin');
+  const high = preset.baseElevationTicks + preset.reliefTicks + peak(preset, 'ridge');
   const delta = axis.map((point) => point.relief);
   return { low: low + Math.min(0, ...delta) - terrace, high: high + Math.max(0, ...delta) };
 }
@@ -144,20 +188,23 @@ export const resolveTerrain = (
   const minX = -Math.floor(block.size[0] / 2),
     minZ = -Math.floor(block.size[1] / 2);
   const bounds = { minX, minZ, maxX: minX + block.size[0] - 1, maxZ: minZ + block.size[1] - 1 };
+  // Erosion and source blending are convex averages.
   const base = limits(normalized);
-  let floor = base.low - 32,
-    top = floor;
+  let low = base.low,
+    top = base.high;
   for (const source of sources) {
     if (!source.weight) continue;
     const range = limits(source.preset, source.axis, source.terrace);
-    if (range.low - 32 < -32767 || range.high > 32767)
-      failSource(
-        intent.terrains.find((b) => b.symbol === source.preset.id)!,
-        'Terrain profile exceeds signed height limits.',
-      );
-    floor = Math.min(floor, range.low - 32);
+    low = Math.min(low, range.low);
     top = Math.max(top, range.high);
   }
+  // Keep sixteen blocks below the surface. A deeper volume needs at least
+  // one solid tick below its lowest cut so the column still has a base.
+  let floor = low - 32;
+  const lift = block.datum + (block.at?.[1] ?? 0);
+  for (const volume of block.volumes ?? []) floor = Math.min(floor, lift + volume.low[1] - 1);
+  if (floor < -32767 || top > 32767)
+    failSource(block, 'Terrain profile exceeds signed height limits.');
   const summary = buildCatchmentSummary(intent.seed, normalized, []);
   const field = terrainField(block, spec, summary, intent.seed, floor, intent.blocksPerTile, top);
   const fills = fillBasins(

@@ -14,7 +14,7 @@ use super::playback::{Clip, Timing};
 use super::ready::{Uploads, Waiting};
 use crate::regional::plugin::{AshfoxRegionalState, AshfoxTileFailed};
 use crate::regional::source::RegionalSource;
-use crate::regional::world::OpenWorld;
+use crate::regional::world::{CoverFailure, OpenWorld};
 use ashfox_bevy_foundation::regional::{
     RegionalArchetype, RegionalFileRef, RegionalFragment, RegionalMaps, TileKey,
 };
@@ -267,11 +267,7 @@ fn stage_fragments(open: &mut OpenWorld, commands: &mut Commands, scenes: &Scene
     let Some(cover) = open.incoming.as_ref().map(|c| &c.0).or(open.cover.as_ref()) else {
         return;
     };
-    if open
-        .rejected
-        .as_ref()
-        .is_some_and(|(failed, _)| failed == cover)
-    {
+    if open.rejected(cover) {
         return;
     }
     let models = &mut open.picture.models;
@@ -377,12 +373,8 @@ fn stage_fragments(open: &mut OpenWorld, commands: &mut Commands, scenes: &Scene
     if let Err(why) = result {
         let why = format!("structure fragment: {why}");
         // A building can enter after the voxel cover that selected its fragments.
-        if open.announced {
-            open.rejected = Some((cover.clone(), why));
-            open.incoming = None;
-        } else {
-            open.failure = Some(why);
-        }
+        open.reject(cover.clone(), CoverFailure::Load(why));
+        open.incoming = None;
         return;
     }
     models.fragments.retain(|key, model| {
