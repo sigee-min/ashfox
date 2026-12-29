@@ -428,6 +428,40 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
         },
       ],
     });
+  const arch = `ashfox 1 structure arch {
+    import "std/structure/block/solids" as s;
+    enclosure = open; size = (13b, 4b, 1b); palette { beam = s.block_oak_planks; }
+    box { from = (0b,0b,0b); to = (0b,2b,0b); block = beam; }
+    box { from = (12b,0b,0b); to = (12b,2b,0b); block = beam; }
+    box { from = (0b,3b,0b); to = (12b,3b,0b); block = beam; }
+  }`;
+  const shell = 'std/structure/style/shell';
+  const wood = 'contact = wood;';
+  const config = makeConfig('span', 'structures', 'arch');
+  const span = [{ path: 'assets/structures/arch.ashfox', source: arch }];
+  const clean = stdLibs.get(shell)!.replace(/  export design reach_.*\n/g, '');
+  for (const [first, a, second, b, expected] of [
+    [wood, 5, wood, 6, 'wood'],
+    [wood, 6, wood, 5, 'wood'],
+    ['', 5, '', 6, 'default'],
+    [wood, 6, wood, 6, ''],
+    ['', 6, '', 6, ''],
+    [wood, 0, '', 6, 'structure.unsupported'],
+    ['', 5, wood, 6, ''],
+    ['contact = stone;', 6, 'contact = glass;', 6, 'structure.unsupported'],
+  ] as const) {
+    const libs = new Map(stdLibs);
+    const rules = `export design alpha : support_rule { ${first} reach = ${a}; }
+      export design omega : support_rule { ${second} reach = ${b}; }`;
+    libs.set(shell, clean.replace(/}\s*$/, rules + '}'));
+    const result = compileDirectoryWorkspace(config, span, libs);
+    const issue = result.ok ? undefined : result.diagnostics[0];
+    if (expected === 'wood' || expected === 'default') {
+      assert.equal(issue?.code, 'structure.conflicting-support-reach');
+      assert.match(issue.message, new RegExp(expected + '.*alpha.*omega'));
+    } else assert.equal(issue?.code ?? '', expected, issue?.message);
+  }
+
   const kilnSrc = fs
     .readFileSync(path.join(showcaseDir, 'assets/structures/kiln_hall.ashfox'), 'utf8')
     .replace(/  (?:import .* as quay;|place quay\.QuayBeacon .*})\n/g, '');
