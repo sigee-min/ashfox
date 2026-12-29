@@ -1,5 +1,5 @@
 {
-  "revision": "a7b385b097341d963792d297440fb04c68dcbe70",
+  "revision": "dc150f754c800118010de54cba1c5071f8c8afff",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -24,8 +24,8 @@
       "sourceDigest": "d2cecdd0a51401a8860567e42d2c7d6418f7bf47b026132b0ed63c0a1b05fdb8",
       "view": "azimuth = 36; elevation = 22; zoom = 1.12;",
       "files": {
-        "/assets-previews/carousel-pavilion.webp": "8ca50ca8159127a1c2c085dd1a40d36ed778307da6eeefd4eb2db0e866f95436",
-        "/assets-previews/carousel-pavilion-thumb.webp": "ad7995a6e29a51ac27b87ede9d48069f4c9dc27bd4088f54708d9c8f75fb2851"
+        "/assets-previews/carousel-pavilion.webp": "9d50b67f5e3ff3c9f27de21a61c3c95ace1dea15933d0f597e6dc47a4f8241ed",
+        "/assets-previews/carousel-pavilion-thumb.webp": "34259d153fca6852b0a55b78b325d6e3cd653b98ace3dd3d3b89fe3a8c88995f"
       }
     },
     "cliff_archive": {
