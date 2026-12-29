@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { ART_DIRECTION_BOUNDS } from '../../../library/sdk/spec/artDirection';
+import * as THREE from 'three';
 import {
+  bindAshfoxMaterialEffects,
   packTerrainSurfaceLayerUniforms,
   terrainVariationToMask,
 } from '../../../../packages/library/sdk/three/adapters/v185';
@@ -29,6 +31,36 @@ import {
 import { testSurfaceCatalog } from '../support/look';
 import { baseAtmosphere } from '../support/worldatmo';
 import { registerTest } from '../support/pending';
+
+{
+  const zero = [0, 0, 0, 0];
+  const source = new THREE.MeshStandardMaterial({ map: new THREE.Texture() });
+  source.userData.ashfoxMaterialEffects = {
+    surface: 'paint',
+    rects: [[0, 0, 1, 1]],
+    slots: { outline: [zero, [0, ...zero], [1, 4, 0, 0, 0]] },
+  };
+  const a = new THREE.Mesh(new THREE.BoxGeometry(), source),
+    b = a.clone();
+  const fx = bindAshfoxMaterialEffects(a);
+  assert.equal(b.material, source);
+  assert.equal(a.material.map, source.map);
+  assert.throws(() => fx.seek(Infinity));
+  const visible = () => a.children.some((c) => c.visible);
+  for (const t of [0.5, 0.5, 0, 1]) {
+    fx.seek(t);
+    assert.equal(visible(), t > 0);
+  }
+  const off = { width: 0, red: 0, green: 0, blue: 0 };
+  assert.throws(() => fx.set('missing', 'outline', off));
+  fx.set('paint', 'outline', off);
+  assert.ok(!visible());
+  fx.reset();
+  fx.dispose();
+  assert.equal(a.material, source);
+  assert.equal(a.children.length, 0);
+  bindAshfoxMaterialEffects(a).dispose();
+}
 
 const { layers: testLayers, index: testLayer } = sourceTable(testSurfaceCatalog);
 

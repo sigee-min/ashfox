@@ -1,3 +1,7 @@
+import {
+  checkMaterialPreset,
+  type MaterialPreset,
+} from '../../../../library/sdk/spec/materialEffects';
 import { PBR_MAP_KEYS } from '../../model/texture';
 import { validPomDepth } from '../../../../../packages/library/sdk/spec/surface';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
@@ -195,6 +199,13 @@ const validateTextureMode = (
       `${path}.emissionOnly`,
       'Expected a positive integer gain on an emissive texture.',
     );
+  if (hasOwn(record, 'materialEffects')) {
+    try {
+      checkMaterialPreset(record.materialEffects as MaterialPreset);
+    } catch {
+      reject(context, path, 'Invalid material effects.');
+    }
+  }
   expectLiteral(record.renderSides, ['auto', 'front', 'double'], `${path}.renderSides`, context);
 };
 
@@ -245,7 +256,15 @@ const validateTexture = (value: unknown, path: string, context: ContractContext)
       'renderMode',
       'renderSides',
     ],
-    ['pbr', 'raster', 'metadata', 'emissionOnly', 'surfaceRoles', 'defaultSurfaceRole'],
+    [
+      'pbr',
+      'raster',
+      'metadata',
+      'emissionOnly',
+      'materialEffects',
+      'surfaceRoles',
+      'defaultSurfaceRole',
+    ],
     context,
   );
   if (!record) return;

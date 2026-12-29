@@ -39,6 +39,7 @@ import {
 } from './textureBinding';
 import { identOption, packChartRects, prepareCharts } from './textureCharts';
 import { composeTextureCharts, type PreparedChart, type PreparedTexture } from './textureCompose';
+import { bindMaterialEffects } from './materialEffects';
 import { DEFAULT_CHART_PBR, readPbrProperties } from './texturePbr';
 import { prepareStamps, type AssetTexturePlan, type TextureSceneContext } from './textureRaster';
 import {
@@ -388,6 +389,7 @@ const materializeSurface = (
       renderMode: prepared.renderMode,
       ...(prepared.emissionOnly ? { emissionOnly: prepared.emissionOnly } : {}),
       renderSides: surface.material === 'double' ? 'double' : 'auto',
+      ...bindMaterialEffects(surface.materialProperties, context, prepared),
       ...(surfaceRoles.length > 0 ? { surfaceRoles } : {}),
       ...(prepared.defaultSurfaceRole !== undefined
         ? { defaultSurfaceRole: prepared.defaultSurfaceRole }

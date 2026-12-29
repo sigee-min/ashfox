@@ -40,6 +40,7 @@ const THREE_SPEC_INPUTS = [
 ];
 
 const THREE_SPEC_MODULES = [
+  'materialEffects.ts',
   'lightFixtures.ts',
   'pointShadows.ts',
   'surface.ts',
@@ -84,6 +85,7 @@ const THREE_CORE_CONTRACT_MODULES: readonly string[] = [
 const THREE_ADAPTER_MODULES: readonly string[] = [
   'pointShadowFace.ts',
   'materialHookAdapter.ts',
+  'materialEffects.ts',
   'shaderAdapter.ts',
   'adapter.ts',
 ];

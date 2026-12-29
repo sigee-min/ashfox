@@ -104,6 +104,7 @@ type FixtureModelProduct = Extract<DirectorySuccess['products'][number], { kind:
 
 export const compileTestModels = (
   names: readonly Name[],
+  material = 'material = opaque;',
 ): ReadonlyMap<string, FixtureModelProduct> => {
   const entries = names.map((name) => ({ name, path: `props/${name}.ashfox` }));
   const manifest = {
@@ -128,7 +129,9 @@ export const compileTestModels = (
     path: `assets/models/${path}`,
     source: propSource(name),
   }));
-  files.push(markerFile(), finishFile());
+  const finish = finishFile();
+  finish.source = finish.source.replace('material = opaque;', material);
+  files.push(markerFile(), finish);
   const res = compileDirectoryWorkspace(cfg, files, loadStdLibsCached());
   assert.equal(
     res.ok,

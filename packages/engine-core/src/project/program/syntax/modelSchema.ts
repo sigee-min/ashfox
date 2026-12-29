@@ -1,3 +1,4 @@
+import { MATERIAL_EFFECTS } from '../../../../../library/sdk/spec/materialEffects';
 import { RIGGED_PROFILES } from '../../../model/compiled';
 import {
   SOCKET_ROLES,
@@ -233,7 +234,7 @@ export const modelSchemas = deepFreeze({
   surface: surface('surface', {
     material: choices(['opaque', 'cutout', 'double'], 'invalid-material'),
   }),
-  material: surface('material', expressions(...PBR_KEYS)),
+  material: surface('material', expressions(...PBR_KEYS, ...Object.keys(MATERIAL_EFFECTS))),
   texture: surface('texture', {
     ...expressions(
       'atlas',

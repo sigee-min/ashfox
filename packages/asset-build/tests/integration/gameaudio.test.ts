@@ -1,4 +1,7 @@
 import path from 'node:path';
+import { compileTestModels } from '../../../engine-core/tests/support/propmodel';
+import { exportModelProductToGlb } from '../../../engine-core/tests/project/harness';
+import { glbDecoderReady, parseGlb, readAccessor } from '../../../engine-core/tests/support/glb';
 import { readImpactMatrix, resolveImpact, type PlayImpact } from '../../../library/sdk/spec/impact';
 import { source } from '../../../engine-core/tests/support/impact/vectors.json';
 import assert from 'node:assert/strict';
@@ -227,6 +230,56 @@ const main = async () => {
     [p, { b: new Uint8Array(8), j }],
   ] as const)
     assert.throws(() => ((e.length = 0), bat(f, r)), ck);
+  const names = ['village_wall', 'wall_lantern'] as const;
+  for (const field of [
+    'uv_scroll = ("shader", 0);',
+    'uv_scroll = (1, 0); uv_scroll = (2, 0);',
+    'hit_flash = (0, 0, 0, 2);',
+    'outline = ((0, 0, 0, 0), (1, 2, 0, 0, 0), (1, 3, 0, 0, 0));',
+  ])
+    assert.throws(
+      () => compileTestModels(names, 'material opaque { ' + field + ' }'),
+      /Model compile failed/,
+    );
+  const models = compileTestModels(names, 'material opaque { uv_scroll = (1, 0); }');
+  const parts = await Promise.all(
+    names.map(async (id) => {
+      const { bytes } = await exportModelProductToGlb(models.get(id)!);
+      const path = 'models/' + id + '.glb';
+      return {
+        id,
+        kind: 'model' as const,
+        directory: 'models',
+        metadata: { clips: [] },
+        files: [{ path, sha256: digest(bytes), byteLength: bytes.length }],
+        path,
+        bytes,
+      };
+    }),
+  );
+  const packed = await compileGamePack(
+    { ...single, assets: names.map((id) => ({ id, source: id, path: 'models/' + id })) },
+    parts,
+    parts,
+  );
+  assert.ok(packed.some((file) => file.path.endsWith('world_props_atlas.png')));
+  await glbDecoderReady;
+  for (const file of packed.filter((f) => f.path.endsWith('.glb'))) {
+    const { doc, bin } = parseGlb(file.bytes);
+    const bindings = doc.materials!.map((m) => m.extras?.ashfoxMaterialEffects);
+    const material = bindings.findIndex(Boolean);
+    const { rects, slots } = bindings[material]!;
+    assert.deepEqual(slots.uv_scroll, [[1, 0]]);
+    const face = doc.meshes.flatMap((m) => m.primitives).find((p) => p.material === material)!;
+    const uv = readAccessor(doc, bin, face.attributes.TEXCOORD_0!).slice(0, 8);
+    const [u, v] = [0, 1].map((axis) => uv.filter((_, i) => i % 2 === axis));
+    const x = Math.min(...u),
+      y = Math.min(...v);
+    const rect = rects.find(([a, b]) => a === x && b === y);
+    assert.ok(rect);
+    assert.ok(Math.abs(x + rect[2] - Math.max(...u)) < 1e-9);
+    assert.ok(Math.abs(y + rect[3] - Math.max(...v)) < 1e-9);
+  }
   const gj = Buffer.from('{"asset":{"version":"2.0"}} ');
   const glb = Buffer.alloc(20 + gj.length);
   [0x46546c67, 2, glb.length, gj.length, 0x4e4f534a].forEach((v, i) => glb.writeUInt32LE(v, i * 4));

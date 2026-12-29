@@ -89,6 +89,8 @@ const quantizeBound = (value: number, axis: number) => {
   return axis < 2 ? Math.floor(scaled) : Math.ceil(scaled);
 };
 
+export const packUv = (value: number) => Math.round(clamp01(Math.fround(value)) * 65535);
+
 const createWriter = (bytes: Uint8Array, layout: UvLayout, output: UvOutput, clone: boolean) => {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const isFloat = !layout.isBounds && (clone || layout.isFloat);
@@ -102,7 +104,7 @@ const createWriter = (bytes: Uint8Array, layout: UvLayout, output: UvOutput, clo
       ? quantizeBound(value, axis)
       : isFloat
         ? Math.fround(value)
-        : Math.round(clamp01(Math.fround(value)) * 65535);
+        : packUv(value);
     min[axis] = Math.min(min[axis]!, stored);
     max[axis] = Math.max(max[axis]!, stored);
     if (isFloat) view.setFloat32(offset, stored, true);

@@ -240,11 +240,17 @@ pub const WET_PREPASS_SHADER_HANDLE: Handle<Shader> =
 
 /// Builds the prepass shader of the wet material.
 pub fn build_wet_prepass_shader() -> Shader {
-    let source = WET_PREPASS_SOURCE.replace(
+    Shader::from_wesl(
+        wet_prepass_source(WET_CUT),
+        "ashfox://look/wet_prepass.wgsl",
+    )
+}
+
+pub(crate) fn wet_prepass_source(cut: &str) -> String {
+    WET_PREPASS_SOURCE.replace("{CUT}", cut).replace(
         "{LAYERS}",
         &format!("{LAYER_UNIFORM}\n{LAYER_BINDINGS}\n{PATTERN_SCALE}"),
-    );
-    Shader::from_wesl(source, "ashfox://look/wet_prepass.wgsl")
+    )
 }
 
 // SurfaceTable signs the native period for foliage. An unbound layer has no scale.
@@ -306,16 +312,7 @@ fn surface_emission(state: f32, color: vec3<f32>, gain: f32) -> vec3<f32> {
 }
 "#;
 
-const WET_PREPASS_SOURCE: &str = r#"
-import bevy_pbr::prepass::io::VertexOutput;
-import bevy_pbr::render::{mesh_functions::get_tag, pbr_prepass_functions::prepass_sample_color_and_alpha_discard};
-@if(PREPASS_FRAGMENT)
-import bevy_pbr::prepass::io::FragmentOutput;
-@if(MOTION_VECTOR_PREPASS)
-import bevy_pbr::render::pbr_prepass_functions::calculate_motion_vector;
-import bevy_pbr::render::pbr_bindings::material;
-{LAYERS}
-// COLOR_0.a names the layer and is no opacity.
+const WET_CUT: &str = r#"// COLOR_0.a names the layer and is no opacity.
 fn cut(in: VertexOutput) {
     if layers.emission_gain > 0.0 {
         @if(VERTEX_UVS_B) {
@@ -333,7 +330,18 @@ fn cut(in: VertexOutput) {
             discard;
         }
     }
-}
+}"#;
+
+const WET_PREPASS_SOURCE: &str = r#"
+import bevy_pbr::prepass::io::VertexOutput;
+import bevy_pbr::render::{mesh_functions::get_tag, pbr_prepass_functions::prepass_sample_color_and_alpha_discard};
+@if(PREPASS_FRAGMENT)
+import bevy_pbr::prepass::io::FragmentOutput;
+@if(MOTION_VECTOR_PREPASS)
+import bevy_pbr::render::pbr_prepass_functions::calculate_motion_vector;
+import bevy_pbr::render::pbr_bindings::material;
+{LAYERS}
+{CUT}
 
 @if(PREPASS_FRAGMENT)
 @fragment
@@ -391,7 +399,7 @@ fn fragment(
     vertex_output: VertexOutput,
     @builtin(front_facing) is_front: bool,
 ) -> FragmentOutput {
-    var in = vertex_output;
+    var in = vertex_output;{BEFORE_SAMPLE}
     var here = wet;
     @if(ASHFOX_VOXEL_PAGES) {
         let visibility = voxel_visibility(get_tag(in.instance_index), in.color.rgb, u32(round(in.uv_b.y)));
@@ -557,7 +565,7 @@ fn fragment(
         let fr = clamp(wet_res.pool_mask * ashfox_wet_fresnel(max(dot(v, wet_res.normal), 0.0)), 0.0, 1.0);
         out.color = vec4<f32>(mix(out.color.rgb, sky_miss, fr), out.color.a);
     }
-    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
+{AFTER_LIGHTING}    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;
 }
 "#;
@@ -569,13 +577,19 @@ pub fn build_wet_kernel_wgsl() -> String {
 
 /// Builds the Bevy 0.20.1 WESL shader asset wrapping `wet.wgsl` as the single kernel source.
 pub fn build_wet_extension_shader() -> Shader {
-    let source = format!(
-        "{WET_EXT_HEADER}\n{LAYER_UNIFORM}\n{LAYER_BINDINGS}\n{}\n{}\n{}\n{WET_EXT_ENTRY}",
+    Shader::from_wesl(wet_surface_source("", ""), "ashfox://look/wet.wgsl")
+}
+
+pub(crate) fn wet_surface_source(before_sample: &str, after_lighting: &str) -> String {
+    let entry = WET_EXT_ENTRY
+        .replace("{BEFORE_SAMPLE}", before_sample)
+        .replace("{AFTER_LIGHTING}", after_lighting);
+    format!(
+        "{WET_EXT_HEADER}\n{LAYER_UNIFORM}\n{LAYER_BINDINGS}\n{}\n{}\n{}\n{entry}",
         build_wet_kernel_wgsl(),
         include_str!("interiors.wgsl"),
         include_str!("voxel_shade.wgsl")
-    );
-    Shader::from_wesl(source, "ashfox://look/wet.wgsl")
+    )
 }
 
 pub(crate) const FLORA_VERTEX: Handle<Shader> =

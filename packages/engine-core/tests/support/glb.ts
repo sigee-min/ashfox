@@ -99,6 +99,7 @@ export interface GlbDoc {
       readonly ashfoxBlendMode?: string;
       readonly ashfoxWater?: { readonly bodyIndex?: number; readonly flowSpeed?: number };
       readonly pomDepthM?: number;
+      readonly ashfoxMaterialEffects?: import('../../../library/sdk/spec/materialEffects').MaterialEffects;
       readonly ashfoxEffect?: { readonly count: number; readonly pixels: readonly number[] };
     };
     readonly extensions?: { readonly KHR_materials_unlit?: unknown };
