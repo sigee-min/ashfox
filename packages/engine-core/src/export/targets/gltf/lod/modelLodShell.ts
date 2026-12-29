@@ -27,6 +27,7 @@ import { buildRestMaps, computeWorldMatrices } from '../scene';
 import { scale3, add3, cross3, length3, sub3 } from '../../../../math/vec3';
 
 const SCALE = 1 / 16;
+export const VEHICLE_ENDPOINT_RATIO = 0.05;
 
 interface ModelPartSize {
   readonly id: string;
@@ -271,30 +272,17 @@ export const computeModelBoundsAndPartSizes = (document: ProjectDocument): Model
 };
 
 /** The ranked prefix is a starting selection. Only rebuilt indices measure the far mesh. */
-export const retainedDetails = (
-  a: ModelBoundsAnalysis,
-  budget: number,
-  staticPose = false,
-  vehicle = false,
-) => {
+export const retainedDetails = (a: ModelBoundsAnalysis, budget: number, staticPose = false) => {
   const parts = [...a.parts.values()].filter((p) => !staticPose || !p.restHidden);
   const significant = (p: ModelPartSize) => p.volume >= a.totalPartVolume * 0.015;
-  const candidates = vehicle ? parts : parts.filter(significant);
+  const candidates = parts.filter(significant);
   const ranked = (candidates.length ? candidates : parts).sort(
     (x, y) => y.volume - x.volume || compareText(y.id, x.id),
   );
   let count = 0;
   for (const part of ranked) {
-    // Removing a neighbour exposes cube faces. Budget for those and keep
-    // complete rows of repeated details rather than cutting through a row.
-    const cost = vehicle ? (part.exposedTriangles ?? part.triCount) : part.triCount;
-    if ((vehicle || count >= 2) && budget < cost) {
-      if (vehicle && count && ranked[0]!.volume !== part.volume) {
-        while (count && ranked[count - 1]!.volume === part.volume) count--;
-      }
-      break;
-    }
-    budget -= cost;
+    if (count >= 2 && budget < part.triCount) break;
+    budget -= part.triCount;
     count++;
   }
   return {

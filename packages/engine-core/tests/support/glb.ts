@@ -170,7 +170,13 @@ export interface BlockMesh {
 /** Await before decoding GLBs whose buffer views use EXT_meshopt_compression. */
 export const glbDecoderReady: Promise<void> = MeshoptDecoder.ready;
 
-const COMPONENTS: Readonly<Record<string, number>> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+const COMPONENTS: Readonly<Record<string, number>> = {
+  SCALAR: 1,
+  VEC2: 2,
+  VEC3: 3,
+  VEC4: 4,
+  MAT4: 16,
+};
 const COMPONENT_BYTES: Readonly<Record<number, number>> = {
   5120: 1,
   5121: 1,

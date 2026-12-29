@@ -11,12 +11,22 @@ import type {
   StructureProduct,
 } from '../../../../compiler/structure/contract';
 import type { StructureBatchLight } from '../../../../compiler/structure/mesh/lightBake';
-import type { ProjectDocument } from '../../../../model';
+import type { ProjectDocument, Vec3 } from '../../../../model';
+import { partBounds } from '../../../../model/collider';
+import { scale3 } from '../../../../math/vec3';
+import { transformPointMat4, trsMat4 } from '../../../../math/affine';
+import {
+  worldPointOf,
+  buildChannelLookup,
+  prepareBonePoseSampler,
+  type WorldPose,
+} from '../../../../animation/worldPose';
 import type { TextureAsset } from '../../../../model/texture';
 import type {
   BoundGltf,
   CompiledGltf,
   GltfDocument,
+  GltfPrimitive,
   GltfMaterial,
   GltfNode,
   GltfSkin,
@@ -42,7 +52,11 @@ import {
   resolveLodFoliageMaterial,
   resolveLodMaterial as resolveMat,
 } from './lodMat';
-import { computeModelBoundsAndPartSizes, type ModelBoundsAnalysis } from './modelLodShell';
+import {
+  computeModelBoundsAndPartSizes,
+  type ModelBoundsAnalysis,
+  VEHICLE_ENDPOINT_RATIO,
+} from './modelLodShell';
 import { buildModelLod1Document, buildModelLod2Mesh } from './modelLod';
 
 const DEFAULT_STRUCTURE_LOD_DISTANCES: readonly [number, number, number] = [0, 28, 75];
@@ -574,6 +588,123 @@ const appendLod1Model = (
     }));
 };
 
+// Read the rigid mesh streams after welding, index remapping and quantization.
+// The inverse bind matrices include the position dequantization transform.
+const vehicleStreams = (compiled: CompiledGltf) => {
+  const { document: doc, binary } = compiled;
+  const bytes = new DataView(binary.buffer, binary.byteOffset, binary.byteLength);
+  const stream = (index: number) => {
+    const accessor = doc.accessors![index]!;
+    const view = doc.bufferViews![accessor.bufferView]!;
+    const offset = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+    return { accessor, offset, stride: view.byteStride };
+  };
+  const bindings = (node: GltfNode) => {
+    const skin = node.skin === undefined ? undefined : doc.skins![node.skin]!;
+    const matrices = skin ? stream(skin.inverseBindMatrices!).offset : 0;
+    return (
+      skin?.joints.map((joint, i) => ({
+        id: doc.nodes[joint]!.extras!.ashfoxId!,
+        matrix: Array.from({ length: 16 }, (_, j) =>
+          bytes.getFloat32(matrices + 64 * i + 4 * j, true),
+        ),
+      })) ?? [{ id: '', matrix: trsMat4(node.translation!, [0, 0, 0, 1], node.scale!) }]
+    );
+  };
+  return { bindings, bytes, stream };
+};
+
+const vehicleVertices = (compiled: CompiledGltf, root: number) => {
+  const doc = compiled.document;
+  const { bindings, bytes, stream } = vehicleStreams(compiled);
+  const groups = new Map<string, Vec3[]>();
+  const append = (attributes: GltfPrimitive['attributes'], binds: ReturnType<typeof bindings>) => {
+    const pos = stream(attributes.POSITION);
+    const joints = attributes.JOINTS_0 === undefined ? undefined : stream(attributes.JOINTS_0);
+    for (let i = 0; i < pos.accessor.count; i++) {
+      const start = pos.offset + i * pos.stride!;
+      const coordinate = (j: number) =>
+        pos.accessor.componentType === 5122
+          ? Math.max(-1, bytes.getInt16(start + 2 * j, true) / 32767)
+          : bytes.getFloat32(start + 4 * j, true);
+      const joint = joints ? joints.offset + i * joints.stride! : 0;
+      const index = !joints
+        ? 0
+        : joints.accessor.componentType === 5121
+          ? bytes.getUint8(joint)
+          : bytes.getUint16(joint, true);
+      const bind = binds[index]!;
+      const vertices = groups.get(bind.id) ?? [];
+      vertices.push(
+        scale3(transformPointMat4(bind.matrix, [coordinate(0), coordinate(1), coordinate(2)]), 16),
+      );
+      groups.set(bind.id, vertices);
+    }
+  };
+  const queue = [root];
+  for (const id of queue) {
+    const node = doc.nodes[id]!;
+    queue.push(...(node.children ?? []));
+    if (node.mesh === undefined) continue;
+    const binds = bindings(node);
+    for (const { attributes } of doc.meshes![node.mesh]!.primitives) append(attributes, binds);
+  }
+  return groups;
+};
+
+const posedBounds = (groups: Map<string, Vec3[]>, poses: ReadonlyMap<string, WorldPose>) => {
+  const points: Vec3[] = [];
+  for (const [id, vertices] of groups) {
+    const pose = poses.get(id);
+    for (const v of vertices) points.push(pose ? worldPointOf(pose, v) : v);
+  }
+  return partBounds(points);
+};
+
+const checkVehicleProjection = (
+  compiled: CompiledGltf,
+  doc: ProjectDocument,
+  near: number,
+  middle: number,
+  far: number,
+) => {
+  const source = vehicleVertices(compiled, near);
+  const proxies = [middle, far].map((root) => vehicleVertices(compiled, root));
+  for (const [tier, proxy] of proxies.entries())
+    for (const [id, points] of source)
+      if (!proxy.has(id))
+        throw new Error(
+          `Vehicle "${doc.name}" LOD${tier + 1} lost driver "${id}" (0 of ${points.length} source vertices represented).`,
+        );
+  const check = (poses: ReadonlyMap<string, WorldPose>, label: string) => {
+    const a = posedBounds(source, poses);
+    for (const [tier, proxy] of proxies.entries()) {
+      const b = posedBounds(proxy, poses);
+      for (const i of [0, 1, 2] as const) {
+        const span = a.max[i] - a.min[i];
+        if (span <= 1e-6) continue;
+        const error = Math.max(Math.abs(a.min[i] - b.min[i]), Math.abs(a.max[i] - b.max[i])) / span;
+        if (error > VEHICLE_ENDPOINT_RATIO)
+          throw new Error(
+            `Vehicle "${doc.name}" LOD${tier + 1} ${'XYZ'[i]} endpoint error ${(100 * error).toFixed(2)}% exceeds ${100 * VEHICLE_ENDPOINT_RATIO}% at ${label}. Retain the extremity or reduce surface detail.`,
+          );
+      }
+    }
+  };
+  check(prepareBonePoseSampler(doc.scene.nodes, new Map())(0), 'rest');
+  for (const clip of Object.values(doc.animations)) {
+    const sample = prepareBonePoseSampler(doc.scene.nodes, buildChannelLookup(clip));
+    const times = [
+      ...new Set(Object.values(clip.channels).flatMap((ch) => ch.keys.map((k) => k.timeSeconds))),
+    ].sort((a, b) => a - b);
+    for (const [index, t] of times.entries()) {
+      const next = times[index + 1];
+      check(sample(t), `${clip.name} ${t}s`);
+      if (next !== undefined) check(sample((t + next) / 2), `${clip.name} ${(t + next) / 2}s`);
+    }
+  }
+};
+
 /** Attach LOD0, LOD1, and LOD2 nodes directly in scene roots with canonical `ashfoxTier`/`ashfoxLod` extras. */
 export const attachModelLods = (
   compiled: BoundGltf,
@@ -586,9 +717,9 @@ export const attachModelLods = (
   const analysis = computeModelBoundsAndPartSizes(sourceDocument);
   const l2 = sourceDocument.states ? undefined : buildModelLod2Mesh(sourceDocument, lod, analysis);
   if (l2 && 'required' in l2) {
-    if (options.budget && 'enforceLods' in options.budget)
+    if ('enforceLods' in lod)
       throw new Error(
-        `Model "${sourceDocument.name}" LOD2 requires ${l2.required} triangles for all groups, exceeding the ${options.budget.kind} budget of ${l2.budget}.`,
+        `Model "${sourceDocument.name}" LOD2 requires ${l2.required} triangles for all groups, exceeding the ${options.budget!.kind} budget of ${l2.budget}.`,
       );
     return compiled;
   }
@@ -671,5 +802,8 @@ export const attachModelLods = (
     name: `${sourceDocument.id}_LOD0`,
     extras: { ...(prev.extras ?? {}), ashfoxTier: 0, ashfoxLod: meta },
   };
-  return finalizeLodGltf(compiled, st, [...boneRoots, l0Idx, l1Idx, l2Idx]);
+  const assembled = finalizeLodGltf(compiled, st, [...boneRoots, l0Idx, l1Idx, l2Idx]);
+  if (options.budget?.kind === 'vehicle')
+    checkVehicleProjection(assembled, sourceDocument, l0Idx, l1Idx, l2Idx);
+  return assembled;
 };

@@ -12,6 +12,7 @@ import {
   type BoneNode,
   type CubeFaceDirection,
   type CubeNode,
+  type AxisCubeNode,
   type CylinderNode,
   type PlaneNode,
   type ProjectDocument,
@@ -31,6 +32,7 @@ import {
   filterLodAnims,
   lodGeometryOptions,
   retainedDetails,
+  VEHICLE_ENDPOINT_RATIO,
   type ModelBoundsAnalysis,
   type ModelLod2Mesh,
 } from './modelLodShell';
@@ -172,6 +174,7 @@ const area = (box: ModelAabb) => {
 
 interface Detail extends ModelAabb {
   node: LodPartNode;
+  driver?: string;
 }
 
 interface Region extends Detail {
@@ -241,6 +244,17 @@ const separates = (parts: ModelAabb[], candidate: ModelAabb) => {
   return true;
 };
 
+const resizePart = (
+  n: AxisCubeNode | TaperNode,
+  box: ModelAabb,
+  worlds: ReadonlyMap<string, Mat4>,
+) => {
+  const inverse = invertAffineMat4(worlds.get(n.id)!);
+  const local = (v: Vec3) => add3(n.transform.pivot, scale3(transformPointMat4(inverse, v), 16));
+  const { min: from, max: to } = partBounds([local(box.min), local(box.max)]);
+  return { ...n, bounds: { from, to }, inflate: 0 };
+};
+
 // When only bridges remain, collapse touching segments of the same leg.
 // Prefer a common skin joint and never discard the part carrying the sole.
 const compactLeg = (parts: Region[], worlds: ReadonlyMap<string, Mat4>, pinned: Set<string>) => {
@@ -265,14 +279,11 @@ const compactLeg = (parts: Region[], worlds: ReadonlyMap<string, Mat4>, pinned: 
   const n = a.node;
   if (n.kind !== 'taper' && (n.kind !== 'cube' || n.geometryMode !== 'axis-box')) return false;
   const box = envelope(pair);
-  const inverse = invertAffineMat4(worlds.get(n.id)!);
-  const local = (v: Vec3) => add3(n.transform.pivot, scale3(transformPointMat4(inverse, v), 16));
-  const { min: from, max: to } = partBounds([local(box.min), local(box.max)]);
   parts.splice(parts.indexOf(b), 1);
   parts[parts.indexOf(a)] = {
     ...a,
     ...box,
-    node: { ...n, bounds: { from, to }, inflate: 0 },
+    node: resizePart(n, box, worlds),
   };
   return true;
 };
@@ -322,8 +333,9 @@ const texturedParts = (
         .join('/'),
     );
   }
-  const regions = actorRegions(document, analysis);
   let budget = analysis.lod0TriCount * lod.targetLod1Ratio;
+  if (isVehicle(lod)) return middleVehicle(document, analysis, owners, budget);
+  const regions = actorRegions(document, analysis);
   if (regions) {
     const selected = reduceActor(regions, owners, budget, analysis.worlds);
     for (const p of regions) if (p.limb) protectedBones.add(p.joint.id);
@@ -334,7 +346,7 @@ const texturedParts = (
     budget -= parts.get(id)?.triCount ?? 0;
     parts.delete(id);
   }
-  const { kept } = retainedDetails({ ...analysis, parts }, budget, false, isVehicle(lod));
+  const { kept } = retainedDetails({ ...analysis, parts }, budget);
   return new Map([...owners, ...kept].map((id) => [id, document.scene.nodes[id]!]));
 };
 
@@ -348,7 +360,9 @@ export const buildModelLod1Document = (
   const protectedBones = collectProtectedBones(document);
   const selected = texturedParts(document, analysis, protectedBones, lod);
   const kept = new Set(selected.keys());
-  const flat = pickFlatBones(document.scene.nodes, vis, kept, analysis, protectedBones);
+  const flat = isVehicle(lod)
+    ? new Map<string, string>()
+    : pickFlatBones(document.scene.nodes, vis, kept, analysis, protectedBones);
   const nodes: Record<string, SceneNode> = {};
   for (const node of Object.values(document.scene.nodes)) {
     const out = vis.has(node.id) ? remapNode(selected.get(node.id) ?? node, kept, flat) : null;
@@ -527,7 +541,11 @@ const connectedGroups = <T extends ModelAabb>(parts: T[]) => {
 
 // Spend contacts away from the feet first, then minimise the added silhouette.
 // Traversal follows the canonical scene order, including equal-cost ties.
-const mergeContact = <T extends Detail>(groups: T[][], supports: (part: T) => boolean) => {
+const mergeContact = <T extends Detail>(
+  groups: T[][],
+  supports?: (part: T) => boolean,
+  allow?: (a: T[], b: T[]) => boolean,
+) => {
   let best: { into: T[]; index: number; cost: number; support: boolean } | undefined;
   const bounds = groups.map(envelope);
   for (const [i, into] of groups.entries()) {
@@ -537,7 +555,8 @@ const mergeContact = <T extends Detail>(groups: T[][], supports: (part: T) => bo
       const a = bounds[i]!,
         b = bounds[j]!;
       const cost = area(envelope([a, b])) - area(a) - area(b);
-      const support = [...into, ...other].some(supports);
+      if (allow && !allow(into, other)) continue;
+      const support = supports ? [...into, ...other].some(supports) : false;
       if (!best || (best.support === support ? cost < best.cost : best.support))
         best = { into, index: j, cost, support };
     }
@@ -608,23 +627,233 @@ const retainedPartsDocument = (
 const bindFarVertices = (
   ctx: Lod2Ctx,
   skin: NonNullable<ModelLod2Mesh['skin']>,
-  node: LodPartNode,
-  animated: ReadonlySet<string>,
+  driver: string,
 ) => {
-  const driver = findDrivingJointId(ctx.doc, node, animated);
-  if (!driver) throw new Error('Missing vehicle mesh driver for ' + node.id);
   let index = skin.jointIds.indexOf(driver);
   if (index < 0) index = skin.jointIds.push(driver) - 1;
   while (skin.joints.length < ctx.positions.length / 3) skin.joints.push(index);
 };
 
-const detailSelection = (
+interface VehiclePart extends Detail {
+  triangles: number;
+  slab: boolean;
+  driver: string;
+  volume: number;
+}
+
+// A stack with a common cross section is one box. Merge only flush slabs in
+// the same rigid frame, never the empty space between two bodies or blades.
+const joinSlabs = (groups: VehiclePart[][], axis: 0 | 1 | 2) => {
+  const merged: VehiclePart[][] = [];
+  const rows = new Map<string, VehiclePart[][]>();
+  for (const group of groups) {
+    if (!group[0]!.slab) {
+      merged.push(group);
+      continue;
+    }
+    const box = envelope(group);
+    const key = JSON.stringify([
+      group[0]!.driver,
+      ...axes.filter((i) => i !== axis).flatMap((i) => [box.min[i], box.max[i]]),
+    ]);
+    const row = rows.get(key) ?? [];
+    row.push(group);
+    rows.set(key, row);
+  }
+  for (const row of rows.values()) {
+    row.sort((a, b) => envelope(a).min[axis] - envelope(b).min[axis]);
+    let last: VehiclePart[] | undefined;
+    let end = 0;
+    for (const group of row) {
+      const box = envelope(group);
+      if (last && end === box.min[axis]) last.push(...group);
+      else {
+        last = group;
+        merged.push(group);
+      }
+      end = box.max[axis];
+    }
+  }
+  return merged;
+};
+
+const vehicleParts = (
+  doc: ProjectDocument,
   a: ModelBoundsAnalysis,
-  budget: number,
-  staticPose: boolean,
-  vehicle: boolean,
+  animated: ReadonlySet<string>,
 ) => {
-  const { kept, omitted } = retainedDetails(a, budget, staticPose, vehicle);
+  const parts: VehiclePart[] = [];
+  for (const p of a.parts.values()) {
+    const node = doc.scene.nodes[p.id]!;
+    if (!isLodPart(node) || !p.triCount || (p.restHidden && !animated.size)) continue;
+    const driver = animated.size ? findDrivingJointId(doc, node, animated) : '';
+    if (driver === null) throw new Error('Missing vehicle mesh driver for ' + node.id);
+    const box = p.surface ?? p.box;
+    const [x, y, z] = sub3(box.max, box.min);
+    const slab =
+      node.kind === 'cube' &&
+      node.geometryMode === 'axis-box' &&
+      p.exposedTriangles === 12 &&
+      Math.abs(x * y * z * 16 ** 3 - p.volume) < 1e-6;
+    parts.push({ ...box, node, driver, volume: p.volume, slab, triangles: p.triCount });
+  }
+  return parts;
+};
+
+// Reserve both bearing faces even for redundant braces in a pair.
+const vehicleBearings = <T extends ModelAabb>(box: T, parts: T[]) => {
+  const lengths = sub3(box.max, box.min);
+  const along = axes.find((axis) => lengths[axis] === Math.max(...lengths))!;
+  const neighbours = parts.filter((p) => p !== box && touches(p, box));
+  const lo = neighbours.find((p) => p.max[along] <= box.min[along] + 1e-7);
+  const hi = neighbours.find((p) => p.min[along] >= box.max[along] - 1e-7);
+  return lo && hi ? [lo, hi] : [];
+};
+
+const reserveVehicleBodies = <T extends ModelAabb & { driver: string; volume: number }>(
+  boxes: T[],
+) => {
+  const required = new Set<T>();
+  const drivers = new Map<string, typeof boxes>();
+  for (const box of boxes) {
+    const list = drivers.get(box.driver) ?? [];
+    list.push(box);
+    drivers.set(box.driver, list);
+  }
+  // Preserve all six endpoints of each occupied driver and the supports
+  // joining them before spending the remaining slots on surface detail.
+  const extent = envelope(boxes);
+  const reserveBody = (body: typeof boxes) => {
+    const bounds = envelope(body);
+    for (const axis of axes)
+      for (const side of ['min', 'max'] as const)
+        required.add(
+          body.find(
+            (p) =>
+              Math.abs(p[side][axis] - bounds[side][axis]) <=
+              (extent.max[axis] - extent.min[axis]) * VEHICLE_ENDPOINT_RATIO,
+          )!,
+        );
+    const major = body[0]!.volume * 0.015;
+    for (const island of connectedGroups(body))
+      if (island[0]!.volume >= major) required.add(island[0]!);
+  };
+  drivers.forEach(reserveBody);
+  return required;
+};
+
+const vehicleGroups = (parts: VehiclePart[], budget: number, owners?: ReadonlySet<string>) => {
+  const capacity = Math.floor(budget / 12);
+  let groups = parts.map((p) => [p]);
+  for (const axis of axes) {
+    if (groups.length <= capacity) break;
+    groups = joinSlabs(groups, axis);
+  }
+  if (groups.length <= capacity && !owners) return groups;
+  const boxes = groups.map((group) => ({
+    ...envelope(group),
+    group,
+    driver: group[0]!.driver,
+    volume: group.reduce((sum, p) => sum + p.volume, 0),
+  }));
+  boxes.sort(
+    (a, b) => b.volume - a.volume || compareText(a.group[0]!.node.id, b.group[0]!.node.id),
+  );
+  const required = reserveVehicleBodies(boxes);
+  const spans = new Set<VehiclePart>();
+  for (const box of boxes) {
+    if (boxes.some((other) => other.driver !== box.driver && touches(other, box)))
+      required.add(box);
+    const contacts = vehicleBearings(box, boxes);
+    if (contacts.length || box.group.some((p) => owners?.has(p.node.id))) {
+      for (const p of box.group) spans.add(p);
+      required.add(box);
+      for (const contact of contacts) required.add(contact);
+    }
+  }
+  return allocateVehicle(
+    boxes.map((b) => b.group),
+    new Set([...required].map((b) => b.group)),
+    capacity,
+    !!owners,
+    spans,
+  );
+};
+
+const allocateVehicle = (
+  groups: VehiclePart[][],
+  required: Set<VehiclePart[]>,
+  capacity: number,
+  textured: boolean,
+  spans: Set<VehiclePart>,
+) => {
+  const selected: VehiclePart[][] = [];
+  let free = capacity - required.size;
+  for (const group of groups) {
+    if (!required.has(group)) {
+      if (free <= 0) continue;
+      free--;
+    }
+    // Reserve the block first. Only the extra exposed faces cost more for a textured stack.
+    const extra = Math.max(0, Math.ceil(group.reduce((sum, p) => sum + p.triangles, 0) / 12) - 1);
+    if (textured && group.length > 1 && extra <= free) {
+      selected.push(...group.map((p) => [p]));
+      free -= extra;
+    } else selected.push(group);
+  }
+  if (required.size > capacity) compactVehicle(selected, groups, required, spans, capacity);
+  return selected;
+};
+
+const compactVehicle = (
+  selected: VehiclePart[][],
+  groups: VehiclePart[][],
+  required: ReadonlySet<VehiclePart[]>,
+  spans: ReadonlySet<VehiclePart>,
+  capacity: number,
+) => {
+  // Thin trim between two selected surfaces must participate in the contact merge.
+  for (const g of groups) {
+    if (required.has(g)) continue;
+    const near = selected.filter(
+      (q) => q[0]!.driver === g[0]!.driver && touches(envelope(q), envelope(g)),
+    );
+    if (near.length >= 2) selected.push(g);
+  }
+  while (selected.length > capacity) {
+    const joined = mergeContact(
+      selected,
+      undefined,
+      (a, b) =>
+        a[0]!.slab &&
+        area(envelope([...a, ...b])) <= [...a, ...b].reduce((sum, p) => sum + area(p), 0) &&
+        a[0]!.driver === b[0]!.driver &&
+        ![...a, ...b].some((p) => spans.has(p)),
+    );
+    if (!joined) break;
+  }
+};
+
+const middleVehicle = (
+  doc: ProjectDocument,
+  a: ModelBoundsAnalysis,
+  owners: ReadonlySet<string>,
+  budget: number,
+) => {
+  const parts = vehicleParts(doc, a, collectAnimatedNodeIds(doc));
+  for (const p of parts) if (owners.has(p.node.id)) p.slab = false;
+  const selected = new Map<string, SceneNode>();
+  for (const group of vehicleGroups(parts, budget, owners)) {
+    const { node } = group[0]!;
+    if (group.length === 1 || node.kind !== 'cube' || node.geometryMode !== 'axis-box')
+      selected.set(node.id, node);
+    else selected.set(node.id, resizePart(node, envelope(group), a.worlds));
+  }
+  return selected;
+};
+
+const detailSelection = (a: ModelBoundsAnalysis, budget: number) => {
+  const { kept, omitted } = retainedDetails(a, budget, true);
   if (!omitted.length) return kept;
   // A small connector can join two significant parts even when it was itself pruned.
   const boxes = [...a.parts.values()]
@@ -676,13 +905,15 @@ const appendDetails = (
   ctx: Lod2Ctx,
   groups: Detail[][],
   animated: ReadonlySet<string> | undefined,
+  simplify: boolean,
 ) => {
   const skin: ModelLod2Mesh['skin'] = animated?.size ? { jointIds: [], joints: [] } : undefined;
   for (const group of groups) {
     const { node } = group[0]!;
-    if (group.length > 1) boxFaces(ctx, envelope(group), regionColor(ctx, group));
+    if (group.length > 1 || (simplify && node.kind === 'cylinder'))
+      boxFaces(ctx, envelope(group), regionColor(ctx, group));
     else appendLod2Prims(ctx, node, ctx.worlds.get(node.id)!);
-    if (skin && animated) bindFarVertices(ctx, skin, node, animated);
+    if (skin) bindFarVertices(ctx, skin, group[0]!.driver!);
   }
   return skin;
 };
@@ -693,14 +924,15 @@ export const buildModelLod2Mesh = (
   lod: typeof MODEL_LOD,
   a: ModelBoundsAnalysis,
 ): ModelLod2Mesh | { required: number; budget: number } => {
-  const regions = actorRegions(document, a);
   const target = Math.min(Math.floor(a.lod0TriCount * lod.targetLod1Ratio), lod.maxLod2Triangles);
-  const vehicle = isVehicle(lod);
-  const animated = vehicle ? collectAnimatedNodeIds(document) : undefined;
-  const kept = regions
-    ? new Set(regions.map((p) => p.node.id))
-    : detailSelection(a, target, !animated?.size, vehicle);
-  const groups = regions ? [] : detailGroups(document, a, kept);
+  const animated = isVehicle(lod) ? collectAnimatedNodeIds(document) : undefined;
+  const regions = animated ? undefined : actorRegions(document, a);
+  const vehicle = animated
+    ? vehicleGroups(vehicleParts(document, a, animated), lod.maxLod2Triangles)
+    : undefined;
+  const parts = regions ?? vehicle?.flat();
+  const kept = parts ? new Set(parts.map((p) => p.node.id)) : detailSelection(a, target);
+  const groups = vehicle ?? (regions ? [] : detailGroups(document, a, kept));
   const budget = regions ? target : lod.maxLod2Triangles;
   const rasters: Lod2Ctx['rasters'] = new Map();
   const colorsCache: Lod2Ctx['colorsCache'] = new Map();
@@ -722,10 +954,10 @@ export const buildModelLod2Mesh = (
     };
     let skin: ModelLod2Mesh['skin'];
     if (regions) appendActor(ctx, regions, target, lod);
-    else skin = appendDetails(ctx, groups, animated);
+    else skin = appendDetails(ctx, groups, animated, !!vehicle && a.lod0TriCount > budget);
     const { positions, normals, colors, indices } = ctx;
     const required = indices.length / 3;
     if (required <= budget) return { skin, positions, normals, colors, indices };
-    if (regions || skin || !reduceDetails(groups, kept)) return { required, budget };
+    if (regions || animated || !reduceDetails(groups, kept)) return { required, budget };
   }
 };
