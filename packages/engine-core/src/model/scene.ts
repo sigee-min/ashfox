@@ -1,5 +1,5 @@
 import type { JointBinding } from '../model/joint';
-import { add3 } from '../math/vec3';
+import { add3, cross3 } from '../math/vec3';
 import type { AssetId, EntityId, UvRect, Vec2, Vec3 } from './identity';
 
 export interface Transform {
@@ -54,12 +54,6 @@ export const sealCanonicalBoneFrame = (bone: BoneNode): void => {
   );
 };
 
-const crossAxis = (left: readonly number[], right: readonly number[]): [number, number, number] => [
-  left[1]! * right[2]! - left[2]! * right[1]!,
-  left[2]! * right[0]! - left[0]! * right[2]!,
-  left[0]! * right[1]! - left[1]! * right[0]!,
-];
-
 export const isSignedAxisVector = (value: readonly number[]): boolean =>
   value.length === 3 &&
   value.every((entry) => entry === -1 || entry === 0 || entry === 1) &&
@@ -73,7 +67,7 @@ export const isCanonicalBoneFrame = (
   isSignedAxisVector(frame.xAxis) &&
   isSignedAxisVector(frame.yAxis) &&
   isSignedAxisVector(frame.zAxis) &&
-  crossAxis(frame.xAxis, frame.yAxis).every(
+  cross3(frame.xAxis, frame.yAxis).every(
     (value, index) =>
       value === (frame.determinant === 1 ? frame.zAxis[index] : -frame.zAxis[index]!),
   ) &&
@@ -240,7 +234,7 @@ export type CubeFaces = {
 
 export const PLANE_FACE_DIRECTIONS = ['front', 'back'] as const;
 export type PlaneFaceDirection = (typeof PLANE_FACE_DIRECTIONS)[number];
-export type PlaneFaces = {
+type PlaneFaces = {
   readonly [TDirection in PlaneFaceDirection]: CubeFace;
 };
 

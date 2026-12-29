@@ -1,4 +1,5 @@
 import { cross3, normalize3, sub3 } from '../math/vec3';
+import { inflatedBoxBounds } from './boxExtent';
 import {
   cylinderBarrelS,
   cylinderCapWeight,
@@ -7,7 +8,14 @@ import {
 } from './cylinderLayout';
 import { FACE_UV_WEIGHTS, cubeFaceCorners, faceLocalToWeight } from './faceTexel';
 import type { UvRect, Vec2, Vec3 } from './identity';
-import type { CubeFaceDirection, CylinderNode, TaperNode, WedgeNode } from './scene';
+import {
+  CUBE_FACE_DIRECTIONS,
+  CUBE_FACE_FRAMES,
+  type CubeFaceDirection,
+  type CylinderNode,
+  type TaperNode,
+  type WedgeNode,
+} from './scene';
 
 interface PrimitivePolygon {
   readonly direction: CubeFaceDirection;
@@ -29,14 +37,6 @@ const scaleAxisPair = (min: number, max: number, scale: number): readonly [numbe
   const mid = (min + max) * 0.5;
   const half = (max - min) * 0.5 * scale;
   return [mid - half, mid + half];
-};
-
-const inflatedBounds = (node: TaperNode | WedgeNode): readonly [Vec3, Vec3] => {
-  const inf = node.inflate;
-  return [
-    [node.bounds.from[0] - inf, node.bounds.from[1] - inf, node.bounds.from[2] - inf],
-    [node.bounds.to[0] + inf, node.bounds.to[1] + inf, node.bounds.to[2] + inf],
-  ];
 };
 
 /** Taper axis index plus the two perpendicular axes scaled by `topScale[0]` / `topScale[1]`. */
@@ -63,7 +63,7 @@ const taperPoint = (node: TaperNode, f: Vec3, t: Vec3, corner: Vec3): Vec3 => {
 };
 
 const taperCorners = (node: TaperNode): readonly Vec3[] => {
-  const [f, t] = inflatedBounds(node);
+  const [f, t] = inflatedBoxBounds(node.bounds.from, node.bounds.to, node.inflate);
   const box: readonly Vec3[] = [
     [f[0], f[1], f[2]],
     [t[0], f[1], f[2]],
@@ -77,27 +77,18 @@ const taperCorners = (node: TaperNode): readonly Vec3[] => {
   return box.map((corner) => taperPoint(node, f, t, corner));
 };
 
-const FACE_FALLBACK_NORMALS: Readonly<Record<CubeFaceDirection, Vec3>> = {
-  north: [0, 0, -1],
-  south: [0, 0, 1],
-  east: [1, 0, 0],
-  west: [-1, 0, 0],
-  up: [0, 1, 0],
-  down: [0, -1, 0],
-};
-
 /** Outward polygons for a TaperNode: each box face's corners moved onto the taper, so the face
  * keeps the cube face frame and its full face rect. */
 const buildTaperPolygons = (node: TaperNode): readonly PrimitivePolygon[] => {
-  const [f, t] = inflatedBounds(node);
-  return (['north', 'south', 'east', 'west', 'up', 'down'] as const).map((direction) => {
+  const [f, t] = inflatedBoxBounds(node.bounds.from, node.bounds.to, node.inflate);
+  return CUBE_FACE_DIRECTIONS.map((direction) => {
     const vertices = cubeFaceCorners(direction, f, t).map((corner) =>
       taperPoint(node, f, t, corner),
     );
     return {
       direction,
       vertices,
-      normal: polyNormal(vertices, FACE_FALLBACK_NORMALS[direction]),
+      normal: polyNormal(vertices, CUBE_FACE_FRAMES[direction].normal),
       uvWeights: FACE_UV_WEIGHTS,
     };
   });
@@ -105,46 +96,21 @@ const buildTaperPolygons = (node: TaperNode): readonly PrimitivePolygon[] => {
 
 /** Six unique corners of a wedge in local unrotated coordinates. */
 const wedgeCornerSet = (node: WedgeNode): readonly Vec3[] => {
-  const [f, t] = inflatedBounds(node);
+  const [f, t] = inflatedBoxBounds(node.bounds.from, node.bounds.to, node.inflate);
   // First 4 are the rectangular base; last 2 are the top ridge corners.
-  if (node.slope === 'north') {
-    return [
-      [f[0], f[1], f[2]],
-      [t[0], f[1], f[2]],
-      [t[0], f[1], t[2]],
-      [f[0], f[1], t[2]],
-      [f[0], t[1], t[2]],
-      [t[0], t[1], t[2]],
-    ];
-  }
-  if (node.slope === 'south') {
-    return [
-      [f[0], f[1], f[2]],
-      [t[0], f[1], f[2]],
-      [t[0], f[1], t[2]],
-      [f[0], f[1], t[2]],
-      [f[0], t[1], f[2]],
-      [t[0], t[1], f[2]],
-    ];
-  }
-  if (node.slope === 'east') {
-    return [
-      [f[0], f[1], f[2]],
-      [t[0], f[1], f[2]],
-      [t[0], f[1], t[2]],
-      [f[0], f[1], t[2]],
-      [f[0], t[1], f[2]],
-      [f[0], t[1], t[2]],
-    ];
-  }
-  return [
-    [f[0], f[1], f[2]],
-    [t[0], f[1], f[2]],
-    [t[0], f[1], t[2]],
-    [f[0], f[1], t[2]],
-    [t[0], t[1], f[2]],
-    [t[0], t[1], t[2]],
-  ];
+  const z = node.slope === 'north' ? t[2] : f[2];
+  const x = node.slope === 'east' ? f[0] : t[0];
+  const ridge: readonly [Vec3, Vec3] =
+    node.slope === 'north' || node.slope === 'south'
+      ? [
+          [f[0], t[1], z],
+          [t[0], t[1], z],
+        ]
+      : [
+          [x, t[1], f[2]],
+          [x, t[1], t[2]],
+        ];
+  return [[f[0], f[1], f[2]], [t[0], f[1], f[2]], [t[0], f[1], t[2]], [f[0], f[1], t[2]], ...ridge];
 };
 
 const makePoly = (
@@ -175,53 +141,47 @@ const projectedPoly = (
     vertices.map((vertex) => faceLocalToWeight(direction, from, to, vertex)),
   );
 
+type WedgeFaceSpec = readonly [CubeFaceDirection, readonly number[], Vec3?];
+const WEDGE_SLOPES: Readonly<Record<WedgeNode['slope'], readonly WedgeFaceSpec[]>> = {
+  north: [
+    ['south', [3, 2, 5, 4]],
+    ['up', [4, 5, 1, 0], [0, 1, -1]],
+    ['east', [2, 1, 5]],
+    ['west', [0, 3, 4]],
+  ],
+  south: [
+    ['north', [1, 0, 4, 5]],
+    ['up', [3, 2, 5, 4], [0, 1, 1]],
+    ['east', [2, 1, 5]],
+    ['west', [0, 3, 4]],
+  ],
+  east: [
+    ['west', [0, 3, 5, 4]],
+    ['up', [2, 1, 4, 5], [1, 1, 0]],
+    ['north', [1, 0, 4]],
+    ['south', [3, 2, 5]],
+  ],
+  west: [
+    ['east', [2, 1, 4, 5]],
+    ['up', [0, 3, 5, 4], [-1, 1, 0]],
+    ['north', [1, 0, 4]],
+    ['south', [3, 2, 5]],
+  ],
+};
+
 /** Outward polygons (3 quads + 2 triangles = 8 triangles, 6 unique vertices) for a WedgeNode. */
 const buildWedgePolygons = (node: WedgeNode): readonly PrimitivePolygon[] => {
   const c = wedgeCornerSet(node);
-  const [f, t] = inflatedBounds(node);
-  const poly = (direction: CubeFaceDirection, idx: readonly number[], fallback: Vec3) =>
+  const [f, t] = inflatedBoxBounds(node.bounds.from, node.bounds.to, node.inflate);
+  const poly = ([dir, idx, fallback = CUBE_FACE_FRAMES[dir].normal]: WedgeFaceSpec) =>
     projectedPoly(
-      direction,
+      dir,
       idx.map((index) => c[index]!),
       fallback,
       f,
       t,
     );
-  const down = poly('down', [0, 1, 2, 3], [0, -1, 0]);
-  if (node.slope === 'north') {
-    return [
-      down,
-      poly('south', [3, 2, 5, 4], [0, 0, 1]),
-      poly('up', [4, 5, 1, 0], [0, 1, -1]),
-      poly('east', [2, 1, 5], [1, 0, 0]),
-      poly('west', [0, 3, 4], [-1, 0, 0]),
-    ];
-  }
-  if (node.slope === 'south') {
-    return [
-      down,
-      poly('north', [1, 0, 4, 5], [0, 0, -1]),
-      poly('up', [3, 2, 5, 4], [0, 1, 1]),
-      poly('east', [2, 1, 5], [1, 0, 0]),
-      poly('west', [0, 3, 4], [-1, 0, 0]),
-    ];
-  }
-  if (node.slope === 'east') {
-    return [
-      down,
-      poly('west', [0, 3, 5, 4], [-1, 0, 0]),
-      poly('up', [2, 1, 4, 5], [1, 1, 0]),
-      poly('north', [1, 0, 4], [0, 0, -1]),
-      poly('south', [3, 2, 5], [0, 0, 1]),
-    ];
-  }
-  return [
-    down,
-    poly('east', [2, 1, 4, 5], [1, 0, 0]),
-    poly('up', [0, 3, 5, 4], [-1, 1, 0]),
-    poly('north', [1, 0, 4], [0, 0, -1]),
-    poly('south', [3, 2, 5], [0, 0, 1]),
-  ];
+  return [poly(['down', [0, 1, 2, 3]]), ...WEDGE_SLOPES[node.slope].map(poly)];
 };
 
 /** A ring vertex in the cylinder frame: `(r cos a, along, r sin a)`. */

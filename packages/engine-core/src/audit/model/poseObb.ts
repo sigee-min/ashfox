@@ -8,7 +8,7 @@ import {
   type WorldPose,
 } from '../../animation/worldPose';
 import { worldAabbFromBasis, type ObbBasis } from '../../math/obb';
-import { sub3 } from '../../math/vec3';
+import { length3, scale3, sub3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { AnimationClip } from '../../model/motion';
@@ -55,14 +55,9 @@ const transformBasisAxis = (
   rw: WorldPose,
   pw: WorldPose,
 ): { readonly dir: Vec3; readonly half: number } => {
-  const localVec = localVectorOf(rw, [axis[0] * half, axis[1] * half, axis[2] * half]);
-  const worldVec = mulMat3Vec3(pw.linear, localVec);
-  const len = Math.hypot(worldVec[0], worldVec[1], worldVec[2]);
-  if (len <= 1e-6) return { dir: axis, half: 0 };
-  return {
-    dir: [worldVec[0] / len, worldVec[1] / len, worldVec[2] / len],
-    half: len,
-  };
+  const worldVec = mulMat3Vec3(pw.linear, localVectorOf(rw, scale3(axis, half)));
+  const len = length3(worldVec);
+  return len <= 1e-6 ? { dir: axis, half: 0 } : { dir: scale3(worldVec, 1 / len), half: len };
 };
 
 /** Transform a rest-pose OBB into posed world coordinates using its owning bone transform. */

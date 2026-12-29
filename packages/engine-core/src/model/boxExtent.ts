@@ -1,4 +1,12 @@
+import type { Vec3 } from './identity';
+
 const BOX_EXTENT_EPSILON = 0.000001;
+
+/** Return `[from - inflate, to + inflate]` for an axis-aligned box primitive. */
+export const inflatedBoxBounds = (from: Vec3, to: Vec3, inflate: number): readonly [Vec3, Vec3] => [
+  [from[0] - inflate, from[1] - inflate, from[2] - inflate],
+  [to[0] + inflate, to[1] + inflate, to[2] + inflate],
+];
 
 /**
  * Single authority for inflated box extents (cube, taper, wedge). Inflate grows
