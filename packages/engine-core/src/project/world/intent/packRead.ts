@@ -109,7 +109,7 @@ interface OwnExport {
   readonly body?: ParsedBody;
 }
 
-const OUTWARD: Readonly<Record<string, CardinalDir>> = deepFreeze({
+export const OUTWARD: Readonly<Record<string, CardinalDir>> = deepFreeze({
   north: { dx: 0, dz: -1 },
   south: { dx: 0, dz: 1 },
   east: { dx: 1, dz: 0 },
@@ -133,10 +133,7 @@ const doorPorts = ({ openings }: WorldSolvedStructure): WorldExteriorPort[] => {
         exterior: !connectsRooms,
       };
     });
-  // Keep the entrance storey, including stepped thresholds. The regional walk still
-  // has to reach the ground even when the lowest door is itself above the street.
-  const lintel = Math.min(...doors.filter((d) => d.exterior).map((d) => d.cell[1] + d.heightTicks));
-  return doors.filter((door) => !door.exterior || door.cell[1] < lintel);
+  return doors;
 };
 
 /** "export surface name : type" is a design of an asset module, not an export of a pack. */

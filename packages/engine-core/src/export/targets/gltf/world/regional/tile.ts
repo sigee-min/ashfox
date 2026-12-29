@@ -7,7 +7,6 @@
 import { blockReach } from '../../../../../lighting/voxelLight';
 import { bakeTile, type Bake } from './bake';
 import {
-  columnAt,
   copyRun,
   coreOf,
   createColumns,
@@ -15,7 +14,7 @@ import {
   expandColumns,
   fillProfiles,
 } from './columns';
-import { digBasement, lightsOf, stampCover } from './columns';
+import { lightsOf, stampCover } from './columns';
 import { createTileMesh } from './faces';
 import type { MeshSpec, TileMesh } from './faces';
 import { meshFlats } from './flats';
@@ -42,25 +41,6 @@ const meshColumns = (
   return mesh;
 };
 
-/** What the finest mesh shows: bridges but no instanced cover, and basements dug out. */
-const finestView = (input: LeafInput, context: RegionalContext): Columns => {
-  const { columns } = input;
-  const view = createColumns(columns.side, columns.pad);
-  copyRun(columns, 0, view, 0, columns.ground.length);
-  const end = view.side + view.pad;
-  for (let z = -view.pad; z < end; z += 1) {
-    for (let x = -view.pad; x < end; x += 1) {
-      const at = columnAt(view, x, z);
-      if (!(view.flags[at]! & COLUMN_FLAG.bridge)) view.cover[at] = 0;
-    }
-  }
-  for (const placement of input.placements) {
-    const solid = context.solids.get(placement.packId)!;
-    digBasement(view, input.tx * view.side, input.tz * view.side, placement, solid);
-  }
-  return view;
-};
-
 const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
   const { columns, placements } = input;
   const originX = input.tx * columns.side;
@@ -85,7 +65,7 @@ const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
     waterKinds: context.waterKinds,
   };
   const volume = buildVolume(input, context);
-  const view = finestView(input, context);
+  const view = decksOf(columns);
   stamped.ground.forEach((y, i) => {
     const w = windowAt(volume, y);
     stamped.sky[i] = w ? w.sky[i * w.height + y - w.y0]! : 0;
@@ -105,7 +85,7 @@ const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
   };
 };
 
-/** What stands on a parent is its placements; only the decks of its columns are drawn. */
+/** Instanced cover is separate at every level. Only decks belong to the terrain mesh. */
 const decksOf = ({ cover, flags, ...columns }: Columns): Columns => ({
   ...columns,
   flags,

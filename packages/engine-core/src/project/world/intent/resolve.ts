@@ -330,6 +330,7 @@ const READERS: Record<WorldFieldValueKind, Reader> = {
   },
   ref: (ctx, value, spec, label, owner) => {
     if (value.kind !== 'ref') return undefined;
+    if (!spec.packRefs && !spec.localRefs) return value.parts.join('.');
     return spec.packRefs
       ? readPack(ctx, value, spec.packRefs, label)
       : readLocal(ctx, value.parts, spec.localRefs ?? [], owner, label, value.span);
@@ -579,8 +580,63 @@ export const resolveWorldIntent = (
     span: draft.span,
   } as WorldIntent;
   checkTerrainSources(intent, fail);
+  for (const t of intent.terrains) if (t.volumes) checkConnections(t.volumes, intent, fail);
   return deepFreeze({ intent: diags.length ? null : intent, diagnostics: diags });
 };
+
+// Dependencies resolve aperture definitions, not physical travel. A ring of
+// passages between independent mouths has no reference cycle.
+function connectionShape(v: TerrainVolume) {
+  if (v.start && !v.sweep) return 'needs a sweep for a required route';
+  if (v.outward && (v.op !== 'subtract' || (v.shape && v.shape !== 'box')))
+    return 'needs a rectangular cut for a mouth';
+}
+
+function apertureRef(
+  nodes: Map<string, TerrainVolume>,
+  places: Set<string>,
+  id: string,
+  member?: string,
+) {
+  const node = nodes.get(id);
+  if (places.has(id)) return member && !node;
+  if (!node) return false;
+  if (!member) return node.outward;
+  return node.sweep && (member === 'start' || member === 'end');
+}
+
+function checkConnections(volumes: readonly TerrainVolume[], intent: WorldIntent, fail: DiagSink) {
+  const places = new Set(intent.places.map((p) => p.name));
+  const nodes = new Map(volumes.map((v) => [v.name, v]));
+  const done = new Set<string>();
+  const visit = (v: TerrainVolume, chain: Set<string>): void => {
+    if (done.has(v.name)) return;
+    const reject = (reason: string) =>
+      fail(
+        'world.invalid-route',
+        `Route "${v.name}" ${reason}.`,
+        v.span,
+        'Use bounded mouths or named structure sockets.',
+      );
+    const reason = connectionShape(v);
+    if (reason) return reject(reason);
+    if (chain.has(v.name)) return reject('has a cyclic reference through ' + [...chain].join(', '));
+    if (chain.size >= 64) return reject('exceeds the reference depth');
+    chain.add(v.name);
+    for (const ref of [v.start, v.end]) {
+      if (!ref) continue;
+      const [id, member, extra] = ref.split('.');
+      const target = nodes.get(id!);
+      if (target) visit(target, chain);
+      if (extra || !apertureRef(nodes, places, id!, member)) reject(`cannot resolve "${ref}"`);
+    }
+    chain.delete(v.name);
+    done.add(v.name);
+  };
+  for (const v of volumes) visit(v, new Set());
+}
+
+const overBudget = (work: number) => !Number.isSafeInteger(work) || work > 2 ** 26;
 
 function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
   const domains = terrains.filter((s) => s.priority === undefined);
@@ -612,12 +668,20 @@ function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
         source.size[1] *
         Math.min(extent(altitude), extent(depth), altitude || depth ? Infinity : 1);
     }
-    for (const { low, high } of source.volumes ?? [])
+    for (const { name, low, high, span: location } of source.volumes ?? []) {
       work += (high[0] - low[0]) * (high[2] - low[2]) * (high[1] - low[1]);
-    if (!Number.isSafeInteger(work) || work > 2 ** 26)
+      if (overBudget(work))
+        return fail(
+          'world.volume-work',
+          `Volume "${name}" exceeds the half-cell work budget.`,
+          location,
+          'Reduce the volume bounds.',
+        );
+    }
+    if (overBudget(work))
       return fail(
         'world.volume-work',
-        'Terrain volume bounds exceed the half-cell work budget.',
+        `Terrain "${source.name}" exceeds the half-cell work budget.`,
         span,
         'Reduce the volume bounds.',
       );

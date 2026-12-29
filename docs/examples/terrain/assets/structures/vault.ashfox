@@ -1,0 +1,40 @@
+ashfox 1
+structure vault {
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/lighting" as lighting;
+  seed = 417;
+  size = (13b, 11b, 11b);
+  origin_y = -10b;
+  palette {
+    wall = solids.block_deepslate_bricks;
+    floor_stone = solids.block_stone_bricks;
+    door = shapes.block_oak_door(facing = west, half = lower, hinge = left, open = false);
+    stair = shapes.block_cobblestone_stairs;
+    lamp = lighting.block_lantern(hanging = true);
+  }
+  floor lower {
+    at = -10b; height = 5b;
+    room crypt {
+      from = (0b, 0b); size = (13b, 11b); kind = storage;
+      floor = floor_stone; wall = wall; ceiling = floor_stone;
+    }
+    facade crypt.west { door { at = center; size = (1b, 2b); block = door; hinge = left; } }
+  }
+  floor upper {
+    at = -5b; height = 5b;
+    room watch {
+      from = (0b, 0b); size = (13b, 11b); kind = hall;
+      floor = floor_stone; wall = wall; ceiling = floor_stone;
+    }
+    facade watch.west { door { at = center; size = (1b, 2b); block = door; hinge = left; } }
+  }
+  staircase {
+    in_room = crypt; style = straight; at = (3b, 7b); y_from = -10b; y_to = -5b;
+    facing = east; width = 2b; stair = stair; landing = floor_stone; headroom = 3b;
+  }
+  set { at = (3b, -6b, 3b); block = lamp; }
+  set { at = (3b, -1b, 3b); block = lamp; }
+  anchor gate : std.entry { room = crypt; wall = west; normal = west; }
+  anchor loft : std.entry { room = watch; wall = west; normal = west; }
+}

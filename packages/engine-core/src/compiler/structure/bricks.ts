@@ -225,11 +225,11 @@ export function planeRows(field: BrickField, axes: readonly number[]) {
 }
 const EMPTY: readonly number[] = [];
 
-/** Occupied vertical runs, ordered by their lowest cell. */
-export function solidColumns(f: BrickField) {
+/** Vertical runs in ascending order. A zero minimum includes explicitly written air. */
+export function solidColumns(f: BrickField, minimum = 1) {
   const area = f.size[0] * f.size[2];
   const columns = new Map<number, { low: number; high: number }[]>();
-  for (const i of cellIndices(f, 1)) {
+  for (const i of cellIndices(f, minimum)) {
     const col = i % area,
       y = Math.floor(i / area);
     let spans = columns.get(col);

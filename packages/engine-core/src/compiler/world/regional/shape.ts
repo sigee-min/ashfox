@@ -97,7 +97,7 @@ const bearingOf = (grid: StructureShapeGrid): StructureShape['bearing'] => {
 type Ticks = readonly [number, number];
 
 /** The ticks that the block in a cell fills for a walker, or null. */
-const solidTicks = (grid: StructureShapeGrid, index: number, y: number): Ticks | null => {
+export const solidTicks = (grid: StructureShapeGrid, index: number, y: number): Ticks | null => {
   if (index <= 0) return null;
   const state = grid.states[index]!;
   const { shape, passable } = state.descriptor;
@@ -181,8 +181,9 @@ export const shapeOf = (
   ports: readonly WorldExteriorPort[],
 ): StructureShape => {
   const originY = grid.originY ?? 0;
+  const lintel = Math.min(...ports.filter((p) => p.exterior).map((p) => p.cell[1] + p.heightTicks));
   const walked = [...ports]
-    .filter((port) => port.exterior)
+    .filter((port) => port.exterior && port.cell[1] < lintel)
     .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
     .map((port) => ({ port, shaped: shapePort(grid, port) }));
   return {

@@ -5,21 +5,55 @@
 import { floorDiv, region, type RegionGround, type SignedTile } from '../regions';
 import type { Bounds2 } from '../frontage';
 import { tileColumns, tileDecorations } from './columns';
-import { projectTerrain } from './volume';
+import { solidColumns } from '../../structure/bricks';
+import { worldCell } from './shape';
+import type { PlacedStructure, StructureShapeGrid } from './types';
+import { placedRuns, projectTerrain } from './volume';
 import { NO_EDITS } from './terrain';
 import type { FlightGroup, RegionalPlan, RegionalTile, TileContent, ZonePlan } from './types';
 
+function excavate(
+  structure: PlacedStructure,
+  columns: ReturnType<typeof solidColumns>,
+  width: number,
+  side: number,
+  at: (tx: number, tz: number) => TileContent,
+) {
+  for (const [index, runs] of columns) {
+    const { x, z } = worldCell(structure, {
+      x: index % width,
+      z: Math.floor(index / width),
+    });
+    const tx = floorDiv(x, side),
+      tz = floorDiv(z, side);
+    const cuts = at(tx, tz).cuts;
+    const column = (z - tz * side) * side + x - tx * side;
+    cuts.set(
+      column,
+      runs.map(({ low, high }) => ({
+        low: structure.bottomTick + 2 * low,
+        high: structure.bottomTick + 2 * high,
+      })),
+    );
+  }
+}
+
 export const indexTiles = (
+  grids: ReadonlyMap<string, StructureShapeGrid>,
   zones: readonly ZonePlan[],
   flights: readonly FlightGroup[],
   tileBlocks: number,
 ): ReadonlyMap<string, TileContent> => {
   const tiles = new Map<string, TileContent>();
+  const written = new Map(
+    [...grids].map(([id, grid]) => [id, solidColumns(grid.voxels, 0)] as const),
+  );
   const at = (tx: number, tz: number): TileContent => {
     const key = `${tx},${tz}`;
     const known = tiles.get(key);
     if (known) return known;
     const content: TileContent = {
+      cuts: new Map(),
       ground: [],
       contacts: [],
       structures: [],
@@ -46,6 +80,13 @@ export const indexTiles = (
       at(floorDiv(cell.x, tileBlocks), floorDiv(cell.z, tileBlocks)).contacts.push(cell);
     }
     for (const structure of zone.structures) {
+      excavate(
+        structure,
+        written.get(structure.packId)!,
+        grids.get(structure.packId)!.size[0],
+        tileBlocks,
+        at,
+      );
       for (const content of reached(structure.lot)) content.structures.push(structure);
     }
     for (const object of zone.objects) {
@@ -60,22 +101,28 @@ export const indexTiles = (
 
 function gradedRuns(plan: RegionalPlan, terrain: RegionGround, heights: Int32Array) {
   const { tile } = terrain;
-  const { tiles, clipped } = plan.field;
+  const { tiles, clipped, floor, protectedRock } = plan.field;
 
-  const rows = tiles.get(`${tile.tx},${tile.tz}`);
-  if (!rows && !clipped) return [];
+  const key = `${tile.tx},${tile.tz}`;
+  const rows = tiles.get(key);
+  const cuts = plan.tiles.get(key)?.cuts;
+  if (!rows && !clipped && !cuts?.size) return [];
   return Array.from(heights, (height, i) => {
-    const runs = rows?.get(i);
-    if (!runs) return clipped ? [] : undefined;
-    if (height === terrain.heights[i]) return runs;
+    const runs = rows?.get(i) ?? (clipped ? [] : undefined);
+    const spans = cuts?.get(i);
+    const cut = spans && spans[0]!.low < height ? spans : undefined;
+    if (!cut && (!runs || height === terrain.heights[i])) return runs;
     const graded = [];
-    for (const run of runs) {
+    for (const run of runs ?? [{ low: floor, high: height }]) {
       if (run.low >= height) break;
       graded.push(
         run.high === terrain.heights[i] || run.high > height ? { low: run.low, high: height } : run,
       );
     }
-    return graded;
+    if (!cut) return graded;
+    const x = terrain.minX + (i % terrain.tileBlocks),
+      z = terrain.minZ + Math.floor(i / terrain.tileBlocks);
+    return placedRuns(x, z, graded, cut, protectedRock.get(key) ?? []);
   });
 }
 

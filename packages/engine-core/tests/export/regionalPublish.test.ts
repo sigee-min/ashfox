@@ -151,6 +151,34 @@ registerTest(
         [0, 1, 14, 0],
       );
     }
+    const route = plain.replace(
+      'terrain ground {',
+      `terrain ground {
+      volume west { op = subtract; outward = east; low = (-7b, 1b, -1b); high = (-6b, 4b, 2b); }
+      volume east { op = subtract; outward = west; low = (7b, 1b, -1b); high = (8b, 4b, 2b); }
+      volume mine { op = subtract; shape = sweep; start = west; end = east;
+        low = (-8b, 0b, -2b); high = (8b, 5b, 2b); axis_x = [-6b, 6b]; axis_z = [0b, 0b];
+        width = [2b, 2b]; floor = [1b, 1b]; headroom = [3b, 3b]; }`,
+    );
+    const mine = deliveryWorld(route, flat);
+    const second = route
+      .slice(route.indexOf('volume mine'), route.indexOf('}', route.indexOf('volume mine')) + 1)
+      .replace('mine', 'rival');
+    assert.throws(
+      () => deliveryWorld(route.replace('preset =', second + ' preset ='), flat),
+      /rival.*mine|mine.*rival/,
+    );
+    for (const tx of [0, -1, -1, 0])
+      assert.equal(regionalTile(mine.plan, { tx, tz: 0 }).solids[tx ? 63 : 0]?.[0]?.high, 2);
+    for (const [before, after] of [
+      ['outward = east', 'outward = west'],
+      ['[3b, 3b]', '[1b, 1b]'],
+      [
+        'preset =',
+        'volume seal { op = protect; low = (-1b, 1b, -2b); high = (1b, 4b, 2b); } preset =',
+      ],
+    ] as const)
+      assert.throws(() => deliveryWorld(route.replace(before, after), flat), /mine.*west.*east/);
     const carved = deliveryWorld(
       plain.replace(
         'terrain ground {',

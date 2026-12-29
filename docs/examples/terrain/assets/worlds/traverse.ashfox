@@ -17,17 +17,43 @@ world traverse {
       headroom = [40b, 40b, 40b, 39b, 36b]; depth = [12b, 22b, 26b, 24b, 24b];
       bank = [0.5, 0.27, 0.1, 0.22, 0.32]; falloff = [2, 1, 2, 3, 1]; fade = 6b;
     }
+    volume landing { op = union; low = (-119b, -3b, -7b); high = (-102b, 6b, 5b); }
+    volume shore { op = subtract; outward = east; low = (-119b, 5b, -6b); high = (-116b, 39b, -1b); }
     volume passage {
+      start = shore; end = arch; lanes = 2;
       op = subtract; shape = sweep; low = (-126b, 4b, -18b); high = (-30b, 42b, 22b);
       axis_x = [-116b, -106b, -93b, -80b, -68b, -55b, -46b];
       axis_z = [-4b, 2b, 5b, 1b, 6b, 9b, 7b];
-      width = [6b, 4b, 3b, 3b, 3b, 4b, 4b]; floor = [5b, 5b, 5b, 5b, 5b, 5b, 5b];
+      width = [6b, 4b, 3b, 3b, 3b, 4b, 4b]; floor = [5b, 6b, 5b, 5b, 5b, 5b, 5b];
       headroom = [34b, 8b, 5b, 5b, 5b, 6b, 6b];
     }
     volume hall {
       op = subtract; shape = dome; low = (-58b, 5b, -1b); high = (-34b, 13b, 17b);
       noise = 0.5b; period = 3b;
     }
+    volume arch { op = subtract; outward = west; low = (-45b, 5b, 5b); high = (-43b, 9b, 10b); }
+    volume sill { op = subtract; outward = east; low = (-43b, 5b, 6b); high = (-42b, 9b, 9b); }
+    volume lower {
+      op = subtract; shape = sweep; start = sill; end = dungeon.gate;
+      low = (-46b, 5b, 3b); high = (-26b, 9b, 11b);
+      axis_x = [-42b, -29b]; axis_z = [7b, 7b]; width = [2b, 2b];
+      floor = [5b, 5b]; headroom = [3b, 3b];
+    }
+    volume ramp_foot { op = subtract; low = (-45b, 5b, 9b); high = (-41b, 9b, 14b); }
+    volume rise { op = subtract; outward = south; low = (-44b, 5b, 12b); high = (-41b, 9b, 13b); }
+    volume upper {
+      op = subtract; shape = sweep; start = rise; end = dungeon.loft;
+      low = (-48b, 4b, 2b); high = (-23b, 15b, 24b);
+      axis_x = [-43b, -42b, -36b, -33b, -29b]; axis_z = [13b, 18b, 16b, 7b, 7b];
+      width = [2b, 2b, 2b, 2b, 2b]; floor = [5b, 6b, 8b, 10b, 10b];
+      headroom = [3b, 3b, 3b, 3b, 3b]; lining = 1b;
+    }
+    volume fissure { op = subtract; shape = shaft; low = (-62b, 9b, 6b); high = (-58b, 33b, 9b); }
+    volume oculus { op = subtract; shape = shaft; low = (-50b, 10b, 7b); high = (-46b, 32b, 11b); }
+    volume chimney { op = subtract; shape = shaft; low = (-44b, 8b, 15b); high = (-41b, 32b, 18b); }
+    volume vent { op = subtract; shape = shaft; low = (-32b, 7b, 4b); high = (-29b, 35b, 7b); }
+    volume partition { op = protect; low = (-37b, 5b, 9b); high = (-30b, 9b, 10b); }
+    volume relic { op = union; low = (-49b, 8b, 11b); high = (-47b, 10b, 13b); }
     volume gorge {
       op = subtract; shape = sweep; low = (-6b, -8b, -92b); high = (70b, 55b, 96b);
       axis_x = [41b, 46b, 39b, 29b, 35b, 46b, 42b, 33b];
@@ -78,6 +104,8 @@ world traverse {
     preset = p.outcrop; size = (42m, 32m); at = (68m, 31m, -40m); frame = world;
     priority = 4; transition = 10b; altitude = (40b, 62b); depth = (0b, 12b);
   }
+  zone keep { on = ground; scale = small; density = p.sparse; at = (-22b, 7b); frame = terrain; size = (18b, 16b); }
+  place dungeon { in = keep; use = p.vault; count = 1; at = (-28b, 14b, 2b); }
   preview crossing {
     camera = perspective; at = (-104m, 42m, 62m); target = (-66m, 12m, 0m);
     size = (1280, 720);

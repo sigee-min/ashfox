@@ -3,6 +3,9 @@ module profiles {
   import "std/world/terrain/landscapes" as land;
   import "std/world/surface/terrain" as natural;
 
+  export structure vault = "../structures/vault.ashfox" { plinth = 0b; vines = []; }
+  export curve sparse { distance = [0b]; cover = [0.1]; between = step; }
+
   export look day {
     preset = sunlit_voxel; sun_elevation = 35deg; sun_azimuth = 42deg;
     clouds { altitude = 178; coverage = 0.32; }

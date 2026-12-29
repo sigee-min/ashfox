@@ -129,6 +129,11 @@ const PACK_BAD: [string, string, string][] = [
   ['plinth = 2b;', '', 'world.missing-field'],
 ];
 const PLACED_BAD: [string, string, string][] = [
+  [
+    'terrain ground {',
+    'terrain ground { volume runaway { op = subtract; low = (-65536b, 0b, 0b); high = (1b, 2b, 1b); }',
+    'world.out-of-range',
+  ],
   ...['width = [1b]', 'width = [1b, 9b]', 'width = [1b, 1b]; headroom = [4b, 4b]'].map(
     (profile, i): [string, string, string] => [
       'terrain ground {',
@@ -212,9 +217,15 @@ const run = async (): Promise<void> => {
     path p { in = z; rank = local; street = k.village_lane; surface = s.lawn; }
     populate l { along = p; use = s.lantern; spacing = 9b; } populate h { in = z; use = s.grazer; count = 2; } }`;
   assert.deepEqual(go(uses, [shore, P]).diagnostics, []);
-  const door = '{"id":"hall_south_door_0","cell":[6,2,8],"outward":{"dx":0,"dz":1},';
-  const ports = JSON.parse(`[${door}"widthBlocks":2,"heightTicks":4,"exterior":true}]`);
-  assert.deepEqual(P.exports.find((e) => e.name === 'unit')!.ports, ports);
+  assert.deepEqual(
+    P.exports
+      .find((e) => e.name === 'unit')!
+      .ports?.map((p) => [p.id, ...p.cell, p.widthBlocks, p.heightTicks]),
+    [
+      ['hall_south_door_0', 6, 2, 8, 2, 4],
+      ['guests_south_door_1', 6, 12, 8, 1, 4],
+    ],
+  );
   const { content } = load('kit.ashfox', kit('s')).pack!;
   const mixes = ['paving', 'paved', 'boards', 'metal'].map((name) => {
     const entry = content[name] as Extract<wi.WorldPackContent, { kind: 'surface' }>;
@@ -301,6 +312,14 @@ const run = async (): Promise<void> => {
   assert.equal(go(B.replace('0m;', '-0.5m;'), [P, A]).intent!.terrains[0]!.datum, -1);
   for (const blk of ['world', ...wi.WORLD_BLOCK_KINDS] as const) {
     for (const [n, sp] of Object.entries(fieldsForBlock(blk))) {
+      if (blk === 'place' && (n === 'at' || n === 'turn')) {
+        const fixed = B.replace(
+          'count = 2; front = p; side = water;',
+          'count = 1; at = (-6b, 2b, 1b); turn = 3;',
+        );
+        assert.deepEqual(go(fixed, [P, A]).intent!.places[0]![n], n === 'at' ? [-6, 4, 1] : 3);
+        continue;
+      }
       const re = new RegExp(`(${blk} [^{]+\\{[^}]*?\\b${n}\\s*=\\s*)([^;]+)(;)`);
       const nx = sp.packRefs
         ? B.replace(new RegExp(`\\b${n} = k\\.`), `${n} = a.`)
@@ -331,6 +350,16 @@ const run = async (): Promise<void> => {
     [B.replace('phase = 0b', 'phase = 4b'), 'world.invalid-terrain', [P, A]],
     [B.replace('[1, 2]', '[1]'), 'world.invalid-terrain', [P, A]],
     [B.replace('(0, 50)', '(0, 0)'), 'world.invalid-terrain', [P, A]],
+    [
+      S.replace(
+        'terrain ground {',
+        `terrain ground { volume loop { op = subtract; shape = sweep;
+      low = (-4b, 0b, -4b); high = (4b, 4b, 4b); start = loop.end; end = loop.start;
+      axis_x = [-2b, 2b]; axis_z = [0b, 0b]; width = [1b, 1b]; floor = [1b, 1b]; headroom = [2b, 2b]; }`,
+      ),
+      'world.invalid-route',
+      [P],
+    ],
     [S, 'world.pack-cyclic-export', cy],
     [S, 'world.pack-conflicting-export', [P, pack('alt.ashfox', kit('s'))]],
     [flown, 'world.unaligned-ticks', [changed('= 4b', '= 0.3m')]],

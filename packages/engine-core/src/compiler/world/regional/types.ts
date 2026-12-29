@@ -30,7 +30,7 @@ import type { StructureGrid } from '../../structure/contract';
 
 export type StructureShapeGrid = Pick<
   StructureGrid,
-  'size' | 'originY' | 'states' | 'voxels' | 'openings'
+  'size' | 'originY' | 'states' | 'voxels' | 'openings' | 'sockets'
 >;
 export type RegionalPack = WorldPack<StructureShapeGrid>;
 export interface House {
@@ -273,6 +273,7 @@ export interface RegionalStats {
 
 /** What one region tile holds or is reached by. */
 export interface TileContent {
+  readonly cuts: Map<number, Run[]>;
   readonly ground: GroundCell[];
   readonly contacts: ContactCell[];
   readonly structures: PlacedStructure[];
