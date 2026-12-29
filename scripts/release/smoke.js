@@ -39,9 +39,8 @@ if (require.main !== module) {
   require('node:https').get = (url, options, reply) => {
     const tag = 'v' + (url.pathname.includes('v' + older) || fault === 'ahead' ? older : version);
     const base = 'https://api.github.com/repos/' + repository + '/releases';
-    const data = { [cli]: fs.readFileSync(path.join(dir, tag === 'v' + older ? 'old.tgz' : cli)) };
-    if (['escape', 'probe', 'wrong', 'archive'].includes(fault))
-      data[cli] = fs.readFileSync(path.join(dir, fault));
+    const fixture = path.join(dir, (tag === 'v' + older ? 'old' : fault) + '.tgz');
+    const data = { [cli]: fs.readFileSync(fs.existsSync(fixture) ? fixture : path.join(dir, cli)) };
     data[manifest] = Buffer.from(
       checksums((name) => hash(name === cli && fault !== 'checksum' ? data[cli] : 'starter')),
     );
@@ -65,11 +64,9 @@ if (require.main !== module) {
         size: data[name]?.length ?? 1,
       })),
     };
-    const body =
-      url.host === 'api.github.com'
-        ? Buffer.from(JSON.stringify(metadata))
-        : data[path.basename(url.pathname)];
-    if (process.argv.includes('--check')) assert.equal(url.host, 'api.github.com');
+    const api = url.host === 'api.github.com';
+    const body = api ? Buffer.from(JSON.stringify(metadata)) : data[path.basename(url.pathname)];
+    if (process.argv.includes('--check')) assert.ok(api);
     if (fault === 'network' || !body) throw Error('Unexpected download');
     reply(
       Object.assign(require('node:stream').Readable.from([body]), {
@@ -83,7 +80,8 @@ if (require.main !== module) {
   };
   return;
 }
-const installed = (folder) => path.join(folder, 'node_modules/@ashfox/cli/dist/ashfox.cjs');
+const pkg = (folder, file) => path.join(folder, 'node_modules/@ashfox/cli', file);
+const installed = (folder) => pkg(folder, contract.entry);
 const root = path.resolve(__dirname, '../..');
 const directory = path.resolve(process.argv[2] || path.join(root, 'dist/release'));
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-release-smoke-'));
@@ -119,15 +117,13 @@ const extractStarterZip = (dir, folder) => {
 };
 
 const verifyInstalledCliMetadata = (folder) => {
-  const metadata = JSON.parse(
-    fs.readFileSync(path.join(folder, 'node_modules/@ashfox/cli/package.json')),
-  );
+  const metadata = require('../shared').readJson(pkg(folder, 'package.json'));
   assert.equal(metadata.version, version);
   assert.deepEqual(metadata.repository, { type: 'git', url: repositoryUrl + '.git' });
   assert.deepEqual(metadata.engines, engines);
   assert.equal(metadata.scripts, undefined);
   assert.equal(metadata.dependencies, undefined);
-  assert.ok(fs.existsSync(path.join(folder, 'node_modules/@ashfox/cli/LICENSE')));
+  for (const file of contract.files) assert.ok(fs.existsSync(pkg(folder, file)));
   require('./sound').verifySoundCli(installed(folder));
   return metadata;
 };
@@ -202,20 +198,31 @@ async function direct(folder) {
   const check = 'upgrade --check',
     pin = '--version v' + older;
   const tar = gunzipSync(fs.readFileSync(path.join(folder, cli))).toString('latin1');
-  for (const [name, text] of [
-    ['old.tgz', tar.replaceAll(version, older)],
-    ['wrong', tar.replace('"version": "' + version, '"version": "' + older)],
-    ['probe', tar.replace('#!/usr/bin/env node', 'throw Error("bad");')],
-    ['archive', 'bad'],
-    // Same byte sum and width preserve the tar header checksum.
-    ['escape', tar.replace('package/LICENSE', 'package/../badQ')],
-  ])
-    fs.writeFileSync(path.join(folder, name), gzipSync(Buffer.from(text, 'latin1')));
+  const json = contract.packageManifest(version, engines);
+  const change = (fields) =>
+    tar.replace(json, JSON.stringify({ ...JSON.parse(json), ...fields }).padEnd(json.length));
+  // Equal byte sums preserve header checksums for the extra document and escape.
+  const start = (name) => tar.lastIndexOf('package/' + name + '\0');
+  const readme = tar.slice(start('README.md'), start('language.d.ts'));
+  const doc = readme.replace('README.md', 'NEWS.log\0');
+  assert.ok(doc.startsWith('package/NEWS.log'));
+  const packages = {
+    old: (doc + change({ description: 'New', note: 'Text' })).replaceAll(version, older),
+    probe: tar.replace('#!/usr/bin/env node', 'throw Error("bad");'),
+    archive: 'bad',
+    escape: tar.replace('package/LICENSE', 'package/../badQ'),
+    wrong: change({ version: older }),
+    scripts: change({ scripts: { install: 'exit 1' } }),
+    dependency: change({ dependencies: { extra: '*' } }),
+    node: change({ engines: { node: '>=999' } }),
+    bin: change({ bin: { ashfox: 'other' } }),
+  };
+  for (const [name, text] of Object.entries(packages))
+    fs.writeFileSync(path.join(folder, name + '.tgz'), gzipSync(Buffer.from(text, 'latin1')));
   const snapshot = () =>
-    fs
-      .readdirSync(folder, { recursive: true, withFileTypes: true })
-      .filter((e) => e.isFile())
-      .map((e) => hash(fs.readFileSync(path.join(e.parentPath, e.name))));
+    require('../shared')
+      .collectDirectoryFiles(folder, { ignoredDirs: [] })
+      .map(({ fullPath }) => hash(fs.readFileSync(fullPath)));
   const before = snapshot();
   await assert.rejects(call(bin, 'upgrade'), /upgrade.refused/);
   assert.match(String(await call(bin, check)), /equal/);
@@ -230,13 +237,12 @@ async function direct(folder) {
   const old = JSON.parse(fs.readFileSync(path.join(root, 'active'))).generation;
   await launch(skill);
   assert.match(String(await launch(check)), /behind/);
-  for (const fault of 'network rate redirect truncated tag draft mutable digest malformed checksum escape archive wrong probe ENOSPC EACCES locked stage interrupt activation'.split(
-    ' ',
-  )) {
-    const invalid = ['digest', 'malformed', 'checksum', 'escape', 'archive', 'wrong'].includes(
-      fault,
-    );
-    const expected = invalid ? /upgrade.verification/ : undefined;
+  const bad = 'digest malformed checksum escape archive wrong scripts dependency bin'.split(' ');
+  const faults =
+    'network rate redirect truncated tag draft mutable probe ENOSPC EACCES locked stage interrupt activation';
+  for (const fault of [...faults.split(' '), ...bad, 'node']) {
+    const error = bad.includes(fault) ? /upgrade.verification/ : undefined;
+    const expected = fault === 'node' ? /Node.js >=999/ : error;
     await assert.rejects(launch('upgrade', fault), expected, fault);
     assert.equal(String(await launch('--version')).trim(), older);
   }
@@ -255,17 +261,10 @@ const main = async () => {
   verify(directory);
   const server = await startTgzServer(directory);
   try {
-    for (const mode of ['url', 'offline']) {
-      await verifyInstallationMode(directory, server, mode);
-    }
+    for (const mode of ['url', 'offline']) await verifyInstallationMode(directory, server, mode);
     console.log('Release URL/offline installation, version, exports and lockfile restoration pass');
   } finally {
     server.close();
   }
 };
-main()
-  .catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  })
-  .finally(() => fs.rmSync(temp, { recursive: true, force: true }));
+main().finally(() => fs.rmSync(temp, { recursive: true, force: true }));

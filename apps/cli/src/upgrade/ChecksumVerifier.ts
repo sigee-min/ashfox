@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { BuildFailure } from '@ashfox/asset-build';
-import { checksums, cli, manifest, entry, files, packageManifest } from './contract';
+import { checksums, cli, manifest, entry } from './contract';
 import type { ReleaseResolver } from './ReleaseResolver';
 
 type Release = Awaited<ReturnType<ReleaseResolver['resolve']>>;
@@ -22,13 +22,52 @@ function header(block: Buffer) {
       !block.subarray(157, 257).some(Boolean) &&
       !block.subarray(345).some(Boolean),
   );
-  const name = ['package.json', ...files].find((file) => {
-    const expected = Buffer.alloc(100);
-    expected.write('package/' + file);
-    return expected.equals(block.subarray(0, 100));
-  });
-  ensure(name && octal(block.subarray(100, 108)) === (name === entry ? 0o755 : 0o644));
+  const path = block.subarray(0, 100).toString('latin1').replace(/\0+$/, '');
+  ensure(path.startsWith('package/'));
+  const name = path.slice('package/'.length);
+  ensure(
+    name
+      .split('/')
+      .every((part) => /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(part) && !part.endsWith('.')),
+  );
+  ensure(octal(block.subarray(100, 108)) === (name === entry ? 0o755 : 0o644));
   return { name, size: octal(block.subarray(124, 136)) };
+}
+
+function verifyManifest(bytes: Buffer, version: string) {
+  const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  ensure(data && typeof data === 'object' && !Array.isArray(data));
+  const { name, version: pinned, main, bin, engines, files, repository, ...text } = data;
+  ensure(name === '@ashfox/cli' && pinned === version && main === entry);
+  ensure(bin?.ashfox === entry && Object.keys(bin).length === 1);
+  ensure(
+    files === undefined ||
+      (Array.isArray(files) && files.every((file: unknown) => typeof file === 'string')),
+  );
+  ensure(
+    repository === undefined ||
+      typeof repository === 'string' ||
+      (repository?.type === 'git' && typeof repository.url === 'string'),
+  );
+  // Only inert text can extend the manifest. Reject package directives even as strings.
+  for (const [key, value] of Object.entries(text)) {
+    ensure(typeof value === 'string');
+    ensure(!/dependencies$|^(scripts|peerDependenciesMeta|overrides|workspaces)$/i.test(key));
+    ensure(
+      !/^(exports|imports|type|module|browser|directories|config|gypfile|binding|packageManager|devEngines|__proto__|constructor)$/i.test(
+        key,
+      ),
+    );
+  }
+  const range = engines?.node;
+  ensure(typeof range === 'string' && /^>=(0|[1-9]\d*)$/.test(range));
+  if (Number(process.versions.node.split('.')[0]) < Number(range.slice(2))) {
+    throw new BuildFailure(
+      'upgrade.verification',
+      `Ashfox ${version} requires Node.js ${range}.`,
+      1,
+    );
+  }
 }
 
 function unpack(bytes: Buffer, version: string) {
@@ -45,16 +84,12 @@ function unpack(bytes: Buffer, version: string) {
     offset += Math.ceil(size / 512) * 512;
     ensure(!tar.subarray(end, offset).some(Boolean));
   }
-  ensure(
-    members.size === files.length + 1 &&
-      tar.length - offset >= 1024 &&
-      !tar.subarray(offset).some(Boolean),
-  );
-  ensure(Number(process.versions.node.split('.')[0]) >= 24);
-  ensure(
-    members.get('package.json')!.equals(Buffer.from(packageManifest(version, { node: '>=24' }))),
-  );
-  return members.get(entry)!;
+  ensure(tar.length - offset >= 1024 && !tar.subarray(offset).some(Boolean));
+  const json = members.get('package.json');
+  const bundle = members.get(entry);
+  ensure(json && bundle);
+  verifyManifest(json, version);
+  return bundle;
 }
 async function download(release: Release, name: string) {
   const hash = createHash('sha256');
