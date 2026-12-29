@@ -25,6 +25,27 @@ export interface AssetTrackDecl {
   readonly span: SourceSpan;
 }
 
+export interface AssetTracksDecl {
+  readonly kind: 'tracks';
+  readonly exported: boolean;
+  readonly id: string;
+  readonly tracks: readonly AssetTrackDecl[];
+  readonly span: SourceSpan;
+}
+
+export interface AssetTrackBindingEntryDecl {
+  readonly slot: string;
+  readonly target: string;
+  readonly span: SourceSpan;
+}
+
+export interface AssetTrackBindingDecl {
+  readonly kind: 'track-binding';
+  readonly tracks: AssetQualifiedName;
+  readonly entries: readonly AssetTrackBindingEntryDecl[];
+  readonly span: SourceSpan;
+}
+
 export interface AssetWaveArgDecl {
   readonly name: string | null;
   readonly value: ProgramExpr;
@@ -82,6 +103,7 @@ export interface AssetMotionLayerDecl {
   readonly properties: readonly AssetPropertyDecl[];
   readonly gait: AssetGaitDecl | null;
   readonly tracks: readonly AssetTrackDecl[];
+  readonly trackBindings?: readonly AssetTrackBindingDecl[];
   readonly waves: readonly AssetWaveBindingDecl[];
   readonly poseKeys: readonly AssetPoseKeyDecl[];
   readonly span: SourceSpan;
@@ -152,6 +174,7 @@ export interface AssetMotionDecl {
   readonly rig: AssetQualifiedName;
   readonly properties: readonly AssetPropertyDecl[];
   readonly tracks: readonly AssetTrackDecl[];
+  readonly trackBindings?: readonly AssetTrackBindingDecl[];
   readonly expressions?: readonly AssetExpressionSlotTrackDecl[];
   readonly layers: readonly AssetMotionLayerDecl[];
   readonly waves: readonly AssetWaveBindingDecl[];

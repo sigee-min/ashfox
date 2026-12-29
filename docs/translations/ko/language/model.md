@@ -375,6 +375,39 @@ module signals {
 }
 ```
 
+### 서로 다른 리그에서 트랙 공유하기
+
+모듈이나 모델에 `tracks` 그룹을 선언하면 상징적 슬롯 이름으로 키프레임
+트랙을 리그와 무관하게 보관할 수 있습니다. 다른 모듈과 공유하려면 `export`를
+붙이세요. 동작이나 레이어 안에서는 `bind <tracks> { slot = joint; ... }`로
+모든 슬롯을 해당 동작 리그의 관절에 명시적으로 연결합니다. 슬롯 바인딩이
+누락되거나 알 수 없는 슬롯, 잘못된 리그 대상, 중복 채널이 있으면 컴파일이
+실패합니다.
+
+```text
+ashfox 1
+module wing_beats {
+  import "std/model/rig/winged" as bird;
+  import "std/model/rig/winged_quadruped" as drake;
+
+  tracks sweep {
+    track wing_l.rotation {
+      key 0s = (0, 0, -10deg) smooth;
+      key 1s = (0, 0, 10deg) smooth;
+    }
+  }
+
+  export motion bird_sweep : bird.WingedRig {
+    purpose = action; duration = 1s; fps = 30; loop = once;
+    bind sweep { wing_l = left_wing; }
+  }
+  export motion drake_sweep : drake.WingedQuadrupedRig {
+    purpose = action; duration = 1s; fps = 30; loop = once;
+    bind sweep { wing_l = wing_l; }
+  }
+}
+```
+
 ## 6. 조립
 
 `model` 단위는 본문에서 직접 구체 skeleton 하나, 서로 다른 motion 0개 이상(`motions = [...]`), component 인스턴스 1개 이상을 선택하고 고정 density·forward를 설정합니다.

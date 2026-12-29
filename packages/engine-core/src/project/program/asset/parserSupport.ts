@@ -299,6 +299,7 @@ const UNIT_SCOPE_DECLS = [
   'surface',
   'component',
   'motion',
+  'tracks',
   'pose',
   'anchor',
   'volume',
