@@ -2,7 +2,7 @@ import { mulMat3Vec3 } from '../math/affine';
 import { add3, cross3, dot3, length3, lerp3, mul3, normalize3, scale3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import { rotateVec3ByQuat } from '../model/transform';
-import type { ClipSpec, IkLimbSpec, Quat, RigJoint } from './contract';
+import type { IkLimbSpec, Quat, RigJoint } from './contract';
 import type { LimbConstraint } from './layers';
 import {
   orthogonalPole,
@@ -17,7 +17,7 @@ import {
   quatToRotVec,
   slerpQuat,
 } from './quat';
-import { computeRestWorldTransforms, writeWorldTransforms, type RigJointIndex } from './rigIndex';
+import { writeWorldTransforms, type ClipSpec, type RigJointIndex } from './rigIndex';
 import { IDENTITY_WORLD, invertMat3, localVectorOf, type WorldPose } from './worldPose';
 import {
   EPS,
@@ -499,15 +499,13 @@ const prepareConstraintPlans = (
   frames: readonly IkSampledFrame[],
   clip: ClipSpec,
   entries: readonly IkEntry[],
-  rigIndex: RigJointIndex,
-  restWorld: ReadonlyMap<string, WorldPose>,
   worldBuf: Map<string, WorldPose>,
 ): readonly PreparedConstraintPlan[] => {
   const loop = clip.loop === 'loop';
   const plans: PreparedConstraintPlan[] = [];
   for (const entry of entries) {
     if (entry.constraints.length === 0) continue;
-    const geo = resolveLimbGeo(rigIndex, entry.limb, restWorld);
+    const geo = resolveLimbGeo(clip.rig, entry.limb, clip.rig.restWorld);
     if (!geo)
       throw new IkConstraintError(
         'asset.ik-unreachable',
@@ -517,16 +515,16 @@ const prepareConstraintPlans = (
         `IK limb ${entry.limb.id} needs two nonzero bind lengths.`,
       );
     const authoredSamples = frames.map((frame) =>
-      sampleFrameFromPose(frame, clip.duration, rigIndex, geo, worldBuf),
+      sampleFrameFromPose(frame, clip.duration, clip.rig, geo, worldBuf),
     );
-    const restHipPos = restWorld.get(geo.upperJoint.id)?.pos ?? [0, 0, 0];
+    const restHipPos = clip.rig.restWorld.get(geo.upperJoint.id)?.pos ?? [0, 0, 0];
     for (const constraint of entry.constraints) {
       const samples = applyGaitTargets(
         authoredSamples,
         constraint,
         restHipPos,
         entry.limb.id,
-        restWorld.get(geo.endJoint.id)!.pos,
+        clip.rig.restWorld.get(geo.endJoint.id)!.pos,
         geo.restFootQuat,
         geo.groundY,
         geo.soleOffsetY,
@@ -711,7 +709,6 @@ const refineNearExtensionMidpoints = (
   clip: ClipSpec,
   groups: ReadonlyMap<string | null, readonly PreparedConstraintPlan[]>,
   allPlans: readonly PreparedConstraintPlan[],
-  rigIndex: RigJointIndex,
   worldBuf: Map<string, WorldPose>,
   lockedJoints: Set<string>,
 ): void => {
@@ -727,7 +724,7 @@ const refineNearExtensionMidpoints = (
       continue;
     }
     const midPose = lerpPose(fa.pose, fb.pose, 0.5);
-    writeWorldTransforms(rigIndex, midPose, worldBuf);
+    writeWorldTransforms(clip.rig, midPose, worldBuf);
     if (midpointLockError(lockedPlans, idx, worldBuf) <= REFINE_DRIFT_TOL) {
       idx += 1;
       continue;
@@ -746,7 +743,7 @@ const refineNearExtensionMidpoints = (
         ) {
           continue;
         }
-        const sample = sampleFrameFromPose(midFrame, clip.duration, rigIndex, plan.geo, worldBuf);
+        const sample = sampleFrameFromPose(midFrame, clip.duration, clip.rig, plan.geo, worldBuf);
         const bounds = reachBoundsForSample(sample, plan.geo, plan.entry.limb.pole);
         activeLocked.push({
           plan,
@@ -757,7 +754,7 @@ const refineNearExtensionMidpoints = (
           maxReach: bounds.maxReach,
         });
       }
-      solveFrameGroup(midFrame, idx, parentId, activeLocked, rigIndex, worldBuf, lockedJoints);
+      solveFrameGroup(midFrame, idx, parentId, activeLocked, clip.rig, worldBuf, lockedJoints);
     }
     frames.splice(idx + 1, 0, midFrame);
     for (const plan of allPlans) {
@@ -950,16 +947,14 @@ export const applyIkPass = (
   frames: IkSampledFrame[],
   clip: ClipSpec,
   entries: readonly IkEntry[],
-  rigIndex: RigJointIndex,
 ): ReadonlySet<string> => {
   const lockedJoints = new Set<string>();
   if (clip.source && clip.source.kind !== 'flight')
-    for (const { joint } of clip.source.loads) markLockedAncestors(joint, rigIndex, lockedJoints);
+    for (const { joint } of clip.source.loads) markLockedAncestors(joint, clip.rig, lockedJoints);
   if (entries.length === 0 || frames.length === 0) return lockedJoints;
   const worldBuf = new Map<string, WorldPose>();
-  const restWorld = computeRestWorldTransforms(rigIndex);
   ensureWindowBoundaryFrames(frames, clip, entries);
-  const plans = prepareConstraintPlans(frames, clip, entries, rigIndex, restWorld, worldBuf);
+  const plans = prepareConstraintPlans(frames, clip, entries, worldBuf);
   if (plans.length === 0) return lockedJoints;
 
   const groups = new Map<string | null, PreparedConstraintPlan[]>();
@@ -975,14 +970,14 @@ export const applyIkPass = (
   const drops = new Map([...groups].map(([id, group]) => [id, stanceDrop(group)]));
   for (let i = 0; i < frames.length; i += 1) {
     const frame = frames[i]!;
-    writeWorldTransforms(rigIndex, frame.pose, worldBuf);
+    writeWorldTransforms(clip.rig, frame.pose, worldBuf);
     for (const [parentId, groupPlans] of groups) {
       const drop = drops.get(parentId)!;
       if (parentId && drop > 0)
-        lowerBody(frame, rigIndex.byId.get(parentId)!, drop, worldBuf, rigIndex);
-      solveGroupAtFrame(frame, i, parentId, groupPlans, rigIndex, worldBuf, lockedJoints);
+        lowerBody(frame, clip.rig.byId.get(parentId)!, drop, worldBuf, clip.rig);
+      solveGroupAtFrame(frame, i, parentId, groupPlans, clip.rig, worldBuf, lockedJoints);
     }
   }
-  refineNearExtensionMidpoints(frames, clip, groups, plans, rigIndex, worldBuf, lockedJoints);
+  refineNearExtensionMidpoints(frames, clip, groups, plans, worldBuf, lockedJoints);
   return lockedJoints;
 };

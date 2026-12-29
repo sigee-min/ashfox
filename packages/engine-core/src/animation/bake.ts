@@ -1,12 +1,10 @@
 import { loadedTravel, bendChain } from './loadedTravel';
 import { bakeFlight, bakeTravel, deriveContactTravel } from './contactTravel';
-import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../immutable';
 import { add3, mul3 } from '../math/vec3';
 import type {
   BakedChannel,
   BakedClip,
-  ClipSpec,
   JointChannelKind,
   RigJoint,
   SecondarySpec,
@@ -26,7 +24,7 @@ import {
 } from './layers';
 import { prepareBakedChannels } from './numericChannel';
 import { IDENTITY_QUAT, mulQuat, quatFromAxisAngle } from './quat';
-import { buildRigJointIndex, computeWorldTransforms, type RigJointIndex } from './rigIndex';
+import { computeWorldTransforms, type ClipSpec } from './rigIndex';
 import { buildTransitionSchedule, type TransitionSchedule } from './schedule';
 import { solveSecondaryChain, type SecondaryJointInput } from './spring';
 
@@ -39,15 +37,12 @@ const applySecondaryPass = (
   frames: SampledFrame[],
   clip: ClipSpec,
   spec: SecondarySpec,
-  rigIndex: RigJointIndex,
   uniformTimes: readonly number[],
 ): void => {
   const chainJointIds =
-    spec.targetKind === 'chain'
-      ? (clip.rig.chains?.find((c) => c.id === spec.targetId)?.joints ?? [])
-      : [spec.targetId];
+    spec.targetKind === 'chain' ? (clip.rig.chains[spec.targetId]?.joints ?? []) : [spec.targetId];
   const joints = chainJointIds
-    .map((id) => rigIndex.byId.get(id))
+    .map((id) => clip.rig.byId.get(id))
     .filter((j): j is RigJoint => j !== undefined);
   if (joints.length === 0) return;
 
@@ -55,7 +50,7 @@ const applySecondaryPass = (
   const uniformFrames = uniformTimes.map((t) => frameByTime.get(t)!);
   const rootJoint = joints[0]!;
   const parentSamples = uniformFrames.map((frame) => {
-    const world = computeWorldTransforms(rigIndex, frame.pose);
+    const world = computeWorldTransforms(clip.rig, frame.pose);
     const parentWorld = rootJoint.parentId ? world.get(rootJoint.parentId) : undefined;
     return {
       time: frame.time,
@@ -81,7 +76,7 @@ const applySecondaryPass = (
 
   const prepared = prepareBakedChannels(solvedChannels);
   for (const ch of solvedChannels) {
-    const rest = rigIndex.byId.get(ch.jointId)?.restRotation ?? IDENTITY_QUAT;
+    const rest = clip.rig.byId.get(ch.jointId)?.restRotation ?? IDENTITY_QUAT;
     for (const frame of frames) {
       const q = prepared.sampleQuat(ch, frame.time, rest);
       frame.pose[ch.jointId] = { ...frame.pose[ch.jointId]!, rotation: q };
@@ -180,7 +175,6 @@ function resolveTravel(
   evaluator: ReturnType<typeof prepareLayerEvaluator>,
   entries: Parameters<typeof applyIkPass>[2],
   frames: SampledFrame[],
-  rig: RigJointIndex,
 ) {
   const { clip, gaitRig } = evaluator;
   const layers = evaluator.layers.filter((l) => l.gait && l.weight > 0);
@@ -210,8 +204,8 @@ function resolveTravel(
   if (resolved || (layers.length && (!gait || source.kind !== 'flight')))
     throw new RangeError('Conflicting travel sources.');
   if (source.kind === 'flight') return bakeFlight(source.keys, clip.duration, contacts);
-  if (source.kind === 'chain') bendChain(source, frames, rig, clip.duration);
-  return loadedTravel(source, frames, rig, clip.duration);
+  if (source.kind === 'chain') bendChain(source, frames, clip.rig, clip.duration);
+  return loadedTravel(source, frames, clip.rig, clip.duration);
 }
 
 /**
@@ -225,16 +219,15 @@ export const bakeClipWithFootLockSpecs = (
   readonly footLockSpecs: readonly FootLockGateSpec[];
 } => {
   const evaluator = prepareLayerEvaluator(clip);
-  const rigIndex = buildRigJointIndex(clip.rig.joints);
-  const schedule = buildTransitionSchedule(clip, evaluator, rigIndex);
+  const schedule = buildTransitionSchedule(clip, evaluator);
   const frames = sampleBaseFrames(clip, evaluator, schedule.sampleTimes);
 
-  const entries = (clip.rig.ikLimbs ?? []).map((limb) => ({
+  const entries = clip.ikLimbs.map((limb) => ({
     limb,
     constraints: resolveLimbConstraints(evaluator, limb),
   }));
-  const footLockSpecs = entries.length ? buildFootLockGateSpecs(rigIndex, entries) : [];
-  const ikLocked = applyIkPass(frames, clip, entries, rigIndex);
+  const footLockSpecs = buildFootLockGateSpecs(clip.rig, entries);
+  const ikLocked = applyIkPass(frames, clip, entries);
   // Turn the tucked pose around the hips only in free flight, after ground-space IK.
   for (const layer of evaluator.layers) {
     const roll = layer.gait?.roll;
@@ -251,13 +244,12 @@ export const bakeClipWithFootLockSpecs = (
     }
   }
   for (const sec of clip.secondaries ?? []) {
-    applySecondaryPass(frames, clip, sec, rigIndex, schedule.uniformTimes);
+    applySecondaryPass(frames, clip, sec, schedule.uniformTimes);
   }
   applyCombatPass(frames, clip);
-  const travel = resolveTravel(evaluator, entries, frames, rigIndex);
+  const travel = resolveTravel(evaluator, entries, frames);
 
-  const sortedJoints = [...clip.rig.joints].sort((a, b) => compareText(a.id, b.id));
-  const channels = sortedJoints.flatMap((j) =>
+  const channels = clip.rig.joints.flatMap((j) =>
     bakeJointChannels(j, frames, schedule, ikLocked.has(j.id)),
   );
 

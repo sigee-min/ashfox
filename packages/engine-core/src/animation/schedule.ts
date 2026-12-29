@@ -1,9 +1,9 @@
+import type { ClipSpec } from './rigIndex';
 import { TRANSFORM_CHANNELS } from '../model/motion';
 import { SPRING_SUBSTEP_HZ } from './spring';
 import { cleanZero } from '../math/vec3';
 import {
   MOTION_JOINT_SAMPLE_BUDGET,
-  type ClipSpec,
   type LayerSpec,
   type MotionPose,
   type RigJoint,
@@ -13,7 +13,6 @@ import { ikLimbDependencies } from './ik';
 import { isRootOrHipsRole, resolveTrackSource, sampleLayerTracks, trackKey } from './layerSample';
 import type { prepareLayerEvaluator } from './layers';
 import { quatAngleDeg } from './quat';
-import type { RigJointIndex } from './rigIndex';
 import { MotionTimingError, previousTime, trackClock, type TrackClock } from './timing';
 
 const STEP_PRE_GAP_SEC = 0.0002;
@@ -221,13 +220,9 @@ const jointJumpTimes = (state: ScheduleBuilder, jointIds: readonly string[]): Se
  * example an authored STEP on the hip during a planted-foot lock) is a jump of the solved
  * rotations too. Limbs propagate in solve order so a limb reads earlier solved outputs.
  */
-const propagateIkTransitions = (
-  clip: ClipSpec,
-  rigIndex: RigJointIndex,
-  state: ScheduleBuilder,
-): void => {
-  for (const limb of clip.rig.ikLimbs ?? []) {
-    const deps = ikLimbDependencies(rigIndex, limb);
+const propagateIkTransitions = (clip: ClipSpec, state: ScheduleBuilder): void => {
+  for (const limb of clip.ikLimbs) {
+    const deps = ikLimbDependencies(clip.rig, limb);
     if (!deps) continue;
     const inputJumps = jointJumpTimes(state, deps.inputs);
     for (const jointId of deps.outputs) {
@@ -245,7 +240,6 @@ const propagateIkTransitions = (
 export const buildTransitionSchedule = (
   clip: ClipSpec,
   evaluator: ReturnType<typeof prepareLayerEvaluator>,
-  rigIndex: RigJointIndex,
 ): TransitionSchedule => {
   const state: ScheduleBuilder = {
     duration: clip.duration,
@@ -263,7 +257,7 @@ export const buildTransitionSchedule = (
     }
   collectLayerTransitions(clip, evaluator, state);
   collectCombatSchedule(clip, state);
-  propagateIkTransitions(clip, rigIndex, state);
+  propagateIkTransitions(clip, state);
   const stepJumpsByChannel = new Map<string, readonly number[]>();
   for (const [key, set] of state.jumpsByChannel) {
     const jumps = [...set].sort((a, b) => a - b);

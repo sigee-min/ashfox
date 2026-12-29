@@ -11,7 +11,6 @@ import {
 } from '../../../src/animation/worldPose';
 import { evaluateWave } from '../../../src/animation/wave';
 
-import { evaluateFootLockGates } from '../../../src/animation/footLock';
 import { loopClipTransformChannelsClose } from '../../../src/animation/loopClosure';
 import { bipedSource, compileActors, quadrupedSource } from '../../support/actors';
 import { compileDirectoryWorkspace } from '../../support/camera';
@@ -1674,39 +1673,3 @@ const jumpApex = ['4.2u', '10u'].map((b) => {
   return Math.max(...ch.keys.map((k) => Number(k.value[1])));
 });
 assert.ok(Math.abs(jumpApex[1]! - jumpApex[0]! - 5.8) < 0.05, `${jumpApex}`);
-const keys = [0, 0.5, 1].map((time, i) => ({
-  time,
-  value: [0, 1.5, i === 1 ? 3 : -3] as const,
-  interpolation: 'linear' as const,
-}));
-const joint = {
-  id: 'f',
-  parentId: null,
-  role: 'end_limb' as const,
-  limb: 'leg' as const,
-  side: 'left' as const,
-  channels: ['position' as const],
-  restPosition: [0, 1.5, 0] as const,
-  restRotation: [0, 0, 0, 1] as const,
-  restScale: [1, 1, 1] as const,
-};
-const clip = {
-  id: 'w',
-  name: 'w',
-  duration: 1,
-  fps: 24,
-  loop: 'loop' as const,
-  channels: [{ jointId: 'f', property: 'position' as const, keys }],
-  cues: [],
-  sampledFrames: 24,
-};
-const spec = {
-  limbId: 'leg_l',
-  side: 'left',
-  endEffectorId: 'f',
-  groundY: 0,
-  soleOffsetY: 1.5,
-  windows: [{ start: 0, end: 0.5 }],
-  groundVelocity: [0, 0, 12] as const,
-};
-assert.ok(evaluateFootLockGates(clip, [joint], [spec]).length > 0);

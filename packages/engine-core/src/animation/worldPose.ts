@@ -15,7 +15,7 @@ import type { BakedChannel, Quat, RigJoint } from './contract';
 import {
   prepareComposedNumericTransformChannel,
   prepareComposedQuaternionChannel,
-  type PreparedBakedChannels,
+  prepareBakedChannels,
 } from './numericChannel';
 import { IDENTITY_QUAT, mulQuat, quatFromEulerXyzDeg } from './quat';
 
@@ -310,22 +310,16 @@ export const poseBonesAt = (
   t: number,
 ): ReadonlyMap<string, WorldPose> => prepareBonePoseSampler(nodes, chMap)(t);
 
-export type BakedWorldSampler = (
-  time: number,
-  jointIds?: readonly string[],
-) => ReadonlyMap<string, WorldPose>;
+export type BakedWorldSampler = (time: number, jointId: string) => WorldPose | undefined;
 
-/** Prepare the joint and channel indexes once for a sequence of world-pose queries. */
 export const prepareBakedWorldSampler = (
-  joints: readonly RigJoint[],
+  jointMap: ReadonlyMap<string, RigJoint>,
   channels: readonly BakedChannel[],
-  samplers: PreparedBakedChannels,
 ): BakedWorldSampler => {
-  const jointMap = new Map(joints.map((j) => [j.id, j]));
-  const allJointIds = joints.map((j) => j.id);
+  const samplers = prepareBakedChannels(channels);
   const chMap = new Map(channels.map((c) => [`${c.jointId}:${c.property}`, c]));
   const parentOf = (id: string) => jointMap.get(id)?.parentId;
-  return (time, jointIds = allJointIds) => {
+  return (time, jointId) => {
     const world = new Map<string, WorldPose>();
     const visiting = new Set<string>();
     const localOf = (id: string) => {
@@ -337,7 +331,7 @@ export const prepareBakedWorldSampler = (
         scale: samplers.sampleVec3(chMap.get(`${id}:scale`), time, joint.restScale),
       };
     };
-    for (const id of jointIds) resolveWorldPose(id, parentOf, localOf, world, visiting);
-    return world;
+    resolveWorldPose(jointId, parentOf, localOf, world, visiting);
+    return world.get(jointId);
   };
 };
