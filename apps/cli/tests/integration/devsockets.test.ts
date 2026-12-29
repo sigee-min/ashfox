@@ -1,3 +1,4 @@
+import { presetLook } from '../../../../packages/engine-core/tests/support/look';
 import assert from 'node:assert/strict';
 import {
   compileModelGlbBytes,
@@ -13,7 +14,6 @@ import type { DevViewerState } from '../../../../packages/render-core/src/devVie
 import { buildDevView } from '../../src/dev/viewerState';
 import { extractModelGlbMeta, renderMedia } from '../../src/observe/operations';
 import { prepare, sealObservation } from '../../src/observe/prepare';
-import { presetLook } from '../../src/observe/studioLook';
 
 const readGlbJson = (bytes: Uint8Array): { nodes?: readonly { name?: string }[] } =>
   JSON.parse(

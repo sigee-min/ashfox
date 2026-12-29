@@ -152,6 +152,16 @@ assert.equal(
 );
 assert.ok(compiled.warnings?.some((w) => w.code === 'vfx.bedrock.unsupported'));
 const { doc: gltf, bin } = parseGlb(product.glb);
+assert.equal(product.look.preset, 'moonlit_lantern');
+assert.partialDeepStrictEqual(gltf, { extras: { ashfox: { look: product.look } } });
+const custom = new Map(loadStdLibsCached());
+const provider = 'std/core/look/presets';
+custom.set(provider, custom.get(provider)!.replace('"moonlit_lantern"', '"golden_hour"'));
+const warm = compileDirectoryWorkspace(config, inputs, custom);
+assert.ok(warm.ok && warm.products[0]?.kind === 'vfx');
+assert.partialDeepStrictEqual(parseGlb(warm.products[0].glb).doc, {
+  extras: { ashfox: { look: { preset: 'golden_hour' } } },
+});
 assert.deepEqual(
   gltf.materials!.map((m) => {
     const keys = m.extras!.ashfoxEffect!.pixels;
@@ -217,7 +227,7 @@ for (const trigger of ['collision', 'death']) {
         trigger === 'death' ? t.birthTime === 0.3 : t.birthTime > 0 && t.birthTime < 0.3,
       ),
   );
-  assert.deepEqual(emitVfxGlb(vfx), glb);
+  assert.deepEqual(emitVfxGlb(vfx, result.products[0].look), glb);
   assert.ok(!probe(source.replace('(2);', '(200);')).ok);
 }
 for (const shape of ['chip', 'voxel_cube']) {

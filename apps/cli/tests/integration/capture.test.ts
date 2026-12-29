@@ -1,3 +1,4 @@
+import { presetLook } from '../../../../packages/engine-core/tests/support/look';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,10 +12,11 @@ import { encodeTransportJson } from '@ashfox/internal-contracts';
 import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
 import { build as esbuild, type BuildOptions } from 'esbuild';
 import { CHROME_COMMAND_TIMEOUT_SECONDS, ChromeRenderer } from '../../src/observe/chrome';
-import { projectStructurePayload, renderMedia } from '../../src/observe/operations';
+import { projectStructurePayload } from '@ashfox/render-core/build';
+import { renderMedia } from '../../src/observe/operations';
 import { prepare, sealObservation } from '../../src/observe/prepare';
 import { resolveValidatedPreviewView } from '../../src/observe/viewValidation';
-import { captureStudio, presetLook } from '../../src/observe/studioLook';
+import { captureStudio } from '../../src/observe/studioLook';
 import {
   testBardingArmorCapture,
   testBardingFlipbookCapture,
@@ -457,34 +459,31 @@ async function testCutawayCapObserver(browser: ChromeRenderer) {
     `,
     'CutCapHarness',
   );
-  const basePayload = projectStructurePayload(s, fullGlb);
-  const lightPayload = projectStructurePayload(
-    {
-      ...s,
-      playableMeta: {
-        ...s.playableMeta,
-        lights: [
-          {
-            id: 'low',
-            color: '#ffd28a',
-            intensity: 2,
-            position: [0, 2, 0],
-            radius: 6,
-            kind: 'lantern',
-          },
-          {
-            id: 'high',
-            color: '#8ad2ff',
-            intensity: 2,
-            position: [0, 6, 0],
-            radius: 6,
-            kind: 'lantern',
-          },
-        ],
-      },
+  const basePayload = projectStructurePayload(prepared.product, fullGlb);
+  const lightPayload = {
+    ...basePayload,
+    playableMeta: {
+      ...s.playableMeta,
+      lights: [
+        {
+          id: 'low',
+          color: '#ffd28a',
+          intensity: 2,
+          position: [0, 2, 0],
+          radius: 6,
+          kind: 'lantern',
+        },
+        {
+          id: 'high',
+          color: '#8ad2ff',
+          intensity: 2,
+          position: [0, 6, 0],
+          radius: 6,
+          kind: 'lantern',
+        },
+      ],
     },
-    fullGlb,
-  );
+  };
   const { view: resolvedView } = resolveValidatedPreviewView(
     prepared.kind,
     prepared.declarations,

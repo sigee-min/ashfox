@@ -1,3 +1,4 @@
+import { presetLook } from '../../../../packages/engine-core/tests/support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -14,7 +15,7 @@ import { loadModelGlbScene } from '../../../../packages/render-core/src/glbModel
 import { isThreeMesh } from '../../../../packages/render-core/src/threeGuards';
 import { glbLook } from '../../../../packages/render-core/src/viewportEnvironment';
 import { runMediaCommand } from '../../src/observe/cli';
-import { captureStudio, presetLook } from '../../src/observe/studioLook';
+import { captureStudio } from '../../src/observe/studioLook';
 import { studioPresets } from './support/studiocapture';
 
 const noon = presetLook('sunlit_voxel');

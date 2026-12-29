@@ -17,6 +17,18 @@ module presets {
   //   }
   // For a deliberately warm scene, select `preset = golden_hour;` or declare a custom
   // `design WarmStudio : look_preset { sun_halo = #ffd694; sun_key_r = 1.08; ... }`.
+  export design Capture {
+    vfx: string = "moonlit_lantern";
+    twilight: string = "golden_hour";
+    twilight_tint: color = #8d9cb0;
+    ground: string = "grass_top";
+    tree_ground: string = "dirt";
+    soil: string = "dirt";
+    stone: string = "alpine_rock";
+    apron: string = "cobble_road";
+    verge: string = "moss";
+  }
+
   export design SunlitVoxel : look_preset {
     implicit = true;
     zenith = #3560a3;

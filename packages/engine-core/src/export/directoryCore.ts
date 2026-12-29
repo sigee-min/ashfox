@@ -15,7 +15,10 @@ type Vfx = Extract<Product, { kind: 'vfx' }>;
 export type NonWorldExportProduct = Exclude<Product, Vfx> | (Vfx & { readonly glb: Uint8Array });
 export type NonWorldDirectoryCompilation = DirectoryCompilationOf<NonWorldExportProduct>;
 
-const exportVfx = (product: Vfx) => ({ ...product, glb: emitVfxGlb(product.vfx) });
+const exportVfx = (product: Vfx) => ({
+  ...product,
+  glb: emitVfxGlb(product.vfx, product.look),
+});
 
 export const exportPreparedVfx = (prepared: PreparedVfxEntry) =>
   exportVfx(compileVfxEntry(prepared));

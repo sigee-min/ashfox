@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 
-import { rasterSurfaceAtlas, type StructureProduct } from '@ashfox/engine-core';
+import {
+  rasterSurfaceAtlas,
+  type DirectoryProduct,
+  type StructureProduct,
+} from '@ashfox/engine-core';
 import { bindWorldRootPom } from '../../../packages/library/sdk/three/adapters/v185';
+
+export type CaptureStage = NonNullable<
+  Extract<DirectoryProduct, { kind: 'structure' }>['capture']['stage']
+>;
 
 type PlayableMeta = StructureProduct['playableMeta'];
 type CardinalFacing = PlayableMeta['interactables'][number]['facing'];
@@ -13,13 +21,10 @@ const FACING_DELTA: Readonly<Record<CardinalFacing, readonly [number, number]>> 
 };
 
 const createSurfaceMaterial = (
-  surfaces: StructureProduct['surfaces'],
-  tileName: string,
+  record: StructureProduct['surfaces'][number],
   tint: string,
   disposables: (() => void)[],
 ): THREE.MeshStandardMaterial => {
-  const record = surfaces.find((r) => r.value.tiles.includes(tileName));
-  if (!record) throw new Error('Missing diorama surface ' + tileName);
   // One gutterless page per tile keeps the repeating metre UVs identical across all planes.
   const { spec, base, mr, normal } = rasterSurfaceAtlas([record]);
   const upload = (bytes: Uint8Array, colorSpace: THREE.ColorSpace = THREE.NoColorSpace) => {
@@ -142,30 +147,36 @@ const collectEntryAprons = (
  * procedural terrain tile surfaces routed through the shared world-space surface shader authority.
  */
 export const createObservationDiorama = (
-  surfaces: StructureProduct['surfaces'],
+  stage: CaptureStage,
   size: readonly [number, number, number],
-  isTree: boolean,
   playableMeta: PlayableMeta,
   twilight: boolean,
   disposables: (() => void)[],
 ): THREE.Group => {
   const group = new THREE.Group();
   group.name = 'ashfoxObservationDiorama';
-  const tint = twilight ? '#8d9cb0' : '#ffffff';
+  const tint = twilight ? stage.twilightTint : '#ffffff';
   const margin = Math.max(2.2, Math.min(3.8, Math.max(size[0], size[2]) * 0.18));
   const [topW, topD] = [size[0] + margin * 2, size[2] + margin * 2];
-  // A grass plinth blends into the canopy under studio lighting and widens its silhouette.
-  const mat = (tile: string) => createSurfaceMaterial(surfaces, tile, tint, disposables);
-  const [groundMat, soilMat, stoneMat, cobbleMat, mossMat] = [
-    mat(isTree ? 'dirt' : 'grass_top'),
-    mat('dirt'),
-    mat('alpine_rock'),
-    mat('cobble_road'),
-    mat('moss'),
-  ];
-  addStageBox(group, [topW, 0.16, topD], [0, -0.088, 0], groundMat, disposables);
-  addStageBox(group, [topW - 0.5, 0.29, topD - 0.5], [0, -0.313, 0], soilMat, disposables);
-  addStageBox(group, [topW - 1.3, 0.39, topD - 1.3], [0, -0.653, 0], stoneMat, disposables);
+  const material = (record: StructureProduct['surfaces'][number]) =>
+    createSurfaceMaterial(record, tint, disposables);
+  const apronMat = material(stage.apron);
+  const vergeMat = material(stage.verge);
+  addStageBox(group, [topW, 0.16, topD], [0, -0.088, 0], material(stage.ground), disposables);
+  addStageBox(
+    group,
+    [topW - 0.5, 0.29, topD - 0.5],
+    [0, -0.313, 0],
+    material(stage.soil),
+    disposables,
+  );
+  addStageBox(
+    group,
+    [topW - 1.3, 0.39, topD - 1.3],
+    [0, -0.653, 0],
+    material(stage.stone),
+    disposables,
+  );
   const [limW, limD] = [topW / 2 - 0.3, topD / 2 - 0.3];
   for (const apron of collectEntryAprons(size, playableMeta)) {
     const [dx, dz] = FACING_DELTA[apron.facing];
@@ -173,9 +184,9 @@ export const createObservationDiorama = (
     const edgeDist = isX ? Math.max(1.2, limW - dx * apron.x) : Math.max(1.2, limD - dz * apron.z);
     const mainLen = Math.min(edgeDist, 4.2) * 0.72;
     const slabs: readonly (readonly [number, number, number, number, number, THREE.Material])[] = [
-      [mainLen * 0.5 + 0.25, 0, mainLen, 1.7, 0.024, cobbleMat],
-      [mainLen + 0.65, -0.18, 0.65, 1.15, 0.022, mossMat],
-      [mainLen + 1.25, 0.22, 0.52, 0.9, 0.02, cobbleMat],
+      [mainLen * 0.5 + 0.25, 0, mainLen, 1.7, 0.024, apronMat],
+      [mainLen + 0.65, -0.18, 0.65, 1.15, 0.022, vergeMat],
+      [mainLen + 1.25, 0.22, 0.52, 0.9, 0.02, apronMat],
     ];
     for (const [fwd, side, along, across, h, material] of slabs) {
       if (fwd > mainLen && fwd > edgeDist) continue;

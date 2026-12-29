@@ -1,3 +1,4 @@
+import { createPresetLookResolver } from '../../src/compiler/look/resolve';
 import { resolveArtDirection } from '../../src/compiler/surface/palette';
 import { resolveStructureCatalog } from '../../src/compiler/structure/tiles';
 import { createRecordScope } from '../../src/project/stdlib/records';
@@ -75,3 +76,5 @@ export const testSurfaceCatalog = {
   surfaces: testStructureCatalog.surfaces,
   trim: testStructureCatalog.trim,
 };
+
+export const presetLook = createPresetLookResolver('preview.ashfox', repoSource());

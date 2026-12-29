@@ -5,18 +5,13 @@ import {
   libraryPackages,
   sourceReader,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { loadLibraryCatalog, type Snapshot } from '@ashfox/asset-build';
-import { createStudioPresets } from '@ashfox/render-core/build';
+import type { Snapshot } from '@ashfox/asset-build';
 import type { ResolvedLook } from '../../../../packages/library/sdk/spec/look';
 import {
   RENDER_QUALITY,
   type StudioView,
   type ViewOptions,
 } from '@ashfox/render-core/observation/contract';
-
-let catalog: ReturnType<typeof loadLibraryCatalog> | undefined;
-export const studioPresets = createStudioPresets(() => (catalog ??= loadLibraryCatalog()));
-export const { presetLook } = studioPresets;
 
 type StudioSource = Pick<Snapshot, 'files' | 'config'>;
 export const resolveStudioPresets = (

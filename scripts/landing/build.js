@@ -1,5 +1,4 @@
 'use strict';
-const { previewLooks } = require('./build/inspect');
 
 const fs = require('node:fs');
 const os = require('node:os');
@@ -25,7 +24,6 @@ const bundleScript = async (entryFile, outfile) => {
     platform: 'browser',
     target: 'es2022',
     loader: SDK_TEXT_LOADERS,
-    define: { ASHFOX_PREVIEW_LOOKS: JSON.stringify(previewLooks()) },
   });
   return true;
 };

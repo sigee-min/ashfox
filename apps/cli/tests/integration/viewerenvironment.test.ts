@@ -1,9 +1,9 @@
+import { presetLook } from '../../../../packages/engine-core/tests/support/look';
 import assert from 'node:assert/strict';
 import {
   closeSharedChrome,
   runBrowserModule,
 } from '../../../../packages/engine-core/tests/support/chromeHarness';
-import { presetLook } from '../../src/observe/studioLook';
 
 // Real Chrome WebGL2: who owns a scene's look, environment and fog across commits and disposal.
 const BROWSER_MODULE = `

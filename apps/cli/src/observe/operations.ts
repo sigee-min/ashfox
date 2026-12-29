@@ -1,4 +1,5 @@
 import { renderSoundInspectSheet } from '@ashfox/audio-core';
+import { projectStructurePayload, projectVfxPayload } from '@ashfox/render-core/build';
 import { BuildFailure } from '@ashfox/asset-build';
 import {
   encodeTransportJson,
@@ -24,7 +25,7 @@ import {
 } from '@ashfox/render-core/observation/contract';
 import type { ChromeRenderer } from './chrome';
 import { assertObservationActive, type Media, type Prepared } from './contract';
-import { captureStudio, presetLook, resolveStudioPresets, studioPresets } from './studioLook';
+import { captureStudio, resolveStudioPresets } from './studioLook';
 import { traceRender } from './trace';
 import { resolveValidatedPreviewView } from './viewValidation';
 import { startWorldAssetServer } from './worldAssets';
@@ -71,22 +72,6 @@ const cutStructureGlb = (structure: StructureProduct, cutawayY?: number): Uint8A
     { includeLods: false },
   );
 
-export const projectStructurePayload = (
-  structure: StructureProduct,
-  glb: Uint8Array,
-  bakedCutawayY?: number,
-) => ({
-  id: structure.id,
-  size: structure.grid.size,
-  surfaces: structure.surfaces,
-  isTree: structure.grid.auditProfile === 'tree',
-  glb,
-  ...(bakedCutawayY !== undefined ? { bakedCutawayY } : {}),
-  playableMeta: structure.playableMeta,
-  floors: structure.grid.floors,
-  rooms: structure.grid.rooms,
-});
-
 /** Extracts compiled GLB hook/rig-socket metadata for model observation and dev viewer reloads. */
 export const extractModelGlbMeta = (asset: Prepared) =>
   asset.product?.kind === 'model'
@@ -97,18 +82,6 @@ export const extractModelGlbMeta = (asset: Prepared) =>
         rigSockets: asset.product.telemetry?.rigSockets,
       }
     : undefined;
-
-/** Projects the already-emitted VFX GLB and playback metadata for capture and dev. */
-export const projectVfxPayload = (
-  product: Extract<NonNullable<Prepared['product']>, { kind: 'vfx' }>,
-) =>
-  ({
-    look: studioPresets.vfx,
-    glb: product.glb,
-    durationSeconds: product.vfx.durationSeconds,
-    loop: product.vfx.loop,
-    flipbookManifest: product.vfx.flipbookManifest,
-  }) as const;
 
 const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
   if (asset.document) {
@@ -127,7 +100,11 @@ const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
       const structure = asset.product.structure;
       return {
         structure: {
-          ...projectStructurePayload(structure, cutStructureGlb(structure, v.cutaway), v.cutaway),
+          ...projectStructurePayload(
+            asset.product,
+            cutStructureGlb(structure, v.cutaway),
+            v.cutaway,
+          ),
           ...(v.sheet === 'cutaway'
             ? {
                 cutSlices: collectStructureCutBands(
@@ -142,7 +119,7 @@ const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
             : {}),
         },
         studio: captureStudio(v, asset.product.look),
-        ...(v.sheet === 'exterior' ? { twilight: presetLook('golden_hour') } : {}),
+        ...(v.sheet === 'exterior' ? { twilight: asset.product.capture.twilight } : {}),
       };
     }
     const glbMeta = extractModelGlbMeta(asset);

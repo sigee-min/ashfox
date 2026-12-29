@@ -1,3 +1,7 @@
+import { readDeclaration } from '@ashfox/internal-contracts';
+import { captureSchema } from '../../project/world/presetSchema';
+import { surfaceOf } from '../surface/surfaceLookup';
+import type { StructureProduct } from '../structure/contract';
 import type {
   LookAnchorStage,
   LookPresetId,
@@ -7,7 +11,7 @@ import type {
 import { readResolvedLook } from '../../../../../packages/library/sdk/spec/lookWire';
 import { deepFreeze } from '../../immutable';
 import { failDecl } from '../../project/directory/declTokens';
-import type { LookBlockSpec } from '../../project/directory/lookDecl';
+import { defaultLookBlock, type LookBlockSpec } from '../../project/directory/lookDecl';
 import type { SourceImport } from '../../project/program/syntax/blockAst';
 import { addUniqueImport } from '../../project/program/syntax/blockLowering';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
@@ -255,10 +259,9 @@ const selectLookDesign = (
 /** Reuse only a fully checked closure. Selection and overrides belong to each caller. */
 export const createLookDesignReader = (resolve = resolveImportPath, cache?: RecordModuleCache) => {
   const modules = new Map<string, LookGraph>();
-  const readDesign = (
+  const graph = (
     source: string,
     modulePath: string,
-    designName: string | undefined,
     fail: LookDesignFail,
     read: ReadSource = () => undefined,
   ) => {
@@ -267,6 +270,16 @@ export const createLookDesignReader = (resolve = resolveImportPath, cache?: Reco
       entry = evaluateLookGraph(modulePath, source, read, resolve, fail, cache);
       modules.set(modulePath, entry);
     }
+    return entry;
+  };
+  const readDesign = (
+    source: string,
+    modulePath: string,
+    designName: string | undefined,
+    fail: LookDesignFail,
+    read: ReadSource = () => undefined,
+  ) => {
+    const entry = graph(source, modulePath, fail, read);
     if (designName === undefined) {
       const defaults = entry.records.all('look_preset').filter((row) => row.value.implicit);
       if (defaults.length !== 1) {
@@ -280,8 +293,13 @@ export const createLookDesignReader = (resolve = resolveImportPath, cache?: Reco
       paths: entry.paths,
     };
   };
-  return Object.freeze(Object.assign(readDesign, { resolve }));
+  return Object.freeze(Object.assign(readDesign, { resolve, graph }));
 };
+
+const lookReader = ({ packages }: SourceReader) =>
+  createLookDesignReader(
+    packages ? (owner, spec) => resolveWorkspaceImport(packages, owner, spec) : resolveImportPath,
+  );
 
 const designTriple = (design: LookDesignValues, prefix: string): Rgb => [
   design.num(`${prefix}_r`),
@@ -411,11 +429,7 @@ export const resolveLook = (
   specOrPreset: LookBlockSpec | LookPresetId,
   entryPath: string,
   readSource: SourceReader,
-  readLookDesign = createLookDesignReader(
-    readSource.packages
-      ? (owner, spec) => resolveWorkspaceImport(readSource.packages!, owner, spec)
-      : resolveImportPath,
-  ),
+  readLookDesign = lookReader(readSource),
 ): { readonly look: ResolvedLook; readonly paths: readonly string[] } => {
   const spec: LookBlockSpec =
     typeof specOrPreset === 'string'
@@ -459,13 +473,73 @@ export const resolveLook = (
   };
 };
 
+const readCapture = (graph: LookGraph, file: string) => {
+  const fields = graph.designs.get(captureSchema.id);
+  if (!fields) return;
+  const entries = Array.from(fields, ([key, value]) => ({ key, value, span: value.span }));
+  const result = readDeclaration(
+    captureSchema,
+    { entries, span: entries[0]?.span ?? ZERO_SPAN },
+    { schemas: {}, imports: new Set() },
+  );
+  const error = result.diagnostics[0];
+  if (error)
+    return failWorld(
+      file,
+      error.span,
+      error.expected?.type ?? error.message,
+      error.actual ?? 'invalid capture',
+    );
+  return result.value as Record<keyof typeof captureSchema.fields, string>;
+};
+
+export const resolveCapture = (
+  file: string,
+  read: SourceReader,
+  subject?: { spec: LookBlockSpec; structure: StructureProduct },
+) => {
+  const reader = lookReader(read);
+  const provider = optionalDefault(read.packages ?? [], 'look', file);
+  const source = provider && read(provider);
+  const graph =
+    provider && source !== undefined
+      ? reader.graph(
+          source,
+          provider,
+          (expected, actual, candidates) =>
+            failWorld(file, ZERO_SPAN, expected, actual, candidates),
+          read,
+        )
+      : undefined;
+  const preset = graph && provider ? readCapture(graph, provider) : undefined;
+  const spec = subject?.spec ?? preset?.vfx ?? defaultLookBlock(ZERO_SPAN);
+  const primary = resolveAssetLook(spec, file, read, reader);
+  if (!subject || !preset)
+    return { ...primary, capture: { twilight: primary.look, stage: undefined } };
+  const twilight = resolveLook(preset.twilight, file, read, reader);
+  const surface = (id: string) => surfaceOf(subject.structure, id);
+  return {
+    look: primary.look,
+    paths: [...primary.paths, ...twilight.paths],
+    capture: {
+      twilight: twilight.look,
+      stage: {
+        twilightTint: preset.twilight_tint,
+        ground: surface(
+          subject.structure.grid.auditProfile === 'tree' ? preset.tree_ground : preset.ground,
+        ),
+        soil: surface(preset.soil),
+        stone: surface(preset.stone),
+        apron: surface(preset.apron),
+        verge: surface(preset.verge),
+      },
+    },
+  };
+};
+
 /** Share standard designs within one source snapshot, keeping authored overrides separate. */
 export const createPresetLookResolver = (entryPath: string, readSource: SourceReader) => {
-  const reader = createLookDesignReader(
-    readSource.packages
-      ? (owner, spec) => resolveWorkspaceImport(readSource.packages!, owner, spec)
-      : resolveImportPath,
-  );
+  const reader = lookReader(readSource);
   const presets = new Map<LookPresetId, ResolvedLook>();
   return (id: LookPresetId): ResolvedLook => {
     const cached = presets.get(id);

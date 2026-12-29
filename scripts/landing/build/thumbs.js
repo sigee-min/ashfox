@@ -1,5 +1,4 @@
 'use strict';
-const { previewLooks } = require('./inspect');
 
 const fs = require('node:fs');
 const http = require('node:http');
@@ -33,7 +32,6 @@ const bundleThumbRuntime = (root) =>
     platform: 'browser',
     target: 'es2022',
     loader: SDK_TEXT_LOADERS,
-    define: { ASHFOX_PREVIEW_LOOKS: JSON.stringify(previewLooks()) },
   }).outputFiles[0].text;
 
 const buildRenderHtml = (items, shardIndex) => `<!doctype html>
