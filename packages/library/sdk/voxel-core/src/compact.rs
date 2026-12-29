@@ -1,13 +1,6 @@
-use crate::{transaction::Page, *};
+use crate::{subscriber::Page, *};
 use alloc::vec::Vec;
 
-pub(crate) fn fraction(p: &Palette, r: u8) -> f32 {
-    match r {
-        0 => 0.,
-        64 => 1.,
-        _ => p.fractions[r as usize - 1],
-    }
-}
 fn collect(out: &mut Vec<f32>, p: &Palette, s: &State) -> Result<(), Error> {
     for b in s.boxes() {
         for r in b.low.into_iter().chain(b.high) {

@@ -4,34 +4,52 @@
 
 extern crate alloc;
 
+#[cfg(feature = "projection")]
 mod compact;
 mod delta;
+#[cfg(feature = "projection")]
 mod ground;
+#[cfg(feature = "projection")]
 mod lattice;
+#[cfg(feature = "projection")]
 mod light;
+#[cfg(feature = "projection")]
 mod mesh;
 mod navigation;
 mod projection;
 mod query;
 mod residency;
+#[cfg(feature = "projection")]
 mod shade;
+#[cfg(feature = "projection")]
 mod sky;
+mod snapshot;
+pub use snapshot::{Commit, CueRef, Limits, Snapshot, WorldDiff};
+#[cfg(feature = "projection")]
+mod subscriber;
+#[cfg(feature = "projection")]
+pub use subscriber::*;
 mod transaction;
+#[cfg(feature = "projection")]
 mod visibility;
 mod wire;
+#[cfg(feature = "projection")]
 pub use visibility::RoomView;
 
 use alloc::sync::Arc;
 pub use delta::*;
+#[cfg(feature = "projection")]
 pub use ground::diffuse_sky;
+#[cfg(feature = "projection")]
 pub use lattice::ground_vertices;
-pub use light::Light;
+
+#[cfg(feature = "projection")]
 pub use mesh::{Mesher, Quad, quad_owner};
 pub use navigation::*;
 pub use projection::Cell;
 pub use query::*;
 pub use residency::*;
-pub use sky::{Lighting, Surface};
+
 pub use transaction::*;
 pub use wire::{Cuboid, Face, Palette, Placement, State};
 
@@ -147,6 +165,7 @@ impl Brick {
         Ok(())
     }
 
+    #[cfg(feature = "projection")]
     fn at(&self, i: usize) -> Option<&State> {
         self.palette.state(self.grid.cells[i])
     }

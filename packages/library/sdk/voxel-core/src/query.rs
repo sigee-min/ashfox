@@ -1,4 +1,4 @@
-use crate::{compact::fraction, *};
+use crate::*;
 
 pub type Point = [f64; 3];
 #[derive(Clone, Copy, Debug)]
@@ -151,10 +151,10 @@ impl World<'_> {
             }
         }
     }
-    pub(super) fn clear(&self, occupants: &[Bounds]) -> Result<(), Error> {
+    pub(super) fn clear(&self, edits: &[Edit], occupants: &[Bounds]) -> Result<(), Error> {
         for &bounds in occupants {
             bounds.check()?;
-            for e in &self.edits {
+            for e in edits {
                 let mut hit = None;
                 self.intersect(
                     e.after,

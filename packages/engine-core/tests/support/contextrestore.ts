@@ -39,7 +39,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
       const S = 32;
       const patch = (px: Uint8Array, [x0, y0]: number[]) => { let a = 0; for (let y = y0! - 1; y <= y0! + 1; y++) for (let x = x0! - 1; x <= x0! + 1; x++) { const i = (y * S + x) * 4; a += px[i]! + px[i + 1]! + px[i + 2]!; } return a / 27; };
       const tex = (rgba: number[]) => { const t = new THREE.DataTexture(new Uint8Array(rgba), 2, 2, THREE.RGBAFormat); return ((t.colorSpace = THREE.SRGBColorSpace), (t.needsUpdate = true), t); };
-      const ev = (el: EventTarget, t: string) => new Promise<void>((res) => el.addEventListener(t, (e) => { if (t === 'webglcontextlost') e.preventDefault(); res(); }, { once: true, capture: t === 'webglcontextrestored' }));
+      const ev = (el: EventTarget, t: string) => new Promise<void>((res) => el.addEventListener(t, (e) => { if (t === 'webglcontextlost') e.preventDefault(); res(); }, { once: true }));
       const r = new THREE.WebGLRenderer({ alpha: false, antialias: false, preserveDrawingBuffer: true }), gl = r.getContext() as WebGL2RenderingContext;
       r.setSize(S, S, false); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
       const snap = () => ({ t: r.info.memory.textures, g: r.info.memory.geometries, p: r.info.programs?.length ?? 0 }), base = snap(), delFns = ['deleteFramebuffer', 'deleteTexture', 'deleteBuffer', 'deleteVertexArray'] as const;
@@ -55,14 +55,19 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         // The highest lamp, so that the receiver under it stands clear of the ground.
         const lamp = new THREE.Vector3(...w.getActiveNightLights().map((l: any) => l.position).sort((a: number[], b: number[]) => b[1]! - a[1]!)[0]);
         c.position.set(lamp.x, lamp.y + 4, lamp.z + 5); c.lookAt(lamp.x, lamp.y - 2, lamp.z); c.updateMatrixWorld(true);
-        await w.streamAround(c);
+        await w.streamAround(rest ? c.position.toArray() : c);
         const x = Math.floor(lamp.x) + 12, z = Math.floor(lamp.z), y = Math.ceil(w.heightAt(x + 0.5, z + 0.5));
-        const edit = (action: string) => w.applyEdits(w.revision, [{ facing: 0, state: 0, cell: [x, y, z], blockId: action === 'break' ? 0 : w.blockId('terrain.GrassTopSurface') }]);
-        if (rest) ok('revision' in edit('place'), 'place before loss');
-        const saved = String(w.save()), revision = w.revision.revision;
+        const saved = w.save(), edit = (dy: number) => w.applyEdits(w.revision, [{ facing: 0, state: 0, cell: [x, y + dy, z], blockId: w.blockId('terrain.GrassTopSurface') }]);
+        const side = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1).translateX(x + 0.5).translateY(y + 1).translateZ(z + 1.5);
+        const column = () => {
+          const px = new Uint8Array(S * S * 4), terrain = new THREE.Scene(); terrain.background = new THREE.Color(0xff00ff);
+          w.root.traverseVisible(o => { if (o.material?.name === 'voxel_ground') terrain.children.push(o); });
+          r.render(terrain, side); gl.readPixels(0, 0, S, S, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          return [8, 24].map(row => patch(px, [16, row]));
+        };
         // Every restore compiles each program anew, so of the world only its ground is drawn.
         const hidden: any[] = [];
-        const isolate = () => w.root.traverse((o: any) => { if (o.parent !== props && o.isMesh && !o.name.startsWith('ashfox') && o.material.name !== 'world_voxel_terrain_pbr') { o.visible = false; hidden.push(o); } });
+        const isolate = () => w.root.traverse((o: any) => { if (o.parent !== props && o.isMesh && !o.name.startsWith('ashfox') && o.material.name !== 'voxel_ground') { o.visible = false; hidden.push(o); } });
         const props = new THREE.Group(), tP = tex([220,180,140,255,235,200,160,255,210,170,130,255,225,190,150,255]), tL = tex([40,160,50,255,40,160,50,255,40,160,50,255,40,160,50,255]);
         isolate();
         const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, cs = false, rs = false, rx = 0) => { const o = new THREE.Mesh(g, m); o.position.set(lamp.x + x, lamp.y + y, lamp.z + z); o.rotation.x = rx; o.castShadow = cs; o.receiveShadow = rs; props.add(o); };
@@ -97,16 +102,17 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
           // The last loss falls between the still update and its draw.
           if (cyc === 3) w.updateStill(c, 1);
           if (detach) w.atmosphere?.setEnabled(false); ext.loseContext(); await lost;
-          if (rest) eq(edit('break').failure, 'unavailable', 'edit during loss');
+          const revision = w.revision.revision; if (rest) eq(edit(0).revision?.revision, revision + 1, 'edit during loss');
           await wait(10); ext.restoreContext(); await restored;
           if (rest) {
-            eq(edit('break').failure, 'unavailable', 'edit during recovery');
-            for (let i = 0; w.stats().loading && i < 120; i++) await new Promise(requestAnimationFrame);
-            eq(String(w.save()), saved, 'committed edit');
-            eq(w.revision.revision, revision, 'unchanged revision');
-            eq(w.heightAt(x + 0.5, z + 0.5), y + 1, 'edited height');
+            eq(edit(1).revision?.revision, revision + 2, 'edit during recovery');
+            for (let i = 0; w.stats().loading && i < 240; i++) await new Promise(requestAnimationFrame);
+            eq(w.stats().loading, 0, 'replacement published');
+            eq(w.revision.revision, revision + 2, 'both edits committed once');
+            eq(String(decodeDelta(w.save()).cells.map(e => e.cell)), String([x,y,z,x,y+1,z]), 'saved column');
+            eq(w.heightAt(x + 0.5, z + 0.5), y + 2, 'edited height');
             const hit = w.spatial.query({ origin: [x + 0.5, y + 3, z + 0.5], probe: { kind: 'point' }, path: { kind: 'ground', travel: 6 }, layers: ['terrain'], limit: 1 });
-            eq(hit.hits[0]?.point[1], y + 1, 'edited collision');
+            eq(hit.hits[0]?.point[1], y + 2, 'edited collision');
           }
           await wait(10); hidden.length = 0; isolate(); if (detach) w.atmosphere?.setEnabled(true);
           while (gl.getError() !== 0) {} let drawErrs = 0, tdErrs = 0, uploads = 0;
@@ -118,11 +124,15 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
           const px2 = draw(); gl.texSubImage2D = oS2; gl.texSubImage3D = oS3; eq(uploads, 0, id + ' c' + cyc + ' uploads'); eq(gl.getError(), 0, id + ' c' + cyc + ' nextErr');
           if (compare && cyc < 3) for (const [l, g, e] of [...spots.map((at: number[], i: number) => ['spot ' + i, patch(px, at), refP[i]] as const), ['next', patch(px2, spots[0]!), refP[0]] as const]) ok(Math.abs(g - e!) < 18, id + ' c' + cyc + ' ' + l + ' ' + g + ' vs ' + e);
           if (night) ok(patch(px, spots[0]!) > patch(px, spots[1]!) + 10, id + ' c' + cyc + ' restored occ');
+          if (rest) {
+            const edited = column();
+            eq(w.restore(w.revision, saved).revision?.revision, revision + 3, 'undo both edits');
+            column().forEach((value, i) => ok(Math.abs(value - edited[i]) > 1, 'restored cell pixels ' + i + ': ' + value + ' vs ' + edited[i]));
+          }
           const cur = snap(); if (!cSnap) cSnap = cur; else if (cyc === 2) { eq(cur.t, cSnap.t, 'c' + cyc + ' textures'); eq(cur.g, cSnap.g, 'c' + cyc + ' geometries'); eq(cur.p, cSnap.p, 'c' + cyc + ' programs'); }
           lap();
         }
         if (rest) {
-          ok('revision' in edit('break'), 'edit after restore');
           // A building of the shared texture arrays, water with its body index and a model placed by instance.
           const drawn = new Set<number>();
           [(o: any) => o.material.name === 'kiln_hall_opaque', (o: any) => o.material.userData.ashfoxWater !== undefined, (o: any) => o.isInstancedMesh && o.count > 0 && o.material.type === 'MeshStandardMaterial'].forEach((kind, i) => {

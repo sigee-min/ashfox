@@ -231,8 +231,7 @@ impl AshfoxRegionalState {
             stats.voxel_pages = o
                 .voxels
                 .as_ref()
-                .and_then(|p| p.live.try_read().ok())
-                .map_or(0, |p| p.borrow_world().resident());
+                .map_or(0, |p| p.live.load().snapshot().resident());
             if let Some((_, why)) = &o.rejected {
                 stats.failed += 1;
                 stats.last_error = Some(why.clone());

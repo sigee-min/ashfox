@@ -129,7 +129,6 @@ class VoxelBank {
   }
   readonly rows: THREE.DataTexture;
   light: THREE.DataTexture;
-  fence: WebGLSync | null = null;
   rowsValid = false;
   lightValid = true;
   constructor(
@@ -205,16 +204,7 @@ class VoxelBank {
   get gpuBytes() {
     return this.rows.image.data!.byteLength + this.light.image.data!.byteLength;
   }
-  free(gl: WebGL2RenderingContext) {
-    if (!this.fence) return true;
-    const status = gl.clientWaitSync(this.fence, 0, 0);
-    if (status !== gl.ALREADY_SIGNALED && status !== gl.CONDITION_SATISFIED) return false;
-    gl.deleteSync(this.fence);
-    this.fence = null;
-    return true;
-  }
-  dispose(gl: WebGL2RenderingContext) {
-    if (this.fence) gl.deleteSync(this.fence);
+  dispose() {
     this.geometry.dispose();
     this.rows.dispose();
     this.light.dispose();
@@ -255,22 +245,16 @@ class VoxelSlot {
   get spare() {
     return this.reserve!;
   }
-  stage(
-    gl: WebGL2RenderingContext,
-    count: number,
-    first: number,
-    layout: ReturnType<typeof voxelLayout>,
-  ) {
+  stage(count: number, first: number, layout: ReturnType<typeof voxelLayout>) {
     const bank = this.reserve;
     if (bank) {
-      if (!bank.free(gl)) return false;
       if (
         bank.first === first &&
         bank.rows.image.height === first + Math.max(1, Math.ceil(count / 128)) &&
         (!this.draw.terrain || bank.light.image.height === Math.max(1, Math.ceil(count / 16)))
       )
-        return true;
-      bank.dispose(gl);
+        return;
+      bank.dispose();
     }
     this.reserve = new VoxelBank(
       this.mount.renderer,
@@ -280,7 +264,6 @@ class VoxelSlot {
       layout,
       this.draw.trim,
     );
-    return true;
   }
   geometry = false;
   private readonly terrain?: ReturnType<VoxelMount['terrain']>;
@@ -418,8 +401,6 @@ class VoxelSlot {
       const light = old.light;
       old.light = this.spare.light;
       this.spare.light = light;
-      this.spare.fence = old.fence;
-      old.fence = null;
     }
     this.tables.voxelCount.value = this.live.count - (this.live.trim?.source.triangles ?? 0);
     this.tables.voxelRows.value = this.live.rows;
@@ -430,7 +411,7 @@ class VoxelSlot {
       if (!mesh.parent) this.root.add(mesh);
     }
   }
-  dispose(gl: WebGL2RenderingContext) {
+  dispose() {
     for (const mesh of this.meshes.values()) {
       mesh.removeFromParent();
       (mesh.material as THREE.Material).dispose();
@@ -438,8 +419,8 @@ class VoxelSlot {
       mesh.customDistanceMaterial?.dispose();
     }
     this.terrain?.release();
-    this.live.dispose(gl);
-    if (this.reserve !== this.live) this.reserve?.dispose(gl);
+    this.live.dispose();
+    if (this.reserve !== this.live) this.reserve?.dispose();
   }
 }
 
@@ -451,7 +432,6 @@ class VoxelArena implements VoxelPageSink {
   private readonly pending: VoxelSlot[] = [];
   private readonly created = new Set<number>();
   private readonly retiring = new Set<number>();
-  private readonly retired = new Set<VoxelSlot>();
   private count = 0;
   private readonly anchors: ((shown: boolean) => void)[] = [];
   private readonly trims = new Set<VoxelTrimSource>();
@@ -460,13 +440,11 @@ class VoxelArena implements VoxelPageSink {
   private readonly visibility: number[] = [];
   private bytes: Uint8Array = new Uint8Array(0);
   private disposed = false;
-  private initial = true;
   uploaded = 0;
   private previousUpload = 0;
   uploadPeak = 0;
   get gpuBytes() {
     let bytes = this.slots.reduce((sum, slot) => sum + slot.gpuBytes, 0);
-    for (const slot of this.retired) bytes += slot.gpuBytes;
     for (const trim of this.details.values()) bytes += trim.supports.image.data!.byteLength;
     return bytes;
   }
@@ -541,7 +519,9 @@ class VoxelArena implements VoxelPageSink {
     const size = prior ? prior.count - (prior.trim?.source.triangles ?? 0) : count;
     if (!this.slots[tile]) this.created.add(tile);
     const slot = (this.slots[tile] ??= new VoxelSlot(this.mount, draw, layout, size, first));
-    if (!slot.stage(this.gl, size, first, layout)) return false;
+    // WebGL orders texture writes after prior draws on this context. Stage in
+    // the spare bank even when the previous frame has not finished executing.
+    slot.stage(size, first, layout);
     const bank = slot.spare;
     slot.geometry = words !== 0;
     this.pending[this.count++] = slot;
@@ -659,37 +639,13 @@ class VoxelArena implements VoxelPageSink {
     return !this.disposed && this.mount.current() && !this.gl.isContextLost();
   }
   ready() {
-    const gl = this.gl;
-    if (!this.current() || gl.getError() !== gl.NO_ERROR) return false;
-    if (this.initial) return true;
-    const fence = (slot: VoxelSlot) => {
-      if (slot.live === slot.spare) return true;
-      slot.live.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      return !!slot.live.fence;
-    };
-    for (let i = 0; i < this.count; i++) if (!fence(this.pending[i]!)) return false;
-    for (const tile of this.retiring) if (!fence(this.slots[tile]!)) return false;
-    if (this.count || this.retiring.size) gl.flush();
-    return true;
+    return this.current() && this.gl.getError() === this.gl.NO_ERROR;
   }
-  private readonly collect = () => {
-    if (this.disposed) return;
-    for (const slot of this.retired)
-      if (slot.live.free(this.gl)) {
-        this.retired.delete(slot);
-        slot.dispose(this.gl);
-      }
-    if (this.retired.size) requestAnimationFrame(this.collect);
-  };
   publish() {
-    const start = this.retired.size === 0;
     for (const tile of this.retiring) {
-      const slot = this.slots[tile]!;
-      for (const mesh of slot.meshes.values()) mesh.removeFromParent();
-      this.retired.add(slot);
+      this.slots[tile]!.dispose();
       delete this.slots[tile];
     }
-    if (start && this.retired.size) this.collect();
     this.retiring.clear();
     this.created.clear();
     this.uploadPeak = Math.max(this.uploadPeak, this.uploaded - this.previousUpload);
@@ -711,25 +667,16 @@ class VoxelArena implements VoxelPageSink {
     this.relit.clear();
     this.count = 0;
     this.visibility.fill(0);
-    this.initial = false;
   }
   cancel() {
-    for (const tile of this.retiring) {
-      const bank = this.slots[tile]!.live;
-      if (bank.fence) this.gl.deleteSync(bank.fence);
-      bank.fence = null;
-    }
     this.retiring.clear();
     for (let i = 0; i < this.count; i++) {
       const slot = this.pending[i]!;
       slot.spare.lightValid = false;
       slot.spare.rowsValid = false;
-      const old = slot.live;
-      if (old.fence) this.gl.deleteSync(old.fence);
-      old.fence = null;
     }
     for (const tile of this.created) {
-      this.slots[tile]?.dispose(this.gl);
+      this.slots[tile]?.dispose();
       delete this.slots[tile];
     }
     this.created.clear();
@@ -740,9 +687,7 @@ class VoxelArena implements VoxelPageSink {
     if (this.disposed) return;
     this.disposed = true;
     this.cancel();
-    for (const slot of this.slots) slot?.dispose(this.gl);
-    for (const slot of this.retired) slot.dispose(this.gl);
-    this.retired.clear();
+    for (const slot of this.slots) slot?.dispose();
     this.layout = undefined;
     this.slots.length = 0;
     this.draws.length = 0;

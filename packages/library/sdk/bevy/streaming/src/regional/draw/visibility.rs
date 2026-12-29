@@ -67,9 +67,14 @@ impl Primary<'_, '_> {
             .state
             .voxel_cell(eye.floor().as_ivec3().to_array())
             .ok()?;
-        let view = self
-            .state
-            .voxels(|w| w.room_view(cell.0, eye.to_array()))??;
+        let view = open.voxels.as_ref()?.live.load().with(|r| {
+            r.state
+                .projection
+                .lock()
+                .ok()?
+                .as_ref()?
+                .room_view(cell.0, eye.to_array())
+        })?;
         let stats = self.state.stats()?;
         (stats.settled && stats.ready_for_view && stats.failed == 0).then_some(Aperture {
             view,

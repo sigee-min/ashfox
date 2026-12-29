@@ -1,5 +1,5 @@
 //! Conservative primary-view visibility in the current placement's block grid.
-use crate::{Bounds, Cell, Placement, Point, World};
+use crate::{Bounds, Cell, Placement, Point, Projection};
 
 const RANGE: i32 = 4;
 const PAD: f64 = 0.001;
@@ -64,7 +64,7 @@ impl RoomView {
     }
 }
 
-impl World<'_> {
+impl Projection<'_> {
     /// Only solid, drawn full cubes certify occlusion. Dynamic models (including
     /// moving doors), partial shapes, cutouts and glass always pass coverage.
     fn blocker(&self, cell: Cell) -> Option<bool> {

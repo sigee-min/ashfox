@@ -177,12 +177,8 @@ const modules = new WeakMap<Uint8Array, SkyModule>();
 function bakeSky(volume: LightWindow, blocked: Uint8Array, bytes: Uint8Array) {
   let api = modules.get(bytes);
   if (!api) {
-    const unused = () => {
-      throw new Error('Unexpected voxel transaction during bake');
-    };
     const wasm = new WebAssembly.Module(new Uint8Array(bytes));
-    api = new WebAssembly.Instance(wasm, { arena: { anchor: unused, page: unused, ready: unused } })
-      .exports as WebAssembly.Exports & SkyModule;
+    api = new WebAssembly.Instance(wasm).exports as WebAssembly.Exports & SkyModule;
     modules.set(bytes, api);
   }
   const { codes, flags, size, height, sky } = volume;

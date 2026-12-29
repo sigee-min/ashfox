@@ -637,8 +637,8 @@ impl Boundary {
     pub fn collect(
         &mut self,
         offset: [i32; 3],
-        src: &crate::transaction::Page,
-        dst: &crate::transaction::Page,
+        src: &crate::subscriber::Page,
+        dst: &crate::subscriber::Page,
     ) {
         let source = src.brick.palette();
         let target = dst.brick.palette();
@@ -646,7 +646,7 @@ impl Boundary {
             if x & 63 == 0 || source.fractions == target.fractions {
                 return Some(x);
             }
-            let f = crate::compact::fraction(source, (x & 63) as u8);
+            let f = crate::fraction(source, (x & 63) as u8);
             target
                 .fractions
                 .binary_search_by(|v| v.total_cmp(&f))
@@ -701,7 +701,7 @@ impl Boundary {
                     if let Some(t) = rank(x) {
                         self.points.push(key | t);
                     } else {
-                        let f = crate::compact::fraction(source, (x & 63) as u8);
+                        let f = crate::fraction(source, (x & 63) as u8);
                         let insertion =
                             target.fractions.partition_point(|&v| v < f) as u64 + (x & !63);
                         if !self.missing.contains(&f)
@@ -719,9 +719,9 @@ impl Boundary {
         }
     }
     pub fn changed(
-        src: &crate::transaction::Page,
-        old: &crate::transaction::Page,
-        dst: &crate::transaction::Page,
+        src: &crate::subscriber::Page,
+        old: &crate::subscriber::Page,
+        dst: &crate::subscriber::Page,
         offset: [i32; 3],
     ) -> bool {
         let border = |page| {

@@ -1,16 +1,15 @@
-//! One verified product owns all borrows, including the mutable core transaction.
+//! One verified product owns all borrows, including the published simulation root.
 //! Retiring the product releases the world before its grids and backing bytes.
 use super::{
     Catalogue, Generation, Instances, Layout, LocalView,
     core::{
-        Budget, CELLS, Coverage, Demand, Error, GroundLeaf, Placement, Revision, World,
-        structure_demand, terrain_demand,
+        Budget, CELLS, Coverage, Demand, Error, GroundLeaf, Limits, Placement, Revision, Snapshot,
+        World, structure_demand, terrain_demand,
     },
 };
 use crate::regional::{source::RegionalSource, spatial::Cells};
 use ashfox_bevy_foundation::regional::{
     RegionalIndex, RegionalRevision, RegionalVoxelDirectory, TileKey,
-    spatial::{Layer, read_spatial},
 };
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task};
 use std::{
@@ -57,6 +56,7 @@ impl Payload {
 pub(crate) struct Input {
     blocks: ashfox_bevy_foundation::assets::game::PackBlocks,
     leaves: Vec<GroundLeaf>,
+    #[cfg(feature = "render")]
     decks: Vec<[i32; 6]>,
     halo: BTreeSet<[i32; 3]>,
     ground: Vec<(TileKey, Payload)>,
@@ -91,8 +91,7 @@ impl Input {
         let directory = layout.tiles.len() * (size_of::<super::core::Tile>() + size_of::<u32>());
         let ids =
             layout.tiles.iter().filter(|t| t.base.is_some()).count() * size_of::<[u16; CELLS]>();
-        let scratch = BUDGET.pages * (PAGE_BYTES + BUDGET.quads * size_of::<super::core::Quad>());
-        payload + directory + ids + scratch
+        payload + directory + ids
     }
 
     async fn read(
@@ -163,10 +162,13 @@ impl Input {
         let plan =
             terrain_demand(&rows, real, eye).map_err(|e| format!("invalid voxel cover: {e:?}"))?;
         let mut start = 0;
+        #[cfg(feature = "render")]
         let mut decks = Vec::new();
-        for (key, tile, d) in leaves {
-            if tile.deck_indices != 0 {
-                let data = source.sections(tile, &["spatial"]).await?;
+        for (key, _tile, d) in leaves {
+            #[cfg(feature = "render")]
+            if cover.draw && _tile.deck_indices != 0 {
+                use ashfox_bevy_foundation::regional::spatial::{Layer, read_spatial};
+                let data = source.sections(_tile, &["spatial"]).await?;
                 let spatial = read_spatial(data.get("spatial").ok_or("missing spatial terrain")?)
                     .map_err(|e| e.to_string())?;
                 let x = key.x * h.tile_blocks as i32;
@@ -278,6 +280,7 @@ impl Input {
         Ok(Self {
             blocks: source.blocks,
             leaves: owners,
+            #[cfg(feature = "render")]
             decks,
             frames,
             demands,
@@ -350,18 +353,21 @@ impl Input {
     }
 }
 
-// Use the same CPU working-set ceiling as the web linker. Reserve a fully
-// writable grid, masks, ids, sky, block light and ground lattice per slot.
-const PAGE_BYTES: usize = 10 * CELLS + 2 * CELLS / 8;
-const WORKING_BYTES: usize = 1 << 29;
+// Resident slots are bounded by cell storage. Draw pages belong to the subscriber.
 pub(crate) const BUDGET: Budget = Budget {
-    resident: WORKING_BYTES / PAGE_BYTES,
+    resident: Limits::DEFAULT.bytes / size_of::<[u16; CELLS]>(),
     pages: 32,
     quads: 8192,
     dense: 0,
     edits: 65536,
     steps: 1 << 20,
 };
+
+pub(crate) struct State<'a> {
+    pub(crate) root: arc_swap::ArcSwap<World<'a>>,
+    #[cfg(feature = "render")]
+    pub(crate) projection: std::sync::Mutex<Option<Box<super::core::Projection<'a>>>>,
+}
 
 // The generated Heads and BorrowedFields expose every owner, even those
 // used only during construction. Keep the expectation local to the macro.
@@ -381,13 +387,14 @@ mod storage {
         #[covariant]
         pub(crate) layout: Layout<'this>,
         #[borrows(input, catalogue, layout)]
-        #[covariant]
-        pub(crate) world: World<'this>,
+        #[not_covariant]
+        pub(crate) state: State<'this>,
     }
 }
 pub(crate) use storage::Resident;
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Cover {
+    pub draw: bool,
     pub eye: [i32; 3],
     pub structures: BTreeMap<u64, LocalView>,
     pub parts: BTreeMap<String, (usize, BTreeSet<String>)>,
@@ -404,9 +411,29 @@ impl Cover {
     }
 }
 impl Resident {
-    fn bytes(&self) -> usize {
-        let layout = self.borrow_layout();
-        self.borrow_input().bytes(layout) + self.borrow_world().page_bytes()
+    pub(crate) fn snapshot(&self) -> Snapshot<'_> {
+        self.with(|r| r.state.root.load_full())
+    }
+
+    #[cfg(feature = "render")]
+    pub(crate) fn subscribe<T>(
+        &self,
+        upload: impl FnOnce(&super::core::Projection) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.with(|r| {
+            let pin = r.state.root.load();
+            let scratch = BUDGET.pages
+                * (10 * CELLS + 2 * CELLS / 8 + BUDGET.quads * size_of::<super::core::Quad>());
+            let available = Limits::DEFAULT.bytes.saturating_sub(scratch);
+            let view = super::core::Projection::subscribe(&pin, &r.input.decks, BUDGET)?;
+            if view.page_bytes() > available {
+                return Err(Error::Capacity);
+            }
+            let mut projection = r.state.projection.lock().map_err(|_| Error::Unavailable)?;
+            let out = upload(&view)?;
+            *projection = Some(Box::new(view));
+            Ok(out)
+        })
     }
 
     pub(crate) fn load(
@@ -423,11 +450,9 @@ impl Resident {
                 .map(|cells| {
                     cells
                         .live
-                        .read()
-                        .unwrap()
-                        .borrow_world()
+                        .load()
+                        .snapshot()
                         .changes()
-                        .iter()
                         .map(|e| (e.cell.0, super::core::address(e.cell.1).0))
                         .collect()
                 })
@@ -449,40 +474,30 @@ impl Resident {
                                 generation: r.generation,
                                 revision: r.revision,
                             };
-                            let prior = prior
-                                .as_ref()
-                                .map(|p| p.live.read().map_err(|_| Error::Unavailable))
-                                .transpose()?;
-                            let old = prior.as_ref().map(|p| p.borrow_world());
-                            let held = prior.as_ref().map_or(0, |p| p.bytes());
-                            // Each published cover must fit even after edits. Only charge
-                            // actual backing during overlap, with scratch for both transactions.
-                            let single = WORKING_BYTES
-                                .checked_sub(i.bytes(l))
-                                .ok_or(Error::Capacity)?;
-                            let remaining = single.checked_sub(held).ok_or(Error::Capacity)?;
-                            let budget = Budget {
-                                resident: (single / PAGE_BYTES)
-                                    .min(remaining / (2 * CELLS + 2 * CELLS / 8)),
-                                ..BUDGET
-                            };
-                            let (cut, changes) = if let Some(w) = old {
-                                if w.revision() != revision {
-                                    return Err(Error::Stale);
-                                }
-                                (w.cut(), w.changes().to_vec())
+                            let prior = prior.as_ref().map(|p| p.live.load());
+                            let old = prior.as_ref().map(|p| p.snapshot());
+                            let (world, cut, changes) = if let Some(w) = old {
+                                (
+                                    w.reopen(revision, &c.blocks, &l.tiles, BUDGET)?,
+                                    w.cut(),
+                                    w.changes().copied().collect::<Vec<_>>(),
+                                )
                             } else {
-                                (0, Vec::new())
+                                (
+                                    World::open(revision, &c.blocks, &l.tiles, BUDGET)?,
+                                    0,
+                                    Vec::new(),
+                                )
                             };
-                            drop(prior);
-                            let world = World::open(revision, &c.blocks, &l.tiles, budget)?
+                            let world = world
+                                .with_input(i.bytes(l))?
                                 .with_ground(i.leaves.clone())?
-                                .with_decks(&i.decks)?
                                 .resume(revision, cut, &changes, &i.halo, &mut || false)?;
-                            if world.page_bytes() > remaining {
-                                return Err(Error::Capacity);
-                            }
-                            Ok(world)
+                            Ok(State {
+                                root: arc_swap::ArcSwap::from_pointee(world),
+                                #[cfg(feature = "render")]
+                                projection: std::sync::Mutex::default(),
+                            })
                         },
                     )
                     .and_then(|resident| Cells::new(resident, &index.header))
@@ -493,13 +508,14 @@ impl Resident {
     }
 }
 
+#[cfg(feature = "render")]
 impl Layout<'_> {
     /// Cold lighting reads one shared linked world, including neighbouring
     /// sections. Each task owns one pair of scratch pages and writes only its
     /// section's exposed ranges. Return after all workers finish.
     pub fn illuminate(
         &self,
-        world: &World,
+        world: &super::core::Projection,
         emit: impl Fn(usize, &[u8]) -> Result<(), Error> + Sync,
     ) -> Result<(), Error> {
         use std::sync::atomic::{AtomicUsize, Ordering};

@@ -88,19 +88,19 @@ impl<'a> World<'a> {
     pub fn cut(&self) -> u64 {
         self.cut
     }
-    pub fn delta(&self) -> impl ExactSizeIterator<Item = DeltaCell> + '_ {
+    pub fn delta(&self) -> impl Iterator<Item = DeltaCell> + '_ {
         self.patch.iter().map(move |e| DeltaCell {
             cell: e.cell,
             value: self.value(e.after).unwrap(),
         })
     }
     pub fn restore(
-        &mut self,
+        &self,
         cmd: Command<'_>,
         delta: Delta<'_>,
         occupants: &[Bounds],
         cancel: &mut dyn FnMut() -> bool,
-    ) -> Result<Pending<'_, 'a>, Error> {
+    ) -> Result<Commit<'a>, Error> {
         self.validate(cmd)?;
         if delta.world != self.revision().world || delta.digest != self.revision().digest {
             return Err(Error::Stale);
@@ -114,9 +114,9 @@ impl<'a> World<'a> {
         if delta.cells.len() > self.budget.edits.min(65536) {
             return Err(Error::Capacity);
         }
-        self.edits.clear();
-        self.edits
-            .try_reserve(delta.cells.len() + self.patch.len())
+        let mut edits = alloc::vec::Vec::new();
+        edits
+            .try_reserve(delta.cells.len() + self.patch.len)
             .map_err(|_| Error::Capacity)?;
         for row in delta.cells {
             if cancel() {
@@ -130,50 +130,26 @@ impl<'a> World<'a> {
             }
             let before = self.cell(cell)?;
             if before != after {
-                self.edits.push(Edit {
+                edits.push(Edit {
                     cell,
                     before,
                     after,
                 })
             }
         }
-        for e in &self.patch {
+        for e in self.patch.iter() {
             if delta
                 .cells
                 .binary_search_by_key(&e.cell, |r| r.cell)
                 .is_err()
             {
-                self.edits.push(Edit {
+                edits.push(Edit {
                     cell: e.cell,
                     before: e.after,
                     after: e.before,
                 });
             }
         }
-        self.prepare(Some(delta.revision), occupants, cancel)
-    }
-    pub(super) fn reserve_patch(&mut self) -> Result<(), Error> {
-        self.next.clear();
-        self.next
-            .try_reserve(self.patch.len() + self.edits.len())
-            .map_err(|_| Error::Capacity)?;
-        let mut old = self.patch.iter().peekable();
-        for e in &self.edits {
-            while old.peek().is_some_and(|r| r.cell < e.cell) {
-                self.next.push(*old.next().unwrap());
-            }
-            if old.peek().is_some_and(|r| r.cell == e.cell) {
-                old.next();
-            }
-            let before = self.base(e.cell)?;
-            if before != e.after {
-                self.next.push(Edit { before, ..*e });
-            }
-        }
-        self.next.extend(old.copied());
-        if self.next.len() > self.budget.edits.min(65536) {
-            return Err(Error::Capacity);
-        }
-        Ok(())
+        self.prepare(edits, &[], Some(delta.revision), occupants, cancel)
     }
 }

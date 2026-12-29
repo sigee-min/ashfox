@@ -4,8 +4,8 @@
 use super::trim::{DetailSet, VisibilityPage};
 use crate::regional::voxels::{Layout, Section};
 use ashfox_voxel_core::{
-    Bounds, Budget, CELLS, Error, Geometry, Lighting, Pending, Quad, Revision, Tile, World,
-    ground_vertices,
+    Budget, CELLS, Draw as DrawUpdate, Error, Geometry, Lighting, Projection, Quad, Revision, Tile,
+    World, WorldDiff, ground_vertices,
 };
 use bevy::{
     camera::primitives::Aabb,
@@ -240,7 +240,7 @@ impl Arena {
     pub fn new(
         device: &RenderDevice,
         queue: &RenderQueue,
-        world: &World,
+        world: &Projection,
         budget: Budget,
     ) -> Result<Self, Error> {
         let tiles = world.tile_count();
@@ -518,7 +518,7 @@ impl Arena {
     /// Upload the cold revision once and return its draw ranges in tile order.
     pub fn populate(
         &mut self,
-        world: &World,
+        world: &Projection,
         layout: &Layout,
         materials: &[u32],
     ) -> Result<&[Draw], Error> {
@@ -596,12 +596,12 @@ impl Arena {
         }
     }
 
-    /// Submit the dirty ranges, commit the query world and update draw tags in the same exclusive step.
+    /// Expose the staged draw only after the complete upload succeeds.
     pub fn publish<'a>(
         &mut self,
-        pending: Pending<'_, 'a>,
+        pending: DrawUpdate<'_, 'a>,
         materials: &[u32],
-        occupants: &[Bounds],
+        diff: &WorldDiff,
     ) -> Result<Revision<'a>, Error> {
         if Some((
             pending.current().revision().generation,
@@ -647,11 +647,10 @@ impl Arena {
         self.switched.extend(
             self.details
                 .iter_mut()
-                .filter_map(|s| s.stage(&self.queue, &pending)),
+                .filter_map(|s| s.stage(&self.queue, diff)),
         );
         self.flush()?;
-        let complete = pending.dirty().len();
-        let committed = pending.commit(complete, occupants)?;
+        let committed = pending.publish();
         self.exchange();
         self.revision = Some((committed.generation, committed.revision));
         for &(id, slot) in &self.switched {
@@ -719,9 +718,18 @@ impl Picture {
         live: &Resident,
         cover: &crate::regional::voxels::Cover,
     ) -> Result<Self, Error> {
+        live.subscribe(|view| Self::upload(ecs, open, live, cover, view))
+    }
+    fn upload(
+        ecs: &mut Ecs,
+        open: &OpenWorld,
+        live: &Resident,
+        cover: &crate::regional::voxels::Cover,
+        world: &Projection,
+    ) -> Result<Self, Error> {
         let layout = live.borrow_layout();
         let linked = live.borrow_linked();
-        let world = live.borrow_world();
+        let snapshot = live.snapshot();
         let materials: Vec<_> = linked
             .data
             .materials
@@ -738,7 +746,7 @@ impl Picture {
         let mut details = HashMap::new();
         {
             for (&id, (_, _, section)) in &linked.owners {
-                let pages = arena.bind_details(world, &linked.data.sections[*section], id)?;
+                let pages = arena.bind_details(&snapshot, &linked.data.sections[*section], id)?;
                 details.insert(id, (pages, 0));
             }
         }
@@ -891,11 +899,11 @@ impl Picture {
         }
     }
 
-    pub(crate) fn commit<'a>(
+    pub(crate) fn project<'a>(
         &mut self,
         ecs: &mut Ecs,
-        pending: Pending<'_, 'a>,
-        occupants: &[Bounds],
+        pending: DrawUpdate<'_, 'a>,
+        diff: &WorldDiff,
         meters: f64,
         stream: &crate::regional::RegionalStream,
     ) -> Result<u64, Error> {
@@ -915,7 +923,7 @@ impl Picture {
                 Ok((d.tile, t))
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        let revision = self.arena.publish(pending, &self.materials, occupants)?;
+        let revision = self.arena.publish(pending, &self.materials, diff)?;
         for &(id, slot) in &self.arena.switched {
             self.details.get_mut(&id).unwrap().1 = slot;
             self.bindings.select(ecs, revision.generation, id, slot);
@@ -967,7 +975,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 continue;
             }
             if let Some((cover, candidate)) = open.incoming.take() {
-                let revision = candidate.borrow_world().revision();
+                let revision = candidate.snapshot().revision();
                 if revision.generation != open.base.generation
                     || revision.revision != open.base.revision
                     || revision.digest != open.base.base_digest
@@ -975,7 +983,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     continue;
                 }
                 // wgpu owns submitted buffers until completion. Keep at most one
-                // retired bank in flight, and acquire the reader lock before upload.
+                // retired bank in flight.
                 if open
                     .picture
                     .pages
@@ -985,10 +993,6 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     open.incoming = Some((cover, candidate));
                     continue;
                 }
-                let Ok(mut guard) = live.live.try_write() else {
-                    open.incoming = Some((cover, candidate));
-                    continue;
-                };
                 let Ok(mut next) = Picture::new(ecs, open, &candidate, &cover) else {
                     continue;
                 };
@@ -1011,11 +1015,22 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     }
                 }
                 open.picture.pages = Some(next);
-                *guard = candidate;
+                live.live.store(candidate);
                 open.cover = Some(cover);
                 swapped = true;
             }
-            let live = live.live.read().unwrap();
+            let live = live.live.load();
+            let snapshot = live.snapshot();
+            // A failed incremental upload leaves the previous draw intact. Reuse
+            // the normal cover subscription to replace it, including trim banks.
+            if let Some(pages) = &open.picture.pages
+                && pages.arena.revision != Some((open.base.generation, open.base.revision))
+                && let Some(cover) = &open.cover
+            {
+                open.picture.models.prepared = None;
+                open.incoming = Some((cover.clone(), Arc::clone(&live)));
+                continue;
+            }
             if open.failure.is_some() {
                 continue;
             }
@@ -1063,8 +1078,8 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 };
                 let heights = super::mesh::water_heights(mesh.water.as_ref(), mesh.scale);
                 let meters = open.index.header.block_meters;
-                for i in 0..live.borrow_world().tile_count() {
-                    let Some(tile) = live.borrow_world().tile(i) else {
+                for i in 0..snapshot.tile_count() {
+                    let Some(tile) = snapshot.tile(i) else {
                         continue;
                     };
                     if pages.arena.active[i].end == 0
@@ -1100,7 +1115,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 continue;
             }
             for i in 0..pages.owners.len() {
-                let (Some(key), Some(tile)) = (pages.owners[i], live.borrow_world().tile(i)) else {
+                let (Some(key), Some(tile)) = (pages.owners[i], snapshot.tile(i)) else {
                     continue;
                 };
                 if (swapped

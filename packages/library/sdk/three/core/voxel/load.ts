@@ -175,6 +175,13 @@ type VoxelView = Awaited<ReturnType<VoxelReader['openVoxels']>> & {
   release(): void;
   publish(): void;
 };
+function voxelFenceReady(gl: WebGL2RenderingContext, fence: WebGLSync | null) {
+  if (!fence) return true;
+  const state = gl.clientWaitSync(fence, 0, 0);
+  checkVoxel(state !== gl.WAIT_FAILED);
+  return state !== gl.TIMEOUT_EXPIRED;
+}
+
 function stageVoxelCover(
   linked: VoxelView,
   open: (
@@ -211,14 +218,14 @@ function stageVoxelCover(
     },
     { signal },
   );
+  // A commit can invalidate an in-flight cover. With no streaming tick during
+  // recovery, reopen from the latest simulation root until a view is published.
+  const recover = async () => {
+    while (available() && !linked.arena.current()) await advance();
+  };
   renderer.domElement.addEventListener(
     'webglcontextrestored',
-    () => {
-      // Let any aborted reader release its residency before opening the replacement.
-      void Promise.resolve(loading)
-        .then(advance)
-        .catch((error) => globalThis.reportError?.(error));
-    },
+    () => void recover().catch((error) => globalThis.reportError?.(error)),
     { signal },
   );
   const stage = (keys: Set<string>) => {
@@ -232,13 +239,9 @@ function stageVoxelCover(
   function advance() {
     if (loading || !available() || settled()) return loading;
     const cover = requested;
-    if (fence) {
-      const state = gl.clientWaitSync(fence, 0, 0);
-      if (state === gl.TIMEOUT_EXPIRED)
-        return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      checkVoxel(state !== gl.WAIT_FAILED);
-      releaseFence();
-    }
+    if (!voxelFenceReady(gl, fence))
+      return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    releaseFence();
     const rev = linked.runtime.revision;
     pending = new AbortController();
     const scope = AbortSignal.any([signal, pending.signal]);
@@ -250,6 +253,7 @@ function stageVoxelCover(
         fence = valid() ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
         if (!fence) {
           next.release();
+          checkVoxel(!valid());
           return;
         }
         gl.flush();

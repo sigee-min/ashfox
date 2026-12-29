@@ -175,7 +175,7 @@ pub(crate) fn open_surfaces(
                 Ok(())
             };
             if let Some(voxels) = &open.voxels {
-                request(&voxels.live.read().unwrap())?;
+                request(&voxels.live.load())?;
             }
             if let Some((_, candidate)) = &open.incoming {
                 request(candidate)?;

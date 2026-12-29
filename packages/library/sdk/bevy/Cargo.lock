@@ -165,6 +165,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "arc-swap"
+version = "1.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -235,6 +244,7 @@ dependencies = [
 name = "ashfox-bevy-streaming"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "ashfox-bevy-animation",
  "ashfox-bevy-foundation",
  "ashfox-bevy-look",

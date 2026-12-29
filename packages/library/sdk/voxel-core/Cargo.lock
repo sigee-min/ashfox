@@ -17,6 +17,7 @@ name = "ashfox-voxel-core"
 version = "0.1.0"
 dependencies = [
  "ashfox-pose",
+ "ashfox-voxel-core",
  "serde_json",
 ]
 

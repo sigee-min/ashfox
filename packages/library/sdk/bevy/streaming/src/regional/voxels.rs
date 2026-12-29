@@ -438,6 +438,7 @@ impl Generation<'_> {
 pub struct Layout<'a> {
     /// Bricks sorted by placement and brick key.
     pub tiles: Vec<Tile<'a>>,
+    #[cfg(feature = "render")]
     pub(crate) sections: Vec<Vec<usize>>,
 }
 
@@ -477,16 +478,20 @@ impl Catalogue<'_> {
             }
         }
         tiles.sort_unstable_by_key(|(_, t)| (t.placement.id, t.key));
-        let mut sections = vec![Vec::new(); self.grids.last().map_or(0, |g| g.section + 1)];
-        let tiles = tiles
-            .into_iter()
-            .enumerate()
-            .map(|(i, (section, t))| {
-                sections[section].push(i);
-                t
-            })
-            .collect();
-        Ok(Layout { tiles, sections })
+        #[cfg(feature = "render")]
+        let sections = {
+            let mut groups = vec![Vec::new(); self.grids.last().map_or(0, |g| g.section + 1)];
+            for (i, (section, _)) in tiles.iter().enumerate() {
+                groups[*section].push(i);
+            }
+            groups
+        };
+        let tiles = tiles.into_iter().map(|(_, tile)| tile).collect();
+        Ok(Layout {
+            tiles,
+            #[cfg(feature = "render")]
+            sections,
+        })
     }
 }
 

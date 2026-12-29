@@ -13,6 +13,7 @@ import {
   regionalChunkKey,
 } from '../../../spec/regionalIndex';
 import type { RegionalCell } from '../../../spec/regionalMovement';
+import type { VoxelDeltaCell } from './runtime';
 import { absoluteVoxelCell, type openVoxelRegion } from './region';
 
 interface VoxelContact {
@@ -70,7 +71,7 @@ class VoxelContacts {
   private readonly kinds: Map<string, number>;
   private readonly touched = new Set<string>();
   private readonly removed = new Set<string>();
-  private readonly changes = new Map<string, VoxelContact[]>();
+  private changes = new Map<string, Map<string, VoxelContact>>();
   private terrainTile?: number;
   private readonly columns = new Map<string, Map<number, boolean>>();
   constructor(
@@ -320,63 +321,73 @@ class VoxelContacts {
       ]);
     }
   }
-  refresh(owners: ReadonlyMap<bigint, number>) {
+  refresh(owners: ReadonlyMap<bigint, number>, streaming: boolean) {
     this.terrainTile = owners.get(0n);
     this.fixturesChanged = this.columns.size > 0 || this.proxies.size > 0;
     this.touched.clear();
-    for (const id of this.changes.keys()) this.touched.add(id);
-    this.removed.clear();
-    const prior = new Map(this.changes);
-    this.changes.clear();
-    this.columns.clear();
-    const { runtime, bricks, blocks } = this.linked;
-    const { world, cells } = runtime.save();
-    this.readModels(world);
-    for (const {
-      placement,
-      before,
-      after,
-      cell: [x, y, z],
-    } of cells) {
-      const tile = owners.get(placement)!;
-      const { size, originY } = bricks[tile]!.section.directory;
-      const tx = Math.floor(x / this.side),
-        tz = Math.floor(z / this.side);
-      const id = placement
-        ? this.names.get(placement)!
-        : regionalChunkKey(world, { level: 0, x: tx, z: tz });
-      const origin: SpatialPoint = size
-        ? [(x - size[0] / 2) * 16, (y + originY!) * 16, (z - size[2] / 2) * 16]
-        : [(x - tx * this.side) * 16, y * 16, (z - tz * this.side) * 16];
-      const layer = placement ? 'structure' : 'terrain';
-      const at = { tile, x, y, z };
-      const value = runtime.sample(at);
-      const boxes: SpatialBox[] =
-        value === undefined
-          ? (prior.get(id)?.find((c) => c.origin.every((v, i) => v === origin[i]))?.boxes ?? [])
-          : [];
-      const state = blocks[(value ?? 0) - 1];
-      if (placement && before) this.detach(id, [x, y, z], before, after);
-      if (state && !('block' in state)) this.boxes(at, state, boxes, origin, layer);
-      const changes = this.changes.get(id) ?? [];
-      changes.push({ origin, layer, boxes });
-      this.changes.set(id, changes);
-      const brick = bricks[tile]!;
-      const [wx, , wz] = absoluteVoxelCell(brick, [x, y, z]);
-      this.fixturesChanged = true;
-      this.extendColumn(
-        wx + ',' + wz,
-        2 * y + brick.frame.y,
-        value !== undefined && this.supports(at),
-      );
+    const prior = this.changes;
+    if (streaming) {
+      for (const id of prior.keys()) this.touched.add(id);
+      for (const id of this.proxies.keys()) this.touched.add(id);
+      this.removed.clear();
+      this.changes = new Map();
+      this.columns.clear();
     }
+    const { world, cells } = this.linked.runtime.save(!streaming);
+    this.readModels(world);
+    if (streaming) for (const id of this.proxies.keys()) this.touched.add(id);
+    for (const row of cells) this.updateCell(world, owners, prior, row);
+  }
+  private updateCell(
+    world: string,
+    owners: ReadonlyMap<bigint, number>,
+    prior: VoxelContacts['changes'],
+    { placement, before, after, cell }: VoxelDeltaCell,
+  ) {
+    const { runtime, bricks, blocks } = this.linked;
+    const [x, y, z] = cell;
+    const tile = owners.get(placement)!;
+    const { size, originY } = bricks[tile]!.section.directory;
+    const tx = Math.floor(x / this.side),
+      tz = Math.floor(z / this.side);
+    const id = placement
+      ? this.names.get(placement)!
+      : regionalChunkKey(world, { level: 0, x: tx, z: tz });
+    const origin: SpatialPoint = size
+      ? [(x - size[0] / 2) * 16, (y + originY!) * 16, (z - size[2] / 2) * 16]
+      : [(x - tx * this.side) * 16, y * 16, (z - tz * this.side) * 16];
+    const key = cell.join('_');
+    const brick = bricks[tile]!;
+    const [wx, , wz] = absoluteVoxelCell(brick, cell);
+    const column = wx + ',' + wz;
+    const tick = 2 * y + brick.frame.y;
+    const changes = this.changes.get(id) ?? new Map<string, VoxelContact>();
+    this.fixturesChanged = true;
+    this.touched.add(id);
+    this.removed.delete(id + '/light_' + key);
+    if (before === after) {
+      changes.delete(key);
+      if (!changes.size) this.changes.delete(id);
+      const values = this.columns.get(column);
+      values?.delete(tick);
+      if (!values?.size) this.columns.delete(column);
+      return;
+    }
+    const layer = placement ? 'structure' : 'terrain';
+    const at = { tile, x, y, z };
+    const value = runtime.sample(at);
+    const boxes = value === undefined ? (prior.get(id)?.get(key)?.boxes ?? []) : [];
+    const state = blocks[(value ?? 0) - 1];
+    if (placement && before) this.detach(id, cell, before, after);
+    if (state && !('block' in state)) this.boxes(at, state, boxes, origin, layer);
+    changes.set(key, { origin, layer, boxes });
+    this.changes.set(id, changes);
+    this.extendColumn(column, tick, value !== undefined && this.supports(at));
   }
   private detach(id: string, cell: SpatialPoint, before: number, after: number) {
-    if (before === after) return;
     const emits = (id: number) => this.linked.blocks[id - 1]!.emission;
     if (emits(before) && !(after && emits(after)))
       this.removed.add(id + '/light_' + cell.join('_'));
-    this.fixturesChanged ||= this.removed.size > 0;
   }
   private supports(at: { tile: number; x: number; y: number; z: number }) {
     const b = this.linked.runtime.bounds(at, 0);
@@ -388,26 +399,27 @@ class VoxelContacts {
     changes.set(y, after);
   }
   affects(data: readonly SpatialInstance[]) {
-    return (
-      this.fixturesChanged || data.some(({ id }) => this.touched.has(id) || this.changes.has(id))
-    );
+    return data.some(({ id }) => this.touched.has(id));
   }
   active(id: string, member: { id: string; prop?: number }) {
     return !this.removed.has(id + '/' + member.id);
   }
   instances(data: readonly SpatialInstance[]) {
     return data.map((item) => {
-      const changes = this.changes.get(item.id),
+      const changes = this.changes.get(item.id)?.values(),
         proxies = this.proxies.get(item.id);
       if (!changes && !proxies) return item;
+      const rows = Array.from(changes ?? []);
       let boxes = item.body.boxes;
-      for (const change of changes ?? [])
-        boxes = boxes.flatMap((box) => cutVoxelContact(box, change));
+      for (const change of rows) boxes = boxes.flatMap((box) => cutVoxelContact(box, change));
       return {
         ...item,
         body: {
           ...item.body,
-          boxes: boxes.concat(changes?.flatMap((c) => c.boxes) ?? [], proxies ?? []),
+          boxes: boxes.concat(
+            rows.flatMap((c) => c.boxes),
+            proxies ?? [],
+          ),
         },
       };
     });

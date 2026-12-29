@@ -1,9 +1,9 @@
 # ashfox-voxel-core
 
 Unpublished, dependency-free Rust for native and wasm32. The engine supplies immutable
-tables and six face neighbours. A worker reuses one `Mesher` and an output page.
+tables. The optional `projection` feature adds meshing, seams and lighting.
 The first edit to a shared `Brick` detaches its grid. A unique grid accepts further edits in place. Meshing uses temporary
-endpoint storage bounded by the local rectangles and incident pages. Stage each edit on a detached brick before publication.
+endpoint storage bounded by the local rectangles and incident pages.
 
 ## Current binary contract
 
@@ -65,12 +65,12 @@ layer use the same canonical construction when a foreign state is needed.
    9216 bytes plus reference counts. The palette wire cost is
    `5 + 4*fractions + 12*faces + 9*states + 18*cuboids` bytes.
    A full shared table alone never forces refusal. Reject an unrepresentable compact
-   brick at build time or before committing an edit. Keep the previous revision.
+   brick during projection and keep the last complete draw.
 
 Use one sorted, deduplicated fraction table per structure archetype. Every brick
 in the section carries that entire table, including unused ranks. Every terrain
 leaf uses the fixed table [0.5] so neighbours across tiles agree. Direct callers
-of `Mesher::mesh` must supply matching dictionaries. The transaction layer
+of `Mesher::mesh` must supply matching dictionaries. The projection worker
 collects foreign facing ranks in reusable worker scratch and remaps touching
 rectangles while clipping. Water sheets remain in the water section and leave
 the terrain surface exposed. Voxel leaves and cutout blocks use rule one. Instanced
@@ -213,20 +213,20 @@ Only points on exposed spans are initialized and sampled. Both adapters derive t
 1. Check permissions in the adapter. Pass the exact world, digest, generation
    and revision with the next contiguous command sequence (revision plus one).
    A batch gives one absolute before and after per cell. Use `block_id` and `resolve` to select
-   a linked variant for a write. Air removes a block. Supply current occupant bounds at both boundaries.
-2. `stage` returns an exclusive `Pending` borrow. Its `current()` still reads the
-   published revision. Each dirty slot names one tile and a complete light page.
-   A geometry flag requests replacement of that brick's quad prefix and palette.
-   Consume `anchors` for visibility changes to supported instances. Upload these
-   ranges to inactive storage. Budget pages count distinct dirty tiles including
-   light propagation, quads are per brick, edits bound the batch and sparse save,
-   and steps bound the flood queue and spatial searches.
-3. At a frame boundary recheck permission and residency, then pass the completed
-   contiguous slot count to `commit`. Publish the reserved GPU pages only on
-   success. Cancellation or eviction drops the borrow. A short upload or a new
-   obstruction rejects the entire candidate. Commit swaps prepared pages and the
-   sparse patch without allocating. Read geometry, light and queries from the
-   returned revision together.
+   a linked variant for a write. Air removes a block. Supply current occupant bounds.
+2. `World::commit` and `restore` validate the batch and return one immutable
+   `Snapshot` and an ordered `WorldDiff`. The single writer publishes this root
+   once. Signed brick keys identify dirty regions. Cells carry prior and resulting
+   values. Cue references address the adapter's transient table in command order.
+   Restore and cover replacement never replay cues.
+3. Clone the root to pin a revision for a query or job. Its cells, collision and
+   sparse patch remain valid until the last pin drops. `Limits` defaults to eight
+   live roots and 512 MiB, including the candidate. Charge borrowed inputs once
+   per cover with `with_input`. The host budgets its own scratch. Exhaustion returns `Error::Capacity` before publication.
+4. A drawing client calls `Projection::subscribe` on the current snapshot, then
+   `consume` for each contiguous diff. Upload dirty ranges to inactive storage
+   and publish the draw together. On a gap, subscribe again from the latest
+   snapshot. A failed projection leaves the committed revision available.
 
 ### AFXD v2
 
@@ -254,5 +254,5 @@ tracked artifact applies on its recorded builder.
 
 Each private browser generation owns one module instance with a 512 MiB linear
 memory maximum. The host copies immutable input through `reserve` and reads page
-slices synchronously during the upload callback. Views must be reacquired after
+slices through `page` after an explicit `project` call. Read each slice before requesting the next. Views must be reacquired after
 growth. Disposing the instance releases its generation and its immutable data.

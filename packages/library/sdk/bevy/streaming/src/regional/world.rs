@@ -135,7 +135,7 @@ pub(crate) struct OpenWorld {
     pub(crate) voxels: Option<Arc<super::spatial::Cells>>,
     pub(crate) loading: Option<Task<Result<super::spatial::Cells, String>>>,
     pub(crate) cover: Option<super::voxels::Cover>,
-    pub(crate) incoming: Option<(super::voxels::Cover, super::voxels::Resident)>,
+    pub(crate) incoming: Option<(super::voxels::Cover, Arc<super::voxels::Resident>)>,
     pub(crate) rejected: Option<(super::voxels::Cover, String)>,
     requested: Option<super::voxels::Cover>,
     frames: Option<Arc<super::voxels::Instances>>,
@@ -359,6 +359,7 @@ impl OpenWorld {
             }
         }
         let cover = super::voxels::Cover {
+            draw: by.draw,
             structures,
             shadow_only: Arc::new(shadow_only),
             parts,
@@ -404,24 +405,16 @@ impl OpenWorld {
                     return false;
                 }
             };
-            if cells
-                .live
-                .read()
-                .unwrap()
-                .borrow_world()
-                .revision()
-                .revision
-                != self.base.revision
-            {
+            if cells.live.load().snapshot().revision().revision != self.base.revision {
                 return false;
             }
             if let Some(old) = &self.voxels {
-                let resident = cells.live.into_inner().unwrap();
+                let resident = cells.live.into_inner();
                 if by.draw {
                     self.incoming = Some((cover, resident));
                     return false;
                 }
-                *old.live.write().unwrap() = resident;
+                old.live.store(resident);
             } else {
                 self.voxels = Some(Arc::new(cells));
             }

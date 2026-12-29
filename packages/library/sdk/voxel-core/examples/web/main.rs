@@ -7,30 +7,7 @@ use std::{cell::RefCell, sync::Arc};
 mod pose;
 mod query;
 mod records;
-
-#[link(wasm_import_module = "arena")]
-unsafe extern "C" {
-    fn page(
-        tile: usize,
-        words: *const Quad,
-        count: usize,
-        fractions: *const f32,
-        ranks: usize,
-        faces: *const [u32; 3],
-        rows: usize,
-        light: *const u8,
-        shade: *const u8,
-        bytes: usize,
-        x: i32,
-        y: i32,
-        z: i32,
-        empty: bool,
-        ends: *const u32,
-        capacity: usize,
-    ) -> bool;
-    fn anchor(id: u32, visible: bool);
-    fn ready() -> bool;
-}
+const ORDINARY: usize = 4096;
 
 #[derive(Default)]
 struct Runtime {
@@ -43,7 +20,17 @@ struct Runtime {
     halo: std::collections::BTreeSet<[i32; 3]>,
     tiles: Vec<Tile<'static>>,
     anchors: Vec<Anchor>,
-    world: Option<World<'static>>,
+    visibility: Vec<(u64, bool)>,
+
+    world: Option<Snapshot<'static>>,
+    pins: std::collections::BTreeMap<usize, Snapshot<'static>>,
+    serial: usize,
+    projection: Option<Box<Projection<'static>>>,
+    diff: Option<WorldDiff>,
+    uploads: Vec<Dirty>,
+    cues: Vec<CueRef>,
+    budget: Option<Budget>,
+    held: usize,
     edits: Vec<Edit>,
     delta: Vec<DeltaCell>,
     bounds: Vec<Bounds>,
@@ -88,7 +75,7 @@ pub extern "C" fn refused() -> usize {
 
 impl Runtime {
     fn world(&self) -> Result<&World<'static>, Error> {
-        self.world.as_ref().ok_or(Error::Unavailable)
+        self.world.as_deref().ok_or(Error::Unavailable)
     }
     fn building(&self) -> Result<(), Error> {
         if self.world.is_some() {
@@ -309,59 +296,30 @@ pub extern "C" fn tile(
     })
 }
 
-const ORDINARY: usize = 4096;
-
-fn upload(
-    capacity: usize,
-    tile: usize,
-    [x, y, z]: [i32; 3],
-    geometry: Option<Geometry<'_>>,
-    light: &[u8],
-    shade: &[u8],
-    faces: &mut Vec<[u32; 3]>,
-) -> Result<(), Error> {
-    let (quads, ranks): (&[Quad], &[f32]) = if let Some((b, q, _)) = geometry {
-        let p = b.palette();
-        faces.clear();
-        faces.extend(p.faces().iter().map(|f| [f.material, f.uv, f.rule]));
-        (q, p.fractions())
-    } else {
-        faces.clear();
-        (&[], &[])
-    };
-    // The synchronous host only reads these borrowed slices during the call.
-    if unsafe {
-        page(
-            tile,
-            if geometry.is_some() {
-                quads.as_ptr()
-            } else {
-                std::ptr::null()
-            },
-            quads.len(),
-            ranks.as_ptr(),
-            ranks.len(),
-            faces.as_ptr(),
-            faces.len(),
-            light.as_ptr(),
-            if shade.is_empty() {
-                std::ptr::null()
-            } else {
-                shade.as_ptr()
-            },
-            shade.len(),
-            x,
-            y,
-            z,
-            geometry.is_some_and(|(b, _, _)| b.occupancy().iter().all(|&word| word == 0)),
-            geometry.map_or(std::ptr::null(), |(_, _, ends)| ends.as_ptr()),
-            capacity,
-        )
-    } {
-        Ok(())
-    } else {
-        Err(Error::Cancelled)
-    }
+#[unsafe(no_mangle)]
+pub extern "C" fn pin() -> i32 {
+    run(|s| {
+        if s.pins.len() >= Limits::default().revisions || s.serial >= i32::MAX as usize {
+            return Err(Error::Capacity);
+        }
+        let w = s.world.as_ref().ok_or(Error::Unavailable)?;
+        s.serial += 1;
+        s.pins.insert(s.serial, w.clone());
+        Ok(s.serial)
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn release(pin: usize) -> i32 {
+    run(|s| s.pins.remove(&pin).map(|_| 0).ok_or(Error::Stale))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn pinned(pin: usize, tile: usize, x: i32, y: i32, z: i32) -> i32 {
+    run(|s| {
+        let w = s.pins.get(&pin).ok_or(Error::Stale)?;
+        let value = w.cell(s.cell(tile, x, y, z)?)?;
+        s.output[0] = w.revision().revision as f64;
+        Ok(value as usize)
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -384,117 +342,238 @@ pub extern "C" fn open(
             generation: generation as u64,
             revision: sequence as u64,
         };
-        // Refuse oversized caller budgets before the core reserves its pages.
-        // The linker caps memory, including the existing immutable tables.
         let resident = s.tiles.iter().filter(|t| t.base.is_some()).count();
-        // Immutable IDs and baked light are borrowed. Charge the compact grid,
-        // navigation and mutable storage for the bounded edit transaction.
         let terrain = !s.leaves.is_empty();
-        let extra = if terrain { pages.min(edits) } else { 0 };
+        let extra = if terrain { edits.min(65536) } else { 0 };
         let resident = resident.checked_add(extra).ok_or(Error::Capacity)?;
-        let scratch = pages.min(resident) as u64;
-        let grids = resident as u64 * (CELLS as u64 * 3 + 1024 + CELLS as u64 / 8)
-            + scratch * (CELLS as u64 * 10 + 1024);
-        let slot = (ORDINARY * size_of::<Quad>()) as u64;
-        let bytes = (extra as u64 + scratch + 1)
-            .saturating_mul(slot)
-            .saturating_add(grids)
-            .saturating_add(extra as u64 * (CELLS as u64 * 6))
-            .saturating_add(steps as u64 * (size_of::<Visit>() + size_of::<(Cell, u16)>()) as u64)
-            .saturating_add(edits as u64 * (size_of::<Edit>() * 4 + size_of::<DeltaCell>()) as u64);
-        let available = (1u64 << 29)
+        let available = (Limits::default().bytes as u64)
             .saturating_sub(held as u64)
             .saturating_sub(core::arch::wasm32::memory_size(0) as u64 * 65536);
-        let mut slots = available.saturating_sub(bytes) / slot;
-        for tile in s.tiles.iter().filter(|t| t.draw) {
-            slots = slots.checked_sub(1).ok_or(Error::BrickCapacity(tile.key))?;
-        }
-        if bytes > available {
-            return Err(Error::Capacity);
-        }
-        // Dense draws share a larger mesher and, on terrain, one upload
-        // of four RGBA vertices per quad. Neither grows until needed.
-        let terrain_bytes = if terrain {
-            2 * ORDINARY * 4 * size_of::<[u8; 4]>()
-        } else {
-            0
-        };
+
+        let scratch = steps as u64 * size_of::<Visit>() as u64
+            + edits as u64 * (size_of::<Edit>() * 4 + size_of::<DeltaCell>()) as u64
+            + resident as u64 * 512;
+        let limit = available.checked_sub(scratch).ok_or(Error::Capacity)?;
         let budget = Budget {
             resident,
             pages,
             quads: ORDINARY,
-            dense: slots.saturating_sub(1 + terrain_bytes as u64 / slot) as usize,
+            dense: 0,
             edits,
             steps,
         };
-        let w = World::open(
+        s.budget = Some(budget);
+        s.held = held;
+        let w = World::limited(
             revision,
             std::mem::take(&mut s.blocks).leak(),
             &s.tiles,
             budget,
+            Limits {
+                bytes: limit as usize,
+                ..Limits::default()
+            },
         )?
         .with_ground(std::mem::take(&mut s.leaves))?
-        .with_decks(&s.decks)?
         .resume(revision, cut as u64, &s.edits, &s.halo, &mut || false)?;
-        s.faces.reserve(2048);
-        // Three extra RGBA8 rows hold the halo and the authored foundation layer.
-        s.shade.resize(6 * CELLS + 384, [0; 2]);
-        for group in s.tiles.chunk_by(|a, b| a.placement.id == b.placement.id) {
-            let floor = group
-                .iter()
-                .filter(|t| matches!(t.lighting, Lighting::Structure { .. }))
-                .filter_map(|t| {
-                    let j = t.base?.iter().position(|&id| id != 0)?;
-                    Some(t.key[1] * 16 + (j / 256) as i32)
-                })
-                .min()
-                .unwrap_or(0);
-            s.floors.extend(group.iter().map(|t| {
-                let y = floor.saturating_sub(t.key[1] * 16);
-                if (0..16).contains(&y) { y as u8 } else { 255 }
-            }));
-        }
         s.output[15] = w.resident() as f64;
+        s.seen.reserve_exact(resident * 64);
         s.seen.resize(w.resident() * 64, 0);
         s.visits.resize(steps, Visit::default());
         s.edits.reserve(edits);
         s.delta.reserve(edits);
-        for i in 0..w.tile_count() {
-            let Some(page @ (_, quads, _)) = w.geometry(i) else {
-                continue;
-            };
-            if quads.is_empty() {
-                continue;
-            }
-            let tile = w.tile(i).ok_or(Error::Unavailable)?;
-            let shade = match tile.lighting {
-                Lighting::Ground(_) => {
-                    s.terrain.resize(4 * quads.len(), [0; 4]);
-                    ground_vertices(&mut s.terrain, quads, |at, face| w.corner(i, at, face))?
-                        .as_flattened()
-                }
-                Lighting::Structure { .. } => {
-                    w.shade(i, &mut s.shade)?;
-                    s.shade.as_flattened_mut()[12 * CELLS + 729] = s.floors[i];
-                    s.shade.as_flattened()
-                }
-                Lighting::Unlit => &[],
-            };
-            upload(
-                w.quad_capacity(),
-                i,
-                tile.key,
-                Some(page),
-                w.light_page(i).unwrap(),
-                shade,
-                &mut s.faces,
-            )?;
-        }
-        s.world = Some(w);
+
+        s.world = Some(Arc::new(w));
         Ok(s.output.as_mut_ptr() as usize)
     })
 }
 
+// The client pulls each page before requesting the next one. No graphics
+// imports, staging buffers or meshes are needed to instantiate or edit.
+#[unsafe(no_mangle)]
+pub extern "C" fn project(full: bool) -> i32 {
+    run(|s| {
+        let snapshot = s.world.as_deref().ok_or(Error::Unavailable)?;
+        if full
+            && s.projection
+                .as_ref()
+                .is_some_and(|v| v.revision() == snapshot.revision())
+        {
+            return Ok(s.uploads.len());
+        }
+        s.uploads.clear();
+        s.visibility.clear();
+        if !full
+            && let (Some(view), Some(diff)) = (&mut s.projection, &s.diff)
+            && view.revision().revision == diff.base
+        {
+            let draw = view.consume(snapshot, diff)?;
+            s.uploads.extend(
+                draw.dirty()
+                    .iter()
+                    .filter(|d| draw.current().tile(d.tile).is_some_and(|t| t.draw))
+                    .copied(),
+            );
+            draw.publish();
+            s.visibility.extend(diff.anchors(&s.anchors));
+        } else {
+            let Budget {
+                pages,
+                edits,
+                steps,
+                ..
+            } = s.budget.ok_or(Error::Unavailable)?;
+            let terrain = s
+                .tiles
+                .iter()
+                .any(|t| matches!(t.lighting, Lighting::Ground(_)));
+            let extra = if terrain { pages.min(edits) } else { 0 };
+            let resident = snapshot
+                .resident()
+                .checked_add(extra)
+                .ok_or(Error::Capacity)?;
+            let held = s.held;
+            let scratch = pages.min(resident) as u64;
+            let grids = resident as u64 * (CELLS as u64 * 3 + 1024 + CELLS as u64 / 8)
+                + scratch * (CELLS as u64 * 10 + 1024);
+            let slot = (ORDINARY * size_of::<Quad>()) as u64;
+            let bytes = (extra as u64 + scratch + 1)
+                .saturating_mul(slot)
+                .saturating_add(grids)
+                .saturating_add(extra as u64 * (CELLS as u64 * 6))
+                .saturating_add(steps as u64 * size_of::<(Cell, u16)>() as u64);
+            let available = (Limits::default().bytes as u64)
+                .saturating_sub(held as u64)
+                .saturating_sub(core::arch::wasm32::memory_size(0) as u64 * 65536);
+            let mut slots = available.saturating_sub(bytes) / slot;
+            for tile in s.tiles.iter().filter(|t| t.draw) {
+                slots = slots.checked_sub(1).ok_or(Error::BrickCapacity(tile.key))?;
+            }
+            if bytes > available {
+                return Err(Error::Capacity);
+            }
+            // Dense draws share a larger mesher and, on terrain, one upload
+            // of four RGBA vertices per quad. Neither grows until needed.
+            let terrain_bytes = if terrain {
+                2 * ORDINARY * 4 * size_of::<[u8; 4]>()
+            } else {
+                0
+            };
+            let budget = Budget {
+                resident,
+                pages,
+                quads: ORDINARY,
+                dense: slots.saturating_sub(1 + terrain_bytes as u64 / slot) as usize,
+                edits,
+                steps,
+            };
+
+            if s.shade.is_empty() {
+                s.faces.reserve(2048);
+                // Three extra RGBA8 rows hold the halo and the authored foundation layer.
+                s.shade.resize(6 * CELLS + 384, [0; 2]);
+                for group in s.tiles.chunk_by(|a, b| a.placement.id == b.placement.id) {
+                    let floor = group
+                        .iter()
+                        .filter(|t| matches!(t.lighting, Lighting::Structure { .. }))
+                        .filter_map(|t| {
+                            let j = t.base?.iter().position(|&id| id != 0)?;
+                            Some(t.key[1] * 16 + (j / 256) as i32)
+                        })
+                        .min()
+                        .unwrap_or(0);
+                    s.floors.extend(group.iter().map(|t| {
+                        let y = floor.saturating_sub(t.key[1] * 16);
+                        if (0..16).contains(&y) { y as u8 } else { 255 }
+                    }));
+                }
+            }
+            let view = Projection::subscribe(snapshot, &s.decks, budget)?;
+            for tile in 0..view.tile_count() {
+                if view
+                    .geometry(tile)
+                    .is_some_and(|(_, q, _)| !q.is_empty() || s.projection.is_some())
+                    || s.projection
+                        .as_ref()
+                        .is_some_and(|p| p.geometry(tile).is_some())
+                {
+                    s.uploads.push(Dirty {
+                        tile,
+                        geometry: true,
+                    });
+                }
+            }
+            for &a in &s.anchors {
+                s.visibility.push((a.id, snapshot.anchored(a)?));
+            }
+            s.projection = Some(Box::new(view));
+        }
+        Ok(s.uploads.len())
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn page(slot: usize) -> i32 {
+    run(|s| {
+        let w = s.projection.as_ref().ok_or(Error::Unavailable)?;
+        let &Dirty { tile: i, geometry } = s.uploads.get(slot).ok_or(Error::Coordinate)?;
+        s.summary.clear();
+        let Some((b, quads, ends)) = w.geometry(i) else {
+            s.summary.resize(16, 0);
+            s.summary[0] = i as u32;
+            s.summary[13] = 1;
+            return Ok(s.summary.as_ptr() as usize);
+        };
+        let tile = w.tile(i).ok_or(Error::Unavailable)?;
+        let shade = match tile.lighting {
+            Lighting::Ground(_) => {
+                s.terrain.resize(4 * quads.len(), [0; 4]);
+                ground_vertices(&mut s.terrain, quads, |at, face| w.corner(i, at, face))?
+                    .as_flattened()
+            }
+            Lighting::Structure { .. } => {
+                w.shade(i, &mut s.shade)?;
+                s.shade.as_flattened_mut()[12 * CELLS + 729] = s.floors[i];
+                s.shade.as_flattened()
+            }
+            Lighting::Unlit => &[],
+        };
+
+        let p = b.palette();
+        s.faces.clear();
+        if geometry {
+            s.faces
+                .extend(p.faces().iter().map(|f| [f.material, f.uv, f.rule]));
+        }
+        let [x, y, z] = tile.key;
+        s.summary.extend([
+            i as u32,
+            if geometry { quads.as_ptr() as u32 } else { 0 },
+            if geometry { quads.len() as u32 } else { 0 },
+            p.fractions().as_ptr() as u32,
+            p.fractions().len() as u32,
+            s.faces.as_ptr() as u32,
+            s.faces.len() as u32,
+            w.light_page(i).unwrap().as_ptr() as u32,
+            shade.as_ptr() as u32,
+            shade.len() as u32,
+            x as u32,
+            y as u32,
+            z as u32,
+            u32::from(geometry && b.occupancy().iter().all(|&v| v == 0)),
+            ends.as_ptr() as u32,
+            w.quad_capacity() as u32,
+        ]);
+        Ok(s.summary.as_ptr() as usize)
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn anchor(index: usize) -> i32 {
+    run(|s| {
+        Ok(s.visibility
+            .get(index)
+            .map_or(0, |&(id, on)| ((id as usize + 1) << 1) | usize::from(on)))
+    })
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn support(tile: usize, x: i32, y: i32, z: i32) -> i32 {
     run(|s| {
@@ -507,10 +586,7 @@ pub extern "C" fn support(tile: usize, x: i32, y: i32, z: i32) -> i32 {
             support,
             required,
         });
-        if !visible {
-            unsafe { anchor(id as u32, false) }
-        }
-        Ok(required as usize)
+        Ok(required as usize | (usize::from(!visible) << 16))
     })
 }
 
@@ -520,6 +596,7 @@ pub extern "C" fn begin() {
         s.view = None;
         s.edits.clear();
         s.delta.clear();
+        s.cues.clear();
         s.bounds.clear();
     })
 }
@@ -598,7 +675,18 @@ pub extern "C" fn change(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
+pub extern "C" fn cue(index: usize) -> i32 {
+    run(|s| {
+        let cell = s.edits.get(index).ok_or(Error::Coordinate)?.cell;
+        s.cues.push(CueRef {
+            cell,
+            index: s.cues.len(),
+        });
+        Ok(0)
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn apply(revision: f64, cut: f64, cancelled: bool) -> i32 {
     run(|s| {
         let w = s.world.as_mut().ok_or(Error::Unavailable)?;
         let expected = Revision {
@@ -609,8 +697,8 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
             expected,
             sequence: expected.revision + 1,
         };
-        let pending = if cut < 0. {
-            w.stage(cmd, &s.edits, &s.bounds, &mut || false)?
+        let commit = if cut < 0. {
+            w.commit(cmd, &s.edits, &s.cues, &s.bounds, &mut || cancelled)?
         } else {
             w.restore(
                 cmd,
@@ -621,50 +709,14 @@ pub extern "C" fn apply(revision: f64, cut: f64) -> i32 {
                     cells: &s.delta,
                 },
                 &s.bounds,
-                &mut || false,
+                &mut || cancelled,
             )?
         };
-        let count = pending.dirty().len();
-        for (slot, d) in pending.dirty().iter().enumerate() {
-            let tile = pending.current().tile(d.tile).ok_or(Error::Unavailable)?;
-            if !tile.draw {
-                continue;
-            }
-            let shade = if matches!(tile.lighting, Lighting::Structure { .. }) {
-                pending.shade(slot, &mut s.shade)?;
-                s.shade.as_flattened_mut()[12 * CELLS + 729] = s.floors[d.tile];
-                s.shade.as_flattened()
-            } else if matches!(tile.lighting, Lighting::Ground(_)) {
-                let quads = pending.geometry(slot).unwrap().1;
-                s.terrain.resize(4 * quads.len(), [0; 4]);
-                ground_vertices(&mut s.terrain, quads, |at, face| {
-                    pending.corner(slot, at, face)
-                })?
-                .as_flattened()
-            } else {
-                &[]
-            };
-            upload(
-                pending.current().quad_capacity(),
-                d.tile,
-                tile.key,
-                if d.geometry {
-                    pending.geometry(slot)
-                } else {
-                    None
-                },
-                pending.light(slot).unwrap(),
-                shade,
-                &mut s.faces,
-            )?;
-        }
-        for (id, visible) in pending.anchors(&s.anchors) {
-            unsafe { anchor(id as u32, visible) }
-        }
-        if !unsafe { ready() } {
-            return Err(Error::Cancelled);
-        }
-        pending.commit(count, &s.bounds)?;
+
+        let count = commit.diff.cells.len();
+        *w = commit.snapshot;
+        s.output[14] = commit.diff.cues.len() as f64;
+        s.diff = Some(commit.diff);
         s.output[15] = w.resident() as f64;
         s.seen.resize(w.resident() * 64, 0);
         Ok(count)

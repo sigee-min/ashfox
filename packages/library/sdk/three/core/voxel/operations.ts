@@ -43,6 +43,7 @@ class VoxelOperations {
         ?.values;
   }
   advance(dt: number, update: (name: string) => void) {
+    this.linked.runtime.retryProjection();
     if (!this.motions.size) return;
     const active = new Set<string>();
     for (const [key, m] of this.motions) {
@@ -72,7 +73,7 @@ class VoxelOperations {
   }
   reindex(streaming = true) {
     if (streaming) this.motions.clear();
-    this.contacts.refresh(this.owners);
+    this.contacts.refresh(this.owners, streaming);
     this.spatial.reindex(this.contacts);
   }
   subscribe(listener: RevisionListener) {
@@ -172,6 +173,7 @@ class VoxelOperations {
         cell: [x, y, z],
       } = this.address(cell);
       const at = { tile, x, y, z };
+      const startCue = cues.length;
       const before = runtime.sample(at);
       deltaRequire(before !== undefined, 'unavailable');
       deltaRequire(
@@ -207,7 +209,7 @@ class VoxelOperations {
         }
         for (const cue of edge?.cues ?? []) cues.push({ cell: [...cell], ...cue });
       }
-      return { ...at, before, after };
+      return { ...at, before, after, cues: cues.length - startCue };
     });
   }
   private cut(bytes: Uint8Array) {
@@ -258,7 +260,10 @@ class VoxelOperations {
       z / this.meters,
     ];
     try {
-      const bounds = occupants.map(({ min, max }) => ({ min: scale(min), max: scale(max) }));
+      const bounds = occupants.map(({ min, max }) => ({
+        min: scale(min),
+        max: scale(max),
+      }));
       const ok =
         input instanceof Uint8Array
           ? runtime.restore(r.revision, this.cut(input), bounds)

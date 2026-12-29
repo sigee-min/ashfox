@@ -1,12 +1,5 @@
 use crate::*;
 
-#[derive(Clone, Copy)]
-pub struct Light {
-    pub emission: u8,
-    /// Loss on entry. 255 blocks incoming light. Air loses one.
-    pub loss: u8,
-}
-
 pub(crate) fn position(key: Cell, j: usize) -> Cell {
     let offset = [j % 16, j / 256, j / 16 % 16];
     Cell(
@@ -15,7 +8,7 @@ pub(crate) fn position(key: Cell, j: usize) -> Cell {
     )
 }
 
-impl World<'_> {
+impl Projection<'_> {
     fn optical(&self, id: u16) -> Light {
         if id == 0 {
             Light {
@@ -37,13 +30,6 @@ impl World<'_> {
         self.queue.try_reserve(1).map_err(|_| Error::Capacity)?;
         self.queue.push((p, old));
         Ok(())
-    }
-    pub(crate) fn locate(&self, p: Cell, initial: bool) -> Result<Option<(usize, usize)>, Error> {
-        let (k, j) = p.address();
-        match self.lookup(k) {
-            Err(Error::Unavailable) if initial => Ok(None),
-            r => Ok(r?.map(|i| (i, j))),
-        }
     }
     pub(super) fn illuminate(
         &mut self,
