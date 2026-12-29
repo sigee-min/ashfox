@@ -54,6 +54,7 @@ withTempDir('ashfox-cli-', async (temp) => {
   const success = (value: Awaited<ReturnType<typeof run>>) => {
     assert.equal(value.code, 0, JSON.stringify(value));
     assert.equal(value.ok, true);
+    assert.doesNotMatch(JSON.stringify(value.diagnostics), /build\.noTargets/);
     return value.result;
   };
   const lock = path.join(project, 'dist/build/.writer');
@@ -198,6 +199,23 @@ withTempDir('ashfox-cli-', async (temp) => {
   assert.equal(installed.status, 0, installed.stderr);
   const cli = path.join(consumer, 'node_modules/@ashfox/cli/dist/ashfox.cjs');
   assert.equal(success(await run('build', config, cli)).bundleHash, first.bundleHash);
+  const workspace = JSON.parse(fs.readFileSync(config, 'utf8'));
+  fs.writeFileSync(config, JSON.stringify({ ...workspace, exports: [], packs: [] }));
+  success(await run('check'));
+  const refused = await run('build', config, cli, '--strict');
+  assert.equal(refused.code, 3);
+  assert.equal(refused.diagnostics[0].code, 'build.noTargets');
+  assert.deepEqual(fs.readFileSync(current), pointer);
+  assert.deepEqual(fs.readFileSync(pngPath), pngBytes);
+  for (const flags of [['--no-cache'], [], []]) {
+    const built = await run('build', config, cli, ...flags);
+    assert.equal(built.code, 0);
+    assert.equal(built.diagnostics.length, 1);
+    const [warning] = built.diagnostics;
+    assert.equal(warning.severity, 'warning');
+    assert.equal(warning.code, 'build.noTargets');
+    assert.match(warning.hint, /exports.*packs.*build.*check/);
+  }
   success(await run('build', config, cli, '--sdk', 'three'));
   assert.deepEqual(
     fs.readFileSync(path.join(project, 'dist/build/sdk/ashfox-voxel.wasm')),

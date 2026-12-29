@@ -10,6 +10,8 @@
 
 CLI는 가장 가까운 `.ashfoxworkspace`를 위로 탐색하며 Git 루트나 파일시스템 루트에서 멈춥니다. 진입점을 선택하기 전에 전체 설정을 검증합니다. `exports`와 `packs`가 모두 비어 있을 때 등록된 모델·스프라이트·사운드 파일을 `build`에 전달하면 해당 진입점과 의존성만 처리하고 일반 단일 파일과 같은 위치와 이름으로 출력합니다. 같은 파일을 `check`로 검사하면 `result.kind`를 반환하고 제품 파일을 쓰지 않습니다. 모든 진입점을 검사하려면 `check`에 워크스페이스 파일을 전달하세요. 출력이나 팩을 하나라도 선언하면 프로젝트 단위로 빌드합니다. 월드 파일을 직접 빌드하면 기존처럼 지역별 데이터를 게시합니다.
 
+진입점을 등록하면 `check`로 검사할 수 있습니다. `ashfox build .ashfoxworkspace`로 에셋을 출력하려면 `exports`나 `packs`를 설정하세요. 빌드 계획에 둘 다 없고 SDK도 선택하지 않으면 번들 메타데이터만 게시하고 `build.noTargets` 경고를 표시합니다. `--strict`를 사용하면 기존 출력을 교체하기 전에 종료 코드 3으로 실패합니다. 원본만 검사하려면 `ashfox check .ashfoxworkspace`를 실행하세요.
+
 ## 라이브러리 선택
 
 `libraries`를 생략하면 공급자를 선택하지 않습니다. 표준 모듈과 프리셋을 사용하려면 워크스페이스에 `"libraries": [{"name":"std"}]`를 추가하고 원본을 진입점으로 등록한 뒤 워크스페이스를 빌드하세요. 직접 카메라를 제공하려면 `camera-pack` 패키지를 선언하고 `modules`에서 `./camera/presets`를 공개한 뒤 패키지 매니페스트에 `"defaults": {"camera":"./camera/presets"}`를 추가하세요. `"libraries": [{"name":"std"},{"name":"camera-pack","as":"studio"}]`로 두 공급자를 선택합니다. 명시적으로 가져올 때는 `import "studio/camera/presets" as views;`를 사용하세요.
