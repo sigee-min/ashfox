@@ -26,62 +26,17 @@ import { ceilingBoxes, resolveSurfaces, roomPaint } from './shell';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
-interface PartitionGeometry {
-  readonly span: readonly [number, number];
-  readonly fy: number;
-  readonly cy: number;
-  readonly fx: number;
-  readonly doorway: {
-    readonly from: number;
-    /** Exclusive end of the resolved doorway. */
-    readonly to: number;
-    /** A profile with door boxes slides them along the opening. */
-    readonly slide: {
-      readonly leafAt: (u: number) => B6;
-      readonly slideOff: number;
-      readonly travel: number;
-    } | null;
-  } | null;
-}
-
-/** Resolves the run of a partition and the leaf that slides across its doorway. */
-const resolvePartitionGeometry = (
-  room: InteriorRoomInput,
-  spec: PartitionVolumeSpec,
-): PartitionGeometry | null => {
-  const span = resolvePartitionSpan(room, spec);
-  if (!span) return null;
-  const doorFrom = spec.doorway_at;
-  const doorTo = doorFrom + spec.doorway_width;
-  const [fy, cy] = [(room.bounds_from[1] + 1) * U, room.bounds_to[1] * U];
-  const fx = spec.at_pos * U + 7;
-  if (!(doorFrom < doorTo)) return { span, fy, cy, fx, doorway: null };
-  const leaf = partBoxes(spec.profile.parts, [U, cy - fy, 0]).find((b) => b.part.role === 'door');
-  if (!leaf) return { span, fy, cy, fx, doorway: { from: doorFrom, to: doorTo, slide: null } };
-  const slideOff = Math.round(Math.max(0, Math.min(1, spec.open_ratio ?? 0.4)) * 10);
-  const [u0, y0, v0, u1, y1, v1] = leaf.at;
-  const leafAt = (u: number): B6 => {
-    const s0 = u * U + slideOff;
-    return axialBox(spec.axis === 'x', s0 + u0, fy + y0, fx + v0, s0 + u1, fy + y1, fx + v1);
-  };
-  // Travel spans the cells that actually received sliding panels, in blocks.
-  const slide = { leafAt, slideOff, travel: doorTo - doorFrom };
-  return { span, fy, cy, fx, doorway: { from: doorFrom, to: doorTo, slide } };
-};
-
 const emitPartition = (c: VolCtx, spec: PartitionVolumeSpec): void => {
-  const geometry = resolvePartitionGeometry(c.room, spec);
-  if (!geometry) return;
-  const {
-    span: [lo, hi],
-    doorway,
-    fy,
-    cy,
-    fx,
-  } = geometry;
+  const span = resolvePartitionSpan(c.room, spec);
+  if (!span) return;
+  const [lo, hi] = span;
+  const [fy, cy] = [(c.room.bounds_from[1] + 1) * U, c.room.bounds_to[1] * U];
+  const fx = spec.at_pos * U + 7;
+  const from = spec.doorway_at;
+  const to = from + spec.doorway_width;
   const ax = spec.axis === 'x';
   const tag = `partition_${spec.profile.name}`;
-  const inDoorway = (u: number) => Boolean(doorway && u >= doorway.from && u < doorway.to);
+  const inDoorway = (u: number) => u >= from && u < to;
   const run = partBoxes(spec.profile.parts, [(hi + 1 - lo) * U, cy - fy, 0]);
   for (const box of run.filter((b) => b.part.role !== 'door')) {
     const [u0, y0, v0, u1, y1, v1] = box.at;
@@ -90,24 +45,24 @@ const emitPartition = (c: VolCtx, spec: PartitionVolumeSpec): void => {
     const solid = paintBox(box, bounds, c.paint, { id, tag, fixture: 'divider', solid: true });
     c.boxes.push(...clipByColumns(solid, (x, z) => inDoorway(ax ? x : z)));
   }
-  if (!doorway) return;
-  const yFloorB = fy / U;
-  for (let u = Math.max(lo, doorway.from); u <= Math.min(hi, doorway.to - 1); u += 1) {
-    c.doorways.push(ax ? [u, yFloorB, spec.at_pos] : [spec.at_pos, yFloorB, u]);
-    if (!doorway.slide) continue;
-    for (const box of run.filter((b) => b.part.role === 'door').slice(0, 1)) {
-      const spec16 = { id: `pt_${spec.id}_s${u}`, tag, fixture: 'door', solid: true } as const;
-      c.boxes.push({
-        ...paintBox(box, doorway.slide.leafAt(u), c.paint, spec16),
-        panel: {
-          profile: spec.profile.name,
-          cell: ax ? [u, yFloorB, spec.at_pos] : [spec.at_pos, yFloorB, u],
-          axis: spec.axis,
-          travel: doorway.slide.travel,
-          state: doorway.slide.slideOff,
-        },
-      });
-    }
+  if (!spec.doorway_width) return;
+  const leaf = partBoxes(spec.profile.parts, [U, cy - fy, 0]).find((b) => b.part.role === 'door');
+  // The doorway is already clipped. Round to the nearest sixteenth, ties toward open.
+  const travel = spec.doorway_width * U;
+  const offset = Math.round(Math.max(0, Math.min(1, spec.open_ratio ?? 0.4)) * travel);
+  const state = offset === 0 ? 0 : offset === travel ? 1 : 2;
+  for (let u = from; u < to; u++) {
+    const cell: IntVec3 = ax ? [u, fy / U, spec.at_pos] : [spec.at_pos, fy / U, u];
+    c.doorways.push(cell);
+    if (!leaf) continue;
+    const [u0, y0, v0, u1, y1, v1] = leaf.at;
+    const start = u * U + offset;
+    const bounds = axialBox(ax, start + u0, fy + y0, fx + v0, start + u1, fy + y1, fx + v1);
+    const id = `pt_${spec.id}_s${u}`;
+    c.boxes.push({
+      ...paintBox(leaf, bounds, c.paint, { id, tag, fixture: 'door', solid: true }),
+      panel: { profile: spec.profile.name, cell, axis: spec.axis, travel, offset, state },
+    });
   }
 };
 

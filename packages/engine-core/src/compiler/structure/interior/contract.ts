@@ -264,8 +264,10 @@ export interface SubVoxelBoxIR {
     readonly profile: string;
     readonly cell: IntVec3;
     readonly axis: 'x' | 'z';
+    /** Open and initial displacements in sixteenths of a block. */
     readonly travel: number;
-    readonly state: number;
+    readonly offset: number;
+    readonly state: 0 | 1 | 2;
   };
   readonly collides: boolean;
   readonly contactShade: boolean;

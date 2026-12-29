@@ -93,7 +93,7 @@ const ATELIER = `ashfox 1 module atelier {
   export design stacked : arrangement { anchor = { query = { all = [rack]; }; };
     items = [{query = { all = [rack]; }; at = above; facing = outward;}]; }
   export design lattice : interior_profile { layer = floor_pattern; parts = [{u = (1, 15); y = (0, 1); v = (1, 15); tile = primary;}]; }
-  export design sliding_shoji : interior_profile { layer = partition; parts = [{u_at = (0, 1); y_at = (0, 1); v = (0, 2); tile = timber;}]; }
+  export design sliding_shoji : interior_profile { layer = partition; parts = [{u_at = (0, 1); y_at = (0, 1); v = (0, 2); tile = timber;}, {role = door; u_at = (0, 1); y_at = (0, 1); v = (2, 4); tile = primary;}]; }
   export design ledge : interior_profile { layer = wainscot; parts = [{u = (0, 16); y = (0, 2); v = (0, 6); tile = primary;}]; }
   export design noren : interior_profile { layer = drapery; form = slits; }
   export design tapestry : interior_profile { layer = drapery; form = panel; }
@@ -414,20 +414,46 @@ const testInteriorTargetValidation = (): void => {
     );
   }
 
-  const partitionCases: readonly (readonly [string, 'x' | 'z'])[] = [
-    ['partition screen { style = atelier.sliding_shoji; at = 5; }', 'x'],
-    ['partition screen { style = atelier.sliding_shoji; on = east; at = 5; }', 'z'],
-    ['partition screen { style = atelier.sliding_shoji; on = north; at = 5; }', 'x'],
-    ['partition screen { style = atelier.sliding_shoji; axis = x; at = 5; }', 'x'],
-    ['partition screen { style = atelier.sliding_shoji; axis = z; at = 5; }', 'z'],
-    ['partition screen { style = atelier.sliding_shoji; on = east; axis = z; at = 5; }', 'z'],
-  ];
-  for (const [item, expectedAxis] of partitionCases) {
+  for (const [options, axis, offset, travel] of [
+    ['open_ratio = 0;', 'x', 0, 32],
+    ['on = east; open_ratio = 0;', 'z', 0, 32],
+    ['on = north; open_ratio = 0.5;', 'x', 16, 32],
+    ['axis = x; open_ratio = 1;', 'x', 32, 32],
+    ['axis = z; open_ratio = 1;', 'z', 32, 32],
+    ['on = east; axis = z; open_ratio = 0.5;', 'z', 16, 32],
+    ['doorway_at = 6; open_ratio = 0.5;', 'x', 8, 16],
+    ['', 'x', 13, 32],
+    ['open_ratio = 0.015625;', 'x', 1, 32],
+  ] as const) {
+    const item = `partition screen { style = atelier.sliding_shoji; at = 5; ${options} }`;
     const product = compileUser(interiorSource(item));
-    const room = product.grid.interiors?.[0];
-    const part = room?.input.volumes.find((v) => v.kind === 'partition');
-    assert.ok(part && part.kind === 'partition', `expected partition volume for ${item}`);
-    assert.equal(part.axis, expectedAxis, item);
+    const leaves = product.grid.interiors![0]!.ir.boxes.filter((b) => b.panel);
+    assert.equal(leaves.length, travel / 16);
+    const { panels } = structureArchetype(product, {});
+    const i = axis === 'x' ? 0 : 2;
+    for (const leaf of leaves) {
+      const { cell } = leaf.panel!;
+      assert.equal(leaf.from_16[i] - cell[i] * 16, offset, item);
+      const anchor = product.hooks!.anchors.find((a) => a.placement === 'cell:' + cell.join(':'))!;
+      assert.deepEqual(anchor.capability, {
+        kind: 'slide',
+        target: 'panel',
+        travelBlocks: travel / 16,
+      });
+      const { source, state, rotation } = panels.cells.find((c) =>
+        c.position.every((v, k) => v === anchor.position[k]),
+      )!;
+      assert.equal(rotation, i === 0 ? 0 : 270);
+      assert.equal(state, offset === 0 ? 0 : offset === travel ? 1 : 2);
+      const doc = parseGlbJson<GltfDocument>(panels.definitions.get(source)!().bytes);
+      const { poses, transitions } = doc.extras!.ashfox!.states!;
+      assert.equal(poses.find((p) => p.code === state)!.values[0], offset);
+      assert.equal(poses[1]!.values[0], travel);
+      assert.equal(
+        transitions.find((t) => t.from === state && t.to === 0)?.duration ?? 0,
+        (0.25 * offset) / travel,
+      );
+    }
   }
   const named = interiorSource('architecture { floor_pattern = atelier.lattice; }');
   const own = compileUser(named.replace('style = atelier.Atelier;', ''));

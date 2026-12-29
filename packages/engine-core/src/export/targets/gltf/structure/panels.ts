@@ -48,12 +48,10 @@ type PanelBox = Omit<LocalBoxSpec, 'layer'> & { layer: BatchLayer };
 type Shape = Pick<StructurePanel, 'pivot' | 'motion' | 'travel'> & {
   boxes: readonly PanelBox[];
   proxy: Pick<LocalBoxSpec, 'from' | 'to'>;
-  partition?: boolean;
+  held?: number;
 };
-function poses({ motion, travel, partition }: Shape): States {
-  const values = partition
-    ? [0, travel, ...Array.from({ length: 10 }, (_, i) => i + 1)]
-    : [0, travel];
+function poses({ motion, travel, held }: Shape): States {
+  const values = held === undefined ? [0, travel] : [0, travel, held];
   return {
     initial: 0,
     parts: [{ joint, motion }],
@@ -239,10 +237,10 @@ export function panelBlocks(product: RegionalStructure) {
 }
 
 function partitionPanel(b: Exclude<StructurePanel['source'], number>, panel: StructurePanel) {
-  const { profile, axis, state } = b.panel!;
+  const { profile, axis, offset, state } = b.panel!;
   const { cell, motion, pivot, travel } = panel;
   const local = ([x, y, z]: Vec3): Vec3 =>
-    axis === 'x' ? [x - state, y, z] : [z - state, y, 16 - x];
+    axis === 'x' ? [x - offset, y, z] : [z - offset, y, 16 - x];
   const a = local(sub3(b.from_16, scale3(cell, 16))),
     c = local(sub3(b.to_16, scale3(cell, 16)));
   const box: PanelBox = {
@@ -251,6 +249,7 @@ function partitionPanel(b: Exclude<StructurePanel['source'], number>, panel: Str
     tileOverride: b.tile_id,
     layer: b.layer,
   };
-  const id = 'panel.' + sha256Digest(JSON.stringify([profile, box, travel / 16])).slice(-64);
-  return { id, shape: { boxes: [box], proxy: box, motion, pivot, travel, partition: true } };
+  const held = state === 2 ? offset : undefined;
+  const id = 'panel.' + sha256Digest(JSON.stringify([profile, box, travel, held])).slice(-64);
+  return { id, shape: { boxes: [box], proxy: box, motion, pivot, travel, held } };
 }
