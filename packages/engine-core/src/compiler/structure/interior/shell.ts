@@ -20,7 +20,6 @@ import {
   subvoxelBox,
   type TileTuple,
 } from './shellTypes';
-import { classifyRoomCell, isOpeningCell } from '../spatial';
 import { cornerBoxes, wallBoxes, type WallLayer } from './shellTrim';
 import { collectSunkenMask, floorBoxes } from './shellFloor';
 import type { RoomGrid } from './roomGrid';
@@ -248,24 +247,22 @@ const emitMezzanineFraming = (
   return out;
 };
 
-interface InteriorShellResult {
-  readonly architecture: InteriorArchitectureSpec;
-  readonly boxes: readonly SubVoxelBoxIR[];
-  readonly corbel_blocked_cells: readonly IntVec3[];
-}
-
 const resolveShellContext = (
   catalog: StructureCatalog,
   input: InteriorRoomInput,
   structure: Pick<StructuralOccupancy, 'stairs'>,
 ) => {
   const [from, to] = [input.bounds_from, input.bounds_to];
-  const arch = input.architecture;
-  const p = resolveShellTiles(catalog, input.style_dna.arch, input.room_palette, arch.trim_tile);
+  const p = resolveShellTiles(
+    catalog,
+    input.style_dna.arch,
+    input.room_palette,
+    input.architecture.trim_tile,
+  );
   const walls = roomWallCoords(from, to);
   const { shaftCells, headroomCells, landingCells } = structure.stairs;
   const wallSkipCells = new Set([...shaftCells, ...landingCells]);
-  return { arch, p, walls, shaftCells, headroomCells, wallSkipCells };
+  return { p, walls, shaftCells, headroomCells, wallSkipCells };
 };
 
 /** The three wall layers stack: panels stand on the base board, the crown hangs from the top. */
@@ -288,11 +285,10 @@ export const buildInteriorShell = (
   catalog: StructureCatalog,
   input: InteriorRoomInput,
   structure: Pick<StructuralOccupancy, 'stairs' | 'bounds'>,
-  corbelCandidates: readonly IntVec3[],
   grid: RoomGrid,
-): InteriorShellResult => {
-  const [from, to, ops] = [input.bounds_from, input.bounds_to, input.openings];
-  const { arch, p, walls, shaftCells, headroomCells, wallSkipCells } = resolveShellContext(
+): readonly SubVoxelBoxIR[] => {
+  const [from, to] = [input.bounds_from, input.bounds_to];
+  const { p, walls, shaftCells, headroomCells, wallSkipCells } = resolveShellContext(
     catalog,
     input,
     structure,
@@ -312,7 +308,7 @@ export const buildInteriorShell = (
       if (!inside || (!ceiling?.open && !grid.holds(x, to[1], z))) unceiled.add(packCellKey(x, z));
     }
   }
-  const boxes: SubVoxelBoxIR[] = [
+  return [
     ...(floor
       ? floorBoxes(floor, paint, interior, (from[1] + 1) * U, {
           cutMask: collectSunkenMask(input, new Set([...shaftCells, ...unfloored])),
@@ -331,17 +327,6 @@ export const buildInteriorShell = (
         })
       : []),
   ];
-  const roomMeta = { from, to, enclosed: input.kind !== 'courtyard' };
-  const corbel_blocked_cells = corbelCandidates.filter(
-    (cell) =>
-      isOpeningCell(ops, ...cell) ||
-      (roomMeta.enclosed && classifyRoomCell(roomMeta, ...cell) === 'interior'),
-  );
-  return {
-    architecture: arch,
-    boxes,
-    corbel_blocked_cells,
-  };
 };
 
 /** Composes furniture-aware wall decoration from final resolved furniture placements. */

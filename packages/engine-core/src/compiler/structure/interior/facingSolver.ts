@@ -82,7 +82,7 @@ export const blockedAccessSides = (
     .length;
 
 /** Walls and floor partitions a prop can face into or back onto. */
-export interface InteriorEnv extends Pick<
+interface InteriorEnv extends Pick<
   StructuralOccupancy,
   'bounds' | 'partitionCells' | 'gridSolids' | 'unsupportedFloor' | 'floorSupports'
 > {

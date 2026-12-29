@@ -6,11 +6,9 @@ import type { Vec3 } from '../../../model/identity';
 import { VANILLA_NAMESPACE } from '../../../model/minecraftFormat';
 import { AIR_STATE, stateLiteral, type BlockState } from '../../../project/structure/block';
 import { type CardinalFacing, type IntVec3 } from '../../../project/structure/contract';
-import { compareText } from '@ashfox/internal-contracts';
 import {
   MIN_VANILLA_HEADROOM_BLOCKS,
   SUBVOXEL_UNITS_PER_BLOCK,
-  VANILLA_NBT_DATA_VERSION,
   type AlcoveVolumeSpec,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
@@ -462,12 +460,8 @@ export const lowerInteriorToVanillaNbt = (
   while (runFloatingPrunePass(ctx)) continue;
   const min_headroom_b = computeMinHeadroom(ctx);
   const blocked_opening_count = countBlockedProtected(ctx);
-  const palette = new Set<string>();
-  for (const cell of ctx.cells.values()) if (cell !== AIR_STATE) palette.add(vanillaLiteral(cell));
   return {
-    data_version: VANILLA_NBT_DATA_VERSION,
     size: [w, h, d],
-    palette: [vanillaLiteral(AIR_STATE), ...[...palette].sort(compareText)],
     blocks: collectInteriorBlocks(ctx),
     clearance: {
       min_headroom_b,

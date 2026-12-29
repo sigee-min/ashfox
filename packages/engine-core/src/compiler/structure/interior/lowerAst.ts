@@ -28,7 +28,6 @@ import {
   type InteriorRoomInput,
   type InteriorRoomPalette,
   type InteriorStorySpec,
-  type InteriorSunShaftConfig,
   type InteriorVolumeSpec,
   type StructureOpeningMeta,
   type StructureRoomMeta,
@@ -692,7 +691,7 @@ const lowerSingleStory = (
 export interface LoweredInteriorContext {
   readonly roomInput: InteriorRoomInput;
   readonly contactAoStrength?: number;
-  readonly sunShaftConfig: Partial<InteriorSunShaftConfig> & { readonly enabled?: boolean };
+  readonly sunShaftConfig: NonNullable<InteriorRoomOp['sunShaft']>;
 }
 
 /** Transforms and lowers an InteriorRoomOp in one pass into InteriorRoomInput. */

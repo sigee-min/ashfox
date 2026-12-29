@@ -35,7 +35,7 @@ const getAuthoredBarkLimbs = (state: EvalState): readonly AuthoredLimbNode[] =>
 const MAX_GROWN_BRANCHES = 6;
 const MIN_CANOPY_RADIUS_FOR_GROWTH = 1.2;
 
-const hashUnit = (seed: number, a: number, b: number, salt: number): number =>
+export const hashUnit = (seed: number, a: number, b: number, salt: number): number =>
   (worldBlockHash(a, b, seed & 0xffff, salt) & 0xffff) / 65535;
 
 const dist3Sq = (a: Vec3Tuple, b: Vec3Tuple): number => {
@@ -43,7 +43,7 @@ const dist3Sq = (a: Vec3Tuple, b: Vec3Tuple): number => {
   return dx * dx + dy * dy + dz * dz;
 };
 
-const dist3 = (a: Vec3Tuple, b: Vec3Tuple): number => Math.sqrt(dist3Sq(a, b));
+export const dist3 = (a: Vec3Tuple, b: Vec3Tuple): number => Math.sqrt(dist3Sq(a, b));
 
 const isInsideGrid = (size: readonly [number, number, number], p: Vec3Tuple): boolean =>
   p[0] >= 0 &&

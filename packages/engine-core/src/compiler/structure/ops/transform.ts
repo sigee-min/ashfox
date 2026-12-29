@@ -39,11 +39,6 @@ export const applyLinear = ([x, y, z]: IntVec3, frame: FrameTransform): IntVec3 
 export const applyFrame = (pt: IntVec3, frame: FrameTransform): IntVec3 =>
   applyFrameScalars(pt[0], pt[1], pt[2], frame);
 
-export const applyFrameFloat = (
-  pt: readonly [number, number, number],
-  frame: FrameTransform,
-): readonly [number, number, number] => applyFrameScalars(pt[0], pt[1], pt[2], frame);
-
 export const rotatePt = (pt: IntVec3, rotate: BlockRotation): IntVec3 =>
   applyLinear(pt, { ...IDENTITY_FRAME, rotate });
 
