@@ -7,7 +7,7 @@ use crate::{
     delta::{DeltaCell, DeltaDocument, DeltaError},
     regional::AshfoxRegionalState,
 };
-use ashfox_bevy_foundation::regional::RegionalRevision;
+use ashfox_bevy_foundation::{assets::game::StatePart, regional::RegionalRevision};
 use bevy::prelude::{Event, Mut, World};
 
 /// Emitted once after all consumers see the committed revision.
@@ -134,6 +134,26 @@ impl AshfoxRegionalState {
             cell: resident.borrow_layout().absolute(hit.cell)?,
             value: world.value(hit.material)?,
         }))
+    }
+    /// Resolve a joint at an absolute block cell to its placement, local cell and committed state.
+    pub fn block_part(&self, at: [i32; 3], joint: &str) -> Option<(Cell, u8, StatePart)> {
+        let resident = self.open.as_ref()?.voxels.as_ref()?.live.load();
+        let cell = resident.borrow_layout().local(at).ok()?;
+        let world = resident.snapshot();
+        let value = world.value(world.cell(cell).ok()?).ok()?;
+        let block = resident
+            .borrow_linked()
+            .data
+            .blocks
+            .iter()
+            .find(|b| world.block_id(&b.name) == Some(value.block_id))?;
+        let part = block
+            .states
+            .as_ref()?
+            .parts
+            .iter()
+            .find(|p| p.joint == joint)?;
+        Some((cell, value.state, part.clone()))
     }
     /// Resolve an absolute cell for light and route queries.
     pub fn voxel_cell(&self, at: [i32; 3]) -> Result<Cell> {

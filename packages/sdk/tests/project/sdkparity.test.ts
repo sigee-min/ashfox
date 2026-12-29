@@ -967,7 +967,11 @@ registerTest(
           doors.update(0, hall); doors.render(hall);
           const links = renderer.info.programs!.length;
           const hit = doors.pickBlock([-20.5, 7, -47.5], [0, 0, 2]);
+          const closed = hit && doors.blockPart(hit.cell, 'panel');
+          if (!closed || closed.state !== 0 || doors.blockPart(hit.cell, 'missing')) throw Error('Missing or ambiguous panel');
           if (!hit || hit.state !== 0 || !doors.applyEdits(doors.revision, [{ ...hit, state: 1 }]).revision) throw Error('Hall door did not open '+JSON.stringify(hit));
+          const open = doors.blockPart(hit.cell, 'panel');
+          if (open?.state !== 1 || open.placement !== closed.placement || open.part.joint !== 'panel') throw Error('Stale panel binding');
           hall.position.set(-12.5, 7.5, -36.5); hall.lookAt(-12.5, 7.5, -37.5); hall.updateMatrixWorld(true);
           doors.update(1/60, hall); doors.render(hall);
           if (renderer.info.programs!.length > links) throw Error('First doorway linked a program: ' + renderer.info.programs!.slice(links).map(p => p.name));

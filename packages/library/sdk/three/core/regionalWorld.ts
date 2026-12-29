@@ -1805,6 +1805,7 @@ class RegionalWorld {
       id: world.id,
       spatial: this.spatial,
       pickBlock: (origin, displacement) => this.voxels?.operations.pick(origin, displacement),
+      blockPart: (cell, joint) => this.voxels?.operations.blockPart(cell, joint),
       blockId: (name) => this.voxels?.operations.blockId(name),
       applyEdits: (expected, changes, occupants) =>
         Array.isArray(changes)

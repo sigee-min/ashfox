@@ -9,6 +9,7 @@ import type {
   VoxelOccupant,
   VoxelResult,
 } from '../../spec/gameplay/edits';
+import type { ModelStates } from '../../spec/gameNested';
 import type { AshfoxImpactLights } from './impactLights';
 import type * as THREE from 'three';
 import type { SpatialBudget, SpatialWorld } from './spatial/world';
@@ -159,6 +160,18 @@ export interface AshfoxRegionalWorldHandle {
     origin: BlockEdit['cell'],
     displacement: BlockEdit['cell'],
   ): BlockEdit | null | undefined;
+  /** Resolve a joint at an absolute block cell to its resident placement and local cell. */
+  blockPart(
+    cell: BlockEdit['cell'],
+    joint: string,
+  ):
+    | Readonly<{
+        placement: bigint;
+        cell: BlockEdit['cell'];
+        state: number;
+        part: ModelStates['parts'][number];
+      }>
+    | undefined;
   blockId(name: string): number | undefined;
   applyEdits(
     expected: RegionalRevision,
