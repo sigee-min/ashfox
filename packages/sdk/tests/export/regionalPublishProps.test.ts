@@ -78,6 +78,14 @@ registerTest(
           'utf8',
         )
           .replace('../module/quay/', './')
+          .replace('(13b, 24b, 18b)', '(17b, 24b, 18b)')
+          .replace(
+            'room gallery {',
+            `room wing {
+            from = (12b, 2b); size = (4b, 7b); kind = storage;
+            plinth = wall; wall = wall; floor = wall; ceiling = boards; frame = post;
+          } room gallery {`,
+          )
           .replace(
             'palette {',
             'palette { upright = trees.block_oak_log; across = trees.block_dark_oak_log(axis = x);',
@@ -112,7 +120,12 @@ registerTest(
     );
     const { header: road, tiles: roadTiles } = rd.readIndex(directory);
     const archive = road.archetypes.find(({ id }) => id === 'kit.hall')!;
-    const { materials } = archive.voxels!;
+    const { materials, bricks } = archive.voxels!;
+    const occupied = new Set(bricks.map((b) => b.at.join('/')));
+    const { exterior, interior } = archive.fragments!;
+    for (const { id } of [...exterior, ...interior])
+      assert.ok(occupied.has(id.split('/').slice(1).join('/')), id);
+    assert.ok(exterior.some((f) => f.max[0] > 16) && bricks.every((b) => b.at[0] === 0));
     const { glowFrom } = road.arrays.archetype!;
     assert.ok(materials.some(({ block }) => block === 'structure:barrel'));
     for (const [wood, side] of [

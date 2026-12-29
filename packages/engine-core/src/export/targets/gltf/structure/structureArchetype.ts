@@ -52,7 +52,7 @@ import { compressGltfWithMeshoptSync, waitForMeshoptEncoder } from '../mesh/mesh
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import { panelBlocks } from './panels';
-import { partitionFaces, lookOf, type FaceGroup, type Backing } from './fragments';
+import { occupiedBricks, partitionFaces, lookOf, type FaceGroup, type Backing } from './fragments';
 
 /**
  * The `uvScale` of the array: TEXCOORD_0 is a normalized uint16 whose step is 1/256 of a tile.
@@ -94,6 +94,7 @@ export interface StructureProp {
 export interface StructureArchetype {
   readonly grid: RegionalStructure['grid'];
   readonly sky: RegionalStructure['lighting']['sky'];
+  readonly bricks: ReturnType<typeof occupiedBricks>;
   readonly voxelTiles: () => ReturnType<typeof voxelTiles>;
   readonly tiles: readonly ArrayTile[];
   /** Box of the model in its own frame, in blocks. */
@@ -885,7 +886,10 @@ export const structureArchetype = (
     interior,
     bounds: { center, halfExtent },
   } = planFaces(product);
-  const bins = partitionFaces(product.grid, { exterior, interior }, backingsOf(product));
+  const panels = panelBlocks(product);
+  const props = propsOf(product, sources);
+  const bricks = occupiedBricks(product.grid, [...props, ...panels.cells]);
+  const bins = partitionFaces(product.grid, bricks, { exterior, interior }, backingsOf(product));
   const staticShell = !product.hooks && !interior.length && !product.bakedMesh.instances.length;
   const sampleFaces = structureFaceSampler(product);
   let sampleLight: ReturnType<typeof prepareStructureLightBake> | undefined;
@@ -924,7 +928,8 @@ export const structureArchetype = (
           index === 0 ? product.bakedMesh.buriedLights : undefined,
         ),
     })),
-    panels: panelBlocks(product),
-    props: propsOf(product, sources),
+    bricks,
+    panels,
+    props,
   };
 };

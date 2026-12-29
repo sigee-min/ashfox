@@ -2,7 +2,6 @@ import { cellLightId, skyValue } from '../../../../../compiler/structure/mesh/li
 import {
   brickField,
   cellIndices,
-  brickOrigin,
   readCell,
   writeCell,
 } from '../../../../../compiler/structure/bricks';
@@ -21,6 +20,7 @@ import { resolveStructureTrimProfile } from '../../../../../compiler/structure/t
 import { sha256Digest } from '../../../../../provenance/digest';
 import { stateKey } from '../../../../../project/structure/block';
 import type { Vec3 } from '../../../../../model/identity';
+import { editableState, installedPoint } from '../../structure/fragments';
 import type { StructureArchetype } from '../../structure/structureArchetype';
 import { type Grid, type CellState, voxelSection } from './voxelSection';
 
@@ -28,13 +28,6 @@ const directions = ['west', 'east', 'down', 'up', 'north', 'south'] as const;
 const full: LocalBoxSpec = { from: [0, 0, 0], to: [16, 16, 16] };
 const fraction = (n: number) => Math.fround(n / 16);
 const point = ([x, y, z]: Vec3): Vec3 => [fraction(x), fraction(y), fraction(z)];
-
-function editableState(grid: StructureArchetype['grid'], i: number) {
-  const v = readCell(grid.voxels, i);
-  if (v <= 0 || grid.customTags.has(i)) return;
-  const shape = grid.states[v]!.descriptor.shape;
-  if (shape !== 'door' && shape !== 'trapdoor') return v;
-}
 
 /** Shape lookup interns each local trim and lighting variant. Resolve it once, before
  * the shared array assigns indices, even if the static mesh culled every face. */
@@ -187,7 +180,6 @@ function installedCells(
   const {
     grid: {
       size: [w, h, d],
-      originY = 0,
     },
     props,
   } = model;
@@ -202,9 +194,7 @@ function installedCells(
   const values: CellState[] = [];
   for (const { entry, def } of entries) {
     const { source, position, rotation } = entry;
-    const x = position[0] + w / 2 - 0.5,
-      y = position[1] - originY,
-      z = position[2] + d / 2 - 0.5;
+    const [x, y, z] = installedPoint(model.grid, position);
     if (
       ![x, y, z, rotation / 90].every(Number.isInteger) ||
       x < 0 ||
@@ -232,18 +222,15 @@ function installedCells(
 }
 
 function* structurePages(
-  grid: StructureArchetype['grid'],
+  { grid, bricks }: StructureArchetype,
   cell: ReturnType<typeof structureCells>,
   { installed, values }: ReturnType<typeof installedCells>,
 ): Generator<Grid> {
   const {
-    voxels,
     size: [w, h, d],
   } = grid;
-  for (const key of [...new Set([...voxels.pages.keys(), ...installed.pages.keys()])].sort(
-    (a, b) => a - b,
-  )) {
-    const [ox, oy, oz] = brickOrigin(voxels, key);
+  for (const [key, at] of bricks) {
+    const [ox, oy, oz] = at.map((n) => n * 16) as [number, number, number];
     const cells: CellState[] = [];
     const custom = installed.pages.get(key);
     custom?.forEach((value, slot) => {
@@ -260,7 +247,8 @@ function* structurePages(
       if (cells[slot]) throw new Error(grid.id + ' occupied structure cell at ' + [x, y, z]);
       cells[slot] = cell(v, x, y, z);
     }
-    if (cells.length) yield { at: [ox >> 4, oy >> 4, oz >> 4], cells };
+    if (!cells.length) throw new Error(grid.id + ' empty structure brick at ' + at);
+    yield { at, cells };
   }
 }
 export function voxelStructure(
@@ -289,6 +277,6 @@ export function voxelStructure(
       originY,
       blocks: entries.blocks.length ? entries.blocks : undefined,
     },
-    () => structurePages(grid, cell, entries),
+    () => structurePages(model, cell, entries),
   );
 }
