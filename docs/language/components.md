@@ -129,3 +129,27 @@ Skeleton `parent_origin` uses the parent joint's frame; geometry `at` and
 socket-frame `at` have their own local spaces. See
 [rigs and skeletons](model.md#4-rigs-and-skeletons) before authoring offsets.
 After changing attachment locations, inspect both rest pose and every motion.
+
+## Interchangeable face parts
+
+Run `ashfox docs animation --json` and read `result.motions`. For one module,
+`ashfox library std show model/motion/humanoid/bow --json` lists each clip in
+`result.detailedExports`, including clips with no expression tracks. Match the
+rig in `target` and the clips bound in `motions`. For each slot, combine the
+`variants` from those clips' `expressions`, including any `via` stages. Include
+the ambient clip only when you bind it.
+
+For example, bind `draw = bow.biped_bow_draw`, `aim_hold = bow.biped_bow_aim_hold`
+and `release = bow.biped_bow_release`. In each interchangeable head component,
+put this patch on the front of a cube with palette key `k`.
+
+```text
+patch face {
+  face = north; at = (0px, 0px); initial = neutral;
+  variant neutral { rows = ["k..k"]; }
+  variant angry { rows = ["kkkk"]; }
+}
+```
+
+Binding only `bow.biped_bow_idle` needs no face patch. When a variant is missing,
+`ashfox check` names the selected clip, bound slot and exact ID to declare.

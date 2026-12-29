@@ -5,7 +5,8 @@ import {
   findDocsTopic,
   suggestionText,
 } from '@ashfox/internal-contracts';
-import { BuildFailure } from '@ashfox/asset-build';
+import { BuildFailure, loadLibraryCatalog } from '@ashfox/asset-build';
+import { describeVirtualModule } from '@ashfox/engine-core';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
@@ -101,6 +102,14 @@ export const runSkillsCommand = (args: readonly string[]) => {
   );
 };
 
+const motionExpressions = () =>
+  [...loadLibraryCatalog()].flatMap(([specifier, source]) => {
+    if (!specifier.startsWith('std/model/')) return [];
+    return describeVirtualModule(specifier, source)
+      .exports.filter(({ expressions }) => expressions?.length)
+      .map(({ name, target, expressions }) => ({ specifier, name, target, expressions }));
+  });
+
 export const runDocsCommand = (args: readonly string[]): void => {
   if (args[1] === 'schema') {
     process.stdout.write(renderSchema(args.slice(2)));
@@ -180,6 +189,7 @@ export const runDocsCommand = (args: readonly string[]): void => {
       description: entry.description,
       source: entry.source,
       markdown: content,
+      ...(json && topic === 'animation' && { motions: motionExpressions() }),
     },
     json,
     content.endsWith('\n') ? content : `${content}\n`,

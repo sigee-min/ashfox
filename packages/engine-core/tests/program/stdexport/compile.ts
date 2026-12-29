@@ -79,6 +79,27 @@ const compileModule = (
 
 export const checkExports = (full: boolean) => {
   const failures: string[] = [];
+  const bow = modules.get('std/model/motion/humanoid/bow')!;
+  const draw = synthesizeEntry(
+    modules,
+    bow.exports.find((e) => e.name === 'biped_bow_draw')!,
+    0,
+  );
+  const source = draw.source.replace(
+    /(\w+)\.biped_bow_draw\]/u,
+    '$1.biped_bow_draw, hold=$1.biped_bow_aim_hold, release=$1.biped_bow_release]',
+  );
+  assert.ok(compileEntries([{ ...draw, source }]).ok);
+  const idle = draw.source
+    .replace('biped_bow_draw', 'biped_bow_idle')
+    .replace('variant angry', 'variant stern');
+  assert.ok(compileEntries([{ ...draw, source: idle }]).ok);
+  const missing = compileEntries([
+    { ...draw, source: source.replace('variant angry', 'variant stern') },
+  ]);
+  assert.deepEqual(missing.ok ? [] : missing.diagnostics.map((d) => d.message), [
+    'Clip "biped_bow_draw" requires expression slot "portrait/head/skull/face" to declare variant "angry".',
+  ]);
 
   const clips: CompiledClipCues[] = [];
   let index = 0;

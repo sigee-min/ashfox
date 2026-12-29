@@ -8,6 +8,7 @@ import {
 } from '../../../model/expression';
 import type { AnimationClip } from '../../../model/motion';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
+import { expressionRequirements } from '../../../project/program/asset/motionDecls';
 import type { SourceSpan } from '../../../project/source/contract';
 import {
   ASSET_BUDGET,
@@ -213,33 +214,40 @@ export const lowerExpressionSchedule = (
 };
 
 const validateExpressionRefs = (
-  exp: TypedMotionExpression,
-  path: string,
+  track: TypedMotionExpression,
+  motion: InstantiatedAssetIr['motions'][number],
   slots: ExpressionSlots,
+  reported: Set<string>,
   diagnostics: AssetDiagnostic[],
-): void => {
-  const matched = slots.get(exp.slot) ?? [];
-  if (matched.length === 0) {
-    pushRigDiagnostic(
+) => {
+  const {
+    sourcePath: path,
+    symbol: { name: clip },
+  } = motion;
+  const matched = slots.get(track.slot) ?? [];
+  if (!matched.length) {
+    if (reported.has(track.slot)) return;
+    reported.add(track.slot);
+    return pushRigDiagnostic(
       diagnostics,
-      { path, span: exp.span },
+      { path, span: track.span },
       'asset.invalid-expression-slot',
-      `Expression schedule references unknown slot "${exp.slot}".`,
+      `Clip "${clip}" references unknown expression slot "${track.slot}".`,
     );
-    return;
   }
-  for (const entry of exp.entries)
-    for (const variant of [entry.variant, ...(entry.aperture?.stages ?? [])])
-      for (const { id: slotId, variants } of matched) {
-        if (diagnostics.length >= ASSET_BUDGET.diagnostics) return;
-        if (!variants.has(variant))
-          pushRigDiagnostic(
-            diagnostics,
-            { path, span: entry.span },
-            'asset.invalid-expression-variant',
-            `Expression slot "${slotId}" has no declared variant "${variant}".`,
-          );
-      }
+  for (const [variant, span] of expressionRequirements(track))
+    for (const { id, variants } of matched) {
+      const key = `${id}:${variant}`;
+      if (variants.has(variant) || reported.has(key)) continue;
+      reported.add(key);
+      pushRigDiagnostic(
+        diagnostics,
+        { path, span },
+        'asset.invalid-expression-variant',
+        `Clip "${clip}" requires expression slot "${id}" to declare variant "${variant}".`,
+      );
+      if (diagnostics.length >= ASSET_BUDGET.diagnostics) return;
+    }
 };
 
 export const validateMotionExpressionRefs = (
@@ -247,10 +255,11 @@ export const validateMotionExpressionRefs = (
   slots: ExpressionSlots,
 ): readonly AssetDiagnostic[] => {
   const diagnostics: AssetDiagnostic[] = [];
+  const reported = new Set<string>();
   for (const motion of ir.motions)
-    for (const exp of motion.expressions ?? []) {
+    for (const track of motion.expressions ?? []) {
+      validateExpressionRefs(track, motion, slots, reported, diagnostics);
       if (diagnostics.length >= ASSET_BUDGET.diagnostics) return diagnostics;
-      validateExpressionRefs(exp, motion.sourcePath, slots, diagnostics);
     }
   return diagnostics;
 };

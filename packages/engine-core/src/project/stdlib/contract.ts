@@ -2,6 +2,7 @@ export interface VirtualModuleExport {
   readonly kind: string;
   readonly name: string;
   readonly target?: string;
+  readonly expressions?: readonly { readonly slot: string; readonly variants: readonly string[] }[];
 }
 
 export interface VirtualModuleParam {

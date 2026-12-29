@@ -185,3 +185,18 @@ export interface AssetMotionDecl {
   readonly cues: readonly AssetCueDecl[];
   readonly span: SourceSpan;
 }
+
+// Both parsed library exports and selected, typed clips carry the same expression references.
+export const expressionRequirements = (track: {
+  readonly entries: readonly {
+    readonly variant: string;
+    readonly aperture: { readonly stages: readonly string[] } | null;
+    readonly span: SourceSpan;
+  }[];
+}) => {
+  const required = new Map<string, SourceSpan>();
+  for (const entry of track.entries)
+    for (const id of [entry.variant, ...(entry.aperture?.stages ?? [])])
+      if (!required.has(id)) required.set(id, entry.span);
+  return required;
+};

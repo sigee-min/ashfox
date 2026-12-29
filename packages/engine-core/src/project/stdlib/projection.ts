@@ -1,3 +1,5 @@
+import { expressionRequirements } from '../program/asset/motionDecls';
+import { parseAssetSource } from '../program/asset/parse';
 import type { ProgramToken } from '../program/syntax/lex';
 import type {
   VirtualLibraryDescriptor,
@@ -188,6 +190,30 @@ const parseExportDecl = (
   return stmtEnd + 1;
 };
 
+const describeMotions = (source: string) => {
+  const motions = new Map<string, VirtualModuleExport>();
+  for (const decl of parseAssetSource(source).unit?.declarations ?? []) {
+    if (decl.kind !== 'motion' || !decl.exported) continue;
+    motions.set(
+      decl.id,
+      Object.freeze({
+        kind: decl.kind,
+        name: decl.id,
+        target: decl.rig.segments.join('.'),
+        expressions: Object.freeze(
+          (decl.expressions ?? []).map((track) =>
+            Object.freeze({
+              slot: track.slot,
+              variants: Object.freeze([...expressionRequirements(track).keys()]),
+            }),
+          ),
+        ),
+      }),
+    );
+  }
+  return motions;
+};
+
 export const projectModuleDescription = (
   descriptor: VirtualLibraryDescriptor,
   source: string,
@@ -196,6 +222,7 @@ export const projectModuleDescription = (
 ): VirtualModuleDescription => {
   const imports: string[] = [];
   const exports: VirtualModuleExport[] = [];
+  let motions: ReturnType<typeof describeMotions> | undefined;
   const params: VirtualModuleParam[] = [];
   let idx = header.bodyStart;
   while (idx < header.bodyEnd) {
@@ -207,6 +234,11 @@ export const projectModuleDescription = (
       const close = matchBrace(tokens, idx + 1);
       collectParamsBlock(tokens, idx + 1, close, params);
       idx = close + 1;
+    } else if (tok.value === 'export' && tokens[idx + 1]?.value === 'motion') {
+      motions ??= describeMotions(source);
+      const motion = motions.get(tokens[idx + 2]?.value ?? '');
+      if (motion) exports.push(motion);
+      idx = readStmtEnd(tokens, idx, header.bodyEnd) + 1;
     } else if (tok.value === 'export') {
       idx = parseExportDecl(tokens, idx, header.bodyEnd, exports, params);
     } else if (isSymbol(tok, '{')) {

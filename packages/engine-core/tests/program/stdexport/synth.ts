@@ -1,3 +1,4 @@
+import { describeVirtualModule } from '../../../src';
 import { rigPortrait } from '../../support/eyes';
 import {
   componentRequires,
@@ -104,7 +105,7 @@ const rigChoice = (
   modules: Modules,
   imports: Imports,
   rig: StdRef | undefined,
-  motion = false,
+  motion?: StdExport,
 ): RigChoice => {
   if (!rig)
     return { decls: `  ${HOST_RIG}\n  skeleton = HostSkeleton;`, rigRef: 'HostRig', root: 'root' };
@@ -113,7 +114,12 @@ const rigChoice = (
   const root = rigJoint(contract, 'parent', 'none');
   if (!root) throw new Error(`${rig.spec}#${rig.name}: rig_contract has no root joint`);
   const head = rigJoint(contract, 'role', 'head');
-  const portrait = !head || !motion ? '' : rigPortrait(imports.ref(rig), head);
+  const tracks =
+    motion &&
+    describeVirtualModule(motion.spec, modules.get(motion.spec)!.source).exports.find(
+      (e) => e.name === motion.name,
+    )?.expressions;
+  const portrait = head && tracks?.length ? rigPortrait(imports.ref(rig), head, tracks) : '';
   return { decls: `  skeleton = ${skeleton};\n${portrait}`, rigRef: imports.ref(rig), root };
 };
 
@@ -253,7 +259,7 @@ const componentEntry = (modules: Modules, decl: StdExport, name: string, retry =
 const motionEntry = (modules: Modules, decl: StdExport, name: string): string => {
   if (!decl.forRef) throw new Error(`${decl.spec}#${decl.name}: motion without rig target`);
   const imports = new Imports();
-  const rig = rigChoice(modules, imports, decl.forRef, true);
+  const rig = rigChoice(modules, imports, decl.forRef, decl);
   const ref = imports.ref({ spec: decl.spec, name: decl.name });
   const body = [
     rig.decls,
