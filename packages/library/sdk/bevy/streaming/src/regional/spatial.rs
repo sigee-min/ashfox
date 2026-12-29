@@ -216,9 +216,9 @@ type Read = Task<Result<(SpatialLeaf, Pins), String>>;
 
 pub(super) fn ring(h: &RegionalHeader, at: DVec3) -> impl Iterator<Item = TileKey> {
     let cell = (at / f64::from(h.tile_blocks)).floor().as_ivec3();
-    let b = h.bounds;
-    let inside = (b.min_tx..b.max_tx).contains(&cell.x) && (b.min_tz..b.max_tz).contains(&cell.z);
-    spatial_neighbours(TileKey::new(0, cell.x, cell.z), h).filter(move |_| inside)
+    let tile = TileKey::new(0, cell.x, cell.z);
+    let inside = h.bounds.contains(tile);
+    spatial_neighbours(tile, h).filter(move |_| inside)
 }
 
 #[derive(Default)]

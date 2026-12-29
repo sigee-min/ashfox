@@ -209,8 +209,8 @@ pub fn read_spatial(bytes: &[u8]) -> Result<SpatialBody, RegionalError> {
     if b.media.is_none() && b.boxes.iter().any(|b| b.0 == Layer::Water) {
         return fail("missing terrain media");
     }
-    if let Some(rows) = &b.media {
-        if rows.iter().any(|m| {
+    if let Some(rows) = &b.media
+        && (rows.iter().any(|m| {
             m.id.is_empty()
                 || m.body >= 8
                 || m.surface.unsigned_abs() > 32767
@@ -228,9 +228,9 @@ pub fn read_spatial(bytes: &[u8]) -> Result<SpatialBody, RegionalError> {
             };
             rows.get(slot as usize)
                 .is_none_or(|row| b.6 > f64::from(row.surface) * 8.)
-        }) {
-            return fail("invalid terrain medium");
-        }
+        }))
+    {
+        return fail("invalid terrain medium");
     }
     if !b
         .boxes
@@ -579,13 +579,7 @@ pub fn spatial_leaf<'a>(
     terrain.media.as_ref()?;
     let meters = header.block_meters;
     let span = meters * f64::from(header.tile_blocks);
-    let b = &header.bounds;
-    if tile.level != 0
-        || tile.x < b.min_tx
-        || tile.x >= b.max_tx
-        || tile.z < b.min_tz
-        || tile.z >= b.max_tz
-    {
+    if !header.bounds.contains(tile) {
         return None;
     }
     let origin = V::new(f64::from(tile.x) * span, 0., f64::from(tile.z) * span);
@@ -729,5 +723,14 @@ impl SpatialWorld {
             Ok(p)
         };
         Ok([point(a.frame)?, point(b.frame)?])
+    }
+}
+
+impl super::RegionalBounds {
+    /// Only authored finest leaves carry simulation data. Outer skirts are mesh only.
+    pub fn contains(&self, tile: TileKey) -> bool {
+        tile.level == 0
+            && (self.min_tx..self.max_tx).contains(&tile.x)
+            && (self.min_tz..self.max_tz).contains(&tile.z)
     }
 }

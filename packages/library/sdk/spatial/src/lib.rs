@@ -30,7 +30,7 @@ pub mod voxels;
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
 /// A host schedules the reads, the linker chooses the necessary slices.
 pub trait Delivery {
-    type Failure: From<String> + From<&'static str>;
+    type Failure: From<String> + From<&'static str> + From<RegionalError>;
     fn generation(&self) -> &str;
     fn blocks(&self) -> PackBlocks;
     fn sections(
@@ -38,11 +38,56 @@ pub trait Delivery {
         tile: &RegionalTileRecord,
         names: &[&str],
     ) -> impl Future<Output = Result<RegionalSections, Self::Failure>>;
-    fn voxel_ranges(
+    /// Read exactly the selected slices of one physical file, in order.
+    fn read_pack(
         &self,
-        d: &RegionalVoxelDirectory,
+        file: &RegionalFileRef,
+        ranges: &[&RegionalRange],
+    ) -> impl Future<Output = Result<Vec<Vec<u8>>, Self::Failure>>;
+}
+impl From<RegionalError> for String {
+    fn from(e: RegionalError) -> Self {
+        e.to_string()
+    }
+}
+impl RegionalVoxelDirectory {
+    async fn read_ranges<S: Delivery>(
+        &self,
+        source: &S,
         needed: &[bool],
-    ) -> impl Future<Output = Result<Vec<Option<Vec<u8>>>, Self::Failure>>;
+    ) -> Result<Vec<Option<Vec<u8>>>, S::Failure> {
+        let mut out = Vec::with_capacity(needed.len());
+        for pack in &self.packs {
+            let at = out.len();
+            let mask = &needed[at..at + pack.ranges.len()];
+            out.resize_with(at + mask.len(), || None);
+            if !mask.contains(&true) {
+                continue;
+            }
+            let ranges: Vec<_> = pack
+                .ranges
+                .iter()
+                .zip(mask)
+                .filter_map(|(r, &want)| want.then_some(r))
+                .collect();
+            let bytes = source.read_pack(&pack.file, &ranges).await?;
+            if bytes.len() != ranges.len() {
+                return Err("missing brick ranges".into());
+            }
+            let slots = out[at..]
+                .iter_mut()
+                .zip(mask)
+                .filter_map(|(slot, &want)| want.then_some(slot));
+            for ((slot, range), data) in slots.zip(ranges).zip(bytes) {
+                if data.len() as u64 != range.length {
+                    return Err("invalid brick length".into());
+                }
+                verify_regional_bytes(&data, &range.sha256, &pack.file.path)?;
+                *slot = Some(data);
+            }
+        }
+        Ok(out)
+    }
 }
 pub fn read_list<T: serde::de::DeserializeOwned>(bytes: Option<&[u8]>) -> Result<Vec<T>, String> {
     bytes.map_or_else(

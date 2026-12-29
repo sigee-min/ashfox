@@ -19,3 +19,6 @@ thiserror = "2"
 
 [lints.rust]
 unsafe_code = "deny"
+
+[dev-dependencies]
+futures-lite = "2"

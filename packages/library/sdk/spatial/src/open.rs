@@ -167,25 +167,15 @@ impl Delivery for &Reader<'_> {
         )?;
         RegionalSections::verify(Arc::new(bytes), tile, names)
     }
-    async fn voxel_ranges(
+    async fn read_pack(
         &self,
-        d: &RegionalVoxelDirectory,
-        needed: &[bool],
-    ) -> Result<Vec<Option<Vec<u8>>>, RegionalError> {
-        let mut out = Vec::with_capacity(needed.len());
-        for pack in &d.packs {
-            for r in &pack.ranges {
-                let data = if needed[out.len()] {
-                    let bytes = self.bytes(&pack.file.path, pack.file.bytes, r.offset, r.length)?;
-                    verify_regional_bytes(&bytes, &r.sha256, &pack.file.path)?;
-                    Some(bytes)
-                } else {
-                    None
-                };
-                out.push(data);
-            }
-        }
-        Ok(out)
+        file: &RegionalFileRef,
+        ranges: &[&RegionalRange],
+    ) -> Result<Vec<Vec<u8>>, RegionalError> {
+        ranges
+            .iter()
+            .map(|r| self.bytes(&file.path, file.bytes, r.offset, r.length))
+            .collect()
     }
 }
 
@@ -275,7 +265,7 @@ pub async fn open(
     let mut rows = BTreeMap::new();
     let mut terrain = BTreeMap::new();
     let mut bodies = BTreeMap::new();
-    for (&key, tile) in index.tiles.iter().filter(|(k, _)| k.level == 0) {
+    for (&key, tile) in index.tiles.iter().filter(|(k, _)| h.bounds.contains(**k)) {
         if tile.voxels.is_none() {
             return fail("missing voxel directory");
         }
@@ -293,6 +283,11 @@ pub async fn open(
         }
         rows.insert(key.chunk_key(&revision.world), list);
         terrain.insert(key, read_terrain(&sections, true, None)?);
+    }
+    let b = h.bounds;
+    let count = u64::from(b.max_tx.abs_diff(b.min_tx)) * u64::from(b.max_tz.abs_diff(b.min_tz));
+    if terrain.is_empty() || terrain.len() as u64 != count {
+        return fail("incomplete spatial coverage");
     }
     let cover = Cover {
         pins: terrain.keys().copied().collect(),

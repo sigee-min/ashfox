@@ -532,10 +532,10 @@ pub struct Instances(
     Vec<(String, Vec<core::Cell>)>,
 );
 impl Instances {
-    pub async fn read<E: From<String> + From<&'static str>>(
-        source: impl Delivery<Failure = E>,
+    pub async fn read<S: Delivery>(
+        source: S,
         index: Arc<RegionalIndex>,
-    ) -> Result<Arc<Self>, E> {
+    ) -> Result<Arc<Self>, S::Failure> {
         let mut frames = BTreeMap::new();
         let mut decor = Vec::new();
         let mut owned = Vec::new();
@@ -564,7 +564,7 @@ impl Instances {
                     })
                     .cloned(),
             );
-            let data = source.voxel_ranges(d, &needed).await?;
+            let data = d.read_ranges(&source, &needed).await?;
             for row in transforms {
                 let placement = rows
                     .iter()

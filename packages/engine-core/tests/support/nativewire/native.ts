@@ -160,6 +160,15 @@ export const checkBevyRealExport = (): void => {
     );
     assert.match(out, /^Ready for play with [1-9]\d* tiles$/m);
     assert.match(out, /Headless server completed cleanly/);
+    const current = path.join(packDir, 'worlds/beacon_cove/current.json');
+    const opened = spawnChecked(
+      'cargo',
+      ['run', '--locked', '--manifest-path', spatial, '--example', 'regional', '--', current],
+      wsDir,
+      cargoEnv,
+    );
+    assert.match(opened, /beacon_cove: [1-9]\d+ placements/);
+    assert.match(opened, /Ground at origin: Some/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

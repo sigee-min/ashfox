@@ -204,7 +204,6 @@ impl Tree {
 
 /// Non-cloneable work credit. Split in logical order before dispatch, then
 /// join after all readers finish. Dropping a share forfeits its unused work.
-
 pub struct SpatialAllowance {
     owner: Arc<()>,
     frame: u64,

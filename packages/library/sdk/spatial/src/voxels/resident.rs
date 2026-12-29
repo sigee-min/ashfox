@@ -22,14 +22,14 @@ pub(super) struct Payload {
     pub slices: Vec<Option<Vec<u8>>>,
 }
 impl Payload {
-    async fn read<E: From<String> + From<&'static str>>(
-        source: &impl Delivery<Failure = E>,
+    async fn read<S: Delivery>(
+        source: &S,
         d: &RegionalVoxelDirectory,
         demand: Vec<Demand>,
         fragments: Vec<(String, usize)>,
         trim: Vec<Option<Vec<u8>>>,
         previous: Option<&Payload>,
-    ) -> Result<Self, E> {
+    ) -> Result<Self, S::Failure> {
         let mut needed = vec![false; d.packs.iter().map(|p| p.ranges.len()).sum()];
         for (r, level) in d.bricks.iter().zip(&demand) {
             needed[r.palette] = true;
@@ -49,7 +49,7 @@ impl Payload {
                 }
             }
         }
-        let mut slices = source.voxel_ranges(d, &needed).await?;
+        let mut slices = d.read_ranges(source, &needed).await?;
         for (i, bytes) in reusable {
             slices[i] = Some(bytes.clone());
         }
@@ -118,15 +118,15 @@ impl Input {
         payload + directory + super::core::PinPlan::grid_bytes(ids, masks)
     }
 
-    async fn read<E: From<String> + From<&'static str>>(
-        source: impl Delivery<Failure = E>,
+    async fn read<S: Delivery>(
+        source: S,
         index: Arc<RegionalIndex>,
         revision: RegionalRevision,
         cover: &Cover,
         changes: &BTreeSet<(u64, [i32; 3])>,
         frames: Arc<Instances>,
         previous: Option<&Input>,
-    ) -> Result<Self, E> {
+    ) -> Result<Self, S::Failure> {
         let edited: BTreeSet<_> = changes
             .iter()
             .filter_map(|&(id, at)| (id == 0).then_some(at))
@@ -259,7 +259,7 @@ impl Input {
                 *needed.get_mut(i).ok_or("invalid trim range")? = true;
                 fragments.push((f.id.clone(), i));
             }
-            let trim = source.voxel_ranges(d, &needed).await?;
+            let trim = d.read_ranges(&source, &needed).await?;
             let size = serde_json::from_value(d.tables["size"].clone())
                 .map_err(|e| format!("invalid structure size: {e}"))?;
             let mut carriers = BTreeMap::new();
@@ -584,14 +584,14 @@ impl Resident {
     }
 }
 impl Input {
-    pub async fn prepare<E: From<String> + From<&'static str>>(
-        source: impl Delivery<Failure = E>,
+    pub async fn prepare<S: Delivery>(
+        source: S,
         index: Arc<RegionalIndex>,
         revision: RegionalRevision,
         cover: Cover,
         frames: Arc<Instances>,
         prior: Option<&Arc<Cells>>,
-    ) -> Result<Self, E> {
+    ) -> Result<Self, S::Failure> {
         let edited = prior
             .as_ref()
             .map(|cells| {

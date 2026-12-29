@@ -33,10 +33,10 @@ impl VoxelRead {
             block_meters,
         }
     }
-    pub fn cover(&self) -> &Resident {
+    fn cover(&self) -> &Resident {
         self.pin.borrow_cover()
     }
-    pub fn published(&self) -> &Published<'_> {
+    fn published(&self) -> &Published<'_> {
         self.pin.borrow_root()
     }
     /// Cast only against placements attached to this revision.

@@ -19,6 +19,8 @@ import { readEmbeddedSource } from '../library';
 export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   '../spatial/Cargo.lock',
   '../spatial/Cargo.toml',
+  '../spatial/README.md',
+  '../spatial/examples/regional.rs',
   '../spatial/src/arrays.rs',
   '../spatial/src/directory.rs',
   '../spatial/src/game.rs',

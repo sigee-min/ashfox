@@ -477,52 +477,39 @@ impl ashfox_spatial::Delivery for RegionalSource {
         })
     }
 
-    async fn voxel_ranges(
+    async fn read_pack(
         &self,
-        d: &ashfox_bevy_foundation::regional::RegionalVoxelDirectory,
-        needed: &[bool],
-    ) -> Result<Vec<Option<Vec<u8>>>, String> {
-        let mut out = Vec::with_capacity(needed.len());
-        for pack in &d.packs {
-            let at = out.len();
-            if !needed[at..at + pack.ranges.len()].contains(&true) {
-                out.resize_with(at + pack.ranges.len(), || None);
-                continue;
-            }
-            let path = self.path(&pack.file.path)?;
-            let source = self
-                .server
-                .get_source(path.source())
-                .map_err(|e| e.to_string())?;
-            let mut reader = source
-                .reader()
-                .read(path.path())
-                .await
-                .map_err(|e| e.to_string())?;
-            let mut cursor = 0;
-            for r in &pack.ranges {
-                if !needed[out.len()] {
-                    out.push(None);
-                    continue;
-                }
-                if cursor != r.offset {
-                    reader
-                        .seekable()
-                        .map_err(|e| e.to_string())?
-                        .seek(std::io::SeekFrom::Start(r.offset))
-                        .await
-                        .map_err(|e| e.to_string())?;
-                }
-                let mut bytes = vec![0; r.length as usize];
+        file: &RegionalFileRef,
+        ranges: &[&ashfox_spatial::RegionalRange],
+    ) -> Result<Vec<Vec<u8>>, String> {
+        let mut out = Vec::with_capacity(ranges.len());
+        let path = self.path(&file.path)?;
+        let source = self
+            .server
+            .get_source(path.source())
+            .map_err(|e| e.to_string())?;
+        let mut reader = source
+            .reader()
+            .read(path.path())
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut cursor = 0;
+        for r in ranges {
+            if cursor != r.offset {
                 reader
-                    .read_exact(&mut bytes)
+                    .seekable()
+                    .map_err(|e| e.to_string())?
+                    .seek(std::io::SeekFrom::Start(r.offset))
                     .await
                     .map_err(|e| e.to_string())?;
-                cursor = r.offset + r.length;
-                verify_regional_bytes(&bytes, &r.sha256, &pack.file.path)
-                    .map_err(|e| e.to_string())?;
-                out.push(Some(bytes));
             }
+            let mut bytes = vec![0; r.length as usize];
+            reader
+                .read_exact(&mut bytes)
+                .await
+                .map_err(|e| e.to_string())?;
+            cursor = r.offset + r.length;
+            out.push(bytes);
         }
         Ok(out)
     }
