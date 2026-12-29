@@ -8,9 +8,9 @@ import {
   solveLowerDirectionForReach,
 } from './ellipsoidReach';
 import {
-  IDENTITY_QUAT,
   conjugateQuat,
   mulQuat,
+  quatBetweenVectors,
   quatFromAxisAngle,
   quatToRotVec,
   rotateVec3ByQuat,
@@ -96,9 +96,6 @@ interface ActiveFrameTarget {
   readonly maxReach: number;
 }
 
-const isFiniteVec3 = (v: Vec3): boolean =>
-  Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]);
-
 const forwardXZ = (q: Quat): readonly [number, number] => {
   const fwd = rotateVec3ByQuat([0, 0, -1], q);
   const len = Math.hypot(fwd[0], fwd[2]);
@@ -131,7 +128,7 @@ const resolveLimbGeo = (
   const joints = resolveLimbJoints(rigIndex, limb);
   if (!joints) return null;
   const side = joints.endJoint.side ?? joints.upperJoint.side ?? limb.id;
-  if (!isFiniteVec3(limb.pole) || length3(limb.pole) <= EPS) {
+  if (!limb.pole.every(Number.isFinite) || length3(limb.pole) <= EPS) {
     throw new IkConstraintError(
       'asset.invalid-ik-pole',
       side,
@@ -226,26 +223,8 @@ interface SolvedLimbRotations {
   readonly poleUsedLocal: Vec3;
 }
 
-const exactQuatBetween = (from: Vec3, to: Vec3): Quat => {
-  const fl = length3(from);
-  const tl = length3(to);
-  if (fl <= EPS || tl <= EPS) return IDENTITY_QUAT;
-  const f = scale3(from, 1 / fl);
-  const t = scale3(to, 1 / tl);
-  const dot = dot3(f, t);
-  if (dot >= 1 - 1e-15) return IDENTITY_QUAT;
-  if (dot <= -1 + 1e-12) {
-    const ortho: Vec3 = Math.abs(f[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
-    return quatFromAxisAngle(cross3(f, ortho), Math.PI);
-  }
-  const c = cross3(f, t);
-  const w = 1 + dot;
-  const inv = 1 / Math.hypot(c[0], c[1], c[2], w);
-  return [c[0] * inv, c[1] * inv, c[2] * inv, w * inv];
-};
-
 const alignFromRest = (rest: Quat, localDir: Vec3, targetDir: Vec3): Quat =>
-  mulQuat(exactQuatBetween(rotateVec3ByQuat(localDir, rest), targetDir), rest);
+  mulQuat(quatBetweenVectors(rotateVec3ByQuat(localDir, rest), targetDir), rest);
 
 const solveUniformUpperLimb = (
   geo: ResolvedLimbGeo,
@@ -299,7 +278,10 @@ const alignKneeTwist = (
   if (perpLen <= 1e-5) return { quat: swingQuat, poleUsed: poleHat };
   const kneeHat = scale3(perp, 1 / perpLen);
   const phi = Math.atan2(dot3(aimDir, cross3(kneeHat, poleHat)), dot3(kneeHat, poleHat));
-  return { quat: mulQuat(quatFromAxisAngle(aimDir, phi), swingQuat), poleUsed: poleHat };
+  return {
+    quat: mulQuat(quatFromAxisAngle(aimDir, phi), swingQuat),
+    poleUsed: poleHat,
+  };
 };
 
 const solveNonUniformUpperLimb = (
@@ -782,7 +764,10 @@ const refineNearExtensionMidpoints = (
       idx += 1;
       continue;
     }
-    const midFrame: IkSampledFrame = { time: 0.5 * (fa.time + fb.time), pose: midPose };
+    const midFrame: IkSampledFrame = {
+      time: 0.5 * (fa.time + fb.time),
+      pose: midPose,
+    };
     for (const [parentId, groupPlans] of groups) {
       const activeLocked: ActiveFrameTarget[] = [];
       for (const plan of groupPlans) {
@@ -818,8 +803,16 @@ const refineNearExtensionMidpoints = (
         idx + 1,
         0,
         keepLocked
-          ? { target: lerpMidVec3(aT.target, bT.target), weight: 1, groupIndex: aT.groupIndex }
-          : { target: lerpMidVec3(aT.target, bT.target), weight: 0, groupIndex: -1 },
+          ? {
+              target: lerpMidVec3(aT.target, bT.target),
+              weight: 1,
+              groupIndex: aT.groupIndex,
+            }
+          : {
+              target: lerpMidVec3(aT.target, bT.target),
+              weight: 0,
+              groupIndex: -1,
+            },
       );
     }
     inserted += 1;

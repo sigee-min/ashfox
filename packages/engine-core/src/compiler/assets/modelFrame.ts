@@ -128,10 +128,10 @@ const modelParts = (model: CompiledModel) => {
     if (!visible.has(node.id)) continue;
     const corners = localCorners(node);
     if (!corners.length) continue;
-    const parents = buildParentChain(doc.scene.nodes, node, node.id);
-    if (!parents.ok) throw new Error('Invalid fixture hierarchy at ' + node.id);
+    const chain = buildParentChain(doc.scene.nodes, node);
+    if (!chain) throw new Error('Invalid fixture hierarchy at ' + node.id);
     const points = corners.map((corner) => {
-      const [x, y, z] = fixtureVector(restPoint(corner, parents.chain), 0, basis, 0);
+      const [x, y, z] = fixtureVector(restPoint(corner, chain), 0, basis, 0);
       const unit = model.textureDensity;
       return [x / unit, y / unit, z / unit] as const;
     });

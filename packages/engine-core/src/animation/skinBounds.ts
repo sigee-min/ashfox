@@ -7,8 +7,6 @@ import { canonicalRotatePoint } from '../model/transform';
 import type { SkinBonePoints } from './contract';
 import { localVectorOf, poseBonesAt, type WorldPose } from './worldPose';
 
-export { nodeOrigin } from '../model/scene';
-
 const nodeGeometryRotation = (node: SceneNode): Vec3 =>
   node.kind === 'plane' ? [0, 0, 0] : node.transform.rotation;
 
@@ -78,5 +76,8 @@ export const collectSceneSkinBounds = (
   const restWorld = poseBonesAt(Object.fromEntries(boneMap), new Map(), 0);
   const byBone = new Map<string, Vec3[]>();
   for (const node of geomNodes) appendNodeBounds(node, nodeMap, boneMap, restWorld, byBone);
-  return [...byBone.entries()].map(([boneId, localPoints]) => ({ boneId, localPoints }));
+  return [...byBone.entries()].map(([boneId, localPoints]) => ({
+    boneId,
+    localPoints,
+  }));
 };

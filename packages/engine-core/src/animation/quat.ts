@@ -1,11 +1,13 @@
 import type { CurveSpec, Quat } from './contract';
 import type { Vec3 } from '../model/identity';
-import { add3, addScaled3, cross3, scale3 } from '../math/vec3';
+import { add3, cross3, scale3 } from '../math/vec3';
+import { canonicalQuaternionFromEuler, rotateVec3ByQuat } from '../model/transform';
 import { evaluateCurve } from './curves';
 import { keySample, trackClock } from './timing';
 
+export { rotateVec3ByQuat };
+
 const EPS = 1e-8;
-const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 const dotQuat = (a: Quat, b: Quat): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
 
@@ -41,41 +43,8 @@ export const quatFromAxisAngle = (axis: Vec3, angleRad: number): Quat => {
 };
 
 /** One-way Euler XYZ (degrees) -> Unit Quaternion input conversion. */
-export const quatFromEulerXyzDeg = (deg: Vec3): Quat => {
-  const hx = 0.5 * deg[0] * DEG_TO_RAD;
-  const hy = 0.5 * deg[1] * DEG_TO_RAD;
-  const hz = 0.5 * deg[2] * DEG_TO_RAD;
-  const [sx, cx, sy, cy, sz, cz] = [
-    Math.sin(hx),
-    Math.cos(hx),
-    Math.sin(hy),
-    Math.cos(hy),
-    Math.sin(hz),
-    Math.cos(hz),
-  ];
-  return normalizeQuat([
-    sx * cy * cz + cx * sy * sz,
-    cx * sy * cz - sx * cy * sz,
-    cx * cy * sz + sx * sy * cz,
-    cx * cy * cz - sx * sy * sz,
-  ]);
-};
-
-/** Rotate a 3D vector by a unit quaternion. */
-export const rotateVec3ByQuat = (
-  v: Vec3,
-  q: Quat,
-  order: 'standard' | 'quantized' = 'standard',
-): Vec3 => {
-  const axis: Vec3 = [q[0], q[1], q[2]];
-  const cross = cross3(axis, v);
-  // Quantized glTF translations require the scalar term inside the second cross product.
-  const delta =
-    order === 'quantized'
-      ? cross3(axis, addScaled3(cross, v, q[3]))
-      : addScaled3(cross3(axis, cross), cross, q[3]);
-  return addScaled3(v, delta, 2);
-};
+export const quatFromEulerXyzDeg = (deg: Vec3): Quat =>
+  normalizeQuat(canonicalQuaternionFromEuler(deg));
 
 export const quatAngleDeg = (a: Quat, b: Quat): number =>
   2 * Math.acos(Math.min(1, Math.abs(dotQuat(normalizeQuat(a), normalizeQuat(b))))) * RAD_TO_DEG;
@@ -163,8 +132,8 @@ export const quatBetweenVectors = (from: Vec3, to: Vec3): Quat => {
   const [fx, fy, fz] = [from[0] / fl, from[1] / fl, from[2] / fl];
   const [tx, ty, tz] = [to[0] / tl, to[1] / tl, to[2] / tl];
   const dot = fx * tx + fy * ty + fz * tz;
-  if (dot > 0.999999) return IDENTITY_QUAT;
-  if (dot < -0.999999) {
+  if (dot >= 1 - 1e-15) return IDENTITY_QUAT;
+  if (dot <= -1 + 1e-12) {
     const ortho: Vec3 = Math.abs(fx) < 0.9 ? [1, 0, 0] : [0, 1, 0];
     return quatFromAxisAngle(cross3([fx, fy, fz], ortho), Math.PI);
   }
@@ -207,7 +176,10 @@ export const prepareQuatCurve = (
   for (const key of [...keys].sort((a, b) => a.time - b.time)) {
     const q = normalizeQuat(key.quat);
     const prev = aligned.at(-1);
-    aligned.push({ ...key, quat: prev ? alignQuatHemisphere(prev.quat, q) : q });
+    aligned.push({
+      ...key,
+      quat: prev ? alignQuatHemisphere(prev.quat, q) : q,
+    });
   }
   if (aligned.length === 1) {
     const first = aligned[0]!.quat;
@@ -221,7 +193,10 @@ export const prepareQuatCurve = (
         const b = aligned[i + 1]!;
         const dt = b.time - a.time;
         const delta = quatToRotVec(mulQuat(conjugateQuat(a.quat), b.quat));
-        return { delta, velocity: dt > EPS ? scale3(delta, 1 / dt) : ([0, 0, 0] as Vec3) };
+        return {
+          delta,
+          velocity: dt > EPS ? scale3(delta, 1 / dt) : ([0, 0, 0] as Vec3),
+        };
       })
     : [];
   let velocities: readonly Vec3[] = [];

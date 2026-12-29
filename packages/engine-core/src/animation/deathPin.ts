@@ -3,7 +3,7 @@ import { freeze } from '../immutable';
 import { add3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { AnimationClip, TransformChannel } from '../model/motion';
-import type { BoneNode, SceneNode } from '../model/scene';
+import { nodeOrigin, type BoneNode, type SceneNode } from '../model/scene';
 import type { Quat, SkinBonePoints } from './contract';
 import {
   assembleModifiedDeathClip,
@@ -17,14 +17,8 @@ import {
   sampleComposedQuaternionChannel,
 } from './numericChannel';
 import { IDENTITY_QUAT, quatFromEulerXyzDeg } from './quat';
-import { collectSceneSkinBounds, nodeOrigin } from './skinBounds';
-import {
-  IDENTITY_WORLD,
-  composeWorldPose,
-  localVectorOf,
-  worldPoseFromTrs,
-  type WorldPose,
-} from './worldPose';
+import { collectSceneSkinBounds } from './skinBounds';
+import { IDENTITY_WORLD, localVectorOf, resolveWorldPose, type WorldPose } from './worldPose';
 
 const EPS = 1e-6;
 const MIN_FLOOR_Y_U = -0.08;
@@ -84,42 +78,26 @@ const computeMinMeshY = (
 
 const sampleVec3Ch = (ch: TransformChannel | undefined, time: number, fallback: Vec3): Vec3 =>
   ch
-    ? ((sampleComposedNumericTransformChannel(ch, time, { restValue: fallback }) as Vec3 | null) ??
-      fallback)
+    ? ((sampleComposedNumericTransformChannel(ch, time, {
+        restValue: fallback,
+      }) as Vec3 | null) ?? fallback)
     : fallback;
 
-const resolveFrameWorld = (
-  id: string,
-  boneMap: ReadonlyMap<string, BoneNode>,
-  localPos: ReadonlyMap<string, Vec3>,
-  localQuat: ReadonlyMap<string, Quat>,
-  localScale: ReadonlyMap<string, Vec3>,
-  out: Map<string, WorldPose>,
-  visiting: Set<string>,
-): WorldPose => {
-  const cached = out.get(id);
-  if (cached) return cached;
-  const bone = boneMap.get(id);
-  if (!bone || visiting.has(id)) return IDENTITY_WORLD;
-  const lPos = localPos.get(id) ?? [0, 0, 0];
-  const lQuat = localQuat.get(id) ?? IDENTITY_QUAT;
-  const lScale = localScale.get(id) ?? [1, 1, 1];
-  let val: WorldPose;
-  if (!bone.parentId) {
-    val = worldPoseFromTrs(lPos, lQuat, lScale);
-  } else {
-    visiting.add(id);
-    val = composeWorldPose(
-      resolveFrameWorld(bone.parentId, boneMap, localPos, localQuat, localScale, out, visiting),
-      lPos,
-      lQuat,
-      lScale,
-    );
-    visiting.delete(id);
-  }
-  out.set(id, val);
-  return val;
-};
+const frameLocalSampler =
+  (
+    boneMap: ReadonlyMap<string, BoneNode>,
+    localPos: ReadonlyMap<string, Vec3>,
+    localQuat: ReadonlyMap<string, Quat>,
+    localScale: ReadonlyMap<string, Vec3>,
+  ) =>
+  (id: string) =>
+    boneMap.has(id)
+      ? {
+          pos: localPos.get(id) ?? ([0, 0, 0] as Vec3),
+          quat: localQuat.get(id) ?? IDENTITY_QUAT,
+          scale: localScale.get(id) ?? ([1, 1, 1] as Vec3),
+        }
+      : undefined;
 
 const sampleClipFrame = (
   bones: readonly BoneNode[],
@@ -150,8 +128,9 @@ const sampleClipFrame = (
   }
   const world = new Map<string, WorldPose>();
   const visiting = new Set<string>();
-  for (const b of bones)
-    resolveFrameWorld(b.id, boneMap, localPos, localQuat, localScale, world, visiting);
+  const parentOf = (id: string) => boneMap.get(id)?.parentId;
+  const localOf = frameLocalSampler(boneMap, localPos, localQuat, localScale);
+  for (const b of bones) resolveWorldPose(b.id, parentOf, localOf, world, visiting);
   return { time, collapseWeight, localPos, localQuat, localScale, world };
 };
 
@@ -214,17 +193,9 @@ const pinSingleClip = (
         mutablePos.set(pinBone.id, add3(mutablePos.get(pinBone.id) ?? [0, 0, 0], localShift));
         fw.world.clear();
         const visiting = new Set<string>();
-        for (const b of allBones) {
-          resolveFrameWorld(
-            b.id,
-            boneMap,
-            fw.localPos,
-            fw.localQuat,
-            fw.localScale,
-            fw.world,
-            visiting,
-          );
-        }
+        const parentOf = (id: string) => boneMap.get(id)?.parentId;
+        const localOf = frameLocalSampler(boneMap, fw.localPos, fw.localQuat, fw.localScale);
+        for (const b of allBones) resolveWorldPose(b.id, parentOf, localOf, fw.world, visiting);
         return { time: fw.time, value: add3(relPos, localShift) };
       })
     : [];

@@ -6,6 +6,8 @@ import type { MotionCue, TransformChannelProperty } from '../model/motion';
 
 export type Quat = readonly [number, number, number, number];
 
+export const MOTION_JOINT_SAMPLE_BUDGET = 65_536;
+
 export const CURVE_KINDS = [
   'linear',
   'step',
@@ -272,8 +274,17 @@ export interface LoadWindow extends FootLockWindow {
   readonly slip: Vec3;
 }
 export type MotionSource =
-  | { kind: 'flight'; keys: readonly import('../../../library/sdk/language/motion').TravelKey[] }
-  | { kind: 'patch'; width: number; depth: number; heading: number; loads: readonly LoadWindow[] }
+  | {
+      kind: 'flight';
+      keys: readonly import('../../../library/sdk/language/motion').TravelKey[];
+    }
+  | {
+      kind: 'patch';
+      width: number;
+      depth: number;
+      heading: number;
+      loads: readonly LoadWindow[];
+    }
   | {
       kind: 'chain';
       joints: readonly string[];

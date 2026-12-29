@@ -1,3 +1,5 @@
+import { linearFromQuatScale } from '../math/affine';
+import { addScaled3, cross3 } from '../math/vec3';
 import type { Vec3 } from './identity';
 
 type CanonicalQuaternion = readonly [number, number, number, number];
@@ -21,31 +23,19 @@ export const canonicalQuaternionFromEuler = (rotation: Vec3): CanonicalQuaternio
   ];
 };
 
-export const canonicalRotatePoint = (point: Vec3, rotation: Vec3): [number, number, number] => {
-  const [x, y, z, w] = canonicalQuaternionFromEuler(rotation);
-  const crossX = y * point[2] - z * point[1];
-  const crossY = z * point[0] - x * point[2];
-  const crossZ = x * point[1] - y * point[0];
-  const secondX = y * crossZ - z * crossY;
-  const secondY = z * crossX - x * crossZ;
-  const secondZ = x * crossY - y * crossX;
-  return [
-    point[0] + 2 * (w * crossX + secondX),
-    point[1] + 2 * (w * crossY + secondY),
-    point[2] + 2 * (w * crossZ + secondZ),
-  ];
+/** Rotate a 3D vector by a unit quaternion. */
+export const rotateVec3ByQuat = (
+  point: Vec3,
+  quaternion: CanonicalQuaternion,
+): [number, number, number] => {
+  const axis: Vec3 = [quaternion[0], quaternion[1], quaternion[2]];
+  const cross = cross3(axis, point);
+  const delta = addScaled3(cross3(axis, cross), cross, quaternion[3]);
+  return [point[0] + delta[0] * 2, point[1] + delta[1] * 2, point[2] + delta[2] * 2];
 };
 
-const canonicalRotationMatrix = (
-  quaternion: CanonicalQuaternion,
-): readonly (readonly [number, number, number])[] => {
-  const [x, y, z, w] = quaternion;
-  return [
-    [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-    [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-    [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-  ];
-};
+export const canonicalRotatePoint = (point: Vec3, rotation: Vec3): [number, number, number] =>
+  rotateVec3ByQuat(point, canonicalQuaternionFromEuler(rotation));
 
 /**
  * Bedrock/Gecko geometry uses the canonical scene with its X axis reflected.
@@ -60,20 +50,17 @@ export const canonicalMinecraftRotation = (rotation: Vec3): [number, number, num
 export const minecraftRotationFromQuaternion = (
   quaternion: CanonicalQuaternion,
 ): [number, number, number] => {
-  const source = canonicalRotationMatrix(quaternion);
-  const reflection = [-1, 1, 1] as const;
-  const mirrored = source.map((row, rowIndex) =>
-    row.map((value, columnIndex) => reflection[rowIndex]! * value * reflection[columnIndex]!),
-  );
-  const y = Math.asin(Math.max(-1, Math.min(1, -mirrored[2]![0]!)));
+  const [qx, qy, qz, qw] = quaternion;
+  const m = linearFromQuatScale([qx, -qy, -qz, qw], [1, 1, 1]);
+  const y = Math.asin(Math.max(-1, Math.min(1, -m[2])));
   const cosineY = Math.cos(y);
   let x: number;
   let z: number;
   if (Math.abs(cosineY) > 0.0000001) {
-    x = Math.atan2(mirrored[2]![1]!, mirrored[2]![2]!);
-    z = Math.atan2(mirrored[1]![0]!, mirrored[0]![0]!);
+    x = Math.atan2(m[5], m[8]);
+    z = Math.atan2(m[1], m[0]);
   } else {
-    x = Math.atan2(-mirrored[0]![1]!, mirrored[1]![1]!);
+    x = Math.atan2(-m[3], m[4]);
     z = 0;
   }
   const degrees = (value: number): number => {

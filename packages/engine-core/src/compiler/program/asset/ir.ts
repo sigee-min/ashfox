@@ -1,13 +1,14 @@
 import { compareText, diagnosticDetails, type DiagnosticDetails } from '@ashfox/internal-contracts';
-import type {
-  CombatOps,
-  CueEvent,
-  CurveSpec,
-  GaitSpec,
-  JointLimits,
-  LayerBlendMode,
-  SecondarySpec,
-  WaveSpec,
+import {
+  MOTION_JOINT_SAMPLE_BUDGET,
+  type CombatOps,
+  type CueEvent,
+  type CurveSpec,
+  type GaitSpec,
+  type JointLimits,
+  type LayerBlendMode,
+  type SecondarySpec,
+  type WaveSpec,
 } from '../../../animation/contract';
 import { deepFreeze, freeze } from '../../../immutable';
 import { cross3, dot3 } from '../../../math/vec3';
@@ -64,7 +65,7 @@ export const ASSET_BUDGET = Object.freeze({
   motionFps: 240,
   motionFrames: 300,
   motionKeys: 65_536,
-  motionJointSamples: 65_536,
+  motionJointSamples: MOTION_JOINT_SAMPLE_BUDGET,
 });
 
 export const withinFrameBudget = (duration: AssetExactNumber, fps: AssetExactNumber): boolean =>
@@ -87,7 +88,10 @@ export type AssetIssue = (
 export const abortResult = (
   diagnostics: readonly AssetDiagnostic[],
 ): Readonly<{ ok: false; diagnostics: readonly AssetDiagnostic[] }> =>
-  freeze({ ok: false as const, diagnostics: freeze([...diagnostics].sort(compareDiagnostics)) });
+  freeze({
+    ok: false as const,
+    diagnostics: freeze([...diagnostics].sort(compareDiagnostics)),
+  });
 
 export class AssetBudgetAbort extends Error {
   constructor() {
@@ -109,19 +113,33 @@ export type CompileAssetWorkspaceFailure = Readonly<{
   ok: false;
   diagnostics: readonly WorkspaceDiagnostic[];
 }>;
-export type RootLocation = Readonly<{ packageName: string; path: string; span: SourceSpan }>;
+export type RootLocation = Readonly<{
+  packageName: string;
+  path: string;
+  span: SourceSpan;
+}>;
 
 const sourceRef = (packageName: string, path: string, span: SourceSpan): SourceRef =>
-  freeze({ packageName, path, start: freeze({ ...span.start }), end: freeze({ ...span.end }) });
+  freeze({
+    packageName,
+    path,
+    start: freeze({ ...span.start }),
+    end: freeze({ ...span.end }),
+  });
 
 export const failWithDiagnostics = (
   diagnostics: readonly WorkspaceDiagnostic[],
 ): CompileAssetWorkspaceFailure =>
-  deepFreeze({ ok: false as const, diagnostics: sortWorkspaceDiagnostics(diagnostics) });
+  deepFreeze({
+    ok: false as const,
+    diagnostics: sortWorkspaceDiagnostics(diagnostics),
+  });
 
 export const mapWorkspaceDiagnostics = (
   diagnostics: readonly AssetDiagnostic[],
-  files: readonly Readonly<{ identity: Readonly<{ packageName: string; path: string }> }>[],
+  files: readonly Readonly<{
+    identity: Readonly<{ packageName: string; path: string }>;
+  }>[],
   fallbackPackage: string,
 ): readonly WorkspaceDiagnostic[] =>
   diagnostics.map((item) =>
@@ -399,8 +417,12 @@ export type AssetSymbolId = Readonly<{
   kind: AssetSymbolKind;
   key: string;
 }>;
-type TypedNum<T extends AssetValueType> = AssetNumberValue & { readonly type: T };
-type TypedVec<T extends AssetValueType> = AssetVectorValue & { readonly type: T };
+type TypedNum<T extends AssetValueType> = AssetNumberValue & {
+  readonly type: T;
+};
+type TypedVec<T extends AssetValueType> = AssetVectorValue & {
+  readonly type: T;
+};
 export type AssetIntegerValue = TypedNum<'integer'>;
 export type AssetTexelValue = TypedNum<'texel'>;
 export type TypedFrame = AssetExactFrame;
@@ -588,7 +610,11 @@ export type TypedGeometryStatement =
       chart: string;
       span: SourceSpan;
     }>
-  | Readonly<{ kind: 'typed-geometry-mirror'; targetId: string; span: SourceSpan }>
+  | Readonly<{
+      kind: 'typed-geometry-mirror';
+      targetId: string;
+      span: SourceSpan;
+    }>
   | Readonly<{
       kind: 'typed-geometry-option';
       name: 'axis' | 'slope';
