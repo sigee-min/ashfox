@@ -14,7 +14,7 @@ import {
   createAshfoxRuntime,
   computePlayableWorldBounds,
   computeRenderedSceneBounds,
-} from '../../../../packages/library/sdk/three/adapters/v185';
+} from '../../../library/sdk/three/observation';
 import {
   type StudioEnvironment,
   createStudioEnvironment as defaultCreateStudioEnvironment,

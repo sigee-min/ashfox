@@ -4,16 +4,19 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { environment } from '../../../packages/library/sdk/spec/ambient';
 import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
 import { puddleTargetFor } from '../../../packages/library/sdk/spec/wetness';
-import type * as ThreeSdk from '../../library/sdk/three/adapters/v185';
+import {
+  attachMeshoptDecoder,
+  type observation,
+  type AshfoxRegionalWorldHandle,
+  type AshfoxWorldRenderOptions,
+  type AshfoxRuntime,
+  type AshfoxWorldStateMeta,
+} from '../../library/sdk/three/observation';
 import { captureWorldState } from './captureStages';
-import { attachMeshoptDecoder } from './meshoptDecoder';
 import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
 import { configureStudioRenderer } from './viewportEnvironment';
 
-type ObservationSdk = Pick<
-  typeof ThreeSdk,
-  'computeWorldFrustumPlanes' | 'createAshfoxRuntime' | 'setWorldCamera' | 'setWorldQuality'
->;
+type ObservationSdk = typeof observation;
 
 const createWorldRenderer = (
   canvas: HTMLCanvasElement,
@@ -86,24 +89,24 @@ type WorldPreparedHook = (frame: {
   readonly worldRoot: THREE.Group;
   readonly lifeGroup: THREE.Group;
   readonly weatherGroup?: THREE.Group;
-  readonly world: ThreeSdk.AshfoxRegionalWorldHandle;
+  readonly world: AshfoxRegionalWorldHandle;
 }) => void;
 
 interface CaptureHooks {
   readonly onPrepared?: WorldPreparedHook;
-  readonly post?: Omit<ThreeSdk.AshfoxWorldRenderOptions, 'transparent'>;
+  readonly post?: Omit<AshfoxWorldRenderOptions, 'transparent'>;
 }
 
 interface WorldRenderHost {
   readonly sdk: ObservationSdk;
   readonly quality: WorldObservationLook['quality'];
   readonly scene: THREE.Scene;
-  readonly runtime: ThreeSdk.AshfoxRuntime;
+  readonly runtime: AshfoxRuntime;
 }
 
 const withObservationWeather = (
-  presets: ThreeSdk.AshfoxWorldStateMeta['weatherPresets'],
-): ThreeSdk.AshfoxWorldStateMeta['weatherPresets'] => {
+  presets: AshfoxWorldStateMeta['weatherPresets'],
+): AshfoxWorldStateMeta['weatherPresets'] => {
   const existing = new Set(presets.map((p) => p.preset));
   const extra = Object.values(environment.profiles).filter((p) => !existing.has(p.preset));
   return extra.length ? [...presets, ...extra] : presets;
@@ -112,13 +115,13 @@ const withObservationWeather = (
 class ObservationWorld {
   private activeLook?: string;
   private readonly originalMeta: Readonly<Record<string, unknown>>;
-  private activeState?: ThreeSdk.AshfoxWorldStateMeta;
+  private activeState?: AshfoxWorldStateMeta;
   private attached = false;
 
   constructor(
     readonly manifestUrl: string,
     private readonly host: WorldRenderHost,
-    private readonly handle: ThreeSdk.AshfoxRegionalWorldHandle,
+    private readonly handle: AshfoxRegionalWorldHandle,
   ) {
     const meta = (handle?.root?.userData as { worldMeta?: Record<string, unknown> } | undefined)
       ?.worldMeta;
@@ -126,7 +129,7 @@ class ObservationWorld {
       throw new Error(`World manifest ${manifestUrl} produced invalid root worldMeta`);
     }
     this.originalMeta = meta;
-    this.activeState = meta.worldState as ThreeSdk.AshfoxWorldStateMeta;
+    this.activeState = meta.worldState as AshfoxWorldStateMeta;
   }
 
   static async load(
@@ -151,10 +154,7 @@ class ObservationWorld {
     const key = JSON.stringify(look);
     if (this.activeLook === key) return false;
     this.activeLook = key;
-    const staged = captureWorldState(
-      this.originalMeta.worldState as ThreeSdk.AshfoxWorldStateMeta,
-      look,
-    );
+    const staged = captureWorldState(this.originalMeta.worldState as AshfoxWorldStateMeta, look);
     this.activeState = {
       ...staged,
       weatherPresets: withObservationWeather(staged.weatherPresets),

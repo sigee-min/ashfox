@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { testCamera } from '../support/worldatmo';
+import { testCamera } from '../../../sdk/tests/support/worldatmo';
 import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-import { eqVec, CSM_PAGE, CSM_RENDERER, CSM_MOUNT } from '../support/csm';
+import { eqVec, CSM_PAGE, CSM_RENDERER, CSM_MOUNT } from '../../../sdk/tests/support/csm';
 
 const exposure = async () => {
   const cameraSpawn = testCamera(126.75, { preset: 'fixed_exposure', ev_compensation: 0.25 });

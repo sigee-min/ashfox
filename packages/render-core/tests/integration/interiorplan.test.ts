@@ -264,7 +264,7 @@ orbit.dispose();
 const ROOM = `
 import * as THREE from 'three';
 import { createStudioEnvironment } from '../../src/viewportEnvironment';
-import { prepareAshfoxTemplate } from '../../../library/sdk/three/adapters/v185';
+import { prepareAshfoxTemplate } from '../../../library/sdk/three/observation';
 export async function run({ look, cases }) {
   const renderer = new THREE.WebGLRenderer();
   renderer.setSize(96, 64, false);

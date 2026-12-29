@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { computeRenderedSceneBounds } from '../../../packages/library/sdk/three/adapters/v185';
+import { computeRenderedSceneBounds } from '../../library/sdk/three/observation';
 import {
   projectSignedViewFrame,
   type ProjectAxisVector,

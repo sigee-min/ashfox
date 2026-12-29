@@ -7,7 +7,7 @@ import { resolveWorldViewCamera, worldIntent } from '../../src/observe/worldView
 import { KIT, WORLD } from './support/multiviewworld';
 import { withTempDir, writeAssetFixture } from './support/observecheck';
 import { assertWorldPng } from './support/worldframe';
-import { baseAtmosphere } from '../../../../packages/engine-core/tests/support/worldatmo';
+import { baseAtmosphere } from '../../../../packages/sdk/tests/support/worldatmo';
 import { withWorldHarness } from './support/observer';
 
 const main = async (): Promise<void> =>

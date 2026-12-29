@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
-import { NIGHT, NOON, baseAtmosphere } from '../support/worldatmo';
+import { NIGHT, NOON, baseAtmosphere } from '../../../sdk/tests/support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 

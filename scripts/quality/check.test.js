@@ -157,6 +157,29 @@ try {
     `quality: apps/bad.js imports private engine module ${engine}/model; use the public engine barrel`,
   ]);
 
+  const rule = manifest.architecture.sourceImportBoundaries.find(
+    (r) => r.source === 'packages/render-core/',
+  );
+  const consumer = path.join(ctxFixture, rule.source, 'src');
+  fs.mkdirSync(consumer, { recursive: true });
+  fs.writeFileSync(
+    path.join(consumer, 'probe.ts'),
+    [
+      "import type { X } from '../../library/sdk/spec/look';",
+      "import { observation } from '../../library/sdk/three/observation';",
+      "readEmbeddedSource('three/core/actor.ts');",
+      "export * from '@ashfox/library/sdk/three/core/runtime';",
+      "type T = import('../../library/sdk/spec/../content/worldLife').T;",
+      "require(/* native */ '@ashfox/sdk/bevy/look');",
+      'import(`../../library/sdk/three/adapters/v185`);',
+    ].join('\n'),
+  );
+  const failures = repositoryPolicyViolations(ctxFixture, {
+    ...scriptPolicy,
+    sourceImportBoundaries: [rule],
+  });
+  assert.equal(failures.filter((message) => message.includes('probe.ts')).length, 4);
+
   fs.mkdirSync(path.join(ctxFixture, 'docs/showcase/dist'), { recursive: true });
   fs.writeFileSync(path.join(ctxFixture, 'docs/showcase/a.ashfox'), 'model "a" {}\n');
   fs.writeFileSync(path.join(ctxFixture, 'docs/showcase/dist/ignored.ashfox'), 'ignored\n');

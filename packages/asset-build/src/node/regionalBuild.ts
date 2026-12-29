@@ -2,8 +2,8 @@
  * Builds one world of a workspace into a published regional generation (#3721), for a build of the
  * world alone, for a world entry of a bundle and for an observation.
  *
- * The world audit that gated the old world delivery does not run on this path: its successor is
- * part of the regional verification and is not built yet (#3720).
+ * Before publishing a generation, publishRegional verifies the staged index and files, applies
+ * the world limits and checks the ground of each tile against the shared floor.
  *
  * Owner: asset-build/node.
  * Guarantees:

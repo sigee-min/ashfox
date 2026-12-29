@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 import { AshfoxStateBinding } from '../../../library/sdk/three/core/actor';
-import { readGameAssetsManifest } from '../../src/sdk/gameManifest';
+import { readGameAssetsManifest } from '../../../engine-core/src/sdk/gameManifest';
 import { gameWireFixture } from '../support/gamewire';
-import { measureModelParts } from '../../src/model/collider';
-import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
-import { compileDirectoryWorkspace } from '../support/camera';
+import { measureModelParts } from '../../../engine-core/src/model/collider';
+import { buildStandaloneWorkspace } from '../../../engine-core/src/project/directory/slice';
+import { compileDirectoryWorkspace } from '../../../engine-core/tests/support/camera';
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { evaluateAssetQuality, virtualLibraryLogicalPath } from '../../src';
-import { scanStdLibrary } from './stdexport/scan';
+import { evaluateAssetQuality, virtualLibraryLogicalPath } from '../../../engine-core/src';
+import { scanStdLibrary } from '../../../engine-core/tests/program/stdexport/scan';
 
 const nested = 'std/model/motion/humanoid/shooter/stance';
 assert.equal(virtualLibraryLogicalPath(nested), `library/${nested}.ashfox`);
@@ -22,7 +22,7 @@ assert.throws(
 const modules = scanStdLibrary();
 const library = new Map([...modules].map(([spec, mod]) => [spec, mod.source]));
 const sources = fs
-  .readdirSync(path.resolve(__dirname, '../../../../packages/library/std'), {
+  .readdirSync(path.resolve(__dirname, '../../../library/std'), {
     recursive: true,
     encoding: 'utf8',
   })

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { registerSkyBakeOwner } from '../../../../packages/library/sdk/three/adapters/v185';
+import { registerSkyBakeOwner } from '../../../library/sdk/three/observation';
 import { configureStudioRenderer } from '../viewportEnvironment';
 
 export interface ViewportHostOptions {

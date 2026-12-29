@@ -1,4 +1,4 @@
-import { gameWireFixture } from './gamewire';
+import { gameWireFixture } from '../../../sdk/tests/support/gamewire';
 
 type Doc = Record<string, unknown>;
 const SHA = '0'.repeat(64);

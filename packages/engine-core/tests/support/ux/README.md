@@ -1,6 +1,6 @@
 # Shared interaction traces
 
-Run `node -r ./scripts/tests/tsRegister packages/engine-core/tests/support/ux/replay.ts`
+Run `node -r ./scripts/tests/tsRegister packages/sdk/tests/support/ux/replay.ts`
 from the repository root. Native Three.js tests can call `replayUx(createUxSession, stepUxSession)`
 with the emitted SDK exports. Each host starts fresh and runs the entire sequence.
 

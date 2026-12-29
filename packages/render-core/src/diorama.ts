@@ -5,7 +5,7 @@ import {
   type DirectoryProduct,
   type StructureProduct,
 } from '@ashfox/engine-core';
-import { bindWorldRootPom } from '../../../packages/library/sdk/three/adapters/v185';
+import { bindWorldRootPom } from '../../library/sdk/three/observation';
 
 export type CaptureStage = NonNullable<
   Extract<DirectoryProduct, { kind: 'structure' }>['capture']['stage']

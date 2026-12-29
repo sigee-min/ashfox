@@ -4,7 +4,7 @@ import {
   stepUxSession,
 } from '../../../../library/sdk/three/examples/spec/ux/session';
 import type { UxFrame } from '../../../../library/sdk/three/examples/spec/ux/contract';
-import traces from './traces.json';
+import traces from '../../../../engine-core/tests/support/ux/traces.json';
 
 export function replayUx(create = createUxSession, step = stepUxSession) {
   for (const host of traces.hosts) {

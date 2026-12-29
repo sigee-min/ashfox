@@ -7,7 +7,7 @@ import {
   computeRenderedSceneBounds,
   prepareAshfoxTemplate,
   releaseFloraDepthMaterials,
-} from '../../../packages/library/sdk/three/adapters/v185';
+} from '../../library/sdk/three/observation';
 import { createObservationDiorama, type CaptureStage } from './diorama';
 import { disposeGlbTree, parseGlbBytes } from './glbLoad';
 import { glbLook } from './viewportEnvironment';

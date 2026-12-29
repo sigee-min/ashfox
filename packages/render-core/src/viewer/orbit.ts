@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   type WorldMetaView,
   computeWorldFrustumPlanes,
-} from '../../../../packages/library/sdk/three/adapters/v185';
+} from '../../../library/sdk/three/observation';
 
 export interface ReducedMotionLike {
   readonly matches: boolean;

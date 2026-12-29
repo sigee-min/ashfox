@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { attachMeshoptDecoder } from './meshoptDecoder';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   isSharedTexture,
   registerSharedTextures,
   releaseSharedTextures,
-} from '../../../packages/library/sdk/three/adapters/v185';
+  attachMeshoptDecoder,
+} from '../../library/sdk/three/observation';
 import { isThreeInstancedMesh, isThreeTexture } from './threeGuards';
 
 interface NodeRestTransform {

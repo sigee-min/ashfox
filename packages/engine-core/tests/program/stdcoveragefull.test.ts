@@ -1,2 +1,2 @@
-import { checkLibrary } from './stdcoverage';
+import { checkLibrary } from '../../../sdk/tests/program/stdcoverage';
 checkLibrary(true);

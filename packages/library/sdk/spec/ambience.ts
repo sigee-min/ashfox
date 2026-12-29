@@ -161,7 +161,7 @@ export const ambienceBedContains = (
   z <= max[2] &&
   clipPlanes.every(([nx, ny, nz, offset]) => nx * x + ny * y + nz * z <= offset + 1e-8);
 
-/** Closed `ambience` section emitted into `.world.json` manifests. */
+/** Ambience data used by game packs and rebuilt from the regional scene for playback. */
 export interface WorldAmbienceWire {
   readonly emitters: readonly WorldAmbienceEmitter[];
   readonly enclosures: readonly WorldAmbienceEnclosure[];

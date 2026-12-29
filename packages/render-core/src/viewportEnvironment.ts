@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import type { StudioOptions } from './observation/contract';
 import { LightProbeGrid } from 'three/examples/jsm/lighting/LightProbeGrid.js';
 import { LookPostOutput } from './lookPost';
-import { lampChromaticity } from '../../library/sdk/three/core/worldInteriorLighting';
 import type { ResolvedCamera } from '../../library/sdk/spec/camera';
 import {
   computeRenderedSceneBounds,
@@ -11,20 +10,17 @@ import {
   registerSkyBakeOwner,
   sceneExposure,
   setWorldCamera,
-  studioSkyKeys,
+  studioRoot,
+  lampChromaticity,
+  createRegionalPrograms,
+  getWorldSunVisibilityPass,
   type AshfoxAerialUniforms,
-} from '../../../packages/library/sdk/three/adapters/v185';
+} from '../../library/sdk/three/observation';
 import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
   type ResolvedLook,
 } from '../../../packages/library/sdk/spec/look';
-import { createRegionalPrograms } from '../../library/sdk/three/core/regionalPrograms';
-import { getWorldSunVisibilityPass } from '../../library/sdk/three/core/sunVisibility';
-import {
-  atmosphereFromLook,
-  deriveTimeStages,
-} from '../../../packages/library/sdk/spec/lookAtmosphere';
 import { readResolvedLook } from '../../../packages/library/sdk/spec/lookWire';
 import { isThreeStandardMaterial } from './threeGuards';
 
@@ -46,29 +42,6 @@ export const configureStudioRenderer = (
   renderer.shadowMap.enabled = true;
   // The SDK installs the tier's PCSS filter on top of Three's standard shadow maps.
   renderer.shadowMap.type = THREE.PCFShadowMap;
-};
-
-const studioRoot = (look: ResolvedLook, quality: LookQualityTier) => {
-  const root = new THREE.Group();
-  // Equivalent wire records can arrive in different property orders.
-  const key = JSON.stringify([quality, look], (_, value) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(
-          Object.keys(value)
-            .sort()
-            .map((name) => [name, value[name]]),
-        )
-      : value,
-  );
-  studioSkyKeys.set(root, key);
-  root.userData.worldMeta = {
-    atmosphere: atmosphereFromLook(look),
-    worldState: {
-      defaultStage: look.anchorStage,
-      timeStages: deriveTimeStages(look),
-    },
-  };
-  return root;
 };
 
 export interface StudioEnvironment {

@@ -9,10 +9,16 @@ import { archivePack } from '../../../asset-build/src/packs/archive';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { openRegionalSource } from '../../../library/sdk/three/core/regionalSource';
 import { assembleRegionalZip } from '../../../library/sdk/three/core/regionalZip';
-import { regionalFacts } from '../../src/export/regionalFacts';
-import * as delivery from '../../src/export/targets/gltf/world/regional';
-import { withDelivery } from './regionalfaces';
-import { COMPACT, COMPACT_KIT, deliveryWorld, hosted, listFiles } from './regionaldelivery';
+import { regionalFacts } from '../../../engine-core/src/export/regionalFacts';
+import * as delivery from '../../../engine-core/src/export/targets/gltf/world/regional';
+import { withDelivery } from '../../../engine-core/tests/support/regionalfaces';
+import {
+  COMPACT,
+  COMPACT_KIT,
+  deliveryWorld,
+  hosted,
+  listFiles,
+} from '../../../engine-core/tests/support/regionaldelivery';
 
 /** A file over the cap lies in parts; tried below, at and above the size of the scene file. */
 export const inParts = (offset: -1 | 0 | 1) =>

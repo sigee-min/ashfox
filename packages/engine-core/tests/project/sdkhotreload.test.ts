@@ -9,7 +9,7 @@ import { canonicalTextureBytes } from '../../src/export/bundle';
 import { binaryFiles, exportProject } from '../export/fixture';
 import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
 import { getSharedChrome, THREE_TEST_PRELUDE } from '../support/chromeHarness';
-import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { gameWireFixture, type RuntimeManifestFixture } from '../../../sdk/tests/support/gamewire';
 import { registerTest } from '../support/pending';
 
 import { REPO_ROOT } from './harness';
