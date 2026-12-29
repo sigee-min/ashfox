@@ -1,4 +1,5 @@
 import { readCell } from './bricks';
+import { compilePanels } from './panels';
 import { mergeInteriorHooks } from './interior/hooksBridge';
 import { buildStructureLodLevels } from './mesh/lod';
 import type { HooksDocument } from '../../hooks/contract';
@@ -134,23 +135,6 @@ const attachGridExtras = (
   ...(state.shafts.length > 0 ? { chimneyTops: state.shafts.map((s) => s.top) } : {}),
 });
 
-function doorMotion(grid: StructureGrid, state: EvalState) {
-  const interiors = grid.interiors ?? [];
-  const openings = state.openingPlan.committed;
-  const [w, , d] = grid.size;
-  const slidingDoors = new Set<number>();
-  for (const { input } of interiors) {
-    if (!state.catalog.style(input.style_dna.arch).sliding_doors) continue;
-    for (const op of openings) {
-      if (op.kind !== 'door' || op.room !== input.room_id) continue;
-      for (let y = op.from[1]; y <= op.to[1]; y++)
-        for (let z = op.from[2]; z <= op.to[2]; z++)
-          for (let x = op.from[0]; x <= op.to[0]; x++) slidingDoors.add((y * d + z) * w + x);
-    }
-  }
-  return slidingDoors.size ? { ...grid, slidingDoors } : grid;
-}
-
 const finalizeEvalResult = (
   rootPath: string,
   root: ResolvedStructureUnit,
@@ -194,6 +178,10 @@ const finalizeEvalResult = (
     state.interiorSpecs.length > 0
       ? compileEvaluatedInteriors(state, state.interiorSpecs, rooms, openings, stairs)
       : [];
+  // Generated panels bind exported capabilities without a schema reference in the source.
+  for (const imp of root.imports)
+    if (state.units.get(state.relative(rootPath, imp.path))?.exportsHookCapability)
+      state.usedImports.get(rootPath)!.add(imp.alias);
   verifyReachableHygiene(state);
   const baseGrid = finalizeEvaluatedGrid(
     root,
@@ -210,7 +198,7 @@ const finalizeEvalResult = (
   if (fault) fail(fault);
   return {
     unit: root,
-    grid: doorMotion(grid, state),
+    grid,
     prefabUses: state.prefabUses,
   };
 };
@@ -441,9 +429,10 @@ const compileEvaluatedStructure = (
   measureProp: ReturnType<typeof createPropMeasure>,
   blockSettings: AshfoxBlockSettings,
 ): StructureProduct => {
-  const grid = evaluated.rooms.length
+  const resolved = evaluated.rooms.length
     ? { ...evaluated, ...resolveRoomGeometry(evaluated, catalog, customModels) }
     : evaluated;
+  const grid = { ...resolved, panels: compilePanels(resolved, catalog) };
   const gridHooks = resolveSocketAnchors(grid, mergeInteriorHooks(grid, resolveHooks?.(grid)));
   const hooks = toStructureFrame(grid, gridHooks);
   const descriptors = grid.states.map(describeBlockState);
@@ -456,6 +445,7 @@ const compileEvaluatedStructure = (
     surfaceCatalog,
     grid,
     lights,
+    hooks,
     descriptors,
   );
   return {

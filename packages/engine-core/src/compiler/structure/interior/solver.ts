@@ -37,16 +37,12 @@ import { scatterOnSupports } from './support';
 import type { Vec3 } from '../../../model/identity';
 import { northForwardInstanceYaw, failEval } from '../spatial';
 import type { StructureCatalog } from '../tiles';
-import { add3, scale3 } from '../../../math/vec3';
+import { scale3 } from '../../../math/vec3';
 import { CARDINAL_FACINGS } from '../../../project/structure/facings';
 import { buildInteriorWallDecor, resolveSurfaces } from './shell';
 import { hangingEmissions, type LightEmission } from '../../../project/structure/interiorKinds';
 import type { CompiledAnchor } from '../../../hooks/contract';
-import {
-  facingToNormal,
-  transformAnchor as transformHookAnchor,
-  transformPoint,
-} from '../../../hooks/transform';
+import { facingToNormal, transformAnchor as transformHookAnchor } from '../../../hooks/transform';
 
 const indexGroups = (ordered: readonly InteriorPropSpec[]): Map<string, InteriorPropSpec[]> => {
   const groups = new Map<string, InteriorPropSpec[]>();
@@ -337,7 +333,8 @@ export const solveInteriorLayout = (
   room: InteriorRoomInput,
   baseStructure: StructuralOccupancy,
   shellBoxes: readonly SubVoxelBoxIR[],
-  source = room.room_id,
+  scope: string,
+  source: string,
 ): SolvedRoomLayout => {
   const structure = withShellSolids(baseStructure, shellBoxes);
   const draperyTiles = room.draperies?.length
@@ -358,7 +355,7 @@ export const solveInteriorLayout = (
   const wallDecorBoxes = buildInteriorWallDecor(catalog, room, structure, resolvedSpecs).filter(
     (box) => !openings?.blocked(box),
   );
-  const { anchors, hangingLights } = mountAnchors(room, custom_mounts);
+  const { anchors, hangingLights } = mountAnchors(room, custom_mounts, scope);
   const hooks: PlayableInteriorHook[] = [...anchors.flatMap(interactionForAnchor)];
   const resolvedStories = compileStories(
     catalog,
@@ -401,7 +398,11 @@ export const solveInteriorLayout = (
   };
 };
 
-const mountAnchors = (room: InteriorRoomInput, mounts: readonly CustomPropMount[]) => {
+const mountAnchors = (
+  room: InteriorRoomInput,
+  mounts: readonly CustomPropMount[],
+  scope: string,
+) => {
   const profiles = new Map(room.props?.map((s) => [s.id, s.profile]));
   const anchors: CompiledAnchor[] = [];
   const hangingLights: Vec3[] = [];
@@ -410,7 +411,7 @@ const mountAnchors = (room: InteriorRoomInput, mounts: readonly CustomPropMount[
     if (!profile) continue;
     const hanging = profile.mount === 'ceiling';
     for (const socket of profile.sockets) {
-      const anchor = mountAnchor(socket, mount, room.room_id);
+      const anchor = mountAnchor(socket, mount, room.room_id, scope + ':' + mount.id);
       anchors.push(anchor);
       if (
         hanging &&
@@ -471,19 +472,6 @@ const interactionForAnchor = ({
   const facing =
     CARDINAL_FACINGS.find((dir) => facingToNormal(dir).every((v, i) => v === normal[i])) ?? 'south';
   switch (schema) {
-    case 'std.door_hinge':
-    case 'std.door_slide':
-      return [
-        {
-          kind: schema === 'std.door_hinge' ? 'hinge' : 'slide',
-          id,
-          position,
-          facing,
-          pivot: props.pivot_offset ? add3(position, props.pivot_offset as Vec3) : position,
-          travel: Number(schema === 'std.door_hinge' ? props.swing_deg : props.travel),
-          target_id: String(props.target_id),
-        },
-      ];
     case 'std.toggle_light':
       return [lightHook(id, position, props)];
     case 'std.sit':
@@ -508,30 +496,29 @@ const interactionForAnchor = ({
   }
 };
 
-const mountAnchor = (socket: CompiledAnchor, mount: CustomPropMount, room: string) => {
-  const id = [room, mount.id, socket.id].join(':');
+const mountAnchor = (
+  socket: CompiledAnchor,
+  mount: CustomPropMount,
+  room: string,
+  placement: string,
+) => {
+  const id = placement + ':' + socket.id;
   const { schema, props, position, normal, rotation, space } = socket;
   const turn = {
     kind: 'rotate',
     degrees: [0, northForwardInstanceYaw(mount.facing, mount.rotation_y_deg), 0],
   } as const;
-  const offset = props.pivot_offset as Vec3 | undefined;
   const nextProps =
     schema === 'std.toggle_light'
       ? { ...props, light_id: id }
       : schema === 'std.sit'
         ? { ...props, prop_id: mount.id }
-        : schema === 'std.door_slide' || schema === 'std.door_hinge'
-          ? {
-              ...props,
-              ...(offset ? { pivot_offset: transformPoint(offset, [turn]) } : {}),
-              target_id: [room, mount.id, props.target_id ?? socket.id].join(':'),
-            }
-          : props;
+        : props;
   return transformHookAnchor(
     {
       id,
       schema,
+      ...(socket.capability ? { capability: socket.capability, placement } : {}),
       position: scale3(position, 1 / SUBVOXEL_UNITS_PER_BLOCK),
       normal,
       rotation,

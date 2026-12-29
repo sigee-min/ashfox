@@ -100,6 +100,9 @@ const attachChild = (ctx: HookEmitCtx, parentIdx: number | undefined, childIdx: 
 };
 
 const anchorHookExtras = (anchor: {
+  placement?: string;
+  aperture?: string;
+  capability?: CompiledAnchor['capability'];
   id: string;
   schema: string;
   bone?: string;
@@ -111,6 +114,9 @@ const anchorHookExtras = (anchor: {
     kind: 'anchor',
     id: anchor.id,
     schema: anchor.schema,
+    ...(anchor.capability ? { capability: anchor.capability } : {}),
+    ...(anchor.placement ? { placement: anchor.placement } : {}),
+    ...(anchor.aperture ? { aperture: anchor.aperture } : {}),
     ...(anchor.bone ? { bone: anchor.bone } : {}),
     normal: anchor.normal,
     ...(anchor.mcBlock ? { mcBlock: anchor.mcBlock } : {}),

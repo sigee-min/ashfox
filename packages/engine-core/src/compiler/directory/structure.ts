@@ -133,7 +133,7 @@ const compileImportedModel = (
     modelPath,
     closure,
     undefined,
-    buildHooksBoneContext(compiled.model.scene.nodes),
+    buildHooksBoneContext(compiled.model),
     packages,
   );
   if (resolved.failure) throw new SourceFailureError(resolved.failure.diagnostics);

@@ -101,6 +101,39 @@ const anchorProperties = (
   return { props, [LIGHT_PARTS]: { span, emits: paths(emits), exclude: paths(exclude) } };
 };
 
+function bindCapability(
+  ctx: ValidationContext,
+  a: HookAnchorDecl,
+  compiled: ReturnType<typeof compilePropsAgainstSchema>,
+): CompiledAnchor['capability'] {
+  const { capability: cap, props } = compiled;
+  if (!cap) return;
+  const target = props[cap.target];
+  const value = props[cap.kind === 'hinge' ? cap.swing : cap.travel];
+  if (
+    !a.at ||
+    a.space !== '3d' ||
+    typeof target !== 'string' ||
+    !target.trim() ||
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value <= 0 ||
+    value > (cap.kind === 'hinge' ? 180 : 16)
+  ) {
+    pushDiag(
+      ctx,
+      'hooks.invalid-capability',
+      'Expected a 3D pivot, part target and valid displacement.',
+      a.span,
+      a.id,
+    );
+    return;
+  }
+  return cap.kind === 'hinge'
+    ? { kind: cap.kind, target, swingDegrees: value }
+    : { kind: cap.kind, target, travelBlocks: value };
+}
+
 const compileAnchor = (
   ctx: ValidationContext,
   a: HookAnchorDecl,
@@ -110,6 +143,7 @@ const compileAnchor = (
   checkUniqueId(ctx, seenIds, a.id, a.span);
   checkParentValid(ctx, a.parent, a.id, a.span);
   const compiled = compilePropsAgainstSchema(ctx, a.schema, 'anchor', a.props, a.span);
+  const capability = bindCapability(ctx, a, compiled);
   const mcBlock =
     mcOverrides.get(a.id) ??
     a.mcBlock ??
@@ -117,6 +151,7 @@ const compileAnchor = (
   checkMcBlock(ctx, mcBlock, a.span);
   return Object.freeze({
     id: a.id,
+    ...(capability ? { capability } : {}),
     schema: compiled.canonicalSchema,
     position: a.at ?? ZERO3,
     normal: a.normal ?? (a.facing ? facingToNormal(a.facing) : DEFAULT_NORMAL),
@@ -281,10 +316,15 @@ export const validateHooksUnit = (
       props: compiled.props,
     });
   });
+  const schemas = new Set(unit.schemas);
+  if (unit.unitKind === 'structure')
+    for (const imp of unit.imports)
+      for (const schema of options.importedUnits?.[imp.path]?.schemas ?? [])
+        if (schema.exported && schema.capability) schemas.add(schema);
   const document: HooksDocument = Object.freeze({
     schemaVersion: HOOKS_DOCUMENT_SCHEMA_VERSION,
     assetId: unit.id,
-    schemas: Object.freeze([...unit.schemas].sort(byId)),
+    schemas: Object.freeze([...schemas].sort(byId)),
     anchors: Object.freeze(
       unit.anchors.map((a) => compileAnchor(ctx, a, seenIds, mcOverrides)).sort(byId),
     ),

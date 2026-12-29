@@ -45,7 +45,7 @@ interface PartitionGeometry {
 }
 
 /** Resolves the run of a partition and the leaf that slides across its doorway. */
-export const resolvePartitionGeometry = (
+const resolvePartitionGeometry = (
   room: InteriorRoomInput,
   spec: PartitionVolumeSpec,
 ): PartitionGeometry | null => {

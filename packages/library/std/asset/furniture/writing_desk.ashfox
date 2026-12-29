@@ -1,16 +1,29 @@
 ashfox 1
 model writing_desk {
-  import "std/model/rig/rigid" as rigid;
   import "std/asset/furniture/finishes" as finishes;
 
+  resource Rig : rig_contract {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint drawer { parent = root; role = prop; leaf = slide_z; channels = position; }
+  }
+  skeleton Frame : Rig {
+    bind root { parent_origin = (0,0,0); }
+    bind drawer { parent_origin = (16u, 9.5u, -7u); }
+  }
+  states {
+    initial = closed;
+    state closed = 0 { drawer.position = (0u, 0u, 0u); }
+    state open = 1 { drawer.position = (0u, 0u, -8u); }
+  }
   traits { tags = [desk, writing, table]; access = [west]; activities = [write]; contact = wood; }
   anchor use_point : std.station { at = (8u, 16u, 0u); facing = north; station_kind = "write"; }
   anchor drawer_pull : std.door_slide { at = (16u, 9.5u, -7u); facing = north; travel = 0.5b; target_id = "drawer"; }
   component WritingDesk {
-    requires rig rigging : rigid.RigidRig;
+    requires rig rigging : Rig;
     requires surface skin : finishes.WritingDeskFinish;
     requires surface joinery : finishes.DrawerFinish;
     bind bone root to rigging.root;
+    bind bone drawer to rigging.drawer;
     geometry {
       bone root {
         cube leftFront { collision { mode = exclude; } at = (-6u, 0u, -6u); size = (2u, 14u, 2u); surface = skin.spruce1; }
@@ -19,19 +32,18 @@ model writing_desk {
         cube rightRear { collision { mode = exclude; } at = (20u, 0u, 4u); size = (2u, 14u, 2u); surface = skin.spruce1; }
         cube top { at = (-8u, 14u, -8u); size = (32u, 2u, 16u); surface = skin.oak1; }
         cube apron { collision { mode = exclude; } at = (-4u, 11u, -6u); size = (24u, 3u, 2u); surface = skin.birch1; }
-        bone drawer {
-          pivot = (16u, 7u, 0u);
-          cube bottom { collision { mode = proxy; box { from = (0u, 0u, 0u); to = (8u, 4u, 12u); } } at = (12u, 7u, -6u); size = (8u, 1u, 12u); surface = skin.spruce2; }
-          cube face { collision { mode = exclude; } at = (12u, 8u, -6u); size = (8u, 3u, 1u); surface = joinery.panel; }
-          cube drawerBack { collision { mode = exclude; } at = (12u, 8u, 5u); size = (8u, 3u, 1u); surface = joinery.panel; }
-          cube drawerLeft { collision { mode = exclude; } at = (12u, 8u, -5u); size = (1u, 3u, 10u); surface = joinery.runner; }
-          cube drawerRight { collision { mode = exclude; } at = (19u, 8u, -5u); size = (1u, 3u, 10u); surface = joinery.runner; }
-          cube pull { collision { mode = exclude; } at = (15u, 9u, -7u); size = (2u, 1u, 1u); surface = skin.brass1; }
-        }
+      }
+      bone drawer {
+        cube bottom { collision { mode = proxy; box { from = (0u, 0u, 0u); to = (8u, 4u, 12u); } } at = (12u, 7u, -6u); size = (8u, 1u, 12u); surface = skin.spruce2; }
+        cube face { collision { mode = exclude; } at = (12u, 8u, -6u); size = (8u, 3u, 1u); surface = joinery.panel; }
+        cube drawerBack { collision { mode = exclude; } at = (12u, 8u, 5u); size = (8u, 3u, 1u); surface = joinery.panel; }
+        cube drawerLeft { collision { mode = exclude; } at = (12u, 8u, -5u); size = (1u, 3u, 10u); surface = joinery.runner; }
+        cube drawerRight { collision { mode = exclude; } at = (19u, 8u, -5u); size = (1u, 3u, 10u); surface = joinery.runner; }
+        cube pull { collision { mode = exclude; } at = (15u, 9u, -7u); size = (2u, 1u, 1u); surface = skin.brass1; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = rigid.RigidRoot;
-  use body : WritingDesk { rigging = rigid.RigidRig; skin = finishes.WritingDeskFinish; joinery = finishes.DrawerFinish; }
+  skeleton = Frame;
+  use body : WritingDesk { rigging = Rig; skin = finishes.WritingDeskFinish; joinery = finishes.DrawerFinish; }
 }

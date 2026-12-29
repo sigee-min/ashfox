@@ -39,6 +39,7 @@ import type {
   PlayableInteriorMeta,
   StructureOpeningMeta,
   StructureStairMeta,
+  SubVoxelBoxIR,
 } from './interior/contract';
 import type { TrimLibrary } from './trim/profile';
 
@@ -106,8 +107,22 @@ export interface NbtSuspension {
   readonly trussState?: number;
 }
 
+export interface StructurePanel {
+  readonly placement: string;
+  readonly cell: Vec3;
+  readonly facing: CardinalFacing;
+  readonly rotation: number;
+  readonly state: number;
+  readonly pivot: Vec3;
+  readonly motion: NonNullable<CompiledModel['states']>['parts'][number]['motion'];
+  /** Signed endpoint in degrees or sixteenths of a block, as in the model state table. */
+  readonly travel: number;
+  readonly opening?: StructureOpeningMeta;
+  readonly source: number | SubVoxelBoxIR;
+}
+
 export interface StructureGrid {
-  readonly slidingDoors?: ReadonlySet<number>;
+  readonly panels?: readonly StructurePanel[];
   readonly trim: TrimLibrary;
   readonly nbtSuspensions?: readonly NbtSuspension[];
   readonly id: string;
@@ -257,7 +272,10 @@ export interface PlayableInteractable {
   readonly kind: NonNullable<BlockDescriptor['interact']>;
   readonly position: Vec3;
   readonly facing: CardinalFacing;
-  readonly hingePivot?: Vec3;
+  readonly panel?: Pick<
+    import('../../hooks/contract').CompiledAnchor,
+    'capability' | 'placement' | 'aperture' | 'position'
+  >;
   readonly connectsZones?: readonly [string, string];
 }
 

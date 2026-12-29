@@ -13,6 +13,12 @@ Ashfox assets share typed gameplay semantics across `model`, `structure`, `sprit
 ```ashfox
 ashfox 1
 module gameplay_rules {
+  export schema Hatch : anchor {
+    field leaf : string;
+    field angle : deg;
+    capability hinge { pivot = at; target = leaf; swing = angle; }
+  }
+
   export schema LootSpawn : anchor {
     field tier : enum(common, rare, epic) = common;
     field chance : float(0..1) = 0.65;
@@ -35,6 +41,8 @@ module gameplay_rules {
   }
 }
 ```
+
+A motion capability binds the anchor’s 3D `at` position to the pivot. Set `leaf` to a unique rigid joint in the model’s states and `angle` to its maximum absolute displacement in degrees. For a slide, use `capability slide` and bind `travel` to a `b` field in blocks. The state table owns motion.
 
 ### Supported Field Types
 

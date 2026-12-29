@@ -45,7 +45,7 @@ module slate_row_house {
           architecture { ceiling = beamed; baseboard = trim; }
           place hearth { asset = f_fireplace; at = (6, 1, 4); facing = west; against = wall; }
           place desk { asset = f_writing_desk; at = (5, 1, 2); facing = west; }
-          place stool { asset = f_tap_stool; at = (4, 1, 2); facing = east; }
+          place stool { asset = f_tap_stool; at = (3, 1, 2); facing = east; }
           scatter accounts { query = { all = [writing_set]; }; on = desk; count = 1; }
           place picture { asset = f_framed_painting; at = (4, 3, 2); facing = south; }
           place wall_lamp { asset = f_oak_sconce; at = (4, 3, 5); facing = north; }

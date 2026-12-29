@@ -72,7 +72,7 @@ const resolvePlacement = (
   files: FilesByPath,
   packages: DirectoryWorkspace['packages'],
 ) => {
-  const bones = buildHooksBoneContext(model.scene.nodes);
+  const bones = buildHooksBoneContext(model);
   const resolved = resolveDirectoryHooks(virtualPath, files, undefined, bones, packages);
   if (resolved.failure) return { failure: resolved.failure };
   const frames: CompiledAnchor[] = [];

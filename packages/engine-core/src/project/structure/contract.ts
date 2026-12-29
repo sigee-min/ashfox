@@ -312,6 +312,7 @@ export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureD
   readonly imports: readonly StructureImport[];
   readonly records?: Readonly<Record<string, import('../program/syntax/schemas').TypedDesign>>;
   readonly hookAliases?: readonly string[];
+  readonly exportsHookCapability?: boolean;
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
   readonly traits: AssetTraits;

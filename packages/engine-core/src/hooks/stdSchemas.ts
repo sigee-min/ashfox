@@ -41,6 +41,7 @@ const stdSchema = (
   name: string,
   targets: readonly HookTargetKind[],
   fields: readonly HookSchemaField[],
+  capability?: HookSchemaDecl['capability'],
 ): HookSchemaDecl =>
   Object.freeze({
     id: `std.${name}`,
@@ -49,6 +50,7 @@ const stdSchema = (
     exported: true,
     inline: false,
     targets: Object.freeze([...targets]),
+    ...(capability ? { capability } : {}),
     fields: Object.freeze([...fields]),
     span: STD_SPAN,
   });
@@ -122,7 +124,6 @@ export const STD_SCHEMAS: readonly HookSchemaDecl[] = Object.freeze([
     'door_hinge',
     ['anchor'],
     [
-      field('side', unionType('left', 'right'), true, enumVal('left')),
       field(
         'swing_deg',
         { kind: 'float', min: 15, max: 180 },
@@ -130,23 +131,24 @@ export const STD_SCHEMAS: readonly HookSchemaDecl[] = Object.freeze([
         numVal(90, 'degree'),
         'degree',
       ),
-      field('pivot_offset', { kind: 'vec3' }, true, undefined, 'block'),
-      field('target_id', { kind: 'string' }, true),
+      field('target_id', { kind: 'string' }, false),
       field('connects_a', { kind: 'string' }, true),
       field('connects_b', { kind: 'string' }, true),
       field('locked', { kind: 'bool' }, true, boolVal(false)),
     ],
+    { kind: 'hinge', pivot: 'at', target: 'target_id', swing: 'swing_deg' },
   ),
   stdSchema(
     'door_slide',
     ['anchor'],
     [
       field('travel', { kind: 'float', min: 0.1, max: 96 }, true, numVal(1, 'block'), 'block'),
-      field('target_id', { kind: 'string' }, true),
+      field('target_id', { kind: 'string' }, false),
       field('connects_a', { kind: 'string' }, true),
       field('connects_b', { kind: 'string' }, true),
       field('locked', { kind: 'bool' }, true, boolVal(false)),
     ],
+    { kind: 'slide', pivot: 'at', target: 'target_id', travel: 'travel' },
   ),
   stdSchema(
     'toggle_light',

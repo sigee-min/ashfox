@@ -196,10 +196,6 @@ export const buildObbFromBox = (
 
 export { obbToAabb };
 
-/** Transform a 3D point through a sequence of hook transform steps. */
-export const transformPoint = (point: Vec3, steps: readonly HookTransformStep[]): Vec3 =>
-  cleanVec3(applyAffine3(composeSteps(steps), point), HOOK_CLEAN);
-
 /** Propagate parent and post transforms onto a compiled anchor. */
 export const transformAnchor = (
   anchor: CompiledAnchor,

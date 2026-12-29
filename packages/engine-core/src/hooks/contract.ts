@@ -106,7 +106,12 @@ export interface HookSchemaField {
   readonly span: HookSourceSpan;
 }
 
+export type HookCapability =
+  | Readonly<{ kind: 'hinge'; pivot: 'at'; target: string; swing: string }>
+  | Readonly<{ kind: 'slide'; pivot: 'at'; target: string; travel: string }>;
+
 export interface HookSchemaDecl {
+  readonly capability?: HookCapability;
   readonly id: string;
   readonly namespace: string;
   readonly name: string;
@@ -252,6 +257,11 @@ export interface CompiledVolumeObb {
 export const LIGHT_PARTS = Symbol('light parts');
 
 export interface CompiledAnchor {
+  readonly placement?: string;
+  readonly aperture?: string;
+  readonly capability?:
+    | Readonly<{ kind: 'hinge'; target: string; swingDegrees: number }>
+    | Readonly<{ kind: 'slide'; target: string; travelBlocks: number }>;
   readonly [LIGHT_PARTS]?: { span: HookSourceSpan; emits?: string[]; exclude?: string[] };
   readonly id: string;
   readonly schema: string;
@@ -366,6 +376,7 @@ export type HookTransformStep =
   | Readonly<{ kind: 'rotate'; degrees: Vec3; pivot?: Vec3 }>;
 
 export interface HookTransformContext {
+  readonly states?: import('../model/compiled').CompiledModel['states'];
   readonly bones?: Readonly<Record<string, HookBoneTransform>>;
   readonly rooms?: Readonly<Record<string, HookRoomBounds>>;
   readonly floors?: Readonly<Record<string, HookFloorFrame>>;

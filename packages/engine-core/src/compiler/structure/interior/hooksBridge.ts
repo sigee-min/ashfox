@@ -1,14 +1,18 @@
+import { STD_SCHEMAS } from '../../../hooks/stdSchemas';
+import { canonicalRotatePoint } from '../../../model/transform';
+import { add3, scale3, sub3 } from '../../../math/vec3';
+import { PANEL_JOINT } from '../panels';
 import { surfaceOf } from '../../surface/surfaceLookup';
 import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
 import { linearRgbToHex } from '../../../textures/colorSpace';
 import { boxYawCosSin, rotateBoxCorner } from './propFootprint';
-import { resolvePartitionGeometry } from './partition';
 import type {
   CompiledAnchor,
   HookAnchorDecl,
   HookNumberUnit,
   HookPropAssignment,
   HooksDocument,
+  HookSchemaDecl,
   HookSourceSpan,
   HookSourceUnit,
 } from '../../../hooks/contract';
@@ -19,7 +23,6 @@ import type { SourcePosition } from '../../../project/source/contract';
 import { type AcousticSpace, type CardinalFacing } from '../../../project/structure/contract';
 import { clamp01, compareText } from '@ashfox/internal-contracts';
 import {
-  openingId,
   STATION_HOOK,
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorRoomInput,
@@ -27,55 +30,11 @@ import {
   type PlayableInteriorHook,
   type PlayableInteriorMeta,
   type StructureGrid,
-  type StructureOpeningMeta,
+  type StructurePanel,
 } from '../contract';
 import { packCellKey, type StructureCatalog } from '../tiles';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
-
-const doorPivotFor = (op: StructureOpeningMeta): Vec3 => {
-  const left = op.hinge !== 'right';
-  return op.wall === 'north' || op.wall === 'south'
-    ? [left ? op.from[0] : op.to[0] + 1, op.from[1], (op.from[2] + op.to[2] + 1) * 0.5]
-    : [(op.from[0] + op.to[0] + 1) * 0.5, op.from[1], left ? op.from[2] : op.to[2] + 1];
-};
-
-const emitRoomOpeningsAndAudio = (
-  catalog: StructureCatalog,
-  room: InteriorRoomInput,
-  hooks: PlayableInteriorHook[],
-): void => {
-  const doorKind = catalog.style(room.style_dna.arch).sliding_doors ? 'slide' : 'hinge';
-  for (const [idx, op] of room.openings.entries()) {
-    if (op.kind !== 'door') continue;
-    const opId = openingId(op, idx);
-    hooks.push({
-      kind: doorKind,
-      id: `${doorKind}_${opId}`,
-      position: [(op.from[0] + op.to[0] + 1) * 0.5, op.from[1], (op.from[2] + op.to[2] + 1) * 0.5],
-      facing: op.wall,
-      pivot: doorPivotFor(op),
-      travel: doorKind === 'slide' ? 1 : 90,
-      target_id: opId,
-    });
-  }
-  for (const vol of room.volumes) {
-    if (vol.kind !== 'partition') continue;
-    const doorway = resolvePartitionGeometry(room, vol)?.doorway;
-    if (!doorway?.slide) continue;
-    const [x0, y0, z0, x1, , z1] = doorway.slide.leafAt(doorway.from);
-    const pos: Vec3 = [(x0 + x1) / (2 * U), y0 / U, (z0 + z1) / (2 * U)];
-    hooks.push({
-      kind: 'slide',
-      id: `slide_${vol.id}`,
-      position: pos,
-      facing: vol.axis === 'x' ? 'north' : 'west',
-      pivot: pos,
-      travel: doorway.slide.travel,
-      target_id: vol.id,
-    });
-  }
-};
 
 const emitLightsAndAudio = (
   catalog: StructureCatalog,
@@ -152,9 +111,7 @@ export const emitPlayableInteriorMeta = (
   layoutHooks: readonly PlayableInteriorHook[],
   acousticSpace: AcousticSpace,
 ): PlayableInteriorMeta => {
-  const hooks: PlayableInteriorHook[] = [];
-  emitRoomOpeningsAndAudio(catalog, room, hooks);
-  hooks.push(...layoutHooks);
+  const hooks = [...layoutHooks];
   emitLightsAndAudio(catalog, room, ir, hooks);
   const w = Math.max(1, room.bounds_to[0] - room.bounds_from[0] + 1);
   const d = Math.max(1, room.bounds_to[2] - room.bounds_from[2] + 1);
@@ -191,14 +148,6 @@ const numProp = (
 const boolProp = (name: string, value: boolean, span: HookSourceSpan): HookPropAssignment =>
   Object.freeze({ name, value: Object.freeze({ kind: 'bool', value, span }), span });
 
-const vec3Prop = (
-  name: string,
-  value: Vec3,
-  unit: HookNumberUnit,
-  span: HookSourceSpan,
-): HookPropAssignment =>
-  Object.freeze({ name, value: Object.freeze({ kind: 'vec3', value, unit, span }), span });
-
 const nextUniqueAnchorId = (seen: Set<string>, rawId: string, roomId: string): string => {
   if (!seen.has(rawId)) {
     seen.add(rawId);
@@ -216,44 +165,6 @@ const nextUniqueAnchorId = (seen: Set<string>, rawId: string, roomId: string): s
   return deduped;
 };
 
-type DoorMotionHook = Extract<PlayableInteriorHook, { readonly kind: 'hinge' | 'slide' }>;
-
-const hingeSideFor = (hook: DoorMotionHook): 'left' | 'right' => {
-  const axis = hook.facing === 'north' || hook.facing === 'south' ? 0 : 2;
-  return hook.pivot[axis] > hook.position[axis] ? 'right' : 'left';
-};
-
-const pivotOffsetFor = (hook: DoorMotionHook): Vec3 =>
-  Object.freeze([
-    hook.pivot[0] - hook.position[0],
-    hook.pivot[1] - hook.position[1],
-    hook.pivot[2] - hook.position[2],
-  ]);
-
-const doorMotionSchemaAndProps = (
-  hook: DoorMotionHook,
-  span: HookSourceSpan,
-): { readonly schema: string; readonly props: readonly HookPropAssignment[] } =>
-  hook.kind === 'hinge'
-    ? {
-        schema: 'std.door_hinge',
-        props: [
-          refProp('side', hingeSideFor(hook), span),
-          numProp('swing_deg', hook.travel, 'degree', span),
-          vec3Prop('pivot_offset', pivotOffsetFor(hook), 'block', span),
-          boolProp('locked', false, span),
-          strProp('target_id', hook.target_id, span),
-        ],
-      }
-    : {
-        schema: 'std.door_slide',
-        props: [
-          numProp('travel', hook.travel, 'block', span),
-          boolProp('locked', false, span),
-          strProp('target_id', hook.target_id, span),
-        ],
-      };
-
 const schemaAndPropsForHook = (
   hook: PlayableInteriorHook,
   span: HookSourceSpan,
@@ -269,9 +180,6 @@ const schemaAndPropsForHook = (
           strProp('prop_id', hook.prop_id, span),
         ],
       };
-    case 'hinge':
-    case 'slide':
-      return doorMotionSchemaAndProps(hook, span);
     case 'toggle_light':
       return {
         schema: 'std.toggle_light',
@@ -325,10 +233,55 @@ const toInteriorAnchorDecl = (
   });
 };
 
+function motionSchemas(schemas: readonly HookSchemaDecl[]) {
+  const lookup = new Map<string, HookSchemaDecl>();
+  for (const schema of schemas) {
+    const cap = schema.capability;
+    if (!cap) continue;
+    const prior = lookup.get(cap.kind);
+    if (prior)
+      throw new Error('Ambiguous ' + cap.kind + ' capabilities: ' + prior.id + ', ' + schema.id);
+    lookup.set(cap.kind, schema);
+  }
+  return lookup;
+}
+
+const defaults = motionSchemas(STD_SCHEMAS);
+
+const panelDeclaration = (
+  panel: StructurePanel,
+  span: HookSourceSpan,
+  schemas: ReadonlyMap<string, HookSchemaDecl>,
+): HookAnchorDecl => {
+  const kind = panel.motion.startsWith('hinge') ? 'hinge' : 'slide';
+  const schema = schemas.get(kind) ?? defaults.get(kind);
+  const cap = schema?.capability;
+  if (!schema || !cap) throw new Error('Missing panel capability ' + kind);
+  const offset = canonicalRotatePoint(sub3(panel.pivot, [8, 0, 8]), [0, panel.rotation, 0]);
+  const at = add3(add3(panel.cell, [0.5, 0, 0.5]), scale3(offset, 1 / U));
+  const distance = Math.abs(panel.travel);
+  return {
+    kind: 'anchor',
+    id: panel.placement + ':' + PANEL_JOINT,
+    schema: schema.id,
+    at,
+    space: '3d',
+    facing: panel.facing,
+    span,
+    props: [
+      strProp(cap.target, PANEL_JOINT, span),
+      cap.kind === 'hinge'
+        ? numProp(cap.swing, distance, 'degree', span)
+        : numProp(cap.travel, distance / U, 'block', span),
+    ],
+  };
+};
+
 const compileInteriorAnchors = (
   gridId: string,
   anchors: readonly HookAnchorDecl[],
   validRoomIds: readonly string[],
+  schemas: readonly HookSchemaDecl[],
 ): readonly CompiledAnchor[] => {
   const unit: HookSourceUnit = Object.freeze({
     header: 'ashfox 1',
@@ -336,7 +289,7 @@ const compileInteriorAnchors = (
     id: gridId,
     file: `interior:${gridId}`,
     imports: Object.freeze([]),
-    schemas: Object.freeze([]),
+    schemas,
     anchors: Object.freeze(anchors),
     volumes: Object.freeze([]),
     cues: Object.freeze([]),
@@ -357,12 +310,14 @@ export const mergeInteriorHooks = (
   grid: StructureGrid,
   baseHooks: HooksDocument | undefined,
 ): HooksDocument | undefined => {
-  const interiors = grid.interiors;
-  if (!interiors || interiors.length === 0) return baseHooks;
+  const interiors = grid.interiors ?? [];
+  const panels = grid.panels ?? [];
+  if (!interiors.length && !panels.length) return baseHooks;
   const doc = baseHooks ?? emptyHooksDocument(grid.id);
   const seen = new Set(doc.anchors.map((a) => a.id));
   const span = generatedSpan(grid.id);
-  const anchorDecls: HookAnchorDecl[] = [];
+  const schemas = motionSchemas(doc.schemas);
+  const anchorDecls = panels.map((p) => panelDeclaration(p, span, schemas));
   const mounted = interiors.flatMap((room) => room.anchors ?? []);
   const projected = new Set(mounted.map((a) => a.id));
   for (const anchor of mounted) seen.add(anchor.id);
@@ -377,10 +332,20 @@ export const mergeInteriorHooks = (
   const validRoomIds = [
     ...new Set([...grid.rooms.map((r) => r.name), ...interiors.map((r) => r.room_id)]),
   ];
-  const extraAnchors = compileInteriorAnchors(grid.id, anchorDecls, validRoomIds);
-  const merged = [...doc.anchors, ...mounted, ...extraAnchors].sort((a, b) =>
-    compareText(a.id, b.id),
-  );
+  const extraAnchors = compileInteriorAnchors(grid.id, anchorDecls, validRoomIds, doc.schemas);
+  const targets = new Map(panels.map((p, i) => [anchorDecls[i]!.id, p]));
+  const merged = [
+    ...doc.anchors,
+    ...mounted,
+    ...extraAnchors.map((a) => {
+      const panel = targets.get(a.id);
+      if (!panel) return a;
+      const aperture = panel.opening?.aperture;
+      return { ...a, placement: panel.placement, ...(aperture ? { aperture } : {}) };
+    }),
+  ].sort((a, b) => compareText(a.id, b.id));
+  if (merged.some((a, i) => i > 0 && a.id === merged[i - 1]!.id))
+    throw new Error('Duplicate structure anchor in ' + grid.id);
   return Object.freeze({
     ...doc,
     anchors: Object.freeze(merged),

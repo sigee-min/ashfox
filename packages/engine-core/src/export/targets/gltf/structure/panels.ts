@@ -1,4 +1,5 @@
-import { cellIndices, readCell } from '../../../../compiler/structure/bricks';
+import { PANEL_JOINT as joint } from '../../../../compiler/structure/panels';
+import { readCell } from '../../../../compiler/structure/bricks';
 import {
   cacheBlockState,
   tileForBoxFace,
@@ -13,14 +14,9 @@ import {
   finalizeBatchDraft,
   pushQuad,
 } from '../../../../compiler/structure/mesh/batch';
-import {
-  trapdoorPivot,
-  shapeBoxSpecs,
-  DOOR_LEAF_CENTER,
-} from '../../../../compiler/structure/mesh/subvoxel';
+import { shapeBoxSpecs, DOOR_LEAF_CENTER } from '../../../../compiler/structure/mesh/subvoxel';
 import type { LocalBoxSpec } from '../../../../compiler/structure/mesh/shapes';
 import {
-  northForwardInstanceYaw,
   resolveStructureLayerMaterial,
   structureFrameOffset,
   DIRS6,
@@ -29,7 +25,11 @@ import {
   resolveTrimProfileAt,
   resolveStructureTrimProfile,
 } from '../../../../compiler/structure/trim/context';
-import type { BatchLayer, RegionalStructure } from '../../../../compiler/structure/contract';
+import type {
+  BatchLayer,
+  RegionalStructure,
+  StructurePanel,
+} from '../../../../compiler/structure/contract';
 import { add3, sub3, scale3 } from '../../../../math/vec3';
 import type { Vec3 } from '../../../../model/identity';
 import type { ModelColliderSet } from '../../../../model/collider';
@@ -45,15 +45,11 @@ import type { GltfImage, GltfMaterial } from '../contract';
 
 type States = NonNullable<CompiledModel['states']>;
 type PanelBox = Omit<LocalBoxSpec, 'layer'> & { layer: BatchLayer };
-type Shape = {
-  pivot: Vec3;
+type Shape = Pick<StructurePanel, 'pivot' | 'motion' | 'travel'> & {
   boxes: readonly PanelBox[];
   proxy: Pick<LocalBoxSpec, 'from' | 'to'>;
-  motion: States['parts'][number]['motion'];
-  travel: number;
   partition?: boolean;
 };
-const joint = 'panel';
 function poses({ motion, travel, partition }: Shape): States {
   const values = partition
     ? [0, travel, ...Array.from({ length: 10 }, (_, i) => i + 1)]
@@ -184,20 +180,15 @@ function encodePanel(product: RegionalStructure, id: string, shape: Shape): Pane
 function doorPanel(
   grid: RegionalStructure['grid'],
   i: number,
+  panel: StructurePanel,
   trim: ReturnType<typeof resolveStructureTrimProfile>,
-  place: Place,
 ) {
-  const [w, , d] = grid.size;
+  const { cell, motion, pivot, travel } = panel;
   const s = grid.states[readCell(grid.voxels, i)]!;
   const desc = s.descriptor;
   const lid = desc.shape === 'trapdoor';
-  const cell: Vec3 = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d];
-  const { parsed, facing } = cacheBlockState(s);
-  const p = parsed.properties,
-    top = p.half === 'top',
-    right = p.hinge === 'right';
-  const slide = !lid && grid.slidingDoors?.has(i);
-  const motion = lid ? 'hinge_x' : slide ? 'slide_x' : 'hinge_y';
+  const { parsed } = cacheBlockState(s);
+  const p = parsed.properties;
   const tile = lid
     ? desc.side
     : (desc.doorParts!.trim ?? resolveTrimProfileAt(grid, ...cell, trim).mullion_tile);
@@ -205,7 +196,7 @@ function doorPanel(
     block: s.block,
     properties: {
       half: p.half ?? (lid ? 'bottom' : 'lower'),
-      hinge: right ? 'right' : 'left',
+      hinge: p.hinge === 'right' ? 'right' : 'left',
       motion,
       trim: tile,
     },
@@ -226,57 +217,40 @@ function doorPanel(
   const proxy: LocalBoxSpec = lid
     ? boxes[0]!
     : { from: [0, 0, DOOR_LEAF_CENTER - 1.5], to: [16, 16, DOOR_LEAF_CENTER + 1.5] };
-  place(id, cell, northForwardInstanceYaw(facing), Number(p.open === 'true'), {
-    boxes,
-    proxy,
-    motion,
-    pivot: lid ? trapdoorPivot('north', top) : [right ? 14.5 : 1.5, 0, DOOR_LEAF_CENTER],
-    travel: (lid ? top : right) ? (slide ? -16 : -90) : slide ? 16 : 90,
-  });
+  return { id, shape: { boxes, proxy, motion, pivot, travel } };
 }
 
-type Place = (source: string, cell: Vec3, rotation: number, state: number, shape: Shape) => void;
 export function panelBlocks(product: RegionalStructure) {
   const { grid } = product;
   const offset = structureFrameOffset(grid);
   const trim = resolveStructureTrimProfile(grid);
   const definitions = new Map<string, () => PanelModel>();
   const cells: { source: string; position: Vec3; rotation: number; state: number }[] = [];
-  function place(source: string, cell: Vec3, rotation: number, state: number, shape: Shape) {
-    if (!definitions.has(source))
-      definitions.set(source, () => encodePanel(product, source, shape));
-    cells.push({ source, position: add3(offset, add3(cell, [0.5, 0, 0.5])), rotation, state });
+  for (const panel of grid.panels ?? []) {
+    const { source, cell, rotation, state } = panel;
+    const { id, shape } =
+      typeof source === 'number'
+        ? doorPanel(grid, source, panel, trim)
+        : partitionPanel(source, panel);
+    if (!definitions.has(id)) definitions.set(id, () => encodePanel(product, id, shape));
+    cells.push({ source: id, position: add3(offset, add3(cell, [0.5, 0, 0.5])), rotation, state });
   }
-  for (const i of cellIndices(grid.voxels, 1)) {
-    const s = grid.states[readCell(grid.voxels, i)]!;
-    const desc = s.descriptor;
-    const lid = desc.shape === 'trapdoor';
-    if ((!lid && desc.shape !== 'door') || grid.customTags.has(i)) continue;
-    doorPanel(grid, i, trim, place);
-  }
-  for (const room of grid.interiors ?? [])
-    for (const b of room.ir.boxes) {
-      if (!b.panel) continue;
-      const { profile, cell, axis, travel, state } = b.panel;
-      const local = ([x, y, z]: Vec3): Vec3 =>
-        axis === 'x' ? [x - state, y, z] : [z - state, y, 16 - x];
-      const a = local(sub3(b.from_16, scale3(cell, 16))),
-        c = local(sub3(b.to_16, scale3(cell, 16)));
-      const box: PanelBox = {
-        from: [a[0], a[1], Math.min(a[2], c[2])],
-        to: [c[0], c[1], Math.max(a[2], c[2])],
-        tileOverride: b.tile_id,
-        layer: b.layer,
-      };
-      const id = 'panel.' + sha256Digest(JSON.stringify([profile, box, travel])).slice(-64);
-      place(id, cell, axis === 'x' ? 0 : 270, state ? state + 1 : 0, {
-        boxes: [box],
-        proxy: box,
-        motion: 'slide_x',
-        pivot: center,
-        travel: travel * 16,
-        partition: true,
-      });
-    }
   return { definitions, cells };
+}
+
+function partitionPanel(b: Exclude<StructurePanel['source'], number>, panel: StructurePanel) {
+  const { profile, axis, state } = b.panel!;
+  const { cell, motion, pivot, travel } = panel;
+  const local = ([x, y, z]: Vec3): Vec3 =>
+    axis === 'x' ? [x - state, y, z] : [z - state, y, 16 - x];
+  const a = local(sub3(b.from_16, scale3(cell, 16))),
+    c = local(sub3(b.to_16, scale3(cell, 16)));
+  const box: PanelBox = {
+    from: [a[0], a[1], Math.min(a[2], c[2])],
+    to: [c[0], c[1], Math.max(a[2], c[2])],
+    tileOverride: b.tile_id,
+    layer: b.layer,
+  };
+  const id = 'panel.' + sha256Digest(JSON.stringify([profile, box, travel / 16])).slice(-64);
+  return { id, shape: { boxes: [box], proxy: box, motion, pivot, travel, partition: true } };
 }

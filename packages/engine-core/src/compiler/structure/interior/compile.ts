@@ -187,7 +187,15 @@ const finalizeInteriorRoom = (
   const { room_id } = roomInput;
   const structure = resolveStructuralOccupancy(roomInput, volumes.boxes, physics, room.shape);
   const shellBoxes = buildInteriorShell(state.catalog, roomInput, structure, physics);
-  const solved = solveInteriorLayout(state.catalog, roomInput, structure, shellBoxes, ownerPath);
+  const scope = occ === 0 ? room_id : room_id + '_' + occ;
+  const solved = solveInteriorLayout(
+    state.catalog,
+    roomInput,
+    structure,
+    shellBoxes,
+    scope,
+    ownerPath,
+  );
   const [sw, , sd] = state.size;
   for (const position of solved.hangingLights) {
     const [x, y, z] = position.map(Math.floor) as [number, number, number];
@@ -222,7 +230,7 @@ const finalizeInteriorRoom = (
     room.acousticSpace,
   );
   const oldPrefix = `${room_id}:`;
-  const newPrefix = `${room_id}_${occ}:`;
+  const newPrefix = scope + ':';
   const finalPlayableMeta =
     occ === 0
       ? playableMeta
@@ -245,7 +253,7 @@ const finalizeInteriorRoom = (
     nbt: nbtLowering,
   });
   return {
-    lightScope: occ === 0 ? room_id : room_id + '_' + occ,
+    lightScope: scope,
     room_id,
     input: roomInput,
     ir,
