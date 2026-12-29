@@ -584,6 +584,38 @@ module signals {
 }
 ```
 
+### Sharing tracks across rigs
+
+Declare a `tracks` group in a module or model to hold rig-independent keyframe
+tracks keyed by symbolic slot names. Export it to share across modules. Inside
+a motion or layer, use `bind <tracks> { slot = joint; ... }` to map every slot
+explicitly onto joints of the motion's rig. Missing slot bindings, unknown
+slots, invalid rig targets, or duplicate channels fail compilation.
+
+```text
+ashfox 1
+module wing_beats {
+  import "std/model/rig/winged" as bird;
+  import "std/model/rig/winged_quadruped" as drake;
+
+  tracks sweep {
+    track wing_l.rotation {
+      key 0s = (0, 0, -10deg) smooth;
+      key 1s = (0, 0, 10deg) smooth;
+    }
+  }
+
+  export motion bird_sweep : bird.WingedRig {
+    purpose = action; duration = 1s; fps = 30; loop = once;
+    bind sweep { wing_l = left_wing; }
+  }
+  export motion drake_sweep : drake.WingedQuadrupedRig {
+    purpose = action; duration = 1s; fps = 30; loop = once;
+    bind sweep { wing_l = wing_l; }
+  }
+}
+```
+
 ## 6. Assembly
 
 A `model` unit selects one concrete skeleton, zero or more distinct motions (`motions = [...]`),

@@ -125,10 +125,14 @@ const recordQNameDep = (qname: AssetQualifiedName | null | undefined, refs: File
   if (key) refs.dependencies.add(key);
 };
 
-/** Pose keys and grain recipes can reference an undotted name. */
+/** Pose keys, track bindings and grain recipes can reference module declarations. */
 const recordNameDep = (node: Record<string, unknown>, refs: FileRefSet): void => {
   if (node.kind === 'pose-key' && typeof node.poseId === 'string') {
     refs.dependencies.add(declarationKey(refs.localKey, 'pose', node.poseId));
+    return;
+  }
+  if (node.kind === 'track-binding') {
+    recordQNameDep(node.tracks as AssetQualifiedName, refs);
     return;
   }
   if (node.kind !== 'grain' && !(node.kind === 'property' && node.name === 'grain')) return;

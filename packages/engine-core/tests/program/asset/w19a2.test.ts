@@ -147,6 +147,34 @@ for (const [source, error] of [
   assert.ok(!bad.ok && bad.diagnostics.some((d) => d.code === error || d.message.includes(error)));
 }
 
+const rootTrack = forwardSource.match(/track root\.rotation \{[^}]+\}/u)![0];
+const boundTracks = forwardSource
+  .replace(
+    'export motion idle',
+    `tracks spin { ${rootTrack.replace('root.', 'limb.')} } export motion idle`,
+  )
+  .replace(rootTrack, 'bind spin { limb = root; }');
+const [baseFwd, boundFwd] = [compile('fwd', forwardSource), compile('fwd', boundTracks)];
+assert.ok(baseFwd.ok && boundFwd.ok);
+assert.deepEqual(boundFwd.products[0]!.model.animations, baseFwd.products[0]!.model.animations);
+for (const [source, error] of [
+  [boundTracks.replace('limb = root;', 'limb = missing;'), 'asset.motion-target'],
+  [boundTracks.replace('limb = root;', ''), 'Missing target binding'],
+  [boundTracks.replace('limb = root;', 'limb = root; extra = child;'), 'Unknown track slot'],
+  [boundTracks.replace('limb = root;', 'limb = root; limb = child;'), 'Duplicate track binding'],
+  [
+    boundTracks.replace('bind spin { limb = root; }', `bind spin { limb = root; } ${rootTrack}`),
+    'asset.duplicate-motion-track',
+  ],
+  [boundTracks.replace('bind spin { limb = root; }', rootTrack), 'asset.unused-declaration'],
+] as const) {
+  const bad = compile('fwd', source);
+  assert.ok(
+    !bad.ok && bad.diagnostics.some((d) => d.code === error || d.message.includes(error)),
+    error,
+  );
+}
+
 const INVALID_CASES: readonly (readonly [string, string, readonly string[]])[] = [
   [
     'design_cycle',

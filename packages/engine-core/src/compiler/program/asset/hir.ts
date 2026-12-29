@@ -2,7 +2,13 @@ import { compareText, declFailure } from '@ashfox/internal-contracts';
 import { deepFreeze, freeze } from '../../../immutable';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import type { WorkspaceCompilationClosure } from '../../../project/workspace/closure';
-import { buildModulePose, buildMotion, type ModulePose } from './hir/motion';
+import {
+  buildModulePose,
+  buildMotion,
+  buildTrackGroup,
+  type ModulePose,
+  type TypedTrackGroup,
+} from './hir/motion';
 import {
   buildAssetAssembly,
   buildRigContract,
@@ -242,7 +248,9 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
     fill('component', tables.components, buildComponent);
     const poses = nullRecord<ModulePose>();
     fill('pose', poses, buildModulePose);
-    fill('motion', tables.motions, (s, e) => buildMotion(s, e, poses));
+    const trackGroups = nullRecord<TypedTrackGroup>();
+    fill('tracks', trackGroups, buildTrackGroup);
+    fill('motion', tables.motions, (s, e) => buildMotion(s, e, poses, trackGroups));
     fill('asset', tables.assets, buildAssetAssembly);
     if (diagnostics.length > 0) throw new AssetBudgetAbort();
     const { socketContracts: _, ...hirTables } = tables;
