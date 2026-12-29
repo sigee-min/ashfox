@@ -21,6 +21,8 @@ model fireplace {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; soot = ramp(element.FlamePalette.char_smoke, ramps.cool); }
+      chart grateTooth : worn_steel {}
+      chart arch : coursed {}
       chart basalt_1 : coursed {}
       chart basalt_2 : coursed {}
       chart soot_back { layout = box; fill = soot; pattern stripe { paint = fill.shadow; axis = y; period = 4px; width = 1px; } }
@@ -94,6 +96,12 @@ model fireplace {
         cube andiron_l { collision { mode = exclude; } at = (-2u, 3u, -4u); size = (2u, 4u, 2u); surface = skin.worn_steel_1; }
         cube andiron_r { collision { mode = exclude; } at = (16u, 3u, -4u); size = (2u, 4u, 2u); surface = skin.worn_steel_1; }
         cube grate_bar { collision { mode = exclude; } at = (0u, 4u, -4u); size = (16u, 1u, 1u); surface = skin.worn_steel_2; }
+        cube grateTooth0 { collision { mode = exclude; } at = (1u, 5u, -4u); size = (1u, 2u, 1u); surface = skin.grateTooth; }
+        cube grateTooth1 { collision { mode = exclude; } at = (5u, 5u, -4u); size = (1u, 2u, 1u); surface = skin.grateTooth; }
+        cube grateTooth2 { collision { mode = exclude; } at = (10u, 5u, -4u); size = (1u, 2u, 1u); surface = skin.grateTooth; }
+        cube grateTooth3 { collision { mode = exclude; } at = (14u, 5u, -4u); size = (1u, 2u, 1u); surface = skin.grateTooth; }
+        cube archLeft { collision { mode = exclude; } at = (-4u, 16u, -5u); size = (2u, 3u, 2u); surface = skin.arch; }
+        cube archRight { collision { mode = exclude; } at = (18u, 16u, -5u); size = (2u, 3u, 2u); surface = skin.arch; }
         cube ember_core { collision { mode = exclude; } at = (0u, 4u, -2u); size = (16u, 1u, 6u); surface = bed.ember_bed; }
         cube log_bot_l { collision { mode = exclude; } at = (-1u, 5u, -1u); size = (8u, 2u, 3u); surface = skin.oak_1; }
         cube log_bot_r { collision { mode = exclude; } at = (10u, 5u, 1u); size = (7u, 2u, 3u); surface = skin.oak_5; }

@@ -43,13 +43,35 @@ structure cozy_hall {
   set { at = (2b, 1b, 2b); block = bed; }
   set { at = (4b, 2b, 1b); block = torch; }
 }`;
-  const base = compileStructureUnits(
-    testStructureCatalog,
-    'cozy_hall.ashfox',
-    new Map([['cozy_hall.ashfox', parseStructureSource(src, 'cozy_hall.ashfox')]]),
-    {},
-    (_o, spec) => spec,
-  );
+  const hall = (source: string) =>
+    compileStructureUnits(
+      testStructureCatalog,
+      'cozy_hall.ashfox',
+      new Map([['cozy_hall.ashfox', parseStructureSource(source, 'cozy_hall.ashfox')]]),
+      {},
+      (_o, spec) => spec,
+    );
+  const base = hall(src);
+  for (const facing of FACING_CHOICES) {
+    for (const part of ['head', 'foot']) {
+      const room = hall(src.replace('north, part = foot', facing + ', part = ' + part));
+      const axis = facing === 'north' || facing === 'south' ? 2 : 0;
+      const low = (facing === 'north' || facing === 'west') === (part === 'head');
+      const feet = new Set<number>();
+      for (const { role, positions } of room.bakedMesh.batches) {
+        if (role !== 'interior') continue;
+        for (let i = 0; i < positions.length; i += 3) {
+          if (positions[i + 1] === 1 && positions[i]! < -1 && positions[i + 2]! < -1)
+            feet.add(positions[i + axis]!);
+        }
+      }
+      assert.deepEqual(
+        [...feet].sort((a, b) => a - b),
+        low ? [-2.5, -2.375] : [-1.625, -1.5],
+        facing + ' ' + part,
+      );
+    }
+  }
   const withProps: typeof base = {
     ...base,
     customModels: { main_chest: uniqueModel.model, lamp: repeatModel.model },

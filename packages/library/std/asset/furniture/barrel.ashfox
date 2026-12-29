@@ -20,5 +20,5 @@ model barrel {
   skeleton = rigid.RigidRoot;
   use base : Base { rigging = rigid.RigidRig; skin = finishes.BarrelFinish; }
   use body : containers.Barrel { rigging = rigid.RigidRig; skin = finishes.BarrelFinish; }
-  use lid : containers.BoardLid { rigging = rigid.RigidRig; skin = finishes.BarrelLidFinish; }
+  use lid : containers.BoardLid { level = 12u; rigging = rigid.RigidRig; skin = finishes.BarrelLidFinish; }
 }

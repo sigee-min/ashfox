@@ -2,7 +2,7 @@ import { readCell } from '../bricks';
 import { shapeBoxSpecs, shapeRecipeRequirements } from './subvoxel';
 import { type BatchDraft, BatchStore, type MeshCtx, type NonFullScratch, pushQuad } from './batch';
 import { structureTileTextureId } from './atlasSheet';
-import { type LocalBoxSpec, setVec3 } from './shapes';
+import { exposedBoxFaces, type LocalBoxSpec, setVec3 } from './shapes';
 import { computeFaceShade, SHARED_FACE_SHADE } from './lightBake';
 import { resolveTrimProfileAt } from '../trim/context';
 import type { CompiledModel } from '../../../model/compiled';
@@ -149,8 +149,8 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
   const continuousBark = ctx.grid.auditProfile === 'tree';
   for (let v = 1; v < count; v += 1) {
     const desc = ctx.descriptors[v]!;
-    if (desc.solidOpaque) isOpaque[v] = 1;
     if (desc.shape !== 'full') continue;
+    if (desc.solidOpaque) isOpaque[v] = 1;
     isFull[v] = 1;
     const cached = ctx.parsedStates[v]!;
     const interior: 0 | 1 = isInteriorVoxelDescriptor(desc) ? 1 : 0;
@@ -329,8 +329,12 @@ export const isBoxBoundaryOccluded = (
   const nv = voxelAt(grid, nx, ny, nz);
   if (nv <= 0 || grid.customTags.has((ny * grid.size[2] + nz) * grid.size[0] + nx)) return false;
   const ndesc = descriptors[nv]!;
-  if (ndesc.solidOpaque) return true;
-  if (boxesAt === null || (shape !== 'pane' && shape !== 'door') || ndesc.shape !== shape)
+  if (ndesc.shape === 'full' && ndesc.solidOpaque) return true;
+  if (
+    boxesAt === null ||
+    (shape !== 'pane' && shape !== 'door' && shape !== 'boxes') ||
+    ndesc.shape !== shape
+  )
     return false;
   const [u0, u1, v0, v1] = [spec.from[uAxis], spec.to[uAxis], spec.from[vAxis], spec.to[vAxis]];
   const opposing = boxesAt(nv, nx, ny, nz).filter(
@@ -434,23 +438,31 @@ export const emitBoxSpecFaces = (
 export const createShapeLookup = (
   { grid, descriptors, parsedStates }: Pick<MeshCtx, 'grid' | 'descriptors' | 'parsedStates'>,
   baseProfile: ReturnType<typeof resolveStructureTrimProfile>,
-): ShapeLookup => {
-  type Variants = Map<string, ReturnType<ShapeLookup>>;
+): { boxesAt: ShapeLookup; facesAt: ShapeLookup } => {
+  type Variants = Map<string, { boxes: readonly LocalBoxSpec[]; faces?: readonly LocalBoxSpec[] }>;
   const lit: Variants[] = [],
     unlit: Variants[] = [];
-  return (v, x, y, z) => {
+  const lookup = (v: number, x: number, y: number, z: number) => {
     const desc = descriptors[v]!;
     const req = shapeRecipeRequirements(desc);
     const glow = req.needsGlow && isNearEnclosedRoom(grid, x, y, z);
     const trim = req.needsTrim ? resolveTrimProfileAt(grid, x, y, z, baseProfile).mullion_tile : '';
     const palette = glow ? lit : unlit;
-    const variants = (palette[v] ??= new Map<string, ReturnType<ShapeLookup>>());
+    const variants = (palette[v] ??= new Map());
     const hit = variants.get(trim);
     if (hit) return hit;
     const { parsed, facing } = parsedStates[v]!;
     const boxes = shapeBoxSpecs(desc, parsed, facing, glow, trim);
-    variants.set(trim, boxes);
-    return boxes;
+    const variant = { boxes, faces: desc.shape === 'boxes' ? undefined : boxes };
+    variants.set(trim, variant);
+    return variant;
+  };
+  return {
+    boxesAt: (v, x, y, z) => lookup(v, x, y, z).boxes,
+    facesAt: (v, x, y, z) => {
+      const variant = lookup(v, x, y, z);
+      return (variant.faces ??= exposedBoxFaces(variant.boxes));
+    },
   };
 };
 

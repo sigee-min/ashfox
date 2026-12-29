@@ -42,7 +42,8 @@ model market_counter {
         cube top_cap { collision { mode = proxy; box { from = (0u, -1u, 0u); to = (32u, 1u, 16u); } } at = (-8u, 15u, -8u); size = (32u, 1u, 16u); surface = skin.oak_9; }
         cube lip_n { collision { mode = exclude; } at = (-8u, 13u, -8u); size = (32u, 1u, 1u); surface = skin.oak_3; }
         cube lip_s { collision { mode = exclude; } at = (-8u, 13u, 7u); size = (32u, 1u, 1u); surface = skin.oak_3; }
-        cube plinth { collision { mode = exclude; } at = (-7u, 0u, -6u); size = (30u, 2u, 12u); surface = skin.oak_4; }
+        cube frontTie { collision { mode = exclude; } at = (-7u, 0u, -6u); size = (30u, 2u, 2u); surface = skin.oak_4; }
+        cube rearTie { collision { mode = exclude; } at = (-7u, 0u, 4u); size = (30u, 2u, 2u); surface = skin.oak_4; }
         cube back_panel { collision { mode = proxy; box { from = (0u, -2u, 0u); to = (30u, 12u, 2u); } } at = (-7u, 2u, 5u); size = (30u, 11u, 1u); surface = skin.spruce_1; }
         cube rail_bot { collision { mode = exclude; } at = (-7u, 2u, 6u); size = (30u, 1u, 1u); surface = skin.oak_5; }
         cube rail_top { collision { mode = exclude; } at = (-7u, 12u, 6u); size = (30u, 1u, 1u); surface = skin.oak_5; }
@@ -53,7 +54,7 @@ model market_counter {
         cube boss_l { collision { mode = exclude; } at = (-4u, 4u, 6u); size = (5u, 5u, 1u); surface = skin.birch_2; }
         cube boss_m { collision { mode = exclude; } at = (5u, 4u, 6u); size = (6u, 5u, 1u); surface = skin.birch_3; }
         cube boss_r { collision { mode = exclude; } at = (15u, 4u, 6u); size = (5u, 5u, 1u); surface = skin.birch_2; }
-        cube foot_rail { collision { mode = exclude; } at = (-6u, 2u, 7u); size = (28u, 1u, 1u); surface = skin.brass_1; }
+        cube foot_rail { collision { mode = exclude; } at = (-8u, 2u, 7u); size = (32u, 1u, 1u); surface = skin.brass_1; }
         cube bracket_l { collision { mode = exclude; } at = (-5u, 1u, 6u); size = (1u, 1u, 2u); surface = skin.worn_steel_1; }
         cube bracket_r { collision { mode = exclude; } at = (20u, 1u, 6u); size = (1u, 1u, 2u); surface = skin.worn_steel_1; }
         cube left { collision { mode = exclude; } at = (-7u, 2u, -6u); size = (2u, 11u, 11u); surface = skin.oak_7; }

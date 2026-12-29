@@ -13,9 +13,12 @@ model anvil {
       bone root {
         cube stump { at = (-5u, 0u, -5u); size = (10u, 7u, 10u); surface = skin.oak1; }
         cube foot { at = (-5u, 7u, -4u); size = (10u, 2u, 8u); surface = skin.worn_steel1; }
-        cube waist { at = (-3u, 9u, -3u); size = (6u, 4u, 6u); surface = skin.basalt1; }
+        cube neck { collision { mode = proxy; box { from = (0u, 0u, 0u); to = (6u, 4u, 6u); } } at = (-3u, 9u, -3u); size = (6u, 1u, 6u); surface = skin.basalt1; }
+        cube waist { collision { mode = exclude; } at = (-2u, 10u, -2u); size = (4u, 2u, 4u); surface = skin.waist; }
+        cube shoulder { collision { mode = exclude; } at = (-4u, 12u, -3u); size = (8u, 1u, 6u); surface = skin.shoulder; }
         cube plate { at = (-7u, 13u, -3u); size = (14u, 2u, 6u); surface = skin.worn_steel2; }
-        cube horn { at = (7u, 13u, -2u); size = (4u, 2u, 4u); surface = skin.brass1; }
+        cube horn { collision { mode = proxy; box { from = (0u, 0u, 0u); to = (4u, 2u, 4u); } } at = (7u, 13u, -2u); size = (2u, 2u, 4u); surface = skin.horn; }
+        cube tip { collision { mode = exclude; } at = (9u, 14u, -1u); size = (2u, 1u, 2u); surface = skin.brass1; }
         cube strap { at = (-5u, 4u, -6u); size = (10u, 2u, 1u); surface = skin.worn_steel3; }
         cube studLeft { at = (-4u, 4u, -7u); size = (2u, 2u, 1u); surface = skin.brass2; }
         cube studRight { at = (2u, 4u, -7u); size = (2u, 2u, 1u); surface = skin.brass2; }

@@ -7,15 +7,18 @@ module tables {
     top = iron_block;
     interact = workstation;
     boxes = [
-      { from = (0,13.5,0); to = (16,16,16); role = top; layer = opaque; },
-      { from = (0.75,12,0.75); to = (15.25,13.5,15.25); role = side; layer = opaque; skip_mask = 16; },
-      { from = (1.5,0,1.5); to = (4,12,4); role = side; layer = opaque; skip_mask = 16; },
-      { from = (12,0,1.5); to = (14.5,12,4); role = side; layer = opaque; skip_mask = 16; },
-      { from = (1.5,0,12); to = (4,12,14.5); role = side; layer = opaque; skip_mask = 16; },
-      { from = (12,0,12); to = (14.5,12,14.5); role = side; layer = opaque; skip_mask = 16; },
-      { from = (2,3,4); to = (3.5,4.5,12); trim = true; layer = opaque; },
-      { from = (12.5,3,4); to = (14,4.5,12); trim = true; layer = opaque; },
-      { from = (3.5,3,7.25); to = (12.5,4.5,8.75); trim = true; layer = opaque; }
+      { from = (0,14,0); to = (16,16,16); role = top; },
+      { from = (2,0,2); to = (4,14,4); role = side; },
+      { from = (2,0,12); to = (4,14,14); role = side; },
+      { from = (2,11,4); to = (3,14,12); role = side; },
+      { from = (2,3,4); to = (3,5,12); surface = spruce_planks; },
+      { from = (12,0,2); to = (14,14,4); role = side; },
+      { from = (12,0,12); to = (14,14,14); role = side; },
+      { from = (12,11,4); to = (13,14,12); role = side; },
+      { from = (12,3,4); to = (13,5,12); surface = spruce_planks; },
+      { from = (4,11,2); to = (12,14,3); role = side; },
+      { from = (4,11,13); to = (12,14,14); role = side; },
+      { from = (3,3,7); to = (12,4,9); surface = spruce_planks; }
     ];
   }
   export design block_fletching_table : block {
@@ -25,15 +28,18 @@ module tables {
     top = oak_planks;
     interact = workstation;
     boxes = [
-      { from = (0,13.5,0); to = (16,16,16); role = top; layer = opaque; },
-      { from = (0.75,12,0.75); to = (15.25,13.5,15.25); role = side; layer = opaque; skip_mask = 16; },
-      { from = (1.5,0,1.5); to = (4,12,4); role = side; layer = opaque; skip_mask = 16; },
-      { from = (12,0,1.5); to = (14.5,12,4); role = side; layer = opaque; skip_mask = 16; },
-      { from = (1.5,0,12); to = (4,12,14.5); role = side; layer = opaque; skip_mask = 16; },
-      { from = (12,0,12); to = (14.5,12,14.5); role = side; layer = opaque; skip_mask = 16; },
-      { from = (2,3,4); to = (3.5,4.5,12); trim = true; layer = opaque; },
-      { from = (12.5,3,4); to = (14,4.5,12); trim = true; layer = opaque; },
-      { from = (3.5,3,7.25); to = (12.5,4.5,8.75); trim = true; layer = opaque; }
+      { from = (0,14,0); to = (16,16,16); role = top; },
+      { from = (2,0,2); to = (4,14,4); role = side; },
+      { from = (2,0,12); to = (4,14,14); role = side; },
+      { from = (2,11,4); to = (3,14,12); role = side; },
+      { from = (2,3,4); to = (3,5,12); surface = spruce_planks; },
+      { from = (12,0,2); to = (14,14,4); role = side; },
+      { from = (12,0,12); to = (14,14,14); role = side; },
+      { from = (12,11,4); to = (13,14,12); role = side; },
+      { from = (12,3,4); to = (13,5,12); surface = spruce_planks; },
+      { from = (4,11,2); to = (12,14,3); role = side; },
+      { from = (4,11,13); to = (12,14,14); role = side; },
+      { from = (3,3,7); to = (12,4,9); surface = spruce_planks; }
     ];
   }
   export design block_cartography_table : block {
@@ -43,15 +49,18 @@ module tables {
     top = oak_planks;
     interact = workstation;
     boxes = [
-      { from = (0,13.5,0); to = (16,16,16); role = top; layer = opaque; },
-      { from = (0.75,12,0.75); to = (15.25,13.5,15.25); role = side; layer = opaque; skip_mask = 16; },
-      { from = (1.5,0,1.5); to = (4,12,4); role = side; layer = opaque; skip_mask = 16; },
-      { from = (12,0,1.5); to = (14.5,12,4); role = side; layer = opaque; skip_mask = 16; },
-      { from = (1.5,0,12); to = (4,12,14.5); role = side; layer = opaque; skip_mask = 16; },
-      { from = (12,0,12); to = (14.5,12,14.5); role = side; layer = opaque; skip_mask = 16; },
-      { from = (2,3,4); to = (3.5,4.5,12); trim = true; layer = opaque; },
-      { from = (12.5,3,4); to = (14,4.5,12); trim = true; layer = opaque; },
-      { from = (3.5,3,7.25); to = (12.5,4.5,8.75); trim = true; layer = opaque; }
+      { from = (0,14,0); to = (16,16,16); role = top; },
+      { from = (2,0,2); to = (4,14,4); role = side; },
+      { from = (2,0,12); to = (4,14,14); role = side; },
+      { from = (2,11,4); to = (3,14,12); role = side; },
+      { from = (2,3,4); to = (3,5,12); surface = spruce_planks; },
+      { from = (12,0,2); to = (14,14,4); role = side; },
+      { from = (12,0,12); to = (14,14,14); role = side; },
+      { from = (12,11,4); to = (13,14,12); role = side; },
+      { from = (12,3,4); to = (13,5,12); surface = spruce_planks; },
+      { from = (4,11,2); to = (12,14,3); role = side; },
+      { from = (4,11,13); to = (12,14,14); role = side; },
+      { from = (3,3,7); to = (12,4,9); surface = spruce_planks; }
     ];
   }
   export design block_chest : block {

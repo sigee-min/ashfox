@@ -46,7 +46,7 @@ const readNeighborFaceMask = (
     NB_FACE_SCRATCH.fill(0);
     return;
   }
-  if (ndesc.solidOpaque) {
+  if (ndesc.shape === 'full' && ndesc.solidOpaque) {
     NB_FACE_SCRATCH.fill(1);
     return;
   }

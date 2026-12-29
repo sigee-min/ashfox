@@ -39,7 +39,7 @@ export function planVoxelFaces(id: string, model: StructureArchetype) {
   } = grid;
   const parsedStates = states.map(cacheBlockState);
   const descriptors = states.map((s) => s.descriptor);
-  const lookup = createShapeLookup(
+  const { boxesAt } = createShapeLookup(
     { grid, parsedStates, descriptors },
     resolveStructureTrimProfile(grid),
   );
@@ -70,7 +70,7 @@ export function planVoxelFaces(id: string, model: StructureArchetype) {
   const whole = [full];
   const variants = states.map(() => new Map<readonly LocalBoxSpec[], ReturnType<typeof boxes>>());
   const shape = (v: number, x: number, y: number, z: number) =>
-    descriptors[v]!.shape === 'full' ? whole : lookup(v, x, y, z);
+    descriptors[v]!.shape === 'full' ? whole : boxesAt(v, x, y, z);
   for (const i of cellIndices(grid.voxels, 1)) {
     const v = editableState(grid, i);
     if (!v) continue;
@@ -148,7 +148,7 @@ function structureCells(
     const desc = states[v]!.descriptor;
     const boxes = boxesAt(v, blockNames[v]!, x, y, z);
     const { material, standable, climbable } = desc;
-    const proxy = states[v]!.collision;
+    const proxy = desc.collision;
     const solid = occupancy.solidAt(x, y, z).length > 0;
     const emissive = desc.layer === 'emissive';
     const collision = section.collision({

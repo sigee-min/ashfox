@@ -12,6 +12,8 @@ model lantern {
     texture metal {
       density = 2; background = base; background_alpha = 255;
       palette { base = metal.MetalParams.iron_shadow; }
+      chart handle : frame.basalt {}
+      chart grip : frame.basalt {}
       chart shade : frame.basalt {
         pattern gradient { to = fill.light; axis = y; space = model; soft = 0.6; }
       }
@@ -28,7 +30,9 @@ model lantern {
       bone root {
         cube hoodFront { at = (-2u, 7u, -2u); size = (4u, 1u, 1u); surface = skin.shade; }
         cube hoodBack { at = (-2u, 7u, 1u); size = (4u, 1u, 1u); surface = skin.shade; }
-        cube collar { at = (-1.5u, 2u, -1u); size = (1u, 1u, 2u); mirror_x = right; surface = skin.collar; }
+        cube collar { collision { mode = exclude; } at = (-2u, 2u, -1u); size = (1u, 1u, 2u); mirror_x = right; surface = skin.collar; }
+        cube handle { collision { mode = exclude; } at = (-2u, 10u, -1u); size = (1u, 3u, 2u); mirror_x = handleR; surface = skin.handle; }
+        cube grip { collision { mode = exclude; } at = (-2u, 13u, -1u); size = (4u, 1u, 2u); surface = skin.grip; }
       }
     }
   }

@@ -41,10 +41,15 @@ module fixtures {
     interact = repair;
     keys = [facing];
     boxes = [
-      { from = (2,0,2); to = (14,4,14); },
-      { from = (4,4,3); to = (12,5,13); },
-      { from = (6,5,4); to = (10,10,12); },
-      { from = (3,10,0); to = (13,16,16); }
+      { from = (2,0,2); to = (14,2,14); surface = iron_flue; },
+      { from = (4,2,3); to = (12,4,13); },
+      { from = (5,4,5); to = (11,6,11); surface = iron_flue; },
+      { from = (6,6,6); to = (10,10,10); surface = iron_flue; },
+      { from = (5,10,5); to = (11,12,12); },
+      { from = (3,12,5); to = (13,16,15); },
+      { from = (5,13,2); to = (11,16,5); },
+      { from = (7,14,0); to = (9,16,2); },
+      { from = (4,13,15); to = (12,16,16); }
     ];
   }
   export design block_chipped_anvil : block {
@@ -54,10 +59,15 @@ module fixtures {
     interact = repair;
     keys = [facing];
     boxes = [
-      { from = (2,0,2); to = (14,4,14); },
-      { from = (4,4,3); to = (12,5,13); },
-      { from = (6,5,4); to = (10,10,12); },
-      { from = (3,10,0); to = (13,16,16); }
+      { from = (2,0,2); to = (14,2,14); surface = iron_flue; },
+      { from = (4,2,3); to = (12,4,13); },
+      { from = (5,4,5); to = (11,6,11); surface = iron_flue; },
+      { from = (6,6,6); to = (10,10,10); surface = iron_flue; },
+      { from = (5,10,5); to = (11,12,12); },
+      { from = (3,12,5); to = (13,16,15); },
+      { from = (5,13,2); to = (11,16,5); },
+      { from = (7,14,0); to = (9,16,2); },
+      { from = (4,13,15); to = (12,16,16); }
     ];
   }
   export design block_damaged_anvil : block {
@@ -67,10 +77,15 @@ module fixtures {
     interact = repair;
     keys = [facing];
     boxes = [
-      { from = (2,0,2); to = (14,4,14); },
-      { from = (4,4,3); to = (12,5,13); },
-      { from = (6,5,4); to = (10,10,12); },
-      { from = (3,10,0); to = (13,16,16); }
+      { from = (2,0,2); to = (14,2,14); surface = iron_flue; },
+      { from = (4,2,3); to = (12,4,13); },
+      { from = (5,4,5); to = (11,6,11); surface = iron_flue; },
+      { from = (6,6,6); to = (10,10,10); surface = iron_flue; },
+      { from = (5,10,5); to = (11,12,12); },
+      { from = (3,12,5); to = (13,16,15); },
+      { from = (5,13,2); to = (11,16,5); },
+      { from = (7,14,0); to = (9,16,2); },
+      { from = (4,13,15); to = (12,16,16); }
     ];
   }
   export design block_red_carpet : block {
