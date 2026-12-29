@@ -23,10 +23,8 @@ import {
 } from './adapter';
 import { bakeMirroredBoneFrames } from './adapter/mirrorBake';
 import { ProjectExportError } from './contract';
-import { validateMinecraftActorProfile } from './targetCheck/actor';
 import { validateAnimationExportCapabilities } from './targetCheck/animation';
-import { validateJavaBlockProfile } from './targetCheck/block';
-import { validateGltfProfile } from './targetCheck/gltf';
+import { validateTargetProfile } from './targetCheck/profile';
 import { exportProfileForAdapter, type ExportPreset } from './targetPlan';
 
 export interface ValidatedExportTarget<TProfileId extends ExportFormatProfile['id']> {
@@ -171,9 +169,7 @@ export const validateExportTarget = <TProfileId extends ExportFormatProfile['id'
   const canonicalReport = validateProjectDocument(canonical);
   const adapterContext = createValidationContext();
   const visibleNodeIds = effectivelyVisibleSceneNodeIds(document);
-  validateJavaBlockProfile(document, visibleNodeIds, adapterContext.add);
-  validateMinecraftActorProfile(document, visibleNodeIds, adapterContext.add);
-  validateGltfProfile(document, visibleNodeIds, adapterContext.add);
+  validateTargetProfile(document, visibleNodeIds, adapterContext.add);
   const animationCapabilities = validateAnimationExportCapabilities(
     document,
     visibleNodeIds,

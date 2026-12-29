@@ -1,56 +1,26 @@
-import { isIdentityScale } from '../../math/vec3';
-import type { ExportAdaptedDocument } from '../adapter';
 import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
 import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
-import type { AnimationEffect, Vec3 } from '../../model';
+import type { AnimationEffect } from '../../model';
 import type { FindingSink, InvariantFinding } from '../../validation/contract';
+import type { ExportAdaptedDocument } from '../adapter';
+import { targetDisplayName } from './profile';
 
 const MAX_TARGET_ANIMATION_SAMPLES = 1_000_000;
 const MAX_TARGET_ANIMATION_OUTPUT_SCALARS = 8_000_000;
 
-export const addFinding = (
+type AnimationClip = ExportAdaptedDocument['animations'][string];
+type TriggerChannel = AnimationClip['triggers'][string];
+type ErrorExtra = Partial<Pick<InvariantFinding, 'entityIds' | 'clipIds' | 'fix'>>;
+
+const addError = (
   add: FindingSink,
-  code: InvariantFinding['code'],
-  severity: InvariantFinding['severity'],
   path: string,
   message: string,
-  extra?: Partial<Pick<InvariantFinding, 'entityIds' | 'assetIds' | 'clipIds' | 'fix'>>,
-): void => add({ code, severity, path, message, ...extra });
+  extra?: ErrorExtra,
+  code: InvariantFinding['code'] = 'format.unsupported_data',
+): void => add({ code, severity: 'error', path, message, ...extra });
 
-export const requireIdentityScale = (
-  scale: Vec3,
-  nodeId: string,
-  path: string,
-  message: string,
-  add: FindingSink,
-): void => {
-  if (!isIdentityScale(scale)) {
-    addFinding(add, 'format.unbaked_transform', 'error', `${path}.transform.scale`, message, {
-      entityIds: [nodeId],
-    });
-  }
-};
-
-export const requireUnmirroredCube = (
-  mirror: boolean | undefined,
-  nodeId: string,
-  path: string,
-  targetLabel: string,
-  add: FindingSink,
-): void => {
-  if (mirror) {
-    addFinding(
-      add,
-      'format.unsupported_data',
-      'error',
-      `${path}.mirror`,
-      `${targetLabel} requires mirrored UVs to be baked into explicit face UVs.`,
-      { entityIds: [nodeId] },
-    );
-  }
-};
-
-const clipSampleCount = (clip: ExportAdaptedDocument['animations'][string]): number => {
+const clipSampleCount = (clip: AnimationClip): number => {
   const sampleProduct = clip.durationSeconds * clip.fps;
   return Number.isFinite(sampleProduct) &&
     sampleProduct >= 0 &&
@@ -74,10 +44,8 @@ const validateClipChannelSamples = (
   if (animatedChannels.length === 0) return true;
   const fix = 'Reduce animated channels, duration, or FPS before exporting this target.';
   if (sampleCount > MAX_TARGET_ANIMATION_SAMPLES / animatedChannels.length) {
-    addFinding(
+    addError(
       add,
-      'format.unsupported_data',
-      'error',
       `animations.${clip.id}.channels`,
       'Animated channels exceed the bounded target sampling budget.',
       { clipIds: [clip.id], fix },
@@ -90,10 +58,8 @@ const validateClipChannelSamples = (
     0,
   );
   if (exceedsOutputBudget(outputScalars, totals.outputScalars)) {
-    addFinding(
+    addError(
       add,
-      'format.unsupported_data',
-      'error',
       `animations.${clip.id}.channels`,
       'Animation output allocations exceed the bounded target output budget.',
       { clipIds: [clip.id], fix },
@@ -102,17 +68,10 @@ const validateClipChannelSamples = (
   }
   totals.outputScalars += outputScalars;
   if (totals.samples > MAX_TARGET_ANIMATION_SAMPLES) {
-    addFinding(
-      add,
-      'format.unsupported_data',
-      'error',
-      'animations',
-      'Project animation sampling exceeds the bounded target budget.',
-      {
-        clipIds: [clip.id],
-        fix: 'Reduce animation duration, FPS, or channel count before exporting this target.',
-      },
-    );
+    addError(add, 'animations', 'Project animation sampling exceeds the bounded target budget.', {
+      clipIds: [clip.id],
+      fix: 'Reduce animation duration, FPS, or channel count before exporting this target.',
+    });
     return false;
   }
   return true;
@@ -126,33 +85,17 @@ const validateAnimationSamplingBudget = (
   for (const clip of Object.values(document.animations)) {
     const sampleCount = clipSampleCount(clip);
     if (!Number.isSafeInteger(sampleCount) || sampleCount > MAX_TARGET_ANIMATION_SAMPLES) {
-      addFinding(
+      addError(
         add,
-        'format.unsupported_data',
-        'error',
         `animations.${clip.id}.durationSeconds`,
         'Animation duration and FPS exceed the bounded target sampling budget.',
-        {
-          clipIds: [clip.id],
-          fix: 'Reduce duration or FPS before exporting this target.',
-        },
+        { clipIds: [clip.id], fix: 'Reduce duration or FPS before exporting this target.' },
       );
       continue;
     }
     if (!validateClipChannelSamples(clip, sampleCount, totals, add)) return;
   }
 };
-
-const targetNameFor = (
-  document: ExportAdaptedDocument,
-): 'glTF' | 'Bedrock' | 'GeckoLib 5' | null =>
-  document.formatProfile.id === 'gltf.2'
-    ? 'glTF'
-    : document.formatProfile.id === 'minecraft.bedrock'
-      ? 'Bedrock'
-      : document.formatProfile.id === 'minecraft.java.geckolib5'
-        ? 'GeckoLib 5'
-        : null;
 
 const validateClipChannel = (
   document: ExportAdaptedDocument,
@@ -173,10 +116,8 @@ const validateClipChannel = (
       target === undefined
         ? 'does not resolve to a scene node and would be omitted.'
         : 'is hidden and would be omitted.';
-    addFinding(
+    addError(
       add,
-      'format.unsupported_data',
-      'error',
       `${channelPath}.targetNodeId`,
       `${targetName} animation channel target "${channel.targetNodeId}" ${reason}`,
       { entityIds: [target?.id ?? channel.targetNodeId], clipIds: [clipId] },
@@ -184,10 +125,8 @@ const validateClipChannel = (
   }
   if (isActor ? target && !visible : !visibleNodeIds.has(channel.targetNodeId)) return;
   if (isActor && target && target.kind !== 'bone') {
-    addFinding(
+    addError(
       add,
-      'format.unsupported_data',
-      'error',
       `${channelPath}.targetNodeId`,
       `${targetName} transform channels may only target bones.`,
       { entityIds: [channel.targetNodeId], clipIds: [clipId] },
@@ -195,44 +134,18 @@ const validateClipChannel = (
   }
   const propKey = `${channel.targetNodeId}:${channel.property}`;
   if (targetProperties.has(propKey)) {
-    addFinding(
+    addError(
       add,
-      'animation.channel_duplicate',
-      'error',
       channelPath,
       isActor
         ? `${targetName} allows one ${channel.property} channel per bone and clip.`
         : 'glTF allows one animation channel per node transform path.',
       { clipIds: [clipId] },
+      'animation.channel_duplicate',
     );
   }
   targetProperties.set(propKey, channelId);
 };
-
-const validateClipChannelConstraints = (
-  document: ExportAdaptedDocument,
-  targetName: 'glTF' | 'Bedrock' | 'GeckoLib 5',
-  clip: AnimationClip,
-  visibleNodeIds: ReadonlySet<string>,
-  add: FindingSink,
-): void => {
-  const targetProperties = new Map<string, string>();
-  for (const [channelId, channel] of Object.entries(clip.channels)) {
-    validateClipChannel(
-      document,
-      targetName,
-      clip.id,
-      channelId,
-      channel,
-      visibleNodeIds,
-      targetProperties,
-      add,
-    );
-  }
-};
-
-type AnimationClip = ExportAdaptedDocument['animations'][string];
-type TriggerChannel = AnimationClip['triggers'][string];
 
 const validateLocatorKeyframe = (
   document: ExportAdaptedDocument,
@@ -251,10 +164,8 @@ const validateLocatorKeyframe = (
     const locator = document.scene.nodes[effect.locatorId];
     if (locator !== undefined && visibleNodeIds.has(locator.id)) continue;
     const valuePath = Array.isArray(keyframe.value) ? `.value[${effectIndex}]` : '.value';
-    addFinding(
+    addError(
       add,
-      'format.unsupported_data',
-      'error',
       `animations.${clip.id}.triggers.${trigger.id}.keys[${keyIndex}]${valuePath}.locatorId`,
       `${targetName} ${trigger.type} effect locator "${effect.locatorId}" is hidden and would be omitted.`,
       { entityIds: [effect.locatorId], clipIds: [clip.id] },
@@ -293,10 +204,22 @@ export const validateAnimationExportCapabilities = (
   add: FindingSink,
 ): ProjectAnimationCapabilityReport => {
   validateAnimationSamplingBudget(document, add);
-  const targetName = targetNameFor(document);
+  const targetName = targetDisplayName(document.formatProfile.id);
   if (targetName !== null) {
     for (const clip of Object.values(document.animations)) {
-      validateClipChannelConstraints(document, targetName, clip, visibleNodeIds, add);
+      const targetProperties = new Map<string, string>();
+      for (const [channelId, channel] of Object.entries(clip.channels)) {
+        validateClipChannel(
+          document,
+          targetName,
+          clip.id,
+          channelId,
+          channel,
+          visibleNodeIds,
+          targetProperties,
+          add,
+        );
+      }
     }
     if (targetName !== 'glTF') {
       validateAnimationLocatorVisibility(document, targetName, visibleNodeIds, add);
@@ -305,13 +228,12 @@ export const validateAnimationExportCapabilities = (
   const report = analyzeProjectAnimationCapabilities(document, document.formatProfile.id);
   for (const clip of report.clips) {
     for (const issue of clip.exportIssues) {
-      addFinding(
+      addError(
         add,
-        issue.code === 'timestamp_collision' ? 'animation.key_order' : 'format.unsupported_data',
-        'error',
         issue.path,
         issue.message,
         { clipIds: [issue.clipId] },
+        issue.code === 'timestamp_collision' ? 'animation.key_order' : 'format.unsupported_data',
       );
     }
   }
