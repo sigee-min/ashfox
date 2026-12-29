@@ -20,7 +20,8 @@ const {
   runBrowserModule,
 } = require('../../packages/engine-core/tests/support/chromeHarness.ts');
 const { serveStaticFile } = require('../shared/staticServer.js');
-const { previewLooks } = require('./build/inspect.js');
+const { presetLook } = require('../../packages/engine-core/tests/support/look.ts');
+const look = presetLook('sunlit_voxel');
 
 const makeGlb = (clips = []) => {
   const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
@@ -65,6 +66,7 @@ const makeGlb = (clips = []) => {
   const json = Buffer.from(
     JSON.stringify({
       asset: { version: '2.0' },
+      extras: { ashfox: { look } },
       buffers: [{ byteLength: bin.length }],
       bufferViews: views,
       accessors,
@@ -241,7 +243,7 @@ try {
       return { ok: true, glErr };
     }
     `,
-    previewLooks().model,
+    look,
   );
   assert.deepEqual([gpuRes.ok, gpuRes.glErr], [true, 0]);
 

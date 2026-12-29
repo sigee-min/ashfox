@@ -1,3 +1,5 @@
+import { withLookExtras } from '../gltfDocument';
+import type { ResolvedLook } from '../../../../../../library/sdk/spec/look';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
   mulQuat,
@@ -355,7 +357,7 @@ const emitParticleBurst = (state: VfxGlbState, burst: VfxBakedBurst, clip: Compi
   );
 };
 
-export const emitVfxGlb = (compiled: CompiledVfx): Uint8Array => {
+export const emitVfxGlb = (compiled: CompiledVfx, look?: ResolvedLook): Uint8Array => {
   const state: VfxGlbState = {
     writer: new GltfBinaryWriter({ deferVertexCache: true }),
     nodes: [],
@@ -381,26 +383,28 @@ export const emitVfxGlb = (compiled: CompiledVfx): Uint8Array => {
   for (const el of compiled.elements) emitElement(state, anim, el, compiled.durationSeconds);
   for (const burst of compiled.particleBursts) emitParticleBurst(state, burst, compiled);
   if (anim.channels.length > 0) state.animations.push(anim);
-  return finalizeGlbSync(
-    state.writer.assembleDocument({
-      name: compiled.name,
-      generator: 'ashfox vfx compiler',
-      rootNodes: state.rootNodes,
-      nodes: state.nodes,
-      meshes: state.meshes,
-      ...(state.images.length > 0
-        ? {
-            images: state.images,
-            samplers: state.samplers,
-            textures: state.images.map((img, idx) => ({
-              sampler: idx,
-              source: idx,
-              name: img.name,
-            })),
-          }
-        : {}),
-      materials: state.materials,
-      animations: state.animations,
-    }),
-  );
+  const gltf = state.writer.assembleDocument({
+    name: compiled.name,
+    generator: 'ashfox vfx compiler',
+    rootNodes: state.rootNodes,
+    nodes: state.nodes,
+    meshes: state.meshes,
+    ...(state.images.length > 0
+      ? {
+          images: state.images,
+          samplers: state.samplers,
+          textures: state.images.map((img, idx) => ({
+            sampler: idx,
+            source: idx,
+            name: img.name,
+          })),
+        }
+      : {}),
+    materials: state.materials,
+    animations: state.animations,
+  });
+  return finalizeGlbSync({
+    ...gltf,
+    document: withLookExtras(gltf.document, look),
+  });
 };

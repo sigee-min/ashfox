@@ -35,7 +35,7 @@ export const createThumbnailController = () => {
   const renderThumb = (spec, asDataUrl) => {
     const cap = ensureCapture2d();
     if (!cap) return Promise.resolve(null);
-    return renderThumbnail(cap.captureCtx, spec, ASHFOX_PREVIEW_LOOKS).then(() =>
+    return renderThumbnail(cap.captureCtx, spec).then(() =>
       snapCanvasOutput(cap.captureCanvas, asDataUrl),
     );
   };

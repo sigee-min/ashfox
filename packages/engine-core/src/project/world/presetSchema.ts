@@ -3,12 +3,29 @@ import { WATER_BODY_KINDS, WATER_FOAM_STYLES } from '../../../../library/sdk/spe
 import { LOOK_ANCHOR_STAGES } from '../../../../library/sdk/spec/look';
 import { CAMERA_FOCUS_MODES } from '../../../../library/sdk/spec/camera';
 import { DEFAULT_POST_FILM_GRADE, POST_FILM_GRADE_LIMITS } from '../../../../library/sdk/spec/post';
-import { T_COLOR, def, enm, flag, lst, num, opt, req } from '../program/syntax/schemaDsl';
+import { T_COLOR, T_STR, def, enm, flag, lst, num, opt, req } from '../program/syntax/schemaDsl';
 
 const stageValues = (min: number, max?: number) => lst(num(min, max), 4, 4);
 const ratio = num(undefined, undefined, 'ratio');
 const deg = num(undefined, undefined, 'degree');
 const rf = (doc: string) => req(ratio, doc);
+
+export const captureSchema = {
+  id: 'Capture',
+  doc: 'Studio capture in the look provider.',
+  since: 1,
+  fields: {
+    vfx: req(T_STR, 'Effect look.'),
+    twilight: req(T_STR, 'Exterior twilight look.'),
+    twilight_tint: req(T_COLOR, 'Twilight stage tint.'),
+    ground: req(T_STR, 'Structure ground tile.'),
+    tree_ground: req(T_STR, 'Tree ground tile.'),
+    soil: req(T_STR, 'Middle layer tile.'),
+    stone: req(T_STR, 'Foundation tile.'),
+    apron: req(T_STR, 'Entry paving tile.'),
+    verge: req(T_STR, 'Entry verge tile.'),
+  },
+} as const;
 
 export const presetSchemas = {
   camera_preset: {

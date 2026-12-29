@@ -1,23 +1,26 @@
-import { catalogReader, createPresetLookResolver } from '@ashfox/engine-core';
-import { virtualLibrarySpecifierFromPath } from '@ashfox/engine-core/exports/std';
+import type { DirectoryProduct } from '@ashfox/engine-core';
 
-/** Resolve standard studio looks at build time. Authored GLB extras take precedence. */
-export const createStudioPresets = (catalog: () => ReadonlyMap<string, string>) => {
-  const read = catalogReader(
-    (file) => {
-      const spec = virtualLibrarySpecifierFromPath(file);
-      return spec ? catalog().get(spec) : undefined;
-    },
-    [{ name: 'std' }],
-  );
-  const presetLook = createPresetLookResolver('preview.ashfox', read);
-  return {
-    presetLook,
-    get model() {
-      return presetLook('sunlit_voxel');
-    },
-    get vfx() {
-      return presetLook('moonlit_lantern');
-    },
-  };
-};
+export const projectStructurePayload = (
+  { structure, capture }: Extract<DirectoryProduct, { kind: 'structure' }>,
+  glb: Uint8Array,
+  bakedCutawayY?: number,
+) => ({
+  id: structure.id,
+  size: structure.grid.size,
+  stage: capture.stage,
+  glb,
+  ...(bakedCutawayY !== undefined ? { bakedCutawayY } : {}),
+  playableMeta: structure.playableMeta,
+  floors: structure.grid.floors,
+  rooms: structure.grid.rooms,
+});
+
+/** Projects the already-emitted VFX GLB and playback metadata for capture and dev. */
+export const projectVfxPayload = (product: Extract<DirectoryProduct, { kind: 'vfx' }>) =>
+  ({
+    look: product.look,
+    glb: product.glb,
+    durationSeconds: product.vfx.durationSeconds,
+    loop: product.vfx.loop,
+    flipbookManifest: product.vfx.flipbookManifest,
+  }) as const;

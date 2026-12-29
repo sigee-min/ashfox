@@ -8,7 +8,7 @@ import {
   prepareAshfoxTemplate,
   releaseFloraDepthMaterials,
 } from '../../../packages/library/sdk/three/adapters/v185';
-import { createObservationDiorama } from './diorama';
+import { createObservationDiorama, type CaptureStage } from './diorama';
 import { disposeGlbTree, parseGlbBytes } from './glbLoad';
 import { glbLook } from './viewportEnvironment';
 import { isThreeMesh } from './threeGuards';
@@ -21,9 +21,8 @@ export interface StructureObservationSlice {
 }
 
 export interface StructureObservationPayload {
-  readonly surfaces: StructureProduct['surfaces'];
+  readonly stage?: CaptureStage;
   readonly id: string;
-  readonly isTree: boolean;
   readonly size: readonly [number, number, number];
   readonly glb: Uint8Array;
   readonly bakedCutawayY?: number;
@@ -143,12 +142,11 @@ export const buildStructureScene = async (
   if (bounds.isEmpty()) {
     bounds.set(new THREE.Vector3(-w / 2, 0, -d / 2), new THREE.Vector3(w / 2, h, d / 2));
   }
-  if (options.dioramaBase ?? source.clipY === undefined) {
+  if (payload.stage && (options.dioramaBase ?? source.clipY === undefined)) {
     root.add(
       createObservationDiorama(
-        payload.surfaces,
+        payload.stage,
         payload.size,
-        payload.isTree,
         payload.playableMeta,
         twilight,
         disposables,

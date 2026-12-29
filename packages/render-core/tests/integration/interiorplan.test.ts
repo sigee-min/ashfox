@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import * as THREE from 'three';
 import * as chrome from '../../../../packages/engine-core/tests/support/chromeHarness';
-import { createPresetLookResolver, rasterSurfaceAtlas } from '@ashfox/engine-core';
-import { createObservationDiorama } from '../../src/diorama';
-import { repoSource, testSurfaceCatalog } from '../../../engine-core/tests/support/look';
+import { createPresetLookResolver } from '@ashfox/engine-core';
+import { repoSource } from '../../../engine-core/tests/support/look';
 import type { StructureObservationPayload } from '../../../../packages/render-core/src/glbStruct';
 import {
   createInteriorCameraResolver,
@@ -30,8 +29,6 @@ const payload = (rooms: readonly Room[]): StructureObservationPayload => ({
   size: [120, 20, 40],
   rooms,
   floors: [],
-  surfaces: [],
-  isTree: false,
   playableMeta: {
     schemaVersion: 1,
     id: 'interior-sheet',
@@ -44,36 +41,6 @@ const payload = (rooms: readonly Room[]): StructureObservationPayload => ({
     sockets: [],
     navigation: { entryCells: [], floorLevels: [], walkableCellCount: 0 },
   },
-});
-
-test('diorama uploads the baked surface planes and releases each resource once', () => {
-  const { size, playableMeta } = payload([]);
-  for (const metallic of [0, 1]) {
-    const surfaces = testSurfaceCatalog.surfaces.map((r) => ({
-      ...r,
-      value: { ...r.value, metallic },
-    }));
-    const release: (() => void)[] = [];
-    const group = createObservationDiorama(surfaces, size, false, playableMeta, false, release);
-    const mat = (group.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
-    const bake = rasterSurfaceAtlas([surfaces.find((r) => r.value.tiles.includes('grass_top'))!]);
-    assert.equal(mat.metalnessMap, mat.roughnessMap);
-    assert.equal(mat.aoMap, mat.roughnessMap);
-    assert.deepEqual([mat.metalness, mat.roughness, mat.normalScale.y], [1, 1, -1]);
-    const maps = [mat.map, mat.roughnessMap, mat.normalMap] as THREE.DataTexture[];
-    const planes = [bake.base, bake.mr, bake.normal];
-    maps.forEach((map, i) => {
-      assert.equal(map.channel, 0);
-      assert.equal(map.colorSpace, i ? THREE.NoColorSpace : THREE.SRGBColorSpace);
-      assert.deepEqual(map.image.data, planes[i]);
-    });
-    const disposed: unknown[] = [];
-    for (const resource of [mat, ...maps])
-      resource.addEventListener('dispose', () => disposed.push(resource));
-    release.forEach((dispose) => dispose());
-    assert.deepEqual(new Set(disposed), new Set([mat, ...maps]));
-    assert.equal(disposed.length, 4);
-  }
 });
 
 const courtyard: Room = { ...room('courtyard', 0, 100, 40), kind: 'courtyard' };

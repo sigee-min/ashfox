@@ -163,7 +163,6 @@ const createStudioController = (host, initialOptions = {}) => {
         viewer,
         src,
         domain,
-        ASHFOX_PREVIEW_LOOKS,
         signal,
         {
           domain,

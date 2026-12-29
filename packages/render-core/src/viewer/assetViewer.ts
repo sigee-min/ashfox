@@ -615,20 +615,17 @@ const renderWorld = (world: AshfoxRegionalWorldHandle, camera: THREE.Camera): vo
   if (!world.render(camera)) throw new Error('World frame unavailable');
 };
 
-interface PreviewLooks {
-  readonly model: StudioOptions['look'];
-  readonly vfx: StudioOptions['look'];
-}
-
-const previewLook = (gltf: Parameters<typeof glbLook>[0], domain: string, looks: PreviewLooks) =>
-  glbLook(gltf) ?? (domain === 'vfx' ? looks.vfx : looks.model);
+const previewLook = (gltf: Parameters<typeof glbLook>[0]) => {
+  const look = glbLook(gltf);
+  if (!look) throw new Error('Missing product look');
+  return look;
+};
 
 /** Prepare a standalone published asset. The caller owns the result until commitContent. */
 export const loadPreview = async (
   viewer: AssetViewer,
   src: string,
   domain: string,
-  looks: PreviewLooks,
   signal: AbortSignal,
   frameOptions: FrameBoundsOptions,
   onProgress?: (ratio: number) => void,
@@ -670,7 +667,7 @@ export const loadPreview = async (
     disposeGlbTree(root);
   };
   try {
-    const look = previewLook(gltf, domain, looks);
+    const look = previewLook(gltf);
     const [structure] = await Promise.all([
       domain === 'structure' ? loadStructureMeta(src, signal) : undefined,
       prepareStudioLighting(
@@ -733,7 +730,6 @@ const capturePreview = (
 export const renderThumbnail = async (
   ctx: CanvasRenderingContext2D,
   spec: ThumbnailSpec,
-  looks: PreviewLooks,
 ): Promise<void> => {
   const { src, domain } = spec;
   const scene = new THREE.Scene();
@@ -773,7 +769,7 @@ export const renderThumbnail = async (
     camera.lookAt(target);
     camera.updateMatrixWorld(true);
     camera.updateProjectionMatrix();
-    const look = previewLook(gltf, domain, looks);
+    const look = previewLook(gltf);
     await withViewportRenderer(async (renderer) => {
       const release = await prepareStudioLighting(
         renderer,

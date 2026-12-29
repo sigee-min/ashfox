@@ -22,7 +22,7 @@ import type { CompiledVfx, VfxRecipe } from '../../vfx/contract';
 import type { VfxRuntimeSpec } from '../../vfx/specEmit';
 import { assetProfileId } from '../assets/assetProfile';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
-import { createPresetLookResolver, resolveAssetLook } from '../look/resolve';
+import { createPresetLookResolver, resolveCapture } from '../look/resolve';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
 import { compileModels, type ModelCompileFailure, type ModelCompileProduct } from './models';
@@ -71,11 +71,13 @@ export type NonWorldDirectoryProduct = EntryProductBase &
         readonly assetProfile: StructureProduct['assetProfile'];
         readonly camera: ResolvedCamera;
         readonly look: ResolvedLook;
+        readonly capture: ReturnType<typeof resolveCapture>['capture'];
         readonly variants: Readonly<Record<string, StructureProduct>>;
         readonly closureHash: Sha256Digest;
       }
     | {
         readonly kind: 'vfx';
+        readonly look: ResolvedLook;
         readonly vfx: CompiledVfx;
         readonly recipe: VfxRecipe;
         readonly spec: VfxRuntimeSpec;
@@ -156,7 +158,18 @@ export const prepareVfxEntry = (
     entry,
     files,
   );
-  return { prepared: { entry: entry.entry, sourcePath: entry.path, recipe, declarations }, paths };
+  const resolved = resolveCapture(entry.path, sourceReader(files));
+  for (const path of resolved.paths) paths.add(path);
+  return {
+    prepared: {
+      entry: entry.entry,
+      sourcePath: entry.path,
+      recipe,
+      declarations,
+      look: resolved.look,
+    },
+    paths,
+  };
 };
 
 export type PreparedVfxEntry = ReturnType<typeof prepareVfxEntry>['prepared'];
@@ -191,11 +204,14 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
       assetProfileId(entry.entry),
       prep.effectiveSettings.blocks,
     );
-    const { look, paths: lookPaths } = resolveAssetLook(
-      result.rootUnit.look!,
-      entry.path,
-      sourceReader(filesByPath),
-    );
+    const {
+      look,
+      paths: lookPaths,
+      capture,
+    } = resolveCapture(entry.path, sourceReader(filesByPath), {
+      spec: result.rootUnit.look!,
+      structure: result.structure,
+    });
     const cameraViews = resolveCameraViews(
       previewCamera(prep, { filesByPath, packages: config.packages }, entry.path, result.rootUnit),
       'structure',
@@ -237,6 +253,7 @@ const compileNonModelProduct = <TW extends EntryProductBase & { readonly kind: '
         structure: result.structure,
         assetProfile: result.structure.assetProfile,
         camera: cameraViews.camera,
+        capture,
         look,
         variants: result.variants,
         closureHash: sha256Digest(
