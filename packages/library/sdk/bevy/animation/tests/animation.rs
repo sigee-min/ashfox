@@ -147,6 +147,37 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         error.contains("gate a -> b: unresolved one-shot sound hit"),
         "{error}"
     );
+    use ashfox_bevy_foundation::assets::game::parse_game_manifest;
+    use serde_json::{from_value, json};
+    let mut pack = pack;
+    pack["assets"][0].as_object_mut().unwrap().remove("states");
+    let rig = json!({"nodes":[{"extras":{"ashfox":{"id":"head"}}}]});
+    let sphere = json!({"id":"head","bone":"head","tag":"crit","shape":"sphere","radius":1,
+        "multiplier":2,"center":[0,0,0],"localCenter":[0,0,0]});
+    let mut bare = sphere.clone();
+    bare.as_object_mut().unwrap().remove("radius");
+    let mut capsule = sphere.clone();
+    capsule["shape"] = json!("capsule");
+    let mut cube = bare.clone();
+    cube["shape"] = json!("box");
+    cube["size"] = json!([1, 0, 1]);
+    for (zones, bad) in [
+        (json!([sphere]), None),
+        (json!([bare]), Some(0)),
+        (json!([capsule]), Some(0)),
+        (json!([cube]), Some(0)),
+        (json!([sphere, sphere]), Some(1)),
+    ] {
+        pack["assets"][0]["colliders"]["hitzones"] = zones.clone();
+        let manifest = parse_game_manifest(pack.to_string().as_bytes(), &"manifest.json".into());
+        let pose = ashfox_pose::read_document(&rig, &[], from_value(zones).unwrap());
+        for error in [manifest.err().map(|e| e.to_string()), pose.err()] {
+            assert_eq!(error.is_some(), bad.is_some(), "{error:?}");
+            if let Some(i) = bad {
+                assert!(error.unwrap().contains(&format!("hitzones[{i}]")));
+            }
+        }
+    }
     let mut app = App::new();
     app.init_resource::<Time>().init_resource::<Log>();
     app.add_plugins((AssetPlugin::default(), AshfoxAnimationPlugin));

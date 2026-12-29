@@ -219,8 +219,20 @@ const nestedSoundCases = (): readonly (readonly [string, Doc, RegExp])[] => [
   ],
 ];
 
+const head = MODEL.colliders.hitzones[0]!;
+const zonesWith = (...hitzones: Doc[]) =>
+  withAsset(1, { colliders: { ...MODEL.colliders, hitzones } });
+
 const nestedKindCases = (): readonly (readonly [string, Doc, RegExp])[] => [
   ...nestedSoundCases(),
+  ['sphere radius', zonesWith({ ...head, radius: undefined }), /hitzones\[0\]/],
+  ['capsule height', zonesWith({ ...head, shape: 'capsule' }), /hitzones\[0\]/],
+  [
+    'box axis',
+    zonesWith({ ...head, shape: 'box', radius: undefined, size: [1, 0, 1] }),
+    /hitzones\[0\]/,
+  ],
+  ['duplicate zone', zonesWith(head, head), /hitzones\[1\]/],
   [
     'model clip negative duration',
     withAsset(1, { clips: [{ name: 'idle', clipId: 'i', durationSeconds: -0.1 }] }),

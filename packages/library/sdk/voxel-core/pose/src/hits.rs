@@ -41,34 +41,42 @@ pub struct GameHitZone {
     pub height: Option<f64>,
 }
 
+/// Validate model-space geometry before any rig or renderer is available.
+pub fn validate_hit_zones(zones: &[GameHitZone]) -> Result<()> {
+    let positive = |v: f64| v.is_finite() && v > 0.;
+    let mut ids = HashSet::new();
+    for (index, z) in zones.iter().enumerate() {
+        let dimensions = match z.shape {
+            HitShape::Box => z.size.is_some_and(|s| s.into_iter().all(positive)),
+            HitShape::Sphere => z.radius.is_some(),
+            HitShape::Capsule => z.radius.is_some() && z.height.is_some(),
+        };
+        if !dimensions
+            || !z.radius.is_none_or(positive)
+            || !z.height.is_none_or(positive)
+            || z.id.trim().is_empty()
+            || z.bone.trim().is_empty()
+            || z.tag.trim().is_empty()
+            || !ids.insert(&z.id)
+            || !positive(z.multiplier)
+            || !z
+                .center
+                .into_iter()
+                .chain(z.local_center)
+                .all(f64::is_finite)
+        {
+            return Err(format!("hitzones[{index}] invalid hit zone '{}'", z.id));
+        }
+    }
+    Ok(())
+}
+
 impl Rig {
     pub fn validate_zones(&self, zones: &[GameHitZone]) -> Result<()> {
-        let mut ids = HashSet::new();
+        validate_hit_zones(zones)?;
         for z in zones {
-            let valid = match z.shape {
-                HitShape::Box => z
-                    .size
-                    .is_some_and(|s| s.into_iter().all(|x| x.is_finite() && x > 0.)),
-                HitShape::Sphere => z.radius.is_some_and(|r| r.is_finite() && r > 0.),
-                HitShape::Capsule => z
-                    .radius
-                    .zip(z.height)
-                    .is_some_and(|(r, h)| r.is_finite() && r > 0. && h.is_finite() && h > 0.),
-            };
-            if !valid
-                || z.id.trim().is_empty()
-                || z.tag.trim().is_empty()
-                || !z.center.iter().all(|v| v.is_finite())
-                || !ids.insert(&z.id)
-                || !z.multiplier.is_finite()
-                || z.multiplier <= 0.
-                || !z.local_center.iter().all(|x| x.is_finite())
-            {
-                return Err("invalid hit zone".into());
-            }
             self.bindings.get(&z.bone).ok_or("unbound zone")?;
         }
-
         Ok(())
     }
 }
