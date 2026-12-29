@@ -13,6 +13,11 @@ Ashfox assets share typed gameplay semantics across `model`, `structure`, `sprit
 ```ashfox
 ashfox 1
 module gameplay_rules {
+  export schema Landing : anchor {
+    field side? : enum(north, east, south, west);
+    capability entry { transform = at; target = socket; wall = side; }
+  }
+
   export schema Hatch : anchor {
     field leaf : string;
     field angle : deg;
@@ -48,6 +53,8 @@ module gameplay_rules {
 ```
 
 A motion capability binds the anchor’s 3D `at` position to the pivot. Set `leaf` to a unique rigid joint in the model’s states and `angle` to its maximum absolute displacement in degrees. For a slide, use `capability slide` and bind `travel` to a `b` field in blocks. The state table owns motion.
+
+An entry binds the anchor ID to a structure socket. Specify its position in blocks with `at`, or set `room` and the mapped wall field (here `side`) to use the wall centre. Navigation and cameras use the solved socket. When the cell contains a door, the entry shares its placement and aperture IDs.
 
 On a 3D seat anchor, set `rest = lean;` to select the declared pose. Each profile gives the local offset in blocks and rotation in degrees relative to the anchor. The exported seat identifies the furniture placement and its anchor, so two instances can use the same profile independently.
 

@@ -180,7 +180,13 @@ const finalizeEvalResult = (
       : [];
   // Generated panels bind exported capabilities without a schema reference in the source.
   for (const imp of root.imports)
-    if (state.units.get(state.relative(rootPath, imp.path))?.exportsHookCapability)
+    if (
+      state.units
+        .get(state.relative(rootPath, imp.path))
+        ?.hookSchemas?.some(
+          (s) => s.exported && (s.capability?.kind === 'hinge' || s.capability?.kind === 'slide'),
+        )
+    )
       state.usedImports.get(rootPath)!.add(imp.alias);
   verifyReachableHygiene(state);
   const baseGrid = finalizeEvaluatedGrid(

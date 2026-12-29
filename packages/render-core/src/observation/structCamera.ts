@@ -33,7 +33,7 @@ const FRONT_AZIMUTH: Readonly<Record<string, number>> = {
 };
 
 export const detectFrontAzimuth = (payload: StructureObservationPayload): number => {
-  const entrySocket = payload.playableMeta.sockets.find((s) => s.schema === 'std.entry');
+  const entrySocket = payload.playableMeta.sockets.find((s) => s.capability?.kind === 'entry');
   const panel = payload.playableMeta.interactables.find((i) => i.panel);
   return FRONT_AZIMUTH[entrySocket?.normal ?? panel?.facing ?? 'south'] ?? 180;
 };

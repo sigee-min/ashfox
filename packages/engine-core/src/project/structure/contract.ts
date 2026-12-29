@@ -25,11 +25,6 @@ export const computeValidatedStructureVolume = (size: IntVec3): number | null =>
     : null;
 };
 
-const SOCKET_SCHEMAS = ['std.entry', 'std.road', 'std.wall_join', 'std.courtyard'] as const;
-type SocketSchema = (typeof SOCKET_SCHEMAS)[number];
-const socketSchemas: ReadonlySet<string> = new Set(SOCKET_SCHEMAS);
-export const isSocketSchema = (schema: string): schema is SocketSchema => socketSchemas.has(schema);
-
 export type { CardinalFacing };
 export type { BlockRotation, MirrorAxis };
 export type RepeatAxis = 'x' | 'y' | 'z';
@@ -284,13 +279,8 @@ export type StructureOpBody<Ref extends StructureDesignRef = never> =
   | Readonly<{
       op: 'anchor';
       name: string;
-      schema: SocketSchema;
-      at?: ExprVec3;
-      room?: string;
-      wall?: CardinalFacing;
-      facing?: CardinalFacing;
-      pool?: string;
-      target?: string;
+      schema: string;
+      statement: import('../program/syntax/blockAst').AshfoxNamedBlock;
     }>
   | Readonly<{
       op: 'hook_decl';
@@ -312,7 +302,7 @@ export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureD
   readonly imports: readonly StructureImport[];
   readonly records?: Readonly<Record<string, import('../program/syntax/schemas').TypedDesign>>;
   readonly hookAliases?: readonly string[];
-  readonly exportsHookCapability?: boolean;
+  readonly hookSchemas?: readonly import('../../hooks/contract').HookSchemaDecl[];
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
   readonly traits: AssetTraits;

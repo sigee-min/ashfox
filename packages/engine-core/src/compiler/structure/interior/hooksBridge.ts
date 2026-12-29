@@ -227,7 +227,7 @@ function motionSchemas(schemas: readonly HookSchemaDecl[]) {
   const lookup = new Map<string, HookSchemaDecl>();
   for (const schema of schemas) {
     const cap = schema.capability;
-    if (!cap || cap.kind === 'seat') continue;
+    if (cap?.kind !== 'hinge' && cap?.kind !== 'slide') continue;
     const prior = lookup.get(cap.kind);
     if (prior)
       throw new Error('Ambiguous ' + cap.kind + ' capabilities: ' + prior.id + ', ' + schema.id);
@@ -246,7 +246,8 @@ const panelDeclaration = (
   const kind = panel.motion.startsWith('hinge') ? 'hinge' : 'slide';
   const schema = schemas.get(kind) ?? defaults.get(kind);
   const cap = schema?.capability;
-  if (!schema || !cap || cap.kind === 'seat') throw new Error('Missing panel capability ' + kind);
+  if (!schema || (cap?.kind !== 'hinge' && cap?.kind !== 'slide'))
+    throw new Error('Missing panel capability ' + kind);
   const offset = canonicalRotatePoint(sub3(panel.pivot, [8, 0, 8]), [0, panel.rotation, 0]);
   const at = add3(add3(panel.cell, [0.5, 0, 0.5]), scale3(offset, 1 / U));
   const distance = Math.abs(panel.travel);

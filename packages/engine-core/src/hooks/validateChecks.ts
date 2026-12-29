@@ -24,6 +24,7 @@ import {
   type HookTargetKind,
   type HookValidationOptions,
 } from './contract';
+import { CARDINAL_FACINGS } from '../project/structure/facings';
 import { STD_SCHEMAS } from './stdSchemas';
 import { convertHookNumber } from './units';
 
@@ -306,6 +307,22 @@ function validateCapability(ctx: ValidationContext, schema: HookSchemaDecl) {
       schema.span,
       schema.id,
     );
+  if (cap.kind === 'entry') {
+    const type = schema.fields.find((f) => f.name === cap.wall)?.type;
+    if (
+      type?.kind !== 'union' ||
+      type.values.length !== CARDINAL_FACINGS.length ||
+      !CARDINAL_FACINGS.every((d) => type.values.includes(d))
+    )
+      pushDiag(
+        ctx,
+        'hooks.invalid-capability',
+        'Entry wall requires the four cardinal directions.',
+        schema.span,
+        cap.wall,
+      );
+    return;
+  }
   if (cap.kind === 'seat') {
     check(cap.pose, 'union');
     const type = schema.fields.find((f) => f.name === cap.pose)?.type;

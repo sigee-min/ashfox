@@ -184,11 +184,11 @@ const buildNavigation = (
   }
   if (walkable)
     for (const {
-      schema,
+      capability,
       position: [x, y, z],
     } of grid.sockets)
       if (
-        schema === 'std.entry' &&
+        capability?.kind === 'entry' &&
         !entryCells.some(([a, b, c]) => a === x && b === y + originY && c === z)
       )
         entryCells.push([x, y + originY, z]);

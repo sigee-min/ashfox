@@ -112,7 +112,7 @@ export function spatialGrid(grid: StructureGrid, meters: number): SpatialBody {
     }
   }
   interiors(grid, boxes, frames, offset, meters);
-  const ports = grid.sockets.map((s) => ({
+  const ports = grid.sockets.map(({ capability: _, ...s }) => ({
     ...s,
     position: scale3(socketFramePoint(grid, s), meters),
   }));

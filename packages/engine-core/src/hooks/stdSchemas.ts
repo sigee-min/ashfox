@@ -72,6 +72,7 @@ export const STD_SCHEMAS: readonly HookSchemaDecl[] = Object.freeze([
       field('wall', FACING_TYPE, true),
       field('width', { kind: 'int', min: 1, max: 16 }, true, numVal(1)),
     ],
+    { kind: 'entry', transform: 'at', target: 'socket', wall: 'wall' },
   ),
   stdSchema(
     'road',

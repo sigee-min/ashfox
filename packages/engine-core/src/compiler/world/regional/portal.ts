@@ -56,7 +56,7 @@ function socket(
   place: RegionalInput['intent']['places'][number],
   name: string,
 ) {
-  const anchor = grid.sockets.find((s) => s.schema === 'std.entry' && s.id === name);
+  const anchor = grid.sockets.find((s) => s.capability?.kind === 'entry' && s.id === name);
   if (!anchor) return;
   const [x, y, z] = anchor.position;
   const normal = OUTWARD[anchor.normal]!;

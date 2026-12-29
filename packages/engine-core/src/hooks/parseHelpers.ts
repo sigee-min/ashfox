@@ -465,7 +465,7 @@ const resolveSchemaNames = (raw: string, unitKind: HookUnitKind, unitId: string)
 function readCapability(state: ParseState): HookCapability {
   take(state, 'capability');
   const kind = readIdent(state, 'capability kind').value;
-  if (kind !== 'hinge' && kind !== 'slide' && kind !== 'seat')
+  if (kind !== 'hinge' && kind !== 'slide' && kind !== 'seat' && kind !== 'entry')
     return fail(state, 'hooks.syntax', 'Unknown hook capability ' + kind);
   take(state, '{');
   const fields = new Map<string, string>();
@@ -478,6 +478,12 @@ function readCapability(state: ParseState): HookCapability {
   }
   take(state, '}');
   const target = fields.get('target');
+  if (kind === 'entry') {
+    const wall = fields.get('wall');
+    if (!wall || target !== 'socket' || fields.get('transform') !== 'at' || fields.size !== 3)
+      return fail(state, 'hooks.syntax', 'Expected transform = at, target = socket and wall.');
+    return { kind, transform: 'at', target, wall };
+  }
   if (kind === 'seat') {
     const pose = fields.get('pose');
     if (!pose || target !== 'placement' || fields.get('transform') !== 'at' || fields.size !== 3)

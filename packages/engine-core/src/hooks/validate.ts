@@ -109,6 +109,21 @@ function bindCapability(
   const { schema, props } = compiled;
   const cap = schema?.capability;
   if (!cap) return;
+  if (cap.kind === 'entry') {
+    if (
+      ctx.unit.unitKind !== 'structure' ||
+      (!a.at && a.parent?.kind !== 'room') ||
+      a.space !== '3d'
+    )
+      pushDiag(
+        ctx,
+        'hooks.invalid-capability',
+        'Entry requires a structure socket in block space.',
+        a.span,
+        a.id,
+      );
+    return;
+  }
   if (cap.kind === 'seat') {
     const profile = schema.fields
       .find((f) => f.name === cap.pose)

@@ -1,8 +1,8 @@
 import { HOOK_PASS_KINDS } from '@ashfox/internal-contracts/program';
+import { isCardinal } from './facings';
 import { enumField } from '../program/syntax/domainFields';
 import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
 import {
-  isSocketSchema,
   ROOM_MATERIALS,
   type CardinalFacing,
   type StructureDesignRef,
@@ -65,10 +65,6 @@ const room = fields({
   program: text,
   ...sameFields(ROOM_MATERIALS, material),
 });
-const anchor = fields(
-  { at: vec3, wall: facing, facing, room: text, pool: text, target: text },
-  true,
-);
 const jettyAmount = (f: Field) => {
   const n = int(f);
   if (n < 0 || n > 2) failAst(f.file, f.span, `${f.name} within 0..2`, String(n));
@@ -191,17 +187,29 @@ const parseAnchorOp = (stmt: AshfoxNamedBlock, file: string): Unplaced => {
   if (!stmt.name || !stmt.typeRef) {
     return failAst(file, stmt.span, 'anchor <name> : <schema> { ... }', stmt.name ?? 'unnamed');
   }
-  if (!isSocketSchema(stmt.typeRef)) return { op: 'hook_decl' };
-  const { values, pick } = anchor(stmt, file);
-  if (!('at' in values) && (!('room' in values) || !('wall' in values || 'facing' in values)))
-    failAst(file, stmt.span, 'anchor at or room/facing', 'missing');
-  return {
-    op: 'anchor',
-    name: stmt.name,
-    schema: stmt.typeRef,
-    ...pick('at', 'wall', 'facing', 'room', 'pool', 'target'),
-  };
+  return { op: 'anchor', name: stmt.name, schema: stmt.typeRef, statement: stmt };
 };
+
+export function readSocket(stmt: AshfoxNamedBlock, file: string, wall: string) {
+  const { values, pick } = fields(
+    {
+      [wall]: facing,
+      at: vec3,
+      normal: facing,
+      facing,
+      room: text,
+      pool: text,
+      target: text,
+    },
+    true,
+  )(stmt, file);
+  const direction = values.facing ?? values[wall] ?? values.normal;
+  if (direction !== undefined && (typeof direction !== 'string' || !isCardinal(direction)))
+    return failAst(file, stmt.span, 'cardinal wall', String(direction));
+  if (!values.at && !(values.room && direction))
+    failAst(file, stmt.span, 'anchor at or room/facing', 'missing');
+  return { ...pick('at', 'room', 'pool', 'target'), direction };
+}
 const children =
   (file: string, depth: number, ops: StructureSourceOp[]) => (child: AshfoxStatement) => {
     if (child.kind !== 'named-block')

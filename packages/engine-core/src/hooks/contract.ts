@@ -7,7 +7,7 @@ import type { SourcePosition } from '../project/source/contract';
 import type { ModelColliderSet } from '../model/collider';
 import type { ModelDamageStateMeta } from '../model/hitzone';
 import type { Vec2, Vec3 } from '../model/identity';
-import type { CardinalFacing } from '../project/structure/contract';
+import type { CardinalFacing } from '../project/structure/facings';
 
 export const HOOKS_DOCUMENT_SCHEMA_VERSION = 1 as const;
 
@@ -119,6 +119,7 @@ export interface HookSchemaField {
 }
 
 export type HookCapability =
+  | Readonly<{ kind: 'entry'; transform: 'at'; target: 'socket'; wall: string }>
   | Readonly<{ kind: 'seat'; transform: 'at'; target: 'placement'; pose: string }>
   | Readonly<{ kind: 'hinge'; pivot: 'at'; target: string; swing: string }>
   | Readonly<{ kind: 'slide'; pivot: 'at'; target: string; travel: string }>;
@@ -269,10 +270,13 @@ export interface CompiledVolumeObb {
 /** Compile-time part references. Only final element ranges belong in the delivered asset. */
 export const LIGHT_PARTS = Symbol('light parts');
 
+export type EntryBinding = Readonly<{ kind: 'entry'; target: string }>;
+
 export interface CompiledAnchor {
   readonly placement?: string;
   readonly aperture?: string;
   readonly capability?:
+    | EntryBinding
     | Readonly<{ kind: 'seat'; target: string; profile: SeatProfile }>
     | Readonly<{ kind: 'hinge'; target: string; swingDegrees: number }>
     | Readonly<{ kind: 'slide'; target: string; travelBlocks: number }>;
