@@ -13,7 +13,6 @@ model double_foot {
       palette { base = #563728; }
       chart crimson : crimson {
         pattern gradient { to = fill.light; axis = z; space = model; soft = 0.7; }
-        pattern stripe { paint = fill.shadow; axis = u; period = 6px; width = 1px; }
       }
       chart oak : oak {}
       chart spruce : spruce {}
