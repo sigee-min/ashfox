@@ -37,52 +37,58 @@ interface MotionRecord {
   instRows: number;
 }
 
-interface MotionDrawBinding {
-  mesh: THREE.Mesh | null;
-  src: THREE.Material | null;
-  rec: MotionRecord | null;
-  isWater: boolean;
-  usePrev: boolean;
-  surfaceWetness: number;
-  puddleCoverage: number;
-  windTime: number;
-  prevWindTime: number;
-  waveAmplitude: number;
-  waveTime: number;
-  wavePrevTime: number;
+class MotionSurfaceBinding {
+  mesh: THREE.Mesh | null = null;
+  src: THREE.Material | null = null;
+  isWater = false;
+  windTime = 0;
+  waveAmplitude = 0;
+  waveTime = 0;
+
+  bind(mesh: THREE.Mesh, src: THREE.Material, windTime: number, waveTime: number): void {
+    this.mesh = mesh;
+    this.src = src;
+    this.isWater = isWorldWaterMesh(mesh);
+    this.windTime = windTime;
+    this.waveTime = waveTime;
+    this.waveAmplitude = 0;
+    if (!this.isWater) return;
+    const uniforms = (src as { uniforms?: Record<string, { value?: unknown }> }).uniforms;
+    const amplitude = uniforms?.uWaveAmplitude?.value;
+    const time = uniforms?.uTime?.value;
+    if (typeof amplitude === 'number' && Number.isFinite(amplitude)) {
+      this.waveAmplitude = Math.max(0, amplitude);
+    }
+    if (typeof time === 'number' && Number.isFinite(time)) this.waveTime = time;
+  }
+
+  applySurface(u: Record<string, THREE.IUniform>): number {
+    const wind = readFloraSwayConfig(this.src!);
+    u.uWindTime!.value = this.windTime * wind.swayFrequency;
+    u.uWindAmp!.value = wind.swayAmplitude;
+    u.uWaveAmplitude!.value = this.waveAmplitude;
+    u.uWaveTime!.value = this.waveTime;
+    u.uIsWater!.value = this.isWater ? 1 : 0;
+    return wind.swayFrequency;
+  }
 }
 
-interface IdDrawBinding {
-  mesh: THREE.Mesh | null;
-  src: THREE.Material | null;
-  currBoneTex: THREE.DataTexture | null;
-  id: number;
-  validityAlpha: number;
-  isWater: boolean;
-  windTime: number;
-  waveAmplitude: number;
-  waveTime: number;
+class MotionDrawBinding extends MotionSurfaceBinding {
+  rec: MotionRecord | null = null;
+  material: THREE.Mesh['material'] | null = null;
+  onBeforeRender: THREE.Mesh['onBeforeRender'] = NOOP_RENDER;
+  usePrev = false;
+  surfaceWetness = 0;
+  puddleCoverage = 0;
+  prevWindTime = 0;
+  wavePrevTime = 0;
 }
 
-const resolveWaveParams = (
-  src: THREE.Material,
-  isWater: boolean,
-  waveTime: number,
-  prevWaveTime: number,
-  usePrev: boolean,
-): { readonly amplitude: number; readonly time: number; readonly prevTime: number } => {
-  if (!isWater)
-    return { amplitude: 0, time: waveTime, prevTime: usePrev ? prevWaveTime : waveTime };
-  const uniforms = (src as { uniforms?: Record<string, { value?: unknown }> }).uniforms;
-  const rawAmplitude = uniforms?.uWaveAmplitude?.value;
-  const rawT = uniforms?.uTime?.value;
-  const amplitude =
-    typeof rawAmplitude === 'number' && Number.isFinite(rawAmplitude)
-      ? Math.max(0, rawAmplitude)
-      : 0;
-  const time = typeof rawT === 'number' && Number.isFinite(rawT) ? rawT : waveTime;
-  return { amplitude, time, prevTime: usePrev ? prevWaveTime : time };
-};
+class IdDrawBinding extends MotionSurfaceBinding {
+  currBoneTex: THREE.DataTexture | null = null;
+  id = 0;
+  validityAlpha = 0;
+}
 
 interface MotionProxyEntry {
   readonly motionMat: THREE.ShaderMaterial;
@@ -296,12 +302,7 @@ const applyIdBinding = (
   const src = b.src!;
   const obj = b.mesh!;
   const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
-  const wind = readFloraSwayConfig(src);
-  u.uWindTime!.value = b.windTime * wind.swayFrequency;
-  u.uWindAmp!.value = wind.swayAmplitude;
-  u.uWaveAmplitude!.value = b.waveAmplitude;
-  u.uWaveTime!.value = b.waveTime;
-  u.uIsWater!.value = b.isWater ? 1 : 0;
+  b.applySurface(u);
   u.uBaseObjectId!.value = b.id;
   u.uValidityAlpha!.value = b.validityAlpha;
   u.uAlphaTest!.value = std ? std.alphaTest : src.alphaTest;
@@ -401,18 +402,10 @@ export class PostMotionPass {
   private readonly texelTmp = new THREE.Vector2(1, 1);
   private readonly clearColorTmp = new THREE.Color();
 
-  private readonly swappedMeshes: THREE.Mesh[] = [];
-  private readonly savedMats: (THREE.Material | THREE.Material[])[] = [];
-  private readonly savedOnBefore: THREE.Object3D['onBeforeRender'][] = [];
   private readonly savedLayerObjs: THREE.Object3D[] = [];
   private readonly savedLayerMasks: number[] = [];
-  private readonly swappedSet = new Set<THREE.Object3D>();
   private readonly frameMeshes: THREE.Mesh[] = [];
   private readonly frameRecs: MotionRecord[] = [];
-  private readonly frameDynMeshes: THREE.Mesh[] = [];
-  private readonly frameDynRecs: MotionRecord[] = [];
-  private readonly frameDynValid: boolean[] = [];
-  private readonly dynValidMap = new Map<THREE.Mesh, boolean>();
   private readonly motionBindings = new Map<THREE.Object3D, MotionDrawBinding>();
   private readonly motionBindingPool: MotionDrawBinding[] = [];
   private readonly idBindings = new Map<THREE.Object3D, IdDrawBinding>();
@@ -470,8 +463,7 @@ export class PostMotionPass {
 
   invalidate(): void {
     this.hasPrevFrame = false;
-    this.frameMeshes.length = this.frameRecs.length = 0;
-    this.frameDynMeshes.length = this.frameDynRecs.length = this.frameDynValid.length = 0;
+    this.clearFrame();
   }
 
   private allocateId(mesh: THREE.Mesh): number {
@@ -656,11 +648,7 @@ export class PostMotionPass {
 
   /** The ID scene has neither the lights nor the fog of the world. */
   compileIds(holder: THREE.Object3D, camera: THREE.Camera) {
-    const children = this.idScene.children;
-    let rigid = 0,
-      instances = 0,
-      skins = 0;
-    children.length = 0;
+    const addProxy = this.beginIdScene();
     try {
       const draws = entryIdDraws.get(holder);
       holder.traverse((mesh) => {
@@ -669,15 +657,11 @@ export class PostMotionPass {
         if (!src) return;
         const { idMat } = this.getOrCreateProxy(mesh, src);
         draws?.set(idMat, mesh);
-        const next = this.acquireIdProxy(mesh, idMat, rigid, instances, skins);
-        rigid = next.rigidIdx;
-        instances = next.instIdx;
-        skins = next.skinIdx;
-        children.push(next.proxy);
+        addProxy(mesh, idMat);
       });
       return this.renderer.compile(this.idScene, camera);
     } finally {
-      children.length = 0;
+      this.idScene.children.length = 0;
     }
   }
 
@@ -702,14 +686,9 @@ export class PostMotionPass {
     (u.uPrevModelMatrix!.value as THREE.Matrix4).copy(
       usePrev ? rec.prevModelMatrix : mesh.matrixWorld,
     );
-    const wind = readFloraSwayConfig(src);
-    u.uWindTime!.value = b.windTime * wind.swayFrequency;
-    u.uWindPrevTime!.value = (usePrev ? b.prevWindTime : b.windTime) * wind.swayFrequency;
-    u.uWindAmp!.value = wind.swayAmplitude;
-    u.uWaveAmplitude!.value = b.waveAmplitude;
-    u.uWaveTime!.value = b.waveTime;
+    const frequency = b.applySurface(u);
+    u.uWindPrevTime!.value = (usePrev ? b.prevWindTime : b.windTime) * frequency;
     u.uWavePrevTime!.value = b.wavePrevTime;
-    u.uIsWater!.value = b.isWater ? 1 : 0;
     syncMotionMaterial(
       u,
       src,
@@ -725,104 +704,14 @@ export class PostMotionPass {
     syncPoseTextures(u, mesh, rec, usePrev, this.dummyInstTex, this.dummyBoneTex);
   }
 
-  private recordMotionBinding(
-    slot: number,
-    mesh: THREE.Mesh,
-    src: THREE.Material,
-    rec: MotionRecord,
-    poseValid: boolean,
-    surfaceWetness: number,
-    puddleCoverage: number,
-    windTime: number,
-    waveTime: number,
-    prevWindTime: number,
-    prevWaveTime: number,
-    resetMotion: boolean,
-  ): void {
-    const isWater = isWorldWaterMesh(mesh);
-    const usePrev = poseValid && !resetMotion;
-    const wave = resolveWaveParams(src, isWater, waveTime, prevWaveTime, usePrev);
-    let b = this.motionBindingPool[slot];
-    if (!b) {
-      b = {
-        mesh,
-        src,
-        rec,
-        isWater,
-        usePrev,
-        surfaceWetness,
-        puddleCoverage,
-        windTime,
-        prevWindTime,
-        waveAmplitude: wave.amplitude,
-        waveTime: wave.time,
-        wavePrevTime: wave.prevTime,
-      };
-      this.motionBindingPool.push(b);
-    } else {
-      b.mesh = mesh;
-      b.src = src;
-      b.rec = rec;
-      b.isWater = isWater;
-      b.usePrev = usePrev;
-      b.surfaceWetness = surfaceWetness;
-      b.puddleCoverage = puddleCoverage;
-      b.windTime = windTime;
-      b.prevWindTime = prevWindTime;
-      b.waveAmplitude = wave.amplitude;
-      b.waveTime = wave.time;
-      b.wavePrevTime = wave.prevTime;
-    }
-    this.motionBindings.set(mesh, b);
-  }
-
-  private recordIdBinding(
-    slot: number,
-    proxy: THREE.Mesh,
-    mesh: THREE.Mesh,
-    src: THREE.Material,
-    rec: MotionRecord,
-    poseValid: boolean,
-    resetMotion: boolean,
-    windTime: number,
-    waveTime: number,
-  ): void {
-    const isWater = isWorldWaterMesh(mesh);
-    const wave = resolveWaveParams(src, isWater, waveTime, waveTime, false);
-    const validityAlpha = poseValid && !resetMotion ? 1 : 0.5;
-    let b = this.idBindingPool[slot];
-    if (!b) {
-      b = {
-        mesh,
-        src,
-        currBoneTex: rec.currBoneTex,
-        id: rec.id,
-        validityAlpha,
-        isWater,
-        windTime,
-        waveAmplitude: wave.amplitude,
-        waveTime: wave.time,
-      };
-      this.idBindingPool.push(b);
-    } else {
-      b.mesh = mesh;
-      b.src = src;
-      b.currBoneTex = rec.currBoneTex;
-      b.id = rec.id;
-      b.validityAlpha = validityAlpha;
-      b.isWater = isWater;
-      b.windTime = windTime;
-      b.waveAmplitude = wave.amplitude;
-      b.waveTime = wave.time;
-    }
-    this.idBindings.set(proxy, b);
-  }
-
-  private clearMotionBindings(): void {
+  private clearFrame(): void {
+    this.frameMeshes.length = this.frameRecs.length = 0;
     for (const b of this.motionBindings.values()) {
       b.mesh = null;
       b.src = null;
       b.rec = null;
+      b.material = null;
+      b.onBeforeRender = NOOP_RENDER;
     }
     this.motionBindings.clear();
   }
@@ -860,50 +749,18 @@ export class PostMotionPass {
     return poseValid;
   }
 
-  private suppressCallbacksAndSwap(
-    scene: THREE.Scene,
-    pick: (mesh: THREE.Mesh, src: THREE.Material) => THREE.Material | null,
-  ): void {
-    const visit = (obj: THREE.Object3D): void => {
-      if (!obj.visible) return;
-      if (obj instanceof THREE.Mesh) {
-        const src = this.primaryMaterial(obj);
-        if (src) {
-          const next = pick(obj, src);
-          if (next) {
-            this.swappedMeshes.push(obj);
-            this.swappedSet.add(obj);
-            this.savedMats.push(obj.material);
-            this.savedOnBefore.push(obj.onBeforeRender);
-            obj.material = next;
-            obj.onBeforeRender = NOOP_RENDER;
-          }
-        }
-      }
-      for (let i = 0; i < obj.children.length; i += 1) visit(obj.children[i]!);
-    };
-    visit(scene);
-  }
-
   private restoreSwaps(): void {
-    for (let i = 0; i < this.swappedMeshes.length; i += 1) {
-      const m = this.swappedMeshes[i]!;
-      m.material = this.savedMats[i]!;
-      m.onBeforeRender = this.savedOnBefore[i]!;
+    for (const b of this.motionBindings.values()) {
+      b.mesh!.material = b.material!;
+      b.mesh!.onBeforeRender = b.onBeforeRender;
     }
     for (let i = 0; i < this.savedLayerObjs.length; i += 1) {
       this.savedLayerObjs[i]!.layers.mask = this.savedLayerMasks[i]!;
     }
-    this.swappedSet.clear();
-    this.swappedMeshes.length = this.savedMats.length = this.savedOnBefore.length = 0;
     this.savedLayerObjs.length = this.savedLayerMasks.length = 0;
   }
 
-  private isolateLayerForRender(
-    scene: THREE.Scene,
-    camera: THREE.Camera,
-    included: ReadonlySet<THREE.Object3D> | null,
-  ): number {
+  private isolateLayerForRender(scene: THREE.Scene, camera: THREE.Camera): number {
     const motionBit = 1 << threeAdapter().layers.motion;
     const prevCamMask = camera.layers.mask;
     const visit = (obj: THREE.Object3D): void => {
@@ -914,8 +771,7 @@ export class PostMotionPass {
         obj instanceof THREE.Line ||
         obj instanceof THREE.Points;
       const keep =
-        (obj.layers.mask & prevCamMask) !== 0 &&
-        (!isDrawable || (included ? included.has(obj) : true));
+        (obj.layers.mask & prevCamMask) !== 0 && (!isDrawable || this.motionBindings.has(obj));
       const prev = obj.layers.mask;
       const next = keep ? prev | motionBit : prev & ~motionBit;
       if (next !== prev) {
@@ -944,43 +800,36 @@ export class PostMotionPass {
     resetMotion: boolean,
   ): number {
     this.frameCounter += 1;
-    this.frameMeshes.length = this.frameRecs.length = 0;
-    this.frameDynMeshes.length = this.frameDynRecs.length = this.frameDynValid.length = 0;
+    this.clearFrame();
 
     let drawn = 0;
-    let bindIdx = 0;
-    this.clearMotionBindings();
     try {
-      this.suppressCallbacksAndSwap(scene, (mesh, src) => {
+      scene.traverseVisible((mesh) => {
+        if (!(mesh instanceof THREE.Mesh)) return;
+        const src = this.primaryMaterial(mesh);
+        if (!src) return;
         const rec = this.getOrCreateRecord(mesh);
         this.frameMeshes.push(mesh);
         this.frameRecs.push(rec);
-        if (!isDynamicMotionMesh(mesh)) return null;
-        const poseValid = this.evaluateRecord(mesh, rec, resetMotion);
-        this.frameDynMeshes.push(mesh);
-        this.frameDynRecs.push(rec);
-        this.frameDynValid.push(poseValid);
+        if (!isDynamicMotionMesh(mesh)) return;
+        const usePrev = this.evaluateRecord(mesh, rec, resetMotion);
         const proxy = this.getOrCreateProxy(mesh, src);
-        this.recordMotionBinding(
-          bindIdx,
-          mesh,
-          src,
-          rec,
-          poseValid,
-          surfaceWetness,
-          puddleCoverage,
-          windTime,
-          waveTime,
-          prevWindTime,
-          prevWaveTime,
-          resetMotion,
-        );
-        bindIdx += 1;
-        return proxy.motionMat;
+        const b = (this.motionBindingPool[drawn++] ??= new MotionDrawBinding());
+        b.bind(mesh, src, windTime, waveTime);
+        b.rec = rec;
+        b.material = mesh.material;
+        b.onBeforeRender = mesh.onBeforeRender;
+        b.usePrev = usePrev;
+        b.surfaceWetness = surfaceWetness;
+        b.puddleCoverage = puddleCoverage;
+        b.prevWindTime = prevWindTime;
+        b.wavePrevTime = usePrev ? prevWaveTime : b.waveTime;
+        this.motionBindings.set(mesh, b);
+        mesh.material = proxy.motionMat;
+        mesh.onBeforeRender = NOOP_RENDER;
       });
-      drawn = this.swappedMeshes.length;
       if (drawn > 0) {
-        const prevCamMask = this.isolateLayerForRender(scene, camera, this.swappedSet);
+        const prevCamMask = this.isolateLayerForRender(scene, camera);
         try {
           withRenderState(
             this.renderer,
@@ -997,7 +846,6 @@ export class PostMotionPass {
         }
       }
     } finally {
-      this.clearMotionBindings();
       this.restoreSwaps();
     }
     // Prune stale dynamic records not seen for > 120 frames (e.g. unloaded LOD1 chunks).
@@ -1010,62 +858,45 @@ export class PostMotionPass {
     return drawn;
   }
 
-  private acquireIdProxy(
-    mesh: THREE.Mesh,
-    idMat: THREE.ShaderMaterial,
-    rigidIdx: number,
-    instIdx: number,
-    skinIdx: number,
-  ): { proxy: THREE.Mesh; rigidIdx: number; instIdx: number; skinIdx: number } {
-    let proxy: THREE.Mesh;
-    if (mesh instanceof THREE.SkinnedMesh) {
-      let sp = this.skinProxyPool[skinIdx];
-      if (!sp) {
-        sp = new THREE.SkinnedMesh(mesh.geometry, idMat);
-        sp.matrixAutoUpdate = false;
-        sp.frustumCulled = false;
-        this.skinProxyPool.push(sp);
+  private beginIdScene() {
+    const children = this.idScene.children;
+    children.length = 0;
+    let rigidIdx = 0,
+      instIdx = 0,
+      skinIdx = 0;
+    return (mesh: THREE.Mesh, idMat: THREE.ShaderMaterial) => {
+      let proxy: THREE.Mesh;
+      if (mesh instanceof THREE.SkinnedMesh) {
+        const sp = (this.skinProxyPool[skinIdx++] ??= new THREE.SkinnedMesh(mesh.geometry, idMat));
+        sp.skeleton = mesh.skeleton;
+        sp.bindMode = mesh.bindMode;
+        sp.bindMatrix.copy(mesh.bindMatrix);
+        sp.bindMatrixInverse.copy(mesh.bindMatrixInverse);
+        proxy = sp;
+      } else if (mesh instanceof THREE.InstancedMesh) {
+        const ip = (this.instProxyPool[instIdx++] ??= new THREE.InstancedMesh(
+          mesh.geometry,
+          idMat,
+          Math.max(1, mesh.count),
+        ));
+        ip.instanceMatrix = mesh.instanceMatrix;
+        ip.count = mesh.count;
+        proxy = ip;
+      } else {
+        const rp = (this.rigidProxyPool[rigidIdx++] ??= new THREE.Mesh(mesh.geometry, idMat));
+        rp.onBeforeRender = clusterIds.has(mesh) ? mesh.onBeforeRender : NOOP_RENDER;
+        proxy = rp;
       }
-      sp.geometry = mesh.geometry;
-      sp.material = idMat;
-      sp.skeleton = mesh.skeleton;
-      sp.bindMode = mesh.bindMode;
-      sp.bindMatrix.copy(mesh.bindMatrix);
-      sp.bindMatrixInverse.copy(mesh.bindMatrixInverse);
-      proxy = sp;
-      skinIdx += 1;
-    } else if (mesh instanceof THREE.InstancedMesh) {
-      let ip = this.instProxyPool[instIdx];
-      if (!ip) {
-        ip = new THREE.InstancedMesh(mesh.geometry, idMat, Math.max(1, mesh.count));
-        ip.matrixAutoUpdate = false;
-        ip.frustumCulled = false;
-        this.instProxyPool.push(ip);
-      }
-      ip.geometry = mesh.geometry;
-      ip.material = idMat;
-      ip.instanceMatrix = mesh.instanceMatrix;
-      ip.count = mesh.count;
-      proxy = ip;
-      instIdx += 1;
-    } else {
-      let rp = this.rigidProxyPool[rigidIdx];
-      if (!rp) {
-        rp = new THREE.Mesh(mesh.geometry, idMat);
-        rp.matrixAutoUpdate = false;
-        rp.frustumCulled = false;
-        this.rigidProxyPool.push(rp);
-      }
-      rp.geometry = mesh.geometry;
-      rp.material = idMat;
-      rp.onBeforeRender = clusterIds.has(mesh) ? mesh.onBeforeRender : NOOP_RENDER;
-      proxy = rp;
-      rigidIdx += 1;
-    }
-    proxy.matrix.copy(mesh.matrixWorld);
-    proxy.matrixWorld.copy(mesh.matrixWorld);
-    proxy.layers.mask = mesh.layers.mask;
-    return { proxy, rigidIdx, instIdx, skinIdx };
+      proxy.geometry = mesh.geometry;
+      proxy.material = idMat;
+      proxy.matrixAutoUpdate = false;
+      proxy.frustumCulled = false;
+      proxy.matrix.copy(mesh.matrixWorld);
+      proxy.matrixWorld.copy(mesh.matrixWorld);
+      proxy.layers.mask = mesh.layers.mask;
+      children.push(proxy);
+      return proxy;
+    };
   }
 
   /** Renders 24-bit per-object / per-instance identity map with hardware depth testing. */
@@ -1079,49 +910,24 @@ export class PostMotionPass {
   ): void {
     const prevClearAlpha = this.renderer.getClearAlpha();
     this.renderer.getClearColor(this.clearColorTmp);
-    this.dynValidMap.clear();
-    for (let i = 0; i < this.frameDynMeshes.length; i += 1) {
-      this.dynValidMap.set(this.frameDynMeshes[i]!, this.frameDynValid[i]!);
-    }
-
-    let [rigidIdx, instIdx, skinIdx, bindIdx] = [0, 0, 0, 0];
-    this.clearIdBindings();
-    const children = this.idScene.children;
-    children.length = 0;
-    const visit = (obj: THREE.Object3D): void => {
-      if (!obj.visible) return;
-      if (obj instanceof THREE.Mesh) {
-        const src = this.primaryMaterial(obj);
-        if (src) {
-          const rec = this.getOrCreateRecord(obj);
-          const poseValid = this.dynValidMap.has(obj)
-            ? this.dynValidMap.get(obj)!
-            : this.evaluateRecord(obj, rec, resetMotion);
-          const proxyMat = this.getOrCreateProxy(obj, src).idMat;
-          const acquired = this.acquireIdProxy(obj, proxyMat, rigidIdx, instIdx, skinIdx);
-          rigidIdx = acquired.rigidIdx;
-          instIdx = acquired.instIdx;
-          skinIdx = acquired.skinIdx;
-          this.recordIdBinding(
-            bindIdx,
-            acquired.proxy,
-            obj,
-            src,
-            rec,
-            poseValid,
-            resetMotion,
-            windTime,
-            waveTime,
-          );
-          bindIdx += 1;
-          children.push(acquired.proxy);
-        }
-      }
-      for (let i = 0; i < obj.children.length; i += 1) visit(obj.children[i]!);
-    };
-
+    const addProxy = this.beginIdScene();
+    let slot = 0;
     try {
-      visit(scene);
+      scene.traverseVisible((mesh) => {
+        if (!(mesh instanceof THREE.Mesh)) return;
+        const src = this.primaryMaterial(mesh);
+        if (!src) return;
+        const rec = this.getOrCreateRecord(mesh);
+        const poseValid =
+          this.motionBindings.get(mesh)?.usePrev ?? this.evaluateRecord(mesh, rec, resetMotion);
+        const proxy = addProxy(mesh, this.getOrCreateProxy(mesh, src).idMat);
+        const b = (this.idBindingPool[slot++] ??= new IdDrawBinding());
+        b.bind(mesh, src, windTime, waveTime);
+        b.currBoneTex = rec.currBoneTex;
+        b.id = rec.id;
+        b.validityAlpha = poseValid && !resetMotion ? 1 : 0.5;
+        this.idBindings.set(proxy, b);
+      });
       withRenderState(
         this.renderer,
         () => {
@@ -1139,7 +945,7 @@ export class PostMotionPass {
       );
     } finally {
       this.clearIdBindings();
-      children.length = 0;
+      this.idScene.children.length = 0;
     }
   }
 
@@ -1190,8 +996,7 @@ export class PostMotionPass {
       }
       rec.hasPose = true;
     }
-    this.frameMeshes.length = this.frameRecs.length = 0;
-    this.frameDynMeshes.length = this.frameDynRecs.length = this.frameDynValid.length = 0;
+    this.clearFrame();
     this.hasPrevFrame = true;
   }
 
@@ -1209,7 +1014,7 @@ export class PostMotionPass {
     this.proxies.clear();
     this.dummyBoneTex.dispose();
     this.dummyInstTex.dispose();
-    this.clearMotionBindings();
+    this.clearFrame();
     this.clearIdBindings();
     this.motionBindingPool.length = this.idBindingPool.length = 0;
     this.rigidProxyPool.length = this.instProxyPool.length = this.skinProxyPool.length = 0;
