@@ -67,7 +67,7 @@ export const inspect = async (asset: Prepared): Promise<unknown> => {
         buildStructureGlbBytes(s, { camera: asset.product.camera, look: asset.product.look }),
         structurePerformanceBudget(s.grid.auditProfile),
       );
-      const colliderCount = s.playableMeta.colliders.length;
+      const colliderCount = s.hooks.colliders.colliders.length;
       extra = {
         structure: {
           size: s.grid.size,

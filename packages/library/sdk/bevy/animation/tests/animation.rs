@@ -133,6 +133,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     assert_eq!(w.resource::<Log>().0, ["hit", "spark"].repeat(3));
     let pack = serde_json::json!({"format":"ashfox-game-assets","version":1,"assets":[{
         "id":"gate","kind":"model","model":"gate.glb","coordinateSystem":"gltf2",
+        "colliders":{"aabb":{"max":[0.25,0.3125,0.1875],"min":[-0.25,0,-0.1875]},"colliders":[],"profile":"prop"},
         "unitsPerMeter":1,"clips":[],"requiredExtensions":[],"states":serde_json::from_str::<serde_json::Value>(states).unwrap(),
         "files":[{"path":"gate.glb","sha256":"abc","byteLength":1}]
     }]});

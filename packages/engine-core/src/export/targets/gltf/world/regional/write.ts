@@ -462,7 +462,10 @@ async function* writeArchetypes(
   }
 > {
   const { plan, scene } = write;
-  const placed = plan.zones.flatMap((zone) => [...zone.structures, ...zone.objects]);
+  const placed = plan.zones.flatMap((zone) => [
+    ...zone.structures,
+    ...zone.objects.filter((o) => !o.cell),
+  ]);
   const planned = [...placed, ...plan.flights].map((item) => item.packId);
   const ids = [...new Set([...planned, ...context.decorations.values()])].sort();
   const structures = new Set(plan.zones.flatMap((zone) => zone.structures.map((s) => s.packId)));

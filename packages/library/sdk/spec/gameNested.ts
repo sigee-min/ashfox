@@ -75,6 +75,30 @@ export type GameSolid =
     }
   | { readonly shape: 'convex'; readonly bone: string; readonly vertices: readonly GamePoint[] };
 
+export interface GameHitZone {
+  readonly id: string;
+  readonly bone: string;
+  readonly shape: 'box' | 'capsule' | 'sphere';
+  readonly multiplier: number;
+  readonly tag: string;
+  readonly center: GamePoint;
+  readonly localCenter: GamePoint;
+  readonly size?: GamePoint;
+  readonly min?: GamePoint;
+  readonly max?: GamePoint;
+  readonly radius?: number;
+  readonly height?: number;
+}
+
+/** Metres in the GLB rest frame. An empty solid list never contributes contacts. */
+export interface GameColliderSet {
+  readonly profile: 'creature' | 'prop' | 'block';
+  readonly aabb: { readonly min: GamePoint; readonly max: GamePoint };
+  readonly colliders: readonly GameSolid[];
+  readonly spaces?: readonly GameSpace[];
+  readonly hitzones?: readonly GameHitZone[];
+}
+
 /** Bottom-centred socket. Rotate by XYZ degrees before applying the bone pose.
  * Entry and exit are outward displacements in socket axes from the lifted load. */
 export interface GameSpace {

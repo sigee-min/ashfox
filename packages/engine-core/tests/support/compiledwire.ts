@@ -272,6 +272,11 @@ export const compiledManifests = async (): Promise<readonly ManifestCase[]> => {
       }
       const json = new TextDecoder().decode(file.bytes);
       const manifest = readGameAssetManifest(JSON.parse(json));
+      const kiln = manifest.assets.find((a) => a.id === 'structure.kiln');
+      assert.ok(
+        kiln?.kind === 'structure' &&
+          kiln.colliders.colliders.some((s) => s.shape === 'box' && s.bone === 'root'),
+      );
       for (const [id, hands, hasOffhandGrip] of weapons) {
         const item = manifest.assets.find((a) => a.id === id);
         assert.ok(item?.kind === 'model');

@@ -289,10 +289,16 @@ registerTest(
         .find((p) => p.turn === 1)!;
     const fixed = cap(firstStack.directory);
     await hosted(root, 'contact');
-    const free = await publishStack(stacked.replace('owner = foot', 'mount = floating'));
+    const exact = stacked.replace(
+      /place cap [^}]+}/,
+      'at cap { use = k.post; position = (-16b, 9b, 0b); facing = east; mount = floating; }',
+    );
+    const free = await publishStack(exact);
+    assert.equal((await publishStack(exact, true)).generation, free.generation);
     await hosted(root, 'floating');
     assert.equal(fixed.support.mode, 'contact');
-    assert.deepEqual(cap(free.directory), { ...fixed, support: { mode: 'floating' } });
+    const suspended = cap(free.directory);
+    assert.deepEqual(suspended, { ...fixed, id: suspended.id, support: { mode: 'floating' } });
     const before = deliveryWorld(plain.replace('terrain ground', source + ' terrain ground'), flat);
     const after = deliveryWorld(plain.replace('preview', source + ' preview'), flat);
     for (const tx of [0, -1]) {

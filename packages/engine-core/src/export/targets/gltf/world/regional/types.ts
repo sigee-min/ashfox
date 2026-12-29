@@ -10,7 +10,7 @@ import type {
 import type { WorkspacePbrAsset } from '../../../../../project/workspace/pbrAssets';
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
 import type { GltfMaterial } from '../../contract';
-import type { GroundChoice } from '../../../../../compiler/world/regional';
+import type { GroundChoice, PlacedObject } from '../../../../../compiler/world/regional';
 import type { MediumRun } from '../../../../../compiler/world/regional/types';
 import type { Run } from '../../../../../compiler/world/regional/volume';
 import type { Stack } from './spans';
@@ -191,6 +191,7 @@ export interface Light {
 
 /** A structure or prop as it stands: grid cell `c` lands on `floor(anchor + turn(c + 0.5 - pivot))`. */
 export interface Placement {
+  readonly cell?: PlacedObject['cell'];
   readonly support: RegionalSupport;
   readonly id: string;
   readonly packId: string;

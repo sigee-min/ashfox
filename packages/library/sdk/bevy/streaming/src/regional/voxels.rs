@@ -128,7 +128,6 @@ impl Directory {
             return Err(Error::Palette);
         }
         if self.blocks.len() > u16::MAX as usize
-            || (self.size.is_none() && !self.blocks.is_empty())
             || self.blocks.iter().any(String::is_empty)
             || self.blocks.iter().collect::<BTreeSet<_>>().len() != self.blocks.len()
         {
@@ -301,9 +300,6 @@ impl Generation<'_> {
                             let slot = remap.len();
                             remap.push(0);
                             if state.boxes().is_empty() {
-                                if !matches!(lighting, Lighting::Structure { .. }) {
-                                    return Err(Error::Palette);
-                                }
                                 let name = section
                                     .blocks
                                     .get(state.collision as usize)

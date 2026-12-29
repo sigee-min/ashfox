@@ -485,49 +485,35 @@ registerTest(
     });
 
     // GameAssetManifest propagation & closed-contract rejection.
-    const light = [
-      { path: 'models/fire.glb', bytes: fire },
-      { path: 'models/fire.hooks.json', bytes: Buffer.from(JSON.stringify(hearth!.hooks)) },
-    ];
-    const catalogAssets: CatalogAsset[] = [
+    const models = [
       {
         id: 'footman',
-        kind: 'model',
-        directory: 'models',
-        files: [
-          {
-            path: 'models/footman.glb',
-            sha256: digest(footman.bytes),
-            byteLength: footman.bytes.byteLength,
-          },
-        ],
-        metadata: { clips: [] },
+        bytes: footman.bytes,
+        hooks: actors.get('bipedskeleton')!.hooks,
       },
-      {
-        id: 'plate_chest',
-        kind: 'model',
-        directory: 'models',
-        files: [
-          {
-            path: 'models/plate_chest.glb',
-            sha256: digest(bipedPiece.bytes),
-            byteLength: bipedPiece.bytes.byteLength,
-          },
-        ],
-        metadata: { clips: [] },
-      },
-      {
-        id: 'fire',
-        kind: 'model',
-        directory: 'models',
-        files: light.map(({ path, bytes }) => ({
-          path,
-          sha256: digest(bytes),
-          byteLength: bytes.length,
-        })),
-        metadata: { clips: [] },
-      },
-    ];
+      { id: 'plate_chest', bytes: bipedPiece.bytes, hooks: pieceProd.hooks },
+      { id: 'fire', bytes: fire, hooks: hearth!.hooks },
+    ].map(({ id, bytes, hooks }) => ({
+      id,
+      files: [
+        { path: `models/${id}.glb`, bytes },
+        {
+          path: `models/${id}.hooks.json`,
+          bytes: Buffer.from(JSON.stringify(hooks)),
+        },
+      ],
+    }));
+    const catalogAssets: CatalogAsset[] = models.map(({ id, files }) => ({
+      id,
+      kind: 'model',
+      directory: 'models',
+      files: files.map(({ path, bytes }) => ({
+        path,
+        sha256: digest(bytes),
+        byteLength: bytes.length,
+      })),
+      metadata: { clips: [] },
+    }));
     const packed = await compileGamePack(
       {
         name: 'armor_game_pack',
@@ -538,18 +524,14 @@ registerTest(
         pixelsPerUnit: 16,
         spriteFilter: 'nearest',
         audio: 'wav',
-        assets: [
-          { source: 'footman', id: 'footman', path: 'models/footman' },
-          { source: 'plate_chest', id: 'plate_chest', path: 'models/plate_chest' },
-          { source: 'fire', id: 'fire', path: 'models/fire' },
-        ],
+        assets: models.map(({ id }) => ({
+          source: id,
+          id,
+          path: `models/${id}`,
+        })),
       },
       catalogAssets,
-      [
-        { path: 'models/footman.glb', bytes: footman.bytes },
-        { path: 'models/plate_chest.glb', bytes: bipedPiece.bytes },
-        ...light,
-      ],
+      models.flatMap(({ files }) => files),
     );
     const manifestJson = JSON.parse(
       Buffer.from(packed.find((f) => f.path.endsWith('manifest.json'))!.bytes).toString('utf8'),

@@ -6,9 +6,10 @@ import type { WorldActorBehaviour } from '../../../project/world/intent';
 import type { CardinalDir } from '../access';
 import type { Bounds2 } from '../frontage';
 import { berthLevel, hullOf, type Spot } from './berths';
-import { hangingOf, turned, type Hull, type ObjectSize } from './measure';
+import { contentOf } from './lookup';
+import { hangingOf, measureObject, turned, type Hull, type ObjectSize } from './measure';
 import { hang, RESERVED, reservedPatch, waterSide, type Reservations } from './reserve';
-import type { PlacedObject, Support } from './types';
+import { RegionalFailure, type RegionalInput, type PlacedObject, type Support } from './types';
 
 export interface PopulateItem {
   readonly block: WorldBlockIntent<'populate'>;
@@ -26,6 +27,25 @@ export interface PopulateItem {
 export type Setting = Pick<PopulateItem, 'kind' | 'support' | 'size' | 'behaviour' | 'hulls'> & {
   readonly block: { readonly symbol: string; readonly use: { readonly id: string } };
 };
+
+export function objectItem<B extends WorldBlockIntent<'at'> | WorldBlockIntent<'populate'>>(
+  input: RegionalInput,
+  block: B,
+  support: Support,
+) {
+  const kind = block.use.kind === 'actor' ? 'actor' : 'prop';
+  const content = contentOf(input.packs, block.use, kind, block.span);
+  const source = input.objectOf(content.object);
+  const size = measureObject(source, input.intent.block / 1000);
+  if (size.cell && (kind === 'actor' || support === 'water'))
+    throw new RegionalFailure({
+      code: 'world.invalid-placement',
+      message: 'A grid fixture requires a supported prop cell.',
+      span: block.span,
+    });
+  const behaviour = content.kind === 'actor' ? content.behaviour : undefined;
+  return { source, item: { block, kind, support, size, behaviour } as const };
+}
 
 /** The height a walker needs, the one the interiors are held to. */
 const WALKER_TICKS = 2 * MIN_VANILLA_HEADROOM_BLOCKS;
@@ -59,15 +79,20 @@ export const placed = (
   spot: Spot,
   y: number,
   size: Sides,
+  anchor: PlacedObject['anchor'] = [spot.x + size.sizeX / 2, spot.z + size.sizeZ / 2],
 ): Omit<PlacedObject, 'binding'> => {
   const { x, z, facing } = spot;
-  const hanging = item.hulls ? [] : hangingOf(item.size, facing, size);
+  const hanging = item.hulls
+    ? []
+    : hangingOf(item.size, facing, size, anchor[0] - x, anchor[1] - z);
   return {
     id: `${item.block.symbol}:${x}:${z}`,
     kind: item.kind,
     blockSymbol: item.block.symbol,
     packId: item.block.use.id,
     origin: { x, z, y },
+    anchor,
+    cell: item.size.cell,
     facing,
     footprint: boxAt(size, x, z),
     heightTicks: item.size.heightTicks,
@@ -121,6 +146,27 @@ const roomUnder = ({ mask, level, room }: Reservations, at: number, underside: n
   !(mask[at]! & OPEN_TO_A_CROWN) ||
   underside - level[at]! >= Math.max(WALKER_TICKS, room[at]!);
 
+function hasRoom(
+  reserved: Reservations,
+  { x, z }: Spot,
+  support: Support,
+  open: number,
+  size: ObjectSize,
+  y: number,
+  needs: number,
+) {
+  for (let dz = -size.crown; dz < size.sizeZ + size.crown; dz += 1) {
+    for (let dx = -size.crown; dx < size.sizeX + size.crown; dx += 1) {
+      const at = reserved.index(x + dx, z + dz);
+      if (size.crown > 0 && at >= 0 && reserved.mask[at]! & NEVER_UNDER_A_CROWN) return false;
+      if (dx < 0 || dx >= size.sizeX || dz < 0 || dz >= size.sizeZ) continue;
+      if (reservedPatch(reserved, x + dx, z + dz, support, open, needs) !== y) return false;
+      if (reserved.overhead[at]! - y < needs) return false;
+    }
+  }
+  return true;
+}
+
 /**
  * The object at a spot if it may stand there: every cell of its footprint free for its support
  * and on one level with room under what hangs there, its crown clear of houses, walks and doors,
@@ -144,17 +190,9 @@ export const objectAt = (
   }
   const size = turned(item.size, facing);
   const y = reservedPatch(reserved, x, z, item.support, open);
-  if (y === null) return null;
+  if (y === null || (size.cell && y % 2)) return null;
   const needs = item.kind === 'actor' ? Math.max(WALKER_TICKS, size.heightTicks) : size.heightTicks;
-  for (let dz = -size.crown; dz < size.sizeZ + size.crown; dz += 1) {
-    for (let dx = -size.crown; dx < size.sizeX + size.crown; dx += 1) {
-      const at = reserved.index(x + dx, z + dz);
-      if (size.crown > 0 && at >= 0 && reserved.mask[at]! & NEVER_UNDER_A_CROWN) return null;
-      if (dx < 0 || dx >= size.sizeX || dz < 0 || dz >= size.sizeZ) continue;
-      if (reservedPatch(reserved, x + dx, z + dz, item.support, open, needs) !== y) return null;
-      if (reserved.overhead[at]! - y < needs) return null;
-    }
-  }
+  if (!hasRoom(reserved, spot, item.support, open, size, y, needs)) return null;
   // A thing of the shore is delivered facing the water, whatever way it was tried.
   const side = item.support === 'shore' ? waterSide(reserved, boxAt(size, x, z)) : facing;
   if (!side) return null;

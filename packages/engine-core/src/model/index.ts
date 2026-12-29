@@ -60,4 +60,4 @@ export type { ProjectDocument } from './document';
 export type { AssetQualityProfile, CompiledModel } from './compiled';
 export { canonicalMinecraftRotation } from './transform';
 export { computeModelColliders, type ModelColliderSet } from './collider';
-export { type ModelDamageStateMeta, type ModelHitZone } from './hitzone';
+export { type ModelDamageStateMeta } from './hitzone';

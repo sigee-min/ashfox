@@ -1,3 +1,4 @@
+import type { GameHitZone } from '../../../library/sdk/spec/gameNested';
 import { freeze } from '../immutable';
 import type { Vec3 } from './identity';
 import { nodeOrigin, type SceneNode } from './scene';
@@ -24,16 +25,6 @@ export interface ModelDamageStateMeta {
   readonly variants?: Readonly<Record<string, string>>;
 }
 
-export interface ModelHitZone extends CompiledHitZone {
-  readonly center: Vec3;
-  readonly localCenter: Vec3;
-  readonly size?: Vec3;
-  readonly min?: Vec3;
-  readonly max?: Vec3;
-  readonly radius?: number;
-  readonly height?: number;
-}
-
 const roundMetric = (v: number): number => Math.round(v * 10000) / 10000;
 
 const boneWorldOrigin = (bone: SceneNode, unitScale: number): Vec3 => {
@@ -52,7 +43,7 @@ export const buildHitZoneGeometry = (
   box: { readonly min: Vec3; readonly max: Vec3 },
   bone: SceneNode,
   unitScale: number,
-): ModelHitZone => {
+): GameHitZone => {
   const bounds = { min: rounded(box.min), max: rounded(box.max) };
   const bonePos = boneWorldOrigin(bone, unitScale);
   const dx = Math.max(0.01, bounds.max[0] - bounds.min[0]);

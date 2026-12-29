@@ -3,7 +3,7 @@ import { compilePanels } from './panels';
 import { mergeInteriorHooks } from './interior/hooksBridge';
 import { buildStructureLodLevels } from './mesh/lod';
 import type { HooksDocument } from '../../hooks/contract';
-import { hasHooksContent } from '../../hooks/resolve';
+import { emptyHooksDocument } from '../../hooks/resolve';
 import { deepFreeze } from '../../immutable';
 import type { CompiledModel } from '../../model/compiled';
 import type { ProjectDocument } from '../../model/document';
@@ -451,7 +451,7 @@ const compileEvaluatedStructure = (
   const options = { descriptors, tileTextureCache, blockSettings };
   const bakedMesh = buildStructureBakedMesh(surfaceCatalog, grid, lighting, customModels, options);
   const lodLevels = buildStructureLodLevels(surfaceCatalog, grid, lighting, customModels, options);
-  const { playableMeta, walkable } = buildPlayableStructureMeta(
+  const { playableMeta, walkable, colliders } = buildPlayableStructureMeta(
     surfaceCatalog,
     grid,
     lights,
@@ -482,7 +482,7 @@ const compileEvaluatedStructure = (
     bakedMesh,
     lodLevels,
     playableMeta,
-    ...(hasHooksContent(hooks) ? { hooks } : {}),
+    hooks: { ...(hooks ?? emptyHooksDocument(root.id)), colliders },
     document: buildStubStructureDocument(grid, customModels),
     audit: evaluateAudit(grid, prefabUses, bakedMesh, playableMeta.lights, walkable),
     ...(grid.interiors?.length ? { interiorAudits: grid.interiors.map((i) => i.audit) } : {}),

@@ -7,7 +7,7 @@ import { solidColumns } from '../../structure/bricks';
 import { measureModelParts } from '../../../model/collider';
 import type { CardinalDir } from '../access';
 import type { Waterline } from '../frontage';
-import type { Hanging, ObjectSource, StructureShapeGrid } from './types';
+import type { Hanging, PlacedObject, ObjectSource, StructureShapeGrid } from './types';
 
 /** Height above the lowest point, in blocks, that still counts as standing on the ground. */
 const BASE_HEIGHT = 1;
@@ -25,6 +25,7 @@ interface Outlier {
 }
 
 export interface ObjectSize {
+  readonly cell?: PlacedObject['cell'];
   readonly sizeX: number;
   readonly sizeZ: number;
   readonly heightTicks: number;
@@ -89,6 +90,18 @@ const forwardOf = (source: ObjectSource): CardinalDir => {
 };
 
 export const measureObject = (source: ObjectSource, blockMeters: number): ObjectSize => {
+  if ('blockId' in source && source.blockId)
+    return {
+      cell: { id: source.blockId, state: source.states?.initial ?? 0 },
+      sizeX: 1,
+      sizeZ: 1,
+      heightTicks: 2,
+      draftTicks: 0,
+      crown: 0,
+      outliers: [],
+      reach: 1,
+      forward: forwardOf(source),
+    };
   const solids = solidsOf(source, blockMeters);
   const points = solids.flat();
   const forward = forwardOf(source);
@@ -150,24 +163,26 @@ export const hangingOf = (
   { outliers, forward }: ObjectSize,
   facing: CardinalDir,
   { sizeX, sizeZ }: Pick<ObjectSize, 'sizeX' | 'sizeZ'>,
+  centerX: number,
+  centerZ: number,
 ): readonly Hanging[] => {
   const turns = (quarterOf(facing) - quarterOf(forward) + 4) % 4;
-  const key = `${turns}:${sizeX}:${sizeZ}`;
+  const key = `${turns}:${sizeX}:${sizeZ}:${centerX}:${centerZ}`;
   const known = hangings.get(outliers) ?? new Map<string, readonly Hanging[]>();
   hangings.set(outliers, known);
   const found = known.get(key);
   if (found) return found;
   const cells = new Map<string, Hanging>();
-  const over = (low: number, high: number, side: number) => {
-    const first = Math.floor(low + side / 2 + DETAIL);
-    const last = Math.ceil(high + side / 2 - DETAIL) - 1;
+  const over = (low: number, high: number, center: number) => {
+    const first = Math.floor(low + center + DETAIL);
+    const last = Math.ceil(high + center - DETAIL) - 1;
     return Array.from({ length: Math.max(0, last - first + 1) }, (_, at) => first + at);
   };
   for (const { x0, x1, z0, z1, ticks } of outliers) {
     let [a, b, c, d] = [x0, x1, z0, z1];
     for (let turn = 0; turn < turns; turn += 1) [a, b, c, d] = [c, d, -b, -a];
-    for (const x of over(a, b, sizeX)) {
-      for (const z of over(c, d, sizeZ)) {
+    for (const x of over(a, b, centerX)) {
+      for (const z of over(c, d, centerZ)) {
         if (x >= 0 && x < sizeX && z >= 0 && z < sizeZ) continue;
         const cell = `${x},${z}`;
         cells.set(cell, [x, z, Math.min(ticks, cells.get(cell)?.[2] ?? ticks)]);

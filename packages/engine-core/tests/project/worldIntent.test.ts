@@ -159,7 +159,7 @@ const PLACED_BAD: [string, string, string][] = [
   ['target = (0m, 10m, 0m);', 'target = (48m, 30m, 60m);', 'world.view-without-direction'],
   ['target = (0m, 10m, 0m);', '', 'declaration.contract'],
 ];
-const B = `ashfox 1\nworld w { import "./kit.ashfox" as k; import "./alt.ashfox" as a; seed = 1; block = 1m; eye_above = 8m; travel = (128m, 128m); projection_scale = 425;\n look = k.look; audio = k.audio;\n terrain g { preset = k.surface; size = (128m, 128m); datum = 0m; at = (0m, 0m, 0m); frame = world; } terrain g2 { preset = k.surface; size = (32m, 32m); at = (0m, 0m, 0m); frame = world; priority = 1; weight = 0; transition = 0b; climate = (0, 50); altitude = (-5b, 20b); depth = (0b, 10b); erosion = 0; terrace = 4b; phase = 0b; axis_x = [0b, 4b]; axis_z = [1b, 8b]; width = [1b, 4b]; relief = [-2b, 4b]; falloff = [1, 2]; }\n zone z { on = g; scale = medium; density = k.bands; civic = q; loops = 0.5; walk_width = 2; walk_surface = k.paving; size = (64m, 64m); at = (0b, 0b); frame = terrain; } zone z2 { on = g; scale = medium; density = k.bands; civic = q3; loops = 1; walk_width = 1; walk_surface = k.paving; }\n plaza q2 { in = z; size = (16b, 16b); style = k.nook; } plaza q { in = z; size = (16b, 16b); at = (0b, 0b); frame = zone; tolerance = 6b; links = [p]; style = k.nook; } plaza q3 { in = z2; size = (16b, 16b); style = k.nook; }\n path p { in = z; rank = local; from = q; to = q; links = [q]; street = k.village_lane; surface = k.paving; pier = k.paving; } path p2 { in = z; rank = local; street = k.village_lane; surface = k.paving; }\n preview v { camera = front; at = (48m, 30m, 60m); target = (0b, 10b, 0b); size = (640, 360); stage = noon; weather = rain; rain = 0.5; wetness = 0.5; look = golden_hour; quality = mobile; background = transparent; camera { fov = 60; ev_compensation = -1; } }\n place h { in = z; use = k.unit; count = 2; front = p; side = water; support = land; }\n populate d { along = p; use = k.prop; spacing = 8b; support = land; } populate d2 { in = z; use = k.prop; density = 0.2; } populate d3 { in = z; use = k.flyer; count = 4; } }`;
+const B = `ashfox 1\nworld w { import "./kit.ashfox" as k; import "./alt.ashfox" as a; seed = 1; block = 1m; eye_above = 8m; travel = (128m, 128m); projection_scale = 425;\n look = k.look; audio = k.audio;\n terrain g { preset = k.surface; size = (128m, 128m); datum = 0m; at = (0m, 0m, 0m); frame = world; } terrain g2 { preset = k.surface; size = (32m, 32m); at = (0m, 0m, 0m); frame = world; priority = 1; weight = 0; transition = 0b; climate = (0, 50); altitude = (-5b, 20b); depth = (0b, 10b); erosion = 0; terrace = 4b; phase = 0b; axis_x = [0b, 4b]; axis_z = [1b, 8b]; width = [1b, 4b]; relief = [-2b, 4b]; falloff = [1, 2]; }\n zone z { on = g; scale = medium; density = k.bands; civic = q; loops = 0.5; walk_width = 2; walk_surface = k.paving; size = (64m, 64m); at = (0b, 0b); frame = terrain; } zone z2 { on = g; scale = medium; density = k.bands; civic = q3; loops = 1; walk_width = 1; walk_surface = k.paving; }\n plaza q2 { in = z; size = (16b, 16b); style = k.nook; } plaza q { in = z; size = (16b, 16b); at = (0b, 0b); frame = zone; tolerance = 6b; links = [p]; style = k.nook; } plaza q3 { in = z2; size = (16b, 16b); style = k.nook; }\n path p { in = z; rank = local; from = q; to = q; links = [q]; street = k.village_lane; surface = k.paving; pier = k.paving; } path p2 { in = z; rank = local; street = k.village_lane; surface = k.paving; }\n preview v { camera = front; at = (48m, 30m, 60m); target = (0b, 10b, 0b); size = (640, 360); stage = noon; weather = rain; rain = 0.5; wetness = 0.5; look = golden_hour; quality = mobile; background = transparent; camera { fov = 60; ev_compensation = -1; } }\n place h { in = z; use = k.unit; count = 2; front = p; side = water; support = land; }\n at pinned { use = k.prop; position = (-16.25b, 1.5b, 0b); facing = west; mount = floor; }\n populate d { along = p; use = k.prop; spacing = 8b; support = land; } populate d2 { in = z; use = k.prop; density = 0.2; } populate d3 { in = z; use = k.flyer; count = 4; } }`;
 const S = `ashfox 1
 world delta {
   import "./kit.ashfox" as kit;
@@ -317,7 +317,13 @@ const run = async (): Promise<void> => {
     const r = go(S.replace('./kit.ashfox', `./${g}.ashfox`), [pack(`${g}.ashfox`, kit(g))]);
     assert.ok(!r.diagnostics.length && r.intent!.places[0]!.use[0]!.id === `${g}.unit`, g);
   }
-  const fj = JSON.stringify(go(B, [P, A]).intent);
+  const exact = go(B, [P, A]);
+  assert.deepEqual(
+    exact.intent?.ats[0]?.position,
+    [-16.25, 3, 0],
+    JSON.stringify(exact.diagnostics),
+  );
+  const fj = JSON.stringify(exact.intent);
   assert.equal(go(B.replace('0m;', '-0.5m;'), [P, A]).intent!.terrains[0]!.datum, -1);
   const anchored = B.replace(
     'count = 2; front = p; side = water; support = land;',
@@ -349,6 +355,7 @@ const run = async (): Promise<void> => {
     ...[...BAD, ...PLACED_BAD].map(
       ([x, y, z]) => [S.replace(x, y), z, [P]] as [string, string, wi.WorldPackModule[]],
     ),
+    [B.replace('facing = west', 'facing = uphill'), 'world.invalid-enum', [P, A]],
     [B.replace('(16b, 16b)', '(16b, 16m)'), 'world.inconsistent-units', [P, A]],
     [B.replace('frame = zone;', ''), 'world.missing-frame', [P, A]],
     [B.replace('at = (0b, 0b); frame = zone;', 'frame = zone;'), 'world.orphan-frame', [P, A]],

@@ -2,9 +2,9 @@ import { freeze } from '../immutable';
 import { add3, scale3, sub3 } from '../math/vec3';
 import { effectivelyVisibleGraphNodeIds } from '../sceneVisibility';
 import { compareText } from '@ashfox/internal-contracts';
-import type { GameSolid, GameSpace } from '../../../library/sdk/spec/gameNested';
+import type { GameColliderSet, GameSolid, GameSpace } from '../../../library/sdk/spec/gameNested';
 import type { CompiledModel } from './compiled';
-import { buildHitZoneGeometry, type CompiledHitZone, type ModelHitZone } from './hitzone';
+import { buildHitZoneGeometry, type CompiledHitZone } from './hitzone';
 import type { Vec3 } from './identity';
 import { localCorners, restPoint } from './measurement/geometry';
 import {
@@ -21,13 +21,7 @@ export interface ModelAabb {
   readonly max: Vec3;
 }
 
-export interface ModelColliderSet {
-  readonly profile: 'creature' | 'prop' | 'block';
-  readonly aabb: ModelAabb;
-  readonly colliders: readonly GameSolid[];
-  readonly spaces?: readonly GameSpace[];
-  readonly hitzones?: readonly ModelHitZone[];
-}
+export type ModelColliderSet = GameColliderSet;
 
 export const MODEL_UNIT_METERS = 1 / 16;
 export interface MeasuredPart {

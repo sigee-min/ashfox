@@ -261,7 +261,7 @@ const compileModelGameAsset = (
     coordinateSystem: 'gltf2',
     unitsPerMeter,
     clips: source.metadata.clips,
-    ...(colliders !== undefined ? { colliders } : {}),
+    colliders,
     ...(damageState !== undefined ? { damageState } : {}),
     ...(states ? { states } : {}),
     ...(rig ? { rig } : {}),
@@ -283,9 +283,11 @@ const compileStructureGameAsset = (
   if (!metaPath) throw new BuildFailure('pack.source', source.id + ': expected structure metadata');
   const glbBytes = builder.bytes(glbPath);
   const metaBytes = builder.bytes(metaPath);
+  const { colliders } = readCatalogHooksMeta(sourceFiles.hooksPath, [], builder.maybeBytes);
   return {
     id: bindingId,
     kind: 'structure',
+    colliders,
     model: add(`${source.id}.glb`, glbBytes),
     meta: add(`${source.id}.structure.json`, metaBytes),
     coordinateSystem: 'gltf2',
@@ -507,10 +509,10 @@ const finalizeGamePack = (
   const runtime: RuntimeAsset[] = pending.map(({ detail, paths }) => ({
     ...detail,
     ...(detail.kind === 'model' &&
-      (detail.states || detail.colliders?.profile === 'block') && {
+      (detail.states || detail.colliders.profile === 'block') && {
         block: compileModelBlock(
           fileByPath.get(detail.model)!.bytes,
-          detail.colliders!,
+          detail.colliders,
           bindings,
           detail.states,
         ),

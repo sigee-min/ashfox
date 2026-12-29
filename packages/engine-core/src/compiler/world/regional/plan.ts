@@ -7,7 +7,7 @@ import {
   WATER_STREAM,
 } from '../regions';
 import { defaultProfile, profilesOf } from './media';
-import { ordered } from './sites';
+import { exactSites, ordered } from './sites';
 import { proveRoutes } from './portal';
 import { planGround } from './columns';
 import { planFlights, type Flyer } from './flights';
@@ -20,7 +20,6 @@ import {
   type RegionalInput,
   type RegionalPlan,
   type RegionalResult,
-  type ZonePlan,
 } from './types';
 import { planZone, type ZoneStats } from './zone';
 
@@ -82,6 +81,17 @@ const scaledPlants = (surfaces: RegionalPlan['surfaces'], factor = 1): RegionalP
     return { ...surface, decoration: { ...decoration, density } };
   });
 
+export function structureSources({ intent, packs }: RegionalInput) {
+  const structures = intent.places.flatMap(({ use, span }) =>
+    use.map((ref) => ({ use: ref, span })),
+  );
+  for (const { use, span } of intent.ats)
+    if (use.kind === 'structure') structures.push({ use, span });
+  return structures.map(
+    ({ use, span }) => [use.id, contentOf(packs, use, 'structure', span)] as const,
+  );
+}
+
 export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
   try {
     const terrain = resolveTerrain(input.intent, input.packs);
@@ -93,7 +103,7 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
       largestZoneCells: 0,
       skippedSpacings: 0,
     };
-    const zones: ZonePlan[] = [];
+    const zones = exactSites(input, terrain);
     const zoneOrder = [...input.intent.zones].sort((a, b) => (a.symbol < b.symbol ? -1 : 1));
     const flyers: Flyer[] = [];
     const heard: RegionalPlan['warnings'][number][] = [];
@@ -104,11 +114,7 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
       heard.push(...planned.warnings);
     }
     const flights = planFlights(terrain, zones, flyers);
-    const grids = new Map(
-      input.intent.places.flatMap(({ use, span }) =>
-        use.map((ref) => [ref.id, contentOf(input.packs, ref, 'structure', span).grid] as const),
-      ),
-    );
+    const grids = new Map(structureSources(input).map(([id, { grid }]) => [id, grid]));
     const laidOut = {
       seed: terrain.seed,
       terrain: terrain.spec,

@@ -1,20 +1,6 @@
 import { requireSimulationModule } from '../../spec/simulation';
-type AshfoxHitZoneShape = 'box' | 'capsule' | 'sphere';
-
-export interface AshfoxHitZone {
-  readonly id: string;
-  readonly bone: string;
-  readonly shape: AshfoxHitZoneShape;
-  readonly multiplier: number;
-  readonly tag: string;
-  readonly center: readonly [number, number, number];
-  readonly localCenter: readonly [number, number, number];
-  readonly size?: readonly [number, number, number];
-  readonly min?: readonly [number, number, number];
-  readonly max?: readonly [number, number, number];
-  readonly radius?: number;
-  readonly height?: number;
-}
+import type { GameHitZone } from '../../spec/gameNested';
+export type AshfoxHitZone = GameHitZone;
 
 interface PoseExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;

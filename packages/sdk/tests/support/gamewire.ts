@@ -8,23 +8,29 @@ export interface RuntimeManifestFixture {
   })[];
 }
 
+const zero = [0, 0, 0] as const;
+export const colliders = {
+  profile: 'prop',
+  aabb: { min: zero, max: zero },
+  colliders: [],
+} as const;
 /**
  * Wraps SDK test fixture assets in a canonical `ashfox-game-assets` wire
  * envelope (`packages/library/sdk/spec/gameManifest.ts`): the wire `format`/`version`,
  * the kind fields a fixture omits, and one placeholder file record per asset.
  * Fixture fields always win, so a test can still assert on its own values.
  */
+const gltf = { coordinateSystem: 'gltf2', requiredExtensions: [] };
 const KIND_WIRE_DEFAULTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
-  model: { coordinateSystem: 'gltf2', unitsPerMeter: 1, clips: [], requiredExtensions: [] },
+  model: { ...gltf, colliders, unitsPerMeter: 1, clips: [] },
   vfx: {
     markStartSeconds: 0,
-    coordinateSystem: 'gltf2',
-    requiredExtensions: [],
+    ...gltf,
     vfxSpec: 'fixture.vfx.json',
   },
   sprite: {},
   sound: {},
-  structure: {},
+  structure: { colliders },
   world: { coordinateSystem: 'gltf2' },
 };
 

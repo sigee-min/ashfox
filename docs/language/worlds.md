@@ -1,6 +1,6 @@
 # World syntax
 
-A world says what you want. The planner decides where each thing goes.
+A world can mix fixed positions with streets, buildings and objects placed by the planner.
 
 You write a terrain, zones, paths, plazas, structures and things. You give a seed.
 The same source and seed always give the same world.
@@ -176,6 +176,19 @@ headroom. Defaults are one cell and two blocks. A step needs this space above
 the higher floor on both sides.
 
 #### Choose a support
+
+Use a top-level declaration such as `at marker { use = k.post; position = (-16.25m, 7m, 2m); facing = east; }`.
+Import a pack that exports the prop, actor or structure. Use signed triples with
+`m` or `b` on all three coordinates, measured from the terrain centre, Y up.
+Face north, east, south or west. Loose assets use their footprint centre in X and Z
+and a half-block elevation. Structures address their first cell in X and Z and
+their ground datum in Y. Structures and grid fixtures require whole block coordinates.
+
+The planner reserves these footprints in name order before filling zones. A floor
+must support the footprint at that height. Use `mount = floating` to suspend a
+loose asset or structure. Overlap, missing support and crossing the domain edge
+fail at the declaration. The planner never shifts the requested point. A grid
+fixture occupies an ordinary editable cell. Removing one cell leaves its neighbours intact.
 
 Give one structure `count = 1` and a world origin `at = (x, y, z)` in blocks. X and Z
 locate local cell (0, 0). Y sets the local ground datum. `turn` rotates from south

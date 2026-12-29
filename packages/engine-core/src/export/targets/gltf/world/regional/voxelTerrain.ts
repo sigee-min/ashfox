@@ -2,7 +2,7 @@ import { sha256Digest } from '../../../../../provenance/digest';
 import { windowAt, type LocalVolume } from './volume';
 import { rockAt, skinAt, columnAt, groundBand, turned } from './columns';
 import type { Columns, LeafInput, Placement, RegionalContext } from './types';
-import { voxelSection, type CellState, type CellBox } from './voxelSection';
+import { installedState, voxelSection, type CellState, type CellBox } from './voxelSection';
 
 function transform(p: Placement, originY: number) {
   const record = new Uint8Array(21);
@@ -96,7 +96,22 @@ function groundLight(volume: LocalVolume, { tx, tz, columns: { side } }: LeafInp
   };
 }
 
-/** Only the excavated ground owns cells. Decks, water, and instanced cover keep their own contacts. */
+function installCells(
+  section: ReturnType<typeof voxelSection>,
+  placements: LeafInput['placements'],
+  owned: ReadonlySet<string>,
+) {
+  const blocks = new Map<string, number>();
+  for (const { id, cell, minX, minZ, y, turn } of placements) {
+    if (!cell || !owned.has(id)) continue;
+    const index = blocks.get(cell.id) ?? blocks.size;
+    blocks.set(cell.id, index);
+    section.column(minX, minZ, y / 2, y / 2 + 1, [], () => installedState(index, cell.state, turn));
+  }
+  return blocks;
+}
+
+/** Grid fixtures and excavated ground share the same editable bricks. */
 export function voxelTerrain(
   view: Columns,
   input: LeafInput,
@@ -148,6 +163,7 @@ export function voxelTerrain(
       }
     }
   const owned = new Set(input.owned);
+  const blocks = installCells(section, input.placements, owned);
   const placements = input.placements
     .filter((p) => owned.has(p.id) && p.kind === 'structure')
     .map((p) => ({
@@ -155,6 +171,7 @@ export function voxelTerrain(
       transform: section.slice(transform(p, context.solids.get(p.packId)!.originY)),
     }));
   return section.finish(groundLight(volume, input), {
+    ...(blocks.size && { blocks: [...blocks.keys()] }),
     placements,
     supportLoss: { prop: 'detach', actor: 'release' },
   });

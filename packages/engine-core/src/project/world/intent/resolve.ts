@@ -414,9 +414,16 @@ const PACK_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
   coord2: (ctx, value, spec, label) => readTuple(ctx, value, spec, label, [asWritten, asWritten]),
 };
 
-/** A camera is not bound to the grid: its points stay fractions of blocks. */
+/** Continuous coordinates in blocks. */
 const asViewBlocks: NumberConverter = (ctx, value) =>
-  value.unit === 'block' ? toFloat(value) : (toFloat(value) * 1000) / ctx.blockMm;
+  value.unit === 'block'
+    ? toFloat(value)
+    : Number(value.numerator * 1000n) / Number(value.denominator * BigInt(ctx.blockMm));
+const POSITION_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
+  ...READERS,
+  coord3: (ctx, value, spec, label) =>
+    readTuple(ctx, value, spec, label, [asViewBlocks, toTicks, asViewBlocks]),
+};
 const PREVIEW_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
   ...READERS,
   ref: (_, value) => (value.kind === 'ref' ? value.parts.join('.') : undefined),
@@ -554,7 +561,8 @@ export const resolveWorldIntent = (
   const pending = sorted.map((blk) => {
     const blockSymbol = symbols.get(blk.name)!.symbol;
     const schema = fieldsForBlock(blk.kind);
-    const readers = blk.kind === 'preview' ? PREVIEW_READERS : READERS;
+    const readers =
+      blk.kind === 'preview' ? PREVIEW_READERS : blk.kind === 'at' ? POSITION_READERS : READERS;
     const fields = resolveFields(ctx, readers, schema, blk.kind, blk.fields, blk.span, blk.name);
     if (blk.volumes) fields.volumes = resolveVolumes(ctx, blk.volumes, fields);
     const resolved = { name: blk.name, symbol: blockSymbol, ...fields, span: blk.span };

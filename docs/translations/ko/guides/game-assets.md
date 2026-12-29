@@ -62,7 +62,7 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 | 종류        | 런타임 필드                                                                                                                                                                                                                                                                                                                                    |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `model`     | `model` 경로, glTF 좌표 규칙, `unitsPerMeter`, 필수 확장, 동작 이름·GLB `clipId`·길이, 모델 `colliders`(충돌 부품, 기본 자세 경계, 사용 공간), 선택적 `crowd` (`settings { crowd = true; }` 시 `.bat.bin`·`.bat.json` 경로 및 클립 행 메타데이터)                                                                                                       |
-| `structure` | `model` 경로, `meta` (`.structure.json`), `unitsPerBlock`, 필수 확장, `size`, 구역·조명·상호작용 수                                                                                                                                                                                                                                            |
+| `structure` | `model` 경로, `meta` (`.structure.json`), `colliders`, `unitsPerBlock`, 필수 확장, `size`, 구역·조명·상호작용 수                                                                                                                                                                                                                               |
 | `sprite` | 캔버스의 `width`, `height`, `pixelsPerUnit`. 프레임의 공간 정보는 아틀라스에 저장합니다. 개별 이미지에는 `image`, `filter`와 선택 사항인 `nineSlice` 여백이 있습니다. |
 | `sound`     | 코덱, 파일 경로·`frames`·`durationSeconds`·`sampleRate`·채널 수·`playback` 및 갭리스 OGG 루프 구간(`loopStartSample`, `loopEndSample`), `stream`(루프와 6초 이상 변형은 스트리밍, 짧은 원샷은 메모리에 미리 로드)을 가진 변형. Vorbis 인코더를 사용할 수 있는 `wav` 팩에서는 스트리밍 변형을 `.ogg`로 변환하고 변형 단위 `codec: "ogg"`를 표기 |
 
@@ -174,7 +174,9 @@ Three.js에서는 `await runtime.loadSpriteAtlas(signal)`을 한 번 호출하�
 
 Bevy에서는 client 기능과 `AshfoxAssetsPlugin`을 켜고 `asset_server.load::<SpriteAtlas>("game-assets/manifest.json")`으로 읽습니다. 사용하는 동안 핸들을 유지하고 `atlas.frame(id)`가 반환한 `(Sprite, Anchor)`가 있으면 기준점에 배치하세요. 모든 스프라이트가 이미지 핸들 하나를 공유합니다. 소켓과 상자의 모서리는 `sourceToWorld` 또는 `source_to_world`로 변환합니다.
 
-구조물 `.structure.json`의 `colliders`가 그 구조물의 충돌체입니다. 블록 단위 로컬 축 정렬 상자(x·z는 바닥 면적 중심, y는 패드에서 위로)이며 블록 모양별로 만들어집니다. 계단은 한 칸 높이가 `0.5` 블록 이하인 디딤판, 반 블록은 반 높이, 울타리와 담은 `1.5` 블록 높이이고, 문·사다리·카펫·횃불·랜턴·화분·덩굴은 충돌체가 없습니다. 런타임은 배치 변환(패드로 이동한 뒤 배치 방향만큼 Y축 회전)을 적용해 배치하고, 입구 칸과 층 높이는 `navigation`에서 읽습니다. 바닥 면적 상자 하나로 대체하지 마세요. 문과 실내가 막힙니다.
+모델과 구조물은 모두 `asset.colliders`를 제공합니다. 내부 `colliders` 목록에는 GLB와 같은 오른손 좌표계에서 +Y를 위로 삼은 로컬 미터 단위의 상자나 볼록 껍질이 들어갑니다. 시각적 경계 `aabb`가 커도 목록이 비어 있으면 물리 충돌체가 없습니다. 모델은 지정된 본 변환을, 구조물은 `root`의 항등 변환을 적용한 뒤 배치 회전과 이동을 한 번만 적용합니다. 구조물은 한 블록이 1미터이며 X와 Z의 원점은 바닥 면적의 중심이고 Y는 기단에서 잽니다. 진입 칸과 층 높이는 `meta.navigation`에서 읽습니다.
+
+이동하는 인스턴스에는 `SpatialBody`를 사용합니다. 격자 칸이 확정된 상태의 충돌과 선택을 처리하므로 같은 물체를 다시 등록하면 접촉이 중복됩니다. 리그의 피격 부위는 물리 충돌체와 별개입니다.
 
 ## 다양한 감염체로 게임 팩 구성하기
 

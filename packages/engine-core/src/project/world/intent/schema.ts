@@ -317,6 +317,15 @@ const WORLD_FIELD_TABLE = deepFreeze({
       'land stands on dry ground; shore stands across the bank, entry and approach dry and the rest over water; water stands on the water surface.',
     ),
   },
+  at: {
+    use: packRef(['structure', 'prop', 'actor'], 'Asset to place once.', true),
+    position: field(
+      { valueKind: 'coord3', units: BLOCK_OR_METRE, required: true },
+      'Signed world position (x, y, z) in blocks or metres. Grid fixtures address whole cells.',
+    ),
+    facing: enumField(['south', 'east', 'north', 'west'], 'World direction of the front.', true),
+    mount: enumField(['floor', 'floating'], 'Require support below, or explicitly float.'),
+  },
   populate: {
     along: localRef(['path', 'plaza'], 'Linear target path or plaza; pair with spacing or count.'),
     in: localRef(['zone'], 'Area target zone; pair with density or count.'),

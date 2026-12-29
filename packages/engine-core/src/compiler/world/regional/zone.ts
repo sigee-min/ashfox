@@ -12,13 +12,13 @@ import { contentOf } from './lookup';
 import { groundCells } from './paving';
 import { furnishZone } from './furnish';
 import { extensionNotes, solveLotsAndDoors, type LotPlan, type LotStats } from './lots';
-import { measureHull, measureObject, turnHull, type Hull } from './measure';
+import { measureHull, turnHull, type Hull } from './measure';
 import { populateZone } from './populate';
 import { setCentres } from './centres';
 import { quayOf } from './quay';
 import { cutSteps, type Berth } from './stairs';
 import { claimedBy, headroomOf, reserveZone } from './reserve';
-import type { PopulateItem } from './spots';
+import { objectItem, type PopulateItem } from './spots';
 import type { Flyer } from './flights';
 import { plazaView } from './startView';
 import { sampleZone, type WorldTerrain, type ZoneGround } from './terrain';
@@ -157,15 +157,11 @@ const plazaInput = (
 };
 
 const populateItem = (input: RegionalInput, block: WorldBlockIntent<'populate'>): PopulateItem => {
-  const kind = block.use.kind === 'actor' ? 'actor' : 'prop';
-  const content = contentOf(input.packs, block.use, kind, block.span);
-  const source = input.objectOf(content.object);
-  const size = measureObject(source, input.intent.block / 1000);
-  const behaviour = content.kind === 'actor' ? content.behaviour : undefined;
+  const { source, item: resolved } = objectItem(input, block, block.support);
   const flightTicks = block.use.flightClearanceTicks;
-  const item = { block, kind, support: block.support, size, behaviour, flightTicks } as const;
+  const item = { ...resolved, flightTicks };
   // On the shore, what reaches a block under its ground line is built out over the water.
-  const spans = block.support === 'shore' && size.draftTicks >= 2;
+  const spans = block.support === 'shore' && item.size.draftTicks >= 2;
   if (flightTicks !== undefined || (block.support !== 'water' && !spans)) return item;
   const hull: Hull | string = measureHull(source, input.intent.block / 1000);
   if (typeof hull === 'string') {

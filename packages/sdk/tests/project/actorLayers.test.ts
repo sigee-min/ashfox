@@ -6,6 +6,7 @@ import {
   type DeltaBase,
   type DeltaDocument,
 } from '../../../library/sdk/three/adapters/v185';
+import { colliders } from '../support/gamewire';
 import { installTestPoseModule } from '../support/pose';
 import timeline from '../../../library/sdk/spec/timeline.json';
 import assert from 'node:assert/strict';
@@ -119,7 +120,7 @@ const templates = { release() {}, instantiate: nop };
 const services = { templates, spawnVfx: nop, playSound: nop, retireOwner() {} };
 const ctx = { services, getManifest: nop, baseUrl: undefined, spawnChild: nop, onDispose() {} };
 const template = { scene: root, animations: clips };
-const model = { id: 'b', kind: 'model', files: [] } as const;
+const model = { id: 'b', kind: 'model', files: [], colliders } as const;
 const spawn = (node = root, context: object = ctx) =>
   createActorInstance('b', { root: node, template } as never, model, undefined, context as never);
 const duplicate = hand.clone();
