@@ -5,8 +5,8 @@ use ashfox_bevy_foundation::regional::RegionalIndex;
 use ashfox_bevy_foundation::regional::{
     RegionalFileRef, RegionalHeader, TileKey,
     spatial::{
-        SpatialAllowance, SpatialBody, SpatialLeaf, SpatialTicket, SpatialWorld, spatial_leaf,
-        spatial_neighbours, spatial_owners,
+        SpatialAllowance, SpatialBody, SpatialLayers, SpatialLeaf, SpatialTicket, SpatialWorld,
+        spatial_leaf, spatial_neighbours, spatial_owners,
     },
 };
 use ashfox_spatial::Delivery;
@@ -223,6 +223,7 @@ pub(super) fn ring(h: &RegionalHeader, at: DVec3) -> impl Iterator<Item = TileKe
 
 #[derive(Default)]
 pub(super) struct Collision {
+    admission: Option<Task<Result<SpatialLayers, String>>>,
     pub(super) staged: Option<(SpatialWorld, SpatialAllowance)>,
     resident: BTreeMap<TileKey, Pins>,
     epoch: u64,
@@ -288,6 +289,22 @@ impl Collision {
                 .as_ref()
                 .is_none_or(|(w, _)| w.revision() != revision)
         {
+            let task = self.admission.get_or_insert_with(|| {
+                let source = open.source.clone();
+                let index = open.index.clone();
+                IoTaskPool::get().spawn(async move {
+                    let mut layers = SpatialLayers::default();
+                    for kind in &index.header.archetypes {
+                        let body = source.spatial_body(kind, kind.voxels.is_some()).await?;
+                        layers.include(&body);
+                    }
+                    Ok(layers)
+                })
+            });
+            let Some(layers) = block_on(poll_once(task)) else {
+                return Ok(());
+            };
+            self.admission = None;
             self.pending.clear();
             self.resident.clear();
             self.prepared.clear();
@@ -297,6 +314,7 @@ impl Collision {
                     h.block_meters,
                     h.tile_blocks,
                     Default::default(),
+                    layers?,
                 )
                 .map_err(|e| e.to_string())?,
             );
@@ -389,6 +407,31 @@ impl AshfoxRegionalState {
         )
     }
 }
+impl super::source::RegionalSource {
+    async fn spatial_body(
+        &self,
+        kind: &ashfox_spatial::RegionalArchetype,
+        editable: bool,
+    ) -> Result<Arc<SpatialBody>, String> {
+        let file = kind.spatial_file()?;
+        let file = RegionalFileRef {
+            parts: None,
+            path: file.path.clone(),
+            bytes: file.bytes,
+            sha256: file.sha256.clone(),
+        };
+        let data = self.file(&file).await?;
+        self.acquire(file.sha256, file.bytes, async move {
+            AsyncComputeTaskPool::get()
+                .spawn(async move {
+                    ashfox_spatial::read_structure(&data, editable).map_err(|e| e.to_string())
+                })
+                .await
+        })
+        .await
+    }
+}
+
 impl OpenWorld {
     fn read_leaf(&self, ticket: &SpatialTicket) -> Option<Read> {
         let open = self;
@@ -466,26 +509,9 @@ impl OpenWorld {
             }
             let mut bodies = BTreeMap::new();
             for at in needed {
-                let file = header.archetypes[at]
-                    .spatial_file()
-                    .map_err(|e| e.to_string())?;
-                let file = RegionalFileRef {
-                    parts: None,
-                    path: file.path.clone(),
-                    bytes: file.bytes,
-                    sha256: file.sha256.clone(),
-                };
-                let editable = voxels && header.archetypes[at].voxels.is_some();
-                let data = source.file(&file).await?;
+                let kind = &header.archetypes[at];
                 let body = source
-                    .acquire(file.sha256, file.bytes, async move {
-                        AsyncComputeTaskPool::get()
-                            .spawn(async move {
-                                ashfox_spatial::read_structure(&data, editable)
-                                    .map_err(|e| e.to_string())
-                            })
-                            .await
-                    })
+                    .spatial_body(kind, voxels && kind.voxels.is_some())
                     .await?;
                 bodies.insert(at, body);
             }

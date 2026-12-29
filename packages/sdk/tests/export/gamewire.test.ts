@@ -32,6 +32,7 @@ import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import {
   querySpatial,
   readSpatial,
+  spatialLayerNames,
   spatialSockets,
   type SpatialHit,
   type SpatialInstance,
@@ -758,21 +759,27 @@ const testGameplayAndUxContracts = (): void => {
   const points = spatialSockets(active);
   assert.deepEqual(points[0]!.origin, [4, 0, -1]);
   assert.deepEqual(points[1]!.socket, cargo);
+  const layerNames = spatialLayerNames(entity.body);
   for (const row of queries) {
-    const chunk = (key: string) => ('missing' in row && key === row.missing ? undefined : [entity]);
-    const snapshot = { revision, blockMeters: 1, tileBlocks: 64, chunk };
+    const missing = 'missing' in row && row.missing;
+    const chunk = (k: string) => {
+      if (k === missing) return;
+      return k === 'v/0/-1/0' || missing === 'v/0/0/0' ? [] : [entity];
+    };
+    const snapshot = { revision, blockMeters: 1, tileBlocks: 64, layerNames, chunk };
     const query = JSON.parse(JSON.stringify(row.query));
     if (!installedSimulationModule()) {
       assert.throws(() => querySpatial(snapshot, query), /installSimulationModule/);
       installTestPoseModule();
     }
     const result = querySpatial(snapshot, query);
-    const native = new SpatialWorld(revision, 1, 64);
+    const native = new SpatialWorld(revision, 1, 64, undefined, layerNames);
     for (const x of [-1, 0])
       for (const z of [-1, 0]) {
         const data = chunk(regionalSpec.regionalChunkKey(revision.world, { level: 0, x, z }));
         if (data) native.publish(x, z, data);
       }
+    if (row.name === 'removed') native.bind(entity)();
     if (row.name === 'ray' || row.name === 'seam') {
       const room = measureAcousticRoom(
         native,

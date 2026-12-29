@@ -9,13 +9,12 @@ import {
   type RegionalPlacement,
 } from '../../../spec/regionalIndex';
 import { readSpatial, spatialLeaf, spatialOwners, type SpatialBody } from '../../../spec/spatial';
-import { regionalPlacements, type RegionalSource } from '../regionalSource';
+import { regionalPlacements, regionalSpatialFile, type RegionalSource } from '../regionalSource';
 import { combineTrees, type SpatialTree } from './tree';
 import { SpatialWorld, terrainCoverage, type SpatialBudget } from './world';
 
 async function regionalBody(source: RegionalSource, index: number, signal: AbortSignal) {
-  const file = source.index.header.archetypes[index]?.files.find((f) => f.role === 'spatial.json');
-  if (!file) throw new Error('Missing spatial archetype');
+  const file = regionalSpatialFile(source.index.header.archetypes[index]!);
   return source.residency.acquire('spatial/' + file.sha256, file.bytes * 4, signal, async (scope) =>
     readSpatial(await source.file(file, scope)),
   );
@@ -252,6 +251,7 @@ export class RegionalSpatial extends SpatialWorld {
       blockMeters,
       tileBlocks,
       budget,
+      source.layerNames,
     );
   }
 

@@ -43,6 +43,7 @@ export { RegionalSpatial } from '../../core/spatial/regional';
 export { SpatialWorld, type SpatialBudget } from '../../core/spatial/world';
 export {
   readSpatial,
+  spatialLayerNames,
   spatialSockets,
   spatialRooms,
   type Layer,

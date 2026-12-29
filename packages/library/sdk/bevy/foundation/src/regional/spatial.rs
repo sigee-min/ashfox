@@ -28,8 +28,10 @@ impl SpatialWorld {
         block_meters: f64,
         tile_blocks: u32,
         budget: SpatialBudget,
+        layers: SpatialLayers,
     ) -> Result<(Self, SpatialAllowance), super::RegionalError> {
-        let (inner, credit) = sdk::SpatialWorld::new(revision, block_meters, tile_blocks, budget)?;
+        let (inner, credit) =
+            sdk::SpatialWorld::new(revision, block_meters, tile_blocks, budget, layers)?;
         Ok((
             Self {
                 inner,

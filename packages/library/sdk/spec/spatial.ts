@@ -121,13 +121,9 @@ function validMedium(m: SpatialMedium) {
   );
 }
 
-const declaredLayers = new WeakMap<SpatialBody['boxes'], ReadonlySet<string>>();
-export function spatialLayerNames(body: SpatialBody): ReadonlySet<string> {
-  const known = declaredLayers.get(body.boxes);
-  if (known) return known;
-  const names = new Set<string>();
+/** Accumulate the product's declarations from each verified spatial.json archetype. */
+export function spatialLayerNames(body: SpatialBody, names = new Set<string>()) {
   for (const [layer] of body.boxes) if (typeof layer !== 'string') names.add(layer.authored);
-  declaredLayers.set(body.boxes, names);
   return names;
 }
 
@@ -259,12 +255,13 @@ export class SpatialSweep {
   readonly point: [number, number, number] = [0, 0, 0];
   readonly normal: [number, number, number] = [0, 0, 0];
   private filter?: readonly Layer[];
-  readonly authored = new Set<string>();
+  declaredBy(names: ReadonlySet<string>) {
+    return !this.filter || this.filter.every((l) => typeof l === 'string' || names.has(l.authored));
+  }
   accepts(layer: Layer) {
-    return (
-      !this.filter ||
-      (typeof layer === 'string' ? this.filter.includes(layer) : this.authored.has(layer.authored))
-    );
+    if (!this.filter) return true;
+    if (typeof layer === 'string') return this.filter.includes(layer);
+    return this.filter.some((l) => typeof l !== 'string' && l.authored === layer.authored);
   }
   private api?: SpatialAbi;
   private buffer?: Float64Array;
@@ -279,11 +276,7 @@ export class SpatialSweep {
     const api = (this.api ??= new WebAssembly.Instance(requireSimulationModule())
       .exports as SpatialAbi);
     this.filter = filter;
-    this.authored.clear();
-    for (const layer of filter ?? []) {
-      if (!validSpatialLayer(layer)) return false;
-      if (typeof layer !== 'string') this.authored.add(layer.authored);
-    }
+    if (filter && !filter.every(validSpatialLayer)) return false;
     if (path.kind !== 'cast' && path.kind !== 'ground' && path.kind !== 'overlap') return false;
     if (!finite(origin) || !Number.isSafeInteger(limit) || limit <= 0) return false;
     const shape = probeVector(probe);
@@ -363,6 +356,7 @@ export interface SpatialInstance {
   readonly anchor?: Frame;
 }
 export interface SpatialSnapshot {
+  readonly layerNames: ReadonlySet<string>;
   readonly revision: RegionalRevision;
   readonly blockMeters: number;
   readonly tileBlocks: number;
@@ -591,14 +585,7 @@ export function querySpatial(
   const instances = candidates(snapshot, cast);
   if (!instances) return { revision, status: 'unknown', hits: [] };
   const hits: SpatialHit[] = [];
-  if (cast.authored.size) {
-    const missing = new Set(cast.authored);
-    for (const entity of instances.values()) {
-      for (const name of spatialLayerNames(entity.body)) missing.delete(name);
-      if (!missing.size) break;
-    }
-    if (missing.size) return { revision, status: 'invalid', hits: [] };
-  }
+  if (!cast.declaredBy(snapshot.layerNames)) return { revision, status: 'invalid', hits: [] };
   for (const entity of instances.values()) {
     if (entity.id === query.exclude) continue;
     inspect(entity, blockMeters, query, cast, hits);

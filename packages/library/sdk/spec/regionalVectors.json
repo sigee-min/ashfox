@@ -30,7 +30,11 @@
       {"name": "floor wall and ceiling", "query": {"origin": [1.25, 0.5, 0.5], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 1}, "probe": {"kind": "box", "half": [0.125, 0.4375, 0.75]}, "layers": ["structure"], "limit": 4}, "status": "hit", "distance": 0.625},
       {"name": "rounded corner", "query": {"origin": [-1, 1.275, -0.2], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 1}, "probe": {"kind": "capsule", "axis": [0, 0.125, 0], "radius": 0.375}, "layers": ["terrain"], "limit": 4}, "status": "hit", "distance": 0.7204915028125263},
       {"name": "authored behind excluded", "query": {"origin": [-1, 0.5, 0.5], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 5}, "probe": {"kind": "point"}, "layers": [{"authored":"ornament"}], "limit": 1}, "status": "hit", "distance": 4},
+      {"name": "elsewhere", "query": {"origin": [-2, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": [{"authored":"ornament"}], "limit": 1}, "status": "miss"},
+      {"name": "unloaded", "query": {"origin": [-2, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": [{"authored":"ornament"}], "limit": 1}, "missing": "v/0/0/0", "status": "miss"},
+      {"name": "removed", "query": {"origin": [-2, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": [{"authored":"ornament"}], "limit": 1}, "status": "miss"},
       {"name": "undeclared", "query": {"origin": [0.5, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": [{"authored":"missing"}], "limit": 1}, "status": "invalid"},
+      {"name": "missing cell before undeclared", "query": {"origin": [0.5, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": [{"authored":"missing"}], "limit": 1}, "missing": "v/0/0/0", "status": "unknown"},
       {"name": "rounded ceiling touch", "query": {"origin": [2.03125, 0.6375, 0.5], "path": {"kind": "ground", "travel": 0.2}, "probe": {"kind": "box", "half": [0.3, 0.3, 0.3]}, "layers": ["structure"], "limit": 4}, "status": "miss"}
     ]
   },

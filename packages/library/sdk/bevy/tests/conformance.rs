@@ -568,6 +568,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         serde_json::from_value(v["spatial"]["revision"].clone()).unwrap(),
         1.,
         64,
+        Default::default(),
         default(),
     )
     .unwrap();
@@ -705,21 +706,19 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     let anchor = w.spawn(Transform::from_scale(Vec3::splat(1.6))).id();
     let carrier = bind(anchor, seat.as_str(), "clearanceMin", "clearanceMax", 1.);
     w.entity_mut(id).insert(carrier);
-    let mut last = None;
-    for size in [1., 2., 0.5] {
+    let attach = |w: &mut World, size| {
         let plug = w.spawn(Transform::IDENTITY).id();
         let socket = bind(plug, "mount", "boundsMin", "boundsMax", size);
         let child = w.spawn((Transform::IDENTITY, socket)).id();
         equip(w, child, tool.clone(), seat.clone());
         assert_eq!(w.get::<ChildOf>(child).is_some(), size <= 1.);
-        if let Some(old) = last {
-            assert_eq!(w.get::<ChildOf>(old).is_some(), size > 1.);
-        }
-        if size <= 1. {
-            last = Some(child);
-        }
-    }
-    let child = last.unwrap();
+        child
+    };
+    let first = attach(w, 1.);
+    attach(w, 2.);
+    assert_eq!(w.get::<ChildOf>(first).unwrap().parent(), anchor);
+    let child = attach(w, 0.5);
+    assert!(w.get::<ChildOf>(first).is_none());
     w.entity_mut(child).remove::<Att>();
     let map = w.get::<AshfoxSocketMap>(id).unwrap();
     assert_eq!(map.resolve(&seat).unwrap(), anchor);

@@ -113,7 +113,6 @@ struct Node {
 }
 #[derive(Default, Clone)]
 struct Tree {
-    authored: HashSet<Arc<str>>,
     features: Vec<Feature>,
     nodes: Vec<Node>,
 }
@@ -162,7 +161,6 @@ impl Tree {
         velocity: impl Fn(Option<&str>) -> V,
     ) {
         let entity: Arc<str> = e.id.as_str().into();
-        self.authored.extend(e.body.authored.iter().cloned());
         e.features(scale, |index, layer, surface, key, points| {
             let frame = e.frame(key);
             let velocity = velocity(key);
@@ -504,6 +502,7 @@ pub trait SpatialVoxels: Send + Sync {
 }
 
 pub struct SpatialWorld {
+    layers: SpatialLayers,
     epoch: u64,
     revision: RegionalRevision,
     scale: f64,
@@ -564,6 +563,7 @@ impl SpatialWorld {
         block_meters: f64,
         tile_blocks: u32,
         budget: SpatialBudget,
+        layers: SpatialLayers,
     ) -> Result<(Self, SpatialAllowance), RegionalError> {
         let side = block_meters * f64::from(tile_blocks);
         if !side.is_finite()
@@ -575,6 +575,7 @@ impl SpatialWorld {
             return fail("invalid spatial dimensions or budget");
         }
         let world = Self {
+            layers,
             epoch: 0,
             revision,
             scale: block_meters / 16.,
@@ -882,10 +883,7 @@ impl SpatialWorld {
                     return Some("unknown");
                 }
             }
-            if q.authored().any(|name| {
-                !self.moving.authored.contains(name)
-                    && !cells().any(|k| self.leaves[&k].tree.authored.contains(name))
-            }) {
+            if !q.declared_by(&self.layers) {
                 return Some("invalid");
             }
             let detached = self.voxels.as_ref().map(|v| v.detached());

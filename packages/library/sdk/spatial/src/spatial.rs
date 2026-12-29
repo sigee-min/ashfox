@@ -160,12 +160,26 @@ pub struct SpatialMedium {
     pub outlet: Option<String>,
 }
 
+/// The union of authored box layers across all admitted spatial.json archetypes.
+#[derive(Clone, Debug, Default)]
+pub struct SpatialLayers(std::sync::Arc<HashSet<std::sync::Arc<str>>>);
+
+impl SpatialLayers {
+    /// Include one verified archetype before publishing the generation.
+    pub fn include(&mut self, body: &SpatialBody) {
+        let names = std::sync::Arc::make_mut(&mut self.0);
+        for item in &body.boxes {
+            if let Layer::Authored(name) = &item.0 {
+                names.insert(name.clone());
+            }
+        }
+    }
+}
+
 /// A finest tile or one shared archetype.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpatialBody {
-    #[serde(skip)]
-    authored: HashSet<std::sync::Arc<str>>,
     /// Required on terrain, absent on archetypes.
     pub media: Option<Vec<SpatialMedium>>,
     /// Merged cells, doors, water and sensors.
@@ -223,7 +237,7 @@ pub struct MediumInterval {
 
 /// Decode one verified spatial range or spatial.json archetype file.
 pub fn read_spatial(bytes: &[u8]) -> Result<SpatialBody, RegionalError> {
-    let mut b: SpatialBody = serde_json::from_slice(bytes)?;
+    let b: SpatialBody = serde_json::from_slice(bytes)?;
     let valid = |lo: Point, hi: Point| V::from(lo).cmplt(hi.into()).all();
     let has = |k: &String| b.frames.contains_key(k);
     if b.media.is_none() && b.boxes.iter().any(|b| b.0 == Layer::Water) {
@@ -274,15 +288,6 @@ pub fn read_spatial(bytes: &[u8]) -> Result<SpatialBody, RegionalError> {
         })
     {
         return fail("invalid spatial body");
-    }
-    for item in &mut b.boxes {
-        if let Layer::Authored(name) = &mut item.0 {
-            if let Some(known) = b.authored.get(name) {
-                *name = known.clone();
-            } else {
-                b.authored.insert(name.clone());
-            }
-        }
     }
     Ok(b)
 }
@@ -423,13 +428,10 @@ pub struct SpatialResult {
 }
 
 impl SpatialQuery {
-    fn authored(&self) -> impl Iterator<Item = &str> {
-        self.layers.iter().flatten().filter_map(|l| {
-            if let Layer::Authored(name) = l {
-                Some(name.as_ref())
-            } else {
-                None
-            }
+    fn declared_by(&self, layers: &SpatialLayers) -> bool {
+        self.layers.iter().flatten().all(|layer| match layer {
+            Layer::Authored(name) => layers.0.contains(name),
+            _ => true,
         })
     }
     fn prepare(&self) -> Option<Cast> {
@@ -553,6 +555,7 @@ impl SpatialQuery {
         revision: &RegionalRevision,
         block_meters: f64,
         tile_blocks: u32,
+        layers: &SpatialLayers,
         chunk: impl Fn(&str) -> Option<&'a [Instance<'a>]>,
         velocity: impl Fn(&Hit) -> V,
     ) -> SpatialResult {
@@ -569,7 +572,6 @@ impl SpatialQuery {
             return result("unknown", vec![]);
         };
         let mut seen = HashSet::new();
-        let mut missing: HashSet<_> = self.authored().collect();
         let mut hits = vec![];
         for z in lo.z as i32..=hi.z as i32 {
             for x in lo.x as i32..=hi.x as i32 {
@@ -578,9 +580,6 @@ impl SpatialQuery {
                     return result("unknown", vec![]);
                 };
                 for entity in items {
-                    for name in &entity.body.authored {
-                        missing.remove(name.as_ref());
-                    }
                     if self.exclude.as_deref() != Some(entity.id.as_str())
                         && seen.insert(entity.id.as_str())
                     {
@@ -589,7 +588,7 @@ impl SpatialQuery {
                 }
             }
         }
-        if !missing.is_empty() {
+        if !self.declared_by(layers) {
             return result("invalid", vec![]);
         }
         hits.sort_by(|a, b| {

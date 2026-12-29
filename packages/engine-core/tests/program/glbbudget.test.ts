@@ -152,12 +152,10 @@ structure shell {
 }
 
 const horse = loadStdLibsCached().get('std/asset/creature/classic/bay_courser')!;
-for (const bay_courser of [
-  horse,
-  horse
-    .replace(/locator rider [^}]*}/, '')
-    .replace('connect harness.saddle_mount', 'connect skeleton.saddle'),
-]) {
+const empty = horse
+  .replace(/locator rider [^}]*}/, '')
+  .replace('connect harness.saddle_mount', 'connect skeleton.saddle');
+for (const bay_courser of [horse, empty]) {
   const [product] = compileActors({ bay_courser });
   const { hooks, telemetry } = product!;
   registerTest(

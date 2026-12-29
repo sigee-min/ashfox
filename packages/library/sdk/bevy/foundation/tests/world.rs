@@ -382,7 +382,10 @@ fn regional_vectors_select_and_walk_alike() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, SpatialPlugin));
     let budget = spatial::SpatialBudget::default();
-    let (mut world, mut credit) = SpatialWorld::new(revision.clone(), 1., 64, budget).unwrap();
+    let mut layers = spatial::SpatialLayers::default();
+    layers.include(&body);
+    let (mut world, mut credit) =
+        SpatialWorld::new(revision.clone(), 1., 64, budget, layers.clone()).unwrap();
     let mut scratch = world.scratch();
     let a = spatial::SupportSample {
         revision: &revision,
@@ -430,8 +433,15 @@ fn regional_vectors_select_and_walk_alike() {
         let octagon = row["name"] == "octagon";
         let e = if octagon { &props } else { &e };
         let q: SpatialQuery = from_value(row["query"].clone()).unwrap();
-        let chunk = |k: &str| (row["missing"] != k).then_some(e.as_slice());
-        let result = q.query(&revision, 1., 64, chunk, |_| DVec3::ZERO);
+        let chunk = |k: &str| {
+            let empty = k == "v/0/-1/0" || row["missing"] == "v/0/0/0";
+            (row["missing"] != k).then_some(if empty { &[] } else { e.as_slice() })
+        };
+        if row["name"] == "removed" {
+            world.pose(e, 0., |_, _| DVec3::ZERO);
+            world.pose([], 0., |_, _| DVec3::ZERO);
+        }
+        let result = q.query(&revision, 1., 64, &layers, chunk, |_| DVec3::ZERO);
         for tile in [-1, 0]
             .into_iter()
             .flat_map(|x| [-1, 0].map(|z| TileKey::new(0, x, z)))
@@ -574,7 +584,7 @@ fn regional_vectors_select_and_walk_alike() {
                 radius: 0.2,
             },
         };
-        let expected = q.query(&revision, 1., 64, |_| Some(&e), |_| DVec3::ZERO);
+        let expected = q.query(&revision, 1., 64, &layers, |_| Some(&e), |_| DVec3::ZERO);
         let got = world.query(&q, &mut scratch, &mut credit);
         assert_eq!(got.status, expected.status, "cast {i}");
         if let Some(h) = expected.hits.first() {
@@ -693,7 +703,7 @@ fn regional_vectors_select_and_walk_alike() {
         frame: 3,
         ..Default::default()
     };
-    let (world, mut old) = SpatialWorld::new(revision, 1., 64, budget).unwrap();
+    let (world, mut old) = SpatialWorld::new(revision, 1., 64, budget, layers).unwrap();
     assert_eq!(world.query(&q, &mut scratch, &mut credit).status, "invalid");
     assert!(!old.join(credit.0));
     app.insert_resource(world);

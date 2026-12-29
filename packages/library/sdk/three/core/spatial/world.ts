@@ -96,6 +96,7 @@ export class SpatialWorld {
     readonly blockMeters: number,
     tileBlocks: number,
     private readonly budget: SpatialBudget = defaults,
+    private readonly layerNames: ReadonlySet<string> = new Set(),
   ) {
     this.budget = { ...budget };
     this.clip = new SpatialClip(blockMeters);
@@ -245,6 +246,7 @@ export class SpatialWorld {
       this.blockMeters,
       this.side / this.blockMeters,
       this.budget,
+      this.layerNames,
     );
     for (const leaf of this.keys.values()) reader.installLeaf({ ...leaf });
     for (const id of this.dynamic.keys()) reader.dynamic.set(id, { cost: 0 });
@@ -308,6 +310,7 @@ export class SpatialWorld {
         meters: this.blockMeters,
         side: this.side,
         budget: this.budget,
+        layerNames: this.layerNames,
         movers: this.movers && workerTree(this.movers),
         dynamic: [...this.dynamic.keys()],
       },
@@ -331,6 +334,7 @@ export class SpatialWorld {
       head.meters,
       head.side / head.meters,
       head.budget,
+      head.layerNames,
     );
     for (const leaf of blocks)
       if (leaf.kind === 'leaf') world.installLeaf({ ...leaf, rooms: new Map() });
@@ -406,21 +410,6 @@ export class SpatialWorld {
     return !tree || this.visit(tree, q, false);
   }
 
-  private knownLayers({ x0, x1, z0, z1 }: NonNullable<ReturnType<SpatialSweep['tiles']>>) {
-    for (const name of this.sweep.authored) {
-      if (this.movers?.authored?.has(name)) continue;
-      let known = false;
-      for (let z = z0; z <= z1 && !known; z++)
-        for (let x = x0; x <= x1; x++)
-          if (this.rows.get(z)!.get(x)!.tree?.authored?.has(name)) {
-            known = true;
-            break;
-          }
-      if (!known) return false;
-    }
-    return true;
-  }
-
   private scan(q: SpatialQuery): SpatialResult['status'] {
     if (this.disposed) return 'unknown';
     this.allowance = Math.min(this.credit.remaining, this.budget.call);
@@ -433,7 +422,7 @@ export class SpatialWorld {
     if (!this.charge(cells)) return 'truncated';
     for (let z = z0; z <= z1; z++)
       for (let x = x0; x <= x1; x++) if (!this.rows.get(z)?.has(x)) return 'unknown';
-    if (!this.knownLayers(span)) return 'invalid';
+    if (!this.sweep.declaredBy(this.layerNames)) return 'invalid';
     for (let z = z0; z <= z1; z++)
       for (let x = x0; x <= x1; x++) {
         if (!this.visitCell(this.rows.get(z)!.get(x)!, q)) return 'truncated';
@@ -531,6 +520,7 @@ export type SpatialBlock =
       meters: number;
       side: number;
       budget: SpatialBudget;
+      layerNames: ReadonlySet<string>;
       movers?: SpatialTree;
       dynamic: string[];
     };
@@ -542,7 +532,6 @@ function captureTree(tree: SpatialTree): SpatialTree {
     return {
       min,
       max,
-      authored: tree.authored,
       left: captureTree(tree.left),
       right: captureTree(tree.right),
     };
