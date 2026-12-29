@@ -1,6 +1,6 @@
 import { suggestionText } from '@ashfox/internal-contracts';
 import { emissionEmits } from '../../project/program/syntax/emission';
-import { SourceFailureError } from '../../project/source/failure';
+import { SourceFailureError, sourceLocation } from '../../project/source/failure';
 import type { RecordEntry, RecordRegistry } from '../../project/stdlib/records';
 import {
   blockProperties,
@@ -300,10 +300,24 @@ const validateVignette = ({ file, id, value }: RecordEntry<'vignette'>) => {
 };
 
 const supportReach = (records: RecordRegistry): StructureCatalog['supportReach'] => {
-  const rules = new Map(
-    records.all('support_rule').map(({ value }) => [value.contact, value.reach]),
-  );
-  return ({ descriptor }) => rules.get(descriptor.material) ?? rules.get(undefined) ?? 0;
+  type Rule = RecordEntry<'support_rule'>;
+  const rules = new Map<Rule['value']['contact'], Rule>();
+  for (const rule of records.all('support_rule')) {
+    const { contact, reach } = rule.value;
+    const previous = rules.get(contact);
+    if (!previous) rules.set(contact, rule);
+    else if (previous.value.reach !== reach)
+      throw new SourceFailureError([
+        {
+          code: 'structure.conflicting-support-reach',
+          file: rule.file,
+          location: sourceLocation(rule.file, rule.span),
+          message: `Conflicting support reaches for ${contact ?? 'default'}: ${previous.file}#${previous.id} (${previous.value.reach}) and ${rule.file}#${rule.id} (${reach}).`,
+        },
+      ]);
+  }
+  const fallback = rules.get(undefined)?.value.reach ?? 0;
+  return ({ descriptor }) => rules.get(descriptor.material)?.value.reach ?? fallback;
 };
 
 /** A wall finish stays this close to the inner face, in 1/16 block; deeper forms are volumes. */
