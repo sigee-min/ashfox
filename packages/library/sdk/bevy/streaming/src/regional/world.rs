@@ -117,10 +117,9 @@ impl Eye {
 }
 
 /// How a step reads and admits tiles.
-#[derive(Clone, Copy)]
 pub(crate) struct Drive {
     pub sun: Option<DVec3>,
-    pub(crate) eye: Eye,
+    pub(crate) eyes: Vec<Eye>,
     pub(crate) reach: u32,
     pub(crate) still: bool,
     /// Drain decoded tiles without changing the view or read limits.
@@ -140,6 +139,10 @@ pub(crate) struct OpenWorld {
     requested: Option<super::voxels::Cover>,
     frames: Option<Arc<super::voxels::Instances>>,
     reading_frames: Option<Task<Result<Arc<super::voxels::Instances>, String>>>,
+    pub(super) interests: Arc<std::sync::Mutex<super::spatial::Interests>>,
+    pub(super) retained: std::collections::BTreeSet<TileKey>,
+    pub(super) concurrency: usize,
+    pub(super) epoch: u64,
     pub(super) collision: super::spatial::Collision,
     pub(super) installed: bool,
     pub(crate) announced: bool,
@@ -210,6 +213,13 @@ impl OpenWorld {
             base_digest: source.generation.clone(),
         };
         Self {
+            interests: Arc::new(std::sync::Mutex::new(super::spatial::Interests::new(
+                &generation.index,
+                config.budget,
+            ))),
+            retained: Default::default(),
+            concurrency: 0,
+            epoch: 0,
             collision: Default::default(),
             installed: false,
             announced: false,
@@ -244,9 +254,10 @@ impl OpenWorld {
         }
     }
 
-    /// Whether the world covers its ground on screen.
+    /// A query-only host can publish its first collision cover without a view.
     pub(crate) fn covers(&self) -> bool {
         self.stream.shown().next().is_some()
+            || (self.stream.query_only && self.stream.no_views() && self.collision.ready)
     }
 
     pub(super) fn water_count(&self, draw: bool) -> Option<usize> {
@@ -296,7 +307,11 @@ impl OpenWorld {
             }
         }
         let frames = self.frames.as_ref().unwrap();
-        let keys = self.stream.coverage();
+        let keys = if by.draw {
+            self.stream.coverage()
+        } else {
+            Default::default()
+        };
         let mut visible = std::collections::BTreeSet::new();
         let mut shadow_only = std::collections::BTreeSet::new();
         for key in &keys {
@@ -305,7 +320,7 @@ impl OpenWorld {
             };
             for row in &directory.bricks {
                 let origin = DVec3::from_array(row.at.map(|n| f64::from(n) * 16.));
-                let mut views = std::iter::once(by.eye).chain(predicted);
+                let mut views = by.eyes.iter().copied().chain(predicted);
                 if views.clone().any(|view| {
                     let low = origin - view.at;
                     view.intersects(&self.index.header, low, low + DVec3::splat(16.))
@@ -321,6 +336,7 @@ impl OpenWorld {
                 }
             }
         }
+        let eyes = if by.draw { by.eyes.as_slice() } else { &[] };
         let brick = |eye: Eye| (eye.at / 16.).floor().as_ivec3().to_array();
         let mut parts = std::collections::BTreeMap::new();
         let structures = frames
@@ -333,7 +349,7 @@ impl OpenWorld {
                     model,
                     &self.index.header,
                     &keys,
-                    by.eye,
+                    eyes,
                     predicted,
                 );
                 if by.draw && !view.fragments.is_empty() {
@@ -350,7 +366,7 @@ impl OpenWorld {
                     model,
                     &self.index.header,
                     &keys,
-                    by.eye,
+                    eyes,
                     predicted,
                 );
                 if !view.fragments.is_empty() {
@@ -363,10 +379,12 @@ impl OpenWorld {
             structures,
             shadow_only: Arc::new(shadow_only),
             parts,
-            eye: brick(by.eye),
+            eyes: eyes.iter().copied().map(brick).collect(),
+            pins: self.retained.clone(),
+            epoch: self.epoch,
             keys,
             visible,
-            ahead: predicted.map(brick),
+            ahead: predicted.filter(|_| by.draw).map(brick),
         };
         if self
             .rejected
@@ -386,6 +404,9 @@ impl OpenWorld {
             }
             self.incoming = None;
         }
+        if self.voxels.is_some() && !self.collision.prepared(&self.retained) {
+            return false;
+        }
         if let Some(job) = &mut self.loading {
             let Some(result) = block_on(poll_once(job)) else {
                 return false;
@@ -400,12 +421,23 @@ impl OpenWorld {
                     if self.voxels.is_none() {
                         self.failure = Some(why);
                     } else {
+                        self.interests.lock().unwrap().reject(
+                            cover.epoch,
+                            if why.contains("Capacity") {
+                                super::PinStatus::OverBudget
+                            } else {
+                                super::PinStatus::Unavailable
+                            },
+                        );
                         self.rejected = Some((cover, why));
                     }
                     return false;
                 }
             };
-            if cells.live.load().snapshot().revision().revision != self.base.revision {
+            let book = self.interests.lock().unwrap();
+            if book.epoch != cover.epoch
+                || cells.live.load().snapshot().revision().revision != self.base.revision
+            {
                 return false;
             }
             if let Some(old) = &self.voxels {
@@ -458,44 +490,80 @@ impl OpenWorld {
                 Err(message) => failed.push((key, message)),
             }
         }
-        let movement = by.eye.at - self.eye;
-        self.eye = by.eye.at;
-        // A query-only server has no displayed geometry. Its coverage still
-        // follows geometric reach. A renderer without a projection needs exact ways.
+        let h = &self.index.header;
+        let views = by
+            .eyes
+            .iter()
+            .filter_map(|v| {
+                let cell = (v.at / f64::from(h.tile_blocks)).floor().as_ivec3();
+                let b = h.bounds;
+                ((b.min_tx..b.max_tx).contains(&cell.x) && (b.min_tz..b.max_tz).contains(&cell.z))
+                    .then_some([cell.x, cell.z])
+            })
+            .collect();
+        {
+            let mut book = self.interests.lock().unwrap();
+            if let Err(reason) = book.observe(views) {
+                self.failure = Some(format!("spatial interest: {reason:?}"));
+            }
+            if self.epoch != book.epoch {
+                self.epoch = book.epoch;
+                self.concurrency = book.plan.concurrency;
+                self.retained = book
+                    .plan
+                    .retained
+                    .iter()
+                    .map(|&[x, z]| TileKey::new(0, x, z))
+                    .collect();
+                self.collision.ready = false;
+            }
+        }
         self.reach = by.reach;
         self.stream.query_only = !by.draw;
         self.stream.projected = by.draw
             && by
-                .eye
-                .screen
-                .is_some_and(|(_, size)| size.min_element() > 0.);
+                .eyes
+                .iter()
+                .all(|eye| eye.screen.is_some_and(|(_, size)| size.min_element() > 0.));
+        let previous = self.eye;
+        if let [eye] = by.eyes.as_slice() {
+            self.eye = eye.at;
+        }
         if self
             .prospective
-            .is_some_and(|view| view.at == by.eye.at && view.screen == by.eye.screen)
+            .is_some_and(|p| by.eyes.iter().any(|v| v.at == p.at && v.screen == p.screen))
         {
             self.stream.apply = true;
             self.prospective = None;
         }
-        let block = |v: f64| v.floor() as i64;
-        self.stream
-            .retarget([block(by.eye.at.x), block(by.eye.at.z)], by.reach, |tile| {
-                by.eye.way_scale(&self.index.header, tile)
-            });
-        let h = &self.index.header;
+        let positions: Vec<_> = by
+            .eyes
+            .iter()
+            .map(|eye| [eye.at.x.floor() as i64, eye.at.z.floor() as i64])
+            .collect();
+        let scale = |tile: &RegionalTileRecord| {
+            by.eyes
+                .iter()
+                .map(|v| v.way_scale(h, tile))
+                .fold(0., f64::max)
+        };
+        self.stream.retarget(&positions, by.reach, scale);
         if by.draw {
-            let eye = by.eye;
-            self.stream.focus(super::spatial::ring(h, eye.at), |tile| {
-                by.still || eye.distance(h, tile).1
-            });
+            self.stream.focus(
+                by.eyes
+                    .iter()
+                    .flat_map(|eye| super::spatial::ring(h, eye.at)),
+                |tile| by.still || by.eyes.iter().any(|v| v.distance(h, tile).1),
+            );
         }
-        let predicted = self.prospective.unwrap_or(Eye {
-            at: by.eye.at + movement.normalize_or_zero() * f64::from(h.tile_blocks),
-            ..by.eye
+        let predicted = self.prospective.or_else(|| match by.eyes.as_slice() {
+            [eye] if eye.at != previous => Some(Eye {
+                at: eye.at + (eye.at - previous).normalize_or_zero() * f64::from(h.tile_blocks),
+                ..*eye
+            }),
+            _ => None,
         });
-        if !self.ready_pages(
-            &by,
-            (self.prospective.is_some() || movement != DVec3::ZERO).then_some(predicted),
-        ) {
+        if !self.ready_pages(&by, predicted) {
             return failed;
         }
         let h = &self.index.header;
@@ -505,11 +573,19 @@ impl OpenWorld {
             by.flush,
             |record| prefix_bytes(record, &names),
             |record| {
-                let (distance, visible) = by.eye.distance(h, record);
-                let ahead = predicted.distance(h, record).0 < distance;
+                let (distance, visible) = by
+                    .eyes
+                    .iter()
+                    .map(|v| v.distance(h, record))
+                    .fold((f64::INFINITY, false), |(a, b), (d, v)| (a.min(d), b || v));
+                let ahead = predicted.is_some_and(|p| p.distance(h, record).0 < distance);
                 let error = f64::from(record.error_ticks) * 0.5;
                 let projected = if error > 0.0 {
-                    by.eye.way_scale(h, record) * error
+                    by.eyes
+                        .iter()
+                        .map(|v| v.way_scale(h, record))
+                        .fold(0., f64::max)
+                        * error
                 } else {
                     0.0
                 };

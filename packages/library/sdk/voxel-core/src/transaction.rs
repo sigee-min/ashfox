@@ -216,7 +216,7 @@ pub struct Tile<'a> {
     pub key: [i32; 3],
     pub placement: Placement,
     /// Halo data participates in queries and lighting but owns no draw.
-    pub draw: bool,
+    pub demand: Demand,
     pub base: Option<&'a [u16; CELLS]>,
     pub lighting: Lighting<'a>,
 }
@@ -236,7 +236,7 @@ pub struct Budget {
 pub struct GroundLeaf {
     pub at: [i32; 2],
     pub side: i32,
-    pub active: bool,
+    pub demand: Demand,
 }
 
 pub(crate) fn adjacent(mut p: Cell, d: usize) -> Result<Cell, Error> {
@@ -321,57 +321,58 @@ impl<'a> Directory<'a> {
             Err(_) => Ok(None),
         }
     }
-    pub(crate) fn air_owner(&self, key: Cell) -> Option<bool> {
+    pub(crate) fn air_owner(&self, key: Cell) -> Option<Demand> {
         let Cell(0, [x, _, z]) = key else { return None };
         let side = self.leaves.first()?.side / 16;
         let at = [x.div_euclid(side), z.div_euclid(side)];
         let i = self.leaves.binary_search_by_key(&at, |l| l.at).ok()?;
-        Some(self.leaves[i].active)
+        Some(self.leaves[i].demand)
     }
 
     pub fn resident(&self) -> usize {
         self.resident
     }
-    pub(crate) fn insert(&mut self, key: Cell, draw: bool) -> Result<usize, Error> {
+    fn insert(&mut self, key: Cell, demand: Demand) -> Result<usize, Error> {
+        let i = self.tiles[self.baked..]
+            .iter()
+            .position(|t| t.base.is_none())
+            .map_or(self.tiles.len(), |n| n + self.baked);
+        self.insert_at(key, demand, i)?;
+        Ok(i)
+    }
+    pub(crate) fn insert_at(&mut self, key: Cell, demand: Demand, i: usize) -> Result<(), Error> {
         let [x, y, z] = key.1;
         y.checked_mul(32).ok_or(Error::Coordinate)?;
         let tile = Tile {
             key: key.1,
             placement: self.frame(0)?,
-            draw,
+            demand,
             base: Some(&[0; CELLS]),
             lighting: Lighting::Ground(&[0, 0]),
         };
-        let i = match self.tiles[self.baked..]
-            .iter()
-            .position(|t| t.base.is_none())
-        {
-            Some(free) => {
-                let i = free + self.baked;
-                self.tiles[i] = tile;
-                i
-            }
-            None => {
-                self.tiles.reserve_exact(1);
-                self.slots.reserve_exact(1);
-                self.model_counts.reserve_exact(1);
-                self.tiles.push(tile);
-                self.slots.push(u32::MAX);
-                self.model_counts.push(0);
-                self.tiles.len() - 1
-            }
-        };
-
+        if i >= self.tiles.len() {
+            self.tiles.resize(
+                i + 1,
+                Tile {
+                    base: None,
+                    demand: Demand::Absent,
+                    ..tile
+                },
+            );
+            self.slots.resize(i + 1, u32::MAX);
+            self.model_counts.resize(i + 1, 0);
+        }
+        self.tiles[i] = tile;
         self.slots[i] = self.resident as u32;
         self.resident += 1;
         self.terrain.insert([x, z, y], Some(i));
-        Ok(i)
+        Ok(())
     }
     pub(crate) fn release(&mut self, i: usize) {
         let [x, y, z] = self.tiles[i].key;
         self.terrain.remove(&[x, z, y]);
         self.tiles[i].base = None;
-        self.tiles[i].draw = false;
+        self.tiles[i].demand = Demand::Absent;
         self.resident -= 1;
         let slot = core::mem::replace(&mut self.slots[i], u32::MAX);
         if slot as usize != self.resident {
@@ -622,7 +623,7 @@ impl<'a> World<'a> {
         let count = self
             .grid(tile)
             .map_or(self.model_counts[tile], |g| g.models);
-        (t.draw && count != 0).then(|| self.ids(tile).as_slice())
+        (t.demand == Demand::Draw && count != 0).then(|| self.ids(tile).as_slice())
     }
     fn grid(&self, i: usize) -> Option<&Cells> {
         self.grids.get(i / SHARD)?.get(i % SHARD)?.as_deref()
@@ -789,7 +790,7 @@ impl<'a> World<'a> {
             let (key, j) = e.cell.address();
             let i = match next.lookup(key)? {
                 Some(i) => i,
-                None => next.insert_page(key, true)?,
+                None => next.insert_page(key, next.air_owner(key).ok_or(Error::Unavailable)?)?,
             };
             let base = next.tiles[i].base.unwrap()[j];
             next.patch
@@ -829,14 +830,14 @@ impl<'a> World<'a> {
             diff,
         })
     }
-    fn insert_page(&mut self, key: Cell, draw: bool) -> Result<usize, Error> {
+    fn insert_page(&mut self, key: Cell, demand: Demand) -> Result<usize, Error> {
         if self.resident() >= self.budget.resident {
             return Err(Error::Capacity);
         }
         let append = !self.tiles[self.baked..].iter().any(|t| t.base.is_none());
         self.lease
             .grow(128 + usize::from(append) * (size_of::<Tile>() + 6))?;
-        Arc::make_mut(&mut self.directory).insert(key, draw)
+        Arc::make_mut(&mut self.directory).insert(key, demand)
     }
     /// Build an unpublished cover while readers retain the current one.
     pub fn replacement<'b>(
@@ -873,7 +874,7 @@ impl<'a> World<'a> {
         next.budget = self.budget;
         let halo = self.tiles[self.baked..]
             .iter()
-            .filter(|t| t.base.is_some() && !t.draw)
+            .filter(|t| t.base.is_some() && t.demand == Demand::Halo)
             .map(|t| t.key)
             .collect();
         next.resume(
@@ -929,10 +930,15 @@ impl<'a> World<'a> {
                     return Err(Error::Stale);
                 }
                 let active = self.air_owner(key).ok_or(Error::Stale)?;
-                if active || halo.contains(&key.1) {
+                let demand = if halo.contains(&key.1) {
+                    active.max(Demand::Halo)
+                } else {
+                    active
+                };
+                if demand != Demand::Absent {
                     let i = match self.lookup(key)? {
                         Some(i) => i,
-                        None => self.insert_page(key, active)?,
+                        None => self.insert_page(key, demand)?,
                     };
                     self.write(i, j, e.after)?;
                 } else {

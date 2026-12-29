@@ -26,10 +26,10 @@ impl Projection<'_> {
                 };
                 for n in 0..list.len() {
                     let i = self.occluders.placed[&key][n];
-                    let Some(t) = self
-                        .tile(i)
-                        .filter(|t| t.draw && matches!(t.lighting, Lighting::Structure { .. }))
-                    else {
+                    let Some(t) = self.tile(i).filter(|t| {
+                        t.demand == crate::Demand::Draw
+                            && matches!(t.lighting, Lighting::Structure { .. })
+                    }) else {
                         continue;
                     };
                     let a = t.placement.world_cell(t.key.map(|v| v * 16))?;

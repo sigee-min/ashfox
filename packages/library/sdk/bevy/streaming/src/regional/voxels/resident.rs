@@ -30,6 +30,7 @@ impl Payload {
         demand: Vec<Demand>,
         fragments: Vec<(String, usize)>,
         trim: Vec<Option<Vec<u8>>>,
+        previous: Option<&Payload>,
     ) -> Result<Self, String> {
         let mut needed = vec![false; d.packs.iter().map(|p| p.ranges.len()).sum()];
         for (r, level) in d.bricks.iter().zip(&demand) {
@@ -39,7 +40,19 @@ impl Payload {
                 needed[r.light] = true;
             }
         }
+        let mut reusable = Vec::new();
+        if let Some(prior) = previous {
+            for (i, required) in needed.iter_mut().enumerate() {
+                if *required && let Some(bytes) = &prior.slices[i] {
+                    reusable.push((i, bytes));
+                    *required = false;
+                }
+            }
+        }
         let mut slices = source.voxel_ranges(d, &needed).await?;
+        for (i, bytes) in reusable {
+            slices[i] = Some(bytes.clone());
+        }
         for (slot, bytes) in slices.iter_mut().zip(trim) {
             if bytes.is_some() {
                 *slot = bytes;
@@ -101,13 +114,14 @@ impl Input {
         cover: &Cover,
         changes: &BTreeSet<(u64, [i32; 3])>,
         frames: Arc<Instances>,
+        previous: Option<&Input>,
     ) -> Result<Self, String> {
         let edited: BTreeSet<_> = changes
             .iter()
             .filter_map(|&(id, at)| (id == 0).then_some(at))
             .collect();
         let mut demands = BTreeMap::new();
-        let eye = cover.eye;
+
         let h = &index.header;
         let mut ground = Vec::new();
         let mut structures = BTreeMap::new();
@@ -125,7 +139,13 @@ impl Input {
             .map(|(key, _, _)| GroundLeaf {
                 at: [key.x, key.z],
                 side: h.tile_blocks as i32,
-                active: cover.keys.contains(key),
+                demand: if cover.keys.contains(key) {
+                    Demand::Draw
+                } else if cover.pins.contains(key) {
+                    Demand::Simulation
+                } else {
+                    Demand::Absent
+                },
             })
             .collect();
         let edited = &edited;
@@ -134,6 +154,7 @@ impl Input {
             .flat_map(|(key, _, d)| {
                 d.bricks.iter().map(move |b| Coverage {
                     key: b.at,
+                    pinned: cover.pins.contains(key),
                     solid: b.solid,
                     edited: edited.contains(&b.at),
                     visible: cover.visible.contains(&b.at) || cover.shadow_only.contains(&b.at),
@@ -150,6 +171,11 @@ impl Input {
         let side = h.tile_blocks as i32 / 16;
         rows.extend(inserted.into_iter().map(|key| Coverage {
             key,
+            pinned: cover.pins.contains(&TileKey::new(
+                0,
+                key[0].div_euclid(side),
+                key[2].div_euclid(side),
+            )),
             edited: true,
             solid: false,
             visible: false,
@@ -159,8 +185,8 @@ impl Input {
                 key[2].div_euclid(side),
             )),
         }));
-        let plan =
-            terrain_demand(&rows, real, eye).map_err(|e| format!("invalid voxel cover: {e:?}"))?;
+        let plan = terrain_demand(&rows, real, &cover.eyes)
+            .map_err(|e| format!("invalid voxel cover: {e:?}"))?;
         let mut start = 0;
         #[cfg(feature = "render")]
         let mut decks = Vec::new();
@@ -193,6 +219,7 @@ impl Input {
                 plan.baked[start..end].to_vec(),
                 Vec::new(),
                 Vec::new(),
+                previous.map(|p| &p.ground[ground.len()].1),
             )
             .await?;
             start = end;
@@ -251,16 +278,19 @@ impl Input {
                     .iter()
                     .map(|b| Coverage {
                         key: b.at,
+                        pinned: cover.pins.contains(&frames.0[&id].0),
                         solid: b.solid,
                         edited: changes.contains(&(id, b.at)),
                         visible: view.visible.contains(&b.at),
                         reachable: supports.contains(&b.at)
-                            || std::iter::once(view.eye)
-                                .chain(view.ahead)
+                            || view
+                                .eyes
+                                .iter()
+                                .chain(&view.ahead)
                                 .any(|eye| (0..3).all(|i| b.at[i].abs_diff(eye[i]) <= 1)),
                     })
                     .collect();
-                let mut plan = structure_demand(&rows, view.eye)
+                let mut plan = structure_demand(&rows, &view.eyes)
                     .map_err(|e| format!("invalid structure cover: {e:?}"))?;
                 if view.fragments.is_empty() {
                     for demand in &mut plan.baked {
@@ -274,7 +304,15 @@ impl Input {
             }
             structures.insert(
                 at,
-                Payload::read(&source, d, joined, fragments, trim).await?,
+                Payload::read(
+                    &source,
+                    d,
+                    joined,
+                    fragments,
+                    trim,
+                    previous.and_then(|p| p.structures.get(&at)),
+                )
+                .await?,
             );
         }
         Ok(Self {
@@ -329,7 +367,7 @@ impl Input {
         if data
             .sections
             .iter()
-            .any(|s| s.bricks.iter().any(|b| b.draw))
+            .any(|s| s.bricks.iter().any(|b| b.demand == Demand::Draw))
         {
             for brick in data.sections.iter().flat_map(|s| &s.bricks) {
                 for face in brick.palette.faces().iter().filter(|f| f.rule <= 1) {
@@ -441,7 +479,9 @@ pub(crate) use storage::Resident;
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Cover {
     pub draw: bool,
-    pub eye: [i32; 3],
+    pub eyes: Vec<[i32; 3]>,
+    pub epoch: u64,
+    pub pins: BTreeSet<TileKey>,
     pub structures: BTreeMap<u64, LocalView>,
     pub parts: BTreeMap<String, (usize, BTreeSet<String>)>,
     pub keys: BTreeSet<TileKey>,
@@ -451,8 +491,9 @@ pub(crate) struct Cover {
 }
 impl Cover {
     fn near(&self, key: [i32; 3]) -> bool {
-        std::iter::once(self.eye)
-            .chain(self.ahead)
+        self.eyes
+            .iter()
+            .chain(&self.ahead)
             .any(|eye| (0..3).all(|i| key[i].abs_diff(eye[i]) <= 1))
     }
 }
@@ -503,8 +544,18 @@ impl Resident {
                         .collect()
                 })
                 .unwrap_or_default();
-            let input =
-                Input::read(source, index.clone(), revision, &cover, &edited, frames).await?;
+            let previous = prior.as_ref().map(|p| p.live.load_full());
+            let input = Input::read(
+                source,
+                index.clone(),
+                revision,
+                &cover,
+                &edited,
+                frames,
+                previous.as_ref().map(|p| p.borrow_input()),
+            )
+            .await?;
+            drop(previous);
             AsyncComputeTaskPool::get()
                 .spawn(async move {
                     Self::try_new(

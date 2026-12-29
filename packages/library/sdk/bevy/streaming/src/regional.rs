@@ -26,5 +26,6 @@ pub use plugin::{
 pub use query::{
     AshfoxRegionalGround, RegionalGroundData, RegionalPath, RegionalSubSpan, RegionalVerticalSpan,
 };
+pub use spatial::{PinSet, PinStatus};
 pub use stream::{RegionalBudget, RegionalStep, RegionalStream, RegionalStreamStats};
 pub use world::AshfoxTile;

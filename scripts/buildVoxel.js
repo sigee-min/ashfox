@@ -71,7 +71,8 @@ function instantiate(bytes) {
     placement: 0,
     block: 12,
     deck: 6,
-    demand: 3,
+    regions: 4,
+    demand: 1,
     tile: 9,
     open: 8,
     refused: 0,
@@ -189,9 +190,9 @@ function replayBrick(bytes, palette, steps, dense, draw = true) {
   tile[12] = 17;
   tile[20] = 1;
   input(Buffer.from(tile).fill(0, 21));
-  assert.equal(api.tile(-1, 0, 0, 0, 1, 0, 0, 0, 0), 0);
+  assert.equal(api.tile(-1, 0, 0, 0, 2, 0, 0, 0, 0), 0);
   input(tile);
-  assert.equal(api.tile(0, 0, 0, 0, 2, 0, 0, 0, 0), 1);
+  assert.equal(api.tile(0, 0, 0, 0, 3, 0, 0, 0, 0), 1);
   input(tile.subarray(0, 21));
   assert.equal(api.tile(4, 0, 0, -1, 0, 0, 0, 0, 0), 2);
   input(Buffer.from('wd'));

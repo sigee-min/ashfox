@@ -398,7 +398,7 @@ fn regional_vectors_take_memory_in_one_order() {
             if !rest {
                 at[0] += 1;
             }
-            stream.retarget(at, reach, |_| f64::INFINITY);
+            stream.retarget(&[at], reach, |_| f64::INFINITY);
             let now = std::time::Duration::from_millis(frame);
             let step = stream.step(now, false, |_| bytes, |tile| f64::from(tile.z));
             assert!(step.upload.len() as u64 * bytes <= budget.upload_bytes);
@@ -661,8 +661,16 @@ fn regional_vectors_take_memory_in_one_order() {
     }
 
     {
+        let pins = regional(&a).pin_set().unwrap();
+        assert_eq!(pins.keep_loaded(&[[0, 0]]), PinStatus::Ready);
+        a.world_mut().entity_mut(eye).remove::<Fo>();
+        tick(&mut a, 1);
+        assert_eq!(pins.status(), PinStatus::Ready);
+        assert!(regional(&a).shown_tiles().is_empty());
         a.world_mut().remove_resource::<AshfoxRegionalWorld>();
         tick(&mut a, 1);
+        assert_eq!(pins.keep_loaded(&[[0, 0]]), PinStatus::Unavailable);
+        a.world_mut().entity_mut(eye).insert(Fo);
         a.insert_resource(world);
         // Extend the fixture west. With one read in flight, failures expose request order.
         header["blockMeters"] = 0.5.into();

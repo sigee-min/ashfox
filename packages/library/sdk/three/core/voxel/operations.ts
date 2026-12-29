@@ -16,7 +16,7 @@ import { readVoxelCut, voxelProjection } from '../gameplay/delta';
 import { RegionalSpatial } from '../spatial/regional';
 import { VoxelContacts } from './contacts';
 import type { VoxelPoint } from './runtime';
-import { absoluteVoxelCell, openVoxelData, voxelResidents, type VoxelInterest } from './resident';
+import { absoluteVoxelCell, openVoxelData, voxelResidents } from './resident';
 import {
   type RegionalSource,
   openRegionalSource,
@@ -332,18 +332,18 @@ export function bindVoxelOperations(
 
 /**
  * Open current.json through the supplied reader. No default network or file access.
- * Use spatial.load(x,z) to pin individual collision leaves. Operations take the
+ * Use pinSet().keep_loaded([[x,z]]) for simulation and collision. Operations take the
  * current spatial.revision, and save() returns caller-owned AFXD v2 bytes.
  * Dispose releases the runtime, spatial pins and all decoded source data.
  */
 export async function openVoxelWorld(
   url: string,
   world: string,
-  module: SimulationInput,
-  interest: VoxelInterest,
+  input: SimulationInput,
   options: Parameters<typeof openRegionalSource>[1],
 ) {
-  installSimulationModule(module);
+  installSimulationModule(input);
+  const module = requireSimulationModule();
   const source = await openRegionalSource(url, options);
   const signal = options.signal ?? new AbortController().signal;
   const spatial = new RegionalSpatial(source, world);
@@ -359,16 +359,41 @@ export async function openVoxelWorld(
     const data = await voxelResidents(source, signal);
     const { residents, decks } = data;
     const { generation, baseDigest: digest } = spatial.revision;
-    const linked = await openVoxelData(
-      requireSimulationModule(),
-      { world, digest, generation, blocks, decks, ...VOXEL_BUDGET },
-      residents,
-      interest,
-      signal,
-    );
+    const open = (pins: ReadonlySet<string>, scope: AbortSignal) =>
+      openVoxelData(
+        module,
+        { world, digest, generation, blocks, decks, ...VOXEL_BUDGET },
+        residents,
+        { keys: new Set(), pins },
+        scope,
+        runtime,
+      );
+    const linked = await open(new Set(), signal);
     runtime = linked.runtime;
     const { operations } = bindVoxelOperations(linked, spatial, source, data);
-    return { runtime, spatial, operations, dispose };
+    spatial.bindRegions(
+      module,
+      async (pins, scope) => {
+        const next = await open(pins, AbortSignal.any([scope, signal]));
+        return (accepted) => {
+          if (!accepted) return next.runtime.dispose();
+          runtime?.dispose();
+          Object.assign(linked, next);
+          runtime = next.runtime;
+          operations.reindex();
+        };
+      },
+      options.concurrency,
+    );
+    return {
+      get runtime() {
+        return linked.runtime;
+      },
+      pinSet: () => spatial.pinSet(),
+      spatial,
+      operations,
+      dispose,
+    };
   } catch (error) {
     dispose();
     throw error;

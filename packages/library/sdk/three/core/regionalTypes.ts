@@ -12,6 +12,7 @@ import type {
 import type { ModelStates } from '../../spec/gameNested';
 import type { AshfoxImpactLights } from './impactLights';
 import type * as THREE from 'three';
+import type { PinSet } from './spatial/regional';
 import type { SpatialBudget, SpatialWorld } from './spatial/world';
 
 import type { LookQualityTier } from '../../spec/look';
@@ -100,6 +101,8 @@ export interface AshfoxRegionalSpatial extends Pick<
   | 'side'
   | 'blockMeters'
 > {
+  /** Keep absolute [x,z] regions resident independently of this view. Release when finished. */
+  pinSet(): PinSet;
   load(x: number, z: number, signal?: AbortSignal): Promise<void>;
 }
 

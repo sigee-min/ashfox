@@ -94,15 +94,32 @@ pub struct Draw<'w, 'a> {
     directory: Arc<Directory<'a>>,
 }
 
+impl<'a> World<'a> {
+    // Preserve directory ordinals. The lighting and meshing traversals see only
+    // their own committed inputs, including border halos shared with physics.
+    fn projection_directory(&self) -> Arc<Directory<'a>> {
+        let mut directory = self.directory.clone();
+        if self.tiles.iter().any(|t| t.demand == Demand::Simulation) {
+            for tile in &mut Arc::make_mut(&mut directory).tiles {
+                if tile.demand == Demand::Simulation {
+                    tile.base = None;
+                }
+            }
+        }
+        directory
+    }
+}
+
 impl<'a> Projection<'a> {
     pub fn subscribe(
         snapshot: &World<'a>,
         decks: &[[i32; 6]],
         budget: Budget,
     ) -> Result<Self, Error> {
-        let tiles = &snapshot.tiles;
+        let directory = snapshot.projection_directory();
+        let tiles = &directory.tiles;
         let blocks = snapshot.blocks;
-        let count = snapshot.resident();
+        let count = tiles.iter().filter(|t| t.base.is_some()).count();
         let mut live = Pages::default();
         live.data
             .try_reserve_exact(count)
@@ -146,7 +163,7 @@ impl<'a> Projection<'a> {
         let n = budget.pages.min(count);
 
         let mut world = Self {
-            directory: snapshot.directory.clone(),
+            directory: directory.clone(),
             revision: snapshot.revision(),
             provisional: (snapshot.baked..tiles.len())
                 .filter(|&i| tiles[i].base.is_some())
@@ -169,12 +186,12 @@ impl<'a> Projection<'a> {
         }
         .with_decks(decks)?;
         for (i, t) in tiles.iter().enumerate() {
-            if t.draw && t.base.is_some() {
+            if t.demand == Demand::Draw && t.base.is_some() {
                 world.remesh(i, true, &[])?;
             }
         }
         for (i, t) in tiles.iter().enumerate() {
-            if t.draw && t.base.is_some() {
+            if t.demand == Demand::Draw && t.base.is_some() {
                 world.conform(i, true)?;
             }
         }
@@ -183,10 +200,10 @@ impl<'a> Projection<'a> {
         for &e in snapshot.changes() {
             let key = e.cell.address().0;
             match snapshot.lookup(key) {
-                Ok(Some(_)) => world.edits.push(e),
+                Ok(Some(i)) if tiles[i].base.is_some() => world.edits.push(e),
                 Err(Error::Unavailable)
                     if tiles.iter().any(|t| {
-                        t.draw
+                        t.demand == Demand::Draw
                             && t.placement.id == key.0
                             && (0..3).all(|a| t.key[a].abs_diff(key.1[a]) <= 1)
                     }) =>
@@ -197,9 +214,10 @@ impl<'a> Projection<'a> {
             }
         }
         if !world.edits.is_empty() {
-            world.project(&mut || false)?;
+            world.project(snapshot, &mut || false)?;
             world.publish();
         }
+        world.provisional.clear();
         Ok(world)
     }
     pub fn consume(
@@ -222,10 +240,24 @@ impl<'a> Projection<'a> {
         let draw = Draw {
             world: self,
             revision,
-            directory: snapshot.directory.clone(),
+            directory: snapshot.projection_directory(),
         };
-        draw.world.edits.clone_from(&diff.cells);
-        draw.world.project(&mut || false)?;
+        draw.world.edits.clear();
+        for e in &diff.cells {
+            let k = e.cell.address().0;
+            if matches!(snapshot.lookup(k), Ok(Some(i)) if snapshot.tiles[i].demand == Demand::Simulation)
+                || draw.world.air_owner(k) == Some(Demand::Simulation)
+                    && draw.world.lookup(k).ok().flatten().is_none()
+            {
+                continue;
+            }
+            draw.world.edits.push(*e);
+        }
+        draw.world
+            .live
+            .slots
+            .resize(draw.directory.tiles.len(), u32::MAX);
+        draw.world.project(snapshot, &mut || false)?;
         Ok(draw)
     }
     /// Shared vertex layout for every admitted page of this generation.
@@ -284,7 +316,7 @@ impl<'a> Projection<'a> {
     }
     pub fn geometry(&self, tile: usize) -> Option<Geometry<'_>> {
         self.tiles.get(tile)?.base?;
-        if !self.tiles[tile].draw {
+        if self.tiles[tile].demand != Demand::Draw {
             return None;
         }
         let p = &self.live[tile];
@@ -295,7 +327,7 @@ impl<'a> Projection<'a> {
         Some(&self.live[tile].light)
     }
 
-    fn insert_page(&mut self, key: Cell, draw: bool) -> Result<usize, Error> {
+    fn insert_page(&mut self, key: Cell, i: usize) -> Result<usize, Error> {
         let mut page = Page::new(0)?;
         Lighting::Ground(&[0, 0]).load(&mut page)?;
         page.repack(self.directory.blocks, &[])?;
@@ -303,10 +335,7 @@ impl<'a> Projection<'a> {
             self.staged.push(Page::new(self.budget.quads)?);
         }
 
-        let i = Arc::make_mut(&mut self.directory).insert(key, draw)?;
-        if i == self.live.slots.len() {
-            self.live.slots.push(u32::MAX);
-        }
+        Arc::make_mut(&mut self.directory).insert_at(key, Demand::Draw, i)?;
         self.live.slots[i] = self.resident() as u32;
         self.live.data.push(page);
         self.slots.push(None);
@@ -371,12 +400,12 @@ impl<'a> Projection<'a> {
             }
             let pos = Cell(key.0, core::array::from_fn(|a| key.1[a] + delta[a]));
             let n = self.lookup(pos).ok()??;
-            self.tiles[n].draw.then_some((n, delta))
+            (self.tiles[n].demand == Demand::Draw).then_some((n, delta))
         })
     }
 
     fn conform(&mut self, i: usize, initial: bool) -> Result<(), Error> {
-        if !self.tiles[i].draw || self.page(i).quads.is_empty() {
+        if self.tiles[i].demand != Demand::Draw || self.page(i).quads.is_empty() {
             return Ok(());
         }
         let gather = |world: &Self| {
@@ -445,7 +474,7 @@ impl<'a> Projection<'a> {
         Ok(())
     }
     fn remesh(&mut self, i: usize, initial: bool, extra: &[f32]) -> Result<(), Error> {
-        if !self.tiles[i].draw {
+        if self.tiles[i].demand != Demand::Draw {
             return Ok(());
         }
         let mut neighbors = [None; 6];
@@ -489,15 +518,19 @@ impl<'a> Projection<'a> {
         })
     }
 
-    fn project(&mut self, cancel: &mut dyn FnMut() -> bool) -> Result<(), Error> {
+    fn project(
+        &mut self,
+        snapshot: &World<'a>,
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> Result<(), Error> {
         for idx in 0..self.edits.len() {
             let e = self.edits[idx];
             let after = e.after;
             let (k, j) = e.cell.address();
             let i = match self.lookup(k)? {
                 Some(i) => i,
-                None if e.after != 0 && self.air_owner(k) == Some(true) => {
-                    self.insert_page(k, true)?
+                None if e.after != 0 && self.air_owner(k) == Some(Demand::Draw) => {
+                    self.insert_page(k, snapshot.lookup(k)?.ok_or(Error::Unavailable)?)?
                 }
                 None => return Err(Error::Unavailable),
             };
@@ -506,7 +539,7 @@ impl<'a> Projection<'a> {
                 let (key, j) = adjacent(e.cell, d)?.address();
                 if key != k {
                     if let Some(n) = self.lookup(key)? {
-                        if self.tiles[n].draw
+                        if self.tiles[n].demand == Demand::Draw
                             && self.live[n].brick.at(j).is_some()
                             && (d == 2 && self.live[n].ground.is_some()
                                 || !self.contact(e.before, d).eq(self.contact(after, d)))

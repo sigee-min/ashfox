@@ -223,9 +223,26 @@ const readBody = async (response: Response, from: string, signal?: AbortSignal):
   return bytes;
 };
 
-const requestFrom =
-  (fetchFn: typeof fetch) =>
-  async (
+function requestFrom(fetchFn: typeof fetch, limit: number) {
+  if (!Number.isSafeInteger(limit) || limit < 0 || limit > 0xffffffff)
+    throw new RangeError('Invalid concurrency');
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  // Opening the directory still needs a reader when no pin can be admitted.
+  const read = async (from: string, init: RequestInit) => {
+    if (active >= Math.max(1, limit)) await new Promise<void>((resolve) => waiting.push(resolve));
+    else active++;
+    try {
+      init.signal?.throwIfAborted();
+      const response = await fetchFn(from, init);
+      return { response, body: await readBody(response, from, init.signal ?? undefined) };
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  };
+  return async (
     from: string,
     signal?: AbortSignal,
     range?: Pick<Run, 'offset' | 'length'>,
@@ -235,8 +252,7 @@ const requestFrom =
       Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
     };
     signal?.throwIfAborted();
-    const request = fetchFn(from, { signal, headers, cache }).then(async (response) => {
-      const body = await readBody(response, from, signal);
+    const request = read(from, { signal, headers, cache }).then(({ response, body }) => {
       // A server that ignores Range answers 200 with the whole file.
       if (!range) return body;
       if (response.status === 206) {
@@ -252,6 +268,7 @@ const requestFrom =
     });
     return signal ? regionalWait(request, signal) : request;
   };
+}
 
 async function readBrickRanges(
   directory: RegionalVoxelDirectory,
@@ -294,12 +311,13 @@ const openRegionalPages = async (
   options: {
     readonly fetchFn: typeof fetch;
     readonly residentBytes?: number;
+    readonly concurrency?: number;
     readonly signal?: AbortSignal;
     readonly sha256?: string;
   },
 ) => {
   const { fetchFn } = options;
-  const get = requestFrom(fetchFn);
+  const get = requestFrom(fetchFn, options.concurrency ?? 4);
   const pointer = await get(url, options.signal);
   if (options.sha256 && (await hexDigest(pointer)) !== options.sha256) {
     failSource(`${url} is not the world that the manifest names`);
