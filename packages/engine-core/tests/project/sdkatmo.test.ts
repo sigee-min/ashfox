@@ -77,8 +77,9 @@ const run = async (): Promise<void> => {
         // 2f. Canopy visibility is captured once per interval and restored on disable, release, detach, or dispose.
         {
           const mk = (visible = true) => {
-            const mat = new THREE.MeshBasicMaterial({ name: 'world_canopy' });
+            const mat = new THREE.MeshBasicMaterial();
             const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+            mesh.userData.ashfoxRole = 'canopy_mist';
             return ((mesh.visible = visible), { mesh, mat });
           };
           const a = mk(true), aHid = mk(false), b = mk(true), c = mk(true);

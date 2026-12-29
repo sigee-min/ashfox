@@ -61,8 +61,8 @@ const run = async (): Promise<void> => {
         ok((tr.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>).size >= 4, 'key separation for flipY');
         eq(bmpCloses, 0, 'borrowed bitmap never closed');
         // Leaf block & scatter grid reuse the terrain array slots and detach all 2D atlas bindings.
-        const lm = new THREE.MeshStandardMaterial({ name: 'world_leaf_block', map: aMap, roughnessMap: aMap, metalnessMap: aMap, aoMap: aMap, alphaTest: 0.5 });
-        const sm = new THREE.MeshStandardMaterial({ name: 'world_scatter_emissive', map: aMap, roughnessMap: aMap, metalnessMap: aMap, normalMap: aNorm, emissiveMap: aMap, emissive: 0xffffff });
+        const lm = new THREE.MeshStandardMaterial({ name: 'world_water', userData: { ashfoxRole: 'leaf_block' }, map: aMap, roughnessMap: aMap, metalnessMap: aMap, aoMap: aMap, alphaTest: 0.5 });
+        const sm = new THREE.MeshStandardMaterial({ name: 'world_water', userData: { ashfoxRole: 'scatter_solid' }, map: aMap, roughnessMap: aMap, metalnessMap: aMap, normalMap: aNorm, emissiveMap: aMap, emissive: 0xffffff });
         sm.userData.ashfoxScatterGrid = { source: [2, 1], packed: [2, 1], slots: [0, 1] };
         const lr = new THREE.Group().add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), lm), new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sm));
         let ext2d = 0; const eS2 = gl.texSubImage2D.bind(gl), eI2 = gl.texImage2D.bind(gl);
@@ -94,7 +94,7 @@ const run = async (): Promise<void> => {
         // Emissive array parity: preserves emissiveMap UV transform + sRGB decode + intensity=0 zero.
         const emMap = new THREE.DataTexture(new Uint8Array([88,88,88,255, 88,88,88,255, 255,255,255,255, 255,255,255,255, 88,88,88,255, 88,88,88,255, 255,255,255,255, 255,255,255,255]), 4, 2); emMap.colorSpace = THREE.SRGBColorSpace; emMap.flipY = false; emMap.needsUpdate = true;
         const emTx = emMap.clone(); emTx.repeat.set(0, 0); emTx.offset.set(0.25, 0.5); emTx.needsUpdate = true;
-        const emSrc = new THREE.MeshStandardMaterial({ name: 'world_scatter_emissive', color: 0x000000, map: emMap, emissive: 0xffffff, emissiveMap: emTx, emissiveIntensity: 1 }); emSrc.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, layers:Array(2).fill({family:${JSON.stringify(testSurfaceCatalog.surfaces[0]!.family)}}), pomDepthM: [0.03, 0.03], scatter: true, uvScale: 1, emissiveLayers: [{ layer: 1, role: 'w', rgb: [1, 1, 1], intensity: 2 }] };
+        const emSrc = new THREE.MeshStandardMaterial({ name: 'world_water', userData: { ashfoxRole: 'scatter_solid' }, color: 0x000000, map: emMap, emissive: 0xffffff, emissiveMap: emTx, emissiveIntensity: 1 }); emSrc.userData.ashfoxTerrainArray = { cols: 2, rows: 1, tilePx: 2, layerCount: 2, layers:Array(2).fill({family:${JSON.stringify(testSurfaceCatalog.surfaces[0]!.family)}}), pomDepthM: [0.03, 0.03], scatter: true, uvScale: 1, emissiveLayers: [{ layer: 1, role: 'w', rgb: [1, 1, 1], intensity: 2 }] };
         const emGeo = new THREE.PlaneGeometry(2, 2); const emUv = emGeo.getAttribute('uv'); for (let i = 0; i < emUv.count; i++) emUv.setX(i, 0.55 + emUv.getX(i) * 0.4);
         const emGrp = new THREE.Group().add(new THREE.Mesh(emGeo, emSrc)); bindWorldRootPom(emGrp, emGrp, { quality: 'high' }); const emMat = (emGrp.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial, emSc = new THREE.Scene().add(emGrp), ep = new Uint8Array(S * S * 4);
         r.render(emSc, tc); gl.readPixels(16, 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, ep); ok(Math.abs(ep[0]! - 88) <= 4, 'emissive parity sRGB ' + ep[0]);

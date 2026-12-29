@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 
 import { type RegionalPlacement, type RegionalTileRecord } from '../../spec/regionalIndex';
+import { matNonTexKey } from './worldFlora';
 import { regionalGeometry } from './regionalGeometry';
 import { regionalPlacements, type RegionalSource } from './regionalSource';
 import { decodeAshfoxSubSpans, type AshfoxSubChunkData } from './worldSubQuery';
@@ -200,9 +201,10 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
       part.matrix.copy(part.matrixWorld);
       part.matrixAutoUpdate = false;
       const material = part.material as THREE.Material;
-      // The loader hands out per-file copies of a material; every tile draws with the first one.
-      if (!materials.has(material.name)) materials.set(material.name, material);
-      part.material = materials.get(material.name)!;
+      // Share the first material with identical surface inputs across tile files.
+      const key = matNonTexKey(material, false);
+      if (!materials.has(key)) materials.set(key, material);
+      part.material = materials.get(key)!;
       if (tile.voxels && material.userData.ashfoxArray === 'terrain')
         part.geometry = regionalDeck(part.geometry, tile);
 

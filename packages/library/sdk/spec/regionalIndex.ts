@@ -248,8 +248,46 @@ export const REGIONAL_CONTACT_AO = { texels: 16, strength: 0.65 } as const;
 /** The extras of a material of a world. */
 export interface RegionalMaterialExtras {
   readonly ashfoxArray?: RegionalArrayName;
+  readonly ashfoxRole?: 'leaf_block' | 'flora_ground' | 'scatter_solid';
+  readonly ashfoxWater?: {
+    readonly bodyIndex?: number;
+    readonly flowSpeed?: number;
+  };
+  readonly ashfoxEmissionOnly?: { readonly gain: number };
+  readonly ashfoxFlora?: {
+    readonly windSway: boolean;
+    readonly swayAmplitude: number;
+    readonly swayFrequency: number;
+  };
+  readonly ashfoxSss?: { readonly power: number; readonly strength?: number };
   readonly ashfoxPane?: true;
   readonly ashfoxBackingRoom?: string;
+}
+
+export function validSurfaceBindings(extras: RegionalMaterialExtras, alphaMode?: string): boolean {
+  const {
+    ashfoxPane: pane,
+    ashfoxWater: water,
+    ashfoxArray: array,
+    ashfoxBackingRoom: room,
+    ashfoxEmissionOnly: emission,
+    ashfoxRole: role,
+  } = extras;
+  const bindings = [pane, water, array, room, emission];
+  if (bindings.filter((v) => v !== undefined).length > 1) return false;
+  if (array !== undefined && array !== 'terrain' && array !== 'archetype') return false;
+  if (pane !== undefined && (pane !== true || alphaMode !== 'BLEND')) return false;
+  if (
+    water !== undefined &&
+    (!water || typeof water !== 'object' || Array.isArray(water) || alphaMode !== 'BLEND')
+  )
+    return false;
+  if (role === undefined) return extras.ashfoxFlora === undefined && extras.ashfoxSss === undefined;
+  if (bindings.some((v) => v !== undefined) && array !== 'archetype') return false;
+  return (
+    role === 'scatter_solid' ||
+    ((role === 'leaf_block' || role === 'flora_ground') && alphaMode === 'MASK')
+  );
 }
 
 /** What a layer of an array is beyond its pixels. */

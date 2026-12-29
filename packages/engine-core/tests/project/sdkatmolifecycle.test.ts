@@ -50,10 +50,13 @@ const run = async (): Promise<void> => {
           const rt = createAshfoxRuntime({ scene, renderer, loader });
           const glass = { name: 'world_window_glass', alphaMode: 'BLEND', pbrMetallicRoughness: {
             baseColorFactor: [0.2, 0.6, 1, 0.25], metallicFactor: 0, roughnessFactor: 0.3 } };
+          const conflict = { ...glass, extras: { ...p.pane.extras, ashfoxWater: {} } };
+          await loader.parseAsync(JSON.stringify({ asset: { version: '2.0' }, materials: [conflict] }), '').then(
+            () => ok(false, 'ambiguous pane loaded'), e => ok(String(e).includes('conflicting material capabilities'), 'pane conflict'));
           const ember = { emissiveFactor: [0.16, 0.025, 0] };
           const { parser } = await loader.parseAsync(JSON.stringify({ asset: { version: '2.0' },
             materials: [glass, { ...glass, extras: p.pane.extras },
-              ...['blue', 'clear'].map(name => ({ ...p.pane, name })), ember, { ...ember, extras: { ashfoxEmissionOnly: { gain: 3 } } }] }), '');
+              ...[undefined, 'world_water'].map(name => ({ ...p.pane, name })), ember, { ...ember, extras: { ashfoxEmissionOnly: { gain: 3 } } }] }), '');
           const [prop, pane, original, twin, coal, fire] = await parser.getDependencies('material');
           ok(original.forceSinglePass && twin.forceSinglePass && !prop.forceSinglePass, 'only panes blend once');
           const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 4);

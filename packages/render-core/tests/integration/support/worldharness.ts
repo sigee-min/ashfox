@@ -194,8 +194,12 @@ const buildNearbyWaterScene = (): {
   const root = new THREE.Group();
   const geo = new THREE.PlaneGeometry(20, 20);
   geo.rotateX(-Math.PI / 2);
-  const matA = new THREE.MeshStandardMaterial({ name: 'world_water', color: 0x2266aa });
-  const matB = new THREE.MeshStandardMaterial({ name: 'world_water', color: 0x2266aa });
+  const matA = new THREE.MeshStandardMaterial({
+    color: 0x2266aa,
+    side: THREE.DoubleSide,
+    userData: { ashfoxWater: {} },
+  });
+  const matB = matA.clone();
   const waterA = new THREE.Mesh(geo, matA);
   waterA.name = 'chunk_a_water';
   waterA.position.set(-24, 0, 0);

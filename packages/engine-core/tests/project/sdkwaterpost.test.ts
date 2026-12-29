@@ -11,7 +11,11 @@ import { mountWater as mountWorldWater } from '../support/watermount';
 const mkW = (name: string, y: number) => {
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ name: 'world_water' }),
+    new THREE.MeshStandardMaterial({
+      name: 'world_leaf_block',
+      side: THREE.DoubleSide,
+      userData: { ashfoxWater: {} },
+    }),
   );
   m.name = name;
   m.position.y = y;
@@ -157,9 +161,9 @@ const root = new THREE.Group();
 const hzMesh = Object.assign(
   new THREE.Mesh(
     new THREE.BoxGeometry(2, 2, 2),
-    new THREE.MeshStandardMaterial({ name: 'world_horizon' }),
+    new THREE.MeshStandardMaterial({ name: 'world_water' }),
   ),
-  { name: 'world_horizon_mesh' },
+  { userData: { ashfoxRole: 'horizon' } },
 );
 const waterMesh = mkW('c_0_0_water', 0);
 root.add(hzMesh, waterMesh);

@@ -154,7 +154,7 @@ const foliageMotion = (swayAmplitude: number, swayFrequency: number) => ({
 });
 
 /**
- * Canonical `world_leaf_block` alpha-cutout voxel leaf-block PBR material shared by streamed
+ * Alpha-cutout voxel leaf material shared by streamed
  * chunks and standalone structures. Omits `normalTexture` so porous 1 m leaf blocks shade via
  * geometric normals, canopy occlusion and backlit transmission without tangent streams.
  */
@@ -174,6 +174,7 @@ export const buildTreeLeafBlockMaterial = (
   alphaCutoff: FOLIAGE_CUTOFF,
   doubleSided: true,
   extras: {
+    ashfoxRole: 'leaf_block',
     ashfoxFlora: foliageMotion(0.032, 1.05),
     ashfoxSss: {
       power: 2.2,

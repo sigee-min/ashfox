@@ -273,7 +273,7 @@
       "cognitive": 39
     },
     "packages/library/sdk/three/core/worldAtmoMaterials.ts::createWorldMaterialStore": {
-      "cognitive": 108
+      "cognitive": 107
     },
     "packages/library/sdk/three/core/worldAtmoMath.ts::resolveWorldAtmoStage": {
       "cognitive": 26

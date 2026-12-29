@@ -1021,8 +1021,7 @@ function isDedicatedCanopyMesh(mesh: THREE.Mesh): boolean {
       return true;
     }
   }
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return mats.some((m) => m && m.name === 'world_canopy');
+  return false;
 }
 
 function bindCanopyMesh(mesh: THREE.Mesh): boolean {

@@ -25,7 +25,7 @@ import {
 } from '../material/atlasPack';
 import { buildGltfMaterial, buildTreeLeafBlockMaterial } from '../material/material';
 import type { PackedStructureLayerAsset } from '../structure/structureAtlas';
-import { attachSurfaceLayers, dedupGltfMaterial } from '../structure/structureMat';
+import { attachSurfaceLayers, dedupGltfMaterial, materialPayload } from '../structure/structureMat';
 
 interface LodMaterialState {
   readonly textures: GltfTexture[];
@@ -122,7 +122,7 @@ export const resolveLodMaterial = (
   return dedupGltfMaterial(st.materials, mats, mat);
 };
 
-/** Resolve or create the canonical `world_leaf_block` material for structure LOD crown batches. */
+/** Resolve or create the leaf material for structure LOD crown batches. */
 export const resolveLodFoliageMaterial = (
   st: LodMaterialState,
   tex: TextureAsset | undefined,
@@ -227,7 +227,7 @@ export const encodeOrderedGltfTextures = (
 export const buildLod1BaseMatMap = (materials: readonly GltfMaterial[]): Map<string, number> => {
   const mats = new Map<string, number>();
   materials.forEach((m, i) => {
-    const key = JSON.stringify(m);
+    const key = materialPayload(m);
     if (!mats.has(key)) mats.set(key, i);
   });
   return mats;

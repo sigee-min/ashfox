@@ -1389,7 +1389,7 @@ function bindWorldMaterialPom(
   protectedResources: ReadonlySet<unknown>,
 ): THREE.Material {
   const std = mat as THREE.MeshStandardMaterial;
-  if (!std.isMeshStandardMaterial || std.name === 'world_water' || std.name === 'world_horizon') {
+  if (!std.isMeshStandardMaterial || std.userData.ashfoxWater) {
     return mat;
   }
   if (refreshPomTier(worldRoot, std, options)) return std;
@@ -1482,7 +1482,8 @@ function bindDeferredArrayConsumers(
   for (const mat of excluded) {
     const std = mat as THREE.MeshStandardMaterial;
     if (!std.isMeshStandardMaterial) continue;
-    if (std.name === 'world_leaf_block') bindLeafBlockArray(std, worldRoot, protectedResources);
+    if (std.userData.ashfoxRole === 'leaf_block')
+      bindLeafBlockArray(std, worldRoot, protectedResources);
     else if ((std.userData as { ashfoxScatterGrid?: unknown }).ashfoxScatterGrid) {
       bindScatterGridArray(std, worldRoot, protectedResources);
     }

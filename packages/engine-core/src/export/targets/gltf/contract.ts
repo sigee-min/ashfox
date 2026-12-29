@@ -1,3 +1,4 @@
+import type { RegionalMaterialExtras } from '../../../../../../packages/library/sdk/spec/regionalIndex';
 import type { ResolvedCamera } from '../../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../../packages/library/sdk/spec/look';
 import { POM_BOUNDS_ATTRIBUTE } from '../../../../../../packages/library/sdk/spec/surface';
@@ -32,9 +33,7 @@ export type GltfExtensionName =
 type AshfoxRenderRole =
   | 'terrain'
   | 'water'
-  | 'flora_ground'
-  | 'leaf_block'
-  | 'scatter_solid'
+  | NonNullable<RegionalMaterialExtras['ashfoxRole']>
   | 'structure_shell'
   | 'window_backing'
   | 'interior_props'
@@ -266,9 +265,8 @@ export interface GltfMaterial {
       offset: readonly number[];
     }[];
     ashfoxBlendMode?: 'additive' | 'blend';
-    readonly ashfoxEmissionOnly?: { readonly gain: number };
-    readonly ashfoxWater?: { readonly bodyIndex?: number; readonly flowSpeed?: number };
-  } & Readonly<Record<string, unknown>>;
+  } & RegionalMaterialExtras &
+    Readonly<Record<string, unknown>>;
 }
 
 interface GltfAnimationSampler {

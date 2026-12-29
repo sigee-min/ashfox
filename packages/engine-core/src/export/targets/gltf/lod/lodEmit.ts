@@ -16,6 +16,7 @@ import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
 import { computePositionsBounds, GltfBinaryWriter, type PositionBounds } from '../mesh/binary';
 import { compileGltfScene } from '../scene';
+import { dedupGltfMaterial } from '../structure/structureMat';
 import { emitLod1PropNodes } from '../structure/propNode';
 import {
   collapseStructureBatches,
@@ -148,15 +149,10 @@ const buildColorLodMesh = (
   lightBake?: readonly number[],
 ): QMesh | undefined => {
   if (idx.length === 0 || p.length === 0) return undefined;
-  let mid = st.materials.findIndex(
-    (m) => m.name === matName && !m.pbrMetallicRoughness.baseColorTexture,
-  );
-  if (mid < 0)
-    mid =
-      st.materials.push({
-        name: matName,
-        pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.88 },
-      }) - 1;
+  const mid = dedupGltfMaterial(st.materials, buildLod1BaseMatMap(st.materials), {
+    name: matName,
+    pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.88 },
+  });
   const bounds = computePositionsBounds([p]);
   const prim = compileQuantizedGltfPrimitive(
     st.writer,

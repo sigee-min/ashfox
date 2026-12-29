@@ -10,7 +10,10 @@ import {
   structureLayers,
   waitForMeshoptEncoder,
 } from '@ashfox/engine-core/exports/regional';
-import { checkRegionalGeometry } from '../../../../library/sdk/spec/regionalIndex';
+import {
+  checkRegionalGeometry,
+  validSurfaceBindings,
+} from '../../../../library/sdk/spec/regionalIndex';
 import type {
   RegionalDecoration,
   RegionalHeader,
@@ -47,11 +50,7 @@ interface Glb {
   readonly extensionsUsed?: readonly string[];
   readonly materials?: readonly {
     readonly alphaMode?: string;
-    readonly extras?: RegionalMaterialExtras & {
-      readonly ashfoxWater?: unknown;
-      readonly ashfoxEmissionOnly?: unknown;
-      readonly ashfoxFlora?: unknown;
-    };
+    readonly extras?: RegionalMaterialExtras;
   }[];
   readonly meshes?: readonly {
     readonly primitives: readonly {
@@ -99,21 +98,7 @@ const refuseWorld = (message: string): never => {
 const readGlb = (name: string, bytes: Uint8Array, tileMesh = false) => {
   const { gltf } = parseGlbContainer<Glb>(bytes) ?? refuseWorld(`${name} is no GLB`);
   for (const { extras, alphaMode } of gltf.materials ?? []) {
-    if (!extras) continue;
-    const {
-      ashfoxPane,
-      ashfoxWater,
-      ashfoxArray,
-      ashfoxBackingRoom,
-      ashfoxEmissionOnly,
-      ashfoxFlora,
-    } = extras;
-    const bindings = [ashfoxPane, ashfoxWater, ashfoxArray, ashfoxBackingRoom, ashfoxEmissionOnly];
-    if (
-      bindings.filter((v) => v !== undefined).length > 1 ||
-      (ashfoxPane !== undefined &&
-        (ashfoxPane !== true || alphaMode !== 'BLEND' || ashfoxFlora !== undefined))
-    ) {
+    if (extras && !validSurfaceBindings(extras, alphaMode)) {
       refuseWorld(`${name} has conflicting material capabilities`);
     }
   }

@@ -1,5 +1,6 @@
 import { atlasMaterialKey, shareWorldAtlas } from './atlasPom';
 import { WEATHER_TUNING } from '../../spec/ambient';
+import type { RegionalMaterialExtras } from '../../spec/regionalIndex';
 import type { LookQualitySpec } from '../../spec/look';
 import * as THREE from 'three';
 import { isSharedTexture } from './assets';
@@ -29,21 +30,16 @@ import {
 const asMats = (m: THREE.Material | THREE.Material[]): THREE.Material[] =>
   Array.isArray(m) ? m : [m];
 
-const FLORA_MATS = new Set(['world_flora_mask', 'world_leaf_block', 'world_scatter']);
-const isFloraMaterial = (m?: THREE.Material | null): m is THREE.Material =>
-  Boolean(m && FLORA_MATS.has(m.name));
-
 const PLANT_ROLES = new Set(['flora_ground', 'leaf_block']);
-/**
- * Whether a surface is a plant: what the role of its mesh says and, where it carries none, the
- * material of ground flora or of leaves. `world_scatter` is the material of every scattered prop.
- */
+const isFloraMaterial = (m?: THREE.Material | null): m is THREE.Material =>
+  !!m && (PLANT_ROLES.has(m.userData.ashfoxRole) || m.userData.ashfoxRole === 'scatter_solid');
+
 export const isFoliage = (object: THREE.Object3D, material: THREE.Material): boolean => {
   for (let at: THREE.Object3D | null = object; at; at = at.parent) {
     const role = at.userData.ashfoxRole;
     if (typeof role === 'string') return PLANT_ROLES.has(role);
   }
-  return material.name === 'world_flora_mask' || material.name === 'world_leaf_block';
+  return PLANT_ROLES.has(material.userData.ashfoxRole);
 };
 
 interface FloraDepthEntry {
@@ -122,7 +118,7 @@ export function readFloraSwayConfig(mat: THREE.Material) {
 function hasFloraCutout(source: THREE.Material): boolean {
   const std = source as THREE.MeshStandardMaterial;
   return (
-    source.name !== 'world_scatter' &&
+    source.userData.ashfoxRole !== 'scatter_solid' &&
     source.alphaTest > 0 &&
     Boolean(std.map || std.alphaMap || getLeafArrayBinding(source) || getArrayCutout(source))
   );
@@ -186,7 +182,7 @@ function resolveFloraDepthSpec(
   const alphaTest = source.alphaTest > 0 ? source.alphaTest : 0;
   const side = source.side;
   const shadowSide = source.shadowSide;
-  const isLeafBlock = source.name === 'world_leaf_block';
+  const isLeafBlock = source.userData.ashfoxRole === 'leaf_block';
   const kind = isLeafBlock ? 'leaf_block' : 'flora';
   const cutout = hasFloraCutout(source);
   const leafArr = isLeafBlock && cutout ? getLeafArrayBinding(source) : undefined;
@@ -342,15 +338,15 @@ function prepareFloraMaterialClone(
     ashfoxArray?: string;
   };
   const { windSway, swayAmplitude: amp, swayFrequency: freq } = readFloraSwayConfig(mat);
-  if (mat.name === 'world_scatter' && !windSway) return mat;
+  if (mat.userData.ashfoxRole === 'scatter_solid' && !windSway) return mat;
   const existing = clones.get(mat);
   if (existing) return existing;
   const cloned = cloneSharingUserData(mat);
   copyArraySurface(mat, cloned);
   const { leafArr, body: leafSssBody } = resolveLeafSssBody(mat, cloned);
-  const isGroundMat = mat.name === 'world_flora_mask';
-  const isLeafBlock = mat.name === 'world_leaf_block';
-  const isScatter = mat.name === 'world_scatter';
+  const isGroundMat = mat.userData.ashfoxRole === 'flora_ground';
+  const isLeafBlock = mat.userData.ashfoxRole === 'leaf_block';
+  const isScatter = mat.userData.ashfoxRole === 'scatter_solid';
   const targetUd = cloned.userData as Record<string, unknown>;
   const sunRef =
     sunDirUniform ??
@@ -477,7 +473,7 @@ export function bindChunkFloraMeshes(
     const role = (rawMesh.userData as AshfoxObjectMeta | undefined)?.ashfoxRole;
     const mats = asMats(rawMesh.material);
     if (role !== 'flora_ground' && role !== 'leaf_block' && !mats.some(isFloraMaterial)) continue;
-    let exclude = mats.some((m) => m?.name === 'world_flora_mask');
+    let exclude = mats.some((m) => m?.userData.ashfoxRole === 'flora_ground');
     let explicit: boolean | undefined;
     for (let cur: THREE.Object3D | null = rawMesh; cur && !exclude; cur = cur.parent) {
       const ud = cur.userData as AshfoxObjectMeta | undefined;
@@ -804,19 +800,37 @@ function matScalarSignature(mat: THREE.Material): string {
   return `${common}|${std.roughness}|${std.metalness}|${std.emissiveIntensity}|${ns}|${std.aoMapIntensity}|${std.envMapIntensity}|${std.flatShading ? 1 : 0}|${phys}`;
 }
 
-function matNonTexKey(mat: THREE.Material, isLod12: boolean): string {
-  const ud = mat.userData as {
+export function matNonTexKey(mat: THREE.Material, isLod12: boolean): string {
+  const ud = mat.userData as RegionalMaterialExtras & {
     ashfoxTerrainArray?: unknown;
-    ashfoxWater?: unknown;
-    ashfoxFlora?: unknown;
-    ashfoxSss?: unknown;
+    ashfoxScatterGrid?: unknown;
+    ashfoxPatches?: unknown;
+    pomDepthM?: number;
     __ashfoxLeafArrKey?: string;
     __ashfoxScatterArrKey?: string;
   };
   const progKey = threeAdapter().materialHooks.read(mat).cacheKey;
-  const prog = progKey ? progKey.call(mat) : '';
-  const meta = `${JSON.stringify(ud?.ashfoxTerrainArray ?? null)}|${JSON.stringify(ud?.ashfoxWater ?? null)}|${JSON.stringify(ud?.ashfoxFlora ?? null)}|${JSON.stringify(ud?.ashfoxSss ?? null)}|${ud?.__ashfoxLeafArrKey ?? ''}|${ud?.__ashfoxScatterArrKey ?? ''}`;
-  return `${mat.type}|${mat.name}|${isLod12 ? 1 : 0}|${matScalarSignature(mat)}|${prog}|${atlasMaterialKey(mat)}|${meta}`;
+  return JSON.stringify([
+    mat.type,
+    isLod12,
+    matScalarSignature(mat),
+    progKey?.call(mat),
+    atlasMaterialKey(mat),
+    ud.ashfoxRole,
+    ud.ashfoxArray,
+    ud.ashfoxPane,
+    ud.ashfoxBackingRoom,
+    ud.ashfoxEmissionOnly,
+    ud.ashfoxWater,
+    ud.ashfoxTerrainArray,
+    ud.ashfoxScatterGrid,
+    ud.ashfoxFlora,
+    ud.ashfoxSss,
+    ud.ashfoxPatches,
+    ud.pomDepthM,
+    ud.__ashfoxLeafArrKey,
+    ud.__ashfoxScatterArrKey,
+  ]);
 }
 
 function worldMaterialKey(mat: THREE.Material, metaKey: string): string {
@@ -873,7 +887,7 @@ function recordDedupCandidate(
   shared.set(shared.has(key) ? `${key}\0${entry.material.uuid}` : key, entry.material);
 }
 
-/** Deduplicates named chunk materials across `worldRoot` and disposes superseded duplicates + textures. */
+/** Deduplicates chunk materials across `worldRoot` and disposes superseded duplicates + textures. */
 export function deduplicateWorldMaterials(
   partRoot: THREE.Object3D,
   worldRoot: THREE.Object3D,
@@ -902,13 +916,7 @@ export function deduplicateWorldMaterials(
     const isArr = Array.isArray(mesh.material);
     let changed = false;
     const next = asMats(mesh.material).map((m) => {
-      if (
-        !m ||
-        !m.name ||
-        (m as THREE.ShaderMaterial).isShaderMaterial ||
-        m.name === 'world_water' ||
-        m.name === 'world_water_cascade'
-      ) {
+      if (!m || (m as THREE.ShaderMaterial).isShaderMaterial || m.userData.ashfoxWater) {
         if (m) survivingLocal.add(m);
         return m;
       }

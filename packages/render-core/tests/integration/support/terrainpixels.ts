@@ -6,9 +6,15 @@ import {
   packTerrainSurfaceLayerUniforms,
 } from '../../../../../packages/library/sdk/three/adapters/v185';
 
-const classes = ['brick', 'stone', 'plaster', 'ceramic_tile', 'glass'];
+const classes = [
+  ['brick', 'grime', 0.1],
+  ['stone', 'moss', 0.13],
+  ['plaster', 'damp', -0.22],
+  ['ceramic_tile', 'dust', 0.12],
+  ['glass', 'none', 0],
+] as const;
 const layers = packTerrainSurfaceLayerUniforms(
-  classes.map((id, i) => ({
+  classes.map(([id, weatheringClass, roughness], i) => ({
     family: {
       id,
       f0: 0.04,
@@ -16,8 +22,8 @@ const layers = packTerrainSurfaceLayerUniforms(
       clearcoatRoughness: 0.8,
       microRoughnessAmp: 0.1,
       foliage: false,
-      weatheringClass: 'none',
-      response: [0, 0, 0, 0],
+      weatheringClass,
+      response: [0, 0, 0, roughness],
     },
     wet: true,
     snow: true,
@@ -48,7 +54,7 @@ function fixtureBuffers() {
     h: number,
     layer: number,
     kinds: number[],
-    exposure = 255,
+    skyAccess = 255,
     up = false,
   ) {
     const word = kinds.reduce((n, k, i) => n | (k << (i * edge.bitsPerEdge)), 0);
@@ -64,7 +70,7 @@ function fixtureBuffers() {
       normals.push(0, Number(up), Number(!up));
       uv.push(u * 256, v * 256);
       uv1.push(1, layer / 255);
-      sky.push(255, exposure, word & 255, word >> 8);
+      sky.push(skyAccess, 255, word & 255, word >> 8);
       light.push(0, 0, w, h);
     }
   }

@@ -343,7 +343,7 @@ vec4 ashfoxTestWaveSurface() {
         const envTex = new THREE.DataTexture(new Uint8Array([40, 90, 240, 255]), 1, 1);
         envTex.mapping = THREE.EquirectangularReflectionMapping; envTex.needsUpdate = true;
         const root = new THREE.Group();
-        const m2 = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ name: 'world_water', envMap: envTex }));
+        const m2 = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, userData: { ashfoxWater: {} }, envMap: envTex }));
         root.add(m2);
         const mounted = mountWater(root);
         mounted.update(0, { envMap: envTex, cloudCoverage: 0.1, rainIntensity: 0, daylight: 1 });
@@ -356,7 +356,7 @@ vec4 ashfoxTestWaveSurface() {
         const mkAer = (b: number[], d: number) => ({ uAerialHorizonBase: { value: new THREE.Vector3(...b) }, uAerialHorizonRayleigh: { value: new THREE.Vector3(6.6, 5.4, 3.7) }, uAerialHorizonMie: { value: new THREE.Vector3(2, 1, 1) }, uAerialUpperRayleigh: { value: new THREE.Vector3(4.2, 4.7, 4.2) }, uAerialSunDir: { value: new THREE.Vector3(0.3, 0.35, -0.8).normalize() }, uAerialFogDensity: { value: d }, uAerialHeightFalloff: { value: 0.04 }, uAerialRefY: { value: 2 }, uAerialMistAltitude: { value: 5 }, uAerialMistDensity: { value: 0.02 }, uCameraSubterraneanFactor: { value: 0.3 } });
         const snapAer = (u: any) => Object.fromEntries(Object.keys(prodA).map((k) => [k, u[k].value.isVector3 ? u[k].value.toArray() : u[k].value]));
         const rCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); rCam.position.set(0, 0.85, 3.5); rCam.lookAt(0, 0, -1.5);
-        const mkWater = (g = geo.clone()) => { const r = new THREE.Group(), s = new THREE.Scene(), m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ name: 'world_water' })); r.add(m); s.add(r); return { r, s, m, ctl: mountWater(r) }; };
+        const mkWater = (g = geo.clone()) => { const r = new THREE.Group(), s = new THREE.Scene(), m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, userData: { ashfoxWater: {} } })); r.add(m); s.add(r); return { r, s, m, ctl: mountWater(r) }; };
         const baseEnv = { sunDir: new THREE.Vector3(0, 0.168, -0.986).normalize(), sunColor: new THREE.Color(3.2, 2.8, 2.2), skyColor: new THREE.Color(0.047, 0.177, 0.543), horizonColor: new THREE.Color(0.624, 0.776, 0.93), cloudCoverage: 0, rainIntensity: 0, wetness: 0.4, daylight: 1, envMap: null };
         const prodA = mkAer([0.299, 0.288, 0.287], 0.0035), prodB = mkAer([0.6, 0.15, 0.1], 0.01), envTex2 = envTex.clone();
         envTex2.needsUpdate = true;
@@ -372,7 +372,7 @@ vec4 ashfoxTestWaveSurface() {
         relW.ctl.update(0, { envMap: null });
         const nullPx = readCenter(relW.s, rCam), nullAer = snapAer(relW.m.material.uniforms), wetKept = relW.m.material.uniforms.uWetness.value, skyKept = relW.m.material.uniforms.uSkyColor.value.toArray();
         const prodAAfter = prodA.uAerialHorizonBase.value.toArray();
-        const relM2 = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ name: 'world_water' })); relM2.position.x = 20; relW.r.add(relM2); relW.ctl.prepareCamera(relW.s, rCam);
+        const relM2 = new THREE.Mesh(geo.clone(), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, userData: { ashfoxWater: {} } })); relM2.position.x = 20; relW.r.add(relM2); relW.ctl.prepareCamera(relW.s, rCam);
         const streamAer = snapAer(relM2.material.uniforms);
         prodA.uAerialHorizonBase.value.set(5, 5, 5); prodA.uAerialFogDensity.value = 0.5;
         const afterOldMut = snapAer(relW.m.material.uniforms), afterOldMut2 = snapAer(relM2.material.uniforms), afterOldMutPx = readCenter(relW.s, rCam);
@@ -394,7 +394,7 @@ vec4 ashfoxTestWaveSurface() {
         // Sunlit contact foam needs a current. A still lake has no white rim.
         bedGeo.setAttribute('uv1', new THREE.Float32BufferAttribute([0.5, 0, 0.5, 0, 0.5, 0, 0.5, 0], 2));
         shore(bedGeo, 0);
-        const cwR = new THREE.Group(), cwS = new THREE.Scene(), cwM = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ name: 'world_water' }));
+        const cwR = new THREE.Group(), cwS = new THREE.Scene(), cwM = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, userData: { ashfoxWater: {} } }));
         cwR.add(cwM); cwS.add(cwR); const cw = mountWater(cwR);
         const skyCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); skyCam.position.set(0, 0.65, 3.5); skyCam.lookAt(0, 0, -1.5);
         const bedCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); bedCam.position.set(0, 4.5, 0.4); bedCam.lookAt(0, 0, 0);
@@ -411,7 +411,7 @@ vec4 ashfoxTestWaveSurface() {
         step({ cloudCoverage: 0.9, cloudDensity: 0, cloudContrast: 1, aerial: ashAer });
         const v: number[] = [];
         for (const e of [{ aerial: clearAer, cloudCoverage: 0.9, cloudDensity: 0, envMap: envTex }, { cloudDensity: 1 }, { cloudCoverage: 0.6, cloudDensity: 1, cloudContrast: 0, envMap: envTex2 }, { cloudContrast: 4 }]) { cw.update(0, e); v.push(cwM.material.uniforms.uEnvMapValidity.value); }
-        const addBody = () => { const m = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ name: 'world_water' })); cwR.add(m); cw.prepareCamera(cwS, bedCam); return [m.material.uniforms.uCloudCoverage.value, m.material.uniforms.uCloudDensity.value, m.material.uniforms.uCloudContrast.value]; };
+        const addBody = () => { const m = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, userData: { ashfoxWater: {} } })); cwR.add(m); cw.prepareCamera(cwS, bedCam); return [m.material.uniforms.uCloudCoverage.value, m.material.uniforms.uCloudDensity.value, m.material.uniforms.uCloudContrast.value]; };
         const s2 = addBody(); cw.update(0, { cloudDensity: 0, cloudContrast: 0 }); const s3 = addBody();
         const cloudOpt = { p, u: cu, v, s: [s2, s3] };
         const cfTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); cfTex.needsUpdate = true;
@@ -427,7 +427,7 @@ vec4 ashfoxTestWaveSurface() {
         const cfLivePx = readMean(cfW.s, rCam), cfBefore = cfCalls;
         const snapCf = (m: THREE.Mesh) => { const u = (m.material as THREE.ShaderMaterial).uniforms; return [u.uCloudFieldTex.value === cfTex ? 'A' : u.uCloudFieldTex.value === cfTex2 ? 'B' : u.uCloudFieldTex.value, u.uCloudFieldReady.value, u.uCloudFieldWindow.value.z]; };
         cfW.ctl.update(0, { cloudFieldTex: null, readCloudEnv: null }); cfW.ctl.update(0, { rainIntensity: 0.2, wetness: 0.4 });
-        const cfLate = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ name: 'world_water' })); cfLate.position.x = 20; cfW.r.add(cfLate); cfW.ctl.prepareCamera(cfW.s, bedCam);
+        const cfLate = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, userData: { ashfoxWater: {} } })); cfLate.position.x = 20; cfW.r.add(cfLate); cfW.ctl.prepareCamera(cfW.s, bedCam);
         const cfDetState = [snapCf(cfW.m), snapCf(cfLate)], cfDetPx = readMean(cfW.s, rCam);
         cfW.ctl.update(0, { cloudFieldReady: 1 }); const cfResurrect = snapCf(cfW.m);
         cfW.ctl.update(0, { cloudFieldTex: cfTex, cloudFieldWindow: cfWin, cloudFieldReady: 1 }); cfW.ctl.update(0, { wetness: 0.6 }); const cfRestored = snapCf(cfW.m);
