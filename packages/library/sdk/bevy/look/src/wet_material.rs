@@ -402,6 +402,9 @@ fn fragment(
     var in = vertex_output;{BEFORE_SAMPLE}
     var here = wet;
     var sky = 1.;
+    @if(ASHFOX_TRIM && VERTEX_UVS_B) {
+        sky = in.uv_b.y;
+    }
     @if(ASHFOX_VOXEL_PAGES) {
         let visibility = voxel_visibility(get_tag(in.instance_index), in.color.rgb, u32(round(in.uv_b.y)));
         in.color = vec4<f32>(vec3<f32>(visibility.x), in.color.a);

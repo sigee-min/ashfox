@@ -79,14 +79,10 @@ function voxelWrite(
 }
 
 function voxelLayout(capacity: number, draws: readonly VoxelDraw[]) {
-  // Every placement is known before the first page. Size both vertex inputs once
-  // for the largest live trim, keeping the actual mask upload local to each draw.
-  let triangles = 0,
-    mask = 0;
+  let triangles = 0;
   for (const { trim } of draws) {
     if (!trim) continue;
     triangles = Math.max(triangles, trim.source.triangles);
-    mask = Math.max(mask, trim.hidden.length / 4);
   }
   const quads = capacity + triangles;
   const indices = new Uint32Array(quads * 6);
@@ -108,7 +104,6 @@ function voxelLayout(capacity: number, draws: readonly VoxelDraw[]) {
     attributes[name] = new THREE.BufferAttribute(new Float32Array(quads * 4 * size), size);
   return {
     capacity,
-    mask,
     index: new THREE.BufferAttribute(indices, 1),
     attributes,
     lighting: new THREE.BufferAttribute(new Uint8Array(quads * 16), 4, true),
@@ -293,8 +288,8 @@ class VoxelSlot {
   }
   constructor(
     private readonly mount: VoxelMount,
-    private readonly draw: VoxelDraw,
-    private readonly layout: ReturnType<typeof voxelLayout>,
+    readonly draw: VoxelDraw,
+    layout: ReturnType<typeof voxelLayout>,
     count: number,
     first: number,
   ) {
@@ -308,10 +303,7 @@ class VoxelSlot {
     };
     if (draw.trim) {
       this.tables.voxelTrim = { value: draw.trim.source.points };
-      this.tables.voxelHidden = { value: draw.trim.hidden };
-    } else if (layout.mask) {
-      // Plain pages end at voxelCount. Keep the unused trim sampler on a float texture.
-      this.tables.voxelTrim = this.tables.voxelLight;
+      this.tables.voxelSupport = { value: draw.trim.supports };
     }
     if (draw.trim)
       draw.trim.changed = (bounds) => {
@@ -329,7 +321,7 @@ class VoxelSlot {
   }
   private addMesh(surface: number) {
     const pane = surface === 3;
-    const { draw, mount, layout } = this;
+    const { draw, mount } = this;
     const { frame } = draw;
     const { yaw } = frame;
     const [x, y, z] = draw.at;
@@ -354,7 +346,7 @@ class VoxelSlot {
         this.tables,
         surface === 2 ? 1 : surface,
         draw.terrain,
-        layout.mask,
+        !!draw.trim,
         draw.at,
         mount.sources.get(frame.id),
       ),
@@ -461,6 +453,8 @@ class VoxelArena implements VoxelPageSink {
   private count = 0;
   private readonly anchors: ((shown: boolean) => void)[] = [];
   private readonly trims = new Set<VoxelTrimSource>();
+  private readonly details = new Map<bigint, VoxelTrimPlacement>();
+  private readonly relit = new Set<VoxelTrimPlacement>();
   private readonly visibility: number[] = [];
   private bytes: Uint8Array = new Uint8Array(0);
   private disposed = false;
@@ -471,6 +465,7 @@ class VoxelArena implements VoxelPageSink {
   get gpuBytes() {
     let bytes = this.slots.reduce((sum, slot) => sum + slot.gpuBytes, 0);
     for (const slot of this.retired) bytes += slot.gpuBytes;
+    for (const trim of this.details.values()) bytes += trim.supports.image.data!.byteLength;
     return bytes;
   }
   constructor(
@@ -486,7 +481,7 @@ class VoxelArena implements VoxelPageSink {
     const gl = this.gl;
     if (
       source.points.image.height > gl.getParameter(gl.MAX_TEXTURE_SIZE) ||
-      Math.ceil(source.rows.length / 128) > gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS) - 64
+      Math.ceil(source.rows.length / 512) > gl.getParameter(gl.MAX_TEXTURE_SIZE)
     )
       throw new Error('Voxel trim capacity exceeded');
     this.trims.add(source);
@@ -505,6 +500,7 @@ class VoxelArena implements VoxelPageSink {
     return this.layout;
   }
   add(draw: VoxelDraw) {
+    if (draw.trim) this.details.set(draw.frame.id, draw.trim);
     this.draws.push(draw);
   }
   page(
@@ -696,11 +692,21 @@ class VoxelArena implements VoxelPageSink {
     this.created.clear();
     this.uploadPeak = Math.max(this.uploadPeak, this.uploaded - this.previousUpload);
     this.previousUpload = this.uploaded;
-    for (let i = 0; i < this.count; i++) this.pending[i]!.publish();
+    for (let i = 0; i < this.count; i++) {
+      const slot = this.pending[i]!;
+      slot.publish();
+      const trim = this.details.get(slot.draw.frame.id);
+      if (trim) {
+        trim.pages.set(slot.draw.at.join(), slot.live.light.image.data as Uint8Array);
+        this.relit.add(trim);
+      }
+    }
     for (let i = 0; i < this.visibility.length; i++) {
       if (!this.visibility[i]) continue;
       this.anchors[i]!(this.visibility[i] === 1);
     }
+    for (const trim of this.relit) trim.resolve();
+    this.relit.clear();
     this.count = 0;
     this.visibility.fill(0);
     this.initial = false;
@@ -741,6 +747,8 @@ class VoxelArena implements VoxelPageSink {
     this.pending.length = 0;
     for (const view of this.trims) view.points.dispose();
     this.trims.clear();
+    for (const trim of this.details.values()) trim.supports.dispose();
+    this.details.clear();
     this.anchors.length = 0;
     this.visibility.length = 0;
     this.bytes = new Uint8Array(0);

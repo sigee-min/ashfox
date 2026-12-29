@@ -142,14 +142,20 @@ impl World<'_> {
         let mut left = self.budget.steps;
         if !self.terrain.is_empty() {
             for k in 0..324 {
-                let [x, y, z] = origin.1;
-                let mut point = tile.placement.world_cell([
-                    x + (k % 18) as i32 - 1,
-                    y - 1,
-                    z + (k / 18) as i32 - 1,
-                ])?;
+                // The unused tail of a short brick may reach a nonresident leaf.
+                // Only a drawn cell and its immediate neighbours supply faces.
+                let x = origin.1[0] + (k % 18) as i32 - 1;
+                let z = origin.1[2] + (k / 18) as i32 - 1;
+                if x > size[0] || z > size[2] {
+                    continue;
+                }
+                let mut point = tile.placement.world_cell([x, origin.1[1] - 1, z])?;
                 let mut cover = self.terrain_cover(point, pending, &mut left)?;
-                for seed in sky[k..].iter_mut().step_by(324) {
+                for seed in sky[k..]
+                    .iter_mut()
+                    .step_by(324)
+                    .take((size[1] - origin.1[1] + 2) as usize)
+                {
                     if cover == 0 {
                         break;
                     }

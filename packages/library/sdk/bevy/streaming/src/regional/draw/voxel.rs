@@ -540,9 +540,21 @@ impl Arena {
         }
         layout.illuminate(world, |i, bytes| {
             let draw = self.next[i].1;
+            if let Some(tile) = world.tile(i)
+                && tile.placement.id != 0
+                && let Some(detail) = self
+                    .details
+                    .iter()
+                    .find(|d| d.placement == tile.placement.id)
+            {
+                detail.load(tile.key, bytes);
+            }
             self.write_corners(i, &draw, bytes);
             Ok(())
         })?;
+        for detail in &mut self.details {
+            detail.initialize(&self.queue);
+        }
         self.flush()?;
         self.exchange();
         self.revision = Some((world.revision().generation, world.revision().revision));
@@ -551,6 +563,9 @@ impl Arena {
 
     fn reset(&mut self) {
         self.next.clear();
+        for detail in &mut self.details {
+            detail.reset();
+        }
         self.orders.clear();
         for bank in &mut self.banks {
             bank.reset();
@@ -617,6 +632,15 @@ impl Arena {
                 |out| pending.shade(slot, out),
                 |at, f| pending.corner(slot, at, f),
             )?;
+            if !page.1.is_empty()
+                && tile.placement.id != 0
+                && let Some(detail) = self
+                    .details
+                    .iter_mut()
+                    .find(|d| d.placement == tile.placement.id)
+            {
+                detail.update(tile.key, self.shell.as_flattened());
+            }
             self.next.push((i, draw));
         }
         self.switched.clear();
