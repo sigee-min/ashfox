@@ -51,8 +51,10 @@ const sourceRootViolation = (filePath: string): CanonicalLayoutViolation | null 
     ? null
     : violation('layout.root', filePath, `Source files must live under ${CANONICAL_ROOT_LABEL}`);
 
-const acceptsLibraryAsset = (path: string, kind: DeclaredAssetKind | 'module') =>
-  (kind === 'model' || kind === 'structure') && isLibraryAssetPath(path);
+const LIBRARY_ASSET_KINDS: readonly DeclaredAssetKind[] = ['model', 'structure', 'sound'];
+
+const acceptsLibraryAsset = (path: string, kind: DeclaredAssetKind) =>
+  LIBRARY_ASSET_KINDS.includes(kind) && isLibraryAssetPath(path);
 
 /** A non-module unit inside assets/module/ or a library. */
 const moduleOnlyViolation = (
@@ -65,7 +67,7 @@ const moduleOnlyViolation = (
     ? violation(
         'layout.module-only',
         filePath,
-        `Only module units are allowed under ${MODULE_PREFIX} or library/ except models and structures in its asset folder`,
+        `Only modules are allowed under ${MODULE_PREFIX} or library/ except in library asset folders, which also accept ${LIBRARY_ASSET_KINDS.join(', ')} units.`,
       )
     : null;
 

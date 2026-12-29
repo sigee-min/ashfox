@@ -12,7 +12,7 @@ dependency aliases and typed defaults. Workspace defaults disambiguate competing
 The graph binds imports and defaults before slicing each entry. Only content matching the
 host catalog of a selected provider counts toward the library budget.
 
-Standard models and structures live under `packages/library/std/asset/`. Import a model such as
+Standard models, structures and sounds live under `packages/library/std/asset/`. Import a model such as
 `std/asset/notice_board` directly for a world scatter or a structure palette, including
 interior mounts. A standard asset module can also import a model or structure as `item`
 and declare `export design board : asset_ref { source = item; }`. Importing that module

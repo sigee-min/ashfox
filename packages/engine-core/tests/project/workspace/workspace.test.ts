@@ -487,6 +487,7 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
     {
       path: 'assets/worlds/land.ashfox',
       source: `ashfox 1 module land { import "std/world/surface/terrain" as ground;
+import "std/asset/furniture/hinge_creak" as hinge;
 export terrain flat { base = 4m; relief = 0m; sea = 0m; top = ground.GrassTopSurface; } }`,
     },
     {
@@ -510,6 +511,11 @@ preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
     return { sourceHash: res.sourceHash, buildKey: res.buildKey };
   };
   const wA = compileWet();
+  const sprites = new Map(stdLibs);
+  sprites.set('std/asset/furniture/hinge_creak', 'ashfox 1 sprite icon {}');
+  const rejected = compileDirectoryWorkspace(JSON.stringify(worldConfig), worldFiles, sprites);
+  assert.ok(!rejected.ok);
+  assert.match(rejected.diagnostics[0]!.message, /layout\.module-only/);
   const wDefault = compileWet({
     blocks: { maxColors: 6 },
     world: { floraDensity: DEFAULT_ASHFOX_SETTINGS.world.floraDensity },
