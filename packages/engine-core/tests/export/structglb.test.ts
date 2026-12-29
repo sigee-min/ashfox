@@ -494,8 +494,9 @@ structure mini_oak {
     const clearGlass = testArtDirection.palette.find((m) => m.id === 'glass_clear')!;
     const texelPack = (size: number) => `ashfox 1 module pack {
   export design p_tex : surface_texture { size = ${size}px; seed = 3; relief = 0.02; ramp = [#7a7d80, #94979a]; layers = [{ kernel = fbm; scale = 4; amount = 0.6; }]; roughness = { base = 0.8; from_height = 0; }; }
-  export design p_face : surface { tiles = [p_tile]; finish = stone; relief_pattern = none; contact = stone; texture = p_tex; material = stone; flags = { architecture = true; }; }
+  export design p_face : surface { tiles = [p_tile]; finish = stone; relief_pattern = none; contact = metal; texture = p_tex; material = stone; flags = { architecture = true; }; }
   export design p_block : block { palette_key = p_block; form = full; surface = p_face; minecraft = "stone"; }
+  ${['lantern', 'lantern', 'torch', ''].map((kind, i) => `export design lamp${i} : block { form = full; surface = p_face; emissive = { ${kind ? `kind = ${kind};` : ''} intensity = 2; color = ${i ? '(0,0,1)' : '(1,0,0)'}; radius = 4m; }; }`).join('\n')}
 }`;
     const uses = (text: string) =>
       [...new Set(text.match(/\w+(?=\.)/g))]
@@ -537,7 +538,8 @@ structure mini_oak {
   ${uses(furnished ? `${f} ${g} barrel. shapes.` : `${f} ${g}`)}
   ${family === 'motion' ? 'import "std/asset/furniture/pendant" as wick;' : ''}
   size = (7b, 5b, 7b);
-  palette { f = ${f}; g = ${g}; ${furnished ? 'pane = shapes.block_glass_pane;' : ''} }
+  palette { f = ${f}; g = ${g}; ${family === 'pack' ? 'a = pk.lamp0; b = pk.lamp1; c = pk.lamp2; d = pk.lamp3;' : ''} ${furnished ? 'pane = shapes.block_glass_pane;' : ''} }
+  ${family === 'pack' ? [0, 1, 2, 3].map((i) => `set { at = (${i}b,0b,3b); block = ${'abcd'[i]}; }`).join(' ') : ''}
   box { from = (0b, 1b, 0b); to = (1b, 2b, 0b); block = f; }
   box { from = (4b, 1b, 0b); to = (5b, 2b, 0b); block = g; }
   ${
@@ -562,6 +564,21 @@ structure mini_oak {
       assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
       const prod = compiled.products[0]!;
       assert.equal(prod.kind, 'structure');
+      if (packed) {
+        const { colliders, lights } = prod.structure.playableMeta;
+        assert.ok(colliders.some((c) => c.material === 'metal'));
+        assert.deepEqual(
+          lights.map(({ kind, color, intensity, radius }) => [kind, color, intensity, radius]),
+          family === 'mixed'
+            ? []
+            : [
+                ['lantern', '#ff0000', 2, 4],
+                ['lantern', '#0000ff', 2, 4],
+                ['torch', '#0000ff', 2, 4],
+                [undefined, '#0000ff', 2, 4],
+              ],
+        );
+      }
       const glb = buildStructureGlbBytes(prod.structure, { includeLods: false });
       const alphaByMaterial = new Map<string, string | undefined>();
       {

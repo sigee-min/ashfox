@@ -6,7 +6,7 @@ model forge {
 
   traits { tags = [forge, smithy]; access = [north]; activities = [forge]; contact = stone; }
   anchor use_point : std.station { at = (0u, 7u, 0u); facing = north; station_kind = "forge"; }
-  anchor glow : std.toggle_light { at = (0u, 7u, 0u); emission = hearth; intensity = 12; radius = 15; default_on = true; }
+  anchor glow : std.toggle_light { at = (0u, 7u, 0u); emission = hearth; intensity = 12; radius = 15; default_on = true; color = "#ffd080"; }
   component Forge {
     requires rig rigging : rigid.RigidRig;
     requires surface skin : finishes.ForgeFinish;

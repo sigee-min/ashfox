@@ -5,7 +5,6 @@ import {
   T_ASSET,
   T_RATIO,
   T_TAG,
-  T_VEC3,
   def,
   enm,
   lst,
@@ -21,7 +20,7 @@ export { surfaceFlags };
 export const surface = modSchema(
   'surface',
   'World material',
-  'texture = textures.basalt; roughness = 0.9; metallic = 0; emissive = 0; relief_depth = 0.008m; variants = 4; tiling = world; flags = { wet = true; snow = true; triplanar = true; };',
+  'texture = textures.basalt; roughness = 0.9; metallic = 0; relief_depth = 0.008m; variants = 4; tiling = world; flags = { wet = true; snow = true; triplanar = true; };',
   {
     finish: opt(
       enm([
@@ -48,8 +47,7 @@ export const surface = modSchema(
     texture: req(T_TAG, 'Source texture.'),
     roughness: opt(T_RATIO, 'Roughness.'),
     metallic: opt(T_RATIO, 'Metal fraction.'),
-    emissive: def(num(0), 0, 'Emission intensity.'),
-    emission_color: opt(T_VEC3, 'Linear RGB emission tint.'),
+    emissive: opt(rec('emission'), 'Light emitted by this surface.'),
     relief_depth: opt(num(0, 0.05, 'metre'), 'Physical relief depth in metres.'),
     relief_steps: def(
       { ...num(0, 32), integer: true },

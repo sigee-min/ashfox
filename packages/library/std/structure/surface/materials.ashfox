@@ -200,11 +200,13 @@ module materials {
   }
   export design Block_furnace_lit : surface {
     tiles = [furnace_lit];
+    emissive = { kind = hearth; intensity = 0.95; color = (1,0.305,0.0704); radius = 6m; };
     finish = stone; relief_pattern = none; contact = stone; texture = fixtures.block_furnace_lit; material = fam.brick;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design Block_hearth_ember : surface {
     tiles = [hearth_ember];
+    emissive = { kind = emissive_prop; intensity = 12; color = (1,0.6308,0.2159); radius = 6m; };
     finish = stone; relief_pattern = none; contact = stone; texture = fixtures.block_hearth_ember; material = fam.stone;
     flags = { wet = true; snow = true; architecture = true; };
   }
@@ -280,6 +282,7 @@ module materials {
   }
   export design Block_stained_glass : surface {
     tiles = [stained_glass];
+    emissive = { kind = emissive_prop; intensity = 12; color = (1,0.6308,0.2159); radius = 6m; };
     finish = emissive_glass; relief_pattern = none; contact = glass; texture = fixtures.block_stained_glass; material = fam.glass;
     flags = { wet = true; snow = true; architecture = true; };
   }

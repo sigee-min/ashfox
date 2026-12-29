@@ -49,9 +49,6 @@ export const collectInteriorLights = (
       out.push({
         id: hook.light_id,
         position: [hook.position[0] + dx, hook.position[1] + dy, hook.position[2] + dz],
-        intensity: 12,
-        kind: 'emissive_prop',
-        radius: 6,
         ...hook.emission,
         color: hook.color,
       });
@@ -244,7 +241,7 @@ export const buildPlayableStructureMeta = (
       unitsPerBlock: 1,
       bounds: { min: boundsMin, max: boundsMax },
       ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
-      colliders: [...mergeGridColliders(grid, descriptors, false), ...interiors],
+      colliders: [...mergeGridColliders(grid, descriptors), ...interiors],
       zones,
       lights,
       interactables: buildInteractables(grid, descriptors),

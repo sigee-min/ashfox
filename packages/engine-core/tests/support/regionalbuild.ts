@@ -217,7 +217,8 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
     setImmediate(() => cancel.abort());
     await assert.rejects(build(cancel.signal), { code: 'build.cancelled' });
     unmoved('a cancelled build');
-    const second = 'anchor second : std.toggle_light { at = (0u, 0u, 0u); } ';
+    const second =
+      'anchor second : std.toggle_light { at = (0u, 0u, 0u); color = "#ffd080"; intensity = 12; radius = 6; } ';
     for (const [source, reason] of [
       [lampText.replace('anchor glow', second + 'anchor glow'), /ambiguous luminous parts/],
       [lampText.replace('lamp/root/globe', 'lamp/root/renamed'), /invalid emitter part/],
@@ -236,7 +237,7 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
       .replace(/.*states \{.*\n/, '')
       .replace(
         'anchor glow',
-        'anchor peer : std.toggle_light { at = (3u, 6u, 0u); emits = "body/root/peer"; } anchor glow',
+        'anchor peer : std.toggle_light { at = (3u, 6u, 0u); color = "#ffd080"; intensity = 12; radius = 6; emits = "body/root/peer"; } anchor glow',
       )
       .replace('emission =', 'emits = "body/tip/flame_top"; emission =')
       .replace(/.*track tip\..*\n/g, '')

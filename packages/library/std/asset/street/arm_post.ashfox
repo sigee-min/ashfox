@@ -7,7 +7,7 @@ model arm_post {
 
   traits { tags = [lantern, light]; contact = metal; }
   // The cage bars stand around the light and would shade what it lights.
-  anchor glow : std.toggle_light { at = (0u, 33u, -8u); }
+  anchor glow : std.toggle_light { at = (0u, 33u, -8u); emission = lantern; intensity = 12; radius = 6; color = "#ffd080"; }
 
   style navy { fill = navy; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = blue_steel; axis = y; space = local; soft = 0.35; }

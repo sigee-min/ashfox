@@ -1,5 +1,5 @@
 import { suggestionText } from '@ashfox/internal-contracts';
-import { emissionEmits, freezeEmission } from '../../project/program/syntax/emission';
+import { emissionEmits } from '../../project/program/syntax/emission';
 import { SourceFailureError } from '../../project/source/failure';
 import type { RecordEntry, RecordRegistry } from '../../project/stdlib/records';
 import {
@@ -22,6 +22,7 @@ import {
 } from '../surface/surfaceLookup';
 import { resolveSurfaces, surfaceBinding } from '../surface/surfaces';
 import type {
+  ResolvedBlock,
   BlockCatalog,
   BlockDescriptor,
   BlockRecord,
@@ -68,7 +69,6 @@ export interface StructureCatalog {
 }
 
 type Definition = BlockRecord['value'];
-type SurfaceMaterial = BlockDescriptor['material'];
 
 const AIR = 'air';
 const EMPTY_DESCRIPTOR: BlockDescriptor = Object.freeze({
@@ -82,7 +82,6 @@ const EMPTY_DESCRIPTOR: BlockDescriptor = Object.freeze({
   furniture: false,
   light: false,
   emissive: null,
-  material: 'stone',
   interact: null,
   framing: false,
   glazed: false,
@@ -113,11 +112,6 @@ export const emptyCell: GridState = Object.freeze({
   block: AIR,
   descriptor: EMPTY_DESCRIPTOR,
 });
-
-const materialOf = (tags: readonly string[]): SurfaceMaterial =>
-  tags.find(
-    (t): t is SurfaceMaterial => t === 'wood' || t === 'metal' || t === 'glass' || t === 'foliage',
-  ) ?? 'stone';
 
 const isHanging = (v: Definition, state: BlockState) =>
   v.alternate === 'hanging' && state.properties?.hanging === 'true';
@@ -154,12 +148,13 @@ const surfaceFacesOf = (v: Definition, lit: boolean) => ({
   paneGlow: v.window ?? v.surface,
 });
 
-const LIT_FURNACE_EMISSION = freezeEmission(0.95, [1, 0.305, 0.0704], 6);
-
-const descriptorFor = (v: Definition, state: BlockState): BlockDescriptor => {
+const descriptorFor = (
+  { value: v, contact, litEmission }: ResolvedBlock,
+  state: BlockState,
+): BlockDescriptor => {
   const has = (key: string) => v.tags.includes(key);
   const lit = !!v.lit_front && state.properties?.lit === 'true';
-  const emissive = lit ? (v.emissive ?? LIT_FURNACE_EMISSION) : (v.emissive ?? null);
+  const emissive = (lit ? litEmission : v.emissive) ?? null;
   const furniture = has('furniture');
   const passable = v.passable || v.climbable;
   const solidOpaque = v.form === 'full' && v.layer !== 'cutout';
@@ -175,7 +170,7 @@ const descriptorFor = (v: Definition, state: BlockState): BlockDescriptor => {
     furniture,
     light: emissionEmits(emissive),
     emissive,
-    material: materialOf(v.tags),
+    material: contact,
     interact: interaction(v),
     framing: has('framing'),
     glazed: has('glazed'),
@@ -224,7 +219,7 @@ export const resolveGridState = (blocks: BlockCatalog, state: BlockState): GridS
         ),
       }
     : state;
-  return { ...resolved, descriptor: descriptorFor(record.value, resolved) };
+  return { ...resolved, descriptor: descriptorFor(record, resolved) };
 };
 
 export const describeBlockState = (state: GridState) => state.descriptor;
@@ -304,20 +299,11 @@ const validateVignette = ({ file, id, value }: RecordEntry<'vignette'>) => {
   }
 };
 
-const supportReach = (
-  records: RecordRegistry,
-  surfaces: readonly WorldSurface[],
-): StructureCatalog['supportReach'] => {
+const supportReach = (records: RecordRegistry): StructureCatalog['supportReach'] => {
   const rules = new Map(
     records.all('support_rule').map(({ value }) => [value.contact, value.reach]),
   );
-  const contacts = new Map(
-    surfaces.flatMap(({ value }) => value.tiles.map((tile) => [tile, value.contact] as const)),
-  );
-  return (state) => {
-    const contact = contacts.get(describeBlockState(state).side);
-    return rules.get(contact) ?? rules.get(undefined) ?? 0;
-  };
+  return ({ descriptor }) => rules.get(descriptor.material) ?? rules.get(undefined) ?? 0;
 };
 
 /** A wall finish stays this close to the inner face, in 1/16 block; deeper forms are volumes. */
@@ -493,7 +479,7 @@ const bindBlockFaces = (records: RecordRegistry, record: BlockRecord) => {
 
 export const resolveStructureCatalog = (records: RecordRegistry): StructureCatalog => {
   const surfaces = resolveSurfaces(records);
-  const blocks = new Map<BlockId, BlockRecord>();
+  const blocks = new Map<BlockId, ResolvedBlock>();
   for (const record of records.all('block')) {
     validateBlockRecord(record);
     const { file, value } = record;
@@ -507,9 +493,23 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
         },
       ]);
     const bound = bindBlockFaces(records, record);
-    const emissive =
-      value.emissive ?? surfaceOf({ id: file, surfaces }, bound.surface).value.emissive;
-    blocks.set(id, { ...record, id, value: { ...bound, emissive } });
+    const catalog = { id: file, surfaces };
+    const surface = surfaceOf(catalog, bound.surface).value;
+    if (!surface.contact)
+      throw new SourceFailureError([
+        { file, code: 'block.invalid', message: id + ' needs a surface with contact.' },
+      ]);
+    const emissive = value.emissive ?? surface.emissive;
+    const litEmission = bound.lit_front
+      ? (value.emissive ?? surfaceOf(catalog, bound.lit_front).value.emissive)
+      : undefined;
+    blocks.set(id, {
+      ...record,
+      id,
+      contact: surface.contact,
+      litEmission,
+      value: { ...bound, emissive },
+    });
   }
   indexDefaults(blocks);
   for (const entry of records.all('interior_profile')) validateProfile(entry);
@@ -529,7 +529,7 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
     blocks,
     ...interiorStyles(records),
     interiorProfile: interiorProfiles(records),
-    supportReach: supportReach(records, surfaces),
+    supportReach: supportReach(records),
     vignette: (id, file) => records.get('vignette', { id, file }).value,
     building(tags) {
       const policy = rules.find((rule) => rule.match(tags))?.value;

@@ -474,7 +474,8 @@ export const buildCustomMounts = (
 ): readonly CustomPropMount[] => {
   if (!spec.asset_alias) return [];
   const at_16 = pivot16;
-  const { profile, material } = spec;
+  const { profile } = spec;
+  const material = profile?.contact;
   const colliders =
     profile && material && profile.collision !== 'none' && profile.collision !== 'flat'
       ? modelVolumes(profile, spec, at_16, true).map((box) => ({

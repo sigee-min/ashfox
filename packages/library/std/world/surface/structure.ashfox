@@ -138,6 +138,7 @@ module structure {
   }
   export design ArchLanternSurface : surface {
     tiles = [arch_lantern, lantern];
+    emissive = { kind = emissive_prop; intensity = 12; color = (1,0.6308,0.2159); radius = 6m; };
     finish = emissive_glass; relief_pattern = none; contact = metal;
     texture = textures.arch_lantern_texture; material = design_m.metal;
     flags = { wet = true; snow = true; architecture = true; };
@@ -151,21 +152,21 @@ module structure {
   export design ArchNeonAmberSurface : surface {
     tiles = [arch_neon_amber, scifi_led_amber];
     finish = emissive_glass; relief_pattern = none; contact = metal;
-    emissive = { intensity = 2; color = (1,0.67,0.22); radius = 6m; };
+    emissive = { kind = lantern; intensity = 2; color = (1,0.67,0.22); radius = 6m; };
     texture = textures.arch_neon_amber_texture; material = design_m.glass;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchNeonCyanSurface : surface {
     tiles = [arch_neon_cyan, scifi_led_cyan];
     finish = emissive_glass; relief_pattern = none; contact = metal;
-    emissive = { intensity = 2.2; color = (0.3,0.91,1); radius = 6m; };
+    emissive = { kind = soul_lantern; intensity = 2.2; color = (0.3,0.91,1); radius = 6m; };
     texture = textures.arch_neon_cyan_texture; material = design_m.glass;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchNeonMagentaSurface : surface {
     tiles = [arch_neon_magenta, scifi_led_magenta];
     finish = emissive_glass; relief_pattern = none; contact = metal;
-    emissive = { intensity = 2.2; color = (1,0.3,0.84); radius = 6m; };
+    emissive = { kind = lantern; intensity = 2.2; color = (1,0.3,0.84); radius = 6m; };
     texture = textures.arch_neon_magenta_texture; material = design_m.glass;
     flags = { wet = true; snow = true; architecture = true; };
   }
@@ -229,6 +230,7 @@ module structure {
   }
   export design ArchSoulLanternSurface : surface {
     tiles = [arch_soul_lantern, soul_lantern];
+    emissive = { kind = emissive_prop; intensity = 12; color = (1,0.6308,0.2159); radius = 6m; };
     finish = emissive_glass; relief_pattern = none; contact = metal;
     texture = textures.arch_soul_lantern_texture; material = design_m.metal;
     flags = { wet = true; snow = true; architecture = true; };
@@ -275,6 +277,7 @@ module structure {
   }
   export design ArchWindowGlowSurface : surface {
     tiles = [arch_window_glow, window_glow];
+    emissive = { kind = emissive_prop; intensity = 12; color = (1,0.6308,0.2159); radius = 6m; };
     finish = emissive_glass; relief_pattern = none; contact = glass;
     texture = textures.arch_window_glow_texture; material = design_m.glass; connect = 4;
     flags = { wet = true; snow = true; architecture = true; };

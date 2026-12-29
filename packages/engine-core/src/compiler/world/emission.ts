@@ -24,7 +24,7 @@ interface WorldNightLight {
 
 /** Local building emitters cast shadows; modern settlements keep every fixture steady. */
 export const buildingLightEffects = (
-  kind: string,
+  kind: string | undefined,
   theme: { readonly features: { readonly steady_lights?: boolean } } | undefined,
 ): Pick<WorldNightLight, 'shadow' | 'flicker'> => {
   if (theme?.features.steady_lights) return { shadow: true };

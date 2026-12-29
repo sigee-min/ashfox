@@ -1,3 +1,5 @@
+import { surfaceOf } from '../../surface/surfaceLookup';
+import { emissionEmitsPointLight, linearRgbToHex } from '../../../project/program/syntax/emission';
 import { boxYawCosSin, rotateBoxCorner } from './propFootprint';
 import { resolvePartitionGeometry } from './partition';
 import type {
@@ -83,6 +85,10 @@ const emitLightsAndAudio = (
   const seen = new Set<string>();
   for (const box of ir.boxes) {
     if (box.layer !== 'emissive' || seen.has(box.id)) continue;
+    const emission = surfaceOf({ id: room.room_id, surfaces: catalog.surfaces }, box.tile_id).value
+      .emissive;
+    if (!emissionEmitsPointLight(emission)) continue;
+    const { color, ...output } = emission;
     seen.add(box.id);
     const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
     const [x, y, z] = rotateBoxCorner(
@@ -97,7 +103,8 @@ const emitLightsAndAudio = (
       kind: 'toggle_light',
       id: `toggle_${box.id}`,
       position: [x / U, y / U, z / U],
-      color: box.color_tint ?? '#ffd080',
+      color: box.color_tint ?? linearRgbToHex(color),
+      emission: output,
       default_on: true,
       light_id: `${room.room_id}:${box.id}`,
     });
@@ -269,6 +276,9 @@ const schemaAndPropsForHook = (
         schema: 'std.toggle_light',
         props: [
           strProp('color', hook.color, span),
+          numProp('intensity', hook.emission.intensity, 'plain', span),
+          numProp('radius', hook.emission.radius, 'plain', span),
+          ...(hook.emission.kind ? [refProp('emission', hook.emission.kind, span)] : []),
           boolProp('default_on', hook.default_on, span),
           strProp('light_id', hook.light_id, span),
         ],

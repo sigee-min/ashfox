@@ -437,7 +437,7 @@ const mountAnchors = (room: InteriorRoomInput, mounts: readonly CustomPropMount[
   for (const mount of mounts) {
     const profile = profiles.get(mount.id);
     if (!profile) continue;
-    const hanging = profile.mount === 'ceiling' && profile.activities.includes('illuminate');
+    const hanging = profile.mount === 'ceiling';
     for (const socket of profile.sockets) {
       const anchor = mountAnchor(socket, mount, room.room_id);
       anchors.push(anchor);
@@ -484,13 +484,9 @@ const lightHook = (
   default_on: Boolean(props.default_on),
   light_id: id,
   emission: {
-    ...(typeof props.radius === 'number' ? { radius: props.radius } : {}),
-    ...(typeof props.intensity === 'number' ? { intensity: props.intensity } : {}),
-    ...(props.emission
-      ? {
-          kind: props.emission as LightEmission,
-        }
-      : {}),
+    radius: Number(props.radius),
+    intensity: Number(props.intensity),
+    ...(props.emission ? { kind: props.emission as LightEmission } : {}),
   },
 });
 

@@ -42,7 +42,7 @@ import { compileEvaluatedInteriors } from './interior/compile';
 import { resolveRoomGeometry } from './interior/roomRecords';
 import { structureFault, type StructureFault } from './interior/bearing';
 import { buildStructureBakedMesh } from './mesh/greedyMesh';
-import { collectEmissiveAliases, computeStructureLighting } from './mesh/lighting';
+import { computeStructureLighting } from './mesh/lighting';
 import { bodyObstruction, evaluationBlockAt, hasStandSupport } from './meta/physics';
 import { buildPlayableStructureMeta } from './meta/playable';
 import { ARCH_OP_HANDLERS, getStairMetas } from './ops/archOps';
@@ -447,11 +447,7 @@ const compileEvaluatedStructure = (
   const gridHooks = resolveSocketAnchors(grid, mergeInteriorHooks(grid, resolveHooks?.(grid)));
   const hooks = toStructureFrame(grid, gridHooks);
   const descriptors = grid.states.map(describeBlockState);
-  const { lighting, lights } = computeStructureLighting(
-    grid,
-    descriptors,
-    collectEmissiveAliases(customModels),
-  );
+  const { lighting, lights } = computeStructureLighting(grid, descriptors);
   const surfaceCatalog = { id: rootPath, surfaces: catalog.surfaces };
   const options = { descriptors, tileTextureCache, blockSettings };
   const bakedMesh = buildStructureBakedMesh(surfaceCatalog, grid, lighting, customModels, options);

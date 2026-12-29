@@ -294,8 +294,7 @@ const bindPlacement = (
     profile = { ...model, footprint };
     profiles.set(asset_alias, profile);
   }
-  const material = profile.contact ?? 'stone';
-  return placeModel({ ...spec, asset_alias, material }, profile, ownerPath, ceiling);
+  return placeModel({ ...spec, asset_alias }, profile, ownerPath, ceiling);
 };
 
 const placeModel = (

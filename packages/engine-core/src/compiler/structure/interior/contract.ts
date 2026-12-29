@@ -136,7 +136,6 @@ export type ShellProfiles = Partial<
 
 export interface InteriorPropSpec {
   readonly profile?: import('../../assets/contract').AssetProfile;
-  readonly material?: PlayableCollider['material'];
   readonly id: string;
 
   readonly zone_id?: string;
@@ -375,11 +374,7 @@ export type PlayableInteriorHook =
       color: string;
       default_on: boolean;
       light_id: string;
-      emission?: {
-        readonly kind?: (typeof interiorKinds.emission)[number];
-        readonly intensity?: number;
-        readonly radius?: number;
-      };
+      emission: Omit<import('../../../project/program/syntax/emission').EmissionRecord, 'color'>;
     }>
   | Readonly<{
       kind: typeof STATION_HOOK;
