@@ -5,10 +5,10 @@ model cart_tailgate {
   import "std/model/prop/joinery" as shop;
   traits { tags = [tailgate]; }
 
-  style strap { fill = strap; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style strap { fill = strap; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = seam; axis = y; space = local; soft = 0.35; }
     pattern border { paint = seam; width = 1px; edges = all; } }
-  style brass { fill = brass; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style brass { fill = brass; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = glint; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.37; radius = 0.75u; } }
   surface Finish {

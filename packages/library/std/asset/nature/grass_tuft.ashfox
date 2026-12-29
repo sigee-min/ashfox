@@ -5,7 +5,7 @@ model grass_tuft {
   import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
   traits { tags = [flora, grass]; }
-  style blade { fill = leaf; grain = grains.soft; roughness = 0.86; surface_role = prop_fabric; pattern gradient { to = shoot; axis = y; space = model; soft = 0.85; } }
+  style blade { fill = leaf; grain = grains.soft; roughness = 0.86; pattern gradient { to = shoot; axis = y; space = model; soft = 0.85; } }
   surface TuftPaint {
     material opaque { edge_wear = 0; }
     texture blades {

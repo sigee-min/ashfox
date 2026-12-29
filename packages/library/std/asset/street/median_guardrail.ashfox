@@ -5,13 +5,13 @@ model median_guardrail {
 
   traits { tags = [median_guardrail, street]; contact = metal; }
 
-  style steel { fill = steel; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style steel { fill = steel; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = zinc; axis = y; space = local; soft = 0.35; }
     pattern border { paint = seam; width = 1px; edges = all; } }
-  style boot { fill = boot; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style boot { fill = boot; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = seam; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.37; radius = 0.75u; } }
-  style marker { fill = marker; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style marker { fill = marker; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = sun; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.37; radius = 0.75u; } }
   export resource MedianGuardrailFrame : surface_contract {

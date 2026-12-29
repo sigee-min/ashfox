@@ -5,10 +5,10 @@ model meadow_flowers {
   import "std/model/rig/rigid" as rigid;
   import "std/model/grain" as grains;
   traits { tags = [flora, flower]; }
-  style stalk { fill = leaf; grain = grains.soft; roughness = 0.86; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  style gold { fill = amber; grain = grains.soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.2; radius = 1u; } }
-  style snow { fill = white; grain = grains.soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.2; radius = 1u; } }
-  style rose { fill = red; grain = grains.soft; roughness = 0.7; surface_role = prop_fabric; pattern ao { strength = 0.2; radius = 1u; } }
+  style stalk { fill = leaf; grain = grains.soft; roughness = 0.86; pattern ao { strength = 0.3; radius = 1u; } }
+  style gold { fill = amber; grain = grains.soft; roughness = 0.7; pattern ao { strength = 0.2; radius = 1u; } }
+  style snow { fill = white; grain = grains.soft; roughness = 0.7; pattern ao { strength = 0.2; radius = 1u; } }
+  style rose { fill = red; grain = grains.soft; roughness = 0.7; pattern ao { strength = 0.2; radius = 1u; } }
   surface PosyPaint {
     material opaque { edge_wear = 0; }
     texture petals {

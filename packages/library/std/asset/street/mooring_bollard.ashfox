@@ -7,7 +7,7 @@ model mooring_bollard {
 
   traits { tags = [mooring, coastal]; contact = metal; }
   style cast {
-    fill = iron; grain = grains.brushed; roughness = 0.57; metallic = 0.67; surface_role = prop_metal;
+    fill = iron; grain = grains.brushed; roughness = 0.57; metallic = 0.67;
     pattern ao { strength = 0.38; radius = 1u; }
   }
   surface finish {
@@ -18,7 +18,7 @@ model mooring_bollard {
       chart plate : cast {}
       chart neck : cast {}
       chart head : cast {}
-      chart collar { layout = box; fill = brass; grain = grains.brushed; roughness = 0.48; metallic = 0.7; surface_role = prop_metal; }
+      chart collar { layout = box; fill = brass; grain = grains.brushed; roughness = 0.48; metallic = 0.7; }
     }
   }
   component Bollard {

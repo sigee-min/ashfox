@@ -37,7 +37,7 @@ import {
   type TextureExpressionContext,
   type TextureReporter,
 } from './textureBinding';
-import { identOption, packChartRects, prepareCharts } from './textureCharts';
+import { packChartRects, prepareCharts } from './textureCharts';
 import { composeTextureCharts, type PreparedTexture } from './textureCompose';
 import { bindMaterialEffects } from './materialEffects';
 import { DEFAULT_CHART_PBR, readPbrProperties } from './texturePbr';
@@ -176,14 +176,7 @@ const prepareTexture = (
   );
   const mode = readTextureMode(top, context);
   const defaultPbr = readPbrProperties(top, materialPbr, context);
-  const defaultSurfaceRole = identOption(
-    top.get('surface_role'),
-    'asset.texture.invalid-surface-role',
-    'A surface_role must be an identifier.',
-    report,
-    true,
-  );
-  if ([backgroundAlpha, density, mode, defaultPbr, defaultSurfaceRole].includes(null)) return null;
+  if ([backgroundAlpha, density, mode, defaultPbr].includes(null)) return null;
   if (palettes.length !== 1)
     return report.fail(
       payload.span,

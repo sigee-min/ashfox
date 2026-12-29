@@ -5,19 +5,19 @@ model median_planter {
 
   traits { tags = [median_planter, street]; contact = metal; }
 
-  style slate { fill = slate; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style slate { fill = slate; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = seam; axis = y; space = local; soft = 0.35; }
     pattern border { paint = seam; width = 1px; edges = all; } }
-  style zinc { fill = zinc; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style zinc { fill = zinc; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = silver; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.37; radius = 0.75u; } }
-  style mulch { fill = mulch; surface_role = prop_soil; roughness = 0.95;
+  style mulch { fill = mulch; roughness = 0.95;
     pattern gradient { to = peat; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.37; radius = 0.75u; } }
-  style leaf { fill = leaf; surface_role = prop_leaf_broad; roughness = 0.72;
+  style leaf { fill = leaf; roughness = 0.72;
     pattern gradient { to = lime; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.37; radius = 0.75u; } }
-  style bloom { fill = bloom; surface_role = prop_leaf_broad; roughness = 0.68;
+  style bloom { fill = bloom; roughness = 0.68;
     pattern gradient { to = apricot; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.37; radius = 0.75u; } }
   export resource MedianPlanterFrame : surface_contract {

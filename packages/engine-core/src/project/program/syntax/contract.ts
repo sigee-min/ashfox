@@ -29,14 +29,7 @@ export const PBR_PROPERTY = Object.freeze({
 
 export const PBR_KEYS = Object.freeze(Object.values(PBR_PROPERTY));
 export const STAMP_USE_KEYS = Object.freeze(['at', 'anchor', 'offset', 'protect', 'flip']);
-export const CHART_PROPERTY_KEYS = Object.freeze([
-  'at',
-  'fill',
-  'grain',
-  'paint_key',
-  'surface_role',
-  ...PBR_KEYS,
-]);
+export const CHART_PROPERTY_KEYS = Object.freeze(['at', 'fill', 'grain', 'paint_key', ...PBR_KEYS]);
 
 /** Deterministic source-level procedural chart pattern. */
 export interface ProgramTexturePattern {

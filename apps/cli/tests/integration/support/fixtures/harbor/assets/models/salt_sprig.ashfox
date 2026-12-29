@@ -6,7 +6,7 @@ model salt_sprig {
   traits { tags = [flora, coastal_station]; }
   resource SprigRig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
   skeleton SprigSkel : SprigRig { bind root { parent_origin = (0u, 0u, 0u); } }
-  style crystal { fill = salt; grain = grains.soft; roughness = 0.5; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style crystal { fill = salt; grain = grains.soft; roughness = 0.5; pattern ao { strength = 0.3; radius = 1u; } }
   surface SprigPaint {
     material opaque { edge_wear = 0; }
     texture shards {

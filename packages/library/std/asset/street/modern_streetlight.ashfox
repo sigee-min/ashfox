@@ -8,13 +8,13 @@ model modern_streetlight {
 
   traits { tags = [modern_streetlight, street]; contact = metal; }
 
-  style galvanized { fill = galvanized; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style galvanized { fill = galvanized; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = pearl; axis = y; space = local; soft = 0.35; }
     pattern border { paint = seam; width = 1px; edges = all; } }
-  style marine { fill = marine; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style marine { fill = marine; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = seam; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.36; radius = 0.8u; } }
-  style ceramic { fill = ceramic; surface_role = prop_metal; roughness = 0.36; metallic = 0.45;
+  style ceramic { fill = ceramic; roughness = 0.36; metallic = 0.45;
     pattern gradient { to = pearl; axis = y; space = local; soft = 0.35; }
     pattern ao { strength = 0.36; radius = 0.8u; } }
   export resource StreetlightFrame : surface_contract {

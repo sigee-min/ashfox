@@ -242,7 +242,6 @@ export const modelSchemas = deepFreeze({
       'background_alpha',
       'emission_only',
       'density',
-      'surface_role',
       ...PBR_KEYS,
     ),
     render_mode: choices(['default', 'emissive'], 'texture.invalid-render-mode'),

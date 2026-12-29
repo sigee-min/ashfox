@@ -5,9 +5,9 @@ model post {
   import "std/model/grain" as grains;
   import "std/asset/furniture/frame" as fittings;
   traits { tags = [lighting, lantern]; }
-  style oak { fill = oak; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  style iron { fill = iron; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  style gold { fill = gold; grain = grains.soft; roughness = 0.8; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
+  style oak { fill = oak; grain = grains.soft; roughness = 0.8; pattern ao { strength = 0.3; radius = 1u; } }
+  style iron { fill = iron; grain = grains.soft; roughness = 0.8; pattern ao { strength = 0.3; radius = 1u; } }
+  style gold { fill = gold; grain = grains.soft; roughness = 0.8; pattern ao { strength = 0.3; radius = 1u; } }
   surface Paint {
     material opaque { edge_wear = 0; }
     texture tones {

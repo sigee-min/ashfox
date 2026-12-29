@@ -6,10 +6,10 @@ model sheep {
   import "std/model/motion/grazing" as moves;
   import "std/model/motion/quadruped" as travel;
   import "std/model/grain" as grains;
-  style fleece { fill = wool; grain = grains.soft; roughness = 0.94; surface_role = prop_fabric; pattern ao { strength = 0.4; radius = 2u; } }
-  style skin { fill = face; grain = grains.soft; roughness = 0.82; surface_role = prop_fabric; pattern ao { strength = 0.3; radius = 1u; } }
-  style dark { fill = coal; roughness = 0.6; surface_role = prop_fabric; }
-  style warmth { fill = blush; grain = grains.soft; roughness = 0.85; surface_role = prop_fabric; }
+  style fleece { fill = wool; grain = grains.soft; roughness = 0.94; pattern ao { strength = 0.4; radius = 2u; } }
+  style skin { fill = face; grain = grains.soft; roughness = 0.82; pattern ao { strength = 0.3; radius = 1u; } }
+  style dark { fill = coal; roughness = 0.6; }
+  style warmth { fill = blush; grain = grains.soft; roughness = 0.85; }
   surface SheepPaint {
     material opaque { edge_wear = 0; }
     texture coat {
