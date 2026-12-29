@@ -21,9 +21,9 @@ import { decodePrimitive, parseGlb, readAccessor } from '../support/glb';
 import { registerTest } from '../support/pending';
 import {
   BANDED,
+  COMPACT,
   cube,
   poolOf,
-  NEAR,
   deliveryWorld,
   placementsOf,
   ready,
@@ -92,10 +92,13 @@ const limits = async (published: string, root: string): Promise<void> => {
     header.archetypes.find(({ id }) => id === kind)!.fragments![role][0]!.file.path;
   const model = fileOf('kit.post', 'distant');
   const tile = 'tiles/0_0_0.pack';
-  const placed = 'tiles/0_-2_-1.pack';
   const { mesh, height, nav, sub } = tiles.get(spec.regionalTileKey(0, 0, 0))!.sections;
-  const home = tiles.get(spec.regionalTileKey(0, -2, -1))!;
-  const entry = placementsOf(published, home).find((p) => p.id.startsWith('lot:'))!;
+  const home = [...tiles.values()].find(
+    (t) => !t.level && placementsOf(published, t).some((p) => p.id.startsWith('lot:')),
+  )!;
+  const placed = home.pack.path;
+  const homePlacements = placementsOf(published, home);
+  const entry = homePlacements.find((p) => p.id.startsWith('lot:'))!;
   const side = header.tileBlocks;
   const cell = Math.floor(entry.x - home.x * side) + side * Math.floor(entry.z - home.z * side);
   const data = readFileSync(join(published, placed));
@@ -120,6 +123,10 @@ const limits = async (published: string, root: string): Promise<void> => {
     String.raw`feet stand off .*node=tile_0_0_0 tick=-?\d+ levels=\[\[-?\d+,true\].* ` +
       `mesh=${mesh!.sha256} height=${named(raised).sha256} nav=${nav!.sha256}`,
   );
+  const baseDraws =
+    parseGlb(section('mesh')).doc.meshes![0]!.primitives.length +
+    Number(Object.values(home.closing).some((s) => s.count > 0)) +
+    Number(homePlacements.some((p) => !p.id.startsWith('lot:')));
   const cubes =
     (count: number): Edit =>
     (bytes) => {
@@ -197,7 +204,7 @@ const limits = async (published: string, root: string): Promise<void> => {
           inGlb((g, p) => (g.accessors[p.attributes.TEXCOORD_0].componentType = 5126)),
         ] as const,
     ),
-    [/draws 17 times/, placed, 'placements', cubes(14)],
+    [/draws 17 times/, placed, 'placements', cubes(17 - baseDraws)],
     [/spike/, tile, 'height', heights((at) => (at === 0 ? 1000 : 0))],
     [offGround, tile, 'height', higher],
     [
@@ -248,7 +255,7 @@ const limits = async (published: string, root: string): Promise<void> => {
       writeFileSync(index, read);
     }
   }
-  const edge = changed(placed, 'placements', cubes(13));
+  const edge = changed(placed, 'placements', cubes(16 - baseDraws));
   await verifyGeneration(edge, { generation: nameOf(edge) });
   for (const [message, path, section, edit] of rows) {
     const copy = changed(path, section, edit);
@@ -422,11 +429,11 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
 const run = async (): Promise<void> => {
   await ready();
   const { plan, world } = deliveryWorld(
-    NEAR.replace(
-      'size = (192m, 192m); }',
-      'size = (192m, 192m); volume shelf { op = union; low = (0b, 50b, 0b); high = (2b, 51b, 2b); } }',
+    COMPACT.replace(
+      'size = (96m, 96m); }',
+      'size = (96m, 96m); volume shelf { op = union; low = (0b, 50b, 0b); high = (2b, 51b, 2b); } }',
     ),
-    BANDED,
+    BANDED.replace(/landform bay [^}]+}/, ''),
   );
   const root = mkdtempSync(join(tmpdir(), 'ashfox-gate-'));
   try {
@@ -467,7 +474,7 @@ const run = async (): Promise<void> => {
       assert.deepEqual([...readAccessor(doc, bin, 0)], [0, 0, 0, 1, 0, 0, 0, 1, 0]);
     }
     await limits(first.directory, root);
-    wideTile(plan, context!);
+    wideTile(plan, { ...context!, waterKinds: [...new Set([...context!.waterKinds, 1])] });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

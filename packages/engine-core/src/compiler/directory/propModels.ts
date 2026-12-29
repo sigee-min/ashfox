@@ -2,7 +2,7 @@
  * The compiled models of the prop files a world names: a declared module or a library asset, compiled
  * as its own entry with its variants.
  */
-import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
+import type { DirectoryWorkspace } from '../../project/directory/contract';
 import { SourceFailureError } from '../../project/source/failure';
 import type { ModelResources } from './cameraLookup';
 import { compileModels, type ModelCompileProduct } from './models';
@@ -15,39 +15,20 @@ export const createPropLoader = (
   filesByPath: FilesByPath,
   moduleOf: (path: string) => PropModule | undefined,
   resources: ModelResources,
-  products: readonly ModelCompileProduct[] = [],
-  onDeps?: (deps: ReadonlyMap<string, DirectoryFile>) => void,
 ) => {
   const compiled = new Map<string, ModelCompileProduct[]>();
-  const recorded = new Set<string>();
-  for (const product of products) {
-    const list = compiled.get(product.sourcePath) ?? [];
-    list.push(product);
-    compiled.set(product.sourcePath, list);
-  }
 
-  const recordClosure = (path: string): ReadonlyMap<string, DirectoryFile> => {
+  return (path: string): readonly ModelCompileProduct[] => {
+    const hit = compiled.get(path);
+    if (hit) return hit;
+    const mod = moduleOf(path);
+    if (!mod) return [];
+    const privateProducts: ModelCompileProduct[] = [];
     const closure = collectHookModuleClosure([path], filesByPath, config.packages);
     const sources = Object.assign(
       new Map([...closure].map((file) => [file, filesByPath.get(file)!])),
       { packages: config.packages },
     );
-    if (onDeps && !recorded.has(path)) {
-      recorded.add(path);
-      onDeps(sources);
-    }
-    return sources;
-  };
-  return (path: string): readonly ModelCompileProduct[] => {
-    const hit = compiled.get(path);
-    if (hit) {
-      if (onDeps && !recorded.has(path)) recordClosure(path);
-      return hit;
-    }
-    const mod = moduleOf(path);
-    if (!mod) return [];
-    const privateProducts: ModelCompileProduct[] = [];
-    const sources = recordClosure(path);
 
     const promoted: DirectoryWorkspace = {
       ...config,

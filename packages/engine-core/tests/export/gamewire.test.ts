@@ -1,11 +1,45 @@
-import { impactControls } from '../../../library/sdk/three/examples/gameplay/combat';
+import { Combat, impactControls } from '../../../library/sdk/three/examples/gameplay/combat';
+import { GameplayView } from '../../../library/sdk/three/examples/gameplay/view';
+import { PlayerInput } from '../../../library/sdk/three/examples/gameplay/view/input';
+import { CapsuleMotor, CapsuleMotion } from '../../../library/sdk/three/examples/gameplay/control';
+import {
+  Navigation,
+  NavigationCrowd,
+} from '../../../library/sdk/three/examples/gameplay/navigation';
+import { Mounts } from '../../../library/sdk/three/examples/gameplay/mount';
+import type { MountBody, MountPort } from '../../../library/sdk/three/examples/spec/gameplay/mount';
+import { InputFocus } from '../../../library/sdk/three/examples/ux/focus';
+import { type GridFrame } from '../../../library/sdk/three/examples/ux/grid';
+import { Feedback } from '../../../library/sdk/three/examples/ux/feedback';
+import {
+  ContainerPair,
+  CraftQueue,
+  HoldSelector,
+} from '../../../library/sdk/three/examples/ux/workflows';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
 import { readGameAssetsManifest, readSpriteAtlas } from '../../src/sdk/gameManifest';
 import { readGameAssetManifest, packGameSpriteAtlas } from '@ashfox/asset-build';
 import { encodePackPng } from '../../../asset-build/src/packs/game/raster';
-import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
+import {
+  createAshfoxRuntime,
+  EntitySimulation,
+} from '../../../../packages/library/sdk/three/adapters/v185';
+import { SpatialWorld } from '../../../library/sdk/three/core/spatial/world';
+import * as regionalSpec from '../../../library/sdk/spec/regionalIndex';
+import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
+import {
+  querySpatial,
+  readSpatial,
+  spatialSockets,
+  type SpatialInstance,
+} from '../../../library/sdk/spec/spatial';
+import { measureAcousticRoom, roomObstruction } from '../../../library/sdk/spec/acoustics';
+import vectors from '../../../library/sdk/spec/regionalVectors.json';
+import { propagateBlockLight } from '../../src/lighting/voxelLight';
+import { layerMips } from '../../src/export/targets/gltf/world/regional';
 import { resolveImpact } from '../../../library/sdk/spec/impact';
 import { worldModelBinding } from '../../../library/sdk/spec/lifeModels';
 import { impactEventFixture } from '../support/impact/replay';
@@ -54,10 +88,15 @@ const ATLAS = packGameSpriteAtlas([
     nineSlice: { left: 2, right: 2, top: 2, bottom: 2 },
   },
 ]).manifest!;
-const atlasWith = (patch: Doc): Doc => ({ ...structuredClone(ATLAS), ...patch });
+const atlasWith = (patch: Doc): Doc => ({
+  ...structuredClone(ATLAS),
+  ...patch,
+});
 const frameWith = (patch: Doc): Doc => {
   const sprites = ATLAS.sprites;
-  return atlasWith({ sprites: { 'ui.panel': { ...sprites['ui.panel'], ...patch } } });
+  return atlasWith({
+    sprites: { 'ui.panel': { ...sprites['ui.panel'], ...patch } },
+  });
 };
 const BAD_ATLASES: readonly (readonly [string, Doc, RegExp])[] = [
   ['format', atlasWith({ format: 'texture-packer' }), /atlas\.format is not a valid const/],
@@ -80,7 +119,9 @@ const BAD_ATLASES: readonly (readonly [string, Doc, RegExp])[] = [
   ],
   [
     'nine-slice unknown field',
-    frameWith({ nineSlice: { left: 2, right: 2, top: 2, bottom: 2, extra: 1 } }),
+    frameWith({
+      nineSlice: { left: 2, right: 2, top: 2, bottom: 2, extra: 1 },
+    }),
     /nineSlice has unknown field 'extra'/,
   ],
 ];
@@ -194,11 +235,20 @@ const checkManifestCase = async ({
         const settings = { hitstop: true, shake: 1 };
         assert.equal(impactControls(once, settings).simulationScale, 0);
         assert.ok(impactControls(once, settings).offset.length() > 0);
-        assert.equal(impactControls(once, { ...settings, reducedMotion: true }).offset.length(), 0);
+        assert.equal(
+          impactControls(once, {
+            ...settings,
+            reducedMotion: true,
+          }).offset.length(),
+          0,
+        );
         once.stop();
         assert.equal(impactControls(once, settings).simulationScale, 1);
         assert.equal(runtime.playImpact(hit).status, 'duplicate');
-        const next = runtime.playImpact({ ...hit, generation: hit.generation + 1 });
+        const next = runtime.playImpact({
+          ...hit,
+          generation: hit.generation + 1,
+        });
         assert.equal(next.status, 'play');
         assert.equal(runtime.playImpact(hit).status, 'replaced');
         if ('stop' in next) next.stop();
@@ -213,12 +263,20 @@ const checkManifestCase = async ({
         runtime.impacts.advance(13);
         assert.equal(runtime.playImpact({ ...burst, occurrence: 0 }).status, 'expired');
         assert.equal(
-          runtime.playImpact({ ...hit, generation: hit.generation + 1, occurrence: 1 }).status,
+          runtime.playImpact({
+            ...hit,
+            generation: hit.generation + 1,
+            occurrence: 1,
+          }).status,
           'expired',
         );
         for (let tick = 13; tick < 1038; tick++) {
           runtime.impacts.advance(tick + 2);
-          const fresh = runtime.playImpact({ ...burst, tick, deadline: tick + 2 });
+          const fresh = runtime.playImpact({
+            ...burst,
+            tick,
+            deadline: tick + 2,
+          });
           assert.ok('stop' in fresh && fresh.status === 'play');
           fresh.stop();
         }
@@ -272,7 +330,13 @@ const checkManifestCase = async ({
       }
       batch.dispose();
       const screen = atlas.createScreen(1);
-      const panel = screen.put(0, 'ui.panel', { x: 3, y: 5, w: 37, h: 21, scale: 2 });
+      const panel = screen.put(0, 'ui.panel', {
+        x: 3,
+        y: 5,
+        w: 37,
+        h: 21,
+        scale: 2,
+      });
       assert.deepEqual(panel.content, { x: 10, y: 14, w: 66, h: 34 });
       assert.equal(panel.hit(79, 51), true);
       assert.equal(panel.hit(80, 51), false);
@@ -305,7 +369,13 @@ const checkManifestCase = async ({
         assert.equal(panel.input({ enabled: !!edge }, edge).action, 'cancel');
         assert.equal(panel.frame(edge ? 'idle' : 'disabled'), lift);
       }
-      panel.place({ x: 0, y: 0, w: 23, h: 31, clip: { x: 1, y: 2, w: 5, h: 6 } });
+      panel.place({
+        x: 0,
+        y: 0,
+        w: 23,
+        h: 31,
+        clip: { x: 1, y: 2, w: 5, h: 6 },
+      });
       assert.equal(panel.hit(6, 2), false);
       assert.equal(panel.hit(5, 2), true);
       panel.input(touch, 'press');
@@ -320,7 +390,9 @@ const checkManifestCase = async ({
         'bar:end': { x: 5, y: 1 },
         'bar:edge': { x: 6, y: 1 },
       });
-      Object.assign(atlas.doc.sprites[lift]!.sockets, { 'bar:edge': { x: 3, y: 1 } });
+      Object.assign(atlas.doc.sprites[lift]!.sockets, {
+        'bar:edge': { x: 3, y: 1 },
+      });
       for (const state of ['value', 'trail', 'loss', 'gain'])
         Object.assign(atlas.doc.clips, {
           [state]: {
@@ -550,7 +622,12 @@ const testSoundDuration = async (): Promise<void> => {
 const makeAsub = (
   subRes: number,
   records: readonly (readonly [number, number, number, number, number])[],
-  patch?: { magic?: readonly number[]; version?: number; count?: number; bytes?: number },
+  patch?: {
+    magic?: readonly number[];
+    version?: number;
+    count?: number;
+    bytes?: number;
+  },
 ): Uint8Array => {
   const count = patch?.count ?? records.length;
   const buf = new Uint8Array(patch?.bytes ?? 12 + records.length * 12);
@@ -681,4 +758,585 @@ const testManifestParity = async (): Promise<void> => {
   await checkThreeWaterCompile();
 };
 
-registerTest(Promise.all([testThreeRejectsBeforeLoading(), testManifestParity()]));
+const testGameplayAndUxContracts = (): void => {
+  const { selection, movement } = vectors;
+  const tiles = new Map(selection.tiles.map((tile) => [tile.key, tile]));
+  const index = {
+    header: selection.header as unknown as regionalSpec.RegionalHeader,
+    tiles,
+  };
+  for (const { eye, reach, shown, name, pixels } of selection.cases) {
+    assert.deepEqual(
+      regionalSpec.selectRegionalTiles(index, [eye[0]!, eye[1]!], reach, () => pixels ?? 1),
+      shown,
+      name,
+    );
+  }
+  // One opaque texel in two quads of a cut-out: a plain average would cut both away.
+  const leaf = new Uint8Array(64);
+  [leaf[3], leaf[11]] = [255, 200];
+  const image = {
+    slot: 'base' as const,
+    width: 4,
+    height: 4,
+    layers: [leaf],
+    cutoffs: [0.5],
+  };
+  const passing = layerMips(image, 0).map(
+    ({ data }) => data.filter((alpha, i) => i % 4 === 3 && alpha >= 128).length,
+  );
+  assert.deepEqual(passing, [2, 1, 0], 'cut-out coverage');
+  // A block of light reaches as far in half block rows as in whole blocks.
+  const flood = (rows: number) => {
+    const source = Array.from({ length: rows }, (_, row) => 84 * rows + row);
+    return [...propagateBlockLight([9, 20 * rows, 1], new Uint8Array(180 * rows), source, 1, rows)];
+  };
+  assert.deepEqual(
+    flood(2),
+    flood(1).flatMap((level) => [level, level]),
+    'reach in half rows',
+  );
+  for (const step of [...movement.ways, ...movement.poses]) {
+    assert.deepEqual(answerRegionalCase(movement.actor, step), step.expect, step.name);
+  }
+  const { revision, root: frame, body, cases: queries } = vectors.spatial;
+  const socket = { id: 'a', schema: 'b', position: [0, 0, 0] };
+  for (const [surface, normal, valid] of [
+    [0, 'north', true],
+    [0xffffffff, 'south', true],
+    ['oak', 'east', true],
+    [1, 'west', true],
+    [-1, 'north', false],
+    [0x100000000, 'south', false],
+    [1.5, 'west', false],
+    ['', 'east', false],
+    [0, undefined, false],
+    [0, '', false],
+    [0, 'up', false],
+  ] as const) {
+    const boxes = [['terrain', surface, 0, 0, 0, 16, 16, 16]];
+    const bytes = Buffer.from(JSON.stringify({ ...body, boxes, ports: [{ ...socket, normal }] }));
+    if (valid) assert.equal(readSpatial(bytes).boxes[0]![1], surface);
+    else assert.throws(() => readSpatial(bytes));
+  }
+  const decoded = readSpatial(Buffer.from(JSON.stringify(body)));
+  const entity: SpatialInstance = {
+    id: 'e',
+    root: JSON.parse(JSON.stringify(frame)),
+    body: decoded,
+  };
+  const seat = {
+    bone: 'shell',
+    capacity: [1, 1, 1],
+    entry: [1, 0, 0],
+    exit: [0, 1, 0],
+    id: 's',
+    lift: 0,
+    load: [1, 1, 1],
+    mirror: false,
+    origin: [1, 0, 0],
+    role: 'seat',
+    rotation: [0, 90, 0],
+    time: 0,
+  };
+  const cargo = { ...seat, id: 'c', role: 'cargo', clip: 'open', time: 1 };
+  const decode = (sockets: unknown[]) =>
+    readSpatial(Buffer.from(JSON.stringify({ ...body, sockets })));
+  const active = { ...entity, body: decode([seat, cargo]) };
+  for (const patch of [
+    { load: [2, 1, 1] },
+    { bone: 'missing' },
+    { entry: [1, 1, 0] },
+    { time: 1 },
+    { role: 'other' },
+    { clip: null },
+  ])
+    assert.throws(() => decode([{ ...seat, ...patch }, cargo]));
+  assert.throws(() => decode([{ bone: 'shell', origin: [0, 0, 0] }]));
+  const points = spatialSockets(active);
+  assert.deepEqual(points[0]!.origin, [4, 0, -1]);
+  assert.deepEqual(points[1]!.socket, cargo);
+  for (const row of queries) {
+    const chunk = (key: string) => ('missing' in row && key === row.missing ? undefined : [entity]);
+    const snapshot = { revision, blockMeters: 1, tileBlocks: 64, chunk };
+    const query = JSON.parse(JSON.stringify(row.query));
+    const result = querySpatial(snapshot, query);
+    const native = new SpatialWorld(revision, 1, 64);
+    for (const x of [-1, 0])
+      for (const z of [-1, 0]) {
+        const data = chunk(regionalSpec.regionalChunkKey(revision.world, { level: 0, x, z }));
+        if (data) native.publish(x, z, data);
+      }
+    if (row.name === 'ray' || row.name === 'seam') {
+      const room = measureAcousticRoom(
+        native,
+        { profiles: {}, surfaces: {}, zones: [], impulses: {} },
+        query.origin,
+      );
+      assert.equal(room.confidence, row.name === 'ray' ? 1 : 0);
+      if (room.confidence) assert.equal(room.reflections[0], 2 / 343);
+      assert.equal(
+        roomObstruction(native, query.origin, [1.5, 0.5, 0.5]),
+        room.confidence ? 1 : undefined,
+      );
+    }
+    const got = native.query(query);
+    assert.equal(result.status, row.status, row.name);
+    assert.equal(got.status, result.status, row.name);
+    assert.equal(got.hits.length, result.hits.length, row.name);
+    for (const [i, hit] of got.hits.entries()) {
+      assert.equal(hit.id, result.hits[i]!.id, row.name);
+      assert.ok(Math.abs(hit.distance - result.hits[i]!.distance) < 1e-10, row.name);
+    }
+    if ('distance' in row)
+      assert.ok(Math.abs(result.hits[0]!.distance - row.distance!) < 1e-10, row.name);
+  }
+  const lane = new SpatialWorld(revision, 1, 64);
+  const { boxes, trace } = vectors.control;
+  const course = readSpatial(Buffer.from(JSON.stringify({ ...body, boxes })));
+  lane.publish(0, 0, [{ ...entity, body: course }]);
+  const sim = new EntitySimulation(1, lane);
+  const instance = sim.spawn('scout');
+  const combat = new Combat();
+  const cue = {
+    instance,
+    generation: 1,
+    cycle: 0,
+    eventId: 'cut',
+    startSeconds: 0,
+    endSeconds: 1,
+    semantic: 'hit_window',
+  } as const;
+  const posedAt = (x: number): SpatialInstance['root'] => ({
+    ...entity.root,
+    pos: [x, 1, 0.5],
+  });
+  const blade = {
+    previous: posedAt(0),
+    current: posedAt(4),
+    offset: [0, 0, 0],
+    radius: 0.01,
+  } as const;
+  const zone = {
+    ...blade,
+    region: 'arm',
+    surface: 'wood',
+    previous: posedAt(3),
+    current: posedAt(1),
+  };
+  const grip = posedAt(1);
+  const turn = {
+    ...grip,
+    basis: [
+      [0, 0, 1],
+      [0, 1, 0],
+      [-1, 0, 0],
+    ],
+  } as const;
+  const edge = {
+    ...blade,
+    previous: grip,
+    current: turn,
+    offset: [1, 0, 0],
+  } as const;
+  const diagonal = {
+    ...grip,
+    pos: [1 + Math.SQRT1_2, 1, 0.5 + Math.SQRT1_2],
+  } as const;
+  const bodies = [
+    { instance, attacks: [blade, edge], hurt: [zone] },
+    { instance: sim.spawn('dummy'), attacks: [], hurt: [zone, zone] },
+    {
+      instance: sim.spawn('thin'),
+      attacks: [],
+      hurt: [{ ...zone, previous: diagonal, current: diagonal }],
+    },
+  ];
+  const hits: number[] = [];
+  for (const [cycle, time] of [0.4, 0.6].entries()) {
+    combat.cue({ ...cue, cycle, edge: 'open', time: 0.2 }, 0);
+    combat.cue({ ...cue, cycle, edge: 'close', time }, 0);
+  }
+  for (let replay = 0; replay < 2; replay++)
+    assert.ok(combat.step(0, 1, bodies, lane, (h) => hits.push(h.time) > 0));
+  assert.equal(hits.length, 2);
+  assert.ok(Math.abs(hits[0]! - (0.5 - (4 * Math.asin(0.01)) / Math.PI)) < 0.0002);
+  assert.ok(Math.abs(hits[1]! - 2.98 / 6) < 1e-10);
+  const profile = {
+    height: 1.75,
+    radius: 0.25,
+    stepHeight: 0.5,
+    minGroundY: 0.7,
+    gravity: 10,
+    jumpSpeed: 4,
+    waterDrag: 2,
+    buoyancy: 1.5,
+  };
+  const min = [0.5, 0, 0.5] as const,
+    goal = [2.5, 0, 0.5] as const;
+  const upperSlab = ['terrain', 2, 0, 40, 0, 80, 48, 16];
+  // The post misses the point ray but overlaps the starting capsule.
+  const postBox = ['terrain', 2, 9, 0, 0, 10, 16, 16];
+  for (const [obstacle, contacts, status] of [
+    [upperSlab, 1, 'pending'],
+    [upperSlab, 2, 'path'],
+    [postBox, 1, 'pending'],
+    [postBox, 2, 'unreachable'],
+  ] as const) {
+    const slabs = [['terrain', 2, 0, -8, 0, 80, 0, 16], obstacle];
+    const floors = readSpatial(Buffer.from(JSON.stringify({ ...body, boxes: slabs })));
+    const stacked = new SpatialWorld(revision, 1, 64, {
+      call: 8192,
+      frame: 4194304,
+      contacts,
+    });
+    stacked.publish(0, 0, [{ ...entity, body: floors }]);
+    const planner = new Navigation({ min, top: 6, width: 3, depth: 1, pitch: 1 }, profile);
+    const path = planner.request(goal, min),
+      reverse = planner.request(goal);
+    planner.advance(stacked, 100);
+    assert.equal(planner.route(path).status, status);
+    assert.equal(planner.route(reverse, min).status, status);
+  }
+  const nav = new Navigation({ min, top: 4, width: 5, depth: 1, pitch: 1 }, profile);
+  const field = nav.request(goal),
+    single = nav.request(goal, min),
+    beyond = nav.request([4.5, 0, 0.5], min);
+  nav.advance(lane, 1);
+  assert.equal(nav.route(single).status, 'pending');
+  nav.advance(lane, 20);
+  const route = nav.route(field, min);
+  assert.equal(route.status, 'path');
+  assert.deepEqual(route.points, [min, [1.5, 0.5, 0.5], goal]);
+  assert.deepEqual(nav.route(single).points, route.points);
+  assert.equal(nav.route(beyond).status, 'partial');
+  const followers = new NavigationCrowd({ capacity: 1 }, profile);
+  const moving = new CapsuleMotion([0.6, 0, 0.5]);
+  followers.follow(0, route, 2);
+  followers.sample(0, moving);
+  followers.steer(0.02);
+  assert.ok(followers.velocity(0)[0] > 0);
+  lane.evict(0, 0);
+  nav.advance(lane, 0);
+  assert.equal(route.status, 'stale');
+  followers.sample(0, moving);
+  followers.steer(0.02);
+  assert.equal(followers.velocity(0)[0], 0);
+  lane.publish(0, 0, [{ ...entity, body: course }]);
+  const motor = new CapsuleMotor(profile, instance);
+  sim.ready(instance, { move: motor.move });
+  sim.command({
+    kind: 'place',
+    instance,
+    frame: { ...entity.root, pos: [0.5, 0, 0.5] },
+  });
+  for (const [dx = 0, x = 0, y = 0, id] of trace) {
+    motor.velocity = [dx, 0, 0];
+    sim.advance(1);
+    const actor = motor.motion!;
+    assert.deepEqual(sim.state(instance)?.current.pos, actor.position);
+    assert.ok(Math.hypot(actor.position[0] - x, actor.position[1] - y) < 1e-9);
+    assert.equal(actor.groundId, JSON.stringify(['e', id]));
+    assert.ok(Math.abs(actor.actual[0] + actor.rejected[0] - dx) < 1e-9);
+    assert.equal(actor.status, dx === 100 ? 'unknown' : 'ok');
+    if (!dx) assert.equal(lane.stats.calls, 0);
+  }
+  const carrier = sim.spawn('e');
+  const size = [0.25, 0.25, 0.25] as const;
+  const bone = { ...entity.root, pos: [0, 0, 0] as [number, number, number] };
+  const port: MountPort = {
+    carrier,
+    bone,
+    driver: true,
+    space: {
+      id: 'ride',
+      bone: 'root',
+      role: 'seat',
+      origin: [1.5, 0.5, 0.5],
+      rotation: [0, 0, 0],
+      mirror: false,
+      capacity: size,
+      load: size,
+      lift: 0,
+      entry: [1, 0, 0],
+      exit: [2, 0, 0],
+      time: 0,
+    },
+  };
+  const rider: MountBody = {
+    instance,
+    role: 'seat',
+    size,
+    offset: [0, 0, 0],
+    capsule: { radius: 0.125, height: 0.25 },
+    probes: [{ center: [0, 0.125, 0], radius: 0.125, axis: [0, 0, 0] }],
+  };
+  let resident = true;
+  const changes: string[] = [];
+  const mounts = new Mounts({
+    active: (a) => a.id !== carrier.id || resident,
+    port: () => port,
+    authorize: () => true,
+    control: (_, c) => changes.push(c?.id ?? 'free'),
+    recover: () => changes.push('held'),
+  });
+  const claim = () => mounts.reserve(rider, carrier, 'ride')!;
+  assert.ok(mounts.cancel(claim()));
+  const token = claim();
+  assert.equal(
+    mounts.reserve({ ...rider, instance: sim.spawn('other') }, carrier, 'ride'),
+    undefined,
+  );
+  lane.frame();
+  assert.deepEqual(
+    mounts.board(lane, token, { ...entity.root, pos: [2.5, 0.5, 0.5] }, 0, 1)?.pos,
+    port.space.origin,
+  );
+  assert.equal(
+    mounts.dismount(lane, instance, [{ above: [4, 1, 0.5], drop: 2, water: false }]),
+    undefined,
+  );
+  assert.equal(mounts.query(carrier, 'ride')?.status, 'occupied');
+  bone.pos[1] = 0.125;
+  const release = lane.bind({ ...entity, root: bone, body: course });
+  lane.frame();
+  assert.deepEqual(mounts.follow(lane, instance, 2, 0.5)?.pos, [1.5, 0.625, 0.5]);
+  assert.equal(
+    mounts.drive(instance, { steering: 0, brake: 1, propulsion: 0 }, (c) => changes.push(c.id)),
+    true,
+  );
+  release();
+  resident = false;
+  mounts.maintain();
+  mounts.maintain();
+  assert.deepEqual(changes, ['e', 'e', 'free', 'held']);
+  const controls = new PlayerInput();
+  controls.bind([{ control: 'KeyW', action: 'jump' }], [{ control: 'KeyW', action: 'run' }]);
+  controls.sample('KeyW', 1);
+  controls.sample('KeyW', 1);
+  assert.deepEqual(controls.drain(), [{ action: 'jump', pressed: true }]);
+  assert.deepEqual(controls.drain(), []);
+  controls.clear();
+  assert.equal(controls.axis('jump'), 0);
+  controls.bind(['PadSouth', 'KeyE'].map((control) => ({ control, action: 'use' })));
+  controls.sample('PadSouth', 1);
+  assert.equal(controls.usingPad, true);
+  controls.sample('KeyE', 1);
+  controls.sample('PadSouth', 1);
+  assert.equal(controls.usingPad, false);
+  controls.clear();
+  const focus = new InputFocus('back', 'aim', 'toggle');
+  const tap = (action: string, edge: number) =>
+    focus.route({
+      kind: 'action',
+      action,
+      edge,
+      phase: 'activate',
+      device: 'pad',
+    });
+  controls.inject('walk', 1);
+  controls.inject('aim', 1);
+  focus.drain(controls, 'pad', () => {});
+  assert.equal(focus.aiming, true);
+  focus.push({ kind: 'modal', control: 'bag' });
+  focus.push({ kind: 'radial', control: 'wheel' });
+  focus.push({ kind: 'text', control: 'name' });
+  focus.push({ kind: 'pause', control: 'pause' });
+  assert.equal(tap('back', 1), undefined);
+  assert.equal(tap('back', 3)?.effect, 'pop');
+  focus.capture('touch');
+  focus.composing = true;
+  for (const [i, effect] of ['composition', 'gesture', 'pop', 'pop', 'pop'].entries()) {
+    assert.equal(tap('back', i + 4)?.effect, effect);
+    assert.equal(tap('back', i + 4), undefined);
+  }
+  assert.equal(focus.aiming, false);
+  assert.equal(focus.axis(controls, 'walk'), 0);
+  controls.clear();
+  controls.inject('walk', 1);
+  controls.impulse('wheel', 1);
+  focus.drain(controls, 'pad', () => assert.fail('held pad repeated after unlock'));
+  assert.deepEqual(focus.finishFrame(controls, ['wheel']), [0]);
+  controls.inject('walk', 0);
+  controls.inject('walk', 1);
+  const routed: string[] = [];
+  focus.drain(controls, 'pad', (r) => routed.push(r.owner));
+  assert.deepEqual(routed, ['gameplay']);
+  focus.push({ kind: 'hud', control: 'map', actions: ['drag'] });
+  assert.equal(tap('fire', 12)?.owner, 'gameplay');
+  focus.capture('pad', 'drag');
+  assert.equal(tap('fire', 13)?.owner, 'map');
+  assert.equal(tap('back', 14)?.effect, 'gesture');
+  assert.equal(tap('fire', 15)?.owner, 'gameplay');
+  const wheel = new HoldSelector('tools', 5, 0.2, 0.1);
+  const sectors = ['pick', 'axe', 'bow', 'rod'].map((action) => ({
+    action,
+    enabled: action !== 'bow',
+  }));
+  for (const [time, x, y, expected] of [
+    [1, 1, 0, 'tools'],
+    [5, 1, -0.99, 'pick'],
+    [6, 1, 0, 'axe'],
+    [6, 0, 1, undefined],
+    [6, 0, 0, undefined],
+  ] as const) {
+    controls.inject('tools', 1);
+    focus.drain(controls, 'pad', (r) => wheel.update(focus, 0, [0, -1], sectors, r));
+    wheel.update(focus, time, [0, -1], sectors);
+    controls.inject('tools', 0);
+    focus.drain(controls, 'pad', (r) =>
+      assert.equal(wheel.update(focus, time, [x, y], sectors, r)?.action, expected),
+    );
+  }
+  const { frame: gridFrame, slots } = JSON.parse(
+    readFileSync('packages/library/sdk/bevy/examples/ux/grid/traces.json', 'utf8'),
+  );
+  const harbor: GridFrame = {
+    ...gridFrame,
+    snapshot: [slots['a-start'], slots['b-start']],
+  };
+  const chest = { resource: 'chest', generation: 1 };
+  const stores = new ContainerPair('quay', { ...chest, resource: 'bag' }, chest);
+  for (const [tick, control, action] of [
+    [1, 'b', 'part'],
+    [2, 'a', 'take'],
+  ] as const) {
+    const step = stores.step(
+      {
+        ...harbor,
+        tick,
+        viewport: { ...harbor.viewport, scale: tick },
+        events: [
+          { kind: 'focus', control },
+          {
+            kind: 'action',
+            device: 'local',
+            edge: tick,
+            action,
+            phase: 'activate',
+          },
+        ],
+      },
+      chest,
+    );
+    assert.deepEqual(step.consumed, [action]);
+    assert.equal(step.presentation.focus, control);
+    if (tick === 1) assert.equal(step.presentation.ghost?.quantity, 3);
+    else
+      assert.deepEqual(step.requests, [
+        {
+          ...chest,
+          kind: 'commit',
+          view: 'quay',
+          requestId: 1,
+          slot: 'b',
+          expectedRevision: 1,
+          command: {
+            kind: 'transfer',
+            legs: [
+              {
+                endpoint: harbor.snapshot[0]!.endpoint,
+                operation: 'merge',
+                quantity: 3,
+              },
+            ],
+          },
+        },
+      ]);
+  }
+  const queue = new CraftQueue('forge');
+  const station = {
+    endpoint: { resource: 'kiln', generation: 1, slot: 'queue', revision: 3 },
+    recipes: [],
+    jobs: [{ id: 'j', recipe: 'pot', start: 10, finish: 30, cancellable: true }],
+  };
+  const cancel = { kind: 'cancel', job: 'j' } as const;
+  assert.equal(queue.step(1, station, 20, 1, [], cancel).jobs[0].remaining, 10);
+  const late = {
+    kind: 'result',
+    view: 'forge',
+    requestId: 1,
+    resource: 'kiln',
+    generation: 1,
+    status: 'refused',
+  } as const;
+  const done = queue.step(2, station, 40, 1, [late, late], cancel);
+  assert.deepEqual([done.results.length, done.requests.length, done.jobs[0].remaining], [1, 0, 0]);
+  const feedback = new Feedback(50);
+  const viewport = {
+    width: 320,
+    height: 480,
+    scale: 1,
+    insets: [8, 12, 8, 16] as const,
+  };
+  for (const id of [2, 1, 2]) feedback.pickup(id, 0, 'ore', 1);
+  feedback.hit(3, 0, [-1, 1], 1);
+  const alerts = [{ id: 'air', priority: 2, stack: 1, expires: 2 }];
+  const hud = (tick: number, yaw = 0) =>
+    feedback.present({
+      tick,
+      viewport,
+      yaw,
+      status: alerts,
+      health: 1,
+      threshold: 0.2,
+    });
+  assert.equal(hud(1).pickups[0].stack, 2);
+  assert.equal(hud(1).status.length, 1);
+  assert.equal(hud(2).status.length, 0);
+  assert.ok(hud(2).hits[0].x < 160 && hud(2, Math.PI).hits[0].x > 160);
+  feedback.dispose();
+  assert.equal(hud(3).pickups.length, 0);
+  const rig = new GameplayView('scout', {
+    minPitch: -1.5,
+    maxPitch: 1.5,
+    minDistance: 1,
+    maxDistance: 8,
+    headRadius: 0.5,
+  });
+  const lens = new THREE.PerspectiveCamera(60, 2, 0.1);
+  // A wall on the arm stops the shoulder camera. Above, only its own place has to be clear.
+  for (const [mode, cut, x] of [
+    ['shoulder', true, 2.82],
+    ['shoulder', false, 2.82],
+    ['overhead', true, 5],
+  ] as const) {
+    const pose = rig.update(
+      lane,
+      lens,
+      {
+        mode,
+        pivot: [1, 1, 0.5],
+        yaw: Math.PI / 2,
+        pitch: 0,
+        distance: 4,
+        shoulder: 0,
+        aim: 0,
+        fov: 60,
+        aimFov: 40,
+      },
+      0.02,
+    );
+    assert.equal(pose?.cameraCut, cut);
+    assert.equal(pose?.occluded, mode === 'overhead');
+    assert.ok(Math.abs(lens.position.x - x) < 0.02);
+  }
+  sim.dispose();
+  assert.equal(motor.motion, undefined);
+  const { rule, cases } = vectors.sound;
+  for (const { name, heard, plays } of cases) {
+    assert.equal(
+      regionalSpec.regionalSoundHolds(rule as regionalSpec.RegionalSoundRule, heard),
+      plays,
+      name,
+    );
+  }
+};
+
+registerTest(
+  Promise.all([
+    testThreeRejectsBeforeLoading(),
+    testManifestParity(),
+    Promise.resolve().then(testGameplayAndUxContracts),
+  ]),
+);
