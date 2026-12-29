@@ -21,8 +21,6 @@ import {
   createAshfoxRuntime,
 } from '../../../library/sdk/three/adapters/v185';
 import { bindKtx2Reader } from '../../../library/sdk/three/core/regionalTextures';
-import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
-import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import * as regional from '../../src/compiler/world/regional';
 import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
@@ -100,18 +98,29 @@ export const WORLD = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; b
   preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`;
 const { packages, read, resolve } = standardFixture(files);
 const hallPath = 'a/kiln.ashfox';
-const structures = new Map<string, ReturnType<typeof compileDirectoryStructure>>();
+const sourceWorld = readRegionalWorld(
+  regionalSource(
+    {
+      'a/w.ashfox': WORLD,
+      'a/kit.ashfox': KIT,
+      'a/kiln.ashfox': files.get(hallPath)!.source.replace('./quay/', './'),
+      'a/quay.ashfox': files.get('a/quay/quay.ashfox')!.source,
+      'a/mast.ashfox': files.get('a/mast.ashfox')!.source,
+      'a/beacon.ashfox': files.get('a/beacon.ashfox')!.source,
+      'a/post.ashfox': files.get('a/post.ashfox')!.source,
+    },
+    new Map([['std/asset/furniture/fireplace', files.get(hearth)!.source]]),
+  ),
+);
 const compiled = (path: string) => {
-  const found = structures.get(path);
-  if (found) return found;
-  const product = compileDirectoryStructure(files, path, evaluateStructureQuality, packages);
-  structures.set(path, product);
-  return product;
+  const object = sourceWorld.compile(path);
+  assert.equal(object.kind, 'structure');
+  return object;
 };
-const solveStructure = (path: string) => compiled(path).structure.grid;
+const solveStructure = (path: string) => compiled(path).product.grid;
 export const structureOf = (path: string) => {
-  const { structure, modelSources } = compiled(path);
-  return delivery.structureArchetype(structure, modelSources);
+  const { product, modelSources } = compiled(path);
+  return delivery.structureArchetype(product, modelSources);
 };
 export const access = { read, resolve, solveStructure };
 export const ground = virtualLibraryLogicalPath('std/world/surface/terrain');
@@ -401,18 +410,6 @@ export const deliveryWorld = (
   assert.ok(planned.ok, planned.ok ? '' : planned.error.message);
   const { plan } = planned;
   const scene = delivery.resolveRegionalScene(input, plan, { scope, read: access.read, gridOf });
-  const sourceWorld = readRegionalWorld(
-    regionalSource(
-      {
-        'a/w.ashfox': WORLD,
-        'a/kit.ashfox': KIT,
-        'a/kiln.ashfox': hall.replace('./quay/', './'),
-        'a/quay.ashfox': files.get('a/quay/quay.ashfox')!.source,
-        'a/post.ashfox': files.get('a/post.ashfox')!.source,
-      },
-      new Map([['std/asset/furniture/fireplace', files.get(hearth)!.source]]),
-    ),
-  );
   const cache = regionalCache(createDiskCache('.', 'memory', { noCache: true }));
   const blocks = regionalBlockModels(
     { name: sourceWorld.intent.name, cue: sourceWorld.cue },

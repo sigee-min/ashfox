@@ -18,14 +18,16 @@ import * as THREE from 'three';
 import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { regionalModel } from '../../../asset-build/src/node/regionalArchetype';
+import {
+  regionalBlockModels,
+  regionalModel,
+} from '../../../asset-build/src/node/regionalArchetype';
 import { regionalCache } from '../../../asset-build/src/node/regionalCache';
 import { createDiskCache } from '../../../asset-build/src/node/diskCache';
 import * as compiler from '../../src/exports/regional';
 import { openWorkspace } from '../../src/compiler/directory/packWorkspace';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { regionalSource } from '../support/regionalworld';
-import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import {
@@ -78,6 +80,7 @@ import { registerTest } from '../support/pending';
 import {
   KIT,
   BANDED,
+  NEAR,
   WORLD,
   post,
   structureOf,
@@ -1407,20 +1410,6 @@ const run = async (root: string): Promise<void> => {
     path === file ? crate.product.model : post,
   );
   const cache = regionalCache(createDiskCache(root, 'memory', { noCache: true }));
-  const archive = regionalSource({
-    'a/kit.ashfox': BANDED.replace('export prop post = "./post.ashfox";', ''),
-    'a/w.ashfox': WORLD.replace(/populate lamps[^}]+}/, '').replace('count = 4', 'count = 1'),
-    'a/kiln.ashfox': readFileSync(
-      join(__dirname, '../../../../docs/showcase/assets/structures/cliff_archive.ashfox'),
-      'utf8',
-    ).replace('../module/quay/', './'),
-    'a/quay.ashfox': access.read('a/quay/quay.ashfox')!,
-  });
-  const published = await worldGenerationFiles(
-    compiler.openRegionalWorld(archive, worldContent()),
-    { jobs: 1 },
-  );
-  assert.ok(published.files.some(({ path }) => path === 'current.json'));
   const arm = access.read(virtualLibraryLogicalPath('std/asset/street/arm_post'))!;
   const directions = ['north', 'east', 'south', 'west'];
   const posts = [...directions, 'modern_streetlight', 'wall_lantern'];
@@ -1432,37 +1421,47 @@ const run = async (root: string): Promise<void> => {
         : access.read(virtualLibraryLogicalPath('std/asset/street/' + id))!,
     ]),
   );
-  const pack = `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
-    export terrain land { base = 7m; relief = 1m; sea = 0m; top = ground.GrassTopSurface; }
-    export curve inner { distance = [0b]; cover = [0.6]; between = step; }
-    ${posts.map((id) => `export prop ${id} = "./${id}.ashfox";`).join(' ')} }`;
-  const street = `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 1m;
-    eye_above = 32m; travel = (32m, 32m); projection_scale = 1;
-    terrain ground { preset = k.land; size = (32m, 32m); }
-    zone core { on = ground; scale = small; density = k.inner; }
-    ${posts.map((id) => `populate ${id} { in = core; use = k.${id}; count = 32; }`).join(' ')}
-    preview gate { at = (16m, 30m, 16m); target = (0m, 10m, 0m); } }`;
-  const town = compiler
-    .openRegionalWorld(
-      regionalSource({
-        'a/kit.ashfox': pack,
-        'a/w.ashfox': street,
-        ...lampFiles,
-      }),
-      worldContent(),
-    )
-    .layOut();
+  // Publish the archive's covered window panes in the same world as the street lights.
+  const pack = KIT.replace(/landform bay [^}]+}/, '').replace(
+    'export prop post = "./post.ashfox";',
+    posts.map((id) => `export prop ${id} = "./${id}.ashfox";`).join(' '),
+  );
+  const street = NEAR.replaceAll('192m', '96m')
+    .replace('48m, 30m, 60m', '16m, 30m, 16m')
+    .replace('count = 4', 'count = 1')
+    .replace(
+      /populate lamps[^}]+}/,
+      posts.map((id) => `populate ${id} { in = core; use = k.${id}; count = 32; }`).join(' '),
+    );
+  const streetWorld = compiler.openRegionalWorld(
+    regionalSource({
+      'a/kit.ashfox': pack,
+      'a/w.ashfox': street,
+      'a/kiln.ashfox': readFileSync(
+        join(__dirname, '../../../../docs/showcase/assets/structures/cliff_archive.ashfox'),
+        'utf8',
+      ).replace('../module/quay/', './'),
+      'a/quay.ashfox': access.read('a/quay/quay.ashfox')!,
+      ...lampFiles,
+    }),
+    worldContent(),
+  );
+  const town = streetWorld.layOut();
   const { directory } = await publishRegional(
     join(root, 'street'),
     compiler.writeRegional({
       ...world,
       ...town,
+      ...regionalBlockModels(streetWorld, town.modelAt, (_, model) =>
+        regionalModel(cache, model, false),
+      ),
       archetypeOf: (id) => regionalModel(cache, town.objectOf(id).object, false),
     }),
   );
   const { header: road, tiles: roadTiles } = spec.readRegionalIndex(
     readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8'),
   );
+  assert.ok(road.archetypes.some(({ id }) => id === 'kit.hall'));
   const placements = [...roadTiles.values()].flatMap((tile) =>
     tile.level ? [] : placementsOf(directory, tile),
   );
