@@ -244,23 +244,30 @@ const main = async () => {
   const models = compileTestModels(names, 'material opaque { uv_scroll = (1, 0); }');
   const parts = await Promise.all(
     names.map(async (id) => {
-      const { bytes } = await exportModelProductToGlb(models.get(id)!);
-      const path = 'models/' + id + '.glb';
+      const model = models.get(id)!;
+      const { bytes } = await exportModelProductToGlb(model);
+      const artifacts = [
+        { path: `models/${id}.glb`, bytes },
+        { path: `models/${id}.hooks.json`, bytes: Buffer.from(JSON.stringify(model.hooks)) },
+      ];
       return {
         id,
         kind: 'model' as const,
         directory: 'models',
         metadata: { clips: [] },
-        files: [{ path, sha256: digest(bytes), byteLength: bytes.length }],
-        path,
-        bytes,
+        files: artifacts.map(({ path, bytes }) => ({
+          path,
+          sha256: digest(bytes),
+          byteLength: bytes.length,
+        })),
+        artifacts,
       };
     }),
   );
   const packed = await compileGamePack(
     { ...single, assets: names.map((id) => ({ id, source: id, path: 'models/' + id })) },
     parts,
-    parts,
+    parts.flatMap((part) => part.artifacts),
   );
   assert.ok(packed.some((file) => file.path.endsWith('world_props_atlas.png')));
   await glbDecoderReady;
@@ -293,18 +300,25 @@ const main = async () => {
     const pk = { ...single, assets: [{ source: 'h', id: 'm.h', path: 'm/h' }] };
     return compileGamePack(pk, [{ ...meta, files: decl ? [f, h] : [f] }], arts);
   };
-  const hM = async (b?: Uint8Array, decl = true) =>
-    readGameAssetManifest(JSON.parse(Buffer.from((await hf(b, decl))[1]!.bytes).toString()))
+  const hM = async (b: Uint8Array) =>
+    readGameAssetManifest(JSON.parse(Buffer.from((await hf(b))[1]!.bytes).toString()))
       .assets[0] as { colliders?: unknown; damageState?: unknown };
   const col = { profile: 'prop', aabb: { min: [0, 0, 0], max: [1, 1, 1] }, colliders: [] };
   const dmg = { state: 'intact' };
   const hErr = (x: { code?: string; message?: string }) =>
     x.code === 'pack.source' && String(x.message).includes('h.hooks.json');
-  assert.equal((await hM(undefined, false)).colliders, undefined);
-  assert.equal((await hM(Buffer.from('{"anchors":[]}'))).colliders, undefined);
+  await assert.rejects(hf(undefined, false), /Missing asset hooks/);
+  assert.deepEqual((await hM(Buffer.from(JSON.stringify({ colliders: col })))).colliders, col);
   const validH = await hM(Buffer.from(JSON.stringify({ colliders: col, damageState: dmg })));
   assert.deepEqual([validH.colliders, validH.damageState], [col, dmg]);
-  for (const s of [undefined, '{', '[]', '{"colliders":false}', '{"damageState":false}'])
+  for (const s of [
+    undefined,
+    '{',
+    '[]',
+    '{"anchors":[]}',
+    '{"colliders":false}',
+    JSON.stringify({ colliders: col, damageState: false }),
+  ])
     await assert.rejects(hf(s === undefined ? undefined : Buffer.from(s)), hErr);
   console.log('game audio: shared encode bound, preflight, and byte parity ok');
 };
