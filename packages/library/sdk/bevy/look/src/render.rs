@@ -373,17 +373,31 @@ impl MaterialCacheKey {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct WaterCacheKey {
     world: AssetKey,
-    body_id: String,
+    body_index: Option<usize>,
     /// Surface sheets are double sided, cascades are single sided.
     surface: bool,
 }
 
-/// A water mesh as its scene names it.
-struct WaterMesh<'a> {
+impl WaterCacheKey {
+    fn resolve<'a>(&self, registry: &'a AshfoxLookRegistry) -> Option<(&'a AshfoxLookPlan, usize)> {
+        let plan = registry.get(&self.world)?;
+        let index = self.body_index?;
+        plan.water.get(index)?;
+        Some((plan, index))
+    }
+}
+
+/// The scene slot survives detachment. Only an initially absent body needs its source retained.
+#[derive(Component)]
+struct WaterMesh {
+    key: WaterCacheKey,
+    pending: Option<Box<StandardMaterial>>,
+}
+
+struct WaterBinding<'a> {
     entity: EntityCommands<'a>,
-    world: &'a AssetKey,
-    body_index: Option<usize>,
-    surface: bool,
+    mesh: &'a mut WaterMesh,
+    bound: bool,
 }
 
 struct CachedSurface<M: bevy::asset::Asset> {
@@ -484,63 +498,63 @@ impl AshfoxMaterialCache {
         )
     }
 
-    /// Gives a water mesh the material of its authored body. Without that record the mesh keeps no
-    /// material, so nothing draws it, and the diagnostics say so.
     fn bind_water(
         &mut self,
-        mut mesh: WaterMesh,
+        WaterBinding {
+            mut entity,
+            mesh,
+            bound,
+        }: WaterBinding,
         water_materials: &mut Assets<AshfoxWaterMaterial>,
-        plan: &AshfoxLookPlan,
+        registry: &AshfoxLookRegistry,
         stats: &mut AshfoxLookRenderStats,
         diagnostics: &mut AshfoxLookDiagnostics,
-        build: impl FnOnce() -> Option<StandardMaterial>,
     ) {
-        let world = mesh.world;
-        let Some((index, body)) = mesh.body_index.and_then(|i| Some((i, plan.water.get(i)?)))
-        else {
-            mesh.entity.remove::<MeshMaterial3d<StandardMaterial>>();
+        let key = &mesh.key;
+        let Some((plan, index)) = key.resolve(registry) else {
+            if bound {
+                entity.remove::<(
+                    MeshMaterial3d<AshfoxWaterMaterial>,
+                    AshfoxBoundWaterMaterial,
+                )>();
+            }
             diagnostics.push_once(LookDiagnostic::MissingWaterInput {
-                key: world.clone(),
+                key: key.world.clone(),
                 missing_depth: false,
                 missing_transmission: false,
                 missing_body: true,
             });
             return;
         };
-        let cache_key = WaterCacheKey {
-            world: world.clone(),
-            body_id: body.id.clone(),
-            surface: mesh.surface,
-        };
-        let handle = if let Some(handle) = self.water_materials.get(&cache_key) {
+        if bound {
+            return;
+        }
+        let source = mesh.pending.take();
+        let handle = if let Some(handle) = self.water_materials.get(key) {
             stats.materials_reused += 1;
             handle.clone()
         } else {
-            let Some(mut base) = build() else {
+            let Some(mut base) = source.map(|base| *base) else {
                 return;
             };
             base.normal_map_texture = None;
-            base.double_sided = cache_key.surface;
-            base.cull_mode = if cache_key.surface {
-                None
-            } else {
-                Some(Face::Back)
-            };
+            base.double_sided = key.surface;
+            base.cull_mode = if key.surface { None } else { Some(Face::Back) };
             let mut params = AshfoxWaterParams::default();
             params.apply_plan(plan, 0.0, 0.0);
             params.body_index = index as u32;
             let handle = water_materials.add(AshfoxWaterExtension::material(base, params));
-            self.water_materials.insert(cache_key, handle.clone());
+            self.water_materials.insert(key.clone(), handle.clone());
             stats.materials_created += 1;
             handle
         };
-        mesh.entity
-            .remove::<MeshMaterial3d<StandardMaterial>>()
-            .insert((
-                MeshMaterial3d(handle),
-                AshfoxBoundWaterMaterial { key: world.clone() },
-                NotShadowCaster,
-            ));
+        entity.insert((
+            MeshMaterial3d(handle),
+            AshfoxBoundWaterMaterial {
+                key: key.world.clone(),
+            },
+            NotShadowCaster,
+        ));
     }
 
     fn get_or_insert_glass(
@@ -906,7 +920,8 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
                 sync_look_suns,
                 crate::impact_lights::sync_look_point_lights,
                 sync_material_emissive,
-                sync_water_materials,
+                sync_water_meshes.run_if(bevy::prelude::resource_changed::<AshfoxLookRegistry>),
+                sync_water_materials.after(sync_water_meshes),
                 sync_glass_materials.run_if(bevy::prelude::resource_changed::<AshfoxLookRegistry>),
                 sync_sky_time.after(sync_look_cameras),
             )
@@ -1372,6 +1387,34 @@ fn sync_camera_medium(
     }
 }
 
+fn sync_water_meshes(
+    registry: Res<AshfoxLookRegistry>,
+    mut meshes: Query<(
+        Entity,
+        &mut WaterMesh,
+        Has<MeshMaterial3d<AshfoxWaterMaterial>>,
+    )>,
+    mut cache: ResMut<AshfoxMaterialCache>,
+    mut materials: ResMut<Assets<AshfoxWaterMaterial>>,
+    mut stats: ResMut<AshfoxLookRenderStats>,
+    mut diagnostics: ResMut<AshfoxLookDiagnostics>,
+    mut commands: Commands,
+) {
+    for (entity, mut mesh, bound) in &mut meshes {
+        cache.bind_water(
+            WaterBinding {
+                entity: commands.entity(entity),
+                mesh: &mut mesh,
+                bound,
+            },
+            &mut materials,
+            &registry,
+            &mut stats,
+            &mut diagnostics,
+        );
+    }
+}
+
 fn sync_water_materials(
     registry: Res<AshfoxLookRegistry>,
     time: Option<Res<Time>>,
@@ -1382,15 +1425,7 @@ fn sync_water_materials(
     let t = time.map_or(0.0, |t| t.elapsed_secs());
 
     for (ck, handle) in &cache.water_materials {
-        let Some(plan) = registry.get(&ck.world) else {
-            continue;
-        };
-        let Some((index, body)) = plan
-            .water
-            .iter()
-            .enumerate()
-            .find(|(_, body)| body.id == ck.body_id)
-        else {
+        let Some((plan, index)) = ck.resolve(&registry) else {
             continue;
         };
         if let Some(mut mat) = water_materials.get_mut(handle) {
@@ -1399,11 +1434,10 @@ fn sync_water_materials(
                 .copied()
                 .unwrap_or_else(|| AshfoxWetnessState::from_plan(plan));
             let params = &mut mat.extension.params;
-            params.body_index = index as u32;
             params.apply_plan(plan, t, wet.rain_intensity);
             params.ripple_rate = wet.ripple_rate;
             params.ripple_phase = t * wet.ripple_rate;
-            mat.base.perceptual_roughness = body.ggx_roughness;
+            mat.base.perceptual_roughness = params.bodies[index].roughness;
         }
     }
 }
@@ -1637,19 +1671,33 @@ fn on_world_instance_ready(
                         ));
                 }
             }
-            Surface::Water(body_index) => cache.bind_water(
-                WaterMesh {
-                    entity: commands.entity(entity),
-                    world: &root.key,
+            Surface::Water(body_index) => {
+                let key = WaterCacheKey {
+                    world: root.key.clone(),
                     body_index,
                     surface: double_sided,
-                },
-                &mut water_materials,
-                plan,
-                &mut stats,
-                &mut diagnostics,
-                build,
-            ),
+                };
+                let mut target = commands.entity(entity);
+                target.remove::<MeshMaterial3d<StandardMaterial>>();
+                let pending = if body_index.is_some() && !cache.water_materials.contains_key(&key) {
+                    build().map(Box::new)
+                } else {
+                    None
+                };
+                let mut mesh = WaterMesh { key, pending };
+                cache.bind_water(
+                    WaterBinding {
+                        entity: target.reborrow(),
+                        mesh: &mut mesh,
+                        bound: false,
+                    },
+                    &mut water_materials,
+                    &registry,
+                    &mut stats,
+                    &mut diagnostics,
+                );
+                target.insert(mesh);
+            }
             Surface::Glass => {
                 if let Some(h) =
                     cache.get_or_insert_glass(ck, &mut glass_materials, plan, &mut stats, build)

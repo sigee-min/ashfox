@@ -464,10 +464,10 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
             ..Default::default()
         })
     });
-    let wet = [(water.clone(), 1), (water.clone(), 0), (other, 0)].map(|(src, i)| {
+    let wet = [(&water, 1), (&water, 0), (&other, 0), (&other, 1)].map(|(src, i)| {
         let value = format!(r#"{{"ashfoxWater":{{"bodyIndex":{i}}}}}"#);
         let sheet = (MatName("world_leaf_block".into()), Extras { value }, kid());
-        w.spawn((AshfoxGltfMaterialSource(src), sheet)).id()
+        w.spawn((AshfoxGltfMaterialSource(src.clone()), sheet)).id()
     });
     let lost = [
         "{}",
@@ -851,7 +851,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.world_mut().run_schedule(SpawnScene);
     a.update();
     let mut sp = a.world_mut().resource_mut::<WorldInstanceSpawner>();
-    let _ = sp.spawn_as_child(wh, root);
+    let _ = sp.spawn_as_child(wh.clone(), root);
     a.world_mut().run_schedule(SpawnScene);
     a.update();
     let w = a.world();
@@ -1026,7 +1026,45 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     };
     p0.apply_state(&pr("harbor", no_w.as_bytes(), Some(Noon)).unwrap(), ov, 2.0);
     assert!(f(&p0) == [0.6, 0.2, 0.4, 0.2, 6.0]);
-    let plan = pr("harbor", bodies("0.4", "0").as_bytes(), Some(Noon)).unwrap();
+    set(&mut a, Noon, EnvironmentEnergySource::default());
+    let w = a.world_mut();
+    let peer = pr("bay", valid.as_bytes(), Some(Noon)).unwrap();
+    w.resource_mut::<AshfoxLookRegistry>().set(peer).unwrap();
+    let lr = AshfoxLookSceneRoot { key: k("bay") };
+    let bay = w.spawn((WorldAssetRoot(wh), lr, on)).id();
+    let extras = w.get::<Extras>(wet[0]).unwrap().clone();
+    let src = AshfoxGltfMaterialSource(water);
+    let sheet = w.spawn((hierarchy::ChildOf(bay), src, extras)).id();
+    w.run_schedule(SpawnScene);
+    a.update();
+    let draws = |x: &App| {
+        let w = x.world();
+        let handle = |e| w.get::<Mm<AshfoxWaterMaterial>>(e).map(|m| m.0.id());
+        [wet[0], wet[3], wet[1], sheet].map(handle)
+    };
+    let before @ [river, shared, lake, bay] = draws(&a);
+    assert!(before.iter().all(Option::is_some) && river == shared && river != bay);
+    let w = a.world_mut();
+    w.entity_mut(wet[3]).insert(Visibility::Hidden);
+    for e in lost {
+        w.despawn(e);
+    }
+    w.resource_mut::<AshfoxLookDiagnostics>().entries.clear();
+    let mut registry = w.resource_mut::<AshfoxLookRegistry>();
+    let mut one = registry.get(&hk).unwrap().clone();
+    one.water.truncate(1);
+    registry.set(one).unwrap();
+    for _ in 0..2 {
+        a.update();
+        assert_eq!(draws(&a), [None, None, lake, bay]);
+        let entries = &a.world().resource::<AshfoxLookDiagnostics>().entries;
+        use LookDiagnostic::MissingWaterInput;
+        assert!(
+            matches!(entries.as_slice(), [MissingWaterInput { key, missing_body: true, .. }] if key == &hk)
+        );
+    }
+    let mut plan = pr("harbor", bodies("0.4", "0").as_bytes(), Some(Noon)).unwrap();
+    plan.water[1].id = "new_river".into();
     let w = a.world_mut();
     let mut registry = w.resource_mut::<AshfoxLookRegistry>();
     let mut params = AshfoxWaterParams::default();
@@ -1047,6 +1085,8 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.update();
     let w = a.world();
     let mats = w.resource::<Assets<AshfoxWaterMaterial>>();
+    assert_eq!(draws(&a), before);
+    assert_eq!(w.get::<Visibility>(wet[3]), Some(&Visibility::Hidden));
     let bound = wet.map(|e| {
         let h = &w.get::<Mm<AshfoxWaterMaterial>>(e).unwrap().0;
         let m = mats.get(h).unwrap().extension.params;
@@ -1057,7 +1097,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         let drift = m.flow_speed_mps;
         (o, [m.ripple_slope, drift, m.roughness, m.wave_clock], rain)
     });
-    assert!(bound == [0., 0.4, 0.4].map(|c| ([bevy::math::Vec3::splat(c); 3], [c; 4], 1.0)));
+    assert!(bound == [0., 0.4, 0.4, 0.].map(|c| ([bevy::math::Vec3::splat(c); 3], [c; 4], 1.0)));
     let mut bare = a.world_mut().entity_mut(cam2);
     bare.remove::<(Sst, DepthPrepass)>();
     a.update();
