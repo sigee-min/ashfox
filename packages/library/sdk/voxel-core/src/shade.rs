@@ -139,6 +139,7 @@ impl World<'_> {
         }
         // A structure-local boundary is open to the sky only above terrain.
         // One mask covers the whole halo column, including fractional placement heights.
+        let mut sheltered = [0_u8; 324];
         let mut left = self.budget.steps;
         if !self.terrain.is_empty() {
             for k in 0..324 {
@@ -159,6 +160,7 @@ impl World<'_> {
                     // A placement can cross the edge of the resident terrain.
                     // Withhold sky on that column until its page is published.
                     Err(Error::Unavailable) => {
+                        sheltered[k] = 18;
                         for seed in column {
                             *seed &= 1;
                         }
@@ -166,6 +168,7 @@ impl World<'_> {
                     }
                     Err(error) => return Err(error),
                 };
+                sheltered[k] = (64 - cover.leading_zeros()).div_ceil(2) as u8;
                 for seed in column {
                     if cover == 0 {
                         break;
@@ -199,8 +202,18 @@ impl World<'_> {
                 let rain = face != 2
                     && sky[p as usize] & 1 != 0
                     && (face == 3 || flags[above] != 0 || sky[above] & 1 != 0);
-                let (access, ao) = if state == 0 || state & 64 != 0 {
+                let (access, ao) = if state == 0 {
                     (255, 0)
+                } else if state & 64 != 0 {
+                    // Terrain also shades the reflective frame of an emissive cell.
+                    // Its outdoor seed belongs to this face alone, never to its neighbours.
+                    let k = i as usize;
+                    let access = if k / 324 < sheltered[k % 324] as usize {
+                        sky[k]
+                    } else {
+                        255
+                    };
+                    (access, 0)
                 } else {
                     (
                         sky[if state & 8 != 0 { i } else { p } as usize],
