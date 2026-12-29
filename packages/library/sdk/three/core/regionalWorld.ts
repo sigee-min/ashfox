@@ -490,6 +490,7 @@ class RegionalWorld {
         this.draw.slots.defer(release);
       },
       options.localPack?.assets,
+      options.fetchFn,
     );
     this.draw = this.createDraw();
     this.bricks = createRegionalBricks(

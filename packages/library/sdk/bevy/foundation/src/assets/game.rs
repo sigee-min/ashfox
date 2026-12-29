@@ -227,47 +227,7 @@ pub struct GameModelClip {
     pub duration_seconds: f64,
 }
 
-/// Shape of a damage region, independent of solid material.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum HitShape {
-    /// Rectangular damage region.
-    Box,
-    /// Capsule damage region.
-    Capsule,
-    /// Spherical damage region.
-    Sphere,
-}
-
-/// Damage target.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GameHitZone {
-    /// Stable zone ID.
-    pub id: String,
-    /// Owning bone.
-    pub bone: String,
-    /// Damage geometry.
-    pub shape: HitShape,
-    /// Damage multiplier.
-    pub multiplier: f64,
-    /// Category.
-    pub tag: String,
-    /// Model centre.
-    pub center: [f64; 3],
-    /// Bone-local centre.
-    pub local_center: [f64; 3],
-    /// Box size.
-    pub size: Option<[f64; 3]>,
-    /// Box lower corner.
-    pub min: Option<[f64; 3]>,
-    /// Box upper corner.
-    pub max: Option<[f64; 3]>,
-    /// Capsule or sphere radius.
-    pub radius: Option<f64>,
-    /// Capsule height.
-    pub height: Option<f64>,
-}
+pub use ashfox_pose::{GameHitZone, HitShape};
 
 /// Model category.
 #[derive(Debug, Clone, Deserialize)]

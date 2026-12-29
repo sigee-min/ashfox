@@ -4,6 +4,7 @@
 use ashfox_voxel_core::*;
 use std::{cell::RefCell, sync::Arc};
 
+mod pose;
 mod query;
 mod records;
 
@@ -540,7 +541,9 @@ pub extern "C" fn model_page(tile: usize) -> i32 {
         if tile >= w.tile_count() {
             return Err(Error::Unavailable);
         }
-        let Some(ids) = w.model_page(tile) else { return Ok(0) };
+        let Some(ids) = w.model_page(tile) else {
+            return Ok(0);
+        };
         let address = ids.as_ptr() as usize;
         let key = w.tile(tile).ok_or(Error::Unavailable)?.key;
         s.output[10..13].copy_from_slice(&key.map(f64::from));

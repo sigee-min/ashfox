@@ -1,3 +1,10 @@
+import { installPoseModule } from '../../../library/sdk/three/core/pose';
+import { readFileSync } from 'node:fs';
+installPoseModule(
+  new WebAssembly.Module(
+    readFileSync(require.resolve('../../../library/sdk/voxel-core/generated/ashfox-voxel.wasm')),
+  ),
+);
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildingLightEffects, clusterWorldLights } from '../../src/compiler/world/emission';

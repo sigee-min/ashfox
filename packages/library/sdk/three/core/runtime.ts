@@ -1,3 +1,4 @@
+import { actorRigPlugin } from './actorPose';
 import type * as THREE from 'three';
 import { registerFeedback } from './gameplay/feedback';
 import { bindModelStates, actorEngines, createActorInstance, updateUnmanagedActor } from './actor';
@@ -238,10 +239,19 @@ function createImpactLoader(
   return { loadImpacts, clearImpacts };
 }
 
+function bindTemplateLoader(gltfLoader: AshfoxGltfLoaderLike, fetchFn?: typeof fetch) {
+  threeAdapter().loader.attachMeshopt(gltfLoader);
+  // The template cache also serves VFX clips, which stay on the renderer mixer.
+  gltfLoader.register?.((parser) =>
+    parser.json.scenes?.[parser.json.scene ?? 0]?.extras?.ashfox?.rig
+      ? actorRigPlugin(parser, fetchFn)
+      : { name: 'ASHFOX_actor_pose' },
+  );
+}
+
 export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const loaderBridge = threeAdapter().loader;
   const gltfLoader: AshfoxGltfLoaderLike = opts.loader ?? loaderBridge.createGltfLoader();
-  loaderBridge.attachMeshopt(gltfLoader);
   const fetchFn =
     opts.fetchFn ??
     (typeof fetch === 'function' &&
@@ -251,6 +261,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   let disposed = false;
   const { getManifest, findModel, loadImpacts, spriteHandlers, invalidateManifest } =
     createManifestLoader(opts, fetchFn, () => disposed);
+  bindTemplateLoader(gltfLoader, fetchFn);
   const templates = createTemplateCache(gltfLoader);
   const releaseSkyBake = registerSkyBakeOwner(opts.renderer);
   const playback = createServices(opts, getManifest, templates, fetchFn);

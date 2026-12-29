@@ -9,6 +9,7 @@ publish = false
 client = ["bevy/bevy_gltf", "bevy/gltf_animation", "bevy/bevy_world_serialization", "bevy/bevy_log"]
 
 [dependencies]
+ashfox-pose = { path = "../../voxel-core/pose" }
 ashfox-bevy-foundation = { path = "../foundation" }
 bevy = { version = "=0.20.1", default-features = false, features = [
     "std",

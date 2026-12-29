@@ -184,6 +184,7 @@ impl Upload<'_> {
         let world = &self.worlds.get(scene).ok_or("missing actor scene")?.world;
         let rig = CrowdRig::from_world(world).ok_or("missing actor binding")?;
         let mut parts = Vec::new();
+        bat.meta.validate(rig.data(), &bat.actions)?;
         let mut anchors = HashMap::new();
         for node in world.iter_entities() {
             let Some(handle) = node.get::<Mesh3d>() else {
@@ -204,31 +205,20 @@ impl Upload<'_> {
             if binds.len() != bat.meta.bone_count as usize || binds.len() != skin.joints.len() {
                 return Err("BAT bind count".into());
             }
-            for (i, &e) in skin.joints.iter().enumerate() {
-                let raw = world
-                    .get::<bevy::gltf::GltfExtras>(e)
-                    .ok_or("missing skin joint")?;
-                let extra: serde_json::Value =
-                    serde_json::from_str(&raw.value).map_err(|e| e.to_string())?;
-                let id = extra["ashfoxId"].as_str().ok_or("missing skin id")?;
+            // Follow the displayed BAT row on a crossing. Joint and socket
+            // identities are bound by the same reader as individual playback.
+            let data = rig.data();
+            for (i, &joint) in data.skin.iter().enumerate() {
                 let bind = binds[i].inverse();
-                anchors.insert(id.to_owned(), (i as u32, bind.w_axis));
-                // A rigid socket is an offset in its joint frame. Resolve it
-                // once, then sample that one BAT row only on a crossing.
-                for child in world.get::<Children>(e).into_iter().flatten() {
-                    let Some(raw) = world.get::<bevy::gltf::GltfExtras>(*child) else {
-                        continue;
-                    };
-                    let data: serde_json::Value =
-                        serde_json::from_str(&raw.value).map_err(|e| e.to_string())?;
-                    let hook = &data["ashfox"]["hook"];
-                    if hook["kind"] == "anchor"
-                        && let Some(name) = hook["id"].as_str()
-                        && let Some(local) = world.get::<Transform>(*child)
-                    {
+                if let Some(id) = &data.joints[joint].id {
+                    anchors.insert(id.clone(), (i as u32, bind.w_axis));
+                }
+                for (name, &socket) in &data.sockets {
+                    let target = &data.joints[socket];
+                    if target.parent == Some(joint) {
                         anchors.insert(
-                            name.to_owned(),
-                            (i as u32, bind * local.translation.extend(1.)),
+                            name.clone(),
+                            (i as u32, bind * target.rest.translation.extend(1.)),
                         );
                     }
                 }

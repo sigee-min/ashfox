@@ -104,6 +104,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'helpers.ts',
   'worldFrame.ts',
   'glbPrepare.ts',
+  'pose.ts',
   'actorPose.ts',
   'armIk.ts',
   'assets.ts',

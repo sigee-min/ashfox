@@ -138,6 +138,7 @@ async fn read_model(
 ) -> Result<ModelFiles, String> {
     let bytes = source.file(&file).await?;
     let maps = read_maps(source.clone(), maps).await?;
+    let is_actor = actor.is_some();
     let glb = source
         .acquire(file.sha256, file.bytes, async move {
             AsyncComputeTaskPool::get()
@@ -145,14 +146,18 @@ async fn read_model(
                     let limits = GlbDecodeLimits::default();
                     let normalized =
                         normalize_glb(&bytes, &file.path, &limits).map_err(|e| e.to_string())?;
-                    let timing = Timing::read(&normalized.bytes);
+                    let timing = if is_actor {
+                        None
+                    } else {
+                        Timing::read(&normalized.bytes)
+                    };
                     Ok((normalized.bytes, timing))
                 })
                 .await
         })
         .await?;
     let bat = match actor {
-        Some(files) => Some(files.read(&source, glb.clone()).await?),
+        Some(files) => Some(files.read(&source).await?),
         None => None,
     };
     AsyncComputeTaskPool::get()
@@ -172,7 +177,7 @@ async fn read_model(
                         .ok_or("invalid prop cluster ranges")
                 })
                 .transpose()?;
-            let timing = if bat.is_some() { None } else { glb.1 };
+            let timing = glb.1;
             Ok((glb.0.clone(), maps, timing, shape, bat))
         })
         .await
@@ -548,6 +553,7 @@ impl Models {
             match model {
                 Model::Reading(task, path) => match block_on(poll_once(task)) {
                     Some(Ok((bytes, maps, timing, shape, bat))) => {
+                        let actor = bat.is_some();
                         if let Some(bat) = bat {
                             self.bats.insert(at, bat);
                         }
@@ -556,7 +562,14 @@ impl Models {
                         }
                         let path = std::mem::take(path);
                         memory.insert_asset(PathBuf::from(&path), Path::new(&path), bytes);
-                        let file = server.load(format!("embedded://{path}"));
+                        let file = server
+                            .load_builder()
+                            .with_settings(move |s: &mut bevy::gltf::GltfLoaderSettings| {
+                                if actor {
+                                    s.load_animations = false;
+                                }
+                            })
+                            .load(format!("embedded://{path}"));
                         *model = Model::Loading(file, path, maps, timing);
                     }
                     Some(Err(message)) => {

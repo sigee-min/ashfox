@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { RegionalArrays, RegionalArrayName } from '../../spec/regionalIndex';
 import { REGIONAL_REQUEST_BYTES } from './regionalResidency';
+import { actorRigPlugin } from './actorPose';
 import { threeAdapter } from './adapter';
 import { openVoxelRegion } from './voxel/region';
 
@@ -221,6 +222,7 @@ function surfaceOf(mesh: THREE.Mesh, arrays: RegionalArrays) {
 
 // Keep out-of-order results charged until the preceding reads publish.
 interface RegionalGeometryJob<T> {
+  actor: boolean;
   bytes: Uint8Array<ArrayBuffer>;
   signal: AbortSignal;
   cancel: () => void;
@@ -235,7 +237,7 @@ class RegionalGeometryQueue<T> {
   private used = 0;
   constructor(
     private readonly life: AbortSignal,
-    private readonly decode: (bytes: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<T>,
+    private readonly decode: (job: RegionalGeometryJob<T>) => Promise<T>,
   ) {}
 
   private pump() {
@@ -258,13 +260,13 @@ class RegionalGeometryQueue<T> {
         job.publish = publish;
         this.pump();
       };
-      this.decode(job.bytes, job.signal).then(
+      this.decode(job).then(
         (value) => finish(() => job.resolve(value)),
         (error) => finish(() => job.reject(error)),
       );
     }
   }
-  readonly read = (bytes: Uint8Array<ArrayBuffer>, signal?: AbortSignal) => {
+  readonly read = (bytes: Uint8Array<ArrayBuffer>, signal?: AbortSignal, actor = false) => {
     const scope = signal ? AbortSignal.any([this.life, signal]) : this.life;
     return new Promise<T>((resolve, reject) => {
       scope.throwIfAborted();
@@ -276,7 +278,7 @@ class RegionalGeometryQueue<T> {
           this.pump();
         }
       };
-      const job: RegionalGeometryJob<T> = { bytes, signal: scope, resolve, reject, cancel };
+      const job: RegionalGeometryJob<T> = { actor, bytes, signal: scope, resolve, reject, cancel };
       scope.addEventListener('abort', cancel, { once: true });
       this.queue.push(job);
       this.pump();
@@ -284,13 +286,25 @@ class RegionalGeometryQueue<T> {
   };
 }
 
-export function regionalGeometry(arrays: RegionalArrays) {
+export function regionalGeometry(arrays: RegionalArrays, fetchFn?: typeof fetch) {
   const bridge = threeAdapter().loader;
-  const loader = bridge.createGltfLoader();
-  bridge.attachMeshopt(loader);
+  const props = bridge.createGltfLoader();
+  bridge.attachMeshopt(props);
+  const actorLoader = () => {
+    const loader = bridge.createGltfLoader();
+    bridge.attachMeshopt(loader);
+    loader.register!((parser) => actorRigPlugin(parser, fetchFn));
+    return loader;
+  };
+  let actors: ReturnType<typeof actorLoader> | undefined;
   const idle: Worker[] = [];
   const life = new AbortController();
-  const decode = async (bytes: Uint8Array<ArrayBuffer>, signal: AbortSignal) => {
+  const decode = async ({
+    bytes,
+    signal,
+    actor,
+  }: Pick<RegionalGeometryJob<unknown>, 'bytes' | 'signal' | 'actor'>) => {
+    const loader = actor ? (actors ??= actorLoader()) : props;
     const gltf = await loader.parseAsync!(
       bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer,
       '',

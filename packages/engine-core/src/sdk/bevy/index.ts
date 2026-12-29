@@ -18,9 +18,16 @@ import { readEmbeddedSource } from '../library';
 /** Explicit allowlist of Bevy `=0.20.1` workspace files shipped in SDK and game bundles. */
 export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   '../voxel-core/Cargo.toml',
+  '../voxel-core/pose/Cargo.toml',
+  '../voxel-core/pose/src/lib.rs',
+  '../voxel-core/pose/src/reader.rs',
+  '../voxel-core/pose/src/hits.rs',
+  '../voxel-core/pose/src/controls.rs',
+
   '../voxel-core/README.md',
   '../voxel-core/examples/vectors.rs',
   '../voxel-core/examples/web/main.rs',
+  '../voxel-core/examples/web/pose.rs',
   '../voxel-core/examples/web/query.rs',
   '../voxel-core/examples/web/records.rs',
   '../voxel-core/src/compact.rs',

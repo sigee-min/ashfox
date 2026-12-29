@@ -1,0 +1,238 @@
+import type { AshfoxHitZone } from './types';
+import { sdkModuleBaseUrl } from './adapter';
+
+interface PoseExports extends WebAssembly.Exports {
+  memory: WebAssembly.Memory;
+  pose_bytes(n: number): number;
+  pose_input(n: number): number;
+  pose_open(doc: number, bin: number): number;
+  pose_sample(n: number, controls: number): number;
+  pose_hits(): number;
+  pose_clock(seconds: number, duration: number, loop: number): number;
+}
+interface PoseJoint {
+  node: number;
+  id: string | null;
+  parent: number | null;
+  socket: string | null;
+  data: {
+    aimWeight?: number;
+    lookWeight?: number;
+    hook?: { props?: { assist?: string; role?: string } };
+  } | null;
+  rest: { translation: number[]; rotation: number[]; scale: number[] };
+}
+interface PoseClip {
+  name: string;
+  duration: number;
+  looping: boolean;
+  actions: string[];
+  extras: Record<string, unknown>;
+  tracks: { joint: number; path: string }[];
+  paint: [number, { mask: number; value: number }, [number, boolean][]][];
+}
+interface PoseMetadata {
+  skin: number[];
+  joints: PoseJoint[];
+  clips: PoseClip[];
+  bindings: Record<string, number>;
+  sockets: Record<string, number>;
+  zones: AshfoxHitZone[];
+}
+export interface AshfoxPoseLayer {
+  clip: number;
+  seconds: number;
+  weight: number;
+  loop?: boolean;
+  additive?: boolean;
+  group?: number;
+  selection?: readonly number[];
+}
+type PoseInputFrame = {
+  readonly translation: readonly number[];
+  readonly rotation: readonly number[];
+};
+export type AshfoxPoseGrip = readonly [socket: number, support: readonly number[]];
+export type AshfoxPoseReaction = readonly [
+  joint: number,
+  reference: PoseInputFrame,
+  sample: PoseInputFrame,
+  weight: number,
+];
+export interface AshfoxPoseControls {
+  aim?: readonly number[];
+  look?: readonly number[];
+  reactions?: readonly AshfoxPoseReaction[];
+  grips?: readonly AshfoxPoseGrip[];
+}
+export interface AshfoxPose {
+  readonly rig: AshfoxPoseRig;
+  /** Translation, rotation (xyzw) and scale, ten floats per joint. */
+  readonly local: Float32Array;
+  /** Column-major model matrices, sixteen floats per joint including sockets. */
+  readonly world: Float32Array;
+}
+export interface AshfoxWorldZone {
+  zone: AshfoxHitZone;
+  transform: number[];
+}
+export interface AshfoxPoseRig extends PoseMetadata {
+  sample(layers: readonly AshfoxPoseLayer[], controls?: AshfoxPoseControls): AshfoxPose;
+  query(
+    world: Float32Array,
+    instance: readonly number[],
+    zones: readonly AshfoxHitZone[],
+    id?: string,
+    bone?: string,
+    point?: readonly number[],
+  ): [number | null, AshfoxWorldZone[]];
+}
+let poseModule: WebAssembly.Module | undefined;
+let posePending: Promise<void> | undefined;
+let poseClock: PoseExports | undefined;
+let clockResult: Float64Array | undefined;
+function poseInstance(module: WebAssembly.Module) {
+  const unused = () => {
+    throw new Error('Unexpected arena access');
+  };
+  return new WebAssembly.Instance(module, {
+    arena: { page: unused, anchor: unused, ready: unused },
+  }).exports as PoseExports;
+}
+export function installPoseModule(module: WebAssembly.Module) {
+  poseModule = module;
+  poseClock = poseInstance(module);
+}
+export async function loadPoseModule(fetchFn: typeof fetch = fetch) {
+  if (poseModule) return;
+  const file = 'ashfox-voxel.wasm';
+  const url = URL.canParse(file, sdkModuleBaseUrl) ? new URL(file, sdkModuleBaseUrl).href : file;
+  return (posePending ??= fetchFn(url)
+    .then(async (r) => {
+      if (!r.ok) throw new Error('Cannot load ' + url);
+      installPoseModule(await WebAssembly.compile(await r.arrayBuffer()));
+    })
+    .finally(() => {
+      posePending = undefined;
+    }));
+}
+const poseDecode = new TextDecoder();
+const poseEncode = new TextEncoder();
+function poseBytes(api: PoseExports, n: number) {
+  const ptr = api.pose_bytes(n);
+  return new Uint8Array(api.memory.buffer, ptr, n);
+}
+function poseResult(api: PoseExports, n: number) {
+  if (n < 0) throw new RangeError(poseDecode.decode(poseBytes(api, -n)));
+  return n;
+}
+function poseRead<T>(api: PoseExports, n: number): T {
+  return JSON.parse(poseDecode.decode(poseBytes(api, poseResult(api, n)))) as T;
+}
+function poseNumbers(api: PoseExports, n: number) {
+  const ptr = api.pose_input(n);
+  return new Float64Array(api.memory.buffer, ptr, n);
+}
+export function poseTime(seconds: number, duration: number, loop: boolean) {
+  const api = poseClock!;
+  const ptr = poseResult(api, api.pose_clock(seconds, duration, +loop));
+  if (clockResult?.buffer !== api.memory.buffer || clockResult.byteOffset !== ptr)
+    clockResult = new Float64Array(api.memory.buffer, ptr, 2);
+  return clockResult;
+}
+function poseLayers(api: PoseExports, layers: readonly AshfoxPoseLayer[]) {
+  let size = 0;
+  for (const layer of layers) size += 7 + (layer.selection?.length ?? 0);
+  const input = poseNumbers(api, size);
+  let at = 0;
+  for (const l of layers) {
+    input[at++] = l.clip;
+    input[at++] = l.seconds;
+    input[at++] = l.weight;
+    input[at++] = l.loop ? 1 : 0;
+    input[at++] = l.additive ? 1 : 0;
+    input[at++] = l.group ?? 0;
+    input[at++] = l.selection?.length ?? -1;
+    if (l.selection) {
+      input.set(l.selection, at);
+      at += l.selection.length;
+    }
+  }
+}
+function freezePoseData<T>(value: T): T {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) freezePoseData(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+/** Read only actor channels and bindings. No resources referenced by images are requested. */
+export function readPoseRig(
+  bin: Uint8Array,
+  zones: readonly AshfoxHitZone[] = [],
+  documentData?: unknown,
+): AshfoxPoseRig {
+  if (!poseModule) throw new Error('Load the pose module before binding an actor');
+  const api = poseInstance(poseModule);
+  const doc = poseEncode.encode(documentData ? JSON.stringify(documentData) : '');
+  const encoded = poseEncode.encode(JSON.stringify(zones));
+  const input = poseBytes(api, doc.length + bin.length + encoded.length);
+  input.set(doc);
+  input.set(bin, doc.length);
+  input.set(encoded, doc.length + bin.length);
+  const data = freezePoseData(poseRead<PoseMetadata>(api, api.pose_open(doc.length, bin.length)));
+  const count = data.joints.length;
+  return Object.freeze<AshfoxPoseRig>({
+    ...data,
+    sample(layers, controls) {
+      poseLayers(api, layers);
+      if (controls) {
+        const bytes = poseEncode.encode(JSON.stringify(controls));
+        poseBytes(api, bytes.length).set(bytes);
+      }
+      const ptr = poseResult(api, api.pose_sample(layers.length, controls ? 1 : 0));
+      const values = new Float32Array(api.memory.buffer, ptr, count * 26).slice();
+      return {
+        rig: this,
+        local: values.subarray(0, count * 10),
+        world: values.subarray(count * 10),
+      };
+    },
+    query(world, instance, hits, id, bone, point) {
+      if (instance.length !== 16) throw new RangeError('Expected a 4x4 instance matrix');
+      const bytes = poseEncode.encode(JSON.stringify([hits, id, bone, point]));
+      poseBytes(api, bytes.length).set(bytes);
+      const matrices = poseNumbers(api, world.length + 16);
+      matrices.set(instance);
+      matrices.set(world, 16);
+      return poseRead(api, api.pose_hits());
+    },
+  });
+}
+export function evaluatePose(
+  rig: AshfoxPoseRig,
+  clip: string,
+  t: number,
+  controls?: AshfoxPoseControls,
+) {
+  const index = rig.clips.findIndex((c) => c.name === clip || c.actions.includes(clip));
+  if (index < 0) throw new Error('Unknown clip ' + clip);
+  return rig.sample(
+    [{ clip: index, seconds: t, weight: 1, loop: rig.clips[index]!.looping }],
+    controls,
+  );
+}
+export function hitzonesAt(pose: AshfoxPose, instance: readonly number[]) {
+  return pose.rig.query(pose.world, instance, pose.rig.zones)[1];
+}
+export function poseHit(
+  pose: AshfoxPose,
+  instance: readonly number[],
+  point: readonly number[],
+  id?: string,
+  bone?: string,
+) {
+  const zones = pose.rig.zones;
+  const [i] = pose.rig.query(pose.world, instance, zones, id, bone, point);
+  return i === null ? undefined : zones[i];
+}

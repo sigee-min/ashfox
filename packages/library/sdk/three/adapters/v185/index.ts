@@ -7,6 +7,21 @@ export {
 } from './adapter';
 export * from './shaderAdapter';
 export * from '../../core/actor';
+export {
+  readPoseRig,
+  evaluatePose,
+  hitzonesAt,
+  poseHit,
+  installPoseModule,
+  loadPoseModule,
+  type AshfoxPoseRig,
+  type AshfoxPose,
+  type AshfoxPoseLayer,
+  type AshfoxPoseControls,
+  type AshfoxPoseGrip,
+  type AshfoxPoseReaction,
+  type AshfoxWorldZone,
+} from '../../core/pose';
 export * from '../../core/adapter';
 export * from '../../core/armIk';
 export * from '../../core/armor';

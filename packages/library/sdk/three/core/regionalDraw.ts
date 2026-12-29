@@ -565,7 +565,7 @@ const readModel = async (
   );
   if (!model) throw new Error(archetype.id + ' has no geometry');
   signal.throwIfAborted();
-  const { gltf } = await loader.read(model, signal);
+  const { gltf } = await loader.read(model, signal, !!(meta && words));
   try {
     signal.throwIfAborted();
     checkRegionalGeometry(archetype, inside, gltf.parser.json, fragment?.id);
@@ -671,8 +671,9 @@ export const createRegionalModels = (
   ) => Promise<void> | undefined,
   retire: (key: number, release: () => void) => void = (_, release) => release(),
   blocks?: readonly AshfoxManifestAsset[],
+  fetchFn?: typeof fetch,
 ) => {
-  const loader = regionalGeometry(source.index.header.arrays);
+  const loader = regionalGeometry(source.index.header.arrays, fetchFn);
   const models = new Map<number, RegionalArchetypeModel>();
   /** Why a key has no model. */
   const errors = new Map<number, string | RegionalLinkError>();

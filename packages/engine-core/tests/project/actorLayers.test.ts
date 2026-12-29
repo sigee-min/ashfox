@@ -1,11 +1,13 @@
 import { registerTest } from '../support/pending';
 import {
   createCrowdGroup,
+  installPoseModule,
   serializeDelta,
   validateDelta,
   type DeltaBase,
   type DeltaDocument,
 } from '../../../library/sdk/three/adapters/v185';
+import { readFileSync } from 'node:fs';
 import timeline from '../../../library/sdk/spec/timeline.json';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -14,6 +16,11 @@ import type { AshfoxCueEvent } from '../../../../packages/library/sdk/three/core
 import { EntitySimulation } from '../../../library/sdk/three/adapters/v185';
 import { DeltaSession } from '../../../library/sdk/three/examples/gameplay/delta';
 
+installPoseModule(
+  new WebAssembly.Module(
+    readFileSync(require.resolve('../../../library/sdk/voxel-core/generated/ashfox-voxel.wasm')),
+  ),
+);
 // Shared rows (mirrored in packages/library/sdk/bevy/animation/tests/animation.rs).
 const ROWS = [
   'walk|1|1|stride|pivot,left_leg|footstep_l@0.4,footstep_r@0.9',
@@ -64,7 +71,11 @@ const w = mk(arm, 'weapon', 0.3);
 const hand = mk(w, 'mount', 0.1);
 hand.userData.ashfox = { hook: { kind: 'anchor', id: 'grasp' } };
 const q = (k: string, d: number) =>
-  new THREE.QuaternionKeyframeTrack(`${k}.quaternion`, [0, d], [0, 0, 0, 1, 0, 0.5, 0, 0.8]);
+  new THREE.QuaternionKeyframeTrack(
+    `${k}.quaternion`,
+    [0, d],
+    [0, 0, 0, 1, 0, 0.5, 0, Math.sqrt(0.75)],
+  );
 const clips = ROWS.map((row) => {
   const [name, dS, lp, purpose, jS, cS] = row.split('|');
   const d = Number(dS);
@@ -120,6 +131,38 @@ const duplicate = hand.clone();
 pivot.add(duplicate);
 assert.throws(spawn, /ambiguous anchor "grasp"/);
 duplicate.removeFromParent();
+{
+  const host = root.clone(),
+    parent = new THREE.Group();
+  parent.scale.set(3, 2, 0.5);
+  parent.add(host);
+  const hitzones = ['sphere', 'capsule', 'box'].map((shape, i) => ({
+    id: shape,
+    bone: 'joint_pivot',
+    shape,
+    tag: shape,
+    multiplier: i ? 2 : 1,
+    center: [0, 1, 1],
+    localCenter: [0, 0, 1],
+    ...(i === 2 ? { size: [0.2, 0.2, 0.2] } : { radius: 0.1, ...(i ? { height: 0.6 } : {}) }),
+  }));
+  for (const rows of [...hitzones.map((z) => [z]), hitzones]) {
+    const moving = createActorInstance(
+      'b',
+      { root: host, template } as never,
+      { ...model, colliders: { hitzones: rows } } as never,
+      undefined,
+      ctx as never,
+    );
+    moving.play('timeline', { layer: 'full' });
+    moving.seekLayer('full', 0.5);
+    const point = host.getObjectByName('pivot')!.localToWorld(new THREE.Vector3(0, 0, 1));
+    assert.equal(moving.getHitZone({ point })?.id, rows.length === 1 ? rows[0]!.id : 'capsule');
+    assert.equal(moving.getHitZone({ point: new THREE.Vector3(0, 2, 0.5) }), undefined);
+    assert.equal(moving.getHitZone(rows[0]!.id)?.id, rows[0]!.id);
+    moving.stop();
+  }
+}
 registerTest(
   (async () => {
     const host = root.clone(),

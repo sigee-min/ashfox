@@ -106,16 +106,11 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         }
         t.1.push(e.name.clone());
     });
-    let mut cl = AnimationClip::default();
-    use bevy::animation::{AnimatedBy, AnimationTargetId, animated_field};
+    use bevy::animation::{AnimatedBy, AnimationTargetId};
     let target = AnimationTargetId::from_iter(["p"]);
-    use bevy::animation::animation_curves::AnimatableKeyframeCurve;
-    let keys = AnimatableKeyframeCurve::new([(0., Vec3::ZERO), (1., Vec3::X)]).unwrap();
-    let curve = AnimatableCurve::new(animated_field!(Transform::translation), keys);
-    cl.add_curve_to_target(target, curve);
-    let handle = a.world_mut().resource_mut::<Assets<_>>().add(cl);
     let j = J::new;
-    let jts = vec![j("r"), j("p"), j("l")];
+    let mut jts = vec![j("r"), j("p"), j("l")];
+    jts[1].rest.translation = Vec3::new(2., 3., 4.);
     let mut c = ClipSpec {
         travel: None,
         id: "track".into(),
@@ -125,7 +120,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
         purpose: Some(MotionPurpose::Stride),
         target_joints: vec!["p".into(), "l".into()],
         cues: vec![serde_json::from_str(r#"{"kind":"sound","phase":0.25,"eventId":"step","name":"step","edge":"point","semantic":"footstep","anchor":"h","foot":"left"}"#).unwrap()],
-        handle,
+        tracks:[evaluation::Track::linear(1,evaluation::Path::Translation,[(0.,Vec4::ZERO),(1.,Vec4::X)]).unwrap()].into(),
     };
     let mut hold = c.clone();
     c.cues[0].semantic = CueSemantic::SoundCue;
@@ -771,7 +766,10 @@ fn client_gltf_label_helper_and_exit_cleanup() {
         })
     };
     for hands in [1, 2] {
-        let h = srv.load::<WorldAsset>(format!("items://{hands}.gltf#Scene0"));
+        let h: Handle<WorldAsset> = srv
+            .load_builder()
+            .with_settings(|s: &mut bevy::gltf::GltfLoaderSettings| s.load_animations = false)
+            .load(format!("items://{hands}.gltf#Scene0"));
         let end = std::time::Instant::now() + Duration::from_secs(5);
         while !srv.is_loaded_with_dependencies(&h) {
             assert!(std::time::Instant::now() < end);
@@ -928,8 +926,21 @@ fn client_gltf_label_helper_and_exit_cleanup() {
         equipped_grip(a.world_mut(), host, tool);
     }
     if let Some(host) = ranger {
-        use bevy::animation::{animated_field, animation_curves::AnimatableKeyframeCurve};
         let w = a.world_mut();
+        let bytes = std::fs::read(Path::new(&r).join("ranger.glb")).unwrap();
+        let data = evaluation::read_rig(&bytes, vec![]).unwrap();
+        std::thread::scope(|scope| {
+            let sample = |t| evaluation::evaluate_pose(&data, "walk", t).unwrap();
+            let [late, early, repeat] = [0.35, 0.1, 0.35]
+                .map(|t| scope.spawn(move || sample(t)))
+                .map(|h| h.join().unwrap());
+            assert_eq!(late.world, repeat.world);
+            assert_ne!(late.world, early.world);
+            assert_eq!(
+                late.socket("main_hand").unwrap(),
+                repeat.socket("main_hand").unwrap()
+            );
+        });
         let names = ["left_arm", "right_arm"];
         let sockets = w.get::<AshfoxSocketMap>(host).unwrap();
         let arms = names.map(|n| sockets.cue_target(n).unwrap());
@@ -946,22 +957,15 @@ fn client_gltf_label_helper_and_exit_cleanup() {
         let schema = SkeletonSchema::new(joints).unwrap();
         let layers = ["reach", "offset"].map(|n| schema.layer(n).unwrap());
         let mut clips = vec![];
-        for (i, arm) in arms.into_iter().enumerate() {
+        for (i, _) in arms.into_iter().enumerate() {
             let name = names[i];
-            let mut clip = AnimationClip::default();
-            let id = *w.get::<bevy::animation::AnimationTargetId>(arm).unwrap();
+            let joint = schema
+                .joints()
+                .iter()
+                .position(|j| j.binding.id == name)
+                .unwrap();
             let pos = rest[i] + Vec3::Z;
             let q = Quat::from_rotation_x(1.);
-            let keys = AnimatableKeyframeCurve::new([(0., pos), (1., pos)]).unwrap();
-            clip.add_curve_to_target(
-                id,
-                AnimatableCurve::new(animated_field!(Transform::translation), keys),
-            );
-            let keys = AnimatableKeyframeCurve::new([(0., q), (1., q)]).unwrap();
-            clip.add_curve_to_target(
-                id,
-                AnimatableCurve::new(animated_field!(Transform::rotation), keys),
-            );
             clips.push(ClipSpec {
                 id: name.into(),
                 actions: vec![name.into()],
@@ -971,7 +975,17 @@ fn client_gltf_label_helper_and_exit_cleanup() {
                 purpose: None,
                 travel: None,
                 cues: vec![],
-                handle: w.resource_mut::<Assets<_>>().add(clip),
+                tracks: [
+                    evaluation::Track::linear(
+                        joint,
+                        evaluation::Path::Translation,
+                        [(0., pos.extend(0.))],
+                    )
+                    .unwrap(),
+                    evaluation::Track::linear(joint, evaluation::Path::Rotation, [(0., q.into())])
+                        .unwrap(),
+                ]
+                .into(),
             });
         }
         let key = w.resource_scope(|w, mut gc: Mut<Gc>| {
@@ -1046,8 +1060,17 @@ fn client_gltf_label_helper_and_exit_cleanup() {
                 });
                 for (count, expected) in ticks.into_iter().flatten() {
                     (0..count).for_each(|_| w.run_schedule(FixedUpdate));
-                    let actor = w.get::<Act>(host).unwrap();
-                    assert_eq!(actor.paint_word(), Some(expected));
+                    let (mut actor, mut player) =
+                        w.query::<(&mut Act, &mut Ap)>().get_mut(w, host).unwrap();
+                    let word = actor.paint_word();
+                    if mask.is_some() {
+                        // A spine-only action leaves the independently phased blink untouched.
+                        actor.set_layer_weight(layer, 0., 0., &mut player).unwrap();
+                        assert_eq!(word, actor.paint_word());
+                        actor.set_layer_weight(layer, 1., 0., &mut player).unwrap();
+                    } else {
+                        assert_eq!(word, Some(expected));
+                    }
                     assert!(actor.layer_state(base).time > 0.23);
                 }
             }

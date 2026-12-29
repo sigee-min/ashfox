@@ -245,9 +245,6 @@
     "packages/library/sdk/three/core/assets.ts::createTemplateCache": {
       "cognitive": 30
     },
-    "packages/library/sdk/three/core/helpers.ts::matchHitZone": {
-      "cognitive": 31
-    },
     "packages/library/sdk/three/core/hotReload.ts::createHotReloadHandle": {
       "cognitive": 33
     },

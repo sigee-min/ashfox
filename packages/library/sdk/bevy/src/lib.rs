@@ -395,8 +395,10 @@ pub fn spawn_gltf_instance(
     glb_path: impl Into<AssetPath<'static>>,
     scene_index: usize,
 ) -> Entity {
-    let handle: Handle<WorldAsset> =
-        asset_server.load(GltfAssetLabel::Scene(scene_index).from_asset(glb_path));
+    let handle: Handle<WorldAsset> = asset_server
+        .load_builder()
+        .with_settings(|s: &mut bevy::gltf::GltfLoaderSettings| s.load_animations = false)
+        .load(GltfAssetLabel::Scene(scene_index).from_asset(glb_path));
     let entity = commands
         .spawn((
             WorldAssetRoot(handle),
@@ -408,7 +410,7 @@ pub fn spawn_gltf_instance(
     let instance = instances.adopt(key, entity);
     commands.entity(entity).insert((
         instance,
-        animation::FixedActor::default(),
+        animation::FixedActor,
         DespawnOnExit(AshfoxWorldPhase::Active),
     ));
     entity
