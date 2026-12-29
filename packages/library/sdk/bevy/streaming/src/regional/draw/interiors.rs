@@ -636,34 +636,34 @@ fn furnish_world(
             progress: None,
             backing: None,
         });
-        if let Some(batch) = inside.batches.get(&(key, name.clone())) {
-            if !inside.rows.contains_key(&id) {
-                let mut ready = true;
-                for &part in batch.keys() {
-                    models.request(source, &header.archetypes, part);
-                    ready &= clusters.contains(part) && models.dressed.contains(&part);
-                    if let Some(Err(why)) = models.settled(part) {
-                        let message = format!("interior of {}: {why}", name);
-                        inside.failed.insert(name.clone(), message.clone());
-                        failed.push((key, message));
-                        break;
-                    }
+        if let Some(batch) = inside.batches.get(&(key, name.clone()))
+            && !inside.rows.contains_key(&id)
+        {
+            let mut ready = true;
+            for &part in batch.keys() {
+                models.request(source, &header.archetypes, part);
+                ready &= clusters.contains(part) && models.dressed.contains(&part);
+                if let Some(Err(why)) = models.settled(part) {
+                    let message = format!("interior of {}: {why}", name);
+                    inside.failed.insert(name.clone(), message.clone());
+                    failed.push((key, message));
+                    break;
                 }
-                if !ready {
-                    continue;
-                }
-                let Some(rows) = clusters.prepare(
-                    Submission::Cells(root, batch, header.block_meters, &inside.motions),
-                    commands,
-                    origin,
-                    assets,
-                    None,
-                    false,
-                ) else {
-                    continue;
-                };
-                inside.rows.insert(id.clone(), rows);
             }
+            if !ready {
+                continue;
+            }
+            let Some(rows) = clusters.prepare(
+                Submission::Cells(root, batch, header.block_meters, &inside.motions),
+                commands,
+                origin,
+                assets,
+                None,
+                false,
+            ) else {
+                continue;
+            };
+            inside.rows.insert(id.clone(), rows);
         }
         if let Some(p) = p {
             let Some((building, pane)) = room.backing.or_else(|| scenes.backing(root, &p.id))
