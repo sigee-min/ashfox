@@ -4,7 +4,12 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import * as zlib from 'node:zlib';
-import { WORLD_TERRAIN_ARRAYS_ENCODER_ID } from '../../../library/sdk/spec/worldDelivery';
+import type { layerMips } from '@ashfox/engine-core/exports/regional';
+import { ktx2Blocks, writeKtx2Layer } from '../bundle/delivery/terrainArrays';
+import {
+  WORLD_TERRAIN_ARRAYS_ENCODER_ID,
+  WORLD_TERRAIN_ARRAY_PROFILE,
+} from '../../../library/sdk/spec/worldDelivery';
 
 declare const ASHFOX_TERRAIN_ENCODE_WORKER_BUNDLE: string | undefined;
 declare const ASHFOX_LOAD_KTX2_ENCODER:
@@ -16,25 +21,11 @@ declare const ASHFOX_LOAD_KTX2_ENCODER:
     })
   | undefined;
 
-export type TerrainEncodeRequest =
-  | {
-      readonly id: number;
-      readonly kind: 'encode';
-      readonly width: number;
-      readonly height: number;
-      readonly mipGen: boolean;
-      readonly srgb: boolean;
-      readonly normalRenorm: boolean;
-      readonly uastcLevel: number;
-      readonly rdoScalar: number;
-      readonly layers: readonly Uint8Array[];
-    }
-  | {
-      readonly id: number;
-      readonly kind: 'zstd';
-      readonly raw: Uint8Array;
-      readonly zstdLevel: number;
-    };
+interface TerrainEncodeRequest {
+  readonly id: number;
+  readonly srgb: boolean;
+  readonly levels: ReturnType<typeof layerMips>;
+}
 
 interface TerrainEncodeResponse {
   readonly id: number;
@@ -53,7 +44,6 @@ interface BasisEncoderInstance {
   setMipSRGB(v: boolean): void;
   setKTX2AndBasisSRGBTransferFunc(v: boolean): void;
   setPerceptual(v: boolean): void;
-  setMipRenormalize(v: boolean): void;
   setForceAlpha(v: boolean): void;
   setCheckForAlpha(v: boolean): void;
   setUASTC(v: boolean): void;
@@ -88,11 +78,7 @@ interface Ktx2EncoderAssets {
 
 export interface TerrainPoolWorker {
   readonly worker: Worker;
-  readonly send: (
-    msg:
-      | Omit<Extract<TerrainEncodeRequest, { kind: 'encode' }>, 'id'>
-      | Omit<Extract<TerrainEncodeRequest, { kind: 'zstd' }>, 'id'>,
-  ) => Promise<Uint8Array>;
+  readonly send: (msg: Omit<TerrainEncodeRequest, 'id'>) => Promise<Uint8Array>;
   readonly close: () => Promise<void>;
 }
 
@@ -215,36 +201,34 @@ const loadBasisModule = (init: WorkerInitData): Promise<BasisModule> => {
   return basisModulePromise;
 };
 
-const encodeBatch = async (
-  init: WorkerInitData,
-  msg: Extract<TerrainEncodeRequest, { kind: 'encode' }>,
-): Promise<Uint8Array> => {
-  const inst = await loadBasisModule(init);
+const encodeLevel = (
+  inst: BasisModule,
+  srgb: boolean,
+  { width, height, data }: TerrainEncodeRequest['levels'][number],
+): Uint8Array => {
+  const { uastcLevel, rdoScalar } = WORLD_TERRAIN_ARRAY_PROFILE;
   const enc = new inst.BasisEncoder();
   try {
     enc.setDebug(false);
     enc.setStatusOutput(false);
     enc.setCreateKTX2File(true);
     enc.setTexType(1);
-    enc.setMipGen(msg.mipGen);
+    enc.setMipGen(false);
     enc.setMipWrapping(true);
-    enc.setMipSRGB(msg.srgb);
-    enc.setKTX2AndBasisSRGBTransferFunc(msg.srgb);
-    enc.setPerceptual(msg.srgb);
-    if (msg.normalRenorm) enc.setMipRenormalize(true);
+    enc.setMipSRGB(srgb);
+    enc.setKTX2AndBasisSRGBTransferFunc(srgb);
+    enc.setPerceptual(srgb);
     enc.setForceAlpha(true);
     enc.setCheckForAlpha(false);
     enc.setUASTC(true);
-    enc.setPackUASTCFlags(msg.uastcLevel);
+    enc.setPackUASTCFlags(uastcLevel);
     enc.setKTX2UASTCSupercompression(false);
-    enc.setRDOUASTC(msg.rdoScalar > 0);
-    if (msg.rdoScalar > 0) enc.setRDOUASTCQualityScalar(msg.rdoScalar);
-    for (let i = 0; i < msg.layers.length; i += 1) {
-      if (!enc.setSliceSourceImage(i, msg.layers[i]!, msg.width, msg.height, 0)) {
-        throw new Error(`BasisEncoder setSliceSourceImage failed for slice ${i}`);
-      }
+    enc.setRDOUASTC(rdoScalar > 0);
+    if (rdoScalar > 0) enc.setRDOUASTCQualityScalar(rdoScalar);
+    if (!enc.setSliceSourceImage(0, data, width, height, 0)) {
+      throw new Error('BasisEncoder setSliceSourceImage failed for slice 0');
     }
-    let cap = Math.ceil(msg.layers.length * msg.width * msg.height * 4 * 1.5) + 1048576;
+    let cap = Math.ceil(width * height * 4 * 1.5) + 1048576;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (encodeScratch.byteLength < cap) encodeScratch = new Uint8Array(cap);
       const len = enc.encode(encodeScratch);
@@ -264,16 +248,19 @@ const startTerrainEncodeWorker = (): void => {
   const init = (workerData ?? {}) as WorkerInitData;
   port.on('message', async (msg: TerrainEncodeRequest) => {
     try {
-      const out =
-        msg.kind === 'zstd'
-          ? new Uint8Array(
-              zlib.zstdCompressSync(msg.raw, {
-                params: {
-                  [zlib.constants.ZSTD_c_compressionLevel]: msg.zstdLevel,
-                },
-              }),
-            )
-          : await encodeBatch(init, msg);
+      const inst = await loadBasisModule(init);
+      const levels = msg.levels.map((level) => {
+        const template = encodeLevel(inst, msg.srgb, level);
+        const raw = ktx2Blocks(template);
+        // Each mip owns an independent Zstd frame, with no worker history.
+        const data = zlib.zstdCompressSync(raw, {
+          params: {
+            [zlib.constants.ZSTD_c_compressionLevel]: WORLD_TERRAIN_ARRAY_PROFILE.zstdLevel,
+          },
+        });
+        return { template, data, uncompressedLen: raw.length };
+      });
+      const out = writeKtx2Layer(levels[0]!.template, levels);
       const transfer = out.buffer instanceof ArrayBuffer ? [out.buffer] : undefined;
       port.postMessage(
         { id: msg.id, ok: true, bytes: out } satisfies TerrainEncodeResponse,

@@ -7,6 +7,7 @@ import { digest, json } from '../shared/digest';
 import { acquireWriterLock, isWriterLockEntry } from './outputLock';
 import { contained, noLinks, listFiles } from './paths';
 import { assertSnapshot } from './snapshot';
+import { resolveWorkerCount } from './workerPool';
 import { verifyBundle, type VerifyBundleOptions } from './verify';
 
 const outputMarker = (source?: string): string =>
@@ -70,21 +71,31 @@ export const withOutputLocks = async <T>(
     }
   }
 };
-const write = (directory: string, relative: string, bytes: string | Uint8Array): void => {
-  const target = contained(directory, relative);
+type OutputFile = {
+  readonly path: string;
+  readonly bytes: string | Uint8Array;
+};
+
+const write = async (directory: string, file: OutputFile): Promise<void> => {
+  const target = contained(directory, file.path);
   noLinks(target);
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  const fd = fs.openSync(target, 'wx');
-  try {
-    fs.writeFileSync(fd, bytes);
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
+  await fs.promises.writeFile(target, file.bytes, { flag: 'wx', flush: true });
+};
+
+// Drain every open file before rollback can remove its staging directory.
+const writeFiles = async (directory: string, files: readonly OutputFile[], jobs: number) => {
+  for (let i = 0; i < files.length; i += jobs) {
+    const batch = files.slice(i, i + jobs);
+    const results = await Promise.allSettled(batch.map((file) => write(directory, file)));
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
   }
 };
-const publishMirrorAsset = (
+
+const publishMirrorAsset = async (
   snapshotRoot: string,
-  destination: string,
+  artifacts: ReadonlyMap<string, Uint8Array>,
+  jobs: number,
   bundleHash: string,
   asset: CompiledBundle['catalog']['assets'][number],
 ) => {
@@ -92,35 +103,42 @@ const publishMirrorAsset = (
   noLinks(path.join(directory, 'bundles'));
   fs.mkdirSync(path.join(directory, 'bundles'), { recursive: true });
   const target = path.join(directory, 'bundles', bundleHash);
-  const pending = fs.mkdtempSync(path.join(directory, '.pending-'));
   const prefix = `assets/${asset.id}/`;
-  try {
-    for (const file of asset.files)
-      write(
+  if (!fs.existsSync(target)) {
+    const pending = fs.mkdtempSync(path.join(directory, '.pending-'));
+    try {
+      await writeFiles(
         pending,
-        file.path.slice(prefix.length),
-        fs.readFileSync(contained(destination, file.path)),
+        asset.files.map((file) => ({
+          path: file.path.slice(prefix.length),
+          bytes: artifacts.get(file.path)!,
+        })),
+        jobs,
       );
-    if (!fs.existsSync(target)) fs.renameSync(pending, target);
-    noLinks(target);
-    const expected = asset.files.map((file) => file.path.slice(prefix.length)).sort();
-    if (json(listFiles(target)) !== json(expected))
-      throw new BuildFailure('output.integrity', target, 3);
-    for (const file of asset.files) {
-      const bytes = fs.readFileSync(contained(target, file.path.slice(prefix.length)));
-      if (bytes.length !== file.byteLength || digest(bytes) !== file.sha256)
-        throw new BuildFailure('output.integrity', file.path, 3);
+      fs.renameSync(pending, target);
+    } finally {
+      if (fs.existsSync(pending)) fs.rmSync(pending, { recursive: true });
     }
-    return { id: asset.id, directory: target };
-  } finally {
-    if (fs.existsSync(pending)) fs.rmSync(pending, { recursive: true });
   }
+  noLinks(target);
+  const expected = asset.files.map((file) => file.path.slice(prefix.length)).sort();
+  if (json(listFiles(target)) !== json(expected))
+    throw new BuildFailure('output.integrity', target, 3);
+  for (const file of asset.files) {
+    const bytes = fs.readFileSync(contained(target, file.path.slice(prefix.length)));
+    if (bytes.length !== file.byteLength || digest(bytes) !== file.sha256)
+      throw new BuildFailure('output.integrity', file.path, 3);
+  }
+  return { id: asset.id, directory: target };
 };
 
-const writeCurrentPointer = (output: string, bundleHash: string): void => {
+const writeCurrentPointer = async (output: string, bundleHash: string): Promise<void> => {
   const pointer = path.join(output, `.current-${process.pid}.json`);
   try {
-    write(output, path.basename(pointer), json({ ...BUNDLE_CURRENT, bundleHash }));
+    await write(output, {
+      path: path.basename(pointer),
+      bytes: json({ ...BUNDLE_CURRENT, bundleHash }),
+    });
     noLinks(path.join(output, 'current.json'));
     fs.renameSync(pointer, path.join(output, 'current.json'));
   } finally {
@@ -129,7 +147,11 @@ const writeCurrentPointer = (output: string, bundleHash: string): void => {
 };
 
 /** Retain the previous SDK until the bundle pointer commits, restoring it on failure. */
-const publishSdkAndCurrent = (output: string, bundle: CompiledBundle): readonly string[] => {
+const publishSdkAndCurrent = async (
+  output: string,
+  bundle: CompiledBundle,
+  jobs: number,
+): Promise<readonly string[]> => {
   const files = bundle.sdk ?? [];
   const target = path.join(output, 'sdk');
   noLinks(target);
@@ -139,7 +161,11 @@ const publishSdkAndCurrent = (output: string, bundle: CompiledBundle): readonly 
   let previousRetired = false;
   let promoted = false;
   try {
-    for (const file of files) write(staged, file.fileName, file.content);
+    await writeFiles(
+      staged,
+      files.map((file) => ({ path: file.fileName, bytes: file.content })),
+      jobs,
+    );
     if (fs.existsSync(target)) {
       fs.renameSync(target, retired);
       previousRetired = true;
@@ -148,7 +174,7 @@ const publishSdkAndCurrent = (output: string, bundle: CompiledBundle): readonly 
       fs.renameSync(staged, target);
       promoted = true;
     }
-    writeCurrentPointer(output, bundle.bundleHash);
+    await writeCurrentPointer(output, bundle.bundleHash);
   } catch (error) {
     try {
       if (promoted) fs.renameSync(target, staged);
@@ -166,7 +192,7 @@ const publishSdkAndCurrent = (output: string, bundle: CompiledBundle): readonly 
 };
 
 /** Mirrors are immutable; only the build directory owns the publication pointer. */
-export const publishBundle = (
+export const publishBundle = async (
   snapshot: Snapshot,
   bundle: CompiledBundle,
   options?: VerifyBundleOptions,
@@ -178,16 +204,20 @@ export const publishBundle = (
   const destination = path.join(output, 'bundles', bundle.bundleHash);
   const temp = fs.mkdtempSync(path.join(output, '.pending-'));
   try {
-    for (const file of bundle.artifacts) write(temp, file.path, file.bytes);
-    write(temp, 'receipt.json', json(bundle.receipt));
+    const jobs = resolveWorkerCount(bundle.artifacts.length);
+    await writeFiles(temp, bundle.artifacts, jobs);
+    await write(temp, { path: 'receipt.json', bytes: json(bundle.receipt) });
     verifyBundle(temp, bundle.bundleHash, options);
     if (fs.existsSync(destination)) verifyBundle(destination, bundle.bundleHash, options);
     else fs.renameSync(temp, destination);
-    const exports = bundle.catalog.assets.map((asset) =>
-      publishMirrorAsset(snapshot.root, destination, bundle.bundleHash, asset),
-    );
+    const artifacts = new Map(bundle.artifacts.map((file) => [file.path, file.bytes]));
+    const exports = [];
+    for (const asset of bundle.catalog.assets)
+      exports.push(
+        await publishMirrorAsset(snapshot.root, artifacts, jobs, bundle.bundleHash, asset),
+      );
     assertSnapshot(snapshot);
-    const sdk = publishSdkAndCurrent(output, bundle);
+    const sdk = await publishSdkAndCurrent(output, bundle, jobs);
     return {
       requestKey: bundle.receipt.requestKey,
       bundleHash: bundle.bundleHash,

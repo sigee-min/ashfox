@@ -149,15 +149,12 @@ const quadOf = ({ spec, side }: TileMesh, face: Face): Quad => {
   const h = y(b1) - y(b0);
   const [from, to] = mirrored ? [x(a1), x(a0)] : [x(a0), x(a1)];
   const plane = x(at);
-  const point = (along: number, height: number) =>
-    alongZ ? [plane, height, along] : [along, height, plane];
+  const bottom = y(b0);
+  const top = y(b1);
   return {
-    corners: [
-      ...point(from, y(b0)),
-      ...point(to, y(b0)),
-      ...point(to, y(b1)),
-      ...point(from, y(b1)),
-    ],
+    corners: alongZ
+      ? [plane, bottom, from, plane, bottom, to, plane, top, to, plane, top, from]
+      : [from, bottom, plane, to, bottom, plane, to, top, plane, from, top, plane],
     uvs: [u, v + h, u + w, v + h, u + w, v, u, v],
   };
 };
@@ -224,10 +221,14 @@ const emitSolid = (
   const normal = NORMALS[face.facing];
   const { bake, terrain } = mesh;
   const flip = a + c < b + d;
-  const lit = [0, 1, 2, 3].map((vertex) => bake.corner(corners, vertex * 3, normal));
-  for (const { light } of lit) bake.append(light, terrain.lightBake!);
-  const sky = lit.map((corner) => corner.sky);
-  const rain = Math.min(...lit.map((corner) => corner.rain));
+  const sky = [];
+  let rain = 1;
+  for (let at = 0; at < 12; at += 3) {
+    const corner = bake.corner(corners, at, normal);
+    bake.append(corner.light, terrain.lightBake!);
+    sky.push(corner.sky);
+    rain = Math.min(rain, corner.rain);
+  }
   pushTerrainQuad(terrain, corners, normal, uvs, uv1, flip, sky, rain);
 };
 
