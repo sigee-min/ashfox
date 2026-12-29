@@ -2,8 +2,8 @@
 
 Unpublished, dependency-free Rust for native and wasm32. The engine supplies immutable
 tables and six face neighbours. A worker reuses one `Mesher` and an output page.
-The first edit to a shared `Brick` detaches its grid. Subsequent edits to a unique grid
-and mesh calls allocate nothing. Stage each edit on a detached brick before publication.
+The first edit to a shared `Brick` detaches its grid. A unique grid accepts further edits in place. Meshing uses temporary
+endpoint storage bounded by the local rectangles and incident pages. Stage each edit on a detached brick before publication.
 
 ## Current binary contract
 
@@ -100,7 +100,7 @@ This specifies geometric continuity. GPU raster precision is verified in the ada
 
 ## Quad stream
 
-Each quad is two u32 words. Serialize each word little-endian. The returned count
+Each record is two u32 words. Axes 0–2 describe greedy rectangles. Serialize each word little-endian. The returned count
 selects the written prefix. A failed call leaves the entire caller page unchanged.
 
 | Word | Inclusive bits | Meaning |
@@ -120,6 +120,40 @@ minimum projections onto signed U and V and visit 00, 10, 11, 01. Triangles
 the row's atlas transform. On linked ground pages the UV word carries the
 side's vertical phase in 1/256 units. A lip ending halfway up a block has phase
 128 on both halves, including the portion below the cell boundary. These frames match the compiler's cube face convention.
+
+Axis 3 adds cuts to one rectangle edge. Each record immediately follows its
+owner or another record of that owner in the same signed material range.
+`quad_owner` resolves a record in the final page. Stable material and direction
+partitioning keeps each group together, so the relative distance survives draws
+that start partway through the page.
+
+| Word | Inclusive bits | Meaning |
+| --- | --- | --- |
+| 0 | 0…12 | distance back to the rectangle, in records |
+| 0 | 13…14 | side 0 low V, 1 high V, 2 low U, 3 high U, on unsigned axes |
+| 0 | 15…24 | previous pair's last cut, initially zero |
+| 0 | 25…29, 30…31 | zero, axis 3 |
+| 1 | 0…9, 10…19 | first and optional second cut, zero second means absent |
+| 1 | 20…31 | zero |
+
+Measure offsets in ranks from the low endpoint along the varying axis. Sort
+distinct interior offsets and take successive pairs. For a side with N cuts
+append ceil(N/2) records, four vertices and two indexed triangles per record.
+Corners 0, 1, 2, 3 are the high endpoint, previous offset, first cut and second
+cut (or the high endpoint). Reverse to 0, 3, 2, 1 when the owner's outward
+boundary runs toward the low endpoint. Use indices 012 and 023 as for the
+rectangle. The fan covers differences in raster rounding along the boundary
+without changing geometric area or splitting the opposite edge. A lone cut
+repeats the apex. Compute position, UV, normal and material in the owner frame.
+Interpolate decoded corner attributes by physical distance along its side.
+
+`World` compares the endpoints of incident drawn rectangles in placement-local
+coordinates, including diagonal bricks sharing a line. Foreign cuts enter the
+destination fraction dictionary before packing. On edits, remesh affected face
+contacts and refresh changed boundary cuts from the final rectangles. Opening
+a new cover recomputes the incident sets from its draws. Invalid or indirect
+references, unordered or exterior cuts, an exhausted dictionary or a page over
+budget abort publication. Both record types count toward the same page limit.
 
 ## Local edit boundary
 
@@ -169,7 +203,8 @@ and emissive shading. Supply linear RGB albedo for ground bounce.
 `shade` fills a caller-owned [sky, AO] pair for every structure face and cell,
 indexed by face × 4096 + cell. Sky bits 1–7 encode access. Bit 0 admits direct
 rain, independent of light that spread sideways under a roof. The four two-bit levels start at the low bits in
-corner order 00, 10, 11, 01. `ground_vertices` emits four samples per quad in low/high U then V order.
+corner order 00, 10, 11, 01. `ground_vertices` reserves four samples per record in low/high U then V order.
+An edge record leaves its slots zero and reads its rectangle’s samples.
 Each sample holds sky, rain, packed RGB tint steps and block half-levels.
 Only points on exposed spans are initialized and sampled. Both adapters derive these values on demand.
 

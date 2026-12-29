@@ -161,7 +161,11 @@ class VoxelBank {
   private splitOpaque(memory: Uint32Array, words: number) {
     const opaque = this.ends[11]!;
     const data = this.rows.image.data!;
-    const ground = (q: number) => data[(64 + (memory[words + 2 * q + 1]! >>> 21)) * 4 + 3] === 0;
+    const ground = (q: number) => {
+      const lo = memory[words + 2 * q]!;
+      if (lo >>> 30 === 3) q -= lo & 8191;
+      return data[(64 + (memory[words + 2 * q + 1]! >>> 21)) * 4 + 3] === 0;
+    };
     let soil = this.sources === 1 ? opaque : 0;
     if (this.sources === 3) for (let q = 0; q < opaque; q++) if (ground(q)) soil++;
     if (!soil) return;

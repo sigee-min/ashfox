@@ -210,13 +210,13 @@ varying vec3 vAshfoxLightBake;
 
 // @section bake_vert_body
 #ifdef ASHFOX_HAS_LIGHT_BAKE
-int ashfoxTint = int( _light_st.x );
 const int ashfoxMask = (1 << ASHFOX_TINT_BITS) - 1;
-vAshfoxLightBake = vec3(
-  float( ashfoxTint & ashfoxMask ),
-  float( (ashfoxTint >> ASHFOX_TINT_BITS) & ashfoxMask ),
-  float( (ashfoxTint >> (2 * ASHFOX_TINT_BITS)) & ashfoxMask )
-) / 255.0;
+ivec3 ashfoxTintShifts = ivec3( 0, ASHFOX_TINT_BITS, 2 * ASHFOX_TINT_BITS );
+vAshfoxLightBake = vec3( (ivec3( int( _light_st.x ) ) >> ashfoxTintShifts) & ashfoxMask ) / 255.0;
+#ifdef ASHFOX_VOXEL_CORNERS
+vec3 otherTint = vec3( (ivec3( int( _light_st.y ) ) >> ashfoxTintShifts) & ashfoxMask ) / 255.0;
+vAshfoxLightBake = mix( vAshfoxLightBake, otherTint, voxelWeight );
+#endif
 #endif
 
 // @section bake_frag_pars

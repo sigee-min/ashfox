@@ -73,6 +73,9 @@ struct QuadBounds {
 }
 impl QuadBounds {
     fn include(&mut self, [lo, hi]: Quad) {
+        if lo >> 30 == 3 {
+            return;
+        }
         let axis = (lo >> 30) as usize;
         let u = if axis == 0 { 2 } else { 0 };
         let v = 3 - axis - u;
@@ -164,8 +167,13 @@ const TERRAIN: u32 = 1 << 16;
 // just for that prefix so the very same order addresses the four light samples.
 fn ranges((brick, quads, ends): Geometry<'_>, rows: &[u32]) -> ([u32; GLASS + 1], Vec<usize>) {
     let faces = brick.palette().faces();
-    let ground =
-        |i: usize| rows[faces[(quads[i][1] >> 21) as usize].material as usize] & TERRAIN != 0;
+    let ground = |i: usize| {
+        rows[faces[(ashfox_voxel_core::quad_owner(quads, i).expect("validated voxel page")[1] >> 21)
+            as usize]
+            .material as usize]
+            & TERRAIN
+            != 0
+    };
     let opaque = ends[5] as usize;
     let mut out = [0; GLASS + 1];
     out[6..].copy_from_slice(ends);

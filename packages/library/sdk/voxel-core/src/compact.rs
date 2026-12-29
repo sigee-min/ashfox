@@ -140,14 +140,20 @@ impl Page<'_> {
         blocks: &[Block],
         halos: [Option<Brick>; 6],
         mesher: &mut Mesher,
+        cuts: &[f32],
     ) -> Result<(), Error> {
-        if halos
-            .iter()
-            .flatten()
-            .any(|b| b.palette.fractions != self.brick.palette.fractions)
+        if !cuts.is_empty()
+            || halos
+                .iter()
+                .flatten()
+                .any(|b| b.palette.fractions != self.brick.palette.fractions)
         {
             let extra = &mut mesher.fractions;
             extra.clear();
+            if cuts.len() > 63 {
+                return Err(Error::Palette);
+            }
+            extra.extend_from_slice(cuts);
             for (d, b) in halos.iter().enumerate() {
                 if let Some(b) = b {
                     for i in plane(d) {
@@ -181,12 +187,13 @@ impl Page<'_> {
     fn ground_sides(&mut self, above: Option<&Brick>) -> Result<(), Error> {
         for [lo, hi] in &mut self.quads {
             let axis = *lo >> 30;
-            if axis == 1 {
+            if axis == 1 || axis == 3 {
                 continue;
             }
             let y = (*lo >> 10) & 1023;
             let end = y + ((*hi >> 10) & 1023) + 1;
-            if end - y != 1 && end - y != 63 {
+            let half = |r: u32| fraction(self.brick.palette(), (r & 63) as u8) == 0.5;
+            if end - y >= 64 || !(y & 63 == 0 && half(end) || end & 63 == 0 && half(y)) {
                 continue;
             }
             let i = ((*lo >> 6 & 15) + (*lo >> 26 & 15) * 16 + (end >> 6) * 256) as usize;
@@ -200,7 +207,9 @@ impl Page<'_> {
             let [top] = state.boxes() else { continue };
             let face = (axis * 2 + (*hi >> 20 & 1)) as usize;
             let mut row = self.brick.palette.faces[(*hi >> 21) as usize];
-            if top.high[1] != 1 || cap.palette.faces[top.faces[face] as usize] != row {
+            if fraction(cap.palette(), top.high[1]) != 0.5
+                || cap.palette.faces[top.faces[face] as usize] != row
+            {
                 continue;
             }
             row.uv = 128;
