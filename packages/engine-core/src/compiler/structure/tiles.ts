@@ -9,7 +9,7 @@ import {
   type BlockState,
 } from '../../project/structure/block';
 import { CLOCKWISE_FACING } from '../../project/structure/facings';
-import { StructureInputError } from '../../project/structure/contract';
+import { StructureInputError, type StructureSourceUnit } from '../../project/structure/contract';
 import type { ProfileLayer } from '../../project/structure/interiorDef';
 import type { SourceSpan } from '../../project/source/contract';
 import type { AssetProfile } from '../assets/contract';
@@ -60,8 +60,7 @@ export interface StructureCatalog {
     source?: { readonly file: string; readonly span: SourceSpan },
   ) => InteriorProfile | undefined;
   readonly vignette: (id: string, file: string) => RecordEntry<'vignette'>['value'];
-  /** How far a block may stand out sideways, from the pack rule of its contact material. */
-  readonly supportReach: (state: GridState) => number;
+  readonly supportReach: (local: StructureSourceUnit['support']) => (state: GridState) => number;
   readonly building: (tags: readonly string[]) => BuildingTraits;
   readonly profiles?: ReadonlyMap<string, AssetProfile>;
   readonly surfaces: readonly WorldSurface[];
@@ -317,7 +316,9 @@ const supportReach = (records: RecordRegistry): StructureCatalog['supportReach']
       ]);
   }
   const fallback = rules.get(undefined)?.value.reach ?? 0;
-  return ({ descriptor }) => rules.get(descriptor.material)?.value.reach ?? fallback;
+  return (local) =>
+    ({ descriptor: { material } }) =>
+      (material && local?.[material]) ?? rules.get(material)?.value.reach ?? fallback;
 };
 
 /** A wall finish stays this close to the inner face, in 1/16 block; deeper forms are volumes. */

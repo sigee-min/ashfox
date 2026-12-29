@@ -1,7 +1,7 @@
 import { STRUCTURE_COORDINATE_LIMIT } from './bounds';
 import type { BlockState } from './block';
 import type { CardinalFacing, BlockRotation, MirrorAxis } from './facings';
-import type { AssetTraits } from '../program/syntax/schemas';
+import type { AssetTraits, TypedDesign } from '../program/syntax/schemas';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { AshfoxExpr, SourceImport } from '../program/syntax/blockAst';
 import type { SourceSpan } from '../source/contract';
@@ -296,11 +296,16 @@ export interface StructurePrefab<Ref extends StructureDesignRef = never> {
   readonly ops: readonly StructureOp<Ref>[];
 }
 
+type SupportRule = Extract<TypedDesign, { schema: 'support_rule' }>['value'];
+
 export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureDesignRef> {
   readonly kind: 'structure' | 'module';
   readonly id: string;
   readonly imports: readonly StructureImport[];
-  readonly records?: Readonly<Record<string, import('../program/syntax/schemas').TypedDesign>>;
+  readonly records?: Readonly<Record<string, TypedDesign>>;
+  readonly support?: Readonly<
+    Partial<Record<NonNullable<SupportRule['contact']>, SupportRule['reach']>>
+  >;
   readonly hookAliases?: readonly string[];
   readonly hookSchemas?: readonly import('../../hooks/contract').HookSchemaDecl[];
   readonly outputs: readonly RawDeclaredOutput[];

@@ -605,6 +605,31 @@ const SIDE = `room side { from = (4b, 1b); size = (4b, 7b); kind = living; wall 
   floor = floor; ceiling = wall; } facade hall.east`;
 
 const testLoadsAndRecords = async (): Promise<void> => {
+  const longArm = arm('floor').replace('7b', '10b');
+  for (const [rules, beam, code] of [
+    ['wood = 32; stone = 9;', longArm],
+    ['stone = 9;', longArm, 'structure.unsupported'],
+    ['wood = 32;', arm('wall'), 'structure.unsupported'],
+    ['stone = 9; wood = 32;', arm('wall')],
+    ['wood = 0;', arm('floor'), 'structure.unsupported'],
+    ['wood = 33;', longArm, 'structure.syntax'],
+    ['wood = -1;', longArm, 'structure.syntax'],
+    ['default = 9;', longArm, 'structure.syntax'],
+    ['wood = 8; wood = 32;', longArm, 'structure.syntax'],
+    ['wood = 32; wood = 8;', longArm, 'structure.syntax'],
+  ] as const) {
+    const source = interiorSource('', `support { ${rules} } ${column} ${beam}`).replace(
+      '9b, 12b',
+      '11b, 12b',
+    );
+    const result = compileFiles(source);
+    const issue = result.ok ? undefined : result.diagnostics[0];
+    assert.equal(issue?.code, code, `${rules}: ${issue?.message}`);
+    if (code === 'structure.syntax') {
+      const { start, end } = issue!.location!.span!;
+      assert.ok(rules.includes(source.slice(start.offset, end.offset)));
+    }
+  }
   for (const [item, ops, code, blamed] of LOADS) {
     const source = interiorSource(item, ops);
     const result = compileFiles(source);

@@ -8,7 +8,6 @@ import { classifyRoomCell, voxelAt } from '../spatial';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { GridState, StructureGrid } from '../contract';
 import type { ChimneyShaft } from '../roof/roofDeck';
-import type { StructureCatalog } from '../tiles';
 
 export interface StructureFault {
   readonly code: string;
@@ -103,12 +102,12 @@ const cellOf = ([w, , d]: IntVec3, key: number): IntVec3 => [
  */
 const unsupported = (
   grid: StructureGrid,
-  catalog: Pick<StructureCatalog, 'supportReach'>,
+  supportReach: (state: GridState) => number,
 ): StructureFault | undefined => {
   const [w, h, d] = grid.size;
   const cost = brickField(grid.size, -1);
   const queues: number[][] = [[]];
-  const reach = grid.states.map((state, i) => (i ? catalog.supportReach(state) : 0));
+  const reach = grid.states.map((state, i) => (i ? supportReach(state) : 0));
   const visit = (x: number, y: number, z: number, spent: number): void => {
     const value = voxelAt(grid, x, y, z);
     if (value <= 0 || spent > reach[value]!) return;
@@ -180,10 +179,10 @@ const blockedExhaust = (
 
 export const structureFault = (
   grid: StructureGrid,
-  catalog: Pick<StructureCatalog, 'supportReach'>,
+  supportReach: (state: GridState) => number,
   shafts: readonly ChimneyShaft[],
 ): StructureFault | undefined =>
   blockedStair(grid) ??
   wallIntrusion(grid) ??
   blockedExhaust(grid, shafts) ??
-  unsupported(grid, catalog);
+  unsupported(grid, supportReach);

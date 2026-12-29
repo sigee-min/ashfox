@@ -438,10 +438,10 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
   const shell = 'std/structure/style/shell';
   const wood = 'contact = wood;';
   const config = makeConfig('span', 'structures', 'arch');
-  const span = [{ path: 'assets/structures/arch.ashfox', source: arch }];
   const clean = stdLibs.get(shell)!.replace(/  export design reach_.*\n/g, '');
-  for (const [first, a, second, b, expected] of [
+  for (const [first, a, second, b, expected, local = ''] of [
     [wood, 5, wood, 6, 'wood'],
+    [wood, 5, wood, 6, 'wood', 'support { wood = 32; }'],
     [wood, 6, wood, 5, 'wood'],
     ['', 5, '', 6, 'default'],
     [wood, 6, wood, 6, ''],
@@ -454,6 +454,9 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
     const rules = `export design alpha : support_rule { ${first} reach = ${a}; }
       export design omega : support_rule { ${second} reach = ${b}; }`;
     libs.set(shell, clean.replace(/}\s*$/, rules + '}'));
+    const span = [
+      { path: 'assets/structures/arch.ashfox', source: arch.replace(/}$/, local + '}') },
+    ];
     const result = compileDirectoryWorkspace(config, span, libs);
     const issue = result.ok ? undefined : result.diagnostics[0];
     if (expected === 'wood' || expected === 'default') {
