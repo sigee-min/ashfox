@@ -162,6 +162,8 @@ function bindUnlitWaterPath(mat: THREE.Material, aerial: object) {
   });
 }
 
+export const surfaceWeather = new WeakMap<THREE.Material, AshfoxWetnessUniforms>();
+
 function bindAerialWorldMaterial(
   mat: THREE.Material,
   csm: ThreeCsm | null,
@@ -175,6 +177,7 @@ function bindAerialWorldMaterial(
   const std = mat as THREE.MeshStandardMaterial;
   if (usesUnlitWaterPath(mat)) return bindUnlitWaterPath(mat, uniforms.aerial);
   if (!std?.isMeshStandardMaterial || std.userData.ashfoxWater) return;
+  surfaceWeather.set(std, uniforms.wetness);
   const ud = aerialMaterialState(std);
   const hooks = threeAdapter().materialHooks;
   const scatter = std.userData.ashfoxScatterGrid;
@@ -218,13 +221,10 @@ function bindAerialWorldMaterial(
         .replace('#include <worldpos_vertex>', aerial.vertBody);
       // Array surfaces already carry the film for worlds without atmosphere.
       // Keep its declarations ahead of both consumers exactly once.
-      shader.fragmentShader = shader.fragmentShader
+      shader.fragmentShader = aerial
+        .closeWorldSurface(shader.fragmentShader)
         .replace(aerial.surfaceFilm, '')
         .replace('#include <common>', `#include <common>\n${aerial.fragPars}`)
-        .replace(
-          '#include <lights_fragment_begin>',
-          `${aerial.wetnessBody}\n#include <lights_fragment_begin>`,
-        )
         .replace('#include <aomap_fragment>', aerial.lightsBody)
         // Physical sky radiance is linear HDR. Composite before the common tone map
         // and output encoding, rather than treating it as already encoded fog color.

@@ -6,6 +6,33 @@
 // Requires noise.core.glsl (ashfoxValueNoise) and surface_pars (ashfoxSurfaceMacroSignal,
 // ashfoxPooledPuddleCoverage).
 
+// Kaplanyan–Hill. A unit pixel box has variance 1/12 on each axis.
+// GGX stores alpha = roughness squared, so add twice that variance to alpha².
+struct AshfoxSurface {
+  vec3 normal;
+  float roughness;
+  float kernel;
+};
+
+float ashfoxLobe(float r, float kernel) {
+  float alpha = clamp(r, 0.0, 1.0);
+  alpha *= alpha;
+  return sqrt(sqrt(min(1.0, alpha * alpha + kernel)));
+}
+
+AshfoxSurface finalizeSurface(vec3 normal, float roughness) {
+  vec3 n = normalize(normal);
+#ifdef ASHFOX_WATER_BODIES
+  // The water BRDF integrates unresolved wave variance itself. Its screen
+  // ripple is a reflection direction, not a second normal distribution.
+  float kernel = 0.0;
+#else
+  vec3 dx = dFdx(n), dy = dFdy(n);
+  float kernel = min((dot(dx, dx) + dot(dy, dy)) / 6.0, 0.18);
+#endif
+  return AshfoxSurface(n, ashfoxLobe(roughness, kernel), kernel);
+}
+
 struct AshfoxWeatherField {
   float signal;
   float moisture;

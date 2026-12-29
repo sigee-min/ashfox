@@ -742,13 +742,15 @@ export function injectAshfoxTerrainArrayShader(
 }
 
 function patchTerrainProgram(
-  shader: THREE.WebGLProgramParametersWithUniforms,
+  shader: Pick<
+    THREE.WebGLProgramParametersWithUniforms,
+    'uniforms' | 'vertexShader' | 'fragmentShader'
+  >,
   bundle: AshfoxTerrainArrayBundle,
   settings: {
     waterTuning: WaterTuningSpec;
     quality: LookQualitySpec;
     sunElevation: { value: number };
-    hasAerialWetness?: boolean;
   },
 ): void {
   const { waterTuning, quality } = settings;
@@ -810,9 +812,7 @@ function patchTerrainProgram(
     shader.uniforms.normalScale = { value: bundle.normalScale ?? new THREE.Vector2(1, 1) };
   }
   shader.vertexShader = vert;
-  shader.fragmentShader = settings.hasAerialWetness
-    ? '#define ASHFOX_HAS_AERIAL_WETNESS\n' + frag
-    : frag;
+  shader.fragmentShader = frag;
 }
 
 function isPomExcludedNode(obj: THREE.Object3D): boolean {
@@ -873,7 +873,10 @@ function emissiveSamplingKey(sampling: EmissiveArraySampling | undefined): strin
 }
 
 function applyEmissiveArrayPatch(
-  shader: THREE.WebGLProgramParametersWithUniforms,
+  shader: Pick<
+    THREE.WebGLProgramParametersWithUniforms,
+    'uniforms' | 'vertexShader' | 'fragmentShader'
+  >,
   vert: string,
   frag: string,
   sampling: EmissiveArraySampling,
@@ -1305,13 +1308,7 @@ function installTerrainBundleHooks(
   installPomMaterialHook(
     physical,
     () => program.tag() + emTag + bundle.surfaceLayers.key,
-    (shader) =>
-      patchTerrainProgram(shader, bundle, {
-        ...program,
-        hasAerialWetness: Boolean(
-          (physical.userData as { __ashfoxAerialBound?: boolean }).__ashfoxAerialBound,
-        ),
-      }),
+    (shader) => patchTerrainProgram(shader, bundle, program),
   );
   // Also trigger direct upload on compile so cloned materials without onBeforeRender upload on first use.
   const prevCompile = physical.onBeforeCompile;

@@ -74,10 +74,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let dirt = ashfoxCreviceDirt(crevice);
     let tint = mix(vec3<f32>(1.0), in.color.rgb, terrain.tint.x);
     pbr_input.material.base_color = vec4<f32>(base.rgb * dirt.x * tint, 1.0);
-    pbr_input.material.perceptual_roughness = clamp(clamp(mr.g, 0.04, 1.0) + dirt.y, 0.04, 0.98);
+    pbr_input.material.perceptual_roughness = clamp(mr.g + dirt.y, 0.04, 0.98);
     pbr_input.material.metallic = mr.b;
     // Tangent space +Y is image up, against `b`.
-    pbr_input.N = normalize(t * normal_t.x - b * normal_t.y + wn * max(normal_t.z, 0.001));
+    pbr_input.N = t * normal_t.x - b * normal_t.y + wn * max(normal_t.z, 0.001);
 
     let pool = in.color.a * in.color.a;
     let lamp = base.rgb * pool * terrain.lamp.rgb * terrain.lamp.w;
@@ -102,8 +102,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             pbr_input.material.base_color.rgb,
             pbr_input.material.perceptual_roughness,
             pbr_input.material.metallic,
-            0.0,
-            pbr_input.material.clearcoat_perceptual_roughness,
             pbr_input.N,
             wn,
             in.world_position.xyz,
@@ -124,6 +122,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         pbr_input.N = res.normal;
     }
+
+    let closed = finalizeSurface(pbr_input.N, pbr_input.material.perceptual_roughness);
+    pbr_input.N = closed.xyz;
+    pbr_input.material.perceptual_roughness = closed.w;
 
     var sun_nl = 1.0;
     if lights.n_directional_lights > 0u {
