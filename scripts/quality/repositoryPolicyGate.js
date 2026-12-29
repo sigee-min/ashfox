@@ -4,14 +4,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 const { collectDirectoryFiles, compareText, readJson } = require('../shared');
+const { importSpecifiers } = require('./moduleGraph');
 const { getSourceAst } = require('./workspaceContext');
 
-const readModuleSpecifiers = (source) => {
-  const specifiers = [];
+const readModuleSpecifiers = (file, source) => {
+  // Keep imports in browser module strings visible alongside ordinary TS and JS edges.
+  const specifiers = new Set(importSpecifiers(source, file, true));
   const pattern = /(?:\bfrom\s+|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)['"]([^'"]+)['"]/g;
   let match;
   while ((match = pattern.exec(source)) !== null) {
-    specifiers.push(match[1]);
+    specifiers.add(match[1]);
   }
   return specifiers;
 };
@@ -75,29 +77,39 @@ const externalImportForbidden = (specifier, boundary) => {
   );
 };
 
-const importBoundaryViolations = ({ repoRoot, filePath, specifiers, boundary }) => {
+const importTarget = (repoRoot, filePath, specifier, options) => {
+  const name = specifier.replaceAll('\\', '/').split(/[?#]/, 1)[0];
+  const resolved = options && ts.resolveModuleName(name, filePath, options, ts.sys).resolvedModule;
+  if (resolved) return resolved.resolvedFileName;
+  // Browser test modules resolve from the repository root. Also check package subpaths
+  // when the consuming workspace has no dependency installed.
+  if (name.startsWith('./packages/')) return path.resolve(repoRoot, name);
+  if (name.startsWith('.') || path.isAbsolute(name))
+    return path.resolve(path.dirname(filePath), name);
+  return path.resolve(
+    repoRoot,
+    name.replace(/^@ashfox\/sdk\//, 'packages/library/sdk/').replace(/^@ashfox\//, 'packages/'),
+  );
+};
+
+const importBoundaryViolations = ({ repoRoot, filePath, specifiers, boundary, options }) => {
   const violations = [];
   for (const specifier of specifiers) {
-    if (!specifier.startsWith('.')) {
-      if (externalImportForbidden(specifier, boundary)) {
-        violations.push(
-          `quality: ${boundary.source} crosses product boundary in ` +
-            `${path.relative(repoRoot, filePath).replace(/\\/g, '/')}: ` +
-            specifier,
-        );
-      }
-      continue;
-    }
-    const targetPath = path.resolve(path.dirname(filePath), specifier);
+    const external = !specifier.startsWith('.') && externalImportForbidden(specifier, boundary);
+    const target = importTarget(repoRoot, filePath, specifier, options);
     if (
+      external ||
       boundary.forbiddenRelativeTargets.some((prefix) => {
-        const forbiddenRoot = path.resolve(repoRoot, prefix);
-        return targetPath === forbiddenRoot || targetPath.startsWith(`${forbiddenRoot}${path.sep}`);
+        const root = path.resolve(repoRoot, prefix);
+        return target === root || target.startsWith(root + path.sep);
       })
     ) {
       violations.push(
-        `quality: ${boundary.source} crosses product boundary in ` +
-          path.relative(repoRoot, filePath).replace(/\\/g, '/'),
+        'quality: ' +
+          boundary.source +
+          ' crosses product boundary in ' +
+          path.relative(repoRoot, filePath).replace(/\\/g, '/') +
+          (external ? ': ' + specifier : ''),
       );
     }
   }
@@ -113,7 +125,7 @@ const scriptImportViolations = (repoRoot) => {
       ignoredDirs: ['node_modules', 'dist', 'build'],
     });
     for (const { fullPath: file, relative } of files) {
-      for (const specifier of readModuleSpecifiers(fs.readFileSync(file, 'utf8'))) {
+      for (const specifier of readModuleSpecifiers(file, fs.readFileSync(file, 'utf8'))) {
         if (!specifier.startsWith('.')) continue;
         const target = path.resolve(path.dirname(file), specifier).replace(/\.[jt]sx?$/, '');
         if (target.startsWith(engine + path.sep) && target !== path.join(engine, 'index')) {
@@ -144,6 +156,10 @@ const repositoryPolicyViolations = (repoRoot, architecture) => {
     ...dependencyPolicyViolations(packageManifests, architecture.packageDependencyPolicies),
   );
 
+  const config = path.join(repoRoot, 'tsconfig.json');
+  const options = fs.existsSync(config)
+    ? ts.convertCompilerOptionsFromJson(readJson(config).compilerOptions, repoRoot).options
+    : undefined;
   for (const boundary of architecture.sourceImportBoundaries) {
     const sourceFiles = collectDirectoryFiles(path.join(repoRoot, boundary.source), {
       extensions: boundary.extensions,
@@ -154,8 +170,9 @@ const repositoryPolicyViolations = (repoRoot, architecture) => {
         ...importBoundaryViolations({
           repoRoot,
           filePath,
-          specifiers: readModuleSpecifiers(fs.readFileSync(filePath, 'utf8')),
+          specifiers: readModuleSpecifiers(filePath, fs.readFileSync(filePath, 'utf8')),
           boundary,
+          options,
         }),
       );
     }

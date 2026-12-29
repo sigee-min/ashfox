@@ -1,16 +1,16 @@
-import { resolveLook } from '../../src/compiler/look/resolve';
-import { repoSource } from './look';
-import { cameraSpec } from './defaults';
-import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import { resolveLook } from '../../../engine-core/src/compiler/look/resolve';
+import { repoSource } from '../../../engine-core/tests/support/look';
+import { cameraSpec } from '../../../engine-core/tests/support/defaults';
+import { virtualLibraryLogicalPath } from '../../../engine-core/src/project/stdlib/resolve';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CameraOverrides } from '../../../../packages/library/sdk/spec/camera';
-import { createCameraResolver } from '../../src/compiler/camera/views';
-import type { WorldAtmosphereWire } from '../../../../packages/library/sdk/spec/lookWire';
+import type { CameraOverrides } from '../../../library/sdk/spec/camera';
+import { createCameraResolver } from '../../../engine-core/src/compiler/camera/views';
+import type { WorldAtmosphereWire } from '../../../library/sdk/spec/lookWire';
 import type {
   AshfoxWorldNightLight,
   AshfoxWorldTimeStage,
-} from '../../../../packages/library/sdk/three/core/worldTypes';
+} from '../../../library/sdk/three/core/worldTypes';
 
 export const NOON: AshfoxWorldTimeStage = {
   stage: 'noon',
@@ -72,7 +72,7 @@ export const baseAtmosphere = (
 
 const resolveCamera = createCameraResolver(
   fs.readFileSync(
-    path.resolve(__dirname, '../../../../packages/library/std/core/camera/presets.ashfox'),
+    path.resolve(__dirname, '../../../library/std/core/camera/presets.ashfox'),
     'utf8',
   ),
   virtualLibraryLogicalPath(cameraSpec),

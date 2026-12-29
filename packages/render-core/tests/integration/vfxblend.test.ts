@@ -12,8 +12,8 @@ import {
   type VfxBlendMode,
 } from '@ashfox/engine-core';
 import { loadVfxGlbScene } from '@ashfox/render-core';
-import { gameWireFixture } from '../../../engine-core/tests/support/gamewire';
-import { createAshfoxRuntime } from '../../../library/sdk/three/adapters/v185';
+import { gameWireFixture } from '../../../sdk/tests/support/gamewire';
+import { createAshfoxRuntime } from '../../../library/sdk/three/observation';
 import { parseGlbBytes } from '../../src/glbLoad';
 import { isThreeMesh } from '../../../../packages/render-core/src/threeGuards';
 

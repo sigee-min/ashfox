@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { WORLD_AMBIENT_TUNING as tuning } from '../../../library/sdk/spec/ambient';
 import { type WorldAmbientEmitter } from '../../../library/sdk/spec/ambient';
 import { createWorldParticlesController } from '../../../library/sdk/three/adapters/v185';
-import { ALL_STD_PRESETS } from '../support/worldparticles';
+import { ALL_STD_PRESETS } from '../../../engine-core/tests/support/worldparticles';
 
 const presets = {
   firefly: { ...ALL_STD_PRESETS.firefly!, spawnRate: 5, lifetime: 1 },

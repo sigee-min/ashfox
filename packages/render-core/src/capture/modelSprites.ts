@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { ProjectDocument } from '@ashfox/engine-core';
 import { encodeBase64Bytes } from '@ashfox/internal-contracts';
-import { collectAnchors, isAshfoxLoopClip } from '../../../library/sdk/three/adapters/v185';
+import { collectAnchors, isAshfoxLoopClip } from '../../../library/sdk/three/observation';
 import type { CueBoundary } from '../../../library/sdk/language/motion';
 import { loadModelGlbScene, type ModelGlbMetaOptions } from '../glbModel';
 

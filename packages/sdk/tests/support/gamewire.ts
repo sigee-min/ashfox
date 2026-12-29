@@ -1,7 +1,4 @@
-import type {
-  AshfoxEntityWorld,
-  AshfoxManifestAsset,
-} from '../../../../packages/library/sdk/three/core/types';
+import type { AshfoxEntityWorld, AshfoxManifestAsset } from '../../../library/sdk/three/core/types';
 
 /** Runtime fixture data before the wire envelope and required file records are added. */
 export interface RuntimeManifestFixture {

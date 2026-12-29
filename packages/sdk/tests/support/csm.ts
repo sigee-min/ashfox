@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { NOON, makeStreetLamps } from './worldatmo';
-import { THREE_TEST_PRELUDE } from './chromeHarness';
+import { THREE_TEST_PRELUDE } from '../../../engine-core/tests/support/chromeHarness';
 
 const noon = { ...NOON };
 const golden = { ...NOON, stage: 'golden_hour', sunElevationDeg: 16 };
@@ -27,6 +27,17 @@ import {
   getWorldSunVisibilityPass,
 } from './packages/library/sdk/three/core/sunVisibility/index';
 
+import { openRegionalSource } from './packages/library/sdk/three/core/regionalSource';
+async function publishedHalls(fetchFn) {
+  const source = await openRegionalSource('current.json', { fetchFn });
+  const lots = [];
+  for (const tile of source.index.tiles.values()) {
+    if (tile.level || !tile.sections.placements) continue;
+    const sections = await source.sections(tile, ['placements']);
+    lots.push(...JSON.parse(new TextDecoder().decode(sections.get('placements'))));
+  }
+  return lots.filter(p => source.index.header.archetypes[p.archetype].id === 'kit.hall');
+}
 ${THREE_TEST_PRELUDE}
 `;
 

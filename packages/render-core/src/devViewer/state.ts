@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { computeRenderedSceneBounds } from '../../../../packages/library/sdk/three/adapters/v185';
+import { computeRenderedSceneBounds } from '../../../library/sdk/three/observation';
 import { resolveBuildReviewClip } from '../capture/buildReviewClip';
 import { loadModelGlbScene } from '../glbModel';
 import { buildStructureScene } from '../glbStruct';

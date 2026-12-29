@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createAshfoxWorldAtmosphere } from '../../../../packages/library/sdk/three/adapters/v185';
+import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/adapters/v185';
 
 export const skyModes = ['direct', 'mobile', 'balanced', 'high', 'ultra'] as const;
 

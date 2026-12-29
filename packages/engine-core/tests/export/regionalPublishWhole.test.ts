@@ -5,7 +5,7 @@ import * as compiler from '../../src/exports/regional';
 import { registerTest } from '../support/pending';
 import { BANDED, deliveryWorld, WORLD } from '../support/regionaldelivery';
 import { checkDelivery, withDelivery } from '../support/regionalfaces';
-import { inParts } from '../support/regionalparts';
+import { inParts } from '../../../sdk/tests/support/regionalparts';
 
 const wholeDelivery = withDelivery(async (root) => {
   const { plan, world } = deliveryWorld(WORLD, BANDED);

@@ -166,6 +166,36 @@
           "packages/render-core/",
           "scripts/"
         ]
+      },
+      {
+        "source": "packages/render-core/",
+        "extensions": [
+          ".ts",
+          ".tsx",
+          ".mts",
+          ".cts",
+          ".js",
+          ".jsx",
+          ".mjs",
+          ".cjs"
+        ],
+        "allowedExternalImports": [],
+        "forbiddenExternalPrefixes": [
+          "@ashfox/three/",
+          "@ashfox/bevy/"
+        ],
+        "forbiddenExternalPackageRoots": [
+          "@ashfox/three",
+          "@ashfox/bevy"
+        ],
+        "forbiddenRelativeTargets": [
+          "packages/library/sdk/three/core/",
+          "packages/library/sdk/three/adapters/",
+          "packages/library/sdk/three/examples/",
+          "packages/library/sdk/bevy/",
+          "packages/library/sdk/voxel-core/",
+          "packages/library/sdk/content/"
+        ]
       }
     ],
     "forbiddenDependencies": [

@@ -1,7 +1,7 @@
 import type { StudioOptions } from '../observation/contract';
 import type { ProjectDocument } from '@ashfox/engine-core';
 
-import { computeRenderedSceneBounds } from '../../../../packages/library/sdk/three/adapters/v185';
+import { computeRenderedSceneBounds } from '../../../library/sdk/three/observation';
 import type { CameraMode } from '../cameraPresets';
 import { disposeCaptureSurface, frameCaptureObject } from '../captureSurface';
 import { compileModelGlbScene, type GlbModelHandle } from '../glbModel';

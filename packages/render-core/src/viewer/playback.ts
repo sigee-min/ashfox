@@ -5,7 +5,7 @@ import {
   previewPaint,
   bindEffect,
   isAshfoxLoopClip,
-} from '../../../../packages/library/sdk/three/adapters/v185';
+} from '../../../library/sdk/three/observation';
 import { captureNodeRests, restoreNodeRests } from '../glbLoad';
 import type { ReducedMotionLike } from './orbit';
 

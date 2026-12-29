@@ -3,7 +3,7 @@ import {
   readCameraOverrides,
   readResolvedCamera,
 } from '../../../../packages/library/sdk/spec/camera';
-import { testCamera } from '../support/worldatmo';
+import { testCamera } from '../../../sdk/tests/support/worldatmo';
 
 // 1. Pure data: camera schema precision/rejection bounds and tier DoF/meter budgets.
 {

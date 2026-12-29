@@ -1,5 +1,5 @@
 import { deriveTimeStages } from '../../library/sdk/spec/lookAtmosphere';
-import type { AshfoxWorldStateMeta } from '../../library/sdk/three/adapters/v185';
+import type { AshfoxWorldStateMeta } from '../../library/sdk/three/observation';
 import type { WorldObservationPayload } from './observation/contract';
 
 type CaptureStages = Pick<

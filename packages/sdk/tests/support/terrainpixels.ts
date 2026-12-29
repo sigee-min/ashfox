@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { WORLD_FACE_EDGE as edge } from '../../../../../packages/library/sdk/spec/lightBake';
-import { LOOK_QUALITY_TIERS } from '../../../../../packages/library/sdk/spec/look';
+import { WORLD_FACE_EDGE as edge } from '../../../library/sdk/spec/lightBake';
+import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 import {
   injectAshfoxTerrainArrayShader,
   packTerrainSurfaceLayerUniforms,
-} from '../../../../../packages/library/sdk/three/adapters/v185';
+} from '../../../library/sdk/three/adapters/v185';
 
 const classes = [
   ['brick', 'grime', 0.1],

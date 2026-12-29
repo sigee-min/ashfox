@@ -10,8 +10,8 @@ import sunVisVectors from '../../../../packages/library/sdk/spec/sunVisibility/v
 import { emitSunVisibilityShader } from '../../../../packages/library/sdk/shader-core/sunVisibility/emit';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
-import { baseAtmosphere } from '../support/worldatmo';
-import { CSM_PAGE, CSM_RENDERER, worldState } from '../support/csm';
+import { baseAtmosphere } from '../../../sdk/tests/support/worldatmo';
+import { CSM_PAGE, CSM_RENDERER, worldState } from '../../../sdk/tests/support/csm';
 
 const BROWSER_CSM_TIERS = `
 ${CSM_PAGE}

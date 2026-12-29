@@ -1,4 +1,4 @@
 import { registerTest } from '../support/pending';
-import { inParts } from '../support/regionalparts';
+import { inParts } from '../../../sdk/tests/support/regionalparts';
 
 registerTest(inParts(-1));

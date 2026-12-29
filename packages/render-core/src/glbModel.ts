@@ -19,7 +19,7 @@ import {
   readAshfoxRigMeta,
   resolveSocketMount,
   validateEquipBinding,
-} from '../../../packages/library/sdk/three/adapters/v185';
+} from '../../library/sdk/three/observation';
 import { glbLook } from './viewportEnvironment';
 import { decorateAshfoxSceneOverlay } from './sceneOverlay';
 

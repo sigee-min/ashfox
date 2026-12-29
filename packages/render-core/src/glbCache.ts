@@ -1,11 +1,11 @@
 import { acquireGlbBuffer } from './glbBuffers';
 import { LoadingManager } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { attachMeshoptDecoder } from './meshoptDecoder';
 import {
   prepareAshfoxTemplate,
   registerSharedTextures,
-} from '../../../packages/library/sdk/three/adapters/v185';
+  attachMeshoptDecoder,
+} from '../../library/sdk/three/observation';
 
 const sharedLoader = registerSharedTextures(new GLTFLoader());
 

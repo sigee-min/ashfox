@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateRuntimeSdk } from '../../src';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
-import { NIGHT, NOON, baseAtmosphere } from '../support/worldatmo';
+import { NIGHT, NOON, baseAtmosphere } from '../../../sdk/tests/support/worldatmo';
 import { registerTest } from '../support/pending';
 
 const run = async () => {

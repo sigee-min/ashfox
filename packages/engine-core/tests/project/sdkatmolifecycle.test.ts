@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateRuntimeSdk } from '../../src';
-import { testCamera } from '../support/worldatmo';
+import { testCamera } from '../../../sdk/tests/support/worldatmo';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
 import { built } from '../support/regionaldelivery';
 import { parseGlbJson } from '../support/glb';

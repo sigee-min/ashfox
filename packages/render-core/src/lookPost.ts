@@ -4,7 +4,7 @@ import {
   AshfoxPostGraph,
   type PostFrameStats,
   type PostRenderOptions,
-} from '../../../packages/library/sdk/three/adapters/v185';
+} from '../../library/sdk/three/observation';
 
 const findSceneFilmGrade = (object: THREE.Object3D): PostRenderOptions['filmGrade'] | undefined => {
   if (!object.visible) return undefined;

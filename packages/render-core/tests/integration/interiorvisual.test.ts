@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import * as chrome from '../../../../packages/engine-core/tests/support/chromeHarness';
-import { CSM_PAGE, CSM_RENDERER } from '../../../../packages/engine-core/tests/support/csm';
+import { CSM_PAGE, CSM_RENDERER } from '../../../sdk/tests/support/csm';
 import {
   REGIONAL_PAGE,
   regionalFixture,
@@ -208,7 +208,6 @@ test('a kiln lights its own room by day and night with no shadow slots', async (
     `
     ${CSM_PAGE}
     ${REGIONAL_PAGE}
-    import { openRegionalSource } from './packages/library/sdk/three/core/regionalSource';
     import { captureLinear } from './packages/render-core/tests/integration/support/interiordetect';
     export async function run(fixture) {
       const { fetchFn, transcoder } = await regionalPage(fixture);
@@ -218,14 +217,7 @@ test('a kiln lights its own room by day and night with no shadow slots', async (
       const world = await rt.loadWorld('current.json', {
         camera: expCam, transcoder, lighting: { maxLights: 1, shadowLights: 0 }
       });
-      const source = await openRegionalSource('current.json', { fetchFn });
-      const lots = [];
-      for (const tile of source.index.tiles.values()) {
-        if (tile.level || !tile.sections.placements) continue;
-        const sections = await source.sections(tile, ['placements']);
-        lots.push(...JSON.parse(new TextDecoder().decode(sections.get('placements'))));
-      }
-      const homes = lots.filter(p => source.index.header.archetypes[p.archetype].id === 'kit.hall');
+      const homes = await publishedHalls(fetchFn);
       eq(homes.length, 2, 'published kiln placements');
       const [here, other] = homes;
       const pose = new THREE.Matrix4().makeRotationY(here.turn * Math.PI / 2);

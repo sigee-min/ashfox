@@ -8,7 +8,7 @@ import {
   applyAshfoxLoop,
   isAshfoxLoopClip,
   prepareAshfoxTemplate,
-} from '../../../packages/library/sdk/three/adapters/v185';
+} from '../../library/sdk/three/observation';
 
 export interface VfxObservationPayload {
   readonly look: import('../../../packages/library/sdk/spec/look').ResolvedLook;

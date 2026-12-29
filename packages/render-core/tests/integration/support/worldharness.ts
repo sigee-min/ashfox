@@ -7,16 +7,16 @@ import {
 } from '../../../../../packages/library/sdk/spec/wetness';
 import {
   createWorldWeatherController,
+  observation,
   isWorldWaterMesh,
-} from '../../../../../packages/library/sdk/three/adapters/v185';
+} from '../../../../library/sdk/three/observation';
 import { LookPostOutput } from '../../../../../packages/render-core/src/lookPost';
-import * as threeSdk from '../../../../library/sdk/three/adapters/v185';
 import { WorldObservationRenderer } from '../../../../../packages/render-core/src/worldRender';
-import { renderSky, skyModes } from '../../../../../packages/engine-core/tests/support/skypixels';
+import { renderSky, skyModes } from '../../../../sdk/tests/support/skypixels';
 import { mountWater } from '../../../../../packages/engine-core/tests/support/watermount';
 
-export { verifyTerrainPixels } from './terrainpixels';
-export { createAshfoxRuntime } from '../../../../../packages/library/sdk/three/adapters/v185';
+export { verifyTerrainPixels } from '../../../../sdk/tests/support/terrainpixels';
+export { createAshfoxRuntime } from '../../../../library/sdk/three/observation';
 
 let renderer: WorldObservationRenderer | undefined;
 
@@ -31,7 +31,7 @@ export const renderWorldObservation = async (
   readonly data: string;
   readonly quality: WorldObservationPayload['look']['quality'];
 }> => {
-  renderer ??= new WorldObservationRenderer(threeSdk, width, height);
+  renderer ??= new WorldObservationRenderer(observation, width, height);
   const frame = await renderer.capture(payload, width, height, {
     onPrepared: withoutLife
       ? ({ lifeGroup }) => {
@@ -282,7 +282,7 @@ const readFreshWaterFrame = async (
   width: number,
   height: number,
 ): Promise<string> => {
-  const fresh = new WorldObservationRenderer(threeSdk, width, height);
+  const fresh = new WorldObservationRenderer(observation, width, height);
   try {
     return (await fresh.capture(payload, width, height)).data;
   } finally {
@@ -297,7 +297,7 @@ export async function* verifyWaterScopeTextureDisposal(
   width: number,
   height: number,
 ) {
-  const obs = new WorldObservationRenderer(threeSdk, width, height);
+  const obs = new WorldObservationRenderer(observation, width, height);
   let hasRipple = false;
   let trackedTex: THREE.Texture | null = null;
   let disposedCount = 0;

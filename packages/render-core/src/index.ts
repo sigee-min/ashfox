@@ -24,5 +24,5 @@ export {
   applyAshfoxLoop,
   isAshfoxLoopClip,
   prepareAshfoxTemplate,
-} from '../../../packages/library/sdk/three/adapters/v185';
+} from '../../library/sdk/three/observation';
 export type { DevDiagnostic, DevEntryRef, DevViewerState } from './devViewer/contract';

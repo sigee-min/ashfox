@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { visitTierRoots } from '../../../packages/library/sdk/three/adapters/v185';
+import { visitTierRoots } from '../../library/sdk/three/observation';
 import { isThreeInstancedMesh } from './threeGuards';
 
 interface MeshGeomStats {
