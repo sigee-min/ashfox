@@ -1,6 +1,6 @@
 //! Logical streaming is driven by gameplay residency, independently of render LOD.
 use super::plugin::AshfoxRegionalState;
-use super::world::OpenWorld;
+use super::world::{CoverFailure, OpenWorld};
 use ashfox_bevy_foundation::regional::RegionalIndex;
 use ashfox_bevy_foundation::regional::{
     RegionalFileRef, RegionalHeader, TileKey,
@@ -212,7 +212,7 @@ struct Pins {
     _bodies: Vec<Arc<SpatialBody>>,
     ground: Option<Arc<super::RegionalGroundData>>,
 }
-type Read = Task<Result<(SpatialLeaf, Pins), String>>;
+type Read = Task<Result<(SpatialLeaf, Pins), CoverFailure>>;
 
 pub(super) fn ring(h: &RegionalHeader, at: DVec3) -> impl Iterator<Item = TileKey> {
     let cell = (at / f64::from(h.tile_blocks)).floor().as_ivec3();
@@ -236,7 +236,7 @@ impl OpenWorld {
     pub(super) fn update_collision(
         &mut self,
         current: Option<&mut SpatialWorld>,
-    ) -> Result<(), String> {
+    ) -> Result<(), CoverFailure> {
         if self.voxels.is_none() && self.index.tiles.values().any(|t| t.voxels.is_some()) {
             return Ok(());
         }
@@ -273,7 +273,7 @@ impl Collision {
         &mut self,
         open: &OpenWorld,
         current: Option<&mut SpatialWorld>,
-    ) -> Result<(), String> {
+    ) -> Result<(), CoverFailure> {
         let h = &open.index.header;
         let revision = &open.base;
         let wanted = &open.retained;
@@ -338,7 +338,7 @@ impl Collision {
             let (ticket, _) = self.pending.remove(&key).unwrap();
             let (leaf, pins) = result.map_err(|why| {
                 world.cancel(&ticket);
-                format!("collision {key:?}: {why}")
+                why.context(format_args!("collision {key:?}"))
             })?;
             self.prepared.insert(key, (ticket, leaf, pins));
         }
@@ -383,7 +383,10 @@ impl AshfoxRegionalState {
     ) -> Option<Task<Result<SpatialLeaf, String>>> {
         let open = self.open.as_ref()?;
         let read = open.read_leaf(ticket)?;
-        Some(IoTaskPool::get().spawn(async move { read.await.map(|(leaf, _)| leaf) }))
+        Some(
+            IoTaskPool::get()
+                .spawn(async move { read.await.map(|(leaf, _)| leaf).map_err(Into::into) }),
+        )
     }
 }
 impl OpenWorld {

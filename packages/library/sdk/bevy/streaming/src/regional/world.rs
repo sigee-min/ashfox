@@ -2,6 +2,7 @@
 //! Guarantees: a tile has an entity, marked [`AshfoxTile`], exactly while it is uploaded, and
 //! closing the world takes every one of them with it.
 
+use super::PinStatus;
 use super::source::{RegionalSections, RegionalSource, prefix_bytes};
 use super::stream::{RegionalStep, RegionalStream};
 use super::tile::{QUERY_SECTIONS, RegionalTile, read_tile};
@@ -132,39 +133,71 @@ pub(crate) struct Drive {
 pub(super) struct CoverRead {
     cover: super::voxels::Cover,
     revision: u64,
-    task: Task<Result<super::spatial::Cells, String>>,
+    task: Task<Result<super::spatial::Cells, CoverFailure>>,
 }
 
-pub(super) enum CoverFailure {
-    Load(String),
-    #[cfg(feature = "render")]
-    Pages(ashfox_voxel_core::Error),
-    #[cfg(feature = "render")]
-    Binding(ashfox_voxel_core::Error),
+#[derive(Clone, Debug)]
+pub(crate) struct CoverFailure {
+    status: PinStatus,
+    pub(super) message: String,
+}
+
+impl CoverFailure {
+    pub(super) fn budget(message: impl Into<String>) -> Self {
+        Self {
+            status: PinStatus::OverBudget,
+            message: message.into(),
+        }
+    }
+
+    pub(super) fn voxel(stage: &str, error: ashfox_voxel_core::Error) -> Self {
+        use ashfox_voxel_core::Error;
+        let message = format!("{stage}: {error:?}");
+        match error {
+            Error::Capacity | Error::BrickCapacity { .. } => Self::budget(message),
+            _ => message.into(),
+        }
+    }
+
+    pub(super) fn context(self, label: impl std::fmt::Display) -> Self {
+        Self {
+            message: format!("{label}: {}", self.message),
+            ..self
+        }
+    }
+}
+
+impl From<String> for CoverFailure {
+    fn from(message: String) -> Self {
+        Self {
+            status: PinStatus::Unavailable,
+            message,
+        }
+    }
+}
+impl From<&str> for CoverFailure {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+impl From<ashfox_spatial::RegionalError> for CoverFailure {
+    fn from(error: ashfox_spatial::RegionalError) -> Self {
+        match error {
+            ashfox_spatial::RegionalError::Budget => Self::budget(error.to_string()),
+            _ => error.to_string().into(),
+        }
+    }
+}
+impl From<CoverFailure> for String {
+    fn from(error: CoverFailure) -> String {
+        error.message
+    }
 }
 
 pub(super) struct Rejection {
-    cover: super::voxels::Cover,
+    cover: Option<super::voxels::Cover>,
     revision: RegionalRevision,
-    // The requesting tile is known even when a whole subscription fails.
-    tile: Option<TileKey>,
-    reason: CoverFailure,
-}
-
-impl Rejection {
-    pub(super) fn message(&self) -> String {
-        let why = match &self.reason {
-            CoverFailure::Load(why) => why.clone(),
-            #[cfg(feature = "render")]
-            CoverFailure::Pages(why) => format!("voxel pages: {why:?}"),
-            #[cfg(feature = "render")]
-            CoverFailure::Binding(why) => format!("fragment binding: {why:?}"),
-        };
-        format!(
-            "generation {} revision {} request {:?}: {why}",
-            self.revision.generation, self.revision.revision, self.tile
-        )
-    }
+    pub(super) message: String,
 }
 
 pub(crate) struct OpenWorld {
@@ -176,7 +209,7 @@ pub(crate) struct OpenWorld {
     pub(crate) incoming: Option<(super::voxels::Cover, Arc<super::voxels::Resident>)>,
     pub(super) rejected: Option<Rejection>,
     frames: Option<Arc<super::voxels::Instances>>,
-    reading_frames: Option<Task<Result<Arc<super::voxels::Instances>, String>>>,
+    reading_frames: Option<Task<Result<Arc<super::voxels::Instances>, CoverFailure>>>,
     pub(super) interests: Arc<std::sync::Mutex<super::spatial::Interests>>,
     pub(super) retained: std::collections::BTreeSet<TileKey>,
     pub(super) concurrency: usize,
@@ -321,45 +354,32 @@ impl OpenWorld {
     pub(super) fn rejected(&self, cover: &super::voxels::Cover) -> bool {
         self.rejected
             .as_ref()
-            .is_some_and(|r| r.revision == self.base && r.cover == *cover)
+            .is_some_and(|r| r.revision == self.base && r.cover.as_ref() == Some(cover))
     }
 
-    pub(super) fn reject(&mut self, cover: super::voxels::Cover, reason: CoverFailure) {
-        use super::PinStatus;
+    pub(super) fn reject(&mut self, cover: Option<super::voxels::Cover>, reason: CoverFailure) {
         let side = self.index.header.tile_blocks as i32 / 16;
-        let tile = cover
-            .eyes
-            .first()
-            .map(|[x, _, z]| TileKey::new(0, x.div_euclid(side), z.div_euclid(side)))
-            .or_else(|| cover.pins.first().copied());
-        let rejected = Rejection {
-            cover,
-            revision: self.base.clone(),
-            tile,
-            reason,
-        };
-        if !self.announced {
-            self.failure = Some(rejected.message());
+        let tile = cover.as_ref().and_then(|c| {
+            c.eyes
+                .first()
+                .map(|[x, _, z]| TileKey::new(0, x.div_euclid(side), z.div_euclid(side)))
+                .or_else(|| c.pins.first().copied())
+        });
+        let message = format!(
+            "generation {} revision {} request {tile:?}: {}",
+            self.base.generation, self.base.revision, reason.message
+        );
+        let epoch = cover.as_ref().map_or(self.epoch, |c| c.epoch);
+        let refused = self.announced && self.interests.lock().unwrap().reject(epoch, reason.status);
+        if !self.announced || (cover.is_none() && !refused) {
+            self.failure = Some(message);
             return;
         }
-        let budget = match &rejected.reason {
-            CoverFailure::Load(why) => why.contains("Capacity"),
-            #[cfg(feature = "render")]
-            CoverFailure::Pages(error) | CoverFailure::Binding(error) => matches!(
-                error,
-                ashfox_voxel_core::Error::Capacity | ashfox_voxel_core::Error::BrickCapacity { .. }
-            ),
-        };
-        let status = if budget {
-            PinStatus::OverBudget
-        } else {
-            PinStatus::Unavailable
-        };
-        self.interests
-            .lock()
-            .unwrap()
-            .reject(rejected.cover.epoch, status);
-        self.rejected = Some(rejected);
+        self.rejected = Some(Rejection {
+            cover,
+            revision: self.base.clone(),
+            message,
+        });
     }
 
     /// A voxel leaf has no static ground mesh. Until the draw exists, even
@@ -393,7 +413,7 @@ impl OpenWorld {
             match result {
                 Ok(frames) => self.frames = Some(frames),
                 Err(e) => {
-                    self.failure = Some(e);
+                    self.failure = Some(e.message);
                     return false;
                 }
             }
@@ -506,7 +526,7 @@ impl OpenWorld {
             let cells = match result {
                 Ok(c) => c,
                 Err(why) => {
-                    self.reject(cover, CoverFailure::Load(why));
+                    self.reject(Some(cover), why);
                     return false;
                 }
             };
@@ -587,6 +607,7 @@ impl OpenWorld {
                 self.failure = Some(format!("spatial interest: {reason:?}"));
             }
             if self.epoch != book.epoch {
+                self.rejected = None;
                 self.epoch = book.epoch;
                 self.concurrency = book.plan.concurrency;
                 self.retained = book

@@ -1160,7 +1160,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     Ok(next) => next,
                     Err(why) => {
                         drop(book);
-                        open.reject(cover, CoverFailure::Pages(why));
+                        open.reject(Some(cover), CoverFailure::voxel("voxel pages", why));
                         continue;
                     }
                 };
@@ -1171,7 +1171,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 {
                     next.despawn(ecs);
                     drop(book);
-                    open.reject(cover, CoverFailure::Binding(why));
+                    open.reject(Some(cover), CoverFailure::voxel("fragment binding", why));
                     continue;
                 }
                 if let Some(old) = open.picture.pages.take() {

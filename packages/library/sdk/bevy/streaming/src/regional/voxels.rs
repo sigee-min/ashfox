@@ -1,7 +1,10 @@
 //! Regional voxel asset scheduling and view selection.
 #[cfg(feature = "render")]
 use self::core::{CELLS, Error};
-use super::{source::RegionalSource, world::Eye};
+use super::{
+    source::RegionalSource,
+    world::{CoverFailure, Eye},
+};
 use ashfox_bevy_foundation::regional::{
     REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype, RegionalHeader, RegionalIndex,
     RegionalPlacement, RegionalRevision, TileKey,
@@ -104,7 +107,7 @@ pub(super) fn load(
     cover: Cover,
     frames: Arc<Instances>,
     prior: Option<Arc<Cells>>,
-) -> Task<Result<Cells, String>> {
+) -> Task<Result<Cells, CoverFailure>> {
     IoTaskPool::get().spawn(async move {
         let input = Input::prepare(
             source,
@@ -118,7 +121,7 @@ pub(super) fn load(
         AsyncComputeTaskPool::get()
             .spawn(async move {
                 Resident::open(input, &index.header, prior.as_ref())
-                    .map_err(|e| format!("regional brick product: {e:?}"))
+                    .map_err(|e| CoverFailure::voxel("regional brick product", e))
             })
             .await
     })

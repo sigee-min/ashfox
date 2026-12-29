@@ -58,6 +58,7 @@ pub(super) async fn image(
                 .await
         })
         .await
+        .map_err(Into::into)
 }
 
 type Layer = (usize, u32);
