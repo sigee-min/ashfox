@@ -199,16 +199,18 @@ const createProbeGrid = (bounds: THREE.Box3, blockOrigin: THREE.Vector3): LightP
  * no second compile of the surface program. Double-sided, so a probe inside a wall sees that wall
  * and not the lit world behind its culled back faces.
  */
-const withDiffuseStandIns = (root: THREE.Object3D, exposure: number, run: () => void): void => {
+const withDiffuseStandIns = (root: THREE.Object3D, run: () => void): void => {
   const standIns = new Map<THREE.MeshStandardMaterial, THREE.MeshLambertMaterial>();
-  const standIn = (source: THREE.MeshStandardMaterial): THREE.MeshLambertMaterial => {
+  const standIn = (source: THREE.Material): THREE.Material => {
+    // Relighting an unlit effect would bounce unshadowed sunlight into sealed rooms.
+    if (!isThreeStandardMaterial(source)) return source;
     const known = standIns.get(source);
     if (known) return known;
     const { map, color, emissive, emissiveMap, emissiveIntensity, vertexColors } = source;
     const { alphaTest, transparent, opacity, depthWrite, clippingPlanes } = source;
     const created = new THREE.MeshLambertMaterial({
       ...{ map, color, emissive, emissiveMap, vertexColors },
-      emissiveIntensity: emissiveIntensity * exposure,
+      emissiveIntensity,
       ...{ alphaTest, transparent, opacity, depthWrite, clippingPlanes },
       side: THREE.DoubleSide,
       shadowSide: THREE.DoubleSide,
@@ -321,7 +323,6 @@ const createEnclosedRig = (
   // Stands in for the probes in further passes: hiding the grid would compile a second program.
   const unlit = new THREE.Data3DTexture(new Uint8Array(4), 1, 1, 1);
   unlit.needsUpdate = true;
-  const candela = new WeakMap<THREE.PointLight, number>();
   const subjects = new WeakMap<THREE.Object3D, EnclosedSubject>();
   let paneSky = scene.environment;
   // One probe volume lives in the scene, so no earlier subject lights the next bake.
@@ -357,7 +358,7 @@ const createEnclosedRig = (
     scene.background = null;
     add.visible = false;
     try {
-      withDiffuseStandIns(subject.root, scene.userData.__ashfoxPreExposure, () =>
+      withDiffuseStandIns(subject.root, () =>
         grid.bake(renderer, scene, { cubemapSize: 8, near: 0.05, far: 5000, bounces: 0 }),
       );
     } finally {
@@ -423,7 +424,6 @@ const createEnclosedRig = (
       const subject = readEnclosedSubject(root);
       for (const light of subject.lights) {
         lampChromaticity(light.color);
-        candela.set(light, light.intensity);
       }
       subjects.set(root, subject);
     },
@@ -431,13 +431,11 @@ const createEnclosedRig = (
       const subject = subjects.get(scene.children.find((child) => subjects.has(child))!);
       const sun = atmosphere.getObjectByName('ashfoxWorldSunLight') as THREE.DirectionalLight;
       if (!subject) throw new Error('Enclosed rendering needs a prepared subject in the scene');
-      const exposure = scene.userData.__ashfoxPreExposure;
-      for (const light of subject.lights) light.intensity = candela.get(light)! * exposure;
       fitSunShadow(sun, subject.bounds, LOOK_QUALITY_TIERS[quality].csmMapSize);
       paneSky = bindEnclosedSky(scene, subject, paneSky);
       // A build replay moves its cut; the occluders are baked again every four blocks of it.
       const plane = subject.materials[0]?.clippingPlanes?.[0];
-      const key = `${exposure}/${plane ? Math.floor(plane.constant / 4) : ''}`;
+      const key = `${scene.userData.__ashfoxStage}/${plane ? Math.floor(plane.constant / 4) : ''}`;
       if (baked?.subject !== subject || baked.key !== key) bake(subject, key);
       addOverflow(subject, sun, view);
     },
@@ -637,7 +635,7 @@ const mountStudio = (
     let receivers = false;
     let screenEffects = Boolean(rig);
     const postOptions = (dtSeconds = 0) => ({
-      exposureEv: sceneExposure(root),
+      exposureEv: sceneExposure(root, camera),
       dtSeconds,
       // Plain assets need only exposure and the graded composite.
       effectWeight: Number(screenEffects),

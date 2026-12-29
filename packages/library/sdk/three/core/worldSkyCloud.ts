@@ -89,7 +89,6 @@ export const createRayMaterial = (sky: THREE.ShaderMaterial['uniforms']): THREE.
       uCloudZ: { value: new THREE.Vector2() },
       uCloudScale: { value: new THREE.Vector2() },
       uCloudRadius: { value: 0 },
-      toneMappingExposure: { value: 1 },
     },
     vertexShader: SKY_CLOUD_VERT,
     fragmentShader: threeAdapter().shaders.worldSkyFrag,
@@ -151,7 +150,6 @@ function createSkyCloudPass(skyUniforms: THREE.ShaderMaterial['uniforms'], radiu
   return {
     /** Uniforms of the sky material that composites the pass. */
     uniforms,
-    exposure: r.toneMappingExposure as { value: number },
     draw(renderer: THREE.WebGLRenderer, camera: THREE.Camera, sky: THREE.Object3D): void {
       renderer.getCurrentViewport(viewport);
       const width = Math.ceil(viewport.z / SKY_CLOUD_BLOCK);
@@ -217,10 +215,6 @@ export function createSkyDome(
     sky,
     material,
     envMaterial,
-    /** The stage's exposure: the block choice compares display codes. */
-    expose(renderer: THREE.WebGLRenderer | undefined): void {
-      if (renderer) clouds.exposure.value = renderer.toneMappingExposure;
-    },
     dispose(): void {
       sky.geometry.dispose();
       material.dispose();

@@ -617,7 +617,6 @@ export class ThreeWaterSnapshotPool {
             hiddenWaterCount = i + 1;
           }
           renderer.toneMapping = THREE.NoToneMapping;
-          renderer.toneMappingExposure = 1;
           renderer.setRenderTarget(target);
           if (
             selectScenePomDepthVariants(
@@ -795,7 +794,6 @@ export class ThreeWaterSnapshotPool {
         renderer,
         () => {
           renderer.toneMapping = THREE.NoToneMapping;
-          renderer.toneMappingExposure = 1;
           renderer.autoClear = false;
           renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
           view.scene.background = null;

@@ -42,7 +42,6 @@ function allocate(
   colors.forEach((format, i) => {
     const texture = target.textures[i]!;
     [texture.format, texture.type] = formats[format];
-    if (i === 2) texture.minFilter = texture.magFilter = THREE.LinearFilter;
   });
   if (depth && slot !== 'gbuffer')
     target.depthTexture = shared ?? new THREE.DepthTexture(w, h, THREE.UnsignedIntType);

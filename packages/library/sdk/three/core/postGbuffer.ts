@@ -388,7 +388,8 @@ const syncProxyWetness = (
   const hasPackedAtlas = Boolean(ud.ashfoxTerrainArray || getArraySurface(src));
   const rough = std ? std.roughness : readUniformFloat(src, 'roughness', 0.85);
   // glTF packed terrain sets metallicFactor=1 as a multiplier for orm.b (0 on dielectrics).
-  const metal = hasPackedAtlas ? 0 : std ? std.metalness : readUniformFloat(src, 'metalness', 0);
+  const metal =
+    hasPackedAtlas && !ormhTex ? 0 : std ? std.metalness : readUniformFloat(src, 'metalness', 0);
   const puddle = readUniformFloat(src, 'uAshfoxPuddleCoverage', puddleCoverage);
   const wet = readUniformFloat(src, 'uAshfoxSurfaceWetness', surfaceWetness);
   const rain = readUniformFloat(src, 'uAshfoxRainIntensity', rainIntensity);
@@ -413,7 +414,7 @@ const syncProxyWetness = (
   readUniformVec4(src, 'uAshfoxWetRipple', wetRippleTmp, DEFAULT_WET_RIPPLE);
   (u.uWetRippleParams!.value as THREE.Vector2).set(wetRippleTmp.x, wetRippleTmp.y);
   u.uWetDryCutoff!.value = wetRippleTmp.w;
-  u.uHasPackedOrmh!.value = ormhTex ? 1 : 0;
+  u.uHasPackedOrmh!.value = ormhTex && (hasPackedAtlas || std?.metalnessMap === ormhTex) ? 1 : 0;
   u.uHasLayerWetTex!.value = layerWet.active;
   u.uLayerWetTex!.value = layerWet.tex;
   setTexUniform(u, 'uHasRoughnessMap', 'uRoughnessMap', ormhTex, fallbackTex);
@@ -465,7 +466,6 @@ const syncProxyEmissive = (
 
 /** Shared G-buffer proxy cache and MRT render pass for AshfoxPostGraph. */
 export class PostGbufferPass {
-  private readonly preExposure = { value: 1 };
   private readonly proxies = new Map<THREE.Material, ProxyVariants>();
   private readonly layerWetCache = new Map<THREE.Material, THREE.DataTexture>();
   private readonly disposeHooks = new Map<THREE.Material, () => void>();
@@ -625,7 +625,7 @@ export class PostGbufferPass {
         uEmissiveArrGrid: { value: new THREE.Vector2(1, 1) },
         uEmissiveColor: { value: new THREE.Color(0, 0, 0) },
         uEmissiveIntensity: { value: 0 },
-        uScenePreExposure: this.preExposure,
+        uReceiverColor: { value: new THREE.Color() },
         uIsTransparent: { value: 0 },
         uStaticAo: { value: POST_MATERIAL_DEFAULTS.ao },
         uPomDepthM: { value: 0 },
@@ -745,6 +745,9 @@ export class PostGbufferPass {
       );
     }
     setTexUniform(u, 'uHasEmissiveMap', 'uEmissiveMap', sources.emissiveTex, this.fallbackTex);
+    const receiver = u.uReceiverColor!.value as THREE.Color;
+    if (std) receiver.copy(std.color);
+    else receiver.set(0);
     syncProxyEmissive(u, ud, std);
   }
 
@@ -904,7 +907,6 @@ export class PostGbufferPass {
     rippleTime = 0,
   ): number {
     const renderer = this.renderer;
-    this.preExposure.value = scene.userData.__ashfoxPreExposure ?? 1;
     const prevClearAlpha = renderer.getClearAlpha();
     renderer.getClearColor(this.clearColorTmp);
     let swapped = 0;

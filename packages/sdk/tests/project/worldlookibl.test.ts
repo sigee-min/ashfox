@@ -59,7 +59,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
     import { createAshfoxWorldAtmosphere } from './packages/library/sdk/three/adapters/v185';
     export async function run(p: any) {
       const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
-      renderer.setSize(16, 16, false);
+      renderer.setSize(16, 16, false); renderer.toneMapping = THREE.LinearToneMapping;
       const gl = renderer.getContext();
       let detachRestoredExposure = true, rainEnvReused = true, restoreErr = 0, preRestoreErr = 0;
       const rainCycle: number[][] = [];
@@ -102,7 +102,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
           const fGeo = new THREE.PlaneGeometry(160, 160), fOM = new THREE.Mesh(fGeo, opaque.material), fRM = new THREE.Mesh(fGeo, sphere.material);
           fOM.position.z = fRM.position.z = -150; farO.add(fOM); farR.add(fRM); farO.fog = farR.fog = scene.fog; atmo.prepareRoot(farO); atmo.prepareRoot(farR);
           cam.position.set(0, 4, 0);
-          const sky = (tx: number, ty: number, tz: number) => { cam.lookAt(tx, ty, tz); cam.updateMatrixWorld(true); atmo.updateStill(cam); renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1; const r = readCenter(scene, cam); renderer.toneMapping = THREE.NoToneMapping; renderer.toneMappingExposure = 1; return [r[0] + r[1] + r[2], Math.max(...r)] as const; };
+          const sky = (tx: number, ty: number, tz: number) => { cam.lookAt(tx, ty, tz); cam.updateMatrixWorld(true); atmo.updateStill(cam); renderer.toneMapping = THREE.AgXToneMapping; const r = readCenter(scene, cam); renderer.toneMapping = THREE.LinearToneMapping; return [r[0] + r[1] + r[2], Math.max(...r)] as const; };
           const env0 = scene.environment;
           const surfaces = () => {
             probeScene.environment = reflScene.environment = farO.environment = farR.environment = scene.environment;
@@ -221,10 +221,19 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
   assert.ok(g.sunColor[0]! > g.sunColor[2]! * 1.4);
   const br = [g, s, o].map((p) => (p.sunColor[0]! > 0 ? p.sunColor[2]! / p.sunColor[0]! : NaN));
   assert.ok(br.every(Number.isFinite) && br[0]! < br[1]! && br[1]! < br[2]!);
-  assert.ok(Math.abs(o.exposure - 2 ** 0.3) < 1e-6 && Math.abs(g.exposure - 2 ** -0.4) < 1e-6);
+  const noon = 2 ** -defaultAtmo.photometry[1]!.ev100 / 1.2;
+  const golden = 2 ** -baseAtmosphere().photometry[2]!.ev100 / 1.2;
+  assert.ok(
+    Math.abs(o.exposure / noon - 2 ** 0.3) < 1e-6 &&
+      Math.abs(g.exposure / golden - 2 ** -0.4) < 1e-6,
+  );
   assert.ok(g.iblWarmth > s.iblWarmth * 1.15);
   assert.ok(result.goldenSkySunB < 0.5 && result.noonSkySunB > 0.7);
-  assert.ok(Math.abs(result.switchExposure - 2 ** -0.5) < 1e-6);
+  assert.ok(
+    Math.abs(
+      result.switchExposure / (2 ** -baseAtmosphere().photometry[1]!.ev100 / 1.2) - 2 ** -0.5,
+    ) < 1e-6,
+  );
   assert.equal(result.rainEnvReused, false, 'weather reaches scene.environment');
   const near = (a: readonly number[], b: readonly number[]) =>
     a.every((v, i) => Math.abs(v - b[i]!) <= 1);

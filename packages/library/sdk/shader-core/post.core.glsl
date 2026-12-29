@@ -213,8 +213,8 @@ vec3 ashfoxPostAgxContrast(vec3 x) {
     - 0.00232;
 }
 
-vec3 ashfoxPostAgxLinear(vec3 colorLinear, float exposureMul) {
-  vec3 scene = max(colorLinear * exposureMul, ashfoxVec3(0.0));
+vec3 ashfoxPostAgxLinear(vec3 colorLinear) {
+  vec3 scene = max(colorLinear, ashfoxVec3(0.0));
   float peak = max(scene.r, max(scene.g, scene.b));
   // Fit the whole ray to the AgX ceiling before the log. Equal colours at
   // different over-range exposures then reach the same curve coordinates.
@@ -251,13 +251,6 @@ vec3 ashfoxPostLinearToSrgb(vec3 c) {
     lin.g <= 0.0031308 ? lo.g : hi.g,
     lin.b <= 0.0031308 ? lo.b : hi.b
   );
-}
-
-vec3 ashfoxPostApplyGtao(vec3 sceneLinear, vec3 emissiveLinear, float ao, float indirectShare) {
-  float clampedAo = clamp(ao, 0.0, 1.0);
-  vec3 base = max(sceneLinear - max(emissiveLinear, ashfoxVec3(0.0)), ashfoxVec3(0.0));
-  float factor = mix(1.0, clampedAo, clamp(indirectShare, 0.0, 1.0));
-  return base * factor + max(emissiveLinear, ashfoxVec3(0.0));
 }
 
 // Phase 2 camera optics: auto-exposure metering, asymmetric adaptation, and TAA resolve.
@@ -338,27 +331,13 @@ vec3 ashfoxPostYCoCgToRgb(vec3 ycocg) {
   return max(vec3(y + co - cg, y + cg, y - co - cg), ashfoxVec3(0.0));
 }
 
-float ashfoxPostTaaExposureWeight(float prevExpMul, float currExpMul, float baseAlpha) {
-  float p = max(prevExpMul, 1e-6);
-  float c = max(currExpMul, 1e-6);
-  float jump = abs(log2(c / p));
-  float relax = saturate(jump * 0.5);
-  return clamp(mix(baseAlpha, 1.0, relax), 0.0, 1.0);
-}
-
-vec3 ashfoxPostCompensateExposure(vec3 colorLinear, float prevExpMul, float currExpMul) {
-  float ratio = clamp(max(currExpMul, 1e-6) / max(prevExpMul, 1e-6), 0.25, 4.0);
-  return max(colorLinear * ratio, ashfoxVec3(0.0));
-}
-
 float ashfoxPostTaaAlpha(
   float baseAlpha,
   float reactiveWeight,
   float reliefWeight,
   float prevDepthM,
   float currDepthM,
-  float prevExpMul,
-  float currExpMul,
+  float historyRatio,
   float historyValid,
   int outOfBounds
 ) {
@@ -374,7 +353,7 @@ float ashfoxPostTaaAlpha(
       return 1.0;
     }
   }
-  float expAlpha = ashfoxPostTaaExposureWeight(prevExpMul, currExpMul, baseAlpha);
+  float expAlpha = mix(baseAlpha, 1.0, saturate(abs(log2(historyRatio)) * 0.5));
   float reactive = saturate(reactiveWeight);
   float relief = saturate(reliefWeight) * 0.45;
   return clamp(max(expAlpha, max(reactive, relief)), 0.03, 1.0);

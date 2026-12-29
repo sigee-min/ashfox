@@ -343,6 +343,9 @@ const syncMotionMaterial = (
   u.uRoughnessMap!.value = std?.roughnessMap ?? fallbackTex;
   u.uHasEmissiveMap!.value = std?.emissiveMap ? 1 : 0;
   u.uEmissiveMap!.value = std?.emissiveMap ?? fallbackTex;
+  const receiver = u.uReceiverColor!.value as THREE.Color;
+  if (std) receiver.copy(std.color).multiplyScalar(1 - std.metalness);
+  else receiver.set(0);
   syncMotionEmissive(u, std, ud);
   u.uIsTransparent!.value = isTrans ? 1 : 0;
 };
@@ -585,7 +588,7 @@ export class PostMotionPass {
         uEmissiveMap: { value: this.fallbackTex },
         uEmissiveColor: { value: new THREE.Color(0, 0, 0) },
         uEmissiveIntensity: { value: 0 },
-        uScenePreExposure: { value: 1 },
+        uReceiverColor: { value: new THREE.Color() },
         uIsTransparent: { value: 0 },
         uForceReactive: { value: 0 },
       },
@@ -593,7 +596,6 @@ export class PostMotionPass {
     motionMat.onBeforeRender = (_renderer, _scene, _camera, _geometry, object) => {
       const binding = this.motionBindings.get(object);
       if (!binding) return;
-      motionMat.uniforms.uScenePreExposure!.value = _scene.userData.__ashfoxPreExposure ?? 1;
       this.applyMotionBinding(motionMat.uniforms, binding);
       motionMat.uniformsNeedUpdate = true;
     };

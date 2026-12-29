@@ -379,7 +379,6 @@ function rankLightBin(
   { ranked, reserved, center, frustum, roomLighting }: LightSelectionScratch,
   reserve: number,
   order: number,
-  peakExposure: number,
 ): number {
   for (let i = 0; i < bin.length; i += 1) {
     const entry = bin[i]!;
@@ -392,8 +391,8 @@ function rankLightBin(
     const dz = position.z - z;
     const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
     // A distant fixture can still light a visible receiver. Rank all resident
-    // sources by projected reach at the brightest permitted adaptation.
-    const peak = source.data.intensity * peakExposure * (source.outdoor ? outdoorLevel : 1);
+    // sources by physical reach, independently of the observing camera.
+    const peak = source.data.intensity * (source.outdoor ? outdoorLevel : 1);
     const reach = Math.min(effectiveLightRadius(source), Math.sqrt(peak * 255));
     if (reach <= 0) continue;
     // A close view through an opening still needs the lamp's shadow cube.
@@ -432,7 +431,6 @@ export function rankNearbyLights(
   count: number,
   outdoorLevel: number,
   scratch: LightSelectionScratch,
-  peakExposure = 1,
 ): LightRanking | undefined {
   const { ranked, reserved, selected } = scratch;
   ranked.size = reserved.size = 0;
@@ -443,17 +441,7 @@ export function rankNearbyLights(
   let order = 0;
   for (const row of lightIndex.bins.values()) {
     for (const bin of row.values())
-      order = rankLightBin(
-        bin,
-        position,
-        forward,
-        count,
-        outdoorLevel,
-        scratch,
-        reserve,
-        order,
-        peakExposure,
-      );
+      order = rankLightBin(bin, position, forward, count, outdoorLevel, scratch, reserve, order);
   }
   for (let i = 0; i < reserved.size; i += 1) {
     insertSelected(selected, reserved.values[i]!, count);

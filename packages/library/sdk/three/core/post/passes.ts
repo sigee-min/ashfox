@@ -4,7 +4,11 @@
 import * as THREE from 'three';
 import { threeAdapter } from '../adapter';
 import { getWorldSunVisibilityPass } from '../sunVisibility';
-import { compileWorldPass, disposeWorldPassMaterial } from '../regionalPrograms';
+import {
+  compileWorldPass,
+  disposeWorldPassMaterial,
+  prepareForwardExposure,
+} from '../regionalPrograms';
 import type { LookQualityTier } from '../../../spec/look';
 import {
   POST_BLOOM,
@@ -38,6 +42,7 @@ import {
   uniformsOf,
   type PostFrameStats,
   type PostPassMaterials,
+  type ExposureFrame,
   type PostRenderOptions,
 } from './config';
 
@@ -45,7 +50,7 @@ const TAA_SHARED_KEYS = [
   'uSceneColorTex',
   'uDepthNormalTex',
   'uVelocityTex',
-  'uExposureTex',
+  'uHistoryRatio',
   'uShaftTex',
   'uShaftSigmaM',
   'uShaftIntensity',
@@ -56,6 +61,7 @@ const TAA_SHARED_KEYS = [
 const syncLiveEnvUniforms = (
   u: Record<string, PostUniformValue>,
   scene: THREE.Scene | undefined,
+  scale: number,
   options: PostRenderOptions | undefined,
 ): void => {
   const skyObj = scene?.getObjectByName('ashfoxWorldSky');
@@ -69,6 +75,8 @@ const syncLiveEnvUniforms = (
   if (options?.envZenith) zen.copy(options.envZenith);
   else if (su?.uZenith?.value instanceof THREE.Color) zen.copy(su.uZenith.value);
   else zen.set(0);
+  hor.multiplyScalar(scale);
+  zen.multiplyScalar(scale);
   u.uEnvStorm!.value = options?.envStorm ?? Number(su?.uRainHaze?.value ?? 0);
   u.uEnvCloudCover!.value = options?.envCloudCover ?? Number(su?.uCloudCover?.value ?? 0);
 };
@@ -87,6 +95,7 @@ export const resolveUiObjects = (
       uiRoots.add(obj);
       return;
     }
+    prepareForwardExposure(obj);
     for (let i = 0; i < obj.children.length; i += 1) visit(obj.children[i]!);
   };
   for (let i = 0; i < scene.children.length; i += 1) visit(scene.children[i]!);
@@ -253,6 +262,7 @@ export class PostPipeline {
   historyHasData = false;
   taaHistoryRead = 0;
   taaHistoryHasData = false;
+  historyRatio = 1;
   exposureRead = 0;
   exposureHasData = false;
   frameIndex = 0;
@@ -414,13 +424,13 @@ export class PostPipeline {
   runAutoExposure(
     ae: AutoExposureConfig,
     sceneColorTex: THREE.Texture,
-    ev: number,
+    exposure: ExposureFrame,
     reset: boolean,
     dt = 1 / 60,
     shaftTex: THREE.Texture = this.fallbackTex,
     useShafts = false,
     shaftIntensity = 0,
-  ): { readonly tex: THREE.Texture; readonly passes: number } {
+  ): number {
     const [readExp, writeExp] = this.pingPong(
       this.exposureRead,
       this.targets.exposureA!,
@@ -431,6 +441,7 @@ export class PostPipeline {
     lu.uShaftTex!.value = shaftTex;
     lu.uShaftIntensity!.value = shaftIntensity;
     lu.uUseShafts!.value = useShafts ? 1 : 0;
+    lu.uMeterScale!.value = exposure.meterScale;
     lu.uMinLum!.value = ae.minLuminance;
     lu.uMaxLum!.value = ae.maxLuminance;
     lu.uVignetteWeight!.value = ae.vignetteWeight;
@@ -447,26 +458,18 @@ export class PostPipeline {
     au.uBrightSpeed!.value = ae.adaptBrightSpeed;
     au.uDarkSpeed!.value = ae.adaptDarkSpeed;
     au.uDtSeconds!.value = Math.max(0, dt);
-    au.uManualEv!.value = ev;
+    au.uManualEv!.value = exposure.meterEv;
     au.uReset!.value = reset || !this.exposureHasData ? 1 : 0;
     this.drawQuad(this.mats.lumaAdapt, writeExp);
     this.exposureRead = 1 - this.exposureRead;
     this.exposureHasData = true;
-    return { tex: writeExp.texture, passes };
+    return passes;
   }
 
-  private runBloom(
-    sceneTex: THREE.Texture,
-    expTex: THREE.Texture,
-    useAutoExp: boolean,
-    exposureMul: number,
-  ) {
+  private runBloom(sceneTex: THREE.Texture) {
     const { bloomDown, bloomUp } = this.targets;
     const eu = uniformsOf(this.mats.bloomExtract);
-    eu.uExposureMul!.value = exposureMul;
     eu.uSceneColorTex!.value = sceneTex;
-    eu.uExposureTex!.value = expTex;
-    eu.uUseAutoExposure!.value = useAutoExp ? 1 : 0;
     this.drawQuad(this.mats.bloomExtract, bloomDown[0]!);
     let passes = 1 + this.downPyramid(this.mats.bloomDown, 'uSourceTex', bloomDown);
     let tex = bloomDown[bloomDown.length - 1]!.texture;
@@ -541,9 +544,10 @@ export class PostPipeline {
     su.uSteps!.value = spec.ssrSteps;
     su.uMaxDistM!.value = spec.ssrMaxDistM;
     su.uHistoryValid!.value = ssrReset ? 0 : 1;
+    su.uHistoryRatio!.value = this.historyRatio;
     su.uHistoryAlpha!.value = spec.historyAlpha;
     su.uUseHistory!.value = useHistory ? 1 : 0;
-    syncLiveEnvUniforms(su, scene, options);
+    syncLiveEnvUniforms(su, scene, this.renderer.toneMappingExposure, options);
     if (camera) this.invViewTmp.copy(camera.matrixWorld);
     const sun = producers && !producers.isDisposed() ? producers.sunVisibility : undefined;
     if (sun?.active && sun.uniforms.uAshfoxSunVisDir.value.w > 0.001) {
@@ -715,26 +719,22 @@ export class PostPipeline {
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
     sceneColorTex: THREE.Texture,
-    expTex: THREE.Texture,
     shaft: { readonly tex: THREE.Texture; readonly sigmaM: number; readonly active: boolean },
     shaftIntensity: number,
     readHist: THREE.WebGLRenderTarget,
     writeHist: THREE.WebGLRenderTarget,
     camSpec: (typeof TEMPORAL_CAMERA_TIERS)[LookQualityTier],
-    ev: number,
     flags: number,
-    aoApplied: boolean,
     options?: PostRenderOptions,
   ): number {
     const [dnTex, matTex, emTex] = this.targets.gbuffer!.textures as THREE.Texture[];
     const velTex = this.targets.resolvedVelocity!.texture;
-    const [useGtao, useSsr, useBloom, useAgx, useTaa, useAutoExp, taaReset] = [
+    const [useGtao, useSsr, useBloom, useAgx, useTaa, taaReset] = [
       (flags & 1) !== 0,
       (flags & 2) !== 0,
       (flags & 4) !== 0,
       (flags & 8) !== 0,
       (flags & 16) !== 0,
-      (flags & 32) !== 0,
       (flags & 64) !== 0,
     ];
     const [readTaa, writeTaa] = this.pingPong(
@@ -754,7 +754,7 @@ export class PostPipeline {
     cu.uSceneColorTex!.value = sceneColorTex;
     cu.uDepthNormalTex!.value = dnTex!;
     cu.uVelocityTex!.value = velTex;
-    cu.uExposureTex!.value = expTex;
+    cu.uHistoryRatio!.value = this.historyRatio;
     cu.uShaftTex!.value = shaft.tex;
     cu.uShaftSigmaM!.value = shaft.sigmaM;
     cu.uShaftIntensity!.value = shaftIntensity;
@@ -789,11 +789,10 @@ export class PostPipeline {
       this.frameIndex = (this.frameIndex + 1) % Math.max(1, camSpec.jitterFrames);
       passes += 1;
     }
-    const exposureMul = 2 ** ev;
     const bloomSourceTex = useTaa ? writeTaa.texture : sceneColorTex;
     const bloom =
       useBloom && this.targets.bloomDown.length > 0
-        ? this.runBloom(bloomSourceTex, expTex, useAutoExp, exposureMul)
+        ? this.runBloom(bloomSourceTex)
         : { tex: this.fallbackTex, passes: 0 };
     cu.uMaterialTex!.value = matTex!;
     cu.uEmissiveTex!.value = emTex!;
@@ -802,20 +801,17 @@ export class PostPipeline {
     cu.uBloomTex!.value = bloom.tex;
     cu.uHistoryTex!.value = readHist.texture;
     cu.uTaaTex!.value = writeTaa.texture;
-    cu.uExposureMul!.value = exposureMul;
     const weight = options?.effectWeight ?? 1;
     cu.uEffectWeight!.value = weight;
     cu.uBloomIntensity!.value = POST_BLOOM.energy * weight;
-    cu.uIndirectShare!.value = options?.indirectShare ?? 0.85;
     cu.uVignetteStrength!.value = options?.transparent ? 0 : 0.18 * weight;
     bindFilmGradeUniforms(cu, options?.filmGrade);
-    cu.uUseGtao!.value = useGtao && !aoApplied ? 1 : 0;
+    cu.uUseGtao!.value = useGtao ? 1 : 0;
     cu.uUseSsr!.value = useSsr ? 1 : 0;
     cu.uUseBloom!.value = useBloom ? 1 : 0;
     cu.uUseAgx!.value = useAgx ? 1 : 0;
-    cu.uUseAutoExposure!.value = useAutoExp ? 1 : 0;
     this.invViewTmp.copy(camera.matrixWorld);
-    syncLiveEnvUniforms(cu, scene, options);
+    syncLiveEnvUniforms(cu, scene, this.renderer.toneMappingExposure, options);
     cu.uEnvIntensity!.value = scene.environment ? Math.max(0, scene.environmentIntensity) : 0;
     cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
     this.drawQuad(this.mats.composite, null);
@@ -832,7 +828,6 @@ export class PostPipeline {
     resetMotion: boolean,
     transparent: boolean,
     debugView: string,
-    indirectShare = 0.85,
     weight = 1,
     producers?: Phase2ProducerBundle,
   ): { readonly tex: THREE.Texture; readonly passes: number } {
@@ -857,7 +852,7 @@ export class PostPipeline {
       useGtao,
       resetMotion,
       producers,
-      indirectShare,
+      this.historyRatio,
       weight,
     );
     return { tex: this.targets.sceneLit!.texture, passes };
@@ -869,7 +864,7 @@ export class PostPipeline {
     tier: LookQualityTier,
     width: number,
     height: number,
-    ev: number,
+    exposure: ExposureFrame,
     proj: THREE.Matrix4,
     invProj: THREE.Matrix4,
     ae: AutoExposureConfig,
@@ -916,7 +911,6 @@ export class PostPipeline {
       resetMotion,
       Boolean(options?.transparent),
       debugView,
-      options?.indirectShare,
       options?.effectWeight,
       producers,
     );
@@ -960,44 +954,40 @@ export class PostPipeline {
       Boolean(options?.transparent),
       scene,
     );
-    const exp = useAutoExp
+    const meterPasses = useAutoExp
       ? this.runAutoExposure(
           ae,
           sceneColorTex,
-          ev,
+          exposure,
           frameReset,
           options?.dtSeconds,
           shaft.tex,
           shaft.active,
           shaftIntensity,
         )
-      : { tex: this.fallbackTex, passes: 0 };
+      : 0;
     const flags =
       (useGtao ? 1 : 0) |
       (useSsr ? 2 : 0) |
       (useBloom ? 4 : 0) |
       (useAgx ? 8 : 0) |
       (useTaa ? 16 : 0) |
-      (useAutoExp ? 32 : 0) |
       (taaReset ? 64 : 0);
     const ssrSlot: THREE.WebGLRenderTarget = ssrCompositeTex ? scratchHist : latestHist;
     const histSlot: THREE.WebGLRenderTarget = ssrCompositeTex ? latestHist : scratchHist;
     passes +=
       shaft.passes +
-      exp.passes +
+      meterPasses +
       this.compose(
         scene,
         camera,
         sceneColorTex,
-        exp.tex,
         shaft,
         shaftIntensity,
         histSlot,
         ssrSlot,
         camSpec,
-        ev,
         flags,
-        sl.passes > 0,
         options,
       );
     this.motion.commitFrame(this.targets.gbuffer!, this.targets.prevDepthNormal!);
@@ -1013,7 +1003,7 @@ export class PostPipeline {
       historyResets,
       targetAllocations,
       passes,
-      ev,
+      exposure.adaptedEv,
       gbufferSwaps,
       jitterIndex,
       0,

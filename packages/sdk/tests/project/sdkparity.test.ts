@@ -653,9 +653,9 @@ registerTest(
     const postProbes = [
       `vec4(ashfoxPostSsrWeight(0.85, 0.0, 0.0, 0.7), ashfoxPostSsrWeight(0.85, 1.0, 0.0, 0.7), ashfoxPostSsrHitValid(10.0, 10.2, 0.5, -0.5), ashfoxPostSsrHitValid(10.0, 12.0, 0.5, -0.5))`,
       `vec4(ashfoxPostBloomThreshold(vec3(0.2), 0.72, 0.35).r, ashfoxPostBloomThreshold(vec3(2.0), 0.72, 0.35).r, ashfoxPostHistoryWeight(10.0, 15.0, 0.1, 1.0), ashfoxPostHistoryWeight(10.0, 10.1, 0.1, 1.0))`,
-      `vec4(ashfoxPostAgxLinear(vec3(0.18), 1.0).r, ashfoxPostAgxLinear(vec3(1.0), 1.0).r, ashfoxPostAgxLinear(vec3(4.0), 1.0).r, ashfoxPostAgxLinear(vec3(16.0), 1.0).r)`,
+      `vec4(ashfoxPostAgxLinear(vec3(0.18)).r, ashfoxPostAgxLinear(vec3(1.0)).r, ashfoxPostAgxLinear(vec3(4.0)).r, ashfoxPostAgxLinear(vec3(16.0)).r)`,
       `vec4(ashfoxPostClipAabb(vec3(0.1), vec3(0.3), vec3(1.0, 0.2, 0.2)), 1.0)`,
-      `vec4(ashfoxPostAdaptEv(2.0, -2.0, 0.5, 1.8, 0.6, -4.0, 4.0), ashfoxPostAdaptEv(-2.0, 2.0, 0.5, 1.8, 0.6, -4.0, 4.0), ashfoxPostTaaAlpha(0.08, 0.0, 0.0, 10.0, 20.0, 1.0, 1.0, 1.0, 0), ashfoxPostTaaAlpha(0.08, 0.65, 0.0, 10.0, 10.0, 1.0, 1.0, 1.0, 0))`,
+      `vec4(ashfoxPostAdaptEv(2.0, -2.0, 0.5, 1.8, 0.6, -4.0, 4.0), ashfoxPostAdaptEv(-2.0, 2.0, 0.5, 1.8, 0.6, -4.0, 4.0), ashfoxPostTaaAlpha(0.08, 0.0, 0.0, 10.0, 20.0, 1.0, 1.0, 0), ashfoxPostTaaAlpha(0.08, 0.65, 0.0, 10.0, 10.0, 1.0, 1.0, 0))`,
       `vec4(ashfoxPostMotionUv(vec4(0.0, 0.0, 0.5, 1.0), vec4(0.2, -0.4, 0.5, 1.0)), ashfoxPostTargetEv(log(0.18), 0.18, 0.0, -4.0, 4.0), ashfoxPostTargetEv(10.0, 0.18, 0.0, -4.0, 4.0))`,
       `vec4(ashfoxPostWaterFresnel(1.0), ashfoxPostWaterFresnel(0.2), ashfoxPostWaterFresnel(0.0), ashfoxPostStormEnvRadiance(vec3(0.0, 1.0, 0.0), vec3(2.0), vec3(2.0), 0.0, 0.0, 0.02).r)`,
       `vec4(ashfoxPostStormEnvRadiance(vec3(0.0, 0.5, 0.866), vec3(0.001), vec3(0.0004), 0.78, 0.36, 0.02).b, ashfoxPostStormEnvRadiance(vec3(0.0, -0.5, 0.866), vec3(2.0), vec3(2.0), 0.0, 0.0, 0.02).r, 0.0, 1.0)`,

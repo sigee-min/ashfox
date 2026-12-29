@@ -47,6 +47,7 @@ registerTest(
         sunDir: V3;
         sunCol: V3;
         scale: number;
+        exposure: number;
         mie: number;
         alp: number;
         basis: V3[];
@@ -69,6 +70,7 @@ registerTest(
           return {
             z: u.uZenith.value.toArray(), h: u.uHorizon.value.toArray(), sunDir: u.uSunDir.value.toArray(),
             sunCol: u.uSunColor.value.toArray(), scale: u.uSkyScale.value, mie: u.uMieHalo.value, alp: u.uAlpenglow.value,
+            exposure: renderer.toneMappingExposure,
             basis: basis.map((v) => v.value.toArray()),
           };
         });
@@ -194,7 +196,9 @@ registerTest(
       const alpDelta = Math.exp(-0.001 * 5.5) * (cosT * cosT - 0.25);
       const alpGl = [0.24, 0.11, 0.03] as const;
       for (let c = 0; c < 3; c++) {
-        const res = fog[c]! - s.scale * (sky[c]! - s.sunCol[c]! * alpGl[c]! * alpEnv * alpDelta);
+        // The sky and aerial probes return physical radiance. Compare in camera-linear units.
+        const horizon = s.scale * (sky[c]! - s.sunCol[c]! * alpGl[c]! * alpEnv * alpDelta);
+        const res = (fog[c]! - horizon) * s.exposure;
         assert.ok(Math.abs(res) < 0.05, `${name}[${c}] residual=${res}`);
       }
     }

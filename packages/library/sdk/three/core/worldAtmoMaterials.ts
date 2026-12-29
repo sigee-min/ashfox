@@ -3,6 +3,7 @@ import { isAdditiveMaterial } from './glbPrepare';
 import { WORLD_LIGHT_ST_ATTRIBUTE, WORLD_SKY_EDGE_ATTRIBUTE } from '../../spec/lightBake';
 import { threeAdapter, type ThreeCsm } from './adapter';
 import { installVariantHooks } from './atlasPom';
+import { bindForwardExposure } from './regionalPrograms';
 import { splitAerialMaterialState, type AshfoxAerialMaterialState } from './helpers';
 import type { AshfoxWetnessUniforms } from './worldTypes';
 import type { AshfoxEntityWetExposureRef } from './worldWetExposure';
@@ -222,7 +223,7 @@ function bindAerialWorldMaterial(
         .replace('#include <common>', `#include <common>\n${aerial.fragPars}`)
         .replace(
           '#include <lights_fragment_begin>',
-          `totalEmissiveRadiance *= uAshfoxRoomLight.x;\n${aerial.wetnessBody}\n#include <lights_fragment_begin>`,
+          `${aerial.wetnessBody}\n#include <lights_fragment_begin>`,
         )
         .replace('#include <aomap_fragment>', aerial.lightsBody)
         // Physical sky radiance is linear HDR. Composite before the common tone map
@@ -466,6 +467,7 @@ export function createWorldMaterialStore(
         if (bound.has(m)) continue;
         bound.add(m);
         bindAerialWorldMaterial(m, csm, uniforms, usePcss);
+        bindForwardExposure(m);
       }
     },
     releaseRoot(ownerRoot: THREE.Object3D): void {

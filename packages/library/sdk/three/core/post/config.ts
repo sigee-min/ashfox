@@ -21,6 +21,15 @@ import type { ThreeCsm } from '../adapter';
 import type { PostUniformValue } from '../postGbuffer';
 import type { Phase2ProducerBundle } from '../temporalCamera/frame/contracts';
 
+export interface ExposureFrame {
+  readonly adaptedEv: number;
+  readonly targetEv: number;
+  readonly exposureMul: number;
+  readonly prevExposureMul: number;
+  readonly meterScale: number;
+  readonly meterEv: number;
+}
+
 export interface PostRenderOptions {
   readonly effectWeight?: number;
   readonly exposureEv?: number;
@@ -44,7 +53,6 @@ export interface PostRenderOptions {
   readonly cameraCut?: boolean;
   readonly passes?: Partial<PostPassFlags>;
   readonly debugView?: PostDebugView;
-  readonly indirectShare?: number;
   readonly transparent?: boolean;
   readonly producers?: Phase2ProducerBundle;
   readonly csm?: ThreeCsm | null;
@@ -116,7 +124,7 @@ export const makePostStats = (
     jitterIndex,
     jitterFrames: useTaa ? camSpec.jitterFrames : jitterFrames,
     exposureMode: useAutoExp ? 'auto' : 'manual',
-    exposureEv: useAutoExp ? Number.NaN : ev,
+    exposureEv: ev,
     taaActive: useTaa,
   };
 };
@@ -199,7 +207,7 @@ export function createPostPassMaterials(
     all.push(mat);
     return mat;
   };
-  const baseTex = 'uSceneColorTex uDepthNormalTex uVelocityTex uExposureTex uShaftTex';
+  const baseTex = 'uSceneColorTex uDepthNormalTex uVelocityTex uShaftTex';
   const shaft = {
     uShaftHalfTexel: s.shaftHalfTexel,
     uShaftSigmaM: 1,
@@ -233,6 +241,7 @@ export function createPostPassMaterials(
         uSteps: 24,
         uMaxDistM: 32,
         uHistoryValid: 0,
+        uHistoryRatio: 1,
         uHistoryAlpha: 0.1,
         uUseHistory: 1,
         uEnvHorizon: new THREE.Color(0),
@@ -258,11 +267,9 @@ export function createPostPassMaterials(
       all.push(mat);
       return mat;
     })(),
-    bloomExtract: mk('bloomExtractFrag', 'uSceneColorTex uExposureTex', {
+    bloomExtract: mk('bloomExtractFrag', 'uSceneColorTex', {
       uThreshold: POST_BLOOM.onset + POST_BLOOM.knee,
       uKnee: POST_BLOOM.knee,
-      uExposureMul: 1,
-      uUseAutoExposure: 0,
     }),
     bloomDown: mk('bloomDownFrag', 'uSourceTex', { uTexelSize: s.texelTmp }),
     bloomUp: mk('bloomUpFrag', 'uSourceTex uBaseTex', {
@@ -271,6 +278,7 @@ export function createPostPassMaterials(
     }),
     lumaInit: mk('lumaInitFrag', 'uSceneColorTex uShaftTex', {
       uTexelSize: s.texelFull,
+      uMeterScale: 1,
       uMinLum: ae.minLuminance,
       uMaxLum: ae.maxLuminance,
       uVignetteWeight: ae.vignetteWeight,
@@ -294,6 +302,7 @@ export function createPostPassMaterials(
       uTexelSize: s.texelFull,
       uJitterUv: s.jitterUv,
       uHistoryValid: 0,
+      uHistoryRatio: 1,
       uBaseAlpha: TEMPORAL_CAMERA_TIERS.high.taaBaseAlpha,
       uUseTaa: 1,
     }),
@@ -303,9 +312,8 @@ export function createPostPassMaterials(
       {
         ...shaft,
         uEmissiveTex: emptyEmissiveTex,
-        uExposureMul: 1,
         uBloomIntensity: POST_BLOOM.energy,
-        uIndirectShare: 0.85,
+        uHistoryRatio: 1,
         uVignetteStrength: 0,
         uEffectWeight: 1,
         uGradeSaturation: DEFAULT_POST_FILM_GRADE.saturation,
@@ -316,7 +324,6 @@ export function createPostPassMaterials(
         uUseSsr: 1,
         uUseBloom: 1,
         uUseAgx: 1,
-        uUseAutoExposure: 0,
         uDebugView: 0,
       },
     ),

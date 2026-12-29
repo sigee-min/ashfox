@@ -104,7 +104,7 @@ export const POST_BUFFER_LAYOUT: Readonly<Record<string, PostBufferSlotSpec>> = 
     scale: 'full',
     colorSpace: 'linear',
     clear: Object.freeze([0, 0, 0, 0] as const),
-    channels: 'rgb=linear HDR scene radiance, a=UI/scene alpha',
+    channels: 'rgb=camera-linear HDR scene radiance, a=UI/scene alpha',
   }),
   sceneDepth: Object.freeze({
     format: 'D24S8',
@@ -120,7 +120,7 @@ export const POST_BUFFER_LAYOUT: Readonly<Record<string, PostBufferSlotSpec>> = 
     scale: 'half',
     colorSpace: 'linear',
     clear: Object.freeze([0, 0, 0, 0] as const),
-    channels: 'rgb=linear HDR emissive radiance, a=emissive mask',
+    channels: 'rgb=camera-linear emission or diffuse albedo, a=emissive mask',
   }),
   depthNormal: Object.freeze({
     format: 'RGBA16F',

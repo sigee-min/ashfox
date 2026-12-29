@@ -654,7 +654,7 @@ uniform float uAshfoxRippleTime;
 uniform vec4 uAshfoxLampHazeParams;
 #define ASHFOX_ROOM_LIGHT
 uniform mat4 uAshfoxLampFrame;
-uniform vec2 uAshfoxRoomLight; // reference pre-exposure, elapsed seconds
+uniform float uAshfoxRoomTime;
 uniform vec3 uAshfoxRoomSky;
 uniform vec3 uAshfoxRoomAlbedo;
 // Isotropic flux is 4πI. Only the room returns after the first pass are
@@ -754,7 +754,7 @@ vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float inverseArea, vec3 sun, vec
 
 #if NUM_POINT_LIGHTS > 0
 #define ASHFOX_LAMP_ROOMS
-uniform int uAshfoxIdlePoolSize;
+uniform ivec2 uAshfoxLampPool;
 uniform vec3 uAshfoxLampRooms[2 * NUM_POINT_LIGHTS];
 // A receiver in the room stays lit even when seen through a window from outside.
 bool ashfoxInLampRoom(int i, vec3 p) {
@@ -941,7 +941,7 @@ if (ashfoxRoom != 0) {
 }
 #if NUM_POINT_LIGHTS > 0
 // A host scene can supply additional lights outside the world pool.
-bool ashfoxHasPointLights = uAshfoxIdlePoolSize != NUM_POINT_LIGHTS;
+int ashfoxLampEnd = uAshfoxLampPool.x == NUM_POINT_LIGHTS ? uAshfoxLampPool.y : NUM_POINT_LIGHTS;
 uint ashfoxLampMask = 0u;
 #endif
 #ifdef ASHFOX_TERRAIN_FLAGS
@@ -1042,9 +1042,9 @@ if (ashfoxRoom != 0) {
     int shade = ashfoxRoomShadow(ashfoxRoom, ashfoxReceiver, ray, dot(ashfoxRoomN,ray) > 0.0);
     if (shade == ASHFOX_PARTITION) continue;
     vec4 power = ashfoxRoomData(gridAt - 2*j + 1);
-    float phase = uAshfoxRoomLight.y * 3.3 + lamp.y;
+    float phase = uAshfoxRoomTime * 3.3 + lamp.y;
     float flicker = 1.0 + power.w * (sin(phase)*0.7 + sin(phase*2.63)*0.3);
-    directLight.color = power.rgb * (flicker * getDistanceAttenuation(sqrt(d2), lamp.w, 2.0) * uAshfoxRoomLight.x);
+    directLight.color = power.rgb * (flicker * getDistanceAttenuation(sqrt(d2), lamp.w, 2.0));
     ashfoxIndirect += ashfoxRoomBounce(directLight.color, d2, ashfoxRoomReturn.xy);
     if (shade != 0 || dot(ashfoxRoomN,ray) <= 0.0) continue;
     directLight.color *= ashfoxRoomWeight;
@@ -1059,7 +1059,7 @@ if (ashfoxRoom != 0) {
 }
 reflectedLight.indirectSpecular *= ashfoxSkyAtten;
 #ifdef ASHFOX_CELL_LIGHT
-reflectedLight.indirectDiffuse += BRDF_Lambert(material.diffuseContribution) * (vAshfoxCellBlock * vAshfoxCellBlock * uAshfoxRoomLight.x);
+reflectedLight.indirectDiffuse += BRDF_Lambert(material.diffuseContribution) * (vAshfoxCellBlock * vAshfoxCellBlock);
 #endif
 #include <aomap_fragment>
 
@@ -1085,7 +1085,7 @@ reflectedLight.indirectDiffuse += BRDF_Lambert(material.diffuseContribution) * (
       vec3 ashfoxRayDir = ashfoxRay / ashfoxFragDist;
       float ashfoxAirExtSigma = max(uAerialFogDensity, 0.0);
       vec3 ashfoxWarmHaze = vec3(0.0);
-      if (ashfoxHasPointLights) for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
+      for (int i = 0; i < ashfoxLampEnd; i++) {
         vec3 toL = pointLights[i].position;
         float maxD = pointLights[i].distance > 0.0 ? pointLights[i].distance : 18.0;
         float localR = min(maxD * ashfoxRangeScale, 11.5);

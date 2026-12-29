@@ -216,8 +216,8 @@ vec3 ashfoxPostAgxContrast(vec3 x) {
     - 0.00232;
 }
 
-vec3 ashfoxPostAgxLinear(vec3 colorLinear, float exposureMul) {
-  vec3 scene = max(colorLinear * exposureMul, vec3(0.0));
+vec3 ashfoxPostAgxLinear(vec3 colorLinear) {
+  vec3 scene = max(colorLinear, vec3(0.0));
   float peak = max(scene.r, max(scene.g, scene.b));
   // Fit the whole ray to the AgX ceiling before the log. Equal colours at
   // different over-range exposures then reach the same curve coordinates.
@@ -254,13 +254,6 @@ vec3 ashfoxPostLinearToSrgb(vec3 c) {
     lin.g <= 0.0031308 ? lo.g : hi.g,
     lin.b <= 0.0031308 ? lo.b : hi.b
   );
-}
-
-vec3 ashfoxPostApplyGtao(vec3 sceneLinear, vec3 emissiveLinear, float ao, float indirectShare) {
-  float clampedAo = clamp(ao, 0.0, 1.0);
-  vec3 base = max(sceneLinear - max(emissiveLinear, vec3(0.0)), vec3(0.0));
-  float factor = mix(1.0, clampedAo, clamp(indirectShare, 0.0, 1.0));
-  return base * factor + max(emissiveLinear, vec3(0.0));
 }
 
 // Phase 2 camera optics: auto-exposure metering, asymmetric adaptation, and TAA resolve.
@@ -341,27 +334,13 @@ vec3 ashfoxPostYCoCgToRgb(vec3 ycocg) {
   return max(vec3(y + co - cg, y + cg, y - co - cg), vec3(0.0));
 }
 
-float ashfoxPostTaaExposureWeight(float prevExpMul, float currExpMul, float baseAlpha) {
-  float p = max(prevExpMul, 1e-6);
-  float c = max(currExpMul, 1e-6);
-  float jump = abs(log2(c / p));
-  float relax = clamp(jump * 0.5, 0.0, 1.0);
-  return clamp(mix(baseAlpha, 1.0, relax), 0.0, 1.0);
-}
-
-vec3 ashfoxPostCompensateExposure(vec3 colorLinear, float prevExpMul, float currExpMul) {
-  float ratio = clamp(max(currExpMul, 1e-6) / max(prevExpMul, 1e-6), 0.25, 4.0);
-  return max(colorLinear * ratio, vec3(0.0));
-}
-
 float ashfoxPostTaaAlpha(
   float baseAlpha,
   float reactiveWeight,
   float reliefWeight,
   float prevDepthM,
   float currDepthM,
-  float prevExpMul,
-  float currExpMul,
+  float historyRatio,
   float historyValid,
   int outOfBounds
 ) {
@@ -377,7 +356,7 @@ float ashfoxPostTaaAlpha(
       return 1.0;
     }
   }
-  float expAlpha = ashfoxPostTaaExposureWeight(prevExpMul, currExpMul, baseAlpha);
+  float expAlpha = mix(baseAlpha, 1.0, clamp(abs(log2(historyRatio)) * 0.5, 0.0, 1.0));
   float reactive = clamp(reactiveWeight, 0.0, 1.0);
   float relief = clamp(reliefWeight, 0.0, 1.0) * 0.45;
   return clamp(max(expAlpha, max(reactive, relief)), 0.03, 1.0);
@@ -676,9 +655,10 @@ uniform highp sampler2DArray uEmissiveMap;
 #else
 uniform sampler2D uEmissiveMap;
 #endif
+uniform vec3 uReceiverColor;
+uniform float toneMappingExposure;
 uniform vec3 uEmissiveColor;
 uniform float uEmissiveIntensity;
-uniform float uScenePreExposure;
 uniform float uIsTransparent;
 uniform float uStaticAo;
 uniform float uPomDepthM;
@@ -857,6 +837,7 @@ void main() {
     }
   }
 
+  float metal = uMetalness;
   float rough = uRoughness;
   float ao = uStaticAo;
   if (uHasRoughnessMap > 0.5) {
@@ -869,8 +850,7 @@ void main() {
         : texture(uRoughnessMap, vUv);
     #endif
     rough *= orm.g;
-    if (uHasPackedOrmh > 0.5) {
-    }
+    if (uHasPackedOrmh > 0.5) metal *= orm.b;
   }
   // Match forward PBR wet response (surfaceFilm.glsl): separate alpha-tested foliage and water,
   // respect sky exposure shelter, per-layer wet/basin flags, porosity, mortar-first pooling, slope.
@@ -896,11 +876,11 @@ void main() {
     float rainWet = ashfoxWetSkyMask(skyExp, uSurfaceWetness, uWetDryCutoff);
     float porosity = uHasLayerWetTex > 0.5 && vAtlasLayer >= -0.25
       ? lpPorosity
-      : (1.0 - clamp(uMetalness, 0.0, 1.0)) * clamp(rough, 0.15, 1.0);
+      : (1.0 - clamp(metal, 0.0, 1.0)) * clamp(rough, 0.15, 1.0);
     if (layerWet && rainWet > 0.001) {
       float rainAbsorb = ashfoxRainAbsorption(rainWet, upFacing, wallCoating);
       float poolMask = 0.0;
-      if (uMetalness < 0.5) {
+      if (metal < 0.5) {
         poolMask = ashfoxSurfacePoolFilm(vWorldPos.xz, basinPot, porosity, rainWet,
           uPuddleCoverage, upFacing, rainResponse.xy);
       }
@@ -912,7 +892,7 @@ void main() {
           0.0,
           poolMask,
           porosity,
-          uMetalness < 0.5 ? max(rainAbsorb, poolMask) : 0.0,
+          metal < 0.5 ? max(rainAbsorb, poolMask) : 0.0,
           uWetTuning.y,
           rainResponse.w
         );
@@ -956,7 +936,6 @@ void main() {
     em = vAtlasLayer > uSurfaceGlowFrom - 0.5 ? em * surfaceBase.rgb : vec3(0.0);
     em += uSurfaceEmission[surfaceLayer] * surfaceBase.rgb;
   #endif
-  em *= uScenePreExposure;
   float emLuma = max(em.r, max(em.g, em.b));
   float emMask = emLuma > 0.001 ? 1.0 : 0.0;
 
@@ -983,7 +962,17 @@ void main() {
 
   outDepthNormal = vec4(n, depthM);
   outMaterial = vec4(rough, puddle, reflectMask, ao);
-  outEmissive = vec4(em, emMask);
+  // A receiver never consumes emission as reflectance. Reuse its otherwise empty RGB.
+  vec3 receiver = uReceiverColor * (1.0 - metal);
+  #ifdef ASHFOX_VOXEL_SHELL
+    receiver *= voxelTint.rgb;
+  #endif
+  #ifdef ASHFOX_GBUF_SURFACE
+    receiver *= surfaceBase.rgb;
+  #else
+    if (uHasMap > 0.5) receiver *= texture(uMap, vUv).rgb;
+  #endif
+  outEmissive = vec4(emMask > 0.5 ? em * toneMappingExposure : receiver, emMask);
   // Velocity alpha in [0,1] carries relief. Negative alpha carries sky minus one.
   // Motion resolve copies alpha and takes the maximum reactive weight. Fold in
   // the same relief term as TAA for those faces, keeping emission independent.
@@ -1151,6 +1140,7 @@ uniform sampler2D uSceneColorTex;
 uniform sampler2D uDepthNormalTex;
 uniform sampler2D uMaterialTex;
 uniform sampler2D uEmissiveTex;
+uniform float uHistoryRatio;
 uniform sampler2D uHistoryTex;
 uniform sampler2D uVelocityTex;
 uniform mat4 uProj;
@@ -1168,6 +1158,7 @@ uniform float uEnvCloudCover;
 uniform mat4 uInvView;
 #ifdef ASHFOX_VOXEL_DDA_AVAILABLE
 uniform vec3 uRaySunDir;
+uniform float toneMappingExposure;
 uniform vec3 uRaySunColor;
 #endif
 
@@ -1318,7 +1309,7 @@ void main() {
       float ddaW = (1.0 - hitConf) * distFade * 0.88;
       float totW = hitConf + ddaW;
       if (totW > 1e-4 && ddaW > 0.0) {
-        vec3 voxelCol = ashfoxShadeVoxelRayHit(hAlb, hEm, hN, wOrigin + wRefl * hDist,
+        vec3 voxelCol = toneMappingExposure * ashfoxShadeVoxelRayHit(hAlb, hEm, hN, wOrigin + wRefl * hDist,
                                               faceSky, uRaySunDir, uRaySunColor);
         currColor = (currColor * hitConf + voxelCol * ddaW) / totW;
         hitConf = totW;
@@ -1346,7 +1337,7 @@ void main() {
       vec3 n3 = texture(uSceneColorTex, clamp(vUv - vec2(0.0, uTexelSize.y), vec2(0.0), vec2(1.0))).rgb;
       minC = min(minC, min(min(n0, n1), min(n2, n3)));
       maxC = max(maxC, max(max(n0, n1), max(n2, n3)));
-      vec3 clampedPrev = ashfoxPostClipAabb(minC, maxC, prev.rgb);
+      vec3 clampedPrev = ashfoxPostClipAabb(minC, maxC, prev.rgb * uHistoryRatio);
       float alpha = ashfoxPostHistoryWeight(prev.a > 0.0 ? depthM : 0.0, depthM, uHistoryAlpha, uHistoryValid);
       resolved = mix(clampedPrev, currColor, alpha);
     }
@@ -1362,19 +1353,14 @@ void main() {
 
 // @section bloomExtractFrag
 uniform sampler2D uSceneColorTex;
-uniform sampler2D uExposureTex;
 uniform float uThreshold;
 uniform float uKnee;
-uniform float uExposureMul;
-uniform int uUseAutoExposure;
 
 in vec2 vUv;
 out vec4 outColor;
 
 void main() {
-  // Scene RGB already includes emission and EV100. Apply only the camera residual.
-  float gain = uUseAutoExposure != 0 ? texelFetch(uExposureTex, ivec2(0), 0).b : uExposureMul;
-  vec3 exposed = texture(uSceneColorTex, vUv).rgb * gain;
+  vec3 exposed = texture(uSceneColorTex, vUv).rgb;
   // Average occupied area separately from excess radiance at every octave.
   float peak = max(exposed.r, max(exposed.g, exposed.b));
   float area = smoothstep(uThreshold - uKnee, uThreshold + uKnee, peak);
@@ -1439,6 +1425,7 @@ void main() {
 uniform sampler2D uSceneColorTex;
 uniform sampler2D uShaftTex;
 uniform vec2 uTexelSize;
+uniform float uMeterScale;
 uniform float uMinLum;
 uniform float uMaxLum;
 uniform float uVignetteWeight;
@@ -1462,7 +1449,7 @@ void main() {
         if (uUseShafts != 0) {
           lin += max(texture(uShaftTex, suv).rgb, vec3(0.0)) * uShaftIntensity;
         }
-        sumLog += ashfoxPostLogLum(lin, uMinLum, uMaxLum) * w;
+        sumLog += ashfoxPostLogLum(lin * uMeterScale, uMinLum, uMaxLum) * w;
         sumW += w;
       }
     }
@@ -1529,23 +1516,20 @@ void main() {
   float targetEv = clamp(mix(anchorEv, meteredEv, 0.42), evLo, evHi);
   vec4 prev = texelFetch(uPrevExposureTex, ivec2(0, 0), 0);
   float adaptedEv;
-  float prevMul;
   if (uReset != 0) {
     adaptedEv = targetEv;
-    prevMul = exp2(targetEv);
   } else {
     adaptedEv = ashfoxPostAdaptEv(prev.r, targetEv, uDtSeconds, uBrightSpeed, uDarkSpeed, evLo, evHi);
-    prevMul = max(prev.b, 1e-6);
   }
-  outColor = vec4(adaptedEv, targetEv, exp2(adaptedEv), prevMul);
+  outColor = vec4(adaptedEv, targetEv, 0.0, 0.0);
 }
 
 // @section taaFrag
 uniform sampler2D uSceneColorTex;
+uniform float uHistoryRatio;
 uniform sampler2D uTaaHistoryTex;
 uniform sampler2D uDepthNormalTex;
 uniform sampler2D uVelocityTex;
-uniform sampler2D uExposureTex;
 uniform sampler2D uShaftTex;
 uniform vec2 uTexelSize;
 uniform vec2 uJitterUv;
@@ -1635,19 +1619,17 @@ void main() {
   vec2 prevUv = vUv + vel.xy;
   int oob = (prevUv.x < 0.0 || prevUv.x > 1.0 || prevUv.y < 0.0 || prevUv.y > 1.0) ? 1 : 0;
   vec4 hist = oob == 0 ? texture(uTaaHistoryTex, prevUv) : vec4(curr, currDepth);
-  vec4 expState = texelFetch(uExposureTex, ivec2(0, 0), 0);
   float alpha = ashfoxPostTaaAlpha(
     uBaseAlpha,
     vel.b,
     vel.a,
     hist.a,
     currDepth,
-    expState.a,
-    expState.b,
+    uHistoryRatio,
     uHistoryValid,
     oob
   );
-  vec3 resolved = ashfoxPostTaaResolve(curr, hist.rgb, boxMin, boxMax, alpha);
+  vec3 resolved = ashfoxPostTaaResolve(curr, hist.rgb * uHistoryRatio, boxMin, boxMax, alpha);
   outColor = vec4(resolved, currDepth);
 }
 
@@ -1659,18 +1641,16 @@ uniform sampler2D uEmissiveTex;
 uniform sampler2D uGtaoTex;
 uniform sampler2D uSsrTex;
 uniform sampler2D uBloomTex;
+uniform float uHistoryRatio;
 uniform sampler2D uHistoryTex;
 uniform sampler2D uVelocityTex;
 uniform sampler2D uTaaTex;
-uniform sampler2D uExposureTex;
 uniform sampler2D uShaftTex;
 uniform vec2 uShaftHalfTexel;
 uniform float uShaftSigmaM;
 uniform float uShaftIntensity;
 uniform float uCameraFar;
-uniform float uExposureMul;
 uniform float uBloomIntensity;
-uniform float uIndirectShare;
 uniform float uVignetteStrength;
 uniform float uEffectWeight;
 uniform float uGradeSaturation;
@@ -1689,7 +1669,6 @@ uniform int uUseSsr;
 uniform int uUseBloom;
 uniform int uUseAgx;
 uniform int uUseTaa;
-uniform int uUseAutoExposure;
 uniform int uUseShafts;
 uniform int uDebugView;
 
@@ -1785,7 +1764,7 @@ void main() {
   }
   if (uDebugView == 9) {
     vec4 hist = texture(uHistoryTex, vUv);
-    outColor = vec4(ashfoxPostLinearToSrgb(clamp(hist.rgb, 0.0, 1.0)), 1.0);
+    outColor = vec4(ashfoxPostLinearToSrgb(clamp(hist.rgb * uHistoryRatio, 0.0, 1.0)), 1.0);
     return;
   }
   if (uDebugView == 10) {
@@ -1821,11 +1800,8 @@ void main() {
   }
   // Single AgX display transform with one luminance-dependent filmic grade response.
   // No bloom chroma exponent hack, no competing saturation boost, no black-floor lift.
-  float expMul = uUseAutoExposure != 0
-    ? texelFetch(uExposureTex, ivec2(0, 0), 0).b
-    : uExposureMul;
   vec3 emOut = max(em.rgb, vec3(0.0)) * em.a;
-  vec3 lit = ashfoxPostApplyGtao(raw, emOut, ao, uIndirectShare);
+  vec3 lit = raw;
   // Replace only the specular share on non-water, non-emissive surfaces so direct light and
   // emission remain intact; water reflections are reserved strictly for the water shader.
   bool isWaterPx = (mat.b > 0.5 && mat.a < 0.002);
@@ -1873,11 +1849,10 @@ void main() {
     }
     if (uEffectWeight < 1.0) lit = mix(unreflected, lit, uEffectWeight);
   }
-  // The pyramid carries exposed excess. Only the scene still needs the residual.
-  vec3 exposed = lit * expMul + bloom * uBloomIntensity;
+  vec3 exposed = lit + bloom * uBloomIntensity;
   vec3 lin;
   if (uUseAgx != 0) {
-    vec3 c = ashfoxPostAgxLinear(exposed, 1.0);
+    vec3 c = ashfoxPostAgxLinear(exposed);
     c = ashfoxFilmGrade(
       c, uGradeSaturation, uGradeShadowFade, uGradeHighlightFade, uGradeContrast
     );

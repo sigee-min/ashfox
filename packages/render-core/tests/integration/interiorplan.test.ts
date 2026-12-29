@@ -302,12 +302,15 @@ export async function run({ look, cases }) {
     root.add(emitter);
     scene.add(root);
     studio.prepare(root);
-    // The full-size target the scene is drawn into holds it before exposure and tone mapping.
-    let target;
+    // The scene target holds camera-exposed RGB before tone mapping and unscaled coverage.
+    let target, exposure;
     const draw = renderer.render.bind(renderer);
     renderer.render = (drawn, view) => {
       const into = renderer.getRenderTarget();
-      if (drawn === scene && into?.width === 96) target = into;
+      if (drawn === scene && into?.width === 96) {
+        target = into;
+        exposure = renderer.toneMappingExposure;
+      }
       draw(drawn, view);
     };
     studio.render(camera);
@@ -318,9 +321,9 @@ export async function run({ look, cases }) {
     const green = Array.from({ length: 96 * 64 }, (_, i) =>
       THREE.DataUtils.fromHalfFloat(half[i * 4 + 1]));
     const probes = scene.children.find((child) => child.isLightProbeGrid).boundingBox;
-    const lit = { peak: Math.max(...green), mean: green.reduce((a, b) => a + b, 0) / green.length };
+    const lit = { exposure, peak: Math.max(...green), mean: green.reduce((a, b) => a + b, 0) / green.length };
     const alpha = green.map((_, i) => THREE.DataUtils.fromHalfFloat(half[i * 4 + 3]));
-    return { ...lit, alpha: Math.max(...alpha), covered: probes.containsBox(new THREE.Box3().setFromObject(root)) };
+    return { ...lit, opaque: alpha.every(a => a === 1), covered: probes.containsBox(new THREE.Box3().setFromObject(root)) };
   });
   studio.dispose();
   return rooms;
@@ -340,14 +343,26 @@ test('a sealed room is dark; an opening or an emitter lights it', async () => {
     [true, 0, [], 'additive'],
     [true, 0, [], 'blend'],
   ];
-  type Light = { peak: number; mean: number; covered: boolean; alpha: number };
+  type Light = {
+    exposure: number;
+    peak: number;
+    mean: number;
+    covered: boolean;
+    opaque: boolean;
+  };
   const [sealed, opened, lamplit, wide, glow, surface] = await chrome.runBrowserModule<
     Light[],
     object
   >(ROOM, { look, cases }, __dirname);
   assert.ok(wide!.covered, 'the probe volume holds every corner of the bounds');
+  const matchesLayer = ({ exposure, peak, opaque }: Light, radiance: number) => {
+    const expected = radiance * exposure;
+    // One binary16 step at the exposed value, including the subnormal surface sample.
+    const halfStep = 2 ** Math.max(-24, Math.floor(Math.log2(expected)) - 10);
+    return Math.abs(peak - expected) <= halfStep && opaque;
+  };
   assert.ok(
-    glow!.peak === 2 && glow!.alpha === 1 && surface!.peak === 0.5 && surface!.alpha === 1,
+    matchesLayer(glow!, 2) && matchesLayer(surface!, 0.5),
     'half coverage over an opaque wall preserves HDR emission and ordinary surface colour',
   );
   // A boarded window with the lamp out is the control of both pairs.
