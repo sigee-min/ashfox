@@ -202,25 +202,21 @@ impl World<'_> {
                 let rain = face != 2
                     && sky[p as usize] & 1 != 0
                     && (face == 3 || flags[above] != 0 || sky[above] & 1 != 0);
-                let (access, ao) = if state == 0 {
+                // A downward face can never receive rain. Its weather bit
+                // records cover for all six sides of an emissive cell instead.
+                let k = i as usize;
+                let buried = state & 64 != 0 && k / 324 < sheltered[k % 324] as usize;
+                let (access, ao) = if buried {
+                    (sky[k], 0)
+                } else if state == 0 || state & 64 != 0 {
                     (255, 0)
-                } else if state & 64 != 0 {
-                    // Terrain also shades the reflective frame of an emissive cell.
-                    // Its outdoor seed belongs to this face alone, never to its neighbours.
-                    let k = i as usize;
-                    let access = if k / 324 < sheltered[k % 324] as usize {
-                        sky[k]
-                    } else {
-                        255
-                    };
-                    (access, 0)
                 } else {
                     (
                         sky[if state & 8 != 0 { i } else { p } as usize],
                         corners(&flags, p, u, v),
                     )
                 };
-                *sample = [(access & 254) | u8::from(rain), ao];
+                *sample = [(access & 254) | u8::from(rain || (face == 2 && buried)), ao];
             }
         }
         Ok(())

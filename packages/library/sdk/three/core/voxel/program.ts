@@ -185,7 +185,8 @@ uint voxelByte(int i){
 bool voxelFilled(int i){return (voxelByte(i>>3)&(1u<<uint(i&7)))!=0u;}
 #endif
 float voxelExposure(){
-  return voxelTint.a<=0.?1.:mod(round(voxelFaceLight().x*255.),2.);
+  // Downward faces reserve their weather bit for fixture cover.
+  return voxelTint.a<=0.?1.:(voxelOutward.y<0.?0.:mod(round(voxelFaceLight().x*255.),2.));
 }
 float voxelSky(){
   return voxelTint.a<=0.?-voxelTint.a:floor(voxelFaceLight().x*127.5+.25)/127.;

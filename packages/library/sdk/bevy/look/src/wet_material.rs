@@ -402,13 +402,16 @@ fn fragment(
     var in = vertex_output;{BEFORE_SAMPLE}
     var here = wet;
     var sky = 1.;
+    var covered_fixture = false;
     @if(ASHFOX_TRIM && VERTEX_UVS_B) {
         sky = in.uv_b.y;
     }
     @if(ASHFOX_VOXEL_PAGES) {
-        let visibility = voxel_visibility(get_tag(in.instance_index), in.color.rgb, u32(round(in.uv_b.y)));
+        let fixture_layer = u32(in.color.a * 255.0 + 0.5) >= layers.glow_from;
+        let visibility = voxel_visibility(get_tag(in.instance_index), in.color.rgb, u32(round(in.uv_b.y)), fixture_layer);
         in.color = vec4<f32>(vec3<f32>(visibility.x), in.color.a);
         sky = visibility.z;
+        covered_fixture = visibility.w > 0.;
         here.surface_wetness *= visibility.y;
         here.puddle_coverage *= visibility.y;
         here.rain_intensity *= visibility.y;
@@ -486,7 +489,7 @@ fn fragment(
             pbr_input.material.metallic *= mr.b;
             let fixture = layer >= layers.glow_from;
             let stage = select(0.0, layers.glow_gain, fixture && room == layers.room_end);
-            let gain = select(stage, 1.0, state != 0.0 || layers.emission_gain > 0.0);
+            let gain = select(stage, 1.0, covered_fixture || state != 0.0 || layers.emission_gain > 0.0);
             let glow = pbr_input.material.emissive.rgb * base.rgb * gain;
             pbr_input.material.emissive = vec4<f32>(glow, 1.0);
             if traits.w != 0.0 && traits.z == 0.0 {
