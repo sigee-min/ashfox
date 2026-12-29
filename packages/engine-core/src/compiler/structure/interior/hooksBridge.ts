@@ -170,16 +170,6 @@ const schemaAndPropsForHook = (
   span: HookSourceSpan,
 ): { readonly schema: string; readonly props: readonly HookPropAssignment[] } => {
   switch (hook.kind) {
-    case 'sit':
-      return {
-        schema: 'std.sit',
-        props: [
-          refProp('pose', 'chair', span),
-          numProp('height_offset', hook.seat_height_16 / SUBVOXEL_UNITS_PER_BLOCK, 'plain', span),
-          boolProp('allow_player', true, span),
-          strProp('prop_id', hook.prop_id, span),
-        ],
-      };
     case 'toggle_light':
       return {
         schema: 'std.toggle_light',
@@ -237,7 +227,7 @@ function motionSchemas(schemas: readonly HookSchemaDecl[]) {
   const lookup = new Map<string, HookSchemaDecl>();
   for (const schema of schemas) {
     const cap = schema.capability;
-    if (!cap) continue;
+    if (!cap || cap.kind === 'seat') continue;
     const prior = lookup.get(cap.kind);
     if (prior)
       throw new Error('Ambiguous ' + cap.kind + ' capabilities: ' + prior.id + ', ' + schema.id);
@@ -256,7 +246,7 @@ const panelDeclaration = (
   const kind = panel.motion.startsWith('hinge') ? 'hinge' : 'slide';
   const schema = schemas.get(kind) ?? defaults.get(kind);
   const cap = schema?.capability;
-  if (!schema || !cap) throw new Error('Missing panel capability ' + kind);
+  if (!schema || !cap || cap.kind === 'seat') throw new Error('Missing panel capability ' + kind);
   const offset = canonicalRotatePoint(sub3(panel.pivot, [8, 0, 8]), [0, panel.rotation, 0]);
   const at = add3(add3(panel.cell, [0.5, 0, 0.5]), scale3(offset, 1 / U));
   const distance = Math.abs(panel.travel);
