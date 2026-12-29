@@ -204,23 +204,14 @@ const planPropPlacements = (
   return { kind: 'placed', specs };
 };
 
-interface ResolvedPropPlacement {
-  readonly id: string;
-  readonly original_at: Vec3;
-  readonly resolved_at: Vec3;
-  readonly nudged: boolean;
-  readonly surface_y_16: number;
-}
-
 interface SolvedRoomLayout {
   /** Complete room geometry: shell, wall decor, sculpted volumes, furniture, drapery, then glazing. */
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly circulation: CirculationSnapshot;
-  readonly hangingLights: readonly import('../../../model/identity').Vec3[];
-  readonly anchors: readonly import('../../../hooks/contract').CompiledAnchor[];
+  readonly hangingLights: readonly Vec3[];
+  readonly anchors: readonly CompiledAnchor[];
   readonly custom_mounts: readonly CustomPropMount[];
   readonly hooks: readonly PlayableInteriorHook[];
-  readonly placed_props: readonly ResolvedPropPlacement[];
   readonly resolved_room: InteriorRoomInput;
 }
 
@@ -271,10 +262,7 @@ const resolvePropSpecs = (
   structure: StructuralOccupancy,
   source: string,
   openings: PlacementSearch['openings'],
-): {
-  resolvedSpecs: InteriorPropSpec[];
-  placements: Omit<ResolvedPropPlacement, 'surface_y_16'>[];
-} => {
+): InteriorPropSpec[] => {
   const ordered = orderPropsArchitecturally(
     room.props?.filter((s) => !s.scatter) ?? [],
     room,
@@ -304,19 +292,7 @@ const resolvePropSpecs = (
       `Structure ${source}: Room ${room.room_id} prop ${prop.id}${context} has no free supported placement`,
     );
   }
-  const resolvedSpecs = ordered.map((spec) => outcome.specs.get(spec)!);
-  return {
-    resolvedSpecs,
-    placements: ordered.map(({ id, at }, i) => {
-      const nextAt = resolvedSpecs[i]!.at;
-      return {
-        id,
-        original_at: at,
-        resolved_at: nextAt,
-        nudged: at[0] !== nextAt[0] || at[2] !== nextAt[2],
-      };
-    }),
-  };
+  return ordered.map((spec) => outcome.specs.get(spec)!);
 };
 
 const resolveStoryForPlacement = (
@@ -369,12 +345,8 @@ export const solveInteriorLayout = (
     : undefined;
   const drapery = (room.draperies ?? []).flatMap((d) => compileDrapery(d, draperyTiles!));
   const openings = openingSpace(structure, room.props ?? [], drapery);
-  const { resolvedSpecs, placements } = resolvePropSpecs(room, structure, source, openings);
+  const resolvedSpecs = resolvePropSpecs(room, structure, source, openings);
   const compiledProps = compileInteriorProps(resolvedSpecs);
-  const placed_props: ResolvedPropPlacement[] = placements.map((p) => ({
-    ...p,
-    surface_y_16: compiledProps.surface_poses.get(p.id)?.surface_y_16 ?? 0,
-  }));
   const boxes: SubVoxelBoxIR[] = [];
   const custom_mounts = scatterOnSupports(
     room,
@@ -425,7 +397,6 @@ export const solveInteriorLayout = (
     hangingLights,
     hooks,
     circulation,
-    placed_props,
     resolved_room,
   };
 };

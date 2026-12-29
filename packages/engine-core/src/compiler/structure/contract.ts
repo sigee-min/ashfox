@@ -57,7 +57,6 @@ export interface StructureCustomPlacement {
   readonly y: number;
   readonly z: number;
   readonly assetAlias: string;
-  readonly fallbackState: string;
   readonly facing: CardinalFacing;
 }
 
@@ -93,7 +92,7 @@ export interface StructureSocketMeta {
   readonly subterranean?: boolean;
 }
 
-export interface StructureSemanticStats {
+interface StructureSemanticStats {
   readonly roomCount: number;
   readonly facadeCount: number;
   readonly stairCount: number;
@@ -386,7 +385,7 @@ export type BuildingTraits = {
   readonly policy?: RecordEntry<'structure_audit'>['value'];
 };
 
-export type SurfaceMaterial = NonNullable<WorldSurface['value']['contact']>;
+type SurfaceMaterial = NonNullable<WorldSurface['value']['contact']>;
 type BlockDefinition = BlockRecord['value'];
 export type BlockShapeKind = BlockDefinition['form'] | 'air';
 export interface GridState extends BlockState {
@@ -394,7 +393,7 @@ export interface GridState extends BlockState {
 }
 export type BlockRenderLayer = 'opaque' | 'cutout' | 'emissive';
 type BlockZoneKind = 'exterior' | 'interior';
-export type BlockInteractKind =
+type BlockInteractKind =
   Exclude<BlockDefinition['interact'], 'sleep' | 'repair' | undefined> | 'bed' | 'anvil' | null;
 
 export interface BlockDescriptor extends BlockPhysicsFlags {

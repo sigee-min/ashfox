@@ -34,7 +34,6 @@ import {
   type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
-  type InteriorSunShaftQuad,
   MIN_VANILLA_HEADROOM_BLOCKS,
   type PlayableInteriorMeta,
   type VanillaNbtLoweringIR,
@@ -54,7 +53,7 @@ interface InteriorAuditInput {
   readonly ir: InteriorSubVoxelIR;
   readonly circulation: CirculationSnapshot;
   readonly solids: CellSolids;
-  readonly sunShafts: readonly InteriorSunShaftQuad[];
+  readonly sunlitOpeningCount: number;
   readonly playableMeta: PlayableInteriorMeta;
   readonly mounts?: readonly CustomPropMount[];
   readonly nbt?: VanillaNbtLoweringIR;
@@ -417,7 +416,7 @@ const buildSubmetrics = (
 
 /** Scores floor, obstruction, reachability and support, then applies the hard gates. */
 export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditReport => {
-  const { room, ir, circulation, solids, sunShafts, playableMeta } = input;
+  const { room, ir, circulation, solids, sunlitOpeningCount, playableMeta } = input;
   const finish = room.program?.finish;
   const arch = room.architecture;
   const finishReasons: string[] = (
@@ -435,7 +434,7 @@ export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditR
   const w = Math.max(1, room.bounds_to[0] - room.bounds_from[0] + 1);
   const d = Math.max(1, room.bounds_to[2] - room.bounds_from[2] + 1);
   const metrics: InteriorAuditMetrics = {
-    sunlit_opening_count: new Set(sunShafts.map((s) => s.opening_id)).size,
+    sunlit_opening_count: sunlitOpeningCount,
     clear_path_ratio: round4(
       clamp01(circulation.clear_path_cells.length / Math.max(1, w * d * 0.45)),
     ),

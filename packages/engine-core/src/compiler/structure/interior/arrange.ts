@@ -183,7 +183,6 @@ export const compileStoryVignette = (
         layer,
         ...(color ? { color_tint: color } : {}),
         ...rotation,
-        ...(atBase ? { contact_ao: 0.7 } : {}),
         semantic_tag: `story:${spec.kind}`,
         fixture: 'story',
       };

@@ -5,10 +5,8 @@ import { lowerInteriorRoomOp, type LoweredInteriorContext } from './lowerAst';
 import { lowerInteriorToVanillaNbt } from './nbtLower';
 import { emitPlayableInteriorMeta } from './hooksBridge';
 import { IDENTITY_FRAME, type FrameTransform } from '../ops/transform';
-import { type IntVec3 } from '../../../project/structure/contract';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import {
-  SUBVOXEL_UNITS_PER_BLOCK,
   type CompiledInteriorRoom,
   type InteriorRoomInput,
   type InteriorRoomPalette,
@@ -20,7 +18,7 @@ import {
 import { evaluateInteriorAudit } from './audit';
 import { resolveStructuralOccupancy } from './occupancy';
 import { solveInteriorLayout } from './solver';
-import { generateInteriorSunShafts } from './glazing';
+import { countSunlitOpenings } from './glazing';
 import { buildInteriorShell } from './shell';
 import { cutRoomGrid, resolveAlcoveThickWalls, roomGrid, type RoomGrid } from './roomGrid';
 import { gridOccupancyQuery, type GridOccupancyQuery } from '../meta/physics';
@@ -188,18 +186,8 @@ const finalizeInteriorRoom = (
       : ctx.roomInput;
   const { room_id } = roomInput;
   const structure = resolveStructuralOccupancy(roomInput, volumes.boxes, physics, room.shape);
-  const corbelCandidates: IntVec3[] = [];
-  if (room.from[1] > 0) {
-    const cy = room.from[1] - 1;
-    for (let x = room.from[0]; x <= room.to[0]; x += 1) {
-      corbelCandidates.push([x, cy, room.from[2]], [x, cy, room.to[2]]);
-    }
-    for (let z = room.from[2] + 1; z < room.to[2]; z += 1) {
-      corbelCandidates.push([room.from[0], cy, z], [room.to[0], cy, z]);
-    }
-  }
-  const shell = buildInteriorShell(state.catalog, roomInput, structure, corbelCandidates, physics);
-  const solved = solveInteriorLayout(state.catalog, roomInput, structure, shell.boxes, ownerPath);
+  const shellBoxes = buildInteriorShell(state.catalog, roomInput, structure, physics);
+  const solved = solveInteriorLayout(state.catalog, roomInput, structure, shellBoxes, ownerPath);
   const [sw, , sd] = state.size;
   for (const position of solved.hangingLights) {
     const [x, y, z] = position.map(Math.floor) as [number, number, number];
@@ -212,16 +200,14 @@ const finalizeInteriorRoom = (
   }
   const ir: InteriorSubVoxelIR = {
     room_id,
-    units_per_block: SUBVOXEL_UNITS_PER_BLOCK,
     boxes: solved.boxes,
     clear_path_cells: solved.circulation.clear_path_cells,
-    corbel_blocked_cells: shell.corbel_blocked_cells,
   };
   for (const box of ir.boxes) assertCatalogTile(state.catalog.surfaces, ownerPath, box.tile_id);
-  const sunShafts =
+  const sunlitOpeningCount =
     ctx.sunShaftConfig.enabled === false
-      ? []
-      : generateInteriorSunShafts(state.catalog, roomInput, ctx.sunShaftConfig);
+      ? 0
+      : countSunlitOpenings(roomInput, ctx.sunShaftConfig.sun_dir);
   const nbtLowering = lowerInteriorToVanillaNbt(
     state.catalog,
     solved.resolved_room,
@@ -254,18 +240,16 @@ const finalizeInteriorRoom = (
     ir,
     circulation: solved.circulation,
     solids: structure.solidAt,
-    sunShafts,
+    sunlitOpeningCount,
     playableMeta,
     nbt: nbtLowering,
   });
   return {
-    shellBoxCount: shell.boxes.length,
     lightScope: occ === 0 ? room_id : room_id + '_' + occ,
     room_id,
     input: roomInput,
     ir,
     contact_ao_strength: ctx.contactAoStrength ?? 1,
-    sun_shafts: sunShafts,
     nbt_lowering: nbtLowering,
     playable_meta: finalPlayableMeta,
     custom_mounts: solved.custom_mounts,

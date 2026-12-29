@@ -9,12 +9,7 @@ import {
   type StructurePaletteEntry,
 } from '../../../project/structure/contract';
 import { hash3d } from '../../../math/noise';
-import {
-  AIR_STATE,
-  stateKey,
-  stateLiteral,
-  type BlockState,
-} from '../../../project/structure/block';
+import { AIR_STATE, stateKey, type BlockState } from '../../../project/structure/block';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import {
   brickField,
@@ -51,7 +46,7 @@ interface SpatialBounds {
   readonly to: IntVec3;
 }
 
-export interface RoomIndex {
+interface RoomIndex {
   readonly isRoomInterior: (x: number, y: number, z: number) => boolean;
   readonly rooms: ReadonlyMap<string, StructureRoomMeta>;
   readonly overlappingRoom: (bounds: SpatialBounds) => StructureRoomMeta | undefined;
@@ -278,7 +273,7 @@ export interface PaletteResolution {
   readonly state: BlockState;
   readonly assetAlias: string | null;
 }
-export type PreparedPalette = PaletteResolution | ((pos: IntVec3) => PaletteResolution);
+type PreparedPalette = PaletteResolution | ((pos: IntVec3) => PaletteResolution);
 export const CARVED_AIR = Symbol('carved air');
 export type VoxelWrite = BlockState | typeof CARVED_AIR;
 
@@ -592,7 +587,6 @@ const buildCustomPlacementsFromTags = (
       y: Math.floor(idx / (w * d)),
       z: Math.floor(idx / w) % d,
       assetAlias: alias,
-      fallbackState: stateLiteral(state),
       facing: state.facing ?? 'north',
     });
   }

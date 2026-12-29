@@ -16,7 +16,6 @@ import {
   type VoxelWrite,
 } from './evalState';
 import {
-  applyFrameFloat,
   applyFrameScalars,
   composeFrames,
   mirrorFrame,
@@ -440,7 +439,7 @@ const assertLimbPointsInBounds = (ctx: StructureOpContext, points: readonly Vec3
   for (const local of points) {
     if (!local.every(Number.isFinite))
       ctx.fail('structure.out-of-bounds', `limb point (${local.join(', ')}) is not finite`);
-    const [x, y, z] = applyFrameFloat(local, ctx.frame);
+    const [x, y, z] = applyFrame(local, ctx.frame);
     if (x < -0.5 || x > w - 0.5 || y < -0.5 || y > h - 0.5 || z < -0.5 || z > d - 0.5)
       ctx.fail('structure.out-of-bounds', `limb point (${x}, ${y}, ${z}) outside grid`);
   }
@@ -455,7 +454,7 @@ const assertCanopyCoreInBounds = (
   for (const sx of [-1, 1])
     for (const sy of [-1, 1])
       for (const sz of [-1, 1]) {
-        const [x, y, z] = applyFrameFloat(
+        const [x, y, z] = applyFrame(
           [center[0] + sx * radii[0], center[1] + sy * radii[1], center[2] + sz * radii[2]],
           ctx.frame,
         );
@@ -473,11 +472,8 @@ const handleLimbOp = (ctx: StructureOpContext, op: StructureLimbOp): void => {
     op.endRadius !== undefined
       ? readPositiveRadius(ctx, ctx.evalFloat(op.endRadius), 'limb end_radius', 12)
       : startRadius;
-  const [fromGrid, toGrid] = [
-    applyFrameFloat(fromLocal, ctx.frame),
-    applyFrameFloat(toLocal, ctx.frame),
-  ];
-  const midGrid = midLocal ? applyFrameFloat(midLocal, ctx.frame) : undefined;
+  const [fromGrid, toGrid] = [applyFrame(fromLocal, ctx.frame), applyFrame(toLocal, ctx.frame)];
+  const midGrid = midLocal ? applyFrame(midLocal, ctx.frame) : undefined;
   const res = ctx.resolvePalette(op.block, [
     Math.round(fromGrid[0]),
     Math.round(fromGrid[1]),
@@ -511,7 +507,7 @@ const handleCanopyOp = (ctx: StructureOpContext, op: StructureCanopyOp): void =>
       ? readBoundedFloat(ctx, ctx.evalFloat(op.droop), 'canopy droop', 0, 32)
       : 0;
   assertCanopyCoreInBounds(ctx, centerLocal, radii);
-  const centerGrid = applyFrameFloat(centerLocal, ctx.frame);
+  const centerGrid = applyFrame(centerLocal, ctx.frame);
   const res = ctx.resolvePalette(op.block, [
     Math.round(centerGrid[0]),
     Math.round(centerGrid[1]),

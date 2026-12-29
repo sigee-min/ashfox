@@ -47,7 +47,7 @@ export interface MezzanineVolumeSpec {
   readonly support_pillars?: boolean;
 }
 
-export interface OpenTrussVolumeSpec {
+interface OpenTrussVolumeSpec {
   readonly kind: 'open_truss';
   readonly id: string;
   readonly profile: InteriorProfile;
@@ -93,13 +93,11 @@ export const STATION_HOOK = 'station';
 
 export const SUBVOXEL_UNITS_PER_BLOCK = 16 as const;
 
-export const VANILLA_NBT_DATA_VERSION = 3955 as const;
-
 export const MIN_VANILLA_HEADROOM_BLOCKS = 2 as const;
 
 export type StyleDnaArch = string;
 
-export type StyleDnaMood = string;
+type StyleDnaMood = string;
 
 export interface StyleDna {
   readonly arch: StyleDnaArch;
@@ -158,7 +156,7 @@ export interface InteriorPropSpec {
   readonly against?: 'wall';
 }
 
-export type InteriorStoryKind = (typeof interiorKinds.story)[number];
+type InteriorStoryKind = (typeof interiorKinds.story)[number];
 
 type StoryFacingSource = 'authored' | 'inherited';
 
@@ -250,7 +248,7 @@ export interface InteriorRoomInput {
   readonly seed: number;
 }
 
-export type InteriorRenderLayer = 'opaque' | 'cutout' | 'emissive' | 'translucent';
+type InteriorRenderLayer = 'opaque' | 'cutout' | 'emissive' | 'translucent';
 
 export type ClearanceBox = Pick<
   SubVoxelBoxIR,
@@ -291,7 +289,6 @@ export interface SubVoxelBoxIR {
     | 'pane'
     | 'detail'
     | 'story';
-  readonly clutter?: { readonly surface: string; readonly item: string };
   readonly id: string;
   readonly from_16: Vec3;
   readonly to_16: Vec3;
@@ -301,20 +298,17 @@ export interface SubVoxelBoxIR {
   readonly rotation_y_deg?: number;
   readonly pivot_16?: Vec3;
   readonly skip_mask?: number;
-  readonly contact_ao?: number;
   readonly semantic_tag?: string;
   readonly zone_id?: string;
 }
 
 export interface InteriorSubVoxelIR {
   readonly room_id: string;
-  readonly units_per_block: typeof SUBVOXEL_UNITS_PER_BLOCK;
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly clear_path_cells: readonly IntVec3[];
-  readonly corbel_blocked_cells: readonly IntVec3[];
 }
 
-export interface VanillaNbtBlockCell {
+interface VanillaNbtBlockCell {
   readonly pos: IntVec3;
   readonly state: string;
 }
@@ -326,27 +320,9 @@ interface VanillaNbtClearanceReport {
 }
 
 export interface VanillaNbtLoweringIR {
-  readonly data_version: typeof VANILLA_NBT_DATA_VERSION;
   readonly size: IntVec3;
-  readonly palette: readonly string[];
   readonly blocks: readonly VanillaNbtBlockCell[];
   readonly clearance: VanillaNbtClearanceReport;
-}
-
-export interface InteriorSunShaftConfig {
-  readonly sun_dir: Vec3;
-  readonly mood: StyleDnaMood;
-  readonly intensity: number;
-  readonly shaft_length_b: number;
-}
-
-export interface InteriorSunShaftQuad {
-  readonly id: string;
-  readonly opening_id: string;
-  readonly corners: readonly [Vec3, Vec3, Vec3, Vec3];
-  readonly alpha_top: number;
-  readonly alpha_bottom: number;
-  readonly floor_patch_center: Vec3;
 }
 
 export type PlayableInteriorHook =
@@ -458,15 +434,12 @@ export interface CustomPropMount {
 }
 
 export interface CompiledInteriorRoom {
-  /** The leading boxes rebuilt from the supporting voxels on a live edit. */
-  readonly shellBoxCount: number;
   readonly lightScope: string;
   readonly room_id: string;
   readonly input: InteriorRoomInput;
   readonly ir: InteriorSubVoxelIR;
   /** Contact AO strength from lighting, defaulting to 1. */
   readonly contact_ao_strength: number;
-  readonly sun_shafts: readonly InteriorSunShaftQuad[];
   readonly nbt_lowering: VanillaNbtLoweringIR;
   readonly playable_meta: PlayableInteriorMeta;
   readonly audit: InteriorAuditReport;

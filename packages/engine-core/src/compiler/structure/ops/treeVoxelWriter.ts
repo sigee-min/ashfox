@@ -6,8 +6,10 @@ import { internGridState, resolveGridState } from '../tiles';
 import type { EvalState } from './evalState';
 
 import {
+  dist3,
   evalClusterOccupancy,
   growCrownSkeletonAndNodes,
+  hashUnit,
   recordAuthoredLimb,
   walkBark,
   type Vec3Tuple,
@@ -21,12 +23,6 @@ interface LimbSample {
 }
 
 const MIN_LIMB_RADIUS = 0.025;
-
-const dist3 = (a: Vec3Tuple, b: Vec3Tuple): number =>
-  Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-
-const hashUnit = (seed: number, a: number, b: number, salt: number): number =>
-  (worldBlockHash(a, b, seed & 0xffff, salt) & 0xffff) / 65535;
 
 const evalQuadratic = (
   p0: Vec3Tuple,

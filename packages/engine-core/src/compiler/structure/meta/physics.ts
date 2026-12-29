@@ -10,7 +10,7 @@ import { describeBlockState, type BlockDescriptor, type GridState } from '../til
 
 // --- Block physics & collision boxes ---
 
-export interface LocalBox16 {
+interface LocalBox16 {
   readonly from: Vec3;
   readonly to: Vec3;
 }
