@@ -7,10 +7,9 @@ import {
 } from '../../../../library/sdk/spec/surface';
 import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../settings';
 import type { ProceduralSurface } from '../procedural/contract';
-import { bakeBasinPotential, bakeProceduralSurface } from '../procedural/noise';
+import { bakeBasinPotential, bakeProceduralSurface, wrapIdx } from '../procedural/noise';
 import { decodePbrPngMap, PbrPngDecodeError, type DecodedPbrPng } from '../textureRecipe/png';
 import { bakeLeafCluster } from './leafCluster';
-import { wrapIdx } from './materials/shared';
 import { type Texture, surfaceSampler } from './surfaceField';
 
 export interface PbrMapBytesInput {

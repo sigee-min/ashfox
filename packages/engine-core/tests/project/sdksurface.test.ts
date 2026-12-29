@@ -493,6 +493,16 @@ const blockRecipes = loadRecipes('packages/library/std/structure/surface/blocks.
       assert.ok(Math.abs(samp(t, 0).height - samp(t, 1).height) < 1e-6, `${k} v seam`);
     }
   }
+  for (const k of ['bark', 'voronoi'] as const) {
+    for (const scale of [0.4, 2.5]) {
+      const s = surfaceSampler({
+        ...recipe,
+        layers: [{ ...fbmLayer, kernel: k, scale, amount: 1 }],
+      });
+      const [a, b] = [s(0, 0.37).height, s(1, 0.37).height];
+      assert.ok(Number.isFinite(a) && a === b, `${k} scale=${scale} seam`);
+    }
+  }
   const tieA = [halfFbm, { ...fbmLayer, scale: 17, amount: 0.5 }];
   const tieB = [{ ...fbmLayer, scale: 17, amount: 0.5 }, halfFbm];
   assert.deepEqual(bake(tieA), bake(tieA), 'mineral tie deterministic');

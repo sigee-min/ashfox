@@ -1,14 +1,7 @@
 import { smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../../math/noise';
-import { fract, periodicFbm2 } from '../../procedural/noise';
-import {
-  edgeDist,
-  physicalCyclesPerTile,
-  signedHash,
-  tileNoiseInt,
-  wrapIdx,
-  type MaterialContext,
-} from './shared';
+import { fract, periodicFbm2, tileNoiseInt, wrapIdx } from '../../procedural/noise';
+import { edgeDist, physicalCyclesPerTile, signedHash, type MaterialContext } from './shared';
 import { compose, masonry, type Geometry } from './compose';
 interface WoodParams {
   readonly rows: number;

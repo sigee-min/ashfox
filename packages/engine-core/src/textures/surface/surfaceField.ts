@@ -4,25 +4,28 @@ import type { RecordEntry } from '../../project/stdlib/records';
 import { DEFAULT_ASHFOX_SETTINGS, type AshfoxBlockSettings } from '../../settings';
 import { srgbFromHex, toLinear } from '../colorSpace';
 import type { LinearTriple } from '../procedural/contract';
-import { fract, mixRgb, periodicFbm2, periodicVoronoi2 } from '../procedural/noise';
+import {
+  createVoronoiOut,
+  evalVoronoiGrid,
+  fract,
+  getVoronoiGrid,
+  mixRgb,
+  periodicFbm2,
+  wrapIdx,
+} from '../procedural/noise';
 import { compose, natural } from './materials/compose';
 import { compileStructuredMaterial } from './materials';
 import {
   edgeDist as edge,
-  wrapIdx,
-  c4Fbm2,
   clampDryReflectance,
   clampDryRoughness,
   classifyMaterialSymmetry,
-  evalVoronoiGrid,
   isNeutralMultiplierRamp,
-  getVoronoiGrid,
   isDryNonmetal,
   type MaterialContext,
   type Layer,
   type BoundMaterialProfile,
   type MaterialSample,
-  type VoronoiOut,
 } from './materials/shared';
 
 type Recipe = RecordEntry<'surface_texture'>['value'];
@@ -58,7 +61,7 @@ const overhangLipY = (u: number, lip: number, amplitude: number, seed: number): 
   return lip + amplitude * offset;
 };
 
-const kernelVorOut: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
+const kernelVorOut = createVoronoiOut();
 
 const fracture: Kernel = (
   { scale: s, fracture_density = 0.35, joint_depth },
@@ -95,7 +98,7 @@ export const surfaceKernels: Record<
   fbm:
     ({ scale, octaves }, seed, _w, c4) =>
     (u, v) =>
-      c4 ? c4Fbm2(u, v, scale, octaves, seed) : periodicFbm2(u, v, scale, scale, octaves, seed),
+      periodicFbm2(u, v, scale, scale, octaves, seed, c4),
   voronoi: ({ scale }, seed, _w, c4 = false) => {
     const grid = getVoronoiGrid(scale, scale, 0.85, seed, c4);
     return (u, v) => {
@@ -152,17 +155,18 @@ export const surfaceKernels: Record<
   speckle:
     ({ scale: s }, seed, _w, c4) =>
     (u, v) =>
-      c4 ? c4Fbm2(u, v, s, 1, seed) : periodicFbm2(u, v, s, s, 1, seed),
-  bark:
-    ({ scale: s }, seed) =>
-    (u, v) => {
-      const plates = periodicVoronoi2(u, v, s * 2, s, 0.78, seed);
-      const groove = smoothstep(0.018, 0.09 + plates.cellHash * 0.08, plates.edge);
+      periodicFbm2(u, v, s, s, 1, seed, c4),
+  bark: ({ scale: s }, seed) => {
+    const platesGrid = getVoronoiGrid(s * 2, s, 0.78, seed);
+    return (u, v) => {
+      evalVoronoiGrid(u, v, platesGrid, kernelVorOut);
+      const groove = smoothstep(0.018, 0.09 + kernelVorOut.cellHash * 0.08, kernelVorOut.edge);
       const knot = Math.hypot(edge(u + (seed % 17) / 17) * 10, edge(v + (seed % 13) / 13) * 5);
       const collar = 1 - smoothstep(0.1, 0.34, Math.abs(knot - 0.84));
       const fibers = periodicFbm2(u, v, s * 6, s, 3, seed);
       return fibers * (0.7 + 0.3 * groove) * (1 - 0.58 * collar) * smoothstep(0.18, 0.56, knot);
-    },
+    };
+  },
   fibers:
     ({ scale: s }, seed) =>
     (u, v) =>
@@ -179,11 +183,7 @@ export const surfaceKernels: Record<
   blotch:
     ({ scale: s, octaves }, seed, _w, c4) =>
     (u, v) =>
-      smoothstep(
-        0.3,
-        0.7,
-        c4 ? c4Fbm2(u, v, s, octaves, seed) : periodicFbm2(u, v, s, s, octaves, seed),
-      ),
+      smoothstep(0.3, 0.7, periodicFbm2(u, v, s, s, octaves, seed, c4)),
   micro_fracture: fracture,
 };
 

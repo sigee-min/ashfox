@@ -1,13 +1,6 @@
 import { smoothstep } from '@ashfox/internal-contracts';
-import {
-  edgeDist,
-  evalVoronoiGrid,
-  getVoronoiGrid,
-  signedHash,
-  wrapIdx,
-  type MaterialContext,
-  type VoronoiOut,
-} from './shared';
+import { createVoronoiOut, evalVoronoiGrid, getVoronoiGrid, wrapIdx } from '../../procedural/noise';
+import { edgeDist, signedHash, type MaterialContext } from './shared';
 import { compose, masonry, type Geometry } from './compose';
 
 interface MasonryParams {
@@ -19,7 +12,7 @@ interface MasonryParams {
   readonly widthPx: number;
 }
 
-const vor: VoronoiOut = { f1Sq: 0, f2Sq: 0, f1: 0, edge: 0, cellHash: 0, cellHash2: 0 };
+const vor = createVoronoiOut();
 const sampleCobbleTile = (
   u: number,
   v: number,
