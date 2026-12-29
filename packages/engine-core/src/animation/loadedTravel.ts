@@ -2,14 +2,13 @@ import { MODEL_UNIT_METERS } from '../model/collider';
 import { add3, length3, scale3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { MotionSource, FootLockWindow } from './contract';
-import type { EvaluatedJointTransform } from './layers';
+import type { SampledFrame } from './layers';
 import { mulQuat, quatFromAxisAngle } from './quat';
 import { computeWorldTransforms, type RigJointIndex } from './rigIndex';
 import { worldPointOf, type WorldPose } from './worldPose';
 import type { TravelKey } from '../../../library/sdk/language/motion';
 import { bakeTravel } from './contactTravel';
 
-type Frame = { time: number; pose: Record<string, EvaluatedJointTransform> };
 type Support = Exclude<MotionSource, { kind: 'flight' }>;
 type Pair = { from: Vec3; to: Vec3; weight: number };
 const zero: Vec3 = [0, 0, 0];
@@ -21,7 +20,7 @@ const turn = ([x, y, z]: Vec3, yaw: number): Vec3 => [
 
 export function bendChain(
   source: Extract<MotionSource, { kind: 'chain' }>,
-  frames: readonly Frame[],
+  frames: readonly SampledFrame[],
   rig: RigJointIndex,
   duration: number,
 ) {
@@ -117,7 +116,7 @@ function contactPairs(
 
 export function loadedTravel(
   source: Support,
-  frames: readonly Frame[],
+  frames: readonly SampledFrame[],
   rig: RigJointIndex,
   duration: number,
 ) {

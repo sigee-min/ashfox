@@ -11,18 +11,14 @@ export const computeSoftReach = (
   minReach: number,
   maxReach: number,
   softScale: number,
-): { readonly reach: number; readonly clamped: boolean } => {
-  if (softScale >= 1) {
-    if (dist <= minReach) return { reach: minReach, clamped: dist < minReach };
-    if (dist >= maxReach) return { reach: maxReach, clamped: dist > maxReach };
-    return { reach: dist, clamped: false };
-  }
+): number => {
+  if (dist <= minReach) return minReach;
+  if (softScale >= 1) return dist >= maxReach ? maxReach : dist;
   const softDist = maxReach * Math.min(0.995, Math.max(0.85, softScale));
-  if (dist <= minReach) return { reach: minReach, clamped: true };
-  if (dist <= softDist) return { reach: dist, clamped: false };
+  if (dist <= softDist) return dist;
   const margin = Math.max(1e-4, maxReach - softDist);
   const soft = softDist + margin * (1 - Math.exp(-(dist - softDist) / margin));
-  return { reach: Math.min(maxReach, soft), clamped: true };
+  return Math.min(maxReach, soft);
 };
 
 export const orthogonalPole = (dir: Vec3, poleDir: Vec3, fallbackPole?: Vec3): Vec3 => {
@@ -62,7 +58,10 @@ const partitionBoundAxes = (
   h: Vec3,
   hBound: number,
   tieTol: number,
-): { readonly tied: readonly (0 | 1 | 2)[]; readonly other: readonly (0 | 1 | 2)[] } => {
+): {
+  readonly tied: readonly (0 | 1 | 2)[];
+  readonly other: readonly (0 | 1 | 2)[];
+} => {
   const tied: (0 | 1 | 2)[] = [];
   const other: (0 | 1 | 2)[] = [];
   for (const i of [0, 1, 2] as const) {
@@ -193,7 +192,11 @@ const samplePlaneReach = (
   lowerDirAt: (theta: number) => Vec3,
   reachLenFor: (dir: Vec3) => number,
   step: number,
-): { readonly lens: readonly number[]; readonly minIdx: number; readonly maxIdx: number } => {
+): {
+  readonly lens: readonly number[];
+  readonly minIdx: number;
+  readonly maxIdx: number;
+} => {
   const lens = Array.from({ length: NON_UNIFORM_CURVE_STEPS + 1 }, (_, k) =>
     reachLenFor(lowerDirAt(k * step)),
   );
@@ -218,7 +221,7 @@ export const solveLowerDirectionForReach = (
   const globalMin = reachLenFor(dMin);
   const globalMax = reachLenFor(dMax);
   if (globalMax - globalMin <= 2e-4) return dMax;
-  const { reach } = computeSoftReach(dist, globalMin + 1e-4, globalMax - 1e-4, softScale);
+  const reach = computeSoftReach(dist, globalMin + 1e-4, globalMax - 1e-4, softScale);
   const step = Math.PI / NON_UNIFORM_CURVE_STEPS;
   const { lens, minIdx, maxIdx } = samplePlaneReach(lowerDirAt, reachLenFor, step);
   const bracket = lens.findIndex(

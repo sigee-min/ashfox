@@ -13,25 +13,20 @@ import type { Vec3 } from '../model/identity';
 import { normalizeMotionCues } from '../model/motion';
 import { decimateBakedQuatChannel, decimateBakedVec3Channel } from './bakeDecimate';
 import { evaluateCombatForJoint, evaluateHitstop } from './combat';
-import { buildFootLockGateSpecs, type FootLockGateSpec } from './footLock';
+import type { FootLockGateSpec } from './footLock';
 import { applyIkPass } from './ik';
 import { isRootOrHipsRole, trackKey } from './layerSample';
 import {
   evaluateLayerStack,
   prepareLayerEvaluator,
   resolveLimbConstraints,
-  type EvaluatedJointTransform,
+  type SampledFrame,
 } from './layers';
 import { prepareBakedChannels } from './numericChannel';
 import { IDENTITY_QUAT, mulQuat, quatFromAxisAngle } from './quat';
 import { computeWorldTransforms, type ClipSpec } from './rigIndex';
 import { buildTransitionSchedule, type TransitionSchedule } from './schedule';
 import { solveSecondaryChain, type SecondaryJointInput } from './spring';
-
-interface SampledFrame {
-  readonly time: number;
-  readonly pose: Record<string, EvaluatedJointTransform>;
-}
 
 const applySecondaryPass = (
   frames: SampledFrame[],
@@ -93,7 +88,7 @@ const sampleBaseFrames = (
   for (const t of sampleTimes) {
     const hit = evaluateHitstop(clip.combat?.hitstops, t);
     const basePose = evaluateLayerStack(evaluator, hit.evalTime);
-    const mutablePose: Record<string, EvaluatedJointTransform> = {};
+    const mutablePose: SampledFrame['pose'] = {};
     for (const j of clip.rig.joints) mutablePose[j.id] = basePose[j.id]!;
     frames.push({ time: t, pose: mutablePose });
   }
@@ -226,8 +221,7 @@ export const bakeClipWithFootLockSpecs = (
     limb,
     constraints: resolveLimbConstraints(evaluator, limb),
   }));
-  const footLockSpecs = buildFootLockGateSpecs(clip.rig, entries);
-  const ikLocked = applyIkPass(frames, clip, entries);
+  const { lockedJoints, footLockSpecs } = applyIkPass(frames, clip, entries);
   // Turn the tucked pose around the hips only in free flight, after ground-space IK.
   for (const layer of evaluator.layers) {
     const roll = layer.gait?.roll;
@@ -250,7 +244,7 @@ export const bakeClipWithFootLockSpecs = (
   const travel = resolveTravel(evaluator, entries, frames);
 
   const channels = clip.rig.joints.flatMap((j) =>
-    bakeJointChannels(j, frames, schedule, ikLocked.has(j.id)),
+    bakeJointChannels(j, frames, schedule, lockedJoints.has(j.id)),
   );
 
   const baked = deepFreeze({
