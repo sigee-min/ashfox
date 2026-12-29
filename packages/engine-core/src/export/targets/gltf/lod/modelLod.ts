@@ -35,7 +35,11 @@ import {
   type ModelLod2Mesh,
 } from './modelLodShell';
 import { invertAffineMat4, transformPointMat4, type Mat4 } from '../../../../math/affine';
-import { primitiveDataForGltfNode, transformPrimitiveByWorldMat4 } from '../mesh/transform';
+import {
+  findDrivingJointId,
+  primitiveDataForGltfNode,
+  transformPrimitiveByWorldMat4,
+} from '../mesh/transform';
 import {
   add3,
   sub3,
@@ -294,6 +298,8 @@ const reduceActor = (
   return new Map(parts.map((p) => [p.node.id, p.node]));
 };
 
+const isVehicle = (lod: typeof MODEL_LOD) => 'kind' in lod && lod.kind === 'vehicle';
+
 /** Reserve the surfaces addressed by paint tracks before spending the remaining triangle budget. */
 const texturedParts = (
   document: ProjectDocument,
@@ -326,10 +332,9 @@ const texturedParts = (
     parts.delete(id);
   }
   return new Map(
-    [...owners, ...retainedDetails({ ...analysis, parts }, budget)].map((id) => [
-      id,
-      document.scene.nodes[id]!,
-    ]),
+    [...owners, ...retainedDetails({ ...analysis, parts }, budget, false, isVehicle(lod))].map(
+      (id) => [id, document.scene.nodes[id]!],
+    ),
   );
 };
 
@@ -601,6 +606,19 @@ const retainedPartsDocument = (
   return { ...document, scene: { ...document.scene, nodes } };
 };
 
+const bindFarVertices = (
+  ctx: Lod2Ctx,
+  skin: NonNullable<ModelLod2Mesh['skin']>,
+  node: LodPartNode,
+  animated: ReadonlySet<string>,
+) => {
+  const driver = findDrivingJointId(ctx.doc, node, animated);
+  if (!driver) throw new Error('Missing vehicle mesh driver for ' + node.id);
+  let index = skin.jointIds.indexOf(driver);
+  if (index < 0) index = skin.jointIds.push(driver) - 1;
+  while (skin.joints.length < ctx.positions.length / 3) skin.joints.push(index);
+};
+
 /** Builds a baked vertex-colored LOD2 silhouette mesh for a ProjectDocument. */
 export const buildModelLod2Mesh = (
   document: ProjectDocument,
@@ -609,7 +627,11 @@ export const buildModelLod2Mesh = (
 ): ModelLod2Mesh | undefined => {
   const regions = actorRegions(document, a);
   const budget = Math.min(a.lod0TriCount * lod.targetLod1Ratio, lod.maxLod2Triangles);
-  const kept = regions ? new Set(regions.map((p) => p.node.id)) : retainedDetails(a, budget, true);
+  const animated = isVehicle(lod) ? collectAnimatedNodeIds(document) : undefined;
+  const skin: ModelLod2Mesh['skin'] = animated?.size ? { jointIds: [], joints: [] } : undefined;
+  const kept = regions
+    ? new Set(regions.map((p) => p.node.id))
+    : retainedDetails(a, budget, !skin, isVehicle(lod));
   // Occlusion runs on the retained part set: a face hidden only by a pruned part stays.
   const opts = lodGeometryOptions(
     compileOpaqueCubeFaceOcclusion(retainedPartsDocument(document, kept)),
@@ -630,9 +652,12 @@ export const buildModelLod2Mesh = (
   } else
     for (const id of a.parts.keys()) {
       const node = document.scene.nodes[id]!;
-      if (kept.has(id) && isLodPart(node)) appendLod2Prims(ctx, node, a.worlds.get(id)!);
+      if (!kept.has(id) || !isLodPart(node)) continue;
+      appendLod2Prims(ctx, node, a.worlds.get(id)!);
+      if (skin && animated) bindFarVertices(ctx, skin, node, animated);
     }
   return {
+    skin,
     positions: ctx.positions,
     normals: ctx.normals,
     colors: ctx.colors,

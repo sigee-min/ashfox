@@ -1,4 +1,5 @@
 import { hasHooksContent } from '../../../hooks/resolve';
+import type { ModelBudget } from '../../../model/compiled';
 import type { ProjectDocument } from '../../../model';
 import type { AssetBuildIdentity } from '../../../project/asset';
 import type { ExportAdapterInput } from '../../../project/exportInput';
@@ -71,12 +72,14 @@ export const exportGltfResolved = async (
   adapter: ExportAdapterInput,
   build: AssetBuildIdentity,
   options: GltfResolvedExportOptions,
+  budget?: ModelBudget,
 ): Promise<ExportBundle> => {
   return exportValidatedGltf(
     validateExportTarget(selectedDocument(document, options.actions), adapter, gltfValidationTarget)
       .validation,
     build,
     options,
+    budget,
   );
 };
 
@@ -84,6 +87,7 @@ export const exportValidatedGltf = async (
   validation: ValidatedExportTarget<'gltf.2'>,
   build: AssetBuildIdentity,
   options: GltfResolvedExportOptions,
+  budget?: ModelBudget,
 ): Promise<ExportBundle> => {
   const validatedDocument = validation.document;
   assertValidatedExportTargetDocument(validatedDocument, 'glb');
@@ -95,6 +99,7 @@ export const exportValidatedGltf = async (
       ? modelOwners(options.compiledModel)
       : undefined;
   const plain = buildGltf(validatedDocument, {
+    budget,
     owners: bindings?.owners,
     resolvedTextures,
     preservePartNodes: options.preservePartNodes,
@@ -105,7 +110,7 @@ export const exportValidatedGltf = async (
       ? plain
       : attachModelLods(plain, validatedDocument, {
           deferVertexCache,
-          budget: options.compiledModel?.budget,
+          budget,
         });
   const metadata = exportMetadata(options);
   const withHooks: CompiledGltf = {

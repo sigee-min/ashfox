@@ -6,7 +6,7 @@ import {
   partBounds,
   visibleModelParts,
 } from '../../../model/collider';
-import { RIGGED_BUDGETS, type CompiledModel } from '../../../model/compiled';
+import { MODEL_BUDGET_PROFILES, type CompiledModel } from '../../../model/compiled';
 import type { ExpressionPlan } from '../../../model/expression';
 import type { CompiledHitZone } from '../../../model/hitzone';
 import { firstSurfaceIssue } from '../../../model/measurement/coplanar';
@@ -287,12 +287,35 @@ export const lowerIndexedAssetGeometry = (
 
 // ── Scene indexing & CompiledModel finalization ──────────────────────────────────────────────
 
-const checkRiggedBudget = (
+const checkBudgetEligibility = (
   scene: CompiledModel['scene'],
-  riggedBudget: CompiledModel['riggedBudget'],
+  explicitBudget: CompiledModel['explicitBudget'],
+  ir: InstantiatedAssetIr,
   location: RootLocation,
 ): WorkspaceDiagnostic[] => {
-  if (!riggedBudget) return [];
+  if (!explicitBudget) return [];
+  if (explicitBudget.kind === 'vehicle') {
+    const character = Object.values(scene.nodes).some(
+      (n) =>
+        n.kind === 'bone' &&
+        (n.locomotion || n.limb || (n.role && n.role !== 'root' && n.role !== 'prop')),
+    );
+    if (
+      ir.settings.profile === 'prop' &&
+      !ir.settings.crowd &&
+      !ir.states &&
+      scene.roots.length === 1 &&
+      !character
+    )
+      return [];
+    return [
+      rootDiagnostic(
+        location,
+        'asset.ineligible-budget-profile',
+        'A vehicle requires one prop root without character joints, crowd playback or stationary states.',
+      ),
+    ];
+  }
   const parts = measureModelParts(scene);
   const { min, max } = partBounds(parts.flatMap((p) => p.vertices));
   const extent = Math.max(...max.map((value, i) => value - min[i]!));
@@ -302,12 +325,12 @@ const checkRiggedBudget = (
       return parent && parent.kind === 'bone' && parent.role ? [parent.id] : [];
     }),
   );
-  if (extent >= riggedBudget.minExtent && joints.size >= riggedBudget.minJoints) return [];
+  if (extent >= explicitBudget.minExtent && joints.size >= explicitBudget.minJoints) return [];
   return [
     rootDiagnostic(
       location,
       'asset.ineligible-budget-profile',
-      `${riggedBudget.kind} requires at least ${riggedBudget.minExtent} m and ${riggedBudget.minJoints} occupied rig joints. Measured ${extent} m and ${joints.size} joints.`,
+      `${explicitBudget.kind} requires at least ${explicitBudget.minExtent} m and ${explicitBudget.minJoints} occupied rig joints. Measured ${extent} m and ${joints.size} joints.`,
     ),
   ];
 };
@@ -333,8 +356,9 @@ export const finalizeCompiledModel = (
     roots: [...roots].sort(compareText),
     nodes: Object.fromEntries(orderedNodes.map((n) => [n.id, n])),
   };
-  const riggedBudget = ir.settings.budgetProfile && RIGGED_BUDGETS[ir.settings.budgetProfile];
-  const allDiagnostics = checkRiggedBudget(scene, riggedBudget, location);
+  const explicitBudget =
+    ir.settings.budgetProfile && MODEL_BUDGET_PROFILES[ir.settings.budgetProfile];
+  const allDiagnostics = checkBudgetEligibility(scene, explicitBudget, ir, location);
   const hitzones: CompiledHitZone[] = [];
   if (ir.hitzones?.length) {
     const occupied = new Set(
@@ -385,7 +409,7 @@ export const finalizeCompiledModel = (
       id: `model:${sha256Digest(ir.asset.key).slice('sha256:'.length)}`,
       name: ir.asset.name,
       forward: ir.settings.forward,
-      ...(riggedBudget && { riggedBudget }),
+      ...(explicitBudget && { explicitBudget }),
       ...(ir.settings.profile != null ? { profile: ir.settings.profile } : {}),
       ...(ir.settings.crowd === true ? { crowd: true, crowdFps: ir.settings.crowdFps ?? 30 } : {}),
       textureDensity: 16,

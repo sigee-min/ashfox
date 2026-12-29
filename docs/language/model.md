@@ -847,26 +847,40 @@ variant damaged {
 }
 ```
 
-## 9. Rigged GLB budgets
+## 9. Model GLB budgets
 
-Set `budget_profile` in `settings` to request a larger GLB budget. The compiler
+Set `budget_profile` in `settings` to request a larger GLB budget. For the two rigged profiles, the compiler
 measures the longest axis of the visible rest bounds in metres. It counts distinct
 rig joints with a role that directly carry visible geometry. Empty joints, sockets
 and repeated parts on one joint cannot increase that count. Both minima must hold
 on a valid skeleton. The exported mesh must be skinned.
 
-| Selection | Minimum span | Minimum joints | Near triangles | Encoded GLB | Near draws (skinned) | Middle / near triangles | Far triangles | Far draws |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Omitted, prop or block | — | — | 2,000 | 192 KiB | 4 (2) | 65% | 60 target | 1 |
-| Omitted, creature | — | — | 1,500 | 320 KiB | 4 (3) | 55% | 60 target | 1 |
-| `rigged_medium` | 1.5 m | 8 | 2,304 | 384 KiB | 3 | 55% | 60 | 1 |
-| `rigged_large` | 2 m | 20 | 3,456 | 512 KiB | 3 | 55% | 60 | 1 |
+| Selection | Minimum span | Minimum joints | Near triangles | Encoded GLB | Near draws (skinned) | Middle / near triangles | Far triangles | Far draws | Estimated GPU memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Omitted, prop or block | — | — | 2,000 | 192 KiB | 4 (2) | 65% | 60 target | 1 | — |
+| Omitted, creature | — | — | 1,500 | 320 KiB | 4 (3) | 55% | 60 target | 1 | — |
+| `rigged_medium` | 1.5 m | 8 | 2,304 | 384 KiB | 3 | 55% | 60 | 1 | — |
+| `rigged_large` | 2 m | 20 | 3,456 | 512 KiB | 3 | 55% | 60 | 1 | — |
+| `vehicle` | — | — | 24,576 | 768 KiB | 4 (4) | 55% | 512 | 1 | 96 MiB |
 
-The byte limit covers the whole GLB, including animation, embedded textures and
-all levels of detail. The two explicit tiers enforce a hard far limit. Omitted
-profiles keep the usual middle-level exemption up to 60 near triangles. Check and
-build reject ineligible or over-budget requests without switching tiers. The
-quality rubric, colliders, pack limits, memory and frame budgets stay unchanged.
+File size covers animation, embedded textures and all levels of detail in one GLB.
+Explicit profiles enforce the far triangle cap. Omitted profiles skip the middle
+ratio check at 60 near triangles or fewer. Check and build reject ineligible and
+over-budget requests without switching tiers.
+
+Use `profile = prop; budget_profile = vehicle;` for one large, mostly rigid
+assembly moving under a single root. Rotors and gates may animate independently.
+There is no joint minimum. Character joints, crowd playback, stationary states,
+handheld equipment and armor declarations are incompatible. Both middle and far
+meshes are required. Estimated residency sums width × height × 4 bytes × 1.33
+for each image, including mipmaps, plus distinct geometry buffer views. Unresolved
+image dimensions fail the check.
+
+Give each deck and gate volume a stable `std.hitbox` ID. Set `bone` to its joint
+and use finite bone-local coordinates with `from` below `to` on every axis.
+The GLB retains `hitzone_<id>` nodes and the hooks file carries `colliders.hitzones`.
+Pass the sampled pose and instance matrix to Three.js `hitzonesAt` or Bevy
+`hitzones_at` to get world transforms independently of the visible mesh.
 
 These complete sources use a workspace with `"libraries": [{"name":"std"}]`.
 The courier spans 2.06 m and uses 17 joints. The tracker spans 2.15 m and uses

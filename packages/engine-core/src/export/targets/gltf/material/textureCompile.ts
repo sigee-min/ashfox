@@ -213,8 +213,13 @@ export const compileGltfTextures = (
 ): CompiledGltfTextures => {
   const materialByTextureId = new Map<string, number>();
   const singleSidedMaterialByTextureId = new Map<string, number>();
-  const acc: TextureTables = { samplers: [], materials: [], images: [], gltfTextures: [] };
-  const usage = collectNodeTextureUsage(document);
+  const acc: TextureTables = {
+    samplers: [],
+    materials: [],
+    images: [],
+    gltfTextures: [],
+  };
+  const usage = collectNodeTextureUsage(document, options.budget?.kind === 'vehicle');
   const packed = packModelMegaAtlases(
     document,
     textures,

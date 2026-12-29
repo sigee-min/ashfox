@@ -13,7 +13,7 @@ import {
 import { deepFreeze, freeze } from '../../../immutable';
 import { cross3, dot3 } from '../../../math/vec3';
 import { isSignedAxisVector } from '../../../model';
-import type { AssetQualityProfile, RiggedProfile } from '../../../model/compiled';
+import type { AssetQualityProfile, ModelBudgetProfile } from '../../../model/compiled';
 import type { HitZoneShape } from '../../../model/hitzone';
 import type { JointBinding, SocketRole } from '../../../model/joint';
 import type { MotionPurpose } from '../../../model/motion';
@@ -704,7 +704,7 @@ export type TypedAssetAssembly = Readonly<{
   settings: Readonly<{
     forward: 'north' | 'south' | 'east' | 'west' | null;
     profile?: AssetQualityProfile | null;
-    readonly budgetProfile?: RiggedProfile;
+    readonly budgetProfile?: ModelBudgetProfile;
     crowd?: boolean;
     crowdFps?: number;
   }>;
@@ -790,7 +790,7 @@ export type InstantiatedAssetIr = Readonly<{
   settings: Readonly<{
     forward: 'north' | 'south' | 'east' | 'west';
     profile?: AssetQualityProfile | null;
-    readonly budgetProfile?: RiggedProfile;
+    readonly budgetProfile?: ModelBudgetProfile;
     crowd?: boolean;
     crowdFps?: number;
   }>;

@@ -1,3 +1,4 @@
+import { readPngBytesDimensions } from '../raster/pngDecode';
 import { parseGlbContainer } from '../../export/targets/gltf/mesh/glb';
 import type { StructureAuditProfile } from '../../compiler/structure/contract';
 import { MODEL_LOD, type ModelBudget } from '../../model/compiled';
@@ -40,6 +41,9 @@ interface GlbPerformanceViolation {
     | 'drawCalls'
     | 'triangles'
     | 'glbBytes'
+    | 'estimatedVramBytes'
+    | 'unresolvedImages'
+    | 'lod1Triangles'
     | 'lod1Ratio'
     | 'skinned'
     | 'lod2Triangles'
@@ -56,6 +60,7 @@ export interface GlbPerformanceReport {
   readonly passed: boolean;
   readonly metrics: GlbPerformanceMetrics;
   readonly budget: PerformanceLimits & {
+    readonly maxEstimatedVramBytes?: number;
     readonly minExtent?: number;
     readonly minJoints?: number;
     readonly maxLod2Triangles?: number;
@@ -103,8 +108,11 @@ interface ParsedGltf {
     readonly byteLength: number;
     readonly target?: number;
   }[];
-  readonly images?: readonly { readonly bufferView?: number; readonly uri?: string }[];
-  readonly textures?: readonly unknown[];
+  readonly images?: readonly {
+    readonly bufferView?: number;
+    readonly uri?: string;
+  }[];
+  readonly textures?: readonly { readonly source?: number }[];
   readonly materials?: readonly unknown[];
   readonly samplers?: readonly unknown[];
 }
@@ -119,15 +127,6 @@ const readGlbOrThrow = (bytes: Uint8Array) => {
   return parsed;
 };
 
-const parsePngDimensions = (bytes: Uint8Array): { width: number; height: number } | null => {
-  if (bytes.byteLength < 24) return null;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, false) !== 0x89504e47 || view.getUint32(12, false) !== 0x49484452) {
-    return null;
-  }
-  return { width: view.getUint32(16, false), height: view.getUint32(20, false) };
-};
-
 const resolveImageBytes = (
   image: { readonly bufferView?: number; readonly uri?: string },
   views: NonNullable<ParsedGltf['bufferViews']>,
@@ -137,7 +136,9 @@ const resolveImageBytes = (
   if (image.bufferView !== undefined && binChunk) {
     const bv = views[image.bufferView];
     if (!bv || (bv.buffer !== undefined && bv.buffer !== 0)) return undefined;
-    return binChunk.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength);
+    const start = bv.byteOffset ?? 0;
+    if (start < 0 || start + bv.byteLength > binChunk.byteLength) return undefined;
+    return binChunk.subarray(start, start + bv.byteLength);
   }
   if (!image.uri || !options?.externalImages) return undefined;
   return typeof options.externalImages === 'function'
@@ -173,21 +174,28 @@ const collectGeometryViews = (gltf: ParsedGltf): Set<number> => {
   return geoViews;
 };
 
-const computeEstimatedVramBytes = (
+const estimateResidency = (
   gltf: ParsedGltf,
   binChunk: Uint8Array | undefined,
   options?: GlbPerformanceOptions,
-): number => {
+) => {
   const views = gltf.bufferViews ?? [];
   let imageVram = 0;
+  let unresolvedImages = (gltf.textures ?? []).filter(
+    (t) => t.source === undefined || !gltf.images?.[t.source],
+  ).length;
   for (const image of gltf.images ?? []) {
     const imgBytes = resolveImageBytes(image, views, binChunk, options);
-    const dims = imgBytes ? parsePngDimensions(imgBytes) : null;
-    if (dims && dims.width > 0 && dims.height > 0) imageVram += dims.width * dims.height * 4 * 1.33;
+    const dims = imgBytes ? readPngBytesDimensions(imgBytes) : null;
+    if (dims) imageVram += dims.width * dims.height * 4 * 1.33;
+    else unresolvedImages++;
   }
   let vboBytes = 0;
   for (const bvIdx of collectGeometryViews(gltf)) vboBytes += views[bvIdx]?.byteLength ?? 0;
-  return Math.round(imageVram + vboBytes);
+  return {
+    estimatedVramBytes: Math.round(imageVram + vboBytes),
+    unresolvedImages,
+  };
 };
 
 const primitiveTriangles = (
@@ -313,6 +321,7 @@ export const inspectGlbPerformance = (
 const readPerformance = (bytes: Uint8Array, options?: GlbPerformanceOptions) => {
   const { gltf, binChunk } = readGlbOrThrow(bytes);
   const stats = collectLodStats(gltf);
+  const { estimatedVramBytes, unresolvedImages } = estimateResidency(gltf, binChunk, options);
   const metrics: GlbPerformanceMetrics = {
     glbBytes: bytes.byteLength,
     drawCalls: stats.drawCalls[0]!,
@@ -326,11 +335,11 @@ const readPerformance = (bytes: Uint8Array, options?: GlbPerformanceOptions) => 
     textureCount: gltf.textures ? gltf.textures.length : (gltf.images?.length ?? 0),
     materialCount: gltf.materials?.length ?? 0,
     samplerCount: gltf.samplers?.length ?? 0,
-    estimatedVramBytes: computeEstimatedVramBytes(gltf, binChunk, options),
+    estimatedVramBytes,
     unquantizedPrimitives: countUnquantizedPrimitives(gltf),
     extensionsUsed: [...(gltf.extensionsUsed ?? [])],
   };
-  return { metrics, geometry: stats.lod1Geometry };
+  return { metrics, unresolvedImages, geometry: stats.lod1Geometry };
 };
 
 export const structurePerformanceBudget = (
@@ -365,6 +374,12 @@ const buildPerfSuggestedFix = (
       hint: `Reduce primitive subdivision or hidden faces to cut triangles from ${actual} to <= ${limit}.`,
     };
   }
+  if (metric === 'estimatedVramBytes')
+    return {
+      target: kind,
+      field: 'textures',
+      hint: 'Reduce decoded atlas area or geometry buffers, including all LODs.',
+    };
   if (metric === 'glbBytes') {
     return {
       target: kind,
@@ -408,7 +423,18 @@ const checkLodViolations = (
   const out: GlbPerformanceViolation[] = [];
   const target = lod1TriangleTarget(m.triangles, b);
   const ratio = m.triangles > 0 ? m.lod1Triangles / m.triangles : m.lod1Triangles > 0 ? 1 : 0;
-  const structure = !('minJoints' in b);
+  const structure = !('enforceLods' in b);
+  if (kind === 'vehicle') {
+    for (const metric of ['lod1Triangles', 'lod2Triangles'] as const) {
+      if (!m[metric])
+        out.push({
+          metric,
+          actual: 0,
+          limit: 1,
+          message: `A vehicle requires nonempty geometry for ${metric}.`,
+        });
+    }
+  }
   if (m.hasLod1 && (structure ? m.lod1Triangles > target : ratio > b.maxLod1Ratio)) {
     const retained = [...geometry].map(([role, n]) => `${role} ${n}`).join(', ');
     const detail = structure
@@ -456,7 +482,7 @@ export const evaluateGlbPerformance = (
   budget: GlbPerformanceBudget,
   options?: GlbPerformanceOptions,
 ): GlbPerformanceReport => {
-  const { metrics: m, geometry } = readPerformance(bytes, options);
+  const { metrics: m, unresolvedImages, geometry } = readPerformance(bytes, options);
   const { kind, maxTriangles, maxGlbBytes, maxLod1Ratio, requiredLod2DrawCalls } = budget;
   const maxDrawCalls =
     m.skinned && 'maxSkinnedDrawCalls' in budget ? budget.maxSkinnedDrawCalls : budget.maxDrawCalls;
@@ -467,18 +493,25 @@ export const evaluateGlbPerformance = (
     maxGlbBytes,
     maxLod1Ratio,
     requiredLod2DrawCalls,
+    ...(kind === 'vehicle' && {
+      maxEstimatedVramBytes: budget.maxEstimatedVramBytes,
+    }),
+    ...('enforceLods' in budget && {
+      maxLod2Triangles: budget.maxLod2Triangles,
+    }),
     ...('minJoints' in budget && {
       minExtent: budget.minExtent,
       minJoints: budget.minJoints,
-      maxLod2Triangles: budget.maxLod2Triangles,
     }),
   };
-  const checks: ReadonlyArray<readonly [GlbPerformanceViolation['metric'], number, number]> = [
+  const checks: Array<readonly [GlbPerformanceViolation['metric'], number, number]> = [
     ['drawCalls', m.drawCalls, b.maxDrawCalls],
     ['triangles', m.triangles, b.maxTriangles],
     ['glbBytes', m.glbBytes, b.maxGlbBytes],
     ['unquantizedPrimitives', m.unquantizedPrimitives, 0],
   ];
+  if (kind === 'vehicle')
+    checks.push(['estimatedVramBytes', m.estimatedVramBytes, budget.maxEstimatedVramBytes]);
   const violations: GlbPerformanceViolation[] = checks
     .filter(([, actual, limit]) => actual > limit)
     .map(([metric, actual, limit]) => ({
@@ -488,8 +521,15 @@ export const evaluateGlbPerformance = (
       message: `${metric} ${actual} exceeds ${limit} for ${kind}.`,
       suggestedFix: buildPerfSuggestedFix(metric, actual, limit, kind),
     }));
-  if ('minJoints' in budget) {
-    if (!m.skinned)
+  if (kind === 'vehicle' && unresolvedImages)
+    violations.push({
+      metric: 'unresolvedImages',
+      actual: unresolvedImages,
+      limit: 0,
+      message: `Cannot estimate vehicle residency for ${unresolvedImages} unresolved images.`,
+    });
+  if ('enforceLods' in budget) {
+    if ('minJoints' in budget && !m.skinned)
       violations.push({
         metric: 'skinned',
         actual: 0,

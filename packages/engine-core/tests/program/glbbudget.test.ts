@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { testStructureCatalog } from '../support/look';
-import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
+import { compileDirectoryWorkspace } from '../support/camera';
+import { registerTest } from '../support/pending';
+import { exportModelProductToGlb } from '../project/harness';
+import {
+  parseGlbContainer,
+  type GltfDocument,
+  encodeAtlasPng,
+  encodeGlbContainer,
+} from '../../src/exports/atlas';
+import {
+  loadSlicedShowcaseWorkspace,
+  sliceShowcaseWorkspaceCached,
+} from '../support/showcasecache';
 import {
   buildStructureGlbBytes,
   compileStructureUnits,
@@ -22,6 +34,82 @@ assert.equal(
     .passed,
   true,
 );
+
+const { cfg, files } = loadSlicedShowcaseWorkspace({
+  models: ['clockwork_tram'],
+});
+const compile = (profile = 'prop', bone = 'body') =>
+  compileDirectoryWorkspace(
+    cfg,
+    files.map(({ path, source }) => ({
+      path,
+      source: source.replace(
+        'settings { density = 16; forward = north; profile = prop; crowd = true; }',
+        `volume deck : std.hitbox { bone=${bone};from=(-6u,0u,-11u);to=(6u,1u,11u);damage_mult=1;}
+settings {density=16;forward=north;profile=${profile};budget_profile=vehicle;}`,
+      ),
+    })),
+  );
+assert.equal(compile('creature').ok, false);
+assert.equal(compile('prop', 'missing').ok, false);
+const built = compile();
+assert.ok(built.ok, JSON.stringify(built.ok ? [] : built.diagnostics));
+const [deck] = built.products;
+assert.ok(deck?.kind === 'model' && deck.budget.kind === 'vehicle');
+assert.equal(deck.hooks?.colliders?.hitzones?.[0]?.id, 'deck');
+const b = deck.budget;
+const png = encodeAtlasPng(512, 512, new Uint8Array(512 * 512 * 4));
+const tiers = [b.maxTriangles, Math.floor(b.maxTriangles * b.maxLod1Ratio), b.maxLod2Triangles];
+const sample = ({
+  over = -1,
+  images = 1,
+  draws = 1,
+  skinned = true,
+  missing = false,
+  farDraws = 1,
+} = {}) =>
+  encodeGlbContainer(
+    {
+      nodes: tiers
+        .map((_, mesh) => ({ mesh, ...(skinned ? { skin: 0 } : {}), extras: { ashfoxTier: mesh } }))
+        .slice(0, missing ? 2 : 3),
+      meshes: tiers.map((_, indices) => ({
+        primitives: Array([draws, 1, farDraws][indices]!).fill({ indices }),
+      })),
+      accessors: tiers.map((n, i) => ({ count: (n + Number(i === over)) * 3 })),
+      images: images ? Array(images).fill({ bufferView: 0 }) : [{ uri: 'lost.png' }],
+      bufferViews: [{ byteLength: png.length }],
+    },
+    png,
+  );
+const valid = sample();
+assert.ok(evaluateGlbPerformance(sample({ skinned: false }), b).passed);
+const { passed, metrics } = evaluateGlbPerformance(valid, b);
+assert.ok(passed);
+for (const [metric, glb] of [
+  ['triangles', sample({ over: 0 })],
+  ['lod1Ratio', sample({ over: 1 })],
+  ['lod2Triangles', sample({ over: 2 })],
+  ['lod2Triangles', sample({ missing: true })],
+  ['lod2DrawCalls', sample({ farDraws: 2 })],
+  ['estimatedVramBytes', sample({ images: 80 })],
+  ['unresolvedImages', sample({ images: 0 })],
+  ['drawCalls', sample({ draws: 5 })],
+  ['drawCalls', sample({ draws: 5, skinned: false })],
+] as const)
+  assert.ok(
+    evaluateGlbPerformance(glb, b).violations.some((v) => v.metric === metric),
+    metric,
+  );
+for (const [metric, limit] of [
+  ['glbBytes', 'maxGlbBytes'],
+  ['estimatedVramBytes', 'maxEstimatedVramBytes'],
+] as const)
+  for (const extra of [0, 1])
+    assert.equal(
+      evaluateGlbPerformance(valid, { ...b, [limit]: metrics[metric] - extra }).passed,
+      !extra,
+    );
 
 for (const roof of [true, false]) {
   const file = 'shell.ashfox';
@@ -61,4 +149,12 @@ structure shell {
   else assert.match(report.violations[0]!.message, /exterior shell.*target/);
 }
 
+registerTest(
+  exportModelProductToGlb(deck, { exportOptions: { hooks: deck.hooks } }).then(({ bytes }) => {
+    const { nodes } = parseGlbContainer<GltfDocument>(bytes)!.gltf;
+    assert.ok(nodes.some((n) => n.name === 'hitzone_deck'));
+    assert.ok(nodes.some((n) => n.extras?.ashfoxTier === 2 && n.skin !== undefined));
+    assert.ok(evaluateGlbPerformance(bytes, b).passed);
+  }),
+);
 console.log('glb budget gate tests ok');

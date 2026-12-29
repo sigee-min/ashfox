@@ -6,7 +6,10 @@ import type { TextureAsset } from './texture';
 
 export type AssetQualityProfile = 'creature' | 'prop' | 'block';
 
-export const MODEL_LOD = Object.freeze({ targetLod1Ratio: 0.55, maxLod2Triangles: 60 });
+export const MODEL_LOD: Readonly<{
+  targetLod1Ratio: number;
+  maxLod2Triangles: number;
+}> = Object.freeze({ targetLod1Ratio: 0.55, maxLod2Triangles: 60 });
 const modelBudget = <K extends string>(
   kind: K,
   maxTriangles: number,
@@ -24,25 +27,33 @@ const modelBudget = <K extends string>(
   ...MODEL_LOD,
 });
 
-export const RIGGED_BUDGETS = {
+export const MODEL_BUDGET_PROFILES = {
+  vehicle: Object.freeze({
+    enforceLods: true,
+    ...modelBudget('vehicle', 24576, 768, 4),
+    maxLod2Triangles: 512,
+    maxEstimatedVramBytes: 96 * 1024 * 1024,
+  }),
   rigged_medium: Object.freeze({
+    enforceLods: true,
     ...modelBudget('rigged_medium', 2304, 384, 3),
     minExtent: 1.5,
     minJoints: 8,
   }),
   rigged_large: Object.freeze({
+    enforceLods: true,
     ...modelBudget('rigged_large', 3456, 512, 3),
     minExtent: 2,
     minJoints: 20,
   }),
 } as const;
 
-export type RiggedProfile = keyof typeof RIGGED_BUDGETS;
-export const RIGGED_PROFILES = Object.keys(RIGGED_BUDGETS) as RiggedProfile[];
+export type ModelBudgetProfile = keyof typeof MODEL_BUDGET_PROFILES;
+export const BUDGET_PROFILES = Object.keys(MODEL_BUDGET_PROFILES) as ModelBudgetProfile[];
 const prop = Object.freeze(modelBudget('prop', 2000, 192, 2, 0.65));
 const creature = Object.freeze(modelBudget('creature', 1500, 320, 3));
 export const resolveModelBudget = (model: CompiledModel) =>
-  model.riggedBudget ?? (model.profile === 'creature' ? creature : prop);
+  model.explicitBudget ?? (model.profile === 'creature' ? creature : prop);
 
 export type ModelBudget = ReturnType<typeof resolveModelBudget>;
 
@@ -57,7 +68,7 @@ export interface CompiledModel {
   readonly name: string;
   readonly forward: ProjectForwardDirection;
   readonly profile?: AssetQualityProfile;
-  readonly riggedBudget?: (typeof RIGGED_BUDGETS)[RiggedProfile];
+  readonly explicitBudget?: (typeof MODEL_BUDGET_PROFILES)[ModelBudgetProfile];
   readonly crowd?: boolean;
   readonly crowdFps?: number;
   /** v1 keeps one model unit aligned with one texture texel. */

@@ -3,6 +3,7 @@ import { isArmorPieceMetaSchema } from '../../hooks/armor/contract';
 import type { CompiledAnchor, HooksDocument } from '../../hooks/contract';
 import { buildHooksBoneContext, emptyHooksDocument } from '../../hooks/resolve';
 import { extractEulerDegrees, propagateHooksTransforms } from '../../hooks/transform';
+import { isWeaponMeta } from '../../model/joint';
 import { scale3 } from '../../math/vec3';
 import { MODEL_UNIT_METERS, measureModelPhysics } from '../../model/collider';
 import { resolveModelBudget, type ModelBudget, type CompiledModel } from '../../model/compiled';
@@ -188,6 +189,21 @@ const resolvePlacement = (
       },
     };
   const grip = hooks.anchors.find((a) => a.props.hand === 'main');
+  if (
+    model.explicitBudget?.kind === 'vehicle' &&
+    (grip ||
+      hooks.anchors.some(
+        (a) => a.props.role === 'grip' || a.props.role === 'support' || a.props.role === 'armor',
+      ) ||
+      hooks.meta.some((m) => isWeaponMeta(m.schema) || isArmorPieceMetaSchema(m.schema)))
+  )
+    throw new SourceFailureError([
+      {
+        code: 'asset.ineligible-budget-profile',
+        file: sourcePath,
+        message: 'Vehicle models cannot declare handheld or armor equipment.',
+      },
+    ]);
   return {
     parts,
     hooks,
