@@ -32,17 +32,58 @@ registerTest(
     const source = `terrain alpine { preset = k.coast; size = (16m, 16m);
       at = (0m, 24m, 0m); frame = world; priority = 0; weight = 3; transition = 6b;
       altitude = (20b, 32b); depth = (0b, 12b); climate = (0, 100); }`;
-    const edge = source.replace('(0m, 24m, 0m)', '(72m, 24m, 72m)');
-    const { world } = deliveryWorld(NEAR.replace('terrain ground', edge + ' terrain ground'));
+    const flat = KIT.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, '');
+    const plain = NEAR.replace(/zone core[^]*?preview/, 'preview');
+    const edge = source.replace('(0m, 24m, 0m)', '(20m, 24m, -20m)');
+    const clipped = (ops: string, placeEdge: 'before' | 'after') => {
+      const base = NEAR.replace('eye_above = 32m', 'eye_above = 8m')
+        .replace('travel = (192m, 192m)', 'travel = (136m, 64m)')
+        .replace('size = (192m, 192m)', 'size = (136m, 64m)')
+        .replace('(48m, 30m, 60m)', '(20m, 14m, 20m)')
+        .replace(
+          /; \}\s+zone core[^]*?preview/,
+          `; ${ops}
+      volume base { op = union; low = (-68b, -35b, -32b); high = (68b, 7b, 32b); } } preview`,
+        );
+      return deliveryWorld(
+        placeEdge === 'before'
+          ? base.replace('terrain ground', edge + ' terrain ground')
+          : base.replace('preview', edge + ' preview'),
+        flat,
+      );
+    };
+    const reset = 'volume east { op = intersection; low = (65b, 50b, 0b); high = (66b, 52b, 1b); }';
+    const cut = 'op = intersection; low = (-3b, 50b, 0b); high = (2b, 52b, 1b);';
+    // At seed 3 only the two eastern top cells fall below the noise threshold.
+    const expected = clipped(
+      `${reset}
+      volume left { op = union; low = (-2b, 50b, 0b); high = (0b, 52b, 1b); }
+      volume right { op = union; low = (0b, 50b, 0b); high = (2b, 51.5b, 1b); }`,
+      'before',
+    );
+    const { world: result } = clipped(
+      `
+      volume shelf { op = union; low = (-4b, 50b, 0b); high = (67b, 52b, 1b); }
+      volume west { ${cut} } volume again { ${cut} } ${reset}
+      volume restore { op = union; low = (-2b, 50b, 0b); high = (2b, 52b, 1b); noise = 2b; period = 1b; }`,
+      'after',
+    );
     // A fault of the bytes is put into those of this publication: the writer does not run again.
     const written: spec.RegionalOutput[] = [];
     async function* kept() {
-      for await (const output of delivery.writeRegional(world)) {
+      for await (const output of delivery.writeRegional(expected.world)) {
         written.push(output);
         yield output;
       }
     }
     const first = await publishRegional(root, kept());
+    const { world: tiny } = deliveryWorld(
+      plain
+        .replaceAll('192m', '64m')
+        .replace('eye_above = 32m', 'eye_above = 8m')
+        .replace('(48m, 30m, 60m)', '(20m, 14m, 20m)'),
+      flat,
+    );
     for (const [name, refused, { change, diesAfter, cancelAfter }] of CASES) {
       const cancel = new AbortController();
       async function* outputs() {
@@ -52,7 +93,7 @@ registerTest(
         }
         const pool = diesAfter === undefined ? undefined : poolOf(diesAfter);
         let count = 0;
-        const fault = { ...world, poolOf: pool, signal: cancel.signal };
+        const fault = { ...tiny, poolOf: pool, signal: cancel.signal };
         for await (const output of delivery.writeRegional(fault)) {
           if ((count += 1) === cancelAfter) cancel.abort();
           yield output;
@@ -66,33 +107,16 @@ registerTest(
       const current = JSON.parse(readFileSync(join(root, 'current.json'), 'utf8'));
       assert.equal(current.generation, first.generation, `${name} moved the current generation`);
     }
+    const { world: hallWorld } = deliveryWorld(
+      NEAR.replaceAll('192m', '64m')
+        .replace('eye_above = 32m', 'eye_above = 24m')
+        .replace('count = 4', 'count = 1')
+        .replace('(48m, 30m, 60m)', '(20m, 24m, 20m)'),
+      flat,
+    );
     const files = [{ role: 'exterior.glb', bytes: unread }];
-    const text = delivery.writeRegional({ ...world, archetypeOf: async () => ({ files }) });
+    const text = delivery.writeRegional({ ...hallWorld, archetypeOf: async () => ({ files }) });
     await assert.rejects(publishRegional(root, text), /"kit\.hall" has no exterior\.glb model/);
-    const counted = (given: delivery.RegionalContext) => poolOf(Infinity)(given);
-    const reordered = deliveryWorld(NEAR.replace('zone core', edge + ' zone core'));
-    const fourWorkers = delivery.writeRegional({ ...reordered.world, poolOf: counted });
-    const again = await publishRegional(root, fourWorkers);
-    assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
-    assert.equal(again.written, 0, 'an unchanged file was written again');
-    const clipped = (ops: string) =>
-      deliveryWorld(
-        NEAR.replace(
-          /; \}\s+zone core[^]*?preview/,
-          `; ${ops}
-      volume base { op = union; low = (-96b, -35b, -96b); high = (96b, 7b, 96b); } } preview`,
-        ),
-      );
-    const reset = 'volume east { op = intersection; low = (65b, 50b, 0b); high = (66b, 52b, 1b); }';
-    const cut = 'op = intersection; low = (-3b, 50b, 0b); high = (2b, 52b, 1b);';
-    const { world: result } = clipped(`
-      volume shelf { op = union; low = (-4b, 50b, 0b); high = (67b, 52b, 1b); }
-      volume west { ${cut} } volume again { ${cut} } ${reset}
-      volume restore { op = union; low = (-2b, 50b, 0b); high = (2b, 52b, 1b); noise = 2b; period = 1b; }`);
-    // At seed 3 only the two eastern top cells fall below the noise threshold.
-    const expected = clipped(`${reset}
-      volume left { op = union; low = (-2b, 50b, 0b); high = (0b, 52b, 1b); }
-      volume right { op = union; low = (0b, 50b, 0b); high = (2b, 51.5b, 1b); }`);
     for (const tx of [-1, 0, 1]) {
       const { solids, terrain } = regionalTile(result.plan, { tx, tz: 0 });
       solids.forEach((runs, i) => {
@@ -103,14 +127,13 @@ registerTest(
         );
       });
     }
-    const control = await publishRegional(root, delivery.writeRegional(expected.world));
-    const actual = await publishRegional(
+    const counted = (given: delivery.RegionalContext) => poolOf(Infinity)(given);
+    const again = await publishRegional(
       root,
       delivery.writeRegional({ ...result, poolOf: counted }),
     );
-    assert.equal(actual.generation, control.generation);
-    const flat = KIT.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, '');
-    const plain = NEAR.replace(/zone core[^]*?preview/, 'preview');
+    assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
+    assert.equal(again.written, 0, 'an unchanged file was written again');
     // Removing the stream bed at x=63 exposes the lower outlet across the tile edge.
     const reach = 'volume reach { op = subtract; low = (60b, 0b, -2b); high = (97b, 22b, 35b); }';
     const flooded = deliveryWorld(
