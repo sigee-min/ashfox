@@ -1,6 +1,8 @@
+import { readLiteral } from '@ashfox/internal-contracts';
 import { STRUCTURE_COORDINATE_LIMIT } from './bounds';
+import { roomSchemas } from './roomSchema';
 import { readCollision } from '../program/syntax/collision';
-import { bindFields, openExpressions } from '../program/syntax/domainFields';
+import { bindFields, enumField, openExpressions } from '../program/syntax/domainFields';
 import { SourceFailureError } from '../source/failure';
 import { readAssetTraits } from '../program/syntax/designReader';
 import { DEFAULT_TRAITS, type AssetTraits } from '../program/syntax/schemas';
@@ -54,6 +56,7 @@ interface StructureDraft {
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
   traits: AssetTraits | null;
+  support?: StructureSourceUnit['support'];
   look: ParsedLookBlock | null;
   readonly params: Record<string, StructureParamValue | StructureDesignRef>;
   readonly paramSources: Record<string, StructureScalarExpr>;
@@ -226,6 +229,22 @@ const readNamedDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: Structu
 };
 
 const readEntryBlock = (stmt: AshfoxNamedBlock, draft: StructureDraft): void => {
+  if (stmt.blockKind === 'support') {
+    const { file } = draft;
+    if (draft.support || stmt.name || stmt.typeRef)
+      return failAst(file, stmt.span, 'one unnamed support block', stmt.name ?? stmt.blockKind);
+    const { contact, reach } = roomSchemas.support_rule.fields;
+    draft.support = Object.fromEntries(
+      bindFields(openExpressions, stmt.block, file, failAst).map(({ path, span, value }) => {
+        const key = enumField(path, contact.type.values, file, span, 'contact', failAst);
+        const result = readLiteral(reach.type, value);
+        if (!result.value)
+          return failAst(file, value.span, 'support reach', key, undefined, result.diagnostics);
+        return [key, result.value.value];
+      }),
+    );
+    return;
+  }
   if (stmt.blockKind === 'traits') {
     if (draft.traits) failAst(draft.file, stmt.span, 'single traits block', 'duplicate');
     draft.traits = readAssetTraits(stmt, draft.file, (message, span) =>
@@ -255,6 +274,7 @@ const readEntryBlock = (stmt: AshfoxNamedBlock, draft: StructureDraft): void => 
     'preview',
     'look',
     'traits',
+    'support',
     ...STRUCTURE_OP_KINDS,
   ]);
 };
@@ -360,6 +380,7 @@ const buildStructureUnit = (
     outputs: draft.outputs,
     previews: draft.previews,
     traits: draft.traits ?? DEFAULT_TRAITS,
+    ...(draft.support && { support: draft.support }),
     ...(look ? { look } : {}),
     params: draft.params,
     ...(paramSources ? { paramSources } : {}),

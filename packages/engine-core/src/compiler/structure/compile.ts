@@ -203,7 +203,7 @@ const finalizeEvalResult = (
   const grid = attachGridExtras(baseGrid, stairs, state, originY, tree, root.enclosure);
   const fault =
     grid.rooms.length || grid.enclosure === 'open'
-      ? structureFault(grid, state.catalog, state.shafts)
+      ? structureFault(grid, state.catalog.supportReach(root.support), state.shafts)
       : undefined;
   if (fault) fail(fault);
   return {
