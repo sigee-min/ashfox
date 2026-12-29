@@ -1,15 +1,58 @@
 import assert from 'node:assert/strict';
-import { generateAllRuntimeSdks } from '../../src';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
+import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
+import { worldContent } from '../../../library/sdk/content/worldLife';
+import { openRegionalWorld } from '../../src/export/targets/gltf/world/regional/open';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
-import { testCamera } from '../support/worldatmo';
+import { fixtureCompilerHash, fixtureKey, sharedFixtureAsync } from '../support/fixturecache';
 import { registerTest } from '../support/pending';
-import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
+import { regionalSource, REGIONAL_PAGE, type RegionalFixture } from '../support/regionalworld';
+import { testCamera } from '../support/worldatmo';
+
+const BASIS = join(__dirname, '../../../../node_modules/three/examples/jsm/libs/basis');
+const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
+const skyFixture = (): Promise<RegionalFixture> => {
+  const input = regionalSource({
+    'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
+      export terrain flat { base = 7m; relief = 0m; sea = 0m; top = ground.GrassTopSurface; } }`,
+    'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 2m;
+      eye_above = 8m; travel = (16m, 16m); projection_scale = 4;
+      terrain ground { preset = k.flat; size = (16m, 16m); }
+      preview gate { at = (4m, 14m, 6m); target = (0m, 7m, 0m); } }`,
+  });
+  const content = createHash('sha256')
+    .update(JSON.stringify([input.configuration, input.files, [...input.virtualLibraries!]]))
+    .digest('hex');
+  return sharedFixtureAsync(
+    fixtureKey({ content, compiler: fixtureCompilerHash(), flags: { publish: 'skyRemount' } }),
+    async () => {
+      const { files: built } = await worldGenerationFiles(
+        openRegionalWorld(input, worldContent()),
+        { jobs: 1 },
+      );
+      const files = [...built, { path: 'ashfox-voxel.wasm', bytes: loadVoxelModule() }];
+      return {
+        files: files.map(({ path, bytes }) => [path, bytes.length] as const),
+        gzip: b64(gzipSync(Buffer.concat(files.map(({ bytes }) => bytes)))),
+        transcoder: {
+          js: b64(readFileSync(join(BASIS, 'basis_transcoder.js'))),
+          wasm: b64(readFileSync(join(BASIS, 'basis_transcoder.wasm'))),
+        },
+      };
+    },
+    { encode: (f) => Buffer.from(JSON.stringify(f)), decode: (b) => JSON.parse(b.toString()) },
+  );
+};
 
 const run = async (): Promise<void> => {
-  const threeTs = generateAllRuntimeSdks(['world.alpine']).three[0]!.content;
   const res = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
     `
-    ${threeTs}
+    import * as THREE from 'three';
+    import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
     ${THREE_TEST_PRELUDE}
     ${REGIONAL_PAGE}
     export async function run(p: any) {
@@ -27,9 +70,9 @@ const run = async (): Promise<void> => {
       glA.attachShader = (pr: any, s: any) => (prSrc.set(pr, (prSrc.get(pr) || '') + (shSrc.get(s) || '')), oAS(pr, s));
       glA.linkProgram = (pr: any) => (/ashfoxEval(CloudVolume|PhysicalSky)|PMREMGGX/.test(prSrc.get(pr) || '') && skyCompiles++, oLP(pr));
       const snap = (r: THREE.WebGLRenderer) => ({ t: r.info.memory.textures, g: r.info.memory.geometries, p: r.info.programs?.length ?? 0 });
-      // Every mount and restore compiles the world's programs anew: of the world only its ground is drawn.
-      const ground = (o: any) => { if (o.isMesh && /^(world_water|kiln_)/.test(o.material.name)) o.visible = false; };
-      const draw = (r: THREE.WebGLRenderer, gl: WebGLRenderingContext, s: THREE.Scene, c: THREE.Camera) => { s.traverse(ground); const px = new Uint8Array(4096); return (r.render(s, c), gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, px), px); };
+      // Every mount and restore compiles terrain programs anew; sky-only draws on rA skip terrain meshes while wB and siblingStill draw the full ground.
+      const skyOnly = (o: any) => { if (o.isMesh && /^(voxel_ground|world_voxel_terrain_pbr)$/.test(o.material.name)) o.visible = false; };
+      const draw = (r: THREE.WebGLRenderer, gl: WebGLRenderingContext, s: THREE.Scene, c: THREE.Camera) => { if (r === rA) s.traverse(skyOnly); const px = new Uint8Array(4096); return (r.render(s, c), gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, px), px); };
       const luma = (px: Uint8Array) => px.reduce((a, v, i) => (i % 4 < 3 ? a + v : a), 0) / 1024;
       const baseA = snap(rA), baseB = snap(rB);
       let envBakes = 0;
@@ -47,9 +90,9 @@ const run = async (): Promise<void> => {
       try {
         const [sA, sB] = [new THREE.Scene(), new THREE.Scene()];
         const [cA, cB] = [new THREE.PerspectiveCamera(46, 1, 0.25, 4000), new THREE.PerspectiveCamera(46, 1, 0.25, 4000)];
-        // Only the sky is under test, with what ground the bounds of the coarse tiles bring into view.
-        cA.position.set(48, 30, 60); cA.lookAt(0, 200, 0);
-        cB.position.copy(cA.position); cB.lookAt(0, 200, 0);
+        // Only the sky is under test; siblingStill below aims down to draw the full ground.
+        cA.position.set(8, 40, 10); cA.lookAt(8, 200, 10);
+        cB.position.copy(cA.position); cB.lookAt(8, 200, 10);
         const warnings: string[] = [], onDiagnostic = d => warnings.push(d.code);
         const rtA = createAshfoxRuntime({ scene: sA, renderer: rA, fetchFn, onDiagnostic });
         const rtB = createAshfoxRuntime({ scene: sB, renderer: rB, fetchFn, onDiagnostic });
@@ -58,7 +101,8 @@ const run = async (): Promise<void> => {
         second.dispose();
         const mount = async (rt: typeof rtA, camera: THREE.PerspectiveCamera) => {
           // Two lamp lights are enough to tell a sky program of a lit scene from one of an unlit one.
-          const world = await rt.loadWorld('current.json', { camera, quality: 'high', transcoder, lighting: { maxLights: 2 } });
+          // Omitting camera from loadWorld skips per-mount post-graph prewarm; world.update binds the camera.
+          const world = await rt.loadWorld('current.json', { quality: 'high', transcoder, lighting: { maxLights: 2 } });
           world.update(0.016, camera);
           return world;
         };
@@ -109,7 +153,7 @@ const run = async (): Promise<void> => {
         eq((await pending).failed, 0, 'pending preparation completed');
         wR.attachAtmosphere(undefined, cA);
         draw(rA, glA, sA, cA);
-        const groundCam = cA.clone(); groundCam.lookAt(0, 10, 0);
+        const groundCam = cA.clone(); groundCam.position.set(4, 14, 6); groundCam.lookAt(0, 7, 0);
         siblingWorld.updateStill(groundCam, 0); rA.render(siblingScene, groundCam);
         eq(glA.getError(), 0, 'fully drawn sibling');
         rA.domElement.addEventListener('webglcontextlost', () => sibling.dispose(), { once: true });
@@ -156,7 +200,7 @@ const run = async (): Promise<void> => {
       } finally { THREE.PMREMGenerator.prototype.fromCubemap = oFC; rA.dispose(); rA.forceContextLoss(); rB.dispose(); rB.forceContextLoss(); }
     }
     `,
-    { ...(await regionalFixture()), lens: testCamera(0, { fov: 33 }).camera },
+    { ...(await skyFixture()), lens: testCamera(0, { fov: 33 }).camera },
   );
   assert.equal(res.ok, true);
   assert.equal(res.glErr, 0, 'zero WebGL2 errors in skyremount');
