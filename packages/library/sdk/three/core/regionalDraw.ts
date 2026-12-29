@@ -1380,8 +1380,19 @@ class RegionalDraw {
       // A mixed batch needs the room lookup as soon as one instance enters.
       if (list.length && mesh.material instanceof THREE.MeshStandardMaterial)
         mesh.material.userData.__ashfoxOpenAir = list.every((spot) => closed.has(spot));
-      this.fill(mesh, model.parts[at]!, list);
-      bindCasterSlots(mesh, model.parts[at]!.cuts, list.entries());
+      const part = model.parts[at]!;
+      const poses = regionalPoses.get(mesh);
+      if (poses) poses.valid = false;
+      list.forEach((spot, slot) => {
+        mesh.setMatrixAt(
+          slot,
+          powered(spot, part.emissionTarget)
+            ? this.instance.multiplyMatrices(spot, part.matrix)
+            : this.instance.makeScale(0, 0, 0),
+        );
+      });
+      this.commitInstances(mesh, part, list.length);
+      bindCasterSlots(mesh, part.cuts, list.entries());
       updateEmission(mesh, list);
     };
     set.meshes.forEach((mesh, at) => {
@@ -1435,33 +1446,16 @@ class RegionalDraw {
       light.needsUpdate = true;
       bindCasterSlots(mesh, part.cuts, compact?.entries());
       if (part.emissionTarget === undefined) updateEmission(mesh, undefined, packed);
-      this.visibility.bind(mesh, count, part);
-      mesh.count = count;
-      mesh.visible = count > 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
+      this.commitInstances(mesh, part, count);
       const far = set.far[i];
       if (far) far.visible = false;
     });
   }
-  private fill(
-    mesh: THREE.InstancedMesh,
-    part: RegionalArchetypePart,
-    list: readonly THREE.Matrix4[],
-  ): void {
-    const poses = regionalPoses.get(mesh);
-    if (poses) poses.valid = false;
-    list.forEach((spot, slot) => {
-      mesh.setMatrixAt(
-        slot,
-        powered(spot, part.emissionTarget)
-          ? this.instance.multiplyMatrices(spot, part.matrix)
-          : this.instance.makeScale(0, 0, 0),
-      );
-    });
-    this.visibility.bind(mesh, list.length, part);
-    mesh.count = list.length;
-    mesh.visible = list.length > 0;
+
+  private commitInstances(mesh: THREE.InstancedMesh, part: RegionalArchetypePart, count: number) {
+    this.visibility.bind(mesh, count, part);
+    mesh.count = count;
+    mesh.visible = count > 0;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
   }
@@ -1623,11 +1617,7 @@ class RegionalDraw {
       }
       const free = this.vacancy(p, design);
       const spare = free.values().next().value;
-      const spot = casterSpot(
-        regionalPlacementMatrix(this.header, design, p, spare?.spot ?? new THREE.Matrix4()),
-        design,
-        p,
-      );
+      const spot = this.placementSpot(design, p, spare?.spot);
       const slot = spare ?? { spot, draws: [], page, free };
       slot.page.active++;
       this.poses.set(p, slot);
@@ -1700,33 +1690,38 @@ class RegionalDraw {
     return cluster;
   }
 
-  private modelPlacements(key: number, model: RegionalArchetypeModel) {
-    const { design } = model;
-    return key < 0
-      ? (this.fragments.get(key) ?? []).filter(
-          (p) =>
-            !this.lost.has(p.id) &&
-            (!model.fragment!.id.startsWith('interior/') || this.standing.has(p.id)),
-        )
-      : design.batch
-        ? []
-        : [...this.shownTiles.values()]
-            .flatMap((data) => [...data.placements, ...data.plants])
-            .filter(
-              (placement) =>
-                !this.lost.has(placement.id) &&
-                placement.archetype === key &&
-                !this.near.has(placement.id),
-            );
+  private placementSpot(design: RegionalArchetype, at: RegionalSpot, matrix = new THREE.Matrix4()) {
+    return casterSpot(regionalPlacementMatrix(this.header, design, at, matrix), design, at);
   }
+
+  private collectSpots(key: number, design: RegionalArchetype, interior: boolean) {
+    const spots: THREE.Matrix4[] = [];
+    const closed: THREE.Matrix4[] = [];
+    const closedPlacements: RegionalSpot[] = [];
+    const add = (at: RegionalSpot) => {
+      if (key >= 0 && (at.archetype !== key || this.near.has(at.id))) return;
+      if (this.lost.has(at.id)) return;
+      const standing = this.standing.has(at.id);
+      if (interior && !standing) return;
+      const spot = this.placementSpot(design, at);
+      spots.push(spot);
+      if (standing) return;
+      closed.push(spot);
+      if (design.interior) closedPlacements.push(at);
+    };
+    if (key < 0) this.fragments.get(key)?.forEach(add);
+    else if (!design.batch) {
+      for (const { placements, plants } of this.shownTiles.values()) {
+        placements.forEach(add);
+        plants.forEach(add);
+      }
+    }
+    return { spots, closed, closedPlacements };
+  }
+
   private rebuild(key: number): void {
     const model = this.models.get(key);
     if (!model || model.crowd) return;
-    const { design } = model;
-    const placed = this.modelPlacements(key, model);
-    const outside = placed.map((at) =>
-      casterSpot(regionalPlacementMatrix(this.header, design, at, new THREE.Matrix4()), design, at),
-    );
     const packed = this.furnished.get(key);
     if (packed) {
       const previous = this.sets.get(key)?.capacity ?? 0;
@@ -1735,33 +1730,23 @@ class RegionalDraw {
       if (set.capacity !== previous) this.deps.compile(set.holder);
       return;
     }
-    const spots = outside;
+    const { design } = model;
+    const interior = model.fragment?.id.startsWith('interior/') ?? false;
+    const { spots, closed, closedPlacements } = this.collectSpots(key, design, interior);
     if (!spots.length && !this.sets.has(key)) return;
     const set = this.setFor(key, model, spots.length);
     // Three sorts groups before meshes. Keep the sun depth sync ahead of every
     // receiver, then fill depth from props to shell to facade, backing first.
-    const order = model.fragment?.id.startsWith('interior/')
-      ? -4
-      : design.interior
-        ? -2
-        : this.furnished.has(key)
-          ? -6
-          : 0;
+    const order = interior ? -4 : design.interior ? -2 : 0;
     set.meshes.forEach((mesh, i) => {
       mesh.renderOrder = model.parts[i]!.backing ? order - 1 : order;
       if (set.far[i]) set.far[i]!.renderOrder = order;
     });
     set.spots = spots;
-    const closed: RegionalSpot[] = [];
-    set.closed = outside.filter((_, at) => {
-      const placement = placed[at]!;
-      if (this.standing.has(placement.id)) return false;
-      if (design.interior) closed.push(placement);
-      return true;
-    });
-    set.closedPlacements = closed;
+    set.closed = closed;
+    set.closedPlacements = closedPlacements;
     this.coverWindows(set);
-    if (closed.length) this.windows = undefined;
+    if (closedPlacements.length) this.windows = undefined;
     this.place(model, set);
   }
 }
