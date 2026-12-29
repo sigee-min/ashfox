@@ -25,8 +25,7 @@ structure terra_house {
   outputs = [java_structure, glb];
   palette {
     stair_wood = shapes.block_birch_stairs;
-    flue = solids.block_cobblestone;
-    base = mix(solids.block_stone_bricks * 80%, solids.block_cobblestone * 20%);
+    base = solids.block_stone_bricks;
     wall = solids.block_terracotta;
     boards = solids.block_oak_planks;
     post = trees.block_oak_log(axis = y);
@@ -36,7 +35,6 @@ structure terra_house {
     rail = shapes.block_birch_fence;
     door = shapes.block_oak_door(facing = north, half = lower, hinge = left, open = false);
     roof_terra = shapes.block_brick_stairs;
-    trim = solids.block_copper_block;
     ridge = shapes.block_oak_slab(type = bottom);
     lamp = lighting.block_lantern(hanging = false);
     lamp_hang = lighting.block_lantern(hanging = true);
@@ -65,7 +63,7 @@ structure terra_house {
       door {
         at = center; size = (1b, 2b); block = door; hinge = left;
         frame = post; lintel = beam;
-        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+        porch { depth = 1; floor = base; canopy = boards; pillars = post; lamps = lamp; steps = step; }
       }
     }
     facade home.north {
@@ -114,9 +112,8 @@ structure terra_house {
   set { at = (5b, 5b, 3b); block = rail; }
   roof {
     on = loft; style = gable; axis = x; pitch = standard; overhang = 1b;
-    stair = roof_terra; trim = trim; ridge = ridge; gable = wall; under_eave = true;
-    chimney { room = home; corner = nw; offset = (-1b, 2b); width = 1b; rise = 2b; block = flue; cap = true; }
-    chimney { room = home; corner = nw; offset = (-1b, 3b); width = 1b; rise = 2b; block = flue; cap = true; }
+    stair = roof_terra; trim = roof_terra; ridge = ridge; gable = wall; under_eave = true;
+    chimney { room = home; corner = center; offset = (-3b, 1b); width = 1b; rise = 1b; block = wall; cap = true; }
   }
   box { from = (2b, 4b, 7b); to = (6b, 4b, 8b); block = boards; }
   box { from = (2b, 5b, 8b); to = (6b, 5b, 8b); block = rail; }

@@ -30,7 +30,7 @@ structure harbor_inn {
   outputs = [java_structure, glb];
   palette {
     stair_wood = shapes.block_spruce_stairs;
-    base = mix(solids.block_stone_bricks * 75%, solids.block_mossy_stone_bricks * 15%, solids.block_cobblestone * 10%);
+    base = mix(4b, solids.block_stone_bricks * 85%, solids.block_mossy_stone_bricks * 15%);
     brick = solids.block_bricks;
     plaster = solids.block_calcite;
     boards = solids.block_spruce_planks;
@@ -75,7 +75,7 @@ structure harbor_inn {
       door {
         at = center; size = (1b, 2b); block = door; hinge = left;
         frame = post; lintel = beam;
-        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+        porch { depth = 1; floor = base; canopy = boards; pillars = post; lamps = lamp; steps = step; }
       }
     }
     facade hall.north {

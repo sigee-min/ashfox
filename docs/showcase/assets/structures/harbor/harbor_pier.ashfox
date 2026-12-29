@@ -14,7 +14,7 @@ structure harbor_pier {
   origin_y = -2b;
   outputs = [java_structure, glb];
   palette {
-    base = mix(solids.block_stone_bricks * 75%, solids.block_mossy_stone_bricks * 25%);
+    base = mix(4b, solids.block_stone_bricks * 75%, solids.block_mossy_stone_bricks * 25%);
     brick = solids.block_bricks;
     boards = solids.block_spruce_planks;
     oak_boards = solids.block_oak_planks;
@@ -51,7 +51,7 @@ structure harbor_pier {
       door {
         at = center; size = (1b, 2b); block = door; hinge = left;
         frame = post; lintel = beam_x;
-        porch { depth = 1; floor = base; pillars = post; lamps = lamp; }
+        porch { depth = 1; floor = base; canopy = boards; pillars = post; lamps = lamp; }
       }
       window { at = center; size = (3b, 2b); y_offset = 5b; glass = pane; sill = ledge; lintel = beam_x; }
     }

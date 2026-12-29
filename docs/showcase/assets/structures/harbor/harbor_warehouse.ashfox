@@ -23,7 +23,7 @@ structure harbor_warehouse {
   size = (13b, 24b, 12b);
   outputs = [java_structure, glb];
   palette {
-    base = mix(solids.block_stone_bricks * 70%, solids.block_mossy_stone_bricks * 20%, solids.block_cobblestone * 10%);
+    base = mix(4b, solids.block_stone_bricks * 80%, solids.block_mossy_stone_bricks * 20%);
     brick = solids.block_bricks;
     plaster = solids.block_white_terracotta;
     boards = solids.block_spruce_planks;
@@ -65,7 +65,7 @@ structure harbor_warehouse {
       door {
         at = center; size = (1b, 2b); block = door; hinge = left;
         frame = post; lintel = beam;
-        porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
+        porch { depth = 1; floor = base; canopy = boards; pillars = post; lamps = lamp; steps = step; }
       }
     }
     facade cargo_win {
