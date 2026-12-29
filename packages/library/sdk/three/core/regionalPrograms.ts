@@ -38,16 +38,28 @@ function bindForwardExposure(material: THREE.Material) {
     compile?.call(this, shader, renderer);
     // Built-in materials write through <opaque_fragment>. The adapter expands
     // includes after onBeforeCompile, so wrap main, including early returns.
+    // Native fog is already exposed. Apply the gain before its mix, including
+    // conditional fog paths that particles skip underwater or for additive draws.
+    const fragment = shader.fragmentShader.replace(
+      '#include <fog_fragment>',
+      `#ifndef TONE_MAPPING
+  gl_FragColor.rgb *= ashfoxForwardGain;
+  ashfoxForwardGain = 1.0;
+#endif
+#include <fog_fragment>`,
+    );
     shader.fragmentShader = `#ifndef TONE_MAPPING
 uniform float toneMappingExposure;
+float ashfoxForwardGain;
 #define main ashfoxPhysicalMain
 #endif
-${shader.fragmentShader}
+${fragment}
 #ifndef TONE_MAPPING
 #undef main
 void main() {
+  ashfoxForwardGain = toneMappingExposure;
   ashfoxPhysicalMain();
-  gl_FragColor.rgb *= toneMappingExposure;
+  gl_FragColor.rgb *= ashfoxForwardGain;
 }
 #endif`;
   };

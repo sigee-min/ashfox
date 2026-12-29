@@ -1304,26 +1304,6 @@ const syncRainMistAerial = (
   aerial.uAerialHorizonMie.value.multiplyScalar(1 - 0.72 * rainHaze);
 };
 
-const syncFogAndClear = (
-  fog: THREE.FogExp2 | null,
-  haze: THREE.Color,
-  gradeMie: THREE.Vector3,
-  fogDensity: number,
-  horizonDaylight: number,
-  rainHaze: number,
-): THREE.FogExp2 => {
-  gradeMie.set(haze.r, haze.g, haze.b);
-  if (rainHaze > 0) {
-    blendRainMistInto(gradeMie, rainHaze * (0.48 + 0.34 * (1 - horizonDaylight)));
-  }
-  if (fog) {
-    fog.color.setRGB(gradeMie.x, gradeMie.y, gradeMie.z);
-    fog.density = fogDensity;
-    return fog;
-  }
-  return new THREE.FogExp2(new THREE.Color(gradeMie.x, gradeMie.y, gradeMie.z), fogDensity);
-};
-
 const resolveDryFogDensity = (
   resolved: ResolvedWorldAtmoStage,
   metaProfile: boolean | undefined,
@@ -1768,7 +1748,7 @@ export function createAshfoxWorldAtmosphere(
   let sunLight: THREE.DirectionalLight | null = null;
   let attached = false;
   let enabled = false;
-  let fog: THREE.FogExp2 | null = null;
+  const fog = new THREE.FogExp2(0);
   const lighting = createAtmosphereLighting(
     renderer,
     skyLut,
@@ -1788,7 +1768,13 @@ export function createAshfoxWorldAtmosphere(
   } | null = null;
   const syncExposure = (camera?: THREE.Camera): void => {
     const shift = sceneExposure(worldRoot, camera);
-    if (renderer) renderer.toneMappingExposure = cameraScale(sceneUd.__ashfoxStageEv, shift);
+    const gain = cameraScale(sceneUd.__ashfoxStageEv, shift);
+    // Native fog and the framebuffer clear both consume output colour.
+    fog.color.setRGB(gradeMie.x, gradeMie.y, gradeMie.z).multiplyScalar(gain);
+    if (renderer) {
+      renderer.toneMappingExposure = gain;
+      renderer.setClearColor(fog.color, 1);
+    }
   };
   let worldRoot: THREE.Object3D | null = null;
   let sunIntensity = 0;
@@ -1965,18 +1951,13 @@ export function createAshfoxWorldAtmosphere(
     sceneUd.__ashfoxStageEv = p.schedule.stageEv;
     sceneUd.__ashfoxStage = resolved.stage;
     sceneUd.__ashfoxAtmosphereProfile = metaProfile;
-    fog = syncFogAndClear(
-      fog,
-      skyU.uHaze.value,
-      gradeMie,
-      p.fogDensity,
-      p.horizonDaylight,
-      p.rainHaze,
-    );
-    if (attached && enabled && renderer && !entering) {
+    fog.density = p.fogDensity;
+    const haze = skyU.uHaze.value;
+    gradeMie.set(haze.r, haze.g, haze.b);
+    blendRainMistInto(gradeMie, p.rainHaze * (0.48 + 0.34 * (1 - p.horizonDaylight)));
+    if (attached && enabled && !entering) {
       syncExposure();
-      renderer.setClearColor(fog.color, 1);
-      skyLut.ensureBaked(renderer);
+      if (renderer) skyLut.ensureBaked(renderer);
     }
     if (worldRoot) syncWorldFloraSunDir(worldRoot, lightDir);
     syncSunVisibility();
@@ -2005,7 +1986,6 @@ export function createAshfoxWorldAtmosphere(
       options?.startSky?.(sky, anchorSkyPrograms(renderer, sky.geometry, scene), hemi);
       sceneUd.__ashfoxAerial = aerial;
       syncExposure();
-      if (renderer && fog) renderer.setClearColor(fog.color, 1);
     } else if (savedState) {
       if (sceneUd.__ashfoxAerial === aerial) delete sceneUd.__ashfoxAerial;
       aerial.uAshfoxUnderwater.value = 0;
@@ -2054,7 +2034,6 @@ export function createAshfoxWorldAtmosphere(
     attach(root, camera) {
       worldRoot = root;
       getWorldLighting(root)?.attachPointShadows(scene);
-      fog = null;
       lighting.clear();
       skyLut.attach(root);
       entering = initialSkyReads.has(root);
@@ -2089,7 +2068,6 @@ export function createAshfoxWorldAtmosphere(
       attached = false;
       materials.dispose();
       worldRoot = null;
-      fog = null;
       lighting.clear();
       delete sceneUd.__ashfoxStageEv;
       skyLut.dispose();
