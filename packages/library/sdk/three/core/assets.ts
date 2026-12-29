@@ -1020,13 +1020,13 @@ interface TemplateCacheState {
   readonly maxBytes: number;
   readonly maxEntries: number;
   readonly entries: Map<string, Promise<AshfoxTemplate>>;
-  readonly ready: Set<AshfoxTemplate>;
-  readonly active: Set<AshfoxTemplate>;
+  readonly ready: Map<
+    AshfoxTemplate,
+    { pending: Promise<AshfoxTemplate>; charges: Map<object, number> }
+  >;
+  readonly active: Map<Promise<AshfoxTemplate>, AshfoxTemplate>;
   readonly refs: Map<AshfoxTemplate, number>;
   readonly waiters: Map<Promise<AshfoxTemplate>, TemplateWaiterState>;
-  readonly pendingOf: Map<AshfoxTemplate, Promise<AshfoxTemplate>>;
-  readonly resolved: Map<Promise<AshfoxTemplate>, AshfoxTemplate>;
-  readonly templateCharges: Map<AshfoxTemplate, Map<object, number>>;
   readonly resources: Map<object, TemplateResource>;
   /** FIFO of queued acquisitions: settle callback to cache key. */
   readonly pressureWaiters: Map<(err?: Error) => void, string>;
@@ -1044,13 +1044,10 @@ function createCacheState(options: AshfoxTemplateCacheOptions): TemplateCacheSta
     maxBytes: options.maxBytes ?? MAX_TEMPLATE_CACHE_BYTES,
     maxEntries: options.maxEntries ?? MAX_TEMPLATE_CACHE_ENTRIES,
     entries: new Map(),
-    ready: new Set(),
-    active: new Set(),
+    ready: new Map(),
+    active: new Map(),
     refs: new Map(),
     waiters: new Map(),
-    pendingOf: new Map(),
-    resolved: new Map(),
-    templateCharges: new Map(),
     resources: new Map(),
     pressureWaiters: new Map(),
     heldBytes: 0,
@@ -1063,9 +1060,12 @@ function createCacheState(options: AshfoxTemplateCacheOptions): TemplateCacheSta
   };
 }
 
-function isTplPinned(s: TemplateCacheState, tpl: AshfoxTemplate): boolean {
-  const owner = s.pendingOf.get(tpl);
-  return (s.refs.get(tpl) ?? 0) > 0 || (owner !== undefined && s.waiters.has(owner));
+function isTplPinned(
+  s: TemplateCacheState,
+  tpl: AshfoxTemplate,
+  pending: Promise<AshfoxTemplate>,
+): boolean {
+  return (s.refs.get(tpl) ?? 0) > 0 || s.waiters.has(pending);
 }
 
 function hasCacheCapacity(s: TemplateCacheState, addBytes: number, addSlots: number): boolean {
@@ -1077,40 +1077,25 @@ function hasCacheCapacity(s: TemplateCacheState, addBytes: number, addSlots: num
 
 function hasAnyPinnedOrInflight(s: TemplateCacheState): boolean {
   if (s.inflightLoads > 0) return true;
-  for (const tpl of s.ready) if (isTplPinned(s, tpl)) return true;
+  for (const [tpl, entry] of s.ready) if (isTplPinned(s, tpl, entry.pending)) return true;
   return false;
 }
 
-function touchCacheEntry(
-  entries: Map<string, Promise<AshfoxTemplate>>,
-  url: string,
-  pending: Promise<AshfoxTemplate>,
-): void {
-  if (entries.get(url) !== pending) return;
-  entries.delete(url);
-  entries.set(url, pending);
-}
-
 function reclaimTemplateEntry(s: TemplateCacheState, tpl: AshfoxTemplate): boolean {
-  if (s.active.has(tpl) || isTplPinned(s, tpl) || !s.ready.delete(tpl)) return false;
-  const owner = s.pendingOf.get(tpl);
+  const entry = s.ready.get(tpl);
+  if (!entry || s.active.has(entry.pending) || isTplPinned(s, tpl, entry.pending)) return false;
+  s.ready.delete(tpl);
   s.refs.delete(tpl);
-  s.pendingOf.delete(tpl);
-  if (owner) s.resolved.delete(owner);
-  const charges = s.templateCharges.get(tpl);
-  if (charges) {
-    s.templateCharges.delete(tpl);
-    let freed = 0;
-    for (const key of charges.keys()) {
-      const resource = s.resources.get(key)!;
-      resource.owners.delete(tpl);
-      if (resource.owners.size === 0) {
-        s.resources.delete(key);
-        freed += resource.bytes;
-      }
+  let freed = 0;
+  for (const key of entry.charges.keys()) {
+    const resource = s.resources.get(key)!;
+    resource.owners.delete(tpl);
+    if (resource.owners.size === 0) {
+      s.resources.delete(key);
+      freed += resource.bytes;
     }
-    s.heldBytes = Math.max(0, s.heldBytes - freed);
   }
+  s.heldBytes = Math.max(0, s.heldBytes - freed);
   releaseSceneResources(tpl.scene);
   return true;
 }
@@ -1127,7 +1112,7 @@ function trackBitmapRelease(s: TemplateCacheState, key: object): void {
     if (!resource) return;
     s.resources.delete(key);
     s.heldBytes = Math.max(0, s.heldBytes - resource.bytes);
-    for (const tpl of resource.owners) s.templateCharges.get(tpl)?.delete(key);
+    for (const tpl of resource.owners) s.ready.get(tpl)?.charges.delete(key);
     notifyTemplatePressure(s);
   });
 }
@@ -1135,10 +1120,10 @@ function trackBitmapRelease(s: TemplateCacheState, key: object): void {
 function evictUnpinnedTemplates(s: TemplateCacheState, addBytes: number, addSlots: number): void {
   for (const [url, pending] of s.entries) {
     if (hasCacheCapacity(s, addBytes, addSlots)) break;
-    const tpl = s.resolved.get(pending);
-    if (!tpl || isTplPinned(s, tpl)) continue;
+    const tpl = s.active.get(pending);
+    if (!tpl || isTplPinned(s, tpl, pending)) continue;
     s.entries.delete(url);
-    s.active.delete(tpl);
+    s.active.delete(pending);
     if (reclaimTemplateEntry(s, tpl)) s.evictions += 1;
   }
 }
@@ -1194,7 +1179,6 @@ function admitLoadedTemplate(
   const hooks = (gltf.scene.userData as { ashfox?: { hooks?: AshfoxHooksDoc } } | undefined)?.ashfox
     ?.hooks;
   const tpl: AshfoxTemplate = { scene: gltf.scene, animations: gltf.animations, hooks };
-  s.templateCharges.set(tpl, charges);
   let added = 0;
   for (const [key, bytes] of charges) {
     let resource = s.resources.get(key);
@@ -1207,13 +1191,11 @@ function admitLoadedTemplate(
     resource.owners.add(tpl);
   }
   s.heldBytes += added;
-  s.ready.add(tpl);
-  s.pendingOf.set(tpl, pending);
-  s.resolved.set(pending, tpl);
+  s.ready.set(tpl, { pending, charges });
   s.highWaterBytes = Math.max(s.highWaterBytes, s.heldBytes);
   s.highWaterEntries = Math.max(s.highWaterEntries, s.ready.size);
   if (s.entries.get(url) === pending) {
-    if (hasCacheCapacity(s, 0, 0)) s.active.add(tpl);
+    if (hasCacheCapacity(s, 0, 0)) s.active.set(pending, tpl);
     else s.entries.delete(url);
   }
   notifyTemplatePressure(s);
@@ -1223,14 +1205,11 @@ function admitLoadedTemplate(
 function disposeCacheState(s: TemplateCacheState): void {
   s.disposed = true;
   for (const settle of s.pressureWaiters.keys()) settle(DISPOSED_ERROR());
-  for (const template of s.ready) releaseSceneResources(template.scene);
+  for (const template of s.ready.keys()) releaseSceneResources(template.scene);
   s.ready.clear();
   s.active.clear();
   s.refs.clear();
   s.waiters.clear();
-  s.pendingOf.clear();
-  s.resolved.clear();
-  s.templateCharges.clear();
   s.resources.clear();
   s.entries.clear();
   s.heldBytes = 0;
@@ -1279,7 +1258,11 @@ export function createTemplateCache(
   const load = (url: string, opts?: AshfoxTemplateAcquireOptions): Promise<AshfoxTemplate> => {
     const key = templateCacheKey(url, opts?.skipTextureUrls);
     const hit = s.entries.get(key);
-    if (hit) return (touchCacheEntry(s.entries, key, hit), hit);
+    if (hit) {
+      s.entries.delete(key);
+      s.entries.set(key, hit);
+      return hit;
+    }
     trackSharedTexUrlQuery(url);
     s.inflightLoads += 1;
     const ac = new AbortController();
@@ -1321,10 +1304,10 @@ export function createTemplateCache(
   };
   const retireEntry = (pending: Promise<AshfoxTemplate> | undefined): void => {
     if (!pending) return;
-    const settled = s.resolved.get(pending);
-    if (settled) return (s.active.delete(settled), maybeReclaim(settled));
+    const settled = s.active.get(pending);
+    if (settled) return (s.active.delete(pending), maybeReclaim(settled));
     void pending.then(
-      (tpl) => (s.active.delete(tpl), queueMicrotask(() => maybeReclaim(tpl))),
+      (tpl) => queueMicrotask(() => maybeReclaim(tpl)),
       () => {},
     );
   };
@@ -1339,7 +1322,7 @@ export function createTemplateCache(
     for (const prev of s.entries.values()) retireEntry(prev);
     s.entries.clear();
     s.active.clear();
-    for (const tpl of [...s.ready]) reclaimTemplateEntry(s, tpl);
+    for (const tpl of [...s.ready.keys()]) reclaimTemplateEntry(s, tpl);
     notifyTemplatePressure(s);
   };
   const stats = () => ({
