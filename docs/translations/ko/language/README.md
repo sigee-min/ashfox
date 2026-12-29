@@ -590,8 +590,6 @@ Indoor lighting
 | `fire_tint` | `{"kind":"color"}` | false | — | Ember tint. |
 | `ember_core` | `{"kind":"color"}` | false | — | Hot fire_tint tint. |
 | `sun_dir` | `{"kind":"vec3","unit":"none"}` | false | — | Default sunlight direction. |
-| `intensity` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Shaft brightness. |
-| `shaft_length_b` | `{"kind":"number","unit":"none","min":0,"max":32767}` | false | — | Shaft length in blocks. |
 
 ### `interior_profile`
 

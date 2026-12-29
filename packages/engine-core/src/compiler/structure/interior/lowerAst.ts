@@ -780,8 +780,6 @@ export const lowerInteriorRoomOp = (
       ? {
           ...(sun.enabled !== undefined ? { enabled: sun.enabled } : {}),
           ...(sunDir !== undefined ? { sun_dir: sunDir } : {}),
-          ...(sun.intensity !== undefined ? { intensity: sun.intensity } : {}),
-          ...(sun.shaft_length_b !== undefined ? { shaft_length_b: sun.shaft_length_b } : {}),
         }
       : {},
   };

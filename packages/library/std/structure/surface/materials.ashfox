@@ -322,7 +322,7 @@ module materials {
   }
   export design warm_hearth : interior_mood {
     fixture_tint = #ff9d3b; strip = #ffbe6b; fire_tint = #ff5a14; ember_core = #ffe680;
-    sun_dir = (0.35, -0.72, 0.6); intensity = 0.42; shaft_length_b = 5.5;
+    sun_dir = (0.35, -0.72, 0.6);
   }
   export design RusticInterior : structure_style {
     architecture = rustic; trim_profile = rustic;
