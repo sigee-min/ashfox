@@ -316,12 +316,13 @@ fn committed_batches(
             }
             let [x, y, z] = frame.world_cell(local).unwrap();
             let bits = (v.facing + frame.yaw()) & 3 | (v.state << 2) | (u8::from(switch) << 6);
+            let light = world.model_light(Cell(frame.id, local)).unwrap_or_default();
             let outdoor = emits && !enclosed && (!switch || v.state != 0);
             batch.entry(at).or_default().push([
                 x,
                 y,
                 z,
-                i32::from(bits) | (i32::from(outdoor) << 7),
+                i32::from(bits) | (i32::from(outdoor) << 7) | (i32::from(light) << 8),
             ]);
         }
     }

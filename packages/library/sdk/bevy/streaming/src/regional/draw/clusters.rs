@@ -454,13 +454,14 @@ impl Clusters {
                                     place,
                                     row,
                                     (bits & 128 != 0).then_some(Fitting::Cell(root, cell)),
-                                    if bits & 64 == 0 {
-                                        0
-                                    } else if bits & 60 == 0 {
-                                        2
-                                    } else {
-                                        1
-                                    },
+                                    ((bits as u32 >> 8) << 7)
+                                        | (if bits & 64 == 0 {
+                                            0
+                                        } else if bits & 60 == 0 {
+                                            2
+                                        } else {
+                                            1
+                                        } << 30),
                                     binding,
                                 ));
                         }
@@ -566,7 +567,9 @@ impl Clusters {
                     // existing row, including half turns without cancellation.
                     let q = place.rotation;
                     let turn = q.xyz() * (q.w.signum() / (1. + q.w.abs()));
-                    let header = (span.offset() / 32 + 1) as u32;
+                    // Each span contains at most 127 instances. Store the distance
+                    // to its header so moving rows keep both light channels.
+                    let flags = slots.len() as u32 | state;
                     let center = place.transform_point(row.bounds.center.into()) + delta;
                     let half = Mat3::from_quat(place.rotation).abs()
                         * Vec3::from(row.bounds.half_extents)
@@ -584,13 +587,12 @@ impl Clusters {
                             base,
                             span.offset() + 32 * slots.len() as u64,
                             row.tag,
-                            header | (state << 30),
+                            flags,
                         ));
                     }
                     slots.push([
                         place.translation.extend(f32::from_bits(row.tag)).to_array(),
-                        turn.extend(f32::from_bits(header | (state << 30)))
-                            .to_array(),
+                        turn.extend(f32::from_bits(flags)).to_array(),
                     ]);
                 }
                 let bounds = Aabb::from_min_max(min, max);
@@ -838,7 +840,7 @@ impl<'a> Groups<'a> {
                     },
                     row,
                     fixture,
-                    0,
+                    255 << 7,
                     None,
                 ));
         }

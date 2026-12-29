@@ -297,7 +297,7 @@ fn record_at(i: u32) -> vec4<f32> {
 
 fn fixture_state(tag: u32, uv: vec2<f32>) -> f32 {
     @if(ASHFOX_INSTANCE_FACTORS) {
-        let code = u32(round(uv.y)) >> 16u;
+        let code = (u32(round(uv.y)) >> 14u) & 3u;
         return select(f32(code), -1.0, code == 2u);
     } @else {
     let emitter = uv.x;
@@ -418,8 +418,8 @@ fn fragment(
         state = fixture_state(tag, in.uv_b);
     }
     @if(ASHFOX_INSTANCE_FACTORS) {
-        let high = u32(round(in.uv_b.y)) & 65535u;
-        let source = u32(round(in.uv_b.x)) + (high << 16u);
+        let high = u32(round(in.uv_b.y)) & 16383u;
+        let source = (u32(round(in.uv_b.x)) & 4095u) + (high << 12u);
         let factors = instance_factors[source * 4u];
         pbr_input.material.emissive = vec4<f32>(factors.xyz, 1.0);
         pbr_input.material.perceptual_roughness = factors.w;
@@ -538,6 +538,13 @@ fn fragment(
         );
     }
     pbr_input.N = wet_res.normal;
+    @if(ASHFOX_INSTANCE_FACTORS) {
+        let sky = f32(u32(round(in.uv_b.x)) >> 12u) / 255.;
+        let block = f32(u32(round(in.uv_b.y)) >> 16u) / 15.;
+        pbr_input.diffuse_occlusion *= sky;
+        pbr_input.specular_occlusion *= sky;
+        pbr_input.material.emissive += vec4(pbr_input.material.base_color.rgb * (block * block / 3.141593), 0.);
+    }
 
     var out: FragmentOutput;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {

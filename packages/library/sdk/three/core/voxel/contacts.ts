@@ -125,11 +125,13 @@ class VoxelContacts {
       let batch = group.get(key);
       if (!batch) group.set(key, (batch = { values: [] }));
       const off = value.states?.parts.length === 0 && value.bits < 4 ? 64 : 0;
+      runtime.sample({ tile, x, y, z });
+      const light = runtime.output[4]!;
       batch.values.push(
         (wx + (frame?.x ?? 0)) * meters,
         (y + (frame?.y ?? 0) * 0.5) * meters,
         (wz + (frame?.z ?? 0)) * meters,
-        (value.bits & 60) | ((value.bits + yaw) & 3) | off,
+        (value.bits & 60) | ((value.bits + yaw) & 3) | off | (light << 8),
       );
       this.recordLamp(batch, owner, key, x, y, z, value.bits | off);
       this.modelBoxes(world, tile, owner, x, y, z, value);

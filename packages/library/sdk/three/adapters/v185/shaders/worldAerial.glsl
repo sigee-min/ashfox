@@ -410,6 +410,10 @@ float ashfoxPomDispFade(float distM, float reliefDepthM, float projScalePx, int 
 #endif
 
 // @section vert_pars
+#ifdef ASHFOX_CELL_LIGHT
+attribute float ashfoxCellLight;
+flat out float vAshfoxCellBlock;
+#endif
 #if defined(ASHFOX_HAS_SKY_ACCESS) || defined(ASHFOX_HAS_SKY_EXPOSURE)
 attribute vec4 _sky_edge;
 #endif
@@ -518,7 +522,10 @@ vec4 worldFog(vec3 worldPos, float access) {
 // @section vert_body
 #include <worldpos_vertex>
 // Structure light is already baked. Its sky byte drives surface weathering only.
-#if defined(ASHFOX_HAS_SKY_ACCESS) && !defined(ASHFOX_ARCHETYPE_ARRAY) && !defined(ASHFOX_ATLAS_COUNT)
+#ifdef ASHFOX_CELL_LIGHT
+vAshfoxSkyAccess = mod(ashfoxCellLight, 256.0) / 255.0;
+vAshfoxCellBlock = floor(ashfoxCellLight / 256.0) / 15.0;
+#elif defined(ASHFOX_HAS_SKY_ACCESS) && !defined(ASHFOX_ARCHETYPE_ARRAY) && !defined(ASHFOX_ATLAS_COUNT)
 vAshfoxSkyAccess = clamp(_sky_edge.x, 0.0, 1.0);
 #else
 vAshfoxSkyAccess = 1.0;
@@ -631,6 +638,9 @@ float ashfoxViewRoomWeight(vec3 position, vec3 normal) {
 }
 
 // @section frag_pars
+#ifdef ASHFOX_CELL_LIGHT
+flat in float vAshfoxCellBlock;
+#endif
 varying float vAshfoxSkyAccess;
 varying float vAshfoxSkyExposure;
 varying vec3 vAshfoxWetPos;
@@ -927,6 +937,11 @@ if (ashfoxRoom != 0) {
     ashfoxRoomSun = mix(1.0, ashfoxRoomSun, ashfoxRoomWeight);
   #endif
 }
+#ifdef ASHFOX_CELL_LIGHT
+#if NUM_DIR_LIGHTS > 0
+ashfoxRoomSun *= vAshfoxSkyAccess;
+#endif
+#endif
 #if NUM_POINT_LIGHTS > 0
 // A host scene can supply additional lights outside the world pool.
 bool ashfoxHasPointLights = uAshfoxIdlePoolSize != NUM_POINT_LIGHTS;
@@ -1046,6 +1061,9 @@ if (ashfoxRoom != 0) {
   reflectedLight.indirectDiffuse *= ashfoxSkyAtten;
 }
 reflectedLight.indirectSpecular *= ashfoxSkyAtten;
+#ifdef ASHFOX_CELL_LIGHT
+reflectedLight.indirectDiffuse += BRDF_Lambert(material.diffuseContribution) * (vAshfoxCellBlock * vAshfoxCellBlock * uAshfoxRoomLight.x);
+#endif
 #include <aomap_fragment>
 
 // @section frag_body

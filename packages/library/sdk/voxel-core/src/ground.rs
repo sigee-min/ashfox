@@ -266,6 +266,27 @@ impl World<'_> {
         }
         Ok(())
     }
+    /// Committed sky and block light at a model, including the terrain at its world cell.
+    pub fn model_light(&self, cell: Cell) -> Result<u16, Error> {
+        let (key, j) = cell.address();
+        let i = self.lookup(key)?.ok_or(Error::Unavailable)?;
+        let page = &self.live[i];
+        if page.ids[j] == 0 || self.blocks[page.ids[j] as usize - 1].pose().is_none() {
+            return Ok(0);
+        }
+        let point = self.tiles[i].placement.world_cell(cell.1)?;
+        let roof = shift(shift(point, 3)?, 3)?;
+        let mut left = self.budget.steps;
+        // Above terrain the renderer already has the full outdoor light field.
+        if self.sky_column(roof, false, &mut left, false)?.covered == 0 {
+            return Ok(255);
+        }
+        let ground = self.near_tick(point, false, usize::MAX)?.map_or(0, |v| v.0);
+        let sky = page.sky[j].min(ground as u8);
+        let block = page.light[j].max((ground >> 8) as u8 & 15);
+        Ok(u16::from_le_bytes([sky, block]))
+    }
+
     pub fn corner(&self, tile: usize, at: Tick, face: usize) -> Result<[u8; 4], Error> {
         self.sample_corner(tile, at, face, false)
     }
@@ -457,6 +478,7 @@ impl World<'_> {
         [x, y, z]: Tick,
         pending: bool,
         left: &mut usize,
+        include_cover: bool,
     ) -> Result<Column, Error> {
         let (a, b) = (x >> 4, z >> 4);
         if self.outside_ground([x, y, z]) {
@@ -486,6 +508,9 @@ impl World<'_> {
                 self.column_bits(i, j, pending)?,
                 i64::from(layer) * 32 - i64::from(y),
             );
+        }
+        if !include_cover {
+            return Ok(Column::new(solid, above));
         }
         if let Some(&[lo, hi]) = self.occluders.decks.get(&[x, z]) {
             let start = (i64::from(lo) - i64::from(y)).clamp(0, 64);
@@ -539,6 +564,7 @@ impl World<'_> {
                     ],
                     pending,
                     left,
+                    true,
                 )?);
             }
         }

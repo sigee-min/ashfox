@@ -1386,10 +1386,20 @@ class RegionalDraw {
     set.meshes.forEach((mesh, i) => {
       const part = model.parts[i]!;
       mesh.renderOrder = -6;
+      let light = mesh.geometry.getAttribute('ashfoxCellLight');
+      if (!light || light.count < mesh.instanceMatrix.count) {
+        light = new THREE.InstancedBufferAttribute(new Uint16Array(mesh.instanceMatrix.count), 1);
+        mesh.geometry.setAttribute('ashfoxCellLight', light);
+        if (mesh.material instanceof THREE.MeshStandardMaterial) {
+          mesh.material.defines = { ...mesh.material.defines, ASHFOX_CELL_LIGHT: 1 };
+          mesh.material.needsUpdate = true;
+        }
+      }
       let count = 0;
       for (let j = 0; j < packed.length; j += 4) {
         const bits = packed[j + 3]!;
         if (part.emissionTarget !== undefined && bits & 64) continue;
+        light.setX(count, bits >>> 8);
         spot
           .makeRotationY((-(bits & 3) * Math.PI) / 2)
           .setPosition(packed[j]!, packed[j + 1]!, packed[j + 2]!);
@@ -1402,6 +1412,7 @@ class RegionalDraw {
           ),
         );
       }
+      light.needsUpdate = true;
       if (casters && mesh.castShadow) bindCellCasters(mesh, casters);
       if (part.emissionTarget === undefined) updateEmission(mesh, undefined, packed);
       this.visibility.bind(mesh, count, part);
