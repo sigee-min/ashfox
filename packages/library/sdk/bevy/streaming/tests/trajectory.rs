@@ -493,7 +493,7 @@ fn regional_vectors_take_memory_in_one_order() {
     // The same index published, without the finest ground, so those tiles fail.
     let scene_json = r#"{"id":"published"}"#;
     let (dir, scene) = (Dir::default(), sha256_hex(scene_json.as_bytes()));
-    let body = r#"{"boxes":[],"solids":[],"ports":[],"sockets":[],"frames":{}}"#;
+    let body = r#"{"boxes":[],"media":[],"solids":[],"ports":[],"sockets":[],"frames":{}}"#;
     let pack = format!("x{body}");
     let publish = |revision: &str, header: &serde_json::Value, lines: &[String]| {
         let mut header = header.clone();

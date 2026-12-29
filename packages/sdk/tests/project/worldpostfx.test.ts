@@ -30,7 +30,7 @@ import { baseAtmosphere } from '../support/worldatmo';
 const BROWSER_SKY = `
 import * as THREE from 'three';
 import { POST_QUALITY_TIERS, TEMPORAL_CAMERA_TIERS, planPostTargets } from './packages/library/sdk/spec/post';
-import { mountWater } from './packages/sdk/tests/support/watermount';
+import { createWaterSurfaceRegistry } from './packages/library/sdk/three/core/worldWaterMount';
 import { renderSky, skyModes } from './packages/sdk/tests/support/skypixels';
 import { registerWorldSunVisibilityPass } from './packages/library/sdk/three/core/sunVisibility';
 import { ThreeWaterSnapshotPool } from './packages/library/sdk/three/core/depthSurface';
@@ -304,15 +304,18 @@ export async function run(atmosphere) {
   const oPom = oPut(oPomGeo, oPomMat, 1.5, -0.3, 1); let oPomDraws = 0; oPom.onBeforeRender = () => { oPomDraws += 1; };
   oFrame(); const oNear = oFrame(); oPomDraws = 0; const oNext = oFrame();
   const once = { off: oOff(oWith.px, oRef.px), sky: [oWith.sky, oRef.sky, oNext.sky], repeat: oOff(oNear.px, oNext.px), pomDraws: oPomDraws };
-  const mounted = mountWater(oSc);
+  const pool = { id: 'pool', body: 0, surface: 0, direction: [0,0,0], outlet: null, effect: null };
+  const mounted = createWaterSurfaceRegistry({ sampleMedium: () => oCam.position.y < 0
+    ? { medium: pool, state: 'submerged', weight: 1, surface: 0, events: [] } : undefined });
+  mounted.meshes.add(oWater); mounted.syncBinding();
   for (const [y, reset] of [[1, 0], [-0.2, 1], [-0.3, 0], [0.1, 1]]) {
     oCam.position.set(-1.5, y, 0); oCam.updateMatrixWorld();
-    mounted.prepareCamera(oSc, oCam);
+    mounted.updateUnderwater(oSc, oCam, true);
     const before = graph.getStats().historyResets;
     graph.render(oSc, oCam);
     if (y !== 1) eq(graph.getStats().historyResets - before, reset, 'Eye crossed water surface');
   }
-  mounted.dispose();
+  mounted.dispose(oSc);
   oPool.dispose(); oOrmh.dispose(); oSc.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
   const shaftData = new Uint16Array([0, THREE.DataUtils.toHalfFloat(1), 0, THREE.DataUtils.toHalfFloat(10)]);
   const shaftRt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false });
@@ -963,12 +966,9 @@ export async function run(atmosphere) {
   const glErr = gl.getError();
   graph.dispose(); renderer.dispose();
   const dsState = [
-    dsDepthAfter,
-    dsThrew,
-    dsDepthAfterThrow,
-    dsAutoClearAfterThrow,
-    dsBindCalls,
-    dsUnbindCalls,
+    dsDepthAfter, dsThrew,
+    dsDepthAfterThrow, dsAutoClearAfterThrow,
+    dsBindCalls, dsUnbindCalls,
   ];
   return { skyPixels, glErr, darkEv, brightEv, uiPx: [...uiPx], savedProj, projAfter, projCheck, s1, s2, s3, draws, seq, dsPx: [...dsPx], dsOutPx: [...dsOutPx], dsDraws, dsOkState, dsThrowState, dsAutoClearAfter, dsState, dsReusePx: [...dsReusePx], once, shaftCompositeCalls, svNoTaa: [...svNoTaa], svTaa: [...svTaa], mob, darkCheck, vigCheck, cont, cThrow, cReuse, giRes, giCapRes, giMaskRes, vgRes, rsRes: { rsErr, rsRet, rsInner: [...rsInner.slice(0, 6), rsInner[6] === null], rsOut: [rsOut[0] === vgCube, ...rsOut.slice(1)] }, gbRes, velRes, aeLive, aeMan, wgRough, aoRes, hbRes, basinRes, filmRes, wetFloors, v1Samplers, a1Probe, pwRes };
 }
