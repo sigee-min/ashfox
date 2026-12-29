@@ -250,6 +250,13 @@ export const buildCatchmentSummary = (
     if (inside && grid.lakeRoot[i]! >= 0) seeds.push(i);
   }
   if (seeds.length > 0) drain(grid, order, depressionsOf(grid, seeds), terrain.seaLevelTicks);
+  // Flood order visits receivers first. Tributaries share one mouth up to
+  // the next lake, open edge or sea, independently of tile traversal order.
+  const mouths = new Int32Array(count);
+  for (const i of order) {
+    const p = grid.parent[i]!;
+    mouths[i] = p < 0 || grid.isSea[i] || grid.lakeRoot[i]! >= 0 ? i : mouths[p]!;
+  }
   const flowM2 = new Float64Array(count).fill((stepBlocks * terrain.blockMeters) ** 2);
   const roots = new Set<number>();
   for (let i = order.length - 1; i >= 0; i -= 1) {
@@ -271,6 +278,7 @@ export const buildCatchmentSummary = (
     rawTicks: grid.rawTicks,
     levelTicks: grid.levelTicks,
     parent: grid.parent,
+    mouths,
     lakeRoot: grid.lakeRoot,
     isSea: grid.isSea,
     flowM2,

@@ -51,7 +51,8 @@ const BODY_UNIFORMS = [
   'uBodyFoamColor', // rgb, roughness
   'uBodyAbsorb', // rgb, toksvig distance (m)
   'uBodyShoreAbsorb', // rgb, toksvig roughness gain
-  'uBodyShallow', // rgb
+  'uBodyEmission', // linear RGB and minimum surface alpha
+  'uBodyShallow', // scatter RGB and standalone plane coverage
 ] as const;
 
 function buildWaterCloudUniforms(atmo: AtmoTuningSpec) {
@@ -92,7 +93,8 @@ function buildWaterBodyUniforms(opts?: WaterShaderOptions): Record<string, THREE
     uBodyFoamColor: new THREE.Vector4(...water.foamColor, water.roughness),
     uBodyAbsorb: new THREE.Vector4(...water.extinctionPerMeter, water.toksvigDistMeters),
     uBodyShoreAbsorb: new THREE.Vector4(...water.extinctionPerMeter, water.toksvigRoughnessGain),
-    uBodyShallow: new THREE.Vector4(...water.shallowScatter),
+    uBodyEmission: new THREE.Vector4(0, 0, 0, water.minSurfaceAlpha),
+    uBodyShallow: new THREE.Vector4(...water.shallowScatter, 1),
   };
   return Object.fromEntries(
     BODY_UNIFORMS.map((name) => [
@@ -170,7 +172,8 @@ export function applyWaterUniformConfig(
   if (resolved) {
     at('uBodyAbsorb').set(...resolved.extinctionPerMeter, resolved.toksvigDistMeters);
     at('uBodyShoreAbsorb').set(...resolved.shoreExtinctionPerMeter, resolved.toksvigRoughnessGain);
-    at('uBodyShallow').set(...resolved.scatterAlbedo, resolved.minSurfaceAlpha);
+    at('uBodyEmission').set(...resolved.emission, resolved.minSurfaceAlpha);
+    at('uBodyShallow').set(...resolved.scatterAlbedo, 0);
   }
   if (slot !== undefined) return;
   // Host materials with one body use scalar motion uniforms.

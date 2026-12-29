@@ -387,7 +387,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.update();
     let bodies = |p: &str, q: &str| {
         let body = |kind: &str, n: &str| {
-            r#"{"id":"K","kind":"K","preset":"local","extinctionPerMeter":[@,@,@],"shoreExtinctionPerMeter":[@,@,@],"scatterAlbedo":[@,@,@],"rippleSlope":@,"flowSpeedMps":@,"waveClock":@,"ggxRoughness":@,"minSurfaceAlpha":0,"toksvigDistMeters":38,"toksvigRoughnessGain":0,"refractionStrength":0,"causticStrength":0,"foamStyle":"none","foamStrength":0,"foamBandWidthM":0,"foamPersistenceS":0,"waveLengthM":0,"waveAmplitudeM":0,"waveSteepness":0,"clarity":0,"godRayStrength":0,"foamColor":[0,0,0]}"#.replace('K',kind).replace('@',n)
+            r#"{"id":"K","kind":"K","preset":"local","emission":[@,0,0],"extinctionPerMeter":[@,@,@],"shoreExtinctionPerMeter":[@,@,@],"scatterAlbedo":[@,@,@],"rippleSlope":@,"flowSpeedMps":@,"waveClock":@,"ggxRoughness":@,"minSurfaceAlpha":0,"toksvigDistMeters":38,"toksvigRoughnessGain":0,"refractionStrength":0,"causticStrength":0,"foamStyle":"none","foamStrength":0,"foamBandWidthM":0,"foamPersistenceS":0,"waveLengthM":0,"waveAmplitudeM":0,"waveSteepness":0,"clarity":0,"godRayStrength":0,"foamColor":[0,0,0]}"#.replace('K',kind).replace('@',n)
         };
         format!(
             r#"{{"water":[{},{}],{}"#,
@@ -1251,7 +1251,10 @@ fn water_attenuates_the_bed_once_per_channel() {
         &mut water.extension.params.bodies[1],
     );
     (p.extinction_rgb, p.shore_extinction_rgb) = (k, k);
-    let [water, clear]: [Handle<Water>; 2] = [water, clear].map(|m| w.add_asset(m));
+    let mut hot = clear.clone();
+    hot.extension.params.bodies[1].min_surface_alpha = 1.;
+    hot.extension.params.bodies[1].emission = Vec3::X * 10000.;
+    let [water, clear, hot]: [Handle<Water>; 3] = [water, clear, hot].map(|m| w.add_asset(m));
     let plane = w.add_asset(Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(9.0))));
     let below = Transform::from_xyz(0.0, -1.0, 0.0);
     w.spawn((Mesh3d(plane.clone()), MeshMaterial3d(bed), below));
@@ -1278,6 +1281,10 @@ fn water_attenuates_the_bed_once_per_channel() {
     };
     let [shallow, c] = shot(&mut a);
     assert!(c.x < 0.7 * c.y && c.y < c.z, "{shallow} {c}");
+    a.world_mut().entity_mut(top).insert(MeshMaterial3d(hot));
+    let [same, glow] = shot(&mut a);
+    assert_eq!(same, shallow);
+    assert!(glow.x > c.x && glow.y < c.y, "{glow} {c}");
     a.world_mut().entity_mut(top).insert(MeshMaterial3d(clear));
     let [left, clear] = shot(&mut a);
     assert_eq!(left, shallow);

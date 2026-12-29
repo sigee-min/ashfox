@@ -41,6 +41,7 @@ impl Payload for ashfox_bevy_foundation::regional::spatial::SpatialBody {
             v.capacity() * size_of::<T>()
         }
         let mut bytes = size_of_val(self)
+            + self.media_bytes()
             + held(&self.boxes)
             + held(&self.solids)
             + held(&self.sockets)

@@ -1,3 +1,4 @@
+import { streamDirection } from '../../../../../compiler/world/regional/media';
 /** Level ground and roofs merge into rectangles. Water shares the displaced grid. */
 import { CLASSES } from './bake';
 import { rockAt, skinAt, columnAt } from './columns';
@@ -6,7 +7,7 @@ import type { Facing, TileMesh } from './faces';
 import { flagsAt, type LocalVolume } from './volume';
 import { packWaterDepth } from '../worldBuffer';
 import { WATER_OCEAN } from '../../../../../compiler/world/regions';
-import { CELL_FLAG, COLUMN_FLAG, NO_WATER } from './types';
+import { CELL_FLAG, COLUMN_FLAG } from './types';
 import type { Columns, WaterRim } from './types';
 
 const NONE = -1;
@@ -162,8 +163,7 @@ const emitCovers = (mesh: TileMesh, columns: Columns, facing: Facing): void => {
   });
 };
 
-/** Sample the four incident columns, including the neighbour tile. Only a lower wet
- * column draws a current. */
+/** Share the four incident depths and resolved currents at the vertex. */
 const waterCorner = (columns: Columns, x: number, z: number, level: number, rim?: WaterRim) => {
   const { side } = columns;
   const edge = rim && (x === 0 || z === 0 || x === side || z === side) ? rim : undefined;
@@ -175,12 +175,13 @@ const waterCorner = (columns: Columns, x: number, z: number, level: number, rim?
     const u = x + (sx - 1) / 2,
       v = z + (sz - 1) / 2;
     const i = (v + pad) * (side + 2 * pad) + u + pad;
-    const water = (edge ? edge.waterLevels : columns.water)[i]!;
-    const bed = (edge ? edge.heights : columns.ground)[i]!;
+    const run = edge ? undefined : columns.media[i]?.find((r) => r.high === level);
+    const bed = edge ? edge.heights[i]! : (run?.low ?? level);
     depth += Math.max(0, level - bed);
-    if (water > bed && water < level) {
-      dx += sx * (level - water);
-      dz += sz * (level - water);
+    const direction = edge ? streamDirection(edge.streamAxis[i]!) : run?.direction;
+    if (direction) {
+      dx += direction[0];
+      dz += direction[2];
     }
   }
   return { ticks: depth / CORNERS.length, heading: headingOf(dx, dz) };
@@ -211,7 +212,7 @@ const emitWater = (mesh: TileMesh, columns: Columns, volume?: LocalVolume): void
   const step = spec.cell * spec.blockMeters;
   const vertices = new Map<number, number>();
   const vertex = (x: number, z: number, level: number, kind: number) => {
-    const key = ((level + 32768) * 4 + kind) * (side + 1) ** 2 + z * (side + 1) + x;
+    const key = ((level + 32768) * 256 + kind) * (side + 1) ** 2 + z * (side + 1) + x;
     const known = vertices.get(key);
     if (known !== undefined) return known;
     const index = water.positions.length / 3;
@@ -234,14 +235,14 @@ const emitWater = (mesh: TileMesh, columns: Columns, volume?: LocalVolume): void
   for (let z = 0; z < side; z++) {
     for (let x = 0; x < side; x++) {
       const i = columnAt(columns, x, z);
-      const level = columns.water[i]!,
-        kind = columns.waterKind[i]!;
-      if (level === NO_WATER || level <= columns.ground[i]!) continue;
-      const a = vertex(x, z, level, kind),
-        b = vertex(x, z + 1, level, kind);
-      const c = vertex(x + 1, z + 1, level, kind),
-        d = vertex(x + 1, z, level, kind);
-      water.indices.push(a, b, c, a, c, d);
+      for (const { high: level, kind, surface } of columns.media[i] ?? []) {
+        if (level < surface || columns.solids[i]?.some((r) => r.low === level)) continue;
+        const a = vertex(x, z, level, kind),
+          b = vertex(x, z + 1, level, kind);
+        const c = vertex(x + 1, z + 1, level, kind),
+          d = vertex(x + 1, z, level, kind);
+        water.indices.push(a, b, c, a, c, d);
+      }
     }
   }
 };

@@ -58,6 +58,7 @@ export class RegionalSpatial extends SpatialWorld {
   constructor(
     private readonly source: RegionalSource,
     world: string,
+    private readonly bodyCount: number,
     budget?: SpatialBudget,
   ) {
     const { blockMeters, tileBlocks } = source.index.header;
@@ -122,12 +123,14 @@ export class RegionalSpatial extends SpatialWorld {
         async (scope) => {
           const bytes = (await source.sections(tile, ['spatial'], scope)).get('spatial');
           if (!bytes) throw new Error('Missing spatial range');
-          return readSpatial(bytes);
+          return readSpatial(bytes, true);
         },
       ),
       this.owners(x, z, signal),
     ]);
     signal.throwIfAborted();
+    if (terrain.media?.some((m) => m.body >= this.bodyCount))
+      throw new Error('Missing water profile');
     if (revision !== this.revision) throw new Error('Stale spatial load');
     const data = spatialLeaf(
       revision,
@@ -167,7 +170,48 @@ export class RegionalSpatial extends SpatialWorld {
     this.installLeaf(leaf);
   }
 
-  async load(x: number, z: number, signal?: AbortSignal) {
+  private readonly cameraCells = new Map<string, [number, number]>();
+  // A render camera can move outside the explicitly loaded gameplay ring.
+  // Pin only wet leaves touched by its point probe, including seam neighbours.
+  cameraMedium(origin: SpatialInstance['root']['pos']) {
+    if (this.closed || !origin.every(Number.isFinite)) return;
+    const { tiles } = this.source.index;
+    const x0 = Math.ceil(origin[0] / this.side) - 1,
+      x1 = Math.floor(origin[0] / this.side);
+    const z0 = Math.ceil(origin[2] / this.side) - 1,
+      z1 = Math.floor(origin[2] / this.side);
+    for (const [x, z] of this.cameraCells.values())
+      if (x < x0 || x > x1 || z < z0 || z > z1) this.evict(x, z);
+    if (Math.max(Math.abs(x0), Math.abs(x1), Math.abs(z0), Math.abs(z1)) > 2147483647) return;
+    const cells: [number, number][] = [];
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) cells.push([x, z]);
+    if (
+      !cells.some(
+        ([x, z]) =>
+          ((tiles.get(regionalTileKey(0, x, z))?.water.at(-1) ?? -Infinity) * this.blockMeters) /
+            2 >=
+          origin[1],
+      )
+    )
+      return;
+    for (const [x, z] of cells) {
+      const key = regionalTileKey(0, x, z);
+      const tile = tiles.get(key);
+      if (!tile) continue;
+      if (this.installed.has(key) || this.pending.has(key) || this.cameraCells.has(key)) continue;
+      this.cameraCells.set(key, [x, z]);
+      void this.loadCell(x, z).catch(() => {
+        /* Unavailable until the next camera visit. */
+      });
+    }
+    return this.mediumAt(origin);
+  }
+  load(x: number, z: number, signal?: AbortSignal) {
+    this.cameraCells.delete(regionalTileKey(0, x, z));
+    return this.loadCell(x, z, signal);
+  }
+
+  private async loadCell(x: number, z: number, signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (this.closed) throw new Error('Disposed spatial world');
     const key = regionalTileKey(0, x, z);
@@ -190,9 +234,44 @@ export class RegionalSpatial extends SpatialWorld {
     }
   }
 
+  /** A dry edit can commit locally. Opening a wetted wall requires a new
+   * connected extent and its matching optical mesh at the same revision. */
+  dryEdit([x, y, z]: SpatialInstance['root']['pos']) {
+    const { header, tiles } = this.source.index;
+    const side = header.tileBlocks;
+    let wet = false;
+    for (const tx of new Set([Math.floor((x - 1) / side), Math.floor((x + 1) / side)]))
+      for (const tz of new Set([Math.floor((z - 1) / side), Math.floor((z + 1) / side)])) {
+        const tile = tiles.get(regionalTileKey(0, tx, tz));
+        if (tile && (tile.water.at(-1) ?? -Infinity) >= 2 * y) wet = true;
+      }
+    if (!wet) return true;
+    const m = this.blockMeters,
+      half = m / 2;
+    const answer = this.query({
+      origin: [(x + 0.5) * m, (y + 0.5) * m, (z + 0.5) * m],
+      probe: { kind: 'box', half: [half, half, half] },
+      path: { kind: 'overlap' },
+      layers: ['water'],
+      limit: 1,
+    });
+    if (answer.status !== 'hit') return answer.status === 'miss';
+    // Removing a submerged addition restores its original water interval.
+    return (
+      this.query({
+        origin: [(x + 0.5) * m, (y + 0.5) * m, (z + 0.5) * m],
+        probe: { kind: 'point' },
+        path: { kind: 'overlap' },
+        layers: ['water'],
+        limit: 1,
+      }).status === 'hit'
+    );
+  }
+
   override evict(x: number, z: number) {
     super.evict(x, z);
     const key = regionalTileKey(0, x, z);
+    this.cameraCells.delete(key);
     this.installed.delete(key);
     this.pending.get(key)?.abort();
     this.pins.get(key)?.abort();

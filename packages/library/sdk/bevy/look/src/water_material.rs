@@ -23,6 +23,8 @@ pub const WATER_EXT_SHADER_HANDLE: Handle<Shader> =
 /// Optical and motion values in the same order as the validated scene.
 #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
 pub struct AshfoxWaterOptics {
+    /// Linear material emission.
+    pub emission: Vec3,
     /// Authored extinction rgb.
     pub extinction_rgb: Vec3,
     /// Authored roughness.
@@ -72,6 +74,7 @@ pub struct AshfoxWaterOptics {
 impl From<&AshfoxWaterBody> for AshfoxWaterOptics {
     fn from(body: &AshfoxWaterBody) -> Self {
         Self {
+            emission: Vec3::from_array(body.emission),
             extinction_rgb: Vec3::from_array(body.extinction_per_meter),
             roughness: body.ggx_roughness,
             shore_extinction_rgb: Vec3::from_array(body.shore_extinction_per_meter),
@@ -104,7 +107,7 @@ impl From<&AshfoxWaterBody> for AshfoxWaterOptics {
     }
 }
 
-/// One draw has at most one body per kind. The tile vertices address this table.
+/// The tile vertices address this table in scene order.
 #[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
 pub struct AshfoxWaterParams {
     /// Validated body optics in scene order.
@@ -430,6 +433,7 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
         }
         let sun_ray = refract(-water.sun_dir, vec3<f32>(0.0, 1.0, 0.0), 1.0 / ASHFOX_WATER_IOR);
         var color: vec3<f32>;
+        let transparent = 1.0 - step(1.0, optics.min_surface_alpha);
         if below {
             let ray = ashfox_water_smooth_grad(p.xz + vec2<f32>(t * 0.08));
             let shafts = sun * optics.god_ray_strength * dot(ray, ray);
@@ -464,14 +468,14 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
                     transmitted = compute_radiances(layer, &ranges, p, false).radiance * (view.exposure * in.sky.x);
                 }
             }
-            let window = smoothstep(critical, critical + width, incident)
+            let window = transparent * smoothstep(critical, critical + width, incident)
                 * (1.0 - ashfox_water_fresnel(dot(direction, -refr_n)));
             color = mix(reflected, transmitted, window) + shafts;
         } else {
             let sun_path = vertical / max(abs(sun_ray.y), 0.001);
             let shore = select(vertical, in.channels.x / 64.0, in.channels.x > 0.0);
             let ext = mix(optics.shore_extinction_rgb, optics.extinction_rgb, smoothstep(0.35, 3.2, shore));
-            let transmit = ashfox_water_transmittance(ext, path, sun_path);
+            let transmit = transparent * ashfox_water_transmittance(ext, path, sun_path);
             if valid && !sheet && optics.caustic_strength > 0.0 && water.sun_dir.y > 0.0 && footprint < 0.25 {
                 let at = bed_p.xz - sun_ray.xz * sun_path;
                 let focus = cell_edge(at * 1.7, t) * cell_edge(at * 3.4, -t * 1.4);
@@ -501,7 +505,13 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
                 color = mix(color, optics.foam_color * (sun + sky), saturate(coverage * optics.foam_strength));
             }
         }
-        out.color = vec4<f32>(color, 1.0);
+        let advected = select(p.xz - flow * t, vec2<f32>(dot(p.xz, vec2<f32>(base.z, -base.x)), (p.y + t * optics.flow_speed_mps) * 0.32), sheet);
+        let streak = ashfox_water_smooth_grad(advected * 1.8) + 0.35 * ashfox_water_smooth_grad(advected * 4.2);
+        let skin = smoothstep(0.08, 0.88, length(streak));
+        // For an opaque surface the moving skin also filters the incident light.
+        let attenuation = exp(-optics.extinction_rgb * skin * 0.55);
+        let reflected = color * mix(sqrt(attenuation), vec3<f32>(1.0), transparent);
+        out.color = vec4<f32>(reflected + optics.emission * attenuation * view.exposure, 1.0);
     }
     return out;
 }

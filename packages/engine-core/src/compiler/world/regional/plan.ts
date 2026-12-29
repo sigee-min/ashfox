@@ -5,8 +5,8 @@ import {
   WATER_LAKE,
   WATER_OCEAN,
   WATER_STREAM,
-  type WaterKind,
 } from '../regions';
+import { defaultProfile, profilesOf } from './media';
 import { ordered } from './sites';
 import { proveRoutes } from './portal';
 import { planGround } from './columns';
@@ -34,18 +34,24 @@ const factsOf = ({ intent: { look, audio, span }, packs }: RegionalInput) => ({
  * The sea where ground can lie under its level, also beyond the grid, a lake where the catchment
  * holds one and a stream where enough water gathers.
  */
-const waterKindsOf = ({ spec, summary }: ReturnType<typeof resolveTerrain>): WaterKind[] => {
+const waterKindsOf = ({ spec, summary, field }: ReturnType<typeof resolveTerrain>): number[] => {
   const terrain = normalizeTerrain(spec);
   const basins = terrain.landforms
     .filter((landform) => landform.kind === 'basin')
     .reduce((sum, landform) => sum + Math.abs(landform.deltaTicks), 0);
   const lowest = terrain.baseElevationTicks - terrain.reliefTicks - basins;
-  const found: [WaterKind, boolean][] = [
+  const found: [number, boolean][] = [
     [WATER_OCEAN, lowest < terrain.seaLevelTicks || summary.isSea.some((sea) => sea === 1)],
     [WATER_LAKE, summary.lakes.length > 0],
     [WATER_STREAM, summary.flowM2.some((flow) => flow >= STREAM_FLOW_THRESHOLD_M2)],
   ];
-  return found.flatMap(([kind, present]) => (present ? [kind] : []));
+  const profiles = profilesOf(field.fills);
+  return [
+    ...found.flatMap(([kind, present]) =>
+      present || field.fills.some((v) => defaultProfile(v) === kind) ? [kind] : [],
+    ),
+    ...profiles.map((_, i) => 4 + i),
+  ];
 };
 
 /** Sound rules that no listener of this world can satisfy, at whatever height it is. */

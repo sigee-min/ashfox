@@ -74,7 +74,7 @@ const validGrid = (g: UsableGrid): boolean => {
     g.usable.length === n &&
     g.water.length === n &&
     g.heightTicks.length === n &&
-    g.waterLevelTicks.length === n
+    g.media.length === n
   );
 };
 const badPlaza = (input: FrontageInput): string | null => {

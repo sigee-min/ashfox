@@ -81,7 +81,11 @@ const readBack = async (root: string): Promise<void> => {
       return new Response(body, { status: body === file ? 200 : 206 });
     }) as typeof fetch;
     const source = await openRegionalSource('current.json', { fetchFn });
-    const spatial = new RegionalSpatial(source, 'w');
+    const spatial = new RegionalSpatial(
+      source,
+      'w',
+      spec.readRegionalScene(await source.file(source.index.header.scene)).water.length,
+    );
     const ground = {
       origin: [-0.5, 100, -0.5],
       probe: { kind: 'point' },

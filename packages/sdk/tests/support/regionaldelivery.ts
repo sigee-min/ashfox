@@ -177,7 +177,7 @@ export const poolOf = (jobs: number) => (context: delivery.RegionalContext) => {
 /** The public loader over the published files; only the GPU and its texture reader are faked. */
 export const hosted = async (
   root: string,
-  banded: boolean | 'contact' | 'floating' = false,
+  banded: boolean | 'contact' | 'floating' | 'media' = false,
 ): Promise<void> => {
   const held = new Set<THREE.Texture | THREE.BufferGeometry>();
   const hold = <T extends THREE.Texture | THREE.BufferGeometry>(thing: T): T => {
@@ -260,6 +260,29 @@ export const hosted = async (
   };
   const restore = (snap: ReturnType<typeof world.save>) =>
     assert.ok('revision' in world.restore(world.revision, snap));
+  if (banded === 'media') {
+    await world.streamAround([0.5, 9, 0.5]);
+    const sample = (y: number) => world.spatial.mediumAt([0.5, y, 0.5]);
+    const prior = world.spatial.mediumAt([-0.5, 9, 0.5])!.medium;
+    assert.equal(world.spatial.mediumAt([0.5, 9, 0.5], 0, prior)?.events[0]?.phase, 'stay');
+    assert.deepEqual(
+      [2, 4, 7.5, 9].map((y) => sample(y)?.medium?.id),
+      ['lower', undefined, 'upper', 'fall'],
+    );
+    assert.deepEqual(edit([{ ...air, cell: [0, 0, 0] }]), { failure: 'unavailable' });
+    assert.deepEqual(world.save(), empty);
+    apply([{ ...place[0], cell: [0, 1, 0] }]);
+    assert.equal(sample(1.5)?.state, 'dry');
+    await world.streamAround([100000, 100000, 100000]);
+    assert.equal(sample(9), undefined);
+    await world.streamAround([0.5, 9, 0.5]);
+    restore(empty);
+    assert.equal(sample(1.5)?.medium?.id, 'lower');
+    assert.equal(sample(9)?.medium?.effect, 'heat');
+    stop();
+    world.dispose();
+    return;
+  }
   if (typeof banded === 'string') {
     await world.streamAround([-15.5, 10, 0.5]);
     const pick = () => world.pickBlock([-15.5, 11.5, 0.5], [0, -2.5, 0]);

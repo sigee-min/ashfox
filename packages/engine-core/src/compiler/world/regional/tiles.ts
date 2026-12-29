@@ -4,6 +4,7 @@
  */
 import { floorDiv, region, type RegionGround, type SignedTile } from '../regions';
 import type { Bounds2 } from '../frontage';
+import { tileMedia } from './media';
 import { tileColumns, tileDecorations } from './columns';
 import { solidColumns } from '../../structure/bricks';
 import { worldCell } from './shape';
@@ -163,9 +164,11 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
     (item) => !owned(item),
   );
   const columns = tileColumns(plan, terrain, content);
+  const solids = gradedRuns(plan, terrain, heights);
   return {
     tile: terrain.tile,
-    solids: gradedRuns(plan, terrain, heights),
+    solids,
+    media: tileMedia(plan, terrain, heights, solids),
     terrain,
     heights,
     columns,
@@ -183,6 +186,7 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
 export const exteriorTile = (plan: RegionalPlan, ground: RegionGround): RegionalTile => ({
   tile: ground.tile,
   solids: [],
+  media: tileMedia(plan, ground, ground.heights, []),
   terrain: ground,
   heights: ground.heights,
   columns: tileColumns(plan, ground, undefined),

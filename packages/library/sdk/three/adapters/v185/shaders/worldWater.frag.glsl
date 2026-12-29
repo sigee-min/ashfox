@@ -6,6 +6,7 @@ uniform vec4 uBodyLight[ASHFOX_WATER_BODIES];
 uniform vec4 uBodyFoamColor[ASHFOX_WATER_BODIES];
 uniform vec4 uBodyAbsorb[ASHFOX_WATER_BODIES];
 uniform vec4 uBodyShoreAbsorb[ASHFOX_WATER_BODIES];
+uniform vec4 uBodyEmission[ASHFOX_WATER_BODIES];
 uniform vec4 uBodyShallow[ASHFOX_WATER_BODIES];
 flat varying int vWaterBody;
 #define uMotionSpeed uBodyMotion[vWaterBody].x
@@ -930,8 +931,11 @@ void main() {
   float clearSkyGate = waterCloudTrans * (1.0 - rainOvercast * 0.85) * (1.0 - wState.y * 0.92);
   vec3 col;
   float alpha = 1.0;
+  // Opaque presets close the refracted window even with a precomposited background.
+  float minAlpha = uBodyEmission[vWaterBody].w;
+  float transparent = 1.0 - step(1.0, minAlpha);
   if (below) {
-    float window = smoothstep(critical, critical + width, incident)
+    float window = transparent * smoothstep(critical, critical + width, incident)
                  * (1.0 - ashfoxSchlickFresnel(dot(ray, refrN), ASHFOX_WATER_F0));
     vec3 surface = refl;
     if (window > 0.0) surface = mix(refl, bedVisible ? refrBedCol : ASHFOX_WATER_EXPOSURE * sampleEnvReflection(ray), window);
@@ -943,7 +947,7 @@ void main() {
              * solarTransmission * (ASHFOX_WATER_IOR * ASHFOX_WATER_IOR);
     col = ashfoxWaterPath(surface, dist, ASHFOX_WATER_EXPOSURE);
   } else {
-    vec3 transmit = ashfoxWaterTransmittance(extinction, viewPathM, sunPathM);
+    vec3 transmit = transparent * ashfoxWaterTransmittance(extinction, viewPathM, sunPathM);
     vec3 body = uHasSceneDepth > 0.5 ? ashfoxBeerLambertBody(refrBedCol, inScatter, transmit) : inScatter * (1.0 - transmit);
     float causticDistFade = ashfoxWaterCausticDistanceFade(dist);
     float causticGain = max(uCausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
@@ -1015,7 +1019,8 @@ void main() {
     vec3 foamCol = uFoamColor * ashfoxWaterIrradiance(ambientIrrad, sunIrrad, max(dot(surfN, L), L.y * fallMask));
     col = mix(col, foamCol, foamMix);
     float cascadeSheetAlpha = clamp(mix(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, foam), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX);
-    alpha = ashfoxWaterCompositeAlpha(mix(max(max(surfaceAlpha, uBodyShallow[vWaterBody].w), foam * 0.52), cascadeSheetAlpha, fallMask), uHasSceneDepth);
+    float planeAlpha = max(max(surfaceAlpha, uBodyShallow[vWaterBody].w), foam * 0.52);
+    alpha = ashfoxWaterCompositeAlpha(max(minAlpha, mix(planeAlpha, cascadeSheetAlpha, fallMask)), uHasSceneDepth);
 
     vec4 vAshfoxAerial = worldFog(vWorldPos, vSkyAccess);
     col = mix(col, ASHFOX_WATER_EXPOSURE * vAshfoxAerial.rgb, vAshfoxAerial.a);
@@ -1027,7 +1032,10 @@ void main() {
     // write opaque alpha=1.0 so NormalBlending preserves water and downstream post keeps valid alpha.
     alpha = 1.0;
   }
-  gl_FragColor = vec4(col, alpha);
+  vec2 advected = mix(worldXZ - drift * t, vec2(dot(worldXZ, vec2(surfN.z, -surfN.x)), (vWorldPos.y + t * uFlowSpeed) * 0.32), fallMask);
+  float skin = smoothstep(0.31, 0.62, ashfoxFbm2(advected * 2.2, 0.5));
+  vec3 glow = uBodyEmission[vWaterBody].rgb * ashfoxBeerLambert(uWaterAbsorbCoeff, skin * 0.45);
+  gl_FragColor = vec4(col + glow, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

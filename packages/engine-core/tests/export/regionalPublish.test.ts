@@ -258,6 +258,29 @@ registerTest(
       );
       return publishRegional(root, output);
     };
+    const pools = plain.replace(
+      'terrain ground {',
+      `terrain vent { preset = k.coast; size = (16m, 16m); frame = world; at = (0m, 0m, 0m); priority = 0; weight = 3;
+        volume fall { op = fill; body = waterfall; preset = magma; material = campfire; low = (-1b, 8b, 0b); high = (1b, 14b, 1b); }
+      }
+      terrain ground {
+      volume vault { op = subtract; low = (-2b, 1b, 0b); high = (2b, 5b, 2b); }
+      volume lower { op = fill; body = lake; low = (-2b, 1b, 0b); high = (2b, 3b, 2b); }
+      volume upper { op = fill; body = lake; low = (-2b, 7b, 0b); high = (2b, 8b, 2b); }
+      volume fall { op = fill; body = waterfall; outlet = upper; effect = heat; low = (-1b, 8b, 0b); high = (1b, 14b, 1b); }`,
+    );
+    for (const outlet of ['open', 'missing', 'lower', 'fall'])
+      assert.throws(() =>
+        deliveryWorld(pools.replace('outlet = upper', 'outlet = ' + outlet), posts),
+      );
+    const { directory } = await publishStack(pools);
+    const scene = spec.readRegionalScene(
+      readFileSync(join(directory, readIndex(directory).header.scene.path)),
+    );
+    assert.ok(
+      scene.water.some((w) => w.preset === 'magma' && w.minSurfaceAlpha === 1 && w.emission[0] > 0),
+    );
+    await hosted(root, 'media');
     const firstStack = await publishStack(stacked);
     assert.equal((await publishStack(stacked, true)).generation, firstStack.generation);
     const cap = (dir: string) =>

@@ -365,6 +365,59 @@ fn regional_vectors_select_and_walk_alike() {
                 assert!(world.publish(ticket.prepare(items)));
             }
         }
+        if row["name"] == "water" {
+            let west = TileKey::new(0, -1, 0);
+            let ticket = world.request(west);
+            let mut other = s["body"].clone();
+            other["media"].as_array_mut().unwrap().reverse();
+            other["boxes"] = json!([["water", 1, -16, 16, 0, 0, 24, 16]]);
+            let neighbour = read_spatial(other.to_string().as_bytes()).unwrap();
+            assert!(world.publish(ticket.prepare(&[Instance::new(
+                "west".into(),
+                &neighbour,
+                Frame::IDENTITY
+            )])));
+            let mut previous = None;
+            for (x, y, state, event) in [
+                (-0.5, 1.25, "submerged", "enter"),
+                (0.5, 1.25, "submerged", "stay"),
+                (0.5, 1.5, "surface", "stay"),
+                (0.5, 2., "dry", "exit"),
+                (0.5, 5., "submerged", "enter"),
+                (0.5, 1.25, "submerged", "exit"),
+            ] {
+                let hit = world
+                    .medium_at(
+                        DVec3::new(x, y, 0.5),
+                        0.,
+                        previous.as_ref(),
+                        &mut scratch,
+                        &mut credit,
+                    )
+                    .unwrap();
+                assert_eq!((hit.state, hit.events[0].0), (state, event));
+                previous = hit.medium;
+            }
+            world.evict(west);
+            assert!(
+                world
+                    .medium_at(
+                        DVec3::new(-0.5, 1.25, 0.5),
+                        0.,
+                        None,
+                        &mut scratch,
+                        &mut credit
+                    )
+                    .is_none()
+            );
+            assert_eq!(
+                world
+                    .medium_at(DVec3::splat(0.5), 2., None, &mut scratch, &mut credit)
+                    .unwrap()
+                    .weight,
+                0.25
+            );
+        }
         if row["name"] == "ray" || row["name"] == "seam" {
             let mut probe = acoustics::RoomProbe::new(&world);
             let ear = q.origin.into();

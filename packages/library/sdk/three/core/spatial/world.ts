@@ -367,6 +367,11 @@ export class SpatialWorld {
     hit.layer = p.layer;
     hit.frame = p.frame;
     hit.surface = p.surface;
+    hit.medium =
+      p.layer === 'water' && typeof p.surface === 'number'
+        ? p.entity.body.media?.[p.surface]
+        : undefined;
+    hit.interval = [p.min[1], p.max[1]];
     hit.distance = h.distance;
     hit.startOverlap = h.distance === 0;
     hit.fraction = this.sweep.travel ? h.distance / this.sweep.travel : 0;
@@ -418,6 +423,35 @@ export class SpatialWorld {
       }
     if (this.movers && !this.visit(this.movers, q, true)) return 'truncated';
     return this.count ? 'hit' : 'miss';
+  }
+
+  /** Sample a vertical probe in absolute metres. Unknown leaves preserve the previous contact. */
+  mediumAt(origin: SpatialQuery['origin'], height = 0, previous?: SpatialHit['medium']) {
+    const result = this.query({
+      origin,
+      probe: { kind: 'point' },
+      path: height ? { kind: 'cast', direction: [0, 1, 0], travel: height } : { kind: 'overlap' },
+      layers: ['water', 'terrain', 'structure'],
+      limit: this.pool.length,
+    });
+    if (result.status !== 'hit' && result.status !== 'miss') return;
+    const first = dominantMedium(result, origin[1], height);
+    const medium = first?.medium;
+    const weight = first?.weight ?? 0;
+    const state = !medium ? 'dry' : weight === 1 ? 'submerged' : 'surface';
+    const events: {
+      phase: 'enter' | 'stay' | 'exit';
+      medium: NonNullable<SpatialHit['medium']>;
+    }[] = [];
+    if (previous && previous.id !== medium?.id) events.push({ phase: 'exit', medium: previous });
+    if (medium) events.push({ phase: medium.id === previous?.id ? 'stay' : 'enter', medium });
+    return {
+      state,
+      medium,
+      weight,
+      events,
+      surface: medium ? (medium.surface * this.blockMeters) / 2 : undefined,
+    };
   }
 
   query(q: SpatialQuery): SpatialResult {
@@ -587,4 +621,30 @@ export function terrainCoverage(
     count !== 1 || radius > 0,
     stop,
   );
+}
+
+function dominantMedium(result: SpatialResult, y: number, height: number) {
+  const solids = result.hits
+    .filter((h) => !h.medium && h.interval)
+    .map((h) => h.interval!)
+    .sort((a, b) => a[0] - b[0]);
+  const weights = new Map<string, { medium: NonNullable<SpatialHit['medium']>; weight: number }>();
+  for (const { medium, interval } of result.hits) {
+    if (!medium || !interval) continue;
+    let start = Math.max(y, interval[0]);
+    const end = Math.min(y + height, interval[1]);
+    let depth = 0;
+    for (const [low, high] of solids) {
+      if (high <= start || low > end) continue;
+      depth += Math.max(0, low - start);
+      start = high;
+    }
+    depth += Math.max(0, end - start);
+    if (!depth && (start > end || (height && end > y))) continue;
+    const weight = height ? Math.min(1, depth / height) : Number(y < interval[1]);
+    if ((weights.get(medium.id)?.weight ?? -1) < weight) weights.set(medium.id, { medium, weight });
+  }
+  return [...weights.values()].sort(
+    (a, b) => b.weight - a.weight || (a.medium.id < b.medium.id ? -1 : 1),
+  )[0];
 }

@@ -24,6 +24,18 @@ pub struct SpatialAnswer<'a> {
     pub candidates: usize,
 }
 
+/// A vertical probe's contact with one connected owner.
+pub struct MediumSample {
+    /// Dry, surface or submerged.
+    pub state: &'static str,
+    /// Fraction inside the selected volume.
+    pub weight: f64,
+    /// Selected volume, independent of the leaf-local index.
+    pub medium: Option<Arc<MediumInterval>>,
+    /// Exit precedes enter when switching owners.
+    pub events: Vec<(&'static str, Arc<MediumInterval>)>,
+}
+
 /// Charge one unit per call, layer, cell, BVH node and candidate.
 /// Aligned contacts cost four units. Box casts reserve a support scan, six
 /// planes, edge traversal and witness clipping. Other hulls reserve expanded vertices,
@@ -161,6 +173,8 @@ impl Tree {
                 entity: entity.clone(),
                 frame: key.map(Arc::from),
                 layer,
+                medium: e.body.medium(index, scale),
+                interval: [0.; 2],
                 surface: Arc::new(surface),
                 point: V::ZERO,
                 normal: V::ZERO,
@@ -368,6 +382,7 @@ impl SpatialScratch {
             return Some(());
         }
         let mut hit = f.hit.clone();
+        hit.interval = [f.min.y, f.max.y];
         hit.fraction = if relative.travel == 0. {
             0.
         } else {
@@ -602,6 +617,98 @@ impl SpatialWorld {
         SpatialScratch::new(self.budget.contacts)
     }
 
+    /// Sample a point or vertical segment. Unavailable leaves do not produce transitions.
+    pub fn medium_at(
+        &self,
+        origin: V,
+        height: f64,
+        previous: Option<&Arc<MediumInterval>>,
+        scratch: &mut SpatialScratch,
+        allowance: &mut SpatialAllowance,
+    ) -> Option<MediumSample> {
+        let q = SpatialQuery {
+            origin: origin.into(),
+            probe: Probe::Point,
+            path: if height == 0. {
+                Path::Overlap
+            } else {
+                Path::Cast {
+                    direction: V::Y.into(),
+                    travel: height,
+                }
+            },
+            layers: Some(vec![Layer::Water, Layer::Terrain, Layer::Structure]),
+            exclude: None,
+            limit: self.budget.contacts,
+        };
+        let answer = self.query(&q, scratch, allowance);
+        if !matches!(answer.status, "hit" | "miss") {
+            return None;
+        }
+        let mut solids: Vec<_> = answer
+            .hits
+            .iter()
+            .filter(|h| h.medium.is_none())
+            .map(|h| h.interval)
+            .collect();
+        solids.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut medium: Option<Arc<MediumInterval>> = None;
+        let mut weight = 0.;
+        for run in answer.hits.iter().filter_map(|hit| hit.medium.as_ref()) {
+            let mut start = origin.y.max(run.low);
+            let end = (origin.y + height).min(run.high);
+            let mut depth = 0.;
+            for &[lo, hi] in &solids {
+                if hi <= start || lo > end {
+                    continue;
+                }
+                depth += (lo - start).max(0.);
+                start = hi;
+            }
+            depth += (end - start).max(0.);
+            if depth == 0. && (start > end || height > 0. && end > origin.y) {
+                continue;
+            }
+            let fraction = if height == 0. {
+                if origin.y < run.high { 1. } else { 0. }
+            } else {
+                (depth / height).min(1.)
+            };
+            if fraction > weight
+                || (fraction == weight
+                    && medium
+                        .as_ref()
+                        .is_none_or(|other| run.medium.id < other.medium.id))
+            {
+                medium = Some(run.clone());
+                weight = fraction;
+            }
+        }
+        let mut events = Vec::new();
+        let same = previous.map(|r| &r.medium.id) == medium.as_ref().map(|r| &r.medium.id);
+        if let Some(old) = previous
+            && !same
+        {
+            events.push(("exit", old.clone()));
+        }
+        if let Some(next) = &medium {
+            events.push((if same { "stay" } else { "enter" }, next.clone()));
+        }
+        let state = if medium.is_none() {
+            "dry"
+        } else if weight >= 1. {
+            "submerged"
+        } else {
+            "surface"
+        };
+        Some(MediumSample {
+            medium,
+            weight,
+            state,
+            events,
+        })
+    }
+
     /// Query cache key for membership, revision, poses and contact velocities.
     pub fn epoch(&self) -> u64 {
         self.epoch
@@ -828,6 +935,8 @@ impl SpatialWorld {
                             entity: b.owner.into(),
                             frame: None,
                             layer: b.layer,
+                            medium: None,
+                            interval: [0.; 2],
                             surface: b.surface.clone(),
                             point: V::ZERO,
                             normal: V::ZERO,

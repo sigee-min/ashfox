@@ -3,6 +3,7 @@ import type { WaterBodyKind, WaterFoamStyle, WaterPresetId } from './water.ts';
 /** Closed resolved water-body look record emitted once per body into manifest `water[]`. */
 export interface ResolvedWater {
   readonly id: string;
+  readonly emission: readonly [number, number, number];
   readonly kind: WaterBodyKind;
   readonly preset: WaterPresetId;
   readonly extinctionPerMeter: readonly [number, number, number];

@@ -1,3 +1,4 @@
+import { groundLine } from '../support';
 /**
  * The water stairs of a quay: beside what berths along its street, a run of the edge is stepped
  * down from the way to the water.
@@ -25,7 +26,7 @@ const flightFrom = (
   width: number,
 ): QuayCell[] | null => {
   const { dx, dz } = start.away;
-  const water = ground.grid.waterLevelTicks[index(start.x + dx, start.z + dz)]!;
+  const water = groundLine(ground.grid, index(start.x + dx, start.z + dz));
   const closed = RESERVED.walk | RESERVED.sight | RESERVED.house | RESERVED.taken;
   const flight: QuayCell[] = [];
   for (let k = 0; k < width; k += 1) {

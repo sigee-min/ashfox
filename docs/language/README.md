@@ -1407,7 +1407,12 @@ Ordered density operation in a terrain.
 | `lanes` | `{"kind":"number","integer":true,"unit":"plain","min":1,"max":16}` | true | — | Clear route width in whole cells. When written, needs start. |
 | `clearance` | `{"kind":"number","unit":"block","min":2,"max":16383}` | true | — | Required common headroom over steps. When written, needs start. |
 | `outward` | `{"kind":"enum","values":["north","south","east","west"]}` | true | — | Normal of the opening on a rectangular cut. |
-| `op` | `{"kind":"enum","values":["union","intersection","subtract","protect"]}` | false | — | Apply in written order. Protected solids survive all cuts. |
+| `op` | `{"kind":"enum","values":["union","intersection","subtract","protect","fill"]}` | false | — | Apply in written order. Protected solids survive all cuts. |
+| `preset` | `{"kind":"tag"}` | true | — | Explicit preset from the selected water module. |
+| `body` | `{"kind":"enum","values":["river","stream","lake","pond","ocean","waterfall","fountain","canal"]}` | true | — | Water profile kind for a bounded fill. |
+| `outlet` | `{"kind":"tag"}` | true | — | Adjacent receiving fill or open at the terrain boundary. |
+| `effect` | `{"kind":"tag"}` | true | — | Contact effect identifier for the host. |
+| `material` | `{"kind":"tag"}` | true | — | Emissive material of the fill. |
 | `shape` | `{"kind":"enum","values":["box","sweep","chamber","shaft","dome","landing"]}` | true | — | Bounded shape. Defaults to a box. |
 | `axis_x` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | true | — | X coordinates from the domain centre. |
 | `axis_z` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | true | — | Z coordinates from the domain centre. |

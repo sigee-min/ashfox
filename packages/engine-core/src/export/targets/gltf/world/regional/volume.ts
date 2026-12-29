@@ -66,12 +66,10 @@ function windowsOf({ tx, tz, columns, placements }: LeafInput, context: Regional
   }
   for (let at = 0; at < columns.solids.length; at++) {
     for (const { low, high } of columns.solids[at]!) {
-      include(
-        low === context.floorTick ? high : low,
-        low === context.floorTick ? Math.max(high, 0) : high,
-      );
+      if (low === context.floorTick) include(high, Math.max(high, 0));
+      else include(low, high);
     }
-    if (columns.water[at]! > columns.ground[at]!) include(columns.ground[at]!, columns.water[at]!);
+    for (const run of columns.media[at] ?? []) include(run.low, run.high);
     if (columns.cover[at]) include(columns.base[at]!, columns.top[at]!);
   }
   for (const placement of placements) {

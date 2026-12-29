@@ -11,7 +11,7 @@ import type {
 import type { SpatialHit, SpatialPoint, SpatialQuery } from '../../../adapters/v185';
 import type { SpatialWorld } from '../../../adapters/v185';
 
-type CapsuleSpace = Pick<SpatialWorld, 'query'>;
+type CapsuleSpace = Pick<SpatialWorld, 'query' | 'mediumAt'>;
 const capsuleEpsilon = 1e-9;
 const capsuleDown = new THREE.Vector3(0, -1, 0);
 const capsuleUp = new THREE.Vector3(0, 1, 0);
@@ -57,7 +57,6 @@ export class CapsuleControl {
   private readonly path = { kind: 'cast' as const, direction: capsuleTuple(), travel: 0 };
   private readonly capsule: SpatialQuery;
   private readonly point: SpatialQuery;
-  private readonly water: SpatialQuery;
   private failure?: CapsuleState['status'];
   private contact?: string;
 
@@ -89,7 +88,6 @@ export class CapsuleControl {
       probe: { kind: 'capsule', axis: [0, height / 2 - radius, 0], radius },
     };
     this.point = { ...this.capsule, probe: { kind: 'point' } };
-    this.water = { ...this.point, layers: ['water'] };
   }
 
   private cast(world: CapsuleSpace, direction: THREE.Vector3, q = this.capsule) {
@@ -113,10 +111,9 @@ export class CapsuleControl {
 
   private wet(world: CapsuleSpace) {
     this.p.toArray(this.origin);
-    this.origin[1] += this.config.height;
-    this.path.travel = this.config.height;
-    const h = this.cast(world, capsuleDown, this.water);
-    return h ? 1 - h.distance / this.config.height : 0;
+    const sample = world.mediumAt(this.origin, this.config.height);
+    if (!sample) this.failure = 'unknown';
+    return sample?.weight ?? 0;
   }
 
   // A closed cast also reports tangency. Only positive separating depth needs repair.

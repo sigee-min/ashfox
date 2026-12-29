@@ -13,7 +13,7 @@ import type {
 import { columnAt, copyRun, createColumns, packColumns, turned } from './columns';
 import { isWay } from './way';
 import { FULL } from './spans';
-import { COLUMN_FLAG, NO_WATER } from './types';
+import { COLUMN_FLAG } from './types';
 import type {
   Columns,
   Decoration,
@@ -180,7 +180,7 @@ const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): 
 };
 
 export const sliceOf = (tile: RegionalTile, context: RegionalContext): TileSlice => {
-  const { tileBlocks, waterKind, waterLevelTicks } = tile.terrain;
+  const { tileBlocks } = tile.terrain;
   const columns = createColumns(tileBlocks, 0);
   for (let at = 0; at < columns.ground.length; at += 1) {
     const height = tile.heights[at]!;
@@ -191,9 +191,7 @@ export const sliceOf = (tile: RegionalTile, context: RegionalContext): TileSlice
       throw new RangeError('Terrain support exceeds the mesh tick range');
     if (tile.solids[at]) columns.solids[at] = tile.solids[at]!;
     columns.ground[at] = height;
-    if (!(waterKind[at]! > 0 && waterLevelTicks[at]! > height)) continue;
-    columns.water[at] = waterLevelTicks[at]!;
-    columns.waterKind[at] = waterKind[at]!;
+    if (tile.media[at]) columns.media[at] = tile.media[at];
   }
   skin(columns, tile, context);
   build(columns, tile, context);
@@ -232,7 +230,6 @@ const paste = (into: Columns, slice: TileSlice, dx: number, dz: number): void =>
 const emptyPadded = (side: number, floorTick: number): Columns => {
   const columns = createColumns(side, LEAF_PAD);
   columns.ground.fill(floorTick);
-  columns.water.fill(NO_WATER);
   return columns;
 };
 

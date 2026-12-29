@@ -385,10 +385,9 @@ class RegionalWorld {
     });
     this.attachedCamera = options.camera;
     this.water = createWaterSurfaceRegistry({
-      seaLevel: world.seaLevel,
+      sampleMedium: () => this.spatial.cameraMedium(this.eyePoint.toArray()),
       waterBodies: world.water,
       quality,
-      gridBounds: { minX: min[0], minZ: min[2], maxX: max[0], maxZ: max[2] },
     });
     this.shore = createRegionalShore(bm, [heightMin, heightMax]);
 
@@ -465,7 +464,7 @@ class RegionalWorld {
       models: this.models,
       draw: this.draw,
     });
-    this.spatial = new RegionalSpatial(source, world.id, options.spatialBudget);
+    this.spatial = new RegionalSpatial(source, world.id, world.water.length, options.spatialBudget);
     this.queries = createRegionalQueries(
       header,
       (tx, tz) => {

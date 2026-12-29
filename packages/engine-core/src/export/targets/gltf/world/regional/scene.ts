@@ -26,6 +26,7 @@ import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/
 import { WATER_LAKE, WATER_OCEAN, WATER_STREAM } from '../../../../../compiler/world/regions';
 import { resolveFixtures } from '../../../../../compiler/world/fixtureLights';
 import { contentOf } from '../../../../../compiler/world/regional/lookup';
+import { profileKey, profilesOf } from '../../../../../compiler/world/regional/media';
 import { resolveWorldWaterModule } from '../../../../../compiler/world/waterLibrary';
 import { applyBodyWaterSettings } from '../../../../../compiler/world/waterLook';
 import { bindLookBlock } from '../../../../../project/directory/lookDecl';
@@ -37,7 +38,10 @@ import {
   atmosphereFromLook,
   deriveTimeStages,
 } from '../../../../../../../library/sdk/spec/lookAtmosphere';
-import type { RegionalScene } from '../../../../../../../library/sdk/spec/regionalIndex';
+import {
+  REGIONAL_WATER_BODY_CAPACITY,
+  type RegionalScene,
+} from '../../../../../../../library/sdk/spec/regionalIndex';
 import { resolveDesigns } from './designs';
 
 /** Where the sources are read from: the records of all the world reaches and of the std world. */
@@ -79,10 +83,38 @@ const waterOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSour
   // A stated speed is a factor on the flow of the preset and on the clock of its waves.
   const speed = stated.flowSpeed ?? 1;
   const clock = speed === 1 ? {} : { waveClock: speed };
+  const profiles = profilesOf(plan.field.fills);
+  if (plan.waterKinds.length > REGIONAL_WATER_BODY_CAPACITY)
+    return failWorld(
+      input.intent.sourcePath,
+      input.intent.span,
+      'at most eight water profiles',
+      String(plan.waterKinds.length),
+    );
   return plan.waterKinds.map((column) => {
-    const kind = BODY_KINDS[column as keyof typeof BODY_KINDS];
-    const preset = water.rules.get(kind)!;
-    const body = applyBodyWaterSettings({ id: kind, kind, ...water.presets[preset]! }, stated);
+    const fill = profiles[column - 4];
+    const kind = fill?.body ?? BODY_KINDS[column as keyof typeof BODY_KINDS];
+    const preset = fill?.preset ?? water.rules.get(kind)!;
+    const fields = water.presets[preset];
+    if (!fields)
+      return failWorld(
+        input.intent.sourcePath,
+        fill?.span ?? input.intent.span,
+        'known water preset',
+        preset,
+      );
+    const id = fill ? profileKey(fill) : kind;
+    const emission: [number, number, number] = [0, 0, 0];
+    if (fill?.material) {
+      const block = sources.scope.records
+        .all('block')
+        .find((r) => r.value.palette_key === fill.material);
+      const light = block?.value.emissive;
+      if (!light)
+        return failWorld(input.intent.sourcePath, fill.span, 'emissive material', fill.material);
+      for (const i of [0, 1, 2] as const) emission[i] = light.color[i] * light.intensity;
+    }
+    const body = applyBodyWaterSettings({ id, kind, emission, ...fields }, stated);
     return { ...body, flowSpeedMps: body.flowSpeedMps * speed, ...clock };
   });
 };

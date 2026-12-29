@@ -1,6 +1,7 @@
 /**
  * Candidate street stretch proposal, scoring, straight-line score cache, trimming, and ranking.
  */
+import { groundLine } from '../support';
 import { compareText, distanceFrom, gridIndex, headingOf, manhattan } from './grid';
 import { endsFrom, straightCells } from './growth';
 import {
@@ -84,7 +85,7 @@ const worthOf = (
     const climb = Math.abs((b.y ?? 0) - (a.y ?? 0)) / (2 * street.grade);
     // A deck is a block of building over the way itself, and its piers reach the bed.
     const on = gridIndex(grid, b.x, b.z);
-    const piers = Math.max(0, grid.waterLevelTicks[on]! + 1 - grid.heightTicks[on]!) / 2;
+    const piers = Math.max(0, groundLine(grid, on) + 1 - grid.heightTicks[on]!) / 2;
     const deck = grid.water[on] !== 0 ? 1 + piers : 0;
     // The bank at the wished distance is what the class seeks: length there is a gain, not a price.
     const length =

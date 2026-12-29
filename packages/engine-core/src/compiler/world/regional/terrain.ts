@@ -17,6 +17,7 @@ import {
   type RegionTerrainSpec,
 } from '../regions';
 import { terrainField, projectTerrain, surfaceRuns, type Run, type TerrainField } from './volume';
+import { fillBasins } from './media';
 import { contentOf } from './lookup';
 import { RegionalFailure, type RegionalPack } from './types';
 
@@ -34,7 +35,7 @@ export interface WorldTerrain {
 }
 
 export interface ZoneGround {
-  readonly grid: UsableGrid & { readonly waterLevelTicks: Int32Array };
+  readonly grid: UsableGrid;
   readonly tiles: number;
 }
 
@@ -158,8 +159,17 @@ export const resolveTerrain = (
     top = Math.max(top, range.high);
   }
   const summary = buildCatchmentSummary(intent.seed, normalized, []);
+  const field = terrainField(block, spec, summary, intent.seed, floor, intent.blocksPerTile, top);
+  const fills = fillBasins(
+    block,
+    spec,
+    intent.seed,
+    intent.terrains.filter((t) => t.priority !== undefined),
+    field.water,
+    projectTerrain(field, intent.blocksPerTile)?.runs,
+  );
   return {
-    field: terrainField(block, spec, summary, intent.seed, floor, intent.blocksPerTile, top),
+    field: { ...field, fills },
     seed: intent.seed,
     spec,
     summary,
@@ -178,7 +188,7 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
   const usable = new Uint8Array(sizeX * sizeZ);
   const water = new Uint8Array(sizeX * sizeZ);
   const heightTicks = new Int32Array(sizeX * sizeZ);
-  const waterLevelTicks = new Int32Array(sizeX * sizeZ);
+  const media = new Array<readonly Run[] | undefined>(sizeX * sizeZ);
   const columns = new Array<readonly Run[]>(sizeX * sizeZ);
   const surface = surfaceRuns(terrain.field.floor);
   const projection = projectTerrain(terrain.field, tileBlocks);
@@ -208,11 +218,14 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
           usable[to] = tile.heights[from]! > terrain.field.floor ? tile.buildable[from]! : 0;
           water[to] = tile.waterKind[from]!;
           heightTicks[to] = tile.heights[from]!;
-          waterLevelTicks[to] = tile.waterLevelTicks[from]!;
+          const row = terrain.field.water.get(`${x},${z}`);
+          if (row) media[to] = row;
+          else if (water[to])
+            media[to] = [{ low: heightTicks[to]!, high: tile.waterLevelTicks[from]! }];
         }
       }
     }
   }
-  const grid = { columns, minX, minZ, sizeX, sizeZ, usable, water, heightTicks, waterLevelTicks };
+  const grid = { media, columns, minX, minZ, sizeX, sizeZ, usable, water, heightTicks };
   return { grid, tiles };
 };

@@ -503,7 +503,7 @@ export const regionalSoundHolds = (
  * texture coordinate in whole metres and residual 1/64 m. The other axis is world aligned.
  */
 export const REGIONAL_WATER_BODY_SCALE = 255;
-/** A scene has at most one body of each water kind. */
+/** Fixed number of shader slots, shared by all connected owners. */
 export const REGIONAL_WATER_BODY_CAPACITY = WATER_BODY_KINDS.length;
 
 /** A water body of the world: its resolved look and the clock of its waves. */
@@ -519,6 +519,7 @@ const REGIONAL_WATER_WIRE = {
   extinctionPerMeter: wireRequired('vec3'),
   shoreExtinctionPerMeter: wireRequired('vec3'),
   scatterAlbedo: wireRequired('vec3'),
+  emission: wireRequired('vec3'),
   minSurfaceAlpha: wireRequired('nonneg'),
   ggxRoughness: wireRequired('nonneg'),
   toksvigDistMeters: wireRequired('nonneg'),
@@ -596,15 +597,15 @@ export function readRegionalScene(bytes: Uint8Array): RegionalScene {
   check(scene.worldState.life, { ambientPresets: wireRequired('record') }, 'life');
   for (const view of scene.previews)
     check(view, { name: wireRequired('text'), camera: wireRequired('record') }, 'preview');
-  const ids = new Set<string>(),
-    kinds = new Set<string>();
+  const ids = new Set<string>();
+  if (scene.water.length > REGIONAL_WATER_BODY_CAPACITY)
+    throw new Error('Too many regional water profiles');
   for (const body of scene.water) {
     check(body, REGIONAL_WATER_WIRE, 'water');
     if (
       !body.id.trim() ||
       !body.preset.trim() ||
       ids.has(body.id) ||
-      kinds.has(body.kind) ||
       [body.minSurfaceAlpha, body.ggxRoughness, body.clarity].some((v) => v > 1) ||
       Object.values(body)
         .flat()
@@ -612,7 +613,6 @@ export function readRegionalScene(bytes: Uint8Array): RegionalScene {
     )
       throw new Error('Invalid regional water body ' + body.id);
     ids.add(body.id);
-    kinds.add(body.kind);
   }
   return scene;
 }

@@ -81,7 +81,9 @@ const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
     lights,
     errorTicks: 0,
     voxels: input.bare ? undefined : voxelTerrain(view, input, context, volume),
-    sidecars: input.bare ? [] : [...buildSidecars(volume, input, context), spatialTerrain(view)],
+    sidecars: input.bare
+      ? []
+      : [...buildSidecars(volume, input, context), spatialTerrain(view, context.waterKinds)],
   };
 };
 

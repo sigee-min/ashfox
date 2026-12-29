@@ -5,6 +5,7 @@ const ASHFOX_WATER_IOR: f32 = 1.333;
 const ASHFOX_WATER_F0: f32 = 0.0203732; // ((1.333 - 1.0) / (1.333 + 1.0))^2
 
 struct AshfoxWaterOptics {
+    emission: vec3<f32>,
     extinction_rgb: vec3<f32>,
     roughness: f32,
     shore_extinction_rgb: vec3<f32>,

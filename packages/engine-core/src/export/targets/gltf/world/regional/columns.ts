@@ -4,13 +4,20 @@ import { cellIndices, readCell } from '../../../../../compiler/structure/bricks'
  */
 import { LIGHT_SOLID, lightFace } from '../../../../../lighting/voxelLight';
 import { combine, FULL, NO_SPANS } from './spans';
-import { COLUMN_FLAG, LIP_TICKS, NO_WATER } from './types';
+import { COLUMN_FLAG, LIP_TICKS } from './types';
 import { surfaceRuns, type Run } from '../../../../../compiler/world/regional/volume';
 import type { ColumnSkin, Columns, PackedColumns, Light, Placement, Solid } from './types';
 
 /** Shared with the walk and the parent, which can read the same child concurrently.
  * Records are [column, run count, low, high, ...]. Ordinary profiles take no space. */
-export function packColumns({ solids, ...columns }: Columns, floor: number): PackedColumns {
+function sharedRows(rows: number[]) {
+  const BufferType = globalThis.SharedArrayBuffer ?? ArrayBuffer;
+  const values = new Int32Array(new BufferType(rows.length * Int32Array.BYTES_PER_ELEMENT));
+  values.set(rows);
+  return values;
+}
+
+export function packColumns({ solids, media, ...columns }: Columns, floor: number): PackedColumns {
   const rows: number[] = [];
   for (let at = 0; at < solids.length; at++) {
     const spans = solids[at];
@@ -21,12 +28,29 @@ export function packColumns({ solids, ...columns }: Columns, floor: number): Pac
     rows.push(at, spans.length);
     for (const r of spans) rows.push(r.low, r.high);
   }
-  if (!rows.length) return columns;
-  // Hosts without shared memory build locally.
-  const BufferType = globalThis.SharedArrayBuffer ?? ArrayBuffer;
-  const profiles = new Int32Array(new BufferType(rows.length * Int32Array.BYTES_PER_ELEMENT));
-  profiles.set(rows);
-  return { ...columns, profiles };
+  // A worker transfers only integer intervals and one record per owner.
+  const wet: number[] = [];
+  const owners: PackedColumns['owners'][number][] = [];
+  const ids = new Map<string, number>();
+  media.forEach((row, i) => {
+    if (!row) return;
+    for (const run of row) {
+      const key = run.id + '/' + run.direction.join(',');
+      let slot = ids.get(key);
+      if (slot === undefined) {
+        const { id, kind, outlet, effect, direction } = run;
+        slot = owners.push({ id, kind, outlet, effect, direction }) - 1;
+        ids.set(key, slot);
+      }
+      wet.push(i, slot, run.low, run.high, run.surface);
+    }
+  });
+  return {
+    ...columns,
+    profiles: rows.length ? sharedRows(rows) : undefined,
+    wet: sharedRows(wet),
+    owners,
+  };
 }
 
 export function eachProfile(
@@ -54,8 +78,17 @@ export function expandColumns(packed: PackedColumns): Columns {
   eachProfile(packed, (at, spans) => {
     solids[at] = spans;
   });
-  const { profiles, ...columns } = packed;
-  return { ...columns, solids };
+  const { profiles, wet, owners, ...columns } = packed;
+  const media: NonNullable<Columns['media'][number]>[number][][] = [];
+  for (let i = 0; i < wet.length; i += 5) {
+    (media[wet[i]!] ??= []).push({
+      ...owners[wet[i + 1]!]!,
+      low: wet[i + 2]!,
+      high: wet[i + 3]!,
+      surface: wet[i + 4]!,
+    });
+  }
+  return { ...columns, solids, media };
 }
 
 /** A prop no higher than this, in ticks, does not count in the columns. */
@@ -78,8 +111,7 @@ export const createColumns = (side: number, pad: number): Columns => {
     lip: new Uint8Array(count),
     soil: new Uint8Array(count),
     rock: new Uint8Array(count),
-    water: new Int16Array(count).fill(NO_WATER),
-    waterKind: new Uint8Array(count),
+    media: [],
     flags: new Uint8Array(count),
     spans: new Array(count).fill(NO_SPANS),
     cover: new Uint8Array(count),
@@ -148,8 +180,6 @@ const COLUMN_ARRAYS = [
   'lip',
   'soil',
   'rock',
-  'water',
-  'waterKind',
   'flags',
   'cover',
   'base',
@@ -171,6 +201,7 @@ export const copyRun = (
     const layers = from.strata.get(at + step);
     if (layers) to.strata.set(toAt + step, layers);
     to.spans[toAt + step] = from.spans[at + step]!;
+    if (from.media[at + step]) to.media[toAt + step] = from.media[at + step];
     if (from.solids[at + step]) to.solids[toAt + step] = from.solids[at + step]!;
   }
 };

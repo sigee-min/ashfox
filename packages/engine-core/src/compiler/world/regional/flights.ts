@@ -1,3 +1,4 @@
+import { groundLine } from '../support';
 /**
  * Flocks. A flying design has a home cell in its zone and wheels round it; nothing on the ground
  * is reserved for it. Its height is solved once, after every zone, over everything under the
@@ -28,7 +29,7 @@ const highest = (terrain: WorldTerrain, zones: readonly ZonePlan[], box: Bounds2
   const { grid } = sampleZone(terrain, box);
   let top = -Infinity;
   for (let at = 0; at < grid.heightTicks.length; at += 1) {
-    const surface = grid.water[at] ? grid.waterLevelTicks[at]! : grid.heightTicks[at]!;
+    const surface = grid.water[at] ? groundLine(grid, at) : grid.heightTicks[at]!;
     top = Math.max(top, surface);
   }
   for (const zone of zones) {

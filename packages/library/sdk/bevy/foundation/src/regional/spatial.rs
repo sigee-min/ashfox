@@ -122,10 +122,32 @@ pub struct Port {
     pub normal: String,
 }
 
+/// One connected medium represented in a finest terrain leaf.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpatialMedium {
+    /// Stable across leaves.
+    pub id: String,
+    /// Scene optics slot.
+    pub body: u32,
+    /// Absolute half-block ticks.
+    pub surface: i32,
+    /// Flow axis, or zero for a still pool.
+    pub direction: [i8; 3],
+    /// Authored host response.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub effect: Option<String>,
+    /// Receiving owner or open boundary.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub outlet: Option<String>,
+}
+
 /// A finest tile or one shared archetype.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpatialBody {
+    /// Required on terrain, absent on archetypes.
+    pub media: Option<Vec<SpatialMedium>>,
     /// Merged cells, doors, water and sensors.
     pub boxes: Vec<SpatialBox>,
     /// Rest frames by hinge or bone.
@@ -138,11 +160,78 @@ pub struct SpatialBody {
     pub ports: Vec<Port>,
 }
 
+impl SpatialBody {
+    /// Heap storage of the leaf-local medium table.
+    pub fn media_bytes(&self) -> usize {
+        self.media.as_ref().map_or(0, |rows| {
+            rows.capacity() * size_of::<SpatialMedium>()
+                + rows
+                    .iter()
+                    .map(|m| {
+                        m.id.capacity()
+                            + m.effect.as_ref().map_or(0, String::capacity)
+                            + m.outlet.as_ref().map_or(0, String::capacity)
+                    })
+                    .sum::<usize>()
+        })
+    }
+
+    fn medium(&self, index: usize, scale: f64) -> Option<std::sync::Arc<MediumInterval>> {
+        let SpatialBox(Layer::Water, Surface::Index(slot), _, low, _, _, high, _, _) =
+            self.boxes.get(index)?
+        else {
+            return None;
+        };
+        Some(std::sync::Arc::new(MediumInterval {
+            medium: self.media.as_ref()?.get(*slot as usize)?.clone(),
+            low: low * scale,
+            high: high * scale,
+        }))
+    }
+}
+
+/// Water contact bounds in world metres.
+#[derive(Debug, Clone)]
+pub struct MediumInterval {
+    /// Stable identity and physical response.
+    pub medium: SpatialMedium,
+    /// Bottom.
+    pub low: f64,
+    /// Top, exclusive for immersion.
+    pub high: f64,
+}
+
 /// Decode one verified spatial range or spatial.json archetype file.
 pub fn read_spatial(bytes: &[u8]) -> Result<SpatialBody, RegionalError> {
     let b: SpatialBody = serde_json::from_slice(bytes)?;
     let valid = |lo: Point, hi: Point| V::from(lo).cmplt(hi.into()).all();
     let has = |k: &String| b.frames.contains_key(k);
+    if b.media.is_none() && b.boxes.iter().any(|b| b.0 == Layer::Water) {
+        return fail("missing terrain media");
+    }
+    if let Some(rows) = &b.media {
+        if rows.iter().any(|m| {
+            m.id.is_empty()
+                || m.body >= 8
+                || m.surface.unsigned_abs() > 32767
+                || m.direction.iter().map(|x| i32::from(*x).abs()).sum::<i32>() > 1
+                || m.effect.as_ref().is_some_and(String::is_empty)
+                || m.outlet
+                    .as_ref()
+                    .is_some_and(|id| id.is_empty() || id == &m.id)
+        }) || b.boxes.iter().any(|b| {
+            if b.0 != Layer::Water {
+                return false;
+            }
+            let Surface::Index(slot) = b.1 else {
+                return true;
+            };
+            rows.get(slot as usize)
+                .is_none_or(|row| b.6 > f64::from(row.surface) * 8.)
+        }) {
+            return fail("invalid terrain medium");
+        }
+    }
     if !b
         .boxes
         .iter()
@@ -276,6 +365,10 @@ pub struct Hit<S = String, M = Surface> {
     pub layer: Layer,
     /// Material or fluid identity.
     pub surface: M,
+    /// Resolved terrain medium with the local table index dereferenced.
+    pub medium: Option<std::sync::Arc<MediumInterval>>,
+    /// Vertical bounds in world metres for clipping medium probes.
+    pub interval: [f64; 2],
     /// World-space contact point.
     pub point: V,
     /// Outward unit normal.
@@ -379,6 +472,11 @@ impl SpatialQuery {
             }) {
                 return;
             }
+            let interval = points
+                .iter()
+                .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], p| {
+                    [lo.min(p.y + origin.y), hi.max(p.y + origin.y)]
+                });
             let Some(contact) = hull(points.into_iter(), cast, &mut Vec::new()) else {
                 return;
             };
@@ -391,6 +489,8 @@ impl SpatialQuery {
                 entity: e.id.to_owned(),
                 frame: key.map(str::to_owned),
                 layer,
+                medium: e.body.medium(index, scale),
+                interval,
                 surface,
                 point: origin + contact.point,
                 normal: contact.normal,
@@ -476,6 +576,7 @@ pub fn spatial_leaf<'a>(
     placements: impl Fn(&str) -> Option<&'a [super::RegionalPlacement]>,
     body_of: impl Fn(usize) -> Option<&'a SpatialBody>,
 ) -> Option<Vec<Instance<'a>>> {
+    terrain.media.as_ref()?;
     let meters = header.block_meters;
     let span = meters * f64::from(header.tile_blocks);
     let b = &header.bounds;
