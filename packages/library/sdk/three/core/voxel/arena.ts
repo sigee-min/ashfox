@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { VoxelPrimaryView } from './visibility';
 import { publishPageCaster } from '../shadowCasters';
 import type { RegionalLight } from '../../../spec/regionalIndex';
 import { VoxelTrimPlacement, type VoxelTrimSource } from './trim';
@@ -19,6 +20,7 @@ interface VoxelDraw {
   trim?: VoxelTrimPlacement;
 }
 interface VoxelMount {
+  primary?: VoxelPrimaryView;
   renderer: THREE.WebGLRenderer;
   root: THREE.Object3D;
   sources: ReadonlyMap<bigint, { id: string; lights: readonly RegionalLight[] }>;
@@ -366,6 +368,11 @@ class VoxelSlot {
     const gaps = this.tables.voxelGaps.value;
     material.onBeforeRender = (renderer, scene, camera, geometry, object, group) => {
       before.call(material, renderer, scene, camera, geometry, object, group);
+      if (this.mount.primary?.rejects(camera, object, geometry)) {
+        // Three submits zero-length ranges. A disjoint index range skips the call.
+        geometry.setDrawRange(this.layout.index.count + 1, 0);
+        return;
+      }
       const { ends, count } = this.live;
       if (surface === 3) {
         geometry.setDrawRange(ends[17]! * 6, (count - ends[17]!) * 6);
@@ -471,6 +478,9 @@ class VoxelArena implements VoxelPageSink {
     private readonly faces: readonly VoxelFace[],
   ) {
     this.gl = mount.renderer.getContext() as WebGL2RenderingContext;
+  }
+  set primary(view: VoxelPrimaryView | undefined) {
+    this.mount.primary = view;
   }
   trim(source: VoxelTrimSource) {
     const gl = this.gl;

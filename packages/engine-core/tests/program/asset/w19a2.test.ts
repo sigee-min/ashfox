@@ -161,6 +161,18 @@ model design_cycle {
     ['asset.design-cycle', 'asset.value.unknown-name', 'asset.value.unknown-name'],
   ],
   [
+    'proto_call',
+    `ashfox 1
+model proto_call {
+  design d { a: unit = toString(1u); b: unit = constructor(1u); }
+  export resource R : rig_contract { handedness = right; ${F} joint root { parent = none; role = root; ${F} channels = (rotation); mirror = none; } }
+  export skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); ${F} } }
+  settings { density = 16; forward = north; }
+  skeleton = S;
+}`,
+    ['asset.value.unknown-call', 'asset.value.unknown-call'],
+  ],
+  [
     'dup_missing',
     `ashfox 1
 model dup_missing {

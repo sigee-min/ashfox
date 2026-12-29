@@ -52,6 +52,7 @@ struct Runtime {
     terrain: Vec<[u8; 4]>,
     seen: Vec<u64>,
     visits: Vec<Visit>,
+    view: Option<RoomView>,
     output: [f64; 16],
 }
 
@@ -515,6 +516,7 @@ pub extern "C" fn support(tile: usize, x: i32, y: i32, z: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn begin() {
     STATE.with_borrow_mut(|s| {
+        s.view = None;
         s.edits.clear();
         s.delta.clear();
         s.bounds.clear();

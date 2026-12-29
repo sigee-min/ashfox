@@ -17,7 +17,9 @@ mod residency;
 mod shade;
 mod sky;
 mod transaction;
+mod visibility;
 mod wire;
+pub use visibility::RoomView;
 
 use alloc::sync::Arc;
 pub use delta::*;

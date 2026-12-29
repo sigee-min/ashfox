@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+import { VoxelPrimaryView } from './visibility';
 import type {
   BlockCue,
   RevisionListener,
@@ -127,6 +129,32 @@ class VoxelOperations {
       facing: bits & 3,
       state: bits >> 2,
     };
+  }
+  primary(camera: THREE.PerspectiveCamera, root: THREE.Object3D) {
+    if (
+      camera.near > this.meters / 8 ||
+      camera.fov > 100 ||
+      camera.aspect > 3 ||
+      camera.view ||
+      camera.zoom < 1 ||
+      camera.filmOffset
+    )
+      return;
+    const eye = root
+      .worldToLocal(camera.getWorldPosition(new THREE.Vector3()))
+      .divideScalar(this.meters);
+    if (!root.matrixWorld.equals(new THREE.Matrix4())) return;
+    const { runtime, arena } = this.linked;
+    try {
+      const { tile } = this.address([Math.floor(eye.x), Math.floor(eye.y), Math.floor(eye.z)]);
+      if (!runtime.abi.room_view(tile, eye.x, eye.y, eye.z)) return;
+      arena.primary = new VoxelPrimaryView(camera, this.meters, runtime.abi);
+      return () => {
+        arena.primary = undefined;
+      };
+    } catch (e) {
+      if (!(e instanceof DeltaError)) throw e;
+    }
   }
   blockId(name: string) {
     return this.linked.runtime.definitions.get(name);

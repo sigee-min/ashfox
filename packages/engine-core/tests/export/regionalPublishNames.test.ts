@@ -2,29 +2,14 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
-import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { openWorkspace } from '../../src/compiler/directory/packWorkspace';
-import * as regional from '../../src/compiler/world/regional';
 import { compileModelBlock, readGlbAshfoxMeta } from '../../src/exports/nonWorld';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
-import * as wi from '../../src/project/world/intent';
 import { minimalRootRig } from '../audit/harness';
 import { exportModelProductToGlb } from '../project/harness';
 import { registerTest } from '../support/pending';
-import {
-  access,
-  BANDED,
-  COMPACT,
-  COMPACT_KIT,
-  deliveryWorld,
-  ground,
-  gridOf,
-  load,
-  placementsOf,
-  scope,
-  WORLD,
-} from '../support/regionaldelivery';
+import * as rd from '../support/regionaldelivery';
 import { withDelivery } from '../support/regionalfaces';
 import { regionalSource } from '../support/regionalworld';
 
@@ -35,19 +20,14 @@ const renamed = (text: string): string => {
   return text.replace(names, (match, name) => (name ? `${name}_x` : match));
 };
 /** What every tile draws, without the names its objects carry. */
-const shapesOf = (directory: string) => {
-  const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
-  return [...spec.readRegionalIndex(text).tiles.values()].map((tile) => {
-    const placed = placementsOf(directory, tile).map(({ id, ...at }) => at);
+const shapesOf = (directory: string) =>
+  [...rd.readIndex(directory).tiles.values()].map((tile) => {
+    const placed = rd.placementsOf(directory, tile).map(({ id, ...at }) => at);
     return [tile.pack.path, tile.sections.mesh?.sha256, tile.sections.height?.sha256, placed];
   });
-};
 
 const checkBlockModels = async (): Promise<void> => {
   const chestPath = 'std/asset/furniture/spruce_chest';
-  const kit = BANDED.replace('export prop', `export prop chest = "${chestPath}"; export prop`);
-  const crates = 'populate crates { along = main; use = k.chest; count = 1; }';
-  const village = WORLD.replace('preview gate', crates + ' preview gate');
   const panel = readFileSync(
     join(__dirname, '../../../library/assets/sprites/ui/example/devices/signal_panel.ashfox'),
     'utf8',
@@ -98,8 +78,11 @@ const checkBlockModels = async (): Promise<void> => {
   );
   const workspace = openWorkspace(
     regionalSource({
-      'a/kit.ashfox': kit,
-      'a/w.ashfox': village,
+      'a/kit.ashfox': rd.COMPACT_KIT.replace(
+        'export prop',
+        `export prop chest = "${chestPath}"; export prop`,
+      ),
+      'a/w.ashfox': rd.COMPACT,
       ...blockCaseFiles,
       'a/panel.ashfox': panel
         .replace(
@@ -118,18 +101,21 @@ const checkBlockModels = async (): Promise<void> => {
         .replace('skin = finishes.', 'lens = light.FlameGlow; skin = finishes.'),
     }),
   );
+  const compileBlock = async (path: string) => {
+    const item = workspace.compile(path);
+    assert.equal(item.kind, 'model');
+    const { bytes } = await exportModelProductToGlb(item.product);
+    return { bytes, solids: item.product.hooks!.colliders!, states: item.product.model.states };
+  };
   const file = virtualLibraryLogicalPath(chestPath);
   const bindings = new Map(['hinge_creak', 'latch_clack', 'spark'].map((id, i) => [id, i]));
   for (const [path, mask, refs] of [
     [file, 3, [[0], [1]]],
     ['a/panel.ashfox', 36, [[1, 2]]],
   ] as const) {
-    const item = workspace.compile(path);
-    assert.equal(item.kind, 'model');
-    const { bytes } = await exportModelProductToGlb(item.product);
+    const { bytes, solids, states: expectedStates } = await compileBlock(path);
     const { states } = readGlbAshfoxMeta(bytes);
-    assert.deepEqual(states, item.product.model.states);
-    const solids = item.product.hooks!.colliders!;
+    assert.deepEqual(states, expectedStates);
     const definition = compileModelBlock(bytes, solids, bindings, states);
     assert.deepEqual(compileModelBlock(bytes, solids, bindings, states), definition);
     assert.equal(definition.mask, mask);
@@ -162,10 +148,8 @@ const checkBlockModels = async (): Promise<void> => {
     assert.throws(() => compileModelBlock(bytes, solids, bindings, { ...states!, initial: 16 }));
   }
   for (const [name, boxes] of blockCases) {
-    const item = workspace.compile(`a/${name}.ashfox`);
-    assert.equal(item.kind, 'model');
-    const { bytes } = await exportModelProductToGlb(item.product);
-    const block = compileModelBlock(bytes, item.product.hooks!.colliders!, bindings);
+    const { bytes, solids } = await compileBlock(`a/${name}.ashfox`);
+    const block = compileModelBlock(bytes, solids, bindings);
     assert.deepEqual(block.boxes, boxes, name);
     assert.equal(block.mask, 1);
   }
@@ -173,30 +157,12 @@ const checkBlockModels = async (): Promise<void> => {
 
 registerTest(
   withDelivery(async (root) => {
-    const { input, world } = deliveryWorld(COMPACT, COMPACT_KIT);
+    const { world } = rd.deliveryWorld(rd.COMPACT, rd.COMPACT_KIT);
     const first = await publishRegional(root, delivery.writeRegional(world));
-    const mine = load('a/kit.ashfox', renamed(COMPACT_KIT)).pack!;
-    const draftOf = wi.parseWorldIntent(renamed(COMPACT), 'a/world.ashfox').draft!;
-    const namedIntent = wi.resolveWorldIntent(draftOf, [mine.module]).intent!;
-    const named = {
-      ...input,
-      intent: namedIntent,
-      packs: [mine, load(ground).pack!],
-    };
-    const replanned = regional.planRegionalWorld(named);
-    assert.ok(replanned.ok, JSON.stringify(replanned));
+    const { world: named } = rd.deliveryWorld(renamed(rd.COMPACT), renamed(rd.COMPACT_KIT));
     const twin = await publishRegional(
       mkdtempSync(join(root, 'named-')),
-      delivery.writeRegional({
-        ...world,
-        input: named,
-        plan: replanned.plan,
-        scene: delivery.resolveRegionalScene(named, replanned.plan, {
-          scope,
-          read: access.read,
-          gridOf,
-        }),
-      }),
+      delivery.writeRegional(named),
     );
     assert.notEqual(twin.generation, first.generation, 'nothing was renamed');
     assert.deepEqual(shapesOf(twin.directory), shapesOf(first.directory), 'a name shaped a tile');

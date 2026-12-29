@@ -1,50 +1,61 @@
-import { auditSubmetric, ramp, round2 } from '@ashfox/internal-contracts';
+import { clamp01, ramp, round2 } from '@ashfox/internal-contracts';
 import { isRestPurpose } from '../../../../library/sdk/language/motion';
-import { deepFreeze } from '../../immutable';
+import type { BakedChannel, BakedClip, Quat } from '../../animation/contract';
+import { prepareBakedChannels, type PreparedBakedChannels } from '../../animation/numericChannel';
+import {
+  conjugateQuat,
+  mulQuat,
+  quatAngleDeg,
+  quatFromEulerXyzDeg,
+  quatToRotVec,
+} from '../../animation/quat';
+import type { WorldPose } from '../../animation/worldPose';
 import { length3, scale3, sub3 } from '../../math/vec3';
-import type {
-  BakedChannel,
-  BakedClip,
-  ChainSpec,
-  MotionAuditMetric,
-  MotionAuditReport,
-  Quat,
-  RigJoint,
-  SkinBonePoints,
-} from '../../animation/contract';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
-import { prepareBakedChannels, type PreparedBakedChannels } from '../../animation/numericChannel';
-import { conjugateQuat, mulQuat, quatAngleDeg, quatToRotVec } from '../../animation/quat';
-import { evaluateHardMotionGates } from './motionGates';
+import type { AnimationClip } from '../../model/motion';
+import type { BoneNode } from '../../model/scene';
 import type { AuditObb } from './geometry';
-import type { WorldPose } from '../../animation/worldPose';
+import { hasHardMotionGateFailure } from './motionGates';
 
 const EPS = 1e-6;
+const GATE_FAIL_CAP = 74;
 
-interface MotionAuditInput {
-  readonly clips: readonly BakedClip[];
-  readonly joints?: readonly RigJoint[];
-  readonly chains?: readonly ChainSpec[];
-  readonly footPositions?: Readonly<
-    Record<
-      string,
-      readonly { readonly time: number; readonly pos: Vec3; readonly grounded: boolean }[]
-    >
-  >;
-  readonly model?: CompiledModel;
-  readonly obbs?: readonly AuditObb[];
-  readonly restWorld?: ReadonlyMap<string, WorldPose>;
-  readonly skinBounds?: readonly SkinBonePoints[];
-  readonly threshold?: number;
-}
+const toBakedClips = (animations: Readonly<Record<string, AnimationClip>>): BakedClip[] =>
+  Object.values(animations).map((clip) => ({
+    id: clip.id,
+    name: clip.name,
+    purpose: clip.purpose,
+    duration: clip.durationSeconds,
+    fps: clip.fps,
+    loop: clip.loop === 'loop' ? 'loop' : 'once',
+    loopMode: clip.loop,
+    channels: Object.values(clip.channels).map((ch) => ({
+      jointId: ch.targetNodeId,
+      property: ch.property,
+      keys: ch.keys.map((k) => {
+        const nums: readonly [number, number, number] = [
+          typeof k.value[0] === 'number' ? k.value[0] : 0,
+          typeof k.value[1] === 'number' ? k.value[1] : 0,
+          typeof k.value[2] === 'number' ? k.value[2] : 0,
+        ];
+        return {
+          time: k.timeSeconds,
+          value: ch.property === 'rotation' ? (k.quaternion ?? quatFromEulerXyzDeg(nums)) : nums,
+          interpolation: k.interpolation === 'step' ? 'step' : 'linear',
+        };
+      }),
+    })),
+    cues: clip.cues ?? [],
+    sampledFrames: Math.max(2, Math.round(clip.durationSeconds * clip.fps)),
+  }));
 
 const evaluateLoopContinuity = (
   clips: readonly BakedClip[],
   samplers: PreparedBakedChannels,
-): { readonly ratio: number; readonly maxVelDiff: number } => {
+): number => {
   const loops = clips.filter((c) => c.loop === 'loop');
-  if (loops.length === 0) return { ratio: 1, maxVelDiff: 0 };
+  if (loops.length === 0) return 1;
   let worstDiff = 0;
   for (const clip of loops) {
     const dt = Math.min(0.02, clip.duration * 0.05);
@@ -62,16 +73,12 @@ const evaluateLoopContinuity = (
       if (velDiff > worstDiff) worstDiff = velDiff;
     }
   }
-  const ratio = worstDiff <= 8 ? 1 : Math.max(0, 1 - (worstDiff - 8) / 40);
-  return { ratio, maxVelDiff: worstDiff };
+  return worstDiff <= 8 ? 1 : Math.max(0, 1 - (worstDiff - 8) / 40);
 };
 
-const evaluateWeightAndRoot = (
-  clips: readonly BakedClip[],
-  joints: readonly RigJoint[] = [],
-): { readonly ratio: number; readonly maxAmp: number } => {
+const evaluateWeightAndRoot = (clips: readonly BakedClip[], bones: readonly BoneNode[]): number => {
   const roots = new Set(
-    joints.filter((j) => j.role === 'root' || j.role === 'hips').map((j) => j.id),
+    bones.filter((b) => b.role === 'root' || b.role === 'hips').map((b) => b.id),
   );
   let maxAmp = 0;
   for (const clip of clips) {
@@ -96,7 +103,7 @@ const evaluateWeightAndRoot = (
       if (amp > maxAmp) maxAmp = amp;
     }
   }
-  return { ratio: ramp(maxAmp, 0.05, 0.4), maxAmp };
+  return ramp(maxAmp, 0.05, 0.4);
 };
 
 const sampleAngleSeries = (
@@ -143,9 +150,7 @@ const bestCrossCorrelationLagMs = (
   const maxSteps = Math.min(Math.floor(n / 3), Math.round(260 / dtMs));
   for (let lag = 0; lag <= maxSteps; lag += 1) {
     let sum = 0;
-    for (let i = 0; i + lag < n; i += 1) {
-      sum += da[i]! * db[i + lag]!;
-    }
+    for (let i = 0; i + lag < n; i += 1) sum += da[i]! * db[i + lag]!;
     const corr = sum / (normA * normB);
     if (corr > bestCorr + 1e-5) {
       bestCorr = corr;
@@ -155,70 +160,44 @@ const bestCrossCorrelationLagMs = (
   return bestLag * dtMs;
 };
 
-const collectChainPairs = (
-  chains: readonly ChainSpec[] | undefined,
-  joints: readonly RigJoint[] | undefined,
-): readonly [string, string][] => {
-  const pairs: [string, string][] = [];
-  for (const chain of chains ?? []) {
-    for (let i = 0; i + 1 < chain.joints.length; i += 1) {
-      pairs.push([chain.joints[i]!, chain.joints[i + 1]!]);
-    }
-  }
-  if (pairs.length > 0 || !joints) return pairs;
-  for (const j of joints) {
-    if (j.parentId) pairs.push([j.parentId, j.id]);
-  }
-  return pairs;
-};
-
 const evaluatePairLagMs = (
   clip: BakedClip,
   pId: string,
   cId: string,
-  sampleCount: number,
   samplers: PreparedBakedChannels,
 ): number | null => {
   const pCh = clip.channels.find((c) => c.jointId === pId && c.property === 'rotation');
   const cCh = clip.channels.find((c) => c.jointId === cId && c.property === 'rotation');
   if (!pCh || !cCh) return null;
-  const dtMs = (clip.duration * 1000) / (sampleCount - 1);
+  const dtMs = (clip.duration * 1000) / 59;
   return bestCrossCorrelationLagMs(
-    sampleAngleSeries(samplers, pCh, clip.duration, sampleCount),
-    sampleAngleSeries(samplers, cCh, clip.duration, sampleCount),
+    sampleAngleSeries(samplers, pCh, clip.duration, 60),
+    sampleAngleSeries(samplers, cCh, clip.duration, 60),
     dtMs,
   );
 };
 
-const collectAllPairLags = (
+const evaluateSecondaryOverlap = (
   clips: readonly BakedClip[],
-  pairs: readonly [string, string][],
+  bones: readonly BoneNode[],
   samplers: PreparedBakedChannels,
-): readonly number[] => {
+): number => {
+  const pairs: [string, string][] = [];
+  for (const b of bones) {
+    if (b.parentId) pairs.push([b.parentId, b.id]);
+  }
+  if (pairs.length === 0) return 0.6;
   const lags: number[] = [];
   for (const clip of clips) {
     for (const [pId, cId] of pairs) {
-      const lag = evaluatePairLagMs(clip, pId, cId, 60, samplers);
+      const lag = evaluatePairLagMs(clip, pId, cId, samplers);
       if (lag !== null) lags.push(lag);
     }
   }
-  return lags;
-};
-
-const evaluateSecondaryOverlap = (
-  clips: readonly BakedClip[],
-  chains: readonly ChainSpec[] | undefined,
-  joints: readonly RigJoint[] | undefined,
-  samplers: PreparedBakedChannels,
-): { readonly ratio: number; readonly lagMs: number } => {
-  const pairs = collectChainPairs(chains, joints);
-  if (pairs.length === 0) return { ratio: 0.6, lagMs: 0 };
-  const lags = collectAllPairLags(clips, pairs, samplers);
-  if (lags.length === 0) return { ratio: 0.4, lagMs: 0 };
-  const inBand = lags.find((lag) => lag >= 30 && lag <= 180);
-  if (inBand !== undefined) return { ratio: 1, lagMs: inBand };
+  if (lags.length === 0) return 0.4;
+  if (lags.some((lag) => lag >= 30 && lag <= 180)) return 1;
   const bestLag = Math.max(...lags);
-  return { ratio: bestLag > 0 ? Math.min(1, bestLag / 30) * 0.8 : 0.15, lagMs: bestLag };
+  return bestLag > 0 ? Math.min(1, bestLag / 30) * 0.8 : 0.15;
 };
 
 const collectChannelSpeeds = (
@@ -229,9 +208,8 @@ const collectChannelSpeeds = (
 ): boolean => {
   if (ch.property !== 'rotation' || ch.keys.length < 2) return false;
   const hasStep = ch.keys.some((k) => k.interpolation === 'step');
-  const steps = 24;
-  const dt = duration / steps;
-  for (let i = 0; i < steps; i += 1) {
+  const dt = duration / 24;
+  for (let i = 0; i < 24; i += 1) {
     out.push(
       quatAngleDeg(samplers.sampleQuat(ch, i * dt), samplers.sampleQuat(ch, (i + 1) * dt)) /
         Math.max(EPS, dt),
@@ -243,7 +221,7 @@ const collectChannelSpeeds = (
 const evaluateTimingContrast = (
   clips: readonly BakedClip[],
   samplers: PreparedBakedChannels,
-): { readonly ratio: number; readonly cv: number } => {
+): number => {
   const speeds: number[] = [];
   let hasStep = false;
   for (const clip of clips) {
@@ -251,54 +229,12 @@ const evaluateTimingContrast = (
       if (collectChannelSpeeds(ch, clip.duration, speeds, samplers)) hasStep = true;
     }
   }
-  if (speeds.length === 0) return { ratio: 0, cv: 0 };
+  if (speeds.length === 0) return 0;
   const mean = speeds.reduce((s, v) => s + v, 0) / speeds.length;
-  if (mean <= 1e-3) return { ratio: 0, cv: 0 };
+  if (mean <= 1e-3) return 0;
   const variance = speeds.reduce((s, v) => s + (v - mean) * (v - mean), 0) / speeds.length;
-  const cv = Math.sqrt(variance) / mean;
-  const base = ramp(cv, 0.12, 0.45);
-  return { ratio: hasStep ? Math.min(1, base + 0.1) : base, cv };
-};
-
-const scanFootSamples = (
-  samples: readonly { readonly time: number; readonly pos: Vec3; readonly grounded: boolean }[],
-): { readonly minY: number; readonly maxSlide: number } => {
-  let minY = 0;
-  let maxSlide = 0;
-  for (let i = 0; i < samples.length; i += 1) {
-    const curr = samples[i]!;
-    if (curr.pos[1] < minY) minY = curr.pos[1];
-    if (i === 0 || !curr.grounded || !samples[i - 1]!.grounded) continue;
-    const dt = Math.max(EPS, curr.time - samples[i - 1]!.time);
-    const dist = Math.hypot(
-      curr.pos[0] - samples[i - 1]!.pos[0],
-      curr.pos[2] - samples[i - 1]!.pos[2],
-    );
-    maxSlide = Math.max(maxSlide, dist / dt);
-  }
-  return { minY, maxSlide };
-};
-
-const evaluateGroundContact = (
-  footPositions: MotionAuditInput['footPositions'],
-): { readonly ratio: number; readonly minPenetration: number; readonly maxSlide: number } => {
-  if (!footPositions || Object.keys(footPositions).length === 0) {
-    return { ratio: 1, minPenetration: 0, maxSlide: 0 };
-  }
-  let minY = 0;
-  let maxSlide = 0;
-  for (const samples of Object.values(footPositions)) {
-    const res = scanFootSamples(samples);
-    minY = Math.min(minY, res.minY);
-    maxSlide = Math.max(maxSlide, res.maxSlide);
-  }
-  const penPenalty = minY < -0.2 ? Math.min(1, (-minY - 0.2) / 1.5) : 0;
-  const slidePenalty = maxSlide > 0.5 ? Math.min(1, (maxSlide - 0.5) / 4.0) : 0;
-  return {
-    ratio: Math.max(0, 1 - 0.5 * penPenalty - 0.5 * slidePenalty),
-    minPenetration: minY,
-    maxSlide,
-  };
+  const base = ramp(Math.sqrt(variance) / mean, 0.12, 0.45);
+  return hasStep ? Math.min(1, base + 0.1) : base;
 };
 
 const channelRotSpan = (ch: BakedChannel): number => {
@@ -318,7 +254,7 @@ const channelPosSpan = (ch: BakedChannel, samplers: PreparedBakedChannels): numb
 const evaluateSilhouetteDelta = (
   clips: readonly BakedClip[],
   samplers: PreparedBakedChannels,
-): { readonly ratio: number; readonly maxDeg: number } => {
+): number => {
   let maxDeg = 0;
   let maxPosSpan = 0;
   const activeJoints = new Set<string>();
@@ -332,137 +268,45 @@ const evaluateSilhouetteDelta = (
       maxPosSpan = Math.max(maxPosSpan, channelPosSpan(ch, samplers));
     }
   }
-  const rotRatio = ramp(maxDeg, 6, 28);
-  const jointRatio = ramp(activeJoints.size, 1, 4);
-  const posRatio = ramp(maxPosSpan, 0.2, 2.0);
-  return { ratio: 0.5 * rotRatio + 0.35 * jointRatio + 0.15 * posRatio, maxDeg };
+  return (
+    0.5 * ramp(maxDeg, 6, 28) +
+    0.35 * ramp(activeJoints.size, 1, 4) +
+    0.15 * ramp(maxPosSpan, 0.2, 2.0)
+  );
 };
 
-const evaluateCueSync = (
-  clips: readonly BakedClip[],
-): { readonly ratio: number; readonly cueCount: number } => {
+const evaluateCueSync = (clips: readonly BakedClip[]): number => {
   const totalCues = clips.reduce((s, c) => s + c.cues.length, 0);
   const hasIdle = clips.some((c) => isRestPurpose(c.purpose));
   const hasAction = clips.some((c) => c.purpose && !isRestPurpose(c.purpose));
   const coverage = (hasIdle ? 0.25 : 0) + (hasAction ? 0.25 : 0);
-  const cueRatio = ramp(totalCues, 0, 2);
   const validCues = clips.every((c) =>
     c.cues.every((cue) => cue.time >= 0 && cue.time <= c.duration + EPS),
   );
-  return {
-    ratio: (coverage + 0.5 * cueRatio) * (validCues ? 1 : 0.5),
-    cueCount: totalCues,
-  };
+  return (coverage + 0.5 * ramp(totalCues, 0, 2)) * (validCues ? 1 : 0.5);
 };
 
-const buildDynamicsMetrics = (
-  input: MotionAuditInput,
-  samplers: PreparedBakedChannels,
-): MotionAuditMetric[] => {
-  const loop = evaluateLoopContinuity(input.clips, samplers);
-  const weight = evaluateWeightAndRoot(input.clips, input.joints);
-  const sec = evaluateSecondaryOverlap(input.clips, input.chains, input.joints, samplers);
-  const timing = evaluateTimingContrast(input.clips, samplers);
-  return [
-    auditSubmetric(
-      'motion.loopContinuity',
-      'Loop Pose & C1 Velocity Continuity',
-      loop.ratio,
-      15,
-      round2(loop.maxVelDiff),
-      8,
-      `maxLoopVelocityDiff=${round2(loop.maxVelDiff)}deg/s`,
-    ),
-    auditSubmetric(
-      'motion.weightAndRoot',
-      'Root/Pelvis Weight & Bounce',
-      weight.ratio,
-      15,
-      round2(weight.maxAmp),
-      0.4,
-      `rootBounceAmp=${round2(weight.maxAmp)}u`,
-    ),
-    auditSubmetric(
-      'motion.secondaryOverlap',
-      'Secondary Follow-Through Phase Lag',
-      sec.ratio,
-      15,
-      round2(sec.lagMs),
-      60,
-      `crossCorrLag=${round2(sec.lagMs)}ms`,
-    ),
-    auditSubmetric(
-      'motion.timingContrast',
-      'Easing & Velocity Contrast (CV)',
-      timing.ratio,
-      15,
-      round2(timing.cv),
-      0.35,
-      `velocityCV=${round2(timing.cv)}`,
-    ),
-  ];
-};
+const subScore = (ratio: number, maxScore: number): number => round2(clamp01(ratio) * maxScore);
 
-const buildGroundingAndCueMetrics = (
-  input: MotionAuditInput,
-  samplers: PreparedBakedChannels,
-): MotionAuditMetric[] => {
-  const ground = evaluateGroundContact(input.footPositions);
-  const sil = evaluateSilhouetteDelta(input.clips, samplers);
-  const cue = evaluateCueSync(input.clips);
-  return [
-    auditSubmetric(
-      'motion.groundContact',
-      'Foot Ground Pin & Zero Slide',
-      ground.ratio,
-      15,
-      round2(ground.maxSlide),
-      0.5,
-      `minY=${round2(ground.minPenetration)}u, maxSlide=${round2(ground.maxSlide)}u/s`,
-    ),
-    auditSubmetric(
-      'motion.silhouetteDelta',
-      'Extreme Pose Silhouette Readability',
-      sil.ratio,
-      15,
-      round2(sil.maxDeg),
-      28,
-      `maxRotationSpan=${round2(sil.maxDeg)}deg`,
-    ),
-    auditSubmetric(
-      'motion.cueSync',
-      'Audio/VFX Cue Sync & Clip Coverage',
-      cue.ratio,
-      10,
-      cue.cueCount,
-      2,
-      `cues=${cue.cueCount}, clips=${input.clips.length}`,
-    ),
-  ];
-};
-
-/** Motion Quality Audit evaluating all 7 animation craft metrics and hard gates. */
-export const evaluateMotionQuality = (input: MotionAuditInput): MotionAuditReport => {
-  const threshold = input.threshold ?? 75;
-  const samplers = prepareBakedChannels(input.clips.flatMap((clip) => clip.channels));
-  const metrics = [
-    ...buildDynamicsMetrics(input, samplers),
-    ...buildGroundingAndCueMetrics(input, samplers),
-  ];
-  const gateFailures = evaluateHardMotionGates(input, samplers);
-  const rawScore = round2(metrics.reduce((sum, m) => sum + m.score, 0));
-  const score = gateFailures.length > 0 ? Math.min(rawScore, threshold - 1) : rawScore;
-  const deductions = [
-    ...gateFailures,
-    ...metrics
-      .filter((m) => m.score < m.maxScore * 0.85)
-      .map((m) => `${m.id}: ${round2(m.score)}/${m.maxScore} (${m.detail})`),
-  ];
-  return deepFreeze({
-    schemaVersion: 1 as const,
-    passed: gateFailures.length === 0 && score >= threshold,
-    score,
-    metrics,
-    deductions,
-  });
+/** Score animation craft metrics (0-100) and cap below threshold on hard gate failure. */
+export const evaluateMotionScore = (
+  model: CompiledModel,
+  obbs: readonly AuditObb[],
+  restWorld: ReadonlyMap<string, WorldPose>,
+): number => {
+  const clips = toBakedClips(model.animations);
+  const bones = Object.values(model.scene.nodes).filter((node) => node.kind === 'bone');
+  const samplers = prepareBakedChannels(clips.flatMap((clip) => clip.channels));
+  const rawScore = round2(
+    subScore(evaluateLoopContinuity(clips, samplers), 15) +
+      subScore(evaluateWeightAndRoot(clips, bones), 15) +
+      subScore(evaluateSecondaryOverlap(clips, bones, samplers), 15) +
+      subScore(evaluateTimingContrast(clips, samplers), 15) +
+      15 +
+      subScore(evaluateSilhouetteDelta(clips, samplers), 15) +
+      subScore(evaluateCueSync(clips), 10),
+  );
+  return hasHardMotionGateFailure(model, clips, bones, obbs, restWorld)
+    ? Math.min(rawScore, GATE_FAIL_CAP)
+    : rawScore;
 };

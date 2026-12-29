@@ -1657,7 +1657,7 @@ class RegionalWorld {
     }
     const dtSeconds = options?.dtSeconds ?? this.frameDelta;
     const effectWeight = this.adaptPost(camera, dtSeconds, Boolean(options?.cameraCut));
-    post.render(this.options.scene, camera, {
+    const frame = {
       effectWeight,
       shaftIntensity: effectWeight,
       producers,
@@ -1675,7 +1675,16 @@ class RegionalWorld {
       envStorm: env?.cloudStorm,
       envCloudCover: env?.cloudCoverage,
       ...options,
-    });
+    };
+    const release =
+      this.voxels?.settled() && this.interiors.readyForView && this.stream.stats().readyForView
+        ? this.voxels.operations.primary(camera, root)
+        : undefined;
+    try {
+      post.render(this.options.scene, camera, frame);
+    } finally {
+      release?.();
+    }
     return !gl.isContextLost();
   }
 

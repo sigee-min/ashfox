@@ -140,6 +140,43 @@ fn main() -> Result<(), Error> {
         assert_eq!(ends, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18]);
         assert_eq!(quads.len(), 18);
     }
+    // A rotated room at half-block elevation. Look out along local +X.
+    let mut shell = [0; CELLS];
+    for (i, value) in shell.iter_mut().enumerate() {
+        let radius = [i % 16, i / 16 % 16, i / 256].map(|p| p.abs_diff(8));
+        *value = u16::from(radius.into_iter().max() == Some(2));
+    }
+    batch[0].base = Some(&shell);
+    batch[0].lighting = Lighting::Unlit;
+    let mut room_budget = budget;
+    room_budget.steps *= 16;
+    let mut room = World::open(expected, &rows, &batch, room_budget)?;
+    let cell = Cell(0, [10, 8, 8]);
+    for after in [0, 1, 3, 2, 1] {
+        let before = room.cell(cell)?;
+        let expected = room.revision();
+        let cmd = Command {
+            expected,
+            sequence: expected.revision + 1,
+        };
+        let edits = [Edit {
+            cell,
+            before,
+            after,
+        }];
+        let pending = room.stage(cmd, &edits, &[], &mut || false)?;
+        let n = pending.dirty().len();
+        pending.commit(n, &[])?;
+        let sight = room.room_view(0, [-8.5, 17., 8.5]).unwrap();
+        for z in [32., -32.] {
+            let target = Bounds {
+                min: [-9., 16., z],
+                max: [-8., 18., z + 1.],
+            };
+            assert_eq!(sight.intersects(target), z > 0. && after != 1);
+        }
+        assert!(room.room_view(0, [-8.5, 17., 14.5]).is_none());
+    }
     let mut terrain = tiles;
     let proxy = Block::resolved("wall", &pal, 1, 1, light, [0, 0], Surface::default())?
         .with_boxes(&[[-8., -8., -8., 24., 24., 24.]])?;
