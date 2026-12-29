@@ -304,14 +304,14 @@ use super::voxels::{
     Resident,
     core::{Bounds, Cell, Error, Lighting, Placement, Traversal},
 };
+use arc_swap::ArcSwap;
 use ashfox_bevy_foundation::regional::{
     RegionalRevision,
     spatial::{Layer, SpatialVoxels, VoxelBox},
 };
-use std::sync::RwLock;
 
 pub(crate) struct Cells {
-    pub live: RwLock<Resident>,
+    pub live: ArcSwap<Resident>,
     meters: f64,
     frames: Vec<(Placement, Option<[i32; 3]>)>,
     ground: BTreeMap<[i32; 2], String>,
@@ -339,18 +339,14 @@ impl Cells {
             };
             frames.push((p, size));
         }
+        let world = resident.snapshot().revision().world;
         let ground = linked
             .ground
             .iter()
-            .map(|k| {
-                (
-                    [k.x, k.z],
-                    k.chunk_key(resident.borrow_world().revision().world),
-                )
-            })
+            .map(|k| ([k.x, k.z], k.chunk_key(world)))
             .collect();
         Ok(Self {
-            live: RwLock::new(resident),
+            live: ArcSwap::from_pointee(resident),
             meters: h.block_meters,
             frames,
             ground,
@@ -368,10 +364,10 @@ impl SpatialVoxels for Cells {
         stop: f64,
         visit: &mut dyn FnMut(VoxelBox) -> Option<f64>,
     ) -> Option<(usize, f64)> {
-        let live = self.live.read().ok()?;
+        let live = self.live.load();
         let catalogue = live.borrow_catalogue();
         let linked = live.borrow_linked();
-        let world = live.borrow_world();
+        let world = live.snapshot();
         let mut path = Traversal::new(stop, movement, limit);
         for &(p, size) in &self.frames {
             let [tx, ty, tz] = p.translation.map(f64::from);
@@ -391,7 +387,7 @@ impl SpatialVoxels for Cells {
             }
             .initial(delta.to_array());
             path.visit(
-                world,
+                &world,
                 p.id,
                 bounds,
                 delta.to_array(),

@@ -1,20 +1,8 @@
 use crate::*;
 use alloc::{collections::BTreeSet, vec, vec::Vec};
 
-#[derive(Clone, Copy, Default)]
-pub struct Surface {
-    pub flags: u8,
-    pub albedo: [f32; 3],
-}
-
-#[derive(Clone, Copy)]
-pub enum Lighting<'a> {
-    Unlit,
-    Structure { sky: &'a [u8], size: [i32; 3] },
-    Ground(&'a [u8]),
-}
 impl<'a> Lighting<'a> {
-    pub(crate) fn load(self, page: &mut transaction::Page<'a>) -> Result<(), Error> {
+    pub(crate) fn load(self, page: &mut subscriber::Page<'a>) -> Result<(), Error> {
         match self {
             Self::Unlit => Ok(()),
             Self::Structure { sky, size } => {
@@ -65,7 +53,7 @@ impl Sky {
     }
     fn seed(
         &mut self,
-        world: &World,
+        world: &Projection,
         id: u64,
         origin: [i32; 3],
         [w, h, d]: [usize; 3],
@@ -154,7 +142,7 @@ impl Sky {
 const REACH: i32 = 7;
 const DOWN: i32 = 14;
 
-impl World<'_> {
+impl Projection<'_> {
     pub(crate) fn flags(&self, id: u16) -> u8 {
         if id == 0 {
             0

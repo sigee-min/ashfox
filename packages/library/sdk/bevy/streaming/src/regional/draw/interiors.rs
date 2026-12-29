@@ -237,8 +237,8 @@ fn committed_batches(
     bounds: &mut HashMap<String, Vec<[f64; 6]>>,
     lamps: &mut HashMap<String, CellBatches>,
 ) -> HashMap<(TileKey, String), CellBatches> {
-    let live = cells.live.read().unwrap();
-    let world = live.borrow_world();
+    let live = cells.live.load();
+    let world = live.snapshot();
     let linked = live.borrow_linked();
     let mut out = HashMap::new();
     let mut keys = HashMap::new();
@@ -316,7 +316,17 @@ fn committed_batches(
             }
             let [x, y, z] = frame.world_cell(local).unwrap();
             let bits = (v.facing + frame.yaw()) & 3 | (v.state << 2) | (u8::from(switch) << 6);
-            let light = world.model_light(Cell(frame.id, local)).unwrap_or_default();
+            let light = live
+                .with(|r| {
+                    r.state
+                        .projection
+                        .lock()
+                        .ok()?
+                        .as_ref()?
+                        .model_light(Cell(frame.id, local))
+                        .ok()
+                })
+                .unwrap_or_default();
             let outdoor = emits && !enclosed && (!switch || v.state != 0);
             batch.entry(at).or_default().push([
                 x,

@@ -1,0 +1,591 @@
+use crate::*;
+use alloc::{borrow::Cow, collections::BTreeSet, vec, vec::Vec};
+#[derive(Clone, Copy, Debug)]
+pub struct Dirty {
+    pub tile: usize,
+    pub geometry: bool,
+}
+/// Brick, packed quads and exclusive ends for six opaque directions, six
+/// cutout directions and one unsplit pane range, all from the same revision.
+pub type Geometry<'a> = (&'a Brick, &'a [Quad], &'a [u32; 13]);
+
+pub(crate) struct Page<'a> {
+    pub section_state: u16,
+    pub ids: Cow<'a, [u16]>,
+    pub light: Cow<'a, [u8]>,
+    pub sky: Cow<'a, [u8]>,
+    pub ground: Option<Vec<u16>>,
+    pub brick: Brick,
+    pub mapping: Vec<(u16, u16)>,
+    pub quads: Vec<Quad>,
+    pub ends: [u32; 13],
+}
+impl Page<'_> {
+    fn new(cap: usize) -> Result<Self, Error> {
+        let mut quads = Vec::new();
+        quads.try_reserve_exact(cap).map_err(|_| Error::Capacity)?;
+        Ok(Self {
+            section_state: 0,
+            ids: Cow::Borrowed(&[0; CELLS]),
+            light: Cow::Borrowed(&[0; CELLS]),
+            sky: Cow::Borrowed(&[255; CELLS]),
+            ground: None,
+            brick: Brick::empty(Arc::new(Palette::decode(&[0; 5])?)),
+            mapping: Vec::new(),
+            quads,
+            ends: [0; 13],
+        })
+    }
+    fn copy(&mut self, src: &Self) {
+        self.section_state = src.section_state;
+        self.light.clone_from(&src.light);
+        self.sky.clone_from(&src.sky);
+        self.ground.clone_from(&src.ground);
+        self.ids.clone_from(&src.ids);
+        self.brick.palette = src.brick.palette.clone();
+        Arc::make_mut(&mut self.brick.grid).clone_from(&src.brick.grid);
+        self.mapping.clone_from(&src.mapping);
+        self.quads.clone_from(&src.quads);
+        self.ends = src.ends;
+    }
+}
+/// Stable directory ordinals never address page storage directly.
+#[derive(Default)]
+pub(crate) struct Pages<'a> {
+    pub(crate) slots: Vec<u32>,
+    data: Vec<Page<'a>>,
+}
+impl<'a> core::ops::Index<usize> for Pages<'a> {
+    type Output = Page<'a>;
+    fn index(&self, index: usize) -> &Self::Output {
+        &self.data[self.slots[index] as usize]
+    }
+}
+impl core::ops::IndexMut<usize> for Pages<'_> {
+    fn index_mut(&mut self, index: usize) -> &mut Self::Output {
+        &mut self.data[self.slots[index] as usize]
+    }
+}
+
+pub struct Projection<'a> {
+    directory: Arc<Directory<'a>>,
+    pub(crate) provisional: Vec<usize>,
+    pub(crate) occluders: ground::Occluders,
+    revision: Revision<'a>,
+    pub(crate) budget: Budget,
+    pub(crate) live: Pages<'a>,
+    pub(crate) staged: Vec<Page<'a>>,
+    pub(crate) dirty: Vec<Dirty>,
+    slots: Vec<Option<usize>>,
+    mesher: Mesher,
+    pub(crate) edits: Vec<Edit>,
+    pub(crate) queue: Vec<(Cell, u16)>,
+}
+
+impl<'a> core::ops::Deref for Projection<'a> {
+    type Target = Directory<'a>;
+    fn deref(&self) -> &Self::Target {
+        &self.directory
+    }
+}
+pub struct Draw<'w, 'a> {
+    pub(crate) world: &'w mut Projection<'a>,
+    revision: Revision<'a>,
+    directory: Arc<Directory<'a>>,
+}
+
+impl<'a> Projection<'a> {
+    pub fn subscribe(
+        snapshot: &World<'a>,
+        decks: &[[i32; 6]],
+        budget: Budget,
+    ) -> Result<Self, Error> {
+        let tiles = &snapshot.tiles;
+        let blocks = snapshot.blocks;
+        let count = snapshot.resident();
+        let mut live = Pages::default();
+        live.data
+            .try_reserve_exact(count)
+            .map_err(|_| Error::Capacity)?;
+        live.slots
+            .try_reserve_exact(tiles.len())
+            .map_err(|_| Error::Capacity)?;
+        let mut section_state = 0;
+        for (i, tile) in tiles.iter().enumerate() {
+            if i == 0 || tiles[i - 1].placement.id != tile.placement.id {
+                // Even a wholly empty grid inherits the section dictionary.
+                section_state = tiles[i..]
+                    .iter()
+                    .take_while(|t| t.placement.id == tile.placement.id)
+                    .filter_map(|t| t.base)
+                    .flatten()
+                    .copied()
+                    .find(|&id| {
+                        id != 0
+                            && blocks
+                                .get(id as usize - 1)
+                                .is_some_and(|b| b.palette.is_some())
+                    })
+                    .unwrap_or(0);
+                if section_state as usize > blocks.len() {
+                    return Err(Error::Palette);
+                }
+            }
+            if let Some(ids) = tile.base {
+                let mut page = Page::new(0)?;
+                tile.lighting.load(&mut page)?;
+                page.section_state = if i < snapshot.baked { section_state } else { 0 };
+                page.ids = Cow::Borrowed(ids);
+                page.repack(blocks, &[])?;
+                live.slots.push(live.data.len() as u32);
+                live.data.push(page);
+            } else {
+                live.slots.push(u32::MAX);
+            }
+        }
+        let n = budget.pages.min(count);
+
+        let mut world = Self {
+            directory: snapshot.directory.clone(),
+            revision: snapshot.revision(),
+            provisional: (snapshot.baked..tiles.len())
+                .filter(|&i| tiles[i].base.is_some())
+                .collect(),
+            occluders: ground::Occluders::index(tiles)?,
+            budget,
+            live,
+            staged: (0..n)
+                .map(|_| Page::new(budget.quads))
+                .collect::<Result<_, _>>()?,
+            dirty: Vec::with_capacity(n),
+            slots: vec![None; count],
+            mesher: {
+                let mut mesher = Mesher::new(budget.quads)?;
+                mesher.dense = budget.dense;
+                mesher
+            },
+            edits: Vec::new(),
+            queue: Vec::new(),
+        }
+        .with_decks(decks)?;
+        for (i, t) in tiles.iter().enumerate() {
+            if t.draw && t.base.is_some() {
+                world.remesh(i, true, &[])?;
+            }
+        }
+        for (i, t) in tiles.iter().enumerate() {
+            if t.draw && t.base.is_some() {
+                world.conform(i, true)?;
+            }
+        }
+        world.illuminate(true, &mut || false)?;
+
+        for &e in snapshot.changes() {
+            let key = e.cell.address().0;
+            match snapshot.lookup(key) {
+                Ok(Some(_)) => world.edits.push(e),
+                Err(Error::Unavailable)
+                    if tiles.iter().any(|t| {
+                        t.draw
+                            && t.placement.id == key.0
+                            && (0..3).all(|a| t.key[a].abs_diff(key.1[a]) <= 1)
+                    }) =>
+                {
+                    return Err(Error::Unavailable);
+                }
+                _ => {}
+            }
+        }
+        if !world.edits.is_empty() {
+            world.project(&mut || false)?;
+            world.publish();
+        }
+        Ok(world)
+    }
+    pub fn consume(
+        &mut self,
+        snapshot: &World<'a>,
+        diff: &WorldDiff,
+    ) -> Result<Draw<'_, 'a>, Error> {
+        let revision = snapshot.revision();
+        if !self.same_cover(snapshot)
+            || self.revision
+                != (Revision {
+                    revision: diff.base,
+                    ..revision
+                })
+            || diff.result != revision.revision
+            || diff.generation != revision.generation
+        {
+            return Err(Error::Stale);
+        }
+        let draw = Draw {
+            world: self,
+            revision,
+            directory: snapshot.directory.clone(),
+        };
+        draw.world.edits.clone_from(&diff.cells);
+        draw.world.project(&mut || false)?;
+        Ok(draw)
+    }
+    /// Shared vertex layout for every admitted page of this generation.
+    pub fn quad_capacity(&self) -> usize {
+        self.mesher.capacity()
+    }
+    pub fn resident(&self) -> usize {
+        self.live.data.len()
+    }
+    /// Storage actually retained by live pages. The caller owns the immutable
+    /// IDs, baked slices, directory and the transaction scratch reservation.
+    pub fn page_bytes(&self) -> usize {
+        self.occluders.bytes()
+            + self.tiles.capacity() * size_of::<Tile>()
+            + self.definitions.capacity() * size_of::<u16>()
+            + self.terrain.len() * size_of::<([i32; 3], Option<usize>)>()
+            + self
+                .live
+                .data
+                .iter()
+                .map(|page| {
+                    let palette = &page.brick.palette;
+                    size_of::<Page>()
+                        + size_of::<Grid>()
+                        + size_of::<Palette>()
+                        + palette.fractions.capacity() * size_of::<f32>()
+                        + palette.faces.capacity() * size_of::<Face>()
+                        + palette.states.capacity() * size_of::<State>()
+                        + palette
+                            .states
+                            .iter()
+                            .map(|s| s.boxes.capacity() * size_of::<Cuboid>())
+                            .sum::<usize>()
+                        + page.mapping.capacity() * size_of::<(u16, u16)>()
+                        + page.quads.capacity() * size_of::<Quad>()
+                        + match &page.ids {
+                            Cow::Owned(ids) => ids.capacity() * size_of::<u16>(),
+                            Cow::Borrowed(_) => 0,
+                        }
+                        + [&page.sky, &page.light]
+                            .into_iter()
+                            .map(|data| match data {
+                                Cow::Owned(bytes) => bytes.capacity(),
+                                Cow::Borrowed(_) => 0,
+                            })
+                            .sum::<usize>()
+                        + page
+                            .ground
+                            .as_ref()
+                            .map_or(0, |g| g.capacity() * size_of::<u16>())
+                })
+                .sum::<usize>()
+    }
+    pub fn revision(&self) -> Revision<'a> {
+        self.revision
+    }
+    pub fn geometry(&self, tile: usize) -> Option<Geometry<'_>> {
+        self.tiles.get(tile)?.base?;
+        if !self.tiles[tile].draw {
+            return None;
+        }
+        let p = &self.live[tile];
+        Some((&p.brick, &p.quads, &p.ends))
+    }
+    pub fn light_page(&self, tile: usize) -> Option<&[u8]> {
+        self.tiles.get(tile)?.base?;
+        Some(&self.live[tile].light)
+    }
+
+    fn insert_page(&mut self, key: Cell, draw: bool) -> Result<usize, Error> {
+        let mut page = Page::new(0)?;
+        Lighting::Ground(&[0, 0]).load(&mut page)?;
+        page.repack(self.directory.blocks, &[])?;
+        if self.staged.len() < self.budget.pages && self.staged.len() <= self.resident() {
+            self.staged.push(Page::new(self.budget.quads)?);
+        }
+
+        let i = Arc::make_mut(&mut self.directory).insert(key, draw)?;
+        if i == self.live.slots.len() {
+            self.live.slots.push(u32::MAX);
+        }
+        self.live.slots[i] = self.resident() as u32;
+        self.live.data.push(page);
+        self.slots.push(None);
+        self.provisional.push(i);
+        Ok(i)
+    }
+    fn release_page(&mut self, i: usize) {
+        let slot = core::mem::replace(&mut self.live.slots[i], u32::MAX) as usize;
+        self.mesher
+            .release(&mut self.live.data.swap_remove(slot).quads);
+        self.slots.swap_remove(slot);
+        if slot < self.resident() {
+            let old = self.resident() as u32;
+            let moved = self.live.slots.iter_mut().find(|s| **s == old).unwrap();
+            *moved = slot as u32;
+        }
+    }
+    fn discard(&mut self) {
+        for (s, d) in self.dirty.drain(..).enumerate() {
+            self.mesher.release(&mut self.staged[s].quads);
+            self.slots[self.live.slots[d.tile] as usize] = None;
+        }
+        while let Some(i) = self.provisional.pop() {
+            self.release_page(i);
+            Arc::make_mut(&mut self.directory).release(i);
+        }
+    }
+    pub fn cell(&self, p: Cell) -> Result<u16, Error> {
+        let (k, j) = p.address();
+        Ok(self.lookup(k)?.map_or(0, |i| self.live[i].ids[j]))
+    }
+    pub(crate) fn page(&self, i: usize) -> &Page<'a> {
+        self.slots[self.live.slots[i] as usize].map_or(&self.live[i], |s| &self.staged[s])
+    }
+    pub(crate) fn touch(&mut self, i: usize, geometry: bool) -> Result<&mut Page<'a>, Error> {
+        let s = if let Some(s) = self.slots[self.live.slots[i] as usize] {
+            s
+        } else {
+            let s = self.dirty.len();
+            let page = self.staged.get_mut(s).ok_or(Error::Capacity)?;
+            self.mesher
+                .reserve(&mut page.quads, self.live[i].quads.len())
+                .map_err(|_| Error::BrickCapacity(self.directory.tiles[i].key))?;
+            page.copy(&self.live[i]);
+            self.dirty.push(Dirty {
+                tile: i,
+                geometry: false,
+            });
+            self.slots[self.live.slots[i] as usize] = Some(s);
+            s
+        };
+        self.dirty[s].geometry |= geometry;
+        Ok(&mut self.staged[s])
+    }
+    // A shared line can belong to a face or edge neighbour, never a corner.
+    fn incident(&self, i: usize) -> impl Iterator<Item = (usize, [i32; 3])> + '_ {
+        let key = self.tiles[i].index();
+        (0..27).filter_map(move |k: i32| {
+            let delta = [k % 3 - 1, k / 3 % 3 - 1, k / 9 - 1];
+            if !(1..=2).contains(&delta.iter().map(|x| x.abs()).sum::<i32>()) {
+                return None;
+            }
+            let pos = Cell(key.0, core::array::from_fn(|a| key.1[a] + delta[a]));
+            let n = self.lookup(pos).ok()??;
+            self.tiles[n].draw.then_some((n, delta))
+        })
+    }
+
+    fn conform(&mut self, i: usize, initial: bool) -> Result<(), Error> {
+        if !self.tiles[i].draw || self.page(i).quads.is_empty() {
+            return Ok(());
+        }
+        let gather = |world: &Self| {
+            let mut border = mesh::Boundary::default();
+            for (n, delta) in world.incident(i) {
+                border.collect(delta, world.page(n), world.page(i));
+            }
+            border
+        };
+        let mut border = gather(self);
+        // Repacking can drop a rank used only by a previous diagonal cut.
+        // Keep all cuts still needed in this edit, without retaining dead ranks.
+        let mut cuts = Vec::new();
+        while !border.missing.is_empty() {
+            cuts.append(&mut border.missing);
+            cuts.sort_unstable_by(f32::total_cmp);
+            self.remesh(i, initial, &cuts)?;
+            border = gather(self);
+        }
+        let page = if initial {
+            &mut self.live[i]
+        } else {
+            &mut self.staged[self.slots[self.live.slots[i] as usize].unwrap()]
+        };
+        self.mesher
+            .finish(&mut page.quads, &mut page.ends, border.points)
+            .map_err(|e| {
+                if e == Error::Capacity {
+                    Error::BrickCapacity(self.directory.tiles[i].key)
+                } else {
+                    e
+                }
+            })
+    }
+
+    fn refresh_edges(&mut self, cancel: &mut dyn FnMut() -> bool) -> Result<(), Error> {
+        // Compare the two exposed endpoint sets after greedy merging. An
+        // interior edit can shorten a rectangle all the way to the border.
+        let mut changed = BTreeSet::new();
+        for d in &self.dirty {
+            for (n, delta) in self.incident(d.tile) {
+                if self.slots[self.live.slots[n] as usize].is_some()
+                    || self.live[n].quads.is_empty()
+                {
+                    continue;
+                }
+                if mesh::Boundary::changed(
+                    self.page(d.tile),
+                    &self.live[d.tile],
+                    &self.live[n],
+                    delta.map(|v| -v),
+                ) {
+                    changed.insert(n);
+                }
+            }
+        }
+        for n in changed {
+            self.touch(n, true)?;
+        }
+        for s in 0..self.dirty.len() {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            self.conform(self.dirty[s].tile, false)?;
+        }
+        Ok(())
+    }
+    fn remesh(&mut self, i: usize, initial: bool, extra: &[f32]) -> Result<(), Error> {
+        if !self.tiles[i].draw {
+            return Ok(());
+        }
+        let mut neighbors = [None; 6];
+        for (d, n) in neighbors.iter_mut().enumerate() {
+            let key = adjacent(self.tiles[i].index(), d)?;
+            *n = self.lookup(key)?;
+        }
+        let halos = neighbors.map(|n| n.map(|t| self.page(t).brick.clone()));
+        let page = if initial {
+            &mut self.live[i]
+        } else {
+            &mut self.staged[self.slots[self.live.slots[i] as usize].unwrap()]
+        };
+        page.mesh(self.directory.blocks, halos, &mut self.mesher, extra)
+            .map_err(|e| {
+                if e == Error::Capacity {
+                    Error::BrickCapacity(self.directory.tiles[i].key)
+                } else {
+                    e
+                }
+            })
+    }
+    // Only the projected contact and occlusion rule affect the opposing
+    // mesh. In particular, replacing a full opaque material keeps it intact.
+    fn contact(&self, id: u16, d: usize) -> impl Iterator<Item = ([[f32; 2]; 2], u32)> + '_ {
+        let shape = id.checked_sub(1).and_then(|index| {
+            let block = self.blocks[index as usize];
+            let p = block.palette?;
+            Some((p, p.state(block.state)?))
+        });
+        let axis = d / 2;
+        shape.into_iter().flat_map(move |(p, state)| {
+            state.boxes().iter().filter_map(move |b| {
+                if [b.low, b.high][d % 2][axis] != 64 * (d % 2) as u8 {
+                    return None;
+                }
+                let sides = [(axis + 1) % 3, (axis + 2) % 3];
+                let bounds = [b.low, b.high].map(|end| sides.map(|a| fraction(p, end[a])));
+                Some((bounds, p.faces[b.faces[d] as usize].rule))
+            })
+        })
+    }
+
+    fn project(&mut self, cancel: &mut dyn FnMut() -> bool) -> Result<(), Error> {
+        for idx in 0..self.edits.len() {
+            let e = self.edits[idx];
+            let after = e.after;
+            let (k, j) = e.cell.address();
+            let i = match self.lookup(k)? {
+                Some(i) => i,
+                None if e.after != 0 && self.air_owner(k) == Some(true) => {
+                    self.insert_page(k, true)?
+                }
+                None => return Err(Error::Unavailable),
+            };
+            self.touch(i, true)?.ids.to_mut()[j] = after;
+            for d in 0..6 {
+                let (key, j) = adjacent(e.cell, d)?.address();
+                if key != k {
+                    if let Some(n) = self.lookup(key)? {
+                        if self.tiles[n].draw
+                            && self.live[n].brick.at(j).is_some()
+                            && (d == 2 && self.live[n].ground.is_some()
+                                || !self.contact(e.before, d).eq(self.contact(after, d)))
+                        {
+                            self.touch(n, true)?;
+                        }
+                    } else {
+                        // Even an opaque replacement must not depend on an unknown seam.
+                        let mut seam = self.neighbors(e.cell, d, false)?;
+                        while seam.next(self)?.is_some() {}
+                    }
+                }
+            }
+        }
+        for s in 0..self.dirty.len() {
+            let page = &mut self.staged[s];
+            if !page.update(
+                &self.edits,
+                self.directory.tiles[self.dirty[s].tile].index(),
+            )? {
+                page.repack(self.directory.blocks, &[])?;
+            }
+        }
+        for s in 0..self.dirty.len() {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            self.remesh(self.dirty[s].tile, false, &[])?;
+        }
+        self.refresh_edges(cancel)?;
+        self.illuminate(false, cancel)?;
+        self.relight(cancel)?;
+        self.relight_ground(cancel)?;
+        self.touch_lattice()?;
+        Ok(())
+    }
+
+    fn publish(&mut self) {
+        let w = self;
+        for (s, d) in w.dirty.drain(..).enumerate() {
+            core::mem::swap(&mut w.live[d.tile], &mut w.staged[s]);
+            w.mesher.release(&mut w.staged[s].quads);
+            w.slots[w.live.slots[d.tile] as usize] = None;
+        }
+        w.provisional.clear();
+        // The upload fence has been acknowledged. Preserve all other draw ordinals.
+        for i in w.baked..w.tiles.len() {
+            if w.live.slots[i] != u32::MAX && w.live[i].ids.iter().all(|&id| id == 0) {
+                w.release_page(i);
+            }
+        }
+    }
+}
+impl Drop for Draw<'_, '_> {
+    fn drop(&mut self) {
+        self.world.discard()
+    }
+}
+impl<'a> Draw<'_, 'a> {
+    pub fn current(&self) -> &Projection<'a> {
+        self.world
+    }
+    pub fn dirty(&self) -> &[Dirty] {
+        &self.world.dirty
+    }
+    pub fn geometry(&self, slot: usize) -> Option<Geometry<'_>> {
+        self.dirty().get(slot)?;
+        let p = &self.world.staged[slot];
+        Some((&p.brick, &p.quads, &p.ends))
+    }
+    pub fn light(&self, slot: usize) -> Option<&[u8]> {
+        self.dirty().get(slot)?;
+        Some(&self.world.staged[slot].light)
+    }
+
+    pub fn publish(self) -> Revision<'a> {
+        self.world.publish();
+        self.world.directory = self.directory.clone();
+        self.world.revision = self.revision;
+        self.revision
+    }
+}

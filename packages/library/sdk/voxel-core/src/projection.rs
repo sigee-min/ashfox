@@ -51,7 +51,15 @@ impl Placement {
         Ok(([x, y, z], dy % 2 != 0, back))
     }
 }
-impl World<'_> {
+impl Directory<'_> {
+    pub(crate) fn locate(&self, p: Cell, initial: bool) -> Result<Option<(usize, usize)>, Error> {
+        let (k, j) = p.address();
+        match self.lookup(k) {
+            Err(Error::Unavailable) if initial => Ok(None),
+            r => Ok(r?.map(|i| (i, j))),
+        }
+    }
+
     pub(crate) fn frame(&self, id: u64) -> Result<Placement, Error> {
         self.frames
             .binary_search_by_key(&id, |f| f.id)
@@ -82,7 +90,7 @@ pub(crate) struct Neighbors {
     cursor: usize,
 }
 impl Neighbors {
-    pub fn next(&mut self, w: &World) -> Result<Option<(Cell, usize)>, Error> {
+    pub fn next(&mut self, w: &Directory) -> Result<Option<(Cell, usize)>, Error> {
         if self.direct {
             let first = self.cursor == 0;
             self.cursor = 1;

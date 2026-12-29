@@ -52,12 +52,19 @@ pub extern "C" fn inspect(tile: usize, x: i32, y: i32, z: i32) -> i32 {
         let w = s.world()?;
         let id = w.cell(cell)?;
         let values = [
-            w.light(cell)?,
+            s.projection
+                .as_ref()
+                .and_then(|v| v.light(cell).ok())
+                .unwrap_or_default(),
             w.links(cell, Network::Openings)?,
             w.links(cell, Network::Navigation)?,
         ];
         let state = w.value(id)?.state;
-        let light = w.model_light(cell).unwrap_or_default();
+        let light = s
+            .projection
+            .as_ref()
+            .and_then(|v| v.model_light(cell).ok())
+            .unwrap_or_default();
         s.output[4] = f64::from(light);
         s.output[3] = f64::from(state);
         s.output[..3].copy_from_slice(&values.map(f64::from));
@@ -153,15 +160,19 @@ pub extern "C" fn visit(index: usize) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn save(index: usize) -> i32 {
+pub extern "C" fn save(index: usize, diff: bool) -> i32 {
     run(|s| {
         let w = s.world()?;
-        let count = w.delta().len();
         let cut = w.cut();
-        let row = w.changes().get(index).copied();
+        let (count, row) = if diff {
+            let rows = &s.diff.as_ref().ok_or(Error::Stale)?.cells;
+            (rows.len(), rows.get(index).copied())
+        } else {
+            (w.change_count(), w.change(index).copied())
+        };
         if let Some(row) = row {
             let value = w.value(row.after)?;
-            let ids = [row.before, row.after];
+            let ids = [if diff { w.base(row.cell)? } else { row.before }, row.after];
             let bits = value.packed()?;
             s.output[7] = value.block_id as f64;
             s.output[8] = bits as f64;
@@ -177,7 +188,7 @@ pub extern "C" fn save(index: usize) -> i32 {
 pub extern "C" fn room_view(tile: usize, x: f64, y: f64, z: f64) -> bool {
     STATE.with_borrow_mut(|s| {
         s.view = s
-            .world
+            .projection
             .as_ref()
             .and_then(|w| w.room_view(s.cell(tile, 0, 0, 0).ok()?.0, [x, y, z]));
         s.view.is_some()

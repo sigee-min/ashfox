@@ -3,7 +3,7 @@
 use super::voxel_material::ORDINAL;
 use crate::regional::voxels::Section;
 use ashfox_bevy_look::{AshfoxGlassMaterial, AshfoxWetMaterial};
-use ashfox_voxel_core::{Anchor, Cell, Error, Pending, World as Live};
+use ashfox_voxel_core::{Anchor, Cell, Error, World as Live, WorldDiff};
 use bevy::{
     asset::uuid_handle,
     mesh::{Indices, MeshVertexBufferLayoutRef, VertexAttributeValues},
@@ -234,8 +234,8 @@ impl DetailSet {
         self.resolve(0);
         queue.write_buffer(&self.pages[0].data, 0, self.records[0].as_flattened());
     }
-    pub(super) fn stage(&mut self, queue: &RenderQueue, pending: &Pending) -> Option<(u64, usize)> {
-        let mut changed = pending.anchors(&self.anchors).peekable();
+    pub(super) fn stage(&mut self, queue: &RenderQueue, diff: &WorldDiff) -> Option<(u64, usize)> {
+        let mut changed = diff.anchors(&self.anchors).peekable();
         if !self.dirty && changed.peek().is_none() {
             return None;
         }
@@ -357,7 +357,7 @@ pub(super) fn partition(
     name: &str,
 ) -> Result<(), Error> {
     let linked = live.borrow_linked();
-    let generation = live.borrow_world().revision().generation;
+    let generation = live.snapshot().revision().generation;
     let Some((&owner, (_, _, section))) = linked.owners.iter().find(|(_, (_, n, _))| n == name)
     else {
         return Err(Error::Invalid);

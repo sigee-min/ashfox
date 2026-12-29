@@ -1,4 +1,4 @@
-use crate::{CELLS, Error, Lighting, Quad, World};
+use crate::{CELLS, Error, Lighting, Quad, Projection};
 
 struct Span {
     face: usize,
@@ -78,7 +78,7 @@ pub fn ground_vertices<'a>(
     Ok(rows)
 }
 
-impl World<'_> {
+impl Projection<'_> {
     /// Resolve a section against the entire resident generation. Each worker
     /// lends its own scratch and consumes the borrowed bytes before returning.
     pub fn light_section(

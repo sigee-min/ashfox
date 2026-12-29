@@ -5,6 +5,15 @@ edition = "2024"
 rust-version = "1.97.1"
 publish = false
 
+[features]
+projection = []
+
+# The native and WASM replay examples exercise the optional subscriber.
+[dev-dependencies]
+ashfox-pose = { path = "pose" }
+serde_json = "1"
+ashfox-voxel-core = { path = ".", features = ["projection"] }
+
 [[example]]
 name = "vectors"
 test = true
@@ -12,7 +21,3 @@ test = true
 [[example]]
 name = "web"
 crate-type = ["cdylib"]
-
-[dev-dependencies]
-ashfox-pose = { path = "pose" }
-serde_json = "1"

@@ -25,12 +25,7 @@ import {
 let compiled: WebAssembly.Module | undefined;
 function validator() {
   compiled ??= new WebAssembly.Module(new Uint8Array(loadVoxelModule()));
-  const reject = () => {
-    throw new Error('Unexpected voxel upload during validation');
-  };
-  const instance = new WebAssembly.Instance(compiled, {
-    arena: { page: reject, anchor: reject, ready: reject },
-  });
+  const instance = new WebAssembly.Instance(compiled);
   return instance.exports as WebAssembly.Exports & VoxelRecordAbi;
 }
 

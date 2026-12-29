@@ -15,7 +15,7 @@ fn corners(field: &[u8], p: i32, u: i32, v: i32) -> u8 {
     corner(-u, -v) | corner(u, -v) << 2 | corner(u, v) << 4 | corner(-u, v) << 6
 }
 
-impl World<'_> {
+impl Projection<'_> {
     // A ground brick supplies samples to the one-cell halo of nearby shells.
     fn touch_shells(&mut self, [x, y, z]: [i32; 3]) -> Result<(), Error> {
         for bx in x - 1..=x + 1 {
@@ -222,7 +222,7 @@ impl World<'_> {
         Ok(())
     }
 }
-impl Pending<'_, '_> {
+impl Draw<'_, '_> {
     pub fn shade(&self, slot: usize, out: &mut [[u8; 2]]) -> Result<(), Error> {
         let tile = self.dirty().get(slot).ok_or(Error::Coordinate)?.tile;
         self.current().face_light(tile, out, true)

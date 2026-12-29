@@ -99,7 +99,7 @@ pub(crate) struct Models {
     pub(super) surfaces: HashSet<(usize, String)>,
     reserved: HashMap<(usize, String), u64>,
     buildings: HashMap<Entity, Building>,
-    prepared: Option<crate::regional::voxels::Cover>,
+    pub(super) prepared: Option<crate::regional::voxels::Cover>,
     templates: HashMap<usize, Template>,
     /// A cached exterior failure outlives the tiles that reference it.
     reported: HashSet<String>,

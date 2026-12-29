@@ -112,10 +112,10 @@ impl AshfoxRegionalState {
     pub fn revision(&self) -> Option<&RegionalRevision> {
         Some(&self.open.as_ref()?.base)
     }
-    /// Read the committed geometry, light, collision and navigation in block units.
+    /// Read one immutable revision of the cells, collision and navigation in block units.
     pub fn voxels<T>(&self, read: impl FnOnce(&core::World) -> T) -> Option<T> {
-        let live = self.open.as_ref()?.voxels.as_ref()?.live.read().ok()?;
-        Some(read(live.borrow_world()))
+        let live = self.open.as_ref()?.voxels.as_ref()?.live.load();
+        Some(read(&live.snapshot()))
     }
     /// Cast a displacement in absolute metres and return the cell for an ordinary edit.
     pub fn pick_block(
@@ -124,14 +124,8 @@ impl AshfoxRegionalState {
         displacement: [f64; 3],
     ) -> Result<Option<DeltaCell>> {
         let open = self.open.as_ref().ok_or(Error::Unavailable)?;
-        let resident = open
-            .voxels
-            .as_ref()
-            .ok_or(Error::Unavailable)?
-            .live
-            .read()
-            .map_err(|_| Error::Unavailable)?;
-        let world = resident.borrow_world();
+        let resident = open.voxels.as_ref().ok_or(Error::Unavailable)?.live.load();
+        let world = resident.snapshot();
         let scale = |v: f64| v / open.index.header.block_meters;
         let Some(hit) = world.ray(origin.map(scale), displacement.map(scale), u32::MAX)? else {
             return Ok(None);
@@ -149,11 +143,10 @@ impl AshfoxRegionalState {
             .and_then(|o| o.voxels.as_ref())
             .ok_or(Error::Unavailable)?
             .live
-            .read()
-            .map_err(|_| Error::Unavailable)?;
+            .load();
         let l = resident.borrow_layout();
         let cell = l.local(at)?;
-        resident.borrow_world().base(cell)?;
+        resident.snapshot().base(cell)?;
         Ok(cell)
     }
 }
@@ -196,15 +189,9 @@ impl RegionalVoxels for World {
             .get_resource::<AshfoxRegionalState>()
             .and_then(|s| s.open.as_ref())
             .ok_or(Error::Unavailable)?;
-        let resident = open
-            .voxels
-            .as_ref()
-            .ok_or(Error::Unavailable)?
-            .live
-            .read()
-            .map_err(|_| Error::Unavailable)?;
+        let resident = open.voxels.as_ref().ok_or(Error::Unavailable)?.live.load();
         let layout = resident.borrow_layout();
-        let live = resident.borrow_world();
+        let live = resident.snapshot();
         let cells = live
             .delta()
             .map(|e| {
@@ -240,21 +227,13 @@ fn publish(
     let mut cues = Vec::new();
     #[cfg(feature = "render")]
     let mut transitions = Vec::new();
-    #[cfg(feature = "render")]
-    let restore = matches!(&change, Change::Restore(_));
     let next = ecs
         .try_resource_scope(|_ecs, mut state: Mut<AshfoxRegionalState>| -> Result<_> {
             let open = state.open.as_mut().ok_or(Error::Unavailable)?;
             if &open.base != expected {
                 return Err(Error::Stale.into());
             }
-            let mut resident = open
-                .voxels
-                .as_ref()
-                .ok_or(Error::Unavailable)?
-                .live
-                .try_write()
-                .map_err(|_| Error::Unavailable)?;
+            let resident = open.voxels.as_ref().ok_or(Error::Unavailable)?.live.load();
             let scale = open.index.header.block_meters;
             let scratch = &mut open.scratch;
             scratch.bounds.clear();
@@ -271,15 +250,16 @@ fn publish(
                 },
                 sequence: expected.revision.checked_add(1).ok_or(Error::Capacity)?,
             };
-            open.base.revision = resident.with_mut(|r| -> Result<u64> {
+            let diff = resident.with(|r| -> Result<core::WorldDiff> {
                 let layout = r.layout;
-                let live = r.world;
-                let pending = match change {
+                let live = r.state.root.load();
+                let commit = match change {
                     Change::Batch(batch) => {
                         if batch.len() > super::BUDGET.edits {
                             return Err(Error::Capacity.into());
                         }
                         scratch.edits.clear();
+                        let mut references = Vec::new();
                         for e in batch {
                             let cell = layout.local(e.cell)?;
                             let before = live.cell(cell)?;
@@ -312,7 +292,13 @@ fn publish(
                                         edge.duration,
                                     ));
                                 }
-                                cues.extend(edge.cues.iter().cloned().map(|cue| (e.cell, cue)));
+                                for cue in &edge.cues {
+                                    references.push(core::CueRef {
+                                        cell,
+                                        index: cues.len(),
+                                    });
+                                    cues.push((e.cell, cue.clone()));
+                                }
                             }
                             #[cfg(feature = "render")]
                             if before != after {
@@ -324,7 +310,13 @@ fn publish(
                                 after,
                             });
                         }
-                        live.stage(cmd, &scratch.edits, &scratch.bounds, &mut || false)?
+                        live.commit(
+                            cmd,
+                            &scratch.edits,
+                            &references,
+                            &scratch.bounds,
+                            &mut || false,
+                        )?
                     }
                     Change::Restore(doc) => {
                         let mut cells = doc
@@ -351,26 +343,31 @@ fn publish(
                         )?
                     }
                 };
-                #[cfg(feature = "render")]
-                if !open.stream.query_only {
-                    return Ok(open
-                        .picture
-                        .pages
-                        .as_mut()
-                        .ok_or(Error::Unavailable)?
-                        .commit(_ecs, pending, &scratch.bounds, scale, &open.stream)?);
-                }
-                let n = pending.dirty().len();
-                Ok(pending.commit(n, &scratch.bounds)?.revision)
+                r.state.root.store(commit.snapshot);
+                Ok(commit.diff)
             })?;
+            open.base.revision = diff.result;
             if let Some(mut ground) =
                 _ecs.get_resource_mut::<crate::regional::AshfoxRegionalGround>()
             {
-                ground.refresh(&resident);
+                ground.update(&resident, &diff);
             }
-            drop(resident);
             #[cfg(feature = "render")]
-            if restore {
+            if !open.stream.query_only
+                && let Some(pages) = open.picture.pages.as_mut()
+            {
+                resident.with(|r| {
+                    let root = r.state.root.load();
+                    if let Ok(mut view) = r.state.projection.lock()
+                        && let Some(view) = view.as_mut()
+                        && let Ok(draw) = view.consume(&root, &diff)
+                    {
+                        let _ = pages.project(_ecs, draw, &diff, scale, &open.stream);
+                    }
+                });
+            }
+            #[cfg(feature = "render")]
+            if diff.restored {
                 open.picture.interiors.restore_poses();
             } else if !open.stream.query_only {
                 for (cell, motion) in transitions {

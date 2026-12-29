@@ -136,6 +136,7 @@ fn main() -> Result<(), Error> {
     for lighting in [Lighting::Unlit, Lighting::Ground(&[0, 0])] {
         batch[0].lighting = lighting;
         let scene = World::open(expected, &rows, &batch, budget)?;
+        let scene = Projection::subscribe(&scene, &[], budget)?;
         let (_, quads, ends) = scene.geometry(0).unwrap();
         assert_eq!(ends, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18]);
         assert_eq!(quads.len(), 18);
@@ -150,7 +151,8 @@ fn main() -> Result<(), Error> {
     batch[0].lighting = Lighting::Unlit;
     let mut room_budget = budget;
     room_budget.steps *= 16;
-    let mut room = World::open(expected, &rows, &batch, room_budget)?;
+    let mut room = Arc::new(World::open(expected, &rows, &batch, room_budget)?);
+    let mut view = Projection::subscribe(&room, &[], room_budget)?;
     let cell = Cell(0, [10, 8, 8]);
     for after in [0, 1, 3, 2, 1] {
         let before = room.cell(cell)?;
@@ -164,10 +166,10 @@ fn main() -> Result<(), Error> {
             before,
             after,
         }];
-        let pending = room.stage(cmd, &edits, &[], &mut || false)?;
-        let n = pending.dirty().len();
-        pending.commit(n, &[])?;
-        let sight = room.room_view(0, [-8.5, 17., 8.5]).unwrap();
+        let commit = room.commit(cmd, &edits, &[], &[], &mut || false)?;
+        room = commit.snapshot;
+        view.consume(&room, &commit.diff)?.publish();
+        let sight = view.room_view(0, [-8.5, 17., 8.5]).unwrap();
         for z in [32., -32.] {
             let target = Bounds {
                 min: [-9., 16., z],
@@ -175,7 +177,7 @@ fn main() -> Result<(), Error> {
             };
             assert_eq!(sight.intersects(target), z > 0. && after != 1);
         }
-        assert!(room.room_view(0, [-8.5, 17., 14.5]).is_none());
+        assert!(view.room_view(0, [-8.5, 17., 14.5]).is_none());
     }
     let mut terrain = tiles;
     let proxy = Block::resolved("wall", &pal, 1, 1, light, [0, 0], Surface::default())?
@@ -211,18 +213,21 @@ fn main() -> Result<(), Error> {
             dense,
             ..budget2
         };
-        let mut w = World::open(expected, &blocks[..1], &pair, tier)?;
-        let before = w.geometry(0).unwrap().1.to_vec();
+        let w = World::open(expected, &blocks[..1], &pair, tier)?;
+        let mut view = Projection::subscribe(&w, &[], tier)?;
+        let before = view.geometry(0).unwrap().1.to_vec();
         let edit = Edit {
             cell: Cell(raised.id, [3, 0, 7]),
             before: 0,
             after: 1,
         };
+        let result = w.commit(cmd, &[edit], &[], &[], &mut || false)?;
         assert!(matches!(
-            w.stage(cmd, &[edit], &[], &mut || false),
+            view.consume(&result.snapshot, &result.diff),
             Err(Error::BrickCapacity([0, -1, 0]))
         ));
-        assert_eq!(w.geometry(0).unwrap().1, before);
+        assert_eq!(view.geometry(0).unwrap().1, before);
+        assert_eq!(result.snapshot.cell(edit.cell)?, 1);
         assert_eq!(w.revision(), expected);
         assert_eq!(w.cell(edit.cell)?, 0);
     }
@@ -242,10 +247,12 @@ fn main() -> Result<(), Error> {
         diagonal[1].base = Some(ends.cells());
         diagonal[1].draw = false;
         let evicted = World::open(expected, &blocks, &diagonal, budget2)?;
-        assert_eq!(evicted.geometry(0).unwrap().1.len(), 6);
+        let view = Projection::subscribe(&evicted, &[], budget2)?;
+        assert_eq!(view.geometry(0).unwrap().1.len(), 6);
         diagonal[1].draw = true;
-        let mut scene = World::open(expected, &blocks, &diagonal, budget2)?;
-        let (_, q, ranges) = scene.geometry(0).unwrap();
+        let scene = World::open(expected, &blocks, &diagonal, budget2)?;
+        let mut view = Projection::subscribe(&scene, &[], budget2)?;
+        let (_, q, ranges) = view.geometry(0).unwrap();
         let mut cuts = Vec::new();
         for (i, &[a, b]) in q.iter().enumerate() {
             if a >> 30 != 3 {
@@ -265,7 +272,8 @@ fn main() -> Result<(), Error> {
             before: 1,
             after: 0,
         };
-        let pending = scene.stage(cmd, &[edit], &[], &mut || false)?;
+        let edit = scene.commit(cmd, &[edit], &[], &[], &mut || false)?;
+        let pending = view.consume(&edit.snapshot, &edit.diff)?;
         if n == 1 {
             assert_eq!(pending.geometry(1).unwrap().1.len(), 6);
         }
@@ -282,7 +290,7 @@ fn main() -> Result<(), Error> {
         .into_iter()
         .chain(Block::custom("widget", 0x24, &boxes)?)
         .collect::<Vec<_>>();
-    let mut installed = World::open(expected, &mixed, &flat, budget)?;
+    let mut installed = Arc::new(World::open(expected, &mixed, &flat, budget)?);
     let cell = Cell(0, [0; 3]);
     for state in [2, 5] {
         for facing in 0..4 {
@@ -298,18 +306,14 @@ fn main() -> Result<(), Error> {
                 expected,
                 sequence: expected.revision + 1,
             };
-            let pending = installed.stage(
-                cmd,
-                &[Edit {
-                    cell,
-                    before,
-                    after,
-                }],
-                &[],
-                &mut || false,
-            )?;
-            let n = pending.dirty().len();
-            pending.commit(n, &[])?;
+            let edit = Edit {
+                cell,
+                before,
+                after,
+            };
+            installed = installed
+                .commit(cmd, &[edit], &[], &[], &mut || false)?
+                .snapshot;
             assert_eq!(installed.delta().next(), Some(DeltaCell { cell, value }));
             let bounds = installed.cell_box(cell, 0)?.unwrap();
             let [x, y, z] = core::array::from_fn(|i| (bounds.min[i] + bounds.max[i]) / 2.);
@@ -343,6 +347,7 @@ fn main() -> Result<(), Error> {
     for (state, phase) in [(1, 0), (5, 128)] {
         let rows = [Block::link("wall", &pal, state, &[1], &[light], [0, 0])?];
         let ground = World::open(expected, &rows, &terrain, budget)?;
+        let ground = Projection::subscribe(&ground, &[], budget)?;
         let (brick, quads, _) = ground.geometry(0).unwrap();
         let side = quads.iter().find(|q| q[0] >> 30 == 2).unwrap();
         assert_eq!(brick.palette().faces()[(side[1] >> 21) as usize].uv, phase);
@@ -354,7 +359,7 @@ fn main() -> Result<(), Error> {
         steps: 65536,
         ..budget
     };
-    let mut sparse_world = World::open(expected, &mixed, &floating, sky_budget)?.with_ground(
+    let sparse_world = World::open(expected, &mixed, &floating, sky_budget)?.with_ground(
         [[-1, -1], [-1, 0], [0, -1], [0, 0]]
             .map(|at| GroundLeaf {
                 at,
@@ -363,6 +368,8 @@ fn main() -> Result<(), Error> {
             })
             .to_vec(),
     )?;
+    let mut sparse_world = Arc::new(sparse_world);
+    let mut view = Projection::subscribe(&sparse_world, &[], sky_budget)?;
     let cell = Cell(0, [8, 8192, 8]);
     for (before, after) in [(0, 1), (1, 3), (3, 0)] {
         let rev = sparse_world.revision();
@@ -375,14 +382,12 @@ fn main() -> Result<(), Error> {
             before,
             after,
         };
-        let pending = sparse_world.stage(cmd, &[edit], &[], &mut || false)?;
-        assert_eq!(pending.commit(0, &[]), Err(Error::Cancelled));
+        let result = sparse_world.commit(cmd, &[edit], &[], &[], &mut || false)?;
         assert_eq!(sparse_world.cell(cell)?, before);
-        let pending = sparse_world.stage(cmd, &[edit], &[], &mut || false)?;
-        let n = pending.dirty().len();
-        pending.commit(n, &[])?;
+        sparse_world = result.snapshot;
+        view.consume(&sparse_world, &result.diff)?.publish();
         assert_eq!(sparse_world.cell(cell)?, after);
-        assert_eq!(sparse_world.corner(0, [8, 31, 8], 3)?[0] < 255, after == 1);
+        assert_eq!(view.corner(0, [8, 31, 8], 3)?[0] < 255, after == 1);
         assert_eq!(sparse_world.resident(), 1 + usize::from(after != 0));
         assert_eq!(
             sparse_world
@@ -408,26 +413,51 @@ fn main() -> Result<(), Error> {
         ..light
     };
     let wall = [Block::link("wall", &pal, 1, &[1], &[dark], [0, 0])?];
+    let unlit = pages.map(|t| Tile {
+        lighting: Lighting::Unlit,
+        ..t
+    });
+    let signed = World::open(expected, &wall, &unlit, limits)?;
+    let batch = [0, -1].map(|x| Edit {
+        cell: Cell(0, [x, 8, 8]),
+        before: 0,
+        after: 1,
+    });
+    let committed = signed.commit(cmd, &batch, &[], &[], &mut || false)?;
+    assert_eq!(
+        committed.diff.bricks,
+        [Cell(0, [-1, 0, 0]), Cell(0, [0; 3])]
+    );
+    assert_eq!(committed.snapshot.change_count(), 2);
+    let mut subscriber = Projection::subscribe(&signed, &[], limits)?;
+    let draw = subscriber.consume(&committed.snapshot, &committed.diff)?;
+    draw.publish();
+    for e in batch {
+        assert_eq!(subscriber.cell(e.cell)?, committed.snapshot.cell(e.cell)?);
+    }
     for [x, y, z] in [[0, 0, 0], [0, 0, 2]] {
         let mut field = vec![0; 26 * 26 * 6];
         let start = 5 * ((13 + z) * 26 + 13 + x) + 1 + 2 * y;
         field[start..start + 2].fill(1);
         diffuse_sky(&mut field, 26, 5)?;
-        let mut w = World::open(expected, &wall, &pages, limits)?;
+        let w = World::open(expected, &wall, &pages, limits)?;
+        let mut view = Projection::subscribe(&w, &[], limits)?;
         let change = Edit {
             cell: Cell(0, [x as i32, y as i32, z as i32]),
             before: 0,
             after: 1,
         };
-        let pending = w.stage(
+        let result = w.commit(
             Command {
                 expected,
                 sequence: 1,
             },
             &[change],
             &[],
+            &[],
             &mut || false,
         )?;
+        let pending = view.consume(&result.snapshot, &result.diff)?;
         for face in 0..6 {
             let mut sum = 0u16;
             let mut n = 0;
@@ -473,18 +503,23 @@ fn main() -> Result<(), Error> {
     missing.key = [1, 0, 0];
     let mut sparse = [missing, surface, missing];
     sparse[0].key = [0, -1, 0];
-    let mut w = World::open(expected, &blocks, &tiles, budget)?;
+    let mut w = Arc::new(World::open(expected, &blocks, &tiles, budget)?);
+    let mut view = Projection::subscribe(&w, &[], budget)?;
     {
-        let incomplete = [tiles[0], missing];
+        let incomplete = World::open(expected, &blocks, &[tiles[0], missing], budget)?;
         assert!(matches!(
-            World::open(expected, &blocks, &incomplete, budget),
+            Projection::subscribe(&incomplete, &[], budget),
             Err(Error::Unavailable)
         ));
         let all = [blocks[0], proxy];
         let reach = World::open(expected, &all, &sparse, budget)?;
         let cast = reach.ray([-0.5, 9., 15.5], [0., 0.25, 0.], 1);
         assert_eq!(cast, Err(Error::Unavailable));
-        let mut local = World::open(expected, &blocks, &sparse, budget)?;
+        let limits = Limits {
+            revisions: 2,
+            ..Limits::default()
+        };
+        let local = World::limited(expected, &blocks, &sparse, budget, limits)?;
         assert_eq!(local.resident(), 1);
         let min = [-0.5, 40., 0.5];
         let probe = Bounds {
@@ -509,16 +544,35 @@ fn main() -> Result<(), Error> {
         };
         let sequence = 1;
         let cmd = Command { expected, sequence };
-        assert!(matches!(
-            local.stage(cmd, &[edge], &[], &mut || false),
-            Err(Error::Unavailable)
-        ));
+        let cues = [CueRef {
+            cell: edge.cell,
+            index: 0,
+        }];
+        let result = local.commit(cmd, &[edge], &cues, &[], &mut || false)?;
+        assert_eq!(result.diff.cues, cues);
+        let pin = result.snapshot;
+        let next = Command {
+            expected: pin.revision(),
+            sequence: 2,
+        };
+        let empty = || Delta {
+            world: "w",
+            digest: "d",
+            revision: 0,
+            cells: &[],
+        };
+        let undo = || pin.restore(next, empty(), &[], &mut || false);
+        assert_eq!(undo().err(), Some(Error::Capacity));
         assert_eq!(local.cell(edge.cell), Ok(0));
         assert_eq!(
             local.cell(Cell(raised.id, [16, 0, 0])),
             Err(Error::Unavailable)
         );
         assert_eq!(local.cell(Cell(raised.id, [32, 0, 0])), Ok(0));
+        drop(local);
+        let restored = undo()?;
+        assert!(restored.diff.cues.is_empty());
+        assert_eq!(restored.snapshot.cell(edge.cell)?, 0);
         let mut full = budget;
         full.resident = 0;
         assert!(matches!(
@@ -535,13 +589,16 @@ fn main() -> Result<(), Error> {
             after: after * 2,
         };
         let run = &mut || false;
-        assert!(w.stage(cmd, &[e, e], &[], run).is_err());
-        assert!(w.stage(cmd, &[e], &[], run)?.commit(0, &[]).is_err());
+        assert!(w.commit(cmd, &[e, e], &[], &[], run).is_err());
+        assert!(w.commit(cmd, &[e], &[], &[], &mut || true).is_err());
         assert_eq!(w.cell(cell)?, before);
-        expected = w.stage(cmd, &[e], &[], run)?.commit(1, &[])?;
-        assert!(w.stage(cmd, &[e], &[], run).is_err());
+        let result = w.commit(cmd, &[e], &[], &[], run)?;
+        w = result.snapshot;
+        expected = w.revision();
+        view.consume(&w, &result.diff)?.publish();
+        assert!(w.commit(cmd, &[e], &[], &[], run).is_err());
         assert_eq!(w.cell(cell)?, after);
-        let (brick, quads, ends) = w.geometry(0).unwrap();
+        let (brick, quads, ends) = view.geometry(0).unwrap();
         let mut start = 0;
         for (span, &end) in ends.iter().enumerate() {
             for i in start..end as usize {
@@ -562,7 +619,7 @@ fn main() -> Result<(), Error> {
         if trace {
             println!("[{sequence},{before},{after},{quads:?}]");
         }
-        assert_eq!(w.light(Cell(raised.id, [14, 15, 15]))?, 3 * after as u8);
+        assert_eq!(view.light(Cell(raised.id, [14, 15, 15]))?, 3 * after as u8);
         assert_eq!(w.links(cell, Network::Navigation)? == 0, after == 1);
         let hit = w.ray([-15.5, 23.75, 14.5], [0., 0., 2.], 1)?;
         assert_eq!(hit.map(|h| h.time), (after == 1).then_some(0.25));
@@ -589,8 +646,9 @@ fn main() -> Result<(), Error> {
     assert!(away.delta().eq(w.delta()));
     let back = away.replacement(expected, &tiles, &mut || false)?;
     assert_eq!(back.cell(cell), w.cell(cell));
-    assert_eq!(back.light_page(0), w.light_page(0));
-    assert_eq!(back.geometry(0).unwrap().1, w.geometry(0).unwrap().1);
+    let fresh = Projection::subscribe(&back, &[], budget)?;
+    assert_eq!(fresh.light_page(0), view.light_page(0));
+    assert_eq!(fresh.geometry(0).unwrap().1, view.geometry(0).unwrap().1);
     assert_eq!(
         back.links(cell, Network::Navigation)?,
         w.links(cell, Network::Navigation)?

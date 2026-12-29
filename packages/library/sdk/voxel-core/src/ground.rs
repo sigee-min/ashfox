@@ -197,7 +197,7 @@ fn address_tick(p: Tick) -> (Cell, usize) {
     let (k, j) = Cell(0, [p[0], p[1] >> 1, p[2]]).address();
     (k, j % 256 + 256 * (p[1] as usize & 31))
 }
-impl World<'_> {
+impl Projection<'_> {
     fn below_gap(&self, p: Tick) -> Result<Option<Tick>, Error> {
         let [x, y, z] = address_tick(p).0.1;
         let Some((&[_, _, key], _)) = self.terrain.range([x, z, i32::MIN]..=[x, z, y]).next_back()
@@ -398,7 +398,7 @@ impl World<'_> {
         ])
     }
 }
-impl Pending<'_, '_> {
+impl Draw<'_, '_> {
     pub fn corner(&self, slot: usize, at: Tick, face: usize) -> Result<[u8; 4], Error> {
         let tile = self.dirty().get(slot).ok_or(Error::Coordinate)?.tile;
         self.current().sample_corner(tile, at, face, true)
@@ -455,7 +455,7 @@ fn spend(left: &mut usize, n: usize) -> Result<(), Error> {
     Ok(())
 }
 
-impl World<'_> {
+impl Projection<'_> {
     /// Authenticated bridge spans, in world columns and half-block ticks.
     pub fn with_decks(mut self, spans: &[[i32; 6]]) -> Result<Self, Error> {
         for &[x, y, z, u, v, w] in spans {
@@ -843,7 +843,7 @@ impl World<'_> {
         Ok(())
     }
 }
-impl World<'_> {
+impl Projection<'_> {
     fn tick_value(&self, p: Tick, id: u16) -> Result<u16, Error> {
         if id != 0 {
             return Ok(0);

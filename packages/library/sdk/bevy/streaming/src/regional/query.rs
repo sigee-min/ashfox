@@ -136,9 +136,13 @@ impl AshfoxRegionalGround {
         (metres / self.block_meters).floor() as i64
     }
 
-    pub(crate) fn refresh(&mut self, resident: &super::voxels::Resident) {
-        self.changed.clear();
-        for change in resident.borrow_world().delta() {
+    pub(crate) fn update(
+        &mut self,
+        resident: &super::voxels::Resident,
+        diff: &ashfox_voxel_core::WorldDiff,
+    ) {
+        let world = resident.snapshot();
+        for change in &diff.cells {
             let (owner, cell) = (change.cell.0, change.cell.1);
             let [x, y, z] = if owner == 0 {
                 [cell[0], 2 * cell[1], cell[2]]
@@ -150,8 +154,20 @@ impl AshfoxRegionalGround {
                     .world_cell(cell)
                     .expect("committed regional cell")
             };
-            let changes = self.changed.entry([x.into(), z.into()]).or_default();
-            changes.insert(y, Self::supports(resident.borrow_world(), change.cell));
+            let key = [x.into(), z.into()];
+            if world.base(change.cell) == Ok(change.after) {
+                if let Some(changes) = self.changed.get_mut(&key) {
+                    changes.remove(&y);
+                    if changes.is_empty() {
+                        self.changed.remove(&key);
+                    }
+                }
+            } else {
+                self.changed
+                    .entry(key)
+                    .or_default()
+                    .insert(y, Self::supports(&world, change.cell));
+            }
         }
     }
 
@@ -189,10 +205,14 @@ impl AshfoxRegionalGround {
         let Some(cells) = &self.cells else {
             return false;
         };
-        let live = cells.live.read().unwrap();
-        let world = live.borrow_world();
-        let covered =
-            |row| Self::supports(world, ashfox_voxel_core::Cell(0, [x as i32, row, z as i32]));
+        let live = cells.live.load();
+        let world = live.snapshot();
+        let covered = |row| {
+            Self::supports(
+                &world,
+                ashfox_voxel_core::Cell(0, [x as i32, row, z as i32]),
+            )
+        };
         let start = y.floor() as i32 + 1;
         changes
             .range(2 * start..)
@@ -220,8 +240,8 @@ impl AshfoxRegionalGround {
         upper: Option<f64>,
     ) -> Option<(Option<i32>, bool, f64)> {
         let changes = self.changed.get(&[bx, bz])?;
-        let resident = self.cells.as_ref()?.live.read().ok()?;
-        let world = resident.borrow_world();
+        let resident = self.cells.as_ref()?.live.load();
+        let world = resident.snapshot();
         let trace = |y, dy| {
             world
                 .ray([bx as f64 + 0.5, y, bz as f64 + 0.5], [0., dy, 0.], 1)
@@ -390,9 +410,9 @@ impl AshfoxRegionalGround {
             min: [x as f64 + 0.25, foot + 0.001, z as f64 + 0.25],
             max: [x as f64 + 0.75, foot + 1.999, z as f64 + 0.75],
         };
-        let resident = self.cells.as_ref()?.live.read().ok()?;
+        let resident = self.cells.as_ref()?.live.load();
         let hit = resident
-            .borrow_world()
+            .snapshot()
             .sweep(bounds, [(u - x) as f64, 0., (v - z) as f64], 1)
             .ok()?;
         Some(hit.is_none())

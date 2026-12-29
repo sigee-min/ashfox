@@ -46,15 +46,10 @@ function record(bytes, builder) {
   };
 }
 
-function instantiate(bytes, arena) {
+function instantiate(bytes) {
   const module = new WebAssembly.Module(bytes);
-  assert.deepEqual(
-    WebAssembly.Module.imports(module)
-      .map((i) => i.module + '.' + i.name)
-      .sort(),
-    ['arena.anchor', 'arena.page', 'arena.ready'],
-  );
-  const api = new WebAssembly.Instance(module, { arena }).exports;
+  assert.deepEqual(WebAssembly.Module.imports(module), []);
+  const api = new WebAssembly.Instance(module).exports;
   assert(api.memory instanceof WebAssembly.Memory);
   const arity = {
     pose_open: 2,
@@ -81,7 +76,14 @@ function instantiate(bytes, arena) {
     resolve: 3,
     model_page: 1,
     change: 7,
-    apply: 2,
+    apply: 3,
+    pin: 0,
+    release: 1,
+    pinned: 5,
+    anchor: 1,
+    cue: 1,
+    project: 1,
+    page: 1,
     room_view: 4,
     in_view: 6,
     known: 11,
@@ -90,7 +92,7 @@ function instantiate(bytes, arena) {
     trace: 11,
     route: 9,
     visit: 1,
-    save: 1,
+    save: 2,
   };
   assert.deepEqual(Object.keys(api).sort(), [...Object.keys(arity), 'memory'].sort());
   for (const [key, n] of Object.entries(arity)) assert.equal(api[key]?.length, n, key);
@@ -106,7 +108,7 @@ function verifyVoxelModule() {
     record(bytes, info.builder),
     'Run node scripts/buildVoxel.js to refresh the voxel module',
   );
-  instantiate(bytes, { page() {}, anchor() {}, ready() {} });
+  instantiate(bytes);
   return bytes;
 }
 
@@ -149,20 +151,17 @@ function reproduce() {
 // Replay the native example's placement, palette, edit sequence and exact quad words.
 function replay(bytes, [palette, dense, ...steps]) {
   replayBrick(bytes, palette, [], dense);
-  replayBrick(bytes, palette, steps);
+  for (const draw of [false, true]) replayBrick(bytes, palette, steps, undefined, draw);
 }
-function replayBrick(bytes, palette, steps, dense) {
-  let quads,
-    ready = false;
-  const api = instantiate(bytes, {
-    anchor() {},
-    ready: () => ready,
-    page(tile, p, n) {
-      assert.equal(tile, 0);
-      quads = Array.from(new Uint32Array(api.memory.buffer, p, n * 2));
-      return true;
-    },
-  });
+function replayBrick(bytes, palette, steps, dense, draw = true) {
+  const api = instantiate(bytes);
+  function project(expected) {
+    assert.equal(api.project(0), 1);
+    const p = api.page(0);
+    const [tile, words, n] = new Uint32Array(api.memory.buffer, p, 3);
+    assert.equal(tile, 1);
+    assert.deepEqual(Array.from(new Uint32Array(api.memory.buffer, words, n * 2)), expected.flat());
+  }
   function input(data) {
     const offset = api.reserve(data.length);
     new Uint8Array(api.memory.buffer, offset, data.length).set(data);
@@ -183,27 +182,60 @@ function replayBrick(bytes, palette, steps, dense) {
   if (dense) tile.set(dense[0], 21);
   tile[12] = 17;
   tile[20] = 1;
+  input(Buffer.from(tile).fill(0, 21));
+  assert.equal(api.tile(-1, 0, 0, 0, 1, 0, 0, 0, 0), 0);
   input(tile);
-  assert.equal(api.tile(0, 0, 0, 0, 2, 0, 0, 0, 0), 0);
+  assert.equal(api.tile(0, 0, 0, 0, 2, 0, 0, 0, 0), 1);
   input(Buffer.from('wd'));
-  const result = api.open(1, 1, 1, 2, 4096, 0, 0, 0);
+  const result = api.open(1, 1, 2, 2, 4096, 0, 0, 0);
   assert(result > 0);
-  if (dense) assert.deepEqual(quads, dense[1].flat());
+  if (dense) project(dense[1]);
+  else if (draw) assert.equal(api.project(0), 1);
   assert(api.resolve(2, 0, 1) < 0);
   for (let i = 0; i < 4; i++) assert.equal(api.resolve(2, i, 2), 3 + i);
   for (const [seq, before, after, expected] of steps) {
     api.begin();
     assert.equal(api.change(0, 15, 15, 15, before, after * 2, 0), 0);
-    ready = false;
-    assert(api.apply(seq - 1, -1) < 0);
-    assert.equal(api.inspect(0, 15, 15, 15), before);
-    ready = true;
-    assert.equal(api.apply(seq - 1, -1), 1);
-    assert.deepEqual(quads, expected.flat());
+    assert.equal(api.apply(seq - 1, -1, 1), -10);
+    if (after) {
+      api.occupant(-15.8, 23.6, 15.1, -15.4, 23.9, 15.7);
+      assert.equal(api.apply(seq - 1, -1, 0), -9);
+      api.begin();
+      assert.equal(api.change(0, 15, 15, 15, before, after * 2, 0), 0);
+    }
+    assert.equal(api.cue(0), 0);
+    const pin = api.pin();
+    assert.equal(api.apply(seq - 1, -1, 0), 1);
+    assert.equal(api.apply(seq - 1, -1, 0), -6);
+    assert.equal(new Float64Array(api.memory.buffer, result, 16)[14], 1);
+    assert.equal(api.pinned(pin, 0, 15, 15, 15), before);
+    assert.equal(api.release(pin), 0);
+    assert.equal(api.pinned(pin, 0, 15, 15, 15), -6);
+    assert.equal(api.save(0, 0), after);
+    if (draw) project(expected);
     assert.equal(api.inspect(0, 15, 15, 15), after);
     api.inspect(0, 14, 15, 15);
-    assert.equal(new Float64Array(api.memory.buffer, result, 1)[0], 3 * after);
+    assert.equal(new Float64Array(api.memory.buffer, result, 1)[0], draw ? 3 * after : 0);
     assert.equal(api.trace(1, -15.5, 23.75, 14.5, 0, 0, 0, 0, 0, 2, 1), after);
+  }
+  if (steps.length) {
+    api.begin();
+    assert.equal(api.apply(steps.length, 0, 0), 1);
+    assert.equal(new Float64Array(api.memory.buffer, result, 16)[14], 0);
+    assert.equal(api.save(0, 0), 0);
+    assert.equal(api.inspect(0, 15, 15, 15), 0);
+    if (draw) assert.equal(api.project(0), 1);
+    api.begin();
+    for (const x of [0, -1]) assert.equal(api.change(0, x, 8, 8, 0, 1, 0), 0);
+    assert.equal(api.apply(steps.length + 1, -1, 0), 2);
+    assert.equal(api.save(0, 0), 2);
+    assert.equal(new Float64Array(api.memory.buffer, result, 2)[1], -1);
+    if (draw) assert.equal(api.project(0), 1);
+    assert.equal(api.inspect(0, -1, 8, 8), 1);
+    api.begin();
+    assert.equal(api.change(0, 1, 8, 8, 0, 1, 0), 0);
+    assert.equal(api.apply(steps.length + 2, -1, 0), -5);
+    assert.equal(api.save(0, 0), 2);
   }
 }
 

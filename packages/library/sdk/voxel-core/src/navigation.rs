@@ -27,7 +27,7 @@ impl World<'_> {
         let Some(t) = self.lookup(k)? else {
             return Ok(0);
         };
-        let id = self.live[t].ids[j];
+        let id = self.ids(t)[j];
         if id == 0 {
             return Ok(63);
         }
@@ -84,7 +84,7 @@ impl World<'_> {
         let words = self.resident().checked_mul(WORDS).ok_or(Error::Capacity)?;
         let seen = seen.get_mut(..words).ok_or(Error::Capacity)?;
         seen.fill(0);
-        seen[self.live.slots[k] as usize * WORDS + i / 64] |= 1 << (i % 64);
+        seen[self.slot(k) * WORDS + i / 64] |= 1 << (i % 64);
         *queue.first_mut().ok_or(Error::Capacity)? = Visit {
             cell: from,
             parent: None,
@@ -100,7 +100,7 @@ impl World<'_> {
             }
             self.connections(p, network, |_, q| {
                 let (t, j) = self.locate(q, false)?.unwrap();
-                let word = &mut seen[self.live.slots[t] as usize * WORDS + j / 64];
+                let word = &mut seen[self.slot(t) * WORDS + j / 64];
                 let bit = 1 << (j % 64);
                 if *word & bit == 0 {
                     *word |= bit;
@@ -117,16 +117,15 @@ impl World<'_> {
         Ok(None)
     }
 }
-impl Pending<'_, '_> {
+impl WorldDiff {
     /// Only anchors whose support changed need an instance visibility update.
     pub fn anchors<'b>(&'b self, anchors: &'b [Anchor]) -> impl Iterator<Item = (u64, bool)> + 'b {
         anchors.iter().filter_map(|a| {
             let i = self
-                .world
-                .edits
+                .cells
                 .binary_search_by_key(&a.support, |e| e.cell)
                 .ok()?;
-            let e = self.world.edits[i];
+            let e = self.cells[i];
             (a.required != 0 && (a.required == e.before || a.required == e.after))
                 .then_some((a.id, a.required == e.after))
         })

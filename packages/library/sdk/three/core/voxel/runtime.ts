@@ -27,7 +27,7 @@ interface VoxelPageSink {
     capacity: number,
   ): boolean;
   anchor(id: number, visible: boolean): void;
-  current(): boolean;
+
   ready(): boolean;
   publish(): void;
   cancel(): void;
@@ -85,7 +85,15 @@ interface VoxelAbi extends VoxelRecordAbi {
     after: number,
     replay: number,
   ): number;
-  apply(revision: number, cut: number): number;
+  cue(index: number): number;
+  pin(): number;
+  release(pin: number): number;
+  pinned(pin: number, tile: number, x: number, y: number, z: number): number;
+  project(full: number): number;
+  page(slot: number): number;
+  anchor(index: number): number;
+
+  apply(revision: number, cut: number, cancelled: number): number;
   cell_box(tile: number, x: number, y: number, z: number, index: number): number;
   known(
     x: number,
@@ -128,7 +136,7 @@ interface VoxelAbi extends VoxelRecordAbi {
     openings: number,
   ): number;
   visit(index: number): number;
-  save(index: number): number;
+  save(index: number, diff: number): number;
   model_page(tile: number): number;
 }
 
@@ -139,6 +147,7 @@ interface VoxelCell {
   z: number;
 }
 interface VoxelChange extends VoxelCell {
+  cues?: number;
   before: number;
   after: number;
 }
@@ -209,22 +218,9 @@ class VoxelRuntime {
   constructor(
     bytes: BufferSource,
     private readonly generation: VoxelGeneration,
-    private readonly sink: VoxelPageSink,
+    private readonly sink?: VoxelPageSink,
   ) {
-    const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
-      arena: {
-        page: this.upload.bind(this),
-        anchor: (id: number, visible: number) => sink.anchor(id, visible !== 0),
-        ready: () => {
-          try {
-            return sink.ready() && this.instance !== undefined;
-          } catch {
-            // Never unwind through a borrowed guest transaction.
-            return false;
-          }
-        },
-      },
-    });
+    const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes));
     this.instance = instance.exports as WebAssembly.Exports & VoxelAbi;
   }
   get abi() {
@@ -239,24 +235,23 @@ class VoxelRuntime {
       if (this.offset) this.results = new Float64Array(buffer, this.offset, 16);
     }
   }
-  private upload(
-    tile: number,
-    words: number,
-    count: number,
-    fractions: number,
-    ranks: number,
-    faces: number,
-    rows: number,
-    light: number,
-    shade: number,
-    bytes: number,
-    x: number,
-    y: number,
-    z: number,
-    empty: number,
-    ends: number,
-    capacity: number,
-  ) {
+  private upload(v: Int32Array) {
+    const tile = v[0]!,
+      words = v[1]!,
+      count = v[2]!,
+      fractions = v[3]!,
+      ranks = v[4]!,
+      faces = v[5]!,
+      rows = v[6]!,
+      light = v[7]!,
+      shade = v[8]!,
+      bytes = v[9]!,
+      x = v[10]!,
+      y = v[11]!,
+      z = v[12]!,
+      empty = v[13]!,
+      ends = v[14]!,
+      capacity = v[15]!;
     this.refresh();
     const n = this.words.byteLength;
     if (
@@ -272,7 +267,7 @@ class VoxelRuntime {
     )
       return false;
     try {
-      return this.sink.page(
+      return this.sink!.page(
         tile,
         this.words,
         words,
@@ -371,12 +366,12 @@ class VoxelRuntime {
       )
         throw new Error('Stale voxel generation');
       this.revisionValue = previous.revision;
-      const n = voxelResult(previous.abi.save(0));
+      const n = voxelResult(previous.abi.save(0, 0));
       previous.refresh();
       const data = previous.results;
       cut = data[6]!;
       for (let i = 0; i < n; i++) {
-        if (i) voxelResult(previous.abi.save(i));
+        if (i) voxelResult(previous.abi.save(i, 0));
         voxelResult(this.abi.change(data[0]!, data[1]!, data[2]!, data[3]!, data[4]!, data[5]!, 0));
       }
     }
@@ -394,19 +389,54 @@ class VoxelRuntime {
       cut,
       previous?.memoryBytes ?? 0,
     );
-    if (offset === -11) {
+    this.offset = voxelResult(offset);
+    if (!voxelRange(abi.memory.buffer.byteLength, this.offset, 128, 8))
+      throw new Error('Voxel generation refused');
+    this.refresh();
+    if (this.sink) this.project(abi, true);
+  }
+  private anchors = 0;
+  private behind = false;
+  retryProjection() {
+    if (this.behind && this.instance && !this.busy) this.draw(this.instance);
+  }
+  private draw(api: VoxelAbi) {
+    if (!this.sink) return;
+    try {
+      this.project(api);
+    } catch {
+      this.behind = true;
+      this.sink.cancel();
+    }
+  }
+  private project(abi: VoxelAbi, initial = false) {
+    const sink = this.sink!;
+    const count = abi.project(Number(initial || this.behind));
+    if (count === -11) {
       const at = new Float64Array(abi.memory.buffer, abi.refused(), 3);
       throw new Error('Voxel capacity exceeded at brick [' + at.join(',') + ']');
     }
-    this.offset = voxelResult(offset);
-    if (!voxelRange(abi.memory.buffer.byteLength, this.offset, 128, 8) || !this.sink.ready())
-      throw new Error('Voxel generation refused');
-    this.words = new Uint32Array(abi.memory.buffer);
-    this.results = new Float64Array(abi.memory.buffer, this.offset, 16);
+    voxelResult(count);
+    for (let i = 0; i < count; i++) {
+      const ptr = voxelResult(abi.page(i));
+      const v = new Int32Array(abi.memory.buffer, ptr, 16);
+      if (!this.upload(v)) throw new Error('Voxel page refused');
+    }
+    for (let i = 0; ; i++) {
+      const row = voxelResult(abi.anchor(i));
+      if (!row) break;
+      sink.anchor((row >>> 1) - 1, (row & 1) !== 0);
+    }
+    if (!sink.ready()) throw new Error('Voxel projection refused');
+    if (!initial) sink.publish();
+    this.behind = false;
   }
   support(c: VoxelCell) {
     voxelAddress(c);
-    return voxelResult(this.abi.support(c.tile, c.x, c.y, c.z));
+    const required = voxelResult(this.abi.support(c.tile, c.x, c.y, c.z));
+    const i = this.anchors++;
+    if (required > 65535) this.sink?.anchor(i, false);
+    return required & 65535;
   }
   get revision() {
     return this.revisionValue;
@@ -455,14 +485,15 @@ class VoxelRuntime {
   visit(cursor: number) {
     return voxelResult(this.abi.visit(voxelInteger(cursor, 1, 0x7fffffff) - 1));
   }
-  save(): VoxelCut {
+  save(diff = false): VoxelCut {
     const { world, digest } = this.generation;
     const cells: VoxelDeltaCell[] = [];
-    const count = voxelResult(this.abi.save(0));
+    const row = (index: number) => this.abi.save(index, Number(diff));
+    const count = voxelResult(row(0));
     this.refresh();
     const v = this.results;
     for (let i = 0; i < count; i++) {
-      if (i) voxelResult(this.abi.save(i));
+      if (i) voxelResult(row(i));
       cells.push({
         placement: this.placements[v[0]!]!,
         cell: [v[1]!, v[2]!, v[3]!],
@@ -508,10 +539,6 @@ class VoxelRuntime {
     cut: number,
   ) {
     this.failure = -5;
-    if (!this.sink.current()) {
-      this.failure = -8;
-      return false;
-    }
     if (changes.length > this.generation.edits || occupants.length > this.generation.steps)
       return false;
     const api = this.abi;
@@ -530,27 +557,29 @@ class VoxelRuntime {
           Number(cut >= 0),
         ),
       );
+      for (let k = 0; k < (c.cues ?? 0); k++) voxelResult(api.cue(i));
     }
     for (let i = 0; i < occupants.length; i++) {
       const { min, max } = occupants[i]!;
       api.occupant(min[0], min[1], min[2], max[0], max[1], max[2]);
     }
     this.busy = true;
-    let accepted = false;
+
     try {
-      this.failure = api.apply(voxelInteger(expected), cut);
-      accepted = this.failure >= 0;
+      this.failure = api.apply(
+        voxelInteger(expected),
+        cut,
+        Number(this.lifetime?.aborted ?? false),
+      );
+      const accepted = this.failure >= 0;
       if (accepted) {
-        this.sink.publish();
         this.revisionValue++;
+        this.draw(api);
       }
       return accepted;
     } finally {
       this.busy = false;
       if (this.instance) this.refresh();
-      if (!accepted) {
-        this.sink.cancel();
-      }
     }
   }
   retainUntil(signal: AbortSignal) {
@@ -564,8 +593,8 @@ class VoxelRuntime {
     this.instance = undefined;
     this.words = new Uint32Array(0);
     this.results = new Float64Array(0);
-    this.sink.dispose();
+    this.sink?.dispose();
   }
 }
 export { VoxelRuntime };
-export type { VoxelPoint, VoxelPageSink, VoxelGeneration };
+export type { VoxelPoint, VoxelPageSink, VoxelGeneration, VoxelDeltaCell };
