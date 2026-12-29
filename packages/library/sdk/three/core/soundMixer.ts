@@ -8,11 +8,11 @@ import {
   type ImpactSound,
   type ImpactVoice,
 } from '../../spec/impact';
-import { LOOK_QUALITY_TIERS } from '../../spec/look';
+import { STOCK_QUALITY } from '../../spec/look';
 import { WORLD_AMBIENCE_TUNING } from '../../spec/ambience';
 import type { AshfoxSoundVariant } from './types';
 
-const soundLimit = LOOK_QUALITY_TIERS.ultra.ambientVoicesMax;
+const soundLimit = STOCK_QUALITY.ultra.ambientVoicesMax;
 type SoundCategory = ImpactSound['category'];
 interface SoundHistory {
   tick: number;

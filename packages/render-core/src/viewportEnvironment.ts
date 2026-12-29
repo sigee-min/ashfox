@@ -17,7 +17,7 @@ import {
   type AshfoxAerialUniforms,
 } from '../../library/sdk/three/observation';
 import {
-  LOOK_QUALITY_TIERS,
+  STOCK_QUALITY,
   type LookQualityTier,
   type ResolvedLook,
 } from '../../../packages/library/sdk/spec/look';
@@ -420,7 +420,7 @@ const createEnclosedRig = (
       const subject = subjects.get(scene.children.find((child) => subjects.has(child))!);
       const sun = atmosphere.getObjectByName('ashfoxWorldSunLight') as THREE.DirectionalLight;
       if (!subject) throw new Error('Enclosed rendering needs a prepared subject in the scene');
-      fitSunShadow(sun, subject.bounds, LOOK_QUALITY_TIERS[quality].csmMapSize);
+      fitSunShadow(sun, subject.bounds, STOCK_QUALITY[quality].csmMapSize);
       probeSky = bindEnclosedSky(scene, subject, probeSky);
       // A build replay moves its cut; the occluders are baked again every four blocks of it.
       const plane = subject.materials[0]?.clippingPlanes?.[0];

@@ -1,3 +1,4 @@
+import { resolveQuality } from '../../spec/quality';
 import type { BlockCue } from '../../spec/gameplay/edits';
 import type { AshfoxServices } from './vfx';
 import type { AshfoxManifest } from './types';
@@ -24,7 +25,7 @@ import {
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
 import type { AshfoxRuntimeOptions } from './types';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
+import { STOCK_QUALITY, type LookQualityTier } from '../../spec/look';
 import type { ResolvedCamera } from '../../spec/camera';
 import {
   createRegionalDraw,
@@ -140,14 +141,10 @@ function voxelShadowInView(
   return true;
 }
 
-/** Blocks of distance for each tick a tile may be off, before it gives way to its children. */
-const REACH: Record<LookQualityTier, number> = { mobile: 4, balanced: 6, high: 8, ultra: 10 };
-const RESIDENT_MB: Record<LookQualityTier, number> = {
-  mobile: 64,
-  balanced: 128,
-  high: 192,
-  ultra: 256,
-};
+const overrideQuality = (
+  profile: RegionalScene['quality'],
+  tier?: LookQualityTier,
+): RegionalScene['quality'] => (tier ? { ...profile, ...resolveQuality(tier) } : profile);
 const STREAM_BUDGET = {
   requests: 6,
   requestBytes: REGIONAL_REQUEST_BYTES,
@@ -326,12 +323,13 @@ class RegionalWorld {
 
   constructor(
     private readonly options: AshfoxRegionalWorldOptions,
-    private quality: LookQualityTier,
+    private settings: RegionalScene['quality'],
     private readonly source: RegionalSource,
     private readonly world: RegionalScene,
     private readonly life: AbortController,
     private readonly stop: () => void,
   ) {
+    const quality = settings.look;
     const { header, tiles } = source.index;
     this.extent = extentOf(source.index);
     const { bm, heightMin, heightMax, min, max } = this.extent;
@@ -441,7 +439,7 @@ class RegionalWorld {
       this.draw,
       () => this.reader!,
       life.signal,
-      RESIDENT_MB[quality] << 20,
+      STOCK_QUALITY[quality].residentMb << 20,
       this.events,
       this.bricks.next,
       async (current, data, signal) => {
@@ -886,7 +884,7 @@ class RegionalWorld {
         target.projection.clone().multiply(target.view).multiply(target.model),
       );
     const box = this.boxScratch;
-    const reach = LOOK_QUALITY_TIERS[this.quality].csmMaxFar;
+    const reach = STOCK_QUALITY[this.quality].csmMaxFar;
     const sun = this.sun.clone().transformDirection(this.root.matrixWorld.clone().invert());
     return {
       casts: (at) => {
@@ -991,7 +989,7 @@ class RegionalWorld {
     this.stream.prepare(
       (tile) => this.edgeScale(tile, m, half),
       [Math.floor(position.x / this.extent.bm), Math.floor(position.z / this.extent.bm)],
-      REACH[this.quality],
+      STOCK_QUALITY[this.quality].reach,
     );
   }
 
@@ -1048,7 +1046,8 @@ class RegionalWorld {
       roomField: this.lighting.rooms,
       root: this.root,
       renderer: this.options.renderer,
-      tier: this.quality,
+      tier: this.settings.gi,
+      sunTier: this.settings.look,
       getResidentChunks: this.bricks.resident,
       eye: this.eyePoint,
     });
@@ -1160,7 +1159,7 @@ class RegionalWorld {
     await this.startBackground();
     if (this.disposed) return this.stats();
     this.lookFrom(target);
-    this.retarget(REACH[this.quality]);
+    this.retarget(STOCK_QUALITY[this.quality].reach);
     this.furnish();
     await this.stream.settle(this.rank, () => this.furnish());
     if (this.stream.pageError) return this.stats();
@@ -1332,6 +1331,7 @@ class RegionalWorld {
   private createAtmosphere(camera: THREE.Camera | undefined, enabled: boolean) {
     this.releaseSky ??= registerSkyBakeOwner(this.options.renderer);
     const atmosphere = createAshfoxWorldAtmosphere(this.options.scene, this.options.renderer, {
+      clearAirM: this.world.artDirection.atmosphere.clearAirM,
       quality: this.quality,
       wetnessController: this.wetness,
       startSky: (sky, anchors, fill) => {
@@ -1365,7 +1365,7 @@ class RegionalWorld {
     this.spatial.frame();
     this.frameDelta = still ? 0 : dt;
     if (camera) this.lookFrom(camera);
-    this.retarget(REACH[this.quality]);
+    this.retarget(STOCK_QUALITY[this.quality].reach);
     // Finish the turn within approach range plus one tile of movement.
     // Once the camera leaves the spawn block, approach demand wins immediately.
     const approach = REGIONAL_INTERIOR_LOAD_METERS + this.extent.side;
@@ -1455,9 +1455,20 @@ class RegionalWorld {
     this.water.updateUnderwater(scene, camera, true);
   };
 
+  private get quality() {
+    return this.settings.look;
+  }
   private setQuality(tier: LookQualityTier): void {
-    if (this.disposed || this.quality === tier) return;
-    const quality = (this.quality = readWorldQuality(tier));
+    if (this.disposed) return;
+    const quality = readWorldQuality(tier);
+    if (
+      this.quality === quality &&
+      this.settings.post === tier &&
+      this.settings.gi === tier &&
+      this.settings.sampling === tier
+    )
+      return;
+    this.settings = overrideQuality(this.world.quality, quality);
     (this.root.userData.worldMeta as { quality?: LookQualityTier }).quality = quality;
     this.weather.setQuality(quality);
     this.lighting.setQuality(quality, this.options.scene);
@@ -1617,7 +1628,7 @@ class RegionalWorld {
   }
 
   private ensurePost() {
-    return (this.post ??= new AshfoxPostGraph(this.options.renderer, this.quality));
+    return (this.post ??= new AshfoxPostGraph(this.options.renderer, this.settings.post));
   }
 
   private render(camera: THREE.Camera, options?: AshfoxWorldRenderOptions): boolean {
@@ -1641,6 +1652,8 @@ class RegionalWorld {
       producers,
       exposureEv: sceneExposure(root, camera, cut),
       filmGrade: meta.atmosphere.grade,
+      bloom: this.settings.bloom,
+      sampling: this.settings.sampling,
       dtSeconds,
       windTime: this.clock.value,
       waveTime: this.water.time.value,
@@ -1734,6 +1747,7 @@ class RegionalWorld {
       atmosphere: () => this.atmosphere,
       producers: () => this.producers,
       post: () => this.post?.getStats(),
+      quality: () => this.settings,
     };
     return {
       id: world.id,
@@ -1767,6 +1781,9 @@ class RegionalWorld {
       },
       get producers() {
         return state.producers();
+      },
+      get effectiveQuality() {
+        return state.quality();
       },
       get postStats() {
         return state.post();
@@ -1845,7 +1862,7 @@ export async function loadRegionalWorld(
     30000,
   );
   try {
-    const quality = readWorldQuality(options.quality ?? 'balanced');
+    const override = options.quality === undefined ? undefined : readWorldQuality(options.quality);
     const fetchFn = options.fetchFn ?? fetch;
     const life = new AbortController();
     const stop = (): void => life.abort(signal.reason);
@@ -1854,7 +1871,7 @@ export async function loadRegionalWorld(
       fetchFn,
       signal,
       sha256,
-      residentBytes: RESIDENT_MB[quality] << 20,
+      residentBytes: STOCK_QUALITY[override ?? 'balanced'].residentMb << 20,
     });
     const localPack = await regionalPack(source, url, signal);
     const sceneFile = await source.file(source.index.header.scene, signal);
@@ -1862,7 +1879,7 @@ export async function loadRegionalWorld(
     signal?.throwIfAborted();
     const regional = new RegionalWorld(
       { ...options, localPack, signal },
-      quality,
+      overrideQuality(world.quality, override),
       source,
       world,
       life,

@@ -1,4 +1,4 @@
-import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../library/sdk/spec/look';
+import { STOCK_QUALITY, type LookQualitySpec } from '../../../library/sdk/spec/look';
 import { burstLayout } from './flipbook';
 import type { VfxRecipe } from './contract';
 import { planVfxRasterSize } from './textures';
@@ -13,7 +13,7 @@ export class VfxBudgetError extends RangeError {
 
 export const preflightVfxBudget = (
   { elements, emitters }: VfxRecipe,
-  tier: LookQualitySpec = LOOK_QUALITY_TIERS.mobile,
+  tier: LookQualitySpec = STOCK_QUALITY.mobile,
 ): void => {
   const draws = elements.length + emitters.length;
   if (draws > tier.ambientDrawCallsMax)
@@ -43,6 +43,6 @@ export function keyLayout(texels: number) {
 }
 
 export function checkKeyBytes(bytes: number) {
-  const max = effectAtlasBytes(LOOK_QUALITY_TIERS.mobile);
+  const max = effectAtlasBytes(STOCK_QUALITY.mobile);
   if (bytes > max) throw new VfxBudgetError(`keyBytes ${bytes} exceeds max ${max}`);
 }

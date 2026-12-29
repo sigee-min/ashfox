@@ -25,15 +25,11 @@ float ashfoxHeightFogOpticalDepth(float dist, float camY, float worldY, float re
   return rho * d * (below + (1.0 - below) * exp(-k * h0) * hTerm);
 }
 
-// Canonical clear near-air distance (m) matching ART_DIRECTION_BOUNDS.clearAirMinM.
-const float ASHFOX_AERIAL_CLEAR_AIR_M = 40.0;
-
-// Exponential height fog + optional valley mist starting at ASHFOX_AERIAL_CLEAR_AIR_M along the ray.
-// Returns vec4(inscatter, fogAlpha) with exact (0, 0, 0, 0) (T=1, scatter=0) up to 40 m.
-vec4 ashfoxEvalAerialFog(float dist, float camY, float worldY, float refY, float density, float heightFalloff, float mistAltitude, float mistDensity, vec3 skyScatter, float skyAccess, float cameraSubterranean) {
-  if (dist <= ASHFOX_AERIAL_CLEAR_AIR_M) { return vec4(0.0, 0.0, 0.0, 0.0); }
-  float y0 = mix(camY, worldY, ASHFOX_AERIAL_CLEAR_AIR_M / dist);
-  float segDist = dist - ASHFOX_AERIAL_CLEAR_AIR_M;
+// Distance before the first participating medium, in metres.
+vec4 ashfoxEvalAerialFog(float clearAirM, float dist, float camY, float worldY, float refY, float density, float heightFalloff, float mistAltitude, float mistDensity, vec3 skyScatter, float skyAccess, float cameraSubterranean) {
+  if (dist <= clearAirM) { return vec4(0.0, 0.0, 0.0, 0.0); }
+  float y0 = mix(camY, worldY, clearAirM / dist);
+  float segDist = dist - clearAirM;
   float od = ashfoxHeightFogOpticalDepth(segDist, y0, worldY, refY, density, heightFalloff);
   od += ashfoxHeightFogOpticalDepth(segDist, y0, worldY, mistAltitude, mistDensity, max(heightFalloff * 3.0, 0.04));
   if (od <= 0.0) { return vec4(0.0, 0.0, 0.0, 0.0); }
@@ -44,7 +40,7 @@ vec4 ashfoxEvalAerialFog(float dist, float camY, float worldY, float refY, float
 }
 
 // Shared zero-loop physical-sky aerial perspective, height fog, and valley mist (Three.js).
-vec4 ashfoxEvalNativeAerial(vec3 camPos, vec3 worldPos, float refY, float density, float heightFalloff, vec2 valleyMist, vec3 horizonBase, vec3 horizonRayleigh, vec3 horizonMie, vec3 upperRayleigh, vec3 sunDir, float skyAccess, float cameraSubterranean) {
+vec4 ashfoxEvalNativeAerial(float clearAirM, vec3 camPos, vec3 worldPos, float refY, float density, float heightFalloff, vec2 valleyMist, vec3 horizonBase, vec3 horizonRayleigh, vec3 horizonMie, vec3 upperRayleigh, vec3 sunDir, float skyAccess, float cameraSubterranean) {
   vec3 ray = worldPos - camPos;
   float dist = length(ray);
   vec3 dir = ray / max(dist, 0.0001);
@@ -61,5 +57,5 @@ vec4 ashfoxEvalNativeAerial(vec3 camPos, vec3 worldPos, float refY, float densit
   vec3 rVec = mix(horizonRayleigh, upperRayleigh, saturate(dm / 0.139));
   vec3 mVec = horizonMie / (1.0 + dm * 38.0);
   vec3 scatter = max(horizonBase + rVec * phaseR + mVec * phaseM, vec3(0.0, 0.0, 0.0));
-  return ashfoxEvalAerialFog(dist, camPos.y, worldPos.y, refY, density, heightFalloff, valleyMist.x, valleyMist.y, scatter, skyAccess, cameraSubterranean);
+  return ashfoxEvalAerialFog(clearAirM, dist, camPos.y, worldPos.y, refY, density, heightFalloff, valleyMist.x, valleyMist.y, scatter, skyAccess, cameraSubterranean);
 }

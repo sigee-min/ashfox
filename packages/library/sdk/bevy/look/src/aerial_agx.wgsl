@@ -1,4 +1,4 @@
-// Canonical Ashfox physical sky background + 40 m clear-air height-dependent aerial fog
+// Canonical Ashfox physical sky background + profile-driven height-dependent aerial fog
 // + single AgX display transform. Concatenated with `agx.wgsl` and `atmosphere.wgsl`.
 
 struct AshfoxView {
@@ -21,7 +21,7 @@ struct AshfoxAerialAgxSettings {
     fog_color: vec4<f32>,
     // x = density (m^-1), y = height_falloff (m^-1), z = mist_altitude (m), w = mist_density (m^-1)
     fog_params: vec4<f32>,
-    // x = ref_y (m), y = clear_air_m (40.0), z = exposure_mul (1.0), w = has_depth (1.0 or 0.0)
+    // x = ref_y (m), y = clear_air_m, z = exposure_mul (1.0), w = has_depth (1.0 or 0.0)
     view_params: vec4<f32>,
     // xyz = sun direction toward sky, w = mie_halo
     sky_sun_dir: vec4<f32>,

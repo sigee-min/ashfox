@@ -1,7 +1,8 @@
 import regionalVectors from '../../../../library/sdk/spec/regionalVectors.json';
 import { compareText } from '@ashfox/internal-contracts';
 import { WORLD_LIGHT_BINDINGS } from '../../../../library/sdk/spec/lightBake';
-import { POST_BLOOM } from '../../../../library/sdk/spec/post';
+import { STOCK_ART_TARGETS } from '../../../../library/sdk/spec/artDirection';
+import { POST_BLOOM, STOCK_QUALITY } from '../../../../library/sdk/spec/quality';
 import type { HookAstValue, HookSchemaDecl, HookSchemaField } from '../../hooks/contract';
 import { resolveSdkMajor, type GeneratedSdkFile, type SdkGenerationOptions } from '../contract';
 import {
@@ -126,6 +127,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'look/Cargo.toml',
   'look/src/aerial_agx.wgsl',
   'look/src/agx.wgsl',
+  'look/src/bloom.rs',
   'look/src/art_direction.rs',
   'look/src/art_direction/evaluation.rs',
   'look/src/art_direction/validation.rs',
@@ -404,12 +406,37 @@ const lightSpecRs = [
   '',
 ].join('\n');
 
-const bloomRs = `// Generated from spec/post.ts by emitBevySdk.
-pub(super) const BLOOM: super::BloomPlan = super::BloomPlan {
-    onset: ${POST_BLOOM.onset}_f32,
-    knee: ${POST_BLOOM.knee}_f32,
-    energy: ${POST_BLOOM.energy}_f32,
-};
+const qualityRs = `// Generated from spec/quality.ts and spec/artDirection.ts by emitBevySdk.
+use super::{BloomPlan, QualityLevel};
+pub(super) const CLEAR_AIR_M: f32 = ${STOCK_ART_TARGETS.clearAirMinM}_f32;
+impl Default for BloomPlan {
+    fn default() -> Self {
+        Self {
+            onset: ${POST_BLOOM.onset}_f32,
+            knee: ${POST_BLOOM.knee}_f32,
+            energy: ${POST_BLOOM.energy}_f32,
+        }
+    }
+}
+impl QualityLevel {
+    pub(super) fn settings(self) -> super::NativeSettings {
+        match self {
+${Object.entries(STOCK_QUALITY)
+  .map(
+    ([name, row]) => `            Self::${toPascalCase(name)} => super::NativeSettings {
+                lights: (${row.maxPointLights}, ${row.shadowedPointLights}),
+                #[cfg(feature = "render")]
+                bloom_size: ${row.native.bloomSize},
+                #[cfg(feature = "render")]
+                occlusion: bevy::pbr::ScreenSpaceAmbientOcclusionQualityLevel::${row.native.occlusion},
+                #[cfg(feature = "render")]
+                reconstruction: bevy::anti_alias::smaa::SmaaPreset::${row.native.reconstruction},
+            },`,
+  )
+  .join('\n')}
+        }
+    }
+}
 `;
 
 /** Emit the validated Bevy `=0.20.1` workspace with allowlisted relative paths and generated hooks. */
@@ -436,8 +463,8 @@ export const emitBevySdk = (options?: SdkGenerationOptions): readonly GeneratedS
     }),
     Object.freeze({
       target: 'bevy' as const,
-      fileName: 'bevy/look/src/bloom.rs',
-      content: bloomRs,
+      fileName: 'bevy/look/src/stock.rs',
+      content: qualityRs,
     }),
     Object.freeze({
       target: 'bevy' as const,

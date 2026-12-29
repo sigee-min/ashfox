@@ -54,6 +54,11 @@ export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>
     ],
     help: 'Moving thing for populate.use; a design adds behaviour, and flight_clearance = 4b; (b or m) makes it fly.',
   },
+  quality: {
+    designs: ['quality_profile'],
+    forms: ['export design <name> : quality_profile { base = balanced; }'],
+    help: 'World rendering profile.',
+  },
   look: {
     forms: ['export look <name> { preset = sunlit_voxel; ... }'],
     help: 'A look block (preset, sun, fog, clouds, weather) for world look.',

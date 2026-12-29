@@ -1,3 +1,4 @@
+import { POST_BLOOM, STOCK_QUALITY, type BloomSettings } from '../../../spec/quality';
 /**
  * Post-processing configuration contracts, defaults, and shader material factory.
  */
@@ -7,8 +8,6 @@ import {
   DEFAULT_AUTO_EXPOSURE,
   DEFAULT_POST_FILM_GRADE,
   DEFAULT_POST_PASS_FLAGS,
-  POST_BLOOM,
-  TEMPORAL_CAMERA_TIERS,
   validateAutoExposureConfig,
   type AutoExposureConfig,
   type ExposureMode,
@@ -31,6 +30,8 @@ export interface ExposureFrame {
 }
 
 export interface PostRenderOptions {
+  readonly bloom?: BloomSettings;
+  readonly sampling?: LookQualityTier;
   readonly effectWeight?: number;
   readonly exposureEv?: number;
   readonly exposureMode?: ExposureMode;
@@ -111,7 +112,6 @@ export const makePostStats = (
   useAutoExp = false,
   useTaa = false,
 ): PostFrameStats => {
-  const camSpec = TEMPORAL_CAMERA_TIERS[tier];
   return {
     width,
     height,
@@ -122,7 +122,7 @@ export const makePostStats = (
     targetAllocations,
     passesExecuted,
     jitterIndex,
-    jitterFrames: useTaa ? camSpec.jitterFrames : jitterFrames,
+    jitterFrames,
     exposureMode: useAutoExp ? 'auto' : 'manual',
     exposureEv: ev,
     taaActive: useTaa,
@@ -303,7 +303,7 @@ export function createPostPassMaterials(
       uJitterUv: s.jitterUv,
       uHistoryValid: 0,
       uHistoryRatio: 1,
-      uBaseAlpha: TEMPORAL_CAMERA_TIERS.high.taaBaseAlpha,
+      uBaseAlpha: STOCK_QUALITY.high.sampling.taaBaseAlpha,
       uUseTaa: 1,
     }),
     composite: mk(

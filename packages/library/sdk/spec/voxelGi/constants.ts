@@ -63,29 +63,6 @@ export const VOXEL_GI_ATLAS_ROWS = 8;
 export const VOXEL_GI_ATLAS_WIDTH = VOXEL_GI_ATLAS_COLS * VOXEL_GI_SLICE_WIDTH;
 export const VOXEL_GI_ATLAS_HEIGHT = VOXEL_GI_ATLAS_ROWS * VOXEL_GI_SLICE_HEIGHT;
 
-const tierCfg = (
-  propagationIterations: number,
-  dirtyBricksPerFrame: number,
-  bounces: number,
-  coneSteps: number,
-): VoxelGiTierConfig =>
-  Object.freeze({
-    enabled: true,
-    propagationIterations,
-    dirtyBricksPerFrame,
-    maxBricks: 64,
-    atlasCols: VOXEL_GI_ATLAS_COLS,
-    atlasRows: VOXEL_GI_ATLAS_ROWS,
-    bounces,
-    coneSteps,
-  });
-
-export const VOXEL_GI_TIERS: Readonly<Record<VoxelGiTier, VoxelGiTierConfig>> = Object.freeze({
-  balanced: tierCfg(2, 4, 1, 8),
-  high: tierCfg(3, 8, 2, 12),
-  ultra: tierCfg(4, 16, 3, 16),
-});
-
 export interface VoxelGiSample {
   readonly r: number;
   readonly g: number;
@@ -139,40 +116,6 @@ export interface VoxelRayTierConfig {
   readonly residentBytes: number;
   readonly dirtyBricksPerFrame: number;
 }
-
-const rayTierCfg = (
-  maxSteps: number,
-  maxReachM: number,
-  giRays: number,
-  areaShadowRays: number,
-  indirectionBricks: readonly [number, number, number],
-  poolBricks: readonly [number, number, number],
-  dirtyBricksPerFrame: number,
-): VoxelRayTierConfig => {
-  const maxBricks = poolBricks[0] * poolBricks[1] * poolBricks[2];
-  const indirBytes = indirectionBricks[0] * indirectionBricks[1] * indirectionBricks[2] * 4;
-  const poolBytes = maxBricks * VOXEL_RAY_CELL_COUNT * 8;
-  return Object.freeze({
-    enabled: maxBricks > 0,
-    maxSteps,
-    maxReachM,
-    giRays,
-    areaShadowRays,
-    indirectionBricks,
-    poolBricks,
-    maxBricks,
-    residentBytes: indirBytes + poolBytes,
-    dirtyBricksPerFrame,
-  });
-};
-
-/** Single canonical per-tier budget table for 1 m voxel DDA tracing. */
-export const VOXEL_RAY_TIERS: Readonly<Record<VoxelRayTier, VoxelRayTierConfig>> = Object.freeze({
-  mobile: rayTierCfg(0, 0, 0, 0, [0, 0, 0], [0, 0, 0], 0),
-  balanced: rayTierCfg(32, 28, 2, 2, [16, 8, 16], [16, 4, 8], 16),
-  high: rayTierCfg(64, 56, 4, 4, [32, 12, 32], [16, 9, 16], 32),
-  ultra: rayTierCfg(96, 80, 6, 6, [32, 16, 32], [16, 16, 16], 64),
-});
 
 /** Local cell index inside a pure `8 x 8 x 8` 1 m ray brick (`lx, ly, lz` in `[0, 7]`). */
 export const voxelRayCellIndex = (lx: number, ly: number, lz: number): number =>

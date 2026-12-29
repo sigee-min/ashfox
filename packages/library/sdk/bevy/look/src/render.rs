@@ -29,8 +29,7 @@ use crate::wet_material::{
     WET_EXT_SHADER_HANDLE, build_wet_extension_shader,
 };
 use crate::{
-    AERIAL_CLEAR_AIR_M, AshfoxLookPlan, AshfoxLookRegistry, EnvironmentEnergySource,
-    LookDiagnostic, TonemappingPlan,
+    AshfoxLookPlan, AshfoxLookRegistry, EnvironmentEnergySource, LookDiagnostic, TonemappingPlan,
 };
 use ashfox_bevy_foundation::{AshfoxSet, AssetKey};
 use bevy::anti_alias::smaa::{Smaa, SmaaPlugin};
@@ -65,8 +64,7 @@ use bevy::math::{Quat, Vec3, Vec4};
 use bevy::pbr::gltf::standard_material_from_gltf_material;
 use bevy::pbr::{
     DistanceFog, Material, MaterialPlugin, MeshMaterial3d, ScreenSpaceAmbientOcclusion,
-    ScreenSpaceAmbientOcclusionQualityLevel, ScreenSpaceTransmission,
-    ScreenSpaceTransmissionQuality, StandardMaterial,
+    ScreenSpaceTransmission, ScreenSpaceTransmissionQuality, StandardMaterial,
 };
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter};
@@ -853,12 +851,6 @@ pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) 
                 DebandDither::Disabled,
                 // Keep the mesh and prepass keys stable as room exposure changes.
                 Msaa::Off,
-                Smaa::default(),
-                ScreenSpaceAmbientOcclusion {
-                    quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Medium,
-                    radius: 0.38,
-                    ..Default::default()
-                },
             ));
         },
     );
@@ -1076,7 +1068,7 @@ fn sync_look_cameras(
                     plan.fog.mist_density,
                 ),
                 // `view.exposure` is already applied by Bevy PBR; sky/fog share the same linear units.
-                view_params: Vec4::new(0.0, AERIAL_CLEAR_AIR_M, 1.0, 1.0),
+                view_params: Vec4::new(0.0, plan.fog.clear_air_m, 1.0, 1.0),
                 sky_sun_dir: Vec4::new(s.sun_dir[0], s.sun_dir[1], s.sun_dir[2], s.mie_halo),
                 direct_normal: Vec3::from_array(s.direct_normal).extend(0.),
                 sky_sun_color: Vec4::new(
@@ -1119,12 +1111,23 @@ fn sync_look_cameras(
                 ),
             };
             // Bevy PBR has already applied view.exposure to the HDR attachment.
-            let bloom = plan.bloom;
+            let preset = plan.quality.sampling.settings().reconstruction;
+            let quality_level = plan.quality.gi.settings().occlusion;
+            cmd.insert((
+                Smaa { preset },
+                ScreenSpaceAmbientOcclusion {
+                    quality_level,
+                    radius: 0.38,
+                    ..Default::default()
+                },
+            ));
+            let bloom = plan.quality.bloom;
             if bloom.energy > 0. {
                 let knee = bloom.knee.max(0.);
                 let threshold = (bloom.onset.max(0.) + knee).min(f32::MAX);
                 cmd.insert(Bloom {
                     intensity: bloom.energy,
+                    max_mip_dimension: plan.quality.post.settings().bloom_size,
                     low_frequency_boost: 0.,
                     prefilter: BloomPrefilter {
                         threshold,

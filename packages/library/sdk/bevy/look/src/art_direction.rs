@@ -20,8 +20,6 @@ use std::collections::BTreeMap;
 
 /// Canonical schema version for the portable Color Script wire contract.
 pub const ART_DIRECTION_SCHEMA_VERSION: u64 = 1;
-/// Minimum and canonical clear near-air distance in metres.
-pub const ART_DIRECTION_CLEAR_AIR_MIN_M: f64 = 40.0;
 
 const MAX_SAFE_INT: f64 = 9_007_199_254_740_991.0;
 
@@ -214,7 +212,7 @@ pub struct ArtDirectionAtmosphereLayer {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtDirectionAtmosphere {
-    /// Clear near-air radius in metres (`>= 40`).
+    /// Clear near-air radius in metres.
     pub clear_air_m: f64,
     /// Distinguishes authored layers from explicitly clear air.
     pub media_kind: ArtDirectionMediaKind,
@@ -292,7 +290,7 @@ pub struct ArtDirectionContract {
     pub precedence: Vec<String>,
     /// Wet/dry and energy combination order.
     pub combination_order: Vec<String>,
-    /// Relative luminance band tolerance in `[0.08, 0.12]`.
+    /// Relative luminance band tolerance in `[0, 1]`.
     pub luminance_tolerance: f64,
     /// Ordered luminance bands (`roofs`, `terrain`, `roads`, `walls`).
     pub luminance_bands: BTreeMap<ArtDirectionBandId, ArtDirectionBand>,

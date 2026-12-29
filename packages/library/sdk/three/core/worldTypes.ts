@@ -56,6 +56,7 @@ export interface AshfoxWorldWaterEnv {
     readonly uAerialSunDir: { value: THREE.Vector3 };
     readonly uAerialFogDensity: { value: number };
     readonly uAerialHeightFalloff: { value: number };
+    readonly uAerialClearAirM: { value: number };
     readonly uAerialRefY: { value: number };
     readonly uAerialMistAltitude: { value: number };
     readonly uAerialMistDensity: { value: number };

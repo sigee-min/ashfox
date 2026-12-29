@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../library/sdk/spec/look';
+import { STOCK_QUALITY, type LookQualityTier } from '../../../library/sdk/spec/look';
 import {
   LPV_COS_C0,
   createVoxelGiBrick,
@@ -18,7 +18,7 @@ import { baseAtmosphere } from '../support/worldatmo';
     ['balanced', 2, 2, 2, 1],
     ['mobile', 0, 1, 1, 1],
   ] as [LookQualityTier, number, number, number, number][]) {
-    const spec = LOOK_QUALITY_TIERS[tier];
+    const spec = STOCK_QUALITY[tier];
     assert.deepEqual(
       [spec.msaaSamples, spec.csmCascades, spec.cloudLayers, spec.waterCausticOctaves],
       [msaa, csmCascades, cloudLayers, waterCaustics],
@@ -29,7 +29,8 @@ import { baseAtmosphere } from '../support/worldatmo';
 // 2. Real Chrome WebGL2 execution: direct Three.js sky + AshfoxPostGraph auto-exposure/TAA/UI.
 const BROWSER_SKY = `
 import * as THREE from 'three';
-import { POST_QUALITY_TIERS, TEMPORAL_CAMERA_TIERS, planPostTargets } from './packages/library/sdk/spec/post';
+import { STOCK_QUALITY } from './packages/library/sdk/spec/quality';
+import { planPostTargets } from './packages/library/sdk/spec/post';
 import { createWaterSurfaceRegistry } from './packages/library/sdk/three/core/worldWaterMount';
 import { renderSky, skyModes } from './packages/sdk/tests/support/skypixels';
 import { registerWorldSunVisibilityPass } from './packages/library/sdk/three/core/sunVisibility';
@@ -168,8 +169,8 @@ export async function run(atmosphere) {
       eq(postPool.bloomUp.length, Math.max(0, postPool.bloomDown.length - 1), 'Bloom reconstruction');
       postPool.release();
       if (cap.tier !== tier || cap.width !== w || cap.height !== h || w !== gl.drawingBufferWidth || h !== gl.drawingBufferHeight ||
-          cap.budgetBytes !== Math.floor(POST_QUALITY_TIERS[tier].transientBudgetMb * 2**20 * scale) ||
-          cap.temporalBudgetBytes !== Math.floor(TEMPORAL_CAMERA_TIERS[tier].extraBudgetMb * 2**20 * scale) ||
+          cap.budgetBytes !== Math.floor(STOCK_QUALITY[tier].post.transientBudgetMb * 2**20 * scale) ||
+          cap.temporalBudgetBytes !== Math.floor(STOCK_QUALITY[tier].sampling.extraBudgetMb * 2**20 * scale) ||
           cap.transientBytes !== plan.transientBytes || cap.temporalBytes !== plan.temporalBytes ||
           cap.transientBytes > cap.budgetBytes || cap.temporalBytes > cap.temporalBudgetBytes ||
           cap.taaActive !== (tier !== 'mobile') || (tier === 'balanced' && scale > 1 && cap.passesExecuted !== 24))

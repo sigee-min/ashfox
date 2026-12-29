@@ -93,7 +93,7 @@ registerTest(
     for (const s of stages) {
       const fogIdx = aerialExprs.length;
       aerialExprs.push(
-        `ashfoxEvalNativeAerial(vec3(0.0,20.0,0.0), vec3(2000.0,20.0,0.0), ${gf(s.refY)}, ${gf(s.density)}, ${gf(s.falloff)}, ${gv(s.mist)}, ${s.basis.map(gv).join(', ')}, ${gv(s.sunDir)}, 1.0, 0.0)`,
+        `ashfoxEvalNativeAerial(40.0, vec3(0.0,20.0,0.0), vec3(2000.0,20.0,0.0), ${gf(s.refY)}, ${gf(s.density)}, ${gf(s.falloff)}, ${gv(s.mist)}, ${s.basis.map(gv).join(', ')}, ${gv(s.sunDir)}, 1.0, 0.0)`,
       );
       const skyIdx = aerialExprs.length;
       aerialExprs.push(
@@ -125,8 +125,8 @@ registerTest(
       `vec4(ashfoxEvalPhysicalSky(vec3(0.0,1.0,0.0), ${gv(sunDir(-14))}, vec3(1.0,0.96,0.9), vec3(0.02,0.03,0.05), vec3(0.02,0.03,0.05), 0.25, 0.35, ${SKY_SAMPLES.view}, ${SKY_SAMPLES.sun}), 1.0)`,
       `ashfoxEvalCloudLayers(0, vec3(0.0,0.5,0.86), ${gv(sunDir(40))}, vec3(1.0,0.95,0.88), vec3(0.6,0.72,0.85), vec3(0.18,0.38,0.72), 0.6, 1.0, 1.0, 220.0, 10.0, 3)`,
       `ashfoxEvalCloudLayers(3, normalize(vec3(0.35,0.55,0.75)), ${gv(sunDir(40))}, vec3(1.0,0.95,0.88), vec3(0.6,0.72,0.85), vec3(0.18,0.38,0.72), 0.65, 1.0, 1.0, 220.0, 12.0, 3)`,
-      `ashfoxEvalAerialFog(120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 1.0, 0.0)`,
-      `ashfoxEvalAerialFog(120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 0.0, 1.0)`,
+      `ashfoxEvalAerialFog(40.0, 120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 1.0, 0.0)`,
+      `ashfoxEvalAerialFog(40.0, 120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 0.0, 1.0)`,
     ];
     const clearDists = [0, 39.99, 40, 40.01, 100, 256, 1000] as const;
     const oracleRays = [
@@ -138,7 +138,7 @@ registerTest(
     for (const [cy, wy] of oracleRays) {
       for (const d of clearDists) {
         skyExprs.push(
-          `ashfoxEvalAerialFog(${gf(d)}, ${gf(cy)}, ${gf(wy)}, 0.0, 0.0024, 0.01, 11.0, 0.00036, vec3(0.4,0.5,0.7), 1.0, 0.0)`,
+          `ashfoxEvalAerialFog(40.0, ${gf(d)}, ${gf(cy)}, ${gf(wy)}, 0.0, 0.0024, 0.01, 11.0, 0.00036, vec3(0.4,0.5,0.7), 1.0, 0.0)`,
         );
       }
     }

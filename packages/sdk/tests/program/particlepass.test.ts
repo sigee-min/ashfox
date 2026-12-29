@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
+import { STOCK_QUALITY } from '../../../library/sdk/spec/look';
 import { createWorldParticlesController } from '../../../library/sdk/three/adapters/v185';
 import { ALL_STD_PRESETS } from '../../../engine-core/tests/support/worldparticles';
 
@@ -41,7 +41,7 @@ import { ALL_STD_PRESETS } from '../../../engine-core/tests/support/worldparticl
     .data as unknown as Float32Array;
   assert.equal(data[31], Math.fround(ALL_STD_PRESETS.chimney_smoke!.softFade));
   assert.equal(data[63], Math.fround(-1 - ALL_STD_PRESETS.ember!.softFade));
-  for (const [name, spec] of Object.entries(LOOK_QUALITY_TIERS)) {
+  for (const [name, spec] of Object.entries(STOCK_QUALITY)) {
     assert.equal(spec.ambientSoft, name !== 'mobile');
     assert.equal(spec.ambientLit, name !== 'mobile');
   }

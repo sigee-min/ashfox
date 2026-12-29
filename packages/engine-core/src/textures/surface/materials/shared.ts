@@ -1,7 +1,10 @@
 import type { RecordEntry } from '../../../project/stdlib/records';
 import { reliefLimit } from '../../procedural/relief';
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
-import { ART_DIRECTION_BOUNDS } from '../../../../../library/sdk/spec/artDirection';
+import {
+  STOCK_ART_TARGETS,
+  ART_DIRECTION_BOUNDS,
+} from '../../../../../library/sdk/spec/artDirection';
 import { hash2d } from '../../../math/noise';
 import { weightedSrgbLuminance } from '../../color';
 import type { LinearTriple } from '../../procedural/contract';
@@ -119,11 +122,11 @@ export const hasMasonryCapSurface = (record: {
     'masonry' &&
   record.recipe.value.layers.some((l) => l.amount > 0 && l.kernel === 'masonry_bevel');
 
-/** Canonical dry nonmetal reflectance and roughness bounds sourced from artDirection SSOT. */
-const NONMETAL_ALBEDO_MIN = ART_DIRECTION_BOUNDS.nonmetalAlbedoMin;
-const NONMETAL_ALBEDO_MAX = ART_DIRECTION_BOUNDS.nonmetalAlbedoMax;
-export const DRY_ROUGHNESS_MIN = ART_DIRECTION_BOUNDS.dryRoughnessMin;
-export const DRY_ROUGHNESS_MAX = ART_DIRECTION_BOUNDS.dryRoughnessMax;
+/** Stock ranges for procedural variation of matte surfaces. */
+const NONMETAL_ALBEDO_MIN = STOCK_ART_TARGETS.nonmetalAlbedoMin;
+const NONMETAL_ALBEDO_MAX = STOCK_ART_TARGETS.nonmetalAlbedoMax;
+export const DRY_ROUGHNESS_MIN = STOCK_ART_TARGETS.dryRoughnessMin;
+export const DRY_ROUGHNESS_MAX = STOCK_ART_TARGETS.dryRoughnessMax;
 
 export const primaryLayer = (layers: readonly PolicyLayerInput[]) => {
   let best = -1;
@@ -287,7 +290,10 @@ export const calibrateMicroRoughness = (
   if (!profile) return 0;
   const rSig = signal < -2.2 ? -2.2 : signal > 2.2 ? 2.2 : signal;
   const raw = profile.roughness - rSig * profile.relief_roughness + extraOffset;
-  if (profile.state === 'dry') return clampDryRoughness(raw);
+  if (profile.state === 'dry')
+    return isDryNonmetal(profile.metallic, profile.roughness)
+      ? clampDryRoughness(raw)
+      : clamp(raw, 0, 1);
   return clamp(raw, ART_DIRECTION_BOUNDS.metalRoughnessMin, 1);
 };
 

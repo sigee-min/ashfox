@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
-import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import { STOCK_QUALITY } from '../../../../packages/library/sdk/spec/look';
 import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';
 import { ChromeRenderer } from '../../src/observe/chrome';
 import { renderMedia } from '../../src/observe/operations';
@@ -52,8 +52,7 @@ async function run(): Promise<void> {
       new Set(),
       'tide.ashfox',
     );
-  for (const tier of Object.keys(LOOK_QUALITY_TIERS))
-    assert.equal(read('world', tier).quality, tier);
+  for (const tier of Object.keys(STOCK_QUALITY)) assert.equal(read('world', tier).quality, tier);
   for (const bad of ['cinema', 'constructor', '', 1, null])
     assert.throws(() => read('world', bad), /Invalid quality/);
   for (const k of ['sprite', 'sound'] as const)

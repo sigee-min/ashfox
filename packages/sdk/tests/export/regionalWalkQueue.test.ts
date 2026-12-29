@@ -1,13 +1,10 @@
+import { STOCK_QUALITY } from '../../../library/sdk/spec/quality';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import * as THREE from 'three';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
-import {
-  decodeVoxelRayPayload,
-  traceVoxelDdaCpu,
-  VOXEL_RAY_TIERS,
-} from '../../../library/sdk/spec/voxelGi';
+import { decodeVoxelRayPayload, traceVoxelDdaCpu } from '../../../library/sdk/spec/voxelGi';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw';
 import { createRegionalShore } from '../../../library/sdk/three/core/regionalShore';
@@ -302,7 +299,7 @@ const banked = (): void => {
  */
 const bricksInWindow = (): void => {
   const cfg = {
-    ...VOXEL_RAY_TIERS.balanced,
+    ...STOCK_QUALITY.balanced.rays,
     indirectionBricks: [4, 2, 4] as const,
     poolBricks: [2, 2, 1] as const,
     maxBricks: 4,

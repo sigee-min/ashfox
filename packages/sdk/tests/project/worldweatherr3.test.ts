@@ -75,7 +75,7 @@ const testWeatherCapGpu = async (): Promise<void> => {
   const res = await runBrowserModule<{ ok: boolean; glErr: number }, unknown>(
     `
     import * as THREE from 'three';
-    import { LOOK_QUALITY_TIERS } from './packages/library/sdk/spec/look';
+    import { STOCK_QUALITY } from './packages/library/sdk/spec/look';
     import { WetnessController } from './packages/library/sdk/spec/wetness';
     import { createWorldParticleBudget, createWorldParticlesController, createWorldWeatherController } from './packages/library/sdk/three/adapters/v185';
     ${THREE_TEST_PRELUDE}
@@ -119,7 +119,7 @@ const testWeatherCapGpu = async (): Promise<void> => {
         eq(r2.count, r1.count, 'weather_-prefixed seed matches');
         ok(r1.px.every((v, i) => v === r1Again.px[i]), 'remounted rain frame deterministic');
 
-        const spec = LOOK_QUALITY_TIERS.mobile;
+        const spec = STOCK_QUALITY.mobile;
         for (const tier of ['mobile', 'high'] as const) {
           const dense: any[] = Array.from({ length: 40 }, (_, i) => ({
             preset: 'leaf_fall', shape: 'box', min: [-8, 0, -8], max: [8, 8, 8], rateScale: 8, seed: 'dense_leaf_' + i, stageMask: 15,

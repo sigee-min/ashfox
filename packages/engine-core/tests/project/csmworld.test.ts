@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
+import { STOCK_QUALITY } from '../../../library/sdk/spec/look';
 import { baseAtmosphere } from '../../../sdk/tests/support/worldatmo';
 import { regionalFixture, REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
 import { runBrowserModule } from '../support/chromeHarness';
@@ -124,7 +124,7 @@ registerTest(
     assert.equal(a.afterUpdate.sky[4], 3);
     assert.equal(a.afterStill.sky[3], a.afterUpdate.sky[3]);
     assert.equal(a.afterTier.swapped, true);
-    assert.equal(a.afterTier.sky[7], LOOK_QUALITY_TIERS.high.cloudLayers);
+    assert.equal(a.afterTier.sky[7], STOCK_QUALITY.high.cloudLayers);
     assert.equal(a.lateAttach.sky[0], 310);
     assert.deepEqual(a.worldBAfterA.pass, a.lateAttach.pass);
     assert.equal(a.disposedCleared, true);

@@ -157,6 +157,7 @@ export interface AshfoxRegionalWorldHandle {
     target: THREE.Camera | readonly [number, number, number],
   ): Promise<RegionalStreamStats>;
   /** Effective tier and measured layout of the last completed frame. */
+  readonly effectiveQuality: RegionalScene['quality'];
   readonly postStats?: PostFrameStats;
   readonly revision: RegionalRevision;
   /** Cast a displacement in metres. A miss returns null, unavailable cells return undefined. */

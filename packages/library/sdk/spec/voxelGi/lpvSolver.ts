@@ -1,3 +1,4 @@
+import { STOCK_QUALITY } from '../quality';
 /**
  * Deterministic haloed-brick Light Propagation Volume (LPV) CPU reference solver.
  * Stores directional RGB as L1 spherical harmonics `(c0, cX, cY, cZ)` per channel,
@@ -11,7 +12,6 @@ import {
   VOXEL_GI_CELL_COUNT,
   VOXEL_GI_DIRS6,
   VOXEL_GI_NEUTRAL_SAMPLE,
-  VOXEL_GI_TIERS,
   voxelGiBrickKey,
   voxelGiCellIndex,
   type VoxelGiSample,
@@ -330,7 +330,7 @@ export const solveVoxelGiBrick = (
     brick.dirty = false;
     return;
   }
-  const iters = VOXEL_GI_TIERS[tier].propagationIterations;
+  const iters = STOCK_QUALITY[tier].gi.propagationIterations;
   injectLpvBrick(brick, sunDir, sunRgb, emissiveScale);
   for (let i = 0; i < iters; i += 1) {
     propagateLpvStep(brick, brick.shR, brick.shG, brick.shB, brick.tmpR, brick.tmpG, brick.tmpB);
@@ -495,14 +495,14 @@ export class VoxelGiBrickPool {
     return true;
   }
 
-  /** Updates up to `VOXEL_GI_TIERS[tier].dirtyBricksPerFrame` dirty bricks and exchanges borders. */
+  /** Updates up to `STOCK_QUALITY[tier].gi.dirtyBricksPerFrame` dirty bricks and exchanges borders. */
   step(
     tier: VoxelGiTier,
     sunDir: readonly [number, number, number],
     sunRgb: readonly [number, number, number],
     emissiveScale = 1,
   ): number {
-    const budget = VOXEL_GI_TIERS[tier].dirtyBricksPerFrame;
+    const budget = STOCK_QUALITY[tier].gi.dirtyBricksPerFrame;
     let updated = 0;
     while (updated < budget && this.dirtyQueue.length > 0) {
       const key = this.dirtyQueue.shift()!;

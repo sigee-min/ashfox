@@ -2,7 +2,7 @@ import * as THREE from 'three';
 export { bindAshfoxMaterialEffects } from './materialEffects';
 import { FOLIAGE_MAX_LOD } from '../../../spec/foliage';
 import type { AmbientTuningSpec } from '../../../spec/ambient';
-import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../spec/look';
+import { STOCK_QUALITY, type LookQualitySpec } from '../../../spec/look';
 import {
   POM_BOUNDS_ATTRIBUTE,
   SURFACE_TUNING,
@@ -191,7 +191,7 @@ function terrainEdgeHeader(quality: LookQualitySpec, families: readonly SurfaceF
 
 function buildPomTuningHeader(
   water: WaterTuningSpec,
-  quality: LookQualitySpec = LOOK_QUALITY_TIERS.balanced,
+  quality: LookQualitySpec = STOCK_QUALITY.balanced,
 ): string {
   // A material of one array defines its own capacity, ahead of this block.
   const capacity = `#ifndef ASHFOX_SURFACE_LAYER_CAPACITY\n${defineBlock([
@@ -394,7 +394,7 @@ export function patchThreeTerrainArrayShaderSource(
   vertexShader: string,
   fragmentShader: string,
   waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,
-  quality: LookQualitySpec = LOOK_QUALITY_TIERS.balanced,
+  quality: LookQualitySpec = STOCK_QUALITY.balanced,
   families: readonly SurfaceFamily[] = [],
   layers?: number,
 ): ThreeShaderSources {

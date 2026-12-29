@@ -6,7 +6,6 @@
  * unjittered UV motion vectors, history invalidation rules, and Phase 2 extra
  * resident memory budgets matching epic #3032.
  */
-import type { LookQualityTier } from '../look.ts';
 
 export const TEMPORAL_CAMERA_CONTRACT_VERSION = 1 as const;
 
@@ -37,52 +36,6 @@ export const DEFAULT_AUTO_EXPOSURE: AutoExposureConfig = Object.freeze({
   maxLuminance: 64,
   vignetteWeight: 0.35,
 });
-
-export interface TemporalCameraTierSpec {
-  readonly enabled: boolean;
-  readonly jitterFrames: number;
-  readonly taaBaseAlpha: number;
-  readonly reactiveAlphaFloor: number;
-  readonly extraBudgetMb: number;
-  readonly gpuBudgetMs: number;
-}
-
-/** Per-tier Phase 2 camera budgets matching epic #3032 (1080p reference). */
-export const TEMPORAL_CAMERA_TIERS: Readonly<Record<LookQualityTier, TemporalCameraTierSpec>> =
-  Object.freeze({
-    ultra: Object.freeze({
-      enabled: true,
-      jitterFrames: 32,
-      taaBaseAlpha: 0.05,
-      reactiveAlphaFloor: 0.65,
-      extraBudgetMb: 144,
-      gpuBudgetMs: 1.0,
-    }),
-    high: Object.freeze({
-      enabled: true,
-      jitterFrames: 16,
-      taaBaseAlpha: 0.08,
-      reactiveAlphaFloor: 0.65,
-      extraBudgetMb: 96,
-      gpuBudgetMs: 0.8,
-    }),
-    balanced: Object.freeze({
-      enabled: true,
-      jitterFrames: 8,
-      taaBaseAlpha: 0.125,
-      reactiveAlphaFloor: 0.65,
-      extraBudgetMb: 64,
-      gpuBudgetMs: 0.6,
-    }),
-    mobile: Object.freeze({
-      enabled: false,
-      jitterFrames: 0,
-      taaBaseAlpha: 1,
-      reactiveAlphaFloor: 1,
-      extraBudgetMb: 0,
-      gpuBudgetMs: 0,
-    }),
-  });
 
 /** Fixed GPU luminance reduction pyramid dimensions (64x64 -> 16x16 -> 4x4 -> 1x1). */
 export const LUMA_PYRAMID_SIZES: readonly number[] = Object.freeze([64, 16, 4, 1]);

@@ -14,6 +14,7 @@ export type WorldPackKind =
   | 'structure'
   | 'prop'
   | 'actor'
+  | 'quality'
   | 'look'
   | 'audio'
   | 'curve'
@@ -322,6 +323,10 @@ export type WorldPackContent<G extends WorldSolvedStructure = WorldSolvedStructu
       /** In source order. */
       readonly layers: readonly WorldSurfaceLayer[];
       readonly decoration?: WorldDecoration;
+    }
+  | {
+      readonly kind: 'quality';
+      readonly profile: Extract<TypedDesign, { schema: 'quality_profile' }>['value'];
     }
   | { readonly kind: 'look'; readonly look: LookBlockSpec }
   /** `object` is what the compiler opens: a file, or `file#design` for a named design. */

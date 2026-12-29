@@ -1,3 +1,4 @@
+import { STOCK_QUALITY } from '../quality.ts';
 /**
  * Canonical Look P2-C contract (Layer 1 spec SSOT):
  * depth-writing parallax occlusion mapping, exposed-edge micro-bevel,
@@ -16,52 +17,6 @@ export const DEPTH_CONVENTION_CODE: Readonly<Record<DepthConvention, 0 | 1 | 2>>
   'reversed-z-01': 1,
   'forward-z-01': 2,
 });
-
-export interface DepthSurfaceTierBudget {
-  readonly pomSteps: number;
-  readonly pomRefineSteps: number;
-  readonly pomShadowSteps: number;
-  readonly bevelEnabled: boolean;
-  readonly waterRefractMaxPx: number;
-  readonly incrementalGpuBudgetMs: number;
-}
-
-/** Per-tier P2-C ceilings matching epic #3032 (12/20/32 POM steps on balanced/high/ultra). */
-export const DEPTH_SURFACE_TIERS: Readonly<Record<LookQualityTier, DepthSurfaceTierBudget>> =
-  Object.freeze({
-    mobile: Object.freeze({
-      pomSteps: 0,
-      pomRefineSteps: 0,
-      pomShadowSteps: 0,
-      bevelEnabled: false,
-      waterRefractMaxPx: 0,
-      incrementalGpuBudgetMs: 0,
-    }),
-    balanced: Object.freeze({
-      pomSteps: 12,
-      pomRefineSteps: 2,
-      pomShadowSteps: 6,
-      bevelEnabled: true,
-      waterRefractMaxPx: 24,
-      incrementalGpuBudgetMs: 0.6,
-    }),
-    high: Object.freeze({
-      pomSteps: 20,
-      pomRefineSteps: 2,
-      pomShadowSteps: 8,
-      bevelEnabled: true,
-      waterRefractMaxPx: 24,
-      incrementalGpuBudgetMs: 0.9,
-    }),
-    ultra: Object.freeze({
-      pomSteps: 32,
-      pomRefineSteps: 3,
-      pomShadowSteps: 12,
-      bevelEnabled: true,
-      waterRefractMaxPx: 24,
-      incrementalGpuBudgetMs: 1.2,
-    }),
-  });
 
 export const DEPTH_SURFACE_TUNING = Object.freeze({
   maxReliefDepthM: 0.05,
@@ -163,7 +118,7 @@ export function validateDepthSurfaceInput(
       message: `Expected version ${DEPTH_SURFACE_CONTRACT_VERSION}, got ${String(input.version)}`,
     });
   }
-  if (!Object.prototype.hasOwnProperty.call(DEPTH_SURFACE_TIERS, input.tier)) {
+  if (!Object.prototype.hasOwnProperty.call(STOCK_QUALITY, input.tier)) {
     diagnostics.push({
       path: 'tier',
       message: `Unknown quality tier '${String(input.tier)}'`,

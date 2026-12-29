@@ -5,12 +5,11 @@
  * conventions, tier budgets (matching epic #3032), history invalidation, and
  * fail-closed validation across Three WebGL2 and Bevy 0.20.1.
  */
-import type { LookQualityTier } from './look.ts';
+import { STOCK_QUALITY, type LookQualityTier } from './look.ts';
 import {
   DEFAULT_AUTO_EXPOSURE,
   LUMA_PYRAMID_SIZES,
   TEMPORAL_CAMERA_CONTRACT_VERSION,
-  TEMPORAL_CAMERA_TIERS,
   adaptExposureEv,
   computeUnjitteredUvMotion,
   halton,
@@ -20,14 +19,12 @@ import {
   validateAutoExposureConfig,
   type AutoExposureConfig,
   type ExposureMode,
-  type TemporalCameraTierSpec,
 } from './temporalCamera/index.ts';
 
 export {
   DEFAULT_AUTO_EXPOSURE,
   LUMA_PYRAMID_SIZES,
   TEMPORAL_CAMERA_CONTRACT_VERSION,
-  TEMPORAL_CAMERA_TIERS,
   adaptExposureEv,
   computeUnjitteredUvMotion,
   halton,
@@ -37,7 +34,6 @@ export {
   validateAutoExposureConfig,
   type AutoExposureConfig,
   type ExposureMode,
-  type TemporalCameraTierSpec,
 };
 
 /** Canonical default filmic grade response parameters (Layer 1 spec SSOT). */
@@ -50,7 +46,7 @@ export const DEFAULT_POST_FILM_GRADE = Object.freeze({
 
 /** Bloom in exposed linear RGB. The soft knee starts at diffuse white.
  * Energy scales the filtered excess once, before the display transform. */
-export const POST_BLOOM = Object.freeze({ onset: 1, knee: 0.25, energy: 0.65 });
+export { POST_BLOOM } from './quality.ts';
 
 /** Closed numeric bounds for look_preset film grade controls. */
 export const POST_FILM_GRADE_LIMITS = Object.freeze({
@@ -195,86 +191,6 @@ export const POST_BUFFER_LAYOUT: Readonly<Record<string, PostBufferSlotSpec>> = 
     clear: Object.freeze([0, 0, 1, 1] as const),
     channels:
       'r=adapted EV, g=target EV, b=exposure multiplier, a=previous exposure multiplier (1x1)',
-  }),
-});
-
-export interface PostTierSpec {
-  readonly enabled: boolean;
-  readonly ssrScale: number;
-  readonly ssrSteps: number;
-  readonly ssrMaxDistM: number;
-  readonly gtaoDirections: number;
-  readonly gtaoSteps: number;
-  readonly gtaoRadiusM: number;
-  readonly gtaoPower: number;
-  readonly bloomMips: number;
-  readonly historyAlpha: number;
-  readonly transientBudgetMb: number;
-  readonly gpuBudgetMs: number;
-  readonly toneMapOnlyOnMobile: boolean;
-}
-
-/** Per-tier Look C budgets matching epic #3032 at 1920x1080. */
-export const POST_QUALITY_TIERS: Readonly<Record<LookQualityTier, PostTierSpec>> = Object.freeze({
-  ultra: Object.freeze({
-    enabled: true,
-    ssrScale: 1,
-    ssrSteps: 40,
-    ssrMaxDistM: 180,
-    gtaoDirections: 8,
-    gtaoSteps: 4,
-    gtaoRadiusM: 2.0,
-    gtaoPower: 1.8,
-    bloomMips: 7,
-    historyAlpha: 0.08,
-    transientBudgetMb: 160,
-    gpuBudgetMs: 4,
-    toneMapOnlyOnMobile: false,
-  }),
-  high: Object.freeze({
-    enabled: true,
-    ssrScale: 0.5,
-    ssrSteps: 24,
-    ssrMaxDistM: 120,
-    gtaoDirections: 6,
-    gtaoSteps: 3,
-    gtaoRadiusM: 1.75,
-    gtaoPower: 1.7,
-    bloomMips: 6,
-    historyAlpha: 0.1,
-    transientBudgetMb: 96,
-    gpuBudgetMs: 2.8,
-    toneMapOnlyOnMobile: false,
-  }),
-  balanced: Object.freeze({
-    enabled: true,
-    ssrScale: 0.5,
-    ssrSteps: 12,
-    ssrMaxDistM: 72,
-    gtaoDirections: 4,
-    gtaoSteps: 2,
-    gtaoRadiusM: 1.45,
-    gtaoPower: 1.55,
-    bloomMips: 5,
-    historyAlpha: 0.12,
-    transientBudgetMb: 64,
-    gpuBudgetMs: 1.8,
-    toneMapOnlyOnMobile: false,
-  }),
-  mobile: Object.freeze({
-    enabled: false,
-    ssrScale: 0,
-    ssrSteps: 0,
-    ssrMaxDistM: 0,
-    gtaoDirections: 0,
-    gtaoSteps: 0,
-    gtaoRadiusM: 0,
-    gtaoPower: 1,
-    bloomMips: 0,
-    historyAlpha: 0,
-    transientBudgetMb: 0,
-    gpuBudgetMs: 0.4,
-    toneMapOnlyOnMobile: true,
   }),
 });
 
@@ -482,13 +398,13 @@ export interface PostTargetDescriptor {
 
 /** Plan the pooled screen passes before allocating any renderer resources. */
 export function planPostTargets(width: number, height: number, tier: LookQualityTier) {
-  const spec = POST_QUALITY_TIERS[tier];
+  const spec = STOCK_QUALITY[tier].post;
   const area = width * height;
   if (!Number.isSafeInteger(area) || area <= 0) throw new RangeError('Invalid post target area');
   const scale = Math.max(1, area / REFERENCE_PIXELS);
   const limit = (mb: number) => Math.floor(mb * 2 ** 20 * scale);
   const budgetBytes = limit(spec.transientBudgetMb);
-  const temporalBudgetBytes = limit(TEMPORAL_CAMERA_TIERS[tier].extraBudgetMb);
+  const temporalBudgetBytes = limit(STOCK_QUALITY[tier].sampling.extraBudgetMb);
   const targets: PostTargetDescriptor[] = [];
   let transientBytes = 0;
   let temporalBytes = 0;

@@ -27,7 +27,7 @@ export function createPhase2Producers(ctx: Phase2ProducerFactoryContext): Phase2
     registerWorldSunVisibilityPass(ctx.root, pass);
     return pass;
   };
-  let activeSunVisibility = makeSunVisibility(ctx.tier);
+  let activeSunVisibility = makeSunVisibility(ctx.sunTier ?? ctx.tier);
   const depthSurface = new ThreeWaterSnapshotPool();
   let disposed = false;
   return {

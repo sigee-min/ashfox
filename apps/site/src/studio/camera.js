@@ -1,6 +1,6 @@
 import contracts from '@ashfox/internal-contracts';
 import { CAMERA_FOCUS_MODES } from '../../../../packages/library/sdk/spec/camera.ts';
-import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look.ts';
+import { STOCK_QUALITY } from '../../../../packages/library/sdk/spec/look.ts';
 
 const { readAshfoxIdent, readAshfoxString, readAshfoxUnitSuffix } = contracts;
 
@@ -129,7 +129,7 @@ function indexSource(source) {
 const choices = {
   preset: null,
   focus: CAMERA_FOCUS_MODES,
-  quality: Object.keys(LOOK_QUALITY_TIERS),
+  quality: Object.keys(STOCK_QUALITY),
   look: null,
 };
 

@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
+import { STOCK_QUALITY, type LookQualityTier } from '../../spec/look';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
 import { updateAtlasQuality } from './atlasPom';
 
@@ -47,14 +47,14 @@ export function bindPomTier(
 ) {
   let tag = '';
   const program = {
-    quality: LOOK_QUALITY_TIERS.balanced,
+    quality: STOCK_QUALITY.balanced,
     waterTuning: WORLD_WATER_TUNING,
     sunElevation: { value: 1 },
     tag: () => tag,
   };
   function update(options: BindWorldPomOptions) {
     const tier = options.quality ?? 'balanced';
-    const quality = LOOK_QUALITY_TIERS[tier];
+    const quality = STOCK_QUALITY[tier];
     program.quality = quality;
     program.waterTuning = options.waterTuning ?? program.waterTuning;
     program.sunElevation = options.sunElevation ?? program.sunElevation;

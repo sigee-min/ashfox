@@ -848,6 +848,14 @@ const readBlockExport = <G extends WorldSolvedStructure>(
     return;
   }
   if (blockKind !== 'design' || !typedDesign) return;
+  if (typedDesign.schema === 'quality_profile') {
+    addExport(state, 'quality', name, span, {
+      kind: 'quality',
+      sources,
+      profile: typedDesign.value,
+    });
+    return;
+  }
   const kind = designKind(typedDesign.schema);
   if (kind === 'surface') {
     // A surface design alone is a plain pavement: the same record with one layer.

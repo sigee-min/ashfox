@@ -1,6 +1,5 @@
 //! Current-frame cloud transport and full-resolution aerial fog with AgX.
 
-use crate::AERIAL_CLEAR_AIR_M;
 use crate::atmosphere::SKY_TABLE_TEXELS;
 use crate::interiors::MeteredRoom;
 use bevy::anti_alias::taa::TemporalAntiAliasing;
@@ -60,7 +59,7 @@ use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::{Shader, ShaderDefVal};
 use bevy::transform::components::GlobalTransform;
 
-/// Combined canonical WGSL source (`agx.wgsl` + `atmosphere.wgsl` + 40 m aerial fog wrapper).
+/// Combined canonical WGSL source (`agx.wgsl` + `atmosphere.wgsl` + height-dependent aerial fog wrapper).
 pub const ASHFOX_AERIAL_AGX_WGSL: &str = concat!(
     include_str!("agx.wgsl"),
     "\n",
@@ -78,7 +77,7 @@ pub struct AshfoxAerialAgxSettings {
     pub fog_color: Vec4,
     /// `x` = density (`m^-1`), `y` = height falloff (`m^-1`), `z` = mist altitude (`m`), `w` = mist density (`m^-1`).
     pub fog_params: Vec4,
-    /// `x` = ref_y (`m`), `y` = clear_air_m (`40.0`), `z` = exposure_mul (`1.0`), `w` = has_depth (`1.0` or `0.0`).
+    /// `x` = ref_y (`m`), `y` = clear_air_m, `z` = exposure_mul (`1.0`), `w` = has_depth (`1.0` or `0.0`).
     pub view_params: Vec4,
     /// `xyz` = sun direction toward sky, `w` = `mie_halo`.
     pub sky_sun_dir: Vec4,
@@ -107,7 +106,7 @@ impl Default for AshfoxAerialAgxSettings {
         Self {
             fog_color: Vec4::ZERO,
             fog_params: Vec4::ZERO,
-            view_params: Vec4::new(0.0, AERIAL_CLEAR_AIR_M, 1.0, 0.0),
+            view_params: Vec4::new(0.0, crate::stock::CLEAR_AIR_M, 1.0, 0.0),
             sky_sun_dir: Vec4::new(0.0, 1.0, 0.0, 0.36),
             sky_sun_color: Vec4::ZERO,
             direct_normal: Vec4::ZERO,

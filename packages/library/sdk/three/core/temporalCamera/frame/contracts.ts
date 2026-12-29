@@ -101,6 +101,8 @@ export interface VoxelRayEye {
 }
 
 export interface VoxelRayGridDiagnostics {
+  readonly requestedTier?: VoxelRayTier;
+  readonly capReason?: 'MAX_3D_TEXTURE_SIZE' | 'WebGL2';
   readonly tier: VoxelRayTier;
   readonly enabled: boolean;
   readonly maxSteps: number;
@@ -274,6 +276,7 @@ export interface Phase2ProducerFactoryContext {
   readonly root: THREE.Group;
   readonly renderer?: THREE.WebGLRenderer;
   readonly tier: LookQualityTier;
+  readonly sunTier?: LookQualityTier;
   readonly getResidentChunks?: () => readonly Phase2VoxelGiChunkInput[];
   /** Where the eye stands in the frame of `root`, read each frame; the ray bricks follow it. */
   readonly eye?: VoxelRayEye;
@@ -396,14 +399,6 @@ export const VOXEL_GI_DEFAULT_ATLAS_LAYOUT: Phase2VoxelGiAtlasLayout = Object.fr
 });
 
 export const GI_MAX_BRICKS = 64;
-export const GI_DIRTY_BRICKS_PER_FRAME: Readonly<
-  Record<Exclude<LookQualityTier, 'mobile'>, number>
-> = {
-  balanced: 4,
-  high: 8,
-  ultra: 16,
-};
-
 /** Resolves the 2D tiled slice atlas texel for a padded brick cell `(px, py, pz)`. */
 export function resolveVoxelGiAtlasTexel(
   slot: number,

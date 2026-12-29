@@ -1,3 +1,4 @@
+import { STOCK_QUALITY } from '../../../spec/quality';
 /**
  * Shared Phase 2 producer lifecycle, indirect/direct/refraction binding,
  * invalidation, and disposal coordinator owned by Track D (#3066).
@@ -7,7 +8,6 @@ import type { LookQualityTier } from '../../../spec/look';
 import type { VoxelRayChunkPayload } from '../../../spec/voxelGi';
 import { threeAdapter, type ThreeCsm, type ThreeProgramHook } from '../adapter';
 import {
-  GI_DIRTY_BRICKS_PER_FRAME,
   GI_MAX_BRICKS,
   MAX_AREA_LIGHTS,
   VOXEL_GI_DEFAULT_ATLAS_LAYOUT,
@@ -595,8 +595,7 @@ export function createPhase2FrameController(
       return;
     }
     syncActiveGiChange(gi);
-    if (currentTier !== 'mobile' && residency.flush(gi, GI_DIRTY_BRICKS_PER_FRAME[currentTier]))
-      giDirty = true;
+    if (residency.flush(gi, STOCK_QUALITY[currentTier].gi.dirtyBricksPerFrame)) giDirty = true;
     rayTracker.flushFrame(gi, ctx.eye);
     const count = gi.activeBrickCount();
     if (count !== lastBrickCount) {

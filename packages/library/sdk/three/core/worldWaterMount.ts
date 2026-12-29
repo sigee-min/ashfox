@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { disposeWorldPassMaterial } from './regionalPrograms';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
+import { STOCK_QUALITY, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import type { ResolvedWater } from '../../spec/waterWire';
 import { collectRootMeshes } from './helpers';
@@ -35,6 +35,7 @@ const AERIAL_KEY_MAP: Readonly<Record<AerialUniformKey, 1>> = {
   uAerialFogDensity: 1,
   uAerialHeightFalloff: 1,
   uAerialRefY: 1,
+  uAerialClearAirM: 1,
   uAerialMistAltitude: 1,
   uAerialMistDensity: 1,
   uCameraSubterraneanFactor: 1,
@@ -573,7 +574,7 @@ const createWaterSurface = (opts: {
     },
     setQuality(next: LookQualityTier): void {
       quality = next;
-      const octaves = LOOK_QUALITY_TIERS[next].waterCausticOctaves;
+      const octaves = STOCK_QUALITY[next].waterCausticOctaves;
       if (entry) entry.surface.uniforms.uWaterCausticOctaves!.value = octaves;
     },
     setSubterraneanFactor(factor: number): void {

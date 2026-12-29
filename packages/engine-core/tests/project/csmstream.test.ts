@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  LOOK_QUALITY_TIERS,
-  type LookQualityTier,
-} from '../../../../packages/library/sdk/spec/look';
+import { STOCK_QUALITY, type LookQualityTier } from '../../../../packages/library/sdk/spec/look';
 import * as sv from '../../../../packages/library/sdk/spec/sunVisibility/index';
 import sunVisVectors from '../../../../packages/library/sdk/spec/sunVisibility/vectors.json';
 import { emitSunVisibilityShader } from '../../../../packages/library/sdk/shader-core/sunVisibility/emit';
@@ -164,7 +161,7 @@ export async function run(arg: { worldState: any }) {
     completedFullShadow: boolean; reassignedSlot: boolean; activeMapsAfterMove: number; leakedTextures: number;
     sunVisOk: boolean;
   }> = {};
-  for (const [tier, spec] of Object.entries(LOOK_QUALITY_TIERS) as [LookQualityTier, (typeof LOOK_QUALITY_TIERS)[LookQualityTier]][]) {
+  for (const [tier, spec] of Object.entries(STOCK_QUALITY) as [LookQualityTier, (typeof STOCK_QUALITY)[LookQualityTier]][]) {
     const baseTextures = renderer.info.memory.textures;
     const scene = new THREE.Scene(), root = new THREE.Group();
     scene.add(root);
@@ -268,9 +265,9 @@ registerTest(
         }
       >
     >(BROWSER_CSM_TIERS, { worldState, atmosphere: baseAtmosphere() });
-    for (const [tier, spec] of Object.entries(LOOK_QUALITY_TIERS) as [
+    for (const [tier, spec] of Object.entries(STOCK_QUALITY) as [
       LookQualityTier,
-      (typeof LOOK_QUALITY_TIERS)[LookQualityTier],
+      (typeof STOCK_QUALITY)[LookQualityTier],
     ][]) {
       const r = results[tier];
       assert.deepEqual(

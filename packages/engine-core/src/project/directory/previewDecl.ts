@@ -1,7 +1,7 @@
 import {
   type LookPresetId,
   type ResolvedLook,
-  LOOK_QUALITY_TIERS,
+  STOCK_QUALITY,
   type LookQualityTier,
 } from '../../../../../packages/library/sdk/spec/look';
 import {
@@ -119,7 +119,7 @@ const PREVIEW_ENUMS = {
   background: ['environment', 'transparent', 'checker', 'light', 'dark'],
   sheet: ['turnaround', 'inspect', 'exterior', 'cutaway', 'interior', 'flipbook'],
   mode: ['motion', 'turntable', 'build'],
-  quality: Object.keys(LOOK_QUALITY_TIERS),
+  quality: Object.keys(STOCK_QUALITY),
   weather: ['clear', 'rain', 'snowstorm', 'ashfall'],
 } as const;
 

@@ -1,5 +1,5 @@
 import { clamp01, round2 } from '@ashfox/internal-contracts';
-import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../library/sdk/spec/look';
+import { STOCK_QUALITY, type LookQualitySpec } from '../../../library/sdk/spec/look';
 import { effectAtlasBytes } from '../../../library/sdk/spec/vfx';
 import { length3, sub3 } from '../math/vec3';
 import { hexToOklch } from '../textures/oklch';
@@ -179,7 +179,7 @@ const evaluateRuntimeBudget = (
 
 export const auditVfx = (
   compiled: CompiledVfx,
-  tier: LookQualitySpec = LOOK_QUALITY_TIERS.mobile,
+  tier: LookQualitySpec = STOCK_QUALITY.mobile,
 ): VfxAuditReport => {
   const m1 = evaluateTimingReadability(compiled);
   const m2 = evaluateValueContrast(compiled);

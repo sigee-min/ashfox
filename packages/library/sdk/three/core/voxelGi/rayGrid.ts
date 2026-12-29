@@ -1,3 +1,4 @@
+import { STOCK_QUALITY, QUALITY_NAMES } from '../../../spec/quality';
 /**
  * Preallocated WebGL2 3D indirection + 1 m pure-voxel brick atlas residency store (#3275).
  * Separates missing bricks (alpha=0), loaded empty bricks (alpha=128), and occupied bricks (alpha=255).
@@ -7,7 +8,6 @@ import * as THREE from 'three';
 import {
   VOXEL_RAY_BRICK_SIZE,
   VOXEL_RAY_CELL_COUNT,
-  VOXEL_RAY_TIERS,
   decodeVoxelRayPayload,
   voxelGiBrickKey,
   type VoxelRayBrick,
@@ -23,8 +23,6 @@ import {
   type VoxelRayGridDiagnostics,
 } from '../temporalCamera/frame/contracts';
 
-const TIER_FALLBACK_ORDER: readonly VoxelRayTier[] = ['ultra', 'high', 'balanced', 'mobile'];
-
 interface GlCapsLike {
   readonly MAX_3D_TEXTURE_SIZE?: number;
   getParameter?: (pname: number) => unknown;
@@ -37,15 +35,15 @@ export const selectVoxelRayTierConfig = (
   requested: VoxelRayTier,
 ): { readonly tier: VoxelRayTier; readonly cfg: VoxelRayTierConfig } => {
   if (!isWebGL2 || requested === 'mobile') {
-    return { tier: 'mobile', cfg: VOXEL_RAY_TIERS.mobile };
+    return { tier: 'mobile', cfg: STOCK_QUALITY.mobile.rays };
   }
   const max3d = gl?.getParameter
     ? Number(gl.getParameter(gl.MAX_3D_TEXTURE_SIZE ?? 0x8073) ?? 0)
     : 256;
-  const start = Math.max(0, TIER_FALLBACK_ORDER.indexOf(requested));
-  for (let i = start; i < TIER_FALLBACK_ORDER.length; i += 1) {
-    const tier = TIER_FALLBACK_ORDER[i]!;
-    const cfg = VOXEL_RAY_TIERS[tier];
+  const start = Math.max(0, QUALITY_NAMES.indexOf(requested));
+  for (let i = start; i < QUALITY_NAMES.length; i += 1) {
+    const tier = QUALITY_NAMES[i]!;
+    const cfg = STOCK_QUALITY[tier].rays;
     if (!cfg.enabled) return { tier, cfg };
     const needTex = Math.max(
       cfg.indirectionBricks[0],
@@ -57,7 +55,7 @@ export const selectVoxelRayTierConfig = (
     );
     if (Number.isFinite(max3d) && max3d >= needTex) return { tier, cfg };
   }
-  return { tier: 'mobile', cfg: VOXEL_RAY_TIERS.mobile };
+  return { tier: 'mobile', cfg: STOCK_QUALITY.mobile.rays };
 };
 
 /** Read the ray section only for its owning tile. */

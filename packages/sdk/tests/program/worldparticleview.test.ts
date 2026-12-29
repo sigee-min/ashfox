@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
+import { STOCK_QUALITY } from '../../../library/sdk/spec/look';
 import type { WorldAmbientEmitter } from '../../../library/sdk/spec/ambient';
 import { createWorldParticlesController } from '../../../library/sdk/three/adapters/v185';
 import { runBrowserModule } from '../../../engine-core/tests/support/chromeHarness';
@@ -43,7 +43,7 @@ import {
   assert.equal(emberCount, 320);
   assert.equal(
     emberCount + count('ashfoxWorldParticles_cross_card_alpha'),
-    LOOK_QUALITY_TIERS.mobile.ambientParticlesMax,
+    STOCK_QUALITY.mobile.ambientParticlesMax,
   );
   ctrl.update(0.016, 'noon', { x: 1, z: 0 }, undefined, cameraLookingAt([0, 4, 200], [0, 4, 260]));
   assert.equal(ctrl.getStats().visibleParticles, 0);
@@ -161,7 +161,7 @@ registerTest(
       ALL_STD_PRESETS,
     );
     assert.equal(result.glErr, 0);
-    assert.equal(result.mobileInstances, LOOK_QUALITY_TIERS.mobile.ambientParticlesMax);
+    assert.equal(result.mobileInstances, STOCK_QUALITY.mobile.ambientParticlesMax);
     assert.ok(result.mobileLit > 0);
     assert.equal(result.geometriesAfterUpgrade, 0);
     assert.equal(result.ultraInstances, 10800);

@@ -244,8 +244,8 @@
       "cognitive": 64
     },
     "packages/library/sdk/three/core/temporalCamera/frameBindings.ts::createPhase2FrameController": {
-      "lines": 232,
-      "cognitive": 68
+      "lines": 231,
+      "cognitive": 67
     },
     "packages/library/sdk/three/core/vfx.ts::createVfxService": {
       "cognitive": 51

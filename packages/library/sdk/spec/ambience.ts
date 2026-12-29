@@ -399,7 +399,7 @@ export const ambienceCrossfadeAlpha = (
 
 /**
  * Deterministic voice priority score (higher wins when capping active voices to
- * `LOOK_QUALITY_TIERS[tier].ambientVoicesMax`). Returns `0` below `audibleGainFloor`.
+ * `STOCK_QUALITY[tier].ambientVoicesMax`). Returns `0` below `audibleGainFloor`.
  */
 export const ambienceVoicePriority = (input: AmbiencePriorityInput): number => {
   if (input.effectiveGain <= WORLD_AMBIENCE_TUNING.audibleGainFloor) return 0;

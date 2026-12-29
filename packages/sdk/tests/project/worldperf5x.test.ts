@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
+import { STOCK_QUALITY } from '../../../library/sdk/spec/look';
 import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/adapters/v185';
 
 // 1. Quality tier shadow/cascade contracts.
@@ -12,10 +12,10 @@ for (const [tier, cascades, mapSize, maxFar, filter] of [
 ] as const) {
   assert.deepEqual(
     [
-      LOOK_QUALITY_TIERS[tier].csmCascades,
-      LOOK_QUALITY_TIERS[tier].csmMapSize,
-      LOOK_QUALITY_TIERS[tier].csmMaxFar,
-      LOOK_QUALITY_TIERS[tier].shadowFilter,
+      STOCK_QUALITY[tier].csmCascades,
+      STOCK_QUALITY[tier].csmMapSize,
+      STOCK_QUALITY[tier].csmMaxFar,
+      STOCK_QUALITY[tier].shadowFilter,
     ],
     [cascades, mapSize, maxFar, filter],
   );
