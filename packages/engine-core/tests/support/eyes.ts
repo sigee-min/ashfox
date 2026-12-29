@@ -16,7 +16,11 @@ const smallFace = `stamp pair {
 }`;
 const smallHead = `chart portrait { layout = box; fill = tone; face east { stamp pair { at = (0px, 1px); } } }`;
 
-export const rigPortrait = (rig: string, joint: string) => `
+export const rigPortrait = (
+  rig: string,
+  joint: string,
+  tracks: readonly { slot: string; variants: readonly string[] }[],
+) => `
   resource Portrait : surface_contract { chart portrait { layout = box; coverage = opaque; } material = opaque; }
   surface face_skin: Portrait {
     material = opaque;
@@ -32,12 +36,16 @@ export const rigPortrait = (rig: string, joint: string) => `
     requires surface skin: Portrait;
     bind bone head to skeleton.${joint};
     geometry { bone head { cube skull { at = (-1u, 23u, -1u); size = (2u, 2u, 2u); surface = skin.portrait;
-      patch gaze { face=west; at=(0px,1px); initial=neutral;
-        ${['neutral', 'lowered', 'half', 'slit', 'shut'].map((key, i) => `variant ${key} { rows=["${i === 4 ? 'k..k' : 'kk.k'}"]; }`).join(' ')}
-      }
-      patch face { face=north; at=(0px,1px); initial=neutral;
-        ${['neutral', 'lowered', 'half', 'slit', 'blink', 'happy', 'angry', 'hurt', 'alert'].map((key, i) => `variant ${key} { rows=["${i === 4 ? 'k..k' : 'kk.k'}"]; }`).join(' ')}
-      } } } }
+      ${tracks
+        .map(
+          (
+            { slot, variants },
+            index,
+          ) => `patch ${slot} { face=${index ? 'west' : 'north'}; at=(0px,1px); initial=neutral;
+        ${[...new Set(['neutral', ...variants])].map((key, i) => `variant ${key} { rows=["${i ? 'k..k' : 'kk.k'}"]; }`).join(' ')}
+      }`,
+        )
+        .join(' ')} } } }
   }
   use portrait : PortraitHead { skeleton = ${rig}; skin = face_skin; }
 `;

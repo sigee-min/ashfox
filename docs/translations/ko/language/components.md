@@ -57,3 +57,20 @@ rig에 연결된 형상은 선택한 skeleton을 따릅니다. 직접 바인딩�
 요구 socket마다 제공자 하나가 정확히 필요하고 제공자는 one·many 용량을 지킵니다. 계약 불일치·endpoint 누락·복수 부착 권한·연결 순환은 실패합니다. 방향은 `provider.port -> required.port`입니다.
 
 skeleton의 `parent_origin`은 부모 관절 프레임이며 형상·socket frame의 `at`은 각 로컬 공간입니다. 오프셋 작성 전 [리그와 스켈레톤](model.md#4-rigs-and-skeletons)을 읽고 부착점 변경 후 정지 포즈와 모든 동작을 확인하세요.
+
+## 교체 가능한 얼굴 부품
+
+`ashfox docs animation --json`의 `result.motions`를 확인하세요. 한 모듈은
+`ashfox library std show model/motion/humanoid/bow --json`의 `result.detailedExports`에서
+표정 트랙이 없는 클립까지 확인할 수 있습니다. `target`의 리그와 `motions`에 연결한 클립을
+찾으세요. 슬롯마다 해당 클립의 `expressions`에 표시된 `variants`를 합치세요.
+`via` 단계도 포함됩니다. 기본 모션은 `ambient`에 연결했을 때만 포함하세요.
+
+예를 들어 `draw = bow.biped_bow_draw`, `aim_hold = bow.biped_bow_aim_hold`,
+`release = bow.biped_bow_release`를 연결하세요. 교체할 각 머리 컴포넌트에서
+팔레트 키 `k`를 쓰는 큐브 앞면에 이 패치를 추가하세요.
+
+{{source-code:5}}
+
+`bow.biped_bow_idle`만 연결하면 얼굴 패치가 필요 없습니다. 변형이 빠진 경우
+`ashfox check`가 선택한 클립과 연결된 슬롯, 선언해야 할 정확한 ID를 알려 줍니다.
