@@ -228,20 +228,18 @@ impl AshfoxRegionalGround {
                 .ok()
         };
         let mut foot = f64::from(tick) * 0.5;
-        if !changes.is_empty() {
-            while let Some(base) = [foot, foot.ceil()]
-                .into_iter()
-                .find(|y| changes.get(&((y * 2.) as i32)) == Some(&true))
-            {
-                foot = base + 1.;
-            }
-            let start = foot + 0.25;
-            let depth = start - (f64::from(self.floor_tick) * 0.5).min(foot - 1.);
-            let Some(hit) = trace(start, -depth)? else {
-                return Some((None, false, f64::INFINITY));
-            };
-            foot = start - hit.time * depth;
+        while let Some(base) = [foot, foot.ceil()]
+            .into_iter()
+            .find(|y| changes.get(&((y * 2.) as i32)) == Some(&true))
+        {
+            foot = base + 1.;
         }
+        let start = foot + 0.25;
+        let depth = start - (f64::from(self.floor_tick) * 0.5).min(foot - 1.);
+        let Some(hit) = trace(start, -depth)? else {
+            return Some((None, false, f64::INFINITY));
+        };
+        foot = start - hit.time * depth;
         let start = foot + 0.001;
         let reach = upper.map_or(2., |end| (end - foot).max(2.));
         let ceiling = trace(start, reach)?.map_or(f64::INFINITY, |h| start + h.time * reach);

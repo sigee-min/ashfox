@@ -448,14 +448,12 @@ class VoxelContacts {
     // A disconnected addition is a new floor, never the road through an arch.
     const probe = (base: number) => {
       let foot = base / 2;
-      if (changed.size) {
-        while (changed.get(2 * foot) || changed.get(2 * Math.ceil(foot)))
-          foot = (changed.get(2 * foot) ? foot : Math.ceil(foot)) + 1;
-        const start = foot + 0.25;
-        const hit = trace(start, Math.min(this.floor, foot - 1) - start);
-        if (hit == null) return { ticks: null, walkable: hit === null ? false : undefined };
-        foot = hit;
-      }
+      while (changed.get(2 * foot) || changed.get(2 * Math.ceil(foot)))
+        foot = (changed.get(2 * foot) ? foot : Math.ceil(foot)) + 1;
+      const start = foot + 0.25;
+      const hit = trace(start, Math.min(this.floor, foot - 1) - start);
+      if (hit == null) return { ticks: null, walkable: hit === null ? false : undefined };
+      foot = hit;
       const roof = trace(foot + 0.001, 1.998);
       return {
         ticks: roof === undefined ? null : Math.round(foot * 2),

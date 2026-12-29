@@ -467,9 +467,17 @@ fn furnish_world(
         }
         inside.batches = next;
     }
-    // A staged replacement still shares the outgoing world's ground resource.
-    // Resolve the pending heads once its own finest tiles have been published.
-    for key in open.picture.lamp_updates.extract_if(|_| !staged) {
+    // Uploads can precede publication. Sample ground only when the tile is
+    // shown, including on first entry and after a staged replacement.
+    for key in &open.step.release {
+        open.picture.lamp_updates.remove(key);
+    }
+    let shown = &open.picture.shown;
+    for key in open
+        .picture
+        .lamp_updates
+        .extract_if(|key| !staged && shown.contains(key))
+    {
         let Some((tile, resident)) = open
             .tiles
             .get(&key)
