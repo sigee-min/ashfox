@@ -6,7 +6,7 @@ use super::{
     invalid_container, json_opt_usize, json_usize, limit_err, read_component_f64,
 };
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
 pub(crate) fn has_meshopt_views(doc: &Value) -> bool {
     doc.get("bufferViews")
@@ -40,6 +40,22 @@ fn attr_needs_dequant(semantic: &str, acc: &Value) -> bool {
     false
 }
 
+fn vertex_attributes(prim: &Value) -> impl Iterator<Item = (Option<usize>, &str, usize)> {
+    let targets = prim
+        .get("targets")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    std::iter::once((None, &prim["attributes"]))
+        .chain(targets.enumerate().map(|(i, target)| (Some(i), target)))
+        .filter_map(|(target, attrs)| Some((target, attrs.as_object()?)))
+        .flat_map(|(target, attrs)| {
+            attrs.iter().filter_map(move |(semantic, index)| {
+                Some((target, semantic.as_str(), index.as_u64()? as usize))
+            })
+        })
+}
+
 pub(crate) fn needs_vertex_dequantization(doc: &Value) -> bool {
     let Some(accs) = doc.get("accessors").and_then(Value::as_array) else {
         return false;
@@ -47,36 +63,15 @@ pub(crate) fn needs_vertex_dequantization(doc: &Value) -> bool {
     let Some(meshes) = doc.get("meshes").and_then(Value::as_array) else {
         return false;
     };
-    for mesh in meshes {
-        let Some(prims) = mesh.get("primitives").and_then(Value::as_array) else {
-            continue;
-        };
-        for prim in prims {
-            if let Some(attrs) = prim.get("attributes").and_then(Value::as_object) {
-                for (sem, idx_val) in attrs {
-                    if let Some(acc) = idx_val.as_u64().and_then(|i| accs.get(i as usize))
-                        && attr_needs_dequant(sem, acc)
-                    {
-                        return true;
-                    }
-                }
-            }
-            if let Some(targets) = prim.get("targets").and_then(Value::as_array) {
-                for target in targets {
-                    if let Some(attrs) = target.as_object() {
-                        for (sem, idx_val) in attrs {
-                            if let Some(acc) = idx_val.as_u64().and_then(|i| accs.get(i as usize))
-                                && attr_needs_dequant(sem, acc)
-                            {
-                                return true;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    false
+    meshes
+        .iter()
+        .filter_map(|mesh| mesh.get("primitives")?.as_array())
+        .flatten()
+        .flat_map(vertex_attributes)
+        .any(|(_, sem, idx)| {
+            accs.get(idx)
+                .is_some_and(|acc| attr_needs_dequant(sem, acc))
+        })
 }
 
 struct ViewBudget<'a> {
@@ -438,41 +433,37 @@ pub(crate) fn dequantize_vertex_attributes(
     limits: &GlbDecodeLimits,
     peak: &mut PeakTracker,
 ) -> Result<usize, GlbNormalizeError> {
-    let mut cache: HashMap<(String, usize), usize> = HashMap::new();
-    let mut unique_count = 0usize;
-    let mesh_count = doc
-        .get("meshes")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-
+    let mut cache = HashMap::new();
+    let mut expand = ExpandCtx {
+        doc,
+        bin,
+        limits,
+        peak,
+        path,
+        extension: EXT_QUANTIZATION,
+    };
+    let mesh_count = expand.doc["meshes"].as_array().map_or(0, Vec::len);
     for mi in 0..mesh_count {
-        let prim_count = doc["meshes"][mi]
-            .get("primitives")
-            .and_then(Value::as_array)
+        let prim_count = expand.doc["meshes"][mi]["primitives"]
+            .as_array()
             .map_or(0, Vec::len);
         for pi in 0..prim_count {
-            let attr_entries: Vec<(String, usize)> = doc["meshes"][mi]["primitives"][pi]
-                .get("attributes")
-                .and_then(Value::as_object)
-                .map(|m| {
-                    m.iter()
-                        .filter_map(|(k, v)| v.as_u64().map(|i| (k.clone(), i as usize)))
-                        .collect()
-                })
-                .unwrap_or_default();
-
-            for (sem, acc_idx) in attr_entries {
-                let acc = doc
-                    .get("accessors")
-                    .and_then(Value::as_array)
-                    .and_then(|a| a.get(acc_idx))
-                    .ok_or_else(|| {
-                        invalid_container(
-                            path,
-                            format!("meshes[{mi}].primitives[{pi}].attributes.{sem} accessor[{acc_idx}] out of range"),
-                        )
-                    })?;
-                if sem == "JOINTS_0" {
+            let entries: Vec<_> = vertex_attributes(&expand.doc["meshes"][mi]["primitives"][pi])
+                .map(|(target, sem, idx)| (target, sem.to_owned(), idx))
+                .collect();
+            for (target, sem, acc_idx) in entries {
+                let Some(acc) = expand.doc["accessors"].get(acc_idx) else {
+                    if target.is_some() {
+                        continue;
+                    }
+                    return Err(invalid_container(
+                        path,
+                        format!(
+                            "meshes[{mi}].primitives[{pi}].attributes.{sem} accessor[{acc_idx}] out of range"
+                        ),
+                    ));
+                };
+                if target.is_none() && sem == "JOINTS_0" {
                     let ct = acc
                         .get("componentType")
                         .and_then(Value::as_u64)
@@ -495,68 +486,22 @@ pub(crate) fn dequantize_vertex_attributes(
                 if !attr_needs_dequant(&sem, acc) {
                     continue;
                 }
-                let key = (sem.clone(), acc_idx);
-                let new_idx = if let Some(&hit) = cache.get(&key) {
-                    hit
-                } else {
-                    let mut expand = ExpandCtx {
-                        doc,
-                        bin,
-                        limits,
-                        peak,
-                        path,
-                        extension: EXT_QUANTIZATION,
-                    };
-                    let idx = dequantize_single_accessor(&mut expand, acc_idx, &sem)?;
-                    cache.insert(key, idx);
-                    unique_count += 1;
-                    idx
-                };
-                doc["meshes"][mi]["primitives"][pi]["attributes"][&sem] = Value::from(new_idx);
-            }
-
-            let target_count = doc["meshes"][mi]["primitives"][pi]
-                .get("targets")
-                .and_then(Value::as_array)
-                .map_or(0, Vec::len);
-            for ti in 0..target_count {
-                let t_entries: Vec<(String, usize)> =
-                    doc["meshes"][mi]["primitives"][pi]["targets"][ti]
-                        .as_object()
-                        .map(|m| {
-                            m.iter()
-                                .filter_map(|(k, v)| v.as_u64().map(|i| (k.clone(), i as usize)))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                for (sem, acc_idx) in t_entries {
-                    let acc = &doc["accessors"][acc_idx];
-                    if !attr_needs_dequant(&sem, acc) {
-                        continue;
+                let new_idx = match cache.entry((sem.clone(), acc_idx)) {
+                    Entry::Occupied(hit) => *hit.get(),
+                    Entry::Vacant(slot) => {
+                        *slot.insert(dequantize_single_accessor(&mut expand, acc_idx, &sem)?)
                     }
-                    let key = (sem.clone(), acc_idx);
-                    let new_idx = if let Some(&hit) = cache.get(&key) {
-                        hit
-                    } else {
-                        let mut expand = ExpandCtx {
-                            doc,
-                            bin,
-                            limits,
-                            peak,
-                            path,
-                            extension: EXT_QUANTIZATION,
-                        };
-                        let idx = dequantize_single_accessor(&mut expand, acc_idx, &sem)?;
-                        cache.insert(key, idx);
-                        unique_count += 1;
-                        idx
-                    };
-                    doc["meshes"][mi]["primitives"][pi]["targets"][ti][&sem] = Value::from(new_idx);
-                }
+                };
+                let prim = &mut expand.doc["meshes"][mi]["primitives"][pi];
+                let attrs = match target {
+                    Some(i) => &mut prim["targets"][i],
+                    None => &mut prim["attributes"],
+                };
+                attrs[&sem] = Value::from(new_idx);
             }
         }
     }
-    Ok(unique_count)
+    Ok(cache.len())
 }
 
 /// Validates index accessor layouts and confirms every index is within `POSITION` vertex count.
