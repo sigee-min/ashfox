@@ -45,6 +45,22 @@ export type ObjectSource =
     })
   | StructureShapeGrid;
 export type Support = WorldBlockIntent<'place'>['support'];
+export type SupportCell = WalkCell & { readonly owner?: string };
+export type ResolvedSupport = {
+  readonly interval: readonly [number, number];
+  readonly facing: CardinalDir;
+  readonly footprint: Bounds2;
+  readonly clearance: number;
+} & (
+  | { readonly mode: 'floating'; readonly origin: WalkCell }
+  | {
+      readonly mode: 'contact';
+      readonly predicate: Support | 'socket';
+      readonly normal: WalkCell;
+      readonly tangent: WalkCell;
+      readonly contacts: readonly [SupportCell, ...SupportCell[]];
+    }
+);
 
 export interface RegionalInput {
   readonly intent: WorldIntent;
@@ -100,6 +116,7 @@ export interface PlacedStructure {
   readonly packId: string;
   /** Number of the placement within its block, from 0; it picks `use[ordinal % length]`. */
   readonly ordinal: number;
+  readonly binding: ResolvedSupport;
   readonly support: Support;
   /** World cell of the structure cell (0, 0) on the ground under it. */
   readonly origin: WalkCell;
@@ -121,6 +138,7 @@ export interface PlacedStructure {
 export type Hanging = readonly [x: number, z: number, ticks: number];
 
 export interface PlacedObject {
+  readonly binding: ResolvedSupport;
   readonly id: string;
   readonly kind: 'prop' | 'actor';
   readonly blockSymbol: string;

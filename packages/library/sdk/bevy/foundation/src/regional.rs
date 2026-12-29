@@ -22,9 +22,9 @@ pub use index::{
     RegionalError, RegionalExtent, RegionalFileRef, RegionalFlight, RegionalFragment,
     RegionalFragments, RegionalHeader, RegionalIndex, RegionalInterior, RegionalLight,
     RegionalLightMember, RegionalPlacement, RegionalPoint, RegionalPropLayer, RegionalPropPage,
-    RegionalRange, RegionalRevision, RegionalTarget, RegionalTileRecord, RegionalVoxelDirectory,
-    RoomEmitter, RoomOpeningRecord, RoomSurface, RoomWall, StructureRoomRecord, TileKey,
-    read_regional_index,
+    RegionalRange, RegionalRevision, RegionalSupport, RegionalTarget, RegionalTileRecord,
+    RegionalVoxelDirectory, RoomEmitter, RoomOpeningRecord, RoomSurface, RoomWall,
+    StructureRoomRecord, TileKey, read_regional_index,
 };
 pub use movement::{
     REGIONAL_WALK_RADIUS, RegionalCell, RegionalFlightPose, RegionalGroundFn, RegionalPose,

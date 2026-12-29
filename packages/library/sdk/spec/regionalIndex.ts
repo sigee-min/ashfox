@@ -136,8 +136,7 @@ export interface RegionalVoxelDirectory {
   /** Definition names addressed by the zero-cuboid entries in a structure palette. */
   blocks?: string[];
   placements?: { id: string; transform: number }[];
-  /** Independent GLBs retain their placement id. Their support is (floor(x), ceil(y/2)-1,
-   * floor(z)) from the placements range. Release actors to the engine on loss of support. */
+  /** Response policy only. The placement owns the resolved support. */
   supportLoss?: { prop: 'detach'; actor: 'release' };
   size?: RegionalPoint;
   originY?: number;
@@ -796,6 +795,47 @@ export interface RegionalHeader {
   readonly flights: readonly RegionalFlight[];
 }
 
+/** Addresses use full blocks. The empty owner is terrain, measured from world zero.
+ * Otherwise use the supporting lot's unturned grid from its lowest local corner.
+ * Turn 1 maps +Z to +X. Never rotate these cells by the dependent's turn.
+ * Retain a placement until every contact is known absent. An unloaded cell is unknown.
+ * Sort by ASCII owner id then numeric X, Y, Z. A 300 by 300 foundation fits. */
+export type RegionalContact = readonly [owner: string, x: number, y: number, z: number];
+export type RegionalSupport =
+  { mode: 'floating' } | { mode: 'contact'; cells: readonly RegionalContact[] };
+export const REGIONAL_CONTACT_LIMIT = 100000;
+
+export function checkRegionalSupport(s: RegionalSupport) {
+  if (s?.mode === 'floating' && Object.keys(s).length === 1) return;
+  if (
+    s?.mode !== 'contact' ||
+    Object.keys(s).length !== 2 ||
+    !Array.isArray(s.cells) ||
+    !s.cells.length ||
+    s.cells.length > REGIONAL_CONTACT_LIMIT
+  )
+    throw new Error('Invalid regional support');
+  let previous: RegionalContact | undefined;
+  for (const cell of s.cells) {
+    if (
+      !Array.isArray(cell) ||
+      cell.length !== 4 ||
+      typeof cell[0] !== 'string' ||
+      (cell[0] !== '' && !cell[0].startsWith('lot:')) ||
+      cell.slice(1).some((n) => !Number.isInteger(n) || n < -2147483648 || n > 2147483647)
+    )
+      throw new Error('Invalid support cell');
+    const [owner, x, y, z] = cell;
+    if (
+      previous &&
+      (owner < previous[0] ||
+        (owner === previous[0] && (x - previous[1] || y - previous[2] || z - previous[3]) <= 0))
+    )
+      throw new Error('Unordered support cells');
+    previous = [owner, x, y, z];
+  }
+}
+
 /**
  * One placement in the `placements` section of a tile. The finest tile that owns it holds it, and so
  * does every parent above that tile, with the same id, archetype and transform, and no mesh holds
@@ -803,6 +843,7 @@ export interface RegionalHeader {
  * square of that tile.
  */
 export interface RegionalPlacement {
+  readonly support: RegionalSupport;
   readonly id: string;
   readonly archetype: number;
   /** Anchor in blocks; the centre of a cell or of a footprint. */

@@ -34,6 +34,7 @@ import type { HeldWalks, ReservationEntry } from '../access';
 import type { Assembly } from './assemble';
 import { walkDoors, type PlacedDoor, type Walked, type WalkSite, type WalkMemo } from './doors';
 import type { Network } from './network';
+import { groundPatch } from '../support';
 import { toWater } from './waterfront';
 import type {
   Bounds2,
@@ -256,9 +257,15 @@ const cellUnder = (
   if (r >= 0) return { ok: false, r };
   const i = gridIndex(ctx.g, x, z);
   const wet = ctx.g.water[i] !== 0;
-  const level = wet ? ctx.g.waterLevelTicks[i]! : ctx.g.heightTicks[i]!;
-  if (held && level - ctx.g.heightTicks[i]! < footprint.waterline!.draftTicks)
-    return { ok: false, r: R_UNUSABLE };
+  const level = groundPatch(
+    ctx.g,
+    i,
+    held ? 'water' : over ? 'shore' : support,
+    undefined,
+    footprint.heightTicks,
+    held ? footprint.waterline!.draftTicks : 0,
+  );
+  if (level === null) return { ok: false, r: R_UNUSABLE };
   return { ok: true, v: { wet, over, level } };
 };
 
@@ -298,7 +305,7 @@ const padUnder = (
   const padTick = water
     ? top
     : support === 'shore'
-      ? Math.max(ctx.g.heightTicks[gridIndex(ctx.g, ...cell(0, 0))]!, top + 1)
+      ? Math.max(groundPatch(ctx.g, gridIndex(ctx.g, ...cell(0, 0)), 'land')!, top + 1)
       : (quay ?? middle());
   const rough = ticks.some((ty) => Math.abs(ty - padTick) > plinth);
   const tilted = water && (overhung > top || surfaces.some((ty) => ty !== top));

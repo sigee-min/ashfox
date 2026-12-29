@@ -14,6 +14,17 @@ function decodeRegionalList({ bytes, grid }: RegionalDecodeInput): RegionalPlace
   return (list as RegionalDecoration[]).flatMap(({ archetype, cells, turns }) =>
     cells.map((cell, at) => ({
       id: x + '/' + z + '/' + cell,
+      support: {
+        mode: 'contact' as const,
+        cells: [
+          [
+            '',
+            x * side + (cell % side),
+            Math.floor((height[cell]! - 1) / 2),
+            z * side + Math.floor(cell / side),
+          ] as const,
+        ],
+      },
       archetype,
       x: x * side + (cell % side) + 0.5,
       y: height[cell]!,

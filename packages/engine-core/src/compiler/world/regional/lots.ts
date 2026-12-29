@@ -5,6 +5,8 @@
  * find no walk turns to its next front port, or leaves its lots to the next house of the block.
  * When nothing fits the build fails with the house, the door and the obstacle.
  */
+import { rotateCardinal } from '../frontage/grid';
+import { padBinding } from '../support';
 import type { SourceSpan } from '../../../project/source/contract';
 import { hasValidExteriorPort, type WorldBlockIntent } from '../../../project/world/intent';
 import type { WalkCell } from '../access';
@@ -177,6 +179,13 @@ const siteLot = (seed: number, state: BlockState, place: number, lot: LotBoundar
     blockSymbol: state.block.symbol,
     packId,
     ordinal: place,
+    binding: padBinding(
+      box,
+      rotateCardinal({ dx: 0, dz: 1 }, lot.rotation),
+      origin.y,
+      state.block.support,
+      shape.maxTick,
+    ),
     support: state.block.support,
     origin,
     rotation: lot.rotation,

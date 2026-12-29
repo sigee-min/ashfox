@@ -30,10 +30,13 @@ function excavate(
     const column = (z - tz * side) * side + x - tx * side;
     cuts.set(
       column,
-      runs.map(({ low, high }) => ({
-        low: structure.bottomTick + 2 * low,
-        high: structure.bottomTick + 2 * high,
-      })),
+      [
+        ...(cuts.get(column) ?? []),
+        ...runs.map(({ low, high }) => ({
+          low: structure.bottomTick + 2 * low,
+          high: structure.bottomTick + 2 * high,
+        })),
+      ].sort((a, b) => a.low - b.low),
     );
   }
 }
@@ -110,16 +113,16 @@ function gradedRuns(plan: RegionalPlan, terrain: RegionGround, heights: Int32Arr
   return Array.from(heights, (height, i) => {
     const runs = rows?.get(i) ?? (clipped ? [] : undefined);
     const spans = cuts?.get(i);
-    const cut = spans && spans[0]!.low < height ? spans : undefined;
-    if (!cut && (!runs || height === terrain.heights[i])) return runs;
+    const cut = spans?.filter((s) => s.low < (runs?.at(-1)?.high ?? height));
+    if (!cut?.length && (!runs || height === terrain.heights[i])) return runs;
     const graded = [];
     for (const run of runs ?? [{ low: floor, high: height }]) {
-      if (run.low >= height) break;
+      if (run.low === floor && height <= floor) continue;
       graded.push(
-        run.high === terrain.heights[i] || run.high > height ? { low: run.low, high: height } : run,
+        run.low === floor && height !== terrain.heights[i] ? { low: run.low, high: height } : run,
       );
     }
-    if (!cut) return graded;
+    if (!cut?.length) return graded;
     const x = terrain.minX + (i % terrain.tileBlocks),
       z = terrain.minZ + Math.floor(i / terrain.tileBlocks);
     return placedRuns(x, z, graded, cut, protectedRock.get(key) ?? []);

@@ -1,0 +1,29 @@
+ashfox 1
+structure airship {
+  import "std/structure/block/solids" as stone;
+  seed = 417;
+  size = (13b, 9b, 7b);
+  palette {
+    canvas = stone.block_white_wool;
+    stripe = stone.block_copper_block;
+    beam = stone.block_dark_oak_planks;
+    plank = stone.block_spruce_planks;
+    lamp = stone.block_sea_lantern;
+  }
+  box { from = (3b, 0b, 2b); to = (9b, 0b, 4b); block = plank; }
+  box { from = (2b, 1b, 2b); to = (10b, 1b, 2b); block = beam; }
+  box { from = (2b, 1b, 4b); to = (10b, 1b, 4b); block = beam; }
+  box { from = (4b, 1b, 3b); to = (4b, 3b, 3b); block = beam; }
+  box { from = (8b, 1b, 3b); to = (8b, 3b, 3b); block = beam; }
+  box { from = (0b, 5b, 2b); to = (12b, 6b, 4b); block = canvas; }
+  box { from = (1b, 4b, 1b); to = (11b, 7b, 5b); block = canvas; }
+  box { from = (3b, 3b, 2b); to = (9b, 8b, 4b); block = canvas; }
+  box { from = (3b, 5b, 0b); to = (9b, 6b, 6b); block = canvas; }
+  box { from = (4b, 3b, 2b); to = (4b, 8b, 4b); block = stripe; }
+  box { from = (4b, 4b, 1b); to = (4b, 7b, 5b); block = stripe; }
+  box { from = (4b, 5b, 0b); to = (4b, 6b, 6b); block = stripe; }
+  box { from = (8b, 3b, 2b); to = (8b, 8b, 4b); block = stripe; }
+  box { from = (8b, 4b, 1b); to = (8b, 7b, 5b); block = stripe; }
+  box { from = (8b, 5b, 0b); to = (8b, 6b, 6b); block = stripe; }
+  box { from = (10b, 1b, 3b); to = (10b, 1b, 3b); block = lamp; }
+}

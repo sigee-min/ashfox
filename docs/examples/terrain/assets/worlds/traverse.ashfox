@@ -48,6 +48,13 @@ world traverse {
       width = [2b, 2b, 2b, 2b, 2b]; floor = [5b, 6b, 8b, 10b, 10b];
       headroom = [3b, 3b, 3b, 3b, 3b]; lining = 1b;
     }
+    volume cellar { op = subtract; low = (-28b, 4b, 2b); high = (-15b, 15b, 13b); }
+    volume foundation { op = union; low = (-28b, 3b, 2b); high = (-15b, 4b, 13b); }
+    volume shelf { op = union; low = (-68b, 34b, -5b); high = (-57b, 37b, 6b); }
+    volume keel { op = union; low = (-66b, 32b, -3b); high = (-59b, 34b, 4b); }
+    volume alcove { op = subtract; low = (-67b, 5b, -4b); high = (-58b, 14b, 3b); }
+    volume terrace { op = union; low = (-67b, 4b, -4b); high = (-58b, 6b, 3b); }
+    volume ledge_roof { op = union; low = (-67b, 14b, -4b); high = (-58b, 15b, 3b); }
     volume partition { op = protect; low = (-37b, 5b, 9b); high = (-30b, 9b, 10b); }
     volume geode { op = subtract; shape = chamber; low = (-55b, 5b, 18b); high = (-47b, 12b, 26b); }
     volume relic { op = union; low = (-52b, 8b, 21b); high = (-50b, 10b, 23b); }
@@ -102,6 +109,13 @@ world traverse {
     priority = 4; transition = 10b; altitude = (40b, 62b); depth = (0b, 12b);
   }
   zone keep { on = ground; scale = small; density = p.sparse; at = (-42b, 7b); frame = terrain; size = (58b, 24b); }
+  place outpost { in = keep; use = p.watch; count = 1; at = (-60b, 36b, 3b); turn = 2; search = (-1b, 2b); }
+  place citadel { in = keep; use = p.watch; count = 1; at = (-46b, 37b, -3b); mount = floating; }
+  place orchard { in = keep; use = p.garden; count = 1; at = (-45b, 43b, -2b); owner = citadel; }
+  place skywalk { in = keep; use = p.deck; count = 1; join = bridge; start = outpost.gate; end = citadel.gate; clearance = 2b; }
+  place clipper { in = keep; use = p.airship; count = 1; at = (-37b, 44b, 8b); mount = floating; }
+  place stalactite { in = keep; use = p.tooth; count = 1; at = (-64b, 10b, -2b); mount = ceiling; }
+  place stalagmite { in = keep; use = p.spire; count = 1; at = (-64b, 6b, -2b); }
   place dungeon { in = keep; use = p.vault; count = 1; at = (-28b, 14b, 2b); }
   place crossing_lamp { in = keep; use = p.marker; count = 1; at = (-67b, 5b, 7b); }
   place bend_lamp { in = keep; use = p.marker; count = 1; at = (-60b, 5b, 6b); }

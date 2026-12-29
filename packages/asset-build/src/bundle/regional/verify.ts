@@ -11,6 +11,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import {
   regionalIndexFile,
   checkRegionalSections,
+  checkRegionalSupport,
   joinRegionalFile,
   readRegionalHeader,
   readRegionalLine,
@@ -22,6 +23,7 @@ import type {
   RegionalFileRef,
   RegionalHeader,
   RegionalPointer,
+  RegionalPlacement,
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
 import { voxelInputOf } from './voxels';
@@ -75,6 +77,7 @@ const checkTile = (
   tile: RegionalTileRecord,
   bounds: RegionalHeader['bounds'],
   gate: ReturnType<typeof createWorldGate> | undefined,
+  placements: Map<string, RegionalPlacement>,
 ): Built[] => {
   const pack = named.get(tile.pack.path)!;
   checkRegionalSections(tile, bounds);
@@ -82,6 +85,21 @@ const checkTile = (
     const digest =
       length === pack.length ? tile.pack.sha256 : sha256Of(pack.subarray(offset, offset + length));
     if (digest !== sha256) refuse(`${tile.pack.path} has a broken ${name} section`);
+  }
+  const range = tile.sections.placements;
+  if (gate && range) {
+    const rows = JSON.parse(
+      new TextDecoder().decode(pack.subarray(range.offset, range.offset + range.length)),
+    ) as RegionalPlacement[];
+    if (!Array.isArray(rows) || rows.length !== tile.placements) refuse('invalid placement list');
+    for (const row of rows) {
+      checkRegionalSupport(row.support);
+      if (!tile.level) {
+        if (placements.has(row.id)) refuse('duplicate placement ' + row.id);
+        placements.set(row.id, row);
+      } else if (JSON.stringify(placements.get(row.id)) !== JSON.stringify(row))
+        refuse('inconsistent placement ' + row.id);
+    }
   }
   const d = tile.voxels;
   const input = d && voxelInputOf(d, (path) => named.get(path)!);
@@ -129,6 +147,7 @@ export const verifyGeneration = async (
   let gate: ReturnType<typeof createWorldGate> | undefined;
   const grounds: Omit<GroundTask, 'built'>[] = [];
   const built: Built[] = [];
+  const placements = new Map<string, RegionalPlacement>();
   for await (const line of lines) {
     if (ended) refuse('the index goes on after its end record');
     if (!header) {
@@ -145,7 +164,7 @@ export const verifyGeneration = async (
     }
     // All of it reads on this thread: a turn per tile lets a cancel arrive.
     await nextTurn(undefined, { signal });
-    built.push(...checkTile(readFiles(record.tile), record.tile, header.bounds, gate));
+    built.push(...checkTile(readFiles(record.tile), record.tile, header.bounds, gate, placements));
     claim(waiting, record.tile);
     const file = join(directory, record.tile.pack.path);
     const side = header.tileBlocks;
@@ -166,8 +185,46 @@ export const verifyGeneration = async (
     refuse('the tiles do not add up to the roots');
   }
   if (checkGround) {
+    verifySupports(placements, header);
     const tasks = grounds.map((ground) => ({ ...ground, built: supportsFor(ground, built) }));
     assertGrounds(tasks, await checkGround(tasks));
   }
   return files;
 };
+
+function verifySupports(
+  placements: ReadonlyMap<string, RegionalPlacement>,
+  header: RegionalHeader,
+) {
+  for (const { id, support } of placements.values()) {
+    if (support.mode !== 'contact') continue;
+    for (const [owner, x, y, z] of support.cells) {
+      if (!owner) {
+        const { minTx, maxTx, minTz, maxTz } = header.bounds;
+        const tx = Math.floor(x / header.tileBlocks),
+          tz = Math.floor(z / header.tileBlocks);
+        if (
+          tx < minTx ||
+          tz < minTz ||
+          tx >= maxTx ||
+          tz >= maxTz ||
+          y < Math.floor(header.floorTick / 2) ||
+          y > 16383
+        )
+          refuse('invalid terrain contact for ' + id);
+        continue;
+      }
+      const site = placements.get(owner);
+      const size = site && header.archetypes[site.archetype]?.voxels?.size;
+      if (
+        !size ||
+        owner === id ||
+        Math.min(x, y, z) < 0 ||
+        x >= size[0] ||
+        y >= size[1] ||
+        z >= size[2]
+      )
+        refuse('unknown support for ' + id);
+    }
+  }
+}

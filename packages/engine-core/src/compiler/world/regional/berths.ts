@@ -6,7 +6,7 @@
  */
 import { CARDINAL_DIRS, type CardinalDir } from '../access';
 import type { Hull } from './measure';
-import { isWater, RESERVED, surfaceAt, type Reservations } from './reserve';
+import { isWater, RESERVED, reservedPatch, type Reservations } from './reserve';
 import type { Support } from './types';
 
 /** A least corner and the direction an item looks from there. */
@@ -30,23 +30,22 @@ const isDry = (reserved: Reservations, x: number, z: number): boolean =>
 
 /** The water level under a floating hull with its least corner at a cell, or null. */
 const afloat = (reserved: Reservations, hull: Hull, x: number, z: number): number | null => {
-  const level = surfaceAt(reserved, x, z, 'water', 0);
+  const level = reservedPatch(reserved, x, z, 'water', 0);
   if (level === null) return null;
   for (let dz = -1; dz <= hull.sizeZ; dz += 1) {
     for (let dx = -1; dx <= hull.sizeX; dx += 1) {
       const inside = dx >= 0 && dx < hull.sizeX && dz >= 0 && dz < hull.sizeZ;
       const fits = inside
-        ? surfaceAt(reserved, x + dx, z + dz, 'water', 0) === level
+        ? reservedPatch(reserved, x + dx, z + dz, 'water', 0) === level
         : isWater(reserved, x + dx, z + dz) &&
           !(reserved.mask[reserved.index(x + dx, z + dz)]! & NEIGHBOUR);
       if (!fits) return null;
     }
   }
-  const { heightTicks } = reserved.ground.grid;
   const { minX, minZ, sizeX, sizeZ, draftTicks } = hull.waterline;
   for (let dz = minZ; dz < minZ + sizeZ; dz += 1) {
     for (let dx = minX; dx < minX + sizeX; dx += 1) {
-      if (level - heightTicks[reserved.index(x + dx, z + dz)]! < draftTicks) return null;
+      if (reservedPatch(reserved, x + dx, z + dz, 'water', 0, 0, draftTicks) === null) return null;
     }
   }
   return level;
@@ -62,7 +61,7 @@ const spanLane = (
   lane: number,
   length: number,
 ): { readonly level: number | null; readonly bank: number } | null => {
-  const { water, waterLevelTicks } = reserved.ground.grid;
+  const { water } = reserved.ground.grid;
   let level: number | null = null;
   let bank = -Infinity;
   let dry = 0;
@@ -75,13 +74,16 @@ const spanLane = (
     const landed = step > 0 || !water[at] || isDry(reserved, cx - out.dx, cz - out.dz);
     if (!landed) return null;
     if (water[at]) {
-      if (level !== null && waterLevelTicks[at] !== level) return null;
-      level = waterLevelTicks[at]!;
+      const wet = reservedPatch(reserved, cx, cz, 'water', 0);
+      if (wet === null || (level !== null && wet !== level)) return null;
+      level = wet;
       continue;
     }
     if (dry < step) return null;
     dry += 1;
-    bank = Math.max(bank, reserved.level[at]!);
+    const y = reservedPatch(reserved, cx, cz, 'shore', 0);
+    if (y === null) return null;
+    bank = Math.max(bank, y);
   }
   return dry * 2 > length ? null : { level, bank };
 };

@@ -221,6 +221,44 @@ registerTest(
         assert.deepEqual(solids[7], [{ low: -18, high: 2 }]);
       }
     }
+    const posts = flat.replace(
+      'export prop post = "./post.ashfox";',
+      'export structure post = "./beacon.ashfox" { plinth = 0b; vines = []; }',
+    );
+    const stacked = plain
+      .replace(
+        'terrain ground {',
+        'terrain ground { volume lid { op = union; low = (-17b, 14b, -1b); high = (-15b, 16b, 1b); }',
+      )
+      .replace(
+        'preview',
+        `
+      zone stack { on = ground; scale = small; density = k.inner; }
+      place foot { in = stack; use = k.post; count = 1; at = (-16b, 7b, 0b); }
+      place cap { in = stack; use = k.post; count = 1; at = (-16b, 9b, 0b); owner = foot; turn = 1; }
+      place drop { in = stack; use = k.post; count = 1; at = (-16b, 12b, 0b); mount = ceiling; }
+      preview`,
+      );
+    for (const [from, to] of [
+      ['7b, 0b);', '8b, 0b);'],
+      ['7b, 0b);', '7b, 0b); owner = cap;'],
+      ['mount = ceiling', 'mount = floating; clearance = 1b'],
+    ] as const)
+      assert.throws(
+        () => deliveryWorld(stacked.replace(from, to), posts),
+        /supported transform|cyclic support/,
+      );
+    const stackedWorld = deliveryWorld(stacked, posts).world;
+    const firstStack = await publishRegional(root, delivery.writeRegional(stackedWorld));
+    assert.equal(
+      (
+        await publishRegional(
+          root,
+          delivery.writeRegional({ ...stackedWorld, poolOf: poolOf(Infinity) }),
+        )
+      ).generation,
+      firstStack.generation,
+    );
     const before = deliveryWorld(plain.replace('terrain ground', source + ' terrain ground'), flat);
     const after = deliveryWorld(plain.replace('preview', source + ' preview'), flat);
     for (const tx of [0, -1]) {

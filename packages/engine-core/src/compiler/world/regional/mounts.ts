@@ -19,6 +19,7 @@ const FACES = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as 
 
 /** The ticks of a face that a thing may hang on. */
 export interface Face {
+  readonly cell: (tick: number) => import('./types').SupportCell;
   readonly low: number;
   readonly high: number;
 }
@@ -108,7 +109,16 @@ const houseFace = (
     for (let up = 0; side && up <= blocks; up += 1) if (isOpening(side, up)) return null;
   }
   const low = wall.structure.origin.y;
-  return { low, high: low + 2 * blocks };
+  return {
+    low,
+    high: low + 2 * blocks,
+    cell: (tick) => ({
+      owner: wall.structure.id,
+      x: wall.x,
+      z: wall.z,
+      y: Math.floor((tick - wall.structure.bottomTick) / 2),
+    }),
+  };
 };
 
 const dropFace = (
@@ -119,7 +129,9 @@ const dropFace = (
   const [own, behind] = [index(x, z), index(x - dx, z - dz)];
   if (own < 0 || behind < 0) return null;
   const [low, high] = [level[own]!, level[behind]!];
-  return high > low ? { low, high } : null;
+  return high > low
+    ? { low, high, cell: (tick) => ({ x: x - dx, z: z - dz, y: Math.floor(tick / 2) }) }
+    : null;
 };
 
 export const wallsOf = (

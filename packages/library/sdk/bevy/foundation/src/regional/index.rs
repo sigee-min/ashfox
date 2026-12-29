@@ -1095,10 +1095,42 @@ pub struct RegionalHeader {
     pub flights: Vec<RegionalFlight>,
 }
 
+/// Full-block support cells sorted by owner then signed X, Y, Z.
+/// Empty owner denotes terrain at world zero. Lots use their unturned
+/// grid from the lowest corner. The owner's turn 1 maps +Z to +X.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
+pub enum RegionalSupport {
+    /// Explicit authored transform.
+    Floating {},
+    /// Detach only if every cell is known absent. Unloaded cells are unknown.
+    Contact {
+        /// One to 100,000 distinct cells.
+        #[serde(deserialize_with = "support_cells")]
+        cells: Vec<(String, i32, i32, i32)>,
+    },
+}
+
+type SupportCell = (String, i32, i32, i32);
+fn support_cells<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SupportCell>, D::Error> {
+    let cells = Vec::<SupportCell>::deserialize(d)?;
+    if !(1..=100_000).contains(&cells.len())
+        || cells.windows(2).any(|w| w[0] >= w[1])
+        || cells
+            .iter()
+            .any(|(id, ..)| !id.is_empty() && !id.starts_with("lot:"))
+    {
+        return Err(serde::de::Error::custom("invalid regional support cells"));
+    }
+    Ok(cells)
+}
+
 /// One placement, owned by one finest tile.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegionalPlacement {
+    /// Resolved placement support, independent of its transform.
+    pub support: RegionalSupport,
     /// Stable id.
     pub id: String,
     /// Number of its archetype in the header.

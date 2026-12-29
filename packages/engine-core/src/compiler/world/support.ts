@@ -1,0 +1,83 @@
+import type { Bounds2, LotSupport, UsableGrid } from './frontage/types';
+import type { CardinalDir, WalkCell } from './access';
+import type { ResolvedSupport, SupportCell } from './regional/types';
+import type { Run } from './regional/volume';
+
+/** A signed contact interval is inclusive. Query the exposed face, never the column maximum. */
+export function patch(
+  runs: readonly Run[],
+  low: number,
+  high: number,
+  down: boolean,
+  clearance: number,
+) {
+  return runs.find((run, i) => {
+    const y = down ? run.low : run.high;
+    if (y < low || y > high) return false;
+    const gap = down ? y - (runs[i - 1]?.high ?? -Infinity) : (runs[i + 1]?.low ?? Infinity) - y;
+    return gap >= clearance;
+  });
+}
+
+/** The grade locates the connected span. Grading may move that span's face, not its ceiling. */
+export function groundPatch(
+  grid: UsableGrid,
+  i: number,
+  predicate: LotSupport,
+  grade = grid.heightTicks[i]!,
+  clearance = 0,
+  draft = 0,
+) {
+  const wet = grid.water[i] !== 0;
+  if ((wet && predicate === 'land') || (!wet && predicate === 'water')) return null;
+  const runs = grid.columns[i]!;
+  const base = grid.heightTicks[i]!;
+  const level = wet ? grid.waterLevelTicks[i]! : grade;
+  if (wet && level - base < draft) return null;
+  if (!patch(runs, base, base, false, Math.max(0, level + clearance - base))) return null;
+  return level;
+}
+
+export function binding(
+  footprint: Bounds2,
+  facing: CardinalDir,
+  interval: readonly [number, number],
+  clearance: number,
+  predicate: LotSupport | 'socket',
+  normal: WalkCell,
+  contacts: SupportCell[],
+): ResolvedSupport {
+  const tangent = normal.y
+    ? { x: facing.dz, y: 0, z: -facing.dx }
+    : { x: normal.z, y: 0, z: -normal.x };
+  const [first, ...rest] = contacts.sort((a, b) => {
+    const left = a.owner ?? '',
+      right = b.owner ?? '';
+    return left < right ? -1 : left > right ? 1 : a.x - b.x || a.y - b.y || a.z - b.z;
+  });
+  if (!first) throw new Error('Empty contact patch');
+  return {
+    mode: 'contact',
+    footprint,
+    facing,
+    interval,
+    clearance,
+    predicate,
+    normal,
+    tangent,
+    contacts: [first, ...rest],
+  };
+}
+
+export function padBinding(
+  box: Bounds2,
+  facing: CardinalDir,
+  y: number,
+  predicate: LotSupport,
+  height: number,
+) {
+  const cells: SupportCell[] = [];
+  for (let x = box.minX; x <= box.maxX; x++)
+    for (let z = box.minZ; z <= box.maxZ; z++) cells.push({ x, y: Math.floor((y - 1) / 2), z });
+  return binding(box, facing, [y, y], height, predicate, { x: 0, y: 1, z: 0 }, cells);
+}

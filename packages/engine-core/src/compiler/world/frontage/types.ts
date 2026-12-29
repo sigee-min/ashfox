@@ -4,11 +4,13 @@
  * Guarantees: immutable plain records, integer block X/Z, half-block Y ticks, street sections as
  * their class states them without residual widening, level lot pads, no redundant fields.
  */
+import type { WorldBlockIntent } from '../../../project/world/intent';
+import type { Run } from '../regional/volume';
 import type { AccessFailureReason, AccessReservation } from '../access';
 
 export type ZoneScale = 'small' | 'medium' | 'large'; // source: #3715
 export type PathRank = 'access' | 'local' | 'central'; // source: #3715
-export type LotSupport = 'land' | 'shore' | 'water'; // source: #3715
+export type LotSupport = WorldBlockIntent<'place'>['support'];
 export type QuarterTurn = 0 | 1 | 2 | 3;
 export interface Cardinal {
   readonly dx: -1 | 0 | 1;
@@ -36,6 +38,8 @@ export interface UsableGrid {
   readonly sizeZ: number;
   readonly usable: Uint8Array;
   readonly water: Uint8Array;
+  /** Final solid runs. The street grade projects the connected ground. */
+  readonly columns: readonly (readonly Run[])[];
   readonly heightTicks: Int32Array;
   readonly waterLevelTicks: Int32Array; // water surface, read on water cells (#3716)
 }
@@ -123,6 +127,7 @@ export interface DoorSocket {
 }
 /** Footprint envelope before rotation (source: #3718). */
 export interface FootprintEnvelope {
+  readonly heightTicks?: number;
   readonly sizeX: number;
   readonly sizeZ: number;
   /** The side turned to the street. */

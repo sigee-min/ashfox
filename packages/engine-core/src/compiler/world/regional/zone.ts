@@ -7,7 +7,7 @@
 import type { WorldBlockIntent, WorldStreet } from '../../../project/world/intent';
 import { CARDINAL_DIRS } from '../access';
 import type { Bounds2, FrontageInput, PathInput, PlazaInput, StreetClass } from '../frontage';
-import { turnedCell } from './shape';
+import { resolveSites } from './sites';
 import { contentOf } from './lookup';
 import { groundCells } from './paving';
 import { furnishZone } from './furnish';
@@ -29,7 +29,6 @@ import {
   type RegionalPlan,
   type ZonePlan,
   type PlacedObject,
-  type PlacedStructure,
 } from './types';
 
 type Zone = WorldBlockIntent<'zone'>;
@@ -215,72 +214,6 @@ interface PlannedZone {
   readonly warnings: RegionalPlan['warnings'];
 }
 
-function fixedLots(
-  input: RegionalInput,
-  blocks: readonly WorldBlockIntent<'place'>[],
-  bounds: Bounds2,
-  earlier: readonly ZonePlan[],
-  planned: LotPlan,
-): LotPlan {
-  if (!blocks.length) return planned;
-  const structures = [...planned.structures],
-    houses = new Map(planned.houses);
-  const occupied = [...claimedBy(earlier), ...structures.map((s) => s.lot)];
-  for (const block of blocks) {
-    const [x, y, z] = block.at!,
-      rotation = (block.turn ?? 0) as PlacedStructure['rotation'];
-    const ref = block.use[0]!,
-      house = contentOf(input.packs, ref, 'structure', block.span);
-    const {
-      size: [w, h, d],
-      originY = 0,
-    } = house.grid;
-    const far = turnedCell(rotation, w - 1, d - 1);
-    const minX = x + Math.min(0, far.x),
-      maxX = x + Math.max(0, far.x),
-      minZ = z + Math.min(0, far.z),
-      maxZ = z + Math.max(0, far.z);
-    const bottomTick = y + 2 * originY,
-      topTick = bottomTick + 2 * h;
-    const inside = (c: { x: number; z: number }) =>
-      c.x >= minX && c.x <= maxX && c.z >= minZ && c.z <= maxZ;
-    if (
-      minX < bounds.minX ||
-      maxX > bounds.maxX ||
-      minZ < bounds.minZ ||
-      maxZ > bounds.maxZ ||
-      bottomTick < -32767 ||
-      topTick > 32767 ||
-      occupied.some((b) => b.minX <= maxX && b.maxX >= minX && b.minZ <= maxZ && b.maxZ >= minZ) ||
-      planned.frontage.publicCells.some(inside) ||
-      planned.frontage.walk.some(inside)
-    )
-      throw new RegionalFailure({
-        code: 'world.invalid-placement',
-        message: `Place "${block.name}" overlaps another claim or exceeds its bounds.`,
-        span: block.span,
-      });
-    const footprint = { minX, minZ, maxX, maxZ };
-    occupied.push(footprint);
-    houses.set(ref.id, house);
-    structures.push({
-      id: `lot:${input.intent.seed}:${block.symbol}:${minX}:${minZ}`,
-      blockSymbol: block.symbol,
-      packId: ref.id,
-      ordinal: 0,
-      support: block.support,
-      origin: { x, y, z },
-      rotation,
-      footprint,
-      lot: footprint,
-      bottomTick,
-      topTick,
-      doors: [],
-    });
-  }
-  return { ...planned, structures, houses };
-}
-
 export const planZone = (
   input: RegionalInput,
   terrain: WorldTerrain,
@@ -304,7 +237,7 @@ export const planZone = (
   });
   const plazas = mine(intent.plazas).map((plaza) => plazaInput(terrain, zone, bounds, plaza));
   const requests = mine(intent.places);
-  const places = requests.filter((p) => !p.at);
+  const places = requests.filter((p) => !p.at && !p.join);
   const frontageInput: FrontageInput = {
     seed: intent.seed,
     tileBlocks: terrain.tileBlocks,
@@ -335,10 +268,10 @@ export const planZone = (
         spanOf,
         stats,
       });
-  const lots = fixedLots(
+  const lots = resolveSites(
     input,
-    requests.filter((p) => p.at),
-    bounds,
+    requests.filter((p) => p.at || p.join),
+    ground,
     earlier,
     planned,
   );

@@ -60,6 +60,30 @@
             "path": "vault.ashfox"
           },
           {
+            "name": "watch",
+            "path": "watch.ashfox"
+          },
+          {
+            "name": "garden",
+            "path": "garden.ashfox"
+          },
+          {
+            "name": "airship",
+            "path": "airship.ashfox"
+          },
+          {
+            "name": "deck",
+            "path": "deck.ashfox"
+          },
+          {
+            "name": "tooth",
+            "path": "tooth.ashfox"
+          },
+          {
+            "name": "spire",
+            "path": "spire.ashfox"
+          },
+          {
             "name": "marker",
             "path": "marker.ashfox"
           }

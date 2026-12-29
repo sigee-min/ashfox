@@ -1,0 +1,20 @@
+ashfox 1
+structure garden {
+  import "std/structure/block/solids" as stone;
+  import "std/structure/block/trees" as tree;
+  seed = 417;
+  size = (5b, 6b, 5b);
+  palette {
+    grass = stone.block_grass_block;
+    wood = tree.block_oak_log;
+    bloom = tree.block_sakura_leaves;
+    shrub = tree.block_shrub_leaves;
+  }
+  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = grass; }
+  box { from = (2b, 1b, 2b); to = (2b, 3b, 2b); block = wood; }
+  box { from = (0b, 3b, 1b); to = (4b, 4b, 3b); block = bloom; }
+  box { from = (1b, 3b, 0b); to = (3b, 4b, 4b); block = bloom; }
+  box { from = (1b, 5b, 1b); to = (3b, 5b, 3b); block = bloom; }
+  box { from = (0b, 1b, 0b); to = (0b, 1b, 3b); block = shrub; }
+  box { from = (3b, 1b, 4b); to = (4b, 1b, 4b); block = shrub; }
+}

@@ -1,0 +1,10 @@
+ashfox 1
+structure deck {
+  import "std/structure/block/solids" as stone;
+  seed = 417;
+  size = (1b, 1b, 1b);
+  palette {
+    plank = stone.block_oak_planks;
+  }
+  set { at = (0b, 0b, 0b); block = plank; }
+}

@@ -1,5 +1,6 @@
 /** The pack of one tile, its index record and the other files of a generation. */
 import {
+  checkRegionalSupport,
   REGIONAL_SECTION_ORDER,
   REGIONAL_PACK_BYTES,
   splitRegionalFile,
@@ -48,16 +49,12 @@ export const jsonLine = (record: unknown): Uint8Array =>
   encoder.encode(`${JSON.stringify(record)}\n`);
 
 const placementRecord = (
-  { id, packId, anchor, y, turn }: Placement,
+  { id, packId, anchor, y, turn, support }: Placement,
   archetypeOf: (packId: string, placement: string) => number,
-): RegionalPlacement => ({
-  id,
-  archetype: archetypeOf(packId, id),
-  x: anchor[0],
-  z: anchor[1],
-  y,
-  turn,
-});
+): RegionalPlacement => {
+  checkRegionalSupport(support);
+  return { id, support, archetype: archetypeOf(packId, id), x: anchor[0], z: anchor[1], y, turn };
+};
 
 /** Lowest and highest tick of a tile and its water levels. */
 const heightsOf = (columns: PackedColumns) => {

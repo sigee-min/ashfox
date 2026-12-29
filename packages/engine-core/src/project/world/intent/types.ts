@@ -20,7 +20,7 @@ export type WorldPackKind =
   | 'street'
   | 'edge'
   | 'square';
-export type WorldLocalKind = 'terrain' | 'zone' | 'path' | 'plaza';
+export type WorldLocalKind = 'terrain' | 'zone' | 'path' | 'plaza' | 'place';
 export type WorldUnitKind = 'plain' | 'metre' | 'block';
 export type WorldFieldValueKind =
   | 'int'

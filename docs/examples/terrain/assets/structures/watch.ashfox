@@ -1,0 +1,23 @@
+ashfox 1
+structure watch {
+  import "std/structure/block/solids" as stone;
+  import "std/structure/block/shapes" as shapes;
+  seed = 417;
+  size = (7b, 6b, 7b);
+  palette {
+    stonework = stone.block_stone_bricks;
+    flooring = stone.block_spruce_planks;
+    cap = stone.block_copper_block;
+    door = shapes.block_oak_door(facing = west, half = lower, hinge = left, open = false);
+  }
+  floor main {
+    at = 0b; height = 5b;
+    room tower {
+      from = (0b, 0b); size = (7b, 7b); kind = hall;
+      floor = flooring; wall = stonework; ceiling = cap;
+    }
+    facade tower.west { door { at = center; size = (1b, 2b); block = door; hinge = left; } }
+  }
+  box { from = (0b, 5b, 0b); to = (6b, 5b, 6b); block = cap; }
+  anchor gate : std.entry { room = tower; wall = west; normal = west; }
+}

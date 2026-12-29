@@ -3,7 +3,10 @@ import { type BrickField } from '../../../../../compiler/structure/bricks';
  * Records of the regional delivery (#3720). Positions are blocks in X and Z and half-block ticks
  * in Y, as in the plan. Every record a tile is built from is plain data, so that a worker takes it.
  */
-import type { RegionalTileRecord } from '../../../../../../../library/sdk/spec/regionalIndex';
+import type {
+  RegionalSupport,
+  RegionalTileRecord,
+} from '../../../../../../../library/sdk/spec/regionalIndex';
 import type { WorkspacePbrAsset } from '../../../../../project/workspace/pbrAssets';
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
 import type { GltfMaterial } from '../../contract';
@@ -188,6 +191,7 @@ export interface Light {
 
 /** A structure or prop as it stands: grid cell `c` lands on `floor(anchor + turn(c + 0.5 - pivot))`. */
 export interface Placement {
+  readonly support: RegionalSupport;
   readonly id: string;
   readonly packId: string;
   readonly kind: 'structure' | 'prop' | 'actor';

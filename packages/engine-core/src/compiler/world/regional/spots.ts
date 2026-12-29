@@ -1,4 +1,5 @@
 /** Whether a prop or actor fits at a place, and putting it there. */
+import { padBinding } from '../support';
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { MIN_VANILLA_HEADROOM_BLOCKS } from '../../structure/interior/contract';
 import type { WorldActorBehaviour } from '../../../project/world/intent';
@@ -6,7 +7,7 @@ import type { CardinalDir } from '../access';
 import type { Bounds2 } from '../frontage';
 import { berthLevel, hullOf, type Spot } from './berths';
 import { hangingOf, turned, type Hull, type ObjectSize } from './measure';
-import { hang, RESERVED, surfaceAt, waterSide, type Reservations } from './reserve';
+import { hang, RESERVED, reservedPatch, waterSide, type Reservations } from './reserve';
 import type { PlacedObject, Support } from './types';
 
 export interface PopulateItem {
@@ -57,6 +58,7 @@ export const placed = (item: Setting, spot: Spot, y: number, size: Sides): Place
   const { x, z, facing } = spot;
   const hanging = item.hulls ? [] : hangingOf(item.size, facing, size);
   return {
+    binding: padBinding(boxAt(size, x, z), facing, y, item.support, item.size.heightTicks),
     id: `${item.block.symbol}:${x}:${z}`,
     kind: item.kind,
     blockSymbol: item.block.symbol,
@@ -95,7 +97,7 @@ export const objectAt = (
     return { ...placed(item, spot, level, hullOf(item.hulls, facing)), waterline: true };
   }
   const size = turned(item.size, facing);
-  const y = surfaceAt(reserved, x, z, item.support, open);
+  const y = reservedPatch(reserved, x, z, item.support, open);
   if (y === null) return null;
   const needs = item.kind === 'actor' ? Math.max(WALKER_TICKS, size.heightTicks) : size.heightTicks;
   for (let dz = -size.crown; dz < size.sizeZ + size.crown; dz += 1) {
@@ -103,7 +105,7 @@ export const objectAt = (
       const at = reserved.index(x + dx, z + dz);
       if (size.crown > 0 && at >= 0 && reserved.mask[at]! & NEVER_UNDER_A_CROWN) return null;
       if (dx < 0 || dx >= size.sizeX || dz < 0 || dz >= size.sizeZ) continue;
-      if (surfaceAt(reserved, x + dx, z + dz, item.support, open) !== y) return null;
+      if (reservedPatch(reserved, x + dx, z + dz, item.support, open, needs) !== y) return null;
       if (reserved.overhead[at]! - y < needs) return null;
     }
   }

@@ -4,6 +4,12 @@ module profiles {
   import "std/world/surface/terrain" as natural;
 
   export structure vault = "../structures/vault.ashfox" { plinth = 0b; vines = []; }
+  export structure watch = "../structures/watch.ashfox" { plinth = 0b; vines = []; }
+  export structure garden = "../structures/garden.ashfox" { plinth = 0b; vines = []; }
+  export structure airship = "../structures/airship.ashfox" { plinth = 0b; vines = []; }
+  export structure deck = "../structures/deck.ashfox" { plinth = 0b; vines = []; }
+  export structure tooth = "../structures/tooth.ashfox" { plinth = 0b; vines = []; }
+  export structure spire = "../structures/spire.ashfox" { plinth = 0b; vines = []; }
   export structure marker = "../structures/marker.ashfox" { plinth = 0b; vines = []; }
   export curve sparse { distance = [0b]; cover = [0.1]; between = step; }
 

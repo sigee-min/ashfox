@@ -50,13 +50,14 @@ function mouth(v: Volume, lift: number): Aperture {
   };
 }
 
-function socket(
+export function socket(
   p: PlacedStructure,
   grid: StructureShapeGrid,
   place: RegionalInput['intent']['places'][number],
   name: string,
 ) {
-  const anchor = grid.sockets.find((s) => s.capability?.kind === 'entry' && s.id === name);
+  const anchors = grid.sockets.filter((s) => s.capability?.kind === 'entry' && s.id === name);
+  const anchor = anchors.length === 1 ? anchors[0] : undefined;
   if (!anchor) return;
   const [x, y, z] = anchor.position;
   const normal = OUTWARD[anchor.normal]!;
