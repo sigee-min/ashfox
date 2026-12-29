@@ -229,26 +229,30 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
     const sources = loadStdLibsCached();
     const rig = sources.get('std/model/rig/flame')!;
     write('a/fire.ashfox', rig.replace('joint tip { parent = root', 'joint tip { parent = flame'));
-    const twin = sources
-      .get('std/asset/furniture/candle')!
-      .replace('std/model/rig/flame', './fire.ashfox')
+    const localRig = (name: string) =>
+      sources.get('std/asset/furniture/' + name)!.replace('std/model/rig/flame', './fire.ashfox');
+    const twin = localRig('candle')
+      .replace('std/asset/furniture/taper', './taper.ashfox')
+      .replace(/.*states \{.*\n/, '')
       .replace(
         'anchor glow',
         'anchor peer : std.toggle_light { at = (3u, 6u, 0u); emits = "body/root/peer"; } anchor glow',
       )
       .replace('emission =', 'emits = "body/tip/flame_top"; emission =')
-      .replace(
-        'cube wax',
-        'cube peer { at = (3u, 5u, 0u); size = (1u, 1u, 1u); surface = glow.flame_tip; } cube wax',
-      )
-      // Keep the body as unclaimed decoration on the root, leaving the flame joint unweighted.
-      .replace(/(}\s*bone flame \{)(\s*cube flame_base[^}]*})/, '$2$1')
       .replace(/.*track tip\..*\n/g, '')
       .replace(
         'track flame.scale',
         'track root.rotation { key 0s = (0deg,0deg,0deg) linear; key 0.4s = (0deg,20deg,0deg) linear; key 0.8s = (0deg,0deg,0deg) linear; } track flame.scale',
       );
-    declare(false, ['fire']);
+    const taper = localRig('taper')
+      .replace(
+        'cube wax',
+        'cube peer { at = (3u, 5u, 0u); size = (1u, 1u, 1u); surface = glow.flame_tip; } cube wax',
+      )
+      // Keep the body as unclaimed decoration on the root, leaving the flame joint unweighted.
+      .replace(/(}\s*bone flame \{)(\s*cube flame_base.*)/, '$2$1');
+    declare(false, ['fire', 'taper']);
+    write('a/taper.ashfox', taper);
     write('a/lamp.ashfox', twin);
     const { directory } = await build();
     const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
