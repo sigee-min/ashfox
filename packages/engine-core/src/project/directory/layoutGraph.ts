@@ -1,3 +1,5 @@
+import { DEFAULT_WORKSPACE_LIMITS } from '../workspace/limits';
+import { SourceFailureError } from '../source/failure';
 import type { DirectoryWorkspace } from './contract';
 import { libraryPackages } from '../workspace/graph/libraries';
 import { resolveWorkspaceImport } from './closure';
@@ -72,6 +74,18 @@ export const validateLayoutGraph = (
   entryPaths: readonly string[],
   packages: DirectoryWorkspace['packages'],
 ): CanonicalLayoutViolation | null => {
+  let edges = 0;
+  for (const [file, meta] of metaByPath) {
+    edges += meta.imports.length;
+    if (edges > DEFAULT_WORKSPACE_LIMITS.maxImportEdges)
+      throw new SourceFailureError([
+        {
+          code: 'workspace.budget.import_edges',
+          file,
+          message: `${file}: ${edges} import edges, maximum ${DEFAULT_WORKSPACE_LIMITS.maxImportEdges}`,
+        },
+      ]);
+  }
   const importersByModule = new Map<string, Set<string>>();
   for (const entryPath of new Set(entryPaths)) {
     const meta = metaByPath.get(entryPath);

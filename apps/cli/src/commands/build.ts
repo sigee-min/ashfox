@@ -144,9 +144,10 @@ export const runBuildCommand = async (
   const bundleRest = await withOutputLocks(snapshot, () =>
     publishBundle(
       snapshot,
-      async () => {
+      async (stageAudio) => {
         const bundle = await compileNodeBundle(snapshot, toolchain, signal, {
           noCache,
+          stageAudio,
           sdk,
           ...(settings ? { settings } : {}),
         });

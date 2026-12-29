@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DEFAULT_WORKSPACE_LIMITS } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure } from '@ashfox/asset-build';
 import { readRegularFileBounded } from '../../../../packages/asset-build/src/node/boundedRead';
 import { cacheShape } from '../../../../packages/asset-build/src/node/cacheShape';
@@ -50,13 +51,18 @@ withTempDir('ashfox-read-budget-', (temp) => {
   const hit = readCacheBinary(cache, 'bin', (v): v is { name: string } => shape(v));
   assert.ok(hit && hit.meta.name === 'a' && hit.blobs[0]!.length === 2);
 
-  // 4. Local stdlib override budget fails closed above 8 MiB.
+  // Local overrides consume the authored UTF-8 budget, including multibyte text.
   const ws = path.join(temp, 'ws');
-  const half = 'ashfox 1\n// ' + 'x'.repeat(4 * 1024 * 1024 - 12);
-  writeFiles(ws, {
-    'library/std/test/a.ashfox': half,
-    'library/std/test/b.ashfox': half + 'x',
-  });
+  const chunk = '//' + 'é'.repeat(DEFAULT_WORKSPACE_LIMITS.maxSourceBytes / 16 - 1);
+  writeFiles(
+    ws,
+    Object.fromEntries(
+      Array.from({ length: 8 }, (_, i) => [
+        `library/std/test/a${i}.ashfox`,
+        chunk + (i ? '' : 'x'),
+      ]),
+    ),
+  );
   assert.throws(
     () =>
       readSnapshot(

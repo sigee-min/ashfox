@@ -5,6 +5,8 @@ import { AUDIO_POLICY, SOUND_SOURCE_KINDS } from '@ashfox/audio-core';
 import { BuildFailure, WORKER_JOB_TIMEOUT_SECONDS } from '@ashfox/asset-build';
 import {
   ASHFOX_WORKSPACE_VERSION,
+  DEFAULT_WORKSPACE_LIMITS,
+  SOUND_WORK_LIMITS,
   SDK_TARGETS,
   SPRITE_PROFILES,
   SPRITE_CANVAS_MAX,
@@ -134,10 +136,10 @@ const doctorPayload = (capture: boolean, chrome: string | null) => ({
     limits: {
       durationSeconds: 30,
       variants: 8,
-      workspaceSources: 64,
-      workspaceRawFrames: 23040000,
-      eventFrames: 48000000,
-      weightedFrames: 384000000,
+      workspaceSources: DEFAULT_WORKSPACE_LIMITS.maxEntries,
+      workspaceRawFrames: SOUND_WORK_LIMITS.outputFrames,
+      eventFrames: SOUND_WORK_LIMITS.eventFrames,
+      weightedFrames: SOUND_WORK_LIMITS.weightedFrames,
     },
   },
   sprite: {

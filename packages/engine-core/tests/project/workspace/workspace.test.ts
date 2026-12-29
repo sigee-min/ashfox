@@ -31,6 +31,7 @@ import {
   resolveWorkspaceEntryCompilation,
 } from '../../../src/project/workspace/graph';
 import {
+  MAX_DIRECTORY_CONFIG_BYTES,
   withWorkspaceLimits,
   type WorkspaceLimitsOverride,
 } from '../../../src/project/workspace/limits';
@@ -264,6 +265,20 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
       'utf8',
     ),
   ) as Record<string, unknown>;
+  const { maxEntries } = DEFAULT_WORKSPACE_LIMITS;
+  const entries = Array.from({ length: maxEntries + 1 }, (_, i) => ({
+    name: 'e' + i,
+    path: `e${i}.ashfox`,
+  }));
+  const catalog = (count: number) =>
+    buildStandaloneWorkspace({
+      entries: entries.slice(0, count),
+      filePaths: [],
+    }).configJson;
+  const exact = catalog(maxEntries).padEnd(MAX_DIRECTORY_CONFIG_BYTES);
+  assert.equal(readDirectoryWorkspace(exact).packages[0]!.manifest.entries.length, maxEntries);
+  assert.throws(() => readDirectoryWorkspace(exact + ' '), /bytes/);
+  assert.throws(() => readDirectoryWorkspace(catalog(maxEntries + 1)), /entries/);
   assert.throws(
     () =>
       readDirectoryWorkspace(

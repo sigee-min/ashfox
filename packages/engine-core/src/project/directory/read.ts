@@ -4,10 +4,10 @@ import {
   workspacePackages,
   inputDiagnostic,
 } from '../workspace/contract';
-import { DEFAULT_WORKSPACE_LIMITS } from '../workspace/limits';
+import { DEFAULT_WORKSPACE_LIMITS, DIRECTORY_DECLARATION_LIMITS } from '../workspace/limits';
 import { readResourcePacks } from './packRead';
 import { readExportAdapterInput } from '../exportInput';
-import { MAX_DIRECTORY_CONFIG_BYTES, parseDirectoryJson } from './json';
+import { parseDirectoryJson } from './json';
 import {
   ASHFOX_WORKSPACE_FORMAT,
   ASHFOX_WORKSPACE_VERSION,
@@ -27,7 +27,8 @@ import {
 import { failWorkspaceConfig, readClosedRecord } from './validate';
 import { isDeliveryPath, isSourceGlob } from '../workspace/path';
 
-const RESERVED_OUTPUT_ROOTS = ['.git', 'node_modules', '.ashfox', '.ashfoxworkspace'] as const;
+const EXCLUDED_SOURCES = ['.git', 'node_modules', '.ashfox'];
+const RESERVED_OUTPUT_ROOTS = [...EXCLUDED_SOURCES, '.ashfoxworkspace'];
 
 export const matchDirectoryPattern = (path: string, glob: string): boolean => {
   let expression = '^';
@@ -46,16 +47,26 @@ export const matchDirectoryPattern = (path: string, glob: string): boolean => {
   return new RegExp(expression + '$').test(path);
 };
 
+export const hasDirectoryPrefix = (path: string, prefixes: ReadonlySet<string>): boolean => {
+  for (let end = path.length; end > 0; end = path.lastIndexOf('/', end - 1)) {
+    if (prefixes.has(path.slice(0, end))) return true;
+  }
+  return false;
+};
+
+const outputRoots = new WeakMap<DirectoryWorkspace, ReadonlySet<string>>();
 export const isDirectorySource = (config: DirectoryWorkspace, path: string): boolean => {
-  const excluded = [
-    '.git',
-    'node_modules',
-    '.ashfox',
-    config.build.directory,
-    ...config.exports.map((e) => e.directory),
-    ...(config.packs ?? []).map((p) => p.directory),
-  ];
-  if (excluded.some((p) => path === p || path.startsWith(p + '/'))) return false;
+  let excluded = outputRoots.get(config);
+  if (!excluded) {
+    excluded = new Set([
+      ...EXCLUDED_SOURCES,
+      config.build.directory,
+      ...config.exports.map((e) => e.directory),
+      ...(config.packs ?? []).map((p) => p.directory),
+    ]);
+    outputRoots.set(config, excluded);
+  }
+  if (hasDirectoryPrefix(path, excluded)) return false;
   return (
     path.endsWith('.ashfox') &&
     config.include.some((p) => matchDirectoryPattern(path, p)) &&
@@ -90,10 +101,17 @@ const exportKeysFor = (value: unknown): readonly string[] => {
   return [...base, ...required, ...optional.filter((key) => key in value)];
 };
 
+const entryMatcher = (pkg: WorkspacePackage) => {
+  const names = new Set(pkg.manifest.entries.map((e) => e.name));
+  const lengths = [...new Set([...names].map((name) => name.length))];
+  return (id: string) =>
+    names.has(id) || lengths.some((n) => id[n] === '_' && names.has(id.slice(0, n)));
+};
+
 const readDirectoryExport = (
   value: unknown,
   index: number,
-  packages: readonly WorkspacePackage[],
+  packages: ReadonlyMap<string, (id: string) => boolean>,
   names: Set<string>,
 ): string => {
   const pointer = `/exports/${index}`;
@@ -121,13 +139,9 @@ const readDirectoryExport = (
     );
   }
   const selector = readClosedRecord(entry.entry, ['packageName', 'entryName'], `${pointer}/entry`);
-  const pkg = packages.find((candidate) => candidate.name === selector.packageName);
-  const entryName = typeof selector.entryName === 'string' ? selector.entryName : null;
-  const entryMatched =
-    entryName !== null &&
-    pkg?.manifest.entries.some(
-      (declared) => declared.name === entryName || entryName.startsWith(`${declared.name}_`),
-    );
+  const declared =
+    typeof selector.packageName === 'string' ? packages.get(selector.packageName) : undefined;
+  const entryMatched = typeof selector.entryName === 'string' && declared?.(selector.entryName);
   if (!entryMatched) {
     failWorkspaceConfig(`${pointer}/entry`, 'declared entry', JSON.stringify(selector));
   }
@@ -135,7 +149,6 @@ const readDirectoryExport = (
 };
 
 const readWorkspacePackages = (record: Record<string, unknown>) => {
-  // The byte cap bounds declarations before slicing into authored workspaces.
   try {
     const libraries =
       'libraries' in record
@@ -143,13 +156,7 @@ const readWorkspacePackages = (record: Record<string, unknown>) => {
         : undefined;
     const declarations = workspacePackages(
       record.packages,
-      {
-        ...DEFAULT_WORKSPACE_LIMITS,
-        maxPackages: MAX_DIRECTORY_CONFIG_BYTES,
-        maxEntries: MAX_DIRECTORY_CONFIG_BYTES,
-        maxModules: MAX_DIRECTORY_CONFIG_BYTES,
-        maxDependencies: MAX_DIRECTORY_CONFIG_BYTES,
-      },
+      DIRECTORY_DECLARATION_LIMITS,
       libraries,
     );
     return {
@@ -191,15 +198,13 @@ const validatePackEntry = (pack: DirectoryPack, index: number, names: Set<string
   return pack.directory.toLowerCase();
 };
 
-const overlaps = (left: string, right: string): boolean =>
-  left === right || left.startsWith(`${right}/`);
-
 const validateOutputDirectories = (directories: readonly string[]): void => {
-  const bad = directories.some(
-    (dir, i) =>
-      RESERVED_OUTPUT_ROOTS.some((reserved) => overlaps(dir, reserved)) ||
-      directories.some((other, j) => i !== j && overlaps(dir, other)),
-  );
+  const roots = new Set<string>(RESERVED_OUTPUT_ROOTS);
+  const bad = [...directories].sort().some((dir) => {
+    if (hasDirectoryPrefix(dir, roots)) return true;
+    roots.add(dir);
+    return false;
+  });
   if (bad)
     failWorkspaceConfig(
       '/build',
@@ -275,8 +280,9 @@ const readValidatedBuildAndExports = (
   }
   const names = new Set<string>();
   const directories = [(build.directory as string).toLowerCase()];
+  const declared = new Map(packages.map((pkg) => [pkg.name, entryMatcher(pkg)]));
   (record.exports as unknown[]).forEach((value, index) =>
-    directories.push(readDirectoryExport(value, index, packages, names)),
+    directories.push(readDirectoryExport(value, index, declared, names)),
   );
   const packs = readResourcePacks(record.packs, record.exports as DirectoryWorkspace['exports']);
   packs.forEach((pack, index) => directories.push(validatePackEntry(pack, index, names)));

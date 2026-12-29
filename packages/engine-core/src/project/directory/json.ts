@@ -1,7 +1,6 @@
 import { encodeUtf8 } from '@ashfox/internal-contracts';
+import { MAX_DIRECTORY_CONFIG_BYTES } from '../workspace/limits';
 import { failWorkspaceConfig } from './validate';
-
-export const MAX_DIRECTORY_CONFIG_BYTES = 256 * 1024;
 
 interface JsonScanState {
   readonly source: string;
@@ -91,8 +90,9 @@ const scanValue = (state: JsonScanState, depth: number, pointer: string): void =
 
 /** Check depth and duplicate decoded keys before native JSON parsing loses them. */
 export const parseDirectoryJson = (source: string, file: string): unknown => {
-  if (encodeUtf8(source).length > MAX_DIRECTORY_CONFIG_BYTES) {
-    failJson(file, '', 'source <= 256 KiB', 'oversized source');
+  const bytes = encodeUtf8(source).length;
+  if (bytes > MAX_DIRECTORY_CONFIG_BYTES) {
+    failJson(file, '', `source <= ${MAX_DIRECTORY_CONFIG_BYTES} bytes`, String(bytes));
   }
   const state: JsonScanState = { source, file, offset: 0 };
   scanValue(state, 0, '');

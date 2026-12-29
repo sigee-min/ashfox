@@ -16,7 +16,7 @@ import { readRegularFileBounded } from './boundedRead';
 import './nodeHash';
 import { noLinks } from './paths';
 
-import type { DiskCacheContext } from '../bundle/contract';
+import type { Artifact, DiskCacheContext } from '../bundle/contract';
 import { CACHE_SCHEMA_VERSION, type BlobLayout, type BinaryGuard } from './cacheSchema';
 import type { Guard } from './cacheShape';
 const BINARY_MAGIC = Buffer.from('ASHFCAC1', 'ascii');
@@ -37,6 +37,7 @@ let memoizedCompilerDigest: string | null = null;
 let tempSequence = 0;
 
 export interface NodeBuildOptions {
+  readonly stageAudio?: (file: Artifact) => Artifact;
   readonly noCache?: boolean;
   readonly cacheDir?: string;
   readonly compilerInvalidator?: string;
@@ -162,7 +163,7 @@ const recordTouch = (target: string): void => {
 const writeFileAtomic = (
   directory: string,
   target: string,
-  chunks: readonly (string | Uint8Array)[],
+  chunks: readonly (string | Uint8Array | Artifact)[],
 ): void => {
   try {
     fs.mkdirSync(directory, { recursive: true });
@@ -173,7 +174,11 @@ const writeFileAtomic = (
     try {
       const fd = fs.openSync(tmp, 'w');
       try {
-        for (const chunk of chunks) fs.writeFileSync(fd, chunk);
+        for (const chunk of chunks)
+          fs.writeFileSync(
+            fd,
+            typeof chunk === 'string' || chunk instanceof Uint8Array ? chunk : chunk.bytes,
+          );
       } finally {
         fs.closeSync(fd);
       }
@@ -291,14 +296,20 @@ export const writeCacheJson = (cache: DiskCacheContext, key: string, value: unkn
 
 const binaryHeaderSize = (blobCount: number): number => 16 + blobCount * 4;
 
-const encodeBinaryHeader = (metaLength: number, blobs: readonly Uint8Array[]): Buffer => {
+const blobSize = (blob: Uint8Array | Artifact) =>
+  blob instanceof Uint8Array ? blob.byteLength : blob.bytes.byteLength;
+
+const encodeBinaryHeader = (
+  metaLength: number,
+  blobs: readonly (Uint8Array | Artifact)[],
+): Buffer => {
   const header = Buffer.allocUnsafe(binaryHeaderSize(blobs.length));
   BINARY_MAGIC.copy(header, 0);
   header.writeUInt32LE(metaLength, 8);
   header.writeUInt32LE(blobs.length, 12);
   let offset = 16;
   for (const blob of blobs) {
-    header.writeUInt32LE(blob.byteLength, offset);
+    header.writeUInt32LE(blobSize(blob), offset);
     offset += 4;
   }
   return header;
@@ -375,13 +386,13 @@ export const writeCacheBinary = (
   cache: DiskCacheContext,
   key: string,
   meta: unknown,
-  blobs: readonly Uint8Array[],
+  blobs: readonly (Uint8Array | Artifact)[],
 ): void => {
   if (!cache.enabled) return;
   let remaining = cacheEntryLimitBytes('bin') - binaryHeaderSize(blobs.length);
   if (remaining < 1) return;
   for (const blob of blobs) {
-    remaining -= blob.byteLength;
+    remaining -= blobSize(blob);
     if (remaining < 1) return;
   }
   const metadata = admitCacheJson(meta, remaining);

@@ -6,7 +6,8 @@ import {
   validateSettingsLayer,
   workspaceEntryDeclarations,
   declaredFiles,
-  elaborateModelVariants,
+  planModelVariants,
+  emitModelVariants,
   sourceFailures,
   type SourceFailure,
   inspectNativeSource,
@@ -25,7 +26,7 @@ import {
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type Snapshot, type DiskCacheContext } from '../bundle/contract';
-import { failureFromDiagnostics, toBuildFailure } from '../bundle/failure';
+import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import { cacheJson } from './cacheSchema';
 import { createDiskCache, readCacheJson, writeCacheJson, type NodeBuildOptions } from './diskCache';
@@ -115,19 +116,8 @@ export const assertWorkspaceLayout = (
 export const validateDeclaredSnapshotFiles = (
   config: DirectoryWorkspace,
   files: readonly DirectoryFile[],
-): ReturnType<typeof declaredFiles> => {
-  try {
-    return declaredFiles(config, files, undefined, loadLibraryCatalog(config));
-  } catch (error) {
-    const failure = toBuildFailure(error);
-    // A workspace-wide budget diagnostic has no file in the Node report.
-    if (failure.code === 'source.budget')
-      throw new BuildFailure(failure.code, failure.message, failure.exitCode, [
-        { severity: 'error', code: failure.code, message: failure.message },
-      ]);
-    throw failure;
-  }
-};
+): ReturnType<typeof declaredFiles> =>
+  declaredFiles(config, files, undefined, loadLibraryCatalog(config));
 
 const buildSubConfigJson = (
   config: DirectoryWorkspace,
@@ -181,10 +171,7 @@ const buildVariantSlice = (
             ...p,
             manifest: {
               ...p.manifest,
-              entries: [
-                ...p.manifest.entries.filter((e) => e.name !== item.entry.entryName),
-                { name: variant.modelId, path: variantRel },
-              ],
+              entries: [{ name: variant.modelId, path: variantRel }],
             },
           }
         : p,
@@ -203,15 +190,34 @@ const buildVariantSlice = (
   };
 };
 
+export const workspaceVariants = (
+  entries: ReturnType<typeof workspaceEntryDeclarations>,
+  files: ReadonlyMap<string, DirectoryFile>,
+  metadata: ReadonlyMap<string, NativeSourceMetadata>,
+) => {
+  const plans = new Map<string, NonNullable<ReturnType<typeof planModelVariants>>>();
+  for (const { path } of entries) {
+    const source = files.get(path)?.source;
+    if (metadata.get(path)?.kind !== 'model' || !source || !/\bvariant\b/.test(source)) continue;
+    const plan = planModelVariants(source, path);
+    if (plan) plans.set(path, plan);
+  }
+  return plans.size
+    ? emitModelVariants(
+        plans,
+        [...files.values()].filter((f) => !plans.has(f.path)),
+        entries.length - plans.size,
+      )
+    : new Map<string, readonly ElaboratedVariantSource[]>();
+};
+
 export const sliceWorkspaceEntry = (
   config: DirectoryWorkspace,
   item: { readonly entry: WorkspaceEntrySelector; readonly path: string },
-  kind: DeclaredAssetKind,
+  variants: readonly ElaboratedVariantSource[] = [],
   closurePaths: readonly string[],
   filesByPath: ReadonlyMap<string, DirectoryFile>,
 ): readonly EntrySlice[] => {
-  const src = kind === 'model' ? filesByPath.get(item.path)?.source : undefined;
-  const variants = src && /\bvariant\b/.test(src) ? elaborateModelVariants(src, item.path) : [];
   if (variants.length)
     return variants.map((variant) =>
       buildVariantSlice(config, item, closurePaths, filesByPath, variant),
@@ -263,8 +269,9 @@ export const resolveWorkspaceEntryClosures = (snapshot: Snapshot) => {
     entries.map((item) => item.path),
   );
   const reachable = new Set<string>();
+  const variants = workspaceVariants(entries, filesByPath, metaByPath);
   const closures = entries.map((item) => {
-    const closure = requireEntryClosure(item.path, snapshot.config, metaByPath).paths;
+    const closure = requireEntryClosure(item.path, filesByPath.packages!, metaByPath).paths;
     for (const p of closure) reachable.add(p);
     return {
       packageName: item.entry.packageName,
@@ -277,7 +284,13 @@ export const resolveWorkspaceEntryClosures = (snapshot: Snapshot) => {
   for (const { entryPath, packageName, entryName, closure } of closures) {
     if (metaByPath.get(entryPath)?.kind !== 'model') continue;
     const item = { entry: { packageName, entryName }, path: entryPath };
-    for (const slice of sliceWorkspaceEntry(snapshot.config, item, 'model', closure, filesByPath)) {
+    for (const slice of sliceWorkspaceEntry(
+      snapshot.config,
+      item,
+      variants.get(item.path),
+      closure,
+      filesByPath,
+    )) {
       prepareDirectoryModelGraph(
         readDirectoryWorkspace(slice.subConfigJson),
         slice.files,
@@ -290,14 +303,10 @@ export const resolveWorkspaceEntryClosures = (snapshot: Snapshot) => {
 
 export const requireEntryClosure = (
   entryPath: string,
-  config: DirectoryWorkspace,
+  packages: DirectoryWorkspace['packages'],
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
 ) => {
-  const closure = collectEntryClosure(
-    entryPath,
-    libraryPackages(config, metaByPath.keys()),
-    metaByPath,
-  );
+  const closure = collectEntryClosure(entryPath, packages, metaByPath);
   if (!closure.ok) {
     const { code, file, message } = closure.failure;
     throw failureFromDiagnostics([{ code, file, message }]);
@@ -324,12 +333,13 @@ export const narrowSnapshotToEntries = (
   const keepEntryPaths = new Set<string>();
   const usedPaths = new Set<string>();
   const declared = new Set(workspaceEntryDeclarations(snapshot.config).map((item) => item.path));
+  const packages = libraryPackages(snapshot.config, metaByPath.keys());
   for (const rel of entryPaths) {
     if (!declared.has(rel))
       throw failureFromDiagnostics([
         { code: 'source.entry', file: rel, message: `Undeclared entry: ${rel}` },
       ]);
-    const closure = requireEntryClosure(rel, snapshot.config, metaByPath);
+    const closure = requireEntryClosure(rel, packages, metaByPath);
     keepEntryPaths.add(rel);
     for (const p of closure.paths) usedPaths.add(p);
   }

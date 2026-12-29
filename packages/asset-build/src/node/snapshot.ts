@@ -1,4 +1,4 @@
-import { compareText, utf8ContractByteLength } from '@ashfox/internal-contracts';
+import { compareText } from '@ashfox/internal-contracts';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -11,9 +11,9 @@ import {
   isDirectorySource,
   mergeVirtualLibraryFiles,
   virtualLibrarySpecifierFromPath,
-  MAX_STD_FILES,
-  MAX_WORKSPACE_FILES,
-  MAX_WORKSPACE_SOURCE_BYTES,
+  DirectorySourceBudget,
+  MAX_DIRECTORY_CONFIG_BYTES,
+  MAX_DIRECTORY_FILE_BYTES,
   readDirectoryWorkspace,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
@@ -50,7 +50,7 @@ const evaluateConfiguration = (file: string): string => {
       cwd: path.dirname(file),
       encoding: 'utf8',
       timeout: 10000,
-      maxBuffer: 262144,
+      maxBuffer: MAX_DIRECTORY_CONFIG_BYTES,
       killSignal: 'SIGKILL',
     },
   );
@@ -68,7 +68,8 @@ const EXECUTABLE_WORKSPACE_FILE = '.ashfoxworkspace.mjs';
 const readText = (file: string, limit: number): string => {
   noLinks(file);
   const before = fs.statSync(file);
-  if (!before.isFile() || before.size > limit) throw new BuildFailure('source.budget', file);
+  if (!before.isFile() || before.size > limit)
+    throw new BuildFailure('source.budget', `${file}: ${before.size} bytes, maximum ${limit}`);
   const descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
     const bytes = fs.readFileSync(descriptor),
@@ -138,7 +139,7 @@ export const loadWorkspaceConfig = (
   const configuration =
     path.basename(file) === EXECUTABLE_WORKSPACE_FILE
       ? evaluateConfiguration(file)
-      : readText(file, 262144);
+      : readText(file, MAX_DIRECTORY_CONFIG_BYTES);
   try {
     return { root, configuration, config: readDirectoryWorkspace(configuration) };
   } catch (error) {
@@ -177,20 +178,11 @@ interface WorkspaceScanState {
   readonly files: { path: string; source: string }[];
   readonly catalog: ReadonlyMap<string, string>;
   visited: number;
-  workspaceFiles: number;
-  total: number;
+  readonly budget: DirectorySourceBudget;
 }
 
 const appendWorkspaceSource = (state: WorkspaceScanState, next: string, source: string): void => {
-  const remaining = MAX_WORKSPACE_SOURCE_BYTES - state.total;
-  state.total += utf8ContractByteLength(source, remaining);
-  state.workspaceFiles += 1;
-  if (
-    state.total > MAX_WORKSPACE_SOURCE_BYTES ||
-    state.workspaceFiles > MAX_WORKSPACE_FILES ||
-    state.files.length >= MAX_WORKSPACE_FILES + MAX_STD_FILES
-  )
-    throw new BuildFailure('source.budget', 'Source budget exceeded');
+  state.budget.charge(next, source);
   state.files.push({ path: next, source });
 };
 
@@ -199,7 +191,7 @@ const appendWorkspaceSourceFile = (state: WorkspaceScanState, next: string): voi
   appendWorkspaceSource(
     state,
     next,
-    readText(contained(state.root, next), MAX_WORKSPACE_SOURCE_BYTES),
+    readText(contained(state.root, next), MAX_DIRECTORY_FILE_BYTES),
   );
 };
 
@@ -258,12 +250,11 @@ export const readSnapshot = (input: string): Snapshot => {
     files: [],
     catalog: loadLibraryCatalog(config),
     visited: 0,
-    workspaceFiles: 0,
-    total: 0,
+    budget: new DirectorySourceBudget(),
   };
-  visitWorkspaceDirectory(state, '');
   let selected;
   try {
+    visitWorkspaceDirectory(state, '');
     selected = mergeVirtualLibraryFiles(config, state.files, state.catalog);
     assertSourceBudget(selected.files, state.catalog, config);
   } catch (error) {

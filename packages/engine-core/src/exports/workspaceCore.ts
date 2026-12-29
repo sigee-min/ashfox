@@ -8,9 +8,7 @@ export { computeDirectoryBuildIdentity } from '../compiler/directory/workspace';
 export {
   assertSourceBudget,
   declaredFiles,
-  MAX_STD_FILES,
-  MAX_WORKSPACE_FILES,
-  MAX_WORKSPACE_SOURCE_BYTES,
+  DirectorySourceBudget,
 } from '../compiler/directory/units';
 export { prepareDirectoryModelGraph } from '../compiler/directory/models';
 export {
@@ -36,6 +34,8 @@ export {
 export { compileAssetWorkspaceEntry } from '../compiler/program/asset/compile';
 export {
   elaborateModelVariants,
+  planModelVariants,
+  emitModelVariants,
   type ElaboratedVariantSource,
 } from '../project/program/asset/variants';
 export { compiledModelToProjectDocument } from '../project/create';
@@ -59,6 +59,7 @@ export {
 export {
   readDirectoryWorkspace,
   isDirectorySource,
+  hasDirectoryPrefix,
   matchDirectoryPattern,
 } from '../project/directory/read';
 export {
@@ -129,7 +130,15 @@ export {
   type SourceFailure,
   type SourceLocation,
 } from '../project/source/failure';
-export { assertSoundWorkspaceBudget } from '../compiler/directory/workspace';
+export {
+  DEFAULT_WORKSPACE_LIMITS,
+  MAX_STD_FILES,
+  MAX_DIRECTORY_CONFIG_BYTES,
+  MAX_DIRECTORY_FILE_BYTES,
+  SOUND_WORK_LIMITS,
+  SOUND_BATCH_LIMITS,
+} from '../project/workspace/limits';
+export { SoundWorkspaceBudget } from '../compiler/directory/workspace';
 export { hookSourceFailure } from '../compiler/directory/units';
 
 export { collectInspectRefs } from '../project/source/inspect';

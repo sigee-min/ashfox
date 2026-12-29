@@ -22,11 +22,8 @@ export const record = (
   return value;
 };
 
-const shouldCacheBytes = (file: string): boolean =>
-  file.endsWith('.wav') || path.basename(file) === 'manifest.json';
-
 export const readCachedBytes = (file: string, cache: Map<string, Buffer>): Buffer => {
-  if (!shouldCacheBytes(file)) return fs.readFileSync(file);
+  if (path.basename(file) !== 'manifest.json') return fs.readFileSync(file);
   const cached = cache.get(file);
   if (cached) return cached;
   const bytes = fs.readFileSync(file);

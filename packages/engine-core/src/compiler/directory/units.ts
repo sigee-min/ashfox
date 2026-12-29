@@ -25,6 +25,11 @@ import { mergeVirtualLibraryFiles } from '../../project/stdlib/imports';
 import { sourceEdges, virtualLibrarySpecifierFromPath } from '../../project/stdlib/resolve';
 import type { StructureSourceUnit } from '../../project/structure';
 import type { WorkspaceEntrySelector } from '../../project/workspace';
+import {
+  DEFAULT_WORKSPACE_LIMITS,
+  MAX_DIRECTORY_FILE_BYTES,
+  MAX_STD_FILES,
+} from '../../project/workspace/limits';
 import { isSourcePath } from '../../project/workspace/path';
 import { createPropMeasure } from '../assets/assetProfile';
 import type { AssetProfile } from '../assets/contract';
@@ -208,34 +213,34 @@ export const entryKey = (entry: {
   readonly entryName: string;
 }): string => JSON.stringify([entry.packageName, entry.entryName]);
 
-export const MAX_WORKSPACE_FILES = 512;
-export const MAX_STD_FILES = 1024;
-export const MAX_WORKSPACE_SOURCE_BYTES = 8 * 1024 * 1024;
+export class DirectorySourceBudget {
+  private files = 0;
+  private installed = 0;
+  private bytes = 0;
+  charge(file: string, source: string, installed = false): void {
+    const limits = DEFAULT_WORKSPACE_LIMITS;
+    const limit = installed ? MAX_STD_FILES : limits.maxFiles;
+    const count = installed ? ++this.installed : ++this.files;
+    const bytes = utf8ContractByteLength(source, MAX_DIRECTORY_FILE_BYTES);
+    this.bytes += bytes;
+    if (count > limit || bytes > MAX_DIRECTORY_FILE_BYTES || this.bytes > limits.maxSourceBytes) {
+      throw new SourceFailureError([
+        {
+          code: 'source.budget',
+          file,
+          message: `${file}: ${installed ? 'installed' : 'workspace'} files=${count}/${limit}, file bytes=${bytes}/${MAX_DIRECTORY_FILE_BYTES}, UTF-8 bytes=${this.bytes}/${limits.maxSourceBytes}`,
+        },
+      ]);
+    }
+  }
+}
 
 export const assertSourceBudget = (
   files: readonly DirectoryFile[],
   bundledLibraries?: ReadonlyMap<string, string>,
   config?: DirectoryWorkspace,
 ): void => {
-  const fail = (): never => {
-    throw new SourceFailureError([
-      {
-        code: 'source.budget',
-        file: '.ashfoxworkspace',
-        message: 'Workspace source budget exceeded',
-      },
-    ]);
-  };
-  if (files.length > MAX_WORKSPACE_FILES + MAX_STD_FILES) fail();
-  const remainingFiles = { workspace: MAX_WORKSPACE_FILES, stdlib: MAX_STD_FILES };
-  let remainingBytes = MAX_WORKSPACE_SOURCE_BYTES;
-  const consume = (source: string, budget: 'workspace' | 'stdlib') => {
-    if (remainingFiles[budget] === 0) fail();
-    const bytes = utf8ContractByteLength(source, remainingBytes);
-    if (bytes > remainingBytes) fail();
-    remainingFiles[budget] -= 1;
-    remainingBytes -= bytes;
-  };
+  const budget = new DirectorySourceBudget();
   const trusted = new Set(
     config?.libraries
       ?.filter((dep) => !config.packages.some((pkg) => pkg.name === dep.name))
@@ -247,7 +252,7 @@ export const assertSourceBudget = (
       spec && bundledLibraries?.has(spec) && [...trusted].some((id) => spec.startsWith(id + '/'))
         ? bundledLibraries.get(spec)
         : undefined;
-    consume(file.source, file.source === bundled ? 'stdlib' : 'workspace');
+    budget.charge(file.path, file.source, file.source === bundled);
   }
 };
 

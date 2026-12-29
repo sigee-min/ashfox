@@ -147,10 +147,17 @@ const runSoundEncodes = async (jobs: readonly (() => Promise<void>)[]): Promise<
   for (const result of results) if (result.status === 'rejected') throw result.reason;
 };
 
-const createSoundEncodeQueue = (encoder?: PackEncoder) => {
+const createSoundEncodeQueue = (
+  encoder?: PackEncoder,
+  stageAudio?: GamePackOptions['stageAudio'],
+) => {
   const encoded = new Map<string, () => Uint8Array>();
   const jobs: Array<() => Promise<void>> = [];
-  const prepare = (data: Uint8Array, filePath: string, loopMeta: LoopAudioMetadata | undefined) => {
+  const prepare = (
+    load: () => Uint8Array,
+    filePath: string,
+    loopMeta: LoopAudioMetadata | undefined,
+  ) => {
     if (!encoder)
       throw new BuildFailure('pack.encoder', 'OGG game assets require a Vorbis encoder');
     const cacheKey = loopMeta
@@ -158,13 +165,17 @@ const createSoundEncodeQueue = (encoder?: PackEncoder) => {
       : filePath;
     const cached = encoded.get(cacheKey);
     if (cached) return cached;
-    let output: Uint8Array | undefined;
+    let output: Artifact | undefined;
     const read = () => {
       if (!output) throw new BuildFailure('pack.encoder', 'Sound encoding has not completed');
-      return output;
+      return output.bytes;
     };
     jobs.push(async () => {
-      output = await encoder.encode(data, loopMeta);
+      const file = {
+        path: filePath,
+        bytes: await encoder.encode(load(), loopMeta),
+      };
+      output = stageAudio?.(file) ?? file;
     });
     encoded.set(cacheKey, read);
     return read;
@@ -175,10 +186,10 @@ const createSoundEncodeQueue = (encoder?: PackEncoder) => {
 interface SoundEncodeContext {
   readonly readBytes: (path: string) => Uint8Array;
   readonly queue: ReturnType<typeof createSoundEncodeQueue>;
-  readonly add: (name: string, bytes: Uint8Array) => string;
+  readonly add: (name: string, bytes: Uint8Array | (() => Uint8Array)) => string;
   /** A file of the pack that no manifest record names; no stage changes its bytes. */
   readonly carry: (name: string, bytes: Uint8Array) => void;
-  readonly preflight: (name: string, minimumBytes: Uint8Array) => void;
+  readonly preflight: (name: string, load: () => Uint8Array) => void;
 }
 
 /**
@@ -197,11 +208,11 @@ const prepareSoundVariant = (
     packAudio,
     context.queue.canEncode,
   );
-  const data = context.readBytes(filePath);
+  const load = () => context.readBytes(filePath);
   const name = `${variant.id}.${codec}`;
-  const read = codec === 'ogg' ? context.queue.prepare(data, filePath, loopMeta) : () => data;
+  const read = codec === 'ogg' ? context.queue.prepare(load, filePath, loopMeta) : load;
   // Encoded size is not known yet; WAV passthrough bytes and every output path are already known.
-  context.preflight(name, codec === 'ogg' ? EMPTY_BYTES : data);
+  context.preflight(name, codec === 'ogg' ? () => EMPTY_BYTES : load);
   return { variant: projected, name, transcode, read };
 };
 
@@ -223,7 +234,7 @@ const planSoundGameAsset = (
     codec: packAudio,
     variants: prepared.map(({ variant, name, transcode, read }) => ({
       ...variant,
-      file: context.add(name, read()),
+      file: context.add(name, read),
       ...(transcode ? { codec: 'ogg' as const } : {}),
     })),
   });
@@ -588,9 +599,14 @@ const planOneBinding = (
   const localFiles: Artifact[] = [];
   const carried: Artifact[] = [];
   const paths: string[] = [];
-  const add = (name: string, bytes: Uint8Array): string => {
+  const add = (name: string, data: Uint8Array | (() => Uint8Array)): string => {
     const path = `${binding.path}/${name}`;
-    localFiles.push({ path, bytes });
+    localFiles.push({
+      path,
+      get bytes() {
+        return typeof data === 'function' ? data() : data;
+      },
+    });
     paths.push(path);
     return path;
   };
@@ -605,8 +621,13 @@ const planOneBinding = (
       queue,
       add,
       carry: (name, bytes) => void carried.push({ path: `${binding.path}/${name}`, bytes }),
-      preflight: (name, minimumBytes) =>
-        minimumSoundFiles.push({ path: `${binding.path}/${name}`, bytes: minimumBytes }),
+      preflight: (name, load) =>
+        minimumSoundFiles.push({
+          path: `${binding.path}/${name}`,
+          get bytes() {
+            return load();
+          },
+        }),
     },
     atlas,
   );
@@ -714,7 +735,7 @@ export const compileGamePack = async (
   encoder?: PackEncoder,
   options: GamePackOptions = {},
 ): Promise<readonly Artifact[]> => {
-  const queue = createSoundEncodeQueue(encoder);
+  const queue = createSoundEncodeQueue(encoder, options.stageAudio);
   const builder = createPackBuilder(pack.name, assets, artifacts);
   const sortedBindings = [...pack.assets].sort((a, b) => compareText(a.id, b.id));
   const minimumSoundFiles: Artifact[] = [{ path: 'manifest.json', bytes: EMPTY_BYTES }];

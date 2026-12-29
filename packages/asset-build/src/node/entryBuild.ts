@@ -404,6 +404,7 @@ const scheduleBuildJobs = (
         resolved,
         pool,
         batchSignal,
+        options?.stageAudio,
       );
 
     const build = async (tasks: EntryWorkerTaskInput[]) => {
@@ -438,12 +439,13 @@ const partitionBuildEntries = (
   entries: readonly PlannedEntry[],
   targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
   cache: DiskCacheContext,
+  stageAudio?: NodeBuildOptions['stageAudio'],
 ) => {
   const resolved = new Map<string, ResolvedBuildEntry>();
   const uncached: PlannedEntry[] = [];
   for (const entry of entries) {
     const key = entrySelectorKey(entry.entry);
-    const hit = readCachedBuildEntry(entry, targetsByEntry.get(key) ?? [], cache);
+    const hit = readCachedBuildEntry(entry, targetsByEntry.get(key) ?? [], cache, stageAudio);
     if (hit) resolved.set(key, hit);
     else uncached.push(entry);
   }
@@ -457,7 +459,12 @@ export const resolvePlannedEntryBuilds = async (
   signal?: AbortSignal,
   options?: NodeBuildOptions,
 ): Promise<Map<string, ResolvedBuildEntry>> => {
-  const { resolved, uncached } = partitionBuildEntries(plan.entries, targetsByEntry, cache);
+  const { resolved, uncached } = partitionBuildEntries(
+    plan.entries,
+    targetsByEntry,
+    cache,
+    options?.stageAudio,
+  );
   if (uncached.length === 0) return resolved;
   const hasWorld = uncached.some((e) => e.kind === 'world');
   const kinds = new Set(uncached.map((e) => e.kind));

@@ -38,7 +38,12 @@ export const archivePack = (
     }
   }
   if (archive) assertBundleFileSize(storedZipSize(ordered), `${name}.zip`);
-  const result = ordered.map((f) => ({ path: `${root}/${f.path}`, bytes: f.bytes }));
+  const result = ordered.map((f) => ({
+    path: `${root}/${f.path}`,
+    get bytes() {
+      return f.bytes;
+    },
+  }));
   if (archive) {
     const entries: Zippable = deterministicZipEntries(
       ordered.map((f) => [f.path, f.bytes] as const),

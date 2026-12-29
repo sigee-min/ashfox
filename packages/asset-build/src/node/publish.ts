@@ -1,7 +1,12 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { assertPublicationBudget } from '../bundle/budget';
-import { BuildFailure, type CompiledBundle, type Snapshot } from '../bundle/contract';
+import {
+  BuildFailure,
+  type Artifact,
+  type CompiledBundle,
+  type Snapshot,
+} from '../bundle/contract';
 import { BUNDLE_CURRENT, BUNDLE_OUTPUT_OWNER } from '../bundle/receipt';
 import { digest, json } from '../shared/digest';
 import { acquireWriterLock, isWriterLockEntry } from './outputLock';
@@ -100,7 +105,7 @@ const writeFiles = async (
 
 const publishMirrorAsset = async (
   snapshotRoot: string,
-  artifacts: ReadonlyMap<string, Uint8Array>,
+  bundleDirectory: string,
   jobs: number,
   bundleHash: string,
   asset: CompiledBundle['catalog']['assets'][number],
@@ -118,7 +123,9 @@ const publishMirrorAsset = async (
         pending,
         asset.files.map((file) => ({
           path: file.path.slice(prefix.length),
-          bytes: artifacts.get(file.path)!,
+          get bytes() {
+            return fs.readFileSync(contained(bundleDirectory, file.path));
+          },
         })),
         jobs,
         signal,
@@ -211,7 +218,7 @@ const publishSdkAndCurrent = async (
 /** Mirrors are immutable; only the build directory owns the publication pointer. */
 export const publishBundle = async (
   snapshot: Snapshot,
-  compile: () => Promise<CompiledBundle>,
+  compile: (stageAudio: (file: Artifact) => Artifact) => Promise<CompiledBundle>,
   options?: VerifyBundleOptions & { signal?: AbortSignal },
 ) => {
   const signal = options?.signal;
@@ -220,21 +227,39 @@ export const publishBundle = async (
   fs.mkdirSync(path.join(output, 'bundles'), { recursive: true });
   const temp = fs.mkdtempSync(path.join(output, '.pending-'));
   try {
-    const bundle = await compile();
+    const audio = fs.mkdtempSync(path.join(temp, '.audio-'));
+    let index = 0;
+    const bundle = await compile(({ path: name, bytes }) => {
+      const target = path.join(audio, String(index++));
+      fs.writeFileSync(target, bytes, { flag: 'wx' });
+      return {
+        path: name,
+        get bytes() {
+          return fs.readFileSync(target);
+        },
+      };
+    });
     assertPublicationBudget(bundle.artifacts, snapshot.config.build.directory);
     const destination = path.join(output, 'bundles', bundle.bundleHash);
     const jobs = resolveWorkerCount(bundle.artifacts.length);
     await writeFiles(temp, bundle.artifacts, jobs, signal);
+    fs.rmSync(audio, { recursive: true });
     await write(temp, { path: 'receipt.json', bytes: json(bundle.receipt) });
     assertNotAborted(signal);
     verifyBundle(temp, bundle.bundleHash, options);
     if (fs.existsSync(destination)) verifyBundle(destination, bundle.bundleHash, options);
     else fs.renameSync(temp, destination);
-    const artifacts = new Map(bundle.artifacts.map((file) => [file.path, file.bytes]));
     const exports = [];
     for (const asset of bundle.catalog.assets)
       exports.push(
-        await publishMirrorAsset(snapshot.root, artifacts, jobs, bundle.bundleHash, asset, signal),
+        await publishMirrorAsset(
+          snapshot.root,
+          destination,
+          jobs,
+          bundle.bundleHash,
+          asset,
+          signal,
+        ),
       );
     assertSnapshot(snapshot);
     const sdk = await publishSdkAndCurrent(output, bundle, jobs, signal);

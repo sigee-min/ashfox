@@ -24,7 +24,7 @@ export const createPackBuilder = (
 ): PackBuilder => {
   const fileMap = new Map<string, Artifact>();
   const assetMap = new Map(assets.map((item) => [item.id, item]));
-  const artifactMap = new Map(artifacts.map((item) => [item.path, item.bytes]));
+  const artifactMap = new Map(artifacts.map((item) => [item.path, item]));
   const sourceIndex = new Map(assets.map((item) => [item.id, indexCatalogAssetFiles(item)]));
   const add = (filePath: string, content: Uint8Array): string => {
     const key = filePath.toLowerCase();
@@ -47,7 +47,7 @@ export const createPackBuilder = (
   const bytes = (filePath: string): Uint8Array => {
     const found = artifactMap.get(filePath);
     if (!found) throw new BuildFailure('pack.source', filePath);
-    return found;
+    return found.bytes;
   };
   const png = (id: string): Uint8Array => {
     const source = asset(id);
@@ -63,7 +63,7 @@ export const createPackBuilder = (
     asset,
     sourceFiles,
     bytes,
-    maybeBytes: (filePath) => artifactMap.get(filePath),
+    maybeBytes: (filePath) => artifactMap.get(filePath)?.bytes,
     png,
     wav: (id, variantId) => sourceIndex.get(id)?.wavPaths.get(variantId),
     get files() {

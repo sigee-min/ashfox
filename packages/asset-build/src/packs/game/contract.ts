@@ -109,6 +109,7 @@ export type GameSpriteProduct = Pick<SpriteProduct, 'id' | 'frames' | 'clips'> &
   readonly receipt: Pick<SpriteProduct['receipt'], 'width' | 'height'>;
 };
 export interface GamePackOptions {
+  readonly stageAudio?: (file: Artifact) => Artifact;
   readonly sprites?: readonly GameSpriteProduct[];
   readonly fontSources?: ReadonlyMap<string, DirectoryFile>;
   readonly uiEntries?: ReadonlyMap<string, UiEntry>;
