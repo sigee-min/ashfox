@@ -1,3 +1,4 @@
+import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import path from 'node:path';
@@ -339,6 +340,10 @@ const run = async (): Promise<void> => {
 
   const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+    if (pathname === '/ashfox-voxel.wasm') {
+      res.writeHead(200, { 'content-type': 'application/wasm' }).end(loadVoxelModule());
+      return;
+    }
     if (pathname === '/') {
       res
         .writeHead(200, { 'content-type': 'text/html' })

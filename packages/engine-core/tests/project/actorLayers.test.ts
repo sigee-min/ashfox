@@ -1,13 +1,12 @@
 import { registerTest } from '../support/pending';
 import {
   createCrowdGroup,
-  installPoseModule,
   serializeDelta,
   validateDelta,
   type DeltaBase,
   type DeltaDocument,
 } from '../../../library/sdk/three/adapters/v185';
-import { readFileSync } from 'node:fs';
+import { installTestPoseModule } from '../support/actors';
 import timeline from '../../../library/sdk/spec/timeline.json';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -16,11 +15,7 @@ import type { AshfoxCueEvent } from '../../../../packages/library/sdk/three/core
 import { EntitySimulation } from '../../../library/sdk/three/adapters/v185';
 import { DeltaSession } from '../../../library/sdk/three/examples/gameplay/delta';
 
-installPoseModule(
-  new WebAssembly.Module(
-    readFileSync(require.resolve('../../../library/sdk/voxel-core/generated/ashfox-voxel.wasm')),
-  ),
-);
+installTestPoseModule();
 // Shared rows (mirrored in packages/library/sdk/bevy/animation/tests/animation.rs).
 const ROWS = [
   'walk|1|1|stride|pivot,left_leg|footstep_l@0.4,footstep_r@0.9',

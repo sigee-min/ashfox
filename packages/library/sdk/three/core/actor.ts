@@ -10,7 +10,7 @@ import { createActorPose, actorAllows, actorRig, poseSources } from './actorPose
 import { isTravelCurve, type TravelCurve } from '../../language/motion';
 import { createTravelScratch, localDelta } from './travel';
 import * as THREE from 'three';
-import { poseTime, type AshfoxPoseLayer } from './pose';
+import { requirePoseModule, poseTime, type AshfoxPoseLayer } from './pose';
 import { createOffhandIk } from './armIk';
 import {
   AshfoxEquipError,
@@ -1551,9 +1551,9 @@ export function createActorInstance(
   instance: AshfoxInstance,
   asset: AshfoxManifestAsset,
   hooks: AshfoxHooksDoc | undefined,
-  ctx: AshfoxActorContext,
+  { services, getManifest, baseUrl, spawnChild, onDispose }: AshfoxActorContext,
 ): AshfoxActor {
-  const { services, getManifest, baseUrl, spawnChild, onDispose } = ctx;
+  requirePoseModule();
   const root = instance.root;
   let lod = buildLodGroup(root);
   const eng: LayerEngine = {

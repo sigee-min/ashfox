@@ -33,7 +33,7 @@ import { POST_QUALITY_TIERS, TEMPORAL_CAMERA_TIERS, planPostTargets } from './pa
 import { renderSky, skyModes } from './packages/sdk/tests/support/skypixels';
 import { registerWorldSunVisibilityPass } from './packages/library/sdk/three/core/sunVisibility';
 import { ThreeWaterSnapshotPool } from './packages/library/sdk/three/core/depthSurface';
-import { AshfoxPostGraph, createCrowdGroup, createWorldWeatherController, withRenderState } from './packages/library/sdk/three/adapters/v185';
+import { AshfoxPostGraph, createCrowdGroup, loadPoseModule, createWorldWeatherController, withRenderState } from './packages/library/sdk/three/adapters/v185';
 import { createWorldPointShadows } from './packages/library/sdk/three/core/worldPointShadows';
 import { WetnessController } from './packages/library/sdk/spec/wetness';
 import { PostTargetPool } from './packages/library/sdk/three/core/postTargets';
@@ -114,11 +114,16 @@ export async function run(atmosphere) {
     geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
     model.add(new THREE.Mesh(geometry, box.material));
     const rows = [-1, 3].flatMap(x => [0.125,0,0,x, 0,0.125,0,0, 0,0,0.125,0]);
-    const crowd = createCrowdGroup('box', { scene: model, animations: [] }, {
+    const bind = () => createCrowdGroup('box', { scene: model, animations: [] }, {
       texture: 'box.bin', schemaVersion: 2, boneCount: 1, texelsPerBone: 3,
       width: 3, height: 2, fps: 1, format: 'rgba16f',
       clips: { move: { id: 0, clipId: 'move', startRow: 0, frameCount: 2, durationSeconds: 1, loop: 'loop' } }
     }, Uint16Array.from(rows, THREE.DataUtils.toHalfFloat), 1, sky);
+    let error = '';
+    try { bind(); } catch (e) { error = (e as Error).message; }
+    ok(error.includes('await loadPoseModule()') && !sky.children.length, 'cold crowd must fail before attachment');
+    await loadPoseModule(() => fetch('${browser.voxelModuleUrl()}'));
+    const crowd = bind();
     const row = new Uint8Array(32 * 4);
     for (const phase of [0, 0.5]) {
       crowd.play(0, 'move', { phase }); crowd.commit();

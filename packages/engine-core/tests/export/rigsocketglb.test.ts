@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import * as sampler from '../../../library/sdk/three/core/pose';
 import assert from 'node:assert/strict';
 import vectors from '../fixtures/pose.json';
@@ -26,6 +25,7 @@ import {
 } from '../project/harness';
 import {
   armorJoints,
+  installTestPoseModule,
   bipedSource,
   compileActors,
   quadrupedSource,
@@ -182,13 +182,7 @@ registerTest(
       assertBoneParentedAnchor(footman.gltf, slotId, boneId, 'rig.socket', 'bipedskeleton');
     }
     const zones = actors.get('bipedskeleton')!.hooks!.colliders!.hitzones!;
-    sampler.installPoseModule(
-      new WebAssembly.Module(
-        readFileSync(
-          require.resolve('../../../library/sdk/voxel-core/generated/ashfox-voxel.wasm'),
-        ),
-      ),
-    );
+    installTestPoseModule();
     const model = sampler.readPoseRig(footman.bytes, zones);
     const [late, early, repeat] = await Promise.all(
       [0.35, 0.1, 0.35].map(async (t) => sampler.evaluatePose(model, 'biped_walk', t)),

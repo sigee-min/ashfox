@@ -111,7 +111,13 @@ function programmaticRig(root: THREE.Object3D, clips: readonly THREE.AnimationCl
     }
     return {
       name: clip.name,
-      extras: { ...clip.userData, ashfoxCues: undefined },
+      extras: {
+        ashfoxDurationSeconds: clip.duration,
+        ashfoxLoop: 'once',
+        ashfoxActions: [],
+        ...clip.userData,
+        ashfoxCues: undefined,
+      },
       channels,
       samplers,
     };

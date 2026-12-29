@@ -1,9 +1,14 @@
+import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
+import { installPoseModule } from '../../../library/sdk/three/core/pose';
 import assert from 'node:assert/strict';
 import { makeDirectoryConfig } from '../project/harness';
 import { compileDirectoryWorkspace } from './camera';
 import { loadStdLibsCached } from './stdlibs';
 
 import { parseAssetSource } from '../../src/project/program/asset/parse';
+export const installTestPoseModule = () =>
+  installPoseModule(new WebAssembly.Module(new Uint8Array(loadVoxelModule())));
+
 export const rigImport = (rig: string) => {
   const spec = 'std/model/rig/' + rig.replace(/Rig$/u, '').toLowerCase();
   return loadStdLibsCached().has(spec) ? `import "${spec}" as host;` : '';

@@ -87,9 +87,8 @@ export interface AshfoxPoseRig extends PoseMetadata {
     point?: readonly number[],
   ): [number | null, AshfoxWorldZone[]];
 }
-let poseModule: WebAssembly.Module | undefined;
+let poseModule: { module: WebAssembly.Module; clock: PoseExports } | undefined;
 let posePending: Promise<void> | undefined;
-let poseClock: PoseExports | undefined;
 let clockResult: Float64Array | undefined;
 function poseInstance(module: WebAssembly.Module) {
   const unused = () => {
@@ -100,9 +99,13 @@ function poseInstance(module: WebAssembly.Module) {
   }).exports as PoseExports;
 }
 export function installPoseModule(module: WebAssembly.Module) {
-  poseModule = module;
-  poseClock = poseInstance(module);
+  poseModule = { module, clock: poseInstance(module) };
 }
+export function requirePoseModule() {
+  if (!poseModule) throw new Error('Call await loadPoseModule() before binding an actor or crowd');
+  return poseModule;
+}
+/** Await before synchronous actor, crowd or rig construction. Runtime loaders do this automatically. */
 export async function loadPoseModule(fetchFn: typeof fetch = fetch) {
   if (poseModule) return;
   const file = 'ashfox-voxel.wasm';
@@ -134,7 +137,7 @@ function poseNumbers(api: PoseExports, n: number) {
   return new Float64Array(api.memory.buffer, ptr, n);
 }
 export function poseTime(seconds: number, duration: number, loop: boolean) {
-  const api = poseClock!;
+  const api = requirePoseModule().clock;
   const ptr = poseResult(api, api.pose_clock(seconds, duration, +loop));
   if (clockResult?.buffer !== api.memory.buffer || clockResult.byteOffset !== ptr)
     clockResult = new Float64Array(api.memory.buffer, ptr, 2);
@@ -172,8 +175,7 @@ export function readPoseRig(
   zones: readonly AshfoxHitZone[] = [],
   documentData?: unknown,
 ): AshfoxPoseRig {
-  if (!poseModule) throw new Error('Load the pose module before binding an actor');
-  const api = poseInstance(poseModule);
+  const api = poseInstance(requirePoseModule().module);
   const doc = poseEncode.encode(documentData ? JSON.stringify(documentData) : '');
   const encoded = poseEncode.encode(JSON.stringify(zones));
   const input = poseBytes(api, doc.length + bin.length + encoded.length);

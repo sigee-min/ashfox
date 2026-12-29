@@ -1,3 +1,4 @@
+import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildSync } from 'esbuild';
@@ -8,6 +9,9 @@ import {
 } from '../../../../packages/library/sdk/shader-core/emit';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
+
+export const voxelModuleUrl = () =>
+  'data:application/wasm;base64,' + Buffer.from(loadVoxelModule()).toString('base64');
 
 export const gf = (n: number): string => {
   if (!Number.isFinite(n)) throw new RangeError(`Non-finite GLSL literal: ${n}`);
