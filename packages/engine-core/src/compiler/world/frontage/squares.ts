@@ -3,20 +3,15 @@
  * sides, and a street of the main path's class reaches it from a square already placed and
  * leaves that ground alone. Site and houses are one candidate.
  */
-import { CARDINALS, RANK_ORDER, gridIndex, inGrid, sideOf } from './grid';
+import { CARDINALS, RANK_ORDER, fillBounds, manhattan, sideOf } from './grid';
 import type { Opening, Places } from './places';
-import {
-  createRouterWorkspace,
-  type routeTerrain,
-  routeSegment,
-  stampPlaza,
-  stampStreet,
-} from './router';
+import { routeSegment } from './router';
+import { createRouterWorkspace, stampPlaza, stampStreet, type RouteTerrain } from './routerState';
 import type { PlacedPlaza, Site } from './topology';
 import type { Bounds2, Cardinal, Cell2, PathInput, StreetClass, UsableGrid } from './types';
 
 interface Zone {
-  readonly terrain: ReturnType<typeof routeTerrain>;
+  readonly terrain: RouteTerrain;
   readonly grid: UsableGrid;
   readonly places: Places;
   /** The path whose class joins squares; without one a square needs no way. */
@@ -49,16 +44,10 @@ export const sidesOf = (b: Bounds2): { readonly dir: Cardinal; readonly line: Ce
   }));
 };
 
-const mark = (grid: UsableGrid, cells: Uint8Array, b: Bounds2, margin: number): void => {
-  for (let z = b.minZ - margin; z <= b.maxZ + margin; z += 1)
-    for (let x = b.minX - margin; x <= b.maxX + margin; x += 1)
-      if (inGrid(grid, x, z)) cells[gridIndex(grid, x, z)] = 1;
-};
-
 /** The ground of the houses that front squares, with the way from the square to each. */
 const reservedGround = (grid: UsableGrid, placed: readonly PlacedPlaza[]): Uint8Array => {
   const cells = new Uint8Array(grid.sizeX * grid.sizeZ);
-  for (const pl of placed) for (const { at } of pl.fronted) mark(grid, cells, at, 0);
+  for (const pl of placed) for (const { at } of pl.fronted) fillBounds(grid, cells, at, 1);
   return cells;
 };
 
@@ -69,7 +58,7 @@ export const streetGround = (
   margin: number,
 ): UsableGrid => {
   const taken = new Uint8Array(grid.sizeX * grid.sizeZ);
-  for (const pl of placed) for (const { at } of pl.fronted) mark(grid, taken, at, margin);
+  for (const pl of placed) for (const { at } of pl.fronted) fillBounds(grid, taken, at, 1, margin);
   return { ...grid, usable: grid.usable.map((free, i) => (taken[i] ? 0 : free)) };
 };
 
@@ -100,7 +89,7 @@ const seat = (
         left[opening.house]! -= 1;
         // From the square's edge to the far side of the house.
         const at = towards(opening.at, bounds, dir);
-        mark(grid, taken, at, 0);
+        fillBounds(grid, taken, at, 1);
         out.push({ house: opening.house, at });
       }
       claims = { wanted: left, held: taken };
@@ -128,8 +117,7 @@ const joined = (
     return to ? [{ to, path }] : [];
   });
   if (named.length > 0 || !main || placed.length === 0) return named;
-  const apart = (p: PlacedPlaza) =>
-    Math.abs(p.center.x - center.x) + Math.abs(p.center.z - center.z);
+  const apart = (p: PlacedPlaza) => manhattan(p.center, center);
   return [{ to: placed.reduce((a, b) => (apart(b) < apart(a) ? b : a)), path: main }];
 };
 
@@ -203,7 +191,7 @@ export const seatSquare = (
   placed: readonly PlacedPlaza[],
 ): readonly Opening[] | null => {
   const held = reservedGround(zone.grid, placed);
-  for (const pl of [...placed, site]) mark(zone.grid, held, pl.bounds, 0);
+  for (const pl of [...placed, site]) fillBounds(zone.grid, held, pl.bounds, 1);
   const sides = awayFirst(site, placed);
   const tried = new Set<string>();
   for (let first = 0; first < sides.length; first += 1) {

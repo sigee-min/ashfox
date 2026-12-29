@@ -7,31 +7,25 @@ import { meetingsOf, type Assembly } from './assemble';
 import {
   CARDINALS,
   RANK_ORDER,
+  cellAt,
   crossOffsets,
   forEachStreetCell,
   gridIndex,
   headingOf,
+  inBounds,
   inGrid,
   isLandCell,
   lieOf,
+  manhattan,
+  overlaps,
   plazaBoundsOf,
   sideOf,
   stableId,
 } from './grid';
 import type { SolvedLot, TakenLot } from './lots';
-import type { Network, Street } from './network';
-import { tooNear } from './router';
+import { touchesOther, type Network, type Street } from './networkState';
+import { tooNear } from './routerState';
 import type { Bounds2, Cell2, FrontageInput, StreetSquare, WalkCell } from './types';
-
-const overlaps = (a: Bounds2, b: Bounds2): boolean =>
-  a.minX <= b.maxX && a.maxX >= b.minX && a.minZ <= b.maxZ && a.maxZ >= b.minZ;
-const within = (b: Bounds2, c: Cell2, margin: number): boolean =>
-  c.x >= b.minX - margin &&
-  c.x <= b.maxX + margin &&
-  c.z >= b.minZ - margin &&
-  c.z <= b.maxZ + margin;
-
-const apart = (a: Cell2, b: Cell2): number => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
 
 /** Whether a lot stands along the line cell `c` of a street, on either side. */
 const alongside = (lot: TakenLot, c: Cell2, s: Street): boolean => {
@@ -49,16 +43,7 @@ const housed = (lots: readonly TakenLot[], s: Street): ((c: Cell2) => boolean) =
   const fronts = lots.flatMap((lot) => lot.front);
   const own = lots.filter((lot) => lot.frontPathId === s.pathId);
   return (c) =>
-    fronts.some((front) => apart(front, c) <= reach) || own.some((lot) => alongside(lot, c, s));
-};
-
-/** Whether a square or another stretch is joined to the line cell `c` of `s`. */
-const joinedTo = (net: Network, s: Street): ((c: Cell2) => boolean) => {
-  const reach = crossOffsets(s.width).hi + 1;
-  const others = net.streets.filter((other) => other !== s);
-  return (c) =>
-    net.plazas.some(({ bounds }) => within(bounds, c, 1)) ||
-    others.some((o) => o.line.some((n) => apart(n, c) <= reach));
+    fronts.some((front) => manhattan(front, c) <= reach) || own.some((lot) => alongside(lot, c, s));
 };
 
 /**
@@ -76,7 +61,7 @@ const cut = (
   if (!s.open) return s;
   const { grid } = input;
   const others = net.streets.filter((other) => other !== s);
-  const [joined, stood] = [joinedTo(net, s), housed(lots, s)];
+  const [joined, stood] = [touchesOther(net.streets, net.plazas, s), housed(lots, s)];
   const used = s.line.map((c) => joined(c) || stood(c));
   const first = used.indexOf(true);
   const last = used.lastIndexOf(true);
@@ -93,8 +78,8 @@ const cut = (
   const held = (i: number) => {
     const c = s.line[i]!;
     return (
-      net.plazas.some(({ bounds }) => within(bounds, c, 0)) ||
-      others.some((o) => o.line.some((n) => apart(n, c) === 0))
+      net.plazas.some(({ bounds }) => inBounds(bounds, c.x, c.z)) ||
+      others.some((o) => o.line.some((n) => manhattan(n, c) === 0))
     );
   };
   while (to > from && loose(to, to - 1) && !held(to)) to -= 1;
@@ -109,7 +94,7 @@ const cut = (
  * that is longer than an end square at both ends and between them.
  */
 const withoutSection = (net: Network, lots: readonly TakenLot[], s: Street): Street[][] => {
-  const [joined, stood] = [joinedTo(net, s), housed(lots, s)];
+  const [joined, stood] = [touchesOther(net.streets, net.plazas, s), housed(lots, s)];
   const margin = Math.ceil(Math.max(...s.street.end) / 2);
   const at = s.line.flatMap((c, i) => (joined(c) || stood(c) ? [i] : []));
   return at.slice(1).flatMap((to, k) => {
@@ -225,8 +210,7 @@ const squaresOf = (
       const here = meetings.get(gridIndex(input.grid, tip.x, tip.z));
       const reach = crossOffsets(s.width).hi + 1;
       const free = !net.streets.some(
-        (o) =>
-          o !== s && o.line.some((n) => Math.abs(n.x - tip.x) + Math.abs(n.z - tip.z) <= reach),
+        (o) => o !== s && o.line.some((n) => manhattan(n, tip) <= reach),
       );
       if (here && here.headings.size === 1 && free) add(s, 'end', tip, s.street.end);
     }
@@ -261,8 +245,7 @@ const partsOf = (grid: FrontageInput['grid'], cells: ReadonlyMap<number, number>
     const queue = [first];
     seen.add(first);
     for (const i of queue) {
-      const x = grid.minX + (i % grid.sizeX);
-      const z = grid.minZ + Math.floor(i / grid.sizeX);
+      const { x, z } = cellAt(grid, i);
       for (const { dx, dz } of CARDINALS) queue.push(...step(i, x + dx, z + dz));
     }
   }
@@ -278,10 +261,9 @@ const pieceCounter = ({ grid }: FrontageInput) => {
     if (cells) return cells;
     const out: number[] = [];
     const { lo, hi } = crossOffsets(s.width);
-    for (const piece of s.pieces)
-      forEachStreetCell(piece, lo, hi, (x, z, at) => {
-        if (inGrid(grid, x, z)) out.push(gridIndex(grid, x, z), at.y);
-      });
+    forEachStreetCell(s.line, lo, hi, (x, z, at) => {
+      if (inGrid(grid, x, z)) out.push(gridIndex(grid, x, z), at.y);
+    });
     known.set(s, out);
     return out;
   };

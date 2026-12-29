@@ -2,6 +2,7 @@
  * Where a lot and its doors stand along the finished frontage: the edge or plaza, the side of it,
  * the way it runs there, and stations in cells along it.
  */
+import { manhattan } from './grid';
 import type { SolvedLot, TakenLot } from './lots';
 import type { PlacedPlaza } from './topology';
 import type {
@@ -20,10 +21,8 @@ interface Line {
   readonly at: (cell: Cell2) => { station: number; tangent: Cardinal; on: Cell2 };
 }
 
-const apart = (a: Cell2, b: Cell2): number => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
-
 const nearest = (line: readonly Cell2[], cell: Cell2): number =>
-  line.reduce((best, c, i) => (apart(c, cell) < apart(line[best]!, cell) ? i : best), 0);
+  line.reduce((best, c, i) => (manhattan(c, cell) < manhattan(line[best]!, cell) ? i : best), 0);
 
 const alongEdge = (edge: PublicEdge): Line => ({
   edgeId: edge.id,
@@ -59,7 +58,8 @@ const lineOf = (
     const { dx, dz } = lot.entryNormal;
     return alongPlaza(plaza, { dx: -dx, dz: -dz } as Cardinal);
   }
-  const gap = ({ centerline }: PublicEdge) => apart(centerline[nearest(centerline, first)]!, first);
+  const gap = ({ centerline }: PublicEdge) =>
+    manhattan(centerline[nearest(centerline, first)]!, first);
   const own = edges.filter((edge) => edge.pathId === lot.frontPathId);
   return alongEdge(own.reduce((best, edge) => (gap(edge) < gap(best) ? edge : best)));
 };

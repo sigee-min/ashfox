@@ -18,7 +18,7 @@ import {
   stableId,
   waterBeside,
 } from './grid';
-import type { Network, Street } from './network';
+import type { Network, Street } from './networkState';
 import type {
   Bounds2,
   Band,
@@ -64,16 +64,14 @@ export const meetingsOf = (
 ): ReadonlyMap<number, Meeting> => {
   const out = new Map<number, WalkCell & { headings: Set<string>; streets: Street[] }>();
   for (const s of streets) {
-    for (const piece of s.pieces) {
-      piece.forEach((c, i) => {
-        const key = gridIndex(grid, c.x, c.z);
-        const here = out.get(key) ?? { ...c, headings: new Set<string>(), streets: [] };
-        out.set(key, here);
-        if (!here.streets.includes(s)) here.streets.push(s);
-        for (const n of [piece[i - 1], piece[i + 1]])
-          if (n) here.headings.add(`${n.x - c.x},${n.z - c.z}`);
-      });
-    }
+    s.line.forEach((c, i) => {
+      const key = gridIndex(grid, c.x, c.z);
+      const here = out.get(key) ?? { ...c, headings: new Set<string>(), streets: [] };
+      out.set(key, here);
+      if (!here.streets.includes(s)) here.streets.push(s);
+      for (const n of [s.line[i - 1], s.line[i + 1]])
+        if (n) here.headings.add(`${n.x - c.x},${n.z - c.z}`);
+    });
   }
   return out;
 };
@@ -118,7 +116,7 @@ const rasterize = (
         cur.routeIds.push(s.pathId);
       }
     };
-    for (const piece of s.pieces) forEachStreetCell(piece, lo, hi, put);
+    forEachStreetCell(s.line, lo, hi, put);
   }
   for (const meeting of meetingsOf(grid, streets).values()) {
     if (meeting.headings.size < 3) continue;
@@ -221,7 +219,7 @@ const sidesOf = (input: FrontageInput, cells: Drafts, streets: readonly Street[]
         const id = stableId(band, seed, s.pathId, { x, z });
         out.set(i, { id, x, z, y: from.y, routeId: s.pathId, band, step });
       };
-      for (const piece of s.pieces) forEachStreetCell(piece, lo - step - 1, hi + step + 1, put);
+      forEachStreetCell(s.line, lo - step - 1, hi + step + 1, put);
     }
   }
   return [...out.values()]
@@ -242,12 +240,11 @@ export const assemble = (
   const middle = net.plazas[0]?.center ?? main?.line[Math.floor(main.line.length / 2)];
   const root = middle ? at(grid, cells, middle.x, middle.z) : undefined;
   if (!root) return fail('invalid_input', 'empty_network');
-  flood(grid, cells, [root]);
-  const err = check(grid, cells, net, streets);
-  if (err) return { ok: false, error: err };
   const civic = net.plazas[0]?.id;
   const seeds = [...cells.values()].filter((c) => c.routeIds.some((id) => id === civic));
-  if (seeds.length > 0) flood(grid, cells, seeds);
+  flood(grid, cells, seeds.length > 0 ? seeds : [root]);
+  const err = check(grid, cells, net, streets);
+  if (err) return { ok: false, error: err };
   const publicMap = new Map<number, PublicCell>();
   for (const [i, c] of cells) {
     const routeIds = c.routeIds.slice().sort(compareText);
