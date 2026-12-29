@@ -264,6 +264,7 @@ interface VoxelSight {
   eye: VoxelPoint;
   ahead?: VoxelPoint;
   sees(at: VoxelPoint, max?: VoxelPoint): boolean;
+  casts(at: VoxelPoint): boolean;
   position: VoxelPoint;
   target?: VoxelPoint;
 }
@@ -336,6 +337,7 @@ function voxelCover(
   header: RegionalHeader,
 ) {
   const visible = new Set<VoxelPoint>();
+  const shadowOnly = new Set<VoxelPoint>();
   const views = new Map<
     DataView,
     { eye: VoxelPoint; ahead: VoxelPoint | undefined; visible: Set<VoxelPoint> }
@@ -352,7 +354,11 @@ function voxelCover(
     if (tile && keys.has(regionalTileKey(0, tile.x, tile.z))) {
       signature += '|' + tile.x + ',' + tile.z;
       for (const [index, { at }] of directory.bricks.entries()) {
-        if (!sight.sees(at)) continue;
+        if (!sight.sees(at)) {
+          if (!sight.casts(at)) continue;
+          shadowOnly.add(at);
+          signature += 's';
+        }
         visible.add(at);
         signature += ':' + index;
       }
@@ -377,6 +383,7 @@ function voxelCover(
     keys,
     signature,
     visible,
+    shadowOnly,
     eye: sight.eye,
     ahead: sight.ahead,
     views,

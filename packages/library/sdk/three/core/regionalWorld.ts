@@ -26,7 +26,7 @@ import {
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
 import type { AshfoxRuntimeOptions } from './types';
-import type { LookQualityTier } from '../../spec/look';
+import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import type { ResolvedCamera } from '../../spec/camera';
 import {
   createRegionalDraw,
@@ -110,6 +110,31 @@ export interface AshfoxRegionalWorldOptions extends AshfoxRegionalWorldLoadOptio
   readonly onDiagnostic?: AshfoxRuntimeOptions['onDiagnostic'];
   readonly fetchFn?: typeof fetch;
   readonly ambiencePool?: Parameters<typeof createWorldAmbience>[0];
+}
+
+// Clip the sweep of a caster away from the sun against the view planes.
+// A common distance must survive all planes, including the near and far planes.
+function voxelShadowInView(
+  view: THREE.Frustum,
+  box: THREE.Box3,
+  sun: THREE.Vector3,
+  reach: number,
+) {
+  let start = 0;
+  for (const plane of view.planes) {
+    const n = plane.normal;
+    const distance =
+      plane.constant +
+      n.x * (n.x < 0 ? box.min.x : box.max.x) +
+      n.y * (n.y < 0 ? box.min.y : box.max.y) +
+      n.z * (n.z < 0 ? box.min.z : box.max.z);
+    const slope = n.dot(sun);
+    if (slope > 0) reach = Math.min(reach, distance / slope);
+    else if (slope < 0) start = Math.max(start, distance / slope);
+    else if (distance < 0) return false;
+    if (start > reach) return false;
+  }
+  return true;
 }
 
 /** Blocks of distance for each tick a tile may be off, before it gives way to its children. */
@@ -927,7 +952,18 @@ class RegionalWorld {
         target.projection.clone().multiply(target.view).multiply(target.model),
       );
     const box = this.boxScratch;
+    const reach = LOOK_QUALITY_TIERS[this.quality].csmMaxFar;
+    const sun = this.sun.clone().transformDirection(this.root.matrixWorld.clone().invert());
     return {
+      casts: (at) => {
+        if (!this.options.renderer.shadowMap?.enabled || sun.y <= 0) return false;
+        box.min.fromArray(at).multiplyScalar(span);
+        box.max.copy(box.min).addScalar(span);
+        return !!(
+          (current && voxelShadowInView(current, box, sun, reach)) ||
+          (next && voxelShadowInView(next, box, sun, reach))
+        );
+      },
       eye,
       ahead,
       position: this.entered

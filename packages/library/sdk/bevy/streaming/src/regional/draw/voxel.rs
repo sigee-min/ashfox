@@ -689,6 +689,7 @@ pub(crate) struct Picture {
     materials: Vec<u32>,
     surfaces: Vec<Surface>,
     owners: Vec<Option<TileKey>>,
+    shadow_only: Arc<std::collections::BTreeSet<[i32; 3]>>,
     side: i32,
     draws: Vec<[Option<Entity>; GROUPS]>,
     pub(super) retained: super::trim::Retained,
@@ -712,7 +713,12 @@ impl Picture {
         )
     }
 
-    fn new(ecs: &mut Ecs, open: &OpenWorld, live: &Resident) -> Result<Self, Error> {
+    fn new(
+        ecs: &mut Ecs,
+        open: &OpenWorld,
+        live: &Resident,
+        cover: &crate::regional::voxels::Cover,
+    ) -> Result<Self, Error> {
         let layout = live.borrow_layout();
         let linked = live.borrow_linked();
         let world = live.borrow_world();
@@ -818,6 +824,7 @@ impl Picture {
             materials,
             surfaces,
             owners,
+            shadow_only: cover.shadow_only.clone(),
             retained: HashMap::new(),
             bindings: super::trim::Bindings::new(ecs),
             details,
@@ -839,7 +846,12 @@ impl Picture {
         }
         let surface = &self.surfaces[draw.bank];
 
-        for (group, entity) in self.draws[i].iter_mut().enumerate() {
+        let first = if tile.placement.id == 0 && self.shadow_only.contains(&tile.key) {
+            CASTERS
+        } else {
+            0
+        };
+        for (group, entity) in self.draws[i].iter_mut().enumerate().skip(first) {
             if let Some(id) = *entity {
                 self.buckets.update(ecs, id, draw, group);
                 if !shown {
@@ -977,7 +989,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     open.incoming = Some((cover, candidate));
                     continue;
                 };
-                let Ok(mut next) = Picture::new(ecs, open, &candidate) else {
+                let Ok(mut next) = Picture::new(ecs, open, &candidate, &cover) else {
                     continue;
                 };
                 if let Err(why) =
@@ -1008,7 +1020,10 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 continue;
             }
             if open.picture.pages.is_none() {
-                match Picture::new(ecs, open, &live) {
+                let Some(cover) = &open.cover else {
+                    continue;
+                };
+                match Picture::new(ecs, open, &live, cover) {
                     Ok(picture) => {
                         open.picture.pages = Some(picture);
                         swapped = true;

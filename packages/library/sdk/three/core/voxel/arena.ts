@@ -21,6 +21,7 @@ interface VoxelDraw {
 }
 interface VoxelMount {
   primary?: VoxelPrimaryView;
+  shadowOnly: ReadonlySet<VoxelPoint>;
   renderer: THREE.WebGLRenderer;
   root: THREE.Object3D;
   sources: ReadonlyMap<bigint, { id: string; lights: readonly RegionalLight[] }>;
@@ -357,12 +358,13 @@ class VoxelSlot {
   private bindRanges(mesh: THREE.Mesh, surface: number) {
     const material = mesh.material as THREE.Material;
     const before = material.onBeforeRender;
+    const shadowOnly = this.draw.terrain && this.mount.shadowOnly.has(this.draw.at);
     const gaps = this.tables.voxelGaps.value;
     material.onBeforeRender = (renderer, scene, camera, geometry, object, group) => {
       before.call(material, renderer, scene, camera, geometry, object, group);
-      if (this.mount.primary?.rejects(camera, object, geometry)) {
+      if (shadowOnly || this.mount.primary?.rejects(camera, object, geometry)) {
         // Three submits zero-length ranges. A disjoint index range skips the call.
-        geometry.setDrawRange(this.layout.index.count + 1, 0);
+        geometry.setDrawRange(geometry.index!.count + 1, 0);
         return;
       }
       const { ends, count } = this.live;

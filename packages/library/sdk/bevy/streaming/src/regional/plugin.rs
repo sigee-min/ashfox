@@ -504,6 +504,17 @@ struct Host<'w, 's> {
     origin: Res<'w, AshfoxOriginConfig>,
     renderer: Option<Res<'w, RegionalRenderer>>,
     observer: Query<'w, 's, Observer, With<FloatingOriginObserver>>,
+    #[cfg(feature = "render")]
+    suns: Query<
+        'w,
+        's,
+        (
+            &'static ashfox_bevy_look::render::AshfoxLookSun,
+            &'static Transform,
+            &'static bevy::light::DirectionalLight,
+            &'static bevy::light::CascadeShadowConfig,
+        ),
+    >,
 }
 
 #[cfg(feature = "render")]
@@ -569,7 +580,22 @@ fn drive_regional_world(
         _ => {}
     }
     let flush = host.config.still || state.filling_spawn();
+    #[cfg(feature = "render")]
+    let sun = host
+        .suns
+        .iter()
+        .find_map(|(tag, transform, light, cascades)| {
+            let toward = transform.back().as_dvec3();
+            (tag.key == state.load.as_ref()?.key
+                && light.shadow_maps_enabled
+                && light.illuminance > 0.
+                && toward.y > 0.)
+                .then_some(toward * f64::from(*cascades.bounds.last()?))
+        });
+    #[cfg(not(feature = "render"))]
+    let sun = None;
     let by = |index: &RegionalIndex| Drive {
+        sun,
         eye: Eye {
             at: metres / index.header.block_meters,
             view,
