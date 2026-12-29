@@ -2,6 +2,7 @@
  * Integer grid helpers, rotation, width and shoulder alignment, cross sections, tick relaxation.
  * Even widths: lo = -floor((w - 1) / 2), hi = floor(w / 2); extra cell sits on the + axis.
  */
+import { compareText } from '@ashfox/internal-contracts';
 import type {
   Bounds2,
   Cardinal,
@@ -35,7 +36,7 @@ export const isSafeCoord = (v: number): boolean =>
   Number.isInteger(v) && v >= -COORD_LIMIT && v <= COORD_LIMIT;
 export const stableId = (kind: string, seed: number, src: string, cell: Cell2): string =>
   `${kind}:${seed}:${src}:${cell.x}:${cell.z}`;
-export const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+export { compareText };
 export const isCardinal = (c: Cardinal): boolean =>
   Number.isInteger(c.dx) && Number.isInteger(c.dz) && Math.abs(c.dx) + Math.abs(c.dz) === 1;
 const turnOf = (c: Cardinal): number => (c.dx !== 0 ? 1 - c.dx : 2 - c.dz); // index in CARDINALS
@@ -251,8 +252,59 @@ export const straightRuns = (line: readonly Cell2[], width: number): Run[] =>
   });
 export const inGrid = (g: UsableGrid, x: number, z: number): boolean =>
   x >= g.minX && x < g.minX + g.sizeX && z >= g.minZ && z < g.minZ + g.sizeZ;
+export const boundsInGrid = (g: UsableGrid, b: Bounds2): boolean =>
+  inGrid(g, b.minX, b.minZ) && inGrid(g, b.maxX, b.maxZ);
 export const gridIndex = (g: UsableGrid, x: number, z: number): number =>
   (z - g.minZ) * g.sizeX + (x - g.minX);
+export const cellAt = (g: UsableGrid, idx: number): Cell2 => ({
+  x: g.minX + (idx % g.sizeX),
+  z: g.minZ + Math.floor(idx / g.sizeX),
+});
+export const manhattan = (a: Cell2, b: Cell2): number => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
+export const overlaps = (a: Bounds2, b: Bounds2, gap = 0): boolean =>
+  a.minX <= b.maxX + gap &&
+  a.maxX >= b.minX - gap &&
+  a.minZ <= b.maxZ + gap &&
+  a.maxZ >= b.minZ - gap;
+export const inBounds = (b: Bounds2, x: number, z: number, margin = 0): boolean =>
+  x >= b.minX - margin && x <= b.maxX + margin && z >= b.minZ - margin && z <= b.maxZ + margin;
+export const expandBounds = (b: Bounds2, margin: number): Bounds2 => ({
+  minX: b.minX - margin,
+  minZ: b.minZ - margin,
+  maxX: b.maxX + margin,
+  maxZ: b.maxZ + margin,
+});
+/** Writes `value` to every cell of `b` (expanded by `margin`) inside `g`. */
+export const fillBounds = (
+  g: UsableGrid,
+  mask: Uint8Array,
+  b: Bounds2,
+  value: number,
+  margin = 0,
+): void => {
+  const x0 = Math.max(b.minX - margin, g.minX);
+  const x1 = Math.min(b.maxX + margin, g.minX + g.sizeX - 1);
+  const last = Math.min(b.maxZ + margin, g.minZ + g.sizeZ - 1);
+  for (let z = Math.max(b.minZ - margin, g.minZ); z <= last && x0 <= x1; z += 1)
+    mask.fill(value, gridIndex(g, x0, z), gridIndex(g, x1, z) + 1);
+};
+/** Cardinal steps from every cell to the nearest marked one; far beyond the grid without any. */
+export const distanceFrom = (g: UsableGrid, marked: Uint8Array, limit = 1_000_000): Int32Array => {
+  const out = new Int32Array(g.sizeX * g.sizeZ).fill(limit);
+  const { sizeX } = g;
+  for (let i = 0; i < out.length; i += 1) {
+    if (marked[i]) out[i] = 0;
+    else {
+      if (i >= sizeX) out[i] = Math.min(out[i]!, out[i - sizeX]! + 1);
+      if (i % sizeX) out[i] = Math.min(out[i]!, out[i - 1]! + 1);
+    }
+  }
+  for (let i = out.length - 1; i >= 0; i -= 1) {
+    if (i + sizeX < out.length) out[i] = Math.min(out[i]!, out[i + sizeX]! + 1);
+    if ((i + 1) % sizeX) out[i] = Math.min(out[i]!, out[i + 1]! + 1);
+  }
+  return out;
+};
 export const isLandCell = (g: UsableGrid, idx: number): boolean =>
   g.usable[idx] === 1 && g.water[idx] === 0;
 /** The highest water surface beside (x, z), below which nothing public lies. */

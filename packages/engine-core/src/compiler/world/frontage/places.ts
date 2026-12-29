@@ -3,7 +3,18 @@
  * ground is marked once for each footprint; what streets and counted houses take of it is kept up
  * as the network grows. This ranks stretches only: the lot solver decides what stands.
  */
-import { CARDINALS, crossOffsets, gridIndex, inGrid, sideOf } from './grid';
+import {
+  CARDINALS,
+  boundsInGrid,
+  cellAt,
+  crossOffsets,
+  expandBounds,
+  fillBounds,
+  gridIndex,
+  inBounds,
+  overlaps,
+  sideOf,
+} from './grid';
 import type {
   Bounds2,
   Cardinal,
@@ -124,9 +135,6 @@ const summed = (grid: UsableGrid, value: (i: number) => number) => {
   };
 };
 
-const inside = (grid: UsableGrid, b: Bounds2): boolean =>
-  inGrid(grid, b.minX, b.minZ) && inGrid(grid, b.maxX, b.maxZ);
-
 /** The greatest of each window of `size` cells along one axis. */
 const widest = (grid: UsableGrid, values: Int32Array, size: number, step: number): Int32Array => {
   const out = Int32Array.from(values);
@@ -150,10 +158,10 @@ const standing = (grid: UsableGrid, plinth: number, w: number, h: number): Uint8
   const dry = summed(grid, (i) => (grid.water[i] === 0 && grid.usable[i] === 1 ? 1 : 0));
   const out = new Uint8Array(high.length);
   for (let i = 0; i < out.length; i += 1) {
-    const [minX, minZ] = [grid.minX + (i % grid.sizeX), grid.minZ + Math.floor(i / grid.sizeX)];
+    const { x: minX, z: minZ } = cellAt(grid, i);
     const at = { minX, minZ, maxX: minX + w - 1, maxZ: minZ + h - 1 };
     const flat = high[i]! + low[i]! <= 2 * plinth;
-    out[i] = inside(grid, at) && dry(at) === w * h && flat ? 1 : 0;
+    out[i] = boundsInGrid(grid, at) && dry(at) === w * h && flat ? 1 : 0;
   }
   return out;
 };
@@ -173,10 +181,10 @@ export const groundFor = (
   const used = summed(grid, (i) => held[i]!);
   const out = { free: 0, water: 0, slope: 0, taken: 0 };
   for (let i = 0; i < level.length; i += 1) {
-    const [minX, minZ] = [grid.minX + (i % grid.sizeX), grid.minZ + Math.floor(i / grid.sizeX)];
+    const { x: minX, z: minZ } = cellAt(grid, i);
     const at = { minX, minZ, maxX: minX + w - 1, maxZ: minZ + h - 1 };
     // Ground of another zone is no place at all.
-    if (!inside(grid, at) || own(at) < w * h) continue;
+    if (!boundsInGrid(grid, at) || own(at) < w * h) continue;
     if (wet(at) > 0) out.water += 1;
     else if (level[i] === 0) out.slope += 1;
     else if (used(at) > 0) out.taken += 1;
@@ -258,9 +266,6 @@ export const unchangedAlong = (
     }) === 0;
 };
 
-const overlaps = (a: Bounds2, b: Bounds2): boolean =>
-  a.minX <= b.maxX && a.maxX >= b.minX && a.minZ <= b.maxZ && a.maxZ >= b.minZ;
-
 /** Whether a house may take `at`, facing `dir`: the ground bears it and nothing holds it. */
 type Free = (claims: Claims, house: House, at: Bounds2, dir: Cardinal) => boolean;
 
@@ -271,7 +276,7 @@ const freeOn = (grid: UsableGrid): Free => {
   // once, and remember the bank test by corner as well as direction.
   const byHouse = new Map<House, Map<Cardinal, Uint8Array>>();
   const stands = (house: House, at: Bounds2, dir: Cardinal): boolean => {
-    if (!inside(grid, at)) return false;
+    if (!boundsInGrid(grid, at)) return false;
     let faces = byHouse.get(house);
     if (!faces) byHouse.set(house, (faces = new Map()));
     let map = faces.get(dir);
@@ -325,15 +330,15 @@ const runsIn = (line: readonly Cell2[]) => {
 const turnsBack = (line: readonly Cell2[], street: StreetClass) => {
   const by = Math.floor(street.width / 2) + sideOf(street);
   let runs: Bounds2[] | undefined;
-  return ({ minX, maxX, minZ, maxZ }: Bounds2) => {
-    const near = { minX: minX - by, maxX: maxX + by, minZ: minZ - by, maxZ: maxZ + by };
+  return (at: Bounds2) => {
+    const near = expandBounds(at, by);
     runs ??= runsIn(line);
     for (let i = 0; i < runs.length; i += 1) {
       if (!overlaps(runs[i]!, near)) continue;
       const end = Math.min(line.length, (i + 1) * 16);
       for (let j = i * 16; j < end; j += 1) {
         const { x, z } = line[j]!;
-        if (x >= near.minX && x <= near.maxX && z >= near.minZ && z <= near.maxZ) return true;
+        if (inBounds(near, x, z)) return true;
       }
     }
     return false;
@@ -408,8 +413,7 @@ const frontsOf = (
       const at = standingAt(from, dir, startOf(street, dir, house), house);
       if (marked[gridIndex(grid, at.minX, at.minZ)] || !free(claims, house, at, dir) || shared(at))
         continue;
-      for (let z = at.minZ; z <= at.maxZ; z += 1)
-        marked.fill(1, gridIndex(grid, at.minX, z), gridIndex(grid, at.maxX, z) + 1);
+      fillBounds(grid, marked, at, 1);
       found.push(from);
       return;
     }
@@ -417,8 +421,7 @@ const frontsOf = (
   for (let n = 0; n < houses.length; n += 1) {
     if (claims.wanted[n]! < 1) continue;
     claims.held.forEach((held, i) => {
-      const from = { x: grid.minX + (i % grid.sizeX), z: grid.minZ + Math.floor(i / grid.sizeX) };
-      if (held === 0) place(houses[n]!, from);
+      if (held === 0) place(houses[n]!, cellAt(grid, i));
     });
   }
   return found;

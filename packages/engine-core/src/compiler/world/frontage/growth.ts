@@ -3,7 +3,7 @@
  * propose ends; the router decides what can be laid, and the houses it opens what is kept.
  */
 import { CARDINALS, HEADINGS, gridIndex, inGrid } from './grid';
-import type { RouterWorkspace } from './router';
+import type { RouterWorkspace } from './routerState';
 import type { MainComp } from './topology';
 import type { Cardinal, Cell2, StreetClass } from './types';
 

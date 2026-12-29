@@ -5,6 +5,8 @@
  */
 import {
   CARDINALS,
+  boundsInGrid,
+  cellAt,
   compareText,
   crossOffsets,
   fail,
@@ -13,11 +15,13 @@ import {
   inGrid,
   isLandCell,
   lowerMedianBuf,
+  manhattan,
+  overlaps,
   plazaBoundsOf,
   waterBeside,
 } from './grid';
 import type { Opening } from './places';
-import { canStep, type RouterWorkspace } from './router';
+import { canStep, type RouterWorkspace } from './routerState';
 import type { Bounds2, Cardinal, Cell2, FrontageError, PlazaInput, UsableGrid } from './types';
 
 /** Where a square may lie. */
@@ -82,8 +86,7 @@ const floodComp = (
   comp[start] = cid;
   while (head < tail) {
     const idx = q[head++]!;
-    const x = g.minX + (idx % g.sizeX);
-    const z = g.minZ + Math.floor(idx / g.sizeX);
+    const { x, z } = cellAt(g, idx);
     minX = Math.min(minX, x);
     maxX = Math.max(maxX, x);
     minZ = Math.min(minZ, z);
@@ -141,22 +144,7 @@ const plazaFits = (
   placed: readonly PlacedPlaza[],
   gap: number,
 ) => {
-  if (
-    b.minX < g.minX ||
-    b.maxX >= g.minX + g.sizeX ||
-    b.minZ < g.minZ ||
-    b.maxZ >= g.minZ + g.sizeZ
-  ) {
-    return null;
-  }
-  const hit = placed.some(
-    (p) =>
-      b.minX <= p.bounds.maxX + gap &&
-      b.maxX >= p.bounds.minX - gap &&
-      b.minZ <= p.bounds.maxZ + gap &&
-      b.maxZ >= p.bounds.minZ - gap,
-  );
-  if (hit) return null;
+  if (!boundsInGrid(g, b) || placed.some((p) => overlaps(b, p.bounds, gap))) return null;
   const ticks: number[] = [];
   let minY = 1e9;
   let maxY = -1e9;
@@ -364,7 +352,6 @@ export const plazaBorderCell = (
   } else {
     for (let x = b.minX; x <= b.maxX; x += 1) cells.push({ x, z: dir.dz > 0 ? b.maxZ : b.minZ });
   }
-  const d = (c: Cell2) => Math.abs(c.x - pl.center.x) + Math.abs(c.z - pl.center.z);
-  cells.sort((a, c) => d(a) - d(c));
+  cells.sort((a, c) => manhattan(a, pl.center) - manhattan(c, pl.center));
   return cells.find((c) => canStep(ws, w, c, dir.dx !== 0 ? 0 : 2)) ?? cells[0]!;
 };

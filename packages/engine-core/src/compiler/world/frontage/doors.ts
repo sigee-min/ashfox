@@ -12,7 +12,7 @@ import {
   type ReservationEntry,
 } from '../access';
 import { groundBlock } from '../access/obstacles';
-import { gridIndex, inGrid } from './grid';
+import { expandBounds, gridIndex, inBounds, inGrid } from './grid';
 import type {
   Bounds2,
   Cardinal,
@@ -81,9 +81,6 @@ const requestOf = (owner: string, door: PlacedDoor): AccessRequest => ({
     stoopDepth: 1,
   },
 });
-
-const within = (b: Bounds2, x: number, z: number, margin: number): boolean =>
-  x >= b.minX - margin && x <= b.maxX + margin && z >= b.minZ - margin && z <= b.maxZ + margin;
 
 /** The footprint and the cells in front of it: the ground a walk of the lot may use. */
 const groundOf = (footprint: Bounds2, front: readonly Cell2[]): Bounds2 => ({
@@ -180,8 +177,8 @@ export const walkDoors = (
   const goals = new Set(front.map((c) => gridIndex(grid, c.x, c.z)));
   const own = groundOf(footprint, front);
   const sample = (x: number, z: number) => {
-    if (!inGrid(grid, x, z) || !within(own, x, z, walkWidth)) return null;
-    if (within(footprint, x, z, 0)) return null;
+    if (!inGrid(grid, x, z) || !inBounds(own, x, z, walkWidth)) return null;
+    if (inBounds(footprint, x, z)) return null;
     const i = gridIndex(grid, x, z);
     if (!goals.has(i) && site.taken(i)) return null;
     return { groundY: heights[i]!, waterY: grid.water[i] ? grid.waterLevelTicks[i]! : null };
@@ -194,12 +191,7 @@ export const walkDoors = (
       if (!cell || groundBlock(cell, t.y, false, maxCutFill)) return { ok: false };
     }
   }
-  const around = {
-    minX: own.minX - walkWidth,
-    minZ: own.minZ - walkWidth,
-    maxX: own.maxX + walkWidth,
-    maxZ: own.maxZ + walkWidth,
-  };
+  const around = expandBounds(own, walkWidth);
   // Distance to the civic root and neighbouring route names can change without
   // changing a walk. Only the ordered targets and the local ground enter the solver.
   const targets = front.map(({ id, x, z, y }) => [id, x, z, y]);

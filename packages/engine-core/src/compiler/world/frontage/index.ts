@@ -14,10 +14,11 @@
 import { shapeWalks, type HeldWalks } from '../access';
 import { assemble, edgesOf, type Assembly } from './assemble';
 import { endStreets } from './ends';
-import { coverAt, fail, gridIndex, isLandCell, isSafeCoord } from './grid';
+import { coverAt, fail, fillBounds, gridIndex, isLandCell, isSafeCoord } from './grid';
 import { finishLot } from './interval';
 import { doorOf, solveLots, type DoorLog, type SolvedLot, type SolvedLots } from './lots';
-import { solveNetwork, type Builder, type Demand, type Network } from './network';
+import { solveNetwork, type Builder } from './network';
+import type { Demand, Network } from './networkState';
 import { groundFor } from './places';
 import type { FrontageError, FrontageInput, FrontageResult, UsableGrid } from './types';
 
@@ -166,10 +167,7 @@ const layoutOf = (
   const held = new Uint8Array(grid.sizeX * grid.sizeZ);
   for (const { x, z } of [...full.built.publicCells, ...full.built.sides])
     held[gridIndex(grid, x, z)] = 1;
-  for (const { bounds: b } of lots) {
-    for (let z = b.minZ; z <= b.maxZ; z += 1)
-      held.fill(1, gridIndex(grid, b.minX, z), gridIndex(grid, b.maxX, z) + 1);
-  }
+  for (const { bounds } of lots) fillBounds(grid, held, bounds, 1);
   const { footprint } = placements.find((request) => request.sourceId === requestId)!;
   return {
     stand: lots.length,
