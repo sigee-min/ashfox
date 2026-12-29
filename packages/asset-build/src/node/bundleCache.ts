@@ -1,3 +1,4 @@
+import type { BuildStage } from './regionalFiles';
 import { isDeliveryPath, type AshfoxSettingsOverride } from '@ashfox/engine-core/exports/nonWorld';
 import type { SoundProduct } from '@ashfox/audio-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
@@ -26,13 +27,7 @@ import { checkWorldFiles } from '../bundle/regional/files';
 import type { WorldAmbienceAdapter } from '../packs/game/contract';
 import { assertJavaSoundNoLoop } from '../packs/minecraft/compile';
 import { digest, json } from '../shared/digest';
-import {
-  type NodeBuildOptions,
-  readCacheBinary,
-  readCacheJson,
-  writeCacheBinary,
-  writeCacheJson,
-} from './diskCache';
+import { readCacheBinary, readCacheJson, writeCacheBinary, writeCacheJson } from './diskCache';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import {
   checkBuildEntry,
@@ -51,6 +46,7 @@ import type { TargetExportSpec, TargetOutput } from './workerCore';
 
 interface TargetFileWithHash extends Artifact {
   readonly sha256?: string;
+  readonly byteLength?: number;
 }
 
 interface ResolvedCheckEntry extends CachedCheckBuildEntry {
@@ -97,7 +93,7 @@ const readCachedSpriteEntry = (
       targetName: t.name,
       files: files.map((f, idx) => ({
         path: `${t.name}${f.suffix}`,
-        bytes: hit.blobs[idx]!,
+        bytes: hit.blobs[idx]!.bytes,
         sha256: f.sha256,
       })),
     })),
@@ -112,7 +108,7 @@ export const resolveSoundDeliveryEntry = (
   targets: readonly TargetExportSpec[],
   sounds: readonly SoundProduct[],
   cache: DiskCacheContext,
-  stageAudio?: NodeBuildOptions['stageAudio'],
+  store?: BuildStage['store'],
   wavHashes?: readonly string[],
 ): Extract<ResolvedDeliveryEntry, { productKind: 'sound' }> => {
   if (entry.kind !== 'sound' || !entry.sound) {
@@ -142,7 +138,7 @@ export const resolveSoundDeliveryEntry = (
       files: compileSoundArtifacts(target.name, sounds, hooksJson).map((file, index) => {
         const sha256 = hashes[index];
         if (sha256 === undefined) return file;
-        return hashedArtifact(stageAudio?.(file) ?? file, sha256);
+        return hashedArtifact(store?.(file) ?? file, sha256, file.path, file.bytes.byteLength);
       }),
     })),
   };
@@ -152,7 +148,7 @@ const readCachedSoundEntry = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
-  stageAudio?: NodeBuildOptions['stageAudio'],
+  store?: BuildStage['store'],
 ): ResolvedBuildEntry | null => {
   const hit = readCacheBinary<CachedSoundEntry>(
     cache,
@@ -163,9 +159,9 @@ const readCachedSoundEntry = (
   return resolveSoundDeliveryEntry(
     entry,
     targets,
-    hit.meta.sounds.map((s, idx) => ({ ...s, wav: hit.blobs[idx]! })),
+    hit.meta.sounds.map((s, idx) => ({ ...s, wav: hit.blobs[idx]!.bytes })),
     cache,
-    stageAudio,
+    store,
     hit.meta.wavHashes,
   );
 };
@@ -181,9 +177,9 @@ const readCachedCheckEntry = (
   );
   return hit ? { ...hit, entry, state: 'checked' } : null;
 };
-const isWholeWorld = (files: ReadonlyMap<string, Uint8Array>): boolean => {
+const isWholeWorld = (files: ReadonlyMap<string, Artifact>): boolean => {
   try {
-    checkWorldFiles([...files.keys()], (path) => files.get(path)!);
+    checkWorldFiles([...files.keys()], (path) => files.get(path)!.bytes);
     return true;
   } catch {
     return false;
@@ -193,7 +189,7 @@ const isWholeWorld = (files: ReadonlyMap<string, Uint8Array>): boolean => {
 const hasRequiredArtifacts = (
   entry: CachedBuildEntry,
   { name, format }: Pick<TargetExportSpec, 'name' | 'format'>,
-  files: ReadonlyMap<string, Uint8Array>,
+  files: ReadonlyMap<string, Artifact>,
 ): boolean => {
   switch (entry.productKind) {
     case 'model':
@@ -205,7 +201,10 @@ const hasRequiredArtifacts = (
         : format === 'glb' && files.has(required.glb) && files.has(required.sidecar);
     }
     case 'vfx':
-      return format === 'glb' && hasVfxArtifacts(name, files);
+      return (
+        format === 'glb' &&
+        hasVfxArtifacts(name, new Map([...files].map(([path, file]) => [path, file.bytes])))
+      );
     case 'world':
       return format === 'glb' && isWholeWorld(files);
     default:
@@ -217,22 +216,23 @@ export const readCachedBuildEntry = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
-  stageAudio?: NodeBuildOptions['stageAudio'],
+  store?: BuildStage['store'],
 ): ResolvedBuildEntry | null => {
   if (targets.length === 0) return readCachedCheckEntry(entry, cache);
   if (entry.kind === 'sprite') return readCachedSpriteEntry(entry, targets, cache);
-  if (entry.kind === 'sound') return readCachedSoundEntry(entry, targets, cache, stageAudio);
+  if (entry.kind === 'sound') return readCachedSoundEntry(entry, targets, cache, store);
   const prefix = BUILD_CACHE_PREFIX[entry.kind] ?? 'b-mod';
   const hit = readCacheBinary<CachedBuildEntry>(
     cache,
     `${prefix}-${entry.closureHash}-${digest(json(targets))}-${cache.fingerprint}`,
     validateBuildEntry(entry.kind, targets, hasRequiredArtifacts),
+    entry.kind === 'world' ? store : undefined,
   );
   if (!hit) return null;
   let offset = 0;
   const targetOutputs = hit.meta.targets.map((t) => ({
     targetName: t.targetName,
-    files: t.files.map((f) => ({ path: f.path, bytes: hit.blobs[offset++]!, sha256: f.sha256 })),
+    files: t.files.map((f) => hashedArtifact(hit.blobs[offset++]!, f.sha256, f.path, f.byteCount)),
     lineageTemplate: t.lineageTemplate,
     performance: t.performance,
     diagnostics: t.diagnostics,
@@ -297,15 +297,19 @@ export const writeCachedBuildEntry = (
     return;
   }
   const prefix = BUILD_CACHE_PREFIX[resolved.productKind] ?? 'b-mod';
-  const blobs: Uint8Array[] = [];
+  const blobs: Artifact[] = [];
   const cachedTargets = resolved.targets.map((t) => ({
     targetName: t.targetName,
     lineageTemplate: t.lineageTemplate,
     performance: t.performance,
     diagnostics: t.diagnostics,
     files: t.files.map((f) => {
-      blobs.push(f.bytes);
-      return { path: f.path, byteCount: f.bytes.byteLength, sha256: f.sha256 ?? digest(f.bytes) };
+      blobs.push(f);
+      return {
+        path: f.path,
+        byteCount: f.byteLength ?? f.bytes.byteLength,
+        sha256: f.sha256 ?? digest(f.bytes),
+      };
     }),
   }));
   const { state: _state, entry: _entry, targets: _targets, ...fields } = resolved;
@@ -351,11 +355,9 @@ const assembleCatalogAndArtifacts = (
 ): {
   readonly assets: CatalogAsset[];
   readonly artifacts: Artifact[];
-  readonly hashesByPath: Map<string, string>;
 } => {
   const assets: CatalogAsset[] = [];
   const artifacts: Artifact[] = [];
-  const hashesByPath = new Map<string, string>();
   for (const target of [...plan.config.exports].sort((a, b) => compareText(a.name, b.name))) {
     const item = resolved.get(entrySelectorKey(target.entry));
     const out = item?.targets?.find((t) => t.targetName === target.name);
@@ -375,7 +377,7 @@ const assembleCatalogAndArtifacts = (
       });
     }
     assertAssetFileCount(artifacts.length + files.length, target.name);
-    const records = recordAssetFiles(target.name, files, artifacts, hashesByPath, true);
+    const records = recordAssetFiles(target.name, files, artifacts, true);
     assets.push({
       id: target.name,
       ...catalogMetadataForTarget(item, out.performance),
@@ -383,14 +385,13 @@ const assembleCatalogAndArtifacts = (
       files: records,
     });
   }
-  return { assets, artifacts, hashesByPath };
+  return { assets, artifacts };
 };
 
 const recordAssetFiles = (
   owner: string,
   files: readonly TargetFileWithHash[],
   artifacts: Artifact[],
-  hashesByPath: Map<string, string>,
   validatePath = false,
 ) =>
   files
@@ -398,7 +399,8 @@ const recordAssetFiles = (
       if (validatePath && !isDeliveryPath(file.path))
         throw new BuildFailure('export.path', file.path);
       const relative = `assets/${owner}/${file.path}`;
-      if (validatePath) assertBundleFileSize(file.bytes.byteLength, relative);
+      const byteLength = file.byteLength ?? file.bytes.byteLength;
+      if (validatePath) assertBundleFileSize(byteLength, relative);
       const sha256 = file.sha256 ?? digest(file.bytes);
       artifacts.push({
         path: relative,
@@ -406,8 +408,7 @@ const recordAssetFiles = (
           return file.bytes;
         },
       });
-      hashesByPath.set(relative, sha256);
-      return { path: relative, sha256, byteLength: file.bytes.length };
+      return { path: relative, sha256, byteLength };
     })
     .sort((a, b) => compareText(a.path, b.path));
 
@@ -428,11 +429,10 @@ const compileNodePacks = async (
   plan: WorkspaceExecutionPlan,
   assets: CatalogAsset[],
   artifacts: Artifact[],
-  hashesByPath: Map<string, string>,
   cache: DiskCacheContext,
   signal?: AbortSignal,
   worldAmbience?: WorldAmbienceAdapter,
-  stageAudio?: NodeBuildOptions['stageAudio'],
+  store?: BuildStage['store'],
 ): Promise<boolean> => {
   const hasVorbis = requiresVorbisEncoder(snapshot);
   const getEncoder = createLazyVorbisGetter(signal);
@@ -455,13 +455,13 @@ const compileNodePacks = async (
       plan.impacts.get(pack.name),
       plan.fontSources.get(pack.name),
       worldAmbience,
-      stageAudio,
+      store,
     );
     assets.push({
       id: pack.name,
       kind: 'pack',
       directory: pack.directory,
-      files: recordAssetFiles(pack.name, packFiles, artifacts, hashesByPath),
+      files: recordAssetFiles(pack.name, packFiles, artifacts),
       metadata:
         pack.format === 'minecraft_java'
           ? {
@@ -512,23 +512,18 @@ export const finalizeNodeBundle = async (
   signal?: AbortSignal,
   settings?: AshfoxSettingsOverride,
   worldAmbience?: WorldAmbienceAdapter,
-  stageAudio?: NodeBuildOptions['stageAudio'],
+  store?: BuildStage['store'],
 ): Promise<CompiledBundle> => {
-  const { assets, artifacts, hashesByPath } = assembleCatalogAndArtifacts(
-    plan,
-    resolved,
-    modelWorkspaceHash,
-  );
+  const { assets, artifacts } = assembleCatalogAndArtifacts(plan, resolved, modelWorkspaceHash);
   const hasVorbis = await compileNodePacks(
     snapshot,
     plan,
     assets,
     artifacts,
-    hashesByPath,
     cache,
     signal,
     worldAmbience,
-    stageAudio,
+    store,
   );
   const effectiveToolchain = hasVorbis
     ? json({ compiler: toolchain, vorbis: VORBIS_FINGERPRINT })
@@ -538,7 +533,7 @@ export const finalizeNodeBundle = async (
   assertBundleFileSize(catalogBytes.byteLength, 'catalog.json');
   artifacts.push({ path: 'catalog.json', bytes: catalogBytes });
   assertReceiptFileCount(artifacts.length, 'Bundle');
-  hashesByPath.set('catalog.json', digest(catalogBytes));
+  const catalogHash = digest(catalogBytes);
   artifacts.sort((a, b) => compareText(a.path, b.path));
   if (new Set(artifacts.map((file) => file.path.toLowerCase())).size !== artifacts.length) {
     throw new BuildFailure('export.collision', 'Duplicate output path');
@@ -554,12 +549,11 @@ export const finalizeNodeBundle = async (
       }),
     ),
     toolchain: effectiveToolchain,
-    catalogHash: hashesByPath.get('catalog.json')!,
-    files: artifacts.map((file) => ({
-      path: file.path,
-      sha256: hashesByPath.get(file.path)!,
-      byteLength: file.bytes.length,
-    })),
+    catalogHash,
+    files: [
+      ...assets.flatMap((asset) => asset.files),
+      { path: 'catalog.json', sha256: catalogHash, byteLength: catalogBytes.byteLength },
+    ].sort((a, b) => compareText(a.path, b.path)),
   };
   return { receipt, catalog, artifacts, bundleHash: bundleHashOf(receipt) };
 };

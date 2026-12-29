@@ -20,8 +20,8 @@ export interface BoundedFile extends ReadContents {
 type OverBudget = { readonly status: 'over-budget' };
 type BoundedContents = ReadContents | OverBudget;
 
-type BoundedReadResult =
-  | BoundedFile
+type BoundedReadResult<T = BoundedFile> =
+  | T
   | OverBudget
   | { readonly status: 'not-file' }
   | { readonly status: 'open-error'; readonly error: unknown };
@@ -34,7 +34,7 @@ const allocateResizableBuffer = (
   return created as ResizableArrayBuffer;
 };
 
-const readExactOrShort = (fd: number, bytes: Buffer, targetSize: number): number => {
+export const readExactOrShort = (fd: number, bytes: Buffer, targetSize: number): number => {
   let offset = 0;
   while (offset < targetSize) {
     const n = fs.readSync(fd, bytes, offset, targetSize - offset, null);
@@ -93,13 +93,11 @@ const readBoundedContents = (fd: number, size: number, limit: number): BoundedCo
   return grown ? { status: 'ok', bytes: grown } : { status: 'over-budget' };
 };
 
-/**
- * Reads a regular file without following symlinks and without allocating above `maxBytes`.
- * Rejects files whose `fstat` size exceeds `maxBytes` before allocation and enforces the
- * same byte cap if the file grows concurrently after `fstat`.
- * Successful reads carry the descriptor's metadata before and after reading the bytes.
- */
-export const readRegularFileBounded = (target: string, maxBytes: number): BoundedReadResult => {
+export const withBoundedFile = <T>(
+  target: string,
+  maxBytes: number,
+  read: (fd: number, stat: fs.Stats, limit: number) => T,
+): BoundedReadResult<T> => {
   if (!Number.isFinite(maxBytes) || maxBytes < 0) return { status: 'over-budget' };
   const limit = Math.floor(maxBytes);
   let fd: number;
@@ -114,10 +112,21 @@ export const readRegularFileBounded = (target: string, maxBytes: number): Bounde
     const initialStat = fs.fstatSync(fd);
     if (!initialStat.isFile()) return { status: 'not-file' };
     if (initialStat.size > limit) return { status: 'over-budget' };
-    const contents = readBoundedContents(fd, initialStat.size, limit);
-    if (contents.status === 'over-budget') return contents;
-    return { ...contents, initialStat, finalStat: fs.fstatSync(fd) };
+    return read(fd, initialStat, limit);
   } finally {
     fs.closeSync(fd);
   }
 };
+
+/**
+ * Reads a regular file without following symlinks and without allocating above `maxBytes`.
+ * Rejects files whose `fstat` size exceeds `maxBytes` before allocation and enforces the
+ * same byte cap if the file grows concurrently after `fstat`.
+ * Successful reads carry the descriptor's metadata before and after reading the bytes.
+ */
+export const readRegularFileBounded = (target: string, maxBytes: number): BoundedReadResult =>
+  withBoundedFile(target, maxBytes, (fd, initialStat, limit) => {
+    const contents = readBoundedContents(fd, initialStat.size, limit);
+    if (contents.status === 'over-budget') return contents;
+    return { ...contents, initialStat, finalStat: fs.fstatSync(fd) };
+  });

@@ -16,7 +16,7 @@
 import { loadVoxelModule } from '../bundle/sdk';
 import { worldContent } from '../../../library/sdk/content/worldLife';
 import { randomUUID } from 'node:crypto';
-import { generationFiles, withWorldDirectory } from './regionalFiles';
+import { generationFiles, materialize, withWorldDirectory } from './regionalFiles';
 import * as path from 'node:path';
 import { serialize } from 'node:v8';
 import { isMainThread, workerData } from 'node:worker_threads';
@@ -273,7 +273,7 @@ export const worldGenerationFiles = async (
       jobs,
       signal,
     });
-    return { files: generationFiles(root), warnings };
+    return { files: materialize(generationFiles(root)), warnings };
   });
 };
 

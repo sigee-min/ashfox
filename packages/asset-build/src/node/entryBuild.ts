@@ -5,7 +5,7 @@ import {
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { join } from 'node:path';
-import { generationFiles, withWorldDirectory } from './regionalFiles';
+import { type BuildStage, generationFiles, withWorldDirectory } from './regionalFiles';
 import { compileChecked } from '../bundle/compileCore';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type FailureDiagnostic, type DiskCacheContext } from '../bundle/contract';
@@ -146,10 +146,11 @@ const withEntryTasks = <T>(
   run: (tasks: EntryWorkerTaskInput[]) => Promise<T>,
   targetsByEntry?: ReadonlyMap<string, readonly TargetExportSpec[]>,
   structures?: ReadonlyMap<string, SharedArrayBuffer>,
+  root?: string,
 ): Promise<T> => {
   const targets = (entry: PlannedEntry) => targetsByEntry?.get(entrySelectorKey(entry.entry)) ?? [];
-  if (entries[0]?.kind === 'world')
-    return withWorldDirectory((directory) =>
+  if (entries[0]?.kind === 'world') {
+    const worlds = (directory: string) =>
       run(
         entries.map((entry, i) => ({
           kind: 'build-world',
@@ -162,8 +163,9 @@ const withEntryTasks = <T>(
           structures,
           settings,
         })),
-      ),
-    );
+      );
+    return root ? worlds(root) : withWorldDirectory(worlds);
+  }
   return run(entries.map((entry) => buildEntryTask(entry, targets(entry), settings)));
 };
 
@@ -256,35 +258,6 @@ const BUILD_SCHEDULING_ORDER: readonly AssetBuildKind[] = [
   'vfx',
 ];
 
-const linkBatchAbort = (parent?: AbortSignal) => {
-  const controller = new AbortController();
-  let hasError = false;
-  let firstError: unknown = null;
-  const onParentAbort = (): void => {
-    if (!controller.signal.aborted) controller.abort(parent?.reason);
-  };
-  if (parent) {
-    if (parent.aborted) onParentAbort();
-    else parent.addEventListener('abort', onParentAbort, { once: true });
-  }
-  return {
-    signal: controller.signal,
-    fail: (error: unknown): void => {
-      if (!hasError) {
-        hasError = true;
-        firstError = error;
-      }
-      if (!controller.signal.aborted) controller.abort(error);
-    },
-    rethrow: (error: unknown): never => {
-      throw hasError ? firstError : error;
-    },
-    dispose: (): void => {
-      parent?.removeEventListener('abort', onParentAbort);
-    },
-  };
-};
-
 const runSharedBuildBatch = async (
   uncached: readonly PlannedEntry[],
   targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
@@ -295,14 +268,15 @@ const runSharedBuildBatch = async (
   options: NodeBuildOptions | undefined,
   sharedPool?: WorkerPoolHandle,
 ): Promise<void> => {
-  const batch = linkBatchAbort(signal);
+  const controller = new AbortController();
+  const batchSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
   const maxTasks = uncached[0]?.kind === 'sound' ? Math.max(uncached.length, 2) : uncached.length;
   const pool =
     sharedPool ??
     createWorkerPool(
       executor.workerModulePath,
       maxTasks,
-      batch.signal,
+      batchSignal,
       undefined,
       options?.offloadSingleTask ?? false,
     );
@@ -310,7 +284,7 @@ const runSharedBuildBatch = async (
     const worlds = uncached.filter((entry) => entry.kind === 'world');
     const structures =
       worlds.length > 1
-        ? await sharedStructures(worlds, pool, executor, batch.signal, options?.settings)
+        ? await sharedStructures(worlds, pool, executor, batchSignal, options?.settings)
         : undefined;
     const jobs = scheduleBuildJobs(
       structures,
@@ -320,17 +294,20 @@ const runSharedBuildBatch = async (
       resolved,
       pool,
       executor,
-      batch.signal,
+      batchSignal,
       signal,
       options,
     );
-    await Promise.all(jobs);
+    // An inline world may still be writing after another domain fails.
+    try {
+      await Promise.all(jobs);
+    } catch (error) {
+      controller.abort(error);
+      await Promise.allSettled(jobs);
+      throw error;
+    }
     assertNotAborted(signal);
-  } catch (error) {
-    batch.fail(error);
-    batch.rethrow(error);
   } finally {
-    batch.dispose();
     if (!sharedPool) await pool.close();
   }
 };
@@ -404,7 +381,7 @@ const scheduleBuildJobs = (
         resolved,
         pool,
         batchSignal,
-        options?.stageAudio,
+        options?.stage?.store,
       );
 
     const build = async (tasks: EntryWorkerTaskInput[]) => {
@@ -431,7 +408,15 @@ const scheduleBuildJobs = (
         storeBuildReply(entry, reply, targets, cache, resolved);
       });
     };
-    return withEntryTasks(entries, cache, settings, build, targetsByEntry, structures);
+    return withEntryTasks(
+      entries,
+      cache,
+      settings,
+      build,
+      targetsByEntry,
+      structures,
+      options?.stage?.root,
+    );
   });
 };
 
@@ -439,13 +424,13 @@ const partitionBuildEntries = (
   entries: readonly PlannedEntry[],
   targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
   cache: DiskCacheContext,
-  stageAudio?: NodeBuildOptions['stageAudio'],
+  store?: BuildStage['store'],
 ) => {
   const resolved = new Map<string, ResolvedBuildEntry>();
   const uncached: PlannedEntry[] = [];
   for (const entry of entries) {
     const key = entrySelectorKey(entry.entry);
-    const hit = readCachedBuildEntry(entry, targetsByEntry.get(key) ?? [], cache, stageAudio);
+    const hit = readCachedBuildEntry(entry, targetsByEntry.get(key) ?? [], cache, store);
     if (hit) resolved.set(key, hit);
     else uncached.push(entry);
   }
@@ -463,7 +448,7 @@ export const resolvePlannedEntryBuilds = async (
     plan.entries,
     targetsByEntry,
     cache,
-    options?.stageAudio,
+    options?.stage?.store,
   );
   if (uncached.length === 0) return resolved;
   const hasWorld = uncached.some((e) => e.kind === 'world');

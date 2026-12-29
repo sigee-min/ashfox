@@ -47,11 +47,11 @@ export const regionalCache = (disk: DiskCacheContext, signal?: AbortSignal) => {
         disk,
         key,
         (meta, layout): meta is string =>
-          layout.count === 1 && meta === digest(key + digest(layout.readBlobs()[0]!)),
+          layout.count === 1 && meta === digest(key + digest(layout.readBlobs()[0]!.bytes)),
       );
     try {
       if (kept) {
-        const value: T = deserialize(kept.blobs[0]!);
+        const value: T = deserialize(kept.blobs[0]!.bytes);
         count.hits++;
         return value;
       }

@@ -100,7 +100,7 @@ const compileWorldGameAsset = (
   sourceFiles: IndexedCatalogAssetFiles,
   readBytes: (path: string) => Uint8Array,
   add: (name: string, bytes: Uint8Array) => string,
-  carry: (name: string, bytes: Uint8Array) => void,
+  carry: (name: string, read: () => Uint8Array) => void,
 ): Omit<Extract<RuntimeAsset, { kind: 'world' }>, 'files'> => {
   const metaPath = sourceFiles.worldMetaPath;
   if (!metaPath)
@@ -111,7 +111,7 @@ const compileWorldGameAsset = (
     const name = file.path.slice(prefix.length);
     // The index of the generation lists the other files, so the manifest does not.
     if (file.path === metaPath) meta = add(name, readBytes(file.path));
-    else carry(name, readBytes(file.path));
+    else carry(name, () => readBytes(file.path));
   }
   return { id: bindingId, kind: 'world', meta: meta!, coordinateSystem: 'gltf2' };
 };
@@ -188,7 +188,7 @@ interface SoundEncodeContext {
   readonly queue: ReturnType<typeof createSoundEncodeQueue>;
   readonly add: (name: string, bytes: Uint8Array | (() => Uint8Array)) => string;
   /** A file of the pack that no manifest record names; no stage changes its bytes. */
-  readonly carry: (name: string, bytes: Uint8Array) => void;
+  readonly carry: (name: string, read: () => Uint8Array) => void;
   readonly preflight: (name: string, load: () => Uint8Array) => void;
 }
 
@@ -620,7 +620,13 @@ const planOneBinding = (
       readBytes: builder.bytes,
       queue,
       add,
-      carry: (name, bytes) => void carried.push({ path: `${binding.path}/${name}`, bytes }),
+      carry: (name, read) =>
+        void carried.push({
+          path: `${binding.path}/${name}`,
+          get bytes() {
+            return read();
+          },
+        }),
       preflight: (name, load) =>
         minimumSoundFiles.push({
           path: `${binding.path}/${name}`,

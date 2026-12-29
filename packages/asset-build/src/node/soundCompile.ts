@@ -1,3 +1,4 @@
+import type { BuildStage } from './regionalFiles';
 import { SOUND_BATCH_LIMITS } from '@ashfox/engine-core/exports/nonWorld';
 import type { SoundProduct } from '@ashfox/audio-core';
 import { compareText } from '@ashfox/internal-contracts';
@@ -7,7 +8,6 @@ import {
   writeCachedBuildEntry,
   type ResolvedBuildEntry,
 } from './bundleCache';
-import type { NodeBuildOptions } from './diskCache';
 import type { PlannedEntry } from './entryPlan';
 import { entrySelectorKey } from './planLayout';
 import type { WorkerPoolHandle } from './workerPool';
@@ -131,7 +131,7 @@ export const resolveUncachedSoundBuilds = async (
   resolved: Map<string, ResolvedBuildEntry>,
   pool: WorkerPoolHandle,
   signal?: AbortSignal,
-  stageAudio?: NodeBuildOptions['stageAudio'],
+  stageAudio?: BuildStage['store'],
 ): Promise<void> => {
   for (const batch of soundBatches(uncachedSounds)) {
     const compiledMap = await compileUncachedSounds(batch, pool, signal, targetsByEntry);

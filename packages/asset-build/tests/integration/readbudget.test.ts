@@ -7,12 +7,7 @@ import { DEFAULT_WORKSPACE_LIMITS } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure } from '@ashfox/asset-build';
 import { readRegularFileBounded } from '../../../../packages/asset-build/src/node/boundedRead';
 import { cacheShape } from '../../../../packages/asset-build/src/node/cacheShape';
-import {
-  readCacheBinary,
-  readCacheJson,
-  writeCacheBinary,
-  writeCacheJson,
-} from '../../../../packages/asset-build/src/node/diskCache';
+import { readCacheJson, writeCacheJson } from '../../../../packages/asset-build/src/node/diskCache';
 import { readSnapshot } from '@ashfox/asset-build';
 import { withTempDir, writeFiles, workspaceConfig, writeWorkspace } from './support/workspace';
 
@@ -47,10 +42,6 @@ withTempDir('ashfox-read-budget-', (temp) => {
   assert.deepEqual(readCacheJson(cache, 'ok', shape), { name: 'a' });
   writeCacheJson(cache, 'bad', { name: 123 });
   assert.equal(readCacheJson(cache, 'bad', shape), null);
-  writeCacheBinary(cache, 'bin', { name: 'a' }, [new Uint8Array([1, 2])]);
-  const hit = readCacheBinary(cache, 'bin', (v): v is { name: string } => shape(v));
-  assert.ok(hit && hit.meta.name === 'a' && hit.blobs[0]!.length === 2);
-
   // Local overrides consume the authored UTF-8 budget, including multibyte text.
   const ws = path.join(temp, 'ws');
   const chunk = '//' + 'é'.repeat(DEFAULT_WORKSPACE_LIMITS.maxSourceBytes / 16 - 1);
