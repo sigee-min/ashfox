@@ -18,7 +18,7 @@ import {
 } from '../../project/source/failure';
 import { readWorldPack, type WorldIntentDiagnostic } from '../../project/world/intent';
 import { resolveSettings, type AshfoxSettingsOverride } from '../../settings';
-import type { StructureAuditEvaluator } from '../structure/contract';
+import type { RegionalStructure, StructureAuditEvaluator } from '../structure/contract';
 import type { RegionalPack } from '../world/regional';
 import { createCameraLookup } from './cameraLookup';
 import type { ModelCompileProduct } from './models';
@@ -35,6 +35,8 @@ import {
 
 export interface WorkspaceModuleSource {
   readonly signal?: AbortSignal;
+  /** Already solved within this immutable workspace and settings. */
+  readonly preparedStructures?: (path: string) => CompiledObject | undefined;
   readonly configuration: string;
   readonly assetModules?: PreparedAssetModules;
   readonly files: readonly DirectoryFile[];
@@ -47,7 +49,7 @@ export type CompiledObject =
   | { readonly kind: 'model'; readonly product: ModelCompileProduct }
   | {
       readonly kind: 'structure';
-      readonly product: ReturnType<typeof compileDirectoryStructure>['structure'];
+      readonly product: RegionalStructure;
       readonly modelSources: Readonly<Record<string, string>>;
     };
 
@@ -106,7 +108,9 @@ const compilerOf = (
     let object = compiled.get(key);
     if (object) return object;
     const [path, design] = key.split('#') as [string, string?];
-    if (kindOf(path) === 'model') {
+    const prepared = source.preparedStructures?.(key);
+    if (prepared) object = prepared;
+    else if (kindOf(path) === 'model') {
       const products = loadModel(path);
       if (products.length === 0) throw new Error(`Missing model source: ${path}`);
       object = { kind: 'model', product: products[0]! };
@@ -122,7 +126,19 @@ const compilerOf = (
         source.signal,
         loadImportedModel,
       );
-      const product = design === undefined ? structure : variants[design]!;
+      const { id, grid, lighting, bakedMesh, blockSettings, surfaces, playableMeta, hooks, audit } =
+        design === undefined ? structure : variants[design]!;
+      const product = {
+        id,
+        grid,
+        lighting,
+        bakedMesh,
+        blockSettings,
+        surfaces,
+        playableMeta,
+        hooks,
+        audit,
+      };
       object = { kind: 'structure', product, modelSources };
     }
     compiled.set(key, object);

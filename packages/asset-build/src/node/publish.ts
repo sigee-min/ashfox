@@ -7,7 +7,7 @@ import { digest, json } from '../shared/digest';
 import { acquireWriterLock, isWriterLockEntry } from './outputLock';
 import { contained, noLinks, listFiles } from './paths';
 import { assertSnapshot } from './snapshot';
-import { resolveWorkerCount } from './workerPool';
+import { type WorkerEventEmitter, resolveWorkerCount } from './workerPool';
 import { verifyBundle, type VerifyBundleOptions } from './verify';
 
 const outputMarker = (source?: string): string =>
@@ -92,12 +92,89 @@ const writeFiles = async (directory: string, files: readonly OutputFile[], jobs:
   }
 };
 
+interface PendingWorld {
+  readonly bundle: string;
+  readonly mirror: string;
+  readonly files: Set<string>;
+  generation?: string;
+}
+
+const nameGenerations = (worlds: ReadonlyMap<string, PendingWorld>) => {
+  const staged = new Set<string>();
+  for (const [name, { bundle, mirror, files, generation }] of worlds) {
+    if (!generation) throw new BuildFailure('output.integrity', name, 3);
+    if (!files.size) continue;
+    for (const root of [bundle, mirror]) {
+      const target = contained(root, 'generations/' + generation);
+      noLinks(target);
+      fs.renameSync(path.join(root, 'generations/pending'), target);
+    }
+    for (const file of files)
+      staged.add('assets/' + name + '/generations/' + generation + '/' + file);
+  }
+  return staged;
+};
+
+// Regional files arrive before the index digest names their generation. Write
+// both independent copies under private names while the walk is still running.
+// No directory is promoted until the gate, compiler and all writes succeed.
+const stageWorlds = (snapshot: Snapshot, temp: string) => {
+  const lanes = Array.from({ length: resolveWorkerCount(Infinity) }, () => Promise.resolve());
+  const worlds = new Map<string, PendingWorld>();
+  let failure: { error: unknown } | undefined;
+  let next = 0;
+  const stage: WorkerEventEmitter = (name, value) => {
+    let world = worlds.get(name);
+    if (!world) {
+      const target = snapshot.config.exports.find((e) => e.name === name)!;
+      const directory = contained(snapshot.root, target.directory);
+      noLinks(directory);
+      const bundle = contained(temp, 'assets/' + name);
+      world = {
+        bundle,
+        mirror: fs.mkdtempSync(path.join(directory, '.pending-')),
+        files: new Set(),
+      };
+      worlds.set(name, world);
+    }
+    if (typeof value === 'string') {
+      world.generation = value;
+      return;
+    }
+    world.files.add(value.path);
+    for (const root of [world.bundle, world.mirror]) {
+      const i = next++ % lanes.length;
+      lanes[i] = lanes[i]!.then(async () => {
+        if (!failure)
+          await write(root, {
+            path: 'generations/pending/' + value.path,
+            bytes: value.bytes,
+          });
+      }).catch((error) => {
+        failure ??= { error };
+      });
+    }
+  };
+  const finish = async () => {
+    await Promise.all(lanes);
+    if (failure) throw failure.error;
+    return nameGenerations(worlds);
+  };
+  const close = async () => {
+    await Promise.all(lanes);
+    for (const { mirror } of worlds.values()) fs.rmSync(mirror, { recursive: true, force: true });
+  };
+  return { stage, finish, close, worlds };
+};
+
 const publishMirrorAsset = async (
   snapshotRoot: string,
   artifacts: ReadonlyMap<string, Uint8Array>,
   jobs: number,
   bundleHash: string,
   asset: CompiledBundle['catalog']['assets'][number],
+  staged: ReadonlySet<string>,
+  prepared?: string,
 ) => {
   const directory = contained(snapshotRoot, asset.directory);
   noLinks(path.join(directory, 'bundles'));
@@ -105,14 +182,16 @@ const publishMirrorAsset = async (
   const target = path.join(directory, 'bundles', bundleHash);
   const prefix = `assets/${asset.id}/`;
   if (!fs.existsSync(target)) {
-    const pending = fs.mkdtempSync(path.join(directory, '.pending-'));
+    const pending = prepared ?? fs.mkdtempSync(path.join(directory, '.pending-'));
     try {
       await writeFiles(
         pending,
-        asset.files.map((file) => ({
-          path: file.path.slice(prefix.length),
-          bytes: artifacts.get(file.path)!,
-        })),
+        asset.files
+          .filter((file) => !staged.has(file.path))
+          .map((file) => ({
+            path: file.path.slice(prefix.length),
+            bytes: artifacts.get(file.path)!,
+          })),
         jobs,
       );
       fs.renameSync(pending, target);
@@ -194,18 +273,26 @@ const publishSdkAndCurrent = async (
 /** Mirrors are immutable; only the build directory owns the publication pointer. */
 export const publishBundle = async (
   snapshot: Snapshot,
-  bundle: CompiledBundle,
+  compile: (stage: WorkerEventEmitter) => Promise<CompiledBundle>,
   options?: VerifyBundleOptions,
 ) => {
-  assertPublicationBudget(bundle.artifacts, snapshot.config.build.directory);
   const output = contained(snapshot.root, snapshot.config.build.directory);
   noLinks(path.join(output, 'bundles'));
   fs.mkdirSync(path.join(output, 'bundles'), { recursive: true });
-  const destination = path.join(output, 'bundles', bundle.bundleHash);
   const temp = fs.mkdtempSync(path.join(output, '.pending-'));
+  const pending = stageWorlds(snapshot, temp);
   try {
+    const bundle = await compile(pending.stage);
+    assertPublicationBudget(bundle.artifacts, snapshot.config.build.directory);
+    const destination = path.join(output, 'bundles', bundle.bundleHash);
+    const staged = await pending.finish();
     const jobs = resolveWorkerCount(bundle.artifacts.length);
-    await writeFiles(temp, bundle.artifacts, jobs);
+    const remaining = new Set(staged);
+    await writeFiles(
+      temp,
+      bundle.artifacts.filter((file) => !remaining.delete(file.path)),
+      jobs,
+    );
     await write(temp, { path: 'receipt.json', bytes: json(bundle.receipt) });
     verifyBundle(temp, bundle.bundleHash, options);
     if (fs.existsSync(destination)) verifyBundle(destination, bundle.bundleHash, options);
@@ -214,11 +301,20 @@ export const publishBundle = async (
     const exports = [];
     for (const asset of bundle.catalog.assets)
       exports.push(
-        await publishMirrorAsset(snapshot.root, artifacts, jobs, bundle.bundleHash, asset),
+        await publishMirrorAsset(
+          snapshot.root,
+          artifacts,
+          jobs,
+          bundle.bundleHash,
+          asset,
+          staged,
+          pending.worlds.get(asset.id)?.mirror,
+        ),
       );
     assertSnapshot(snapshot);
     const sdk = await publishSdkAndCurrent(output, bundle, jobs);
     return {
+      warnings: bundle.warnings,
       requestKey: bundle.receipt.requestKey,
       bundleHash: bundle.bundleHash,
       bundlePath: destination,
@@ -227,6 +323,7 @@ export const publishBundle = async (
       ...(sdk.length > 0 ? { sdk } : {}),
     };
   } finally {
+    await pending.close();
     if (fs.existsSync(temp)) fs.rmSync(temp, { recursive: true });
   }
 };

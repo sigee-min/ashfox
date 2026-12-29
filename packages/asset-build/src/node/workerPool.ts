@@ -12,16 +12,16 @@ import {
   workerData,
   type Transferable,
 } from 'node:worker_threads';
-import { BuildFailure } from '../bundle/contract';
+import { type Artifact, BuildFailure } from '../bundle/contract';
 import { fromFailureMessage, type FailureMessage } from '../bundle/failure';
 
-export type WorkerEventEmitter = (event: string, value: unknown) => void;
+export type WorkerEventEmitter = (target: string, value: Artifact | string) => void;
 
 interface PoolReply<O> extends Partial<FailureMessage> {
   readonly id: number;
   readonly ok?: boolean;
   readonly value?: O;
-  readonly event?: string;
+  readonly event?: { target: string; value: Artifact | string };
 }
 
 interface PoolMessage<I> {
@@ -322,7 +322,7 @@ const handlePoolReply = (ctx: PoolContext, worker: Worker, reply: PoolReply<unkn
   if (reply.event !== undefined) {
     if (slot && !slot.batch.settled && slot.batch.onEvent) {
       try {
-        slot.batch.onEvent(reply.event, reply.value);
+        slot.batch.onEvent(reply.event.target, reply.event.value);
       } catch (error) {
         void closePoolContext(ctx, error);
       }
@@ -339,7 +339,10 @@ const handlePoolReply = (ctx: PoolContext, worker: Worker, reply: PoolReply<unkn
   // Earlier requests may still produce a more specific first diagnostic. Stop
   // taking new entries, but keep lending workers to finish those requests.
   if (!reply.ok && (!ctx.failure || reply.id < ctx.failure.id)) {
-    ctx.failure = { id: reply.id, error: fromFailureMessage(reply, 'Worker task failed') };
+    ctx.failure = {
+      id: reply.id,
+      error: fromFailureMessage(reply, 'Worker task failed'),
+    };
   }
   if (ctx.failure) {
     const { id, error } = ctx.failure;
@@ -502,7 +505,7 @@ export const createWorkerPool = (
 
 // Each request owns a one-shot return channel. The sibling transfers its result
 // straight to the walk, so the scheduler never retains or copies tile outputs.
-export const runOnSibling = <I, O>(payload: I, local: (task: I) => O): Promise<O> =>
+export const runOnSibling = <I, O>(payload: I, local: (task: I) => O | Promise<O>): Promise<O> =>
   new Promise((resolve, reject) => {
     const { port1, port2 } = new MessageChannel();
     const onClose = () => reject(createPoolClosedError());

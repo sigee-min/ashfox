@@ -28,6 +28,7 @@ import {
 import {
   evaluateStructureQuality,
   openRegionalWorld,
+  runRegionalJob,
   type RegionalWrite,
   writeRegional,
   type RegionalContext,
@@ -58,12 +59,9 @@ import {
 import { cachedTiles, regionalCache, regionalCounters } from './regionalCache';
 import { contained } from './paths';
 import { regionalModel, regionalBlockModels } from './regionalArchetype';
+import { encodeTerrainLayer } from './terrainEncodeWorker';
 import { createRegionalEncoder } from './regionalTextures';
-import {
-  runRegionalTileTask,
-  type RegionalTileReply,
-  type RegionalTileTask,
-} from './regionalTileTask';
+import { type RegionalTileReply, type RegionalTileTask } from './regionalTileTask';
 import { assertSnapshot } from './snapshot';
 import { loadLibraryCatalog } from './stdlib';
 import {
@@ -112,10 +110,10 @@ const regionalJobs = (requested: number, signal?: AbortSignal) => {
     !nested && size > 1 ? createWorkerPool(getPoolWorkerPath(), size, signal, size) : undefined;
   return {
     size,
-    run: async <I, O>(task: I, local: (task: I) => O): Promise<O> => {
+    run: async <I, O>(task: I, local: (task: I) => O | Promise<O>): Promise<O> => {
       assertNotAborted(signal);
       if (pool) return (await pool.run<I, O>([task], local))[0]!;
-      return size > 1 ? runOnSibling(task, local) : local(task);
+      return size > 1 ? runOnSibling<I, O>(task, local) : local(task);
     },
     close: async () => pool?.close(),
   };
@@ -131,11 +129,16 @@ const tilePool =
     return {
       size: jobs.size,
       run: async (job) => {
-        const task: RegionalTileTask = { kind: 'build-regional-tile', key, context: shared, job };
-        const reply = await jobs.run<RegionalTileTask, RegionalTileReply>(
-          task,
-          runRegionalTileTask,
-        );
+        const task: RegionalTileTask = {
+          kind: 'build-regional-tile',
+          key,
+          context: shared,
+          job,
+        };
+        const reply = await jobs.run<RegionalTileTask, RegionalTileReply>(task, () => ({
+          kind: task.kind,
+          built: runRegionalJob(job, context),
+        }));
         return reply.built;
       },
       close: async () => {},
@@ -159,6 +162,7 @@ const groundPool =
   };
 
 interface Publication {
+  readonly stage?: (file: Artifact | string) => void;
   /** Files the workspace delivers on their own: each passes the gate of its kind here too. */
   readonly delivered: ReadonlySet<string>;
   readonly cache: DiskCacheContext;
@@ -177,7 +181,7 @@ const prepareWorld = async (
   assertNotAborted(signal);
   const { input, plan, surfaces, scene, revision, objectOf, modelAt } = world.layOut();
   const work = regionalCache(cache, signal);
-  const encoder = createRegionalEncoder(work, signal);
+
   const modelOf = (
     built: Map<string, ReturnType<typeof regionalModel>>,
     file: string,
@@ -210,19 +214,19 @@ const prepareWorld = async (
     },
     ...regionalBlockModels(world, modelAt, (file, object, models) => modelOf(models, file, object)),
     placeable: world.placeable(),
-    encode: encoder.encode,
+    encode: createRegionalEncoder(work, jobs.size, (task) => jobs.run(task, encodeTerrainLayer)),
     poolOf: (context, inline) =>
       cachedTiles(work, context, jobs.size > 1 ? tilePool(jobs)(context) : inline),
     signal,
   };
-  return { write, encoder, work };
+  return { write, work };
 };
 
 /** Lays a world out and publishes it under `root`. */
 const publishWorld = async (root: string, world: RegionalWorld, options: Publication) => {
   const { cache, signal, check } = options;
   const jobs = regionalJobs(options.jobs, signal);
-  const { write, encoder, work } = await prepareWorld(world, options, jobs);
+  const { write, work } = await prepareWorld(world, options, jobs);
   const { plan } = write;
   const outputs = writeRegional(write);
   let report: RegionalReport | undefined;
@@ -235,6 +239,7 @@ const publishWorld = async (root: string, world: RegionalWorld, options: Publica
     const published = await publishRegional(root, checked(), {
       signal,
       checkGround,
+      stageFile: options.stage,
     });
     return {
       ...published,
@@ -249,7 +254,7 @@ const publishWorld = async (root: string, world: RegionalWorld, options: Publica
     throw cause instanceof BuildFailure ? cause : error;
   } finally {
     await jobs.close();
-    await encoder.close();
+
     pruneDiskCache(cache);
   }
 };
@@ -262,7 +267,12 @@ const filesUnder = (root: string, directory = ''): readonly Artifact[] =>
       const name = directory ? `${directory}/${entry.name}` : entry.name;
       if (entry.isDirectory()) return filesUnder(root, name);
       // A small file is read into a shared pool; a copy owns its bytes and can be handed over.
-      return [{ path: name, bytes: new Uint8Array(fs.readFileSync(path.join(root, name))) }];
+      return [
+        {
+          path: name,
+          bytes: new Uint8Array(fs.readFileSync(path.join(root, name))),
+        },
+      ];
     });
 
 /**
@@ -274,22 +284,29 @@ export const worldGenerationFiles = async (
   world: RegionalWorld,
   {
     cache,
+    stage,
     jobs = resolveWorkerCount(Number.MAX_SAFE_INTEGER),
     signal,
   }: {
     readonly cache?: DiskCacheContext;
+    readonly stage?: Publication['stage'];
     readonly jobs?: number;
     readonly signal?: AbortSignal;
   },
-): Promise<{ readonly files: readonly Artifact[]; readonly warnings: Warnings }> => {
+): Promise<{
+  readonly files: readonly Artifact[];
+  readonly warnings: Warnings;
+}> => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-'));
   try {
-    const { warnings } = await publishWorld(root, world, {
+    const { warnings, generation } = await publishWorld(root, world, {
+      stage,
       delivered: new Set(),
       cache: cache ?? createDiskCache(root, 'memory', { noCache: true }),
       jobs,
       signal,
     });
+    stage?.(generation);
     return { files: filesUnder(root), warnings };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

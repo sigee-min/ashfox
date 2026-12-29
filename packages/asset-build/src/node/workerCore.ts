@@ -31,10 +31,11 @@ import type {
 import { inspectModelPerformance } from '../bundle/delivery/model';
 import { assertSoundGate } from '../bundle/delivery/sound';
 import { failureMessage } from '../bundle/failure';
-import { collectOwnedTransfers } from './workerPool';
+import { type WorkerEventEmitter, collectOwnedTransfers } from './workerPool';
 import { checkNonWorldSnapshot } from '../bundle/compileCore';
 import './nodeHash';
 import type { GroundReply, GroundTask } from '../bundle/regional/gate';
+import type { TerrainEncodeRequest, TerrainEncodeResponse } from './terrainEncodeWorker';
 import type { RegionalTileReply, RegionalTileTask } from './regionalTileTask';
 
 export type TargetExportSpec = DeliveryTarget & Readonly<{ directory: string }>;
@@ -72,20 +73,37 @@ export type NonWorldWorkerTaskInput =
       readonly kind: 'check-entry';
       readonly settings?: AshfoxSettingsOverride;
     })
-  | (TargetTaskBase & { readonly kind: 'build-sprite'; readonly settings?: AshfoxSettingsOverride })
+  | (TargetTaskBase & {
+      readonly kind: 'build-sprite';
+      readonly settings?: AshfoxSettingsOverride;
+    })
   | (TargetTaskBase & {
       readonly kind: 'build-structure';
       readonly settings?: AshfoxSettingsOverride;
     })
-  | (TargetTaskBase & { readonly kind: 'build-model'; readonly damageState?: ModelDamageStateMeta })
+  | (TargetTaskBase & {
+      readonly kind: 'build-model';
+      readonly damageState?: ModelDamageStateMeta;
+    })
   | {
       readonly kind: 'build-vfx';
       readonly prepared: PreparedVfxEntry;
       readonly targets: readonly TargetExportSpec[];
     };
 
+export interface PrepareStructures extends SnapshotTaskBase {
+  readonly kind: 'prepare-structures';
+  readonly paths: readonly string[];
+  readonly settings?: AshfoxSettingsOverride;
+}
+export interface PreparedStructures {
+  readonly kind: 'prepare-structures';
+  readonly products: ReadonlyMap<string, SharedArrayBuffer>;
+}
 export interface BuildWorldTaskInput extends TargetTaskBase {
+  readonly structures?: PreparedStructures['products'];
   readonly kind: 'build-world';
+  readonly stage?: boolean;
   readonly entry: WorkspaceEntrySelector;
   readonly entryPath: string;
   readonly settings?: AshfoxSettingsOverride;
@@ -112,7 +130,10 @@ export type NonWorldWorkerTaskResult =
   | {
       readonly kind: 'build-sound';
       readonly sounds: readonly SoundProduct[];
-      readonly audit: { readonly targetName: string; readonly passed: true } | null;
+      readonly audit: {
+        readonly targetName: string;
+        readonly passed: true;
+      } | null;
     }
   | {
       readonly kind: 'check-entry';
@@ -126,10 +147,15 @@ export type NonWorldWorkerTaskResult =
 
 export interface DomainBuildExecutor {
   readonly workerModulePath: string;
-  readonly executeWorkerTask: (task: EntryWorkerTaskInput) => Promise<NonWorldWorkerTaskResult>;
+  readonly executeWorkerTask: <T extends EntryWorkerTaskInput | PrepareStructures>(
+    task: T,
+    emit?: WorkerEventEmitter,
+  ) => Promise<Reply<T>>;
 }
 
-const fullExecutorBox: { current: DomainBuildExecutor | null } = { current: null };
+const fullExecutorBox: { current: DomainBuildExecutor | null } = {
+  current: null,
+};
 
 export const registerFullBuildExecutor = (executor: DomainBuildExecutor): void => {
   fullExecutorBox.current = executor;
@@ -187,13 +213,21 @@ export const projectCheckReply = (
 
 export const soundBuild = { 'build-sound': runBuildSoundTask };
 
-export type WorkerTaskInput = EntryWorkerTaskInput | RegionalTileTask | GroundTask;
-type Reply<T extends WorkerTaskInput> = T extends GroundTask
-  ? GroundReply
-  : T extends RegionalTileTask
-    ? RegionalTileReply
-    : NonWorldWorkerTaskResult;
-type Handler<T extends WorkerTaskInput> = (task: T) => Reply<T> | Promise<Reply<T>>;
+export type WorkerTaskInput =
+  EntryWorkerTaskInput | RegionalTileTask | GroundTask | TerrainEncodeRequest | PrepareStructures;
+type Reply<T extends WorkerTaskInput> = T extends PrepareStructures
+  ? PreparedStructures
+  : T extends TerrainEncodeRequest
+    ? TerrainEncodeResponse
+    : T extends GroundTask
+      ? GroundReply
+      : T extends RegionalTileTask
+        ? RegionalTileReply
+        : NonWorldWorkerTaskResult;
+type Handler<T extends WorkerTaskInput> = (
+  task: T,
+  emit?: WorkerEventEmitter,
+) => Reply<T> | Promise<Reply<T>>;
 type BuildHandlers = {
   [T in Exclude<WorkerTaskInput, { kind: 'check-entry' }> as T['kind']]: Handler<T>;
 };
@@ -209,13 +243,13 @@ export const createWorker = <T extends WorkerTaskInput = EntryWorkerTaskInput>(
     return projectCheckReply(product);
   };
   const handlers = { ...builds, 'check-entry': runCheckNonWorldTask };
-  const executeWorkerTask = async (task: T): Promise<Reply<T>> => {
+  const executeWorkerTask = async (task: T, emit?: WorkerEventEmitter): Promise<Reply<T>> => {
     const kind = task?.kind;
     if (typeof kind !== 'string' || !Object.hasOwn(handlers, kind))
       throw new BuildFailure('build.worker', `Build entry does not support task kind "${kind}"`, 3);
     await waitForMeshoptEncoder();
     const run = handlers[kind] as Handler<T>;
-    return run(task);
+    return run(task, emit);
   };
   const startPoolWorker = () => {
     if (!parentPort) return;
@@ -225,7 +259,9 @@ export const createWorker = <T extends WorkerTaskInput = EntryWorkerTaskInput>(
       async ({ id, payload, port }: { id: number; payload: T; port?: MessagePort }) => {
         const reply = port ?? parent;
         try {
-          const value = await executeWorkerTask(payload);
+          const value = await executeWorkerTask(payload, (target, value) =>
+            parent.postMessage({ id, event: { target, value } }),
+          );
           reply.postMessage({ id, ok: true, value }, collectOwnedTransfers(replyByteViews(value)));
         } catch (error) {
           reply.postMessage({ id, ok: false, ...failureMessage(error) });
@@ -243,8 +279,12 @@ export const createWorker = <T extends WorkerTaskInput = EntryWorkerTaskInput>(
 
 function* replyByteViews(value: Reply<WorkerTaskInput>): IterableIterator<Uint8Array> {
   switch (value.kind) {
+    case 'prepare-structures':
     case 'check-entry':
     case 'check-regional-ground':
+      return;
+    case 'encode-layer':
+      yield value.bytes;
       return;
     case 'build-regional-tile':
       // Only the receiving walk retains the tile. Pool jobs have no edit history.

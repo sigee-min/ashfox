@@ -44,6 +44,20 @@ export const mixLayer = (
   z: number,
   across: number,
 ): number => {
+  // Coarse exterior tiles collapse a patch to its heaviest layer. No
+  // sample can choose another layer in the absence of an edge blend.
+  if (across === 0) {
+    let only = -1;
+    for (let i = 0; i < mix.layers.length; i++) {
+      if (!mix.layers[i]!.weight) continue;
+      if (only !== -1) {
+        only = -1;
+        break;
+      }
+      only = i;
+    }
+    if (only !== -1) return only;
+  }
   const salt = [...mix.id].reduce((sum, c) => (Math.imul(sum, 31) + c.charCodeAt(0)) | 0, seed);
   const total = (share: 'weight' | 'edge') =>
     mix.layers.reduce((sum, layer) => sum + layer[share], 0) || 1;

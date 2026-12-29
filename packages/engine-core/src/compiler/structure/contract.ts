@@ -333,6 +333,21 @@ export interface EvaluatedStructureResult {
   readonly prefabUses: number;
 }
 
+// A regional model never reads standalone LODs, the preview document or
+// the imported model graphs. Keep those out of the worker handoff.
+export type RegionalStructure = Pick<
+  StructureProduct,
+  | 'id'
+  | 'grid'
+  | 'lighting'
+  | 'bakedMesh'
+  | 'blockSettings'
+  | 'surfaces'
+  | 'playableMeta'
+  | 'hooks'
+  | 'audit'
+>;
+
 export interface StructureProduct {
   readonly assetProfile: AssetProfile;
   readonly surfaces: readonly import('../surface/surfaces').WorldSurface[];

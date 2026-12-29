@@ -266,10 +266,12 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
       heights[i] = height;
       waterKind[i] = padded.waterKinds[at]!;
       waterLevelTicks[i] = padded.waterLevels[at]!;
+      const h = padded.heights;
       const step = Math.max(
-        ...[-1, 1, -padded.size, padded.size].map((d) =>
-          Math.abs(height - padded.heights[at + d]!),
-        ),
+        Math.abs(height - h[at - 1]!),
+        Math.abs(height - h[at + 1]!),
+        Math.abs(height - h[at - padded.size]!),
+        Math.abs(height - h[at + padded.size]!),
       );
       slope[i] = Math.min(65535, Math.round(step / stride));
     }

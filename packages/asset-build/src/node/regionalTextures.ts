@@ -4,57 +4,35 @@
  *
  * Owner: asset-build/node.
  */
-import {
-  layerMips,
-  type RegionalEncoder,
-  type RegionalImage,
-} from '@ashfox/engine-core/exports/regional';
+import { type RegionalEncoder, type RegionalImage } from '@ashfox/engine-core/exports/regional';
 import {
   WORLD_TERRAIN_ARRAYS_ENCODER_ID,
   WORLD_TERRAIN_ARRAY_PROFILE,
 } from '../../../library/sdk/spec/worldDelivery';
 import { digest } from '../shared/digest';
 import type { RegionalCache } from './regionalCache';
-import {
-  createTerrainPoolWorker,
-  resolveKtx2EncoderAssets,
-  withKtx2WorkerSlot,
-  type TerrainPoolWorker,
-} from './terrainEncodeWorker';
-import { resolveWorkerCount } from './workerPool';
+import type { TerrainEncodeRequest, TerrainEncodeResponse } from './terrainEncodeWorker';
 
 export const createRegionalEncoder = (
   cache: RegionalCache,
-  signal?: AbortSignal,
-): {
-  readonly encode: RegionalEncoder;
-  readonly close: () => Promise<void>;
-} => {
-  const limit = resolveWorkerCount(Number.MAX_SAFE_INTEGER);
-  const workers: TerrainPoolWorker[] = [];
-  const idle: TerrainPoolWorker[] = [];
-
-  let assets: ReturnType<typeof resolveKtx2EncoderAssets> | undefined;
-  let closed = false;
-
-  const encodeLayer = (image: RegionalImage) =>
-    withKtx2WorkerSlot(limit, async () => {
-      if (closed) throw new Error('The texture encoder is closed');
-      let worker = idle.pop();
-      if (!worker) {
-        assets ??= resolveKtx2EncoderAssets();
-        worker = createTerrainPoolWorker(assets, signal);
-        workers.push(worker);
-      }
-      try {
-        return await worker.send({ srgb: image.slot === 'base', levels: layerMips(image, 0) });
-      } finally {
-        idle.push(worker);
-      }
-    });
-
+  size: number,
+  run: (task: TerrainEncodeRequest) => Promise<TerrainEncodeResponse>,
+): RegionalEncoder => {
+  let next = 0;
+  const lanes = Array.from({ length: size }, () => Promise.resolve());
+  // Keep at most one outstanding layer per available job. An unbounded
+  // burst would send every layer after the first wave back to the caller.
+  const encodeLayer = (image: RegionalImage) => {
+    const i = next++ % size;
+    const done = lanes[i]!.then(async () => (await run({ kind: 'encode-layer', image })).bytes);
+    lanes[i] = done.then(
+      () => {},
+      () => {},
+    );
+    return done;
+  };
   const pending = new Map<string, Promise<Uint8Array>>();
-  const encode = async (image: RegionalImage) => {
+  return async (image: RegionalImage) => {
     const { slot, width, height, cutoffs, layers } = image;
     const inputs = [
       WORLD_TERRAIN_ARRAYS_ENCODER_ID,
@@ -77,12 +55,5 @@ export const createRegionalEncoder = (
     );
     pending.set(key, built);
     return built;
-  };
-  return {
-    encode,
-    close: async () => {
-      closed = true;
-      await Promise.all(workers.map((worker) => worker.close()));
-    },
   };
 };

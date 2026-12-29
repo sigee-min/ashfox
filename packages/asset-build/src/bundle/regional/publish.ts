@@ -32,6 +32,7 @@ const GENERATIONS = 'generations';
 const STAGING = '.staging-';
 
 interface PublishOptions {
+  readonly stageFile?: (file: { path: string; bytes: Uint8Array }) => void;
   readonly signal?: AbortSignal;
   /** As the writer of the files takes it. */
   readonly partBytes?: number;
@@ -144,11 +145,12 @@ const stage = async (
   files: AsyncIterable<RegionalOutput> | Iterable<RegionalOutput>,
   staging: string,
   previous: string | null,
-  { signal, partBytes }: PublishOptions,
+  { signal, partBytes, stageFile }: PublishOptions,
 ) => {
   const index = createHash('sha256');
   const tally = { written: 0, linked: 0, writtenBytes: 0 };
   const place = (path: string, bytes: Uint8Array): void => {
+    stageFile?.({ path, bytes });
     const target = join(staging, path);
     mkdirSync(dirname(target), { recursive: true });
     const old = previous && join(previous, path);
@@ -184,7 +186,12 @@ const stage = async (
     ({ bytes }) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
   );
   return {
-    pointer: { generation, pages, indexParts, partBytes: pieces[0]!.bytes.length },
+    pointer: {
+      generation,
+      pages,
+      indexParts,
+      partBytes: pieces[0]!.bytes.length,
+    },
     indexFiles: 0,
     ...tally,
   };

@@ -63,7 +63,7 @@ const compileStructureArtifacts = async (
 
 export const assertStructureGate = (
   targetName: string,
-  { audit }: NonWorldProductByKind['structure']['structure'],
+  { audit }: Pick<NonWorldProductByKind['structure']['structure'], 'audit'>,
 ): void => {
   if (audit.passed) return;
   const failure = audit.hardGates.find((g) => !g.passed);

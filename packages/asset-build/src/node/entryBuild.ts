@@ -18,8 +18,14 @@ import type { AssetBuildKind } from '../entries/table';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import { entrySelectorKey } from './planLayout';
 import { resolveUncachedSoundBuilds } from './soundCompile';
-import { assertNotAborted, createWorkerPool, type WorkerPoolHandle } from './workerPool';
+import {
+  assertNotAborted,
+  createWorkerPool,
+  resolveWorkerCount,
+  type WorkerPoolHandle,
+} from './workerPool';
 import type {
+  PrepareStructures,
   DomainBuildExecutor,
   EntryWorkerTaskInput,
   NonWorldWorkerTaskResult,
@@ -138,7 +144,9 @@ const buildEntryTask = (
   const base = {
     configuration: entry.subConfigJson,
     files: entry.files,
-    ...(entry.kind !== 'sprite' && { assetModules: entry.modules.assets(entry.files) }),
+    ...(entry.kind !== 'sprite' && {
+      assetModules: entry.modules.assets(entry.files),
+    }),
   };
   if (entry.kind === 'world') {
     return {
@@ -153,9 +161,19 @@ const buildEntryTask = (
   }
   if (targets.length === 0) return { kind: 'check-entry', ...base, ...(settings && { settings }) };
   if (entry.kind === 'sprite')
-    return { kind: 'build-sprite', ...base, targets, ...(settings && { settings }) };
+    return {
+      kind: 'build-sprite',
+      ...base,
+      targets,
+      ...(settings && { settings }),
+    };
   if (entry.kind === 'structure')
-    return { kind: 'build-structure', ...base, targets, ...(settings && { settings }) };
+    return {
+      kind: 'build-structure',
+      ...base,
+      targets,
+      ...(settings && { settings }),
+    };
   return {
     kind: 'build-model',
     ...base,
@@ -269,7 +287,13 @@ const runSharedBuildBatch = async (
       options?.offloadSingleTask ?? false,
     );
   try {
+    const worlds = uncached.filter((entry) => entry.kind === 'world');
+    const structures =
+      worlds.length > 1
+        ? await sharedStructures(worlds, pool, executor, batch.signal, options?.settings)
+        : undefined;
     const jobs = scheduleBuildJobs(
+      structures,
       uncached,
       targetsByEntry,
       cache,
@@ -278,7 +302,7 @@ const runSharedBuildBatch = async (
       executor,
       batch.signal,
       signal,
-      options?.settings,
+      options,
     );
     await Promise.all(jobs);
     assertNotAborted(signal);
@@ -291,7 +315,47 @@ const runSharedBuildBatch = async (
   }
 };
 
+// A path shared by two world closures names the same structure in this
+// snapshot. Distribute its solve once, preserving the importer's settings.
+const sharedStructures = async (
+  entries: readonly PlannedEntry[],
+  pool: WorkerPoolHandle,
+  executor: DomainBuildExecutor,
+  signal: AbortSignal,
+  settings?: AshfoxSettingsOverride,
+) => {
+  const seen = new Set<string>();
+  const common = new Map<string, PlannedEntry>();
+  for (const entry of entries)
+    for (const path of entry.worldStructures ?? []) {
+      if (seen.has(path)) common.set(path, entry);
+      seen.add(path);
+    }
+  const groups = new Map<PlannedEntry, string[]>();
+  for (const [path, entry] of common) {
+    let paths = groups.get(entry);
+    if (!paths) groups.set(entry, (paths = []));
+    paths.push(path);
+  }
+  const tasks: PrepareStructures[] = [];
+  for (const [entry, paths] of groups) {
+    const size = resolveWorkerCount(paths.length);
+    for (let i = 0; i < size; i++)
+      tasks.push({
+        kind: 'prepare-structures',
+        settings,
+        paths: paths.filter((_, j) => j % size === i),
+        configuration: entry.subConfigJson,
+        files: entry.files,
+        assetModules: entry.modules.assets(entry.files),
+      });
+  }
+  const replies = await pool.run(tasks, (task) => executor.executeWorkerTask(task), signal);
+  return new Map(replies.flatMap((reply) => [...reply.products]));
+};
+
 const scheduleBuildJobs = (
+  structures: ReadonlyMap<string, SharedArrayBuffer> | undefined,
   uncached: readonly PlannedEntry[],
   targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
   cache: DiskCacheContext,
@@ -300,8 +364,9 @@ const scheduleBuildJobs = (
   executor: DomainBuildExecutor,
   batchSignal: AbortSignal,
   outerSignal: AbortSignal | undefined,
-  settings: AshfoxSettingsOverride | undefined,
+  options: NodeBuildOptions | undefined,
 ): Promise<void>[] => {
+  const { settings, stageWorld } = options ?? {};
   const byKind = new Map<AssetBuildKind, PlannedEntry[]>();
   for (const entry of uncached) {
     const list = byKind.get(entry.kind) ?? [];
@@ -320,10 +385,23 @@ const scheduleBuildJobs = (
         pool,
         batchSignal,
       );
-    const tasks = entries.map((e) =>
-      buildEntryTask(e, targetsByEntry.get(entrySelectorKey(e.entry)) ?? [], cache, settings),
+
+    const tasks = entries.map((e) => {
+      const task = buildEntryTask(
+        e,
+        targetsByEntry.get(entrySelectorKey(e.entry)) ?? [],
+        cache,
+        settings,
+      );
+      return task.kind === 'build-world' ? { ...task, structures, stage: !!stageWorld } : task;
+    });
+    const replies = await pool.run(
+      tasks,
+      (task) => executor.executeWorkerTask(task, stageWorld),
+      batchSignal,
+      undefined,
+      stageWorld,
     );
-    const replies = await pool.run(tasks, executor.executeWorkerTask, batchSignal);
     assertNotAborted(outerSignal);
     entries.forEach((entry, idx) =>
       storeBuildReply(
