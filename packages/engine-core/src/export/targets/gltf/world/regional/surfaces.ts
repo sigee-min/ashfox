@@ -58,7 +58,7 @@ const tileMaterials = (): GltfMaterial[] => {
       pbrMetallicRoughness: { metallicFactor: 1, roughnessFactor: 1 },
       extras,
     },
-    buildWaterMaterial(undefined, undefined, false),
+    buildWaterMaterial(),
   ];
 };
 

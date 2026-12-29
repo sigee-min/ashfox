@@ -188,7 +188,7 @@
       "cognitive": 33
     },
     "packages/engine-core/src/export/targets/gltf/mesh/primitive.ts::buildPrimitiveAttributes": {
-      "cognitive": 34
+      "cognitive": 30
     },
     "packages/engine-core/src/export/targets/gltf/mesh/rigid.ts::buildMergedGroups": {
       "cognitive": 26

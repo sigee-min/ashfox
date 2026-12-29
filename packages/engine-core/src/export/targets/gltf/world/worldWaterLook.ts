@@ -1,5 +1,4 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { ResolvedWater } from '../../../../../../../packages/library/sdk/spec/waterWire';
 import { WORLD_WATER_TUNING } from '../../../../settings';
 import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../../../../packages/library/sdk/spec/water';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
@@ -11,15 +10,6 @@ import {
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import type { GreedyMeshBuffers } from './worldBuffer';
 import { waterPlanarUvs } from './waterUv';
-
-/**
- * Linear base colour and coverage. Water carries no vertex colour or baked shade: engines derive
- * depth tint from their own depth buffer, and this factor is only the neutral fallback.
- */
-const WATER_BASE_COLOR: readonly [number, number, number, number] = [
-  ...WORLD_WATER_TUNING.baseColor,
-  WORLD_WATER_TUNING.baseAlphaFallback,
-];
 
 const attenuatedWaterStream = (
   stream: readonly number[] | undefined,
@@ -64,37 +54,21 @@ export const compileWaterPrimitive = (
   );
 };
 
-/** The water material: dielectric (metallic 0, IOR 1.333), blended; ripples are analytic in shaders. */
-export const buildWaterMaterial = (
-  body: ResolvedWater | undefined,
-  flowSpeed: number | undefined,
-  useBodyClarityAlpha: boolean,
-  doubleSided = true,
-  name = 'world_water',
-  /** Absent: the vertices name their bodies. */
-  bodyIndex?: number,
-): GltfMaterial => {
-  const alphaClarity =
-    useBodyClarityAlpha && body ? body.clarity : WORLD_WATER_DEFAULT_SETTINGS.clarity;
-  return {
-    name,
-    pbrMetallicRoughness: {
-      baseColorFactor: [
-        WATER_BASE_COLOR[0],
-        WATER_BASE_COLOR[1],
-        WATER_BASE_COLOR[2],
-        Math.round(clamp01(0.99 - alphaClarity * 0.3) * 1000) / 1000,
-      ],
-      metallicFactor: 0,
-      roughnessFactor: WORLD_WATER_TUNING.roughness,
-    },
-    alphaMode: 'BLEND',
-    doubleSided,
-    extras: {
-      ashfoxWater: {
-        ...(bodyIndex !== undefined ? { bodyIndex } : {}),
-        ...(flowSpeed !== undefined ? { flowSpeed } : {}),
-      },
-    },
-  };
-};
+/**
+ * Default regional water material: dielectric (metallic 0, IOR 1.333), blended, double-sided.
+ * Water carries no vertex colour or baked shade; engines derive depth tint and analytic ripples.
+ */
+export const buildWaterMaterial = (): GltfMaterial => ({
+  name: 'world_water',
+  pbrMetallicRoughness: {
+    baseColorFactor: [
+      ...WORLD_WATER_TUNING.baseColor,
+      Math.round(clamp01(0.99 - WORLD_WATER_DEFAULT_SETTINGS.clarity * 0.3) * 1000) / 1000,
+    ],
+    metallicFactor: 0,
+    roughnessFactor: WORLD_WATER_TUNING.roughness,
+  },
+  alphaMode: 'BLEND',
+  doubleSided: true,
+  extras: { ashfoxWater: {} },
+});
