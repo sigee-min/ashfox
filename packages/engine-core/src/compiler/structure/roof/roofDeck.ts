@@ -334,8 +334,10 @@ const emitHipRing = (
 ): void => {
   if (x0 === x1 || z0 === z1) {
     const ridge = env.resolve(env.op.ridge, env.owner, [x0, y, z0]);
+    const state =
+      half === 'top' && ridge.definition?.form === 'slab' ? toTopSlab(ridge.state) : ridge.state;
     for (let x = x0; x <= x1; x += 1)
-      for (let z = z0; z <= z1; z += 1) env.put(x, y, z, ridge.state, ridge.assetAlias);
+      for (let z = z0; z <= z1; z += 1) env.put(x, y, z, state, ridge.assetAlias);
     return;
   }
   const { state: stair, assetAlias } = env.resolve(env.op.stair, env.owner, [x0, y, z0]);
@@ -359,7 +361,8 @@ export const emitHipPyramid = (env: RoofEnv, min: IntVec3, max: IntVec3): void =
     if (level > 0 && pitchStepY(pitch, level) > pitchStepY(pitch, level - 1))
       emitHipRing(env, y - 1, x0, x1, z0, z1, 'top');
     emitHipRing(env, y, x0, x1, z0, z1);
-    if (pitch === 'steep' && y + 1 <= max[1]) emitHipRing(env, y + 1, x0, x1, z0, z1);
+    if (pitch === 'steep' && y < max[1] && x0 < x1 && z0 < z1)
+      emitHipRing(env, y + 1, x0, x1, z0, z1);
   }
 };
 
