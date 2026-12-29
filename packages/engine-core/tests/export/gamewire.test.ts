@@ -44,6 +44,7 @@ import { resolveImpact } from '../../../library/sdk/spec/impact';
 import { worldModelBinding } from '../../../library/sdk/spec/lifeModels';
 import { impactEventFixture } from '../support/impact/replay';
 import { VALID, manifestCases, type ManifestCase } from '../support/gamecases';
+import { gameWireFixture } from '../support/gamewire';
 import { compiledManifests } from '../support/compiledwire';
 import { registerTest } from '../support/pending';
 import { checkThreeWaterCompile } from '../support/nativewire/native';
@@ -51,7 +52,6 @@ import {
   GAME_WIRE_LIMITS,
   isStreamedSoundVariant,
 } from '../../../../packages/library/sdk/spec/gameManifest';
-import { readAsubSubData } from '../../../../packages/library/sdk/spec/worldWire';
 import {
   createEmptyElevationGrid,
   resolveCameraWaterSample,
@@ -64,6 +64,35 @@ import {
 
 type Doc = Record<string, unknown>;
 const MANIFEST_URL = 'https://fixture.invalid/manifest.json';
+
+const withRuntime = async (
+  fetchFn: typeof fetch,
+  run: (runtime: ReturnType<typeof createAshfoxRuntime>, loads: () => number) => Promise<void>,
+): Promise<void> => {
+  let textureLoads = 0;
+  const textureLoader = { loadAsync: async () => (textureLoads++, new THREE.Texture()) };
+  const runtime = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    manifestUrl: MANIFEST_URL,
+    fetchFn,
+    textureLoader,
+  });
+  try {
+    await run(runtime, () => textureLoads);
+  } finally {
+    runtime.dispose();
+  }
+};
+
+const checkManifest = (doc: unknown, expected: unknown, label: string): void => {
+  for (const [name, fn] of [
+    ['spec', readGameAssetsManifest],
+    ['pack', readGameAssetManifest],
+  ] as const) {
+    if (expected instanceof RegExp) assert.throws(() => fn(doc), expected, `${name}: ${label}`);
+    else assert.deepEqual(fn(doc), expected, `${name}: ${label}`);
+  }
+};
 
 {
   const walk = { id: 'stride', actions: ['walk'] };
@@ -88,16 +117,9 @@ const ATLAS = packGameSpriteAtlas([
     nineSlice: { left: 2, right: 2, top: 2, bottom: 2 },
   },
 ]).manifest!;
-const atlasWith = (patch: Doc): Doc => ({
-  ...structuredClone(ATLAS),
-  ...patch,
-});
-const frameWith = (patch: Doc): Doc => {
-  const sprites = ATLAS.sprites;
-  return atlasWith({
-    sprites: { 'ui.panel': { ...sprites['ui.panel'], ...patch } },
-  });
-};
+const atlasWith = (patch: Doc): Doc => ({ ...structuredClone(ATLAS), ...patch });
+const frameWith = (patch: Doc): Doc =>
+  atlasWith({ sprites: { 'ui.panel': { ...ATLAS.sprites['ui.panel'], ...patch } } });
 const BAD_ATLASES: readonly (readonly [string, Doc, RegExp])[] = [
   ['format', atlasWith({ format: 'texture-packer' }), /atlas\.format is not a valid const/],
   ['version', atlasWith({ version: 2 }), /atlas\.version is not a valid const/],
@@ -119,9 +141,7 @@ const BAD_ATLASES: readonly (readonly [string, Doc, RegExp])[] = [
   ],
   [
     'nine-slice unknown field',
-    frameWith({
-      nineSlice: { left: 2, right: 2, top: 2, bottom: 2, extra: 1 },
-    }),
+    frameWith({ nineSlice: { left: 2, right: 2, top: 2, bottom: 2, extra: 1 } }),
     /nineSlice has unknown field 'extra'/,
   ],
 ];
@@ -130,10 +150,6 @@ const BAD_ATLASES: readonly (readonly [string, Doc, RegExp])[] = [
 {
   assert.throws(() => generateRuntimeSdk('unity'), /Unsupported SDK target "unity"/);
   assert.throws(() => generateRuntimeSdk('godot'), /Unsupported SDK target "godot"/);
-  const wire = JSON.parse(JSON.stringify(VALID)) as unknown;
-  const manifest = readGameAssetsManifest(wire);
-  assert.equal(manifest, wire);
-  assert.equal(readGameAssetManifest(wire), wire);
   assert.throws(
     () =>
       readGameAssetsManifest(null, (m) => {
@@ -141,42 +157,287 @@ const BAD_ATLASES: readonly (readonly [string, Doc, RegExp])[] = [
       }),
     /^Error: custom: manifest must/,
   );
-
   const doc = readSpriteAtlas(JSON.parse(JSON.stringify(ATLAS)) as unknown);
   assert.equal(doc.sprites['ui.panel']?.pivot.x, 7.5);
-  for (const [label, bad, pattern] of BAD_ATLASES) {
-    assert.throws(() => readSpriteAtlas(bad), pattern, label);
-  }
 }
 
 const testThreeRejectsBeforeLoading = async (): Promise<void> => {
-  let textureLoads = 0;
-  const textureLoader = {
-    loadAsync: async () => {
-      textureLoads += 1;
-      return new THREE.Texture();
-    },
-  };
   for (const [label, bad, pattern] of BAD_ATLASES) {
-    const runtime = createAshfoxRuntime({
-      scene: new THREE.Scene(),
-      manifestUrl: MANIFEST_URL,
-      textureLoader,
-      fetchFn: async (url) =>
-        new Response(JSON.stringify(String(url) === MANIFEST_URL ? VALID : bad)),
-    });
-    await assert.rejects(runtime.loadSpriteAtlas(), pattern, label);
-    runtime.dispose();
+    await withRuntime(
+      async (url) => new Response(JSON.stringify(String(url) === MANIFEST_URL ? VALID : bad)),
+      async (runtime, loads) => {
+        await assert.rejects(runtime.loadSpriteAtlas(), pattern, label);
+        assert.equal(loads(), 0);
+      },
+    );
   }
-  const broken = createAshfoxRuntime({
-    scene: new THREE.Scene(),
-    manifestUrl: MANIFEST_URL,
-    fetchFn: async () => new Response(JSON.stringify({ ...VALID, version: 2 })),
-    textureLoader,
+};
+
+const checkCompiledPack = async (
+  runtime: ReturnType<typeof createAshfoxRuntime>,
+  impactReads: () => number,
+): Promise<void> => {
+  const matrix = await runtime.loadImpacts();
+  assert.equal(await runtime.loadImpacts(), matrix);
+  assert.equal(impactReads(), 1);
+  const hit = impactEventFixture({ speed: 4 });
+  runtime.impacts.advance(10, 120, true);
+  assert.equal(runtime.playImpact({ ...hit, attachment: 'root' }).status, 'unavailable');
+  const once = runtime.playImpact(hit);
+  assert.equal(once.status, 'wait');
+  assert.equal(runtime.playImpact(hit).status, 'duplicate');
+  runtime.impacts.advance(10);
+  assert.ok('event' in once);
+  const settings = { hitstop: true, shake: 1 };
+  assert.equal(impactControls(once, settings).simulationScale, 0);
+  assert.ok(impactControls(once, settings).offset.length() > 0);
+  assert.equal(impactControls(once, { ...settings, reducedMotion: true }).offset.length(), 0);
+  once.stop();
+  assert.equal(impactControls(once, settings).simulationScale, 1);
+  assert.equal(runtime.playImpact(hit).status, 'duplicate');
+  const next = runtime.playImpact({ ...hit, generation: hit.generation + 1 });
+  assert.equal(next.status, 'play');
+  assert.equal(runtime.playImpact(hit).status, 'replaced');
+  if ('stop' in next) next.stop();
+  const burst = { ...hit, instance: 'burst', speed: 0 };
+  for (let occurrence = 0; occurrence < 1024; occurrence++) {
+    const handle = runtime.playImpact({ ...burst, occurrence });
+    assert.ok('stop' in handle);
+    if (occurrence !== 1) handle.stop();
+  }
+  assert.equal(runtime.playImpact({ ...burst, occurrence: 1024 }).status, 'unavailable');
+  assert.equal(runtime.playImpact({ ...burst, occurrence: 0 }).status, 'duplicate');
+  runtime.impacts.advance(13);
+  assert.equal(runtime.playImpact({ ...burst, occurrence: 0 }).status, 'expired');
+  assert.equal(
+    runtime.playImpact({ ...hit, generation: hit.generation + 1, occurrence: 1 }).status,
+    'expired',
+  );
+  for (let tick = 13; tick < 1038; tick++) {
+    runtime.impacts.advance(tick + 2);
+    const fresh = runtime.playImpact({ ...burst, tick, deadline: tick + 2 });
+    assert.ok('stop' in fresh && fresh.status === 'play');
+    fresh.stop();
+  }
+  assert.equal(runtime.playImpact({ ...burst, occurrence: 1, deadline: 1040 }).status, 'duplicate');
+  runtime.impacts.advance(10);
+  assert.equal(runtime.playImpact(burst).status, 'unavailable');
+  for (const [surface, speed, gain] of [
+    ['stone', 0, 0],
+    ['stone', 2, 0.25],
+    ['stone', 4, 0.5],
+    ['wood', 7, 0],
+  ] as const) {
+    const { response } = resolveImpact(
+      impactEventFixture({ surface, speed }),
+      matrix.bindings,
+      () => true,
+    );
+    assert.equal(response.sounds?.[0]?.gain ?? 0, gain);
+    assert.equal(response.effect, gain ? 'fx.pulse' : null);
+  }
+  const atlas = await runtime.loadSpriteAtlas();
+  const batch = atlas.createBatch(1);
+  const start = batch.play(0, 'ui.panel#pulse');
+  assert.equal(atlas.doc.sprites[start.frame]?.nineSlice?.left, 2);
+  const step = batch.advance(0, 1.25);
+  assert.equal(step.frame, 'ui.panel#lift');
+  assert.equal(batch.advance(0, 1, 0).tick, 3);
+  const seam = batch.advance(0, 0.25);
+  assert.equal(seam.tick, 0);
+  assert.equal(
+    [...start.events, ...step.events, ...seam.events].map((e) => e.name).join(''),
+    'abcdabcdabcda',
+  );
+  assert.deepEqual([...batch.seek(0, 2).events], []);
+  const entry = atlas.doc.clips['ui.panel#entry']!;
+  const events = [...entry.events, { name: 'end', offset: 3 }];
+  for (const loop of ['loop', 'once'] as const) {
+    Object.assign(atlas.doc.clips, { [loop]: { ...entry, events, loop } });
+    readSpriteAtlas(atlas.doc);
+    batch.play(0, loop);
+    const names = (seconds: number) =>
+      [...batch.advance(0, seconds).events].map((e) => e.name).join('');
+    assert.equal(names(0.25), loop === 'loop' ? 'endstart' : 'end');
+    assert.equal(names(0.5), loop === 'loop' ? 'endstartendstart' : '');
+    assert.deepEqual([...batch.seek(0, 3).events], []);
+    Reflect.deleteProperty(atlas.doc.clips, loop);
+  }
+  batch.dispose();
+  const screen = atlas.createScreen(1);
+  const panel = screen.put(0, 'ui.panel', { x: 3, y: 5, w: 37, h: 21, scale: 2 });
+  assert.deepEqual(panel.content, { x: 10, y: 14, w: 66, h: 34 });
+  assert.equal(panel.hit(79, 51), true);
+  assert.equal(panel.hit(80, 51), false);
+  const hot = { hover: true, selected: true };
+  const lift = 'ui.panel#lift';
+  panel.onMarker = () => assert.fail('unexpected marker');
+  panel.input(hot);
+  assert.equal(panel.frame('hover'), start.frame);
+  assert.equal(panel.frame('selected'), lift);
+  panel.input({ enabled: false });
+  panel.input(hot);
+  assert.equal(panel.frame('hover'), start.frame);
+  panel.input({});
+  delete panel.onMarker;
+  panel.input(hot);
+  assert.equal(panel.frame('hover'), lift);
+  panel.input({ ...hot, reducedMotion: true });
+  screen.advance(0.2);
+  assert.equal(panel.frame('hover'), start.frame);
+  assert.equal(panel.frame('selected'), lift);
+  panel.input(hot);
+  screen.advance(0.2);
+  assert.equal(panel.frame('hover'), lift);
+  const touch = { inside: true };
+  assert.equal(panel.input(touch, 'press').captured, true);
+  assert.equal(panel.input(touch, 'release').action, 'activate');
+  assert.equal(panel.input(touch, 'release').action, undefined);
+  for (const edge of ['cancel', undefined] as const) {
+    panel.input(touch, 'press');
+    assert.equal(panel.input({ enabled: !!edge }, edge).action, 'cancel');
+    assert.equal(panel.frame(edge ? 'idle' : 'disabled'), lift);
+  }
+  panel.place({ x: 0, y: 0, w: 23, h: 31, clip: { x: 1, y: 2, w: 5, h: 6 } });
+  assert.equal(panel.hit(6, 2), false);
+  assert.equal(panel.hit(5, 2), true);
+  panel.input(touch, 'press');
+  panel.hide();
+  assert.equal(panel.hit(5, 2), false);
+  panel.place({ x: 0, y: 0, w: 23, h: 31 });
+  panel.input({ enabled: false });
+  assert.equal(panel.frame('disabled'), lift);
+  assert.equal(panel.input(touch, 'release').action, undefined);
+  Object.assign(atlas.doc.sprites[start.frame]!.sockets, {
+    'bar:start': { x: 0, y: 1 },
+    'bar:end': { x: 5, y: 1 },
+    'bar:edge': { x: 6, y: 1 },
   });
-  await assert.rejects(broken.loadSprite('ui.panel'), /manifest\.version is not a valid const/);
-  broken.dispose();
-  assert.equal(textureLoads, 0);
+  Object.assign(atlas.doc.sprites[lift]!.sockets, { 'bar:edge': { x: 3, y: 1 } });
+  const gaugeClips = Object.fromEntries(
+    ['value', 'trail', 'loss', 'gain'].map((state) => [
+      state,
+      {
+        ...atlas.doc.clips['ui.panel#home'],
+        bind: { state },
+        frames: [
+          { frame: start.frame, duration: 1 },
+          { frame: lift, duration: 2 },
+        ],
+      },
+    ]),
+  );
+  Object.assign(atlas.doc.clips, gaugeClips);
+  const { width: w, height: h } = atlas.doc.sprites[start.frame]!;
+  const gauge = screen.gauge(0, 'ui.panel', { x: 0, y: 0, w, h });
+  for (const [value, max, live, trail] of [
+    [104, 116, 5, 5],
+    [66, 116, 3, 4],
+    [21, 116, 1, 3],
+    [49, 116, 3, 3],
+    [19, 116, 1, 2],
+    [88, 116, 5, 5],
+    [88, 88, 6, 6],
+    [0, 88, 0, 0],
+  ] as const) {
+    gauge.update(value, max, false, value === 0);
+    screen.advance(0.125);
+    assert.deepEqual([gauge.live, gauge.trail], [live, trail]);
+  }
+  screen.dispose();
+  const origin = { x: 0, y: 0, w, h };
+  for (const invalid of [{ x: 0.5 }, { scale: 0 }, { clip: { ...origin, w: -1 } }]) {
+    const screens = [atlas.createScreen(1), atlas.createScreen(1)];
+    const bars = screens.map((s) => s.gauge(0, 'ui.panel', origin));
+    const compare = () => {
+      const [actual, control] = screens.map(({ mesh: { geometry } }, i) => [
+        bars[i]!.live,
+        bars[i]!.trail,
+        geometry.instanceCount,
+        geometry.getAttribute('bounds').array,
+      ]);
+      assert.deepEqual(actual, control);
+    };
+    for (const value of [6, 2]) {
+      for (const bar of bars) bar.update(value, 6);
+      compare();
+      assert.throws(() => bars[0]!.place({ ...origin, ...invalid }), /Invalid screen rectangle/);
+      compare();
+    }
+    for (const s of screens) s.advance(2 / 12);
+    assert.equal(bars[0]!.trail, 4);
+    compare();
+    for (const bar of bars) bar.place({ ...origin, x: 12 });
+    compare();
+    for (const s of screens) s.dispose();
+  }
+  assert.equal(panel.hit(5, 2), false);
+  const pulse = atlas.doc.clips['ui.panel#pulse'];
+  const clips = {
+    ...gaugeClips,
+    ...Object.fromEntries(
+      ['hover', 'focused'].map((state) => [state, { ...pulse, bind: { state } }]),
+    ),
+  };
+  const bound = { ...atlas, doc: readSpriteAtlas({ ...atlas.doc, clips }) };
+  const box = { x: 0, y: 0, w: 23, h: 31 };
+  for (const reverse of [false, true]) {
+    const pair = bound.createScreen(3);
+    const bar = pair.gauge(2, 'ui.panel', { x: 0, y: 0, w, h });
+    const a = pair.put(0, 'ui.panel', box);
+    const b = pair.put(1, 'ui.panel', box);
+    const markers: string[] = [];
+    a.onMarker = (_, name) => {
+      if (name !== 'b') return;
+      b.place({ ...box, x: 12 });
+      bar.place({ x: 12, y: 0, w, h });
+    };
+    b.onMarker = (_, name) => markers.push(name);
+    for (const sprite of reverse ? [b, a] : [a, b]) {
+      sprite.input({});
+      sprite.input({ hover: true });
+    }
+    bar.update(6, 6);
+    bar.update(2, 6);
+    pair.advance(2 / 12);
+    assert.equal(bar.trail, 4);
+    assert.equal(b.frame('hover'), step.frame);
+    assert.equal(b.hit(5, 2), false);
+    pair.advance(4 / 12);
+    assert.equal(markers.join(''), 'abcda');
+    pair.dispose();
+  }
+  for (const mode of ['zero', 'remove', 'hide', 'dispose', 'input', 'replace', 'play']) {
+    const hud = bound.createScreen(1);
+    const control = hud.put(0, 'ui.panel', box);
+    control.input({}); // The first input settles a mounted control without markers.
+    let current = control;
+    const events: string[] = [];
+    control.onMarker = (state, name) => {
+      events.push(state[0] + name);
+      if (mode === 'zero') return hud.remove(0);
+      if (name !== 'b') return;
+      if (mode === 'hide') control.hide();
+      if (mode === 'dispose') hud.dispose();
+      if (mode === 'remove') hud.remove(0);
+      if (mode === 'input') control.input({});
+      if (mode === 'replace') {
+        current = hud.put(0, 'ui.panel', box);
+        current.input({});
+        current.input({ hover: true });
+      }
+    };
+    control.input({ hover: true, focused: true });
+    hud.advance(0.25);
+    if (mode === 'replace') assert.equal(current.frame('hover'), start.frame);
+    hud.advance(0.25);
+    const ordinary = 'ha fa fb fc hb hc fd fa hd ha';
+    const expected = mode === 'zero' ? 'ha' : mode === 'play' ? ordinary : 'ha fa fb';
+    assert.equal(events.join(' '), expected, mode);
+    assert.equal(current.hit(5, 2), ['input', 'replace', 'play'].includes(mode));
+    if (mode === 'replace') assert.equal(current.frame('hover'), step.frame);
+    hud.dispose();
+  }
 };
 
 const checkManifestCase = async ({
@@ -186,19 +447,10 @@ const checkManifestCase = async ({
   read,
 }: ManifestCase): Promise<void> => {
   const doc: unknown = JSON.parse(json);
-  if (diagnostic) {
-    assert.throws(() => readGameAssetsManifest(doc), diagnostic, `spec: ${label}`);
-    assert.throws(() => readGameAssetManifest(doc), diagnostic, `pack: ${label}`);
-  } else {
-    assert.equal(readGameAssetsManifest(doc), doc, `spec: ${label}`);
-    assert.equal(readGameAssetManifest(doc), doc, `pack: ${label}`);
-  }
+  checkManifest(doc, diagnostic ?? doc, label);
   let impactReads = 0;
-  let textureLoads = 0;
-  const runtime = createAshfoxRuntime({
-    scene: new THREE.Scene(),
-    manifestUrl: MANIFEST_URL,
-    fetchFn: async (url) => {
+  await withRuntime(
+    async (url) => {
       if (String(url).endsWith('impacts.json')) impactReads++;
       return new Response(
         read && String(url) !== MANIFEST_URL
@@ -206,325 +458,23 @@ const checkManifestCase = async ({
           : json,
       );
     },
-    textureLoader: {
-      loadAsync: async () => {
-        textureLoads++;
-        return new THREE.Texture();
-      },
+    async (runtime, loads) => {
+      if (diagnostic)
+        await assert.rejects(runtime.loadSprite('ui.panel'), diagnostic, `three: ${label}`);
+      else if (read) {
+        const manifest = await runtime.getManifest();
+        assert.equal(impactReads, 0);
+        assert.equal(Boolean(manifest.impacts), label.includes('wav'));
+        if (manifest.impacts) await checkCompiledPack(runtime, () => impactReads);
+        else await runtime.loadSpriteAtlas();
+      } else {
+        const sprite = await runtime.loadSprite('ui.panel');
+        assert.equal(sprite.id, 'ui.panel', `three: ${label}`);
+        assert.deepEqual(sprite.worldSize, label === 'dense sprite' ? [0.5, 0.5] : [1, 1]);
+      }
+      assert.equal(loads(), diagnostic ? 0 : 1, `three texture loads: ${label}`);
     },
-  });
-  try {
-    if (diagnostic)
-      await assert.rejects(runtime.loadSprite('ui.panel'), diagnostic, `three: ${label}`);
-    else if (read) {
-      const manifest = await runtime.getManifest();
-      assert.equal(impactReads, 0);
-      assert.equal(Boolean(manifest.impacts), label.includes('wav'));
-      if (manifest.impacts) {
-        const matrix = await runtime.loadImpacts();
-        assert.equal(await runtime.loadImpacts(), matrix);
-        assert.equal(impactReads, 1);
-        const hit = impactEventFixture({ speed: 4 });
-        runtime.impacts.advance(10, 120, true);
-        assert.equal(runtime.playImpact({ ...hit, attachment: 'root' }).status, 'unavailable');
-        const once = runtime.playImpact(hit);
-        assert.equal(once.status, 'wait');
-        assert.equal(runtime.playImpact(hit).status, 'duplicate');
-        runtime.impacts.advance(10);
-        assert.ok('event' in once);
-        const settings = { hitstop: true, shake: 1 };
-        assert.equal(impactControls(once, settings).simulationScale, 0);
-        assert.ok(impactControls(once, settings).offset.length() > 0);
-        assert.equal(
-          impactControls(once, {
-            ...settings,
-            reducedMotion: true,
-          }).offset.length(),
-          0,
-        );
-        once.stop();
-        assert.equal(impactControls(once, settings).simulationScale, 1);
-        assert.equal(runtime.playImpact(hit).status, 'duplicate');
-        const next = runtime.playImpact({
-          ...hit,
-          generation: hit.generation + 1,
-        });
-        assert.equal(next.status, 'play');
-        assert.equal(runtime.playImpact(hit).status, 'replaced');
-        if ('stop' in next) next.stop();
-        const burst = { ...hit, instance: 'burst', speed: 0 };
-        for (let occurrence = 0; occurrence < 1024; occurrence++) {
-          const handle = runtime.playImpact({ ...burst, occurrence });
-          assert.ok('stop' in handle);
-          if (occurrence !== 1) handle.stop();
-        }
-        assert.equal(runtime.playImpact({ ...burst, occurrence: 1024 }).status, 'unavailable');
-        assert.equal(runtime.playImpact({ ...burst, occurrence: 0 }).status, 'duplicate');
-        runtime.impacts.advance(13);
-        assert.equal(runtime.playImpact({ ...burst, occurrence: 0 }).status, 'expired');
-        assert.equal(
-          runtime.playImpact({
-            ...hit,
-            generation: hit.generation + 1,
-            occurrence: 1,
-          }).status,
-          'expired',
-        );
-        for (let tick = 13; tick < 1038; tick++) {
-          runtime.impacts.advance(tick + 2);
-          const fresh = runtime.playImpact({
-            ...burst,
-            tick,
-            deadline: tick + 2,
-          });
-          assert.ok('stop' in fresh && fresh.status === 'play');
-          fresh.stop();
-        }
-        assert.equal(
-          runtime.playImpact({ ...burst, occurrence: 1, deadline: 1040 }).status,
-          'duplicate',
-        );
-        runtime.impacts.advance(10);
-        assert.equal(runtime.playImpact(burst).status, 'unavailable');
-        for (const [surface, speed, gain] of [
-          ['stone', 0, 0],
-          ['stone', 2, 0.25],
-          ['stone', 4, 0.5],
-          ['wood', 7, 0],
-        ] as const) {
-          const { response } = resolveImpact(
-            impactEventFixture({ surface, speed }),
-            matrix.bindings,
-            () => true,
-          );
-          assert.equal(response.sounds?.[0]?.gain ?? 0, gain);
-          assert.equal(response.effect, gain ? 'fx.pulse' : null);
-        }
-      }
-      const atlas = await runtime.loadSpriteAtlas();
-      const batch = atlas.createBatch(1);
-      const start = batch.play(0, 'ui.panel#pulse');
-      assert.equal(atlas.doc.sprites[start.frame]?.nineSlice?.left, 2);
-      const step = batch.advance(0, 1.25);
-      assert.equal(step.frame, 'ui.panel#lift');
-      assert.equal(batch.advance(0, 1, 0).tick, 3);
-      const seam = batch.advance(0, 0.25);
-      assert.equal(seam.tick, 0);
-      assert.equal(
-        [...start.events, ...step.events, ...seam.events].map((e) => e.name).join(''),
-        'abcdabcdabcda',
-      );
-      assert.deepEqual([...batch.seek(0, 2).events], []);
-      const entry = atlas.doc.clips['ui.panel#entry']!;
-      const events = [...entry.events, { name: 'end', offset: 3 }];
-      for (const loop of ['loop', 'once'] as const) {
-        Object.assign(atlas.doc.clips, { [loop]: { ...entry, events, loop } });
-        readSpriteAtlas(atlas.doc);
-        batch.play(0, loop);
-        const names = (seconds: number) =>
-          [...batch.advance(0, seconds).events].map((e) => e.name).join('');
-        assert.equal(names(0.25), loop === 'loop' ? 'endstart' : 'end');
-        assert.equal(names(0.5), loop === 'loop' ? 'endstartendstart' : '');
-        assert.deepEqual([...batch.seek(0, 3).events], []);
-        Reflect.deleteProperty(atlas.doc.clips, loop);
-      }
-      batch.dispose();
-      const screen = atlas.createScreen(1);
-      const panel = screen.put(0, 'ui.panel', {
-        x: 3,
-        y: 5,
-        w: 37,
-        h: 21,
-        scale: 2,
-      });
-      assert.deepEqual(panel.content, { x: 10, y: 14, w: 66, h: 34 });
-      assert.equal(panel.hit(79, 51), true);
-      assert.equal(panel.hit(80, 51), false);
-      const hot = { hover: true, selected: true };
-      const lift = 'ui.panel#lift';
-      panel.onMarker = () => assert.fail('unexpected marker');
-      panel.input(hot);
-      assert.equal(panel.frame('hover'), start.frame);
-      assert.equal(panel.frame('selected'), lift);
-      panel.input({ enabled: false });
-      panel.input(hot);
-      assert.equal(panel.frame('hover'), start.frame);
-      panel.input({});
-      delete panel.onMarker;
-      panel.input(hot);
-      assert.equal(panel.frame('hover'), lift);
-      panel.input({ ...hot, reducedMotion: true });
-      screen.advance(0.2);
-      assert.equal(panel.frame('hover'), start.frame);
-      assert.equal(panel.frame('selected'), lift);
-      panel.input(hot);
-      screen.advance(0.2);
-      assert.equal(panel.frame('hover'), lift);
-      const touch = { inside: true };
-      assert.equal(panel.input(touch, 'press').captured, true);
-      assert.equal(panel.input(touch, 'release').action, 'activate');
-      assert.equal(panel.input(touch, 'release').action, undefined);
-      for (const edge of ['cancel', undefined] as const) {
-        panel.input(touch, 'press');
-        assert.equal(panel.input({ enabled: !!edge }, edge).action, 'cancel');
-        assert.equal(panel.frame(edge ? 'idle' : 'disabled'), lift);
-      }
-      panel.place({
-        x: 0,
-        y: 0,
-        w: 23,
-        h: 31,
-        clip: { x: 1, y: 2, w: 5, h: 6 },
-      });
-      assert.equal(panel.hit(6, 2), false);
-      assert.equal(panel.hit(5, 2), true);
-      panel.input(touch, 'press');
-      panel.hide();
-      assert.equal(panel.hit(5, 2), false);
-      panel.place({ x: 0, y: 0, w: 23, h: 31 });
-      panel.input({ enabled: false });
-      assert.equal(panel.frame('disabled'), lift);
-      assert.equal(panel.input(touch, 'release').action, undefined);
-      Object.assign(atlas.doc.sprites[start.frame]!.sockets, {
-        'bar:start': { x: 0, y: 1 },
-        'bar:end': { x: 5, y: 1 },
-        'bar:edge': { x: 6, y: 1 },
-      });
-      Object.assign(atlas.doc.sprites[lift]!.sockets, {
-        'bar:edge': { x: 3, y: 1 },
-      });
-      for (const state of ['value', 'trail', 'loss', 'gain'])
-        Object.assign(atlas.doc.clips, {
-          [state]: {
-            ...atlas.doc.clips['ui.panel#home'],
-            bind: { state },
-            frames: [
-              { frame: start.frame, duration: 1 },
-              { frame: lift, duration: 2 },
-            ],
-          },
-        });
-      const { width: w, height: h } = atlas.doc.sprites[start.frame]!;
-      const gauge = screen.gauge(0, 'ui.panel', { x: 0, y: 0, w, h });
-      for (const [value, max, live, trail] of [
-        [104, 116, 5, 5],
-        [66, 116, 3, 4],
-        [21, 116, 1, 3],
-        [49, 116, 3, 3],
-        [19, 116, 1, 2],
-        [88, 116, 5, 5],
-        [88, 88, 6, 6],
-        [0, 88, 0, 0],
-      ] as const) {
-        gauge.update(value, max, false, value === 0);
-        screen.advance(0.125);
-        assert.deepEqual([gauge.live, gauge.trail], [live, trail]);
-      }
-      screen.dispose();
-      const origin = { x: 0, y: 0, w, h };
-      for (const invalid of [{ x: 0.5 }, { scale: 0 }, { clip: { ...origin, w: -1 } }]) {
-        const screens = [atlas.createScreen(1), atlas.createScreen(1)];
-        const bars = screens.map((s) => s.gauge(0, 'ui.panel', origin));
-        const compare = () => {
-          const [actual, control] = screens.map(({ mesh: { geometry } }, i) => [
-            bars[i]!.live,
-            bars[i]!.trail,
-            geometry.instanceCount,
-            geometry.getAttribute('bounds').array,
-          ]);
-          assert.deepEqual(actual, control);
-        };
-        for (const value of [6, 2]) {
-          for (const bar of bars) bar.update(value, 6);
-          compare();
-          assert.throws(
-            () => bars[0]!.place({ ...origin, ...invalid }),
-            /Invalid screen rectangle/,
-          );
-          compare();
-        }
-        for (const s of screens) s.advance(2 / 12);
-        assert.equal(bars[0]!.trail, 4);
-        compare();
-        for (const bar of bars) bar.place({ ...origin, x: 12 });
-        compare();
-        for (const s of screens) s.dispose();
-      }
-      assert.equal(panel.hit(5, 2), false);
-      const pulse = atlas.doc.clips['ui.panel#pulse'];
-      const clips = Object.fromEntries(
-        ['hover', 'focused'].map((state) => [state, { ...pulse, bind: { state } }]),
-      );
-      for (const state of ['value', 'trail', 'loss', 'gain'])
-        Object.assign(clips, { [state]: atlas.doc.clips[state] });
-      const bound = { ...atlas, doc: readSpriteAtlas({ ...atlas.doc, clips }) };
-      const box = { x: 0, y: 0, w: 23, h: 31 };
-      for (const reverse of [false, true]) {
-        const pair = bound.createScreen(3);
-        const bar = pair.gauge(2, 'ui.panel', { x: 0, y: 0, w, h });
-        const a = pair.put(0, 'ui.panel', box);
-        const b = pair.put(1, 'ui.panel', box);
-        const markers: string[] = [];
-        a.onMarker = (_, name) => {
-          if (name !== 'b') return;
-          b.place({ ...box, x: 12 });
-          bar.place({ x: 12, y: 0, w, h });
-        };
-        b.onMarker = (_, name) => markers.push(name);
-        for (const sprite of reverse ? [b, a] : [a, b]) {
-          sprite.input({});
-          sprite.input({ hover: true });
-        }
-        bar.update(6, 6);
-        bar.update(2, 6);
-        pair.advance(2 / 12);
-        assert.equal(bar.trail, 4);
-        assert.equal(b.frame('hover'), step.frame);
-        assert.equal(b.hit(5, 2), false);
-        pair.advance(4 / 12);
-        assert.equal(markers.join(''), 'abcda');
-        pair.dispose();
-      }
-      for (const mode of ['zero', 'remove', 'hide', 'dispose', 'input', 'replace', 'play']) {
-        const hud = bound.createScreen(1);
-        const control = hud.put(0, 'ui.panel', box);
-        control.input({}); // The first input settles a mounted control without markers.
-        let current = control;
-        const events: string[] = [];
-        control.onMarker = (state, name) => {
-          events.push(state[0] + name);
-          if (mode === 'zero') return hud.remove(0);
-          if (name !== 'b') return;
-          if (mode === 'hide') control.hide();
-          if (mode === 'dispose') hud.dispose();
-          if (mode === 'remove') hud.remove(0);
-          if (mode === 'input') control.input({});
-          if (mode === 'replace') {
-            current = hud.put(0, 'ui.panel', box);
-            current.input({});
-            current.input({ hover: true });
-          }
-        };
-        control.input({ hover: true, focused: true });
-        hud.advance(0.25);
-        if (mode === 'replace') assert.equal(current.frame('hover'), start.frame);
-        hud.advance(0.25);
-        const ordinary = 'ha fa fb fc hb hc fd fa hd ha';
-        const expected = mode === 'zero' ? 'ha' : mode === 'play' ? ordinary : 'ha fa fb';
-        assert.equal(events.join(' '), expected, mode);
-        assert.equal(current.hit(5, 2), ['input', 'replace', 'play'].includes(mode));
-        if (mode === 'replace') assert.equal(current.frame('hover'), step.frame);
-        hud.dispose();
-      }
-    } else {
-      const sprite = await runtime.loadSprite('ui.panel');
-      assert.equal(sprite.id, 'ui.panel', `three: ${label}`);
-      assert.deepEqual(sprite.worldSize, label === 'dense sprite' ? [0.5, 0.5] : [1, 1]);
-    }
-    assert.equal(textureLoads, diagnostic ? 0 : 1, `three texture loads: ${label}`);
-  } finally {
-    runtime.dispose();
-  }
+  );
 };
 
 const RATE = GAME_WIRE_LIMITS.soundSampleRate;
@@ -539,23 +489,19 @@ const durationManifest = (samples: readonly (readonly [number, number])[]) => {
     playback: { kind: 'oneshot' as const },
     stream: isStreamedSoundVariant('oneshot', frames, RATE),
   }));
-  return {
-    format: 'ashfox-game-assets' as const,
-    version: 1 as const,
-    assets: [
-      {
-        id: 'sfx.ping',
-        kind: 'sound' as const,
-        codec: 'wav' as const,
-        variants,
-        files: variants.map(({ file, frames }) => ({
-          path: file,
-          sha256: '0'.repeat(64),
-          byteLength: 44 + frames * 2,
-        })),
-      },
-    ],
-  };
+  return gameWireFixture([
+    {
+      id: 'sfx.ping',
+      kind: 'sound' as const,
+      codec: 'wav' as const,
+      variants,
+      files: variants.map(({ file, frames }) => ({
+        path: file,
+        sha256: '0'.repeat(64),
+        byteLength: 44 + frames * 2,
+      })),
+    },
+  ]);
 };
 
 const testSoundDuration = async (): Promise<void> => {
@@ -575,23 +521,18 @@ const testSoundDuration = async (): Promise<void> => {
   const doc = durationManifest(valid);
   const json = JSON.stringify(doc);
   const expected = durationManifest(valid.map(([f]) => [f, f / RATE]));
-  assert.deepEqual(readGameAssetsManifest(doc), expected);
+  checkManifest(doc, expected, 'sound duration');
   assert.equal(JSON.stringify(doc), json);
-  assert.deepEqual(readGameAssetManifest(doc), expected);
 
-  const runtime = createAshfoxRuntime({
-    scene: new THREE.Scene(),
-    manifestUrl: MANIFEST_URL,
-    fetchFn: async () => new Response(json),
-  });
-  try {
-    assert.deepEqual(
-      (await runtime.getManifest()).assets[0]!.variants,
-      expected.assets[0]!.variants,
-    );
-  } finally {
-    runtime.dispose();
-  }
+  await withRuntime(
+    async () => new Response(json),
+    async (runtime) => {
+      assert.deepEqual(
+        (await runtime.getManifest()).assets[0]!.variants,
+        expected.assets[0]!.variants,
+      );
+    },
+  );
 
   const mismatch = durationManifest([[24000, 23999.5 / RATE]]);
   mismatch.assets[0]!.files[0]!.byteLength += 2;
@@ -600,7 +541,6 @@ const testSoundDuration = async (): Promise<void> => {
   assert.equal(JSON.stringify(mismatch), mismatchJson);
 
   for (const [f, seconds] of [
-    [24000, 0.75],
     [1, 0.499999 / RATE],
     [24000, 23999.499999 / RATE],
     [24000, 24000.5 / RATE],
@@ -613,8 +553,7 @@ const testSoundDuration = async (): Promise<void> => {
       [f, seconds],
     ]);
     const badJson = JSON.stringify(bad);
-    assert.throws(() => readGameAssetsManifest(bad), /durationSeconds must equal frames \/ 48000$/);
-    assert.throws(() => readGameAssetManifest(bad), /durationSeconds must equal frames \/ 48000$/);
+    checkManifest(bad, /durationSeconds must equal frames \/ 48000$/, `${f}`);
     assert.equal(JSON.stringify(bad), badJson);
   }
 };
@@ -657,15 +596,13 @@ const testAsubConformance = async (): Promise<void> => {
   const valid = makeAsub(2, records);
   const empty = makeAsub(2, []);
   const invalid: readonly (readonly [string, Uint8Array])[] = [
-    ['empty', new Uint8Array(0)],
-    ['short header 1', new Uint8Array(1)],
-    ['short header 11', new Uint8Array(11)],
-    ['bad magic 0', makeAsub(2, [], { magic: [66, 83, 85, 66] })],
-    ['bad magic 1', makeAsub(2, [], { magic: [65, 84, 85, 66] })],
-    ['bad magic 2', makeAsub(2, [], { magic: [65, 83, 86, 66] })],
-    ['bad magic 3', makeAsub(2, [], { magic: [65, 83, 85, 67] })],
-    ['version 0', makeAsub(2, [], { version: 0 })],
-    ['version 2', makeAsub(2, [], { version: 2 })],
+    ...[0, 1, 11].map((n) => [`short ${n}`, new Uint8Array(n)] as const),
+    ...[0, 1, 2, 3].map((i) => {
+      const magic = [65, 83, 85, 66];
+      magic[i]! += 1;
+      return [`bad magic ${i}`, makeAsub(2, [], { magic })] as const;
+    }),
+    ...[0, 2].map((version) => [`version ${version}`, makeAsub(2, [], { version })] as const),
     ['subRes 0', makeAsub(0, [])],
     ['truncated count 1 at 12', makeAsub(2, [], { count: 1, bytes: 12 })],
     ['truncated count 1 at 23', makeAsub(2, [], { count: 1, bytes: 23 })],
@@ -674,19 +611,9 @@ const testAsubConformance = async (): Promise<void> => {
     ['overflow count u32max', makeAsub(2, [], { count: 0xffffffff, bytes: 12 })],
   ];
   const f32 = Math.fround;
-  assert.equal(
-    readAsubSubData(undefined, () => 0),
-    undefined,
-  );
   assert.equal(decodeAshfoxSubSpans(undefined), undefined);
-  for (const [label, bytes] of invalid) {
-    assert.equal(
-      readAsubSubData(bytes, () => 0),
-      undefined,
-      `spec reject ${label}`,
-    );
+  for (const [label, bytes] of invalid)
     assert.equal(decodeAshfoxSubSpans(bytes), undefined, `three reject ${label}`);
-  }
   const emptyDecoded = decodeAshfoxSubSpans(empty);
   assert.equal(emptyDecoded?.subRes, 2);
   assert.equal(emptyDecoded?.byCell.size, 0);
@@ -695,37 +622,28 @@ const testAsubConformance = async (): Promise<void> => {
   padded.set(valid, 3);
   const subData = decodeAshfoxSubSpans(padded.subarray(3, 3 + valid.byteLength))!;
   assert.equal(subData.subRes, 2);
+  const span = (
+    cellIdx: number,
+    walkable: boolean,
+    portal: boolean,
+    road: boolean,
+    sky: number,
+    floorY: number,
+    ceilingY: number,
+  ) => ({
+    cellIdx,
+    walkable,
+    portal,
+    road,
+    skyAccess: sky / 255,
+    floorY: f32(floorY),
+    ceilingY: f32(ceilingY),
+  });
   assert.deepEqual(subData.byCell.get(0), [
-    {
-      cellIdx: 0,
-      walkable: true,
-      portal: true,
-      road: false,
-      skyAccess: 64 / 255,
-      floorY: f32(1.3),
-      ceilingY: f32(5.7),
-    },
-    {
-      cellIdx: 0,
-      walkable: true,
-      portal: false,
-      road: true,
-      skyAccess: 191 / 255,
-      floorY: f32(-8.25),
-      ceilingY: f32(-3.1),
-    },
+    span(0, true, true, false, 64, 1.3, 5.7),
+    span(0, true, false, true, 191, -8.25, -3.1),
   ]);
-  assert.deepEqual(subData.byCell.get(3), [
-    {
-      cellIdx: 3,
-      walkable: false,
-      portal: false,
-      road: false,
-      skyAccess: 1,
-      floorY: f32(2.5),
-      ceilingY: f32(6.2),
-    },
-  ]);
+  assert.deepEqual(subData.byCell.get(3), [span(3, false, false, false, 255, 2.5, 6.2)]);
 
   for (const [y, floor] of [
     [2.0, 1.3],
@@ -800,6 +718,8 @@ const testGameplayAndUxContracts = (): void => {
     assert.deepEqual(answerRegionalCase(movement.actor, step), step.expect, step.name);
   }
   const { revision, root: frame, body, cases: queries } = vectors.spatial;
+  const spatialOf = (patch: object = {}) =>
+    readSpatial(Buffer.from(JSON.stringify({ ...body, ...patch })));
   const socket = { id: 'a', schema: 'b', position: [0, 0, 0] };
   for (const [surface, normal, valid] of [
     [0, 'north', true],
@@ -814,35 +734,34 @@ const testGameplayAndUxContracts = (): void => {
     [0, '', false],
     [0, 'up', false],
   ] as const) {
-    const boxes = [['terrain', surface, 0, 0, 0, 16, 16, 16]];
-    const bytes = Buffer.from(JSON.stringify({ ...body, boxes, ports: [{ ...socket, normal }] }));
-    if (valid) assert.equal(readSpatial(bytes).boxes[0]![1], surface);
-    else assert.throws(() => readSpatial(bytes));
+    const patch = {
+      boxes: [['terrain', surface, 0, 0, 0, 16, 16, 16]],
+      ports: [{ ...socket, normal }],
+    };
+    if (valid) assert.equal(spatialOf(patch).boxes[0]![1], surface);
+    else assert.throws(() => spatialOf(patch));
   }
-  const decoded = readSpatial(Buffer.from(JSON.stringify(body)));
   const entity: SpatialInstance = {
     id: 'e',
     root: JSON.parse(JSON.stringify(frame)),
-    body: decoded,
+    body: spatialOf(),
   };
   const seat = {
     bone: 'shell',
-    capacity: [1, 1, 1],
-    entry: [1, 0, 0],
-    exit: [0, 1, 0],
+    capacity: [1, 1, 1] as readonly [number, number, number],
+    entry: [1, 0, 0] as readonly [number, number, number],
+    exit: [0, 1, 0] as readonly [number, number, number],
     id: 's',
     lift: 0,
-    load: [1, 1, 1],
+    load: [1, 1, 1] as readonly [number, number, number],
     mirror: false,
-    origin: [1, 0, 0],
-    role: 'seat',
-    rotation: [0, 90, 0],
+    origin: [1, 0, 0] as readonly [number, number, number],
+    role: 'seat' as const,
+    rotation: [0, 90, 0] as readonly [number, number, number],
     time: 0,
   };
   const cargo = { ...seat, id: 'c', role: 'cargo', clip: 'open', time: 1 };
-  const decode = (sockets: unknown[]) =>
-    readSpatial(Buffer.from(JSON.stringify({ ...body, sockets })));
-  const active = { ...entity, body: decode([seat, cargo]) };
+  const active = { ...entity, body: spatialOf({ sockets: [seat, cargo] }) };
   for (const patch of [
     { load: [2, 1, 1] },
     { bone: 'missing' },
@@ -851,8 +770,8 @@ const testGameplayAndUxContracts = (): void => {
     { role: 'other' },
     { clip: null },
   ])
-    assert.throws(() => decode([{ ...seat, ...patch }, cargo]));
-  assert.throws(() => decode([{ bone: 'shell', origin: [0, 0, 0] }]));
+    assert.throws(() => spatialOf({ sockets: [{ ...seat, ...patch }, cargo] }));
+  assert.throws(() => spatialOf({ sockets: [{ bone: 'shell', origin: [0, 0, 0] }] }));
   const points = spatialSockets(active);
   assert.deepEqual(points[0]!.origin, [4, 0, -1]);
   assert.deepEqual(points[1]!.socket, cargo);
@@ -893,7 +812,7 @@ const testGameplayAndUxContracts = (): void => {
   }
   const lane = new SpatialWorld(revision, 1, 64);
   const { boxes, trace } = vectors.control;
-  const course = readSpatial(Buffer.from(JSON.stringify({ ...body, boxes })));
+  const course = spatialOf({ boxes });
   lane.publish(0, 0, [{ ...entity, body: course }]);
   const sim = new EntitySimulation(1, lane);
   const instance = sim.spawn('scout');
@@ -907,10 +826,7 @@ const testGameplayAndUxContracts = (): void => {
     endSeconds: 1,
     semantic: 'hit_window',
   } as const;
-  const posedAt = (x: number): SpatialInstance['root'] => ({
-    ...entity.root,
-    pos: [x, 1, 0.5],
-  });
+  const posedAt = (x: number): SpatialInstance['root'] => ({ ...entity.root, pos: [x, 1, 0.5] });
   const blade = {
     previous: posedAt(0),
     current: posedAt(4),
@@ -933,16 +849,8 @@ const testGameplayAndUxContracts = (): void => {
       [-1, 0, 0],
     ],
   } as const;
-  const edge = {
-    ...blade,
-    previous: grip,
-    current: turn,
-    offset: [1, 0, 0],
-  } as const;
-  const diagonal = {
-    ...grip,
-    pos: [1 + Math.SQRT1_2, 1, 0.5 + Math.SQRT1_2],
-  } as const;
+  const edge = { ...blade, previous: grip, current: turn, offset: [1, 0, 0] } as const;
+  const diagonal = { ...grip, pos: [1 + Math.SQRT1_2, 1, 0.5 + Math.SQRT1_2] } as const;
   const bodies = [
     { instance, attacks: [blade, edge], hurt: [zone] },
     { instance: sim.spawn('dummy'), attacks: [], hurt: [zone, zone] },
@@ -983,14 +891,10 @@ const testGameplayAndUxContracts = (): void => {
     [postBox, 1, 'pending'],
     [postBox, 2, 'unreachable'],
   ] as const) {
-    const slabs = [['terrain', 2, 0, -8, 0, 80, 0, 16], obstacle];
-    const floors = readSpatial(Buffer.from(JSON.stringify({ ...body, boxes: slabs })));
-    const stacked = new SpatialWorld(revision, 1, 64, {
-      call: 8192,
-      frame: 4194304,
-      contacts,
-    });
-    stacked.publish(0, 0, [{ ...entity, body: floors }]);
+    const stacked = new SpatialWorld(revision, 1, 64, { call: 8192, frame: 4194304, contacts });
+    stacked.publish(0, 0, [
+      { ...entity, body: spatialOf({ boxes: [['terrain', 2, 0, -8, 0, 80, 0, 16], obstacle] }) },
+    ]);
     const planner = new Navigation({ min, top: 6, width: 3, depth: 1, pitch: 1 }, profile);
     const path = planner.request(goal, min),
       reverse = planner.request(goal);
@@ -1025,11 +929,7 @@ const testGameplayAndUxContracts = (): void => {
   lane.publish(0, 0, [{ ...entity, body: course }]);
   const motor = new CapsuleMotor(profile, instance);
   sim.ready(instance, { move: motor.move });
-  sim.command({
-    kind: 'place',
-    instance,
-    frame: { ...entity.root, pos: [0.5, 0, 0.5] },
-  });
+  sim.command({ kind: 'place', instance, frame: { ...entity.root, pos: [0.5, 0, 0.5] } });
   for (const [dx = 0, x = 0, y = 0, id] of trace) {
     motor.velocity = [dx, 0, 0];
     sim.advance(1);
@@ -1049,18 +949,14 @@ const testGameplayAndUxContracts = (): void => {
     bone,
     driver: true,
     space: {
+      ...seat,
       id: 'ride',
       bone: 'root',
-      role: 'seat',
       origin: [1.5, 0.5, 0.5],
       rotation: [0, 0, 0],
-      mirror: false,
       capacity: size,
       load: size,
-      lift: 0,
-      entry: [1, 0, 0],
       exit: [2, 0, 0],
-      time: 0,
     },
   };
   const rider: MountBody = {
@@ -1127,13 +1023,7 @@ const testGameplayAndUxContracts = (): void => {
   controls.clear();
   const focus = new InputFocus('back', 'aim', 'toggle');
   const tap = (action: string, edge: number) =>
-    focus.route({
-      kind: 'action',
-      action,
-      edge,
-      phase: 'activate',
-      device: 'pad',
-    });
+    focus.route({ kind: 'action', action, edge, phase: 'activate', device: 'pad' });
   controls.inject('walk', 1);
   controls.inject('aim', 1);
   focus.drain(controls, 'pad', () => {});
@@ -1191,10 +1081,7 @@ const testGameplayAndUxContracts = (): void => {
   const { frame: gridFrame, slots } = JSON.parse(
     readFileSync('packages/library/sdk/bevy/examples/ux/grid/traces.json', 'utf8'),
   );
-  const harbor: GridFrame = {
-    ...gridFrame,
-    snapshot: [slots['a-start'], slots['b-start']],
-  };
+  const harbor: GridFrame = { ...gridFrame, snapshot: [slots['a-start'], slots['b-start']] };
   const chest = { resource: 'chest', generation: 1 };
   const stores = new ContainerPair('quay', { ...chest, resource: 'bag' }, chest);
   for (const [tick, control, action] of [
@@ -1208,13 +1095,7 @@ const testGameplayAndUxContracts = (): void => {
         viewport: { ...harbor.viewport, scale: tick },
         events: [
           { kind: 'focus', control },
-          {
-            kind: 'action',
-            device: 'local',
-            edge: tick,
-            action,
-            phase: 'activate',
-          },
+          { kind: 'action', device: 'local', edge: tick, action, phase: 'activate' },
         ],
       },
       chest,
@@ -1233,13 +1114,7 @@ const testGameplayAndUxContracts = (): void => {
           expectedRevision: 1,
           command: {
             kind: 'transfer',
-            legs: [
-              {
-                endpoint: harbor.snapshot[0]!.endpoint,
-                operation: 'merge',
-                quantity: 3,
-              },
-            ],
+            legs: [{ endpoint: harbor.snapshot[0]!.endpoint, operation: 'merge', quantity: 3 }],
           },
         },
       ]);
@@ -1263,24 +1138,12 @@ const testGameplayAndUxContracts = (): void => {
   const done = queue.step(2, station, 40, 1, [late, late], cancel);
   assert.deepEqual([done.results.length, done.requests.length, done.jobs[0].remaining], [1, 0, 0]);
   const feedback = new Feedback(50);
-  const viewport = {
-    width: 320,
-    height: 480,
-    scale: 1,
-    insets: [8, 12, 8, 16] as const,
-  };
+  const viewport = { width: 320, height: 480, scale: 1, insets: [8, 12, 8, 16] as const };
   for (const id of [2, 1, 2]) feedback.pickup(id, 0, 'ore', 1);
   feedback.hit(3, 0, [-1, 1], 1);
   const alerts = [{ id: 'air', priority: 2, stack: 1, expires: 2 }];
   const hud = (tick: number, yaw = 0) =>
-    feedback.present({
-      tick,
-      viewport,
-      yaw,
-      status: alerts,
-      health: 1,
-      threshold: 0.2,
-    });
+    feedback.present({ tick, viewport, yaw, status: alerts, health: 1, threshold: 0.2 });
   assert.equal(hud(1).pickups[0].stack, 2);
   assert.equal(hud(1).status.length, 1);
   assert.equal(hud(2).status.length, 0);

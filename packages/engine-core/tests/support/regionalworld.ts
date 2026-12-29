@@ -26,32 +26,59 @@ export const STREETS = `
 
 const STRUCTURES = join(__dirname, '../../../../docs/showcase/assets');
 const BASIS = join(__dirname, '../../../../node_modules/three/examples/jsm/libs/basis');
+const showcaseCache = new Map<string, string>();
+const readShowcase = (rel: string) =>
+  showcaseCache.get(rel) ??
+  showcaseCache.set(rel, readFileSync(join(STRUCTURES, rel), 'utf8')).get(rel)!;
+export const kilnHallSource = () => readShowcase('structures/kiln_hall.ashfox');
+export const quaySource = () => readShowcase('module/quay/quay.ashfox');
+
+export const COAST_TERRAIN = `export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
+    landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
+  export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }`;
+export const WORLD_CORE = `terrain ground { preset = k.coast; size = (192m, 192m); }
+  zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.gravel; }
+  path main { in = core; rank = local; street = k.lane; surface = k.gravel; }`;
 
 const source = (lanterns: string, block: number): Parameters<typeof openRegionalWorld>[0] => {
-  const hall = readFileSync(join(STRUCTURES, 'structures/kiln_hall.ashfox'), 'utf8');
   // A floor below the ground gives the hall a cellar.
-  const dug = hall
+  const dug = kilnHallSource()
     .replace('  roof {', lanterns + '  roof {')
     .replace('size = (17b, 24b, 14b);', 'size = (17b, 27b, 14b); origin_y = -3b;')
     .replace(/\}\s*$/, 'box { from = (4b, -3b, 4b); to = (12b, -3b, 8b); block = base; } }');
-  const files = {
+  return regionalSource({
     'a/kiln.ashfox': dug.replace('"../module/quay/', '"./'),
-    'a/quay.ashfox': readFileSync(join(STRUCTURES, 'module/quay/quay.ashfox'), 'utf8'),
-    'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
-      export terrain coast { base = 7m; relief = 10m; sea = 4m; top = ground.GrassTopSurface;
-        landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
-      export surface gravel { layer a { block = ground.GrassTopSurface; weight = 1; } }
+    'a/quay.ashfox': quaySource(),
+    'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; ${COAST_TERRAIN}
       export structure hall = "./kiln.ashfox" { plinth = 2b; foundation = gravel; vines = []; } ${STREETS} }`,
     'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = ${block}m;
-      eye_above = ${32 * block}m; travel = (192m, 192m); projection_scale = 16;
-      terrain ground { preset = k.coast; size = (192m, 192m); }
-      zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.gravel; }
-      path main { in = core; rank = local; street = k.lane; surface = k.gravel; }
+      eye_above = ${32 * block}m; travel = (192m, 192m); projection_scale = 16; ${WORLD_CORE}
       place homes { in = core; use = k.hall; count = 2; front = main; }
       preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`,
-  };
-  return regionalSource(files);
+  });
 };
+
+export const regionalWorkspaceConfig = (
+  modules: readonly { subpath: string; path: string }[],
+  entries: readonly { name: string; path: string }[] = [{ name: 'w', path: 'w.ashfox' }],
+) =>
+  JSON.stringify({
+    libraries: [{ name: 'std' }],
+    format: 'ashfox-workspace',
+    version: 1,
+    name: 'p',
+    packages: [
+      {
+        name: 'p',
+        root: 'a',
+        manifest: { format: 'ashfox-package', version: 1, dependencies: [], entries, modules },
+      },
+    ],
+    exports: [],
+    include: ['a/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist' },
+  });
 
 /** A workspace of the world `a/w.ashfox` and the modules beside it, as the writer takes it. */
 export const regionalSource = (
@@ -62,27 +89,9 @@ export const regionalSource = (
     .filter((path) => path !== 'a/w.ashfox')
     .map((path) => path.slice(2))
     .map((path) => ({ subpath: `./${path.replace('.ashfox', '')}`, path }));
-  const manifest = {
-    format: 'ashfox-package',
-    version: 1,
-    dependencies: [],
-    entries: [{ name: 'w', path: 'w.ashfox' }],
-    modules,
-  };
-  const configuration = JSON.stringify({
-    libraries: [{ name: 'std' }],
-    format: 'ashfox-workspace',
-    version: 1,
-    name: 'p',
-    packages: [{ name: 'p', root: 'a', manifest }],
-    exports: [],
-    include: ['a/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist' },
-  });
   return {
-    configuration,
-    files: Object.entries(files).map(([path, text]) => ({ path, source: text })),
+    configuration: regionalWorkspaceConfig(modules),
+    files: Object.entries(files).map(([path, source]) => ({ path, source })),
     virtualLibraries: new Map([...loadLibraryCatalog(), ...replaced]),
     entryPath: 'a/w.ashfox',
     evaluateStructureAudit: evaluateStructureQuality,
