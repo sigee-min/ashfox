@@ -181,6 +181,8 @@ vec4 ashfoxTestWaveSurface() {
       };
     }>(
       `
+      import { createAerialUniforms } from './packages/library/sdk/three/core/worldAtmo';
+      import { WORLD_ATMO_TUNING } from './packages/library/sdk/spec/atmo';
       import * as THREE from 'three';
       import { mountWater } from './packages/sdk/tests/support/watermount';
       import { bindThreeAdapter, THREE_V185_ADAPTER, createAshfoxRuntime, createAshfoxWaterMaterial, waterMaterialForGeometry } from './packages/library/sdk/three/adapters/v185';
@@ -364,7 +366,14 @@ vec4 ashfoxTestWaveSurface() {
         mounted.update(0, { cloudCoverage: 0.1, rainIntensity: 0, daylight: 1 });
         const vClear2 = m2.material.uniforms.uEnvMapValidity.value;
         // Aerial release: ashfall -> null -> old mutation -> new producer, miss+glint parity & streamed body.
-        const mkAer = (b: number[], d: number) => ({ uAerialHorizonBase: { value: new THREE.Vector3(...b) }, uAerialHorizonRayleigh: { value: new THREE.Vector3(6.6, 5.4, 3.7) }, uAerialHorizonMie: { value: new THREE.Vector3(2, 1, 1) }, uAerialUpperRayleigh: { value: new THREE.Vector3(4.2, 4.7, 4.2) }, uAerialSunDir: { value: new THREE.Vector3(0.3, 0.35, -0.8).normalize() }, uAerialFogDensity: { value: d }, uAerialHeightFalloff: { value: 0.04 }, uAerialRefY: { value: 2 }, uAerialMistAltitude: { value: 5 }, uAerialMistDensity: { value: 0.02 }, uCameraSubterraneanFactor: { value: 0.3 } });
+        const mkAer = (b: number[], d: number) => {
+          const a = createAerialUniforms(WORLD_ATMO_TUNING);
+          a.uAerialHorizonBase.value.fromArray(b); a.uAerialHorizonRayleigh.value.set(6.6, 5.4, 3.7);
+          a.uAerialHorizonMie.value.set(2, 1, 1); a.uAerialUpperRayleigh.value.set(4.2, 4.7, 4.2);
+          a.uAerialSunDir.value.set(0.3, 0.35, -0.8).normalize(); a.uAerialFogDensity.value = d;
+          a.uAerialHeightFalloff.value = 0.04; a.uAerialRefY.value = 2; a.uCameraSubterraneanFactor.value = 0.3;
+          a.uAerialMistAltitude.value = 5; a.uAerialMistDensity.value = 0.02; return a;
+        };
         const snapAer = (u: any) => Object.fromEntries(Object.keys(prodA).map((k) => [k, u[k].value.isVector3 ? u[k].value.toArray() : u[k].value]));
         const rCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100); rCam.position.set(0, 0.85, 3.5); rCam.lookAt(0, 0, -1.5);
         const mkWater = (g = geo.clone()) => { const r = new THREE.Group(), s = new THREE.Scene(), m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, userData: { ashfoxWater: {} } })); r.add(m); s.add(r); return { r, s, m, ctl: mountWater(r) }; };
