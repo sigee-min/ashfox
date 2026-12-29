@@ -560,7 +560,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
                     .entity_mut(pair[i])
                     .insert(impact_lights::RegionalLamps {
                         key: hk.clone(),
-                        heads: vec![(Vec3::ZERO, None, lamp.into())],
+                        heads: vec![(Vec3::ZERO, None, lamp.into(), false)],
                     });
             }
         }
