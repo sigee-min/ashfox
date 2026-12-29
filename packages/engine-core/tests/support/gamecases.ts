@@ -158,6 +158,24 @@ const withAsset = (index: number, patch: Doc): Doc => {
 };
 const withSoundVariant = (patch: Doc, assetPatch: Doc = {}): Doc =>
   withAsset(5, { ...assetPatch, variants: [{ ...structuredClone(SOUND_VARIANT), ...patch }] });
+const crowdWith = (patch: Doc): Doc => withAsset(1, { crowd: { ...MODEL.crowd, ...patch } });
+const crowdClipWith = (patch: Doc, crowdPatch: Doc = {}): Doc =>
+  crowdWith({ ...crowdPatch, clips: { idle: { ...MODEL.crowd.clips.idle, ...patch } } });
+const loopPlay = (endFrame = 24000, startFrame = 0): Doc => ({
+  kind: 'loop',
+  startFrame,
+  endFrame,
+});
+const soundFrames = (frames: number, loop = false): Doc =>
+  withSoundVariant(
+    {
+      frames,
+      durationSeconds: frames / 48000,
+      playback: loop ? loopPlay(frames) : { kind: 'oneshot' },
+      stream: loop || frames >= 288000,
+    },
+    { files: [fileRec('audio/ping.wav', 44 + frames * 2)] },
+  );
 
 const nestedSoundCases = (): readonly (readonly [string, Doc, RegExp])[] => [
   ['empty sound variants', withAsset(5, { variants: [] }), /variants must be a non-empty list/],
@@ -169,12 +187,7 @@ const nestedSoundCases = (): readonly (readonly [string, Doc, RegExp])[] => [
   ],
   [
     'sound loop below minimum delivered length',
-    withSoundVariant({
-      frames: 2399,
-      durationSeconds: 2399 / 48000,
-      playback: { kind: 'loop', startFrame: 0, endFrame: 2399 },
-      stream: true,
-    }),
+    soundFrames(2399, true),
     /loop requires at least 2400 delivered frames/,
   ],
   ['sound zero frames', withSoundVariant({ frames: 0 }), /frames is not a valid count/],
@@ -186,12 +199,12 @@ const nestedSoundCases = (): readonly (readonly [string, Doc, RegExp])[] => [
   ['sound channels invalid', withSoundVariant({ channels: 3 }), /channels is not a valid enum/],
   [
     'sound loop endFrame mismatch',
-    withSoundVariant({ playback: { kind: 'loop', startFrame: 0, endFrame: 12000 }, stream: true }),
+    withSoundVariant({ playback: loopPlay(12000), stream: true }),
     /endFrame must equal variant frames/,
   ],
   [
     'sound loop stream flag mismatch',
-    withSoundVariant({ playback: { kind: 'loop', startFrame: 0, endFrame: 24000 }, stream: false }),
+    withSoundVariant({ playback: loopPlay(), stream: false }),
     /stream does not match playback\/duration streaming policy/,
   ],
   [
@@ -225,19 +238,11 @@ const nestedKindCases = (): readonly (readonly [string, Doc, RegExp])[] => [
     withAsset(1, { rig: { contract: 'humanoid', slots: ['head', 'head'] } }),
     /duplicates slot 'head'/,
   ],
-  [
-    'model crowd width mismatch',
-    withAsset(1, { crowd: { ...(MODEL.crowd as Doc), width: 10 } }),
-    /width must equal boneCount \* 3/,
-  ],
-  [
-    'model crowd fps above max',
-    withAsset(1, { crowd: { ...(MODEL.crowd as Doc), fps: 121 } }),
-    /fps must be <= 120/,
-  ],
+  ['model crowd width mismatch', crowdWith({ width: 10 }), /width must equal boneCount \* 3/],
+  ['model crowd fps above max', crowdWith({ fps: 121 }), /fps must be <= 120/],
   [
     'model crowd negative normalScale',
-    withAsset(1, { crowd: { ...(MODEL.crowd as Doc), normalScale: [1, -0.5, 1] } }),
+    crowdWith({ normalScale: [1, -0.5, 1] }),
     /normalScale entries must be non-negative/,
   ],
   ['sprite invalid filter', withAsset(0, { filter: 'trilinear' }), /filter is not a valid enum/],
@@ -298,19 +303,6 @@ const envelopeCases = (): readonly (readonly [string, unknown, RegExp])[] => [
 ];
 
 const MAX = Number.MAX_SAFE_INTEGER;
-const crowdWith = (patch: Doc): Doc => withAsset(1, { crowd: { ...MODEL.crowd, ...patch } });
-const crowdClipWith = (patch: Doc): Doc =>
-  crowdWith({ clips: { idle: { ...MODEL.crowd.clips.idle, ...patch } } });
-const soundFrames = (frames: number, loop = false): Doc =>
-  withSoundVariant(
-    {
-      frames,
-      durationSeconds: frames / 48000,
-      playback: loop ? { kind: 'loop', startFrame: 0, endFrame: frames } : { kind: 'oneshot' },
-      stream: loop || frames >= 288000,
-    },
-    { files: [fileRec('audio/ping.wav', 44 + frames * 2)] },
-  );
 
 const boundaryFailures = (): readonly (readonly [string, Doc, RegExp])[] => [
   [
@@ -348,10 +340,7 @@ const boundaryFailures = (): readonly (readonly [string, Doc, RegExp])[] => [
   ],
   [
     'crowd clip max safe one-row overrun',
-    crowdWith({
-      height: MAX,
-      clips: { idle: { ...MODEL.crowd.clips.idle, startRow: 1, frameCount: MAX } },
-    }),
+    crowdClipWith({ startRow: 1, frameCount: MAX }, { height: MAX }),
     /assets\[1\]\.crowd\.clips\.idle exceeds BAT texture height 9007199254740991/,
   ],
   [
@@ -387,16 +376,13 @@ const boundaryFailures = (): readonly (readonly [string, Doc, RegExp])[] => [
   ],
   [
     'sound override in Ogg pack',
-    withSoundVariant(
-      { codec: 'ogg', playback: { kind: 'loop', startFrame: 0, endFrame: 24000 }, stream: true },
-      { codec: 'ogg' },
-    ),
+    withSoundVariant({ codec: 'ogg', playback: loopPlay(), stream: true }, { codec: 'ogg' }),
     /codec override is only valid for streamed variants in wav packs/,
   ],
   ['sound WAV override', withSoundVariant({ codec: 'wav' }), /codec is not a valid const/],
   [
     'sound loop nonzero start',
-    withSoundVariant({ playback: { kind: 'loop', startFrame: 1, endFrame: 24000 }, stream: true }),
+    withSoundVariant({ playback: loopPlay(24000, 1), stream: true }),
     /startFrame is not a valid const/,
   ],
   [
@@ -444,10 +430,7 @@ export const manifestCases = (): readonly ManifestCase[] => [
       ['structure max safe dimension', withAsset(2, { size: [MAX, 6, 4] })],
       ['crowd max safe count', crowdWith({ height: MAX })],
       ['crowd clip max safe index', crowdClipWith({ id: MAX })],
-      [
-        'crowd clip max safe count',
-        crowdWith({ height: MAX, clips: { idle: { ...MODEL.crowd.clips.idle, frameCount: MAX } } }),
-      ],
+      ['crowd clip max safe count', crowdClipWith({ frameCount: MAX }, { height: MAX })],
       [
         'crowd multi-clip exact fit',
         crowdWith({

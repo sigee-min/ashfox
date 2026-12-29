@@ -11,7 +11,8 @@ import { decodePrimitive, parseGlb } from '../support/glb';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import { loadStdLibsCached } from './stdlibs';
 import { withDelivery } from './regionalfaces';
-import { placementsOf } from './regionaldelivery';
+import { placementsOf, readIndex } from './regionaldelivery';
+import { regionalWorkspaceConfig } from './regionalworld';
 
 /** A workspace build keeps a generation by the bytes of its inputs and publishes it whole. */
 // Its lamp is too plain to ship alone: it is only placed, then also declared as an entry.
@@ -20,7 +21,8 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
     const std = '../../../library/std/asset/prop/village_lantern.ashfox';
     mkdirSync(join(root, 'a'));
     const write = (name: string, text: string | Buffer) => writeFileSync(join(root, name), text);
-    write('a/lamp.ashfox', readFileSync(require.resolve(std)));
+    const lampText = readFileSync(require.resolve(std), 'utf8');
+    write('a/lamp.ashfox', lampText);
     write(
       'a/kit.ashfox',
       `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
@@ -46,18 +48,7 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
         path: `${name}.ashfox`,
       }));
       const entries = [{ name: 'w', path: 'w.ashfox' }, ...(delivered ? [own] : [])];
-      const manifest = { format: 'ashfox-package', version: 1, dependencies: [], entries, modules };
-      const packages = [{ name: 'p', root: 'a', manifest }];
-      const head = {
-        libraries: [{ name: 'std' }],
-        format: 'ashfox-workspace',
-        version: 1,
-        name: 'p',
-        packages,
-        exports: [],
-      };
-      const rest = { include: ['a/*.ashfox'], ignore: [], build: { directory: 'dist' } };
-      write('.ashfoxworkspace', JSON.stringify({ ...head, ...rest }));
+      write('.ashfoxworkspace', regionalWorkspaceConfig(modules, entries));
     };
     const build = (signal?: AbortSignal, toolchain = 'test') =>
       buildRegionalWorld(readSnapshot(join(root, 'a/w.ashfox')), toolchain, signal);
@@ -65,13 +56,12 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
     declare(false);
     const first = await build();
     const read = (path: string) => readFileSync(join(first.directory, path));
-    const { header, tiles } = spec.readRegionalIndex(read(spec.REGIONAL_INDEX_FILE).toString());
+    const { header, tiles } = readIndex(first.directory);
     const rebuilt = async (name: string, toolchain?: string) => {
       const again = await build(undefined, toolchain);
       assert.equal(again.generation, first.generation, name);
       assert.ok(again.written + again.linked > 0, `${name} was taken from the cache`);
     };
-    const lampText = readFileSync(require.resolve(std), 'utf8');
     if (check === 'reuse') {
       // Every published mip must match an independent frame, whatever ran on its worker first.
       const params = { [constants.ZSTD_c_compressionLevel]: WORLD_TERRAIN_ARRAY_PROFILE.zstdLevel };
@@ -256,8 +246,7 @@ export const workspace = (check: 'inputs' | 'files' | 'reuse') =>
     write('a/taper.ashfox', taper);
     write('a/lamp.ashfox', twin);
     const { directory } = await build();
-    const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
-    const pair = spec.readRegionalIndex(text).header.archetypes.find((a) => a.id === 'kit.lamp')!;
+    const pair = readIndex(directory).header.archetypes.find((a) => a.id === 'kit.lamp')!;
     const faces = pair.lights!.map(({ id, members }) => [
       id,
       elements(pair.targets![members[0]!.target]!.faces),

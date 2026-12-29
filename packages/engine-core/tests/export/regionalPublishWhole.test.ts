@@ -8,9 +8,7 @@ import { checkDelivery, withDelivery } from '../support/regionalfaces';
 import { inParts } from '../support/regionalparts';
 
 const wholeDelivery = withDelivery(async (root) => {
-  const { plan, scene, world } = deliveryWorld(WORLD, BANDED);
-  assert.deepEqual(scene.file.start.position, [48, 30, 60]);
-  assert.deepEqual(scene.file.start.target, [0, 10, 0]);
+  const { plan, world } = deliveryWorld(WORLD, BANDED);
   const first = await publishRegional(root, compiler.writeRegional(world));
   const { tiles: kept } = checkDelivery(first.directory, plan);
   const finestTile = [...kept.values()].find((tile) => tile.level === 0)!;

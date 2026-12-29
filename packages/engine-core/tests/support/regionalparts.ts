@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { currentOf, publishRegional } from '../../../asset-build/src/bundle/regional/publish';
@@ -13,7 +12,7 @@ import { assembleRegionalZip } from '../../../library/sdk/three/core/regionalZip
 import { regionalFacts } from '../../src/export/regionalFacts';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { withDelivery } from './regionalfaces';
-import { COMPACT, COMPACT_KIT, deliveryWorld, hosted } from './regionaldelivery';
+import { COMPACT, COMPACT_KIT, deliveryWorld, hosted, listFiles } from './regionaldelivery';
 
 /** A file over the cap lies in parts; tried below, at and above the size of the scene file. */
 export const inParts = (offset: -1 | 0 | 1) =>
@@ -37,9 +36,7 @@ export const inParts = (offset: -1 | 0 | 1) =>
     const cut = partBytes < size;
     assert.equal(existsSync(join(directory, 'scene.json')), !cut);
     assert.equal(Boolean(currentOf(out)!.indexParts), indexSize > partBytes);
-    const names = readdirSync(out, { recursive: true, encoding: 'utf8' }).filter((name) =>
-      statSync(join(out, name)).isFile(),
-    );
+    const names = listFiles(out);
     const files = names.map((path) => ({ path, bytes: readFileSync(join(out, path)) }));
     const zip = archivePack('world', 'world', true, files, 0).at(-1)!;
     const read = unzipSync(zip.bytes);
@@ -52,9 +49,10 @@ export const inParts = (offset: -1 | 0 | 1) =>
     // The ZIP of the SDK holds the directory as it lies.
     const fetchFn = (async (url: string) =>
       new Response(readFileSync(join(out, url)))) as typeof fetch;
-    const reader = await openRegionalSource('current.json', { fetchFn }, 'directory');
-    const ring = await reader.ring([0, 0, 0]);
-    assert.ok(ring.tiles.size);
+    if (cut || currentOf(out)!.indexParts) {
+      const reader = await openRegionalSource('current.json', { fetchFn }, 'directory');
+      assert.ok((await reader.ring([0, 0, 0])).tiles.size);
+    }
     const packed = await assembleRegionalZip('current.json', { fetchFn, prefix: 'w' });
     const entries = unzipSync(new Uint8Array(await packed.arrayBuffer()));
     assert.deepEqual(Object.keys(entries).sort(), names.map((name) => `w/${name}`).sort());

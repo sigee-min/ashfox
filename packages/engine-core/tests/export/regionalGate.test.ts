@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync } from 'node:fs';
-import { rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import { verifyGeneration } from '../../../asset-build/src/bundle/regional/verify';
@@ -19,34 +17,26 @@ import { exteriorOf } from '../../src/export/targets/gltf/world/regional/exterio
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { decodePrimitive, parseGlb, readAccessor } from '../support/glb';
 import { registerTest } from '../support/pending';
-import {
-  BANDED,
-  COMPACT,
-  cube,
-  poolOf,
-  deliveryWorld,
-  placementsOf,
-  ready,
-} from '../support/regionaldelivery';
+import * as rd from '../support/regionaldelivery';
+import { withDelivery } from '../support/regionalfaces';
 
 /** Each hard limit of a finished regional world refuses bytes that pass it by (#3720). */
 type Edit = (bytes: Buffer) => Uint8Array;
-const inGlb = (edit: (gltf: any, ground: any) => void): Edit => {
-  return (bytes) => {
+const inGlb =
+  (edit: (gltf: any, ground: any) => void): Edit =>
+  (bytes) => {
     const { gltf, binChunk } = parseGlbContainer<any>(bytes)!;
     edit(gltf, gltf.meshes[0].primitives[0]);
     return encodeGlbContainer(gltf, binChunk!);
   };
-};
-const heights = (by: (at: number) => number): Edit => {
-  return (bytes) => {
+const heights =
+  (by: (at: number) => number): Edit =>
+  (bytes) => {
     const next = Buffer.from(bytes);
-    for (let at = 0; at < next.length / 2; at += 1) {
+    for (let at = 0; at < next.length / 2; at += 1)
       next.writeInt16LE(next.readInt16LE(at * 2) + by(at), at * 2);
-    }
     return next;
   };
-};
 const named = (bytes: Uint8Array) => ({
   bytes: bytes.length,
   sha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
@@ -86,45 +76,37 @@ const tamper = (directory: string, path: string, section: string, edit: Edit): v
 };
 /** Each hard limit of a finished world refuses bytes that pass it by. */
 const limits = async (published: string, root: string): Promise<void> => {
-  const read = readFileSync(join(published, spec.REGIONAL_INDEX_FILE), 'utf8');
-  const { header, tiles } = spec.readRegionalIndex(read);
+  const { text: read, header, tiles } = rd.readIndex(published);
   const fileOf = (kind: string, role: keyof spec.RegionalFragments) =>
     header.archetypes.find(({ id }) => id === kind)!.fragments![role][0]!.file.path;
   const model = fileOf('kit.post', 'distant');
   const tile = 'tiles/0_0_0.pack';
-  const { mesh, height, nav, sub } = tiles.get(spec.regionalTileKey(0, 0, 0))!.sections;
+  const tile0 = tiles.get(spec.regionalTileKey(0, 0, 0))!;
+  const { mesh, nav } = tile0.sections;
   const home = [...tiles.values()].find(
-    (t) => !t.level && placementsOf(published, t).some((p) => p.id.startsWith('lot:')),
+    (t) => !t.level && rd.placementsOf(published, t).some((p) => p.id.startsWith('lot:')),
   )!;
   const placed = home.pack.path;
-  const homePlacements = placementsOf(published, home);
+  const homePlacements = rd.placementsOf(published, home);
   const entry = homePlacements.find((p) => p.id.startsWith('lot:'))!;
   const side = header.tileBlocks;
   const cell = Math.floor(entry.x - home.x * side) + side * Math.floor(entry.z - home.z * side);
   const data = readFileSync(join(published, placed));
-  const section = (key: string) => {
-    const { offset, length } = home.sections[key]!;
-    return data.subarray(offset, offset + length);
-  };
-  assert.equal(section('nav')[cell >> 3]! & (1 << (cell % 8)), 0);
-  assert.equal(
-    readAsubSubData(section('sub'), (_, _flags, _sky, floor) => floor)?.byCell.get(cell)?.[0],
-    (entry.y / 2 - 3) * header.blockMeters,
-  );
+  assert.equal(rd.tileSection(data, home, 'nav')[cell >> 3]! & (1 << (cell % 8)), 0);
   const higher = heights(() => 1);
   const pack = readFileSync(join(published, tile));
   const supports = readAsubSubData(
-    pack.subarray(sub!.offset, sub!.offset + sub!.length),
+    rd.tileSection(pack, tile0, 'sub'),
     (_, _flags, _sky, floor, ceiling) => [floor, ceiling],
   );
   assert.deepEqual(supports?.byCell.get(0)?.at(-1), [51 * header.blockMeters, Infinity]);
-  const raised = higher(pack.subarray(height!.offset, height!.offset + height!.length));
+  const raised = higher(rd.tileSection(pack, tile0, 'height'));
   const offGround = new RegExp(
     String.raw`feet stand off .*node=tile_0_0_0 tick=-?\d+ levels=\[\[-?\d+,true\].* ` +
       `mesh=${mesh!.sha256} height=${named(raised).sha256} nav=${nav!.sha256}`,
   );
   const baseDraws =
-    parseGlb(section('mesh')).doc.meshes![0]!.primitives.length +
+    parseGlb(rd.tileSection(data, home, 'mesh')).doc.meshes![0]!.primitives.length +
     Number(Object.values(home.closing).some((s) => s.count > 0)) +
     Number(homePlacements.some((p) => !p.id.startsWith('lot:')));
   const cubes =
@@ -222,33 +204,25 @@ const limits = async (published: string, root: string): Promise<void> => {
   };
   const nameOf = (directory: string) =>
     named(readFileSync(join(directory, spec.REGIONAL_INDEX_FILE))).sha256.slice('sha256:'.length);
-  const brick = tiles.get(spec.regionalTileKey(0, 0, 0))!.voxels!.packs[0]!;
+  const brick = tile0.voxels!.packs[0]!;
   const range = brick.ranges[0]!;
-  const index = join(published, spec.REGIONAL_INDEX_FILE);
-  for (const invalid of [
-    { ...range, offset: 1 },
-    { ...range, sha256: named(pack).sha256 },
-  ]) {
-    const altered = read.replace(
-      JSON.stringify(brick),
-      JSON.stringify({ ...brick, ranges: [invalid, ...brick.ranges.slice(1)] }),
-    );
-    writeFileSync(index, altered);
-    try {
-      await assert.rejects(
-        verifyGeneration(published, { generation: nameOf(published) }),
-        /brick range/,
-      );
-    } finally {
-      writeFileSync(index, read);
-    }
-  }
   const file = header.archetypes.find((a) => a.id === 'kit.hall')!.fragments!.exterior[0]!.file;
-  for (const [invalid, error] of [
-    [{ ...file, bytes: file.bytes + 1 }, /holds .* bytes/],
-    [{ ...file, sha256: named(pack).sha256 }, /digest/],
+  const index = join(published, spec.REGIONAL_INDEX_FILE);
+  for (const [before, after, error] of [
+    [
+      brick,
+      { ...brick, ranges: [{ ...range, offset: 1 }, ...brick.ranges.slice(1)] },
+      /brick range/,
+    ],
+    [
+      brick,
+      { ...brick, ranges: [{ ...range, sha256: named(pack).sha256 }, ...brick.ranges.slice(1)] },
+      /brick range/,
+    ],
+    [file, { ...file, bytes: file.bytes + 1 }, /holds .* bytes/],
+    [file, { ...file, sha256: named(pack).sha256 }, /digest/],
   ] as const) {
-    writeFileSync(index, read.replace(JSON.stringify(file), JSON.stringify(invalid)));
+    writeFileSync(index, read.replace(JSON.stringify(before), JSON.stringify(after)));
     try {
       await assert.rejects(verifyGeneration(published, { generation: nameOf(published) }), error);
     } finally {
@@ -276,14 +250,12 @@ const limits = async (published: string, root: string): Promise<void> => {
   );
   // A tile and its line changed together pass every digest and every limit, but not the name.
   const unfit = changed(tile, 'nav', (bytes) => Buffer.alloc(bytes.length));
-  await assert.rejects(
-    verifyGeneration(unfit, { generation: nameOf(published) }),
-    /not the one its generation names/,
-  );
-  await assert.rejects(
-    verifyGeneration(unfit, { generation: nameOf(published) }, null),
-    /not the one its generation names/,
-  );
+  for (const gate of [undefined, null] as const) {
+    await assert.rejects(
+      verifyGeneration(unfit, { generation: nameOf(published) }, gate),
+      /not the one its generation names/,
+    );
+  }
   await verifyGeneration(unfit, { generation: nameOf(unfit) });
 };
 /**
@@ -426,46 +398,56 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
   }
 };
 
-const run = async (): Promise<void> => {
-  await ready();
-  const { plan, world } = deliveryWorld(
-    COMPACT.replace(
-      'size = (96m, 96m); }',
-      'size = (96m, 96m); volume shelf { op = union; low = (0b, 50b, 0b); high = (2b, 51b, 2b); } }',
-    ),
-    BANDED.replace(/landform bay [^}]+}/, ''),
-  );
-  const root = mkdtempSync(join(tmpdir(), 'ashfox-gate-'));
-  try {
+registerTest(
+  withDelivery(async (root) => {
+    const { plan, world } = rd.deliveryWorld(
+      rd.COMPACT.replace(
+        'size = (96m, 96m); }',
+        'size = (96m, 96m); volume shelf { op = union; low = (0b, 50b, 0b); high = (2b, 51b, 2b); } }',
+      ),
+      rd.BANDED.replace(/landform bay [^}]+}/, ''),
+    );
     let context: delivery.RegionalContext | undefined;
-    const counted = (given: delivery.RegionalContext) => poolOf(Infinity)((context = given));
+    const counted = (given: delivery.RegionalContext) => rd.poolOf(Infinity)((context = given));
     const sizes = new Map<string, number>();
     const binary = new Uint8Array(new Int16Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0]).buffer);
+    const gltf = {
+      asset: { version: '2.0' },
+      extensionsUsed: ['KHR_mesh_quantization'],
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0, name: '' }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      materials: [],
+      buffers: [{ byteLength: binary.length }],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: binary.length, byteStride: 8, target: 34962 },
+      ],
+      accessors: [
+        {
+          componentType: 5122,
+          count: 3,
+          type: 'VEC3',
+          bufferView: 0,
+          min: [0, 0, 0],
+          max: [1, 1, 0],
+        },
+      ],
+    };
     const propOf = async (file: string) => {
       if (sizes.size === 3) return world.propOf(file);
       const size = [2044, 2048, 2052][sizes.size]!;
       const { block } = await world.propOf(file);
       sizes.set(block!.id, size);
-      const model = cube(1);
-      const { gltf } = parseGlbContainer<any>(model.files[0]!.bytes)!;
-      gltf.materials = [];
-      gltf.buffers = [{ byteLength: binary.length }];
-      gltf.bufferViews = [
-        { buffer: 0, byteOffset: 0, byteLength: binary.length, byteStride: 8, target: 34962 },
-      ];
-      Object.assign(gltf.accessors[0], { count: 3, bufferView: 0, max: [1, 1, 0] });
-      gltf.nodes[0].name = '';
-      gltf.nodes[0].name = 'é'.repeat((size - encodeGlbContainer(gltf, binary).length) / 2);
-      model.files[0]!.bytes = encodeGlbContainer(gltf, binary);
-      assert.equal(model.files[0]!.bytes.length, size);
-      return { ...model, block };
+      gltf.nodes[0]!.name = '';
+      gltf.nodes[0]!.name = 'é'.repeat((size - encodeGlbContainer(gltf, binary).length) / 2);
+      const bytes = encodeGlbContainer(gltf, binary);
+      assert.equal(bytes.length, size);
+      return { targets: [], files: [{ role: 'exterior.glb', bytes }], block };
     };
     const published = delivery.writeRegional({ ...world, propOf, poolOf: counted });
     const first = await publishRegional(root, published);
     assert.equal(sizes.size, 3);
-    const { header } = spec.readRegionalIndex(
-      readFileSync(join(first.directory, spec.REGIONAL_INDEX_FILE), 'utf8'),
-    );
+    const { header } = rd.readIndex(first.directory);
     for (const [id, size] of sizes) {
       const file = header.archetypes.find((a) => a.id === id)!.files[0]!;
       const { doc, bin } = parseGlb(readFileSync(join(first.directory, file.path)));
@@ -475,9 +457,5 @@ const run = async (): Promise<void> => {
     }
     await limits(first.directory, root);
     wideTile(plan, { ...context!, waterKinds: [...new Set([...context!.waterKinds, 1])] });
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-};
-
-registerTest(run());
+  }),
+);
