@@ -175,7 +175,10 @@ export const poolOf = (jobs: number) => (context: delivery.RegionalContext) => {
   return { size: 4, run, close: async () => undefined };
 };
 /** The public loader over the published files; only the GPU and its texture reader are faked. */
-export const hosted = async (root: string, banded = false): Promise<void> => {
+export const hosted = async (
+  root: string,
+  banded: boolean | 'contact' | 'floating' = false,
+): Promise<void> => {
   const held = new Set<THREE.Texture | THREE.BufferGeometry>();
   const hold = <T extends THREE.Texture | THREE.BufferGeometry>(thing: T): T => {
     thing.addEventListener('dispose', () => held.delete(thing));
@@ -257,6 +260,24 @@ export const hosted = async (root: string, banded = false): Promise<void> => {
   };
   const restore = (snap: ReturnType<typeof world.save>) =>
     assert.ok('revision' in world.restore(world.revision, snap));
+  if (typeof banded === 'string') {
+    await world.streamAround([-15.5, 10, 0.5]);
+    const pick = () => world.pickBlock([-15.5, 11.5, 0.5], [0, -2.5, 0]);
+    const cap = pick();
+    assert.equal(cap?.cell[1], 10);
+    apply([{ ...air, cell: [-16, 8, 0] }]);
+    const remaining = banded === 'contact' ? null : cap;
+    assert.deepEqual(pick(), remaining);
+    const cut = world.save();
+    restore(empty);
+    assert.deepEqual(pick(), cap);
+    restore(cut);
+    assert.deepEqual(pick(), remaining);
+    assert.equal(events, 3);
+    stop();
+    world.dispose();
+    return;
+  }
   assert.deepEqual(edit(place, [{ min: [-1, y, 0], max: [0, y + 1, 1] }]), {
     failure: 'obstructed',
   });

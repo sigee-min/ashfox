@@ -263,7 +263,9 @@ registerTest(
         .flatMap((t) => (t.level ? [] : rd.placementsOf(dir, t)))
         .find((p) => p.turn === 1)!;
     const fixed = cap(firstStack.directory);
+    await rd.hosted(root, 'contact');
     const free = await publishStack(stacked.replace('owner = foot', 'mount = floating'));
+    await rd.hosted(root, 'floating');
     assert.equal(fixed.support.mode, 'contact');
     assert.deepEqual(cap(free.directory), { ...fixed, support: { mode: 'floating' } });
     const before = deliveryWorld(plain.replace('terrain ground', source + ' terrain ground'), flat);
