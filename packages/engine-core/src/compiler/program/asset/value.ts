@@ -2,7 +2,6 @@ import {
   compareDesignNums,
   evalDesignBuiltin,
   exactNumber,
-  exactQuotient,
   exactScalarBinary,
   isExactWithinBudget,
   mulUnit,
@@ -75,12 +74,10 @@ type AssetValueDiagnosticCode =
   | 'asset.value.division-by-zero'
   | 'asset.value.unsafe-number'
   | 'asset.value.expression-limit'
-  | 'asset.value.expression-cycle'
   | 'asset.value.invalid-environment'
   | 'asset.value.invalid-boundary'
   | 'asset.value.out-of-range'
-  | 'asset.value.rational-limit'
-  | 'asset.value.non-finite';
+  | 'asset.value.rational-limit';
 
 type AssetValueDiagnostic = Readonly<{
   code: AssetValueDiagnosticCode;
@@ -233,11 +230,9 @@ export const assetVectorValue = (
 ): AssetVectorValue => {
   const info = assetVectorDescriptor(type);
   if (!info || values.length !== info.arity) throw new Error('Vector value has an invalid shape.');
-  const entries = values.map((e) => {
+  for (const e of values)
     if (e.type !== info.component) throw new Error('Vector value has an invalid component.');
-    return assetNumberValue(assetExactNumber(e.value.numerator, e.value.denominator, e.value.unit));
-  });
-  return freeze({ kind: 'vector', type, values: freeze(entries) });
+  return freeze({ kind: 'vector', type, values: freeze([...values]) });
 };
 
 export const toAssetCanonicalNumber = (
@@ -495,82 +490,60 @@ const exactBinary = (
     : opErr('asset.value.invalid-type', 'Numeric result is outside the closed value ABI.');
 };
 
-const evalScalarOp = (
-  op: ProgramBinaryOperator,
-  left: AssetExactNumber,
-  right: AssetExactNumber,
-  plainMsg: string,
-): OpResult<ExprValue> => {
-  const res = exactBinary(op, left, right);
-  return res.ok ? exactToExprValue(res.value, plainMsg) : res;
-};
-
-const evalUnary = (op: '+' | '-', operand: ExprValue): OpResult<ExprValue> => {
-  const exactIn = asExact(operand);
-  if (!exactIn)
-    return opErr('asset.value.invalid-operator', 'Unary operators require a numeric operand.');
-  const res = exactUnary(op, exactIn);
-  return res.ok
-    ? exactToExprValue(res.value, 'Unary result is outside the closed value ABI.')
-    : res;
-};
-
-const evalComparison = (
-  op: ProgramBinaryOperator,
-  left: ExprValue,
-  right: ExprValue,
-  ln: AssetExactNumber | null,
-  rn: AssetExactNumber | null,
-): OpResult<ExprValue> => {
-  if (ln && rn) {
-    const res = exactScalarBinary(op, ln, rn);
-    if (!res.ok) return exactErr(res.error, res.message);
-    return res.value.kind === 'bool'
-      ? { ok: true, value: assetBooleanValue(res.value.value) }
-      : opErr('asset.value.invalid-operator', 'Comparison must produce a boolean.');
-  }
-  const same = equalValues(left, right);
-  return { ok: true, value: assetBooleanValue(op === '==' ? same : !same) };
-};
-
 const evalVectorBinary = (
   op: ProgramBinaryOperator,
   left: ExprValue,
   right: ExprValue,
   ln: AssetExactNumber | null,
   rn: AssetExactNumber | null,
+  type: AssetVectorValueType,
 ): OpResult<ExprValue> => {
-  const msg = 'Vector arithmetic must remain in the closed value ABI.';
   const vec = left.kind === 'vector' ? left : (right as AssetVectorValue);
-  const lAt = left.kind === 'vector' ? (i: number) => left.values[i]!.value : () => ln!;
-  const rAt = right.kind === 'vector' ? (i: number) => right.values[i]!.value : () => rn!;
   const values: AssetNumberValue[] = [];
   for (let i = 0; i < vec.values.length; i += 1) {
-    const c = evalScalarOp(op, lAt(i), rAt(i), msg);
-    if (!c.ok) return c;
-    if (c.value.kind !== 'number') return opErr('asset.value.invalid-type', msg);
-    values.push(c.value);
+    const l = left.kind === 'vector' ? left.values[i]!.value : ln!;
+    const r = right.kind === 'vector' ? right.values[i]!.value : rn!;
+    const res = exactBinary(op, l, r);
+    if (!res.ok) return res;
+    const conv = exactToExprValue(
+      res.value,
+      'Vector arithmetic must remain in the closed value ABI.',
+    );
+    if (!conv.ok) return conv;
+    values.push(conv.value as AssetNumberValue);
   }
-  return { ok: true, value: assetVectorValue(values, vec.type) };
+  return { ok: true, value: assetVectorValue(values, type) };
 };
 
 const evalBinary = (
   op: ProgramBinaryOperator,
   left: ExprValue,
   right: ExprValue,
+  type: AssetExpressionType,
 ): OpResult<ExprValue> => {
   const [ln, rn] = [asExact(left), asExact(right)];
-  if (COMPARISON_OPS.has(op)) return evalComparison(op, left, right, ln, rn);
-  if (ln && rn)
-    return evalScalarOp(
-      op,
-      ln,
-      rn,
-      op === '/'
-        ? 'A plain division result must be an exact integer.'
-        : 'Plain arithmetic must produce an exact integer.',
-    );
-  return evalVectorBinary(op, left, right, ln, rn);
+  if (COMPARISON_OPS.has(op)) {
+    if (ln && rn) {
+      const res = exactScalarBinary(op, ln, rn);
+      return res.ok
+        ? { ok: true, value: assetBooleanValue((res.value as { value: boolean }).value) }
+        : exactErr(res.error, res.message);
+    }
+    const same = equalValues(left, right);
+    return { ok: true, value: assetBooleanValue(op === '==' ? same : !same) };
+  }
+  if (ln && rn) {
+    const res = exactBinary(op, ln, rn);
+    return res.ok
+      ? exactToExprValue(
+          res.value,
+          op === '/'
+            ? 'A plain division result must be an exact integer.'
+            : 'Plain arithmetic must produce an exact integer.',
+        )
+      : res;
+  }
+  return evalVectorBinary(op, left, right, ln, rn, type as AssetVectorValueType);
 };
 
 const fromDesignNumber = (
@@ -582,27 +555,21 @@ const fromDesignNumber = (
     : opErr('asset.value.invalid-type', 'Call result unit is outside the closed value ABI.');
 };
 
-const evalCall = (name: string, args: readonly ExprValue[]): OpResult<ExprValue> => {
+const evalCall = (
+  name: string,
+  args: readonly ExprValue[],
+  type: AssetExpressionType,
+): OpResult<ExprValue> => {
   const res = evalDesignBuiltin(name, args.map(toDesignValue));
   if (!res.ok) return exactErr(res.error, res.message);
   if (res.value.kind === 'number') return fromDesignNumber(res.value);
-  if (res.value.kind !== 'tuple')
-    return opErr('asset.value.invalid-type', 'Call result is outside the closed value ABI.');
   const nums: AssetNumberValue[] = [];
-  for (const item of res.value.items) {
-    if (item.kind !== 'number')
-      return opErr('asset.value.invalid-vector', 'Vector components must be numeric.');
-    const conv = fromDesignNumber(item);
+  for (const item of (res.value as Extract<DesignValue, { readonly kind: 'tuple' }>).items) {
+    const conv = fromDesignNumber(item as Extract<DesignValue, { readonly kind: 'number' }>);
     if (!conv.ok) return conv;
-    if (conv.value.kind !== 'number')
-      return opErr('asset.value.invalid-vector', 'Vector arguments must use one shared unit.');
-    nums.push(conv.value);
+    nums.push(conv.value as AssetNumberValue);
   }
-  const comp = sharedVecComp(nums.map((e) => e.type));
-  const type = comp ? vectorType(nums.length, comp) : null;
-  return type
-    ? { ok: true, value: assetVectorValue(nums, type) }
-    : opErr('asset.value.invalid-vector', 'Vector arguments must use one shared unit.');
+  return { ok: true, value: assetVectorValue(nums, type as AssetVectorValueType) };
 };
 
 // ── Expression shape & child expectations ────────────────────────────────────────────────────
@@ -611,8 +578,8 @@ export const exprChildren = (expr: ProgramExpr): readonly ProgramExpr[] => {
   if (expr.kind === 'unary') return [expr.operand];
   if (expr.kind === 'binary') return [expr.left, expr.right];
   if (expr.kind === 'member') return [expr.object];
-  if (expr.kind === 'vector') return Array.isArray(expr.values) ? expr.values : [];
-  if (expr.kind === 'call') return Array.isArray(expr.args) ? expr.args : [];
+  if (expr.kind === 'vector') return expr.values;
+  if (expr.kind === 'call') return expr.args;
   return [];
 };
 
@@ -710,16 +677,6 @@ const expectedChildren = (
 const scalarTypeFromExact = (exact: AssetExactNumber): ScalarExprType =>
   exact.unit === 'plain' ? (exact.denominator === 1n ? 'integer' : 'plain') : exact.unit;
 
-const toExactSummary = (
-  value: { readonly numerator: bigint; readonly denominator: bigint; readonly unit: string },
-  fail: FailFn,
-): TypedSummary | null => {
-  const literal = exactFromDesign(value);
-  return literal
-    ? { type: scalarTypeFromExact(literal), literal }
-    : fail('asset.value.invalid-type', 'Numeric result is outside the closed value ABI.');
-};
-
 const resolveNumberNode = (
   expr: Extract<ProgramExpr, { readonly kind: 'number' }>,
   expected: Expected,
@@ -816,22 +773,19 @@ const resolveDivisionType: ScalarOpResolver = ({ left, right, l, r, fail }) => {
   if (l.unit === 'plain' && r.unit === 'ratio') return { type: 'ratio' };
   const hasDivisor =
     left.literal !== undefined && right.literal !== undefined && right.literal.numerator !== 0n;
-  if (r.unit !== l.unit || l.unit === 'ratio') {
-    if (!hasDivisor || l.unit === 'ratio') return { type: l.type };
-    const exact = exactQuotient(left.literal!, right.literal!, l.unit);
-    return exact.ok
-      ? toExactSummary(exact.value, fail)
-      : fail(`asset.value.${exact.error}`, exact.message);
-  }
+  if (r.unit !== l.unit || l.unit === 'ratio')
+    return !hasDivisor || l.unit === 'ratio'
+      ? { type: l.type }
+      : resolveExactBinary('/', left.literal!, right.literal!, fail);
   if (!hasDivisor)
     return fail(
       'asset.value.invalid-type',
       'A plain division result requires an exact integral result or dimensional context.',
     );
-  const exact = exactQuotient(left.literal!, right.literal!, 'plain');
-  if (!exact.ok) return fail(`asset.value.${exact.error}`, exact.message);
-  return exact.value.denominator === 1n
-    ? toExactSummary(exact.value, fail)
+  const res = resolveExactBinary('/', left.literal!, right.literal!, fail);
+  if (!res) return null;
+  return res.type === 'integer'
+    ? res
     : fail('asset.value.invalid-type', 'A plain division result must be an exact integer.');
 };
 
@@ -979,7 +933,12 @@ const resolveCallType = (
       children.map((c) => toDesignNumber(c.literal!)),
     );
     if (!res.ok) return fail(`asset.value.${res.error}`, res.message);
-    if (res.value.kind === 'number') return toExactSummary(res.value, fail);
+    if (res.value.kind === 'number') {
+      const literal = exactFromDesign(res.value);
+      return literal
+        ? { type: scalarTypeFromExact(literal), literal }
+        : fail('asset.value.invalid-type', 'Numeric result is outside the closed value ABI.');
+    }
   }
   return { type: children.every((c) => scalarInfo(c.type)?.integral) ? 'integer' : 'plain' };
 };
@@ -991,9 +950,6 @@ interface WalkContext {
   readonly valueEnv?: ValueEnv;
   readonly literalUnit: 'plain' | 'ratio';
   readonly diagnostics: AssetValueDiagnostic[];
-  readonly results: Map<ProgramExpr, Map<string, NodeSummary>>;
-  readonly failed: Map<ProgramExpr, Set<string>>;
-  readonly active: Map<ProgramExpr, Set<string>>;
 }
 
 interface WalkFrame {
@@ -1001,6 +957,7 @@ interface WalkFrame {
   readonly expected: Expected;
   readonly children: readonly ProgramExpr[];
   readonly expectations: Expectations;
+  readonly values: (NodeSummary | null)[];
   next: number;
 }
 
@@ -1114,29 +1071,37 @@ const evalCompoundNode = (
   type: AssetExpressionType,
 ): OpResult<ExprValue> => {
   switch (expr.kind) {
-    case 'unary':
-      return evalUnary(expr.operator, children[0]!.value!);
+    case 'unary': {
+      const res = exactUnary(expr.operator, asExact(children[0]!.value!)!);
+      return res.ok
+        ? exactToExprValue(res.value, 'Unary result is outside the closed value ABI.')
+        : res;
+    }
     case 'binary':
-      return evalBinary(expr.operator, children[0]!.value!, children[1]!.value!);
+      return evalBinary(expr.operator, children[0]!.value!, children[1]!.value!, type);
     case 'call':
-      return evalCall(
-        expr.name,
-        children.map((ch) => ch.value!),
-      );
+      if (!VECTOR_CALL_ARITY.has(expr.name))
+        return evalCall(
+          expr.name,
+          children.map((ch) => ch.value!),
+          type,
+        );
+      break;
     case 'member':
       return {
         ok: true,
         value: (children[0]!.value as AssetVectorValue).values[MEMBER_INDEX.get(expr.member)!]!,
       };
     default:
-      return {
-        ok: true,
-        value: assetVectorValue(
-          children.map((ch) => ch.value as AssetNumberValue),
-          type as AssetVectorValueType,
-        ),
-      };
+      break;
   }
+  return {
+    ok: true,
+    value: assetVectorValue(
+      children.map((ch) => ch.value as AssetNumberValue),
+      type as AssetVectorValueType,
+    ),
+  };
 };
 
 const resolveCompound = (
@@ -1155,6 +1120,15 @@ const resolveCompound = (
       : literal;
   const exactMeta = promotedLiteral ? { literal: promotedLiteral } : {};
   if (c.valueEnv === undefined) return { type: promote ? 'ratio' : type, ...exactMeta };
+  if (promotedLiteral !== undefined) {
+    const conv = exactToExprValue(
+      promotedLiteral,
+      'Plain arithmetic must produce an exact integer.',
+    );
+    return conv.ok
+      ? { type: promote ? 'ratio' : type, ...exactMeta, value: conv.value }
+      : pushDiag(c.diagnostics, conv.code, conv.message, expr.span);
+  }
   const evaluated = evalCompoundNode(expr, children, type);
   if (!evaluated.ok) return pushDiag(c.diagnostics, evaluated.code, evaluated.message, expr.span);
   const val = evaluated.value;
@@ -1169,73 +1143,24 @@ const resolveCompound = (
   return { type, ...exactMeta, value: val };
 };
 
-const recordResult = (
-  c: WalkContext,
-  node: ProgramExpr,
-  key: string,
-  value: NodeSummary | null,
-): void => {
-  if (value === null) {
-    let s = c.failed.get(node);
-    if (!s) c.failed.set(node, (s = new Set()));
-    s.add(key);
-    return;
-  }
-  let m = c.results.get(node);
-  if (!m) c.results.set(node, (m = new Map()));
-  m.set(key, value);
-};
-
-const enterNode = (
-  c: WalkContext,
-  expression: ProgramExpr,
-  expected: Expected,
-): WalkFrame | null => {
-  const key = expected ?? '';
-  if (c.results.get(expression)?.has(key) || c.failed.get(expression)?.has(key)) return null;
-  let activeKeys = c.active.get(expression);
-  if (activeKeys?.has(key)) {
-    pushDiag(
-      c.diagnostics,
-      'asset.value.expression-cycle',
-      'Expression graph contains a cycle.',
-      expression.span,
-    );
-    recordResult(c, expression, key, null);
-    return null;
-  }
-  const leaf = resolveLeaf(c, expression, expected);
-  if (leaf !== undefined) {
-    recordResult(c, expression, key, leaf);
-    return null;
-  }
-  if (!activeKeys) c.active.set(expression, (activeKeys = new Set()));
-  activeKeys.add(key);
-  return {
-    expression,
-    expected,
-    children: exprChildren(expression),
-    expectations: expectedChildren(expression, expected, c.literalUnit),
-    next: 0,
-  };
-};
-
 const expectedAt = (ex: Expectations, i: number): Expected => (typeof ex === 'object' ? ex[i] : ex);
 
-const finishFrame = (c: WalkContext, p: WalkFrame): void => {
-  const key = p.expected ?? '';
-  if (c.failed.get(p.expression)?.has(key)) return;
-  c.active.get(p.expression)?.delete(key);
-  const summaries = p.children.map((ch, i) =>
-    c.results.get(ch)?.get(expectedAt(p.expectations, i) ?? ''),
-  );
-  if (summaries.includes(undefined)) return recordResult(c, p.expression, key, null);
-  recordResult(
-    c,
-    p.expression,
-    key,
-    resolveCompound(c, p.expression, summaries as NodeSummary[], p.expected),
-  );
+const deliverSummary = (
+  c: WalkContext,
+  pending: WalkFrame[],
+  value: NodeSummary | null,
+): NodeSummary | null => {
+  let current = value;
+  while (pending.length > 0) {
+    const parent = pending[pending.length - 1]!;
+    parent.values.push(current);
+    if (parent.next < parent.children.length) return null;
+    pending.pop();
+    current = parent.values.includes(null)
+      ? null
+      : resolveCompound(c, parent.expression, parent.values as NodeSummary[], parent.expected);
+  }
+  return current;
 };
 
 const runAssetExpression = <T>(
@@ -1245,16 +1170,10 @@ const runAssetExpression = <T>(
   extract: (summary: NodeSummary | undefined) => T | undefined,
   fallbackMessage: string,
 ): AssetValueResult<T> => {
-  const c: WalkContext = {
-    ...context,
-    diagnostics: [],
-    results: new Map(),
-    failed: new Map(),
-    active: new Map(),
-  };
+  const c: WalkContext = { ...context, diagnostics: [] };
   const pending: WalkFrame[] = [];
   let [expression, expected, visited]: [ProgramExpr, Expected, number] = [root, rootExpected, 0];
-  let summary: NodeSummary | undefined;
+  let summary: NodeSummary | null = null;
   while (true) {
     if (++visited > MAX_EXPRESSION_NODES) {
       pushDiag(
@@ -1265,24 +1184,27 @@ const runAssetExpression = <T>(
       );
       break;
     }
-    const frame = enterNode(c, expression, expected);
-    if (frame !== null) pending.push(frame);
-    while (pending.length > 0) {
-      const parent = pending[pending.length - 1]!;
-      if (parent.next < parent.children.length) {
-        expression = parent.children[parent.next]!;
-        expected = expectedAt(parent.expectations, parent.next++);
-        break;
+    let resolved = resolveLeaf(c, expression, expected);
+    if (resolved === undefined) {
+      const children = exprChildren(expression);
+      if (children.length === 0) {
+        resolved = resolveCompound(c, expression, [], expected);
+      } else {
+        const expectations = expectedChildren(expression, expected, c.literalUnit);
+        pending.push({ expression, expected, children, expectations, values: [], next: 1 });
+        expression = children[0]!;
+        expected = expectedAt(expectations, 0);
+        continue;
       }
-      finishFrame(c, pending.pop()!);
     }
-    if (pending.length === 0) {
-      summary = c.results.get(root)?.get(rootExpected ?? '');
-      break;
-    }
+    summary = deliverSummary(c, pending, resolved);
+    if (pending.length === 0) break;
+    const parent = pending[pending.length - 1]!;
+    expression = parent.children[parent.next]!;
+    expected = expectedAt(parent.expectations, parent.next++);
   }
   if (c.diagnostics.length > 0) return freeze({ ok: false, diagnostics: freeze(c.diagnostics) });
-  const value = extract(summary);
+  const value = extract(summary ?? undefined);
   return value === undefined
     ? freeze({
         ok: false,
