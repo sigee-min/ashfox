@@ -515,10 +515,10 @@ function patchPointLightGuard(chunk: string): string {
       (call) => POINT_GUARD + call,
     );
     return `
-    #ifdef ASHFOX_LAMP_ROOMS
-      if (ashfoxHasPointLights)
+    #ifndef ASHFOX_LAMP_ROOMS
+      const int ashfoxLampEnd = NUM_POINT_LIGHTS;
     #endif
-    for (int slot = 0; slot < NUM_POINT_LIGHTS; ++slot) {
+    for (int slot = 0; slot < ashfoxLampEnd; ++slot) {
       #ifdef ASHFOX_LAMP_ROOMS
         if (ashfoxRoom != 0) {
           uint slots = (ashfoxVisible | ashfoxPane) >> uint(slot);

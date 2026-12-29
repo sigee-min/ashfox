@@ -1154,13 +1154,20 @@ function setStillCamera(csm: ThreeCsm, camera: THREE.Camera, lastProjection: THR
   lastProjection.copy(camera.projectionMatrix);
 }
 
-const readHostState = (r: THREE.WebGLRenderer) => ({
-  exposure: r.toneMappingExposure,
-  clearColor: r.getClearColor(new THREE.Color()),
-  clearAlpha: r.getClearAlpha(),
-});
+const acquireHostState = (r: THREE.WebGLRenderer) => {
+  const toneMapping = r.toneMapping;
+  // Direct canvas draws need the camera gain before sRGB. Linear targets use the forward shader.
+  if (toneMapping === THREE.NoToneMapping) r.toneMapping = THREE.LinearToneMapping;
+  return {
+    toneMapping,
+    exposure: r.toneMappingExposure,
+    clearColor: r.getClearColor(new THREE.Color()),
+    clearAlpha: r.getClearAlpha(),
+  };
+};
 
-const restoreHostState = (r: THREE.WebGLRenderer, s: ReturnType<typeof readHostState>): void => {
+const restoreHostState = (r: THREE.WebGLRenderer, s: ReturnType<typeof acquireHostState>): void => {
+  r.toneMapping = s.toneMapping;
   r.toneMappingExposure = s.exposure;
   r.setClearColor(s.clearColor, s.clearAlpha);
 };
@@ -1777,7 +1784,7 @@ export function createAshfoxWorldAtmosphere(
     envIntensity: number;
     bg: THREE.Scene['background'];
     fog: THREE.Scene['fog'];
-    host: ReturnType<typeof readHostState> | null;
+    host: ReturnType<typeof acquireHostState> | null;
   } | null = null;
   const syncExposure = (camera?: THREE.Camera): void => {
     const shift = sceneExposure(worldRoot, camera);
@@ -1986,7 +1993,7 @@ export function createAshfoxWorldAtmosphere(
         envIntensity: scene.environmentIntensity,
         bg: scene.background,
         fog: scene.fog,
-        host: renderer ? readHostState(renderer) : null,
+        host: renderer ? acquireHostState(renderer) : null,
       };
       if (!entering) lighting.bake();
       if (lighting.texture) {

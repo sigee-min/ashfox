@@ -284,11 +284,11 @@ function syncLampRooms(slots: readonly PointSlot[], lamps?: LampHazeUniforms) {
   if (!lamps) return;
   const rooms = lamps.uAshfoxLampRooms;
   if (rooms.value.length !== slots.length * 6) rooms.value = new Float32Array(slots.length * 6);
-  // Fades and transient pulses still own an entry. Only an entirely idle
-  // pool can skip both loops without changing the native shadow indices.
-  lamps.uAshfoxIdlePoolSize.value = slots.length;
+  // Keep native shadow indices and fading entries. Both light loops can
+  // stop after the last occupied slot when the scene uses only this pool.
+  const pool = lamps.uAshfoxLampPool.value.set(slots.length, 0);
   for (const { index, entry } of slots) {
-    if (entry) lamps.uAshfoxIdlePoolSize.value = 0;
+    if (entry) pool.y = index + 1;
     const box = entry?.source.data.enclosure;
     const at = index * 6;
     if (box) {

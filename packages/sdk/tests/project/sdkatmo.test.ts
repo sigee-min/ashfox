@@ -57,8 +57,9 @@ const run = async (): Promise<void> => {
             const count = shadowed ? LOOK_QUALITY_TIERS.balanced.csmCascades : 1;
             const day = readFill(scene, count, atmo);
             const noon = p.atmosphere.photometry[1], scale = 2 ** -noon.ev100 / 1.2;
-            ok(Math.abs(day.keys[0] - (key ? 100000 * scale : 0)) < 1e-6, 'normal illuminance');
-            ok(Math.abs(day.hemi - (sky ? Math.PI * noon.skyCdM2 * scale : 0)) < 1e-6, 'hemispheric illuminance');
+            eq(renderer.toneMappingExposure, scale, 'noon camera gain');
+            ok(Math.abs(day.keys[0] - (key ? 100000 : 0)) < 1e-6, 'normal illuminance');
+            ok(Math.abs(day.hemi - (sky ? Math.PI * noon.skyCdM2 : 0)) < 1e-6, 'hemispheric illuminance');
             atmo.setStage(NIGHT);
             const night = readFill(scene, count, atmo);
             ok(night.keys.every(k => key ? k > 0 && k < day.keys[0] : k === 0), "moon follows key");
@@ -70,6 +71,7 @@ const run = async (): Promise<void> => {
             eq(atmo.resetStage(), true, 'resetStage');
             ok(Math.abs(readFill(scene, count, atmo).hemi - day.hemi) < 1e-6, 'reset restores hemi');
             atmo.dispose();
+            eq(renderer.toneMapping, THREE.NoToneMapping, 'restore host tone mapping');
           }
         }
 

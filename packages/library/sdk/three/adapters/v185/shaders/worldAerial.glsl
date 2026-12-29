@@ -754,7 +754,7 @@ vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float inverseArea, vec3 sun, vec
 
 #if NUM_POINT_LIGHTS > 0
 #define ASHFOX_LAMP_ROOMS
-uniform int uAshfoxIdlePoolSize;
+uniform ivec2 uAshfoxLampPool;
 uniform vec3 uAshfoxLampRooms[2 * NUM_POINT_LIGHTS];
 // A receiver in the room stays lit even when seen through a window from outside.
 bool ashfoxInLampRoom(int i, vec3 p) {
@@ -941,7 +941,7 @@ if (ashfoxRoom != 0) {
 }
 #if NUM_POINT_LIGHTS > 0
 // A host scene can supply additional lights outside the world pool.
-bool ashfoxHasPointLights = uAshfoxIdlePoolSize != NUM_POINT_LIGHTS;
+int ashfoxLampEnd = uAshfoxLampPool.x == NUM_POINT_LIGHTS ? uAshfoxLampPool.y : NUM_POINT_LIGHTS;
 uint ashfoxLampMask = 0u;
 #endif
 #ifdef ASHFOX_TERRAIN_FLAGS
@@ -1085,7 +1085,7 @@ reflectedLight.indirectDiffuse += BRDF_Lambert(material.diffuseContribution) * (
       vec3 ashfoxRayDir = ashfoxRay / ashfoxFragDist;
       float ashfoxAirExtSigma = max(uAerialFogDensity, 0.0);
       vec3 ashfoxWarmHaze = vec3(0.0);
-      if (ashfoxHasPointLights) for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
+      for (int i = 0; i < ashfoxLampEnd; i++) {
         vec3 toL = pointLights[i].position;
         float maxD = pointLights[i].distance > 0.0 ? pointLights[i].distance : 18.0;
         float localR = min(maxD * ashfoxRangeScale, 11.5);

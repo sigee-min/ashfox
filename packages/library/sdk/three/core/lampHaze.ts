@@ -7,7 +7,7 @@ export interface LampHazeUniforms {
   readonly uAshfoxRooms: { value: THREE.DataTexture | null };
   readonly uAshfoxRoomCell: { value: number };
   readonly uAshfoxLampFrame: { value: THREE.Matrix4 };
-  readonly uAshfoxIdlePoolSize: { value: number };
+  readonly uAshfoxLampPool: { value: THREE.Vector2 };
   readonly uAshfoxLampRooms: { value: Float32Array };
   readonly uAshfoxLampHazeParams: { value: THREE.Vector4 };
 }
@@ -34,7 +34,7 @@ export function createLampHazeUniforms(): LampHazeUniforms {
     uAshfoxRooms: { value: null },
     uAshfoxRoomCell: { value: 0 },
     uAshfoxLampFrame: { value: new THREE.Matrix4() },
-    uAshfoxIdlePoolSize: { value: 0 },
+    uAshfoxLampPool: { value: new THREE.Vector2() },
     // An open box for scenes with point lights but no world pool. Three reads the first component.
     uAshfoxLampRooms: { value: new Float32Array(6) },
     uAshfoxLampHazeParams: {
