@@ -7,6 +7,7 @@ import type { SourcePosition } from '../project/source/contract';
 import type { ModelColliderSet } from '../model/collider';
 import type { ModelDamageStateMeta } from '../model/hitzone';
 import type { Vec2, Vec3 } from '../model/identity';
+import type { LightEmission } from '../project/structure/interiorKinds';
 import type { CardinalFacing } from '../project/structure/facings';
 
 export const HOOKS_DOCUMENT_SCHEMA_VERSION = 1 as const;
@@ -118,11 +119,32 @@ export interface HookSchemaField {
   readonly span: HookSourceSpan;
 }
 
-export type HookCapability =
-  | Readonly<{ kind: 'entry'; transform: 'at'; target: 'socket'; wall: string }>
-  | Readonly<{ kind: 'seat'; transform: 'at'; target: 'placement'; pose: string }>
-  | Readonly<{ kind: 'hinge'; pivot: 'at'; target: string; swing: string }>
-  | Readonly<{ kind: 'slide'; pivot: 'at'; target: string; travel: string }>;
+// A null binding names a field of the declaring schema. All other bindings are literals.
+export const CAPABILITY_BINDINGS = {
+  entry: { transform: 'at', target: 'socket', wall: null },
+  hinge: { pivot: 'at', target: null, swing: null },
+  slide: { pivot: 'at', target: null, travel: null },
+  seat: { transform: 'at', target: 'placement', pose: null },
+  hit_region: { transform: 'bounds', target: 'bone', multiplier: null },
+  ownership: {
+    transform: 'at',
+    target: 'placement',
+    emits: null,
+    exclude: null,
+    initial: null,
+    color: null,
+    intensity: null,
+    radius: null,
+    emission: null,
+  },
+} as const;
+
+type Bindings = typeof CAPABILITY_BINDINGS;
+export type HookCapability = {
+  [K in keyof Bindings]: { readonly kind: K } & {
+    readonly [F in keyof Bindings[K]]: Bindings[K][F] extends null ? string : Bindings[K][F];
+  };
+}[keyof Bindings];
 
 export interface HookSchemaDecl {
   readonly capability?: HookCapability;
@@ -277,6 +299,15 @@ export interface CompiledAnchor {
   readonly aperture?: string;
   readonly capability?:
     | EntryBinding
+    | Readonly<{
+        kind: 'ownership';
+        target: string;
+        initial: boolean;
+        color: string;
+        intensity: number;
+        radius: number;
+        emission?: LightEmission;
+      }>
     | Readonly<{ kind: 'seat'; target: string; profile: SeatProfile }>
     | Readonly<{ kind: 'hinge'; target: string; swingDegrees: number }>
     | Readonly<{ kind: 'slide'; target: string; travelBlocks: number }>;
@@ -296,6 +327,7 @@ export interface CompiledAnchor {
 }
 
 export interface CompiledVolume {
+  readonly capability?: Readonly<{ kind: 'hit_region'; target: string; multiplier: number }>;
   readonly id: string;
   readonly schema: string;
   readonly min: Vec3;

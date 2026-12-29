@@ -13,7 +13,7 @@ const duplicate = (parts: string[]) => new Set(parts).size !== parts.length;
 
 /** Resolve authored paths before the material compiler loses component boundaries. */
 export const modelOwners = ({ hooks, model, sourcePath }: ModelCompileProduct) => {
-  const anchors = hooks?.anchors.filter((a) => a.schema === 'std.toggle_light') ?? [];
+  const anchors = hooks?.anchors.filter((a) => a.capability?.kind === 'ownership') ?? [];
   const owners = new Map<string, FaceOwner>();
   const keys: string[] = [];
   const groups = modelFrame(model).lightParts;

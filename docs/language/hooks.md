@@ -13,6 +13,25 @@ Ashfox assets share typed gameplay semantics across `model`, `structure`, `sprit
 ```ashfox
 ashfox 1
 module gameplay_rules {
+  export schema Contact : volume {
+    field scale : float = 1;
+    capability hit_region { transform = bounds; target = bone; multiplier = scale; }
+  }
+
+  export schema Sconce : anchor {
+    field lit : bool = true;
+    field tint : string;
+    field power : float;
+    field reach : float;
+    field source? : enum(lantern, torch, hearth, emissive_prop);
+    field facets? : string;
+    field mask? : string;
+    capability ownership {
+      transform = at; target = placement; initial = lit; color = tint;
+      intensity = power; radius = reach; emission = source; emits = facets; exclude = mask;
+    }
+  }
+
   export schema Landing : anchor {
     field side? : enum(north, east, south, west);
     capability entry { transform = at; target = socket; wall = side; }
@@ -53,6 +72,10 @@ module gameplay_rules {
 ```
 
 A motion capability binds the anchor’s 3D `at` position to the pivot. Set `leaf` to a unique rigid joint in the model’s states and `angle` to its maximum absolute displacement in degrees. For a slide, use `capability slide` and bind `travel` to a `b` field in blocks. The state table owns motion.
+
+A hit region uses a model volume’s `bone` and axis-aligned `from` and `to` bounds in model units. Its ID names the hit zone. Give it a positive multiplier. The exported box follows the joint pose.
+
+An ownership anchor binds a light to its placement. Map the initial state, colour, intensity, radius and emission kind to the schema’s fields. The optional `facets` and `mask` strings list space-separated model part paths for emission and shadow exclusion. Give each emitter its own paths when several sources share a fitting.
 
 An entry binds the anchor ID to a structure socket. Specify its position in blocks with `at`, or set `room` and the mapped wall field (here `side`) to use the wall centre. Navigation and cameras use the solved socket. When the cell contains a door, the entry shares its placement and aperture IDs.
 

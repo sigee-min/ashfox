@@ -12,6 +12,8 @@ export interface CompiledHitZone {
   readonly shape: HitZoneShape;
   readonly multiplier: number;
   readonly tag: string;
+  /** Authored model-space box in metres. Rig regions otherwise fit the joint geometry. */
+  readonly bounds?: { readonly min: Vec3; readonly max: Vec3 };
 }
 
 export interface ModelDamageStateMeta {

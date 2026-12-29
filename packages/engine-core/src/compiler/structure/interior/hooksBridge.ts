@@ -41,6 +41,7 @@ const emitLightsAndAudio = (
   room: InteriorRoomInput,
   ir: InteriorSubVoxelIR,
   hooks: PlayableInteriorHook[],
+  scope: string,
 ): void => {
   const seen = new Set<string>();
   for (const box of ir.boxes) {
@@ -61,12 +62,11 @@ const emitLightsAndAudio = (
     );
     hooks.push({
       kind: 'toggle_light',
-      id: `toggle_${box.id}`,
+      id: `${scope}:${box.id}`,
       position: [x / U, y / U, z / U],
       color: box.color_tint ?? linearRgbToHex(color),
       emission: output,
       default_on: true,
-      light_id: `${room.room_id}:${box.id}`,
     });
   }
   const center: Vec3 = [
@@ -110,9 +110,10 @@ export const emitPlayableInteriorMeta = (
   ir: InteriorSubVoxelIR,
   layoutHooks: readonly PlayableInteriorHook[],
   acousticSpace: AcousticSpace,
+  scope: string,
 ): PlayableInteriorMeta => {
   const hooks = [...layoutHooks];
-  emitLightsAndAudio(catalog, room, ir, hooks);
+  emitLightsAndAudio(catalog, room, ir, hooks, scope);
   const w = Math.max(1, room.bounds_to[0] - room.bounds_from[0] + 1);
   const d = Math.max(1, room.bounds_to[2] - room.bounds_from[2] + 1);
   const uniqueXz = new Set(ir.clear_path_cells.map((c) => packCellKey(c[0], c[2])));
@@ -168,20 +169,25 @@ const nextUniqueAnchorId = (seen: Set<string>, rawId: string, roomId: string): s
 const schemaAndPropsForHook = (
   hook: PlayableInteriorHook,
   span: HookSourceSpan,
+  schemas: ReadonlyMap<string, HookSchemaDecl>,
 ): { readonly schema: string; readonly props: readonly HookPropAssignment[] } => {
   switch (hook.kind) {
-    case 'toggle_light':
+    case 'toggle_light': {
+      const schema = schemas.get('ownership') ?? defaults.get('ownership');
+      const cap = schema?.capability;
+      if (!schema || cap?.kind !== 'ownership')
+        throw new Error('Missing light ownership capability');
       return {
-        schema: 'std.toggle_light',
+        schema: schema.id,
         props: [
-          strProp('color', hook.color, span),
-          numProp('intensity', hook.emission.intensity, 'plain', span),
-          numProp('radius', hook.emission.radius, 'plain', span),
-          ...(hook.emission.kind ? [refProp('emission', hook.emission.kind, span)] : []),
-          boolProp('default_on', hook.default_on, span),
-          strProp('light_id', hook.light_id, span),
+          strProp(cap.color, hook.color, span),
+          numProp(cap.intensity, hook.emission.intensity, 'plain', span),
+          numProp(cap.radius, hook.emission.radius, 'plain', span),
+          ...(hook.emission.kind ? [refProp(cap.emission, hook.emission.kind, span)] : []),
+          boolProp(cap.initial, hook.default_on, span),
         ],
       };
+    }
     case STATION_HOOK:
       return {
         schema: 'std.station',
@@ -206,9 +212,10 @@ const toInteriorAnchorDecl = (
   roomId: string,
   id: string,
   span: HookSourceSpan,
+  schemas: ReadonlyMap<string, HookSchemaDecl>,
 ): HookAnchorDecl => {
   const facing: CardinalFacing = 'facing' in hook ? hook.facing : 'south';
-  const { schema, props } = schemaAndPropsForHook(hook, span);
+  const { schema, props } = schemaAndPropsForHook(hook, span, schemas);
   const at: Vec3 = Object.freeze([hook.position[0], hook.position[1], hook.position[2]]);
   return Object.freeze({
     kind: 'anchor',
@@ -223,11 +230,11 @@ const toInteriorAnchorDecl = (
   });
 };
 
-function motionSchemas(schemas: readonly HookSchemaDecl[]) {
+function generatedSchemas(schemas: readonly HookSchemaDecl[]) {
   const lookup = new Map<string, HookSchemaDecl>();
   for (const schema of schemas) {
     const cap = schema.capability;
-    if (cap?.kind !== 'hinge' && cap?.kind !== 'slide') continue;
+    if (cap?.kind !== 'hinge' && cap?.kind !== 'slide' && cap?.kind !== 'ownership') continue;
     const prior = lookup.get(cap.kind);
     if (prior)
       throw new Error('Ambiguous ' + cap.kind + ' capabilities: ' + prior.id + ', ' + schema.id);
@@ -236,7 +243,7 @@ function motionSchemas(schemas: readonly HookSchemaDecl[]) {
   return lookup;
 }
 
-const defaults = motionSchemas(STD_SCHEMAS);
+const defaults = generatedSchemas(STD_SCHEMAS);
 
 const panelDeclaration = (
   panel: StructurePanel,
@@ -307,7 +314,7 @@ export const mergeInteriorHooks = (
   const doc = baseHooks ?? emptyHooksDocument(grid.id);
   const seen = new Set(doc.anchors.map((a) => a.id));
   const span = generatedSpan(grid.id);
-  const schemas = motionSchemas(doc.schemas);
+  const schemas = generatedSchemas(doc.schemas);
   const anchorDecls = panels.map((p) => panelDeclaration(p, span, schemas));
   const mounted = interiors.flatMap((room) => room.anchors ?? []);
   const projected = new Set(mounted.map((a) => a.id));
@@ -315,8 +322,9 @@ export const mergeInteriorHooks = (
   for (const room of interiors) {
     for (const hook of room.playable_meta.hooks) {
       if (projected.has(hook.id)) continue;
-      const id = nextUniqueAnchorId(seen, hook.id, room.room_id);
-      anchorDecls.push(toInteriorAnchorDecl(hook, room.room_id, id, span));
+      const id =
+        hook.kind === 'toggle_light' ? hook.id : nextUniqueAnchorId(seen, hook.id, room.room_id);
+      anchorDecls.push(toInteriorAnchorDecl(hook, room.room_id, id, span, schemas));
     }
   }
   if (!anchorDecls.length && !mounted.length) return baseHooks;

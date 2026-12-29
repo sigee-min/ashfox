@@ -177,7 +177,7 @@ const emitters = (grid: StructureGrid, room: string): StructureRoomRecord['emitt
       hook.kind === 'toggle_light'
         ? [
             {
-              id: hook.light_id,
+              id: hook.id,
               defaultOn: hook.default_on,
               at: sixteenths(hook.position.map((v) => v * 16)),
             },

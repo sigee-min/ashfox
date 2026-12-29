@@ -318,9 +318,7 @@ export const partitionStructureProps = (
     product.grid.interiors?.flatMap((room) =>
       (room.input.props ?? []).flatMap(({ asset_alias, profile }) =>
         asset_alias &&
-        profile?.sockets.some(
-          (a) => a.schema === 'std.toggle_light' && a.props.default_on === false,
-        )
+        profile?.sockets.some((a) => a.capability?.kind === 'ownership' && !a.capability.initial)
           ? [product.customModels[asset_alias]]
           : [],
       ),

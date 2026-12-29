@@ -131,17 +131,20 @@ export function blockLights(
   anchors: readonly CompiledAnchor[],
   fixtures: FixtureCatalog,
 ): RegionalLight[] {
-  return anchors.map(({ id, position, props }, target) => ({
-    id,
-    position: [position[0] / 16, position[1] / 16, position[2] / 16],
-    members: [{ id, target }],
-    appearance: fixtures.outside,
-    sourceKind: 'poi',
-    intensity: Number(props.intensity),
-    radius: Number(props.radius),
-    color: String(props.color),
-    ...buildingLightEffects(props.emission as PlayableLight['kind'], undefined),
-  }));
+  return anchors.map(({ id, position, capability }, target) => {
+    if (capability?.kind !== 'ownership') throw new Error('Missing light ownership for ' + id);
+    return {
+      id,
+      position: [position[0] / 16, position[1] / 16, position[2] / 16],
+      members: [{ id, target }],
+      appearance: fixtures.outside,
+      sourceKind: 'poi',
+      intensity: capability.intensity,
+      radius: capability.radius,
+      color: capability.color,
+      ...buildingLightEffects(capability.emission, undefined),
+    };
+  });
 }
 
 const modelDesign = (

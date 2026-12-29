@@ -165,22 +165,27 @@ export const STD_SCHEMAS: readonly HookSchemaDecl[] = Object.freeze([
       field('intensity', { kind: 'float', min: 0 }, false),
       field('radius', { kind: 'float', min: 0 }, false),
       field('emission', { kind: 'union', values: interiorKinds.emission }, true),
-      field('light_id', { kind: 'string' }, true),
       field('emits', { kind: 'string' }, true),
       field('exclude', { kind: 'string' }, true),
     ],
+    {
+      kind: 'ownership',
+      transform: 'at',
+      target: 'placement',
+      emits: 'emits',
+      exclude: 'exclude',
+      initial: 'default_on',
+      color: 'color',
+      intensity: 'intensity',
+      radius: 'radius',
+      emission: 'emission',
+    },
   ),
   stdSchema('station', ['anchor'], [field('station_kind', { kind: 'string' }, false)]),
   stdSchema(
     'hitbox',
     ['volume'],
     [
-      field(
-        'role',
-        unionType('solid', 'hurtbox', 'hitbox', 'trigger', 'weakpoint'),
-        true,
-        enumVal('solid'),
-      ),
       field(
         'material',
         unionType('stone', 'wood', 'metal', 'glass', 'foliage', 'flesh', 'generic'),
@@ -190,6 +195,7 @@ export const STD_SCHEMAS: readonly HookSchemaDecl[] = Object.freeze([
       field('damage_mult', { kind: 'float', min: 0, max: 100 }, true, numVal(1)),
       field('passable', { kind: 'bool' }, true, boolVal(false)),
     ],
+    { kind: 'hit_region', transform: 'bounds', target: 'bone', multiplier: 'damage_mult' },
   ),
   stdSchema(
     'sfx',

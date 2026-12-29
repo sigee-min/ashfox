@@ -139,7 +139,7 @@ export function regionalBlockModels(
         block: {
           id,
           state: product.model.states?.initial ?? 0,
-          lamps: product.hooks?.anchors.filter((a) => a.schema === 'std.toggle_light') ?? [],
+          lamps: product.hooks?.anchors.filter((a) => a.capability?.kind === 'ownership') ?? [],
         },
       };
     },

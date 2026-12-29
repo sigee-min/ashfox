@@ -228,20 +228,8 @@ const finalizeInteriorRoom = (
     ir,
     solved.hooks,
     room.acousticSpace,
+    scope,
   );
-  const oldPrefix = `${room_id}:`;
-  const newPrefix = scope + ':';
-  const finalPlayableMeta =
-    occ === 0
-      ? playableMeta
-      : {
-          ...playableMeta,
-          hooks: playableMeta.hooks.map((h) =>
-            h.kind === 'toggle_light' && h.light_id.startsWith(oldPrefix)
-              ? { ...h, light_id: `${newPrefix}${h.light_id.slice(oldPrefix.length)}` }
-              : h,
-          ),
-        };
   const audit = evaluateInteriorAudit({
     mounts: solved.custom_mounts,
     room: solved.resolved_room,
@@ -259,7 +247,7 @@ const finalizeInteriorRoom = (
     ir,
     contact_ao_strength: ctx.contactAoStrength ?? 1,
     nbt_lowering: nbtLowering,
-    playable_meta: finalPlayableMeta,
+    playable_meta: playableMeta,
     custom_mounts: solved.custom_mounts,
     ...(solved.anchors.length ? { anchors: solved.anchors } : {}),
     audit,

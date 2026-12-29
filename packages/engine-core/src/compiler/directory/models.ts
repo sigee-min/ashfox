@@ -3,9 +3,10 @@ import { isArmorPieceMetaSchema } from '../../hooks/armor/contract';
 import type { CompiledAnchor, HooksDocument } from '../../hooks/contract';
 import { buildHooksBoneContext, emptyHooksDocument } from '../../hooks/resolve';
 import { extractEulerDegrees, propagateHooksTransforms } from '../../hooks/transform';
-import { measureModelPhysics } from '../../model/collider';
+import { scale3 } from '../../math/vec3';
+import { MODEL_UNIT_METERS, measureModelPhysics } from '../../model/collider';
 import { resolveModelBudget, type ModelBudget, type CompiledModel } from '../../model/compiled';
-import type { ModelDamageStateMeta } from '../../model/hitzone';
+import type { CompiledHitZone, ModelDamageStateMeta } from '../../model/hitzone';
 import type { Vec3 } from '../../model/identity';
 import { rigSocketProps, type AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { TextureAsset, TexturePbrMapRaster } from '../../model/texture';
@@ -63,6 +64,28 @@ import {
 } from './units';
 
 const UP: Vec3 = Object.freeze([0, 1, 0]);
+
+function withRegions(model: CompiledModel, hooks: HooksDocument | undefined, file: string) {
+  const regions: CompiledHitZone[] = [];
+  const seen = new Set(model.hitzones?.map((z) => z.id));
+  for (const { id, capability, min, max } of hooks?.volumes ?? []) {
+    if (!capability) continue;
+    if (seen.has(id))
+      throw new SourceFailureError([
+        { code: 'hooks.duplicate-id', file, message: 'Duplicate hit region ' + id },
+      ]);
+    seen.add(id);
+    regions.push({
+      id,
+      bone: capability.target,
+      tag: id,
+      shape: 'box',
+      multiplier: capability.multiplier,
+      bounds: { min: scale3(min, MODEL_UNIT_METERS), max: scale3(max, MODEL_UNIT_METERS) },
+    });
+  }
+  return regions.length ? { ...model, hitzones: [...(model.hitzones ?? []), ...regions] } : model;
+}
 
 const resolvePlacement = (
   model: CompiledModel,
@@ -138,7 +161,10 @@ const resolvePlacement = (
       anchors: Object.freeze([...placed.anchors, ...base.anchors]),
     });
   }
-  const { parts, colliders } = measureModelPhysics(model, authored);
+  const { parts, colliders } = measureModelPhysics(
+    withRegions(model, framedHooks, sourcePath),
+    authored,
+  );
   const hooks = {
     ...(framedHooks ?? emptyHooksDocument(model.name)),
     colliders,

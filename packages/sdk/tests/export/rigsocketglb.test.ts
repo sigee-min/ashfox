@@ -174,6 +174,8 @@ registerTest(
       fireplace: loadStdLibsCached().get('std/asset/furniture/fireplace')!,
     });
     const { gltf, bytes: fire } = await exportModelProductToGlb(hearth!);
+    const owner = hearth!.hooks!.anchors.find((a) => a.capability?.kind === 'ownership');
+    assert.equal(owner?.capability?.target, 'glow');
     const glow = new Set<number>();
     for (const node of gltf.nodes) {
       if (node.mesh === undefined || node.extras?.ashfoxTier === 2) continue;
@@ -747,6 +749,15 @@ model b {
       }
     const hip = 'hitzone hip { bone = pelvis; }';
     const modelZone = (text: string) => custom.replace('settings', text + 'settings');
+    const contact =
+      'volume pad : std.hitbox { bone = pelvis; from = (-2u,0u,-2u); to = (2u,2u,2u); damage_mult = 0.75; } ';
+    const region = build(modelZone(contact));
+    const hit = region.hooks!.colliders!.hitzones![0]!;
+    assert.deepEqual(hit.size, [0.25, 0.125, 0.25]);
+    assert.equal(hit.multiplier, 0.75);
+    const { bytes } = await exportModelProductToGlb(region);
+    const sample = sampler.readPoseRig(bytes, [hit]).sample([]);
+    assert.ok(sampler.poseHit(sample, instance, [4, 3.4375, 0]));
     const inherited = build(rigZone(shared + hip));
     const local = build(modelZone(shared));
     const plain = build(custom);
@@ -815,6 +826,8 @@ model b {
       assert.equal(sibling.length + 1, changed.length);
     }
     for (const [label, src, codeRe] of [
+      ['unbound', modelZone(contact.replace('bone = pelvis;', '')), /hooks\.invalid-capability/],
+      ['ambiguous', modelZone(contact + contact), /hooks\.duplicate-id/],
       ['repeat', rigZone(shared + shared), /asset\.duplicate-hitzone/],
       ['missing', rigZone(shared.replace('root', 'absent')), /asset\.invalid-hitzone-bone/],
       ['duplicate', modelZone(shared + shared), /asset\.duplicate-hitzone/],

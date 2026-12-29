@@ -41,11 +41,11 @@ export const collectInteriorLights = (
     const start = out.length;
     for (const hook of room.playable_meta.hooks) {
       if (installed && room.anchors?.some((a) => a.id === hook.id)) continue;
-      if (hook.kind !== 'toggle_light' || seen.has(hook.light_id)) continue;
-      seen.add(hook.light_id);
-      if (!hook.default_on) inactive.add(hook.light_id);
+      if (hook.kind !== 'toggle_light' || seen.has(hook.id)) continue;
+      seen.add(hook.id);
+      if (!hook.default_on) inactive.add(hook.id);
       out.push({
-        id: hook.light_id,
+        id: hook.id,
         position: [hook.position[0] + dx, hook.position[1] + dy, hook.position[2] + dz],
         ...hook.emission,
         color: hook.color,
