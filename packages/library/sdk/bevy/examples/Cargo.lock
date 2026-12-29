@@ -290,6 +290,7 @@ name = "ashfox-bevy-foundation"
 version = "0.1.0"
 dependencies = [
  "ashfox-pose",
+ "ashfox-spatial",
  "bevy",
  "meshopt-pure",
  "serde",
@@ -313,13 +314,12 @@ dependencies = [
 name = "ashfox-bevy-streaming"
 version = "0.1.0"
 dependencies = [
- "arc-swap",
  "ashfox-bevy-animation",
  "ashfox-bevy-foundation",
  "ashfox-bevy-look",
+ "ashfox-spatial",
  "ashfox-voxel-core",
  "bevy",
- "ouroboros",
  "serde",
  "serde_json",
 ]
@@ -346,8 +346,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "ashfox-spatial"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "ashfox-voxel-core",
+ "glam",
+ "ouroboros",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ashfox-voxel-core"
 version = "0.1.0"
+dependencies = [
+ "glam",
+ "libm",
+]
 
 [[package]]
 name = "assert_type_match"
