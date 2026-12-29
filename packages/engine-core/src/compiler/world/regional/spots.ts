@@ -1,5 +1,5 @@
 /** Whether a prop or actor fits at a place, and putting it there. */
-import { binding } from '../support';
+import { binding, groundLine } from '../support';
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { MIN_VANILLA_HEADROOM_BLOCKS } from '../../structure/interior/contract';
 import type { WorldActorBehaviour } from '../../../project/world/intent';
@@ -98,7 +98,7 @@ function grounded(
         if (u >= box.minX && u <= box.maxX && v >= box.minZ && v <= box.maxZ) continue;
         i = reserved.index(u, v);
       }
-      const level = grid.water[i] ? grid.waterLevelTicks[i]! : reserved.level[i]!;
+      const level = grid.water[i] ? groundLine(grid, i) : reserved.level[i]!;
       cells.push({ x: u, y: Math.floor((level - 1) / 2), z: v });
     }
   return {

@@ -92,6 +92,7 @@ export interface AshfoxRegionalSpatial extends Pick<
   | 'revision'
   | 'epoch'
   | 'query'
+  | 'mediumAt'
   | 'batch'
   | 'bind'
   | 'evict'

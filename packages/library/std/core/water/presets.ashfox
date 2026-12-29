@@ -3,6 +3,35 @@ ashfox 1
 // optics and surface style across every world and engine SDK. Every world depends on this module
 // implicitly; a world or water body may override preset or fields via `water { ... }`.
 module presets {
+  export design Magma : water_preset {
+    extinction_r = 7;
+    extinction_g = 14;
+    extinction_b = 22;
+    scatter_r = 0.24;
+    scatter_g = 0.015;
+    scatter_b = 0.003;
+    min_surface_alpha = 1;
+    ggx_roughness = 0.62;
+    toksvig_dist_m = 38;
+    toksvig_roughness_gain = 0.2;
+    refraction_strength = 0;
+    caustic_strength = 0;
+    foam_style = rapids;
+    foam_strength = 0.95;
+    foam_band_width_m = 0.4;
+    foam_persistence_s = 1;
+    wave_length_m = 4;
+    wave_amplitude_m = 0.01;
+    wave_steepness = 0.1;
+    ripple_slope = 0.035;
+    flow_speed_m_s = 0.22;
+    foam_r = 0.045;
+    foam_g = 0.009;
+    foam_b = 0.002;
+    god_rays = 0;
+    clarity = 0;
+  }
+
   // Cold mountain stream: clear high-gradient flow with rapids foam and crisp caustics.
   export design AlpineStream : water_preset {
     derive = [stream, waterfall];

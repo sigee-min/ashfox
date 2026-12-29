@@ -3,7 +3,7 @@ import { OUTWARD } from '../../../project/world/intent/packRead';
 import { cellIndices, readCell } from '../../structure/bricks';
 import type { Bounds2, QuarterTurn } from '../frontage';
 import type { WalkCell } from '../access';
-import { binding, groundPatch, patch, type SupportCell } from '../support';
+import { binding, patch, type SupportCell } from '../support';
 import { turnedCell, solidTicks } from './shape';
 import { socket, firstLane } from './portal';
 import { contentOf } from './lookup';
@@ -164,7 +164,7 @@ function free(space: Space, box: Bounds2, low: number, high: number, waterline: 
         space.grid.columns[i]!.some(intersects)
       )
         return false;
-      if (space.grid.water[i] && space.grid.waterLevelTicks[i]! > waterline) return false;
+      if (space.grid.media[i]?.some((r) => r.low < high && r.high > waterline)) return false;
     }
   return true;
 }
@@ -182,13 +182,11 @@ function bankPatch(
   for (let x = box.minX; x <= box.maxX; x++)
     for (let z = box.minZ; z <= box.maxZ; z++) {
       const at = space.index(x, z);
-      const level = groundPatch(space.grid, at, predicate);
-      if (level === null) return [];
-      if (space.grid.water[at]) {
-        if (level > datum || level < minWater) return [];
-        wet++;
-      } else if (level !== bottom) return [];
-      cells.push(contact(undefined, x, level - 1, z));
+      const surface = space.grid.media[at]?.find((r) => r.high <= datum && r.high >= minWater);
+      if (surface) wet++;
+      else if (predicate === 'water' || !patch(space.grid.columns[at]!, bottom, bottom, false, 0))
+        return [];
+      cells.push(contact(undefined, x, (surface?.high ?? bottom) - 1, z));
     }
   if (!wet || (predicate === 'shore' && wet === cells.length)) return [];
   return cells;
@@ -488,14 +486,14 @@ function heights(
     z = (normal.z < 0 ? box.maxZ : box.minZ) - normal.z;
   const at = space.index(x, z);
   if (at < 0) reject(block, 'is outside its zone');
-  if (block.support !== 'land' && space.grid.water[at]) {
-    const wet = space.grid.waterLevelTicks[at]!;
-    candidates.add(wet);
-    if (block.support === 'shore') {
-      candidates.add(wet + 1);
-      candidates.add(wet + 2);
+  if (block.support !== 'land')
+    for (const { high: wet } of space.grid.media[at] ?? []) {
+      candidates.add(wet);
+      if (block.support === 'shore') {
+        candidates.add(wet + 1);
+        candidates.add(wet + 2);
+      }
     }
-  }
   const runs = owner ? ownerRuns(owner, x, z) : space.grid.columns[at]!;
   for (const r of runs) {
     if (normal.y) candidates.add((normal.y < 0 ? r.low - height : r.high) - offset);

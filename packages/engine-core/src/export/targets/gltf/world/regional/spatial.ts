@@ -1,17 +1,31 @@
 /** Finest mesh input, after basement excavation and before any reduction. */
 import { spatialBoxes } from '../../../../../compiler/structure/meta/spatial';
-import type { SpatialBody, SpatialBox } from '../../../../../../../library/sdk/spec/spatial';
+import type {
+  SpatialBody,
+  SpatialBox,
+  SpatialMedium,
+} from '../../../../../../../library/sdk/spec/spatial';
 import { skinAt, columnAt } from './columns';
-import { COLUMN_FLAG, NO_WATER, type Columns, type Sidecar } from './types';
+import { COLUMN_FLAG, type Columns, type Sidecar } from './types';
 
-export function spatialTerrain(view: Columns): Sidecar {
+export function spatialTerrain(view: Columns, kinds: readonly number[]): Sidecar {
   const boxes: SpatialBox[] = [];
+  const media: SpatialMedium[] = [];
+  const byKey = new Map<string, number>();
+  function mediumIndex(kind: number, fields: Omit<SpatialMedium, 'body'>) {
+    const key = JSON.stringify([fields.id, fields.surface, fields.direction]);
+    const known = byKey.get(key);
+    if (known !== undefined) return known;
+    const body = kinds.indexOf(kind);
+    if (body < 0) throw new Error('Missing regional medium profile');
+    const index = media.push({ ...fields, body }) - 1;
+    byKey.set(key, index);
+    return index;
+  }
   const { side } = view;
   for (let z = 0; z < side; z++)
     for (let x = 0; x < side; x++) {
       const i = columnAt(view, x, z);
-      const top = view.ground[i]!,
-        water = view.water[i]!;
       const add = (layer: SpatialBox[0], surface: number, low: number, high: number) => {
         if (low < high)
           boxes.push([
@@ -29,10 +43,13 @@ export function spatialTerrain(view: Columns): Sidecar {
         add('terrain', skinAt(view, i, high).surface, low, high);
       if (view.flags[i]! & COLUMN_FLAG.bridge)
         add('bridge', view.roof[i]!, view.base[i]!, view.top[i]!);
-      if (water !== NO_WATER) add('water', view.waterKind[i]!, top, water);
+      for (const { low, high, kind, ...fields } of view.media[i] ?? []) {
+        add('water', mediumIndex(kind, fields), low, high);
+      }
     }
   const body: SpatialBody = {
     boxes: spatialBoxes(boxes),
+    media,
     frames: {},
     solids: [],
     sockets: [],

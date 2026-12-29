@@ -5,7 +5,7 @@
  */
 import { createColumns } from './columns';
 import { combine, FULL } from './spans';
-import { COLUMN_FLAG, NO_WATER } from './types';
+import { COLUMN_FLAG } from './types';
 import type { Columns, Light } from './types';
 
 const { paved, bridge, empty, way } = COLUMN_FLAG;
@@ -33,7 +33,7 @@ const mostCommon = (values: readonly number[]): number => {
 const flagged = (cells: readonly Cell[], flag: number): Cell[] =>
   cells.filter(({ from, at }) => from.flags[at]! & flag);
 
-const isWet = ({ from, at }: Cell): boolean => from.water[at]! > from.ground[at]!;
+const isWet = ({ from, at }: Cell): boolean => !!from.media[at]?.length;
 
 /**
  * A wet column with water beyond both of its outer sides: a stream that turns through the two by
@@ -53,8 +53,8 @@ const turnsThrough = ({ from, at }: Cell): boolean => {
 
 /** Where kinds meet in one column the sea wins over a lake, and a lake over a stream. */
 const bodyOf = (wet: readonly Cell[]): Cell[] => {
-  const kind = Math.max(...wet.map(({ from, at }) => from.waterKind[at]!));
-  return wet.filter(({ from, at }) => from.waterKind[at] === kind);
+  const kind = Math.max(...wet.map(({ from, at }) => from.media[at]!.at(-1)!.kind));
+  return wet.filter(({ from, at }) => from.media[at]!.at(-1)!.kind === kind);
 };
 
 /** The children that decide the ground of a parent column. */
@@ -104,8 +104,8 @@ const reduceGround = (cells: readonly Cell[], out: Columns, at: number): number 
   }
   out.flags[at] = flags | (flagged(cells, COLUMN_FLAG.steep).length ? COLUMN_FLAG.steep : 0);
   if (wet.length > 0) {
-    out.water[at] = Math.max(...wet.map((cell) => cell.from.water[cell.at]!));
-    out.waterKind[at] = Math.max(...wet.map((cell) => cell.from.waterKind[cell.at]!));
+    const selected = wet.find((c) => c.from.ground[c.at] === ground)!;
+    out.media[at] = selected.from.media[selected.at];
   }
   return Math.max(...cells.map((cell) => Math.abs(cell.from.ground[cell.at]! - ground)));
 };
@@ -161,7 +161,6 @@ export const reduceColumns = (children: readonly Columns[]): Reduced => {
         .map((index) => ({ from, at: index }));
       if (cells.length === 0) {
         columns.flags[at] = empty;
-        columns.water[at] = NO_WATER;
         continue;
       }
       columns.sky[at] = Math.round(

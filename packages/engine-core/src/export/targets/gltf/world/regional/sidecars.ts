@@ -4,7 +4,7 @@
  */
 import { buildGiPayload, buildRayPayload } from './bricks';
 import { columnAt } from './columns';
-import { CELL_FLAG, COLUMN_FLAG, NO_WATER } from './types';
+import { CELL_FLAG, COLUMN_FLAG } from './types';
 import type { LeafInput, RegionalContext, Sidecar } from './types';
 import { ASUB_WIRE } from '../../../../../../../library/sdk/spec/worldWire';
 import { flagsAt, ROWS, windowAt } from './volume';
@@ -26,8 +26,7 @@ const heightAndNav = (volume: LocalVolume, input: LeafInput): Sidecar[] => {
       const deck = (columns.flags[at]! & COLUMN_FLAG.bridge) > 0;
       const top = deck ? columns.top[at]! : columns.ground[at]!;
       height.setInt16(cell * 2, top, true);
-      const water = columns.water[at]!;
-      if (!deck && water !== NO_WATER && water > top) continue;
+      if (columns.media[at]?.some((r) => r.low < top + BODY && r.high > top)) continue;
       // Feet stand on the ground, or up to a block higher on a floor or step that lies on it.
       const solid = (y: number) => flagsAt(volume, x, y, z) & CELL_FLAG.solid;
       let feet = top;

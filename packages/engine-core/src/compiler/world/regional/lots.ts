@@ -6,7 +6,7 @@
  * When nothing fits the build fails with the house, the door and the obstacle.
  */
 import { rotateCardinal } from '../frontage/grid';
-import { binding } from '../support';
+import { binding, groundLine } from '../support';
 import type { SourceSpan } from '../../../project/source/contract';
 import { hasValidExteriorPort, type WorldBlockIntent } from '../../../project/world/intent';
 import type { WalkCell } from '../access';
@@ -203,7 +203,7 @@ const siteLot = (
         const { x, z } = worldCell({ origin, rotation: lot.rotation }, cell);
         const i = (z - grid.minZ) * grid.sizeX + x - grid.minX;
         // A shore pile bears on the wet side of the bank at the waterline.
-        const level = grid.water[i] ? grid.waterLevelTicks[i]! : origin.y;
+        const level = grid.water[i] ? groundLine(grid, i) : origin.y;
         return [{ x, z, y: Math.floor((level - 1) / 2) }];
       }),
     ),

@@ -613,7 +613,7 @@ export async function voxelResidents(source: RegionalSource, signal: AbortSignal
       if (sections) {
         const spatial = sections.get('spatial');
         checkVoxel(spatial);
-        for (const [layer, , x, y, z, u, v, w] of readSpatial(spatial).boxes)
+        for (const [layer, , x, y, z, u, v, w] of readSpatial(spatial, true).boxes)
           if (layer === 'bridge') {
             const a = tile.x * side,
               b = tile.z * side;

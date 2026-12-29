@@ -197,6 +197,7 @@ impl Input {
                 let data = source.sections(_tile, &["spatial"]).await?;
                 let spatial = read_spatial(data.get("spatial").ok_or("missing spatial terrain")?)
                     .map_err(|e| e.to_string())?;
+                spatial.media.as_ref().ok_or("missing terrain media")?;
                 let x = key.x * h.tile_blocks as i32;
                 let z = key.z * h.tile_blocks as i32;
                 for b in spatial.boxes {

@@ -296,7 +296,7 @@
       "cognitive": 61
     },
     "packages/library/sdk/three/core/worldUnderwater.ts::createAshfoxUnderwaterController": {
-      "cognitive": 77
+      "cognitive": 28
     },
     "packages/library/sdk/three/core/worldWaterPom.ts::bindWorldRootPom": {
       "cognitive": 75

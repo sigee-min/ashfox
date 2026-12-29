@@ -273,6 +273,9 @@ export const buildContext = (
       sun: sunOf(atmosphere),
       materials,
       waterKinds: plan.waterKinds,
+      emissiveFills: new Set(
+        plan.field.fills.filter((fill) => fill.material).map((fill) => fill.name),
+      ),
     },
     terrain: shared.terrain,
   };

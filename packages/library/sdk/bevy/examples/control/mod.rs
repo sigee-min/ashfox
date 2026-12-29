@@ -104,7 +104,6 @@ pub struct CapsuleControl {
     config: CapsuleConfig,
     capsule: SpatialQuery,
     point: SpatialQuery,
-    water: SpatialQuery,
 }
 
 type Checked<T> = Result<T, &'static str>;
@@ -155,7 +154,6 @@ impl CapsuleControl {
                 solids.clone(),
             ),
             point: make(Probe::Point, solids),
-            water: make(Probe::Point, vec![Layer::Water]),
         }
     }
     fn sweep(
@@ -175,8 +173,10 @@ impl CapsuleControl {
     }
     fn wet(&mut self, w: &mut SpatialReader<'_>, p: V) -> Checked<f64> {
         let h = self.config.height;
-        Ok(cast(&mut self.water, w, p + V::Y * h, V::NEG_Y, h)?
-            .map_or(0., |hit| 1. - hit.distance / h))
+        w.world
+            .medium_at(p, h, None, w.scratch, w.allowance)
+            .map(|s| s.weight)
+            .ok_or("unknown")
     }
     fn recover(&mut self, w: &mut SpatialReader<'_>, mut p: V) -> Checked<V> {
         let half = self.config.height / 2.;

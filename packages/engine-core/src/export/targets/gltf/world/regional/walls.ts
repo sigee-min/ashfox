@@ -10,7 +10,7 @@ import { CLASSES } from './bake';
 import { skinAt, columnAt } from './columns';
 import { lightClass, maxRunOf, solidFace, waterFace } from './faces';
 import type { TileMesh } from './faces';
-import { COLUMN_FLAG, LIP_TICKS, NO_WATER } from './types';
+import { COLUMN_FLAG, LIP_TICKS } from './types';
 import type { RegionalSide } from '../../../../../../../library/sdk/spec/regionalIndex';
 import type { Columns } from './types';
 
@@ -210,15 +210,16 @@ const waterKeys = (mesh: TileMesh, columns: Columns, x: number, z: number, side:
   const inside = nx >= 0 && nx < mesh.side && nz >= 0 && nz < mesh.side;
   if (!inside && !mesh.spec.contact) return NONE;
   const at = columnAt(columns, x, z);
-  const water = columns.water[at]!;
-  if (water === NO_WATER || water <= columns.ground[at]!) return NONE;
+  const runs = columns.media[at];
+  if (!runs) return NONE;
   const next = columnAt(columns, nx, nz);
-  // Past the world there is only the floor.
-  if (columns.ground[next]! <= mesh.spec.floorTick) return NONE;
-  const beside = Math.max(columns.water[next]!, columns.ground[next]!);
-  if (water <= beside) return NONE;
-  const key = spanKey(Math.max(beside, columns.ground[at]!), water, columns.waterKind[at]!, false);
-  return [key * CLASSES + 1];
+  const solids = columns.solids[next]!;
+  const occupied = [...solids, ...(columns.media[next] ?? [])];
+  return runs.flatMap((run) =>
+    uncovered(run, occupied).map(
+      ({ low, high }) => spanKey(low, high, run.kind, false) * CLASSES + 1,
+    ),
+  );
 };
 
 type Part = 'shown' | 'deck' | 'under' | 'water';

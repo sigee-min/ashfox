@@ -185,19 +185,22 @@ function passageColumns(plan: RegionalPlan, grids: Grids) {
     for (const cell of content?.ground ?? [])
       if (cell.x === x && cell.z === z && cell.surface === 'bridge')
         runs.push({ low: cell.y - 2, high: cell.y });
-    const water = tile.terrain.waterKind[i] ? tile.terrain.waterLevelTicks[i]! : -Infinity;
-    return supports(runs, water, plan.field.floor);
+    return supports(runs, tile.media[i] ?? [], plan.field.floor);
   };
 }
-function supports(runs: Run[], water: number, base: number) {
+function supports(runs: Run[], water: readonly Run[], base: number) {
   const spans: Run[] = [];
   let floor = -Infinity;
+  const gap = (ceiling: number) => {
+    if (floor <= base) return;
+    const high = Math.min(ceiling, water.find((r) => r.high > floor)?.low ?? Infinity);
+    if (high > floor) spans.push({ low: floor, high });
+  };
   for (const run of runs.sort((a, b) => a.low - b.low)) {
-    if (floor >= water && floor > base && run.low > floor)
-      spans.push({ low: floor, high: run.low });
+    gap(run.low);
     floor = Math.max(floor, run.high);
   }
-  if (floor >= water && floor > base) spans.push({ low: floor, high: Infinity });
+  gap(Infinity);
   return spans;
 }
 

@@ -15,7 +15,7 @@ import type {
 } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import { sha256ByteDigest } from '../../../../../provenance/digest';
 import { eachProfile } from './columns';
-import { COLUMN_FLAG, NO_WATER } from './types';
+import { COLUMN_FLAG } from './types';
 import type { PackedColumns, Placement } from './types';
 import type { WalkedTile } from './walk';
 
@@ -64,11 +64,15 @@ const heightsOf = (columns: PackedColumns) => {
   for (let at = 0; at < columns.ground.length; at += 1) {
     if (columns.flags[at]! & COLUMN_FLAG.empty) continue;
     const ground = columns.ground[at]!;
-    const level = columns.water[at]!;
     const cover = columns.cover[at]! > 0 ? columns.top[at]! : ground;
     low = Math.min(low, ground);
-    high = Math.max(high, ground, cover, level);
-    if (level !== NO_WATER && level > ground) water.add(level);
+    high = Math.max(high, ground, cover);
+  }
+  const { wet } = columns;
+  for (let i = 0; i < wet.length; i += 5) {
+    water.add(wet[i + 3]!);
+    low = Math.min(low, wet[i + 2]!);
+    high = Math.max(high, wet[i + 3]!);
   }
   eachProfile(columns, (at, spans) => {
     for (const span of spans) {

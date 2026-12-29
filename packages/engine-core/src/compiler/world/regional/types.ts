@@ -20,13 +20,7 @@ import type {
 } from '../../../project/world/intent';
 import type { AccessFailureReason, CardinalDir, WalkCell, WalkSurfaceKind } from '../access';
 import type { Band, Bounds2, QuarterTurn, SurfaceKind } from '../frontage';
-import type {
-  CatchmentSummary,
-  RegionGround,
-  RegionTerrainSpec,
-  SignedTile,
-  WaterKind,
-} from '../regions';
+import type { CatchmentSummary, RegionGround, RegionTerrainSpec, SignedTile } from '../regions';
 import type { StructureGrid } from '../../structure/contract';
 
 export type StructureShapeGrid = Pick<
@@ -306,7 +300,7 @@ export interface RegionalPlan {
   readonly zones: readonly ZonePlan[];
   readonly start: PlanStart;
   /** The kinds of water the world can show, in the order of the bodies of its scene. */
-  readonly waterKinds: readonly WaterKind[];
+  readonly waterKinds: readonly number[];
   readonly flights: readonly FlightGroup[];
   /** By `tx,tz`. */
   readonly tiles: ReadonlyMap<string, TileContent>;
@@ -335,7 +329,17 @@ export type RegionalResult =
   | { readonly ok: true; readonly plan: RegionalPlan }
   | { readonly ok: false; readonly error: RegionalError };
 
+export interface MediumRun extends Run {
+  readonly kind: number;
+  readonly id: string;
+  readonly surface: number;
+  readonly outlet: string | null;
+  readonly effect: string | null;
+  readonly direction: readonly [number, number, number];
+}
+
 export interface RegionalTile {
+  readonly media: readonly (readonly MediumRun[] | undefined)[];
   readonly solids: readonly (readonly Run[] | undefined)[];
   readonly tile: SignedTile;
   readonly terrain: RegionGround;

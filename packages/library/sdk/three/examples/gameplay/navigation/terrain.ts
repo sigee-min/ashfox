@@ -57,7 +57,7 @@ export class WalkTerrain {
     return result;
   }
   private probe(
-    world: Pick<SpatialWorld, 'epoch' | 'query'>,
+    world: Pick<SpatialWorld, 'epoch' | 'query' | 'mediumAt'>,
     p: SpatialPoint,
     dx: number,
     dz: number,
@@ -75,7 +75,7 @@ export class WalkTerrain {
   }
   // The ray gives candidates only. Settle a full capsule, rejecting recovery
   // through a ceiling, lateral depenetration and incomplete spatial reads.
-  read(world: Pick<SpatialWorld, 'epoch' | 'query'>, cell: number) {
+  read(world: Pick<SpatialWorld, 'epoch' | 'query' | 'mediumAt'>, cell: number) {
     if (this.columns.has(cell)) return 'ready';
     const { min, pitch, width, top } = this.grid;
     const x = min[0] + (cell % width) * pitch,
@@ -117,7 +117,7 @@ export class WalkTerrain {
     this.columns.set(cell, spans);
     return 'ready';
   }
-  link(world: Pick<SpatialWorld, 'epoch' | 'query'>, a: WalkSpan, b: WalkSpan) {
+  link(world: Pick<SpatialWorld, 'epoch' | 'query' | 'mediumAt'>, a: WalkSpan, b: WalkSpan) {
     const cached = a.links.get(b.key);
     if (cached?.to === b) return cached.ok;
     const p = a.point,

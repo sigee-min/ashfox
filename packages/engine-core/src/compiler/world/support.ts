@@ -35,6 +35,12 @@ export function patch(
   });
 }
 
+/** The street or pier belongs to the water touching its support face. */
+export function groundLine(grid: UsableGrid, i: number) {
+  const bed = grid.heightTicks[i]!;
+  return grid.media[i]?.find((r) => r.low === bed)?.high ?? bed;
+}
+
 /** The grade locates the connected span. Grading may move that span's face, not its ceiling. */
 export function groundPatch(
   grid: UsableGrid,
@@ -48,7 +54,7 @@ export function groundPatch(
   if ((wet && predicate === 'land') || (!wet && predicate === 'water')) return null;
   const runs = grid.columns[i]!;
   const base = grid.heightTicks[i]!;
-  const level = wet ? grid.waterLevelTicks[i]! : grade;
+  const level = wet ? groundLine(grid, i) : grade;
   if (wet && level - base < draft) return null;
   if (!patch(runs, base, base, false, Math.max(0, level + clearance - base))) return null;
   return level;

@@ -66,12 +66,10 @@ function windowsOf({ tx, tz, columns, placements }: LeafInput, context: Regional
   }
   for (let at = 0; at < columns.solids.length; at++) {
     for (const { low, high } of columns.solids[at]!) {
-      include(
-        low === context.floorTick ? high : low,
-        low === context.floorTick ? Math.max(high, 0) : high,
-      );
+      if (low === context.floorTick) include(high, Math.max(high, 0));
+      else include(low, high);
     }
-    if (columns.water[at]! > columns.ground[at]!) include(columns.ground[at]!, columns.water[at]!);
+    for (const run of columns.media[at] ?? []) include(run.low, run.high);
     if (columns.cover[at]) include(columns.base[at]!, columns.top[at]!);
   }
   for (const placement of placements) {
@@ -208,11 +206,28 @@ function rainExposure({ height, codes, flags, open }: LightWindow, blocked: Uint
   }
 }
 
-const blockLight = (volume: LightWindow, blockMeters: number): void => {
+const blockLight = (
+  volume: LightWindow,
+  { columns }: LeafInput,
+  { blockMeters, emissiveFills }: RegionalContext,
+): void => {
   const { size, height, codes, flags, closed } = volume;
   const seeds: number[] = [];
   for (let at = 0; at < codes.length; at += 1) {
     if (flags[codes[at]!]! & CELL_FLAG.light) seeds.push(at);
+  }
+  // Exposed liquid emits into the same flood as blocks without occupying a solid cell.
+  if (emissiveFills.size) {
+    columns.media.forEach((runs, column) => {
+      for (const run of runs ?? []) {
+        if (!emissiveFills.has(run.id)) continue;
+        const end = Math.min(height, run.high - volume.y0);
+        for (let y = Math.max(0, run.low - volume.y0); y < end; y++) {
+          const at = column * height + y;
+          if (!codes[at]) seeds.push(at);
+        }
+      }
+    });
   }
   volume.block.set(propagateBlockLight([size, height, size], closed, seeds, blockMeters, ROWS));
 };
@@ -265,7 +280,7 @@ function buildWindow(
       fillPlacement(cells, placement, context.solids.get(placement.packId)!);
   }
   rainExposure(volume, rain);
-  blockLight(volume, context.blockMeters);
+  blockLight(volume, input, context);
   return volume;
 }
 

@@ -59,6 +59,24 @@ world traverse {
     volume partition { op = protect; low = (-37b, 5b, 9b); high = (-30b, 9b, 10b); }
     volume geode { op = subtract; shape = chamber; low = (-55b, 5b, 18b); high = (-47b, 12b, 26b); }
     volume relic { op = union; low = (-52b, 8b, 21b); high = (-50b, 10b, 23b); }
+    volume ravine { op = subtract; low = (-102b, 4b, 16b); high = (-60b, 64b, 52b); }
+    volume basalt { op = union; low = (-94b, -8b, 20b); high = (-68b, 7b, 42b); }
+    volume cistern { op = subtract; low = (-91b, -6b, 23b); high = (-71b, 1b, 39b); }
+    volume plunge { op = subtract; low = (-92b, 3b, 24b); high = (-80b, 7b, 39b); }
+    volume crucible { op = subtract; low = (-78b, 4b, 26b); high = (-70b, 7b, 37b); }
+    volume crown { op = union; low = (-93b, 29b, 19b); high = (-69b, 33b, 30b); }
+    volume keel { op = union; low = (-90b, 26b, 21b); high = (-73b, 29b, 28b); }
+    volume spring { op = subtract; low = (-91b, 31b, 21b); high = (-81b, 33b, 28b); }
+    volume lip { op = subtract; low = (-88b, 31b, 28b); high = (-84b, 33b, 30b); }
+    volume vent { op = subtract; low = (-76b, 31b, 24b); high = (-73b, 33b, 30b); }
+    volume cavern_lake { op = fill; body = lake; low = (-91b, -6b, 23b); high = (-71b, -2b, 39b); }
+    volume pool { op = fill; body = lake; effect = splash; low = (-92b, 3b, 24b); high = (-80b, 6b, 39b); }
+    volume headwater { op = fill; body = lake; outlet = spout; low = (-91b, 31b, 21b); high = (-81b, 32b, 28b); }
+    volume spout { op = fill; body = river; outlet = falls; low = (-88b, 31b, 28b); high = (-84b, 32b, 30b); }
+    volume falls { op = fill; body = waterfall; outlet = pool; low = (-88b, 6b, 30b); high = (-84b, 32b, 32b); }
+    volume caldera { op = fill; body = lake; preset = magma; material = campfire; effect = ember; low = (-78b, 4b, 26b); high = (-70b, 6b, 37b); }
+    volume lava { op = fill; body = waterfall; preset = magma; material = campfire; effect = heat; outlet = caldera; low = (-76b, 6b, 30b); high = (-73b, 32b, 32b); }
+    volume fissure { op = fill; body = lake; preset = magma; material = campfire; effect = heat; outlet = lava; low = (-76b, 31b, 24b); high = (-73b, 32b, 30b); }
     volume gorge {
       op = subtract; shape = sweep; low = (-6b, -8b, -92b); high = (70b, 55b, 96b);
       axis_x = [41b, 46b, 39b, 29b, 35b, 46b, 42b, 33b];

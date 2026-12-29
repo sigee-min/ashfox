@@ -34,7 +34,7 @@ import type { HeldWalks, ReservationEntry } from '../access';
 import type { Assembly } from './assemble';
 import { walkDoors, type PlacedDoor, type Walked, type WalkSite, type WalkMemo } from './doors';
 import type { Network } from './network';
-import { groundPatch } from '../support';
+import { groundPatch, groundLine } from '../support';
 import { toWater } from './waterfront';
 import type {
   Bounds2,
@@ -361,7 +361,7 @@ const flooded = ({ g }: LotCtx, b: Bounds2, padTick: number): boolean => {
     for (let x = b.minX - 1; x <= b.maxX + 1; x += 1) {
       if (!inGrid(g, x, z)) continue;
       const i = gridIndex(g, x, z);
-      if (g.water[i] !== 0 && g.waterLevelTicks[i]! > padTick) return true;
+      if (g.water[i] !== 0 && groundLine(g, i) > padTick) return true;
     }
   }
   return false;

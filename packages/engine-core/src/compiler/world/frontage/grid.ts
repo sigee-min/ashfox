@@ -1,3 +1,4 @@
+import { groundLine } from '../support';
 /**
  * Integer grid helpers, rotation, width and shoulder alignment, cross sections, tick relaxation.
  * Even widths: lo = -floor((w - 1) / 2), hi = floor(w / 2); extra cell sits on the + axis.
@@ -312,7 +313,7 @@ export const waterBeside = (g: UsableGrid, x: number, z: number): number =>
   CARDINALS.reduce((top, { dx, dz }) => {
     const i = gridIndex(g, x + dx, z + dz);
     const wet = inGrid(g, x + dx, z + dz) && g.water[i] !== 0;
-    return wet ? Math.max(top, g.waterLevelTicks[i]!) : top;
+    return wet ? Math.max(top, groundLine(g, i)) : top;
   }, -Infinity);
 /** In-place insertion sort on buf[0..len-1], returning lower median (ties go lower). */
 export const lowerMedianBuf = (buf: Int32Array | number[], len: number): number => {

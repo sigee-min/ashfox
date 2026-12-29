@@ -56,6 +56,8 @@ type StreamBuffer = {
   stride: number;
   size: number;
   level: Int32Array;
+  mouth: Int32Array;
+  axis: Int8Array;
   flow: Float64Array;
 };
 type PaddedTile = {
@@ -64,7 +66,8 @@ type PaddedTile = {
   waterKinds: Uint8Array;
   waterLevels: Int32Array;
   flows: Float64Array;
-  lakeRoots: Int32Array;
+  waterRoots: Int32Array;
+  streamAxis: Int8Array;
 };
 
 const jitterRadius = (stepBlocks: number): number => Math.floor(stepBlocks / 4);
@@ -119,12 +122,12 @@ const footprintFor = (
     h.addInt(lf.deltaTicks);
     h.addInt(lf.retainWater ? 1 : 0);
   }
-  const lakeRoots = new Set<number>();
+  const waterRoots = new Set<number>();
   for (let gz = w.minGz; gz <= w.maxGz; gz += 1) {
     for (let gx = w.minGx; gx <= w.maxGx; gx += 1) {
       const i = gz * s.nx + gx;
       const lr = s.lakeRoot[i]!;
-      if (lr >= 0) lakeRoots.add(lr);
+      if (lr >= 0) waterRoots.add(lr);
       h.addInt(s.rawTicks[i]!);
       h.addInt(s.levelTicks[i]!);
       h.addInt(s.parent[i]!);
@@ -133,7 +136,7 @@ const footprintFor = (
       h.addInt(Math.round(s.flowM2[i]!));
     }
   }
-  for (const r of [...lakeRoots].sort((a, b) => a - b)) {
+  for (const r of [...waterRoots].sort((a, b) => a - b)) {
     h.addInt(r);
     h.addInt(s.levelTicks[r]!);
     h.addInt(Math.round(s.flowM2[r]!));
@@ -210,6 +213,8 @@ const stampSquare = (
   half: number,
   level: number,
   flowM2: number,
+  mouth: number,
+  axis: number,
 ): void => {
   for (let bz = Math.max(0, z - half); bz <= Math.min(buffer.size - 1, z + half); bz += 1) {
     for (let bx = Math.max(0, x - half); bx <= Math.min(buffer.size - 1, x + half); bx += 1) {
@@ -217,6 +222,8 @@ const stampSquare = (
       if (level < buffer.level[i]! || (level === buffer.level[i]! && flowM2 > buffer.flow[i]!)) {
         buffer.level[i] = level;
         buffer.flow[i] = flowM2;
+        buffer.mouth[i] = mouth;
+        buffer.axis[i] = axis;
       }
     }
   }
@@ -227,6 +234,7 @@ export const stampLine = (
   from: readonly [number, number, number],
   to: readonly [number, number, number],
   flowM2: number,
+  mouth: number,
 ): void => {
   const { originX, originZ, stride } = buffer;
   const [x0, z0, x1, z1] = [
@@ -248,7 +256,7 @@ export const stampLine = (
   let [x, z, err, step] = [x0, z0, dx - dz, 0];
   while (true) {
     const lv = total > 0 ? l0 - Math.floor(((l0 - l1) * step) / total) : l1;
-    stampSquare(buffer, x, z, hw, lv, flowM2);
+    stampSquare(buffer, x, z, hw, lv, flowM2, mouth, dx >= dz ? sx : 2 * sz);
     if (x === x1 && z === z1) break;
     const e2 = err * 2;
     if (e2 > -dz && (e2 >= dx || dx >= dz)) {
@@ -291,7 +299,7 @@ const emitEdge = (
   const [[ax, az], [bx, bz]] = [anchor(s, gx, gz), anchor(s, px, pz)];
   const [l0, l1, jr] = [s.levelTicks[i]!, s.levelTicks[p]!, jitterRadius(s.stepBlocks)];
   if (jr <= 0 || nearWater(s, gx, gz) || nearWater(s, px, pz)) {
-    stampLine(buffer, [ax, az, l0], [bx, bz, l1], flowM2);
+    stampLine(buffer, [ax, az, l0], [bx, bz, l1], flowM2, s.mouths[p]!);
     return;
   }
   const len = Math.hypot(bx - ax, bz - az);
@@ -299,8 +307,8 @@ const emitEdge = (
   const mx = Math.round((ax + bx) / 2 + (len > 0 ? (-(bz - az) / len) * off : 0));
   const mz = Math.round((az + bz) / 2 + (len > 0 ? ((bx - ax) / len) * off : 0));
   const lm = Math.floor((l0 + l1) / 2);
-  stampLine(buffer, [ax, az, l0], [mx, mz, lm], flowM2);
-  stampLine(buffer, [mx, mz, lm], [bx, bz, l1], flowM2);
+  stampLine(buffer, [ax, az, l0], [mx, mz, lm], flowM2, s.mouths[p]!);
+  stampLine(buffer, [mx, mz, lm], [bx, bz, l1], flowM2, s.mouths[p]!);
 };
 
 /** Rasterizes threshold-exceeding stream edges and one dominant outlet per lake into a padded grid, keeping the lowest level (and highest flow on ties) per cell. */
@@ -318,6 +326,8 @@ export const rasterizeStreams = (
     stride,
     size,
     level: new Int32Array(size * size).fill(INF),
+    mouth: new Int32Array(size * size),
+    axis: new Int8Array(size * size),
     flow: new Float64Array(size * size),
   };
   const nodes: number[] = [];
@@ -478,7 +488,8 @@ export const evalPadded = (
     waterKinds: new Uint8Array(size * size),
     waterLevels: new Int32Array(size * size),
     flows: new Float64Array(size * size),
-    lakeRoots: new Int32Array(size * size).fill(-1),
+    waterRoots: new Int32Array(size * size).fill(-1),
+    streamAxis: new Int8Array(size * size),
   };
   const square: SquareState = { kind: WATER_NONE, level: 0, root: -1, rim: -INF };
   for (let pz = 0; pz < size; pz += 1) {
@@ -499,7 +510,7 @@ export const evalPadded = (
         out.waterKinds[pi] = square.kind;
         out.waterLevels[pi] = square.level;
         out.flows[pi] = square.root >= 0 ? s.flowM2[square.root]! : 0;
-        out.lakeRoots[pi] = square.root;
+        out.waterRoots[pi] = square.root;
       } else if (buffer.level[bi]! < INF) {
         const fl = buffer.flow[bi]!;
         const lv = buffer.level[bi]!;
@@ -507,6 +518,8 @@ export const evalPadded = (
         out.waterKinds[pi] = WATER_STREAM;
         out.waterLevels[pi] = lv;
         out.flows[pi] = fl;
+        out.waterRoots[pi] = buffer.mouth[bi]!;
+        out.streamAxis[pi] = buffer.axis[bi]!;
       } else {
         const h = Math.max(Math.max(square.rim, banks.floor[bi]!), Math.min(base, banks.ceil[bi]!));
         out.heights[pi] = h;
@@ -531,8 +544,8 @@ const sameCrossing = (padded: PaddedTile, a0: number, aj: number, bj: number): b
     ? padded.waterKinds[aj] === WATER_STREAM && padded.waterKinds[bj]! !== WATER_NONE
     : padded.waterKinds[aj] === WATER_LAKE &&
       padded.waterKinds[bj] === WATER_LAKE &&
-      padded.lakeRoots[aj] === padded.lakeRoots[a0] &&
-      padded.lakeRoots[bj] === padded.lakeRoots[a0];
+      padded.waterRoots[aj] === padded.waterRoots[a0] &&
+      padded.waterRoots[bj] === padded.waterRoots[a0];
 
 const ownsExit = (
   padded: PaddedTile,
@@ -569,7 +582,7 @@ const scanBorder = (
       (k === WATER_STREAM && padded.waterKinds[b0]! !== WATER_NONE) ||
       (k === WATER_LAKE &&
         padded.waterKinds[b0] === WATER_LAKE &&
-        padded.lakeRoots[a0] === padded.lakeRoots[b0]);
+        padded.waterRoots[a0] === padded.waterRoots[b0]);
     if (!valid) {
       t += 1;
       continue;
@@ -599,7 +612,10 @@ const scanBorder = (
           waterLevelTicks: padded.waterLevels[a]!,
           waterKind: k as WaterKind,
           flow: padded.flows[a]!,
-          lakeId: padded.lakeRoots[a]! >= 0 ? lakeAt(s, padded.lakeRoots[a]!).id : null,
+          lakeId:
+            k === WATER_LAKE && padded.waterRoots[a]! >= 0
+              ? lakeAt(s, padded.waterRoots[a]!).id
+              : null,
         }),
       );
     }
@@ -607,17 +623,22 @@ const scanBorder = (
   }
 };
 
-export interface WaterSpan {
+interface WaterSpan {
   readonly level: number;
   readonly kind: WaterKind;
   readonly flow: number;
   readonly root: number;
 }
+export interface WetRun extends WaterSpan {
+  readonly owner?: string;
+  readonly low: number;
+  readonly high: number;
+}
 interface Projection {
   readonly floor: number;
   readonly height: (x: number, z: number, eyeTick?: number) => number | undefined;
-  readonly water: ReadonlyMap<string, WaterSpan>;
-  readonly ceiling: (x: number, z: number) => number;
+  readonly water: ReadonlyMap<string, readonly WetRun[]>;
+  readonly runs: (x: number, z: number) => readonly { low: number; high: number }[] | undefined;
 }
 
 // Read the same contour and stream stamps as the padded ground, including across a tile edge.
@@ -634,7 +655,12 @@ function waterSampler(s: CatchmentSummary, tile: SignedTile, band: number) {
     if (kind !== WATER_NONE) return { kind, level, root, flow: root < 0 ? 0 : s.flowM2[root]! };
     const i = (z - oz) * size + x - ox;
     if (streams.level[i]! < INF)
-      return { kind: WATER_STREAM, root: -1, level: streams.level[i]!, flow: streams.flow[i]! };
+      return {
+        kind: WATER_STREAM,
+        root: streams.mouth[i]!,
+        level: streams.level[i]!,
+        flow: streams.flow[i]!,
+      };
   };
 }
 
@@ -646,7 +672,10 @@ function held(
   original: WaterSpan | undefined,
 ) {
   if (h !== undefined && h <= projection.floor) return;
-  const water = projection.water.get(`${x},${z}`) ?? original;
+  const resolved = projection.water.get(`${x},${z}`);
+  const match = resolved?.find((r) => h === undefined || r.low === h);
+  if (resolved && !match) return;
+  const water = match ? { ...match, level: match.high } : original;
   return water && (h === undefined || h < water.level) ? water : undefined;
 }
 
@@ -656,12 +685,6 @@ function groundAt(s: CatchmentSummary, spec: RegionTerrainSpec, projection: Proj
   const terrain = normalizeTerrain(spec);
   const tiles = new Map<string, RegionTile>();
   const side = s.tileBlocks;
-  const square: SquareState = {
-    kind: WATER_NONE,
-    level: 0,
-    root: -1,
-    rim: -INF,
-  };
   return (x: number, z: number) => {
     const tx = floorDiv(x, side),
       tz = floorDiv(z, side);
@@ -683,66 +706,96 @@ function groundAt(s: CatchmentSummary, spec: RegionTerrainSpec, projection: Proj
     const flow = tile.flow[i]!;
     // Lowered beds can receive water but cannot seed a flood from their old surface.
     if (h < bed) {
-      if (kind !== WATER_STREAM) return { h };
-      const surface = Math.min(h + (level - bed), projection.ceiling(x, z));
-      return { h, stream: { kind, level: surface, flow, root: -1 } };
+      if (kind !== WATER_STREAM || (projection.runs(x, z)?.[1]?.low ?? Infinity) < bed)
+        return { h };
+      const surface = Math.min(h + (level - bed), projection.runs(x, z)?.[1]?.low ?? Infinity);
+      return { h, stream: { kind, level: surface, flow, root: tile.waterRoots[i]! } };
     }
-    if (kind === WATER_LAKE) evalSquareRim(s, x, z, square);
-    const root = kind === WATER_LAKE ? square.root : -1;
+    const root = tile.waterRoots[i]!;
     return { h, water: { kind, level, flow, root } };
   };
 }
 
-function fillOpening(
-  open: (x: number, z: number, level: number) => boolean,
-  filled: Map<string, WaterSpan>,
+// A flood crosses a face only through the common open depth. The floor of
+// each gap identifies it even when the same column is visited on another storey.
+export function connectedRuns(
+  sample: (x: number, z: number) => readonly { low: number; high: number }[],
+  filled: Map<string, WetRun[]>,
   start: SignedCell,
-  water: WaterSpan,
+  source: WetRun,
 ) {
-  const queue: [number, number][] = [];
-  const visit = (x: number, z: number) => {
+  const queue: (SignedCell & { low: number; high: number })[] = [];
+  const visit = (x: number, z: number, from: { low: number; high: number }) => {
     const key = `${x},${z}`;
-    if (filled.has(key) || !open(x, z, water.level)) return;
-    filled.set(key, water);
-    queue.push([x, z]);
+    for (const { low, high: ceiling } of sample(x, z)) {
+      const high = Math.min(source.level, ceiling);
+      if (Math.max(low, from.low) >= Math.min(high, from.high)) continue;
+      const row = filled.get(key) ?? [];
+      if (row.some((r) => r.low < high && low < r.high)) continue;
+      row.push({ ...source, low, high });
+      filled.set(key, row);
+      queue.push({ x, z, low, high });
+    }
   };
-  visit(start.x, start.z);
-  for (const [x, z] of queue) for (const [, dx, dz] of CARDINAL_DIRS) visit(x + dx, z + dz);
+  visit(start.x, start.z, source);
+  for (const cell of queue)
+    for (const [, dx, dz] of CARDINAL_DIRS) visit(cell.x + dx, cell.z + dz, cell);
+  return queue.length;
 }
 
-// Seed only breaches in existing banks. The lowest connected outlet owns a shared cut.
 export function floodCuts(
   s: CatchmentSummary,
   spec: RegionTerrainSpec,
   projection: Projection,
   cuts: readonly SignedCell[],
+  filled: Map<string, WetRun[]>,
 ) {
   const sample = groundAt(s, spec, projection);
-  const open = (x: number, z: number, level: number) => {
+  const gaps = (x: number, z: number) => {
     const cell = sample(x, z);
-    return !!cell && !cell.water && cell.h < level && level <= projection.ceiling(x, z);
+    if (!cell || cell.water) return [];
+    const runs = projection.runs(x, z);
+    return runs
+      ? runs.map((r, i) => ({ low: r.high, high: runs[i + 1]?.low ?? Infinity }))
+      : [{ low: cell.h, high: Infinity }];
   };
-  const sources: { cut: SignedCell; water: WaterSpan }[] = [];
-  const streams = new Map<string, WaterSpan>();
+  const sources: { cut: SignedCell; water: WetRun }[] = [];
+  const cutsByCell = new Map<string, WetRun[]>();
   for (const cut of cuts) {
     const { x, z } = cut;
     const cell = sample(x, z);
+    // An unreached cut stays dry unless it carries its own stream.
+    cutsByCell.set(
+      `${x},${z}`,
+      cell?.stream ? [{ ...cell.stream, low: cell.h, high: cell.stream.level }] : [],
+    );
     if (!cell || cell.water) continue;
-    if (cell.stream) streams.set(`${x},${z}`, cell.stream);
     for (const [, dx, dz] of CARDINAL_DIRS) {
-      const water = sample(x + dx, z + dz)?.water;
-      if (water) sources.push({ cut, water });
+      const peer = sample(x + dx, z + dz);
+      if (peer?.water)
+        sources.push({
+          cut,
+          water: {
+            ...peer.water,
+            low: peer.h,
+            high: Math.min(peer.water.level, projection.runs(x + dx, z + dz)?.[1]?.low ?? Infinity),
+          },
+        });
     }
   }
-  const filled = new Map<string, WaterSpan>();
-  sources.sort((a, b) => a.water.level - b.water.level || a.cut.z - b.cut.z || a.cut.x - b.cut.x);
-  for (const { cut, water } of sources) fillOpening(open, filled, cut, water);
-  for (const [key, stream] of streams) if (!filled.has(key)) filled.set(key, stream);
-  return filled;
+  sources.sort(
+    (a, b) =>
+      a.water.level - b.water.level ||
+      a.water.root - b.water.root ||
+      a.cut.z - b.cut.z ||
+      a.cut.x - b.cut.x,
+  );
+  for (const { cut, water } of sources) connectedRuns(gaps, filled, cut, water);
+  for (const [key, row] of cutsByCell) if (!filled.has(key)) filled.set(key, row);
 }
 
 function projectGround(square: PaddedTile, minX: number, minZ: number, projection: Projection) {
-  const { size, heights, waterKinds, waterLevels, flows, lakeRoots } = square;
+  const { size, heights, waterKinds, waterLevels, flows, waterRoots } = square;
   let original: Int32Array | undefined;
   for (let i = 0; i < heights.length; i++) {
     const x = minX + (i % size) - 1,
@@ -759,12 +812,12 @@ function projectGround(square: PaddedTile, minX: number, minZ: number, projectio
       x,
       z,
       h,
-      kind ? { kind, level: waterLevels[i]!, flow: flows[i]!, root: lakeRoots[i]! } : undefined,
+      kind ? { kind, level: waterLevels[i]!, flow: flows[i]!, root: waterRoots[i]! } : undefined,
     );
     waterLevels[i] = water?.level ?? heights[i]!;
     waterKinds[i] = water?.kind ?? WATER_NONE;
     flows[i] = water?.flow ?? 0;
-    lakeRoots[i] = water?.root ?? -1;
+    waterRoots[i] = water?.root ?? -1;
   }
   return original;
 }
@@ -876,6 +929,8 @@ export const region = (
     new Int32Array(n),
   ];
   const [slope, buildable, flow] = [new Uint16Array(n), new Uint8Array(n), new Float64Array(n)];
+  const waterRoots = new Int32Array(n),
+    streamAxis = new Int8Array(n);
   const roots = new Set<number>();
   for (let lz = 0; lz < T; lz += 1) {
     const row = lz * T;
@@ -887,7 +942,10 @@ export const region = (
       waterKind[i] = padded.waterKinds[pi]!;
       waterLevelTicks[i] = padded.waterLevels[pi]!;
       flow[i] = padded.flows[pi]!;
-      if (padded.lakeRoots[pi]! >= 0) roots.add(padded.lakeRoots[pi]!);
+      waterRoots[i] = padded.waterRoots[pi]!;
+      streamAxis[i] = padded.streamAxis[pi]!;
+      if (waterKind[i] === WATER_LAKE && padded.waterRoots[pi]! >= 0)
+        roots.add(padded.waterRoots[pi]!);
       const ms = stepAt(padded.heights, pi, padded.size);
       slope[i] = Math.min(65535, ms);
       buildable[i] =
@@ -917,6 +975,8 @@ export const region = (
     ...(skin && { skin }),
     buildable,
     flow,
+    waterRoots,
+    streamAxis,
     lakeOwners: Object.freeze([...roots].sort((a, b) => a - b).map((r) => lakeAt(s, r))),
     edgeExits: Object.freeze(edgeExits),
     footprint: footprintFor(seed, terrain, tile, s, edits, band),

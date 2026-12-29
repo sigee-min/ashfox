@@ -244,6 +244,70 @@ impl RegionalVoxels for World {
     }
 }
 
+// A missing wet neighbour cannot certify a dry edit. Keep the complete
+// revision until the owner and its matching geometry can be published.
+fn check_medium(
+    ecs: &mut World,
+    index: &ashfox_bevy_foundation::regional::RegionalIndex,
+    changes: &[DeltaCell],
+) -> Result<()> {
+    use ashfox_bevy_foundation::regional::{
+        TileKey,
+        spatial::{Layer, Path, Probe, SpatialAllowance, SpatialQuery, SpatialWorld},
+    };
+    let side = index.header.tile_blocks as i32;
+    let m = index.header.block_meters;
+    let mut scratch = None;
+    for delta in changes.iter().filter(|d| d.value.block_id == 0) {
+        let [x, y, z] = delta.cell;
+        let wet = [x.saturating_sub(1), x.saturating_add(1)].iter().any(|a| {
+            [z.saturating_sub(1), z.saturating_add(1)].iter().any(|b| {
+                let key = TileKey::new(0, a.div_euclid(side), b.div_euclid(side));
+                index
+                    .tiles
+                    .get(&key)
+                    .and_then(|tile| tile.water.last())
+                    .is_some_and(|level| *level >= y.saturating_mul(2))
+            })
+        });
+        if !wet {
+            continue;
+        }
+        let query = SpatialQuery {
+            origin: delta.cell.map(|n| (f64::from(n) + 0.5) * m),
+            probe: Probe::Box { half: [m / 2.; 3] },
+            path: Path::Overlap,
+            layers: Some(vec![Layer::Water]),
+            limit: 1,
+            exclude: None,
+        };
+        let dry = ecs.try_resource_scope(|world, mut allowance: Mut<SpatialAllowance>| {
+            let spatial = world.get_resource::<SpatialWorld>()?;
+            let scratch = scratch.get_or_insert_with(|| spatial.scratch());
+            let status = spatial.query(&query, scratch, &mut allowance).status;
+            Some(
+                status == "miss"
+                    || status == "hit"
+                        && spatial
+                            .query(
+                                &SpatialQuery {
+                                    probe: Probe::Point,
+                                    ..query
+                                },
+                                scratch,
+                                &mut allowance,
+                            )
+                            .status
+                            == "hit",
+            )
+        });
+        if dry != Some(Some(true)) {
+            return Err(Error::Unavailable.into());
+        }
+    }
+    Ok(())
+}
+
 fn publish(
     ecs: &mut World,
     expected: &RegionalRevision,
@@ -259,6 +323,14 @@ fn publish(
             if &open.base != expected {
                 return Err(Error::Stale.into());
             }
+            check_medium(
+                _ecs,
+                &open.index,
+                match &change {
+                    Change::Batch(rows) => rows,
+                    Change::Restore(doc) => &doc.cells,
+                },
+            )?;
             let resident = open.voxels.as_ref().ok_or(Error::Unavailable)?.live.load();
             let scale = open.index.header.block_meters;
             let scratch = &mut open.scratch;

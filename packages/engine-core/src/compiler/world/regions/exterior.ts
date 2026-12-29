@@ -31,6 +31,7 @@ import {
 } from './types';
 
 interface River {
+  readonly mouth: number;
   /** Triples of block X, block Z and level, indexed by steps beyond the grid. */
   readonly points: Float64Array;
   readonly flow: number;
@@ -99,7 +100,7 @@ const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: nu
       append(gx, gz, level);
       if (best![2] < terrain.seaLevelTicks) break;
     }
-    rivers.push({ points: Float64Array.from(points), flow: s.flowM2[mouth]! });
+    rivers.push({ mouth, points: Float64Array.from(points), flow: s.flowM2[mouth]! });
   }
   return rivers;
 };
@@ -124,7 +125,7 @@ const stampRivers = (
   const margin = jitter + MAX_STREAM_HALF_WIDTH;
   const first = Math.max(0, Math.ceil((far - span - margin) / step) - 1);
   const last = Math.floor((far + margin) / step);
-  for (const { points, flow } of rivers) {
+  for (const { points, flow, mouth } of rivers) {
     const end = Math.min(last, points.length / 3 - 2);
     let i = first;
     while (i <= end) {
@@ -143,6 +144,7 @@ const stampRivers = (
         [ax, az, points[at + 2]!],
         [points[at + 3]!, points[at + 4]!, points[at + 5]!],
         flow,
+        mouth,
       );
       i += 1;
     }
@@ -257,6 +259,8 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
       'full',
     );
     const cells = side * side;
+    const waterRoots = new Int32Array(cells),
+      streamAxis = new Int8Array(cells);
     const [heights, waterLevelTicks] = [new Int32Array(cells), new Int32Array(cells)];
     const [waterKind, slope] = [new Uint8Array(cells), new Uint16Array(cells)];
     const paddedAt = (x: number, z: number) => (z + margin) * padded.size + x + margin;
@@ -265,6 +269,8 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
       const height = padded.heights[at]!;
       heights[i] = height;
       waterKind[i] = padded.waterKinds[at]!;
+      waterRoots[i] = padded.waterRoots[at]!;
+      streamAxis[i] = padded.streamAxis[at]!;
       waterLevelTicks[i] = padded.waterLevels[at]!;
       const h = padded.heights;
       const step = Math.max(
@@ -288,14 +294,16 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
       stride,
       heights,
       waterKind,
+      waterRoots,
+      streamAxis,
       waterLevelTicks,
       waterDistance,
       slope,
     };
   };
   const rim = (minX: number, minZ: number, step: number) => {
-    const { heights, waterLevels } = paddedAtScale(minX, minZ, step, 0, step, 'rim').padded;
-    return { heights, waterLevels };
+    const { heights, streamAxis } = paddedAtScale(minX, minZ, step, 0, step, 'rim').padded;
+    return { heights, streamAxis };
   };
   return { ground, rim };
 };

@@ -11,6 +11,7 @@ import type { WorkspacePbrAsset } from '../../../../../project/workspace/pbrAsse
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
 import type { GltfMaterial } from '../../contract';
 import type { GroundChoice } from '../../../../../compiler/world/regional';
+import type { MediumRun } from '../../../../../compiler/world/regional/types';
 import type { Run } from '../../../../../compiler/world/regional/volume';
 import type { Stack } from './spans';
 
@@ -96,9 +97,10 @@ export interface RegionalContext {
   readonly materials: readonly GltfMaterial[];
   /** Column water kinds in the order of the water bodies of the scene. */
   readonly waterKinds: readonly number[];
+  /** Fill owners with an emissive block material, validated by the scene. */
+  readonly emissiveFills: ReadonlySet<string>;
 }
 
-export const NO_WATER = -32768;
 /** One block of surface covers soil and rock on both brick and mesh sides. */
 export const LIP_TICKS = 2;
 
@@ -164,9 +166,7 @@ export interface Columns {
   readonly lip: Uint8Array;
   readonly soil: Uint8Array;
   readonly rock: Uint8Array;
-  readonly water: Int16Array;
-  /** The water kind of a wet column; it names the body of the water above it. */
-  readonly waterKind: Uint8Array;
+  readonly media: (readonly MediumRun[] | undefined)[];
   readonly flags: Uint8Array;
   /** By column, decks included; free air between and under them stays. */
   readonly spans: Stack[];
@@ -215,7 +215,11 @@ export interface Decoration {
 }
 
 // Only columns whose shape differs from the support projection need additional bytes.
-export type PackedColumns = Omit<Columns, 'solids'> & { readonly profiles?: Int32Array };
+export type PackedColumns = Omit<Columns, 'solids' | 'media'> & {
+  readonly profiles?: Int32Array;
+  readonly wet: Int32Array;
+  readonly owners: readonly Omit<MediumRun, 'low' | 'high' | 'surface'>[];
+};
 
 /** Everything a finest tile is built from: its padded columns and what stands in them. */
 export interface LeafInput<C = Columns> {
@@ -256,7 +260,7 @@ export interface Sidecar {
 /** Terrain samples on both sides of a reduced tile edge, one column beyond its core. */
 export interface WaterRim {
   readonly heights: Int32Array;
-  readonly waterLevels: Int32Array;
+  readonly streamAxis: Int8Array;
 }
 
 /** What one worker builds: a finest tile from its input, or a parent from its four children. */

@@ -139,6 +139,7 @@ export interface CatchmentSummary {
   readonly rawTicks: Int32Array;
   readonly levelTicks: Int32Array;
   readonly parent: Int32Array;
+  readonly mouths: Int32Array;
   readonly lakeRoot: Int32Array;
   readonly isSea: Uint8Array;
   readonly flowM2: Float64Array;
@@ -171,6 +172,9 @@ export interface RegionTile {
   readonly minX: number;
   readonly minZ: number;
   readonly heights: Int32Array;
+  readonly waterRoots: Int32Array;
+  /** Downstream cardinal axis, ±1 for X and ±2 for Z. */
+  readonly streamAxis: Int8Array;
   readonly waterKind: Uint8Array;
   readonly waterLevelTicks: Int32Array;
   /** Cardinal steps to water, 0 on water, NO_WATER_IN_BAND when none is within the shore band. */
@@ -207,6 +211,8 @@ export type RegionGround = Pick<
   | 'minZ'
   | 'heights'
   | 'waterKind'
+  | 'waterRoots'
+  | 'streamAxis'
   | 'waterLevelTicks'
   | 'waterDistance'
   | 'slope'

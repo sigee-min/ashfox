@@ -107,6 +107,37 @@ Use `noise` and `period` together to roughen a box inside its bounds. The amplit
 half-block steps from zero to 16384 blocks. The period is 1 to 1024 whole blocks. The
 world seed and volume name determine the noise. Renaming a box keeps its place in the order.
 
+#### Fill a basin or feed a waterfall
+
+A terrain volume with `op = fill` names a body of water. Its `low` and `high` bound
+the connected space after the solid operations. The top is the waterline.
+Floors separate stacked lakes even where their footprints coincide. A waterfall
+can cross air. Give it an `outlet` at its foot, as in the `traverse` example.
+
+```text
+volume pool { op = fill; body = lake; low = (-92b, 3b, 24b); high = (-80b, 6b, 39b); }
+volume falls { op = fill; body = waterfall; outlet = pool; low = (-88b, 6b, 30b); high = (-84b, 32b, 32b); }
+```
+
+Omit the outlet to seal a basin. Use `open` at a domain edge or name a touching
+fill at the same or a lower level. Links cannot form cycles. At an overlap the lower
+waterline wins, then the volume name. An authored fill takes priority over drainage.
+
+A `body` uses its usual water preset unless you select one. For a molten flow use
+`preset = magma`, `material = campfire` and optionally `effect = heat`. Only the
+emissive block supplies light. The effect is a contact label for the host.
+A weighted terrain source may name the same fill and body with another preset.
+The profile with the largest accumulated weight across the connected footprint
+wins, with the profile name breaking ties.
+
+For a vertical probe in metres call `spatial.mediumAt(origin, height, previous)`
+in Three or `SpatialWorld::medium_at` in Bevy. Pass the previous medium to keep
+contact across tile boundaries. The result gives `dry`, `surface` or `submerged`,
+the fraction inside the dominant volume, and ordered enter, stay and exit events.
+A switch exits the old volume first. Clear the previous medium after restore.
+An unloaded leaf returns no sample. An edit that would open a wet wall without
+a matching rebuilt extent returns `unavailable` and keeps the previous revision.
+
 #### Cut a route
 
 Use a named `volume` with `op = subtract` and `shape = sweep` on the domain terrain.

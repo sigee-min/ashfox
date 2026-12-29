@@ -401,6 +401,7 @@ impl OpenWorld {
         let source = self.source.clone();
         let index = self.index.clone();
         let voxels = open.voxels.is_some();
+        let water_count = open.water_count(true);
         let ticket = ticket.clone();
         let mut owners = Vec::new();
         for key in spatial_owners(tile, &index.header) {
@@ -451,6 +452,13 @@ impl OpenWorld {
                                                 .ok_or("missing spatial range")?,
                                         )
                                         .map_err(|e| e.to_string())?;
+                                        if body.media.as_ref().is_none_or(|rows| {
+                                            rows.iter().any(|m| {
+                                                water_count.is_some_and(|n| m.body as usize >= n)
+                                            })
+                                        }) {
+                                            return Err("invalid terrain water profile".to_owned());
+                                        }
                                         if voxels {
                                             body.boxes.retain(|b| b.0 != Layer::Terrain);
                                         }

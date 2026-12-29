@@ -200,7 +200,7 @@ vec4 ashfoxTestWaveSurface() {
           if (!diagnostic.includes(Object.keys(invalid)[0])) throw new Error('missing adapter diagnostic');
         }
         bindThreeAdapter({ ...THREE_V185_ADAPTER, layers });
-        const { fetchFn, transcoder } = await regionalPage(fixture);
+        const { fetchFn, transcoder, files } = await regionalPage(fixture);
         const renderer = new THREE.WebGLRenderer({ antialias: false });
         renderer.setSize(32, 32);
         renderer.debug.checkShaderErrors = true;
@@ -309,6 +309,14 @@ vec4 ashfoxTestWaveSurface() {
           depthTex.image.data[0] = z; depthTex.needsUpdate = true;
           return [ssrTex, depthTex].map(tex => { u.uSceneColorMap.value = tex; return readCenter(); });
         });
+        const optics = u.uBodyEmission.value[0], floor = optics.w;
+        optics.w = 1;
+        const opaque = readCenter();
+        u.uSceneColorMap.value = ssrTex;
+        if (readCenter().some((v,i) => v !== opaque[i])) throw new Error('opaque medium transmitted the bed');
+        optics.x = 1;
+        if (!(readCenter()[0] > opaque[0])) throw new Error('missing medium emission');
+        optics.x = 0; optics.w = floor;
         // A striped landmark above two adjoining bodies. Vary only the right body's refraction.
         const marks = new THREE.DataTexture(Uint8Array.from({ length: 128 }, (_, i) => (i & 4 ? 255 : 0)), 32, 1);
         marks.needsUpdate = true; u.uSceneColorMap.value = marks; u.uAshfoxUnderwater.value = 1;
@@ -457,25 +465,26 @@ vec4 ashfoxTestWaveSurface() {
           throw new Error('no cellar');
         })();
         const open = new THREE.Vector3(48, 30, 60);
-        // The eye takes the extinction of the body it is in: a spot of each body with no other near.
-        const spots: [number, THREE.Vector3][] = [], near = new Map<string, Set<number>>();
-        const cellOf = (v: THREE.Vector3, dx = 0, dz = 0) => (Math.floor(v.x / 8) + dx) + ',' + (Math.floor(v.z / 8) + dz);
-        pWorld.root.updateWorldMatrix(true, true);
-        pWorld.root.traverseVisible((o: any) => {
-          if (!o.material?.uniforms?.uBodyMotion) return;
-          const at = o.geometry.getAttribute('position'), id = o.geometry.getAttribute('uv1');
-          for (let i = 0; i < at.count; i += 1) {
-            const v = new THREE.Vector3().fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld), body = Math.round(id.getY(i) * 255);
-            spots.push([body, v]); near.set(cellOf(v), (near.get(cellOf(v)) ?? new Set()).add(body));
+        // Put the eye inside published water intervals, away from grid boundaries.
+        const index = [...files.keys()].find(k => k.endsWith('/index.jsonl'))!, decoder = new TextDecoder();
+        const [header, ...tiles] = decoder.decode(files.get(index)).trim().split(String.fromCharCode(10)).map(line => JSON.parse(line));
+        const under = [], seen = new Set();
+        for (const tile of tiles) {
+          const range = tile.sections?.spatial;
+          if (!range) continue;
+          const pack = files.get(index.slice(0, index.lastIndexOf('/') + 1) + tile.pack.path)!;
+          const { boxes, media } = JSON.parse(decoder.decode(pack.subarray(range.offset, range.offset + range.length)));
+          for (const [layer, slot, x, y, z, , top] of boxes) {
+            if (layer !== 'water' || seen.has(media[slot].body)) continue;
+            const body = media[slot].body;
+            dCam.position.set(tile.x * header.tileBlocks + x / 16 + 0.5, (top + y) / 32, tile.z * header.tileBlocks + z / 16 + 0.5).multiplyScalar(header.blockMeters);
+            await pWorld.streamAround(dCam);
+            await pWorld.spatial.load(tile.x, tile.z);
+            pWorld.update(0.016, dCam);
+            under.push([body, waterOf(pWorld.root)[0].uAshfoxWaterExtinction.value.toArray().join(), meta.water[body].extinctionPerMeter.join()]);
+            seen.add(body);
           }
-        });
-        const alone = ([body, v]: [number, THREE.Vector3]) => [-1, 0, 1].every((dx) => [-1, 0, 1].every((dz) => [...(near.get(cellOf(v, dx, dz)) ?? [])].every((b) => b === body)));
-        const under = [...new Set(spots.map((s) => s[0]))].flatMap((body) => {
-          const spot = spots.find((s) => s[0] === body && alone(s));
-          if (!spot) return [];
-          dCam.position.copy(spot[1]).y -= 1; pWorld.update(0.016, dCam);
-          return [[body, waterOf(pWorld.root)[0].uAshfoxWaterExtinction.value.toArray().join(), meta.water[body].extinctionPerMeter.join()]];
-        });
+        }
         dCam.position.copy(open); pWorld.update(0.016, dCam);
         // Read anew each time: which water stands follows the eye.
         const snap = () => [Number((pScene.fog!.density / noon.fogDensity).toFixed(4)), Number(waterOf(pWorld.root)[0].uCameraSubterraneanFactor.value.toFixed(4))];

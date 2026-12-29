@@ -41,7 +41,7 @@ export interface UsableGrid {
   /** Final solid runs. The street grade projects the connected ground. */
   readonly columns: readonly (readonly Run[])[];
   readonly heightTicks: Int32Array;
-  readonly waterLevelTicks: Int32Array; // water surface, read on water cells (#3716)
+  readonly media: readonly (readonly Run[] | undefined)[];
 }
 /** The share of street frontage that is built on, by distance along the streets (#3715). */
 export interface CoverCurve {

@@ -33,6 +33,7 @@ import {
   querySpatial,
   readSpatial,
   spatialSockets,
+  type SpatialHit,
   type SpatialInstance,
 } from '../../../library/sdk/spec/spatial';
 import { measureAcousticRoom, roomObstruction } from '../../../library/sdk/spec/acoustics';
@@ -52,11 +53,6 @@ import { compiledManifests } from '../../../engine-core/tests/support/compiledwi
 import { registerTest } from '../../../engine-core/tests/support/pending';
 import { checkThreeWaterCompile } from '../../../engine-core/tests/support/nativewire/native';
 import { GAME_WIRE_LIMITS, isStreamedSoundVariant } from '../../../library/sdk/spec/gameManifest';
-import {
-  createEmptyElevationGrid,
-  resolveCameraWaterSample,
-  stampWaterTriCells,
-} from '../../../library/sdk/three/core/worldWaterMath';
 import {
   decodeAshfoxSubSpans,
   pickAshfoxSubSpan,
@@ -660,19 +656,6 @@ const testManifestParity = async (): Promise<void> => {
   cases.push({ label: 'dense sprite', json: JSON.stringify(dense) });
   for (const entry of cases) await checkManifestCase(entry);
   await testAsubConformance();
-  {
-    const grid = createEmptyElevationGrid(-32, -32, 32, 32);
-    assert.equal(resolveCameraWaterSample(grid, { x: 0, y: -5, z: 0 }, 2).submerged, false);
-    stampWaterTriCells(grid, 0, 0, 3.5, 0, 0, 3.5, 2, 0);
-    assert.deepEqual(
-      [
-        [1, 1, 1],
-        [1, 3, 1],
-        [4.1, -5, 1],
-      ].map(([x, y, z]) => resolveCameraWaterSample(grid, { x: x!, y: y!, z: z! }, 2).submerged),
-      [true, false, false],
-    );
-  }
   await checkThreeWaterCompile();
 };
 
@@ -802,6 +785,21 @@ const testGameplayAndUxContracts = (): void => {
         roomObstruction(native, query.origin, [1.5, 0.5, 0.5]),
         room.confidence ? 1 : undefined,
       );
+    }
+    if (row.name === 'water') {
+      let previous: SpatialHit['medium'];
+      for (const [y, state, event] of [
+        [1.25, 'submerged', 'enter'],
+        [1.5, 'surface', 'stay'],
+        [2, 'dry', 'exit'],
+        [5, 'submerged', 'enter'],
+        [1.25, 'submerged', 'exit'],
+      ] as const) {
+        const hit = native.mediumAt([0.5, y, 0.5], 0, previous)!;
+        assert.deepEqual([hit.state, hit.events[0]?.phase], [state, event]);
+        previous = hit.medium;
+      }
+      assert.equal(native.mediumAt([0.5, 0.5, 0.5], 2)?.weight, 0.25);
     }
     const got = native.query(query);
     assert.equal(result.status, row.status, row.name);

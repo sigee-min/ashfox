@@ -19,7 +19,7 @@
  * before precision approaches the smallest feature or gap.
  */
 import { requireSimulationModule } from './simulation.ts';
-import { regionalChunkKey } from './regionalIndex.ts';
+import { REGIONAL_WATER_BODY_CAPACITY, regionalChunkKey } from './regionalIndex.ts';
 import { spaceListError, type GameSolid, type GameSpace } from './gameNested.ts';
 import type {
   Box16,
@@ -33,13 +33,22 @@ export type SpatialPoint = readonly [number, number, number];
 type SpatialBounds = { readonly min: SpatialPoint; readonly max: SpatialPoint };
 type Layer = 'terrain' | 'bridge' | 'structure' | 'door' | 'model' | 'water' | 'trigger';
 /** Local sixteenths, including fractional details. Surface is a material or terrain array layer.
- * Water uses the column water kind. A frame names a door hinge or a rotated fixture. */
+ * Terrain water uses a leaf-local medium index. A frame names a door hinge or a rotated fixture. */
 export type SpatialBox = readonly [Layer, string | number, ...Box16, string?];
 type Frame = {
   readonly pos: SpatialPoint;
   readonly basis: readonly [SpatialPoint, SpatialPoint, SpatialPoint];
 };
+export interface SpatialMedium {
+  readonly id: string;
+  readonly body: number;
+  readonly surface: number;
+  readonly direction: SpatialPoint;
+  readonly effect: string | null;
+  readonly outlet: string | null;
+}
 export interface SpatialBody {
+  readonly media?: readonly SpatialMedium[];
   readonly ports: readonly {
     readonly id: string;
     readonly position: SpatialPoint;
@@ -92,10 +101,37 @@ function validSpatialBox(b: SpatialBox) {
     (frame === undefined || typeof frame === 'string')
   );
 }
-export function readSpatial(bytes: Uint8Array): SpatialBody {
+function validMedium(m: SpatialMedium) {
+  return (
+    Object.keys(m).length === 6 &&
+    spatialName(m.id) &&
+    Number.isInteger(m.body) &&
+    m.body >= 0 &&
+    m.body < REGIONAL_WATER_BODY_CAPACITY &&
+    Number.isInteger(m.surface) &&
+    Math.abs(m.surface) <= 32767 &&
+    finite(m.direction) &&
+    m.direction.every(Number.isInteger) &&
+    Math.hypot(...m.direction) <= 1 &&
+    (m.effect === null || spatialName(m.effect)) &&
+    (m.outlet === null || (spatialName(m.outlet) && m.id !== m.outlet))
+  );
+}
+
+export function readSpatial(bytes: Uint8Array, terrain = false): SpatialBody {
   const body: SpatialBody = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   const has = (key: string) => Object.hasOwn(body.frames, key);
   if (
+    ((terrain || body.boxes.some((b) => b[0] === 'water')) && !body.media) ||
+    (body.media !== undefined &&
+      (!body.media.every(validMedium) ||
+        body.boxes.some(
+          (b) =>
+            b[0] === 'water' &&
+            (typeof b[1] !== 'number' ||
+              !body.media![b[1]] ||
+              b[6] > body.media![b[1]]!.surface * 8),
+        ))) ||
     !body.ports.every(validSpatialPort) ||
     !body.boxes.every((b) => validSpatialBox(b) && (b[8] === undefined || has(b[8]))) ||
     !Object.values(body.frames).every(
@@ -314,6 +350,8 @@ export type SpatialHit = SpatialContact & {
   readonly frame?: string;
   readonly layer: Layer;
   readonly surface: string | number;
+  readonly medium?: SpatialMedium;
+  readonly interval?: readonly [number, number];
   readonly fraction: number;
   readonly startOverlap: boolean;
   readonly velocity: SpatialPoint;
@@ -449,6 +487,8 @@ export function* spatialFeatures(
       index: i,
       layer,
       surface,
+      medium:
+        layer === 'water' && typeof surface === 'number' ? entity.body.media?.[surface] : undefined,
       frame,
       ...project(corners(scale3([x, y, z], scale), scale3([u, v, w], scale)), frame),
     };
@@ -459,6 +499,7 @@ export function* spatialFeatures(
       index: i + entity.body.boxes.length,
       layer: 'model' as const,
       surface: s.bone,
+      medium: undefined,
       frame: s.bone,
       ...project(points, s.bone),
     };
@@ -493,6 +534,10 @@ function inspect(
       entity: entity.id,
       layer: f.layer,
       surface: f.surface,
+      ...(f.medium && {
+        medium: f.medium,
+        interval: [points[0]![1], points[7]![1]] as const,
+      }),
       frame: f.frame,
       point,
       distance,
@@ -573,6 +618,7 @@ export function spatialLeaf(
   placements: (key: string) => readonly RegionalPlacement[] | undefined,
   bodyOf: (index: number) => SpatialBody | undefined,
 ): SpatialInstance[] | undefined {
+  if (!terrain.media) return;
   const { tileBlocks, blockMeters, archetypes, bounds } = header;
   if (
     tile.x < bounds.minTx ||

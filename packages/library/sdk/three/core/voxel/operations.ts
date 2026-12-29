@@ -10,7 +10,7 @@ import type {
   VoxelOccupant,
   VoxelResult,
 } from '../../../spec/gameplay/edits';
-import type { RegionalRevision } from '../../../spec/regionalIndex';
+import { REGIONAL_WATER_BODY_CAPACITY, type RegionalRevision } from '../../../spec/regionalIndex';
 import { DeltaError, deltaRequire } from '../gameplay/delta/codec';
 import { readVoxelCut, voxelProjection } from '../gameplay/delta';
 import { RegionalSpatial } from '../spatial/regional';
@@ -188,6 +188,7 @@ export class VoxelOperations {
       const key = cell.join(',');
       const after = runtime.abi.resolve(blockId, facing, state);
       deltaRequire(after >= 0);
+      if (before && !after) deltaRequire(this.spatial.dryEdit(cell), 'unavailable');
       if (this.motions.has(key) && before !== after) motion.set(key, undefined);
       if (old && 'block' in old && this.blockId(old.name) === blockId) {
         const from = runtime.output[3]!;
@@ -215,10 +216,11 @@ export class VoxelOperations {
       world === this.spatial.revision.world && baseDigest === this.spatial.revision.baseDigest,
       'stale',
     );
-    const rows = cells.map(({ cell, ...value }) => ({
-      ...this.address(cell),
-      ...value,
-    }));
+    const rows = cells.map(({ cell, ...value }) => {
+      const address = this.address(cell);
+      if (!value.blockId) deltaRequire(this.spatial.dryEdit(cell), 'unavailable');
+      return { ...address, ...value };
+    });
     rows.sort((a, b) =>
       a.placement === b.placement
         ? a.cell[0] - b.cell[0] || a.cell[1] - b.cell[1] || a.cell[2] - b.cell[2]
@@ -346,7 +348,7 @@ export async function openVoxelWorld(
   const module = requireSimulationModule();
   const source = await openRegionalSource(url, options);
   const signal = options.signal ?? new AbortController().signal;
-  const spatial = new RegionalSpatial(source, world);
+  const spatial = new RegionalSpatial(source, world, REGIONAL_WATER_BODY_CAPACITY);
   let runtime: LinkedVoxels['runtime'] | undefined;
   const dispose = () => {
     spatial.dispose();

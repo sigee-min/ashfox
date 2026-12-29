@@ -36,7 +36,14 @@ const g = (fn: (x: number, z: number) => number[] = () => [1, 0, 0], n = 48): F.
   const water = Uint8Array.from(at, (v) => v[2] ?? 0);
   const box = { minX: -n / 2, minZ: -n / 2, sizeX: n, sizeZ: n };
   const columns = Array.from(heightTicks, (high) => [{ low: -32768, high }]);
-  return { ...box, usable, water, heightTicks, waterLevelTicks: heightTicks, columns };
+  return {
+    ...box,
+    usable,
+    water,
+    heightTicks,
+    media: Array.from(heightTicks, (low) => [{ low, high: low }]),
+    columns,
+  };
 };
 /** The cells joined to `from`, a half block at most between neighbours. */
 const flood = <C extends F.WalkCell>(cells: ReadonlyMap<string, C>, from: C) => {
@@ -192,12 +199,10 @@ const slope = g((x, z) => [1, ((x + 24) >> 1) + ((z + 24) >> 2)]);
 const pond = g((x, z) => (x * x + z * z <= 16 ? [0, 0, 2] : [1, 0]));
 const river = g((x) => (x >= 2 && x <= 5 ? [0, 0, 1] : [1, 0]));
 /** Water at tick 0 over a bed eight ticks down: a detour is cheaper than its piers. */
-const ford = {
-  ...g((x, z) => (x >= 2 && x <= 5 && Math.abs(z) <= 2 ? [0, -8, 1] : [1, 0])),
-  waterLevelTicks: new Int32Array(48 * 48),
-};
+const fordBed = g((x, z) => (x >= 2 && x <= 5 && Math.abs(z) <= 2 ? [0, -8, 1] : [1, 0]));
+const ford = { ...fordBed, media: Array.from(fordBed.heightTicks, (low) => [{ low, high: 0 }]) };
 const bed = g((x) => (x >= 2 && x <= 5 ? [0, 4, 1] : [1, 10]));
-const deep = { ...bed, waterLevelTicks: bed.heightTicks.map(() => 10) };
+const deep = { ...bed, media: Array.from(bed.heightTicks, (low) => [{ low, high: 10 }]) };
 const bay = g((x, z) =>
   Math.abs(z) <= 12 && x <= 5 && x >= (Math.abs(z) > 8 ? -10 : 2) ? [0, 0, 1] : [1, 0],
 );
@@ -298,7 +303,7 @@ const dry = (r: Ok, input: In) => JSON.stringify(land(input)) === JSON.stringify
 /** Water at tick 0 over a bed at the height given per cell. */
 const pool = (fn: (x: number, z: number) => number[]) => {
   const p = g(fn);
-  return { ...p, waterLevelTicks: p.heightTicks.map(() => 0) };
+  return { ...p, media: Array.from(p.heightTicks, (low) => [{ low, high: 0 }]) };
 };
 const shelf = pool((_, z) => (z > 3 ? [0, z > 8 ? -4 : -1, 1] : [z >= -4 ? 1 : 0, 0]));
 const channel = (y: number) =>

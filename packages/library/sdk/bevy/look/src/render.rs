@@ -4,10 +4,7 @@
 //! (`StandardMaterial`) dependencies. Never mutates shared host materials, cameras,
 //! or lights outside an explicitly marked Ashfox instance.
 
-use ashfox_bevy_foundation::regional::spatial::{
-    Layer, Path, Probe, SpatialAllowance, SpatialQuery, SpatialScratch, SpatialWorld,
-    Surface as SpatialSurface,
-};
+use ashfox_bevy_foundation::regional::spatial::{SpatialAllowance, SpatialScratch, SpatialWorld};
 use bevy::ecs::system::Local;
 use bevy::transform::components::GlobalTransform;
 use std::cell::LazyCell;
@@ -1343,7 +1340,6 @@ fn sync_camera_medium(
     spatial: Option<Res<SpatialWorld>>,
     mut allowance: Option<ResMut<SpatialAllowance>>,
     mut scratch: Local<SpatialScratch>,
-    mut probe: Local<Option<SpatialQuery>>,
     mut cameras: Query<(&mut CameraMedium, &AshfoxLookCamera, &GlobalTransform)>,
 ) {
     for (mut medium, camera, transform) in &mut cameras {
@@ -1358,29 +1354,17 @@ fn sync_camera_medium(
         if plan.water.is_empty() {
             continue;
         }
-        let query = probe.get_or_insert_with(|| SpatialQuery {
-            origin: [0.; 3],
-            probe: Probe::Point,
-            path: Path::Overlap,
-            layers: Some(vec![Layer::Water]),
-            limit: 1,
-            exclude: None,
-        });
-        query.origin = world
-            .world_point(transform.translation().as_dvec3())
-            .to_array();
-        let answer = world.query(query, &mut scratch, budget);
-        let Some(hit) = answer.hits.first() else {
+        let eye = world.world_point(transform.translation().as_dvec3());
+        let Some(sample) = world.medium_at(eye, 0., None, &mut scratch, budget) else {
             continue;
         };
-        // Regional fluid volumes identify the column kind, not the scene slot.
-        let kind = match hit.surface.as_ref() {
-            SpatialSurface::Index(1) => "river",
-            SpatialSurface::Index(2) => "lake",
-            SpatialSurface::Index(3) => "ocean",
-            _ => continue,
-        };
-        if let Some(body) = plan.water.iter().find(|b| b.kind == kind) {
+        if sample.weight == 0. {
+            continue;
+        }
+        if let Some(body) = sample
+            .medium
+            .and_then(|run| plan.water.get(run.medium.body as usize))
+        {
             medium.extinction = Vec3::from_array(body.extinction_per_meter).extend(1.);
             medium.albedo = Vec3::from_array(body.scatter_albedo).extend(0.);
         }

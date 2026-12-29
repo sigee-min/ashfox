@@ -2,6 +2,7 @@
  * Router workspace state: terrain caches, step feasibility cache, street/plaza stamping, shore
  * clearance checks, and public-ground breadth-first distance queries.
  */
+import { groundLine } from '../support';
 import {
   CARDINALS,
   cellAt,
@@ -132,7 +133,7 @@ export const routeTerrain = (grid: UsableGrid, bend: number) => ({
   shore: distanceFrom(grid, grid.water, BRIDGE_LIMIT),
   lowest: new Int32Array(grid.water.length).map((_, i) => {
     const { x, z } = cellAt(grid, i);
-    const deck = grid.water[i] !== 0 ? grid.waterLevelTicks[i]! + 1 : -BRIDGE_LIMIT;
+    const deck = grid.water[i] !== 0 ? groundLine(grid, i) + 1 : -BRIDGE_LIMIT;
     return Math.max(deck, waterBeside(grid, x, z));
   }),
 });

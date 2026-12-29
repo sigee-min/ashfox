@@ -543,6 +543,8 @@ pub struct AshfoxWaterBody {
     pub kind: String,
     /// Resolved preset of the source body.
     pub preset: String,
+    /// Material emission in linear RGB.
+    pub emission: [f32; 3],
     /// Resolved extinctionPerMeter of the source body.
     pub extinction_per_meter: [f32; 3],
     /// Resolved shoreExtinctionPerMeter of the source body.
@@ -592,12 +594,16 @@ pub struct AshfoxWaterBody {
 
 fn validate_water(water: &[AshfoxWaterBody]) -> Result<(), LookError> {
     let mut ids = std::collections::HashSet::new();
-    let mut kinds = std::collections::HashSet::new();
+    if water.len() > 8 {
+        return Err(LookError::InvalidType {
+            field: "water",
+            expected: "at most eight water profiles",
+        });
+    }
     for body in water {
         if body.id.trim().is_empty()
             || body.preset.trim().is_empty()
             || !ids.insert(&body.id)
-            || !kinds.insert(&body.kind)
             || !matches!(
                 body.kind.as_str(),
                 "river" | "stream" | "lake" | "pond" | "ocean" | "waterfall" | "fountain" | "canal"
@@ -613,6 +619,7 @@ fn validate_water(water: &[AshfoxWaterBody]) -> Result<(), LookError> {
             });
         }
         for (rgb, field) in [
+            (body.emission, "water.emission"),
             (body.extinction_per_meter, "water.extinctionPerMeter"),
             (
                 body.shore_extinction_per_meter,

@@ -103,13 +103,17 @@ export class Navigation {
       Math.abs((a % width) - (b % width)) + Math.abs(Math.floor(a / width) - Math.floor(b / width))
     );
   }
-  private read(world: Pick<SpatialWorld, 'epoch' | 'query'>, s: WalkSearch, cell: number) {
+  private read(
+    world: Pick<SpatialWorld, 'epoch' | 'query' | 'mediumAt'>,
+    s: WalkSearch,
+    cell: number,
+  ) {
     s.touched.add(cell);
     const r = this.terrain.read(world, cell);
     if (r === 'unknown') s.missing = true;
     return r === 'ready' || r === 'unknown';
   }
-  private seed(world: Pick<SpatialWorld, 'epoch' | 'query'>, s: WalkSearch) {
+  private seed(world: Pick<SpatialWorld, 'epoch' | 'query' | 'mediumAt'>, s: WalkSearch) {
     const a = s.start ?? s.goal,
       b = this.terrain.locate(s.goal),
       c = this.terrain.locate(a);
@@ -127,7 +131,7 @@ export class Navigation {
     s.push({ span: first, cost: 0, rank: this.distance(s, first) });
   }
   private visit(
-    world: Pick<SpatialWorld, 'epoch' | 'query'>,
+    world: Pick<SpatialWorld, 'epoch' | 'query' | 'mediumAt'>,
     s: WalkSearch,
     n: WalkNode,
     cell: number,
@@ -152,7 +156,7 @@ export class Navigation {
     }
     return true;
   }
-  private expand(world: Pick<SpatialWorld, 'epoch' | 'query'>, s: WalkSearch) {
+  private expand(world: Pick<SpatialWorld, 'epoch' | 'query' | 'mediumAt'>, s: WalkSearch) {
     if (!s.heap.length) {
       this.seed(world, s);
       return;
@@ -186,7 +190,7 @@ export class Navigation {
     s.done = !s.heap.length;
   }
   advance(
-    world: Pick<SpatialWorld, 'epoch' | 'query'>,
+    world: Pick<SpatialWorld, 'epoch' | 'query' | 'mediumAt'>,
     budget: number,
     changes?: readonly NavigationChange[],
   ) {

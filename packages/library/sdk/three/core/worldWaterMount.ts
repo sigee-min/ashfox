@@ -14,7 +14,7 @@ import {
   WATER_BODY_CAPACITY,
   waterMaterialForGeometry,
 } from './worldWater';
-import { createAshfoxUnderwaterController, type WaterGridBounds } from './worldUnderwater';
+import { createAshfoxUnderwaterController, type CameraMediumSample } from './worldUnderwater';
 
 type WaterEnvUpdate = Partial<AshfoxWorldWaterEnv> & {
   readonly envMap?: THREE.Texture | null;
@@ -627,18 +627,15 @@ const publishUnderwater = (scene: THREE.Scene, amount: number, time: number | un
 
 /** The water surface, its variants, ripples and underwater state for every water mesh of a world. */
 export function createWaterSurfaceRegistry(opts: {
-  readonly seaLevel?: number;
+  readonly sampleMedium?: () => CameraMediumSample;
   readonly waterBodies?: readonly ResolvedWater[];
   readonly worldFlowSpeed?: number;
   readonly quality?: LookQualityTier;
-  readonly gridBounds?: WaterGridBounds;
-  readonly onShoreGridChange?: (hasWater: boolean) => void;
 }) {
   const meshes = new Set<THREE.Mesh>();
   const activeMats = new Set<THREE.ShaderMaterial>();
-  const underwater = createAshfoxUnderwaterController(opts.gridBounds);
+  const underwater = createAshfoxUnderwaterController(opts.sampleMedium);
   const time = new WorldFrameClock();
-  const seaLevel = opts.seaLevel ?? 0;
   let customMat: THREE.Material | null = null;
   let exportedCfg: AshfoxExportedWaterConfig | undefined;
   const bodies = opts.waterBodies ?? [];
@@ -656,7 +653,6 @@ export function createWaterSurfaceRegistry(opts: {
     assignWaterMaterials(meshes, activeMats, customMat, () =>
       water.draw(meshes, exportedCfg, time.value),
     );
-    if (underwater.refreshMeshes(meshes, seaLevel)) opts.onShoreGridChange?.(meshes.size > 0);
   };
 
   const api = {

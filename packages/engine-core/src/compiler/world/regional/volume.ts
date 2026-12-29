@@ -11,8 +11,10 @@ import {
   type CatchmentSummary,
   type RegionTerrainSpec,
   type SignedCell,
+  type RegionTile,
+  type WaterKind,
 } from '../regions';
-import { floodCuts, type WaterSpan } from '../regions/region';
+import { floodCuts, type WetRun } from '../regions/region';
 
 export interface Run {
   readonly low: number;
@@ -163,11 +165,12 @@ export function placedRuns(
 }
 
 export interface TerrainField {
+  readonly fills: readonly Volume[];
   readonly protectedRock: ReadonlyMap<string, readonly Stamp[]>;
   readonly floor: number;
   readonly top: number;
   readonly clipped: boolean;
-  readonly water: ReadonlyMap<string, WaterSpan>;
+  readonly water: ReadonlyMap<string, WetRun[]>;
   readonly tiles: ReadonlyMap<string, ReadonlyMap<number, readonly Run[]>>;
 }
 
@@ -353,6 +356,15 @@ function binVolumes(block: Terrain, seed: number, side: number) {
     (a, b) => Number(a.op === 'protect') - Number(b.op === 'protect'),
   );
   for (const v of ordered) {
+    if (v.op === 'fill') {
+      binFootprint(bins, side, {
+        minX: v.low[0],
+        maxX: v.high[0],
+        minZ: v.low[2],
+        maxZ: v.high[2],
+      });
+      continue;
+    }
     if (v.op === 'intersection') intersections++;
     const stamp = {
       epoch: intersections,
@@ -415,6 +427,29 @@ function layersOf(
   };
 }
 
+// Preserve the catchment in its original gap beneath a detached shelf.
+// A lower opening must be reached later through a wet face, never seeded vertically.
+function seedGap(
+  tile: RegionTile,
+  i: number,
+  runs: readonly Run[],
+  water: Map<string, WetRun[]>,
+  x: number,
+  z: number,
+) {
+  const kind = tile.waterKind[i]! as WaterKind;
+  if (!kind) return;
+  const level = tile.waterLevelTicks[i]!;
+  const bed = runs.findIndex((r) => r.high >= tile.heights[i]! && r.high < level);
+  if (bed < 0) return;
+  const low = runs[bed]!.high,
+    high = Math.min(level, runs[bed + 1]?.low ?? level);
+  if (high > low)
+    water.set(`${x},${z}`, [
+      { low, high, kind, level, flow: tile.flow[i]!, root: tile.waterRoots[i]! },
+    ]);
+}
+
 export function terrainField(
   block: Terrain,
   spec: RegionTerrainSpec,
@@ -423,10 +458,11 @@ export function terrainField(
   floor: number,
   side: number,
   top: number,
-): TerrainField {
+) {
   const { bins, intersections } = binVolumes(block, seed, side);
   const tiles = new Map<string, Map<number, readonly Run[]>>();
   const cuts: SignedCell[] = [];
+  const water = new Map<string, WetRun[]>();
   const protectedRock = new Map<string, Stamp[]>();
   const layers = layersOf(spec, seed, floor, bins, side);
   for (const [key, { stamps, bounds }] of bins) {
@@ -448,11 +484,13 @@ export function terrainField(
         intersections,
         layers?.(x, z, tile.heights[i]!) ?? [],
       );
-      if (!runs) continue;
-      rows.set(i, runs);
-      const base = runs[0];
+      if (!runs && intersections) continue;
+      const spans = runs ?? [{ low: floor, high: tile.heights[i]! }];
+      rows.set(i, spans);
+      seedGap(tile, i, spans, water, x, z);
+      const base = spans[0];
       if (base?.low === floor && base.high < tile.heights[i]!) cuts.push({ x, z });
-      top = Math.max(top, runs.at(-1)?.high ?? -Infinity);
+      top = Math.max(top, spans.at(-1)?.high ?? -Infinity);
     }
     tiles.set(key, rows);
   }
@@ -462,15 +500,15 @@ export function terrainField(
     tiles,
     protectedRock,
     clipped: intersections > 0,
-    water: new Map<string, WaterSpan>(),
+    water,
   };
-  if (cuts.length) field.water = floodCuts(summary, spec, projectTerrain(field, side)!, cuts);
+  if (cuts.length) floodCuts(summary, spec, projectTerrain(field, side)!, cuts, water);
   return field;
 }
 
 /** A missing row keeps the preset unless an intersection clipped the whole field.
  * A ground face belongs only to the span connected to the original base. */
-export function projectTerrain(field: TerrainField, side: number) {
+export function projectTerrain(field: Omit<TerrainField, 'fills'>, side: number) {
   if (!field.tiles.size) return;
   const runsAt = (x: number, z: number) => {
     const tx = floorDiv(x, side),
@@ -478,7 +516,7 @@ export function projectTerrain(field: TerrainField, side: number) {
     return field.tiles.get(`${tx},${tz}`)?.get((z - tz * side) * side + x - tx * side);
   };
   return {
-    ceiling: (x: number, z: number) => runsAt(x, z)?.[1]?.low ?? Infinity,
+    runs: runsAt,
     floor: field.floor,
     water: field.water,
     height(x: number, z: number, eyeTick?: number) {

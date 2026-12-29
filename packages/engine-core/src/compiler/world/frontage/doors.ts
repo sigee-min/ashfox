@@ -1,3 +1,4 @@
+import { groundLine } from '../support';
 /**
  * The walks of one lot, found while the lot is taken: every door walks to the frontage of its own
  * lot, beside the walks of the lots that stand already. No other street cell, no other lot and no
@@ -181,7 +182,7 @@ export const walkDoors = (
     if (inBounds(footprint, x, z)) return null;
     const i = gridIndex(grid, x, z);
     if (!goals.has(i) && site.taken(i)) return null;
-    return { groundY: heights[i]!, waterY: grid.water[i] ? grid.waterLevelTicks[i]! : null };
+    return { groundY: heights[i]!, waterY: grid.water[i] ? groundLine(grid, i) : null };
   };
   // Every door needs its first stoop cell. Once the first diagnostic for this shape
   // is known, an impossible stoop rules the lot out without routing the other doors.

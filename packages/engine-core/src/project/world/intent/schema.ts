@@ -3,6 +3,7 @@
  * Guarantees: adding a field requires one row in WORLD_FIELD_TABLE; block types, parsing,
  * defaults, validation, and the language description all derive from it.
  */
+import { WATER_BODY_KINDS } from '../../../../../library/sdk/spec/water';
 import { CAMERA_FOCUS_MODES } from '../../../../../library/sdk/spec/camera';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../../library/sdk/spec/look';
 import { WORLD_TIME_STAGES } from '../../../../../library/sdk/spec/timeStages';
@@ -388,10 +389,15 @@ export const WORLD_VOLUME_TABLE = deepFreeze({
   ),
 
   op: enumField(
-    ['union', 'intersection', 'subtract', 'protect'],
+    ['union', 'intersection', 'subtract', 'protect', 'fill'],
     'Apply in written order. Protected solids survive all cuts.',
     true,
   ),
+  preset: field({ valueKind: 'ref' }, 'Explicit preset from the selected water module.'),
+  body: enumField(WATER_BODY_KINDS, 'Water profile kind for a bounded fill.'),
+  outlet: field({ valueKind: 'ref' }, 'Adjacent receiving fill or open at the terrain boundary.'),
+  effect: field({ valueKind: 'ref' }, 'Contact effect identifier for the host.'),
+  material: field({ valueKind: 'ref' }, 'Emissive material of the fill.'),
   shape: enumField(
     ['box', 'sweep', 'chamber', 'shaft', 'dome', 'landing'],
     'Bounded shape. Defaults to a box.',

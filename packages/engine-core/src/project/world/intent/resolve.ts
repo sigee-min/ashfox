@@ -580,13 +580,19 @@ export const resolveWorldIntent = (
     span: draft.span,
   } as WorldIntent;
   checkTerrainSources(intent, fail);
-  for (const t of intent.terrains) if (t.volumes) checkConnections(t.volumes, intent, fail);
+  for (const t of intent.terrains)
+    if (t.volumes && t.priority === undefined) checkConnections(t.volumes, intent, fail);
   return deepFreeze({ intent: diags.length ? null : intent, diagnostics: diags });
 };
 
 // Dependencies resolve aperture definitions, not physical travel. A ring of
 // passages between independent mouths has no reference cycle.
 function connectionShape(v: TerrainVolume) {
+  if (v.op === 'fill') {
+    if (!v.body || (v.shape && v.shape !== 'box') || v.noise || v.start || v.outward)
+      return 'needs a rectangular fill with a body';
+  } else if (v.body || v.preset || v.outlet || v.effect || v.material)
+    return 'needs a fill for medium fields';
   if (v.start && !v.sweep) return 'needs a sweep for a required route';
   if (v.outward && (v.op !== 'subtract' || (v.shape && v.shape !== 'box')))
     return 'needs a rectangular cut for a mouth';
@@ -603,6 +609,12 @@ function apertureRef(
   if (!node) return false;
   if (!member) return node.outward;
   return node.sweep && (member === 'start' || member === 'end');
+}
+
+function receivingFill(v: TerrainVolume, nodes: Map<string, TerrainVolume>) {
+  if (!v.outlet || v.outlet === 'open') return;
+  const target = nodes.get(v.outlet);
+  return target?.op === 'fill' && target.high[1] <= v.high[1] ? target : null;
 }
 
 function checkConnections(volumes: readonly TerrainVolume[], intent: WorldIntent, fail: DiagSink) {
@@ -623,6 +635,9 @@ function checkConnections(volumes: readonly TerrainVolume[], intent: WorldIntent
     if (chain.has(v.name)) return reject('has a cyclic reference through ' + [...chain].join(', '));
     if (chain.size >= 64) return reject('exceeds the reference depth');
     chain.add(v.name);
+    const outlet = receivingFill(v, nodes);
+    if (outlet === null) return reject('needs a receiving fill at or below its surface');
+    if (outlet) visit(outlet, chain);
     for (const ref of [v.start, v.end]) {
       if (!ref) continue;
       const [id, member, extra] = ref.split('.');
@@ -660,7 +675,7 @@ function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
         'Check the source bounds and profile values.',
       );
     if (index >= 16) return invalid('exceeds the 16 contributor limit');
-    validateProfile(source, invalid);
+    validateProfile(source, invalid, domains[0]);
     if (source.priority !== undefined) {
       const extent = (band?: readonly number[]) => (band ? 2 * (band[1]! - band[0]!) : Infinity);
       work +=
@@ -691,6 +706,7 @@ function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
 function validateProfile(
   source: WorldIntent['terrains'][number],
   invalid: (reason: string) => void,
+  domain: WorldIntent['terrains'][number] | undefined,
 ) {
   const { altitude, depth, climate, phase, terrace } = source;
   for (const band of [altitude, depth, climate])
@@ -702,7 +718,19 @@ function validateProfile(
     if (error) invalid(error);
   }
   if (source.priority !== undefined) {
-    if (source.frame !== 'world' || source.volumes)
-      invalid('needs a world origin and cannot own volume operations');
+    if (source.frame !== 'world' || source.volumes?.some((v) => v.op !== 'fill'))
+      invalid('needs a world origin and can only select fill profiles');
+    for (const v of source.volumes ?? []) {
+      const owner = domain?.volumes?.find((f) => f.name === v.name && f.op === 'fill');
+      if (
+        connectionShape(v) ||
+        !owner ||
+        owner.body !== v.body ||
+        v.outlet ||
+        v.effect ||
+        !v.preset
+      )
+        invalid('needs a preset for a matching domain fill');
+    }
   }
 }
