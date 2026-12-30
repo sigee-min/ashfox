@@ -347,7 +347,9 @@ const unreachedPacks = (
       const file = joinPackagePath(root, path);
       const source = prep.filesByPath.get(file)?.source;
       if (source === undefined || reached.has(file)) return [];
-      return readWorldPackImports(source, file) ? [{ file, id: `${name}:${subpath}` }] : [];
+      return readWorldPackImports(source, file, prep.packModules)
+        ? [{ file, id: `${name}:${subpath}` }]
+        : [];
     }),
   );
 
@@ -483,7 +485,7 @@ export const compileDirectoryPipeline = <
   if (orphans.length > 0) {
     const source = { configuration, files, evaluateStructureAudit, settings };
     for (const { file } of orphans) {
-      readPackModule({ ...source, virtualLibraries }, file);
+      readPackModule({ ...source, virtualLibraries, packModules: prep.packModules }, file);
     }
     const diagnostics = orphans.map(({ file, id }) => ({
       code: 'workspace.module.orphan',

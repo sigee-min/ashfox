@@ -4,7 +4,7 @@
  */
 export { parseWorldIntent } from './parse';
 export type { ParsedWorldDraft } from './parse';
-export { readWorldPack, readWorldPackImports } from './packRead';
+export { readWorldPack, readWorldPackImports, type WorldPackModules } from './packRead';
 export { WORLD_PACK_KINDS, WORLD_PACK_TABLE } from './packSchema';
 export type { WorldPackKindRule } from './packSchema';
 export { hasValidExteriorPort } from './packs';

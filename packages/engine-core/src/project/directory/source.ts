@@ -7,7 +7,7 @@ import { programTopKind } from '../program/syntax/lex';
 import { lowerSpriteSource, parseSpriteSource } from '../sprite/source';
 import { lowerStructureSource, parseStructureSource } from '../structure/parse';
 import { lowerVfxSource, parseVfxSource } from '../vfx/source';
-import { parseWorldIntent, readWorldPackImports } from '../world/intent';
+import { parseWorldIntent, readWorldPackImports, type WorldPackModules } from '../world/intent';
 import { assertWellFormedSourceText } from '../workspace/path';
 import { parseFailureError } from '../source/failure';
 
@@ -41,6 +41,7 @@ interface SourceInput {
   readonly source: string;
   readonly file: string;
   readonly cache?: NativeSourceCache;
+  readonly packModules?: WorldPackModules;
 }
 
 const read = <T extends object>(
@@ -55,8 +56,12 @@ const structure = (input: SourceInput) =>
 const sound = (input: SourceInput) => read(input, parseSoundUnit, input.cache?.soundUnits);
 const vfx = (input: SourceInput) => read(input, parseVfxSource, input.cache?.vfxUnits);
 
-const parsePackModule = ({ source, file }: SourceInput): NativeSourceMetadata | null => {
-  const pack = readWorldPackImports(source, file);
+const parsePackModule = ({
+  source,
+  file,
+  packModules,
+}: SourceInput): NativeSourceMetadata | null => {
+  const pack = readWorldPackImports(source, file, packModules);
   if (!pack) return null;
   if (pack.diagnostics.length) throw parseFailureError(file, pack.diagnostics);
   const imports = pack.imports.map((path) => ({ path }));
@@ -148,10 +153,11 @@ export const inspectNativeSource = (
   source: string,
   file: string,
   cache?: NativeSourceCache,
+  packModules?: WorldPackModules,
 ): NativeSourceMetadata => {
   assertWellFormedSourceText(source);
   const kind = cache ? cache.readTopKind(file, source, cache.topKinds) : programTopKind(source);
-  const input = { source, file, cache };
+  const input = { source, file, cache, packModules };
   const fixed = inspectFixedKind(kind, input);
   if (fixed) return fixed;
   const model = read(input, parseAssetSource, cache?.assetUnits);

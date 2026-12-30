@@ -38,6 +38,7 @@ export const exportDirectoryWorkspace = (
             files,
             virtualLibraries: virtualLibraries ?? new Map(),
             entryPath: path,
+            packModules: prep.packModules,
             evaluateStructureAudit,
             settings,
           });

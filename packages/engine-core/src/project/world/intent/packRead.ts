@@ -59,7 +59,7 @@ import type {
 
 interface WorldPackHost<G extends WorldSolvedStructure> {
   readonly resolve?: typeof resolveImportPath;
-  readonly modules?: Map<string, NonNullable<ReturnType<typeof parseModule>>>;
+  readonly modules?: WorldPackModules;
   /** Source of a logical path, or undefined; the caller supplies the closure. */
   readonly read: (path: string) => string | undefined;
   /** Evaluates a structure file to its voxel grid; compiler code supplies it. */
@@ -221,6 +221,21 @@ const splitExports = (cursor: Cursor) => {
 };
 
 /** Reads one source: this reader's own exports, and everything else through the block parser. */
+const openModule = (
+  source: string,
+  path: string,
+  diags: WorldIntentDiagnostic[],
+  modules?: WorldPackModules,
+  tokens?: ReturnType<typeof lexProgramSource>,
+) => {
+  const hit = modules?.get(path);
+  if (hit?.source === source) return hit;
+  const before = diags.length;
+  const result = parseModule(source, path, diags, tokens);
+  if (result && diags.length === before) modules?.set(path, result);
+  return result;
+};
+
 const parseModule = (
   source: string,
   path: string,
@@ -250,6 +265,8 @@ const parseModule = (
   }
   return { source, own, top, imports, exports, named };
 };
+
+export type WorldPackModules = Map<string, NonNullable<ReturnType<typeof parseModule>>>;
 
 interface ReadState<G extends WorldSolvedStructure> {
   readonly path: string;
@@ -873,14 +890,8 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
   const diags: WorldIntentDiagnostic[] = [];
   const fail = createDiagSink(path, diags);
   const failed = () => deepFreeze({ pack: null, diagnostics: diags });
-  const modules = host.modules ?? new Map<string, NonNullable<ReturnType<typeof parseModule>>>();
-  const open = (file: string, text: string) => {
-    const parsed = modules.get(file);
-    if (parsed?.source === text) return parsed;
-    const next = parseModule(text, file, diags);
-    if (next) modules.set(file, next);
-    return next;
-  };
+  const modules: WorldPackModules = host.modules ?? new Map();
+  const open = (file: string, text: string) => openModule(text, file, diags, modules);
   const opened = open(path, source);
   if (!opened) return failed();
   const { own, top } = opened;
@@ -939,12 +950,12 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
  * What a pack module names: the modules it imports and the files it exports. Null for a module that
  * writes no export of a pack's own forms.
  */
-export const readWorldPackImports = (source: string, path: string) => {
+export const readWorldPackImports = (source: string, path: string, modules?: WorldPackModules) => {
   const lex = lexProgramSource(source);
   const { tokens } = lex;
   if (!tokens.some((_, at) => startsOwnExport(tokens, at))) return null;
   const diagnostics: WorldIntentDiagnostic[] = [];
-  const opened = parseModule(source, path, diagnostics, lex);
+  const opened = openModule(source, path, diagnostics, modules, lex);
   const imports = opened?.imports.map((stmt) => stmt.path);
   const files = opened?.own.flatMap(({ file }) => (file === undefined ? [] : [file]));
   const named = [...(imports ?? []), ...(files ?? [])];

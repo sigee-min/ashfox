@@ -17,7 +17,11 @@ import {
   SourceFailureError,
   sourceLocation,
 } from '../../project/source/failure';
-import { readWorldPack, type WorldIntentDiagnostic } from '../../project/world/intent';
+import {
+  readWorldPack,
+  type WorldIntentDiagnostic,
+  type WorldPackModules,
+} from '../../project/world/intent';
 import { resolveSettings, type AshfoxSettingsOverride } from '../../settings';
 import type {
   RegionalStructure,
@@ -40,6 +44,7 @@ import {
 
 export interface WorkspaceModuleSource {
   readonly signal?: AbortSignal;
+  readonly packModules?: WorldPackModules;
   /** Already solved within this immutable workspace and settings. */
   readonly preparedStructures?: (path: string) => CompiledObject | undefined;
   readonly configuration: string;
@@ -167,7 +172,7 @@ export const openWorkspace = (source: WorkspaceModuleSource) => {
     if (object.kind !== 'structure') throw new Error(`Not a structure: ${path}`);
     return object.product.grid;
   };
-  const modules: NonNullable<Parameters<typeof readWorldPack>[2]['modules']> = new Map();
+  const modules: WorldPackModules = source.packModules ?? new Map();
   const loadPack = (text: string, path: string): RegionalPack => {
     const loaded = readWorldPack(text, path, {
       modules,
