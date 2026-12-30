@@ -50,6 +50,73 @@ pub type Ground = ExtendedMaterial<RegionalTerrainMaterial, Pages>;
 /// Transmitting panes with the native glass model.
 pub type Pane = ExtendedMaterial<AshfoxGlassMaterial, Pages>;
 
+pub(super) struct Surface {
+    pub(super) terrain: Handle<Ground>,
+    pub(super) solids: [[Handle<Shell>; 2]; 2],
+    pub(super) glass: [Handle<Pane>; 2],
+}
+
+impl Surface {
+    pub(super) fn bind(
+        ecs: &mut World,
+        picture: &super::spawn::WorldPicture,
+        banks: &[super::ready::Bank],
+    ) -> Result<Vec<Self>, Error> {
+        let mut base = AshfoxWetMaterial::default();
+        base.base.emissive = bevy::color::LinearRgba::WHITE;
+        base.base.metallic = 1.;
+        base.base.perceptual_roughness = 1.;
+        if let Some(tex) = &picture.arrays {
+            let ext = &mut base.extension;
+            ext.physical = tex.physical;
+            ext.layer_base = Some(tex.base.clone());
+            ext.layer_mr = Some(tex.mr.clone());
+            ext.layer_normal = Some(tex.normal.clone());
+            ext.layers.uv_scale = 1.;
+            ext.layers.glow_from = tex.glow_from;
+            ext.layers.surfaces = tex.surfaces;
+        }
+        let mut mask = base.clone();
+        mask.base.alpha_mode = AlphaMode::Mask(0.5);
+        let mut pane = AshfoxGlassMaterial::default();
+        pane.base.base.alpha_mode = AlphaMode::Premultiplied;
+        let ground = ecs
+            .resource::<Assets<super::material::RegionalTerrainMaterial>>()
+            .get(&picture.surfaces.as_ref().ok_or(Error::Unavailable)?.terrain)
+            .ok_or(Error::Unavailable)?
+            .clone();
+        Ok(banks
+            .iter()
+            .map(|bank| {
+                let pages = |shading| Pages {
+                    data: bank.buffer.clone(),
+                    shading,
+                };
+                Surface {
+                    terrain: ecs.resource_mut::<Assets<Ground>>().add(Ground {
+                        base: ground.clone(),
+                        extension: pages(Shading::Ground),
+                    }),
+                    solids: [Shading::Shell, Shading::Block].map(|mode| {
+                        [&base, &mask].map(|value| {
+                            ecs.resource_mut::<Assets<Shell>>().add(Shell {
+                                base: value.clone(),
+                                extension: pages(mode),
+                            })
+                        })
+                    }),
+                    glass: [Shading::Shell, Shading::Pane].map(|mode| {
+                        ecs.resource_mut::<Assets<Pane>>().add(Pane {
+                            base: pane.clone(),
+                            extension: pages(mode),
+                        })
+                    }),
+                }
+            })
+            .collect())
+    }
+}
+
 pub(super) fn register<M: Material>(app: &mut App)
 where
     M::Data: Eq + std::hash::Hash + Clone,
@@ -232,7 +299,7 @@ fn select_faces(
 /// One native indexed mesh per size class, irrespective of the placement,
 /// palette and generation. Only terrain and glass keep full brick bounds.
 #[derive(Default)]
-pub struct Buckets(std::collections::BTreeMap<u32, Handle<Mesh>>);
+pub(super) struct Buckets(std::collections::BTreeMap<u32, Handle<Mesh>>);
 impl Buckets {
     fn select(&mut self, world: &mut World, count: u32) -> Mesh3d {
         let size = count.next_power_of_two();
@@ -244,7 +311,7 @@ impl Buckets {
         )
     }
 
-    /// Create a culled draw for a tile and material group, hidden when empty.
+    /// Create a culled draw for a nonempty material group.
     pub fn spawn<M: Material>(
         &mut self,
         world: &mut World,
@@ -287,11 +354,7 @@ impl Buckets {
                 NoAutoAabb,
                 draw.bounds(group)
                     .unwrap_or_else(|| Aabb::from_min_max(min, min + Vec3::splat(16.))),
-                if count == 0 {
-                    Visibility::Hidden
-                } else {
-                    Visibility::Inherited
-                },
+                Visibility::Inherited,
             ))
             .id();
         if group < GLASS {
@@ -311,7 +374,14 @@ impl Buckets {
         Ok(id)
     }
     /// Switch the mesh size, tag and visibility after a successful commit.
-    pub fn update(&mut self, world: &mut World, entity: Entity, draw: Draw, group: usize) {
+    pub fn update(
+        &mut self,
+        world: &mut World,
+        entity: Entity,
+        draw: Draw,
+        group: usize,
+        shown: bool,
+    ) {
         let count = draw.counts[group];
         let bucket = self.select(world, count);
         let mut row = world.entity_mut(entity);
@@ -322,7 +392,7 @@ impl Buckets {
         row.get_mut::<Mesh3d>().unwrap().set_if_neq(bucket);
         row.get_mut::<Visibility>()
             .unwrap()
-            .set_if_neq(if count == 0 {
+            .set_if_neq(if !shown || count == 0 {
                 Visibility::Hidden
             } else {
                 Visibility::Inherited
@@ -331,7 +401,73 @@ impl Buckets {
 }
 
 use ashfox_bevy_look::impact_lights::{FixtureCaster, LightInstance, LightOwnerId};
-use ashfox_voxel_core::{Geometry, quad_owner};
+use ashfox_voxel_core::{Geometry, Quad, quad_owner};
+// The packed ranks are monotonic within a brick. Decode only the two
+// extreme corners per material group, in the same signed basis as voxel.wgsl.
+#[derive(Clone, Copy)]
+struct QuadBounds {
+    low: UVec3,
+    high: UVec3,
+}
+impl QuadBounds {
+    fn include(&mut self, [lo, hi]: Quad) {
+        if lo >> 30 == 3 {
+            return;
+        }
+        let axis = (lo >> 30) as usize;
+        let u = if axis == 0 { 2 } else { 0 };
+        let v = 3 - axis - u;
+        let mut low = UVec3::new(lo, lo >> 10, lo >> 20) & UVec3::splat(1023);
+        low[axis] += (hi >> 20) & 1;
+        let mut high = low;
+        high[u] += (hi & 1023) + 1;
+        high[v] += ((hi >> 10) & 1023) + 1;
+        self.low = self.low.min(low);
+        self.high = self.high.max(high);
+    }
+
+    fn local(self, fractions: &[f32], yaw: u8) -> Aabb {
+        if self.low == UVec3::MAX {
+            return Aabb::default();
+        }
+        let corner = |p: UVec3| {
+            let [x, y, z] = p.to_array().map(|r| {
+                let fraction = match r & 63 {
+                    0 => 0.,
+                    n => fractions[n as usize - 1],
+                };
+                (r >> 6) as f32 + fraction
+            });
+            match yaw {
+                0 => Vec3::new(x, y, z),
+                1 => Vec3::new(-z, y, x),
+                2 => Vec3::new(-x, y, -z),
+                _ => Vec3::new(z, y, -x),
+            }
+        };
+        let (a, b) = (corner(self.low), corner(self.high));
+        // Round outwards across the center/half-extent conversion on a 16-cell brick.
+        let margin = Vec3::splat(32. * f32::EPSILON);
+        Aabb::from_min_max(a.min(b) - margin, a.max(b) + margin)
+    }
+}
+
+fn shell_spans(ends: &[u32; 13]) -> [std::ops::Range<usize>; 2] {
+    [0..ends[5] as usize, ends[5] as usize..ends[11] as usize]
+}
+
+pub(super) fn shell_bounds((brick, quads, ends): Geometry, yaw: u8) -> [Aabb; 2] {
+    shell_spans(ends).map(|span| {
+        let mut bounds = QuadBounds {
+            low: UVec3::MAX,
+            high: UVec3::ZERO,
+        };
+        for &quad in &quads[span] {
+            bounds.include(quad);
+        }
+        bounds.local(brick.palette().fractions(), yaw)
+    })
+}
 
 pub(super) struct ShellCasters {
     pub instance: LightInstance,
@@ -354,12 +490,10 @@ impl ShellCasters {
                     .then_some((cell.1.map(|k| k.rem_euclid(16) as u32), source))
             })
             .collect();
-        let mut start = 0;
-        [ends[5], ends[11]].map(|end| {
-            let first = start;
-            start = end as usize;
+        shell_spans(ends).map(|span| {
+            let first = span.start;
             let mut groups = std::collections::BTreeMap::<_, Vec<u32>>::new();
-            for i in first..start {
+            for i in span {
                 let owner = quad_owner(quads, i).expect("verified shell geometry");
                 split_face(&mut groups, (i - first) as u32, owner, &cells);
             }

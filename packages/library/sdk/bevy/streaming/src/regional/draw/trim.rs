@@ -125,7 +125,7 @@ pub(super) struct DetailSet {
     anchors: Vec<Anchor>,
     pages: [VisibilityPage; 2],
     records: [Vec<[u8; 4]>; 2],
-    samples: std::sync::Mutex<[Vec<u8>; 2]>,
+    samples: [Vec<u8>; 2],
     dirty: bool,
     active: usize,
 }
@@ -135,7 +135,7 @@ impl DetailSet {
         world: &Live,
         section: &Section,
         placement: u64,
-    ) -> Result<(Self, [VisibilityPage; 2]), Error> {
+    ) -> Result<Self, Error> {
         let mut anchors = Vec::new();
         let words = section.trim.sets as usize + 1;
         let mut initial = vec![[0u8; 4]; words];
@@ -171,25 +171,35 @@ impl DetailSet {
                 },
             ),
         });
-        Ok((
-            Self {
-                placement,
-                samples: std::sync::Mutex::new(std::array::from_fn(|_| vec![0; anchors.len()])),
-                dirty: false,
-                anchors,
-                pages: pages.clone(),
-                records: [initial.clone(), initial],
-                active: 0,
-            },
+        Ok(Self {
+            placement,
+            samples: std::array::from_fn(|_| vec![0; anchors.len()]),
+            dirty: false,
+            anchors,
             pages,
-        ))
+            records: [initial.clone(), initial],
+            active: 0,
+        })
     }
 
-    // Capture the actual shell upload, including the face outside each support.
-    // The loading jobs can deliver bricks of the same placement in parallel.
-    fn sample(&self, bank: usize, key: [i32; 3], bytes: &[u8]) {
-        let mut samples = self.samples.lock().unwrap();
-        for (anchor, sky) in self.anchors.iter().zip(&mut samples[bank]) {
+    pub(super) fn index(sets: &[Self], placement: u64) -> Option<usize> {
+        sets.binary_search_by_key(&placement, |set| set.placement)
+            .ok()
+    }
+
+    fn prepare(&mut self) -> usize {
+        let next = self.active ^ 1;
+        if !self.dirty {
+            let [src, dst] = self.samples.get_disjoint_mut([self.active, next]).unwrap();
+            dst.copy_from_slice(src);
+            self.dirty = true;
+        }
+        next
+    }
+
+    pub(super) fn sample(&mut self, key: [i32; 3], bytes: &[u8], initial: bool) {
+        let bank = if initial { 0 } else { self.prepare() };
+        for (anchor, sky) in self.anchors.iter().zip(&mut self.samples[bank]) {
             let (brick, j) = ashfox_voxel_core::address(anchor.support.1);
             if brick == key {
                 *sky = (0..6)
@@ -199,22 +209,6 @@ impl DetailSet {
             }
         }
     }
-    pub(super) fn load(&self, key: [i32; 3], bytes: &[u8]) {
-        self.sample(0, key, bytes);
-    }
-    pub(super) fn update(&mut self, key: [i32; 3], bytes: &[u8]) {
-        if !self.dirty {
-            let [src, dst] = self
-                .samples
-                .get_mut()
-                .unwrap()
-                .get_disjoint_mut([self.active, self.active ^ 1])
-                .unwrap();
-            dst.copy_from_slice(src);
-            self.dirty = true;
-        }
-        self.sample(self.active ^ 1, key, bytes);
-    }
     pub(super) fn reset(&mut self) {
         self.dirty = false;
     }
@@ -223,11 +217,7 @@ impl DetailSet {
         for row in &mut *rows {
             row[1] = 0;
         }
-        for (a, &sky) in self
-            .anchors
-            .iter()
-            .zip(&self.samples.get_mut().unwrap()[bank])
-        {
+        for (a, &sky) in self.anchors.iter().zip(&self.samples[bank]) {
             let open = &mut rows[a.id as usize][1];
             *open = (*open).max(sky);
         }
@@ -236,40 +226,34 @@ impl DetailSet {
         self.resolve(0);
         queue.write_buffer(&self.pages[0].data, 0, self.records[0].as_flattened());
     }
-    pub(super) fn stage(&mut self, queue: &RenderQueue, diff: &WorldDiff) -> Option<(u64, usize)> {
+    pub(super) fn stage(&mut self, queue: &RenderQueue, diff: &WorldDiff) {
         let mut changed = diff.anchors(&self.anchors).peekable();
         if !self.dirty && changed.peek().is_none() {
-            return None;
+            return;
         }
         let next = self.active ^ 1;
-        if !self.dirty {
-            let [src, dst] = self
-                .samples
-                .get_mut()
-                .unwrap()
-                .get_disjoint_mut([self.active, next])
-                .unwrap();
-            dst.copy_from_slice(src);
-        }
         let [src, dst] = self.records.get_disjoint_mut([self.active, next]).unwrap();
         dst.copy_from_slice(src);
         for (id, show) in changed {
             let n = &mut dst[id as usize][0];
             *n = if show { *n - 1 } else { *n + 1 };
         }
+        self.prepare();
         self.resolve(next);
-        let samples = self.samples.get_mut().unwrap();
+        let samples = &self.samples;
         if self.records[next] == self.records[self.active] && samples[next] == samples[self.active]
         {
-            return None;
+            self.dirty = false;
+            return;
         }
         queue.write_buffer(&self.pages[next].data, 0, self.records[next].as_flattened());
-        Some((self.placement, next))
     }
-    pub(super) fn commit(&mut self, id: u64, slot: usize) {
-        if self.placement == id {
-            self.active = slot;
+    pub(super) fn commit(&mut self) -> Option<usize> {
+        if !std::mem::take(&mut self.dirty) {
+            return None;
         }
+        self.active ^= 1;
+        Some(self.active)
     }
 }
 
@@ -368,7 +352,8 @@ pub(super) fn partition(
         return Err(Error::Invalid);
     };
     let section = &linked.data.sections[*section];
-    let (banks, slot) = &pages.details[&owner];
+    let sets = &pages.details;
+    let detail = &sets[DetailSet::index(sets, owner).ok_or(Error::Invalid)?];
     let gltf = ecs
         .resource::<Assets<Gltf>>()
         .get(file)
@@ -447,9 +432,23 @@ pub(super) fn partition(
                 .get::<MeshMaterial3d<AshfoxGlassMaterial>>(entity)
                 .is_some()
             {
-                bind::<AshfoxGlassMaterial>(ecs, entity, generation, owner, banks, *slot)?;
+                bind::<AshfoxGlassMaterial>(
+                    ecs,
+                    entity,
+                    generation,
+                    owner,
+                    &detail.pages,
+                    detail.active,
+                )?;
             } else {
-                bind::<AshfoxWetMaterial>(ecs, entity, generation, owner, banks, *slot)?;
+                bind::<AshfoxWetMaterial>(
+                    ecs,
+                    entity,
+                    generation,
+                    owner,
+                    &detail.pages,
+                    detail.active,
+                )?;
             }
         }
     }
