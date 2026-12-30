@@ -295,6 +295,13 @@ structure mini_oak {
   limb { from = (4b, -1.2b, 4b); to = (4b, 5.5b, 4b); radius = 0.3; end_radius = 0.1; block = bark; }
   canopy { at = (4b, 6.2b, 4b); radii = (2.0, 1.8, 2.0); block = leaves; density = 84; hollow = 26; }
 }`;
+    const standardTrees = new Map(
+      [...stdLib]
+        .filter(
+          ([id]) => id.startsWith('std/asset/tree/') || id === 'std/asset/street/urban_street_tree',
+        )
+        .map(([id, source]) => [id.split('/').pop()!, source]),
+    );
     const compileFixture = (
       entryName: string,
       source: string,
@@ -337,17 +344,44 @@ structure mini_oak {
       assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
       const prod = compiled.products[0]!;
       assert.equal(prod.kind, 'structure');
-      for (const { grid: g } of [prod.structure, ...Object.values(prod.variants ?? {})]) {
+      for (const [design, { grid: g }] of Object.entries({
+        default: prod.structure,
+        ...prod.variants,
+      })) {
         if (g.auditProfile !== 'tree') continue;
         const [w, , d] = g.size,
           layer = w * d,
-          bark = new Set<number>();
-        for (const i of cellIndices(g.voxels))
-          if (g.states[readCell(g.voxels, i)]!.descriptor.bark) bark.add(i);
-        assert.ok(bark.size, entryName);
-        if (entryName === 'silver_birch' && g === prod.structure.grid) {
-          // The slender birch's forward tip broke through the leaf edge at (5, 9, 7).
-          assert.ok(!bark.has((9 - g.originY!) * layer + 7 * w + 5));
+          bark = new Set<number>(),
+          leaves = new Set<number>(),
+          rows = new Set<number>(),
+          row = (i: number) => Math.floor(i / layer),
+          label = `${entryName}/${design}`;
+        for (const i of cellIndices(g.voxels)) {
+          const block = g.states[readCell(g.voxels, i)]!.descriptor;
+          if (block.bark) bark.add(i);
+          if (block.foliage) {
+            leaves.add(i);
+            rows.add(row(i));
+          }
+        }
+        assert.ok(bark.size, label);
+        if (standardTrees.has(entryName)) {
+          const beside = (i: number) => [i - 1, i + 1, i - w, i + w],
+            low = Math.min(...rows),
+            high = Math.max(...rows),
+            hangs = /tags = \[.*\bwillow\b/.test(source),
+            // Willow curtains hang below the lowest leaves that touch wood.
+            inner = [...leaves].filter((i) => !hangs || beside(i).some((j) => bark.has(j))),
+            crown = Math.min(...inner.map(row));
+          assert.ok(!hangs || crown - low >= 3, label);
+          assert.ok(high >= row(Math.max(...bark)) + 2, label);
+          assert.equal(rows.size, high - low + 1, label);
+          for (const i of bark) {
+            if (row(i) < crown) continue;
+            assert.ok(i % w > 0 && i % w < w - 1, label);
+            for (const j of beside(i))
+              assert.ok(row(j) === row(i) && (leaves.has(j) || bark.has(j)), label);
+          }
         }
         const seen = new Set([bark.values().next().value!]);
         for (const i of seen)
@@ -363,9 +397,7 @@ structure mini_oak {
       return buildStructureGlbBytes(prod.structure, { includeLods: true });
     };
 
-    for (const [id, source] of stdLib)
-      if (/^structure /m.test(source) && source.includes('tags = [tree'))
-        compileFixture(id.split('/').pop()!, source, true);
+    for (const [name, source] of standardTrees) compileFixture(name, source, true);
     const combined = { maxColors: 2 };
     const hallDef = compileFixture('ground_hall', groundStructSrc, true);
     const hallDefCold = compileFixture('ground_hall', groundStructSrc, false);
