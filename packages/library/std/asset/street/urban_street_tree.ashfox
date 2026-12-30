@@ -31,57 +31,47 @@ structure urban_street_tree {
     oak = tree.Oak.leaves;
   }
 
-  // Broad, offset shoulders over two short scaffold branches.
+  // Broad, offset shoulders above a clear stem.
   repeat { axis = y; count = plane;
     box { from = (1b, 4b, 1b); to = (3b, 10b, 3b); block = linden; }
     box { from = (0b, 6b, 1b); to = (0b, 7b, 2b); block = linden; }
     box { from = (4b, 7b, 2b); to = (4b, 9b, 3b); block = linden; }
     box { from = (2b, 11b, 1b); to = (2b, 11b, 3b); block = linden; }
     box { from = (1b, 11b, 2b); to = (1b, 11b, 2b); block = linden; }
+    box { from = (0b, 5b, 2b); to = (0b, 6b, 3b); block = linden; }
     box { from = (2b, -2b, 2b); to = (2b, 9b, 2b); block = oak_bark; }
-    box { from = (1b, 4b, 2b); to = (1b, 4b, 2b); block = oak_bark; }
-    box { from = (3b, 5b, 2b); to = (3b, 6b, 2b); block = oak_bark; }
   }
 
   // Low skirts draw in to a single upright leader.
   repeat { axis = y; count = linden_form;
-    box { from = (1b, 4b, 1b); to = (3b, 8b, 3b); block = linden; }
-    box { from = (1b, 3b, 1b); to = (1b, 3b, 2b); block = linden; }
-    box { from = (3b, 3b, 2b); to = (3b, 3b, 3b); block = linden; }
+    box { from = (1b, 3b, 1b); to = (3b, 8b, 3b); block = linden; }
     box { from = (1b, 9b, 1b); to = (2b, 9b, 3b); block = linden; }
     box { from = (3b, 9b, 2b); to = (3b, 9b, 2b); block = linden; }
     box { from = (2b, 10b, 1b); to = (2b, 10b, 3b); block = linden; }
     box { from = (2b, 11b, 2b); to = (2b, 11b, 2b); block = linden; }
     box { from = (2b, -2b, 2b); to = (2b, 7b, 2b); block = oak_bark; }
-    box { from = (3b, 4b, 2b); to = (3b, 5b, 2b); block = oak_bark; }
-    box { from = (1b, 5b, 2b); to = (1b, 6b, 2b); block = oak_bark; }
   }
 
   // Three staggered fans climb a pale central stem.
   repeat { axis = y; count = ginkgo_form;
-    box { from = (1b, 4b, 1b); to = (3b, 5b, 3b); block = ginkgo; }
+    box { from = (1b, 4b, 1b); to = (3b, 8b, 3b); block = ginkgo; }
     box { from = (4b, 4b, 1b); to = (4b, 5b, 2b); block = ginkgo; }
-    box { from = (2b, 6b, 1b); to = (3b, 6b, 3b); block = ginkgo; }
-    box { from = (1b, 7b, 1b); to = (3b, 8b, 3b); block = ginkgo; }
     box { from = (2b, 9b, 1b); to = (2b, 9b, 3b); block = ginkgo; }
     box { from = (1b, 10b, 1b); to = (3b, 10b, 3b); block = ginkgo; }
     box { from = (2b, 11b, 1b); to = (3b, 11b, 2b); block = ginkgo; }
+    box { from = (0b, 7b, 2b); to = (0b, 8b, 3b); block = ginkgo; }
     box { from = (2b, -2b, 2b); to = (2b, 8b, 2b); block = birch_bark; }
-    box { from = (3b, 4b, 2b); to = (3b, 5b, 2b); block = birch_bark; }
-    box { from = (1b, 7b, 2b); to = (1b, 7b, 2b); block = birch_bark; }
   }
 
-  // A low west bough balances the eastward lean of the high crown.
+  // A low west lobe balances the eastward lean of the high crown.
   repeat { axis = y; count = oak_form;
     box { from = (0b, 5b, 1b); to = (2b, 7b, 3b); block = oak; }
-    box { from = (1b, 4b, 1b); to = (2b, 4b, 3b); block = oak; }
+    box { from = (1b, 4b, 1b); to = (3b, 4b, 3b); block = oak; }
     box { from = (1b, 6b, 0b); to = (1b, 7b, 0b); block = oak; }
-    box { from = (3b, 6b, 1b); to = (3b, 7b, 3b); block = oak; }
+    box { from = (3b, 5b, 1b); to = (3b, 7b, 3b); block = oak; }
     box { from = (2b, 8b, 1b); to = (4b, 10b, 3b); block = oak; }
     box { from = (4b, 7b, 1b); to = (4b, 7b, 2b); block = oak; }
     box { from = (3b, 11b, 1b); to = (4b, 11b, 2b); block = oak; }
-    box { from = (2b, -2b, 2b); to = (2b, 6b, 2b); block = oak_bark; }
-    box { from = (1b, 4b, 2b); to = (1b, 5b, 2b); block = oak_bark; }
-    box { from = (3b, 6b, 2b); to = (3b, 8b, 2b); block = oak_bark; }
+    box { from = (2b, -2b, 2b); to = (2b, 7b, 2b); block = oak_bark; }
   }
 }

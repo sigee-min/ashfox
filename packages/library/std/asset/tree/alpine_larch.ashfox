@@ -1,0 +1,68 @@
+ashfox 1
+// Mountain larches with low, high and wind-leaning crowns.
+structure alpine_larch {
+  import "std/structure/tree/palette" as pal;
+
+  density = 1;
+  seed = 39726;
+  size = (13b, 18b, 13b);
+  traits { tags = [tree, forest, conifer]; }
+  origin_y = -2;
+
+  outputs = [glb, java_structure];
+
+  params {
+    use_larch = 1;
+    use_upland = 0;
+    use_leaning = 0;
+  }
+
+  export design larch_gold {}
+  export design upland_larch { use_larch: int = 0; use_upland: int = 1; }
+  export design leaning_larch { use_larch: int = 0; use_leaning: int = 1; }
+
+  palette {
+    bark = pal.Pine.bark;
+    larch = pal.Accent.larch;
+  }
+
+  // Autumn gold, with wide lower whorls.
+  repeat { axis = y; count = use_larch;
+    canopy { at = (6b, 4b, 6b); radii = (3.8, 1.7, 3.6); block = larch; density = 100; }
+    canopy { at = (6b, 7b, 6b); radii = (3.3, 2, 3.2); block = larch; density = 100; }
+    canopy { at = (6b, 10b, 6b); radii = (2.5, 2, 2.4); block = larch; density = 100; }
+    canopy { at = (6b, 13b, 6b); radii = (1.7, 2, 1.7); block = larch; density = 100; }
+    limb { from = (6b, -1.6b, 6b); to = (6b, 11b, 6b); mid = (6.08b, 6.2b, 5.96b); radius = 0.42; end_radius = 0.065; block = bark; }
+    limb { from = (6.04b, 1.15b, 5.98b); to = (7.7b, -0.3b, 6.45b); mid = (6.9b, 0.3b, 6.22b); radius = 0.24; end_radius = 0.08; block = bark; }
+    limb { from = (6.04b, 1.1b, 5.98b); to = (4.35b, -0.3b, 5.55b); mid = (5.18b, 0.28b, 5.76b); radius = 0.23; end_radius = 0.078; block = bark; }
+    limb { from = (6.04b, 1.05b, 5.98b); to = (5.65b, -0.3b, 7.65b); mid = (5.84b, 0.25b, 6.82b); radius = 0.22; end_radius = 0.075; block = bark; }
+    limb { from = (6b, 4b, 6b); to = (8b, 5b, 6b); radius = 0.21; end_radius = 0.09; block = bark; }
+    limb { from = (6b, 5b, 6b); to = (5b, 6b, 6b); radius = 0.21; end_radius = 0.09; block = bark; }
+  }
+
+  // A short, upright leader above a high skirt.
+  repeat { axis = y; count = use_upland;
+    canopy { at = (6b, 7b, 6b); radii = (3.6, 1.7, 3.5); block = larch; density = 100; }
+    canopy { at = (6b, 9.5b, 6b); radii = (2.7, 1.9, 2.7); block = larch; density = 100; }
+    canopy { at = (6b, 12b, 6b); radii = (1.7, 1.9, 1.7); block = larch; density = 100; }
+    limb { from = (6b, -1.6b, 6b); to = (6b, 10b, 6b); mid = (5.75b, 5.6b, 6.15b); radius = 0.48; end_radius = 0.075; block = bark; }
+    limb { from = (5.92b, 1.35b, 6.05b); to = (8.1b, -0.35b, 6.6b); mid = (7.05b, 0.38b, 6.32b); radius = 0.28; end_radius = 0.09; block = bark; }
+    limb { from = (5.92b, 1.3b, 6.05b); to = (3.85b, -0.35b, 5.45b); mid = (4.85b, 0.35b, 5.75b); radius = 0.27; end_radius = 0.085; block = bark; }
+    limb { from = (5.92b, 1.25b, 6.05b); to = (5.6b, -0.35b, 8.05b); mid = (5.75b, 0.32b, 7.05b); radius = 0.26; end_radius = 0.085; block = bark; }
+    limb { from = (5.92b, 1.2b, 6.05b); to = (6.45b, -0.35b, 4.0b); mid = (6.18b, 0.3b, 5.0b); radius = 0.25; end_radius = 0.08; block = bark; }
+    limb { from = (6b, 7b, 6b); to = (7b, 8b, 6b); radius = 0.21; end_radius = 0.09; block = bark; }
+    limb { from = (6b, 8b, 6b); to = (5b, 9b, 6b); radius = 0.21; end_radius = 0.09; block = bark; }
+  }
+
+  // Short leeward crown above a leaning bole.
+  repeat { axis = y; count = use_leaning;
+    canopy { at = (7b, 6b, 6b); radii = (3.5, 1.7, 3.4); block = larch; density = 100; }
+    canopy { at = (8b, 8.5b, 6b); radii = (2.7, 1.9, 2.6); block = larch; density = 100; }
+    canopy { at = (9b, 11b, 6b); radii = (1.7, 1.9, 1.7); block = larch; density = 100; }
+    limb { from = (6b, -1.6b, 6b); to = (8b, 9b, 6b); mid = (7.2b, 5.1b, 6.3b); radius = 0.48; end_radius = 0.08; block = bark; }
+    limb { from = (6.25b, 1.35b, 6.06b); to = (3.8b, -0.35b, 5.7b); mid = (4.95b, 0.45b, 5.88b); radius = 0.31; end_radius = 0.095; block = bark; }
+    limb { from = (6.25b, 1.3b, 6.06b); to = (8.3b, -0.35b, 6.55b); mid = (7.3b, 0.38b, 6.3b); radius = 0.26; end_radius = 0.085; block = bark; }
+    limb { from = (6.25b, 1.25b, 6.06b); to = (5.9b, -0.35b, 8.1b); mid = (6.08b, 0.35b, 7.1b); radius = 0.25; end_radius = 0.08; block = bark; }
+    limb { from = (7b, 6b, 6b); to = (9b, 6b, 6b); radius = 0.21; end_radius = 0.09; block = bark; }
+  }
+}

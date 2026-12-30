@@ -37,7 +37,7 @@
 
 구조물 자체의 각 `export design`은 변형입니다. 필드(가져온 `alias.Design.field` 값 포함)가 같은 이름의 params를 덮어쓰고 파생 params는 순서대로 다시 계산됩니다. 워크스페이스 컴파일은 각 디자인(예: `young`, `mature` 성장 단계)을 `variants.<design>` 아래 별도의 결정적 구조물 산출물로 제공합니다.
 
-표준 나무 수종은 `std/asset/tree/<species>`(가로수는 `std/asset/street/urban_street_tree`)에 정의됩니다. 가로수 등급(`urban_street_tree`)은 1.4m 그레이트 구덩이 안에 곧은 줄기를 세우며 높이 6.2~7.5m, 수관 폭 3~4m, 최소 통과 높이 2.4m입니다. 마당 등급(`orchard_tree`, `blossom_maple`)은 높이 5~8m, 수관 폭 최대 6m, 최소 통과 높이 2.2m입니다. 숲 등급 수종은 더 큰 개별 크기 범위와 경사면에 밀착하는 버팀뿌리를 유지합니다. `alpine_snag`, `blossom_maple`, `savanna_cypress`, `urban_street_tree`처럼 디자인에 따라 수피·잎·잎 없는 고사목 형태가 바뀌는 나무는 각 형태의 연산을 `repeat`으로 묶고 디자인에서 `count`를 정합니다(`1`은 선택 형태를 실행, `0`은 깔끔하게 생략).
+표준 나무 수종은 `std/asset/tree/<species>`(가로수는 `std/asset/street/urban_street_tree`)에 정의됩니다. 가로수 등급(`urban_street_tree`)은 1.4m 그레이트 구덩이 안에 곧은 줄기를 세우며 높이 6.2~7.5m, 수관 폭 3~4m, 최소 통과 높이 2.4m입니다. 마당 등급(`orchard_tree`, `blossom_maple`)은 높이 5~8m, 수관 폭 최대 6m, 최소 통과 높이 2.2m입니다. 숲 등급 수종은 더 큰 개별 크기 범위와 경사면에 밀착하는 버팀뿌리를 유지합니다. `alpine_larch`, `blossom_maple`, `savanna_cypress`, `urban_street_tree`처럼 디자인에 따라 수피·잎·수관 형태가 바뀌는 나무는 각 형태의 연산을 `repeat`으로 묶고 디자인에서 `count`를 정합니다(`1`은 선택 형태를 실행, `0`은 깔끔하게 생략).
 
 {{source-code:0}}
 
