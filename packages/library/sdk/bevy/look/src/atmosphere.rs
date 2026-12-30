@@ -13,8 +13,11 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::{Image, ImageSampler};
 #[cfg(feature = "render")]
 use bevy::render::render_resource::{
-    Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
+    Extent3d, TexelCopyBufferLayout, Texture, TextureDimension, TextureFormat,
+    TextureViewDescriptor, TextureViewDimension,
 };
+#[cfg(feature = "render")]
+use bevy::render::renderer::RenderQueue;
 
 /// WGSL counterpart of [`eval_physical_sky`] and [`eval_sun_disc`].
 pub const ASHFOX_ATMOSPHERE_WGSL: &str = include_str!("atmosphere.wgsl");
@@ -718,6 +721,33 @@ fn sky_cubemap(size: u32, mip_levels: u32, sample: impl Fn([f32; 3]) -> [f32; 3]
     });
     image.sampler = ImageSampler::linear();
     image
+}
+
+/// Writes every face and mip of [`sky_cubemap`] data into an existing texture of the same shape.
+#[cfg(feature = "render")]
+pub(crate) fn write_sky_cubemap(queue: &RenderQueue, texture: &Texture, mut data: &[u8]) {
+    const TEXEL_BYTES: u32 = 8;
+    for face in 0..6 {
+        for mip in 0..texture.mip_level_count() {
+            let side = texture.width() >> mip;
+            let (level, rest) = data.split_at((side * side * TEXEL_BYTES) as usize);
+            let mut target = texture.as_image_copy();
+            target.mip_level = mip;
+            target.origin.z = face;
+            let layout = TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(side * TEXEL_BYTES),
+                rows_per_image: None,
+            };
+            let size = Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: 1,
+            };
+            queue.write_texture(target, level, layout, size);
+            data = rest;
+        }
+    }
 }
 
 /// Builds matching Bevy `EnvironmentMapLight` diffuse and specular `Rgba16Float` cubemaps

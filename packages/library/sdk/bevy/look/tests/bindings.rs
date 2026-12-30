@@ -801,6 +801,17 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     let late = (lc, on.clone(), mk(Some(norm.clone()), Some(mr.clone())));
     let cam2 = a.world_mut().spawn(late).id();
     a.update();
+    // Two cameras of one key share one pair, and a new plan adds no image.
+    let pairs = |a: &App| {
+        let w = a.world();
+        let pair = [cam, cam2].map(|e| w.get::<EMap>(e).unwrap());
+        let pair = pair.map(|m| [m.diffuse_map.id(), m.specular_map.id()]);
+        (pair, w.resource::<Assets<Image>>().len())
+    };
+    let lit = pairs(&a);
+    set(&mut a, "noon", EnvironmentEnergySource::default());
+    a.update();
+    assert!(lit.0[0] == lit.0[1] && pairs(&a) == lit);
     let w = a.world_mut();
     assert!(w.get::<Atmo>(cam).is_none() && w.get::<DistanceFog>(cam).is_none());
     assert!(
@@ -1226,7 +1237,75 @@ fn offscreen_water_fixtures_and_room_lighting() {
     a.add_plugins((DefaultPlugins.set(render), AshfoxLookPlugin::new()));
     a.finish();
     a.cleanup();
+    // A new plan in every frame keeps the sky light. It alone lights a matte floor on the left
+    // and a rough mirror of the lower mips on the right.
+    let day = pr("sky", ATMO.as_bytes(), Some("noon")).unwrap();
+    let mut night = pr("sky", ATMO.as_bytes(), Some("night")).unwrap();
+    night.exposure = day.exposure;
+    let publish = |a: &mut App, plan: &AshfoxLookPlan| {
+        let mut registry = a.world_mut().resource_mut::<AshfoxLookRegistry>();
+        registry.set(plan.clone()).unwrap();
+    };
+    publish(&mut a, &day);
     let w = a.world_mut();
+    let mut stage = [(-5., 0.), (5., 1.)]
+        .map(|(x, metallic)| {
+            let surface: Handle<StandardMaterial> = w.add_asset(StandardMaterial {
+                metallic,
+                perceptual_roughness: 0.6,
+                ..default()
+            });
+            let half =
+                Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(5.))).translated_by(Vec3::X * x);
+            let half = Mesh3d(w.add_asset(half));
+            w.spawn((half, MeshMaterial3d(surface))).id()
+        })
+        .to_vec();
+    let target = Image::new_target_texture(64, 64, TextureFormat::Rgba8UnormSrgb, None);
+    let target: Handle<Image> = w.add_asset(target);
+    let look = ashfox_bevy_look::render::AshfoxLookCamera {
+        key: AssetKey::new("sky").unwrap(),
+    };
+    let above = Transform::from_xyz(0., 5., 0.).looking_at(Vec3::ZERO, Vec3::Z);
+    let into = RenderTarget::from(target.clone());
+    stage.push(w.spawn((Camera3d::default(), look, into, above)).id());
+    (0..8).for_each(|_| a.update());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let plans = [&day, &day, &day, &day, &night];
+    for (frame, plan) in plans.iter().enumerate() {
+        publish(&mut a, plan);
+        let tx = tx.clone();
+        let mut shot = a.world_mut().spawn(Screenshot::image(target.clone()));
+        shot.observe(move |s: On<ScreenshotCaptured>| {
+            let lit = [16, 48].map(|x| s.image.get_color_at(x, 32).unwrap().to_linear().to_vec3());
+            let _ = tx.send((frame, lit.map(Vec3::element_sum)));
+        });
+        a.update();
+    }
+    let mut lit = Vec::new();
+    for _ in 0..600 {
+        a.update();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        lit.extend(rx.try_iter());
+        if lit.len() == plans.len() {
+            break;
+        }
+    }
+    lit.sort_by_key(|f| f.0);
+    assert_eq!(lit.len(), plans.len());
+    for i in 0..2 {
+        let day = lit[0].1[i];
+        assert!(day > 0.1 && lit[4].1[i] < 0.1 * day, "{lit:?}");
+        assert!(
+            lit[..4].iter().all(|f| (f.1[i] / day - 1.).abs() < 0.02),
+            "{lit:?}"
+        );
+    }
+    let w = a.world_mut();
+    stage.into_iter().for_each(|e| {
+        w.despawn(e);
+    });
+    w.insert_resource(bevy::light::GlobalAmbientLight::default());
     let image = Image::new_target_texture(4, 4, TextureFormat::Rgba8UnormSrgb, None);
     let image: Handle<Image> = w.add_asset(image);
     let at = Transform::from_xyz(0.0, 5.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z);
