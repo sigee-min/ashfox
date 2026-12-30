@@ -103,29 +103,28 @@ structure norway_spruce {
     limb { from = (6b, 10b, 7b); to = (10b, 10b, 7b); radius = 0.21; end_radius = 0.09; block = bark; }
   }
 
-  // Broken caps of snow rest on the ends of green boughs.
+  // Snow settles over each green tier and deepens toward the tip.
   repeat { axis = y; count = use_snow;
-    canopy { at = (3.5b, 6b, 8b); radii = (2, 1, 2.3); block = snow; density = 100; }
-    canopy { at = (10.6b, 7b, 6b); radii = (2, 1, 1.8); block = snow; density = 100; }
-    canopy { at = (8.6b, 6b, 10.9b); radii = (1.35, 1, 1.6); block = snow; density = 100; }
-    canopy { at = (5b, 9b, 4b); radii = (2.2, 1, 2); block = snow; density = 100; }
-    canopy { at = (10b, 11b, 8b); radii = (2.1, 1, 2.2); block = snow; density = 100; }
-    canopy { at = (5b, 13b, 8b); radii = (1.85, 1, 1.8); block = snow; density = 100; }
-    canopy { at = (8.6b, 15b, 5.6b); radii = (1.5, 1.15, 1.5); block = snow; density = 100; }
-    canopy { at = (6b, 17b, 8b); radii = (1.65, 1, 1.6); block = snow; density = 100; }
-    canopy { at = (7b, 5b, 7b); radii = (5, 2.45, 4.8); block = leaves; density = 100; }
-    canopy { at = (7b, 8b, 7b); radii = (4.55, 2.6, 4.25); block = leaves; density = 100; }
-    canopy { at = (7b, 11b, 7b); radii = (3.95, 2.5, 3.8); block = leaves; density = 100; }
-    canopy { at = (7b, 14b, 7b); radii = (3.1, 2.5, 3); block = leaves; density = 100; }
-    canopy { at = (7b, 17b, 7b); radii = (2.35, 2.2, 2.3); block = leaves; density = 100; }
-    canopy { at = (4b, 5b, 8b); radii = (2.6, 1.6, 2.5); block = leaves; density = 100; droop = 1; }
-    canopy { at = (10b, 6b, 6b); radii = (2.65, 1.6, 2.4); block = leaves; density = 100; droop = 1; }
-    canopy { at = (8b, 5b, 10b); radii = (2.55, 1.65, 2.55); block = leaves; density = 100; droop = 1; }
-    canopy { at = (5b, 8b, 4b); radii = (2, 1.8, 2.15); block = leaves; density = 100; droop = 1; }
-    canopy { at = (10b, 10b, 8b); radii = (2.1, 1.8, 2.2); block = leaves; density = 100; droop = 1; }
-    canopy { at = (5b, 12b, 8b); radii = (2.25, 1.7, 2.15); block = leaves; density = 100; droop = 1; }
-    canopy { at = (8b, 14b, 5b); radii = (1.8, 1.6, 1.75); block = leaves; density = 100; droop = 1; }
-    canopy { at = (7b, 19b, 7b); radii = (1.65, 1.6, 1.65); block = snow; density = 100; }
+    canopy { at = (9.6b, 13b, 7.8b); radii = (1.7, 1.5, 1.7); block = leaves; density = 100; droop = 1; }
+    canopy { at = (4.6b, 10b, 4.8b); radii = (2, 1.6, 2); block = leaves; density = 100; droop = 1; }
+    canopy { at = (8.2b, 8.6b, 10b); radii = (2.2, 1.5, 1.9); block = leaves; density = 100; droop = 1; }
+    canopy { at = (10.6b, 6b, 5.8b); radii = (2.3, 1.6, 2.2); block = leaves; density = 100; droop = 1; }
+    canopy { at = (3.6b, 5b, 8.4b); radii = (2.3, 1.6, 2.3); block = leaves; density = 100; droop = 1; }
+    canopy { at = (7b, 5b, 7b); radii = (5.1, 2.5, 4.9); block = leaves; density = 100; }
+    canopy { at = (7b, 8.5b, 7b); radii = (4.3, 2.5, 4.1); block = leaves; density = 100; }
+    canopy { at = (7b, 12b, 7b); radii = (3.4, 2.5, 3.3); block = leaves; density = 100; }
+    canopy { at = (7b, 15b, 7b); radii = (2.6, 2.5, 2.5); block = leaves; density = 100; }
+    canopy { at = (7b, 18b, 7b); radii = (1.9, 2.3, 1.9); block = leaves; density = 100; }
+    canopy { at = (7b, 6.2b, 7b); radii = (5, 2.5, 4.8); block = snow; density = 100; }
+    canopy { at = (7b, 9.9b, 7b); radii = (4.2, 2.5, 4); block = snow; density = 100; }
+    canopy { at = (7b, 13.6b, 7b); radii = (3.3, 2.5, 3.2); block = snow; density = 100; }
+    canopy { at = (7b, 16.8b, 7b); radii = (2.5, 2.5, 2.4); block = snow; density = 100; }
+    canopy { at = (7b, 20b, 7b); radii = (1.8, 2.5, 1.8); block = snow; density = 100; }
+    canopy { at = (3.6b, 6.1b, 8.4b); radii = (2.3, 1.6, 2.3); block = snow; density = 100; }
+    canopy { at = (10.6b, 7.1b, 5.8b); radii = (2.3, 1.6, 2.2); block = snow; density = 100; }
+    canopy { at = (8.2b, 9.7b, 10b); radii = (2.2, 1.5, 1.9); block = snow; density = 100; }
+    canopy { at = (4.6b, 11.1b, 4.8b); radii = (2, 1.6, 2); block = snow; density = 100; }
+    canopy { at = (9.6b, 14.1b, 7.8b); radii = (1.7, 1.5, 1.7); block = snow; density = 100; }
     box { from = (7b, 21b, 7b); to = (7b, 21b, 7b); block = snow; }
     limb { from = (7b, -1.8b, 7b); to = (7b, 15b, 7b); mid = (6.98b, 9.6b, 7.02b); radius = 0.58; end_radius = 0.058; block = bark; }
     limb { from = (7.0b, 1.4b, 7.01b); to = (9.2b, -0.35b, 7.5b); mid = (8.15b, 0.38b, 7.25b); radius = 0.32; end_radius = 0.095; block = bark; }

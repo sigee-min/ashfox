@@ -366,14 +366,20 @@ structure mini_oak {
         }
         assert.ok(bark.size, label);
         if (standardTrees.has(entryName)) {
-          const low = Math.min(...rows),
-            high = Math.max(...rows);
+          const beside = (i: number) => [i - 1, i + 1, i - w, i + w],
+            low = Math.min(...rows),
+            high = Math.max(...rows),
+            hangs = /tags = \[.*\bwillow\b/.test(source),
+            // Willow curtains hang below the lowest leaves that touch wood.
+            inner = [...leaves].filter((i) => !hangs || beside(i).some((j) => bark.has(j))),
+            crown = Math.min(...inner.map(row));
+          assert.ok(!hangs || crown - low >= 3, label);
           assert.ok(high >= row(Math.max(...bark)) + 2, label);
           assert.equal(rows.size, high - low + 1, label);
           for (const i of bark) {
-            if (row(i) < low) continue;
+            if (row(i) < crown) continue;
             assert.ok(i % w > 0 && i % w < w - 1, label);
-            for (const j of [i - 1, i + 1, i - w, i + w])
+            for (const j of beside(i))
               assert.ok(row(j) === row(i) && (leaves.has(j) || bark.has(j)), label);
           }
         }

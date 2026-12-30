@@ -86,12 +86,13 @@ structure english_oak {
     canopy { at = (12b, 10b, 6b); radii = (3, 2.9, 2.8); block = leaves; density = 100; }
     canopy { at = (12b, 10b, 12b); radii = (3.3, 3.2, 3); block = leaves; density = 100; }
     canopy { at = (13b, 12.5b, 8b); radii = (3.4, 3.2, 3.4); block = leaves; density = 100; hollow = 22; }
-    limb { from = (10b, -1.8b, 10b); to = (11b, 4b, 9b); mid = (10.9b, 1.2b, 9.4b); radius = 0.68; end_radius = 0.26; block = bark; }
+    limb { from = (9.8b, -1.8b, 10b); to = (12.3b, 3.4b, 9b); mid = (10.7b, 1b, 9.6b); radius = 0.68; end_radius = 0.42; block = bark; }
+    limb { from = (12.3b, 3.4b, 9b); to = (11b, 8b, 9b); mid = (12.2b, 5.8b, 9b); radius = 0.42; end_radius = 0.24; block = bark; }
     limb { from = (10.3b, 1.6b, 9.8b); to = (12.8b, -0.35b, 11.4b); mid = (11.6b, 0.5b, 10.6b); radius = 0.39; end_radius = 0.12; block = bark; }
     limb { from = (10.3b, 1.5b, 9.8b); to = (7.2b, -0.35b, 10.4b); mid = (8.6b, 0.45b, 10.1b); radius = 0.4; end_radius = 0.12; block = bark; }
     limb { from = (10.3b, 1.45b, 9.8b); to = (9.8b, -0.35b, 7.1b); mid = (10.05b, 0.42b, 8.4b); radius = 0.36; end_radius = 0.11; block = bark; }
-    limb { from = (11b, 4b, 9b); to = (8b, 9b, 10b); radius = 0.33; end_radius = 0.09; block = bark; }
-    limb { from = (11b, 4b, 9b); to = (14b, 9b, 9b); radius = 0.33; end_radius = 0.09; block = bark; }
+    limb { from = (12b, 6b, 9b); to = (8b, 9b, 10b); radius = 0.33; end_radius = 0.09; block = bark; }
+    limb { from = (12b, 6b, 9b); to = (14b, 9b, 9b); radius = 0.33; end_radius = 0.09; block = bark; }
   }
 
   // Tall oak with a high, offset upper crown.

@@ -67,12 +67,13 @@ structure scots_pine {
     canopy { at = (12.2b, 11.5b, 7b); radii = (3.6, 2.35, 3.15); block = leaves; density = 100; }
     canopy { at = (9b, 13.5b, 8b); radii = (3.9, 2.3, 3.5); block = leaves; density = 100; }
     canopy { at = (11.5b, 15b, 8b); radii = (2.8, 1.95, 2.6); block = leaves; density = 100; }
-    limb { from = (8b, -1.8b, 8b); to = (9b, 13b, 8b); mid = (7.5b, 6.2b, 8.35b); radius = 0.5; end_radius = 0.17; block = bark; }
+    limb { from = (8b, -1.8b, 8b); to = (6.2b, 5b, 8.4b); mid = (7.6b, 1.6b, 8.2b); radius = 0.5; end_radius = 0.36; block = bark; }
+    limb { from = (6.2b, 5b, 8.4b); to = (9b, 13b, 8b); mid = (7.8b, 8b, 8.2b); radius = 0.36; end_radius = 0.17; block = bark; }
     limb { from = (7.8b, 1.35b, 8.1b); to = (5.7b, -0.35b, 8.6b); mid = (6.7b, 0.38b, 8.35b); radius = 0.31; end_radius = 0.095; block = bark; }
     limb { from = (7.8b, 1.3b, 8.1b); to = (10.0b, -0.35b, 7.6b); mid = (8.9b, 0.35b, 7.85b); radius = 0.28; end_radius = 0.09; block = bark; }
     limb { from = (7.8b, 1.25b, 8.1b); to = (8.1b, -0.35b, 10.1b); mid = (7.95b, 0.32b, 9.1b); radius = 0.27; end_radius = 0.085; block = bark; }
-    limb { from = (8b, 7b, 8b); to = (11b, 11b, 7b); radius = 0.21; end_radius = 0.09; block = bark; }
-    limb { from = (8b, 8b, 8b); to = (6b, 11b, 9b); radius = 0.21; end_radius = 0.09; block = bark; }
+    limb { from = (8b, 10b, 8b); to = (11b, 12b, 7b); radius = 0.21; end_radius = 0.09; block = bark; }
+    limb { from = (8b, 10b, 8b); to = (6b, 12b, 9b); radius = 0.21; end_radius = 0.09; block = bark; }
   }
 
   // Uneven fork crowns meet along the inner boughs.
