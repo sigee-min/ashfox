@@ -47,6 +47,13 @@ fn glb_reader_and_decode_budgets() {
     let el = meshoptimizer::encode_index_sequence(&mut enc, 32, &[0u16, 1, 2], 3).unwrap();
     let (n, bo) = (p.len(), (el + 3) & !3);
     let (ov, big, non) = (vec![0; n + 40], vec![0; 4096], vec![7; n + 40]);
+    let hash = sha256_hex(&p);
+    for data in [&p[..], &p[..n - 1], &ov, &non[..n]] {
+        let mut r = R(Arc::new((data.to_vec(), n, 0, 0.into())), 0, false);
+        let read = assets::motion::read_verified(&mut r, n as u64, &hash);
+        assert_eq!(futures_lite::future::block_on(read).is_ok(), data == p);
+        assert_eq!(r.1, data.len().min(n + 1));
+    }
     let md = |l, bl, t: &[u8]| {
         let j = format!(
             r#"{{"asset":{{"version":"2.0"}},"extensionsUsed":["EXT_meshopt_compression"],"extensionsRequired":["EXT_meshopt_compression"],"buffers":[{{"byteLength":{bl}}},{{"byteLength":12}}],"bufferViews":[{{"buffer":1,"byteOffset":0,"byteLength":6,"extensions":{{"EXT_meshopt_compression":{{"buffer":0,"byteOffset":0,"byteLength":{el},"byteStride":2,"count":3,"mode":"INDICES"}}}}}},{{"buffer":1,"byteOffset":6,"byteLength":6,"extensions":{{"EXT_meshopt_compression":{{"buffer":0,"byteOffset":{bo},"byteLength":{l},"byteStride":2,"count":3,"mode":"INDICES"}}}}}}]}}"#

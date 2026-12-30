@@ -785,6 +785,7 @@ fn client_gltf_label_helper_and_exit_cleanup() {
     let (mut ap, ip, gp) = (AssetPlugin::default(), Ip::default(), Gp::default());
     if let Some(d) = &root {
         register_ashfox_glb_source(&mut a, Def, d, GlbDecodeLimits::default());
+        a.register_asset_source("raw", AssetSourceBuilder::platform_default(d, None));
         ap.file_path = d.clone();
     }
     let a = a.add_plugins((bevy::MinimalPlugins, ap, Cp, ip, Mp, gp, AshfoxPlugins));
@@ -797,11 +798,13 @@ fn client_gltf_label_helper_and_exit_cleanup() {
             spawn_gltf_instance(&mut w.commands(), &srv, &mut m, k(x), x.to_owned(), 0)
         })
     };
-    for hands in [1, 2] {
-        let h: Handle<WorldAsset> = srv
-            .load_builder()
+    let load = |path: String| -> Handle<WorldAsset> {
+        srv.load_builder()
             .with_settings(|s: &mut bevy::gltf::GltfLoaderSettings| s.load_animations = false)
-            .load(format!("items://{hands}.gltf#Scene0"));
+            .load(format!("{path}#Scene0"))
+    };
+    for hands in [1, 2] {
+        let h = load(format!("items://{hands}.gltf"));
         let end = std::time::Instant::now() + Duration::from_secs(5);
         while !srv.is_loaded_with_dependencies(&h) {
             assert!(std::time::Instant::now() < end);
@@ -818,6 +821,43 @@ fn client_gltf_label_helper_and_exit_cleanup() {
     go(a, Idle, 2);
     assert!(rs::<IM>(a).is_empty());
     let Some(r) = root else { return };
+    if Path::new(&r).join("motions/ears.glb").exists() {
+        use animation::gltf::{ActorScene, MotionSet, set_motions};
+        go(a, Active, 1);
+        let sets = [srv.load::<MotionSet>("raw://motions/ears.glb")];
+        let host = a.world_mut().spawn(ActorScene).id();
+        for (path, listed) in [
+            ("courser/courser", true),
+            ("courser_damaged/courser_damaged", false),
+            ("pony/courser", true),
+        ] {
+            let scene = load(format!("models/{path}.glb"));
+            a.world_mut().entity_mut(host).insert(War(scene));
+            let end = std::time::Instant::now() + Duration::from_secs(10);
+            while !srv.is_loaded(&sets[0]) || a.world().get::<Act>(host).is_none() {
+                assert!(std::time::Instant::now() < end, "{path}");
+                tk(a, 1);
+            }
+            let w = a.world_mut();
+            let key = w.get::<Act>(host).unwrap().graph_key().clone();
+            assert_eq!(set_motions(w, host, &sets).is_ok(), listed, "{path}");
+            if !listed {
+                assert_eq!(w.get::<Act>(host).unwrap().graph_key(), &key);
+            }
+            w.resource_scope(|w, cache: Mut<Gc>| {
+                let (mut actor, mut player) =
+                    w.query::<(&mut Act, &mut Ap)>().get_mut(w, host).unwrap();
+                let play = actor.play("idle", default(), &cache, &mut player);
+                assert_eq!(play.is_ok(), listed);
+            });
+        }
+        let id = sets[0].id();
+        drop(sets);
+        a.world_mut().despawn(host);
+        tk(a, 3);
+        assert!(!rs::<Assets<MotionSet>>(a).contains(id));
+        return;
+    }
     let (mut rels, mut st) = (vec![], vec![Path::new(&r).to_path_buf()]);
     while let Some(d) = st.pop() {
         for p in std::fs::read_dir(d).unwrap().flatten().map(|e| e.path()) {

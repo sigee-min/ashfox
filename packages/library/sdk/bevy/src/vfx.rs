@@ -3,7 +3,7 @@
 mod draw;
 
 use crate::{AshfoxAnimationCue, AshfoxGameManifest, AshfoxPostSet, AshfoxWorldPhase, CueKind};
-use ashfox_bevy_foundation::GameAssetEntry;
+use ashfox_bevy_foundation::{GameAssetEntry, assets::motion::read_verified};
 use ashfox_bevy_look::post::AshfoxAirMaterial;
 use bevy::{
     asset::{DependencyLoadState, LoadState, RecursiveDependencyLoadState},
@@ -32,13 +32,7 @@ impl bevy::asset::AssetLoader for EffectLoader {
         expected: &Self::Settings,
         context: &mut bevy::asset::LoadContext<'_>,
     ) -> Result<Self::Asset, Self::Error> {
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes).await?;
-        if bytes.len() as u64 != expected.0
-            || ashfox_bevy_foundation::assets::sha256_hex(&bytes) != expected.1
-        {
-            return Err(std::io::Error::other("effect integrity"));
-        }
+        let bytes = read_verified(reader, expected.0, &expected.1).await?;
         let path = context.path().clone_owned();
         let normalized =
             ashfox_bevy_foundation::normalize_glb(&bytes, &path.to_string(), &Default::default())

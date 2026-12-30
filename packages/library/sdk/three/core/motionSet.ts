@@ -153,10 +153,16 @@ export function motionLoader(
       return {
         release: close,
         attach(actor) {
-          const attach = actorMotions.get(actor);
-          if (!attach || closed || generation !== revision || !set.models.includes(actor.id))
+          const binding = actorMotions.get(actor);
+          if (
+            !binding ||
+            closed ||
+            generation !== revision ||
+            !doc.assets.includes(binding.asset) ||
+            !set.models.includes(binding.asset.id)
+          )
             throw new Error('Invalid motion attachment');
-          const detach = attach({ id, rig, release });
+          const detach = binding.attach({ id, rig, release });
           entry.users++;
           return detach;
         },
