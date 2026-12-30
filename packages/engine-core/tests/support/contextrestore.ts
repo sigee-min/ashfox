@@ -59,6 +59,11 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         const x = Math.floor(lamp.x) + 12, z = Math.floor(lamp.z), y = Math.ceil(w.heightAt(x + 0.5, z + 0.5));
         const saved = w.save(), edit = (dy: number) => w.applyEdits(w.revision, [{ facing: 0, state: 0, cell: [x, y + dy, z], blockId: w.blockId('terrain.GrassTopSurface') }]);
         const side = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1).translateX(x + 0.5).translateY(y + 1).translateZ(z + 1.5);
+        const published = async () => {
+          for (let i = 0; !w.stats().readyForView && !w.stats().voxelProjectionError && i < 240; i++) await new Promise(requestAnimationFrame);
+          const view = w.stats();
+          ok(view.readyForView, 'column publication ' + (view.voxelProjectionError?.message ?? JSON.stringify(view)));
+        };
         const column = () => {
           const px = new Uint8Array(S * S * 4), terrain = new THREE.Scene(); terrain.background = new THREE.Color(0xff00ff);
           w.root.traverseVisible(o => { if (o.material?.name === 'voxel_ground') terrain.children.push(o); });
@@ -114,7 +119,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
             const hit = w.spatial.query({ origin: [x + 0.5, y + 3, z + 0.5], probe: { kind: 'point' }, path: { kind: 'ground', travel: 6 }, layers: ['terrain'], limit: 1 });
             eq(hit.hits[0]?.point[1], y + 2, 'edited collision');
           }
-          await wait(10); hidden.length = 0; isolate(); if (detach) w.atmosphere?.setEnabled(true);
+          if (!rest) await wait(10); hidden.length = 0; isolate(); if (detach) w.atmosphere?.setEnabled(true);
           while (gl.getError() !== 0) {} let drawErrs = 0, tdErrs = 0, uploads = 0;
           const oDraw = gl.drawElements.bind(gl), oDel = delFns.map((k) => [k, (gl as any)[k].bind(gl)] as const);
           for (const [k, fn] of oDel) (gl as any)[k] = (...a: any[]) => { const out = fn(...a); if (gl.getError()) tdErrs++; return out; }; gl.drawElements = (...a: any[]) => { const out = oDraw(...a); if (gl.getError()) drawErrs++; return out; };
@@ -127,6 +132,8 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
           if (rest) {
             const edited = column();
             eq(w.restore(w.revision, saved).revision?.revision, revision + 3, 'undo both edits');
+            ok(!w.stats().readyForView, 'undo still projecting');
+            await published();
             column().forEach((value, i) => ok(Math.abs(value - edited[i]) > 1, 'restored cell pixels ' + i + ': ' + value + ' vs ' + edited[i]));
           }
           const cur = snap(); if (!cSnap) cSnap = cur; else if (cyc === 2) { eq(cur.t, cSnap.t, 'c' + cyc + ' textures'); eq(cur.g, cSnap.g, 'c' + cyc + ' geometries'); eq(cur.p, cSnap.p, 'c' + cyc + ' programs'); }

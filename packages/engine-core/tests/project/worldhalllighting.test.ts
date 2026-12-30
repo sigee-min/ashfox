@@ -197,7 +197,10 @@ registerTest(
           let reference;
           for (const frame of [0,1,2]) {
             control=frame===0;
-            if(frame) ok(world.applyEdits(world.revision,[{...hit,state:frame-1}]).revision,'switch '+frame);
+            if (frame) {
+              ok(world.applyEdits(world.revision,[{...hit,state:frame-1}]).revision,'switch '+frame);
+              eq((await world.streamAround(cam.position.toArray())).voxelProjectionError, undefined, 'switch published');
+            }
             world.updateStill(cam); casts.clear();
             const px=renderSum(scene,cam).px;
             const slots=[];
@@ -240,6 +243,7 @@ registerTest(
               edit = apply();
             }
             ok('revision' in edit, action + ' terrain edit ' + material);
+            ok((await world.streamAround(cam)).readyForView, 'terrain edit published');
             let blocks = 0;
             world.root.traverse(o => {
               if (o.visible && o.isMesh && o.geometry.attributes._sky_edge && o.material.name === 'voxel_wall' && o.castShadow) blocks++;

@@ -12,6 +12,8 @@ import { readRegionalWorld } from '../../../engine-core/src/compiler/directory/r
 import * as rw from './regionalworld';
 import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
 import assert from 'node:assert/strict';
+import { resolveObjectURL } from 'node:buffer';
+import { Worker as Thread } from 'node:worker_threads';
 import * as THREE from 'three';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -175,11 +177,49 @@ export const poolOf = (jobs: number) => (context: delivery.RegionalContext) => {
   };
   return { size: 4, run, close: async () => undefined };
 };
+// Capture the SDK blob before its URL is revoked. Run it on a real thread with transferable pages.
+class HostedWorker extends Thread {
+  onmessage?: (event: MessageEvent) => void;
+  onerror?: (event: Event & { message: string }) => void;
+  constructor(url: string) {
+    super(
+      `const { parentPort, workerData } = require('node:worker_threads');
+       globalThis.self = globalThis;
+       globalThis.postMessage = parentPort.postMessage.bind(parentPort);
+       workerData.text().then(source => {
+         require('node:vm').runInThisContext(source);
+         parentPort.onmessage = globalThis.onmessage;
+       });`,
+      { eval: true, workerData: resolveObjectURL(url) },
+    );
+    this.on('message', (data) => this.onmessage?.(new MessageEvent('message', { data })));
+    this.on('error', (error) =>
+      this.onerror?.(Object.assign(new Event('error'), { message: String(error) })),
+    );
+  }
+}
+
 /** The public loader over the published files; only the GPU and its texture reader are faked. */
 export const hosted = async (
   root: string,
   banded: boolean | 'contact' | 'floating' | 'media' = false,
 ): Promise<void> => {
+  // Match the about:blank browser harness, which has no page-wide meshopt pool.
+  const location = globalThis.location;
+  Reflect.set(globalThis, 'location', new URL('about:blank'));
+  const previous = globalThis.Worker;
+  Reflect.set(globalThis, 'Worker', HostedWorker);
+  try {
+    await checkHostedWorld(root, banded);
+  } finally {
+    if (location) Reflect.set(globalThis, 'location', location);
+    else Reflect.deleteProperty(globalThis, 'location');
+    if (previous) Reflect.set(globalThis, 'Worker', previous);
+    else Reflect.deleteProperty(globalThis, 'Worker');
+  }
+};
+
+const checkHostedWorld: typeof hosted = async (root, banded) => {
   const held = new Set<THREE.Texture | THREE.BufferGeometry>();
   const hold = <T extends THREE.Texture | THREE.BufferGeometry>(thing: T): T => {
     thing.addEventListener('dispose', () => held.delete(thing));
@@ -341,7 +381,8 @@ export const hosted = async (
   assert.equal(world.stats().residentBytes, resident);
   stop();
   if (banded) {
-    const panes = () => {
+    const panes = async (target: readonly [number, number, number] = [-1, y, 0]) => {
+      assert.equal((await world.streamAround(target)).voxelProjectionError, undefined);
       let draws = 0;
       world.root.traverse((mesh) => {
         if (mesh instanceof THREE.Mesh && mesh.visible && mesh.material.name === 'voxel_pane')
@@ -349,16 +390,16 @@ export const hosted = async (
       });
       return draws;
     };
-    const baseline = panes();
+    const baseline = await panes();
     const glass = { ...place[0], blockId: world.blockId('structure:glass')! };
     restore(empty);
     apply([glass]);
     const glazed = world.save();
-    assert.equal(panes(), baseline + 1);
+    assert.equal(await panes(), baseline + 1);
     apply([{ ...glass, ...air }]);
-    assert.equal(panes(), baseline);
+    assert.equal(await panes(), baseline);
     restore(glazed);
-    assert.equal(panes(), baseline + 1);
+    assert.equal(await panes(), baseline + 1);
     restore(changed);
     world.setTimeStage('night');
     const lamp = world.getActiveNightLights().find((l) => l.id.includes('lamps'))!;
@@ -372,8 +413,10 @@ export const hosted = async (
       cell: [Math.floor(lx), Math.ceil(ly) + 2, Math.floor(lz)] as const,
     };
     apply([roof]);
+    await world.streamAround(lamp.position);
     assert.equal(covered(), true);
     restore(changed);
+    await world.streamAround(lamp.position);
     assert.equal(covered(), false);
     const rock = 'terrain.GrassTopSurface';
     // At the tile seam, read both blocks below the lip and the first deep block.
@@ -435,23 +478,22 @@ export const hosted = async (
     apply([{ ...air, cell: [0, -1, 0] }]);
     check(0.5, 0.5);
     restore(empty);
-    await world.streamAround([0.5, 68, 0.5]);
+    const high = [0.5, 68, 0.5] as const;
     const shelf = [-1, 0].map((x) => ({ ...glass, cell: [x, 64, 0] as const }));
-    const count = panes();
+    const count = await panes(high);
     assert.deepEqual(edit(shelf, [{ min: [0, 64, 0], max: [1, 65, 1] }]), {
       failure: 'obstructed',
     });
-    assert.equal(panes(), count);
+    assert.equal(await panes(high), count);
     apply(shelf);
-    assert.equal(panes(), count + 2);
+    assert.equal(await panes(high), count + 2);
     const built = world.save();
     restore(empty);
-    assert.equal(panes(), count);
+    assert.equal(await panes(high), count);
     restore(built);
     await world.streamAround([100000, 100000, 100000]);
-    await world.streamAround([0.5, 68, 0.5]);
+    assert.equal(await panes(high), count + 2);
     assert.deepEqual(world.save(), built);
-    assert.equal(panes(), count + 2);
     restore(empty);
   }
   for (const tile of world.root.children.filter((child) => child.name.startsWith('tile_')))
