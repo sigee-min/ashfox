@@ -12,7 +12,7 @@ import type {
 } from './types';
 
 import * as THREE from 'three';
-import { isAdditiveMaterial } from './glbPrepare';
+import { applyAshfoxLoop, isAdditiveMaterial } from './glbPrepare';
 import { particleMesh } from './worldParticlePass';
 import { threeAdapter } from './adapter';
 import { STOCK_QUALITY } from '../../spec/look';
@@ -270,11 +270,8 @@ function effectCapacity(scene?: THREE.Scene) {
       )
         throw new Error('Effect capacity exceeded');
       instances += count;
+      return count;
     },
-    releaseStroke(count: number) {
-      instances -= count;
-    },
-
     acquire(activation: Activation, onMissingDepth?: () => void) {
       const { effect, group, parent, source } = activation;
       let batch = shared.get(effect);
@@ -288,18 +285,20 @@ function effectCapacity(scene?: THREE.Scene) {
       parent.add(group);
       source.removeFromParent();
     },
-    release(activation: Activation) {
-      const { effect, group, parent, source } = activation;
-      group.removeFromParent();
-      parent.add(source);
-      const batch = shared.get(effect)!;
-      batch.members.delete(activation);
-      rings?.delete(activation);
-      instances -= effect.count || 1;
-      if (batch.members.size) return;
-      shared.delete(effect);
-      bytes -= effect.pixels.length * 4;
-      batch.dispose(!!scene);
+    release(layers: Activation[], count: number) {
+      instances -= count;
+      for (const activation of layers) {
+        const { effect, group, parent, source } = activation;
+        group.removeFromParent();
+        parent.add(source);
+        const batch = shared.get(effect)!;
+        batch.members.delete(activation);
+        rings?.delete(activation);
+        if (batch.members.size) continue;
+        shared.delete(effect);
+        bytes -= effect.pixels.length * 4;
+        batch.dispose(!!scene);
+      }
     },
   };
 }
@@ -327,7 +326,7 @@ export function bindEffect(
     const parent = source.parent!;
     layers.push({ source, parent, effect, group, clock, radiance });
   });
-  capacity.reserve(layers, extra);
+  const count = capacity.reserve(layers, extra);
   for (const layer of layers) capacity.acquire(layer, onMissingDepth);
   return {
     hasParticles: layers.length > 0,
@@ -345,7 +344,7 @@ export function bindEffect(
     },
     radiance,
     dispose() {
-      for (const layer of layers) capacity.release(layer);
+      capacity.release(layers, count);
     },
   };
 }
@@ -600,7 +599,6 @@ interface VfxInstance {
   stroke: ReturnType<typeof impactStroke>;
   effect: ReturnType<typeof bindEffect>;
   root: THREE.Object3D;
-  mixer: THREE.AnimationMixer;
   action: THREE.AnimationAction | null;
   elapsed: number;
   duration: number;
@@ -699,8 +697,7 @@ const resolveVfx = (
 
 async function createVfxInstance(
   templates: AshfoxTemplateCache,
-  capacity: ReturnType<typeof effectCapacity>,
-  missingDepth: () => void,
+  bind: (root: THREE.Object3D, stroke: VfxInstance['stroke']) => VfxInstance['effect'],
   gen: number,
   id: string,
   asset: AshfoxManifestAsset,
@@ -710,22 +707,17 @@ async function createVfxInstance(
   const { template, root } = await templates.instantiate(resolveRelUrl(asset.model!, baseUrl));
   let effect: ReturnType<typeof bindEffect>;
   try {
-    effect = bindEffect(root, missingDepth, capacity, stroke?.cost);
+    effect = bind(root, stroke);
   } catch (error) {
     templates.release(template);
     throw error;
   }
-  const mixer = new THREE.AnimationMixer(root);
   const clip = template.animations[0];
   const loop = asset.loop === 'loop';
-  const action = clip ? mixer.clipAction(clip) : null;
-  if (action) {
-    action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
-    action.clampWhenFinished = !loop;
-  }
+  const action = clip ? new THREE.AnimationMixer(root).clipAction(clip) : null;
+  if (action) applyAshfoxLoop(action, loop);
   return {
     root,
-    mixer,
     effect,
     action,
     stroke,
@@ -751,7 +743,7 @@ function advanceEffect(inst: VfxInstance, dt: number, scene: THREE.Scene) {
   )
     return false;
   if (inst.loop) inst.elapsed %= inst.duration;
-  if (inst.action) inst.mixer.setTime(inst.elapsed);
+  inst.action?.getMixer().setTime(inst.elapsed);
   inst.effect.pose(inst.elapsed);
   return true;
 }
@@ -806,11 +798,12 @@ function createVfxService(
   let nextActivation = 0;
   const missingDepth = flashDepthReporter(opts);
   const capacity = effectCapacity(opts.scene);
+  const bind = (root: THREE.Object3D, stroke: VfxInstance['stroke']) =>
+    bindEffect(root, missingDepth, capacity, stroke?.cost ?? 0);
   let surfaces: ReturnType<typeof impactBatch> | undefined;
   const releaseVfxInst = (inst: VfxInstance): void => {
-    capacity.releaseStroke(inst.stroke?.cost ?? 0);
     inst.effect.dispose();
-    inst.mixer.stopAllAction();
+    inst.action?.stop();
     templates.release(inst.template);
   };
   const retire = (index: number): void => {
@@ -842,8 +835,7 @@ function createVfxService(
         (stroke ? undefined : vfxPool.get(key)?.pop()) ??
         (await createVfxInstance(
           templates,
-          capacity,
-          missingDepth,
+          bind,
           generation,
           key,
           asset,
@@ -864,8 +856,7 @@ function createVfxService(
       inst.root.quaternion.copy(pose.orientation);
       inst.root.scale.setScalar(pose.scale);
       inst.effect.radiance.set(pose.intensity, pose.hue);
-      inst.action?.reset().play();
-      inst.mixer.update(0);
+      inst.action?.reset().play().getMixer().update(0);
       inst.root.visible = true;
       pose.parent.add(inst.root);
       inst.effect.pose(0);
