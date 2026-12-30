@@ -432,6 +432,7 @@ async function loadRegionalVoxels(
   const { stage } = stream;
   return {
     operations,
+    projectionReady: () => linked.arena.current() && !linked.runtime.projectionError,
     primary: voxelPrimary(linked, operations, meters),
     batches: (): RegionalBlockBatches => contacts.batches,
     contacts,

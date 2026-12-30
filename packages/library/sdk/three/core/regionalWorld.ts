@@ -1258,8 +1258,8 @@ class RegionalWorld {
     return (
       !this.dependenciesOverBudget &&
       this.interiors.readyForView &&
-      !this.voxels?.contacts.runtime.projectionError &&
-      (tiles ?? this.stream.stats()).readyForView
+      (!this.voxels || this.voxels.projectionReady()) &&
+      (tiles?.readyForView ?? this.stream.readyForView())
     );
   }
 
