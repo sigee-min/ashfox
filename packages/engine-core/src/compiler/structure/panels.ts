@@ -45,7 +45,7 @@ function cellPanel(
     top = p.half === 'top',
     right = p.hinge === 'right';
   const opening = lid ? undefined : byCell.get(i);
-  const slide = opening && sliding.has(opening.room);
+  const slide = opening?.enclosedRoom && sliding.has(opening.enclosedRoom);
   return {
     placement: 'cell:' + cell.join(':'),
     source: i,
