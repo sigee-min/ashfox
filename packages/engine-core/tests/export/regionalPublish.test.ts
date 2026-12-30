@@ -10,6 +10,7 @@ import { withDelivery } from '../support/regionalfaces';
 import { registerTest } from '../support/pending';
 import {
   BANDED,
+  COMPACT,
   KIT,
   deliveryWorld,
   NEAR,
@@ -228,7 +229,9 @@ registerTest(
       'export prop post = "./post.ashfox";',
       'export structure post = "./beacon.ashfox" { plinth = 0b; vines = []; }',
     );
+    // Keep the full 192 m travel and terrain. These placements need no extra ring beyond 128 m.
     const port = plain
+      .replace('projection_scale = 1', 'projection_scale = 0.25')
       .replace(
         'terrain ground {',
         `terrain ground {
@@ -259,6 +262,8 @@ registerTest(
           /place:raft" with seed 3: no_usable_frontage \(0 of 1 found\)/,
         );
     }
+    const west = (dir: string) =>
+      placementsOf(dir, readIndex(dir).tiles.get(spec.regionalTileKey(0, -1, 0))!);
     for (const [front, x] of [
       [named, -20],
       ['front = a;', -26],
@@ -269,12 +274,12 @@ registerTest(
       assert.deepEqual([raft!.origin, raft!.rotation, raft!.doors], [{ x, y: 8, z: 4 }, 2, []]);
       if (front !== named) continue;
       const { directory } = await publishRegional(root, delivery.writeRegional(world));
-      const [spot] = [...readIndex(directory).tiles.values()].flatMap((t) =>
-        t.level ? [] : placementsOf(directory, t),
-      );
+      const [spot] = west(directory);
       assert.deepEqual([spot!.x, spot!.y, spot!.z, spot!.turn], [x + 0.5, 8, 4.5, 2]);
     }
-    const stacked = plain
+    // The lid and pools straddle tile seams within the four central leaves.
+    const centre = COMPACT.replace(/zone core[^]*?preview/, 'preview');
+    const stacked = centre
       .replace(
         'terrain ground {',
         'terrain ground { volume lid { op = union; low = (-17b, 14b, -1b); high = (-15b, 16b, 1b); }',
@@ -311,7 +316,7 @@ registerTest(
       );
       return publishRegional(root, output);
     };
-    const pools = plain.replace(
+    const pools = centre.replace(
       'terrain ground {',
       `terrain vent { preset = k.coast; size = (16m, 16m); frame = world; at = (0m, 0m, 0m); priority = 0; weight = 3;
         volume fall { op = fill; body = waterfall; preset = magma; material = campfire; low = (-1b, 8b, 0b); high = (1b, 14b, 1b); }
@@ -336,10 +341,7 @@ registerTest(
     await hosted(root, 'media');
     const firstStack = await publishStack(stacked);
     assert.equal((await publishStack(stacked, true)).generation, firstStack.generation);
-    const cap = (dir: string) =>
-      [...readIndex(dir).tiles.values()]
-        .flatMap((t) => (t.level ? [] : placementsOf(dir, t)))
-        .find((p) => p.turn === 1)!;
+    const cap = (dir: string) => west(dir).find((p) => p.turn === 1)!;
     const fixed = cap(firstStack.directory);
     await hosted(root, 'contact');
     const exact = stacked.replace(
