@@ -369,6 +369,29 @@ const run = async (): Promise<void> => {
   const twice = instance + instance.replace('west', 'east');
   const imports = 'ashfox 1 module pair { import "./d.ashfox" as d;';
   const pair = pack('pair.ashfox', `${imports} export district bank { ${twice} } }`);
+  const positioned =
+    'zone base { on = terrain; scale = small; density = k.bands; at = (3b, 5b); frame = terrain;';
+  for (const size of ['', 'size = (512b, 512b);']) {
+    const result = go(modular, [P, district(positioned + size + '}')]);
+    assert.deepEqual(result.diagnostics, []);
+    assert.deepEqual(result.intent!.zones.at(-1)!.at, [-3, -3]);
+  }
+  for (const [turn, at] of [
+    [-11, -4],
+    [-12, 3],
+    [-5, 3],
+    [-5, -3],
+  ].entries()) {
+    const world = modular
+      .replace('./d.', './pair.')
+      .replace('512m', '511m')
+      .replace('turn = 1', 'turn = ' + turn);
+    for (const size of ['', 'size = (511b, 512b);']) {
+      const zone = go(world, [P, pair, district(positioned + size + '}')]).intent!.zones.at(-1)!;
+      assert.deepEqual(zone.at, at);
+      assert.deepEqual(zone.size, turn % 2 ? [511, 512] : [512, 511]);
+    }
+  }
   const nested = modular.replace('./d.ashfox', './pair.ashfox').replace(
     'preview map',
     `place bridge { in = core; use = kit.unit; count = 1; join = bridge;
