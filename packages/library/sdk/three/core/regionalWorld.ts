@@ -1251,11 +1251,11 @@ class RegionalWorld {
   }
 
   private readyForView(tiles?: RegionalStreamStats): boolean {
-    const { voxels } = this;
+    // Cover settlement includes prefetch. Only occupied interiors require it.
     return (
       !this.dependenciesOverBudget &&
       this.interiors.readyForView &&
-      (!voxels || (!voxels.contacts.runtime.projectionError && voxels.settled())) &&
+      !this.voxels?.contacts.runtime.projectionError &&
       (tiles ?? this.stream.stats()).readyForView
     );
   }
