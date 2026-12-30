@@ -362,10 +362,15 @@ module finishes {
       chart leftCap : oak {}
       chart leftRail : spruce {}
       chart sill : oak {}
-      chart sheet : linen {}
+      chart sheet : linen {
+        pattern gradient { to = fill.light; axis = z; space = model; soft = 0.7; }
+        pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
+      }
       chart board : spruce {}
       chart crest : oak {}
-      chart quilt : crimson {}
+      chart quilt : crimson {
+        pattern gradient { to = fill.light; axis = z; space = model; soft = 0.7; }
+      }
     }
   }
   export component BedFoot {
