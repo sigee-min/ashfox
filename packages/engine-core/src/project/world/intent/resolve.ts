@@ -10,7 +10,13 @@ import type { SourceSpan } from '../../source/contract';
 import { compareStrings, indexPackClosure, lookupPackExport } from './packs';
 import { checkAxis, sweepOf } from './sweep';
 import { worldPreview } from './preview';
-import { createDiagSink, hintClosest, parseValueText, type ParsedWorldDraft } from './parse';
+import {
+  createDiagSink,
+  hintClosest,
+  parseValueText,
+  type ParsedWorldBlock,
+  type ParsedWorldDraft,
+} from './parse';
 import { WORLD_PACK_TABLE } from './packSchema';
 import {
   REGION_TILE_MM,
@@ -30,7 +36,6 @@ import type {
   WorldFieldSpec,
   WorldFieldValueKind,
   WorldIntentDiagnostic,
-  WorldLocalKind,
   WorldPackExport,
   WorldPackKind,
   WorldPackModule,
@@ -244,12 +249,12 @@ const readThresholds = (
 
 const readLocal = (
   ctx: ResolveCtx,
-  parts: readonly string[],
-  kinds: readonly WorldLocalKind[],
+  { parts, span }: ParsedWorldRef,
+  kinds: WorldFieldSpec['localRefs'],
   owner: string | undefined,
   label: string,
-  span: SourceSpan,
 ) => {
+  if (!kinds) return parts.join('.');
   const name = parts.length === 1 ? parts[0]! : '';
   if (owner !== undefined && name === owner) {
     const msg = `Field ${label} references its own block "${owner}".`;
@@ -292,6 +297,9 @@ const readTuple = (
   return items.every((item) => item !== undefined) ? items : undefined;
 };
 
+const referenceItems = (value: ParsedWorldValue) =>
+  value.kind === 'list' ? value.items : value.kind === 'ref' ? [value] : undefined;
+
 const READERS: Record<WorldFieldValueKind, Reader> = {
   int: numberReader(asWhole),
   range: (ctx, value, spec, label) => {
@@ -333,22 +341,18 @@ const READERS: Record<WorldFieldValueKind, Reader> = {
   },
   ref: (ctx, value, spec, label, owner) => {
     if (value.kind !== 'ref') return undefined;
-    if (!spec.packRefs && !spec.localRefs) return value.parts.join('.');
     return spec.packRefs
       ? readPack(ctx, value, spec.packRefs, label)
-      : readLocal(ctx, value.parts, spec.localRefs ?? [], owner, label, value.span);
+      : readLocal(ctx, value, spec.localRefs, owner, label);
   },
   refList: (ctx, value, spec, label, owner) =>
     value.kind === 'list'
-      ? value.items.flatMap((item) =>
-          spec.localRefs
-            ? (readLocal(ctx, item.parts, spec.localRefs, owner, label, item.span) ?? [])
-            : item.parts.join('.'),
-        )
+      ? value.items.flatMap((item) => readLocal(ctx, item, spec.localRefs, owner, label) ?? [])
       : undefined,
   refOrList: (ctx, value, spec, label) => {
-    const items = value.kind === 'list' ? value.items : value.kind === 'ref' ? [value] : [];
-    const refs = items.map((item) => readPack(ctx, item, spec.packRefs ?? [], label));
+    const refs = (referenceItems(value) ?? []).map((item) =>
+      readPack(ctx, item, spec.packRefs ?? [], label),
+    );
     return refs.every((ref) => ref !== undefined) ? refs : undefined;
   },
 };
@@ -412,8 +416,7 @@ const resolveFields = (
 const PACK_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
   ...READERS,
   ref: (_, value) => (value.kind === 'ref' ? value : undefined),
-  refOrList: (_, value) =>
-    value.kind === 'list' ? value.items : value.kind === 'ref' ? [value] : undefined,
+  refOrList: (_, value) => referenceItems(value),
   height: numberReader(),
   dist: numberReader(),
   coord2: (ctx, value, spec, label) => readTuple(ctx, value, spec, label, [asWritten, asWritten]),
@@ -431,7 +434,6 @@ const POSITION_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
 };
 const PREVIEW_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
   ...READERS,
-  ref: (_, value) => (value.kind === 'ref' ? value.parts.join('.') : undefined),
   size2: PACK_READERS.coord2,
   coord3: (ctx, value, spec, label) =>
     readTuple(ctx, value, spec, label, [asViewBlocks, asViewBlocks, asViewBlocks]),
@@ -442,16 +444,13 @@ const PREVIEW_READERS: Readonly<Record<WorldFieldValueKind, Reader>> = {
  * references stay parsed for the pack reader to follow.
  */
 export const resolvePackFields = (
-  schema: Readonly<Record<string, WorldFieldSpec>>,
-  kind: string,
-  fields: Readonly<Record<string, ParsedWorldField>>,
-  span: SourceSpan,
-  diags: WorldIntentDiagnostic[],
-  fail: DiagSink,
+  { diags, fail }: Pick<ResolveCtx, 'diags' | 'fail'>,
+  kind: keyof typeof WORLD_PACK_TABLE,
+  { fields, span }: Pick<ParsedWorldBlock, 'fields' | 'span'>,
 ) => {
   const none = new Map<string, never>();
   const ctx = { diags, fail, packs: none, imports: none, symbols: none, blockMm: 1 };
-  return resolveFields(ctx, PACK_READERS, schema, kind, fields, span);
+  return resolveFields(ctx, PACK_READERS, WORLD_PACK_TABLE[kind], kind, fields, span);
 };
 
 const runRules = (

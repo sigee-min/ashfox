@@ -289,7 +289,9 @@ const parseValue = (
   name: string,
   spec: WorldFieldSpec,
 ): ParsedWorldValue | null => {
-  switch (spec.valueKind) {
+  const { valueKind } = spec;
+  const singleton = valueKind === 'refOrList' && !isSymbol(cursor, '[');
+  switch (singleton ? 'ref' : valueKind) {
     case 'int':
     case 'number':
     case 'length':
@@ -298,33 +300,28 @@ const parseValue = (
       return parseNumber(cursor, spec.units ?? []);
     case 'size2':
     case 'coord2':
+    case 'range':
       return parseTuple(cursor, 2, name, spec);
     case 'coord3':
       return parseTuple(cursor, 3, name, spec);
-    case 'range':
-      return parseTuple(cursor, 2, name, spec);
     case 'numberList': {
       const list = parseSequence(cursor, '[', ']', () => parseNumber(cursor, spec.units ?? []));
       return list ? { kind: 'numbers', ...list } : null;
-    }
-    case 'refOrList': {
-      if (!isSymbol(cursor, '[')) return parseValue(cursor, name, { ...spec, valueKind: 'ref' });
-      const list = parseSequence(cursor, '[', ']', () => readRef(cursor));
-      if (!list) return null;
-      if (list.items.length >= 2) return { kind: 'list', ...list };
-      const msg = `Field "${name}" lists ${list.items.length} entries; a list needs at least two.`;
-      const hint = `Write ${name} = kit.unit; for one, or ${name} = [kit.unit, kit.other];.`;
-      return reportNull(cursor, 'world.invalid-list', msg, hint, list.span);
-    }
-    case 'refList':
-    case 'enumList': {
-      const list = parseSequence(cursor, '[', ']', () => readRef(cursor));
-      return list ? { kind: 'list', ...list } : null;
     }
     case 'enum':
     case 'ref': {
       const ref = readRef(cursor);
       return ref ? { kind: 'ref', ...ref } : null;
+    }
+    case 'refOrList':
+    case 'refList':
+    case 'enumList': {
+      const list = parseSequence(cursor, '[', ']', () => readRef(cursor));
+      if (!list) return null;
+      if (valueKind !== 'refOrList' || list.items.length >= 2) return { kind: 'list', ...list };
+      const msg = `Field "${name}" lists ${list.items.length} entries; a list needs at least two.`;
+      const hint = `Write ${name} = kit.unit; for one, or ${name} = [kit.unit, kit.other];.`;
+      return reportNull(cursor, 'world.invalid-list', msg, hint, list.span);
     }
   }
 };

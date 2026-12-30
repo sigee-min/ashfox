@@ -28,8 +28,6 @@ const BLOCK_OR_METRE = ['block', 'metre'] as const;
 
 const field = <const S extends Omit<WorldFieldSpec, 'help'>>(spec: S, help: string) =>
   ({ ...spec, help }) as S & { readonly help: string };
-const packBind = <K extends WorldPackKind>(kind: K, help: string) =>
-  field({ valueKind: 'ref', packRefs: [kind] }, help);
 const enumField = <const E extends readonly string[], const R extends boolean = false>(
   enumValues: E,
   help: string,
@@ -72,9 +70,9 @@ const WORLD_FIELD_TABLE = deepFreeze({
       { valueKind: 'length', units: METRE, min: 0, minExclusive: true, max: 64, required: true },
       'Side length of one voxel block in metres; must evenly divide a 64m tile.',
     ),
-    quality: packBind('quality', 'Named rendering profile and optional art policy.'),
-    look: packBind('look', 'Optional pack export for sky, sun, fog, clouds, and weather.'),
-    audio: packBind('audio', 'Optional pack export for ambient sound.'),
+    quality: packRef(['quality'], 'Named rendering profile and optional art policy.'),
+    look: packRef(['look'], 'Optional pack export for sky, sun, fog, clouds, and weather.'),
+    audio: packRef(['audio'], 'Optional pack export for ambient sound.'),
     eye_above: field(
       { valueKind: 'length', units: METRE, min: 0, minExclusive: true, needs: ['travel'] },
       'Greatest height of a camera over the ground or water under it; a build needs it.',
