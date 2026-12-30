@@ -292,6 +292,28 @@ const testInteriorTargetValidation = (): void => {
             : '');
     const src = `ashfox 1 structure target_room { size = (18b, 8b, 18b);
       palette { wall = stone_bricks; floor = oak_planks; ${mode === 'arch' ? '' : 'glass = glass_pane;'} } ${body} }`;
+    if (mode === 'clear' || mode === 'scifi' || split) {
+      const doors = split
+        ? 'door { at = 2b; size = (1b, 2b); } door { at = 8b; size = (1b, 2b); hinge = right; }'
+        : 'door { at = center; size = (1b, 2b); hinge = right; }';
+      const entry = src.replace(opening, doors).replace('glass = glass_pane;', '');
+      for (const side of split ? ['court.north'] : ['hall.south', 'court.north']) {
+        const { panels } = compileInterior(entry.replace('hall.south', side)).grid;
+        for (const y of [1, 2])
+          assert.deepEqual(
+            panels!
+              .filter(({ cell }) => cell[1] === y)
+              .map(({ cell, motion, travel }) => [cell[0], motion, travel]),
+            split
+              ? [
+                  [4, 'slide_x', 16],
+                  [10, 'hinge_y', -90],
+                ]
+              : [[4, scifi ? 'slide_x' : 'hinge_y', scifi ? -16 : -90]],
+            mode + ' ' + side,
+          );
+      }
+    }
     const court = compileInterior(src.replace('hall.south', 'court.north'));
     if (split || mode === 'scifi') {
       // Sample the outward jamb at its foot and the deeper header above it.
