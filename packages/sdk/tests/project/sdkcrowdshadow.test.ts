@@ -137,6 +137,7 @@ for (const name of ['hero_LOD1', 'hero']) {
     group.dispose();
   }
 }
+template.add(skinnedBox(bodyMat, 'boots'));
 const crowd = createCrowdGroup(
   'npc',
   { scene: template, animations: [idle] },
@@ -145,8 +146,16 @@ const crowd = createCrowdGroup(
   2,
   root,
 );
-assert.equal(crowd.drawCalls, 2);
-const [body, face] = crowd.meshes as THREE.InstancedMesh[];
+assert.equal(crowd.drawCalls, 3);
+const [body, face, boots] = crowd.meshes as THREE.InstancedMesh[];
+crowd.setInstanceColor(1, 0, 0.875, 2);
+crowd.commit();
+assert.equal(face!.instanceColor, null);
+const color = new THREE.Color();
+for (const mesh of [body!, boots!]) {
+  mesh.getColorAt(1, color);
+  assert.deepEqual(color.toArray(), [Math.fround(0.72), 0.875, 1]);
+}
 
 // Animated BAT shadow casters on every skinned instanced mesh.
 for (const inst of [body!, face!]) {
@@ -174,6 +183,8 @@ for (let i = 0; i < 2; i++) {
   assert.equal(crowd.playback(1)?.time, 0.5);
   assert.deepEqual([...paint.array], [1, 1]);
   crowd.remove(1);
+  boots!.getColorAt(1, color);
+  assert.deepEqual(color.toArray(), [1, 1, 1]);
   assert.equal(paint.getX(1), 0);
   crowd.setTransform(1, [2, 0, 0]);
   crowd.commit();
