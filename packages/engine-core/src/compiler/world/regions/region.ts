@@ -427,7 +427,7 @@ const computeBanks = (streamLevel: Int32Array, size: number, reach: number) => {
   return { floor: fl, ceil: ce };
 };
 
-export interface SquareState {
+interface SquareState {
   kind: WaterKind;
   level: number;
   root: number;
