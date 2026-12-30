@@ -13,7 +13,7 @@ import {
   type ReservationEntry,
 } from '../access';
 import { groundBlock } from '../access/obstacles';
-import { expandBounds, gridIndex, inBounds, inGrid } from './grid';
+import { boundsOf, expandBounds, gridIndex, inBounds, inGrid } from './grid';
 import type {
   Bounds2,
   Cardinal,
@@ -81,14 +81,6 @@ const requestOf = (owner: string, door: PlacedDoor): AccessRequest => ({
     swingDepth: door.swings ? 1 : 0,
     stoopDepth: 1,
   },
-});
-
-/** The footprint and the cells in front of it: the ground a walk of the lot may use. */
-const groundOf = (footprint: Bounds2, front: readonly Cell2[]): Bounds2 => ({
-  minX: Math.min(footprint.minX, ...front.map((c) => c.x)),
-  minZ: Math.min(footprint.minZ, ...front.map((c) => c.z)),
-  maxX: Math.max(footprint.maxX, ...front.map((c) => c.x)),
-  maxZ: Math.max(footprint.maxZ, ...front.map((c) => c.z)),
 });
 
 /** All a lot's walks can see: its doors and front, and the ground and walks round them. */
@@ -176,7 +168,7 @@ export const walkDoors = (
 ): Walks => {
   const { grid, heights, walkWidth, maxCutFill } = site;
   const goals = new Set(front.map((c) => gridIndex(grid, c.x, c.z)));
-  const own = groundOf(footprint, front);
+  const own = boundsOf(front, 0, footprint);
   const sample = (x: number, z: number) => {
     if (!inGrid(grid, x, z) || !inBounds(own, x, z, walkWidth)) return null;
     if (inBounds(footprint, x, z)) return null;

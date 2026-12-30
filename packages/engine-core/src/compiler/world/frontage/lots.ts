@@ -14,6 +14,9 @@
  */
 import {
   CARDINALS,
+  boundsOf,
+  cellAt,
+  clipped,
   compareText,
   coverAt,
   crossOffsets,
@@ -26,6 +29,7 @@ import {
   isCardinal,
   isLandCell,
   lowerMedianBuf,
+  manhattan,
   rotateCardinal,
   rotationForTargetNormal,
   sideOf,
@@ -33,7 +37,7 @@ import {
   stableId,
   turnedPart,
 } from './grid';
-import type { HeldWalks, ReservationEntry } from '../access';
+import type { HeldWalks } from '../access';
 import type { Assembly } from './assemble';
 import { walkDoors, type PlacedDoor, type Walked, type WalkSite, type WalkMemo } from './doors';
 import type { Network } from './network';
@@ -94,9 +98,6 @@ export type TakenLot = Omit<StreetLot, 'interval' | 'doors'> & {
   readonly front: readonly PublicCell[];
 };
 export type SolvedLot = TakenLot | (WaterLot & { readonly front: readonly Cell2[] });
-type Candidate =
-  | Omit<TakenLot, 'id' | 'sourceId' | 'frontageId' | 'frontPathId'>
-  | Omit<WaterLot, 'id' | 'sourceId'>;
 interface ShapeTrials {
   readonly seats: ReadonlyMap<Cardinal, ReturnType<typeof seatOf>>;
   /** Each network creates fresh slots. A failure applies only while that slot exists. */
@@ -106,6 +107,8 @@ interface ShapeTrials {
 }
 interface LotCtx {
   readonly g: UsableGrid;
+  readonly seed: number;
+  readonly cover: FrontageInput['zone']['cover'];
   readonly occ: Uint8Array;
   readonly walks: WalkSite;
   readonly publicMap: Assembly['publicMap'];
@@ -148,7 +151,6 @@ const waterReaches = ({ g, publicMap }: LotCtx, { anchor, dir, owner }: Slot): n
  */
 const reaches = (
   ctx: LotCtx,
-  seed: number,
   slot: Slot,
   req: LotRequest,
   seat: ReturnType<typeof seatOf>,
@@ -159,15 +161,13 @@ const reaches = (
   const { dir, street } = slot;
   const [least, most] = street?.setback ?? [0, 0];
   const count = most - least + 1;
-  const first = ((seed ^ Math.imul(dir.dx + 2 * dir.dz + 3, 19349663)) >>> 0) % count;
+  const first = ((ctx.seed ^ Math.imul(dir.dx + 2 * dir.dz + 3, 19349663)) >>> 0) % count;
   const step = req.footprint.doors.length ? 1 : 0;
   const out: number[] = [];
   for (let i = 0; i < count; i += 1)
     out.push(Math.max(covered + least + ((first + i) % count), step));
   return out;
 };
-const isMarked = (g: UsableGrid, mask: Uint8Array, x: number, z: number): boolean =>
-  inGrid(g, x, z) && mask[gridIndex(g, x, z)]! !== 0;
 /** -1 when the cell is unreserved and its ground is what `on` asks for. */
 const checkCell = (ctx: LotCtx, x: number, z: number, allowSh: boolean, on: Terrain): number => {
   if (!inGrid(ctx.g, x, z)) return R_UNUSABLE;
@@ -356,8 +356,8 @@ const walkLot = (
   fpB: Bounds2,
   padTick: number,
 ) => {
+  if (!req.footprint.doors.length) return undefined;
   const doors = placedDoors(req.footprint, seat.rotation, fpB, padTick);
-  if (doors.length === 0) return undefined;
   const site = { ...ctx.walks, maxCutFill: Math.max(ctx.walks.maxCutFill, req.footprint.plinth) };
   const needBlock = !trials.blocked;
   const walks = walkDoors(site, req.sourceId, doors, front, fpB, needBlock);
@@ -440,21 +440,7 @@ const padAt = (
   } as const;
 };
 
-/** The footprint with the walk cells outside the street's bands, which stay the street's. */
-const lotBounds = (ctx: LotCtx, footprint: Bounds2, walk: readonly Cell2[]): Bounds2 => {
-  const bounds = { ...footprint };
-  for (const { x, z } of walk) {
-    const i = gridIndex(ctx.g, x, z);
-    if (ctx.occ[i] === OCC.shoulder || ctx.occ[i] === OCC.public) continue;
-    bounds.minX = Math.min(bounds.minX, x);
-    bounds.maxX = Math.max(bounds.maxX, x);
-    bounds.minZ = Math.min(bounds.minZ, z);
-    bounds.maxZ = Math.max(bounds.maxZ, z);
-  }
-  return bounds;
-};
-
-const buildBase = (
+const takeAt = (
   ctx: LotCtx,
   slot: Slot,
   plan: Placement,
@@ -462,15 +448,11 @@ const buildBase = (
   seat: ReturnType<typeof seatOf>,
   reach: number,
 ):
-  | Res<
-      Candidate & {
-        readonly added?: readonly (readonly [number, ReservationEntry])[];
-      }
-    >
+  | Res<SolvedLot>
   /** The slot holds a house only across a bend: it waits until the straight ones are taken. */
   | { ok: false; r: typeof R_BANK; waits: true } => {
   const { req } = plan;
-  const fp = req.footprint;
+  const { sourceId, footprint: fp } = req;
   const spot = padAt(ctx, slot, req, seat, reach);
   if (!spot.ok) return spot;
   const { entry, cell, fpB } = spot.v;
@@ -479,9 +461,20 @@ const buildBase = (
   if (!onLand(req) && someInBounds(ctx.g, fpB, (i) => ctx.occ[i] === OCC.footprint, 1))
     return { ok: false, r: R_OVERLAP };
   if (req.support === 'water') {
+    const id = stableId('lot', ctx.seed, sourceId, { x: fpB.minX, z: fpB.minZ });
+    const front = slot.owner === undefined ? [] : [slot.anchor];
     return {
       ok: true,
-      v: { support: 'water', rotation, footprintBounds: fpB, bounds: fpB, padTick },
+      v: {
+        support: 'water',
+        rotation,
+        footprintBounds: fpB,
+        bounds: fpB,
+        padTick,
+        id,
+        sourceId,
+        front,
+      },
     };
   }
   // No walk within the lot is longer than its way off the street and along its front.
@@ -492,12 +485,16 @@ const buildBase = (
   const front = frontOf(ctx, cell, lines, reach, slot.owner!);
   if (!bent && !straight(front, slot.dir)) return { ok: false, r: R_BANK, waits: true };
   const walks = walkLot(ctx, plan, seat, front, fpB, padTick);
-  if (walks && !walks.ok) {
-    return { ok: false, r: R_DOOR };
-  }
-  const bounds = lotBounds(ctx, fpB, walks?.cells ?? []);
+  if (walks && !walks.ok) return { ok: false, r: R_DOOR };
+  // Street bands stay public even where a walk crosses them.
+  const privateWalk = walks?.cells.filter(({ x, z }) => {
+    const kind = ctx.occ[gridIndex(ctx.g, x, z)];
+    return kind !== OCC.shoulder && kind !== OCC.public;
+  });
+  const bounds = privateWalk ? boundsOf(privateWalk, 0, fpB) : fpB;
   const cr = checkWalkGround(ctx, bounds, TERRAIN[req.support ?? 'land'], fpB);
   if (cr >= 0) return { ok: false, r: cr };
+  if (walks) for (const [at, reservation] of walks.added) ctx.walks.held.set(at, reservation);
   return {
     ok: true,
     v: {
@@ -509,8 +506,11 @@ const buildBase = (
       bounds,
       walked: walks?.doors ?? [],
       front,
-      ...(walks ? { added: walks.added } : {}),
       ...(req.support === 'shore' ? { support: 'shore' as const } : {}),
+      id: stableId('lot', ctx.seed, sourceId, entry),
+      sourceId,
+      frontageId: slot.anchor.id!,
+      frontPathId: slot.owner!,
     },
   };
 };
@@ -543,18 +543,31 @@ const slotsOf = (
   return out;
 };
 
-/** Ways onto water at most `far` cells straight off dry ground, nearest the root first. */
-const waterSlots = (g: UsableGrid, root: Cell2, far: number): Slot[] => {
-  const dry = (x: number, z: number) => !isMarked(g, g.water, x, z) && isMarked(g, g.usable, x, z);
+const reachesBank = (
+  g: UsableGrid,
+  { x, z }: Cell2,
+  { dx, dz }: Cardinal,
+  far: number,
+): boolean => {
+  for (let k = 1; k <= far; k++) {
+    x -= dx;
+    z -= dz;
+    if (!inGrid(g, x, z)) break;
+    const i = gridIndex(g, x, z);
+    if (!g.water[i] && g.usable[i]) return true;
+  }
+  return false;
+};
+
+/** Ways onto water straight off dry ground, nearest the root first. */
+const waterSlots = (g: UsableGrid, root: Cell2): Slot[] => {
   const out: Slot[] = [];
   g.water.forEach((wet, i) => {
-    if (wet === 0) return;
-    const x = g.minX + (i % g.sizeX);
-    const z = g.minZ + Math.floor(i / g.sizeX);
+    if (!wet) return;
+    const cell = cellAt(g, i);
     for (const dir of CARDINALS) {
-      let k = 1;
-      while (k <= far && !dry(x - dir.dx * k, z - dir.dz * k)) k += 1;
-      if (k <= far) out.push({ anchor: { x: x - dir.dx, z: z - dir.dz, y: 0 }, dir });
+      if (reachesBank(g, cell, dir, BANK_REACH))
+        out.push({ anchor: { x: cell.x - dir.dx, z: cell.z - dir.dz, y: 0 }, dir });
     }
   });
   const away = ({ anchor: a, dir }: Slot): number =>
@@ -565,40 +578,28 @@ const waterSlots = (g: UsableGrid, root: Cell2, far: number): Slot[] => {
 /** Cardinal steps from the nearest of these frontage cells to a free bank; none without water. */
 const bankDistance = (ctx: LotCtx, slots: readonly Slot[]): number | undefined => {
   let near = Infinity;
-  for (const { anchor: a, dir } of waterSlots(ctx.g, { x: 0, z: 0 }, 1)) {
-    const [x, z] = [a.x + dir.dx, a.z + dir.dz];
-    if (ctx.occ[gridIndex(ctx.g, x, z)] !== OCC.free) continue;
-    for (const { anchor: s } of slots) near = Math.min(near, Math.abs(s.x - x) + Math.abs(s.z - z));
-  }
+  ctx.g.water.forEach((wet, i) => {
+    if (!wet || ctx.occ[i] !== OCC.free) return;
+    const cell = cellAt(ctx.g, i);
+    if (!CARDINALS.some((dir) => reachesBank(ctx.g, cell, dir, 1))) return;
+    for (const { anchor } of slots) near = Math.min(near, manhattan(anchor, cell));
+  });
   return near < Infinity ? near : undefined;
 };
 
 /** The frontage a lot keeps open beside it, as the density curve asks at its distance. */
-const keepOpen = (
-  ctx: LotCtx,
-  input: FrontageInput,
-  slot: Slot,
-  footprint: Bounds2,
-  span: number,
-): void => {
-  const cover = coverAt(input.zone.cover, slot.anchor.networkDistance ?? 0);
-  const box = spaced(footprint, frontageGap(span, cover), slot.dir);
+const keepOpen = (ctx: LotCtx, slot: Slot, footprint: Bounds2, span: number): void => {
+  const cover = coverAt(ctx.cover, slot.anchor.networkDistance ?? 0);
+  const box = clipped(ctx.g, spaced(footprint, frontageGap(span, cover), slot.dir), 0);
   for (let z = box.minZ; z <= box.maxZ; z += 1) {
     for (let x = box.minX; x <= box.maxX; x += 1) {
-      if (!inGrid(ctx.g, x, z)) continue;
       const i = gridIndex(ctx.g, x, z);
       if (ctx.occ[i] === OCC.free) ctx.occ[i] = OCC.shoulder;
     }
   }
 };
 
-const tryLot = (
-  ctx: LotCtx,
-  input: FrontageInput,
-  slot: Slot,
-  plan: Placement,
-  bent: boolean,
-): Res<Candidate> => {
+const tryLot = (ctx: LotCtx, slot: Slot, plan: Placement, bent: boolean): Res<SolvedLot> => {
   const {
     req,
     trials: { failed, seats },
@@ -608,32 +609,23 @@ const tryLot = (
   let worst: number | undefined;
   let waits = false;
   const seat = seats.get(slot.dir)!;
-  for (const reach of reaches(ctx, input.seed, slot, req, seat)) {
-    const base = buildBase(ctx, slot, plan, bent, seat, reach);
+  for (const reach of reaches(ctx, slot, req, seat)) {
+    const base = takeAt(ctx, slot, plan, bent, seat, reach);
     if (!base.ok) {
       waits ||= 'waits' in base;
       // A door without a walk says more than what another setback ran into; a missing bank less.
       if (base.r !== R_BANK && worst !== R_DOOR) worst = base.r;
       continue;
     }
-    const { added, ...lot } = base.v;
+    const lot = base.v;
     fillBounds(ctx.g, ctx.occ, lot.bounds, OCC.lot);
     fillBounds(ctx.g, ctx.occ, lot.footprintBounds, OCC.footprint);
-    if (added) for (const [at, entry] of added) ctx.walks.held.set(at, entry);
-    if (onLand(req)) keepOpen(ctx, input, slot, lot.footprintBounds, seat.span);
-    return { ok: true, v: lot };
+    if (onLand(req)) keepOpen(ctx, slot, lot.footprintBounds, seat.span);
+    return base;
   }
   const r = worst ?? R_BANK;
   if (!waits) failed.set(slot, r);
   return { ok: false, r };
-};
-
-const recordLot = (v: Candidate, slot: Slot, seed: number, sourceId: string): SolvedLot => {
-  const cell = 'entryCell' in v ? v.entryCell : { x: v.bounds.minX, z: v.bounds.minZ };
-  const named = { id: stableId('lot', seed, sourceId, cell), sourceId };
-  return v.support === 'water'
-    ? { ...v, ...named, front: slot.owner === undefined ? [] : [slot.anchor] }
-    : { ...v, ...named, frontageId: slot.anchor.id!, frontPathId: slot.owner! };
 };
 
 /** Whether a slot is on what the author wrote: a square, or a stretch that was not grown. */
@@ -671,16 +663,16 @@ const onBank =
   };
 
 /** One ordered set of candidates per request. Equal shapes share failed slots on this network. */
-const planner = ({ g, publicMap }: LotCtx, built: Assembly, net: Network, { shapes }: DoorLog) => {
+const planner = (g: UsableGrid, built: Assembly, net: Network, { shapes }: DoorLog) => {
   const slots = slotsOf(g, built, net);
   let sea: Slot[] | undefined;
   return (req: LotRequest): Placement => {
     const { front, side, support } = req;
     let candidates = slots;
     if (front !== undefined) {
-      const matches = side && onBank(g, net.shore, publicMap, side);
+      const matches = side && onBank(g, net.shore, built.publicMap, side);
       candidates = slots.filter((s) => s.owner === front && (!matches || matches(s)));
-    } else if (support === 'water') candidates = sea ??= waterSlots(g, built.rootCell, BANK_REACH);
+    } else if (support === 'water') candidates = sea ??= waterSlots(g, built.rootCell);
     const shape = shapeKey(req);
     let trials = shapes.get(shape);
     if (!trials) {
@@ -702,23 +694,21 @@ interface Placement {
 /** Try straight frontage before bends. Only the final pass can report a shortage. */
 const placeRequest = (
   ctx: LotCtx,
-  input: FrontageInput,
   plan: Placement,
   lots: SolvedLot[],
   written?: (slot: Slot) => boolean,
 ): FrontageError | undefined => {
   const { req, trials, slots } = plan;
-  const { seed } = input;
   const candidates = written ? slots.filter(written) : slots;
   const rejected = REASONS.map(() => 0);
   for (const bent of [false, true]) {
     for (const slot of candidates) {
-      const res = tryLot(ctx, input, slot, plan, bent);
+      const res = tryLot(ctx, slot, plan, bent);
       if (!res.ok) {
         if (bent && res.r !== R_BANK) rejected[res.r]! += 1;
         continue;
       }
-      lots.push(recordLot(res.v, slot, seed, req.sourceId));
+      lots.push(res.v);
       trials.housed = true;
       if (++plan.placed === req.count) return;
     }
@@ -729,7 +719,7 @@ const placeRequest = (
   const reason = REASONS[why]!;
   return fail(reason.code, reason.constraint, {
     ...(why === R_BANK ? { bankDistance: bankDistance(ctx, slots) } : {}),
-    lotId: `lot:${seed}:${req.sourceId}:${plan.placed}`,
+    lotId: `lot:${ctx.seed}:${req.sourceId}:${plan.placed}`,
     requestId: req.sourceId,
     ...(req.front !== undefined ? { pathId: req.front } : {}),
     required: req.count,
@@ -762,7 +752,7 @@ const lotContext = (input: FrontageInput, built: Assembly, doorLog: DoorLog): Lo
     held: new Map(),
     known: doorLog.walks,
   };
-  return { g: grid, occ, walks, publicMap: built.publicMap };
+  return { g: grid, seed, cover: input.zone.cover, occ, walks, publicMap: built.publicMap };
 };
 
 /** The largest footprint takes its place first, so the small fill what it leaves; then by ID. */
@@ -840,12 +830,12 @@ export const solveLots = (
   const bad = badRequest(input, requests, fronts);
   if (bad) return { ok: false, error: bad };
   const ctx = lotContext(input, built, doorLog);
-  const planFor = planner(ctx, built, net, doorLog);
+  const planFor = planner(ctx.g, built, net, doorLog);
   const onWritten = writtenBy(net, squares);
   const written: SolvedLot[] = [];
   const pending = requests.map((req) => {
     const started = req.front !== undefined ? planFor(req) : undefined;
-    if (started) placeRequest(ctx, input, started, written, onWritten);
+    if (started) placeRequest(ctx, started, written, onWritten);
     return { req, started };
   });
   const lots = written.slice();
@@ -855,7 +845,7 @@ export const solveLots = (
     if (started?.placed === req.count) continue;
     const plan = started ?? planFor(req);
     const before = plan.placed;
-    const error = placeRequest(ctx, input, plan, lots);
+    const error = placeRequest(ctx, plan, lots);
     if (started && plan.placed > before)
       extended.push({ sourceId: req.sourceId, count: plan.placed - before });
     if (error) {

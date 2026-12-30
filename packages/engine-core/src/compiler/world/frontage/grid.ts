@@ -275,18 +275,17 @@ export const expandBounds = (b: Bounds2, margin: number): Bounds2 => ({
   maxX: b.maxX + margin,
   maxZ: b.maxZ + margin,
 });
-export const boundsOf = (cells: readonly Cell2[], margin = 0): Bounds2 => {
-  let minX = Infinity,
-    maxX = -Infinity,
-    minZ = Infinity,
-    maxZ = -Infinity;
+export const boundsOf = (cells: readonly Cell2[], margin = 0, initial?: Bounds2): Bounds2 => {
+  const bounds = initial
+    ? { ...initial }
+    : { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
   for (const { x, z } of cells) {
-    minX = Math.min(minX, x);
-    maxX = Math.max(maxX, x);
-    minZ = Math.min(minZ, z);
-    maxZ = Math.max(maxZ, z);
+    bounds.minX = Math.min(bounds.minX, x);
+    bounds.maxX = Math.max(bounds.maxX, x);
+    bounds.minZ = Math.min(bounds.minZ, z);
+    bounds.maxZ = Math.max(bounds.maxZ, z);
   }
-  return expandBounds({ minX, maxX, minZ, maxZ }, margin);
+  return margin === 0 ? bounds : expandBounds(bounds, margin);
 };
 
 export const clipped = (g: UsableGrid, b: Bounds2, margin: number): Bounds2 => ({
