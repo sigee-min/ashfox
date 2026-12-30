@@ -482,8 +482,9 @@ const interiorStyles = (records: RecordRegistry) => {
   };
 };
 
-const roleIndex = new WeakMap<BlockCatalog, ReadonlyMap<string, BlockRecord>>();
-const indexDefaults = (blocks: BlockCatalog) => {
+type RoleSource = BlockCatalog | readonly BlockRecord[];
+const roleIndex = new WeakMap<RoleSource, ReadonlyMap<string, BlockRecord>>();
+const indexDefaults = (blocks: RoleSource) => {
   const roles = new Map<string, BlockRecord>();
   for (const record of blocks.values()) {
     for (const role of record.value.defaults) {
@@ -502,11 +503,15 @@ const indexDefaults = (blocks: BlockCatalog) => {
   return roles;
 };
 
-export const defaultBlock = (blocks: BlockCatalog, role: string): BlockState => {
+export const blockForRole = (blocks: RoleSource, role: string): BlockRecord => {
   const record = (roleIndex.get(blocks) ?? indexDefaults(blocks)).get(role);
   if (!record) throw new Error('Missing default block for ' + role);
-  return { block: record.id };
+  return record;
 };
+
+export const defaultBlock = (blocks: BlockCatalog, role: string): BlockState => ({
+  block: blockForRole(blocks, role).id,
+});
 
 export const BLOCK_FACE_FIELDS = [
   'top',

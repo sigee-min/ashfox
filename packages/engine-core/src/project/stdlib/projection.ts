@@ -257,17 +257,12 @@ export const projectModuleDescription = (
   });
 };
 
-// The standard structure registry marks its optional room and site namespaces with design_.
-const isDesignImport = (tokens: readonly ProgramToken[], idx: number) =>
-  tokens[idx + 2]?.value === 'as' && tokens[idx + 3]?.value.startsWith('design_');
-
 export const projectSourceImports = (
   tokens: readonly ProgramToken[],
   isLibrary: (spec: string) => boolean,
 ) => {
   const header = parseModuleHeader(tokens);
   let hasDeclarations = false;
-  const designImports = new Set<string>();
   const imports: string[] = [];
   const offered: string[] = [];
   let idx = header.bodyStart;
@@ -276,7 +271,6 @@ export const projectSourceImports = (
     if (tok.value === 'import' && tokens[idx + 1]?.kind === 'string') {
       const spec = tokens[idx + 1]!.value;
       imports.push(spec);
-      if (isDesignImport(tokens, idx)) designImports.add(spec);
       idx = readStmtEnd(tokens, idx, header.bodyEnd) + 1;
     } else {
       // A pack export can refer to a provider asset.
@@ -288,16 +282,6 @@ export const projectSourceImports = (
   }
   return {
     kind: header.unitKind,
-    surfaceImports: designImports.size
-      ? imports.filter((spec) => !designImports.has(spec))
-      : undefined,
-    needsStructureDesigns:
-      header.unitKind === 'structure' &&
-      tokens.some(
-        (t) =>
-          t.kind === 'identifier' &&
-          ['room', 'place', 'traits', 'style', 'enclosure'].includes(t.value),
-      ),
     // Header and import probes need camera defaults only.
     needsStructureSurfaces: header.unitKind === 'structure' && hasDeclarations,
     imports: Object.freeze(imports),

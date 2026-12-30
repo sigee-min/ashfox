@@ -4,6 +4,7 @@
  * is drawn by its own models and only lends its colour to the light bake.
  */
 import type { RegionalMaterialExtras } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
+import { blockForRole } from '../../../../../compiler/structure/tiles';
 import { resolveSurfaces, surfaceBinding } from '../../../../../compiler/surface/surfaces';
 import { surfaceOf, type SurfaceCatalog } from '../../../../../compiler/surface/surfaceLookup';
 import type { RegionalPlan } from '../../../../../compiler/world/regional';
@@ -68,7 +69,14 @@ export const shareSurfaces = (
   plan: Pick<RegionalPlan, 'surfaces' | 'ground'>,
   blocks?: AshfoxSettings['blocks'],
 ): SharedSurfaces => {
-  const { records, bridge, lamp } = surfaces;
+  const { records } = surfaces;
+  const defaults = records.all('block');
+  const roleSurface = (role: string) => {
+    const block = blockForRole(defaults, role);
+    return surfaceBinding(records, block, block.value.surface);
+  };
+  const bridge = roleSurface('deck');
+  const lamp = roleSurface('lamp');
   const catalog = { id, surfaces: resolveSurfaces(records, surfaces.pbrAssets) };
   const skins = plan.surfaces.map((surface) =>
     surface.layers.map(({ block }) => skinNames(catalog, records, block)),

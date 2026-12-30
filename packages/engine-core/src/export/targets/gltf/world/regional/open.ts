@@ -9,9 +9,6 @@ import { sourcesOf } from './context';
 import { coverageRefusal } from './coverage';
 import { resolveRegionalScene } from './scene';
 
-/** Ground of the things a plan builds that no pack states: blocks of the std library. */
-const SURFACE_BLOCKS = { bridge: 'oak_planks', lamp: 'glowstone' } as const;
-
 interface WorldContent {
   readonly motions: Readonly<
     Record<NonNullable<RegionalDesign['behaviour']>['actor'] | 'flight', readonly string[]>
@@ -34,7 +31,7 @@ export const openRegionalWorld = (source: RegionalWorldSource, content: WorldCon
     const plan: typeof layout = { ...layout, warnings: [...layout.warnings, ...warnings] };
     const refused = coverageRefusal(input, plan, scene);
     if (refused) world.refuse(refused);
-    const surfaces = { records: scope.records, ...SURFACE_BLOCKS };
+    const surfaces = { records: scope.records };
     const sources = sourcesOf(input, plan);
     /** The compiled file of an archetype of the plan, and the source it comes from. */
     const objectOf = (id: string) => {

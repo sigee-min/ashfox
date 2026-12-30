@@ -12,7 +12,7 @@ import { supportsDeliveryFormat } from '../../project/directory/delivery';
 import { validateLayoutGraph } from '../../project/directory/layoutGraph';
 import { readDirectoryWorkspace } from '../../project/directory/read';
 import {
-  inspectLayoutSource,
+  inspectNativeSource,
   type NativeSourceCache,
   type NativeSourceMetadata,
 } from '../../project/directory/source';
@@ -116,7 +116,7 @@ const inspectCachedSource = (
   filePath: string,
   cache?: DirectoryWorkspaceCache,
 ): NativeSourceMetadata =>
-  readUnit(cache?.inspected, (s, p) => inspectLayoutSource(s, p, cache), source, filePath);
+  readUnit(cache?.inspected, (s, p) => inspectNativeSource(s, p, cache), source, filePath);
 
 export const createSpriteWorkspaceCache = (): SpriteWorkspaceCache => ({
   spriteUnits: new Map(),

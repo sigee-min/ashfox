@@ -326,8 +326,6 @@ const resolveDesignRefsInSound = (
 interface LayerProgram {
   readonly voice: string;
   readonly loop: boolean;
-  readonly seed: number;
-  readonly id: string;
 }
 
 // Shared banks retain their declaration identity. Resolve nested voices there, never at the use site.
@@ -354,7 +352,8 @@ const resolveLayerProgram = (state: SoundGraphState, scope: SoundScope, layer: L
     name: program.input,
     voice,
   });
-  const seed = layer.seed;
+  // A preset can rename or reuse this voice without changing its noise stream.
+  const seed = state.units.get(owner)!.voices.findIndex((v) => v.id === layer.voice) + 1;
   const base = (seed % 900) + 17;
   return {
     owner: programScope,
@@ -381,7 +380,7 @@ const resolveRecipeGraph = (state: SoundGraphState, layer?: LayerProgram) => {
   const { owner, body, sequences } = layer
     ? resolveLayerProgram(state, scope, layer)
     : { owner: scope, body: root.body, sequences: resolveSequences(state, root, scope) };
-  return finishRecipe(state, layer?.id ?? root.id, body, sequences, owner);
+  return finishRecipe(state, layer?.voice ?? root.id, body, sequences, owner);
 };
 
 const resolveSequences = (state: SoundGraphState, root: SoundSourceUnit, scope: SoundScope) => {

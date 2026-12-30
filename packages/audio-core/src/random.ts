@@ -24,7 +24,7 @@ export const createSmoothNoise = (stepFrames: number, rand: () => number): (() =
   };
 };
 
-export const AUDIO_POLICY = 'sound:stereo-fx-whoosh-waveguide-cascade:pcm16';
+export const AUDIO_POLICY = 'sound:stereo-fx-whoosh-waveguide-cascade:ordinal-streams:pcm16';
 
 export type Domain =
   | 'timing'
@@ -52,26 +52,16 @@ export const random =
   };
 
 export const streams =
-  (
-    recipe: SoundRecipe,
-    variant: SoundVariant,
-    sequence: string,
-    iteration: number,
-    step: string,
-    voice: string,
-  ) =>
+  (recipe: SoundRecipe, variant: SoundVariant, sequence: number, iteration: number, step: number) =>
   (domain: Domain): (() => number) =>
     random(
       randomSeed([
-        AUDIO_POLICY,
-        recipe.id,
         recipe.seed,
-        variant.id,
+        recipe.variants.indexOf(variant),
         variant.seed,
         sequence,
         iteration,
         step,
-        voice,
         domain,
       ]),
     );
@@ -89,11 +79,9 @@ export const resolveDriftSeed = (
   voice.drift?.seed !== undefined
     ? voice.drift.seed >>> 0
     : randomSeed([
-        AUDIO_POLICY,
-        recipe.id,
         recipe.seed,
-        variant.id,
+        recipe.variants.indexOf(variant),
         variant.seed,
-        voice.id,
+        recipe.voices.indexOf(voice),
         'drift',
       ]);

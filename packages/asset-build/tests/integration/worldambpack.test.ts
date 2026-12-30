@@ -3,19 +3,37 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  loadLibraryCatalog,
   compileGamePack,
   compileNodeBundle,
   readGameAssetManifest,
   readSnapshot,
 } from '@ashfox/asset-build';
+import { providers } from '@ashfox/engine-core';
 import { exportSpec, gamePackSpec, pkgSpec, workspaceConfig } from './support/workspace';
 
-const PRESET_PATH = 'library/std/core/ambience/presets.ashfox';
-const WIND_PATH = 'library/std/sound/ambient/wind.ashfox';
+const catalog = loadLibraryCatalog();
+const { defaults } = providers[0].manifest;
+const relocate = (spec: string) => spec.replace(/\/(\w+)$/u, '/new_$1');
+const fileOf = (spec: string) => 'library/studio/' + relocate(spec.slice(4)) + '.ashfox';
+const rewrite = (source: string) =>
+  source
+    .replace(/"std\/([^"]+)"/gu, (_, path: string) => '"studio/' + relocate(path) + '"')
+    .replace(/\b(oak_planks|glowstone)\b/gu, 'custom_$1')
+    .replace(/\bGrassTopSurface\b/gu, 'Field')
+    .replace(/(?<=room |profile = )timber\b/gu, 'loft')
+    .replace(/\b(timber_room)\b/gu, 'studio_$1')
+    .replace(/(?<=instrument |model = )pipe\b/gu, 'reed')
+    .replace(/\bdeep_gust\b/gu, 'draft')
+    .replace(/\b(design_\w+|materials)(?=;|\.)/gu, 'bound_$1')
+    .replace(/\bwind(?=;|\.)/gu, 'gusts')
+    .replace(/^\s+/gmu, '');
+const PRESET_PATH = fileOf('std/core/ambience/presets');
+const WIND_PATH = fileOf('std/sound/ambient/wind');
 const WORLD_PATH = 'assets/worlds/gusts.ashfox';
 const SPRITE_PATH = 'assets/sprites/stitched_panel.ashfox';
 const PACK_ROOT = 'assets/world_pack/game-assets/';
-const OVERRIDE_ID = 'ambience/gusts/deep_gust';
+const OVERRIDE_ID = 'ambience/gusts/draft';
 const WORLD_SOURCES = {
   'assets/worlds/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
     export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`,
@@ -33,21 +51,32 @@ const worldPack = (collision: boolean) =>
 
 const studio = pkgSpec(
   'studio',
-  'assets/module/studio',
+  'library/studio',
   [],
-  [{ subpath: './bank', path: 'studio.ashfox' }],
+  [...catalog.keys()].map((spec) => ({
+    subpath: relocate('.' + spec.slice(3)),
+    path: fileOf(spec).slice('library/studio/'.length),
+  })),
 );
 const workspace = (collision: boolean) =>
   workspaceConfig(
     'world_ambience_pack',
     [
       pkgSpec('worlds', 'assets/worlds', ['gusts'], [{ subpath: './kit', path: 'kit.ashfox' }]),
-      { ...studio, manifest: { ...studio.manifest, defaults: { sound: './bank' } } },
+      {
+        ...studio,
+        manifest: {
+          ...studio.manifest,
+          defaults: Object.fromEntries(
+            Object.entries(defaults).map(([key, path]) => [key, relocate(path)]),
+          ),
+        },
+      },
       pkgSpec('sprites', 'assets/sprites', ['stitched_panel']),
     ],
     {
-      libraries: [{ name: 'std' }, { name: 'studio' }],
-      defaults: { sound: 'studio' },
+      libraries: [{ name: 'studio' }],
+      include: ['assets/**/*.ashfox', 'library/studio/**/*.ashfox'],
       exports: [
         exportSpec('world', 'worlds', 'gusts', 'glb'),
         exportSpec('sprite', 'sprites', 'stitched_panel', 'png'),
@@ -56,7 +85,10 @@ const workspace = (collision: boolean) =>
     },
   );
 
-const inspectPack = (bundle: Awaited<ReturnType<typeof compileNodeBundle>>) => {
+const inspectPack = (
+  bundle: Awaited<ReturnType<typeof compileNodeBundle>>,
+  voiceId = OVERRIDE_ID,
+) => {
   const artifacts = new Map(bundle.artifacts.map(({ path, bytes }) => [path, bytes]));
   const file = (relative: string) => {
     const bytes = artifacts.get(PACK_ROOT + relative);
@@ -80,12 +112,11 @@ const inspectPack = (bundle: Awaited<ReturnType<typeof compileNodeBundle>>) => {
   for (const preset of Object.values(soundscape.presets)) {
     for (const { sound } of preset.layers) assert.ok(sounds.has(sound), sound);
   }
-  assert.ok(soundscape.presets.wind_open?.layers.some(({ sound }) => sound === OVERRIDE_ID));
-  assert.ok(!sounds.has('ambience/wind/deep_gust'));
+  assert.ok(soundscape.presets.wind_open?.layers.some(({ sound }) => sound === voiceId));
   assert.ok(sounds.has('ambience/gusts/canopy_howl'));
-  const voice = sounds.get(OVERRIDE_ID);
+  const voice = sounds.get(voiceId);
   assert.ok(voice);
-  const ir = sounds.get('ambience/reverb/workshop');
+  const ir = sounds.get('ambience/reverb/studio_timber_room');
   assert.ok(ir);
   return {
     pointer,
@@ -136,22 +167,25 @@ const run = async (): Promise<void> => {
     );
   try {
     write('.ashfoxworkspace', JSON.stringify(workspace(false)));
-    for (const [relative, source] of Object.entries(WORLD_SOURCES)) write(relative, source);
-    write(SPRITE_PATH, fs.readFileSync(path.join(repo, 'docs/showcase', SPRITE_PATH), 'utf8'));
-    const presets = fs.readFileSync(path.join(repo, 'packages', PRESET_PATH), 'utf8');
-    write(PRESET_PATH, presets.replace(' as wind;', ' as gusts;').replaceAll('wind.', 'gusts.'));
-    const wind = fs
-      .readFileSync(path.join(repo, 'packages', WIND_PATH), 'utf8')
-      .replace('model = pipe;', 'model = pipe; bow_pressure = 0.8;');
-    write(WIND_PATH, wind.replace('gust_peak = 420hz;', 'gust_peak = 650hz;'));
-    const bank = 'assets/module/studio/studio.ashfox';
-    const custom = fs
-      .readFileSync(path.join(repo, 'packages/library/std/sound/bank/standard.ashfox'), 'utf8')
-      .replace('module standard', 'module studio')
-      .replaceAll('timber_room', 'workshop')
-      .replace('room timber ', 'room loft ')
-      .replace('profile = timber;', 'profile = loft;');
-    write(bank, custom);
+    for (const [spec, source] of catalog) write(fileOf(spec), rewrite(source));
+    for (const [relative, source] of Object.entries(WORLD_SOURCES))
+      write(relative, rewrite(source));
+    write(
+      SPRITE_PATH,
+      rewrite(fs.readFileSync(path.join(repo, 'docs/showcase', SPRITE_PATH), 'utf8')),
+    );
+    const wind = rewrite(catalog.get('std/sound/ambient/wind')!).replace(
+      'model = reed;',
+      'model = reed; bow_pressure = 0.8;',
+    );
+    const initial = wind.replace('gust_peak = 420hz;', 'gust_peak = 650hz;');
+    write(WIND_PATH, initial);
+    const bank = fileOf('std/sound/bank/standard');
+    const custom = rewrite(catalog.get('std/sound/bank/standard')!);
+    const snapshot = readSnapshot(path.join(root, '.ashfoxworkspace'));
+    assert.equal(loadLibraryCatalog(snapshot.config).size, 0);
+    assert.ok(snapshot.files.some((f) => f.path === bank));
+    assert.ok(snapshot.files.every((f) => !f.path.startsWith('library/std/')));
     // Interrupt a worker after it has begun writing the generation.
     const scratch = path.join(root, 'scratch');
     fs.mkdirSync(scratch);
@@ -186,13 +220,21 @@ const run = async (): Promise<void> => {
     await refusesPartWorld(built);
     assert.deepEqual(inspectPack(await build()), first, 'warm pack preserves effective ambience');
 
+    const presets = rewrite(catalog.get('std/core/ambience/presets')!);
+    write(PRESET_PATH, presets.replaceAll('gusts.draft', 'gusts.breeze'));
+    write(WIND_PATH, initial.replace('voice draft ', 'voice breeze '));
+    assert.deepEqual(inspectPack(await build(), 'ambience/gusts/breeze').audio, first.audio);
+    write(PRESET_PATH, presets);
     write(WIND_PATH, wind.replace('gust_peak = 420hz;', 'gust_peak = 900hz;'));
     const changed = inspectPack(await build());
     assert.deepEqual(changed.soundscape, first.soundscape, 'a voice override plays the same beds');
     assert.notDeepEqual(changed.audio, first.audio, 'a voice-only override invalidates the pack');
 
     assert.deepEqual(changed.impulse, first.impulse);
-    write(bank, custom.replace('impulse = workshop;', 'impulse = workshop; rt60 = 1s;'));
+    write(
+      bank,
+      custom.replace('impulse = studio_timber_room;', 'impulse = studio_timber_room; rt60 = 1s;'),
+    );
     const profile = inspectPack(await build());
     assert.notDeepEqual(profile.pointer, changed.pointer);
     assert.deepEqual(profile.impulse, changed.impulse);

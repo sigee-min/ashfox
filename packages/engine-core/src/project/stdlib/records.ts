@@ -168,9 +168,7 @@ export const createRecordScope = (
     ? defaultPath(packages, 'structure_surfaces', 'records')
     : undefined;
   if (structure)
-    for (const [alias, file] of modules.get(structure)?.aliases ?? []) {
-      if (alias === 'materials' || alias.startsWith('design_')) defaults.add(file);
-    }
+    for (const file of modules.get(structure)?.aliases.values() ?? []) defaults.add(file);
   const aliases = new Map<string, ReadonlyMap<string, string>>();
   for (const [file, unit] of modules) aliases.set(file, unit.aliases);
   for (const [file, unit] of programs ?? []) {

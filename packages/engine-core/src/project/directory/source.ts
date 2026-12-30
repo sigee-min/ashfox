@@ -1,4 +1,3 @@
-import { sourceEdges } from '../stdlib/resolve';
 import { parseSoundUnit } from '@ashfox/audio-core';
 import type { ClosureMetadata } from './closure';
 import { type RawDeclaredOutput } from './declarations';
@@ -145,8 +144,7 @@ const inspectFixedKind = (
   return null;
 };
 
-// World imports already include the world presets in both projections.
-export const inspectLayoutSource = (
+export const inspectNativeSource = (
   source: string,
   file: string,
   cache?: NativeSourceCache,
@@ -167,20 +165,4 @@ export const inspectLayoutSource = (
   const mod = kind === 'module' ? (parsePackModule(input) ?? parseAnyModule(input)) : null;
   if (mod) return mod;
   throw parseFailureError(file, model.diagnostics);
-};
-
-/** Project discovery distinguishes surface imports from structure designs. */
-export const inspectNativeSource = (
-  source: string,
-  file: string,
-  cache?: NativeSourceCache,
-): NativeSourceMetadata => {
-  const meta = inspectLayoutSource(source, file, cache);
-  if (meta.kind === 'module') {
-    const { surfaceImports } = sourceEdges(source);
-    if (surfaceImports) return Object.freeze({ ...meta, surfaceImports });
-  }
-  return meta.kind === 'structure' && sourceEdges(source).needsStructureDesigns
-    ? Object.freeze({ ...meta, needsStructureDesigns: true })
-    : meta;
 };
