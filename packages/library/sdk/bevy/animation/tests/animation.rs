@@ -179,20 +179,34 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
             }
         }
     }
+    let mut body = sphere.clone();
+    body["id"] = json!("body");
+    body["multiplier"] = json!(1);
     for (r, outside) in [(0.001, 0.003), (1., 1.000001), (2e19, 3e19)] {
         for (mut zone, cap) in [(sphere.clone(), false), (capsule.clone(), true)] {
             zone["radius"] = json!(r);
             if cap {
                 zone["height"] = json!(4. * r);
             }
-            let rig = read_document(&rig, &[], from_value(json!([zone])).unwrap()).unwrap();
+            let rig = read_document(&rig, &[], from_value(json!([body, zone])).unwrap()).unwrap();
             let pose = Pose::from_world(&rig, vec![Mat4::IDENTITY]).unwrap();
             let zones = hitzones_at(&pose, Mat4::IDENTITY).unwrap();
-            let hit = |p| match_zone(&zones, None, None, Some(p));
+            let hit = |p| match_zone(&zones[1..], None, None, Some(p));
             for axis in [Vec3::X, Vec3::Y, -Vec3::Y] {
                 let offset = if cap && axis.y != 0. { r as f32 } else { 0. };
                 let hits = [r as f32 / 2., r as f32, outside].map(|d| hit(axis * (offset + d)));
                 assert_eq!(hits, [Some(0), Some(0), None], "{zone} {axis}");
+            }
+            if r == 0.001 {
+                for (x, scale) in [(10000., 1.), (0., 0.3), (10000., 0.3)] {
+                    let world =
+                        Mat4::from_translation(Vec3::X * x) * Mat4::from_scale(Vec3::splat(scale));
+                    let zones = hitzones_at(&pose, world).unwrap();
+                    let center = zones[1].transform.w_axis.truncate();
+                    let pick = |p| match_zone(&zones, None, None, Some(p));
+                    assert_eq!(pick(center), Some(1));
+                    assert_eq!(pick(center + Vec3::X * 0.01), Some(0));
+                }
             }
         }
     }

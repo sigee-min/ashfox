@@ -858,19 +858,32 @@ model b {
     const { bytes } = await exportModelProductToGlb(region);
     const sample = sampler.readPoseRig(bytes, [hit]).sample([]);
     assert.ok(sampler.poseHit(sample, instance, [4, 3.4375, 0]));
-    const hitRig = { nodes: [{ extras: { ashfox: { id: hit.bone } } }] };
+    const bone = 'tip';
+    const hitRig = { nodes: [hit.bone, bone].map((id) => ({ extras: { ashfox: { id } } })) };
     const body = { ...hit, id: 'body', localCenter: [0, 0, 0] as const };
     for (const shape of ['sphere', 'capsule'] as const) {
       const target = (radius: number) => {
-        const tip = { ...body, id: shape, shape, radius, height: 4 * radius, multiplier: 2 };
+        const tip = { ...body, id: shape, bone, shape, radius, height: 4 * radius, multiplier: 2 };
         return sampler.readPoseRig(new Uint8Array(), [tip, body], hitRig).sample([]);
       };
       const small = target(0.001);
-      const identity = Array.from(small.world);
+      const identity = Array.from(small.world.slice(0, 16));
       assert.equal(sampler.poseHit(small, identity, [0.003, 0, 0])?.id, 'body');
       assert.equal(sampler.poseHit(target(2e19), identity, [3e19, 0, 0]), undefined);
       assert.equal(sampler.poseHit(small, instance, [4.006, 1, 0])?.id, 'body');
       assert.equal(sampler.poseHit(small, instance, [4, 1, 0])?.id, shape);
+      for (const [x, s] of [
+        [10000, 1],
+        [0, 0.3],
+        [10000, 0.3],
+      ] as const) {
+        const world = [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, 0, 0, 1];
+        const center = sampler.hitzonesAt(small, world)[0]!.transform.slice(12, 15);
+        assert.equal(sampler.poseHit(small, world, center)?.id, shape);
+        assert.equal(sampler.poseHit(small, world, [x + 0.01, 0, 0])?.id, 'body');
+        assert.equal(sampler.poseHit(small, world, center, undefined, body.bone)?.id, 'body');
+        assert.equal(sampler.poseHit(small, world, center, shape, body.bone)?.id, shape);
+      }
     }
     const inherited = build(rigZone(shared + hip));
     const local = build(modelZone(shared));
