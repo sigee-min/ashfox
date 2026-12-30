@@ -364,15 +364,13 @@ const figureOutline = (
     const bounds = envelope(parts);
     for (const axis of axes)
       for (const side of ['min', 'max'] as const) {
-        const end = parts.find(
-          (p) => Math.abs(p[side][axis] - bounds[side][axis]) * pixelsPerMeter(1) < 1,
-        )!;
+        const end = parts.find((p) => p[side][axis] === bounds[side][axis])!;
         // Preserve paired projections of equal size on the same silhouette edge.
         for (const p of parts)
           if (p[side][axis] === end[side][axis] && area(p) === area(end)) required.add(p.node.id);
       }
   }
-  return { ordered, required, islands, floor };
+  return { ordered, required, islands };
 };
 
 const middleFigure = (
@@ -383,7 +381,7 @@ const middleFigure = (
   protectedBones: Set<string>,
   worlds: ModelBoundsAnalysis['worlds'],
 ) => {
-  const { ordered, required, islands, floor } = figureOutline(regions, owners, protectedBones);
+  const { ordered, required, islands } = figureOutline(regions, owners, protectedBones);
   const groups = ordered.filter((p) => required.has(p.node.id)).map((p) => [p]);
   const canJoin = (a: Region[], b: Region[]) => {
     const first = a[0]!,
@@ -401,12 +399,21 @@ const middleFigure = (
   let selected: Map<string, SceneNode>;
   const cost = () =>
     computeModelBoundsAndPartSizes(retainedPartsDocument(doc, selected)).lod0TriCount;
-  // Measure the joined outline with its new occlusion before adding optional detail.
+  // Minimise growth of the larger projected shape. Protect the face until
+  // other joints are compact, then remeasure occlusion before adding detail.
   let spent;
   do {
     selected = texturedGroups(groups, worlds);
     spent = cost();
-  } while (spent > budget && mergeContact(groups, (p) => p.min[1] === floor, canJoin));
+  } while (
+    spent > budget &&
+    mergeContact(
+      groups,
+      (p) => p.joint.role === 'head',
+      canJoin,
+      (a, b) => area(envelope([a, b])) - Math.max(area(a), area(b)),
+    )
+  );
   for (const p of ordered) {
     if (required.has(p.node.id) || spent + 2 > budget) continue;
     selected.set(p.node.id, p.node);
@@ -593,6 +600,7 @@ const mergeContact = <T extends Detail>(
   groups: T[][],
   supports?: (part: T) => boolean,
   allow?: (a: T[], b: T[]) => boolean,
+  score = (a: ModelAabb, b: ModelAabb) => area(envelope([a, b])) - area(a) - area(b),
 ) => {
   let best: { into: T[]; index: number; cost: number; support: boolean } | undefined;
   const bounds = groups.map(envelope);
@@ -602,7 +610,7 @@ const mergeContact = <T extends Detail>(
       if (!into.some((p) => other.some((q) => touches(p, q)))) continue;
       const a = bounds[i]!,
         b = bounds[j]!;
-      const cost = area(envelope([a, b])) - area(a) - area(b);
+      const cost = score(a, b);
       if (allow && !allow(into, other)) continue;
       const support = supports ? [...into, ...other].some(supports) : false;
       if (!best || (best.support === support ? cost < best.cost : best.support))
