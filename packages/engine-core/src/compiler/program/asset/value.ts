@@ -38,11 +38,12 @@ export class AssetValueNumericLimitError extends Error {
   }
 }
 
-export type AssetNumberValue = Readonly<{
+type ScalarValue<T extends ScalarExprType> = Readonly<{
   kind: 'number';
-  type: AssetScalarValueType;
+  type: T;
   value: AssetExactNumber;
 }>;
+export type AssetNumberValue = ScalarValue<AssetScalarValueType>;
 type AssetBooleanValue = Readonly<{ kind: 'boolean'; type: 'bool'; value: boolean }>;
 type AssetColorValue = Readonly<{ kind: 'color'; type: 'color'; value: string }>;
 type AssetStringValue = Readonly<{ kind: 'string'; type: 'string'; value: string }>;
@@ -280,16 +281,12 @@ export const readExactScalar = (
   return res.value === 0 ? 0 : res.value;
 };
 
-type ExprValue = AssetValue | Readonly<{ kind: 'exact'; value: AssetExactNumber }>;
+type ExprValue = AssetValue | ScalarValue<'plain'>;
 type OpResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly code: AssetValueDiagnosticCode; readonly message: string };
 type TypedSummary = Readonly<{ type: AssetExpressionType; literal?: AssetExactNumber }>;
-type NodeSummary = Readonly<{
-  type: AssetExpressionType;
-  literal?: AssetExactNumber;
-  value?: ExprValue;
-}>;
+type NodeSummary = TypedSummary & Readonly<{ value?: ExprValue }>;
 type Expected = AssetExpressionType | undefined;
 type Expectations = Expected | readonly Expected[];
 type FailFn = (code: AssetValueDiagnosticCode, message: string) => null;
@@ -379,8 +376,7 @@ const fitsExpected = (
 
 // ── Exact arithmetic & runtime evaluation ────────────────────────────────────────────────────
 
-const asExact = (v: ExprValue): AssetExactNumber | null =>
-  v.kind === 'number' || v.kind === 'exact' ? v.value : null;
+const asExact = (v: ExprValue): AssetExactNumber | null => (v.kind === 'number' ? v.value : null);
 
 const exactFromDesign = (
   value: DesignNumberValue,
@@ -400,7 +396,7 @@ const toDesignNumber = (n: AssetExactNumber): DesignNumberValue => ({
 });
 
 const toDesignValue = (v: ExprValue): DesignValue =>
-  v.kind === 'number' || v.kind === 'exact'
+  v.kind === 'number'
     ? toDesignNumber(v.value)
     : v.kind === 'boolean'
       ? { kind: 'bool', value: v.value }
@@ -410,7 +406,7 @@ const toDesignValue = (v: ExprValue): DesignValue =>
 
 const exactToExprValue = (exact: AssetExactNumber, invalidMsg: string): OpResult<ExprValue> => {
   if (scalarTypeFromExact(exact) === 'plain')
-    return { ok: true, value: { kind: 'exact', value: exact } };
+    return { ok: true, value: { kind: 'number', type: 'plain', value: exact } };
   try {
     return { ok: true, value: assetNumberValue(exact) };
   } catch {
@@ -491,15 +487,7 @@ const evalBinary = (
     const res = exactScalarBinary(op, ln, rn);
     if (!res.ok) return exactErr(res.error, res.message);
     if (res.value.kind === 'bool') return { ok: true, value: assetBooleanValue(res.value.value) };
-    const exact = exactFromDesign(res.value);
-    return exact.ok
-      ? exactToExprValue(
-          exact.value,
-          op === '/'
-            ? 'A plain division result must be an exact integer.'
-            : 'Plain arithmetic must produce an exact integer.',
-        )
-      : exact;
+    return fromDesignNumber(res.value, op);
   }
   if (type === 'bool') {
     const same =
@@ -511,11 +499,21 @@ const evalBinary = (
   return evalVectorBinary(op, left, right, ln, rn, type as AssetVectorValueType);
 };
 
-const fromDesignNumber = (v: DesignNumberValue): OpResult<ExprValue> => {
-  const exact = exactFromDesign(v, 'Call result unit is outside the closed value ABI.');
-  return exact.ok
-    ? exactToExprValue(exact.value, 'Plain arithmetic must produce an exact integer.')
-    : exact;
+const fromDesignNumber = (
+  v: DesignNumberValue,
+  op?: ProgramBinaryOperator,
+): OpResult<ExprValue> => {
+  const exact = exactFromDesign(
+    v,
+    op === undefined ? 'Call result unit is outside the closed value ABI.' : undefined,
+  );
+  if (!exact.ok) return exact;
+  return exactToExprValue(
+    exact.value,
+    op === '/'
+      ? 'A plain division result must be an exact integer.'
+      : 'Plain arithmetic must produce an exact integer.',
+  );
 };
 
 const evalCall = (
@@ -628,6 +626,18 @@ const expectedChildren = (
 
 // ── Type resolution ──────────────────────────────────────────────────────────────────────────
 
+const literalSummary = (
+  type: AssetExpressionType,
+  literal: AssetExactNumber,
+  evalMode: boolean,
+  invalidMsg: string,
+  fail: FailFn,
+): NodeSummary | null => {
+  if (!evalMode) return { type, literal };
+  const result = exactToExprValue(literal, invalidMsg);
+  return result.ok ? { type, literal, value: result.value } : fail(result.code, result.message);
+};
+
 const resolveNumberNode = (
   expr: Extract<ProgramExpr, { readonly kind: 'number' }>,
   expected: Expected,
@@ -650,40 +660,23 @@ const resolveNumberNode = (
       : expected === undefined && expr.unit === 'plain' && literalUnit === 'ratio'
         ? 'ratio'
         : expected;
-  let exact = initial;
-  let type: ScalarExprType;
-  if (effExpected === undefined) {
-    type = scalarTypeFromExact(initial);
-  } else {
-    const info = scalarInfo(effExpected);
-    if (!info)
-      return fail(
-        'asset.value.type-mismatch',
-        'A scalar literal cannot satisfy a vector or aggregate type.',
-      );
-    if (initial.unit === 'plain' && expr.rawUnit === '' && info.unit !== 'plain') {
-      exact = freeze({
-        numerator: initial.numerator,
-        denominator: initial.denominator,
-        unit: info.unit,
-      });
-      type = info.type;
-    } else if (
-      initial.unit === info.unit &&
-      (info.type !== 'integer' || initial.denominator === 1n)
-    ) {
-      type = info.type;
-    } else
-      return fail(
-        'asset.value.unit-mismatch',
-        `Numeric literal unit does not satisfy expected type "${effExpected}".`,
-      );
-  }
-  if (!evalMode) return { type, literal: exact };
-  const converted = exactToExprValue(exact, 'Numeric node is outside the closed value ABI.');
-  return converted.ok
-    ? { type, literal: exact, value: converted.value }
-    : fail(converted.code, converted.message);
+  const finish = (type: ScalarExprType, value: AssetExactNumber) =>
+    literalSummary(type, value, evalMode, 'Numeric node is outside the closed value ABI.', fail);
+  if (effExpected === undefined) return finish(scalarTypeFromExact(initial), initial);
+  const info = scalarInfo(effExpected);
+  if (!info)
+    return fail(
+      'asset.value.type-mismatch',
+      'A scalar literal cannot satisfy a vector or aggregate type.',
+    );
+  if (initial.unit === 'plain' && expr.rawUnit === '' && info.unit !== 'plain')
+    return finish(info.type, freeze({ ...initial, unit: info.unit }));
+  if (initial.unit === info.unit && (info.type !== 'integer' || initial.denominator === 1n))
+    return finish(info.type, initial);
+  return fail(
+    'asset.value.unit-mismatch',
+    `Numeric literal unit does not satisfy expected type "${effExpected}".`,
+  );
 };
 
 const numericSummary = (res: OpResult<AssetExactNumber>, fail: FailFn): TypedSummary | null =>
@@ -938,9 +931,8 @@ const resolveLeaf = (
 const resolveCompoundType = (
   expr: ProgramExpr,
   children: readonly NodeSummary[],
-  out: AssetValueDiagnostic[],
+  fail: FailFn,
 ): TypedSummary | null => {
-  const fail: FailFn = (code, message) => pushDiag(out, code, message, expr.span);
   if (expr.kind === 'binary')
     return resolveBinaryType(expr.operator, children[0]!, children[1]!, fail);
   if (expr.kind === 'unary') {
@@ -1016,37 +1008,28 @@ const resolveCompound = (
   children: readonly NodeSummary[],
   expected: Expected,
 ): NodeSummary | null => {
-  const resolved = resolveCompoundType(expr, children, c.diagnostics);
+  const fail: FailFn = (code, message) => pushDiag(c.diagnostics, code, message, expr.span);
+  const resolved = resolveCompoundType(expr, children, fail);
   if (!resolved || !fitsExpected(resolved.type, expected, expr.span, c.diagnostics)) return null;
   const { type, literal } = resolved;
   const promote = c.literalUnit === 'ratio' && expected === undefined && type === 'integer';
-  const promotedLiteral =
-    promote && literal
-      ? assetExactNumber(literal.numerator, literal.denominator, 'ratio')
-      : literal;
-  const exactMeta = promotedLiteral ? { literal: promotedLiteral } : {};
-  if (c.valueEnv === undefined) return { type: promote ? 'ratio' : type, ...exactMeta };
-  if (promotedLiteral !== undefined) {
-    const conv = exactToExprValue(
-      promotedLiteral,
+  const resultType = promote ? 'ratio' : type;
+  const asRatio = (n: AssetExactNumber) => assetExactNumber(n.numerator, n.denominator, 'ratio');
+  if (literal)
+    return literalSummary(
+      resultType,
+      promote ? asRatio(literal) : literal,
+      c.valueEnv !== undefined,
       'Plain arithmetic must produce an exact integer.',
+      fail,
     );
-    return conv.ok
-      ? { type: promote ? 'ratio' : type, ...exactMeta, value: conv.value }
-      : pushDiag(c.diagnostics, conv.code, conv.message, expr.span);
-  }
+  if (c.valueEnv === undefined) return { type: resultType };
   const evaluated = evalCompoundNode(expr, children, type);
-  if (!evaluated.ok) return pushDiag(c.diagnostics, evaluated.code, evaluated.message, expr.span);
-  const val = evaluated.value;
-  if (promote && val.kind === 'number')
-    return {
-      type: 'ratio',
-      ...exactMeta,
-      value: assetNumberValue(
-        assetExactNumber(val.value.numerator, val.value.denominator, 'ratio'),
-      ),
-    };
-  return { type, ...exactMeta, value: val };
+  if (!evaluated.ok) return fail(evaluated.code, evaluated.message);
+  const { value } = evaluated;
+  return promote && value.kind === 'number'
+    ? { type: 'ratio', value: assetNumberValue(asRatio(value.value)) }
+    : { type, value };
 };
 
 const expectedAt = (ex: Expectations, i: number): Expected => (typeof ex === 'object' ? ex[i] : ex);
@@ -1145,6 +1128,6 @@ export const evaluateAssetExpression = (
     expression,
     { valueEnv: environment, literalUnit },
     expected,
-    (s) => (s && s.type !== 'plain' && s.value && s.value.kind !== 'exact' ? s.value : undefined),
+    (s) => (s?.type !== 'plain' && s?.value?.type !== 'plain' ? s?.value : undefined),
     'Expression could not be evaluated.',
   );
