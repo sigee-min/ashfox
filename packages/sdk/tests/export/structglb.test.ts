@@ -450,11 +450,16 @@ structure mini_oak {
         const cross =
           (uv[b]! - uv[a]!) * (uv[c + 1]! - uv[a + 1]!) -
           (uv[c]! - uv[a]!) * (uv[b + 1]! - uv[a + 1]!);
-        turns.add([Math.sign(cross), ...uv.slice(a, a + 2)].join());
+        turns.add(
+          [
+            Math.sign(cross),
+            ...[0, 1].map((i) => uv[a + i] === Math.min(...corners.map((j) => uv[j * 2 + i]!))),
+          ].join(),
+        );
         assert.equal(qCenters.has(k), false, `coplanar dup leaf face at ${k}`);
         qCenters.add(k);
       }
-      assert.equal(turns.size, 16);
+      assert.equal(turns.size, 8);
       assert.equal(leaf.normalTexture, undefined);
       const { rgba, width, height } = readImage(
         doc,
