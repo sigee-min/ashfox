@@ -179,6 +179,7 @@ export const poolOf = (jobs: number) => (context: delivery.RegionalContext) => {
 };
 // Capture the SDK blob before its URL is revoked. Run it on a real thread with transferable pages.
 class HostedWorker extends Thread {
+  addEventListener = this.on;
   onmessage?: (event: MessageEvent) => void;
   onerror?: (event: Event & { message: string }) => void;
   constructor(url: string) {
