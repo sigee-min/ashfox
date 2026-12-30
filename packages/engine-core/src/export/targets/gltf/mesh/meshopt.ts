@@ -9,12 +9,7 @@ import type {
   GltfDocument,
   GltfPrimitive,
 } from '../contract';
-import {
-  ACCESSOR_COMPONENT_COUNTS,
-  componentByteSize,
-  createAlignedChunker,
-  glbByteLength,
-} from './binary';
+import { accessorByteSize, componentByteSize, createAlignedChunker, glbByteLength } from './binary';
 import { canEncodeMeshoptView, meshoptDecodedSize, type MeshoptViewSpec } from './meshoptSpec';
 import {
   POM_BOUNDS_ATTRIBUTE,
@@ -32,28 +27,28 @@ export { MAX_DECODED_VIEW_BYTES, meshoptDecodedSize, type MeshoptViewSpec } from
 const EXTENSION_JSON_COST = 144;
 
 interface ReorderCandidate {
-  vertexView: number;
-  auxiliary: ReadonlyMap<string, number>;
-  indexView: number;
+  vertexView: ViewPlan;
+  auxiliary: ReadonlyMap<string, ViewPlan>;
+  indexView: ViewPlan;
   vertexCount: number;
   vertexStride: number;
   indexCount: number;
   indexComponentType: 5123 | 5125;
 }
 
-interface EncodedBufferView {
-  layout: MeshoptViewSpec;
-  bytes: Uint8Array;
+interface ViewPlan {
+  readonly view: GltfBufferView;
+  readonly accessors: GltfAccessor[];
+  readonly bytes: Uint8Array | null;
+  uses: number;
+  triangles: boolean;
+  poolable: boolean;
+  layout?: MeshoptViewSpec;
+  reordered?: Uint8Array;
+  encoded?: Uint8Array;
+  outputView?: number;
+  poolOffset?: number;
 }
-
-interface DocumentViewIndex {
-  readonly uses: ReadonlyMap<number, number>;
-  readonly layouts: ReadonlyMap<number, MeshoptViewSpec>;
-  readonly poolExcluded: ReadonlySet<number>;
-  readonly sliceView: (id: number) => Uint8Array | null;
-}
-
-type Overrides = ReadonlyMap<number, Uint8Array>;
 
 const AUX_LAYOUTS = new Map<
   string,
@@ -70,31 +65,25 @@ const AUX_LAYOUTS = new Map<
   [POM_BOUNDS_ATTRIBUTE, [POM_BOUNDS_LAYOUT, POM_BOUNDS_REPEAT_LAYOUT]],
 ]);
 
-const layoutForBufferView = (
-  view: GltfBufferView,
-  accessors: readonly [number, GltfAccessor][],
-  triangles: ReadonlySet<number>,
-): MeshoptViewSpec | null => {
-  if (view.buffer !== 0 || view.byteLength === 0 || accessors.length === 0) return null;
-  const count = accessors[0]![1].count;
-  if (count === 0 || accessors.some(([, a]) => a.count !== count)) return null;
+const layoutForBufferView = ({ view, accessors, triangles }: ViewPlan): MeshoptViewSpec | null => {
+  const first = accessors[0];
+  if (!first || view.buffer !== 0) return null;
+  const { count } = first;
   if (view.target === 34963) {
     if (accessors.length !== 1) return null;
-    const [idx, acc] = accessors[0]!;
     return {
       count,
-      byteStride: componentByteSize(acc.componentType),
-      mode: triangles.has(idx) ? 'TRIANGLES' : 'INDICES',
+      byteStride: componentByteSize(first.componentType),
+      mode: triangles ? 'TRIANGLES' : 'INDICES',
     };
   }
-  const stride = view.byteStride ?? view.byteLength / count;
+  const byteStride = view.byteStride ?? view.byteLength / count;
   const fits = accessors.every(
-    ([, a]) =>
-      (a.byteOffset ?? 0) +
-        componentByteSize(a.componentType) * ACCESSOR_COMPONENT_COUNTS[a.type] <=
-      stride,
+    (a) =>
+      a.count === count &&
+      (a.byteOffset ?? 0) + accessorByteSize(a.type, a.componentType) <= byteStride,
   );
-  return fits ? { count, byteStride: stride, mode: 'ATTRIBUTES' } : null;
+  return fits ? { count, byteStride, mode: 'ATTRIBUTES' } : null;
 };
 
 const markAliasedViews = (views: readonly GltfBufferView[], inc: (k: number) => void): void => {
@@ -111,46 +100,60 @@ const markAliasedViews = (views: readonly GltfBufferView[], inc: (k: number) => 
   }
 };
 
+const createViewPlan = (view: GltfBufferView, binary: Uint8Array): ViewPlan => {
+  const start = view.byteOffset ?? 0;
+  const end = start + view.byteLength;
+  return {
+    view,
+    accessors: [],
+    uses: 0,
+    triangles: false,
+    bytes:
+      Number.isSafeInteger(start) && start >= 0 && end <= binary.byteLength
+        ? binary.subarray(start, end)
+        : null,
+    poolable:
+      view.target === undefined &&
+      view.byteStride === undefined &&
+      view.extensions === undefined &&
+      view.byteLength > 0,
+  };
+};
+
 const recordMeshUses = (
   document: GltfDocument,
   accessors: readonly GltfAccessor[],
-  inc: (k: number) => void,
-  triangleIndexAccessors: Set<number>,
-): void => {
+  use: (id: number) => ViewPlan | undefined,
+) => {
   for (const mesh of document.meshes ?? []) {
     for (const prim of mesh.primitives) {
       const seen = new Set<number>();
       for (const a of Object.values(prim.attributes))
         if (accessors[a]) seen.add(accessors[a].bufferView);
-      seen.forEach(inc);
-      if (prim.indices !== undefined && accessors[prim.indices]) {
-        inc(accessors[prim.indices]!.bufferView);
-        if (prim.mode === 4) triangleIndexAccessors.add(prim.indices);
-      }
+      seen.forEach((id) => use(id));
+      const acc = prim.indices === undefined ? undefined : accessors[prim.indices];
+      const indices = acc && use(acc.bufferView);
+      if (indices && prim.mode === 4) indices.triangles = true;
     }
   }
 };
 
-const analyzeDocumentViews = ({ document, binary }: CompiledGltf): DocumentViewIndex => {
+const analyzeDocumentViews = ({ document, binary }: CompiledGltf): ViewPlan[] => {
   const accessors = document.accessors ?? [];
   const views = document.bufferViews ?? [];
-  const uses = new Map<number, number>();
-  const poolExcluded = new Set<number>();
-  const triangleIndexAccessors = new Set<number>();
-  const accessorsByView = new Map<number, [number, GltfAccessor][]>();
-  const inc = (key: number) => void uses.set(key, (uses.get(key) ?? 0) + 1);
-  const recordAcc = (id: number | undefined, excludePool = false) => {
-    const bv = id !== undefined ? accessors[id]?.bufferView : undefined;
-    if (bv === undefined) return;
-    inc(bv);
-    if (excludePool) poolExcluded.add(bv);
+  const plans = views.map((view) => createViewPlan(view, binary));
+  for (const acc of accessors) plans[acc.bufferView]?.accessors.push(acc);
+  const use = (id: number, excludePool = false) => {
+    const plan = plans[id];
+    if (!plan) return;
+    plan.uses++;
+    if (excludePool) plan.poolable = false;
+    return plan;
   };
-  accessors.forEach((acc, i) => {
-    (
-      accessorsByView.get(acc.bufferView) ??
-      (accessorsByView.set(acc.bufferView, []), accessorsByView.get(acc.bufferView)!)
-    ).push([i, acc]);
-  });
+  const recordAcc = (id: number | undefined, excludePool = false) => {
+    const acc = id === undefined ? undefined : accessors[id];
+    if (acc) return use(acc.bufferView, excludePool);
+  };
   for (const node of document.nodes) {
     const attrs = node.extensions?.EXT_mesh_gpu_instancing?.attributes;
     if (attrs) Object.values(attrs).forEach((id) => recordAcc(id));
@@ -160,56 +163,49 @@ const analyzeDocumentViews = ({ document, binary }: CompiledGltf): DocumentViewI
     a.samplers.forEach((s) => (recordAcc(s.input), recordAcc(s.output))),
   );
   document.images?.forEach((im) => {
-    if ('bufferView' in im) (inc(im.bufferView), poolExcluded.add(im.bufferView));
+    if ('bufferView' in im) use(im.bufferView, true);
   });
-  recordMeshUses(document, accessors, inc, triangleIndexAccessors);
-  markAliasedViews(views, inc);
-  const layouts = new Map<number, MeshoptViewSpec>();
-  views.forEach((view, i) => {
-    const layout = layoutForBufferView(view, accessorsByView.get(i) ?? [], triangleIndexAccessors);
-    if (layout && canEncodeMeshoptView(layout, view.byteLength)) layouts.set(i, layout);
-  });
-  const sliceView = (id: number): Uint8Array | null => {
-    const v = views[id];
-    const start = v?.byteOffset ?? 0;
-    return !v ||
-      !Number.isSafeInteger(start) ||
-      start < 0 ||
-      start + v.byteLength > binary.byteLength
-      ? null
-      : binary.subarray(start, start + v.byteLength);
-  };
-  return { uses, layouts, poolExcluded, sliceView };
+  recordMeshUses(document, accessors, use);
+  markAliasedViews(views, use);
+  for (const plan of plans) {
+    const layout = layoutForBufferView(plan);
+    if (layout && canEncodeMeshoptView(layout, plan.view.byteLength)) plan.layout = layout;
+  }
+  return plans;
 };
 
 const auxiliaryViews = (
   primitive: GltfPrimitive,
   accessors: readonly GltfAccessor[],
-  views: readonly GltfBufferView[],
+  plans: readonly ViewPlan[],
   position: GltfAccessor,
-): Map<string, number> | null => {
-  const result = new Map<string, number>();
-  for (const [name, layouts] of AUX_LAYOUTS) {
-    const id = primitive.attributes[name as keyof typeof primitive.attributes];
-    if (id === undefined) continue;
+): Map<string, ViewPlan> | null => {
+  const result = new Map<string, ViewPlan>();
+  for (const [name, id] of Object.entries(primitive.attributes)) {
     const acc = accessors[id];
-    const view = acc ? views[acc.bufferView] : undefined;
-    const layout = layouts.find((entry) => entry.componentType === acc?.componentType);
+    if (!acc || acc.count !== position.count) return null;
+    const layouts = AUX_LAYOUTS.get(name);
+    if (!layouts) {
+      if (acc.bufferView !== position.bufferView) return null;
+      continue;
+    }
+    const plan = plans[acc.bufferView];
+    const layout = layouts.find((entry) => entry.componentType === acc.componentType);
     if (
-      !acc ||
       !layout ||
+      plan?.uses !== 1 ||
+      !plan.bytes ||
       acc.bufferView === position.bufferView ||
       acc.type !== 'VEC4' ||
       Boolean(acc.normalized) !== layout.normalized ||
       (acc.byteOffset ?? 0) !== 0 ||
-      view?.buffer !== 0 ||
-      view.target !== 34962 ||
-      view.byteStride !== layout.byteStride ||
-      view.byteLength !== position.count * layout.byteStride
-    ) {
+      plan.view.buffer !== 0 ||
+      plan.view.target !== 34962 ||
+      plan.view.byteStride !== layout.byteStride ||
+      plan.view.byteLength !== position.count * layout.byteStride
+    )
       return null;
-    }
-    result.set(name, acc.bufferView);
+    result.set(name, plan);
   }
   return result;
 };
@@ -217,48 +213,37 @@ const auxiliaryViews = (
 const primitiveReorderCandidate = (
   primitive: GltfPrimitive,
   accessors: readonly GltfAccessor[],
-  views: readonly GltfBufferView[],
-  index: DocumentViewIndex,
+  plans: readonly ViewPlan[],
 ): ReorderCandidate | null => {
   if (primitive.mode !== 4 || primitive.indices === undefined) return null;
   const position = accessors[primitive.attributes.POSITION];
   const idx = accessors[primitive.indices];
   if (!position || !idx || (idx.componentType !== 5123 && idx.componentType !== 5125)) return null;
-  const vLayout = index.layouts.get(position.bufferView);
-  const iLayout = index.layouts.get(idx.bufferView);
-  const auxiliary = auxiliaryViews(primitive, accessors, views, position);
+  const vertices = plans[position.bufferView];
+  const indices = plans[idx.bufferView];
   if (
-    !auxiliary ||
-    vLayout?.mode !== 'ATTRIBUTES' ||
-    iLayout?.mode !== 'TRIANGLES' ||
-    views[position.bufferView]?.target !== 34962 ||
-    views[idx.bufferView]?.target !== 34963 ||
+    vertices?.layout?.mode !== 'ATTRIBUTES' ||
+    indices?.layout?.mode !== 'TRIANGLES' ||
+    vertices.view.target !== 34962 ||
     (idx.byteOffset ?? 0) !== 0 ||
-    index.uses.get(position.bufferView) !== 1 ||
-    index.uses.get(idx.bufferView) !== 1 ||
-    [...auxiliary.values()].some((id) => index.uses.get(id) !== 1)
-  ) {
+    vertices.uses !== 1 ||
+    indices.uses !== 1 ||
+    !vertices.bytes ||
+    !indices.bytes
+  )
     return null;
-  }
-  const attrsOk = Object.entries(primitive.attributes).every(([name, accIdx]) => {
-    const acc = accessors[accIdx];
-    return (
-      acc !== undefined &&
-      acc.bufferView === (auxiliary.get(name) ?? position.bufferView) &&
-      acc.count === position.count
-    );
-  });
-  return attrsOk
-    ? {
-        vertexView: position.bufferView,
-        auxiliary,
-        indexView: idx.bufferView,
-        vertexCount: position.count,
-        vertexStride: vLayout.byteStride,
-        indexCount: idx.count,
-        indexComponentType: idx.componentType,
-      }
-    : null;
+  const auxiliary = auxiliaryViews(primitive, accessors, plans, position);
+  return (
+    auxiliary && {
+      vertexView: vertices,
+      auxiliary,
+      indexView: indices,
+      vertexCount: position.count,
+      vertexStride: vertices.layout.byteStride,
+      indexCount: idx.count,
+      indexComponentType: idx.componentType,
+    }
+  );
 };
 
 const groupFaceTriangles = (indices: Uint32Array, sky: DataView, light: DataView): Uint32Array => {
@@ -319,40 +304,17 @@ const reorderVertices = (
   return out;
 };
 
-const planMeshoptLayout = (
-  optimized: CompiledGltf,
-  index: DocumentViewIndex,
-  encoded: ReadonlyMap<number, EncodedBufferView>,
-  overrides: Overrides,
-) => {
-  const views = optimized.document.bufferViews!;
-  const poolable = new Set<number>();
-  if (optimized.document.accessors && views.length >= 2) {
-    views.forEach((view, i) => {
-      if (
-        !encoded.has(i) &&
-        view.target === undefined &&
-        view.byteStride === undefined &&
-        view.extensions === undefined &&
-        view.byteLength > 0 &&
-        !index.poolExcluded.has(i)
-      ) {
-        poolable.add(i);
-      }
-    });
-    if (poolable.size < 2) poolable.clear();
-  }
+const planMeshoptLayout = (optimized: CompiledGltf, plans: readonly ViewPlan[]) => {
+  const poolable = plans.filter((p) => p.poolable);
+  const pooledAccessors = poolable.length >= 2 ? optimized.document.accessors : undefined;
   const chunker = createAlignedChunker();
   const bufferViews: GltfBufferView[] = [];
-  const viewRemap = new Map<number, number>();
-  const rawBytes = (i: number) => overrides.get(i) ?? index.sliceView(i)!;
-
-  views.forEach((view, i) => {
-    if (poolable.has(i)) return;
-    viewRemap.set(i, bufferViews.length);
-    const comp = encoded.get(i);
-    if (!comp) {
-      bufferViews.push({ ...view, buffer: 0, byteOffset: chunker.append(rawBytes(i)) });
+  plans.forEach((plan) => {
+    const { view, encoded, layout, reordered, bytes } = plan;
+    if (pooledAccessors && plan.poolable) return;
+    plan.outputView = bufferViews.length;
+    if (!encoded) {
+      bufferViews.push({ ...view, buffer: 0, byteOffset: chunker.append(reordered ?? bytes!) });
       return;
     }
     const { byteOffset: _omitted, ...rest } = view;
@@ -362,37 +324,37 @@ const planMeshoptLayout = (
       extensions: {
         EXT_meshopt_compression: {
           buffer: 0,
-          byteOffset: chunker.append(comp.bytes),
-          byteLength: comp.bytes.byteLength,
-          byteStride: comp.layout.byteStride,
-          count: comp.layout.count,
-          mode: comp.layout.mode,
+          byteOffset: chunker.append(encoded),
+          byteLength: encoded.byteLength,
+          byteStride: layout!.byteStride,
+          count: layout!.count,
+          mode: layout!.mode,
         },
       },
     });
   });
 
-  if (!poolable.size) return { document: { ...optimized.document, bufferViews }, chunker };
+  if (!pooledAccessors) return { document: { ...optimized.document, bufferViews }, chunker };
   const pooledIndex = bufferViews.length;
-  const offsets = new Map<number, number>();
   let start: number | undefined;
   let end = 0;
-  for (const i of poolable) {
-    const bytes = rawBytes(i);
+  for (const plan of poolable) {
+    const bytes = plan.reordered ?? plan.bytes!;
     const offset = chunker.append(bytes);
     start ??= offset;
     end = offset + bytes.byteLength;
-    offsets.set(i, offset - start);
+    plan.poolOffset = offset - start;
   }
   bufferViews.push({ buffer: 0, byteOffset: start!, byteLength: end - start! });
-  const accessors = optimized.document.accessors!.map((acc) => {
-    const sub = offsets.get(acc.bufferView);
+  const accessors = pooledAccessors.map((acc) => {
+    const plan = plans[acc.bufferView];
+    const sub = plan?.poolOffset;
     return sub === undefined
-      ? { ...acc, bufferView: viewRemap.get(acc.bufferView)! }
+      ? { ...acc, bufferView: plan?.outputView! }
       : { ...acc, bufferView: pooledIndex, byteOffset: (acc.byteOffset ?? 0) + sub };
   });
   const images = optimized.document.images?.map((im) =>
-    'bufferView' in im ? { ...im, bufferView: viewRemap.get(im.bufferView)! } : im,
+    'bufferView' in im ? { ...im, bufferView: plans[im.bufferView]?.outputView! } : im,
   );
   return {
     document: { ...optimized.document, bufferViews, accessors, ...(images ? { images } : {}) },
@@ -417,27 +379,30 @@ const isSmaller = (source: CompiledGltf, candidate: GltfDocument, byteLength: nu
   );
 };
 
-const applyUncompressedOverrides = (source: CompiledGltf, overrides: Overrides): CompiledGltf => {
-  if (!overrides.size) return source;
-  const binary = new Uint8Array(source.binary);
-  for (const [index, bytes] of overrides) {
-    binary.set(bytes, source.document.bufferViews![index]!.byteOffset ?? 0);
+const applyUncompressedOverrides = (
+  source: CompiledGltf,
+  plans: readonly ViewPlan[],
+): CompiledGltf => {
+  let binary: Uint8Array | undefined;
+  for (const { view, reordered } of plans) {
+    if (!reordered) continue;
+    binary ??= new Uint8Array(source.binary);
+    binary.set(reordered, view.byteOffset ?? 0);
   }
-  return { ...source, binary };
+  return binary ? { ...source, binary } : source;
 };
 
-/** Encodes eligible buffer views with EXT_meshopt_compression when beneficial or required for delivery. */
 const encodeMeshoptBufferViews = (
   optimized: CompiledGltf,
-  index: DocumentViewIndex,
-  overrides: Overrides,
+  plans: readonly ViewPlan[],
   required = false,
 ): CompiledGltf => {
-  let best: { id: number; saving: number; view: EncodedBufferView } | undefined;
-  const encoded = new Map<number, EncodedBufferView>();
-  for (const [i, layout] of index.layouts) {
-    const source = overrides.get(i) ?? index.sliceView(i);
-    if (!source || !canEncodeMeshoptView(layout, source.byteLength)) continue;
+  let best: { plan: ViewPlan; saving: number; bytes: Uint8Array } | undefined;
+  let encoded = false;
+  for (const plan of plans) {
+    const { layout } = plan;
+    const source = plan.reordered ?? plan.bytes;
+    if (!source || !layout) continue;
     const bytes = MeshoptEncoder.encodeGltfBuffer(
       source,
       layout.count,
@@ -445,14 +410,19 @@ const encodeMeshoptBufferViews = (
       layout.mode,
     );
     const saving = source.byteLength - bytes.byteLength;
-    if (saving > EXTENSION_JSON_COST) encoded.set(i, { layout, bytes });
-    else if (required && (!best || saving > best.saving))
-      best = { id: i, saving, view: { layout, bytes } };
+    if (saving > EXTENSION_JSON_COST) {
+      plan.poolable = false;
+      plan.encoded = bytes;
+      encoded = true;
+    } else if (required && (!best || saving > best.saving)) best = { plan, saving, bytes };
   }
-  if (!encoded.size && best) encoded.set(best.id, best.view);
-  if (!encoded.size && required) throw new Error('No encodable view in regional mesh');
-  if (!encoded.size) return applyUncompressedOverrides(optimized, overrides);
-  const { document, chunker } = planMeshoptLayout(optimized, index, encoded, overrides);
+  if (!encoded) {
+    if (!required) return applyUncompressedOverrides(optimized, plans);
+    if (!best) throw new Error('No encodable view in regional mesh');
+    best.plan.poolable = false;
+    best.plan.encoded = best.bytes;
+  }
+  const { document, chunker } = planMeshoptLayout(optimized, plans);
   const physical = document.buffers?.[0];
   const withExt = (v: GltfDocument['extensionsUsed']) => [
     ...new Set([...(v ?? []), 'EXT_meshopt_compression' as const]),
@@ -468,13 +438,13 @@ const encodeMeshoptBufferViews = (
   };
   return required || isSmaller(optimized, candidate, chunker.byteLength)
     ? { ...optimized, document: candidate, binary: chunker.assemble() }
-    : applyUncompressedOverrides(optimized, overrides);
+    : applyUncompressedOverrides(optimized, plans);
 };
 
 /** Pack an already optimized model without reordering its vertices or placement runs. */
 export const requireMeshopt = (compiled: CompiledGltf): CompiledGltf => {
   assertMeshoptEncoderReady();
-  return encodeMeshoptBufferViews(compiled, analyzeDocumentViews(compiled), new Map(), true);
+  return encodeMeshoptBufferViews(compiled, analyzeDocumentViews(compiled), true);
 };
 
 /** Track only labelled triangles. The encoder permutes triangles and renumbers vertices. */
@@ -509,17 +479,8 @@ const reorderOwners = (
   if (pending) throw new Error('Lost emitter triangles during packing');
 };
 
-const reorderPrimitive = (
-  owners: TriangleOwners | undefined,
-  c: ReorderCandidate,
-  views: readonly GltfBufferView[],
-  index: DocumentViewIndex,
-  overrides: Map<number, Uint8Array>,
-): boolean => {
-  const indexSlice = index.sliceView(c.indexView);
-  const vertexSlice = index.sliceView(c.vertexView);
-  if (!indexSlice || !vertexSlice || [...c.auxiliary.values()].some((id) => !index.sliceView(id)))
-    return true;
+const reorderPrimitive = (owners: TriangleOwners | undefined, c: ReorderCandidate): boolean => {
+  const indexSlice = c.indexView.bytes!;
   const idxView = new DataView(indexSlice.buffer, indexSlice.byteOffset, indexSlice.byteLength);
   const original = new Uint32Array(c.indexCount);
   for (let i = 0; i < c.indexCount; i += 1) {
@@ -534,54 +495,51 @@ const reorderPrimitive = (
     }
     original[i] = v;
   }
-  const faceId = c.auxiliary.get(WORLD_SKY_EDGE_ATTRIBUTE);
-  const lightId = c.auxiliary.get(WORLD_LIGHT_ST_ATTRIBUTE);
-  const toView = (id: number) => {
-    const b = index.sliceView(id)!;
+  const sky = c.auxiliary.get(WORLD_SKY_EDGE_ATTRIBUTE);
+  const light = c.auxiliary.get(WORLD_LIGHT_ST_ATTRIBUTE);
+  const toView = (plan: ViewPlan) => {
+    const b = plan.bytes!;
     return new DataView(b.buffer, b.byteOffset, b.byteLength);
   };
   const grouped =
-    faceId !== undefined && lightId !== undefined
-      ? groupFaceTriangles(original, toView(faceId), toView(lightId))
+    sky !== undefined && light !== undefined
+      ? groupFaceTriangles(original, toView(sky), toView(light))
       : original;
   const indices = owners && grouped === original ? original.slice() : grouped;
   const [remap, unique] = MeshoptEncoder.reorderMesh(indices, true, false);
   if (unique !== c.vertexCount || remap.length !== c.vertexCount) return true;
   if (owners) reorderOwners(owners, original, indices, remap);
-  overrides.set(c.vertexView, reorderVertices(vertexSlice, remap, c.vertexCount, c.vertexStride));
-  c.auxiliary.forEach((id) =>
-    overrides.set(
-      id,
-      reorderVertices(index.sliceView(id)!, remap, c.vertexCount, views[id]!.byteStride!),
-    ),
-  );
+  const reorder = (plan: ViewPlan, stride: number) => {
+    plan.reordered = reorderVertices(plan.bytes!, remap, c.vertexCount, stride);
+  };
+  reorder(c.vertexView, c.vertexStride);
+  c.auxiliary.forEach((plan) => reorder(plan, plan.view.byteStride!));
   const target = new Uint8Array(indexSlice.byteLength);
   const outView = new DataView(target.buffer);
   for (let i = 0; i < indices.length; i += 1) {
     if (c.indexComponentType === 5125) outView.setUint32(i * 4, indices[i]!, true);
     else outView.setUint16(i * 2, indices[i]!, true);
   }
-  overrides.set(c.indexView, target);
+  c.indexView.reordered = target;
   return true;
 };
 
 const optimizeMeshData = (compiled: CompiledGltf): CompiledGltf => {
-  const { accessors, bufferViews: views, meshes } = compiled.document;
-  const index = analyzeDocumentViews(compiled);
-  const overrides = new Map<number, Uint8Array>();
+  const { accessors, meshes } = compiled.document;
+  const plans = analyzeDocumentViews(compiled);
   // A later invalid index discards every override, including earlier triangle permutations.
   const labels = new Map<GltfPrimitive, TriangleOwners>();
 
   for (const mesh of meshes ?? []) {
     for (const primitive of mesh.primitives) {
-      const c = primitiveReorderCandidate(primitive, accessors!, views!, index);
+      const c = primitiveReorderCandidate(primitive, accessors!, plans);
       if (!c) continue;
       const owners = primitive[TRIANGLE_OWNERS]?.slice();
-      if (!reorderPrimitive(owners, c, views!, index, overrides)) return compiled;
+      if (!reorderPrimitive(owners, c)) return compiled;
       if (owners) labels.set(primitive, owners);
     }
   }
-  const packed = encodeMeshoptBufferViews(compiled, index, overrides);
+  const packed = encodeMeshoptBufferViews(compiled, plans);
   for (const [primitive, owners] of labels) primitive[TRIANGLE_OWNERS] = owners;
   return packed;
 };
