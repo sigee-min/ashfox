@@ -12,6 +12,9 @@ model bar {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
+      chart stile : frame.oak {}
+      chart bracket : frame.oak {}
+      chart edge : frame.oak {}
       chart apron : frame.spruce {}
       chart birch1 : frame.birch {}
       chart brass1 : brass {}
@@ -35,11 +38,16 @@ model bar {
         cube apron { at = (-15u, 13u, -4u); size = (2u, 3u, 7u); mirror_x = apronR; surface = skin.apron; }
         cube rear { at = (-15u, 0u, 3u); size = (2u, 16u, 2u); mirror_x = rearR; surface = skin.oak2; }
         cube top { at = (-16u, 16u, -8u); size = (32u, 2u, 16u); surface = skin.oak1; }
-        cube panel { at = (-15u, 0u, 5u); size = (30u, 16u, 2u); surface = skin.spruce1; }
-        cube sill { at = (-15u, 1u, 7u); size = (30u, 2u, 1u); surface = skin.birch1; }
+        cube panel { collision { mode = proxy; box { from = (0u, -5u, 0u); to = (30u, 11u, 2u); } } at = (-15u, 5u, 5u); size = (30u, 10u, 1u); surface = skin.spruce1; }
+        cube stile { collision { mode = exclude; } at = (-14u, 5u, 6u); size = (2u, 10u, 1u); mirror_x = stileR; surface = skin.stile; }
+        cube center { collision { mode = exclude; } at = (-1u, 5u, 6u); size = (2u, 10u, 1u); surface = skin.stile; }
+        cube sill { collision { mode = exclude; } at = (-15u, 4u, 5u); size = (30u, 1u, 2u); surface = skin.birch1; }
+        cube bracket { collision { mode = exclude; } at = (-14u, 2u, 5u); size = (1u, 1u, 2u); mirror_x = bracketR; surface = skin.bracket; }
+        cube footRail { collision { mode = exclude; } at = (-16u, 2u, 7u); size = (32u, 1u, 1u); surface = skin.brass1; }
         cube left { at = (-15u, 0u, -6u); size = (2u, 16u, 2u); surface = skin.oak2; }
         cube right { at = (13u, 0u, -6u); size = (2u, 16u, 2u); surface = skin.oak2; }
-        cube rail { at = (-15u, 13u, 7u); size = (30u, 1u, 1u); surface = skin.brass1; }
+        cube edge { collision { mode = exclude; } at = (-16u, 15u, 5u); size = (32u, 1u, 3u); surface = skin.edge; }
+        cube inlay { collision { mode = exclude; } at = (-16u, 14u, 7u); size = (32u, 1u, 1u); surface = skin.brass1; }
       }
     }
   }

@@ -31,7 +31,12 @@ model writing_desk {
         cube rightFront { collision { mode = exclude; } at = (20u, 0u, -6u); size = (2u, 14u, 2u); surface = skin.spruce1; }
         cube rightRear { collision { mode = exclude; } at = (20u, 0u, 4u); size = (2u, 14u, 2u); surface = skin.spruce1; }
         cube top { at = (-8u, 14u, -8u); size = (32u, 2u, 16u); surface = skin.oak1; }
-        cube apron { collision { mode = exclude; } at = (-4u, 11u, -6u); size = (24u, 3u, 2u); surface = skin.birch1; }
+        cube apron { collision { mode = exclude; } at = (-4u, 11u, -6u); size = (24u, 3u, 1u); surface = skin.birch1; }
+        cube backRail { collision { mode = exclude; } at = (-4u, 11u, 5u); size = (24u, 3u, 1u); surface = joinery.backRail; }
+        cube leftTie { collision { mode = exclude; } at = (-6u, 3u, -4u); size = (2u, 1u, 8u); surface = joinery.leftTie; }
+        cube rightTie { collision { mode = exclude; } at = (20u, 3u, -4u); size = (2u, 1u, 8u); surface = joinery.leftTie; }
+        cube shelf { collision { mode = exclude; } at = (-4u, 12u, -5u); size = (16u, 1u, 10u); surface = joinery.shelf; }
+        cube stop { collision { mode = exclude; } at = (11u, 11u, -5u); size = (1u, 1u, 10u); surface = joinery.stop; }
       }
       bone drawer {
         cube bottom { collision { mode = proxy; box { from = (0u, 0u, 0u); to = (8u, 4u, 12u); } } at = (12u, 7u, -6u); size = (8u, 1u, 12u); surface = skin.spruce2; }

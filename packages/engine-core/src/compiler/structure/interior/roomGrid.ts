@@ -31,7 +31,7 @@ export const roomGrid = (
     const value = voxelAt(state, x, y, z);
     if (value <= 0) return false;
     const block = state.states[value]!;
-    return block.descriptor.shape === 'full' && describeBlockState(block).solidOpaque;
+    return describeBlockState(block).solidOpaque;
   },
   holds: (x, y, z) => voxelAt(state, x, y, z) > 0,
 });

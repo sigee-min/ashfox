@@ -11,6 +11,7 @@ model spruce_dining_table {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
+      chart brace : spruce {}
       chart spruce_1 : spruce {}
       chart spruce_2 : spruce {}
       chart spruce_3 : spruce {}
@@ -40,8 +41,8 @@ model spruce_dining_table {
         cube stretch_l { collision { mode = exclude; } at = (-6u, 3u, -4u); size = (2u, 2u, 8u); surface = skin.spruce_3; }
         cube stretch_r { collision { mode = exclude; } at = (20u, 3u, -4u); size = (2u, 2u, 8u); surface = skin.spruce_3; }
         cube stretch_mid { collision { mode = exclude; } at = (-4u, 3u, -1u); size = (24u, 2u, 2u); surface = skin.spruce_4; }
-        cube apron_n { collision { mode = exclude; } at = (-4u, 11u, -6u); size = (24u, 3u, 1u); surface = skin.birch_1; }
-        cube apron_s { collision { mode = exclude; } at = (-4u, 11u, 5u); size = (24u, 3u, 1u); surface = skin.birch_1; }
+        cube apron_n { collision { mode = exclude; } at = (-4u, 12u, -6u); size = (24u, 2u, 1u); surface = skin.birch_1; }
+        cube apron_s { collision { mode = exclude; } at = (-4u, 12u, 5u); size = (24u, 2u, 1u); surface = skin.birch_1; }
         cube apron_w { at = (-6u, 11u, -4u); size = (1u, 3u, 8u); surface = skin.birch_2; }
         cube apron_e { collision { mode = exclude; } at = (21u, 11u, -4u); size = (1u, 3u, 8u); surface = skin.birch_2; }
         cube cleat_l { collision { mode = exclude; } at = (-8u, 14u, -8u); size = (3u, 1u, 16u); surface = skin.spruce_5; }
@@ -50,6 +51,10 @@ model spruce_dining_table {
         cube plank_c { collision { mode = exclude; } at = (-5u, 14u, -3u); size = (26u, 1u, 6u); surface = skin.birch_3; }
         cube plank_s { collision { mode = exclude; } at = (-5u, 14u, 3u); size = (26u, 1u, 5u); surface = skin.oak_1; }
         cube top_cap { collision { mode = proxy; box { from = (0u, -1u, 0u); to = (32u, 1u, 16u); } } at = (-8u, 15u, -8u); size = (32u, 1u, 16u); surface = skin.oak_2; }
+        cube brace0 { collision { mode = exclude; } at = (-4u, 11u, -6u); size = (3u, 1u, 1u); surface = skin.brace; }
+        cube brace1 { collision { mode = exclude; } at = (17u, 11u, -6u); size = (3u, 1u, 1u); surface = skin.brace; }
+        cube brace2 { collision { mode = exclude; } at = (-4u, 11u, 5u); size = (3u, 1u, 1u); surface = skin.brace; }
+        cube brace3 { collision { mode = exclude; } at = (17u, 11u, 5u); size = (3u, 1u, 1u); surface = skin.brace; }
       }
     }
   }

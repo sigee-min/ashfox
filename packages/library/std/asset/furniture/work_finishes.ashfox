@@ -11,6 +11,9 @@ module work_finishes {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
+      chart waist : basalt {}
+      chart shoulder : worn_steel {}
+      chart horn : worn_steel {}
       chart basalt1 : basalt {}
       chart brass1 : brass {}
       chart oak1 : oak {}
@@ -249,6 +252,9 @@ module work_finishes {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
+      chart lintel : worn_steel {}
+      chart lip : worn_steel {}
+      chart tooth : worn_steel {}
       chart basalt1 : basalt {}
       chart basalt2 : basalt {}
       chart basalt3 : basalt {}

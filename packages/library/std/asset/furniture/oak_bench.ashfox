@@ -1,24 +1,28 @@
 ashfox 1
 model oak_bench {
   import "std/model/rig/rigid" as rigid;
-  import "std/core/material/wood" as wood;
+  import "std/asset/furniture/finishes" as finishes;
   traits { tags = [bench, seat, rustic]; access = [north]; activities = [sit]; contact = wood; join = run; }
   anchor left : std.sit { at = (-8u, 8u, 0u); facing = north; pose = bench; }
   anchor right : std.sit { at = (8u, 8u, 0u); facing = north; pose = bench; }
   component Bench {
     requires rig rigging : rigid.RigidRig;
-    requires surface skin : wood.oak_timber;
+    requires surface skin : finishes.BenchFinish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube front { at = (-16u, 6u, -6u); size = (32u, 2u, 5u); surface = skin.plank; }
-        cube rear { at = (-16u, 6u, 1u); size = (32u, 2u, 5u); surface = skin.plank; }
-        cube west { collision { mode = exclude; } at = (-13u, 0u, -5u); size = (2u, 6u, 10u); surface = skin.bark; }
-        cube east { collision { mode = exclude; } at = (11u, 0u, -5u); size = (2u, 6u, 10u); surface = skin.bark; }
+        cube front { at = (-16u, 6u, -6u); size = (32u, 2u, 5u); surface = skin.front; }
+        cube rear { at = (-16u, 6u, 1u); size = (32u, 2u, 5u); surface = skin.front; }
+        cube frontLeg { collision { mode = exclude; } at = (-13u, 0u, -5u); size = (2u, 6u, 2u); mirror_x = frontLegR; surface = skin.frontLeg; }
+        cube rearLeg { collision { mode = exclude; } at = (-13u, 0u, 3u); size = (2u, 6u, 2u); mirror_x = rearLegR; surface = skin.frontLeg; }
+        cube crossTie { collision { mode = exclude; } at = (-13u, 2u, -3u); size = (2u, 1u, 6u); mirror_x = crossTieR; surface = skin.crossTie; }
+        cube saddle { collision { mode = exclude; } at = (-13u, 5u, -3u); size = (2u, 1u, 6u); mirror_x = saddleR; surface = skin.crossTie; }
+        cube spine { collision { mode = exclude; } at = (-11u, 2u, -1u); size = (22u, 1u, 2u); surface = skin.spine; }
+        cube apron { collision { mode = exclude; } at = (-11u, 4u, -5u); size = (22u, 2u, 1u); surface = skin.apron; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : Bench { rigging = rigid.RigidRig; skin = wood.oak_timber; }
+  use body : Bench { rigging = rigid.RigidRig; skin = finishes.BenchFinish; }
 }

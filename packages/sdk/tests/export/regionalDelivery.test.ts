@@ -567,12 +567,19 @@ const run = async (root: string): Promise<void> => {
     group.members.map((m) => m.id),
     ids.slice(7),
   );
+  // Exposed quads after contacts are cut away. The core emits through four sides.
+  const core = 4;
+  const cage = 9 + 4 * 4 + 12 + 8 + 9 + 14; // Base, posts, lid, two cap steps and handle.
+  const floorRow = 1 - (gridOf('a/kiln.ashfox').originY ?? 0);
   for (const member of cells) {
     const { faces, exclude } = hall.targets![member.target]!;
+    // The floor hides the base underside. Stacked lamps leave a gap above each handle.
+    const covered = Number(member.id.split('_')[2]) === floorRow ? 1 : 0;
     const owner = !group.members.includes(member) || member.id === 'light_7_5_5';
     assert.deepEqual(
       [faces, exclude].map((rs) => rs.reduce((n, r) => n + r[3], 0)),
-      [24, owner ? 120 : 0],
+      [core * 6, owner ? (core + cage - covered) * 6 : 0],
+      member.id,
     );
   }
   for (const interior of [

@@ -5,29 +5,27 @@ model bunk_foot {
 
   anchor use_point : std.station { at = (0u, 8u, 0u); facing = north; station_kind = "sleep"; }
   traits { tags = [bed, bunk_foot]; access = [north]; activities = [sleep]; contact = wood; }
-  component BunkBed {
+  component BedFrame {
     requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.SingleBedFinish;
+    requires surface skin : finishes.BunkFootFinish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube leftFront { collision { mode = exclude; } at = (-8u, 0u, -8u); size = (2u, 4u, 2u); surface = skin.spruce1; }
-        cube rightFront { collision { mode = exclude; } at = (6u, 0u, -8u); size = (2u, 4u, 2u); surface = skin.spruce1; }
-        cube frame0 { collision { mode = proxy; box { from = (0u, -4u, 0u); to = (16u, 9u, 16u); } box { from = (0u, 18u, 0u); to = (16u, 24u, 16u); } } at = (-8u, 4u, -8u); size = (16u, 2u, 16u); surface = skin.oak1; }
-        cube sheet0 { collision { mode = exclude; } at = (-6u, 6u, -6u); size = (12u, 2u, 14u); surface = skin.linen1; }
-        cube quilt0 { collision { mode = exclude; } at = (-6u, 8u, -6u); size = (12u, 1u, 14u); surface = skin.crimson1; }
-        cube frame1 { collision { mode = exclude; } at = (-8u, 22u, -8u); size = (16u, 2u, 16u); surface = skin.oak1; }
-        cube sheet1 { collision { mode = exclude; } at = (-6u, 24u, -6u); size = (12u, 2u, 14u); surface = skin.linen1; }
-        cube quilt1 { collision { mode = exclude; } at = (-6u, 26u, -6u); size = (12u, 1u, 14u); surface = skin.crimson1; }
-        cube upperleftFront { collision { mode = exclude; } at = (-8u, 6u, -8u); size = (2u, 16u, 2u); surface = skin.spruce2; }
-        cube upperrightFront { collision { mode = exclude; } at = (6u, 6u, -8u); size = (2u, 16u, 2u); surface = skin.spruce2; }
-        cube step0 { collision { mode = exclude; } at = (-6u, 10u, -8u); size = (12u, 1u, 2u); surface = skin.birch1; }
-        cube step1 { collision { mode = exclude; } at = (-6u, 14u, -8u); size = (12u, 1u, 2u); surface = skin.birch1; }
-        cube step2 { collision { mode = exclude; } at = (-6u, 18u, -8u); size = (12u, 1u, 2u); surface = skin.birch1; }
+        cube deck0 { collision { mode = proxy; box { from = (-1u, -4u, -2u); to = (15u, 9u, 14u); } box { from = (-1u, 18u, -2u); to = (15u, 24u, 14u); } } at = (-7u, 4u, -6u); size = (14u, 2u, 14u); surface = skin.deck0; }
+        cube footLeft0 { collision { mode = exclude; } at = (-8u, 0u, -8u); size = (2u, 4u, 2u); surface = skin.footLeft0; }
+        cube footRight0 { collision { mode = exclude; } at = (6u, 0u, -8u); size = (2u, 4u, 2u); surface = skin.footLeft0; }
+        cube deck18 { collision { mode = exclude; } at = (-7u, 22u, -6u); size = (14u, 2u, 14u); surface = skin.deck0; }
+        cube footLeft18 { collision { mode = exclude; } at = (-8u, 11u, -8u); size = (2u, 11u, 2u); surface = skin.footLeft18; }
+        cube footRight18 { collision { mode = exclude; } at = (6u, 11u, -8u); size = (2u, 11u, 2u); surface = skin.footLeft18; }
+        cube step13 { collision { mode = exclude; } at = (-6u, 13u, -8u); size = (12u, 1u, 2u); surface = skin.step13; }
+        cube step16 { collision { mode = exclude; } at = (-6u, 16u, -8u); size = (12u, 1u, 2u); surface = skin.step13; }
+        cube step19 { collision { mode = exclude; } at = (-6u, 19u, -8u); size = (12u, 1u, 2u); surface = skin.step13; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : BunkBed { rigging = rigid.RigidRig; skin = finishes.SingleBedFinish; }
+  use frameBody : BedFrame { rigging = rigid.RigidRig; skin = finishes.BunkFootFinish; }
+  use foot0 : finishes.BedFoot { offset = (-8u, 0u, -8u); width = 16u; rigging = rigid.RigidRig; skin = finishes.BedFootFinish; }
+  use foot18 : finishes.BedFoot { offset = (-8u, 18u, -8u); width = 16u; rigging = rigid.RigidRig; skin = finishes.BedFootFinish; }
 }

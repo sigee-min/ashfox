@@ -42,6 +42,7 @@ export type {
   GridState,
 } from './contract';
 import { transformCollision, IDENTITY_FRAME } from './ops/transform';
+import { rotateBox } from './mesh/shapes';
 import { failEval } from './spatial';
 import { InteriorContractError, type InteriorProfile } from './interior/contract';
 import { readTrimProfiles, type TrimLibrary } from './trim/profile';
@@ -147,6 +148,45 @@ const surfaceFacesOf = (v: Definition, lit: boolean) => ({
   paneGlow: v.window ?? v.surface,
 });
 
+const FULL_BODY: NonNullable<BlockDescriptor['collision']> = [
+  { from: [0, 0, 0], to: [16, 16, 16] },
+];
+
+// A floor-standing cabinet fills a cell for movement and light even when
+// its front is recessed. Tables have an open centre at floor level.
+const furnitureBody = (
+  boxes: Definition['boxes'],
+  state: BlockState,
+  interaction: Definition['interact'],
+): BlockDescriptor['collision'] => {
+  const floor = boxes.filter((b) => b.from[1] === 0);
+  const facing = state.facing ?? 'north';
+  const rotate = ({ from, to }: NonNullable<BlockDescriptor['collision']>[number]) =>
+    rotateBox({ from, to }, facing);
+  const spans = ([0, 1, 2] as const).every(
+    (axis) => boxes.some((b) => b.from[axis] === 0) && boxes.some((b) => b.to[axis] === 16),
+  );
+  if (spans && floor.some((b) => b.from[0] < 8 && b.to[0] > 8 && b.from[2] < 8 && b.to[2] > 8))
+    return FULL_BODY;
+  if (interaction === 'sleep' && floor.length === 2) {
+    const post = floor[0]!;
+    const height = Math.max(...boxes.map((b) => b.to[1]));
+    const deck = Math.min(...boxes.filter((b) => b.role === 'top').map((b) => b.to[1]));
+    if (deck > 0 && deck < height)
+      return [
+        { from: [0, 0, 0], to: [16, deck, 16] },
+        rotate({ from: [0, deck, post.from[2]], to: [16, height, post.to[2]] }),
+      ];
+  }
+  if (interaction === 'workstation' && floor.length === 4)
+    return [...floor, ...boxes.filter((b) => b.role === 'top')].map(rotate);
+  if (interaction === 'repair' && floor.length === 1) {
+    const { from, to } = floor[0]!;
+    return [rotate({ from: [from[0], 0, 0], to: [to[0], 16, 16] })];
+  }
+  return undefined;
+};
+
 const descriptorFor = (
   { value: v, contact, litEmission }: ResolvedBlock,
   state: BlockState,
@@ -156,7 +196,12 @@ const descriptorFor = (
   const emissive = (lit ? litEmission : v.emissive) ?? null;
   const furniture = has('furniture');
   const passable = v.passable || v.climbable;
-  const solidOpaque = v.form === 'full' && v.layer !== 'cutout';
+  const boxes = selectBoxes(v, state);
+  const body =
+    furniture && !passable && v.form === 'boxes'
+      ? furnitureBody(boxes, state, v.interact)
+      : undefined;
+  const solidOpaque = (v.form === 'full' || body === FULL_BODY) && v.layer !== 'cutout';
   const tread = solidOpaque || v.form === 'stair' || v.form === 'slab';
   return {
     shape: v.form === 'foliage' ? 'full' : v.form,
@@ -176,12 +221,12 @@ const descriptorFor = (
     pillar: v.pillar,
     ...surfaceFacesOf(v, lit),
     passable,
-    collision: state.collision,
+    collision: state.collision ?? body,
     climbable: !state.collision && v.climbable,
     standable: state.collision
       ? state.collision.some((b) => b.to[1] === 16)
       : !passable && (v.walkable ?? (!furniture && tread)),
-    boxes: selectBoxes(v, state),
+    boxes,
     overlay: has('overlay'),
     clinging: has('clinging'),
     foliage: v.form === 'foliage',

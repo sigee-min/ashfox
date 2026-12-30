@@ -553,7 +553,7 @@ const emitNonFullBlocks = (
 ): number => {
   const { ctx, scratch } = g;
   const [w, _h, d] = ctx.grid.size;
-  const boxesAt = createShapeLookup(ctx, baseProfile);
+  const { boxesAt, facesAt } = createShapeLookup(ctx, baseProfile);
   const total = ctx.maxY * d * w;
   const visited = brickField(ctx.grid.size);
   const emitShellQuad = makeEmitQuad(g.fullBatches, ctx.batches, g.repeatingKeys, g.capTileFor);
@@ -593,7 +593,7 @@ const emitNonFullBlocks = (
     }
     if (readCell(g.windowCoverage, idx) === 1 && isGlazedPane(desc)) continue;
     const targetBatches = interior ? g.intBatches : ctx.batches;
-    for (const spec of boxesAt(v, x, y, z)) {
+    for (const spec of facesAt(v, x, y, z)) {
       count += emitBoxSpecFaces(ctx, boxesAt, targetBatches, desc, cached, spec, x, y, z, scratch);
     }
   }

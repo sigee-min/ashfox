@@ -5,25 +5,23 @@ model double_bed {
 
   traits { tags = [bed, double_bed]; access = [north]; activities = [sleep]; contact = wood; }
   anchor use_point : std.station { at = (0u, 8u, 0u); facing = north; station_kind = "sleep"; }
-  component DoubleBed {
+  component BedFrame {
     requires rig rigging : rigid.RigidRig;
-    requires surface skin : finishes.SingleBedFinish;
+    requires surface skin : finishes.BedFrameFinish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube leftFront { at = (-15u, 0u, -16u); size = (2u, 4u, 2u); surface = skin.spruce1; }
-        cube leftRear { at = (-15u, 0u, 14u); size = (2u, 4u, 2u); surface = skin.spruce1; }
-        cube rightFront { at = (13u, 0u, -16u); size = (2u, 4u, 2u); surface = skin.spruce1; }
-        cube rightRear { at = (13u, 0u, 14u); size = (2u, 4u, 2u); surface = skin.spruce1; }
-        cube frame0 { at = (-15u, 4u, -16u); size = (30u, 2u, 32u); surface = skin.oak1; }
-        cube sheet0 { at = (-13u, 6u, -14u); size = (26u, 2u, 28u); surface = skin.linen1; }
-        cube pillow0 { at = (-13u, 8u, 9u); size = (26u, 2u, 5u); surface = skin.birch1; }
-        cube quilt0 { at = (-13u, 8u, -14u); size = (26u, 1u, 19u); surface = skin.crimson1; }
-        cube head { at = (-15u, 6u, 15u); size = (30u, 8u, 1u); surface = skin.spruce2; }
+        cube deck0 { collision { mode = proxy; box { from = (-1u, -4u, -2u); to = (29u, 10u, 30u); } } at = (-14u, 4u, -14u); size = (28u, 2u, 28u); surface = skin.deck0; }
+        cube headLeft0 { collision { mode = exclude; } at = (-15u, 0u, 14u); size = (2u, 4u, 2u); surface = skin.leg; }
+        cube headRight0 { collision { mode = exclude; } at = (13u, 0u, 14u); size = (2u, 4u, 2u); surface = skin.leg; }
+        cube footLeft0 { collision { mode = exclude; } at = (-15u, 0u, -16u); size = (2u, 4u, 2u); surface = skin.leg; }
+        cube footRight0 { collision { mode = exclude; } at = (13u, 0u, -16u); size = (2u, 4u, 2u); surface = skin.leg; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rigid.RigidRoot;
-  use body : DoubleBed { rigging = rigid.RigidRig; skin = finishes.SingleBedFinish; }
+  use frameBody : BedFrame { rigging = rigid.RigidRig; skin = finishes.BedFrameFinish; }
+  use head0 : finishes.BedHead { offset = (-15u, 0u, 0u); width = 30u; rigging = rigid.RigidRig; skin = finishes.BedHeadFinish; }
+  use foot0 : finishes.BedFoot { offset = (-15u, 0u, -16u); width = 30u; rigging = rigid.RigidRig; skin = finishes.BedFootFinish; }
 }

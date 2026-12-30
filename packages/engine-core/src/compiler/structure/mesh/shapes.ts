@@ -2,8 +2,8 @@ import type { Vec3 } from '../../../model/identity';
 import { CUBE_FACE_FRAMES } from '../../../model/scene';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { ParsedBlockState } from '../../../project/structure/state';
-import { CARDINALS, OPPOSITE } from '../spatial';
-import type { BlockDescriptor, BlockRenderLayer } from '../tiles';
+import { CARDINALS, DIRS6, OPPOSITE } from '../spatial';
+import type { BlockDescriptor, BlockRenderLayer } from '../contract';
 
 export interface LocalBoxSpec {
   readonly from: Vec3;
@@ -63,6 +63,37 @@ export const partitionBoxes = (boxes: readonly LocalBoxSpec[]): LocalBoxSpec[] =
   for (let i = 0; i < boxes.length; i++) appendVisible(result, boxes, boxes[i]!, i + 1);
   return result;
 };
+
+// Cut the contact area out of each face in its own plane. Extruding the
+// cutters through that box lets the same partitioner handle both operations.
+export function exposedBoxFaces(boxes: readonly LocalBoxSpec[]) {
+  const parts = partitionBoxes(boxes);
+  const faces: LocalBoxSpec[] = [];
+  for (const box of parts) {
+    for (const dir of DIRS6) {
+      const {
+        bit,
+        axes: [axis],
+        normalSign,
+      } = CUBE_FACE_FRAMES[dir];
+      if ((box.skipMask ?? 0) & bit) continue;
+      const plane = normalSign > 0 ? box.to[axis] : box.from[axis];
+      const cuts: LocalBoxSpec[] = [];
+      for (const part of parts) {
+        if ((normalSign > 0 ? part.from[axis] : part.to[axis]) !== plane) continue;
+        const from: Corner = [...part.from],
+          to: Corner = [...part.to];
+        from[axis] = box.from[axis];
+        to[axis] = box.to[axis];
+        cuts.push({ from, to });
+      }
+      const first = faces.length;
+      appendVisible(faces, cuts, box, 0);
+      for (let i = first; i < faces.length; i++) faces[i] = { ...faces[i]!, skipMask: 63 ^ bit };
+    }
+  }
+  return faces;
+}
 
 export const bx = (
   x0: number,

@@ -1055,7 +1055,19 @@ structure jamb_cut {
       a.grid.states.find((t) => t.block === 'lantern' && t.properties?.hanging === h)!;
     const [hS, stS] = [ls('true'), ls('false')];
     const [hD, sD] = [hS.descriptor, stS.descriptor];
-    assert.ok(hD.hanging && !sD.hanging && hD.boxes.length === 9 && sD.boxes.length === 8);
+    assert.ok(hD.hanging && !sD.hanging);
+    // The same cage hangs two sixteenths higher. Only its raised handle reaches the ceiling.
+    assert.equal(sD.boxes.length, 12);
+    assert.equal(Math.min(...sD.boxes.map((box) => box.from[1])), 0);
+    assert.equal(Math.max(...sD.boxes.map((box) => box.to[1])), 14);
+    assert.deepEqual(
+      hD.boxes,
+      sD.boxes.map(({ from: [x, y, z], to: [u, v, w], ...box }) => ({
+        ...box,
+        from: [x, y + 2, z],
+        to: [u, v + 2, w],
+      })),
+    );
     assert.ok(hD.keys.includes('hanging') && sD.keys.includes('hanging'));
     {
       // V3 #3344: cutout depth parity, cache separation, dedup keys, point-caster & CSM dirtyMask.

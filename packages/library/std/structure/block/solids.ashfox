@@ -258,10 +258,39 @@ module solids {
   }
   export design block_bookshelf : block {
     palette_key = bookshelf;
-    form = full; surface = bookshelf; minecraft = "bookshelf";
+    form = boxes; surface = bookshelf; minecraft = "bookshelf";
     tags = [breachable, plank, wood, furniture, interior];
     top = oak_planks;
     bottom = oak_planks;
+    boxes = [
+      { from = (0,0,0); to = (16,1,16); surface = dark_oak_planks; },
+      { from = (0,15,0); to = (16,16,16); role = top; },
+      { from = (1,1,14); to = (15,15,16); surface = spruce_planks; },
+      { from = (1,7,0); to = (15,8,14); role = top; },
+      { from = (0,1,0); to = (1,15,16); surface = spruce_planks; },
+      { from = (15,1,0); to = (16,15,16); surface = spruce_planks; },
+      { from = (1,1,2); to = (3,7,13); surface = red_terracotta; },
+      { from = (1,5,1); to = (3,6,2); surface = birch_planks; },
+      { from = (3,1,3); to = (4,6,13); surface = plaster_white; },
+      { from = (4,1,4); to = (7,5,13); surface = bed_blue; },
+      { from = (7,1,2); to = (9,6,13); surface = dark_oak_planks; },
+      { from = (7,4,1); to = (9,5,2); surface = birch_planks; },
+      { from = (9,1,3); to = (10,7,13); surface = bed_red; },
+      { from = (10,1,2); to = (12,5,13); surface = oxidized_copper; },
+      { from = (12,1,3); to = (14,6,13); surface = bed_red; },
+      { from = (12,4,2); to = (14,5,3); surface = birch_planks; },
+      { from = (1,8,3); to = (4,14,13); surface = bed_blue; },
+      { from = (1,12,2); to = (4,13,3); surface = birch_planks; },
+      { from = (4,8,2); to = (6,13,13); surface = red_terracotta; },
+      { from = (4,11,1); to = (6,12,2); surface = birch_planks; },
+      { from = (6,8,2); to = (7,14,13); surface = plaster_white; },
+      { from = (7,8,4); to = (9,12,13); surface = oxidized_copper; },
+      { from = (9,8,3); to = (11,14,13); surface = dark_oak_planks; },
+      { from = (9,12,2); to = (11,13,3); surface = birch_planks; },
+      { from = (11,8,2); to = (12,13,13); surface = bed_red; },
+      { from = (12,8,2); to = (14,14,13); surface = bed_blue; },
+      { from = (12,12,1); to = (14,13,2); surface = birch_planks; }
+    ];
   }
   export design block_crafting_table : block {
     palette_key = crafting_table;
@@ -273,32 +302,90 @@ module solids {
   }
   export design block_furnace : block {
     palette_key = furnace;
-    form = full; surface = stone; minecraft = "furnace";
+    form = boxes; surface = stone; minecraft = "furnace";
     tags = [masonry, stone, furniture, interior];
     top = smooth_stone;
     bottom = smooth_stone;
     front = furnace_front;
     interact = furnace;
     lit_front = furnace_lit;
+    boxes = [
+      { from = (0,0,0); to = (16,3,16); role = bottom; layer = opaque; },
+      { from = (0,13,0); to = (16,16,16); role = top; layer = opaque; },
+      { from = (3,3,4); to = (13,13,16); role = side; layer = opaque; },
+      { from = (3,4,3); to = (13,7,4); role = front; },
+      { from = (3,8,3); to = (13,11,4); role = front; },
+      { from = (3,3,0); to = (13,4,4); surface = iron_flue; layer = opaque; },
+      { from = (3,11,0); to = (13,13,4); surface = iron_flue; layer = opaque; },
+      { from = (0,3,1); to = (3,13,16); role = side; layer = opaque; },
+      { from = (0,3,0); to = (3,5,1); surface = iron_flue; layer = opaque; },
+      { from = (0,10,0); to = (3,13,1); surface = iron_flue; layer = opaque; },
+      { from = (13,3,1); to = (16,13,16); role = side; layer = opaque; },
+      { from = (13,3,0); to = (16,5,1); surface = iron_flue; layer = opaque; },
+      { from = (13,10,0); to = (16,13,1); surface = iron_flue; layer = opaque; },
+      { from = (4,4,1); to = (5,7,2); surface = iron_flue; layer = opaque; },
+      { from = (7,4,1); to = (8,7,2); surface = iron_flue; layer = opaque; },
+      { from = (10,4,1); to = (11,7,2); surface = iron_flue; layer = opaque; },
+      { from = (3,7,1); to = (13,8,4); surface = iron_flue; layer = opaque; }
+    ];
   }
   export design block_blast_furnace : block {
     palette_key = blast_furnace;
-    form = full; surface = stone; minecraft = "blast_furnace";
+    form = boxes; surface = stone; minecraft = "blast_furnace";
     tags = [masonry, stone, furniture, interior];
     top = smooth_stone;
     bottom = smooth_stone;
     front = furnace_front;
     interact = furnace;
     lit_front = furnace_lit;
+    boxes = [
+      { from = (0,0,0); to = (16,3,16); role = bottom; layer = opaque; },
+      { from = (0,13,0); to = (16,16,16); role = top; layer = opaque; },
+      { from = (3,3,4); to = (13,13,16); role = side; layer = opaque; },
+      { from = (3,4,3); to = (13,7,4); role = front; },
+      { from = (3,8,3); to = (13,11,4); role = front; },
+      { from = (3,3,0); to = (13,4,4); surface = iron_flue; layer = opaque; },
+      { from = (3,11,0); to = (13,13,4); surface = iron_flue; layer = opaque; },
+      { from = (0,3,1); to = (3,13,16); role = side; layer = opaque; },
+      { from = (0,3,0); to = (3,5,1); surface = iron_flue; layer = opaque; },
+      { from = (0,10,0); to = (3,13,1); surface = iron_flue; layer = opaque; },
+      { from = (13,3,1); to = (16,13,16); role = side; layer = opaque; },
+      { from = (13,3,0); to = (16,5,1); surface = iron_flue; layer = opaque; },
+      { from = (13,10,0); to = (16,13,1); surface = iron_flue; layer = opaque; },
+      { from = (4,4,1); to = (5,7,2); surface = iron_flue; layer = opaque; },
+      { from = (7,4,1); to = (8,7,2); surface = iron_flue; layer = opaque; },
+      { from = (10,4,1); to = (11,7,2); surface = iron_flue; layer = opaque; },
+      { from = (3,7,1); to = (13,8,4); surface = iron_flue; layer = opaque; }
+    ];
   }
   export design block_barrel : block {
     palette_key = barrel;
     keys = [facing, open];
-    form = full; surface = barrel_side; minecraft = "barrel";
+    form = boxes; surface = barrel_side; minecraft = "barrel";
     tags = [breachable, wood, furniture, interior];
     top = spruce_planks;
     bottom = spruce_planks;
     interact = workstation;
+    boxes = [
+      { from = (2,0,2); to = (14,14,14); role = side; },
+      { from = (3,14,3); to = (13,15,13); role = top; },
+      { from = (2,14,2); to = (14,16,3); },
+      { from = (2,14,13); to = (14,16,14); },
+      { from = (2,14,3); to = (3,16,13); },
+      { from = (13,14,3); to = (14,16,13); },
+      { from = (1,2,3); to = (2,13,13); },
+      { from = (3,2,1); to = (13,13,2); },
+      { from = (14,2,3); to = (15,13,13); },
+      { from = (3,2,14); to = (13,13,15); },
+      { from = (0,2,3); to = (1,4,13); surface = iron_flue; },
+      { from = (3,2,0); to = (13,4,1); surface = iron_flue; },
+      { from = (15,2,3); to = (16,4,13); surface = iron_flue; },
+      { from = (3,2,15); to = (13,4,16); surface = iron_flue; },
+      { from = (0,11,3); to = (1,13,13); surface = iron_flue; },
+      { from = (3,11,0); to = (13,13,1); surface = iron_flue; },
+      { from = (15,11,3); to = (16,13,13); surface = iron_flue; },
+      { from = (3,11,15); to = (13,13,16); surface = iron_flue; },
+    ];
   }
   export design block_natural_terracotta : block {
     palette_key = natural_terracotta;

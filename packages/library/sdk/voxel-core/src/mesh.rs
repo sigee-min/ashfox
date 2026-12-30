@@ -1,7 +1,7 @@
 use crate::{
     Brick, CELLS, Cell, Cuboid, Error, Mask, PageResource, PageStage, Palette, State, WORDS,
 };
-use alloc::vec::Vec;
+use alloc::{collections::BTreeMap, vec::Vec};
 
 /// Every record (including edge cuts) addresses four corner texels.
 /// The portable terrain light table is 64 texels wide by 2048 rows.
@@ -132,15 +132,91 @@ impl<'a> Surface<'a> {
     }
 }
 
+// Only endpoint order affects the local union. Palette ranks, face slots and
+// emission joints belong to the page and are resolved when copying the faces.
+#[derive(Clone, Copy)]
+struct Patch {
+    owner: u8,
+    bounds: [u8; 4],
+}
+type Shape = Vec<[[u8; 3]; 2]>;
+type LocalMesh = [Vec<Patch>; 6];
+
+#[derive(Default)]
+struct Surfaces {
+    shapes: BTreeMap<Shape, usize>,
+    meshes: Vec<LocalMesh>,
+    bindings: Vec<Option<(usize, [u8; 65])>>,
+}
+
+impl Surfaces {
+    fn bind(&mut self, id: usize, own: &Surface) {
+        let mut ranks = [0u8; 65];
+        for b in &own.state.boxes {
+            for r in b.low.into_iter().chain(b.high) {
+                ranks[r as usize] = 1;
+            }
+        }
+        let mut local = [0u8; 65];
+        let mut next = 1;
+        for (r, used) in ranks.iter_mut().enumerate().take(64).skip(1) {
+            if *used != 0 {
+                local[r] = next;
+                next += 1;
+            }
+        }
+        local[64] = 64;
+        let rank = |r: u8| local[r as usize];
+        let shape: Shape = own
+            .state
+            .boxes
+            .iter()
+            .map(|b| [b.low.map(rank), b.high.map(rank)])
+            .collect();
+        let index = *self.shapes.entry(shape).or_insert_with(|| {
+            let mut rows = [0; 64];
+            let mesh = core::array::from_fn(|face| {
+                let d = Direction::new(face);
+                let mut patches = Vec::new();
+                for (owner, b) in own.state.boxes.iter().enumerate() {
+                    let plane = if d.high { b.high } else { b.low }[d.axis];
+                    let r = d.rect(b);
+                    let mut add = |p: Rect| {
+                        patches.push(Patch {
+                            owner: owner as u8,
+                            bounds: [p.x, p.y, p.x + p.w, p.y + p.h].map(|v| local[v as usize]),
+                        })
+                    };
+                    match Mesher::clip(&mut rows, d, r, own, own.palette, plane, None) {
+                        Coverage::Hidden => (),
+                        Coverage::Clear => add(r),
+                        Coverage::Partial => Mesher::fragments(&mut rows, r).for_each(add),
+                    }
+                }
+                patches
+            });
+            self.meshes.push(mesh);
+            self.meshes.len() - 1
+        });
+        for (r, &slot) in local.iter().enumerate().skip(1) {
+            if slot != 0 {
+                ranks[slot as usize] = r as u8;
+            }
+        }
+        ranks[0] = 0;
+        self.bindings[id] = Some((index, ranks));
+    }
+}
+
 /// One worker owns one staging buffer. The caller's page is untouched on any refusal.
 pub struct Mesher {
     staged: Vec<Quad>,
+    surfaces: Surfaces,
     remaining: usize,
     limit: usize,
     pub(super) target: Option<(usize, Cell, PageStage)>,
     pub(super) fractions: Vec<f32>,
     keys: [u16; CELLS],
-    rows: [u64; 64],
 }
 
 impl Mesher {
@@ -151,12 +227,12 @@ impl Mesher {
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             staged,
+            surfaces: Surfaces::default(),
             remaining: 0,
             limit: capacity,
             target: None,
             fractions: Vec::with_capacity(63),
             keys: [0; CELLS],
-            rows: [0; 64],
         })
     }
 
@@ -267,6 +343,7 @@ impl Mesher {
 
     fn build(&mut self, brick: &Brick, neighbors: [Option<&Brick>; 6]) -> Result<&[Quad], Error> {
         self.staged.clear();
+        self.surfaces.bindings.clear();
         for (face, halo) in neighbors.into_iter().enumerate() {
             self.direction(brick, halo, Direction::new(face))?;
         }
@@ -433,33 +510,64 @@ impl Mesher {
         if own.state.covered {
             return Ok(None);
         }
+        let id = brick.grid.cells[i] as usize - 1;
+        let mesh = if own.state.boxes.len() == 1 {
+            None
+        } else {
+            if self.surfaces.bindings.is_empty() {
+                self.surfaces
+                    .bindings
+                    .resize_with(brick.palette.states.len(), || None);
+            }
+            if self.surfaces.bindings[id].is_none() {
+                self.surfaces.bind(id, &own);
+            }
+            self.surfaces.bindings[id].as_ref().map(|b| b.0)
+        };
+        let count = mesh.map_or(1, |m| self.surfaces.meshes[m][d.face].len());
         let mut whole = None;
-        for b in &own.state.boxes {
+        for at in 0..count {
+            let (b, r) = if let Some(m) = mesh {
+                let ranks = &self.surfaces.bindings[id].as_ref().unwrap().1;
+                let patch = self.surfaces.meshes[m][d.face][at];
+                let [x, y, u, v] = patch.bounds.map(|r| u32::from(ranks[r as usize]));
+                (
+                    &own.state.boxes[patch.owner as usize],
+                    Rect {
+                        x,
+                        y,
+                        w: u - x,
+                        h: v - y,
+                    },
+                )
+            } else {
+                let b = &own.state.boxes[0];
+                (b, d.rect(b))
+            };
             let plane = if d.high { b.high } else { b.low }[d.axis];
             let outer = plane == if d.high { 64 } else { 0 };
-            if outer && other.as_ref().is_some_and(|s| s.state.opaque) {
-                continue;
-            }
             let key = b.faces[d.face];
-            let r = d.rect(b);
-            let cover = if outer { other.as_ref() } else { Some(&own) };
-            let rule = own.palette.faces[key as usize].rule;
-            let touching = if outer { 64 - plane } else { plane };
-            let coverage = cover.map_or(Coverage::Clear, |s| {
-                self.clip(
-                    d,
-                    r,
-                    s,
-                    own.palette,
-                    touching,
-                    if outer { Some(rule) } else { None },
-                )
-            });
-            match coverage {
-                Coverage::Hidden => (),
-                Coverage::Partial => self.fragments(d, i, plane, r, key)?,
-                Coverage::Clear if outer && r.whole() => whole = Some(key),
-                Coverage::Clear => self.emit(d.pack(i, plane, r, key))?,
+            if outer && let Some(s) = &other {
+                if s.state.opaque {
+                    continue;
+                }
+                let rule = own.palette.faces[key as usize].rule;
+                let mut rows = [0; 64];
+                match Self::clip(&mut rows, d, r, s, own.palette, 64 - plane, Some(rule)) {
+                    Coverage::Hidden => continue,
+                    Coverage::Partial => {
+                        for part in Self::fragments(&mut rows, r) {
+                            self.emit(d.pack(i, plane, part, key))?;
+                        }
+                        continue;
+                    }
+                    Coverage::Clear => (),
+                }
+            }
+            if outer && r.whole() {
+                whole = Some(key);
+            } else {
+                self.emit(d.pack(i, plane, r, key))?;
             }
         }
         Ok(whole)
@@ -467,7 +575,7 @@ impl Mesher {
 
     // Subtract only actual contact rectangles, in coordinate ranks, without voxelising a volume.
     fn clip(
-        &mut self,
+        rows: &mut [u64; 64],
         d: Direction,
         r: Rect,
         s: &Surface,
@@ -507,11 +615,11 @@ impl Mesher {
                 return Coverage::Hidden;
             }
             if !clipped {
-                self.rows[r.rows()].fill(r.bits());
+                rows[r.rows()].fill(r.bits());
                 clipped = true;
             }
             for y in lo..hi {
-                self.rows[y as usize] &= !cut.bits();
+                rows[y as usize] &= !cut.bits();
             }
         }
         if clipped {
@@ -521,36 +629,33 @@ impl Mesher {
         }
     }
 
-    fn fragments(
-        &mut self,
-        d: Direction,
-        i: usize,
-        plane: u8,
-        r: Rect,
-        key: u16,
-    ) -> Result<(), Error> {
-        for y in r.rows() {
-            while self.rows[y] != 0 {
-                let x = self.rows[y].trailing_zeros();
-                let w = (self.rows[y] >> x).trailing_ones();
-                let mut patch = Rect {
-                    x,
-                    y: y as u32,
-                    w,
-                    h: 0,
-                };
-                let bits = patch.bits();
-                for row in &mut self.rows[y..r.rows().end] {
-                    if *row & bits != bits {
-                        break;
-                    }
-                    *row &= !bits;
-                    patch.h += 1;
-                }
-                self.emit(d.pack(i, plane, patch, key))?;
+    fn fragments(rows: &mut [u64; 64], r: Rect) -> impl Iterator<Item = Rect> {
+        let mut y = r.y as usize;
+        core::iter::from_fn(move || {
+            while y < r.rows().end && rows[y] == 0 {
+                y += 1;
             }
-        }
-        Ok(())
+            if y == r.rows().end {
+                return None;
+            }
+            let x = rows[y].trailing_zeros();
+            let w = (rows[y] >> x).trailing_ones();
+            let mut patch = Rect {
+                x,
+                y: y as u32,
+                w,
+                h: 0,
+            };
+            let bits = patch.bits();
+            for row in &mut rows[y..r.rows().end] {
+                if *row & bits != bits {
+                    break;
+                }
+                *row &= !bits;
+                patch.h += 1;
+            }
+            Some(patch)
+        })
     }
 
     fn merge(&mut self, mask: &mut Mask, d: Direction) -> Result<(), Error> {
