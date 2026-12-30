@@ -420,7 +420,7 @@ fn main() -> Result<(), Error> {
     let mut porch = [1; CELLS];
     let mut sky = [0; CELLS];
     porch[286..288].fill(0);
-    sky[286..288].copy_from_slice(&[191, 223]);
+    sky[286..288].copy_from_slice(&[152, 210]);
     let mut stop = [0; CELLS];
     stop[272] = 1;
     let albedo = [0.; 3];
@@ -459,13 +459,13 @@ fn main() -> Result<(), Error> {
             assert_eq!(faces[face][0], value, "{cell:?}");
             if layer > 0 {
                 // The continuing wall samples exterior sky and rain above the opening.
-                let shaded = if cold { 0 } else { 222 };
+                let shaded = if cold { 0 } else { 226 };
                 assert_eq!(faces[CELLS + 543][0], if value == 0 { shaded } else { 255 });
             }
         };
         let mut tiles = [blocker, building(2, -16), building(3, 32)];
         let mut w = World::open(expected, &stone, &tiles, cap)?;
-        for (page, value) in [(None, 0), (Some(empty.cells()), 190), (None, 0)] {
+        for (page, value) in [(None, 0), (Some(empty.cells()), 152), (None, 0)] {
             tiles[0].base = page;
             w = w.reopen(expected, &stone, &tiles, cap)?;
             Projection::subscribe(&w, &[], cap)?.shade(1, &mut faces)?;
@@ -476,7 +476,7 @@ fn main() -> Result<(), Error> {
         let mut view = Projection::subscribe(&w, &[], cap)?;
         view.shade(1, &mut faces)?;
         check(&faces, 0, false);
-        for (before, after, value) in [(1, 0, 190), (0, 1, 0)] {
+        for (before, after, value) in [(1, 0, 152), (0, 1, 0)] {
             let next = edit_cell(&w, cell, before, after)?;
             w = next.snapshot;
             let draw = view.consume(&w, &next.diff)?;
@@ -485,12 +485,42 @@ fn main() -> Result<(), Error> {
             check(&faces, value, false);
             draw.publish();
             for p in [&view, &Projection::subscribe(&w, &[], cap)?] {
-                for (i, v) in [(1, value), (2, 190)] {
+                for (i, v) in [(1, value), (2, 152)] {
                     p.shade(i, &mut faces)?;
                     check(&faces, v, false);
                 }
             }
         }
+    }
+    for (width, center) in [(13, 80), (15, 60), (17, 42)] {
+        let mut plates = vec![[0; CELLS]; if width > 16 { 4 } else { 1 }];
+        for x in 0..width {
+            for z in 0..width {
+                let page = &mut plates[2 * (x / 16) + z / 16];
+                let i = x % 16 + 16 * (z % 16);
+                page[i] = 1;
+                page[i + 1024] = 1;
+            }
+        }
+        let middle = 17 * (width / 2);
+        plates[0][middle + 1024] = 0;
+        let mut tiles = Vec::new();
+        for (i, page) in plates.iter().enumerate() {
+            let mut tile = building(1, 0);
+            tile.key = [i as i32 / 2, 0, i as i32 % 2];
+            tile.base = Some(page);
+            if let Lighting::Structure { ref mut size, .. } = tile.lighting {
+                *size = [width as i32, 5, width as i32];
+            }
+            tiles.push(tile);
+        }
+        cap.pages = tiles.len();
+        cap.resident = tiles.len();
+        let w = World::open(expected, &stone, &tiles, cap)?;
+        let m = width as i32 / 2;
+        let roof = edit_cell(&w, Cell(1, [m, 4, m]), 0, 1)?;
+        Projection::subscribe(&roof.snapshot, &[], cap)?.shade(0, &mut faces)?;
+        assert_eq!(faces[3 * CELLS + middle][0], center);
     }
     let row = Coverage {
         key: [0; 3],

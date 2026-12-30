@@ -691,7 +691,7 @@ function seedSky(
     const x = col % w,
       z = Math.floor(col / w);
     for (const y of layers.slice(1))
-      if (y + 1 < grid.size[1]) raise(x, y, z, direct(layers, y + 1) - 16);
+      if (y + 1 < grid.size[1]) raise(x, y, z, direct(layers, y + 1));
     for (const [dx, , dz] of DIR_OFFSETS6) {
       if (!(dx || dz)) continue;
       // An exterior column has a clear beam. Linearizing it could wrap into the next row.
@@ -701,32 +701,48 @@ function seedSky(
           : columns.get(col + dx + dz * w);
       const bottom = other?.[0] ?? -1;
       if (bottom === layers[0] && layers.length === 1) continue;
-      for (let y = layers[layers.length - 1]!; y > bottom; y--)
-        raise(x, y, z, direct(other, y) - 32);
+      for (let y = layers[layers.length - 1]!; y > bottom; y--) raise(x, y, z, direct(other, y));
     }
   }
 }
+// Match voxel-core sky transport. Count the connected aperture in
+// quarter faces. One share is absorbed before the path pays its step loss.
+const SKY_STEP_LOSS = 16;
+const transmitSky = (beam: number, openFaces: number) => {
+  const area = 4 * openFaces;
+  return Math.max(0, Math.floor((beam * area) / (area + 1)) - SKY_STEP_LOSS);
+};
+
 function floodSkyLight(grid: StructureGrid, descs: readonly BlockDescriptor[]): Sky {
   const [w, , d] = grid.size,
     area = w * d;
   const columns = skyColumns(grid, descs);
   const sky = { columns, diffuse: brickField(grid.size) };
   const levels: number[][] = [];
-  function raise(x: number, y: number, z: number, light: number) {
+  function raise(x: number, y: number, z: number, beam: number) {
+    if (!isPassableAt(grid, descs, x, y, z)) return;
     const i = (y * d + z) * w + x;
-    if (light <= 0 || !isPassableAt(grid, descs, x, y, z) || light <= skyValue(sky, i)) return;
+    const current = skyValue(sky, i);
+    if (transmitSky(beam, 6) <= current) return;
+    let open = 0;
+    for (const [dx, dy, dz] of DIR_OFFSETS6) {
+      const a = x + dx,
+        b = z + dz;
+      if (a < 0 || a >= w || b < 0 || b >= d || isPassableAt(grid, descs, a, y + dy, b)) open++;
+    }
+    const light = transmitSky(beam, open);
+    if (light <= current) return;
     writeCell(sky.diffuse, i, light);
-    if (light > 28) (levels[light] ??= []).push(i);
+    if (transmitSky(light, 6)) (levels[light] ??= []).push(i);
   }
   seedSky(grid, columns, raise);
-  for (let light = levels.length - 1; light > 28; light--) {
+  for (let light = levels.length - 1; light > 0; light--) {
     for (const i of levels[light] ?? []) {
       if (readCell(sky.diffuse, i) !== light) continue;
       const x = i % w,
         y = Math.floor(i / area),
         z = Math.floor(i / w) % d;
-      for (const [dx, dy, dz] of DIR_OFFSETS6)
-        raise(x + dx, y + dy, z + dz, light - (dy < 0 ? 16 : 32));
+      for (const [dx, dy, dz] of DIR_OFFSETS6) raise(x + dx, y + dy, z + dz, light);
     }
     delete levels[light];
   }

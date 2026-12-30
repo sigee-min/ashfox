@@ -1,3 +1,8 @@
+import { VoxelRuntime } from '../../../library/sdk/three/core/voxel/runtime';
+import { VOXEL_BUDGET } from '../../../library/sdk/three/core/voxel/operations';
+import { voxelInput } from '../../../library/sdk/spec/voxelRecords';
+import { skyValue } from '../../../engine-core/src/compiler/structure/mesh/lighting';
+import { testStructureCatalog } from '../../../engine-core/tests/support/look';
 import { installedSimulationModule } from '../../../library/sdk/spec/simulation';
 import { installTestPoseModule } from '../support/pose';
 import { Combat, impactControls } from '../../../library/sdk/three/examples/gameplay/combat';
@@ -21,7 +26,11 @@ import {
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { generateRuntimeSdk } from '../../../engine-core/src';
+import {
+  generateRuntimeSdk,
+  compileStructureUnits,
+  parseStructureSource,
+} from '../../../engine-core/src';
 import { readGameAssetsManifest, readSpriteAtlas } from '../../../engine-core/src/sdk/gameManifest';
 import { readGameAssetManifest, packGameSpriteAtlas } from '@ashfox/asset-build';
 import { encodePackPng } from '../../../asset-build/src/packs/game/raster';
@@ -837,6 +846,65 @@ const testGameplayAndUxContracts = (): void => {
     }
     if ('distance' in row)
       assert.ok(Math.abs(result.hits[0]!.distance - row.distance!) < 1e-10, row.name);
+  }
+  const daylight = [226, 198, 172, 148, 124, 102, 80, 60, 42];
+  for (const n of [13, 15, 17]) {
+    const m = n >> 1,
+      edge = n - 1;
+    const world = new VoxelRuntime(installedSimulationModule()!, {
+      ...revision,
+      digest: revision.baseDigest,
+      ...VOXEL_BUDGET,
+    });
+    const api = world.abi;
+    const cube = new Uint8Array(44);
+    cube[1] = cube[15] = cube[25] = 1;
+    cube.fill(64, 29, 32);
+    voxelInput(api, cube).palette(0, -1);
+    world.block('stone', 0, 1, 1, 0, 255, 0, 0, 3, [0, 0, 0]);
+    const tile = new Uint8Array(21 + 512 + 8192 + 2 + 1);
+    tile[0] = tile[21] = tile[21 + 512] = tile[tile.length - 3] = 1;
+    for (let x = 0; x < n; x += 16)
+      for (let z = 0; z < n; z += 16) world.tile([x >> 4, 0, z >> 4], 0, tile, 1n, 3, 1, [n, 5, n]);
+    world.open();
+    assert.ok(api.project() > 0);
+    for (const aperture of [-1, 0, 1, 3, 0, -1]) {
+      const changes = [];
+      let sides = '';
+      for (let x = 0; x < n; x++)
+        for (let z = 0; z < n; z++)
+          for (let y = 0; y < 5; y++) {
+            const wall =
+              aperture >= 0 &&
+              Math.min(x, z, edge - x, edge - z) === 0 &&
+              !(x === edge && y === 1 && Math.abs(z - m) * 2 < aperture);
+            const before = api.inspect(0, x, y, z),
+              after = Number(!y || y === 4 || wall);
+            if (wall && y > 0 && y < 4) sides += `set { at = (${x}b,${y}b,${z}b); block = rock; }`;
+            if (before !== after) changes.push({ tile: 0, x, y, z, before, after });
+          }
+      assert.ok(world.edit(world.revision, changes, []));
+      const text = `ashfox 1 structure porch { size = (${n}b,5b,${n}b); palette { rock = stone_bricks; }
+      box { from = (0b,0b,0b); to = (${edge}b,0b,${edge}b); block = rock; }
+      box { from = (0b,4b,0b); to = (${edge}b,4b,${edge}b); block = rock; } ${sides} }`;
+      const units = new Map([['p', parseStructureSource(text, 'p')]]);
+      const { lighting } = compileStructureUnits(testStructureCatalog, 'p', units, {}, (_, s) => s);
+      const at = n * (m + n);
+      const row = Array.from({ length: n }, (_, x) => skyValue(lighting.sky, at + x) & 254);
+      if (aperture < 0) assert.deepEqual(row.slice(0, m + 1), daylight.slice(0, m + 1));
+      else if (!aperture) assert.ok(row.every((v) => !v));
+      else assert.equal(row[edge], aperture === 1 ? 210 : 224);
+      const live = [];
+      for (let i = api.project() - 1; i >= 0; i--) {
+        const ptr = api.page(i);
+        const page = new Uint32Array(api.memory.buffer, ptr, 16);
+        if (page[12]) continue;
+        const shade = new Uint8Array(api.memory.buffer, page[8], page[9]);
+        for (let x = 0; x < 16; x++) live[page[10]! * 16 + x] = shade[2 * (3 * 4096 + m * 16 + x)];
+      }
+      assert.deepEqual(live.slice(0, n), row);
+    }
+    world.dispose();
   }
   const lane = new SpatialWorld(revision, 1, 64);
   const { boxes, trace } = vectors.control;

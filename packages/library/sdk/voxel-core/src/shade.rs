@@ -213,7 +213,7 @@ impl Projection<'_> {
             }
         }
         if !indirect.is_empty() {
-            self.shade_openings(*tile, pending, &mut left, &mut indirect, &mut sky)?;
+            self.shade_openings(*tile, pending, &mut left, &indirect, &mut sky)?;
         }
         for (face, values) in out.chunks_exact_mut(CELLS).enumerate() {
             let axis = face / 2;
