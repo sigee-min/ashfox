@@ -1,8 +1,9 @@
-import { parseGlb, readAccessor, type GlbDoc } from '../support/glb';
+import { Quaternion, Vector3 } from 'three';
+import { bipedSource, compileActors } from '../support/actors';
+import { decodePrimitive, parseGlb, readAccessor, type GlbDoc } from '../support/glb';
 import assert from 'node:assert/strict';
 import { testStructureCatalog } from '../support/look';
 import { compileDirectoryWorkspace } from '../support/camera';
-import { compileActors } from '../support/actors';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { registerTest } from '../support/pending';
 import { exportModelProductToGlb } from '../project/harness';
@@ -235,6 +236,73 @@ for (const gap of [0, 2]) {
         });
         for (const tier of tiers.slice(1)) assert.deepEqual(tier, tiers[0]);
         assert.ok(evaluateGlbPerformance(bytes, b).passed);
+      }),
+    );
+}
+const limbs = ['left_arm', 'right_arm', 'left_leg', 'right_leg'];
+const tracks = limbs.map(
+  (b, i) =>
+    `track ${b}.rotation {key 0s=(0deg,0,0) linear;key 1s=(${i % 2 ? -23 : 23}deg,0,0) linear;key 2s=(${i < 2 ? 110 : 0}deg,0,0) linear;}`,
+);
+for (const count of [2, 4]) {
+  const body = bipedSource(
+    'BipedSkeleton',
+    'b',
+    `motion pose : biped.BipedRig {purpose=action;duration=2s;fps=24;loop=hold_on_last_frame;rest_relative=true;${tracks.join(' ')}} motions=[pose=pose];`,
+  );
+  const horns = [-4, 3, -2, 1]
+    .slice(0, count)
+    .map((x, i) => `cube horn${i}{at=(${x}u,32.4u,0);size=(1u,5u,1u);surface=sf.h;}`);
+  const trim = Array.from(
+    { length: 32 },
+    (_, i) =>
+      `cube stud${i}{at=(${(i % 8) - 4}u,${25 + Math.floor(i / 8) * 2}u,4u);size=(1u,1u,1u);surface=sf.s;}`,
+  );
+  const source = body
+    .replace('profile = creature;', 'profile = creature;budget_profile=rigged_medium;')
+    .replace(
+      'settings {',
+      `
+surface Crown { material=opaque;texture atlas {density=2;atlas=(128px,128px);background=bg;background_alpha=255;palette{bg=#101010;t=(#555555,#888888,#bbbbbb);}chart h {layout=box;fill=t;}chart s {layout=box;fill=t;}}}
+component Crest {requires rig sk:biped.BipedRig;requires surface sf:Crown;bind bone head to sk.head; geometry{bone head{${[...horns, ...trim].join(' ')}}}}
+use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
+    );
+  const emit = exportModelProductToGlb(compileActors({ b: source })[0]!);
+  if (count === 4) registerTest(assert.rejects(emit, /"b".*LOD2.*horn.*60/));
+  else
+    registerTest(
+      emit.then(({ bytes }) => {
+        const { doc, bin } = parseGlb(bytes);
+        for (const angles of [
+          [0, 0, 0, 0],
+          [23, -23, 23, -23],
+          [110, 110, 0, 0],
+        ]) {
+          const pose = new Map(
+            limbs.map((name, i) => [
+              name,
+              new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), (angles[i]! * Math.PI) / 180),
+            ]),
+          );
+          for (const tier of [0, 1, 2]) {
+            const n = doc.nodes.find((n) => n.extras?.ashfoxTier === tier)!;
+            const xyz = doc.meshes[n.mesh!]!.primitives.flatMap((_, j) => {
+              const { positions, indices } = decodePrimitive(doc, bin, n, j, pose);
+              return Array.from(indices, (i) =>
+                new Vector3().fromArray(positions, i * 3).multiplyScalar(16),
+              );
+            });
+            for (const side of [-1, 1]) {
+              assert.ok(xyz.some((p) => side * p.x > 2 && p.y > 36));
+              assert.ok(
+                xyz.some((p) => side * p.x > 5 && (angles[0] === 110 ? p.y > 24 : p.y < 19)),
+              );
+              assert.ok(xyz.some((p) => side * p.x > 1 && p.y < (angles[2] ? 2 : 0.01)));
+            }
+            assert.ok(xyz.some((p) => p.y > 24 && p.z < -3));
+            assert.ok(xyz.some((p) => p.y > 15 && p.y < 24 && Math.abs(p.x) < 5));
+          }
+        }
       }),
     );
 }

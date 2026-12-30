@@ -33,6 +33,7 @@ import {
   lodGeometryOptions,
   retainedDetails,
   VEHICLE_ENDPOINT_RATIO,
+  MODEL_LOD_DISTANCES,
   type ModelBoundsAnalysis,
   type ModelLod2Mesh,
 } from './modelLodShell';
@@ -64,6 +65,7 @@ interface Lod2Ctx {
   normals: number[];
   colors: number[];
   indices: number[];
+  missing?: string;
 }
 
 type LodPartNode = CubeNode | TaperNode | WedgeNode | CylinderNode | PlaneNode;
@@ -179,8 +181,8 @@ interface Detail extends ModelAabb {
 
 interface Region extends Detail {
   joint: BoneNode;
-  limb?: string;
   tris: number;
+  driver: string;
 }
 
 // Follow attachment frames (for example a hat mount) to their anatomical joint.
@@ -191,24 +193,43 @@ const regionJoint = (doc: ProjectDocument, node: SceneNode) => {
   return joint && joint.kind === 'bone' ? joint : undefined;
 };
 
-const actorRegions = (doc: ProjectDocument, analysis: ModelBoundsAnalysis) => {
-  if (
-    !Object.values(doc.scene.nodes).some(
-      (n) => n.kind === 'bone' && (n.locomotion === 'biped' || n.locomotion === 'quadruped'),
+// A limb has one outline from shoulder to hand or hip to sole. An independent
+// branch outside those named chains keeps its own animated frame.
+const chainDriver = (doc: ProjectDocument, joint: BoneNode, animated: ReadonlySet<string>) => {
+  let frame = joint;
+  while (frame.parentId && frame.role !== 'head' && frame.role !== 'hips') {
+    if (
+      !frame.limb &&
+      frame.role !== 'neck' &&
+      frame.role !== 'chest' &&
+      frame.role !== 'spine' &&
+      animated.has(frame.id)
     )
-  )
-    return;
+      break;
+    const parent = doc.scene.nodes[frame.parentId];
+    if (parent?.kind !== 'bone' || parent.limb !== frame.limb) break;
+    frame = parent;
+  }
+  return frame.id;
+};
+
+export const figureRegions = (
+  doc: ProjectDocument,
+  analysis: ModelBoundsAnalysis,
+  lod: typeof MODEL_LOD,
+) => {
+  if (doc.states || isVehicle(lod)) return;
+  const animated = collectAnimatedNodeIds(doc);
+  if (!animated.size) return;
+  const anatomy = Object.values(doc.scene.nodes).some(
+    (n) => n.kind === 'bone' && (n.locomotion || n.limb || n.role === 'head'),
+  );
+  if (!anatomy && !('minJoints' in lod)) return;
   const parts: Region[] = [];
   for (const p of analysis.parts.values()) {
     const node = doc.scene.nodes[p.id]!;
     const joint = regionJoint(doc, node);
     if (!isLodPart(node) || !joint || p.restHidden || !p.triCount || !p.volume) continue;
-    let root = joint;
-    while (root.limb && root.parentId) {
-      const parent = doc.scene.nodes[root.parentId];
-      if (parent?.kind !== 'bone' || parent.limb !== root.limb) break;
-      root = parent;
-    }
     const tris =
       node.kind === 'cube'
         ? CUBE_FACE_DIRECTIONS.filter((d) => node.faces[d].enabled).length * 2
@@ -217,10 +238,11 @@ const actorRegions = (doc: ProjectDocument, analysis: ModelBoundsAnalysis) => {
       ...(p.surface ?? p.box),
       node,
       joint,
-      limb: root.limb ? root.id : undefined,
+      driver: chainDriver(doc, joint, animated),
       tris,
     });
   }
+  if (!parts.some((p) => p.joint.limb || p.joint.role === 'head' || animated.has(p.driver))) return;
   return parts;
 };
 
@@ -255,61 +277,102 @@ const resizePart = (
   return { ...n, bounds: { from, to }, inflate: 0 };
 };
 
-// When only bridges remain, collapse touching segments of the same leg.
-// Prefer a common skin joint and never discard the part carrying the sole.
-const compactLeg = (parts: Region[], worlds: ReadonlyMap<string, Mat4>, pinned: Set<string>) => {
-  const candidates = parts.filter(
-    (p) =>
-      p.joint.limb === 'leg' &&
-      (p.node.kind === 'taper' || (p.node.kind === 'cube' && p.node.geometryMode === 'axis-box')),
-  );
-  let pair: [Region, Region] | undefined;
-  let best = Infinity;
-  for (const a of candidates)
-    for (const b of candidates) {
-      if (pinned.has(b.node.id) || a === b || a.limb !== b.limb || !touches(a, b)) continue;
-      const score = (a.joint === b.joint ? 0 : 1) + area(envelope([a, b]));
-      if (score < best) {
-        best = score;
-        pair = [a, b];
-      }
+// At the reference camera, a voxel protrusion subtending a pixel is visible.
+export const pixelsPerMeter = (tier: 1 | 2) =>
+  360 / Math.tan((52 * Math.PI) / 360) / MODEL_LOD_DISTANCES[tier];
+
+const figureGroups = (parts: Region[], tier: 1 | 2) => {
+  const chains = new Map<string, Region[]>();
+  for (const part of parts) {
+    const list = chains.get(part.driver) ?? [];
+    list.push(part);
+    chains.set(part.driver, list);
+  }
+  const scale = pixelsPerMeter(tier);
+  const groups = [];
+  for (const chain of chains.values()) {
+    chain.sort((a, b) => area(b) - area(a) || compareText(a.node.id, b.node.id));
+    for (const island of connectedGroups(chain)) {
+      const main = island[0]!;
+      const crown = island.filter(
+        (p) =>
+          main.joint.role === 'head' &&
+          p.min[1] > (main.min[1] + main.max[1]) / 2 &&
+          (p.max[1] - main.max[1]) * scale >= 1,
+      );
+      groups.push({
+        parts: island.filter((p) => !crown.includes(p)),
+        tip: false,
+      });
+      for (const horn of connectedGroups(crown)) groups.push({ parts: horn, tip: true });
     }
-  if (!pair) return false;
-  const [a, b] = pair;
-  const n = a.node;
-  if (n.kind !== 'taper' && (n.kind !== 'cube' || n.geometryMode !== 'axis-box')) return false;
-  const box = envelope(pair);
-  parts.splice(parts.indexOf(b), 1);
-  parts[parts.indexOf(a)] = {
-    ...a,
-    ...box,
-    node: resizePart(n, box, worlds),
-  };
-  return true;
+  }
+  return groups;
 };
 
-const reduceActor = (
-  parts: Region[],
-  pinned: Set<string>,
+const middleFigure = (
+  doc: ProjectDocument,
+  regions: Region[],
+  owners: Set<string>,
   budget: number,
-  worlds: ReadonlyMap<string, Mat4>,
+  protectedBones: Set<string>,
 ) => {
-  const legs = new Map<string, Region>();
-  for (const p of parts) {
-    if (p.joint.limb === 'leg' && p.min[1] < (legs.get(p.limb!)?.min[1] ?? Infinity))
-      legs.set(p.limb!, p);
+  const groups = figureGroups(regions, 1);
+  const required = reserveBodies(
+    regions.map((p) => ({ ...p, volume: area(p) })).sort((a, b) => b.volume - a.volume),
+    0,
+  );
+  for (const p of required) owners.add(p.node.id);
+  for (const { parts } of groups) {
+    owners.add(parts[0]!.node.id);
+    if (parts[0]!.joint.limb === 'leg')
+      owners.add(parts.reduce((a, b) => (a.min[1] <= b.min[1] ? a : b)).node.id);
+    for (const p of parts) {
+      protectedBones.add(p.joint.id);
+      if (separates(parts, p)) owners.add(p.node.id);
+    }
   }
-  for (const leg of legs.values()) pinned.add(leg.node.id);
-  const top = [...parts].sort((a, b) => b.max[1] - a.max[1] || area(b) - area(a))[0];
-  if (top) pinned.add(top.node.id);
-  const importance = (p: Region) => area(p) * (p.joint.limb ? 2 : 1);
-  parts.sort((a, b) => importance(a) - importance(b));
-  while (parts.reduce((sum, p) => sum + p.tris, 0) > budget) {
-    const i = parts.findIndex((p) => !pinned.has(p.node.id) && !separates(parts, p));
-    if (i >= 0) parts.splice(i, 1);
-    else if (!compactLeg(parts, worlds, pinned)) break;
+  const ordered = regions.sort(
+    (a, b) =>
+      Number(owners.has(b.node.id)) - Number(owners.has(a.node.id)) ||
+      area(b) - area(a) ||
+      compareText(a.node.id, b.node.id),
+  );
+  return fillMiddle(doc, ordered, owners, budget);
+};
+
+const fillMiddle = (
+  doc: ProjectDocument,
+  ordered: Region[],
+  owners: Set<string>,
+  budget: number,
+) => {
+  const selected = new Map<string, SceneNode>();
+  let spent = 0;
+  for (const p of ordered) {
+    if (!owners.has(p.node.id) && spent + p.tris > budget) continue;
+    selected.set(p.node.id, p.node);
+    spent += p.tris;
   }
-  return new Map(parts.map((p) => [p.node.id, p.node]));
+  const cost = () => {
+    const occ = compileOpaqueCubeFaceOcclusion(
+      retainedPartsDocument(doc, new Set(selected.keys())),
+    );
+    return ordered.reduce(
+      (sum, p) =>
+        sum + (selected.has(p.node.id) ? p.tris - 2 * (occ.get(p.node.id)?.size ?? 0) : 0),
+      0,
+    );
+  };
+  spent = cost();
+  for (const p of ordered) {
+    if (selected.has(p.node.id) || spent + 2 > budget) continue;
+    selected.set(p.node.id, p.node);
+    const next = cost();
+    if (next > budget) selected.delete(p.node.id);
+    else spent = next;
+  }
+  return selected;
 };
 
 const isVehicle = (lod: typeof MODEL_LOD) => 'kind' in lod && lod.kind === 'vehicle';
@@ -320,6 +383,7 @@ const texturedParts = (
   analysis: ModelBoundsAnalysis,
   protectedBones: Set<string>,
   lod: typeof MODEL_LOD,
+  regions: Region[] | undefined,
 ) => {
   const owners = new Set<string>();
   for (const node of Object.values(document.scene.nodes)) {
@@ -335,12 +399,7 @@ const texturedParts = (
   }
   let budget = analysis.lod0TriCount * lod.targetLod1Ratio;
   if (isVehicle(lod)) return middleVehicle(document, analysis, owners, budget);
-  const regions = actorRegions(document, analysis);
-  if (regions) {
-    const selected = reduceActor(regions, owners, budget, analysis.worlds);
-    for (const p of regions) if (p.limb) protectedBones.add(p.joint.id);
-    return selected;
-  }
+  if (regions) return middleFigure(document, regions, owners, budget, protectedBones);
   const parts = new Map(analysis.parts);
   for (const id of owners) {
     budget -= parts.get(id)?.triCount ?? 0;
@@ -355,10 +414,11 @@ export const buildModelLod1Document = (
   document: ProjectDocument,
   lod: typeof MODEL_LOD,
   analysis: ModelBoundsAnalysis,
+  regions: Region[] | undefined,
 ): ProjectDocument => {
   const vis = analysis.visibleNodeIds;
   const protectedBones = collectProtectedBones(document);
-  const selected = texturedParts(document, analysis, protectedBones, lod);
+  const selected = texturedParts(document, analysis, protectedBones, lod, regions);
   const kept = new Set(selected.keys());
   const flat = isVehicle(lod)
     ? new Map<string, string>()
@@ -467,61 +527,6 @@ const boxFaces = (ctx: Lod2Ctx, box: ModelAabb, color: Vec3, omit: CubeFaceDirec
   }
 };
 
-const span = (box: ModelAabb, axis: 0 | 1 | 2, lo: number, hi: number): ModelAabb => {
-  const min: [number, number, number] = [...box.min],
-    max: [number, number, number] = [...box.max];
-  min[axis] = lo;
-  max[axis] = hi;
-  return { min, max };
-};
-
-const appendQuadruped = (ctx: Lod2Ctx, legs: Region[][], body: Region[], head: Region[]) => {
-  const chest = envelope(body),
-    skull = envelope(head);
-  const [depth, sign] = projectCardinalBasis(ctx.doc.settings.forward).forward;
-  const lateral = depth === 0 ? 2 : 0;
-  const feet = legs.map(envelope);
-  const all = envelope([chest, ...feet]);
-  const brow =
-    head.filter((p) => p.joint.role === 'head').sort((a, b) => area(b) - area(a))[0] ?? skull;
-  const front =
-    sign === 1
-      ? Math.max(brow.max[depth], all.max[depth])
-      : Math.min(brow.min[depth], all.min[depth]);
-  const back = sign === 1 ? all.min[depth] : all.max[depth];
-  const step = sign === 1 ? brow.min[depth] : brow.max[depth];
-  const base = span(chest, lateral, all.min[lateral], all.max[lateral]);
-  const trunk = span(base, depth, Math.min(front, back), Math.max(front, back));
-  const upper = span(
-    span(trunk, 1, chest.max[1], skull.max[1]),
-    depth,
-    Math.min(front, step),
-    Math.max(front, step),
-  );
-  const color = regionColor(ctx, body);
-  const facing = ctx.doc.settings.forward;
-  // Four legs terminate inside the belly. The shared front of the two
-  // steps is a single quad: 4 x 10 + 20 triangles for the closed union.
-  for (const [i, foot] of feet.entries()) {
-    const leg = span(foot, 1, foot.min[1], chest.min[1]);
-    boxFaces(ctx, leg, regionColor(ctx, legs[i]!), ['up']);
-  }
-  boxFaces(ctx, trunk, color, ['up', facing]);
-  boxFaces(ctx, upper, regionColor(ctx, head), ['down', facing]);
-  const roof = span(trunk, depth, Math.min(back, step), Math.max(back, step));
-  for (const [face, box] of [
-    ['up', roof],
-    [facing, envelope([trunk, upper])],
-  ] as const) {
-    boxFaces(
-      ctx,
-      box,
-      color,
-      CUBE_FACE_DIRECTIONS.filter((d) => d !== face),
-    );
-  }
-};
-
 const connectedGroups = <T extends ModelAabb>(parts: T[]) => {
   const groups: T[][] = [];
   const remaining = new Set(parts);
@@ -566,52 +571,99 @@ const mergeContact = <T extends Detail>(
   return true;
 };
 
-const appendActor = (ctx: Lod2Ctx, parts: Region[], budget: number, lod: typeof MODEL_LOD) => {
-  const legs = new Map<string, Region[]>();
-  const body: Region[] = [],
-    head: Region[] = [],
-    arms: Region[] = [];
-  for (const p of parts) {
-    const { role, limb } = p.joint;
-    if (limb === 'leg') {
-      const list = legs.get(p.limb!) ?? [];
-      list.push(p);
-      legs.set(p.limb!, list);
-    } else if (limb === 'arm') arms.push(p);
-    else if (role === 'head' || role === 'digit' || role === 'neck') head.push(p);
-    else if (role === 'spine' || role === 'chest' || role === 'hips') body.push(p);
-  }
-  const feet = [...legs.values()];
-  if (
-    feet.length === 4 &&
-    body.length &&
-    head.length &&
-    budget >= lod.maxLod2Triangles &&
-    envelope(head).max[1] > envelope(body).max[1] &&
-    feet.every((group) => touches(envelope(group), envelope(body)))
-  ) {
-    appendQuadruped(ctx, feet, body, head);
-    return;
-  }
-  const groups = [...feet, [...body, ...arms], head].filter((g) => g.length);
-  if (!groups.length) groups.push(parts);
-  const lateral = projectCardinalBasis(ctx.doc.settings.forward).right[0];
-  const capacity = Math.floor(budget / 12);
-  // Preserve disconnected islands within a region. Only coalesce boxes
-  // across a real contact when the relative budget demands it.
-  const boxes = groups.flatMap(connectedGroups);
-  while (boxes.length > capacity) {
-    if (!mergeContact(boxes, (p) => p.joint.limb === 'leg')) break;
-  }
-  for (const group of boxes) {
-    let box = envelope(group);
-    if (group.every((p) => p.joint.limb === 'leg')) {
-      // The cuff may overhang the sole. Do not close the gap between the feet.
-      const support = envelope(group.filter((p) => p.min[1] === box.min[1]));
-      box = span(box, lateral, support.min[lateral], support.max[lateral]);
+// The outer wall is double-sided. At a planted support, reserve its sole
+// before the opposite wall. A tip needs the forward and lateral projections.
+const outlineFaces = (
+  ctx: Lod2Ctx,
+  box: ModelAabb,
+  tip: boolean,
+  support: boolean,
+): CubeFaceDirection[] => {
+  const vertical = CUBE_FACE_DIRECTIONS.filter((d) => d !== 'up' && d !== 'down');
+  const [axis] = projectCardinalBasis(ctx.doc.settings.forward).right;
+  const sign = box.min[axis] + box.max[axis] < 0 ? -1 : 1;
+  if (tip)
+    return [
+      ctx.doc.settings.forward,
+      vertical.find((d) => CUBE_FACE_FRAMES[d].normal[axis] === sign)!,
+    ];
+  return vertical.filter((d) => !support || CUBE_FACE_FRAMES[d].normal[axis] !== -sign);
+};
+
+const capPriority = (joint: BoneNode) => {
+  if (joint.limb === 'leg') return 3;
+  if (joint.limb) return 2;
+  return joint.role === 'head' ? 1 : 0;
+};
+
+const figureCaps = (groups: ReturnType<typeof figureGroups>, boxes: ModelAabb[]) => {
+  return groups
+    .flatMap(({ parts }, i) => {
+      const box = boxes[i]!;
+      const neighbours = boxes.filter((other) => other !== box && touches(box, other));
+      const limb = parts[0]!.joint.limb;
+      const end = limb ? 'down' : 'up';
+      const size = (box.max[0] - box.min[0]) * (box.max[2] - box.min[2]);
+      return (['down', 'up'] as const).flatMap((face) => {
+        // A cap buried against a rigid neighbour cannot become visible in motion.
+        if (
+          neighbours.some(
+            (other) =>
+              groups[boxes.indexOf(other)]!.parts[0]!.driver === parts[0]!.driver &&
+              (face === 'down' ? other.max[1] === box.min[1] : other.min[1] === box.max[1]),
+          )
+        )
+          return [];
+        const required = face === end && (limb === 'leg' || !neighbours.length);
+        const priority = face === end ? capPriority(parts[0]!.joint) : 0;
+        return [{ i, face, priority, size, required }];
+      });
+    })
+    .sort(
+      (a, b) =>
+        Number(b.required) - Number(a.required) || b.priority - a.priority || b.size - a.size,
+    );
+};
+
+const appendFigure = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
+  const skin: NonNullable<ModelLod2Mesh['skin']> = { jointIds: [], joints: [] };
+  const groups = figureGroups(parts, 2).sort((a, b) => Number(a.tip) - Number(b.tip));
+  const boxes = groups.map((g) => envelope(g.parts));
+  const faces = groups.map(({ tip, parts }, i) => {
+    const box = boxes[i]!;
+    const support =
+      parts[0]!.joint.limb === 'leg' && boxes.some((other) => other !== box && touches(other, box));
+    return outlineFaces(ctx, box, tip, support);
+  });
+  const spare = Math.floor(budget / 2) - faces.reduce((sum, f) => sum + f.length, 0);
+  const caps = figureCaps(groups, boxes);
+  for (const [rank, { i, face, required }] of caps.entries())
+    if (required || rank < spare) faces[i]!.push(face);
+  let extra = spare - caps.length;
+  for (const [i, group] of groups.entries()) {
+    if (extra <= 0 || group.tip) continue;
+    const side = CUBE_FACE_DIRECTIONS.find(
+      (d) => d !== 'up' && d !== 'down' && !faces[i]!.includes(d),
+    );
+    if (side) {
+      faces[i]!.push(side);
+      extra--;
     }
-    boxFaces(ctx, box, regionColor(ctx, group));
   }
+  for (const [i, group] of groups.entries()) {
+    boxFaces(
+      ctx,
+      boxes[i]!,
+      regionColor(ctx, group.parts),
+      CUBE_FACE_DIRECTIONS.filter((d) => !faces[i]!.includes(d)),
+    );
+    if (ctx.indices.length / 3 > budget) ctx.missing ??= group.parts[0]!.node.id;
+    const { parts } = group;
+    const end = parts.find((p) => p.joint.role === 'end_limb')?.joint.id;
+    const bottom = boxes[i]!.min[1];
+    bindFarVertices(ctx, skin, parts[0]!.driver, end ? { id: end, bottom } : undefined);
+  }
+  return skin;
 };
 
 const retainedPartsDocument = (
@@ -628,10 +680,17 @@ const bindFarVertices = (
   ctx: Lod2Ctx,
   skin: NonNullable<ModelLod2Mesh['skin']>,
   driver: string,
+  end?: { id: string; bottom: number },
 ) => {
-  let index = skin.jointIds.indexOf(driver);
-  if (index < 0) index = skin.jointIds.push(driver) - 1;
-  while (skin.joints.length < ctx.positions.length / 3) skin.joints.push(index);
+  const joint = (id: string) => {
+    const index = skin.jointIds.indexOf(id);
+    return index < 0 ? skin.jointIds.push(id) - 1 : index;
+  };
+  const index = joint(driver);
+  while (skin.joints.length < ctx.positions.length / 3) {
+    const y = ctx.positions[skin.joints.length * 3 + 1]!;
+    skin.joints.push(end && y === end.bottom ? joint(end.id) : index);
+  }
 };
 
 interface VehiclePart extends Detail {
@@ -710,8 +769,9 @@ const vehicleBearings = <T extends ModelAabb>(box: T, parts: T[]) => {
   return lo && hi ? [lo, hi] : [];
 };
 
-const reserveVehicleBodies = <T extends ModelAabb & { driver: string; volume: number }>(
+const reserveBodies = <T extends ModelAabb & { driver: string; volume: number }>(
   boxes: T[],
+  endpointRatio = VEHICLE_ENDPOINT_RATIO,
 ) => {
   const required = new Set<T>();
   const drivers = new Map<string, typeof boxes>();
@@ -731,7 +791,7 @@ const reserveVehicleBodies = <T extends ModelAabb & { driver: string; volume: nu
           body.find(
             (p) =>
               Math.abs(p[side][axis] - bounds[side][axis]) <=
-              (extent.max[axis] - extent.min[axis]) * VEHICLE_ENDPOINT_RATIO,
+              (extent.max[axis] - extent.min[axis]) * endpointRatio,
           )!,
         );
     const major = body[0]!.volume * 0.015;
@@ -759,7 +819,7 @@ const vehicleGroups = (parts: VehiclePart[], budget: number, owners?: ReadonlySe
   boxes.sort(
     (a, b) => b.volume - a.volume || compareText(a.group[0]!.node.id, b.group[0]!.node.id),
   );
-  const required = reserveVehicleBodies(boxes);
+  const required = reserveBodies(boxes);
   const spans = new Set<VehiclePart>();
   for (const box of boxes) {
     if (boxes.some((other) => other.driver !== box.driver && touches(other, box)))
@@ -923,17 +983,17 @@ export const buildModelLod2Mesh = (
   document: ProjectDocument,
   lod: typeof MODEL_LOD,
   a: ModelBoundsAnalysis,
-): ModelLod2Mesh | { required: number; budget: number } => {
+  regions: Region[] | undefined,
+): ModelLod2Mesh | { required: number; budget: number; missing?: string } => {
   const target = Math.min(Math.floor(a.lod0TriCount * lod.targetLod1Ratio), lod.maxLod2Triangles);
   const animated = isVehicle(lod) ? collectAnimatedNodeIds(document) : undefined;
-  const regions = animated ? undefined : actorRegions(document, a);
   const vehicle = animated
     ? vehicleGroups(vehicleParts(document, a, animated), lod.maxLod2Triangles)
     : undefined;
   const parts = regions ?? vehicle?.flat();
   const kept = parts ? new Set(parts.map((p) => p.node.id)) : detailSelection(a, target);
   const groups = vehicle ?? (regions ? [] : detailGroups(document, a, kept));
-  const budget = regions ? target : lod.maxLod2Triangles;
+  const budget = regions && !('enforceLods' in lod) ? target : lod.maxLod2Triangles;
   const rasters: Lod2Ctx['rasters'] = new Map();
   const colorsCache: Lod2Ctx['colorsCache'] = new Map();
   // Each retry removes one complete part or joins two touching groups. Share only caches independent of occlusion.
@@ -953,11 +1013,16 @@ export const buildModelLod2Mesh = (
       indices: [],
     };
     let skin: ModelLod2Mesh['skin'];
-    if (regions) appendActor(ctx, regions, target, lod);
+    if (regions) skin = appendFigure(ctx, regions, budget);
     else skin = appendDetails(ctx, groups, animated, !!vehicle && a.lod0TriCount > budget);
     const { positions, normals, colors, indices } = ctx;
     const required = indices.length / 3;
     if (required <= budget) return { skin, positions, normals, colors, indices };
-    if (regions || animated || !reduceDetails(groups, kept)) return { required, budget };
+    if (regions || animated || !reduceDetails(groups, kept))
+      return {
+        required,
+        budget,
+        missing: ctx.missing,
+      };
   }
 };
