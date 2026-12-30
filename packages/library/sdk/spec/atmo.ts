@@ -74,6 +74,10 @@ export function checkPlanet(value: unknown): asserts value is PlanetProfile {
   const error = wireRecordError(value, planetWire, 'planet', true);
   if (error || !isWireRecord(value)) throw new Error(error ?? 'invalid planet');
   const p = value as Readonly<Record<string, unknown>> & PlanetProfile;
+  for (const field of ['sunRadiusRad', 'refractionRad'] as const) {
+    if (Math.fround(p[field]) >= Math.fround(Math.PI / 2))
+      throw new Error(`planet.${field} must be below π/2 radians at f32 precision`);
+  }
   const thickness = Math.fround(p.atmosphereRadiusKm) - Math.fround(p.radiusKm);
   // Leave room for the integration origin 200 m above the surface and keep squared distances finite.
   if (
@@ -86,9 +90,7 @@ export function checkPlanet(value: unknown): asserts value is PlanetProfile {
     thickness <= 0.2 ||
     p.ozonePeakKm > thickness ||
     p.mieExtinctionPerKm < p.mieScatteringPerKm ||
-    p.sunRadiusRad < 0.0001 ||
-    p.sunRadiusRad >= Math.PI / 2 ||
-    p.refractionRad >= Math.PI / 2
+    p.sunRadiusRad < 0.0001
   )
     throw new Error('Invalid planet geometry or optical coefficients');
 }

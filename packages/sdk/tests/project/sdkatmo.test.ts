@@ -241,7 +241,7 @@ const run = async (): Promise<void> => {
   w.setWetness({ rainIntensity: 0, surfaceWetness: 0.8, puddleCoverage: 0.6 });
   assert.deepEqual([w.getState().surfaceWetness, w.getState().puddleCoverage], [0.8, 0.6]);
   // Retired fog_warm_mix / fog.warmMix rejected at authoring and wire boundaries, including 0.
-  const cRes = (x: string) =>
+  const cRes = (x: string, sun = 0.007, refraction = 0.004) =>
     resolved(
       'cw',
       'preset = m.C;',
@@ -258,7 +258,7 @@ const run = async (): Promise<void> => {
     moon_elevation_deg = 22;
     twilight_deg = 5;
     storm_attenuation = 0.8;
-    sun_radius_rad = 0.007; refraction_rad = 0.004;
+    sun_radius_rad = ${sun}; refraction_rad = ${refraction};
   }
   export design Cycle : world_timeline { keys = [{ id = solar_peak; duration = 21600s; interpolation = linear; emission = 0; daylight = true; elevation = 48deg; azimuth = 210deg; zenith = #3560a3; horizon = #d8e2ec; fog_color = #d8e2ec; fog_density = 0.0024; ambient = (0.88, 0.91, 0.96); weather_tint = (1, 1, 1); particle_tint = (1, 1, 1); sun_key = (1, 1.01, 1.04); sky_bounce = (0.36, 0.4, 0.46); ground_bounce = #7d8078; sun_lux = 100000; moon_lux = 0; sky_cd_m2 = 3800; ev100 = 14; min_ev100 = 8; max_ev100 = 16; }]; }
   export design C : look_preset { zenith = #1f3358; horizon = #9ec4de; sun_halo = #fff1c8; horizon_glow = 0.24; alpenglow = 0.35; mie_halo = 0.28; sun_key_r = 1.15; sun_key_g = 0.96; sun_key_b = 0.78; sun_elevation = 24deg; sun_azimuth = 140deg; sky_bounce_r = 0.32; sky_bounce_g = 0.38; sky_bounce_b = 0.54; ground_bounce = #4f636e; ambient_r = 0.8; ambient_g = 0.86; ambient_b = 1.02; fog_color = #b2cbd9; fog_density = 0; fog_height_falloff = 0.018;${x} cloud_altitude = 135; cloud_coverage = 0.28; exposure_ev = 0.05; planet = Amber; timeline = Cycle; block_light = #ffb86c; night_emissive_gain = 1.25; anchor_stage = solar_peak; }`,
@@ -267,6 +267,16 @@ const run = async (): Promise<void> => {
   assert.deepEqual(okLook.fog, { color: '#b2cbd9', density: 0, heightFalloff: 0.018 });
   assert.equal(atmosphereFromLook(okLook).fogDensity, 0);
   const { planet } = atmosphereFromLook(okLook);
+  for (const field of ['sunRadiusRad', 'refractionRad'] as const) {
+    const compile = (angle: number) =>
+      field === 'sunRadiusRad' ? cRes('', angle) : cRes('', undefined, angle);
+    const read = (angle: number) =>
+      readResolvedLook({ ...okLook, planet: { ...planet, [field]: angle } });
+    for (const load of [compile, read]) {
+      assert.throws(() => load(1.57079632), new RegExp(field));
+      assert.equal(load(1.5707963).planet[field], 1.5707963);
+    }
+  }
   assert.deepEqual(
     [planet.radiusKm, planet.mieExtinctionPerKm, planet.rayleighPerKm],
     [3400, 0.004, [0.028, 0.013, 0.006]],

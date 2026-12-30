@@ -107,6 +107,14 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
             assert_eq!(key.stage, pair[1]);
         }
     }
+    for field in ["sunRadiusRad", "refractionRad"] {
+        let mut scene: Value = serde_json::from_str(ATMO).unwrap();
+        for (angle, valid) in [("1.57079632", false), ("1.57079630", true)] {
+            scene["atmosphere"]["planet"][field] = serde_json::from_str(angle).unwrap();
+            let plan = pr("w", scene.to_string().as_bytes(), None);
+            assert_eq!(plan.is_ok(), valid, "{field} = {angle}");
+        }
+    }
     let sweep = LookManifestSection::from_world_json(ATMO.as_bytes()).unwrap();
     let mid = plan_world_time(
         k("w"),
@@ -125,9 +133,16 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     assert!(tl > 0. && t.sky.hemi_intensity > 0.);
     assert!(t.sky.sun_dir[1] < 0. && t.sun.direction_to_sun.y > 0.);
     let mut scene: Value = serde_json::from_str(ATMO).unwrap();
+    let stock: PlanetProfile =
+        serde_json::from_value(scene["atmosphere"]["planet"].clone()).unwrap();
+    assert_eq!(n.sky.planet, stock);
+    scene["atmosphere"]["preset"] = "m.Amber".into();
     scene["atmosphere"]["planet"]["nightZenith"] = serde_json::json!([1, 0, 0]);
     scene["atmosphere"]["planet"]["nightHorizon"] = serde_json::json!([0, 1, 0]);
     let tinted = pr("w", scene.to_string().as_bytes(), Some("night")).unwrap();
+    let custom: PlanetProfile =
+        serde_json::from_value(scene["atmosphere"]["planet"].take()).unwrap();
+    assert_eq!(tinted.sky.planet, custom);
     let horizon = SkyTable::new(&tinted.sky).scatter([1., 0., 0.]);
     let zenith = tinted.sky_reflection[1];
     assert!(horizon[1] > horizon[0] + horizon[2]);
