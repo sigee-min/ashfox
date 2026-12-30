@@ -67,14 +67,18 @@ export const GAME_SPRITE_ATLAS_WIRE = {
   manifest: wireRequired('record'),
 } as const satisfies WireTable;
 
+const gameAssetHeader = (kind: string) => ({
+  id: wireRequired('text'),
+  kind: wireRequired('const', kind),
+  files: wireRequired('list'),
+});
+
 const GLTF2 = 'gltf2';
 
 /** Closed key set of each asset kind, including the shared `id`, `kind` and `files`. */
 export const GAME_ASSET_WIRES = {
   model: {
-    id: wireRequired('text'),
-    kind: wireRequired('const', 'model'),
-    files: wireRequired('list'),
+    ...gameAssetHeader('model'),
     model: wireRequired('text'),
     coordinateSystem: wireRequired('const', GLTF2),
     unitsPerMeter: wireRequired('positive'),
@@ -89,9 +93,7 @@ export const GAME_ASSET_WIRES = {
     crowd: wireOptional('record'),
   },
   structure: {
-    id: wireRequired('text'),
-    kind: wireRequired('const', 'structure'),
-    files: wireRequired('list'),
+    ...gameAssetHeader('structure'),
     model: wireRequired('text'),
     meta: wireRequired('text'),
     coordinateSystem: wireRequired('const', GLTF2),
@@ -104,9 +106,7 @@ export const GAME_ASSET_WIRES = {
     interactableCount: wireRequired('index'),
   },
   sprite: {
-    id: wireRequired('text'),
-    kind: wireRequired('const', 'sprite'),
-    files: wireRequired('list'),
+    ...gameAssetHeader('sprite'),
     image: wireOptional('text'),
     width: wireRequired('count'),
     height: wireRequired('count'),
@@ -115,9 +115,7 @@ export const GAME_ASSET_WIRES = {
     nineSlice: wireOptional('record'),
   },
   vfx: {
-    id: wireRequired('text'),
-    kind: wireRequired('const', 'vfx'),
-    files: wireRequired('list'),
+    ...gameAssetHeader('vfx'),
     model: wireRequired('text'),
     vfxSpec: wireRequired('text'),
     coordinateSystem: wireRequired('const', GLTF2),
@@ -133,16 +131,12 @@ export const GAME_ASSET_WIRES = {
    * that reason when they differ: the world is newer than the manifest.
    */
   world: {
-    id: wireRequired('text'),
-    kind: wireRequired('const', 'world'),
-    files: wireRequired('list'),
+    ...gameAssetHeader('world'),
     meta: wireRequired('text'),
     coordinateSystem: wireRequired('const', GLTF2),
   },
   sound: {
-    id: wireRequired('text'),
-    kind: wireRequired('const', 'sound'),
-    files: wireRequired('list'),
+    ...gameAssetHeader('sound'),
     codec: wireRequired('enum', ['wav', 'ogg']),
     variants: wireRequired('list'),
   },
@@ -214,11 +208,7 @@ const isGameAssetKind = (kind: unknown): kind is GameAssetKind =>
 
 const gameFilesError = (files: unknown, label: string): string | null => {
   if (!Array.isArray(files) || files.length === 0) return `${label} must be a non-empty list`;
-  for (let i = 0; i < files.length; i += 1) {
-    const error = wireRecordError(files[i], GAME_FILE_WIRE, `${label}[${i}]`, true);
-    if (error !== null) return error;
-  }
-  return null;
+  return gameListError(files, GAME_FILE_WIRE, label);
 };
 
 const gameListError = (
@@ -437,11 +427,36 @@ const gameSoundPayloadError = (
   return null;
 };
 
-const gameAssetPayloadError = (
+const gameAssetError = (
   asset: Readonly<Record<string, unknown>>,
   kind: GameAssetKind,
   label: string,
+  atlas: boolean,
 ): string | null => {
+  const error = wireRecordError(asset, GAME_ASSET_WIRES[kind], label, true);
+  if (error) return error;
+  if (kind === 'sprite') {
+    if (!asset.image)
+      return atlas &&
+        !(asset.files as readonly unknown[]).length &&
+        !asset.filter &&
+        !asset.nineSlice
+        ? null
+        : label + ' invalid atlas sprite';
+    if (!asset.filter) return label + ' missing sprite filter';
+    return (
+      gameFilesError(asset.files, label + '.files') ??
+      (Object.hasOwn(asset, 'nineSlice')
+        ? spriteNineSliceError(
+            asset.nineSlice,
+            { width: Number(asset.width), height: Number(asset.height) },
+            `${label}.nineSlice`,
+          )
+        : null)
+    );
+  }
+  const filesError = gameFilesError(asset.files, label + '.files');
+  if (filesError) return filesError;
   if (kind === 'model') return gameModelPayloadError(asset, label);
   if (kind === 'structure') {
     const size = asset.size;
@@ -457,59 +472,24 @@ const gameAssetPayloadError = (
       ? null
       : `${label} requires structure root solids`;
   }
-  if (kind === 'sprite') {
-    return Object.hasOwn(asset, 'nineSlice')
-      ? spriteNineSliceError(
-          asset.nineSlice,
-          { width: Number(asset.width), height: Number(asset.height) },
-          `${label}.nineSlice`,
-        )
-      : null;
-  }
   return kind === 'sound' ? gameSoundPayloadError(asset, label) : null;
 };
 
 type SoundAssetWire = GameAssetWire & { readonly variants: readonly GameSoundVariant[] };
 
-function gameAssetFilesError(
-  asset: Readonly<Record<string, unknown>>,
-  label: string,
-  atlas: boolean,
-) {
-  if (asset.kind === 'sprite') {
-    if (!asset.image)
-      return atlas &&
-        Array.isArray(asset.files) &&
-        !asset.files.length &&
-        !asset.filter &&
-        !asset.nineSlice
-        ? null
-        : label + ' invalid atlas sprite';
-    if (!asset.filter) return label + ' missing sprite filter';
-  }
-  return gameFilesError(asset.files, label + '.files');
-}
-
 const gameAtlasError = (value: Readonly<Record<string, unknown>>): string | null => {
-  if (Object.hasOwn(value, 'spriteAtlas')) {
-    const atlas = value.spriteAtlas;
-    const atlasErr =
-      wireRecordError(atlas, GAME_SPRITE_ATLAS_WIRE, 'spriteAtlas', true) ??
-      (isWireRecord(atlas)
-        ? (wireRecordError(atlas.image, GAME_FILE_WIRE, 'spriteAtlas.image', true) ??
-          wireRecordError(atlas.manifest, GAME_FILE_WIRE, 'spriteAtlas.manifest', true))
-        : null);
-    if (atlasErr !== null) return atlasErr;
-    if (
-      !isWireRecord(atlas) ||
-      !isWireRecord(atlas.image) ||
-      !isWireRecord(atlas.manifest) ||
-      !/^sprites\/atlas(?:_\d+)?\.png$/.test(String(atlas.image.path)) ||
-      String(atlas.image.path).slice(0, -4) + '.json' !== atlas.manifest.path
-    )
-      return 'Invalid spriteAtlas paths';
-  }
-  return null;
+  if (!Object.hasOwn(value, 'spriteAtlas')) return null;
+  const atlas = value.spriteAtlas as NonNullable<GameAssetsWire['spriteAtlas']>;
+  const error =
+    wireRecordError(atlas, GAME_SPRITE_ATLAS_WIRE, 'spriteAtlas', true) ??
+    wireRecordError(atlas.image, GAME_FILE_WIRE, 'spriteAtlas.image', true) ??
+    wireRecordError(atlas.manifest, GAME_FILE_WIRE, 'spriteAtlas.manifest', true);
+  if (error) return error;
+  const path = atlas.image.path;
+  return /^sprites\/atlas(?:_\d+)?\.png$/.test(path) &&
+    path.slice(0, -4) + '.json' === atlas.manifest.path
+    ? null
+    : 'Invalid spriteAtlas paths';
 };
 function gameSidecarError(
   value: Readonly<Record<string, unknown>>,
@@ -528,23 +508,36 @@ function gameSidecarError(
     return 'Invalid ' + key + ' file';
   return null;
 }
+const modelEdgeWire = {
+  from: wireRequired('index'),
+  to: wireRequired('index'),
+  duration: wireRequired('nonneg'),
+  cues: wireRequired('list'),
+};
+const modelCueWire = {
+  name: wireRequired('text'),
+  kind: wireRequired('enum', ['sound', 'vfx']),
+};
+const modelStatesWire = {
+  initial: wireRequired('index'),
+  parts: wireRequired('list'),
+  poses: wireRequired('list'),
+  transitions: wireRequired('list'),
+};
+const modelPartWire = {
+  joint: wireRequired('text'),
+  motion: wireRequired('enum', LEAF_MOTIONS),
+};
+const modelPoseWire = {
+  name: wireRequired('text'),
+  code: wireRequired('index'),
+  values: wireRequired('list'),
+};
+
 function validStateEdges(states: ModelStates, codes: Set<number>) {
   const seen = new Set<number>();
   for (const edge of states.transitions) {
-    if (
-      wireRecordError(
-        edge,
-        {
-          from: wireRequired('index'),
-          to: wireRequired('index'),
-          duration: wireRequired('nonneg'),
-          cues: wireRequired('list'),
-        },
-        'edge',
-        true,
-      )
-    )
-      return false;
+    if (wireRecordError(edge, modelEdgeWire, 'edge', true)) return false;
     const { from, to, duration, cues } = edge;
     const id = from * 16 + to;
     if (
@@ -559,19 +552,7 @@ function validStateEdges(states: ModelStates, codes: Set<number>) {
     seen.add(id);
     const kinds = new Set<string>();
     for (const cue of cues) {
-      if (
-        wireRecordError(
-          cue,
-          {
-            name: wireRequired('text'),
-            kind: wireRequired('enum', ['sound', 'vfx']),
-          },
-          'cue',
-          true,
-        ) ||
-        kinds.has(cue.kind)
-      )
-        return false;
+      if (wireRecordError(cue, modelCueWire, 'cue', true) || kinds.has(cue.kind)) return false;
       kinds.add(cue.kind);
     }
   }
@@ -587,55 +568,18 @@ export function validSwitchBinding(states: ModelStates | undefined, anchors: unk
 
 export function validModelStates(value: unknown): value is ModelStates {
   const states = value as ModelStates;
-  if (
-    wireRecordError(
-      states,
-      {
-        initial: wireRequired('index'),
-        parts: wireRequired('list'),
-        poses: wireRequired('list'),
-        transitions: wireRequired('list'),
-      },
-      'states',
-      true,
-    )
-  )
-    return false;
+  if (wireRecordError(states, modelStatesWire, 'states', true)) return false;
   const { parts, poses } = states;
   if (parts.length > 16 || poses.length > 16 || states.transitions.length > 240) return false;
   const joints = new Set<string>();
   for (const part of parts) {
-    if (
-      wireRecordError(
-        part,
-        {
-          joint: wireRequired('text'),
-          motion: wireRequired('enum', LEAF_MOTIONS),
-        },
-        'part',
-        true,
-      ) ||
-      joints.has(part.joint)
-    )
-      return false;
+    if (wireRecordError(part, modelPartWire, 'part', true) || joints.has(part.joint)) return false;
     joints.add(part.joint);
   }
   const names = new Set<string>(),
     codes = new Set<number>();
   for (const pose of poses) {
-    if (
-      wireRecordError(
-        pose,
-        {
-          name: wireRequired('text'),
-          code: wireRequired('index'),
-          values: wireRequired('list'),
-        },
-        'pose',
-        true,
-      )
-    )
-      return false;
+    if (wireRecordError(pose, modelPoseWire, 'pose', true)) return false;
     if (
       pose.code > 15 ||
       codes.has(pose.code) ||
@@ -858,10 +802,7 @@ const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | nu
     if (!isWireRecord(asset) || !isGameAssetKind(asset.kind))
       return `${label}.kind is not a known asset kind`;
     const kind = asset.kind;
-    const assetErr =
-      wireRecordError(asset, GAME_ASSET_WIRES[kind], label, true) ??
-      gameAssetFilesError(asset, label, !!value.spriteAtlas) ??
-      gameAssetPayloadError(asset, kind, label);
+    const assetErr = gameAssetError(asset, kind, label, !!value.spriteAtlas);
     if (assetErr !== null) return assetErr;
     if (reserved.size && (asset.files as GameFileWire[]).some(claimed))
       return 'Conflicting sidecar file';
