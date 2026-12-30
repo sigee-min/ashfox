@@ -30,7 +30,6 @@ import type { LinearRgb } from '../../../../textures/colorSpace';
 import { resolveLod2FaceColor } from './lodMat';
 import {
   collectLodTextures,
-  computeModelBoundsAndPartSizes,
   filterLodAnims,
   lodGeometryOptions,
   retainedDetails,
@@ -395,17 +394,123 @@ const figureOutline = (
   return { ordered, required, islands };
 };
 
-const middleFigure = (
+interface MiddleFigure {
+  parts: Region[];
+  capacity: number;
+  project: (joint: string, vertices: Vec3[]) => number[];
+}
+
+// Recompute visibility for each proposed selection, but lower and pose only
+// a changed shape or face mask. Rigid welding leaves the index count intact.
+const figureMeasure = (
   doc: ProjectDocument,
-  regions: Region[],
+  worlds: ModelBoundsAnalysis['worlds'],
+  { project, capacity }: MiddleFigure,
+) => {
+  const geometry = (node: SceneNode, opts: GltfGeometryOptions) => {
+    const prims = primitiveDataForGltfNode(doc, node, opts);
+    const triangles = prims.reduce((n, p) => n + p.indices.length / 3, 0);
+    if (!triangles) return { triangles, ends: [] };
+    const joint = node.parentId!;
+    const inverse = invertAffineMat4(worlds.get(joint)!);
+    const world = worlds.get(node.id)!;
+    const points: Vec3[] = [];
+    for (const { indices, positions } of prims)
+      for (const i of new Set(Array.from(indices))) {
+        const v = transformPointMat4(world, [
+          positions[i * 3]!,
+          positions[i * 3 + 1]!,
+          positions[i * 3 + 2]!,
+        ]);
+        points.push(scale3(transformPointMat4(inverse, v), 16));
+      }
+    return { triangles, ends: project(joint, points) };
+  };
+  const cache = new Map<string, Map<string, ReturnType<typeof geometry>>>();
+  return (selected: Map<string, SceneNode>) => {
+    const occ = compileOpaqueCubeFaceOcclusion(retainedPartsDocument(doc, selected));
+    const opts = lodGeometryOptions(occ);
+    const covered = new Uint8Array(capacity);
+    const providers = new Map<string, number[]>();
+    let cost = 0;
+    for (const node of selected.values()) {
+      // A later merge can refit an unchanged group into a fresh node.
+      const fit =
+        node !== doc.scene.nodes[node.id] && isLodPart(node) && canResize(node)
+          ? node.bounds.from + '/' + node.bounds.to
+          : '';
+      const key = fit + ':' + [...(occ.get(node.id) ?? [])].join();
+      const shapes = cache.get(node.id) ?? new Map<string, ReturnType<typeof geometry>>();
+      const shape = shapes.get(key) ?? geometry(node, opts);
+      shapes.set(key, shape);
+      cache.set(node.id, shapes);
+      cost += shape.triangles;
+      providers.set(node.id, shape.ends);
+      for (const end of shape.ends) covered[end] = 1;
+    }
+    return { selected, cost, covered, providers };
+  };
+};
+
+type FigurePlan = ReturnType<ReturnType<typeof figureMeasure>>;
+
+// A single provider must survive. A null entry has more than one choice.
+const uncoveredEndpoints = (
+  required: Set<string>,
+  { providers, covered }: FigurePlan,
+  skip?: string,
+) => {
+  const choices = new Map<number, string | null>();
+  const missing = covered.slice();
+  for (const id of required) for (const end of providers.get(id) ?? []) missing[end] = 0;
+  for (const [id, ends] of providers) {
+    if (id === skip || required.has(id)) continue;
+    for (const end of ends) {
+      if (!missing[end]) continue;
+      choices.set(end, choices.has(end) ? null : id);
+    }
+  }
+  return choices;
+};
+
+// Resolve sole providers first, then prefer the part satisfying the most
+// outstanding endpoints. The outline's area and ID order breaks ties.
+const reserveEndpoints = (required: Set<string>, source: FigurePlan, skip?: string) => {
+  const choices = uncoveredEndpoints(required, source, skip);
+  const { providers } = source;
+  const keep = new Set(required);
+  const reserve = (id: string) => {
+    keep.add(id);
+    for (const end of providers.get(id)!) choices.delete(end);
+  };
+  for (const id of choices.values()) if (id !== null) reserve(id);
+  const alternatives = [];
+  while (choices.size) {
+    let best = '',
+      score = 0;
+    for (const [id, ends] of providers) {
+      if (id === skip || keep.has(id)) continue;
+      const gain = ends.reduce((n, e) => n + Number(choices.has(e)), 0);
+      if (gain > score) {
+        best = id;
+        score = gain;
+      }
+    }
+    reserve(best);
+    alternatives.push(best);
+  }
+  return { keep, alternatives };
+};
+
+const compactFigure = (
+  { ordered, islands }: ReturnType<typeof figureOutline>,
   owners: ReadonlySet<string>,
   budget: number,
-  protectedBones: Set<string>,
   worlds: ModelBoundsAnalysis['worlds'],
+  measure: ReturnType<typeof figureMeasure>,
+  covers: (plan: FigurePlan) => boolean,
+  keep: Set<string>,
 ) => {
-  const { ordered, required, islands } = figureOutline(regions, owners, protectedBones);
-  const mandatory = ordered.filter((p) => required.has(p.node.id));
-  let groups = mandatory.map((p) => [p]);
   const canFit = ({ node }: Region) =>
     !owners.has(node.id) &&
     canResize(node) &&
@@ -415,42 +520,76 @@ const middleFigure = (
     first!.node.parentId === second!.node.parentId &&
     canFit(first!) &&
     !owners.has(second!.node.id);
-  let selected = texturedGroups(groups, worlds);
-  const cost = () =>
-    computeModelBoundsAndPartSizes(retainedPartsDocument(doc, selected)).lod0TriCount;
-  // Minimise growth of the larger projected shape. Protect the face until
-  // other joints are compact, then remeasure occlusion before adding detail.
-  let spent = cost();
+  const mandatory = ordered.filter((p) => keep.has(p.node.id));
+  let groups = mandatory.map((p) => [p]);
+  let plan = measure(texturedGroups(groups, worlds));
   const singles = new Set(mandatory.filter(canFit));
   const fixed = groups.filter((g) => !singles.has(g[0]!));
+  const accept = (next: Region[][]) => {
+    const proposal = measure(texturedGroups(next, worlds));
+    if (!covers(proposal)) return false;
+    groups = next;
+    plan = proposal;
+    return true;
+  };
   for (const reach of reaches) {
-    if (spent <= budget) break;
+    if (plan.cost <= budget) break;
     const masses = visibleMasses([...singles], 1, reach, islands);
-    if (masses.length + fixed.length >= groups.length) continue;
-    groups = [...fixed, ...masses];
-    selected = texturedGroups(groups, worlds);
-    spent = cost();
+    if (masses.length + fixed.length < groups.length) accept([...fixed, ...masses]);
   }
-  while (
-    spent > budget &&
-    mergeContact(
-      groups,
-      (p) => p.joint.role === 'head',
-      canJoin,
-      (a, b) => area(envelope([a, b])) - Math.max(area(a), area(b)),
+  while (plan.cost > budget) {
+    const next = groups.map((g) => g.slice());
+    if (
+      !mergeContact(
+        next,
+        (p) => p.joint.role === 'head',
+        canJoin,
+        (a, b) => area(envelope([a, b])) - Math.max(area(a), area(b)),
+      ) ||
+      !accept(next)
     )
-  ) {
-    selected = texturedGroups(groups, worlds);
-    spent = cost();
+      break;
+  }
+  return plan;
+};
+
+const middleFigure = (
+  doc: ProjectDocument,
+  figure: MiddleFigure,
+  owners: ReadonlySet<string>,
+  budget: number,
+  protectedBones: Set<string>,
+  worlds: ModelBoundsAnalysis['worlds'],
+) => {
+  const outline = figureOutline(figure.parts, owners, protectedBones);
+  const { ordered, required } = outline;
+  const measure = figureMeasure(doc, worlds, figure);
+  const source = measure(new Map(ordered.map((p) => [p.node.id, p.node])));
+  const covers = (plan: typeof source) => {
+    for (let i = 0; i < source.covered.length; i++)
+      if (source.covered[i] && !plan.covered[i]) return false;
+    return true;
+  };
+  const compact = (keep: Set<string>) =>
+    compactFigure(outline, owners, budget, worlds, measure, covers, keep);
+  let { keep, alternatives } = reserveEndpoints(required, source);
+  let plan = compact(keep);
+  // Bound exchanges to one exclusion per discretionary provider.
+  for (const skip of alternatives) {
+    if (plan.cost <= budget && covers(plan)) break;
+    const candidate = reserveEndpoints(required, source, skip).keep;
+    const next = compact(candidate);
+    if (next.cost <= budget && covers(next)) {
+      keep = candidate;
+      plan = next;
+    }
   }
   for (const p of ordered) {
-    if (required.has(p.node.id) || spent + 2 > budget) continue;
-    selected.set(p.node.id, p.node);
-    const next = cost();
-    if (next > budget) selected.delete(p.node.id);
-    else spent = next;
+    if (keep.has(p.node.id) || plan.cost + 2 > budget) continue;
+    const next = measure(new Map(plan.selected).set(p.node.id, p.node));
+    if (next.cost <= budget && covers(next)) plan = next;
   }
-  return selected;
+  return plan.selected;
 };
 
 const isVehicle = (lod: typeof MODEL_LOD) => 'kind' in lod && lod.kind === 'vehicle';
@@ -461,7 +600,7 @@ const texturedParts = (
   analysis: ModelBoundsAnalysis,
   protectedBones: Set<string>,
   lod: typeof MODEL_LOD,
-  regions: Region[] | undefined,
+  regions: MiddleFigure | undefined,
 ) => {
   const owners = new Set<string>();
   for (const node of Object.values(document.scene.nodes)) {
@@ -493,7 +632,7 @@ export const buildModelLod1Document = (
   document: ProjectDocument,
   lod: typeof MODEL_LOD,
   analysis: ModelBoundsAnalysis,
-  regions: Region[] | undefined,
+  regions: MiddleFigure | undefined,
 ): ProjectDocument => {
   const vis = analysis.visibleNodeIds;
   const protectedBones = collectProtectedBones(document);
