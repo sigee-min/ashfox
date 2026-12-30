@@ -1,3 +1,4 @@
+import { closedLeafTile } from '../../../../../textures/surface/materials/shared';
 import { lightCoverage } from '../../../../../compiler/structure/mesh/occluder';
 import { cellLightId, skyValue } from '../../../../../compiler/structure/mesh/lighting';
 import {
@@ -63,7 +64,8 @@ export function planVoxelFaces(id: string, model: StructureArchetype) {
         const rule = tint
           ? 2 + parseInt(tint.slice(1), 16)
           : Number(mode === 'cutout' || desc.foliage);
-        return { surface, index, tint, uv, rule, glow: mode === 'emissive' };
+        const closed = desc.foliage ? resolve(closedLeafTile(tile), mode, false, true).index : null;
+        return { surface, index, closed, tint, uv, rule, glow: mode === 'emissive' };
       });
       return { low: point(spec.from), high: point(spec.to), faces };
     });
@@ -107,6 +109,12 @@ function cellBoxes(
     return plan.at(v, x, y, z).map(({ low, high, faces }) => ({
       low,
       high,
+      ...(desc.foliage && {
+        closed: faces.map(
+          ({ surface, closed, uv }) =>
+            [section.material({ block, surface, layer: layers[closed!]! }), uv, 0] as const,
+        ),
+      }),
       faces: faces.map(({ surface, index, tint, uv, rule, glow }) => {
         const layer = index === null ? null : layers[index]!;
         const material = section.material({

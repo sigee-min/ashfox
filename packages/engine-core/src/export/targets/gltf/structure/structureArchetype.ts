@@ -21,6 +21,8 @@ import {
 } from '../../../../compiler/structure/mesh/atlasSheet';
 import {
   baseTileId,
+  closedLeafTile,
+  isClosedLeaf,
   hasMasonryCapSurface,
   masonryCapTileId,
 } from '../../../../textures/surface/materials/shared';
@@ -467,6 +469,11 @@ function renderedLayers(tiles: readonly ArrayTile[]) {
   return keys;
 }
 
+function tileSurface(tile: string, record: ReturnType<typeof surfaceOf>, cap: boolean) {
+  if (isClosedLeaf(tile)) return closedLeafTile(record.id);
+  return cap && hasMasonryCapSurface(record) ? masonryCapTileId(record.id) : record.id;
+}
+
 /** Start with the rendered tiles. Only placed, editable structures request the remaining faces. */
 function voxelTiles(product: RegionalStructure, rendered: readonly ArrayTile[]) {
   const { tiles, tileOf } = createTiles([...rendered]);
@@ -479,7 +486,7 @@ function voxelTiles(product: RegionalStructure, rendered: readonly ArrayTile[]) 
   ): { surface: string; index: number | null; tint?: string } {
     const record = surfaceOf(product, baseTileId(tile));
     const surface = record.id;
-    const tileId = cap && hasMasonryCapSurface(record) ? masonryCapTileId(surface) : surface;
+    const tileId = tileSurface(tile, record, cap);
     const glows = mode === 'emissive';
     const key = layerKey(tileId, glows);
     const pane = !glows && record.value.pane !== undefined;
@@ -498,9 +505,11 @@ function voxelTiles(product: RegionalStructure, rendered: readonly ArrayTile[]) 
         throw new Error(product.id + ' missing pane tint for ' + tileId);
       return { surface, index: null, tint };
     }
-    const cutoff = foliage
-      ? buildTreeLeafBlockMaterial(0).alphaCutoff
-      : resolveStructureLayerMaterial(mode, texture).alphaCutoff;
+    const cutoff = isClosedLeaf(tile)
+      ? undefined
+      : foliage
+        ? buildTreeLeafBlockMaterial(0).alphaCutoff
+        : resolveStructureLayerMaterial(mode, texture).alphaCutoff;
     const border = record.value.border;
     const frame = border && resolve(border, mode === 'emissive' ? 'opaque' : mode, false, foliage);
     const index = tileOf(texture, 0, { glows, cutoff });
@@ -512,6 +521,54 @@ function voxelTiles(product: RegionalStructure, rendered: readonly ArrayTile[]) 
   return { tiles, resolve };
 }
 
+// Regional arrays repeat each block's texture even when a shell rectangle spans
+// several cells. The first two edges determine which dimension follows each UV.
+function repeatCrown(batch: StructureBakedBatch, uvs: Float64Array) {
+  const p = batch.positions;
+  for (let i = 0; i < p.length; i += 12) {
+    const start = (i / 12) * 8;
+    for (const edge of [1, 3]) {
+      const j = i + 3 * edge;
+      const span =
+        Math.abs(p[j]! - p[i]!) + Math.abs(p[j + 1]! - p[i + 1]!) + Math.abs(p[j + 2]! - p[i + 2]!);
+      if (span <= 1) continue;
+      const axis = Number(uvs[start] === uvs[start + 2 * edge]);
+      for (let k = start + axis; k < start + 8; k += 2)
+        if (uvs[k]! > 0.5) uvs[k] = span - (1 - uvs[k]!);
+    }
+  }
+}
+
+function* faceGroups(
+  product: RegionalStructure,
+  batch: StructureBakedBatch,
+  texture: TextureAsset,
+  tiles: ReturnType<typeof createTiles>,
+) {
+  const policy = resolveStructureLayerMaterial(batch.layer, texture);
+  const masked = policy.alphaMode === 'MASK' ? policy.alphaCutoff : undefined;
+  const look = {
+    glows: !batch.isFoliage && policy.emissiveFactor !== undefined,
+    cutoff: batch.isFoliage ? buildTreeLeafBlockMaterial(0).alphaCutoff : masked,
+  };
+  const { alphaMode, doubleSided, opacity, color } = policy;
+  const material = [!!batch.isFoliage, alphaMode, doubleSided, opacity, color].join();
+  const hidden = withinRooms(product, batch, policy);
+  const { uvs, byTile } = quadsByTile(batch, texture, hidden);
+  if (batch === product.bakedMesh.crownShell) repeatCrown(batch, uvs);
+  for (const [at, [outside, within]] of byTile) {
+    const tile = policy.color
+      ? -1
+      : tiles.tileOf(
+          texture,
+          at,
+          isClosedLeaf(texture.surfaceTiles![at]!.surface) ? { glows: false } : look,
+        );
+    const group = { batch, uvs, tile, policy, material };
+    yield { group, within, outside };
+  }
+}
+
 /** Assign shared layers before the writer requests either GLB. Keep only source quad references. */
 const planFaces = (product: RegionalStructure) => {
   const tiles = createTiles();
@@ -519,28 +576,22 @@ const planFaces = (product: RegionalStructure) => {
   const { textures } = mesh;
   const exterior: FaceGroup[] = [];
   const interior: FaceGroup[] = [];
-  for (const batch of mesh.batches) {
+  const distant: FaceGroup[] = [];
+  const batches = mesh.crownShell ? [...mesh.batches, mesh.crownShell] : mesh.batches;
+  for (const batch of batches) {
     if (batch.indices.length === 0) continue;
     const texture = textures[batch.textureId];
     if (!texture) throw new Error(`Missing structure texture ${batch.textureId}`);
-    const policy = resolveStructureLayerMaterial(batch.layer, texture);
-    const masked = policy.alphaMode === 'MASK' ? policy.alphaCutoff : undefined;
-    const look = {
-      glows: !batch.isFoliage && policy.emissiveFactor !== undefined,
-      cutoff: batch.isFoliage ? buildTreeLeafBlockMaterial(0).alphaCutoff : masked,
-    };
-    const { alphaMode, doubleSided, opacity, color } = policy;
-    const material = [!!batch.isFoliage, alphaMode, doubleSided, opacity, color].join();
-    const hidden = withinRooms(product, batch, policy);
-    const { uvs, byTile } = quadsByTile(batch, texture, hidden);
-    for (const [at, [outside, within]] of byTile) {
-      const tile = policy.color ? -1 : tiles.tileOf(texture, at, look);
-      const group = { batch, uvs, tile, policy, material };
+    for (const { group, within, outside } of faceGroups(product, batch, texture, tiles)) {
       if (within.length) interior.push({ ...group, own: within });
-      if (outside.length) exterior.push({ ...group, own: outside });
+      if (outside.length) {
+        const visible = { ...group, own: outside };
+        if (batch !== mesh.crownShell) exterior.push(visible);
+        if (!batch.isFoliage || batch === mesh.crownShell) distant.push(visible);
+      }
     }
   }
-  return { tiles: tiles.tiles, exterior, interior };
+  return { tiles: tiles.tiles, exterior, interior, distant };
 };
 
 /** The foliage mesher emits one full quad per exposed cell side. */
@@ -808,14 +859,14 @@ export const structureArchetype = (
   product: RegionalStructure,
   sources: Readonly<Record<string, string>>,
 ): StructureArchetype => {
-  const { tiles, exterior, interior } = planFaces(product);
+  const { tiles, exterior, interior, distant } = planFaces(product);
   const panels = panelBlocks(product);
   const props = propsOf(product, sources);
   const bricks = occupiedBricks(product.grid, [...props, ...panels.cells]);
   const { bins, min, max } = partitionFaces(
     product.grid,
     bricks,
-    { exterior, interior },
+    { exterior, interior, distant },
     backingsOf(product),
   );
   const { center, halfExtent } = computePositionsBounds(exterior.length ? [min, max] : []);

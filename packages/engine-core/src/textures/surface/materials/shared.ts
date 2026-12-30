@@ -54,8 +54,13 @@ export const MASONRY_CAP_SUFFIX = '__cap';
 
 export const isMasonryCapTile = (id: string): boolean => id.endsWith(MASONRY_CAP_SUFFIX);
 
-export const baseTileId = (id: string): string =>
-  isMasonryCapTile(id) ? id.slice(0, -MASONRY_CAP_SUFFIX.length) : id;
+const CLOSED_LEAF_SUFFIX = '__closed_leaf';
+export const closedLeafTile = (id: string) => id + CLOSED_LEAF_SUFFIX;
+export const isClosedLeaf = (id: string) => id.endsWith(CLOSED_LEAF_SUFFIX);
+export const baseTileId = (id: string): string => {
+  if (isClosedLeaf(id)) return id.slice(0, -CLOSED_LEAF_SUFFIX.length);
+  return isMasonryCapTile(id) ? id.slice(0, -MASONRY_CAP_SUFFIX.length) : id;
+};
 
 export const masonryCapTileId = (id: string): string =>
   isMasonryCapTile(id) ? id : `${id}${MASONRY_CAP_SUFFIX}`;

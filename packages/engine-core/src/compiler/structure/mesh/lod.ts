@@ -53,12 +53,6 @@ import {
   northForwardInstanceYaw,
 } from '../spatial';
 import { describeBlockState, type BlockDescriptor, type BlockRenderLayer } from '../tiles';
-import {
-  buildCoarseLeafCells,
-  emitVoxelFoliageBatch,
-  forEachCoarseLeafCell,
-  isCoarseLeafOccupied,
-} from './foliageBatch';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 
 type Vec3Mut = [number, number, number];
@@ -569,36 +563,6 @@ const emitStair = (
   ctx.merged += 1;
 };
 
-const COARSE_LOD_FOLIAGE_FACTOR = 2;
-
-const emitCoarseHorizonLeaves = (ctx: LodCtx): void => {
-  const coarse = buildCoarseLeafCells(
-    ctx.grid,
-    ctx.descs,
-    ctx.grid.size[1],
-    COARSE_LOD_FOLIAGE_FACTOR,
-  );
-  forEachCoarseLeafCell(
-    ctx.grid,
-    coarse,
-    ctx.grid.size[1],
-    ctx.from,
-    ctx.to,
-    (cx, cy, cz, rx, ry, rz, rep) => {
-      const tile = ctx.descs[readCell(ctx.grid.voxels, rep)]!.side;
-      const batch = batchFor(ctx, 'opaque', tile, false);
-      for (const dir of DIRS6) {
-        const n = FACE_BASIS[dir].normal;
-        if (isCoarseLeafOccupied(coarse, cx + n[0], cy + n[1], cz + n[2])) continue;
-        const flip = shadeCell(ctx, rx, ry, rz, dir, tile, false, true);
-        pushLodQuad(ctx, batch, dir, flip);
-        ctx.raw += 1;
-        ctx.merged += 1;
-      }
-    },
-  );
-};
-
 const emitNonFull = (ctx: LodCtx, vis: BrickField, idx: number): void => {
   const v = readCell(ctx.grid.voxels, idx);
   if (v <= 0 || ctx.descs[v]!.shape === 'full' || ctx.descs[v]!.shape === 'slab') return;
@@ -657,6 +621,7 @@ export const buildStructureLodLevels = (
   grid: StructureGrid,
   lighting: StructureLightingField,
   customModels: Readonly<Record<string, CompiledModel>>,
+  mesh: StructureBakedMesh,
   options?: {
     readonly descriptors?: readonly BlockDescriptor[];
     readonly tileTextureCache?: Map<string, TextureAsset>;
@@ -704,6 +669,11 @@ export const buildStructureLodLevels = (
     raw: 0,
     merged: 0,
   };
+  const crown = mesh.crownShell;
+  const faces = crown ? crown.indices.length / 6 : 0;
+  const textures: Record<string, TextureAsset> = crown
+    ? { [crown.textureId]: mesh.textures[crown.textureId]! }
+    : {};
   const buildTier = (horizon: boolean): StructureBakedMesh => {
     ctx.full = new BatchStore();
     ctx.rep = new Set();
@@ -726,15 +696,17 @@ export const buildStructureLodLevels = (
     }
     for (const i of cellIndices(grid.voxels, 1)) emitNonFull(ctx, vis, i);
     if (horizon) {
-      emitCoarseHorizonLeaves(ctx);
       return {
-        batches: [...ctx.nonRep.values()]
-          .filter((b) => b.indices.length > 0)
-          .map((b) => finalizeBatchDraft(b, grid.originY ?? 0)),
-        textures: {},
+        batches: [
+          ...[...ctx.nonRep.values()]
+            .filter((b) => b.indices.length > 0)
+            .map((b) => finalizeBatchDraft(b, grid.originY ?? 0)),
+          ...(crown ? [crown] : []),
+        ],
+        textures,
         instances: [],
-        rawFaceCount: ctx.raw,
-        mergedQuadCount: ctx.merged,
+        rawFaceCount: ctx.raw + faces,
+        mergedQuadCount: ctx.merged + faces,
         trimCount: 0,
       };
     }
@@ -747,25 +719,15 @@ export const buildStructureLodLevels = (
       blockSettings,
       options?.tileTextureCache,
     );
-    const crown = emitVoxelFoliageBatch(
-      catalog,
-      grid,
-      lighting,
-      descs,
-      h,
-      blockSettings,
-      'struct_lod1_leaf_atlas',
-      COARSE_LOD_FOLIAGE_FACTOR,
-    );
-    const allBatches = crown.batch ? [...packed.batches, crown.batch] : packed.batches;
+    const allBatches = crown ? [...packed.batches, crown] : packed.batches;
     return {
       batches: [...allBatches].sort(
         (a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId),
       ),
-      textures: crown.batch ? { ...packed.textures, ...crown.textures } : packed.textures,
+      textures: crown ? { ...packed.textures, ...textures } : packed.textures,
       instances: buildInstances(grid, lighting, customModels, horizon, hasEnc),
-      rawFaceCount: ctx.raw + crown.faceCount,
-      mergedQuadCount: ctx.merged + crown.faceCount,
+      rawFaceCount: ctx.raw + faces,
+      mergedQuadCount: ctx.merged + faces,
       trimCount: 0,
     };
   };

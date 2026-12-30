@@ -243,6 +243,7 @@ export interface StructurePropInstance {
 export type GableCellKey = `${CardinalFacing}:${number}:${number}:${number}`;
 
 export interface StructureBakedMesh {
+  readonly crownShell?: StructureBakedBatch;
   readonly buriedLights?: readonly string[];
   readonly batches: readonly StructureBakedBatch[];
   readonly textures: Readonly<Record<string, TextureAsset>>;

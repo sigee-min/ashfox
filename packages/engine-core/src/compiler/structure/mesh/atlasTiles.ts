@@ -13,7 +13,12 @@ import {
 } from '../../../readonlyBuffer';
 import { type AshfoxBlockSettings } from '../../../settings/index';
 import { SRGB_BYTE_TO_LINEAR } from '../../../textures/colorSpace';
-import { baseTileId, isMasonryCapTile } from '../../../textures/surface/materials/shared';
+import { CANOPY_MIN_INTERIOR_AO } from '../../../../../library/sdk/spec/voxelGi';
+import {
+  baseTileId,
+  isClosedLeaf,
+  isMasonryCapTile,
+} from '../../../textures/surface/materials/shared';
 import { assertSurfaceTilePx } from '../../../textures/surface/pbrPack';
 import { clamp01, linearChannelToSrgb, srgbChannelToLinear } from '@ashfox/internal-contracts';
 import type { BatchLayer, UvRemapRect } from '../contract';
@@ -82,7 +87,7 @@ export const tileIdentity = (catalog: SurfaceCatalog, id: string) => {
     ? [pbrMaps.digests.albedo, pbrMaps.digests.normal, pbrMaps.digests.height, pbrMaps.digests.orm]
     : null;
   return JSON.stringify([
-    isMasonryCapTile(id) ? 'cap' : 'wall',
+    isClosedLeaf(id) ? 'closed' : isMasonryCapTile(id) ? 'cap' : 'wall',
     value,
     recipe.value,
     family,
@@ -139,11 +144,39 @@ export const cachedStructureTile = (
   const key = `${blockSettingsKey(blocks)}|${tileIdentity(catalog, tileId)}`;
   let hit = surfaceBoundary.get(key);
   if (!hit) {
-    hit = publishSurface(bakeStructureTile(catalog, tileId, blocks));
+    hit = isClosedLeaf(tileId)
+      ? closeLeaf(cachedStructureTile(catalog, baseTileId(tileId), blocks))
+      : publishSurface(bakeStructureTile(catalog, tileId, blocks));
     surfaceBoundary.set(key, hit);
   }
   return hit;
 };
+
+// The cutout already carries dilated leaf colours. Sample a shifted, soft layer
+// through its holes so the backing has depth without a second surface.
+function closeLeaf(tile: CachedStructureSurface): CachedStructureSurface {
+  const { size, rgba: source } = tile;
+  const rgba = Uint8Array.from(source);
+  for (let i = 0; i < size * size; i++) {
+    if (source[4 * i + 3]) continue;
+    const x = (i % size) + Math.floor(size / 3),
+      y = Math.floor(i / size) + Math.floor(size / 2);
+    for (let c = 0; c < 3; c++) {
+      let sum = 0;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++)
+          sum +=
+            SRGB_BYTE_TO_LINEAR[source[4 * (((y + dy) % size) * size + ((x + dx) % size)) + c]!]!;
+      rgba[4 * i + c] = Math.round(255 * linearChannelToSrgb((sum * CANOPY_MIN_INTERIOR_AO) / 9));
+    }
+    rgba[4 * i + 3] = 255;
+  }
+  return {
+    ...tile,
+    rgba: publishReadonly(rgba),
+    alphaMask: publishReadonly(new Uint8Array(size * size).fill(1)),
+  };
+}
 
 interface StructureProceduralSurface {
   readonly size: number;
