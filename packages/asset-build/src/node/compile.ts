@@ -40,6 +40,12 @@ import {
   type WorkspaceExecutionPlan,
 } from './entryPlan';
 import { entrySelectorKey, resolveBuildOptions } from './planLayout';
+import {
+  createBuildStage,
+  materialize,
+  withWorldDirectory,
+  type BuildStage,
+} from './regionalFiles';
 import { compileUncachedSounds, soundBatches } from './soundCompile';
 import { verifyWorkspaceCueLinks } from './verifyMeta';
 import type { WorkerPoolHandle } from './workerPool';
@@ -264,48 +270,53 @@ export const compileNodeBundle = async (
     ...(options?.sdk ?? []),
   ]);
   const plan = planWorkspaceExecution(snapshot, cache, effectiveSdk, effectiveOptions.settings);
-  const resolved = await resolvePlannedEntryBuilds(
-    plan,
-    toTargetSpecs(plan),
-    cache,
-    signal,
-    effectiveOptions,
-  );
-  assertNoLoopPackBindings(plan.config, resolved);
-  const warnings = collectPlanWarnings(
-    plan,
-    plan.entries.map((entry) => resolved.get(entrySelectorKey(entry.entry))!),
-  );
-  const modelWorkspaceHash = modelLineage(plan);
-  const bundle = await finalizeNodeBundle(
-    snapshot,
-    plan,
-    resolved,
-    modelWorkspaceHash,
-    toolchain,
-    cache,
-    signal,
-    effectiveOptions.settings,
-    worldAmbience,
-    effectiveOptions.stageAudio,
-  );
-  const finalized = attachNodeBundleExtras(bundle, effectiveSdk, plan.hookSchemas);
-  pruneDiskCache(cache);
-  const allWarnings = [...warnings, ...collectExportWarnings(plan.entries, resolved)];
-  if (
-    !snapshot.input.endsWith('.ashfox') &&
-    !plan.config.exports.length &&
-    !plan.config.packs?.length &&
-    !effectiveSdk.length
-  ) {
-    allWarnings.push({
-      severity: 'warning',
-      code: 'build.noTargets',
-      message: 'This workspace build has no delivery targets.',
-      hint: 'Configure exports or packs, run ashfox build <entry.ashfox> directly, or use ashfox check for source validation.',
+  const compile = async (stage?: BuildStage) => {
+    const resolved = await resolvePlannedEntryBuilds(plan, toTargetSpecs(plan), cache, signal, {
+      ...effectiveOptions,
+      stage,
     });
-  }
-  return allWarnings.length > 0 ? { ...finalized, warnings: allWarnings } : finalized;
+    assertNoLoopPackBindings(plan.config, resolved);
+    const warnings = collectPlanWarnings(
+      plan,
+      plan.entries.map((entry) => resolved.get(entrySelectorKey(entry.entry))!),
+    );
+    const modelWorkspaceHash = modelLineage(plan);
+    const bundle = await finalizeNodeBundle(
+      snapshot,
+      plan,
+      resolved,
+      modelWorkspaceHash,
+      toolchain,
+      cache,
+      signal,
+      effectiveOptions.settings,
+      worldAmbience,
+      stage?.store,
+    );
+    const finalized = attachNodeBundleExtras(bundle, effectiveSdk, plan.hookSchemas);
+    pruneDiskCache(cache);
+    const allWarnings = [...warnings, ...collectExportWarnings(plan.entries, resolved)];
+    if (
+      !snapshot.input.endsWith('.ashfox') &&
+      !plan.config.exports.length &&
+      !plan.config.packs?.length &&
+      !effectiveSdk.length
+    ) {
+      allWarnings.push({
+        severity: 'warning',
+        code: 'build.noTargets',
+        message: 'This workspace build has no delivery targets.',
+        hint: 'Configure exports or packs, run ashfox build <entry.ashfox> directly, or use ashfox check for source validation.',
+      });
+    }
+    return allWarnings.length > 0 ? { ...finalized, warnings: allWarnings } : finalized;
+  };
+  if (effectiveOptions.stage || !plan.entries.some((entry) => entry.kind === 'world'))
+    return compile(effectiveOptions.stage);
+  return withWorldDirectory(async (root) => {
+    const bundle = await compile(createBuildStage(root));
+    return { ...bundle, artifacts: materialize(bundle.artifacts) };
+  });
 };
 
 // Worker artifacts are entry-scoped. Bind their lineage to the complete model graph.

@@ -6,6 +6,9 @@ import {
   compileNodeBundle,
   executeWorkerTask,
   readSnapshot,
+  publishBundle,
+  verifyCurrent,
+  withOutputLocks,
   type CompiledBundle,
 } from '@ashfox/asset-build';
 import { executeWorkerTask as executeModel } from '@ashfox/asset-build/entries/model';
@@ -68,6 +71,35 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
   assert.ok(files.length >= 6, `expected populated cache, got ${files.length}`);
   const warm = await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options);
   assertBundleParity(warm, baseline);
+
+  const output = path.join(snapshot.root, snapshot.config.build.directory);
+  await withOutputLocks(snapshot, async () => {
+    let tile: CompiledBundle['artifacts'][number] | undefined;
+    const publish = (fault?: string) =>
+      publishBundle(snapshot, async (stage) => {
+        const bundle = await compileNodeBundle(snapshot, TOOLCHAIN, undefined, {
+          ...options,
+          stage,
+        });
+        tile = bundle.artifacts.find((file) => file.path.includes('/tiles/'));
+        assert.ok(tile?.bytes.length);
+        if (fault === 'read') fs.renameSync(stage.root, stage.root + '-gone');
+        if (fault === 'install')
+          fs.writeFileSync(path.join(output, `.current-${process.pid}.json`), '');
+        return bundle;
+      });
+    assert.equal((await publish()).bundleHash, baseline.bundleHash);
+    assert.throws(() => tile!.bytes, { code: 'ENOENT' });
+    const before = fs.readdirSync(output);
+    for (const [fault, code] of [
+      ['read', 'ENOENT'],
+      ['install', 'EEXIST'],
+    ] as const) {
+      await assert.rejects(publish(fault), { code });
+      assert.deepEqual(fs.readdirSync(output), before);
+      assert.equal(verifyCurrent(output).bundleHash, baseline.bundleHash);
+    }
+  });
 
   // 2. Corrupted cache files fail closed and rebuild cleanly with full parity.
   for (const file of files)

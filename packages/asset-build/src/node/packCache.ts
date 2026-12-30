@@ -31,9 +31,7 @@ import { readCacheBinary, writeCacheBinary } from './diskCache';
 import { createVorbisEncoder, VORBIS_FINGERPRINT } from './vorbis';
 import type { PlannedEntry } from './entryPlan';
 
-interface PackArtifactWithHash extends Artifact {
-  readonly sha256?: string;
-}
+type PackArtifactWithHash = ReturnType<typeof hashedArtifact>;
 
 export const packInputRefs = (pack: DirectoryPack): readonly string[] => {
   if (pack.format === 'minecraft_java') {
@@ -82,7 +80,7 @@ const wrapEncoderWithCache = (
     const loopTag = loop ? `-loop-${loop.startSample}-${loop.lengthSamples}` : '';
     const oggKey = `ogg-${digest(wav)}-${fingerprint}-${CACHE_SCHEMA_VERSION}${loopTag}`;
     const hit = readCacheBinary(cache, oggKey, validateOggEntry);
-    if (hit) return hit.blobs[0]!;
+    if (hit) return hit.blobs[0]!.bytes;
     const encoder = await getEncoder();
     const encoded = await encoder.encode(wav, loop);
     writeCacheBinary(cache, oggKey, { ok: true, byteCount: encoded.byteLength }, [encoded]);
@@ -131,11 +129,11 @@ const restoreCachedGlbStage = (
   if (!hit) return null;
   const nextFiles = [...files];
   glbIndices.forEach((fileIdx, i) => {
-    nextFiles[fileIdx] = { path: files[fileIdx]!.path, bytes: hit.blobs[i]! };
+    nextFiles[fileIdx] = { path: files[fileIdx]!.path, bytes: hit.blobs[i]!.bytes };
   });
   const sharedTextures = hit.meta.sharedPaths.map((p, i) => ({
     path: p,
-    bytes: hit.blobs[glbIndices.length + i]!,
+    bytes: hit.blobs[glbIndices.length + i]!.bytes,
   }));
   return { files: nextFiles, sharedTextures };
 };
@@ -182,9 +180,15 @@ const collectWorldSourceFiles = (
 };
 
 // Keep the getter independent of the cache envelope and the worker batch.
-export const hashedArtifact = (file: Artifact, sha256: string) => ({
-  path: file.path,
+export const hashedArtifact = (
+  file: Artifact,
+  sha256: string,
+  path: string,
+  byteLength: number,
+) => ({
+  path,
   sha256,
+  byteLength,
   get bytes() {
     return file.bytes;
   },
@@ -195,20 +199,13 @@ const readCachedPack = (
   key: string,
   precedingAssetFiles: number,
   packName: string,
-  stageAudio?: GamePackOptions['stageAudio'],
+  store?: GamePackOptions['stageAudio'],
 ): readonly PackArtifactWithHash[] | null => {
-  const cached = readCacheBinary(cache, key, validatePackEntry);
+  const cached = readCacheBinary(cache, key, validatePackEntry, store);
   if (!cached) return null;
-  const stage =
-    stageAudio && cached.meta.files.some((f) => /\.(wav|ogg)$/.test(f.path))
-      ? stageAudio
-      : undefined;
-  // A cache hit borrows every blob from one buffer. Release the whole
-  // backing store together, including views for manifests and sidecars.
-  const files = cached.meta.files.map((entry, idx) => {
-    const file = { path: entry.path, bytes: cached.blobs[idx]! };
-    return hashedArtifact(stage?.(file) ?? file, entry.sha256);
-  });
+  const files = cached.meta.files.map((entry, idx) =>
+    hashedArtifact(cached.blobs[idx]!, entry.sha256, entry.path, entry.byteCount),
+  );
   assertAssetArtifactBudget(files, precedingAssetFiles, 0, packName);
   return files;
 };
@@ -225,7 +222,7 @@ export const compileNodePackWithCache = async (
   impacts: GamePackOptions['impacts'],
   fontSources: GamePackOptions['fontSources'],
   worldAmbience?: WorldAmbienceAdapter,
-  stageAudio?: GamePackOptions['stageAudio'],
+  store?: GamePackOptions['stageAudio'],
 ): Promise<readonly PackArtifactWithHash[]> => {
   const assetsById = new Map(assets.map((a) => [a.id, a]));
   const usesVorbis = packUsesVorbis(pack, allowWavTranscode);
@@ -250,7 +247,7 @@ export const compileNodePackWithCache = async (
       )
     : closure;
   const key = packCacheKey(pack, assetsById, usesVorbis, cache, inputHash, !!worldAmbience);
-  const cached = readCachedPack(cache, key, artifacts.length, pack.name, stageAudio);
+  const cached = readCachedPack(cache, key, artifacts.length, pack.name, store);
   if (cached) return cached;
   const encoder = usesVorbis
     ? wrapEncoderWithCache(getEncoder, VORBIS_FINGERPRINT, cache)
@@ -258,7 +255,7 @@ export const compileNodePackWithCache = async (
   const gameOptions: GamePackOptions | undefined =
     pack.format === 'game_assets'
       ? {
-          stageAudio,
+          stageAudio: store,
           ...(impacts ? { impacts } : {}),
           ...(ui ? { uiEntries: entriesByExport, fontSources } : {}),
           ambienceSources: collectWorldSourceFiles(worlds),
@@ -267,15 +264,18 @@ export const compileNodePackWithCache = async (
         }
       : undefined;
   const compiled = await compilePack(pack, assets, artifacts, exports, encoder, gameOptions);
-  const withHashes = compiled.map((file) => hashedArtifact(file, digest(file.bytes)));
+  const withHashes = compiled.map((file) => {
+    const bytes = file.bytes;
+    return hashedArtifact(file, digest(bytes), file.path, bytes.byteLength);
+  });
   writeCacheBinary(
     cache,
     key,
     {
       files: withHashes.map((file) => ({
         path: file.path,
-        sha256: file.sha256!,
-        byteCount: file.bytes.byteLength,
+        sha256: file.sha256,
+        byteCount: file.byteLength,
       })),
     },
     withHashes,

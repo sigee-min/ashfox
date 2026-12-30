@@ -1,3 +1,4 @@
+import type { BuildStage } from './regionalFiles';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -12,7 +13,7 @@ import {
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { digest, json } from '../shared/digest';
-import { readRegularFileBounded } from './boundedRead';
+import { readRegularFileBounded, readExactOrShort, withBoundedFile } from './boundedRead';
 import './nodeHash';
 import { noLinks } from './paths';
 
@@ -37,7 +38,7 @@ let memoizedCompilerDigest: string | null = null;
 let tempSequence = 0;
 
 export interface NodeBuildOptions {
-  readonly stageAudio?: (file: Artifact) => Artifact;
+  readonly stage?: BuildStage;
   readonly noCache?: boolean;
   readonly cacheDir?: string;
   readonly compilerInvalidator?: string;
@@ -296,8 +297,8 @@ export const writeCacheJson = (cache: DiskCacheContext, key: string, value: unkn
 
 const binaryHeaderSize = (blobCount: number): number => 16 + blobCount * 4;
 
-const blobSize = (blob: Uint8Array | Artifact) =>
-  blob instanceof Uint8Array ? blob.byteLength : blob.bytes.byteLength;
+const blobSize = (blob: Uint8Array | (Artifact & { readonly byteLength?: number })) =>
+  blob instanceof Uint8Array ? blob.byteLength : (blob.byteLength ?? blob.bytes.byteLength);
 
 const encodeBinaryHeader = (
   metaLength: number,
@@ -315,71 +316,73 @@ const encodeBinaryHeader = (
   return header;
 };
 
-const borrowBlobViews = (
-  raw: Buffer,
-  offset: number,
-  layout: Pick<BlobLayout, 'count' | 'byteLength'>,
-): readonly Uint8Array[] => {
-  const blobs: Uint8Array[] = [];
-  for (let i = 0; i < layout.count; i++) {
-    const end = offset + layout.byteLength(i);
-    blobs.push(raw.subarray(offset, end));
-    offset = end;
-  }
-  return blobs;
-};
-
-export const readBinaryEnvelope = (target: string) => {
+// Read the inventory first. Admitted blobs leave the descriptor one at a time,
+// so pruning the cache cannot invalidate a reference held by a publisher.
+const withEnvelope = <T>(
+  target: string,
+  consume: (meta: unknown, layout: BlobLayout, mtimeMs: number) => T,
+  stage?: (file: Artifact) => Artifact,
+): T | null => {
   try {
-    const file = readRegularCacheFile(target, cacheEntryLimitBytes('bin'));
-    if (!file) return null;
-    const { bytes: raw, mtimeMs } = file;
-    if (raw.byteLength < 16 || !raw.subarray(0, 8).equals(BINARY_MAGIC)) return null;
-    const metaLen = raw.readUInt32LE(8);
-    const blobCount = raw.readUInt32LE(12);
-    const headerSize = binaryHeaderSize(blobCount);
-    if (raw.byteLength < headerSize + metaLen) return null;
-    let blobs: readonly Uint8Array[] | undefined;
-    const layout: BlobLayout = {
-      count: blobCount,
-      byteLength: (index) => raw.readUInt32LE(16 + index * 4),
-      // Borrow views only after the metadata guard admits the blob inventory.
-      readBlobs: () => (blobs ??= borrowBlobViews(raw, headerSize + metaLen, layout)),
-    };
-    let total = headerSize + metaLen;
-    for (let i = 0; i < blobCount; i++) {
-      total += layout.byteLength(i);
-      if (total > raw.byteLength) return null;
-    }
-    if (total !== raw.byteLength) return null;
-    const meta: unknown = JSON.parse(
-      raw.subarray(headerSize, headerSize + metaLen).toString('utf8'),
-    );
-    return { meta, layout, mtimeMs };
+    const result = withBoundedFile(target, cacheEntryLimitBytes('bin'), (fd, stat) => {
+      const read = (length: number) => {
+        const bytes = Buffer.allocUnsafe(length);
+        if (readExactOrShort(fd, bytes, length) !== length)
+          throw new Error('Truncated cache entry');
+        return bytes;
+      };
+      if (stat.size < 16) return null;
+      const header = read(16);
+      if (!header.subarray(0, 8).equals(BINARY_MAGIC)) return null;
+      const metaLen = header.readUInt32LE(8);
+      const count = header.readUInt32LE(12);
+      let total = binaryHeaderSize(count) + metaLen;
+      if (total > stat.size) return null;
+      const lengths = read(count * 4);
+      const byteLength = (i: number) => lengths.readUInt32LE(i * 4);
+      for (let i = 0; i < count; i++) {
+        total += byteLength(i);
+        if (total > stat.size) return null;
+      }
+      if (total !== stat.size) return null;
+      const meta: unknown = JSON.parse(read(metaLen).toString('utf8'));
+      let blobs: Artifact[] | undefined;
+      const readBlobs = () =>
+        (blobs ??= Array.from({ length: count }, (_, i) => {
+          const file = { path: String(i), bytes: read(byteLength(i)) };
+          return stage?.(file) ?? file;
+        }));
+      const value = consume(meta, { count, byteLength, readBlobs }, stat.mtimeMs);
+      if (fs.fstatSync(fd).size !== stat.size) return null;
+      return { value };
+    });
+    return result && 'value' in result ? result.value : null;
   } catch {
     return null;
   }
 };
+
+export const readBinaryEnvelope = (target: string) => withEnvelope(target, (meta) => ({ meta }));
 
 export const readCacheBinary = <M>(
   cache: DiskCacheContext,
   key: string,
   validate: BinaryGuard<M>,
-): { readonly meta: M; readonly blobs: readonly Uint8Array[] } | null => {
+  stage?: (file: Artifact) => Artifact,
+): { readonly meta: M; readonly blobs: readonly Artifact[] } | null => {
   if (!cache.enabled) return null;
   const target = cacheFilePath(cache, key, 'bin');
-  const envelope = readBinaryEnvelope(target);
-  if (!envelope) return null;
-  const { meta, layout, mtimeMs } = envelope;
-  try {
-    if (!validate(meta, layout)) return null;
-    const blobs = layout.readBlobs();
-    markUsedIfStale(target, mtimeMs);
-    recordTouch(target);
-    return { meta, blobs };
-  } catch {
-    return null;
-  }
+  return withEnvelope(
+    target,
+    (meta, layout, mtimeMs) => {
+      if (!validate(meta, layout)) return null;
+      const blobs = layout.readBlobs();
+      markUsedIfStale(target, mtimeMs);
+      recordTouch(target);
+      return { meta, blobs };
+    },
+    stage,
+  );
 };
 
 export const writeCacheBinary = (

@@ -46,12 +46,6 @@ export const assertAssetArtifactBudget = (
   assertArtifactSizes(files, owner);
 };
 
-/** Publication artifacts already include the catalog, but not the receipt. */
-export const assertPublicationBudget = (files: readonly Artifact[], owner: string): void => {
-  assertReceiptFileCount(files.length, owner);
-  assertArtifactSizes(files, owner);
-};
-
 /**
  * The public host takes no file over its limit. A world is published in small parts of its own,
  * so the rule is for every other asset's files and for `catalog.json`.

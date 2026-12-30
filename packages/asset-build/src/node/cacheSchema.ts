@@ -9,7 +9,12 @@ import {
   type NativeSourceMetadata,
   type WorkspaceCueModelTarget,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { BuildFailure, type MetadataByKind, type FailureDiagnostic } from '../bundle/contract';
+import {
+  BuildFailure,
+  type Artifact,
+  type MetadataByKind,
+  type FailureDiagnostic,
+} from '../bundle/contract';
 import type { ProductKind } from '../bundle/delivery/contract';
 import { performanceMetrics, verifyAssetMetadata } from './verifyMeta';
 import { SPRITE_ARTIFACT_SUFFIXES } from '../bundle/delivery/sprite';
@@ -23,7 +28,7 @@ export const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v5';
 export interface BlobLayout {
   readonly count: number;
   readonly byteLength: (index: number) => number;
-  readonly readBlobs: () => readonly Uint8Array[];
+  readonly readBlobs: () => readonly Artifact[];
 }
 
 export type BinaryGuard<M> = (value: unknown, blobs: BlobLayout) => value is M;
@@ -319,7 +324,7 @@ export const validateBuildEntry =
     hasRequiredArtifacts: (
       entry: CachedBuildEntry,
       target: Pick<TargetExportSpec, 'name' | 'format'>,
-      files: ReadonlyMap<string, Uint8Array>,
+      files: ReadonlyMap<string, Artifact>,
     ) => boolean,
   ): BinaryGuard<CachedBuildEntry> =>
   (value, blobs): value is CachedBuildEntry => {

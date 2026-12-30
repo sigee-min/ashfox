@@ -1,16 +1,12 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { assertPublicationBudget } from '../bundle/budget';
-import {
-  BuildFailure,
-  type Artifact,
-  type CompiledBundle,
-  type Snapshot,
-} from '../bundle/contract';
+import { assertBundleFileSize, assertReceiptFileCount } from '../bundle/budget';
+import { BuildFailure, type CompiledBundle, type Snapshot } from '../bundle/contract';
 import { BUNDLE_CURRENT, BUNDLE_OUTPUT_OWNER } from '../bundle/receipt';
 import { digest, json } from '../shared/digest';
 import { acquireWriterLock, isWriterLockEntry } from './outputLock';
 import { contained, noLinks, listFiles } from './paths';
+import { createBuildStage, type BuildStage } from './regionalFiles';
 import { assertSnapshot } from './snapshot';
 import { assertNotAborted, resolveWorkerCount } from './workerPool';
 import { verifyBundle, type VerifyBundleOptions } from './verify';
@@ -85,7 +81,9 @@ const write = async (directory: string, file: OutputFile): Promise<void> => {
   const target = contained(directory, file.path);
   noLinks(target);
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  await fs.promises.writeFile(target, file.bytes, { flag: 'wx', flush: true });
+  const bytes = file.bytes;
+  if (typeof bytes !== 'string') assertBundleFileSize(bytes.byteLength, file.path);
+  await fs.promises.writeFile(target, bytes, { flag: 'wx', flush: true });
 };
 
 // Drain every open file before rollback can remove its staging directory.
@@ -218,7 +216,7 @@ const publishSdkAndCurrent = async (
 /** Mirrors are immutable; only the build directory owns the publication pointer. */
 export const publishBundle = async (
   snapshot: Snapshot,
-  compile: (stageAudio: (file: Artifact) => Artifact) => Promise<CompiledBundle>,
+  compile: (stage: BuildStage) => Promise<CompiledBundle>,
   options?: VerifyBundleOptions & { signal?: AbortSignal },
 ) => {
   const signal = options?.signal;
@@ -227,23 +225,13 @@ export const publishBundle = async (
   fs.mkdirSync(path.join(output, 'bundles'), { recursive: true });
   const temp = fs.mkdtempSync(path.join(output, '.pending-'));
   try {
-    const audio = fs.mkdtempSync(path.join(temp, '.audio-'));
-    let index = 0;
-    const bundle = await compile(({ path: name, bytes }) => {
-      const target = path.join(audio, String(index++));
-      fs.writeFileSync(target, bytes, { flag: 'wx' });
-      return {
-        path: name,
-        get bytes() {
-          return fs.readFileSync(target);
-        },
-      };
-    });
-    assertPublicationBudget(bundle.artifacts, snapshot.config.build.directory);
+    const scratch = fs.mkdtempSync(path.join(temp, '.stage-'));
+    const bundle = await compile(createBuildStage(scratch));
+    assertReceiptFileCount(bundle.artifacts.length, snapshot.config.build.directory);
     const destination = path.join(output, 'bundles', bundle.bundleHash);
     const jobs = resolveWorkerCount(bundle.artifacts.length);
     await writeFiles(temp, bundle.artifacts, jobs, signal);
-    fs.rmSync(audio, { recursive: true });
+    fs.rmSync(scratch, { recursive: true });
     await write(temp, { path: 'receipt.json', bytes: json(bundle.receipt) });
     assertNotAborted(signal);
     verifyBundle(temp, bundle.bundleHash, options);
