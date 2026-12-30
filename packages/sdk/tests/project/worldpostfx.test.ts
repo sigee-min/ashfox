@@ -84,7 +84,15 @@ export async function run({ worldMeta, weatherTint }) {
   hiddenUi.position.set(0, 0.5, 2.5); hiddenUi.userData.ashfoxUi = true;
   const hiddenGroup = new THREE.Group(); hiddenGroup.visible = false; hiddenGroup.add(hiddenUi);
   scene.add(box, uiGroup, hiddenGroup);
+  const sun = new THREE.DirectionalLight();
+  let shadows = 0;
+  box.onBeforeShadow = () => { shadows++; };
+  renderer.shadowMap.enabled = sun.castShadow = box.castShadow = true;
+  scene.add(sun);
   graph.render(scene, cam, { autoExposure: true, taa: true, dtSeconds: 0.5, cameraCut: true, worldKey: 'w1' });
+  if (shadows !== 1 || !renderer.shadowMap.autoUpdate) throw new Error('Expected one sun shadow draw, got ' + shadows);
+  renderer.shadowMap.enabled = box.castShadow = false;
+  scene.remove(sun); sun.shadow.dispose();
   const uiPx = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, uiPx);
   graph.render(scene, cam, { autoExposure: true, taa: true, dtSeconds: 0.5, worldKey: 'w1' });
   const darkEv = graph.readExposureState()?.adaptedEv ?? NaN;
