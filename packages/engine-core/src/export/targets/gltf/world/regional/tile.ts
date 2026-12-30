@@ -20,7 +20,7 @@ import type { MeshSpec, TileMesh } from './faces';
 import { meshFlats } from './flats';
 import { tileGlb } from './glb';
 import { mergeLights, reduceColumns } from './reduce';
-import { reducedBake } from './reducedLight';
+import { leafBorder, parentBorder, reducedBake } from './reducedLight';
 import { voxelTerrain } from './voxelTerrain';
 import { spatialTerrain } from './spatial';
 import { buildSidecars } from './sidecars';
@@ -77,7 +77,7 @@ const buildLeaf = (input: LeafInput, context: RegionalContext): BuiltTile => {
   );
   return {
     ...mesh,
-    columns: packColumns(coreOf(stamped), context.floorTick),
+    columns: { ...packColumns(coreOf(stamped), context.floorTick), skyBorder: leafBorder(stamped) },
     lights,
     errorTicks: 0,
     voxels: input.bare ? undefined : voxelTerrain(view, input, context, volume),
@@ -121,14 +121,15 @@ const buildParent = (
     rim: job.rim,
     waterKinds: context.waterKinds,
   };
+  const skyBorder = parentBorder(job, context.floorTick);
   const mesh = tileGlb(
     `tile_${level}_${x}_${z}`,
-    meshColumns(spec, decksOf(columns), reducedBake(spec, columns, lights)),
+    meshColumns(spec, decksOf(columns), reducedBake(spec, columns, lights, skyBorder)),
     context,
   );
   const below = Math.max(...children.map((child) => child.errorTicks));
   return {
-    columns: packColumns(columns, context.floorTick),
+    columns: { ...packColumns(columns, context.floorTick), skyBorder },
     lights,
     sidecars: [],
     errorTicks: Math.max(below + drift, 2 * cell),

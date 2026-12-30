@@ -56,6 +56,7 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
   const byTile = new Map<string, spec.RegionalPlacement[]>();
   // On a shared border, each half-metre cell is exposed once or held back on both sides.
   const cells = new Map<string, Map<number, number>>();
+  const litBorders = new Set<number>();
   /** Half-metre squares of the finest level faces, `x/z/y`. */
   const level = new Set<string>();
   const halls: spec.RegionalPlacement[] = [];
@@ -85,7 +86,7 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
     }
     const { doc, bin } = parseGlb(cut('mesh'));
     assert.equal(doc.nodes[0]!.name, `tile_${tile.level}_${tile.x}_${tile.z}`);
-    const { positions, indices } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
+    const { positions, indices, normals } = decodePrimitive(doc, bin, doc.nodes[0]!, 0);
     const primitives = doc.meshes?.[0]?.primitives ?? [];
     const water = primitives.filter((p) => doc.materials![p.material!]!.extras?.ashfoxWater);
     assert.ok(water.length <= 1 && primitives.length - water.length <= 1, `${key}: draws`);
@@ -215,6 +216,18 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
     const overlaps = (at: number, min: number, max: number) =>
       at * wide < max && (at + 1) * wide > min;
     if (tile.level && overlaps(tile.x, minTx, maxTx) && overlaps(tile.z, minTz, maxTz)) {
+      // The south wall at z = 0 faces two surveyed columns at each corner.
+      const sky = readAccessor(doc, bin, primitives[0]!.attributes._SKY_EDGE!, new Map());
+      for (const i of indices) {
+        if (normals[3 * i + 2]! <= 0 || Math.round(positions[3 * i + 2]!) !== 0) continue;
+        const x = Math.round(positions[3 * i]!);
+        const y = Math.round(positions[3 * i + 1]! * 2);
+        const a = land.get(`${x - 1},0`),
+          b = land.get(`${x},0`);
+        if (!a || !b || a.grade !== a.top || b.grade !== b.top) continue;
+        if (Math.min(a.top, b.top) > y + 2) assert.equal(sky[4 * i], 0, `buried wall in ${key}`);
+        if (Math.max(a.top, b.top) < y && sky[4 * i]! > 0) litBorders.add(tile.level);
+      }
       const flat = new Set<string>();
       addGround(flat, faces, wide);
       for (let cell = 0; cell < side * side; cell += 1) {
@@ -272,6 +285,7 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
     });
     assert.equal(drawn, indices.length, 'the closing walls end the index list');
   }
+  assert.equal(litBorders.size, header.rootLevel, 'each level lights exposed border walls');
   let closed = false;
   for (const [at, column] of cells) {
     for (const [y, holds] of column) {

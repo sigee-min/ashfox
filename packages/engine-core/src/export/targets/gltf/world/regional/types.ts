@@ -212,8 +212,16 @@ export interface Decoration {
   readonly turns: Uint8Array;
 }
 
+/** The light sample and occluders of one column beside a tile, carried only between jobs. */
+export interface SkyColumn {
+  readonly sky: number;
+  readonly solids: readonly Run[];
+  readonly spans: Stack;
+}
+
 // Only columns whose shape differs from the support projection need additional bytes.
 export type PackedColumns = Omit<Columns, 'solids' | 'media'> & {
+  readonly skyBorder?: ReadonlyMap<number, SkyColumn>;
   readonly profiles?: Int32Array;
   readonly wet: Int32Array;
   readonly owners: readonly Omit<MediumRun, 'low' | 'high' | 'surface'>[];

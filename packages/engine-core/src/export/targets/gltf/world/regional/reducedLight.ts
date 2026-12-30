@@ -7,14 +7,61 @@
 import { createCornerPacking } from '../../../../../lighting/cornerPacking';
 import { WORLD_LIGHT_BAKE } from '../../../../../../../library/sdk/spec/lightBake';
 import { createBake, type Bake } from './bake';
+import { columnAt, createColumns, fillProfiles } from './columns';
 import type { MeshSpec } from './faces';
 import { standing, type Stack } from './spans';
-import { type Columns, type Light } from './types';
+import type { Columns, Light, RegionalJob, SkyColumn } from './types';
 
 const { blockLightLevels: LEVELS, blockLightSubdivisions: SUBDIVISIONS } = WORLD_LIGHT_BAKE;
 const packing = createCornerPacking(WORLD_LIGHT_BAKE);
 
 type Normal = readonly [number, number, number];
+type Sample = (x: number, z: number) => SkyColumn;
+
+const key = (width: number, x: number, z: number) => (z + 1) * (width + 2) + x + 1;
+
+/** Keep the two incident blocks at each edge vertex, including the diagonal corners. */
+function sampleBorder(side: number, cell: number, sample: Sample) {
+  const width = side * cell;
+  const result = new Map<number, SkyColumn>();
+  for (let i = 0; i <= width; i += cell) {
+    for (const along of [i - 1, i]) {
+      for (const across of [-1, width]) {
+        result.set(key(width, across, along), sample(across, along));
+        result.set(key(width, along, across), sample(along, across));
+      }
+    }
+  }
+  return result;
+}
+
+function paddedColumn(columns: Columns, x: number, z: number): SkyColumn {
+  const i = columnAt(columns, x, z);
+  return { sky: columns.sky[i]!, solids: columns.solids[i]!, spans: standing(columns.spans[i]!) };
+}
+
+export const leafBorder = (columns: Columns) =>
+  sampleBorder(columns.side, 1, (x, z) => paddedColumn(columns, x, z));
+
+export function parentBorder(job: Extract<RegionalJob, { kind: 'parent' }>, floor: number) {
+  const { side } = job.children[0]!.columns;
+  const cell = 2 ** job.level;
+  const half = (side * cell) / 2;
+  let terrain: Columns | undefined;
+  return sampleBorder(side, cell, (x, z) => {
+    const u = Number(x >= half);
+    const v = Number(z >= half);
+    const child = job.children[2 * v + u]!.columns.skyBorder;
+    if (child) return child.get(key(half, x - u * half, z - v * half))!;
+    // Terrain slices without a bake have their own padded ground sample.
+    if (!terrain) {
+      terrain = createColumns(side, 1);
+      terrain.ground.set(job.rim.heights);
+      fillProfiles(terrain, floor);
+    }
+    return paddedColumn(terrain, Math.floor(x / cell), Math.floor(z / cell));
+  });
+}
 
 /** Returns 0 if the cell is blocked, 1 if open under roof, 2 if open to sky. */
 const cellSkyState = (
@@ -44,9 +91,8 @@ const cellSkyState = (
 
 /** Sky access and rain cover at a corner, in blocks from the tile centre along X and Z. */
 const sampleCornerSky = (
-  cell: number,
-  { side, solids, sky }: Columns,
-  spans: readonly Stack[],
+  sample: Sample,
+  floorTick: number,
   half: number,
   x: number,
   y: number,
@@ -65,20 +111,14 @@ const sampleCornerSky = (
   let rain = 0;
   let count = 0;
   for (let cz = z0; cz <= z1; cz += 1) {
-    const colZ = Math.floor(cz / cell);
-    if (colZ < 0 || colZ >= side) continue;
-    const rowBase = colZ * side;
     for (let cx = x0; cx <= x1; cx += 1) {
-      const colX = Math.floor(cx / cell);
-      if (colX < 0 || colX >= side) continue;
-      const at = rowBase + colX;
-      const colSolids = solids[at]!;
-      const colSpans = spans[at]!;
-      const colSky = sky[at]!;
+      const { solids, spans, sky } = sample(cx, cz);
       for (let cy = y0; cy <= y1; cy += 1) {
-        const state = cellSkyState(colSolids, colSpans, cy);
+        // Rock continues below the stored profiles, as it does in the leaf volume.
+        if (2 * (cy + 1) <= floorTick) continue;
+        const state = cellSkyState(solids, spans, cy);
         if (state === 0) continue;
-        access += colSky;
+        access += sky;
         rain += state - 1;
         count += 1;
       }
@@ -135,11 +175,22 @@ const seesLight = (
 };
 
 /** `columns` carry what stands on the parent; `lights` are all that reach into the tile. */
-export const reducedBake = (spec: MeshSpec, columns: Columns, lights: readonly Light[]): Bake => {
+export const reducedBake = (
+  spec: MeshSpec,
+  columns: Columns,
+  lights: readonly Light[],
+  border: ReadonlyMap<number, SkyColumn>,
+): Bake => {
   const { cell, blockMeters, originX, originZ } = spec;
-  const half = (columns.side * cell) / 2;
+  const width = columns.side * cell;
+  const half = width / 2;
   const decay = Math.max(1, Math.round(blockMeters));
   const spans = columns.spans.map(standing);
+  const sample: Sample = (x, z) => {
+    if (x < 0 || z < 0 || x >= width || z >= width) return border.get(key(width, x, z))!;
+    const at = columnAt(columns, Math.floor(x / cell), Math.floor(z / cell));
+    return { sky: columns.sky[at]!, solids: columns.solids[at]!, spans: spans[at]! };
+  };
   /** The strongest lamp at a point in blocks; a lamp fills its cell. */
   const lampsAt = (x: number, y: number, z: number, out: readonly number[]): number => {
     let best = 0;
@@ -165,7 +216,7 @@ export const reducedBake = (spec: MeshSpec, columns: Columns, lights: readonly L
     const level = lampsAt(originX + half + x, y, originZ + half + z, normal);
     return {
       light: packing.decode(packing.encode(0, 0, 0, Math.round(level * SUBDIVISIONS))),
-      ...sampleCornerSky(cell, columns, spans, half, x, y, z, normal),
+      ...sampleCornerSky(sample, spec.floorTick, half, x, y, z, normal),
     };
   });
 };
