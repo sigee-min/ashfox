@@ -741,10 +741,8 @@ export const renderThumbnail = async (
       try {
         frameStart(world, camera);
         await streamView(world, camera);
-        await capturePreview(ctx, () => {
-          world.updateStill(camera, 1.2);
-          renderWorld(world, camera);
-        });
+        await world.updateStill(camera, 1.2);
+        await capturePreview(ctx, () => renderWorld(world, camera));
       } finally {
         dispose();
       }

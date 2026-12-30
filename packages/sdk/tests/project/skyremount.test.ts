@@ -161,7 +161,7 @@ const run = async (): Promise<void> => {
         wR.attachAtmosphere(undefined, cA);
         draw(rA, glA, sA, cA);
         const groundCam = cA.clone(); groundCam.position.set(4, 14, 6); groundCam.lookAt(0, 7, 0);
-        siblingWorld.updateStill(groundCam, 0); rA.render(siblingScene, groundCam);
+        await siblingWorld.updateStill(groundCam, 0); rA.render(siblingScene, groundCam);
         eq(glA.getError(), 0, 'fully drawn sibling');
         rA.domElement.addEventListener('webglcontextlost', () => sibling.dispose(), { once: true });
         const probe = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.08 }));

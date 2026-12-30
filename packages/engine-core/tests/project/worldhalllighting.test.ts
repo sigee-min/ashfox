@@ -50,17 +50,17 @@ registerTest(
           ok(glass.length >= 2 && glass.every((m) => !m.castShadow), 'neither pane nor backing casts: ' + glass.map((m) => +m.castShadow));
           const inside = cam.clone(), far = cam.clone();
           inside.position.set(mid.x, hall.min.y + 6, mid.z); far.position.y = top + 160;
-          world.updateStill(far);
+          await world.updateStill(far);
           shell = prefix + pendant.files.find(f => f.role === 'exterior.glb').path;
-          world.updateStill(cam);
+          await world.updateStill(cam);
           ok(world.stats().readyForView, 'prefetch is optional');
-          world.updateStill(inside);
+          await world.updateStill(inside);
           ok(!world.stats().readyForView, 'pending hall furniture');
-          world.updateStill(far); world.updateStill(inside);
+          await world.updateStill(far); await world.updateStill(inside);
           fail = true; gate.resolve();
           const failed = await world.streamAround(inside);
           ok(!failed.readyForView && failed.lastError?.includes('hall delivery failed'), 'required hall failure');
-          world.updateStill(far); fail = false;
+          await world.updateStill(far); fail = false;
           const backing = () => {
             let panel: THREE.InstancedMesh | undefined;
             world.root.traverse(o => {
@@ -74,17 +74,17 @@ registerTest(
           await world.streamAround(band);
           const cold = cover();
           ok((await world.streamAround(inside)).readyForView, 'prepared hall recovered');
-          world.updateStill(band);
+          await world.updateStill(band);
           ok(cold > 0 && cold < 1 && cold === cover(), 'still window coverage ' + [cold, cover()]);
-          world.updateStill(cam);
+          await world.updateStill(cam);
           // Submit one-pixel frames for exposure stats. Resume rasterization for the rain picture.
           renderer.setSize(1, 1, false);
           world.attachAtmosphere(renderer);
           const direct = renderer.renderBufferDirect;
           renderer.renderBufferDirect = () => {};
-          world.updateStill(inside); world.render(inside);
+          await world.updateStill(inside); world.render(inside);
           const target = world.postStats!.exposureEv;
-          world.updateStill(far); world.render(far);
+          await world.updateStill(far); world.render(far);
           const outdoor = world.postStats!.exposureEv;
           world.update(1/30, inside);
           ok(world.render(inside, { cameraCut: true }) && !world.stats().readyForView, 'cut while loading');
@@ -119,7 +119,7 @@ registerTest(
           renderer.shadowMap.enabled = true;
           world.setTimeStage('night');
           cam.position.set(mid.x, hall.min.y + 6, mid.z); cam.lookAt(mid.x, hall.min.y, mid.z - 2);
-          world.updateStill(cam);
+          await world.updateStill(cam);
           scene.traverse(o => { if (o.isDirectionalLight) o.shadow.mapSize.setScalar(128); });
           const pendants = world.root.getObjectByName(pendant.id)!.children;
           let control=false, drawing=false;
@@ -198,7 +198,7 @@ registerTest(
           for (const frame of [0,1,2]) {
             control=frame===0;
             if(frame) ok(world.applyEdits(world.revision,[{...hit,state:frame-1}]).revision,'switch '+frame);
-            world.updateStill(cam); casts.clear();
+            await world.updateStill(cam); casts.clear();
             const px=renderSum(scene,cam).px;
             const slots=[];
             scene.traverse(o=>{if(o.isPointLight && o.castShadow)slots.push(o.position.toArray().join())});
@@ -229,7 +229,7 @@ registerTest(
             if (farSplits.includes(camera) && material.isMeshDepthMaterial && geometry.attributes._sky_edge) pages++;
           };
           cam.position.set(0, 30, 12); cam.lookAt(0, 5, 0); await world.streamAround(cam);
-          world.updateStill(cam); renderSum(scene, cam);
+          await world.updateStill(cam); renderSum(scene, cam);
           const cell = [-1, Math.ceil(world.heightAt(-1, 0)), 0];
           for (const material of ['terrain.GrassTopSurface', 'structure:bricks']) for (const action of ['place', 'break']) {
             const apply = () => world.applyEdits(world.revision, [{ facing: 0, state: 0, cell, blockId: action === 'break' ? 0 : world.blockId(material) }]);
@@ -240,6 +240,7 @@ registerTest(
               edit = apply();
             }
             ok('revision' in edit, action + ' terrain edit ' + material);
+            ok((await world.streamAround(cam)).readyForView, 'terrain edit published');
             let blocks = 0;
             world.root.traverse(o => {
               if (o.visible && o.isMesh && o.geometry.attributes._sky_edge && o.material.name === 'voxel_wall' && o.castShadow) blocks++;
@@ -264,11 +265,12 @@ registerTest(
           const view = new THREE.OrthographicCamera(-10,10,10,-10,0.1,80);
           view.position.set(3,0,0).applyMatrix4(at); view.lookAt(new THREE.Vector3(0,0,0).applyMatrix4(at));
           view.far = 2 * view.position.distanceTo(new THREE.Vector3().applyMatrix4(at)); view.updateProjectionMatrix();
-          const [day, night, again] = ['noon','night','noon'].map(stage => {
-            world.setTimeStage(stage); world.updateStill(cam);
+          const paneAt = async stage => {
+            world.setTimeStage(stage); await world.updateStill(cam);
             const { px } = renderSum(pane, view);
             return [0,2].map(c => Math.max(...px.filter((_,i) => i%4===c)));
-          });
+          };
+          const day = await paneAt('noon'), night = await paneAt('night'), again = await paneAt('noon');
           ok(day[1] > day[0] && night[0] > night[1] && night[0] > day[0] && night[0] < 255 &&
             day[0] === again[0] && day[1] === again[1],
             'distant pane ' + [day, night, again]);

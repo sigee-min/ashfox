@@ -530,22 +530,13 @@ pub extern "C" fn open(
 // The client pulls each page before requesting the next one. No graphics
 // imports, staging buffers or meshes are needed to instantiate or edit.
 #[unsafe(no_mangle)]
-pub extern "C" fn project(full: bool) -> i32 {
+pub extern "C" fn project() -> i32 {
     run(|s| {
         let snapshot = s.world.as_deref().ok_or(Error::Unavailable)?;
-        if full
-            && s.projection
-                .as_ref()
-                .is_some_and(|v| v.revision() == snapshot.revision())
-        {
-            return Ok(s.uploads.len());
-        }
         s.uploads.clear();
         s.visibility.clear();
-        if !full
-            && let (Some(view), Some(diff)) = (&mut s.projection, &s.diff)
-            && view.revision().revision == diff.base
-        {
+        if let Some(view) = &mut s.projection {
+            let diff = s.diff.as_ref().ok_or(Error::Stale)?;
             let draw = view.consume(snapshot, diff)?;
             s.uploads.extend(
                 draw.dirty()
@@ -560,12 +551,10 @@ pub extern "C" fn project(full: bool) -> i32 {
             draw.publish();
             s.visibility.extend(diff.anchors(&s.anchors));
         } else {
-            let Budget {
-                pages,
-                edits,
-                steps,
-                ..
-            } = s.budget.ok_or(Error::Unavailable)?;
+            let Budget { pages, edits, .. } = s.budget.ok_or(Error::Unavailable)?;
+            // The renderer has its own bounded lighting queue, independent
+            // of route visits reserved by the simulation.
+            let steps = 1 << 20;
             let terrain = s
                 .tiles
                 .iter()
@@ -598,35 +587,27 @@ pub extern "C" fn project(full: bool) -> i32 {
                 steps,
             };
 
-            if s.shade.is_empty() {
-                s.faces.reserve(2048);
-                // Three extra RGBA8 rows hold the halo and the authored foundation layer.
-                s.shade.resize(6 * CELLS + 384, [0; 2]);
-                for group in s.tiles.chunk_by(|a, b| a.placement.id == b.placement.id) {
-                    let floor = group
-                        .iter()
-                        .filter(|t| matches!(t.lighting, Lighting::Structure { .. }))
-                        .filter_map(|t| {
-                            let j = t.base?.iter().position(|&id| id != 0)?;
-                            Some(t.key[1] * 16 + (j / 256) as i32)
-                        })
-                        .min()
-                        .unwrap_or(0);
-                    s.floors.extend(group.iter().map(|t| {
-                        let y = floor.saturating_sub(t.key[1] * 16);
-                        if (0..16).contains(&y) { y as u8 } else { 255 }
-                    }));
-                }
+            s.faces.reserve(2048);
+            // Three extra RGBA8 rows hold the halo and the authored foundation layer.
+            s.shade.resize(6 * CELLS + 384, [0; 2]);
+            for group in s.tiles.chunk_by(|a, b| a.placement.id == b.placement.id) {
+                let floor = group
+                    .iter()
+                    .filter(|t| matches!(t.lighting, Lighting::Structure { .. }))
+                    .filter_map(|t| {
+                        let j = t.base?.iter().position(|&id| id != 0)?;
+                        Some(t.key[1] * 16 + (j / 256) as i32)
+                    })
+                    .min()
+                    .unwrap_or(0);
+                s.floors.extend(group.iter().map(|t| {
+                    let y = floor.saturating_sub(t.key[1] * 16);
+                    if (0..16).contains(&y) { y as u8 } else { 255 }
+                }));
             }
             let view = Projection::subscribe(snapshot, &s.decks, budget)?;
             for tile in 0..view.tile_count() {
-                if view
-                    .geometry(tile)
-                    .is_some_and(|(_, q, _)| !q.is_empty() || s.projection.is_some())
-                    || s.projection
-                        .as_ref()
-                        .is_some_and(|p| p.geometry(tile).is_some())
-                {
+                if view.geometry(tile).is_some_and(|(_, q, _)| !q.is_empty()) {
                     s.uploads.push(Dirty {
                         tile,
                         geometry: true,

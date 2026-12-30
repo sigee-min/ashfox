@@ -203,7 +203,7 @@ class ObservationWorld {
     // A still holds the whole view or nothing: a tile that failed would leave a hole in it.
     const { failed, lastError } = await this.handle.streamAround(camera);
     if (failed > 0) throw new Error(`World view did not load: ${lastError}`);
-    this.handle.updateStill(camera, 1);
+    await this.handle.updateStill(camera, 1);
     await this.handle.producers?.whenGiSettled(this.host.scene);
     const lifeGroup =
       (this.handle.root.getObjectByName('ashfoxWorldLife') as THREE.Group | undefined) ??

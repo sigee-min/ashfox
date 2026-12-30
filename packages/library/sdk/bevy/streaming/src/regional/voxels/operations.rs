@@ -404,26 +404,18 @@ fn publish(
                 ground.update(&resident, &diff);
             }
             #[cfg(feature = "render")]
-            if !open.stream.query_only
-                && let Some(pages) = open.picture.pages.as_mut()
-            {
-                resident.with(|r| {
-                    let root = r.state.root.load();
-                    if let Ok(mut view) = r.state.projection.lock()
-                        && let Some(view) = view.as_mut()
-                        && let Ok(draw) = view.consume(&root, &diff)
-                    {
-                        let _ = pages.project(_ecs, draw, &root, &diff, scale, &open.stream);
-                    }
-                });
-            }
-            #[cfg(feature = "render")]
             if diff.restored {
                 open.picture.interiors.restore_poses();
             } else if !open.stream.query_only {
                 for (cell, motion) in transitions {
                     open.picture.interiors.transition(cell, motion);
                 }
+            }
+            #[cfg(feature = "render")]
+            if !open.stream.query_only && open.picture.pages.is_some() {
+                open.picture
+                    .projection
+                    .edit(std::sync::Arc::clone(&resident), diff);
             }
             open.collision.publish(
                 _ecs,

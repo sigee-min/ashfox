@@ -6,12 +6,11 @@ import type { DeltaCell } from '../../../spec/gameplay/delta';
 import {
   voxelRange,
   voxelResult,
-  voxelPageResult,
   VoxelPageError,
   voxelInput,
   type VoxelRecordAbi,
 } from '../../../spec/voxelRecords';
-/** One WebAssembly instance per resident generation. All offsets are byte offsets. */
+/** One complete page transaction per subscriber. All offsets are byte offsets. */
 interface VoxelPageSink {
   page(
     tile: number,
@@ -32,6 +31,8 @@ interface VoxelPageSink {
   ): boolean;
   anchor(id: number, visible: boolean): void;
   supportChanged(changed: ReadonlyMap<bigint, boolean>): void;
+  write(run: () => void): Promise<void>;
+  replace(): void;
   ready(): boolean;
   publish(): void;
   cancel(): void;
@@ -93,7 +94,7 @@ interface VoxelAbi extends VoxelRecordAbi {
   pin(): number;
   release(pin: number): number;
   pinned(pin: number, tile: number, x: number, y: number, z: number): number;
-  project(full: number): number;
+  project(): number;
   page(slot: number): number;
   anchor(index: number): number;
 
@@ -157,6 +158,7 @@ interface VoxelChange extends VoxelCell {
   before: number;
   after: number;
 }
+type ProjectionInput = { changes: readonly VoxelChange[]; cut: number } | Set<string>;
 interface VoxelDeltaCell extends DeltaCell {
   placement: bigint;
   before: number;
@@ -216,7 +218,7 @@ export class VoxelRuntime {
   private readonly release = () => this.dispose();
   get resident() {
     this.refresh();
-    return this.results[15]!;
+    return this.sink ? this.projectedResident : this.results[15]!;
   }
   failure = 0;
   private revisionValue = 0;
@@ -231,7 +233,8 @@ export class VoxelRuntime {
     capture = true,
     previous?: VoxelRuntime,
   ) {
-    const instance = new WebAssembly.Instance(compileSimulation(bytes));
+    this.module = compileSimulation(bytes);
+    const instance = new WebAssembly.Instance(this.module);
     const abi = instance.exports as WebAssembly.Exports & VoxelAbi;
     const prior = previous?.source;
     if (capture) this.source = new QuerySource(generation, prior);
@@ -273,8 +276,8 @@ export class VoxelRuntime {
       empty = v[13]!,
       ends = v[14]!,
       capacity = v[15]!;
-    this.refresh();
-    const n = this.words.byteLength;
+    const memory = new Uint32Array(v.buffer);
+    const n = memory.byteLength;
     if (
       count > capacity ||
       ranks > 63 ||
@@ -283,13 +286,13 @@ export class VoxelRuntime {
       (words !== 0 && !voxelRange(n, ends, 13 * 4, 4)) ||
       !voxelRange(n, fractions, ranks * 4, 4) ||
       !voxelRange(n, faces, rows * 12, 4) ||
-      !voxelRange(n, light, 4096, 1) ||
+      (!empty && !voxelRange(n, light, 4096, 1)) ||
       !voxelRange(n, shade, bytes, 1)
     )
       return false;
     return this.sink!.page(
       tile,
-      this.words,
+      memory,
       words,
       count,
       fractions,
@@ -383,14 +386,10 @@ export class VoxelRuntime {
       )
         throw new Error('Stale voxel generation');
       this.revisionValue = previous.revision;
-      const n = voxelResult(previous.abi.save(0, 0));
-      previous.refresh();
-      const data = previous.results;
-      cut = data[6]!;
-      for (let i = 0; i < n; i++) {
-        if (i) voxelResult(previous.abi.save(i, 0));
-        voxelResult(this.abi.change(data[0]!, data[1]!, data[2]!, data[3]!, data[4]!, data[5]!, 0));
-      }
+      const priorCut = previous.currentCut();
+      cut = priorCut.cut;
+      for (const c of priorCut.changes)
+        voxelResult(this.abi.change(c.tile, c.x, c.y, c.z, c.before, c.after, 0));
     }
     const { world, digest, generation, pages, edits, steps } = this.generation;
     for (const n of [pages, edits, steps]) voxelInteger(n, 1, 0x7fffffff);
@@ -410,62 +409,180 @@ export class VoxelRuntime {
     if (!voxelRange(abi.memory.buffer.byteLength, this.offset, 128, 8))
       throw new Error('Voxel generation refused');
     this.refresh();
-    if (this.sink) this.project(abi, true);
+    if (this.sink) {
+      this.projector = previous?.projector ?? new VoxelProjector();
+      this.projector.owners.add(this);
+      return this.schedule(undefined, previous?.memoryBytes ?? 0);
+    }
   }
-  private anchors = 0;
-  private projection?: { published: number; retry: boolean; error: Error };
-  get projectionError() {
-    return this.projection?.error;
+  private readonly supports: VoxelCell[] = [];
+  private readonly attachments = new Map<bigint, boolean>();
+  private projector?: VoxelProjector;
+  private workerBytes = 0;
+  private projectedResident = 0;
+  private lights = new Map<string, number>();
+  private readonly module: WebAssembly.Module;
+  private published = -1;
+  private pending?: Set<string>;
+  private sentSupports = 0;
+  projectionError?: Error;
+  pendingProjection?: Promise<void>;
+  onPublished?: () => void;
+  modelLight(tile: number, index: number) {
+    return this.lights.get(tile + '/' + index) ?? 0;
   }
   supportChanged(changed: ReadonlyMap<bigint, boolean>) {
-    for (const [id, present] of changed) this.abi.attachment(id, present);
+    for (const [id, present] of changed) {
+      this.abi.attachment(id, present);
+      this.attachments.set(id, present);
+    }
     this.source?.attachments(changed);
-    this.sink?.supportChanged(changed);
+    if (!this.pendingProjection) this.publishAttachments();
   }
-  retryProjection() {
-    if (this.projection?.retry && this.instance && !this.busy) this.project(this.instance);
+  private publishAttachments() {
+    this.sink?.supportChanged(this.attachments);
+    this.attachments.clear();
   }
-  private project(abi: VoxelAbi, initial = false) {
+  private enqueue(changes: readonly VoxelChange[], cut: number) {
+    if (!this.projector) return;
+    if (this.pendingProjection) {
+      const dirty = (this.pending ??= new Set<string>());
+      for (const { tile, x, y, z } of changes) {
+        if (dirty.size >= this.generation.pages) break;
+        dirty.add([tile, x >> 4, y >> 4, z >> 4].join('/'));
+      }
+    } else {
+      const cells = changes.map(({ tile, x, y, z, before, after }) => ({
+        tile,
+        x,
+        y,
+        z,
+        before,
+        after,
+      }));
+      void this.schedule({ changes: cells, cut });
+    }
+  }
+  private schedule(edit?: ProjectionInput, held = 0) {
+    const revision = this.revision;
+    const gap = this.published !== revision - 1 || !!this.projectionError;
+    this.projectionError = undefined;
+    const run = async (): Promise<void> => {
+      try {
+        await this.projectRevision(revision, gap, held, edit);
+      } catch (cause) {
+        this.sink!.cancel();
+        if (!edit) throw cause;
+        if (!this.instance || !this.projector || revision !== this.revision) return;
+        const error = new Error(
+          'Voxel projection blocked: generation ' +
+            this.generation.generation +
+            ', committed ' +
+            revision +
+            ', published ' +
+            this.published +
+            ': ' +
+            cause,
+          { cause },
+        );
+        this.projectionError = error;
+        globalThis.reportError?.(error);
+      } finally {
+        this.pendingProjection = undefined;
+        const next = this.pending;
+        this.pending = undefined;
+        if (next && this.instance) this.schedule(next);
+      }
+    };
+    return (this.pendingProjection = Promise.resolve().then(run));
+  }
+  private async projectRevision(
+    revision: number,
+    gap: boolean,
+    held: number,
+    edit?: ProjectionInput,
+  ) {
+    const projector = this.projector;
+    if (!projector) throw new Error('Voxel Worker disposed');
+    // A replacement cover shares the one subscriber. It can displace
+    // the installed WASM state, never the still visible GPU bindings.
+    while (projector.flight) await projector.flight;
+    if (!this.instance || this.projector !== projector || revision !== this.revision) return;
+    const sent = this.supports.length;
+    // Coalescing discards intermediate commands. The current snapshot
+    // covers the entire dirty union, including bricks emptied by undo.
+    const full = !edit || edit instanceof Set || gap || projector.installed !== this;
+    const job = full ? this.currentCut() : edit;
+    const result = await projector.run(this, {
+      install: !full
+        ? undefined
+        : {
+            module: this.module,
+            records: this.source!.records,
+            generation: this.source!.base.generation,
+          },
+      revision,
+      held: held + this.instance!.memory.buffer.byteLength,
+      ...job,
+      supports: this.supports.slice(full ? 0 : this.sentSupports),
+    });
+    this.sentSupports = sent;
+    if (!this.instance || !this.projector || revision !== this.revision) return;
+    this.workerBytes = result.memory;
+    if (full && edit) this.sink!.replace();
+    await this.stage(result, !!edit);
+  }
+  private currentCut() {
+    this.refresh();
+    const rows: VoxelChange[] = [];
+    const api = this.instance!;
+    const count = voxelResult(api.save(0, 0));
+    for (let i = 0; i < count; i++) {
+      if (i) voxelResult(api.save(i, 0));
+      const v = this.results;
+      rows.push({
+        tile: v[0]!,
+        x: v[1]!,
+        y: v[2]!,
+        z: v[3]!,
+        before: v[4]!,
+        after: v[5]!,
+      });
+    }
+    return { changes: rows, cut: this.results[6]! };
+  }
+  private async stage(result: VoxelOutput, publish: boolean) {
     const sink = this.sink!;
-    const full = initial || !!this.projection;
-    let page: Int32Array | undefined;
-    try {
-      const count = voxelPageResult(abi, abi.project(Number(full)));
-      for (let i = 0; i < count; i++) {
-        const ptr = voxelPageResult(abi, abi.page(i));
-        page = new Int32Array(abi.memory.buffer, ptr, 16);
-        if (!this.upload(page)) throw new Error('Voxel page refused');
-        page = undefined;
+    for (const data of result.pages) {
+      await sink.write(() => {
+        if (
+          this.instance &&
+          result.revision === this.revision &&
+          !this.upload(new Int32Array(data, 0, 16))
+        )
+          throw new Error('Voxel page refused');
+      });
+      if (!this.instance || result.revision !== this.revision) {
+        sink.cancel();
+        return;
       }
-      for (let i = 0; ; i++) {
-        const row = voxelResult(abi.anchor(i));
-        if (!row) break;
-        sink.anchor((row >>> 1) - 1, (row & 1) !== 0);
-      }
-      if (!sink.ready()) throw new Error('Voxel projection refused');
-      if (!initial) sink.publish();
-      this.projection = undefined;
-    } catch (cause) {
-      sink.cancel();
-      if (initial) throw cause;
-      // A full subscription can reclaim pending slots. Only a new edit or
-      // replacement cover can change the inputs after that attempt fails.
-      const retry = !full && !(cause instanceof VoxelPageError && cause.intrinsic);
-      const published = this.projection?.published ?? this.revision - 1;
-      const stage = page ? `upload tile ${page[0]} brick [${page.subarray(10, 13)}]` : 'projection';
-      const error = new Error(
-        `Voxel ${stage} ${retry ? 'pending full refresh' : 'blocked'}: generation ${this.generation.generation}, committed ${this.revision}, published ${published}: ${cause}`,
-        { cause },
-      );
-      this.projection = { published, retry, error };
-      // Report outside the transaction so a listener cannot reject a committed edit.
-      queueMicrotask(() => globalThis.reportError?.(error));
+    }
+    for (const row of result.anchors) sink.anchor((row >>> 1) - 1, (row & 1) !== 0);
+    if (!sink.ready()) throw new Error('Voxel projection refused');
+    this.published = result.revision;
+    this.projectedResident = result.resident;
+    this.lights = result.models;
+    if (publish) {
+      this.publishAttachments();
+      sink.publish();
+      this.onPublished?.();
     }
   }
   support(c: VoxelCell) {
     voxelAddress(c);
     const required = voxelResult(this.abi.support(c.tile, c.x, c.y, c.z));
-    const i = this.anchors++;
+    this.supports.push(c);
+    const i = this.supports.length - 1;
     if (required > 65535) this.sink?.anchor(i, false);
     return required & 65535;
   }
@@ -473,7 +590,7 @@ export class VoxelRuntime {
     return this.revisionValue;
   }
   get memoryBytes() {
-    return this.abi.memory.buffer.byteLength;
+    return this.abi.memory.buffer.byteLength + this.workerBytes;
   }
   /** Scratch copy, overwritten by the next output read. */
   get output() {
@@ -627,13 +744,22 @@ export class VoxelRuntime {
       const accepted = this.failure >= 0;
       if (accepted) {
         this.revisionValue++;
-        if (this.sink) this.project(api);
+        this.enqueue(changes, cut);
       }
       return accepted;
     } finally {
       this.busy = false;
       if (this.instance) this.refresh();
     }
+  }
+  async settleProjection() {
+    while (this.pendingProjection) await this.pendingProjection;
+  }
+  stopProjection() {
+    this.projector?.release(this);
+    this.projector = undefined;
+    this.pending = undefined;
+    this.workerBytes = 0;
   }
   retainUntil(signal: AbortSignal) {
     this.lifetime = signal;
@@ -649,16 +775,25 @@ export class VoxelRuntime {
     this.source = undefined;
     this.words = new Uint32Array(0);
     this.results = new Float64Array(0);
-    this.projection = undefined;
+    this.stopProjection();
     this.sink?.dispose();
   }
 }
 export type { VoxelPoint, VoxelPageSink, VoxelGeneration, VoxelDeltaCell };
 
 type CoverOp = 'palette' | 'block' | 'demand' | 'tile';
-type VoxelCommand = { kind: 'record'; op: CoverOp; args: number[]; data: Uint8Array };
+type VoxelCommand = {
+  kind: 'record';
+  op: CoverOp;
+  args: number[];
+  data: Uint8Array;
+};
 export type CoverBase = { kind: 'base'; generation: VoxelGeneration };
-export type QueryCut = { kind: 'cut'; cut: ReturnType<VoxelRuntime['save']>; detached: bigint[] };
+export type QueryCut = {
+  kind: 'cut';
+  cut: ReturnType<VoxelRuntime['save']>;
+  detached: bigint[];
+};
 export type QueryCover = CoverBase | VoxelCommand | QueryCut;
 
 function recordKey(op: CoverOp, args: number[], data: Uint8Array) {
@@ -672,9 +807,9 @@ function recordKey(op: CoverOp, args: number[], data: Uint8Array) {
 /** Record only the verified inputs needed to install a cover. Validation-only grid
  * and placement probes, pages, projection subscriptions and memory views never cross ports. */
 class QuerySource {
-  private readonly base: CoverBase;
+  readonly base: CoverBase;
   private used = 0;
-  private readonly records: VoxelCommand[] = [];
+  readonly records: VoxelCommand[] = [];
   private readonly detached = new Set<bigint>();
   private admission = { pins: 0, bytes: 0 };
   private readers = 0;
@@ -739,7 +874,11 @@ class QuerySource {
     if (this.current?.revision !== runtime.revision)
       this.current = {
         revision: runtime.revision,
-        block: { kind: 'cut', cut: runtime.save(), detached: [...this.detached] },
+        block: {
+          kind: 'cut',
+          cut: runtime.save(),
+          detached: [...this.detached],
+        },
       };
     admission.pins++;
     admission.bytes = retained;
@@ -748,5 +887,256 @@ class QuerySource {
       admission.pins--;
       if (!--this.readers) admission.bytes -= this.used;
     });
+  }
+}
+type VoxelJob = {
+  install?: {
+    module: WebAssembly.Module;
+    records: readonly VoxelCommand[];
+    generation: VoxelGeneration;
+  };
+  revision: number;
+  held: number;
+  changes: readonly VoxelChange[];
+  cut: number;
+  supports: VoxelCell[];
+};
+interface VoxelOutput {
+  revision: number;
+  pages: ArrayBuffer[];
+  anchors: number[];
+  models: Map<string, number>;
+  resident: number;
+  memory: number;
+  error?: string;
+  intrinsic?: boolean;
+}
+
+// Self-contained because the installed SDK is a single module. Only verified
+// cover records and committed cells cross this port, never cues or WebGL objects.
+class VoxelProjectionKernel {
+  declare private abi: VoxelAbi;
+  declare private offset: number;
+  declare private sequence: number;
+  declare private phase: string;
+  constructor() {
+    const port = globalThis as typeof globalThis & {
+      onmessage: (e: MessageEvent<VoxelJob>) => void;
+      postMessage: (out: VoxelOutput, transfer: ArrayBuffer[]) => void;
+    };
+    port.onmessage = ({ data }) => {
+      const out = this.project(data);
+      port.postMessage(out, out.pages);
+    };
+  }
+  private result(n: number) {
+    if (n < 0) throw new Error('Voxel ' + this.phase + ' refused (' + n + ')');
+    return n;
+  }
+  private input(data: Uint8Array) {
+    const at = this.result(this.abi.reserve(data.length));
+    new Uint8Array(this.abi.memory.buffer, at, data.length).set(data);
+  }
+  private install(
+    { module, records, generation: g }: NonNullable<VoxelJob['install']>,
+    held: number,
+    initial: VoxelJob,
+  ) {
+    this.abi = new WebAssembly.Instance(module).exports as WebAssembly.Exports & VoxelAbi;
+    for (const { op, data, args } of records) {
+      this.input(data);
+      this.result((this.abi[op] as (...args: number[]) => number)(...args));
+    }
+    for (const deck of g.decks ?? []) this.result(this.abi.deck(...deck));
+    const encoder = new TextEncoder();
+    for (const c of initial.changes)
+      this.result(this.abi.change(c.tile, c.x, c.y, c.z, c.before, c.after, 0));
+    this.sequence = initial.revision;
+    this.input(encoder.encode(g.world + g.digest));
+    this.offset = this.result(
+      this.abi.open(
+        encoder.encode(g.world).length,
+        g.generation,
+        g.pages,
+        g.edits,
+        g.steps,
+        this.sequence,
+        initial.cut,
+        held,
+      ),
+    );
+  }
+  private page(i: number, available: number) {
+    const ptr = this.result(this.abi.page(i));
+    const source = this.abi.memory.buffer;
+    const row = new Int32Array(source, ptr, 16);
+    const fields = [
+      [1, row[2]! * 8],
+      [3, row[4]! * 4],
+      [5, row[6]! * 12],
+      [7, row[7] ? 4096 : 0],
+      [8, row[9]!],
+      [14, row[1] ? 52 : 0],
+    ] as const;
+    const size = fields.reduce((sum, [, n]) => sum + n, 64);
+    if (size > available) throw new Error('Voxel staging capacity exceeded');
+    const data = new ArrayBuffer(size);
+    const header = new Int32Array(data, 0, 16);
+    header.set(row);
+    let at = 64;
+    for (const [k, n] of fields) {
+      if (n) new Uint8Array(data, at, n).set(new Uint8Array(source, row[k]!, n));
+      header[k] = (n || k === 1) && row[k] ? at : 0;
+      at += n;
+    }
+    return data;
+  }
+  private models(out: VoxelOutput) {
+    for (let tile = 0; ; tile++) {
+      const ptr = this.abi.model_page(tile);
+      if (ptr < 0) break;
+      if (!ptr) continue;
+      const ids = new Uint16Array(this.abi.memory.buffer, ptr, 4096);
+      const values = new Float64Array(this.abi.memory.buffer, this.offset, 16);
+      const [x, y, z] = values.slice(10, 13).map((v) => 16 * v);
+      for (let j = 0; j < ids.length; j++) {
+        if (!ids[j]) continue;
+        this.result(this.abi.inspect(tile, x! + (j & 15), y! + (j >> 8), z! + ((j >> 4) & 15)));
+        if (values[4]) out.models.set(tile + '/' + j, values[4]);
+      }
+    }
+  }
+  private project(job: VoxelJob) {
+    const out: VoxelOutput = {
+      revision: job.revision,
+      pages: [],
+      anchors: [],
+      models: new Map(),
+      resident: 0,
+      memory: 0,
+    };
+    try {
+      this.phase = 'installation';
+      if (job.install) this.install(job.install, job.held, job);
+      for (const c of job.supports) this.result(this.abi.support(c.tile, c.x, c.y, c.z));
+      this.phase = 'commit';
+      if (!job.install) {
+        this.abi.begin();
+        for (const c of job.changes)
+          this.result(
+            this.abi.change(c.tile, c.x, c.y, c.z, c.before, c.after, Number(job.cut >= 0)),
+          );
+        this.result(this.abi.apply(this.sequence, job.cut, 0));
+        this.sequence++;
+      }
+      this.phase = job.install ? 'snapshot' : 'incremental';
+      const count = this.abi.project();
+      if (count === -11 || count === -12) {
+        const row = new Float64Array(this.abi.memory.buffer, this.abi.refused(), 10);
+        out.intrinsic = count === -12 || row[7] === 0;
+        throw new Error(
+          'Voxel brick [' +
+            row.subarray(0, 3) +
+            '] ' +
+            (count === -12
+              ? 'missing sky sample [' + row.subarray(3, 6) + ']'
+              : 'capacity exceeded ' + row[5] + ' / ' + row[6]),
+        );
+      }
+      this.result(count);
+      out.resident = new Float64Array(this.abi.memory.buffer, this.offset, 16)[15]!;
+      this.phase = 'page';
+      let bytes = job.held;
+      for (let i = 0; i < count; i++) {
+        const data = this.page(i, 2 ** 29 - bytes - this.abi.memory.buffer.byteLength);
+        bytes += data.byteLength;
+        out.pages.push(data);
+      }
+      for (let i = 0; ; i++) {
+        const row = this.result(this.abi.anchor(i));
+        if (!row) break;
+        out.anchors.push(row);
+      }
+      this.phase = 'model';
+      this.models(out);
+      out.memory = this.abi.memory.buffer.byteLength;
+    } catch (error) {
+      out.error = String(error);
+      out.pages = [];
+    }
+    return out;
+  }
+}
+
+class VoxelProjector {
+  private readonly worker: Worker;
+  readonly owners = new Set<VoxelRuntime>();
+  installed?: VoxelRuntime;
+  flight?: Promise<void>;
+  release(owner: VoxelRuntime) {
+    if (this.installed === owner) this.installed = undefined;
+    this.owners.delete(owner);
+    if (!this.owners.size) this.stop();
+  }
+  private reject?: (error: Error) => void;
+  private failure?: Error;
+  constructor() {
+    const url = URL.createObjectURL(
+      new Blob(['new (' + VoxelProjectionKernel.toString() + ')()'], {
+        type: 'text/javascript',
+      }),
+    );
+    try {
+      this.worker = new Worker(url, { name: 'Ashfox voxel projection' });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    this.worker.onerror = (event) => {
+      event.preventDefault();
+      this.stop(new Error('Voxel Worker failed: ' + event.message));
+    };
+    this.worker.addEventListener('messageerror', () =>
+      this.stop(new Error('Voxel Worker lost output')),
+    );
+  }
+  run(owner: VoxelRuntime, job: VoxelJob) {
+    this.installed = owner;
+    const result = new Promise<VoxelOutput>((resolve, reject) => {
+      if (this.failure) return reject(this.failure);
+      const timer = setTimeout(() => this.stop(new Error('Voxel Worker timed out')), 30000);
+      this.reject = (e) => {
+        clearTimeout(timer);
+        reject(e);
+      };
+      this.worker.onmessage = ({ data }: MessageEvent<VoxelOutput>) => {
+        clearTimeout(timer);
+        if (data.revision !== job.revision) return reject(new Error('Stale voxel Worker output'));
+        if (data.error) return reject(new VoxelPageError(data.error, !!data.intrinsic));
+        resolve(data);
+      };
+      try {
+        this.worker.postMessage(job);
+      } catch (e) {
+        clearTimeout(timer);
+        reject(e);
+      }
+    });
+    const done = () => {
+      this.worker.onmessage = null;
+      this.reject = undefined;
+      this.flight = undefined;
+    };
+    this.flight = result.then(done, done);
+    return result;
+  }
+  private stop(error = new Error('Voxel Worker disposed')) {
+    this.worker.terminate();
+    this.failure = error;
+    this.reject?.(error);
+    for (const owner of this.owners) {
+      if (owner.pendingProjection) continue;
+      owner.projectionError = error;
+      globalThis.reportError?.(error);
+    }
   }
 }

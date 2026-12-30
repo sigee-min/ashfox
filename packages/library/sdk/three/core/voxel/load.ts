@@ -114,6 +114,13 @@ function rejectVoxelCover(error: unknown, current: boolean, remember: () => void
   throw error;
 }
 
+async function settleVoxelStill(linked: VoxelView, recover: () => Promise<void>) {
+  await recover();
+  await linked.runtime.settleProjection();
+  if (linked.runtime.projectionError) throw linked.runtime.projectionError;
+  if (!linked.arena.current()) throw new Error('Voxel projection unavailable');
+}
+
 function stageVoxelCover(
   linked: VoxelView,
   open: (
@@ -148,6 +155,7 @@ function stageVoxelCover(
       releaseFence();
       rejected = undefined;
       pending?.abort();
+      linked.runtime.stopProjection();
       linked.arena.dispose();
     },
     { signal },
@@ -237,6 +245,7 @@ function stageVoxelCover(
   const settled = () => active.signature === requested.signature && linked.arena.current();
   return {
     stage,
+    settleStill: () => settleVoxelStill(linked, recover),
     replace,
     has: (key: string) => active.keys.has(key),
     settled,
@@ -332,6 +341,8 @@ async function loadRegionalVoxels(
   renderer: THREE.WebGLRenderer,
   fetchFn: typeof fetch,
   signal: AbortSignal,
+  uploads: VoxelMount['uploads'],
+  projected: () => void,
   layers: VoxelMount['layers'],
   prepare: VoxelMount['prepare'],
   sight: () => VoxelSight,
@@ -393,6 +404,8 @@ async function loadRegionalVoxels(
         },
         {
           root: buildings,
+          uploads,
+          signal: pin,
           shadowOnly: cover.shadowOnly,
           sources,
           layers,
@@ -409,6 +422,10 @@ async function loadRegionalVoxels(
         pin,
         previous,
       );
+      opened.runtime.onPublished = () => {
+        contacts.publish();
+        projected();
+      };
       return {
         ...opened,
         release() {
@@ -432,7 +449,10 @@ async function loadRegionalVoxels(
   const { stage } = stream;
   return {
     operations,
-    projectionReady: () => linked.arena.current() && !linked.runtime.projectionError,
+    projectionReady: () =>
+      linked.arena.current() &&
+      !linked.runtime.pendingProjection &&
+      !linked.runtime.projectionError,
     primary: voxelPrimary(linked, operations, meters),
     batches: (): RegionalBlockBatches => contacts.batches,
     contacts,

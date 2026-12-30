@@ -2,10 +2,9 @@
 //! Never overwrite a range referenced by the current picture.
 //! Bevy owns view, shadow and depth draws.
 use super::trim::{DetailSet, VisibilityPage};
-use crate::regional::voxels::{Illuminate, Layout, Section};
+use crate::regional::voxels::Section;
 use ashfox_voxel_core::{
-    Budget, CELLS, Draw as DrawUpdate, Error, Geometry, Lighting, Projection, Quad, Revision, Tile,
-    World, WorldDiff, ground_vertices,
+    Budget, CELLS, Error, Geometry, Lighting, Projection, Quad, Tile, World, WorldDiff,
 };
 use bevy::{
     camera::primitives::Aabb,
@@ -221,8 +220,6 @@ pub struct Arena {
     upload_peak: AtomicU64,
     banks: Vec<Bank>,
     scratch: Vec<u8>,
-    shell: Vec<[u8; 2]>,
-    terrain: Vec<[u8; 4]>,
     active: Vec<Draw>,
     initial: usize,
     next: Vec<(usize, Draw)>,
@@ -232,6 +229,7 @@ pub struct Arena {
     device: RenderDevice,
     queue: RenderQueue,
     revision: Option<(u64, u64)>,
+    resident: usize,
 }
 
 impl Arena {
@@ -312,8 +310,6 @@ impl Arena {
             upload_peak: AtomicU64::new(0),
             banks,
             scratch: Vec::new(),
-            shell: vec![[0; 2]; 6 * CELLS],
-            terrain: Vec::new(),
             initial: tiles,
             active,
             next: Vec::with_capacity(drawable.len()),
@@ -323,6 +319,7 @@ impl Arena {
             device: device.clone(),
             queue: queue.clone(),
             revision: None,
+            resident: 0,
         })
     }
 
@@ -488,79 +485,61 @@ impl Arena {
         }
     }
 
-    fn light(
-        &mut self,
-        tile: usize,
-        draw: &Draw,
-        lighting: Lighting,
-        quads: &[Quad],
-        shade: impl FnOnce(&mut [[u8; 2]]) -> Result<(), Error>,
-        corner: impl FnMut([i32; 3], usize) -> Result<[u8; 4], Error>,
-    ) -> Result<(), Error> {
-        if quads.is_empty() {
-            return Ok(());
-        }
-        match lighting {
-            Lighting::Ground(_) => {
-                self.terrain.resize(4 * quads.len(), [0; 4]);
-                ground_vertices(&mut self.terrain, quads, corner)?;
-                self.write_corners(tile, draw, self.terrain[..quads.len() * 4].as_flattened());
-            }
-            Lighting::Structure { .. } => {
-                shade(&mut self.shell)?;
-                self.write(draw.bank, draw.light, self.shell.as_flattened());
-            }
-            Lighting::Unlit => return Err(Error::Invalid),
-        }
-        Ok(())
-    }
-
-    /// Upload the cold revision once and return its draw ranges in tile order.
-    pub fn populate(
+    fn stage(
         &mut self,
         world: &Projection,
-        layout: &Layout,
         materials: &[u32],
-    ) -> Result<&[Draw], Error> {
-        if self.revision.is_some() {
-            return Err(Error::Unavailable);
+        pages: &LitPages,
+        limit: u64,
+    ) -> Result<bool, Error> {
+        if self.next.is_empty() {
+            self.reset()
         }
-        if world.tile_count() != self.active.len() {
-            return Err(Error::Invalid);
-        }
-        self.reset();
-        for i in 0..world.tile_count() {
-            let draw = match world.geometry(i) {
-                Some(page) => {
-                    self.geometry(i, page, materials, world.tile(i).ok_or(Error::Unavailable)?)?
-                }
-                None => self.active[i],
+        let mut spent = 0;
+        for (i, bytes) in &pages[self.next.len()..] {
+            let i = *i;
+            let Some(tile) = world.tile(i) else {
+                let old = self.active.get(i).copied().unwrap_or_default();
+                self.next.push((
+                    i,
+                    Draw {
+                        bank: old.bank,
+                        shore: old.shore,
+                        ..Default::default()
+                    },
+                ));
+                continue;
             };
+            let page = world.geometry(i).ok_or(Error::Unavailable)?;
+            let cost = 4 * words(
+                page.0.palette().faces().len(),
+                page.1.len(),
+                matches!(tile.lighting, Lighting::Ground(_)),
+            ) as u64;
+            if spent > 0 && cost > limit.saturating_sub(spent) {
+                return Ok(false);
+            }
+            spent += cost;
+            let draw = self.geometry(i, page, materials, tile)?;
+            if !bytes.is_empty() {
+                if tile.placement.id != 0
+                    && let Some(detail) = self
+                        .details
+                        .iter_mut()
+                        .find(|d| d.placement == tile.placement.id)
+                {
+                    if self.revision.is_none() {
+                        detail.load(tile.key, bytes)
+                    } else {
+                        detail.update(tile.key, bytes)
+                    }
+                }
+                self.write_corners(i, &draw, bytes);
+            }
             self.next.push((i, draw));
         }
-        layout.illuminate(world, |i, bytes| {
-            let draw = self.next[i].1;
-            if let Some(tile) = world.tile(i)
-                && tile.placement.id != 0
-                && let Some(detail) = self
-                    .details
-                    .iter()
-                    .find(|d| d.placement == tile.placement.id)
-            {
-                detail.load(tile.key, bytes);
-            }
-            self.write_corners(i, &draw, bytes);
-            Ok(())
-        })?;
-        for detail in &mut self.details {
-            detail.initialize(&self.queue);
-        }
-        self.flush()?;
-        self.exchange();
-        self.revision = Some((world.revision().generation, world.revision().revision));
-        Ok(&self.active)
+        Ok(true)
     }
-
     fn reset(&mut self) {
         self.next.clear();
         for detail in &mut self.details {
@@ -597,68 +576,30 @@ impl Arena {
     }
 
     /// Expose the staged draw only after the complete upload succeeds.
-    pub fn publish<'a>(
-        &mut self,
-        pending: DrawUpdate<'_, 'a>,
-        materials: &[u32],
-        diff: &WorldDiff,
-    ) -> Result<Revision<'a>, Error> {
-        if Some((
-            pending.current().revision().generation,
-            pending.current().revision().revision,
-        )) != self.revision
-        {
-            return Err(Error::Stale);
-        }
-        self.reset();
-        for (slot, d) in pending.dirty().iter().enumerate() {
-            let i = d.tile;
-            let tile = pending.current().tile(i).ok_or(Error::Unavailable)?;
-            if tile.demand != ashfox_voxel_core::Demand::Draw {
-                continue;
-            }
-            let page = if d.geometry {
-                pending.geometry(slot)
-            } else {
-                pending.current().geometry(i)
-            }
-            .ok_or(Error::Unavailable)?;
-            let draw = self.geometry(i, page, materials, tile)?;
-            self.light(
-                i,
-                &draw,
-                tile.lighting,
-                page.1,
-                |out| pending.shade(slot, out),
-                |at, f| pending.corner(slot, at, f),
-            )?;
-            if !page.1.is_empty()
-                && tile.placement.id != 0
-                && let Some(detail) = self
-                    .details
+    fn publish(&mut self, view: &Projection, diff: Option<&WorldDiff>) -> Result<(), Error> {
+        if let Some(diff) = diff {
+            self.switched.clear();
+            self.switched.extend(
+                self.details
                     .iter_mut()
-                    .find(|d| d.placement == tile.placement.id)
-            {
-                detail.update(tile.key, self.shell.as_flattened());
+                    .filter_map(|s| s.stage(&self.queue, diff)),
+            );
+        } else {
+            for detail in &mut self.details {
+                detail.initialize(&self.queue);
             }
-            self.next.push((i, draw));
         }
-        self.switched.clear();
-        self.switched.extend(
-            self.details
-                .iter_mut()
-                .filter_map(|s| s.stage(&self.queue, diff)),
-        );
         self.flush()?;
-        let committed = pending.publish();
         self.exchange();
+        let committed = view.revision();
         self.revision = Some((committed.generation, committed.revision));
+        self.resident = view.resident();
         for &(id, slot) in &self.switched {
             for detail in &mut self.details {
                 detail.commit(id, slot);
             }
         }
-        Ok(committed)
+        Ok(())
     }
 }
 
@@ -709,21 +650,14 @@ pub(super) fn terrain_owner(tile: &Tile, side: i32) -> TileKey {
 }
 
 impl Picture {
-    pub(crate) fn usage(&self) -> (u64, u64) {
+    pub(crate) fn usage(&self) -> (u64, u64, usize) {
         (
             self.arena.buffers.iter().map(|b| b.size()).sum(),
             self.arena.upload_peak.load(Ordering::Relaxed),
+            self.arena.resident,
         )
     }
 
-    fn new(
-        ecs: &mut Ecs,
-        open: &OpenWorld,
-        live: &Resident,
-        cover: &crate::regional::voxels::Cover,
-    ) -> Result<Self, Error> {
-        live.subscribe(|view| Self::upload(ecs, open, live, cover, view))
-    }
     fn upload(
         ecs: &mut Ecs,
         open: &OpenWorld,
@@ -731,7 +665,6 @@ impl Picture {
         cover: &crate::regional::voxels::Cover,
         world: &Projection,
     ) -> Result<Self, Error> {
-        let layout = live.borrow_layout();
         let linked = live.borrow_linked();
         let snapshot = live.snapshot();
         let materials: Vec<_> = linked
@@ -754,7 +687,7 @@ impl Picture {
                 details.insert(id, (pages, 0));
             }
         }
-        arena.populate(world, layout, &materials)?;
+
         let mut declared = HashMap::new();
         for (&id, (_, name, _)) in &linked.owners {
             let Some((at, _)) = cover.parts.get(name) else {
@@ -974,10 +907,10 @@ impl Picture {
         }
     }
 
-    pub(crate) fn project<'a>(
+    fn activate(
         &mut self,
         ecs: &mut Ecs,
-        pending: DrawUpdate<'_, 'a>,
+        view: &Projection,
         snapshot: &ashfox_voxel_core::Snapshot,
         diff: &WorldDiff,
         meters: f64,
@@ -991,30 +924,15 @@ impl Picture {
         {
             return Err(Error::Unavailable);
         }
-        let records = pending
-            .dirty()
-            .iter()
-            .map(|d| {
-                let t = *pending.current().tile(d.tile).ok_or(Error::Unavailable)?;
-                Ok((d.tile, t))
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
+        let revision = view.revision();
         let mut changed = Vec::new();
-        for (slot, d) in pending.dirty().iter().enumerate() {
-            if let Some(shell) = self.casters.get(&d.tile) {
-                let page = if d.geometry {
-                    pending.geometry(slot)
-                } else {
-                    pending.current().geometry(d.tile)
-                }
-                .ok_or(Error::Unavailable)?;
-                changed.push((
-                    d.tile,
-                    shell.rebuild(&mut ecs.resource_mut(), page, snapshot),
-                ));
+        for &(i, _) in &self.arena.next {
+            if let Some(shell) = self.casters.get(&i) {
+                let page = view.geometry(i).ok_or(Error::Unavailable)?;
+                changed.push((i, shell.rebuild(&mut ecs.resource_mut(), page, snapshot)));
             }
         }
-        let revision = self.arena.publish(pending, &self.materials, diff)?;
+        self.arena.publish(view, Some(diff))?;
         for (i, groups) in changed {
             self.casters.get_mut(&i).unwrap().groups = groups;
             for entity in &mut self.draws[i][CASTERS + 1..] {
@@ -1029,7 +947,14 @@ impl Picture {
         }
         self.owners.resize(self.arena.active.len(), None);
         self.draws.resize(self.arena.active.len(), [None; GROUPS]);
-        for (i, tile) in records {
+        for (i, _) in std::mem::take(&mut self.arena.next) {
+            let Some(tile) = view.tile(i).copied() else {
+                self.owners[i] = None;
+                for id in std::mem::take(&mut self.draws[i]).into_iter().flatten() {
+                    ecs.despawn(id);
+                }
+                continue;
+            };
             if tile.demand != ashfox_voxel_core::Demand::Draw {
                 continue;
             }
@@ -1056,27 +981,6 @@ impl Picture {
             .expect("validated brick origin");
         }
         Ok(revision.revision)
-    }
-
-    // Stage every fallible draw before replacing the visible entities.
-    fn stage(
-        ecs: &mut Ecs,
-        open: &OpenWorld,
-        resident: &Resident,
-        cover: &crate::regional::voxels::Cover,
-    ) -> Result<Self, Error> {
-        let mut next = Self::new(ecs, open, resident, cover)?;
-        if let Err(why) = next.draw(
-            ecs,
-            &resident.snapshot(),
-            &open.stream,
-            open.index.header.block_meters,
-            None,
-        ) {
-            next.despawn(ecs);
-            return Err(why);
-        }
-        Ok(next)
     }
 
     fn draw(
@@ -1120,11 +1024,172 @@ impl Picture {
     }
 }
 
+type LitPages = Vec<(usize, Vec<u8>)>;
+type ProjectionTask = bevy::tasks::Task<(Result<LitPages, Error>, Option<WorldDiff>)>;
+struct Flight {
+    live: Arc<Resident>,
+    revision: u64,
+    diff: Option<WorldDiff>,
+    task: Option<ProjectionTask>,
+    pages: LitPages,
+    cold: Option<Picture>,
+}
+
+#[derive(Default)]
+pub(crate) struct Subscriber {
+    flight: Option<Flight>,
+    pending: Option<Vec<ashfox_voxel_core::Cell>>,
+}
+impl Subscriber {
+    pub(crate) fn edit(&mut self, live: Arc<Resident>, mut diff: WorldDiff) {
+        diff.cues.clear();
+        if self.flight.is_none() {
+            self.start(live, diff.result, Some(diff));
+        } else {
+            // A revision gap requires a complete snapshot. Bound the union by
+            // the same edit reservation, saturating to the whole cover.
+            let dirty = self.pending.get_or_insert_with(Vec::new);
+            if dirty.len() < BUDGET.edits {
+                dirty.extend(diff.bricks);
+                dirty.sort_unstable();
+                dirty.dedup();
+                dirty.truncate(BUDGET.edits);
+            }
+        }
+    }
+    pub(crate) fn staging(&self) -> u64 {
+        self.flight
+            .as_ref()
+            .map_or(0, |f| f.pages.iter().map(|(_, p)| p.len() as u64).sum())
+    }
+    fn start(&mut self, live: Arc<Resident>, revision: u64, diff: Option<WorldDiff>) {
+        let target = live.clone();
+        let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(async move {
+            let result = target.project(revision, diff.as_ref());
+            (result, diff)
+        });
+        self.flight = Some(Flight {
+            live,
+            revision,
+            diff: None,
+            task: Some(task),
+            pages: Vec::new(),
+            cold: None,
+        });
+    }
+    fn ready(&mut self, live: &Arc<Resident>, revision: u64) -> Result<bool, Error> {
+        use bevy::tasks::{block_on, poll_once};
+        if let Some(job) = &mut self.flight {
+            let current = Arc::ptr_eq(&job.live, live) && job.revision == revision;
+            if let Some(task) = &mut job.task {
+                let Some((result, diff)) = block_on(poll_once(task)) else {
+                    return Ok(false);
+                };
+                job.task = None;
+                if current {
+                    job.pages = result?;
+                    job.diff = diff;
+                }
+            }
+            if current {
+                return Ok(true);
+            }
+        }
+        // A superseded job advanced the CPU subscriber but not the draw.
+        // Rebuild once from the latest root, including the union of pending edits.
+        self.pending = None;
+        self.start(live.clone(), revision, None);
+        Ok(false)
+    }
+}
+enum Activation {
+    Waiting,
+    Edited,
+    Replace(Box<Picture>),
+}
+
+fn advance_projection(
+    ecs: &mut Ecs,
+    open: &mut OpenWorld,
+    live: &Arc<Resident>,
+    cover: &crate::regional::voxels::Cover,
+) -> Result<Activation, Error> {
+    let mut subscriber = std::mem::take(&mut open.picture.projection);
+    let revision = open.base.revision;
+    let result = (|| {
+        if !subscriber.ready(live, revision)? {
+            return Ok(Activation::Waiting);
+        }
+        let job = subscriber.flight.as_mut().unwrap();
+        live.with(|r| {
+            let lock = r
+                .state
+                .projection
+                .try_lock()
+                .map_err(|_| Error::Unavailable)?;
+            let view = lock.as_ref().ok_or(Error::Unavailable)?;
+            if view.revision() != live.snapshot().revision() {
+                return Err(Error::Stale);
+            }
+            let config = ecs.resource::<crate::regional::AshfoxRegionalConfig>();
+            let limit = if config.still {
+                u64::MAX
+            } else {
+                config.budget.upload_bytes
+            };
+            if let Some(diff) = &job.diff {
+                let picture = open.picture.pages.as_mut().ok_or(Error::Stale)?;
+                if !picture
+                    .arena
+                    .stage(view, &picture.materials, &job.pages, limit)?
+                {
+                    return Ok(Activation::Waiting);
+                }
+                picture.activate(
+                    ecs,
+                    view,
+                    &live.snapshot(),
+                    diff,
+                    open.index.header.block_meters,
+                    &open.stream,
+                )?;
+                return Ok(Activation::Edited);
+            }
+            if job.cold.is_none() {
+                job.cold = Some(Picture::upload(ecs, open, live, cover, view)?)
+            }
+            let next = job.cold.as_mut().unwrap();
+            if !next.arena.stage(view, &next.materials, &job.pages, limit)? {
+                return Ok(Activation::Waiting);
+            }
+            next.arena.publish(view, None)?;
+            next.arena.next.clear();
+            if let Err(why) = next.draw(
+                ecs,
+                &live.snapshot(),
+                &open.stream,
+                open.index.header.block_meters,
+                None,
+            ) {
+                job.cold.take().unwrap().despawn(ecs);
+                return Err(why);
+            }
+            Ok(Activation::Replace(Box::new(job.cold.take().unwrap())))
+        })
+    })();
+    if matches!(result, Ok(Activation::Waiting)) {
+        open.picture.projection = subscriber
+    }
+    result
+}
+
 pub(super) fn sync(ecs: &mut Ecs) {
     ecs.resource_scope(|ecs, mut state: Mut<AshfoxRegionalState>| {
         let state = &mut *state;
         for open in state.open.iter_mut().chain(&mut state.next) {
-            let Some(live) = &open.voxels else { continue };
+            let Some(live) = open.voxels.clone() else {
+                continue;
+            };
             if !open.picture.voxel_ready {
                 continue;
             }
@@ -1156,8 +1221,12 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     open.incoming = Some((cover, candidate));
                     continue;
                 }
-                let mut next = match Picture::stage(ecs, open, &candidate, &cover) {
-                    Ok(next) => next,
+                let mut next = match advance_projection(ecs, open, &candidate, &cover) {
+                    Ok(Activation::Replace(next)) => *next,
+                    Ok(_) => {
+                        open.incoming = Some((cover, candidate));
+                        continue;
+                    }
                     Err(why) => {
                         drop(book);
                         open.reject(Some(cover), CoverFailure::voxel("voxel pages", why));
@@ -1189,29 +1258,39 @@ pub(super) fn sync(ecs: &mut Ecs) {
             }
             let live = live.live.load();
             let snapshot = live.snapshot();
-            // A failed incremental upload leaves the previous draw intact. Reuse
-            // the normal cover subscription to replace it, including trim banks.
-            if let Some(pages) = &open.picture.pages
-                && !pages.current(open)
-                && let Some(cover) = &open.cover
-            {
-                if !open.rejected(cover) {
-                    open.picture.models.prepared = None;
-                    open.incoming = Some((cover.clone(), Arc::clone(&live)));
-                }
-                continue;
-            }
             if open.failure.is_some() {
                 continue;
             }
-            if open.picture.pages.is_none() {
-                let Some(cover) = &open.cover else {
+            if open
+                .picture
+                .pages
+                .as_ref()
+                .is_none_or(|pages| !pages.current(open))
+            {
+                let Some(cover) = open.cover.clone() else {
                     continue;
                 };
-                match Picture::stage(ecs, open, &live, cover) {
-                    Ok(picture) => {
-                        open.picture.pages = Some(picture);
+                // Reuse the cover transition for a revision gap. The fragments
+                // must bind the replacement arena before either becomes visible.
+                if open.picture.pages.is_some()
+                    && (open.picture.projection.pending.is_some()
+                        || open.picture.projection.flight.is_none())
+                {
+                    open.picture.models.prepared = None;
+                    open.incoming = Some((cover, Arc::clone(&live)));
+                    continue;
+                }
+                match advance_projection(ecs, open, &live, &cover) {
+                    Ok(Activation::Waiting) => continue,
+                    Ok(Activation::Edited) => {}
+                    Ok(Activation::Replace(picture)) => {
+                        open.picture.pages = Some(*picture);
                         swapped = true;
+                    }
+                    Err(Error::Capacity) if open.picture.pages.is_some() => {
+                        // The transaction reserve filled. Rebuild with the full
+                        // cover budget on the next tick.
+                        continue;
                     }
                     Err(why) => {
                         let owner = match why {

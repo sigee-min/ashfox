@@ -191,8 +191,15 @@ const run = async (): Promise<void> => {
           renderer.readRenderTargetPixels = read;
           ok(overlap, 'entry pack reads start before the sky bake');
           ok(conversionQueued, 'cube conversion queued before sky capture');
-          attached.update(0.016, lens);
-          const f1 = readFrame(rtScene, lens);
+          const mountedFrame = async (world: typeof attached) => {
+            ok(world.stats().readyForView, 'start view published at mount');
+            // The lens test left a wider field of view than the authored start.
+            await world.streamAround(lens);
+            world.update(0.016, lens);
+            ok(world.stats().readyForView, 'wide view published before readback');
+            return readFrame(rtScene, lens);
+          };
+          const f1 = await mountedFrame(attached);
           for (const [tier, atmoOn] of [['high', true], ['mobile', true], ['high', false], ['mobile', false]] as const) {
             attached.atmosphere!.setEnabled(atmoOn);
             attached.setQuality(tier);
@@ -217,8 +224,7 @@ const run = async (): Promise<void> => {
 
           // Remount after dispose reproduces identical frame & tears down cleanly.
           const remounted = await mount({ quality: 'high' });
-          remounted.update(0.016, lens);
-          const f2 = readFrame(rtScene, lens);
+          const f2 = await mountedFrame(remounted);
           ok(samePixels(f1.px, f2.px), 'remounted world renders deterministic frame');
           remounted.dispose();
           renderer.shadowMap.enabled = true;

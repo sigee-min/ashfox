@@ -69,7 +69,6 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         const hidden: any[] = [];
         const isolate = () => w.root.traverse((o: any) => { if (o.parent !== props && o.isMesh && !o.name.startsWith('ashfox') && o.material.name !== 'voxel_ground') { o.visible = false; hidden.push(o); } });
         const props = new THREE.Group(), tP = tex([220,180,140,255,235,200,160,255,210,170,130,255,225,190,150,255]), tL = tex([40,160,50,255,40,160,50,255,40,160,50,255,40,160,50,255]);
-        isolate();
         const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, cs = false, rs = false, rx = 0) => { const o = new THREE.Mesh(g, m); o.position.set(lamp.x + x, lamp.y + y, lamp.z + z); o.rotation.x = rx; o.castShadow = cs; o.receiveShadow = rs; props.add(o); };
         add(new THREE.PlaneGeometry(6, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, map: tP, roughness: 0.9 }), 0, -2.5, 0, false, true, -Math.PI / 2);
         add(new THREE.BoxGeometry(0.8, 0.3, 2), new THREE.MeshStandardMaterial({ color: 0x222222 }), 0.9, -1.2, 0, true);
@@ -86,12 +85,13 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         });
         // Bright lamps can give different readings across the plane even without a shadow.
         const capture = () => {
+          hidden.length = 0; isolate();
           const px = draw();
           if (night) eq(s.getObjectByProperty('isPointLight', true)?.shadow.intensity, 1, id + ' complete point shadow');
           return px;
         };
-        const still = () => { w.updateStill(c, 1); return capture(); };
-        const ref = still(), refP = spots.map((at) => patch(ref, at)); if (night) ok(refP[0]! > refP[1]! + 10, id + ' ref occ ' + refP[0] + ' vs ' + refP[1]);
+        const still = async () => { await w.updateStill(c, 1); return capture(); };
+        const ref = await still(), refP = spots.map((at) => patch(ref, at)); if (night) ok(refP[0]! > refP[1]! + 10, id + ' ref occ ' + refP[0] + ' vs ' + refP[1]);
         w.update(0, c);
         const paused = capture();
         if (night) ok(patch(paused, spots[0]!) > patch(paused, spots[1]!) + 10, id + ' paused occ');
@@ -100,7 +100,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         for (let cyc = 1; cyc <= 3; cyc++) {
           const lost = ev(r.domElement, 'webglcontextlost'), restored = ev(r.domElement, 'webglcontextrestored'), ext = gl.getExtension('WEBGL_lose_context')!;
           // The last loss falls between the still update and its draw.
-          if (cyc === 3) w.updateStill(c, 1);
+          if (cyc === 3) await w.updateStill(c, 1);
           if (detach) w.atmosphere?.setEnabled(false); ext.loseContext(); await lost;
           const revision = w.revision.revision; if (rest) eq(edit(0).revision?.revision, revision + 1, 'edit during loss');
           await wait(10); ext.restoreContext(); await restored;
@@ -114,11 +114,11 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
             const hit = w.spatial.query({ origin: [x + 0.5, y + 3, z + 0.5], probe: { kind: 'point' }, path: { kind: 'ground', travel: 6 }, layers: ['terrain'], limit: 1 });
             eq(hit.hits[0]?.point[1], y + 2, 'edited collision');
           }
-          await wait(10); hidden.length = 0; isolate(); if (detach) w.atmosphere?.setEnabled(true);
+          if (!rest) await wait(10); if (detach) w.atmosphere?.setEnabled(true);
           while (gl.getError() !== 0) {} let drawErrs = 0, tdErrs = 0, uploads = 0;
           const oDraw = gl.drawElements.bind(gl), oDel = delFns.map((k) => [k, (gl as any)[k].bind(gl)] as const);
           for (const [k, fn] of oDel) (gl as any)[k] = (...a: any[]) => { const out = fn(...a); if (gl.getError()) tdErrs++; return out; }; gl.drawElements = (...a: any[]) => { const out = oDraw(...a); if (gl.getError()) drawErrs++; return out; };
-          const px = cyc === 3 ? capture() : still(); gl.drawElements = oDraw; for (const [k, fn] of oDel) (gl as any)[k] = fn;
+          const px = cyc === 3 ? capture() : await still(); gl.drawElements = oDraw; for (const [k, fn] of oDel) (gl as any)[k] = fn;
           eq(drawErrs, 0, id + ' c' + cyc + ' drawErrs (td=' + tdErrs + ')'); eq(gl.getError(), 0, id + ' c' + cyc + ' postErr');
           const oS2 = gl.texSubImage2D.bind(gl), oS3 = gl.texSubImage3D.bind(gl); gl.texSubImage2D = (...a: any[]) => (uploads++, oS2(...a)); gl.texSubImage3D = (...a: any[]) => (uploads++, oS3(...a));
           const px2 = draw(); gl.texSubImage2D = oS2; gl.texSubImage3D = oS3; eq(uploads, 0, id + ' c' + cyc + ' uploads'); eq(gl.getError(), 0, id + ' c' + cyc + ' nextErr');
@@ -127,6 +127,9 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
           if (rest) {
             const edited = column();
             eq(w.restore(w.revision, saved).revision?.revision, revision + 3, 'undo both edits');
+            ok(!w.stats().readyForView, 'undo still projecting');
+            await w.updateStill(c, 1);
+            ok(w.stats().readyForView, 'column publication');
             column().forEach((value, i) => ok(Math.abs(value - edited[i]) > 1, 'restored cell pixels ' + i + ': ' + value + ' vs ' + edited[i]));
           }
           const cur = snap(); if (!cSnap) cSnap = cur; else if (cyc === 2) { eq(cur.t, cSnap.t, 'c' + cyc + ' textures'); eq(cur.g, cSnap.g, 'c' + cyc + ' geometries'); eq(cur.p, cSnap.p, 'c' + cyc + ' programs'); }

@@ -512,27 +512,70 @@ impl Resident {
     }
 
     #[cfg(feature = "projection")]
-    pub fn subscribe<T>(
+    pub fn project(
         &self,
-        upload: impl FnOnce(&super::core::Projection) -> Result<T, Error>,
-    ) -> Result<T, Error> {
+        revision: u64,
+        diff: Option<&super::core::WorldDiff>,
+    ) -> Result<Vec<(usize, Vec<u8>)>, Error> {
+        use super::core::{Demand, PAGE_RECORDS, Projection, Quad};
         self.with(|r| {
-            let pin = r.state.root.load();
-            let scratch = BUDGET.pages * (10 * CELLS + 2 * CELLS / 8)
-                + super::core::PAGE_RECORDS * size_of::<super::core::Quad>();
-            let available = Limits::DEFAULT.bytes.saturating_sub(scratch);
-            let budget = Budget {
-                records: available / size_of::<super::core::Quad>(),
-                ..BUDGET
-            };
-            let view = super::core::Projection::subscribe(&pin, &r.input.decks, budget)?;
-            if view.page_bytes() > available {
-                return Err(Error::Capacity);
+            let pin = r.state.root.load_full();
+            if pin.revision().revision != revision {
+                return Err(Error::Stale);
             }
-            let mut projection = r.state.projection.lock().map_err(|_| Error::Unavailable)?;
-            let out = upload(&view)?;
-            *projection = Some(Box::new(view));
-            Ok(out)
+            let scratch = BUDGET.pages * (10 * CELLS + 2 * CELLS / 8)
+                + PAGE_RECORDS * (size_of::<Quad>() + 16)
+                + 12 * CELLS;
+            let available = Limits::DEFAULT
+                .bytes
+                .checked_sub(scratch + pin.page_bytes())
+                .ok_or(Error::Capacity)?;
+            let mut slot = r.state.projection.lock().map_err(|_| Error::Unavailable)?;
+            let mut indices = Vec::new();
+            if let Some(diff) = diff {
+                let view = slot.as_mut().ok_or(Error::Stale)?;
+                let draw = view.consume(&pin, diff)?;
+                indices.extend(
+                    draw.dirty()
+                        .iter()
+                        .filter(|d| {
+                            draw.current()
+                                .tile(d.tile)
+                                .is_some_and(|t| t.demand == Demand::Draw)
+                        })
+                        .map(|d| d.tile),
+                );
+                draw.publish();
+            } else {
+                *slot = None;
+                let budget = Budget {
+                    records: available / size_of::<Quad>(),
+                    ..BUDGET
+                };
+                let view = Projection::subscribe(&pin, &r.input.decks, budget)?;
+                indices.extend(
+                    (0..view.tile_count())
+                        .filter(|&i| view.geometry(i).is_some_and(|(_, q, _)| !q.is_empty())),
+                );
+                *slot = Some(Box::new(view));
+            }
+            let view = slot.as_ref().unwrap();
+            let mut left = available
+                .checked_sub(view.page_bytes() + indices.len() * size_of::<(usize, Vec<u8>)>())
+                .ok_or(Error::Capacity)?;
+            let mut shell = vec![[0; 2]; 6 * CELLS];
+            let mut terrain = vec![[0; 4]; 4 * view.quad_capacity()];
+            let mut pages = Vec::with_capacity(indices.len());
+            for i in indices {
+                let mut light = Vec::new();
+                view.light_section(&[i], &mut shell, &mut terrain, |_, bytes| {
+                    left = left.checked_sub(bytes.len()).ok_or(Error::Capacity)?;
+                    light.extend_from_slice(bytes);
+                    Ok(())
+                })?;
+                pages.push((i, light));
+            }
+            Ok(pages)
         })
     }
 

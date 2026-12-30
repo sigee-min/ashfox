@@ -228,17 +228,6 @@ impl AshfoxRegionalState {
             stats.dependencies = dependencies;
             stats.staging_bytes += staging;
             stats.dependency_bytes = held;
-            #[cfg(feature = "render")]
-            if let Some(pages) = &o.voxels {
-                stats.voxel_pages = pages.live.load().with(|r| {
-                    r.state
-                        .projection
-                        .lock()
-                        .unwrap()
-                        .as_ref()
-                        .map_or(0, |p| p.resident())
-                });
-            }
             if let Some(why) = self
                 .error
                 .as_ref()
@@ -259,8 +248,13 @@ impl AshfoxRegionalState {
             #[cfg(feature = "render")]
             if !o.stream.query_only {
                 o.picture.array_stats(&mut stats);
+                stats.staging_bytes += o.picture.projection.staging();
                 if let Some(p) = &o.picture.pages {
-                    (stats.voxel_gpu_bytes, stats.voxel_upload_peak) = p.usage();
+                    (
+                        stats.voxel_gpu_bytes,
+                        stats.voxel_upload_peak,
+                        stats.voxel_pages,
+                    ) = p.usage();
                 }
                 let rooms = &o.picture.interiors;
                 stats.ready_for_view &= o.draw_ready() && !rooms.inside_pending;

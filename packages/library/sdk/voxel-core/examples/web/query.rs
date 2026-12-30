@@ -195,7 +195,7 @@ pub extern "C" fn save(index: usize, diff: bool) -> i32 {
 pub extern "C" fn room_view(tile: usize, x: f64, y: f64, z: f64) -> bool {
     STATE.with_borrow_mut(|s| {
         s.view = s
-            .projection
+            .world
             .as_ref()
             .and_then(|w| w.room_view(s.cell(tile, 0, 0, 0).ok()?.0, [x, y, z]));
         s.view.is_some()
