@@ -273,16 +273,16 @@ fn vertex(input: Vertex) -> WaterSurface {
 }
 
 @if(DEPTH_PREPASS && VIEW_TRANSMISSION_TEXTURE)
-fn scene_pixel(p: vec3<f32>, extend: bool, bed: bool) -> vec3<f32> {
+fn scene_pixel(p: vec3<f32>, mirror_bed: bool) -> vec3<f32> {
     let clip = position_world_to_clip(p);
     if clip.w <= 0.0 { return vec3<f32>(0.0); }
     let ndc = clip.xyz / clip.w;
-    if (!extend && any(abs(ndc.xy) >= vec2<f32>(1.0))) || ndc.z <= 0.0 || ndc.z > 1.0 {
+    if (!mirror_bed && any(abs(ndc.xy) >= vec2<f32>(1.0))) || ndc.z <= 0.0 || ndc.z > 1.0 {
         return vec3<f32>(0.0);
     }
-    // Continue silhouettes at the nearest visible depth. Mirror the bed
-    // footprint back into the image to avoid extruding one row of texels.
-    let covered = select(ndc.xy, sign(ndc.xy) * (1.0 - abs(1.0 - abs(ndc.xy))), bed);
+    // Only the underwater bed fallback mirrors its footprint. A ray outside
+    // the viewport has no scene depth to intersect.
+    let covered = select(ndc.xy, sign(ndc.xy) * (1.0 - abs(1.0 - abs(ndc.xy))), mirror_bed);
     let pixel = clamp(ndc_to_frag_coord(covered), vec2<f32>(0.5), view.viewport.zw - 0.5);
     return vec3<f32>(view.viewport.xy + pixel, ndc.z);
 }
@@ -316,7 +316,7 @@ fn reflected_scene(p: vec3<f32>, r: vec3<f32>, env: vec3<f32>, footprint: f32, c
     var near = 0.0;
     var far = max(0.12, 2.0 * footprint);
     for (var i = 0; i < 12; i++) {
-        let pixel = scene_pixel(p + far * r, r.y > 0.0, false);
+        let pixel = scene_pixel(p + far * r, false);
         if pixel.z == 0.0 { break; }
         let d = prepass_depth(vec4<f32>(pixel, 1.0), 0u);
         if d >= pixel.z {
@@ -324,7 +324,7 @@ fn reflected_scene(p: vec3<f32>, r: vec3<f32>, env: vec3<f32>, footprint: f32, c
             var depth = d;
             for (var j = 0; j < 5; j++) {
                 let mid = 0.5 * (near + far);
-                let probe = scene_pixel(p + mid * r, r.y > 0.0, false);
+                let probe = scene_pixel(p + mid * r, false);
                 let z = prepass_depth(vec4<f32>(probe, 1.0), 0u);
                 if z >= probe.z {
                     far = mid;
@@ -458,7 +458,7 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
         if sheet { path = vertical / max(abs(dot(direction, face)), 0.001); }
         var bed_p = p + direction * path;
         if !tir && path > 0.0 && (!below || valid) {
-            let pixel = scene_pixel(bed_p, false, false);
+            let pixel = scene_pixel(bed_p, false);
             if pixel.z > 0.0 {
                 let z = prepass_depth(vec4<f32>(pixel, 1.0), 0u);
                 if z > 0.0 && z < in.pixel.z {
@@ -491,7 +491,7 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
                 // albedo under the incident light reaching the packed depth.
                 bottom = optics.scatter_albedo * (sky * exp(-ext * depth)
                     + sun * exp(-ext * (depth / max(abs(sun_ray.y), 0.001))));
-                let pixel = scene_pixel(p + travel * r, true, true);
+                let pixel = scene_pixel(p + travel * r, true);
                 if pixel.z > 0.0 {
                     let z = prepass_depth(vec4<f32>(pixel, 1.0), 0u);
                     if z > 0.0 && position_ndc_to_world(vec3<f32>(frag_coord_to_ndc(vec4<f32>(pixel, 1.0)).xy, z)).y < p.y {
