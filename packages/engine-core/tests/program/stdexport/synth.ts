@@ -119,7 +119,7 @@ const rigChoice = (
     describeVirtualModule(motion.spec, modules.get(motion.spec)!.source).exports.find(
       (e) => e.name === motion.name,
     )?.expressions;
-  const portrait = head && tracks?.length ? rigPortrait(imports.ref(rig), head, tracks) : '';
+  const portrait = tracks?.length ? rigPortrait(imports.ref(rig), head ?? root, tracks) : '';
   return { decls: `  skeleton = ${skeleton};\n${portrait}`, rigRef: imports.ref(rig), root };
 };
 

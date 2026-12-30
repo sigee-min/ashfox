@@ -2,6 +2,7 @@ ashfox 1
 model fencer {
   import "std/core/palette/ramps" as ramps;
   import "std/core/material/finish" as finish;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -17,7 +18,6 @@ model fencer {
     material opaque { edge_wear = 0; }
     texture metal {
       density = 2;
-      atlas = (128px, 128px);
       background = iron;
       background_alpha = 255;
       palette {
@@ -67,25 +67,23 @@ model fencer {
   surface Portrait : portrait.Features {
     material = double;
     texture atlas {
-      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#eec3a2, ramps.warm); accent = #562333; blush = ramp(#ea987d, ramps.warm);
-        x = #291831; y = #eec3a2;
-        b = #291831; t = #eec3a2; h = #eec3a2; d = #c67f66;
-        a = #ffffff; u = #fff5de; e = #6551ba;
-        v = #eec3a2; j = #eec3a2;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #6551ba; c = #b9aeff; m = #361724; l = #c67f66;
+        skin = ramp(#eec3a2, ramps.warm); blush = #ea987d; warm = #ecae90;
+        accent = #562333;
+        h = #291831; b = #eec3a2; c = #eec3a2; r = #eec3a2; t = #eec3a2; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #524092; i = #6551ba; v = #9283df;
+        j = #b9aeff; p = #18152a; x = #ffffff; a = #d69a7e; d = #e0aa8c; l = #f5d2ae;
+        z = #f2caa8; m = #6c3741; n = #552039; y = #f2937b;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
       stamp mole {
         size = (4px, 4px);
         dot spot0 { at = (1px, 2px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; face north { stamp mole { at = (0px, 0px); protect = true; } } }
-      chart chin : portrait.relief { fill = skin; }
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } stamp mole { at = (3px, 23px); } }
+      }
     }
   }
   design Dyes { skin: color = #eec3a2; hair: color = #382736; shade: color = #291831; }
@@ -93,7 +91,7 @@ model fencer {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
   hitzone hand_left { bone = left_hand; }
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest,
     walk = travel.biped_walk,
     onehand_idle = blade.onehand_idle,
     attack_light = blade.slash,

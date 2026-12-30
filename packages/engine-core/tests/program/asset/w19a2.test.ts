@@ -518,6 +518,11 @@ for (const dir of ['north', 'south', 'east', 'west', 'up', 'down']) {
   );
   assert.deepEqual(pixels(onBox(mark.replace('north', dir))), pixels(stamped), dir);
 }
+const fitted = onBox(mark.replace('1px', 'inset')).replace(
+  /component \w+ \{/,
+  '$& param inset : texel = 1px;',
+);
+assert.deepEqual(pixels(fitted), pixels(onBox(mark)));
 for (const bad of [
   mark.replace('a.', 'a'),
   mark.replace('a.', 'z.'),

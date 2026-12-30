@@ -1,6 +1,7 @@
 ashfox 1
 model invoker {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -13,7 +14,7 @@ model invoker {
   surface Oracle : human.HumanBodySurface {
     material = double;
     texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      density = 2; background = void; background_alpha = 255;
       palette {
         void = #151e2c; coat = ramp(#663989, ramps.cool); canvas = ramp(#313351, ramps.cool);
         hide = ramp(#512d6b, ramps.warm); gold = ramp(#f7bd57, ramps.warm);
@@ -38,7 +39,7 @@ model invoker {
   surface OracleGear {
     material opaque { edge_wear = 0; }
     texture trim {
-      density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
+      density = 2; background = boot; background_alpha = 255;
       palette {
         coat = ramp(#663989, ramps.cool);
         hide = ramp(#512d6b, ramps.warm);
@@ -93,16 +94,16 @@ model invoker {
   surface Portrait : portrait.Features {
     material = double;
     texture atlas {
-      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#965246, ramps.warm); accent = #e296fc; blush = ramp(#9e3d38, ramps.warm);
-        x = #24163b; y = #965246;
-        b = #24163b; t = #965246; h = #965246; d = #812b29;
-        a = #ffffff; u = #fff5de; e = #8e46bd;
-        v = #965246; j = #965246;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #8e46bd; c = #f0acff; m = #361724; l = #812b29;
+        skin = ramp(#965246, ramps.warm); blush = #9e3d38; warm = #9a483f;
+        accent = #e296fc;
+        h = #24163b; b = #965246; c = #965246; r = #965246; t = #965246; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #6f3994; i = #8e46bd; v = #c37de1;
+        j = #f0acff; p = #18152a; x = #ffffff; a = #893b35; d = #8e443c; l = #c08e77;
+        z = #ab705e; m = #571d2d; n = #552039; y = #c55d52;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
       stamp rune {
         size = (4px, 4px);
         dot spot0 { at = (0px, 0px); fill = accent; }
@@ -111,18 +112,16 @@ model invoker {
         dot spot3 { at = (1px, 2px); fill = accent; }
         dot spot4 { at = (2px, 3px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; face north { stamp rune { at = (0px, 0px); protect = true; } } }
-      chart other_cheek : portrait.relief { fill = blush; face north { stamp rune { at = (0px, 0px); protect = true; } } }
-      chart chin : portrait.relief { fill = skin; }
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } stamp rune { at = (25px, 23px); } stamp rune { at = (3px, 23px); } }
+      }
     }
   }
   design Dyes { skin: color = #965246; hair: color = #37254e; shade: color = #24163b; }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_lively,
     idle = travel.biped_idle,
     walk = travel.biped_walk,
     windup = magic.windup,

@@ -1,6 +1,7 @@
 ashfox 1
 model polefighter {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -115,19 +116,16 @@ model polefighter {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#cf9068, ramps.warm); blush = ramp(#d77b5a, ramps.warm);
-        x = #cf9068; y = #cf9068;
-        b = #3c2436; t = #3c2436; h = #cf9068; d = #ba694b;
-        a = #ffffff; u = #fff5de; e = #77362b;
-        v = #cf9068; j = #cf9068;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #77362b; c = #fe9b48; m = #361724; l = #ba694b;
+        skin = ramp(#cf9068, ramps.warm); blush = #d77b5a; warm = #d38661;
+        h = #3c2436; b = #cf9068; c = #3c2436; r = #cf9068; t = #3c2436; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #5f2d2b; i = #77362b; v = #c06d3b;
+        j = #fe9b48; p = #18152a; x = #ffffff; a = #c27957; d = #c7825e; l = #e2b38b;
+        z = #d8a27a; m = #672e36; n = #552039; y = #e78266;
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
+      stamp cheeks = portrait.cheeks(blush, warm);
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } }
+      }
     }
   }
   surface Skin : human.Complexion {
@@ -138,7 +136,6 @@ model polefighter {
         skin = ramp(#cf9068, ramps.warm); hair = ramp(#382336, ramps.warm); shade = ramp(#3c2436, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
-      chart head : finish.skin_finish { fill = skin; }
       chart jaw : portrait.relief { fill = skin; }
       chart fringe : finish.skin_finish { fill = hair; }
       chart ear : portrait.relief { fill = skin; }
@@ -157,7 +154,7 @@ model polefighter {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest,
     walk = travel.biped_walk,
     lunge = stance.lunge,
     driving_pivot = stance.driving_pivot,

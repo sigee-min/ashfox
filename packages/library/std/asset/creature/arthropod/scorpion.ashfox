@@ -1,6 +1,8 @@
 ashfox 1
 model scorpion {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/creature" as creature;
+  import "std/model/face/expressions" as rest;
   import "std/model/rig/arthropod" as rig;
   import "std/model/motion/arthropod/actions" as moves;
   import "std/core/material/finish" as finish;
@@ -19,10 +21,8 @@ model scorpion {
       chart deep_8x3x11 : finish.shaded_leather { fill = deep; }
       chart mid_10x3x2 : finish.shaded_leather { fill = mid; }
       chart glow_2x1x1 : finish.shaded_leather { fill = glow; }
-      chart ink_8x4x4 : finish.shaded_leather { fill = ink; }
       chart ink_4x2x4 : finish.shaded_leather { fill = ink; }
       chart deep_6x1x3 : finish.shaded_leather { fill = deep; }
-      chart milk_2x1x1 : finish.shaded_leather { fill = milk; }
       chart glow_1x2x3 : finish.shaded_leather { fill = glow; }
       chart deep_4x8x4 : finish.shaded_leather { fill = deep; }
       chart glow_4x2x1 : finish.shaded_leather { fill = glow; }
@@ -40,6 +40,18 @@ model scorpion {
       chart mid_2x4x2 : finish.shaded_leather { fill = mid; }
       chart ink_2x1x2 : finish.shaded_leather { fill = ink; }
       chart deep_5x2x1 : finish.shaded_leather { fill = deep; }
+    }
+  }
+
+  surface Mask : creature.Hide {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = shell; background_alpha = 255;
+      palette {
+        shell = ramp(#15182f, ramps.warm);
+        k = #ffc263; g = #fffbe2; m = #ffe3a0; d = #6563a0;
+      }
+      chart skull : finish.shaded_leather { fill = shell; }
     }
   }
 
@@ -90,12 +102,9 @@ model scorpion {
         cube ember3 { at = (-1u, 7u, 4u); size = (2u, 1u, 1u); surface = skin.glow_2x1x1; }
       }
       bone head {
-        cube mask { at = (-4u, 3u, -9u); size = (8u, 4u, 4u); surface = skin.ink_8x4x4; }
         cube collar { at = (-2u, 3.5u, -5.5u); size = (4u, 2u, 4u); surface = skin.ink_4x2x4; }
         cube brow { at = (-3u, 7u, -8u); size = (6u, 1u, 3u); surface = skin.deep_6x1x3; }
-        cube eye_left { at = (-3u, 5u, -10u); size = (2u, 1u, 1u); surface = skin.milk_2x1x1; }
         cube fang_left { at = (-1.5u, 2u, -11u); size = (1u, 2u, 3u); surface = skin.glow_1x2x3; }
-        cube eye_right { at = (1u, 5u, -10u); size = (2u, 1u, 1u); surface = skin.milk_2x1x1; }
         cube fang_right { at = (0.5u, 2u, -11u); size = (1u, 2u, 3u); surface = skin.glow_1x2x3; }
       }
       bone tail {
@@ -212,6 +221,7 @@ model scorpion {
   hitzone tail_arch { bone = arch; shape = capsule; }
   hitzone sting { bone = sting; }
   motions = [
+    ambient = rest.arthropod_rest,
     guard: rest = moves.guard,
     walk: stride = moves.walk,
     scuttle: stride = moves.scuttle,
@@ -221,4 +231,5 @@ model scorpion {
     lunge: action = moves.lunge
   ];
   use body : Body { frame = rig.ArthropodRig; skin = Paint; }
+  use head : creature.Shell { size = (8u, 4u, 4u); top = 1px; frame = rig.ArthropodRig; paint = Mask; }
 }

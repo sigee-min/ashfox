@@ -1,6 +1,7 @@
 ashfox 1
 model duelist {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -13,7 +14,7 @@ model duelist {
   surface Gear {
     material opaque { edge_wear = 0; }
     texture gear {
-      density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
+      density = 2; background = iron; background_alpha = 255;
       palette { steel = ramp(#88aabb, ramps.warm); guard = ramp(#eeb755, ramps.warm); leather = ramp(#5e342b, ramps.warm); iron = ramp(#243548, ramps.warm); }
       chart steel_5x1x5 : finish.shaded_leather { fill = steel; }
       chart guard_3x1x3 : finish.shaded_leather { fill = guard; }
@@ -47,7 +48,7 @@ model duelist {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
   hitzone hand_left { bone = left_hand; }
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest,
     walk = travel.biped_walk,
     onehand_idle = onehand_melee.onehand_idle,
     attack_light = onehand_melee.slash,

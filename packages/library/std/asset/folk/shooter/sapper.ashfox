@@ -1,6 +1,7 @@
 ashfox 1
 model sapper {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -101,14 +102,16 @@ model sapper {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#88a657, ramps.warm); accent = #40312b; blush = ramp(#909149, ramps.warm);
-        x = #252033; y = #252033;
-        b = #252033; t = #252033; h = #252033; d = #737f3a;
-        a = #ffffff; u = #fff5de; e = #f99014;
-        v = #241a29; j = #88a657;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #f99014; c = #fffc8a; m = #361724; l = #737f3a;
+        skin = ramp(#88a657, ramps.warm); blush = #909149; warm = #8c9c50;
+        ivory = #ffe4a2;
+        accent = #40312b;
+        h = #252033; b = #252033; c = #252033; r = #252033; t = #88a657; k = #241a29;
+        f = #88a657; w = #fff6e6; u = #dbcac5; q = #bc6e1a; i = #f99014; v = #fcca54;
+        j = #fffc8a; p = #18152a; x = #ffffff; a = #7b8f46; d = #80984d; l = #b8c081;
+        z = #a0b36c; m = #543432; n = #552039; y = #bc8f5c;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
+      stamp tusks = portrait.tusks(ivory);
       stamp soot {
         size = (4px, 4px);
         dot spot0 { at = (0px, 0px); fill = accent; }
@@ -119,11 +122,9 @@ model sapper {
         dot spot5 { at = (3px, 1px); fill = accent; }
         dot spot6 { at = (2px, 2px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; face north { stamp soot { at = (0px, 0px); protect = true; } } }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } stamp tusks { at = (12px, 28px); } stamp soot { at = (14px, 21px); } }
+      }
     }
   }
   surface Skin : human.Complexion {
@@ -134,7 +135,6 @@ model sapper {
         skin = ramp(#88a657, ramps.warm); hair = ramp(#48424a, ramps.warm); shade = ramp(#252033, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
-      chart head : finish.skin_finish { fill = skin; }
       chart jaw : portrait.relief { fill = skin; }
       chart fringe : finish.skin_finish { fill = hair; }
       chart ear : portrait.relief { fill = skin; }
@@ -153,7 +153,7 @@ model sapper {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.GoblinBipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_calm,
     self_care = field.self_care,
     aid_ally = field.aid_ally,
     walk = move.biped_walk,
@@ -162,6 +162,5 @@ model sapper {
   use body : human.HumanBody { skeleton = rig.BipedRig; skin = Blaster; complexion = Skin; }
   use clothing : BlasterKit { frame = rig.BipedRig; skin = BlasterGear; }
   use hair : portrait.Haircut { sweep = 0.625u; crest = 1u; part = -1.75u; crop = 3u; length = 4u; frame = rig.BipedRig; paint = Skin; }
-  use tusks : portrait.Fangs { frame = rig.BipedRig; paint = portrait.ivory; }
   use look : portrait.Face { frame = rig.BipedRig; paint = Portrait; }
 }

@@ -1,6 +1,7 @@
 ashfox 1
 model pathfinder {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -13,7 +14,7 @@ model pathfinder {
   surface Wayfarer : human.HumanBodySurface {
     material = double;
     texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      density = 2; background = void; background_alpha = 255;
       palette {
         void = #151e2c; coat = ramp(#226e6d, ramps.cool); canvas = ramp(#374d56, ramps.cool);
         hide = ramp(#80452e, ramps.warm); gold = ramp(#e29d4b, ramps.warm);
@@ -38,7 +39,7 @@ model pathfinder {
   surface WayfarerGear {
     material opaque { edge_wear = 0; }
     texture trim {
-      density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
+      density = 2; background = boot; background_alpha = 255;
       palette {
         coat = ramp(#226e6d, ramps.cool);
         canvas = ramp(#374d56, ramps.cool);
@@ -95,28 +96,25 @@ model pathfinder {
   surface Portrait : portrait.Features {
     material = double;
     texture atlas {
-      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#e4a379, ramps.warm); blush = ramp(#ec8e6b, ramps.warm);
-        x = #322032; y = #e4a379;
-        b = #322032; t = #e4a379; h = #e4a379; d = #cf7c5c;
-        a = #ffffff; u = #fff5de; e = #238f89;
-        v = #e4a379; j = #e4a379;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #238f89; c = #99f7e9; m = #361724; l = #cf7c5c;
+        skin = ramp(#e4a379, ramps.warm); blush = #ec8e6b; warm = #e89872;
+        h = #322032; b = #e4a379; c = #e4a379; r = #e4a379; t = #e4a379; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #226d6e; i = #238f89; v = #63c7bd;
+        j = #99f7e9; p = #18152a; x = #ffffff; a = #d78c68; d = #dc956f; l = #efbf95;
+        z = #eab187; m = #6c333b; n = #552039; y = #f48d70;
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
+      stamp cheeks = portrait.cheeks(blush, warm);
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } }
+      }
     }
   }
   design Dyes { skin: color = #e4a379; hair: color = #293d46; shade: color = #322032; }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest,
     idle = travel.biped_idle,
     crouch = travel.biped_crouch_idle,
     crouch_walk = travel.biped_crouch_walk,
@@ -132,5 +130,5 @@ model pathfinder {
   use clothing : WayfarerKit { frame = rig.BipedRig; skin = WayfarerGear; }
   use quiver : gear.Quiver { frame = rig.BipedRig; skin = gear.QuiverHide; }
   use hair : portrait.Haircut { sweep = 0.625u; crest = 1u; part = -2.25u; crop = 2u; length = 4u; frame = rig.BipedRig; paint = bind(kit.complexion, Dyes); }
-  use look : portrait.Face { base = 25.625u; front = -4.0625u; frame = rig.BipedRig; paint = Portrait; }
+  use look : portrait.Face { frame = rig.BipedRig; paint = Portrait; }
 }

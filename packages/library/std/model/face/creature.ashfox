@@ -1,0 +1,321 @@
+ashfox 1
+module creature {
+  import "std/model/rig/arthropod" as arthropod;
+  import "std/model/rig/quadruped" as quadruped;
+  import "std/model/rig/slime" as slime;
+  import "std/model/rig/winged" as winged;
+  import "std/model/rig/winged_quadruped" as drake;
+  // Animal eyes painted on the skull, without human whites. Each family is the head box of its rig. The use sets the box
+  // and, in texels of its north face from the top left, where the left and right eye begin and how high they sit.
+  // Palette keys, only those a family draws: k dark eye or rim, g glint, m moist light, d lash line, u lid,
+  // a iris, r lower iris, p pupil, f brow mark.
+  // Bind a face with the material of its body, so both stay one draw: Hide with opaque bodies, Coat with double ones.
+  export resource Hide : surface_contract {
+    chart skull { layout = box; }
+    material = opaque;
+  }
+  export resource Coat : surface_contract {
+    chart skull { layout = box; }
+    material = double;
+  }
+  // Large soft eyes and a smile for jelly bodies.
+  export component Jelly {
+    param at : vec3<unit> = (-7u, 3u, -7u);
+    param size : vec3<unit> = (14u, 4u, 14u);
+    param left : texel = 4px;
+    param right : texel = 19px;
+    param top : texel = 2px;
+    param smile : texel = 11px;
+    requires rig frame : slime.SlimeRig;
+    requires surface paint : Hide;
+    bind bone core to frame.core;
+    geometry {
+      bone core {
+        cube skull { at = at; size = size; surface = paint.skull;
+          patch face { face = north; at = (left, top); initial = neutral;
+            variant neutral { rows = [".kkk.", "kggkk", "kggkk", "kkkkk", "kkkmk", ".kkk."]; }
+            variant lowered { rows = [".....", "ddddd", "kggkk", "kkkkk", "kkkmk", ".kkk."]; }
+            variant half { rows = [".....", ".....", "ddddd", "kkkkk", "kkkmk", ".kkk."]; }
+            variant slit { rows = [".....", ".....", ".....", "ddddd", "kkkmk", ".kkk."]; }
+            variant blink { rows = [".....", ".....", ".....", "k...k", ".kkk.", "....."]; }
+          }
+          patch face { face = north; at = (right, top); initial = neutral; paired = second;
+            variant neutral { rows = [".kkk.", "kggkk", "kggkk", "kkkkk", "kkkmk", ".kkk."]; }
+            variant lowered { rows = [".....", "ddddd", "kggkk", "kkkkk", "kkkmk", ".kkk."]; }
+            variant half { rows = [".....", ".....", "ddddd", "kkkkk", "kkkmk", ".kkk."]; }
+            variant slit { rows = [".....", ".....", ".....", "ddddd", "kkkmk", ".kkk."]; }
+            variant blink { rows = [".....", ".....", ".....", "k...k", ".kkk.", "....."]; }
+          }
+          patch smile { face = north; at = (smile, top + 5px); rows = ["k....k", ".kkkk."]; }
+        }
+      }
+    }
+  }
+  // Small round eyes under a pale brow mark.
+  export component Bird {
+    param at : vec3<unit> = (-3u, 14u, -9u);
+    param size : vec3<unit> = (6u, 6u, 6u);
+    param left : texel = 1px;
+    param right : texel = 7px;
+    param top : texel = 4px;
+    requires rig frame : winged.WingedRig;
+    requires surface paint : Hide;
+    bind bone head to frame.head;
+    geometry {
+      bone head {
+        cube skull { at = at; size = size; surface = paint.skull;
+          patch face { face = north; at = (left, top); initial = neutral;
+            variant neutral { rows = [".kk.", "kgkk", "kkkk", ".kk."]; }
+            variant lowered { rows = ["....", "dddd", "kkkk", ".kk."]; }
+            variant half { rows = ["....", "....", "dddd", ".kk."]; }
+            variant slit { rows = ["....", "....", "....", ".dd."]; }
+            variant blink { rows = ["....", "....", "kkkk", "...."]; }
+          }
+          patch face { face = north; at = (right, top); initial = neutral; paired = second;
+            variant neutral { rows = [".kk.", "kgkk", "kkkk", ".kk."]; }
+            variant lowered { rows = ["....", "dddd", "kkkk", ".kk."]; }
+            variant half { rows = ["....", "....", "dddd", ".kk."]; }
+            variant slit { rows = ["....", "....", "....", ".dd."]; }
+            variant blink { rows = ["....", "....", "kkkk", "...."]; }
+          }
+          patch mark_l { face = north; at = (left, top - 3px); rows = ["ffff"]; }
+          patch mark_r { face = north; at = (right, top - 3px); rows = ["ffff"]; }
+        }
+      }
+    }
+  }
+  // Upright dark eyes for small and gentle mammals.
+  export component Mammal {
+    param at : vec3<unit> = (-3u, 13u, -13.6u);
+    param size : vec3<unit> = (6u, 6u, 6u);
+    param left : texel = 2px;
+    param right : texel = 6px;
+    param top : texel = 3px;
+    requires rig frame : quadruped.QuadrupedRig;
+    requires surface paint : Hide;
+    bind bone head to frame.head;
+    geometry {
+      bone head {
+        cube skull { at = at; size = size; surface = paint.skull;
+          patch face { face = north; at = (left, top); initial = neutral;
+            variant neutral { rows = [".kk.", "kgkk", "kkkk", "kkmk", ".kk."]; }
+            variant lowered { rows = ["....", "dddd", "kkkk", "kkmk", ".kk."]; }
+            variant half { rows = ["....", "....", "dddd", "kkmk", ".kk."]; }
+            variant slit { rows = ["....", "....", "....", "dddd", ".kk."]; }
+            variant blink { rows = ["....", "....", "....", "kkkk", "...."]; }
+          }
+          patch face { face = north; at = (right, top); initial = neutral; paired = second;
+            variant neutral { rows = [".kk.", "kgkk", "kkkk", "kkmk", ".kk."]; }
+            variant lowered { rows = ["....", "dddd", "kkkk", "kkmk", ".kk."]; }
+            variant half { rows = ["....", "....", "dddd", "kkmk", ".kk."]; }
+            variant slit { rows = ["....", "....", "....", "dddd", ".kk."]; }
+            variant blink { rows = ["....", "....", "....", "kkkk", "...."]; }
+          }
+        }
+      }
+    }
+  }
+  // Heavy rim, amber iris and a level lid for hunters.
+  export component Hound {
+    param at : vec3<unit> = (-3u, 13u, -13.6u);
+    param size : vec3<unit> = (6u, 6u, 6u);
+    param left : texel = 2px;
+    param right : texel = 14px;
+    param top : texel = 8px;
+    requires rig frame : quadruped.QuadrupedRig;
+    requires surface paint : Coat;
+    bind bone head to frame.head;
+    geometry {
+      bone head {
+        cube skull { at = at; size = size; surface = paint.skull;
+          patch face { face = north; at = (left, top); initial = neutral;
+            variant neutral { rows = ["kkkkkkkk", "kaapaakk", "kaapaaak", ".krrrrk.", "..kkkk.."]; }
+            variant lowered { rows = ["uuuuuuuu", "kkkkkkkk", "kaapaaak", ".krrrrk.", "..kkkk.."]; }
+            variant half { rows = ["uuuuuuuu", "uuuuuuuu", "kkkkkkkk", ".krrrrk.", "..kkkk.."]; }
+            variant slit { rows = ["uuuuuuuu", "uuuuuuuu", "uuuuuuuu", ".kkkkkk.", "..kkkk.."]; }
+            variant blink { rows = ["uuuuuuuu", "uuuuuuuu", "kuuuuuuk", ".kkkkkk.", "........"]; }
+          }
+          patch face { face = north; at = (right, top); initial = neutral; paired = second;
+            variant neutral { rows = ["kkkkkkkk", "kkaapaak", "kaaapaak", ".krrrrk.", "..kkkk.."]; }
+            variant lowered { rows = ["uuuuuuuu", "kkkkkkkk", "kaaapaak", ".krrrrk.", "..kkkk.."]; }
+            variant half { rows = ["uuuuuuuu", "uuuuuuuu", "kkkkkkkk", ".krrrrk.", "..kkkk.."]; }
+            variant slit { rows = ["uuuuuuuu", "uuuuuuuu", "uuuuuuuu", ".kkkkkk.", "..kkkk.."]; }
+            variant blink { rows = ["uuuuuuuu", "uuuuuuuu", "kuuuuuuk", ".kkkkkk.", "........"]; }
+          }
+        }
+      }
+    }
+  }
+  // Horses look sideways. The eye sits on each flank of the skull, front texels from its forward edge.
+  export component Horse {
+    param at : vec3<unit> = (-2.5u, 22u, -17.5u);
+    param size : vec3<unit> = (5u, 5u, 7u);
+    param front : texel = 2px;
+    param rear : texel = 8px;
+    param top : texel = 2px;
+    requires rig frame : quadruped.QuadrupedRig;
+    requires surface paint : Coat;
+    bind bone head to frame.head;
+    geometry {
+      bone head {
+        cube skull { at = at; size = size; surface = paint.skull;
+          patch face { face = west; at = (front, top); initial = neutral;
+            variant neutral { rows = [".kk.", "kgkk", "kkkk", "kkmk", ".kk."]; }
+            variant lowered { rows = ["....", "dddd", "kkkk", "kkmk", ".kk."]; }
+            variant half { rows = ["....", "....", "dddd", "kkmk", ".kk."]; }
+            variant slit { rows = ["....", "....", "....", "dddd", ".kk."]; }
+            variant blink { rows = ["....", "....", "....", "kkkk", "...."]; }
+          }
+          patch face { face = east; at = (rear, top); initial = neutral; paired = second;
+            variant neutral { rows = [".kk.", "kkgk", "kkkk", "kmkk", ".kk."]; }
+            variant lowered { rows = ["....", "dddd", "kkkk", "kmkk", ".kk."]; }
+            variant half { rows = ["....", "....", "dddd", "kmkk", ".kk."]; }
+            variant slit { rows = ["....", "....", "....", "dddd", ".kk."]; }
+            variant blink { rows = ["....", "....", "....", "kkkk", "...."]; }
+          }
+        }
+      }
+    }
+  }
+  // Slit pupils on the flanks. Their glow turns onto the front as the slot gaze.
+  export component Drake {
+    param at : vec3<unit> = (-3u, 19u, -12u);
+    param size : vec3<unit> = (6u, 6u, 7u);
+    param left : texel = 0px;
+    param right : texel = 7px;
+    param front : texel = 0px;
+    param rear : texel = 4px;
+    param top : texel = 3px;
+    requires rig frame : drake.WingedQuadrupedRig;
+    requires surface paint : Hide;
+    bind bone head to frame.head;
+    geometry {
+      bone head {
+        cube skull { at = at; size = size; surface = paint.skull;
+          patch gaze { face = north; at = (left, top); initial = neutral;
+            variant neutral { rows = ["kkkk.", "aarkk", "aark.", "rrkk.", "kkk.."]; }
+            variant lowered { rows = ["uuuu.", "kkkkk", "aark.", "rrkk.", "kkk.."]; }
+            variant half { rows = ["uuuu.", "uuuuu", "kkkk.", "rrkk.", "kkk.."]; }
+            variant slit { rows = ["uuuu.", "uuuuu", "uuuu.", "kkkk.", "kkk.."]; }
+            variant blink { rows = ["uuuu.", "uuuuu", "uuuu.", "kuuu.", ".kk.."]; }
+          }
+          patch gaze { face = north; at = (right, top); initial = neutral; paired = second;
+            variant neutral { rows = [".kkkk", "kkraa", ".kraa", ".kkrr", "..kkk"]; }
+            variant lowered { rows = [".uuuu", "kkkkk", ".kraa", ".kkrr", "..kkk"]; }
+            variant half { rows = [".uuuu", "uuuuu", ".kkkk", ".kkrr", "..kkk"]; }
+            variant slit { rows = [".uuuu", "uuuuu", ".uuuu", ".kkkk", "..kkk"]; }
+            variant blink { rows = [".uuuu", "uuuuu", ".uuuu", ".uuuk", "..kk."]; }
+          }
+          patch face { face = west; at = (front, top); initial = neutral;
+            variant neutral { rows = [
+              "kkkkkkkk..", "aaapaarkk.", "aaapaaarkk", "raapaarrk.",
+              "krrrrrkk..", ".kkkkk...."
+            ]; }
+            variant lowered { rows = [
+              "uuuuuuuu..", "kkkkkkkkk.", "aaapaaarkk", "raapaarrk.",
+              "krrrrrkk..", ".kkkkk...."
+            ]; }
+            variant half { rows = [
+              "uuuuuuuu..", "uuuuuuuuu.", "kkkkkkkkkk", "raapaarrk.",
+              "krrrrrkk..", ".kkkkk...."
+            ]; }
+            variant slit { rows = [
+              "uuuuuuuu..", "uuuuuuuuu.", "uuuuuuuuuu", "kkkkkkkkk.",
+              "krrrrrkk..", ".kkkkk...."
+            ]; }
+            variant blink { rows = [
+              "uuuuuuuu..", "uuuuuuuuu.", "uuuuuuuuuu", "uuuuuuuuk.",
+              "kkkkkkkk..", ".........."
+            ]; }
+          }
+          patch face { face = east; at = (rear, top); initial = neutral; paired = second;
+            variant neutral { rows = [
+              "..kkkkkkkk", ".kkraapaaa", "kkraaapaaa", ".krraapaar",
+              "..kkrrrrrk", "....kkkkk."
+            ]; }
+            variant lowered { rows = [
+              "..uuuuuuuu", ".kkkkkkkkk", "kkraaapaaa", ".krraapaar",
+              "..kkrrrrrk", "....kkkkk."
+            ]; }
+            variant half { rows = [
+              "..uuuuuuuu", ".uuuuuuuuu", "kkkkkkkkkk", ".krraapaar",
+              "..kkrrrrrk", "....kkkkk."
+            ]; }
+            variant slit { rows = [
+              "..uuuuuuuu", ".uuuuuuuuu", "uuuuuuuuuu", ".kkkkkkkkk",
+              "..kkrrrrrk", "....kkkkk."
+            ]; }
+            variant blink { rows = [
+              "..uuuuuuuu", ".uuuuuuuuu", "uuuuuuuuuu", ".kuuuuuuuu",
+              "..kkkkkkkk", ".........."
+            ]; }
+          }
+        }
+      }
+    }
+  }
+  // Bead eyes on the plate of a shelled head.
+  export component Shell {
+    param at : vec3<unit> = (-4u, 3u, -9u);
+    param size : vec3<unit> = (8u, 5u, 4u);
+    param left : texel = 3px;
+    param right : texel = 9px;
+    param top : texel = 2px;
+    requires rig frame : arthropod.ArthropodRig;
+    requires surface paint : Hide;
+    bind bone head to frame.head;
+    geometry {
+      bone head {
+        cube skull { at = at; size = size; surface = paint.skull;
+          patch face { face = north; at = (left, top); initial = neutral;
+            variant neutral { rows = [".kk.", "kgkk", "kkkk", "kkmk", ".kk."]; }
+            variant lowered { rows = ["....", "dddd", "kkkk", "kkmk", ".kk."]; }
+            variant half { rows = ["....", "....", "dddd", "kkmk", ".kk."]; }
+            variant slit { rows = ["....", "....", "....", "dddd", ".kk."]; }
+            variant blink { rows = ["....", "....", "....", "kkkk", "...."]; }
+          }
+          patch face { face = north; at = (right, top); initial = neutral; paired = second;
+            variant neutral { rows = [".kk.", "kgkk", "kkkk", "kkmk", ".kk."]; }
+            variant lowered { rows = ["....", "dddd", "kkkk", "kkmk", ".kk."]; }
+            variant half { rows = ["....", "....", "dddd", "kkmk", ".kk."]; }
+            variant slit { rows = ["....", "....", "....", "dddd", ".kk."]; }
+            variant blink { rows = ["....", "....", "....", "kkkk", "...."]; }
+          }
+        }
+      }
+    }
+  }
+  // Bead eyes on two raised stalks.
+  export component Stalks {
+    param at : vec3<unit> = (-5u, 9u, -8u);
+    param size : vec3<unit> = (4u, 4u, 3u);
+    param spread : unit = 6u;
+    param left : texel = 2px;
+    param top : texel = 2px;
+    requires rig frame : arthropod.ArthropodRig;
+    requires surface paint : Hide;
+    bind bone head to frame.head;
+    geometry {
+      bone head {
+        cube bulb_l { at = at; size = size; surface = paint.skull;
+          patch face { face = north; at = (left, top); initial = neutral;
+            variant neutral { rows = ["kkkk", "kgkk", "kkkk", "kkmk", ".kk."]; }
+            variant lowered { rows = ["....", "dddd", "kkkk", "kkmk", ".kk."]; }
+            variant half { rows = ["....", "....", "dddd", "kkmk", ".kk."]; }
+            variant slit { rows = ["....", "....", "....", "dddd", ".kk."]; }
+            variant blink { rows = ["....", "....", "....", "kkkk", "...."]; }
+          }
+        }
+        cube bulb_r { at = at + (spread, 0u, 0u); size = size; surface = paint.skull;
+          patch face { face = north; at = (left, top); initial = neutral;
+            variant neutral { rows = ["kkkk", "kgkk", "kkkk", "kkmk", ".kk."]; }
+            variant lowered { rows = ["....", "dddd", "kkkk", "kkmk", ".kk."]; }
+            variant half { rows = ["....", "....", "dddd", "kkmk", ".kk."]; }
+            variant slit { rows = ["....", "....", "....", "dddd", ".kk."]; }
+            variant blink { rows = ["....", "....", "....", "kkkk", "...."]; }
+          }
+        }
+      }
+    }
+  }
+}

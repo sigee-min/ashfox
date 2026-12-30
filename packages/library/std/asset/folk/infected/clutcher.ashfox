@@ -1,9 +1,9 @@
 ashfox 1
 model clutcher {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
-  import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/locomotion" as gait;
   import "std/model/motion/humanoid/horde" as attack;
@@ -37,7 +37,6 @@ model clutcher {
       chart lapel : finish.shaded_cloth { fill = trim; }
       chart gash : finish.skin_finish { fill = scar; }
       chart stain : finish.skin_finish { fill = scar; }
-      chart skull : finish.skin_finish { fill = skin; }
       chart nape : finish.shaded_leather { fill = ink; }
       chart crest : finish.shaded_leather { fill = ink; }
       chart ear : finish.skin_finish { fill = scar; }
@@ -108,7 +107,6 @@ model clutcher {
               bone neck {
                 cube throat { at = (-1.5u, 23u, -1.5u); size = (3u, 2u, 3u); surface = skin.throat; }
                 bone head {
-                  cube skull { at = (-3.5u, 25.4u, -4.18u); size = (7u, 6u, 7u); surface = skin.skull; }
                   cube nape { at = (-3u, 26.1u, 2u); size = (6u, 5u, 2u); surface = skin.nape; }
                   cube crest { at = (-3.5u, 31.4u, -3u); size = (4u, 1u, 6u); surface = skin.crest; }
                   cube ear { at = (-4.9271u, 27u, -1u); size = (2u, 2u, 2u); surface = skin.ear; }
@@ -190,14 +188,14 @@ model clutcher {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#a5b39b, ramps.warm); accent = #795046; blush = ramp(#ad9e8d, ramps.warm);
-        x = #58383a; y = #58383a;
-        b = #58383a; t = #58383a; h = #58383a; d = #908c7e;
-        a = #241a29; u = #241a29; e = #241a29;
-        v = #241a29; j = #a5b39b;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #60d645; c = #e3ff5a; m = #361724; l = #908c7e;
+        skin = ramp(#a5b39b, ramps.warm); blush = #aba290; warm = #a9a894;
+        accent = #795046;
+        h = #58383a; b = #58383a; c = #58383a; r = #58383a; t = #a5b39b; k = #241a29;
+        f = #a5b39b; w = #3a2b39; u = #2a1e2c; q = #4ea03d; i = #60d645; v = #a7ec50;
+        j = #e3ff5a; p = #18152a; x = #e3ff5a; a = #989c8a; d = #9da591; l = #c9c8aa;
+        z = #b7bea2; m = #5b3744; n = #552039; y = #ce9785;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
       stamp bruise {
         size = (4px, 4px);
         dot spot0 { at = (0px, 0px); fill = accent; }
@@ -209,27 +207,15 @@ model clutcher {
         dot spot6 { at = (3px, 1px); fill = accent; }
         dot spot7 { at = (3px, 2px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; face north { stamp bruise { at = (0px, 0px); protect = true; } } }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
-    }
-  }
-  surface Fire : portrait.Ember {
-    material = double;
-    texture atlas {
-      render_mode = emissive; density = 4; background = skin; background_alpha = 255;
-      palette {
-        skin = ramp(#211323, ramps.warm); k = #211323; s = #747c68; d = #63574e; p = #281527; i = #60d645; c = #e3ff5a;
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (3px, 16px); } stamp bruise { at = (21px, 15px); } }
       }
-      chart light { layout = box; fill = skin; }
     }
   }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_calm,
     swipe_right = attack.swipe_right,
     swipe_left = attack.swipe_left,
     bite = attack.bite,
@@ -250,7 +236,5 @@ model clutcher {
     death_back = life.biped_death_back
   ];
   use body : ClutcherForm { skeleton = rig.BipedRig; skin = ClutcherFinish; }
-  use glow_l : portrait.IrisLight { base = 25.625u; front = -4.375u; eye = -2.25u; frame = rig.BipedRig; paint = Fire; }
-  use glow_r : portrait.IrisLight { base = 25.625u; front = -4.375u; eye = 1.25u; frame = rig.BipedRig; paint = Fire; }
-  use look : portrait.Face { base = 25.625u; front = -4.375u; offset = 0u; frame = rig.BipedRig; paint = Portrait; }
+  use look : portrait.Face { at = (-3.5u, 25.4u, -4.18u); size = (7u, 6u, 7u); left = 2px; top = 3px; frame = rig.BipedRig; paint = Portrait; }
 }

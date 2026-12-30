@@ -1,5 +1,7 @@
 ashfox 1
 model frost_bear {
+  import "std/model/face/creature" as creature;
+  import "std/model/face/expressions" as rest;
   import "std/model/rig/quadruped" as rig;
   import "std/model/anatomy/quadruped_body" as coat;
   import "std/model/anatomy/heavy_quad_body" as anatomy;
@@ -7,12 +9,16 @@ model frost_bear {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.Ursine;
-  motions = [ambient = coat.rest_lids,
+  motions = [ambient = rest.quadruped_rest,
     gallop = move.quad_gallop, pounce = move.quad_pounce,
     bite = move.quad_bite, swipe = move.quad_swipe
   ];
   use body : anatomy.HeavyQuadBody {
     skeleton = rig.QuadrupedRig;
     skin = coat.wolf_coat;
+  }
+  use head : creature.Hound {
+    at = (-5u, 11.2u, -18u); size = (10u, 9u, 8u); left = 7px; right = 25px; top = 12px;
+    frame = rig.QuadrupedRig; paint = coat.wolf_head;
   }
 }

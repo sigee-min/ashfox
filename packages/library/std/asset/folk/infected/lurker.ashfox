@@ -1,9 +1,9 @@
 ashfox 1
 model lurker {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
-  import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/locomotion" as gait;
   import "std/model/motion/humanoid/infected" as move;
@@ -34,13 +34,10 @@ model lurker {
       chart ruff : finish.shaded_cloth { fill = trim; }
       chart ribs : finish.skin_finish { fill = scar; }
       chart tear : finish.shaded_cloth { fill = coat; }
-      chart skull : finish.skin_finish { fill = skin; }
       chart scruff : finish.shaded_leather { fill = ink; }
       chart mane : finish.shaded_cloth { fill = coat; }
       chart left_tuft : finish.shaded_cloth { fill = coat; }
       chart right_tuft : finish.shaded_cloth { fill = coat; }
-      chart maw : finish.shaded_leather { fill = ink; }
-      chart tooth_0 : finish.shaded_cloth { fill = ivory; }
       chart sleeve_l : finish.shaded_cloth { fill = cloth; }
       chart bicep_l : finish.skin_finish { fill = scar; }
       chart fray_l : finish.shaded_cloth { fill = trim; }
@@ -101,14 +98,10 @@ model lurker {
               bone neck {
                 cube throat { at = (-1.5u, 23u, -1.5u); size = (3u, 2u, 3u); surface = skin.throat; }
                 bone head {
-                  cube skull { at = (-4u, 24.4u, -4.18u); size = (8u, 4u, 6u); surface = skin.skull; }
                   cube scruff { at = (-3.5u, 24.7u, 1u); size = (7u, 3u, 3u); surface = skin.scruff; }
                   cube mane { at = (-4.9271u, 28.4u, -3u); size = (9u, 1u, 7u); surface = skin.mane; }
                   cube left_tuft { at = (-4.5u, 29.4u, -2u); size = (2u, 3u, 3u); surface = skin.left_tuft; }
                   cube right_tuft { at = (2.9271u, 29.4u, -2u); size = (2u, 2u, 3u); surface = skin.right_tuft; }
-                  cube maw { at = (-3u, 23.4u, -4u); size = (6u, 1u, 3u); surface = skin.maw; }
-                  cube tooth_0 { at = (-2u, 23.6u, -4.12u); size = (1u, 1u, 1u); surface = skin.tooth_0; }
-                  cube tooth_1 { at = (1u, 23.6u, -4.12u); size = (1u, 1u, 1u); surface = skin.tooth_0; }
                 }
               }
               bone left_arm {
@@ -185,14 +178,14 @@ model lurker {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#80957e, ramps.warm); accent = #63483e; blush = ramp(#888070, ramps.warm);
-        x = #392236; y = #392236;
-        b = #392236; t = #392236; h = #392236; d = #6b6e61;
-        a = #241a29; u = #241a29; e = #241a29;
-        v = #241a29; j = #80957e;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #fa8a17; c = #fff775; m = #361724; l = #6b6e61;
+        skin = ramp(#80957e, ramps.warm); blush = #868473; warm = #848a77;
+        accent = #63483e;
+        h = #392236; b = #392236; c = #392236; r = #392236; t = #80957e; k = #241a29;
+        f = #80957e; w = #3a2b39; u = #2a1e2c; q = #bd6a1c; i = #fa8a17; v = #fdc54a;
+        j = #fff775; p = #18152a; x = #fff775; a = #737e6d; d = #788774; l = #b3b698;
+        z = #9aa68b; m = #512f3c; n = #552039; y = #b88573;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
       stamp bite {
         size = (4px, 4px);
         dot spot0 { at = (0px, 0px); fill = accent; }
@@ -201,27 +194,15 @@ model lurker {
         dot spot3 { at = (0px, 3px); fill = accent; }
         dot spot4 { at = (2px, 3px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; face north { stamp bite { at = (0px, 0px); protect = true; } } }
-      chart chin : portrait.relief { fill = skin; }
-    }
-  }
-  surface Fire : portrait.Ember {
-    material = double;
-    texture atlas {
-      render_mode = emissive; density = 4; background = skin; background_alpha = 255;
-      palette {
-        skin = ramp(#211323, ramps.warm); k = #211323; s = #5b6959; d = #474b45; p = #281527; i = #fa8a17; c = #fff775;
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 16px); } stamp bite { at = (3px, 15px); } }
       }
-      chart light { layout = box; fill = skin; }
     }
   }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.GoblinBipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_lively,
     walk = gait.biped_walk,
     skulk = move.skulk,
     sprint_frenzy = move.sprint_frenzy,
@@ -229,7 +210,5 @@ model lurker {
     death_back = life.biped_death_back
   ];
   use body : LurkerForm { skeleton = rig.BipedRig; skin = LurkerFinish; }
-  use glow_l : portrait.IrisLight { base = 24.5u; front = -4.375u; eye = -2.1875u; frame = rig.BipedRig; paint = Fire; }
-  use glow_r : portrait.IrisLight { base = 24.5u; front = -4.375u; eye = 1.3125u; frame = rig.BipedRig; paint = Fire; }
-  use look : portrait.Face { base = 24.5u; front = -4.375u; offset = 0.0625u; chin_depth = -0.3125u; frame = rig.BipedRig; paint = Portrait; }
+  use look : portrait.Face { at = (-4u, 23.3u, -4.18u); size = (8u, 6u, 6u); top = 3px; frame = rig.BipedRig; paint = Portrait; }
 }

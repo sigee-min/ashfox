@@ -1,6 +1,7 @@
 ashfox 1
 model marksman {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -19,7 +20,7 @@ model marksman {
   surface Spotter : human.HumanBodySurface {
     material = double;
     texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      density = 2; background = void; background_alpha = 255;
       palette {
         void = #151e2c; coat = ramp(#566447, ramps.cool); canvas = ramp(#3b4746, ramps.cool);
         hide = ramp(#694730, ramps.warm); gold = ramp(#ebba65, ramps.warm);
@@ -44,7 +45,7 @@ model marksman {
   surface SpotterGear {
     material opaque { edge_wear = 0; }
     texture trim {
-      density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
+      density = 2; background = boot; background_alpha = 255;
       palette {
         coat = ramp(#566447, ramps.cool);
         canvas = ramp(#3b4746, ramps.cool);
@@ -96,16 +97,16 @@ model marksman {
   surface Portrait : portrait.Features {
     material = double;
     texture atlas {
-      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#b9774b, ramps.warm); accent = #322329; blush = ramp(#c1623d, ramps.warm);
-        x = #332632; y = #332632;
-        b = #332632; t = #332632; h = #b9774b; d = #a4502e;
-        a = #ffffff; u = #fff5de; e = #457959;
-        v = #b9774b; j = #b9774b;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #457959; c = #a1d17f; m = #361724; l = #a4502e;
+        skin = ramp(#b9774b, ramps.warm); blush = #c1623d; warm = #bd6c44;
+        accent = #322329;
+        h = #332632; b = #b9774b; c = #332632; r = #b9774b; t = #332632; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #3b5d4c; i = #457959; v = #77a96e;
+        j = #a1d17f; p = #18152a; x = #ffffff; a = #ac603a; d = #b16941; l = #d5a47a;
+        z = #c78e62; m = #61272e; n = #552039; y = #da7355;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
       stamp sight {
         size = (4px, 4px);
         dot spot0 { at = (0px, 1px); fill = accent; }
@@ -115,18 +116,16 @@ model marksman {
         dot spot4 { at = (1px, 2px); fill = accent; }
         dot spot5 { at = (2px, 2px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; face north { stamp sight { at = (0px, 0px); protect = true; } } }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } stamp sight { at = (25px, 23px); } }
+      }
     }
   }
   design Dyes { skin: color = #b9774b; hair: color = #33333a; shade: color = #332632; }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_calm,
     low_ready = stance.low_ready,
     shoulder = stance.shoulder,
     ads = stance.ads,

@@ -319,10 +319,10 @@ registerTest(
     assert.equal(walk?.ashfoxPurpose, 'stride');
     assert.ok(walk!.ashfoxTravel!.cycle.translation[2] < 0);
     assert.ok(walk!.ashfoxTravel!.contacts.left_foot?.length);
-    for (const [path, tracks] of [
-      ['melee/sentinel', 1],
-      ['villager', 1],
-      ['infected/drifter', 3],
+    for (const [path, shut] of [
+      ['melee/sentinel', 1.65],
+      ['villager', 2.16],
+      ['infected/drifter', 2.16],
     ] as const) {
       const name = path.split('/').at(-1)!;
       const [actor] = compileActors({ [name]: loadStdLibsCached().get('std/asset/folk/' + path)! });
@@ -348,28 +348,34 @@ registerTest(
         if (!patches) continue;
         const part = primitives.find((p) => p.material === index)!;
         const uv = readAccessor(scene, bin, part.attributes.TEXCOORD_0!);
+        const vertices = readAccessor(scene, bin, part.indices!);
+        const slack = 0.5 / 1024;
         for (const { rect } of patches) {
-          let corners = 0;
-          for (let i = 0; i < uv.length; i += 2) {
-            const u = uv[i]!,
-              v = uv[i + 1]!;
-            if (u >= rect[0]! && u <= rect[2]! && v >= rect[1]! && v <= rect[3]!) corners++;
-          }
-          assert.ok(corners >= 4, name);
+          // Some near-tier triangle still spans the patch to half a texel, so the painted face survives.
+          const spans = (corner: number, axis: number) => {
+            const v = [0, 1, 2].map((k) => uv[2 * vertices[corner + k]! + axis]!);
+            return (
+              Math.min(...v) <= rect[axis]! + slack && Math.max(...v) >= rect[axis + 2]! - slack
+            );
+          };
+          assert.ok(
+            vertices.some((_, i) => i % 3 === 0 && spans(i, 0) && spans(i, 1)),
+            name,
+          );
         }
       }
-      for (const time of [0, 2.16, 2.6]) {
+      for (const time of [0, shut, shut + 0.5]) {
         const active = ambient.channels.filter(({ sampler }) => {
           const { input, output, interpolation } = ambient.samplers[sampler]!;
           assert.equal(interpolation, 'STEP');
           const index = readAccessor(scene, bin, input).filter((t) => t <= time).length - 1;
           return readAccessor(scene, bin, output)[3 * index] === 1;
         });
-        assert.equal(active.length, tracks);
+        assert.equal(active.length, 1);
         for (const { target } of active) {
           const node = exported.nodes[target.node]!;
           assert.equal(node.mesh, undefined);
-          assert.equal(node.name?.split('/').at(-1), time === 2.16 ? 'blink' : 'neutral');
+          assert.equal(node.name?.split('/').at(-1), time === shut ? 'blink' : 'neutral');
         }
       }
       if (name !== 'sentinel') continue;

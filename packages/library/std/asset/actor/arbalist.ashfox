@@ -1,6 +1,7 @@
 ashfox 1
 model arbalist {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -12,7 +13,7 @@ model arbalist {
   surface Gear {
     material opaque { edge_wear = 0; }
     texture gear {
-      density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
+      density = 2; background = iron; background_alpha = 255;
       palette { wood = ramp(#935b38, ramps.warm); steel = ramp(#88aabb, ramps.warm); guard = ramp(#eeb755, ramps.warm); iron = ramp(#243548, ramps.warm); }
       chart wood_2x2x14 : finish.shaded_leather { fill = wood; }
       chart iron_1x1x10 : finish.shaded_leather { fill = iron; }
@@ -38,29 +39,27 @@ model arbalist {
   surface Portrait : portrait.Features {
     material = double;
     texture atlas {
-      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 4; background = skin; background_alpha = 255;
       palette {
-        stubble = ramp(#874533, ramps.warm);
-        skin = ramp(#a56449, ramps.warm); blush = ramp(#b97352, ramps.warm);
-        x = #311f2b; y = #311f2b;
-        b = #311f2b; t = #311f2b; h = #a56449; d = #874533;
-        a = #ffffff; u = #fff5de; e = #42819a;
-        v = #a56449; j = #a56449;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #42819a; c = #91dcf0; m = #361724; l = #874533;
+        skin = ramp(#a56449, ramps.warm); blush = #b97352; warm = #af6c4e;
+        stubble = #995840; shadow = #93513b;
+        h = #311f2b; b = #a56449; c = #311f2b; r = #a56449; t = #311f2b; k = #241a29;
+        f = #a56449; w = #fff6e6; u = #dbcac5; q = #38637b; i = #42819a; v = #6db2c8;
+        j = #91dcf0; p = #18152a; x = #ffffff; a = #93513c; d = #9a5941; l = #c99979;
+        z = #b77e61; m = #5a232f; n = #552039; y = #d57d61;
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = stubble; }
+      stamp cheeks = portrait.cheeks(blush, warm);
+      stamp beard = portrait.beard(stubble, shadow, shadow);
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp beard { at = (4px, 25px); } stamp cheeks { at = (5px, 24px); } }
+      }
     }
   }
   design Dyes { skin: color = #a56449; hair: color = #523634; shade: color = #311f2b; }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_lively,
     walk = travel.biped_walk,
     crossbow_idle = crossbow.biped_crossbow_idle,
     aim = crossbow.biped_crossbow_aim,

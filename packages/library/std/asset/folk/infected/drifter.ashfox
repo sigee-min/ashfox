@@ -1,9 +1,9 @@
 ashfox 1
 model drifter {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
-  import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/infected" as move;
   import "std/model/motion/humanoid/infected/crawl" as low;
@@ -31,7 +31,6 @@ model drifter {
       chart knot : finish.shaded_cloth { fill = trim; }
       chart lapel : finish.shaded_cloth { fill = cloth; }
       chart scarf : finish.shaded_cloth { fill = trim; }
-      chart skull : finish.skin_finish { fill = skin; }
       chart hood : finish.shaded_cloth { fill = coat; }
       chart cowl : finish.shaded_cloth { fill = coat; }
       chart drape : finish.shaded_cloth { fill = coat; }
@@ -99,7 +98,6 @@ model drifter {
               bone neck {
                 cube throat { at = (-1.5u, 23u, -1.5u); size = (3u, 2u, 3u); surface = skin.throat; }
                 bone head {
-                  cube skull { at = (-3u, 24.4u, -3.7u); size = (6u, 6u, 6u); surface = skin.skull; }
                   cube hood { at = (-4u, 30.4u, -4.18u); size = (8u, 2u, 8u); surface = skin.hood; }
                   cube cowl { at = (-3.5u, 24.6u, 2u); size = (7u, 5u, 2u); surface = skin.cowl; }
                   cube drape { at = (-4.9271u, 24.5u, -3.8u); size = (2u, 6u, 6u); surface = skin.drape; }
@@ -176,14 +174,14 @@ model drifter {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#98ac90, ramps.warm); trace = #743745; blush = ramp(#a09782, ramps.warm);
-        x = #2f1c2b; y = #2f1c2b;
-        b = #2f1c2b; t = #2f1c2b; h = #2f1c2b; d = #838573;
-        a = #241a29; u = #241a29; e = #241a29;
-        v = #241a29; j = #98ac90;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #ff5a18; c = #ffff52; m = #361724; l = #503339;
+        skin = ramp(#98ac90, ramps.warm); blush = #9e9b85; warm = #9ca289;
+        trace = #743745;
+        h = #2f1c2b; b = #2f1c2b; c = #2f1c2b; r = #2f1c2b; t = #98ac90; k = #241a29;
+        f = #98ac90; w = #3a2b39; u = #2a1e2c; q = #c1471d; i = #ff5a18; v = #ffb337;
+        j = #ffff52; p = #18152a; x = #ffff52; a = #8b957f; d = #909e86; l = #c1c4a3;
+        z = #acb89a; m = #583541; n = #552039; y = #c6937e;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
       stamp wound {
         size = (4px, 4px);
         dot fleck0 { at = (2px, 0px); fill = trace; }
@@ -193,34 +191,20 @@ model drifter {
         dot fleck4 { at = (1px, 2px); fill = trace; }
         dot fleck5 { at = (0px, 3px); fill = trace; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; face north { stamp wound { at = (0px, 0px); protect = true; } } }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
-    }
-  }
-  surface Fire : portrait.Ember {
-    material = double;
-    texture atlas {
-      render_mode = emissive; density = 4; background = skin; background_alpha = 255;
-      palette {
-        skin = ramp(#211323, ramps.warm); k = #211323; s = #69785f; d = #59674f; p = #281527; i = #ff5a18; c = #ffff52;
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (1px, 16px); } stamp wound { at = (19px, 15px); } }
       }
-      chart light { layout = box; fill = skin; }
     }
   }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest,
     shamble = move.shamble,
     skulk = move.skulk,
     sprint_frenzy = move.sprint_frenzy,
     crawl = low.crawl
   ];
   use body : DrifterForm { skeleton = rig.BipedRig; skin = DrifterFinish; }
-  use glow_l : portrait.IrisLight { base = 24.75u; front = -3.7625u; eye = -2.1875u; frame = rig.BipedRig; paint = Fire; }
-  use glow_r : portrait.IrisLight { base = 24.75u; front = -3.7625u; eye = 1.3125u; frame = rig.BipedRig; paint = Fire; }
-  use look : portrait.Face { base = 24.75u; front = -3.7625u; offset = 0.0625u; frame = rig.BipedRig; paint = Portrait; }
+  use look : portrait.Face { at = (-3u, 24.4u, -3.7u); size = (6u, 6u, 6u); left = 0px; top = 3px; frame = rig.BipedRig; paint = Portrait; }
 }

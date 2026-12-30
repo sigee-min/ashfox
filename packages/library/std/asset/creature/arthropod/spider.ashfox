@@ -1,6 +1,8 @@
 ashfox 1
 model spider {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/creature" as creature;
+  import "std/model/face/expressions" as rest;
   import "std/model/rig/arthropod" as rig;
   import "std/model/motion/arthropod/actions" as moves;
   import "std/core/material/finish" as finish;
@@ -23,10 +25,7 @@ model spider {
       chart glow_2x1x2 : finish.shaded_leather { fill = glow; }
       chart glow_6x1x2 : finish.shaded_leather { fill = glow; }
       chart ink_4x2x4 : finish.shaded_leather { fill = ink; }
-      chart deep_8x5x4 : finish.shaded_leather { fill = deep; }
       chart mid_6x1x3 : finish.shaded_leather { fill = mid; }
-      chart glow_2x2x1 : finish.shaded_leather { fill = glow; }
-      chart milk_1x1x1 : finish.shaded_leather { fill = milk; }
       chart mid_2x2x1 : finish.shaded_leather { fill = mid; }
       chart milk_1x2x1 : finish.shaded_leather { fill = milk; }
       chart mid_4x2x1 : finish.shaded_leather { fill = mid; }
@@ -34,6 +33,23 @@ model spider {
       chart ink_1x4x1 : finish.shaded_leather { fill = ink; }
       chart mid_2x1x1 : finish.shaded_leather { fill = mid; }
       chart mid_5x2x1 : finish.shaded_leather { fill = mid; }
+    }
+  }
+
+  surface Mask : creature.Hide {
+    material opaque { edge_wear = 0; }
+    texture atlas {
+      density = 2; background = shell; background_alpha = 255;
+      palette {
+        shell = ramp(#3d284a, ramps.warm);
+        k = #f95436; g = #fff1c8; m = #ffa06a; d = #98576b;
+      }
+      stamp ocellus {
+        size = (2px, 2px);
+        rect bead { at = (0px, 0px); size = (2px, 2px); fill = k; }
+        dot glint { at = (0px, 0px); fill = g; }
+      }
+      chart skull : finish.shaded_leather { fill = shell; face north { stamp ocellus { at = (0px, 1px); } stamp ocellus { at = (14px, 1px); } } }
     }
   }
 
@@ -83,12 +99,7 @@ model spider {
       }
       bone head {
         cube collar { at = (-2u, 3.5u, -5.5u); size = (4u, 2u, 4u); surface = skin.ink_4x2x4; }
-        cube mask { at = (-4u, 3u, -9u); size = (8u, 5u, 4u); surface = skin.deep_8x5x4; }
         cube crest { at = (-3u, 8u, -8u); size = (6u, 1u, 3u); surface = skin.mid_6x1x3; }
-        cube eye_left { at = (-2.5u, 5u, -10u); size = (2u, 2u, 1u); surface = skin.glow_2x2x1; }
-        cube ocellus_left { at = (-4u, 6u, -10u); size = (1u, 1u, 1u); surface = skin.milk_1x1x1; }
-        cube eye_right { at = (0.5u, 5u, -10u); size = (2u, 2u, 1u); surface = skin.glow_2x2x1; }
-        cube ocellus_right { at = (3u, 6u, -10u); size = (1u, 1u, 1u); surface = skin.milk_1x1x1; }
       }
       bone claw_left {
         cube palp_left { at = (-3u, 3u, -10u); size = (2u, 2u, 1u); surface = skin.mid_2x2x1; }
@@ -184,6 +195,7 @@ model spider {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.Spider;
   motions = [
+    ambient = rest.arthropod_rest,
     guard: rest = moves.guard,
     walk: stride = moves.walk,
     turn: stride = moves.turn,
@@ -192,4 +204,5 @@ model spider {
     lunge: action = moves.lunge
   ];
   use body : Body { frame = rig.ArthropodRig; skin = Paint; }
+  use head : creature.Shell { frame = rig.ArthropodRig; paint = Mask; }
 }

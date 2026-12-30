@@ -1,6 +1,5 @@
 ashfox 1
 module portrait {
-  import "std/core/palette/ramps" as ramps;
   import "std/model/rig/biped" as rig;
   import "std/core/material/finish" as finish;
   import "std/model/anatomy/human_body" as human;
@@ -14,120 +13,184 @@ module portrait {
     pattern border { paint = fill.shadow; width = 1px; edges = bottom; }
   }
 
+  // Everything a face shows is paint on the skull, so a head stays one smooth box in every expression.
+  // Eyes, pupils and highlights keep their texels while the lids travel. A person is a palette:
+  //   k lash, w u white, q i v j iris from dark to light, p pupil, x highlight, d crease, l a nose, m n lips and mouth.
+  // The remaining keys are options. Give them their own colour, or the skin colour to leave them out:
+  //   h brow with b heavy, c full, r low and t tail, f lash flick, z smile fold. y is the tongue.
+  // Whatever never moves belongs to the caller's chart: stamp cheeks, a beard, scars or freckles on its north face.
+  export resource cheeks : stamp {
+    params { blush = color; warm = color; }
+    size = (22px, 2px);
+    rect edge { at = (0px, 0px); size = (4px, 1px); mirror = x; fill = warm; }
+    rect core { at = (1px, 0px); size = (2px, 1px); mirror = x; fill = blush; }
+    rect low { at = (1px, 1px); size = (2px, 1px); mirror = x; fill = warm; }
+  }
+  export resource beard : stamp {
+    params { light = color; dark = color; rim = color; }
+    size = (24px, 7px);
+    rect r1 { at = (1px, 0px); size = (1px, 1px); mirror = x; fill = dark; }
+    rect r2 { at = (8px, 0px); size = (3px, 1px); mirror = x; fill = light; }
+    rect r3 { at = (11px, 0px); size = (2px, 1px); fill = dark; }
+    rect r4 { at = (1px, 1px); size = (1px, 1px); mirror = x; fill = light; }
+    rect r5 { at = (6px, 1px); size = (12px, 1px); fill = light; }
+    rect r6 { at = (1px, 2px); size = (1px, 1px); mirror = x; fill = dark; }
+    rect r7 { at = (2px, 2px); size = (1px, 1px); mirror = x; fill = light; }
+    rect r8 { at = (4px, 2px); size = (6px, 1px); mirror = x; fill = light; }
+    rect r9 { at = (10px, 2px); size = (1px, 1px); mirror = x; fill = dark; }
+    rect r10 { at = (1px, 3px); size = (1px, 1px); mirror = x; fill = rim; }
+    rect r11 { at = (2px, 3px); size = (5px, 1px); mirror = x; fill = light; }
+    rect r12 { at = (1px, 4px); size = (1px, 1px); mirror = x; fill = rim; }
+    rect r13 { at = (2px, 4px); size = (3px, 1px); mirror = x; fill = light; }
+    rect r14 { at = (5px, 4px); size = (2px, 1px); mirror = x; fill = dark; }
+    rect r15 { at = (2px, 5px); size = (1px, 1px); mirror = x; fill = rim; }
+    rect r16 { at = (3px, 5px); size = (2px, 1px); mirror = x; fill = light; }
+    rect r17 { at = (5px, 5px); size = (3px, 1px); mirror = x; fill = dark; }
+    rect r18 { at = (8px, 5px); size = (8px, 1px); fill = light; }
+    rect r19 { at = (3px, 6px); size = (2px, 1px); mirror = x; fill = rim; }
+    rect r20 { at = (5px, 6px); size = (14px, 1px); fill = light; }
+  }
+  export resource tusks : stamp {
+    params { ivory = color; }
+    size = (8px, 2px);
+    rect tusk { at = (0px, 0px); size = (1px, 2px); mirror = x; fill = ivory; }
+  }
   export resource Features : surface_contract {
-    chart features { layout = box; }
-    chart nose { layout = box; }
-    chart other_cheek { layout = box; }
-    chart cheek { layout = box; }
-    chart chin { layout = box; }
+    chart skull { layout = box; }
     material = double;
   }
   export component Face {
-    param base : unit = 24.9u;
-    param front : unit = -4.0625u;
-    param projection : unit = 0.3125u;
-    param chin_depth : unit = 0.1875u;
-    param offset : unit = 0u;
+    param at : vec3<unit> = (-4u, 24.4u, -4u);
+    param size : vec3<unit> = (8u, 8u, 8u);
+    param left : texel = 4px;
+    param top : texel = 11px;
     requires rig frame : rig.BipedRig;
     requires surface paint : Features;
-    bind bone head to frame.head;
+    bind bone h to frame.head;
     geometry {
-      bone head {
-        cube features { at = (-3u + offset, base, front); size = (6u, 4u, 1u); surface = paint.features; collision { mode = exclude; }
-          // One quarter-unit per texel. Lids close over fixed pupils and a shared mouth line.
-          face east { enabled = false; }
-          face west { enabled = false; }
-          face south { enabled = false; }
-          face up { enabled = false; }
-          face down { enabled = false; }
+      bone h {
+        cube box { at = at; size = size; surface = paint.skull;
           patch face {
-            face = north; at = (0px, 0px); initial = neutral;
+            face = north; at = (left, top); initial = neutral;
             variant neutral { rows = [
-              "..tttttt........tttytt..", ".bbbbbbbb......bbbbxbbb.",
-              "bb......bb....bb......bb", ".......hhh....hhh.......",
-              ".kkkkkkkk......kkkkkkkk.", "kkuaepeuk......kwgpiiwkk",
-              ".kwippiwk......kwippiwk.", ".swippiwv......vwippiws.",
-              ".swiiiiwv......vwiiiiws.", "..sccccs........sccccs..",
-              "...dddd..........dddd...", "........................",
-              ".......j........j.......", "........mmmmmmmm........",
-              ".........llllll.........", "........................"
+              "........................", "...bhhhh........hhhhb...", "..bhhcccb......bccchhb..",
+              "..trrrrrrr....rrrrrrrt..", ".....ddd........ddd.....", "...kkkkkkk....kkkkkkk...",
+              ".fkuqxqquk....kuqxqqukf.", "..uwqxpqww....wwqxpqwu..", "..wwippiww....wwippiww..",
+              "..wwvppvww....wwvppvww..", "...wivwiw..l...wivwiw...", "....ujju...la...ujju....",
+              "...........da...........", "........................", "........................",
+              "........................", ".........m....m.........", "..........mmmm..........",
+              "........................", "........................", "........................"
             ]; }
             variant lowered { rows = [
-              "..tttttt........tttytt..", ".bbbbbbbb......bbbbxbbb.",
-              "bb......bb....bb......bb", ".......hhh....hhh.......",
-              "..ddddddd......ddddddd..", ".kkkkkkkk......kkkkkkkk.",
-              ".kwippiwk......kwippiwk.", ".swippiwv......vwippiws.",
-              ".swiiiiwv......vwiiiiws.", "..sccccs........sccccs..",
-              "...dddd..........dddd...", "........................",
-              ".......j........j.......", "........mmmmmmmm........",
-              ".........llllll.........", "........................"
+              "........................", "...bhhhh........hhhhb...", "..bhhcccb......bccchhb..",
+              "..trrrrrrr....rrrrrrrt..", "........................", "...dddddd......dddddd...",
+              "...kkkkkkk....kkkkkkk...", ".fkwqxpqwk....kwqxpqwkf.", "..wwippiww....wwippiww..",
+              "..wwvppvww....wwvppvww..", "...wivwiw..l...wivwiw...", "....ujju...la...ujju....",
+              "...........da...........", "........................", "........................",
+              "........................", ".........m....m.........", "..........mmmm..........",
+              "........................", "........................", "........................"
             ]; }
             variant half { rows = [
-              "..tttttt........tttytt..", ".bbbbbbbb......bbbbxbbb.",
-              "bb......bb....bb......bb", ".......hhh....hhh.......",
-              "........................", "........................",
-              "..ddddddd......ddddddd..", ".kkkkkkkk......kkkkkkkk.",
-              ".swiiiiwv......vwiiiiws.", "..sccccs........sccccs..",
-              "...dddd..........dddd...", "........................",
-              ".......j........j.......", "........mmmmmmmm........",
-              ".........llllll.........", "........................"
+              "........................", "........................", "...bhhhh........hhhhb...",
+              "..bhhcccb......bccchhb..", "..trrrrrrr....rrrrrrrt..", "........................",
+              "........................", "...dddddd......dddddd...", "...kkkkkkk....kkkkkkk...",
+              ".fkwvppvwk....kwvppvwkf.", "...wivwiw..l...wivwiw...", "....ujju...la...ujju....",
+              "...........da...........", "........................", "........................",
+              "........................", ".........m....m.........", "..........mmmm..........",
+              "........................", "........................", "........................"
             ]; }
             variant slit { rows = [
-              "..tttttt........tttytt..", ".bbbbbbbb......bbbbxbbb.",
-              "bb......bb....bb......bb", ".......hhh....hhh.......",
-              "........................", "........................",
-              "........................", "..ddddddd......ddddddd..",
-              ".kkkkkkkk......kkkkkkkk.", "..sccccs........sccccs..",
-              "...dddd..........dddd...", "........................",
-              ".......j........j.......", "........mmmmmmmm........",
-              ".........llllll.........", "........................"
+              "........................", "........................", "...bhhhh........hhhhb...",
+              "..bhhcccb......bccchhb..", "..trrrrrrr....rrrrrrrt..", "........................",
+              "........................", "........................", "...dddddd......dddddd...",
+              "...kkkkkkk....kkkkkkk...", ".fkwivwiwk.l..kwivwiwkf.", "....ujju...la...ujju....",
+              "...........da...........", "........................", "........................",
+              "........................", ".........m....m.........", "..........mmmm..........",
+              "........................", "........................", "........................"
             ]; }
             variant blink { rows = [
-              "........................", "..tttttt........tttytt..",
-              ".bbbbbbbb......bbbbxbbb.", "bb......bb....bb......bb",
-              ".......hhh....hhh.......", "........................",
-              "........................", "..dddddd........dddddd..",
-              ".kkddddkk......kkddddkk.", "..kkkkkk........kkkkkk..",
-              "........................", "........................",
-              ".......j........j.......", "........mmmmmmmm........",
-              ".........llllll.........", "........................"
+              "........................", "........................", "...bhhhh........hhhhb...",
+              "..bhhcccb......bccchhb..", "..trrrrrrr....rrrrrrrt..", "........................",
+              "........................", "........................", "...dddddd......dddddd...",
+              "..kk....kk....kk....kk..", "....kkkk...l....kkkk....", "...........la...........",
+              "...........da...........", "........................", "........................",
+              "........................", ".........m....m.........", "..........mmmm..........",
+              "........................", "........................", "........................"
+            ]; }
+            variant concerned { rows = [
+              "........................", ".......hhh....hhh.......", "....bhhhh......hhhhb....",
+              "...hhhb..........bhhh...", ".....ddd........ddd.....", "...kkkkkkk....kkkkkkk...",
+              ".fkuqxqquk....kuqxqqukf.", "..uwqxpqww....wwqxpqwu..", "..wwippiww....wwippiww..",
+              "..wwvppvww....wwvppvww..", "...wivwiw..l...wivwiw...", "....ujju...la...ujju....",
+              "...........da...........", "........................", "........................",
+              "........................", "..........mmmm..........", ".........m....m.........",
+              "........................", "........................", "........................"
+            ]; }
+            variant surprised { rows = [
+              "....hhhhh......hhhhh....", "...hhbbhh......hhbbhh...", "..t..................t..",
+              "........................", "...kkkkkk......kkkkkk...", ".fkuuuuuuk....kuuuuuukf.",
+              "..wwqxqqww....wwqxqqww..", "..wwqxpqww....wwqxpqww..", "..wwippiww....wwippiww..",
+              "..wwvjwvww....wwvwjvww..", "...wwwwww..l...wwwwww...", ".....ww....la....ww.....",
+              "...........da...........", "........................", "........................",
+              "........................", "...........mm...........", "..........mnnm..........",
+              "..........mnnm..........", "..........mnym..........", "...........mm..........."
             ]; }
             variant happy { rows = [
-              "...bbbbbb......bbbbxb...", ".bbb....bb....bb....bbb.",
-              "bb....................bb", "........................",
-              ".kkkkkkkk......kkkkkkkk.", "kkuaepeuk......kwgpiiwkk",
-              ".kwippiwk......kwippiwk.", ".swippiwv......vwippiws.",
-              ".swiiiiwv......vwiiiiws.", "..ddccccd......dccccdd..",
-              "........................", "........................",
-              "......m..........m......", ".......mwwwwwwwwm.......",
-              "........mmmmmmmm........", "........................"
+              "....hhhhh......hhhhh....", "...hhbbhh......hhbbhh...", "..t..................t..",
+              "........................", ".....ddd........ddd.....", "...kkkkkkk....kkkkkkk...",
+              ".fkuqxqquk....kuqxqqukf.", "..wwqxpqww....wwqxpqww..", "..wwippiww....wwippiww..",
+              "...wvjwvw......wvwjvw...", "....zzzz...l....zzzz....", "...........la...........",
+              "...........da...........", "........................", "........................",
+              "........................", "........mwwwwwwm........", ".........mnnnnm.........",
+              ".........mnyynm.........", "..........mmmm..........", "........................"
+            ]; }
+            variant welcoming { rows = [
+              "....hhhhh......hhhhh....", "...hhbbhh......hhbbhh...", "..t..................t..",
+              "........................", ".....ddd........ddd.....", "...kkkkkkk....kkkkkkk...",
+              ".fkuqxqquk....kuqxqqukf.", "..uwqxpqww....wwqxpqwu..", "..wwippiww....wwippiww..",
+              "..wwvppvww....wwvppvww..", "...wivwiw..l...wivwiw...", "....ujju...la...ujju....",
+              "...........da...........", "........................", "........................",
+              "........................", "........mwwwwwwm........", ".........mmmmmm.........",
+              "........................", "........................", "........................"
             ]; }
             variant angry { rows = [
-              ".bbb................bbb.", "bbbbbb............bbbbbb",
-              "...bbbbb........bbbxb...", ".....bbbbb....bbbbb.....",
-              ".kkkkkkbbb....bbbkkkkkk.", "kkuaepeukk....kkwgpiiwkk",
-              ".kwippiwk......kwippiwk.", ".swippiwv......vwippiws.",
-              ".swiiiiwv......vwiiiiws.", "..sccccs........sccccs..",
-              "...dddd..........dddd...", "........................",
-              ".........mmmmmm.........", ".......mm......mm.......",
-              "........................", "........................"
+              "........................", "..hh................hh..", "...hhhb..........bhhh...",
+              "....bhhhh......hhhhb....", ".....dbhh......hhbd.....", "..kkkkkk........kkkkkk..",
+              ".fkuqxqkkk....kkkxqqukf.", "..wwqxpqww....wwqxpqww..", "..wwippiww....wwippiww..",
+              "...wivwiw......wivwiw...", "....ujju...l....ujju....", "...........la...........",
+              "...........da...........", "........................", "........................",
+              "........................", ".........mmmmmm.........", "........m......m........",
+              "........................", "........................", "........................"
             ]; }
             variant hurt { rows = [
-              ".......bbb....bbb.......", ".....bbbb......bbbb.....",
-              "...bbb............bbb...", "..bb................bb..",
-              "........................", "...kk..............kk...",
-              ".....kk..........kk.....", "..kkkkkkk......kkkkkkk..",
-              ".kk..................kk.", "........................",
-              "........................", "........................",
-              ".........mmmmmm.........", ".......mmwwwwwwmm.......",
-              ".........mmmmmm.........", "........................"
+              "........................", "........................", ".......hhh....hhh.......",
+              "....bhhhh......hhhhb....", "...hhhb..........bhhh...", "........................",
+              "........................", "..kkk..............kkk..", "....kkkk........kkkk....",
+              "......kkkk....kkkk......", "....kkkk...l....kkkk....", "..kkk......la......kkk..",
+              "...........da...........", "........................", "........................",
+              "........................", ".........mmmmmm.........", "........mwwwwwwm........",
+              ".........mmmmmm.........", "........................", "........................"
+            ]; }
+            variant part { rows = [
+              "........................", "...bhhhh........hhhhb...", "..bhhcccb......bccchhb..",
+              "..trrrrrrr....rrrrrrrt..", ".....ddd........ddd.....", "...kkkkkkk....kkkkkkk...",
+              ".fkuqxqquk....kuqxqqukf.", "..uwqxpqww....wwqxpqwu..", "..wwippiww....wwippiww..",
+              "..wwvppvww....wwvppvww..", "...wivwiw..l...wivwiw...", "....ujju...la...ujju....",
+              "...........da...........", "........................", "........................",
+              "........................", "..........mmmm..........", "..........mnnm..........",
+              "........................", "........................", "........................"
+            ]; }
+            variant speaking { rows = [
+              "........................", "...bhhhh........hhhhb...", "..bhhcccb......bccchhb..",
+              "..trrrrrrr....rrrrrrrt..", ".....ddd........ddd.....", "...kkkkkkk....kkkkkkk...",
+              ".fkuqxqquk....kuqxqqukf.", "..uwqxpqww....wwqxpqwu..", "..wwippiww....wwippiww..",
+              "..wwvppvww....wwvppvww..", "...wivwiw..l...wivwiw...", "....ujju...la...ujju....",
+              "...........da...........", "........................", "........................",
+              "........................", ".........mwwwwm.........", ".........mnyynm.........",
+              "..........mmmm..........", "........................", "........................"
             ]; }
           }
         }
-        cube nose { at = (-0.5u + offset, base + 1.5u, front - projection); size = (1u, 1u, 1u); surface = paint.nose; collision { mode = exclude; } }
-        cube cheek { at = (-3.25u + offset, base + 0.875u, front - 0.125u); size = (1u, 1u, 1u); surface = paint.cheek; collision { mode = exclude; } }
-        cube cheek_r { at = (2.25u + offset, base + 0.875u, front - 0.125u); size = (1u, 1u, 1u); surface = paint.other_cheek; collision { mode = exclude; } }
-        cube chin { at = (-2u + offset, base - 0.9375u, front - chin_depth); size = (4u, 1u, 1u); surface = paint.chin; collision { mode = exclude; } }
       }
     }
   }
@@ -152,64 +215,6 @@ module portrait {
         cube sweep { at = (sweep, 29.875u, -4.5625u); size = (3u, 2u, 1u); surface = paint.sweep; collision { mode = exclude; } }
         cube lock { at = (part, 31.25u - drop, -4.8125u); size = (3u, drop, 1u); surface = paint.lock; collision { mode = exclude; } }
         cube tip { at = (part + 1.875u, 30.75u - drop, -4.625u); size = (1u, 1u, 1u); surface = paint.tip; collision { mode = exclude; } }
-      }
-    }
-  }
-  export resource Ember : surface_contract {
-    chart light { layout = box; }
-    material = double;
-  }
-  export component IrisLight {
-    param base : unit = 24.75u;
-    param front : unit = -3.7625u;
-    param eye : unit = -2.1875u;
-    requires rig frame : rig.BipedRig;
-    requires surface paint : Ember;
-    bind bone head to frame.head;
-    geometry {
-      bone head {
-        cube ember { at = (eye, base + 1.5u, front - 0.0625u); size = (1u, 1u, 1u); surface = paint.light; collision { mode = exclude; }
-          face east { enabled = false; }
-          face west { enabled = false; }
-          face south { enabled = false; }
-          face up { enabled = false; }
-          face down { enabled = false; }
-          patch face {
-            face = north; at = (0px, 0px); initial = neutral;
-            variant neutral { rows = ["ippi", "ippi", "iiii", "cccc"]; }
-            variant lowered { rows = ["ippi", "ippi", "iiii", "cccc"]; }
-            variant half { rows = ["dddd", "kkkk", "iiii", "cccc"]; }
-            variant slit { rows = ["ssss", "dddd", "kkkk", "cccc"]; }
-            variant blink { rows = ["ssss", "dddd", "dddd", "kkkk"]; }
-            variant happy { rows = ["ippi", "ippi", "iiii", "kccc"]; }
-            variant angry { rows = ["ippi", "ippi", "iiii", "cccc"]; }
-            variant hurt { rows = ["ddkk", "kkkk", "dddd", "ssss"]; }
-          }
-        }
-      }
-    }
-  }
-  export resource Tusks : surface_contract {
-    chart ivory { layout = box; }
-    material = double;
-  }
-  export surface ivory : Tusks {
-    material = double;
-    texture atlas {
-      density = 4; background = bone; background_alpha = 255;
-      palette { bone = ramp(#ffe4a2, ramps.warm); }
-      chart ivory : relief { fill = bone; }
-    }
-  }
-  export component Fangs {
-    param base : unit = 24.9u;
-    param front : unit = -4.125u;
-    requires rig frame : rig.BipedRig;
-    requires surface paint : Tusks;
-    bind bone head to frame.head;
-    geometry {
-      bone head {
-        cube fang { at = (-1.625u, base - 0.375u, front - 0.3125u); size = (1u, 1u, 1u); mirror_x = fang_r; surface = paint.ivory; collision { mode = exclude; } }
       }
     }
   }

@@ -757,9 +757,10 @@ export type InstantiatedGeometrySurface = Readonly<{
   surface: AssetSymbolId;
   span: SourceSpan;
 }>;
+export type InstantiatedFacePatch = Omit<AssetFacePatch, 'at'> & Readonly<{ at: AssetValue }>;
 export type InstantiatedGeometryNode = Readonly<{
   collision?: import('../../../model/identity').CollisionBoxes;
-  patches?: readonly AssetFacePatch[];
+  patches?: readonly InstantiatedFacePatch[];
   kind: GeometryNodeKind;
   id: string;
   attachmentBoneId: string | null;

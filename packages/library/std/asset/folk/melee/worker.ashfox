@@ -1,6 +1,7 @@
 ashfox 1
 model worker {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -111,19 +112,16 @@ model worker {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#975336, ramps.warm); blush = ramp(#b85944, ramps.warm);
-        x = #372335; y = #372335;
-        b = #372335; t = #372335; h = #975336; d = #822c19;
-        a = #ffffff; u = #fff5de; e = #328587;
-        v = #975336; j = #361724;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #328587; c = #92ede2; m = #361724; l = #822c19;
+        skin = ramp(#975336, ramps.warm); blush = #b85944; warm = #a8563d;
+        h = #372335; b = #975336; c = #372335; r = #975336; t = #372335; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #2d666d; i = #328587; v = #66bdb8;
+        j = #92ede2; p = #18152a; x = #ffffff; a = #8a3c25; d = #8f452c; l = #c18f6d;
+        z = #ac7152; m = #581d29; n = #552039; y = #d46d59;
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
+      stamp cheeks = portrait.cheeks(blush, warm);
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } }
+      }
     }
   }
   surface Skin : human.Complexion {
@@ -134,7 +132,6 @@ model worker {
         skin = ramp(#975336, ramps.warm); hair = ramp(#492d25, ramps.warm); shade = ramp(#372335, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
-      chart head : finish.skin_finish { fill = skin; }
       chart jaw : portrait.relief { fill = skin; }
       chart fringe : finish.skin_finish { fill = hair; }
       chart ear : portrait.relief { fill = skin; }
@@ -153,7 +150,7 @@ model worker {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest,
     walk = travel.biped_walk,
     driving_pivot = stance.driving_pivot,
     mining = work.mining,

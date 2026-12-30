@@ -1,6 +1,6 @@
 ashfox 1
 module quadruped_body{
-import "std/model/face/expressions" as lids;
+import "std/model/face/creature" as creature;
 import "std/core/material/finish" as finish;
 import "std/model/rig/quadruped" as q;
 export resource QuadrupedCoatSurface : surface_contract{
@@ -9,7 +9,6 @@ chart spine { layout = box;}
 chart chest { layout = box;}
 chart accent { layout = box;}
 chart neck { layout = box;}
-chart head { layout = box;}
 chart muzzle { layout = box;}
 chart nose { layout = box;}
 chart ear { layout = box;}
@@ -28,7 +27,6 @@ chart pelvis { layout = box;}
 chart spine { layout = box;}
 chart accent { layout = box;}
 chart neck { layout = box;}
-chart head { layout = box;}
 chart muzzle { layout = box;}
 chart nose { layout = box;}
 chart ear { layout = box;}
@@ -87,11 +85,6 @@ fill=c;
 pattern gradient{to=b;axis=y;soft=0.2;}
 }
 chart neck { layout = box;paint_key=coat__neck;fill=c;}
-chart head { layout = box;paint_key=coat__head;
-fill=c;
-pattern gradient{to=m;axis=y;soft=0.18;}
-pattern ao{strength=0.22;radius=0.7u;}
-}
 chart muzzle:finish.skin_finish { layout = box;paint_key=coat__muzzle;fill=b;}
 chart nose { layout = box;paint_key=coat__nose;fill=n;roughness=0.22;metallic=0.05;}
 chart ear:finish.fur_finish { layout = box;paint_key=coat__ear;
@@ -118,6 +111,26 @@ rect panel4{at=(1px, 2.5px);size=(1px, 0.5px);}
 rect panel5{mirror=y;at=(2.5px, 1px);size=(0.5px, 0.5px);}
 }fill=b;}
  }
+}
+export surface wolf_head:creature.Coat{
+material=double;
+texture atlas{
+density=4;background=c;background_alpha=255;
+palette{
+c=(#727e8e,#7d899c,#8895a8);
+m=(#5b6675,#647080,#6d798a);
+k=#1d1628;
+u=#4b4e5c;
+a=#f0a03a;
+r=#c06a24;
+p=#20121c;
+}
+chart skull { layout = box;
+fill=c;
+pattern gradient{to=m;axis=y;soft=0.18;}
+pattern ao{strength=0.22;radius=0.7u;}
+}
+}
 }
 export component CanineBody { param body_scale:ratio=1; param muzzle_len:ratio=1; param ear_height:ratio=1; param tail_fluff:ratio=1;
 requires rig skeleton:q.QuadrupedRig;
@@ -158,17 +171,6 @@ taper chest_mane{at=(-3u,7.6u,-9.8u);size=(6u,5u,2u);top_scale=(1.1,1.12);axis=z
 bone neck{
 taper neck_block{at=(-2.5u,10.6u,-10.8u);size=(5u,5u,4u);top_scale=(0.86,0.86);axis=y;pivot=(0,12.2u,-8.6u);rotate=(-18deg,0,0);surface=skin.neck;}
 bone head{
-cube head_block{at=(-3u,13u,-13.6u);size=(6u,6u,6u);surface=skin.head;
-patch face {
-  face = north; at = (1px, 3px); initial = neutral;
-  variant neutral { rows = ["kwa....awk", "kaa....aak", "kkk....kkk"]; }
-  variant lowered { rows = ["kkk....kkk", "kwa....awk", "kkk....kkk"]; }
-  variant half { rows = ["..........", "kkk....kkk", "kaa....aak"]; }
-  variant slit { rows = ["..........", "..........", ".kk....kk."]; }
-  variant blink { rows = ["..........", "..........", "kkk....kkk"]; }
-  variant alert { rows = ["kkk....kkk", "awa....awa", "kkk....kkk"]; }
-}
-}
 taper snout{at=(-1.5u,13.9u,-15.6u-1u*muzzle_len);size=(3u,1u,4u);top_scale=(1.24,1.28);axis=z;surface=skin.muzzle;}
 wedge nose_tip{at=(-1u,14.5u,-16.1u-1u*muzzle_len);size=(2u,1u,1u);slope=north;surface=skin.nose;}
 plane cheek_tuft_l{
@@ -244,15 +246,5 @@ taper back_right_paw_seg{at=(1.6u,0,3.1u);size=(2u,2u,3u);top_scale=(0.88,0.85);
 }
 }
 }
-}
-export motion rest_lids : q.QuadrupedRig {
-  purpose = action; loop = loop; duration = 13s; fps = 20;
-  expression face {
-    at 0s = neutral;
-    at 2.14s..2.20s = blink via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.012s;
-    at 5.89s..5.95s = blink via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.012s;
-    at 6.31s..6.37s = blink via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.012s;
-    at 10.74s..10.80s = blink via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.012s;
-  }
 }
 }

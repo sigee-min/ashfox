@@ -1,9 +1,9 @@
 ashfox 1
 model breacher {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
-  import "std/model/anatomy/human_body" as human;
   import "std/core/material/finish" as finish;
   import "std/model/motion/humanoid/infected" as move;
   import "std/model/motion/humanoid/infected/bounds" as air;
@@ -34,12 +34,10 @@ model breacher {
       chart reflector : finish.shaded_cloth { fill = trim; }
       chart split : finish.skin_finish { fill = scar; }
       chart tab : finish.shaded_leather { fill = ink; }
-      chart skull : finish.skin_finish { fill = skin; }
       chart rim : finish.shaded_leather { fill = ink; }
       chart guard : finish.shaded_cloth { fill = cloth; }
       chart helmet : finish.shaded_cloth { fill = coat; }
       chart stripe : finish.shaded_cloth { fill = trim; }
-      chart jaw : finish.skin_finish { fill = scar; }
       chart sleeve_l : finish.shaded_cloth { fill = coat; }
       chart bicep_l : finish.skin_finish { fill = scar; }
       chart cuff_l : finish.shaded_cloth { fill = cloth; }
@@ -99,12 +97,10 @@ model breacher {
               bone neck {
                 cube throat { at = (-1.5u, 23u, -1.5u); size = (3u, 2u, 3u); surface = skin.throat; }
                 bone head {
-                  cube skull { at = (-4u, 24.4u, -4u); size = (8u, 5u, 7u); surface = skin.skull; }
                   cube rim { at = (-4.9271u, 29.4u, -4.18u); size = (9u, 1u, 8u); surface = skin.rim; }
                   cube guard { at = (3.9271u, 27.3u, -1u); size = (1u, 2u, 5u); surface = skin.guard; }
                   cube helmet { at = (-4u, 30.4u, -3.8u); size = (8u, 2u, 7u); surface = skin.helmet; }
                   cube stripe { at = (-1u, 30.9u, -4.1u); size = (2u, 1u, 1u); surface = skin.stripe; }
-                  cube jaw { at = (-3u, 23.4u, -3.9u); size = (6u, 1u, 3u); surface = skin.jaw; }
                 }
               }
               bone left_arm {
@@ -175,14 +171,14 @@ model breacher {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#829486, ramps.warm); accent = #763642; blush = ramp(#8a7f78, ramps.warm);
-        x = #272633; y = #272633;
-        b = #272633; t = #272633; h = #272633; d = #6d6d69;
-        a = #241a29; u = #241a29; e = #241a29;
-        v = #241a29; j = #829486;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #ef2e27; c = #ff9923; m = #361724; l = #6d6d69;
+        skin = ramp(#829486, ramps.warm); blush = #88837b; warm = #868a7f;
+        accent = #763642;
+        h = #272633; b = #272633; c = #272633; r = #272633; t = #829486; k = #241a29;
+        f = #829486; w = #3a2b39; u = #2a1e2c; q = #b52728; i = #ef2e27; v = #f86825;
+        j = #ff9923; p = #18152a; x = #ff9923; a = #757d75; d = #7a867c; l = #b4b69d;
+        z = #9ba592; m = #522f3e; n = #552039; y = #b98478;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
       stamp tear {
         size = (4px, 4px);
         dot spot0 { at = (1px, 0px); fill = accent; }
@@ -194,27 +190,15 @@ model breacher {
         dot spot6 { at = (1px, 2px); fill = accent; }
         dot spot7 { at = (0px, 3px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; face north { stamp tear { at = (0px, 0px); protect = true; } } }
-      chart chin : portrait.relief { fill = skin; }
-    }
-  }
-  surface Fire : portrait.Ember {
-    material = double;
-    texture atlas {
-      render_mode = emissive; density = 4; background = skin; background_alpha = 255;
-      palette {
-        skin = ramp(#211323, ramps.warm); k = #211323; s = #566663; d = #454549; p = #281527; i = #ef2e27; c = #ff9923;
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 16px); } stamp tear { at = (3px, 15px); } }
       }
-      chart light { layout = box; fill = skin; }
     }
   }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_lively,
     sprint_frenzy = move.sprint_frenzy,
     pounce_ready = air.pounce_ready,
     pounce = air.pounce,
@@ -226,7 +210,5 @@ model breacher {
     stagger = life.biped_hit_heavy
   ];
   use body : BreacherForm { skeleton = rig.BipedRig; skin = BreacherFinish; }
-  use glow_l : portrait.IrisLight { base = 24.65u; front = -4.1875u; eye = -2.25u; frame = rig.BipedRig; paint = Fire; }
-  use glow_r : portrait.IrisLight { base = 24.65u; front = -4.1875u; eye = 1.25u; frame = rig.BipedRig; paint = Fire; }
-  use look : portrait.Face { base = 24.65u; front = -4.1875u; offset = 0u; frame = rig.BipedRig; paint = Portrait; }
+  use look : portrait.Face { at = (-4u, 23.4u, -4u); size = (8u, 6u, 7u); top = 3px; frame = rig.BipedRig; paint = Portrait; }
 }

@@ -10,7 +10,7 @@ model field_bow {
   surface paint : bow.ShortBowSurface {
     material = double;
     texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      density = 2; background = void; background_alpha = 255;
       palette {
         void = #192634; hide = ramp(#462435, ramps.warm); wood = ramp(#b56632, ramps.warm);
         brass = ramp(#f7be67, ramps.warm); cord = ramp(#fff4cf, ramps.warm);

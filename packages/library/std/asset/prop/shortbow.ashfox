@@ -9,7 +9,7 @@ model shortbow {
   surface paint : bow.ShortBowSurface {
     material = double;
     texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      density = 2; background = void; background_alpha = 255;
       palette { void = #232030; grip = ramp(#5c3030, ramps.warm); riser = ramp(#9d5f34, ramps.warm); limb = ramp(#c98244, ramps.warm); tip = ramp(#e7b250, ramps.warm); string = ramp(#e9d6aa, ramps.warm); shaft = ramp(#af7b4b, ramps.warm); fletch = ramp(#be4d39, ramps.warm); head = ramp(#6796ae, ramps.warm); }
       chart grip : finish.shaded_leather { fill = grip; }
       chart riser : finish.shaded_leather { fill = riser; }

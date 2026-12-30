@@ -1,6 +1,5 @@
 ashfox 1
 module human_body{
-import "std/model/face/expressions" as lids;
 import "std/model/rig/biped" as biped;
 export resource HumanBodySurface : surface_contract{
 chart pelvis { layout = box;}
@@ -28,7 +27,6 @@ chart temple { layout = box; }
 chart lock { layout = box; }
 chart tip { layout = box; }
 chart neck { layout = box;}
-chart head { layout = box;}
 chart jaw { layout = box;}
 chart fringe { layout = box;}
 chart ear { layout = box;}
@@ -133,11 +131,6 @@ axis=y;
 surface=complexion.neck;
 }
 bone head{
-cube skull{
-at=(-4u*head_scale,24.4u,-4u*head_scale);
-size=(8u*head_scale,8u*head_scale,8u*head_scale);
-surface=complexion.head;
-}
 taper jaw{
 at=(-3u*head_scale,23.4u,-3.2u*head_scale);
 size=(6u*head_scale,1u*head_scale,6u*head_scale);
@@ -320,15 +313,5 @@ surface=skin.sole;
 }
 }
 }
-}
-export motion rest_lids : biped.BipedRig {
-  purpose = action; loop = loop; duration = 13s; fps = 20;
-  expression face {
-    at 0s = neutral;
-    at 2.14s..2.20s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
-    at 5.89s..5.95s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
-    at 6.31s..6.37s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
-    at 10.74s..10.80s = blink via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
-  }
 }
 }

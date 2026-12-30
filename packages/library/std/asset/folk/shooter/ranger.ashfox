@@ -1,6 +1,7 @@
 ashfox 1
 model ranger {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -18,7 +19,7 @@ model ranger {
   surface Outrider : human.HumanBodySurface {
     material = double;
     texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      density = 2; background = void; background_alpha = 255;
       palette {
         void = #151e2c; coat = ramp(#396451, ramps.cool); canvas = ramp(#75654b, ramps.cool);
         hide = ramp(#794735, ramps.warm); gold = ramp(#e6b656, ramps.warm);
@@ -43,7 +44,7 @@ model ranger {
   surface OutriderGear {
     material opaque { edge_wear = 0; }
     texture trim {
-      density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
+      density = 2; background = boot; background_alpha = 255;
       palette {
         coat = ramp(#396451, ramps.cool);
         canvas = ramp(#75654b, ramps.cool);
@@ -92,16 +93,16 @@ model ranger {
   surface Portrait : portrait.Features {
     material = double;
     texture atlas {
-      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#d89764, ramps.warm); accent = #884932; blush = ramp(#e08256, ramps.warm);
-        x = #46292a; y = #d89764;
-        b = #46292a; t = #d89764; h = #d89764; d = #c37047;
-        a = #ffffff; u = #fff5de; e = #904530;
-        v = #d89764; j = #d89764;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #904530; c = #ffa066; m = #361724; l = #c37047;
+        skin = ramp(#d89764, ramps.warm); blush = #e08256; warm = #dc8c5d;
+        accent = #884932;
+        h = #46292a; b = #d89764; c = #d89764; r = #d89764; t = #d89764; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #71382e; i = #904530; v = #cc764d;
+        j = #ffa066; p = #18152a; x = #ffffff; a = #cb8053; d = #d0895a; l = #e8b789;
+        z = #e0a776; m = #693035; n = #552039; y = #ec8664;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
       stamp freckles {
         size = (4px, 4px);
         dot spot0 { at = (0px, 0px); fill = accent; }
@@ -109,18 +110,16 @@ model ranger {
         dot spot2 { at = (1px, 1px); fill = accent; }
         dot spot3 { at = (2px, 2px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; face north { stamp freckles { at = (0px, 0px); protect = true; } } }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } stamp freckles { at = (14px, 21px); } }
+      }
     }
   }
   design Dyes { skin: color = #d89764; hair: color = #482e27; shade: color = #46292a; }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest,
     low_ready = stance.low_ready,
     shoulder = stance.shoulder,
     ads = stance.ads,

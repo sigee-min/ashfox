@@ -1,6 +1,7 @@
 ashfox 1
 model longbow_archer {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -12,7 +13,7 @@ model longbow_archer {
   surface Gear {
     material opaque { edge_wear = 0; }
     texture gear {
-      density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
+      density = 2; background = iron; background_alpha = 255;
       palette { wood = ramp(#935b38, ramps.warm); guard = ramp(#eeb755, ramps.warm); leather = ramp(#5e342b, ramps.warm); iron = ramp(#243548, ramps.warm); }
       chart leather_1x6x1 : finish.shaded_leather { fill = leather; }
       chart wood_1x6x1 : finish.shaded_leather { fill = wood; }
@@ -37,16 +38,16 @@ model longbow_archer {
   surface Portrait : portrait.Features {
     material = double;
     texture atlas {
-      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#e6ad80, ramps.warm); accent = #ad653d; blush = ramp(#e39471, ramps.warm);
-        x = #543029; y = #e6ad80;
-        b = #543029; t = #e6ad80; h = #e6ad80; d = #b55c46;
-        a = #ffffff; u = #fff5de; e = #47896c;
-        v = #e6ad80; j = #361724;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #47896c; c = #a2eb94; m = #361724; l = #b55c46;
+        skin = ramp(#e6ad80, ramps.warm); blush = #e39471; warm = #e4a078;
+        accent = #ad653d;
+        h = #543029; b = #e6ad80; c = #e6ad80; r = #e6ad80; t = #e6ad80; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #3c695a; i = #47896c; v = #78be82;
+        j = #a2eb94; p = #18152a; x = #ffffff; a = #c97c5d; d = #d5906b; l = #f0c59a;
+        z = #ebb98d; m = #692f38; n = #552039; y = #ee9174;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
       stamp freckles {
         size = (4px, 4px);
         dot spot0 { at = (1px, 0px); fill = accent; }
@@ -55,11 +56,9 @@ model longbow_archer {
         dot spot3 { at = (0px, 2px); fill = accent; }
         dot spot4 { at = (1px, 3px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; face north { stamp freckles { at = (0px, 0px); protect = true; } } }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } stamp freckles { at = (25px, 23px); } }
+      }
     }
   }
   design Dyes { skin: color = #e6ad80; hair: color = #92542a; shade: color = #543029; }
@@ -67,7 +66,7 @@ model longbow_archer {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
   hitzone hand_left { bone = left_hand; }
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest,
     walk = travel.biped_walk,
     bow_idle = bow.biped_bow_idle,
     draw = bow.biped_bow_draw,

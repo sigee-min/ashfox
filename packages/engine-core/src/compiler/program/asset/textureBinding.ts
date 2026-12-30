@@ -245,18 +245,28 @@ export const readTexelVector = (
   fallback: SourceSpan,
 ): readonly number[] | null => {
   const span = expression.span ?? fallback;
-  const raw =
-    length === 3 && expression.kind === 'vector' && expression.values.length === 3
-      ? expression.values.map((entry) => context.evaluate(entry, 'texel'))
-      : (() => {
-          const value = context.evaluate(expression, 'vec2<texel>');
-          return value?.kind === 'vector' ? value.values : [];
-        })();
+  if (length === 3 && expression.kind === 'vector' && expression.values.length === 3)
+    return texelVector(
+      expression.values.map((entry) => context.evaluate(entry, 'texel')),
+      length,
+      span,
+      context.report,
+    );
+  const value = context.evaluate(expression, 'vec2<texel>');
+  return texelVector(value?.kind === 'vector' ? value.values : [], length, span, context.report);
+};
+
+export const texelVector = (
+  raw: readonly (AssetValue | null)[],
+  length: number,
+  span: SourceSpan,
+  report: TextureReporter,
+): readonly number[] | null => {
   const numbers = raw.filter(
     (entry): entry is Extract<AssetValue, { kind: 'number' }> => entry?.kind === 'number',
   );
   if (raw.length !== length || numbers.length !== length)
-    return context.report.fail(
+    return report.fail(
       span,
       'asset.texture.invalid-vector',
       'Texture coordinates require an integral texel vector.',
@@ -265,7 +275,7 @@ export const readTexelVector = (
   for (const entry of numbers) {
     const converted = toSafeNumber(entry.value.numerator);
     if (entry.value.unit !== 'texel' || entry.value.denominator !== 1n || converted === null)
-      return context.report.fail(
+      return report.fail(
         span,
         'asset.texture.invalid-vector',
         'Texture coordinates require safe integral texels.',

@@ -2,6 +2,7 @@ ashfox 1
 model infiltrator {
   import "std/core/palette/ramps" as ramps;
   import "std/core/material/finish" as finish;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -14,7 +15,6 @@ model infiltrator {
     material opaque { edge_wear = 0; }
     texture steel {
       density = 2;
-      atlas = (128px, 128px);
       background = grip;
       background_alpha = 255;
       palette {
@@ -43,16 +43,16 @@ model infiltrator {
   surface Portrait : portrait.Features {
     material = double;
     texture atlas {
-      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#875246, ramps.warm); accent = #352535; blush = ramp(#995446, ramps.warm);
-        x = #18152a; y = #875246;
-        b = #18152a; t = #875246; h = #875246; d = #6c353c;
-        a = #241a29; u = #241a29; e = #241a29;
-        v = #875246; j = #875246;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #159389; c = #7afbcf; m = #361724; l = #6c353c;
+        skin = ramp(#875246, ramps.warm); blush = #995446; warm = #905346;
+        accent = #352535;
+        h = #18152a; b = #875246; c = #875246; r = #875246; t = #875246; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #18706e; i = #159389; v = #4ccbaf;
+        j = #7afbcf; p = #18152a; x = #ffffff; a = #774140; d = #7d4842; l = #b78e77;
+        z = #9f705e; m = #521f30; n = #552039; y = #c26a5a;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
       stamp stripe {
         size = (4px, 4px);
         dot spot0 { at = (1px, 0px); fill = accent; }
@@ -64,18 +64,16 @@ model infiltrator {
         dot spot6 { at = (0px, 2px); fill = accent; }
         dot spot7 { at = (1px, 2px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; face north { stamp stripe { at = (0px, 0px); protect = true; } } }
-      chart chin : portrait.relief { fill = skin; }
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } stamp stripe { at = (3px, 23px); } }
+      }
     }
   }
   design Dyes { skin: color = #875246; hair: color = #2b2535; shade: color = #18152a; }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_lively,
     walk = travel.biped_walk,
     crouch = travel.biped_crouch_walk,
     dagger_stealth = blades.dagger_stealth,
