@@ -1671,12 +1671,13 @@ class RegionalDraw {
       meshes.push(far);
     }
     deps.bindFlora(holder, meshes);
-    for (const part of meshes) this.shadows.cut(part);
-    lit(deps, holder, meshes);
+    // The atmosphere snapshots the vertex program for later shadow cascade changes.
     for (const part of meshes) {
-      part.castShadow = sources[0]!.part.castShadow;
+      this.shadows.cut(part);
       cluster.bind(part);
     }
+    lit(deps, holder, meshes);
+    for (const part of meshes) part.castShadow = sources[0]!.part.castShadow;
     deps.compile(holder);
     return cluster;
   }
