@@ -959,10 +959,11 @@ pub fn normalize_glb(
         has_meshopt,
     } = checked_document(bytes, path, limits)?;
     let extensions_used = read_string_list(&doc, "extensionsUsed");
-    let needs_uv_bake = material::needs_uv_bake(&doc, path)?;
+    let mut uv = material::UvPlan::default();
+    let bake_uvs = uv.next_bake(&doc, path)?;
     let has_instancing = has_extension(&doc["nodes"], EXT_GPU_INSTANCING);
     if !has_meshopt
-        && !needs_uv_bake
+        && !bake_uvs
         && !has_instancing
         && !extensions_used
             .iter()
@@ -995,7 +996,7 @@ pub fn normalize_glb(
         mesh::dequantize_vertex_attributes(&mut doc, &mut bin, path, limits, &mut peak)?;
     mesh::validate_primitive_indices(&doc, &bin, path)?;
     let (baked_uv_channels, any_remaining_tx) =
-        material::normalize_material_uv_transforms(&mut doc, &mut bin, path, limits, &mut peak)?;
+        uv.apply(&mut doc, &mut bin, path, limits, &mut peak)?;
     if has_instancing {
         instances::expand_gpu_instancing(&mut doc, &bin, path, limits, &mut peak)?;
     }

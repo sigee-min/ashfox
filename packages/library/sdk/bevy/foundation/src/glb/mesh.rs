@@ -28,7 +28,10 @@ fn attr_needs_dequant(semantic: &str, acc: &Value) -> bool {
     false
 }
 
-fn with_meshes<T>(doc: &mut Value, visit: impl FnOnce(&mut Value, &mut [Value]) -> T) -> T {
+pub(super) fn with_meshes<T>(
+    doc: &mut Value,
+    visit: impl FnOnce(&mut Value, &mut [Value]) -> T,
+) -> T {
     let Some(meshes) = doc.get_mut("meshes").and_then(Value::as_array_mut) else {
         return visit(doc, &mut []);
     };
@@ -36,6 +39,19 @@ fn with_meshes<T>(doc: &mut Value, visit: impl FnOnce(&mut Value, &mut [Value]) 
     let result = visit(doc, &mut meshes);
     doc["meshes"] = Value::Array(meshes);
     result
+}
+
+pub(super) fn primitives_mut(
+    meshes: &mut [Value],
+) -> impl Iterator<Item = (usize, usize, &mut Value)> {
+    meshes.iter_mut().enumerate().flat_map(|(mi, mesh)| {
+        mesh.get_mut("primitives")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .map(move |(pi, prim)| (mi, pi, prim))
+    })
 }
 
 fn vertex_attributes(prim: &mut Value) -> impl Iterator<Item = (bool, &str, &mut Value, usize)> {
@@ -62,11 +78,8 @@ fn vertex_attributes(prim: &mut Value) -> impl Iterator<Item = (bool, &str, &mut
 
 pub(crate) fn needs_vertex_dequantization(doc: &mut Value) -> bool {
     with_meshes(doc, |doc, meshes| {
-        meshes
-            .iter_mut()
-            .filter_map(|mesh| mesh.get_mut("primitives")?.as_array_mut())
-            .flatten()
-            .flat_map(vertex_attributes)
+        primitives_mut(meshes)
+            .flat_map(|(_, _, prim)| vertex_attributes(prim))
             .any(|(_, sem, _, idx)| {
                 doc["accessors"]
                     .get(idx)
@@ -423,50 +436,45 @@ pub(crate) fn dequantize_vertex_attributes(
             path,
             extension: EXT_QUANTIZATION,
         };
-        for (mi, mesh) in meshes.iter_mut().enumerate() {
-            let Some(prims) = mesh.get_mut("primitives").and_then(Value::as_array_mut) else {
-                continue;
-            };
-            for (pi, prim) in prims.iter_mut().enumerate() {
-                for (morph, sem, index, acc_idx) in vertex_attributes(prim) {
-                    let Some(acc) = expand.doc["accessors"].get(acc_idx) else {
-                        if morph {
-                            continue;
-                        }
-                        return Err(invalid_container(
+        for (mi, pi, prim) in primitives_mut(meshes) {
+            for (morph, sem, index, acc_idx) in vertex_attributes(prim) {
+                let Some(acc) = expand.doc["accessors"].get(acc_idx) else {
+                    if morph {
+                        continue;
+                    }
+                    return Err(invalid_container(
+                        path,
+                        format!(
+                            "meshes[{mi}].primitives[{pi}].attributes.{sem} accessor[{acc_idx}] out of range"
+                        ),
+                    ));
+                };
+                if !morph && sem == "JOINTS_0" {
+                    let ct = acc
+                        .get("componentType")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0);
+                    let norm = acc
+                        .get("normalized")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    if norm || !matches!(ct, 5121 | 5123) {
+                        return Err(ext_err(
                             path,
+                            EXT_QUANTIZATION,
                             format!(
-                                "meshes[{mi}].primitives[{pi}].attributes.{sem} accessor[{acc_idx}] out of range"
+                                "JOINTS_0 accessor[{acc_idx}] must be unnormalized u8 or u16 (got ct={ct}, norm={norm})"
                             ),
                         ));
-                    };
-                    if !morph && sem == "JOINTS_0" {
-                        let ct = acc
-                            .get("componentType")
-                            .and_then(Value::as_u64)
-                            .unwrap_or(0);
-                        let norm = acc
-                            .get("normalized")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false);
-                        if norm || !matches!(ct, 5121 | 5123) {
-                            return Err(ext_err(
-                                path,
-                                EXT_QUANTIZATION,
-                                format!(
-                                    "JOINTS_0 accessor[{acc_idx}] must be unnormalized u8 or u16 (got ct={ct}, norm={norm})"
-                                ),
-                            ));
-                        }
-                        continue;
                     }
-                    if !attr_needs_dequant(sem, acc) {
-                        continue;
-                    }
-                    let new_idx =
-                        dequantize_single_accessor(&mut expand, acc_idx, sem, morph, &mut cache)?;
-                    *index = Value::from(new_idx);
+                    continue;
                 }
+                if !attr_needs_dequant(sem, acc) {
+                    continue;
+                }
+                let new_idx =
+                    dequantize_single_accessor(&mut expand, acc_idx, sem, morph, &mut cache)?;
+                *index = Value::from(new_idx);
             }
         }
         Ok(cache.len())
