@@ -259,6 +259,49 @@ const residency = async (
     assert.deepEqual(nested.shown().map(rank), [root.level]);
     nested.free(held);
     nested.dispose();
+
+    // Drop two levels without moving the eye, then restore the same refinement demand.
+    for (const level of [2, 1, 0]) {
+      for (let x = 0; x < 4 >> level; x++)
+        for (let z = 0; z < 4 >> level; z++) {
+          const key = spec.regionalTileKey(level, x, z);
+          keyed.set(key, { ...root, key, level, x, z, children: level ? 15 : 0, errorTicks: 1 });
+        }
+    }
+    const full = 4 ** (root.level + 1);
+    const limits = {
+      requests: 32,
+      uploads: 32,
+      requestBytes: full * tileBytes,
+      uploadBytes: full * tileBytes,
+      residentBytes: full * tileBytes,
+    };
+    const tree = createRegionalStream(single, counted, limits);
+    await tree.settle(rank);
+    tree.retarget([0, 0], 999, () => 0);
+    await tree.settle(rank);
+    const leaves = tree.shown();
+    assert.equal(leaves.length, 16);
+    assert.equal(tree.stats().residentBytes, keyed.size * tileBytes);
+    for (const size of [5, full]) {
+      limits.residentBytes = size * tileBytes;
+      tree.refreshBudget();
+      const before = reads;
+      for (let frame = 0; frame < 30; frame++) {
+        tree.step(rank);
+        for (const { x, z } of leaves)
+          assert.equal(
+            tree.shown().filter((t) => t.x === x >> t.level && t.z === z >> t.level).length,
+            1,
+          );
+        await nextTurn();
+      }
+      const { residentBytes, readyForView, budgetBlocked } = tree.stats();
+      assert.ok(readyForView && !budgetBlocked && residentBytes <= limits.residentBytes);
+      if (size === full) assert.deepEqual(tree.shown(), leaves);
+      assert.ok(reads - before < keyed.size, 'reloaded a cover');
+    }
+    tree.dispose();
   } else {
     // The other set of children gets the room that the set of the lost tile cannot use.
     const others = ['0/2/0', '0/3/0', '0/2/1', '0/3/1'].filter((key) => !uploads.includes(key));
