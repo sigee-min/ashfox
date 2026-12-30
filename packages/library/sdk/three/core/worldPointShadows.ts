@@ -1,3 +1,4 @@
+import { createContextTracker } from './prewarmContext';
 import * as THREE from 'three';
 import { compileWorldPass, disposeWorldPassMaterial } from './regionalPrograms';
 import {
@@ -89,13 +90,6 @@ function attachPointShadowSceneHook(
   };
 }
 
-const canvasTargetOf = (renderer: THREE.WebGLRenderer): EventTarget | undefined => {
-  const dom = (renderer as { domElement?: unknown }).domElement;
-  return dom && typeof (dom as EventTarget).addEventListener === 'function'
-    ? (dom as EventTarget)
-    : undefined;
-};
-
 const resetPointShadowState = (
   active: Map<number, THREE.PointLight>,
   pooledSlots: Iterable<THREE.PointLight>,
@@ -133,61 +127,6 @@ const clearWarmLight = (
   if (renderer && mat && renderer.properties.has(mat)) {
     delete (renderer.properties.get(mat) as { light?: THREE.PointLight }).light;
   }
-};
-
-const createContextTracker = (onInvalidate: () => void) => {
-  let canvas: EventTarget | undefined;
-  let lastGl: unknown;
-  let lost = false;
-  let gen = 0;
-  const bump = (): void => {
-    gen += 1;
-    onInvalidate();
-  };
-  const onLost = (): void => {
-    lost = true;
-    bump();
-  };
-  const onRestored = (): void => {
-    lost = false;
-    bump();
-  };
-  return {
-    bind(renderer: THREE.WebGLRenderer): void {
-      const next = canvasTargetOf(renderer);
-      if (next === canvas) return;
-      canvas?.removeEventListener('webglcontextlost', onLost);
-      canvas?.removeEventListener('webglcontextrestored', onRestored);
-      canvas = next;
-      canvas?.addEventListener('webglcontextlost', onLost);
-      canvas?.addEventListener('webglcontextrestored', onRestored);
-    },
-    gen: (): number => gen,
-    isLost(renderer: THREE.WebGLRenderer): boolean {
-      const gl = typeof renderer.getContext === 'function' ? renderer.getContext() : null;
-      const glLost = Boolean(gl && typeof gl.isContextLost === 'function' && gl.isContextLost());
-      if (glLost) {
-        if (!lost || (lastGl !== undefined && gl !== lastGl)) bump();
-        lost = true;
-        lastGl = gl;
-        return true;
-      }
-      if (lost || (lastGl !== undefined && gl !== lastGl)) {
-        lost = false;
-        lastGl = gl;
-        bump();
-        return false;
-      }
-      lastGl = gl;
-      return false;
-    },
-    dispose(): void {
-      canvas?.removeEventListener('webglcontextlost', onLost);
-      canvas?.removeEventListener('webglcontextrestored', onRestored);
-      canvas = undefined;
-      lastGl = undefined;
-    },
-  };
 };
 
 function collectWarmPointCasters(
@@ -391,8 +330,7 @@ function createPointShadowPrewarm(
   const prewarm = (renderer: THREE.WebGLRenderer, _camera: THREE.Camera): Promise<void> => {
     const scene = getAttachedScene();
     if (disposed || !scene || !renderer.shadowMap.enabled) return Promise.resolve();
-    ctxTracker.bind(renderer);
-    if (ctxTracker.isLost(renderer) || typeof renderer.compile !== 'function') {
+    if (ctxTracker.sync(renderer) || typeof renderer.compile !== 'function') {
       return Promise.resolve();
     }
     const target = resolveWarmPointTarget(renderer, faceRenderer, pooledSlots, active, isLiveOwner);
@@ -577,8 +515,7 @@ export function createWorldPointShadows(budget: number) {
       (!renderer.shadowMap.autoUpdate && !renderer.shadowMap.needsUpdate)
     )
       return;
-    ctxTracker.bind(renderer);
-    if (ctxTracker.isLost(renderer)) return;
+    if (ctxTracker.sync(renderer)) return;
     // Pre-allocate pooled cube targets for every fixed shadow slot during setup/warmup
     // so mid-flight source activation performs zero FBO or texture allocations.
     for (const light of pooledSlots) {
