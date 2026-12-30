@@ -51,8 +51,18 @@ registerTest(
         axis_x = [-8b,-8b,-4b]; axis_z = [-16b,0b,16b];
         width = [8b,8b,8b]; relief = [-20b,-20b,-20b]; }`;
       const { plan } = deliveryWorld(plain.replace('preview', cut + ' preview'), flat);
-      const tile = (tx: number) => regionalTile(plan, { tx, tz: 0 }).terrain;
-      if (erosion) assert.deepEqual([tile(-1), tile(0)], [tile(0), tile(-1)].reverse());
+      if (erosion) {
+        const tile = (tx: number) => regionalTile(plan, { tx, tz: 0 });
+        const banks = [tile(-1), tile(0)];
+        assert.deepEqual(banks, [tile(0), tile(-1)].reverse());
+        const caps = banks.flatMap((bank) => bank.solids.filter((row) => row?.length === 2));
+        assert.ok(caps.length > 0);
+        for (const row of caps) {
+          const cap = row![1]!;
+          assert.ok(cap.low - row![0]!.high >= 4);
+          assert.ok(cap.high - cap.low >= 12 && cap.high - cap.low <= 24);
+        }
+      }
       const t = normalizeTerrain(plan.terrain);
       return Array.from({ length: 34 * 66 }, (_, i) =>
         sampleBaseTicks((i % 66) - 33, Math.floor(i / 66) - 17, 3, t, []),

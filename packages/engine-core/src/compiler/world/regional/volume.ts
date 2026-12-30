@@ -3,7 +3,7 @@
 import { projectSegment } from '../../../math/terrainAxis';
 import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { WorldBlockIntent } from '../../../project/world/intent';
-import { blendHeight, contributors, presetTicks } from '../regions/fields';
+import { blendHeight, contributors, presetTicks, rimReach } from '../regions/fields';
 import {
   floorDiv,
   normalizeTerrain,
@@ -317,7 +317,8 @@ function column(
   return evaluate(x, z, ops.reverse());
 }
 
-type Bounds = Pick<Edge, 'minX' | 'maxX' | 'minZ' | 'maxZ'>;
+const SPARSE = 2;
+type Bounds = Pick<Edge, 'minX' | 'maxX' | 'minZ' | 'maxZ'> & { readonly sparse?: boolean };
 type Bin = { stamps: Stamp[]; bounds: Bounds[] };
 
 function binFootprint(
@@ -339,11 +340,14 @@ function binFootprint(
 // Clip each segment and band separately. The terrain sampler supplies its own halo.
 function footprint(bounds: readonly Bounds[], x: number, z: number, side: number) {
   const mask = new Uint8Array(side * side);
-  for (const b of bounds) {
+  // Canyon bounds are appended last. An authored operation or fill underneath
+  // still requires a row even where the rock has no recess.
+  for (let i = bounds.length - 1; i >= 0; i--) {
+    const b = bounds[i]!;
     const left = Math.max(0, b.minX - x),
       right = Math.min(side, b.maxX - x);
     for (let row = Math.max(0, b.minZ - z); row < Math.min(side, b.maxZ - z); row++)
-      mask.fill(1, row * side + left, row * side + right);
+      mask.fill(b.sparse ? SPARSE : 1, row * side + left, row * side + right);
   }
   return mask;
 }
@@ -391,6 +395,35 @@ function binVolumes(block: Terrain, seed: number, side: number) {
   return { bins, intersections };
 }
 
+// Vertical bands can reach their whole source. Only the strip around each
+// canyon segment can expose an undercut, even on a very large territory.
+function binLayers(spec: RegionTerrainSpec, bins: Map<string, Bin>, side: number) {
+  const sources = spec.sources ?? [];
+  const bands = sources.filter((s) => s.weight && (s.altitude || s.depth));
+  const canyons = sources.filter(
+    (s) => s.weight && s.profile.section === 'canyon' && !s.altitude && !s.depth,
+  );
+  bands.forEach((band) => binFootprint(bins, side, band));
+  for (const source of canyons) {
+    const { axis } = source.profile;
+    for (let i = 1; i < axis.length; i++) {
+      const a = axis[i - 1]!,
+        b = axis[i]!;
+      const radius = Math.max(a.radius, b.radius);
+      const pad = radius + rimReach(radius * spec.blockMeters) / spec.blockMeters + 1;
+      const box = {
+        sparse: true,
+        minX: Math.max(source.minX, source.x + Math.floor(Math.min(a.x, b.x) - pad)),
+        maxX: Math.min(source.maxX, source.x + Math.ceil(Math.max(a.x, b.x) + pad) + 1),
+        minZ: Math.max(source.minZ, source.z + Math.floor(Math.min(a.z, b.z) - pad)),
+        maxZ: Math.min(source.maxZ, source.z + Math.ceil(Math.max(a.z, b.z) + pad) + 1),
+      };
+      if (box.minX < box.maxX && box.minZ < box.maxZ) binFootprint(bins, side, box);
+    }
+  }
+  return bands.length + canyons.length;
+}
+
 // Band endpoints and all signed density tests address half-cell centres.
 // Volume operations are min/max, so their final sign test commutes with clipping
 // these linear density intervals at their exact zero.
@@ -402,18 +435,17 @@ function layersOf(
   side: number,
 ) {
   const sources = spec.sources ?? [];
-  const bands = sources.filter((s) => s.weight && (s.altitude || s.depth));
-  if (!bands.length) return;
-  bands.forEach((band) => binFootprint(bins, side, band));
+  if (!binLayers(spec, bins, side)) return;
   const domain = normalizeTerrain(spec);
   return (x: number, z: number, top: number) => {
     const samples = contributors(sources, x, z, seed);
+    if (!samples.some((s) => s.gap || s.source.altitude || s.source.depth)) return [];
     const cuts = new Set([floor, 32767]);
     for (const s of samples) {
-      for (const y of [s.low, s.high]) if (y > floor && y < 32767) cuts.add(y);
+      cuts.add(s.low).add(s.high);
+      if (s.gap) cuts.add(s.gap.low).add(s.gap.high);
     }
-    if (cuts.size === 2 && !samples.some((s) => s.source.altitude || s.source.depth)) return [];
-    const sorted = [...cuts].sort((a, b) => a - b);
+    const sorted = [...cuts].filter((y) => y >= floor && y <= 32767).sort((a, b) => a - b);
     const base = presetTicks(x, z, seed, domain, 1);
     const shift = top - Math.round(blendHeight(base, samples));
     const layers: Operand[] = [];
@@ -472,7 +504,8 @@ export function terrainField(
     const guards = stamps.filter((s) => s.volume.op === 'protect');
     if (guards.length) protectedRock.set(key, guards);
     const mask = footprint(bounds, tile.minX, tile.minZ, side);
-    for (let i = mask.indexOf(1); i >= 0; i = mask.indexOf(1, i + 1)) {
+    for (let i = 0; i < mask.length; i++) {
+      if (!mask[i]) continue;
       const x = tile.minX + (i % side),
         z = tile.minZ + Math.floor(i / side);
       const runs = column(
@@ -484,7 +517,7 @@ export function terrainField(
         intersections,
         layers?.(x, z, tile.heights[i]!) ?? [],
       );
-      if (!runs && intersections) continue;
+      if (!runs && (intersections || mask[i] === SPARSE)) continue;
       const spans = runs ?? [{ low: floor, high: tile.heights[i]! }];
       rows.set(i, spans);
       seedGap(tile, i, spans, water, x, z);
@@ -492,7 +525,7 @@ export function terrainField(
       if (base?.low === floor && base.high < tile.heights[i]!) cuts.push({ x, z });
       top = Math.max(top, spans.at(-1)?.high ?? -Infinity);
     }
-    tiles.set(key, rows);
+    if (rows.size || intersections) tiles.set(key, rows);
   }
   const field = {
     floor,

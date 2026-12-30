@@ -288,9 +288,13 @@ Exact ties follow the domain and then source name order.
   Negative relief cuts a valley. Positive relief raises a ridge.
 - For steep walls, use `profile = canyon;` with negative relief at every control and omit
   `falloff`. For example, `axis_x = [0b, 0b]; axis_z = [-32b, 32b]; width = [12b, 12b]; relief = [-20b, -20b];`
-  cuts 20 blocks below the source surface, 12 blocks to each side before blending.
-  Local fractures and outcrops shift the rim by a cell. A mix of rock layers in the preset
-  shows strata on exposed faces. The layers do not set ledge heights.
+  cuts a floor 20 blocks below the source surface before blending. The nominal radius is 12
+  blocks. Spurs and clefts shift each rim by at most 45% of the radius or 8 m, whichever is
+  smaller. The crest recedes below the plateau. Where the relief allows it, a 6–12 m cap can
+  project over a recess one or two cells deep. Broken shelves and loose rock occupy part of
+  the cut. Give the preset's `rock` surface several natural layers to show dipping beds.
+  The layers do not set ledge heights. Use surface decorations or supported placements for
+  plants and boulders.
 - `erosion` (0 to 1, default 0) moves loose cover downhill to cardinal neighbours inside
   the source. Bedrock stays in place. Debris collects at the foot of a steep cut.
   Both profiles accept terraces after erosion and before source blending.
