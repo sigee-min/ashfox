@@ -2,6 +2,7 @@
 //! mesh and material it is drawn with, so a swap never shows a hole.
 
 use ashfox_bevy_foundation::regional::TileKey;
+use ashfox_voxel_core::Error;
 use bevy::asset::{AssetId, Handle, UntypedAssetId};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Local, Res, ResMut};
@@ -13,10 +14,12 @@ use bevy::render::render_asset::RenderAssets;
 use bevy::render::{
     Extract,
     mesh::{RenderMesh, RenderMeshBufferInfo, allocator::MeshAllocator},
-    renderer::RenderQueue,
+    render_resource::{Buffer, BufferDescriptor, BufferUsages},
+    renderer::{RenderDevice, RenderQueue},
     storage::{GpuShaderBuffer, ShaderBuffer},
 };
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -295,5 +298,65 @@ pub(super) fn write(
                 done.store(true, Ordering::Release);
             }
         });
+    }
+}
+
+// Reserve only the records being written. The live free list is unchanged
+// until the revision commits, so a refused upload needs no rollback.
+pub(super) struct Bank {
+    pub(super) buffer: Buffer,
+    free: Vec<Range<usize>>,
+    pending: Vec<Range<usize>>,
+    retired: Vec<(Arc<AtomicBool>, Range<usize>)>,
+}
+impl Bank {
+    pub(super) fn new(device: &RenderDevice, free: Range<usize>) -> Self {
+        Self {
+            buffer: device.create_buffer(&BufferDescriptor {
+                label: Some("regional voxel pages"),
+                size: (free.end * 4) as u64,
+                usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            free: std::iter::once(free).collect(),
+            pending: Vec::new(),
+            retired: Vec::new(),
+        }
+    }
+    pub(super) fn retire(&mut self, fence: Arc<AtomicBool>, span: Range<usize>) {
+        self.retired.push((fence, span));
+    }
+    pub(super) fn commit(&mut self) {
+        std::mem::swap(&mut self.free, &mut self.pending);
+    }
+    pub(super) fn take(&mut self, words: usize) -> Result<usize, Error> {
+        let span = self
+            .pending
+            .iter_mut()
+            .find(|r| r.len() >= words)
+            .ok_or(Error::Capacity)?;
+        let at = span.start;
+        span.start += words;
+        Ok(at)
+    }
+    pub(super) fn reset(&mut self) {
+        self.retired.retain(|(done, span)| {
+            if !done.load(Ordering::Acquire) {
+                return true;
+            }
+            self.free.push(span.clone());
+            false
+        });
+        self.free.sort_unstable_by_key(|r| r.start);
+        self.pending.clear();
+        for span in self.free.iter().filter(|r| !r.is_empty()) {
+            if let Some(last) = self.pending.last_mut()
+                && last.end == span.start
+            {
+                last.end = span.end;
+            } else {
+                self.pending.push(span.clone());
+            }
+        }
     }
 }
