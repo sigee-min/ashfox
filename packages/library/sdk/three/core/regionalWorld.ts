@@ -1246,13 +1246,26 @@ class RegionalWorld {
     );
   }
 
+  private get dependenciesOverBudget() {
+    return this.source.residency.bytes > this.source.residency.limit;
+  }
+
+  private readyForView(tiles?: RegionalStreamStats): boolean {
+    // Cover settlement includes prefetch. Only occupied interiors require it.
+    return (
+      !this.dependenciesOverBudget &&
+      this.interiors.readyForView &&
+      !this.voxels?.contacts.runtime.projectionError &&
+      (tiles ?? this.stream.stats()).readyForView
+    );
+  }
+
   private stats(): RegionalStreamStats {
     const tiles = this.stream.stats();
-    const pinned = this.source.residency.bytes > this.source.residency.limit;
     const stats = {
       ...tiles,
-      budgetBlocked: tiles.budgetBlocked || pinned,
-      readyForView: !pinned && tiles.readyForView && this.interiors.readyForView,
+      budgetBlocked: tiles.budgetBlocked || this.dependenciesOverBudget,
+      readyForView: this.readyForView(tiles),
       ...this.voxels?.stats(),
       ...this.textures.uploads.stats(),
       dependencyLimit: this.source.residency.limit,
@@ -1681,9 +1694,7 @@ class RegionalWorld {
       invalidHistory: options?.invalidHistory || this.lastRoom !== this.lighting.rooms.meteredRoom,
     };
     const release =
-      this.voxels?.settled() && this.interiors.readyForView && this.stream.stats().readyForView
-        ? this.voxels.primary(camera, root)
-        : undefined;
+      this.voxels && this.readyForView() ? this.voxels.primary(camera, root) : undefined;
     try {
       post.render(this.options.scene, camera, frame);
     } finally {
