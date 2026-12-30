@@ -1,5 +1,4 @@
 import type { structureFaceSpans } from './lighting';
-import { readCell } from '../bricks';
 import { shapeBoxSpecs } from './subvoxel';
 import { type LocalBoxSpec } from './shapes';
 import { type MeshCtx, type NonFullScratch } from './batch';
@@ -8,6 +7,7 @@ import {
   GRID_SLICE_AXES,
   NB_FACE_SCRATCH,
   NB_OCC_SCRATCH,
+  neighborMaskKey,
   SELF_OCC_SCRATCH,
   SLICE_MASK_SCRATCH,
 } from './greedyMask';
@@ -34,26 +34,12 @@ const readNeighborFaceMask = (
   nz: number,
   cfg: CubeFaceFrame,
 ): void => {
-  const [w, _h, d] = ctx.grid.size;
-  if (nx < 0 || nx >= w || ny < 0 || ny >= ctx.maxY || nz < 0 || nz >= d) {
-    NB_FACE_SCRATCH.fill(0);
+  const nv = neighborMaskKey(ctx, nx, ny, nz);
+  if (typeof nv === 'boolean') {
+    NB_FACE_SCRATCH.fill(Number(nv));
     return;
   }
-  const idx = (ny * d + nz) * w + nx;
-  const nv = readCell(ctx.grid.voxels, idx);
-  const ndesc = nv > 0 && !ctx.grid.customTags.has(idx) ? ctx.descriptors[nv]! : null;
-  if (!ndesc) {
-    NB_FACE_SCRATCH.fill(0);
-    return;
-  }
-  if (ndesc.shape === 'full' && ndesc.solidOpaque) {
-    NB_FACE_SCRATCH.fill(1);
-    return;
-  }
-  if (ndesc.shape !== 'stair' && ndesc.shape !== 'slab') {
-    NB_FACE_SCRATCH.fill(0);
-    return;
-  }
+  const ndesc = ctx.descriptors[nv]!;
   const ncached = ctx.parsedStates[nv]!;
   fillVoxelGrid4(shapeBoxSpecs(ndesc, ncached.parsed, ncached.facing), NB_OCC_SCRATCH);
   for (let v = 0; v < 4; v += 1)
