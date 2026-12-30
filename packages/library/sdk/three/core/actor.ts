@@ -136,7 +136,6 @@ interface SkeletonMasks {
 }
 
 type ActorMotion = { id: string; rig: AshfoxPoseRig; release: () => void };
-export const actorMotions = new WeakMap<AshfoxActor, ReturnType<typeof actorMotionBindings>>();
 function updateMotionCache(eng: LayerEngine, rig: AshfoxPoseRig) {
   const indices = new Map(rig.clips.map((c, i) => [c.name, i]));
   for (const [key, clip] of eng.clipCache) {
@@ -323,6 +322,8 @@ function applyPaint(eng: LayerEngine) {
 }
 
 interface LayerEngine {
+  lifecycle: AshfoxActorLifecycleState;
+  motions?: ReturnType<typeof actorMotionBindings>;
   hostRig?: AshfoxRigMeta;
   paint?: THREE.Mesh[];
   ambient?: ReturnType<typeof ambientLayer>;
@@ -1009,14 +1010,10 @@ function loopCount(slot: LayerSlot, delta: number) {
   return wraps <= MAX_LOOP_WRAPS && Number.isSafeInteger(slot.cycle + wraps) ? wraps : -1;
 }
 
-function canUpdateActor(
-  eng: LayerEngine,
-  lifecycle: AshfoxActorLifecycleState,
-  deathTimer: number,
-  dt: number,
-) {
+function canUpdateActor(eng: LayerEngine, deathTimer: number, dt: number) {
   if (!Number.isFinite(dt) || dt <= 0) return false;
-  if (lifecycle === 'dead' || lifecycle === 'despawning') return Number.isFinite(deathTimer + dt);
+  if (eng.lifecycle === 'dead' || eng.lifecycle === 'despawning')
+    return Number.isFinite(deathTimer + dt);
   for (const layer of eng.order) {
     const slot = eng.layers[layer]!;
     if (!slot.action) continue;
@@ -1523,8 +1520,6 @@ function canPlayActorClip(eng: LayerEngine, playOpts?: AshfoxPlayOptions) {
 function actorPlayback(
   id: string,
   eng: LayerEngine,
-  actions: () => ReadonlyMap<string, THREE.AnimationClip>,
-  alive: () => boolean,
   holdLodForLayers: () => void,
 ): Pick<
   AshfoxActor,
@@ -1540,26 +1535,26 @@ function actorPlayback(
 > {
   return {
     play(clipName, playOpts) {
-      if (!alive()) return null;
-      const clip = requiredAction(actions(), clipName, id, playOpts?.layer);
+      if (eng.lifecycle !== 'alive') return null;
+      const clip = requiredAction(eng.motions!.actions, clipName, id, playOpts?.layer);
       if (!canPlayActorClip(eng, playOpts)) return null;
       const action = startEngineClip(eng, clip, clipName, playOpts);
       holdLodForLayers();
       return action;
     },
     setGrip(enabled) {
-      if (alive()) eng.gripRequested = enabled;
+      if (eng.lifecycle === 'alive') eng.gripRequested = enabled;
     },
     setAim(yaw, pitch, lookYaw, lookPitch) {
-      if (alive()) eng.pose.setAim(yaw, pitch, lookYaw, lookPitch);
+      if (eng.lifecycle === 'alive') eng.pose.setAim(yaw, pitch, lookYaw, lookPitch);
     },
     setReaction(channel, joints, weight = 1) {
       assertValidWeight(weight, channel);
-      if (alive()) eng.pose.reaction(channel).bind(joints, weight);
+      if (eng.lifecycle === 'alive') eng.pose.reaction(channel).bind(joints, weight);
     },
     setReactionWeight(channel, weight) {
       assertValidWeight(weight, channel);
-      if (alive()) eng.pose.reaction(channel).weight = weight;
+      if (eng.lifecycle === 'alive') eng.pose.reaction(channel).weight = weight;
     },
     setLayerWeight(layer, weight, transitionDuration = 0) {
       const validLayer = transitionLayer(eng, layer, transitionDuration);
@@ -1638,6 +1633,7 @@ export function createActorInstance(
   const root = instance.root;
   let lod = buildLodGroup(root);
   const eng: LayerEngine = {
+    lifecycle: 'alive',
     travelScratch: createTravelScratch(),
     root,
     services,
@@ -1660,10 +1656,8 @@ export function createActorInstance(
   let currentDamageState: AshfoxDamageStateKind =
     hooks?.damageState?.state ?? asset.damageState?.state ?? 'intact';
   let activeTemplate = instance.template;
-  let motions = actorMotionBindings(eng, activeTemplate, asset);
+  eng.motions = actorMotionBindings(eng, activeTemplate, asset);
   let furniture = structurePlayback(root, activeTemplate.animations);
-  let actorDisposed = false;
-  let lifecycle: AshfoxActorLifecycleState = 'alive';
   let deathOpts: AshfoxDeathOptions | undefined;
   let deathTimer = 0;
   let deathBaseY = 0;
@@ -1674,18 +1668,18 @@ export function createActorInstance(
     const anyNonLoop = eng.order.some(
       (key) => eng.layers[key]!.action !== null && !eng.layers[key]!.loop,
     );
-    holdPosedLod(lod, lifecycle === 'dying' || lifecycle === 'dead' || anyNonLoop);
+    holdPosedLod(lod, eng.lifecycle === 'dying' || eng.lifecycle === 'dead' || anyNonLoop);
   };
 
   const enterDead = (): void => {
-    lifecycle = 'dead';
+    eng.lifecycle = 'dead';
     deathTimer = 0;
 
     holdPosedLod(lod, true);
   };
 
   const assertNotDisposed = (socket: string): void => {
-    if (actorDisposed) {
+    if (!eng.motions) {
       throw new AshfoxEquipError('equip.disposed', `Cannot equip onto disposed actor "${id}".`, {
         socket,
         hostRig: eng.hostRig?.contract,
@@ -1706,7 +1700,7 @@ export function createActorInstance(
     bindings: ReturnType<typeof bindActorSkeleton>,
   ): void => {
     clearActorLayers(eng);
-    motions.clear();
+    eng.motions!.clear();
     const saved = [...equipped.entries()];
     for (const [, ch] of saved) ch.root.removeFromParent();
     for (const ch of [...root.children]) {
@@ -1719,8 +1713,7 @@ export function createActorInstance(
     furniture = structurePlayback(root, activeTemplate.animations);
     eng.mixer = new THREE.AnimationMixer(root);
     Object.assign(eng, bindings);
-    motions = actorMotionBindings(eng, activeTemplate, target);
-    actorMotions.set(actor, motions);
+    eng.motions = actorMotionBindings(eng, activeTemplate, target);
 
     animFrame = 0;
     lod = buildLodGroup(root);
@@ -1761,20 +1754,20 @@ export function createActorInstance(
       return currentDamageState;
     },
     get lifecycleState() {
-      return lifecycle;
+      return eng.lifecycle;
     },
     get isDead() {
-      return lifecycle !== 'alive';
+      return eng.lifecycle !== 'alive';
     },
     getAnchor: (name) => (Object.hasOwn(eng.anchors, name) ? eng.anchors[name] : undefined),
     getHitZone: (collider) =>
-      lifecycle === 'alive' ? eng.pose.hit(root, colliders?.hitzones, collider) : undefined,
+      eng.lifecycle === 'alive' ? eng.pose.hit(root, colliders?.hitzones, collider) : undefined,
     async setDamageState(nextState) {
-      if (actorDisposed) return;
+      if (!eng.motions) return;
       const gen = damageGen.next('state');
       const meta = hooks?.damageState ?? asset.damageState;
       const manifest = await getManifest();
-      if (actorDisposed || !damageGen.isCurrent('state', gen)) return;
+      if (!damageGen.isCurrent('state', gen)) return;
       const baseId = meta?.baseId ?? id.replace(/_(intact|damaged|destroyed)$/, '');
       const variantId = meta?.variants?.[nextState];
       const targets = manifest.assets.filter(
@@ -1785,9 +1778,9 @@ export function createActorInstance(
       );
       const target = uniqueDamageTemplate(targets);
       const targetMeta = target?.damageState ?? (meta?.state === nextState ? meta : undefined);
-      if (target?.model && target.id !== motions.asset.id) {
+      if (target?.model && target.id !== eng.motions.asset.id) {
         const next = await services.templates.instantiate(resolveRelUrl(target.model, baseUrl));
-        if (actorDisposed || !damageGen.isCurrent('state', gen)) {
+        if (!damageGen.isCurrent('state', gen)) {
           services.templates.release(next.template);
           return;
         }
@@ -1930,18 +1923,13 @@ export function createActorInstance(
       }
       return out;
     },
-    ...actorPlayback(
-      id,
-      eng,
-      () => motions.actions,
-      () => lifecycle === 'alive',
-      holdLodForLayers,
-    ),
+    ...actorPlayback(id, eng, holdLodForLayers),
     die(clipName, opts) {
-      if (lifecycle !== 'alive') return null;
-      const name = clipName ?? collapseAction(motions.actions);
-      const clip = name && requiredAction(motions.actions, name, id);
-      lifecycle = 'dying';
+      if (eng.lifecycle !== 'alive') return null;
+      const { actions } = eng.motions!;
+      const name = clipName ?? collapseAction(actions);
+      const clip = name && requiredAction(actions, name, id);
+      eng.lifecycle = 'dying';
       eng.gripRequested = false;
       eng.pose.clear();
       deathOpts = opts;
@@ -1971,20 +1959,20 @@ export function createActorInstance(
       clearActorLayers(eng);
 
       animFrame = 0;
-      if (lifecycle === 'alive') holdPosedLod(lod, false);
+      if (eng.lifecycle === 'alive') holdPosedLod(lod, false);
       bumpMotionEpoch(root);
     },
     update(dt, cameraOrPos) {
-      if (actorDisposed || !canUpdateActor(eng, lifecycle, deathTimer, dt)) return;
-      if (lifecycle === 'dead') {
+      if (!eng.motions || !canUpdateActor(eng, deathTimer, dt)) return;
+      if (eng.lifecycle === 'dead') {
         deathTimer += dt;
         if (deathOpts?.holdSeconds !== undefined && deathTimer >= deathOpts.holdSeconds) {
-          lifecycle = 'despawning';
+          eng.lifecycle = 'despawning';
           deathTimer = 0;
         }
         return;
       }
-      if (lifecycle === 'despawning') {
+      if (eng.lifecycle === 'despawning') {
         deathTimer += dt;
         const u = Math.min(1, deathTimer / Math.max(0.01, deathOpts?.fadeSeconds ?? 1));
         root.position.y = deathBaseY - (deathOpts?.sinkMeters ?? 0.6) * u;
@@ -2004,7 +1992,7 @@ export function createActorInstance(
       animFrame++;
       drainActorCues(eng);
       if (
-        lifecycle === 'dying' &&
+        eng.lifecycle === 'dying' &&
         (!eng.layers.full.sourceClip ||
           (eng.layers.full.duration > 0 && eng.layers.full.time >= eng.layers.full.duration))
       ) {
@@ -2024,10 +2012,10 @@ export function createActorInstance(
       };
     },
     dispose() {
-      lifecycle = 'disposed';
-      if (actorDisposed) return;
-      actorDisposed = true;
-      actorMotions.delete(actor);
+      eng.lifecycle = 'disposed';
+      const { motions } = eng;
+      if (!motions) return;
+      eng.motions = undefined;
       eng.fixed?.();
       eng.pose.clear();
       equipGen.invalidateAll();
@@ -2045,6 +2033,5 @@ export function createActorInstance(
     },
   };
   actorEngines.set(actor, eng);
-  actorMotions.set(actor, motions);
   return actor;
 }
