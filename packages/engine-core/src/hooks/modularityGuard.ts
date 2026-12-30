@@ -3,7 +3,6 @@ import { compareText } from '@ashfox/internal-contracts';
 import { createHookDiagnostic, type HookDiagnostic, type HookSourceSpan } from './contract';
 import {
   analyzeModularityFile,
-  MIN_BOILERPLATE_TOKENS,
   normalizeWorkspacePath,
   type FileFacts,
   type SchemaRec,
@@ -55,7 +54,6 @@ const collectDuplicates = (facts: readonly FileFacts[]) => {
   const buckets = new Map<string, { kind: string; items: BoilerplateOccurrence[] }>();
   for (const f of facts) {
     for (const b of f.blocks) {
-      if (b.count < MIN_BOILERPLATE_TOKENS) continue;
       const entry = buckets.get(b.hash) ?? { kind: b.kind, items: [] };
       const s = b.span.start;
       entry.items.push({

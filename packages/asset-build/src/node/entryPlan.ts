@@ -47,13 +47,15 @@ import {
 } from './planLayout';
 import { prepareNodeSound, validPreparedSound, type PreparedNodeSound } from './soundPlan';
 
+const MODULARITY_CACHE = 'mod-v4';
+
 const checkModularityIncremental = (
   files: readonly DirectoryFile[],
   fileHashByPath: ReadonlyMap<string, string>,
   cache: DiskCacheContext,
 ): boolean => {
   if (!cache.enabled) return false;
-  const indexKey = `mod-files-v3-${cache.fingerprint}`;
+  const indexKey = `${MODULARITY_CACHE}-files-${cache.fingerprint}`;
   const cached = readCacheJson(cache, indexKey, cacheJson.modularityIndex) ?? {};
   const nextIndex: Record<string, SourceModularitySummary> = {};
   const seenBlocks = new Map<string, string>();
@@ -345,7 +347,7 @@ const assertModularityCached = (
   filesDigest: string,
   cache: DiskCacheContext,
 ): void => {
-  const key = `mod-${filesDigest}-${cache.fingerprint}`;
+  const key = `${MODULARITY_CACHE}-${filesDigest}-${cache.fingerprint}`;
   if (readCacheJson(cache, key, cacheShape.success)?.ok) return;
   if (!checkModularityIncremental(files, fileHashByPath, cache)) {
     const result = checkWorkspaceModularity(files);

@@ -9,7 +9,6 @@ type BlockRec = {
   kind: string;
   id: string;
   hash: string;
-  count: number;
   span: HookSourceSpan;
 };
 export type FileFacts = {
@@ -154,36 +153,55 @@ const readSchema = (tokens: readonly ProgramToken[], idx: number, f: FileFacts):
   return end;
 };
 
-const addBlock = (
-  f: FileFacts,
-  kind: string,
-  id: string,
-  slice: readonly ProgramToken[],
-  idIdx: number | null,
-): void => {
-  const span = spanOf(f.file, slice[0]!, slice[slice.length - 1]!);
-  f.blocks.push({ kind, id, hash: blockHash(kind, slice, idIdx), count: slice.length, span });
-};
+const MIN_BOILERPLATE_TOKENS = 10;
 
 const scanBlockStmt = (
   tokens: readonly ProgramToken[],
   kwIdx: number,
-  end: number,
+  blockEnd: number,
   f: FileFacts,
-): number => {
-  const blockEnd = stmtEnd(tokens, kwIdx, end);
+  previous: BlockRec | undefined,
+): BlockRec | undefined => {
   const head = tokens[kwIdx]!.value;
   const kind = head === 'resource' ? (tokens[kwIdx + 3]?.value ?? head) : head;
   const slice = tokens.slice(kwIdx, blockEnd + 1);
+  const open = slice.findIndex((t) => isSymbol(t, '{'));
+  if (CONTAINER_BLOCKS.has(kind) && open >= 0) scanRange(tokens, kwIdx + open + 1, blockEnd, f);
+  const placement =
+    f.unitKind === 'structure' &&
+    (head === 'anchor' || head === 'volume') &&
+    open >= 0 &&
+    !slice.some((t, i) => i > open && isSymbol(t, '{'));
   const isStampCall =
     kind === 'stamp' && !slice.some((t) => t.kind === 'identifier' && t.value === 'size');
-  if (!isStampCall && !kind.endsWith('_contract'))
-    addBlock(f, kind, tokens[kwIdx + 1]!.value, slice, 1);
-  if (CONTAINER_BLOCKS.has(kind)) {
-    const open = slice.findIndex((t) => isSymbol(t, '{'));
-    if (open >= 0) scanRange(tokens, kwIdx + open + 1, blockEnd, f);
+  if (
+    (!placement && slice.length < MIN_BOILERPLATE_TOKENS) ||
+    isStampCall ||
+    kind.endsWith('_contract')
+  )
+    return undefined;
+
+  const idIdx = head === 'palette' ? null : 1;
+  const current = {
+    kind,
+    id: idIdx === null ? head : slice[idIdx]!.value,
+    hash: blockHash(kind, slice, idIdx),
+    span: spanOf(f.file, slice[0]!, tokens[blockEnd]!),
+  };
+  if (!placement) {
+    f.blocks.push(current);
+    return undefined;
   }
-  return blockEnd + 1;
+  // Each adjacent pair covers one edge of the run, including matches inside longer runs.
+  if (previous) {
+    f.blocks.push({
+      kind: 'placement',
+      id: previous.id,
+      hash: sha256Digest(`${previous.hash}:${current.hash}`),
+      span: { ...previous.span, end: current.span.end },
+    });
+  }
+  return current;
 };
 
 const scanKeyword = (
@@ -195,14 +213,7 @@ const scanKeyword = (
   const kw = tokens[kwIdx]!;
   if (kw.value === 'import') return (readImport(tokens, kwIdx, f) ?? kwIdx) + 1;
   if (kw.value === 'schema') return (readSchema(tokens, kwIdx, f) ?? kwIdx) + 1;
-  if (kw.value === 'palette' && isSymbol(tokens[kwIdx + 1], '{')) {
-    const close = Math.min(end - 1, matchBrace(tokens, kwIdx + 1));
-    addBlock(f, 'palette', 'palette', tokens.slice(kwIdx, close + 1), null);
-    return close + 1;
-  }
   const hasName = tokens[kwIdx + 1]?.kind === 'identifier';
-  if ((HOOK_KINDS.has(kw.value) || NAMED_BLOCKS.has(kw.value)) && hasName)
-    return scanBlockStmt(tokens, kwIdx, end, f);
   if (CONTAINER_BLOCKS.has(kw.value) && hasName) {
     const open = tokens.slice(kwIdx, end).findIndex((t) => isSymbol(t, '{'));
     if (open >= 0) {
@@ -221,10 +232,24 @@ const scanRange = (
   f: FileFacts,
 ): void => {
   let idx = start;
+  let previous: BlockRec | undefined;
   while (idx < end) {
     const kwIdx =
       tokens[idx]?.kind === 'identifier' && tokens[idx]!.value === 'export' ? idx + 1 : idx;
-    idx = tokens[kwIdx]?.kind === 'identifier' ? scanKeyword(tokens, kwIdx, end, f) : idx + 1;
+    const kw = tokens[kwIdx];
+    if (
+      kw?.kind === 'identifier' &&
+      ((kw.value === 'palette' && isSymbol(tokens[kwIdx + 1], '{')) ||
+        ((HOOK_KINDS.has(kw.value) || NAMED_BLOCKS.has(kw.value)) &&
+          tokens[kwIdx + 1]?.kind === 'identifier'))
+    ) {
+      const blockEnd = stmtEnd(tokens, kwIdx, end);
+      previous = scanBlockStmt(tokens, kwIdx, blockEnd, f, previous);
+      idx = blockEnd + 1;
+    } else {
+      previous = undefined;
+      idx = kw?.kind === 'identifier' ? scanKeyword(tokens, kwIdx, end, f) : idx + 1;
+    }
   }
 };
 
@@ -264,8 +289,6 @@ const collectRefs = (tokens: readonly ProgramToken[], f: FileFacts): void => {
   }
 };
 
-export const MIN_BOILERPLATE_TOKENS = 10;
-
 export interface SourceModularitySummary {
   readonly inlineSchema: boolean;
   readonly blocks: readonly string[];
@@ -300,9 +323,7 @@ export const summarizeSourceModularity = (source: string): SourceModularitySumma
   const { facts } = scanModularityTokens({ path: '', source }, new Set());
   return Object.freeze({
     inlineSchema: facts.schemas.some((s) => s.inline),
-    blocks: Object.freeze(
-      facts.blocks.filter((b) => b.count >= MIN_BOILERPLATE_TOKENS).map((b) => b.hash),
-    ),
+    blocks: Object.freeze(facts.blocks.map((b) => b.hash)),
   });
 };
 

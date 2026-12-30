@@ -171,6 +171,30 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
     ],
   );
 
+  const gate = 'anchor gate : std.entry { at = (4b,0b,8b); normal = south; }';
+  const loot = 'anchor loot : game.Loot { at = (2b,1b,2b); tier = epic; }';
+  const area = 'volume area : game.Area { from = (0b,0b,0b); to = (1b,1b,1b); }';
+  for (const [left, right, ok] of [
+    [gate, gate, true],
+    [loot, loot, true],
+    [area, area, true],
+    [gate + loot + area, area + loot + gate, true],
+    [gate + area, gate + 'seed = 1;' + area, true],
+    [gate + area, `room a { ${gate} } room b { ${area} }`, true],
+    [loot + gate + area, gate + area, false],
+  ] as const) {
+    const a = { path: 'a.ashfox', source: `ashfox 1 structure a { ${left} }` };
+    const renamed = right.replaceAll(' :', '_b\n :').replaceAll('=', '  = ');
+    const b = { path: 'b.ashfox', source: `ashfox 1 structure b { ${renamed} }` };
+    const result = checkWorkspaceModularity([a, b]);
+    assert.equal(result.ok, ok, right);
+    assert.deepEqual(result, checkWorkspaceModularity([b, a]));
+    if (!ok) {
+      const { start, end } = result.diagnostics[0]!.span;
+      assert.equal(a.source.slice(start.offset, end.offset), gate + area);
+    }
+  }
+
   const dupRes = checkWorkspaceModularity([
     {
       path: 'structures/cottage.ashfox',
