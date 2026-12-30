@@ -50,14 +50,6 @@ export interface Street {
   /** Grown for demand or a branch: it ends where its frontage does. */
   readonly open: boolean;
 }
-/** What the lots ask of the streets, in cells. */
-export interface Demand {
-  /** Frontage along one side of a street that every requested house takes, gaps included. */
-  readonly length: number;
-  /** The narrowest house across the street, and the shallowest behind it. */
-  readonly front: number;
-  readonly depth: number;
-}
 export interface Network {
   readonly shore: Int32Array;
   readonly plazas: readonly PlacedPlaza[];
@@ -94,7 +86,6 @@ export interface Worth {
 export interface NetworkCtx {
   readonly terrain: RouteTerrain;
   readonly input: FrontageInput;
-  readonly demand: Demand;
   readonly comp: MainComp;
   readonly placed: readonly PlacedPlaza[];
   readonly paths: readonly PathInput[];
@@ -112,7 +103,6 @@ export interface NetworkCtx {
   readonly banned: Set<string>;
   readonly spent: { routes: number; expansions: number };
   readonly spacing: number;
-  readonly cutFill: number;
 }
 
 /** Whether a cell `shore` cells off the water is on the bank the class seeks. */
@@ -130,9 +120,9 @@ export const frontOf = (ctx: NetworkCtx, opened: readonly Opening[]): number =>
  */
 export const lengthFor = (ctx: NetworkCtx, path: PathInput): number => {
   const whole = ctx.comp.maxX - ctx.comp.minX + ctx.comp.maxZ - ctx.comp.minZ;
-  if (ctx.demand.length === 0) return whole;
-  const need = Math.ceil(ctx.demand.length / 2);
-  return Math.min(whole, Math.max(need, 2 * path.street.bend, ctx.demand.front));
+  if (ctx.places.length === 0) return whole;
+  const need = Math.ceil(ctx.places.length / 2);
+  return Math.min(whole, Math.max(need, 2 * path.street.bend, ctx.places.front));
 };
 const hold = (ctx: NetworkCtx, b: Bounds2): void =>
   fillBounds(ctx.input.grid, ctx.claims.held, b, 1);
@@ -163,9 +153,7 @@ export const claimLots = (
   standing: readonly Standing[],
   unplaced?: string,
 ): void => {
-  const index = new Map(
-    ctx.places.houses.flatMap((house, n) => house.requestIds.map((id) => [id, n] as const)),
-  );
+  const { index } = ctx.places;
   ctx.claims = { ...unclaimed(ctx), missing: index.get(unplaced ?? '') };
   for (const { sourceId, bounds, footprintBounds, entryNormal } of standing) {
     const n = index.get(sourceId);
@@ -189,22 +177,19 @@ const recount = (ctx: NetworkCtx): void => {
 const buildWorkspace = (
   ctx: Pick<
     NetworkCtx,
-    'input' | 'placed' | 'paths' | 'streets' | 'reserved' | 'cutFill' | 'spacing' | 'terrain'
+    'input' | 'placed' | 'paths' | 'streets' | 'reserved' | 'spacing' | 'terrain'
   >,
 ): RouterWorkspace => {
   const bend = Math.max(1, ...ctx.paths.map((path) => path.street.bend));
   const margin = Math.max(0, ...ctx.paths.map((path) => sideOf(path.street)));
   const grid = barred(streetGround(ctx.input.grid, ctx.placed, margin), ctx.reserved);
-  const ws = createRouterWorkspace(grid, ctx.cutFill, ctx.spacing, bend, ctx.terrain);
+  const ws = createRouterWorkspace(grid, ctx.input.maxCutFill, ctx.spacing, bend, ctx.terrain);
   for (const pl of ctx.placed) stampPlaza(ws, pl.bounds, pl.y);
   for (const s of ctx.streets) stampStreet(ws, s.line, s.width);
   return ws;
 };
 export const createNetworkCtx = (
-  base: Pick<
-    NetworkCtx,
-    'terrain' | 'input' | 'demand' | 'comp' | 'placed' | 'paths' | 'places' | 'spacing' | 'cutFill'
-  >,
+  base: Pick<NetworkCtx, 'terrain' | 'input' | 'comp' | 'placed' | 'paths' | 'places' | 'spacing'>,
 ): NetworkCtx => {
   const ws = buildWorkspace({ ...base, streets: [], reserved: [] });
   const ctx: NetworkCtx = {
@@ -283,7 +268,7 @@ export const stations = (ctx: NetworkCtx, street: StreetClass): WalkCell[] => {
   const out = new Map<number, WalkCell>();
   const add = (cell: WalkCell) => out.set(gridIndex(ctx.ws.grid, cell.x, cell.z), cell);
   for (const s of ctx.streets) {
-    const step = Math.max(ctx.demand.front, s.width);
+    const step = Math.max(ctx.places.front, s.width);
     for (let i = 0; i < s.line.length; i += step) add(s.line[i]!);
     add(s.line[s.line.length - 1]!);
   }

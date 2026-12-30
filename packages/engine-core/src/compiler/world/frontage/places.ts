@@ -9,6 +9,7 @@ import {
   boundsOf,
   cellAt,
   clipped,
+  coverAt,
   crossOffsets,
   expandBounds,
   fillBounds,
@@ -25,14 +26,13 @@ import type {
   Cardinal,
   Cell2,
   FootprintEnvelope,
-  LotRequest,
+  FrontageInput,
   StreetClass,
   UsableGrid,
 } from './types';
 
 /** The footprints of one shape still wanted beside a street, as they stand to it. */
-export interface House {
-  readonly requestIds: readonly string[];
+interface House {
   /** Cells along the street and away from it, with the walks round it. */
   readonly span: number;
   readonly depth: number;
@@ -70,6 +70,12 @@ export const spaced = (at: Bounds2, gap: number, dir: Cardinal): Bounds2 =>
     : { ...at, minX: at.minX - gap, maxX: at.maxX + gap };
 
 export interface Places {
+  /** Requested street length including gaps, before widening for walks. */
+  readonly length: number;
+  /** Narrowest frontage and depth reserved between parallel streets. */
+  readonly front: number;
+  readonly clearance: number;
+  readonly index: ReadonlyMap<string, number>;
   readonly houses: readonly House[];
   /** The houses a street of this class along `line` would open for `pathId`, none twice. */
   readonly open: (
@@ -88,13 +94,15 @@ export const footprintSize = ({ sizeX, sizeZ, face }: FootprintEnvelope, normal 
 export const frontageGap = (span: number, cover: number): number =>
   Math.round(span * (1 / cover - 1));
 
-export const housesOf = (
-  placements: readonly LotRequest[],
+export const createPlaces = (
+  { grid, placements = [], zone, walkWidth = 0 }: FrontageInput,
   width: number,
-  walkWidth: number,
-  cover: number,
-): House[] => {
-  const shapes = new Map<string, House>();
+): Places => {
+  const cover = coverAt(zone.cover, 0);
+  let length = 0;
+  let narrowest = Infinity;
+  let shallowest = Infinity;
+  const shapes = new Map<string, House & { count: number; ids: string[] }>();
   for (const { sourceId, count, front, footprint: fp, support = 'land' } of placements) {
     if (support === 'water') continue;
     const size = footprintSize(fp);
@@ -106,27 +114,50 @@ export const housesOf = (
     const gap = frontageGap(size.span, cover);
     const { plinth } = fp;
     const key = `${span} ${depth} ${plinth} ${yard} ${gap} ${support} ${front ?? ''}`;
+    length += count * (size.span + gap);
+    narrowest = Math.min(narrowest, size.span);
+    shallowest = Math.min(shallowest, size.depth + 1);
     const known = shapes.get(key);
+    if (known) {
+      known.count += count;
+      known.ids.push(sourceId);
+      continue;
+    }
     shapes.set(key, {
-      requestIds: [...(known?.requestIds ?? []), sourceId],
+      ids: [sourceId],
       span,
       depth,
       plinth,
       yard,
       gap,
-      count: (known?.count ?? 0) + count,
+      count,
       shore: support === 'shore',
       ...(front ? { front } : {}),
     });
   }
-  // With no house asked, a street is worth the ground as deep as itself that it opens.
-  if (shapes.size === 0) {
-    const open = { plinth: 0, yard: 0, gap: 0 };
-    const ground = { requestIds: [], span: width, depth: width, ...open };
-    return [{ ...ground, count: Infinity, shore: false }];
-  }
   // The largest find a place first: the small fit where they cannot.
-  return [...shapes.values()].sort((a, b) => b.span * b.depth - a.span * a.depth);
+  const index = new Map<string, number>();
+  const houses = [...shapes.values()]
+    .sort((a, b) => b.span * b.depth - a.span * a.depth)
+    .map(({ ids, ...house }, n) => {
+      for (const id of ids) index.set(id, n);
+      return house;
+    });
+  // With no house asked, a street is worth the ground as deep as itself that it opens.
+  if (!houses.length) {
+    const open = { plinth: 0, yard: 0, gap: 0 };
+    houses.push({ span: width, depth: width, ...open, count: Infinity, shore: false });
+  }
+  const free = freeOn(grid);
+  return {
+    length,
+    front: narrowest === Infinity ? width : narrowest,
+    clearance: length > 0 ? shallowest : 0,
+    index,
+    houses,
+    open: (...asked) => openAlong(houses, free, ...asked),
+    fronts: (...asked) => frontsOf(grid, houses, free, ...asked),
+  };
 };
 
 /** Sums over every rectangle of a grid in constant time. */
@@ -422,13 +453,4 @@ const frontsOf = (
     });
   }
   return found;
-};
-
-export const createPlaces = (grid: UsableGrid, houses: readonly House[]): Places => {
-  const free = freeOn(grid);
-  return {
-    houses,
-    open: (...asked) => openAlong(houses, free, ...asked),
-    fronts: (...asked) => frontsOf(grid, houses, free, ...asked),
-  };
 };

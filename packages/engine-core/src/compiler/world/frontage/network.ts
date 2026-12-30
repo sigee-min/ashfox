@@ -16,7 +16,6 @@ import {
   CARDINALS,
   RANK_ORDER,
   compareText,
-  coverAt,
   crossOffsets,
   expandBounds,
   fail,
@@ -38,12 +37,11 @@ import {
   restamp,
   stations,
   touchesOther,
-  type Demand,
   type Network,
   type NetworkCtx,
   type Standing,
 } from './networkState';
-import { createPlaces, housesOf } from './places';
+import { createPlaces } from './places';
 import { routeSegment } from './router';
 import { isPublicConnected, publicWalkDistance, routeTerrain } from './routerState';
 import { seatSquare } from './squares';
@@ -348,12 +346,11 @@ const makeBuilder = (
     };
   },
 });
-/** Builds the declared network of a zone; `clear` are the cells kept between parallel streets. */
+/** Builds the declared network of a zone. */
 export const solveNetwork = (
   input: FrontageInput,
-  demand: Demand,
-  cutFill: number,
 ): { ok: true; builder: Builder } | { ok: false; error: FrontageError } => {
+  const { maxCutFill: cutFill } = input;
   const plazasIn = (input.plazas ?? []).slice().sort((a, b) => compareText(a.id, b.id));
   const paths = input.paths.slice().sort((a, b) => compareText(a.id, b.id));
   const bad = validateNet(input, plazasIn, paths);
@@ -364,12 +361,10 @@ export const solveNetwork = (
   // The main path is the highest rank; `paths` is in ID order, which breaks ties.
   const byRank = paths.slice().sort((a, b) => RANK_ORDER[a.rank] - RANK_ORDER[b.rank]);
   const main = byRank[0];
-  const cover = coverAt(input.zone.cover, 0);
-  const houses = housesOf(input.placements ?? [], reqW, input.walkWidth ?? 0, cover);
+  const places = createPlaces(input, reqW);
   // Streets side by side keep their bands and setbacks, and room for a house if any is asked.
   const sides = Math.max(0, ...paths.map((p) => sideOf(p.street) + p.street.setback[0]));
-  const spacing = 2 * sides + (demand.length > 0 ? demand.depth : 0);
-  const places = createPlaces(input.grid, houses);
+  const spacing = 2 * sides + places.clearance;
   const terrain = routeTerrain(input.grid, Math.max(1, ...paths.map((p) => p.street.bend)));
   const zone = { grid: input.grid, places, main, paths, cutFill, spacing, terrain };
   const plazaRes = placePlazas(input.grid, comp, plazasIn, cutFill, (site, placed) =>
@@ -382,13 +377,11 @@ export const solveNetwork = (
   const ctx = createNetworkCtx({
     terrain,
     input,
-    demand,
     comp,
     placed,
     paths,
     places,
     spacing,
-    cutFill,
   });
   const err = main ? layDeclared(ctx, main) : applyLinks(ctx, undefined);
   if (err) return { ok: false, error: err };
