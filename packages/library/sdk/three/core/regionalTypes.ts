@@ -149,8 +149,10 @@ export interface AshfoxRegionalWorldHandle {
    * stats().prepared and apply that view through update. Omit the camera to cancel. */
   prepareView(camera?: THREE.Camera, size?: readonly [number, number]): void;
   update(dt: number, camera?: THREE.Camera): void;
-  /** Reset world clocks and step to a deterministic still instant for capture. */
-  updateStill(camera: THREE.Camera, time?: number): void;
+  /** After streamAround loads the view, await this before capture. Publish accepted
+   * voxel edits and restores, then reset clocks and step to the deterministic instant.
+   * Reject if the projection is unavailable. Live update and render never wait. */
+  updateStill(camera: THREE.Camera, time?: number): Promise<void>;
   heightAt(wx: number, wz: number, refY?: number): number | undefined;
   sampleVerticalSpanAt(wx: number, wz: number, refY: number): AshfoxWorldVerticalSpan | undefined;
   isWalkableAt(wx: number, wz: number, refY?: number): boolean | undefined;

@@ -290,7 +290,7 @@ vec4 ashfoxTestWaveSurface() {
         rig.position.x = 30; world.update(0.016, wCam);
         rig.position.x = 0;
         const depthTex = new THREE.DataTexture(new Float32Array([0.5, 0, 0, 1]), 1, 1, THREE.RGBAFormat, THREE.FloatType); depthTex.needsUpdate = true;
-        world.updateStill(wCam, 1);
+        await world.updateStill(wCam, 1);
         for (const h of wScene.userData.__ashfoxBeforeRender ?? []) h(renderer, wScene, wCam);
         setWater('uResolution', new THREE.Vector2(32, 32));
         setWater('uHasSceneDepth', 1); setWater('uSceneDepthMap', depthTex);
@@ -507,10 +507,10 @@ vec4 ashfoxTestWaveSurface() {
         const underground = Number((1 - span.skyAccess).toFixed(4)), roofed = cellar.clone().setY(span.ceilingY + 1.5);
         rigAt(roofed); pWorld.update(0.016, pCam); const poseParentIn = snap();
         dCam.position.copy(roofed); pWorld.update(0.016, dCam); const poseDirectIn = snap();
-        pWorld.updateStill(pCam, 1); const poseStillIn = snap();
+        await pWorld.updateStill(pCam, 1); const poseStillIn = snap();
         dCam.position.copy(cellar); pWorld.update(0.016, dCam); const poseCellar = snap();
         rigAt(open); pWorld.update(0.016, pCam); const poseParentOut = snap();
-        pWorld.updateStill(pCam, 1); const poseStillOut = snap();
+        await pWorld.updateStill(pCam, 1); const poseStillOut = snap();
         pWorld.dispose(); pRt.dispose();
         const gl = renderer.getContext();
         const errs: number[] = [];

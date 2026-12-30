@@ -59,11 +59,6 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         const x = Math.floor(lamp.x) + 12, z = Math.floor(lamp.z), y = Math.ceil(w.heightAt(x + 0.5, z + 0.5));
         const saved = w.save(), edit = (dy: number) => w.applyEdits(w.revision, [{ facing: 0, state: 0, cell: [x, y + dy, z], blockId: w.blockId('terrain.GrassTopSurface') }]);
         const side = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1).translateX(x + 0.5).translateY(y + 1).translateZ(z + 1.5);
-        const published = async () => {
-          for (let i = 0; !w.stats().readyForView && !w.stats().voxelProjectionError && i < 240; i++) await new Promise(requestAnimationFrame);
-          const view = w.stats();
-          ok(view.readyForView, 'column publication ' + (view.voxelProjectionError?.message ?? JSON.stringify(view)));
-        };
         const column = () => {
           const px = new Uint8Array(S * S * 4), terrain = new THREE.Scene(); terrain.background = new THREE.Color(0xff00ff);
           w.root.traverseVisible(o => { if (o.material?.name === 'voxel_ground') terrain.children.push(o); });
@@ -95,8 +90,8 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
           if (night) eq(s.getObjectByProperty('isPointLight', true)?.shadow.intensity, 1, id + ' complete point shadow');
           return px;
         };
-        const still = () => { w.updateStill(c, 1); return capture(); };
-        const ref = still(), refP = spots.map((at) => patch(ref, at)); if (night) ok(refP[0]! > refP[1]! + 10, id + ' ref occ ' + refP[0] + ' vs ' + refP[1]);
+        const still = async () => { await w.updateStill(c, 1); return capture(); };
+        const ref = await still(), refP = spots.map((at) => patch(ref, at)); if (night) ok(refP[0]! > refP[1]! + 10, id + ' ref occ ' + refP[0] + ' vs ' + refP[1]);
         w.update(0, c);
         const paused = capture();
         if (night) ok(patch(paused, spots[0]!) > patch(paused, spots[1]!) + 10, id + ' paused occ');
@@ -105,7 +100,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         for (let cyc = 1; cyc <= 3; cyc++) {
           const lost = ev(r.domElement, 'webglcontextlost'), restored = ev(r.domElement, 'webglcontextrestored'), ext = gl.getExtension('WEBGL_lose_context')!;
           // The last loss falls between the still update and its draw.
-          if (cyc === 3) w.updateStill(c, 1);
+          if (cyc === 3) await w.updateStill(c, 1);
           if (detach) w.atmosphere?.setEnabled(false); ext.loseContext(); await lost;
           const revision = w.revision.revision; if (rest) eq(edit(0).revision?.revision, revision + 1, 'edit during loss');
           await wait(10); ext.restoreContext(); await restored;
@@ -123,7 +118,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
           while (gl.getError() !== 0) {} let drawErrs = 0, tdErrs = 0, uploads = 0;
           const oDraw = gl.drawElements.bind(gl), oDel = delFns.map((k) => [k, (gl as any)[k].bind(gl)] as const);
           for (const [k, fn] of oDel) (gl as any)[k] = (...a: any[]) => { const out = fn(...a); if (gl.getError()) tdErrs++; return out; }; gl.drawElements = (...a: any[]) => { const out = oDraw(...a); if (gl.getError()) drawErrs++; return out; };
-          const px = cyc === 3 ? capture() : still(); gl.drawElements = oDraw; for (const [k, fn] of oDel) (gl as any)[k] = fn;
+          const px = cyc === 3 ? capture() : await still(); gl.drawElements = oDraw; for (const [k, fn] of oDel) (gl as any)[k] = fn;
           eq(drawErrs, 0, id + ' c' + cyc + ' drawErrs (td=' + tdErrs + ')'); eq(gl.getError(), 0, id + ' c' + cyc + ' postErr');
           const oS2 = gl.texSubImage2D.bind(gl), oS3 = gl.texSubImage3D.bind(gl); gl.texSubImage2D = (...a: any[]) => (uploads++, oS2(...a)); gl.texSubImage3D = (...a: any[]) => (uploads++, oS3(...a));
           const px2 = draw(); gl.texSubImage2D = oS2; gl.texSubImage3D = oS3; eq(uploads, 0, id + ' c' + cyc + ' uploads'); eq(gl.getError(), 0, id + ' c' + cyc + ' nextErr');
@@ -133,7 +128,8 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
             const edited = column();
             eq(w.restore(w.revision, saved).revision?.revision, revision + 3, 'undo both edits');
             ok(!w.stats().readyForView, 'undo still projecting');
-            await published();
+            await w.updateStill(c, 1);
+            ok(w.stats().readyForView, 'column publication');
             column().forEach((value, i) => ok(Math.abs(value - edited[i]) > 1, 'restored cell pixels ' + i + ': ' + value + ' vs ' + edited[i]));
           }
           const cur = snap(); if (!cSnap) cSnap = cur; else if (cyc === 2) { eq(cur.t, cSnap.t, 'c' + cyc + ' textures'); eq(cur.g, cSnap.g, 'c' + cyc + ' geometries'); eq(cur.p, cSnap.p, 'c' + cyc + ' programs'); }

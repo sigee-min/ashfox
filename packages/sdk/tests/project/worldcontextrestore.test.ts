@@ -293,7 +293,9 @@ registerTest(
             await Promise.resolve(); // Let the first job leave before the next commit.
             eq(w.pickBlock([x+.5,y+2,60.5],[0,-3,0])?.blockId, blockId, 'committed query');
           }
-          const view = await w.streamAround(cam);
+          const failure = await w.updateStill(cam).then(() => undefined, e => e);
+          const view = w.stats();
+          eq(failure, view.voxelProjectionError, 'still reports projection failure');
           gl.texSubImage2D = upload;
           eq(view.readyForView, !fault, 'complete projection ' + reports);
           eq(view.failed, ready.failed, 'no tile failure');

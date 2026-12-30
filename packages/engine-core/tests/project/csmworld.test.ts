@@ -65,7 +65,7 @@ export async function run(arg: { fixture: any; worldState: any; atmosphere: any 
   worldA.update(0.75, expCam); worldA.updateFlora(3.5); worldA.update(0.5, expCam); renderer.render(sceneA, expCam);
   const passA = worldA.producers!.sunVisibility as SunVisibilityPass;
   const afterUpdate = readSun(sceneA, passA, mirrorOf(worldA), 3);
-  worldA.updateStill(expCam, 2.25);
+  await worldA.updateStill(expCam, 2.25);
   const afterStill = readSun(sceneA, passA, mirrorOf(worldA), 3);
   worldA.setQuality('high'); worldA.update(0.25, expCam); renderer.render(sceneA, expCam);
   const passA2 = worldA.producers!.sunVisibility as SunVisibilityPass;

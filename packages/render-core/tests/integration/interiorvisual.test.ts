@@ -233,7 +233,7 @@ test('a kiln lights its own room by day and night with no shadow slots', async (
         eq(hit?.blockId, world.blockId('fireplace'), 'hearth');
         const result = world.applyEdits(world.revision, [{ ...hit, state: Number(on) }]);
         ok(result.revision, JSON.stringify({ stage, hit, on, result }));
-        world.updateStill(expCam, 1);
+        await world.updateStill(expCam, 1);
         const frame = captureLinear(renderer, 64, 48, () => renderer.render(scene, expCam));
         eq(gl.getError(), gl.NO_ERROR, 'kiln readback');
         await new Promise(resolve => requestAnimationFrame(resolve));
