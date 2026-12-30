@@ -134,6 +134,8 @@ export function shardUnits(spec, tier, enabled = true) {
       kind === 'capture' ? 'apps/cli/tests/integration/' + groups[id] + '#' + id : id,
     shardStratum,
     unitWeight,
+    // Median native step in seconds over three main and three Rust PR runs (#4898).
+    ({ id }) => (tiers.tools.native.includes(id) ? 336 : 0),
   );
   for (const { kind, id } of queue) job[kind].push(id);
   return job;
