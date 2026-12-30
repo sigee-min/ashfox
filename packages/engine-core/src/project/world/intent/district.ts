@@ -8,10 +8,13 @@ import { fieldsForBlock } from './schema';
 
 type Values = Record<string, unknown>;
 type Statement = ParsedWorldBlock<WorldStatement>;
+type Extent = readonly [number, number];
+export const zoneExtent = (size: Extent | undefined, host: Extent) => size ?? host;
+
 type Scope = {
   path: string;
   chain: string;
-  terrain: string;
+  terrain?: { name: string; size: Extent };
   frame: Frame;
   module?: WorldPackModule;
 };
@@ -52,8 +55,8 @@ function compose(frame: Frame, values: Values): Frame {
 
 type Centers = Map<string, readonly [number, number]>;
 function rectangle(frame: Frame, zone: boolean, name: string, v: Values, centers: Centers) {
-  if (!Array.isArray(v.size)) return;
-  const [w, d] = v.size;
+  if (!v.at && !v.size) return;
+  const [w, d] = v.size as Extent;
   // Zone bounds take the upper central cell, frontage the lower one.
   const center = (size: number) => Math.floor((size - (zone ? 0 : 1)) / 2);
   const [x, z] = Array.isArray(v.at) ? v.at : [0, 0];
@@ -196,7 +199,9 @@ function qualify(
           b.fields.on!.span,
           'Write on = terrain;',
         );
-      values.on = scope.terrain;
+      const host = scope.terrain!;
+      values.on = host.name;
+      if (values.at) values.size = zoneExtent(values.size as Extent | undefined, host.size);
     } else if (spec.localRefs)
       values[key] = Array.isArray(raw) ? raw.map(local) : local(String(raw));
     else if (key === 'start' || key === 'end' || (key === 'outlet' && raw !== 'open'))
@@ -289,7 +294,11 @@ class Expansion {
             b.span,
             'Move it to the domain.',
           );
-        this.check(b.body, { ...scope, terrain: b.name }, depth);
+        this.check(
+          b.body,
+          { ...scope, terrain: { name: b.name, size: entry.values.size as Extent } },
+          depth,
+        );
       } else if (b.kind === 'district') this.instance(b, entry, scope, depth, fail);
       if (this.reader.failed()) return;
     }
@@ -319,7 +328,7 @@ class Expansion {
       this.names.add(name);
       if (b.body) {
         const children = new Map<string, Volume>();
-        this.expand(b.body, { ...scope, terrain: name }, children);
+        this.expand(b.body, scope, children);
         if (children.size) values.volumes = [...children.values()];
       }
       this.rows.push({ block: { ...b, kind: b.kind, name, span }, values, fail });
@@ -329,7 +338,7 @@ class Expansion {
 
 export function normalizeWorld(blocks: readonly ParsedWorldBlock[], path: string, reader: Reader) {
   const plan = new Expansion(reader);
-  const root = { path, chain: '', terrain: '', frame: { x: 0, y: 0, z: 0, turn: 0 } };
+  const root = { path, chain: '', frame: { x: 0, y: 0, z: 0, turn: 0 } };
   plan.check(blocks, root, 0);
   if (!reader.failed()) plan.expand(blocks, root, new Map());
   // Forward zone references resolve after all transformed centers are known.
