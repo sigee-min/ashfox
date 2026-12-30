@@ -148,7 +148,9 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     }
     @if(!ASHFOX_GROUND) {
         out.uv = select(uv,vec2<f32>(-uv.y,uv.x),rotated);
-        out.uv_b = vec2<f32>(0.,f32(face));
+        // A greedy face can span several independently switched cells.
+        // The fragment resolves UV1.x after choosing its receiving room.
+        out.uv_b.y = f32(face);
         var shade_point = p;
         @if(ASHFOX_CORNERS) {
             shade_point = vec3<f32>(visibility);

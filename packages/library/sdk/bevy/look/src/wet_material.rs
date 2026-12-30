@@ -324,7 +324,9 @@ fn record_at(i: u32) -> vec4<f32> {
 }
 
 fn fixture_state(tag: u32, uv: vec2<f32>) -> f32 {
-    @if(ASHFOX_INSTANCE_FACTORS) {
+    @if(ASHFOX_VOXEL_PAGES) {
+        return uv.x;
+    } @elif(ASHFOX_INSTANCE_FACTORS) {
         let code = (u32(round(uv.y)) >> 14u) & 3u;
         return select(f32(code), -1.0, code == 2u);
     } @else {
@@ -494,12 +496,16 @@ fn fragment(
     var in = vertex_output;{BEFORE_SAMPLE}
     var here = wet;
     var sky = 1.;
+    let room = room_at(in.world_position.xyz, in.world_normal);
     var covered_fixture = false;
     @if(ASHFOX_TRIM && VERTEX_UVS_B) {
         sky = in.uv_b.y;
     }
     @if(ASHFOX_VOXEL_PAGES) {
         let fixture_layer = u32(in.color.a * 255.0 + 0.5) >= layers.glow_from;
+        if fixture_layer {
+            in.uv_b.x = voxel_fixture(room,in.world_position.xyz,in.world_normal);
+        }
         let visibility = voxel_visibility(get_tag(in.instance_index), in.color.rgb, u32(round(in.uv_b.y)), fixture_layer);
         in.color = vec4<f32>(vec3<f32>(visibility.x), in.color.a);
         sky = visibility.z;
@@ -509,7 +515,6 @@ fn fragment(
         here.rain_intensity *= visibility.y;
     }
     var pbr_input = pbr_input_from_standard_material(in, is_front);
-    let room = room_at(in.world_position.xyz, in.world_normal);
     var basin = 0.0;
     var leaf_transmission = 0.0;
     let tag = get_tag(in.instance_index);

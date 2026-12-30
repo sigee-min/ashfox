@@ -1,6 +1,7 @@
 /** Compact quad vertex pulling is identical in depth, distance, ID, G-buffer and lit passes. */
 import * as THREE from 'three';
 import type { RegionalArchetype } from '../../../spec/regionalIndex';
+import { fixtureVoxel } from '../worldInteriorLighting';
 import { lightOwnerId } from '../regionalSource';
 import { pointSources } from '../regionalCasters';
 import { threeAdapter } from '../adapter';
@@ -235,15 +236,9 @@ function voxelShadowMask(
   for (const [index, light] of owner.design.lights!.entries()) {
     const cells = new Map<string, number>();
     for (const member of light.members) {
-      if (
-        !owner.design.targets?.[member.target]?.exclude.length ||
-        !/^light_-?\d+_-?\d+_-?\d+$/.test(member.id)
-      )
-        continue;
-      const cell = member.id
-        .slice(6)
-        .split('_')
-        .map((n, i) => Number(n) - at[i]! * 16);
+      const source = fixtureVoxel(member, owner.design.targets);
+      if (!source) continue;
+      const cell = source.map((n, i) => n - at[i]! * 16);
       if (cell.some((n) => n < 0 || n >= 16)) continue;
       cells.set(lightOwnerId(owner.id, member.id), cell[0]! + 16 * cell[2]! + 256 * cell[1]!);
     }

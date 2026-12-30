@@ -9,6 +9,7 @@ import type {
   RegionalDesign,
   RegionalInterior,
   RegionalLight,
+  RegionalTarget,
   RoomOpeningRecord,
   StructureRoomRecord,
 } from '../../spec/regionalIndex';
@@ -27,7 +28,7 @@ interface Portal {
 }
 
 interface Room {
-  fixtures: string[];
+  fixtures: Map<string, THREE.Box3 | undefined>;
   flux: number;
   box: THREE.Box3;
   portals: Portal[];
@@ -110,8 +111,30 @@ const placeFlight = (
   for (const b of op.recesses!) upper.recesses.push(moved(b));
 };
 
+/** The same target owns its voxel in point shadows and in room partitions. */
+export function fixtureVoxel(
+  member: RegionalLight['members'][number],
+  targets?: readonly RegionalTarget[],
+) {
+  if (!targets?.[member.target]?.exclude.length || !/^light_-?\d+_-?\d+_-?\d+$/.test(member.id))
+    return;
+  return member.id.slice(6).split('_').map(Number);
+}
+
+function fixtureBounds(
+  light: RegionalLight,
+  targets: RoomPlacement['targets'],
+  moved: (box: Box16) => THREE.Box3,
+) {
+  const lead = light.members?.find((m) => m.id === light.id);
+  const cell = lead && fixtureVoxel(lead, targets);
+  if (!cell) return;
+  const [x, y, z] = cell.map((n) => n * 16);
+  return moved([x!, y!, z!, x! + 16, y! + 16, z! + 16]);
+}
+
 const place = (
-  { id, interior: { rooms, origin }, lights, matrix }: RoomPlacement,
+  { id, interior: { rooms, origin }, lights, targets, matrix }: RoomPlacement,
   blockMeters: number,
 ) => {
   const frame = matrix
@@ -135,7 +158,7 @@ const place = (
     const solids = r.occluders.map(moved);
     byId.set(r.id, {
       box,
-      fixtures: [],
+      fixtures: new Map(),
       flux: 0,
       solids,
       runs: [],
@@ -159,7 +182,9 @@ const place = (
     });
   }
   for (const light of lights ?? []) {
-    if (light.room) byId.get(light.room)?.fixtures.push(id + '/' + light.id);
+    if (!light.room) continue;
+    const owner = fixtureBounds(light, targets, moved);
+    byId.get(light.room)?.fixtures.set(id + '/' + light.id, owner);
   }
   for (const r of rooms) {
     const room = byId.get(r.id)!;
@@ -203,34 +228,33 @@ const place = (
   return placed;
 };
 
-// The shader walks consecutive subtrees without a stack. Balance the number
-// of groups and leaves per group. Partitions always precede treads.
+// Build shared skip ranges bottom-up. Clear rays can now pass their lamp's
+// own cell, so a missed band must also skip its descendants in a large hall.
 const indexSolids = ({ solids, treadStart, runs }: Room) => {
-  const group = (first: number, end: number) => {
-    const box = new THREE.Box3();
-    for (let i = first; i < end; i++) box.union(solids[i]!);
-    const node = { box, skip: 0 };
-    runs.push(node);
-    return node;
-  };
-  const append = (first: number, end: number) => {
-    const size = Math.ceil(Math.sqrt(end - first));
-    for (let i = first; i < end; i += size) {
-      const limit = Math.min(i + size, end);
-      if (size < end - first && limit - i > 1) group(i, limit).skip = limit - i;
-      for (let j = i; j < limit; j++) runs.push({ box: solids[j]!, skip: 0 });
+  const append = (first: number, end: number, flight = false): THREE.Box3 => {
+    const node = { box: new THREE.Box3(), skip: 0 };
+    const grouped = end - first > 8;
+    if (grouped || flight) runs.push(node);
+    const start = runs.length;
+    const size = Math.ceil((end - first) / 4);
+    if (grouped) {
+      for (let i = first; i < end; i += size) node.box.union(append(i, Math.min(i + size, end)));
+    } else {
+      for (let i = first; i < end; i++) {
+        const box = solids[i]!;
+        runs.push({ box, skip: 0 });
+        node.box.union(box);
+      }
     }
+    node.skip = flight ? start - runs.length : runs.length - start;
+    return node.box;
   };
   append(0, treadStart);
   if (treadStart === solids.length) return;
   // Upper and lower faces of the same flight can arrive in separate runs.
-  // Group nearby heights so a missed bound skips a narrow band of steps.
   const treads = solids.slice(treadStart).sort((a, b) => a.min.y - b.min.y);
   solids = solids.slice(0, treadStart).concat(treads);
-  const flight = group(treadStart, solids.length);
-  const start = runs.length;
-  append(treadStart, solids.length);
-  flight.skip = start - runs.length;
+  append(treadStart, solids.length, true);
 };
 
 const measureRoom = (room: Room) => {
@@ -286,7 +310,8 @@ function writeRoom(data: Float32Array, r: Room) {
 // hash. Exact bounds reject collisions and distinguish the floors of a house.
 const pack = (rooms: Room[], cell: number) => {
   const buckets = Array.from({ length: 256 }, () => new Set<Room>());
-  let at = 256;
+  // One cell per native slot, indexed by the same 32 bits as the receiver masks.
+  let at = 256 + 32;
   for (const r of rooms) {
     r.offset = at;
     at += 4 + 3 * r.portals.length + 2 * (r.runs.length + r.recesses.length);
@@ -296,7 +321,7 @@ const pack = (rooms: Room[], cell: number) => {
   }
   let count = buckets.reduce((n, bucket) => n + bucket.size, at);
   for (const r of rooms) {
-    r.start = count + 2 * r.fixtures.length;
+    r.start = count + 3 * r.fixtures.size;
     count = r.start + 1 + r.masks.length / 4;
   }
   const rows = Math.ceil(count / 256);
@@ -344,7 +369,7 @@ type Sources = readonly {
 
 // Both faces of an opening must be clear. Trace back from a receiver cell
 // along the segment to the source, without allocating a ray per cell.
-const blocked = (room: Room, p: THREE.Vector3, d: THREE.Vector3) => {
+const blocked = (room: Room, p: THREE.Vector3, d: THREE.Vector3, end: number) => {
   for (const { min, max } of room.solids) {
     const x = (min.x - p.x) / d.x,
       y = (min.y - p.y) / d.y,
@@ -354,7 +379,7 @@ const blocked = (room: Room, p: THREE.Vector3, d: THREE.Vector3) => {
       c = (max.z - p.z) / d.z;
     if (
       Math.max(0, Math.min(x, a), Math.min(y, b), Math.min(z, c)) <
-      Math.min(1, Math.max(x, a), Math.max(y, b), Math.max(z, c))
+      Math.min(end, Math.max(x, a), Math.max(y, b), Math.max(z, c))
     )
       return true;
   }
@@ -378,9 +403,15 @@ const crosses = (portal: Portal, p: THREE.Vector3, d: THREE.Vector3) => {
   return true;
 };
 
-const visibility = (room: Room, p: THREE.Vector3, d: THREE.Vector3, local: boolean): number => {
+const visibility = (
+  room: Room,
+  p: THREE.Vector3,
+  d: THREE.Vector3,
+  local: boolean,
+  end: number,
+): number => {
   for (let hop = 0; hop < 4; hop++) {
-    if (blocked(room, p, d)) return 0;
+    if (blocked(room, p, d, end)) return 0;
     if (local) return 1;
     let next: Room | undefined;
     for (const portal of room.portals) {
@@ -415,6 +446,20 @@ const markPartialCells = (
   }
 };
 
+// Stop at the near face of the owned cell, even if the solid extends farther.
+function fixtureEntry(owner: THREE.Box3 | undefined, p: THREE.Vector3, d: THREE.Vector3) {
+  if (!owner) return 1;
+  const { min, max } = owner;
+  const near = (a: number, b: number, x: number, v: number) =>
+    v === 0 ? 0 : ((v > 0 ? a : b) - x) / v;
+  return Math.max(
+    0,
+    near(min.x, max.x, p.x, d.x),
+    near(min.y, max.y, p.y, d.y),
+    near(min.z, max.z, p.z, d.z),
+  );
+}
+
 // Slots change when the eye moves or a lamp is switched. The path between
 // a fixed fixture and a receiver cell stays the same until this room leaves.
 const pathsTo = (room: Room, { entry, light }: Sources[number]) => {
@@ -429,6 +474,8 @@ const pathsTo = (room: Room, { entry, light }: Sources[number]) => {
     return;
   const saved = paths.get(entry.key);
   if (saved && saved.local === local && saved.position.equals(position)) return saved.cells;
+  const cell = room.fixtures.get(entry.source.data.id);
+  const owner = local && cell?.containsPoint(position) ? cell : undefined;
   const cells = new Uint8Array(room.masks.length / 4);
   paths.set(entry.key, { position: position.clone(), local, cells });
   // A cell centre can lie inside the solid carrying an exposed receiver.
@@ -450,7 +497,8 @@ const pathsTo = (room: Room, { entry, light }: Sources[number]) => {
           .multiply(size)
           .add(box.min);
         delta.subVectors(position, pos);
-        const value = visibility(room, pos, delta, local);
+        const end = fixtureEntry(owner, pos, delta);
+        const value = visibility(room, pos, delta, local, end);
         cells[index++] = value === pane ? 2 : value;
       }
   return cells;
@@ -498,7 +546,7 @@ export function lampChromaticity(color: THREE.Color) {
 }
 
 // Enclosed sources belong to the receiver, independent of the camera's point
-// budget. Two texels per source immediately precede the receiver grid.
+// budget. Three texels per source immediately precede the receiver grid.
 type Fixtures = ReadonlyMap<string, AshfoxWorldNightLight>;
 const writeFixtures = (
   table: ReturnType<typeof pack>,
@@ -508,25 +556,37 @@ const writeFixtures = (
 ) => {
   const { data } = table;
   const power = new THREE.Color();
+  const center = new THREE.Vector3();
+  const writeCell = (at: number, owner?: THREE.Box3) => {
+    if (owner) owner.getCenter(center).toArray(data, at);
+    data[at + 3] = owner ? (owner.max.x - owner.min.x) * 0.5 : 0;
+  };
+  data.fill(0, 4 * 256, 4 * (256 + slots.length));
   for (const room of rooms) {
     let count = 0;
     room.flux = 0;
-    for (const id of room.fixtures) {
+    for (const [id, owner] of room.fixtures) {
       const source = fixtures.get(id);
       if (!source) continue;
       // Meter nominal power once, independent of flicker and point-slot ownership.
       lampChromaticity(power.set(source.color)).multiplyScalar(source.intensity);
       room.flux += 4 * Math.PI * luma(power);
-      if (slots.some((slot) => slot.entry?.source.data.id === id)) continue;
-      const at = (room.start - 2 * ++count) * 4;
+      const slot = slots.findIndex((s) => s.entry?.source.data.id === id);
+      if (slot >= 0) {
+        writeCell((256 + slot) * 4, owner);
+        continue;
+      }
+      const at = (room.start - 3 * ++count) * 4;
+      writeCell(at + 8, owner);
       data.set(source.position, at);
       data[at + 3] = source.radius;
       power.toArray(data, at + 4);
       data[at + 7] = source.flicker ?? 0;
     }
     data[room.start * 4 + 3] = count;
-    table.update(4 * (room.start - 2 * count), 8 * count + 4);
+    table.update(4 * (room.start - 3 * count), 12 * count + 4);
   }
+  if (slots.length) table.update(4 * 256, 4 * slots.length);
 };
 
 // Measure from the inner mouth along the transformed outward normal, including
@@ -601,6 +661,7 @@ export interface RoomPlacement {
   id: string;
   interior: RegionalInterior;
   lights?: readonly RegionalLight[];
+  targets?: readonly RegionalTarget[];
   matrix: THREE.Matrix4;
 }
 type Resident = Map<string, { placement: RoomPlacement; rooms: Room[]; cursor: number }>;
@@ -622,6 +683,7 @@ const bind = (
       !binding ||
       binding.placement.interior !== interior ||
       binding.placement.lights !== lights ||
+      binding.placement.targets !== placement.targets ||
       !binding.placement.matrix.equals(matrix)
     ) {
       binding = { placement, rooms: place(placement, blockMeters), cursor: 0 };
