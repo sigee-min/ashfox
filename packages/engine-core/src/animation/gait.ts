@@ -39,6 +39,7 @@ interface GaitContact {
 }
 
 interface GaitContactSchedule {
+  readonly profile: GaitProfile;
   readonly yawRate: number;
   readonly leftOff: number;
   readonly rightOff: number;
@@ -109,7 +110,7 @@ const FLIGHT_COMMON_PROPS = [
 ] as const satisfies readonly GaitInputProperty[];
 
 export const inactiveGaitProperties = (p: GaitProfile): readonly GaitInputProperty[] => {
-  if (p.operation === 'indexed') return [];
+  if (p.operation === 'indexed') return ['arm_swing'];
   if (p.operation !== 'stride') return TRAVEL_PROPS;
   const mode = p.flightMode ?? 'none';
   if (mode !== 'none') {
@@ -127,7 +128,7 @@ export const inactiveGaitPropertyMessage = (
   prop: GaitInputProperty | 'left_foot_anchor' | 'right_foot_anchor',
 ): string => {
   if (prop === 'arm_swing' || prop === 'counter_twist')
-    return `Gait property "${prop}" is inactive on lower-body biped preset "${kind}"; compose upper-body motion in a separate layer.`;
+    return `Gait property "${prop}" is inactive on preset "${kind}"; compose upper-body motion in a separate layer.`;
   if (prop === 'footstep_sound')
     return `Gait property "${prop}" is inactive on preset "${kind}" because no bound foot emits a contact edge; remove it or choose a contacting clip.`;
   if (prop === 'left_foot_anchor' || prop === 'right_foot_anchor')
@@ -135,8 +136,8 @@ export const inactiveGaitPropertyMessage = (
   return `Gait property "${prop}" is inactive on preset "${kind}"; remove it or choose a compatible preset.`;
 };
 
-const resolveTravelDir = (spec: GaitSpec, base: GaitProfile): readonly [number, number] => {
-  const [x, , z] = spec.direction ?? base.direction ?? [0, 0, -1];
+const resolveTravelDir = (base: GaitProfile): readonly [number, number] => {
+  const [x, , z] = base.direction ?? [0, 0, -1];
   const len = Math.hypot(x, z);
   return len > EPS ? [x / len, z / len] : [0, 0];
 };
@@ -212,9 +213,9 @@ const computeStrideAndVelocity = (
   readonly stride: number;
   readonly groundVelocity: Vec3;
 } => {
-  const biped = spec.profile.operation === 'stride';
+  const biped = base.operation === 'stride';
   const legScale =
-    biped || spec.profile.operation === 'indexed'
+    biped || base.operation === 'indexed'
       ? base.referenceLength
         ? rig.legLength / base.referenceLength
         : rig.legScale
@@ -230,7 +231,7 @@ const computeStrideAndVelocity = (
     duty <= 0 ||
     duty >= 1 - WINDOW_EPS
   ) {
-    const rawStride = (spec.stride ?? base.stride) * legScale;
+    const rawStride = base.stride * legScale;
     return {
       legScale,
       stride: biped && mode === 'none' ? rawStride : 0,
@@ -244,9 +245,7 @@ const computeStrideAndVelocity = (
   const lateralCap = Math.abs(dir[0]) > 0.5 ? rig.hipHalfWidth * 0.92 : Infinity;
   const capHalf = Math.min(reachHalf, lateralCap);
   const rawStride =
-    spec.speed !== undefined
-      ? spec.speed * duty * duration
-      : (spec.stride ?? base.stride) * legScale;
+    spec.speed !== undefined ? spec.speed * duty * duration : base.stride * legScale;
   const stride = !biped ? rawStride : Math.max(0, Math.min(rawStride, capHalf * 2));
   const speed = stride / (duty * duration);
   return {
@@ -283,6 +282,7 @@ const validateContacts = (
   spec: GaitSpec,
   windows: GaitContactSchedule['windows'],
   duty: number,
+  lift: number,
 ) => {
   const invalid = (msg: string): never => {
     throw new IkConstraintError('asset.invalid-gait-contact', spec.kind, -1, 0, msg);
@@ -294,7 +294,7 @@ const validateContacts = (
     Object.keys(windows).length !== spec.feet.length
   )
     invalid('Expected one to four ordered pairs of distinct contacts.');
-  if ((spec.lift ?? 0) < 0) invalid('Contact lift cannot be negative.');
+  if (lift < 0) invalid('Contact lift cannot be negative.');
   if (!(duty > EPS && duty < 1 - EPS) || spec.feet.some((f) => !(f.phase >= 0 && f.phase < 1)))
     invalid('Contact phases must be in [0,1) and stance duty in (0,1).');
   for (const [a, b] of spec.neighbors ?? []) {
@@ -306,6 +306,23 @@ const validateContacts = (
   }
 };
 
+const effectiveProfile = (spec: GaitSpec) => {
+  const base = spec.profile;
+  return {
+    ...base,
+    stride: spec.stride ?? base.stride,
+    lift: spec.lift ?? base.lift,
+    bounce: spec.bounce ?? base.bounce,
+    hipSway: spec.hipSway ?? base.hipSway,
+    counterTwist: spec.counterTwist ?? base.counterTwist,
+    lean: spec.lean ?? base.lean,
+    armSwing: spec.armSwing ?? base.armSwing,
+    stanceDuty: spec.stanceDuty ?? base.stanceDuty,
+    phaseOffset: spec.phaseOffset ?? base.phaseOffset ?? 0,
+    direction: spec.direction ?? base.direction,
+  };
+};
+
 /** Validate support requirement and build the single contact schedule shared by solver, gate, and cues. */
 export const resolveGaitContactSchedule = (
   spec: GaitSpec,
@@ -313,28 +330,24 @@ export const resolveGaitContactSchedule = (
   loop = true,
   rig?: GaitRigMetrics,
 ): GaitContactSchedule => {
-  const base: GaitProfile = spec.profile;
   assertGaitInputs(spec);
-  const duty = Math.max(0, Math.min(1, spec.stanceDuty ?? base.stanceDuty));
-  const dir = resolveTravelDir(spec, base);
+  const base = effectiveProfile(spec);
+  const duty = Math.max(0, Math.min(1, base.stanceDuty));
+  const dir = resolveTravelDir(base);
   const windows: Record<string, readonly FootLockWindow[]> = Object.create(null);
   const phases = new Map<string, number>();
-  const leftOff = spec.phaseOffset ?? base.phaseOffset ?? 0;
+  const leftOff = base.phaseOffset;
   const rightOff =
     base.operation === 'stride' ? wrap01(leftOff + (base.rightOffset ?? 0.5)) : leftOff;
   const mode = base.flightMode ?? 'none';
   for (const f of spec.feet) {
     const offset =
-      spec.profile.operation === 'indexed'
-        ? f.phase + leftOff
-        : f.side === 'left'
-          ? leftOff
-          : rightOff;
+      base.operation === 'indexed' ? f.phase + leftOff : f.side === 'left' ? leftOff : rightOff;
     phases.set(f.limb, offset);
     windows[f.limb] =
       mode === 'none' ? createContactWindows(duty, offset) : flightModeWindows(mode);
   }
-  if (spec.profile.operation === 'indexed') validateContacts(spec, windows, duty);
+  if (base.operation === 'indexed') validateContacts(spec, windows, duty, base.lift);
   if (base.requiresSupport && mode === 'none' && duty <= 0) {
     throw new IkConstraintError(
       'asset.invalid-gait-contact',
@@ -381,6 +394,7 @@ export const resolveGaitContactSchedule = (
   }));
 
   return {
+    profile: base,
     windows,
     leftOff,
     rightOff,
@@ -588,21 +602,20 @@ const evaluateBipedFrame = (p: BipedFrameParams, u: number, lean: number): reado
 
 const compileBipedGait = (
   spec: GaitSpec,
-  base: GaitProfile,
   schedule: GaitContactSchedule,
   duration: number,
   steps: number,
   loop: boolean,
   rig: GaitRigMetrics,
 ): GaitSynthesis => {
+  const { profile: base } = schedule;
   const mode = base.flightMode ?? 'none';
-  const lean = spec.lean ?? base.lean;
   const params: BipedFrameParams = {
     mode,
     schedule,
-    lift: (spec.lift ?? base.lift) * schedule.legScale,
-    bounce: (spec.bounce ?? base.bounce) * schedule.legScale,
-    hipSway: spec.hipSway ?? base.hipSway,
+    lift: base.lift * schedule.legScale,
+    bounce: base.bounce * schedule.legScale,
+    hipSway: base.hipSway,
     crouchDrop: Math.min((base.crouchDrop ?? 0) * schedule.legScale, rig.hipHeight * 0.48),
     footForward: (base.footForward ?? 0) * rig.legLength,
     footSpread: (base.footSpread ?? 0) * rig.legLength,
@@ -622,7 +635,7 @@ const compileBipedGait = (
         },
       }),
     tracks: sampleTracks(spec, duration, steps, loop, [...BODY_TRACKS, ...ARM_TRACKS], (u) =>
-      evaluateBipedFrame(params, u, lean),
+      evaluateBipedFrame(params, u, base.lean),
     ),
     footContacts: schedule.windows,
     trajectory: (limb, phase) => {
@@ -639,12 +652,11 @@ const compileBipedGait = (
 // applied to its fixed mid-stance position, including the bind lever arm.
 const compileIndexed = (
   spec: GaitSpec,
-  base: GaitProfile,
   schedule: GaitContactSchedule,
   duration: number,
   steps: number,
 ): GaitSynthesis => {
-  const { duty, legScale, groundVelocity } = schedule;
+  const { duty, legScale, groundVelocity, profile: base, leftOff } = schedule;
   const turn = schedule.yawRate * duration;
   const trajectory: FootTrajectory = (limb, phase, [x, , z]) => {
     const p = wrap01(phase - schedule.phases.get(limb)!);
@@ -653,21 +665,21 @@ const compileIndexed = (
     return {
       yaw: turn * t,
       offset: travelPoint(
-        [x, Math.sin(Math.PI * u) ** 2 * (spec.lift ?? base.lift) * legScale, z],
+        [x, Math.sin(Math.PI * u) ** 2 * base.lift * legScale, z],
         groundVelocity,
         schedule.yawRate,
         t * duration,
       ),
     };
   };
-  const bounce = (spec.bounce ?? base.bounce) * legScale;
+  const bounce = base.bounce * legScale;
   const tracks = sampleTracks(spec, duration, steps, false, BODY_TRACKS, (u) => {
-    const a = TAU * (u - (spec.phaseOffset ?? 0));
-    const twist = (spec.counterTwist ?? 0) * Math.sin(a);
+    const a = TAU * (u - leftOff);
+    const twist = base.counterTwist * Math.sin(a);
     return [
       [0, -legScale - bounce * Math.cos(2 * a - TAU * duty), 0],
-      [0, twist, Math.sin(a) * (spec.hipSway ?? 0)],
-      [spec.lean ?? 0, -twist, 0],
+      [0, twist, Math.sin(a) * base.hipSway],
+      [base.lean, -twist, 0],
     ];
   });
   return {
@@ -688,13 +700,13 @@ export const compileGait = (
   loop = true,
   rig?: GaitRigMetrics,
 ): GaitSynthesis => {
-  const base: GaitProfile = spec.profile;
   const steps = Math.max(12, Math.round(duration * Math.max(12, fps)));
   const schedule = resolveGaitContactSchedule(spec, duration, loop, rig);
+  const p = schedule.profile;
   // Indexed turns need enough samples to keep planted feet within the drift tolerance.
-  if (base.operation === 'indexed')
-    return compileIndexed(spec, base, schedule, duration, Math.max(16, steps));
-  if (base.operation === 'stride') {
+  if (p.operation === 'indexed')
+    return compileIndexed(spec, schedule, duration, Math.max(16, steps));
+  if (p.operation === 'stride') {
     if (!rig)
       throw new IkConstraintError(
         'asset.invalid-gait-contact',
@@ -703,18 +715,9 @@ export const compileGait = (
         0,
         'A stride requires bound legs.',
       );
-    return compileBipedGait(spec, base, schedule, duration, steps, loop, rig);
+    return compileBipedGait(spec, schedule, duration, steps, loop, rig);
   }
-  const p = {
-    stride: spec.stride ?? base.stride,
-    lift: spec.lift ?? base.lift,
-    bounce: spec.bounce ?? base.bounce,
-    hipSway: spec.hipSway ?? base.hipSway,
-    counterTwist: spec.counterTwist ?? base.counterTwist,
-    lean: spec.lean ?? base.lean,
-    armSwing: spec.armSwing ?? base.armSwing,
-  };
-  const avian = base.operation === 'avian';
+  const avian = p.operation === 'avian';
   const swingScale = Math.min(48, p.stride * 3.4);
   const liftScale = Math.max(0.6, p.lift / 2.5);
   const tracks = sampleTracks(

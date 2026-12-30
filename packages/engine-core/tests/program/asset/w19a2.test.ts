@@ -1530,13 +1530,14 @@ for (const [bad, code, preset = 'biped_walk', target = bad, msgRe, loop = 'loop'
     );
   }
 }
-const animJson = (p: string) => {
-  const { res } = compileGaitDsl('biped_walk', p);
+const animJson = (p: string, preset = 'biped_walk') => {
+  const { res } = compileGaitDsl(preset, p);
   assert.ok(res.ok && res.products[0]?.kind === 'model', p);
   return JSON.stringify(res.products[0].model.animations);
 };
 assert.notEqual(animJson('speed = 0.4;'), animJson('speed = 1.2;'));
 assert.notEqual(animJson('stride = 2u;'), animJson('stride = 4u;'));
+assert.notEqual(animJson('arm_swing = 0deg;', 'avian_glide'), animJson('', 'avian_glide'));
 // Sound changes delivery, never the scheduled touchdown.
 const softStep = `ashfox 1 sound soft_step { profile = foley; duration = 0.2s; seed = 1;
   voice v : noise { color = white; gain { env = ad; attack = 0ms; peak = 0.5; curve = exp; } }
@@ -1594,6 +1595,7 @@ for (const count of [1, 2, 3, 4]) {
     'contact',
     [
       ['body', null, 'hips', 'position, rotation', 5],
+      ['chest', 'body', 'chest', 'rotation', 1],
       ...legs.flatMap((id, i): FlapJointSpec[] => [
         [id + 'a', 'body', 'upper_limb', 'rotation', 0],
         [id + 'b', id + 'a', 'lower_limb', 'rotation', -2],
@@ -1629,6 +1631,42 @@ for (const count of [1, 2, 3, 4]) {
     );
   }
   if (count === 1) {
+    const settings = 'phase_offset=0.25;hip_sway=3;lean=12deg;counter_twist=6deg;lift=1u;';
+    const zero = 'phase_offset=0;hip_sway=0;lean=0deg;counter_twist=0deg;lift=0u;';
+    const gait = (profile: string, local = '') => {
+      const layer = `layer l : paw { pairs=[(leg0,leg1)]; groups=[(0,leg0),(0.5,leg1)]; stride=2u; ${local} }`;
+      return compile(
+        'contact',
+        src
+          .replace('fps = 20', 'fps = 16')
+          .replace('ik_limb leg0', `profile paw : indexed { ${profile} } ik_limb leg0`)
+          .replace(/layer l : indexed [^}]+}/, layer),
+      );
+    };
+    for (const override of ['', zero]) {
+      const inherited = gait(settings, override);
+      const direct = gait('', override || settings);
+      assert.ok(inherited.ok && direct.ok);
+      const clip = Object.values(inherited.products[0]!.model.animations)[0]!;
+      assert.deepEqual(
+        clip.cues?.map((c) => c.time),
+        override ? [0, 0.5] : [0.25, 0.75],
+      );
+      const initial = (id: string) =>
+        Object.values(clip.channels).find((c) => c.targetNodeId === id && c.property === 'rotation')
+          ?.keys[0]?.value;
+      assert.deepEqual(initial('body'), override ? undefined : [0, -6, -3]);
+      assert.deepEqual(initial('chest'), override ? undefined : [12, 6, 0]);
+      assert.deepEqual(clip, Object.values(direct.products[0]!.model.animations)[0]);
+    }
+    for (const [field, code] of [
+      ['lift=-1u;', 'asset.invalid-gait-contact'],
+      ['arm_swing=0deg;', 'asset.invalid-property'],
+    ] as const) {
+      for (const bad of [gait(field), gait('', field)]) {
+        assert.ok(!bad.ok && bad.diagnostics.some((d) => d.code === code), field);
+      }
+    }
     for (const [duration, times] of [
       [0.05, [0.005, 0.03]],
       [0.1, [0.01, 0.06]],
