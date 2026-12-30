@@ -355,6 +355,8 @@ const main = async () => {
           actor.stop(); detach();
         }
         actor.dispose();
+        actor.dispose();
+        try { set.attach(actor); throw Error(id); } catch (e) { if (!/Invalid motion/.test(e)) throw e; }
       }
       set.release(); (await game.loadMotionSet('ears')).release();
       game.dispose(); renderer.dispose();

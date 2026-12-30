@@ -1,4 +1,4 @@
-import { actorMotions } from './actor';
+import { actorEngines } from './actor';
 import { readPoseRig, releasePoseRig, type AshfoxPoseRig } from './pose';
 import { loadPoseModule } from './actorPose';
 import { resolveRelUrl } from './assetUrl';
@@ -153,7 +153,7 @@ export function motionLoader(
       return {
         release: close,
         attach(actor) {
-          const binding = actorMotions.get(actor);
+          const binding = actorEngines.get(actor)?.motions;
           if (
             !binding ||
             closed ||
