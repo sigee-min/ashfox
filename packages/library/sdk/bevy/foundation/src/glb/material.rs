@@ -2,7 +2,7 @@
 
 use super::{
     EXT_TEX_TRANSFORM, ExpandCtx, GlbDecodeLimits, GlbNormalizeError, PeakTracker, accessor_layout,
-    ext_err, read_component_f64,
+    ext_err,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -336,25 +336,8 @@ fn bake_uv_accessor(
             format!("{ctx}: expected VEC2, got {} components", layout.components),
         ));
     }
-    let comp_size = layout.elem_size / 2;
-    let path = expand.path;
-    expand.emit_f32_accessor(&layout, "VEC2", false, &ctx, |src, dst| {
-        let u = read_component_f64(
-            &src[..comp_size],
-            layout.component_type,
-            layout.normalized,
-            path,
-            EXT_TEX_TRANSFORM,
-        )?;
-        let v = read_component_f64(
-            &src[comp_size..2 * comp_size],
-            layout.component_type,
-            layout.normalized,
-            path,
-            EXT_TEX_TRANSFORM,
-        )?;
+    expand.emit_f32_accessor(&layout, "VEC2", false, &ctx, |[u, v, ..], dst| {
         dst.copy_from_slice(&tx.apply(u, v));
-        Ok(())
     })
 }
 

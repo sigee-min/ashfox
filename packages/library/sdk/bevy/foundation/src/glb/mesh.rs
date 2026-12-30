@@ -3,7 +3,7 @@
 use super::{
     EXT_MESHOPT, EXT_QUANTIZATION, ExpandCtx, GlbDecodeLimits, GlbNormalizeError, PeakTracker,
     accessor_layout, append_aligned, check_view_len, checked_aligned_len, checked_slice, ext_err,
-    invalid_container, json_opt_usize, json_usize, limit_err, read_component_f64,
+    invalid_container, json_opt_usize, json_usize, limit_err,
 };
 use serde_json::Value;
 use std::collections::{HashMap, hash_map::Entry};
@@ -408,20 +408,10 @@ fn dequantize_single_accessor(
     let has_bounds = include_bounds
         || expand.doc["accessors"][acc_idx].get("min").is_some()
         || expand.doc["accessors"][acc_idx].get("max").is_some();
-    let comp_size = layout.elem_size / layout.components;
-    let path = expand.path;
-    expand.emit_f32_accessor(&layout, type_name, has_bounds, &ctx, |src, dst| {
-        for (c, slot) in dst.iter_mut().enumerate() {
-            let off = c * comp_size;
-            *slot = read_component_f64(
-                &src[off..off + comp_size],
-                layout.component_type,
-                layout.normalized,
-                path,
-                EXT_QUANTIZATION,
-            )? as f32;
+    expand.emit_f32_accessor(&layout, type_name, has_bounds, &ctx, |values, dst| {
+        for (slot, value) in dst.iter_mut().zip(values) {
+            *slot = value as f32;
         }
-        Ok(())
     })
 }
 
@@ -545,14 +535,11 @@ pub(crate) fn validate_primitive_indices(
                     format!("{ctx}: index accessor[{idx_acc}] must be unnormalized SCALAR"),
                 ));
             }
-            for i in 0..idx_layout.count {
-                let off = idx_layout.offset + i * idx_layout.stride;
+            for (i, bytes) in idx_layout.elements(bin).enumerate() {
                 let v = match idx_layout.component_type {
-                    5121 => u32::from(bin[off]),
-                    5123 => u32::from(u16::from_le_bytes([bin[off], bin[off + 1]])),
-                    5125 => {
-                        u32::from_le_bytes([bin[off], bin[off + 1], bin[off + 2], bin[off + 3]])
-                    }
+                    5121 => u32::from(bytes[0]),
+                    5123 => u32::from(u16::from_le_bytes([bytes[0], bytes[1]])),
+                    5125 => u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
                     ct => {
                         return Err(invalid_container(
                             path,
