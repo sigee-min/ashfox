@@ -6,7 +6,6 @@
  * digest with no revision number or global digest.
  */
 
-import type { Channel, Station } from './channel';
 import { channelWidth } from '../../../math/channels';
 import { buildCatchmentSummary, lakeAt, sampleBaseTicks } from './catchment';
 import {
@@ -27,6 +26,8 @@ import {
   WATER_OCEAN,
   WATER_STREAM,
   type CatchmentSummary,
+  type Station,
+  type Channel,
   type NormalizedTerrain,
   type RegionEdgeExit,
   type RegionEdit,

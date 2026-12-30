@@ -1,14 +1,11 @@
 import { channelWidth, STREAM_FLOW_THRESHOLD_M2 } from '../../../math/channels';
 import { nearestSection } from '../../../math/terrainMask';
 import { projectSegment } from '../../../math/terrainAxis';
-import { hashCoords } from './coords';
-import type { CatchmentSummary, NormalizedTerrain } from './types';
+import { hash2d } from '../../../math/noise';
+import type { CatchmentSummary, NormalizedTerrain, Channel, Station } from './types';
 
 type Point = { x: number; z: number; level: number; sea: boolean; fixed?: boolean };
 export type Reach = { a: Point; b: Point; flow: number; mouth: number };
-export type Station = readonly [number, number, number, number];
-export type Channel = { flow: number; mouth: number; stations: Station[] };
-
 type Grid = Omit<CatchmentSummary, 'channels' | 'channelReach'>;
 
 export function streams(s: Grid, terrain: NormalizedTerrain) {
@@ -87,8 +84,8 @@ type Knot = { fixed?: boolean; incoming: Point[]; next?: Point; room: number };
 function control(p: Point, k: Knot, seed: number) {
   const prev = k.incoming[0],
     next = k.next;
-  const noise = (salt: number) => hashCoords(seed, p.x, p.z, salt) / 0x80000000 - 1;
-  const factor = p.sea ? 0.39 : noise(67) * 0.14;
+  const noise = (salt: number) => 2 * hash2d(p.x, p.z, seed ^ salt) - 1;
+  const factor = p.sea ? 0.62 : noise(67) * 0.14;
   if (k.fixed || !prev || !next || k.incoming.length !== 1)
     return { x: p.x, z: p.z, dx: 0, dz: 0, factor };
   const dx = (next.x - prev.x) / 6,
@@ -133,7 +130,7 @@ export function curveChannels(s: Grid, reaches: Map<number, Reach>, terrain: Nor
     const stations: Station[] = [];
     const bow =
       Math.min(room, width * 0.8 + 1 / s.blockMeters) *
-      (hashCoords(s.seed, r.a.z, r.a.x, 135) / 0x80000000 - 1);
+      (2 * hash2d(r.a.x, r.a.z, s.seed ^ 135) - 1);
     const length = Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z);
     for (let j = 0; j <= 6; j++) {
       const t = j / 6,
@@ -145,7 +142,10 @@ export function curveChannels(s: Grid, reaches: Map<number, Reach>, terrain: Nor
       const bend = (16 * t * t * u * u * bow) / length;
       const dx = cubic(a.x, b.x, a.dx, b.dx) - x - (r.b.z - r.a.z) * bend,
         dz = cubic(a.z, b.z, a.dz, b.dz) - z + (r.b.x - r.a.x) * bend;
-      const spread = Math.min(room * 0.25, (width * (a.factor * u + b.factor * t)) / 2);
+      const spread = Math.min(
+        room * (r.b.sea ? 0.25 + 0.75 * t : 0.25),
+        (width * (a.factor * u + b.factor * t)) / 2,
+      );
       const radius = width / 2 + spread;
       const shift = Math.min(1, (room - Math.max(0, spread)) / (Math.hypot(dx, dz) || 1));
       channelReach = Math.max(channelReach, Math.ceil(radius + Math.hypot(dx, dz) * shift));

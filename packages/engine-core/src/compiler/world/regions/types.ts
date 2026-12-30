@@ -4,7 +4,6 @@
  * finite bank halo, and bounded node summary (<= MAX_NODE_DIM per axis).
  */
 
-import type { Channel } from './channel';
 import type { segmentBounds } from '../../../math/terrainMask';
 
 export const REGION_TILE_METERS = 64;
@@ -145,6 +144,9 @@ export interface LakeSummary {
   readonly levelTicks: number;
   readonly flowM2: number;
 }
+
+export type Station = readonly [x: number, z: number, levelTicks: number, widthBlocks: number];
+export type Channel = { flow: number; mouth: number; stations: Station[] };
 
 /** Bounded regular node grid summary (<= MAX_NODE_DIM nodes per axis). */
 export interface CatchmentSummary {

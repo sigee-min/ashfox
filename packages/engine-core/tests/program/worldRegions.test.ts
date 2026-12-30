@@ -133,11 +133,13 @@ m1!.rawTicks.forEach((v, i) => assert.ok(Math.abs(v * 0.5 - m2!.rawTicks[i]! * 0
 // The adjacent bank and the stream cross the signed tile boundary.
 const coast = R.normalizeTerrain(bs);
 const exterior = R.exteriorSampler(coast, R.buildCatchmentSummary(17, coast, []), 2048);
-const bank = exterior.ground(-256, -448, 1, 16, 1);
-assert.deepEqual([bank.waterDistance[62], bank.heights[62], bank.slope[62]], [1, 15, 2]);
+const bank = exterior.ground(-192, -448, 1, 16, 1);
+const edge = 62 * 64 + 63;
+assert.equal(exterior.ground(-128, -448, 1, 16, 1).waterKind[edge - 63], R.WATER_STREAM);
+assert.deepEqual([bank.waterDistance[edge], bank.heights[edge], bank.slope[edge]], [1, 14, 1]);
 for (const [x, at] of [
-  [0, 46 * 64 + 40],
-  [64, 51 * 64],
+  [0, 53 * 64 + 40],
+  [64, 54 * 64],
 ] as const) {
   const reach = exterior.ground(x, -448, 1, 16, 1);
   assert.ok(reach.waterKind.includes(R.WATER_STREAM));
@@ -154,18 +156,18 @@ for (const [m, sections] of [
     1,
     [
       [-65, -783, 2],
-      [-218, -352, 20],
+      [-221, -397, 20],
       [-261, 708, 40],
-      [-64, 972, 38],
+      [-63, 972, 37],
     ],
   ],
   [
     0.5,
     [
       [-208.5, -928, 1.5],
-      [-182.5, -396.5, 20],
-      [-147, 640.5, 40],
-      [-116, 929, 40],
+      [-184.5, -400, 20],
+      [-148, 611, 40],
+      [-108, 974, 39.5],
     ],
   ],
 ] as const) {

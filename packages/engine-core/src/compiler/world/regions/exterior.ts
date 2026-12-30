@@ -8,7 +8,7 @@
  * gives no straight channel. Samples every `stride` blocks.
  */
 import { projectSegment } from '../../../math/terrainAxis';
-import { curveChannels, type Reach, type Station } from './channel';
+import { curveChannels, type Reach } from './channel';
 import { CREST_WIDTH, openGap, rimReach } from './fields';
 import { sampleBaseTicks } from './catchment';
 import { hashCoords } from './coords';
@@ -27,6 +27,7 @@ import {
   WATER_NONE,
   WATER_OCEAN,
   type CatchmentSummary,
+  type Station,
   type NormalizedTerrain,
 } from './types';
 
