@@ -7,7 +7,7 @@
 
 use crate::AssetKey;
 use bevy::asset::{
-    Asset, AssetEvent, AssetId, AssetLoadFailedEvent, AssetPath, AssetServer, Handle, LoadState,
+    Asset, AssetEvent, AssetLoadFailedEvent, AssetPath, AssetServer, Handle, LoadState,
     RecursiveDependencyLoadState, UntypedAssetId, UntypedAssetLoadFailedEvent, UntypedHandle,
 };
 use bevy::ecs::component::Component;
@@ -46,6 +46,15 @@ pub enum AshfoxAssetState {
     },
 }
 
+impl AshfoxAssetState {
+    fn settled(generation: u64, result: Result<(), String>) -> Self {
+        match result {
+            Ok(()) => Self::Ready { generation },
+            Err(reason) => Self::Failed { generation, reason },
+        }
+    }
+}
+
 /// Entity binding to a tracked asset request.
 ///
 /// Carries only the immutable `owner` lifetime token; [`AshfoxAssetTracker`] is the sole
@@ -74,10 +83,8 @@ pub struct AshfoxAssetStatusEvent {
 struct TrackedEntry {
     path: String,
     owner: u64,
-    generation: u64,
     handle: Option<UntypedHandle>,
     state: AshfoxAssetState,
-    in_flight: bool,
     reload_queued: bool,
 }
 
@@ -116,24 +123,12 @@ impl AshfoxAssetTracker {
         }
     }
 
-    fn immediate_state(
-        server: &AssetServer,
-        id: UntypedAssetId,
-        generation: u64,
-    ) -> Option<AshfoxAssetState> {
+    fn load_result(server: &AssetServer, id: UntypedAssetId) -> Option<Result<(), String>> {
         match server.get_recursive_dependency_load_state(id) {
-            Some(RecursiveDependencyLoadState::Loaded) => {
-                Some(AshfoxAssetState::Ready { generation })
-            }
-            Some(RecursiveDependencyLoadState::Failed(err)) => Some(AshfoxAssetState::Failed {
-                generation,
-                reason: err.to_string(),
-            }),
+            Some(RecursiveDependencyLoadState::Loaded) => Some(Ok(())),
+            Some(RecursiveDependencyLoadState::Failed(err)) => Some(Err(err.to_string())),
             _ => match server.get_load_state(id) {
-                Some(LoadState::Failed(err)) => Some(AshfoxAssetState::Failed {
-                    generation,
-                    reason: err.to_string(),
-                }),
+                Some(LoadState::Failed(err)) => Some(Err(err.to_string())),
                 _ => None,
             },
         }
@@ -162,19 +157,20 @@ impl AshfoxAssetTracker {
         let id = handle.id().untyped();
         self.by_id.entry(id).or_default().push(key.clone());
 
-        let (state, in_flight) = match Self::immediate_state(asset_server, id, generation) {
-            Some(settled) => {
+        let state = match Self::load_result(asset_server, id) {
+            Some(result) => {
+                let settled = AshfoxAssetState::settled(generation, result);
                 self.pending.remove(&key);
                 self.deferred_events.push(AshfoxAssetStatusEvent {
                     key: key.clone(),
                     path: path_str.clone(),
                     state: settled.clone(),
                 });
-                (settled, false)
+                settled
             }
             None => {
                 self.pending.insert(key.clone());
-                (AshfoxAssetState::Pending { generation }, true)
+                AshfoxAssetState::Pending { generation }
             }
         };
 
@@ -183,10 +179,8 @@ impl AshfoxAssetTracker {
             TrackedEntry {
                 path: path_str,
                 owner,
-                generation,
                 handle: Some(handle.clone().untyped()),
                 state,
-                in_flight,
                 reload_queued: false,
             },
         );
@@ -200,17 +194,11 @@ impl AshfoxAssetTracker {
     pub fn reload(&mut self, asset_server: &AssetServer, key: &AssetKey) -> Option<u64> {
         let generation = self.alloc_generation();
         let entry = self.entries.get_mut(key)?;
-        if matches!(entry.state, AshfoxAssetState::Cancelled { .. }) || entry.handle.is_none() {
-            return None;
-        }
-        entry.generation = generation;
+        entry.handle.as_ref()?;
+        entry.reload_queued = matches!(entry.state, AshfoxAssetState::Pending { .. });
         entry.state = AshfoxAssetState::Pending { generation };
         self.pending.insert(key.clone());
-        if entry.in_flight {
-            entry.reload_queued = true;
-        } else {
-            entry.in_flight = true;
-            entry.reload_queued = false;
+        if !entry.reload_queued {
             asset_server.reload(entry.path.clone());
         }
         Some(generation)
@@ -230,9 +218,7 @@ impl AshfoxAssetTracker {
             return false;
         };
         let old_id = entry.handle.take().map(|h| h.id());
-        entry.generation = generation;
         entry.state = AshfoxAssetState::Cancelled { generation };
-        entry.in_flight = false;
         entry.reload_queued = false;
         self.pending.remove(key);
         let path = entry.path.clone();
@@ -271,69 +257,40 @@ impl AshfoxAssetTracker {
             .ok()
     }
 
-    fn on_loaded(&mut self, id: UntypedAssetId, server: &AssetServer, commands: &mut Commands) {
-        let Some(keys) = self.by_id.get(&id).cloned() else {
-            return;
-        };
-        for key in keys {
-            let Some(entry) = self.entries.get_mut(&key) else {
-                continue;
-            };
-            if matches!(entry.state, AshfoxAssetState::Cancelled { .. }) || !entry.in_flight {
-                continue;
-            }
-            if entry.reload_queued {
-                entry.reload_queued = false;
-                server.reload(entry.path.clone());
-                continue;
-            }
-            let Some(settled) = Self::immediate_state(server, id, entry.generation) else {
-                continue;
-            };
-            entry.in_flight = false;
-            entry.state = settled.clone();
-            self.pending.remove(&key);
-            commands.trigger(AshfoxAssetStatusEvent {
-                key,
-                path: entry.path.clone(),
-                state: settled,
-            });
-        }
-    }
-
-    fn on_failed(
+    fn complete(
         &mut self,
         id: UntypedAssetId,
-        reason: String,
+        failure: Option<String>,
         server: &AssetServer,
         commands: &mut Commands,
     ) {
-        let Some(keys) = self.by_id.get(&id).cloned() else {
+        let Some(keys) = self.by_id.get(&id) else {
             return;
         };
         for key in keys {
-            let Some(entry) = self.entries.get_mut(&key) else {
+            let Some(entry) = self.entries.get_mut(key) else {
                 continue;
             };
-            if matches!(entry.state, AshfoxAssetState::Cancelled { .. }) || !entry.in_flight {
+            let AshfoxAssetState::Pending { generation } = entry.state else {
                 continue;
-            }
-            if entry.reload_queued {
-                entry.reload_queued = false;
+            };
+            if std::mem::take(&mut entry.reload_queued) {
                 server.reload(entry.path.clone());
                 continue;
             }
-            let state = AshfoxAssetState::Failed {
-                generation: entry.generation,
-                reason: reason.clone(),
+            let Some(result) = failure
+                .as_ref()
+                .map(|reason| Err(reason.clone()))
+                .or_else(|| Self::load_result(server, id))
+            else {
+                continue;
             };
-            entry.in_flight = false;
-            entry.state = state.clone();
-            self.pending.remove(&key);
+            entry.state = AshfoxAssetState::settled(generation, result);
+            self.pending.remove(key);
             commands.trigger(AshfoxAssetStatusEvent {
-                key,
+                key: key.clone(),
                 path: entry.path.clone(),
-                state,
+                state: entry.state.clone(),
             });
         }
     }
@@ -345,10 +302,8 @@ impl AshfoxAssetTracker {
             .filter_map(|key| self.entries.get(key)?.handle.as_ref().map(|h| h.id()))
             .collect();
         for id in pending_ids {
-            if let Some(AshfoxAssetState::Failed { reason, .. }) =
-                Self::immediate_state(server, id, 0)
-            {
-                self.on_failed(id, reason, server, commands);
+            if let Some(Err(reason)) = Self::load_result(server, id) {
+                self.complete(id, Some(reason), server, commands);
             }
         }
     }
@@ -388,19 +343,15 @@ pub(super) fn sync_asset_events<A: Asset>(
     mut tracker: ResMut<AshfoxAssetTracker>,
     mut commands: Commands,
 ) {
-    let mut loaded: Vec<AssetId<A>> = Vec::new();
     for ev in events.read() {
         if let AssetEvent::LoadedWithDependencies { id } = ev {
-            loaded.push(*id);
+            tracker.complete(id.untyped(), None, &server, &mut commands);
         }
     }
-    for id in loaded {
-        tracker.on_loaded(id.untyped(), &server, &mut commands);
-    }
     for fail in failures.read() {
-        tracker.on_failed(
+        tracker.complete(
             fail.id.untyped(),
-            fail.error.to_string(),
+            Some(fail.error.to_string()),
             &server,
             &mut commands,
         );
