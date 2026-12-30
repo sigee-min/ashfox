@@ -69,6 +69,7 @@ interface Vertex {
   readonly at: readonly number[];
   readonly normal: readonly number[];
   readonly block: number;
+  readonly sky: number;
 }
 
 const verticesOf = (glb: Uint8Array): Vertex[] => {
@@ -76,10 +77,12 @@ const verticesOf = (glb: Uint8Array): Vertex[] => {
   return doc.nodes.flatMap((node) =>
     (node.mesh === undefined ? [] : doc.meshes[node.mesh]!.primitives).flatMap((primitive, at) => {
       const { positions, normals } = decodePrimitive(doc, bin, node, at);
+      const sky = readAccessorBytes(doc, bin, primitive.attributes._SKY_EDGE!);
       const light = readAccessorBytes(doc, bin, primitive.attributes._LIGHT_ST!);
       return Array.from({ length: positions.length / 3 }, (_, i) => ({
         at: [...positions.subarray(i * 3, i * 3 + 3)],
         normal: [...normals.subarray(i * 3, i * 3 + 3)],
+        sky: sky[i * 4]! + 256 * sky[i * 4 + 1]!,
         block: light[i * 4 + 1]!,
       }));
     }),
@@ -92,7 +95,7 @@ const outside = ({ at: [x, y, z], normal: [nx, ny, nz] }: Vertex): boolean =>
   (ny! > 0.5 && y! > 4.2);
 
 const OCCLUDERS: readonly (readonly [string, boolean, string])[] = [
-  ['a sealed room', false, ''],
+  ['a sealed room', false, 'box { from = (2b, 4b, 2b); to = (8b, 4b, 8b); block = wall; }'],
   ['a window', true, 'set { at = (5b, 2b, 1b); block = glass; }'],
   [
     'an open door',
@@ -112,12 +115,40 @@ const run = async (): Promise<void> => {
   ];
   assert.deepEqual(closedHalves(slab), halves(LIGHT_SOLID), 'an opaque slab');
   assert.deepEqual(closedHalves(cut), halves(0), 'a cut-out slab');
+  for (const width of [3, 14])
+    for (const pad of [0, 1])
+      for (const face of [0, 1, 4, 5]) {
+        const [axis, sign, depth] = [face >> 1, face % 2 ? 1 : -1, 2 + pad] as const;
+        const point = (x: number, y: number, z: number) =>
+          '(' + (axis ? [x, y, z] : [z, y, x]).map((v) => v + 'b').join(',') + ')';
+        const wall = sign > 0 ? 0 : depth - 1;
+        const start = Number(width === 14);
+        const vertices = verticesOf(
+          build(`ashfox 1
+      structure porch { size = ${point(width, 3, depth)}; palette { rock = stone_bricks; }
+      box { from = ${point(0, 0, wall)}; to = ${point(width - 1, 2, wall)}; block = rock; }
+      box { from = ${point(start, 2, wall + sign)}; to = ${point(width - 1, 2, wall + sign)}; block = rock; } }`),
+        );
+        const front = vertices.filter((v) => v.normal[axis] === sign && v.at[1]! < 1.9);
+        assert.ok(front.length);
+        for (const v of front) {
+          const x = v.at[2 - axis]! + width / 2;
+          if (Math.abs(x - start) < 0.01 && start) continue;
+          assert.equal(v.sky, x < start ? 65535 : 223);
+        }
+      }
   for (const [name, escapes, extra] of OCCLUDERS) {
     const vertices = verticesOf(build(room(extra)));
     assert.ok(
       vertices.some((v) => !outside(v) && v.block > 0),
       `${name} is dark inside`,
     );
+    if (!escapes)
+      assert.ok(
+        vertices
+          .filter((v) => !outside(v) && v.at[1]! > 1.1 && v.at[1]! < 3.9)
+          .every((v) => !v.sky),
+      );
     const lit = vertices.filter((v) => outside(v) && v.block > 0);
     assert.equal(lit.length > 0, escapes, `${name}: ${lit.length} lit outside`);
   }

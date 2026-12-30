@@ -693,14 +693,16 @@ function seedSky(
     for (const y of layers.slice(1))
       if (y + 1 < grid.size[1]) raise(x, y, z, direct(layers, y + 1) - 16);
     for (const [dx, , dz] of DIR_OFFSETS6) {
-      if (!(dx || dz) || x + dx < 0 || x + dx >= w || z + dz < 0 || z + dz >= d) continue;
-      const other = columns.get(col + dx + dz * w);
+      if (!(dx || dz)) continue;
+      // An exterior column has a clear beam. Linearizing it could wrap into the next row.
+      const other =
+        x + dx < 0 || x + dx >= w || z + dz < 0 || z + dz >= d
+          ? undefined
+          : columns.get(col + dx + dz * w);
       const bottom = other?.[0] ?? -1;
       if (bottom === layers[0] && layers.length === 1) continue;
-      for (let y = layers[layers.length - 1]!; y > bottom; y--) {
-        const light = direct(other, y) - 32;
-        if (light > direct(layers, y)) raise(x, y, z, light);
-      }
+      for (let y = layers[layers.length - 1]!; y > bottom; y--)
+        raise(x, y, z, direct(other, y) - 32);
     }
   }
 }

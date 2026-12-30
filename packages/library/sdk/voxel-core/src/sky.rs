@@ -33,8 +33,8 @@ impl<'a> Lighting<'a> {
     }
 }
 
-// One reusable placement workspace. Structure sky is independent of adjacent
-// placements. Work in local coordinates, then publish only changed light pages.
+// One bounded local solve per affected brick. Only direct shafts and
+// currently open world neighbours are sources, never the previous flood.
 struct Sky {
     flags: Vec<u8>,
     values: Vec<u8>,
@@ -58,6 +58,7 @@ impl Sky {
         origin: [i32; 3],
         [w, h, d]: [usize; 3],
         levels: &BTreeSet<i32>,
+        sides: &[u64],
     ) -> Result<(), Error> {
         self.queue.clear();
         // Skip absent storeys above the solve window. Within it, air still
@@ -67,17 +68,22 @@ impl Sky {
             let y = layer * 16;
             y.max(top)..y.saturating_add(16)
         });
-        for column in 0..w * d {
+        for (column, &open) in sides.iter().enumerate() {
             let mut light = 255u8;
             let x = origin[0] + (column % w) as i32;
             let z = origin[2] + (column / w) as i32;
-            let mut source = None;
+            let mut source = Ok(None);
             for y in (origin[1]..top).chain(above.clone()).rev() {
                 let (key, j) = Cell(id, [x, y, z]).address();
                 if y % 16 == 15 || y == top - 1 {
-                    source = world.lookup(key)?;
+                    source = world.lookup(key);
                 }
-                let flags = source.map_or(0, |t| world.flags(world.page(t).ids[j]));
+                let flags = match source {
+                    Ok(Some(t)) => world.flags(world.page(t).ids[j]),
+                    Ok(None) => 0,
+                    Err(Error::Unavailable) => 2,
+                    Err(e) => return Err(e),
+                };
                 if flags & 2 != 0 {
                     light = 0;
                 }
@@ -90,8 +96,12 @@ impl Sky {
                 }
                 let i = column + row * w * d;
                 self.flags[i] = flags;
-                self.values[i] = light;
-                if light > 0 {
+                self.values[i] = if flags & 2 == 0 && open & (1 << row) != 0 {
+                    light.max(223)
+                } else {
+                    light
+                };
+                if self.values[i] > 0 {
                     self.queue.push(i);
                 }
             }
@@ -150,62 +160,194 @@ impl Projection<'_> {
             self.blocks[id as usize - 1].surface.flags
         }
     }
-    pub(crate) fn relight(&mut self, cancel: &mut dyn FnMut() -> bool) -> Result<(), Error> {
-        let mut sky = None;
-        for n in 0..self.edits.len() {
-            let e = self.edits[n];
-            if (self.flags(e.before) ^ self.flags(e.after)) & 6 == 0 {
-                continue;
+    // A covered exterior face can still see side light. Flood only the
+    // requested horizontal slices, sharing one world window across heights.
+    pub(crate) fn shade_openings(
+        &self,
+        tile: Tile,
+        pending: bool,
+        left: &mut usize,
+        samples: &mut [usize],
+        sky: &mut [u8],
+    ) -> Result<(), Error> {
+        const PAD: usize = REACH as usize;
+        const SIDE: usize = 18 + 2 * PAD;
+        let [x, y, z] = tile.key.map(|n| n * 16);
+        let mut columns = Vec::with_capacity(SIDE * SIDE);
+        for j in 0..SIDE * SIDE {
+            let offset =
+                |n: i32, k: usize| n.checked_add(k as i32 - REACH - 1).ok_or(Error::Coordinate);
+            let point =
+                tile.placement
+                    .world_cell([offset(x, j % SIDE)?, y, offset(z, j / SIDE)?])?;
+            columns.push(self.boundary_mask(point, pending, left)?);
+        }
+        let mut light = Sky::new(columns.len(), *left)?;
+        samples.sort_unstable();
+        for row in samples.chunk_by(|a, b| a / 324 == b / 324) {
+            *left = left.checked_sub(columns.len()).ok_or(Error::Capacity)?;
+            let pair = 3 << (2 * (row[0] / 324 - 1));
+            light.queue.clear();
+            for (i, mask) in columns.iter().enumerate() {
+                light.flags[i] = if mask.closed & pair != 0 { 2 } else { 0 };
+                light.values[i] = if mask.covered & pair == 0 {
+                    light.queue.push(i);
+                    255
+                } else {
+                    0
+                };
             }
-            let (key, _) = e.cell.address();
-            let Some(t) = self.lookup(key)? else { continue };
-            let Lighting::Structure { size, .. } = self.tiles[t].lighting else {
+            light.solve([SIDE, 1, SIDE], &mut || false)?;
+            for &sample in row.iter() {
+                let j = sample % 18 + PAD + SIDE * (sample / 18 % 18 + PAD);
+                sky[sample] = light.values[j] & 254;
+            }
+        }
+        Ok(())
+    }
+
+    fn sky_targets(&self, initial: bool) -> Result<BTreeSet<usize>, Error> {
+        let mut targets = BTreeSet::new();
+        if initial {
+            for (i, t) in self.tiles.iter().enumerate() {
+                if t.base.is_some() && matches!(t.lighting, Lighting::Structure { .. }) {
+                    targets.insert(i);
+                }
+            }
+            return Ok(targets);
+        }
+        let mut left = self.budget.steps;
+        for e in &self.edits {
+            let Some(i) = self.lookup(e.cell.address().0)? else {
                 continue;
             };
-            let Cell(id, [x, y, z]) = e.cell;
-            if (0..3).any(|a| !(0..size[a]).contains(&e.cell.1[a])) {
+            let source = self.tiles[i];
+            if matches!(source.lighting, Lighting::Unlit) {
+                continue;
+            }
+            let changed = (self.flags(e.before) ^ self.flags(e.after)) & 6 != 0;
+            let obstruction =
+                SkyMask::opaque(self.blocks, e.before) != SkyMask::opaque(self.blocks, e.after);
+            if !changed && !obstruction {
+                continue;
+            }
+            let [x, y, z] = source.placement.world_cell(e.cell.1)?;
+            let span =
+                |n: i32| (n.saturating_sub(REACH + 1) >> 4)..=(n.saturating_add(REACH + 1) >> 4);
+            for a in span(x) {
+                for b in span(z) {
+                    for &j in self.occluders.placed.get(&[a, b]).into_iter().flatten() {
+                        left = left.checked_sub(1).ok_or(Error::Capacity)?;
+                        let Some(other) = self.tile(j) else { continue };
+                        let Lighting::Structure { size, .. } = other.lighting else {
+                            continue;
+                        };
+                        let local = other.placement.id == source.placement.id;
+                        if !(if local { changed } else { obstruction }) {
+                            continue;
+                        }
+                        let low = other.key.map(|v| v * 16);
+                        let high = [0, 1, 2].map(|k| (low[k] + 15).min(size[k] - 1));
+                        let p = other.placement.world_cell(low)?;
+                        let q = other.placement.world_cell(high)?;
+                        // Both local and boundary shafts extend down to the floor.
+                        if p[1] > y.saturating_add(2 * REACH + 1) {
+                            continue;
+                        }
+                        let distance =
+                            |k: usize, n: i32| n.abs_diff(n.clamp(p[k].min(q[k]), p[k].max(q[k])));
+                        if distance(0, x).saturating_add(distance(2, z)) <= (REACH + 1) as u32 {
+                            targets.insert(j);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(targets)
+    }
+
+    pub(crate) fn relight(
+        &mut self,
+        initial: bool,
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> Result<(), Error> {
+        let mut sky = None;
+        for i in self.sky_targets(initial)? {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            let t = self.tiles[i];
+            let Lighting::Structure { size, .. } = t.lighting else {
+                continue;
+            };
+            let start = t.key.map(|v| v * 16);
+            if (0..3).any(|a| !(0..size[a]).contains(&start[a])) {
                 return Err(Error::Coordinate);
             }
-            let levels: BTreeSet<_> = self.tiles[..self.baked]
-                .iter()
-                .filter(|t| {
-                    t.placement.id == id
-                        && t.key[0].abs_diff(key.1[0]) <= 1
-                        && t.key[2].abs_diff(key.1[2]) <= 1
-                })
-                .map(|t| t.key[1])
-                .collect();
-            let left = (x - 2 * REACH).max(0);
-            let back = (z - 2 * REACH).max(0);
-            let w = x.saturating_add(2 * REACH + 1).min(size[0]) - left;
-            let d = z.saturating_add(2 * REACH + 1).min(size[2]) - back;
-            let last = y.saturating_add(REACH + 1).min(size[1]);
-            for &layer in levels.range(0..=(last - 1) / 16).rev() {
-                if cancel() {
-                    return Err(Error::Cancelled);
-                }
-                let low = layer * 16;
-                let high = low.saturating_add(16).min(last);
-                let bottom = (low - REACH).max(0);
-                let height = high.saturating_add(DOWN).min(size[1]) - bottom;
-                let dim = [w as usize, height as usize, d as usize];
-                let count = dim.into_iter().product();
-                if sky.as_ref().is_none_or(|s: &Sky| s.values.len() < count) {
-                    sky = Some(Sky::new(count, self.budget.steps)?);
-                }
-                let s = sky.as_mut().unwrap();
-                let origin = [left, bottom, back];
-                s.seed(self, id, origin, dim, &levels)?;
-                s.solve(dim, cancel)?;
-                for b in (z - REACH).max(0)..z.saturating_add(REACH + 1).min(size[2]) {
-                    for a in (x - REACH).max(0)..x.saturating_add(REACH + 1).min(size[0]) {
-                        for v in low..high {
-                            let (key, j) = Cell(id, [a, v, b]).address();
-                            let Some(i) = self.lookup(key)? else { continue };
-                            let at = (a - left + w * ((b - back) + d * (v - bottom))) as usize;
-                            if self.page(i).sky[j] != s.values[at] {
-                                self.touch(i, false)?.sky.to_mut()[j] = s.values[at];
+            let end = [0, 1, 2].map(|a| start[a].saturating_add(16).min(size[a]));
+            let origin = start.map(|v| (v - REACH).max(0));
+            let dim = [0, 1, 2].map(|a| {
+                (end[a]
+                    .saturating_add(if a == 1 { DOWN } else { REACH })
+                    .min(size[a])
+                    - origin[a]) as usize
+            });
+            let [w, h, d] = dim;
+            let mut sides = vec![0u64; w * d];
+            let mut blocked = false;
+            let mut left = self.budget.steps;
+            for (col, bits) in sides.iter_mut().enumerate() {
+                let x = origin[0] + (col % w) as i32;
+                let z = origin[2] + (col / w) as i32;
+                for [a, b] in [[x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]] {
+                    if a >= 0 && a < size[0] && b >= 0 && b < size[2] {
+                        continue;
+                    }
+                    for row in (0..h).step_by(32) {
+                        let point = t.placement.world_cell([a, origin[1] + row as i32, b])?;
+                        let mask = self.boundary_mask(point, !initial, &mut left)?.covered;
+                        for j in 0..32.min(h - row) {
+                            if mask & (3 << (j * 2)) == 0 {
+                                *bits |= 1 << (row + j);
+                            } else {
+                                blocked = true
                             }
+                        }
+                    }
+                }
+            }
+            if initial && !blocked {
+                continue;
+            }
+            let id = t.placement.id;
+            let first = self.tiles[..self.baked].partition_point(|p| p.placement.id < id);
+            let levels = self.tiles[first..self.baked]
+                .iter()
+                .take_while(|p| p.placement.id == id)
+                .filter(|p| p.key[0].abs_diff(t.key[0]) <= 1 && p.key[2].abs_diff(t.key[2]) <= 1)
+                .map(|p| p.key[1])
+                .collect();
+            let count = w * h * d;
+            if sky.as_ref().is_none_or(|s: &Sky| s.values.len() < count) {
+                sky = Some(Sky::new(count, self.budget.steps)?);
+            }
+            let s = sky.as_mut().unwrap();
+            s.seed(self, id, origin, dim, &levels, &sides)?;
+            s.solve(dim, cancel)?;
+            let page = if initial {
+                &mut self.live[i]
+            } else {
+                self.touch(i, false)?
+            };
+            for y in start[1]..end[1] {
+                for z in start[2]..end[2] {
+                    for x in start[0]..end[0] {
+                        let j = Cell(id, [x, y, z]).address().1;
+                        let [a, b, c] =
+                            [0, 1, 2].map(|axis| ([x, y, z][axis] - origin[axis]) as usize);
+                        let k = a + w * (c + d * b);
+                        if page.sky[j] != s.values[k] {
+                            page.sky.to_mut()[j] = s.values[k];
                         }
                     }
                 }
