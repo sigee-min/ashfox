@@ -1152,6 +1152,7 @@ const bindActions = (s: LowerScope, decl: AssetAssemblyDecl, rig: TypedRigContra
     const id = motionId('clip', symbol.key);
     actions[action] = id;
     selected.set(id, symbol);
+    s.reference(symbol);
   }
   return {
     actions,

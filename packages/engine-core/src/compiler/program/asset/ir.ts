@@ -738,8 +738,13 @@ export type TypedAssetHir = Readonly<{
   motions: Readonly<Record<string, TypedMotion>>;
   assets: Readonly<Record<string, TypedAssetAssembly>>;
 }>;
+/** What the resolver bound: declaration key to target keys, file key to import aliases. */
+export interface HirReferences {
+  readonly dependencies: Map<string, Set<string>>;
+  readonly aliases: ReadonlyMap<string, Set<string>>;
+}
 export type AssetHirResult =
-  | Readonly<{ ok: true; hir: TypedAssetHir }>
+  | Readonly<{ ok: true; hir: TypedAssetHir; references: HirReferences }>
   | Readonly<{ ok: false; diagnostics: readonly AssetDiagnostic[] }>;
 
 export type InstantiatedGeometryProperty = Readonly<{
@@ -817,6 +822,9 @@ export type InstantiatedAssetIr = Readonly<{
 export type AssetInstantiationResult =
   | Readonly<{ ok: true; ir: InstantiatedAssetIr }>
   | Readonly<{ ok: false; diagnostics: readonly AssetDiagnostic[] }>;
+
+export const declarationKey = (fileKey: string, kind: string, id: string): string =>
+  `${fileKey}\u0000${kind}\u0000${id}`;
 
 export const directNames = (file: WorkspaceCompilationFile): Set<string> =>
   new Set(file.unit.imports.filter((i) => i.binding === 'direct').map((i) => i.alias));

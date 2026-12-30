@@ -16,6 +16,7 @@ import {
   buildSocketContract,
 } from './hir/rig';
 import {
+  addReference,
   createLowerScope,
   dupMsg,
   indexDesignDecl,
@@ -34,12 +35,14 @@ import {
   ASSET_BUDGET,
   AssetBudgetAbort,
   abortResult,
+  declarationKey,
   directNames,
   nullRecord,
   type AssetHirResult,
   type AssetIssue,
   type AssetSymbolId,
   type AssetSymbolKind,
+  type HirReferences,
   type TypedAssetModule,
 } from './ir';
 
@@ -98,7 +101,7 @@ const indexClosureStates = (
         name: decl.id,
         kind: decl.kind,
         ...(decl.kind === 'socket-contract' && decl.role && { socketRole: decl.role }),
-        key: [file.identity.key, decl.kind, decl.id].join('\u0000'),
+        key: declarationKey(file.identity.key, decl.kind, decl.id),
       };
       const entry: AssemblyEntry = { symbol, declaration: decl, path: file.identity.path };
       symbols.set(decl.id, entry);
@@ -144,7 +147,11 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
     const states = indexClosureStates(closure, issue);
     const rootState = states.get(closure.root.identity.key);
     if (!rootState) throw new TypeError('Sealed closure omitted its root state.');
-    resolveClosureDesigns(states, issue);
+    const references: HirReferences = {
+      dependencies: new Map(),
+      aliases: new Map([...states.keys()].map((key) => [key, new Set<string>()])),
+    };
+    resolveClosureDesigns(states, references, issue);
     if (diagnostics.length > 0) throw new AssetBudgetAbort();
     if (rootState.file.unit.kind !== 'asset')
       issue(
@@ -201,16 +208,15 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
         }
         throw new AssetBudgetAbort();
       },
-      resolve: (state, name, expected) =>
-        resolveAssemblySymbol(states, issue, state, name, expected),
+      reference: (owner, target) => addReference(references, owner.symbol.key, target.key),
+      resolve: (owner, name, expected) =>
+        resolveAssemblySymbol(states, references, issue, owner, name, expected),
     };
     const byKind = new Map<AssetSymbolKind, { state: BuildState; entry: AssemblyEntry }[]>();
-    const scopes = new Map<BuildState, LowerScope>();
     const modules = nullRecord<TypedAssetModule>();
     for (const state of [...states.values()].sort((a, b) =>
       compareText(a.file.identity.key, b.file.identity.key),
     )) {
-      scopes.set(state, createLowerScope(context, state));
       const sortedEntries = [...state.symbols.values()].sort((a, b) =>
         compareText(a.symbol.key, b.symbol.key),
       );
@@ -232,9 +238,9 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
       target: Record<string, T>,
       build: (s: LowerScope, e: AssemblyEntry) => T | null,
     ) => {
-      for (const item of byKind.get(kind) ?? []) {
-        const val = build(scopes.get(item.state)!, item.entry);
-        if (val !== null) target[item.entry.symbol.key] = val;
+      for (const { state, entry } of byKind.get(kind) ?? []) {
+        const val = build(createLowerScope(context, state, entry), entry);
+        if (val !== null) target[entry.symbol.key] = val;
       }
     };
     fill('socket-contract', tables.socketContracts, buildSocketContract);
@@ -243,7 +249,7 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
     fill('surface-contract', tables.surfaceContracts, (s, e) =>
       e.declaration.kind === 'surface-contract' ? buildSurfaceContract(s, e, e.declaration) : null,
     );
-    const resolveChart = resolveStyles(context, states, byKind.get('style') ?? []);
+    const resolveChart = resolveStyles(context, byKind.get('style') ?? []);
     fill('surface', tables.surfaces, (s, e) => buildSurface(s, e, resolveChart));
     fill('component', tables.components, buildComponent);
     const poses = nullRecord<ModulePose>();
@@ -255,6 +261,7 @@ export const buildAssetHir = (closure: WorkspaceCompilationClosure): AssetHirRes
     if (diagnostics.length > 0) throw new AssetBudgetAbort();
     return freeze({
       ok: true as const,
+      references,
       hir: deepFreeze({
         rootPath: closure.root.identity.path,
         modules,

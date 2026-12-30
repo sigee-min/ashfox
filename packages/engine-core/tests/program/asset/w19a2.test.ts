@@ -492,6 +492,15 @@ for (const source of [
   importing('as mine', 'mine.speckle'),
 ])
   assert.deepEqual(pixels(source), local, source);
+// A stamp is used by naming it, also in the file that declares it.
+const glint =
+  'resource glint : stamp { params { ink = color; } size = (1px, 1px); dot light { at = (0px, 0px); fill = ink; } }';
+const stamped = PRIVATE_GRAIN.replace('model wolf {', `model wolf { ${glint}`);
+assert.ok(!compileGrain(stamped).ok);
+const placed = stamped
+  .replace('palette {', 'stamp mark = glint(shadow); palette {')
+  .replace('fill = body; }', 'fill = body; face north { stamp mark { at = (1px, 1px); } } }');
+assert.notDeepEqual(pixels(placed), local);
 const smooth = VALID_ASSET_SOURCE.replace(DECLARATION, '').replace('grain speckle', 'grain none');
 assert.notDeepEqual(pixels(smooth), local);
 const painted = smooth

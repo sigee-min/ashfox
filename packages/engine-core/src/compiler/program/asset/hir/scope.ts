@@ -12,6 +12,8 @@ import type { ProgramExpr } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import type { WorkspaceCompilationFile } from '../../../../project/workspace/closure';
 import {
+  declarationKey,
+  type HirReferences,
   ASSET_BUDGET,
   AssetBudgetAbort,
   IDENTITY_FRAME,
@@ -64,6 +66,7 @@ export interface AssemblyEntry {
 }
 
 export interface DesignOwner {
+  readonly key: string;
   readonly file: WorkspaceCompilationFile;
   readonly declaration: AssetDesignDecl;
   readonly fields: ReadonlyMap<string, AssetDesignField>;
@@ -93,8 +96,9 @@ export interface HirTables {
 export interface AssemblyContext {
   readonly issue: AssetIssue;
   readonly errorCount: () => number;
+  readonly reference: (owner: AssemblyEntry, target: AssetSymbolId) => void;
   readonly resolve: (
-    state: BuildState,
+    owner: AssemblyEntry,
     name: AssetQualifiedName,
     expected?: AssetSymbolKind,
   ) => AssemblyEntry | null;
@@ -139,21 +143,33 @@ const importedState = (
   return targetKey === undefined ? undefined : states.get(targetKey);
 };
 
+export const addReference = (
+  { dependencies }: HirReferences,
+  owner: string,
+  target: string,
+): void => {
+  const targets = dependencies.get(owner);
+  if (targets) targets.add(target);
+  else dependencies.set(owner, new Set([target]));
+};
+
 export const resolveAssemblySymbol = (
   states: ReadonlyMap<string, BuildState>,
+  references: HirReferences,
   issue: AssetIssue,
-  state: BuildState,
+  owner: AssemblyEntry,
   name: AssetQualifiedName,
   expected?: AssetSymbolKind,
 ): AssemblyEntry | null => {
+  const state = states.get(owner.symbol.modulePath)!;
   const head = name.segments[0]!;
   const direct = state.direct.has(head);
-  const entry =
-    name.segments.length === 1 && !direct
-      ? state.symbols.get(head)
-      : name.segments.length === (direct ? 1 : 2)
-        ? importedState(states, state, head)?.exports.get(name.segments.at(-1)!)
-        : undefined;
+  const local = name.segments.length === 1 && !direct;
+  const entry = local
+    ? state.symbols.get(head)
+    : name.segments.length === (direct ? 1 : 2)
+      ? importedState(states, state, head)?.exports.get(name.segments.at(-1)!)
+      : undefined;
   if (!entry)
     return (
       issue(
@@ -174,6 +190,8 @@ export const resolveAssemblySymbol = (
       ),
       null
     );
+  if (!local) references.aliases.get(state.file.identity.key)!.add(head);
+  addReference(references, owner.symbol.key, entry.symbol.key);
   return entry;
 };
 
@@ -296,7 +314,11 @@ const buildTypedFrame = (
   );
 };
 
-export const createLowerScope = (context: AssemblyContext, state: BuildState) => {
+export const createLowerScope = (
+  context: AssemblyContext,
+  state: BuildState,
+  owner: AssemblyEntry,
+) => {
   const { path } = state;
   const issue: ScopeIssue = (span, code, msg, hint, details) =>
     context.issue(path, span, code, msg, hint, details);
@@ -331,14 +353,15 @@ export const createLowerScope = (context: AssemblyContext, state: BuildState) =>
       verb?: string,
     ) => uniqueSet(seen, id, () => dup(span, code, label, id, verb)),
     resolve: (name: AssetQualifiedName, expected?: AssetSymbolKind) =>
-      context.resolve(state, name, expected),
+      context.resolve(owner, name, expected),
+    reference: (target: AssetSymbolId) => context.reference(owner, target),
     resolveIn: <T>(
       ref: AssetQualifiedName,
       kind: AssetSymbolKind,
       table: Readonly<Record<string, T>>,
       missingMsg: string,
     ): Readonly<{ entry: AssemblyEntry; value: T }> | null => {
-      const entry = context.resolve(state, ref, kind);
+      const entry = context.resolve(owner, ref, kind);
       if (!entry) return null;
       const value = table[entry.symbol.key];
       return value !== undefined
@@ -432,6 +455,7 @@ export const collectRecord = <Item extends { readonly id: string; readonly span:
 
 interface DesignEvalState {
   readonly states: ReadonlyMap<string, BuildState>;
+  readonly references: HirReferences;
   readonly cached: Map<AssetDesignField, AssetValue | null>;
   readonly active: Set<AssetDesignField>;
   readonly sets: Map<DesignOwner, ReadonlyMap<string, AssetValue | null>>;
@@ -489,7 +513,12 @@ export const indexDesignDecl = (
       ),
     );
   }
-  return { file, declaration: decl, fields: new Map(decl.fields.map((f) => [f.id, f])) };
+  return {
+    key: declarationKey(file.identity.key, decl.kind, decl.id),
+    file,
+    declaration: decl,
+    fields: new Map(decl.fields.map((f) => [f.id, f])),
+  };
 };
 
 const designTarget = (state: DesignEvalState, source: BuildState, segments: string[]) => {
@@ -503,16 +532,25 @@ const designTarget = (state: DesignEvalState, source: BuildState, segments: stri
   return { owner: design && design.declaration.exported ? design : undefined, fieldIndex, target };
 };
 
+/** The calls whose second argument names a whole design. */
+const designArgument = (parent?: Record<string, unknown>, index?: number) =>
+  index === 1 && parent?.kind === 'call' && (parent.name === 'bind' || parent.name === 'ramp')
+    ? parent.name
+    : null;
+
 const resolveDesignRefExpr = (
   state: DesignEvalState,
   ownerState: BuildState,
+  user: string,
   expr: ProgramExpr,
-  whole: boolean,
+  call: 'bind' | 'ramp' | null,
 ): ResolvedDesignExpr | null => {
   const raw = dottedExprName(expr);
   if (raw === null) return null;
   const segments = raw.split('.');
+  if (segments.length === 1 && !call) return null;
   const { owner, fieldIndex, target } = designTarget(state, ownerState, segments);
+  if (target) state.references.aliases.get(ownerState.file.identity.key)!.add(segments[0]!);
   const refError = (msg: string) => (
     state.issue(ownerState.path, expr.span, 'asset.design-reference', msg),
     null
@@ -525,9 +563,10 @@ const resolveDesignRefExpr = (
       ? refError(`Cannot resolve exported design reference "${raw}".`)
       : null;
   }
+  addReference(state.references, user, owner.key);
   if (segments.length === fieldIndex && owner.declaration.typedDesign)
     return { kind: 'name', value: raw, span: expr.span, design: owner.declaration.typedDesign };
-  if (whole && segments.length === fieldIndex) {
+  if (call === 'bind' && segments.length === fieldIndex) {
     let fields = state.sets.get(owner);
     if (!fields) {
       fields = new Map(
@@ -564,6 +603,7 @@ const resolveDesignRefExpr = (
 const transformDesignValue = <T>(
   state: DesignEvalState,
   ownerState: BuildState,
+  user: string,
   input: T,
   depth = 0,
   parent?: Record<string, unknown>,
@@ -582,7 +622,7 @@ const transformDesignValue = <T>(
     for (let i = 0; i < input.length; i += 1) {
       const item = input[i];
       if (isFillToneProperty(parent?.kind, item)) continue;
-      const next = transformDesignValue(state, ownerState, item, depth + 1, parent, i);
+      const next = transformDesignValue(state, ownerState, user, item, depth + 1, parent, i);
       if (next !== item) {
         out ??= input.slice();
         out[i] = next;
@@ -594,8 +634,9 @@ const transformDesignValue = <T>(
     const replacement = resolveDesignRefExpr(
       state,
       ownerState,
+      user,
       input,
-      parent?.kind === 'call' && parent.name === 'bind' && index === 1,
+      designArgument(parent, index),
     );
     if (replacement !== null) return replacement as T;
   }
@@ -604,7 +645,7 @@ const transformDesignValue = <T>(
   for (const key of Object.keys(rec)) {
     if (key === 'span') continue;
     const value = rec[key];
-    const next = transformDesignValue(state, ownerState, value, depth + 1, rec);
+    const next = transformDesignValue(state, ownerState, user, value, depth + 1, rec);
     if (next === value) continue;
     out ??= { ...rec };
     out[key] = next;
@@ -637,7 +678,7 @@ const evaluateDesignField = (
   state.active.add(field);
   const ownerState = state.states.get(owner.file.identity.key)!;
   const value = evalConst(
-    transformDesignValue(state, ownerState, field.value),
+    transformDesignValue(state, ownerState, owner.key, field.value),
     field.type,
     ownerState.path,
     state.issue,
@@ -659,7 +700,7 @@ const elaborateModuleDecls = (ds: DesignEvalState, os: BuildState): void => {
             'asset.design-namespace',
             `Component binding "${b.id}" conflicts with a design or import namespace.`,
           );
-    const nextDecl = transformDesignValue(ds, os, decl);
+    const nextDecl = transformDesignValue(ds, os, entry.symbol.key, decl);
     if (nextDecl === decl) continue;
     const nextEntry = { ...entry, declaration: nextDecl };
     os.symbols.set(id, nextEntry);
@@ -669,6 +710,7 @@ const elaborateModuleDecls = (ds: DesignEvalState, os: BuildState): void => {
 
 export const resolveClosureDesigns = (
   states: ReadonlyMap<string, BuildState>,
+  references: HirReferences,
   issue: AssetIssue,
 ): void => {
   for (const os of states.values()) {
@@ -687,6 +729,7 @@ export const resolveClosureDesigns = (
   }
   const ds: DesignEvalState = {
     states,
+    references,
     cached: new Map(),
     sets: new Map(),
     active: new Set(),
@@ -697,7 +740,12 @@ export const resolveClosureDesigns = (
     for (const owner of os.designs.values()) {
       for (const field of owner.fields.values()) evaluateDesignField(ds, owner, field);
       for (const check of owner.declaration.checks) {
-        const val = evalConst(transformDesignValue(ds, os, check.value), 'bool', os.path, ds.issue);
+        const val = evalConst(
+          transformDesignValue(ds, os, owner.key, check.value),
+          'bool',
+          os.path,
+          ds.issue,
+        );
         if (val?.kind === 'boolean' && !val.value)
           ds.issue(
             os.path,
