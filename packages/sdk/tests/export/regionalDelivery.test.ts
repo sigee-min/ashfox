@@ -102,11 +102,17 @@ const readBack = async (root: string): Promise<void> => {
     assert.deepEqual(await regionalPlacements(source, shared, next.signal), rows);
     next.abort();
     cache.resize(normal);
-    const spatial = new RegionalSpatial(
-      source,
-      'w',
-      spec.readRegionalScene(await source.file(source.index.header.scene)).water.length,
-    );
+    const scene = spec.readRegionalScene(await source.file(source.index.header.scene));
+    for (const field of ['sunRadiusRad', 'refractionRad'] as const) {
+      const read = (angle: number) => {
+        const planet = { ...scene.atmosphere.planet, [field]: angle };
+        const atmosphere = { ...scene.atmosphere, planet };
+        return spec.readRegionalScene(Buffer.from(JSON.stringify({ ...scene, atmosphere })));
+      };
+      assert.throws(() => read(1.57079632), new RegExp(field));
+      assert.equal(read(1.5707963).atmosphere.planet[field], 1.5707963);
+    }
+    const spatial = new RegionalSpatial(source, 'w', scene.water.length);
     const ground = {
       origin: [-0.5, 100, -0.5],
       probe: { kind: 'point' },
