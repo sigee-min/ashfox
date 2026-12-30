@@ -230,15 +230,23 @@ const run = async (): Promise<void> => {
   const tall = regional.planRegionalWorld(inputOf(2, `${CORE} ${crowd}`, 'k.dressed'));
   assert.ok(tall.ok);
   assert.equal(overStreet(tilesOf(tall.plan)).length, 0, 'under 3b');
-  // Where the arm of a turned thing points: it is never over a street, though the thing is by one.
+  // The arm of a turned thing is never over a street, a house or a walk, though the thing is by
+  // one; an empty corner of its bounds may be.
   const arm: Record<string, number[]> = { '0,1': [1, 0], '1,0': [0, -1], '0,-1': [-1, 0] };
   const arms = `populate zarms { in = core; use = k.arm; density = 1; }`;
   const armed = regional.planRegionalWorld(inputOf(7, `${CORE} ${arms}`));
   assert.ok(armed.ok);
   const armedTiles = tilesOf(armed.plan);
   const streets = new Map(armedTiles.flatMap((t) => t.ground).map((c) => [`${c.x},${c.z}`, c.y]));
-  let by = 0;
-  for (const { id, facing, origin } of armedTiles.flatMap((t) => t.objects)) {
+  const kept = new Set([
+    ...armedTiles
+      .flatMap((t) => t.ground)
+      .flatMap((c) => (c.surface === 'walk' ? `${c.x},${c.z}` : [])),
+    ...armedTiles.flatMap((t) => t.structures).flatMap((s) => cellsOf(s.footprint).map(String)),
+  ]);
+  const turns = new Set<string>();
+  let [by, over, seam] = [0, 0, 0];
+  for (const { id, facing, origin, footprint } of armedTiles.flatMap((t) => t.objects)) {
     if (!id.includes('zarms')) continue;
     const [ax = 0, az = 1] = arm[`${facing.dx},${facing.dz}`] ?? [];
     // Too low for a walker on the street at a cell beside the thing.
@@ -246,7 +254,13 @@ const run = async (): Promise<void> => {
       origin.y + 2 - (streets.get(`${origin.x + x},${origin.z + z}`) ?? -Infinity) < 4;
     assert.ok(!low(ax, az) && !low(2 * ax, 2 * az), `the arm of ${id} is over a street`);
     by += Number(low(-ax, -az) || low(az, ax) || low(-az, -ax));
+    const tips = [1, 2].map((n) => [origin.x + n * ax, origin.z + n * az] as const);
+    assert.ok(!tips.some((c) => kept.has(String(c))), `the arm of ${id} is over a house or walk`);
+    turns.add(`${ax},${az}`);
+    over += Number(cellsOf(footprint, 2).some((c) => kept.has(String(c))));
+    seam += Number(tips.some((c) => tileOf(...c) !== tileOf(origin.x, origin.z)));
   }
+  assert.deepEqual([turns.size, over > 0, seam > 0], [4, true, true], 'turns, corners, seam');
   assert.ok(by > 0, 'nothing with an arm stands by a street');
   const grown = (density: number) => {
     const asked = `populate trees { in = core; use = k.tree; density = ${density}; }`;
