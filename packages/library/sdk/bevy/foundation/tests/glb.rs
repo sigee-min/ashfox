@@ -102,6 +102,8 @@ fn glb_normalize_contract_matrix() {
         ("ATTRIBUTES", "OCTAHEDRAL", 8, 1, &vb[..vn]),
         ("TRIANGLES", "NONE", 2, 3, &t[..tn]),
         ("INDICES", "NONE", 2, 3, &s[..sn]),
+        ("TRIANGLES", "NONE", 4, 3, &t[..tn]),
+        ("INDICES", "NONE", 4, 3, &s[..sn]),
     ] {
         let (el, dl) = (enc.len(), c * st);
         let d = format!(
@@ -109,6 +111,19 @@ fn glb_normalize_contract_matrix() {
         );
         let r = normalize_glb(&glb(&d, enc), "m.glb", &lim).unwrap();
         assert_eq!(r.decompressed_views, 1);
+        if m != "ATTRIBUTES" {
+            let (_, bin) =
+                ashfox_spatial::glb::parse_glb(&r.bytes, lim.max_input_bytes, lim.max_json_bytes)
+                    .unwrap();
+            let indices = if m == "TRIANGLES" {
+                [0u32, 1, 2]
+            } else {
+                [0, 2, 1]
+            };
+            for (bytes, index) in bin[..dl].chunks_exact(st).zip(indices) {
+                assert_eq!(bytes, &index.to_le_bytes()[..st]);
+            }
+        }
     }
     let u = r#"{"asset":{"version":"2.0"},"extensionsRequired":["ASHFOX_unknown"]}"#;
     let m = r#"{"asset":{"version":"2.0"},"extensionsRequired":["EXT_meshopt_compression"],"buffers":[{"byteLength":8}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"extensions":{"EXT_meshopt_compression":{"buffer":0,"byteOffset":0,"byteLength":8,"byteStride":4,"count":12,"mode":"ATTRIBUTES"}}}]}"#;

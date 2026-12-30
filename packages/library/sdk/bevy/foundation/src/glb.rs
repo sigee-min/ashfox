@@ -599,38 +599,21 @@ impl ExpandCtx<'_> {
             self.path,
             self.extension,
         )?;
-        let bv_idx = self
-            .doc
-            .get("bufferViews")
-            .and_then(Value::as_array)
-            .ok_or_else(|| invalid_container(self.path, "missing bufferViews array"))?
-            .len();
-        if bv_idx >= self.limits.max_buffer_views {
-            return Err(limit_err(
-                self.path,
-                self.extension,
-                format!(
-                    "{ctx}: bufferView count exceeds limit {}",
-                    self.limits.max_buffer_views
-                ),
-            ));
-        }
-        let acc_idx = self
-            .doc
-            .get("accessors")
-            .and_then(Value::as_array)
-            .ok_or_else(|| invalid_container(self.path, "missing accessors array"))?
-            .len();
-        if acc_idx >= self.limits.max_accessors {
-            return Err(limit_err(
-                self.path,
-                self.extension,
-                format!(
-                    "{ctx}: accessor count exceeds limit {}",
-                    self.limits.max_accessors
-                ),
-            ));
-        }
+        let next_slot = |key: &str, label: &str, limit: usize| {
+            let slots = self.doc[key]
+                .as_array()
+                .ok_or_else(|| invalid_container(self.path, format!("missing {key} array")))?;
+            if slots.len() >= limit {
+                return Err(limit_err(
+                    self.path,
+                    self.extension,
+                    format!("{ctx}: {label} count exceeds limit {limit}"),
+                ));
+            }
+            Ok(slots.len())
+        };
+        let bv_idx = next_slot("bufferViews", "bufferView", self.limits.max_buffer_views)?;
+        let acc_idx = next_slot("accessors", "accessor", self.limits.max_accessors)?;
 
         let orig_len = self.bin.len();
         let delta = new_len - orig_len;
@@ -684,12 +667,10 @@ impl ExpandCtx<'_> {
             "byteLength": byte_len,
             "target": 34962,
         });
-        let bvs = self
-            .doc
-            .get_mut("bufferViews")
-            .and_then(Value::as_array_mut)
-            .ok_or_else(|| invalid_container(self.path, "missing bufferViews array"))?;
-        bvs.push(bv);
+        self.doc["bufferViews"]
+            .as_array_mut()
+            .expect("checked bufferViews")
+            .push(bv);
 
         let mut acc = serde_json::json!({
             "bufferView": bv_idx,
@@ -701,12 +682,10 @@ impl ExpandCtx<'_> {
             acc["min"] = min[..components].iter().copied().map(Value::from).collect();
             acc["max"] = max[..components].iter().copied().map(Value::from).collect();
         }
-        let accs = self
-            .doc
-            .get_mut("accessors")
-            .and_then(Value::as_array_mut)
-            .ok_or_else(|| invalid_container(self.path, "missing accessors array"))?;
-        accs.push(acc);
+        self.doc["accessors"]
+            .as_array_mut()
+            .expect("checked accessors")
+            .push(acc);
         Ok(acc_idx)
     }
 }
@@ -735,6 +714,25 @@ fn check_embedded_bin_limits(
     Ok(())
 }
 
+const NORMALIZED_EXTENSIONS: [&str; 3] = [EXT_MESHOPT, EXT_QUANTIZATION, EXT_GPU_INSTANCING];
+
+fn has_extension(items: &Value, name: &str) -> bool {
+    items.as_array().is_some_and(|items| {
+        items
+            .iter()
+            .any(|item| item["extensions"].get(name).is_some())
+    })
+}
+
+fn remove_extension(obj: &mut serde_json::Map<String, Value>, name: &str) {
+    if let Some(exts) = obj.get_mut("extensions").and_then(Value::as_object_mut) {
+        exts.remove(name);
+        if exts.is_empty() {
+            obj.remove("extensions");
+        }
+    }
+}
+
 fn read_string_list(doc: &Value, key: &str) -> Vec<String> {
     doc.get(key)
         .and_then(Value::as_array)
@@ -747,11 +745,15 @@ fn read_string_list(doc: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn update_ext_list(doc: &mut Value, key: &str, remove: &[&str]) {
+fn update_ext_list(doc: &mut Value, key: &str, keep_transform: bool) {
     let Some(arr) = doc.get_mut(key).and_then(Value::as_array_mut) else {
         return;
     };
-    arr.retain(|v| v.as_str().is_none_or(|s| !remove.contains(&s)));
+    arr.retain(|v| {
+        v.as_str().is_none_or(|s| {
+            !NORMALIZED_EXTENSIONS.contains(&s) && (keep_transform || s != EXT_TEX_TRANSFORM)
+        })
+    });
     if arr.is_empty()
         && let Some(obj) = doc.as_object_mut()
     {
@@ -820,11 +822,18 @@ fn build_glb(
     Ok(out)
 }
 
+struct CheckedDocument<'a> {
+    doc: Value,
+    orig_bin: &'a [u8],
+    extensions_required: Vec<String>,
+    has_meshopt: bool,
+}
+
 fn checked_document<'a>(
     bytes: &'a [u8],
     path: &str,
     limits: &GlbDecodeLimits,
-) -> Result<(Value, &'a [u8], Vec<String>), GlbNormalizeError> {
+) -> Result<CheckedDocument<'a>, GlbNormalizeError> {
     let (doc, orig_bin) = glb::parse_glb(bytes, limits.max_input_bytes, limits.max_json_bytes)
         .map_err(|e| match e {
             ContainerError::Invalid(reason) => invalid_container(path, reason),
@@ -862,9 +871,7 @@ fn checked_document<'a>(
 
     let extensions_required = read_string_list(&doc, "extensionsRequired");
     for ext in &extensions_required {
-        if ext != EXT_MESHOPT
-            && ext != EXT_QUANTIZATION
-            && ext != EXT_GPU_INSTANCING
+        if !NORMALIZED_EXTENSIONS.contains(&ext.as_str())
             && !BEVY_SUPPORTED_REQUIRED_EXTS.contains(&ext.as_str())
         {
             return Err(GlbNormalizeError::UnsupportedRequiredExtension {
@@ -874,10 +881,16 @@ fn checked_document<'a>(
         }
     }
 
-    if !mesh::has_meshopt_views(&doc) {
+    let has_meshopt = has_extension(&doc["bufferViews"], EXT_MESHOPT);
+    if !has_meshopt {
         check_embedded_bin_limits(&doc, orig_bin, path, limits)?;
     }
-    Ok((doc, orig_bin, extensions_required))
+    Ok(CheckedDocument {
+        doc,
+        orig_bin,
+        extensions_required,
+        has_meshopt,
+    })
 }
 
 /// Validated meshopt views retaining the original integer accessor codes.
@@ -893,7 +906,11 @@ impl QuantizedGlb {
         path: &str,
         limits: &GlbDecodeLimits,
     ) -> Result<Self, GlbNormalizeError> {
-        let (mut doc, source, _) = checked_document(bytes, path, limits)?;
+        let CheckedDocument {
+            mut doc,
+            orig_bin: source,
+            ..
+        } = checked_document(bytes, path, limits)?;
         let (bin, _) =
             mesh::decompress_views(&mut doc, source, path, limits, &mut PeakTracker::default())?;
         mesh::validate_primitive_indices(&doc, &bin, path)?;
@@ -935,26 +952,23 @@ pub fn normalize_glb(
 ) -> Result<GlbNormalizeStats, GlbNormalizeError> {
     let start = Instant::now();
     let mut peak = PeakTracker::default();
-    let (mut doc, orig_bin, extensions_required) = checked_document(bytes, path, limits)?;
+    let CheckedDocument {
+        mut doc,
+        orig_bin,
+        extensions_required,
+        has_meshopt,
+    } = checked_document(bytes, path, limits)?;
     let extensions_used = read_string_list(&doc, "extensionsUsed");
-    let has_meshopt = mesh::has_meshopt_views(&doc);
-    let needs_dequant = mesh::needs_vertex_dequantization(&doc);
     let needs_uv_bake = material::needs_uv_bake(&doc, path)?;
-    let has_instancing = instances::has_gpu_instancing(&doc);
-    let strip_meshopt_decl = extensions_used.iter().any(|e| e == EXT_MESHOPT)
-        || extensions_required.iter().any(|e| e == EXT_MESHOPT);
-    let strip_quant_decl = extensions_used.iter().any(|e| e == EXT_QUANTIZATION)
-        || extensions_required.iter().any(|e| e == EXT_QUANTIZATION);
-    let strip_inst_decl = extensions_used.iter().any(|e| e == EXT_GPU_INSTANCING)
-        || extensions_required.iter().any(|e| e == EXT_GPU_INSTANCING);
-
+    let has_instancing = has_extension(&doc["nodes"], EXT_GPU_INSTANCING);
     if !has_meshopt
-        && !needs_dequant
         && !needs_uv_bake
         && !has_instancing
-        && !strip_meshopt_decl
-        && !strip_quant_decl
-        && !strip_inst_decl
+        && !extensions_used
+            .iter()
+            .chain(&extensions_required)
+            .any(|ext| NORMALIZED_EXTENSIONS.contains(&ext.as_str()))
+        && !mesh::needs_vertex_dequantization(&mut doc)
     {
         mesh::validate_primitive_indices(&doc, orig_bin, path)?;
         return Ok(GlbNormalizeStats {
@@ -986,15 +1000,9 @@ pub fn normalize_glb(
         instances::expand_gpu_instancing(&mut doc, &bin, path, limits, &mut peak)?;
     }
 
-    let mut remove_exts: Vec<&str> = vec![EXT_MESHOPT, EXT_QUANTIZATION];
-    if !any_remaining_tx {
-        remove_exts.push(EXT_TEX_TRANSFORM);
+    for key in ["extensionsUsed", "extensionsRequired"] {
+        update_ext_list(&mut doc, key, any_remaining_tx);
     }
-    if !instances::has_gpu_instancing(&doc) {
-        remove_exts.push(EXT_GPU_INSTANCING);
-    }
-    update_ext_list(&mut doc, "extensionsUsed", &remove_exts);
-    update_ext_list(&mut doc, "extensionsRequired", &remove_exts);
 
     if !bin.is_empty()
         && let Some(bufs) = doc.get_mut("buffers").and_then(Value::as_array_mut)

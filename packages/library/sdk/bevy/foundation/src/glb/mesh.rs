@@ -8,18 +8,6 @@ use super::{
 use serde_json::Value;
 use std::collections::{HashMap, hash_map::Entry};
 
-pub(crate) fn has_meshopt_views(doc: &Value) -> bool {
-    doc.get("bufferViews")
-        .and_then(Value::as_array)
-        .is_some_and(|bvs| {
-            bvs.iter().any(|bv| {
-                bv.get("extensions")
-                    .and_then(|e| e.get(EXT_MESHOPT))
-                    .is_some()
-            })
-        })
-}
-
 fn attr_needs_dequant(semantic: &str, acc: &Value) -> bool {
     let Some(ct) = acc.get("componentType").and_then(Value::as_u64) else {
         return false;
@@ -40,42 +28,55 @@ fn attr_needs_dequant(semantic: &str, acc: &Value) -> bool {
     false
 }
 
-fn vertex_attributes(prim: &Value) -> impl Iterator<Item = (Option<usize>, &str, usize)> {
-    let targets = prim
-        .get("targets")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten();
-    std::iter::once((None, &prim["attributes"]))
-        .chain(targets.enumerate().map(|(i, target)| (Some(i), target)))
-        .filter_map(|(target, attrs)| Some((target, attrs.as_object()?)))
-        .flat_map(|(target, attrs)| {
-            attrs.iter().filter_map(move |(semantic, index)| {
-                Some((target, semantic.as_str(), index.as_u64()? as usize))
+fn with_meshes<T>(doc: &mut Value, visit: impl FnOnce(&mut Value, &mut [Value]) -> T) -> T {
+    let Some(meshes) = doc.get_mut("meshes").and_then(Value::as_array_mut) else {
+        return visit(doc, &mut []);
+    };
+    let mut meshes = std::mem::take(meshes);
+    let result = visit(doc, &mut meshes);
+    doc["meshes"] = Value::Array(meshes);
+    result
+}
+
+fn vertex_attributes(prim: &mut Value) -> impl Iterator<Item = (bool, &str, &mut Value, usize)> {
+    let mut base = None;
+    let mut targets = None;
+    for (field, value) in prim.as_object_mut().into_iter().flatten() {
+        match field.as_str() {
+            "attributes" => base = Some(value),
+            "targets" => targets = value.as_array_mut(),
+            _ => {}
+        }
+    }
+    base.into_iter()
+        .map(|attrs| (false, attrs))
+        .chain(targets.into_iter().flatten().map(|attrs| (true, attrs)))
+        .filter_map(|(morph, attrs)| Some((morph, attrs.as_object_mut()?)))
+        .flat_map(|(morph, attrs)| {
+            attrs.iter_mut().filter_map(move |(semantic, index)| {
+                let i = index.as_u64()? as usize;
+                Some((morph, semantic.as_str(), index, i))
             })
         })
 }
 
-pub(crate) fn needs_vertex_dequantization(doc: &Value) -> bool {
-    let Some(accs) = doc.get("accessors").and_then(Value::as_array) else {
-        return false;
-    };
-    let Some(meshes) = doc.get("meshes").and_then(Value::as_array) else {
-        return false;
-    };
-    meshes
-        .iter()
-        .filter_map(|mesh| mesh.get("primitives")?.as_array())
-        .flatten()
-        .flat_map(vertex_attributes)
-        .any(|(_, sem, idx)| {
-            accs.get(idx)
-                .is_some_and(|acc| attr_needs_dequant(sem, acc))
-        })
+pub(crate) fn needs_vertex_dequantization(doc: &mut Value) -> bool {
+    with_meshes(doc, |doc, meshes| {
+        meshes
+            .iter_mut()
+            .filter_map(|mesh| mesh.get_mut("primitives")?.as_array_mut())
+            .flatten()
+            .flat_map(vertex_attributes)
+            .any(|(_, sem, _, idx)| {
+                doc["accessors"]
+                    .get(idx)
+                    .is_some_and(|acc| attr_needs_dequant(sem, acc))
+            })
+    })
 }
 
-struct ViewBudget<'a> {
-    current_bin_len: usize,
+struct ViewOutput<'a> {
+    bin: &'a mut Vec<u8>,
     limits: &'a GlbDecodeLimits,
     peak: &'a mut PeakTracker,
 }
@@ -85,9 +86,9 @@ fn decode_meshopt_view(
     expected_byte_len: usize,
     orig_bin: &[u8],
     path: &str,
-    budget: &mut ViewBudget<'_>,
+    output: &mut ViewOutput<'_>,
     ctx: &str,
-) -> Result<Vec<u8>, GlbNormalizeError> {
+) -> Result<usize, GlbNormalizeError> {
     let src_buf = json_usize(mo, "buffer", path, EXT_MESHOPT, ctx)?;
     if src_buf != 0 {
         return Err(ext_err(
@@ -165,7 +166,7 @@ fn decode_meshopt_view(
     let decoded_len = count
         .checked_mul(byte_stride)
         .ok_or_else(|| limit_err(path, EXT_MESHOPT, format!("{ctx}: decoded size overflow")))?;
-    check_view_len(decoded_len, budget.limits, path, EXT_MESHOPT, ctx)?;
+    check_view_len(decoded_len, output.limits, path, EXT_MESHOPT, ctx)?;
     if expected_byte_len != decoded_len {
         return Err(ext_err(
             path,
@@ -175,38 +176,42 @@ fn decode_meshopt_view(
             ),
         ));
     }
-    checked_aligned_len(
-        budget.current_bin_len,
+    let (offset, new_len) = checked_aligned_len(
+        output.bin.len(),
         decoded_len,
-        budget.limits,
+        output.limits,
         path,
         EXT_MESHOPT,
     )?;
 
     let src = checked_slice(orig_bin, byte_offset, byte_length, path, EXT_MESHOPT, ctx)?;
-    let mut out = vec![0u8; decoded_len];
-    budget.peak.add(decoded_len);
+    super::reserve_capped(output.bin, new_len, output.limits.max_total_decoded_bytes);
+    output.peak.add(new_len - output.bin.len());
+    output.bin.resize(new_len, 0);
+    let out = &mut output.bin[offset..];
     match mode {
         "ATTRIBUTES" => {
-            meshoptimizer::decode_vertex_buffer(&mut out, count, byte_stride, src, src.len())
-                .map_err(|e| {
+            meshoptimizer::decode_vertex_buffer(out, count, byte_stride, src, src.len()).map_err(
+                |e| {
                     ext_err(
                         path,
                         EXT_MESHOPT,
                         format!("{ctx}: vertex decode failed: {e}"),
                     )
-                })?;
+                },
+            )?;
             match filter {
                 "NONE" => {}
-                "OCTAHEDRAL" => meshoptimizer::decode_filter_oct(&mut out, count, byte_stride)
-                    .map_err(|e| {
+                "OCTAHEDRAL" => {
+                    meshoptimizer::decode_filter_oct(out, count, byte_stride).map_err(|e| {
                         ext_err(
                             path,
                             EXT_MESHOPT,
                             format!("{ctx}: octahedral filter failed: {e}"),
                         )
-                    })?,
-                "QUATERNION" => meshoptimizer::decode_filter_quat(&mut out, count, byte_stride)
+                    })?
+                }
+                "QUATERNION" => meshoptimizer::decode_filter_quat(out, count, byte_stride)
                     .map_err(|e| {
                         ext_err(
                             path,
@@ -214,7 +219,7 @@ fn decode_meshopt_view(
                             format!("{ctx}: quaternion filter failed: {e}"),
                         )
                     })?,
-                "EXPONENTIAL" => meshoptimizer::decode_filter_exp(&mut out, count, byte_stride)
+                "EXPONENTIAL" => meshoptimizer::decode_filter_exp(out, count, byte_stride)
                     .map_err(|e| {
                         ext_err(
                             path,
@@ -226,53 +231,44 @@ fn decode_meshopt_view(
             }
         }
         "TRIANGLES" | "INDICES" => {
-            if byte_stride == 2 {
-                let mut indices = vec![0u16; count];
-                budget.peak.add(decoded_len);
-                let res = if mode == "TRIANGLES" {
-                    meshoptimizer::decode_index_buffer(&mut indices, count, src, src.len())
-                } else {
-                    meshoptimizer::decode_index_sequence(&mut indices, count, src, src.len())
-                };
-                if let Err(e) = res {
-                    budget.peak.sub(decoded_len);
-                    budget.peak.sub(decoded_len);
-                    return Err(ext_err(
-                        path,
-                        EXT_MESHOPT,
-                        format!("{ctx}: index decode failed: {e}"),
-                    ));
-                }
-                for (dst, idx) in out.as_chunks_mut::<2>().0.iter_mut().zip(indices) {
-                    *dst = idx.to_le_bytes();
-                }
-                budget.peak.sub(decoded_len);
+            output.peak.add(decoded_len);
+            let result = if byte_stride == 2 {
+                decode_indices(out, src, mode, u16::to_le_bytes)
             } else {
-                let mut indices = vec![0u32; count];
-                budget.peak.add(decoded_len);
-                let res = if mode == "TRIANGLES" {
-                    meshoptimizer::decode_index_buffer(&mut indices, count, src, src.len())
-                } else {
-                    meshoptimizer::decode_index_sequence(&mut indices, count, src, src.len())
-                };
-                if let Err(e) = res {
-                    budget.peak.sub(decoded_len);
-                    budget.peak.sub(decoded_len);
-                    return Err(ext_err(
-                        path,
-                        EXT_MESHOPT,
-                        format!("{ctx}: index decode failed: {e}"),
-                    ));
-                }
-                for (dst, idx) in out.as_chunks_mut::<4>().0.iter_mut().zip(indices) {
-                    *dst = idx.to_le_bytes();
-                }
-                budget.peak.sub(decoded_len);
-            }
+                decode_indices(out, src, mode, u32::to_le_bytes)
+            };
+            output.peak.sub(decoded_len);
+            result.map_err(|e| {
+                ext_err(
+                    path,
+                    EXT_MESHOPT,
+                    format!("{ctx}: index decode failed: {e}"),
+                )
+            })?;
         }
         _ => unreachable!(),
     }
-    Ok(out)
+    Ok(offset)
+}
+
+fn decode_indices<T: meshoptimizer::IndexType, const N: usize>(
+    out: &mut [u8],
+    src: &[u8],
+    mode: &str,
+    to_bytes: impl Fn(T) -> [u8; N],
+) -> meshoptimizer::Result<()> {
+    let (slots, _) = out.as_chunks_mut::<N>();
+    let count = slots.len();
+    let mut indices = vec![T::default(); count];
+    if mode == "TRIANGLES" {
+        meshoptimizer::decode_index_buffer(&mut indices, count, src, src.len())?;
+    } else {
+        meshoptimizer::decode_index_sequence(&mut indices, count, src, src.len())?;
+    }
+    for (dst, idx) in slots.iter_mut().zip(indices) {
+        *dst = to_bytes(idx);
+    }
+    Ok(())
 }
 
 /// Decompresses all `EXT_meshopt_compression` bufferViews into a fresh 4-byte-aligned BIN buffer.
@@ -283,10 +279,6 @@ pub(crate) fn decompress_views(
     limits: &GlbDecodeLimits,
     peak: &mut PeakTracker,
 ) -> Result<(Vec<u8>, usize), GlbNormalizeError> {
-    let bv_count = doc
-        .get("bufferViews")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
     let mut new_bin = Vec::new();
     let mut decompressed = 0usize;
 
@@ -306,57 +298,45 @@ pub(crate) fn decompress_views(
         }
     }
 
-    for bv_idx in 0..bv_count {
+    for (bv_idx, bv) in doc
+        .get_mut("bufferViews")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
         let ctx = format!("bufferViews[{bv_idx}]");
-        let (mo_opt, buf_idx, byte_offset, byte_length) = {
-            let bv = &doc["bufferViews"][bv_idx];
-            let mo = bv
-                .get("extensions")
-                .and_then(|e| e.get(EXT_MESHOPT))
-                .cloned();
-            let buf_idx = json_opt_usize(bv, "buffer", path, EXT_MESHOPT, &ctx)?.unwrap_or(0);
-            let off = json_opt_usize(bv, "byteOffset", path, EXT_MESHOPT, &ctx)?.unwrap_or(0);
-            let len = json_usize(bv, "byteLength", path, EXT_MESHOPT, &ctx)?;
-            (mo, buf_idx, off, len)
-        };
-        if let Some(mo) = mo_opt {
-            let mut budget = ViewBudget {
-                current_bin_len: new_bin.len(),
+        let buf_idx = json_opt_usize(bv, "buffer", path, EXT_MESHOPT, &ctx)?.unwrap_or(0);
+        let byte_offset = json_opt_usize(bv, "byteOffset", path, EXT_MESHOPT, &ctx)?.unwrap_or(0);
+        let byte_length = json_usize(bv, "byteLength", path, EXT_MESHOPT, &ctx)?;
+        let new_off = if let Some(mo) = bv["extensions"].get(EXT_MESHOPT) {
+            let mut output = ViewOutput {
+                bin: &mut new_bin,
                 limits,
                 peak,
             };
-            let decoded = decode_meshopt_view(&mo, byte_length, orig_bin, path, &mut budget, &ctx)?;
-            let new_off = append_aligned(&mut new_bin, &decoded, limits, peak, path, EXT_MESHOPT)?;
-            peak.sub(decoded.len());
+            let offset = decode_meshopt_view(mo, byte_length, orig_bin, path, &mut output, &ctx)?;
             decompressed += 1;
-            let bv = &mut doc["bufferViews"][bv_idx];
-            bv["buffer"] = Value::from(0);
-            bv["byteOffset"] = Value::from(new_off);
-            bv["byteLength"] = Value::from(decoded.len());
-            if let Some(exts) = bv.get_mut("extensions").and_then(Value::as_object_mut) {
-                exts.remove(EXT_MESHOPT);
-                if exts.is_empty()
-                    && let Some(obj) = bv.as_object_mut()
-                {
-                    obj.remove("extensions");
-                }
+            if let Some(obj) = bv.as_object_mut() {
+                super::remove_extension(obj, EXT_MESHOPT);
             }
+            offset
         } else if buf_idx == 0 {
             let slice = checked_slice(orig_bin, byte_offset, byte_length, path, EXT_MESHOPT, &ctx)?;
             check_view_len(byte_length, limits, path, EXT_MESHOPT, &ctx)?;
-            let new_off = append_aligned(&mut new_bin, slice, limits, peak, path, EXT_MESHOPT)?;
-            let bv = &mut doc["bufferViews"][bv_idx];
-            bv["buffer"] = Value::from(0);
-            bv["byteOffset"] = Value::from(new_off);
+            append_aligned(&mut new_bin, slice, limits, peak, path, EXT_MESHOPT)?
         } else if let Some(&mapped) = buffer_remap.get(&buf_idx) {
-            doc["bufferViews"][bv_idx]["buffer"] = Value::from(mapped);
+            bv["buffer"] = Value::from(mapped);
+            continue;
         } else {
             return Err(ext_err(
                 path,
                 EXT_MESHOPT,
                 format!("{ctx}: uncompressed view references non-embedded buffer[{buf_idx}]"),
             ));
-        }
+        };
+        bv["buffer"] = Value::from(0);
+        bv["byteOffset"] = Value::from(new_off);
     }
 
     if !kept_buffers.is_empty() {
@@ -423,75 +403,68 @@ pub(crate) fn dequantize_vertex_attributes(
     limits: &GlbDecodeLimits,
     peak: &mut PeakTracker,
 ) -> Result<usize, GlbNormalizeError> {
-    let mut cache = HashMap::new();
-    let mut expand = ExpandCtx {
-        doc,
-        bin,
-        limits,
-        peak,
-        path,
-        extension: EXT_QUANTIZATION,
-    };
-    let mesh_count = expand.doc["meshes"].as_array().map_or(0, Vec::len);
-    for mi in 0..mesh_count {
-        let prim_count = expand.doc["meshes"][mi]["primitives"]
-            .as_array()
-            .map_or(0, Vec::len);
-        for pi in 0..prim_count {
-            let entries: Vec<_> = vertex_attributes(&expand.doc["meshes"][mi]["primitives"][pi])
-                .map(|(target, sem, idx)| (target, sem.to_owned(), idx))
-                .collect();
-            for (target, sem, acc_idx) in entries {
-                let Some(acc) = expand.doc["accessors"].get(acc_idx) else {
-                    if target.is_some() {
-                        continue;
-                    }
-                    return Err(invalid_container(
-                        path,
-                        format!(
-                            "meshes[{mi}].primitives[{pi}].attributes.{sem} accessor[{acc_idx}] out of range"
-                        ),
-                    ));
-                };
-                if target.is_none() && sem == "JOINTS_0" {
-                    let ct = acc
-                        .get("componentType")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(0);
-                    let norm = acc
-                        .get("normalized")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
-                    if norm || !matches!(ct, 5121 | 5123) {
-                        return Err(ext_err(
+    with_meshes(doc, |doc, meshes| {
+        let mut cache = HashMap::new();
+        let mut expand = ExpandCtx {
+            doc,
+            bin,
+            limits,
+            peak,
+            path,
+            extension: EXT_QUANTIZATION,
+        };
+        for (mi, mesh) in meshes.iter_mut().enumerate() {
+            let Some(prims) = mesh.get_mut("primitives").and_then(Value::as_array_mut) else {
+                continue;
+            };
+            for (pi, prim) in prims.iter_mut().enumerate() {
+                for (morph, sem, index, acc_idx) in vertex_attributes(prim) {
+                    let Some(acc) = expand.doc["accessors"].get(acc_idx) else {
+                        if morph {
+                            continue;
+                        }
+                        return Err(invalid_container(
                             path,
-                            EXT_QUANTIZATION,
                             format!(
-                                "JOINTS_0 accessor[{acc_idx}] must be unnormalized u8 or u16 (got ct={ct}, norm={norm})"
+                                "meshes[{mi}].primitives[{pi}].attributes.{sem} accessor[{acc_idx}] out of range"
                             ),
                         ));
+                    };
+                    if !morph && sem == "JOINTS_0" {
+                        let ct = acc
+                            .get("componentType")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0);
+                        let norm = acc
+                            .get("normalized")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        if norm || !matches!(ct, 5121 | 5123) {
+                            return Err(ext_err(
+                                path,
+                                EXT_QUANTIZATION,
+                                format!(
+                                    "JOINTS_0 accessor[{acc_idx}] must be unnormalized u8 or u16 (got ct={ct}, norm={norm})"
+                                ),
+                            ));
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                if !attr_needs_dequant(&sem, acc) {
-                    continue;
-                }
-                let new_idx = match cache.entry((sem.clone(), acc_idx)) {
-                    Entry::Occupied(hit) => *hit.get(),
-                    Entry::Vacant(slot) => {
-                        *slot.insert(dequantize_single_accessor(&mut expand, acc_idx, &sem)?)
+                    if !attr_needs_dequant(sem, acc) {
+                        continue;
                     }
-                };
-                let prim = &mut expand.doc["meshes"][mi]["primitives"][pi];
-                let attrs = match target {
-                    Some(i) => &mut prim["targets"][i],
-                    None => &mut prim["attributes"],
-                };
-                attrs[&sem] = Value::from(new_idx);
+                    let new_idx = match cache.entry((sem, acc_idx)) {
+                        Entry::Occupied(hit) => *hit.get(),
+                        Entry::Vacant(slot) => {
+                            *slot.insert(dequantize_single_accessor(&mut expand, acc_idx, sem)?)
+                        }
+                    };
+                    *index = Value::from(new_idx);
+                }
             }
         }
-    }
-    Ok(cache.len())
+        Ok(cache.len())
+    })
 }
 
 /// Validates index accessor layouts and confirms every index is within `POSITION` vertex count.
