@@ -163,8 +163,10 @@ registerTest(
 // grade_contrast from the look source, over the wire, into a real post-graph frame.
 const at = { offset: 0, line: 1, column: 1 };
 const preset = { kind: 'design' as const, alias: 'ex', path: './ex.ashfox', design: 'Example' };
+const example = presetSchemas.look_preset.example;
+const contrastLine = example.split('\n').findIndex((line) => line.includes('grade_contrast')) + 1;
 const look = (value: string) => {
-  const source = presetSchemas.look_preset.example.replace(/grade_contrast = 1;/, value);
+  const source = example.replace(/grade_contrast = 1;/, value);
   return resolveLook({ preset, span: { start: at, end: at } }, 'w', () => source).look;
 };
 const rows = { '': 1, 'grade_contrast = 0.5;': 0.5, 'grade_contrast = 2;': 2 };
@@ -175,7 +177,7 @@ for (const bad of [0.49, 2.01]) {
     () => look(`grade_contrast = ${bad};`),
     (e: { diagnostics: { message: string; location: { file: string; line: number } }[] }) => {
       const [{ message, location: l }] = e.diagnostics as [(typeof e.diagnostics)[number]];
-      return l.file === 'ex.ashfox' && l.line === 29 && /grade_contrast/.test(message);
+      return l.file === 'ex.ashfox' && l.line === contrastLine && /grade_contrast/.test(message);
     },
   );
   const wide = look('');

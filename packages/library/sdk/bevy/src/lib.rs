@@ -69,9 +69,9 @@ pub use ashfox_bevy_foundation::{
 };
 pub use ashfox_bevy_look::{
     AshfoxLookBinding, AshfoxLookPlan, AshfoxLookPlugin, AshfoxLookRegistry, BrdfSample,
-    EnvironmentEnergySource, LookDiagnostic, LookError, LookStage, ResolvedPhysicalMaterial,
+    EnvironmentEnergySource, LookDiagnostic, LookError, ResolvedPhysicalMaterial,
     bevy_reflectance_from_ior, dielectric_f0_from_ior, evaluate_brdf_angles, plan_world_look,
-    plan_world_look_from_json, resolve_physical_material, schlick_fresnel,
+    plan_world_look_from_json, plan_world_time, resolve_physical_material, schlick_fresnel,
 };
 
 #[cfg(feature = "client")]

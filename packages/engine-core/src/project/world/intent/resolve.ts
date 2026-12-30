@@ -43,7 +43,10 @@ interface WorldResolveResult {
   readonly diagnostics: readonly WorldIntentDiagnostic[];
 }
 
-type SymbolEntry = { readonly kind: WorldNamedBlockKind; readonly symbol: string };
+type SymbolEntry = {
+  readonly kind: WorldNamedBlockKind;
+  readonly symbol: string;
+};
 interface ResolveCtx {
   readonly diags: WorldIntentDiagnostic[];
   readonly fail: DiagSink;
@@ -337,8 +340,10 @@ const READERS: Record<WorldFieldValueKind, Reader> = {
   },
   refList: (ctx, value, spec, label, owner) =>
     value.kind === 'list'
-      ? value.items.flatMap(
-          (item) => readLocal(ctx, item.parts, spec.localRefs ?? [], owner, label, item.span) ?? [],
+      ? value.items.flatMap((item) =>
+          spec.localRefs
+            ? (readLocal(ctx, item.parts, spec.localRefs, owner, label, item.span) ?? [])
+            : item.parts.join('.'),
         )
       : undefined,
   refOrList: (ctx, value, spec, label) => {

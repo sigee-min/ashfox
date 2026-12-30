@@ -33,7 +33,7 @@ export function renderFixture() {
 }
 
 function renderWire(presets: WorldAmbienceWire['presets']): WorldAmbienceWire {
-  const outdoors = { gainScale: 1, stageMask: 15, enclosure: -1 };
+  const outdoors = { gainScale: 1, enclosure: -1 };
   return {
     presets,
     emitters: [
@@ -64,7 +64,7 @@ function renderWire(presets: WorldAmbienceWire['presets']): WorldAmbienceWire {
         seed: 'd',
         preset: 'wind_open',
         gainScale: 1,
-        stageMask: 15,
+
         min: [-100, -5, -100],
         max: [50, 10, 100],
         clipPlanes: [],

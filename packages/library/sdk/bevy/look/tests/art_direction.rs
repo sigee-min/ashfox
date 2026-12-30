@@ -69,13 +69,7 @@ fn art_direction_wire_parity_physics_and_rejections() {
         AssetKey::new("w").unwrap(),
     );
     let plan = |b: &[u8]| {
-        plan_world_look_from_json(
-            k.clone(),
-            b,
-            Some(LookStage::Noon),
-            EnvironmentEnergySource::default(),
-        )
-        .unwrap()
+        plan_world_look_from_json(k.clone(), b, None, EnvironmentEnergySource::default()).unwrap()
     };
     let parsed = LookManifestSection::from_world_json(&doc).unwrap();
     assert!(parsed.art_direction == Some(c) && plan(&doc) == plan(b"{}"));

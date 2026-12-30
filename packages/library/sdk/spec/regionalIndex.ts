@@ -33,6 +33,8 @@ import { QUALITY_NAMES, type BloomSettings, type QualityGroups } from './quality
 import type { AmbientPresetId, WorldAmbientPresetMap } from './ambient.ts';
 import type { ResolvedCamera } from './camera.ts';
 import type { WorldTimeStage } from './timeStages.ts';
+import { readTimeline } from './lookWire.ts';
+import type { LookTimeKey } from './look.ts';
 import {
   type RoomProgram,
   type AmbienceAcousticSpace,
@@ -468,6 +470,8 @@ export interface RegionalSoundRule {
   readonly name: string;
   /** A key of `presets`. */
   readonly preset: string;
+  readonly gainScale: number;
+  readonly rainBed: boolean;
   readonly nearWaterMeters?: number;
   readonly aboveMeters?: number;
   readonly belowMeters?: number;
@@ -561,6 +565,47 @@ const REGIONAL_SCENE_WIRE = {
 } satisfies Record<keyof RegionalScene, WireTable[string]>;
 
 /** Validate the full scene before any tile can address its immutable body table. */
+export function validateRegionalTimeline(scene: RegionalScene) {
+  const { timeStages, defaultStage, life } = scene.worldState;
+  readTimeline(timeStages, defaultStage);
+  const ids = new Set(timeStages.map((k) => k.stage));
+  const validate = (stages?: readonly string[]) => {
+    if (
+      stages !== undefined &&
+      (!Array.isArray(stages) ||
+        !stages.length ||
+        stages.length > ids.size ||
+        new Set(stages).size !== stages.length ||
+        stages.some((id) => !ids.has(id)))
+    )
+      throw new Error('Expected unique references to declared time keys');
+  };
+  for (const effect of Object.values(life.ambientPresets)) validate(effect?.stages);
+  const { presets, rules } = scene.soundscape;
+  for (const { layers } of Object.values(presets)) {
+    if (!layers.length || layers.length > 64) throw new Error('Invalid ambience layers');
+    for (const layer of layers) validate(layer.stages);
+  }
+  let slots = 0;
+  for (const rule of rules) {
+    validate(rule.stages);
+    if (
+      !Object.hasOwn(presets, rule.preset) ||
+      typeof rule.rainBed !== 'boolean' ||
+      !Number.isFinite(rule.gainScale) ||
+      rule.gainScale < 0
+    )
+      throw new Error('Invalid ambience rule ' + rule.name);
+    for (const layer of presets[rule.preset]!.layers) {
+      slots +=
+        layer.stages && rule.stages
+          ? layer.stages.filter((id) => rule.stages!.includes(id)).length
+          : (layer.stages?.length ?? rule.stages?.length ?? ids.size);
+      if (slots > 65536) throw new Error('Too many scheduled ambience layers');
+    }
+  }
+}
+
 export function readRegionalScene(bytes: Uint8Array): RegionalScene {
   const scene: RegionalScene = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   const check = (input: unknown, wire: WireTable, name: string) => {
@@ -594,7 +639,6 @@ export function readRegionalScene(bytes: Uint8Array): RegionalScene {
     scene.worldState,
     {
       snowMaterial: wireRequired('index'),
-      urbanStageLighting: wireRequired('flag'),
       defaultStage: wireRequired('text'),
       timeStages: wireRequired('list'),
       weatherPresets: wireRequired('list'),
@@ -619,10 +663,10 @@ export function readRegionalScene(bytes: Uint8Array): RegionalScene {
       acoustics: wireRequired('record'),
       rules: wireRequired('list'),
       presets: wireRequired('record'),
-      weather: wireRequired('record'),
     },
     'soundscape',
   );
+  validateRegionalTimeline(scene);
   check(scene.worldState.life, { ambientPresets: wireRequired('record') }, 'life');
   for (const view of scene.previews)
     check(view, { name: wireRequired('text'), camera: wireRequired('record') }, 'preview');
@@ -675,20 +719,15 @@ export interface RegionalScene {
   };
   readonly worldState: {
     readonly snowMaterial: number;
-    readonly urbanStageLighting: boolean;
     readonly defaultStage: WorldTimeStage;
-    readonly timeStages: readonly { readonly stage: WorldTimeStage }[];
+    readonly timeStages: readonly LookTimeKey[];
     readonly weatherPresets: readonly { readonly preset: string }[];
     readonly life: { readonly ambientPresets: WorldAmbientPresetMap };
   };
   readonly soundscape: {
     readonly acoustics: RoomProgram;
     readonly rules: readonly RegionalSoundRule[];
-    readonly presets: Readonly<
-      Record<string, WorldAmbiencePresetWire & { readonly stageMask: number }>
-    >;
-    /** Preset id that plays with a weather, by its condition. */
-    readonly weather: Readonly<Record<string, string>>;
+    readonly presets: Readonly<Record<string, WorldAmbiencePresetWire>>;
   };
 }
 

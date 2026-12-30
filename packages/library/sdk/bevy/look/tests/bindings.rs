@@ -1,16 +1,14 @@
 //! Headless contracts and offscreen rendering for `ashfox-bevy-look`.
 
-use LookDiagnostic::{
-    MissingAtmosphereFallback as Missing, MissingStageFallback as Msf, UnsupportedField as Unsup,
-};
-use LookStage::{Dawn, GoldenHour, Night, Noon};
+use LookDiagnostic::{MissingAtmosphereFallback as Missing, UnsupportedField as Unsup};
+
 use ashfox_bevy_foundation::AssetKey;
 use ashfox_bevy_look::*;
 use bevy::math::DVec3;
 use serde_json::Value;
 use std::{fs::read, path::Path};
 
-const ATMO: &str = r##"{"atmosphere":{"photometry":[{"sunLux":1800,"moonLux":0,"skyCdM2":180,"ev100":9,"minEv100":4,"maxEv100":12},{"sunLux":100000,"moonLux":0,"skyCdM2":3800,"ev100":14,"minEv100":8,"maxEv100":16},{"sunLux":4200,"moonLux":0,"skyCdM2":360,"ev100":10,"minEv100":5,"maxEv100":13},{"sunLux":0,"moonLux":0.25,"skyCdM2":0.003,"ev100":0.5,"minEv100":-1,"maxEv100":6}],"preset":"clear_day","sunElevationDeg":52,"sunAzimuthDeg":210,"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"fogColor":"#d8e2ec","fogDensity":0.0024,"fogHeightFalloff":0.01,"clouds":{"altitude":220,"coverage":0.32,"density":1,"contrast":1},"valleyMist":{"altitude":20,"density":0.2},"weather":{"rain":0,"wetness":0,"puddleLevel":0,"rippleRate":0},"alpenglow":0.04,"mieHalo":0.36,"exposureEv":0.5,"grade":{"saturation":1.05},"blockLightRgb":[255,194,122],"nightEmissiveGain":1.0},"worldState":{"defaultStage":"noon","timeStages":[{"stage":"dawn","sunElevationDeg":8,"fogDensity":0.004},{"stage":"noon","sunElevationDeg":52},{"stage":"golden_hour","sunElevationDeg":12},{"stage":"night","sunElevationDeg":-16,"fogDensity":0.005}]}}"##;
+const ATMO: &str = r##"{"atmosphere":{"preset":"clear_day","sunElevationDeg":52,"sunAzimuthDeg":210,"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"fogColor":"#d8e2ec","fogDensity":0.0024,"fogHeightFalloff":0.01,"clouds":{"altitude":220,"coverage":0.32,"density":1,"contrast":1},"valleyMist":{"altitude":20,"density":0.2},"weather":{"rain":0,"wetness":0,"puddleLevel":0,"rippleRate":0},"alpenglow":0.04,"mieHalo":0.36,"exposureEv":0.5,"grade":{"saturation":1.05},"blockLightRgb":[255,194,122],"nightEmissiveGain":1.0},"worldState":{"defaultStage":"noon","timeStages":[{"stage":"dawn","sunElevationDeg":8,"fogDensity":0.004,"durationS":1,"interpolation":"linear","emission":0.2,"daylight":true,"weatherTint":[1,1,1],"particleTint":[1,1,1],"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"photometry":{"sunLux":1800,"moonLux":0,"skyCdM2":180,"ev100":9,"minEv100":4,"maxEv100":12},"sunAzimuthDeg":210,"fogColor":"#d8e2ec","skyColor":"#3560a3","horizonColor":"#d8e2ec","ambientRgb":[0.88,0.91,0.96]},{"stage":"noon","sunElevationDeg":52,"durationS":1,"interpolation":"linear","emission":0,"daylight":true,"weatherTint":[1,1,1],"particleTint":[1,1,1],"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"photometry":{"sunLux":100000,"moonLux":0,"skyCdM2":3800,"ev100":14,"minEv100":8,"maxEv100":16},"sunAzimuthDeg":210,"fogColor":"#d8e2ec","fogDensity":0.0024,"skyColor":"#3560a3","horizonColor":"#d8e2ec","ambientRgb":[0.88,0.91,0.96]},{"stage":"golden_hour","sunElevationDeg":12,"durationS":1,"interpolation":"linear","emission":0.25,"daylight":true,"weatherTint":[1,1,1],"particleTint":[1,1,1],"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"photometry":{"sunLux":4200,"moonLux":0,"skyCdM2":360,"ev100":10,"minEv100":5,"maxEv100":13},"sunAzimuthDeg":210,"fogColor":"#d8e2ec","fogDensity":0.0024,"skyColor":"#3560a3","horizonColor":"#d8e2ec","ambientRgb":[0.88,0.91,0.96]},{"stage":"night","sunElevationDeg":-16,"fogDensity":0.005,"durationS":1,"interpolation":"linear","emission":1,"daylight":false,"weatherTint":[1,1,1],"particleTint":[1,1,1],"sunKeyRgb":[1.0,1.01,1.04],"skyBounceRgb":[0.36,0.4,0.46],"groundBounceRgb":[125,128,120],"photometry":{"sunLux":0,"moonLux":0.25,"skyCdM2":0.003,"ev100":0.5,"minEv100":-1,"maxEv100":6},"sunAzimuthDeg":210,"fogColor":"#d8e2ec","skyColor":"#3560a3","horizonColor":"#d8e2ec","ambientRgb":[0.88,0.91,0.96]}]}}"##;
 const BAD: &str = r#""preset":"clear_day"|"preset":"clear_day","x":1;#d8e2ec|blue;"coverage":0.32|"coverage":1.5;0.0024|-0.01;"nightEmissiveGain":1.0|"nightEmissiveGain":-1;"rain":0|"rain":2;"defaultStage":"noon"|"defaultStage":"midnight";[125,128,120]|[300,0,0];"exposureEv":0.5|"exposureEv":200;"sunElevationDeg":52|"sunElevationDeg":"NaN";"saturation":1.05|"saturation":1.05,"warmRgb":[255,255,255];"saturation":1.05|"saturation":1.05,"coolRgb":[255,255,255];"saturation":1.05|"contrast":0.49;"saturation":1.05|"contrast":2.01;{"atmosphere"|{"water":[{"extinctionPerMeter":[0,0,0],"shoreExtinctionPerMeter":[0,0,0],"scatterAlbedo":[-1,0,0]}],"atmosphere""#;
 const ZERO: &str = r#"[1.0,1.01,1.04]|[0,0,0];0.0024|0;"exposureEv":0.5|"exposureEv":0;"nightEmissiveGain":1.0|"nightEmissiveGain":0"#;
 const GR: &str = r#""saturation":1.05|"saturation":0.5,"shadowFade":0.65,"highlightFade":0.55"#;
@@ -18,7 +16,7 @@ const GR: &str = r#""saturation":1.05|"saturation":0.5,"shadowFade":0.65,"highli
 fn k(s: &str) -> AssetKey {
     AssetKey::new(s).unwrap()
 }
-fn pr(id: &str, b: &[u8], s: Option<LookStage>) -> Result<AshfoxLookPlan, LookError> {
+fn pr(id: &str, b: &[u8], s: Option<&str>) -> Result<AshfoxLookPlan, LookError> {
     plan_world_look_from_json(k(id), b, s, EnvironmentEnergySource::default())
 }
 fn sub(t: &str) -> String {
@@ -31,7 +29,7 @@ fn sub(t: &str) -> String {
 fn plan_math_stages_zero_vs_missing_and_invalid() {
     let bad = br##"{"worldState":{"interiorLights":[{"id":"orphan","position":[0,1,0],
         "room":"hall","color":"#ffffff","intensity":1,"radius":4}]}}"##;
-    let error = pr("w", bad, Some(Noon)).unwrap_err();
+    let error = pr("w", bad, None).unwrap_err();
     assert!(error.to_string().contains("orphan"));
     let cube = |side: f64, intensity: f64, count| {
         let lamps: Vec<_> = (0..count).map(|i| serde_json::json!({
@@ -40,7 +38,7 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
         })).collect();
         let mut scene: Value = serde_json::from_str(ATMO).unwrap();
         scene["worldState"]["interiorLights"] = lamps.into();
-        pr("w", scene.to_string().as_bytes(), Some(Noon))
+        pr("w", scene.to_string().as_bytes(), Some("noon"))
     };
     for side in [1e39, 1e20, 1e-25, 1e-20] {
         assert!(
@@ -68,8 +66,8 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     assert!(sx < 1e-12 && sy < 1e-12 && l0.abs() < 1e-6 && (l2 - 1.0).abs() < 1e-6);
     assert!((0.2..0.23).contains(&l1) && fog_visibility_distance_m(0.0, 0.05).is_none());
     assert!((vis - (-0.05_f32.ln() / 0.0024)).abs() < 1e-3);
-    let [d, n, g, t] =
-        [Dawn, Noon, GoldenHour, Night].map(|s| pr("w", ATMO.as_bytes(), Some(s)).unwrap());
+    let [d, n, g, t] = ["dawn", "noon", "golden_hour", "night"]
+        .map(|s| pr("w", ATMO.as_bytes(), Some(s)).unwrap());
     assert_eq!(
         [
             n.sun.illuminance_lux,
@@ -82,19 +80,39 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     let oblique = pr(
         "w",
         sub(r#""sunElevationDeg":52|"sunElevationDeg":30"#).as_bytes(),
-        Some(Noon),
+        Some("noon"),
     )
     .unwrap();
     assert!(
         (oblique.sun.direction_to_sun.y * f64::from(oblique.sun.illuminance_lux) - 50000.).abs()
             < 1e-5
     );
-    let mut sweep = LookManifestSection::from_world_json(ATMO.as_bytes()).unwrap();
-    sweep.sample_time(GoldenHour, 0.5).unwrap();
-    let mid = plan_world_look(
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../spec/regionalVectors.json")).unwrap();
+    for row in vectors["timeline"].as_array().unwrap() {
+        let mut scene: Value = serde_json::from_str(ATMO).unwrap();
+        let state = &mut scene["worldState"];
+        state["defaultStage"] = "k0".into();
+        state["timeStages"] = (0..row["count"].as_u64().unwrap())
+            .map(|i| {
+                let mut key = state["timeStages"][0].clone();
+                key["stage"] = format!("k{i}").into();
+                key["durationS"] = (i + 1).into();
+                key
+            })
+            .collect();
+        let cycle = LookManifestSection::from_world_json(scene.to_string().as_bytes()).unwrap();
+        for pair in row["trace"].as_array().unwrap() {
+            let key = cycle.sample_time("k0", pair[0].as_f64().unwrap()).unwrap();
+            assert_eq!(key.stage, pair[1]);
+        }
+    }
+    let sweep = LookManifestSection::from_world_json(ATMO.as_bytes()).unwrap();
+    let mid = plan_world_time(
         k("w"),
         &sweep,
-        Some(GoldenHour),
+        Some("golden_hour"),
+        0.5,
         EnvironmentEnergySource::default(),
     )
     .unwrap();
@@ -106,7 +124,7 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     assert!(nl > gl && gl > tl && tg > gg && gg > dg);
     assert!(tl > 0. && t.sky.hemi_intensity > 0.);
     assert!(t.sky.sun_dir[1] < 0. && t.sun.direction_to_sun.y > 0.);
-    let unlit = pr("w", sub(ZERO).as_bytes(), Some(Night)).unwrap();
+    let unlit = pr("w", sub(ZERO).as_bytes(), Some("night")).unwrap();
     assert!(unlit.sun.illuminance_lux == 0. && unlit.sky.hemi_intensity > 0.);
     assert!(n.emissive.stage_gain == 0.0 && n.tonemapping == TonemappingPlan::AgX);
     // The sky at 384 view and 48 sun samples: what the table and the reflected horizon both read.
@@ -116,13 +134,18 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
         (0..6).all(|i| (both[i / 3][i % 3] / (3800. * fine[i % 3]) - 1.0).abs() < 0.005),
         "{both:?}"
     );
-    let dark = pr("w", sub("[0.36,0.4,0.46]|[0,0,0]").as_bytes(), Some(Night)).unwrap();
+    let dark = pr(
+        "w",
+        sub("[0.36,0.4,0.46]|[0,0,0]").as_bytes(),
+        Some("night"),
+    )
+    .unwrap();
     assert!(dark.sky.hemi_intensity == 0. && dark.sun.illuminance_lux > 0.);
     assert_eq!(dark.sky_reflection, [[0.; 3]; 2]);
     assert!(t.sky_reflection.iter().flatten().all(|v| *v > 0.));
     let (dn, gp) = (
         GradePlan::default(),
-        pr("w", sub(GR).as_bytes(), Some(Noon)).unwrap().grade,
+        pr("w", sub(GR).as_bytes(), Some("noon")).unwrap().grade,
     );
     for (input, exp, gr) in [
         ([0.0_f32, 0.0, 0.0], [0.0_f32, 0.0, 0.0], dn),
@@ -175,27 +198,14 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     };
     let u = "clouds valleyMist alpenglow mieHalo";
     assert!(u.split(' ').all(|f| h(f) == rf) && !h("weather") && !h("grade"));
-    let st = pr("w", sub("\"rain\":0,|\"rain\":1,").as_bytes(), Some(Noon)).unwrap();
+    let st = pr("w", sub("\"rain\":0,|\"rain\":1,").as_bytes(), Some("noon")).unwrap();
     assert!((st.fog.density - n.fog.density).abs() < 1e-6 && st.sun.illuminance_lux < nl);
     assert!(pr("w", b"{}", None).unwrap().diagnostics.contains(&Missing));
-    let zp = pr("w", sub(ZERO).as_bytes(), Some(Noon)).unwrap();
+    let zp = pr("w", sub(ZERO).as_bytes(), Some("noon")).unwrap();
     assert!(zp.sun.illuminance_lux == 0.0 && zp.fog.density == 0.0 && !zp.fog.enabled);
     assert!(zp.fog.visibility_m_5pct.is_none() && zp.exposure.ev100 == 14.);
     assert!(zp.emissive.stage_gain == 0.0);
-    let atmo_j = ATMO.split_once(",\"worldState\"").unwrap().0;
-    let ws =
-        |t| format!("{atmo_j},\"worldState\":{{\"defaultStage\":\"noon\",\"timeStages\":[{t}]}}}}");
-    let noon =
-        ws(r##"{"stage":"noon","sunElevationDeg":35,"fogColor":"#112233","fogDensity":0.009}"##);
-    let no_msf = |p: &AshfoxLookPlan| !p.diagnostics.iter().any(|x| matches!(x, Msf { .. }));
-    let mut fb = pr("w", noon.as_bytes(), Some(Night)).unwrap();
-    let exp = pr("w", noon.as_bytes(), Some(Noon)).unwrap();
-    let (requested, used) = (Night, Noon);
-    assert!(fb.diagnostics.remove(0) == Msf { requested, used } && no_msf(&exp));
-    assert!(fb == exp && exp.stage == Noon && exp.fog.density > 0.008);
-    assert!(exp.emissive.stage_gain == 0.0);
-    let en = pr("w", ws("").as_bytes(), Some(Night)).unwrap();
-    assert!(en.stage == Night && en.emissive.stage_gain > 0.0 && no_msf(&en));
+    assert!(pr("w", ATMO.as_bytes(), Some("missing")).is_err());
     for (i, r) in BAD.split(';').enumerate() {
         assert!(pr("w", sub(r).as_bytes(), None).is_err(), "{i}");
     }
@@ -224,7 +234,7 @@ fn masked_props_share_room_material_without_dressing_foliage() {
     });
     let mut previous = None;
     let mut usage = None;
-    for (name, stage) in [("blue", Noon), ("clear", Night), ("clear", Dawn)] {
+    for (name, stage) in [("blue", "noon"), ("clear", "night"), ("clear", "dawn")] {
         let w = app.world_mut();
         let source = sub(r#""sunElevationDeg":8|"sunElevationDeg":5;"rain":0|"rain":0.8"#);
         let plan = pr("room", source.as_bytes(), Some(stage)).unwrap();
@@ -413,7 +423,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         w.resource_mut::<AshfoxLookRegistry>().set(p).unwrap();
     };
     let emap = |intensity_cd_m2| EnvironmentEnergySource::EnvironmentMap { intensity_cd_m2 };
-    set(&mut a, Noon, EnvironmentEnergySource::default());
+    set(&mut a, "noon", EnvironmentEnergySource::default());
     let w = a.world_mut();
     let hcam = w.spawn((Exposure::INDOOR, Tm::None)).id();
     let hd = Dir {
@@ -500,7 +510,12 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
             }
         })
         .collect();
-    let night = pr("harbor", &serde_json::to_vec(&scene).unwrap(), Some(Night)).unwrap();
+    let night = pr(
+        "harbor",
+        &serde_json::to_vec(&scene).unwrap(),
+        Some("night"),
+    )
+    .unwrap();
     a.world_mut()
         .resource_mut::<AshfoxLookRegistry>()
         .set(night)
@@ -535,7 +550,12 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
             source["appearance"] = serde_json::json!({"id":"street","weight":weight,"halo":false});
             lights.as_array_mut().unwrap().push(source);
         }
-        let ranked = pr("harbor", &serde_json::to_vec(&scene).unwrap(), Some(Night)).unwrap();
+        let ranked = pr(
+            "harbor",
+            &serde_json::to_vec(&scene).unwrap(),
+            Some("night"),
+        )
+        .unwrap();
         let w = a.world_mut();
         w.resource_mut::<AshfoxLookRegistry>().set(ranked).unwrap();
         if moving == rig {
@@ -557,7 +577,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.world_mut()
         .entity_mut(cam)
         .remove::<(hierarchy::ChildOf, Transform)>();
-    set(&mut a, Noon, EnvironmentEnergySource::default());
+    set(&mut a, "noon", EnvironmentEnergySource::default());
     use impact_lights::{AshfoxImpactLights, ImpactLight};
     let flash = Flash {
         color: [1., 0.4, 0.1],
@@ -605,7 +625,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     ));
     use bevy::prelude::Visibility;
     for name in ["bay", "port"] {
-        let p = pr(name, b"{}", Some(Noon)).unwrap();
+        let p = pr(name, b"{}", None).unwrap();
         a.world_mut()
             .resource_mut::<AshfoxLookRegistry>()
             .set(p)
@@ -887,7 +907,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
             s.materials_created + s.materials_updated,
         ]
     };
-    set(&mut a, Night, emap(None));
+    set(&mut a, "night", emap(None));
     let ei = a
         .world()
         .resource::<AshfoxLookRegistry>()
@@ -937,7 +957,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     a.world_mut()
         .entity_mut(cam)
         .insert(mk(Some(tex), Some(norm)));
-    set(&mut a, Night, emap(Some(12.0)));
+    set(&mut a, "night", emap(Some(12.0)));
     a.update();
     let w = a.world();
     assert!(w.get::<EMap>(cam).unwrap().intensity == 12.0 && w.get::<AEnv>(cam).is_none());
@@ -945,7 +965,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         ids(&a, cam2) == Some((ni, mi, 12.0))
             && w.get::<Exposure>(hcam).unwrap().ev100 == Exposure::INDOOR.ev100
     );
-    set(&mut a, Night, EnvironmentEnergySource::None);
+    set(&mut a, "night", EnvironmentEnergySource::None);
     a.update();
     let w = a.world();
     assert!(w.get::<EMap>(cam).is_none() && w.get::<AEnv>(cam).is_none());
@@ -959,7 +979,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         ),
         ("{}".into(), [1.0, 0.0, 0.0, 1.0], 0.25, 0.),
     ] {
-        let mut p = pr("harbor", b.as_bytes(), Some(Noon)).unwrap();
+        let mut p = pr("harbor", b.as_bytes(), None).unwrap();
         p.quality.bloom = BloomPlan {
             onset: knee,
             knee,
@@ -996,7 +1016,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         let mut prev = None;
         for fog in [0.002_f32, 0.008, 0.009] {
             let j = sub(&format!(r#""rain":0,|"rain":{rain},;0.0024|{fog}"#));
-            let p = pr("harbor", j.as_bytes(), Some(Noon)).unwrap();
+            let p = pr("harbor", j.as_bytes(), Some("noon")).unwrap();
             let g = AshfoxWetnessState::from_plan(&p);
             let want = AshfoxWetnessState {
                 rain_intensity: rain,
@@ -1013,7 +1033,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
     assert!(bad.is_empty(), "wetness mismatch: {bad:?}");
     let no_w = sub(r#""weather":{"rain":0,"wetness":0,"puddleLevel":0,"rippleRate":0},|"#);
     for b in [no_w.as_bytes(), b"{}".as_slice()] {
-        assert!(AshfoxWetnessState::from_plan(&pr("harbor", b, Some(Noon)).unwrap()) == d);
+        assert!(AshfoxWetnessState::from_plan(&pr("harbor", b, None).unwrap()) == d);
     }
     let ov = AshfoxWetnessState {
         surface_wetness: 0.6,
@@ -1021,11 +1041,15 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         puddle_coverage: 0.4,
         ripple_rate: 3.0,
     };
-    p0.apply_state(&pr("harbor", no_w.as_bytes(), Some(Noon)).unwrap(), ov, 2.0);
+    p0.apply_state(
+        &pr("harbor", no_w.as_bytes(), Some("noon")).unwrap(),
+        ov,
+        2.0,
+    );
     assert!(f(&p0) == [0.6, 0.2, 0.4, 0.2, 6.0]);
-    set(&mut a, Noon, EnvironmentEnergySource::default());
+    set(&mut a, "noon", EnvironmentEnergySource::default());
     let w = a.world_mut();
-    let peer = pr("bay", valid.as_bytes(), Some(Noon)).unwrap();
+    let peer = pr("bay", valid.as_bytes(), Some("noon")).unwrap();
     w.resource_mut::<AshfoxLookRegistry>().set(peer).unwrap();
     let lr = AshfoxLookSceneRoot { key: k("bay") };
     let bay = w.spawn((WorldAssetRoot(wh), lr, on)).id();
@@ -1060,14 +1084,18 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
             matches!(entries.as_slice(), [MissingWaterInput { key, missing_body: true, .. }] if key == &hk)
         );
     }
-    let mut plan = pr("harbor", bodies("0.4", "0").as_bytes(), Some(Noon)).unwrap();
+    let mut plan = pr("harbor", bodies("0.4", "0").as_bytes(), Some("noon")).unwrap();
     plan.water[1].id = "new_river".into();
     let w = a.world_mut();
     let mut registry = w.resource_mut::<AshfoxLookRegistry>();
     let mut params = AshfoxWaterParams::default();
     params.apply_plan(&plan, 0., 0.);
     assert_eq!(params.bodies[0].ripple_slope, 0.4);
-    params.apply_plan(&pr("harbor", ATMO.as_bytes(), Some(Noon)).unwrap(), 0., 0.);
+    params.apply_plan(
+        &pr("harbor", ATMO.as_bytes(), Some("noon")).unwrap(),
+        0.,
+        0.,
+    );
     assert_eq!(params.bodies, AshfoxWaterParams::default().bodies);
     let mut invalid = plan.clone();
     let revision = registry.set(plan).unwrap();
@@ -1131,11 +1159,15 @@ fn real_cli_export() {
         let text = String::from_utf8(file(REGIONAL_INDEX_FILE)).unwrap();
         let index = read_regional_index(&text).unwrap();
         let b = file(&index.header.scene.path);
-        for s in [Dawn, Noon, GoldenHour, Night] {
+        for key in serde_json::from_slice::<Value>(&b).unwrap()["worldState"]["timeStages"]
+            .as_array()
+            .unwrap()
+        {
+            let s = key["stage"].as_str().unwrap();
             let p = pr(id, &b, Some(s)).unwrap();
             let (lux, fog) = (p.sun.illuminance_lux, p.fog.density);
             assert!(lux.is_finite() && p.exposure.linear_scale.is_finite());
-            println!("REAL_LOOK {id} {} {lux:.1} {fog:.5}", s.as_str());
+            println!("REAL_LOOK {id} {s} {lux:.1} {fog:.5}");
         }
     }
     assert!(n > 0, "expected at least one exported world");
@@ -1241,7 +1273,7 @@ fn offscreen_water_fixtures_and_room_lighting() {
     w.insert_resource(PointLightShadowMap { size: 128 });
     w.insert_resource(DirectionalLightShadowMap { size: 128 });
     // A mixed shell and a ceiling model share one slot. Leave the peer in every cube.
-    let mut plan = pr("room", ATMO.as_bytes(), Some(Night)).unwrap();
+    let mut plan = pr("room", ATMO.as_bytes(), Some("night")).unwrap();
     plan.shadowed_point_lights = 1;
     let key = plan.source_key.clone();
     w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();
@@ -1339,7 +1371,7 @@ fn offscreen_water_fixtures_and_room_lighting() {
         world_serialization::{WorldAsset, WorldAssetRoot},
     };
     let w = a.world_mut();
-    let mut plan = pr("room", ATMO.as_bytes(), Some(Noon)).unwrap();
+    let mut plan = pr("room", ATMO.as_bytes(), Some("noon")).unwrap();
     plan.shadowed_point_lights = 0;
     let key = plan.source_key.clone();
     w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();
@@ -1625,18 +1657,18 @@ fn offscreen_water_fixtures_and_room_lighting() {
                         .pointer_mut(path)
                         .unwrap() = 1e39.into();
                     assert!(
-                        matches!(pr("room", invalid.to_string().as_bytes(), Some(Noon)),
+                        matches!(pr("room", invalid.to_string().as_bytes(), Some("noon")),
                         Err(LookError::NonFiniteLight(id)) if id == "1")
                     );
                 }
                 let mut invalid = scene.clone();
                 invalid["worldState"]["interiorLights"][1]["enclosure"]["max"][0] = 1e39.into();
                 assert!(
-                    matches!(pr("room", invalid.to_string().as_bytes(), Some(Noon)),
+                    matches!(pr("room", invalid.to_string().as_bytes(), Some("noon")),
                     Err(LookError::UnresolvedRoom(id)) if id == "1")
                 );
             }
-            let plan = pr("room", scene.to_string().as_bytes(), Some(Noon)).unwrap();
+            let plan = pr("room", scene.to_string().as_bytes(), Some("noon")).unwrap();
             publish(&mut a, plan).unwrap();
             shot(&mut a).z
         });

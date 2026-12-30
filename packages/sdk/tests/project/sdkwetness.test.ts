@@ -9,7 +9,6 @@ import {
   weatherRainTarget,
 } from '../../../library/sdk/spec';
 import { DEFAULT_POST_FILM_GRADE } from '../../../library/sdk/spec/post';
-import { atmosphereFromLook } from '../../../library/sdk/spec/lookAtmosphere';
 import * as lookWire from '../../../library/sdk/spec/lookWire';
 import {
   createAshfoxWorldAtmosphere,
@@ -26,7 +25,7 @@ import {
   runWebgl2Probes,
   THREE_TEST_PRELUDE,
 } from '../../../engine-core/tests/support/chromeHarness';
-import { testWorldAmbient } from '../../../engine-core/tests/support/look';
+import { presetLook, testWorldAmbient } from '../../../engine-core/tests/support/look';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 import {
@@ -85,18 +84,18 @@ import {
     resolveLook(ref, 'w', (f) => (f.endsWith('ex.ashfox') ? s : undefined)).look;
   const zeroed = ex.replace(/(grade_(?:saturation|\w+_fade)) = [\d.]+;/g, '$1 = 0;');
   const [om, zr] = [ld(base), ld(zeroed)];
-  const { photometry } = atmosphereFromLook(om);
+  const photometry = presetLook('sunlit_voxel').timeline.map((k) => k.photometry);
   assert.deepEqual(
     photometry.map((p) => [p.sunLux, p.moonLux, p.skyCdM2, p.ev100]),
     [
       [1800, 0, 180, 9],
-      [100000, 0, 3800, 14],
-      [4200, 0, 360, 10],
-      [0, 0.25, 0.003, 0.5],
+      [100000, 0, 5500, 13.5],
+      [38300, 0, 2504, 13],
+      [0, 0.25, 0.006, -2],
     ],
   );
-  assert.throws(() => ld(base.replace('100000', '-1')), /expected number/);
-  assert.throws(() => ld(base.replace('4, 8, 5', '4, 16, 5')), /ev100/);
+  assert.throws(() => ld(base.replace('sun_lux = 1', 'sun_lux = -1')), /expected number/);
+  assert.throws(() => ld(base.replace('min_ev100 = 1', 'min_ev100 = 2')), /ev100/);
   const zG = { saturation: 0, shadowFade: 0, highlightFade: 0, contrast: 1 };
   const oG = { ...DEFAULT_POST_FILM_GRADE };
   assert.deepEqual([om.grade, zr.grade, lookWire.readResolvedLook(zr).grade], [oG, zG, zG]);

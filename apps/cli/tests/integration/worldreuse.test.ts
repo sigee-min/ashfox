@@ -7,7 +7,7 @@ import { resolveWorldViewCamera, worldIntent } from '../../src/observe/worldView
 import { KIT, WORLD } from './support/multiviewworld';
 import { withTempDir, writeAssetFixture } from './support/observecheck';
 import { assertWorldPng } from './support/worldframe';
-import { baseAtmosphere } from '../../../../packages/sdk/tests/support/worldatmo';
+import { noonWorld } from '../../../../packages/sdk/tests/support/worldatmo';
 import { withWorldHarness } from './support/observer';
 
 const main = async (): Promise<void> =>
@@ -30,7 +30,6 @@ const main = async (): Promise<void> =>
         return {
           ...server,
           ...resolveWorldViewCamera(facts.extent, view),
-          stage: view.stage,
           resolvedLook: worldIntent(view).resolvedLook,
           look: resolveWorldObservationLook(view),
           transparent: name === 'west',
@@ -78,7 +77,7 @@ const main = async (): Promise<void> =>
     const check = async (name: string, input?: unknown) =>
       browser.evaluate(`WorldTextureTest.${name}(${JSON.stringify(input)})`);
     // Opaque sky pixels show directly and on all four post tiers, with opaque canvas alpha.
-    assert.equal(await check('verifySkyPixels', baseAtmosphere()), 5);
+    assert.equal(await check('verifySkyPixels', noonWorld), 5);
     assert.deepEqual(await check('countNonOpaqueWorldPixels'), [0, 0, 0, 0]);
     // Transparent rain in fog covers what the SDK covers.
     const rain = (await check('verifyFoggedRainCoverage')) as {

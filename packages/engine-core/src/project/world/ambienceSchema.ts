@@ -1,12 +1,11 @@
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
-import { AMBIENT_STAGE_BITS } from '../../../../library/sdk/spec/ambient';
 import { layerExample, presetExample } from './ambienceExamples';
 import { tagQueryFields } from '../program/syntax/tagQuery';
 import {
   T_ASSET,
+  T_TAG,
   T_VEC2,
   def,
-  enm,
   lst,
   modSchema,
   num,
@@ -14,9 +13,6 @@ import {
   rec,
   req,
 } from '../program/syntax/schemaDsl';
-
-const stages = Object.keys(AMBIENT_STAGE_BITS).filter((key) => key !== 'all');
-const stageList = lst(enm(stages), stages.length);
 
 export const ambienceLayer = {
   id: 'ambience_layer',
@@ -28,7 +24,7 @@ export const ambienceLayer = {
     sound: req({ kind: 'ref', target: 'export' }, 'Imported voice.'),
     gain: req(num(Number.MIN_VALUE, 1), 'Linear gain.'),
     radius: req(T_VEC2, 'Inner and outer radii in metres.'),
-    stages: req(stageList, 'Active time stages.'),
+    stages: opt(lst(T_TAG, 256, 1), 'Active time stages.'),
     weather: def(T_VEC2, [0, 0] as const, 'Rain and wind coupling.'),
     interval: opt({ kind: 'vec2', unit: 'second' }, 'Minimum and maximum delays. Omit to loop.'),
   },

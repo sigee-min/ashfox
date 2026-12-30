@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { worldTimeJump } from '../../spec/timeStages';
 import { liveRoom } from './roomReturn';
 import type { RoomReader } from '../../spec/acoustics';
 import {
@@ -93,12 +94,14 @@ function moveAmbience(voices: Map<number, AmbienceVoice>, point: AmbienceVec3) {
     v.audio.updateMatrixWorld();
   }
 }
+const shotAt = ([lo, hi]: readonly [number, number], seconds: number) =>
+  Math.floor(seconds / ((lo + hi) * 0.5));
 function chooseAmbience(
   choices: AmbienceChoice[],
   voices: Map<number, AmbienceVoice>,
   clips: AmbienceClips,
-  nextShot: Map<number, number>,
-  now: number,
+  shot: Map<number, number>,
+  seconds: number,
   limit: number,
   counts: AmbiencePool['counts'],
 ) {
@@ -106,7 +109,8 @@ function chooseAmbience(
   for (const choice of choices) {
     const { key, layer } = choice.track;
     if (!clips.has(layer.sound)) continue;
-    if (!voices.has(key) && now < (nextShot.get(key) ?? 0)) continue;
+    if (layer.intervalS && !voices.has(key) && shot.get(key) === shotAt(layer.intervalS, seconds))
+      continue;
     if (selected.size === limit) counts.refused++;
     else selected.set(key, choice);
   }
@@ -144,11 +148,14 @@ function ambienceVoices(
     room,
   });
   const voices = new Map<number, AmbienceVoice>();
-  const nextShot = new Map<number, number>();
+  const shot = new Map<number, number>();
+  let seconds = 0;
   const pending: AmbienceChoice[] = [];
   let deadline = 0;
-  function select(choices: AmbienceChoice[], now: number) {
-    const selected = chooseAmbience(choices, voices, clips, nextShot, now, limit, pool.counts);
+  function select(choices: AmbienceChoice[], now: number, time: number) {
+    seconds = time;
+    releaseFinished(voices, now);
+    const selected = chooseAmbience(choices, voices, clips, shot, seconds, limit, pool.counts);
     pending.length = 0;
     deadline = now + ambienceFade;
     for (const choice of selected.values()) {
@@ -176,8 +183,7 @@ function ambienceVoices(
       v = { ...started, choice, end: Infinity };
       voices.set(key, v);
       if (layer.intervalS) {
-        const [min, max] = layer.intervalS;
-        nextShot.set(key, now + started.duration + min + Math.random() * (max - min));
+        shot.set(key, shotAt(layer.intervalS, seconds));
       }
     } else if (v.end === Infinity && v.choice.gain === choice.gain) {
       v.choice = choice;
@@ -187,10 +193,14 @@ function ambienceVoices(
     v.end = Infinity;
     fadeAmbience(v.audio.gain.gain, choice.gain, now, deadline);
   }
-  function dispose() {
+  function reset() {
+    shot.clear();
     for (const v of voices.values()) v.release();
     pending.length = 0;
     voices.clear();
+  }
+  function dispose() {
+    reset();
     leave();
     buses.prune(pool.connected);
   }
@@ -205,6 +215,7 @@ function ambienceVoices(
     },
     move: (point: AmbienceVec3) => moveAmbience(voices, point),
     transition: buses.transition,
+    reset,
     select,
     dispose,
   };
@@ -243,13 +254,21 @@ export async function createWorldAmbience(
     roomAt,
     room,
   );
-  const { listener } = pool;
+  const { listener, live } = pool;
   const position = new THREE.Vector3();
   let attached: THREE.Camera | undefined;
   let next = 0;
   let disposed = false;
-  function update(camera: THREE.Camera | undefined, stage: string, rain: number, wind: number) {
-    if (disposed || !pool?.live()) return;
+  let prior = 0,
+    active = '';
+  function update(
+    camera: THREE.Camera | undefined,
+    stage: string,
+    rain: number,
+    wind: number,
+    seconds: number,
+  ) {
+    if (disposed || !live()) return;
     if (
       camera &&
       listener.parent !== camera &&
@@ -263,11 +282,17 @@ export async function createWorldAmbience(
     const now = listener.context.currentTime;
     room?.update(point, now);
     voices.transition(roomAt(point));
-    voices.advance(now);
-    if (now >= next) {
-      next = (now - next >= 1 / 4 ? now : next) + 1 / 4;
-      voices.select(rank(point, stage, rain, wind), now);
+    if (worldTimeJump(prior, seconds)) {
+      voices.reset();
+      next = 0;
     }
+    prior = seconds;
+    if (active !== stage || now >= next) {
+      active = stage;
+      next = now + 0.25;
+      voices.select(rank(point, stage, rain, wind), now, seconds);
+    }
+    voices.advance(now);
     voices.move(point);
   }
   function dispose() {

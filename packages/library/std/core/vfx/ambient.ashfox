@@ -22,7 +22,7 @@ module ambient {
     lit = false;
     emissive_gain = 1.8;
     soft_fade = 0.25;
-    stages = [day,dusk,night];
+
     sprite = puff;
     attach_light = true;
   }
@@ -46,7 +46,7 @@ module ambient {
     lit = false;
     emissive_gain = 2.2;
     soft_fade = 0.15;
-    stages = [day,dusk,night];
+
     sprite = voxel_cube;
     attach_light = true;
   }
@@ -70,7 +70,7 @@ module ambient {
     lit = true;
     emissive_gain = 0;
     soft_fade = 1.2;
-    stages = [day,dusk,night];
+
     sprite = puff;
     requires_radius = true;
   }
@@ -117,7 +117,7 @@ module ambient {
     lit = true;
     emissive_gain = 0.6;
     soft_fade = 0.5;
-    stages = [day,dusk];
+    stages = [dawn, noon,golden_hour];
     sprite = puff;
   }
 
@@ -140,7 +140,7 @@ module ambient {
     lit = true;
     emissive_gain = 0;
     soft_fade = 0.2;
-    stages = [day,dusk];
+    stages = [dawn, noon,golden_hour];
     sprite = cross_card;
   }
 
@@ -163,7 +163,7 @@ module ambient {
     lit = true;
     emissive_gain = 0;
     soft_fade = 0.2;
-    stages = [day,dusk];
+    stages = [dawn, noon,golden_hour];
     sprite = cross_card;
   }
 
@@ -186,7 +186,7 @@ module ambient {
     lit = true;
     emissive_gain = 0;
     soft_fade = 0.8;
-    stages = [day,dusk,night];
+
     sprite = puff;
   }
 
@@ -210,7 +210,7 @@ module ambient {
     lit = true;
     emissive_gain = 0;
     soft_fade = 1.4;
-    stages = [day,dusk,night];
+
     sprite = puff;
   }
 
@@ -233,7 +233,7 @@ module ambient {
     lit = true;
     emissive_gain = 0;
     soft_fade = 0.15;
-    stages = [day,dusk,night];
+
     sprite = shard;
   }
 
@@ -256,7 +256,7 @@ module ambient {
     lit = true;
     emissive_gain = 0;
     soft_fade = 0.4;
-    stages = [day,dusk,night];
+
     sprite = shard;
   }
 
@@ -279,7 +279,7 @@ module ambient {
     lit = true;
     emissive_gain = 0;
     soft_fade = 0.4;
-    stages = [day,dusk,night];
+
     sprite = puff;
   }
 
@@ -302,7 +302,7 @@ module ambient {
     lit = true;
     emissive_gain = 0;
     soft_fade = 0.4;
-    stages = [day,dusk,night];
+
     sprite = shard;
   }
 

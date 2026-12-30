@@ -6,7 +6,6 @@
 import { WATER_BODY_KINDS } from '../../../../../library/sdk/spec/water';
 import { CAMERA_FOCUS_MODES } from '../../../../../library/sdk/spec/camera';
 import { STOCK_QUALITY, type LookQualityTier } from '../../../../../library/sdk/spec/look';
-import { WORLD_TIME_STAGES } from '../../../../../library/sdk/spec/timeStages';
 import { deepFreeze } from '../../../immutable';
 import { WORLD_BACKGROUNDS, type RawDeclaredPreview } from '../../directory/previewDecl';
 import type { SourceSpan } from '../../source/contract';
@@ -358,7 +357,7 @@ const WORLD_FIELD_TABLE = deepFreeze({
       { valueKind: 'size2', units: PLAIN },
       'Picture (width, height) in pixels, 16 to 2048.',
     ),
-    stage: enumField(WORLD_TIME_STAGES, 'Time of day.'),
+    stage: field({ valueKind: 'ref' }, 'Timeline stage identifier.'),
     weather: enumField(['clear', 'rain', 'snowstorm', 'ashfall'], 'Replaces that of the look.'),
     rain: lensNumber('Rain, 0 to 1; replaces that of the look.'),
     wetness: lensNumber('Wetness, 0 to 1; replaces that of the look.'),
@@ -542,7 +541,10 @@ interface SweepEdge {
 }
 
 export type TerrainVolume = Fields<typeof WORLD_VOLUME_TABLE> & {
-  readonly sweep?: { readonly edges: readonly SweepEdge[]; readonly length: number };
+  readonly sweep?: {
+    readonly edges: readonly SweepEdge[];
+    readonly length: number;
+  };
   readonly name: string;
   readonly span: SourceSpan;
 };
@@ -731,7 +733,10 @@ const previewLooksSomewhere: WorldBlockRule = {
   kind: 'preview',
   help: 'at and target come together and are two different points.',
   check: ({ name, fields, resolved, fail }) => {
-    const { at, target } = resolved as { at?: readonly number[]; target?: readonly number[] };
+    const { at, target } = resolved as {
+      at?: readonly number[];
+      target?: readonly number[];
+    };
     if (!at || !target || at.some((value, index) => value !== target[index])) return;
     const msg = `Preview "${name}" looks from the point that it looks at.`;
     fail('world.view-without-direction', msg, fields.target!.span, 'Move at or target.');

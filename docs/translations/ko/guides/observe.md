@@ -70,7 +70,7 @@ Studio에서는 월드의 소스 패널을 열고 기본 미리보기 또는 이
 | `wireframe`, `skeleton`, `textures` | 모델 검사 오버레이 제어 불리언                                                                                                                 |
 | `texture`                           | 모델 텍스처 아틀라스 하나를 PNG로 렌더링                                                                                                       |
 | `scale`                             | 스프라이트·아틀라스 정수 `1..32` 최근접 확대                                                                                                   |
-| `stage`                             | 스프라이트 단계 `final` 또는 월드 단계 `dawn`, `noon`, `golden_hour`, `night`                                  |
+| `stage` | 스프라이트의 `final` 또는 선택한 월드 룩의 시간 키 ID |
 | `variant`                           | 사운드 변형 ID (기본은 첫 컴파일 변형)                                                                                                         |
 | `cutaway`                           | 구조물 수평 단면 높이 Y (`1..64`)                                                                                                              |
 | `quality`                           | 3D 뷰의 품질 등급은 `ultra`, `high`, `balanced`, `mobile`입니다. 월드 CPU 평면도는 `look`과 `quality`를 거부합니다.                            |

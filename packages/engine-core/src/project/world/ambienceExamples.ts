@@ -1,4 +1,4 @@
-const layer = 'sound = audio.hearth_roar; gain = 0.5; radius = (1, 10); stages = [day];';
+const layer = 'sound = audio.hearth_roar; gain = 0.5; radius = (1, 10); stages = [dawn, noon];';
 const example = (schema: string, fields: string): string => `ashfox 1
 module sample {
   import "std/sound/ambient/fire" as audio;

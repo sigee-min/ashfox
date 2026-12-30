@@ -80,12 +80,12 @@ class RegionalActors {
     for (const [archetype, herd] of this.herds) herd.placed = found.get(archetype) ?? [];
   }
 
-  update(dt: number, stage: string): void {
+  update(dt: number, inDaylight: boolean): void {
     if (dt > 0) this.seconds += dt;
     for (const [archetype, herd] of this.herds) {
       const crowd = this.crowdOf(archetype, herd);
       if (!crowd) continue;
-      this.move(archetype, herd, stage);
+      this.move(archetype, herd, inDaylight);
       crowd.update(dt);
       syncDynamicLifeWetExposure(crowd.root, this.deps.exposure);
     }
@@ -149,11 +149,11 @@ class RegionalActors {
   }
 
   /** Puts everyone of a herd where they are now. */
-  private move(archetype: number, herd: Herd, stage: string): void {
+  private move(archetype: number, herd: Herd, inDaylight: boolean): void {
     const design = this.header.archetypes[archetype]!;
     const { speed, dwell = 0, daylight, actor } = design.behaviour!;
     let slot = 0;
-    for (const placement of daylight && stage === 'night' ? [] : herd.placed) {
+    for (const placement of daylight && !inDaylight ? [] : herd.placed) {
       const { at, action } = this.poseOf(placement, speed, dwell, actor === 'animal');
       this.matrix.copy(regionalPlacementMatrix(this.header, design, at, this.turned));
       this.put(herd, slot, action, lifeHash(placement.id, 7) * 4);

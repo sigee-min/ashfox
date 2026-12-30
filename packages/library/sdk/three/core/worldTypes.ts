@@ -1,10 +1,9 @@
 import type { WorldWeatherEffect } from '../../spec/ambient';
 import type { RegionalScene } from '../../spec/regionalIndex';
 import type { WorldLightAppearance, WorldLightEnclosure } from '../../spec/lightFixtures';
-import type { WorldStagePolicy } from '../../spec/timeStages';
 import type * as THREE from 'three';
 import type { AshfoxWaterElevationGrid } from './worldWaterMath';
-import type { LookQualityTier } from '../../spec/look';
+import type { LookQualityTier, LookTimeKey } from '../../spec/look';
 import type { AshfoxWetnessState, WorldPrecipKind } from '../../spec/wetness';
 
 export type AshfoxCameraTarget = THREE.Object3D | THREE.Vector3 | readonly [number, number, number];
@@ -123,17 +122,8 @@ export interface AshfoxWorldAtmosphere {
   dispose(): void;
 }
 
-export interface AshfoxWorldTimeStage {
-  /** Progress from the named anchor to the next, set by the live clock. */
+export interface AshfoxWorldTimeStage extends LookTimeKey {
   readonly fraction?: number;
-  readonly stage: string;
-  readonly sunElevationDeg: number;
-  readonly sunAzimuthDeg: number;
-  readonly skyColor: string;
-  readonly horizonColor: string;
-  readonly fogColor: string;
-  readonly fogDensity: number;
-  readonly ambientRgb: readonly [number, number, number];
 }
 
 export interface AshfoxWorldWeatherOcclusionStats {
@@ -164,7 +154,7 @@ export interface AshfoxWorldWeatherController {
   readonly group: THREE.Group;
   update(
     dt: number,
-    timeStage: string,
+    tint: readonly [number, number, number],
     wind?: { readonly x: number; readonly z: number },
     camera?: THREE.Camera,
     skyColor?: THREE.Color,
@@ -207,7 +197,7 @@ export interface AshfoxWorldNightLight {
   readonly enclosure?: AshfoxWorldLightEnclosure;
 }
 
-export interface AshfoxWorldStateMeta extends Partial<WorldStagePolicy> {
+export interface AshfoxWorldStateMeta {
   readonly snowMaterial?: readonly [number, number, number, number];
   readonly life?: RegionalScene['worldState']['life'];
   readonly defaultStage: string;

@@ -81,7 +81,7 @@ async function renderTravel(data: { wire: any; assets: any }, preset?: string) {
   const tick = (x: number) => {
     camera.position.x = x;
     camera.updateMatrixWorld();
-    player.update(camera, 'noon', 0, 0.5);
+    player.update(camera, 'noon', 0, 0.5,ctx.currentTime);
     peak = Math.max(peak, service.stats().active);
   };
   tick(STOPS[0]!);
@@ -143,22 +143,22 @@ async function runCrossfadeAndPool() {
   const limit = STOCK_QUALITY.mobile.ambientVoicesMax;
   const emitters = Array.from({ length: limit }, (_, i) => ({
     preset: 'river_flow',
-    stageMask: 3,
+
     gainScale: 1,
     seed: String(i),
     enclosure: -1,
     shape: 'point' as const,
     position: [0, 0, 0] as const,
   }));
-  const baseLayer = { sound: 'tone', gain: 1, stageMask: 2, innerRadius: 4, outerRadius: 20, rainCoupling: 0, windCoupling: 0 };
+  const baseLayer = { sound: 'tone', gain: 1, stages: ['noon'], innerRadius: 4, outerRadius: 20, rainCoupling: 0, windCoupling: 0 };
   const player = await createWorldAmbience(
     service.ambience!,
-    { emitters, beds: [], enclosures: [], presets: { river_flow: { layers: [baseLayer, { ...baseLayer, stageMask: 1, gain: 0.4 }] } } },
+    { emitters, beds: [], enclosures: [], presets: { river_flow: { layers: [baseLayer, { ...baseLayer, stages: ['dawn'], gain: 0.4 }] } } },
     'mobile',
   );
   if (!player) throw new Error('Expected crossfade player');
   let peak = 0;
-  player.update(undefined, 'noon', 0, 0);
+  player.update(undefined, 'noon', 0, 0,0);
   peak = Math.max(peak, service.stats().active);
   const stepHz = 20;
   const steps = Math.floor(totalSec * stepHz);
@@ -167,7 +167,7 @@ async function runCrossfadeAndPool() {
   for (let i = 0; i < pauses.length; i++) {
     await pauses[i];
     const t = (i + 1) / stepHz;
-    player.update(undefined, t >= 0.6 ? 'dawn' : 'noon', 0, 0);
+    player.update(undefined, t >= 0.6 ? 'dawn' : 'noon', 0, 0,t);
     peak = Math.max(peak, service.stats().active);
     await ctx.resume();
   }
@@ -329,7 +329,7 @@ const runAudioChecks = async (): Promise<void> => {
       wetness,
       worldState: state,
     });
-    controller.update(0.016, 'noon');
+    controller.update(0.016, [1, 1, 1]);
     const mesh = controller.group.children[0];
     assert.ok(mesh instanceof THREE.Mesh && mesh.material instanceof THREE.ShaderMaterial);
     assert.equal(mesh.material.uniforms.uMode.value, 0);

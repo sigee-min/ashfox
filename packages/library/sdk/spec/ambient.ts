@@ -8,7 +8,6 @@
  * - Tier-invariant simulation and culling constants live only in
  *   `WORLD_AMBIENT_TUNING`.
  */
-import { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
 
 // @ashfox:generated-start environment
 // prettier-ignore
@@ -17,7 +16,10 @@ export const environment = {"effects":{"hearth_flame":{"motion":{"initSpeedY":0.
 
 /** Initial velocity in m/s and emitter constraints shared by engine runtimes. */
 export interface AmbientPresetRule {
-  readonly motion: { readonly initSpeedY: number; readonly spreadSpeed: number };
+  readonly motion: {
+    readonly initSpeedY: number;
+    readonly spreadSpeed: number;
+  };
   readonly weather: string;
   readonly requiresRadius: boolean;
 }
@@ -50,6 +52,7 @@ export type AmbientSpriteShape = (typeof AMBIENT_SPRITE_SHAPES)[number];
  * kept distinct from this shared authored contract.
  */
 export interface WorldAmbientPreset {
+  readonly stages?: readonly string[];
   /** Present together for effects outside the shipped simulation defaults. */
   readonly initSpeedY?: number;
   readonly spreadSpeed?: number;
@@ -102,21 +105,6 @@ export interface WorldWeatherEffect {
 
 /** Map of resolved ambient presets keyed by `AmbientPresetId`. */
 export type WorldAmbientPresetMap = Readonly<Partial<Record<AmbientPresetId, WorldAmbientPreset>>>;
-
-const ambientStageBits = {
-  [WORLD_TIME_STAGES[0]]: 1,
-  [WORLD_TIME_STAGES[1]]: 2,
-  [WORLD_TIME_STAGES[2]]: 4,
-  [WORLD_TIME_STAGES[3]]: 8,
-} as const satisfies Record<WorldTimeStage, number>;
-
-/** Ambient aliases and composite masks are local to emitters. */
-export const AMBIENT_STAGE_BITS = Object.freeze({
-  ...ambientStageBits,
-  day: (ambientStageBits.dawn | ambientStageBits.noon) as 3,
-  dusk: ambientStageBits.golden_hour,
-  all: Object.values(ambientStageBits).reduce<number>((mask, bit) => mask | bit, 0) as 15,
-});
 
 /** Tier-invariant constants shared by every ambient runtime and the compiler collector. */
 export interface AmbientTuningSpec {
@@ -202,9 +190,6 @@ const WEATHER_TUNING_DATA = {
   splashColorHex: '#e6f4fc',
   splashAlpha: 0.75,
   defaultSoftFade: 0.4,
-  skyTintNightRgb: Object.freeze([0.22, 0.26, 0.36] as const),
-  skyTintDawnRgb: Object.freeze([0.95, 0.82, 0.74] as const),
-  skyTintGoldenHourRgb: Object.freeze([1, 0.8, 0.58] as const),
   skyTintMinLuma: 0.3,
   skyTintMix: 0.45,
 };
@@ -219,8 +204,6 @@ interface AmbientEmitterBase {
   readonly rateScale: number;
   /** Stable emitter key, hashed together with the particle index by the runtime. */
   readonly seed: string;
-  /** Bitmask over WORLD_TIME_STAGES (dawn=1, noon=2, golden_hour=4, night=8). */
-  readonly stageMask: number;
   readonly lightRef?: string;
 }
 

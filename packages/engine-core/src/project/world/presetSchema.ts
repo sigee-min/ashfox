@@ -1,11 +1,27 @@
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { WATER_BODY_KINDS, WATER_FOAM_STYLES } from '../../../../library/sdk/spec/water';
-import { LOOK_ANCHOR_STAGES } from '../../../../library/sdk/spec/look';
+import { MAX_TIME_KEYS } from '../../../../library/sdk/spec/timeStages';
 import { CAMERA_FOCUS_MODES } from '../../../../library/sdk/spec/camera';
 import { DEFAULT_POST_FILM_GRADE, POST_FILM_GRADE_LIMITS } from '../../../../library/sdk/spec/post';
-import { T_COLOR, T_STR, def, enm, flag, lst, num, opt, req } from '../program/syntax/schemaDsl';
+import {
+  T_COLOR,
+  T_ASSET,
+  T_STR,
+  T_TAG,
+  T_BOOL,
+  T_VEC3,
+  T_RATIO,
+  rec,
+  modSchema,
+  def,
+  enm,
+  flag,
+  lst,
+  num,
+  opt,
+  req,
+} from '../program/syntax/schemaDsl';
 
-const stageValues = (min: number, max?: number) => lst(num(min, max), 4, 4);
 const ratio = num(undefined, undefined, 'ratio');
 const deg = num(undefined, undefined, 'degree');
 const rf = (doc: string) => req(ratio, doc);
@@ -27,7 +43,40 @@ export const captureSchema = {
   },
 } as const;
 
+const timeExample =
+  'id = noon; duration = 21600s; interpolation = linear; emission = 0; daylight = true; elevation = 48deg; azimuth = 210deg; zenith = #3560a3; horizon = #d8e2ec; fog_color = #d8e2ec; fog_density = 0.0024; ambient = (0.88, 0.91, 0.96); weather_tint = (1, 1, 1); particle_tint = (1, 1, 1); sun_key = (1, 1.01, 1.04); sky_bounce = (0.36, 0.4, 0.46); ground_bounce = #7d8078; sun_lux = 1; moon_lux = 1; sky_cd_m2 = 1; ev100 = 1; min_ev100 = 1; max_ev100 = 1;';
 export const presetSchemas = {
+  world_timeline: modSchema(
+    'world_timeline',
+    'Repeating time keys',
+    `keys = [{ ${timeExample} }];`,
+    { keys: req(lst(rec('time_key'), MAX_TIME_KEYS, 1), 'Ordered cyclic time keys.') },
+  ),
+  time_key: modSchema('time_key', 'Cyclic time key', timeExample, {
+    id: req(T_TAG, 'Stable stage identifier.'),
+    duration: req(num(0.001, 86400000, 'second'), 'Time to the next key in seconds.'),
+    interpolation: req(enm(['linear', 'hold']), 'Progress within the half-open interval.'),
+    emission: req(T_RATIO, 'Lamp and window emission.'),
+    daylight: req(T_BOOL, 'Enable daylight schedules.'),
+    elevation: req(num(-90, 90, 'degree'), 'Solar elevation.'),
+    azimuth: req(num(0, 360, 'degree'), 'Solar azimuth.'),
+    zenith: req(T_COLOR, 'Zenith.'),
+    horizon: req(T_COLOR, 'Horizon.'),
+    fog_color: req(T_COLOR, 'Fog.'),
+    fog_density: req(num(0), 'Fog density.'),
+    ambient: req(T_VEC3, 'Ambient RGB.'),
+    weather_tint: req(T_VEC3, 'Weather RGB.'),
+    particle_tint: req(T_VEC3, 'Particle RGB.'),
+    sun_key: req(T_VEC3, 'Direct RGB.'),
+    sky_bounce: req(T_VEC3, 'Sky bounce RGB.'),
+    ground_bounce: req(T_COLOR, 'Ground bounce.'),
+    sun_lux: req(num(0), 'Direct normal sun illuminance in lux.'),
+    moon_lux: req(num(0), 'Moon illuminance in lux.'),
+    sky_cd_m2: req(num(0), 'Mean sky luminance in cd/m² excluding discs.'),
+    ev100: req(num(-8, 18), 'Reference EV100.'),
+    min_ev100: req(num(-8, 18), 'Minimum adapted EV100.'),
+    max_ev100: req(num(-8, 18), 'Maximum adapted EV100.'),
+  }),
   camera_preset: {
     id: 'camera_preset',
     kinds: ['module'],
@@ -51,7 +100,8 @@ export const presetSchemas = {
     kinds: ['module'],
     since: 1,
     doc: 'Look',
-    example: `ashfox 1 module sample { export design Example : look_preset {
+    example: `ashfox 1 module sample { export design Cycle : world_timeline { keys = [{ ${timeExample} }]; }
+  export design Example : look_preset {
     zenith = #3f78c8;
     horizon = #cfe4f7;
     sun_halo = #fff0c8;
@@ -80,12 +130,7 @@ export const presetSchemas = {
     grade_shadow_fade = 0;
     grade_highlight_fade = 0;
     grade_contrast = 1;
-    sun_lux = [1800, 100000, 4200, 0];
-    moon_lux = [0, 0, 0, 0.25];
-    sky_cd_m2 = [180, 3800, 360, 0.003];
-    ev100 = [9, 14, 10, 0.5];
-    min_ev100 = [4, 8, 5, -1];
-    max_ev100 = [12, 16, 13, 6];
+    timeline = Cycle;
     block_light = #ffc27a;
     night_emissive_gain = 0.8;
     anchor_stage = noon;
@@ -125,18 +170,7 @@ export const presetSchemas = {
         0,
         'Surface rain ripple frequency in Hz.',
       ),
-      sun_lux: req(
-        stageValues(0),
-        'Direct normal sun illuminance in lux at dawn, noon, golden hour and night.',
-      ),
-      moon_lux: req(stageValues(0), 'Direct normal moon illuminance in lux in stage order.'),
-      sky_cd_m2: req(
-        stageValues(0),
-        'Cosine-weighted mean sky luminance in cd/m² excluding discs in stage order.',
-      ),
-      ev100: req(stageValues(-8, 18), 'Reference EV100 in stage order.'),
-      min_ev100: req(stageValues(-8, 18), 'Minimum adapted EV100 in stage order.'),
-      max_ev100: req(stageValues(-8, 18), 'Maximum adapted EV100 in stage order.'),
+      timeline: req(T_ASSET, 'Local world_timeline design.'),
       exposure_ev: rf('Camera compensation in stops.'),
       grade_saturation: def(
         num(...POST_FILM_GRADE_LIMITS.saturation, 'ratio'),
@@ -160,7 +194,7 @@ export const presetSchemas = {
       ),
       block_light: req(T_COLOR, 'Block light.'),
       night_emissive_gain: req(num(0, undefined, 'ratio'), 'Night emissive gain.'),
-      anchor_stage: req(enm(LOOK_ANCHOR_STAGES), 'Anchor stage.'),
+      anchor_stage: req(T_TAG, 'Anchor stage.'),
     },
   },
   water_preset: {

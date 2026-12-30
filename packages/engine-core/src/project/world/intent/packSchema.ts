@@ -2,7 +2,6 @@
  * Owner: #3715 (what a world pack can export, and the field table of the terrain block).
  * Guarantees: the reader, its checks, and the language description derive from these two tables.
  */
-import { AMBIENT_STAGE_BITS } from '../../../../../library/sdk/spec/ambient';
 import { deepFreeze } from '../../../immutable';
 import type { WorldFieldSpec, WorldPackKind, WorldUnitKind } from './types';
 
@@ -134,7 +133,6 @@ const squareSize = {
   required: true,
   help: 'Width and depth of the square.',
 } as const;
-const AMBIENCE_STAGES = Object.keys(AMBIENT_STAGE_BITS).filter((stage) => stage !== 'all');
 const length = (valueKind: 'height' | 'dist', help: string) =>
   ({ valueKind, units: ['block', 'metre'], min: 0, max: 64, help }) as const;
 
@@ -474,8 +472,7 @@ export const WORLD_PACK_TABLE = deepFreeze({
     above: fact(-1024, 1024, 'Only at this height above sea level or higher.'),
     below: fact(-1024, 1024, 'Only lower than this height above sea level.'),
     stages: {
-      valueKind: 'enumList',
-      enumValues: AMBIENCE_STAGES,
+      valueKind: 'refList',
       help: 'Only at these times of day.',
     },
     space: {

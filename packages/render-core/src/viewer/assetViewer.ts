@@ -119,7 +119,7 @@ const computeAssetBounds = (root: THREE.Object3D, domain = 'model'): THREE.Box3 
     : b;
 };
 
-const SCENE_META_KEYS = ['__ashfoxAerial', '__ashfoxStage', '__ashfoxAtmosphereProfile'] as const;
+const SCENE_META_KEYS = ['__ashfoxAerial', '__ashfoxStage'] as const;
 
 interface SceneSnapshot {
   readonly env: THREE.Texture | null;

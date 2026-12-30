@@ -344,14 +344,14 @@ creates projectiles or summoned actors.
 ### Three.js
 
 - `loadWorld(idOrUrl, { lighting: { maxLights, shadowLights }, quality })` configures the camera-proximity light pool and quality tier (`ultra`, `high`, `balanced`, `mobile`).
-- `world.setTimeStage(stage)` and `world.setWeather(preset)` switch time-of-day (`dawn`, `noon`, `golden_hour`, `night`) and weather presets; `world.getActiveNightLights()` returns active night fixtures.
+- Call `world.setWorldTime(seconds, origin)` to sample elapsed seconds from a key ID. Omit the origin to use the scene anchor. Seek within a key with `world.setTimeStage(id, fraction)`. `world.setWeather(preset)` selects the weather. `world.getActiveNightLights()` lists active fixtures.
 - `world.setWetness(partial)`, `world.getWetness()`, and `world.queryWetExposureAt(wx, wy, wz)` manage rain wetness. Static scatter samples its exported origin plus 0.5 m in world-local Y.
 - `createAshfoxWorldAtmosphere` drives the sky dome, clouds, Rayleigh/Mie scattering, and CSM. `createPostGraph` runs the post-processing pipeline.
 - Point shadows cap dirty cube-face renders per frame by quality tier (`mobile` 0, `balanced` 2, `high` 3, `ultra` 6). Static faces are reused until casters move, stream, or change LOD. Call `world.update(dt, camera)` once per frame before rendering.
 
 ### Bevy 0.20.1
 
-- `plan_world_look_from_json` builds a validated `AshfoxLookPlan` from regional scene bytes for any `LookStage` (`Dawn`, `Noon`, `GoldenHour`, `Night`). Store active plans in `AshfoxLookRegistry`.
+- `plan_world_look_from_json` builds an `AshfoxLookPlan` for an authored key ID. Store active plans in `AshfoxLookRegistry`. `AshfoxRegionalLook.seconds` measures elapsed time from `stage`, which defaults to the scene anchor. With `audio`, insert `AshfoxSounds` for the pack and a `SpatialListener` to hear the active soundscape.
 - Tag owned entities with `AshfoxLookCamera`, `AshfoxLookSun`, `AshfoxLookSceneRoot`, and optional `AshfoxLookEnvironmentMaps`.
 - With the `render` feature (enabled by `client`), `AshfoxLookPlugin` binds `DirectionalLight`, physical sky/clouds with height fog starting at the authored clear distance (40 m by default), shared AgX display transform, additive HDR bloom, `Exposure`, emissive scaling on Ashfox-owned materials, wet-surface/puddle/water/glass extensions, and exclusive camera IBL (`AtmosphereIbl` or caller-owned cubemaps).
 - Water reads the scene behind it through Bevy's screen-space transmission, so a camera needs `DepthPrepass` and `ScreenSpaceTransmission`. The plugin adds both to every `AshfoxLookCamera` and keeps a `ScreenSpaceTransmission` you set yourself. A camera without them draws no water; for a tagged camera `AshfoxLookDiagnostics` reports `MissingWaterInput`. Water optics come from the world's `water[]` record that each water mesh names (`bodyIndex`); a mesh without one is not drawn and is reported the same way.

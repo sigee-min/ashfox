@@ -2,7 +2,6 @@ import {
   ambienceBedContains,
   ambienceDistanceGain,
   ambienceVoicePriority,
-  ambienceWeatherRegion,
   crossEnclosureOcclusion,
   outdoorBedOcclusion,
   projectPointToPolyline,
@@ -13,10 +12,7 @@ import {
   type WorldAmbienceLayerWire,
   type WorldAmbienceEnclosure,
 } from '../../spec/ambience';
-import { AMBIENT_RAIN_CONDITION } from '../../spec/ambient';
-import { WORLD_TIME_STAGES } from '../../spec/timeStages';
 
-const RAIN_REGION = ambienceWeatherRegion(AMBIENT_RAIN_CONDITION);
 type AmbienceSource = WorldAmbienceEmitter | WorldAmbienceBed;
 interface AmbienceTrack {
   readonly source: AmbienceSource;
@@ -28,7 +24,7 @@ interface AmbienceFrame {
   readonly room: number;
   readonly rain: number;
   readonly wind: number;
-  readonly mask: number;
+  readonly stage: string;
   readonly admits: (source: AmbienceSource) => boolean;
 }
 const ambienceCell = (n: number) => Math.floor(n / 32);
@@ -95,8 +91,8 @@ export function ambienceBusOcclusion(wire: WorldAmbienceWire, room: number, bus:
 
 function scoreAmbience(track: AmbienceTrack, frame: AmbienceFrame, wire: WorldAmbienceWire) {
   const { source, layer } = track;
-  const { point, room, rain, wind, mask, admits } = frame;
-  if (!(source.stageMask & layer.stageMask & mask) || !admits(source)) return;
+  const { point, room, rain, wind, stage, admits } = frame;
+  if ((layer.stages && !layer.stages.includes(stage)) || !admits(source)) return;
   const bed = !('shape' in source);
   const enclosure = bed ? -1 : source.enclosure;
   const bus = bed ? exteriorBedBus : enclosure;
@@ -104,7 +100,7 @@ function scoreAmbience(track: AmbienceTrack, frame: AmbienceFrame, wire: WorldAm
   const p = ambiencePosition(source, point);
   const distanceM = Math.hypot(point[0] - p[0], point[1] - p[1], point[2] - p[2]);
   const weather = rain * layer.rainCoupling + wind * layer.windCoupling;
-  const wet = bed && source.region === RAIN_REGION ? rain : 1;
+  const wet = bed && source.rainBed ? rain : 1;
   const gain =
     source.gainScale *
     layer.gain *
@@ -153,14 +149,8 @@ export function createAmbienceMixer(
     }) ?? -1;
   function rank(point: AmbienceVec3, stage: string, rain: number, wind: number) {
     const room = roomAt(point);
-    const mask =
-      1 <<
-      Math.max(
-        0,
-        WORLD_TIME_STAGES.findIndex((s) => s === stage),
-      );
     const admits = (source: AmbienceSource) => holds(source, point, stage);
-    const frame = { point, room, mask, rain, wind, admits };
+    const frame = { point, room, stage, rain, wind, admits };
     const choices = new Map<number, AmbienceChoice>();
     function collect(track: AmbienceTrack) {
       const choice = scoreAmbience(track, frame, wire);

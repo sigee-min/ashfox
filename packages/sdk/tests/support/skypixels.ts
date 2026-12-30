@@ -7,11 +7,11 @@ export function renderSky(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,
   mode: (typeof skyModes)[number],
-  sky: unknown,
+  worldMeta: typeof import('./worldatmo').noonWorld,
 ): void {
   const quality = mode === 'direct' ? 'high' : mode;
   const root = new THREE.Group();
-  root.userData.worldMeta = { atmosphere: sky };
+  root.userData.worldMeta = worldMeta;
   scene.add(root);
   const camera = new THREE.PerspectiveCamera(55, 4 / 3, 0.1, 200);
   camera.lookAt(0, 1, -1);

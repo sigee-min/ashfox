@@ -65,13 +65,12 @@ export type AmbienceVec3 = readonly [number, number, number];
 
 /** Resolved preset sound layer carried on the world manifest for engine runtimes. */
 export interface WorldAmbienceLayerWire {
+  readonly stages?: readonly string[];
   /** Game-manifest `kind: 'sound'` asset id (e.g. `ambience/nature/river_current`). */
   readonly sound: string;
   readonly gain: number;
   readonly innerRadius: number;
   readonly outerRadius: number;
-  /** Bitmask over WORLD_TIME_STAGES (dawn=1, noon=2, golden_hour=4, night=8). */
-  readonly stageMask: number;
   readonly rainCoupling: number;
   readonly windCoupling: number;
   /** Seconds between plays `[minS, maxS]` for one-shots; omitted for looping layers. */
@@ -86,8 +85,6 @@ interface AmbienceEmitterBase {
   readonly preset: AmbiencePresetId;
   readonly gainScale: number;
   readonly seed: string;
-  /** Bitmask over WORLD_TIME_STAGES (dawn=1, noon=2, golden_hour=4, night=8). */
-  readonly stageMask: number;
   /** Index into `ambience.enclosures[]`, or `-1` for outdoor emitters. */
   readonly enclosure: number;
 }
@@ -135,6 +132,7 @@ export const ambienceWeatherRegion = (condition: string) => `weather:${condition
 
 /** Area-wide outdoor ambience bed bound to a world region or global weather layer. */
 export interface WorldAmbienceBed {
+  readonly rainBed?: boolean;
   readonly preset: AmbiencePresetId;
   readonly region: string;
   /** World-axis limits, including cuts around indoor enclosures. */
@@ -143,8 +141,6 @@ export interface WorldAmbienceBed {
   /** Intersect the limits with every plane: nx*x + ny*y + nz*z <= offset. */
   readonly clipPlanes: readonly (readonly [nx: number, ny: number, nz: number, offset: number])[];
   readonly gainScale: number;
-  /** Bitmask over WORLD_TIME_STAGES (dawn=1, noon=2, golden_hour=4, night=8). */
-  readonly stageMask: number;
   readonly seed: string;
 }
 

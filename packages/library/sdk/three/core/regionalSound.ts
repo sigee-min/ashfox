@@ -6,8 +6,7 @@
  */
 import * as THREE from 'three';
 
-import { ambienceWeatherRegion, type WorldAmbienceWire } from '../../spec/ambience';
-import { environment } from '../../spec/ambient';
+import type { WorldAmbienceWire } from '../../spec/ambience';
 import { regionalSoundHolds, type RegionalScene } from '../../spec/regionalIndex';
 import { createWorldAmbience } from './worldAmbience';
 
@@ -22,26 +21,6 @@ interface RegionalSoundDeps {
   readonly water: ReadonlySet<THREE.Mesh>;
   readonly inside: (point: THREE.Vector3) => boolean;
 }
-
-const MAX_WIND = Math.max(...Object.values(environment.profiles).map((p) => p.windSpeed));
-
-/** Weather beds grow with the strongest weather of the world that brings them. */
-const weatherBeds = ({ worldState, soundscape }: RegionalScene) => {
-  const scales = new Map<string, number>();
-  for (const { preset, precipIntensity, windSpeed } of worldState.weatherPresets as readonly {
-    readonly preset: string;
-    readonly precipIntensity: number;
-    readonly windSpeed: number;
-  }[]) {
-    scales.set(preset, Math.max(scales.get(preset) ?? 0, precipIntensity));
-    scales.set('wind', Math.max(scales.get('wind') ?? 0, Math.min(windSpeed / MAX_WIND, 1)));
-  }
-  return [...scales].flatMap(([condition, gainScale]) => {
-    const preset = soundscape.weather[condition];
-    const region = ambienceWeatherRegion(condition);
-    return preset && gainScale > 0 ? [{ preset, region, gainScale }] : [];
-  });
-};
 
 /** Metres from `point` to the nearest water surface, as far as `limit`. */
 const waterMeters = (meshes: ReadonlySet<THREE.Mesh>, point: THREE.Vector3, limit: number) => {
@@ -74,10 +53,12 @@ export const createRegionalSound = (
   { bounds, water, inside, spatial }: RegionalSoundDeps,
 ) => {
   const { rules, presets } = scene.soundscape;
-  const beds = [
-    ...rules.map(({ name, preset }) => ({ preset, region: name, gainScale: 1 })),
-    ...weatherBeds(scene),
-  ];
+  const beds = rules.map(({ name, preset, gainScale, rainBed }) => ({
+    region: name,
+    preset,
+    gainScale,
+    rainBed,
+  }));
   const wire: WorldAmbienceWire = {
     acoustics: scene.soundscape.acoustics,
     emitters: [],
@@ -87,7 +68,6 @@ export const createRegionalSound = (
       min: [bounds.min[0], bounds.min[1] - 256, bounds.min[2]],
       max: [bounds.max[0], bounds.max[1] + 256, bounds.max[2]],
       clipPlanes: [],
-      stageMask: presets[bed.preset]!.stageMask,
       seed: bed.region,
     })),
     presets,

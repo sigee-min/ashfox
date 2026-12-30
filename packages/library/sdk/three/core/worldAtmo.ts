@@ -4,7 +4,7 @@ import {
   disposeWorldPassMaterial,
   verifyWorldPrograms,
 } from './regionalPrograms';
-import { ART_DIRECTION_STAGES, STOCK_ART_TARGETS } from '../../spec/artDirection';
+import { STOCK_ART_TARGETS } from '../../spec/artDirection';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { STOCK_QUALITY, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import type { WaterTuningSpec } from '../../spec/water';
@@ -37,11 +37,9 @@ import {
   cameraScale,
   clamp01,
   computeCsmSplits,
-  computeWorldFogDensity,
   computeWorldStageParams,
   solarHorizonVisibility,
   resolveWorldAtmoStage,
-  type ResolvedLightSchedule,
   type ResolvedWorldAtmoStage,
 } from './worldAtmoMath';
 import { roomSchedule } from './worldInteriorLighting';
@@ -819,7 +817,10 @@ function createSkyLatch() {
       if (waiting) waiting = { ...waiting, state: 'lost' };
     },
     /** The table whose row is no longer waited for, and the stage to start after it. */
-    take(): { readonly done: SkyLutWait; readonly next: SkyLutStage | null } | null {
+    take(): {
+      readonly done: SkyLutWait;
+      readonly next: SkyLutStage | null;
+    } | null {
       const done = waiting;
       if (!done || done.state === 'waiting') return null;
       const next = later;
@@ -1260,14 +1261,12 @@ const updateStageHemiAndSun = (
     .copy(skyZenith)
     .lerp(skyBounceColor, tuning.hemiSkyBounceMix)
     .lerp(RAYLEIGH_SKY_CHROMATICITY, skyRayleighWeight);
-  if (resolved.stage === 'noon') {
-    applyAmbientChromaticity(
-      hemi.color,
-      resolved.ambientRgb,
-      tuning.fallbackAmbientRgb,
-      p.sun.daylight * (1 - p.rainHaze) * DAY_AMBIENT_CHROMATICITY_MIX,
-    );
-  }
+  applyAmbientChromaticity(
+    hemi.color,
+    resolved.ambientRgb,
+    tuning.fallbackAmbientRgb,
+    p.sun.daylight * (1 - p.rainHaze) * (1 - resolved.emission) * DAY_AMBIENT_CHROMATICITY_MIX,
+  );
   hemi.color.lerp(
     fillColor.setRGB(...resolved.ambientRgb),
     p.sun.daylight * p.rainHaze * DAY_AMBIENT_CHROMATICITY_MIX,
@@ -1304,13 +1303,6 @@ const syncRainMistAerial = (
   blendRainMistInto(aerial.uAerialUpperRayleigh.value, mistMix);
   aerial.uAerialHorizonMie.value.multiplyScalar(1 - 0.72 * rainHaze);
 };
-
-const resolveDryFogDensity = (
-  resolved: ResolvedWorldAtmoStage,
-  metaProfile: boolean | undefined,
-): number =>
-  computeWorldFogDensity(0, resolved.fogDensity, 1) *
-  (!metaProfile ? 1 : resolved.stage === 'night' ? 1.18 : 1.08);
 
 interface SkyPrecomputedUniforms {
   readonly uSunDir: { value: THREE.Vector3 };
@@ -1462,14 +1454,6 @@ const createSkyPrecomputedUniforms = () => ({
   uCloudSunVis: uVal(new THREE.Vector3()),
 });
 
-const syncLightingSchedule = (
-  root: THREE.Object3D | null,
-  stage: string | undefined,
-  schedule: ResolvedLightSchedule,
-): void => {
-  if (root && stage) getWorldLighting(root)?.setStage(stage, schedule);
-};
-
 const applyInitialWeather = (
   initial: ResolvedWorldAtmoStage,
   wetness: WetnessController,
@@ -1497,17 +1481,12 @@ const resolveStageLook = (
   plain?: AshfoxWorldTimeStage,
   weatherMult = 1,
 ) => {
-  const resolved = resolveWorldAtmoStage(
-    plain
-      ? { timeStages: [plain], defaultStage: meta?.worldState?.defaultStage ?? plain.stage }
-      : meta?.worldState,
-    plain?.stage,
-    tuning,
-    meta?.atmosphere,
-    meta?.worldState?.timeStages,
-  );
-  const metaProfile = meta?.worldState?.urbanStageLighting;
-  const p = computeWorldStageParams(resolved, weatherMult, metaProfile, tuning);
+  const state = meta?.worldState;
+  const key = plain ?? state?.timeStages.find((k) => k.stage === state.defaultStage);
+  if (!key && state?.timeStages.length)
+    throw new RangeError('Unknown time key ' + state.defaultStage);
+  const resolved = resolveWorldAtmoStage(key, tuning, meta?.atmosphere);
+  const p = computeWorldStageParams(resolved, weatherMult, tuning);
   const tintedSun = new THREE.Color(p.sun.sunHex);
   // Only the direct beam has already traversed the atmosphere. The sky
   // integrates its own optical depth from a neutral incident spectrum.
@@ -1522,31 +1501,28 @@ const resolveStageLook = (
     uAlpenglow: uVal(resolved.alpenglow),
   };
   if (p.nightWeight > 0) {
-    const night = ART_DIRECTION_STAGES.night;
     const bounce = normalizeByLuma(new THREE.Color(...resolved.skyBounceRgb));
-    sky.uZenith.value.lerp(
-      new THREE.Color(...night.skyZenithRadiance).multiply(bounce),
-      p.nightWeight,
-    );
+    sky.uZenith.value.lerp(new THREE.Color(...tuning.nightZenith).multiply(bounce), p.nightWeight);
     sky.uHorizon.value.lerp(
-      new THREE.Color(...night.skyHorizonRadiance).multiply(bounce),
+      new THREE.Color(...tuning.nightHorizon).multiply(bounce),
       p.nightWeight,
     );
     if (resolved.sunElevationDeg < 0) {
-      tintedSun
-        .setRGB(...resolved.sunKeyRgb)
-        .multiply(new THREE.Color(...night.directSpectralRatio));
+      tintedSun.setRGB(...resolved.sunKeyRgb).multiply(new THREE.Color(...tuning.moonSpectrum));
       normalizeByLuma(tintedSun);
     }
   }
   const mean = p.hemiIntensity / Math.PI;
   normalizeByLuma(sky.uZenith.value).multiplyScalar(mean);
   normalizeByLuma(sky.uHorizon.value).multiplyScalar(mean);
-  return { meta, resolved, metaProfile, p, tintedSun, sky, zenith, weatherMult };
+  return { meta, resolved, p, tintedSun, sky, zenith, weatherMult };
 };
 
 const isStageBreak = (
-  applied: { readonly stage: string | undefined; readonly weatherMult: number } | null,
+  applied: {
+    readonly stage: string | undefined;
+    readonly weatherMult: number;
+  } | null,
   stage: string | undefined,
   weatherMult: number,
 ): boolean => applied?.stage !== stage || applied?.weatherMult !== weatherMult;
@@ -1724,7 +1700,6 @@ export function createAshfoxWorldAtmosphere(
   const sceneUd = scene.userData as {
     __ashfoxStage?: string;
     __ashfoxStageEv?: number;
-    __ashfoxAtmosphereProfile?: boolean;
     __ashfoxAerial?: AshfoxAerialUniforms;
   };
   const sunDir = new THREE.Vector3(0, 1, 0);
@@ -1741,7 +1716,7 @@ export function createAshfoxWorldAtmosphere(
   const skyBounceColor = new THREE.Color('#70a0ff');
   const groundBounceColor = lampHazeUniforms.uAshfoxRoomAlbedo.value;
   let stageDaylight = 1;
-  let applied: { readonly stage: string | undefined; readonly weatherMult: number } | null = null;
+  let applied: Parameters<typeof isStageBreak>[0] = null;
   const fillColor = new THREE.Color();
   const neutralFill = new THREE.Color(0xffffff);
   const canopy = new CanopyVisibilityOwner();
@@ -1882,10 +1857,8 @@ export function createAshfoxWorldAtmosphere(
     if (worldRoot && attached) prepareMeshes(worldRoot);
   };
 
-  const applyStage = (
-    at = resolveStageLook(readMeta(), tuning),
-  ): { readonly resolved: ResolvedWorldAtmoStage; readonly schedule: ResolvedLightSchedule } => {
-    const { meta, resolved, metaProfile, p, sky } = at;
+  const applyStage = (at = resolveStageLook(readMeta(), tuning)) => {
+    const { meta, resolved, p, sky } = at;
     const { sun } = p;
     applied = { stage: resolved.stage, weatherMult: at.weatherMult };
     sunDir.copy(sky.uSunDir.value);
@@ -1934,7 +1907,7 @@ export function createAshfoxWorldAtmosphere(
       .multiplyScalar(SKY_GROUND_SCALE)
       .lerp(groundBounceColor.clone().multiplyScalar(p.hemiIntensity / Math.PI), p.groundBounceMix);
     skyU.uRainHaze.value = p.rainHaze;
-    skyU.uAerialFogDensity.value = resolveDryFogDensity(resolved, metaProfile);
+    skyU.uAerialFogDensity.value = resolved.fogDensity;
     syncSkyPrecomputed(skyU);
     skyLut.setFog(p.rainHaze, p.horizonDaylight, entering ? undefined : renderer);
     syncAerialMeta(
@@ -1952,7 +1925,6 @@ export function createAshfoxWorldAtmosphere(
     );
     sceneUd.__ashfoxStageEv = p.schedule.stageEv;
     sceneUd.__ashfoxStage = resolved.stage;
-    sceneUd.__ashfoxAtmosphereProfile = metaProfile;
     fog.density = p.fogDensity;
     const haze = skyU.uHaze.value;
     gradeMie.set(haze.r, haze.g, haze.b);
@@ -2020,8 +1992,8 @@ export function createAshfoxWorldAtmosphere(
   ): void => {
     const at = resolveStageLook(readMeta(), tuning, plain, weatherMult);
     const commit = (): void => {
-      const { resolved, schedule } = applyStage(at);
-      syncLightingSchedule(worldRoot, plain ? plain.stage : resolved.stage, schedule);
+      const { schedule } = applyStage(at);
+      if (worldRoot) getWorldLighting(worldRoot)?.setSchedule(schedule);
       materials.syncEmissive();
       if (bake) scheduleBake(false);
     };
@@ -2049,7 +2021,7 @@ export function createAshfoxWorldAtmosphere(
         });
       skyLut.cancel();
       const { resolved: initial, schedule } = applyStage();
-      if (readMeta()?.worldState) syncLightingSchedule(root, initial.stage, schedule);
+      if (readMeta()?.worldState) getWorldLighting(root)?.setSchedule(schedule);
       applyInitialWeather(initial, wetness, wetnessUniforms, readMeta());
       if (camera) ensureCsm(camera);
       prepareMeshes(root);

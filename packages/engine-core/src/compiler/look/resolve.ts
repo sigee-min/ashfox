@@ -49,7 +49,7 @@ type ResolvePath = (owner: string, spec: string) => string | null;
 type Rgb = readonly [number, number, number];
 
 interface LookDesignValues {
-  readonly photometry: ResolvedLook['photometry'];
+  readonly timeline: ResolvedLook['timeline'];
   readonly hex: (name: string) => string;
   readonly rgb8: (name: string) => LookRgb8;
   readonly num: (name: string) => number;
@@ -245,14 +245,35 @@ const selectLookDesign = (
     rgb8: (name) => hexRgb8(hex(name)),
     num: (name) => Number(fields[name]),
     anchorStage: value.anchor_stage,
-    photometry: value.sun_lux.map((sunLux, i) => ({
-      sunLux,
-      moonLux: value.moon_lux[i]!,
-      skyCdM2: value.sky_cd_m2[i]!,
-      ev100: value.ev100[i]!,
-      minEv100: value.min_ev100[i]!,
-      maxEv100: value.max_ev100[i]!,
-    })),
+    timeline: graph.records
+      .get('world_timeline', { file, id: value.timeline })
+      .value.keys.map((k) => ({
+        stage: k.id,
+        durationS: k.duration,
+        interpolation: k.interpolation,
+        emission: k.emission,
+        daylight: k.daylight,
+        sunElevationDeg: k.elevation,
+        sunAzimuthDeg: k.azimuth,
+        skyColor: k.zenith,
+        horizonColor: k.horizon,
+        fogColor: k.fog_color,
+        fogDensity: k.fog_density,
+        ambientRgb: k.ambient,
+        weatherTint: k.weather_tint,
+        particleTint: k.particle_tint,
+        sunKeyRgb: k.sun_key,
+        skyBounceRgb: k.sky_bounce,
+        groundBounceRgb: hexRgb8(k.ground_bounce),
+        photometry: {
+          sunLux: k.sun_lux,
+          moonLux: k.moon_lux,
+          skyCdM2: k.sky_cd_m2,
+          ev100: k.ev100,
+          minEv100: k.min_ev100,
+          maxEv100: k.max_ev100,
+        },
+      })),
   };
 };
 
@@ -313,7 +334,7 @@ const buildResolvedLook = (
   spec: LookBlockSpec,
 ): ResolvedLook => ({
   preset,
-  photometry: design.photometry,
+  timeline: design.timeline,
   sky: {
     zenithRgb: design.rgb8('zenith'),
     horizonRgb: design.rgb8('horizon'),
@@ -383,11 +404,34 @@ const buildResolvedLook = (
 const inspectionLight: ResolvedLook = deepFreeze(
   readResolvedLook({
     preset: 'inspection',
-    photometry: [
-      { sunLux: 1800, moonLux: 0, skyCdM2: 180, ev100: 9, minEv100: 4, maxEv100: 12 },
-      { sunLux: 100000, moonLux: 0, skyCdM2: 5500, ev100: 13.5, minEv100: 8, maxEv100: 16 },
-      { sunLux: 38300, moonLux: 0, skyCdM2: 2504, ev100: 13, minEv100: 5, maxEv100: 13 },
-      { sunLux: 0, moonLux: 0.25, skyCdM2: 0.006, ev100: -2, minEv100: -4, maxEv100: 6 },
+    timeline: [
+      {
+        stage: 'inspection',
+        durationS: 1,
+        interpolation: 'hold',
+        daylight: true,
+        emission: 0,
+        weatherTint: [1, 1, 1],
+        particleTint: [1, 1, 1],
+        sunElevationDeg: 48,
+        sunAzimuthDeg: 210,
+        skyColor: '#3560a3',
+        horizonColor: '#d8e2ec',
+        fogColor: '#d8e2ec',
+        fogDensity: 0.00013,
+        ambientRgb: [0.88, 0.91, 0.96],
+        sunKeyRgb: [1, 1.01, 1.04],
+        skyBounceRgb: [0.36, 0.4, 0.46],
+        groundBounceRgb: [125, 128, 120],
+        photometry: {
+          sunLux: 100000,
+          moonLux: 0,
+          skyCdM2: 5500,
+          ev100: 13.5,
+          minEv100: 8,
+          maxEv100: 16,
+        },
+      },
     ],
     sky: {
       zenithRgb: [53, 96, 163],
@@ -409,7 +453,7 @@ const inspectionLight: ResolvedLook = deepFreeze(
     grade: { saturation: 1.1, shadowFade: 0.1, highlightFade: 0, contrast: 1.3 },
     blockLightRgb: [255, 194, 122],
     nightEmissiveGain: 1.1,
-    anchorStage: 'noon',
+    anchorStage: 'inspection',
   }),
 );
 

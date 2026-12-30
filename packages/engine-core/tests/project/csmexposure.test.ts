@@ -25,10 +25,11 @@ export async function run(arg: { fixture: any; cameraSpawn: any }) {
   const world = exposed.world;
   world.attachAtmosphere(renderer, expCam);
   const stageExposures: number[] = [];
-  for (const [stage, index] of [['golden_hour', 2], ['noon', 1], ['night', 3]] as const) {
-    world.setTimeStage(stage);
+  for (const [stage, seconds] of [['golden_hour', 21600], ['noon', 86400], ['night', -43200]] as const) {
+    const key = world.setWorldTime(seconds, 'noon');
+    if (world.activeTimeStage !== stage) throw new Error('Expected active time key ' + stage);
     world.render(expCam);
-    stageExposures.push(Math.log2(1.2 * renderer.toneMappingExposure) + world.root.userData.worldMeta.atmosphere.photometry[index].ev100);
+    stageExposures.push(Math.log2(1.2 * renderer.toneMappingExposure) + key.photometry.ev100);
   }
   world.dispose();
   const restoredExposure = renderer.toneMappingExposure;

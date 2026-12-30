@@ -43,7 +43,11 @@ import {
 import {
   REGIONAL_WATER_BODY_CAPACITY,
   type RegionalScene,
+  validateRegionalTimeline,
 } from '../../../../../../../library/sdk/spec/regionalIndex';
+import { ambienceWeatherRegion } from '../../../../../../../library/sdk/spec/ambience';
+import { environment, AMBIENT_RAIN_CONDITION } from '../../../../../../../library/sdk/spec/ambient';
+import type { WorldWeatherPresetSpec } from '../../../../../compiler/world/weather';
 import { resolveDesigns } from './designs';
 
 /** Where the sources are read from: the records of all the world reaches and of the std world. */
@@ -121,13 +125,18 @@ const waterOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSour
   });
 };
 
-const soundscapeOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSources) => {
+const soundscapeOf = (
+  input: RegionalInput,
+  plan: RegionalPlan,
+  sources: RegionalSources,
+  weatherPresets: readonly WorldWeatherPresetSpec[],
+) => {
   const { ambience } = resolveWorldAmbience(input.intent.sourcePath, sources.read, sources.scope);
   const { records } = sources.scope;
   const rules = plan.field.ambience.map((rule) => {
     const { path, name } = rule.preset;
     const preset = records.get('ambience_preset', { file: path, id: name, target: path });
-    return { ...rule, preset: presetLabel(records.binding(preset)) };
+    return { ...rule, preset: presetLabel(records.binding(preset)), gainScale: 1, rainBed: false };
   });
   const weather = ambience.weatherRules;
   const used = [...rules.map((rule) => rule.preset), ...Object.values(weather)].sort();
@@ -136,10 +145,26 @@ const soundscapeOf = (input: RegionalInput, plan: RegionalPlan, sources: Regiona
       const preset = ambience.presets[id];
       if (!preset) throw new Error(`Regional scene: no ambience preset "${id}"`);
       const layers = preset.layers.map(projectAmbienceLayerWire);
-      return [id, { layers, stageMask: preset.stageMask }];
+      return [id, { layers }];
     }),
   );
-  return { rules, presets, weather, acoustics: ambience.acoustics };
+  const maxWind = Math.max(...Object.values(environment.profiles).map((p) => p.windSpeed));
+  const scales = new Map<string, number>();
+  for (const { preset, precipIntensity, windSpeed } of weatherPresets) {
+    scales.set(preset, Math.max(scales.get(preset) ?? 0, precipIntensity));
+    scales.set('wind', Math.max(scales.get('wind') ?? 0, Math.min(1, windSpeed / maxWind)));
+  }
+  for (const [condition, gainScale] of scales) {
+    const preset = weather[condition];
+    if (preset && gainScale > 0)
+      rules.push({
+        name: ambienceWeatherRegion(condition),
+        preset,
+        gainScale,
+        rainBed: condition === AMBIENT_RAIN_CONDITION,
+      });
+  }
+  return { rules, presets, acoustics: ambience.acoustics };
 };
 
 /** The look and the camera resolver that the named cameras of a world are resolved with. */
@@ -195,7 +220,7 @@ export const resolveRegionalScene = (
   const weatherPresets = [...ambient.weather.values()].map(({ profile }) => profile);
   const emitters = [...designs.values()].flatMap((design) =>
     (design.emitters ?? []).map(({ preset, position }) => {
-      const always = { rateScale: 1, seed: '', stageMask: 15 };
+      const always = { rateScale: 1, seed: '' };
       return { preset, position, shape: 'point' as const, ...always };
     }),
   );
@@ -237,13 +262,17 @@ export const resolveRegionalScene = (
     start: startOf(input, plan, sources, previews),
     worldState: {
       snowMaterial,
-      urbanStageLighting: false,
       defaultStage: look.anchorStage,
       timeStages: deriveTimeStages(look),
       weatherPresets,
       life: { ambientPresets },
     },
-    soundscape: soundscapeOf(input, plan, sources),
+    soundscape: soundscapeOf(input, plan, sources, weatherPresets),
   };
+  try {
+    validateRegionalTimeline(file);
+  } catch (error) {
+    failWorld(sourcePath, input.intent.span, 'valid timeline', String(error));
+  }
   return { file, designs, fixtures };
 };

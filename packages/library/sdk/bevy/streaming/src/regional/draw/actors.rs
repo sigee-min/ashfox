@@ -20,7 +20,7 @@ use ashfox_bevy_foundation::regional::{
     regional_flight_at, regional_life_share, regional_pose_at,
 };
 use ashfox_bevy_foundation::{AshfoxWorldPhase, FloatingOriginRoot};
-use ashfox_bevy_look::{ASHFOX_SHELTER_TAG, AshfoxLookRegistry, LookStage};
+use ashfox_bevy_look::{ASHFOX_SHELTER_TAG, AshfoxLookRegistry};
 use bevy::animation::AnimationPlayer;
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
@@ -180,7 +180,7 @@ pub(crate) fn move_actors(
     let step = stage.time.as_ref().map_or(0.0, |t| t.delta_secs_f64());
     open.picture.actors.seconds += step;
     let plan = stage.registry.as_ref().and_then(|r| r.get(&stage.look.key));
-    let night = plan.is_some_and(|p| p.stage == LookStage::Night);
+    let night = plan.is_some_and(|p| !p.daylight);
     let everyone = where_now(open, &stage.ground, night);
     let header = &open.index.header;
     let picture = &mut open.picture;

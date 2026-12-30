@@ -10,7 +10,6 @@ const presets = {
 };
 const base = {
   preset: 'firefly',
-  stageMask: 15,
   rateScale: 1,
   seed: 'test',
 } as const;
@@ -18,7 +17,7 @@ function check(item: WorldAmbientEmitter, expected: number) {
   const three = createWorldParticlesController(new THREE.Group(), [item], {
     presets,
   });
-  three.update(0, 'noon');
+  three.update(0, 'night');
   assert.equal(three.getStats().visibleParticles, expected);
   three.dispose();
 }

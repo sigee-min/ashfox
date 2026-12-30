@@ -2,7 +2,6 @@ export * from './ambienceExports.ts';
 export {
   AMBIENT_BLEND_MODES,
   AMBIENT_EMITTER_SHAPES,
-  AMBIENT_STAGE_BITS,
   WEATHER_TUNING,
   WORLD_AMBIENT_TUNING,
   type AmbientBlendMode,

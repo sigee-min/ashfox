@@ -13,7 +13,7 @@ pub use evaluation::{
 };
 pub use validation::validate_art_direction_contract;
 
-use crate::{LookError, LookStage, check_finite};
+use crate::{LookError, check_finite};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Number, Value};
 use std::collections::BTreeMap;
@@ -166,28 +166,6 @@ pub struct ArtDirectionMaterialSpec {
     pub transmission: f64,
 }
 
-/// One validated diurnal stage lighting specification.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ArtDirectionStageSpec {
-    /// Linear zenith sky radiance.
-    pub sky_zenith_radiance: [f64; 3],
-    /// Linear horizon sky radiance.
-    pub sky_horizon_radiance: [f64; 3],
-    /// Linear sky hemisphere irradiance.
-    pub sky_irradiance: [f64; 3],
-    /// Linear ground bounce irradiance.
-    pub ground_irradiance: [f64; 3],
-    /// Direct sun/moon spectral ratio in linear Rec.709.
-    pub direct_spectral_ratio: [f64; 3],
-    /// Sky spectral ratio in linear Rec.709 matching normalized `sky_irradiance`.
-    pub sky_spectral_ratio: [f64; 3],
-    /// Solar/lunar elevation angle in degrees.
-    pub sun_elevation_deg: f64,
-    /// Solar/lunar azimuth angle in degrees.
-    pub sun_azimuth_deg: f64,
-}
-
 /// One slab-bounded participating medium layer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -300,8 +278,6 @@ pub struct ArtDirectionContract {
     pub mip_semantics: ArtDirectionMipSemantics,
     /// Canonical 19-entry material palette.
     pub palette: Vec<ArtDirectionMaterialSpec>,
-    /// Canonical 4-stage diurnal lighting table.
-    pub stages: BTreeMap<LookStage, ArtDirectionStageSpec>,
     /// Clear-air and piecewise layered atmosphere parameters.
     pub atmosphere: ArtDirectionAtmosphere,
     /// Distance/scale contact visibility curve parameters.

@@ -53,7 +53,13 @@ const typeOf = (spec: WorldFieldSpec, inPack: boolean): FieldType => {
         maxItems: spec.enumValues!.length,
       };
     case 'refList':
-      return { kind: 'list', of: refOf(spec, inPack), maxItems: Number.MAX_SAFE_INTEGER };
+      if (!spec.localRefs && !spec.packRefs)
+        return { kind: 'list', of: { kind: 'tag' }, maxItems: 256 };
+      return {
+        kind: 'list',
+        of: refOf(spec, inPack),
+        maxItems: Number.MAX_SAFE_INTEGER,
+      };
     default:
       // A field that takes one name or several says so in its help.
       return refOf(spec, inPack);

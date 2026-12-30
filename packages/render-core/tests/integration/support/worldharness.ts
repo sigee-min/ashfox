@@ -64,7 +64,7 @@ const readProbePixels = (renderer: THREE.WebGLRenderer): Uint8Array => {
   return pixels;
 };
 
-export function verifySkyPixels(sky: unknown): number {
+export function verifySkyPixels(worldMeta: Parameters<typeof renderSky>[3]): number {
   const renderer = new THREE.WebGLRenderer({ alpha: true });
   renderer.setSize(64, 48);
   const gl = renderer.getContext();
@@ -72,7 +72,7 @@ export function verifySkyPixels(sky: unknown): number {
   const pixels = new Uint8Array(width * height * 4);
   try {
     for (const mode of skyModes) {
-      renderSky(new THREE.Scene(), renderer, mode, sky);
+      renderSky(new THREE.Scene(), renderer, mode, worldMeta);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       if (gl.getError() !== gl.NO_ERROR) throw new Error(`${mode} WebGL error`);
       for (let i = 0; i < pixels.length; i += 4) {
@@ -122,9 +122,16 @@ export const verifyFoggedRainCoverage = (): {
   camera.updateProjectionMatrix();
 
   const wetness = new WetnessController(DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS);
-  wetness.setWetness({ rainIntensity: 0.85, surfaceWetness: 0.85, puddleCoverage: 0.5 });
-  const weather = createWorldWeatherController(scene, { quality: 'high', wetness });
-  weather.update(1, 'noon', { x: 4.1, z: 2.85 }, camera, new THREE.Color('#7c98b8'), 'rain');
+  wetness.setWetness({
+    rainIntensity: 0.85,
+    surfaceWetness: 0.85,
+    puddleCoverage: 0.5,
+  });
+  const weather = createWorldWeatherController(scene, {
+    quality: 'high',
+    wetness,
+  });
+  weather.update(1, [1, 1, 1], { x: 4.1, z: 2.85 }, camera, new THREE.Color('#7c98b8'), 'rain');
   const stats = weather.getStats();
   if (stats.visibleParticles <= 0) throw new Error('expected GPU rain particles');
 

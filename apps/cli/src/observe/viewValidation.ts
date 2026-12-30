@@ -4,7 +4,7 @@ import {
   validateCapturePreview,
   validateModelBuildPreview,
 } from '@ashfox/engine-core';
-import { WORLD_TIME_STAGES } from '../../../../packages/library/sdk/spec/timeStages';
+import { isWorldTimeStage } from '../../../../packages/library/sdk/spec/timeStages';
 import {
   DEFAULT_VIEW,
   validateWorldObservationLook,
@@ -28,8 +28,6 @@ const MODEL_ONLY_VIEW_KEYS = [
 ] as const;
 const VFX_WORLD_VIEW_KEYS = new Set(['camera', 'azimuth', 'elevation', 'zoom', 'time']);
 const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
-
-const WORLD_STAGES = new Set<ViewOptions['stage']>(WORLD_TIME_STAGES);
 
 export const indexPreviews = ({ previews }: Prepared['declarations']): PreviewIndex => {
   const index = new Map<string, (typeof previews)[number]>();
@@ -70,7 +68,7 @@ const assertWorldRenderOptions = (v: ViewOptions): void => {
     );
   if (v.fps !== DEFAULT_VIEW.fps || v.duration !== undefined)
     throw new BuildFailure('observe.option', 'world preview does not support fps or duration', 2);
-  if (v.stage !== 'final' && !WORLD_STAGES.has(v.stage))
+  if (v.stage !== 'final' && !isWorldTimeStage(v.stage))
     throw new BuildFailure(
       'observe.option',
       `world preview does not support stage = "${v.stage}"`,

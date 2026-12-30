@@ -217,10 +217,17 @@
       }
     ]
   },
+  "timeline": [
+    {"count": 1, "trace": [[0,"k0"],[99,"k0"],[-0.25,"k0"]]},
+    {"count": 4, "trace": [[3,"k2"],[9.75,"k3"],[10,"k0"],[21,"k1"]]},
+    {"count": 9, "trace": [[0,"k0"],[35.99,"k7"],[36,"k8"],[45,"k0"],[-1,"k8"],[103,"k4"],[0,"k0"]]}
+  ],
   "sound": {
     "rule": {
       "name": "shore",
       "preset": "surf",
+      "gainScale": 1,
+      "rainBed": false,
       "nearWaterMeters": 12,
       "aboveMeters": 2,
       "belowMeters": 20,

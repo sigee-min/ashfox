@@ -49,6 +49,8 @@ impl Plugin for AshfoxAudioPlugin {
                 }
             },
         );
+        #[cfg(feature = "client")]
+        app.add_systems(Last, bind_beds.before(advance));
         app.init_resource::<EntityTick>()
             .add_observer(cue)
             .add_systems(Last, (advance, admit, sample_room, mix).chain());
@@ -126,6 +128,8 @@ pub struct AshfoxSounds {
     pub seed: u32,
     queue: Vec<(Sound, SoundClock)>,
     room: ListenerRoom,
+    #[cfg(feature = "client")]
+    bed_listener: Option<Entity>,
 }
 
 impl AshfoxSounds {
@@ -695,6 +699,9 @@ fn sample_room(
         let Ok(mut source) = playing.get_mut(voice.id) else {
             continue;
         };
+        if source.target.is_some_and(|e| space.listeners.contains(e)) {
+            continue;
+        }
         let p =
             world.world_point(position(source.point, source.target, &space.transforms).as_dvec3());
         if let Some(blocked) = room
@@ -719,6 +726,7 @@ fn mix(
     mut output: Output,
     mut playing: Query<(&mut Playing, Option<&SpatialAudioSink>, Option<&AudioSink>)>,
     acoustics: Query<&Acoustics>,
+    listeners: Query<(), With<SpatialListener>>,
     mut commands: Commands,
 ) {
     let Some(scene) = scene else { return };
@@ -756,6 +764,8 @@ fn mix(
                 .controls
                 .update(level, voice.distance, env.occlusion, env.room);
         }
+        let positional =
+            voice.layer.category != Bus::UI && !state.target.is_some_and(|e| listeners.contains(e));
         let paused = time.is_paused();
         if let Some(sink) = spatial
             .map(|s| s as &dyn AudioSinkPlayback)
@@ -771,16 +781,222 @@ fn mix(
                 state.clock.now(scene_tick, &simulation, voice.tick),
                 !paused,
             ) == Delivery::Play
-            && !output.start(
-                &mut state,
-                voice.layer.category != Bus::UI,
-                room,
-                commands.entity(voice.id),
-            )
+            && !output.start(&mut state, positional, room, commands.entity(voice.id))
         {
             commands.entity(voice.id).despawn();
             return false;
         }
         true
     });
+}
+
+#[cfg(feature = "client")]
+#[derive(Default)]
+struct BedVoices {
+    active: HashMap<usize, (Entity, Arc<crate::look::ActiveBed>)>,
+    shots: HashMap<usize, (i64, std::sync::Weak<crate::look::ActiveBed>)>,
+    interval: Option<Arc<[Arc<crate::look::ActiveBed>]>>,
+    seconds: f64,
+    next_probe: f64,
+    scratch: Option<crate::foundation::regional::spatial::SpatialScratch>,
+}
+
+#[cfg(feature = "client")]
+#[derive(bevy::ecs::system::SystemParam)]
+struct BedWorld<'w, 's> {
+    look: Option<Res<'w, crate::AshfoxRegionalLook>>,
+    plans: Option<Res<'w, crate::AshfoxLookRegistry>>,
+    wetness: Option<Res<'w, crate::look::AshfoxWetnessState>>,
+    ground: Option<Res<'w, crate::AshfoxRegionalGround>>,
+    spatial: Option<Res<'w, SpatialWorld>>,
+    credit: Option<ResMut<'w, SpatialAllowance>>,
+    ear: Query<'w, 's, (Entity, &'static GlobalTransform), With<SpatialListener>>,
+}
+
+#[cfg(feature = "client")]
+impl BedWorld<'_, '_> {
+    fn surface_distance(&mut self, at: DVec3, reach: f64, voices: &mut BedVoices) -> f64 {
+        use crate::foundation::regional::spatial::{Layer, Path, Probe, SpatialQuery};
+        let (Some(world), Some(credit)) = (&self.spatial, &mut self.credit) else {
+            return f64::INFINITY;
+        };
+        let q = SpatialQuery {
+            origin: at.into(),
+            probe: Probe::Capsule {
+                axis: [0.; 3],
+                radius: reach.max(0.001),
+            },
+            path: Path::Overlap,
+            layers: Some(vec![Layer::Water]),
+            limit: usize::MAX,
+            exclude: None,
+        };
+        let scratch = voices.scratch.get_or_insert_with(|| world.scratch());
+        let answer = world.query(&q, scratch, credit);
+        if answer.status != "hit" {
+            return f64::INFINITY;
+        }
+        answer
+            .hits
+            .iter()
+            .map(|hit| at.distance(hit.point.with_y(hit.interval[1])))
+            .fold(f64::INFINITY, f64::min)
+    }
+}
+
+#[cfg(feature = "client")]
+fn bind_beds(
+    mut commands: Commands,
+    scene: Option<ResMut<AshfoxSounds>>,
+    mut env: BedWorld,
+    time: Res<Time<Virtual>>,
+    mut voices: Local<BedVoices>,
+) {
+    let Some(mut scene) = scene else {
+        for (_, (entity, _)) in voices.active.drain() {
+            commands.entity(entity).try_despawn();
+        }
+        voices.interval = None;
+        voices.shots.clear();
+        return;
+    };
+    let plan = env
+        .look
+        .as_ref()
+        .and_then(|look| env.plans.as_ref()?.get(&look.key));
+    let now = time.elapsed_secs_f64();
+    let seconds = plan.map_or(0., |p| p.seconds);
+    let ear = env.ear.iter().next();
+    let listener_id = ear.map(|(id, _)| id);
+    let jump = scene.bed_listener != listener_id
+        || seconds < voices.seconds
+        || seconds - voices.seconds > 0.25;
+    if jump {
+        scene.bed_listener = listener_id;
+        voices.shots.clear();
+    }
+    voices.seconds = seconds;
+    let changed = match (plan, &voices.interval) {
+        (Some(p), Some(active)) => !Arc::ptr_eq(active, &p.beds),
+        (None, None) => return,
+        _ => true,
+    };
+    if !jump && !changed && now < voices.next_probe {
+        return;
+    }
+    voices.next_probe = now + 0.25;
+    let mut previous = std::mem::take(&mut voices.active);
+    previous.retain(|_, (entity, _)| {
+        if !jump
+            && (scene.pool.voices().iter().any(|v| v.emitter == *entity)
+                || scene.queue.iter().any(|(s, _)| s.emitter == *entity))
+        {
+            return true;
+        }
+        scene.cancel(*entity);
+        commands.entity(*entity).try_despawn();
+        false
+    });
+    let mut selected = std::collections::BTreeMap::new();
+    if let Some(plan) = plan
+        && let Some((_, listener)) = ear
+    {
+        let beds = plan.beds.clone();
+        let wind = plan.wind;
+        let rain = env
+            .wetness
+            .as_deref()
+            .copied()
+            .unwrap_or_else(|| crate::look::AshfoxWetnessState::from_plan(plan))
+            .rain_intensity;
+        let local = listener.translation();
+        let at = env.spatial.as_ref().map_or(local.as_dvec3(), |world| {
+            world.world_point(local.as_dvec3())
+        });
+        let inside = env
+            .ground
+            .as_ref()
+            .and_then(|g| g.sample_vertical_span(at))
+            .is_some_and(|span| {
+                span.ceiling_y.is_finite() && at.y <= span.ceiling_y && span.sky_access <= 0.
+            });
+        let water = beds
+            .iter()
+            .filter_map(|b| b.near_water_meters)
+            .reduce(f64::max)
+            .map_or(f64::INFINITY, |reach| {
+                env.surface_distance(at, reach, &mut voices)
+            });
+        voices.interval = Some(beds.clone());
+        for bed in beds.iter() {
+            let gain = bed.gain(at.y, inside, water, rain, wind);
+            if gain > 0.002 {
+                let entry = selected.entry(bed.id).or_insert((bed, gain));
+                if gain > entry.1 {
+                    *entry = (bed, gain);
+                }
+            }
+        }
+        selected.retain(|id, (bed, _)| {
+            bed.interval_s.is_none()
+                || previous.contains_key(id)
+                || !voices.shots.get(id).is_some_and(|(tick, source)| {
+                    *tick == bed.occurrence(seconds) && source.as_ptr() == Arc::as_ptr(bed)
+                })
+        });
+        let mut choices: Vec<_> = selected.into_iter().collect();
+        choices.sort_by(|(_, (_, a)), (_, (_, b))| b.total_cmp(a));
+        let limit = scene
+            .pool
+            .limit
+            .min(scene.pool.buses[Bus::Ambience as usize].limit);
+        choices.truncate(limit);
+        // Keep authored ratios and leave headroom for coincident full-scale bed samples.
+        let peak = choices
+            .iter()
+            .map(|(_, (_, gain))| gain)
+            .sum::<f32>()
+            .max(1.);
+        for (id, (bed, gain)) in choices {
+            let gain = gain / peak;
+            let tick = bed.occurrence(seconds);
+            if previous
+                .get(&id)
+                .is_some_and(|(_, prior)| Arc::ptr_eq(prior, bed))
+            {
+                let active = previous.remove(&id).unwrap();
+                if let Some(v) = scene.pool.active.iter_mut().find(|v| v.emitter == active.0) {
+                    v.layer.gain = gain;
+                }
+                voices.active.insert(id, active);
+                continue;
+            }
+            let emitter = commands.spawn_empty().id();
+            let mut layer = Layer::new(&bed.sound);
+            layer.category = Bus::Ambience;
+            layer.gain = gain;
+            let host = scene.tick;
+            scene.play(Sound {
+                emitter,
+                target: listener_id,
+                point: local,
+                layer,
+                intensity: 1.,
+                seed: id as u32 ^ tick as u32,
+                tick: host,
+                deadline: u64::MAX,
+            });
+            if bed.interval_s.is_some() {
+                voices.shots.insert(id, (tick, Arc::downgrade(bed)));
+            }
+            voices.active.insert(id, (emitter, bed.clone()));
+        }
+    } else {
+        voices.interval = None;
+        voices.shots.clear();
+    }
+    for (_, (entity, _)) in previous {
+        scene.cancel(entity);
+        commands.entity(entity).try_despawn();
+    }
 }

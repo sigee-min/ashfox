@@ -39,7 +39,6 @@ export const ALL_STD_PRESETS: WorldAmbientPresetMap = pickWorldAmbientPresets(
           rateScale: 1,
           seed: `seed_${preset}`,
           radius: 0.4,
-          stageMask: 15,
         }
       : {
           preset,
@@ -47,7 +46,6 @@ export const ALL_STD_PRESETS: WorldAmbientPresetMap = pickWorldAmbientPresets(
           position: [0, 0, 0],
           rateScale: 1,
           seed: `seed_${preset}`,
-          stageMask: 15,
         },
   ),
 );

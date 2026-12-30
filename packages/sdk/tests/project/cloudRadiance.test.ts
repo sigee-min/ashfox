@@ -9,7 +9,7 @@ import {
   runWebgl2Probes,
 } from '../../../engine-core/tests/support/chromeHarness';
 import { registerTest } from '../../../engine-core/tests/support/pending';
-import { baseAtmosphere } from '../support/worldatmo';
+import { baseAtmosphere, GOLDEN } from '../support/worldatmo';
 
 const { worldSkyFrag: WORLD_SKY_FRAGMENT_GLSL } = THREE_V185_SHADERS;
 
@@ -150,7 +150,7 @@ const run = async (): Promise<void> => {
       const r = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
       r.setSize(32, 32, false);
       const gl = r.getContext(), s = new THREE.Scene(), rt = new THREE.Group();
-      rt.userData.worldMeta = { size: 128, atmosphere: ${JSON.stringify(baseAtmosphere())}, worldState: { defaultStage: 'golden_hour', timeStages: [{ stage: 'golden_hour', sunElevationDeg: 2, sunAzimuthDeg: 90, skyColor: '#3560a3', horizonColor: '#d8e2ec', fogColor: '#d8e2ec', fogDensity: 0.0024, ambientRgb: [0.8, 0.7, 0.6] }] } };
+      rt.userData.worldMeta = { size: 128, atmosphere: ${JSON.stringify(baseAtmosphere())}, worldState: { defaultStage: 'golden_hour', timeStages: [{ ...${JSON.stringify(GOLDEN)}, sunElevationDeg: 2, sunAzimuthDeg: 90, skyColor: '#3560a3', horizonColor: '#d8e2ec', fogColor: '#d8e2ec', fogDensity: 0.0024, ambientRgb: [0.8, 0.7, 0.6] }] } };
       s.add(rt);
       const cam = new THREE.PerspectiveCamera(56, 1, 0.25, 4000);
       cam.position.set(0, 10, 0); cam.lookAt(40, 22, 0);
