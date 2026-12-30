@@ -29,16 +29,19 @@ import {
 const { cfg, files } = loadSlicedShowcaseWorkspace({
   models: ['clockwork_tram'],
 });
-const compile = (profile = 'prop', bone = 'body', slabs = '') =>
+const compile = (profile = 'prop', bone = 'body', slabs = '', charts = '') =>
   compileDirectoryWorkspace(
     cfg,
     files.map(({ path, source }) => ({
       path,
-      source: source.replace('bone root{', 'bone root{' + slabs).replace(
-        'settings { density = 16; forward = north; profile = prop; crowd = true; }',
-        `volume deck : std.hitbox { bone=${bone};from=(-6u,0u,-11u);to=(6u,1u,11u);damage_mult=1;}
+      source: source
+        .replace('chart deck:', charts + 'chart deck:')
+        .replace('bone root{', 'bone root{' + slabs)
+        .replace(
+          'settings { density = 16; forward = north; profile = prop; crowd = true; }',
+          `volume deck : std.hitbox { bone=${bone};from=(-6u,0u,-11u);to=(6u,1u,11u);damage_mult=1;}
 settings {density=16;forward=north;profile=${profile};budget_profile=vehicle;}`,
-      ),
+        ),
     })),
   );
 assert.equal(compile('creature').ok, false);
@@ -185,17 +188,43 @@ for (const model of [deck, ...showcase.products]) {
     }),
   );
 }
-for (const gap of [0, 2]) {
-  const slabs = Array.from(
-    { length: 44 },
-    (_, i) => `cube slab${i}{at=(20u,${i * (4 + gap)}u,0);size=(12u,4u,20u);surface=finish.sill;}`,
-  ).join(' ');
-  const result = compile('prop', 'body', slabs);
+for (const gap of [0, 2, 'rails', 'pegs', 'meander'] as const) {
+  const rails = gap === 'rails';
+  const count = { 0: 44, 2: 44, rails: 48, pegs: 66, meander: 66 }[gap];
+  const slabs = Array.from({ length: count }, (_, i) => {
+    // Two plates carry each other over a field of posts, most of them hidden.
+    if (gap === 'pegs')
+      return i < 64
+        ? `cube peg${i}{at=(${(i % 8) * 6 - 24}u,40u,${(i >> 3) * 7 - 29}u);size=(3u,16u,3u);surface=finish.rail;}`
+        : `cube plate${i}{at=(-32u,${i * 24 - 1504}u,-32u);size=(64u,8u,64u);surface=finish.rivet;}`;
+    // One winding path between two beams. No join may close its openings.
+    if (gap === 'meander')
+      return i < 64
+        ? `cube turn${i}{at=(0u,${i % 4 === 1 ? 54 : 40}u,${i * 4 - 128}u);size=(1u,${i % 2 ? 2 : 16}u,4u);surface=finish.${i % 2 ? 'rivet' : 'rail'};}`
+        : `cube beam${i}{at=(0u,${i * 24 - 1500}u,-100u);size=(1u,1u,200u);surface=finish.beam;}`;
+    if (!rails)
+      return `cube slab${i}{at=(20u,${i * (4 + gap)}u,0);size=(12u,4u,20u);surface=finish.sill;}`;
+    const x = i % 24 < 12 ? 6 : -7,
+      y = i < 24 ? 7 : 17,
+      z = (i % 12) * 2 - 12;
+    const offset = (Math.sign(x) * (i % 2)) / 8;
+    return `cube trim${i}{at=(${x + offset}u,${y}u,${z}u);size=(1u,1u,2u);surface=finish.rail;}
+    cube stud${i}{at=(${x}u,${y + 1}u,${z}u);size=(1u,1u,1u);surface=finish.rivet;}`;
+  }).join(' ');
+  const result = compile(
+    'prop',
+    'body',
+    slabs,
+    ['rail', 'rivet', 'beam']
+      .filter((chart) => slabs.includes(`finish.${chart}`))
+      .map((chart) => `chart ${chart}{layout=box;fill=coat;}`)
+      .join(''),
+  );
   assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.diagnostics));
   const [model] = result.products;
   assert.ok(model?.kind === 'model');
   const emit = () => exportModelProductToGlb(model);
-  if (gap) registerTest(assert.rejects(emit, /LOD2.*requires.*512/));
+  if (gap === 2 || gap === 'meander') registerTest(assert.rejects(emit, /LOD2.*requires.*512/));
   else
     registerTest(
       emit().then(({ bytes }) => {
@@ -223,6 +252,16 @@ for (const gap of [0, 2]) {
               const x = Math.sign(at(j, 0)),
                 z = Math.sign(at(j, 2));
               const ys = tri.map((v) => at(v, 1));
+              if (rails && tier === 2) {
+                // No wall may close the window or span its empty centre.
+                const zs = tri.map((v) => at(v, 2));
+                assert.ok(
+                  Math.max(...ys) <= 8 ||
+                    Math.min(...ys) >= 8 ||
+                    Math.min(...zs) >= 4 ||
+                    Math.max(...zs) <= 4,
+                );
+              }
               if (
                 ys.includes(5) &&
                 ys.includes(11) &&
@@ -238,7 +277,10 @@ for (const gap of [0, 2]) {
           return drivers;
         });
         for (const tier of tiers.slice(1)) assert.deepEqual(tier, tiers[0]);
-        assert.ok(evaluateGlbPerformance(bytes, b).passed);
+        const report = evaluateGlbPerformance(bytes, b);
+        assert.ok(report.passed);
+        assert.equal(report.metrics.lod2DrawCalls, 1);
+        assert.ok(report.metrics.lod2Triangles <= 512);
       }),
     );
 }

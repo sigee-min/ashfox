@@ -24,6 +24,7 @@ import { localCorners } from '../../../../model/measurement/geometry';
 import { partBounds, type ModelAabb } from '../../../../model/collider';
 import type { CanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
+import { createFaceOpacityCheck } from '../../../../textures/faceOpacity';
 import type { GltfPrimitiveData } from '../contract';
 import type { GltfGeometryOptions } from '../mesh/binary';
 import type { LinearRgb } from '../../../../textures/colorSpace';
@@ -34,7 +35,6 @@ import {
   filterLodAnims,
   lodGeometryOptions,
   retainedDetails,
-  VEHICLE_ENDPOINT_RATIO,
   MODEL_LOD_DISTANCES,
   type ModelBoundsAnalysis,
   type ModelLod2Mesh,
@@ -49,6 +49,7 @@ import {
   add3,
   sub3,
   scale3,
+  dot3,
   length3,
   cross3,
   isIdentityRotation,
@@ -451,10 +452,12 @@ const figureOutline = (
   return { ordered, required, islands };
 };
 
-interface ProjectedFigure {
-  parts: Region[];
+interface Projection {
   capacity: number;
-  project: (joint: string, vertices: Vec3[], tier?: 1 | 2) => number[];
+  project: (joint: string, vertices: Vec3[], tier?: 1 | 2) => { ends: number[]; score: number };
+}
+interface ProjectedFigure extends Projection {
+  parts: Region[];
 }
 
 // Recompute visibility for each proposed selection, but lower and pose only
@@ -481,7 +484,7 @@ const figureMeasure = (
         ]);
         points.push(scale3(transformPointMat4(inverse, v), 16));
       }
-    return { triangles, ends: project(joint, points) };
+    return { triangles, ends: project(joint, points).ends };
   };
   const cache = new Map<string, Map<string, ReturnType<typeof geometry>>>();
   return (selected: Map<string, SceneNode>) => {
@@ -656,7 +659,7 @@ const texturedParts = (
   analysis: LodAnalysis,
   protectedBones: Set<string>,
   lod: typeof MODEL_LOD,
-  regions: ProjectedFigure | undefined,
+  projection: Projection | undefined,
 ) => {
   const owners = new Set<string>();
   for (const node of Object.values(document.scene.nodes)) {
@@ -671,9 +674,16 @@ const texturedParts = (
     );
   }
   const budget = analysis.lod0TriCount * lod.targetLod1Ratio;
-  if (isVehicle(lod)) return middleVehicle(analysis, owners, budget);
-  if (regions)
-    return middleFigure(document, regions, owners, budget, protectedBones, analysis.worlds);
+  if (isVehicle(lod)) return middleVehicle(document, analysis, owners, budget, projection!);
+  if (analysis.regions)
+    return middleFigure(
+      document,
+      { parts: analysis.regions.parts, ...projection! },
+      owners,
+      budget,
+      protectedBones,
+      analysis.worlds,
+    );
   const kept = detailSelection(analysis, budget, owners);
   return new Map([...kept].map((id) => [id, document.scene.nodes[id]!]));
 };
@@ -683,13 +693,13 @@ export const buildModelLod1Document = (
   document: ProjectDocument,
   lod: typeof MODEL_LOD,
   analysis: LodAnalysis,
-  regions: ProjectedFigure | undefined,
+  projection: Projection | undefined,
 ): ProjectDocument => {
   const vis = analysis.visibleNodeIds;
   const protectedBones = collectProtectedBones(document, analysis.animated);
   if (analysis.anchors.size)
     for (const p of analysis.details) if (p.binding) protectedBones.add(p.binding);
-  const selected = texturedParts(document, analysis, protectedBones, lod, regions);
+  const selected = texturedParts(document, analysis, protectedBones, lod, projection);
   const kept = new Set(selected.keys());
   const flat = isVehicle(lod)
     ? new Map<string, string>()
@@ -759,7 +769,7 @@ const appendLod2Prims = (ctx: Lod2Ctx, node: LodPartNode, world: Mat4): void => 
   }
 };
 
-const regionColor = (ctx: Lod2Ctx, parts: Detail[]): Vec3 => {
+const regionColor = (ctx: Lod2Ctx, parts: Detail[], face?: CubeFaceDirection): Vec3 => {
   let sum: Vec3 = [0, 0, 0],
     total = 0;
   for (const { node } of parts) {
@@ -776,12 +786,16 @@ const regionColor = (ctx: Lod2Ctx, parts: Detail[]): Vec3 => {
       };
       for (let i = 0; i < prim.indices.length; i += 3) {
         const a = vertex(i);
-        const weight = length3(cross3(sub3(vertex(i + 1), a), sub3(vertex(i + 2), a)));
+        const normal = cross3(sub3(vertex(i + 1), a), sub3(vertex(i + 2), a));
+        const weight = face
+          ? Math.max(0, dot3(normal, CUBE_FACE_FRAMES[face].normal))
+          : length3(normal);
         total += weight;
         sum = add3(sum, scale3(rgbs[index]!, weight));
       }
     }
   }
+  if (face && !total) return regionColor(ctx, parts);
   return scale3(sum, total ? 1 / total : 0);
 };
 
@@ -804,26 +818,35 @@ const boxFaces = (
 
 // Sweep the longest axis so a row of separated details only visits nearby
 // boxes. Traverse neighbours in source order, independent of the sweep axis.
-const connectedGroups = <T extends ModelAabb>(
+function* neighbours<T extends ModelAabb>(
   parts: T[],
-  gap = 0,
-  bridge: (a: T, b: T) => boolean = touches,
-) => {
+  gap: number,
+  bridge: (a: T, b: T) => boolean,
+) {
   const bounds = envelope(parts);
   const size = sub3(bounds.max, bounds.min);
   const axis = axes.reduce((a, b) => (size[a] >= size[b] ? a : b));
   const order = parts.map((_, i) => i).sort((a, b) => parts[a]!.min[axis] - parts[b]!.min[axis]);
-  const edges = parts.map((): number[] => []);
   for (const [k, i] of order.entries()) {
     const a = parts[i]!;
     for (let n = k + 1; n < order.length; n++) {
       const j = order[n]!,
         b = parts[j]!;
       if (b.min[axis] > a.max[axis] + gap + 1e-7) break;
-      if (!bridge(a, b)) continue;
-      edges[i]!.push(j);
-      edges[j]!.push(i);
+      if (bridge(a, b)) yield [i, j] as const;
     }
+  }
+}
+
+const connectedGroups = <T extends ModelAabb>(
+  parts: T[],
+  gap = 0,
+  bridge: (a: T, b: T) => boolean = touches,
+) => {
+  const edges = parts.map((): number[] => []);
+  for (const [i, j] of neighbours(parts, gap, bridge)) {
+    edges[i]!.push(j);
+    edges[j]!.push(i);
   }
   const groups: T[][] = [];
   const seen = new Set<number>();
@@ -1009,24 +1032,76 @@ const interiorSection = (
   );
 };
 
-const fillSpareWalls = (
+// The best remaining choice is scored again against the plan it would join.
+const spendOutline = <T, P extends { cost: number }>(
+  plan: P,
+  choices: { item: T; priority?: number; score: (plan: P) => number }[],
+  budget: number,
+  include: (plan: P, item: T) => P,
+) => {
+  const rank = (a: { priority: number; value: number }, b: { priority: number; value: number }) =>
+    b.priority - a.priority || b.value - a.value;
+  const queue = choices
+    .map((c) => ({ ...c, priority: c.priority ?? 0, value: c.score(plan) }))
+    .sort(rank);
+  while (queue.length && plan.cost + 2 <= budget) {
+    const best = queue.shift()!;
+    best.value = best.score(plan);
+    if (queue[0] && rank(best, queue[0]) > 0) {
+      const at = queue.findIndex((c) => rank(best, c) < 0);
+      queue.splice(at < 0 ? queue.length : at, 0, best);
+      continue;
+    }
+    const next = include(plan, best.item);
+    if (next.cost <= budget) plan = next;
+  }
+  return plan;
+};
+
+const fillWalls = (
   groups: FigureGroup[],
   boxes: ReturnType<typeof fitOutline>[],
   faces: CubeFaceDirection[][],
   extras: ReturnType<typeof extraFaces>,
-  spare: number,
+  walls: number,
+  worlds: ModelBoundsAnalysis['worlds'],
+  projection: Projection | undefined,
+  budget: number,
 ) => {
-  const optional = extras.filter((x) => !x.required);
-  for (const { i, face } of optional.slice(0, spare)) faces[i]!.push(face);
-  let extra = spare - optional.length;
-  for (const [i, group] of groups.entries()) {
-    if (extra <= 0 || group.tip || boxes[i]!.plane) continue;
-    for (const d of vertical) {
-      if (extra <= 0 || faces[i]!.includes(d)) continue;
-      faces[i]!.push(d);
-      extra--;
-    }
+  const score = (i: number, face: CubeFaceDirection, size: number) => {
+    if (!projection) return size;
+    const joint = groups[i]!.parts[0]!.binding;
+    const box = boxes[i]!;
+    const inverse = invertAffineMat4(worlds.get(joint)!);
+    return projection.project(
+      joint,
+      cubeFaceCorners(face, box.min, box.max).map((v) =>
+        scale3(transformPointMat4(inverse, v), 16),
+      ),
+      2,
+    ).score;
+  };
+  const choice = (i: number, face: CubeFaceDirection, priority: number, size: number) => {
+    const value = score(i, face, size);
+    return { item: { i, face }, priority, score: () => value };
+  };
+  const choices = extras
+    .filter((x) => !x.required)
+    .map(({ i, face, priority, size }) => choice(i, face, priority, size));
+  for (const [i, g] of groups.entries()) {
+    if (g.tip || boxes[i]!.plane) continue;
+    for (const face of vertical)
+      if (!faces[i]!.includes(face)) choices.push(choice(i, face, -1, 0));
   }
+  spendOutline(
+    { cost: 2 * walls },
+    choices,
+    Math.min(budget, MODEL_LOD.maxLod2Triangles),
+    (p, { i, face }) => {
+      faces[i]!.push(face);
+      return { cost: p.cost + 2 };
+    },
+  );
 };
 
 const figureFaces = (
@@ -1078,8 +1153,7 @@ const figureFaces = (
   if (projection) {
     walls += reserveWalls(doc, groups, boxes, faces, gap, worlds, projection);
   }
-  const spare = Math.floor(Math.min(budget, MODEL_LOD.maxLod2Triangles) / 2) - walls;
-  if (spare > 0) fillSpareWalls(groups, boxes, faces, extras, spare);
+  fillWalls(groups, boxes, faces, extras, walls, worlds, projection, budget);
   return { groups, boxes, faces, gap };
 };
 
@@ -1093,7 +1167,10 @@ function* farFigure(
   const { parts } = figure;
   // Preserve the first resolution that fits the shared target. Only consider
   // costlier outlines if the compact ones cannot cover the sampled poses.
-  const expanded: { plan: ReturnType<typeof figureFaces>; triangles: number }[] = [];
+  const expanded: {
+    plan: ReturnType<typeof figureFaces>;
+    triangles: number;
+  }[] = [];
   let smallest: (typeof expanded)[number] | undefined;
   for (const reach of [0, ...reaches]) {
     const groups = figureGroups(parts, 2, reach);
@@ -1171,7 +1248,11 @@ const outlinePlan = (
     const min: Vec3 = cut ? [box.min[0], cut.height, box.min[2]] : box.min;
     const bottom = cut ? cut.joint : end?.joint;
     const binding = neck
-      ? { axis: depth, edge: front, id: side ? neck.joint.id : parts[0]!.joint.id }
+      ? {
+          axis: depth,
+          edge: front,
+          id: side ? neck.joint.id : parts[0]!.joint.id,
+        }
       : bottom
         ? { axis: 1, edge: min[1], id: bottom.id }
         : undefined;
@@ -1223,7 +1304,10 @@ const reserveWalls = (
       else providers.set({ i, face: wall.face }, ends);
     }
   }
-  const { keep } = reserveEndpoints(new Set<Choice>(), { providers, covered: missing });
+  const { keep } = reserveEndpoints(new Set<Choice>(), {
+    providers,
+    covered: missing,
+  });
   for (const { i, face } of keep) faces[i]!.push(face);
   return keep.size;
 };
@@ -1247,22 +1331,8 @@ const wallEndpoints = (
       joint,
       points.map((v) => scale3(transformPointMat4(inverse, v), 16)),
       2,
-    );
+    ).ends;
   });
-};
-
-const appendFigure = (ctx: Lod2Ctx, plan: ReturnType<typeof figureFaces>, budget: number) => {
-  const skin: NonNullable<ModelLod2Mesh['skin']> = { jointIds: [], joints: [] };
-  const { groups, boxes, faces, gap } = plan;
-  for (const [i, group] of groups.entries()) {
-    const color = regionColor(ctx, group.parts);
-    for (const wall of outlinePlan(ctx.doc, group, boxes[i]!, faces[i]!, gap)) {
-      boxFaces(ctx, wall, color, [wall.face]);
-      bindFarVertices(ctx, skin, group.parts[0]!.binding, wall.binding);
-    }
-    if (ctx.indices.length / 3 > budget) ctx.missing ??= group.parts[0]!.node.id;
-  }
-  return skin;
 };
 
 const retainedPartsDocument = (
@@ -1298,203 +1368,483 @@ const bindFarVertices = (
   }
 };
 
-interface VehiclePart extends Detail {
-  triangles: number;
-  slab: boolean;
-  volume: number;
+interface Solid extends ModelAabb {
+  parts: Detail[];
+  driver: string;
+  /** Faces only cover each other within one emission frame. */
+  frame: string;
+  solid: boolean;
+  fixed: boolean;
+  cost: number;
 }
 
-// A stack with a common cross section is one box. Merge only flush slabs in
-// the same rigid frame, never the empty space between two bodies or blades.
-const joinSlabs = (groups: VehiclePart[][], axis: 0 | 1 | 2) => {
-  const merged: VehiclePart[][] = [];
-  const rows = new Map<string, VehiclePart[][]>();
-  for (const group of groups) {
-    if (!group[0]!.slab) {
-      merged.push(group);
-      continue;
-    }
-    const box = envelope(group);
-    const key = JSON.stringify([
-      group[0]!.driver,
-      ...axes.filter((i) => i !== axis).flatMap((i) => [box.min[i], box.max[i]]),
-    ]);
-    const row = rows.get(key) ?? [];
-    row.push(group);
-    rows.set(key, row);
-  }
-  for (const row of rows.values()) {
-    row.sort((a, b) => envelope(a).min[axis] - envelope(b).min[axis]);
-    let last: VehiclePart[] | undefined;
-    let end = 0;
-    for (const group of row) {
-      const box = envelope(group);
-      if (last && end === box.min[axis]) last.push(...group);
-      else {
-        last = group;
-        merged.push(group);
-      }
-      end = box.max[axis];
-    }
-  }
-  return merged;
-};
-
-const vehicleParts = (a: LodAnalysis) => {
-  const parts: VehiclePart[] = [];
-  for (const box of a.details) {
-    const { node } = box;
-    const p = a.parts.get(node.id)!;
-    if (!p.triCount) continue;
-    const [x, y, z] = sub3(box.max, box.min);
-    const slab =
+const vehicleParts = (
+  a: LodAnalysis,
+  textured?: { owners: ReadonlySet<string>; frame: (node: LodPartNode) => string },
+) => {
+  const boxes: Solid[] = [];
+  for (const p of a.details) {
+    const { node } = p;
+    const size = a.parts.get(node.id)!;
+    if (!size.triCount) continue;
+    const [x, y, z] = sub3(p.max, p.min);
+    const solid =
       node.kind === 'cube' &&
       node.geometryMode === 'axis-box' &&
-      p.exposedTriangles === 12 &&
-      Math.abs(x * y * z * 16 ** 3 - p.volume) < 1e-6;
-    parts.push({ ...box, volume: p.volume, slab, triangles: p.triCount });
+      size.exposedTriangles === 12 &&
+      Math.abs(x * y * z * 16 ** 3 - size.volume) < 1e-6;
+    boxes.push({
+      min: p.min,
+      max: p.max,
+      parts: [p],
+      driver: p.driver,
+      solid,
+      frame: textured?.frame(node) ?? p.driver,
+      fixed: !!textured?.owners.has(node.id),
+      cost: size.exposedTriangles ?? size.triCount,
+    });
   }
-  return parts;
+  return boxes;
 };
 
-// Reserve both bearing faces even for redundant braces in a pair.
-const vehicleBearings = <T extends ModelAabb>(box: T, parts: T[]) => {
-  const lengths = sub3(box.max, box.min);
-  const along = axes.find((axis) => lengths[axis] === Math.max(...lengths))!;
-  const neighbours = parts.filter((p) => p !== box && touches(p, box));
-  const lo = neighbours.find((p) => p.max[along] <= box.min[along] + 1e-7);
-  const hi = neighbours.find((p) => p.min[along] >= box.max[along] - 1e-7);
-  return lo && hi ? [lo, hi] : [];
-};
+const compareSolids = (a: Solid, b: Solid) =>
+  area(b) - area(a) || compareText(a.parts[0]!.node.id, b.parts[0]!.node.id);
 
-const reserveVehicleBodies = <T extends ModelAabb & { driver: string; volume: number }>(
-  boxes: T[],
-) => {
-  const required = new Set<T>();
-  const drivers = new Map<string, typeof boxes>();
-  for (const box of boxes) {
-    const list = drivers.get(box.driver) ?? [];
-    list.push(box);
-    drivers.set(box.driver, list);
-  }
-  // Preserve all six endpoints of each occupied driver and the supports
-  // joining them before spending the remaining slots on surface detail.
-  const extent = envelope(boxes);
-  const reserveBody = (body: typeof boxes) => {
-    const bounds = envelope(body);
-    for (const axis of axes)
-      for (const side of ['min', 'max'] as const)
-        required.add(
-          body.find(
-            (p) =>
-              Math.abs(p[side][axis] - bounds[side][axis]) <=
-              (extent.max[axis] - extent.min[axis]) * VEHICLE_ENDPOINT_RATIO,
-          )!,
-        );
-    const major = body[0]!.volume * 0.015;
-    for (const island of connectedGroups(body))
-      if (island[0]!.volume >= major) required.add(island[0]!);
+const rigidContact = (a: Solid, b: Solid) =>
+  a.driver === b.driver && touches(a, b) && a.parts.some((p) => b.parts.some((q) => touches(p, q)));
+
+// Source silhouettes of one motion frame at the far switch, one cell per pixel.
+interface Silhouette {
+  sides: readonly [0 | 1 | 2, 0 | 1 | 2];
+  min: Vec3;
+  width: number;
+  outline: Uint8Array;
+  empty: ReturnType<typeof summed>;
+  openings: ReturnType<typeof summed>;
+}
+type Silhouettes = ReadonlyMap<string, readonly Silhouette[]>;
+
+const cellRect = ({ sides: [u, v], min }: Pick<Silhouette, 'sides' | 'min'>, box: ModelAabb) => {
+  const cell = (i: 0 | 1 | 2) => {
+    const lo = Math.round((box.min[i] - min[i]) * pixelsPerMeter(2));
+    return [lo, Math.max(lo + 1, Math.round((box.max[i] - min[i]) * pixelsPerMeter(2)))] as const;
   };
-  drivers.forEach(reserveBody);
-  return required;
+  const [x0, x1] = cell(u),
+    [y0, y1] = cell(v);
+  return { x0, x1, y0, y1 };
 };
 
-const vehicleGroups = (parts: VehiclePart[], budget: number, owners?: ReadonlySet<string>) => {
-  const capacity = Math.floor(budget / 12);
-  let groups = parts.map((p) => [p]);
-  for (const axis of axes) {
-    if (groups.length <= capacity) break;
-    groups = joinSlabs(groups, axis);
+const paint = (
+  view: Pick<Silhouette, 'sides' | 'min' | 'width'>,
+  cells: Uint8Array,
+  box: ModelAabb,
+) => {
+  const { x0, x1, y0, y1 } = cellRect(view, box);
+  for (let y = y0; y < y1; y++) cells.fill(1, y * view.width + x0, y * view.width + x1);
+};
+
+// Mark the inside of an empty run between two solids. Small steps may close
+// up to an eighth of it at each rim, so every opening keeps most of its span.
+const spanGaps = (
+  solid: Uint8Array,
+  sides: Uint8Array,
+  start: number,
+  step: number,
+  count: number,
+) => {
+  let last = count;
+  for (let i = 0; i < count; i++) {
+    if (!solid[start + i * step]) continue;
+    const gap = i - last - 1;
+    const rim = gap > 2 ? Math.ceil(gap / 8) : 0;
+    if (gap > 1) for (let k = last + 1 + rim; k < i - rim; k++) sides[start + k * step]!++;
+    last = i;
   }
-  if (groups.length <= capacity && !owners) return groups;
-  const boxes = groups.map((group) => ({
-    ...envelope(group),
-    group,
-    driver: group[0]!.driver,
-    volume: group.reduce((sum, p) => sum + p.volume, 0),
-  }));
-  boxes.sort(
-    (a, b) => b.volume - a.volume || compareText(a.group[0]!.node.id, b.group[0]!.node.id),
+};
+
+// Summed cells answer every join, however many came before it.
+const summed = (width: number, height: number, cell: (i: number) => boolean) => {
+  const row = width + 1;
+  const sum = new Uint32Array(row * (height + 1));
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++)
+      sum[(y + 1) * row + x + 1] =
+        Number(cell(y * width + x)) +
+        sum[y * row + x + 1]! +
+        sum[(y + 1) * row + x]! -
+        sum[y * row + x]!;
+  return ({ x0, x1, y0, y1 }: ReturnType<typeof cellRect>) =>
+    sum[y1 * row + x1]! - sum[y1 * row + x0]! - sum[y0 * row + x1]! + sum[y0 * row + x0]!;
+};
+
+const silhouettes = (boxes: Solid[]): Silhouettes => {
+  const frames = new Map<string, Solid[]>();
+  for (const b of boxes) frames.set(b.driver, [...(frames.get(b.driver) ?? []), b]);
+  return new Map(
+    [...frames].map(([driver, parts]) => {
+      const bounds = envelope(parts);
+      const views = axes.map((axis) => {
+        const sides = [axes[(axis + 1) % 3]!, axes[(axis + 2) % 3]!] as const;
+        const { x1, y1 } = cellRect({ sides, min: bounds.min }, bounds);
+        const [width, height] = [x1 + 1, y1 + 1];
+        const view = { sides, min: bounds.min, width, solid: new Uint8Array(width * height) };
+        for (const p of parts) if (p.solid) paint(view, view.solid, p);
+        const closed = new Uint8Array(view.solid.length);
+        for (let y = 0; y < height; y++) spanGaps(view.solid, closed, y * width, 1, width);
+        for (let x = 0; x < width; x++) spanGaps(view.solid, closed, x, width, height);
+        const empty = summed(width, height, (i) => !view.solid[i]);
+        const openings = summed(width, height, (i) => closed[i] === 2);
+        const outline = view.solid.slice();
+        for (const p of parts) paint(view, outline, p);
+        return { ...view, outline, empty, openings };
+      });
+      return [driver, views];
+    }),
   );
-  const required = reserveVehicleBodies(boxes);
-  const spans = new Set<VehiclePart>();
-  for (const box of boxes) {
-    if (boxes.some((other) => other.driver !== box.driver && touches(other, box)))
-      required.add(box);
-    const contacts = vehicleBearings(box, boxes);
-    if (contacts.length || box.group.some((p) => owners?.has(p.node.id))) {
-      for (const p of box.group) spans.add(p);
-      required.add(box);
-      for (const contact of contacts) required.add(contact);
+};
+
+// The loss is the most empty pixels a rectangular join fills in one projection.
+// Compare with both boxes and with the source, which earlier joins cannot inflate.
+const joinLoss = (a: Solid, b: Solid, views: readonly Silhouette[]) => {
+  const bounds = envelope([a, b]);
+  const span = sub3(bounds.max, bounds.min);
+  const u = sub3(a.max, a.min),
+    v = sub3(b.max, b.min);
+  const overlap = axes.map((i) => u[i] + v[i] - span[i]);
+  if (overlap.filter((x) => x > 1e-7).length < 2) return Infinity;
+  let loss = Math.max(
+    ...axes.map((i) => {
+      const j = axes[(i + 1) % 3]!;
+      const filled = span[i] * span[j] - u[i] * u[j] - v[i] * v[j] + overlap[i]! * overlap[j]!;
+      return filled * pixelsPerMeter(2) ** 2;
+    }),
+  );
+  if (loss < 1e-7) return 0;
+  for (const view of views) {
+    const rect = cellRect(view, bounds);
+    if (view.openings(rect)) return Infinity;
+    loss = Math.max(loss, view.empty(rect));
+  }
+  return loss;
+};
+
+// The first part carries the joined box and its texture. It must be
+// aligned with the box, and the largest one shows the most.
+const joinSolids = (a: Solid, b: Solid): Solid => {
+  const first = a.solid && (!b.solid || area(a.parts[0]!) >= area(b.parts[0]!));
+  const [host, other] = first ? [a, b] : [b, a];
+  const parts = [...host.parts, ...other.parts];
+  return { ...host, ...envelope([a, b]), parts, cost: 12 };
+};
+
+const consolidate = (boxes: Solid[], loss: number, views: Silhouettes) => {
+  const live = new Set(boxes);
+  for (;;) {
+    const pairs: { a: Solid; b: Solid; error: number }[] = [];
+    const parts = [...live].filter((b) => !b.fixed);
+    for (const [i, j] of neighbours(parts, 0, rigidContact)) {
+      const a = parts[i]!,
+        b = parts[j]!;
+      if (!a.solid && !b.solid) continue;
+      const error = joinLoss(a, b, views.get(a.driver)!);
+      if (error <= loss) pairs.push({ a, b, error });
+    }
+    if (!pairs.length) return [...live].sort(compareSolids);
+    for (const { a, b } of pairs.sort((a, b) => a.error - b.error)) {
+      if (!live.has(a) || !live.has(b)) continue;
+      live.delete(a);
+      live.delete(b);
+      live.add(joinSolids(a, b));
     }
   }
-  return allocateVehicle(
-    boxes.map((b) => b.group),
-    new Set([...required].map((b) => b.group)),
-    capacity,
-    !!owners,
-    spans,
+};
+
+// Split the face around the footprint of a neighbouring solid.
+// Each surviving rectangle is an actual pair of indexed triangles.
+const subtractFace = (face: ModelAabb, other: ModelAabb, axis: number) => {
+  const sides = axes.filter((i) => i !== axis);
+  if (sides.some((i) => other.min[i] >= face.max[i] || other.max[i] <= face.min[i])) return [face];
+  const pieces: ModelAabb[] = [];
+  const min: [number, number, number] = [...face.min],
+    max: [number, number, number] = [...face.max];
+  for (const i of sides) {
+    if (min[i] < other.min[i]) {
+      const edge: [number, number, number] = [...max];
+      edge[i] = other.min[i];
+      pieces.push({ min: [...min], max: edge });
+      min[i] = edge[i];
+    }
+    if (max[i] > other.max[i]) {
+      const edge: [number, number, number] = [...min];
+      edge[i] = other.max[i];
+      pieces.push({ min: edge, max: [...max] });
+      max[i] = edge[i];
+    }
+  }
+  return pieces;
+};
+
+const boxExterior = (box: Solid, index: number, boxes: Solid[]) => {
+  if (!box.solid) return { cost: box.cost, walls: [] };
+  const neighbours = boxes.filter(
+    (b) => b !== box && b.solid && b.frame === box.frame && touches(b, box),
+  );
+  const walls = CUBE_FACE_DIRECTIONS.flatMap((face) => {
+    const normal = CUBE_FACE_FRAMES[face].normal;
+    const axis = axes.find((i) => normal[i])!;
+    const [end, start] = normal[axis] > 0 ? (['max', 'min'] as const) : (['min', 'max'] as const);
+    const edge = box[end][axis];
+    let pieces: ModelAabb[] = [box];
+    // Coplanar walls must not overlap. A buried one only goes if that saves a face.
+    for (const b of neighbours) {
+      if ((b[start][axis] - edge) * normal[axis] > 0) continue;
+      const beyond = (b[end][axis] - edge) * normal[axis];
+      if (beyond < 0 || (beyond === 0 && boxes.indexOf(b) > index)) continue;
+      const open = pieces.flatMap((p) => subtractFace(p, b, axis));
+      if (beyond === 0 || open.length <= pieces.length) pieces = open;
+    }
+    return pieces.map((p) => ({ ...p, face }));
+  });
+  return { cost: walls.length * 2, walls };
+};
+
+interface Exterior {
+  boxes: Solid[];
+  faces: ReturnType<typeof boxExterior>[];
+  cost: number;
+}
+
+// Added boxes only change the walls of the boxes they touch.
+const exterior = (added: Solid[], plan?: Exterior): Exterior => {
+  const boxes = [...(plan?.boxes ?? []), ...added];
+  const faces = boxes.map((box, i) => {
+    const known = plan?.faces[i];
+    return known && !added.some((b) => touches(b, box)) ? known : boxExterior(box, i, boxes);
+  });
+  return { boxes, faces, cost: faces.reduce((n, f) => n + f.cost, 0) };
+};
+
+interface Supports {
+  /** The next part on the shortest way to the root of an island. */
+  path: Map<Solid, Solid>;
+  corners: Map<Solid, { other: Solid; posts: Solid[] }[]>;
+}
+
+// Parallel supports between two bodies carry them at their outer corners.
+// Those between the corners compete for the budget like any other part.
+const cornerSupports = (island: Solid[], corners: Supports['corners']) => {
+  const spans = new Map<string, { axis: 0 | 1 | 2; ends: [Solid, Solid]; braces: Solid[] }>();
+  for (const box of island) {
+    const lengths = sub3(box.max, box.min);
+    const axis = axes.find((i) => lengths[i] === Math.max(...lengths))!;
+    const ends = island.filter(
+      (b) =>
+        b !== box &&
+        touches(box, b) &&
+        axes.every((i) => i === axis || (b.min[i] < box.max[i] && b.max[i] > box.min[i])),
+    );
+    const lo = ends.find((b) => b.max[axis] <= box.min[axis] + 1e-7);
+    const hi = ends.find((b) => b.min[axis] >= box.max[axis] - 1e-7);
+    if (!lo || !hi) continue;
+    const key = [axis, island.indexOf(lo), island.indexOf(hi)].join();
+    const span = spans.get(key) ?? { axis, ends: [lo, hi], braces: [] };
+    span.braces.push(box);
+    spans.set(key, span);
+  }
+  for (const { axis, ends, braces } of spans.values()) {
+    const [u, v] = axes.filter((i) => i !== axis);
+    const posts = [1, -1].flatMap((x) =>
+      [1, -1].map((y) => {
+        const reach = (b: Solid) => x * (b.min[u!] + b.max[u!]) + y * (b.min[v!] + b.max[v!]);
+        return braces.reduce((a, b) => (reach(b) > reach(a) + 1e-7 ? b : a));
+      }),
+    );
+    for (const [end, other] of [ends, [...ends].reverse()] as [Solid, Solid][])
+      corners.set(end, [...(corners.get(end) ?? []), { other, posts }]);
+  }
+};
+
+const islandsOf = (boxes: Solid[]) => connectedGroups(boxes, 0, rigidContact);
+
+const middleVehicle = (
+  document: ProjectDocument,
+  a: LodAnalysis,
+  owners: ReadonlySet<string>,
+  budget: number,
+  projection: Projection,
+) => {
+  const isOpaque = createFaceOpacityCheck(document);
+  // The textured tier culls faces between opaque cubes of the same parent.
+  const frame = (node: LodPartNode) =>
+    node.kind === 'cube' && CUBE_FACE_DIRECTIONS.every((d) => isOpaque(node.faces[d]))
+      ? `parent:${node.parentId}`
+      : node.id;
+  const plan = rigidOutline(vehicleParts(a, { owners, frame }), a, projection, budget);
+  budget -= plan.cost;
+  const groups: Detail[][] = [];
+  for (const b of plan.boxes) {
+    const extra =
+      b.parts.reduce((n, p) => n + (a.parts.get(p.node.id)!.exposedTriangles ?? 0), 0) - b.cost;
+    if (b.parts.length > 1 && extra <= budget) {
+      budget -= extra;
+      groups.push(...b.parts.map((p) => [p]));
+    } else groups.push(b.parts);
+  }
+  return texturedGroups(groups, a.worlds);
+};
+
+// Connect every part through the original contact graph. A long run
+// of trim against one wall does not create new load paths.
+const supportsOf = (islands: Solid[][]): Supports => {
+  const supports: Supports = { path: new Map(), corners: new Map() };
+  const { path, corners } = supports;
+  for (const island of islands) {
+    const root = island[0]!;
+    const queue = [root];
+    for (const p of queue)
+      for (const b of island) {
+        if (b === root || path.has(b) || !rigidContact(p, b)) continue;
+        path.set(b, p);
+        queue.push(b);
+      }
+    cornerSupports(island, corners);
+  }
+  return supports;
+};
+
+// A part brings its way to the chosen ones, and the corner
+// supports of every pair of bodies that it completes.
+const missingParts = (b: Solid, chosen: ReadonlySet<Solid>, { path, corners }: Supports) => {
+  const parts = new Set<Solid>();
+  for (let p: Solid | undefined = b; p && !chosen.has(p); p = path.get(p)) parts.add(p);
+  for (const p of [...parts])
+    for (const { other, posts } of corners.get(p) ?? [])
+      if (chosen.has(other) || parts.has(other))
+        for (const post of posts) if (!chosen.has(post)) parts.add(post);
+  return [...parts];
+};
+
+const projectedSolid = (b: Solid, a: LodAnalysis, projection: Projection) => {
+  const joint = b.driver || b.parts[0]!.binding!;
+  const inverse = joint && invertAffineMat4(a.worlds.get(joint)!);
+  const corners = [
+    ...cubeFaceCorners('up', b.min, b.max),
+    ...cubeFaceCorners('down', b.min, b.max),
+  ];
+  return projection.project(
+    joint,
+    corners.map((v) => scale3(inverse ? transformPointMat4(inverse, v) : v, 16)),
+    2,
   );
 };
 
-const allocateVehicle = (
-  groups: VehiclePart[][],
-  required: Set<VehiclePart[]>,
-  capacity: number,
-  textured: boolean,
-  spans: Set<VehiclePart>,
+const reserveSolids = (
+  boxes: Solid[],
+  scores: Map<Solid, ReturnType<Projection['project']>>,
+  a: LodAnalysis,
+  projection: Projection,
 ) => {
-  const selected: VehiclePart[][] = [];
-  let free = capacity - required.size;
-  for (const group of groups) {
-    if (!required.has(group)) {
-      if (free <= 0) continue;
-      free--;
+  for (const b of boxes) if (!scores.has(b)) scores.set(b, projectedSolid(b, a, projection));
+  boxes.sort((p, q) => scores.get(q)!.score - scores.get(p)!.score || compareSolids(p, q));
+  const providers = new Map(boxes.map((b) => [b, scores.get(b)!.ends]));
+  const islands = islandsOf(boxes);
+  const required = new Set(islands.map((g) => g[0]!));
+  for (const b of boxes) if (b.fixed) required.add(b);
+  const { keep: ends } = reserveEndpoints(required, {
+    providers,
+    covered: new Uint8Array(projection.capacity).fill(1),
+  });
+  const supports = supportsOf(islands);
+  const keep = new Set<Solid>();
+  for (const b of ends) for (const p of missingParts(b, keep, supports)) keep.add(p);
+  return { keep, scores, supports };
+};
+
+// Spend on the pixels a part and its missing supports still add to the
+// outline of their frame. Covered relief only competes for what is left.
+const spendSolids = (
+  boxes: Solid[],
+  { keep, scores, supports }: ReturnType<typeof reserveSolids>,
+  views: Silhouettes,
+  budget: number,
+) => {
+  const chosen = new Set(keep);
+  const covered = new Map(
+    [...views].map(([id, v]) => [id, v.map((s) => new Uint8Array(s.outline.length))]),
+  );
+  const cover = (b: Solid) => {
+    views.get(b.driver)!.forEach((v, i) => paint(v, covered.get(b.driver)![i]!, b));
+  };
+  keep.forEach(cover);
+  const missing = (b: Solid) => missingParts(b, chosen, supports);
+  const uncovered = (b: Solid) => {
+    let open = 0,
+      total = 0;
+    for (const [i, view] of views.get(b.driver)!.entries()) {
+      const cells = covered.get(b.driver)![i]!;
+      const { x0, x1, y0, y1 } = cellRect(view, b);
+      for (let y = y0; y < y1; y++)
+        for (let x = x0; x < x1; x++) open += 1 - cells[y * view.width + x]!;
+      total += (x1 - x0) * (y1 - y0);
     }
-    // Reserve the block first. Only the extra exposed faces cost more for a textured stack.
-    const extra = Math.max(0, Math.ceil(group.reduce((sum, p) => sum + p.triangles, 0) / 12) - 1);
-    if (textured && group.length > 1 && extra <= free) {
-      selected.push(...group.map((p) => [p]));
-      free -= extra;
-    } else selected.push(group);
-  }
-  if (required.size > capacity) compactVehicle(selected, groups, required, spans, capacity);
-  return selected;
+    return open / total;
+  };
+  const score = (b: Solid) => {
+    const parts = missing(b);
+    const gain = parts.reduce((n, p) => n + scores.get(p)!.score * (uncovered(p) + 0.01), 0);
+    return parts.length ? gain / parts.reduce((n, p) => n + p.cost, 0) : 0;
+  };
+  return spendOutline(
+    exterior([...keep]),
+    boxes.filter((b) => !keep.has(b)).map((item) => ({ item, score: () => score(item) })),
+    budget,
+    (p, b) => {
+      const parts = missing(b);
+      const next = parts.length ? exterior(parts, p) : p;
+      if (next.cost <= budget)
+        for (const q of parts) {
+          chosen.add(q);
+          cover(q);
+        }
+      return next;
+    },
+  );
 };
 
-const compactVehicle = (
-  selected: VehiclePart[][],
-  groups: VehiclePart[][],
-  required: ReadonlySet<VehiclePart[]>,
-  spans: ReadonlySet<VehiclePart>,
-  capacity: number,
-) => {
-  // Thin trim between two selected surfaces must participate in the contact merge.
-  for (const g of groups) {
-    if (required.has(g)) continue;
-    const near = selected.filter(
-      (q) => q[0]!.driver === g[0]!.driver && touches(envelope(q), envelope(g)),
-    );
-    if (near.length >= 2) selected.push(g);
-  }
-  while (selected.length > capacity) {
-    const joined = mergeContact(
-      selected,
-      undefined,
-      (a, b) =>
-        a[0]!.slab &&
-        area(envelope([...a, ...b])) <= [...a, ...b].reduce((sum, p) => sum + area(p), 0) &&
-        a[0]!.driver === b[0]!.driver &&
-        ![...a, ...b].some((p) => spans.has(p)),
-    );
-    if (!joined) break;
-  }
+const outlineError = (views: Silhouettes, boxes: Solid[]) => {
+  let error = 0;
+  for (const [driver, frame] of views)
+    for (const view of frame) {
+      const cells = new Uint8Array(view.outline.length);
+      for (const b of boxes) if (b.driver === driver) paint(view, cells, b);
+      for (const [i, cell] of cells.entries()) error += cell ^ view.outline[i]!;
+    }
+  return error;
 };
 
-const middleVehicle = (a: LodAnalysis, owners: ReadonlySet<string>, budget: number) => {
-  const parts = vehicleParts(a);
-  for (const p of parts) if (owners.has(p.node.id)) p.slab = false;
-  return texturedGroups(vehicleGroups(parts, budget, owners), a.worlds);
+// Join only as far as it helps: the admissible outline closest to the source wins.
+const rigidOutline = (boxes: Solid[], a: LodAnalysis, projection: Projection, budget: number) => {
+  const views = silhouettes(boxes);
+  const scores = new Map<Solid, ReturnType<Projection['project']>>();
+  let best: { plan: Exterior; error: number } | undefined;
+  // No join can fill more pixels than its frame has.
+  const pixels = Math.max(0, ...[...views.values()].flat().map((v) => v.outline.length));
+  for (let loss = 0; loss <= pixels; loss = loss * 2 || 1) {
+    boxes = consolidate(boxes, loss, views);
+    const reserved = reserveSolids(boxes, scores, a, projection);
+    let plan = exterior([...reserved.keep]);
+    // A distant tier never costs more than the near one it replaces.
+    if (plan.cost <= budget)
+      plan = spendSolids(boxes, reserved, views, Math.min(budget, a.lod0TriCount));
+    // Without an admissible plan the cheapest one explains the rejection.
+    const error = plan.cost > budget ? Infinity : outlineError(views, plan.boxes);
+    if (!best || error < best.error || (error === best.error && plan.cost < best.plan.cost))
+      best = { plan, error };
+    // Coarser joins cannot improve a complete outline or one already past its best.
+    else if (best.error < Infinity) break;
+    if (!error || (plan.boxes.length === boxes.length && plan.cost <= budget)) break;
+  }
+  return best!.plan;
 };
 
 const detailSelection = (a: LodAnalysis, budget: number, owners?: ReadonlySet<string>) => {
@@ -1553,18 +1903,57 @@ const reduceDetails = (groups: Detail[][], kept: Set<string>) => {
   return mergeContact(groups, supports, (a, b) => a[0]!.driver === b[0]!.driver);
 };
 
-const appendDetails = (ctx: Lod2Ctx, groups: Detail[][], simplify: boolean) => {
-  const skin: ModelLod2Mesh['skin'] = { jointIds: [], joints: [] };
-  for (const group of groups) {
-    const { node } = group[0]!;
-    if (group.length > 1 || (simplify && node.kind === 'cylinder'))
-      boxFaces(ctx, envelope(group), regionColor(ctx, group));
-    else appendLod2Prims(ctx, node, ctx.worlds.get(node.id)!);
-    const part = group[0]!;
-    const joint = group.length > 1 && part.driver ? part.driver : part.binding;
-    if (joint) bindFarVertices(ctx, skin, joint);
+interface FarGroup {
+  parts: Detail[];
+  binding?: string;
+  walls?: (ModelAabb & { face: CubeFaceDirection; binding?: WallEdge })[];
+  /** A closed box shows each wall from one side, in the colour of that side. */
+  facing?: boolean;
+}
+
+const appendFar = (ctx: Lod2Ctx, groups: FarGroup[], budget: number) => {
+  const skin: NonNullable<ModelLod2Mesh['skin']> = { jointIds: [], joints: [] };
+  for (const { parts, binding, walls, facing } of groups) {
+    const { node } = parts[0]!;
+    if (walls) {
+      const color = regionColor(ctx, parts);
+      for (const wall of walls) {
+        boxFaces(ctx, wall, facing ? regionColor(ctx, parts, wall.face) : color, [wall.face]);
+        if (binding) bindFarVertices(ctx, skin, binding, wall.binding);
+      }
+    } else {
+      if (parts.length > 1) boxFaces(ctx, envelope(parts), regionColor(ctx, parts));
+      else appendLod2Prims(ctx, node, ctx.worlds.get(node.id)!);
+      if (binding) bindFarVertices(ctx, skin, binding);
+    }
+    if (ctx.indices.length / 3 > budget) ctx.missing ??= node.id;
   }
   return skin.joints.length ? skin : undefined;
+};
+
+const farGroups = (
+  doc: ProjectDocument,
+  groups: Detail[][],
+  plan: ReturnType<typeof figureFaces> | undefined,
+  vehicle: Exterior | undefined,
+): FarGroup[] => {
+  if (plan)
+    return plan.groups.map((g, i) => ({
+      parts: g.parts,
+      binding: g.parts[0]!.binding,
+      walls: outlinePlan(doc, g, plan.boxes[i]!, plan.faces[i]!, plan.gap),
+    }));
+  if (vehicle)
+    return vehicle.boxes.map((b, i) => ({
+      parts: b.parts,
+      binding: b.driver || b.parts[0]!.binding,
+      walls: b.solid ? vehicle.faces[i]!.walls : undefined,
+      facing: true,
+    }));
+  return groups.map((parts) => ({
+    parts,
+    binding: (parts.length > 1 && parts[0]!.driver) || parts[0]!.binding,
+  }));
 };
 
 // Exact geometry first, then same-frame contact merges. When the drivers
@@ -1575,10 +1964,8 @@ function* detailPlans(
   groups: Detail[][],
   kept: Set<string>,
   budget: number,
-  vehicle: boolean,
 ) {
   yield undefined;
-  if (vehicle) return;
   while (reduceDetails(groups, kept)) yield undefined;
   if (!a.anchors.size) return;
   const parts: Region[] = [];
@@ -1597,21 +1984,24 @@ export function* modelLod2Candidates(
   document: ProjectDocument,
   lod: typeof MODEL_LOD,
   a: LodAnalysis,
-  figure: ProjectedFigure | undefined,
+  projection: Projection | undefined,
 ): Generator<ModelLod2Mesh | { required: number; budget: number; missing?: string }> {
   const target = Math.min(Math.floor(a.lod0TriCount * lod.targetLod1Ratio), lod.maxLod2Triangles);
-  const vehicle = isVehicle(lod) ? vehicleGroups(vehicleParts(a), lod.maxLod2Triangles) : undefined;
-  const regions = figure?.parts;
-  const parts = regions ?? vehicle?.flat();
+  const figure = a.regions && { parts: a.regions.parts, ...projection! };
+  const budget = figure && !('enforceLods' in lod) ? target : lod.maxLod2Triangles;
+  const vehicle = isVehicle(lod)
+    ? rigidOutline(vehicleParts(a), a, projection!, budget)
+    : undefined;
+  const parts = figure?.parts ?? vehicle?.boxes.flatMap((b) => b.parts);
   const kept = parts ? new Set(parts.map((p) => p.node.id)) : detailSelection(a, target);
-  const groups =
-    vehicle ?? (regions ? [] : a.details.filter((p) => kept.has(p.node.id)).map((p) => [p]));
-  const budget = regions && !('enforceLods' in lod) ? target : lod.maxLod2Triangles;
+  const groups = parts ? [] : a.details.filter((p) => kept.has(p.node.id)).map((p) => [p]);
   const rasters: Lod2Ctx['rasters'] = new Map();
   const colorsCache: Lod2Ctx['colorsCache'] = new Map();
   const plans = figure
     ? farFigure(document, figure, budget, 'enforceLods' in lod, a.worlds)
-    : detailPlans(document, a, groups, kept, budget, !!vehicle);
+    : vehicle
+      ? [undefined]
+      : detailPlans(document, a, groups, kept, budget);
   let excess: { required: number; budget: number; missing?: string } | undefined;
   for (const plan of plans) {
     const opts = lodGeometryOptions(
@@ -1628,9 +2018,7 @@ export function* modelLod2Candidates(
       colors: [],
       indices: [],
     };
-    const skin = plan
-      ? appendFigure(ctx, plan, budget)
-      : appendDetails(ctx, groups, !!vehicle && a.lod0TriCount > budget);
+    const skin = appendFar(ctx, farGroups(document, groups, plan, vehicle), budget);
     const { positions, normals, colors, indices } = ctx;
     const required = indices.length / 3;
     if (required > budget) {
