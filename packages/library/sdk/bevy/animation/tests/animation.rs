@@ -148,6 +148,7 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
         "{error}"
     );
     use ashfox_bevy_foundation::assets::game::parse_game_manifest;
+    use ashfox_pose::{Mat4, Pose, hitzones_at, match_zone, read_document};
     use serde_json::{from_value, json};
     let mut pack = pack;
     pack["assets"][0].as_object_mut().unwrap().remove("states");
@@ -170,11 +171,28 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     ] {
         pack["assets"][0]["colliders"]["hitzones"] = zones.clone();
         let manifest = parse_game_manifest(pack.to_string().as_bytes(), &"manifest.json".into());
-        let pose = ashfox_pose::read_document(&rig, &[], from_value(zones).unwrap());
+        let pose = read_document(&rig, &[], from_value(zones).unwrap());
         for error in [manifest.err().map(|e| e.to_string()), pose.err()] {
             assert_eq!(error.is_some(), bad.is_some(), "{error:?}");
             if let Some(i) = bad {
                 assert!(error.unwrap().contains(&format!("hitzones[{i}]")));
+            }
+        }
+    }
+    for (r, outside) in [(0.001, 0.003), (1., 1.000001), (2e19, 3e19)] {
+        for (mut zone, cap) in [(sphere.clone(), false), (capsule.clone(), true)] {
+            zone["radius"] = json!(r);
+            if cap {
+                zone["height"] = json!(4. * r);
+            }
+            let rig = read_document(&rig, &[], from_value(json!([zone])).unwrap()).unwrap();
+            let pose = Pose::from_world(&rig, vec![Mat4::IDENTITY]).unwrap();
+            let zones = hitzones_at(&pose, Mat4::IDENTITY).unwrap();
+            let hit = |p| match_zone(&zones, None, None, Some(p));
+            for axis in [Vec3::X, Vec3::Y, -Vec3::Y] {
+                let offset = if cap && axis.y != 0. { r as f32 } else { 0. };
+                let hits = [r as f32 / 2., r as f32, outside].map(|d| hit(axis * (offset + d)));
+                assert_eq!(hits, [Some(0), Some(0), None], "{zone} {axis}");
             }
         }
     }

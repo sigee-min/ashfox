@@ -141,20 +141,21 @@ fn visit_shapes<'a>(
 }
 impl WorldZone<'_> {
     pub fn contains(&self, point: Vec3) -> bool {
-        let mut p = self.inverse.transform_point3(point);
         let z = self.zone;
-        if let Some(r) = z.radius.filter(|_| !matches!(z.shape, HitShape::Box)) {
-            if matches!(z.shape, HitShape::Capsule) {
-                let half = (z.height.unwrap() * 0.5 - r).max(0.) as f32;
-                p.y -= p.y.clamp(-half, half);
-            }
-            return p.length_squared() <= (r * r) as f32 + 1e-5;
+        if matches!(z.shape, HitShape::Box) {
+            let half = z.size.unwrap().map(|v| v as f32 * 0.5 + 1e-5);
+            let p = self.inverse.transform_point3(point);
+            return p.abs().cmple(Vec3::from_array(half)).all();
         }
-        p.abs()
-            .cmple(Vec3::from_array(
-                z.size.unwrap().map(|v| v as f32 * 0.5 + 1e-5),
-            ))
-            .all()
+        // Widen before transforming and squaring. Allow one rounding of an f32 surface point.
+        let mut p = self.inverse.as_dmat4().transform_point3(point.as_dvec3());
+        p /= 1. + 0.5 * f64::from(f32::EPSILON);
+        let r = z.radius.unwrap();
+        if matches!(z.shape, HitShape::Capsule) {
+            let half = (z.height.unwrap() * 0.5 - r).max(0.);
+            p.y -= p.y.clamp(-half, half);
+        }
+        p.length() <= r
     }
 }
 pub fn match_zone(

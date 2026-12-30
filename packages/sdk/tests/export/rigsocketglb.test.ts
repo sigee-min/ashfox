@@ -858,6 +858,20 @@ model b {
     const { bytes } = await exportModelProductToGlb(region);
     const sample = sampler.readPoseRig(bytes, [hit]).sample([]);
     assert.ok(sampler.poseHit(sample, instance, [4, 3.4375, 0]));
+    const hitRig = { nodes: [{ extras: { ashfox: { id: hit.bone } } }] };
+    const body = { ...hit, id: 'body', localCenter: [0, 0, 0] as const };
+    for (const shape of ['sphere', 'capsule'] as const) {
+      const target = (radius: number) => {
+        const tip = { ...body, id: shape, shape, radius, height: 4 * radius, multiplier: 2 };
+        return sampler.readPoseRig(new Uint8Array(), [tip, body], hitRig).sample([]);
+      };
+      const small = target(0.001);
+      const identity = Array.from(small.world);
+      assert.equal(sampler.poseHit(small, identity, [0.003, 0, 0])?.id, 'body');
+      assert.equal(sampler.poseHit(target(2e19), identity, [3e19, 0, 0]), undefined);
+      assert.equal(sampler.poseHit(small, instance, [4.006, 1, 0])?.id, 'body');
+      assert.equal(sampler.poseHit(small, instance, [4, 1, 0])?.id, shape);
+    }
     const inherited = build(rigZone(shared + hip));
     const local = build(modelZone(shared));
     const plain = build(custom);
