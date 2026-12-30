@@ -1721,12 +1721,8 @@ class RegionalWorld {
   }
 
   private async updateStill(camera: THREE.Camera, time: number): Promise<void> {
-    await this.voxels?.contacts.runtime.settleProjection();
+    await this.voxels?.settleStill();
     this.life.signal.throwIfAborted();
-    if (this.voxels && !this.voxels.projectionReady())
-      throw (
-        this.voxels.contacts.runtime.projectionError ?? new Error('Voxel projection unavailable')
-      );
     this.water.time.value = 0;
     this.clock.value = 0;
     this.weather.reset();

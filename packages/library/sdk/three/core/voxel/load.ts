@@ -238,6 +238,12 @@ function stageVoxelCover(
   const settled = () => active.signature === requested.signature && linked.arena.current();
   return {
     stage,
+    async settleStill() {
+      await recover();
+      await linked.runtime.settleProjection();
+      if (linked.runtime.projectionError) throw linked.runtime.projectionError;
+      if (!linked.arena.current()) throw new Error('Voxel projection unavailable');
+    },
     replace,
     has: (key: string) => active.keys.has(key),
     settled,
