@@ -19,7 +19,12 @@
  * before precision approaches the smallest feature or gap.
  */
 import { requireSimulationModule } from './simulation.ts';
-import { REGIONAL_WATER_BODY_CAPACITY, regionalChunkKey } from './regionalIndex.ts';
+import {
+  REGIONAL_WATER_BODY_CAPACITY,
+  regionalChunkKey,
+  spatialBuiltins,
+  validAuthoredLayer,
+} from './regionalIndex.ts';
 import { spaceListError, type GameSolid, type GameSpace } from './gameNested.ts';
 import type {
   Box16,
@@ -31,17 +36,14 @@ import type {
 
 export type SpatialPoint = readonly [number, number, number];
 type SpatialBounds = { readonly min: SpatialPoint; readonly max: SpatialPoint };
-const layers = ['terrain', 'bridge', 'structure', 'door', 'model', 'water', 'trigger'] as const;
-export type Layer = (typeof layers)[number] | { readonly authored: string };
-export function validSpatialLayer(layer: Layer) {
-  if (typeof layer === 'string') return layers.includes(layer);
+export type Layer = (typeof spatialBuiltins)[number] | { readonly authored: string };
+function validSpatialLayer(layer: Layer) {
+  if (typeof layer === 'string') return spatialBuiltins.includes(layer);
   return (
     !!layer &&
     Object.keys(layer).length === 1 &&
     Object.hasOwn(layer, 'authored') &&
-    typeof layer.authored === 'string' &&
-    /^[A-Za-z_][A-Za-z0-9_]*$/.test(layer.authored) &&
-    !layers.some((name) => name === layer.authored)
+    validAuthoredLayer(layer.authored)
   );
 }
 /** Local sixteenths, including fractional details. Surface is a material or terrain array layer.
@@ -119,12 +121,6 @@ function validMedium(m: SpatialMedium) {
     (m.effect === null || spatialName(m.effect)) &&
     (m.outlet === null || (spatialName(m.outlet) && m.id !== m.outlet))
   );
-}
-
-/** Accumulate the product's declarations from each verified spatial.json archetype. */
-export function spatialLayerNames(body: SpatialBody, names = new Set<string>()) {
-  for (const [layer] of body.boxes) if (typeof layer !== 'string') names.add(layer.authored);
-  return names;
 }
 
 export function readSpatial(bytes: Uint8Array, terrain = false): SpatialBody {
@@ -255,9 +251,6 @@ export class SpatialSweep {
   readonly point: [number, number, number] = [0, 0, 0];
   readonly normal: [number, number, number] = [0, 0, 0];
   private filter?: readonly Layer[];
-  declaredBy(names: ReadonlySet<string>) {
-    return !this.filter || this.filter.every((l) => typeof l === 'string' || names.has(l.authored));
-  }
   accepts(layer: Layer) {
     if (!this.filter) return true;
     if (typeof layer === 'string') return this.filter.includes(layer);
@@ -272,11 +265,21 @@ export class SpatialSweep {
     }
     return this.buffer;
   }
-  prepare({ origin, probe, path, limit, layers: filter }: SpatialQuery) {
+  prepare(
+    { origin, probe, path, limit, layers: filter }: SpatialQuery,
+    names: ReadonlySet<string>,
+  ) {
     const api = (this.api ??= new WebAssembly.Instance(requireSimulationModule())
       .exports as SpatialAbi);
     this.filter = filter;
-    if (filter && !filter.every(validSpatialLayer)) return false;
+    if (
+      filter &&
+      !filter.every(
+        (layer) =>
+          validSpatialLayer(layer) && (typeof layer === 'string' || names.has(layer.authored)),
+      )
+    )
+      return false;
     if (path.kind !== 'cast' && path.kind !== 'ground' && path.kind !== 'overlap') return false;
     if (!finite(origin) || !Number.isSafeInteger(limit) || limit <= 0) return false;
     const shape = probeVector(probe);
@@ -581,11 +584,10 @@ export function querySpatial(
   cast = new SpatialSweep(),
 ): SpatialResult {
   const { revision, blockMeters } = snapshot;
-  if (!cast.prepare(query)) return { revision, status: 'invalid', hits: [] };
+  if (!cast.prepare(query, snapshot.layerNames)) return { revision, status: 'invalid', hits: [] };
   const instances = candidates(snapshot, cast);
   if (!instances) return { revision, status: 'unknown', hits: [] };
   const hits: SpatialHit[] = [];
-  if (!cast.declaredBy(snapshot.layerNames)) return { revision, status: 'invalid', hits: [] };
   for (const entity of instances.values()) {
     if (entity.id === query.exclude) continue;
     inspect(entity, blockMeters, query, cast, hits);

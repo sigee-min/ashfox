@@ -799,7 +799,24 @@ export interface RegionalFlight {
   readonly extent: { readonly down: number; readonly up: number };
 }
 
+export const spatialBuiltins = [
+  'terrain',
+  'bridge',
+  'structure',
+  'door',
+  'model',
+  'water',
+  'trigger',
+] as const;
+
+export const validAuthoredLayer = (name: string) =>
+  typeof name === 'string' &&
+  /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) &&
+  !spatialBuiltins.some((builtin) => builtin === name);
+
 export interface RegionalHeader {
+  /** Sorted, unique names from all spatial.json files. Omitted when empty. */
+  readonly authoredLayers?: readonly string[];
   readonly format: typeof REGIONAL_INDEX_FORMAT;
   /** Digest of the sources the world was built from. */
   readonly revision: string;
@@ -1025,6 +1042,7 @@ const HEADER_WIRE: WireTable = {
   tileBlocks: wireRequired('count'),
   bounds: wireRequired('record'),
   rootLevel: wireRequired('index'),
+  authoredLayers: wireOptional('list'),
   roots: wireRequired('list'),
   scene: wireRequired('record'),
   arrays: wireRequired('record'),
@@ -1895,6 +1913,13 @@ export function checkRegionalDesign(
 
 export const readRegionalHeader = (line: string): RegionalHeader => {
   const header = checked<RegionalHeader>(JSON.parse(line), HEADER_WIRE, 'header');
+  const names = header.authoredLayers;
+  if (
+    names &&
+    (!names.length ||
+      names.some((name, i) => !validAuthoredLayer(name) || (i > 0 && names[i - 1]! >= name)))
+  )
+    fail('invalid authoredLayers');
   checkFile(header.scene, 'scene');
   const { terrain, archetype: shared } = header.arrays;
   checkArray(terrain, {}, 'terrain array');

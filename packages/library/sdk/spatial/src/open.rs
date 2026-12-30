@@ -297,23 +297,23 @@ pub async fn open(
     let frames = Instances::read(&reader, index.clone()).await?;
     let mut rows = BTreeMap::new();
     let mut terrain = BTreeMap::new();
-    let mut layers = SpatialLayers::default();
-    let mut bodies = Vec::with_capacity(h.archetypes.len());
-    for a in &h.archetypes {
-        let file = a.spatial_file()?;
-        let body = read_structure(
-            &reader.file(&file.path, file.bytes, &file.sha256)?,
-            a.voxels.is_some(),
-        )?;
-        layers.include(&body);
-        bodies.push(body);
-    }
+    let mut bodies = BTreeMap::new();
     for (&key, tile) in index.tiles.iter().filter(|(k, _)| h.bounds.contains(**k)) {
         if tile.voxels.is_none() {
             return fail("missing voxel directory");
         }
         let sections = (&reader).sections(tile, &["placements", "spatial"]).await?;
         let list = tile.read_placements(&sections, h)?;
+        for p in &list {
+            if let std::collections::btree_map::Entry::Vacant(e) = bodies.entry(p.archetype) {
+                let a = &h.archetypes[p.archetype];
+                let file = a.spatial_file()?;
+                e.insert(read_structure(
+                    &reader.file(&file.path, file.bytes, &file.sha256)?,
+                    a.voxels.is_some(),
+                )?);
+            }
+        }
         rows.insert(key.chunk_key(&revision.world), list);
         terrain.insert(key, read_terrain(&sections, true, None)?);
     }
@@ -348,7 +348,7 @@ pub async fn open(
         h.block_meters,
         h.tile_blocks,
         Default::default(),
-        layers,
+        h.authored_layers.clone(),
     )?;
     world.bind_voxels(cells.pin());
     let mut placements = BTreeMap::new();
@@ -359,7 +359,7 @@ pub async fn open(
             h,
             &body,
             |k| rows.get(k).map(Vec::as_slice),
-            |i| bodies.get(i),
+            |i| bodies.get(&i),
         )
         .ok_or("incomplete spatial leaf")?;
         for item in items.iter().skip(1) {

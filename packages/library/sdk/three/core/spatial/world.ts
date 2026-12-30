@@ -414,7 +414,7 @@ export class SpatialWorld {
     if (this.disposed) return 'unknown';
     this.allowance = Math.min(this.credit.remaining, this.budget.call);
     if (!this.charge(1 + (q.layers?.length ?? 0))) return 'truncated';
-    if (!this.sweep.prepare(q)) return 'invalid';
+    if (!this.sweep.prepare(q, this.layerNames)) return 'invalid';
     const span = this.sweep.tiles(this.side);
     if (!span) return 'unknown';
     const { x0, z0, x1, z1 } = span;
@@ -422,7 +422,6 @@ export class SpatialWorld {
     if (!this.charge(cells)) return 'truncated';
     for (let z = z0; z <= z1; z++)
       for (let x = x0; x <= x1; x++) if (!this.rows.get(z)?.has(x)) return 'unknown';
-    if (!this.sweep.declaredBy(this.layerNames)) return 'invalid';
     for (let z = z0; z <= z1; z++)
       for (let x = x0; x <= x1; x++) {
         if (!this.visitCell(this.rows.get(z)!.get(x)!, q)) return 'truncated';

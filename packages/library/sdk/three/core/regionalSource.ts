@@ -32,7 +32,6 @@ import {
   type RegionalVoxelDirectory,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
-import { readSpatial, spatialLayerNames } from '../../spec/spatial';
 import { STOCK_QUALITY } from '../../spec/quality';
 import { spawnRing } from '../../spec/streaming/index';
 import { REGIONAL_REQUEST_BYTES, RegionalResidency, regionalWait } from './regionalResidency';
@@ -48,7 +47,6 @@ import type { ModelBlock, ModelStates } from '../../spec/gameNested';
 type Bytes = Uint8Array<ArrayBuffer>;
 
 export interface RegionalSource {
-  readonly layerNames: ReadonlySet<string>;
   readonly residency: RegionalResidency;
   readonly index: RegionalIndex;
   /** The bytes of `current.json`, the generation it names and the parts of its index. */
@@ -76,13 +74,7 @@ export interface RegionalSource {
 }
 
 /** What every reader of a generation has, also one that opened only its directory. */
-type PublishedFiles = Omit<RegionalSource, 'index' | 'residency' | 'layerNames'>;
-
-export function regionalSpatialFile(archetype: RegionalArchetype) {
-  const file = archetype.files.find((f) => f.role === 'spatial.json');
-  if (!file) throw new Error('Missing spatial archetype');
-  return file;
-}
+type PublishedFiles = Omit<RegionalSource, 'index' | 'residency'>;
 
 const failSource = (message: string): never => {
   throw new Error(`Regional world: ${message}`);
@@ -398,17 +390,7 @@ const openRegionalPages = async (
       Promise.resolve().then(() => readRegionalIndex(new TextDecoder().decode(bytes))),
       checked,
     ]);
-    const layerNames = new Set<string>();
-    await readRegionalInputs(
-      index.header.archetypes.map(regionalSpatialFile),
-      options.signal ?? new AbortController().signal,
-      (file) => file.bytes,
-      (file, scope) => whole(file, scope),
-      (_, bytes) => {
-        spatialLayerNames(readSpatial(bytes), layerNames);
-      },
-    );
-    return { index, layerNames };
+    return index;
   };
   const files: PublishedFiles = {
     pointer,
@@ -434,9 +416,9 @@ const openRegionalPages = async (
     ...files,
     pages,
     readPage: (at: number) => readPage(pages[at] ?? failSource('missing page')),
-    all: async (): Promise<RegionalSource> => ({
+    all: async () => ({
       ...files,
-      ...(await all()),
+      index: await all(),
       residency: new RegionalResidency(
         options.residentBytes ?? STOCK_QUALITY.balanced.residentMb << 20,
       ),

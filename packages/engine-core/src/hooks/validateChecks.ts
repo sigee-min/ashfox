@@ -1,4 +1,4 @@
-import { validSpatialLayer } from '../../../library/sdk/spec/spatial';
+import { validAuthoredLayer } from '../../../library/sdk/spec/regionalIndex';
 import {
   choices,
   compareText,
@@ -387,7 +387,7 @@ const validateSchemaDecl = (ctx: ValidationContext, schema: HookSchemaDecl): voi
     if (
       layer &&
       (layer.type.kind !== 'union' ||
-        layer.type.values.some((authored) => !validSpatialLayer({ authored })))
+        layer.type.values.some((authored) => !validAuthoredLayer(authored)))
     )
       pushDiag(
         ctx,

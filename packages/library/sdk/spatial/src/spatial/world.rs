@@ -863,7 +863,7 @@ impl SpatialWorld {
                 return Some("invalid");
             }
             s.charge(1 + q.layers.as_ref().map_or(0, Vec::len))?;
-            let Some(cast) = q.prepare() else {
+            let Some(cast) = q.prepare(&self.layers) else {
                 return Some("invalid");
             };
             s.limit = q.limit.min(self.budget.contacts);
@@ -882,9 +882,6 @@ impl SpatialWorld {
                 if !self.leaves.contains_key(&key) {
                     return Some("unknown");
                 }
-            }
-            if !q.declared_by(&self.layers) {
-                return Some("invalid");
             }
             let detached = self.voxels.as_ref().map(|v| v.detached());
             for key in cells() {

@@ -382,8 +382,7 @@ fn regional_vectors_select_and_walk_alike() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, SpatialPlugin));
     let budget = spatial::SpatialBudget::default();
-    let mut layers = spatial::SpatialLayers::default();
-    layers.include(&body);
+    let layers: spatial::SpatialLayers = from_value(s["authoredLayers"].clone()).unwrap();
     let (mut world, mut credit) =
         SpatialWorld::new(revision.clone(), 1., 64, budget, layers.clone()).unwrap();
     let mut scratch = world.scratch();
@@ -437,7 +436,7 @@ fn regional_vectors_select_and_walk_alike() {
             let empty = k == "v/0/-1/0" || row["missing"] == "v/0/0/0";
             (row["missing"] != k).then_some(if empty { &[] } else { e.as_slice() })
         };
-        if row["name"] == "removed" {
+        if row["name"] == "unloaded" {
             world.pose(e, 0., |_, _| DVec3::ZERO);
             world.pose([], 0., |_, _| DVec3::ZERO);
         }

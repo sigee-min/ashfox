@@ -11,7 +11,10 @@ import { type spatialModel, spatialVolumes } from '../../../../../compiler/struc
 import { compareText } from '@ashfox/internal-contracts';
 
 import type { WorldModelBinding } from '../../../../../../../../packages/library/sdk/spec/lifeModels';
-import { REGIONAL_INDEX_FORMAT } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
+import {
+  REGIONAL_INDEX_FORMAT,
+  validAuthoredLayer,
+} from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type {
   RegionalArchetype,
   RegionalFragment,
@@ -401,16 +404,26 @@ async function* modelFiles(
   plan: ReturnType<typeof planVoxelFaces> | undefined,
   layers: readonly number[],
   definitions: ReadonlyMap<string, { id: string; state: number }>,
+  authoredLayers: Set<string>,
 ): AsyncGenerator<RegionalOutput, Pick<RegionalArchetype, 'files' | 'voxels'>> {
   if ('structure' in model && !body) throw new Error('Missing spatial grid');
 
   const meters = write.plan.terrain.blockMeters;
   const source = body ?? { boxes: [], frames: {}, solids: [], sockets: [], ports: [] };
+  const data = spatialVolumes(
+    source,
+    model.volumes ?? [],
+    'structure' in model ? meters : 1 / 16,
+    meters,
+  );
+  for (const [layer] of data.boxes) {
+    if (typeof layer === 'string') continue;
+    if (!validAuthoredLayer(layer.authored)) throw new Error('Invalid authored layer');
+    authoredLayers.add(layer.authored);
+  }
   const spatial = yield* output(
     'archetypes/' + at + '_spatial.json',
-    jsonLine(
-      spatialVolumes(source, model.volumes ?? [], 'structure' in model ? meters : 1 / 16, meters),
-    ),
+    jsonLine(data),
     write.partBytes,
   );
   const assets = [...files, { role: 'spatial.json', ...spatial }];
@@ -454,6 +467,7 @@ async function* writeArchetypes(
 ): AsyncGenerator<
   RegionalOutput,
   {
+    authoredLayers: string[];
     archetypes: RegionalArchetype[];
     byPlacement: Map<string, string>;
     shared: RegionalArrays['archetype'];
@@ -493,6 +507,7 @@ async function* writeArchetypes(
   }
   const pages = new PropPages();
   const moving = new Set(plan.flights.map((f) => f.packId));
+  const authoredLayers = new Set<string>();
   const archetypes: RegionalArchetype[] = [];
   for (const [at, { id, model, pivot, variant }] of kinds.entries()) {
     const layers = byKind.get(id)!;
@@ -534,7 +549,17 @@ async function* writeArchetypes(
       id: variant?.id ?? id,
       pivot,
       bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
-      ...(yield* modelFiles(write, at, model, body, files, faces, layers, props.definitions)),
+      ...(yield* modelFiles(
+        write,
+        at,
+        model,
+        body,
+        files,
+        faces,
+        layers,
+        props.definitions,
+        authoredLayers,
+      )),
       fragments,
       targets: targets?.length ? targets : undefined,
       maps,
@@ -545,6 +570,7 @@ async function* writeArchetypes(
   }
   const propPages = yield* pages.write(store);
   return {
+    authoredLayers: [...authoredLayers].sort(),
     archetypes: archetypes.map(bindSources),
     byPlacement,
     shared,
@@ -576,11 +602,8 @@ export async function* writeRegional(
   const scene = yield* output('scene.json', bytes, write.partBytes);
   const store = new ArrayLayers(write.encode, write.partBytes);
   const ground = yield* writeArray(built.terrain, store);
-  const { archetypes, shared, propPages, setBy, byPlacement } = yield* writeArchetypes(
-    write,
-    context,
-    store,
-  );
+  const { authoredLayers, archetypes, shared, propPages, setBy, byPlacement } =
+    yield* writeArchetypes(write, context, store);
   const numbers = new Map(archetypes.map((archetype, at) => [archetype.id, at]));
   const archetypeOf = (packId: string, placement?: string) =>
     numbers.get(placement ? (byPlacement.get(placement) ?? packId) : packId)!;
@@ -599,6 +622,7 @@ export async function* writeRegional(
     rootLevel,
     scene,
     arrays: { terrain: ground, ...(shared ? { archetype: shared } : {}) },
+    ...(authoredLayers.length ? { authoredLayers } : {}),
     roots,
     archetypes,
     ...(propPages.length ? { propPages } : {}),

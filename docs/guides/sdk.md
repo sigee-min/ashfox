@@ -228,6 +228,8 @@ For a larger game, the optional `examples/session.ts` also exports `PlayerInput`
 
 Keep `ashfox-voxel.wasm` beside `ashfox-three.ts`. Look up a definition with `world.blockId(name)`. Write its ID, facing (0–3) and declared state code at a signed block coordinate. Write three zeroes to remove a block. Each cell appears once in a batch, which can cross brick and tile borders. To operate both halves of a door, include both cells explicitly. Pass occupant bounds in world metres to prevent placing solids inside them. A refusal leaves the revision unchanged and sends no event.
 
+The first line of `index.jsonl` is the regional index header. Its optional `authoredLayers` array lists the distinct names from authored boxes in every `spatial.json` in ASCII order. The compiler omits the field when there are none. Names match `[A-Za-z_][A-Za-z0-9_]*` and cannot be `terrain`, `bridge`, `structure`, `door`, `model`, `water` or `trigger`. Both SDKs reject an undeclared query name as `invalid` before checking tile residency. A name used only in another tile is valid and returns `miss` in a loaded area with no matching contact.
+
 Use the same verified regional index in both engines. For a full AFXD v2 save, supply `DeltaBase` with the world ID, index digest, saved revision, initial actors and checks for cells, assets, action cues, sockets and interactions. The application owns storage.
 
 ```ts

@@ -7,6 +7,7 @@
     "trace": [[0.3, 0.8, 0.4, 1], [0.7, 1.5, 0.5, 1], [1, 2.5, 0, 0], [50, 2.75, 0, 0], [0, 2.75, 0, 0], [100, 2.75, 0, 0]]
   },
   "spatial": {
+    "authoredLayers": ["ornament"],
     "revision": {"world": "v", "generation": 1, "baseDigest": "0000000000000000000000000000000000000000000000000000000000000000", "revision": 2},
     "root": {"pos": [0, 0, 0], "basis": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]},
     "body": {"media": [{"id":"pool","body":1,"surface":3,"direction":[0,0,0],"effect":null,"outlet":null},{"id":"fall","body":2,"surface":11,"direction":[0,-1,0],"effect":"heat","outlet":null}], "boxes": [["terrain", 2, 0, 0, 0, 16, 16, 16], ["water", 0, 0, 16, 0, 16, 24, 16], ["water", 1, 0, 64, 0, 16, 88, 16], ["structure", "oak", 32, 0, 0, 33, 1, 16], ["structure", "oak", 32, 15, 0, 33, 16, 16], ["door", "oak", 0, 0, 0, 16, 16, 2, "hinge"], ["trigger", "exit", 0, 0, 0, 16, 16, 16], ["structure", "oak", 32, 0, 20, 33, 16, 21], [{"authored":"ornament"}, "brass", 48, 0, 0, 49, 16, 16]], "frames": {"hinge": {"pos": [0, 0, 0], "basis": [[0.7071067811865476, 0, -0.7071067811865476], [0, 1, 0], [0.7071067811865476, 0, 0.7071067811865476]]}, "shell": {"pos": [4, 0, 0], "basis": [[0, 0, -1], [0, 1, 0], [1, 0, 0]]}}, "solids": [{"shape": "box", "bone": "shell", "min": [0, 0, 0], "max": [1, 1, 0.125]}, {"shape": "box", "bone": "shell", "min": [0, 0, 0.875], "max": [1, 1, 1]}], "sockets": [], "ports": []},
@@ -32,9 +33,8 @@
       {"name": "authored behind excluded", "query": {"origin": [-1, 0.5, 0.5], "path": {"kind": "cast", "direction": [1, 0, 0], "travel": 5}, "probe": {"kind": "point"}, "layers": [{"authored":"ornament"}], "limit": 1}, "status": "hit", "distance": 4},
       {"name": "elsewhere", "query": {"origin": [-2, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": [{"authored":"ornament"}], "limit": 1}, "status": "miss"},
       {"name": "unloaded", "query": {"origin": [-2, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": [{"authored":"ornament"}], "limit": 1}, "missing": "v/0/0/0", "status": "miss"},
-      {"name": "removed", "query": {"origin": [-2, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": [{"authored":"ornament"}], "limit": 1}, "status": "miss"},
       {"name": "undeclared", "query": {"origin": [0.5, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": [{"authored":"missing"}], "limit": 1}, "status": "invalid"},
-      {"name": "missing cell before undeclared", "query": {"origin": [0.5, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": [{"authored":"missing"}], "limit": 1}, "missing": "v/0/0/0", "status": "unknown"},
+      {"name": "undeclared before missing cell", "query": {"origin": [0.5, 0.5, 0.5], "path": {"kind": "overlap"}, "probe": {"kind": "point"}, "layers": [{"authored":"missing"}], "limit": 1}, "missing": "v/0/0/0", "status": "invalid"},
       {"name": "rounded ceiling touch", "query": {"origin": [2.03125, 0.6375, 0.5], "path": {"kind": "ground", "travel": 0.2}, "probe": {"kind": "box", "half": [0.3, 0.3, 0.3]}, "layers": ["structure"], "limit": 4}, "status": "miss"}
     ]
   },

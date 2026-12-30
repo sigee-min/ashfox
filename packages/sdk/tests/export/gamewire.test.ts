@@ -32,7 +32,6 @@ import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
 import {
   querySpatial,
   readSpatial,
-  spatialLayerNames,
   spatialSockets,
   type SpatialHit,
   type SpatialInstance,
@@ -759,7 +758,7 @@ const testGameplayAndUxContracts = (): void => {
   const points = spatialSockets(active);
   assert.deepEqual(points[0]!.origin, [4, 0, -1]);
   assert.deepEqual(points[1]!.socket, cargo);
-  const layerNames = spatialLayerNames(entity.body);
+  const layerNames = new Set(vectors.spatial.authoredLayers);
   for (const row of queries) {
     const missing = 'missing' in row && row.missing;
     const chunk = (k: string) => {
@@ -779,7 +778,7 @@ const testGameplayAndUxContracts = (): void => {
         const data = chunk(regionalSpec.regionalChunkKey(revision.world, { level: 0, x, z }));
         if (data) native.publish(x, z, data);
       }
-    if (row.name === 'removed') native.bind(entity)();
+    if (row.name === 'unloaded') native.bind(entity)();
     if (row.name === 'ray' || row.name === 'seam') {
       const room = measureAcousticRoom(
         native,
