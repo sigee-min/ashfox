@@ -303,6 +303,8 @@ export interface EvalState extends RoomIndex {
   readonly openingPlan: ReturnType<typeof createOpeningPlan>;
   readonly sockets: StructureSocketMeta[];
   readonly socketIds: Set<string>;
+  readonly placedAnchors: import('../../../hooks/contract').HookAnchorPlacement[];
+  readonly placements: Map<string, number>;
   readonly shafts: ChimneyShaft[];
   readonly intentionalBreaches: IntVec3[];
   readonly interiorSpecs: {
@@ -393,6 +395,8 @@ export const createEvalState = (
     openingPlan: createOpeningPlan(size),
     sockets: [],
     socketIds: new Set(),
+    placedAnchors: [],
+    placements: new Map(),
     shafts: [],
     intentionalBreaches: [],
     interiorSpecs: [],

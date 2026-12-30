@@ -355,7 +355,7 @@ const nonEmptyRecord = <T>(record: Record<string, T>): Record<string, T> | undef
 const buildStructureUnit = (
   draft: StructureDraft,
   id: string,
-  hooks: ReturnType<typeof parseHooksSource>['unit'],
+  hooks: ReturnType<typeof parseHooksSource>,
   look: StructureSourceUnit['look'],
 ): StructureSourceUnit => {
   const collisions = Object.fromEntries(
@@ -365,7 +365,7 @@ const buildStructureUnit = (
       return [key, readCollision(stmt, draft.file, 'block', failAst)];
     }),
   );
-  const hookAliases = [...collectUsedHookAliases(hooks)];
+  const hookAliases = [...collectUsedHookAliases(hooks.unit)];
   const paramSources = nonEmptyRecord(draft.paramSources);
   const rawDesigns = nonEmptyRecord(draft.rawDesigns);
   const designChecks = nonEmptyRecord(draft.designChecks);
@@ -375,7 +375,7 @@ const buildStructureUnit = (
     imports: draft.imports,
     ...(nonEmptyRecord(draft.records) ? { records: draft.records } : {}),
     ...(hookAliases.length > 0 ? { hookAliases } : {}),
-    ...(hooks.schemas.length ? { hookSchemas: hooks.schemas } : {}),
+    hooks,
     outputs: draft.outputs,
     previews: draft.previews,
     traits: draft.traits ?? DEFAULT_TRAITS,
@@ -419,6 +419,6 @@ export const lowerStructureSource = (
     draft.kind === 'structure'
       ? bindLookBlock(draft.look, draft.imports, top.span, file, failAst)
       : undefined;
-  const { unit } = parseHooksSource(source, file, { allowHostStatements: true });
-  return buildStructureUnit(draft, top.name, unit, look);
+  const hooks = parseHooksSource(source, file, { allowHostStatements: true, structure: true });
+  return buildStructureUnit(draft, top.name, hooks, look);
 };

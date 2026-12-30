@@ -187,7 +187,19 @@ export interface HookEnclosure {
   readonly shelterRatio?: number;
 }
 
+export interface HookAnchorPlacement {
+  readonly span: HookSourceSpan;
+  readonly instance: string;
+  readonly frame: {
+    readonly offset: Vec3;
+    readonly rotate: import('../project/structure/facings').BlockRotation;
+    readonly mirrorX: boolean;
+  };
+  readonly kind: 'anchor' | 'target' | 'socket';
+}
+
 export interface HookAnchorDecl {
+  readonly placement?: HookAnchorPlacement;
   readonly kind: 'anchor';
   readonly id: string;
   readonly schema: string;
@@ -426,6 +438,7 @@ export type HookTransformStep =
   | Readonly<{ kind: 'rotate'; degrees: Vec3; pivot?: Vec3 }>;
 
 export interface HookTransformContext {
+  readonly placedAnchors?: readonly HookAnchorPlacement[];
   readonly states?: import('../model/compiled').CompiledModel['states'];
   readonly bones?: Readonly<Record<string, HookBoneTransform>>;
   readonly rooms?: Readonly<Record<string, HookRoomBounds>>;

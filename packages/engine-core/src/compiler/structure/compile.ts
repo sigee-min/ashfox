@@ -116,6 +116,11 @@ const assertExitCellValid = (
     );
 };
 
+type ResolveStructureHooks = (
+  grid: StructureGrid,
+  placements: EvaluatedStructureResult['placedAnchors'],
+) => HooksDocument | undefined;
+
 const attachGridExtras = (
   baseGrid: StructureGrid,
   stairs: readonly StructureStairMeta[],
@@ -183,7 +188,7 @@ const finalizeEvalResult = (
     if (
       state.units
         .get(state.relative(rootPath, imp.path))
-        ?.hookSchemas?.some(
+        ?.hooks.unit.schemas.some(
           (s) =>
             s.exported &&
             (s.capability?.kind === 'hinge' ||
@@ -211,6 +216,7 @@ const finalizeEvalResult = (
     unit: root,
     boundaries,
     grid,
+    placedAnchors: state.placedAnchors,
     prefabUses: state.prefabUses,
   };
 };
@@ -432,10 +438,10 @@ const compileEvaluatedStructure = (
   catalog: StructureCatalog,
   rootPath: string,
   root: StructureSourceUnit,
-  { grid: evaluated, boundaries, prefabUses }: EvaluatedStructureResult,
+  { grid: evaluated, boundaries, prefabUses, placedAnchors }: EvaluatedStructureResult,
   customModels: Readonly<Record<string, CompiledModel>>,
   evaluateAudit: StructureAuditEvaluator,
-  resolveHooks: ((grid: StructureGrid) => HooksDocument | undefined) | undefined,
+  resolveHooks: ResolveStructureHooks | undefined,
   tileTextureCache: Map<string, TextureAsset> | undefined,
   profileId: string,
   measureProp: ReturnType<typeof createPropMeasure>,
@@ -445,7 +451,10 @@ const compileEvaluatedStructure = (
     ? { ...evaluated, ...resolveRoomGeometry(boundaries, evaluated, catalog, customModels) }
     : evaluated;
   const grid = { ...resolved, panels: compilePanels(resolved, catalog) };
-  const gridHooks = resolveSocketAnchors(grid, mergeInteriorHooks(grid, resolveHooks?.(grid)));
+  const gridHooks = resolveSocketAnchors(
+    grid,
+    mergeInteriorHooks(grid, resolveHooks?.(grid, placedAnchors)),
+  );
   const hooks = toStructureFrame(grid, gridHooks);
   const descriptors = grid.states.map(describeBlockState);
   const { lighting, lights } = computeStructureLighting(grid, descriptors);
@@ -499,7 +508,7 @@ export const compileStructureUnits = (
   relative: (owner: string, specifier: string) => string,
   evaluateAudit: StructureAuditEvaluator,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
-  resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
+  resolveHooks?: ResolveStructureHooks,
   tileTextureCache?: Map<string, TextureAsset>,
   profileId = rootPath,
   measureProp: ReturnType<typeof createPropMeasure> = createPropMeasure(),
@@ -583,7 +592,7 @@ export const compileStructureDesignVariants = (
   customModels: Readonly<Record<string, CompiledModel>>,
   relative: (owner: string, specifier: string) => string,
   evaluateAudit: StructureAuditEvaluator,
-  resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
+  resolveHooks?: ResolveStructureHooks,
   tileTextureCache?: Map<string, TextureAsset>,
   profileId = rootPath,
   measureProp: ReturnType<typeof createPropMeasure> = createPropMeasure(),

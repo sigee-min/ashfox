@@ -6,6 +6,9 @@ import { nodeOrigin } from '../model/scene';
 import {
   createHookDiagnostic,
   HOOKS_DOCUMENT_SCHEMA_VERSION,
+  type HookMcBlockDecl,
+  type HookAnchorDecl,
+  type HookAnchorPlacement,
   type HookAstValue,
   type HookBoneTransform,
   type HookDiagnostic,
@@ -184,11 +187,14 @@ export const hasHooksContent = (doc: HooksDocument | undefined): boolean =>
 export const collectUsedHookAliases = (unit: HookSourceUnit): ReadonlySet<string> => {
   const aliases = new Set(unit.imports.map((imp) => imp.alias));
   const used = new Set<string>();
-  const recordQual = (raw?: string): void => {
-    if (!raw || !raw.includes('.')) return;
-    const prefix = raw.slice(0, raw.indexOf('.'));
-    if (aliases.has(prefix)) used.add(prefix);
+  const record = (raw: string) => {
+    const head = raw.split('.')[0]!;
+    if (aliases.has(head)) used.add(head);
   };
+  for (const schema of unit.schemas)
+    for (const field of schema.fields)
+      if (field.type.kind === 'asset' && field.defaultValue?.kind === 'ref')
+        record(field.defaultValue.value);
   for (const decl of [
     ...unit.anchors,
     ...unit.volumes,
@@ -196,14 +202,8 @@ export const collectUsedHookAliases = (unit: HookSourceUnit): ReadonlySet<string
     ...unit.meta,
     ...unit.zones,
   ]) {
-    recordQual(decl.schema);
-    for (const prop of decl.props) {
-      if (prop.value.kind === 'ref') {
-        const val = prop.value.value;
-        if (aliases.has(val)) used.add(val);
-        recordQual(val);
-      }
-    }
+    if (decl.schema?.includes('.')) record(decl.schema);
+    for (const prop of decl.props) if (prop.value.kind === 'ref') record(prop.value.value);
   }
   return used;
 };
@@ -223,10 +223,14 @@ const collectUnitClosure = (
   visiting.add(filePath);
   const parsed = readSource(file);
   parseDiags.push(...parsed.diagnostics);
-  unitsByPath.set(filePath, parsed.unit);
-  for (const imp of parsed.unit.imports) {
+  const imports = parsed.unit.imports.map((imp) => ({
+    ...imp,
+    path: resolveHookImportTarget(filePath, imp.path, packages),
+  }));
+  unitsByPath.set(filePath, { ...parsed.unit, imports });
+  for (const imp of imports) {
     collectUnitClosure(
-      resolveHookImportTarget(filePath, imp.path, packages),
+      imp.path,
       filesByPath,
       unitsByPath,
       parseDiags,
@@ -238,19 +242,41 @@ const collectUnitClosure = (
   visiting.delete(filePath);
 };
 
-const buildImportedUnitsForEntry = (
-  unitsByPath: ReadonlyMap<string, HookSourceUnit>,
-  packages?: Bindings['packages'],
-): Readonly<Record<string, HookSourceUnit>> => {
-  const imported: Record<string, HookSourceUnit> = {};
-  for (const [ownerPath, ownerUnit] of unitsByPath) {
-    for (const imp of ownerUnit.imports) {
-      const targetUnit = unitsByPath.get(resolveHookImportTarget(ownerPath, imp.path, packages));
-      if (targetUnit) imported[imp.path] = targetUnit;
+function instantiateAnchors(
+  placements: readonly HookAnchorPlacement[],
+  units: ReadonlyMap<string, HookSourceUnit>,
+  diagnostics: HookDiagnostic[],
+) {
+  const index = new Map<string, Map<number, HookAnchorDecl | HookMcBlockDecl>>();
+  const anchors: HookAnchorDecl[] = [];
+  const mcBlocks: HookMcBlockDecl[] = [];
+  for (const placement of placements) {
+    const { span, instance, kind } = placement;
+    let byOffset = index.get(span.file);
+    if (!byOffset) {
+      const unit = units.get(span.file);
+      byOffset = new Map(
+        unit && [...unit.anchors, ...unit.mcBlocks].map((a) => [a.span.start.offset, a]),
+      );
+      index.set(span.file, byOffset);
     }
+    const decl = byOffset.get(span.start.offset);
+    if (!decl) {
+      diagnostics.push(
+        createHookDiagnostic(
+          'hooks.unbound-anchor',
+          'Cannot bind anchor at ' + (instance || span.file),
+          span,
+          instance,
+        ),
+      );
+      continue;
+    }
+    if (decl.kind === 'target') mcBlocks.push({ ...decl, targetId: instance + decl.targetId });
+    else anchors.push({ ...decl, id: kind === 'socket' ? decl.id : instance + decl.id, placement });
   }
-  return imported;
-};
+  return { anchors, mcBlocks };
+}
 
 /** Build a `HookTransformContext` with bone hierarchy transforms from compiled scene nodes. */
 export const buildHooksBoneContext = ({
@@ -348,10 +374,13 @@ export const compileHooksForWorkspaceFile = (
     readSource,
     packages,
   );
-  const unit =
+  const entry =
     unitsByPath.get(normalizedEntry) ??
     readWorkspaceHookSource({ path: normalizedEntry, source: '' }).unit;
-  const importedUnits = buildImportedUnitsForEntry(unitsByPath, packages);
+  const unit = context?.placedAnchors
+    ? { ...entry, ...instantiateAnchors(context.placedAnchors, unitsByPath, parseDiags) }
+    : entry;
+  const importedUnits = Object.fromEntries(unitsByPath);
   const validated = validateHooksUnit(unit, {
     importedUnits,
     validParentIds: parentIdsFromContext(context),

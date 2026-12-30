@@ -59,6 +59,13 @@ export interface StructureOpContext {
   readonly state: EvalState;
   readonly ownerPath: string;
   readonly frame: FrameTransform;
+  readonly instance: string;
+  readonly evalGroup: (
+    ops: readonly StructureOp[],
+    frame?: FrameTransform,
+    label?: string,
+    owner?: string,
+  ) => void;
   readonly evalScalar: (expr: StructureScalarExpr, targetOwner?: string) => number;
   readonly evalFloat: (expr: StructureScalarExpr, targetOwner?: string) => number;
   readonly evalVec2: (vec: ExprVec2, targetOwner?: string) => IntVec2;
@@ -86,7 +93,6 @@ export interface StructureOpContext {
   readonly fail: (code: string, message: string, targetOwner?: string) => never;
   readonly evalOp: (op: StructureOp) => void;
   readonly visitChildren: (ops: readonly StructureOp[], visit: StructureOpVisitor) => void;
-  readonly evalChild: (op: StructureOp, frame?: FrameTransform, targetOwner?: string) => void;
 }
 
 export type StructureOpHandler = (ctx: StructureOpContext, op: StructureOp) => void;
@@ -105,11 +111,24 @@ export const createOpContext = (
   depth: number,
   dispatchOp: StructureOpHandler,
   visit?: StructureOpVisitor,
+  instance = '',
 ): StructureOpContext => {
   const ctx: StructureOpContext = {
     state,
     ownerPath,
     frame,
+    instance,
+    evalGroup: (ops, sub = frame, label, owner = ownerPath) => {
+      let path = instance;
+      if (label) {
+        const prefix = instance + label;
+        const count = (state.placements.get(prefix) ?? 0) + 1;
+        state.placements.set(prefix, count);
+        path = prefix + '_' + count + '.';
+      }
+      const group = createOpContext(state, owner, sub, depth + 1, dispatchOp, visit, path);
+      for (const child of ops) group.evalOp(child);
+    },
     evalScalar: (expr, o = ownerPath) => evaluateScalarInt(expr, paramsOf(state, o), o),
     evalFloat: (expr, o = ownerPath) => evaluateScalarExpr(expr, paramsOf(state, o), o),
     evalVec2: (vec, o = ownerPath) => evaluateExprVec2(vec, paramsOf(state, o), o),
@@ -132,15 +151,23 @@ export const createOpContext = (
       state.opCount++;
       if (!visit) return dispatchOp(ctx, op);
       visit(ctx, op, () =>
-        dispatchOp(createOpContext(state, ownerPath, frame, depth, dispatchOp), op),
+        dispatchOp(
+          createOpContext(state, ownerPath, frame, depth, dispatchOp, undefined, instance),
+          op,
+        ),
       );
     },
     visitChildren: (ops, visitor) => {
-      const childCtx = createOpContext(state, ownerPath, frame, depth + 1, dispatchOp, visitor);
+      const childCtx = createOpContext(
+        state,
+        ownerPath,
+        frame,
+        depth + 1,
+        dispatchOp,
+        visitor,
+        instance,
+      );
       for (const op of ops) childCtx.evalOp(op);
-    },
-    evalChild: (childOp, nextFrame = frame, nextOwner = ownerPath) => {
-      createOpContext(state, nextOwner, nextFrame, depth + 1, dispatchOp, visit).evalOp(childOp);
     },
   };
   return Object.freeze(ctx);
@@ -349,7 +376,7 @@ const handleRepeatOp = (
       rotate: 0,
       mirrorX: false,
     });
-    for (const child of op.ops) ctx.evalChild(child, sub);
+    ctx.evalGroup(op.ops, sub, 'repeat');
   }
 };
 
@@ -357,9 +384,9 @@ const handleMirrorOp = (
   ctx: StructureOpContext,
   op: Extract<StructureOp, { op: 'mirror' }>,
 ): void => {
-  for (const child of op.ops) ctx.evalChild(child);
+  ctx.evalGroup(op.ops, ctx.frame, 'mirror');
   const mirrored = composeFrames(ctx.frame, mirrorFrame(op.axis, op.center));
-  for (const child of op.ops) ctx.evalChild(child, mirrored);
+  ctx.evalGroup(op.ops, mirrored, 'mirror');
 };
 
 const handlePlaceOp = (
@@ -373,7 +400,7 @@ const handlePlaceOp = (
     rotate: op.rotate,
     mirrorX: false,
   });
-  for (const child of target.ops) ctx.evalChild(child, sub, target.targetPath);
+  ctx.evalGroup(target.ops, sub, op.prefab.split('.').at(-1)!, target.targetPath);
 };
 
 function socketSchema({ state, ownerPath }: StructureOpContext, ref: string) {
@@ -381,23 +408,39 @@ function socketSchema({ state, ownerPath }: StructureOpContext, ref: string) {
   const owner = state.units.get(ownerPath);
   const imp = owner?.imports.find((i) => i.alias === alias);
   if (!imp)
-    return STD_SCHEMAS.find((s) => s.id === ref) ?? owner?.hookSchemas?.find((s) => s.id === ref);
-  const schema = state.units
+    return (
+      STD_SCHEMAS.find((s) => s.id === ref) ?? owner?.hooks.unit.schemas.find((s) => s.id === ref)
+    );
+  return state.units
     .get(state.relative(ownerPath, imp.path))
-    ?.hookSchemas?.find((s) => s.exported && s.name === name);
-  if (schema?.capability?.kind === 'entry') state.usedImports.get(ownerPath)?.add(imp.alias);
-  return schema;
+    ?.hooks.unit.schemas.find((s) => s.exported && s.name === name);
 }
 
 const handleAnchorOp = (
   ctx: StructureOpContext,
-  op: Extract<StructureOp, { op: 'anchor' }>,
+  op: Extract<StructureOp, { op: 'anchor' | 'target' }>,
 ): void => {
-  const schema = socketSchema(ctx, op.schema);
-  const cap = schema?.capability;
-  if (cap?.kind !== 'entry' && !['std.road', 'std.wall_join', 'std.courtyard'].includes(op.schema))
-    return;
+  const schema = op.op === 'anchor' ? socketSchema(ctx, op.schema) : undefined;
+  const { state, ownerPath, frame, instance } = ctx;
+  const connector =
+    schema?.capability?.kind === 'entry' ||
+    (op.op === 'anchor' && ['std.road', 'std.wall_join', 'std.courtyard'].includes(op.schema));
+  state.placedAnchors.push({
+    span: { file: ownerPath, ...op.span },
+    instance,
+    frame,
+    kind: connector ? 'socket' : op.op,
+  });
+  if (connector && op.op === 'anchor') emitSocket(ctx, op, schema);
+};
+
+const emitSocket = (
+  ctx: StructureOpContext,
+  op: Extract<StructureOp, { op: 'anchor' }>,
+  schema: ReturnType<typeof socketSchema>,
+) => {
   const { state, ownerPath, frame } = ctx;
+  const cap = schema?.capability;
   if (state.socketIds.has(op.name))
     ctx.fail('structure.duplicate-socket', `Duplicate anchor "${op.name}"`);
   state.socketIds.add(op.name);
@@ -563,6 +606,7 @@ export const CORE_OP_HANDLERS: Readonly<
     | 'mirror'
     | 'place'
     | 'anchor'
+    | 'target'
     | 'hook_decl'
     | 'limb'
     | 'canopy',
@@ -577,6 +621,7 @@ export const CORE_OP_HANDLERS: Readonly<
   carve: defineOpHandler<'carve'>(handleRegionOp),
   ...TRANSFORM_GROUP_HANDLERS,
   anchor: defineOpHandler<'anchor'>(handleAnchorOp),
+  target: defineOpHandler<'target'>(handleAnchorOp),
   hook_decl: () => undefined,
   limb: defineOpHandler<'limb'>(handleLimbOp),
   canopy: defineOpHandler<'canopy'>(handleCanopyOp),

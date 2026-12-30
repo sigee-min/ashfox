@@ -372,6 +372,7 @@ export interface RoomBoundaries {
 }
 
 export interface EvaluatedStructureResult {
+  readonly placedAnchors: readonly import('../../hooks/contract').HookAnchorPlacement[];
   readonly boundaries: RoomBoundaries;
   readonly unit: StructureSourceUnit;
   readonly grid: StructureGrid;

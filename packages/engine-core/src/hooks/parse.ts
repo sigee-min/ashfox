@@ -28,6 +28,7 @@ import {
 
 interface HookParseOptions {
   readonly allowHostStatements?: boolean;
+  readonly structure?: boolean;
 }
 
 const UNIT_KINDS = new Set<string>(['module', 'structure', 'model', 'sprite', 'sound', 'vfx']);
@@ -56,7 +57,16 @@ const skipOptionalImportParams = (state: ParseState, fallbackEnd: ReturnType<typ
   return peek(state).value === ';' ? take(state, ';') : end;
 };
 
-const skipHostStatement = (state: ParseState): void => {
+type HostState = ParseState & Pick<HookParseOptions, 'structure'>;
+
+const nestedStructureHook = (state: ParseState) => {
+  const name = peek(state).value;
+  return name === 'anchor'
+    ? peek(state, 2).value === ':'
+    : (name === 'room' || name === 'floor' || name === 'target') && peek(state, 2).value === '{';
+};
+
+const skipHostStatement = (state: HostState): void => {
   const first = peek(state);
   if (first.value === 'floor' || first.value === 'room') {
     const kind = take(state).value as 'floor' | 'room';
@@ -73,8 +83,15 @@ const skipHostStatement = (state: ParseState): void => {
       return;
     }
   }
+  const group = state.structure && ['prefab', 'repeat', 'mirror'].includes(first.value);
   let depth = 0;
   while (peek(state).kind !== 'eof') {
+    if (group && depth > 0 && nestedStructureHook(state)) {
+      const nested = { ...state, unitKind: 'structure' as const };
+      readHookStatement(nested, () => parseStatement(nested));
+      state.offset = nested.offset;
+      continue;
+    }
     const tok = take(state);
     if (tok.value === '{') depth += 1;
     else if (tok.value === '}') {
@@ -299,7 +316,8 @@ export const parseHooksSource = (
   const expanded = lexed.diagnostics.length === 0 ? expandStaticForTokens(lexed.tokens) : null;
   const lexDiags = toHookDiags(source, file, lexed.diagnostics);
   const hookDiags = expanded ? toHookDiags(source, file, expanded.diagnostics) : [];
-  const state: ParseState = {
+  const state: HostState = {
+    structure: options?.structure,
     file,
     tokens: expanded && expanded.diagnostics.length === 0 ? expanded.tokens : lexed.tokens,
     diagnostics: [...lexDiags, ...hookDiags],

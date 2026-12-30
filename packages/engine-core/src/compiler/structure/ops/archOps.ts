@@ -244,6 +244,7 @@ const emitRoom = (
   const program = op.program ? resolveProgram(ctx, ownerPath, op.program) : undefined;
   state.registerRoom(program ? { ...meta, program } : meta);
   state.stats.roomCount += 1;
+  if (op.anchors) ctx.evalGroup(op.anchors);
   if (op.interior || program)
     state.interiorSpecs.push({
       ownerPath,
@@ -297,7 +298,7 @@ const handleFloorOp = (
   const prev = state.currentFloor;
   state.currentFloor = meta;
   if (jetty) for (const execute of planFloorJetty(ctx, op.ops, meta)) execute();
-  else for (const child of op.ops) ctx.evalChild(child);
+  else ctx.evalGroup(op.ops);
   state.currentFloor = prev;
 };
 

@@ -84,7 +84,7 @@ const checkAssetValue = (
     );
     return;
   }
-  if (val.kind === 'ref' && ctx.unit.imports.length > 0 && ctx.options.importedUnits) {
+  if (val.kind === 'ref' && ctx.options.importedUnits) {
     const head = val.value.split('.')[0]!;
     if (!ctx.importAliases.has(head)) {
       pushDiag(
@@ -503,10 +503,17 @@ const registerImportedSchemas = (ctx: ValidationContext): void => {
       if (!schema.exported) continue;
       if (!validated.has(schema)) {
         validated.add(schema);
-        validateSchemaDecl(ctx, schema);
+        validateSchemaDecl(
+          { ...ctx, unit: imported, importAliases: new Set(imported.imports.map((i) => i.alias)) },
+          schema,
+        );
       }
-      ctx.schemas.set(schema.id, schema);
-      ctx.schemas.set(`${imp.alias}.${schema.name}`, schema);
+      for (const id of new Set([schema.id, `${imp.alias}.${schema.name}`])) {
+        const prev = ctx.schemas.get(id);
+        if (prev && prev !== schema)
+          pushDiag(ctx, 'hooks.duplicate-schema', 'Ambiguous schema ' + id, imp.span, id);
+        ctx.schemas.set(id, schema);
+      }
     }
   }
 };
