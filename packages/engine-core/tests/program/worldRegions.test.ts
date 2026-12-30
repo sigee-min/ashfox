@@ -143,7 +143,7 @@ for (const [x, at] of [
   assert.ok(reach.slope[at]! <= 2);
 }
 
-// Bank-to-bank transects of one catchment in metres. Both large reaches span tile seams.
+// Bank-to-bank transects of one catchment in metres. The 40 m reaches span tile seams.
 for (const [m, sections] of [
   [
     1,
@@ -151,6 +151,7 @@ for (const [m, sections] of [
       [-67, -784, 1],
       [-203, -336, 20],
       [-261, 694, 40],
+      [-62, 971, 42],
     ],
   ],
   [
@@ -159,11 +160,12 @@ for (const [m, sections] of [
       [-202.5, -927.5, 1.5],
       [-186, -406, 20],
       [-75.5, 753.5, 40],
+      [-119, 935, 40],
     ],
   ],
 ] as const) {
   const spec = {
-    ...mk(['survey', m, 2048, -120, 0, { ...lf('basin', 2800, 100), zMeters: 1112 }]),
+    ...mk(['survey', m, 2048, -89, 0, { ...lf('basin', 2800, 100), zMeters: 1112 }]),
     riverWidths: [1, 18, 40],
   };
   const summary = R.buildCatchmentSummary(17, R.normalizeTerrain(spec), []);
