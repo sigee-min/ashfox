@@ -41,7 +41,7 @@ pub use schema::{
     ActorLayer, ActorLifecycleState, AnimationError, ClipMode, ClipSpec, JointBinding, JointDef,
     LayerState, MotionPurpose, PlayOptions, PoseBlend, PoseMask, SkeletonSchema,
 };
-pub use sockets::{AshfoxSocketAttachment, AshfoxSocketMap};
+pub use sockets::{AshfoxSocketAttachment, AshfoxSocketMap, AshfoxSocketMetadata};
 pub use state::AshfoxStateBinding;
 pub use travel::{LocalTravel, TravelCurve};
 

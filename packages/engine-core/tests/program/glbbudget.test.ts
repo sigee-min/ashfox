@@ -2,6 +2,8 @@ import { parseGlb, readAccessor, type GlbDoc } from '../support/glb';
 import assert from 'node:assert/strict';
 import { testStructureCatalog } from '../support/look';
 import { compileDirectoryWorkspace } from '../support/camera';
+import { compileActors } from '../support/actors';
+import { loadStdLibsCached } from '../support/stdlibs';
 import { registerTest } from '../support/pending';
 import { exportModelProductToGlb } from '../project/harness';
 import {
@@ -150,6 +152,27 @@ structure shell {
   else assert.match(report.violations[0]!.message, /exterior shell.*target/);
 }
 
+const horse = loadStdLibsCached().get('std/asset/creature/classic/bay_courser')!;
+const empty = horse
+  .replace(/locator rider [^}]*}/, '')
+  .replace('connect harness.saddle_mount', 'connect skeleton.saddle');
+for (const bay_courser of [horse, empty]) {
+  const [product] = compileActors({ bay_courser });
+  const { hooks, telemetry } = product!;
+  registerTest(
+    exportModelProductToGlb(product!, {
+      exportOptions: { hooks, rigSockets: telemetry!.rigSockets, includeLods: false },
+    }).then(({ bytes }) => {
+      const { nodes } = parseGlbContainer<GltfDocument>(bytes)!.gltf;
+      const tack = nodes.find((n) => n.extras?.ashfoxId === 'tack')!;
+      for (const name of ['anchor_saddle', 'anchor_harness.saddle_mount']) {
+        const matches = nodes.filter((n) => n.name === name);
+        assert.equal(matches.length, 1);
+        assert.ok(tack.children?.includes(nodes.indexOf(matches[0]!)));
+      }
+    }),
+  );
+}
 registerTest(
   exportModelProductToGlb(deck, { exportOptions: { hooks: deck.hooks } }).then(({ bytes }) => {
     const { nodes } = parseGlbContainer<GltfDocument>(bytes)!.gltf;

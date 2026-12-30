@@ -423,7 +423,11 @@ type TypedRigAnchor = Readonly<{
   joint: string;
   offset: readonly [number, number, number];
 }>;
-type TypedRigSocket = Readonly<{
+export type TypedSocketContract = Readonly<{
+  handedness: 'right' | 'left';
+  clearance?: import('../../../model/collider').ModelAabb;
+}>;
+export type TypedRigSocket = Readonly<{
   chain?: string;
   assist?: string;
   contract: AssetSymbolId;
@@ -722,6 +726,7 @@ export type TypedAssetModule = Readonly<{
   imports: Readonly<Record<string, string>>;
 }>;
 export type TypedAssetHir = Readonly<{
+  socketContracts: Readonly<Record<string, TypedSocketContract>>;
   rootPath: string;
   modules: Readonly<Record<string, TypedAssetModule>>;
   rigs: Readonly<Record<string, TypedRigContract>>;
@@ -780,6 +785,8 @@ export type InstantiatedSocketConnection = Readonly<{
   id: string;
   fromPort: string;
   toPort: string;
+  providerId: string;
+  toInstance: string;
   targetBoneId: string;
   parentBoneId: string;
   parentPlacement: AssetExactFrame;
@@ -795,6 +802,7 @@ export type InstantiatedAssetIr = Readonly<{
     crowdFps?: number;
   }>;
   skeleton: AssetSymbolId;
+  providers: ReadonlyMap<string, TypedRigSocket>;
   boneLayouts: ReadonlyMap<string, AssetExactFrame>;
   instances: readonly InstantiatedComponentInstance[];
   surfaces: readonly InstantiatedSurfaceBinding[];

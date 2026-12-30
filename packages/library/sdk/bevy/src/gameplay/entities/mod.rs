@@ -269,12 +269,18 @@ pub fn equip(world: &mut World, id: Entity, parent: AshfoxInstance, socket: Sock
         return;
     }
     let host = map.entity(&parent.key).unwrap();
-    let Some(bone) = world
-        .get::<AshfoxSocketMap>(host)
-        .and_then(|m| m.resolve(&socket).ok())
-    else {
+    let Some(host_map) = world.get::<AshfoxSocketMap>(host) else {
         return;
     };
+    let Ok(bone) = host_map.resolve(&socket) else {
+        return;
+    };
+    let provider = host_map.metadata(socket.as_str());
+    let item = world.get::<AshfoxSocketMap>(id);
+    if !host_map.accepts(&socket, item) {
+        return;
+    }
+    let grip = provider.is_none_or(|p| p.role.as_deref() == Some("grip"));
     // A headless socket can be an independent entity outside the host's hierarchy.
     if std::iter::successors(Some(host), |e| {
         world.get::<AshfoxSocketAttachment>(*e).map(|a| a.host)
@@ -293,29 +299,35 @@ pub fn equip(world: &mut World, id: Entity, parent: AshfoxInstance, socket: Sock
         };
         cursor = link.parent();
     }
-    if world.get::<Children>(bone).is_some_and(|children| {
+    let previous = world.get::<Children>(bone).and_then(|children| {
         children
             .iter()
-            .any(|c| world.get::<AshfoxSocketAttachment>(c).is_some())
-    }) {
-        return;
+            .find(|&c| world.get::<AshfoxSocketAttachment>(c).is_some())
+    });
+    let local_transform = if let Some((_, node)) = item.and_then(AshfoxSocketMap::alignment) {
+        let (Some(mount), Some(root)) = (
+            world.get::<GlobalTransform>(node),
+            world.get::<GlobalTransform>(id),
+        ) else {
+            return;
+        };
+        let transform = root.reparented_to(mount);
+        if !transform.is_finite() {
+            return;
+        }
+        transform
+    } else {
+        Transform::IDENTITY
+    };
+    if let Some(old) = previous {
+        if provider.is_none() || old == id {
+            return;
+        }
+        if provider.is_some_and(|p| p.capacity == "one") {
+            detach(world, old);
+        }
     }
     detach(world, id);
-    let local_transform = world
-        .get::<AshfoxSocketMap>(id)
-        .and_then(|map| {
-            ["mount", "grip"]
-                .iter()
-                .find_map(|k| map.cue_target(k).ok())
-        })
-        .and_then(|anchor| world.get::<GlobalTransform>(anchor))
-        .map(|mount| {
-            world
-                .get::<GlobalTransform>(id)
-                .unwrap()
-                .reparented_to(mount)
-        })
-        .unwrap_or_default();
     world.entity_mut(id).insert((
         ChildOf(bone),
         local_transform,
@@ -325,7 +337,7 @@ pub fn equip(world: &mut World, id: Entity, parent: AshfoxInstance, socket: Sock
             local_transform,
         },
     ));
-    if let Some(mut actor) = world.get_mut::<AshfoxAnimationActor>(host) {
+    if grip && let Some(mut actor) = world.get_mut::<AshfoxAnimationActor>(host) {
         actor.controls.grip = true;
     }
 }

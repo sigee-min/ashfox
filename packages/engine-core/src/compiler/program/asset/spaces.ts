@@ -1,3 +1,6 @@
+import { compareText } from '@ashfox/internal-contracts';
+import { EQUIP_ALIGNMENT_ANCHORS } from '../../../../../library/sdk/spec/runtime';
+import type { RigSocketAuthoringTelemetry } from '../../../model/telemetry';
 import {
   spaceFitError,
   type GameSpace,
@@ -10,6 +13,7 @@ import {
   invertMat3,
   poseBonesAt,
   worldPointOf,
+  type WorldPose,
 } from '../../../animation/worldPose';
 import { mulMat3Vec3 } from '../../../math/affine';
 import { add3, cross3, dot3, scale3, sub3 } from '../../../math/vec3';
@@ -28,11 +32,89 @@ import { nodeReader, type GeometryContext } from './geometryPrimitives';
 import {
   lowerAssetFrameToBoneTransform,
   type InstantiatedGeometryNode,
+  type AssetExactFrame,
+  type InstantiatedAssetIr,
+  type TypedAssetHir,
   type TypedRigContract,
 } from './ir';
 import { NUMBER_BOUNDARY } from './value';
 
 const meters = (v: Vec3) => scale3(v, MODEL_UNIT_METERS);
+
+const socketCoordinates = (bone: WorldPose | undefined, frame: AssetExactFrame, pivot: Vec3) => {
+  const inverse = bone && invertMat3(bone.linear);
+  if (!bone || !inverse) return;
+  const parent = meters(bone.pos);
+  const origin = meters(pivot);
+  return (point: Vec3): Vec3 => {
+    const v = sub3(mulMat3Vec3(inverse, sub3(point, parent)), origin);
+    return [dot3(v, frame.xAxis), dot3(v, frame.yAxis), dot3(v, frame.zAxis)];
+  };
+};
+
+const exceedsSocket = (
+  ir: InstantiatedAssetIr,
+  id: string,
+  parts: ReturnType<typeof measureModelParts>,
+  local: (point: Vec3) => Vec3,
+  box: ModelAabb,
+) => {
+  const targets = new Set(
+    ir.connections.filter((c) => c.providerId === id).map((c) => c.toInstance),
+  );
+  const outside = (v: Vec3) =>
+    local(v).some((x, i) => x < box.min[i]! - 1e-9 || x > box.max[i]! + 1e-9);
+  return parts.find((p) => targets.has(p.node.id.split('/')[0]!) && p.vertices.some(outside));
+};
+
+// Measure in the attachment basis before the host pose (including its scale) is applied.
+export const socketMetadata = (
+  scene: SceneGraph,
+  ir: InstantiatedAssetIr,
+  contracts: TypedAssetHir['socketContracts'],
+  rig: TypedRigContract,
+) => {
+  const sockets: RigSocketAuthoringTelemetry[] = [];
+  let poses: ReturnType<typeof poseBonesAt> | undefined;
+  let parts: ReturnType<typeof measureModelParts> | undefined;
+  for (const [id, s] of [...ir.providers].sort(([a], [b]) => compareText(a, b))) {
+    const frame = lowerAssetFrameToBoneTransform(s.frame);
+    if (!frame || scene.nodes[s.joint]?.kind !== 'bone' || rig.anchors[id])
+      return 'Missing or ambiguous socket frame ' + id;
+    const box = contracts[s.contract.key]!.clearance;
+    const clearance = box && { min: meters(box.min), max: meters(box.max) };
+    const alignment = EQUIP_ALIGNMENT_ANCHORS.some((name) => name === id);
+    let bounds: ModelAabb | undefined;
+    if (alignment || clearance) {
+      poses ??= poseBonesAt(scene.nodes, buildChannelLookup(null), 0);
+      parts ??= measureModelParts(scene);
+      const local = socketCoordinates(poses.get(s.joint), s.frame, frame.pivot);
+      if (!local) return 'Singular socket parent ' + id;
+      if (alignment) bounds = partBounds(parts.flatMap((p) => p.vertices.map(local)));
+      if (clearance) {
+        const part = exceedsSocket(ir, id, parts, local, clearance);
+        if (part) return part.node.id + ' exceeds clearance of ' + id;
+      }
+    }
+    sockets.push({
+      id,
+      contract: s.contract.name,
+      role: s.contract.socketRole,
+      capacity: s.capacity,
+      assist: s.assist,
+      links: s.chain ? rig.chains[s.chain]!.joints : undefined,
+      jointId: s.joint,
+      origin: frame.pivot,
+      xAxis: s.frame.xAxis,
+      upAxis: s.frame.yAxis,
+      zAxis: s.frame.zAxis,
+      mirror: frame.scale[0] < 0,
+      clearance: clearance && { clearanceMin: clearance.min, clearanceMax: clearance.max },
+      bounds: bounds && { boundsMin: bounds.min, boundsMax: bounds.max },
+    });
+  }
+  return sockets;
+};
 
 const spaceFields = (r: ReturnType<typeof nodeReader>) => ({
   text(key: string) {

@@ -152,12 +152,14 @@ export function spatialVolumes(
   if (!volumes.length) return body;
   const frames = { ...body.frames };
   const boxes = [...body.boxes];
-  for (const { id, schema, space, obb } of volumes) {
+  for (const { id, schema, space, obb, props } of volumes) {
     if (space !== '3d' || obb.halfExtents.some((v) => v <= 0)) continue;
     const key = 'volume/' + id;
     const half = scale3(obb.halfExtents, (16 * unitMeters) / blockMeters);
     frames[key] = { pos: scale3(obb.center, unitMeters), basis: obb.axes };
-    boxes.push(['trigger', schema, ...scale3(half, -1), ...half, key]);
+    const name = props.collision_layer;
+    const layer = typeof name === 'string' ? { authored: name } : 'trigger';
+    boxes.push([layer, schema, ...scale3(half, -1), ...half, key]);
   }
   return { ...body, boxes, frames };
 }

@@ -152,6 +152,46 @@ pub use ashfox_spatial::{
     ModelBlock, ModelStates, PackBlock, PackBlocks, PartMotion, StateCue, StateCueKind, StatePart,
     StatePose, StateTransition,
 };
+/// Declared rig and its mountable providers.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameRig {
+    /// Rig contract name.
+    pub contract: String,
+    /// Unique mountable anchor identities.
+    pub slots: Vec<String>,
+}
+impl GameRig {
+    /// Require unique, named mount points.
+    pub fn valid(&self) -> bool {
+        let mut seen = HashSet::new();
+        !self.contract.is_empty() && self.slots.iter().all(|s| !s.is_empty() && seen.insert(s))
+    }
+}
+/// Equipment compatibility authored on an armor asset.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GameArmor {
+    /// Required rig contract.
+    pub rig: String,
+    /// Required equipment socket.
+    pub slot: String,
+    /// Positive model-unit clearance.
+    pub clearance_u: f64,
+    /// Optional armor set.
+    #[serde(default, deserialize_with = "sprite::present")]
+    pub set_id: Option<String>,
+}
+impl GameArmor {
+    /// Check the same constraints for GLB and game delivery.
+    pub fn valid(&self) -> bool {
+        !self.rig.is_empty()
+            && !self.slot.is_empty()
+            && self.clearance_u.is_finite()
+            && self.clearance_u > 0.
+            && self.set_id.as_ref().is_none_or(|id| !id.is_empty())
+    }
+}
 /// Closed per-kind entry inside `manifest.json` (`GAME_ASSET_WIRES`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
@@ -185,11 +225,11 @@ pub enum GameAssetEntry {
         #[serde(default)]
         damage_state: Option<Value>,
         /// Optional rig contract payload.
-        #[serde(default)]
-        rig: Option<Value>,
+        #[serde(default, deserialize_with = "sprite::present")]
+        rig: Option<GameRig>,
         /// Optional armor slot payload.
-        #[serde(default)]
-        armor: Option<Value>,
+        #[serde(default, deserialize_with = "sprite::present")]
+        armor: Option<GameArmor>,
         /// Optional crowd BAT payload.
         #[serde(default)]
         crowd: Option<Box<GameCrowd>>,
@@ -653,9 +693,16 @@ fn validate_entry(
             required_extensions,
             clips,
             colliders,
+            rig,
+            armor,
             crowd,
             ..
         } => {
+            if rig.as_ref().is_some_and(|r| !r.valid())
+                || armor.as_ref().is_some_and(|a| !a.valid())
+            {
+                return Err(invalid(format!("{label} invalid equipment")));
+            }
             if coordinate_system != "gltf2" {
                 return Err(invalid(format!("{label}.coordinateSystem must be 'gltf2'")));
             }

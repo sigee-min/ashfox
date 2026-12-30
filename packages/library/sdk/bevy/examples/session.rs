@@ -405,6 +405,7 @@ fn capsule_travel() {
         1.,
         64,
         Default::default(),
+        Default::default(),
     )
     .unwrap();
     let profile = CapsuleConfig {

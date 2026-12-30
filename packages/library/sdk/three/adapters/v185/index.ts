@@ -45,6 +45,7 @@ export {
   readSpatial,
   spatialSockets,
   spatialRooms,
+  type Layer,
   type SpatialInstance,
   type SpatialQuery,
   type SpatialResult,

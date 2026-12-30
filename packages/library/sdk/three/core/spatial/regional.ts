@@ -252,6 +252,7 @@ export class RegionalSpatial extends SpatialWorld {
       blockMeters,
       tileBlocks,
       budget,
+      new Set(source.index.header.authoredLayers),
     );
   }
 

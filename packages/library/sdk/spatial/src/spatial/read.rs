@@ -30,6 +30,7 @@ impl SpatialWorld {
             return fail("spatial pin capacity");
         }
         Ok(SpatialRead(Self {
+            layers: self.layers.clone(),
             epoch: self.epoch,
             revision: self.revision.clone(),
             scale: self.scale,

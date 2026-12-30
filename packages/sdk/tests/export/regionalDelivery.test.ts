@@ -529,6 +529,8 @@ const run = async (root: string): Promise<void> => {
     const line = JSON.stringify(header, (_, value) => (value === record ? wrong : value));
     assert.throws(() => spec.readRegionalHeader(line), path);
   };
+  for (const authoredLayers of [['terrain'], ['bad-name'], ['a', 'a'], ['z', 'a']])
+    reject(header, { ...header, authoredLayers }, /authoredLayers/);
   const face = hall.fragments!.exterior[0]!;
   reject(face, { ...face, max: face.min }, /fragment/i);
   reject(hall.fragments!, { ...hall.fragments, exterior: [face, face] }, /fragment/i);

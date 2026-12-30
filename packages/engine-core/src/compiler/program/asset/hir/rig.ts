@@ -54,7 +54,7 @@ import {
 export const buildSocketContract = (
   s: LowerScope,
   entry: AssemblyEntry,
-): 'right' | 'left' | null => {
+): import('../ir').TypedSocketContract | null => {
   const decl = entry.declaration as AssetSocketContractDecl;
   const frame = s.frame(decl.frame, decl.handedness, decl.span);
   if (!frame) return null;
@@ -64,7 +64,21 @@ export const buildSocketContract = (
       'asset.socket-contract-origin',
       'Socket contract frames must have an exact zero origin.',
     );
-  return decl.handedness;
+  const { handedness, clearanceMin, clearanceMax } = decl;
+  if (!clearanceMin && !clearanceMax) return { handedness };
+  const min = clearanceMin && s.vec3(clearanceMin, 'vec3<unit>');
+  const max = clearanceMax && s.vec3(clearanceMax, 'vec3<unit>');
+  if (
+    !min ||
+    !max ||
+    !min.every((v, i) => Number.isFinite(v) && Number.isFinite(max[i]) && v < max[i]!)
+  )
+    return s.fail(
+      decl.span,
+      'asset.socket-clearance',
+      'Socket clearance requires finite clearance_min and clearance_max with positive extent on every axis.',
+    );
+  return { handedness, clearance: { min, max } };
 };
 
 const readJointLimits = (
@@ -491,7 +505,7 @@ export const buildRigContract = (s: LowerScope, entry: AssemblyEntry): TypedRigC
       'Rig sockets must bind one local semantic joint.',
     );
     if (!res) return null;
-    const lf = s.frame(sk.frame, res.value, sk.span);
+    const lf = s.frame(sk.frame, res.value.handedness, sk.span);
     return lf && joint
       ? {
           contract: res.entry.symbol,

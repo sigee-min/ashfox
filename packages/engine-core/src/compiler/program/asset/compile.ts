@@ -44,14 +44,13 @@ import type {
 } from '../../../project/workspace/graph/visit';
 import { joinLogicalPath } from '../../../project/workspace/path';
 import { sha256Digest } from '../../../provenance/digest';
-import { spaceIssue } from './spaces';
+import { socketMetadata, spaceIssue } from './spaces';
 import { finalizeCompiledModel, lowerIndexedAssetGeometry } from './geometry';
 import { buildAssetHir } from './hir';
 import { instantiateAsset } from './instantiate';
 import {
   directNames,
   failWithDiagnostics,
-  fractionToFloat,
   rootDiagnostic,
   geometryFailureDiagnostic,
   mapWorkspaceDiagnostics,
@@ -631,6 +630,7 @@ const collectAuthoringTelemetry = (
   ir: InstantiatedAssetIr,
   rig: TypedRigContract,
   unit: WorkspaceEntryCompilation['closure']['root']['unit'],
+  rigSockets: AssetAuthoringTelemetry['rigSockets'],
 ): AssetAuthoringTelemetry => {
   const textureTelemetry: Record<string, TextureAuthoringTelemetry> = Object.create(null);
   for (const plan of plans)
@@ -653,24 +653,7 @@ const collectAuthoringTelemetry = (
         jointId: a.joint,
         offset: a.offset,
       })),
-    rigSockets: Object.entries(rig.sockets)
-      .sort(([a], [b]) => compareText(a, b))
-      .map(([id, s]) => ({
-        id,
-        contract: s.contract.name,
-        role: s.contract.socketRole,
-        assist: s.assist,
-        links: s.chain ? rig.chains[s.chain]!.joints : undefined,
-        jointId: s.joint,
-        origin: [
-          fractionToFloat(s.frame.origin[0]),
-          fractionToFloat(s.frame.origin[1]),
-          fractionToFloat(s.frame.origin[2]),
-        ] as const,
-        xAxis: [...s.frame.xAxis] as const,
-        upAxis: [...s.frame.yAxis] as const,
-        zAxis: [...s.frame.zAxis] as const,
-      })),
+    rigSockets,
   };
 };
 
@@ -729,6 +712,17 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     expressions.plans,
   );
   if (!finalized.ok) return { ok: false, result: failWithDiagnostics(finalized.diagnostics) };
+  const sockets = socketMetadata(
+    finalized.model.scene,
+    instantiated.ir,
+    hir.hir.socketContracts,
+    hir.hir.skeletons[instantiated.ir.skeleton.key]!.rig,
+  );
+  if (typeof sockets === 'string')
+    return {
+      ok: false,
+      result: failWithDiagnostics([rootDiagnostic(location, 'asset.invalid-socket', sockets)]),
+    };
   const { states } = instantiated.ir;
   const issue = spaceIssue(finalized.model.scene, animations, geometry.spaces, states);
   if (issue)
@@ -746,6 +740,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
         instantiated.ir,
         hir.hir.skeletons[instantiated.ir.skeleton.key]!.rig,
         closure.root.unit,
+        sockets,
       ),
     },
   };

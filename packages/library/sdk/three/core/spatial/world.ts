@@ -96,6 +96,7 @@ export class SpatialWorld {
     readonly blockMeters: number,
     tileBlocks: number,
     private readonly budget: SpatialBudget = defaults,
+    private readonly layerNames: ReadonlySet<string> = new Set(),
   ) {
     this.budget = { ...budget };
     this.clip = new SpatialClip(blockMeters);
@@ -245,6 +246,7 @@ export class SpatialWorld {
       this.blockMeters,
       this.side / this.blockMeters,
       this.budget,
+      this.layerNames,
     );
     for (const leaf of this.keys.values()) reader.installLeaf({ ...leaf });
     for (const id of this.dynamic.keys()) reader.dynamic.set(id, { cost: 0 });
@@ -308,6 +310,7 @@ export class SpatialWorld {
         meters: this.blockMeters,
         side: this.side,
         budget: this.budget,
+        layerNames: this.layerNames,
         movers: this.movers && workerTree(this.movers),
         dynamic: [...this.dynamic.keys()],
       },
@@ -331,6 +334,7 @@ export class SpatialWorld {
       head.meters,
       head.side / head.meters,
       head.budget,
+      head.layerNames,
     );
     for (const leaf of blocks)
       if (leaf.kind === 'leaf') world.installLeaf({ ...leaf, rooms: new Map() });
@@ -389,7 +393,7 @@ export class SpatialWorld {
     if ('left' in node)
       return this.visit(node.left, q, dynamic) && this.visit(node.right, q, dynamic);
     if (!dynamic && this.dynamic.has(node.entity.id)) return true;
-    if (node.entity.id === q.exclude || (q.layers && !q.layers.includes(node.layer))) return true;
+    if (node.entity.id === q.exclude || !this.sweep.accepts(node.layer)) return true;
     const ground = q.path.kind === 'ground';
     if (ground && (node.layer === 'water' || node.layer === 'trigger')) return true;
     this.stats.candidates++;
@@ -410,7 +414,7 @@ export class SpatialWorld {
     if (this.disposed) return 'unknown';
     this.allowance = Math.min(this.credit.remaining, this.budget.call);
     if (!this.charge(1 + (q.layers?.length ?? 0))) return 'truncated';
-    if (!this.sweep.prepare(q)) return 'invalid';
+    if (!this.sweep.prepare(q, this.layerNames)) return 'invalid';
     const span = this.sweep.tiles(this.side);
     if (!span) return 'unknown';
     const { x0, z0, x1, z1 } = span;
@@ -515,6 +519,7 @@ export type SpatialBlock =
       meters: number;
       side: number;
       budget: SpatialBudget;
+      layerNames: ReadonlySet<string>;
       movers?: SpatialTree;
       dynamic: string[];
     };

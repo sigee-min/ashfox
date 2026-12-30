@@ -4,7 +4,10 @@ use super::{RegionalError, RegionalRevision, TileKey, index::fail};
 use crate::game::{GameSolid, GameSpace};
 use glam::{DMat3, DVec3 as V};
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashSet};
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::Arc,
+};
 
 use ashfox_voxel_core::contact::{
     Cast, Edge, Vertex, box_contact, convex_box, corners, hull, topology,
@@ -55,7 +58,7 @@ impl Frame {
 }
 
 /// Canonical collision and sensor layers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Layer {
     /// Finished grade.
@@ -72,6 +75,24 @@ pub enum Layer {
     Water,
     /// Sensor volume.
     Trigger,
+    /// Category declared by name on the spatial box.
+    Authored(Arc<str>),
+}
+impl Layer {
+    fn valid(&self) -> bool {
+        let Self::Authored(name) = self else {
+            return true;
+        };
+        !name.is_empty()
+            && name
+                .bytes()
+                .enumerate()
+                .all(|(i, c)| c == b'_' || c.is_ascii_alphabetic() || i > 0 && c.is_ascii_digit())
+            && !matches!(
+                name.as_ref(),
+                "terrain" | "bridge" | "structure" | "door" | "model" | "water" | "trigger"
+            )
+    }
 }
 
 /// Material or terrain layer / water kind.
@@ -142,6 +163,27 @@ pub struct SpatialMedium {
     pub outlet: Option<String>,
 }
 
+/// Validated declarations shared by all readers of a regional header.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(try_from = "Vec<Arc<str>>")]
+pub struct SpatialLayers(Arc<HashSet<Arc<str>>>);
+
+impl TryFrom<Vec<Arc<str>>> for SpatialLayers {
+    type Error = &'static str;
+
+    fn try_from(names: Vec<Arc<str>>) -> Result<Self, Self::Error> {
+        if names.is_empty()
+            || names.windows(2).any(|pair| pair[0] >= pair[1])
+            || names
+                .iter()
+                .any(|name| !Layer::Authored(name.clone()).valid())
+        {
+            return Err("invalid authoredLayers");
+        }
+        Ok(Self(Arc::new(names.into_iter().collect())))
+    }
+}
+
 /// A finest tile or one shared archetype.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -176,13 +218,13 @@ impl SpatialBody {
         })
     }
 
-    fn medium(&self, index: usize, scale: f64) -> Option<std::sync::Arc<MediumInterval>> {
+    fn medium(&self, index: usize, scale: f64) -> Option<Arc<MediumInterval>> {
         let SpatialBox(Layer::Water, Surface::Index(slot), _, low, _, _, high, _, _) =
             self.boxes.get(index)?
         else {
             return None;
         };
-        Some(std::sync::Arc::new(MediumInterval {
+        Some(Arc::new(MediumInterval {
             medium: self.media.as_ref()?.get(*slot as usize)?.clone(),
             low: low * scale,
             high: high * scale,
@@ -235,8 +277,9 @@ pub fn read_spatial(bytes: &[u8]) -> Result<SpatialBody, RegionalError> {
     if !b
         .boxes
         .iter()
-        .all(|SpatialBox(_, surface, x, y, z, u, v, w, key)| {
-            !matches!(surface, Surface::Name(name) if name.is_empty())
+        .all(|SpatialBox(layer, surface, x, y, z, u, v, w, key)| {
+            layer.valid()
+                && !matches!(surface, Surface::Name(name) if name.is_empty())
                 && valid([*x, *y, *z], [*u, *v, *w])
                 && key.as_ref().is_none_or(has)
         })
@@ -366,7 +409,7 @@ pub struct Hit<S = String, M = Surface> {
     /// Material or fluid identity.
     pub surface: M,
     /// Resolved terrain medium with the local table index dereferenced.
-    pub medium: Option<std::sync::Arc<MediumInterval>>,
+    pub medium: Option<Arc<MediumInterval>>,
     /// Vertical bounds in world metres for clipping medium probes.
     pub interval: [f64; 2],
     /// World-space contact point.
@@ -393,13 +436,19 @@ pub struct SpatialResult {
 }
 
 impl SpatialQuery {
-    fn prepare(&self) -> Option<Cast> {
+    fn prepare(&self, layers: &SpatialLayers) -> Option<Cast> {
         let (direction, travel) = match self.path {
             Path::Overlap => (V::NEG_Y, 0.),
             Path::Ground { travel } => (V::NEG_Y, travel),
             Path::Cast { direction, travel } => (V::from(direction), travel),
         };
-        if self.limit == 0 {
+        if self.limit == 0
+            || self
+                .layers
+                .iter()
+                .flatten()
+                .any(|l| matches!(l, Layer::Authored(name) if !layers.0.contains(name)))
+        {
             return None;
         }
         let (shape, radius) = match self.probe {
@@ -421,7 +470,7 @@ impl Instance<'_> {
         for (i, SpatialBox(l, s, x, y, z, u, v, w, key)) in self.body.boxes.iter().enumerate() {
             visit(
                 i,
-                *l,
+                l.clone(),
                 s.clone(),
                 key.as_deref(),
                 corners(V::new(*x, *y, *z) * scale, V::new(*u, *v, *w) * scale).to_vec(),
@@ -514,6 +563,7 @@ impl SpatialQuery {
         revision: &RegionalRevision,
         block_meters: f64,
         tile_blocks: u32,
+        layers: &SpatialLayers,
         chunk: impl Fn(&str) -> Option<&'a [Instance<'a>]>,
         velocity: impl Fn(&Hit) -> V,
     ) -> SpatialResult {
@@ -522,7 +572,7 @@ impl SpatialQuery {
             status,
             hits,
         };
-        let Some(cast) = self.prepare() else {
+        let Some(cast) = self.prepare(layers) else {
             return result("invalid", vec![]);
         };
         let side = block_meters * f64::from(tile_blocks);

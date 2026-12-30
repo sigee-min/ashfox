@@ -1,3 +1,4 @@
+import { validAuthoredLayer } from '../../../library/sdk/spec/regionalIndex';
 import {
   choices,
   compareText,
@@ -381,6 +382,21 @@ function validateCapability(ctx: ValidationContext, schema: HookSchemaDecl) {
 }
 
 const validateSchemaDecl = (ctx: ValidationContext, schema: HookSchemaDecl): void => {
+  if (schema.targets.includes('volume')) {
+    const layer = schema.fields.find((f) => f.name === 'collision_layer');
+    if (
+      layer &&
+      (layer.type.kind !== 'union' ||
+        layer.type.values.some((authored) => !validAuthoredLayer(authored)))
+    )
+      pushDiag(
+        ctx,
+        'hooks.invalid-schema-union',
+        'collision_layer must enumerate authored layer names distinct from built-ins.',
+        layer.span,
+        layer.name,
+      );
+  }
   if (schema.mcBlock !== undefined && !isValidMcBlockTemplate(schema.mcBlock)) {
     pushDiag(
       ctx,

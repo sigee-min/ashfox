@@ -8,7 +8,11 @@ import type { CompiledAnchor, HooksDocument } from '../../../hooks/contract';
 import { emptyHooksDocument } from '../../../hooks/resolve';
 import { extractEulerDegrees, extractEulerDegreesFromMat } from '../../../hooks/transform';
 import { isMountRole, isWeaponMeta } from '../../../model/joint';
-import { rigSocketProps, type RigSocketAuthoringTelemetry } from '../../../model/telemetry';
+import {
+  rigSocketBasis,
+  rigSocketProps,
+  type RigSocketAuthoringTelemetry,
+} from '../../../model/telemetry';
 import { canonicalQuaternionFromEuler } from '../../../model/transform';
 import { quatFromMat4 } from '../../../animation/quat';
 import {
@@ -221,32 +225,24 @@ const collectRigSocketAnchors = (
   const added: CompiledAnchor[] = [];
   for (const socket of rigSockets) {
     const boneIdx = ctx.boneMap.get(socket.jointId);
-    if (boneIdx === undefined) continue;
+    if (boneIdx === undefined) throw new Error('Missing socket bone ' + socket.jointId);
     const boneWorld = ctx.worldMats[boneIdx];
     const localPos: [number, number, number] = [
       socket.origin[0] * ctx.unitScale,
       socket.origin[1] * ctx.unitScale,
       socket.origin[2] * ctx.unitScale,
     ];
-    const localRotDeg = extractEulerDegrees([
-      socket.xAxis ?? [1, 0, 0],
-      socket.upAxis ?? [0, 1, 0],
-      socket.zAxis ?? [0, 0, 1],
-    ]);
+    const localRotDeg = extractEulerDegrees(rigSocketBasis(socket));
     const localQuat = isIdentityRotation(localRotDeg)
       ? undefined
       : canonicalQuaternionFromEuler(localRotDeg);
     const worldMat = boneWorld
       ? multiplyMat4(boneWorld, trsMat4(localPos, localQuat ?? [0, 0, 0, 1], [1, 1, 1]))
       : undefined;
-    const pose = worldMat
-      ? localPoseUnderBone(
-          [worldMat[12]!, worldMat[13]!, worldMat[14]!],
-          quatFromMat4(worldMat),
-          ctx.offset,
-          boneWorld,
-        )
-      : localPoseUnderBone(localPos, localQuat, ctx.offset, undefined);
+    const pose: BoneLocalPose = {
+      translation: localPos,
+      ...(localQuat && { rotation: [...localQuat] as [number, number, number, number] }),
+    };
     const props = rigSocketProps(socket);
     const anchorName = `anchor_${socket.id}`;
     const expected = posedEmptyNode(
@@ -260,6 +256,7 @@ const collectRigSocketAnchors = (
         props,
       }),
     );
+    if (socket.mirror) expected.scale = [-1, 1, 1];
     const existingIdx = existingByName.get(anchorName);
     if (existingIdx !== undefined) {
       if (!isMatchingDeclaredSocket(ctx.nodes, boneIdx, existingIdx, socket, expected)) {
@@ -267,6 +264,7 @@ const collectRigSocketAnchors = (
           `Hook anchor "${anchorName}" conflicts with declared rig socket "${socket.id}" on bone "${socket.jointId}".`,
         );
       }
+      ctx.nodes[existingIdx] = expected;
     } else {
       const childIdx = ctx.nodes.push(expected) - 1;
       attachChild(ctx, boneIdx, childIdx);

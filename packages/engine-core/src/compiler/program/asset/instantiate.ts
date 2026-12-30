@@ -35,6 +35,8 @@ import {
   type TypedRigContract,
   type TypedSkeleton,
   type TypedSocketBinding,
+  type TypedRigSocket,
+  type TypedPort,
 } from './ir';
 import {
   addExact,
@@ -85,7 +87,7 @@ type InstantiationLedger = ReturnType<typeof createLedger>;
 
 interface ComponentBindingIndex {
   readonly placementAuthority: InstantiatedComponentInstance['placementAuthority'];
-  readonly contractByPort: ReadonlyMap<string, AssetSymbolId>;
+  readonly contractByPort: ReadonlyMap<string, TypedPort>;
   readonly semanticByBone: ReadonlyMap<string, string>;
   readonly socketByPort: ReadonlyMap<string, TypedSocketBinding>;
 }
@@ -357,39 +359,34 @@ const instantiateStatements = (
 
 // ── Socket connection placement & motion frame mapping ───────────────────────────────────────
 
-interface ResolvedSocketEndpoint {
-  readonly geometryBoneId: string;
-  readonly frame: AssetExactFrame;
-  readonly socketRole: AssetSymbolId['socketRole'];
-}
+const endpointId = (owner: string, port: string) =>
+  owner === 'skeleton' ? port : owner + '.' + port;
 
-const resolveProvider = (
-  conn: TypedAssetAssembly['connections'][number],
+const resolveEndpoints = (
+  session: InstantiationSession,
+  instances: readonly InstantiatedComponentInstance[],
   rig: TypedRigContract,
-  byId: ReadonlyMap<string, InstantiatedComponentInstance>,
-  skeletonWorld: ReadonlyMap<string, AssetExactFrame>,
-  placements: ReadonlyMap<string, AssetExactFrame>,
-  endpointOf: (inst: InstantiatedComponentInstance, port: string) => ResolvedSocketEndpoint | null,
 ) => {
-  if (conn.fromInstance === 'skeleton') {
-    const socket = rig.sockets[conn.fromPort];
-    const jointWorld = socket ? skeletonWorld.get(socket.joint) : undefined;
-    const providerWorld =
-      socket && jointWorld ? composeAssetFrames(jointWorld, socket.frame) : null;
-    return providerWorld
-      ? { providerWorld, providerLocal: socket!.frame, parentBoneId: socket!.joint }
-      : null;
+  const providers = new Map(Object.entries(rig.sockets));
+  const required = new Map<string, TypedRigSocket>();
+  for (const instance of instances) {
+    const binding = session.componentBindings.get(instance.component.key)!;
+    for (const [name, socket] of binding.socketByPort) {
+      const port = binding.contractByPort.get(name)!;
+      const id = endpointId(instance.id, name);
+      const joint =
+        binding.semanticByBone.get(socket.geometryBone) ?? instance.id + '/' + socket.geometryBone;
+      const endpoints = port.direction === 'provides' ? providers : required;
+      endpoints.set(id, {
+        joint,
+        frame: socket.frame,
+        span: socket.span,
+        capacity: port.capacity ?? 'one',
+        contract: port.type,
+      });
+    }
   }
-  const provider = byId.get(conn.fromInstance);
-  const provided = provider ? endpointOf(provider, conn.fromPort) : null;
-  const ownerWorld =
-    (provided ? skeletonWorld.get(provided.geometryBoneId) : undefined) ??
-    (provider ? placements.get(provider.id) : undefined);
-  const providerWorld =
-    provided && ownerWorld ? composeAssetFrames(ownerWorld, provided.frame) : null;
-  return providerWorld
-    ? { providerWorld, providerLocal: provided!.frame, parentBoneId: provided!.geometryBoneId }
-    : null;
+  return { providers, required };
 };
 
 const placeConnections = (
@@ -399,7 +396,7 @@ const placeConnections = (
   skeletonWorld: ReadonlyMap<string, AssetExactFrame>,
 ) => {
   const rig = session.hir.skeletons[asset.skeleton.key]!.rig;
-  const byId = new Map(instances.map((i) => [i.id, i]));
+  const { providers, required } = resolveEndpoints(session, instances, rig);
   const placements = new Map(
     instances.filter((i) => i.placementAuthority === 'rig').map((i) => [i.id, i.placement]),
   );
@@ -409,20 +406,6 @@ const placeConnections = (
     if (!bucket) outgoing.set(edge.fromInstance, (bucket = []));
     bucket.push(edge);
   }
-  const endpointOf = (
-    instance: InstantiatedComponentInstance,
-    port: string,
-  ): ResolvedSocketEndpoint | null => {
-    const binding = session.componentBindings.get(instance.component.key)!;
-    const socket = binding.socketByPort.get(port);
-    if (!socket) return null;
-    return {
-      geometryBoneId:
-        binding.semanticByBone.get(socket.geometryBone) ?? `${instance.id}/${socket.geometryBone}`,
-      frame: socket.frame,
-      socketRole: binding.contractByPort.get(port)!.socketRole,
-    };
-  };
   const pending = new Set(asset.connections);
   const connections: InstantiatedSocketConnection[] = [];
   const ready = ['skeleton', ...placements.keys()];
@@ -432,14 +415,16 @@ const placeConnections = (
     outgoing.delete(providerName);
     for (const conn of edges) {
       const { toInstance, toPort } = conn;
-      const target = byId.get(toInstance);
-      const required = target ? endpointOf(target, toPort) : null;
-      const provider = resolveProvider(conn, rig, byId, skeletonWorld, placements, endpointOf);
-      if (!provider || !required) continue;
+      const target = required.get(endpointId(toInstance, toPort));
+      const providerId = endpointId(providerName, conn.fromPort);
+      const provider = providers.get(providerId);
+      if (!provider || !target) continue;
+      const owner = skeletonWorld.get(provider.joint) ?? placements.get(providerName);
+      if (!owner) continue;
       pending.delete(conn);
-      const inverse = invertAssetFrame(required.frame);
-      const parentPlacement = inverse && composeAssetFrames(provider.providerLocal, inverse);
-      const placement = inverse && composeAssetFrames(provider.providerWorld, inverse);
+      const inverse = invertAssetFrame(target.frame);
+      const parentPlacement = inverse && composeAssetFrames(provider.frame, inverse);
+      const placement = parentPlacement && composeAssetFrames(owner, parentPlacement);
       if (!parentPlacement || !placement) {
         session.issue(
           session.hir.rootPath,
@@ -455,9 +440,11 @@ const placeConnections = (
         id: `${conn.fromInstance}.${conn.fromPort}->${toInstance}.${toPort}`,
         fromPort: conn.fromPort,
         toPort,
-        role: required.socketRole,
-        targetBoneId: required.geometryBoneId,
-        parentBoneId: provider.parentBoneId,
+        role: target.contract.socketRole,
+        providerId,
+        toInstance,
+        targetBoneId: target.joint,
+        parentBoneId: provider.joint,
         parentPlacement,
         span: conn.span,
       });
@@ -474,6 +461,7 @@ const placeConnections = (
   return {
     instances: instances.map((i) => ({ ...i, placement: placements.get(i.id) ?? i.placement })),
     connections,
+    providers,
   };
 };
 
@@ -655,10 +643,10 @@ const buildInstance = (
   const { placementAuthority, semanticByBone } = (() => {
     let entry = session.componentBindings.get(component.symbol.key);
     if (!entry) {
-      const contracts = new Map<string, AssetSymbolId>();
+      const contracts = new Map<string, TypedPort>();
       let authority: ComponentBindingIndex['placementAuthority'] = 'socket';
       for (const port of component.ports) {
-        if (port.domain === 'socket') contracts.set(port.id, port.type);
+        if (port.domain === 'socket') contracts.set(port.id, port);
         if (port.domain === 'rig' && port.direction === 'requires') authority = 'rig';
       }
       entry = {
@@ -779,6 +767,7 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
       instances: placed.instances,
       surfaces: collectSelectedSurfaces(hir, asset),
       connections: placed.connections,
+      providers: placed.providers,
       actions: asset.actions,
       motions: buildInstantiatedMotions(session, asset),
       ...(asset.states ? { states: asset.states } : {}),

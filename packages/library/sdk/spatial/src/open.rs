@@ -348,6 +348,7 @@ pub async fn open(
         h.block_meters,
         h.tile_blocks,
         Default::default(),
+        h.authored_layers.clone(),
     )?;
     world.bind_voxels(cells.pin());
     let mut placements = BTreeMap::new();

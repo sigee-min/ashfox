@@ -128,6 +128,7 @@ const mountModelEquipment = async (
         hostRig,
         slot,
         readAshfoxArmorMeta(pieceGltf.scene, undefined, slot),
+        anchors,
       );
     }
   } catch (err) {

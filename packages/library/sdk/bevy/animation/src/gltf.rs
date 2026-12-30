@@ -3,7 +3,7 @@
 use crate::cursor::{PaintChoice, PaintPlayback, PaintTracks};
 use crate::schema::select_travel;
 use crate::*;
-use ashfox_bevy_foundation::{AssetKey, SocketId};
+use ashfox_bevy_foundation::AssetKey;
 use bevy::animation::{
     AnimatedBy, AnimationPlayer, AnimationTargetId,
     graph::{AnimationGraph, AnimationGraphHandle},
@@ -328,10 +328,7 @@ fn bind(loader: &Loader, contract: &str, world: &mut World) -> Result<Binding, A
         .clone()
         .ok_or_else(|| AnimationError::Binding("missing rig".into()))?
         .map_err(AnimationError::Binding)?;
-    let mut sockets = AshfoxSocketMap {
-        pose: pose.clone(),
-        ..Default::default()
-    };
+    let mut sockets = AshfoxSocketMap::from_rig(pose.clone(), |i| loader.nodes.get(&i).copied())?;
     let mut joints = Vec::new();
     let invalid = |e: serde_json::Error| AnimationError::Binding(e.to_string());
     for j in &pose.joints {
@@ -339,10 +336,6 @@ fn bind(loader: &Loader, contract: &str, world: &mut World) -> Result<Binding, A
             .nodes
             .get(&j.node)
             .ok_or_else(|| AnimationError::Binding("missing scene node".into()))?;
-        if let Some(id) = &j.socket {
-            let socket = SocketId::new(id).map_err(|e| AnimationError::Binding(e.to_string()))?;
-            sockets.sockets.insert(socket.into(), entity);
-        }
         if let Some(id) = &j.id {
             let target_id = AnimationTargetId::from_iter([id.as_str()]);
             world.entity_mut(entity).insert(target_id);

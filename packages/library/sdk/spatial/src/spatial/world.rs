@@ -502,6 +502,7 @@ pub trait SpatialVoxels: Send + Sync {
 }
 
 pub struct SpatialWorld {
+    layers: SpatialLayers,
     epoch: u64,
     revision: RegionalRevision,
     scale: f64,
@@ -562,6 +563,7 @@ impl SpatialWorld {
         block_meters: f64,
         tile_blocks: u32,
         budget: SpatialBudget,
+        layers: SpatialLayers,
     ) -> Result<(Self, SpatialAllowance), RegionalError> {
         let side = block_meters * f64::from(tile_blocks);
         if !side.is_finite()
@@ -573,6 +575,7 @@ impl SpatialWorld {
             return fail("invalid spatial dimensions or budget");
         }
         let world = Self {
+            layers,
             epoch: 0,
             revision,
             scale: block_meters / 16.,
@@ -860,7 +863,7 @@ impl SpatialWorld {
                 return Some("invalid");
             }
             s.charge(1 + q.layers.as_ref().map_or(0, Vec::len))?;
-            let Some(cast) = q.prepare() else {
+            let Some(cast) = q.prepare(&self.layers) else {
                 return Some("invalid");
             };
             s.limit = q.limit.min(self.budget.contacts);

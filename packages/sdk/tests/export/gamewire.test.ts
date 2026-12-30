@@ -758,21 +758,27 @@ const testGameplayAndUxContracts = (): void => {
   const points = spatialSockets(active);
   assert.deepEqual(points[0]!.origin, [4, 0, -1]);
   assert.deepEqual(points[1]!.socket, cargo);
+  const layerNames = new Set(vectors.spatial.authoredLayers);
   for (const row of queries) {
-    const chunk = (key: string) => ('missing' in row && key === row.missing ? undefined : [entity]);
-    const snapshot = { revision, blockMeters: 1, tileBlocks: 64, chunk };
+    const missing = 'missing' in row && row.missing;
+    const chunk = (k: string) => {
+      if (k === missing) return;
+      return k === 'v/0/-1/0' || missing === 'v/0/0/0' ? [] : [entity];
+    };
+    const snapshot = { revision, blockMeters: 1, tileBlocks: 64, layerNames, chunk };
     const query = JSON.parse(JSON.stringify(row.query));
     if (!installedSimulationModule()) {
       assert.throws(() => querySpatial(snapshot, query), /installSimulationModule/);
       installTestPoseModule();
     }
     const result = querySpatial(snapshot, query);
-    const native = new SpatialWorld(revision, 1, 64);
+    const native = new SpatialWorld(revision, 1, 64, undefined, layerNames);
     for (const x of [-1, 0])
       for (const z of [-1, 0]) {
         const data = chunk(regionalSpec.regionalChunkKey(revision.world, { level: 0, x, z }));
         if (data) native.publish(x, z, data);
       }
+    if (row.name === 'unloaded') native.bind(entity)();
     if (row.name === 'ray' || row.name === 'seam') {
       const room = measureAcousticRoom(
         native,
@@ -803,6 +809,8 @@ const testGameplayAndUxContracts = (): void => {
     }
     const got = native.query(query);
     assert.equal(result.status, row.status, row.name);
+    if (row.name === 'authored behind excluded')
+      assert.deepEqual(got.hits[0]!.layer, { authored: 'ornament' });
     assert.equal(got.status, result.status, row.name);
     assert.equal(got.hits.length, result.hits.length, row.name);
     for (const [i, hit] of got.hits.entries()) {

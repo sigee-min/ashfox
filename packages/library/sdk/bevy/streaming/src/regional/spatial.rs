@@ -297,6 +297,7 @@ impl Collision {
                     h.block_meters,
                     h.tile_blocks,
                     Default::default(),
+                    h.authored_layers.clone(),
                 )
                 .map_err(|e| e.to_string())?,
             );

@@ -343,6 +343,8 @@ export const parseSocketContract = (
   );
   return Object.freeze({
     kind: 'socket-contract',
+    clearanceMin: propertyValue(values, 'clearance_min'),
+    clearanceMax: propertyValue(values, 'clearance_max'),
     role,
     exported,
     id: id.value,

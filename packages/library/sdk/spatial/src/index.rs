@@ -1089,6 +1089,9 @@ pub struct RegionalHeader {
     pub bounds: RegionalBounds,
     /// Level of the roots.
     pub root_level: u32,
+    /// Sorted unique authored names from the product's spatial.json files.
+    #[serde(default)]
+    pub authored_layers: crate::spatial::SpatialLayers,
     /// Coordinates of the root tiles.
     pub roots: Vec<[i32; 2]>,
     /// What holds for the whole world: atmosphere, stages, weather, water, sounds.

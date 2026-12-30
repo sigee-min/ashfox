@@ -71,6 +71,8 @@ export interface AssetAnchorDecl {
 }
 
 export interface AssetSocketContractDecl {
+  readonly clearanceMin?: ProgramExpr;
+  readonly clearanceMax?: ProgramExpr;
   readonly role?: SocketRole;
   readonly kind: 'socket-contract';
   readonly exported: boolean;
