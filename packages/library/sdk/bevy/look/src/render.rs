@@ -6,8 +6,9 @@
 
 use ashfox_bevy_foundation::regional::acoustics::Observation;
 use std::cell::LazyCell;
+use std::sync::Mutex;
 
-use crate::atmosphere::{SkyTable, build_sky_cubemap_images};
+use crate::atmosphere::{SkyTable, build_sky_cubemap_images, write_sky_cubemap};
 use crate::glass_material::{
     AshfoxGlassExtension, AshfoxGlassMaterial, AshfoxGlassParams, GLASS_EXT_SHADER_HANDLE,
     build_glass_extension_shader,
@@ -71,6 +72,7 @@ use bevy::render::erased_render_asset::ErasedRenderAssetPlugin;
 use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::render_resource::Face;
 use bevy::render::view::{Msaa, NoIndirectDrawing};
+use bevy::render::{Extract, render_asset::RenderAssets, renderer::RenderQueue, texture::GpuImage};
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
@@ -408,7 +410,17 @@ pub struct AshfoxMaterialCache {
     blended: HashMap<MaterialCacheKey, CachedSurface<AshfoxAirMaterial>>,
     wet_materials: HashMap<MaterialCacheKey, Handle<AshfoxWetMaterial>>,
     owned_std_ids: HashSet<AssetId<StandardMaterial>>,
-    sky_cubemaps: HashMap<AssetKey, (Handle<Image>, Handle<Image>, u64)>,
+    sky_cubemaps: HashMap<AssetKey, SkyCubemaps>,
+}
+
+/// The diffuse and specular sky maps of one look key. The handles stay for as long as the key
+/// is bound; a newer plan only replaces their texels.
+struct SkyCubemaps {
+    diffuse: Handle<Image>,
+    specular: Handle<Image>,
+    revision: u64,
+    /// Texels of a newer plan, taken at the next extraction.
+    pending: Mutex<Option<(Vec<u8>, Vec<u8>)>>,
 }
 
 #[derive(serde::Deserialize)]
@@ -770,19 +782,48 @@ impl AshfoxMaterialCache {
         sky: &LazyCell<SkyTable, impl FnOnce() -> SkyTable>,
         images: &mut Assets<Image>,
     ) -> (Handle<Image>, Handle<Image>) {
-        // Render-world-only images are consumed on extraction. Publish both maps
-        // together under fresh handles when the light changes.
-        if let Some((diff, spec, rev)) = self.sky_cubemaps.get(key)
-            && *rev == plan.revision
-        {
-            return (diff.clone(), spec.clone());
+        let build = || build_sky_cubemap_images(sky, 64, 16);
+        let maps = self
+            .sky_cubemaps
+            .entry(key.clone())
+            .and_modify(|maps| {
+                if maps.revision != plan.revision {
+                    let (diffuse, specular) = build();
+                    maps.pending = Mutex::new(diffuse.data.zip(specular.data));
+                    maps.revision = plan.revision;
+                }
+            })
+            .or_insert_with(|| {
+                let (diffuse, specular) = build();
+                SkyCubemaps {
+                    diffuse: images.add(diffuse),
+                    specular: images.add(specular),
+                    revision: plan.revision,
+                    pending: Mutex::default(),
+                }
+            });
+        (maps.diffuse.clone(), maps.specular.clone())
+    }
+}
+
+/// Writes a newer sky into the textures that cameras already hold. A new image is dropped from
+/// the light probes until its upload, and Bevy's upload into an existing texture stops at the
+/// first mip.
+fn upload_sky_cubemaps(
+    cache: Extract<Res<AshfoxMaterialCache>>,
+    images: Res<RenderAssets<GpuImage>>,
+    queue: Res<RenderQueue>,
+) {
+    for maps in cache.sky_cubemaps.values() {
+        let (Some(diffuse), Some(specular)) =
+            (images.get(&maps.diffuse), images.get(&maps.specular))
+        else {
+            continue;
+        };
+        if let Some((d, s)) = maps.pending.lock().unwrap().take() {
+            write_sky_cubemap(&queue, &diffuse.texture, &d);
+            write_sky_cubemap(&queue, &specular.texture, &s);
         }
-        let (d_img, s_img) = build_sky_cubemap_images(sky, 64, 16);
-        let diff = images.add(d_img);
-        let spec = images.add(s_img);
-        self.sky_cubemaps
-            .insert(key.clone(), (diff.clone(), spec.clone(), plan.revision));
-        (diff, spec)
     }
 }
 
@@ -981,7 +1022,7 @@ pub(crate) fn finish_render_plugin(app: &mut App) {
     }
     app.sub_app_mut(RenderApp).add_systems(
         bevy::render::ExtractSchedule,
-        crate::interiors::upload_rooms,
+        (crate::interiors::upload_rooms, upload_sky_cubemaps),
     );
     register_material_plugin::<AshfoxWaterMaterial>(app);
     register_material_plugin::<AshfoxGlassMaterial>(app);
