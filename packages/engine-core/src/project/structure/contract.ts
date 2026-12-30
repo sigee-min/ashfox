@@ -171,6 +171,15 @@ export interface StructureDesignRef {
   readonly span: AshfoxExpr['span'];
 }
 
+type AnchorOp =
+  | Readonly<{ op: 'target' }>
+  | Readonly<{
+      op: 'anchor';
+      name: string;
+      schema: string;
+      statement: import('../program/syntax/blockAst').AshfoxNamedBlock;
+    }>;
+
 export type StructureSourceOp = StructureOp<StructureDesignRef>;
 export type ResolvedStructureUnit = StructureSourceUnit<never>;
 
@@ -251,6 +260,7 @@ export type StructureOpBody<Ref extends StructureDesignRef = never> =
         schema?: string;
         shape?: 'rect' | 'octagon';
         interior?: InteriorRoomOp;
+        anchors?: readonly (AnchorOp & { readonly span: SourceSpan })[];
       } & MaterialFields<(typeof ROOM_MATERIALS)[number], Ref>
     >
   | Readonly<{
@@ -276,12 +286,7 @@ export type StructureOpBody<Ref extends StructureDesignRef = never> =
       op: 'weathering';
       rules: readonly WeatheringRule[];
     }>
-  | Readonly<{
-      op: 'anchor';
-      name: string;
-      schema: string;
-      statement: import('../program/syntax/blockAst').AshfoxNamedBlock;
-    }>
+  | AnchorOp
   | Readonly<{
       op: 'hook_decl';
     }>;
@@ -309,7 +314,7 @@ export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureD
     readonly reach: SupportRule['reach'];
   }[];
   readonly hookAliases?: readonly string[];
-  readonly hookSchemas?: readonly import('../../hooks/contract').HookSchemaDecl[];
+  readonly hooks: import('../../hooks/contract').HookParseResult;
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
   readonly traits: AssetTraits;

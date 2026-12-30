@@ -1,5 +1,11 @@
 import { canonicalJsonString } from '../../canonicalJson';
-import type { HookFloorFrame, HookRoomBounds, HooksDocument } from '../../hooks/contract';
+import { parseHooksSource } from '../../hooks/parse';
+import type {
+  HookAnchorPlacement,
+  HookFloorFrame,
+  HookRoomBounds,
+  HooksDocument,
+} from '../../hooks/contract';
 import { buildHooksBoneContext, compileHooksForWorkspaceFile } from '../../hooks/resolve';
 import { measureFurniture } from '../structure/interior/opening';
 import { deepFreeze } from '../../immutable';
@@ -293,12 +299,23 @@ export const compileDirectoryStructure = (
     }
   }
   let hookPaths: readonly string[] = [];
-  const resolveHooks = (grid: StructureGrid): HooksDocument => {
+  const resolveHooks = (
+    grid: StructureGrid,
+    placedAnchors: readonly HookAnchorPlacement[],
+  ): HooksDocument => {
     const floors: Record<string, HookFloorFrame> = {};
     for (const fl of grid.floors) floors[fl.name] = { id: fl.name, y: fl.y, height: fl.height };
     const rooms: Record<string, HookRoomBounds> = {};
     for (const r of grid.rooms) rooms[r.name] = { id: r.name, min: r.from, max: r.to };
-    const res = compileHooksForWorkspaceFile(entryPath, filesByPath, { floors, rooms }, packages);
+    const res = compileHooksForWorkspaceFile(
+      entryPath,
+      filesByPath,
+      { floors, rooms, placedAnchors },
+      packages,
+      (file) =>
+        units.get(file.path)?.hooks ??
+        parseHooksSource(file.source, file.path, { allowHostStatements: true }),
+    );
     if (!res.ok) {
       throw new SourceFailureError(
         res.diagnostics.filter((d) => d.severity === 'error').map(hookSourceFailure),

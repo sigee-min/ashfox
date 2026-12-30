@@ -1,4 +1,5 @@
 import { compareText, rootDiagnostics } from '@ashfox/internal-contracts';
+import { isCardinal, transformFacing } from '../project/structure/facings';
 import type { LightEmission } from '../project/structure/interiorKinds';
 import type { Vec3 } from '../model/identity';
 import {
@@ -23,7 +24,13 @@ import {
   type HookZoneDecl,
 } from './contract';
 import { isArmorPieceMetaSchema, validateArmorClearance } from './armor/contract';
-import { buildObbFromBox, facingToNormal, facingToYawDegrees, obbToAabb } from './transform';
+import {
+  buildObbFromBox,
+  transformAnchor,
+  facingToNormal,
+  facingToYawDegrees,
+  obbToAabb,
+} from './transform';
 import {
   checkParentValid,
   compilePropsAgainstSchema,
@@ -213,10 +220,13 @@ const compileAnchor = (
   checkParentValid(ctx, a.parent, a.id, a.span);
   const compiled = compilePropsAgainstSchema(ctx, a.schema, 'anchor', a.props, a.span);
   const capability = bindCapability(ctx, a, compiled);
+  const frame = a.placement?.frame;
+  const facing =
+    frame && a.facing && isCardinal(a.facing) ? transformFacing(a.facing, frame) : a.facing;
   const mcBlock =
     mcOverrides.get(a.id) ??
     a.mcBlock ??
-    renderMcBlockTemplate(compiled.schemaMcBlock, a.facing, compiled.props);
+    renderMcBlockTemplate(compiled.schemaMcBlock, facing, compiled.props);
   checkMcBlock(ctx, mcBlock, a.span);
   return Object.freeze({
     id: a.id,
@@ -356,6 +366,76 @@ const compileMeta = (
   });
 };
 
+function compileAnchors(
+  ctx: ValidationContext,
+  seenIds: Set<string>,
+  overrides: ReadonlyMap<string, string>,
+): CompiledAnchor[] {
+  const scopes = new Map([[ctx.unit.file, ctx]]);
+  const anchors: CompiledAnchor[] = [];
+  for (const a of ctx.unit.anchors) {
+    const before = ctx.diagnostics.length;
+    let scope = scopes.get(a.span.file);
+    if (!scope && a.placement) {
+      const owner = ctx.options.importedUnits![a.span.file]!;
+      scope = {
+        ...ctx,
+        unit: { ...owner, unitKind: 'structure' },
+        schemas: new Map(),
+        importAliases: new Set(),
+      };
+      registerSchemas(scope);
+      scopes.set(a.span.file, scope);
+    }
+    const binding = scope ?? ctx;
+    const anchor = compileAnchor(binding, a, seenIds, overrides);
+    const placement = a.placement;
+    if (placement?.instance) {
+      // The solved socket supplies the entry anchor and its routing capability.
+      if (placement.kind !== 'socket') anchors.push(placeAnchor(ctx, a, anchor, placement.frame));
+      else if (binding.schemas.get(a.schema)?.capability?.kind !== 'entry') anchors.push(anchor);
+      for (let i = before; i < ctx.diagnostics.length; i++) {
+        const d = ctx.diagnostics[i]!;
+        ctx.diagnostics[i] = {
+          ...d,
+          message: 'Placement ' + placement.instance.slice(0, -1) + ': ' + d.message,
+        };
+      }
+    } else anchors.push(anchor);
+  }
+  return anchors;
+}
+
+function placeAnchor(
+  ctx: ValidationContext,
+  a: HookAnchorDecl,
+  anchor: CompiledAnchor,
+  frame: NonNullable<HookAnchorDecl['placement']>['frame'],
+): CompiledAnchor {
+  if (
+    frame.mirrorX ||
+    a.space !== '3d' ||
+    a.parent?.kind === 'bone' ||
+    a.parent?.kind === 'surface'
+  )
+    pushDiag(
+      ctx,
+      'hooks.unsupported-placement',
+      'Expected a 3D structure anchor with a rigid placement.',
+      a.span,
+      a.id,
+    );
+  const [x, y, z] = frame.offset;
+  const offset: Vec3 =
+    a.parent?.kind === 'room' ? ZERO3 : [x, a.parent?.kind === 'floor' ? 0 : y, z];
+  return transformAnchor(anchor, {
+    postTransforms: [
+      { kind: 'rotate', degrees: [0, -frame.rotate, 0] },
+      { kind: 'translate', offset },
+    ],
+  });
+}
+
 /** Validate a parsed hooks unit against closed schemas and compile a deterministic `HooksDocument`. */
 export const validateHooksUnit = (
   unit: HookSourceUnit,
@@ -419,9 +499,7 @@ export const validateHooksUnit = (
     schemaVersion: HOOKS_DOCUMENT_SCHEMA_VERSION,
     assetId: unit.id,
     schemas: Object.freeze([...schemas].sort(byId)),
-    anchors: Object.freeze(
-      unit.anchors.map((a) => compileAnchor(ctx, a, seenIds, mcOverrides)).sort(byId),
-    ),
+    anchors: Object.freeze(compileAnchors(ctx, seenIds, mcOverrides).sort(byId)),
     volumes: Object.freeze(
       unit.volumes.map((v) => compileVolume(ctx, v, seenIds, mcOverrides)).sort(byId),
     ),

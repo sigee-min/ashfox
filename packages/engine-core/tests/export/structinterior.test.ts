@@ -961,7 +961,55 @@ const testLoadsAndRecords = async (): Promise<void> => {
   }
 };
 
-const testOpenTrussFraming = (): void => {
+const testPlacedAnchorsAndOpenTruss = (): void => {
+  const rules = `ashfox 1 module atelier { export schema Spot : anchor {
+    field level : int = 2; field active : bool = true; field item? : asset; } }`;
+  const desk = 'anchor desk : local.Spot { at = (1b,1b,0b); facing = east; level = 7; item = s; }';
+  const studio = `ashfox 1 module studio {
+    import "std/structure/block/solids" as s;
+    import "./atelier.ashfox" as local;
+    palette { rock = s.block_stone; }
+    export prefab Spare { anchor unused : local.Spot {} }
+    export prefab Desk { set { at = (0b,0b,0b); block = rock; } ${desk} target desk { minecraft = "minecraft:stone"; } }
+    export prefab Pair { place Desk { at = (1b,0b,0b); rotate = 90; } } }`;
+  const hall = `ashfox 1 structure target_room {
+    import "./studio.ashfox" as kit;
+    import "./atelier.ashfox" as rules; size = (8b,6b,8b);
+    anchor direct : rules.Spot { at = (2b,1b,2b); }
+    ${[0, 90, 180, 270].map((turn) => `place kit.Pair { at = (4b,1b,4b); rotate = ${turn}; }`).join(' ')} }`;
+  const hooks = compileUser(hall, studio, rules).hooks!;
+  assert.deepEqual(
+    hooks.anchors.map((a) => [a.id, a.position, a.normal]),
+    [
+      ['Pair_1.Desk_1.desk', [1, 2, 1], [0, 0, 1]],
+      ['Pair_2.Desk_1.desk', [-1, 2, 1], [-1, 0, 0]],
+      ['Pair_3.Desk_1.desk', [-1, 2, -1], [0, 0, -1]],
+      ['Pair_4.Desk_1.desk', [1, 2, -1], [1, 0, 0]],
+      ['direct', [-2, 1, -2], [0, 0, 1]],
+    ],
+  );
+  assert.ok(
+    hooks.anchors
+      .slice(0, 4)
+      .every((a) => a.schema === 'atelier.Spot' && a.mcBlock === 'minecraft:stone'),
+  );
+  assert.deepEqual(hooks.anchors[0]!.props, { active: true, item: 's', level: 7 });
+  assert.deepEqual(hooks.anchors.at(-1)!.props, { active: true, level: 2 });
+  assert.deepEqual(compileUser(hall, studio, rules).hooks, hooks);
+  for (const invalid of [
+    desk.replace('local.Spot', 'local.Missing'),
+    desk.replace('item = s', 'item = missing'),
+    desk + desk,
+  ]) {
+    const result = compileFiles(hall, studio.replace(desk, invalid), rules);
+    assert.ok(
+      !result.ok &&
+        result.diagnostics.some(
+          (d) => d.file?.endsWith('studio.ashfox') && d.message.includes('Pair_1.Desk_1'),
+        ),
+    );
+  }
+
   const product = compileInterior(
     `ashfox 1\nstructure truss_probe { size = (11b, 8b, 9b); palette { wall = stone_bricks; floor = oak_planks; door = oak_door(facing = south, half = lower, hinge = left, open = false); } floor ground { at = 0b; height = 7b; room hall { from = (1b, 1b); size = (9b, 7b); kind = hall; wall = wall; floor = floor; ceiling = floor; interior { dna { arch = rustic; } architecture { ceiling = open_truss; } } } facade hall.south { door { at = center; size = (1b, 2b); block = door; } } } }`,
   );
@@ -972,7 +1020,7 @@ const testOpenTrussFraming = (): void => {
 registerTest(
   (async () => {
     testInteriorTargetValidation();
-    testOpenTrussFraming();
+    testPlacedAnchorsAndOpenTruss();
     await testLoadsAndRecords();
     await testOrthogonalShellAndLosslessInteriorSplit();
     await testShowcaseInteriorsInGlb(showcaseEntryNames('structures'));

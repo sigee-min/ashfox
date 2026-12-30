@@ -146,13 +146,15 @@ const readRoomChildBlock = (
   file: string,
   depth: number,
   current: InteriorRoomOp | undefined,
+  anchors: Extract<StructureSourceOp, { op: 'anchor' | 'target' }>[],
 ): InteriorRoomOp | undefined => {
   if (child.blockKind === 'interior') {
     if (current) failAst(file, child.span, 'at most one interior { ... } block', 'interior');
     return parseInteriorOp(child, file, roomName);
   }
   const parsed = parseSingleOp(child, file, depth + 1);
-  if (parsed.op !== 'hook_decl' && parsed.op !== 'anchor') {
+  if (parsed.op === 'anchor' || parsed.op === 'target') anchors.push(parsed);
+  else if (parsed.op !== 'hook_decl') {
     failAst(file, child.span, 'optional interior { ... } or hook blocks', parsed.op);
   }
   return current;
@@ -162,10 +164,11 @@ const parseRoomOp = (stmt: AshfoxNamedBlock, file: string, depth: number): Unpla
   const name = stmt.name;
   if (!name) return failAst(file, stmt.span, 'room <name> { ... }', 'unnamed room');
   let interior: InteriorRoomOp | undefined;
+  const anchors: Extract<StructureSourceOp, { op: 'anchor' | 'target' }>[] = [];
   const { values, pick, required } = room(stmt, file, (child) => {
     if (child.kind !== 'named-block')
       return failAst(file, child.span, 'property or operation', child.kind);
-    interior = readRoomChildBlock(child, name, file, depth, interior);
+    interior = readRoomChildBlock(child, name, file, depth, interior, anchors);
   });
   const schema = stmt.typeRef;
   const kind = values.kind ?? (schema === 'std.courtyard' ? 'courtyard' : 'room');
@@ -181,6 +184,7 @@ const parseRoomOp = (stmt: AshfoxNamedBlock, file: string, depth: number): Unpla
     ...optional('shape', shape),
     ...pick(...ROOM_MATERIALS),
     ...(interior ? { interior } : {}),
+    ...(anchors.length ? { anchors } : {}),
   };
 };
 const parseAnchorOp = (stmt: AshfoxNamedBlock, file: string): Unplaced => {
@@ -284,6 +288,7 @@ const parseOpBody = (stmt: AshfoxNamedBlock, file: string, depth: number): Unpla
   const kw = stmt.blockKind;
   if (SIMPLE_OPS.has(kw)) return parseSimpleOp(stmt, file);
   if (kw === 'anchor') return parseAnchorOp(stmt, file);
+  if (kw === 'target') return { op: 'target' };
   if (HOOK_PASS_KINDS.has(kw)) return { op: 'hook_decl' };
   const leaf: Readonly<Record<string, (s: AshfoxNamedBlock, f: string) => Unplaced>> = {
     roof: parseRoofOp,
