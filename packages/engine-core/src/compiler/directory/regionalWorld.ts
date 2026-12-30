@@ -60,8 +60,13 @@ function bindWorldCues(
       }),
     );
     const [path] = paths;
-    if (paths.size !== 1 || !path || readTopKind(path, read(path) ?? '', cache.topKinds) !== kind)
-      throw new Error(edge + ': expected one ' + kind + ' binding for ' + id);
+    if (!path) throw new Error(`${edge}: no world pack imports ${kind} ${id}`);
+    if (paths.size > 1) {
+      const all = [...paths].sort(compareText).join(' and ');
+      throw new Error(`${edge}: ${kind} ${id} is ambiguous between ${all}`);
+    }
+    if (readTopKind(path, read(path) ?? '', cache.topKinds) !== kind)
+      throw new Error(`${edge}: ${path} imported as ${id} is not a ${kind}`);
     if (kind === 'sound')
       return {
         kind,

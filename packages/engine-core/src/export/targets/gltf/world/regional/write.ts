@@ -35,6 +35,7 @@ import type { RegionalInput, RegionalPlan } from '../../../../../compiler/world/
 import { bindSources } from '../../ownership';
 import { parseGlbContainer } from '../../mesh/glb';
 import type { PanelModel } from '../../structure/panels';
+import { installedPoint } from '../../structure/fragments';
 import type { StructureArchetype } from '../../structure/structureArchetype';
 import {
   ArrayLayers,
@@ -90,6 +91,8 @@ export interface RegionalWrite {
   readonly placeable?: readonly string[];
   readonly blockFiles?: (
     panels: Map<string, PanelModel>,
+    /** Where a block id is placed, for the errors of its files. */
+    ownerOf: (id: string) => string,
   ) => Promise<readonly { path: string; bytes: Uint8Array }[]>;
   /** Makes the KTX2 file of an array or of a map. */
   readonly encode: RegionalEncoder;
@@ -318,6 +321,22 @@ function leafVariants(
   };
 }
 
+/** A key by the name given for it, or itself. */
+const named = (names: ReadonlyMap<string, string>) => (key: string) => names.get(key) ?? key;
+
+/** The first structure that places each model, so that an error of its block names the place. */
+const placesOf = (planned: readonly Kind[]) => {
+  const places = new Map<string, string>();
+  for (const { id, model } of planned) {
+    if (!('structure' in model)) continue;
+    const { grid, props } = model.structure;
+    for (const { source, position } of props)
+      if (!places.has(source))
+        places.set(source, `${id}: ${source} at ${installedPoint(grid, position)}`);
+  }
+  return named(places);
+};
+
 const propKinds = async (
   write: RegionalWrite,
   models: ArchetypeModels,
@@ -332,12 +351,15 @@ const propKinds = async (
   const stored = new Set(planned.map((k) => k.id));
   const added = new Map<string, Kind>();
   const definitions = new Map<string, { id: string; state: number }>();
+  const placeOf = placesOf(planned);
+  const owners = new Map<string, string>();
   for (const source of [...files].sort(compareText)) {
     const whole = await modelOf(write.propOf, models, source);
     if (!('files' in whole) || !whole.block)
-      throw new Error('Missing block definition for ' + source);
+      throw new Error('Missing block definition for ' + placeOf(source));
     const { id } = whole.block;
     if (stored.has(id)) throw new Error('Ambiguous block ' + id);
+    owners.set(id, placeOf(source));
     definitions.set(source, whole.block);
     added.set(id, {
       id,
@@ -365,7 +387,7 @@ const propKinds = async (
         });
       }
   const kinds = [...added.values()].sort((a, b) => compareText(a.id, b.id));
-  return { kinds, definitions, panels };
+  return { kinds, definitions, panels, ownerOf: named(owners) };
 };
 
 const insideOf = (
@@ -490,7 +512,7 @@ async function* writeArchetypes(
     own.push({ id, model, pivot: pivotOf(context.solids.get(id)!, structures.has(id)) });
   }
   const props = await propKinds(write, models, own);
-  const blockFiles = (await write.blockFiles?.(props.panels)) ?? [];
+  const blockFiles = (await write.blockFiles?.(props.panels, props.ownerOf)) ?? [];
   const sharedFiles: RegionalArchetype['files'][number][] = [];
   for (const { path, bytes } of blockFiles)
     sharedFiles.push({ role: path, ...(yield* output(path, bytes)) });

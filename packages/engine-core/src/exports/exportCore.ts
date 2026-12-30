@@ -1,4 +1,4 @@
-export { compileModelBlock } from '../export/targets/gltf/mesh/block';
+export { cellProxy, compileModelBlock } from '../export/targets/gltf/mesh/block';
 export type { ModelBlock, ModelStates } from '../../../library/sdk/spec/gameNested';
 export { EXPORT_BUNDLE_SCHEMA_VERSION, type ExportBundle } from '../export/contract';
 export { requiredJavaResourcePackFormat } from '../export/targetPlan';

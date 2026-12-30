@@ -115,6 +115,8 @@ export interface GamePackOptions {
   readonly fontSources?: ReadonlyMap<string, DirectoryFile>;
   readonly uiEntries?: ReadonlyMap<string, UiEntry>;
   readonly impacts?: ReturnType<typeof compileImpactModule>;
+  /** What an error of one asset names it by, where its id alone does not say who asked for it. */
+  readonly ownerOf?: (id: string) => string;
   readonly deduplicateTextures?: boolean;
   readonly packAtlases?: boolean;
   readonly transformGlbs?: GameGlbStageTransform;

@@ -4,6 +4,11 @@ import { join } from 'node:path';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import { openWorkspace } from '../../src/compiler/directory/packWorkspace';
 import { compileModelBlock, readGlbAshfoxMeta } from '../../src/exports/nonWorld';
+import * as compiler from '../../src/exports/regional';
+import {
+  regionalBlockModels,
+  regionalModel,
+} from '../../../asset-build/src/node/regionalArchetype';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { minimalRootRig } from '../audit/harness';
@@ -11,7 +16,7 @@ import { exportModelProductToGlb } from '../project/harness';
 import { registerTest } from '../support/pending';
 import * as rd from '../../../sdk/tests/support/regionaldelivery';
 import { withDelivery } from '../support/regionalfaces';
-import { regionalSource } from '../../../sdk/tests/support/regionalworld';
+import { openWorld, regionalSource } from '../../../sdk/tests/support/regionalworld';
 
 /** Every name a world and its pack give, changed; strings keep their paths. */
 const renamed = (text: string): string => {
@@ -155,6 +160,89 @@ const checkBlockModels = async (): Promise<void> => {
   }
 };
 
+/** Two buildings, each a room furnished with std props that state no cell proxy. */
+const checkFurnishedRooms = async (): Promise<void> => {
+  const furniture = ['nightstand', 'counter', 'bar', 'side_table', 'spruce_chest'];
+  const hut = () => `ashfox 1 structure hut {
+    ${furniture.map((id) => `import "std/asset/furniture/${id}" as ${id};`).join(' ')}
+    import "std/structure/block/solids" as solids; size = (18b, 6b, 8b);
+    palette { wall = solids.block_stone_bricks; }
+    floor g { at = 0b; height = 4b; room r { from = (0b,0b); size = (18b,8b); kind = living;
+      wall = wall; floor = wall; ceiling = wall;
+      interior { ${furniture.map((id, i) => `place p${i} { asset = ${id}; at = (${2 + 3 * i},1,3); facing = south; }`).join(' ')} } } }
+    anchor entrance : std.entry { room = r; wall = south; normal = south; pool = "a:b"; target = "c"; } }`;
+  const creak = 'import "std/asset/furniture/hinge_creak" as hinge_creak;';
+  const clack = 'import "std/asset/furniture/latch_clack" as latch_clack;';
+  const { world } = rd.deliveryWorld(rd.COMPACT, rd.COMPACT_KIT);
+  const gameAssets = async (imports: string, structure = hut(), more = {}) => {
+    const opened = openWorld({
+      'a/w.ashfox': rd.COMPACT.replace(/populate lamps[^}]+}/, '')
+        .replace('= 1; front', '= 2; front')
+        .replace('seed', 'a/other.ashfox' in more ? 'import "./other.ashfox" as o; seed' : 'seed'),
+      'a/kit.ashfox': rd.COMPACT_KIT.replace('./kiln', './hut').replace(
+        'module kit {',
+        `module kit { ${imports}`,
+      ),
+      'a/hut.ashfox': structure,
+      'a/post.ashfox': 'ashfox 1 model post {}',
+      ...more,
+    });
+    const town = opened.layOut();
+    const load = (object: Parameters<typeof regionalModel>[1]) =>
+      regionalModel(rd.propCache, object, false);
+    for await (const output of compiler.writeRegional({
+      ...world,
+      ...town,
+      placeable: [],
+      ...regionalBlockModels(opened, town.modelAt, (_, object) => load(object)),
+      archetypeOf: (id) => load(town.objectOf(id).object),
+    }))
+      if (output.kind === 'file' && output.path === 'game-assets/manifest.json')
+        return JSON.parse(Buffer.from(output.bytes).toString());
+  };
+  const { assets } = await gameAssets(creak + clack);
+  const blocks = assets.filter((a: { block?: object }) => a.block);
+  assert.deepEqual(blocks.map(({ id }: { id: string }) => id).sort(), [...furniture].sort());
+  for (const { id, block, states } of blocks)
+    assert.ok(block.boxes.length <= 2 * (states?.poses.length ?? 1), id);
+  const chest = blocks.find(({ id }: { id: string }) => id === 'spruce_chest');
+  assert.equal(chest.block.boxes.length, 4);
+  assert.deepEqual(
+    chest.block.cues.map((edge: number[]) => edge.map((at) => assets[at].id)),
+    [['hinge_creak'], ['latch_clack']],
+  );
+  const place = /^Error: kit\.hall: \S+spruce_chest\.ashfox at [\d,]+ /.source;
+  for (const [reason, imports] of [
+    [/0 -> 1: no world pack imports sound hinge_creak$/, clack],
+    [/0 -> 1: sound hinge_creak is ambiguous between \S+ and \S+$/, creak + clack],
+  ] as const) {
+    const other = reason.source.includes('ambiguous') && {
+      'a/other.ashfox': `ashfox 1 module other { ${creak.replace('hinge_creak"', 'latch_clack"')} }`,
+    };
+    await assert.rejects(
+      gameAssets(imports, hut(), other || {}),
+      new RegExp(place + reason.source),
+    );
+  }
+  // A model that states its own block proxy is held to it.
+  const slab = `ashfox 1 model slab { import "std/asset/furniture/frame" as f; ${minimalRootRig()}
+    component Body { requires rig skel: R; requires surface skin: f.Lamplight; bind bone root to skel.root;
+      geometry { bone root { ${[0, 3, 6].map((x) => `cube c${x} { at = (${x}u,0u,0u); size = (1u,2u,1u); surface = skin.core; }`).join(' ')} } } }
+    settings { density = 16; forward = north; profile = block; } skeleton = S; use body : Body { skel = R; skin = f.Lamplight; } }`;
+  await assert.rejects(
+    gameAssets(
+      creak + clack,
+      hut()
+        .replace('"std/asset/furniture/bar" as bar', '"./slab.ashfox" as slab')
+        .replace('asset = bar;', 'asset = slab;'),
+      {
+        'a/slab.ashfox': slab,
+      },
+    ),
+    /^Error: kit\.hall: a\/slab\.ashfox at [\d,]+: Invalid block proxy$/,
+  );
+};
+
 registerTest(
   withDelivery(async (root) => {
     const { world } = rd.deliveryWorld(rd.COMPACT, rd.COMPACT_KIT);
@@ -167,5 +255,6 @@ registerTest(
     assert.notEqual(twin.generation, first.generation, 'nothing was renamed');
     assert.deepEqual(shapesOf(twin.directory), shapesOf(first.directory), 'a name shaped a tile');
     await checkBlockModels();
+    await checkFurnishedRooms();
   }),
 );

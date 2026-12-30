@@ -216,6 +216,10 @@ applies the pivot, scale, rotation, bone and placement once. Excluding every par
 leaves an empty collider list. The visible bounds, picking, sockets, hit zones,
 lights and opening motion still follow the authored geometry.
 
+A regional world installs each prop that a structure places as a block, and a block cell holds at most
+two boxes. A model with `profile = block` or with states is held to the boxes it states. For any other
+model the world fits two boxes around its colliders.
+
 ### Painting a box face
 
 Use a `patch` inside the cube. Look straight at the chosen local face from outside the box.
