@@ -136,7 +136,7 @@ interface SkeletonMasks {
 }
 
 type ActorMotion = { id: string; rig: AshfoxPoseRig; release: () => void };
-export const actorMotions = new WeakMap<AshfoxActor, (set: ActorMotion) => () => void>();
+export const actorMotions = new WeakMap<AshfoxActor, ReturnType<typeof actorMotionBindings>>();
 function updateMotionCache(eng: LayerEngine, rig: AshfoxPoseRig) {
   const indices = new Map(rig.clips.map((c, i) => [c.name, i]));
   for (const [key, clip] of eng.clipCache) {
@@ -156,7 +156,11 @@ function assertInactiveMotion(eng: LayerEngine, set: ActorMotion) {
       throw new Error('Motion set still playing');
   }
 }
-function actorMotionBindings(eng: LayerEngine, template: AshfoxInstance['template']) {
+function actorMotionBindings(
+  eng: LayerEngine,
+  template: AshfoxInstance['template'],
+  asset: AshfoxManifestAsset,
+) {
   let actions = bindActorActions(eng, template.animations);
   const sets = new Map<string, ActorMotion>();
   const base = eng.pose.rig;
@@ -182,6 +186,7 @@ function actorMotionBindings(eng: LayerEngine, template: AshfoxInstance['templat
     }
   }
   return {
+    asset,
     get actions() {
       return actions;
     },
@@ -1605,6 +1610,11 @@ export const commitEquippedChild = (
   equipped.set(socket, child);
 };
 
+function uniqueDamageTemplate(matches: readonly AshfoxManifestAsset[]) {
+  if (matches.length > 1) throw new Error('Ambiguous damage template');
+  return matches[0];
+}
+
 export function createActorInstance(
   id: string,
   instance: AshfoxInstance,
@@ -1637,9 +1647,8 @@ export function createActorInstance(
   let armorUnequipSeq = 0;
   let currentDamageState: AshfoxDamageStateKind =
     hooks?.damageState?.state ?? asset.damageState?.state ?? 'intact';
-  let activeAssetId = id;
   let activeTemplate = instance.template;
-  let motions = actorMotionBindings(eng, activeTemplate);
+  let motions = actorMotionBindings(eng, activeTemplate, asset);
   let furniture = structurePlayback(root, activeTemplate.animations);
   let actorDisposed = false;
   let lifecycle: AshfoxActorLifecycleState = 'alive';
@@ -1694,12 +1703,12 @@ export function createActorInstance(
     }
     for (const ch of [...next.root.children]) root.add(ch);
     services.templates.release(activeTemplate);
-    activeAssetId = target.id;
     activeTemplate = next.template;
     furniture = structurePlayback(root, activeTemplate.animations);
     eng.mixer = new THREE.AnimationMixer(root);
     Object.assign(eng, bindings);
-    motions = actorMotionBindings(eng, activeTemplate);
+    motions = actorMotionBindings(eng, activeTemplate, target);
+    actorMotions.set(actor, motions);
 
     animFrame = 0;
     lod = buildLodGroup(root);
@@ -1756,14 +1765,15 @@ export function createActorInstance(
       if (actorDisposed || !damageGen.isCurrent('state', gen)) return;
       const baseId = meta?.baseId ?? id.replace(/_(intact|damaged|destroyed)$/, '');
       const variantId = meta?.variants?.[nextState];
-      const target = manifest.assets.find(
+      const targets = manifest.assets.filter(
         (a) =>
           a.id === variantId ||
           (a.damageState?.baseId === baseId && a.damageState?.state === nextState) ||
           a.id === `${baseId}_${nextState}`,
       );
+      const target = uniqueDamageTemplate(targets);
       const targetMeta = target?.damageState ?? (meta?.state === nextState ? meta : undefined);
-      if (target?.model && target.id !== activeAssetId) {
+      if (target?.model && target.id !== motions.asset.id) {
         const next = await services.templates.instantiate(resolveRelUrl(target.model, baseUrl));
         if (actorDisposed || !damageGen.isCurrent('state', gen)) {
           services.templates.release(next.template);
@@ -2023,6 +2033,6 @@ export function createActorInstance(
     },
   };
   actorEngines.set(actor, eng);
-  actorMotions.set(actor, (set) => motions.attach(set));
+  actorMotions.set(actor, motions);
   return actor;
 }

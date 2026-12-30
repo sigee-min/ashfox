@@ -1,3 +1,5 @@
+import * as chrome from '../../../engine-core/tests/support/chromeHarness';
+import { REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
 import { compileActors } from '../../../engine-core/tests/support/actors';
 import { loadStdLibsCached } from '../../../engine-core/tests/support/stdlibs';
 import path from 'node:path';
@@ -250,7 +252,10 @@ const main = async () => {
       'motion listen : rig.QuadrupedRig { set = ears; cue 1s event "notice" id notice;',
     ),
   });
-  const motion = await exportModelProductToGlb(actor!, { exportOptions: { includeLods: false } });
+  const { rigContract, rigSockets } = actor!.telemetry!;
+  const motion = await exportModelProductToGlb(actor!, {
+    exportOptions: { includeLods: false, hooks: actor!.hooks, rigContract, rigSockets },
+  });
   const set = motion.files.find((f) => f.path === 'motions/ears.motion.glb');
   assert.ok(set?.kind === 'binary');
   const { doc } = parseGlb(set.data);
@@ -262,11 +267,11 @@ const main = async () => {
   assert.match(JSON.stringify(doc.animations), /notice/);
   const models = compileTestModels(names, 'material opaque { uv_scroll = (1, 0); }');
   const parts = await Promise.all(
-    [...names, 'courser'].map(async (id) => {
-      const model = id === 'courser' ? actor! : models.get(id)!;
+    [...names, 'courser', 'courser_damaged'].map(async (id) => {
+      const model = models.get(id) ?? actor!;
       const { bytes } = model === actor ? motion : await exportModelProductToGlb(model);
       const artifacts = [
-        ...(model === actor ? [{ path: 'models/' + set.path, bytes: set.data }] : []),
+        ...(id === 'courser' ? [{ path: 'models/' + set.path, bytes: set.data }] : []),
         { path: `models/${id}.glb`, bytes },
         { path: `models/${id}.hooks.json`, bytes: Buffer.from(JSON.stringify(model.hooks)) },
       ];
@@ -287,7 +292,7 @@ const main = async () => {
   const packed = await compileGamePack(
     {
       ...single,
-      assets: [...names, 'courser', 'pony'].map((id) => ({
+      assets: [...names, 'courser', 'pony', 'courser_damaged'].map((id) => ({
         id,
         source: id === 'pony' ? 'courser' : id,
         path: 'models/' + id,
@@ -303,10 +308,57 @@ const main = async () => {
     [digest(set.data)],
   );
   const catalogFile = packed.find((f) => f.path === 'game-assets/manifest.json')!;
-  const record = readGameAssetManifest(JSON.parse(Buffer.from(catalogFile.bytes).toString()))
-    .motions![0]!;
+  const wire = JSON.parse(Buffer.from(catalogFile.bytes).toString());
+  const record = readGameAssetManifest(wire).motions![0]!;
   assert.deepEqual(record.models, ['courser', 'pony']);
   assert.equal(record.clips[0]!.clipId, doc.animations![0]!.name);
+  const playback = await chrome
+    .runBrowserModule(
+      `${REGIONAL_PAGE}
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+    import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
+    export async function run({manifest, model, motion, wasm}) {
+      const loader = new GLTFLoader(), renderer = new THREE.WebGLRenderer(), scene = new THREE.Scene();
+      loader.loadAsync = async () => loader.parseAsync(await (await fetch(model)).arrayBuffer(), '');
+      manifest.assets.find(a => a.id === 'courser').damageState = {state:'intact', baseId:'courser'};
+      let reads = 0, cues = 0;
+      const game = createAshfoxRuntime({scene, renderer, loader, manifest,
+        fetchFn: url => fetch(url.endsWith('.wasm') ? wasm : (++reads, motion))});
+      const set = await game.loadMotionSet('ears');
+      for (const id of ['pony', 'courser', 'courser_damaged']) {
+        const actor = await game.spawn(id, {world:{bindDynamicEntity:()=>()=>{}}});
+        actor.onCue('notice', () => cues++);
+        for (const state of id === 'pony' ? ['intact'] : ['damaged', 'intact']) {
+          await actor.setDamageState(state);
+          if (actor.id !== id || !actor.play('walk')) throw Error(id);
+          if (state === 'damaged') {
+            try { set.attach(actor); throw Error(id); } catch (e) { if (!/Invalid motion/.test(e)) throw e; }
+            continue;
+          }
+          const detach = set.attach(actor);
+          if (!actor.play('idle')) throw Error('idle');
+          actor.update(.75);
+          try { set.attach(actor); throw Error(id); } catch (e) { if (!/Duplicate motion/.test(e)) throw e; }
+          actor.update(.5);
+          renderer.render(scene, new THREE.PerspectiveCamera());
+          actor.stop(); detach();
+        }
+        actor.dispose();
+      }
+      set.release(); (await game.loadMotionSet('ears')).release();
+      game.dispose(); renderer.dispose();
+      return {reads,cues};
+    }`,
+      {
+        manifest: wire,
+        model: 'data:model/gltf-binary;base64,' + Buffer.from(motion.bytes).toString('base64'),
+        motion: 'data:model/gltf-binary;base64,' + Buffer.from(set.data).toString('base64'),
+        wasm: chrome.voxelModuleUrl(),
+      },
+    )
+    .finally(chrome.closeSharedChrome);
+  assert.deepEqual(playback, { reads: 2, cues: 3 });
   await glbDecoderReady;
   for (const file of packed.filter((f) => names.some((n) => f.path.endsWith('/' + n + '.glb')))) {
     const { doc, bin } = parseGlb(file.bytes);

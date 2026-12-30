@@ -28,6 +28,7 @@ use bevy::prelude::{
 };
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady, WorldInstanceSpawner};
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 /// Opts this scene root into actor binding. Placed scenery owns its own playback.
@@ -178,7 +179,7 @@ impl Rig {
 #[reflect(opaque)]
 #[reflect(Component, Clone)]
 #[component(map_entities)]
-struct Binding(Arc<Rig>, AshfoxSocketMap);
+struct Binding(Arc<Rig>, AshfoxSocketMap, Arc<Path>);
 
 impl MapEntities for Binding {
     fn map_entities<M: EntityMapper>(&mut self, mapper: &mut M) {
@@ -250,7 +251,7 @@ impl GltfExtensionHandler for Loader {
         let Some(contract) = meta["ashfox"]["rig"]["contract"].as_str() else {
             return;
         };
-        match bind(self, contract, world) {
+        match bind(self, contract, world, context.path().path()) {
             Ok(binding) => {
                 world.entity_mut(root).insert(binding);
             }
@@ -302,7 +303,9 @@ fn ready(
     }
     let members = || spawner.iter_instance_entities(event.instance_id);
 
-    if let Some((source, Binding(rig, sockets))) = members().find_map(|e| bindings.get(e).ok()) {
+    if let Some((source, Binding(rig, sockets, path))) =
+        members().find_map(|e| bindings.get(e).ok())
+    {
         commands.entity(source).remove::<Binding>();
         if rig.clips.is_empty()
             && !rig
@@ -331,7 +334,11 @@ fn ready(
         actor.paint = rig.paint(entity);
         commands.entity(entity).insert((
             actor,
-            MotionBinding(rig.clone(), Vec::new()),
+            MotionBinding {
+                base: rig.clone(),
+                held: Vec::new(),
+                scene: path.clone(),
+            },
             AnimationPlayer::default(),
             handle,
             sockets.clone(),
@@ -341,7 +348,12 @@ fn ready(
     Ok(())
 }
 
-fn bind(loader: &Loader, contract: &str, world: &mut World) -> Result<Binding, AnimationError> {
+fn bind(
+    loader: &Loader,
+    contract: &str,
+    world: &mut World,
+    path: &Path,
+) -> Result<Binding, AnimationError> {
     let pose = loader
         .pose
         .clone()
@@ -371,6 +383,7 @@ fn bind(loader: &Loader, contract: &str, world: &mut World) -> Result<Binding, A
     Ok(Binding(
         Arc::new(bind_rig(pose, schema, archetype)?),
         sockets,
+        path.into(),
     ))
 }
 
@@ -442,7 +455,11 @@ fn bind_rig(
 
 #[derive(Component)]
 // Pin both the path and the decoded generation while hot reload stages its replacement.
-struct MotionBinding(Arc<Rig>, Vec<(Handle<MotionSet>, MotionSet)>);
+struct MotionBinding {
+    base: Arc<Rig>,
+    scene: Arc<Path>,
+    held: Vec<(Handle<MotionSet>, MotionSet)>,
+}
 
 /// Atomically replace an actor's loaded sets. Include any playing or fading set
 /// until its transition finishes. An empty slice releases all optional sets.
@@ -456,7 +473,7 @@ pub fn set_motions(
     let binding = world
         .get::<MotionBinding>(entity)
         .ok_or_else(|| fail("no motion binding"))?;
-    let base = &binding.0;
+    let base = &binding.base;
     let mut pose = (*base.pose).clone();
     let assets = world.resource::<Assets<MotionSet>>();
     let mut owners = std::collections::HashSet::new();
@@ -465,6 +482,9 @@ pub fn set_motions(
         let set = assets
             .get(handle)
             .ok_or_else(|| fail("motion not loaded"))?;
+        if !set.accepts_scene(&binding.scene) {
+            return Err(fail("motion unavailable for this model"));
+        }
         if !owners.insert(&set.record.id) {
             return Err(fail("duplicate motion set"));
         }
@@ -497,7 +517,7 @@ pub fn set_motions(
                         let clip = &old.pose.clips[i];
                         let owner =
                             |m: &MotionSet| m.record.clips.iter().any(|r| r.clip_id == clip.name);
-                        if let Some((_, active)) = binding.1.iter().find(|(_, m)| owner(m))
+                        if let Some((_, active)) = binding.held.iter().find(|(_, m)| owner(m))
                             && !held
                                 .iter()
                                 .any(|(_, m)| m.record.file.sha256 == active.record.file.sha256)
@@ -550,7 +570,7 @@ pub fn set_motions(
                     slot.outgoing_node = outgoing;
                 }
                 *player = next;
-                binding.1 = held;
+                binding.held = held;
                 Ok(())
             },
         )

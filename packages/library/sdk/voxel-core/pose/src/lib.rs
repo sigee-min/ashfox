@@ -132,7 +132,14 @@ pub struct Rig {
 impl Rig {
     /// Validate resolved joint frames and every used channel before publishing any clip.
     pub fn attach(&mut self, set: &Rig) -> Result<()> {
-        if self.skin.is_empty() || self.bindings.len() != set.bindings.len() {
+        // The exporter includes only rig joints in the motion skeleton. Component bones
+        // can have scene bindings of their own without declaring motion channels.
+        if self.skin.is_empty()
+            || self.bindings.iter().any(|(id, &index)| {
+                self.joints[index].data["motionChannels"].is_array()
+                    != set.bindings.contains_key(id)
+            })
+        {
             return Err("incompatible motion skeleton".into());
         }
         let mut map = vec![0; set.joints.len()];

@@ -1,11 +1,13 @@
 //! Mesh-free motion assets. Bevy owns the request, cancellation and last-handle release.
 use super::game::{GameAssetEntry, GameFileRecord, GameModelClip, parse_game_manifest};
 use super::{AshfoxManifestError, invalid, resolve_manifest_relative, sha256_hex};
+use crate::AssetKey;
 use bevy::asset::{Asset, AssetLoader, AssetPath, AsyncReadExt, LoadContext, io::Reader};
 use bevy::reflect::TypePath;
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -112,8 +114,36 @@ pub struct MotionSet {
     pub record: Arc<GameMotionSet>,
     /// Shared samples validated by the same evaluator as base animations.
     pub rig: Arc<ashfox_pose::Rig>,
+    scenes: Arc<HashMap<PathBuf, Option<AssetKey>>>,
     _permit: Arc<Permit>,
 }
+impl MotionSet {
+    /// Raw motions and normalized scenes use separate sources with the same pack paths.
+    pub fn accepts_scene(&self, path: &Path) -> bool {
+        self.scenes
+            .get(path)
+            .and_then(Option::as_ref)
+            .is_some_and(|id| self.record.models.iter().any(|m| m == id.as_str()))
+    }
+}
+
+/// Read a lazy pack file to its declared length, probe for excess and verify before decoding.
+pub async fn read_verified(
+    reader: &mut dyn Reader,
+    length: u64,
+    digest: &str,
+) -> std::io::Result<Vec<u8>> {
+    if length > ashfox_spatial::glb::MAX_INPUT_BYTES as u64 {
+        return Err(std::io::Error::other("GLB input limit"));
+    }
+    let mut bytes = vec![0; length as usize];
+    reader.read_exact(&mut bytes).await?;
+    if reader.read(&mut [0]).await? != 0 || sha256_hex(&bytes) != digest {
+        return Err(std::io::Error::other("pack file integrity"));
+    }
+    Ok(bytes)
+}
+
 impl AssetLoader for MotionLoader {
     type Asset = MotionSet;
     type Settings = ();
@@ -142,6 +172,17 @@ impl AssetLoader for MotionLoader {
             .await
             .map_err(|e| invalid(e.to_string()))?;
         let pack = parse_game_manifest(&bytes, &owner)?;
+        let mut scenes = HashMap::new();
+        for entry in &pack.assets {
+            if let GameAssetEntry::Model { id, model, .. } = entry
+                && let Some(path) = pack.file(entry, model)
+            {
+                scenes
+                    .entry(path.path().to_owned())
+                    .and_modify(|id| *id = None)
+                    .or_insert_with(|| Some(id.clone()));
+            }
+        }
         let record = pack
             .motions
             .into_iter()
@@ -152,11 +193,7 @@ impl AssetLoader for MotionLoader {
                     == Some(&path)
             })
             .ok_or_else(|| invalid("unknown motion file"))?;
-        let mut bytes = vec![0; record.file.byte_length as usize];
-        reader.read_exact(&mut bytes).await?;
-        if reader.read(&mut [0]).await? != 0 || sha256_hex(&bytes) != record.file.sha256 {
-            return Err(invalid("motion integrity"));
-        }
+        let bytes = read_verified(reader, record.file.byte_length, &record.file.sha256).await?;
         let rig = ashfox_pose::read_motion(&bytes).map_err(invalid)?;
         let dependency = |name: &str, prefixes: &[&str]| {
             let mut matches = pack.assets.iter().map(|a| a.id().as_str()).filter(|id| {
@@ -212,6 +249,7 @@ impl AssetLoader for MotionLoader {
             return Err(invalid("motion dependency mismatch"));
         }
         Ok(MotionSet {
+            scenes: Arc::new(scenes),
             record: Arc::new(record),
             rig: Arc::new(rig),
             _permit: Arc::new(permit),
