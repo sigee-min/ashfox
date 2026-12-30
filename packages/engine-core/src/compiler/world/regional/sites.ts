@@ -202,22 +202,29 @@ function visitClaims(
 function bankPatch(
   space: Space,
   base: Column[],
+  columns: Column[],
   predicate: Place['support'],
   datum: number,
   bottom: number,
 ) {
   const cells: SupportCell[] = [];
   const minWater = predicate === 'water' ? datum : datum - 2;
+  const waterAt = (at: number) =>
+    space.grid.media[at]?.find((r) => r.high <= datum && r.high >= minWater);
   let wet = 0;
   for (const { x, z } of base) {
     const at = space.index(x, z);
-    const surface = space.grid.media[at]?.find((r) => r.high <= datum && r.high >= minWater);
+    const surface = waterAt(at);
     if (surface) wet++;
     else if (predicate === 'water' || !patch(space.grid.columns[at]!, bottom, bottom, false, 0))
       return [];
     cells.push(contact(undefined, x, (surface?.high ?? bottom) - 1, z));
   }
-  if (!wet || (predicate === 'shore' && wet === cells.length)) return [];
+  // A deck can span water between two dry banks without bearing on the stream.
+  if (predicate === 'shore') {
+    if (wet === cells.length) return [];
+    if (!wet && !columns.some((c) => c.solids.length && waterAt(space.index(c.x, c.z)))) return [];
+  }
   return cells;
 }
 
@@ -241,13 +248,14 @@ function supports(
   space: Space,
   owner: Owner | undefined,
   base: Column[],
+  columns: Column[],
   normal: WalkCell,
   bottom: number,
   top: number,
   predicate: Place['support'],
   datum: number,
 ) {
-  if (predicate !== 'land') return bankPatch(space, base, predicate, datum, bottom);
+  if (predicate !== 'land') return bankPatch(space, base, columns, predicate, datum, bottom);
   const cells: SupportCell[] = [];
   const edge = normal.y < 0 ? top : bottom;
   for (const { x, z, solids } of base) {
@@ -313,7 +321,18 @@ function resolveSite(
       continue;
     const position = { ...origin, y };
     const contacts =
-      anchors ?? supports(space, owner, feet, normal, bottomTick, topTick, block.support, y);
+      anchors ??
+      supports(
+        space,
+        owner,
+        feet,
+        projected.columns,
+        normal,
+        bottomTick,
+        topTick,
+        block.support,
+        y,
+      );
     if (!floating && !contacts.length) continue;
     visitClaims(projected, y, space.hold);
     const result: PlacedStructure = {
