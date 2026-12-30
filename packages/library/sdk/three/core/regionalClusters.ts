@@ -38,7 +38,19 @@ export interface ClusterSource {
     readonly motion?: { pose(spot: THREE.Matrix4, time: number): void };
   };
   readonly part: RegionalArchetypePart;
-  readonly spots: readonly THREE.Matrix4[];
+  readonly slots: readonly ClusterPlacement[];
+}
+
+export interface ClusterPlacement {
+  readonly spot: THREE.Matrix4;
+  readonly draws: ClusterRows[];
+}
+
+interface ClusterRows {
+  draw: ClusterDraw;
+  spot: THREE.Matrix4;
+  rows: Pose[];
+  joints?: Pose[];
 }
 const table = (words: number[], vertices = false) => {
   const stride = 1024;
@@ -105,6 +117,7 @@ interface Span {
 }
 interface Pose extends Pick<ClusterSource, 'model' | 'part'> {
   offset: number;
+  spans: Span[];
 }
 
 function addSpans(
@@ -137,41 +150,40 @@ function addSpans(
   }
 }
 
-const buffers = (sources: ClusterSource[]) => {
+const buffers = (draw: ClusterDraw, sources: ClusterSource[]) => {
   const points: number[] = [],
     indices: number[] = [],
     rows: number[] = [],
     poses: number[] = [];
   // Reserve contiguous slots for the joints without changing draw order.
-  const joints = sources.reduce((n, s) => n + (s.part.joint ? s.spots.length : 0), 0);
+  const joints = sources.reduce((n, s) => n + (s.part.joint ? s.slots.length : 0), 0);
   poses.length = joints * 16;
   let nextJoint = 0;
   const spans: Span[] = [],
-    moving = new Map<THREE.Matrix4, Pose[]>();
-  const slots = new Map<THREE.Matrix4, (Pose & { spans: Span[] })[]>();
+    moving = new Set<ClusterRows>();
   const origins = new Map<THREE.BufferAttribute | THREE.InterleavedBufferAttribute, number>();
   const matrix = new THREE.Matrix4();
-  for (const { model, part, spots } of sources) {
+  for (const { model, part, slots } of sources) {
     const { index, attributes } = part.geometry;
     const position = attributes.position!;
     const base = origins.get(position) ?? addPoints(part, points);
     origins.set(position, base);
     const first = indices.length;
     for (let i = 0; i < index!.count; i++) indices.push(base + index!.getX(i));
-    for (const spot of spots) {
+    for (const { spot, draws } of slots) {
       const offset = part.joint ? nextJoint++ * 16 : poses.length;
       matrix.multiplyMatrices(spot, part.matrix);
       matrix.toArray(poses, offset);
-      if (part.joint) {
-        const parts = moving.get(spot) ?? [];
-        parts.push({ offset, model, part });
-        moving.set(spot, parts);
-      }
       const before = spans.length;
       addSpans(rows, spans, part, model.bounds, spot, offset, first);
-      const slot = slots.get(spot) ?? [];
-      slot.push({ offset, model, part, spans: spans.slice(before) });
-      slots.set(spot, slot);
+      const pose = { offset, model, part, spans: spans.slice(before) };
+      let entry = draws.at(-1);
+      if (entry?.draw !== draw) draws.push((entry = { draw, spot, rows: [] }));
+      entry.rows.push(pose);
+      if (part.joint) {
+        (entry.joints ??= []).push(pose);
+        moving.add(entry);
+      }
     }
   }
   const count = rows.length / 4;
@@ -186,7 +198,7 @@ const buffers = (sources: ClusterSource[]) => {
   const history = joints
     ? new RegionalPoses((tables.poses.image.data as Float32Array).subarray(0, joints * 16))
     : undefined;
-  return { tables, slots, spans, moving, count, history };
+  return { tables, spans, moving, count, history };
 };
 
 const clusterLayout = (source: THREE.BufferGeometry) => {
@@ -222,7 +234,7 @@ interface ClusterView {
 export class ClusterDraw {
   readonly holder = new THREE.Group();
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry>;
-  readonly data: ReturnType<typeof buffers>;
+  private readonly data: ReturnType<typeof buffers>;
   private uploaded = false;
   private readonly pending = new Set<number>();
   // The main camera and each shadow view keep their own compact index list.
@@ -240,7 +252,7 @@ export class ClusterDraw {
   constructor(sources: ClusterSource[]) {
     const { part } = sources[0]!;
     this.page = part.surface?.page;
-    this.data = buffers(sources);
+    this.data = buffers(this, sources);
     this.data.tables.poses.onUpdate = () => {
       this.uploaded = true;
       this.pending.clear();
@@ -270,13 +282,11 @@ export class ClusterDraw {
   }
 
   /** A placement keeps its row and pose offsets across visibility and edit changes. */
-  place(spot: THREE.Matrix4, shown: boolean) {
-    const { slots, tables, moving } = this.data;
+  place(entry: ClusterRows, shown: boolean) {
+    const { spot, rows, joints } = entry;
+    const { tables, moving } = this.data;
     const poses = tables.poses;
-    const rows = slots.get(spot)!;
-    const joints = rows.filter((row) => row.part.joint);
-    if (!shown) moving.delete(spot);
-    else if (joints.length) moving.set(spot, joints);
+    if (joints) moving[shown ? 'add' : 'delete'](entry);
     for (const { model, part, offset, spans } of rows) {
       for (const span of spans) span.hidden = !shown;
       if (!shown) continue;
@@ -391,7 +401,8 @@ export class ClusterDraw {
     const poses = this.data.tables.poses;
     const data = poses.image.data!;
     let changed = false;
-    for (const [spot, parts] of this.data.moving) {
+    for (const { spot, joints } of this.data.moving) {
+      const parts = joints!;
       const { model } = parts[0]!;
       const live =
         time !== null && this.box.copy(model.bounds).applyMatrix4(spot).distanceToPoint(eye) <= 32;

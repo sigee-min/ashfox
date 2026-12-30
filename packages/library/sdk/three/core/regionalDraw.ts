@@ -32,7 +32,12 @@ import {
   updateEmission,
 } from './regionalEmission';
 import { RegionalPoses, regionalPoses } from './post/motion';
-import { ClusterDraw, type ClusterSource, type RegionalArchetypePart } from './regionalClusters';
+import {
+  ClusterDraw,
+  type ClusterPlacement,
+  type ClusterSource,
+  type RegionalArchetypePart,
+} from './regionalClusters';
 import { threeAdapter, type ThreeGltf } from './adapter';
 import { getArrayCutout, patchArrayCutout, type ArraySurface } from './arraySurface';
 import {
@@ -876,15 +881,13 @@ const createCutShadows = () => {
 
 interface PlacementPage {
   active: number;
-  slots: Map<THREE.Matrix4, PlacementSlot>;
+  slots: Map<number, PlacementSlot[]>;
   draws: ClusterDraw[];
 }
 
-interface PlacementSlot {
+interface PlacementSlot extends ClusterPlacement {
   page: PlacementPage;
   free: Set<PlacementSlot>;
-  spot: THREE.Matrix4;
-  draws: ClusterDraw[];
 }
 
 // The native sphere expands by the largest axis of a quantized tile. Intersect
@@ -992,7 +995,7 @@ class RegionalDraw {
   private readonly removals = new Set<RegionalSpot>();
   private readonly poses = new Map<RegionalSpot, PlacementSlot>();
   private readonly vacant = new Map<string, Set<PlacementSlot>>();
-  private readonly clusters: ClusterDraw[] = [];
+  private readonly clusters = new Set<ClusterDraw>();
   private readonly relief: RegionalRelief;
   private readonly binder: ReturnType<typeof createTileBinder>;
   private readonly shadows = createCutShadows();
@@ -1346,7 +1349,7 @@ class RegionalDraw {
   dispose(): void {
     for (const key of this.sets.keys()) this.forget(key);
     this.slots.dispose();
-    this.clearClusters();
+    for (const draw of this.clusters) this.releaseCluster(draw);
     this.poses.clear();
     this.vacant.clear();
     this.shownTiles.clear();
@@ -1558,12 +1561,10 @@ class RegionalDraw {
     });
   }
 
-  private clearClusters(): void {
-    for (const cluster of this.clusters) {
-      this.deps.atmosphere()?.releaseRoot(cluster.holder);
-      cluster.dispose();
-    }
-    this.clusters.length = 0;
+  private releaseCluster(draw: ClusterDraw) {
+    this.clusters.delete(draw);
+    this.deps.atmosphere()?.releaseRoot(draw.holder);
+    draw.dispose();
   }
 
   private vacancy(p: RegionalSpot, design: RegionalArchetype) {
@@ -1584,30 +1585,25 @@ class RegionalDraw {
         continue;
       }
       this.poses.delete(p);
-      for (const draw of slot.draws) draw.place(slot.spot, false);
+      for (const entry of slot.draws) entry.draw.place(entry, false);
       retired.push(slot);
     }
     this.removals.clear();
-    if (retired.length)
-      this.slots.defer((reusable) => {
-        for (const slot of retired) {
-          const { page, free } = slot;
-          if (reusable) free.add(slot);
-          if (--page.active) continue;
-          for (const row of page.slots.values()) row.free.delete(row);
-          for (const draw of page.draws) {
-            this.clusters.splice(this.clusters.indexOf(draw), 1);
-            this.deps.atmosphere()?.releaseRoot(draw.holder);
-            draw.dispose();
-          }
-        }
-      });
+    if (!retired.length) return;
+    this.slots.defer((reusable) => {
+      for (const slot of retired) {
+        const { page, free } = slot;
+        if (reusable) free.add(slot);
+        if (--page.active) continue;
+        for (const slots of page.slots.values()) for (const row of slots) row.free.delete(row);
+        for (const draw of page.draws) this.releaseCluster(draw);
+      }
+    });
   }
 
   private updateClusters(): void {
     this.retirePlacements();
     if (!this.additions.size) return;
-    const byModel = new Map<number, THREE.Matrix4[]>();
     const page: PlacementPage = { active: 0, slots: new Map(), draws: [] };
     for (const p of this.additions) {
       const design = this.models.get(p.archetype)?.design;
@@ -1623,21 +1619,20 @@ class RegionalDraw {
       this.poses.set(p, slot);
       if (spare) {
         free.delete(spare);
-        for (const draw of slot.draws) draw.place(spot, true);
+        for (const entry of slot.draws) entry.draw.place(entry, true);
         continue;
       }
-      page.slots.set(spot, slot);
-      const spots = byModel.get(p.archetype) ?? [];
-      spots.push(spot);
-      byModel.set(p.archetype, spots);
+      const slots = page.slots.get(p.archetype) ?? [];
+      slots.push(slot);
+      page.slots.set(p.archetype, slots);
     }
     this.additions.clear();
-    this.batch(byModel, page);
+    this.batch(page);
   }
 
-  private batch(byModel: Map<number, THREE.Matrix4[]>, page: PlacementPage) {
+  private batch(page: PlacementPage) {
     const groups = new Map<string, ClusterSource[]>();
-    for (const [key, spots] of byModel) {
+    for (const [key, slots] of page.slots) {
       const model = this.models.get(key);
       if (!model) continue;
       for (const part of model.parts) {
@@ -1653,22 +1648,18 @@ class RegionalDraw {
           geometry.hasAttribute('_sky_edge'),
         ]);
         const group = groups.get(id) ?? [];
-        group.push({ model, part, spots });
+        group.push({ model, part, slots });
         groups.set(id, group);
       }
     }
-    for (const sources of groups.values()) {
-      const draw = this.addCluster(sources);
-      page.draws.push(draw);
-      for (const spot of draw.data.slots.keys()) page.slots.get(spot)!.draws.push(draw);
-    }
+    for (const sources of groups.values()) page.draws.push(this.addCluster(sources));
   }
 
   private addCluster(sources: ClusterSource[]) {
     const cluster = new ClusterDraw(sources);
     const { holder, mesh } = cluster;
     const { deps } = this;
-    this.clusters.push(cluster);
+    this.clusters.add(cluster);
     deps.root.add(holder);
     const spare = this.relief.copy(mesh.material as THREE.Material);
     bindWorldRootPom(holder, deps.root, deps.pomOptions(), [mesh]);
