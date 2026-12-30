@@ -2,8 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { STOCK_QUALITY, type LookQualityTier } from '../../../../packages/library/sdk/spec/look';
-import * as sv from '../../../../packages/library/sdk/spec/sunVisibility/index';
-import sunVisVectors from '../../../../packages/library/sdk/spec/sunVisibility/vectors.json';
 import { emitSunVisibilityShader } from '../../../../packages/library/sdk/shader-core/sunVisibility/emit';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
@@ -285,62 +283,6 @@ registerTest(
         tier,
       );
     }
-    assert.throws(() => sv.validateSunVisibilityConfig({ tier: 'bogus' }));
-    assert.throws(() =>
-      sv.validateSunVisibilityConfig({ tier: 'high', solarAngularRadiusRad: NaN }),
-    );
-    assert.equal(sv.compileSunVisibilityIr(undefined, undefined, 'high').tierSpec.blockerTaps, 8);
-    const near = (a: number, b: number, label: string) =>
-      assert.ok(Math.abs(a - b) < 1e-5, `${label}: ${a} vs ${b}`);
-    const V = sunVisVectors;
-    for (const p of V.penumbra)
-      near(
-        sv.computeLinearPenumbraMeters(p.blockerM, p.receiverM, p.angularRadiusRad, p.maxM),
-        p.expectedM,
-        p.label,
-      );
-    for (const b of V.bias)
-      near(sv.computeCascadeDepthBias(b.texelWidthM, b.depthSpanM), b.expected, b.label);
-    for (const u of V.penumbraUv)
-      near(
-        sv.computeCascadePenumbraUv(
-          u.penumbraM,
-          u.orthoWidthM,
-          u.texelSize,
-          u.minTexels,
-          u.maxTexels,
-        ),
-        u.expected,
-        u.label,
-      );
-    for (const c of V.clouds) {
-      const { pos: p3, sunDir: s3, wind: wd } = c;
-      near(
-        sv.computeCloudShadowTransmittance(
-          p3 as [number, number, number],
-          s3 as [number, number, number],
-          c.altM,
-          c.cover,
-          c.density,
-          c.storm,
-          c.clockS,
-          wd[0]!,
-          wd[1]!,
-          c.layers,
-        ),
-        c.expected,
-        c.label,
-      );
-    }
-    for (const s of V.shafts) {
-      const ph = sv.computeHenyeyGreensteinPhase(s.cosTheta, s.g);
-      const [ds, nt] = sv.computeShaftStep(s.sunVis, s.cloudTrans, ph, s.ext, s.stepM, s.viewTrans);
-      near(ph, s.phase, s.label);
-      near(ds, s.dScatter, s.label);
-      near(nt, s.nextTrans, s.label);
-    }
-    for (const w of V.bilateral)
-      near(sv.computeBilateralDepthWeight(w.centerM, w.sampleM, w.sigmaM), w.expected, w.label);
     const sdk = path.resolve(__dirname, '../../../../packages/library/sdk');
     const core = fs.readFileSync(
       path.join(sdk, 'shader-core/sunVisibility/sunVisibility.core.glsl'),

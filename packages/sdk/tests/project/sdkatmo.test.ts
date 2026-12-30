@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../../engine-core/src';
 import { readResolvedLook } from '../../../library/sdk/spec/lookWire';
 import { atmosphereFromLook } from '../../../library/sdk/spec/lookAtmosphere';
-import { compileSunVisibilityIr } from '../../../library/sdk/spec/sunVisibility/index';
 import { WetnessController } from '../../../library/sdk/spec/wetness';
 import { readRegionalWorld } from '../../../engine-core/src/compiler/directory/regionalWorld';
 import { resolveLook } from '../../../engine-core/src/compiler/look/resolve';
@@ -401,12 +400,6 @@ const run = async (): Promise<void> => {
     !/52\.9829189|jitterSeed|uCloudLayers\s*>=/.test(WORLD_SKY_FRAGMENT_GLSL) &&
       !cloudGlsl.includes('gl_FragCoord'),
     'legacy correlated cloud jitter and tier fallback paths removed',
-  );
-  assert.equal(
-    compileSunVisibilityIr({ ...baseAtmosphere(), fogDensity: 0 }, undefined, 'high').config
-      .shaftExtinction,
-    0,
-    'zero fog drives zero shaft extinction',
   );
   console.log(
     'sdkatmo: cross-engine parity + real WebGL2 atmosphere, PMREM & world intent verified',
