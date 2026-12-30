@@ -149,9 +149,9 @@ function createDirectionalSky(inputs: SkyInputs, tableWidth: number, tableHeight
   return {
     draw,
     uniforms,
-    invalidate,
     release,
-    advance() {
+    advance(broken = false) {
+      cut ||= broken;
       pending = true;
     },
     dispose() {
@@ -187,7 +187,6 @@ export function createSkyDome(
     sky,
     envMaterial,
     inputs,
-    invalidate: map.invalidate,
     advance: map.advance,
     release: map.release,
     dispose(): void {

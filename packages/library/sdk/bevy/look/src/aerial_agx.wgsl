@@ -210,7 +210,7 @@ fn bake_sky(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // Indirect specular excludes the solar disc, which the native directional BRDF owns.
 @if(!ASHFOX_TRANSPARENT)
-fn sky_radiance(dir: vec3<f32>, disc_visible: bool) -> vec3<f32> {
+fn sky_radiance(dir: vec3<f32>) -> vec3<f32> {
     let sky = textureSampleLevel(sky_map, sky_sampler, vec3<f32>(ashfoxSkyUv(dir), moment.sun_slice.w), 0.0);
     let sun_dir = moment.sun_slice.xyz;
     let haze = moment.haze.xyz;
@@ -218,7 +218,7 @@ fn sky_radiance(dir: vec3<f32>, disc_visible: bool) -> vec3<f32> {
     let storm = clamp(moment.zenith.w, 0.0, 1.0);
     let day_haze = smoothstep(-0.12, 0.06, sun_dir.y);
     var celestial = ashfoxStars(dir, sun_dir, moment.zenith.xyz);
-    if disc_visible {
+    @if(AIR) {
         celestial += ashfoxEvalSunDisc(dir, sun_dir, moment.direct_normal.xyz, moment.disc_terms);
     }
     var col = sky.rgb + celestial * sky.a;
@@ -333,7 +333,7 @@ fn air_path(in: FullscreenVertexOutput, @if(MULTISAMPLED) @builtin(sample_index)
     if depth <= 0.0 {
         if settings.sky_extra.y <= 0.5 { discard; }
         let dir = ashfox_ray_dir_from_uv(in.uv);
-        return vec4<f32>(sky_radiance(normalize(dir), true) * view.exposure, 1.0);
+        return vec4<f32>(sky_radiance(normalize(dir)) * view.exposure, 1.0);
     }
     let h = view.world_from_clip * vec4<f32>(in.uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), depth, 1.0);
     if abs(h.w) <= 1e-6 { discard; }
@@ -393,7 +393,7 @@ fn specular_sky(@builtin(global_invocation_id) id: vec3<u32>) {
     for (var y = 0u; y < stride; y++) {
         for (var x = 0u; x < stride; x++) {
             let uv = (vec2<f32>(id.xy * stride + vec2<u32>(x, y)) + 0.5) / 64.0;
-            sum += sky_radiance(probe_direction(id.z, uv), false);
+            sum += sky_radiance(probe_direction(id.z, uv));
         }
     }
     let color = min(sum / f32(stride * stride), vec3<f32>(65504.0));
@@ -413,7 +413,7 @@ fn diffuse_sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invo
         let phi = 2.39996323 * f32(i);
         let dir = vec3<f32>(r * cos(phi), y, r * sin(phi));
         directions[i] = dir;
-        radiances[i] = sky_radiance(dir, false);
+        radiances[i] = sky_radiance(dir);
     }
     workgroupBarrier();
     let size = textureDimensions(sky_probe);

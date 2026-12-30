@@ -1196,7 +1196,8 @@ const envBakeKey = (
   ]);
 
 interface SkyFrameState {
-  readonly sky: THREE.Mesh;
+  readonly dome: ReturnType<typeof createSkyDome>;
+  readonly deck: THREE.Vector2;
   readonly cam: THREE.Vector3;
   readonly local: THREE.Vector3;
   readonly inv: THREE.Matrix4;
@@ -1206,12 +1207,13 @@ interface SkyFrameState {
 }
 
 const createSkyFrame = (
-  sky: THREE.Mesh,
+  dome: ReturnType<typeof createSkyDome>,
   cloudVol: ReturnType<typeof createCloudVolumeUniforms>,
   lampHaze: ReturnType<typeof createLampHazeUniforms>,
   aerial: AshfoxAerialUniforms,
 ): SkyFrameState => ({
-  sky,
+  dome,
+  deck: new THREE.Vector2(),
   cam: new THREE.Vector3(),
   local: new THREE.Vector3(),
   inv: new THREE.Matrix4(),
@@ -1220,15 +1222,30 @@ const createSkyFrame = (
   aerial,
 });
 
-const applySkyFrameUniforms = (f: SkyFrameState, rain: number, daylight: number): void => {
-  const skyParent = f.sky.parent;
+const applySkyFrameUniforms = (
+  f: SkyFrameState,
+  rain: number,
+  daylight: number,
+  delta = 0,
+): void => {
+  const prior = f.cloudVol.uCloudCamPos.value;
+  const zone = (y: number) => Number(y >= f.deck.x) + Number(y >= f.deck.y);
+  if (
+    worldTimeJump(0, delta) ||
+    prior.distanceToSquared(f.cam) > 64 ||
+    zone(prior.y) !== zone(f.cam.y)
+  )
+    f.dome.advance(true);
+  else if (delta > 0 || !prior.equals(f.cam)) f.dome.advance();
+  const { sky } = f.dome;
+  const skyParent = sky.parent;
   if (skyParent) {
     refreshWorldTransform(skyParent);
     f.local.copy(f.cam).applyMatrix4(f.inv.copy(skyParent.matrixWorld).invert());
   } else {
     f.local.copy(f.cam);
   }
-  if (!f.sky.position.equals(f.local)) f.sky.position.copy(f.local);
+  if (!sky.position.equals(f.local)) sky.position.copy(f.local);
   syncCloudVolumeUniforms(f.cloudVol, f.cam, rain);
   syncLampHazeUniforms(
     f.lampHaze,
@@ -1633,21 +1650,13 @@ function createAtmosphereSun(
   };
 }
 
-export function createAshfoxWorldAtmosphere(
-  scene: THREE.Scene,
-  renderer?: THREE.WebGLRenderer,
-  options?: WorldAtmosphereOptions,
-): AshfoxWorldAtmosphere {
-  const tuning = options?.tuning ?? WORLD_ATMO_TUNING;
-  const tier: LookQualityTier = options?.quality ?? 'balanced';
-  const qualitySpec: LookQualitySpec = STOCK_QUALITY[tier];
-  const medium = createWaterMedium();
-  const aerial = createAerialUniforms(tuning, medium, options?.clearAirM);
-  const sunVisUniforms = createSunVisUniforms(STOCK_QUALITY[tier].sun);
-  const lampHazeUniforms = createLampHazeUniforms();
-  const cloudVolumeUniforms = createCloudVolumeUniforms(tier);
-  const worldMaterialAerial = { ...aerial, ...sunVisUniforms, ...lampHazeUniforms };
-  const skyU = {
+function createSkyUniforms(
+  tuning: AtmoTuningSpec,
+  cloudVolumeUniforms: ReturnType<typeof createCloudVolumeUniforms>,
+  aerial: AshfoxAerialUniforms,
+  medium: ReturnType<typeof createWaterMedium>,
+) {
+  return {
     ...resolveStageLook(undefined, tuning).sky,
     uHaze: uVal(new THREE.Color(tuning.fallbackFogColor)),
     uGround: uVal(new THREE.Color(tuning.hemiGroundCoolHex)),
@@ -1665,13 +1674,29 @@ export function createAshfoxWorldAtmosphere(
     ...medium,
     ...createSkyPrecomputedUniforms(),
   };
+}
+
+export function createAshfoxWorldAtmosphere(
+  scene: THREE.Scene,
+  renderer?: THREE.WebGLRenderer,
+  options?: WorldAtmosphereOptions,
+): AshfoxWorldAtmosphere {
+  const tuning = options?.tuning ?? WORLD_ATMO_TUNING;
+  const tier: LookQualityTier = options?.quality ?? 'balanced';
+  const qualitySpec: LookQualitySpec = STOCK_QUALITY[tier];
+  const medium = createWaterMedium();
+  const aerial = createAerialUniforms(tuning, medium, options?.clearAirM);
+  const sunVisUniforms = createSunVisUniforms(STOCK_QUALITY[tier].sun);
+  const lampHazeUniforms = createLampHazeUniforms();
+  const cloudVolumeUniforms = createCloudVolumeUniforms(tier);
+  const worldMaterialAerial = { ...aerial, ...sunVisUniforms, ...lampHazeUniforms };
+  const skyU = createSkyUniforms(tuning, cloudVolumeUniforms, aerial, medium);
   const skyLut = createWorldSkyLut(skyU, aerial, () => lighting.clear());
   const dome = createSkyDome(skyU, tuning.skyRadius, SKY_LUT_ROWS, SKY_LUT_COLUMNS, (drawing) =>
     skyLut.ensureBaked(drawing),
   );
   const { sky } = dome;
-  const deck = new THREE.Vector2();
-  const skyFrame = createSkyFrame(sky, cloudVolumeUniforms, lampHazeUniforms, aerial);
+  const skyFrame = createSkyFrame(dome, cloudVolumeUniforms, lampHazeUniforms, aerial);
   const hemi = { color: new THREE.Color(), groundColor: new THREE.Color(), intensity: 0 };
   const group = new THREE.Group();
   group.name = 'ashfoxWorldAtmosphere';
@@ -1910,7 +1935,7 @@ export function createAshfoxWorldAtmosphere(
     updateWaterLight(waterLight, skyU, sunColor, lampHazeUniforms.uAshfoxRoomSky.value, p);
     skyU.uRainHaze.value = p.rainHaze;
     skyU.uAerialFogDensity.value = resolved.fogDensity;
-    syncSkyPrecomputed(skyU, resolved.planet, deck);
+    syncSkyPrecomputed(skyU, resolved.planet, skyFrame.deck);
     skyLut.setFog(p.rainHaze, p.horizonDaylight, entering ? undefined : renderer);
     syncAerialMeta(
       aerial,
@@ -1993,8 +2018,7 @@ export function createAshfoxWorldAtmosphere(
   ): void => {
     const at = resolveStageLook(readMeta(), tuning, plain, weatherMult);
     const commit = (): void => {
-      if (broken) dome.invalidate();
-      else dome.advance();
+      dome.advance(broken);
       const { schedule } = applyStage(at);
       if (worldRoot) getWorldLighting(worldRoot)?.setSchedule(schedule);
       materials.syncEmissive();
@@ -2031,7 +2055,7 @@ export function createAshfoxWorldAtmosphere(
         applySkyFrameUniforms(skyFrame, wetness.getState().rainIntensity, stageDaylight);
         ensureCsm(camera);
       }
-      dome.invalidate();
+      dome.advance(true);
       prepareMeshes(root);
       attached = true;
       if (enabled) applyEnabled();
@@ -2081,16 +2105,7 @@ export function createAshfoxWorldAtmosphere(
       syncWetnessUniforms(wetnessUniforms, wetness);
       if (!camera) return took;
       resolveCameraWorldPosition(camera, skyFrame.cam);
-      const prior = cloudVolumeUniforms.uCloudCamPos.value;
-      const zone = (y: number) => Number(y >= deck.x) + Number(y >= deck.y);
-      if (
-        worldTimeJump(0, delta) ||
-        prior.distanceToSquared(skyFrame.cam) > 64 ||
-        zone(prior.y) !== zone(skyFrame.cam.y)
-      )
-        dome.invalidate();
-      else if (delta > 0 || !prior.equals(skyFrame.cam)) dome.advance();
-      applySkyFrameUniforms(skyFrame, wetness.getState().rainIntensity, stageDaylight);
+      applySkyFrameUniforms(skyFrame, wetness.getState().rainIntensity, stageDaylight, delta);
       ensureCsm(camera);
       if (csm) {
         cascades.update(csm, camera);
