@@ -297,17 +297,14 @@ pub(crate) fn accessor_layout(
     extension: &'static str,
     ctx: &str,
 ) -> Result<AccessorLayout, GlbNormalizeError> {
+    let invalid = |reason: std::fmt::Arguments<'_>| {
+        ext_err(path, extension, format!("{ctx}: accessor[{idx}] {reason}"))
+    };
     let acc = doc
         .get("accessors")
         .and_then(Value::as_array)
         .and_then(|a| a.get(idx))
-        .ok_or_else(|| {
-            ext_err(
-                path,
-                extension,
-                format!("{ctx}: accessor[{idx}] out of range"),
-            )
-        })?;
+        .ok_or_else(|| invalid(format_args!("out of range")))?;
     if acc.get("sparse").is_some() {
         return Err(ext_err(
             path,
@@ -320,52 +317,25 @@ pub(crate) fn accessor_layout(
         .get("bufferViews")
         .and_then(Value::as_array)
         .and_then(|a| a.get(bv_idx))
-        .ok_or_else(|| {
-            ext_err(
-                path,
-                extension,
-                format!("{ctx}: accessor[{idx}] bufferView[{bv_idx}] out of range"),
-            )
-        })?;
+        .ok_or_else(|| invalid(format_args!("bufferView[{bv_idx}] out of range")))?;
     let buf_idx = json_opt_usize(bv, "buffer", path, extension, ctx)?.unwrap_or(0);
     if buf_idx != 0 {
-        return Err(ext_err(
-            path,
-            extension,
-            format!("{ctx}: accessor[{idx}] references external buffer[{buf_idx}]"),
-        ));
+        return Err(invalid(format_args!(
+            "references external buffer[{buf_idx}]"
+        )));
     }
     let component_type = acc
         .get("componentType")
         .and_then(Value::as_u64)
-        .ok_or_else(|| {
-            ext_err(
-                path,
-                extension,
-                format!("{ctx}: accessor[{idx}] missing componentType"),
-            )
-        })?;
-    let comp_size = component_byte_size(component_type).ok_or_else(|| {
-        ext_err(
-            path,
-            extension,
-            format!("{ctx}: accessor[{idx}] unsupported componentType {component_type}"),
-        )
-    })?;
-    let ty = acc.get("type").and_then(Value::as_str).ok_or_else(|| {
-        ext_err(
-            path,
-            extension,
-            format!("{ctx}: accessor[{idx}] missing type"),
-        )
-    })?;
-    let components = type_component_count(ty).ok_or_else(|| {
-        ext_err(
-            path,
-            extension,
-            format!("{ctx}: accessor[{idx}] unsupported type '{ty}'"),
-        )
-    })?;
+        .ok_or_else(|| invalid(format_args!("missing componentType")))?;
+    let comp_size = component_byte_size(component_type)
+        .ok_or_else(|| invalid(format_args!("unsupported componentType {component_type}")))?;
+    let ty = acc
+        .get("type")
+        .and_then(Value::as_str)
+        .ok_or_else(|| invalid(format_args!("missing type")))?;
+    let components =
+        type_component_count(ty).ok_or_else(|| invalid(format_args!("unsupported type '{ty}'")))?;
     let elem_size = comp_size
         .checked_mul(components)
         .ok_or_else(|| ext_err(path, extension, format!("{ctx}: element size overflow")))?;
@@ -379,13 +349,9 @@ pub(crate) fn accessor_layout(
     let acc_off = json_opt_usize(acc, "byteOffset", path, extension, ctx)?.unwrap_or(0);
     let stride = json_opt_usize(bv, "byteStride", path, extension, ctx)?.unwrap_or(elem_size);
     if stride < elem_size || (bv.get("byteStride").is_some() && !stride.is_multiple_of(4)) {
-        return Err(ext_err(
-            path,
-            extension,
-            format!(
-                "{ctx}: accessor[{idx}] invalid byteStride {stride} for element size {elem_size}"
-            ),
-        ));
+        return Err(invalid(format_args!(
+            "invalid byteStride {stride} for element size {elem_size}"
+        )));
     }
     let span = if count == 0 {
         0
@@ -393,37 +359,19 @@ pub(crate) fn accessor_layout(
         (count - 1)
             .checked_mul(stride)
             .and_then(|n| n.checked_add(elem_size))
-            .ok_or_else(|| {
-                ext_err(
-                    path,
-                    extension,
-                    format!("{ctx}: accessor[{idx}] span overflow"),
-                )
-            })?
+            .ok_or_else(|| invalid(format_args!("span overflow")))?
     };
-    let bv_end = acc_off.checked_add(span).ok_or_else(|| {
-        ext_err(
-            path,
-            extension,
-            format!("{ctx}: accessor[{idx}] offset overflow"),
-        )
-    })?;
+    let bv_end = acc_off
+        .checked_add(span)
+        .ok_or_else(|| invalid(format_args!("offset overflow")))?;
     if bv_end > bv_len {
-        return Err(ext_err(
-            path,
-            extension,
-            format!(
-                "{ctx}: accessor[{idx}] span {acc_off}..{bv_end} exceeds bufferView[{bv_idx}] length {bv_len}"
-            ),
-        ));
+        return Err(invalid(format_args!(
+            "span {acc_off}..{bv_end} exceeds bufferView[{bv_idx}] length {bv_len}"
+        )));
     }
-    let offset = bv_off.checked_add(acc_off).ok_or_else(|| {
-        ext_err(
-            path,
-            extension,
-            format!("{ctx}: accessor[{idx}] buffer offset overflow"),
-        )
-    })?;
+    let offset = bv_off
+        .checked_add(acc_off)
+        .ok_or_else(|| invalid(format_args!("buffer offset overflow")))?;
     checked_slice(bin, offset, span, path, extension, ctx)?;
     Ok(AccessorLayout {
         offset,
@@ -436,7 +384,42 @@ pub(crate) fn accessor_layout(
     })
 }
 
-pub(crate) fn read_component_f64(
+impl AccessorLayout {
+    fn element<'a>(&self, bin: &'a [u8], index: usize) -> &'a [u8] {
+        let start = self.offset + index * self.stride;
+        &bin[start..start + self.elem_size]
+    }
+
+    fn elements(self, bin: &[u8]) -> impl ExactSizeIterator<Item = &[u8]> {
+        (0..self.count).map(move |i| self.element(bin, i))
+    }
+
+    fn floats(
+        &self,
+        bin: &[u8],
+        index: usize,
+        path: &str,
+        extension: &'static str,
+    ) -> Result<[f64; 4], GlbNormalizeError> {
+        let mut values = [0.0; 4];
+        let bytes = self.element(bin, index);
+        for (slot, component) in values
+            .iter_mut()
+            .zip(bytes.chunks_exact(self.elem_size / self.components))
+        {
+            *slot = read_component_f64(
+                component,
+                self.component_type,
+                self.normalized,
+                path,
+                extension,
+            )?;
+        }
+        Ok(values)
+    }
+}
+
+fn read_component_f64(
     bytes: &[u8],
     component_type: u64,
     normalized: bool,
@@ -584,7 +567,7 @@ impl ExpandCtx<'_> {
         type_name: &'static str,
         include_bounds: bool,
         ctx: &str,
-        mut convert: impl FnMut(&[u8], &mut [f32]) -> Result<(), GlbNormalizeError>,
+        convert: impl Fn([f64; 4], &mut [f32]),
     ) -> Result<usize, GlbNormalizeError> {
         let components = layout.components;
         if !(1..=4).contains(&components) {
@@ -663,12 +646,9 @@ impl ExpandCtx<'_> {
         let (dst_chunks, _) = dst.as_chunks_mut::<4>();
         let err = 'write: {
             for (i, out) in dst_chunks.chunks_exact_mut(components).enumerate() {
-                let src_off = layout.offset + i * layout.stride;
-                if let Err(err) = convert(
-                    &src[src_off..src_off + layout.elem_size],
-                    &mut elem[..components],
-                ) {
-                    break 'write Some(err);
+                match layout.floats(src, i, self.path, self.extension) {
+                    Ok(values) => convert(values, &mut elem[..components]),
+                    Err(err) => break 'write Some(err),
                 }
                 for (c, slot) in out.iter_mut().enumerate() {
                     let v = elem[c];
@@ -940,10 +920,7 @@ impl QuantizedGlb {
         {
             return None;
         }
-        Some((0..layout.count).map(move |i| {
-            let start = layout.offset + i * layout.stride;
-            &self.bin[start..start + layout.elem_size]
-        }))
+        Some(layout.elements(&self.bin))
     }
 }
 

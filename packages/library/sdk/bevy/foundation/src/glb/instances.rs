@@ -2,8 +2,9 @@
 
 use super::{
     AccessorLayout, EXT_GPU_INSTANCING, GlbDecodeLimits, GlbNormalizeError, PeakTracker,
-    accessor_layout, ext_err, invalid_container, json_usize, limit_err, read_component_f64,
+    accessor_layout, ext_err, invalid_container, json_usize, limit_err,
 };
+use bevy::prelude::Transform;
 use serde_json::{Map, Value};
 
 /// Hard ceiling on total nodes after expanding `EXT_mesh_gpu_instancing`.
@@ -128,7 +129,7 @@ fn parse_inst_attrs(
             Some(_) => {}
         }
         match sem.as_str() {
-            "TRANSLATION" => {
+            "TRANSLATION" | "SCALE" => {
                 if layout.components != 3 || layout.component_type != 5126 || layout.normalized {
                     return Err(ext_err(
                         path,
@@ -136,7 +137,11 @@ fn parse_inst_attrs(
                         format!("{attr_ctx}: expected unnormalized f32 VEC3"),
                     ));
                 }
-                translation = Some(layout);
+                if sem == "TRANSLATION" {
+                    translation = Some(layout);
+                } else {
+                    scale = Some(layout);
+                }
             }
             "ROTATION" => {
                 let valid_ct = (layout.component_type == 5126 && !layout.normalized)
@@ -149,16 +154,6 @@ fn parse_inst_attrs(
                     ));
                 }
                 rotation = Some(layout);
-            }
-            "SCALE" => {
-                if layout.components != 3 || layout.component_type != 5126 || layout.normalized {
-                    return Err(ext_err(
-                        path,
-                        EXT_GPU_INSTANCING,
-                        format!("{attr_ctx}: expected unnormalized f32 VEC3"),
-                    ));
-                }
-                scale = Some(layout);
             }
             other => {
                 return Err(ext_err(
@@ -184,17 +179,17 @@ fn read_vec3(
     idx: usize,
     path: &str,
     ctx: &str,
+    semantic: &str,
 ) -> Result<[f32; 3], GlbNormalizeError> {
-    let base = layout.offset + idx * layout.stride;
+    let (components, _) = layout.element(bin, idx).as_chunks::<4>();
     let mut out = [0.0f32; 3];
-    for (c, slot) in out.iter_mut().enumerate() {
-        let off = base + c * 4;
-        let v = f32::from_le_bytes([bin[off], bin[off + 1], bin[off + 2], bin[off + 3]]);
+    for (c, (slot, bytes)) in out.iter_mut().zip(components).enumerate() {
+        let v = f32::from_le_bytes(*bytes);
         if !v.is_finite() {
             return Err(ext_err(
                 path,
                 EXT_GPU_INSTANCING,
-                format!("{ctx}: non-finite value at instance {idx} component {c}"),
+                format!("{ctx}.{semantic}: non-finite value at instance {idx} component {c}"),
             ));
         }
         *slot = clean_f32(v);
@@ -209,25 +204,15 @@ fn read_quat(
     path: &str,
     ctx: &str,
 ) -> Result<[f32; 4], GlbNormalizeError> {
-    let base = layout.offset + idx * layout.stride;
-    let comp_size = layout.elem_size / 4;
-    let mut q = [0.0f64; 4];
-    for (c, slot) in q.iter_mut().enumerate() {
-        let off = base + c * comp_size;
-        *slot = read_component_f64(
-            &bin[off..off + comp_size],
-            layout.component_type,
-            layout.normalized,
-            path,
-            EXT_GPU_INSTANCING,
-        )?;
-    }
+    let q = layout.floats(bin, idx, path, EXT_GPU_INSTANCING)?;
     let len_sq = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
     if !len_sq.is_finite() || len_sq <= 1e-12 {
         return Err(ext_err(
             path,
             EXT_GPU_INSTANCING,
-            format!("{ctx}: degenerate or non-finite rotation quaternion at instance {idx}"),
+            format!(
+                "{ctx}.ROTATION: degenerate or non-finite rotation quaternion at instance {idx}"
+            ),
         ));
     }
     let inv = if (len_sq - 1.0).abs() > 1e-6 {
@@ -242,7 +227,7 @@ fn read_quat(
             return Err(ext_err(
                 path,
                 EXT_GPU_INSTANCING,
-                format!("{ctx}: non-finite normalized quaternion at instance {idx}"),
+                format!("{ctx}.ROTATION: non-finite normalized quaternion at instance {idx}"),
             ));
         }
         *slot = clean_f32(v);
@@ -250,24 +235,27 @@ fn read_quat(
     Ok(out)
 }
 
-fn validate_attr_values(
-    bin: &[u8],
-    attrs: &InstAttrs,
-    path: &str,
-    ctx: &str,
-) -> Result<(), GlbNormalizeError> {
-    for i in 0..attrs.count {
-        if let Some(ref tr) = attrs.translation {
-            read_vec3(bin, tr, i, path, &format!("{ctx}.TRANSLATION"))?;
+impl InstAttrs {
+    fn transform(
+        &self,
+        bin: &[u8],
+        idx: usize,
+        path: &str,
+        ctx: &str,
+    ) -> Result<Transform, GlbNormalizeError> {
+        let mut transform = Transform::IDENTITY;
+        if let Some(layout) = &self.translation {
+            transform.translation = read_vec3(bin, layout, idx, path, ctx, "TRANSLATION")?.into();
         }
-        if let Some(ref ro) = attrs.rotation {
-            read_quat(bin, ro, i, path, &format!("{ctx}.ROTATION"))?;
+        if let Some(layout) = &self.rotation {
+            transform.rotation =
+                bevy::math::Quat::from_array(read_quat(bin, layout, idx, path, ctx)?);
         }
-        if let Some(ref sc) = attrs.scale {
-            read_vec3(bin, sc, i, path, &format!("{ctx}.SCALE"))?;
+        if let Some(layout) = &self.scale {
+            transform.scale = read_vec3(bin, layout, idx, path, ctx, "SCALE")?.into();
         }
+        Ok(transform)
     }
-    Ok(())
 }
 
 /// Conservative minimum serialized JSON bytes added by expanding one node's instances.
@@ -305,26 +293,18 @@ fn build_instance_node(
     if let Some(ref w) = plan.weights {
         obj.insert("weights".into(), w.clone());
     }
-    if let Some(ref tr) = plan.attrs.translation {
-        let v = read_vec3(bin, tr, idx, path, &format!("{ctx}.TRANSLATION"))?;
-        if v != [0.0, 0.0, 0.0] {
-            obj.insert(
-                "translation".into(),
-                v.into_iter().map(Value::from).collect(),
-            );
-        }
+    let transform = plan.attrs.transform(bin, idx, path, ctx)?;
+    if transform.translation != Transform::IDENTITY.translation {
+        obj.insert(
+            "translation".into(),
+            transform.translation.to_array().into(),
+        );
     }
-    if let Some(ref ro) = plan.attrs.rotation {
-        let v = read_quat(bin, ro, idx, path, &format!("{ctx}.ROTATION"))?;
-        if v != [0.0, 0.0, 0.0, 1.0] {
-            obj.insert("rotation".into(), v.into_iter().map(Value::from).collect());
-        }
+    if transform.rotation != Transform::IDENTITY.rotation {
+        obj.insert("rotation".into(), transform.rotation.to_array().into());
     }
-    if let Some(ref sc) = plan.attrs.scale {
-        let v = read_vec3(bin, sc, idx, path, &format!("{ctx}.SCALE"))?;
-        if v != [1.0, 1.0, 1.0] {
-            obj.insert("scale".into(), v.into_iter().map(Value::from).collect());
-        }
+    if transform.scale != Transform::IDENTITY.scale {
+        obj.insert("scale".into(), transform.scale.to_array().into());
     }
     Ok(Value::Object(obj))
 }
@@ -506,7 +486,9 @@ pub(crate) fn expand_gpu_instancing(
                     ),
                 ));
             }
-            validate_attr_values(bin, &attrs, path, &ctx)?;
+            for i in 0..attrs.count {
+                attrs.transform(bin, i, path, &ctx)?;
+            }
             total_new_nodes = next_total;
             total_est_bytes = next_est;
             plans.push(NodePlan {
