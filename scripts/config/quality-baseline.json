@@ -227,9 +227,6 @@
       "lines": 421,
       "cognitive": 162
     },
-    "packages/library/sdk/three/core/assets.ts::createTemplateCache": {
-      "cognitive": 30
-    },
     "packages/library/sdk/three/core/hotReload.ts::createHotReloadHandle": {
       "cognitive": 33
     },
