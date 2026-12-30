@@ -24,13 +24,7 @@ const run = async () => {
         capture.call(this, drawing, scene);
       };
       try {
-        // 2c. Cloud layers per tier + real GPU PMREM bake identity & invalidation.
-        for (const [quality, layers] of [['mobile', 1], ['balanced', 2], ['high', 2], ['ultra', 3]] as const) {
-          const scene = new THREE.Scene();
-          const atmo = createAshfoxWorldAtmosphere(scene, undefined, { quality });
-          eq(((scene.getObjectByName('ashfoxWorldSky') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms.uCloudLayers?.value, layers, quality);
-          atmo.dispose();
-        }
+        // Real GPU PMREM bake identity and invalidation.
         {
           renderer.shadowMap.enabled = false;
           const scene = new THREE.Scene();
@@ -41,20 +35,13 @@ const run = async () => {
           const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality: 'ultra' });
           atmo.attach(root, cam);
           atmo.setEnabled(true);
-          const u = ((scene.getObjectByName('ashfoxWorldSky') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
-          eq(u.uCloudLayers?.value, 3, 'ultra'); eq(u.uCloudCover?.value, 0.58, 'cover');
-          eq(u.uCloudAltitude?.value, 340, 'alt'); eq(u.uMieHalo?.value, 0.42, 'mie'); eq(u.uAlpenglow?.value, 0.75, 'alpen');
           const env1 = scene.environment;
           ok(env1 instanceof THREE.Texture, 'PMREM baked');
-          const lut1 = u.uSkyLut?.value;
-          ok(lut1 instanceof THREE.Texture, 'sky LUT baked');
           atmo.update(cam, 0.016); atmo.update(cam, 0.016);
           eq(scene.environment, env1, 'no per-frame rebake');
-          eq(u.uSkyLut?.value, lut1, 'no per-frame sky LUT rebake');
           atmo.setStage(NIGHT, { bake: true });
           const env2 = scene.environment;
           ok(env2 instanceof THREE.Texture && env2 !== env1, 'stage change rebakes');
-          eq(u.uSkyLut?.value, lut1, 'sky LUT reuses render target texture');
           atmo.setStage(NIGHT, { bake: true });
           eq(scene.environment, env2, 'same stage skips rebake');
           const palette = { ...NIGHT, skyColor: '#223344', horizonColor: '#445566', fogColor: '#667788' };
@@ -77,9 +64,8 @@ const run = async () => {
             scene.add(root);
             const atmo = createAshfoxWorldAtmosphere(scene, renderer);
             atmo.attach(root, cam); atmo.setEnabled(true);
-            const sky = (scene.getObjectByName('ashfoxWorldSky') as any).material.uniforms;
-            const state = () => JSON.stringify([sky.uSunDir.value, atmo.getSunColor(), atmo.getWaterEnv().aerial!.uAerialHorizonBase.value]);
-            return { atmo, cam, state, scene, sky };
+            const state = () => JSON.stringify([atmo.getSunDirection(), atmo.getSunColor(), atmo.getWaterEnv().aerial!.uAerialHorizonBase.value]);
+            return { atmo, cam, state, scene };
           };
           // A moving day takes effect whole once its sky table's row has arrived; a still takes it at once.
           const world = make(), still = make(), before = world.state();
@@ -96,14 +82,11 @@ const run = async () => {
           eq(world.state(), still.state(), 'the same sky with and without frames');
           world.atmo.setStage(NIGHT);
           ok(world.state() !== still.state(), 'another stage reads at once');
-          // Only the sky table moved. Both independent noon probes are still at the origin.
+          // Each forced probe samples the same world sky as the viewer, regardless of visit order.
+          const probes = new Map<number, Uint16Array>();
           world.atmo.setStage(NOON); still.atmo.setStage(NOON); still.atmo.updateStill(still.cam);
-          let night;
           for (const [view, order] of [[world, [-8000, 8000]], [still, [8000, -8000]]] as const) {
-            const { scene, sky, cam, atmo } = view;
-            const eye = sky.uCloudCamPos.value;
-            const live = () => ok(sky.uCloudCamPos.value === eye && eye.equals(cam.position), 'live cloud eye');
-            ok(sky.uCloudSteps.value > 0 && sky.uCloudCover.value > 0 && sky.uCloudDensity.value > 0, 'active clouds');
+            const { scene, cam, atmo } = view;
             const reflection = () => {
               const target = scene.environment!.renderTarget!;
               const pixels = new Uint16Array(target.width * target.height * 4);
@@ -118,23 +101,24 @@ const run = async () => {
               atmo.update(cam, 0);
               eq(scene.environment, previous, 'moving the viewer reuses the probe');
               atmo.rebake();
-              live();
               ok(scene.environment !== previous, 'forced bake');
               const moved = reflection();
-              ok(clean.every((v, i) => v === moved[i]), 'reflection independent of viewer at ' + x);
+              ok(clean.some((v, i) => v !== moved[i]), 'cloud origin reaches reflections');
+              const prior = probes.get(x);
+              if (prior) ok(prior.every((v, i) => v === moved[i]), 'same origin after a cut');
+              probes.set(x, moved);
             }
             atmo.setStage(NIGHT, { bake: true });
-            live();
-            const staged = reflection();
-            if (night) ok(night.every((v, i) => v === staged[i]), 'stage bake independent of viewer');
-            night = staged;
             const pmrem = THREE.PMREMGenerator.prototype, fromCube = pmrem.fromCubemap;
+            const published = scene.environment!;
+            let lost = false;
+            published.renderTarget!.addEventListener('dispose', () => { lost = true; });
             const fault = new Error('cube failure');
             pmrem.fromCubemap = () => { throw fault; };
             try { atmo.rebake(); throw new Error('expected cube failure'); }
             catch (e) { if (e !== fault) throw e; }
             finally { pmrem.fromCubemap = fromCube; }
-            live();
+            ok(!lost && scene.environment === published, 'failed conversion retains lighting');
             atmo.dispose();
           }
         }

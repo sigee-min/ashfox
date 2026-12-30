@@ -396,11 +396,6 @@ const run = async (): Promise<void> => {
       graz96!.some((v, i) => Math.abs(v - graz32![i]!) > 0.0001),
     `grazing storm converges beyond 32 steps: g32=${graz32}, g96=${graz96}, g128=${graz128}`,
   );
-  assert.ok(
-    !/52\.9829189|jitterSeed|uCloudLayers\s*>=/.test(WORLD_SKY_FRAGMENT_GLSL) &&
-      !cloudGlsl.includes('gl_FragCoord'),
-    'legacy correlated cloud jitter and tier fallback paths removed',
-  );
   console.log(
     'sdkatmo: cross-engine parity + real WebGL2 atmosphere, PMREM & world intent verified',
   );

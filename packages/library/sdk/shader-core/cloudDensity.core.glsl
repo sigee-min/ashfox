@@ -174,19 +174,28 @@ float ashfoxCloudShellAlt(vec3 worldP, vec3 camPos) {
 // Analytic concentric spherical-shell intersection [tEnter, tExit] eliminating flat 2D horizon rings.
 vec2 ashfoxCloudShellSpan(float dirY, float camY, float baseAlt, float slabThick) {
   float rPlanet = 18000.0;
-  // Sky transport only follows upward rays. Inside the deck the eye is the entry.
-  if (camY >= baseAlt + slabThick) return vec2(0.0, 0.0);
-  float rOrigin = rPlanet + camY;
-  float rInner = rPlanet + baseAlt;
-  float rOuter = rInner + slabThick;
-  float mu = clamp(dirY, -1.0, 1.0);
-  float along = rOrigin * mu;
-  float tEnter = 0.0;
-  if (camY < baseAlt) {
-    tEnter = sqrt(along * along + (rInner - rOrigin) * (rInner + rOrigin)) - along;
+  float origin = rPlanet + camY;
+  float inner = rPlanet + baseAlt;
+  float outer = inner + slabThick;
+  float along = origin * clamp(dirY, -1.0, 1.0);
+  // Form the squared-radius differences before adding the planet radius to the heights.
+  float innerGap = (baseAlt - camY) * (inner + origin);
+  float outerGap = (baseAlt + slabThick - camY) * (outer + origin);
+  float innerDisc = along * along + innerGap;
+  float outerDisc = along * along + outerGap;
+  if (outerDisc <= 0.0 || (outerGap <= 0.0 && along >= 0.0)) return vec2(0.0, 0.0);
+  // Rationalize the near root to avoid cancellation at either shell boundary.
+  float entry = 0.0;
+  float leave = sqrt(outerDisc) - along;
+  if (outerGap < 0.0) entry = -outerGap / leave;
+  if (along > 0.0) leave = outerGap / (sqrt(outerDisc) + along);
+  if (innerGap > 0.0) {
+    if (along < 0.0) return vec2(0.0, 0.0);
+    entry = innerGap / (sqrt(innerDisc) + along);
+  } else if (along < 0.0 && innerDisc > 0.0) {
+    leave = -innerGap / (sqrt(innerDisc) - along);
   }
-  float tOuter = sqrt(along * along + (rOuter - rOrigin) * (rOuter + rOrigin)) - along;
-  return vec2(tEnter, min(tOuter, tEnter + 1800.0));
+  return vec2(entry, min(leave, entry + 1800.0));
 }
 
 // Shared effective cloud deck parameters: (effCover, effDensity, effContrast, slabThickM).

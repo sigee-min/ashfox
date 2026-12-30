@@ -11,7 +11,6 @@ uniform float uCloudCover;
 uniform float uCloudAltitude;
 uniform float uCloudDensity;
 uniform float uCloudContrast;
-uniform int uCloudLayers;
 uniform vec3 uCloudCamPos;
 uniform vec2 uCloudWindDir;
 uniform float uCloudWindSpeed;
@@ -24,54 +23,22 @@ uniform float uAerialHeightFalloff;
 uniform float uAerialRefY;
 
 uniform vec3 uCloudSunVis;
-#ifdef ASHFOX_CLOUD_PASS
-varying vec3 vNear;
-varying vec3 vFar;
-uniform float uCloudRadius;
-layout(location = 0) out highp vec4 ashfoxCloudOut;
-layout(location = 1) out highp vec4 ashfoxCodeOut;
-#include <tonemapping_pars_fragment>
-#else
+#ifndef ASHFOX_SKY_BAKE
 varying vec3 vDir;
-#endif
-#if defined(ASHFOX_CLOUD_BLOCKS) && !defined(TONE_MAPPING)
+uniform highp sampler3D uSkyMap;
+#if !defined(ASHFOX_INDIRECT_SKY) && !defined(TONE_MAPPING)
 uniform float toneMappingExposure;
 #endif
-#ifdef ASHFOX_CLOUD_BLOCKS
-uniform sampler2D uCloudLow;
-uniform sampler2D uCloudMask;
-uniform vec2 uCloudOrigin;
-
-// The quarter-size clouds at a pixel, by Catmull-Rom over the block centres in nine bilinear reads.
-vec4 ashfoxCloudUpsample(vec2 pixel) {
-  vec2 size = vec2(textureSize(uCloudLow, 0));
-  vec2 pos = pixel / 4.0;
-  vec2 base = floor(pos - 0.5) + 0.5;
-  vec2 f = pos - base;
-  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-  vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-  vec2 w3 = f * f * (-0.5 + 0.5 * f);
-  vec2 w12 = w1 + w2;
-  vec2 a = (base - 1.0) / size;
-  vec2 b = (base + w2 / w12) / size;
-  vec2 c = (base + 2.0) / size;
-  vec4 sum = texture2D(uCloudLow, vec2(a.x, a.y)) * (w0.x * w0.y) + texture2D(uCloudLow, vec2(b.x, a.y)) * (w12.x * w0.y)
-    + texture2D(uCloudLow, vec2(c.x, a.y)) * (w3.x * w0.y) + texture2D(uCloudLow, vec2(a.x, b.y)) * (w0.x * w12.y)
-    + texture2D(uCloudLow, vec2(b.x, b.y)) * (w12.x * w12.y) + texture2D(uCloudLow, vec2(c.x, b.y)) * (w3.x * w12.y)
-    + texture2D(uCloudLow, vec2(a.x, c.y)) * (w0.x * w3.y) + texture2D(uCloudLow, vec2(b.x, c.y)) * (w12.x * w3.y)
-    + texture2D(uCloudLow, vec2(c.x, c.y)) * (w3.x * w3.y);
-  return vec4(max(sum.rgb, vec3(0.0)), clamp(sum.a, 0.0, 1.0));
-}
 #endif
 
-uniform sampler2D uSkyLut;
+uniform float uSkySlice;
+uniform highp sampler3D uSkyTerms;
 // The sky table: elevation along x, even in the square root of the view cosine; along y the three
 // sky terms, what the sun disc takes from the sun path, and what a stage reads once.
 vec4 ashfoxSkyTable(float dirY, float column) {
-  float rows = float(textureSize(uSkyLut, 0).x);
+  float rows = float(textureSize(uSkyTerms, 0).x);
   float s = sqrt(clamp((dirY - 0.001) / 0.999, 0.0, 1.0));
-  return texture2D(uSkyLut, vec2((s * (rows - 1.0) + 0.5) / rows, (column + 0.5) / float(textureSize(uSkyLut, 0).y)));
+  return texture(uSkyTerms, vec3((s * (rows - 1.0) + 0.5) / rows, (column + 0.5) / float(textureSize(uSkyTerms, 0).y), uSkySlice));
 }
 
 // @ashfox:generated-start noise
@@ -391,6 +358,27 @@ vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor, vec4 discTerms) {
 // World-space 3D density, shell geometry, and extinction helpers are injected from cloudDensity.glsl.
 // @ashfox:generated-start skyClouds
 // Generated from packages/library/sdk/shader-core/skyClouds.core.glsl (glsl); do not edit.
+// Y-up octahedron. Reflect the extra texel on each side through its paired edge.
+vec2 ashfoxSkyFold(vec2 p) {
+  vec2 side = vec2(((p.x < 0.0) ? (-1.0) : (1.0)), ((p.y < 0.0) ? (-1.0) : (1.0)));
+  return (vec2(1.0, 1.0) - abs(p.yx)) * side;
+}
+
+vec2 ashfoxSkyUv(vec3 dir) {
+  vec2 p = dir.xz / (abs(dir.x) + abs(dir.y) + abs(dir.z));
+  if (dir.y < 0.0) p = ashfoxSkyFold(p);
+  return (p * 512.0 + vec2(513.0, 513.0)) / 1026.0;
+}
+
+vec3 ashfoxSkyDirection(vec2 pixel) {
+  vec2 p = (pixel - vec2(513.0, 513.0)) / 512.0;
+  if (abs(p.x) > 1.0) p = vec2(2.0 * sign(p.x) - p.x, -p.y);
+  if (abs(p.y) > 1.0) p = vec2(-p.x, 2.0 * sign(p.y) - p.y);
+  float h = 1.0 - abs(p.x) - abs(p.y);
+  if (h < 0.0) p = ashfoxSkyFold(p);
+  return normalize(vec3(p.x, h, p.y));
+}
+
 // Normalized Henyey-Greenstein phase function (integrates to 1 over 4*pi sr).
 float ashfoxCloudHg(float cosTheta, float g) {
   float gg = clamp(g, -0.92, 0.92);
@@ -404,16 +392,15 @@ float ashfoxCloudDualHg(float cosTheta, float gFwd, float gBack, float fwdWeight
   return mix(ashfoxCloudHg(cosTheta, gBack), ashfoxCloudHg(cosTheta, gFwd), clamp(fwdWeight, 0.0, 1.0));
 }
 
-// Evaluates hoisted closed-form exponential height-fog transmittance for upward cloud rays (dir.y > 0).
-float ashfoxCloudAerialTrans(float segT, float fogRho, float fogTCross, float fogKd, float fogInvKd, float fogExpH0) {
+// Integrate from the lower endpoint so the exponential never grows on descending rays.
+float ashfoxCloudAerialTrans(float segT, float fogRho, float fogLo, float fogK, float mu) {
   if (fogRho <= 0.0) return 1.0;
-  float od = fogRho * min(segT, fogTCross);
-  float s = segT - fogTCross;
-  if (s > 0.0) {
-    float x = fogKd * s;
-    float hTerm = ((x > 0.001) ? ((1.0 - exp(-x)) * fogInvKd) : (s * (1.0 - 0.5 * x + x * x * 0.1666667)));
-    od += fogExpH0 * hTerm;
-  }
+  float bottom = fogLo + min(mu, 0.0) * segT;
+  float levelDistance = clamp(-bottom / max(abs(mu), 0.000001), 0.0, segT);
+  float slope = segT - levelDistance;
+  float x = fogK * abs(mu) * slope;
+  float mean = ((x > 0.001) ? ((1.0 - exp(-x)) / max(x, 0.001)) : (1.0 - 0.5 * x + x * x * 0.1666667));
+  float od = fogRho * (levelDistance + slope * exp(-fogK * max(bottom, 0.0)) * mean);
   return exp(-min(od, 40.0));
 }
 
@@ -500,7 +487,7 @@ vec4 ashfoxEvalCloudTransportSlab(
   vec3 sunDisc
 ) {
   float optDensity = max(density, 0.0);
-  if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
+  if (coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
     return vec4(0.0);
   }
   int steps = min(viewSteps, 128);
@@ -523,7 +510,7 @@ vec4 ashfoxEvalCloudTransportSlab(
   // at each ray's slab entry drags the samples sideways across thin cloud rims.
   // Below the deck the flat slab bounds the exit/entry ratio. Limit spacing
   // growth within one cell of entry without moving the ray origin.
-  float clearance = max(baseAlt - camPos.y, cell);
+  float clearance = max(max(baseAlt - camPos.y, camPos.y - baseAlt - slabThick), cell);
   float logStep = log(1.0 + slabThick / clearance) / float(steps);
   float growth = exp(logStep);
   float pivot = cell / (growth - 1.0);
@@ -559,14 +546,9 @@ vec4 ashfoxEvalCloudTransportSlab(
   float rCam2 = rCam * rCam;
   float twoRCamMu = 2.0 * rCam * dir.y;
   float twoRCamLightY = 2.0 * rCam * lightDir.y;
-  // Hoist closed-form aerial height-fog invariants (dir.y > 0.008 guarantees upward rays).
   float fogRho = max(aerialDensity, 0.0);
   float fogK = max(aerialFalloff, 0.0);
   float fogLo = camPos.y - aerialRefY;
-  float fogTCross = ((fogLo < 0.0) ? (-fogLo / dir.y) : (0.0));
-  float fogKd = fogK * dir.y;
-  float fogInvKd = ((fogKd > 0.000001) ? (1.0 / max(fogKd, 0.000001)) : (0.0));
-  float fogExpH0 = ((fogRho > 0.0) ? (fogRho * exp(-fogK * max(fogLo, 0.0))) : (0.0));
   // Single density and light call sites keep shader IR compact for software LLVM JIT without altering output.
   float trans = 1.0;
   // The transmittance at which light is no longer gathered; past it only the density is read, and
@@ -595,7 +577,7 @@ vec4 ashfoxEvalCloudTransportSlab(
     if (d <= 0.002) continue;
     float stepTrans = exp(-d * width * sigmaEff);
     if (cut == 1.0) {
-      float tAtmo = ashfoxCloudAerialTrans(t, fogRho, fogTCross, fogKd, fogInvKd, fogExpH0);
+      float tAtmo = ashfoxCloudAerialTrans(t, fogRho, fogLo, fogK, dir.y);
       vec3 sampleCol = skyScatter;
       if (tAtmo > 0.0001) {
         sampleCol = ashfoxEvalCloudLit(sampleP, stepSampleP, relR2, twoCosTheta * t + twoRCamLightY, hM, detailWeight * 0.55, lightDir.y, baseAlt, slabThick, invSlabThick, cov, optDensity, stormDeck, sigmaEff, lSteps, p0, p1, p2, skyDiffuse, sunActive, sunColor, sunVisParams);
@@ -638,7 +620,7 @@ vec4 ashfoxEvalCloudTransport(
   int sunSamples
 ) {
   float optDensity = max(density, 0.0);
-  if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
+  if (coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
     return vec4(0.0);
   }
   vec4 layer = ashfoxCloudLayerState(coverage, density, contrast, 0.0);
@@ -759,89 +741,41 @@ vec4 ashfoxEvalCloudLayers(
 // @ashfox:generated-end skyClouds
 
 void main() {
-#ifdef ASHFOX_CLOUD_PASS
-  vec3 along = normalize(vFar - vNear);
-  float back = dot(vNear, along);
-  vec3 vDir = vNear + along * (sqrt(max(back * back - dot(vNear, vNear) + uCloudRadius * uCloudRadius, 0.0)) - back);
-#endif
-  vec3 dir = normalize(vDir);
+#ifdef ASHFOX_SKY_BAKE
+  vec3 dir = ashfoxSkyDirection(gl_FragCoord.xy);
   float h = dir.y;
   float storm = clamp(uRainHaze, 0.0, 1.0);
-  float dayHaze = smoothstep(-0.12, 0.06, uSunDir.y);
   vec4 layer = ashfoxCloudLayerState(uCloudCover, uCloudDensity, uCloudContrast, storm);
-  float effCover = layer.x;
-  float effDensity = layer.y;
-  float effContrast = layer.z;
-  bool traceClouds = dir.y > 0.008 && effCover > 0.001 && effDensity > 0.001 && uCloudSteps > 0;
   mat3 terms = mat3(ashfoxSkyTable(h, 0.0).rgb, ashfoxSkyTable(h, 1.0).rgb, ashfoxSkyTable(h, 2.0).rgb);
-  vec3 rawScatter = uSkyScale * ashfoxSkyFromTerms(dir, uSunDir, uSunColor, uAlpenglow, terms);
-  vec3 effHaze = uHaze;
-  vec3 effGround = uGround;
-  vec3 scatter = rawScatter;
-#ifdef ASHFOX_INDIRECT_SKY
-  vec3 sunDisc = vec3(0.0);
-#else
+  vec3 scatter = uSkyScale * ashfoxSkyFromTerms(dir, uSunDir, uSunColor, uAlpenglow, terms);
   vec3 sunDisc = ashfoxEvalSunDisc(dir, uSunDir, uDirectNormal, ashfoxSkyTable(h, 3.0));
-#endif
-  vec4 cloud = vec4(0.0);
-#ifdef ASHFOX_CLOUD_BLOCKS
-  // March only the blocks the pass chose; elsewhere its quarter-size clouds stand for the pixel.
-  vec2 pixel = gl_FragCoord.xy - uCloudOrigin;
-  bool marched = texelFetch(uCloudMask, ivec2(pixel) / 4, 0).r > 0.5;
-  if (!marched && traceClouds) {
-    cloud = ashfoxCloudUpsample(pixel);
-    cloud.rgb /= toneMappingExposure;
-  }
-  if (marched && traceClouds) {
+  vec4 cloud = ashfoxEvalCloudTransportSlab(
+    uCloudSteps, uCloudLightSteps, uCloudCamPos, dir, uSunDir, uDirectNormal, uSkyMean,
+    scatter, layer.x, layer.y, layer.z, uCloudAltitude, uTime, uCloudWindDir,
+    max(uCloudWindSpeed, 0.0), uAerialFogDensity, uAerialHeightFalloff, uAerialRefY,
+    uCloudSunVis, sunDisc
+  );
+  vec3 background = mix(mix(uHaze, uGround, 0.45), scatter, smoothstep(-0.04, 0.0, h));
+  gl_FragColor = vec4(background * (1.0 - cloud.a) + cloud.rgb, 1.0 - cloud.a);
 #else
-  if (traceClouds) {
-#endif
-    vec2 wDir = length(uCloudWindDir) > 0.001 ? normalize(uCloudWindDir) : vec2(0.9207, 0.3902);
-    cloud = ashfoxEvalCloudTransportSlab(
-      uCloudSteps,
-      uCloudLightSteps,
-      uCloudCamPos,
-      dir,
-      uSunDir,
-      uDirectNormal,
-      uSkyMean,
-      scatter,
-      effCover,
-      effDensity,
-      effContrast,
-      uCloudAltitude,
-      uTime,
-      wDir,
-      max(uCloudWindSpeed, 0.0),
-      uAerialFogDensity,
-      uAerialHeightFalloff,
-      uAerialRefY,
-      uCloudSunVis,
-      sunDisc
-    );
-  }
-
-#ifdef ASHFOX_CLOUD_PASS
-  // The clouds, and the display codes of the sky with them, by which the blocks are chosen.
-  vec3 shown = AgXToneMapping((scatter + sunDisc) * (1.0 - cloud.a) + cloud.rgb);
-  ashfoxCloudOut = vec4(cloud.rgb * toneMappingExposure, cloud.a);
-  ashfoxCodeOut = vec4(sRGBTransferOETF(vec4(shown, 1.0)).rgb, 1.0);
-#else
-  vec3 col = mix(scatter, mix(effHaze, effGround, 0.45), 1.0 - smoothstep(-0.04, 0.0, h));
-  col = col * (1.0 - cloud.a) + cloud.rgb;
-
-  float sunTrans = clamp(1.0 - cloud.a, 0.0, 1.0);
-  col += (sunDisc + ashfoxStars(dir, uSunDir, uZenith)) * sunTrans;
+  vec3 dir = normalize(vDir);
+  vec2 uv = ashfoxSkyUv(dir);
+  vec4 sky = texture(uSkyMap, vec3(uv, uSkySlice));
+  vec3 celestial = ashfoxStars(dir, uSunDir, uZenith);
+  #ifndef ASHFOX_INDIRECT_SKY
+    celestial += ashfoxEvalSunDisc(dir, uSunDir, uDirectNormal, ashfoxSkyTable(dir.y, 3.0));
+  #endif
+  vec3 col = sky.rgb + celestial * sky.a;
   if (uRainHaze > 0.001) {
-    float hazeLuma = dot(effHaze, vec3(0.2126, 0.7152, 0.0722));
-    vec3 mistCol = mix(effHaze, vec3(hazeLuma), 0.78 + 0.22 * storm) * mix(1.0, mix(0.68, 0.36, storm), dayHaze);
-    float band = exp(-max(h, 0.0) * mix(5.6, 3.8, storm));
+    float storm = clamp(uRainHaze, 0.0, 1.0);
+    float dayHaze = smoothstep(-0.12, 0.06, uSunDir.y);
+    float hazeLuma = dot(uHaze, vec3(0.2126, 0.7152, 0.0722));
+    vec3 mistCol = mix(uHaze, vec3(hazeLuma), 0.78 + 0.22 * storm) * mix(1.0, mix(0.68, 0.36, storm), dayHaze);
+    float band = exp(-max(dir.y, 0.0) * mix(5.6, 3.8, storm));
     col = mix(col, mistCol, clamp(uRainHaze * 0.62 * band, 0.0, 0.72));
   }
-  if (uAshfoxUnderwater > 0.0 && !uAshfoxWaterCapture) {
-    col = uAshfoxWaterScatter;
-  }
-  #if defined(ASHFOX_CLOUD_BLOCKS) && !defined(TONE_MAPPING)
+  if (uAshfoxUnderwater > 0.0 && !uAshfoxWaterCapture) col = uAshfoxWaterScatter;
+  #if !defined(ASHFOX_INDIRECT_SKY) && !defined(TONE_MAPPING)
     col *= toneMappingExposure;
   #endif
   gl_FragColor = vec4(col, 1.0);
