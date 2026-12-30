@@ -6,7 +6,8 @@
  * basin without water retention holds water only below sea level, on the same drainage tree.
  */
 
-import { blendHeight, contributors, presetTicks } from './fields';
+import { channelWidth } from '../../../math/channels';
+import { dryAt, blendHeight, contributors, presetTicks } from './fields';
 import { formatId, tileOfBlock } from './coords';
 import {
   MAX_NODE_DIM,
@@ -88,7 +89,7 @@ const seedEdges = (grid: FloodGrid, seaTicks: number): number[] => {
       if (gx === 0 || gz === 0 || gx === nx - 1 || gz === nz - 1) edges.push(gz * nx + gx);
     }
   }
-  for (const idx of edges) if (rawTicks[idx]! < seaTicks) addSea(idx);
+  for (const idx of edges) if (!visited[idx] && rawTicks[idx]! < seaTicks) addSea(idx);
   for (let head = 0; head < queue.length; head += 1) {
     const cur = queue[head]!;
     const [cx, cz] = [cur % nx, (cur / nx) | 0];
@@ -231,6 +232,8 @@ export const buildCatchmentSummary = (
   for (let gz = 0; gz < nz; gz += 1) {
     for (let gx = 0; gx < nx; gx += 1) {
       const i = gz * nx + gx;
+      if (dryAt(terrain, originX + gx * stepBlocks, originZ + gz * stepBlocks, seed))
+        grid.visited[i] = 1;
       grid.rawTicks[i] = grid.levelTicks[i] = sampleBaseTicks(
         originX + gx * stepBlocks,
         originZ + gz * stepBlocks,
@@ -266,7 +269,11 @@ export const buildCatchmentSummary = (
     }
     if (grid.lakeRoot[idx]! >= 0) roots.add(grid.lakeRoot[idx]!);
   }
+  const maxFlow = flowM2.reduce((largest, flow) => Math.max(largest, flow), 0);
   const base = {
+    riverWidths: terrain.riverWidths,
+    blockMeters: terrain.blockMeters,
+    channelReach: Math.ceil(channelWidth(terrain, maxFlow) / 2),
     seed,
     terrainId: terrain.id,
     originX,

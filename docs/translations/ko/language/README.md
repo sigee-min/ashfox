@@ -1231,13 +1231,18 @@ Ground and water from a terrain export. Set at and frame together so the terrain
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
+| `boundary` | `{"kind":"enum","values":["polygon","spline"]}` | true | — | Clockwise closed boundary in the source frame. When written, needs priority and boundary_x and boundary_z. |
+| `boundary_x` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | true | — | Local X controls of the boundary. When written, needs boundary. |
+| `boundary_z` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | true | — | Local Z controls of the boundary. When written, needs boundary. |
+| `runoff` | `{"kind":"enum","values":["dry"]}` | true | — | Exclude the surface footprint from drainage. When written, needs priority. |
+| `river_widths` | `{"kind":"list","of":{"kind":"number","unit":"metre","min":0.25,"max":128},"maxItems":9007199254740991}` | true | — | Nondecreasing headwater, trunk and mouth widths in metres on the domain. |
 | `priority` | `{"kind":"number","integer":true,"unit":"plain","min":0,"max":16}` | true | — | Relative influence in powers of two. A scoped terrain needs a world origin. When written, needs at. |
 | `weight` | `{"kind":"number","unit":"plain","min":0,"max":16}` | true | — | Nonnegative source multiplier. Zero disables the source. When written, needs priority. |
 | `transition` | `{"kind":"number","unit":"block","min":0,"max":32767}` | true | — | Inward fade width at each horizontal edge. When written, needs priority. |
 | `climate` | `{"kind":"vec2","unit":"plain","min":0,"max":100}` | true | — | Half-open interval on the seeded climate field. When written, needs priority. |
 | `altitude` | `{"kind":"vec2","unit":"block","min":-16383,"max":16383}` | true | — | Half-open height band in absolute blocks. When written, needs priority. |
 | `depth` | `{"kind":"vec2","unit":"block","min":0,"max":32767}` | true | — | Half-open band below the local surface. When written, needs priority. |
-| `profile` | `{"kind":"enum","values":["slope","canyon"]}` | true | — | Spline cross-section. The default slope takes falloff. A canyon cuts negative relief at the width radius. When written, needs priority. |
+| `profile` | `{"kind":"enum","values":["slope","canyon","spine","scarp"]}` | true | — | Spline cross-section. Slope takes falloff, canyon cuts, spine sharpens and scarp rises on the positive cross-product side. When written, needs priority. |
 | `erosion` | `{"kind":"number","unit":"plain","min":0,"max":1}` | true | — | Fraction of loose cover available for downhill transport above the angle of repose. When written, needs priority. |
 | `terrace` | `{"kind":"number","unit":"block","min":0,"max":16383}` | true | — | Positive spacing of steps in elevation. When written, needs priority. |
 | `phase` | `{"kind":"number","unit":"block","min":0,"max":16383}` | true | — | Elevation of the first terrace within a step. When written, needs terrace. |

@@ -1,5 +1,5 @@
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
-import { projectSegment } from '../../../math/terrainAxis';
+import { nearestSection } from '../../../math/terrainMask';
 import { fbm2d, valueNoise2d } from '../../../math/noise';
 import type { NormalizedTerrain, TerrainSource } from './types';
 
@@ -27,8 +27,7 @@ const substrate = (x: number, z: number, seed: number, terrain: NormalizedTerrai
     const t = 1 - dist / lf.radiusBlocks;
     const weight = t * t * (3 - 2 * t);
     resistance = Math.max(resistance, weight);
-    const mag = Math.round(lf.deltaTicks * weight);
-    h += lf.kind === 'basin' ? -mag : mag;
+    h += Math.sign(lf.deltaTicks) * Math.round(Math.abs(lf.deltaTicks) * weight);
   }
   return { bedrock: h, resistance };
 };
@@ -52,22 +51,16 @@ interface Geology {
 export const surface = (cell: Geology) => cell.bedrock + cell.sediment;
 
 // The axis is sampled once at resolution. Keep the earlier segment on ties.
-function sectionAt({ profile: { axis }, x, z }: TerrainSource, wx: number, wz: number) {
-  let distance = Infinity,
-    index = 0,
-    t = 0;
-  for (let i = 1; i < axis.length; i++) {
-    const hit = projectSegment(axis[i - 1]!, axis[i]!, wx - x, wz - z);
-    if (hit.distance >= distance) continue;
-    distance = hit.distance;
-    index = i;
-    t = hit.t;
-  }
-  const a = axis[index - 1]!,
-    b = axis[index]!;
+function sectionAt({ profile: { axis, bins }, x, z }: TerrainSource, wx: number, wz: number) {
+  const { distance, index, t } = nearestSection(axis, bins, wx - x, wz - z);
+  const a = axis[index]!,
+    b = axis[index + 1]!;
   const mix = (key: keyof typeof a) => a[key] + (b[key] - a[key]) * t;
   return {
     distance,
+    inland:
+      ((b.x - a.x) * (wz - z - a.z) - (b.z - a.z) * (wx - x - a.x)) /
+      Math.hypot(b.x - a.x, b.z - a.z),
     radius: mix('radius'),
     relief: mix('relief'),
     falloff: mix('falloff'),
@@ -85,7 +78,7 @@ export const CREST_WIDTH = 12;
 // fracture and cap, even where the valley bends or crosses a tile edge.
 export function canyon(
   m: number,
-  cut: Omit<ReturnType<typeof sectionAt>, 'falloff'>,
+  cut: Omit<ReturnType<typeof sectionAt>, 'falloff' | 'inland'>,
   x: number,
   z: number,
   seed: number,
@@ -165,13 +158,23 @@ export function canyon(
   return { bedrock: crest - sediment, sediment, hardness, exposed, gap };
 }
 
+function strengthAt(
+  section: TerrainSource['profile']['section'],
+  cut: ReturnType<typeof sectionAt>,
+) {
+  const t = clamp01(1 - cut.distance / cut.radius);
+  if (section === 'scarp') return clamp01(0.5 + cut.inland / cut.radius);
+  if (section === 'spine') return t * t;
+  return t ** cut.falloff;
+}
+
 function geology(s: TerrainSource, x: number, z: number, seed: number): Geology {
   const { bedrock: base, resistance: radial } = substrate(x, z, seed, s.preset);
   const { coverTicks, resistance, section } = s.profile;
   const cut = s.profile.axis.length ? sectionAt(s, x, z) : undefined;
   if (section === 'canyon' && cut)
     return canyon(s.preset.blockMeters, cut, x, z, seed, base, s.profile);
-  const strength = cut ? Math.max(0, 1 - cut.distance / cut.radius) ** cut.falloff : 0;
+  const strength = cut ? strengthAt(section, cut) : 0;
   const hardness = resistance * Math.max(radial, strength);
   const sediment = coverTicks * (1 - hardness);
   return {
@@ -214,7 +217,10 @@ function weather(s: TerrainSource, x: number, z: number, seed: number) {
     if (!influence(s, u, v, seed)) continue;
     const other = geology(s, u, v, seed);
     if (cell.gap)
-      adjacent.push({ top: surface(other), backing: other.gap ? -Infinity : other.bedrock });
+      adjacent.push({
+        top: surface(other),
+        backing: other.gap ? -Infinity : other.bedrock,
+      });
     const drop = surface(cell) - surface(other);
     const excess = Math.abs(drop) - s.profile.reposeTicks;
     if (excess <= 0) continue;
@@ -232,9 +238,9 @@ function weather(s: TerrainSource, x: number, z: number, seed: number) {
 }
 
 function influence(s: TerrainSource, x: number, z: number, seed: number) {
-  const dx = Math.min(x - s.minX + 0.5, s.maxX - x - 0.5);
-  const dz = Math.min(z - s.minZ + 0.5, s.maxZ - z - 0.5);
-  if (dx <= 0 || dz <= 0 || !s.weight) return 0;
+  if (!s.weight || x < s.minX || x >= s.maxX || z < s.minZ || z >= s.maxZ) return 0;
+  const distance = nearestSection(s.ring, s.bins, x + 0.5, z + 0.5, true).distance;
+  if (distance <= 0) return 0;
   let margin = Infinity;
   if (s.climate) {
     const value = 50 + 50 * fbm2d(x / CLIMATE_PERIOD, z / CLIMATE_PERIOD, seed ^ 0x34d2, 3);
@@ -247,7 +253,7 @@ function influence(s: TerrainSource, x: number, z: number, seed: number) {
       100;
   }
   const width = s.transition;
-  if (!width || Math.min(dx, dz, margin) >= width) return 1;
+  if (!width || Math.min(distance, margin) >= width) return 1;
   // Warp the interior only. Both endpoints stay fixed, including at tile corners.
   const warp = fbm2d(x / width, z / width, seed ^ 0x7ab1, 3);
   const fade = (distance: number) => {
@@ -255,7 +261,11 @@ function influence(s: TerrainSource, x: number, z: number, seed: number) {
     const t = u + warp * u * (1 - u);
     return t * t * (3 - 2 * t);
   };
-  return fade(dx) * fade(dz) * fade(margin);
+  return fade(distance) * fade(margin);
+}
+
+export function dryAt(terrain: NormalizedTerrain, x: number, z: number, seed: number) {
+  return terrain.sources?.some((s) => s.dry && influence(s, x, z, seed) > 0);
 }
 
 export function contributors(
@@ -283,7 +293,15 @@ export function contributors(
       source.depth ? Math.floor(height - source.depth[0] + 0.5) : Infinity,
     );
     if (low < high)
-      samples.push({ source, fade, height, low, high, exposed: cell.exposed, gap: cell.gap });
+      samples.push({
+        source,
+        fade,
+        height,
+        low,
+        high,
+        exposed: cell.exposed,
+        gap: cell.gap,
+      });
   }
   return samples;
 }
@@ -298,7 +316,7 @@ export function weightsAt(samples: readonly Sample[], y?: number) {
   );
   // Each fade covers [0, fade] of the sample. Normalize full priority weights
   // within each overlap before applying its coverage. A source entering at zero
-  // must not take weight from an existing neighbour along its entire rectangle.
+  // must not take weight from an existing neighbour along its entire boundary.
   const shares = active.map((s) => ({ ...s, weight: 0 }));
   let start = 0;
   for (const end of active.map((s) => s.fade).sort((a, b) => a - b)) {

@@ -7,9 +7,10 @@
  * rising, until the sea or the reach; the seed chooses among equally low nodes, so that flat ground
  * gives no straight channel. Samples every `stride` blocks.
  */
+import { channelWidth } from '../../../math/channels';
 import { CREST_WIDTH, openGap, rimReach } from './fields';
 import { sampleBaseTicks } from './catchment';
-import { floorDiv, hashCoords } from './coords';
+import { hashCoords } from './coords';
 import {
   bankRadius,
   type BankSection,
@@ -18,7 +19,6 @@ import {
   evalSquareRim,
   type StreamBuffer,
   stampLine,
-  type SquareState,
 } from './region';
 import { waterDistances } from './shore';
 import {
@@ -99,7 +99,11 @@ const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: nu
       append(gx, gz, level);
       if (best![2] < terrain.seaLevelTicks) break;
     }
-    rivers.push({ mouth, points: Float64Array.from(points), flow: s.flowM2[mouth]! });
+    rivers.push({
+      mouth,
+      points: Float64Array.from(points),
+      flow: s.flowM2[mouth]!,
+    });
   }
   return rivers;
 };
@@ -112,6 +116,7 @@ function projectBank(
   a: readonly [number, number, number],
   b: readonly [number, number, number],
   reach: number,
+  radius: number,
   ring: (x: number, z: number) => number,
 ) {
   const first = (u: number, v: number, origin: number) =>
@@ -134,7 +139,13 @@ function projectBank(
       const distance = Math.hypot(wx - u, wz - v);
       const i = z * size + x;
       if (distance > reach || distance >= (sections.get(i)?.distance ?? Infinity)) continue;
-      sections.set(i, { distance, x: u, z: v, level: a[2] + (b[2] - a[2]) * t });
+      sections.set(i, {
+        radius,
+        distance,
+        x: u,
+        z: v,
+        level: a[2] + (b[2] - a[2]) * t,
+      });
     }
   }
 }
@@ -147,7 +158,7 @@ const stampRivers = (
   meters: number,
 ) => {
   const sections = new Map<number, BankSection>();
-  const radius = bankRadius(meters);
+  const radius = bankRadius(s, s.channelReach);
   const reach = radius + (rimReach(radius * meters) + CREST_WIDTH) / meters;
   const { originX: x, originZ: z, size, stride } = buffer;
   const step = s.stepBlocks;
@@ -181,57 +192,26 @@ const stampRivers = (
       const a = [ax, az, points[at + 2]!] as const;
       const b = [points[at + 3]!, points[at + 4]!, points[at + 5]!] as const;
       stampLine(buffer, a, b, flow, mouth);
-      projectBank(sections, buffer, a, b, reach, ring);
+      projectBank(sections, buffer, a, b, reach, bankRadius(s, channelWidth(s, flow) / 2), ring);
       i += 1;
     }
   }
   return sections;
 };
 
-/** Within the grid as the tiles see it; beyond it only the sea, on the bilinear node contour. */
-const contourOf = (
-  terrain: NormalizedTerrain,
-  summary: CatchmentSummary,
-  stride: number,
-): typeof evalSquareRim => {
-  const { stepBlocks: S, originX, originZ, seed } = summary;
-  // Neighbouring samples share grid nodes only while the stride fits a grid square.
-  const sample = (x: number, z: number) =>
-    sampleBaseTicks(originX + x * S, originZ + z * S, seed, terrain, []);
-  const rows = new Map<number, Map<number, number>>();
-  const node = (x: number, z: number) => {
-    if (stride > S) return sample(x, z);
-    let row = rows.get(z);
-    if (!row) rows.set(z, (row = new Map()));
-    let height = row.get(x);
-    if (height === undefined) row.set(x, (height = sample(x, z)));
-    return height;
-  };
-  return (s, wx, wz, out: SquareState) => {
+// The grid decides ocean connectivity. Beyond it all submerged ground meets the sea.
+const contourOf =
+  (terrain: NormalizedTerrain): typeof evalSquareRim =>
+  (s, wx, wz, out, ground) => {
     const [dx, dz] = [wx - s.originX, wz - s.originZ];
-    if (dx >= 0 && dz >= 0 && dx < (s.nx - 1) * S && dz < (s.nz - 1) * S) {
-      evalSquareRim(s, wx, wz, out);
-      return;
-    }
-    const [gx, gz] = [floorDiv(dx, S), floorDiv(dz, S)];
-    const [u, v] = [dx - gx * S, dz - gz * S];
+    if (dx >= 0 && dz >= 0 && dx < (s.nx - 1) * s.stepBlocks && dz < (s.nz - 1) * s.stepBlocks)
+      return evalSquareRim(s, wx, wz, out, ground);
     const sea = terrain.seaLevelTicks;
-    const a = node(gx, gz);
-    const b = node(gx + 1, gz);
-    const c = node(gx, gz + 1);
-    const d = node(gx + 1, gz + 1);
-    Object.assign(out, {
-      kind: WATER_NONE,
-      level: 0,
-      root: -1,
-      rim: -0x3fffffff,
-    });
-    if (Math.min(a, b, c, d) >= sea) return;
-    const num = a * (S - u) * (S - v) + b * u * (S - v) + c * (S - u) * v + d * u * v;
-    if (num * 2 < (sea * 2 - 1) * S * S) Object.assign(out, { kind: WATER_OCEAN, level: sea });
-    else out.rim = sea;
+    out.kind = ground < sea ? WATER_OCEAN : WATER_NONE;
+    out.level = sea;
+    out.root = -1;
+    out.rim = sea;
   };
-};
 
 /**
  * A sampler of the ground out to `reach` blocks from the grid. A sample is a square of
@@ -255,7 +235,16 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
     const [x0, z0] = [minX + (stride >> 1), minZ + (stride >> 1)];
     const band = Math.floor(shoreBlocks / stride);
     const margin = Math.max(1, band);
-    const square = { tile, stride, minX: x0, minZ: z0, side, margin, column, footprint };
+    const square = {
+      tile,
+      stride,
+      minX: x0,
+      minZ: z0,
+      side,
+      margin,
+      column,
+      footprint,
+    };
     // Include the padded samples and the grid nodes on both sides of each contour.
     const edge = margin * stride + s.stepBlocks;
     const landforms = terrain.landforms.filter(({ x, z, radiusBlocks }) => {
@@ -263,7 +252,7 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
       return x >= x0 - reach && x < x0 + span + reach && z >= z0 - reach && z < z0 + span + reach;
     });
     const local = { ...terrain, landforms };
-    const padded = evalPadded(s, local, [], square, contourOf(local, s, stride), (buffer) =>
+    const padded = evalPadded(s, local, [], square, contourOf(local), (buffer) =>
       stampRivers(rivers, s, buffer, terrain.blockMeters),
     );
     return { band, padded };

@@ -4,6 +4,8 @@
  * unique world-scoped names, no self-references, path-independent symbols, and defaults
  * parsed through the same grammar path.
  */
+import { validRiverWidths } from '../../../math/channels';
+import { terrainRing } from '../../../math/terrainMask';
 import { deepFreeze } from '../../../immutable';
 import { resolveImportPath } from '../../stdlib/resolve';
 import type { SourceSpan } from '../../source/contract';
@@ -541,6 +543,33 @@ function bindLocals(ctx: ResolveCtx, block: ParsedWorldBlock, values: Record<str
   }
 }
 
+function resolveBoundary(fields: Record<string, unknown>, fail: DiagSink, span: SourceSpan) {
+  if (
+    !fields.boundary ||
+    !Array.isArray(fields.boundary_x) ||
+    !Array.isArray(fields.boundary_z) ||
+    !Array.isArray(fields.size)
+  )
+    return;
+  const ring = terrainRing(fields.boundary_x, fields.boundary_z, fields.boundary === 'spline');
+  const [w, d] = fields.size;
+  const left = -Math.floor(w / 2),
+    back = -Math.floor(d / 2);
+  if (
+    typeof ring === 'string' ||
+    ring.some((p) => p.x < left || p.x > left + w || p.z < back || p.z > back + d)
+  ) {
+    const reason = typeof ring === 'string' ? ring : 'extends outside the source';
+    return fail(
+      'world.invalid-terrain',
+      'Terrain boundary ' + reason + '.',
+      span,
+      'Check the boundary controls and size.',
+    );
+  }
+  fields.ring = ring;
+}
+
 function resolveBlocks(
   rows: ReturnType<typeof normalizeWorld>['rows'],
   symbol: string,
@@ -560,6 +589,7 @@ function resolveBlocks(
   for (const { block: blk, values: fields, fail } of rows) {
     const blockSymbol = symbols.get(blk.name)!.symbol;
     bindLocals({ ...ctx, fail }, blk, fields);
+    if (blk.kind === 'terrain') resolveBoundary(fields, fail, blk.span);
     if (Array.isArray(fields.volumes)) fields.volumes = resolveVolumes(ctx, fields.volumes, fields);
     const resolved = {
       name: blk.name,
@@ -787,10 +817,11 @@ function terrainAxisError({
   falloff,
 }: WorldIntent['terrains'][number]) {
   if (!profile && ![axis_x, axis_z, width, relief, falloff].some(Boolean)) return;
-  const rows = profile === 'canyon' ? [width, relief] : [width, relief, falloff];
+  const rows = !profile || profile === 'slope' ? [width, relief, falloff] : [width, relief];
   const error = checkAxis(axis_x, axis_z, rows);
   if (error) return error;
-  if (profile === 'canyon' && (falloff || relief!.some((value) => value >= 0)))
+  if (profile && profile !== 'slope' && falloff) return 'only takes falloff on a slope';
+  if (profile === 'canyon' && relief!.some((value) => value >= 0))
     return 'needs negative canyon relief and no falloff';
 }
 
@@ -799,7 +830,11 @@ function validateProfile(
   invalid: (reason: string) => void,
   domain: WorldIntent['terrains'][number] | undefined,
 ) {
-  const { altitude, depth, climate, phase, terrace } = source;
+  const { altitude, depth, climate, phase, terrace, river_widths: w } = source;
+  if (w && (source.priority !== undefined || !validRiverWidths(w)))
+    invalid('needs three nondecreasing river widths on the domain');
+  if (source.runoff && [altitude, depth].some(Boolean))
+    invalid('needs a surface source for runoff');
   for (const band of [altitude, depth, climate])
     if (band && band[0] === band[1]) invalid('has an empty band');
   if (phase !== undefined && phase >= terrace!) invalid('needs phase smaller than terrace');

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readRegionalWorld } from '../../src/compiler/directory/regionalWorld';
+import { regionalSource } from '../../../sdk/tests/support/regionalworld';
 import * as R from '../../src/compiler/world/regions';
 
 const r0: R.RegionRevision = { number: 0, edits: [] };
@@ -123,22 +125,84 @@ const [m1, m2] = [1, 0.5].map((bm) =>
 );
 assert.equal(m1!.rawTicks.length, m2!.rawTicks.length);
 m1!.rawTicks.forEach((v, i) => assert.ok(Math.abs(v * 0.5 - m2!.rawTicks[i]! * 0.25) <= 0.5));
-// The nearest stream runs just outside this dry exterior tile, within its shore and bank halo.
+// The adjacent bank and the stream cross the signed tile boundary.
 const coast = R.normalizeTerrain(bs);
 const exterior = R.exteriorSampler(coast, R.buildCatchmentSummary(17, coast, []), 2048);
 const bank = exterior.ground(-256, -448, 1, 16, 1);
-assert.deepEqual([bank.waterDistance[63], bank.heights[63], bank.slope[63]], [1, 15, 2]);
-// Follow the same river across two tiles. The seventh dry cell used to rise 7 m in one step.
-for (const [x, at, wet] of [
-  [0, 43 * 64 + 40, 81],
-  [64, 55 * 64, 38],
+assert.deepEqual([bank.waterDistance[62], bank.heights[62], bank.slope[62]], [1, 15, 2]);
+for (const [x, at] of [
+  [0, 43 * 64 + 40],
+  [64, 54 * 64],
 ] as const) {
   const reach = exterior.ground(x, -448, 1, 16, 1);
-  assert.equal(reach.waterKind.filter((k) => k === R.WATER_STREAM).length, wet);
-  // The river is level at six ticks. Even on bends the bank rises at most one tick per block.
+  assert.ok(reach.waterKind.includes(R.WATER_STREAM));
   reach.waterDistance.forEach((d, i) => {
     if (d <= 6) assert.ok(reach.heights[i]! <= 6 + d);
   });
   assert.equal(reach.waterDistance[at], 7);
   assert.ok(reach.slope[at]! <= 2);
+}
+
+// Bank-to-bank transects of one catchment in metres. Both large reaches span tile seams.
+for (const [m, sections] of [
+  [
+    1,
+    [
+      [-67, -784, 1],
+      [-203, -336, 20],
+      [-261, 694, 40],
+    ],
+  ],
+  [
+    0.5,
+    [
+      [-202.5, -927.5, 1.5],
+      [-186, -406, 20],
+      [-75.5, 753.5, 40],
+    ],
+  ],
+] as const) {
+  const spec = {
+    ...mk(['survey', m, 2048, -120, 0, { ...lf('basin', 2800, 100), zMeters: 1112 }]),
+    riverWidths: [1, 18, 40],
+  };
+  const summary = R.buildCatchmentSummary(17, R.normalizeTerrain(spec), []);
+  let prior = 0;
+  for (const [start, z, width] of sections) {
+    const tiles = new Map<number, R.RegionTile>();
+    const row = [];
+    for (let x = start - m; x <= start + width; x += m) {
+      const tile = R.tileOfBlock(x / m, z / m, summary.tileBlocks);
+      if (!tiles.has(tile.tx)) tiles.set(tile.tx, R.region(17, spec, tile, r0, summary));
+      const t = tiles.get(tile.tx)!;
+      const i = (z / m - t.minZ) * t.tileBlocks + x / m - t.minX;
+      row.push(t.waterKind[i] === R.WATER_STREAM ? t.flow[i]! : 0);
+    }
+    assert.equal(row.shift(), 0);
+    assert.equal(row.pop(), 0);
+    assert.ok(row.every((flow) => flow > prior));
+    prior = Math.max(...row);
+  }
+}
+
+const survey = (xs: string, shape = 'polygon') =>
+  readRegionalWorld(
+    regionalSource({
+      'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 17; block = 1m; eye_above = 32m;
+    travel = (128m,128m); projection_scale = 1;
+    preview map { at = (0m,20m,10m); target = (0m,8m,0m); }
+    terrain sea { preset = k.floor; size = (128m,128m); }
+    terrain cape { preset = k.floor; size = (128m,128m); priority = 10; at = (0m,8m,0m); frame = world;
+      boundary = ${shape}; boundary_x = [${xs}]; boundary_z = [-32b,-32b,32b,0b,32b]; runoff = dry; } }`,
+      'a/kit.ashfox': `ashfox 1 module kit {import "std/world/surface/terrain" as g;
+    export terrain floor {base = 1m; relief = 0m; sea = 4m; top = g.GrassTopSurface;} }`,
+    }),
+  ).layOut();
+for (const xs of ['0b,1b', '32b,-32b,-32b,0b,32b', '-32b,32b,-32b,0b,32b', '0b,0b,32b,0b,-32b'])
+  assert.throws(() => survey(xs));
+for (const kind of ['polygon', 'spline']) {
+  const { terrain, summary } = survey('-32b,32b,32b,0b,-32b', kind);
+  const tile = R.region(17, terrain, { tx: 0, tz: 0 }, r0, summary);
+  assert.equal(tile.waterKind[16 * 64], R.WATER_OCEAN);
+  assert.equal(tile.waterKind[8 * 64 + 24], R.WATER_NONE);
 }
