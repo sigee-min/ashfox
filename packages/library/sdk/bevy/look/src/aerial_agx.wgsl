@@ -66,8 +66,17 @@ struct FullscreenVertexOutput {
 @if(!ASHFOX_TRANSPARENT && !MULTISAMPLED)
 @group(0) @binding(1) var depth_texture: texture_depth_2d;
 @if(!ASHFOX_TRANSPARENT && !AIR) @group(1) @binding(0) var screen_texture: texture_2d<f32>;
-@if(!ASHFOX_TRANSPARENT) @group(1) @binding(0) var cloud_sampler: sampler;
-@if(!ASHFOX_TRANSPARENT) @group(1) @binding(1) var clouds: texture_2d<f32>;
+@if(!ASHFOX_TRANSPARENT) @group(1) @binding(0) var sky_sampler: sampler;
+@if(!ASHFOX_TRANSPARENT) @group(1) @binding(1) var sky_map: texture_3d<f32>;
+
+struct SkyMoment {
+    sun_slice: vec4<f32>,
+    direct_normal: vec4<f32>,
+    disc_terms: vec4<f32>,
+    zenith: vec4<f32>,
+    haze: vec4<f32>,
+}
+@if(!ASHFOX_TRANSPARENT) @group(1) @binding(2) var<uniform> moment: SkyMoment;
 
 // Closed-form exponential height-fog optical depth matching `shader-core/aerial.core.glsl`.
 fn ashfox_height_fog_optical_depth(
@@ -155,59 +164,31 @@ fn ashfox_sky_scatter(dir: vec3<f32>) -> vec3<f32> {
     );
 }
 
-// Bilinear reconstruction uses texel i for full-size pixels 2i-1 through 2i+2.
-// Use the same reverse-Z sample as the aerial pass, including at MSAA silhouettes.
-@if(!ASHFOX_TRANSPARENT)
-fn ashfox_needs_cloud(origin: vec2<i32>, size: vec2<i32>) -> bool {
-    let lo = max(origin - 1, vec2<i32>(0));
-    let hi = min(origin + 3, size);
-    for (var y = lo.y; y < hi.y; y += 1) {
-        for (var x = lo.x; x < hi.x; x += 1) {
-            @if(MULTISAMPLED) let samples = textureNumSamples(depth_texture);
-            @else let samples = 1u;
-            for (var sample = 0u; sample < samples; sample++) {
-                if textureLoad(depth_texture, vec2<i32>(x, y), i32(sample)) <= 0.0 {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
+struct SkyTile {
+    origin: vec4<f32>,
+    rows: vec4<u32>,
 }
+@if(SKY_BAKE) @group(0) @binding(3) var sky_output: texture_storage_3d<rgba16float, write>;
+@if(SKY_BAKE) @group(0) @binding(4) var<uniform> tile: SkyTile;
 
-@if(!ASHFOX_TRANSPARENT)
-@fragment
-fn cloud_fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    let origin = vec2<i32>(in.position.xy) * 2;
-    let size = vec2<i32>(textureDimensions(depth_texture));
-    if !ashfox_needs_cloud(origin, size) {
-        return vec4<f32>(0.0);
-    }
-    let dir = normalize(ashfox_ray_dir_from_uv(vec2<f32>(origin + 1) / vec2<f32>(size)));
-    return cloud_along(dir);
-}
-
-fn cloud_along(dir: vec3<f32>) -> vec4<f32> {
+@if(SKY_BAKE)
+@compute @workgroup_size(8, 8, 1)
+fn bake_sky(@builtin(global_invocation_id) id: vec3<u32>) {
+    let xy = id.xy + vec2<u32>(0u, tile.rows.x);
+    if xy.x >= textureDimensions(sky_output).x || xy.y >= tile.rows.y { return; }
+    let dir = ashfoxSkyDirection(vec2<f32>(xy) + 0.5);
+    let scatter = ashfox_sky_scatter(dir);
     let storm = clamp(settings.sky_zenith.w, 0.0, 1.0);
-    let layer = ashfoxCloudLayerState(
-        settings.sky_mean.w,
-        settings.sky_haze.w,
-        settings.sky_ground.w,
-        storm,
-    );
-    if dir.y <= 0.008 || layer.x <= 0.001 || layer.y <= 0.001 {
-        return vec4<f32>(0.0);
-    }
-    let sun_dir = normalize(settings.sky_sun_dir.xyz);
-    return ashfoxEvalCloudTransport(
+    let layer = ashfoxCloudLayerState(settings.sky_mean.w, settings.sky_haze.w, settings.sky_ground.w, storm);
+    let cloud = ashfoxEvalCloudTransport(
         48,
         4,
-        view.world_position,
+        tile.origin.xyz,
         dir,
-        sun_dir,
+        normalize(settings.sky_sun_dir.xyz),
         settings.direct_normal.xyz,
         settings.sky_mean.xyz,
-        ashfox_sky_scatter(dir),
+        scatter,
         layer.x,
         layer.y,
         layer.z,
@@ -221,31 +202,26 @@ fn cloud_along(dir: vec3<f32>) -> vec4<f32> {
         settings.view_params.x,
         3,
     );
+    let below = mix(settings.sky_haze.xyz, settings.sky_ground.xyz, 0.45);
+    let background = mix(below, scatter, smoothstep(-0.04, 0.0, dir.y));
+    let value = vec4<f32>(background * (1.0 - cloud.a) + cloud.rgb, 1.0 - cloud.a);
+    textureStore(sky_output, vec3<u32>(xy, tile.rows.z), value);
 }
 
+// Indirect specular excludes the solar disc, which the native directional BRDF owns.
 @if(!ASHFOX_TRANSPARENT)
-fn ashfox_eval_sky_background(pixel: vec2<f32>, dir_in: vec3<f32>) -> vec3<f32> {
-    let dir = normalize(dir_in);
-    // Ceil-sized targets pad odd dimensions by one pixel. Keep the 2x lattice fixed.
-    let uv = pixel * 0.5 / vec2<f32>(textureDimensions(clouds));
-    let cloud = textureSampleLevel(clouds, cloud_sampler, uv, 0.0);
-    return sky_radiance(dir, cloud, true);
-}
-
-// The specular map excludes the solar disc. The native directional BRDF owns it.
-fn sky_radiance(dir: vec3<f32>, cloud: vec4<f32>, disc_visible: bool) -> vec3<f32> {
-    let sun_dir = normalize(settings.sky_sun_dir.xyz);
-    let haze = settings.sky_haze.xyz;
+fn sky_radiance(dir: vec3<f32>, disc_visible: bool) -> vec3<f32> {
+    let sky = textureSampleLevel(sky_map, sky_sampler, vec3<f32>(ashfoxSkyUv(dir), moment.sun_slice.w), 0.0);
+    let sun_dir = moment.sun_slice.xyz;
+    let haze = moment.haze.xyz;
     let h = dir.y;
-    let storm = clamp(settings.sky_zenith.w, 0.0, 1.0);
+    let storm = clamp(moment.zenith.w, 0.0, 1.0);
     let day_haze = smoothstep(-0.12, 0.06, sun_dir.y);
-    let scatter = ashfox_sky_scatter(dir);
-    let below = mix(haze, settings.sky_ground.xyz, 0.45);
-    var col = mix(scatter, below, 1.0 - smoothstep(-0.04, 0.0, h));
-    col = col * (1.0 - cloud.a) + cloud.rgb;
-    let disc = ashfoxEvalSunDisc(dir, sun_dir, settings.direct_normal.xyz, settings.sky_table[ASHFOX_SKY_ROWS * 3u]);
-    let stars = ashfoxStars(dir, sun_dir, settings.sky_zenith.xyz);
-    col += (select(vec3<f32>(0.0), disc, disc_visible) + stars) * clamp(1.0 - cloud.a, 0.0, 1.0);
+    var celestial = ashfoxStars(dir, sun_dir, moment.zenith.xyz);
+    if disc_visible {
+        celestial += ashfoxEvalSunDisc(dir, sun_dir, moment.direct_normal.xyz, moment.disc_terms);
+    }
+    var col = sky.rgb + celestial * sky.a;
     if storm > 0.001 {
         let haze_luma = dot(haze, vec3<f32>(0.2126, 0.7152, 0.0722));
         var mist_col = mix(haze, vec3<f32>(haze_luma), 0.78 + 0.22 * storm) * mix(1.0, mix(0.68, 0.36, storm), day_haze);
@@ -357,7 +333,7 @@ fn air_path(in: FullscreenVertexOutput, @if(MULTISAMPLED) @builtin(sample_index)
     if depth <= 0.0 {
         if settings.sky_extra.y <= 0.5 { discard; }
         let dir = ashfox_ray_dir_from_uv(in.uv);
-        return vec4<f32>(ashfox_eval_sky_background(in.position.xy, dir) * view.exposure, 1.0);
+        return vec4<f32>(sky_radiance(normalize(dir), true) * view.exposure, 1.0);
     }
     let h = view.world_from_clip * vec4<f32>(in.uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), depth, 1.0);
     if abs(h.w) <= 1e-6 { discard; }
@@ -394,21 +370,58 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 @if(SKY_PROBE)
 @group(0) @binding(3) var sky_probe: texture_storage_2d_array<rgba16float, write>;
 
-@if(SKY_PROBE)
-@compute @workgroup_size(8, 8, 1)
-fn update_sky_probe(@builtin(global_invocation_id) id: vec3<u32>) {
-    let size = textureDimensions(sky_probe);
-    if any(id.xy >= size) { return; }
-    let xy = (vec2<f32>(id.xy) + 0.5) * 2.0 / vec2<f32>(size) - 1.0;
+// Bevy samples the cubemap in a left-handed frame.
+fn probe_direction(face: u32, uv: vec2<f32>) -> vec3<f32> {
+    let xy = uv * 2.0 - 1.0;
     let x = xy.x;
     let y = xy.y;
     let faces = array<vec3<f32>, 6>(
         vec3<f32>(1.0, -y, x), vec3<f32>(-1.0, -y, -x),
         vec3<f32>(x, 1.0, -y), vec3<f32>(x, -1.0, y),
         vec3<f32>(x, -y, -1.0), vec3<f32>(-x, -y, 1.0));
-    let dir = normalize(faces[id.z]);
-    if dir.y > 0.0 {
-        let color = sky_radiance(dir, cloud_along(dir), false);
-        textureStore(sky_probe, id.xy, id.z, vec4<f32>(min(color, vec3<f32>(65504.0)), 1.0));
+    return normalize(faces[face]);
+}
+
+// Preserve the face-local box filter of the roughness levels, in linear radiance.
+@if(SKY_PROBE)
+@compute @workgroup_size(8, 8, 1)
+fn specular_sky(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = textureDimensions(sky_probe);
+    if any(id.xy >= size) { return; }
+    let stride = 64u / size.x;
+    var sum = vec3<f32>(0.0);
+    for (var y = 0u; y < stride; y++) {
+        for (var x = 0u; x < stride; x++) {
+            let uv = (vec2<f32>(id.xy * stride + vec2<u32>(x, y)) + 0.5) / 64.0;
+            sum += sky_radiance(probe_direction(id.z, uv), false);
+        }
     }
+    let color = min(sum / f32(stride * stride), vec3<f32>(65504.0));
+    textureStore(sky_probe, id.xy, id.z, vec4<f32>(color, 1.0));
+}
+
+// Share 128 Fibonacci directions per group for normalized cosine convolution.
+@if(SKY_PROBE) var<workgroup> directions: array<vec3<f32>, 128>;
+@if(SKY_PROBE) var<workgroup> radiances: array<vec3<f32>, 128>;
+
+@if(SKY_PROBE)
+@compute @workgroup_size(8, 8, 1)
+fn diffuse_sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
+    for (var i = lane; i < 128u; i += 64u) {
+        let y = 1.0 - (f32(i) + 0.5) / 64.0;
+        let r = sqrt(1.0 - y * y);
+        let phi = 2.39996323 * f32(i);
+        let dir = vec3<f32>(r * cos(phi), y, r * sin(phi));
+        directions[i] = dir;
+        radiances[i] = sky_radiance(dir, false);
+    }
+    workgroupBarrier();
+    let size = textureDimensions(sky_probe);
+    if any(id.xy >= size) { return; }
+    let normal = probe_direction(id.z, (vec2<f32>(id.xy) + 0.5) / vec2<f32>(size));
+    var sum = vec4<f32>(0.0);
+    for (var i = 0u; i < 128u; i++) {
+        sum += max(dot(normal, directions[i]), 0.0) * vec4<f32>(radiances[i], 1.0);
+    }
+    textureStore(sky_probe, id.xy, id.z, sum / sum.w);
 }

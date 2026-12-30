@@ -1271,7 +1271,11 @@ fn offscreen_water_fixtures_and_room_lighting() {
     stage.push(w.spawn((Camera3d::default(), look, into, above)).id());
     (0..8).for_each(|_| a.update());
     let (tx, rx) = std::sync::mpsc::channel();
-    let plans = [&day, &day, &day, &day, &night];
+    // Change only the cloud deck. Both diffuse and rough specular must see it on the cut.
+    let mut deck = day.clone();
+    deck.sky.cloud_coverage = 1.;
+    deck.sky.cloud_density = 4.;
+    let plans = [&day, &day, &day, &day, &night, &deck, &day];
     for (frame, plan) in plans.iter().enumerate() {
         publish(&mut a, plan);
         let tx = tx.clone();
@@ -1296,6 +1300,8 @@ fn offscreen_water_fixtures_and_room_lighting() {
     for i in 0..2 {
         let day = lit[0].1[i];
         assert!(day > 0.1 && lit[4].1[i] < 0.1 * day, "{lit:?}");
+        assert!((lit[5].1[i] / day - 1.).abs() > 0.02, "{lit:?}");
+        assert!((lit[6].1[i] / day - 1.).abs() < 0.02, "{lit:?}");
         assert!(
             lit[..4].iter().all(|f| (f.1[i] / day - 1.).abs() < 0.02),
             "{lit:?}"

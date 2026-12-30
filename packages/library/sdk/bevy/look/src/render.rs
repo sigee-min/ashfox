@@ -4,11 +4,7 @@
 //! (`StandardMaterial`) dependencies. Never mutates shared host materials, cameras,
 //! or lights outside an explicitly marked Ashfox instance.
 
-use ashfox_bevy_foundation::regional::acoustics::Observation;
-use std::cell::LazyCell;
-use std::sync::Mutex;
-
-use crate::atmosphere::{SkyTable, build_sky_cubemap_images, write_sky_cubemap};
+use crate::atmosphere::{SkyTable, sky_cubemap};
 use crate::glass_material::{
     AshfoxGlassExtension, AshfoxGlassMaterial, AshfoxGlassParams, GLASS_EXT_SHADER_HANDLE,
     build_glass_extension_shader,
@@ -18,6 +14,7 @@ use crate::materials::{
     GLASS_IOR, GLASS_PANE_ALPHA, GLASS_ROUGHNESS, bevy_reflectance_from_ior,
     calibrate_standard_material,
 };
+use crate::post::sky::{SkyClock, SkyCubemaps};
 use crate::post::{AshfoxAerialAgxSettings, AshfoxAirMaterial, CameraMedium, install_post_plugin};
 use crate::water_material::{
     AshfoxWaterExtension, AshfoxWaterMaterial, AshfoxWaterParams, WATER_EXT_SHADER_HANDLE,
@@ -30,6 +27,7 @@ use crate::wet_material::{
 use crate::{
     AshfoxLookPlan, AshfoxLookRegistry, EnvironmentEnergySource, LookDiagnostic, TonemappingPlan,
 };
+use ashfox_bevy_foundation::regional::acoustics::Observation;
 use ashfox_bevy_foundation::{AshfoxSet, AssetKey};
 use bevy::anti_alias::smaa::{Smaa, SmaaPlugin};
 use bevy::app::{App, Plugin, Update};
@@ -72,7 +70,7 @@ use bevy::render::erased_render_asset::ErasedRenderAssetPlugin;
 use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::render_resource::Face;
 use bevy::render::view::{Msaa, NoIndirectDrawing};
-use bevy::render::{Extract, render_asset::RenderAssets, renderer::RenderQueue, texture::GpuImage};
+
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
@@ -411,16 +409,6 @@ pub struct AshfoxMaterialCache {
     wet_materials: HashMap<MaterialCacheKey, Handle<AshfoxWetMaterial>>,
     owned_std_ids: HashSet<AssetId<StandardMaterial>>,
     sky_cubemaps: HashMap<AssetKey, SkyCubemaps>,
-}
-
-/// The diffuse and specular sky maps of one look key. The handles stay for as long as the key
-/// is bound; a newer plan only replaces their texels.
-struct SkyCubemaps {
-    diffuse: Handle<Image>,
-    specular: Handle<Image>,
-    revision: u64,
-    /// Texels of a newer plan, taken at the next extraction.
-    pending: Mutex<Option<(Vec<u8>, Vec<u8>)>>,
 }
 
 #[derive(serde::Deserialize)]
@@ -775,55 +763,14 @@ impl AshfoxMaterialCache {
         stats.materials_removed += removed;
     }
 
-    fn ensure_sky_cubemaps(
-        &mut self,
-        key: &AssetKey,
-        plan: &AshfoxLookPlan,
-        sky: &LazyCell<SkyTable, impl FnOnce() -> SkyTable>,
-        images: &mut Assets<Image>,
-    ) -> (Handle<Image>, Handle<Image>) {
-        let build = || build_sky_cubemap_images(sky, 64, 16);
-        let maps = self
-            .sky_cubemaps
+    fn ensure_sky_cubemaps(&mut self, key: &AssetKey, images: &mut Assets<Image>) -> SkyCubemaps {
+        self.sky_cubemaps
             .entry(key.clone())
-            .and_modify(|maps| {
-                if maps.revision != plan.revision {
-                    let (diffuse, specular) = build();
-                    maps.pending = Mutex::new(diffuse.data.zip(specular.data));
-                    maps.revision = plan.revision;
-                }
+            .or_insert_with(|| SkyCubemaps {
+                diffuse: images.add(sky_cubemap(16, 1)),
+                specular: images.add(sky_cubemap(64, 5)),
             })
-            .or_insert_with(|| {
-                let (diffuse, specular) = build();
-                SkyCubemaps {
-                    diffuse: images.add(diffuse),
-                    specular: images.add(specular),
-                    revision: plan.revision,
-                    pending: Mutex::default(),
-                }
-            });
-        (maps.diffuse.clone(), maps.specular.clone())
-    }
-}
-
-/// Writes a newer sky into the textures that cameras already hold. A new image is dropped from
-/// the light probes until its upload, and Bevy's upload into an existing texture stops at the
-/// first mip.
-fn upload_sky_cubemaps(
-    cache: Extract<Res<AshfoxMaterialCache>>,
-    images: Res<RenderAssets<GpuImage>>,
-    queue: Res<RenderQueue>,
-) {
-    for maps in cache.sky_cubemaps.values() {
-        let (Some(diffuse), Some(specular)) =
-            (images.get(&maps.diffuse), images.get(&maps.specular))
-        else {
-            continue;
-        };
-        if let Some((d, s)) = maps.pending.lock().unwrap().take() {
-            write_sky_cubemap(&queue, &diffuse.texture, &d);
-            write_sky_cubemap(&queue, &specular.texture, &s);
-        }
+            .clone()
     }
 }
 
@@ -1022,7 +969,7 @@ pub(crate) fn finish_render_plugin(app: &mut App) {
     }
     app.sub_app_mut(RenderApp).add_systems(
         bevy::render::ExtractSchedule,
-        (crate::interiors::upload_rooms, upload_sky_cubemaps),
+        crate::interiors::upload_rooms,
     );
     register_material_plugin::<AshfoxWaterMaterial>(app);
     register_material_plugin::<AshfoxGlassMaterial>(app);
@@ -1087,9 +1034,12 @@ fn sync_look_cameras(
         let plan_unchanged =
             last_binding.is_some_and(|b| b.key == binding.key && b.revision == binding.revision);
         let mut cmd = commands.entity(entity);
-        // Integrated only when this binding needs it, and once for the pass and the cubemaps.
-        let sky = LazyCell::new(|| SkyTable::new(&plan.sky));
         if !plan_unchanged {
+            let sky = SkyTable::new(&plan.sky);
+            cmd.insert(SkyClock {
+                stage: plan.stage.clone(),
+                seconds: plan.seconds,
+            });
             if let Some(mut cam) = cam_opt {
                 cam.clear_color = ClearColorConfig::Custom(Color::BLACK);
             }
@@ -1200,13 +1150,16 @@ fn sync_look_cameras(
                 });
         }
         cmd.insert(binding);
-        cmd.remove::<crate::post::SkyProbe>();
+        cmd.remove::<SkyCubemaps>();
         // Single exclusive source of diffuse/specular environment energy.
         match plan.environment.source {
             EnvironmentEnergySource::AtmosphereIbl { .. } => {
-                let (diffuse_map, specular_map) =
-                    cache.ensure_sky_cubemaps(&marker.key, plan, &sky, &mut images);
-                cmd.insert(crate::post::SkyProbe(specular_map.clone()))
+                let maps = cache.ensure_sky_cubemaps(&marker.key, &mut images);
+                let SkyCubemaps {
+                    diffuse: diffuse_map,
+                    specular: specular_map,
+                } = maps.clone();
+                cmd.insert(maps)
                     .remove::<AtmosphereEnvironmentMapLight>()
                     .insert(EnvironmentMapLight {
                         diffuse_map,
@@ -1859,7 +1812,7 @@ fn on_look_camera_removed(
     // Applied binding state belongs to one continuous marker attachment.
     commands
         .entity(removed.entity)
-        .try_remove::<(LastCameraBinding, OcclusionCulling)>();
+        .try_remove::<(LastCameraBinding, OcclusionCulling, SkyClock, SkyCubemaps)>();
     if let Some(key) = take_last_key(removed.entity, &cameras, |c| &c.key) {
         cache.sky_cubemaps.remove(&key);
     }
