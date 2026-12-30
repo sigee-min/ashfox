@@ -965,6 +965,63 @@ structure jamb_cut {
       for (const tier of Object.values(row('stone_bricks', 'f').lodLevels!))
         assert.equal(boundary(tier).length, 4);
     }
+    {
+      const shell = u(`ashfox 1 structure flush { size=(7b,6b,7b);
+        palette { f=oak_planks; pane=glass_pane; }
+        ${cask.replace(/place cask[^}]*}/, 'dna { arch = rustic; }')} }`).grid;
+      const room = shell.interiors![0]!,
+        opening = shell.openings[0]!,
+        glazing = opening.glazing!;
+      const flush = (block: string) =>
+        u(`ashfox 1 structure run { size=(7b,3b,7b);
+        palette { n=furnace(facing=north,lit=false); s=furnace(facing=south,lit=false); }
+        set {at=(0b,0b,0b);block=n;} set {at=(0b,0b,1b);block=s;}
+        set {at=(3b,1b,2b);block=${block === 'n' ? 's' : block};}
+        box {from=(2b,1b,4b);to=(3b,1b,4b);block=${block};}
+        set {at=(3b,2b,3b);block=${block};}
+        box {from=(3b,0b,3b);to=(4b,0b,3b);block=${block};} }`);
+      const air = flush('air');
+      const lamp = room.ir.boxes.find((b) => b.layer === 'emissive')!;
+      const box = { ...lamp, from_16: [49, 16, 48], to_16: [63, 32, 64] } as const;
+      const rotated = {
+        ...box,
+        id: 'turned',
+        from_16: [68, 16, 52],
+        to_16: [76, 27, 60],
+        rotation_y_deg: 30,
+        pivot_16: [72, 16, 56],
+      } as const;
+      const pane = { ...glazing.boxes[0]!, from_16: [39, 17, 49], to_16: [41, 31, 64] } as const;
+      const interiors = [{ ...room, ir: { ...room.ir, boxes: [box, rotated] } }];
+      const openings = [{ ...opening, glazing: { ...glazing, boxes: [pane] } }];
+
+      const { lighting, blockSettings } = air;
+      const stone = flush('stone_bricks');
+      let previous;
+      for (const neighbor of [air, stone, flush('n')]) {
+        const g = { ...neighbor.grid, interiors, openings };
+        const bake = (baseGrid?: typeof g) =>
+          buildStructureBakedMesh(air, g, lighting, {}, { blockSettings, baseGrid }).batches;
+        const batches = bake(previous);
+        if (previous) assert.deepEqual(batches, bake());
+        previous = g;
+        const faces: string[] = [];
+        for (const { role, layer, normals, positions } of batches) {
+          if (role !== 'interior' || layer === 'opaque') continue;
+          for (let i = 0; i < positions.length; i += 12) {
+            const x = Math.round(positions[i]!);
+            if (normals[i + 1] === -1 && x >= 0) faces.push(x + ' down');
+            if (x === 0 && normals[i + 1] === 1) faces.push('0 up');
+            if (normals[i + 2] === 1 || (x === 0 && normals[i + 2] === -1))
+              faces.push(x + ' z' + normals[i + 2]);
+          }
+        }
+        assert.deepEqual(
+          faces.sort(),
+          neighbor === stone ? [] : ['-1 z1', '0 down', '0 up', '0 z-1', '0 z1', '1 down'],
+        );
+      }
+    }
     const mix = (scale: string, seed = 7) =>
       u(`ashfox 1 structure patch { size=(24b,1b,1b); origin_y=-3; seed=${seed};
       palette { m=mix(${scale} stone_bricks * 60%,oak_planks * 40%); }

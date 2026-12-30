@@ -1,3 +1,4 @@
+import { isOpaqueCube } from '../mesh/greedyMask';
 import { readCell } from '../bricks';
 import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './propFootprint';
 import { bakeRoomSurfaceLighting } from './contactAo';
@@ -39,7 +40,7 @@ interface RoomMeshCtx {
   readonly lighting?: ReturnType<typeof bakeRoomSurfaceLighting>;
 }
 
-const isSolidOpaqueVoxel = (
+const isOpaqueCubeAt = (
   { grid, maxY, reads }: RoomMeshCtx,
   x: number,
   y: number,
@@ -50,7 +51,7 @@ const isSolidOpaqueVoxel = (
   const idx = (y * d + z) * w + x;
   reads?.add(idx);
   const v = readCell(grid.voxels, idx);
-  return v > 0 && !grid.customTags.has(idx) && grid.states[v]!.descriptor.solidOpaque;
+  return v > 0 && !grid.customTags.has(idx) && isOpaqueCube(grid.states[v]!.descriptor);
 };
 
 const isRotatedDownOccluded = (ctx: RoomMeshCtx, box: SubVoxelBoxIR): boolean => {
@@ -63,7 +64,7 @@ const isRotatedDownOccluded = (ctx: RoomMeshCtx, box: SubVoxelBoxIR): boolean =>
   const z1 = Math.floor((rz1 - EPS) / SUBVOXEL_UNITS_PER_BLOCK);
   for (let z = z0; z <= z1; z += 1) {
     for (let x = x0; x <= x1; x += 1) {
-      if (!isSolidOpaqueVoxel(ctx, x, yb, z)) return false;
+      if (!isOpaqueCubeAt(ctx, x, yb, z)) return false;
     }
   }
   return x1 >= x0 && z1 >= z0;
@@ -167,21 +168,16 @@ const isVerticalSubQuadOccluded = (
   const bz = Math.floor(midZ / SUBVOXEL_UNITS_PER_BLOCK);
   if (dir === 'down') {
     if (box.from_16[1] <= ctx.floorY + FLUSH_EPS && box.from_16[1] >= ctx.floorY - 1.5) {
-      return isSolidOpaqueVoxel(
-        ctx,
-        bx,
-        Math.floor((ctx.floorY - 0.5) / SUBVOXEL_UNITS_PER_BLOCK),
-        bz,
-      );
+      return isOpaqueCubeAt(ctx, bx, Math.floor((ctx.floorY - 0.5) / SUBVOXEL_UNITS_PER_BLOCK), bz);
     }
     const snap = Math.round(box.from_16[1] / SUBVOXEL_UNITS_PER_BLOCK);
     if (Math.abs(box.from_16[1] - snap * SUBVOXEL_UNITS_PER_BLOCK) > FLUSH_EPS) return false;
-    return isSolidOpaqueVoxel(ctx, bx, snap - 1, bz);
+    return isOpaqueCubeAt(ctx, bx, snap - 1, bz);
   }
   if (clampedToY <= ctx.floorY + FLUSH_EPS) return false;
   const snap = Math.round(clampedToY / SUBVOXEL_UNITS_PER_BLOCK);
   if (Math.abs(clampedToY - snap * SUBVOXEL_UNITS_PER_BLOCK) > FLUSH_EPS) return false;
-  return isSolidOpaqueVoxel(ctx, bx, snap, bz);
+  return isOpaqueCubeAt(ctx, bx, snap, bz);
 };
 
 const isSubQuadOccluded = (
@@ -211,7 +207,7 @@ const isSubQuadOccluded = (
   const nb = snap + (posSide ? 0 : -1);
   const uCell = Math.floor(midU / SUBVOXEL_UNITS_PER_BLOCK);
   const yCell = Math.floor(midV / SUBVOXEL_UNITS_PER_BLOCK);
-  return isSolidOpaqueVoxel(ctx, axis === 2 ? uCell : nb, yCell, axis === 2 ? nb : uCell);
+  return isOpaqueCubeAt(ctx, axis === 2 ? uCell : nb, yCell, axis === 2 ? nb : uCell);
 };
 
 interface FaceProjection {
