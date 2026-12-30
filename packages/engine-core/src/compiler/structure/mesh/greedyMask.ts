@@ -22,7 +22,7 @@ import {
 } from './atlasTiles';
 import { emissionEmitsPointLight } from '../../../project/program/syntax/emission';
 import { cellLightId, isNearEnclosedRoom } from './lighting';
-import { DIRS6, northForwardInstanceYaw, voxelAt } from '../spatial';
+import { DIRS6, nativeVoxelAt, northForwardInstanceYaw } from '../spatial';
 import { isInteriorVoxelDescriptor, type BlockDescriptor, type BlockRenderLayer } from '../tiles';
 import { resolveStructureTrimProfile } from '../trim/gableTruss';
 
@@ -307,10 +307,12 @@ const isRectCoveredByBoxes = (
   return true;
 };
 
+export const isOpaqueCube = (desc: BlockDescriptor) => desc.shape === 'full' && desc.solidOpaque;
+
 /** Shared box-face occlusion for detailed and simplified sub-block meshes. */
 export const isBoxBoundaryOccluded = (
   grid: StructureGrid,
-  descriptors: readonly BlockDescriptor[],
+  descriptors: readonly (BlockDescriptor | undefined)[],
   maxY: number,
   shape: BlockDescriptor['shape'],
   boxesAt: ShapeLookup | null,
@@ -326,10 +328,10 @@ export const isBoxBoundaryOccluded = (
   if (frame.normalSign > 0 ? spec.to[axis] < 16 : spec.from[axis] > 0) return false;
   const [nx, ny, nz] = [x + frame.normal[0], y + frame.normal[1], z + frame.normal[2]];
   if (ny >= maxY) return false;
-  const nv = voxelAt(grid, nx, ny, nz);
-  if (nv <= 0 || grid.customTags.has((ny * grid.size[2] + nz) * grid.size[0] + nx)) return false;
-  const ndesc = descriptors[nv]!;
-  if (ndesc.shape === 'full' && ndesc.solidOpaque) return true;
+  const nv = nativeVoxelAt(grid, nx, ny, nz);
+  const ndesc = nv > 0 ? descriptors[nv] : undefined;
+  if (!ndesc) return false;
+  if (isOpaqueCube(ndesc)) return true;
   if (
     boxesAt === null ||
     (shape !== 'pane' && shape !== 'door' && shape !== 'boxes') ||
@@ -350,13 +352,18 @@ export const isBoxBoundaryOccluded = (
   return isRectCoveredByBoxes(opposing, uAxis, vAxis, u0, u1, v0, v1);
 };
 
-const safeOcclusionKey = (ctx: MeshCtx, x: number, y: number, z: number): number => {
-  if (y >= ctx.maxY) return -1;
-  const v = voxelAt(ctx.grid, x, y, z);
-  if (v <= 0) return v;
-  const s = ctx.grid.size;
-  if (ctx.grid.customTags.has((y * s[2] + z) * s[0] + x)) return -2;
-  return ctx.descriptors[v]!.solidOpaque ? -99 : v;
+/** A uniform face mask, or the state whose boxes define a partial mask. */
+export const neighborMaskKey = (
+  ctx: MeshCtx,
+  x: number,
+  y: number,
+  z: number,
+): boolean | number => {
+  if (y >= ctx.maxY) return false;
+  const v = nativeVoxelAt(ctx.grid, x, y, z);
+  if (v <= 0) return false;
+  const desc = ctx.descriptors[v]!;
+  return desc.shape === 'slab' || desc.shape === 'stair' ? v : isOpaqueCube(desc);
 };
 
 /** Identical perpendicular occlusion inputs permit reusing one cell's mask, not stretching it. */
@@ -370,10 +377,10 @@ export const samePerpNeighbors = (
   nx: number,
   nz: number,
 ): boolean =>
-  safeOcclusionKey(ctx, x0, y + 1, z0) === safeOcclusionKey(ctx, nx, y + 1, nz) &&
-  safeOcclusionKey(ctx, x0, y - 1, z0) === safeOcclusionKey(ctx, nx, y - 1, nz) &&
-  safeOcclusionKey(ctx, x0 + cx, y, z0 + cz) === safeOcclusionKey(ctx, nx + cx, y, nz + cz) &&
-  safeOcclusionKey(ctx, x0 - cx, y, z0 - cz) === safeOcclusionKey(ctx, nx - cx, y, nz - cz);
+  neighborMaskKey(ctx, x0, y + 1, z0) === neighborMaskKey(ctx, nx, y + 1, nz) &&
+  neighborMaskKey(ctx, x0, y - 1, z0) === neighborMaskKey(ctx, nx, y - 1, nz) &&
+  neighborMaskKey(ctx, x0 + cx, y, z0 + cz) === neighborMaskKey(ctx, nx + cx, y, nz + cz) &&
+  neighborMaskKey(ctx, x0 - cx, y, z0 - cz) === neighborMaskKey(ctx, nx - cx, y, nz - cz);
 
 export const emitBoxSpecFaces = (
   ctx: MeshCtx,

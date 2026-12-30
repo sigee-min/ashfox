@@ -19,7 +19,7 @@ import {
 import { computeFaceShade, type MutableFaceShadeInfo } from './lightBake';
 import { type LocalBoxSpec, slabBoxSpec } from './shapes';
 import { packStructureBatches } from './atlasPack';
-import { isBoxBoundaryOccluded, writeSliceBounds, type P3 } from './greedyMask';
+import { isBoxBoundaryOccluded, isOpaqueCube, writeSliceBounds, type P3 } from './greedyMask';
 import type { CompiledModel } from '../../../model/compiled';
 import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import type { TextureAsset } from '../../../model/texture';
@@ -69,6 +69,7 @@ interface LodCtx {
   strides: readonly [number, number, number];
   hasEnc: boolean;
   descs: readonly BlockDescriptor[];
+  exterior: readonly (BlockDescriptor | undefined)[];
   states: readonly CachedBlockState[];
   light: StructureLightingField;
   ext: (idx: number) => boolean;
@@ -211,8 +212,9 @@ const isExt = (
   if (ctx.hasEnc && isInsideEnclosedRoom(ctx.grid, nx, ny, nz)) return false;
   const nv = readCell(ctx.grid.voxels, nIdx);
   if (nv <= 0 || ctx.grid.customTags.has(nIdx)) return false;
-  const nD = ctx.descs[nv]!;
-  if (nD.solidOpaque || (desc.material === 'glass' && nv === own)) return false;
+  const nD = ctx.exterior[nv];
+  if (!nD) return true;
+  if (isOpaqueCube(nD) || (desc.material === 'glass' && nv === own)) return false;
   // Distant tiers read foliage as a shell: faces between cutout leaf voxels are never seen.
   if (shadesLeaves(desc) && shadesLeaves(nD) && nD.shape === 'full') return false;
   return nD.shape !== 'pane' && nD.shape !== 'door';
@@ -233,13 +235,8 @@ const resolveKeyId = (ctx: LodCtx, vox: number, dir: CubeFaceDirection, dirIdx: 
   const slot = vox * 6 + dirIdx;
   const cached = ctx.voxDirKey[slot]!;
   if (cached !== 0) return cached;
-  const desc = ctx.descs[vox]!;
-  if (
-    (desc.shape !== 'full' && desc.shape !== 'slab') ||
-    desc.foliage ||
-    desc.furniture ||
-    desc.zone === 'interior'
-  ) {
+  const desc = ctx.exterior[vox];
+  if (!desc || (desc.shape !== 'full' && desc.shape !== 'slab') || desc.foliage) {
     return (ctx.voxDirKey[slot] = -1);
   }
   const state = ctx.states[vox]!;
@@ -271,7 +268,7 @@ const visibleSlabFace = (ctx: LodCtx, spec: LocalBoxSpec, vox: number, dir: Cube
   if (
     isBoxBoundaryOccluded(
       ctx.grid,
-      ctx.descs,
+      ctx.exterior,
       ctx.grid.size[1],
       'slab',
       null,
@@ -451,7 +448,7 @@ const emitQuads = (
       spec
         ? isBoxBoundaryOccluded(
             ctx.grid,
-            ctx.descs,
+            ctx.exterior,
             sz[1],
             own.shape,
             null,
@@ -505,8 +502,8 @@ const emitSubvoxelBoxes = (
 const isEligibleNonFull = (ctx: LodCtx, idx: number, x: number, y: number, z: number): boolean => {
   const v = readCell(ctx.grid.voxels, idx);
   if (v <= 0 || ctx.grid.customTags.has(idx)) return false;
-  const desc = ctx.descs[v]!;
-  if (desc.shape === 'full' || desc.furniture || desc.zone === 'interior') return false;
+  const desc = ctx.exterior[v];
+  if (!desc || desc.shape === 'full') return false;
   return !(ctx.hasEnc && isInteriorRoomAirCell(ctx.grid, x, y, z));
 };
 
@@ -681,6 +678,7 @@ export const buildStructureLodLevels = (
     strides: [1, layerSize, w],
     hasEnc,
     descs,
+    exterior: descs.map((d) => (d.furniture || d.zone === 'interior' ? undefined : d)),
     states,
     light: lighting,
     ext,
