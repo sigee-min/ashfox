@@ -466,6 +466,7 @@ const reservePeaks = (parts: Region[], required: Set<string>, peaks: Set<string>
         const size = sub3(p.max, p.min);
         if (upright) peaks.add(p.node.id);
         if (
+          edge.length === 1 ||
           pair ||
           (area(p) === area(edge[0]!) && axes.every((i) => i === axis || size[i] < size[axis]))
         )
