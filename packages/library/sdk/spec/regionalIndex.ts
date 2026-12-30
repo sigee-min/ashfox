@@ -1986,7 +1986,7 @@ export function regionalContainerGroup({
 }
 
 /** Advance in physical byte order. A container may cross tile records, never a gap. */
-export function regionalContainerCursor() {
+export function regionalContainerCursor(firstOffset = 0) {
   const seen = new Set<string>();
   let current: RegionalFileRef | undefined;
   let end = 0;
@@ -1999,8 +1999,8 @@ export function regionalContainerCursor() {
       if (seen.has(file.path) || seen.size >= WORLD_DELIVERY_MAX_FILES)
         fail('invalid regional container count or order');
       seen.add(file.path);
+      end = current ? 0 : firstOffset;
       current = file;
-      end = 0;
     }
     if (current.bytes !== file.bytes || current.sha256 !== file.sha256)
       fail('inconsistent regional container');

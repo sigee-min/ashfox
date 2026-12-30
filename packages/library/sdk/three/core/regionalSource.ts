@@ -9,6 +9,7 @@
 import {
   joinRegionalFile,
   readRegionalIndex,
+  regionalContainerCursor,
   readRegionalLine,
   checkRegionalSections,
   checkRegionalSupport,
@@ -249,13 +250,15 @@ function regionalResponse(
   if (!range) return body;
   if (response.status === 206) {
     const span = response.headers.get('Content-Range');
+    const end = range.offset + range.length;
+    const total = span?.split('/')[1];
     if (
       body.length !== range.length ||
-      (span &&
-        (!span.startsWith(
-          'bytes ' + range.offset + '-' + (range.offset + range.length - 1) + '/',
-        ) ||
-          (range.bytes !== undefined && !span.endsWith('/' + range.bytes))))
+      (span !== null &&
+        (span !== `bytes ${range.offset}-${end - 1}/${total}` ||
+          !Number.isSafeInteger(Number(total)) ||
+          Number(total) < end ||
+          (range.bytes !== undefined && Number(total) !== range.bytes)))
     )
       failSource('wrong range for ' + from);
     return body;
@@ -517,15 +520,21 @@ const readLeaves = async (
   const lines = await Promise.all(
     pages.filter((p) => p.kind === 'tiles' && intersects(p)).map((p) => read(p)),
   );
-  for (const bytes of lines)
+  for (const bytes of lines) {
+    // A page may start and end inside a container. Its internal ranges still abut.
+    let cursor: ReturnType<typeof regionalContainerCursor> | undefined;
     for (const line of decode(bytes).trimEnd().split('\n')) {
       const record = readRegionalLine(line);
       if ('tile' in record) {
+        cursor ??= regionalContainerCursor(record.tile.sections.mesh!.offset);
+        cursor.tile(record.tile);
         const { level, x, z } = record.tile;
         const key = regionalTileKey(level, x, z);
+        if (tiles.has(key)) failSource('duplicate spawn leaf');
         if (keys.has(key)) tiles.set(key, record.tile);
       }
     }
+  }
   if (keys.size !== tiles.size) failSource('missing spawn leaf');
   return tiles;
 };

@@ -1,5 +1,5 @@
 import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
-import { blockMasks, checkBlockNames } from './files';
+import { blockMasks, checkBlockNames, checkedRange } from './files';
 import { createHash } from 'node:crypto';
 import type {
   RegionalHeader,
@@ -56,17 +56,8 @@ export function voxelInputOf(
 ) {
   const data = directory.packs.flatMap(({ file, ranges }) => {
     const bytes = read(file.path);
-    return ranges.map(({ offset, length, sha256 }) => {
-      const part = bytes.subarray(offset, offset + length);
-      if (
-        part.length !== length ||
-        'sha256:' + createHash('sha256').update(part).digest('hex') !== sha256
-      )
-        throw new BuildFailure(
-          'quality.gate',
-          `World gate: ${file.path} has a broken brick range`,
-          3,
-        );
+    return ranges.map((range) => {
+      const part = checkedRange(bytes, range, file.path + ' has a broken brick range');
       return new DataView(part.buffer, part.byteOffset, part.byteLength);
     });
   });

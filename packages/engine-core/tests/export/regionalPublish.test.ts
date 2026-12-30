@@ -57,6 +57,22 @@ registerTest(
     assert.equal(sparse.field.top, 2408);
     assert.equal(bands(`volume a { ${sweep} } volume b { ${sweep} }`).field.top, sparse.field.top);
     assert.throws(() => bands(`volume ridge { op = union; ${extent} }`), /span.*budget/);
+    const presets = (n: number) => {
+      const ids = Array.from({ length: n }, (_, i) => 'p' + i);
+      const sources = ids.map((id) => source.replace('alpine', id).replace('k.coast', 'k.' + id));
+      const rows = ids.map(
+        (id) =>
+          `export terrain ${id} { base = 7m; relief = 0m; sea = 0m; top = ground.GrassTopSurface; }`,
+      );
+      return readRegionalWorld(
+        regionalSource({
+          'a/w.ashfox': plain.replace('preview', sources.join(' ') + ' preview'),
+          'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; ${COAST_TERRAIN} ${rows.join(' ')} }`,
+        }),
+      ).intent.terrains.length;
+    };
+    assert.equal(presets(15), 16);
+    assert.throws(() => presets(16), /contributor limit/);
     const section = (erosion: number) => {
       const cut = `terrain layer { preset = k.coast; size = (64m, 32m);
         at = (0m, 0m, 0m); frame = world; priority = 12; erosion = ${erosion}; profile = canyon;

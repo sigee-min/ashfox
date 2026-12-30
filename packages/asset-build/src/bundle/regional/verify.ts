@@ -28,7 +28,7 @@ import type {
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
 import { voxelInputOf } from './voxels';
-import { refuse } from './files';
+import { checkSections, refuse } from './files';
 import { assertGrounds, checkGroundHere, createWorldGate } from './gate';
 import type { CheckGround, Built, GroundTask } from './gate';
 
@@ -83,11 +83,7 @@ const checkTile = (
 ): Built[] => {
   const pack = named.get(tile.pack.path)!;
   checkRegionalSections(tile, bounds);
-  for (const [name, { offset, length, sha256 }] of Object.entries(tile.sections)) {
-    const digest =
-      length === pack.length ? tile.pack.sha256 : sha256Of(pack.subarray(offset, offset + length));
-    if (digest !== sha256) refuse(`${tile.pack.path} has a broken ${name} section`);
-  }
+  checkSections(tile, pack);
   const d = tile.voxels;
   const input = d && voxelInputOf(d, (path) => named.get(path)!);
   return gate?.(tile, pack, input, placements) ?? [];

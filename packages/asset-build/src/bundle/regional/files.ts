@@ -10,6 +10,8 @@ import {
 } from '../../../../library/sdk/spec/regionalIndex';
 import type {
   RegionalPointer,
+  RegionalRange,
+  RegionalTileRecord,
   RegionalHeader,
   RegionalFileRef,
   RegionalVoxelDirectory,
@@ -45,6 +47,41 @@ export function checkBlockNames(
     if (masks.has(block)) refuse('ambiguous block ' + block);
 }
 
+export function checkedRange(
+  bytes: Uint8Array,
+  { offset, length, sha256 }: RegionalRange,
+  label: string,
+) {
+  const part = bytes.subarray(offset, offset + length);
+  if (part.length !== length || 'sha256:' + digest(part) !== sha256) refuse(label);
+  return part;
+}
+
+export function checkSections(tile: RegionalTileRecord, bytes: Uint8Array) {
+  for (const [name, range] of Object.entries(tile.sections))
+    checkedRange(bytes, range, tile.pack.path + ' has a broken ' + name + ' section');
+}
+
+function checkContainers(tiles: Iterable<RegionalTileRecord>, read: (path: string) => Uint8Array) {
+  let last: { path: string; bytes: Uint8Array } | undefined;
+  const load = (ref: RegionalFileRef) => {
+    if (last?.path === ref.path) return last.bytes;
+    const bytes = read(ref.path);
+    if (bytes.length !== ref.bytes || 'sha256:' + digest(bytes) !== ref.sha256)
+      refuse('invalid regional container ' + ref.path);
+    last = { path: ref.path, bytes };
+    return bytes;
+  };
+  for (const tile of tiles) {
+    checkSections(tile, load(tile.pack));
+    for (const { file, ranges } of tile.voxels?.packs ?? []) {
+      const bytes = load(file);
+      for (const range of ranges)
+        checkedRange(bytes, range, file.path + ' has a broken brick range');
+    }
+  }
+}
+
 /**
  * A world directory holds `current.json` and exactly the files the index of its generation names,
  * in parts where they lie so.
@@ -70,25 +107,16 @@ export const checkWorldFiles = (
     return read(under + path);
   };
   const bytes = joinRegionalFile(index, part);
-  if (digest(bytes) !== generation) refuse('wrong regional index digest');
   const listed = readRegionalIndex(decodeStrictUtf8(bytes));
   const masks = blockMasks(listed.header, (file) => joinRegionalFile(file, part));
   for (const { voxels } of listed.header.archetypes) if (voxels) checkBlockNames(voxels, masks);
   for (const { voxels } of listed.tiles.values()) if (voxels) checkBlockNames(voxels, masks);
+  if (digest(bytes) !== generation) refuse('wrong regional index digest');
   const named = regionalGenerationFiles(listed, pointer).flatMap(regionalPartPaths);
   const expected = new Set(['current.json', ...named.map((path) => under + path)]);
   const missing = [...expected].find((path) => !actual.has(path));
   if (missing) refuse(`${missing} is missing`);
-  const checked = new Set<string>();
-  for (const tile of listed.tiles.values()) {
-    for (const ref of [tile.pack, ...(tile.voxels?.packs.map((p) => p.file) ?? [])]) {
-      if (checked.has(ref.path)) continue;
-      const content = part(ref.path);
-      if (content.length !== ref.bytes || 'sha256:' + digest(content) !== ref.sha256)
-        refuse('invalid regional container ' + ref.path);
-      checked.add(ref.path);
-    }
-  }
+  checkContainers(listed.tiles.values(), part);
   const unlisted = files.find((path) => !expected.has(path));
   if (unlisted) refuse(`${unlisted} is not listed by the index`);
 };

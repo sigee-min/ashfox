@@ -297,7 +297,7 @@ const runSharedBuildBatch = async (
     if (worlds.some((e) => e.worldStructures?.length))
       spool = mkdtempSync(join(tmpdir(), 'ashfox-structures-'));
     const structures = spool
-      ? await stageStructures(spool, worlds, pool, executor, batchSignal, options?.settings)
+      ? await stageStructures(spool, worlds, executor, batchSignal, options?.settings)
       : undefined;
     const jobs = scheduleBuildJobs(
       structures,
@@ -331,7 +331,6 @@ const runSharedBuildBatch = async (
 const stageStructures = async (
   root: string,
   entries: readonly PlannedEntry[],
-  pool: WorkerPoolHandle,
   executor: DomainBuildExecutor,
   signal: AbortSignal,
   settings?: AshfoxSettingsOverride,
@@ -342,6 +341,9 @@ const stageStructures = async (
   const products = new Map<string, string>();
   const tasks: PrepareStructures[] = [];
   const workers = resolveWorkerCount(paths.size);
+  // Free the compiler isolates before the world opens its tile pool. A
+  // short final batch stays on the same workers as the preceding solves.
+  const pool = createWorkerPool(executor.workerModulePath, 1, signal, workers, workers > 1);
   const budget = 512 * 1024 * 1024;
   let held = 0;
   // Cold reserve per product covers the observed 35-structure census
@@ -358,28 +360,36 @@ const stageStructures = async (
     tasks.length = 0;
     held = 0;
   };
-  for (const [path, entry] of paths) {
-    assertNotAborted(signal);
-    const task: PrepareStructures = {
-      kind: 'prepare-structures',
-      settings,
-      path,
-      destination: join(root, String(products.size + tasks.length)),
-      configuration: entry.subConfigJson,
-      files: entry.files,
-      assetModules: entry.modules.assets(entry.files),
-    };
-    const input = serialize(task).length;
-    // Snapshot, decoded geometry and texture data, and the serialization buffer.
-    if (tasks.length && (tasks.length === workers || held + input + 3 * peak > budget))
-      await flush();
-    if (input + 3 * peak > budget)
-      throw new BuildFailure('output.budget', 'Structure worker input exceeds the build budget', 3);
-    tasks.push(task);
-    held += input + 3 * peak;
+  try {
+    for (const [path, entry] of paths) {
+      assertNotAborted(signal);
+      const task: PrepareStructures = {
+        kind: 'prepare-structures',
+        settings,
+        path,
+        destination: join(root, String(products.size + tasks.length)),
+        configuration: entry.subConfigJson,
+        files: entry.files,
+        assetModules: entry.modules.assets(entry.files),
+      };
+      const input = serialize(task).length;
+      // Snapshot, decoded geometry and texture data, and the serialization buffer.
+      if (tasks.length && (tasks.length === workers || held + input + 3 * peak > budget))
+        await flush();
+      if (input + 3 * peak > budget)
+        throw new BuildFailure(
+          'output.budget',
+          'Structure worker input exceeds the build budget',
+          3,
+        );
+      tasks.push(task);
+      held += input + 3 * peak;
+    }
+    if (tasks.length) await flush();
+    return products;
+  } finally {
+    await pool.close();
   }
-  if (tasks.length) await flush();
-  return products;
 };
 
 const scheduleBuildJobs = (

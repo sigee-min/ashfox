@@ -258,6 +258,8 @@ const limits = async (published: string, root: string): Promise<void> => {
       { ...brick, ranges: [{ ...range, sha256: named(pack).sha256 }, ...brick.ranges.slice(1)] },
       /brick range/,
     ],
+    [mesh!, { ...mesh!, offset: Number.MAX_SAFE_INTEGER }, /past its pack|range/],
+    [nav!, { ...nav!, offset: mesh!.offset }, /range/],
     [file, { ...file, bytes: file.bytes + 1 }, /holds .* bytes/],
     [file, { ...file, sha256: named(pack).sha256 }, /digest/],
   ] as const) {
