@@ -254,7 +254,7 @@ const emitWindowShutters = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProf
 export const emitWindowAndDoorTrims = (t: TrimCtx): number => {
   let count = 0;
   for (const op of t.ctx.grid.openings) {
-    const prof = resolveRoomTrimProfile(t.ctx.grid, op.room, t.profile);
+    const prof = resolveRoomTrimProfile(t.ctx.grid, op.enclosedRoom, t.profile);
     const o = prof.opening;
     const tile = op.kind === 'arch' || op.kind === 'arcade' ? o.arch_tile : o.jamb_tile;
     count += emitOpeningJambs(t, op, tile, o.jamb_depth);
