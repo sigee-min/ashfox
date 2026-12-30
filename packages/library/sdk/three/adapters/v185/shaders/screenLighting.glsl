@@ -32,6 +32,17 @@ bool ashfoxSlIsExcluded(vec4 mat, vec4 em) {
   return (mat.b > 0.5 && mat.a < 0.002) || em.a > 0.5;
 }
 
+// Group each phase into eight adjacent columns without splitting derivative
+// quads. Swapping x bits 1 and 3 with row parity is its own inverse, so the
+// first bilateral pass uses the same mapping to read the trace scratch.
+ivec2 ashfoxSlTracePixel(ivec2 p, int width) {
+  if ((p.x | 15) < width) {
+    int flip = ((p.x >> 1) ^ (p.x >> 3) ^ (p.y >> 1)) & 1;
+    p.x ^= flip * 10;
+  }
+  return p;
+}
+
 // @section quadVert
 out vec2 vUv;
 void main() {
@@ -73,7 +84,6 @@ uniform vec4 uAshfoxAreaLightColorExt[8];
 uniform float toneMappingExposure;
 uniform vec3 uAshfoxRaySunColor;
 
-in vec2 vUv;
 out vec4 outScreenLight;
 
 vec4 ashfoxSlFetchGiCell(float slot, vec3 cell, float stride, float cols) {
@@ -121,26 +131,44 @@ vec4 ashfoxSlSampleVoxelGi(vec3 viewPos, vec3 viewNorm) {
 }
 
 void main() {
-  vec4 dn = texture(uDepthNormalTex, vUv);
+  ivec2 size = textureSize(uDepthNormalTex, 0);
+  ivec2 pixel = ashfoxSlTracePixel(ivec2(gl_FragCoord.xy), size.x);
+  vec2 samplePos = vec2(pixel) + 0.5;
+  vec2 uv = samplePos * uTexelSize;
+  vec4 dn = texelFetch(uDepthNormalTex, pixel, 0);
   float depthM = dn.a;
-  vec3 viewPos = ashfoxSlReconstructView(vUv, depthM, uInvProj);
+  vec3 viewPos = ashfoxSlReconstructView(uv, depthM, uInvProj);
   vec3 geom = ashfoxSlSafeNorm(cross(dFdx(viewPos), dFdy(viewPos)));
   if (depthM <= 0.0) {
     outScreenLight = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
-  vec4 mat = texture(uMaterialTex, vUv);
-  vec4 em = texture(uEmissiveTex, vUv);
+  vec4 mat = texture(uMaterialTex, uv);
+  vec4 em = texture(uEmissiveTex, uv);
   if (ashfoxSlIsExcluded(mat, em)) {
     outScreenLight = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
 
   vec3 viewNorm = ashfoxSlSafeNorm(dn.rgb);
+  // Alternate 2x2 quads. A skipped pixel must have a traced neighbour in
+  // the horizontal filter on the same surface, even when history is rejected.
+  if ((((pixel.x ^ pixel.y) >> 1) & 1) != (int(uFramePhase) & 1)) {
+    ivec2 peer = pixel + ivec2((pixel.x & 1) == 0 ? -1 : 1, 0);
+    if (peer.x >= 0 && peer.x < size.x) {
+      vec4 other = texelFetch(uDepthNormalTex, peer, 0);
+      if (other.a > 0.0 && abs(depthM - other.a) < max(0.04, depthM * 0.015)
+          && dot(viewNorm, ashfoxSlSafeNorm(other.rgb)) > 0.95
+          && !ashfoxSlIsExcluded(texelFetch(uMaterialTex, peer, 0), texelFetch(uEmissiveTex, peer, 0))) {
+        outScreenLight = vec4(0.0);
+        return;
+      }
+    }
+  }
   bool room = ashfoxViewRoomWeight(viewPos, geom) == 1.0;
   vec3 originPos = viewPos + geom * max(0.03, depthM * 0.008);
-  float jitterAng = ashfoxSlIgn(gl_FragCoord.xy, uFramePhase);
-  float jitterDist = ashfoxSlIgn(gl_FragCoord.xy + vec2(37.0, 17.0), uFramePhase);
+  float jitterAng = ashfoxSlIgn(samplePos, uFramePhase);
+  float jitterDist = ashfoxSlIgn(samplePos + vec2(37.0, 17.0), uFramePhase);
   float pxScale = 0.5 / max(uTexelSize.y, 1e-4);
   float radiusPx = clamp((uRadiusM / max(depthM, 0.5)) * pxScale, 6.0, 96.0);
   float dirs = float(max(uDirections, 1));
@@ -162,7 +190,7 @@ void main() {
     for (int s = 1; s <= 6; s++) {
       if (s > uSteps) break;
       float frac = clamp((float(s) - jitterDist) / steps, 0.08, 1.0);
-      vec2 sUv = clamp(vUv + dir2 * (radiusPx * frac) * uTexelSize, vec2(0.0), vec2(1.0));
+      vec2 sUv = clamp(uv + dir2 * (radiusPx * frac) * uTexelSize, vec2(0.0), vec2(1.0));
       vec4 sDn = texture(uDepthNormalTex, sUv);
       if (sDn.a <= 0.0) continue;
       vec3 sPos = ashfoxSlReconstructView(sUv, sDn.a, uInvProj);
@@ -247,7 +275,7 @@ void main() {
       vec3 bitW = cross(worldNorm, tanW);
       // Ray bricks carry albedo, occupancy and emission but no face sky.
       // Use the committed receiver sample, including for off-screen hits.
-      float faceSky = 1.0 + min(0.0, texture(uVelocityTex, vUv).a);
+      float faceSky = 1.0 + min(0.0, texture(uVelocityTex, uv).a);
       vec3 giRayAccum = vec3(0.0);
       float resolvedRays = 0.0;
       float giReach = min(uAshfoxRayMaxReach, 10.0);
@@ -356,34 +384,36 @@ uniform highp sampler2D uDepthNormalTex;
 uniform highp sampler2D uMaterialTex;
 uniform highp sampler2D uEmissiveTex;
 uniform vec2 uAxis;
-uniform vec2 uTexelSize;
 
 in vec2 vUv;
 out vec4 outScreenLight;
 
 void main() {
   vec4 cDn = texture(uDepthNormalTex, vUv);
-  vec4 cVal = texture(uSourceTex, vUv);
   if (cDn.a <= 0.0 || ashfoxSlIsExcluded(texture(uMaterialTex, vUv), texture(uEmissiveTex, vUv))) {
     outScreenLight = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
   vec3 cNorm = ashfoxSlSafeNorm(cDn.rgb);
   float sigmaM = max(0.08, cDn.a * 0.045);
-  vec4 acc = cVal;
-  float wSum = 1.0;
+  ivec2 size = textureSize(uSourceTex, 0);
+  vec4 acc = vec4(0.0);
+  float wSum = 0.0;
   for (int i = -3; i <= 3; i++) {
-    if (i == 0) continue;
-    vec2 tuv = clamp(vUv + uAxis * uTexelSize * float(i), vec2(0.0), vec2(1.0));
-    vec4 tDn = texture(uDepthNormalTex, tuv);
+    ivec2 p = clamp(ivec2(gl_FragCoord.xy) + ivec2(uAxis) * i, ivec2(0), size - 1);
+    ivec2 source = uAxis.x > 0.0 ? ashfoxSlTracePixel(p, size.x) : p;
+    vec4 tap = texelFetch(uSourceTex, source, 0);
+    // Valid contact visibility is at least 0.2. Zero marks an untraced tap.
+    if (tap.a == 0.0) continue;
+    vec4 tDn = texelFetch(uDepthNormalTex, p, 0);
     if (tDn.a <= 0.0) continue;
-    if (ashfoxSlIsExcluded(texture(uMaterialTex, tuv), texture(uEmissiveTex, tuv))) continue;
+    if (ashfoxSlIsExcluded(texelFetch(uMaterialTex, p, 0), texelFetch(uEmissiveTex, p, 0))) continue;
     float wd = exp(-abs(cDn.a - tDn.a) / sigmaM);
     float wn = pow(clamp(dot(cNorm, ashfoxSlSafeNorm(tDn.rgb)), 0.0, 1.0), 16.0);
     int ai = abs(i);
-    float ws = ai == 1 ? 0.85 : (ai == 2 ? 0.55 : 0.28);
+    float ws = ai == 0 ? 1.0 : (ai == 1 ? 0.85 : (ai == 2 ? 0.55 : 0.28));
     float w = wd * wn * ws;
-    acc += texture(uSourceTex, tuv) * w;
+    acc += tap * w;
     wSum += w;
   }
   outScreenLight = acc / max(wSum, 1e-4);
