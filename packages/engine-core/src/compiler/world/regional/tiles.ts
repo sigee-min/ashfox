@@ -9,7 +9,7 @@ import { tileColumns, tileDecorations } from './columns';
 import { solidColumns } from '../../structure/bricks';
 import { worldCell } from './shape';
 import type { PlacedStructure, StructureShapeGrid } from './types';
-import { placedRuns, projectTerrain } from './volume';
+import { placedRuns, projectTerrain, type Run } from './volume';
 import { NO_EDITS } from './terrain';
 import type { FlightGroup, RegionalPlan, RegionalTile, TileContent, ZonePlan } from './types';
 
@@ -163,8 +163,8 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
   const references = [...(content?.structures ?? []), ...(content?.objects ?? [])].filter(
     (item) => !owned(item),
   );
-  const columns = tileColumns(plan, terrain, content);
   const solids = gradedRuns(plan, terrain, heights);
+  const columns = tileColumns(plan, terrain, content, solids);
   return {
     tile: terrain.tile,
     solids,
@@ -183,18 +183,29 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
 };
 
 /** A tile of ground beyond the domain: its terrain and water, and nothing of the plan on it. */
-export const exteriorTile = (plan: RegionalPlan, ground: RegionGround): RegionalTile => ({
-  tile: ground.tile,
-  solids: [],
-  media: tileMedia(plan, ground, ground.heights, []),
-  terrain: ground,
-  heights: ground.heights,
-  columns: tileColumns(plan, ground, undefined),
-  decorations: [],
-  ground: [],
-  contacts: [],
-  structures: [],
-  objects: [],
-  flights: [],
-  references: [],
-});
+export const exteriorTile = (
+  plan: RegionalPlan,
+  ground: RegionGround & { readonly gaps: ReadonlyMap<number, Run> },
+): RegionalTile => {
+  const solids: Run[][] = [];
+  for (const [at, gap] of ground.gaps)
+    solids[at] = [
+      { low: plan.field.floor, high: gap.low },
+      { low: gap.high, high: ground.heights[at]! },
+    ];
+  return {
+    tile: ground.tile,
+    solids,
+    media: tileMedia(plan, ground, ground.heights, solids),
+    terrain: ground,
+    heights: ground.heights,
+    columns: tileColumns(plan, ground, undefined, solids),
+    decorations: [],
+    ground: [],
+    contacts: [],
+    structures: [],
+    objects: [],
+    flights: [],
+    references: [],
+  };
+};
