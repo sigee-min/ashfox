@@ -29,6 +29,7 @@ import type { GltfGeometryOptions } from '../mesh/binary';
 import type { LinearRgb } from '../../../../textures/colorSpace';
 import { resolveLod2FaceColor } from './lodMat';
 import {
+  computeModelBoundsAndPartSizes,
   collectLodTextures,
   filterLodAnims,
   lodGeometryOptions,
@@ -97,9 +98,12 @@ const isLeafBone = (
     isIdentityScale(b.transform.scale),
   );
 
-const collectProtectedBones = (document: ProjectDocument): Set<string> => {
+const collectProtectedBones = (
+  document: ProjectDocument,
+  animated: ReadonlySet<string>,
+): Set<string> => {
   const protectedBones = new Set<string>();
-  for (const target of collectAnimatedNodeIds(document)) {
+  for (const target of animated) {
     let currId: string | null = target;
     while (currId !== null && !protectedBones.has(currId)) {
       protectedBones.add(currId);
@@ -177,12 +181,12 @@ const area = (box: ModelAabb) => {
 
 interface Detail extends ModelAabb {
   node: LodPartNode;
-  driver?: string;
+  driver: string;
+  binding?: string;
 }
 
 interface Region extends Detail {
   joint: BoneNode;
-  driver: string;
   binding: string;
 }
 
@@ -215,14 +219,13 @@ const figureChain = (
   return { joint, driver: frame.id, binding: binding ?? frame.id };
 };
 
-export const figureRegions = (
+const figureRegions = (
   doc: ProjectDocument,
   analysis: ModelBoundsAnalysis,
   lod: typeof MODEL_LOD,
+  animated: ReadonlySet<string>,
 ) => {
-  if (doc.states || isVehicle(lod)) return;
-  const animated = collectAnimatedNodeIds(doc);
-  if (!animated.size) return;
+  if (doc.states || isVehicle(lod) || !animated.size) return;
   const anatomy = Object.values(doc.scene.nodes).some(
     (n) => n.kind === 'bone' && (n.locomotion || n.limb || n.role === 'head'),
   );
@@ -240,6 +243,53 @@ export const figureRegions = (
   }
   if (!parts.some((p) => p.joint.limb || p.joint.role === 'head' || animated.has(p.driver))) return;
   return { parts, chains };
+};
+
+// Both tiers use the same bind-space geometry and joint ownership as the near mesh.
+export interface LodAnalysis extends ModelBoundsAnalysis {
+  animated: ReadonlySet<string>;
+  regions: ReturnType<typeof figureRegions>;
+  details: Detail[];
+  anchors: ReadonlyMap<string, string>;
+}
+
+// Only keyed transforms and live pose controls separate rigid frames.
+// The original joint remains addressable by reactions on retained geometry.
+const motionFrame = (doc: ProjectDocument, id: string, animated: ReadonlySet<string>) => {
+  for (
+    let n: SceneNode | undefined = doc.scene.nodes[id];
+    n;
+    n = n.parentId ? doc.scene.nodes[n.parentId] : undefined
+  ) {
+    if (animated.has(n.id)) return n.id;
+    if (n.kind === 'bone' && (n.aimWeight || n.lookWeight || n.limb === 'arm')) return n.id;
+  }
+  return '';
+};
+
+export const analyzeModelLod = (doc: ProjectDocument, lod: typeof MODEL_LOD): LodAnalysis => {
+  const bounds = computeModelBoundsAndPartSizes(doc);
+  const animated = collectAnimatedNodeIds(doc, true);
+  const regions = figureRegions(doc, bounds, lod, animated);
+  const details: Detail[] = [];
+  const anchors = new Map<string, string>();
+  const analysis = { ...bounds, animated, regions, details, anchors };
+  if (regions || doc.states) return analysis;
+  for (const p of bounds.parts.values()) {
+    const node = doc.scene.nodes[p.id]!;
+    if (!isLodPart(node) || (p.restHidden && !animated.size)) continue;
+    const binding = animated.size ? findDrivingJointId(doc, node, animated) : '';
+    if (binding === null) throw new Error('Missing mesh driver for ' + node.id);
+    const driver = binding && motionFrame(doc, binding, animated);
+    details.push({ ...(p.surface ?? p.box), node, driver, binding });
+    // A whole joint may fall below the model-wide volume threshold.
+    if (binding && p.triCount) {
+      const id = anchors.get(driver);
+      if (!id || p.volume > bounds.parts.get(id)!.volume) anchors.set(driver, p.id);
+    }
+  }
+  if (anchors.size === 1) anchors.delete('');
+  return analysis;
 };
 
 // Removing a bridge can detach a small boot just as easily as a large head.
@@ -603,7 +653,7 @@ const isVehicle = (lod: typeof MODEL_LOD) => 'kind' in lod && lod.kind === 'vehi
 /** Reserve the surfaces addressed by paint tracks before spending the remaining triangle budget. */
 const texturedParts = (
   document: ProjectDocument,
-  analysis: ModelBoundsAnalysis,
+  analysis: LodAnalysis,
   protectedBones: Set<string>,
   lod: typeof MODEL_LOD,
   regions: ProjectedFigure | undefined,
@@ -620,28 +670,25 @@ const texturedParts = (
         .join('/'),
     );
   }
-  let budget = analysis.lod0TriCount * lod.targetLod1Ratio;
-  if (isVehicle(lod)) return middleVehicle(document, analysis, owners, budget);
+  const budget = analysis.lod0TriCount * lod.targetLod1Ratio;
+  if (isVehicle(lod)) return middleVehicle(analysis, owners, budget);
   if (regions)
     return middleFigure(document, regions, owners, budget, protectedBones, analysis.worlds);
-  const parts = new Map(analysis.parts);
-  for (const id of owners) {
-    budget -= parts.get(id)?.triCount ?? 0;
-    parts.delete(id);
-  }
-  const { kept } = retainedDetails({ ...analysis, parts }, budget);
-  return new Map([...owners, ...kept].map((id) => [id, document.scene.nodes[id]!]));
+  const kept = detailSelection(analysis, budget, owners);
+  return new Map([...kept].map((id) => [id, document.scene.nodes[id]!]));
 };
 
 /** Produces a simplified LOD1 ProjectDocument by pruning small parts and flattening leaf bones. */
 export const buildModelLod1Document = (
   document: ProjectDocument,
   lod: typeof MODEL_LOD,
-  analysis: ModelBoundsAnalysis,
+  analysis: LodAnalysis,
   regions: ProjectedFigure | undefined,
 ): ProjectDocument => {
   const vis = analysis.visibleNodeIds;
-  const protectedBones = collectProtectedBones(document);
+  const protectedBones = collectProtectedBones(document, analysis.animated);
+  if (analysis.anchors.size)
+    for (const p of analysis.details) if (p.binding) protectedBones.add(p.binding);
   const selected = texturedParts(document, analysis, protectedBones, lod, regions);
   const kept = new Set(selected.keys());
   const flat = isVehicle(lod)
@@ -1254,7 +1301,6 @@ const bindFarVertices = (
 interface VehiclePart extends Detail {
   triangles: number;
   slab: boolean;
-  driver: string;
   volume: number;
 }
 
@@ -1294,25 +1340,19 @@ const joinSlabs = (groups: VehiclePart[][], axis: 0 | 1 | 2) => {
   return merged;
 };
 
-const vehicleParts = (
-  doc: ProjectDocument,
-  a: ModelBoundsAnalysis,
-  animated: ReadonlySet<string>,
-) => {
+const vehicleParts = (a: LodAnalysis) => {
   const parts: VehiclePart[] = [];
-  for (const p of a.parts.values()) {
-    const node = doc.scene.nodes[p.id]!;
-    if (!isLodPart(node) || !p.triCount || (p.restHidden && !animated.size)) continue;
-    const driver = animated.size ? findDrivingJointId(doc, node, animated) : '';
-    if (driver === null) throw new Error('Missing vehicle mesh driver for ' + node.id);
-    const box = p.surface ?? p.box;
+  for (const box of a.details) {
+    const { node } = box;
+    const p = a.parts.get(node.id)!;
+    if (!p.triCount) continue;
     const [x, y, z] = sub3(box.max, box.min);
     const slab =
       node.kind === 'cube' &&
       node.geometryMode === 'axis-box' &&
       p.exposedTriangles === 12 &&
       Math.abs(x * y * z * 16 ** 3 - p.volume) < 1e-6;
-    parts.push({ ...box, node, driver, volume: p.volume, slab, triangles: p.triCount });
+    parts.push({ ...box, volume: p.volume, slab, triangles: p.triCount });
   }
   return parts;
 };
@@ -1451,51 +1491,53 @@ const compactVehicle = (
   }
 };
 
-const middleVehicle = (
-  doc: ProjectDocument,
-  a: ModelBoundsAnalysis,
-  owners: ReadonlySet<string>,
-  budget: number,
-) => {
-  const parts = vehicleParts(doc, a, collectAnimatedNodeIds(doc));
+const middleVehicle = (a: LodAnalysis, owners: ReadonlySet<string>, budget: number) => {
+  const parts = vehicleParts(a);
   for (const p of parts) if (owners.has(p.node.id)) p.slab = false;
   return texturedGroups(vehicleGroups(parts, budget, owners), a.worlds);
 };
 
-const detailSelection = (a: ModelBoundsAnalysis, budget: number) => {
-  const { kept, omitted } = retainedDetails(a, budget, true);
-  if (!omitted.length) return kept;
-  // A small connector can join two significant parts even when it was itself pruned.
-  const boxes = [...a.parts.values()]
-    .filter((p) => !p.restHidden)
-    .map((p) => ({ ...(p.surface ?? p.box), id: p.id }));
-  for (const group of connectedGroups(boxes)) {
-    if (group.some((p) => kept.has(p.id))) continue;
-    const ids = new Set(group.map((p) => p.id));
-    const largest = omitted.find((p) => ids.has(p.id));
-    if (largest) kept.add(largest.id);
+const detailSelection = (a: LodAnalysis, budget: number, owners?: ReadonlySet<string>) => {
+  const parts = new Map(a.parts);
+  const required = new Set([...(owners ?? []), ...a.anchors.values()]);
+  for (const id of required) {
+    budget -= parts.get(id)?.triCount ?? 0;
+    parts.delete(id);
+  }
+  const { kept, omitted } = retainedDetails({ ...a, parts }, budget, !owners && !a.anchors.size);
+  // The ranked prefix allows two parts even in a tiny model. Count reserved
+  // drivers towards that minimum before spending any remaining triangles.
+  if (a.anchors.size)
+    for (const id of kept) {
+      budget -= parts.get(id)!.triCount;
+      if (budget < 0) kept.delete(id);
+    }
+  for (const id of required) kept.add(id);
+  if (owners || !omitted.length) return kept;
+  // A pruned connector only joins parts within its own rigid frame.
+  for (const group of connectedGroups(
+    a.details,
+    0,
+    (p, q) => p.driver === q.driver && touches(p, q),
+  )) {
+    if (group.some((p) => kept.has(p.node.id))) continue;
+    const ids = new Set(group.map((p) => p.node.id));
+    const part = omitted.find((p) => ids.has(p.id));
+    if (part) kept.add(part.id);
   }
   return kept;
 };
 
-const detailGroups = (doc: ProjectDocument, a: ModelBoundsAnalysis, kept: ReadonlySet<string>) => {
-  const groups: Detail[][] = [];
-  for (const p of a.parts.values()) {
-    const node = doc.scene.nodes[p.id]!;
-    if (kept.has(p.id) && isLodPart(node)) groups.push([{ ...(p.surface ?? p.box), node }]);
-  }
-  return groups;
-};
-
 // A short trim plate may go, but never open a new gap through a supporting post.
 const reduceDetails = (groups: Detail[][], kept: Set<string>) => {
-  const bounds = envelope(groups.flat());
+  const all = groups.flat();
+  const bounds = envelope(all);
   const supports = (p: Detail) => p.min[1] === bounds.min[1];
-  const parts = groups.flat();
   for (const id of [...kept].reverse()) {
     const i = groups.findIndex((g) => g.length === 1 && g[0]!.node.id === id);
     if (i < 0) continue;
     const p = groups[i]![0]!;
+    const parts = all.filter((q) => q.driver === p.driver);
     if (supports(p) || separates(parts, p)) continue;
     const rest = parts.filter((q) => p !== q);
     if (!rest.some((q) => touches(p, q))) continue;
@@ -1508,49 +1550,70 @@ const reduceDetails = (groups: Detail[][], kept: Set<string>) => {
     groups.splice(i, 1);
     return kept.delete(id);
   }
-  return mergeContact(groups, supports);
+  return mergeContact(groups, supports, (a, b) => a[0]!.driver === b[0]!.driver);
 };
 
-const appendDetails = (
-  ctx: Lod2Ctx,
-  groups: Detail[][],
-  animated: ReadonlySet<string> | undefined,
-  simplify: boolean,
-) => {
-  const skin: ModelLod2Mesh['skin'] = animated?.size ? { jointIds: [], joints: [] } : undefined;
+const appendDetails = (ctx: Lod2Ctx, groups: Detail[][], simplify: boolean) => {
+  const skin: ModelLod2Mesh['skin'] = { jointIds: [], joints: [] };
   for (const group of groups) {
     const { node } = group[0]!;
     if (group.length > 1 || (simplify && node.kind === 'cylinder'))
       boxFaces(ctx, envelope(group), regionColor(ctx, group));
     else appendLod2Prims(ctx, node, ctx.worlds.get(node.id)!);
-    if (skin) bindFarVertices(ctx, skin, group[0]!.driver!);
+    const part = group[0]!;
+    const joint = group.length > 1 && part.driver ? part.driver : part.binding;
+    if (joint) bindFarVertices(ctx, skin, joint);
   }
-  return skin;
+  return skin.joints.length ? skin : undefined;
 };
+
+// Exact geometry first, then same-frame contact merges. When the drivers
+// alone need more faces than fit, spend walls on their separate outlines.
+function* detailPlans(
+  doc: ProjectDocument,
+  a: LodAnalysis,
+  groups: Detail[][],
+  kept: Set<string>,
+  budget: number,
+  vehicle: boolean,
+) {
+  yield undefined;
+  if (vehicle) return;
+  while (reduceDetails(groups, kept)) yield undefined;
+  if (!a.anchors.size) return;
+  const parts: Region[] = [];
+  for (const group of groups)
+    for (const part of group) {
+      const joint = doc.scene.nodes[part.driver || part.binding!];
+      if (joint?.kind !== 'bone') return;
+      parts.push({ ...part, joint, binding: joint.id });
+    }
+  const outlines = figureGroups(parts, 2);
+  for (const reach of [0, ...reaches]) yield figureFaces(doc, outlines, budget, reach, a.worlds);
+}
 
 /** Supply baked silhouettes in coverage preference order. */
 export function* modelLod2Candidates(
   document: ProjectDocument,
   lod: typeof MODEL_LOD,
-  a: ModelBoundsAnalysis,
+  a: LodAnalysis,
   figure: ProjectedFigure | undefined,
 ): Generator<ModelLod2Mesh | { required: number; budget: number; missing?: string }> {
   const target = Math.min(Math.floor(a.lod0TriCount * lod.targetLod1Ratio), lod.maxLod2Triangles);
-  const animated = isVehicle(lod) ? collectAnimatedNodeIds(document) : undefined;
-  const vehicle = animated
-    ? vehicleGroups(vehicleParts(document, a, animated), lod.maxLod2Triangles)
-    : undefined;
+  const vehicle = isVehicle(lod) ? vehicleGroups(vehicleParts(a), lod.maxLod2Triangles) : undefined;
   const regions = figure?.parts;
   const parts = regions ?? vehicle?.flat();
   const kept = parts ? new Set(parts.map((p) => p.node.id)) : detailSelection(a, target);
-  const groups = vehicle ?? (regions ? [] : detailGroups(document, a, kept));
+  const groups =
+    vehicle ?? (regions ? [] : a.details.filter((p) => kept.has(p.node.id)).map((p) => [p]));
   const budget = regions && !('enforceLods' in lod) ? target : lod.maxLod2Triangles;
   const rasters: Lod2Ctx['rasters'] = new Map();
   const colorsCache: Lod2Ctx['colorsCache'] = new Map();
-  const plans = figure && farFigure(document, figure, budget, 'enforceLods' in lod, a.worlds);
-  for (;;) {
-    const plan = plans?.next();
-    if (plan?.done) return;
+  const plans = figure
+    ? farFigure(document, figure, budget, 'enforceLods' in lod, a.worlds)
+    : detailPlans(document, a, groups, kept, budget, !!vehicle);
+  let excess: { required: number; budget: number; missing?: string } | undefined;
+  for (const plan of plans) {
     const opts = lodGeometryOptions(
       compileOpaqueCubeFaceOcclusion(retainedPartsDocument(document, kept)),
     );
@@ -1566,16 +1629,16 @@ export function* modelLod2Candidates(
       indices: [],
     };
     const skin = plan
-      ? appendFigure(ctx, plan.value, budget)
-      : appendDetails(ctx, groups, animated, !!vehicle && a.lod0TriCount > budget);
+      ? appendFigure(ctx, plan, budget)
+      : appendDetails(ctx, groups, !!vehicle && a.lod0TriCount > budget);
     const { positions, normals, colors, indices } = ctx;
     const required = indices.length / 3;
-    if (required <= budget) {
-      yield { skin, positions, normals, colors, indices };
-      if (!plans) return;
-    } else if (regions || animated || !reduceDetails(groups, kept)) {
-      yield { required, budget, missing: ctx.missing };
-      return;
+    if (required > budget) {
+      excess = { required, budget, missing: ctx.missing };
+      continue;
     }
+    yield { skin, positions, normals, colors, indices, twoSided: !!plan };
+    if (!figure) return;
   }
+  if (excess) yield excess;
 }

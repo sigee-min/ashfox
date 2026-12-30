@@ -51,6 +51,7 @@ export interface ModelBoundsAnalysis {
   readonly lod0TriCount: number;
 }
 export interface ModelLod2Mesh {
+  readonly twoSided: boolean;
   readonly skin?: { jointIds: string[]; joints: number[] };
   readonly positions: readonly number[];
   readonly normals: readonly number[];
