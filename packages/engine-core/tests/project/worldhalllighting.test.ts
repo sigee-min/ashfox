@@ -9,11 +9,8 @@ registerTest(
       const d = tex.image.data as Uint8Array;
       return d[base + 3]! < 128 ? -Infinity : range[0] + ((d[base]! * 256 + d[base + 1]!) / 65535) * range[1];
     };
-    // A block of a placed hall: the two stand half a turn apart.
-    const spot = (slot: number, x: number, y: number, z: number): [number, number, number] => {
-      const at = halls[slot], s = 1 - at.turn;
-      return [at.x + s * x, at.y / 2 + y, at.z + s * z];
-    };
+    const spot = (slot: number, x: number, y: number, z: number) =>
+      new THREE.Vector3(x, y, z).applyMatrix4(halls[slot].pose).toArray();
         // 2b. Placed buildings stay packed & occluded on GPU.
         {
           const scene = new THREE.Scene();

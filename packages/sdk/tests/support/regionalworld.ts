@@ -166,6 +166,20 @@ if (!crypto.subtle) {
     Uint8Array.from(sha256ByteDigest(new Uint8Array(data)).slice(-64).match(/[0-9a-f]{2}/g)!, (hex) => parseInt(hex, 16));
   Object.defineProperty(crypto, 'subtle', { value: { digest } });
 }
+import { openRegionalSource, regionalPlacements } from './packages/library/sdk/three/core/regionalSource';
+async function publishedHalls(fetchFn) {
+  const source = await openRegionalSource('current.json', { fetchFn });
+  const {header,tiles} = source.index, records = [...tiles.values()];
+  const signal = new AbortController().signal;
+  const lots = await Promise.all(records.filter(t => !t.level && t.sections.placements)
+    .map(t => regionalPlacements(source, t, signal))).finally(() => source.residency.dispose());
+  const halls = lots.flat().filter(p => header.archetypes[p.archetype].id === 'kit.hall').map(p => {
+    const pose = new THREE.Matrix4().makeRotationY(p.turn*Math.PI/2).setPosition(p.x,p.y/2,p.z);
+    pose.premultiply(new THREE.Matrix4().makeScale(header.blockMeters,header.blockMeters,header.blockMeters));
+    return {...p, pose, design: header.archetypes[p.archetype]};
+  });
+  return { halls, records };
+}
 const regionalPage = async (fixture: any) => {
   const bytesOf = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   const unzipped = new Blob([bytesOf(fixture.gzip)]).stream().pipeThrough(new DecompressionStream('gzip'));
@@ -204,22 +218,11 @@ export const runHallScene = async (scene: string): Promise<void> => {
     ${REGIONAL_PAGE}
     export async function run(p: any) {
       const { fetchFn, transcoder, files } = await regionalPage(p.fixture);
-      // Camera targets belong to placements, independent of which fragments are resident.
-      const index = [...files.keys()].find(k => k.endsWith('/index.jsonl'))!;
-      const json = (data: Uint8Array) => new TextDecoder().decode(data);
-      const [header, ...records] = json(files.get(index)!).trim().split(String.fromCharCode(10)).map(line=>JSON.parse(line));
-      const halls = records.flatMap(tile => {
-        const range = tile.sections?.placements;
-        if (!range) return [];
-        const pack = files.get(index.slice(0, index.lastIndexOf('/') + 1) + tile.pack.path)!;
-        return JSON.parse(json(pack.subarray(range.offset, range.offset + range.length)));
-      }).filter(p => header.archetypes[p.archetype].id === 'kit.hall');
+      const { halls, records } = await publishedHalls(fetchFn);
       const hallBox = (root: THREE.Object3D, slot = 0) => {
-        const {x,y,z,turn,archetype} = halls[slot], {min,max} = header.archetypes[archetype].bounds;
-        const pose = new THREE.Matrix4().makeRotationY(turn*Math.PI/2).setPosition(x,y/2,z);
-        pose.premultiply(new THREE.Matrix4().makeScale(header.blockMeters,header.blockMeters,header.blockMeters));
+        const {pose, design: {bounds: {min,max}}} = halls[slot];
         root.updateWorldMatrix(true,false);
-        return new THREE.Box3(new THREE.Vector3(...min),new THREE.Vector3(...max)).applyMatrix4(pose.premultiply(root.matrixWorld));
+        return new THREE.Box3(new THREE.Vector3(...min),new THREE.Vector3(...max)).applyMatrix4(pose.clone().premultiply(root.matrixWorld));
       };
       const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(64, 64, false);

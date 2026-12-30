@@ -155,7 +155,8 @@ registerTest(
           });
           ok(access.has(0) && access.has(255), 'baked sky access ' + [...access].slice(0, 8));
           // A point under a roof is sheltered, one above it is not.
-          const x = -20.5, z = -42.5;
+          const { pose, design: {bounds: {min,max}} } = (await publishedHalls(fetchFn)).halls[0];
+          const {x,z} = new THREE.Vector3(...min).lerp(new THREE.Vector3(...max), 0.5).applyMatrix4(pose);
           const roof = w.pickBlock([x, 32, z], [0, -30, 0])!.cell[1];
           eq(w.queryWetExposureAt(x, roof - 1, z), 0, 'under the roof');
           eq(w.queryWetExposureAt(x, roof + 1, z), 1, 'above the roof');
