@@ -182,6 +182,22 @@ fn parity_layers_cues_rejection_sockets_and_1000_handles() {
     let mut body = sphere.clone();
     body["id"] = json!("body");
     body["multiplier"] = json!(1);
+    for (x, scale, width) in [
+        (0., 0.3, 0.002),
+        (2346., 1., 0.002),
+        (2346., 0.3, 0.002),
+        (9234., 0.3, 0.01),
+    ] {
+        cube["size"] = json!([width, width, width]);
+        let rig = read_document(&rig, &[], from_value(json!([body, cube])).unwrap()).unwrap();
+        let pose = Pose::from_world(&rig, vec![Mat4::IDENTITY]).unwrap();
+        let world = Mat4::from_translation(Vec3::X * x) * Mat4::from_scale(Vec3::splat(scale));
+        let zones = hitzones_at(&pose, world).unwrap();
+        let center = zones[1].transform.w_axis.truncate();
+        let pick = |p| match_zone(&zones, None, None, Some(p));
+        assert_eq!(pick(center), Some(1), "{x} {scale}");
+        assert_eq!(pick(center + Vec3::X * 0.1), Some(0));
+    }
     for (r, outside) in [(0.001, 0.003), (1., 1.000001), (2e19, 3e19)] {
         for (mut zone, cap) in [(sphere.clone(), false), (capsule.clone(), true)] {
             zone["radius"] = json!(r);

@@ -861,9 +861,12 @@ model b {
     const bone = 'tip';
     const hitRig = { nodes: [hit.bone, bone].map((id) => ({ extras: { ashfox: { id } } })) };
     const body = { ...hit, id: 'body', localCenter: [0, 0, 0] as const };
-    for (const shape of ['sphere', 'capsule'] as const) {
+    for (const shape of ['box', 'sphere', 'capsule'] as const) {
       const target = (radius: number) => {
-        const tip = { ...body, id: shape, bone, shape, radius, height: 4 * radius, multiplier: 2 };
+        const w = 2 * radius;
+        const dimensions =
+          shape === 'box' ? { size: [w, w, w] as const } : { radius, height: 4 * radius };
+        const tip = { ...body, id: shape, bone, shape, ...dimensions, multiplier: 2 };
         return sampler.readPoseRig(new Uint8Array(), [tip, body], hitRig).sample([]);
       };
       const small = target(0.001);
@@ -872,17 +875,23 @@ model b {
       assert.equal(sampler.poseHit(target(2e19), identity, [3e19, 0, 0]), undefined);
       assert.equal(sampler.poseHit(small, instance, [4.006, 1, 0])?.id, 'body');
       assert.equal(sampler.poseHit(small, instance, [4, 1, 0])?.id, shape);
-      for (const [x, s] of [
+      const rotated = [0, 2, 0, 0, -1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1];
+      assert.equal(sampler.poseHit(small, rotated, [0, 0.002, 0])?.id, shape);
+      assert.equal(sampler.poseHit(small, rotated, [0, -0.00204, 0])?.id, 'body');
+      for (const [x, s, pose = small] of [
         [10000, 1],
         [0, 0.3],
         [10000, 0.3],
+        [2346, 1],
+        [2346, 0.3],
+        [9234, 0.3, target(0.005)],
       ] as const) {
         const world = [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, 0, 0, 1];
-        const center = sampler.hitzonesAt(small, world)[0]!.transform.slice(12, 15);
-        assert.equal(sampler.poseHit(small, world, center)?.id, shape);
-        assert.equal(sampler.poseHit(small, world, [x + 0.01, 0, 0])?.id, 'body');
-        assert.equal(sampler.poseHit(small, world, center, undefined, body.bone)?.id, 'body');
-        assert.equal(sampler.poseHit(small, world, center, shape, body.bone)?.id, shape);
+        const center = sampler.hitzonesAt(pose, world)[0]!.transform.slice(12, 15);
+        assert.equal(sampler.poseHit(pose, world, center)?.id, shape);
+        assert.equal(sampler.poseHit(pose, world, [x + 0.01, 0, 0])?.id, 'body');
+        assert.equal(sampler.poseHit(pose, world, center, undefined, body.bone)?.id, 'body');
+        assert.equal(sampler.poseHit(pose, world, center, shape, body.bone)?.id, shape);
       }
     }
     const inherited = build(rigZone(shared + hip));
