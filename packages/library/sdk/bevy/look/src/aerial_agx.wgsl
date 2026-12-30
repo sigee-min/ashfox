@@ -23,6 +23,7 @@ struct AshfoxAerialAgxSettings {
     fog_params: vec4<f32>,
     // x = ref_y (m), y = clear_air_m, z = exposure_mul (1.0), w = has_depth (1.0 or 0.0)
     view_params: vec4<f32>,
+    planet: array<vec4<f32>, 4>,
     // xyz = sun direction toward sky, w = mie_halo
     sky_sun_dir: vec4<f32>,
     // xyz = sun linear color (sky-scaled), w = alpenglow
@@ -43,6 +44,10 @@ struct AshfoxAerialAgxSettings {
     // The sky table: three terms for each elevation, then the sun disc.
     sky_table: array<vec4<f32>, ASHFOX_SKY_ROWS * 3u + 1u>,
     water_extinction: vec4<f32>,
+}
+
+fn ashfoxPlanet(row: i32) -> vec4<f32> {
+    return settings.planet[row];
 }
 
 struct FullscreenVertexOutput {

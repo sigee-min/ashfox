@@ -1,6 +1,7 @@
 import regionalVectors from '../../../../library/sdk/spec/regionalVectors.json';
 import { compareText } from '@ashfox/internal-contracts';
 import { WORLD_LIGHT_BINDINGS } from '../../../../library/sdk/spec/lightBake';
+import { INSPECTION_PLANET } from '../../../../library/sdk/spec/atmo';
 import { STOCK_ART_TARGETS } from '../../../../library/sdk/spec/artDirection';
 import { POST_BLOOM, STOCK_QUALITY } from '../../../../library/sdk/spec/quality';
 import type { HookAstValue, HookSchemaDecl, HookSchemaField } from '../../hooks/contract';
@@ -420,8 +421,16 @@ const lightSpecRs = [
   '',
 ].join('\n');
 
-const qualityRs = `// Generated from spec/quality.ts and spec/artDirection.ts by emitBevySdk.
+const qualityRs = `// Generated from spec/quality.ts, spec/atmo.ts and spec/artDirection.ts by emitBevySdk.
 use super::{BloomPlan, QualityLevel};
+pub(super) const INSPECTION_PLANET: super::PlanetProfile = super::PlanetProfile {
+${Object.entries(INSPECTION_PLANET)
+  .map(([key, v]) => {
+    const literal = typeof v === 'number' ? rustFloat(v) : '[' + v.map(rustFloat).join(', ') + ']';
+    return '    ' + safeRustField(key) + ': ' + literal + ',';
+  })
+  .join('\n')}
+};
 pub(super) const CLEAR_AIR_M: f32 = ${STOCK_ART_TARGETS.clearAirMinM}_f32;
 impl Default for BloomPlan {
     fn default() -> Self {

@@ -303,10 +303,8 @@ fn ashfoxMiePhase(cosTheta: f32, g: f32) -> f32 {
   return 0.1193662 * (1.0 - g2) * (1.0 + cosTheta * cosTheta) / ((2.0 + g2) * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.001), 1.5));
 }
 
-const ASHFOX_ATMO_PLANET_R_KM: f32 = 6360.0;
-const ASHFOX_ATMO_TOP_R_KM: f32 = 6420.0;
-const ASHFOX_SUN_ANGULAR_RADIUS_RAD: f32 = 0.004654211;
-const ASHFOX_HORIZON_REFRAC_RAD: f32 = 0.009948377;
+// Planet rows: sphere radii (km) and solar angles (rad), Rayleigh and scale height,
+// Mie scattering/extinction and layer widths, ozone absorption and peak altitude.
 // Analytic distance from radius r along direction cosine mu to concentric sphere of radius targetR.
 fn ashfoxAtmoRayDist(r: f32, mu: f32, targetR: f32) -> f32 {
   var disc: f32 = r * r * (mu * mu - 1.0) + targetR * targetR;
@@ -316,13 +314,13 @@ fn ashfoxAtmoRayDist(r: f32, mu: f32, targetR: f32) -> f32 {
 // Local horizon depression acos(R/(R+h)) computed stably without float32 cancellation.
 fn ashfoxHorizonDipRad(heightKm: f32) -> f32 {
   var h: f32 = max(heightKm, 0.0);
-  var r: f32 = ASHFOX_ATMO_PLANET_R_KM + h;
-  return asin(clamp(sqrt(max(h * (2.0 * ASHFOX_ATMO_PLANET_R_KM + h), 0.0)) / r, 0.0, 1.0));
+  var r: f32 = ashfoxPlanet(0).x + h;
+  return asin(clamp(sqrt(max(h * (2.0 * ashfoxPlanet(0).x + h), 0.0)) / r, 0.0, 1.0));
 }
 
 // Exact circular solar disk fraction visible above the refracted curved planet horizon.
 fn ashfoxSolarDiskVisFromDip(dip: f32, sunEl: f32) -> f32 {
-  var x: f32 = (sunEl + dip + ASHFOX_HORIZON_REFRAC_RAD) / ASHFOX_SUN_ANGULAR_RADIUS_RAD;
+  var x: f32 = (sunEl + dip + ashfoxPlanet(0).w) / ashfoxPlanet(0).z;
   if (x >= 1.0) { return 1.0; }
   if (x <= -1.0) { return 0.0; }
   return clamp(0.5 + (x * sqrt(max(1.0 - x * x, 0.0)) + asin(x)) * 0.3183098861837907, 0.0, 1.0);
@@ -339,23 +337,23 @@ fn ashfoxSolarDiskVis(heightM: f32, sunDirY: f32) -> f32 {
 fn ashfoxRefractedSunMu(heightKm: f32, sunDirY: f32) -> f32 {
   var dip: f32 = ashfoxHorizonDipRad(heightKm);
   var sunEl: f32 = asin(clamp(sunDirY, -1.0, 1.0));
-  var refracEl: f32 = ASHFOX_HORIZON_REFRAC_RAD * (1.0 - smoothstep(0.0, 0.25, sunEl));
+  var refracEl: f32 = ashfoxPlanet(0).w * (1.0 - smoothstep(0.0, 0.25, sunEl));
   return sin(max(sunEl + refracEl, -dip));
 }
 
 // Optical depth along the sun ray (R, M, ozone) from the given count of quadratically spaced points.
 fn ashfoxSunOpticalDepth(r: f32, muSun: f32, samples: i32) -> vec3<f32> {
-  var tSun: f32 = ashfoxAtmoRayDist(r, muSun, ASHFOX_ATMO_TOP_R_KM);
+  var tSun: f32 = ashfoxAtmoRayDist(r, muSun, ashfoxPlanet(0).y);
   var od: vec3<f32> = vec3<f32>(0.0);
   for (var j: i32 = 0; j < samples; j += 1) {
     var u: f32 = (f32(j) + 0.5) / f32(samples);
     var t: f32 = tSun * u * u;
     var ds: f32 = tSun * (2.0 * u / f32(samples));
-    var rSample: f32 = sqrt(max(r * r + 2.0 * r * t * muSun + t * t, ASHFOX_ATMO_PLANET_R_KM * ASHFOX_ATMO_PLANET_R_KM));
-    var alt: f32 = max(rSample - ASHFOX_ATMO_PLANET_R_KM, 0.0);
-    var dR: f32 = exp(-alt / 8.0);
-    var dM: f32 = exp(-alt / 1.2);
-    var dO: f32 = max(0.0, 1.0 - abs(alt - 25.0) / 15.0);
+    var rSample: f32 = sqrt(max(r * r + 2.0 * r * t * muSun + t * t, ashfoxPlanet(0).x * ashfoxPlanet(0).x));
+    var alt: f32 = max(rSample - ashfoxPlanet(0).x, 0.0);
+    var dR: f32 = exp(-alt / ashfoxPlanet(1).w);
+    var dM: f32 = exp(-alt / ashfoxPlanet(2).z);
+    var dO: f32 = max(0.0, 1.0 - abs(alt - ashfoxPlanet(3).w) / ashfoxPlanet(2).w);
     od += vec3<f32>(dR, dM, dO) * ds;
   }
   return od;
@@ -364,11 +362,11 @@ fn ashfoxSunOpticalDepth(r: f32, muSun: f32, samples: i32) -> vec3<f32> {
 // Slant atmospheric optical transmittance (without solar disk horizon occlusion).
 fn ashfoxSunOdTrans(heightM: f32, sunEl: f32, refracEl: f32, betaMExt: f32, sunSamples: i32) -> vec3<f32> {
   var hKm: f32 = max(heightM, 0.0) * 0.001;
-  var r: f32 = ASHFOX_ATMO_PLANET_R_KM + hKm;
+  var r: f32 = ashfoxPlanet(0).x + hKm;
   var dip: f32 = ashfoxHorizonDipRad(hKm);
   var odSun: vec3<f32> = ashfoxSunOpticalDepth(r, sin(max(sunEl + refracEl, -dip)), sunSamples);
-  var betaR: vec3<f32> = vec3<f32>(0.005802, 0.013558, 0.0331);
-  var betaO: vec3<f32> = vec3<f32>(0.000650, 0.001881, 0.000085);
+  var betaR: vec3<f32> = ashfoxPlanet(1).xyz;
+  var betaO: vec3<f32> = ashfoxPlanet(3).xyz;
   var tau: vec3<f32> = betaR * odSun.x + vec3<f32>(betaMExt * odSun.y) + betaO * odSun.z;
   return exp(-min(tau, vec3<f32>(40.0)));
 }
@@ -378,8 +376,8 @@ fn ashfoxSolarDirectTrans(heightM: f32, sunDirY: f32, mieHalo: f32, sunSamples: 
   var vis: f32 = ashfoxSolarDiskVis(heightM, sunDirY);
   if (vis <= 0.0001) { return vec3<f32>(0.0); }
   var sunEl: f32 = asin(clamp(sunDirY, -1.0, 1.0));
-  var refracEl: f32 = ASHFOX_HORIZON_REFRAC_RAD * (1.0 - smoothstep(0.0, 0.25, sunEl));
-  var betaMExt: f32 = 0.00440 * (0.65 + clamp(mieHalo, 0.0, 2.0) * 1.45);
+  var refracEl: f32 = ashfoxPlanet(0).w * (1.0 - smoothstep(0.0, 0.25, sunEl));
+  var betaMExt: f32 = ashfoxPlanet(2).y * (0.65 + clamp(mieHalo, 0.0, 2.0) * 1.45);
   return ashfoxSunOdTrans(heightM, sunEl, refracEl, betaMExt, sunSamples) * vis;
 }
 
@@ -393,26 +391,26 @@ fn ashfoxSkyTerms(elevationY: f32, sunDirY: f32, sunColor: vec3<f32>, zenithTint
   var mu: f32 = clamp(elevationY, 0.001, 1.0);
   var nightScale: f32 = 1.0 - smoothstep(-0.18, 0.06, sunDirY);
   var nightRadiance: vec3<f32> = mix(horizonTint, zenithTint, 1.0 - exp(-mu * 3.4)) * nightScale;
-  if (ashfoxSolarDiskVis(60000.0, sunDirY) <= 0.0001) {
+  if (ashfoxSolarDiskVis((ashfoxPlanet(0).y - ashfoxPlanet(0).x) * 1000.0, sunDirY) <= 0.0001) {
     return mat3x3<f32>(vec3<f32>(0.0), vec3<f32>(0.0), nightRadiance);
   }
-  var r0: f32 = ASHFOX_ATMO_PLANET_R_KM + 0.2;
-  var tMax: f32 = ashfoxAtmoRayDist(r0, mu, ASHFOX_ATMO_TOP_R_KM);
-  var betaR: vec3<f32> = vec3<f32>(0.005802, 0.013558, 0.0331);
+  var r0: f32 = ashfoxPlanet(0).x + 0.2;
+  var tMax: f32 = ashfoxAtmoRayDist(r0, mu, ashfoxPlanet(0).y);
+  var betaR: vec3<f32> = ashfoxPlanet(1).xyz;
   var mieScale: f32 = 0.65 + clamp(mieHalo, 0.0, 2.0) * 1.45;
-  var betaMScat: f32 = 0.003996 * mieScale;
-  var betaMExt: f32 = 0.00440 * mieScale;
-  var betaO: vec3<f32> = vec3<f32>(0.000650, 0.001881, 0.000085);
+  var betaMScat: f32 = ashfoxPlanet(2).x * mieScale;
+  var betaMExt: f32 = ashfoxPlanet(2).y * mieScale;
+  var betaO: vec3<f32> = ashfoxPlanet(3).xyz;
 
   var sumR: vec3<f32> = vec3<f32>(0.0);
   var sumM: vec3<f32> = vec3<f32>(0.0);
   var odView: vec3<f32> = vec3<f32>(0.0);
   var muSun: f32 = clamp(sunDirY, -1.0, 1.0);
   var sunEl: f32 = asin(muSun);
-  var refracEl: f32 = ASHFOX_HORIZON_REFRAC_RAD * (1.0 - smoothstep(0.0, 0.25, sunEl));
+  var refracEl: f32 = ashfoxPlanet(0).w * (1.0 - smoothstep(0.0, 0.25, sunEl));
   var sunRefracEl: f32 = sunEl + refracEl;
   var sinSunRefrac: f32 = sin(sunRefracEl);
-  var sunAlwaysVis: bool = sunEl + ASHFOX_HORIZON_REFRAC_RAD >= ASHFOX_SUN_ANGULAR_RADIUS_RAD;
+  var sunAlwaysVis: bool = sunEl + ashfoxPlanet(0).w >= ashfoxPlanet(0).z;
 
   for (var i: i32 = 0; i < viewSamples; i += 1) {
     var s0: f32 = f32(i) / f32(viewSamples);
@@ -422,17 +420,17 @@ fn ashfoxSkyTerms(elevationY: f32, sunDirY: f32, sunColor: vec3<f32>, zenithTint
     var tMid: f32 = 0.5 * (t0 + t1);
     var ds: f32 = t1 - t0;
 
-    var r: f32 = sqrt(max(r0 * r0 + 2.0 * r0 * tMid * mu + tMid * tMid, ASHFOX_ATMO_PLANET_R_KM * ASHFOX_ATMO_PLANET_R_KM));
-    var alt: f32 = max(r - ASHFOX_ATMO_PLANET_R_KM, 0.0);
-    var dR: f32 = exp(-alt / 8.0) * ds;
-    var dM: f32 = exp(-alt / 1.2) * ds;
-    var dO: f32 = max(0.0, 1.0 - abs(alt - 25.0) / 15.0) * ds;
+    var r: f32 = sqrt(max(r0 * r0 + 2.0 * r0 * tMid * mu + tMid * tMid, ashfoxPlanet(0).x * ashfoxPlanet(0).x));
+    var alt: f32 = max(r - ashfoxPlanet(0).x, 0.0);
+    var dR: f32 = exp(-alt / ashfoxPlanet(1).w) * ds;
+    var dM: f32 = exp(-alt / ashfoxPlanet(2).z) * ds;
+    var dO: f32 = max(0.0, 1.0 - abs(alt - ashfoxPlanet(3).w) / ashfoxPlanet(2).w) * ds;
     odView += vec3<f32>(dR, dM, dO);
 
     var sunVis: f32 = 1.0;
     var muSC: f32 = sinSunRefrac;
     if (!sunAlwaysVis) {
-      var sinDip: f32 = clamp(sqrt(max(alt * (2.0 * ASHFOX_ATMO_PLANET_R_KM + alt), 0.0)) / r, 0.0, 1.0);
+      var sinDip: f32 = clamp(sqrt(max(alt * (2.0 * ashfoxPlanet(0).x + alt), 0.0)) / r, 0.0, 1.0);
       var dip: f32 = asin(sinDip);
       sunVis = ashfoxSolarDiskVisFromDip(dip, sunEl);
       if (sunRefracEl < -dip) { muSC = -sinDip; }
@@ -459,7 +457,7 @@ fn ashfoxSkyTerms(elevationY: f32, sunDirY: f32, sunColor: vec3<f32>, zenithTint
   var msGate: f32 = smoothstep(-0.08, 0.12, sunDirY);
   var trZ: vec3<f32> = exp(-min(betaR * odZ.x * 0.3 + vec3<f32>(betaMExt * odZ.y * 0.3), vec3<f32>(40.0)));
   var msTerm: vec3<f32> = (vec3<f32>(1.0) - exp(-min(betaR * odView.x, vec3<f32>(40.0))))
-    * (betaR / 0.0331) * trZ * (sunLuma * (18.0 * 0.0596831 * 0.9 * 0.65) * msGate);
+    * (betaR / max(max(betaR.r, betaR.g), max(betaR.b, 0.00000001))) * trZ * (sunLuma * (18.0 * 0.0596831 * 0.9 * 0.65) * msGate);
   // At low sun, use the authored horizon chromaticity as the view path
   // becomes opaque. Preserve the luminance of each scattering order.
   var weights: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
@@ -524,11 +522,11 @@ fn ashfoxEvalPhysicalSky(dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>,
 // What the disc takes from the sun path, the same for every pixel: rgb transmittance, a Mie depth.
 fn ashfoxSunDiscTerms(sunDir: vec3<f32>, mieHalo: f32, sunSamples: i32) -> vec4<f32> {
   var muSun: f32 = clamp(sunDir.y, 0.0, 1.0);
-  var odSun: vec3<f32> = ashfoxSunOpticalDepth(ASHFOX_ATMO_PLANET_R_KM + 0.2, muSun, sunSamples);
+  var odSun: vec3<f32> = ashfoxSunOpticalDepth(ashfoxPlanet(0).x + 0.2, muSun, sunSamples);
   var mieScale: f32 = 0.65 + clamp(mieHalo, 0.0, 2.0) * 1.45;
-  var tau: vec3<f32> = vec3<f32>(0.005802, 0.013558, 0.0331) * odSun.x + vec3<f32>(0.00440 * mieScale * odSun.y) + vec3<f32>(0.000650, 0.001881, 0.000085) * odSun.z;
+  var tau: vec3<f32> = ashfoxPlanet(1).xyz * odSun.x + vec3<f32>(ashfoxPlanet(2).y * mieScale * odSun.y) + ashfoxPlanet(3).xyz * odSun.z;
   var trans: vec3<f32> = exp(-min(tau, vec3<f32>(40.0)));
-  return vec4<f32>(trans, 0.003996 * mieScale * odSun.y);
+  return vec4<f32>(trans, ashfoxPlanet(2).x * mieScale * odSun.y);
 }
 
 fn ashfoxEvalSunDisc(dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>, discTerms: vec4<f32>) -> vec3<f32> {
@@ -538,11 +536,15 @@ fn ashfoxEvalSunDisc(dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>, dis
   if (vis <= 0.0001) { return vec3<f32>(0.0); }
   var cosTheta: f32 = clamp(dot(dir, sunDir), -1.0, 1.0);
   var discTrans: vec3<f32> = mix(vec3<f32>(1.0), discTerms.rgb, 0.55);
-  var disc: f32 = smoothstep(0.99935, 0.99982, cosTheta);
+  // Soft display footprint in squared angular radii, normalized to conserve lux.
+  var radius2: f32 = ashfoxPlanet(0).z * ashfoxPlanet(0).z;
+  var outerCos: f32 = 1.0 - 30.007 * radius2;
+  var innerCos: f32 = 1.0 - 8.31 * radius2;
+  var disc: f32 = smoothstep(outerCos, innerCos, cosTheta);
   var mieExcess: f32 = max(ashfoxMiePhase(cosTheta, 0.94) - ashfoxMiePhase(cosTheta, 0.78), 0.0);
   // The smoothed disc integrates to 2π times one minus its midpoint cosine.
   // Direct normal illuminance is already measured at the receiver.
-  var omega: f32 = 6.2831853 * (1.0 - 0.5 * (0.99935 + 0.99982));
+  var omega: f32 = 6.2831853 * (1.0 - 0.5 * (outerCos + innerCos));
   return sunColor * (vec3<f32>(disc / omega) + discTrans * (mieExcess * discTerms.a)) * vis;
 }
 // @ashfox:generated-end skyPhysical

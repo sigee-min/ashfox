@@ -29,6 +29,21 @@ module presets {
     verge: string = "moss";
   }
 
+  export design Earth : planet_profile {
+    radius_km = 6360; atmosphere_radius_km = 6420;
+    rayleigh_per_km = (0.005802, 0.013558, 0.0331); rayleigh_height_km = 8;
+    mie_scattering_per_km = 0.003996; mie_absorption_per_km = 0.000404; mie_height_km = 1.2;
+    ozone_absorption_per_km = (0.00065, 0.001881, 0.000085); ozone_peak_km = 25; ozone_half_width_km = 15;
+    sun_rgb = (1.118, 0.985, 0.799);
+    sky_rgb = (0.7333, 1.0104, 1.6819);
+    moon_rgb = (0.76, 0.84, 1);
+    night_zenith = (0.015, 0.024, 0.052);
+    night_horizon = (0.032, 0.048, 0.088);
+    moon_elevation_deg = 24;
+    twilight_deg = 6;
+    storm_attenuation = 0.9;
+    sun_radius_rad = 0.004654211; refraction_rad = 0.009948377;
+  }
   export design Cycle : world_timeline { keys = [
       { id = dawn; duration = 21600s; interpolation = linear; emission = 0.2; daylight = true;
         elevation = 10deg; azimuth = 95deg; zenith = #6f87b2; horizon = #f2b88a; fog_color = #dfb89c; fog_density = 0.0024;
@@ -86,7 +101,7 @@ module presets {
     grade_saturation = 1.1;
     grade_shadow_fade = 0.1;
     grade_contrast = 1.3;
-    timeline = Cycle;
+    planet = Earth; timeline = Cycle;
     block_light = #ffc27a;
     night_emissive_gain = 1.1;
     anchor_stage = noon;
@@ -121,7 +136,7 @@ module presets {
     cloud_contrast = 1.3;
     exposure_ev = 0;
     grade_contrast = 1.2;
-    timeline = Cycle;
+    planet = Earth; timeline = Cycle;
     block_light = #ffb46a;
     night_emissive_gain = 1;
     anchor_stage = golden_hour;
@@ -158,7 +173,7 @@ module presets {
     grade_saturation = 1.1;
     grade_shadow_fade = 0.1;
     grade_contrast = 1.3;
-    timeline = Cycle;
+    planet = Earth; timeline = Cycle;
     block_light = #ffe0b0;
     night_emissive_gain = 1.2;
     anchor_stage = noon;
@@ -192,7 +207,7 @@ module presets {
     cloud_density = 1.1;
     cloud_contrast = 1.2;
     exposure_ev = 0.6;
-    timeline = Cycle;
+    planet = Earth; timeline = Cycle;
     block_light = #ffa850;
     night_emissive_gain = 1.6;
     anchor_stage = night;
@@ -227,7 +242,7 @@ module presets {
     cloud_contrast = 1.35;
     exposure_ev = 0.2;
     grade_contrast = 1.2;
-    timeline = Cycle;
+    planet = Earth; timeline = Cycle;
     block_light = #ffc890;
     night_emissive_gain = 1.1;
     anchor_stage = noon;

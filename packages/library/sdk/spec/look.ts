@@ -8,6 +8,7 @@
  * - Quality tiers (how much a runtime spends) live only in
  *   `STOCK_QUALITY`; any value that differs between tiers lives here.
  */
+import type { PlanetProfile } from './atmo.ts';
 import { STOCK_QUALITY, type LookQualityTier } from './quality.ts';
 export { STOCK_QUALITY, type LookQualityTier };
 export type { LookQualitySpec } from './quality.ts';
@@ -82,6 +83,7 @@ export interface LookTimeKey extends TimeKey {
 
 /** A preset design resolved with a source's overrides: the one object every look reader reads. */
 export interface ResolvedLook {
+  readonly planet: PlanetProfile;
   readonly timeline: readonly LookTimeKey[];
   /** Std preset id, or `<alias>.<Design>` for an imported user design. */
   readonly preset: string;

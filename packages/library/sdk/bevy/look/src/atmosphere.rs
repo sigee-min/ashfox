@@ -19,12 +19,112 @@ use bevy::render::render_resource::{
 /// WGSL counterpart of [`eval_physical_sky`] and [`eval_sun_disc`].
 pub const ASHFOX_ATMOSPHERE_WGSL: &str = include_str!("atmosphere.wgsl");
 
-const ATMO_PLANET_R_KM: f32 = 6360.0;
-const ATMO_TOP_R_KM: f32 = 6420.0;
-const SUN_ANGULAR_RADIUS_RAD: f32 = 0.004_654_211;
-const HORIZON_REFRAC_RAD: f32 = 0.009_948_377;
-const BETA_R: [f32; 3] = [0.005802, 0.013558, 0.0331];
-const BETA_O: [f32; 3] = [0.00065, 0.001881, 0.000085];
+/// Physical inputs in km, inverse km and radians.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlanetProfile {
+    /// Surface radius in km.
+    pub radius_km: f32,
+    /// Outer radius in km, above the surface.
+    pub atmosphere_radius_km: f32,
+    /// Rayleigh RGB scattering per km.
+    pub rayleigh_per_km: [f32; 3],
+    /// Rayleigh scale height in km.
+    pub rayleigh_height_km: f32,
+    /// Aerosol scattering per km.
+    pub mie_scattering_per_km: f32,
+    /// Aerosol extinction per km.
+    pub mie_extinction_per_km: f32,
+    /// Aerosol scale height in km.
+    pub mie_height_km: f32,
+    /// Ozone RGB absorption per km.
+    pub ozone_absorption_per_km: [f32; 3],
+    /// Altitude of peak ozone density in km.
+    pub ozone_peak_km: f32,
+    /// Half-width of triangular ozone layer in km.
+    pub ozone_half_width_km: f32,
+    /// Direct sun chromaticity at the reference elevation.
+    pub sun_rgb: [f32; 3],
+    /// Daylight sky fill chromaticity.
+    pub sky_rgb: [f32; 3],
+    /// Moonlight chromaticity.
+    pub moon_rgb: [f32; 3],
+    /// Night zenith tint in linear RGB.
+    pub night_zenith: [f32; 3],
+    /// Night horizon tint in linear RGB.
+    pub night_horizon: [f32; 3],
+    /// Lunar key elevation in degrees.
+    pub moon_elevation_deg: f32,
+    /// Twilight half-width in degrees.
+    pub twilight_deg: f32,
+    /// Fraction of direct light lost in a storm.
+    pub storm_attenuation: f32,
+    /// Solar angular radius in radians.
+    pub sun_radius_rad: f32,
+    /// Horizon refraction in radians.
+    pub refraction_rad: f32,
+}
+
+impl PlanetProfile {
+    pub(super) fn validate(&self) -> Result<(), super::LookError> {
+        let thickness = self.atmosphere_radius_km - self.radius_km;
+        if self
+            .uniforms()
+            .iter()
+            .any(|v| !v.is_finite() || v.min_element() < 0. || v.max_element() > 1e12)
+            || [
+                self.sun_rgb,
+                self.moon_rgb,
+                self.sky_rgb,
+                self.night_zenith,
+                self.night_horizon,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|x| !(0.0..=1e12).contains(&x))
+            || !(0.0..=1.).contains(&self.storm_attenuation)
+            || !(0.0..=90.).contains(&self.moon_elevation_deg)
+            || self.twilight_deg <= 0.
+            || self.twilight_deg > 90.
+            || self.radius_km <= 0.
+            || thickness <= 0.2
+            || self.ozone_peak_km > thickness
+            || self.ozone_peak_km <= 0.
+            || self.mie_extinction_per_km < self.mie_scattering_per_km
+            || self.rayleigh_height_km <= 0.
+            || self.mie_height_km <= 0.
+            || self.ozone_half_width_km <= 0.
+            || self.sun_radius_rad < 0.0001
+            || self.sun_radius_rad >= PI / 2.
+            || self.refraction_rad >= PI / 2.
+        {
+            return Err(super::LookError::InvalidType {
+                field: "atmosphere.planet",
+                expected: "valid planet geometry and optical coefficients",
+            });
+        }
+        Ok(())
+    }
+    pub(super) fn uniforms(&self) -> [bevy::math::Vec4; 4] {
+        use bevy::math::{Vec3, Vec4};
+        [
+            Vec4::new(
+                self.radius_km,
+                self.atmosphere_radius_km,
+                self.sun_radius_rad,
+                self.refraction_rad,
+            ),
+            Vec3::from_array(self.rayleigh_per_km).extend(self.rayleigh_height_km),
+            Vec4::new(
+                self.mie_scattering_per_km,
+                self.mie_extinction_per_km,
+                self.mie_height_km,
+                self.ozone_half_width_km,
+            ),
+            Vec3::from_array(self.ozone_absorption_per_km).extend(self.ozone_peak_km),
+        ]
+    }
+}
 const SKY_ZENITH_SCALE: f32 = 0.94;
 const SKY_GROUND_SCALE: f32 = 0.42;
 /// Elevations of the sky table, even in the square root of the view cosine, as in Three.js.
@@ -41,6 +141,8 @@ const DIRECT_SUN_SAMPLES: u32 = 3;
 /// Single canonical sky radiance parameters derived once from an Ashfox look plan.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SkyParams {
+    /// Resolved atmosphere and solar geometry.
+    pub planet: PlanetProfile,
     /// Unit vector pointing toward the sun (`+Y` up, sky elevation).
     pub sun_dir: [f32; 3],
     /// Incident spectrum for sky scattering, scaled by the pack sky luminance.
@@ -130,16 +232,16 @@ fn ray_dist(r: f32, mu: f32, target_r: f32) -> f32 {
     (-r * mu + disc.max(0.0).sqrt()).max(0.0)
 }
 
-fn horizon_dip_rad(height_km: f32) -> f32 {
+fn horizon_dip_rad(p: &PlanetProfile, height_km: f32) -> f32 {
     let h = height_km.max(0.0);
-    let r = ATMO_PLANET_R_KM + h;
-    ((h * (2.0 * ATMO_PLANET_R_KM + h)).max(0.0).sqrt() / r)
+    let r = p.radius_km + h;
+    ((h * (2.0 * p.radius_km + h)).max(0.0).sqrt() / r)
         .clamp(0.0, 1.0)
         .asin()
 }
 
-fn solar_disk_vis_from_dip(dip: f32, sun_el: f32) -> f32 {
-    let x = (sun_el + dip + HORIZON_REFRAC_RAD) / SUN_ANGULAR_RADIUS_RAD;
+fn solar_disk_vis_from_dip(p: &PlanetProfile, dip: f32, sun_el: f32) -> f32 {
+    let x = (sun_el + dip + p.refraction_rad) / p.sun_radius_rad;
     if x >= 1.0 {
         1.0
     } else if x <= -1.0 {
@@ -149,41 +251,51 @@ fn solar_disk_vis_from_dip(dip: f32, sun_el: f32) -> f32 {
     }
 }
 
-fn solar_disk_vis(height_m: f32, sun_dir_y: f32) -> f32 {
-    let dip = horizon_dip_rad(height_m.max(0.0) * 0.001);
+fn solar_disk_vis(p: &PlanetProfile, height_m: f32, sun_dir_y: f32) -> f32 {
+    let dip = horizon_dip_rad(p, height_m.max(0.0) * 0.001);
     let sun_el = sun_dir_y.clamp(-1.0, 1.0).asin();
-    solar_disk_vis_from_dip(dip, sun_el)
+    solar_disk_vis_from_dip(p, dip, sun_el)
 }
 
-fn sun_optical_depth(r: f32, mu_sun: f32, samples: u32) -> [f32; 3] {
-    let t_sun = ray_dist(r, mu_sun, ATMO_TOP_R_KM);
+fn sun_optical_depth(p: &PlanetProfile, r: f32, mu_sun: f32, samples: u32) -> [f32; 3] {
+    let t_sun = ray_dist(r, mu_sun, p.atmosphere_radius_km);
     let mut od = [0.0_f32; 3];
     for j in 0..samples {
         let u = (j as f32 + 0.5) / samples as f32;
         let t = t_sun * u * u;
         let ds = t_sun * (2.0 * u / samples as f32);
         let r_s = (r * r + 2.0 * r * t * mu_sun + t * t)
-            .max(ATMO_PLANET_R_KM * ATMO_PLANET_R_KM)
+            .max(p.radius_km * p.radius_km)
             .sqrt();
-        let alt = (r_s - ATMO_PLANET_R_KM).max(0.0);
-        od[0] += (-alt / 8.0).exp() * ds;
-        od[1] += (-alt / 1.2).exp() * ds;
-        od[2] += (1.0 - (alt - 25.0).abs() / 15.0).max(0.0) * ds;
+        let alt = (r_s - p.radius_km).max(0.0);
+        od[0] += (-alt / p.rayleigh_height_km).exp() * ds;
+        od[1] += (-alt / p.mie_height_km).exp() * ds;
+        od[2] += (1.0 - (alt - p.ozone_peak_km).abs() / p.ozone_half_width_km).max(0.0) * ds;
     }
     od
 }
 
 /// Slant atmospheric optical transmittance matching `worldAtmoMath.ts: sunOdTransAt`.
-pub fn sun_od_trans_at(height_m: f32, sun_el_rad: f32, mie_halo: f32) -> [f32; 3] {
+pub fn sun_od_trans_at(
+    p: &PlanetProfile,
+    height_m: f32,
+    sun_el_rad: f32,
+    mie_halo: f32,
+) -> [f32; 3] {
     let h_km = height_m.max(0.0) * 0.001;
-    let r = ATMO_PLANET_R_KM + h_km;
-    let refrac_el = HORIZON_REFRAC_RAD * (1.0 - smooth01(0.0, 0.25, sun_el_rad));
-    let dip = horizon_dip_rad(h_km);
+    let r = p.radius_km + h_km;
+    let refrac_el = p.refraction_rad * (1.0 - smooth01(0.0, 0.25, sun_el_rad));
+    let dip = horizon_dip_rad(p, h_km);
     let mu = (sun_el_rad + refrac_el).max(-dip).sin();
-    let od = sun_optical_depth(r, mu, DIRECT_SUN_SAMPLES);
-    let beta_m_ext = 0.0044 * (0.65 + mie_halo.clamp(0.0, 2.0) * 1.45);
-    [0, 1, 2]
-        .map(|k| (-(BETA_R[k] * od[0] + beta_m_ext * od[1] + BETA_O[k] * od[2]).min(40.0)).exp())
+    let od = sun_optical_depth(p, r, mu, DIRECT_SUN_SAMPLES);
+    let beta_m_ext = p.mie_extinction_per_km * (0.65 + mie_halo.clamp(0.0, 2.0) * 1.45);
+    [0, 1, 2].map(|k| {
+        (-(p.rayleigh_per_km[k] * od[0]
+            + beta_m_ext * od[1]
+            + p.ozone_absorption_per_km[k] * od[2])
+            .min(40.0))
+        .exp()
+    })
 }
 
 fn rayleigh_phase(cos_theta: f32) -> f32 {
@@ -202,6 +314,7 @@ type SkyTerms = [[f32; 3]; 3];
 
 /// CPU counterpart of `ashfoxSkyTerms` at the converged sample counts.
 fn sky_terms(elevation_y: f32, sun_dir_y: f32, params: &SkyParams) -> SkyTerms {
+    let p = &params.planet;
     let mu = elevation_y.clamp(0.001, 1.0);
     let night_scale = 1.0 - smooth01(-0.18, 0.06, sun_dir_y);
     let night_radiance = if night_scale > 0.0 {
@@ -210,21 +323,21 @@ fn sky_terms(elevation_y: f32, sun_dir_y: f32, params: &SkyParams) -> SkyTerms {
     } else {
         [0.0; 3]
     };
-    if solar_disk_vis(60_000.0, sun_dir_y) <= 0.0001 {
+    if solar_disk_vis(p, (p.atmosphere_radius_km - p.radius_km) * 1000., sun_dir_y) <= 0.0001 {
         return [[0.0; 3], [0.0; 3], night_radiance];
     }
 
-    let r0 = ATMO_PLANET_R_KM + 0.2;
-    let t_max = ray_dist(r0, mu, ATMO_TOP_R_KM);
+    let r0 = p.radius_km + 0.2;
+    let t_max = ray_dist(r0, mu, p.atmosphere_radius_km);
     let mie_scale = 0.65 + params.mie_halo.clamp(0.0, 2.0) * 1.45;
-    let beta_m_scat = 0.003_996 * mie_scale;
-    let beta_m_ext = 0.0044 * mie_scale;
+    let beta_m_scat = p.mie_scattering_per_km * mie_scale;
+    let beta_m_ext = p.mie_extinction_per_km * mie_scale;
 
     let sun_el = sun_dir_y.clamp(-1.0, 1.0).asin();
-    let refrac_el = HORIZON_REFRAC_RAD * (1.0 - smooth01(0.0, 0.25, sun_el));
+    let refrac_el = p.refraction_rad * (1.0 - smooth01(0.0, 0.25, sun_el));
     let sun_refrac_el = sun_el + refrac_el;
     let sin_sun_refrac = sun_refrac_el.sin();
-    let sun_always_vis = sun_el + HORIZON_REFRAC_RAD >= SUN_ANGULAR_RADIUS_RAD;
+    let sun_always_vis = sun_el + p.refraction_rad >= p.sun_radius_rad;
 
     let mut sum_r = [0.0_f32; 3];
     let mut sum_m = [0.0_f32; 3];
@@ -237,12 +350,12 @@ fn sky_terms(elevation_y: f32, sun_dir_y: f32, params: &SkyParams) -> SkyTerms {
         let t_mid = 0.5 * (t0 + t1);
         let ds = t1 - t0;
         let r = (r0 * r0 + 2.0 * r0 * t_mid * mu + t_mid * t_mid)
-            .max(ATMO_PLANET_R_KM * ATMO_PLANET_R_KM)
+            .max(p.radius_km * p.radius_km)
             .sqrt();
-        let alt = (r - ATMO_PLANET_R_KM).max(0.0);
-        let d_r = (-alt / 8.0).exp() * ds;
-        let d_m = (-alt / 1.2).exp() * ds;
-        let d_o = (1.0 - (alt - 25.0).abs() / 15.0).max(0.0) * ds;
+        let alt = (r - p.radius_km).max(0.0);
+        let d_r = (-alt / p.rayleigh_height_km).exp() * ds;
+        let d_m = (-alt / p.mie_height_km).exp() * ds;
+        let d_o = (1.0 - (alt - p.ozone_peak_km).abs() / p.ozone_half_width_km).max(0.0) * ds;
         od_view[0] += d_r;
         od_view[1] += d_m;
         od_view[2] += d_o;
@@ -250,21 +363,23 @@ fn sky_terms(elevation_y: f32, sun_dir_y: f32, params: &SkyParams) -> SkyTerms {
         let mut sun_vis = 1.0;
         let mut mu_sc = sin_sun_refrac;
         if !sun_always_vis {
-            let sin_dip =
-                ((alt * (2.0 * ATMO_PLANET_R_KM + alt)).max(0.0).sqrt() / r).clamp(0.0, 1.0);
+            let sin_dip = ((alt * (2.0 * p.radius_km + alt)).max(0.0).sqrt() / r).clamp(0.0, 1.0);
             let dip = sin_dip.asin();
-            sun_vis = solar_disk_vis_from_dip(dip, sun_el);
+            sun_vis = solar_disk_vis_from_dip(p, dip, sun_el);
             if sun_refrac_el < -dip {
                 mu_sc = -sin_dip;
             }
         }
         if sun_vis > 0.0001 {
-            let od_sun = sun_optical_depth(r, mu_sc, SKY_SUN_SAMPLES);
+            let od_sun = sun_optical_depth(p, r, mu_sc, SKY_SUN_SAMPLES);
             let ox = od_view[0] + od_sun[0];
             let oy = od_view[1] + od_sun[1];
             let oz = od_view[2] + od_sun[2];
             for k in 0..3 {
-                let tau = (BETA_R[k] * ox + beta_m_ext * oy + BETA_O[k] * oz).min(40.0);
+                let tau = (p.rayleigh_per_km[k] * ox
+                    + beta_m_ext * oy
+                    + p.ozone_absorption_per_km[k] * oz)
+                    .min(40.0);
                 let trans = (-tau).exp() * sun_vis;
                 sum_r[k] += trans * d_r;
                 sum_m[k] += trans * d_m;
@@ -273,17 +388,22 @@ fn sky_terms(elevation_y: f32, sun_dir_y: f32, params: &SkyParams) -> SkyTerms {
     }
 
     let sun_luma = luma3(params.sun_color).max(0.);
-    let r_term = [0, 1, 2].map(|k| sum_r[k] * BETA_R[k] * 18.0 * sun_luma);
+    let r_term = [0, 1, 2].map(|k| sum_r[k] * p.rayleigh_per_km[k] * 18.0 * sun_luma);
     let m_term = [0, 1, 2].map(|k| sum_m[k] * (beta_m_scat * 18.0 * params.sun_color[k]));
-    let od_z = sun_optical_depth(r0, sin_sun_refrac.max(0.25), SKY_SUN_SAMPLES);
+    let od_z = sun_optical_depth(p, r0, sin_sun_refrac.max(0.25), SKY_SUN_SAMPLES);
     let ms_gate = smooth01(-0.08, 0.12, sun_dir_y);
     let ms_scale = sun_luma * (18.0 * 0.059_683_1 * 0.9 * 0.65) * ms_gate;
+    let peak = p.rayleigh_per_km.into_iter().fold(1e-8_f32, f32::max);
     let ms_term = [0, 1, 2].map(|k| {
-        let tr_z = (-(BETA_R[k] * od_z[0] * 0.3 + beta_m_ext * od_z[1] * 0.3).min(40.0)).exp();
-        (1.0 - (-(BETA_R[k] * od_view[0]).min(40.0)).exp()) * (BETA_R[k] / 0.0331) * tr_z * ms_scale
+        let tr_z =
+            (-(p.rayleigh_per_km[k] * od_z[0] * 0.3 + beta_m_ext * od_z[1] * 0.3).min(40.0)).exp();
+        (1.0 - (-(p.rayleigh_per_km[k] * od_view[0]).min(40.0)).exp())
+            * (p.rayleigh_per_km[k] / peak)
+            * tr_z
+            * ms_scale
     });
     // Horizon chromaticity follows optical depth, preserving each order's luminance.
-    let path = 1. - (-luma3(BETA_R) * od_view[0] - beta_m_ext * od_view[1]).exp();
+    let path = 1. - (-luma3(p.rayleigh_per_km) * od_view[0] - beta_m_ext * od_view[1]).exp();
     let low = path * (1. - smooth01(0.10, 0.38, sun_dir_y));
     let horizon_y = luma3(params.horizon_linear);
     let tint = |term: [f32; 3]| {
@@ -453,30 +573,37 @@ pub fn eval_sky_sphere(dir: [f32; 3], table: &SkyTable, include_sun_disc: bool) 
 /// What the disc takes from the sun path, the same for every direction: rgb transmittance and a Mie
 /// depth. CPU counterpart of `ashfoxSunDiscTerms`.
 fn sun_disc_terms(params: &SkyParams) -> [f32; 4] {
+    let p = &params.planet;
     let mu_sun = norm3(params.sun_dir)[1].clamp(0.0, 1.0);
-    let od_sun = sun_optical_depth(ATMO_PLANET_R_KM + 0.2, mu_sun, SKY_SUN_SAMPLES);
+    let od_sun = sun_optical_depth(p, p.radius_km + 0.2, mu_sun, SKY_SUN_SAMPLES);
     let mie_scale = 0.65 + params.mie_halo.clamp(0.0, 2.0) * 1.45;
-    let beta_m_ext = 0.0044 * mie_scale;
+    let beta_m_ext = p.mie_extinction_per_km * mie_scale;
     let [r, g, b] = [0, 1, 2].map(|k| {
-        let tau =
-            (BETA_R[k] * od_sun[0] + beta_m_ext * od_sun[1] + BETA_O[k] * od_sun[2]).min(40.0);
+        let tau = (p.rayleigh_per_km[k] * od_sun[0]
+            + beta_m_ext * od_sun[1]
+            + p.ozone_absorption_per_km[k] * od_sun[2])
+            .min(40.0);
         (-tau).exp()
     });
-    [r, g, b, 0.003_996 * mie_scale * od_sun[1]]
+    [r, g, b, p.mie_scattering_per_km * mie_scale * od_sun[1]]
 }
 
 fn sun_disc(d: [f32; 3], params: &SkyParams, terms: [f32; 4]) -> [f32; 3] {
+    let p = &params.planet;
     let sun_dir = norm3(params.sun_dir);
-    let vis = solar_disk_vis(0.0, sun_dir[1]) * smooth01(-0.004, 0.02, d[1]);
+    let vis = solar_disk_vis(p, 0.0, sun_dir[1]) * smooth01(-0.004, 0.02, d[1]);
     if vis <= 0.0001 {
         return [0.0; 3];
     }
     let cos_theta = dot3(d, sun_dir).clamp(-1.0, 1.0);
-    let disc = smooth01(0.99935, 0.99982, cos_theta);
+    let radius2 = p.sun_radius_rad * p.sun_radius_rad;
+    let outer_cos = 1. - 30.007 * radius2;
+    let inner_cos = 1. - 8.31 * radius2;
+    let disc = smooth01(outer_cos, inner_cos, cos_theta);
     let mie_excess = (mie_phase(cos_theta, 0.94) - mie_phase(cos_theta, 0.78)).max(0.0);
     [0, 1, 2].map(|k| {
         let trans = lerp(1.0, terms[k], 0.55);
-        let omega = 2. * PI * (1. - 0.5 * (0.99935 + 0.99982));
+        let omega = 2. * PI * (1. - 0.5 * (outer_cos + inner_cos));
         params.direct_normal[k] * (disc / omega + trans * mie_excess * terms[3]) * vis
     })
 }

@@ -1,3 +1,5 @@
+import { THREE_V185_SHADERS } from '../../../library/sdk/three/adapters/v185';
+import { planetUniform } from '../../../library/sdk/three/core/worldAtmo';
 import { resolveLook } from '../../../engine-core/src/compiler/look/resolve';
 import { repoSource } from '../../../engine-core/tests/support/look';
 import { cameraSpec } from '../../../engine-core/tests/support/defaults';
@@ -12,7 +14,14 @@ import type {
   AshfoxWorldTimeStage,
 } from '../../../library/sdk/three/core/worldTypes';
 
-const { timeline } = resolveLook('sunlit_voxel', 'world.ashfox', repoSource()).look;
+const { timeline, planet } = resolveLook('sunlit_voxel', 'world.ashfox', repoSource()).look;
+// Standalone shader probes have no material to bind the four profile rows.
+const optics = planetUniform(planet);
+const rows = [0, 4, 8, 12].map((i) => 'vec4(' + optics.slice(i, i + 4).join(',') + ')');
+export const WORLD_SKY_FRAGMENT_GLSL = THREE_V185_SHADERS.worldSkyFrag.replace(
+  'uniform vec4 uPlanet[4];',
+  'const vec4 uPlanet[4] = vec4[4](' + rows.join(',') + ');',
+);
 export const NOON: AshfoxWorldTimeStage = {
   ...timeline[1]!,
   sunElevationDeg: 48,
@@ -49,6 +58,7 @@ export const NIGHT: AshfoxWorldTimeStage = {
 export const baseAtmosphere = (
   overrides: Partial<WorldAtmosphereWire> = {},
 ): WorldAtmosphereWire => ({
+  planet,
   preset: 'sunlit_voxel',
   sunElevationDeg: 48,
   sunAzimuthDeg: 210,
