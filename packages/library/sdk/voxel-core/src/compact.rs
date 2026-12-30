@@ -1,6 +1,14 @@
 use crate::{subscriber::Page, *};
 use alloc::vec::Vec;
 
+impl Block<'_> {
+    pub(crate) fn crown(&self, p: &Palette, state: &State) -> bool {
+        self.surface.flags & 4 != 0
+            && matches!(state.boxes(), [b] if b.low == [0; 3] && b.high == [64; 3]
+                && b.faces.iter().all(|&key| p.faces[key as usize].rule == 1))
+    }
+}
+
 fn collect(out: &mut Vec<f32>, p: &Palette, s: &State) -> Result<(), Error> {
     for b in s.boxes() {
         for r in b.low.into_iter().chain(b.high) {
@@ -92,7 +100,22 @@ impl Page<'_> {
             if !self.mapping.iter().any(|p| p.0 == id) {
                 let b = blocks[id as usize - 1];
                 if let Some(palette) = b.palette {
-                    collect(&mut out.fractions, palette, palette.state(b.state).unwrap())?;
+                    let state = palette.state(b.state).unwrap();
+                    collect(&mut out.fractions, palette, state)?;
+                    // Link only full crowns into the paired prefix. Ordinary cutouts
+                    // and crossed plants keep their own independent face keys.
+                    if b.crown(palette, state) {
+                        for key in state.boxes[0].faces {
+                            let open = palette.faces[key as usize];
+                            let closed =
+                                *palette.faces.get(key as usize + 1).ok_or(Error::Palette)?;
+                            if closed.rule != 0
+                                || face_index(&mut out, open)? + 1 != face_index(&mut out, closed)?
+                            {
+                                return Err(Error::Palette);
+                            }
+                        }
+                    }
                 }
                 self.mapping.push((id, 0));
             }
@@ -115,6 +138,7 @@ impl Page<'_> {
                 out.fractions.insert(i, x);
             }
         }
+        let crown_faces = out.faces.len() as u16;
         for (id, key) in self.mapping.iter_mut().skip(1) {
             let b = blocks[*id as usize - 1];
             if let Some(palette) = b.palette {
@@ -122,6 +146,7 @@ impl Page<'_> {
             }
         }
         self.brick = Brick::empty(Arc::new(out));
+        Arc::make_mut(&mut self.brick.grid).crown_faces = crown_faces;
         for (i, &id) in self.ids.iter().enumerate() {
             let key = self.mapping.iter().find(|p| p.0 == id).unwrap().1;
             self.brick.set(i, key)?;
