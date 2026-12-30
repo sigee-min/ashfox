@@ -422,7 +422,7 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
       }),
     );
 }
-const cases = ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 'tight', 'hinge'];
+const cases = ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 'tight', 'hinge', 'visor'];
 for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
   const charts = [],
     rig = [],
@@ -442,10 +442,11 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
   ] as const;
   const tailed = variant === 'tail';
   const paws = variant === 'paws';
-  const middle = ['root', 'wing', 'tight', 'hinge'].includes(variant);
+  const middle = ['root', 'wing', 'tight', 'hinge', 'visor'].includes(variant);
   const driver = variant === 'root' ? 'root' : 'wing';
   const separate = driver === 'wing';
   const hinge = variant === 'hinge';
+  const visor = variant === 'visor';
   const panel = [
     ['root', 'none', -8, 0, -4, 8, 12, 10],
     ['wing', 'root', 4, 4, 0, 6, 24, 4],
@@ -454,6 +455,15 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
     ['rim', 'wing', 30, 10, 0, 6, 18, 4],
     ['rail', 'wing', 10, 10, 0, 20, 6, 4],
     ['step', 'wing', 15, 34, 0, 15, 4, 4],
+    ...(visor
+      ? ([
+          ['head', 'wing', 10, 38, 0, 12, 9, 6],
+          ['mask', 'wing', 10, 40, -1, 12, 4, 1],
+          ['brow', 'wing', 10, 44, -2, 12, 2, 2],
+          ['eyeL', 'wing', 12, 41, -2, 2, 2, 1],
+          ['eyeR', 'wing', 18, 41, -2, 2, 2, 1],
+        ] as const)
+      : []),
     ['float', 'wing', 44, 20, 0, 4, 8, 4],
     ...Array.from(
       { length: 10 },
@@ -482,7 +492,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
   );
   const hand = tailed ? 0 : 84;
   const held = variant === 'held';
-  const sampleRows = meter ? instrument : hinge ? panel : middle ? slabs : undefined;
+  const sampleRows = meter ? instrument : hinge || visor ? panel : middle ? slabs : undefined;
   for (const s of sampleRows ? [0] : [0, -1, 1]) {
     const rows = s
       ? ([
@@ -528,7 +538,10 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
       const role = ['head', 'root'].includes(id) ? id : id === 'torso' ? 'spine' : 'prop';
       const angle =
         middle && id === driver ? -12 : variant === 'lost' && id === 'torso' ? 45 : s * pitch;
-      charts.push(`chart c${id}{layout=box;fill=b;pattern gradient{to=g;axis=y;soft=0.2;}}`);
+      const ink = id === 'mask' ? 'dark' : id.startsWith('eye') ? 'g' : undefined;
+      charts.push(
+        `chart c${id}{layout=box;fill=${ink ? ink + ';' : 'b;pattern gradient{to=g;axis=y;soft=0.2;}'}}`,
+      );
       rig.push(
         `joint ${id}{parent=${parent};role=${tail || name === 'panel' ? 'tail' : turn && name === 'elbow' ? 'lower_limb' : role};channels=${meter && id === 'arm' ? 'scale' : 'rotation'};}`,
       );
@@ -583,7 +596,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
     settings{density=16;forward=north;profile=${meter ? 'prop' : 'creature;budget_profile=' + (middle || paws || held ? 'rigged_medium' : 'rigged_large')};}
     resource Frame:rig_contract{${rig.join(' ')}}
     skeleton Bones:Frame{${binds.join(' ')}} skeleton=Bones;
-    surface Coat{material=opaque;texture atlas{background=bg;background_alpha=255;palette{bg=#101010;b=(#156979,#3CA4B1,#9ADBDA);g=(#B65F1B,#FFBB40,#FFE997);}${charts.join(' ')}${middle ? '' : 'chart gold{layout=box;fill=g;}'}}}
+    surface Coat{material=opaque;texture atlas{background=bg;background_alpha=255;palette{bg=#101010;dark=(#070707,#101010,#191919);b=(#156979,#3CA4B1,#9ADBDA);g=(#B65F1B,#FFBB40,#FFE997);}${charts.join(' ')}${middle ? '' : 'chart gold{layout=box;fill=g;}'}}}
     component Body{requires rig sk:Frame;requires surface sf:Coat;${links.join(' ')}geometry{${parts.join(' ')}}}
     use body:Body{sk=Frame;sf=Coat;}
     motion pose:Frame{purpose=action;duration=1s;fps=24;loop=hold_on_last_frame;rest_relative=true;${tracks.join(' ')}} motions=[pose=pose];
@@ -645,6 +658,16 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
               assert.equal(Math.round(Math.max(...xyz.map((p) => p.x))), 24);
             }
           }
+          return;
+        }
+        if (visor) {
+          pose.clear();
+          for (const tier of [0, 1])
+            for (const x of [13, 16, 19])
+              assert.ok(
+                Math.abs(front(points(tier), x, 42) + (x === 16 ? 1 : 2)) < 0.01,
+                `tier ${tier} at ${x}`,
+              );
           return;
         }
         if (hinge) {

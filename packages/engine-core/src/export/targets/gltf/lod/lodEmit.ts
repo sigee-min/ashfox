@@ -34,6 +34,7 @@ import type {
 import { compileGltfPrimitive, compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { linearToSrgbByte } from '../../../../textures/colorSpace';
 import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
+import { computeOrthogonalTangents } from '../mesh/tangent';
 import { bindMaterialImages } from '../material/textureCompile';
 import {
   encodeAtlasPng,
@@ -271,7 +272,7 @@ const buildColorLodMesh = (
     mid,
     idx,
     optionalLinearVertexColors(paint?.colors ?? col, 3),
-    undefined,
+    paint?.material.normalTexture ? computeOrthogonalTangents(p, n, paint.uvs, idx) : undefined,
     paint ? glow?.uvs : undefined,
     undefined,
     undefined,

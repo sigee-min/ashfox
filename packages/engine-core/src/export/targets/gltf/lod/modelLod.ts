@@ -28,7 +28,7 @@ import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
 import { createFaceOpacityCheck } from '../../../../textures/faceOpacity';
 import type { GltfPrimitiveData } from '../contract';
 import type { GltfGeometryOptions } from '../mesh/binary';
-import type { LinearRgb } from '../../../../textures/colorSpace';
+import { linearToSrgbByte, type LinearRgb } from '../../../../textures/colorSpace';
 import { resolveLod2FaceColor } from './lodMat';
 import {
   computeModelBoundsAndPartSizes,
@@ -867,47 +867,159 @@ const paintedFace = (
   );
 };
 
-const paintedWalls = (doc: ProjectDocument, parts: Region[], patches: LodAnalysis['patches']) =>
-  parts.flatMap((p) => {
-    const { node } = p;
-    if (!patches.has(node.id) || node.kind === 'plane') return [];
-    return CUBE_FACE_DIRECTIONS.flatMap((face) => {
-      const { textureId, uv } = node.faces[face];
-      if (!textureId || !uv) return [];
-      const { width, height } = doc.textures[textureId]!;
-      const point = (u: number, v: number) =>
-        faceTexelToLocal(
-          face,
-          p.min,
-          p.max,
-          (u * width - uv[0]) / (uv[2] - uv[0]),
-          (v * height - uv[1]) / (uv[3] - uv[1]),
-        );
-      return paintedFace(doc, patches.get(node.id), textureId, uv).map(({ rect }) => ({
+const paintedWalls = (doc: ProjectDocument, p: Region, patches: LodAnalysis['patches']) => {
+  const { node } = p;
+  if (!patches.has(node.id) || node.kind === 'plane') return [];
+  return CUBE_FACE_DIRECTIONS.flatMap((face) => {
+    const { textureId, uv } = node.faces[face];
+    if (!textureId || !uv) return [];
+    const { width, height } = doc.textures[textureId]!;
+    const point = (u: number, v: number) =>
+      faceTexelToLocal(
         face,
-        ...partBounds([point(rect[0], rect[1]), point(rect[2], rect[3])]),
-      }));
-    });
+        p.min,
+        p.max,
+        (u * width - uv[0]) / (uv[2] - uv[0]),
+        (v * height - uv[1]) / (uv[3] - uv[1]),
+      );
+    return paintedFace(doc, patches.get(node.id), textureId, uv).map(({ rect }) => ({
+      face,
+      ...partBounds([point(rect[0], rect[1]), point(rect[2], rect[3])]),
+    }));
   });
+};
 
-const obscures = (wall: Wall, group: Region[]) => {
+// Clip the solid at the wall before projecting it along a horizontal ray.
+// At 45 degrees one unit of depth displaces the shadow by one unit.
+const shadow = (wall: Wall, box: ModelAabb, slope: number) => {
   const axis = wallAxis(wall.face);
   const sign = CUBE_FACE_FRAMES[wall.face].normalSign;
-  const front = (p: ModelAabb) =>
-    sign * (wallPlane({ ...p, face: wall.face }, axis) - wallPlane(wall, axis)) >= 0;
-  const bounds = envelope(group);
-  if (!touches(wall, bounds) || !front(bounds)) return false;
-  const center = scale3(add3(wall.min, wall.max), 0.5);
-  if (!touches(bounds, { min: center, max: center })) return false;
-  let open: ModelAabb[] = [wall];
-  for (const p of group) if (front(p)) open = open.flatMap((w) => subtractFace(w, p, axis));
-  return open.some((w) => wallOverlap({ ...w, face: wall.face }, bounds) > 0);
+  const depth = wallPlane(wall, axis);
+  const far = sign * (wallPlane({ ...box, face: wall.face }, axis) - depth);
+  if (far < 0) return;
+  if (!slope) return box;
+  const near = Math.max(0, sign * ((sign > 0 ? box.min : box.max)[axis] - depth));
+  const side = axis === 2 ? 0 : 2;
+  const min: [number, number, number] = [...box.min],
+    max: [number, number, number] = [...box.max];
+  min[side] += slope > 0 ? near : -far;
+  max[side] += slope > 0 ? far : -near;
+  return { min, max };
+};
+
+const exposedWalls = (wall: Wall, parts: Region[], owner: Region, slope: number) => {
+  const axis = wallAxis(wall.face);
+  let pieces: ModelAabb[] = [wall];
+  for (const p of parts) {
+    if (p === owner || p.max[1] <= wall.min[1] || p.min[1] >= wall.max[1]) continue;
+    const block = shadow(wall, p, slope);
+    if (block) pieces = pieces.flatMap((piece) => subtractFace(piece, block, axis));
+    if (!pieces.length) break;
+  }
+  return pieces.map((piece) => ({ ...piece, face: wall.face }));
+};
+
+// The front counts three times. Each diagonal sees a foreshortened
+// contribution from both the front/back and the lateral face.
+const projectedArea = (wall: Wall, slope: number) => {
+  const side = wallAxis(wall.face) === 2 ? 0 : 2;
+  const weight = slope ? Math.SQRT1_2 : wall.face === 'north' ? 3 : 1;
+  return (wall.max[1] - wall.min[1]) * (wall.max[side] - wall.min[side]) * weight;
+};
+
+interface FigureSurface {
+  colors: Map<CubeFaceDirection, { rgb: number[]; emits: boolean }>;
+  walls: { wall: Wall; weight: number; slope: number; painted: boolean }[];
+}
+type FigureSurfaces = Map<Region, FigureSurface>;
+
+const figureSurfaces = (doc: ProjectDocument, parts: Region[], patches: LodAnalysis['patches']) => {
+  const ctx = {
+    doc,
+    patches,
+    rasters: new Map<string, CanonicalTextureRaster | null>(),
+    colorsCache: new Map<string, LinearRgb>(),
+  };
+  const sample = (p: Region, face: CubeFaceDirection) => {
+    const source = p.node.kind === 'plane' ? undefined : p.node.faces[face];
+    const { rgb, emits } = faceColor(ctx, source?.textureId ?? null, source?.uv);
+    return { rgb: rgb.map(linearToSrgbByte), emits };
+  };
+  const surfaces = parts.map((owner) => {
+    const colors: FigureSurface['colors'] = new Map(
+      vertical.map((face) => [face, sample(owner, face)]),
+    );
+    const paint = paintedWalls(doc, owner, patches);
+    const walls = [...paint, ...vertical.map((face) => ({ ...owner, face }))].flatMap((wall) =>
+      (wallAxis(wall.face) === 1 ? [0] : [0, 1, -1]).flatMap((slope) =>
+        exposedWalls(wall, parts, owner, slope).map((piece) => ({
+          wall: piece,
+          slope,
+          painted: paint.includes(wall),
+          weight: projectedArea(piece, slope),
+        })),
+      ),
+    );
+    return [owner, { colors, walls }] as const;
+  });
+  return new Map(surfaces);
+};
+
+const contrast = (a: FigureSurface, b: FigureSurface, face: CubeFaceDirection) => {
+  const source = a.colors.get(face)!,
+    target = b.colors.get(face)!;
+  if (source.emits !== target.emits) return Infinity;
+  return Math.sqrt(source.rgb.reduce((sum, c, i) => sum + (c - target.rgb[i]!) ** 2, 0) / 3) / 255;
+};
+
+const detailPriority = (surfaces: FigureSurfaces, p: Region) => {
+  const surface = surfaces.get(p)!;
+  const neighbors = [...surfaces.keys()].filter((q) => q !== p && touches(p, q));
+  let score = 0;
+  for (const { wall, weight, painted } of surface.walls) {
+    if (painted || surface.colors.get(wall.face)!.emits) return Infinity;
+    let difference = 0;
+    for (const q of neighbors) {
+      const overlap = wallOverlap({ min: q.min, max: q.max, face: wall.face }, wall);
+      if (overlap)
+        difference = Math.max(difference, overlap * contrast(surface, surfaces.get(q)!, wall.face));
+    }
+    score += weight * difference ** 2;
+  }
+  return score;
+};
+
+// A refit can bury a third part, even one on another driver. Charge the
+// covered fraction of each visible patch. Reject changes in emission,
+// strong colour substitutions and coverage of most of a painted patch.
+const surfaceLoss = (
+  surfaces: FigureSurfaces,
+  into: Region,
+  bounds: ModelAabb,
+  keep: ReadonlySet<string>,
+) => {
+  const target = surfaces.get(into)!;
+  let loss = 0;
+  for (const [owner, surface] of surfaces) {
+    if (owner === into || owner.max[1] < bounds.min[1] || owner.min[1] > bounds.max[1]) continue;
+    for (const { wall, slope, painted, weight } of surface.walls) {
+      const block = shadow(wall, bounds, slope);
+      if (!block) continue;
+      const fraction = wallOverlap({ ...block, face: wall.face }, wall);
+      if (!fraction) continue;
+      const difference = painted ? 1 : contrast(surface, target, wall.face);
+      if (!slope && fraction >= 0.5 && difference >= 0.7 && keep.has(owner.node.id))
+        return Infinity;
+      loss += fraction * weight * difference ** 4;
+    }
+  }
+  return loss;
 };
 
 const compactFigure = (
   ordered: Region[],
   islands: ReadonlyMap<string, string>,
-  painted: Wall[],
+  surfaces: FigureSurfaces,
   owners: ReadonlySet<string>,
   budget: number,
   worlds: ModelBoundsAnalysis['worlds'],
@@ -927,25 +1039,34 @@ const compactFigure = (
     return (
       islands.get(first.node.id) === islands.get(second.node.id) &&
       canFit(first) &&
-      !owners.has(second.node.id) &&
-      !painted.some((p) => obscures(p, [...a, ...b]))
+      !owners.has(second.node.id)
     );
   };
+  // Reuse pair scores only while both groups are unchanged.
+  const costs = new Map<Region[], Map<Region[], number>>();
+  const score = (a: ModelAabb, b: ModelAabb, left: Region[], right: Region[]) => {
+    let row = costs.get(left);
+    if (!row) costs.set(left, (row = new Map()));
+    const cached = row.get(right);
+    if (cached !== undefined) return cached;
+    const bounds = envelope([a, b]);
+    // The fourth power discounts close palette shades. At half-scale
+    // contrast a lost patch costs twice the same area of outline growth.
+    const cost =
+      area(bounds) -
+      Math.max(area(a), area(b)) +
+      32 * surfaceLoss(surfaces, left[0]!, bounds, keep);
+    row.set(right, cost);
+    return cost;
+  };
+  const floor = envelope(ordered).min[1];
   const mandatory = ordered.filter((p) => keep.has(p.node.id));
   let groups = mandatory.map((p) => [p]);
   let plan = measure(texturedGroups(groups, worlds));
   const fits = [];
   while (plan.cost > budget) {
-    const next = groups.map((g) => g.slice());
-    if (
-      !mergeContact(
-        next,
-        undefined,
-        canJoin,
-        (a, b) => area(envelope([a, b])) - Math.max(area(a), area(b)),
-      )
-    )
-      break;
+    const next = groups.slice();
+    if (!mergeContact(next, (p) => p.min[1] === floor, canJoin, score)) break;
     const proposal = measure(texturedGroups(next, worlds));
     if (!covers(proposal)) break;
     fits.push(plan.selected);
@@ -1036,7 +1157,7 @@ const middleFigure = (
   worlds: ModelBoundsAnalysis['worlds'],
 ) => {
   const owners = new Set(patches.keys());
-  const painted = paintedWalls(doc, figure.parts, patches);
+  const surfaces = figureSurfaces(doc, figure.parts, patches);
   const { ordered, required } = figureOutline(figure.parts, owners, protectedBones);
   const measure = figureMeasure(doc, worlds, figure);
   const source = measure(new Map(ordered.map((p) => [p.node.id, p.node])));
@@ -1057,7 +1178,7 @@ const middleFigure = (
     compactFigure(
       ordered,
       islands,
-      painted,
+      surfaces,
       owners,
       budget,
       worlds,
@@ -1081,8 +1202,11 @@ const middleFigure = (
     }
   }
   const mandatory = plan;
-  for (const p of ordered) {
-    if (keep.has(p.node.id) || plan.cost + 2 > budget) continue;
+  const extras = ordered
+    .filter((p) => !keep.has(p.node.id))
+    .map((p) => ({ p, score: detailPriority(surfaces, p) }));
+  for (const { p } of extras.sort((a, b) => b.score - a.score)) {
+    if (plan.cost + 2 > budget) break;
     const next = measure(new Map(plan.selected).set(p.node.id, p.node));
     if (next.cost <= budget && covers(next)) plan = next;
   }
@@ -1152,7 +1276,7 @@ export const buildModelLod1Document = (
 };
 
 const faceColor = (
-  ctx: Lod2Ctx,
+  ctx: Pick<Lod2Ctx, 'doc' | 'patches' | 'rasters' | 'colorsCache'>,
   tid: string | null,
   uv?: readonly [number, number, number, number],
   id?: string,
@@ -1338,11 +1462,12 @@ const connectedGroups = <T extends ModelAabb>(
 // Traversal follows the canonical scene order, including equal-cost ties.
 const mergeContact = <T extends Detail>(
   groups: T[][],
-  supports: ((part: T) => boolean) | undefined,
+  supports: (part: T) => boolean,
   allow: (a: T[], b: T[]) => boolean,
-  score = (a: ModelAabb, b: ModelAabb) => area(envelope([a, b])) - area(a) - area(b),
+  score: (a: ModelAabb, b: ModelAabb, left: T[], right: T[]) => number = (a, b) =>
+    area(envelope([a, b])) - area(a) - area(b),
 ) => {
-  let best: { into: T[]; index: number; cost: number; support: boolean } | undefined;
+  let best: { into: number; index: number; cost: number; support: boolean } | undefined;
   const bounds = groups.map(envelope);
   for (const [i, into] of groups.entries()) {
     for (let j = i + 1; j < groups.length; j++) {
@@ -1350,15 +1475,16 @@ const mergeContact = <T extends Detail>(
       if (!allow(into, other)) continue;
       const a = bounds[i]!,
         b = bounds[j]!;
-      const cost = score(a, b);
+      const cost = score(a, b, into, other);
+      if (!Number.isFinite(cost)) continue;
 
-      const support = supports ? [...into, ...other].some(supports) : false;
+      const support = into.some(supports) || other.some(supports);
       if (!best || (best.support === support ? cost < best.cost : best.support))
-        best = { into, index: j, cost, support };
+        best = { into: i, index: j, cost, support };
     }
   }
   if (!best) return false;
-  best.into.push(...groups.splice(best.index, 1)[0]!);
+  groups[best.into] = groups[best.into]!.concat(groups.splice(best.index, 1)[0]!);
   return true;
 };
 
