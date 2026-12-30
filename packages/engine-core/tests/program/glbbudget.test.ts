@@ -24,21 +24,6 @@ import {
   evaluateGlbPerformance,
   structurePerformanceBudget,
 } from '../../src/index';
-// The same GLB exceeds the prop budget but fits the structure budget.
-const [hall] = sliceShowcaseWorkspaceCached({
-  structures: ['kiln_hall'],
-}).products;
-assert.ok(hall && hall.kind === 'structure');
-const heavy = buildStructureGlbBytes(hall.structure);
-const [tram] = sliceShowcaseWorkspaceCached({ models: ['clockwork_tram'] }).products;
-assert.ok(tram?.kind === 'model');
-assert.equal(evaluateGlbPerformance(heavy, tram.budget).passed, false);
-assert.equal(
-  evaluateGlbPerformance(heavy, structurePerformanceBudget(hall.structure.grid.auditProfile))
-    .passed,
-  true,
-);
-
 const { cfg, files } = loadSlicedShowcaseWorkspace({
   models: ['clockwork_tram'],
 });
@@ -63,8 +48,8 @@ assert.ok(deck?.kind === 'model' && deck.budget.kind === 'vehicle');
 assert.equal(deck.hooks?.colliders?.hitzones?.[0]?.id, 'deck');
 const b = deck.budget;
 const png = encodeAtlasPng(512, 512, new Uint8Array(512 * 512 * 4));
-const tiers = [b.maxTriangles, Math.floor(b.maxTriangles * b.maxLod1Ratio), b.maxLod2Triangles];
 const sample = ({
+  tiers = [b.maxTriangles, Math.floor(b.maxTriangles * b.maxLod1Ratio), b.maxLod2Triangles],
   over = -1,
   images = 1,
   draws = 1,
@@ -86,6 +71,14 @@ const sample = ({
     },
     png,
   );
+const [tram] = sliceShowcaseWorkspaceCached({ models: ['clockwork_tram'] }).products;
+assert.ok(tram?.kind === 'model' && tram.budget.kind === 'prop');
+const heavy = sample({ tiers: [tram.budget.maxTriangles + 1, 1, 1], skinned: false });
+assert.deepEqual(
+  evaluateGlbPerformance(heavy, tram.budget).violations.map((v) => v.metric),
+  ['triangles'],
+);
+assert.ok(evaluateGlbPerformance(heavy, structurePerformanceBudget(undefined)).passed);
 const valid = sample();
 assert.ok(evaluateGlbPerformance(sample({ skinned: false }), b).passed);
 const { passed, metrics } = evaluateGlbPerformance(valid, b);
@@ -174,8 +167,12 @@ for (const bay_courser of [horse, empty]) {
     }),
   );
 }
-const models = ['gliding_ray', 'tideline_heron', 'climbing_gecko', 'orchard_automaton'];
-for (const model of [deck, ...sliceShowcaseWorkspaceCached({ models }).products]) {
+const actors = loadSlicedShowcaseWorkspace({
+  models: ['gliding_ray', 'tideline_heron', 'climbing_gecko', 'orchard_automaton'],
+});
+const showcase = compileDirectoryWorkspace(actors.cfg, actors.files);
+assert.ok(showcase.ok);
+for (const model of [deck, ...showcase.products]) {
   assert.ok(model.kind === 'model');
   registerTest(
     exportModelProductToGlb(model, { exportOptions: { hooks: model.hooks } }).then(({ bytes }) => {
@@ -349,7 +346,7 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
     );
 }
 const cases = ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 'tight'];
-for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate', 'cloth', 'hammer']) {
+for (const variant of [...cases, 'paws', 'tail', 'held']) {
   const charts = [],
     rig = [],
     binds = [],
@@ -360,8 +357,8 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate', 'cloth', 'ham
   const rotation = (a: number, axis = new Vector3(1, 0, 0)) =>
     new Quaternion().setFromAxisAngle(axis, (a * Math.PI) / 180);
   const pose = new Map<string, Quaternion>();
-  const plate = variant === 'plate';
-  const far = variant === 'vanes' || variant === 'paws';
+  const tailed = variant === 'tail';
+  const paws = variant === 'paws';
   const middle = ['root', 'wing', 'tight'].includes(variant);
   const driver = variant === 'root' ? 'root' : 'wing';
   const separate = driver === 'wing';
@@ -382,55 +379,53 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate', 'cloth', 'ham
     ),
   ] as const;
   const tailRows = Array.from(
-    { length: variant === 'tail' ? 5 : 0 },
+    { length: tailed ? 5 : 0 },
     (_, i) => ['tail' + i, i ? 'tail' + (i - 1) : 'root', -2, 94, 16 + i * 16, 4, 4, 16] as const,
   );
-  const hand = variant === 'tail' ? 0 : 84;
-  const held = variant === 'cloth' || variant === 'hammer';
+  const hand = tailed ? 0 : 84;
+  const held = variant === 'held';
   for (const s of middle ? [0] : [0, -1, 1]) {
     const rows = s
       ? ([
           ['arm', 'root', 24, 125, -10, 20, 35, 20, 35],
           ['elbow', 'arm', 24, hand + 16, -10, 20, 109 - hand, 20],
           ['hand', held || !hand ? 'elbow' : 'arm', 24, hand, -10, 20, 16, 20],
-          ...(held && s === 1
+          ...(held
             ? ([
-                ['staff', 'handR', 42, 66, -12, 6, 100, 6],
-                variant === 'cloth'
-                  ? (['panel', 'staffR', 48, 100, -12, 42, 64, 4] as const)
-                  : (['mallet', 'staffR', 38, 145, -48, 18, 20, 60] as const),
+                ['staff', 'hand', 42, 66, -12, 6, 100, 6],
+                s === 1
+                  ? (['panel', 'staff', 48, 100, -12, 42, 64, 4] as const)
+                  : (['mallet', 'staff', 38, 145, -48, 18, 20, 60] as const),
               ] as const)
             : []),
           ['leg', 'root', 4, 48, -12, 20, 40, 24, 15],
           ['shin', 'leg', 4, 14, -12, 20, 34, 24],
-          variant === 'paws'
+          paws
             ? (['foot', 'leg', 3, 0, -15, 22, 16, 28] as const)
             : (['foot', 'leg', 4, 0, -12, 20, 14, 24] as const),
           ['wing', 'root', 16, 118, 16, 42, 64, 8, 18],
           ['fan', 'wing', 58, 118, 16, 36, 64, 8],
-          ['tip', 'wing', 94, 118, 16, 32, 64, far ? 1 : 8, far ? 28 : 0],
+          ['tip', 'wing', 94, 118, 16, 32, 64, paws ? 1 : 8, paws ? 28 : 0],
           ['horn', 'head', 10, 202, -6, 10, 22, 12],
         ] as const)
       : middle
         ? panel
         : ([
             ['root', 'none', -24, 88, -16, 48, 32, 32],
-            ['torso', 'root', plate ? -40 : -24, 120, -16, plate ? 80 : 48, plate ? 4 : 42, 32],
-            ['collar', 'root', -16, plate ? 124 : 162, -12, 32, plate ? 46 : 8, 24],
+            ['torso', 'root', tailed ? -40 : -24, 120, -16, tailed ? 80 : 48, tailed ? 4 : 42, 32],
+            ['collar', 'root', -16, tailed ? 124 : 162, -12, 32, tailed ? 46 : 8, 24],
             ['head', 'root', -20, 170, -18, 40, 32, 36],
             ...tailRows,
           ] as const);
     for (const [name, base, left, y, z, w, h, d, pitch = 0] of rows) {
       const side = s < 0 ? 'L' : s ? 'R' : '';
-      if (held && ['wing', 'fan', 'tip'].includes(name)) continue;
+      if (held && ['wing', 'fan', 'tip', 'horn'].includes(name)) continue;
       const id = name + side,
-        parent = base + (['arm', 'elbow', 'wing', 'leg'].includes(base) ? side : '');
+        parent =
+          base + (['arm', 'elbow', 'hand', 'staff', 'wing', 'leg'].includes(base) ? side : '');
       const x = s < 0 ? -left - w : left;
       const tail = name.startsWith('tail');
-      const turn =
-        name === 'panel' ||
-        (name === 'staff' && variant === 'hammer') ||
-        ((!hand || held) && name === 'elbow');
+      const turn = name === 'panel' || id === 'staffL' || ((!hand || held) && name === 'elbow');
       const role = ['head', 'root'].includes(id) ? id : id === 'torso' ? 'spine' : 'prop';
       const angle =
         middle && id === driver ? -12 : variant === 'lost' && id === 'torso' ? 45 : s * pitch;
@@ -438,7 +433,7 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate', 'cloth', 'ham
       rig.push(
         `joint ${id}{parent=${parent};role=${tail || name === 'panel' ? 'tail' : turn && name === 'elbow' ? 'lower_limb' : role};channels=rotation;}`,
       );
-      const tip = far && name === 'tip';
+      const tip = paws && name === 'tip';
       const origin = tail
         ? id === 'tail0'
           ? '96u,16u'
@@ -451,11 +446,13 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate', 'cloth', 'ham
           ? `${s * 34}u,-35u,0`
           : name === 'panel'
             ? '14u,39u,-10u'
-            : '11u,-30u,-9u'
+            : '-11u,-30u,-9u'
         : '0,' + origin;
       binds.push(`bind ${id}{parent_origin=(${pivot});}`);
       if (turn) {
-        tracks.push(`track ${id}.rotation{key 0s=(0,-35deg,0) linear;key 1s=(0,35deg,0) linear;}`);
+        tracks.push(
+          `track ${id}.rotation{key 0s=(0,${-s * 35}deg,0) linear;key 1s=(0,${s * 35}deg,0) linear;}`,
+        );
       }
       links.push(`bind bone ${id} to sk.${id};`);
       const gap = variant === 'compact' && name === 'arm' ? 0.05 : 0;
@@ -468,7 +465,7 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate', 'cloth', 'ham
       parts.push(
         `bone ${id}{cube main{at=(${x}u,${y}u,${z}u);size=(${w}u,${h}u,${d}u);surface=sf.c${id};}${studs.join(' ')}}`,
       );
-      if (plate && id === 'torso')
+      if (tailed && id === 'torso')
         tracks.push('track torso.rotation{key 0s=(0,15deg,0) linear;key 1s=(0,0,0) linear;}');
       if (tail)
         tracks.push(
@@ -480,10 +477,10 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate', 'cloth', 'ham
     }
   }
   const source = `ashfox 1 model b {
-    settings{density=16;forward=north;profile=creature;budget_profile=${middle || far || held ? 'rigged_medium' : 'rigged_large'};}
+    settings{density=16;forward=north;profile=creature;budget_profile=${middle || paws || held ? 'rigged_medium' : 'rigged_large'};}
     resource Frame:rig_contract{${rig.join(' ')}}
     skeleton Bones:Frame{${binds.join(' ')}} skeleton=Bones;
-    surface Coat{material=opaque;texture atlas{density=2;atlas=(1024px,1024px);background=bg;background_alpha=255;palette{bg=#101010;b=(#156979,#3CA4B1,#9ADBDA);g=(#B65F1B,#FFBB40,#FFE997);}${charts.join(' ')}${middle ? '' : 'chart gold{layout=box;fill=g;}'}}}
+    surface Coat{material=opaque;texture atlas{background=bg;background_alpha=255;palette{bg=#101010;b=(#156979,#3CA4B1,#9ADBDA);g=(#B65F1B,#FFBB40,#FFE997);}${charts.join(' ')}${middle ? '' : 'chart gold{layout=box;fill=g;}'}}}
     component Body{requires rig sk:Frame;requires surface sf:Coat;${links.join(' ')}geometry{${parts.join(' ')}}}
     use body:Body{sk=Frame;sf=Coat;}
     motion pose:Frame{purpose=action;duration=1s;fps=24;loop=hold_on_last_frame;rest_relative=true;${tracks.join(' ')}} motions=[pose=pose];
@@ -528,7 +525,12 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate', 'cloth', 'ham
           }
           return;
         }
-        if (far) {
+        if (paws) {
+          pose.clear();
+          const feet = points(2);
+          for (const side of [-1, 1])
+            assert.ok(feet.some((p) => p.x * side > 24 && p.y < 1 && p.z <= -14));
+          pose.set('wingR', rotation(18));
           for (const pitch of [0, 14, 28]) {
             pose.set('tipR', rotation(pitch));
             const near = points(0),
@@ -536,35 +538,36 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate', 'cloth', 'ham
             const outer = near.filter((p) => p.x > 125);
             assert.ok(outer.length);
             for (const point of outer) assert.ok(proxy.some((p) => p.distanceTo(point) < 1));
-            for (const side of [-1, 1]) assert.ok(proxy.some((p) => p.x * side > 3 && p.y < 1));
           }
           return;
         }
-        if (plate || variant === 'lost') {
-          if (plate) pose.set('torso', rotation(15, yaw));
-          const corner = plate ? new Vector3(40, 120, 16) : new Vector3(-24, -42, 16);
+        if (tailed || variant === 'lost') {
+          if (tailed) {
+            pose.clear();
+            const feet = points(2);
+            for (const side of [-1, 1]) assert.ok(feet.some((p) => p.x * side > 40 && p.y < 0.01));
+            pose.set('tail1', rotation(30, yaw));
+            const tip = (tier: number) => Math.max(...points(tier).map((p) => p.z));
+            assert.ok(tip(0) - tip(2) < 1);
+            pose.set('torso', rotation(15, yaw));
+          }
+          const corner = tailed ? new Vector3(40, 120, 16) : new Vector3(-24, -42, 16);
           corner.applyQuaternion(pose.get('torso')!);
-          if (!plate) corner.y += 162;
+          if (!tailed) corner.y += 162;
           for (const tier of [0, 2])
             assert.ok(points(tier).some((p) => p.distanceTo(corner) < 0.01));
           return;
         }
         if (held) {
           pose.clear();
-          const opening = rotation(-35, yaw);
-          pose.set('elbowR', opening);
-          pose.set(variant === 'cloth' ? 'panelR' : 'staffR', opening);
-          const end = (tier: number) => Math.max(...points(tier).map((p) => p.x));
-          assert.ok(end(0) > 50 && end(0) - end(2) < 1);
-          return;
-        }
-        if (variant === 'tail') {
-          pose.clear();
-          for (const side of [-1, 1])
-            assert.ok(points(2).some((p) => p.x * side > 40 && p.y < 0.01));
-          pose.set('tail1', rotation(30, yaw));
-          const tip = (tier: number) => Math.max(...points(tier).map((p) => p.z));
-          assert.ok(tip(0) - tip(2) < 1);
+          for (const side of [-1, 1]) {
+            const opening = rotation(-35 * side, yaw);
+            pose.set(side === 1 ? 'elbowR' : 'elbowL', opening);
+            pose.set(side === 1 ? 'panelR' : 'staffL', opening);
+            const end = (tier: number) => Math.max(...points(tier).map((p) => p.x * side));
+            const near = end(0);
+            assert.ok(near > 50 && near - end(2) < 1);
+          }
           return;
         }
         assert.equal(metrics.lod2Triangles, 60);
