@@ -451,6 +451,14 @@ const figureGroups = (parts: Region[], tier: 1 | 2, reach = 0) => {
 
 type FigureGroup = ReturnType<typeof figureGroups>[number];
 
+// A broad plane can be the only provider of an outer wall even if
+// another part projects to the same pixel along its short axis.
+const outerPlane = (edge: Region[], axis: number) => {
+  if (edge.length !== 1) return false;
+  const size = sub3(edge[0]!.max, edge[0]!.min);
+  return axes.every((i) => i === axis || size[i] > size[axis]!);
+};
+
 const reservePeaks = (parts: Region[], required: Set<string>, peaks: Set<string>) => {
   const bounds = envelope(parts);
   for (const axis of axes)
@@ -466,7 +474,7 @@ const reservePeaks = (parts: Region[], required: Set<string>, peaks: Set<string>
         const size = sub3(p.max, p.min);
         if (upright) peaks.add(p.node.id);
         if (
-          edge.length === 1 ||
+          outerPlane(edge, axis) ||
           pair ||
           (area(p) === area(edge[0]!) && axes.every((i) => i === axis || size[i] < size[axis]))
         )
@@ -1105,27 +1113,28 @@ const compactFigure = (
     );
   };
   // Reuse pair scores only while both groups are unchanged.
-  const costs = new Map<Region[], Map<Region[], number>>();
+  const costs = new Map<Region[], Map<Region[], MergeScore>>();
   const score = (a: ModelAabb, b: ModelAabb, left: Region[], right: Region[]) => {
     let row = costs.get(left);
     if (!row) costs.set(left, (row = new Map()));
     const cached = row.get(right);
     if (cached !== undefined) return cached;
     const bounds = envelope([a, b]);
-    // Prefer internal changes to filling open space. Give planted
-    // supports the highest penalty for growth between their members.
+    // Joining flush layers preserves the outline even at a planted support.
+    // Defer any fit that widens a support until other changes are exhausted.
     const growth = outlineGrowth(bounds, [...left, ...right]);
     const shift = Math.max(
       ...axes.map((i) => Math.max(a.min[i] - bounds.min[i], bounds.max[i] - a.max[i])),
     );
     const cost =
-      (bounds.min[1] === floor ? 2048 : 64) * growth +
+      64 * growth +
       256 * outlineGain(bounds, ordered) * Math.min(1, shift * 16) +
       area(bounds) -
       Math.max(area(a), area(b)) +
       64 * surfaceLoss(surfaces, left[0]!, bounds, keep);
-    row.set(right, cost);
-    return cost;
+    const result = { cost, support: bounds.min[1] === floor && growth > 0 };
+    row.set(right, result);
+    return result;
   };
   const floor = envelope(ordered).min[1];
   const mandatory = ordered.filter((p) => keep.has(p.node.id));
@@ -1535,16 +1544,19 @@ const connectedGroups = <T extends ModelAabb>(
   return [...groups.values()];
 };
 
+interface MergeScore {
+  cost: number;
+  support: boolean;
+}
+
 // Spend contacts away from the feet first, then minimise the added silhouette.
 // Traversal follows the canonical scene order, including equal-cost ties.
 const mergeContact = <T extends Detail>(
   groups: T[][],
   allow: (a: T[], b: T[]) => boolean,
-  score: (a: ModelAabb, b: ModelAabb, left: T[], right: T[]) => number = (a, b) =>
-    area(envelope([a, b])) - area(a) - area(b),
-  supports?: (part: T) => boolean,
+  score: (a: ModelAabb, b: ModelAabb, left: T[], right: T[]) => MergeScore,
 ) => {
-  let best: { into: number; index: number; cost: number; support: boolean } | undefined;
+  let best: (MergeScore & { into: number; index: number }) | undefined;
   const bounds = groups.map(envelope);
   for (const [i, into] of groups.entries()) {
     for (let j = i + 1; j < groups.length; j++) {
@@ -1552,10 +1564,9 @@ const mergeContact = <T extends Detail>(
       if (!allow(into, other)) continue;
       const a = bounds[i]!,
         b = bounds[j]!;
-      const cost = score(a, b, into, other);
+      const { cost, support } = score(a, b, into, other);
       if (!Number.isFinite(cost)) continue;
 
-      const support = !!supports && (into.some(supports) || other.some(supports));
       if (!best || (best.support === support ? cost < best.cost : best.support))
         best = { into: i, index: j, cost, support };
     }
@@ -2779,8 +2790,10 @@ const reduceDetails = (groups: Detail[][], kept: Set<string>) => {
   return mergeContact(
     groups,
     (a, b) => a[0]!.driver === b[0]!.driver && a.some((p) => b.some((q) => touches(p, q))),
-    undefined,
-    supports,
+    (a, b, left, right) => ({
+      cost: area(envelope([a, b])) - area(a) - area(b),
+      support: left.some(supports) || right.some(supports),
+    }),
   );
 };
 
