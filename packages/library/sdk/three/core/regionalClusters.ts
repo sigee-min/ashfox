@@ -205,13 +205,14 @@ const clusterLayout = (source: THREE.BufferGeometry) => {
   const geometry = new THREE.InstancedBufferGeometry();
   for (const [name, a] of Object.entries(source.attributes)) {
     if (name === 'skinIndex' || name === 'skinWeight') continue;
-    geometry.setAttribute(
-      name,
-      new THREE.BufferAttribute(
-        new Float32Array(REGIONAL_CLUSTER_INDICES * a.itemSize),
-        a.itemSize,
-      ),
+    const Typed = a.array.constructor as new (length: number) => THREE.TypedArray;
+    const attribute = new THREE.BufferAttribute(
+      new Typed(REGIONAL_CLUSTER_INDICES * a.itemSize),
+      a.itemSize,
+      a.normalized,
     );
+    if ('gpuType' in a) attribute.gpuType = a.gpuType;
+    geometry.setAttribute(name, attribute);
   }
   return geometry;
 };

@@ -22,10 +22,13 @@ const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64')
 const skyFixture = (): Promise<RegionalFixture> => {
   const input = regionalSource({
     'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
+      export prop hedge = "std/asset/nature/hedge";
       export terrain flat { base = 7m; relief = 0m; sea = 0m; top = ground.GrassTopSurface; } }`,
     'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 2m;
       eye_above = 8m; travel = (16m, 16m); projection_scale = 4;
       terrain ground { preset = k.flat; size = (16m, 16m); }
+      at left { use = k.hedge; position = (-2m, 7m, 0m); mount = floating; facing = south; }
+      at right { use = k.hedge; position = (2m, 7m, 0m); mount = floating; facing = south; }
       preview gate { at = (4m, 14m, 6m); target = (0m, 7m, 0m); } }`,
   });
   const content = createHash('sha256')
@@ -162,6 +165,8 @@ const run = async (): Promise<void> => {
         draw(rA, glA, sA, cA);
         const groundCam = cA.clone(); groundCam.position.set(4, 14, 6); groundCam.lookAt(0, 7, 0);
         await siblingWorld.updateStill(groundCam, 0); rA.render(siblingScene, groundCam);
+        const grove = siblingScene.getObjectsByProperty('isMesh', true).filter(m => m.geometry.isInstancedBufferGeometry && m.geometry.hasAttribute('ashfoxLayer'));
+        ok(grove.length && grove.every(m => m.geometry.getAttribute('ashfoxLayer').gpuType === THREE.IntType), 'layered foliage binds the unsigned integer shader input');
         eq(glA.getError(), 0, 'fully drawn sibling');
         rA.domElement.addEventListener('webglcontextlost', () => sibling.dispose(), { once: true });
         const probe = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.08 }));
