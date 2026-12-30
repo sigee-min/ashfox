@@ -451,13 +451,21 @@ const figureGroups = (parts: Region[], tier: 1 | 2, reach = 0) => {
 
 type FigureGroup = ReturnType<typeof figureGroups>[number];
 
-const reservePeaks = (parts: Region[], required: Set<string>) => {
+const reservePeaks = (parts: Region[], required: Set<string>, peaks: Set<string>) => {
   const bounds = envelope(parts);
   for (const axis of axes)
     for (const side of ['min', 'max'] as const) {
       const edge = parts.filter((p) => p[side][axis] === bounds[side][axis]);
-      // Retain distinct peaks along an edge. Flat repeating studs share a provider.
-      required.add(edge[0]!.node.id);
+      // Two disjoint tips both define the outline. Keep their steps
+      // separate when neither has a broader base than its height.
+      if (edge.length === 2 && !touches(edge[0]!, edge[1]!)) {
+        for (const p of edge) required.add(p.node.id);
+        if (
+          area(edge[0]!) === area(edge[1]!) &&
+          edge.every((p) => p.max[axis] - p.min[axis] >= Math.max(...sub3(p.max, p.min)))
+        )
+          for (const p of edge) peaks.add(p.node.id);
+      }
       for (const p of edge) {
         const size = sub3(p.max, p.min);
         if (area(p) === area(edge[0]!) && axes.every((i) => i === axis || size[i] < size[axis]))
@@ -474,17 +482,18 @@ const figureOutline = (
   const ordered = regions
     .slice()
     .sort((a, b) => area(b) - area(a) || compareText(a.node.id, b.node.id));
-  const required = new Set(owners);
+  const required = new Set(owners),
+    peaks = new Set<string>();
   const floor = envelope(ordered).min[1];
   for (const { parts } of figureGroups(ordered, 1)) {
     required.add(parts[0]!.node.id);
-    reservePeaks(parts, required);
+    reservePeaks(parts, required, peaks);
     for (const p of parts) {
       protectedBones.add(p.joint.id);
       if (p.min[1] === floor) required.add(p.node.id);
     }
   }
-  return { ordered, required };
+  return { ordered, required, peaks };
 };
 
 interface Projection {
@@ -1010,10 +1019,61 @@ const surfaceLoss = (
       const difference = painted ? 1 : contrast(surface, target, wall.face);
       if (!slope && fraction >= 0.5 && difference >= 0.7 && keep.has(owner.node.id))
         return Infinity;
-      loss += fraction * weight * difference ** 4;
+      loss += fraction * weight * difference ** 2;
     }
   }
   return loss;
+};
+
+const outlineViews = [
+  [1, 0],
+  [0, 1],
+  [Math.SQRT1_2, Math.SQRT1_2],
+] as const;
+const outlineProjections = outlineViews.map(([x, z]) => {
+  const plane = (a: Vec3): Vec3 => [x * a[0] + z * a[2], a[1], 0];
+  return {
+    weight: z === 0 ? 3 : 1,
+    project: (b: ModelAabb) => ({ min: plane(b.min), max: plane(b.max) }),
+  };
+});
+
+// Count only the part of the projected box outside the retained silhouette.
+const outlineGain = (p: ModelAabb, retained: Region[]) => {
+  let total = 0;
+  for (const { project, weight } of outlineProjections) {
+    let gaps = [project(p)];
+    for (const q of retained) {
+      if (!gaps.length) break;
+      if (p.max[1] <= q.min[1] || p.min[1] >= q.max[1]) continue;
+      const b = project(q);
+      gaps = gaps.flatMap((g) => subtractFace(g, b, 2));
+    }
+    total += weight * gaps.reduce((n, g) => n + (g.max[0] - g.min[0]) * (g.max[1] - g.min[1]), 0);
+  }
+  return total;
+};
+
+const outlineGrowth = (bounds: ModelAabb, parts: Region[]) => {
+  let growth = 0;
+  for (const axis of axes) {
+    const u = axes[(axis + 1) % 3]!,
+      v = axes[(axis + 2) % 3]!;
+    const size = (p: ModelAabb) => (p.max[u]! - p.min[u]!) * (p.max[v]! - p.min[v]!);
+    let gaps = [bounds];
+    for (const part of parts) gaps = gaps.flatMap((gap) => subtractFace(gap, part, axis));
+    const excess = gaps.reduce((sum, gap) => sum + size(gap), 0);
+    // Beyond a quarter of any wall, tolerate only narrow seams.
+    if (excess > size(bounds) * 0.25) {
+      const width = Math.max(
+        ...gaps.map((gap) => Math.min(gap.max[u] - gap.min[u], gap.max[v] - gap.min[v])),
+      );
+      if (width > 3 / 16) return Infinity;
+      if (width >= 1 / 16) growth += 16 ** 3 * excess;
+    }
+    growth += excess;
+  }
+  return growth;
 };
 
 const compactFigure = (
@@ -1039,7 +1099,8 @@ const compactFigure = (
     return (
       islands.get(first.node.id) === islands.get(second.node.id) &&
       canFit(first) &&
-      !owners.has(second.node.id)
+      !owners.has(second.node.id) &&
+      a.some((p) => b.some((q) => touches(p, q)))
     );
   };
   // Reuse pair scores only while both groups are unchanged.
@@ -1050,12 +1111,18 @@ const compactFigure = (
     const cached = row.get(right);
     if (cached !== undefined) return cached;
     const bounds = envelope([a, b]);
-    // The fourth power discounts close palette shades. At half-scale
-    // contrast a lost patch costs twice the same area of outline growth.
+    // Prefer internal changes to filling open space. Give planted
+    // supports the highest penalty for growth between their members.
+    const growth = outlineGrowth(bounds, [...left, ...right]);
+    const shift = Math.max(
+      ...axes.map((i) => Math.max(a.min[i] - bounds.min[i], bounds.max[i] - a.max[i])),
+    );
     const cost =
+      (bounds.min[1] === floor ? 2048 : 64) * growth +
+      256 * outlineGain(bounds, ordered) * Math.min(1, shift * 16) +
       area(bounds) -
       Math.max(area(a), area(b)) +
-      32 * surfaceLoss(surfaces, left[0]!, bounds, keep);
+      64 * surfaceLoss(surfaces, left[0]!, bounds, keep);
     row.set(right, cost);
     return cost;
   };
@@ -1066,7 +1133,7 @@ const compactFigure = (
   const fits = [];
   while (plan.cost > budget) {
     const next = groups.slice();
-    if (!mergeContact(next, (p) => p.min[1] === floor, canJoin, score)) break;
+    if (!mergeContact(next, canJoin, score)) break;
     const proposal = measure(texturedGroups(next, worlds));
     if (!covers(proposal)) break;
     fits.push(plan.selected);
@@ -1129,17 +1196,8 @@ const exposedCells = (parts: (ModelAabb & { id: string })[], keep: ReadonlySet<s
 
 const interiorProviders = (parts: { id: string; box: ModelAabb }[], keep: ReadonlySet<string>) => {
   const needed = new Set<string>();
-  for (const [x, z] of [
-    [1, 0],
-    [0, 1],
-    [Math.SQRT1_2, Math.SQRT1_2],
-  ] as const) {
-    const plane = (p: Vec3): Vec3 => [x * p[0] + z * p[2], p[1], 0];
-    const projected = parts.map((p) => ({
-      id: p.id,
-      min: plane(p.box.min),
-      max: plane(p.box.max),
-    }));
+  for (const { project } of outlineProjections) {
+    const projected = parts.map((p) => ({ id: p.id, ...project(p.box) }));
     const retained = projected.filter((p) => keep.has(p.id));
     if (!retained.length || retained.length === parts.length) break;
     const exposes = exposedCells(projected, keep);
@@ -1158,7 +1216,7 @@ const middleFigure = (
 ) => {
   const owners = new Set(patches.keys());
   const surfaces = figureSurfaces(doc, figure.parts, patches);
-  const { ordered, required } = figureOutline(figure.parts, owners, protectedBones);
+  const { ordered, required, peaks } = figureOutline(figure.parts, owners, protectedBones);
   const measure = figureMeasure(doc, worlds, figure);
   const source = measure(new Map(ordered.map((p) => [p.node.id, p.node])));
   const contacts = figureContacts(source.shapesById, figure.samples);
@@ -1174,6 +1232,7 @@ const middleFigure = (
     accepted = plan;
     return true;
   };
+  for (const id of peaks) owners.add(id);
   const compact = (keep: Set<string>) =>
     compactFigure(
       ordered,
@@ -1190,9 +1249,16 @@ const middleFigure = (
   let { keep, alternatives } = reserveEndpoints(required, source);
   const projected = ordered.map((p) => ({ id: p.node.id, box: p }));
   for (const id of interiorProviders(projected, contacts.reserve(keep))) keep.add(id);
+  // Reserve a voxel of projected area on average over the weighted views.
+  const outline = ordered.filter((p) => keep.has(p.node.id));
+  for (const p of ordered)
+    if (!keep.has(p.node.id) && outlineGain(p, outline) * 16 ** 2 > 5) {
+      keep.add(p.node.id);
+      outline.push(p);
+    }
   let plan = compact(keep);
   // Bound exchanges to one exclusion per discretionary provider.
-  for (const skip of alternatives) {
+  for (const skip of [undefined, ...alternatives]) {
     if (plan.cost <= budget && valid(plan)) break;
     const candidate = reserveEndpoints(required, source, skip).keep;
     const next = compact(candidate);
@@ -1464,10 +1530,10 @@ const connectedGroups = <T extends ModelAabb>(
 // Traversal follows the canonical scene order, including equal-cost ties.
 const mergeContact = <T extends Detail>(
   groups: T[][],
-  supports: (part: T) => boolean,
   allow: (a: T[], b: T[]) => boolean,
   score: (a: ModelAabb, b: ModelAabb, left: T[], right: T[]) => number = (a, b) =>
     area(envelope([a, b])) - area(a) - area(b),
+  supports?: (part: T) => boolean,
 ) => {
   let best: { into: number; index: number; cost: number; support: boolean } | undefined;
   const bounds = groups.map(envelope);
@@ -1480,7 +1546,7 @@ const mergeContact = <T extends Detail>(
       const cost = score(a, b, into, other);
       if (!Number.isFinite(cost)) continue;
 
-      const support = into.some(supports) || other.some(supports);
+      const support = !!supports && (into.some(supports) || other.some(supports));
       if (!best || (best.support === support ? cost < best.cost : best.support))
         best = { into: i, index: j, cost, support };
     }
@@ -2703,8 +2769,9 @@ const reduceDetails = (groups: Detail[][], kept: Set<string>) => {
   }
   return mergeContact(
     groups,
-    supports,
     (a, b) => a[0]!.driver === b[0]!.driver && a.some((p) => b.some((q) => touches(p, q))),
+    undefined,
+    supports,
   );
 };
 
