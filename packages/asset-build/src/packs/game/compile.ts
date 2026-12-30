@@ -1,3 +1,4 @@
+import type { AmbienceCompiledSound } from '@ashfox/engine-core';
 import { bakeUi, spriteFrameId } from './ui';
 import { readGameAssetManifest } from './read';
 import {
@@ -51,7 +52,7 @@ import { defaultGlbStageTransform } from './glbStage';
 import { packGameSpriteAtlas, type SpriteAtlasInput } from './spriteAtlas';
 
 import { type IndexedCatalogAssetFiles } from '../sourceIndex';
-import { planWorldAmbienceSounds } from './ambienceSounds';
+import { compileWorldAmbienceSounds } from './ambienceSounds';
 import { readCatalogVfxSpec } from '../runtimeProjector';
 const compileVfxGameAsset = (
   bindingId: string,
@@ -185,60 +186,62 @@ const createSoundEncodeQueue = (
   return { prepare, run: () => runSoundEncodes(jobs), canEncode: encoder !== undefined };
 };
 
-interface SoundEncodeContext {
-  readonly readBytes: (path: string) => Uint8Array;
-  readonly queue: ReturnType<typeof createSoundEncodeQueue>;
-  readonly add: (name: string, bytes: Uint8Array | (() => Uint8Array)) => string;
-  /** A file of the pack that no manifest record names; no stage changes its bytes. */
-  readonly carry: (name: string, read: () => Uint8Array) => void;
-  readonly preflight: (name: string, load: () => Uint8Array) => void;
-}
-
-/**
- * Short one-shots preload in the pack codec; loops and long tracks stream and,
- * inside a wav pack with an available encoder, are transcoded to OGG Vorbis.
- */
-const prepareSoundVariant = (
-  variant: SoundVariantMeta,
-  filePath: string,
-  packAudio: GameAssetPack['audio'],
-  context: SoundEncodeContext,
-) => {
-  const { projected, transcode, codec, loopMeta } = planSoundVariantCodec(
-    variant,
-    filePath,
-    packAudio,
-    context.queue.canEncode,
-  );
-  const load = () => context.readBytes(filePath);
-  const name = `${variant.id}.${codec}`;
-  const read = codec === 'ogg' ? context.queue.prepare(load, filePath, loopMeta) : load;
-  // Encoded size is not known yet; WAV passthrough bytes and every output path are already known.
-  context.preflight(name, codec === 'ogg' ? () => EMPTY_BYTES : load);
-  return { variant: projected, name, transcode, read };
-};
+const deferredFile = (path: string, read: () => Uint8Array): Artifact => ({
+  path,
+  get bytes() {
+    return read();
+  },
+});
 
 const planSoundGameAsset = (
-  bindingId: string,
-  source: CatalogAsset<'sound'>,
-  sourceFiles: IndexedCatalogAssetFiles,
+  id: string,
+  directory: string,
+  source: CatalogAsset<'sound'> | AmbienceCompiledSound,
   packAudio: GameAssetPack['audio'],
-  context: SoundEncodeContext,
-): (() => RuntimeAssetDetail) => {
-  const prepared = source.metadata.variants.map((variant) => {
-    const filePath = sourceFiles.wavPaths.get(variant.id);
-    if (!filePath) throw new BuildFailure('pack.source', `${source.id}/${variant.id}`);
-    return prepareSoundVariant(variant, filePath, packAudio, context);
-  });
+  builder: PackBuilder,
+  queue: ReturnType<typeof createSoundEncodeQueue>,
+  minimumSoundFiles: Artifact[],
+) => {
+  const prepare = (variant: SoundVariantMeta, filePath: string, load: () => Uint8Array) => {
+    const { projected, transcode, codec, loopMeta } = planSoundVariantCodec(
+      variant,
+      filePath,
+      packAudio,
+      queue.canEncode,
+    );
+    const file = `${directory}/${variant.id}.${codec}`;
+    const read = codec === 'ogg' ? queue.prepare(load, filePath, loopMeta) : load;
+    minimumSoundFiles.push(deferredFile(file, codec === 'ogg' ? () => EMPTY_BYTES : load));
+    return {
+      variant: { ...projected, file, ...(transcode ? { codec: 'ogg' as const } : {}) },
+      read,
+    };
+  };
+  const generated = 'sounds' in source;
+  const prepared = generated
+    ? source.sounds.map((sound) =>
+        prepare(
+          { ...sound, id: sound.variant, sampleRate: sound.sample_rate },
+          `${id}/${sound.variant}.wav`,
+          () => sound.wav,
+        ),
+      )
+    : source.metadata.variants.map((variant) => {
+        const path = builder.wav(source.id, variant.id);
+        if (!path) throw new BuildFailure('pack.source', `${source.id}/${variant.id}`);
+        return prepare(variant, path, () => builder.bytes(path));
+      });
   return () => ({
-    id: bindingId,
-    kind: 'sound',
-    codec: packAudio,
-    variants: prepared.map(({ variant, name, transcode, read }) => ({
-      ...variant,
-      file: context.add(name, read),
-      ...(transcode ? { codec: 'ogg' as const } : {}),
-    })),
+    localFiles: prepared.map(({ variant: { file: path }, read }) =>
+      generated ? { path, bytes: read() } : deferredFile(path, read),
+    ),
+    carried: [],
+    detail: {
+      id,
+      kind: 'sound' as const,
+      codec: packAudio,
+      variants: prepared.map(({ variant }) => variant),
+    },
   });
 };
 
@@ -354,7 +357,7 @@ function compileSpriteGameAsset(
   files: IndexedCatalogAssetFiles,
   pack: GameAssetPack,
   builder: PackBuilder,
-  add: SoundEncodeContext['add'],
+  add: (name: string, bytes: Uint8Array) => string,
   atlas: GameSprites | undefined,
 ): RuntimeAssetDetail {
   const fail = (): never => {
@@ -428,13 +431,10 @@ const planBindingDetail = (
   sourceFiles: IndexedCatalogAssetFiles,
   pack: GameAssetPack,
   builder: PackBuilder,
-  context: SoundEncodeContext,
+  add: (name: string, bytes: Uint8Array) => string,
+  carry: (name: string, read: () => Uint8Array) => void,
   atlas: GameSprites | undefined,
-): RuntimeAssetDetail | (() => RuntimeAssetDetail) => {
-  const { add, carry } = context;
-  if (source.kind === 'sound') {
-    return planSoundGameAsset(bindingId, source, sourceFiles, pack.audio, context);
-  }
+): RuntimeAssetDetail => {
   if (source.kind === 'sprite') {
     return compileSpriteGameAsset(bindingId, source, sourceFiles, pack, builder, add, atlas);
   }
@@ -556,7 +556,7 @@ const finalizeGamePack = (
   pack: GameAssetPack,
   pending: ReadonlyArray<{
     readonly detail: RuntimeAssetDetail;
-    readonly paths: readonly string[];
+    readonly localFiles: readonly Artifact[];
   }>,
   {
     staged,
@@ -574,7 +574,7 @@ const finalizeGamePack = (
   const transformed = transformGlbs(staged, propGlbPaths, deduplicate, packAtlases);
   const fileByPath = new Map(transformed.files.map((f) => [f.path, f]));
   const bindings = new Map(pending.map(({ detail }, index) => [detail.id, index]));
-  const runtime: RuntimeAsset[] = pending.map(({ detail, paths }) => ({
+  const runtime: RuntimeAsset[] = pending.map(({ detail, localFiles }) => ({
     ...detail,
     ...(detail.kind === 'model' &&
       (detail.states || detail.colliders.profile === 'block') && {
@@ -585,7 +585,7 @@ const finalizeGamePack = (
           detail.states,
         ),
       }),
-    files: paths.map((p) => toFileRecord(fileByPath.get(p)!)),
+    files: localFiles.map(({ path }) => toFileRecord(fileByPath.get(path)!)),
   }));
   const sharedFiles = [...transformed.sharedTextures, ...(atlas?.pages ?? [])].sort((a, b) =>
     compareText(a.path, b.path),
@@ -651,57 +651,37 @@ const planOneBinding = (
   atlas: GameSprites | undefined,
 ) => {
   const source = builder.asset(binding.source);
+  if (source.kind === 'sound')
+    return planSoundGameAsset(
+      binding.id,
+      binding.path,
+      source,
+      pack.audio,
+      builder,
+      queue,
+      minimumSoundFiles,
+    );
   const sourceFiles = builder.sourceFiles(binding.source);
   if (source.kind === 'pack') {
     throw new BuildFailure('pack.source', binding.source);
   }
   const localFiles: Artifact[] = [];
   const carried: Artifact[] = [];
-  const paths: string[] = [];
-  const add = (name: string, data: Uint8Array | (() => Uint8Array)): string => {
-    const path = `${binding.path}/${name}`;
-    localFiles.push({
-      path,
-      get bytes() {
-        return typeof data === 'function' ? data() : data;
-      },
-    });
-    paths.push(path);
-    return path;
-  };
-  const planned = planBindingDetail(
+  const detail = planBindingDetail(
     binding.id,
     source,
     sourceFiles,
     pack,
     builder,
-    {
-      readBytes: builder.bytes,
-      queue,
-      add,
-      carry: (name, read) =>
-        void carried.push({
-          path: `${binding.path}/${name}`,
-          get bytes() {
-            return read();
-          },
-        }),
-      preflight: (name, load) =>
-        minimumSoundFiles.push({
-          path: `${binding.path}/${name}`,
-          get bytes() {
-            return load();
-          },
-        }),
+    (name, bytes) => {
+      const path = `${binding.path}/${name}`;
+      localFiles.push({ path, bytes });
+      return path;
     },
+    (name, read) => carried.push(deferredFile(`${binding.path}/${name}`, read)),
     atlas,
   );
-  return () => ({
-    localFiles,
-    carried,
-    paths,
-    detail: typeof planned === 'function' ? planned() : planned,
-  });
+  return () => ({ localFiles, carried, detail });
 };
 
 const preflightSoundBudget = (
@@ -725,24 +705,17 @@ const preflightSoundBudget = (
 
 const collectCompletedBindings = (
   plannedBindings: readonly ReturnType<typeof planOneBinding>[],
-  plannedAmbience: ReturnType<typeof planWorldAmbienceSounds>,
 ) => {
   const files = { staged: [] as Artifact[], carried: [] as Artifact[] };
-  const pending: Array<{ readonly detail: RuntimeAssetDetail; readonly paths: readonly string[] }> =
-    [];
+  const pending = [];
   const propGlbPaths = new Set<string>();
 
   for (const complete of plannedBindings) {
-    const { localFiles, carried, paths, detail } = complete();
+    const { localFiles, carried, detail } = complete();
     files.staged.push(...localFiles);
     files.carried.push(...carried);
     if (detail.kind === 'model' && detail.clips.length === 0) propGlbPaths.add(detail.model);
-    pending.push({ detail, paths });
-  }
-  for (const complete of plannedAmbience) {
-    const { localFiles, paths, detail } = complete();
-    files.staged.push(...localFiles);
-    pending.push({ detail, paths });
+    pending.push({ detail, localFiles });
   }
   pending.sort((a, b) => compareText(a.detail.id, b.detail.id));
   return { files, pending, propGlbPaths };
@@ -768,7 +741,6 @@ function planSprites(
     planned.set(id, () => ({
       localFiles: [],
       carried: [],
-      paths: [],
       detail: { id, kind: 'sprite', width, height, pixelsPerUnit: pack.pixelsPerUnit },
     }));
   }
@@ -809,13 +781,9 @@ export const compileGamePack = async (
     const asset = builder.asset(source);
     if (asset.kind === 'world') assertWholeWorld(asset, builder.bytes);
   }
-  const plannedAmbience = planWorldAmbienceSounds(
-    sortedBindings,
-    pack.audio,
-    builder,
-    queue,
-    minimumSoundFiles,
-    options,
+  const plannedAmbience = compileWorldAmbienceSounds(sortedBindings, builder, options).map(
+    (entry) =>
+      planSoundGameAsset(entry.id, entry.id, entry, pack.audio, builder, queue, minimumSoundFiles),
   );
   const atlas: GameSprites | undefined =
     options.packAtlases === false ? undefined : { frames: [], clips: Object.create(null) };
@@ -823,15 +791,12 @@ export const compileGamePack = async (
   const plannedBindings = sortedBindings
     .filter((b) => !sprites.has(b.id))
     .map((binding) => planOneBinding(binding, pack, builder, queue, minimumSoundFiles, atlas));
-  plannedBindings.push(...sprites.values());
+  plannedBindings.push(...sprites.values(), ...plannedAmbience);
   if (minimumSoundFiles.length > 1) {
     preflightSoundBudget(pack, minimumSoundFiles, artifacts.length);
   }
   await queue.run();
-  const { files, pending, propGlbPaths } = collectCompletedBindings(
-    plannedBindings,
-    plannedAmbience,
-  );
+  const { files, pending, propGlbPaths } = collectCompletedBindings(plannedBindings);
   return finalizeGamePack(
     pack,
     pending,

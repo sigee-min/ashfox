@@ -14,30 +14,10 @@ import {
   type RegionalPointer,
   type RegionalScene,
 } from '../../../../library/sdk/spec/regionalIndex';
-import { BuildFailure, type Artifact, type LoopAudioMetadata } from '../../bundle/contract';
+import { BuildFailure } from '../../bundle/contract';
 import { json } from '../../shared/digest';
 import type { PackBuilder } from '../builder';
-import { planSoundVariantCodec } from '../runtimeProjector';
-import type { GamePackOptions, RuntimeAsset } from './contract';
-
-type SoundRuntimeDetail = Omit<Extract<RuntimeAsset, { kind: 'sound' }>, 'files'>;
-
-interface AmbienceEncodeQueue {
-  readonly canEncode: boolean;
-  readonly prepare: (
-    load: () => Uint8Array,
-    filePath: string,
-    loopMeta: LoopAudioMetadata | undefined,
-  ) => () => Uint8Array;
-}
-
-interface PlannedAmbienceSound {
-  readonly localFiles: readonly Artifact[];
-  readonly paths: readonly string[];
-  readonly detail: SoundRuntimeDetail;
-}
-
-const EMPTY_BYTES = new Uint8Array(0);
+import type { GamePackOptions } from './contract';
 
 const mergeWorldAmbience = (
   ambience: WorldAmbienceWire,
@@ -106,55 +86,6 @@ const collectMergedWorldAmbience = (
   };
 };
 
-const prepareAmbienceVariant = (
-  assetId: string,
-  sound: AmbienceCompiledSound['sounds'][number],
-  packAudio: GameAssetPack['audio'],
-  queue: AmbienceEncodeQueue,
-  minimumSoundFiles: Artifact[],
-) => {
-  const virtualPath = `${assetId}/${sound.variant}.wav`;
-  const { projected, transcode, codec, loopMeta } = planSoundVariantCodec(
-    { ...sound, id: sound.variant, sampleRate: sound.sample_rate },
-    virtualPath,
-    packAudio,
-    queue.canEncode,
-  );
-  const outPath = `${assetId}/${sound.variant}.${codec}`;
-  const read =
-    codec === 'ogg' ? queue.prepare(() => sound.wav, virtualPath, loopMeta) : () => sound.wav;
-  minimumSoundFiles.push({
-    path: outPath,
-    bytes: codec === 'ogg' ? EMPTY_BYTES : sound.wav,
-  });
-  return { projected, outPath, transcode, read };
-};
-
-const buildPlannedAmbienceSound = (
-  entry: AmbienceCompiledSound,
-  packAudio: GameAssetPack['audio'],
-  queue: AmbienceEncodeQueue,
-  minimumSoundFiles: Artifact[],
-): (() => PlannedAmbienceSound) => {
-  const prepared = entry.sounds.map((sound) =>
-    prepareAmbienceVariant(entry.id, sound, packAudio, queue, minimumSoundFiles),
-  );
-  return () => {
-    const localFiles: Artifact[] = [];
-    const paths: string[] = [];
-    const variants = prepared.map(({ projected, outPath, transcode, read }) => {
-      localFiles.push({ path: outPath, bytes: read() });
-      paths.push(outPath);
-      return { ...projected, file: outPath, ...(transcode ? { codec: 'ogg' as const } : {}) };
-    });
-    return {
-      localFiles,
-      paths,
-      detail: { id: entry.id, kind: 'sound', codec: packAudio, variants },
-    };
-  };
-};
-
 const assertAmbienceIdsAvailable = (
   ambience: WorldAmbienceWire,
   bindings: readonly GameAssetPack['assets'][number][],
@@ -181,18 +112,11 @@ const assertAmbienceIdsAvailable = (
   }
 };
 
-/**
- * Plans deterministic game-manifest `kind: 'sound'` entries for every ambience sound layer and
- * reverb impulse response referenced by `world` assets in the pack.
- */
-export const planWorldAmbienceSounds = (
-  bindings: readonly GameAssetPack['assets'][number][],
-  packAudio: GameAssetPack['audio'],
+export const compileWorldAmbienceSounds = (
+  bindings: GameAssetPack['assets'],
   builder: PackBuilder,
-  queue: AmbienceEncodeQueue,
-  minimumSoundFiles: Artifact[],
   { worldAmbience, ambienceSources }: GamePackOptions,
-): readonly (() => PlannedAmbienceSound)[] => {
+): readonly AmbienceCompiledSound[] => {
   if (!worldAmbience) {
     const world = bindings.find(({ source }) => builder.asset(source).kind === 'world');
     if (world)
@@ -216,7 +140,5 @@ export const planWorldAmbienceSounds = (
     sourceReader(ambienceSources),
     ambienceSources.keys(),
   );
-  return worldAmbience
-    .compileAmbienceSoundAssets(merged, resolved, ambienceSources)
-    .map((entry) => buildPlannedAmbienceSound(entry, packAudio, queue, minimumSoundFiles));
+  return worldAmbience.compileAmbienceSoundAssets(merged, resolved, ambienceSources);
 };
