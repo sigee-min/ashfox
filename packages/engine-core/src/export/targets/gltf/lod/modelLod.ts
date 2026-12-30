@@ -1206,13 +1206,17 @@ const interiorProviders = (parts: { id: string; box: ModelAabb }[], keep: Readon
   return needed;
 };
 
-const reserveOutline = (ordered: Region[], keep: Set<string>) => {
+const reserveOutline = (ordered: Region[], keep: Set<string>, surfaces: FigureSurfaces) => {
   const projected = ordered.map((p) => ({ id: p.node.id, box: p }));
   for (const id of interiorProviders(projected, keep)) keep.add(id);
-  // Reserve a voxel of projected area on average over the weighted views.
+  // Reserve a voxel of outline on average, or a patch whose weighted
+  // contrast is at least as strong as the entire unweighted part.
   const outline = ordered.filter((p) => keep.has(p.node.id));
   for (const p of ordered)
-    if (!keep.has(p.node.id) && outlineGain(p, outline) * 16 ** 2 > 5) {
+    if (
+      !keep.has(p.node.id) &&
+      (outlineGain(p, outline) * 16 ** 2 > 5 || detailPriority(surfaces, p) >= area(p))
+    ) {
       keep.add(p.node.id);
       outline.push(p);
     }
@@ -1259,7 +1263,7 @@ const middleFigure = (
       valid,
     );
   let { keep, alternatives } = reserveEndpoints(required, source);
-  reserveOutline(ordered, contacts.reserve(keep));
+  reserveOutline(ordered, contacts.reserve(keep), surfaces);
   let plan = compact(keep);
   // Bound exchanges to one exclusion per discretionary provider.
   for (const skip of [undefined, ...alternatives]) {
