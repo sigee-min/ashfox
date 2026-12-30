@@ -303,6 +303,15 @@ export async function run({ worldMeta, weatherTint }) {
   };
   const oOff = (a: Uint8Array, b: Uint8Array) => a.reduce((n, v, i) => Math.max(n, Math.abs(v - b[i]!)), 0);
   const oWith = oFrame(); oWater.visible = false; const oRef = oFrame(); oWater.visible = true;
+  const oSun = new THREE.DirectionalLight(); oSc.add(oSun);
+  let waterShadows = 0;
+  oSky.onBeforeShadow = () => { waterShadows++; };
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.enabled = renderer.shadowMap.needsUpdate = oSun.castShadow = oSky.castShadow = true;
+  oFrame(); oFrame();
+  if (waterShadows !== 1 || renderer.shadowMap.needsUpdate || renderer.shadowMap.autoUpdate) throw new Error('Expected one requested water shadow draw, got ' + waterShadows);
+  renderer.shadowMap.autoUpdate = true; renderer.shadowMap.enabled = oSky.castShadow = false;
+  oSc.remove(oSun); oSun.shadow.dispose();
   // Again with a near parallax surface, which the capture draws in its own split passes.
   const oOrmh = new THREE.DataArrayTexture(new Uint8Array([255, 128, 0, 128]), 1, 1, 1); oOrmh.needsUpdate = true;
   const oPomGeo = new THREE.PlaneGeometry(2, 4, 4, 4).rotateX(-Math.PI / 2);
