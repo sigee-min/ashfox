@@ -1,7 +1,7 @@
 use crate::{
     Brick, CELLS, Cell, Cuboid, Error, Mask, PageResource, PageStage, Palette, State, WORDS,
 };
-use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::vec::Vec;
 
 /// Every record (including edge cuts) addresses four corner texels.
 /// The portable terrain light table is 64 texels wide by 2048 rows.
@@ -139,18 +139,106 @@ struct Patch {
     owner: u8,
     bounds: [u8; 4],
 }
-type Shape = Vec<[[u8; 3]; 2]>;
-type LocalMesh = [Vec<Patch>; 6];
+type Bounds = [[u8; 3]; 2];
+
+struct LocalMesh {
+    shape: Vec<Bounds>,
+    patches: Vec<Patch>,
+    ends: [usize; 7],
+    used: u64,
+}
+
+impl LocalMesh {
+    fn bytes(&self) -> usize {
+        self.shape.capacity() * size_of::<Bounds>() + self.patches.capacity() * size_of::<Patch>()
+    }
+
+    fn build(own: &Surface, local: &[u8; 65], shape: Vec<Bounds>) -> Self {
+        let mut rows = [0; 64];
+        let mut patches = Vec::with_capacity(shape.len() * 6);
+        let mut ends = [0; 7];
+        for face in 0..6 {
+            let d = Direction::new(face);
+            for (owner, b) in own.state.boxes.iter().enumerate() {
+                let plane = if d.high { b.high } else { b.low }[d.axis];
+                let r = d.rect(b);
+                let mut add = |p: Rect| {
+                    patches.push(Patch {
+                        owner: owner as u8,
+                        bounds: [p.x, p.y, p.x + p.w, p.y + p.h].map(|v| local[v as usize]),
+                    })
+                };
+                match Mesher::clip(&mut rows, d, r, own, own.palette, plane, None) {
+                    Coverage::Hidden => (),
+                    Coverage::Clear => add(r),
+                    Coverage::Partial => Mesher::fragments(&mut rows, r).for_each(add),
+                }
+            }
+            ends[face + 1] = patches.len();
+        }
+        Self {
+            shape,
+            patches,
+            ends,
+            used: 0,
+        }
+    }
+}
+
+struct Binding {
+    id: usize,
+    index: usize,
+    ranks: [u8; 65],
+}
+
+// One half-page of record storage per worker, including the two tables.
+// Palette IDs can be sparse. A collision only requires a new binding.
+const SURFACE_BYTES: usize = PAGE_RECORDS * size_of::<Quad>() / 2;
+const SHAPES: usize = 128;
+const BINDINGS: usize = 256;
+const PAYLOAD: usize = SURFACE_BYTES
+    - size_of::<Surfaces>()
+    - SHAPES * size_of::<LocalMesh>()
+    - BINDINGS * size_of::<Option<Binding>>();
 
 #[derive(Default)]
 struct Surfaces {
-    shapes: BTreeMap<Shape, usize>,
     meshes: Vec<LocalMesh>,
-    bindings: Vec<Option<(usize, [u8; 65])>>,
+    bindings: Vec<Option<Binding>>,
+    clock: u64,
+    bytes: usize,
 }
 
 impl Surfaces {
-    fn bind(&mut self, id: usize, own: &Surface) {
+    fn insert(&mut self, mesh: LocalMesh) -> usize {
+        self.bytes += mesh.bytes();
+        while !self.meshes.is_empty() && (self.meshes.len() == SHAPES || self.bytes > PAYLOAD) {
+            let (cold, _) = self
+                .meshes
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, m)| m.used)
+                .unwrap();
+            // Neither the victim nor the moved tail may keep a page-local alias.
+            self.bindings.clear();
+            self.bytes -= self.meshes.swap_remove(cold).bytes();
+        }
+        if self.meshes.len() == self.meshes.capacity() {
+            self.meshes.reserve_exact(self.meshes.len().max(1));
+        }
+        self.meshes.push(mesh);
+        self.meshes.len() - 1
+    }
+
+    fn bind(&mut self, id: usize, own: &Surface) -> usize {
+        let slot = id % BINDINGS;
+        self.clock = self.clock.wrapping_add(1);
+        if let Some(Some(b)) = self.bindings.get(slot)
+            && b.id == id
+        {
+            self.meshes[b.index].used = self.clock;
+            return slot;
+        }
         let mut ranks = [0u8; 65];
         for b in &own.state.boxes {
             for r in b.low.into_iter().chain(b.high) {
@@ -167,44 +255,29 @@ impl Surfaces {
         }
         local[64] = 64;
         let rank = |r: u8| local[r as usize];
-        let shape: Shape = own
-            .state
-            .boxes
+        let mut key = [[[0; 3]; 2]; 64];
+        let shape = &mut key[..own.state.boxes.len()];
+        for (bounds, b) in shape.iter_mut().zip(&own.state.boxes) {
+            *bounds = [b.low.map(rank), b.high.map(rank)];
+        }
+        let index = self
+            .meshes
             .iter()
-            .map(|b| [b.low.map(rank), b.high.map(rank)])
-            .collect();
-        let index = *self.shapes.entry(shape).or_insert_with(|| {
-            let mut rows = [0; 64];
-            let mesh = core::array::from_fn(|face| {
-                let d = Direction::new(face);
-                let mut patches = Vec::new();
-                for (owner, b) in own.state.boxes.iter().enumerate() {
-                    let plane = if d.high { b.high } else { b.low }[d.axis];
-                    let r = d.rect(b);
-                    let mut add = |p: Rect| {
-                        patches.push(Patch {
-                            owner: owner as u8,
-                            bounds: [p.x, p.y, p.x + p.w, p.y + p.h].map(|v| local[v as usize]),
-                        })
-                    };
-                    match Mesher::clip(&mut rows, d, r, own, own.palette, plane, None) {
-                        Coverage::Hidden => (),
-                        Coverage::Clear => add(r),
-                        Coverage::Partial => Mesher::fragments(&mut rows, r).for_each(add),
-                    }
-                }
-                patches
-            });
-            self.meshes.push(mesh);
-            self.meshes.len() - 1
-        });
+            .position(|m| m.shape == shape)
+            .unwrap_or_else(|| self.insert(LocalMesh::build(own, &local, shape.to_vec())));
+        self.meshes[index].used = self.clock;
         for (r, &slot) in local.iter().enumerate().skip(1) {
             if slot != 0 {
                 ranks[slot as usize] = r as u8;
             }
         }
         ranks[0] = 0;
-        self.bindings[id] = Some((index, ranks));
+        if self.bindings.len() <= slot {
+            self.bindings.reserve_exact(slot + 1 - self.bindings.len());
+            self.bindings.resize_with(slot + 1, || None);
+        }
+        self.bindings[slot] = Some(Binding { id, index, ranks });
+        slot
     }
 }
 
@@ -234,6 +307,14 @@ impl Mesher {
             fractions: Vec::with_capacity(63),
             keys: [0; CELLS],
         })
+    }
+
+    /// Bytes retained for surface reuse, including unused table and payload capacity.
+    pub fn surface_bytes(&self) -> usize {
+        size_of::<Surfaces>()
+            + self.surfaces.meshes.capacity() * size_of::<LocalMesh>()
+            + self.surfaces.bindings.capacity() * size_of::<Option<Binding>>()
+            + self.surfaces.bytes
     }
 
     pub fn mesh(
@@ -343,10 +424,18 @@ impl Mesher {
 
     fn build(&mut self, brick: &Brick, neighbors: [Option<&Brick>; 6]) -> Result<&[Quad], Error> {
         self.staged.clear();
+        let result = neighbors
+            .into_iter()
+            .enumerate()
+            .try_for_each(|(face, halo)| self.direction(brick, halo, Direction::new(face)));
         self.surfaces.bindings.clear();
-        for (face, halo) in neighbors.into_iter().enumerate() {
-            self.direction(brick, halo, Direction::new(face))?;
+        // An exceptionally fragmented shape can serve this build alone.
+        // Release it on both success and refusal, without rejecting valid input.
+        if self.surfaces.bytes > PAYLOAD {
+            self.surfaces.meshes.clear();
+            self.surfaces.bytes = 0;
         }
+        result?;
         Ok(&self.staged)
     }
 
@@ -511,25 +600,18 @@ impl Mesher {
             return Ok(None);
         }
         let id = brick.grid.cells[i] as usize - 1;
-        let mesh = if own.state.boxes.len() == 1 {
-            None
-        } else {
-            if self.surfaces.bindings.is_empty() {
-                self.surfaces
-                    .bindings
-                    .resize_with(brick.palette.states.len(), || None);
-            }
-            if self.surfaces.bindings[id].is_none() {
-                self.surfaces.bind(id, &own);
-            }
-            self.surfaces.bindings[id].as_ref().map(|b| b.0)
-        };
-        let count = mesh.map_or(1, |m| self.surfaces.meshes[m][d.face].len());
+        let binding = (own.state.boxes.len() != 1).then(|| self.surfaces.bind(id, &own));
+        let range = binding.map_or(0..1, |slot| {
+            let b = self.surfaces.bindings[slot].as_ref().unwrap();
+            let mesh = &self.surfaces.meshes[b.index];
+            mesh.ends[d.face]..mesh.ends[d.face + 1]
+        });
         let mut whole = None;
-        for at in 0..count {
-            let (b, r) = if let Some(m) = mesh {
-                let ranks = &self.surfaces.bindings[id].as_ref().unwrap().1;
-                let patch = self.surfaces.meshes[m][d.face][at];
+        for at in range {
+            let (b, r) = if let Some(slot) = binding {
+                let binding = self.surfaces.bindings[slot].as_ref().unwrap();
+                let ranks = &binding.ranks;
+                let patch = self.surfaces.meshes[binding.index].patches[at];
                 let [x, y, u, v] = patch.bounds.map(|r| u32::from(ranks[r as usize]));
                 (
                     &own.state.boxes[patch.owner as usize],

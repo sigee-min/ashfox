@@ -92,6 +92,47 @@ fn main() -> Result<(), Error> {
         }
     }
     assert_eq!(empty.cells()[0], 0);
+    // Slide two touching states through the same IDs, then revisit the first
+    // topology with different endpoint ranks and materials.
+    for width in [10u8, 32] {
+        let mut stream = Mesher::new(out.len())?;
+        let mut refused = Mesher::new(1)?;
+        let mut plateau = None;
+        let mut page = [[42; 2]; 1];
+        for i in 0..=512 {
+            let mut data = vec![63];
+            for r in 1..64 {
+                data.extend((r as f32 / 64.).to_le_bytes());
+            }
+            data.extend(&bytes[5..55]);
+            data.extend([2, 0]);
+            for code in [i, i + 1] {
+                data.extend([0; 8]);
+                data.push(width);
+                for x in 0..width {
+                    let h = 1 + (((code % 512) >> (x % 9)) & 1) as u8;
+                    let lo = x + 4 + (i % 3) as u8;
+                    data.extend([lo, 0, 0, lo + 1, h, 64]);
+                    data.extend([(x + (i % 3) as u8) % 2, 0].repeat(6));
+                }
+            }
+            let mut b = Brick::empty(Arc::new(Palette::decode(&data)?));
+            b.set(0, 1)?;
+            b.set(16, 2)?;
+            assert_eq!(refused.mesh(&b, [None; 6], &mut page), Err(Error::Capacity));
+            assert_eq!(page, [[42; 2]]);
+            let count = stream.mesh(&b, [None; 6], &mut out)?;
+            if i >= 256 {
+                let bytes = (stream.surface_bytes(), refused.surface_bytes());
+                assert_eq!(*plateau.get_or_insert(bytes), bytes);
+            }
+            if i % 64 == 0 {
+                let mut fresh = vec![[0; 2]; count];
+                assert_eq!(Mesher::new(count)?.mesh(&b, [None; 6], &mut fresh)?, count);
+                assert_eq!(out[..count], fresh);
+            }
+        }
+    }
     // Two opposite octants per cell, plus two isolated pairs of different materials.
     let end = bytes.len();
     bytes[end - 33..end - 30].fill(1);
