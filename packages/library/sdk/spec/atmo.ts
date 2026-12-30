@@ -78,7 +78,7 @@ export function checkPlanet(value: unknown): asserts value is PlanetProfile {
     if (Math.fround(p[field]) >= Math.fround(Math.PI / 2))
       throw new Error(`planet.${field} must be below π/2 radians at f32 precision`);
   }
-  const thickness = Math.fround(p.atmosphereRadiusKm) - Math.fround(p.radiusKm);
+  const thickness = Math.fround(Math.fround(p.atmosphereRadiusKm) - Math.fround(p.radiusKm));
   // Leave room for the integration origin 200 m above the surface and keep squared distances finite.
   if (
     Object.values(value)
@@ -87,7 +87,7 @@ export function checkPlanet(value: unknown): asserts value is PlanetProfile {
     p.stormAttenuation > 1 ||
     p.twilightDeg > 90 ||
     p.moonElevationDeg > 90 ||
-    thickness <= 0.2 ||
+    thickness <= Math.fround(0.2) ||
     p.ozonePeakKm > thickness ||
     p.mieExtinctionPerKm < p.mieScatteringPerKm ||
     p.sunRadiusRad < 0.0001

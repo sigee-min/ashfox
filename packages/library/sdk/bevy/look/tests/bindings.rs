@@ -107,6 +107,14 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
             assert_eq!(key.stage, pair[1]);
         }
     }
+    for (radius, valid) in [(0.23124999, false), (0.23125, false), (0.23125002, true)] {
+        let mut scene: Value = serde_json::from_str(ATMO).unwrap();
+        let planet = &mut scene["atmosphere"]["planet"];
+        planet["radiusKm"] = 0.03125.into();
+        planet["ozonePeakKm"] = 0.1.into();
+        planet["atmosphereRadiusKm"] = radius.into();
+        assert_eq!(pr("w", scene.to_string().as_bytes(), None).is_ok(), valid);
+    }
     for field in ["sunRadiusRad", "refractionRad"] {
         let mut scene: Value = serde_json::from_str(ATMO).unwrap();
         for (angle, valid) in [("1.57079632", false), ("1.57079630", true)] {

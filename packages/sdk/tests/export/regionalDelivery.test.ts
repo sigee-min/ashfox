@@ -103,15 +103,23 @@ const readBack = async (root: string): Promise<void> => {
     next.abort();
     cache.resize(normal);
     const scene = spec.readRegionalScene(await source.file(source.index.header.scene));
+    const readPlanet = (planet: typeof scene.atmosphere.planet) => {
+      const atmosphere = { ...scene.atmosphere, planet };
+      return spec.readRegionalScene(Buffer.from(JSON.stringify({ ...scene, atmosphere })))
+        .atmosphere.planet;
+    };
+    const { planet } = scene.atmosphere;
     for (const field of ['sunRadiusRad', 'refractionRad'] as const) {
-      const read = (angle: number) => {
-        const planet = { ...scene.atmosphere.planet, [field]: angle };
-        const atmosphere = { ...scene.atmosphere, planet };
-        return spec.readRegionalScene(Buffer.from(JSON.stringify({ ...scene, atmosphere })));
-      };
-      assert.throws(() => read(1.57079632), new RegExp(field));
-      assert.equal(read(1.5707963).atmosphere.planet[field], 1.5707963);
+      assert.throws(() => readPlanet({ ...planet, [field]: 1.57079632 }), new RegExp(field));
+      assert.equal(readPlanet({ ...planet, [field]: 1.5707963 })[field], 1.5707963);
     }
+    const smallPlanet = { ...planet, radiusKm: 0.03125, ozonePeakKm: 0.1 };
+    for (const atmosphereRadiusKm of [0.23124999, 0.23125])
+      assert.throws(() => readPlanet({ ...smallPlanet, atmosphereRadiusKm }), /planet/);
+    assert.equal(
+      readPlanet({ ...smallPlanet, atmosphereRadiusKm: 0.23125002 }).atmosphereRadiusKm,
+      0.23125002,
+    );
     const spatial = new RegionalSpatial(source, 'w', scene.water.length);
     const ground = {
       origin: [-0.5, 100, -0.5],
