@@ -917,7 +917,9 @@ fn sprite_atlas() {
         doc["clips"][state]["bind"]["state"] = json!(state);
     }
     let atlas = load(&doc).unwrap();
-    use ashfox_bevy_foundation::assets::game::sprite::{SpriteAction::*, SpriteEdge, SpriteInput};
+    use ashfox_bevy_foundation::assets::game::sprite::{
+        SpriteAction::*, SpriteEdge, SpriteInput, SpriteState::Warning,
+    };
     let mut button = atlas.control("s").unwrap();
     let mut input = SpriteInput::default();
     use SpriteEdge::{Press, Release};
@@ -955,6 +957,7 @@ fn sprite_atlas() {
     }
     let pack = load(&gauge_doc).unwrap();
     let mut gauge = pack.gauge("s").unwrap();
+    let mut clean = pack.gauge("s").unwrap();
     for (value, max, live, trail) in [
         (104, 116, 5, 5),
         (66, 116, 3, 4),
@@ -965,11 +968,28 @@ fn sprite_atlas() {
         (88, 88, 6, 6),
         (0, 88, 0, 0),
     ] {
-        gauge
-            .update(&pack, value.into(), max.into(), false, value == 0, 0.125)
-            .unwrap();
+        for bar in [&mut gauge, &mut clean] {
+            bar.update(&pack, value.into(), max.into(), false, value == 0, 0.125)
+                .unwrap();
+        }
         assert_eq!((gauge.live(), gauge.trail()), (live, trail));
+        assert!(gauge.layers().eq(clean.layers()));
+        if matches!(value, 104 | 66) {
+            let error = gauge
+                .update(&pack, 21., 116., true, false, 0.25)
+                .unwrap_err();
+            assert!(error.to_string().contains("missing or ambiguous warning"));
+            assert_eq!((gauge.live(), gauge.trail()), (clean.live(), clean.trail()));
+            assert!(gauge.layers().eq(clean.layers()));
+        }
     }
+    gauge_doc["clips"]["warning"] = gauge_doc["clips"]["gain"].clone();
+    gauge_doc["clips"]["warning"]["loop"] = json!("loop");
+    gauge_doc["clips"]["warning"]["bind"]["state"] = json!("warning");
+    let pack = load(&gauge_doc).unwrap();
+    let mut gauge = pack.gauge("s").unwrap();
+    gauge.update(&pack, 66., 116., true, false, 0.125).unwrap();
+    assert_eq!(gauge.layers().last(), Some((Warning, "b")));
     let meter = load(&doc).unwrap();
     let mut control = meter.control("s").unwrap();
     input.reduced_motion = true;

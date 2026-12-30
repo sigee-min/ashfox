@@ -720,7 +720,6 @@ class ScreenGauge {
   private writer!: ReturnType<typeof gaugeWriter>;
   private motion?: SpriteClock;
   private pulse?: SpriteClock;
-  private warningId?: string;
   private losing = false;
   private reduced = false;
   private removed = false;
@@ -787,6 +786,7 @@ class ScreenGauge {
 
   update(current: number, maximum: number, warning = false, reducedMotion = false) {
     if (this.removed) throw new Error('Removed sprite gauge');
+    const pulse = warning ? (this.pulse ?? this.screen.clock(this.gauge.warning())) : undefined;
     const cue = this.gauge.update(current, maximum, reducedMotion);
     this.reduced = reducedMotion;
     if (reducedMotion) this.motion = undefined;
@@ -794,12 +794,8 @@ class ScreenGauge {
       this.losing = cue === this.gauge.loss;
       this.motion = this.screen.clock(cue);
     }
-    if (!warning) this.pulse = undefined;
-    else {
-      this.warningId ??= this.gauge.warning();
-      this.pulse ??= this.screen.clock(this.warningId);
-      if (reducedMotion) this.pulse.seek(0);
-    }
+    this.pulse = pulse;
+    if (reducedMotion) this.pulse?.seek(0);
     this.refreshPlayback();
   }
   remove() {
