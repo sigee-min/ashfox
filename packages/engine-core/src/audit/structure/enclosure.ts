@@ -281,7 +281,7 @@ const markOpeningAir = (
 ): void => {
   const [w, h, d] = grid.size;
   const { from, to } = opening;
-  const face = 1 << CARDINALS.indexOf(opening.wall);
+  const face = 1 << CARDINALS.indexOf(opening.side);
   for (let y = Math.max(1, from[1]); y <= Math.min(h - 1, to[1]); y += 1) {
     for (let z = Math.max(0, from[2]); z <= Math.min(d - 1, to[2]); z += 1) {
       for (let x = Math.max(0, from[0]); x <= Math.min(w - 1, to[0]); x += 1) {

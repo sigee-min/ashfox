@@ -52,7 +52,7 @@ const collectAdjacentStuds = (w: WallFrame, studs: Set<number>, u: number) => {
     w.yStart,
     w.yEnd,
   )) {
-    if (op.wall !== w.dir) continue;
+    if (op.side !== w.dir) continue;
     const axis = w.ax ? 0 : 2;
     if (op.from[axis] === u) studs.add(u - 1);
     if (op.to[axis] === u) studs.add(u + 1);

@@ -235,7 +235,7 @@ export const toStructureFrame = (
       })
     : hooks;
 
-type Opening = Pick<StructureOpeningMeta, 'wall' | 'from' | 'to'>;
+type Opening = Pick<StructureOpeningMeta, 'side' | 'from' | 'to'>;
 type IndexedOpening = Opening & { readonly order: number };
 type OpeningColumn = Map<number, IndexedOpening[]>;
 const openingCache = new WeakMap<readonly Opening[], Map<number, OpeningColumn>>();
@@ -250,8 +250,8 @@ const addOpeningSpan = (column: OpeningColumn, span: IndexedOpening) => {
 
 const buildOpeningColumns = (openings: readonly Opening[]) => {
   const index = new Map<number, OpeningColumn>();
-  for (const [order, { from, to, wall }] of openings.entries()) {
-    const span = { from, to, wall, order };
+  for (const [order, { from, to, side }] of openings.entries()) {
+    const span = { from, to, side, order };
     for (let px = from[0]; px <= to[0]; px++)
       for (let pz = from[2]; pz <= to[2]; pz++) {
         const key = packCellKey(px, pz);

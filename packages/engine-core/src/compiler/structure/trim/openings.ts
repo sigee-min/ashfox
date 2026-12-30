@@ -22,7 +22,7 @@ const emitOpeningSideRuns = (
   emit: (x: number, z: number, y0: number, y1: number, u0: number, u1: number) => number,
 ): number => {
   const { tx, tz } = openingSpan(op);
-  const [ox, oz] = OUTWARD[op.wall];
+  const [ox, oz] = OUTWARD[op.side];
   const yMax = Math.min(op.to[1], t.ctx.maxY - 1);
   const side = (x: number, z: number, [u0, u1]: readonly [number, number]) =>
     emitRuns(
@@ -44,7 +44,7 @@ const emitOpeningJambs = (
     const cap =
       (y0 === 0 || trimSolid(t, x, y0 - 1, z) ? DIR_BIT.down : 0) |
       (y1 + 1 < t.ctx.maxY && trimSolid(t, x, y1 + 1, z) ? DIR_BIT.up : 0);
-    return emitTrimStrip(t, [x, y0, z], op.wall, [
+    return emitTrimStrip(t, [x, y0, z], op.side, [
       depth,
       u0,
       u1,
@@ -73,7 +73,7 @@ const emitRecessHorizontal = (
     count += emitOutwardBox(
       t,
       [cx, y, cz],
-      op.wall,
+      op.side,
       [-depth, 0, uStart, uEnd, 14.5, 16, o.jamb_tile, DIR_BIT.up],
       smp,
       [cx, y + 1, cz],
@@ -83,7 +83,7 @@ const emitRecessHorizontal = (
     count += emitOutwardBox(
       t,
       [cx, y, cz],
-      op.wall,
+      op.side,
       [-depth, 0, uStart, uEnd, 0, 1.5, o.sill_tile, DIR_BIT.down],
       smp,
       [cx, y - 1, cz],
@@ -104,7 +104,7 @@ const emitRecessCell = (
   tz: number,
   prof: TrimProfile,
 ): number => {
-  const [ox, oz] = OUTWARD[op.wall];
+  const [ox, oz] = OUTWARD[op.side];
   const v = trimVox(t, cx, y, cz);
   const isRecessedCell =
     v <= 0 ||
@@ -113,28 +113,27 @@ const emitRecessCell = (
   if (!isRecessedCell || trimVox(t, cx + ox, y, cz + oz) > 0) return 0;
   const o = prof.opening;
   const depth = openingRecessDepth(op, o.recess_depth);
-  const alongX = op.wall === 'north' || op.wall === 'south';
   const smp: V3 = [cx + ox, y, cz + oz];
   const hasLeft = u === 0 && trimSolid(t, cx - tx, y, cz - tz);
   const hasRight = u === len - 1 && trimSolid(t, cx + tx, y, cz + tz);
   let count = 0;
   if (hasLeft) {
-    const skip = alongX ? DIR_BIT.west : DIR_BIT.north;
+    const skip = tx ? DIR_BIT.west : DIR_BIT.north;
     count += emitOutwardBox(
       t,
       [cx, y, cz],
-      op.wall,
+      op.side,
       [-depth, 0, 0, 1.5, 0, 16, o.jamb_tile, skip],
       smp,
       [cx - tx, y, cz - tz],
     );
   }
   if (hasRight) {
-    const skip = alongX ? DIR_BIT.east : DIR_BIT.south;
+    const skip = tx ? DIR_BIT.east : DIR_BIT.south;
     count += emitOutwardBox(
       t,
       [cx, y, cz],
-      op.wall,
+      op.side,
       [-depth, 0, 14.5, 16, 0, 16, o.jamb_tile, skip],
       smp,
       [cx + tx, y, cz + tz],
@@ -169,7 +168,7 @@ const emitHeaderCrown = (
   prof: TrimProfile,
 ): number => {
   const o = prof.opening;
-  const back = DIR_BIT[OPPOSITE[op.wall]];
+  const back = DIR_BIT[OPPOSITE[op.side]];
   const { depth: d, split, cap: dTop, top, lower, upper } = headerSection(o);
   const specs: Parameters<typeof emitOutwardBoxes>[3][number][] = [
     [0, d, rx0, rx1, 0, split, lower, back | DIR_BIT.up],
@@ -179,7 +178,7 @@ const emitHeaderCrown = (
   else if (d > dTop) specs.push([dTop, d, rx0, rx1, 0, split, lower, ~DIR_BIT.up]);
   const accent = resolveHeaderAccent(prof);
   if (accent) specs.push([dTop, accent.depth, rx0, rx1, 4.2, 5.4, accent.tile, back, accent.layer]);
-  return emitOutwardBoxes(t, pos, op.wall, specs);
+  return emitOutwardBoxes(t, pos, op.side, specs);
 };
 
 const emitOpeningKeystone = (
@@ -198,7 +197,7 @@ const emitOpeningKeystone = (
   const kx = op.from[0] + midU * tx;
   const kz = op.from[2] + midU * tz;
   const center = (len % 2) * 8;
-  return emitOutwardBox(t, [kx, hy, kz], op.wall, [
+  return emitOutwardBox(t, [kx, hy, kz], op.side, [
     headerSection(o).cap,
     o.header_depth + 1.4,
     center - 2,
@@ -206,7 +205,7 @@ const emitOpeningKeystone = (
     0,
     6.8,
     o.keystone_tile,
-    DIR_BIT[OPPOSITE[op.wall]],
+    DIR_BIT[OPPOSITE[op.side]],
   ]);
 };
 
@@ -214,7 +213,7 @@ const emitOpeningHeader = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProfi
   const hy = op.to[1] + 1;
   if (hy >= t.ctx.maxY) return 0;
   const { tx, tz, len } = openingSpan(op);
-  const [ox, oz] = OUTWARD[op.wall];
+  const [ox, oz] = OUTWARD[op.side];
   const ok = (u: number) => {
     const cx = op.from[0] + u * tx;
     const cz = op.from[2] + u * tz;
@@ -231,8 +230,8 @@ const emitOpeningHeader = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProfi
 
 const emitWindowShutters = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProfile): number => {
   if (!prof.timber_frame) return 0;
-  const [ox, oz] = OUTWARD[op.wall];
-  const backSkip = DIR_BIT[OPPOSITE[op.wall]];
+  const [ox, oz] = OUTWARD[op.side];
+  const backSkip = DIR_BIT[OPPOSITE[op.side]];
   const shutterTile = prof.crown.eave_tile;
   const railTile = prof.opening.jamb_tile;
   return emitOpeningSideRuns(t, op, [8.5, 14.5], [1.5, 7.5], (x, z, y0, y1, u0, u1) => {
@@ -240,7 +239,7 @@ const emitWindowShutters = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProf
     return emitOutwardBoxes(
       t,
       [x, y0, z],
-      op.wall,
+      op.side,
       [
         [0, 1.3, u0, u1, 0.5, h16 - 0.5, shutterTile, backSkip],
         [1.3, 1.9, u0 + 0.4, u1 - 0.4, 2.5, 4.0, railTile, backSkip],
