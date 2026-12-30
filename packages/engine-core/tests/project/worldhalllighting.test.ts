@@ -12,9 +12,13 @@ registerTest(
         // 2b. Placed buildings stay packed & occluded on GPU.
         {
           const scene = new THREE.Scene();
-          let shell = '', fail = false;
+          let shell = '', fail = false, transient = false;
           const gate = Promise.withResolvers<void>();
           const rt = createAshfoxRuntime({ scene, renderer, fetchFn: async (url, init) => {
+            if (transient && records.some(t => t.pack && String(url).endsWith(t.pack.path))) {
+              transient = false;
+              throw new Error('tile interrupted');
+            }
             if (url === shell) {
               await gate.promise;
               if (fail) throw new Error('hall delivery failed');
@@ -22,7 +26,17 @@ registerTest(
             return fetchFn(url, init);
           } });
           // Attach the atmosphere after loading. Pass cameras per view to avoid warming unused programs.
-          const world = await mount(rt, { quality: 'high', enableAtmosphere: false, lighting: {maxLights:2, shadowLights:1} });
+          cam.position.set(48, 30, 60); cam.lookAt(48, 100, 60); cam.updateMatrixWorld();
+          const world = await rt.loadWorld('current.json', { camera: cam, transcoder, quality: 'high', enableAtmosphere: false, lighting: {maxLights:2, shadowLights:1} });
+          cam.lookAt(0, 10, 0); cam.updateMatrixWorld();
+          const now = Date.now;
+          Date.now = () => 0;
+          transient = true;
+          const interrupted = await world.streamAround(cam);
+          ok(!interrupted.readyForView && interrupted.lastError?.includes('tile interrupted'), 'tile failure ' + JSON.stringify(interrupted));
+          Date.now = now;
+          const recovered = await world.streamAround(cam);
+          ok(recovered.readyForView && !recovered.failed, 'tile recovered ' + recovered.lastError);
           const hall = hallBox(world.root), mid = hall.getCenter(new THREE.Vector3()), top = hall.max.y;
           cam.position.set(mid.x + 10, top + 4, mid.z + 10); cam.lookAt(mid.x, top, mid.z);
           const prefix = 'generations/' + world.revision.baseDigest + '/';

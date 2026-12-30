@@ -280,7 +280,8 @@ const readBack = async (root: string): Promise<void> => {
           single.step(rank);
         }
         await new Promise((done) => setImmediate(done));
-        const { loading, requestBytes } = single.stats();
+        const { loading, requestBytes, failed, lastError } = single.stats();
+        assert.deepEqual([failed, lastError], [0, null]);
         assert.deepEqual([loading, requestBytes], [0, 0]);
         stall = 0;
         if (!dispose) {
@@ -409,6 +410,39 @@ const streamed = async (index: spec.RegionalIndex) => {
   };
   const room = 2 * index.tiles.size;
   const bounds = { requests: 2, requestBytes: 1, uploads: 1, uploadBytes: 1, residentBytes: room };
+  const silent = { ...host, behind: undefined, show: () => {}, release: () => {} };
+  const failures: string[] = [];
+  const misses = new Map<spec.RegionalTileRecord, number>();
+  const retry = createRegionalStream(
+    index,
+    {
+      ...silent,
+      failed: (_, reason) => failures.push(reason),
+      load: async (tile) => {
+        if (!clock && misses.size < 2) misses.set(tile, misses.size);
+        const id = misses.get(tile);
+        if (id !== undefined && clock < (id ? 1000 : 3000)) throw new Error('tile ' + id);
+        return tile;
+      },
+    },
+    bounds,
+    () => clock,
+  );
+  const rank = () => 0;
+  for (const [time, count, reason] of [
+    [0, 2, 'tile 1'],
+    [1000, 1, 'tile 0'],
+    [3000, 0, null],
+  ] as const) {
+    clock = time;
+    await retry.settle(rank);
+    bounds.residentBytes = room - count;
+    retry.refreshBudget();
+    const { failed, lastError } = retry.stats();
+    assert.deepEqual([failed, lastError], [count, reason]);
+  }
+  assert.deepEqual(failures, ['tile 0', 'tile 1', 'tile 0']);
+  retry.dispose();
   const stream = createRegionalStream(index, host, bounds, () => (clock += 1000));
   const finest = [...index.tiles.values()].filter((tile) => tile.level === 0);
   for (const x of [0, -96, 96, 5000, 0]) {
@@ -431,7 +465,7 @@ const streamed = async (index: spec.RegionalIndex) => {
     assert.deepEqual([...lit].sort(), gi, `bricks at ${x}`);
   }
   assert.ok(asked.indexOf('bricks') >= index.header.roots.length, 'bricks went before tiles');
-  return { host: { ...host, behind: undefined, show: () => {}, release: () => {} }, bounds };
+  return { host: silent, bounds };
 };
 
 /** A visitor starts at an authored view, else on a street into the first plaza, else nowhere. */

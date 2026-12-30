@@ -111,8 +111,7 @@ interface Node<Loaded, Mounted> {
     readonly viewOnly: boolean;
     linking: boolean;
   };
-  failures: number;
-  retryAt: number;
+  failure?: { attempts: number; retryAt: number; reason: string };
   used: number;
   age: number;
 }
@@ -134,10 +133,6 @@ interface Upload<Loaded, Mounted> {
   readonly node: Node<Loaded, Mounted>;
   readonly refines: boolean;
 }
-
-/** A tile whose last load failed and that is not in memory. */
-const hasFailed = <Loaded, Mounted>(node: Node<Loaded, Mounted>): boolean =>
-  node.failures > 0 && !node.mounted;
 
 class RegionalStream<Loaded, Mounted> {
   private preparation?: Set<string>;
@@ -164,11 +159,8 @@ class RegionalStream<Loaded, Mounted> {
   private inBytes = 0;
   private resident = 0;
   private uploads = 0;
-  private failure: string | null = null;
-  private get lastError() {
-    return this.budgetBlocked
-      ? 'The minimum regional cover exceeds the resident budget'
-      : this.failure;
+  private get budgetError() {
+    return this.budgetBlocked ? 'The minimum regional cover exceeds the resident budget' : null;
   }
   private disposed = false;
   private rank: (tile: RegionalTileRecord) => number = () => 0;
@@ -309,8 +301,9 @@ class RegionalStream<Loaded, Mounted> {
           ring.has(regionalTileKey(tile.level, tile.x, tile.z)) ? -1 : rank(tile),
         );
         if (this.visible.size) break;
-        if (this.wanted.some(hasFailed) || this.budgetBlocked)
-          throw new Error('Regional entry: ' + this.lastError);
+        const reason =
+          this.wanted.find((node) => node.failure)?.failure?.reason ?? this.budgetError;
+        if (reason !== null) throw new Error('Regional entry: ' + reason);
         if (this.host.available?.() === false) {
           await this.host.resume?.();
           continue;
@@ -388,7 +381,12 @@ class RegionalStream<Loaded, Mounted> {
     const pageError = this.pageError;
     let [ready, failed] = [0, Number(!!pageError)];
     for (const node of this.nodes.values()) if (node.mounted?.linking === false) ready += 1;
-    for (const node of this.wanted) if (hasFailed(node)) failed += 1;
+    let lastError = this.budgetError;
+    for (const { failure } of this.wanted) {
+      if (!failure) continue;
+      failed += 1;
+      lastError = failure.reason;
+    }
     let wayErrorPixels = 0;
     let wayTilesOverLimit = 0;
     for (const key of this.visible) {
@@ -418,7 +416,7 @@ class RegionalStream<Loaded, Mounted> {
         this.linking.size +
         Number(!pageError && this.pages?.settled() === false),
       failed,
-      lastError: pageError ?? this.lastError,
+      lastError: pageError ?? lastError,
       requestBytes: this.inBytes,
       residentLimit: this.budget.residentBytes,
       residentBytes: this.resident,
@@ -429,7 +427,13 @@ class RegionalStream<Loaded, Mounted> {
   /** A stationary spawn can fill the rest of its turn before speculative rooms.
    * Never make room progress depend on unavailable offscreen coverage. */
   fillingView(reach: number) {
-    if (this.constrained || this.budgetBlocked || this.lastError) return false;
+    if (
+      this.constrained ||
+      this.budgetBlocked ||
+      this.pageError ||
+      this.wanted.some((node) => node.failure)
+    )
+      return false;
     for (const key of this.unseen) if (this.rank(this.index.tiles.get(key)!) <= reach) return true;
     return false;
   }
@@ -444,6 +448,7 @@ class RegionalStream<Loaded, Mounted> {
   private trim(): void {
     const limit = this.budget.residentBytes;
     if (this.resident <= limit) return;
+    if (this.replacement && !this.ready(this.replacement)) this.replacement = undefined;
     for (const node of this.nodes.values()) {
       if (node.key !== this.replacement && this.spare(node, true)) this.drop(node);
       if (this.resident <= limit) return;
@@ -519,7 +524,7 @@ class RegionalStream<Loaded, Mounted> {
   private nodeOf(key: string): Node<Loaded, Mounted> {
     let node = this.nodes.get(key);
     if (!node) {
-      node = { key, tile: this.index.tiles.get(key)!, failures: 0, retryAt: 0, used: 0, age: 0 };
+      node = { key, tile: this.index.tiles.get(key)!, used: 0, age: 0 };
       this.nodes.set(key, node);
     }
     return node;
@@ -541,22 +546,30 @@ class RegionalStream<Loaded, Mounted> {
     return Math.min(...childKeys(parent).map((key) => this.rank(this.index.tiles.get(key)!)));
   }
 
-  /** Exchange the farthest complete group for its parent, using the coarsening reserve. */
+  /** A downgrade can exhaust even the reserve. Only an already drawable ancestor
+   * can then cover the group, and intermediate levels may have been evicted. */
+  private coverFor(key: string, refining?: string): string | undefined {
+    if (this.resident > this.budget.residentBytes)
+      return this.ancestorOf(key, (up) => this.ready(up) && this.error(up) <= 1);
+    const tile = this.index.tiles.get(key)!;
+    if (tile.level === this.index.header.rootLevel) return;
+    const parent = parentKey(tile);
+    if (this.error(parent) > 1 || this.nodes.get(parent)?.failure) return;
+    const children = childKeys(this.index.tiles.get(parent)!);
+    if (children[0] !== key || !children.every((child) => this.visible.has(child))) return;
+    // Removing the parent being refined would cancel this swap and request its cover again.
+    if (!refining || !children.includes(refining)) return parent;
+  }
+
+  /** Exchange the farthest complete group for its cover. */
   private reclaim(refinement?: RegionalTileRecord): void {
     if (this.replacement || this.preparation || this.recovering()) return;
     let distance = refinement ? this.groupRank(refinement) : -Infinity;
     const cover = refinement && parentKey(refinement);
     for (const key of this.visible) {
-      const tile = this.index.tiles.get(key)!;
-      if (tile.level === this.index.header.rootLevel) continue;
-      const parent = parentKey(tile);
-      if (this.resident > this.budget.residentBytes && !this.ready(parent)) continue;
-      if (this.error(parent) > 1 || this.nodes.get(parent)?.failures) continue;
-      const children = childKeys(this.index.tiles.get(parent)!);
-      if (children[0] !== key || !children.every((child) => this.visible.has(child))) continue;
-      // Removing the parent being refined would cancel this swap and request its cover again.
-      if (cover && children.includes(cover)) continue;
-      const away = this.groupRank(tile);
+      const parent = this.coverFor(key, cover);
+      if (!parent) continue;
+      const away = this.groupRank(this.index.tiles.get(key)!);
       if (away <= distance) continue;
       distance = away;
       this.replacement = parent;
@@ -632,11 +645,10 @@ class RegionalStream<Loaded, Mounted> {
 
   private replace(to: string): void {
     if (!this.ready(to)) {
-      if (this.nodes.get(to)?.failures) this.replacement = undefined;
+      if (this.nodes.get(to)?.failure) this.replacement = undefined;
       return;
     }
     this.coarsen(to);
-    for (const key of childKeys(this.index.tiles.get(to)!)) this.drop(this.nodes.get(key)!);
     this.replacement = undefined;
   }
 
@@ -651,7 +663,9 @@ class RegionalStream<Loaded, Mounted> {
     for (const key of this.unseen)
       if (this.ancestorOf(key, (up) => up === to)) this.unseen.delete(key);
     for (const old of [...this.visible]) {
-      if (this.ancestorOf(old, (up) => up === to)) this.show(old, false);
+      if (!this.ancestorOf(old, (up) => up === to)) continue;
+      this.show(old, false);
+      if (to === this.replacement) this.drop(this.nodes.get(old)!);
     }
     this.show(to, true);
   }
@@ -677,7 +691,7 @@ class RegionalStream<Loaded, Mounted> {
     for (const node of this.nodes.values()) {
       if (keys.has(node.key) || node.mounted?.linking === false) continue;
       this.drop(node);
-      if (node.failures === 0) this.nodes.delete(node.key);
+      if (!node.failure) this.nodes.delete(node.key);
     }
   }
 
@@ -696,7 +710,7 @@ class RegionalStream<Loaded, Mounted> {
     const blocked = new Set<string>();
     this.wanted.forEach((node, at) => {
       if (!nearest.has(groupOf(node))) nearest.set(groupOf(node), at);
-      if (hasFailed(node)) blocked.add(groupOf(node));
+      if (node.failure) blocked.add(groupOf(node));
     });
     const ordinary = !this.preparation && !this.recovering();
     return this.wanted
@@ -848,7 +862,13 @@ class RegionalStream<Loaded, Mounted> {
   private ask(flush: boolean): void {
     let admitted = 0;
     for (const node of this.wanted) {
-      if (node.abort || node.loaded || node.mounted || this.now() < node.retryAt) continue;
+      if (
+        node.abort ||
+        node.loaded ||
+        node.mounted ||
+        (node.failure && this.now() < node.failure.retryAt)
+      )
+        continue;
       const size = this.host.requestBytes(node.tile);
       // Model reads can initiate GPU work before mount. Keep speculative
       // admission at the publication rate, leaving the other lanes for the view.
@@ -892,7 +912,7 @@ class RegionalStream<Loaded, Mounted> {
       (value) => {
         if (!current()) return;
         node.loaded = { value };
-        node.failures = 0;
+        node.failure = undefined;
       },
       (error: unknown) => {
         if (current()) this.fail(node, error);
@@ -904,13 +924,14 @@ class RegionalStream<Loaded, Mounted> {
   private fail(node: Node<Loaded, Mounted>, error: unknown): void {
     node.abort?.abort();
     node.abort = undefined;
-    node.failures += 1;
-    node.retryAt =
+    const attempts = (node.failure?.attempts ?? 0) + 1;
+    const retryAt =
       error instanceof RegionalLinkError
         ? Infinity
-        : this.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (node.failures - 1));
-    this.failure = error instanceof Error ? error.message : String(error);
-    this.host.failed?.(node.tile, this.failure);
+        : this.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (attempts - 1));
+    const reason = error instanceof Error ? error.message : String(error);
+    node.failure = { attempts, retryAt, reason };
+    this.host.failed?.(node.tile, reason);
   }
 }
 
