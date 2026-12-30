@@ -568,7 +568,6 @@ interface EyeField {
 
 const meter = (
   room: Room | undefined,
-  lamps: LampHazeUniforms | undefined,
   slots: Sources,
   eye: THREE.Vector3,
   field: EyeField | undefined,
@@ -576,19 +575,18 @@ const meter = (
 ) => {
   if (!schedule || (!room && (!field || (field.rain && field.sky >= 1)))) return;
   const floor = field && !field.rain ? field.floor : undefined;
-  // The diffuse byte already incorporates shell transmission. Meter its
-  // incident contribution once, without scaling any direct light.
-  const sky = lamps?.uAshfoxRoomSky.value;
-  const diffuse = (sky ? luma(sky) : 0) * (field?.sky ?? room?.sky ?? 0);
-  const block = 1.2 * Math.PI * (field?.block ?? 0);
-  let energy = 0;
+  let energy: number;
   if (room) {
-    energy = room.flux / room.surface + diffuse + block;
+    energy = room.flux / room.surface;
     for (const { light, entry } of slots)
       if (!entry?.source.data.room && light.visible && room.box.containsPoint(light.position))
         energy += (4 * Math.PI * light.intensity * luma(light.color)) / room.surface;
     energy *= room.returnGain;
-  } else energy = incidentAt(eye, slots) + diffuse + block;
+  } else energy = incidentAt(eye, slots);
+  // Sky access estimates the share of daylight-lit surfaces, even in shade.
+  // The published field already includes the enclosure. Only lamps need its return gain.
+  energy += (schedule.room?.horizontalLux ?? 0) * (field?.sky ?? room?.sky ?? 0);
+  energy += 1.2 * Math.PI * (field?.block ?? 0);
   const max = floor === undefined ? schedule.maxShift : schedule.stageEv - floor;
   const shift = THREE.MathUtils.clamp(
     schedule.stageEv + Math.log2((1.2 * Math.PI) / energy),
@@ -646,13 +644,14 @@ const bind = (
 
 /** Capture the resident room's incident light for windows without a receiver. */
 export const roomSchedule = (
-  { schedule, sun }: ReturnType<typeof computeWorldStageParams>,
+  { schedule, sun, hemiIntensity }: ReturnType<typeof computeWorldStageParams>,
   lamps: LampHazeUniforms,
   color: THREE.Color,
   direction: THREE.Vector3,
 ): ResolvedLightSchedule => ({
   ...schedule,
   room: {
+    horizontalLux: hemiIntensity + sun.sunIntensity * Math.max(0, direction.y),
     sky: lamps.uAshfoxRoomSky.value.toArray(),
     sun: color.clone().multiplyScalar(sun.sunIntensity).toArray(),
     direction: direction.toArray(),
@@ -824,7 +823,7 @@ export const createRoomLight = (
       }
       const room = rooms.find((r) => insideRoom(r, eye));
       const field = environment?.();
-      const reading = meter(room, lamps, slots, eye, field, schedule);
+      const reading = meter(room, slots, eye, field, schedule);
       meteredRoom = room ?? reading !== undefined;
       const target = reading ?? 0;
       const view = views.get(camera);

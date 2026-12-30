@@ -88,16 +88,27 @@ registerTest(
           const outdoor = world.postStats!.exposureEv;
           world.update(1/30, inside);
           ok(world.render(inside, { cameraCut: true }) && !world.stats().readyForView, 'cut while loading');
-          ok(world.postStats!.exposureEv < target, 'cut waits for the hall');
+          // The unfurnished shell already meters committed light. Its gain can exceed the room's.
+          ok(world.postStats!.exposureEv !== target, 'cut waits for the hall');
           await world.streamAround(inside);
           world.update(1/30, inside); world.render(inside);
           ok(world.stats().readyForView && world.postStats!.exposureEv === target, 'first ready exposure');
-          world.update(1/30, cam); world.render(cam);
-          eq(world.postStats!.exposureEv, outdoor, 'independent outdoor camera');
-          inside.position.copy(cam.position);
+          inside.position.set(-20.5, 7, -47.5);
           world.update(1/30, inside); world.render(inside);
           const moving = world.postStats!.exposureEv;
-          ok(outdoor < moving && moving < target, 'ordinary exposure adapts ' + [outdoor, moving, target]);
+          await world.updateStill(inside); world.render(inside);
+          const eave = world.postStats!.exposureEv;
+          ok((moving - eave) * (moving - target) < 0, 'ordinary exposure adapts ' + [target, moving, eave]);
+          const meta = world.root.userData.worldMeta, state = meta.worldState;
+          meta.worldState = { ...state, timeStages: state.timeStages.map(k => ({ ...k, photometry: { ...k.photometry, sunLux: 0 } })) };
+          world.setTimeStage('noon'); await world.updateStill(inside); world.render(inside);
+          ok(world.postStats!.exposureEv > eave, 'removing sun increases gain under the eave');
+          meta.worldState = state; world.setTimeStage('noon');
+          inside.position.copy(cam.position);
+          world.update(1/30, inside); world.render(inside);
+          eq(world.postStats!.exposureEv, outdoor, 'teleport resets exposure');
+          world.update(1/30, cam); world.render(cam);
+          eq(world.postStats!.exposureEv, outdoor, 'independent outdoor camera');
           renderer.renderBufferDirect = direct;
           renderer.setSize(64, 64, false);
           world.setWeather('rain');
@@ -109,10 +120,11 @@ registerTest(
           const range = u.uOcclusionRange!.value as THREE.Vector2;
           const bounds = u.uOcclusionBounds!.value as THREE.Vector4;
           const tex = u.uOcclusionMap!.value as THREE.DataTexture;
-          ok(range.x + range.y >= top, 'uOcclusionRange covers the roof');
-          ok(Math.abs(decodeTexel(tex, bounds.x, bounds.y, 1 / bounds.z, [range.x, range.y], mid.x, mid.z) - top) < 0.02, 'roof height');
-          eq(world.weather!.isOccludedAt(mid.x, top - 1, mid.z), true, 'roof occluded');
-          eq(world.weather!.isOccludedAt(mid.x, top + 1, mid.z), false, 'above the roof wet');
+          const roof = world.pickBlock([mid.x, top + 1, mid.z], [0, -32, 0])!.cell[1] + 1;
+          ok(range.x + range.y >= roof, 'uOcclusionRange covers the roof');
+          ok(Math.abs(decodeTexel(tex, bounds.x, bounds.y, 1 / bounds.z, [range.x, range.y], mid.x, mid.z) - roof) < 0.02, 'roof height');
+          eq(world.weather!.isOccludedAt(mid.x, roof - 1, mid.z), true, 'roof occluded');
+          eq(world.weather!.isOccludedAt(mid.x, roof + 1, mid.z), false, 'above the roof wet');
           ok(renderSum(scene, cam).lit > 0, 'occluded world rendered');
           // Two halls share a pendant batch. The clustered lanterns see both housings.
           // The indoor source sees only the other pendant.

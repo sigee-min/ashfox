@@ -53,6 +53,7 @@ export interface ResolvedLightSchedule {
   readonly maxShift: number;
   /** Incident daylight at a room opening, before the glass. */
   readonly room?: {
+    horizontalLux: number;
     sky: number[];
     sun: number[];
     direction: Vec3;

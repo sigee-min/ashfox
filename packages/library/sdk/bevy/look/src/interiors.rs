@@ -966,8 +966,11 @@ impl RoomBindings<'_, '_> {
             let exposure = plan.exposure;
             let target = meter.map_or(exposure.ev100, |lux| {
                 let lux = sample.map_or(lux, |eye| {
-                    let diffuse = crate::linear_rgb_to_luma(sky(plan).to_array()) * PI;
-                    lux + diffuse * eye.field.sky as f32 + 1.2 * PI * eye.field.block as f32
+                    // Sky access estimates the share of daylight-lit surfaces, even in shade.
+                    // Add diffuse and projected direct illuminance before converting lux to EV.
+                    let horizontal = plan.sky.hemi_intensity
+                        + plan.sun.illuminance_lux * plan.sun.direction_to_sun.y.max(0.) as f32;
+                    lux + horizontal * eye.field.sky as f32 + 1.2 * PI * eye.field.block as f32
                 });
                 let [lo, hi] = exposure.limits;
                 let lo = sheltered.map_or(lo, |limit| {
