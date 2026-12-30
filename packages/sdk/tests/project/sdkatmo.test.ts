@@ -267,6 +267,11 @@ const run = async (): Promise<void> => {
   assert.deepEqual(okLook.fog, { color: '#b2cbd9', density: 0, heightFalloff: 0.018 });
   assert.equal(atmosphereFromLook(okLook).fogDensity, 0);
   const { planet } = atmosphereFromLook(okLook);
+  const thinShell = { ...planet, radiusKm: 0.01, atmosphereRadiusKm: 0.23 };
+  for (const ozonePeakKm of [0.21999998, 0.22]) {
+    const profile = { ...thinShell, ozonePeakKm };
+    assert.equal(readResolvedLook({ ...okLook, planet: profile }).planet.ozonePeakKm, ozonePeakKm);
+  }
   const shell = (atmosphereRadiusKm: number) => ({
     ...planet,
     radiusKm: 0.03125,
@@ -298,7 +303,7 @@ const run = async (): Promise<void> => {
     { mieExtinctionPerKm: 0 },
     { rayleighPerKm: [0, 0, -1] },
     { sunRadiusRad: 0 },
-    { ozonePeakKm: 71 },
+    { ...thinShell, ozonePeakKm: 0.22000002 },
     { mieHeightKm: 1e-50 },
   ])
     assert.throws(

@@ -107,12 +107,19 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
             assert_eq!(key.stage, pair[1]);
         }
     }
-    for (radius, valid) in [(0.23124999, false), (0.23125, false), (0.23125002, true)] {
+    for (radius, atmosphere, peak, valid) in [
+        (0.03125, 0.23124999, 0.1, false),
+        (0.03125, 0.23125, 0.1, false),
+        (0.03125, 0.23125002, 0.1, true),
+        (0.01, 0.23, 0.21999998, true),
+        (0.01, 0.23, 0.22, true),
+        (0.01, 0.23, 0.22000002, false),
+    ] {
         let mut scene: Value = serde_json::from_str(ATMO).unwrap();
         let planet = &mut scene["atmosphere"]["planet"];
-        planet["radiusKm"] = 0.03125.into();
-        planet["ozonePeakKm"] = 0.1.into();
-        planet["atmosphereRadiusKm"] = radius.into();
+        planet["radiusKm"] = radius.into();
+        planet["ozonePeakKm"] = peak.into();
+        planet["atmosphereRadiusKm"] = atmosphere.into();
         assert_eq!(pr("w", scene.to_string().as_bytes(), None).is_ok(), valid);
     }
     for field in ["sunRadiusRad", "refractionRad"] {
