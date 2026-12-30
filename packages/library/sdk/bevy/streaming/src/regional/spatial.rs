@@ -11,7 +11,7 @@ use ashfox_bevy_foundation::regional::{
 };
 use ashfox_spatial::Delivery;
 use bevy::math::DVec3;
-use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on, poll_once};
+use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, block_on};
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -212,7 +212,7 @@ struct Pins {
     _bodies: Vec<Arc<SpatialBody>>,
     ground: Option<Arc<super::RegionalGroundData>>,
 }
-type Read = Task<Result<(SpatialLeaf, Pins), CoverFailure>>;
+type LeafResult = Result<(SpatialLeaf, Pins), CoverFailure>;
 
 pub(super) fn ring(h: &RegionalHeader, at: DVec3) -> impl Iterator<Item = TileKey> {
     let cell = (at / f64::from(h.tile_blocks)).floor().as_ivec3();
@@ -228,7 +228,7 @@ pub(super) struct Collision {
     epoch: u64,
     prepared: BTreeMap<TileKey, (SpatialTicket, SpatialLeaf, Pins)>,
     pub(super) removed: Vec<TileKey>,
-    pending: BTreeMap<TileKey, (SpatialTicket, Read)>,
+    pending: BTreeMap<TileKey, (SpatialTicket, Task<LeafResult>)>,
     pub(super) ready: bool,
 }
 
@@ -326,18 +326,15 @@ impl Collision {
             }
             if let std::collections::btree_map::Entry::Vacant(entry) = self.pending.entry(key) {
                 let ticket = world.request(key);
-                let task = open.read_leaf(&ticket).ok_or("invalid collision ticket")?;
-                entry.insert((ticket, task));
+                let read = open.read_leaf(&ticket).ok_or("invalid collision ticket")?;
+                entry.insert((ticket, IoTaskPool::get().spawn(read)));
             }
         }
-        let done: Vec<_> = self
+        for (key, (ticket, task)) in self
             .pending
-            .iter_mut()
-            .filter_map(|(&k, (_, task))| block_on(poll_once(task)).map(|result| (k, result)))
-            .collect();
-        for (key, result) in done {
-            let (ticket, _) = self.pending.remove(&key).unwrap();
-            let (leaf, pins) = result.map_err(|why| {
+            .extract_if(.., |_, (_, task)| task.is_finished())
+        {
+            let (leaf, pins) = block_on(task).map_err(|why| {
                 world.cancel(&ticket);
                 why.context(format_args!("collision {key:?}"))
             })?;
@@ -382,8 +379,7 @@ impl AshfoxRegionalState {
         &self,
         ticket: &SpatialTicket,
     ) -> Option<Task<Result<SpatialLeaf, String>>> {
-        let open = self.open.as_ref()?;
-        let read = open.read_leaf(ticket)?;
+        let read = self.open.as_ref()?.read_leaf(ticket)?;
         Some(
             IoTaskPool::get()
                 .spawn(async move { read.await.map(|(leaf, _)| leaf).map_err(Into::into) }),
@@ -391,65 +387,60 @@ impl AshfoxRegionalState {
     }
 }
 impl OpenWorld {
-    fn read_leaf(&self, ticket: &SpatialTicket) -> Option<Read> {
-        let open = self;
-
-        let revision = ticket.revision();
-        let h = &open.index.header;
+    fn read_leaf(
+        &self,
+        ticket: &SpatialTicket,
+    ) -> Option<impl Future<Output = LeafResult> + use<>> {
+        let h = &self.index.header;
         let tile = ticket.tile();
-        if revision != &open.base
+        if ticket.revision() != &self.base
             || ticket.side() != h.block_meters * f64::from(h.tile_blocks)
             || tile.level != 0
         {
             return None;
         }
+        let owners = spatial_owners(tile, h)
+            .map(|key| self.index.tiles.contains_key(&key).then_some(key))
+            .collect::<Option<Vec<_>>>()?;
         let source = self.source.clone();
         let index = self.index.clone();
-        let voxels = open.voxels.is_some();
-        let water_count = open.water_count(true);
+        let voxels = self.voxels.is_some();
+        let water_count = self.water_count(true);
         let ticket = ticket.clone();
-        let mut owners = Vec::new();
-        for key in spatial_owners(tile, &index.header) {
-            let id = key.chunk_key(&revision.world);
-            let names: &[&str] = if key == tile {
-                &["placements", "spatial", "height", "nav", "sub"]
-            } else {
-                &["placements"]
-            };
-            let record = index.tiles.get(&key)?;
-            let digest = record
-                .sections
-                .get("spatial")
-                .map(|r| (r.sha256.clone(), r.length));
-            owners.push((key, id, names, digest));
-        }
-        Some(IoTaskPool::get().spawn(async move {
+        Some(async move {
             let header = &index.header;
             let mut placements = BTreeMap::new();
             let mut needed = BTreeSet::new();
             let mut terrain = None;
             let mut ground = None;
-            for (key, id, names, digest) in owners {
+            for key in owners {
+                let names: &[&str] = if key == tile {
+                    &["placements", "spatial", "height", "nav", "sub"]
+                } else {
+                    &["placements"]
+                };
                 let record = &index.tiles[&key];
                 let catalogue = index.clone();
                 let sections = source.sections(record, names).await?;
-                let list = AsyncComputeTaskPool::get()
+                let (list, sections) = AsyncComputeTaskPool::get()
                     .spawn(async move {
                         let list =
                             catalogue.tiles[&key].read_placements(&sections, &catalogue.header)?;
                         Ok::<_, String>((list, sections))
                     })
                     .await?;
-                let (list, sections) = list;
                 if key == tile {
                     if record.sections.contains_key("height") || record.sections.contains_key("nav")
                     {
-                        ground = Some(super::tile::read_tile(header, record, &sections)?.ground);
+                        ground = Some(super::tile::read_ground(record, header, &sections)?);
                     }
-                    let (sha, size) = digest.ok_or("missing spatial range")?;
+                    let range = record
+                        .sections
+                        .get("spatial")
+                        .ok_or("missing spatial range")?;
                     terrain = Some(
                         source
-                            .acquire(sha, size, async move {
+                            .acquire(range.sha256.clone(), range.length, async move {
                                 AsyncComputeTaskPool::get()
                                     .spawn(async move {
                                         ashfox_spatial::read_terrain(&sections, voxels, water_count)
@@ -460,10 +451,8 @@ impl OpenWorld {
                             .await?,
                     );
                 }
-                for p in &list {
-                    needed.insert(p.archetype);
-                }
-                placements.insert(id, list);
+                needed.extend(list.iter().map(|p| p.archetype));
+                placements.insert(key.chunk_key(&ticket.revision().world), list);
             }
             let mut bodies = BTreeMap::new();
             for at in needed {
@@ -504,14 +493,19 @@ impl OpenWorld {
                     )
                     .ok_or("incomplete spatial leaf")?;
                     let leaf = ticket.prepare(&items);
+                    if let Some(data) = &mut ground {
+                        data.placements = placements
+                            .remove(&tile.chunk_key(&ticket.revision().world))
+                            .ok_or("incomplete spatial leaf")?;
+                    }
                     let pins = Pins {
                         _bodies: bodies.into_values().chain([terrain]).collect(),
-                        ground,
+                        ground: ground.map(Arc::new),
                     };
                     Ok((leaf, pins))
                 })
                 .await
-        }))
+        })
     }
 }
 

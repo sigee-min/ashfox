@@ -688,6 +688,19 @@ fn regional_vectors_take_memory_in_one_order() {
         }
         if name == "live" {
             until(&mut a, &|a| rs::<Log>(a).1);
+            let mut spatial = a
+                .world_mut()
+                .resource_mut::<regional::spatial::SpatialWorld>();
+            let coarse = spatial.request(TileKey::new(1, 0, 0));
+            let leaf = spatial.request(TileKey::new(0, 0, 0));
+            assert!(regional(&a).read_spatial_leaf(&coarse).is_none());
+            let task = regional(&a).read_spatial_leaf(&leaf).unwrap();
+            let loaded = bevy::tasks::block_on(task).unwrap();
+            let mut spatial = a
+                .world_mut()
+                .resource_mut::<regional::spatial::SpatialWorld>();
+            assert!(spatial.cancel(&coarse));
+            assert!(spatial.publish(loaded));
             a.world_mut().resource_mut::<AshfoxRegionalConfig>().still = true;
         }
     }

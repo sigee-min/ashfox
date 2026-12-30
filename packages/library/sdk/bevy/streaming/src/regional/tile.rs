@@ -43,7 +43,7 @@ fn read_sub(bytes: &[u8], data: &mut RegionalGroundData) -> Result<(), String> {
     Ok(())
 }
 
-fn read_ground(
+pub(super) fn read_ground(
     record: &RegionalTileRecord,
     header: &RegionalHeader,
     sections: &RegionalSections,
