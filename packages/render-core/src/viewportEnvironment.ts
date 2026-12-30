@@ -67,7 +67,7 @@ const prepareStudioMaterials = (root: THREE.Object3D, run: () => void) => {
       if (!mat || seen.has(mat)) continue;
       seen.add(mat);
       hasEffects ||= Boolean(mat.userData.ashfoxEffect);
-      receivesSun ||= mat instanceof THREE.MeshStandardMaterial;
+      receivesSun ||= isThreeStandardMaterial(mat) || ('lights' in mat && mat.lights === true);
       const hadOwn = Object.prototype.hasOwnProperty.call(mat, 'clone');
       const prevDesc = hadOwn ? Object.getOwnPropertyDescriptor(mat, 'clone') : undefined;
       const origClone = mat.clone;
@@ -586,13 +586,9 @@ const mountStudio = (
   const { atmosphere, sky, group, releaseSkyBake } = studioAtmosphere(renderer, scene, quality);
   let rig: ReturnType<typeof createEnclosedRig> | undefined;
   let output: LookPostOutput | undefined;
-  const clearBackdrop = () => {
-    if (!sky.visible) renderer.setClearColor(0, 0);
-  };
   const setBackdrop: StudioEnvironment['setBackdrop'] = (mode, color) => {
     sky.visible = mode === 'sky';
     scene.background = sky.visible ? null : (color ?? null);
-    clearBackdrop();
   };
   let disposed = false;
   const dispose = () => {
@@ -620,6 +616,7 @@ const mountStudio = (
     atmosphere.setEnabled(true);
     setBackdrop(backdrop);
     if (enclosed) rig = createEnclosedRig(renderer, scene, group, sky, quality);
+    const stageEv = scene.userData.__ashfoxStageEv;
     const prepared = new WeakSet<THREE.Object3D>();
     const sun = getWorldSunVisibilityPass(scene);
     let receivers = false;
@@ -655,7 +652,8 @@ const mountStudio = (
         );
         receivers ||= receivesSun;
         rig?.prepare(object);
-        // Unlit effect layers take their look from the film grade, independent of scene lights.
+        // A standalone unlit subject is already in display light. Keep the grade and compensation.
+        scene.userData.__ashfoxStageEv = rig || receivers ? stageEv : undefined;
         screenEffects ||= hasEffects;
         if (look.preset !== 'inspection' || screenEffects)
           output ??= new LookPostOutput(renderer, scene, quality);
@@ -676,7 +674,6 @@ const mountStudio = (
         const background = scene.background;
         atmosphere.rebake();
         scene.background = background;
-        clearBackdrop();
       },
       dispose,
     };
