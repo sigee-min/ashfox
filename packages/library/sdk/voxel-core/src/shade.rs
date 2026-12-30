@@ -137,50 +137,61 @@ impl Projection<'_> {
                 sky[k] = (access & 254) | u8::from(access == 255);
             }
         }
-        // A structure-local boundary is open to the sky only above terrain.
+        // Exterior face samples use the same world neighbours as diffuse ingress.
         // One mask covers the whole halo column, including fractional placement heights.
         let mut sheltered = [0_u8; 324];
         let mut left = self.budget.steps;
-        if !self.terrain.is_empty() {
-            for k in 0..324 {
-                // The unused tail of a short brick may reach a nonresident leaf.
-                // Only a drawn cell and its immediate neighbours supply faces.
-                let x = origin.1[0] + (k % 18) as i32 - 1;
-                let z = origin.1[2] + (k / 18) as i32 - 1;
-                if x > size[0] || z > size[2] {
+        for k in 0..324 {
+            // The unused tail of a short brick may reach a nonresident leaf.
+            // Only a drawn cell and its immediate neighbours supply faces.
+            let x = origin.1[0] + (k % 18) as i32 - 1;
+            let z = origin.1[2] + (k / 18) as i32 - 1;
+            if x > size[0] || z > size[2] {
+                continue;
+            }
+            let mut point = tile.placement.world_cell([x, origin.1[1] - 1, z])?;
+            let column = sky[k..]
+                .iter_mut()
+                .step_by(324)
+                .take((size[1] - origin.1[1] + 2) as usize);
+            if x < 0 || z < 0 || x == size[0] || z == size[2] {
+                let mut mask = self.boundary_mask(point, pending, &mut left)?;
+                for seed in column {
+                    if mask & 3 != 0 {
+                        *seed = 0;
+                    }
+                    mask >>= 2;
+                }
+                continue;
+            }
+            if self.terrain.is_empty() {
+                continue;
+            }
+            let mut cover = match self.terrain_cover(point, pending, &mut left) {
+                Ok(mask) => mask,
+                // A placement can cross the edge of the resident terrain.
+                // Withhold sky on that column until its page is published.
+                Err(Error::Unavailable) => {
+                    sheltered[k] = 18;
+                    for seed in column {
+                        *seed &= 1;
+                    }
                     continue;
                 }
-                let mut point = tile.placement.world_cell([x, origin.1[1] - 1, z])?;
-                let column = sky[k..]
-                    .iter_mut()
-                    .step_by(324)
-                    .take((size[1] - origin.1[1] + 2) as usize);
-                let mut cover = match self.terrain_cover(point, pending, &mut left) {
-                    Ok(mask) => mask,
-                    // A placement can cross the edge of the resident terrain.
-                    // Withhold sky on that column until its page is published.
-                    Err(Error::Unavailable) => {
-                        sheltered[k] = 18;
-                        for seed in column {
-                            *seed &= 1;
-                        }
-                        continue;
-                    }
-                    Err(error) => return Err(error),
-                };
-                sheltered[k] = (64 - cover.leading_zeros()).div_ceil(2) as u8;
-                for seed in column {
-                    if cover == 0 {
-                        break;
-                    }
-                    if *seed > 1
-                        && let Some((word, _)) = self.near_tick(point, pending, usize::MAX)?
-                    {
-                        *seed = ((*seed).min(word as u8) & 254) | (*seed & 1);
-                    }
-                    cover >>= 2;
-                    point[1] = point[1].checked_add(2).ok_or(Error::Coordinate)?;
+                Err(error) => return Err(error),
+            };
+            sheltered[k] = (64 - cover.leading_zeros()).div_ceil(2) as u8;
+            for seed in column {
+                if cover == 0 {
+                    break;
                 }
+                if *seed > 1
+                    && let Some((word, _)) = self.near_tick(point, pending, usize::MAX)?
+                {
+                    *seed = ((*seed).min(word as u8) & 254) | (*seed & 1);
+                }
+                cover >>= 2;
+                point[1] = point[1].checked_add(2).ok_or(Error::Coordinate)?;
             }
         }
         for (face, values) in out.chunks_exact_mut(CELLS).enumerate() {

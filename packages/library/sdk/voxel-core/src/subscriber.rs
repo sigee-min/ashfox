@@ -191,6 +191,7 @@ impl<'a> Projection<'a> {
             }
         }
         world.illuminate(true, &mut || false)?;
+        world.relight(true, &mut || false)?;
 
         for &e in snapshot.changes() {
             let key = e.cell.address().0;
@@ -555,7 +556,7 @@ impl<'a> Projection<'a> {
         }
         self.refresh_edges(cancel)?;
         self.illuminate(false, cancel)?;
-        self.relight(cancel)?;
+        self.relight(false, cancel)?;
         self.relight_ground(cancel)?;
         self.touch_lattice()?;
         Ok(())

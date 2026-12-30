@@ -388,6 +388,74 @@ fn main() -> Result<(), Error> {
         steps: 65536,
         ..budget
     };
+    let mut faces = vec![[0; 2]; 6 * CELLS];
+    // Two cells under a solid roof, opening onto x = 0 in the next page.
+    let mut porch = [1; CELLS];
+    let mut sky = [0; CELLS];
+    porch[286..288].fill(0);
+    sky[286..288].copy_from_slice(&[191, 223]);
+    let mut stop = [0; CELLS];
+    stop[272] = 1;
+    let albedo = [0.; 3];
+    let surface = Surface { flags: 3, albedo };
+    let mut rock = light;
+    rock.emission = 0;
+    let stone = [Block::resolved("wall", &pal, 1, 1, rock, [0, 0], surface)?];
+    let mut cap = sky_budget;
+    cap.pages = 3;
+    cap.resident = 3;
+    let building = |id, x| {
+        let mut t = flat[0];
+        t.lighting = Lighting::Structure {
+            size: [16; 3],
+            sky: &sky,
+            mask: None,
+        };
+        t.base = Some(&porch);
+        t.placement.id = id;
+        t.placement.translation[0] = x;
+        t
+    };
+    for blocker in [floating[0], building(1, 0)] {
+        let cell = Cell(blocker.placement.id, [0, 1, 1]);
+        let face = CELLS + 285;
+        let mut tiles = [blocker, building(2, -16), building(3, 32)];
+        let mut w = World::open(expected, &stone, &tiles, cap)?;
+        for (page, value) in [(None, 0), (Some(empty.cells()), 190), (None, 0)] {
+            tiles[0].base = page;
+            w = w.reopen(expected, &stone, &tiles, cap)?;
+            Projection::subscribe(&w, &[], cap)?.shade(1, &mut faces)?;
+            assert_eq!(faces[face][0], value);
+        }
+        tiles[0].base = Some(&stop);
+        let mut w = Arc::new(w.reopen(expected, &stone, &tiles, cap)?);
+        let mut view = Projection::subscribe(&w, &[], cap)?;
+        view.shade(1, &mut faces)?;
+        assert_eq!(faces[face][0], 0);
+        for (before, after, value) in [(1, 0, 190), (0, 1, 0)] {
+            let expected = w.revision();
+            let sequence = expected.revision + 1;
+            let cmd = Command { expected, sequence };
+            let edit = Edit {
+                cell,
+                before,
+                after,
+            };
+            let next = w.commit(cmd, &[edit], &[], &[], &mut || false)?;
+            w = next.snapshot;
+            let draw = view.consume(&w, &next.diff)?;
+            let slot = draw.dirty().iter().position(|d| d.tile == 1).unwrap();
+            draw.shade(slot, &mut faces)?;
+            assert_eq!(faces[face][0], value);
+            draw.publish();
+            for p in [&view, &Projection::subscribe(&w, &[], cap)?] {
+                for (i, v) in [(1, value), (2, 190)] {
+                    p.shade(i, &mut faces)?;
+                    assert_eq!(faces[face][0], v);
+                }
+            }
+        }
+    }
     let row = Coverage {
         key: [0; 3],
         solid: false,

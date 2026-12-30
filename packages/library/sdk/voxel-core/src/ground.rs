@@ -300,6 +300,21 @@ impl Projection<'_> {
         }
         Ok(())
     }
+    // A lateral opening spans both half-block ticks. Unknown data cannot
+    // certify either half. Beyond the declared terrain there is no cold page.
+    pub(crate) fn boundary_mask(
+        &self,
+        point: Tick,
+        pending: bool,
+        left: &mut usize,
+    ) -> Result<u64, Error> {
+        if self.outside_ground(point) {
+            return Ok(0);
+        }
+        let column = self.sky_column(point, pending, left, true, None)?;
+        Ok(column.solid | column.missing)
+    }
+
     pub(crate) fn terrain_cover(
         &self,
         point: Tick,
@@ -533,7 +548,7 @@ impl SkyMask {
         }
         mask
     }
-    fn opaque(blocks: &[Block], id: u16) -> u32 {
+    pub(crate) fn opaque(blocks: &[Block], id: u16) -> u32 {
         if id == 0 {
             return 0;
         }
