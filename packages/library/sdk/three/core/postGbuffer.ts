@@ -211,8 +211,7 @@ const resolveTerrainSources = (
   };
 };
 
-const buildLayerWetTex = (meta: TerrainArrayMeta): THREE.DataTexture => {
-  const layers = meta.layers!;
+const buildLayerWetTex = (layers: readonly TerrainLayerWetEntry[]): THREE.DataTexture => {
   const data = new Float32Array(256 * 12);
   data.set(packSurfaceResponse(layers, Math.min(256, layers.length)), 256 * 4);
   for (let i = 0; i < Math.min(256, layers.length); i += 1) {
@@ -234,7 +233,9 @@ const buildLayerWetTex = (meta: TerrainArrayMeta): THREE.DataTexture => {
 };
 
 interface ProxyVariants {
-  byKey?: Map<string, THREE.ShaderMaterial>;
+  readonly byKey: Map<string, THREE.ShaderMaterial>;
+  readonly dispose: () => void;
+  layerWet?: THREE.DataTexture;
 }
 
 const isMaterialEligible = (
@@ -378,13 +379,16 @@ const syncProxyWetness = (
   std: THREE.MeshStandardMaterial | undefined,
   isWater: boolean,
   wetMode: number,
-  surfaceWetness: number,
-  puddleCoverage: number,
-  rainIntensity: number,
-  ormhTex: THREE.Texture | null,
-  layerWet: { readonly tex: THREE.DataTexture; readonly active: number },
+  params: GbufferPassParams,
+  sources: ResolvedTerrainSources,
+  variants: ProxyVariants,
   fallbackTex: THREE.DataTexture,
 ): void => {
+  const { ormhTex, surface } = sources;
+  const { surfaceWetness, puddleCoverage, rainIntensity } = params;
+  const layers = surface ? surface.layers : ud.ashfoxTerrainArray?.layers;
+  const layerWet =
+    !isWater && layers?.length ? (variants.layerWet ??= buildLayerWetTex(layers)) : undefined;
   const hasPackedAtlas = Boolean(ud.ashfoxTerrainArray || getArraySurface(src));
   const rough = std ? std.roughness : readUniformFloat(src, 'roughness', 0.85);
   // glTF packed terrain sets metallicFactor=1 as a multiplier for orm.b (0 on dielectrics).
@@ -392,7 +396,7 @@ const syncProxyWetness = (
     hasPackedAtlas && !ormhTex ? 0 : std ? std.metalness : readUniformFloat(src, 'metalness', 0);
   u.uRoughness!.value = rough;
   u.uMetalness!.value = Math.max(0, Math.min(1, metal));
-  u.uWetExposureMode!.value = isWater ? 0 : wetMode;
+  u.uWetExposureMode!.value = wetMode;
   if (!surfaceWeather.has(src)) {
     u.uAshfoxPuddleCoverage!.value = isWater
       ? 0
@@ -417,8 +421,8 @@ const syncProxyWetness = (
     );
   }
   u.uHasPackedOrmh!.value = ormhTex && (hasPackedAtlas || std?.metalnessMap === ormhTex) ? 1 : 0;
-  u.uHasLayerWetTex!.value = layerWet.active;
-  u.uLayerWetTex!.value = layerWet.tex;
+  u.uHasLayerWetTex!.value = layerWet ? 1 : 0;
+  u.uLayerWetTex!.value = layerWet ?? fallbackTex;
   setTexUniform(u, 'uHasRoughnessMap', 'uRoughnessMap', ormhTex, fallbackTex);
 };
 
@@ -427,12 +431,10 @@ const syncProxyNormals = (
   src: THREE.Material,
   isWater: boolean,
   basinNorm: THREE.Texture | null,
-  waveTime: number,
-  prevWaveTime: number,
-  rippleTime: number,
-  resetMotion: boolean,
+  params: GbufferPassParams,
   fallbackTex: THREE.DataTexture,
 ): void => {
+  const { waveTime, prevWaveTime, rippleTime, resetMotion } = params;
   const waveAmplitude = Math.max(0, readUniformFloat(src, 'uWaveAmplitude', 0));
   const ripple = Math.max(0, readUniformFloat(src, 'uRippleSlope', 0));
   const rippleGain = isWater ? Math.min(0.45, ripple * (0.42 / 0.065)) : 0;
@@ -470,14 +472,11 @@ const syncProxyEmissive = (
 /** Shared G-buffer proxy cache and MRT render pass for AshfoxPostGraph. */
 export class PostGbufferPass {
   private readonly proxies = new Map<THREE.Material, ProxyVariants>();
-  private readonly layerWetCache = new Map<THREE.Material, THREE.DataTexture>();
-  private readonly disposeHooks = new Map<THREE.Material, () => void>();
   private readonly prevModelMatrices = new WeakMap<THREE.Object3D, THREE.Matrix4>();
   private readonly swappedMeshes: THREE.Mesh[] = [];
   private readonly savedMats: (THREE.Material | THREE.Material[])[] = [];
-  private readonly suppressedSprites: THREE.Sprite[] = [];
-  private readonly suppressedSpriteMats: THREE.SpriteMaterial[] = [];
-  private readonly suppressedDrawables: (THREE.Mesh | THREE.Points | THREE.Line)[] = [];
+  private readonly suppressedDrawables: (THREE.Sprite | THREE.Mesh | THREE.Points | THREE.Line)[] =
+    [];
   private readonly suppressedDrawableMats: (THREE.Material | THREE.Material[])[] = [];
   private readonly proxyArrayPool: THREE.Material[][] = [];
   private readonly excludedMaterial = new THREE.SpriteMaterial({ visible: false });
@@ -500,61 +499,30 @@ export class PostGbufferPass {
   private readonly vertShader: string;
   private readonly fragShader: string;
 
-  private trackSourceDispose(src: THREE.Material): void {
-    if (this.disposeHooks.has(src)) return;
-    const onDispose = () => {
-      src.removeEventListener('dispose', onDispose);
-      this.disposeHooks.delete(src);
-      this.disposeSourceOwned(src);
+  private variantsFor(source: THREE.Material): ProxyVariants {
+    const cached = this.proxies.get(source);
+    if (cached) return cached;
+    const variants: ProxyVariants = {
+      byKey: new Map(),
+      dispose: () => {
+        source.removeEventListener('dispose', variants.dispose);
+        this.proxies.delete(source);
+        variants.layerWet?.dispose();
+        for (const mat of variants.byKey.values()) mat.dispose();
+      },
     };
-    this.disposeHooks.set(src, onDispose);
-    src.addEventListener('dispose', onDispose);
-  }
-
-  private disposeSourceOwned(src: THREE.Material): void {
-    const wetTex = this.layerWetCache.get(src);
-    if (wetTex) {
-      wetTex.dispose();
-      this.layerWetCache.delete(src);
-    }
-    const variants = this.proxies.get(src);
-    if (variants?.byKey) {
-      for (const mat of variants.byKey.values()) mat.dispose();
-      variants.byKey.clear();
-    }
-    this.proxies.delete(src);
-  }
-
-  private getLayerWetTex(
-    src: THREE.Material,
-    meta: TerrainArrayMeta | undefined,
-  ): { readonly tex: THREE.DataTexture; readonly active: number } {
-    if (!meta?.layers || meta.layers.length === 0) return { tex: this.fallbackTex, active: 0 };
-    const cached = this.layerWetCache.get(src);
-    if (cached) return { tex: cached, active: 1 };
-    const tex = buildLayerWetTex(meta);
-    this.layerWetCache.set(src, tex);
-    this.trackSourceDispose(src);
-    return { tex, active: 1 };
+    this.proxies.set(source, variants);
+    source.addEventListener('dispose', variants.dispose);
+    return variants;
   }
 
   dispose(): void {
-    for (const [src, onDispose] of this.disposeHooks) {
-      src.removeEventListener('dispose', onDispose);
-    }
-    this.disposeHooks.clear();
-    for (const tex of this.layerWetCache.values()) tex.dispose();
-    this.layerWetCache.clear();
-    for (const variants of this.proxies.values()) {
-      if (!variants.byKey) continue;
-      for (const mat of variants.byKey.values()) mat.dispose();
-      variants.byKey.clear();
-    }
-    this.proxies.clear();
+    for (const variants of this.proxies.values()) variants.dispose();
     this.excludedMaterial.dispose();
   }
 
   private getOrCreateProxy(
+    variants: ProxyVariants,
     source: THREE.Material,
     isWater: boolean,
     wetMode: number,
@@ -562,16 +530,9 @@ export class PostGbufferPass {
     sources: ResolvedTerrainSources,
     joints: boolean,
   ): THREE.ShaderMaterial {
-    let variants = this.proxies.get(source);
-    if (!variants) {
-      variants = {};
-      this.proxies.set(source, variants);
-      this.trackSourceDispose(source);
-    }
     const arrBits =
       (sources.arrOrmh ? 1 : 0) | (sources.arrNorm ? 2 : 0) | (sources.arrEmissive ? 4 : 0);
     const key = (isWater ? 'w' : `${wetMode}|${layerMode}|${arrBits}`) + Number(joints);
-    variants.byKey ??= new Map();
     const existing = variants.byKey.get(key);
     if (existing) return existing;
     const defines = buildProxyDefines(isWater, wetMode, layerMode, sources);
@@ -610,7 +571,7 @@ export class PostGbufferPass {
           uAshfoxSnowIntensity: { value: 0 },
           uAshfoxSnowMaterial: { value: new THREE.Vector4() },
         }),
-        uWetExposureMode: { value: isWater ? 0 : wetMode },
+        uWetExposureMode: { value: wetMode },
         uEntityWetExposure: { value: 1 },
         uHasPackedOrmh: { value: 0 },
         uHasLayerWetTex: { value: 0 },
@@ -675,97 +636,7 @@ export class PostGbufferPass {
     return mat;
   }
 
-  private syncProxy(
-    proxy: THREE.ShaderMaterial,
-    src: THREE.Material,
-    sources: ResolvedTerrainSources,
-    isWater: boolean,
-    wetMode: number,
-    surfaceWetness: number,
-    puddleCoverage: number,
-    rainIntensity: number,
-    rippleTime: number,
-    windTime: number,
-    waveTime: number,
-    prevWindTime: number,
-    prevWaveTime: number,
-    resetMotion: boolean,
-  ): void {
-    const u = proxy.uniforms as Record<string, PostUniformValue>;
-    const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
-    const ud = src.userData as MaterialUserData;
-    const { ormhTex, basinNorm, surface } = sources;
-    const meta = surface ? { layers: surface.layers } : ud.ashfoxTerrainArray;
-    const hasPackedAtlas = Boolean(meta);
-    const layerWet =
-      !isWater && hasPackedAtlas
-        ? this.getLayerWetTex(src, meta)
-        : { tex: this.fallbackTex, active: 0 };
-    syncTerrainAtlasUniforms(u, std, sources);
-    const isTransparent = isWater || Boolean(src.transparent && (std ? std.opacity < 0.99 : true));
-    const reflectMask =
-      typeof ud.ashfoxReflectMask === 'number' ? ud.ashfoxReflectMask : isWater ? 1 : 0;
-    syncProxyWetness(
-      u,
-      src,
-      ud,
-      std,
-      isWater,
-      wetMode,
-      surfaceWetness,
-      puddleCoverage,
-      rainIntensity,
-      ormhTex,
-      layerWet,
-      this.fallbackTex,
-    );
-    // Water is not a puddle and carries uStaticAo = 0 as an exact RGBA8 sentinel so composite SSR
-    // skips pixels already shaded by worldWater (avoiding double-composited sky/horizon seams).
-    u.uReflectMask!.value = Math.max(0, Math.min(1, reflectMask));
-    u.uIsTransparent!.value = isTransparent ? 1 : 0;
-    u.uAlphaTest!.value = std ? std.alphaTest : src.alphaTest;
-    u.uStaticAo!.value = isWater ? 0 : Math.max(1 / 255, std && std.aoMap ? std.aoMapIntensity : 1);
-    u.uPomDepthM!.value =
-      typeof ud.pomDepthM === 'number' && Number.isFinite(ud.pomDepthM)
-        ? Math.max(0, Math.min(0.05, ud.pomDepthM))
-        : 0;
-    u.uIsWater!.value = isWater ? 1 : 0;
-    const wind = readFloraSwayConfig(src);
-    u.uWindAmp!.value = wind.swayAmplitude;
-    u.uWindTime!.value = windTime * wind.swayFrequency;
-    u.uWindPrevTime!.value = (resetMotion ? windTime : prevWindTime) * wind.swayFrequency;
-    setTexUniform(u, 'uHasMap', 'uMap', std?.map, this.fallbackTex);
-    syncProxyNormals(
-      u,
-      src,
-      isWater,
-      basinNorm,
-      waveTime,
-      prevWaveTime,
-      rippleTime,
-      resetMotion,
-      this.fallbackTex,
-    );
-    if (sources.emissiveGrid) {
-      (u.uEmissiveArrGrid!.value as THREE.Vector2).set(
-        sources.emissiveGrid[0],
-        sources.emissiveGrid[1],
-      );
-    }
-    setTexUniform(u, 'uHasEmissiveMap', 'uEmissiveMap', sources.emissiveTex, this.fallbackTex);
-    const receiver = u.uReceiverColor!.value as THREE.Color;
-    if (std) receiver.copy(std.color);
-    else receiver.set(0);
-    syncProxyEmissive(u, ud, std);
-  }
-
   private suppressObject(obj: THREE.Sprite | THREE.Mesh | THREE.Points | THREE.Line): void {
-    if (obj instanceof THREE.Sprite) {
-      this.suppressedSprites.push(obj);
-      this.suppressedSpriteMats.push(obj.material);
-      obj.material = this.excludedMaterial;
-      return;
-    }
     this.suppressedDrawables.push(obj);
     this.suppressedDrawableMats.push(obj.material);
     obj.material = this.excludedMaterial;
@@ -796,27 +667,29 @@ export class PostGbufferPass {
     const water = isWorldWaterMesh(mesh);
     for (const source of [mesh.material].flat()) {
       if (!source.visible) continue;
-      const variant = this.bindProxy(mesh, source, mesh.geometry, water);
+      const variant = this.bindProxy(mesh, source, water);
       if (variant) materials.push(variant);
     }
   }
 
   private bindProxy(
     obj: THREE.Mesh,
-    srcMat: THREE.Material,
-    geometry: THREE.BufferGeometry,
+    src: THREE.Material,
     isWaterSurface: boolean,
     params?: GbufferPassParams,
   ): THREE.ShaderMaterial | null {
-    if (!isMaterialEligible(srcMat, isWaterSurface)) return null;
-    const isWater = isWaterMaterial(srcMat, isWaterSurface);
+    if (!isMaterialEligible(src, isWaterSurface)) return null;
+    const { geometry } = obj;
+    const isWater = isWaterMaterial(src, isWaterSurface);
     const wetMode = isWater ? 0 : resolveWetExposureMode(obj, geometry);
-    const std = srcMat instanceof THREE.MeshStandardMaterial ? srcMat : undefined;
-    const ud = srcMat.userData as MaterialUserData;
+    const std = src instanceof THREE.MeshStandardMaterial ? src : undefined;
+    const ud = src.userData as MaterialUserData;
     const sources = resolveTerrainSources(obj, std, ud, isWater);
     const layerMode = resolveLayerMode(geometry, ud.ashfoxTerrainArray, sources.surface, isWater);
+    const variants = this.variantsFor(src);
     const proxy = this.getOrCreateProxy(
-      srcMat,
+      variants,
+      src,
       isWater,
       wetMode,
       layerMode,
@@ -824,23 +697,53 @@ export class PostGbufferPass {
       regionalPoses.has(obj),
     );
     if (!params) return proxy;
-    this.syncProxy(
-      proxy,
-      srcMat,
-      sources,
+    const { windTime, prevWindTime, resetMotion } = params;
+    const u = proxy.uniforms as Record<string, PostUniformValue>;
+    syncTerrainAtlasUniforms(u, std, sources);
+    const isTransparent = isWater || Boolean(src.transparent && (std ? std.opacity < 0.99 : true));
+    const reflectMask =
+      typeof ud.ashfoxReflectMask === 'number' ? ud.ashfoxReflectMask : isWater ? 1 : 0;
+    syncProxyWetness(
+      u,
+      src,
+      ud,
+      std,
       isWater,
       wetMode,
-      params.surfaceWetness,
-      params.puddleCoverage,
-      params.rainIntensity,
-      params.rippleTime,
-      params.windTime,
-      params.waveTime,
-      params.prevWindTime,
-      params.prevWaveTime,
-      params.resetMotion,
+      params,
+      sources,
+      variants,
+      this.fallbackTex,
     );
-    proxy.uniforms.uFoliage!.value = isFoliage(obj, srcMat) ? 1 : 0;
+    // Water is not a puddle and carries uStaticAo = 0 as an exact RGBA8 sentinel so composite SSR
+    // skips pixels already shaded by worldWater (avoiding double-composited sky/horizon seams).
+    u.uReflectMask!.value = Math.max(0, Math.min(1, reflectMask));
+    u.uIsTransparent!.value = isTransparent ? 1 : 0;
+    u.uAlphaTest!.value = src.alphaTest;
+    u.uStaticAo!.value = isWater ? 0 : Math.max(1 / 255, std && std.aoMap ? std.aoMapIntensity : 1);
+    u.uPomDepthM!.value =
+      typeof ud.pomDepthM === 'number' && Number.isFinite(ud.pomDepthM)
+        ? Math.max(0, Math.min(0.05, ud.pomDepthM))
+        : 0;
+    u.uIsWater!.value = isWater ? 1 : 0;
+    const wind = readFloraSwayConfig(src);
+    u.uWindAmp!.value = wind.swayAmplitude;
+    u.uWindTime!.value = windTime * wind.swayFrequency;
+    u.uWindPrevTime!.value = (resetMotion ? windTime : prevWindTime) * wind.swayFrequency;
+    setTexUniform(u, 'uHasMap', 'uMap', std?.map, this.fallbackTex);
+    syncProxyNormals(u, src, isWater, sources.basinNorm, params, this.fallbackTex);
+    if (sources.emissiveGrid) {
+      (u.uEmissiveArrGrid!.value as THREE.Vector2).set(
+        sources.emissiveGrid[0],
+        sources.emissiveGrid[1],
+      );
+    }
+    setTexUniform(u, 'uHasEmissiveMap', 'uEmissiveMap', sources.emissiveTex, this.fallbackTex);
+    const receiver = u.uReceiverColor!.value as THREE.Color;
+    if (std) receiver.copy(std.color);
+    else receiver.set(0);
+    syncProxyEmissive(u, ud, std);
+    u.uFoliage!.value = isFoliage(obj, src) ? 1 : 0;
     return proxy;
   }
 
@@ -860,7 +763,7 @@ export class PostGbufferPass {
       if (proxyMats[idx] !== this.excludedMaterial) continue;
       const gMat = srcMat[idx];
       if (!gMat || !gMat.visible) continue;
-      const proxy = this.bindProxy(obj, gMat, obj.geometry, isWaterSurface, params);
+      const proxy = this.bindProxy(obj, gMat, isWaterSurface, params);
       if (!proxy) {
         hasVisibleExcluded = true;
         continue;
@@ -891,7 +794,7 @@ export class PostGbufferPass {
       return;
     }
     if (!srcMat || !srcMat.visible) return;
-    const proxy = this.bindProxy(obj, srcMat, obj.geometry, isWaterSurface, params);
+    const proxy = this.bindProxy(obj, srcMat, isWaterSurface, params);
     if (!proxy) {
       this.suppressObject(obj);
       return;
@@ -917,7 +820,6 @@ export class PostGbufferPass {
     const renderer = this.renderer;
     const prevClearAlpha = renderer.getClearAlpha();
     renderer.getClearColor(this.clearColorTmp);
-    let swapped = 0;
 
     try {
       const params: GbufferPassParams = {
@@ -943,7 +845,7 @@ export class PostGbufferPass {
       visit(scene);
 
       this.frameResetMotion = resetMotion;
-      swapped = withRenderState(
+      return withRenderState(
         renderer,
         () => {
           scene.background = null;
@@ -971,9 +873,6 @@ export class PostGbufferPass {
         }
         stored.copy(mesh.matrixWorld);
       }
-      for (let i = 0; i < this.suppressedSprites.length; i += 1) {
-        this.suppressedSprites[i]!.material = this.suppressedSpriteMats[i]!;
-      }
       for (let i = 0; i < this.suppressedDrawables.length; i += 1) {
         this.suppressedDrawables[i]!.material = this.suppressedDrawableMats[i]!;
       }
@@ -982,11 +881,8 @@ export class PostGbufferPass {
       this.frameResetMotion = false;
       this.swappedMeshes.length = 0;
       this.savedMats.length = 0;
-      this.suppressedSprites.length = 0;
-      this.suppressedSpriteMats.length = 0;
       this.suppressedDrawables.length = 0;
       this.suppressedDrawableMats.length = 0;
     }
-    return swapped;
   }
 }
