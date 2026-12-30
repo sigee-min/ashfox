@@ -765,16 +765,165 @@ const figureContacts = (shapes: Map<string, ContactShape>, samples: Projection['
   return { reserve, matches, rigid: original.rigid };
 };
 
-// Recompute visibility for each proposed selection, but lower and pose only
-// a changed shape or face mask. Rigid welding leaves the index count intact.
-const figureMeasure = (
-  doc: ProjectDocument,
+// A primitive is one convex chart. Carry its corner weights through the
+// rest-space cuts so the final atlas and the budget use the same polygons.
+interface Corner {
+  point: Vec3;
+  weights: number[];
+}
+
+const splitPolygon = (polygon: Corner[], origin: Vec3, inward: Vec3) => {
+  const inside: Corner[] = [],
+    outside: Corner[] = [];
+  const distance = (p: Corner) => {
+    const d = dot3(sub3(p.point, origin), inward);
+    return Math.abs(d) < 1e-10 ? 0 : d;
+  };
+  let prev = polygon[polygon.length - 1]!;
+  let a = distance(prev);
+  for (const next of polygon) {
+    const b = distance(next);
+    if (a * b < 0) {
+      const t = a / (a - b);
+      const cut = {
+        point: add3(prev.point, scale3(sub3(next.point, prev.point), t)),
+        weights: prev.weights.map((w, i) => w + t * (next.weights[i]! - w)),
+      };
+      inside.push(cut);
+      outside.push(cut);
+    }
+    if (b >= 0) inside.push(next);
+    if (b <= 0) outside.push(next);
+    prev = next;
+    a = b;
+  }
+  return { inside, outside };
+};
+
+const restFace = (
+  prim: GltfPrimitiveData,
+  world: Mat4,
+  id: string,
+  index: number,
+  parent: string,
+) => {
+  const points = Array.from({ length: prim.positions.length / 3 }, (_, i) =>
+    transformPointMat4(world, [
+      prim.positions[3 * i]!,
+      prim.positions[3 * i + 1]!,
+      prim.positions[3 * i + 2]!,
+    ]),
+  );
+  const origin = points[0]!;
+  const n = cross3(sub3(points[1]!, origin), sub3(points[2]!, origin));
+  const normal = scale3(n, 1 / length3(n));
+  const plane = [...normal, dot3(origin, normal)].map((x) => Math.round(x * 1e7)).join();
+  return {
+    id,
+    parent,
+    index,
+    points,
+    normal,
+    plane,
+    area: surfaceArea(prim, world),
+    ...partBounds(points),
+  };
+};
+
+type RestFace = ReturnType<typeof restFace>;
+
+const cutPolygon = (polygon: Corner[], cover: RestFace) => {
+  let remainder = polygon;
+  const pieces: Corner[][] = [];
+  for (const [i, p] of cover.points.entries()) {
+    const edge = sub3(cover.points[(i + 1) % cover.points.length]!, p);
+    const { inside, outside } = splitPolygon(remainder, p, cross3(cover.normal, edge));
+    if (inside.length < 3) return [polygon];
+    if (outside.length >= 3) pieces.push(outside);
+    remainder = inside;
+  }
+  return pieces;
+};
+
+const fragment = (prim: GltfPrimitiveData, polygon: Corner[]): GltfPrimitiveData => {
+  const interpolate = (data: ArrayLike<number>, width: number) =>
+    polygon.flatMap(({ weights }) =>
+      Array.from({ length: width }, (_, j) =>
+        weights.reduce((s, w, i) => s + w * (data[i * width + j]! - data[j]!), data[j]!),
+      ),
+    );
+  return {
+    ...prim,
+    positions: interpolate(prim.positions, 3),
+    normals: interpolate(prim.normals, 3),
+    uvs: prim.uvs && interpolate(prim.uvs, 2),
+    indices: polygon.slice(2).flatMap((_, i) => [0, i + 1, i + 2]),
+  };
+};
+
+// Only a closed opaque solid on the same joint can hide a face throughout motion.
+const buriedFace = (face: RestFace, bodies: RestFace[][]) =>
+  bodies.some(
+    (body) =>
+      body[0]!.id !== face.id &&
+      body.every(
+        (side) =>
+          side.plane !== face.plane &&
+          face.points.every((p) => dot3(sub3(p, side.points[0]!), side.normal) <= 1e-10),
+      ),
+  );
+
+const clipFaces = (parts: { node: SceneNode; faces: RestFace[]; solid: boolean }[]) => {
+  const bodies = new Map<string, RestFace[][]>();
+  for (const { node, faces, solid } of parts) {
+    if (!solid) continue;
+    const list = bodies.get(node.parentId!) ?? [];
+    list.push(faces);
+    bodies.set(node.parentId!, list);
+  }
+  const faces = parts.flatMap((p) => p.faces);
+  // Smaller faces own the overlap. Stable order breaks equal-area ties.
+  const planes = new Map<string, RestFace[]>();
+  const cuts = new Map<string, Map<number, Corner[][]>>();
+  for (const face of faces.sort((a, b) => a.area - b.area)) {
+    const plane = planes.get(face.plane) ?? [];
+    let pieces: Corner[][] | undefined = buriedFace(face, bodies.get(face.parent) ?? [])
+      ? []
+      : undefined;
+    for (const other of plane) {
+      if (!touches(face, other)) continue;
+      const original = pieces ?? [
+        face.points.map((point, i) => ({
+          point,
+          weights: face.points.map((_, j) => Number(i === j)),
+        })),
+      ];
+      const next: Corner[][] = original.flatMap((p) => cutPolygon(p, other));
+      if (next.length !== original.length || next.some((p, i) => p !== original[i])) pieces = next;
+    }
+    plane.push(face);
+    planes.set(face.plane, plane);
+    if (pieces) {
+      const row = cuts.get(face.id) ?? new Map<number, Corner[][]>();
+      row.set(face.index, pieces);
+      cuts.set(face.id, row);
+    }
+  }
+  return (id: string, prims: GltfPrimitiveData[]) => {
+    const row = cuts.get(id);
+    return row
+      ? prims.flatMap((p, i) => row.get(i)?.map((poly) => fragment(p, poly)) ?? [p])
+      : prims;
+  };
+};
+
+const projectedGeometry = (
   worlds: ModelBoundsAnalysis['worlds'],
-  { project, capacity, parts }: ProjectedFigure,
+  project: ProjectedFigure['project'],
+  parts: Region[],
 ) => {
   const drivers = new Map(parts.map((p) => [p.node.id, p.driver]));
-  const geometry = (node: SceneNode, opts: GltfGeometryOptions) => {
-    const prims = primitiveDataForGltfNode(doc, node, opts);
+  return (node: SceneNode, prims: GltfPrimitiveData[]) => {
     const triangles = prims.reduce((n, p) => n + p.indices.length / 3, 0);
     if (!triangles) return { triangles, ends: [], shape: undefined };
     const joint = node.parentId!;
@@ -789,14 +938,56 @@ const figureMeasure = (
     const shape = contactShape(node.id, joint, drivers.get(node.id)!, points, local);
     return { triangles, ends: project(joint, points.map(local)).ends, shape };
   };
-  const cache = new Map<string, Map<string, ReturnType<typeof geometry>>>();
-  return (selected: Map<string, SceneNode>) => {
+};
+
+const prepareFigurePart = (
+  doc: ProjectDocument,
+  worlds: ModelBoundsAnalysis['worlds'],
+  geometry: ReturnType<typeof projectedGeometry>,
+) => {
+  const isOpaque = createFaceOpacityCheck(doc);
+  return (node: SceneNode, opts: GltfGeometryOptions) => {
+    const prims = primitiveDataForGltfNode(doc, node, opts);
+    const faces = prims.map((p, i) =>
+      restFace(p, worlds.get(node.id)!, node.id, i, node.parentId!),
+    );
+    const solid =
+      faces.length === 6 &&
+      (node.kind === 'cube' || node.kind === 'taper') &&
+      CUBE_FACE_DIRECTIONS.every((d) => isOpaque(node.faces[d]));
+    // Many proposals change only a neighbouring part. Pose a cut again
+    // only when its referenced vertices or triangle count change.
+    const measured = new Map<string, ReturnType<typeof geometry>>();
+    const measure = (clip: ReturnType<typeof clipFaces>) => {
+      const visible = clip(node.id, prims);
+      const key =
+        visible === prims ? 'full' : visible.map((p) => p.positions + ':' + p.indices).join('/');
+      const shape = measured.get(key) ?? geometry(node, visible);
+      measured.set(key, shape);
+      return shape;
+    };
+    return { node, faces, solid, measure };
+  };
+};
+
+// Recompute visibility for each proposed selection, but lower and pose only
+// a changed shape or face mask. Rigid welding leaves the index count intact.
+const figureMeasure = (
+  doc: ProjectDocument,
+  worlds: ModelBoundsAnalysis['worlds'],
+  { project, capacity, parts }: ProjectedFigure,
+) => {
+  const geometry = projectedGeometry(worlds, project, parts);
+  const prepare = prepareFigurePart(doc, worlds, geometry);
+  const cache = new Map<string, Map<string, ReturnType<typeof prepare>>>();
+  return (selected: Map<string, SceneNode>, source = false) => {
     const occ = compileOpaqueCubeFaceOcclusion(retainedPartsDocument(doc, selected));
     const opts = lodGeometryOptions(occ);
     const covered = new Uint8Array(capacity);
     const providers = new Map<string, number[]>();
     const shapesById = new Map<string, ContactShape>();
     let cost = 0;
+    const prepared = [];
     for (const node of selected.values()) {
       // A later merge can refit an unchanged group into a fresh node.
       const fit =
@@ -804,16 +995,21 @@ const figureMeasure = (
           ? node.bounds.from + '/' + node.bounds.to
           : '';
       const key = fit + ':' + [...(occ.get(node.id) ?? [])].join();
-      const shapes = cache.get(node.id) ?? new Map<string, ReturnType<typeof geometry>>();
-      const shape = shapes.get(key) ?? geometry(node, opts);
+      const shapes = cache.get(node.id) ?? new Map<string, ReturnType<typeof prepare>>();
+      const shape = shapes.get(key) ?? prepare(node, opts);
       shapes.set(key, shape);
       cache.set(node.id, shapes);
+      prepared.push(shape);
+    }
+    const clip = clipFaces(source ? [] : prepared);
+    for (const { node, measure } of prepared) {
+      const shape = measure(clip);
       if (shape.shape) shapesById.set(node.id, shape.shape);
       cost += shape.triangles;
       providers.set(node.id, shape.ends);
       for (const end of shape.ends) covered[end] = 1;
     }
-    return { selected, cost, covered, providers, shapesById };
+    return { selected, cost, covered, providers, shapesById, clip };
   };
 };
 
@@ -1096,6 +1292,49 @@ const outlineGrowth = (bounds: ModelAabb, parts: Region[]) => {
   return growth;
 };
 
+const canShareChart = (parts: Region[]) => {
+  if (parts.length < 2) return false;
+  const { node } = parts[0]!;
+  if (node.kind !== 'cube') return false;
+  const bounds = envelope(parts);
+  const aligned = axes.filter((axis) =>
+    parts.every((p) => p.min[axis] === bounds.min[axis] && p.max[axis] === bounds.max[axis]),
+  );
+  return (
+    aligned.length === 2 &&
+    parts.every(
+      ({ node: other }) =>
+        other.kind === 'cube' &&
+        other.parentId === node.parentId &&
+        CUBE_FACE_DIRECTIONS.every(
+          (d) =>
+            other.faces[d].textureId === node.faces[d].textureId &&
+            String(other.faces[d].uv) === String(node.faces[d].uv),
+        ),
+    )
+  );
+};
+
+// Only a straight run in one rigid frame can share its chart across
+// unresolved seams. Keep the detached mass and both ends of the run.
+const fitChartRuns = (
+  parts: Region[],
+  plan: ReturnType<ReturnType<typeof figureMeasure>>,
+  worlds: ModelBoundsAnalysis['worlds'],
+  measure: ReturnType<typeof figureMeasure>,
+  valid: (plan: ReturnType<typeof measure>) => boolean,
+) => {
+  const strip = parts.filter(
+    (p) => p.node.kind === 'cube' && plan.selected.get(p.node.id) === p.node,
+  );
+  const runs = visibleMasses(strip, 1, 1).filter(canShareChart);
+  if (!runs.length) return plan;
+  const selected = new Map(plan.selected);
+  for (const run of runs) for (const part of run) selected.delete(part.node.id);
+  const next = measure(new Map([...selected, ...texturedGroups(runs, worlds)]));
+  return next.cost < plan.cost && valid(next) ? next : plan;
+};
+
 const compactFigure = (
   ordered: Region[],
   islands: ReadonlyMap<string, string>,
@@ -1164,7 +1403,9 @@ const compactFigure = (
   // Check the cheapest fit first, including post-occlusion face masks.
   // A merged wall can have created a contact in just one sampled pose.
   while (fits.length && !valid(plan)) plan = measure(fits.pop()!);
-  return plan;
+  return plan.cost > budget
+    ? fitChartRuns(mandatory.filter(canFit), plan, worlds, measure, valid)
+    : plan;
 };
 
 const coversEndpoints = (source: Uint8Array, selected: Uint8Array) => {
@@ -1227,7 +1468,22 @@ const interiorProviders = (parts: { id: string; box: ModelAabb }[], keep: Readon
   return needed;
 };
 
-const reserveOutline = (ordered: Region[], keep: Set<string>, surfaces: FigureSurfaces) => {
+const reserveOutline = (
+  ordered: Region[],
+  keep: Set<string>,
+  surfaces: FigureSurfaces,
+  fixed: Set<string>,
+) => {
+  // Compare a shallow inset with its front footprint. Its buried sides
+  // do not dilute the contrast that earns it a separate chart.
+  for (const p of ordered) {
+    if (!outerPlane(p, 2)) continue;
+    const front = (p.max[0] - p.min[0]) * (p.max[1] - p.min[1]);
+    if (detailPriority(surfaces, p) >= front) {
+      fixed.add(p.node.id);
+      keep.add(p.node.id);
+    }
+  }
   const projected = ordered.map((p) => ({ id: p.node.id, box: p }));
   for (const id of interiorProviders(projected, keep)) keep.add(id);
   // Reserve a voxel of outline on average, or a patch whose weighted
@@ -1255,7 +1511,7 @@ const middleFigure = (
   const surfaces = figureSurfaces(doc, figure.parts, patches);
   const { ordered, required, peaks } = figureOutline(figure.parts, owners, protectedBones);
   const measure = figureMeasure(doc, worlds, figure);
-  const source = measure(new Map(ordered.map((p) => [p.node.id, p.node])));
+  const source = measure(new Map(ordered.map((p) => [p.node.id, p.node])), true);
   const contacts = figureContacts(source.shapesById, figure.samples);
   const islands = components(
     contacts.rigid,
@@ -1270,12 +1526,12 @@ const middleFigure = (
     return true;
   };
   for (const id of peaks) owners.add(id);
-  const compact = (keep: Set<string>) =>
+  const compact = (keep: Set<string>, fixed = owners) =>
     compactFigure(
       ordered,
       islands,
       surfaces,
-      owners,
+      fixed,
       budget,
       worlds,
       measure,
@@ -1284,8 +1540,9 @@ const middleFigure = (
       valid,
     );
   let { keep, alternatives } = reserveEndpoints(required, source);
-  reserveOutline(ordered, contacts.reserve(keep), surfaces);
-  let plan = compact(keep);
+  const fixed = new Set(owners);
+  reserveOutline(ordered, contacts.reserve(keep), surfaces, fixed);
+  let plan = compact(keep, fixed);
   // Bound exchanges to one exclusion per discretionary provider.
   for (const skip of [undefined, ...alternatives]) {
     if (plan.cost <= budget && valid(plan)) break;
@@ -1305,8 +1562,8 @@ const middleFigure = (
     const next = measure(new Map(plan.selected).set(p.node.id, p.node));
     if (next.cost <= budget && covers(next)) plan = next;
   }
-  if (valid(plan)) return plan.selected;
-  if (plan !== mandatory && valid(mandatory)) return mandatory.selected;
+  if (valid(plan)) return plan;
+  if (plan !== mandatory && valid(mandatory)) return mandatory;
   throw new Error(
     `Model "${doc.name}" LOD1 cannot preserve sampled connections in ${Math.floor(budget)} triangles.`,
   );
@@ -1324,7 +1581,11 @@ const texturedParts = (
 ) => {
   const owners = new Set(analysis.patches.keys());
   const budget = analysis.lod0TriCount * lod.targetLod1Ratio;
-  if (isVehicle(lod)) return middleVehicle(document, analysis, owners, budget, projection!);
+  if (isVehicle(lod))
+    return {
+      selected: middleVehicle(document, analysis, owners, budget, projection!),
+      clip: undefined,
+    };
   if (analysis.regions)
     return middleFigure(
       document,
@@ -1335,7 +1596,10 @@ const texturedParts = (
       analysis.worlds,
     );
   const kept = detailSelection(analysis, budget, owners);
-  return new Map([...kept].map((id) => [id, document.scene.nodes[id]!]));
+  return {
+    selected: new Map([...kept].map((id) => [id, document.scene.nodes[id]!])),
+    clip: undefined,
+  };
 };
 
 /** Produces a simplified LOD1 ProjectDocument by pruning small parts and flattening leaf bones. */
@@ -1344,12 +1608,12 @@ export const buildModelLod1Document = (
   lod: typeof MODEL_LOD,
   analysis: LodAnalysis,
   projection: Projection | undefined,
-): ProjectDocument => {
+) => {
   const vis = analysis.visibleNodeIds;
   const protectedBones = collectProtectedBones(document, analysis.animated);
   if (analysis.anchors.size)
     for (const p of analysis.details) if (p.binding) protectedBones.add(p.binding);
-  const selected = texturedParts(document, analysis, protectedBones, lod, projection);
+  const { selected, clip } = texturedParts(document, analysis, protectedBones, lod, projection);
   const kept = new Set(selected.keys());
   const flat = isVehicle(lod)
     ? new Map<string, string>()
@@ -1360,13 +1624,16 @@ export const buildModelLod1Document = (
     if (out) nodes[node.id] = out;
   }
   return {
-    ...document,
-    scene: {
-      roots: document.scene.roots.filter((id) => Boolean(nodes[id])),
-      nodes,
+    clip,
+    document: {
+      ...document,
+      scene: {
+        roots: document.scene.roots.filter((id) => Boolean(nodes[id])),
+        nodes,
+      },
+      textures: collectLodTextures(document, nodes),
+      animations: filterLodAnims(document, nodes),
     },
-    textures: collectLodTextures(document, nodes),
-    animations: filterLodAnims(document, nodes),
   };
 };
 
@@ -1496,22 +1763,16 @@ const surfaceArea = (prim: GltfPrimitiveData, world: Mat4, face?: CubeFaceDirect
   return weight;
 };
 
-const boxFaces = (
-  ctx: Lod2Ctx,
-  box: ModelAabb,
-  color: SurfaceSample,
-  faces: readonly CubeFaceDirection[] = CUBE_FACE_DIRECTIONS,
-) => {
-  for (const face of faces) {
-    const start = ctx.positions.length / 3;
-    if (color.chart) ctx.charts.push({ ...color.chart, start });
-    for (const v of cubeFaceCorners(face, box.min, box.max)) {
-      ctx.positions.push(...v);
-      ctx.normals.push(...CUBE_FACE_FRAMES[face].normal);
-      appendSurface(ctx, color);
-    }
-    ctx.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+const appendWall = (ctx: Lod2Ctx, box: Wall, color: SurfaceSample) => {
+  const { face } = box;
+  const start = ctx.positions.length / 3;
+  if (color.chart) ctx.charts.push({ ...color.chart, start });
+  for (const v of cubeFaceCorners(face, box.min, box.max)) {
+    ctx.positions.push(...v);
+    ctx.normals.push(...CUBE_FACE_FRAMES[face].normal);
+    appendSurface(ctx, color);
   }
+  ctx.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
 };
 
 // Sweep the longest axis so a row of separated details only visits nearby
@@ -1866,6 +2127,24 @@ const cutWalls = (parts: Region[], walls: Wall[], axis: number, gap: ModelAabb) 
     });
   });
 
+// A clipped wall can cost more than the original. Spend the remaining
+// rectangles on the largest pieces, never dropping a group's only wall.
+const trimSplitWalls = (exterior: Wall[][], budget: number) => {
+  let cost = wallCost(exterior);
+  if (cost <= budget) return;
+  const pieces = exterior.flatMap((list) => list.map((w) => ({ list, w, size: wallFootprint(w) })));
+  for (const { list, w } of pieces.sort((a, b) => a.size - b.size)) {
+    if (cost <= budget) break;
+    if (!list.some((other) => other !== w && other.face === w.face)) continue;
+    list.splice(list.indexOf(w), 1);
+    cost -= 2;
+  }
+};
+
+const wallFootprint = (wall: Wall) => {
+  const [, u, v] = CUBE_FACE_FRAMES[wall.face].axes;
+  return (wall.max[u] - wall.min[u]) * (wall.max[v] - wall.min[v]);
+};
 const wallCost = (walls: Wall[][]) => walls.reduce((n, w) => n + 2 * w.length, 0);
 // A two-sided step needs its reverse only where the transverse walls
 // cannot supply the sampled depth. Use the same endpoint reservation as
@@ -2027,6 +2306,7 @@ const figureFaces = (
   const base = outlines();
   if (walls * 2 > budget) return { groups, walls: base };
   const exterior = exteriorWalls(base, boxes);
+  trimSplitWalls(exterior, budget);
   const limit =
     walls * 2 <= MODEL_LOD.maxLod2Triangles ? Math.min(budget, MODEL_LOD.maxLod2Triangles) : budget;
   const contour = wallContours(groups, exterior, limit, worlds, projection);
@@ -2260,15 +2540,17 @@ interface Solid extends ModelAabb {
   cost: number;
 }
 
-const vehicleParts = (
+const solidParts = (
   a: LodAnalysis,
   textured?: { owners: ReadonlySet<string>; frame: (node: LodPartNode) => string },
+  groups?: Detail[][],
 ) => {
   const boxes: Solid[] = [];
-  for (const p of a.details) {
+  for (const parts of groups ?? a.details.map((p) => [p])) {
+    const p = parts[0]!;
     const { node } = p;
     const size = a.parts.get(node.id)!;
-    if (!size.triCount) continue;
+    if (!groups && !size.triCount) continue;
     const [x, y, z] = sub3(p.max, p.min);
     const solid =
       node.kind === 'cube' &&
@@ -2276,14 +2558,13 @@ const vehicleParts = (
       size.exposedTriangles === 12 &&
       Math.abs(x * y * z * 16 ** 3 - size.volume) < 1e-6;
     boxes.push({
-      min: p.min,
-      max: p.max,
-      parts: [p],
+      ...envelope(parts),
+      parts,
       driver: p.driver,
-      solid,
+      solid: parts.length > 1 || solid,
       frame: textured?.frame(node) ?? p.driver,
       fixed: !!textured?.owners.has(node.id),
-      cost: size.exposedTriangles ?? size.triCount,
+      cost: parts.length > 1 ? 12 : (size.exposedTriangles ?? size.triCount),
     });
   }
   return boxes;
@@ -2568,7 +2849,7 @@ const middleVehicle = (
     node.kind === 'cube' && CUBE_FACE_DIRECTIONS.every((d) => isOpaque(node.faces[d]))
       ? `parent:${node.parentId}`
       : node.id;
-  const plan = rigidOutline(vehicleParts(a, { owners, frame }), a, projection, budget);
+  const plan = rigidOutline(solidParts(a, { owners, frame }), a, projection, budget);
   budget -= plan.cost;
   const groups: Detail[][] = [];
   for (const b of plan.boxes) {
@@ -2820,12 +3101,11 @@ const appendFar = (ctx: Lod2Ctx, groups: FarGroup[], budget: number) => {
     const { node } = parts[0]!;
     if (walls) {
       for (const wall of walls) {
-        boxFaces(ctx, wall, regionColor(ctx, parts, wall), [wall.face]);
+        appendWall(ctx, wall, regionColor(ctx, parts, wall));
         if (binding) bindFarVertices(ctx, skin, binding, wall.binding);
       }
     } else {
-      if (parts.length > 1) boxFaces(ctx, envelope(parts), regionColor(ctx, parts));
-      else appendLod2Prims(ctx, node, ctx.worlds.get(node.id)!);
+      appendLod2Prims(ctx, node, ctx.worlds.get(node.id)!);
       if (binding) bindFarVertices(ctx, skin, binding);
     }
     if (ctx.indices.length / 3 > budget) ctx.missing ??= node.id;
@@ -2837,6 +3117,7 @@ const farGroups = (
   groups: Detail[][],
   plan: ReturnType<typeof figureFaces> | undefined,
   vehicle: Exterior | undefined,
+  analysis: LodAnalysis,
 ): FarGroup[] => {
   if (plan)
     return plan.groups.map((g, i) => ({
@@ -2844,15 +3125,24 @@ const farGroups = (
       binding: g.parts[0]!.binding,
       walls: plan.walls[i]!,
     }));
-  if (vehicle)
-    return vehicle.boxes.map((b, i) => ({
+  // As soon as a contact merge replaces authored geometry with a box,
+  // resolve its walls together with neighbouring solids in the same frame.
+  const shell =
+    vehicle ??
+    (groups.some((g) => g.length > 1)
+      ? exterior(solidParts(analysis, undefined, groups))
+      : undefined);
+  if (shell) {
+    const { boxes, faces } = shell;
+    return boxes.map((b, i) => ({
       parts: b.parts,
       binding: b.driver || b.parts[0]!.binding,
-      walls: b.solid ? vehicle.faces[i]!.walls : undefined,
+      walls: b.solid ? faces[i]!.walls : undefined,
     }));
+  }
   return groups.map((parts) => ({
     parts,
-    binding: (parts.length > 1 && parts[0]!.driver) || parts[0]!.binding,
+    binding: parts[0]!.binding,
   }));
 };
 
@@ -2889,9 +3179,7 @@ export function* modelLod2Candidates(
   const target = Math.min(Math.floor(a.lod0TriCount * lod.targetLod1Ratio), lod.maxLod2Triangles);
   const figure = a.regions && { parts: a.regions.parts, ...projection! };
   const budget = figure && !('enforceLods' in lod) ? target : lod.maxLod2Triangles;
-  const vehicle = isVehicle(lod)
-    ? rigidOutline(vehicleParts(a), a, projection!, budget)
-    : undefined;
+  const vehicle = isVehicle(lod) ? rigidOutline(solidParts(a), a, projection!, budget) : undefined;
   const parts = figure?.parts ?? vehicle?.boxes.flatMap((b) => b.parts);
   const kept = parts ? new Set(parts.map((p) => p.node.id)) : detailSelection(a, target);
   const groups = parts ? [] : a.details.filter((p) => kept.has(p.node.id)).map((p) => [p]);
@@ -2922,7 +3210,7 @@ export function* modelLod2Candidates(
       patches: a.patches,
       indices: [],
     };
-    const skin = appendFar(ctx, farGroups(groups, plan, vehicle), budget);
+    const skin = appendFar(ctx, farGroups(groups, plan, vehicle, a), budget);
     const { positions, normals, colors, indices } = ctx;
     const required = indices.length / 3;
     if (required > budget) {

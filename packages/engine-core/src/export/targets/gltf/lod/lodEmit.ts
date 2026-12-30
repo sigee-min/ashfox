@@ -631,7 +631,7 @@ export const attachStructureLods = (
 };
 
 const appendLod1Model = (
-  doc: ProjectDocument,
+  { document: doc, clip }: ReturnType<typeof buildModelLod1Document>,
   st: LodEmitState,
   baseById: ReadonlyMap<string, number>,
   atlasMeta: NonNullable<BoundGltf['atlasMeta']>,
@@ -641,6 +641,7 @@ const appendLod1Model = (
     if (m.normalTexture !== undefined) normalMaterialIndices.add(idx);
   });
   const l1 = compileGltfScene(doc, {
+    clip,
     writer: st.writer,
     materialByTextureId: atlasMeta.materialByTextureId,
     singleSidedMaterialByTextureId: atlasMeta.singleSidedMaterialByTextureId,
@@ -979,7 +980,7 @@ export const attachModelLods = (
   const candidates = sourceDocument.states
     ? [undefined]
     : modelLod2Candidates(sourceDocument, lod, analysis, projection);
-  let middle: ProjectDocument | undefined;
+  let middle: ReturnType<typeof buildModelLod1Document> | undefined;
   let loss: Error | undefined;
   for (const l2 of candidates) {
     if (l2 && 'required' in l2) {
@@ -1022,7 +1023,7 @@ const assembleModelLods = (
   sourceDocument: ProjectDocument,
   options: AttachLodOptions & { readonly budget?: ModelBudget },
   analysis: ModelBoundsAnalysis,
-  middle: ProjectDocument,
+  middle: ReturnType<typeof buildModelLod1Document>,
   l2: ModelLod2Mesh | undefined,
 ) => {
   const st = initLodState(compiled, options);

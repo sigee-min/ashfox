@@ -181,7 +181,20 @@ for (const model of [deck, ...showcase.products]) {
   assert.ok(model.kind === 'model');
   registerTest(
     exportModelProductToGlb(model, { exportOptions: { hooks: model.hooks } }).then(({ bytes }) => {
-      const { nodes } = parseGlbContainer<GltfDocument>(bytes)!.gltf;
+      const { doc, bin } = parseGlb(bytes);
+      const { nodes } = doc;
+      if (model.entry.entryName === 'orchard_automaton') {
+        const node = nodes.find((n) => n.extras?.ashfoxTier === 1)!;
+        const { positions, indices } = decodePrimitive(doc, bin, node, 0);
+        const ray = new Ray(new Vector3(-6.3 / 16, 0.4, -1), new Vector3(0, 0, 1));
+        const at = (i: number) => new Vector3().fromArray(positions, 3 * indices[i]!);
+        const depths = [];
+        for (let i = 0; i < indices.length; i += 3) {
+          const hit = ray.intersectTriangle(at(i), at(i + 1), at(i + 2), true, new Vector3());
+          if (hit) depths.push(Math.round(hit.z * 16));
+        }
+        assert.deepEqual(depths, [-2]);
+      }
       if (model === deck) assert.ok(nodes.some((n) => n.name === 'hitzone_deck'));
       assert.ok(nodes.some((n) => n.extras?.ashfoxTier === 2 && n.skin !== undefined));
       assert.ok(evaluateGlbPerformance(bytes, model.budget).passed, model.entry.entryName);
