@@ -29,6 +29,7 @@ import {
   rotateCardinal,
   rotationForTargetNormal,
   sideOf,
+  someInBounds,
   stableId,
   turnedPart,
 } from './grid';
@@ -37,7 +38,7 @@ import type { Assembly } from './assemble';
 import { walkDoors, type PlacedDoor, type Walked, type WalkSite, type WalkMemo } from './doors';
 import type { Network } from './network';
 import { groundPatch, groundLine } from '../support';
-import { footprintSize, frontageGap, spaced, standingAt, stepAt } from './places';
+import { acrossBank, footprintSize, frontageGap, spaced, standingAt, stepAt } from './places';
 import { toWater } from './waterfront';
 import type {
   Bounds2,
@@ -162,19 +163,6 @@ const checkCell = (ctx: LotCtx, x: number, z: number, allowSh: boolean, on: Terr
   const fits = ctx.g.water[i] !== 0 ? on !== 'dry' : land;
   return fits ? -1 : R_UNUSABLE;
 };
-const nearFootprint = (g: UsableGrid, fp: Bounds2, matches: (i: number) => boolean): boolean => {
-  const x0 = Math.max(g.minX, fp.minX - 1);
-  const x1 = Math.min(g.minX + g.sizeX - 1, fp.maxX + 1);
-  const z0 = Math.max(g.minZ, fp.minZ - 1);
-  const z1 = Math.min(g.minZ + g.sizeZ - 1, fp.maxZ + 1);
-  for (let z = z0; z <= z1; z += 1) {
-    for (let i = gridIndex(g, x0, z), x = x0; x <= x1; x += 1, i += 1) {
-      if (matches(i)) return true;
-    }
-  }
-  return false;
-};
-
 const validateReq = (req: LotRequest, seed: number): FrontageError | null => {
   const fp = req.footprint;
   const ids = { lotId: `lot:${seed}:${req.sourceId}:0`, requestId: req.sourceId };
@@ -203,26 +191,6 @@ const checkWalkGround = (ctx: LotCtx, b: Bounds2, on: Terrain, footprint: Bounds
     }
   }
   return -1;
-};
-
-/** Every line away from the street is dry, then wet to the back; one dry block holds the door. */
-const acrossBank = (
-  wet: (d: number, t: number) => boolean,
-  depth: number,
-  lines: readonly number[],
-  door: { readonly lo: number; readonly hi: number },
-): boolean => {
-  let blocks = 0;
-  let was = false;
-  const stands = lines.every((t) => {
-    let first = 0;
-    while (first < depth && !wet(first, t)) first += 1;
-    for (let d = first; d < depth; d += 1) if (!wet(d, t)) return false;
-    blocks += first > 0 && !was ? 1 : 0;
-    was = first > 0;
-    return first < depth && (first > 0 || t < door.lo || t > door.hi);
-  });
-  return stands && blocks === 1;
 };
 
 /** The water or ground level of a footprint cell, once it is free and fits where it lies. */
@@ -428,15 +396,14 @@ const padAt = (
   reach: number,
 ) => {
   const fp = req.footprint;
-  const { rotation, depth, loSpan, door, framed, lines } = seat;
+  const { rotation, depth, loSpan, framed, lines } = seat;
   const [ex, ez] = stepAt(slot.anchor, slot.dir, reach + 1, 0);
   const entry = { x: ex, z: ez };
   const cell = (d: number, t: number) => stepAt(entry, slot.dir, d, t);
-  const wet = (d: number, t: number) => isMarked(ctx.g, ctx.g.water, ...cell(d, t));
-  if (req.support === 'shore' && !acrossBank(wet, depth, lines, door))
+  const fpB = standingAt(entry, slot.dir, 0, seat, loSpan);
+  if (req.support === 'shore' && !acrossBank(ctx.g, fpB, slot.dir, seat, loSpan, seat.door))
     return { ok: false, r: R_BANK } as const;
   if (!framed) return { ok: false, r: R_UNUSABLE } as const;
-  const fpB = standingAt(entry, slot.dir, 0, seat, loSpan);
   const part = onLand(req) ? undefined : fp.waterline;
   const hull = part && turnedPart(fp, part, rotation, fpB);
   // Only a fully sampled dry footprint has an invariant terrain result. A
@@ -445,11 +412,8 @@ const padAt = (
   const key = gridIndex(ctx.g, ex, ez);
   let pad = dry && inGrid(ctx.g, ex, ez) ? seat.pads.get(key) : undefined;
   if (pad) {
-    for (let z = fpB.minZ; z <= fpB.maxZ; z += 1) {
-      const start = gridIndex(ctx.g, fpB.minX, z);
-      for (let i = start; i <= start + fpB.maxX - fpB.minX; i += 1)
-        if (ctx.occ[i] !== OCC.free) return { ok: false, r: R_OVERLAP } as const;
-    }
+    if (someInBounds(ctx.g, fpB, (i) => ctx.occ[i] !== OCC.free))
+      return { ok: false, r: R_OVERLAP } as const;
   } else {
     pad = padUnder(ctx, req, cell, depth, lines, { hull, quay: quayAt(ctx, slot, req) });
     if (dry && (pad.ok || pad.r === R_UNEVEN)) seat.pads.set(key, pad);
@@ -497,7 +461,7 @@ const buildBase = (
   const { entry, cell, fpB } = spot.v;
   const padTick = entry.y;
   const { rotation, span, lines, entryNormal } = seat;
-  if (!onLand(req) && nearFootprint(ctx.g, fpB, (i) => ctx.occ[i] === OCC.footprint))
+  if (!onLand(req) && someInBounds(ctx.g, fpB, (i) => ctx.occ[i] === OCC.footprint, 1))
     return { ok: false, r: R_OVERLAP };
   if (req.support === 'water') {
     return {
@@ -508,7 +472,7 @@ const buildBase = (
   // No walk within the lot is longer than its way off the street and along its front.
   const climb = Math.abs(padTick + (fp.doors[0]?.y ?? 0) - slot.anchor.y);
   if (climb > reach + span) return { ok: false, r: R_SLOPE };
-  if (nearFootprint(ctx.g, fpB, (i) => ctx.g.water[i] !== 0 && groundLine(ctx.g, i) > padTick))
+  if (someInBounds(ctx.g, fpB, (i) => ctx.g.water[i] !== 0 && groundLine(ctx.g, i) > padTick, 1))
     return { ok: false, r: R_UNUSABLE };
   const front = frontOf(ctx, cell, lines, reach, slot.owner!);
   if (!bent && !straight(front, slot.dir)) return { ok: false, r: R_BANK, waits: true };

@@ -275,6 +275,41 @@ export const expandBounds = (b: Bounds2, margin: number): Bounds2 => ({
   maxX: b.maxX + margin,
   maxZ: b.maxZ + margin,
 });
+export const boundsOf = (cells: readonly Cell2[], margin = 0): Bounds2 => {
+  let minX = Infinity,
+    maxX = -Infinity,
+    minZ = Infinity,
+    maxZ = -Infinity;
+  for (const { x, z } of cells) {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
+  }
+  return expandBounds({ minX, maxX, minZ, maxZ }, margin);
+};
+
+export const clipped = (g: UsableGrid, b: Bounds2, margin: number): Bounds2 => ({
+  minX: Math.max(b.minX - margin, g.minX),
+  maxX: Math.min(b.maxX + margin, g.minX + g.sizeX - 1),
+  minZ: Math.max(b.minZ - margin, g.minZ),
+  maxZ: Math.min(b.maxZ + margin, g.minZ + g.sizeZ - 1),
+});
+
+export const someInBounds = (
+  g: UsableGrid,
+  b: Bounds2,
+  matches: (i: number) => boolean,
+  margin = 0,
+): boolean => {
+  const { minX, maxX, minZ, maxZ } = clipped(g, b, margin);
+  for (let z = minZ; z <= maxZ; z += 1) {
+    for (let i = gridIndex(g, minX, z), x = minX; x <= maxX; x += 1, i += 1)
+      if (matches(i)) return true;
+  }
+  return false;
+};
+
 /** Writes `value` to every cell of `b` (expanded by `margin`) inside `g`. */
 export const fillBounds = (
   g: UsableGrid,
@@ -283,11 +318,9 @@ export const fillBounds = (
   value: number,
   margin = 0,
 ): void => {
-  const x0 = Math.max(b.minX - margin, g.minX);
-  const x1 = Math.min(b.maxX + margin, g.minX + g.sizeX - 1);
-  const last = Math.min(b.maxZ + margin, g.minZ + g.sizeZ - 1);
-  for (let z = Math.max(b.minZ - margin, g.minZ); z <= last && x0 <= x1; z += 1)
-    mask.fill(value, gridIndex(g, x0, z), gridIndex(g, x1, z) + 1);
+  const { minX, maxX, minZ, maxZ } = clipped(g, b, margin);
+  for (let z = minZ; z <= maxZ && minX <= maxX; z += 1)
+    mask.fill(value, gridIndex(g, minX, z), gridIndex(g, maxX, z) + 1);
 };
 /** Cardinal steps from every cell to the nearest marked one; far beyond the grid without any. */
 export const distanceFrom = (g: UsableGrid, marked: Uint8Array, limit = 1_000_000): Int32Array => {
