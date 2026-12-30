@@ -645,8 +645,13 @@ const isResConflict = (res: AccessResult): boolean =>
 
 const solvePass = (ctx: Ctx, order: readonly TransformedPort[], held: HeldWalks) => {
   const reserved = new Map(held);
-  const raw = order.map((p) => solvePort(ctx, reserved, p));
-  return { raw, reserved, failures: raw.filter((r) => !r.ok).length };
+  let failures = 0;
+  const raw = order.map((port) => {
+    const result = solvePort(ctx, reserved, port);
+    if (!result.ok) failures++;
+    return result;
+  });
+  return { raw, reserved, failures };
 };
 
 /**
@@ -692,7 +697,11 @@ export const resolveAccessBatch = (
     if (retry.failures < pass.failures) pass = retry;
   }
   const reservedWalk = O.shapeWalks(pass.reserved, publicCells);
-  const shapes = new Map(reservedWalk.map((e) => [O.walkKey(e.x, e.z), e]));
+  const shapes = new Map<number, (typeof reservedWalk)[number]>();
+  const reservedClearance = reservedWalk.map((e) => {
+    shapes.set(O.walkKey(e.x, e.z), e);
+    return cbox(e.x, e.z, e.y, e.headroomTicks);
+  });
   const results = pass.raw
     .map((r): AccessResult => {
       if (!r.ok) return r;
@@ -707,6 +716,6 @@ export const resolveAccessBatch = (
     results,
     held: pass.reserved,
     reservedWalk,
-    reservedClearance: reservedWalk.map((e) => cbox(e.x, e.z, e.y, e.headroomTicks)),
+    reservedClearance,
   };
 };

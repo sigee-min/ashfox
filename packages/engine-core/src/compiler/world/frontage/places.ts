@@ -149,13 +149,14 @@ export const createPlaces = (
     houses.push({ span: width, depth: width, ...open, count: Infinity, shore: false });
   }
   const free = freeOn(grid);
+  const site = stationSites(grid, houses, free);
   return {
     length,
     front: narrowest === Infinity ? width : narrowest,
     clearance: length > 0 ? shallowest : 0,
     index,
     houses,
-    open: (...asked) => openAlong(houses, free, ...asked),
+    open: (...asked) => openAlong(houses, site, ...asked),
     fronts: (...asked) => frontsOf(grid, houses, free, ...asked),
   };
 };
@@ -356,6 +357,30 @@ const freeOn = (grid: UsableGrid): Free => {
   };
 };
 
+/** A station occurs in many proposed streets. Remember its available sites only
+ * for the current street class and claims, before a proposal takes its own lots. */
+const stationSites = (grid: UsableGrid, houses: readonly House[], free: Free) => {
+  const sites = new Map<number, Bounds2 | null>();
+  let previous: Claims | undefined;
+  let street: StreetClass | undefined;
+  return (claims: Claims, road: StreetClass, n: number, from: Cell2, side: number) => {
+    if (previous !== claims || street !== road) {
+      sites.clear();
+      previous = claims;
+      street = road;
+    }
+    const key = (gridIndex(grid, from.x, from.z) * houses.length + n) * CARDINALS.length + side;
+    const known = sites.get(key);
+    if (known !== undefined) return known;
+    const house = houses[n]!;
+    const dir = CARDINALS[side]!;
+    const at = standingAt(from, dir, startOf(road, dir, house), house);
+    const site = free(claims, house, at, dir) ? at : null;
+    sites.set(key, site);
+    return site;
+  };
+};
+
 /** Index a run only when a free footprint reaches it. */
 const turnsBack = (line: readonly Cell2[], street: StreetClass) => {
   const by = Math.floor(street.width / 2) + sideOf(street);
@@ -388,7 +413,7 @@ const byDemand = (houses: readonly House[], { wanted, missing }: Claims, pathId:
 
 const openAlong = (
   houses: readonly House[],
-  free: Free,
+  site: ReturnType<typeof stationSites>,
   ...[claims, line, street, pathId]: Parameters<Places['open']>
 ): Opening[] => {
   const wanted = claims.wanted.slice();
@@ -397,14 +422,14 @@ const openAlong = (
   let left = order.reduce((sum, n) => sum + wanted[n]!, 0);
   if (!left) return out;
   const runsInto = turnsBack(line, street);
-  const take = (from: Cell2, dir: Cardinal): void => {
+  const take = (from: Cell2, side: number): void => {
     for (const n of order) {
       const house = houses[n]!;
       if (wanted[n]! < 1) continue;
-      const at = standingAt(from, dir, startOf(street, dir, house), house);
-      if (out.some((o) => overlaps(o.at, at)) || !free(claims, house, at, dir)) continue;
+      const at = site(claims, street, n, from, side);
+      if (!at || out.some((o) => overlaps(o.at, at))) continue;
       if (runsInto(at)) continue;
-      out.push({ house: n, at: spaced(at, house.gap, dir) });
+      out.push({ house: n, at: spaced(at, house.gap, CARDINALS[side]!) });
       wanted[n]! -= 1;
       left -= 1;
       return;
@@ -416,8 +441,8 @@ const openAlong = (
     // A slanting step is a bend: rows of houses stand beside straight runs.
     if ((a.x === b.x) === (a.z === b.z)) continue;
     const side = a.x === b.x ? 0 : 1;
-    take(cell, CARDINALS[side]!);
-    take(cell, CARDINALS[side + 2]!);
+    take(cell, side);
+    take(cell, side + 2);
   }
   return out;
 };

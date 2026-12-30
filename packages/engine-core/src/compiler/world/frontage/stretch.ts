@@ -77,8 +77,10 @@ const worthOf = (
     const climb = Math.abs((b.y ?? 0) - (a.y ?? 0)) / (2 * street.grade);
     // A deck is a block of building over the way itself, and its piers reach the bed.
     const on = gridIndex(grid, b.x, b.z);
-    const piers = Math.max(0, groundLine(grid, on) + 1 - grid.heightTicks[on]!) / 2;
-    const deck = grid.water[on] !== 0 ? 1 + piers : 0;
+    const deck =
+      grid.water[on] !== 0
+        ? 1 + Math.max(0, groundLine(grid, on) + 1 - grid.heightTicks[on]!) / 2
+        : 0;
     // The bank at the wished distance is what the class seeks: length there is a gain, not a price.
     const length =
       (a.x === b.x
@@ -203,6 +205,7 @@ const endsOf = (
 };
 /** Where a street may head: free places for the missing house, else for any still wanted. */
 const placesFor = ({ places, claims }: NetworkCtx, street: StreetClass): Cell2[] => {
+  if (claims.missing === undefined) return places.fronts(claims, street);
   const only = claims.wanted.map((count, n) => (n === claims.missing ? count : 0));
   const own = places.fronts({ ...claims, wanted: only }, street);
   return own.length > 0 ? own : places.fronts(claims, street);

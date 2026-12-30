@@ -118,7 +118,7 @@ const findWalks = (
   const { grid, walkWidth } = site;
   const { minX, minZ, sizeX, sizeZ } = grid;
   const bounds = { minX, minZ, maxX: minX + sizeX - 1, maxZ: minZ + sizeZ - 1 };
-  const batch = resolveAccessBatch(
+  const { results, held } = resolveAccessBatch(
     { bounds, sample },
     front.map((c) => ({ targetId: c.id, x: c.x, z: c.z, y: c.y })),
     [],
@@ -134,10 +134,14 @@ const findWalks = (
     // complete union once after placement, not on every trial of every house.
     nearby,
   );
+  const byPort = new Map<string, (typeof results)[number]>();
+  for (const result of results) {
+    if (!byPort.has(result.portId)) byPort.set(result.portId, result);
+  }
   const found: Walked[] = [];
   const cells: Cell2[] = [];
   for (const door of doors) {
-    const result = batch.results.find((r) => r.portId === `${owner}/${door.portId}`)!;
+    const result = byPort.get(`${owner}/${door.portId}`)!;
     if (!result.ok) {
       const at = result.blockers[0] ?? result.threshold;
       const { x, z, y } = at;
@@ -150,7 +154,10 @@ const findWalks = (
     found.push({ portId, threshold, outward, width, targetId: result.targetId, length });
     cells.push(...result.walk, ...result.stoop);
   }
-  const added = [...batch.held].filter(([at, entry]) => site.held.get(at) !== entry);
+  const added: [number, ReservationEntry][] = [];
+  for (const [at, entry] of held) {
+    if (site.held.get(at) !== entry) added.push([at, entry]);
+  }
   return { ok: true, added, doors: found, cells };
 };
 
