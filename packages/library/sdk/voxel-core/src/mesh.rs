@@ -427,10 +427,8 @@ impl Mesher {
 
     fn build(&mut self, brick: &Brick, neighbors: [Option<&Brick>; 6]) -> Result<&[Quad], Error> {
         self.staged.clear();
-        let result = neighbors
-            .into_iter()
-            .enumerate()
-            .try_for_each(|(face, halo)| self.direction(brick, halo, Direction::new(face)));
+        let result =
+            (0..6).try_for_each(|face| self.direction(brick, &neighbors, Direction::new(face)));
         self.surfaces.bindings.clear();
         // An exceptionally fragmented shape can serve this build alone.
         // Release it on both success and refusal, without rejecting valid input.
@@ -560,9 +558,10 @@ impl Mesher {
     fn direction(
         &mut self,
         brick: &Brick,
-        halo: Option<&Brick>,
+        neighbors: &[Option<&Brick>; 6],
         d: Direction,
     ) -> Result<(), Error> {
+        let halo = neighbors[d.face];
         let grid = &brick.grid;
         let edge = halo.map_or(&[0; WORDS], |b| &b.grid.opaque);
         let occupied = halo.map_or(&[0; WORDS], |b| &b.grid.occupied);
@@ -580,7 +579,7 @@ impl Mesher {
                 if exposed & (1 << bit) != 0 {
                     self.keys[i] = brick.at(i).expect("occupied").boxes[0].faces[d.face];
                     *word |= 1 << bit;
-                } else if let Some(key) = self.cell(brick, halo, d, i)? {
+                } else if let Some(key) = self.cell(brick, neighbors, d, i)? {
                     self.keys[i] = key;
                     *word |= 1 << bit;
                 }
@@ -592,12 +591,14 @@ impl Mesher {
     fn cell(
         &mut self,
         brick: &Brick,
-        halo: Option<&Brick>,
+        neighbors: &[Option<&Brick>; 6],
         d: Direction,
         i: usize,
     ) -> Result<Option<u16>, Error> {
+        let halo = neighbors[d.face];
         let (border, j) = d.neighbor(i);
-        let other = if border { halo } else { Some(brick) }.and_then(|b| Surface::at(b, j));
+        let front = if border { halo } else { Some(brick) };
+        let other = front.and_then(|b| Surface::at(b, j));
         let own = Surface::at(brick, i).expect("validated occupancy");
         if own.palette.crossed(own.state) {
             // Two independent unit records. Their X/Z basis selects the diagonal.
@@ -639,7 +640,27 @@ impl Mesher {
             };
             let plane = if d.high { b.high } else { b.low }[d.axis];
             let outer = plane == if d.high { 64 } else { 0 };
-            let key = b.faces[d.face];
+            let mut key = b.faces[d.face];
+            if key < brick.grid.crown_faces {
+                if let (Some(front), Some(s)) = (front, &other)
+                    && s.state.boxes[0].faces[0] < front.grid.crown_faces
+                {
+                    continue;
+                }
+                let back = Direction::new(d.face ^ 1);
+                let (edge, k) = back.neighbor(i);
+                let behind = if edge {
+                    neighbors[back.face]
+                } else {
+                    Some(brick)
+                };
+                if behind.is_some_and(|rear| {
+                    rear.at(k)
+                        .is_some_and(|s| s.opaque || s.boxes[0].faces[0] < rear.grid.crown_faces)
+                }) {
+                    key += 1;
+                }
+            }
             if outer && let Some(s) = &other {
                 if s.state.opaque {
                     continue;
