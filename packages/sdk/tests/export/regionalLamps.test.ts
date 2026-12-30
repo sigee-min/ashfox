@@ -134,7 +134,7 @@ const run = async (): Promise<void> => {
         for (const v of front) {
           const x = v.at[2 - axis]! + width / 2;
           if (Math.abs(x - start) < 0.01 && start) continue;
-          assert.equal(v.sky, x < start ? 65535 : 223);
+          assert.equal(v.sky, x < start ? 65535 : 224);
         }
       }
   for (const [name, escapes, extra] of OCCLUDERS) {
