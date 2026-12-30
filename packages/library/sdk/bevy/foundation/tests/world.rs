@@ -77,9 +77,15 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
     game["impacts"] = json!({"path":"impacts.json","sha256":sha256_hex(payload.as_bytes()),"byteLength":payload.len()});
     put("hits/manifest.json", &game.to_string());
     let key = k("hits");
-    let _manifest = rq::<Gm>(&mut a, &key, "hits/manifest.json");
+    let manifest = rq::<Gm>(&mut a, &key, "hits/manifest.json");
     wt(&mut a, |x| dn(x, &key));
     assert!(matches!(st(&a, &key), Some(St::Ready { .. })));
+    let packs = a.world().resource::<Assets<Gm>>();
+    let pack = packs.get(&manifest.handle).unwrap();
+    for corrupt in [payload.replace("wood", "iron"), format!("{payload} ")] {
+        let error = pack.read_impacts(corrupt.as_bytes()).unwrap_err();
+        assert!(error.to_string().contains("impact integrity mismatch"));
+    }
     put("hits/impacts.json", &payload);
     let table = rq::<ImpactMatrix>(&mut a, &k("matrix"), "hits/manifest.json");
     wt(&mut a, |x| dn(x, &k("matrix")));
@@ -153,9 +159,13 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
             "colliders":[],"aabb":{"min":[0,0,0],"max":[1,1,1]}},
             "states":{"initial":initial,"parts":[],"transitions":[],"poses":[{"name":"off","code":0,"values":[]},{"name":"on","code":1,"values":[]}]},
             "block":{"mask":3,"frames":[],"meshes":[Mat4::IDENTITY.to_cols_array()],"boxes":[[0,0,0,1,1,1],[0,0,0,1,1,1]],"runs":[[0,0,0,3,0]],"cues":[]},
-            "files":[{"path":"fire.glb","sha256":sha256_hex(&bytes),"byteLength":len}]});
+            "files":[{"path":"extra.bin","sha256":"other","byteLength":1},
+                     {"path":"fire.glb","sha256":sha256_hex(&bytes),"byteLength":len}]});
         let mut game: Value = from_str(M).unwrap();
-        game["assets"].as_array_mut().unwrap().push(model);
+        let mut second = model.clone();
+        second["id"] = json!("torch");
+        let assets = game["assets"].as_array_mut().unwrap();
+        assets.extend([model, second]);
         let path = format!("fire{i}/manifest.json");
         put(&path, &game.to_string());
         dir.insert_asset(Path::new(&format!("fire{i}/fire.glb")), bytes);
@@ -164,7 +174,8 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
         let pack = a.world().resource::<Assets<Gm>>().get(&handle);
         assert_eq!(pack.is_some(), ready, "{tail:?}: {:?}", st(&a, &key));
         if let Some(pack) = pack {
-            assert!(matches!(&*pack.worlds[&k("fantasy_harbor")].blocks, [b] if b.ready()));
+            let blocks = &*pack.worlds[&k("fantasy_harbor")].blocks;
+            assert!(matches!(blocks, [a, b] if a.ready() && b.ready()));
         }
     }
     rq::<Gm>(&mut a, &kc, "manifest.json"); // Cached load settles immediately and emits Ready.

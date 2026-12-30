@@ -1,9 +1,9 @@
 //! Validate gameplay frames without a renderer. The client loader creates one
 //! nearest-sampled image shared across every visible frame.
 use super::{
-    AshfoxGameManifest, GameAssetEntry, GameFileRecord, GameSpriteAtlasWire, parse_game_manifest,
+    AshfoxGameManifest, GameAssetEntry, GameSpriteAtlasWire, read_file, read_manifest, verify_file,
 };
-use crate::assets::{AshfoxManifestError, invalid, resolve_manifest_relative, sha256_hex};
+use crate::assets::{AshfoxManifestError, invalid};
 use bevy::asset::{Asset, AssetLoader, LoadContext, io::Reader};
 use bevy::math::DVec2;
 use bevy::reflect::TypePath;
@@ -446,12 +446,6 @@ pub(super) fn png_size(png: &[u8]) -> Result<(u32, u32)> {
     }
     Ok((w, h))
 }
-pub(super) fn verify_file(file: &GameFileRecord, bytes: &[u8]) -> Result<()> {
-    if bytes.len() as u64 != file.byte_length || sha256_hex(bytes) != file.sha256 {
-        return Err(invalid("game file integrity mismatch"));
-    }
-    Ok(())
-}
 impl AshfoxGameManifest {
     /// Check both files and all geometry before allocating a texture. The atlas
     /// takes ownership of the PNG without copying its buffer.
@@ -460,7 +454,7 @@ impl AshfoxGameManifest {
             .sprite_atlas
             .as_ref()
             .ok_or_else(|| invalid("missing sprite atlas"))?;
-        verify_file(&record.manifest, json)?;
+        verify_file(&record.manifest, json, super::FILE_INTEGRITY)?;
         let mut doc: SpriteAtlas = serde_json::from_slice(json)?;
         if doc.format != "ashfox-sprite-atlas"
             || doc.version != 1
@@ -477,7 +471,7 @@ impl AshfoxGameManifest {
         doc.validate_slots()?;
         doc.validate_clips()?;
         doc.validate_bindings()?;
-        verify_file(&record.image, &png)?;
+        verify_file(&record.image, &png, super::FILE_INTEGRITY)?;
         if png_size(&png)? != (doc.width, doc.height) {
             return Err(invalid("sprite atlas PNG mismatch"));
         }
@@ -500,14 +494,8 @@ impl AssetLoader for SpriteAtlasLoader {
         _: &(),
         context: &mut LoadContext<'_>,
     ) -> Result<SpriteAtlas> {
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes).await?;
-        let path = context.path().clone_owned();
-        let game = parse_game_manifest(&bytes, &path)?;
+        let game = read_manifest(reader, context.path()).await?;
         game.load_atlas(context).await
-    }
-    fn extensions(&self) -> &[&str] {
-        &[]
     }
 }
 
@@ -517,16 +505,6 @@ mod draw;
 #[cfg(feature = "client")]
 pub use draw::{SpriteDraw, SpriteView};
 
-pub(super) async fn read_file(
-    context: &mut LoadContext<'_>,
-    file: &GameFileRecord,
-) -> Result<Vec<u8>> {
-    let at = resolve_manifest_relative(context.path(), &file.path)?;
-    context
-        .read_asset_bytes(at)
-        .await
-        .map_err(|e| invalid(e.to_string()))
-}
 impl AshfoxGameManifest {
     pub(super) async fn load_atlas(&self, context: &mut LoadContext<'_>) -> Result<SpriteAtlas> {
         let record = self

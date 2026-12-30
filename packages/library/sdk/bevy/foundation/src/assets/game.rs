@@ -371,25 +371,22 @@ impl GameAssetEntry {
 
     /// Returns the asset's typed [`AssetKey`].
     pub fn id(&self) -> &AssetKey {
-        match self {
-            Self::Model { id, .. }
-            | Self::Structure { id, .. }
-            | Self::Sprite { id, .. }
-            | Self::Vfx { id, .. }
-            | Self::World { id, .. }
-            | Self::Sound { id, .. } => id,
-        }
+        self.record().0
     }
 
     /// Returns the asset's owned file records.
     pub fn files(&self) -> &[GameFileRecord] {
+        self.record().1
+    }
+
+    fn record(&self) -> (&AssetKey, &[GameFileRecord]) {
         match self {
-            Self::Model { files, .. }
-            | Self::Structure { files, .. }
-            | Self::Sprite { files, .. }
-            | Self::Vfx { files, .. }
-            | Self::World { files, .. }
-            | Self::Sound { files, .. } => files,
+            Self::Model { id, files, .. }
+            | Self::Structure { id, files, .. }
+            | Self::Sprite { id, files, .. }
+            | Self::Vfx { id, files, .. }
+            | Self::World { id, files, .. }
+            | Self::Sound { id, files, .. } => (id, files),
         }
     }
 }
@@ -455,8 +452,20 @@ pub struct AshfoxGameManifest {
 impl AshfoxGameManifest {
     /// Look up a dependency by its manifest-relative name, including for labeled assets.
     pub fn file(&self, entry: &GameAssetEntry, name: &str) -> Option<AssetPath<'static>> {
-        let i = entry.files().iter().position(|file| file.path == name)?;
-        self.resolved_dependencies.get(entry.id())?.get(i).cloned()
+        self.resolved_file(entry, name)
+            .map(|(_, path)| path.clone())
+    }
+
+    fn resolved_file<'a>(
+        &'a self,
+        entry: &'a GameAssetEntry,
+        name: &str,
+    ) -> Option<(&'a GameFileRecord, &'a AssetPath<'static>)> {
+        let (id, files) = entry.record();
+        files
+            .iter()
+            .zip(self.resolved_dependencies.get(id)?)
+            .find(|(file, _)| file.path == name)
     }
 }
 
@@ -973,14 +982,13 @@ pub fn parse_game_manifest(
     let mut worlds = HashMap::new();
     for (i, entry) in wire.assets.iter().enumerate() {
         let label = format!("assets[{i}]");
-        let id = entry.id();
+        let (id, files) = entry.record();
         let Entry::Vacant(slot) = resolved_dependencies.entry(id.clone()) else {
             return Err(invalid(format!("{label} duplicates asset id '{id}'")));
         };
         let deps = if let GameAssetEntry::Sprite {
             image: None,
             nine_slice,
-            files,
             ..
         } = entry
         {
@@ -989,7 +997,7 @@ pub fn parse_game_manifest(
             }
             Vec::new()
         } else {
-            validate_files(owner, entry.files(), &format!("{label}.files"))?
+            validate_files(owner, files, &format!("{label}.files"))?
         };
         validate_entry(owner, entry, &label, &deps, &mut worlds)?;
         slot.insert(deps);
@@ -1017,47 +1025,58 @@ pub fn parse_game_manifest(
     })
 }
 
-async fn verified_model(
-    context: &mut LoadContext<'_>,
-    path: &AssetPath<'_>,
-    record: &GameFileRecord,
-) -> Result<Vec<u8>, AshfoxManifestError> {
-    let bytes = context
-        .read_asset_bytes(path.clone_owned())
-        .await
-        .map_err(|e| invalid(format!("{path}: {e}")))?;
-    if bytes.len() as u64 != record.byte_length || super::sha256_hex(&bytes) != record.sha256 {
-        return Err(invalid(format!("{path}: model integrity")));
-    }
-    Ok(bytes)
+async fn read_manifest(
+    reader: &mut dyn Reader,
+    owner: &AssetPath<'_>,
+) -> Result<AshfoxGameManifest, AshfoxManifestError> {
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes).await?;
+    parse_game_manifest(&bytes, owner)
 }
 
-pub(super) async fn load_bound_pack(
+async fn read_file(
+    context: &mut LoadContext<'_>,
+    file: &GameFileRecord,
+) -> Result<Vec<u8>, AshfoxManifestError> {
+    let at = resolve_manifest_relative(context.path(), &file.path)?;
+    context
+        .read_asset_bytes(at)
+        .await
+        .map_err(|e| invalid(e.to_string()))
+}
+
+const FILE_INTEGRITY: &str = "game file integrity mismatch";
+
+fn verify_file(
+    file: &GameFileRecord,
     bytes: &[u8],
-    owner: &AssetPath<'_>,
+    reason: impl std::fmt::Display,
+) -> Result<(), AshfoxManifestError> {
+    if bytes.len() as u64 != file.byte_length || super::sha256_hex(bytes) != file.sha256 {
+        return Err(invalid(reason.to_string()));
+    }
+    Ok(())
+}
+
+pub(super) async fn bind_switches(
+    mut pack: AshfoxGameManifest,
     context: &mut LoadContext<'_>,
 ) -> Result<AshfoxGameManifest, AshfoxManifestError> {
-    let mut pack = parse_game_manifest(bytes, owner)?;
-
     if pack.blocks.iter().all(PackBlock::ready) {
         return Ok(pack);
     }
     let mut blocks = pack.blocks.to_vec();
+    let mut assets = pack.assets.iter();
     for block in blocks.iter_mut().filter(|b| !b.ready()) {
-        let name = block.name.clone();
-        let missing = || invalid(format!("invalid switch binding {name}"));
-        let entry = pack
-            .assets
-            .iter()
+        let (file, path) = assets
             .find(|a| a.id().as_str() == block.name)
-            .ok_or_else(missing)?;
-        let path = pack.file(entry, &block.model).ok_or_else(missing)?;
-        let file = entry
-            .files()
-            .iter()
-            .find(|f| f.path == block.model)
-            .ok_or_else(missing)?;
-        let model = verified_model(context, &path, file).await?;
+            .and_then(|entry| pack.resolved_file(entry, &block.model))
+            .ok_or_else(|| invalid(format!("invalid switch binding {}", block.name)))?;
+        let model = context
+            .read_asset_bytes(path.clone())
+            .await
+            .map_err(|e| invalid(format!("{path}: {e}")))?;
+        verify_file(file, &model, format_args!("{path}: model integrity"))?;
         block
             .bind_switch(&model)
             .map_err(|e| invalid(e.to_string()))?;
@@ -1086,12 +1105,7 @@ impl AssetLoader for AshfoxGameManifestLoader {
         _settings: &Self::Settings,
         load_context: &mut LoadContext<'_>,
     ) -> Result<Self::Asset, Self::Error> {
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes).await?;
-        load_bound_pack(&bytes, &load_context.path().clone_owned(), load_context).await
-    }
-
-    fn extensions(&self) -> &[&str] {
-        &[]
+        let pack = read_manifest(reader, load_context.path()).await?;
+        bind_switches(pack, load_context).await
     }
 }

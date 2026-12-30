@@ -1,6 +1,6 @@
 //! Lazy native projection of the shared impact contract.
-use super::{AshfoxGameManifest, GameAssetEntry, parse_game_manifest};
-use crate::assets::{AshfoxManifestError, invalid, resolve_manifest_relative, sha256_hex};
+use super::{AshfoxGameManifest, GameAssetEntry, read_file, read_manifest, verify_file};
+use crate::assets::{AshfoxManifestError, invalid};
 use bevy::asset::{Asset, AssetLoader, LoadContext, io::Reader};
 use bevy::reflect::TypePath;
 use serde::{Deserialize, Deserializer};
@@ -141,9 +141,7 @@ impl AshfoxGameManifest {
             .impacts
             .as_ref()
             .ok_or_else(|| invalid("missing impacts"))?;
-        if file.byte_length != bytes.len() as u64 || file.sha256 != sha256_hex(bytes) {
-            return Err(invalid("impact integrity mismatch"));
-        }
+        verify_file(file, bytes, "impact integrity mismatch")?;
         let matrix: ImpactMatrix = serde_json::from_slice(bytes)?;
         if matrix.bindings.is_empty()
             || matrix.budgets.iter().any(|(bus, v)| {
@@ -244,22 +242,11 @@ impl AssetLoader for ImpactMatrixLoader {
         _: &(),
         context: &mut LoadContext<'_>,
     ) -> Result<ImpactMatrix> {
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes).await?;
-        let path = context.path().clone_owned();
-        let game = parse_game_manifest(&bytes, &path)?;
+        let game = read_manifest(reader, context.path()).await?;
         let file = game
             .impacts
             .as_ref()
             .ok_or_else(|| invalid("missing impacts"))?;
-        let at = resolve_manifest_relative(&path, &file.path)?;
-        let bytes = context
-            .read_asset_bytes(at)
-            .await
-            .map_err(|e| invalid(e.to_string()))?;
-        game.read_impacts(&bytes)
-    }
-    fn extensions(&self) -> &[&str] {
-        &[]
+        game.read_impacts(&read_file(context, file).await?)
     }
 }
