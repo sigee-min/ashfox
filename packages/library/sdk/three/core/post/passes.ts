@@ -462,7 +462,7 @@ export class PostPipeline {
     return passes;
   }
 
-  private runBloom(sceneTex: THREE.Texture, settings = POST_BLOOM) {
+  private runBloom(sceneTex: THREE.Texture, settings: typeof POST_BLOOM) {
     const { bloomDown, bloomUp } = this.targets;
     const eu = uniformsOf(this.mats.bloomExtract);
     eu.uThreshold!.value = settings.onset + settings.knee;
@@ -727,10 +727,9 @@ export class PostPipeline {
   ): number {
     const [dnTex, matTex, emTex] = this.targets.gbuffer!.textures as THREE.Texture[];
     const velTex = this.targets.resolvedVelocity!.texture;
-    const [useGtao, useSsr, useBloom, useAgx, useTaa, taaReset] = [
+    const [useGtao, useSsr, useAgx, useTaa, taaReset] = [
       (flags & 1) !== 0,
       (flags & 2) !== 0,
-      (flags & 4) !== 0,
       (flags & 8) !== 0,
       (flags & 16) !== 0,
       (flags & 64) !== 0,
@@ -787,11 +786,13 @@ export class PostPipeline {
       this.frameIndex = (this.frameIndex + 1) % Math.max(1, camSpec.jitterFrames);
       passes += 1;
     }
-    const bloomSourceTex = useTaa ? writeTaa.texture : sceneColorTex;
-    const bloom =
-      useBloom && this.targets.bloomDown.length > 0
-        ? this.runBloom(bloomSourceTex, options?.bloom)
-        : { tex: this.fallbackTex, passes: 0 };
+    const weight = options?.effectWeight ?? 1;
+    const settings = options?.bloom ?? POST_BLOOM;
+    const gain = settings.energy * weight;
+    const useBloom = gain > 0 && this.targets.bloomDown.length > 0 && passFlag(options, 'bloom');
+    const bloom = useBloom
+      ? this.runBloom(useTaa ? writeTaa.texture : sceneColorTex, settings)
+      : { tex: this.fallbackTex, passes: 0 };
     cu.uMaterialTex!.value = matTex!;
     cu.uEmissiveTex!.value = emTex!;
     cu.uGtaoTex!.value = this.targets.gtao!.texture;
@@ -799,9 +800,8 @@ export class PostPipeline {
     cu.uBloomTex!.value = bloom.tex;
     cu.uHistoryTex!.value = readHist.texture;
     cu.uTaaTex!.value = writeTaa.texture;
-    const weight = options?.effectWeight ?? 1;
     cu.uEffectWeight!.value = weight;
-    cu.uBloomIntensity!.value = (options?.bloom ?? POST_BLOOM).energy * weight;
+    cu.uBloomIntensity!.value = useBloom ? gain : 0;
     cu.uVignetteStrength!.value = options?.transparent ? 0 : 0.18 * weight;
     bindFilmGradeUniforms(cu, options?.filmGrade);
     cu.uUseGtao!.value = useGtao ? 1 : 0;
@@ -884,10 +884,9 @@ export class PostPipeline {
       STOCK_QUALITY[tier].post,
       STOCK_QUALITY[options?.sampling ?? tier].sampling,
     ];
-    const [useGtao, useSsr, useBloom, useHistory, useAgx] = [
+    const [useGtao, useSsr, useHistory, useAgx] = [
       passFlag(options, 'gtao'),
       passFlag(options, 'ssr'),
-      passFlag(options, 'bloom'),
       passFlag(options, 'history'),
       passFlag(options, 'agx'),
     ];
@@ -970,7 +969,6 @@ export class PostPipeline {
     const flags =
       (useGtao ? 1 : 0) |
       (useSsr ? 2 : 0) |
-      (useBloom ? 4 : 0) |
       (useAgx ? 8 : 0) |
       (useTaa ? 16 : 0) |
       (taaReset ? 64 : 0);
