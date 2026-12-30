@@ -640,6 +640,27 @@ const meshStreams = (compiled: CompiledGltf) => {
   return { bindings, bytes, stream, referenced };
 };
 
+// Within a rigid frame an affine pose preserves line segments. Only their
+// endpoints can change a projected bound, even after rotation or scaling.
+const projectedEndpoints = (points: Vec3[]) => {
+  for (const axis of [0, 1, 2] as const) {
+    const lines = new Map<string, [Vec3, Vec3]>();
+    for (const point of points) {
+      const key = point[(axis + 1) % 3] + ',' + point[(axis + 2) % 3];
+      const ends = lines.get(key);
+      if (!ends) lines.set(key, [point, point]);
+      else if (point[axis] < ends[0][axis]) ends[0] = point;
+      else if (point[axis] > ends[1][axis]) ends[1] = point;
+    }
+    points = [];
+    for (const [lo, hi] of lines.values()) {
+      points.push(lo);
+      if (lo !== hi) points.push(hi);
+    }
+  }
+  return points;
+};
+
 const meshVertices = (compiled: CompiledGltf, root: number) => {
   const doc = compiled.document;
   const { bindings, bytes, stream, referenced } = meshStreams(compiled);
@@ -676,6 +697,7 @@ const meshVertices = (compiled: CompiledGltf, root: number) => {
     const binds = bindings(node);
     for (const primitive of doc.meshes![node.mesh]!.primitives) append(primitive, binds);
   }
+  groups.forEach((vertices, id) => groups.set(id, projectedEndpoints(vertices)));
   return groups;
 };
 
