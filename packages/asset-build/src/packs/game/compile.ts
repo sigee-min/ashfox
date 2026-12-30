@@ -8,6 +8,8 @@ import {
   readGlbRequiredExtensions,
   GAME_ASSETS_FORMAT,
   GAME_ASSETS_VERSION,
+  motionDependency,
+  type GameMotionSet,
   type GameAssetPack,
   type SpriteAtlasClip,
   readPngBytesDimensions,
@@ -496,6 +498,60 @@ function projectImpacts(
   };
 }
 
+function planMotions(bindings: GameAssetPack['assets'], builder: PackBuilder) {
+  const records = new Map<string, GameMotionSet & { models: string[] }>();
+  for (const binding of bindings) {
+    const asset = builder.asset(binding.source);
+    if (asset.kind !== 'model') continue;
+    for (const { path } of asset.files) {
+      const id = /\/motions\/([a-z][a-z0-9_]*)\.motion\.glb$/u.exec(path)?.[1];
+      if (!id) continue;
+      const bytes = builder.bytes(path);
+      const file = toFileRecord({ path: 'motions/' + id + '.glb', bytes });
+      const previous = records.get(id);
+      if (previous) {
+        if (previous.file.sha256 !== file.sha256)
+          throw new BuildFailure('pack.source', 'Incompatible motion set ' + id);
+        previous.models.push(binding.id);
+        continue;
+      }
+      builder.add(file.path, bytes);
+      records.set(id, { id, file, models: [binding.id], ...motionMetadata(bytes, bindings) });
+    }
+  }
+  return { records: [...records.values()], files: builder.files };
+}
+function motionMetadata(bytes: Uint8Array, bindings: GameAssetPack['assets']) {
+  const animations = parseGlbContainer<{
+    animations: {
+      name: string;
+      extras: {
+        ashfoxActions: string[];
+        ashfoxDurationSeconds: number;
+        ashfoxCues?: { kind: string; name: string }[];
+      };
+    }[];
+  }>(bytes)?.gltf.animations;
+  if (!animations?.length) throw new BuildFailure('pack.source', 'Missing motion clips');
+  const cues = animations.flatMap((a) => a.extras.ashfoxCues ?? []);
+  const dependencies = (kind: string) =>
+    [
+      ...new Set(
+        cues.filter((c) => c.kind === kind).map((c) => motionDependency(bindings, kind, c.name)),
+      ),
+    ].sort(compareText);
+  return {
+    clips: animations.flatMap((a) =>
+      a.extras.ashfoxActions.map((name) => ({
+        name,
+        clipId: a.name,
+        durationSeconds: a.extras.ashfoxDurationSeconds,
+      })),
+    ),
+    sounds: dependencies('sound'),
+    effects: dependencies('vfx'),
+  };
+}
 const finalizeGamePack = (
   pack: GameAssetPack,
   pending: ReadonlyArray<{
@@ -512,6 +568,7 @@ const finalizeGamePack = (
   atlas: GameSprites | undefined,
   precedingAssetFiles: number,
   impacts: GamePackOptions['impacts'],
+  motions: ReturnType<typeof planMotions>,
   transformGlbs: GameGlbStageTransform = defaultGlbStageTransform,
 ): readonly Artifact[] => {
   const transformed = transformGlbs(staged, propGlbPaths, deduplicate, packAtlases);
@@ -562,6 +619,7 @@ const finalizeGamePack = (
         }
       : undefined;
   const manifest: GameAssetManifest = {
+    ...(motions.records.length && { motions: motions.records }),
     ...(tokens ? { uiTokens: toFileRecord(tokens) } : {}),
     ...(impactFile ? { impacts: toFileRecord(impactFile) } : {}),
     format: GAME_ASSETS_FORMAT,
@@ -573,6 +631,7 @@ const finalizeGamePack = (
   const normalizedManifest = readGameAssetManifest(manifest);
   const outputFiles: Artifact[] = [
     ...transformed.files,
+    ...motions.files,
     ...carried,
     ...(impactFile ? [impactFile] : []),
     ...(tokens ? [tokens] : []),
@@ -783,6 +842,7 @@ export const compileGamePack = async (
     atlas,
     artifacts.length,
     options.impacts,
+    planMotions(sortedBindings, builder),
     options.transformGlbs,
   );
 };

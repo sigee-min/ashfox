@@ -4,10 +4,12 @@ use crate::cursor::{PaintChoice, PaintPlayback, PaintTracks};
 use crate::schema::select_travel;
 use crate::*;
 use ashfox_bevy_foundation::AssetKey;
+pub use ashfox_bevy_foundation::assets::motion::MotionSet;
 use bevy::animation::{
     AnimatedBy, AnimationPlayer, AnimationTargetId,
     graph::{AnimationGraph, AnimationGraphHandle},
 };
+use bevy::asset::Handle;
 use bevy::asset::LoadContext;
 use bevy::ecs::{
     entity::{EntityMapper, MapEntities},
@@ -210,13 +212,22 @@ impl GltfExtensionHandler for Loader {
             serde_json::to_value(file.as_json())
                 .map_err(|e| e.to_string())
                 .and_then(|doc| {
-                    evaluation::read_document(&doc, file.blob.as_deref().unwrap_or_default(), vec![])
-                        .map(Arc::new)
+                    evaluation::read_document(
+                        &doc,
+                        file.blob.as_deref().unwrap_or_default(),
+                        vec![],
+                    )
+                    .map(Arc::new)
                 }),
         );
     }
 
-    fn on_gltf_node(&mut self, _: &mut LoadContext, node: &native::Node, entity: &mut EntityWorldMut) {
+    fn on_gltf_node(
+        &mut self,
+        _: &mut LoadContext,
+        node: &native::Node,
+        entity: &mut EntityWorldMut,
+    ) {
         if self.pose.is_some() {
             self.nodes.insert(node.index(), entity.id());
         }
@@ -268,6 +279,7 @@ fn unmount(
     if roots.contains(event.entity) {
         commands.entity(event.entity).try_remove::<(
             AshfoxAnimationActor,
+            MotionBinding,
             AshfoxSocketMap,
             AnimationPlayer,
             AnimationGraphHandle,
@@ -292,7 +304,13 @@ fn ready(
 
     if let Some((source, Binding(rig, sockets))) = members().find_map(|e| bindings.get(e).ok()) {
         commands.entity(source).remove::<Binding>();
-        if rig.clips.is_empty() {
+        if rig.clips.is_empty()
+            && !rig
+                .pose
+                .joints
+                .iter()
+                .any(|j| j.data.get("motionChannels").is_some())
+        {
             commands.entity(entity).insert(sockets.clone());
             commands.trigger(ActorSceneReady { entity });
             return Ok(());
@@ -313,6 +331,7 @@ fn ready(
         actor.paint = rig.paint(entity);
         commands.entity(entity).insert((
             actor,
+            MotionBinding(rig.clone(), Vec::new()),
             AnimationPlayer::default(),
             handle,
             sockets.clone(),
@@ -347,7 +366,20 @@ fn bind(loader: &Loader, contract: &str, world: &mut World) -> Result<Binding, A
             });
         }
     }
-    let mut schema = SkeletonSchema::new(joints)?;
+    let schema = SkeletonSchema::new(joints)?;
+    let archetype = AssetKey::new(contract).map_err(|e| AnimationError::Binding(e.to_string()))?;
+    Ok(Binding(
+        Arc::new(bind_rig(pose, schema, archetype)?),
+        sockets,
+    ))
+}
+
+fn bind_rig(
+    pose: Arc<evaluation::Rig>,
+    mut schema: SkeletonSchema,
+    archetype: AssetKey,
+) -> Result<Rig, AnimationError> {
+    let invalid = |e: serde_json::Error| AnimationError::Binding(e.to_string());
     let mut paint_masks = BTreeMap::new();
     let mut tracks = PaintTracks::new();
     let mut clips = Vec::with_capacity(pose.clips.len());
@@ -398,16 +430,129 @@ fn bind(loader: &Loader, contract: &str, world: &mut World) -> Result<Binding, A
         });
     }
     schema.paint_masks = paint_masks.into_iter().collect();
-    let archetype = AssetKey::new(contract).map_err(|e| AnimationError::Binding(e.to_string()))?;
     let key = GraphCacheKey::new(archetype, &schema, &pose);
-    Ok(Binding(
-        Arc::new(Rig {
-            key,
-            schema,
-            clips,
-            tracks: Arc::new(tracks),
-            pose,
-        }),
-        sockets,
-    ))
+    Ok(Rig {
+        key,
+        schema,
+        clips,
+        tracks: Arc::new(tracks),
+        pose,
+    })
+}
+
+#[derive(Component)]
+// Pin both the path and the decoded generation while hot reload stages its replacement.
+struct MotionBinding(Arc<Rig>, Vec<(Handle<MotionSet>, MotionSet)>);
+
+/// Atomically replace an actor's loaded sets. Include any playing or fading set
+/// until its transition finishes. An empty slice releases all optional sets.
+/// Handles keep immutable samples alive through the last actor using them.
+pub fn set_motions(
+    world: &mut World,
+    entity: Entity,
+    sets: &[Handle<MotionSet>],
+) -> Result<(), AnimationError> {
+    let fail = |s: &str| AnimationError::Binding(s.into());
+    let binding = world
+        .get::<MotionBinding>(entity)
+        .ok_or_else(|| fail("no motion binding"))?;
+    let base = &binding.0;
+    let mut pose = (*base.pose).clone();
+    let assets = world.resource::<Assets<MotionSet>>();
+    let mut owners = std::collections::HashSet::new();
+    let mut held = Vec::with_capacity(sets.len());
+    for handle in sets {
+        let set = assets
+            .get(handle)
+            .ok_or_else(|| fail("motion not loaded"))?;
+        if !owners.insert(&set.record.id) {
+            return Err(fail("duplicate motion set"));
+        }
+        pose.attach(&set.rig).map_err(AnimationError::Binding)?;
+        held.push((handle.clone(), set.clone()));
+    }
+    let rig = bind_rig(
+        Arc::new(pose),
+        base.schema.clone(),
+        base.key.archetype.clone(),
+    )?;
+    let mut query = world.query::<(
+        &mut AshfoxAnimationActor,
+        &mut AnimationPlayer,
+        &mut AnimationGraphHandle,
+        &mut MotionBinding,
+    )>();
+    world.resource_scope(|world, mut cache: bevy::prelude::Mut<AshfoxGraphCache>| {
+        world.resource_scope(
+            |world, mut graphs: bevy::prelude::Mut<Assets<AnimationGraph>>| {
+                let (mut actor, mut player, mut handle, mut binding) = query
+                    .get_mut(world, entity)
+                    .map_err(|_| fail("actor unavailable"))?;
+                let old = cache
+                    .get(actor.graph_key())
+                    .ok_or_else(|| fail("missing actor graph"))?;
+                for slot in &actor.slots {
+                    for name in [&slot.clip_name, &slot.outgoing_name].into_iter().flatten() {
+                        let i = old.clip_index(name).ok_or_else(|| fail("missing action"))?;
+                        let clip = &old.pose.clips[i];
+                        let owner =
+                            |m: &MotionSet| m.record.clips.iter().any(|r| r.clip_id == clip.name);
+                        if let Some((_, active)) = binding.1.iter().find(|(_, m)| owner(m))
+                            && !held
+                                .iter()
+                                .any(|(_, m)| m.record.file.sha256 == active.record.file.sha256)
+                        {
+                            return Err(fail("cannot replace a playing motion"));
+                        }
+                        if !rig.pose.clips.iter().any(|c| {
+                            c.name == clip.name
+                                && c.actions.contains(name)
+                                && c.duration == clip.duration
+                                && c.extras == clip.extras
+                        }) {
+                            return Err(fail("cannot remove a playing motion"));
+                        }
+                    }
+                }
+                let key =
+                    cache.register(rig.key, || (rig.schema, rig.clips, rig.pose), &mut graphs)?;
+                let new = cache.get(&key).unwrap();
+                let mut next = AnimationPlayer::default();
+                let mut nodes = Vec::new();
+                for (layer, slot) in actor.slots.iter().enumerate() {
+                    let mut remap = |name: &Option<String>,
+                                     node: Option<_>,
+                                     index|
+                     -> Result<_, AnimationError> {
+                        let (Some(name), Some(node)) = (name, node) else {
+                            return Ok(None);
+                        };
+                        let target = new
+                            .node_index(ActorLayer(layer), name, index)
+                            .ok_or_else(|| fail("incompatible motion mask"))?;
+                        let state = player
+                            .animation(node)
+                            .ok_or_else(|| fail("missing playing node"))?;
+                        *next.play(target) = *state;
+                        Ok(Some(target))
+                    };
+                    nodes.push((
+                        remap(&slot.clip_name, slot.active_node, slot.slot_index)?,
+                        remap(&slot.outgoing_name, slot.outgoing_node, 1 - slot.slot_index)?,
+                    ));
+                }
+                *handle = shared_actor_graph_handle(&mut cache, &key)?;
+                cache.release(actor.graph_key());
+                cache.remove_if_unused(actor.graph_key());
+                actor.graph_key = key;
+                for (slot, (incoming, outgoing)) in actor.slots.iter_mut().zip(nodes) {
+                    slot.active_node = incoming;
+                    slot.outgoing_node = outgoing;
+                }
+                *player = next;
+                binding.1 = held;
+                Ok(())
+            },
+        )
+    })
 }

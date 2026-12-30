@@ -70,7 +70,7 @@ fn solve(
     (u.accepts(uq) && l.accepts(lq)).then_some([uq, lq])
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Aim {
     joint: usize,
     weight: f32,

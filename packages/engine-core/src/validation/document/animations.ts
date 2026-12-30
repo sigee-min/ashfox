@@ -90,7 +90,7 @@ export const validateAnimations = (value: unknown, context: ContractContext): vo
       entry,
       path,
       ['id', 'name', 'durationSeconds', 'fps', 'loop', 'channels'],
-      ['cues', 'travel', 'purpose', 'actions'],
+      ['cues', 'travel', 'purpose', 'actions', 'motionSet'],
       context,
     );
     if (!record) return;
@@ -98,6 +98,11 @@ export const validateAnimations = (value: unknown, context: ContractContext): vo
     expectString(record.name, `${path}.name`, context);
     expectFiniteNumber(record.durationSeconds, `${path}.durationSeconds`, context);
     expectFiniteNumber(record.fps, `${path}.fps`, context);
+    if (
+      hasOwn(record, 'motionSet') &&
+      (typeof record.motionSet !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/u.test(record.motionSet))
+    )
+      reject(context, path, 'Invalid motion set id.');
     if (hasOwn(record, 'actions')) expectStringArray(record.actions, `${path}.actions`, context);
     if (hasOwn(record, 'purpose'))
       expectLiteral(record.purpose, MOTION_PURPOSES, `${path}.purpose`, context);

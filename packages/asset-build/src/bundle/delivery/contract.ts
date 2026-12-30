@@ -79,7 +79,9 @@ export const evaluateGlbBudget = (
   files: readonly Artifact[],
   mode: 'check' | 'build',
 ): GlbPerformanceReport => {
-  const glb = files.find((file) => file.path.endsWith('.glb'));
+  const glb = files.find(
+    (file) => file.path.endsWith('.glb') && !file.path.endsWith('.motion.glb'),
+  );
   if (!glb) throw new BuildFailure('export.missing', 'GLB export produced no model binary', 1);
   const report = evaluateGlbPerformance(glb.bytes, budget);
   // Default source checks have always reported violations without enforcing delivery.

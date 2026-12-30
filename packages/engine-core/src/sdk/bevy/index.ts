@@ -117,6 +117,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'foundation/Cargo.toml',
   'foundation/src/assets.rs',
   'foundation/src/assets/game.rs',
+  'foundation/src/assets/motion.rs',
   'foundation/src/assets/regional.rs',
   'foundation/src/assets/impact.rs',
   '../spec/bitmap.rs',

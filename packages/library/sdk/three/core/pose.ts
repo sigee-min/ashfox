@@ -6,6 +6,9 @@ interface PoseExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
   pose_bytes(n: number): number;
   pose_input(n: number): number;
+  pose_store(): number;
+  pose_select(id: number, release: number): number;
+  pose_join(): number;
   pose_open(doc: number, bin: number): number;
   pose_sample(n: number, controls: number): number;
   pose_hits(): number;
@@ -147,25 +150,52 @@ function freezePoseData<T>(value: T): T {
   }
   return value;
 }
+let poseArena: PoseExports | undefined;
+const rigHandles = new WeakMap<AshfoxPoseRig, number>();
+const releaseRig = new FinalizationRegistry<number>((id) => poseArena!.pose_select(id, 1));
+export function releasePoseRig(rig: AshfoxPoseRig) {
+  const id = rigHandles.get(rig);
+  if (id === undefined) return;
+  rigHandles.delete(rig);
+  releaseRig.unregister(rig);
+  poseResult(poseArena!, poseArena!.pose_select(id, 1));
+}
+function poseId(rig: AshfoxPoseRig) {
+  const id = rigHandles.get(rig);
+  if (id === undefined) throw new Error('Released pose rig');
+  return id;
+}
+export function joinPoseRigs(base: AshfoxPoseRig, sets: readonly AshfoxPoseRig[]) {
+  const api = poseArena!;
+  poseResult(api, api.pose_select(poseId(base), 0));
+  poseNumbers(api, sets.length).set(sets.map(poseId));
+  return storePoseRig(api, api.pose_join());
+}
 /** Read actor channels from borrowed GLB bytes without resolving images. Samples own their arrays.
- * Release the reader and its samples to reclaim the private WASM instance. */
+ * Motion tracks are shared within the simulation arena. */
 export function readPoseRig(
   bin: Uint8Array,
-  zones: readonly AshfoxHitZone[] = [],
+  zones: readonly AshfoxHitZone[] | null = [],
   documentData?: unknown,
 ): AshfoxPoseRig {
-  const api = poseInstance(requireSimulationModule());
+  const api = (poseArena ??= poseInstance(requireSimulationModule()));
   const doc = poseEncode.encode(documentData ? JSON.stringify(documentData) : '');
   const encoded = poseEncode.encode(JSON.stringify(zones));
   const input = poseBytes(api, doc.length + bin.length + encoded.length);
   input.set(doc);
   input.set(bin, doc.length);
   input.set(encoded, doc.length + bin.length);
-  const data = freezePoseData(poseRead<PoseMetadata>(api, api.pose_open(doc.length, bin.length)));
+  return storePoseRig(api, api.pose_open(doc.length, bin.length));
+}
+function storePoseRig(api: PoseExports, n: number) {
+  const data = freezePoseData(poseRead<PoseMetadata>(api, n));
+  const id = poseResult(api, api.pose_store());
+  const select = () => poseResult(api, api.pose_select(poseId(rig), 0));
   const count = data.joints.length;
-  return Object.freeze<AshfoxPoseRig>({
+  const rig: AshfoxPoseRig = Object.freeze<AshfoxPoseRig>({
     ...data,
     samples(clips, seconds, instances) {
+      select();
       const n = clips.length;
       if (seconds.length !== n || (instances && instances.length !== n * 16))
         throw new RangeError('Incomplete pose columns');
@@ -178,6 +208,7 @@ export function readPoseRig(
       return new Float32Array(api.memory.buffer, ptr, n * stride).slice();
     },
     sample(layers, controls) {
+      select();
       poseLayers(api, layers);
       if (controls) {
         const bytes = poseEncode.encode(JSON.stringify(controls));
@@ -192,6 +223,7 @@ export function readPoseRig(
       };
     },
     query(world, instance, hits, id, bone, point) {
+      select();
       if (instance.length !== 16) throw new RangeError('Expected a 4x4 instance matrix');
       const bytes = poseEncode.encode(JSON.stringify([hits, id, bone, point]));
       poseBytes(api, bytes.length).set(bytes);
@@ -201,6 +233,9 @@ export function readPoseRig(
       return poseRead(api, api.pose_hits());
     },
   });
+  rigHandles.set(rig, id);
+  releaseRig.register(rig, id, rig);
+  return rig;
 }
 export function evaluatePose(
   rig: AshfoxPoseRig,

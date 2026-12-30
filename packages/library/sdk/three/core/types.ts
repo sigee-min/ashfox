@@ -450,7 +450,17 @@ export interface AshfoxStateHandle {
   update(seconds: number): void;
 }
 
+export interface AshfoxMotionSet {
+  /** Returns a detach function. Finish any active fade before detaching. */
+  attach(actor: AshfoxActor): () => void;
+  /** Drop the loading handle. Attached actors keep their own references. */
+  release(): void;
+}
 export interface AshfoxRuntime {
+  /** Load clips declared with `set = id` on their motion. The runtime admits six pending or
+   * resident files, each up to 512 KiB and 2 MiB of decoded samples. Attach before calling
+   * actor.play. On reload, existing attachments keep playing until detached. */
+  loadMotionSet(id: string, signal?: AbortSignal): Promise<AshfoxMotionSet>;
   readonly feedback: FeedbackController<THREE.Object3D, AshfoxActor, AshfoxEntityWorld, THREE.Box3>;
   bindStates(id: string, root: THREE.Object3D): Promise<AshfoxStateHandle>;
   spawn(id: string, opts: AshfoxSpawnOptions): Promise<AshfoxActor>;

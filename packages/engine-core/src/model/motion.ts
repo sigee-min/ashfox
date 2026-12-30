@@ -45,6 +45,7 @@ export interface TransformChannel {
 }
 
 export interface AnimationClip {
+  readonly motionSet?: string;
   readonly travel?: import('../../../library/sdk/language/motion').TravelCurve;
   readonly actions?: readonly string[];
   readonly purpose?: MotionPurpose;

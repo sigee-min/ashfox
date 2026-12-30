@@ -12,6 +12,7 @@ import { exportTargetDescriptorForPreset } from '../../targetPlan';
 import type { BinaryExportFile, ExportBundle, ExportFile } from '../../contract';
 import { createCompactJsonExportFile, createExportBundle, encodeOwnedGlb } from '../../bundle';
 import { assertValidatedExportTargetDocument } from '../../targetValidate';
+import { motionFiles } from './animation/motionSet';
 import { compileGltfAnimations } from './animation/animation';
 import type { BakedCrowdBat } from './animation/crowdBat';
 import { GltfBinaryWriter } from './mesh/binary';
@@ -175,7 +176,10 @@ export const createGltfBundle = (
     document,
     build,
     findings,
-    glbBundleContent(profile.modelPath, compiled, buildCrowdBatFiles(profile.modelPath, crowdBat)),
+    glbBundleContent(profile.modelPath, compiled, [
+      ...buildCrowdBatFiles(profile.modelPath, crowdBat),
+      ...motionFiles(document, compiled.document, GLTF_UNIT_SCALE),
+    ]),
     animationCapabilities,
   );
 };

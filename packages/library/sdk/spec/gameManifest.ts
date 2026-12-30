@@ -47,6 +47,7 @@ export const GAME_ASSETS_WIRE = {
   format: wireRequired('const', GAME_ASSETS_FORMAT),
   version: wireRequired('const', GAME_ASSETS_VERSION),
   sharedTextures: wireOptional('list'),
+  motions: wireOptional('list'),
   impacts: wireOptional('record'),
   uiTokens: wireOptional('record'),
   spriteAtlas: wireOptional('record'),
@@ -189,7 +190,16 @@ export function isGameSprite(asset: GameAssetWire): asset is GameAssetWire & {
 }
 
 /** Fields every reader may rely on after `readGameAssetsManifest`. */
+export interface GameMotionSet {
+  readonly id: string;
+  readonly models: readonly string[];
+  readonly sounds: readonly string[];
+  readonly effects: readonly string[];
+  readonly clips: readonly { name: string; clipId: string; durationSeconds: number }[];
+  readonly file: GameFileWire;
+}
 export interface GameAssetsWire {
+  readonly motions?: readonly GameMotionSet[];
   readonly format: typeof GAME_ASSETS_FORMAT;
   readonly version: typeof GAME_ASSETS_VERSION;
   readonly sharedTextures?: readonly GameFileWire[];
@@ -757,6 +767,72 @@ function stateLinkError(
   return null;
 }
 
+/** Resolve authored cue names once against the same namespaces as actor playback. */
+export function motionDependency(assets: readonly { id: string }[], kind: string, name: string) {
+  const ids =
+    kind === 'vfx'
+      ? [name, 'vfx.' + name]
+      : name.includes('.')
+        ? [name]
+        : [name, 'sound.' + name, 'sfx.' + name];
+  const matches = assets.filter((a) => ids.includes(a.id));
+  if (matches.length !== 1) throw new Error('Missing or ambiguous motion dependency ' + name);
+  return matches[0]!.id;
+}
+const motionWire = {
+  id: wireRequired('text'),
+  file: wireRequired('record'),
+  models: wireRequired('list'),
+  clips: wireRequired('list'),
+  sounds: wireRequired('list'),
+  effects: wireRequired('list'),
+};
+function motionError(
+  sets: unknown,
+  assets: GameAssetWire[],
+  reserved: Set<unknown>,
+  shared: GameFileWire[] = [],
+) {
+  if (sets === undefined) return null;
+  if (!Array.isArray(sets) || !sets.length) return 'Invalid motion sets';
+  for (const f of [...assets.flatMap((a) => a.files), ...shared])
+    reserved.add(f.path.toLowerCase());
+  const kinds = new Map(assets.map((a) => [a.id, a.kind]));
+  for (const m of sets as GameMotionSet[]) {
+    if (
+      wireRecordError(m, motionWire, 'motion', true) ||
+      wireRecordError(m.file, GAME_FILE_WIRE, 'motion.file', true) ||
+      gameListError(m.clips, GAME_NESTED_WIRES.GameModelClip, 'motion.clips')
+    )
+      return 'Invalid motion record';
+    const { path, byteLength, sha256 } = m.file;
+    if (
+      !/^[a-z][a-z0-9_]{0,63}$/u.test(m.id) ||
+      path !== 'motions/' + m.id + '.glb' ||
+      reserved.has(path) ||
+      !byteLength ||
+      byteLength > 512 * 1024 ||
+      !/^[a-f0-9]{64}$/u.test(sha256)
+    )
+      return 'Invalid motion file';
+    reserved.add(path);
+    if (
+      !m.models.length ||
+      !m.clips.length ||
+      new Set(m.clips.map((c) => c.name)).size !== m.clips.length
+    )
+      return 'Invalid motion owners';
+    for (const [ids, kind] of [
+      [m.models, 'model'],
+      [m.sounds, 'sound'],
+      [m.effects, 'vfx'],
+    ] as const) {
+      if (new Set(ids).size !== ids.length || ids.some((id) => kinds.get(id) !== kind))
+        return 'Invalid motion dependency';
+    }
+  }
+  return null;
+}
 const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | null => {
   const error = wireRecordError(value, GAME_ASSETS_WIRE, 'manifest', true);
   if (error !== null || !isWireRecord(value)) return error;
@@ -794,7 +870,14 @@ const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | nu
     ids.add(id);
     if (kind === 'sound') soundAssets.push(i);
   }
-  return stateLinkError(assets);
+  return (
+    motionError(
+      value.motions,
+      assets,
+      reserved,
+      value.sharedTextures as GameFileWire[] | undefined,
+    ) ?? stateLinkError(assets)
+  );
 };
 
 const failGameAssets = (message: string): never => {

@@ -26,7 +26,10 @@ export const indexCatalogAssetFiles = (asset: CatalogAsset): IndexedCatalogAsset
     if (slash >= 0 && !wavPaths.has(variantId)) wavPaths.set(variantId, file.path);
   }
   return {
-    glbPath: findBySuffix(asset.files, '.glb'),
+    glbPath: findBySuffix(
+      asset.files.filter((f) => !f.path.endsWith('.motion.glb')),
+      '.glb',
+    ),
     structureMetaPath: findBySuffix(asset.files, '.structure.json'),
     hooksPath: findBySuffix(asset.files, '.hooks.json'),
     batBinPath: findBySuffix(asset.files, '.bat.bin'),

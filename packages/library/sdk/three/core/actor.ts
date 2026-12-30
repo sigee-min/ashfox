@@ -8,11 +8,17 @@ import {
   type PoseOwner,
   type PoseMask,
 } from '../../language/poseBindings';
-import { createActorPose, actorAllows, actorRig, poseSources } from './actorPose';
+import { actorAnimation, createActorPose, actorAllows, actorRig, poseSources } from './actorPose';
 import { isTravelCurve, type TravelCurve } from '../../language/motion';
 import { createTravelScratch, localDelta } from './travel';
 import * as THREE from 'three';
-import { poseTime, type AshfoxPoseLayer } from './pose';
+import {
+  joinPoseRigs,
+  releasePoseRig,
+  type AshfoxPoseRig,
+  poseTime,
+  type AshfoxPoseLayer,
+} from './pose';
 import { createOffhandIk } from './armIk';
 import {
   AshfoxEquipError,
@@ -129,6 +135,77 @@ interface SkeletonMasks {
   readonly masks: Map<string, PoseMask & { members: Set<string>; ordered: boolean }>;
 }
 
+type ActorMotion = { id: string; rig: AshfoxPoseRig; release: () => void };
+export const actorMotions = new WeakMap<AshfoxActor, (set: ActorMotion) => () => void>();
+function updateMotionCache(eng: LayerEngine, rig: AshfoxPoseRig) {
+  const indices = new Map(rig.clips.map((c, i) => [c.name, i]));
+  for (const [key, clip] of eng.clipCache) {
+    const i = indices.get(clip.name);
+    if (i !== undefined) poseBindings.get(clip)!.clip = i;
+    else {
+      eng.mixer.uncacheClip(clip);
+      eng.clipCache.delete(key);
+    }
+  }
+  eng.pose.replace(rig);
+}
+function assertInactiveMotion(eng: LayerEngine, set: ActorMotion) {
+  const names = new Set(set.rig.clips.map((c) => c.name));
+  for (const l of Object.values(eng.layers)) {
+    if ([l.action, l.outgoing?.action].some((a) => a && names.has(a.getClip().name)))
+      throw new Error('Motion set still playing');
+  }
+}
+function actorMotionBindings(eng: LayerEngine, template: AshfoxInstance['template']) {
+  let actions = bindActorActions(eng, template.animations);
+  const sets = new Map<string, ActorMotion>();
+  const base = eng.pose.rig;
+  function commit(next: ActorMotion[]) {
+    if (!base) throw new Error('Missing actor rig');
+    const rig = next.length
+      ? joinPoseRigs(
+          base,
+          next.map((s) => s.rig),
+        )
+      : base;
+    try {
+      const extra = rig.clips.slice(base.clips.length).map(actorAnimation);
+      for (const clip of extra) bindCues(clip, eng);
+      const actions = animationActions([...template.animations, ...extra]);
+      const previous = eng.pose.rig!;
+      updateMotionCache(eng, rig);
+      if (previous !== base) releasePoseRig(previous);
+      return actions;
+    } catch (error) {
+      if (rig !== base) releasePoseRig(rig);
+      throw error;
+    }
+  }
+  return {
+    get actions() {
+      return actions;
+    },
+    attach(set: ActorMotion) {
+      if (sets.has(set.id)) throw new Error('Duplicate motion set ' + set.id);
+      actions = commit([...sets.values(), set]);
+      sets.set(set.id, set);
+      return () => {
+        if (sets.get(set.id) !== set) return;
+        assertInactiveMotion(eng, set);
+        actions = commit([...sets.values()].filter((s) => s !== set));
+        sets.delete(set.id);
+        set.release();
+      };
+    },
+    clear() {
+      eng.mixer.stopAllAction();
+      eng.clipCache.clear();
+      if (eng.pose.rig && eng.pose.rig !== base) releasePoseRig(eng.pose.rig);
+      for (const s of sets.values()) s.release();
+      sets.clear();
+    },
+  };
+}
 /** Gameplay borrows the existing mixer, joints and equipment bindings. */
 export const actorEngines = new WeakMap<AshfoxActor, LayerEngine>();
 /** Both the world and equipped subtrees leave fixed clocks to the simulation. */
@@ -1562,7 +1639,7 @@ export function createActorInstance(
     hooks?.damageState?.state ?? asset.damageState?.state ?? 'intact';
   let activeAssetId = id;
   let activeTemplate = instance.template;
-  let actions = bindActorActions(eng, activeTemplate.animations);
+  let motions = actorMotionBindings(eng, activeTemplate);
   let furniture = structurePlayback(root, activeTemplate.animations);
   let actorDisposed = false;
   let lifecycle: AshfoxActorLifecycleState = 'alive';
@@ -1608,6 +1685,7 @@ export function createActorInstance(
     bindings: ReturnType<typeof bindActorSkeleton>,
   ): void => {
     clearActorLayers(eng);
+    motions.clear();
     const saved = [...equipped.entries()];
     for (const [, ch] of saved) ch.root.removeFromParent();
     for (const ch of [...root.children]) {
@@ -1618,12 +1696,10 @@ export function createActorInstance(
     services.templates.release(activeTemplate);
     activeAssetId = target.id;
     activeTemplate = next.template;
-    eng.mixer.stopAllAction();
-    eng.clipCache.clear();
-    actions = bindActorActions(eng, activeTemplate.animations);
     furniture = structurePlayback(root, activeTemplate.animations);
     eng.mixer = new THREE.AnimationMixer(root);
     Object.assign(eng, bindings);
+    motions = actorMotionBindings(eng, activeTemplate);
 
     animFrame = 0;
     lod = buildLodGroup(root);
@@ -1835,14 +1911,14 @@ export function createActorInstance(
     ...actorPlayback(
       id,
       eng,
-      () => actions,
+      () => motions.actions,
       () => lifecycle === 'alive',
       holdLodForLayers,
     ),
     die(clipName, opts) {
       if (lifecycle !== 'alive') return null;
-      const name = clipName ?? collapseAction(actions);
-      const clip = name && requiredAction(actions, name, id);
+      const name = clipName ?? collapseAction(motions.actions);
+      const clip = name && requiredAction(motions.actions, name, id);
       lifecycle = 'dying';
       eng.gripRequested = false;
       eng.pose.clear();
@@ -1929,6 +2005,7 @@ export function createActorInstance(
       lifecycle = 'disposed';
       if (actorDisposed) return;
       actorDisposed = true;
+      actorMotions.delete(actor);
       eng.fixed?.();
       eng.pose.clear();
       equipGen.invalidateAll();
@@ -1936,8 +2013,7 @@ export function createActorInstance(
       for (const ch of equipped.values()) releaseEquipment(ch);
       equipped.clear();
       clearActorLayers(eng);
-      eng.clipCache.clear();
-      eng.mixer.stopAllAction();
+      motions.clear();
       services.retireOwner(eng.cueOwner);
       disposeClonedSkeletons(root);
       services.templates.release(activeTemplate);
@@ -1947,5 +2023,6 @@ export function createActorInstance(
     },
   };
   actorEngines.set(actor, eng);
+  actorMotions.set(actor, (set) => motions.attach(set));
   return actor;
 }

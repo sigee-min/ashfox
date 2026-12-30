@@ -1,9 +1,10 @@
-//! One instance per loaded template. Calls return complete poses in one linear-memory block.
+//! One arena of immutable rigs and shared motion tracks. Calls return complete poses in one linear-memory block.
 use ashfox_pose::*;
 use std::cell::RefCell;
 #[derive(Default)]
 struct Bridge {
-    rig: Rig,
+    rig: std::sync::Arc<Rig>,
+    saved: Vec<Option<std::sync::Arc<Rig>>>,
     bytes: Vec<u8>,
     input: Vec<f64>,
     output: Vec<f32>,
@@ -38,14 +39,65 @@ pub extern "C" fn pose_open(json: usize, bin: usize) -> i32 {
     run(|b| {
         let bytes = &b.bytes;
         let raw = bytes.get(json..json + bin).ok_or("invalid buffer")?;
-        let zones = serde_json::from_slice(&bytes[json + bin..]).map_err(|e| e.to_string())?;
-        b.rig = if json == 0 {
-            read_rig(raw, zones)?
+        let zones: Option<Vec<GameHitZone>> =
+            serde_json::from_slice(&bytes[json + bin..]).map_err(|e| e.to_string())?;
+        b.rig = std::sync::Arc::new(if json == 0 && zones.is_none() {
+            read_motion(raw)?
+        } else if json == 0 {
+            read_rig(raw, zones.unwrap_or_default())?
         } else {
             let doc = serde_json::from_slice(&bytes[..json]).map_err(|e| e.to_string())?;
-            read_document(&doc, raw, zones)?
-        };
+            read_document(&doc, raw, zones.unwrap_or_default())?
+        });
         b.bytes = serde_json::to_vec(&b.rig).map_err(|e| e.to_string())?;
+        Ok(b.bytes.len())
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn pose_store() -> i32 {
+    run(|b| {
+        let i = b
+            .saved
+            .iter()
+            .position(Option::is_none)
+            .unwrap_or(b.saved.len());
+        if i == b.saved.len() {
+            b.saved.push(None);
+        }
+        b.saved[i] = Some(b.rig.clone());
+        Ok(i)
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn pose_select(i: usize, release: bool) -> i32 {
+    run(|b| {
+        let slot = b.saved.get_mut(i).ok_or("unknown pose")?;
+        let rig = slot.as_ref().ok_or("released pose")?;
+        if release {
+            if std::sync::Arc::ptr_eq(&b.rig, rig) {
+                b.rig = Default::default();
+            }
+            *slot = None;
+        } else {
+            b.rig = rig.clone();
+        }
+        Ok(0)
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn pose_join() -> i32 {
+    run(|b| {
+        let mut next = (*b.rig).clone();
+        for &id in &b.input {
+            let set = b
+                .saved
+                .get(id as usize)
+                .and_then(Option::as_ref)
+                .ok_or("unknown motion")?;
+            next.attach(set)?;
+        }
+        b.bytes = serde_json::to_vec(&next).map_err(|e| e.to_string())?;
+        b.rig = std::sync::Arc::new(next);
         Ok(b.bytes.len())
     })
 }
