@@ -305,10 +305,10 @@ const clipOpening = (
   if (from.some((n, i) => n > to[i]!)) return;
   const room = owner.enclosed ? owner : wall.peer;
   const side = !owner.enclosed && wall.peer ? OPPOSITE[wall.side] : wall.side;
-  const part = { ...op, from, to, side };
+  const part = { ...op, from, to, side, enclosedRoom: room?.name };
   const peer =
     owner.enclosed && wall.peer
-      ? { room: wall.peer, part: { ...part, side: OPPOSITE[side] } }
+      ? { room: wall.peer, part: { ...part, side: OPPOSITE[side], enclosedRoom: wall.peer.name } }
       : null;
   return { part, room, peer };
 };

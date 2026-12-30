@@ -354,7 +354,7 @@ const emitEntrySconces = (t: TrimCtx): number => {
     if (op.kind !== 'door') continue;
     const y = op.to[1];
     if (y < 0 || y >= t.ctx.maxY) continue;
-    const prof = resolveRoomTrimProfile(t.ctx.grid, op.room, t.profile);
+    const prof = resolveRoomTrimProfile(t.ctx.grid, op.enclosedRoom, t.profile);
     const { tx, tz } = openingSpan(op);
     count += emitSingleSconce(t, op.from[0] - tx, y, op.from[2] - tz, op.side, prof);
     count += emitSingleSconce(t, op.to[0] + tx, y, op.to[2] + tz, op.side, prof);

@@ -283,11 +283,11 @@ const getRoomTrimIndex = (grid: StructureGrid, interiors: GridInteriors): RoomTr
 /** Resolve the TrimProfile for a named room, falling back to structure profile. */
 export const resolveRoomTrimProfile = (
   grid: StructureGrid,
-  roomName: string,
+  roomName: string | undefined,
   fallback: TrimProfile,
 ): TrimProfile => {
   const interiors = grid.interiors;
-  if (!interiors || interiors.length === 0) return fallback;
+  if (roomName === undefined || !interiors || interiors.length === 0) return fallback;
   return getRoomTrimIndex(grid, interiors).byRoomId.get(roomName) ?? fallback;
 };
 

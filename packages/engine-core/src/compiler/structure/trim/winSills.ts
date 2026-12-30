@@ -382,7 +382,7 @@ export const emitEntryCanopies = (t: TrimCtx): number => {
   let count = 0;
   for (const op of t.ctx.grid.openings) {
     if (op.kind !== 'door' && op.kind !== 'arch') continue;
-    const prof = resolveRoomTrimProfile(t.ctx.grid, op.room, t.profile);
+    const prof = resolveRoomTrimProfile(t.ctx.grid, op.enclosedRoom, t.profile);
     count += emitSingleCanopy(t, op, prof);
   }
   return count;

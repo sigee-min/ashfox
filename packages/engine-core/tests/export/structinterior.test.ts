@@ -265,18 +265,26 @@ const testInteriorTargetValidation = (): void => {
     assert.equal(audit.metrics.walkableCells, playableMeta.navigation.walkableCellCount);
     if (pass) assert.equal(audit.metrics.walkableReachRatio, 1);
   }
-  for (const mode of ['clear', 'blocked', 'rotated', 'arch']) {
+  for (const mode of ['clear', 'blocked', 'rotated', 'arch', 'scifi', 'turned', 'split']) {
+    const split = mode === 'split';
+    const scifi = split || mode === 'scifi' || mode === 'turned';
     const opening =
       mode === 'arch'
         ? 'arch { at = center; size = (3b, 2b); }'
-        : 'window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; }';
+        : `window { at = center; size = (${split ? 7 : 3}b, 2b); y_offset = 1b; glass = glass; }`;
     const floor = `floor ground { at = 0b; height = 5b;
-      room court { from = (1b, 7b); size = (7b, 5b); kind = courtyard; floor = floor; }
+      room court { from = (1b, 7b); size = (${split ? 13 : 7}b, 5b); kind = courtyard; floor = floor; }
       room hall { from = (1b, 1b); size = (7b, 7b); kind = hall; wall = wall; floor = floor;
-        ceiling = floor; interior { dna { arch = rustic; } } }
+        ceiling = floor; interior { dna { arch = ${scifi ? 'scifi' : 'rustic'}; } } }
+      ${
+        split
+          ? `room loft { from = (7b,1b); size = (7b,7b); kind = hall; wall = wall; floor = floor;
+        ceiling = floor; interior { dna { arch = rustic; } } }`
+          : ''
+      }
       facade hall.south { ${opening} } }`;
     const body =
-      mode === 'rotated'
+      mode === 'rotated' || mode === 'turned'
         ? `prefab unit { ${floor} } place unit { at = (13b, 0b, 2b); rotate = 90; }`
         : floor +
           (mode === 'blocked'
@@ -284,8 +292,37 @@ const testInteriorTargetValidation = (): void => {
             : '');
     const src = `ashfox 1 structure target_room { size = (18b, 8b, 18b);
       palette { wall = stone_bricks; floor = oak_planks; ${mode === 'arch' ? '' : 'glass = glass_pane;'} } ${body} }`;
-    const hall = compileInterior(src);
     const court = compileInterior(src.replace('hall.south', 'court.north'));
+    if (split || mode === 'scifi') {
+      // Sample the outward jamb at its foot and the deeper header above it.
+      const trim = new Set<string>();
+      for (const { positions, normals, textureId, uvs } of court.bakedMesh.batches) {
+        const tiles = court.bakedMesh.textures[textureId]!.surfaceTiles;
+        for (let i = 0; i < positions.length; i += 3) {
+          const x = positions[i],
+            y = positions[i + 1],
+            z = positions[i + 2];
+          if (x !== (split ? -5.25 : -6.25) && !(split && x === 2.25)) continue;
+          if (normals[i + 2] !== 1 || !((y === 2 && z === -0.875) || (y === 4 && z > -0.86)))
+            continue;
+          const u = uvs[(i / 3) * 2],
+            v = uvs[(i / 3) * 2 + 1];
+          const tile = tiles?.find(
+            ({ rect: [a, b, w, h] }) => u >= a && u <= a + w && v >= b && v <= b + h,
+          );
+          assert.equal(tile?.surface, x < 0 ? 'Block_scifi_rib' : 'ArchTimberTrimSurface');
+          trim.add(x + ',' + y);
+        }
+      }
+      assert.equal(trim.size, split ? 4 : 2);
+      if (split) continue;
+    }
+    const hall = compileInterior(src);
+    assert.deepEqual(court.lighting, hall.lighting);
+    assert.deepEqual(
+      court.grid.interiors![0]!.nbt_lowering.clearance,
+      hall.grid.interiors![0]!.nbt_lowering.clearance,
+    );
     assert.equal(court.audit.metrics.openingRatio, hall.audit.metrics.openingRatio);
     // The stud and jamb project south from z = -1 and sample the sunlit court.
     if (mode === 'clear' || mode === 'blocked') {
