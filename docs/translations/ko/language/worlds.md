@@ -221,7 +221,7 @@ place skywalk {
 
 ### district
 
-[물가 예제](../../../examples/districts/assets/worlds/shore.ashfox)는 부두와 능선을 배치합니다.
+[물가 예제](https://github.com/sigee-min/ashfox/tree/main/docs/examples/districts)는 부두와 능선을 배치합니다.
 부두는 숲 모듈 하나를 가져와 두 곳에 심습니다. 파일마다 UTF-16 코드 단위 20,000개까지 쓸 수 있습니다.
 
 모듈에서 `export district copse { … }`로 구역을 내보냅니다. 가져오기는 사용하는 모듈에 씁니다.

@@ -304,7 +304,7 @@ Exact ties follow the domain and then source name order.
 
 ### district
 
-The [waterfront example](../examples/districts/assets/worlds/shore.ashfox) places a quay and a ridge.
+The [waterfront example](https://github.com/sigee-min/ashfox/tree/main/docs/examples/districts) places a quay and a ridge.
 The quay imports one woodland and plants it twice. Each file gets its own 20,000 UTF-16 code units.
 
 In a module, write `export district copse { … }`. Put imports in the module that uses them.
