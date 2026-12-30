@@ -724,7 +724,7 @@ const posedBox = (vertices: Float64Array, pose: WorldPose): ModelAabb => {
 const posedBounds = (
   groups: Map<string, Float64Array>,
   poses: ReadonlyMap<string, WorldPose>,
-  chains?: NonNullable<LodAnalysis['regions']>['chains'],
+  chains?: ReadonlyMap<string, { driver: string }>,
 ) => {
   const points = new Map<string, Vec3[]>();
   for (const [id, vertices] of groups) {
@@ -738,6 +738,21 @@ const posedBounds = (
   return new Map([...points].map(([id, p]) => [id, partBounds(p)]));
 };
 
+// An unkeyed child may be welded into its moving ancestor. Compare
+// occupied motion frames, while posing the actual indexed bindings below.
+const detailFrames = (analysis: LodAnalysis) =>
+  new Map(analysis.details.map((p) => [p.binding!, { driver: p.driver }]));
+const missingFrame = (
+  source: Map<string, Float64Array>,
+  proxy: Map<string, Float64Array>,
+  analysis: LodAnalysis,
+) => {
+  const chains = detailFrames(analysis);
+  const frame = (id: string) => chains.get(id)?.driver ?? id;
+  const used = new Set([...proxy.keys()].map(frame));
+  return [...source.keys()].find((id) => !used.has(frame(id)));
+};
+
 const checkProjection = (
   compiled: CompiledGltf,
   doc: ProjectDocument,
@@ -745,8 +760,9 @@ const checkProjection = (
   middle: number,
   far: number,
   budget: ModelBudget | undefined,
-  regions: LodAnalysis['regions'],
+  analysis: LodAnalysis,
 ) => {
+  const { regions } = analysis;
   if (!budget || !('enforceLods' in budget) || (budget.kind !== 'vehicle' && !regions)) return;
   const source = meshVertices(compiled, near);
   const proxies = [middle, far].map((root) => meshVertices(compiled, root));
@@ -758,7 +774,7 @@ const checkProjection = (
       `Model "${doc.name}" LOD${tier + 1} ${part} (${budget.kind} budget of ${limits[tier]} triangles).`,
     );
   for (const [tier, proxy] of proxies.entries()) {
-    const missing = chains ? undefined : [...source.keys()].find((id) => !proxy.has(id));
+    const missing = chains ? undefined : missingFrame(source, proxy, analysis);
     if (missing !== undefined) throw problem(tier, `lost driver "${missing}"`);
     if (regions && stats.triangles[tier + 1]! > limits[tier]!)
       throw problem(
@@ -811,31 +827,32 @@ const projectionLoss = (
 
 // Score pre-weld parts against the indexed near mesh. A rigid attachment
 // moves with its own joint even when several joints share one silhouette.
-const figureProjection = (
-  compiled: BoundGltf,
-  doc: ProjectDocument,
-  chains: NonNullable<LodAnalysis['regions']>['chains'],
-) => {
+const outlineProjection = (compiled: BoundGltf, doc: ProjectDocument, analysis: LodAnalysis) => {
   const roots = compiled.document.scenes[0]!.nodes.filter(
     (i) => compiled.document.nodes[i]!.mesh !== undefined,
   );
   const source = meshVertices(compiled, ...roots);
+  const chains = analysis.regions?.chains ?? detailFrames(analysis);
   const samples = Array.from(samplePoses(doc), ([poses]) => ({
     poses,
     original: posedBounds(source, poses, chains),
   }));
   const drivers = [...new Set([...chains.values()].map((c) => c.driver))];
+  const tierFor = (tier: 1 | 2) => (analysis.regions ? tier : undefined);
   const project = (joint: string, vertices: Vec3[], tier: 1 | 2 = 1) => {
-    const driver = chains.get(joint)!.driver;
+    const driver = chains.get(joint)?.driver ?? joint;
     const points = projectedEndpoints(vertices);
     const covered: number[] = [];
+    let score = 0;
     const start = drivers.indexOf(driver) * samples.length;
     for (const [index, { poses, original }] of samples.entries()) {
       const near = original.get(driver);
       if (!near) continue;
       const box = posedBox(points, poses.get(joint) ?? IDENTITY_WORLD);
+      const [x, y, z] = box.max.map((v, i) => ((v - box.min[i]!) * pixelsPerMeter(tier)) / 16);
+      score = Math.max(score, x! * y! + y! * z! + z! * x!);
       for (let i = 0; i < 3; i++) {
-        const axis = endpointError(near, box, i, tier);
+        const axis = endpointError(near, box, i, tierFor(tier));
         if (!axis) continue;
         const { lo, hi, limit } = axis;
         const offset = 6 * (start + index) + 2 * i;
@@ -843,7 +860,7 @@ const figureProjection = (
         if (hi <= limit) covered.push(offset + 1);
       }
     }
-    return covered;
+    return { ends: covered, score };
   };
   return { project, capacity: 6 * drivers.length * samples.length };
 };
@@ -875,13 +892,13 @@ export const attachModelLods = (
   const lod = options.budget ?? MODEL_LOD;
   const analysis = analyzeModelLod(sourceDocument, lod);
   const { regions } = analysis;
-  const figure = regions && {
-    parts: regions.parts,
-    ...figureProjection(compiled, sourceDocument, regions.chains),
-  };
+  const projection =
+    regions || ('kind' in lod && lod.kind === 'vehicle' && !sourceDocument.states)
+      ? outlineProjection(compiled, sourceDocument, analysis)
+      : undefined;
   const candidates = sourceDocument.states
     ? [undefined]
-    : modelLod2Candidates(sourceDocument, lod, analysis, figure);
+    : modelLod2Candidates(sourceDocument, lod, analysis, projection);
   let middle: ProjectDocument | undefined;
   let loss: Error | undefined;
   for (const l2 of candidates) {
@@ -892,7 +909,7 @@ export const attachModelLods = (
         );
       return compiled;
     }
-    middle ??= buildModelLod1Document(sourceDocument, lod, analysis, figure);
+    middle ??= buildModelLod1Document(sourceDocument, lod, analysis, projection);
     const { assembled, l0Idx, l1Idx, l2Idx } = assembleModelLods(
       compiled,
       sourceDocument,
@@ -901,7 +918,15 @@ export const attachModelLods = (
       middle,
       l2,
     );
-    loss = checkProjection(assembled, sourceDocument, l0Idx, l1Idx, l2Idx, options.budget, regions);
+    loss = checkProjection(
+      assembled,
+      sourceDocument,
+      l0Idx,
+      l1Idx,
+      l2Idx,
+      options.budget,
+      analysis,
+    );
     if (!loss) return assembled;
   }
   throw loss;
