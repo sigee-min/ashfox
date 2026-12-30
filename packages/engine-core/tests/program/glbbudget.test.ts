@@ -244,7 +244,7 @@ for (const gap of [0, 2]) {
     );
 }
 const limbs = ['left_arm', 'right_arm', 'left_leg', 'right_leg'];
-for (const row of [2, 4, 'direct', 'leaf', 'lost'] as const) {
+for (const row of [2, 4, 6, 'direct', 'leaf', 'lost'] as const) {
   const count = typeof row === 'number' ? row : 0;
   const joints = count ? limbs : [...limbs, 'left_hand', 'right_hand'];
   const poses = [
@@ -261,7 +261,7 @@ for (const row of [2, 4, 'direct', 'leaf', 'lost'] as const) {
     ? bipedSource('BipedSkeleton', 'b', motion)
     : `ashfox 1 model b { import "std/model/rig/biped" as biped;
     settings { density=16; forward=north; profile = creature; } skeleton=biped.BipedSkeleton; ${motion} }`;
-  const horns = [-4, 3, -2, 1]
+  const horns = [-4, 3, -2, 1, -6, 5]
     .slice(0, count)
     .map((x, i) => `cube horn${i}{at=(${x}u,32.4u,0);size=(1u,5u,1u);surface=sf.h;}`);
   const bones = new Map<string, string>();
@@ -297,7 +297,7 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
     );
   const emit = exportModelProductToGlb(compileActors({ b: source })[0]!);
   if (row === 'lost') registerTest(assert.rejects(emit, /LOD2 .*_arm Z endpoint error .* at pose/));
-  else if (count === 4) registerTest(assert.rejects(emit, /"b".*LOD2.*horn.*60/));
+  else if (count === 6) registerTest(assert.rejects(emit, /"b".*LOD2.*horn.*60/));
   else
     registerTest(
       emit.then(({ bytes }) => {
@@ -318,6 +318,9 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
                 new Vector3().fromArray(positions, i * 3).multiplyScalar(16),
               );
             });
+            if (count === 4)
+              for (const x of [-4, 3, -2, 1])
+                assert.ok(xyz.some((p) => Math.abs(p.x - x) < 0.01 && p.y > 36));
             const raised = angles[0] === 110;
             for (const side of [-1, 1]) {
               if (!count) {
@@ -345,7 +348,8 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
       }),
     );
 }
-for (const variant of ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 'tight']) {
+const cases = ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 'tight'];
+for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate']) {
   const charts = [],
     rig = [],
     binds = [],
@@ -355,6 +359,8 @@ for (const variant of ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 
   const axis = new Vector3(1, 0, 0);
   const rotation = (a: number) => new Quaternion().setFromAxisAngle(axis, (a * Math.PI) / 180);
   const pose = new Map<string, Quaternion>();
+  const plate = variant === 'plate';
+  const far = variant === 'vanes' || variant === 'paws';
   const middle = ['root', 'wing', 'tight'].includes(variant);
   const driver = variant === 'root' ? 'root' : 'wing';
   const separate = driver === 'wing';
@@ -374,6 +380,15 @@ for (const variant of ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 
         ['stud' + x, driver, x, variant === 'tight' && x === 7 ? 19 : 11, -4, 5, 5, 4] as const,
     ),
   ] as const;
+  const tailRows =
+    variant === 'tail'
+      ? ([
+          ['tail0', 'root', -2, 94, 16, 4, 4, 16],
+          ['tail1', 'tail0', -2, 94, 32, 4, 4, 16],
+          ['tail2', 'tail1', -2, 94, 48, 4, 4, 16],
+          ['tail3', 'tail2', -2, 94, 64, 4, 4, 16],
+        ] as const)
+      : [];
   for (const s of middle ? [0] : [0, -1, 1]) {
     const rows = s
       ? ([
@@ -382,49 +397,67 @@ for (const variant of ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 
           ['hand', 'arm', 24, 84, -10, 20, 16, 20],
           ['leg', 'root', 4, 48, -12, 20, 40, 24, 15],
           ['shin', 'leg', 4, 14, -12, 20, 34, 24],
-          ['foot', 'leg', 4, 0, -12, 20, 14, 24],
+          variant === 'paws'
+            ? (['foot', 'leg', 3, 0, -15, 22, 16, 28] as const)
+            : (['foot', 'leg', 4, 0, -12, 20, 14, 24] as const),
           ['wing', 'root', 16, 118, 16, 42, 64, 8, 18],
           ['fan', 'wing', 58, 118, 16, 36, 64, 8],
-          ['tip', 'wing', 94, 118, 16, 32, 64, 8],
+          ['tip', 'wing', 94, 118, 16, 32, 64, far ? 1 : 8, far ? 28 : 0],
           ['horn', 'head', 10, 202, -6, 10, 22, 12],
         ] as const)
       : middle
         ? panel
         : ([
             ['root', 'none', -24, 88, -16, 48, 32, 32],
-            ['torso', 'root', -24, 120, -16, 48, 42, 32],
-            ['collar', 'root', -16, 162, -12, 32, 8, 24],
+            ['torso', 'root', plate ? -40 : -24, 120, -16, plate ? 80 : 48, plate ? 4 : 42, 32],
+            ['collar', 'root', -16, plate ? 124 : 162, -12, 32, plate ? 46 : 8, 24],
             ['head', 'root', -20, 170, -18, 40, 32, 36],
+            ...tailRows,
           ] as const);
     for (const [name, base, left, y, z, w, h, d, pitch = 0] of rows) {
       const side = s < 0 ? 'L' : s ? 'R' : '';
       const id = name + side,
         parent = base + (['arm', 'wing', 'leg'].includes(base) ? side : '');
       const x = s < 0 ? -left - w : left;
+      const tail = name.startsWith('tail');
       const role = ['head', 'root'].includes(id) ? id : id === 'torso' ? 'spine' : 'prop';
       const angle =
         middle && id === driver ? -12 : variant === 'lost' && id === 'torso' ? 45 : s * pitch;
       charts.push(`chart c${id}{layout=box;fill=b;pattern gradient{to=g;axis=y;soft=0.2;}}`);
-      rig.push(`joint ${id}{parent=${parent};role=${role};channels=rotation;}`);
-      binds.push(`bind ${id}{parent_origin=(0,${!middle && angle ? y + h : 0}u,0);}`);
+      rig.push(`joint ${id}{parent=${parent};role=${tail ? 'tail' : role};channels=rotation;}`);
+      const tip = far && name === 'tip';
+      const origin = tail
+        ? id === 'tail0'
+          ? '96u,16u'
+          : '0,16u'
+        : tip
+          ? '0,16.875u'
+          : `${!middle && angle ? y + h : 0}u,0`;
+      binds.push(`bind ${id}{parent_origin=(0,${origin});}`);
       links.push(`bind bone ${id} to sk.${id};`);
       const gap = variant === 'compact' && name === 'arm' ? 0.05 : 0;
       const fringe = variant === 'overflow' && name === 'arm';
       const studs = Array.from(
-        { length: middle ? 0 : fringe ? 9 : 4 },
+        { length: middle || tail ? 0 : fringe ? 9 : 4 },
         (_, i) =>
-          `cube pin${i}{at=(${fringe ? s * (i + 1) * 2 : x + i * 2}u,${y + 3}u,${fringe ? -17 : z > 0 ? z + d : z - 1 - (i ? 0 : gap)}u);size=(1u,1u,1u);surface=sf.gold;}`,
+          `cube pin${i}{at=(${fringe ? s * (i + 1) * 2 : x + i * 2 + (tip ? 1 : 0)}u,${y + 3}u,${fringe ? -17 : tip ? z + 0.75 : z > 0 ? z + d : z - 1 - (i ? 0 : gap)}u);size=(1u,1u,1u);surface=sf.gold;}`,
       );
       parts.push(
         `bone ${id}{cube main{at=(${x}u,${y}u,${z}u);size=(${w}u,${h}u,${d}u);surface=sf.c${id};}${studs.join(' ')}}`,
       );
+      if (plate && id === 'torso')
+        tracks.push('track torso.rotation{key 0s=(0,15deg,0) linear;key 1s=(0,0,0) linear;}');
+      if (tail)
+        tracks.push(
+          `track ${id}.rotation{key 0s=(0,0,0) linear;key 0.28s=(0,${name === 'tail1' ? 42 : 1}deg,0) linear;}`,
+        );
       if (!angle) continue;
       tracks.push(`track ${id}.rotation{key 0s=(0,0,0) linear;key 1s=(${angle}deg,0,0) linear;}`);
       pose.set(id, rotation(angle));
     }
   }
   const source = `ashfox 1 model b {
-    settings{density=16;forward=north;profile=creature;budget_profile=${middle ? 'rigged_medium' : 'rigged_large'};}
+    settings{density=16;forward=north;profile=creature;budget_profile=${middle || far ? 'rigged_medium' : 'rigged_large'};}
     resource Frame:rig_contract{${rig.join(' ')}}
     skeleton Bones:Frame{${binds.join(' ')}} skeleton=Bones;
     surface Coat{material=opaque;texture atlas{density=2;atlas=(1024px,1024px);background=bg;background_alpha=255;palette{bg=#101010;b=(#156979,#3CA4B1,#9ADBDA);g=(#B65F1B,#FFBB40,#FFE997);}${charts.join(' ')}${middle ? '' : 'chart gold{layout=box;fill=g;}'}}}
@@ -442,8 +475,6 @@ for (const variant of ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 
       ),
     );
   else if (variant === 'overflow') registerTest(assert.rejects(emit, /LOD2 requires .*192/));
-  else if (variant === 'lost')
-    registerTest(assert.rejects(emit, /LOD2 root Z endpoint error .* at pose/));
   else
     registerTest(
       emit.then(({ bytes }) => {
@@ -474,7 +505,38 @@ for (const variant of ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 
           }
           return;
         }
-        assert.equal(metrics.lod2Triangles, variant === 'compact' ? 60 : 72);
+        if (far) {
+          for (const pitch of [0, 14, 28]) {
+            pose.set('tipR', rotation(pitch));
+            const near = points(0),
+              proxy = points(2);
+            const outer = near.filter((p) => p.x > 125);
+            assert.ok(outer.length);
+            for (const point of outer) assert.ok(proxy.some((p) => p.distanceTo(point) < 1));
+            for (const side of [-1, 1]) assert.ok(proxy.some((p) => p.x * side > 3 && p.y < 1));
+          }
+          return;
+        }
+        if (plate || variant === 'lost') {
+          if (plate)
+            pose.set(
+              'torso',
+              new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 12),
+            );
+          const corner = plate ? new Vector3(40, 120, 16) : new Vector3(-24, -42, 16);
+          corner.applyQuaternion(pose.get('torso')!);
+          if (!plate) corner.y += 162;
+          for (const tier of [0, 2])
+            assert.ok(points(tier).some((p) => p.distanceTo(corner) < 0.01));
+          return;
+        }
+        if (variant === 'tail') {
+          pose.set('tail1', new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 6));
+          const tip = (tier: number) => Math.max(...points(tier).map((p) => p.z));
+          assert.ok(tip(0) - tip(2) < 1);
+          return;
+        }
+        assert.equal(metrics.lod2Triangles, 60);
         for (const tier of [0, 1, 2]) {
           const xyz = points(tier);
           for (const s of [-1, 1]) {

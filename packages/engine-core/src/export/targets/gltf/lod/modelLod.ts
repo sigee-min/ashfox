@@ -183,31 +183,36 @@ interface Detail extends ModelAabb {
 interface Region extends Detail {
   joint: BoneNode;
   driver: string;
+  binding: string;
 }
 
 // Resolve both source attachments and emitted joints in the original skeleton.
 // An independently animated attachment keeps its own outline.
-const figureChain = (doc: ProjectDocument, joint: BoneNode, animated: ReadonlySet<string>) => {
+const figureChain = (
+  doc: ProjectDocument,
+  joint: BoneNode,
+  animated: ReadonlySet<string>,
+  posed: boolean,
+) => {
   while (!joint.role && joint.parentId && !animated.has(joint.id)) {
     const parent = doc.scene.nodes[joint.parentId];
     if (parent?.kind !== 'bone') break;
     joint = parent;
   }
   let frame = joint;
+  // LOD1 and decoded coverage use the whole chain. A rigid far wall
+  // follows the first keyed frame on the way up that chain.
+  let binding: string | undefined;
   while (frame.parentId && frame.role !== 'head' && frame.role !== 'hips') {
-    if (
-      !frame.limb &&
-      frame.role !== 'neck' &&
-      frame.role !== 'chest' &&
-      frame.role !== 'spine' &&
-      animated.has(frame.id)
-    )
-      break;
+    if (!frame.limb && animated.has(frame.id)) {
+      if (posed) binding ??= frame.id;
+      if (frame.role !== 'neck' && frame.role !== 'chest' && frame.role !== 'spine') break;
+    }
     const parent = doc.scene.nodes[frame.parentId];
     if (parent?.kind !== 'bone' || parent.limb !== frame.limb) break;
     frame = parent;
   }
-  return { joint, driver: frame.id };
+  return { joint, driver: frame.id, binding: binding ?? frame.id };
 };
 
 export const figureRegions = (
@@ -224,7 +229,8 @@ export const figureRegions = (
   if (!anatomy && !('minJoints' in lod)) return;
   const chains = new Map<string, ReturnType<typeof figureChain>>();
   for (const node of Object.values(doc.scene.nodes))
-    if (node.kind === 'bone') chains.set(node.id, figureChain(doc, node, animated));
+    if (node.kind === 'bone')
+      chains.set(node.id, figureChain(doc, node, animated, 'enforceLods' in lod));
   const parts: Region[] = [];
   for (const p of analysis.parts.values()) {
     const node = doc.scene.nodes[p.id]!;
@@ -322,18 +328,17 @@ const visibleMasses = (
 const figureGroups = (parts: Region[], tier: 1 | 2, reach = 0) => {
   const chains = new Map<string, Region[]>();
   for (const part of parts) {
-    const list = chains.get(part.driver) ?? [];
+    const driver = tier === 2 ? part.binding : part.driver;
+    const list = chains.get(driver) ?? [];
     list.push(part);
-    chains.set(part.driver, list);
+    chains.set(driver, list);
   }
   const floor = envelope(parts).min[1];
   const scale = pixelsPerMeter(tier);
-  let islands = 0;
   const groups = [];
   for (const chain of chains.values()) {
     chain.sort((a, b) => area(b) - area(a) || compareText(a.node.id, b.node.id));
     for (const island of visibleMasses(chain, tier, reach)) {
-      islands++;
       const main = island[0]!;
       const crown = island.filter(
         (p) =>
@@ -342,7 +347,7 @@ const figureGroups = (parts: Region[], tier: 1 | 2, reach = 0) => {
           (p.max[1] - main.max[1]) * scale >= 1,
       );
       const feet = planted(island, floor);
-      const neck = island.filter((p) => p.joint.role === 'neck' && p.driver !== p.joint.id);
+      const neck = island.filter((p) => p.joint.role === 'neck' && p.binding !== p.joint.id);
       const separate =
         tier === 2 &&
         neck.some((p) => (p.max[1] - main.max[1]) * scale >= 1 + reach) &&
@@ -352,6 +357,8 @@ const figureGroups = (parts: Region[], tier: 1 | 2, reach = 0) => {
         parts: island.filter((p) => !removed.has(p)),
         tip: false,
         support: main.joint.limb === 'leg',
+        // A detached island has no rigid neighbour that can cover a missing wall.
+        detached: main !== chain[0],
       });
       if (separate) groups.push({ parts: neck, tip: false, support: false });
       for (const foot of feet) groups.push({ parts: foot, tip: false, support: true });
@@ -359,10 +366,10 @@ const figureGroups = (parts: Region[], tier: 1 | 2, reach = 0) => {
         groups.push({ parts: horn, tip: true, support: false });
     }
   }
-  return { groups, islands };
+  return groups;
 };
 
-type FigureGroup = ReturnType<typeof figureGroups>['groups'][number];
+type FigureGroup = ReturnType<typeof figureGroups>[number];
 
 const figureOutline = (
   regions: Region[],
@@ -375,7 +382,7 @@ const figureOutline = (
   const required = new Set(owners);
   const islands = new Map<Region, Region[]>();
   const floor = envelope(ordered).min[1];
-  for (const { parts } of figureGroups(ordered, 1).groups) {
+  for (const { parts } of figureGroups(ordered, 1)) {
     required.add(parts[0]!.node.id);
     for (const p of parts) {
       islands.set(p, parts);
@@ -817,6 +824,21 @@ const mergeContact = <T extends Detail>(
   return true;
 };
 
+// Only share a wall across overlapping rigid attachments. A touching
+// joint can mark the end of a limb, with a different binding on its edge.
+const rigidWall = (parts: Region[]) => {
+  if (parts.every((p) => p.joint.id === p.binding)) return true;
+  if (parts.some((p) => p.joint.limb || p.joint.role === 'neck')) return false;
+  return (
+    connectedGroups(
+      parts,
+      0,
+      (a, b) =>
+        a.joint === b.joint || axes.every((i) => a.min[i] < b.max[i] && b.min[i] < a.max[i]),
+    ).length === 1
+  );
+};
+
 // The outer wall is double-sided. At a planted support, reserve its sole
 // before the opposite wall. A tip needs the forward and lateral projections.
 const outlineFaces = (
@@ -824,11 +846,11 @@ const outlineFaces = (
   box: ModelAabb,
   group: FigureGroup,
   support: boolean,
-  gap: number,
+  reach: number,
 ): CubeFaceDirection[] => {
   const { parts, tip } = group;
   const joint = parts[0]!.joint;
-  const narrow = gap
+  const narrow = reach
     ? parts.some((p) => p.joint.role === 'lower_limb' || p.joint.role === 'neck')
     : joint.role === 'tail' ||
       joint.role === 'digit' ||
@@ -836,12 +858,20 @@ const outlineFaces = (
       joint.limb === 'wing';
 
   const vertical = CUBE_FACE_DIRECTIONS.filter((d) => d !== 'up' && d !== 'down');
-  const [axis] = projectCardinalBasis(doc.settings.forward).right;
+  const {
+    right: [axis],
+    forward: [along],
+  } = projectCardinalBasis(doc.settings.forward);
   const sign = box.min[axis] + box.max[axis] < 0 ? -1 : 1;
-  const [width, height, depth] = sub3(box.max, box.min);
-  if (tip || narrow || (support && height < Math.min(width, depth)))
+  const size = sub3(box.max, box.min);
+  // A rigid column narrower across the front than in profile can spend
+  // its rear wall at the last reach. Preserve both orthogonal projections.
+  const compact =
+    reach === 1 && !support && size[axis] < Math.min(size[along], size[1]) && rigidWall(parts);
+  const [width, height, depth] = size;
+  if (compact || tip || narrow || (support && height < Math.min(width, depth)))
     return [doc.settings.forward, vertical.find((d) => CUBE_FACE_FRAMES[d].normal[axis] === sign)!];
-  return vertical.filter((d) => (!gap && !support) || CUBE_FACE_FRAMES[d].normal[axis] !== -sign);
+  return vertical.filter((d) => (!reach && !support) || CUBE_FACE_FRAMES[d].normal[axis] !== -sign);
 };
 
 const capPriority = (joint: BoneNode) => {
@@ -850,10 +880,26 @@ const capPriority = (joint: BoneNode) => {
   return joint.role === 'head' ? 1 : 0;
 };
 
-const figureCaps = (groups: FigureGroup[], boxes: ModelAabb[], gap: number) => {
+// A centre plane turns edge-on in profile. Spend spare walls on
+// the thinnest silhouettes before optional caps, outermost first.
+const profileFace = (box: ModelAabb, axis: number, i: number) => {
+  const extent = sub3(box.max, box.min);
+  const side = axes.filter((a) => a !== axis).sort((a, b) => extent[a] - extent[b])[0]!;
+  if (!extent[side] || extent[axis]! * pixelsPerMeter(2) < 1) return [];
+  const sign = box.min[side] + box.max[side] < 0 ? -1 : 1;
+  const face = CUBE_FACE_DIRECTIONS.find((d) => CUBE_FACE_FRAMES[d].normal[side] === sign)!;
+  const size = Math.abs(box.min[side] + box.max[side]);
+  // Compare the exposed side area to the two ends of the strip.
+  // Both areas contain the same thickness.
+  const priority = Math.max(...extent) / (2 * extent[side]);
+  return [{ i, face, size, priority, required: false }];
+};
+
+const extraFaces = (groups: FigureGroup[], boxes: ReturnType<typeof fitOutline>[], gap: number) => {
   return groups
     .flatMap(({ parts }, i) => {
       const box = boxes[i]!;
+      if (box.plane) return rigidWall(parts) ? profileFace(box, box.plane.axis, i) : [];
       const neighbours = boxes.filter((other) => other !== box && touches(box, other, gap));
       const limb = parts[0]!.joint.limb;
       const end = limb || groups[i]!.support ? 'down' : 'up';
@@ -863,7 +909,12 @@ const figureCaps = (groups: FigureGroup[], boxes: ModelAabb[], gap: number) => {
         if (
           neighbours.some(
             (other) =>
-              groups[boxes.indexOf(other)]!.parts[0]!.driver === parts[0]!.driver &&
+              groups[boxes.indexOf(other)]!.parts.every((p) => p.joint === parts[0]!.joint) &&
+              parts.every((p) => p.joint === parts[0]!.joint) &&
+              other.min[0] <= box.min[0] &&
+              other.max[0] >= box.max[0] &&
+              other.min[2] <= box.min[2] &&
+              other.max[2] >= box.max[2] &&
               (face === 'down' ? other.max[1] === box.min[1] : other.min[1] === box.max[1]),
           )
         )
@@ -887,9 +938,8 @@ const fitOutline = (box: ModelAabb, gap: number, support: boolean, tip: boolean)
   if (gap && !support && !tip) {
     const axis = axes.find((i) => max[i] - min[i] <= 2 * gap);
     if (axis !== undefined) {
-      min[axis] = max[axis] = (max[axis] + min[axis]) / 2;
       const plane = CUBE_FACE_DIRECTIONS.find((d) => CUBE_FACE_FRAMES[d].normal[axis] === 1)!;
-      return { min, max, plane };
+      return { min, max, plane: { face: plane, axis } };
     }
   }
   return { min, max };
@@ -903,17 +953,22 @@ const figureFaces = (
 ) => {
   const gap = reach / pixelsPerMeter(2);
   const boxes = groups.map((g) =>
-    fitOutline(envelope(g.parts), gap, g.support, g.tip && connectedGroups(g.parts).length === 1),
+    fitOutline(
+      envelope(g.parts),
+      g.detached ? 0 : gap,
+      g.support,
+      g.tip && connectedGroups(g.parts).length === 1,
+    ),
   );
   const faces = groups.map((group, i) => {
     const box = boxes[i]!;
-    if (box.plane) return [box.plane];
+    if (box.plane) return [box.plane.face];
     return outlineFaces(
       doc,
       box,
       group,
       group.support && (gap > 0 || boxes.some((other) => other !== box && touches(other, box))),
-      gap,
+      group.detached ? 0 : reach,
     );
   });
   const walls = faces.reduce((sum, f) => sum + f.length, 0);
@@ -922,10 +977,10 @@ const figureFaces = (
   if (walls * 2 > budget) return { groups, boxes, faces, gap };
   // Reserve the larger allowance for coverage. Optional faces keep the shared target.
   const spare = Math.floor(Math.min(budget, MODEL_LOD.maxLod2Triangles) / 2) - walls;
-  const caps = figureCaps(groups, boxes, gap).filter((c) => !boxes[c.i]!.plane);
-  for (const [rank, { i, face, required }] of caps.entries())
+  const extras = extraFaces(groups, boxes, gap);
+  for (const [rank, { i, face, required }] of extras.entries())
     if (required || rank < spare) faces[i]!.push(face);
-  let extra = spare - caps.length;
+  let extra = spare - extras.length;
   for (const [i, group] of groups.entries()) {
     if (extra <= 0 || group.tip || boxes[i]!.plane) continue;
     for (const d of CUBE_FACE_DIRECTIONS) {
@@ -937,28 +992,26 @@ const figureFaces = (
   return { groups, boxes, faces, gap };
 };
 
-function* farFigure(doc: ProjectDocument, parts: Region[], budget: number) {
+function* farFigure(doc: ProjectDocument, parts: Region[], budget: number, posed: boolean) {
   // Preserve the first resolution that fits the shared target. Only consider
   // costlier outlines if the compact ones cannot cover the sampled poses.
   const expanded: { plan: ReturnType<typeof figureFaces>; triangles: number }[] = [];
-  const exact = figureGroups(parts, 2);
-  let plan;
-  let fits = false;
+  let smallest: (typeof expanded)[number] | undefined;
   for (const reach of [0, ...reaches]) {
-    const { groups, islands } = reach ? figureGroups(parts, 2, reach) : exact;
-    if (reach && islands >= exact.islands) continue;
+    const groups = figureGroups(parts, 2, reach);
+    // Without sampled validation, a reach can only fit a real subpixel bridge.
+    if (reach && !posed && groups.every((g) => connectedGroups(g.parts).length === 1)) continue;
     groups.sort((a, b) => Number(a.tip) - Number(b.tip));
-    if (groups.length * 2 > budget && reach < 1) continue;
-    plan = figureFaces(doc, groups, budget, reach);
+    // Even identical islands can change their wall count, plane thickness
+    // or joint bindings. Let the decoded pose check decide each fit.
+    const plan = figureFaces(doc, groups, budget, reach);
     const triangles = plan.faces.reduce((n, f) => n + 2 * f.length, 0);
+    if (!smallest || triangles < smallest.triangles) smallest = { plan, triangles };
     if (triangles > budget) continue;
-    fits = true;
-    if (triangles <= MODEL_LOD.maxLod2Triangles) {
-      yield plan;
-      if (budget <= MODEL_LOD.maxLod2Triangles) return;
-    } else expanded.push({ plan, triangles });
+    if (triangles <= MODEL_LOD.maxLod2Triangles) yield plan;
+    else expanded.push({ plan, triangles });
   }
-  if (!fits) yield plan ?? figureFaces(doc, exact.groups, budget, 0);
+  if (smallest && smallest.triangles > budget) yield smallest.plan;
   for (const candidate of expanded.sort((a, b) => a.triangles - b.triangles)) yield candidate.plan;
 }
 
@@ -974,6 +1027,10 @@ const outlinePlan = (
     right: [axis],
   } = projectCardinalBasis(ctx.doc.settings.forward);
   const { parts } = group;
+  if (box.plane && faces.length === 1) {
+    const { axis } = box.plane;
+    box.min[axis] = box.max[axis] = (box.min[axis] + box.max[axis]) / 2;
+  }
   const end = parts.find((p) => p.joint.role === 'end_limb');
   const neck = gap && parts.find((p) => p.joint.role === 'neck');
   // Only a full-height front or back wall can carry the span below a lateral cut.
@@ -1006,7 +1063,7 @@ const appendFigure = (ctx: Lod2Ctx, plan: ReturnType<typeof figureFaces>, budget
     const color = regionColor(ctx, group.parts);
     for (const wall of outlinePlan(ctx, group, boxes[i]!, faces[i]!, gap)) {
       boxFaces(ctx, wall, color, [wall.face]);
-      bindFarVertices(ctx, skin, group.parts[0]!.driver, wall.binding);
+      bindFarVertices(ctx, skin, group.parts[0]!.binding, wall.binding);
     }
     if (ctx.indices.length / 3 > budget) ctx.missing ??= group.parts[0]!.node.id;
   }
@@ -1337,7 +1394,7 @@ export function* modelLod2Candidates(
   const budget = regions && !('enforceLods' in lod) ? target : lod.maxLod2Triangles;
   const rasters: Lod2Ctx['rasters'] = new Map();
   const colorsCache: Lod2Ctx['colorsCache'] = new Map();
-  const plans = regions && farFigure(document, regions, budget);
+  const plans = regions && farFigure(document, regions, budget, 'enforceLods' in lod);
   for (;;) {
     const plan = plans?.next();
     if (plan?.done) return;
