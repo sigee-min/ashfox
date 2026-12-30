@@ -57,11 +57,13 @@ registerTest(
         const renderer = new THREE.WebGLRenderer(), scene = new THREE.Scene(), root = new THREE.Group();
         root.userData.worldMeta = { size: 64, atmosphere, worldState: { defaultStage: 'noon', timeStages } };
         const air = createAshfoxWorldAtmosphere(scene, renderer);
-        air.attach(root, new THREE.PerspectiveCamera());
+        const camera = new THREE.PerspectiveCamera();
+        air.attach(root, camera);
         air.setEnabled(true);
         const u = (scene.getObjectByName('ashfoxWorldSky') as any).material.uniforms;
         const out = timeStages.map((stage) => {
           air.setStage(stage);
+          renderer.render(scene, camera);
           const a = air.getWaterEnv().aerial!;
           const basis = [a.uAerialHorizonBase, a.uAerialHorizonRayleigh, a.uAerialHorizonMie, a.uAerialUpperRayleigh];
           return {
@@ -125,6 +127,17 @@ registerTest(
       `ashfoxEvalAerialFog(40.0, 120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 1.0, 0.0)`,
       `ashfoxEvalAerialFog(40.0, 120.0, 2.0, 2.0, 0.0, 0.002, 0.015, 0.0, 0.0, vec3(0.45,0.58,0.75), 0.0, 1.0)`,
     ];
+    // Reversing 10 m/s for five seconds is offset by a 100 m observer translation.
+    const drift = skyExprs.length;
+    for (const [x, wind] of [
+      [0, 1],
+      [100, -1],
+      [0, -1],
+    ] as const) {
+      skyExprs.push(
+        `ashfoxEvalCloudVolume(32,4,vec3(${gf(x)},0.0,0.0),normalize(vec3(0.35,0.55,0.75)),${gv(sunDir(40))},vec3(1.0),vec3(0.6,0.72,0.85),vec3(0.18,0.38,0.72),0.65,1.0,1.0,220.0,5.0,vec2(${gf(wind)},0.0),10.0,3)`,
+      );
+    }
     const clearDists = [0, 39.99, 40, 40.01, 100, 256, 1000] as const;
     const oracleRays = [
       [2, 2],
@@ -209,6 +222,12 @@ registerTest(
     );
     assert.deepEqual([...cZero!], [0, 0, 0, 0]);
     assert.ok(c3![3]! > 0);
+    const [east, translated, west] = skyRows!.slice(drift, oracleBase);
+    assert.ok(
+      east!.every((v, i) => Math.abs(v - translated![i]!) < 1e-4),
+      'cloud advection',
+    );
+    assert.ok(Math.abs(east![3]! - west![3]!) > 1e-4, 'wind changes cloud opacity');
     assert.ok(lum(caveAir!) < lum(dryAir!) * 0.2);
     oracleRays.forEach(([cy, wy], ri) => {
       clearDists.forEach((d, di) => {
