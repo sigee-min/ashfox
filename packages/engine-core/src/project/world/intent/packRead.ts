@@ -5,12 +5,7 @@
  */
 import { deepFreeze } from '../../../immutable';
 import { bindLookBlock, parseLookBlock } from '../../directory/lookDecl';
-import type {
-  AshfoxExpr,
-  AshfoxImportStmt,
-  AshfoxNamedBlock,
-  AshfoxTopDecl,
-} from '../../program/syntax/blockAst';
+import type { AshfoxExpr, AshfoxImportStmt, AshfoxNamedBlock } from '../../program/syntax/blockAst';
 import { parseAshfoxTokens } from '../../program/syntax/blockParser';
 import {
   lexProgramSource,
@@ -182,23 +177,18 @@ const readOwnExport = (cursor: Cursor): OwnExport | null => {
   const start = consume(cursor).span;
   const kind = consume(cursor);
   const name = consume(cursor).value;
-  if (Object.hasOwn(BODIES, kind.value) && isSymbol(cursor, '{')) {
-    consume(cursor);
-    const body = readBody(cursor, kind.value, name, start);
-    return { kind, name, span: body.span, body };
-  }
-  if (!expectSymbol(cursor, '=', `Write export ${kind.value} ${name} = <target>;.`)) {
+  const direct = Object.hasOwn(BODIES, kind.value) && isSymbol(cursor, '{');
+  if (!direct && !expectSymbol(cursor, '=', `Write export ${kind.value} ${name} = <target>;.`)) {
     skipStatement(cursor);
     return null;
   }
   const file = current(cursor).kind === 'string' ? consume(cursor).value : undefined;
-  const ref = file === undefined ? readRef(cursor) : null;
-  // A structure states facts of its building after the file it names.
-  if (file !== undefined && kind.value === 'structure' && isSymbol(cursor, '{')) {
+  if (direct || (file !== undefined && kind.value === 'structure' && isSymbol(cursor, '{'))) {
     consume(cursor);
     const body = readBody(cursor, kind.value, name, start);
     return { kind, name, span: body.span, file, body };
   }
+  const ref = file === undefined ? readRef(cursor) : null;
   const end = expectSymbol(cursor, ';', `End export "${name}" with ";".`);
   if (!end || (file === undefined && !ref)) {
     skipStatement(cursor);
@@ -233,10 +223,10 @@ const parseModule = (
   source: string,
   path: string,
   diags: WorldIntentDiagnostic[],
-  fail: DiagSink,
+  lex = lexProgramSource(source),
 ) => {
   const before = diags.length;
-  const lex = lexProgramSource(source);
+  const fail = createDiagSink(path, diags);
   for (const d of lex.diagnostics)
     fail(d.code, d.message, d.span, d.hint ?? 'Fix the lexer error.');
   if (diags.length > before) return null;
@@ -245,7 +235,18 @@ const parseModule = (
   const parsed = parseAshfoxTokens(rest, source, path);
   diags.push(...parsed.diagnostics.map((d) => ({ ...d, path })));
   const top = parsed.file?.top;
-  return top ? { own, top } : null;
+  if (!top) return null;
+  const imports = top.block.statements.filter((stmt) => stmt.kind === 'import');
+  const exports = top.block.statements.filter((stmt) => stmt.kind === 'export');
+  const named = new Map<string, AshfoxNamedBlock[]>();
+  for (const { declaration } of exports) {
+    const { name } = declaration;
+    if (name === null) continue;
+    const group = named.get(name);
+    if (group) group.push(declaration);
+    else named.set(name, [declaration]);
+  }
+  return { source, own, top, imports, exports, named };
 };
 
 interface ReadState<G extends WorldSolvedStructure> {
@@ -253,7 +254,8 @@ interface ReadState<G extends WorldSolvedStructure> {
   readonly module: string;
   readonly host: WorldPackHost<G>;
   readonly imports: Record<string, string>;
-  readonly specifiers: Pick<AshfoxImportStmt, 'alias' | 'path'>[];
+  readonly specifiers: readonly AshfoxImportStmt[];
+  readonly open: (path: string, source: string) => ReturnType<typeof parseModule>;
   readonly exports: { readonly entry: WorldPackExport; readonly offset: number }[];
   readonly content: Record<string, WorldPackContent<G>>;
   readonly names: Set<string>;
@@ -363,13 +365,13 @@ const terrainPreset = <G extends WorldSolvedStructure>(
 
 const importsOf = (
   path: string,
-  { block }: AshfoxTopDecl,
+  imports: readonly AshfoxImportStmt[],
   resolve = resolveImportPath,
 ): Record<string, string> =>
   Object.fromEntries(
-    block.statements.flatMap((stmt) => {
-      const target = stmt.kind === 'import' ? resolve(path, stmt.path) : null;
-      return stmt.kind === 'import' && target !== null ? [[stmt.alias, target]] : [];
+    imports.flatMap(({ alias, path: specifier }) => {
+      const target = resolve(path, specifier);
+      return target === null ? [] : [[alias, target]];
     }),
   );
 
@@ -392,8 +394,9 @@ const openRef = <G extends WorldSolvedStructure>(
     state.fail('world.pack-missing', msg, span, `Load "${path}" or fix the import path.`);
     return null;
   }
-  const opened = parseModule(source, path, state.diags, createDiagSink(path, state.diags));
-  return opened && { ...opened, path, name: parts[parts.length - 1]!, written };
+  const opened = state.open(path, source);
+  const name = parts[parts.length - 1]!;
+  return opened && { ...opened, path, name, written, declarations: opened.named.get(name) ?? [] };
 };
 
 /** A layer names a surface or a full-cube block design. */
@@ -403,11 +406,9 @@ const readBlockRef = <G extends WorldSolvedStructure>(
 ): WorldBlockRef | null => {
   const opened = openRef(state, ref);
   if (!opened) return null;
-  const { path, name, written, top } = opened;
+  const { path, name, written, declarations } = opened;
   const { span } = ref;
-  for (const stmt of top.block.statements) {
-    if (stmt.kind !== 'export' || stmt.declaration.name !== name) continue;
-    const design = stmt.declaration.typedDesign;
+  for (const { typedDesign: design } of declarations) {
     if (design?.schema === 'surface') return { path, name, schema: design.schema };
     if (design?.schema !== 'block') continue;
     if (design.value.form === 'full') return { path, name, schema: design.schema };
@@ -427,12 +428,9 @@ const readPreset = <G extends WorldSolvedStructure>(
 ): WorldContentRef | null => {
   const opened = openRef(state, ref);
   if (!opened) return null;
-  const { path, name, top } = opened;
-  const isPreset = top.block.statements.some(
-    (stmt) =>
-      stmt.kind === 'export' &&
-      stmt.declaration.name === name &&
-      stmt.declaration.typedDesign?.schema === 'ambience_preset',
+  const { path, name, declarations } = opened;
+  const isPreset = declarations.some(
+    ({ typedDesign }) => typedDesign?.schema === 'ambience_preset',
   );
   if (isPreset) return { path, name };
   const msg = `"${path}" has no ambience_preset design "${name}".`;
@@ -473,17 +471,15 @@ const fileDesign = <G extends WorldSolvedStructure>(
   span: SourceSpan,
 ): string | null | undefined => {
   const [alias, name] = ref.split('.');
-  const file = name === undefined ? undefined : imports[alias!];
-  const source = file === undefined ? undefined : state.host.read(file);
+  if (name === undefined) return undefined;
+  const file = imports[alias!];
+  if (file === undefined) return undefined;
+  const source = state.host.read(file);
   if (source === undefined || programTopKind(source) !== 'structure') return undefined;
-  const opened = parseModule(source, file!, state.diags, createDiagSink(file!, state.diags));
-  const declared = opened?.top.block.statements.some(
-    (stmt) =>
-      stmt.kind === 'export' &&
-      stmt.declaration.name === name &&
-      stmt.declaration.blockKind === 'design' &&
-      !stmt.declaration.typedDesign,
-  );
+  const declared = state
+    .open(file, source)
+    ?.named.get(name)
+    ?.some(({ blockKind, typedDesign }) => blockKind === 'design' && !typedDesign);
   if (declared) return `${file}#${name}`;
   const msg = `"${file}" has no design "${name}".`;
   state.fail('world.pack-missing-export', msg, span, `Export design ${name} { } there.`);
@@ -499,14 +495,12 @@ const followExport = <G extends WorldSolvedStructure>(
 ): (WorldContentRef & { readonly file?: string; readonly object?: string }) | null => {
   const opened = openRef(state, ref);
   if (!opened) return null;
-  const { path, name, written, own, top } = opened;
+  const { path, name, written, own, declarations } = opened;
   const { span } = ref;
   state.refers.add(path);
   const entry = own.find((candidate) => candidate.name === name);
   let kind = entry?.kind.value;
-  for (const stmt of top.block.statements) {
-    if (stmt.kind !== 'export' || stmt.declaration.name !== name) continue;
-    const { blockKind, typedDesign } = stmt.declaration;
+  for (const { blockKind, typedDesign } of declarations) {
     // Of the plain blocks only a look is an export by its own kind.
     const plain = blockKind === 'look' ? blockKind : `a ${blockKind} block`;
     kind = typedDesign ? (designKind(typedDesign.schema) ?? typedDesign.schema) : plain;
@@ -519,27 +513,22 @@ const followExport = <G extends WorldSolvedStructure>(
     state.fail('world.wrong-export-kind', msg, span, `Name a ${kinds.join(' or ')} export.`);
   } else if (entry?.ref === undefined) {
     return { path, name, file: entry?.file };
-  } else if (
-    kind === 'prop' &&
-    fileDesign(state, importsOf(path, top, state.host.resolve), entry.ref, span)
-  ) {
-    return {
-      path,
-      name,
-      object: fileDesign(state, importsOf(path, top, state.host.resolve), entry.ref, span)!,
-    };
-  } else if (seen.has(`${path} ${name}`)) {
+  } else {
+    const imports = importsOf(path, opened.imports, state.host.resolve);
+    const object = kind === 'prop' && fileDesign(state, imports, entry.ref, span);
+    if (object) return { path, name, object };
+    const key = `${path} ${name}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      return followExport(
+        { ...state, path, imports },
+        { parts: entry.ref.split('.'), span },
+        kinds,
+        seen,
+      );
+    }
     const msg = `"${written}" forwards back to itself in a cycle.`;
     state.fail('world.pack-cyclic-export', msg, span, `Point "${name}" to a concrete export.`);
-  } else {
-    seen.add(`${path} ${name}`);
-    const next = { parts: entry.ref.split('.'), span };
-    return followExport(
-      { ...state, path, imports: importsOf(path, top, state.host.resolve) },
-      next,
-      kinds,
-      seen,
-    );
   }
   return null;
 };
@@ -890,7 +879,7 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
   const diags: WorldIntentDiagnostic[] = [];
   const fail = createDiagSink(path, diags);
   const failed = () => deepFreeze({ pack: null, diagnostics: diags });
-  const opened = parseModule(source, path, diags, fail);
+  const opened = parseModule(source, path, diags);
   if (!opened) return failed();
   const { own, top } = opened;
   if (top.kind !== 'module') {
@@ -898,12 +887,31 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
     fail('world.invalid-pack', msg, top.span, 'Write ashfox 1 module <name> { ... }.');
     return failed();
   }
+  const modules = new Map([[path, opened]]);
+  const imports = importsOf(path, opened.imports, host.resolve);
   const state: ReadState<G> = {
     path,
     module: top.name,
     host: { ...host, read: (file) => (file === path ? source : host.read(file)) },
-    imports: importsOf(path, top, host.resolve),
-    specifiers: [],
+    imports,
+    open(file, text) {
+      const parsed = modules.get(file);
+      if (parsed?.source === text) return parsed;
+      const next = parseModule(text, file, diags);
+      if (next) modules.set(file, next);
+      return next;
+    },
+    specifiers: opened.imports.filter(({ alias, path, pathSpan }) => {
+      if (Object.hasOwn(imports, alias)) return true;
+      const msg = `Import "${path}" is not a relative .ashfox path or a declared library export.`;
+      fail(
+        'world.invalid-import',
+        msg,
+        pathSpan,
+        'Import a declared library export or a relative file.',
+      );
+      return false;
+    }),
     exports: [],
     content: {},
     names: new Set(),
@@ -911,23 +919,8 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
     diags,
     fail,
   };
-  for (const stmt of top.block.statements) {
-    if (stmt.kind !== 'import') continue;
-    if (!Object.hasOwn(state.imports, stmt.alias)) {
-      const msg = `Import "${stmt.path}" is not a relative .ashfox path or a declared library export.`;
-      fail(
-        'world.invalid-import',
-        msg,
-        stmt.pathSpan,
-        'Import a declared library export or a relative file.',
-      );
-      continue;
-    }
-    state.specifiers.push({ alias: stmt.alias, path: stmt.path });
-  }
   for (const entry of own) readOwn(state, entry);
-  for (const stmt of top.block.statements) {
-    if (stmt.kind !== 'export') continue;
+  for (const stmt of opened.exports) {
     try {
       readBlockExport(state, stmt.declaration);
     } catch (error) {
@@ -951,13 +944,12 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
  * writes no export of a pack's own forms.
  */
 export const readWorldPackImports = (source: string, path: string) => {
-  const { tokens } = lexProgramSource(source);
+  const lex = lexProgramSource(source);
+  const { tokens } = lex;
   if (!tokens.some((_, at) => startsOwnExport(tokens, at))) return null;
   const diagnostics: WorldIntentDiagnostic[] = [];
-  const opened = parseModule(source, path, diagnostics, createDiagSink(path, diagnostics));
-  const imports = opened?.top.block.statements.flatMap((stmt) =>
-    stmt.kind === 'import' ? [stmt.path] : [],
-  );
+  const opened = parseModule(source, path, diagnostics, lex);
+  const imports = opened?.imports.map((stmt) => stmt.path);
   const files = opened?.own.flatMap(({ file }) => (file === undefined ? [] : [file]));
   const named = [...(imports ?? []), ...(files ?? [])];
   return { id: opened?.top.name ?? '', imports: [...new Set(named)], diagnostics };
