@@ -5,6 +5,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { Matrix4, Quaternion, Vector3 } from 'three';
 import { MeshoptDecoder } from 'meshoptimizer';
 
 const GLB_MAGIC = 0x46546c67;
@@ -41,6 +42,7 @@ export interface GlbBufferView {
 }
 
 export interface GlbNode {
+  readonly skin?: number;
   readonly name?: string;
   readonly mesh?: number;
   readonly children?: readonly number[];
@@ -147,7 +149,7 @@ export interface GlbDoc {
   readonly buffers?: readonly { readonly byteLength: number }[];
   readonly accessors: readonly GlbAccessor[];
   readonly bufferViews: readonly GlbBufferView[];
-  readonly skins?: readonly unknown[];
+  readonly skins?: readonly { joints: number[]; inverseBindMatrices: number }[];
 }
 
 export interface ParsedGlb<T = GlbDoc> {
@@ -340,11 +342,38 @@ export const decodePrimitive = (
   bin: DataView,
   node: GlbNode,
   primIdx: number,
+  rotations: ReadonlyMap<string, Quaternion> = new Map(),
 ): BlockMesh => {
   const bvCache: BufferViewCache = new Map();
   const prim = doc.meshes[node.mesh!]!.primitives[primIdx]!;
   const attr = prim.attributes;
   const positions = applyNodeTransform(readAccessor(doc, bin, attr.POSITION!, bvCache), node);
+  if (node.skin !== undefined) {
+    const skin = doc.skins![node.skin]!;
+    const binds = readAccessor(doc, bin, skin.inverseBindMatrices, bvCache);
+    const ids = readAccessor(doc, bin, attr.JOINTS_0!, bvCache);
+    const weights = readAccessor(doc, bin, attr.WEIGHTS_0!, bvCache);
+    const world = (i: number): Matrix4 => {
+      const n = doc.nodes[i]!,
+        parent = doc.nodes.findIndex((p) => p.children?.includes(i));
+      const m = new Matrix4().compose(
+        new Vector3().fromArray(n.translation ?? [0, 0, 0]),
+        rotations.get(n.name!) ?? new Quaternion().fromArray(n.rotation ?? [0, 0, 0, 1]),
+        new Vector3().fromArray(n.scale ?? [1, 1, 1]),
+      );
+      return parent < 0 ? m : world(parent).multiply(m);
+    };
+    const matrices = skin.joints.map((j, k) =>
+      world(j).multiply(new Matrix4().fromArray(binds, k * 16)),
+    );
+    for (let i = 0; i < positions.length / 3; i++) {
+      assert.equal(weights[i * 4], 1);
+      new Vector3()
+        .fromArray(positions, i * 3)
+        .applyMatrix4(matrices[ids[i * 4]!]!)
+        .toArray(positions, i * 3);
+    }
+  }
   const uvs =
     attr.TEXCOORD_0 === undefined
       ? new Float64Array(0)

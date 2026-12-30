@@ -26,6 +26,7 @@ import { transformPointMat4, type Mat4 } from '../../../../math/affine';
 import { buildRestMaps, computeWorldMatrices } from '../scene';
 import { scale3, add3, cross3, length3, sub3 } from '../../../../math/vec3';
 
+export const MODEL_LOD_DISTANCES = [0, 18, 45] as const;
 const SCALE = 1 / 16;
 export const VEHICLE_ENDPOINT_RATIO = 0.05;
 

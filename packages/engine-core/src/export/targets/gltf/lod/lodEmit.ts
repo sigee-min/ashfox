@@ -56,11 +56,16 @@ import {
   computeModelBoundsAndPartSizes,
   type ModelBoundsAnalysis,
   VEHICLE_ENDPOINT_RATIO,
+  MODEL_LOD_DISTANCES,
 } from './modelLodShell';
-import { buildModelLod1Document, buildModelLod2Mesh } from './modelLod';
+import {
+  buildModelLod1Document,
+  buildModelLod2Mesh,
+  figureRegions,
+  pixelsPerMeter,
+} from './modelLod';
 
 const DEFAULT_STRUCTURE_LOD_DISTANCES: readonly [number, number, number] = [0, 28, 75];
-const DEFAULT_MODEL_LOD_DISTANCES: readonly [number, number, number] = [0, 18, 45];
 const DEFAULT_LOD_HYSTERESIS = 0.15;
 
 interface AshfoxLodMetadata {
@@ -177,10 +182,12 @@ const buildColorLodMesh = (
   col?: readonly number[],
   lightBake?: readonly number[],
   joints?: readonly number[],
+  twoSided = false,
 ): QMesh | undefined => {
   if (idx.length === 0 || p.length === 0) return undefined;
   const mid = dedupGltfMaterial(st.materials, buildLod1BaseMatMap(st.materials), {
     name: matName,
+    ...(twoSided ? { doubleSided: true } : {}),
     pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.88 },
   });
   const bounds = computePositionsBounds([p]);
@@ -557,13 +564,14 @@ const appendLod1Model = (
   baseById: ReadonlyMap<string, number>,
   lod: typeof MODEL_LOD,
   analysis: ModelBoundsAnalysis,
+  regions: ReturnType<typeof figureRegions>,
   atlasMeta: NonNullable<BoundGltf['atlasMeta']>,
 ): GltfNode[] => {
   const normalMaterialIndices = new Set<number>();
   st.materials.forEach((m, idx) => {
     if (m.normalTexture !== undefined) normalMaterialIndices.add(idx);
   });
-  const l1 = compileGltfScene(buildModelLod1Document(doc, lod, analysis), {
+  const l1 = compileGltfScene(buildModelLod1Document(doc, lod, analysis, regions), {
     writer: st.writer,
     materialByTextureId: atlasMeta.materialByTextureId,
     singleSidedMaterialByTextureId: atlasMeta.singleSidedMaterialByTextureId,
@@ -590,7 +598,7 @@ const appendLod1Model = (
 
 // Read the rigid mesh streams after welding, index remapping and quantization.
 // The inverse bind matrices include the position dequantization transform.
-const vehicleStreams = (compiled: CompiledGltf) => {
+const meshStreams = (compiled: CompiledGltf) => {
   const { document: doc, binary } = compiled;
   const bytes = new DataView(binary.buffer, binary.byteOffset, binary.byteLength);
   const stream = (index: number) => {
@@ -608,20 +616,60 @@ const vehicleStreams = (compiled: CompiledGltf) => {
         matrix: Array.from({ length: 16 }, (_, j) =>
           bytes.getFloat32(matrices + 64 * i + 4 * j, true),
         ),
-      })) ?? [{ id: '', matrix: trsMat4(node.translation!, [0, 0, 0, 1], node.scale!) }]
+      })) ?? [
+        {
+          id: '',
+          matrix: trsMat4(node.translation!, [0, 0, 0, 1], node.scale!),
+        },
+      ]
     );
   };
-  return { bindings, bytes, stream };
+  const referenced = (index: number) => {
+    const { accessor, offset } = stream(index);
+    const used = new Set<number>();
+    for (let j = 0; j < accessor.count; j++)
+      used.add(
+        accessor.componentType === 5125
+          ? bytes.getUint32(offset + j * 4, true)
+          : accessor.componentType === 5123
+            ? bytes.getUint16(offset + j * 2, true)
+            : bytes.getUint8(offset + j),
+      );
+    return used;
+  };
+  return { bindings, bytes, stream, referenced };
 };
 
-const vehicleVertices = (compiled: CompiledGltf, root: number) => {
+// Within a rigid frame an affine pose preserves line segments. Only their
+// endpoints can change a projected bound, even after rotation or scaling.
+const projectedEndpoints = (points: Vec3[]) => {
+  for (const axis of [0, 1, 2] as const) {
+    const lines = new Map<string, [Vec3, Vec3]>();
+    for (const point of points) {
+      const key = point[(axis + 1) % 3] + ',' + point[(axis + 2) % 3];
+      const ends = lines.get(key);
+      if (!ends) lines.set(key, [point, point]);
+      else if (point[axis] < ends[0][axis]) ends[0] = point;
+      else if (point[axis] > ends[1][axis]) ends[1] = point;
+    }
+    points = [];
+    for (const [lo, hi] of lines.values()) {
+      points.push(lo);
+      if (lo !== hi) points.push(hi);
+    }
+  }
+  return points;
+};
+
+const meshVertices = (compiled: CompiledGltf, root: number) => {
   const doc = compiled.document;
-  const { bindings, bytes, stream } = vehicleStreams(compiled);
+  const { bindings, bytes, stream, referenced } = meshStreams(compiled);
   const groups = new Map<string, Vec3[]>();
-  const append = (attributes: GltfPrimitive['attributes'], binds: ReturnType<typeof bindings>) => {
+  const append = ({ attributes, indices }: GltfPrimitive, binds: ReturnType<typeof bindings>) => {
     const pos = stream(attributes.POSITION);
     const joints = attributes.JOINTS_0 === undefined ? undefined : stream(attributes.JOINTS_0);
-    for (let i = 0; i < pos.accessor.count; i++) {
+    const used = referenced(indices!);
+    for (const i of used) {
       const start = pos.offset + i * pos.stride!;
       const coordinate = (j: number) =>
         pos.accessor.componentType === 5122
@@ -647,50 +695,91 @@ const vehicleVertices = (compiled: CompiledGltf, root: number) => {
     queue.push(...(node.children ?? []));
     if (node.mesh === undefined) continue;
     const binds = bindings(node);
-    for (const { attributes } of doc.meshes![node.mesh]!.primitives) append(attributes, binds);
+    for (const primitive of doc.meshes![node.mesh]!.primitives) append(primitive, binds);
   }
+  groups.forEach((vertices, id) => groups.set(id, projectedEndpoints(vertices)));
   return groups;
 };
 
-const posedBounds = (groups: Map<string, Vec3[]>, poses: ReadonlyMap<string, WorldPose>) => {
-  const points: Vec3[] = [];
+const posedBounds = (
+  groups: Map<string, Vec3[]>,
+  poses: ReadonlyMap<string, WorldPose>,
+  chains?: Map<string, string>,
+) => {
+  const points = new Map<string, Vec3[]>();
   for (const [id, vertices] of groups) {
     const pose = poses.get(id);
-    for (const v of vertices) points.push(pose ? worldPointOf(pose, v) : v);
+    const key = chains ? (chains.get(id) ?? id) : 'vehicle';
+    const list = points.get(key) ?? [];
+    for (const v of vertices) list.push(pose ? worldPointOf(pose, v) : v);
+    points.set(key, list);
   }
-  return partBounds(points);
+  return new Map([...points].map(([id, p]) => [id, partBounds(p)]));
 };
 
-const checkVehicleProjection = (
+const checkProjection = (
   compiled: CompiledGltf,
   doc: ProjectDocument,
   near: number,
   middle: number,
   far: number,
+  budget: ModelBudget | undefined,
+  regions: ReturnType<typeof figureRegions>,
 ) => {
-  const source = vehicleVertices(compiled, near);
-  const proxies = [middle, far].map((root) => vehicleVertices(compiled, root));
-  for (const [tier, proxy] of proxies.entries())
-    for (const [id, points] of source)
-      if (!proxy.has(id))
-        throw new Error(
-          `Vehicle "${doc.name}" LOD${tier + 1} lost driver "${id}" (0 of ${points.length} source vertices represented).`,
-        );
-  const check = (poses: ReadonlyMap<string, WorldPose>, label: string) => {
-    const a = posedBounds(source, poses);
+  if (!budget || !('enforceLods' in budget) || (budget.kind !== 'vehicle' && !regions)) return;
+  const source = meshVertices(compiled, near);
+  const proxies = [middle, far].map((root) => meshVertices(compiled, root));
+  const chains = regions && new Map(regions.map((p) => [p.node.parentId!, p.driver]));
+  const stats = collectLodStats(compiled.document);
+  const limits = [Math.floor(stats.triangles[0]! * budget.maxLod1Ratio), budget.maxLod2Triangles];
+  const problem = (tier: number, part: string) =>
+    new Error(
+      `Model "${doc.name}" LOD${tier + 1} ${part} (${budget.kind} budget of ${limits[tier]} triangles).`,
+    );
+  for (const [tier, proxy] of proxies.entries()) {
+    const missing = chains ? undefined : [...source.keys()].find((id) => !proxy.has(id));
+    if (missing !== undefined) throw problem(tier, `lost driver "${missing}"`);
+    if (regions && stats.triangles[tier + 1]! > limits[tier]!)
+      throw problem(
+        tier,
+        `cannot fit coverage for ${[...new Set(regions.map((p) => p.driver))].join(', ')} in ${stats.triangles[tier + 1]} triangles`,
+      );
+  }
+  samplePoses(doc, (poses, label) => {
+    const original = posedBounds(source, poses, chains);
     for (const [tier, proxy] of proxies.entries()) {
-      const b = posedBounds(proxy, poses);
-      for (const i of [0, 1, 2] as const) {
-        const span = a.max[i] - a.min[i];
-        if (span <= 1e-6) continue;
-        const error = Math.max(Math.abs(a.min[i] - b.min[i]), Math.abs(a.max[i] - b.max[i])) / span;
-        if (error > VEHICLE_ENDPOINT_RATIO)
-          throw new Error(
-            `Vehicle "${doc.name}" LOD${tier + 1} ${'XYZ'[i]} endpoint error ${(100 * error).toFixed(2)}% exceeds ${100 * VEHICLE_ENDPOINT_RATIO}% at ${label}. Retain the extremity or reduce surface detail.`,
-          );
-      }
+      const reduced = posedBounds(proxy, poses, chains);
+      const tolerance = chains ? 16 / pixelsPerMeter(tier === 0 ? 1 : 2) : 0;
+      const loss = projectionLoss(original, reduced, tolerance);
+      if (loss) throw problem(tier, loss + ' at ' + label);
     }
-  };
+  });
+};
+
+const projectionLoss = (
+  original: ReturnType<typeof posedBounds>,
+  reduced: ReturnType<typeof posedBounds>,
+  pixel: number,
+) => {
+  for (const [id, a] of original) {
+    const b = reduced.get(id);
+    if (!b) return `lost driver "${id}"`;
+    for (const i of [0, 1, 2] as const) {
+      const span = a.max[i] - a.min[i];
+      if (span <= 1e-6) continue;
+      const lo = b.min[i] - a.min[i],
+        hi = a.max[i] - b.max[i];
+      const error = pixel ? Math.max(lo, hi) : Math.max(Math.abs(lo), Math.abs(hi));
+      if (error > (pixel || span * VEHICLE_ENDPOINT_RATIO))
+        return `${id} ${'XYZ'[i]} endpoint error ${((100 * error) / span).toFixed(2)}%`;
+    }
+  }
+};
+
+const samplePoses = (
+  doc: ProjectDocument,
+  check: (poses: ReadonlyMap<string, WorldPose>, label: string) => void,
+) => {
   check(prepareBonePoseSampler(doc.scene.nodes, new Map())(0), 'rest');
   for (const clip of Object.values(doc.animations)) {
     const sample = prepareBonePoseSampler(doc.scene.nodes, buildChannelLookup(clip));
@@ -715,11 +804,14 @@ export const attachModelLods = (
 ): CompiledGltfWithLod => {
   const lod = options.budget ?? MODEL_LOD;
   const analysis = computeModelBoundsAndPartSizes(sourceDocument);
-  const l2 = sourceDocument.states ? undefined : buildModelLod2Mesh(sourceDocument, lod, analysis);
+  const regions = figureRegions(sourceDocument, analysis, lod);
+  const l2 = sourceDocument.states
+    ? undefined
+    : buildModelLod2Mesh(sourceDocument, lod, analysis, regions);
   if (l2 && 'required' in l2) {
     if ('enforceLods' in lod)
       throw new Error(
-        `Model "${sourceDocument.name}" LOD2 requires ${l2.required} triangles for all groups, exceeding the ${options.budget!.kind} budget of ${l2.budget}.`,
+        `Model "${sourceDocument.name}" LOD2 requires ${l2.required} triangles for ${l2.missing ?? 'all groups'}, exceeding the ${options.budget!.kind} budget of ${l2.budget}.`,
       );
     return compiled;
   }
@@ -732,6 +824,7 @@ export const attachModelLods = (
     baseById,
     lod,
     analysis,
+    regions,
     compiled.atlasMeta!,
   );
   const l1Idx =
@@ -758,6 +851,7 @@ export const attachModelLods = (
         l2.colors,
         undefined,
         l2.skin?.joints,
+        !!regions,
       );
   const farSkin =
     l2Res && l2?.skin
@@ -785,7 +879,7 @@ export const attachModelLods = (
           : {}),
       extras: { ashfoxTier: 2, ashfoxCastShadow: false },
     }) - 1;
-  const meta = buildLodDocumentMetadata(DEFAULT_MODEL_LOD_DISTANCES, analysis.sphere);
+  const meta = buildLodDocumentMetadata(MODEL_LOD_DISTANCES, analysis.sphere);
   const roots = [...(compiled.document.scenes[0]?.nodes ?? [])];
   const meshRoots = roots.filter((idx) => st.nodes[idx]?.mesh !== undefined);
   const boneRoots = roots.filter((idx) => st.nodes[idx]?.mesh === undefined);
@@ -803,7 +897,6 @@ export const attachModelLods = (
     extras: { ...(prev.extras ?? {}), ashfoxTier: 0, ashfoxLod: meta },
   };
   const assembled = finalizeLodGltf(compiled, st, [...boneRoots, l0Idx, l1Idx, l2Idx]);
-  if (options.budget?.kind === 'vehicle')
-    checkVehicleProjection(assembled, sourceDocument, l0Idx, l1Idx, l2Idx);
+  checkProjection(assembled, sourceDocument, l0Idx, l1Idx, l2Idx, options.budget, regions);
   return assembled;
 };
