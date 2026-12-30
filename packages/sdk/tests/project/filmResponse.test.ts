@@ -212,6 +212,24 @@ export async function run(colors: number[][]) {
     ok(Math.abs(values[0] - (wet ? 132 : 149)) < 4 && values[1] > 200, 'surface ' + wet + ': ' + values);
   }
   panel.geometry.dispose(); plane.dispose(); normals.dispose();
+  r.setSize(64, 48); r.info.autoReset = false;
+  quad.scale.setScalar(.04); mat.color.setRGB(12, 6, 2);
+  const highlight = (energy?: number, enabled = true) => {
+    r.info.reset();
+    const bloom = energy === undefined ? undefined : { onset: 1, knee: .25, energy };
+    graph.render(scene, cam, { cameraCut: true, taa: false, passes: { ...passes, bloom: enabled }, bloom });
+    const pixels = new Uint8Array(64 * 48 * 4);
+    gl.readPixels(0, 0, 64, 48, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    return { calls: r.info.render.calls, passes: graph.getStats().passesExecuted, pixels: pixels.join() };
+  };
+  const stock = highlight(), lit = highlight(.8), dark = highlight(0), again = highlight(.8), off = highlight(.8, false);
+  eq(dark.calls, off.calls, 'zero bloom draws');
+  eq(dark.passes, off.passes, 'zero bloom passes');
+  eq(dark.pixels, off.pixels, 'no stale bloom');
+  ok(lit.calls > off.calls && lit.calls - off.calls === lit.passes - off.passes, 'bloom submissions');
+  ok(stock.calls === lit.calls && stock.passes === lit.passes && lit.pixels !== dark.pixels, 'stock bloom');
+  ok(again.pixels === lit.pixels && again.calls === lit.calls && again.passes === lit.passes, 'bloom recovery');
+  r.setSize(8, 8); r.info.autoReset = true; quad.scale.setScalar(1);
   return [undefined, 1, 0.5, 2, undefined].map((contrast) => colors.map((c) => {
     mat.color.setRGB(c[0]!, c[1]!, c[2]!);
     const filmGrade = contrast === undefined ? undefined : { contrast };
