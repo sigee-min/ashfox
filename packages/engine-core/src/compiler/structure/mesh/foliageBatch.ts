@@ -76,14 +76,14 @@ const leafOrientations = Array.from({ length: 8 }, (_, transform) => {
   return corners.flatMap((_, i) => corners[(transform + (transform < 4 ? i : -i)) & 3]!);
 });
 
-const leafUvs = (seed: number, x: number, y: number, z: number, dir: (typeof DIRS6)[number]) => {
+const leafTurn = (seed: number, x: number, y: number, z: number, dir: (typeof DIRS6)[number]) => {
   // Keep handedness constant across a plane so adjacent crowns cannot form mirror pairs.
   const [nx, ny, nz] = FACE_BASIS[dir].normal;
   const plane = x * nx + y * ny + z * nz;
   const faceSeed = seed ^ DIRS6.indexOf(dir);
   const mirror = hash3d(plane, 0, 0, faceSeed) < 0.5 ? 0 : 4;
   const offset = Math.floor(hash3d(x, y, z, faceSeed) * 4);
-  return leafOrientations[mirror + ((x + y + z + offset) & 3)]!;
+  return mirror + ((x + y + z + offset) & 3);
 };
 
 function* foliageIndices(
@@ -122,7 +122,7 @@ const emitFoliageFace = (
   sx: number,
   sy: number,
   sz: number,
-  interiorAo: number,
+  turn: number,
 ): void => {
   const shade = computeFaceShade(
     ctx.grid,
@@ -138,17 +138,10 @@ const emitFoliageFace = (
     ctx.colors,
     ctx.shadeScratch,
   );
+  const interiorAo = ctx.canopy(sx, sy, sz);
   for (let i = 0; i < 12; i += 1) ctx.colors[i] = ctx.colors[i]! * interiorAo;
   const draft = ctx.store.get('cutout', tileId);
-  pushQuad(
-    draft,
-    dir,
-    ctx.from,
-    ctx.to,
-    leafUvs(ctx.grid.seed, sx, sy, sz, dir),
-    ctx.colors,
-    shade.flip,
-  );
+  pushQuad(draft, dir, ctx.from, ctx.to, leafOrientations[turn]!, ctx.colors, shade.flip);
   const key = tileLayerKey('cutout', tileId);
   let uv1 = ctx.uv1ByKey.get(key);
   if (!uv1) {
@@ -159,7 +152,7 @@ const emitFoliageFace = (
 };
 
 // Build the two index streams from the same classified face keys. Only coplanar
-// faces of the same species and backing may form a distant rectangle.
+// faces of the same species, backing and UV orientation may form a distant rectangle.
 function emitCrown(near: FoliageEmitCtx, shell: FoliageEmitCtx) {
   const { grid, descriptors, maxY, hw, hd } = near;
   const [w, , d] = grid.size;
@@ -168,7 +161,7 @@ function emitCrown(near: FoliageEmitCtx, shell: FoliageEmitCtx) {
     const [axis, u, v] = CUBE_FACE_FRAMES[dir].axes;
     const width = grid.size[u];
     const [dx, dy, dz] = FACE_BASIS[dir].normal;
-    const planes = new Map<number, Map<string, number[]>>();
+    const planes = new Map<number, Map<string, [number, number][]>>();
     for (const i of leaves) {
       const x = i % w,
         y = Math.floor(i / (w * d)),
@@ -184,9 +177,10 @@ function emitCrown(near: FoliageEmitCtx, shell: FoliageEmitCtx) {
       if (!plane) planes.set(pos[axis], (plane = new Map()));
       let cells = plane.get(key);
       if (!cells) plane.set(key, (cells = []));
-      cells.push(pos[v] * width + pos[u]);
+      const turn = leafTurn(grid.seed, x, y, z, dir);
+      cells.push([pos[v] * width + pos[u], turn]);
       writeSliceBounds(axis, pos[axis], pos[u], pos[v], 1, 1, hw, hd, near.from, near.to);
-      emitFoliageFace(near, dir, key, x, y, z, near.canopy(x, y, z));
+      emitFoliageFace(near, dir, key, x, y, z, turn);
     }
     mergeCrownPlanes(shell, dir, planes);
   }
@@ -194,7 +188,7 @@ function emitCrown(near: FoliageEmitCtx, shell: FoliageEmitCtx) {
 function mergeCrownPlanes(
   shell: FoliageEmitCtx,
   dir: (typeof DIRS6)[number],
-  planes: Map<number, Map<string, number[]>>,
+  planes: Map<number, Map<string, [number, number][]>>,
 ) {
   const { grid, hw, hd } = shell;
   const [axis, u, v] = CUBE_FACE_FRAMES[dir].axes;
@@ -204,8 +198,8 @@ function mergeCrownPlanes(
   const mask = new Int32Array(width * height);
   for (const [slice, plane] of planes)
     for (const [tile, cells] of plane) {
-      for (const i of cells) mask[i] = 1;
-      for (const i of cells.sort((a, b) => a - b)) {
+      for (const [i, turn] of cells) mask[i] = turn + 1;
+      for (const [i, turn] of cells.sort((a, b) => a[0] - b[0])) {
         if (!mask[i]) continue;
         const a = i % width,
           b = Math.floor(i / width);
@@ -231,7 +225,7 @@ function mergeCrownPlanes(
         const x = shell.from[0] + hw,
           y = shell.from[1],
           z = shell.from[2] + hd;
-        emitFoliageFace(shell, dir, tile, x, y, z, shell.canopy(x, y, z));
+        emitFoliageFace(shell, dir, tile, x, y, z, turn);
       }
     }
 }

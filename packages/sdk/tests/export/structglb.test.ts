@@ -1126,9 +1126,9 @@ structure jamb_cut {
       );
     }
     for (const [front, near, far] of [
-      ['birch_leaves', 108, 20],
-      ['air', 116, 52],
-      ['oak_slab', 116, 52],
+      ['birch_leaves', 108, 84],
+      ['air', 116, 98],
+      ['oak_slab', 116, 98],
     ] as const) {
       const crown = structureArchetype(
         u(`ashfox 1 structure crown {size=(3b,3b,3b);
