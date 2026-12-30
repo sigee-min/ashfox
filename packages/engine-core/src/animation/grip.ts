@@ -10,7 +10,7 @@ import type { RigJoint } from './contract';
 import { orthogonalPole } from './ellipsoidReach';
 import { solveTwoBoneIk } from './footLock';
 import type { LocalPose } from './layers';
-import { conjugateQuat, mulQuat } from './quat';
+import { conjugateQuat, mulQuat, quatBetweenVectors } from './quat';
 import type { RigJointIndex } from './rigIndex';
 import { localVectorOf, worldPointOf, type WorldPose } from './worldPose';
 
@@ -61,10 +61,12 @@ const solveArm = (upper: RigJoint, lower: RigJoint, hand: RigJoint) => {
       upperLen,
       lowerLen,
       restUpperDir,
-      restLowerDir,
     });
-    const upperQ = mulQuat(ik.upperDeltaQuat, u.rotation);
-    const lowerQ = mulQuat(conjugateQuat(upperQ), mulQuat(ik.lowerDeltaQuat, lowerRotation));
+    const upperQ = mulQuat(quatBetweenVectors(normalize3(restUpperDir), ik.upperDir), u.rotation);
+    const lowerQ = mulQuat(
+      conjugateQuat(upperQ),
+      mulQuat(quatBetweenVectors(normalize3(restLowerDir), ik.lowerDir), lowerRotation),
+    );
     if (rotationViolation(upper, upperQ) || rotationViolation(lower, lowerQ)) return pose;
     return {
       ...pose,

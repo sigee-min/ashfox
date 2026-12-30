@@ -41,6 +41,11 @@ export interface EvaluatedJointTransform {
   readonly scale: Vec3;
 }
 
+export interface SampledFrame {
+  readonly time: number;
+  readonly pose: Record<string, EvaluatedJointTransform>;
+}
+
 export type LocalPose = Readonly<Record<string, EvaluatedJointTransform>>;
 
 interface PreparedJointLayerBinding {

@@ -1,9 +1,8 @@
 import type { RigSpec } from './rigIndex';
 import { add3, length3, normalize3, scale3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
-import type { BakedClip, FootLockWindow, IkLimbSpec, Quat } from './contract';
+import type { BakedClip, FootLockWindow } from './contract';
 import { clampCos, computeSoftReach, orthogonalPole } from './ellipsoidReach';
-import { quatBetweenVectors } from './quat';
 import { prepareBakedWorldSampler, type BakedWorldSampler, type WorldPose } from './worldPose';
 
 export const EPS = 1e-6;
@@ -32,28 +31,16 @@ interface TwoBoneIkInput {
   readonly fallbackPole?: Vec3;
   readonly upperLen: number;
   readonly lowerLen: number;
-  readonly restUpperDir?: Vec3;
-  readonly restLowerDir?: Vec3;
+  readonly restUpperDir: Vec3;
   readonly softScale?: number;
   readonly side?: string;
-}
-
-interface TwoBoneIkResult {
-  readonly midPos: Vec3;
-  readonly endPos: Vec3;
-  readonly upperDir: Vec3;
-  readonly lowerDir: Vec3;
-  readonly upperDeltaQuat: Quat;
-  readonly lowerDeltaQuat: Quat;
-  readonly softClamped: boolean;
-  readonly poleUsed: Vec3;
 }
 
 /**
  * Deterministic 2-bone analytical Law-of-Cosines IK with pole projection and optional Soft-IK.
  * Defaults to exact reach (`softScale = 1`) so locked contacts incur zero pull-back drift.
  */
-export const solveTwoBoneIk = (input: TwoBoneIkInput): TwoBoneIkResult => {
+export const solveTwoBoneIk = (input: TwoBoneIkInput) => {
   if (!input.poleDir.every(Number.isFinite) || length3(input.poleDir) <= EPS) {
     const side = input.side ?? 'limb';
     throw new IkConstraintError(
@@ -68,10 +55,9 @@ export const solveTwoBoneIk = (input: TwoBoneIkInput): TwoBoneIkResult => {
   const lLen = Math.max(1e-4, input.lowerLen);
   const delta = sub3(input.targetPos, input.rootPos);
   const dist = length3(delta);
-  const aimDir =
-    dist > EPS ? scale3(delta, 1 / dist) : normalize3(input.restUpperDir ?? [0, -1, 0]);
+  const aimDir = dist > EPS ? scale3(delta, 1 / dist) : normalize3(input.restUpperDir);
   const softScale = input.softScale ?? 1;
-  const { reach, clamped } = computeSoftReach(dist, Math.abs(uLen - lLen), uLen + lLen, softScale);
+  const reach = computeSoftReach(dist, Math.abs(uLen - lLen), uLen + lLen, softScale);
   const safeReach = Math.max(EPS, reach);
   const cosAlpha = clampCos(
     (uLen * uLen + safeReach * safeReach - lLen * lLen) / (2 * uLen * safeReach),
@@ -87,19 +73,7 @@ export const solveTwoBoneIk = (input: TwoBoneIkInput): TwoBoneIkResult => {
 
   const upperDir = normalize3(sub3(midPos, input.rootPos));
   const lowerDir = normalize3(sub3(endPos, midPos));
-  const restUpper = normalize3(input.restUpperDir ?? [0, -1, 0]);
-  const restLower = normalize3(input.restLowerDir ?? [0, -1, 0]);
-
-  return {
-    midPos,
-    endPos,
-    upperDir,
-    lowerDir,
-    upperDeltaQuat: quatBetweenVectors(restUpper, upperDir),
-    lowerDeltaQuat: quatBetweenVectors(restLower, lowerDir),
-    softClamped: clamped,
-    poleUsed: pole,
-  };
+  return { upperDir, lowerDir, poleUsed: pole };
 };
 
 // Exponential of constant local translation and yaw. Negative time is the inverse.
@@ -231,7 +205,7 @@ export const resolveFootLockTargets = (
   windows: readonly FootLockWindow[],
   groundY: number,
   options: FootLockResolveOptions = {},
-): readonly ResolvedFootLockTarget[] => {
+): ResolvedFootLockTarget[] => {
   const soleOffsetY = options.soleOffsetY ?? 0;
   const loop = options.loop ?? false;
   const side = options.side ?? 'limb';
@@ -242,21 +216,18 @@ export const resolveFootLockTargets = (
   const meta = classifyFootLockWindows(windows, loop);
   const anchorY = groundY + soleOffsetY;
   const anchors = new Map<number, Vec3>();
-  for (const sample of samples) {
-    const hit = activeFootLockWindow(sample.phase, windows, meta);
-    if (hit.group >= 0 && !anchors.has(hit.group)) {
-      const travelT = (hit.cycleOffset + sample.phase) * duration;
-      const [x, , z] = travelPoint(sample.desiredFootWorldPos, vel, options.yawRate ?? 0, travelT);
-      anchors.set(hit.group, [x, anchorY, z]);
-    }
-  }
   return samples.map((sample) => {
     const hit = activeFootLockWindow(sample.phase, windows, meta);
     if (hit.group < 0) {
       return { target: sample.desiredFootWorldPos, weight: 0, groupIndex: -1 };
     }
-    const anchor = anchors.get(hit.group)!;
     const travelT = (hit.cycleOffset + sample.phase) * duration;
+    let anchor = anchors.get(hit.group);
+    if (!anchor) {
+      const [x, , z] = travelPoint(sample.desiredFootWorldPos, vel, options.yawRate ?? 0, travelT);
+      anchor = [x, anchorY, z];
+      anchors.set(hit.group, anchor);
+    }
     return {
       target: travelPoint(anchor, vel, options.yawRate ?? 0, -travelT),
       weight: 1,
@@ -279,40 +250,6 @@ export interface FootLockGateSpec {
   readonly yawRate?: number;
   readonly groundVelocity?: readonly [number, number, number];
 }
-
-export const buildFootLockGateSpecs = (
-  rig: RigSpec,
-  entries: readonly {
-    readonly limb: IkLimbSpec;
-    readonly constraints: readonly {
-      readonly kind: 'gait' | 'explicit';
-      readonly windows: readonly FootLockWindow[];
-      readonly groundVelocity?: Vec3;
-      readonly yawRate?: number;
-    }[];
-  }[],
-): readonly FootLockGateSpec[] => {
-  const specs: FootLockGateSpec[] = [];
-  for (const { limb, constraints } of entries) {
-    const constraint = constraints.at(-1);
-    if (!constraint || constraint.windows.length === 0) continue;
-    const endJoint = rig.byId.get(limb.endEffectorId);
-    const upperJoint = rig.byId.get(limb.chain[0]);
-    const groundY = limb.ground ?? 0;
-    const restEndY = rig.restWorld.get(limb.endEffectorId)?.pos[1] ?? groundY;
-    specs.push({
-      limbId: limb.id,
-      side: endJoint?.side ?? upperJoint?.side ?? limb.id,
-      endEffectorId: limb.endEffectorId,
-      groundY,
-      soleOffsetY: restEndY - groundY,
-      windows: constraint.windows,
-      ...(constraint.kind === 'gait' ? { yawRate: constraint.yawRate } : {}),
-      ...(constraint.groundVelocity ? { groundVelocity: constraint.groundVelocity } : {}),
-    });
-  }
-  return specs;
-};
 
 const collectLockSampleTimes = (clip: BakedClip): readonly number[] => {
   const times = new Set<number>([0, clip.duration]);
