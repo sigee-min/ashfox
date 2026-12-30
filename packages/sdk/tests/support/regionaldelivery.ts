@@ -558,7 +558,6 @@ const buildWorld = (source: string, kit: string, objectOf: regional.RegionalInpu
     surfaces: { records: scope.records },
     scene,
     revision: 'test',
-    voxelModule: loadVoxelModule(),
     ...kinds,
     ...blocks,
   };

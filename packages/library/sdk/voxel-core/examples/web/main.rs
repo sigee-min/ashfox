@@ -12,6 +12,7 @@ mod records;
 #[derive(Default)]
 struct Runtime {
     spatial: contact::Lane,
+    bake: SkyBake,
     input: Vec<u8>,
     section: Vec<([i32; 3], Brick)>,
     summary: Vec<u32>,
@@ -848,5 +849,13 @@ pub extern "C" fn diffuse(side: usize, height: usize) -> i32 {
         s.building()?;
         diffuse_sky(&mut s.input, side, height)?;
         Ok(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn coverage(w: usize, h: usize, d: usize) -> i32 {
+    run(|s| {
+        s.building()?;
+        s.bake.coverage(&mut s.input, [w, h, d])
     })
 }

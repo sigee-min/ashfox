@@ -205,6 +205,7 @@ type Tick = [i32; 3];
 pub(crate) struct Boundary {
     pub covered: u64,
     pub closed: u64,
+    pub parts: Vec<(usize, aperture::Part)>,
 }
 
 fn shift(mut p: Tick, d: usize) -> Result<Tick, Error> {
@@ -317,11 +318,19 @@ impl Projection<'_> {
         if self.outside_ground(point) {
             return Ok(Boundary::default());
         }
-        let column = self.sky_column(point, pending, left, true, None)?;
+        let mut parts = Vec::new();
+        let column = self.sky_column(point, pending, left, true, None, Some(&mut parts))?;
         let cold = Column::below(column.missing);
         Ok(Boundary {
-            covered: column.covered | cold,
+            covered: column.covered
+                | cold
+                | Column::below(
+                    parts
+                        .iter()
+                        .fold(0, |bits, &(row, _)| bits | (3 << (row * 2))),
+                ),
             closed: column.solid | cold,
+            parts,
         })
     }
 
@@ -331,7 +340,9 @@ impl Projection<'_> {
         pending: bool,
         left: &mut usize,
     ) -> Result<u64, Error> {
-        Ok(self.sky_column(point, pending, left, false, None)?.covered)
+        Ok(self
+            .sky_column(point, pending, left, false, None, None)?
+            .covered)
     }
 
     /// Publish only overrides of the immutable layer data to a remote observer.
@@ -631,7 +642,28 @@ impl SkyMask {
         if ids.iter().any(|&id| id as usize > blocks.len()) {
             return Err(Error::Palette);
         }
-        Ok(Self(core::array::from_fn(|j| Self::column(blocks, ids, j))))
+        let mut parts = Vec::new();
+        let mask = core::array::from_fn(|j| {
+            let mut bits = 0;
+            for y in 0..16 {
+                let id = ids[j + y * 256];
+                if id != 0 && blocks[id as usize - 1].sky_boxes().next().is_some() {
+                    parts.push(((j * 16 + y) as u16, id));
+                } else {
+                    bits |= Self::opaque(blocks, id) << (2 * y);
+                }
+            }
+            bits
+        });
+        Ok(Self(mask, parts.into_boxed_slice()))
+    }
+    fn parts(&self, column: usize) -> impl Iterator<Item = (usize, u16)> + '_ {
+        let start = (16 * column) as u16;
+        let k = self.1.partition_point(|&(at, _)| at < start);
+        self.1[k..]
+            .iter()
+            .take_while(move |&&(at, _)| at < start + 16)
+            .map(move |&(at, id)| ((at - start) as usize, id))
     }
     fn column(blocks: &[Block], ids: &[u16], j: usize) -> u32 {
         let mut mask = 0;
@@ -696,7 +728,7 @@ impl World<'_> {
             if base + 16. <= top {
                 return Ok(());
             }
-            if tile.base.is_none() {
+            let column: [u16; 16] = if tile.base.is_none() {
                 let Lighting::Structure {
                     mask: Some(mask), ..
                 } = tile.lighting
@@ -708,18 +740,24 @@ impl World<'_> {
                 if mask.0[k] != 0 {
                     top = top.max(base + f64::from(32 - mask.0[k].leading_zeros()) * 0.5);
                 }
-                return Ok(());
-            }
+                let mut column = [0; 16];
+                for (row, id) in mask.parts(k) {
+                    column[row] = id;
+                }
+                column
+            } else {
+                let ids = self.ids(i);
+                core::array::from_fn(|row| ids[k + row * 256])
+            };
             let (mut u, mut v) = (at[0] - f64::from(x), at[1] - f64::from(z));
             for _ in 0..tile.placement.yaw() {
                 (u, v) = (v, 1. - u);
             }
-            let ids = self.ids(i);
-            for row in (0..16).rev() {
-                let Some(id) = ids[k + row * 256].checked_sub(1) else {
+            for (row, id) in column.into_iter().enumerate().rev() {
+                let Some(id) = id.checked_sub(1) else {
                     continue;
                 };
-                let block = &self.blocks[id as usize];
+                let block = self.blocks.get(id as usize).ok_or(Error::Palette)?;
                 if block.mask == 0 {
                     continue;
                 }
@@ -790,14 +828,6 @@ impl Projection<'_> {
         } else {
             &self.live[i].ids
         };
-        // Copy-on-write detaches the edited instance from its archetype.
-        if let alloc::borrow::Cow::Borrowed(_) = ids
-            && let Lighting::Structure {
-                mask: Some(mask), ..
-            } = self.tiles[i].lighting
-        {
-            return Ok(mask.0[j]);
-        }
         Ok(SkyMask::column(self.blocks, ids, j))
     }
 
@@ -812,6 +842,7 @@ impl Projection<'_> {
         left: &mut usize,
         include_cover: bool,
         diagnose: Option<bool>,
+        mut parts: Option<&mut Vec<(usize, aperture::Part)>>,
     ) -> Result<Column, Error> {
         let (a, b) = (x >> 4, z >> 4);
         if self.outside_ground([x, y, z]) {
@@ -882,15 +913,48 @@ impl Projection<'_> {
                 let Some(local) = local_column(&t, x, z) else {
                     continue;
                 };
+                let mask = match t.lighting {
+                    Lighting::Structure { mask, .. } => mask,
+                    _ => None,
+                };
+                let ids = t.base.map(|_| {
+                    if pending {
+                        &self.page(i).ids
+                    } else {
+                        &self.live[i].ids
+                    }
+                });
+                let mut insert = |row: usize, id: u16, shape: &aperture::Aperture| {
+                    let offset = dy + 2 * row as i64;
+                    let Some(out) = &mut parts else {
+                        return merge(u32::from(shape.cover), offset);
+                    };
+                    if offset >= 64 {
+                        return merge(1, offset);
+                    }
+                    // Vertical placement is in half ticks. A shifted shape
+                    // contributes to both of the receiving cells it touches.
+                    for y in offset.max(0) / 2..=(offset + 1).min(63).div_euclid(2) {
+                        let shift = (offset - 2 * y) as i8;
+                        if shift == 0 || shape.halves & (if shift > 0 { 1 } else { 2 }) != 0 {
+                            out.push((y as usize, (id, t.placement.yaw(), shift)));
+                        }
+                    }
+                };
+                if let Some(mask) = mask
+                    && !matches!(ids, Some(alloc::borrow::Cow::Owned(_)))
+                {
+                    for (row, id) in mask.parts(local) {
+                        insert(row, id, self.apertures.get(id, 0).ok_or(Error::Palette)?);
+                    }
+                    merge(mask.0[local], dy);
+                    continue;
+                }
                 if t.base.is_none() {
                     // Bound a cold page by the real shell, excluding brick padding.
-                    let Lighting::Structure { size, mask, .. } = t.lighting else {
+                    let Lighting::Structure { size, .. } = t.lighting else {
                         return Err(Error::Unavailable);
                     };
-                    if let Some(mask) = mask {
-                        merge(mask.0[local], dy);
-                        continue;
-                    }
                     let roof = i64::from(ty) + 2 * i64::from(size[1]) - i64::from(y);
                     if 16 * t.key[0] + ((local % 16) as i32) < size[0]
                         && 16 * t.key[2] + ((local / 16) as i32) < size[2]
@@ -900,7 +964,16 @@ impl Projection<'_> {
                     }
                     continue;
                 }
-                merge(self.column_bits(i, local, pending)?, dy);
+                let mut bits = 0;
+                for row in 0..16 {
+                    let id = ids.unwrap()[local + 256 * row];
+                    if let Some(shape) = self.apertures.get(id, 0) {
+                        insert(row, id, shape);
+                    } else {
+                        bits |= SkyMask::opaque(self.blocks, id) << (2 * row);
+                    }
+                }
+                merge(bits, dy);
             }
         }
         let mut column = Column::new(solid, above);
@@ -929,6 +1002,7 @@ impl Projection<'_> {
                     left,
                     true,
                     None,
+                    None,
                 )?);
             }
         }
@@ -944,7 +1018,7 @@ impl Projection<'_> {
             *v = n;
         }
         let mut left = self.budget.steps;
-        self.sky_column(p, pending, &mut left, true, Some(shaft))
+        self.sky_column(p, pending, &mut left, true, Some(shaft), None)
             .err()
             .unwrap_or(Error::Unavailable)
     }
@@ -1249,8 +1323,11 @@ impl Projection<'_> {
             let i = self.lookup(cell.address().0)?.ok_or(Error::Unavailable)?;
             let edit = self.edits[n];
             if !self.terrain.is_empty()
-                && SkyMask::opaque(self.blocks, edit.before)
+                && (SkyMask::opaque(self.blocks, edit.before)
                     != SkyMask::opaque(self.blocks, edit.after)
+                    || [edit.before, edit.after]
+                        .iter()
+                        .any(|&id| self.apertures.get(id, 0).is_some()))
                 && !matches!(self.tiles[i].lighting, Lighting::Unlit)
             {
                 let [x, y, z] = self.tiles[i].placement.world_cell(cell.1)?;

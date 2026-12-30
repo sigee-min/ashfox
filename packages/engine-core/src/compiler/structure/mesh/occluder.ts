@@ -1,92 +1,102 @@
-/**
- * Where the shape of a block stops block light. The floods of models and of the ground go by this
- * one rule: what a face covers is shut; glass, leaves and open passages let light through.
- */
-import { LIGHT_SOLID, lightFace } from '../../../lighting/voxelLight';
+import { createLazyValue } from '../../../lazy';
 import type { GridState } from '../contract';
 import { cacheBlockState } from './atlasTiles';
-import type { LocalBoxSpec } from './shapes';
+import { partitionBoxes, type LocalBoxSpec } from './shapes';
 import { shapeBoxSpecs } from './subvoxel';
 
-/** Units of a block side, and how deep behind a face a box still shuts it: a door leaf. */
-const SIDE = 16;
-const DEPTH = 3;
+declare const ASHFOX_LOAD_VOXEL_MODULE: (() => Uint8Array) | undefined;
+interface VoxelSky {
+  memory: WebAssembly.Memory;
+  reserve(bytes: number): number;
+  diffuse(side: number, height: number): number;
+  coverage(width: number, height: number, depth: number): number;
+}
 
-/** Whether the boxes together cover the whole square of a block side across `axis`. */
-const spans = (boxes: readonly LocalBoxSpec[], axis: number): boolean => {
-  const [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
-  for (let i = 0; i < SIDE * SIDE; i += 1) {
-    const [a, b] = [(i % SIDE) + 0.5, Math.floor(i / SIDE) + 0.5];
-    const hit = boxes.some(
-      ({ from, to }) => from[u]! <= a && a < to[u]! && from[v]! <= b && b < to[v]!,
-    );
-    if (!hit) return false;
+interface Cover {
+  id: number;
+  closed: number;
+  halves: number;
+  filled: number;
+  cover: number;
+  transmission: number;
+}
+
+function startSky() {
+  try {
+    if (typeof ASHFOX_LOAD_VOXEL_MODULE !== 'function') throw new Error('missing module loader');
+    const module = new WebAssembly.Module(new Uint8Array(ASHFOX_LOAD_VOXEL_MODULE()));
+    const api = new WebAssembly.Instance(module).exports as WebAssembly.Exports & VoxelSky;
+    if (
+      !(api.memory instanceof WebAssembly.Memory) ||
+      api.reserve?.length !== 1 ||
+      api.diffuse?.length !== 2 ||
+      api.coverage?.length !== 3
+    )
+      throw new Error('missing or incompatible coverage export');
+    api.reserve(0);
+    const reach = api.coverage(0, 0, 0);
+    if (reach <= 0 || reach > 16) throw new Error('invalid coverage reach');
+    function reserve(bytes: number) {
+      const at = api.reserve(bytes);
+      if (at < 0) throw new RangeError('Voxel coverage window exceeds module capacity');
+      return at;
+    }
+    return { api, reach, reserve, cache: new Map<string, Cover>() };
+  } catch (error) {
+    throw new Error('Cannot load ashfox-voxel.wasm for structure lighting: ' + String(error));
   }
-  return true;
-};
+}
 
-const covers = (boxes: readonly LocalBoxSpec[], axis: number, high: number): boolean =>
-  spans(
-    boxes.filter(({ from, to }) => (high ? to[axis]! > SIDE - DEPTH : from[axis]! < DEPTH)),
-    axis,
+export const voxelSky = createLazyValue(startSky);
+
+const air: Cover = { id: 0, closed: 0, halves: 0, filled: 0, cover: 0, transmission: 1 };
+const full: LocalBoxSpec[] = [{ from: [0, 0, 0], to: [16, 16, 16] }];
+const states = new WeakMap<GridState, Cover>();
+
+function measure(boxes: readonly LocalBoxSpec[]) {
+  if (!boxes.length) return air;
+  const { api, reserve, cache } = voxelSky();
+  const bounds = Float32Array.from(
+    boxes.flatMap((b) => [...b.from, ...b.to]),
+    (n) => n / 16,
   );
+  const key = bounds.join();
+  const known = cache.get(key);
+  if (known) return known;
+  const at = reserve(bounds.byteLength);
+  new Float32Array(api.memory.buffer, at, bounds.length).set(bounds);
+  const id = api.coverage(0, 0, 0);
+  if (id < 0) throw new RangeError('Invalid opaque voxel geometry (' + id + ')');
+  const result = new DataView(api.memory.buffer, at, 8);
+  const data = {
+    id,
+    closed: result.getUint8(0),
+    halves: result.getUint8(1),
+    filled: result.getUint8(2),
+    cover: result.getUint8(3),
+    transmission: result.getFloat32(4, true),
+  };
+  cache.set(key, data);
+  return data;
+}
 
-/** The boxes of a shape that is not a whole cube; air has none either. */
-const boxesOf = (state: GridState): readonly LocalBoxSpec[] => {
-  const { shape } = state.descriptor;
-  if (shape === 'air' || shape === 'full') return [];
+export function lightCoverage(state: GridState) {
+  const cached = states.get(state);
+  if (cached) return cached;
+  const { descriptor: desc } = state;
+  if (desc.shape === 'air') return air;
   const { parsed, facing } = cacheBlockState(state);
-  return shapeBoxSpecs(state.descriptor, parsed, facing);
-};
-
-/**
- * The boxes that stop light. Cut-out shapes are holes, as bars and ladders are; a door or a hatch
- * may have a pane, which only its own box says. A cube without boxes that lets through is glass or
- * leaves.
- */
-const stopping = (state: GridState, boxes: readonly LocalBoxSpec[]): readonly LocalBoxSpec[] => {
-  const { shape, layer } = state.descriptor;
-  const leaf = shape === 'door' || shape === 'trapdoor';
-  if (layer === 'cutout' && !leaf) return [];
-  return boxes.filter((box) => box.layer !== 'cutout');
-};
-
-const facesOf = (stops: readonly LocalBoxSpec[]): number => {
-  let closed = 0;
-  for (let face = 0; face < 6; face += 1) {
-    if (covers(stops, face >> 1, face & 1)) closed |= lightFace(face >> 1, face & 1);
-  }
-  return closed;
-};
-
-/** The `closed` value of a cell that holds `state`, in the frame of its grid. */
-export const closedFaces = (state: GridState): number =>
-  state.descriptor.solidOpaque ? LIGHT_SOLID : facesOf(stopping(state, boxesOf(state)));
-
-/** The lower and then the upper half of a cell: what `state` holds there and what stops light. */
-export const closedHalves = (
-  state: GridState,
-): readonly { readonly holds: boolean; readonly closed: number }[] => {
-  const { shape, solidOpaque } = state.descriptor;
-  // A cube is alike in both halves.
-  if (solidOpaque || shape === 'full' || shape === 'air') {
-    const half = { holds: shape !== 'air', closed: closedFaces(state) };
-    return [half, half];
-  }
-  const boxes = boxesOf(state);
-  const stops = stopping(state, boxes);
-  const faces = facesOf(stops);
-  return [0, 1].map((half) => {
-    const low = (half * SIDE) / 2;
-    const holds = boxes.some(({ from, to }) => from[1] < low + SIDE / 2 && to[1] > low);
-    const filled = Array.from({ length: SIDE / 2 }, (_, i) => low + i + 0.5).every((y) =>
-      spans(
-        stops.filter(({ from, to }) => from[1] <= y && y < to[1]),
-        1,
-      ),
-    );
-    // The far end of the other half is no face of this one.
-    const own = holds ? faces & ~lightFace(1, 1 - half) : 0;
-    return { holds, closed: filled ? LIGHT_SOLID : own };
-  });
-};
+  const boxes = desc.shape === 'full' ? full : shapeBoxSpecs(desc, parsed, facing);
+  const body =
+    desc.foliage || desc.clinging
+      ? []
+      : partitionBoxes(boxes).filter((b) => (b.layer ?? desc.layer) !== 'cutout');
+  const geometry = measure(body);
+  const halves = boxes.reduce(
+    (mask, box) => mask | Number(box.from[1] < 8) | (Number(box.to[1] > 8) << 1),
+    0,
+  );
+  const coverage = halves === geometry.halves ? geometry : { ...geometry, halves };
+  states.set(state, coverage);
+  return coverage;
+}

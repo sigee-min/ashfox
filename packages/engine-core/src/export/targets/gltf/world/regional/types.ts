@@ -79,7 +79,6 @@ export interface Solid {
 
 /** What every tile of one world is built with. */
 export interface RegionalContext {
-  readonly voxelModule: Uint8Array;
   readonly blockMeters: number;
   /** No column goes below it; tile borders are closed down to here. */
   readonly floorTick: number;

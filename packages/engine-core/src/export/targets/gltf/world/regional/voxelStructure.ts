@@ -1,3 +1,4 @@
+import { lightCoverage } from '../../../../../compiler/structure/mesh/occluder';
 import { cellLightId, skyValue } from '../../../../../compiler/structure/mesh/lighting';
 import {
   brickField,
@@ -149,6 +150,8 @@ function structureCells(
     const boxes = boxesAt(v, blockNames[v]!, x, y, z);
     const { material, standable, climbable } = desc;
     const proxy = desc.collision;
+    const coverage = lightCoverage(states[v]!);
+    const sealed = coverage.closed === 1;
     const solid = occupancy.solidAt(x, y, z).length > 0;
     const emissive = desc.layer === 'emissive';
     const collision = section.collision({
@@ -159,15 +162,15 @@ function structureCells(
         boxes: proxy.map(({ from, to }) => [...from, ...to] as const),
       }),
       flags:
-        Number(desc.solidOpaque && !emissive && !desc.emissive) |
-        (Number(desc.solidOpaque) << 1) |
+        Number(sealed && !emissive && !desc.emissive) |
+        (Number(sealed) << 1) |
         (Number(desc.foliage || desc.clinging) << 2) |
-        (Number(!desc.solidOpaque && desc.shape !== 'full') << 3) |
+        (Number(!coverage.id && desc.shape !== 'full') << 3) |
         (Number(solid) << 4) |
         (Number(!proxy && (desc.shape === 'fence' || desc.shape === 'wall')) << 5) |
         (Number(emissive) << 6),
     });
-    const transmission = section.transmission(desc.foliage ? 0.34 : desc.solidOpaque ? 0 : 1);
+    const transmission = section.transmission(desc.foliage ? 0.34 : coverage.transmission);
     const result = { boxes, collision, transmission };
     if (desc.shape === 'full' && !emissive && !isGlazedPane(desc)) fullStates.set(v, result);
     return result;

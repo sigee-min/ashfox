@@ -4,9 +4,6 @@ import {
   compileStructureUnits,
   parseStructureSource,
 } from '../../../engine-core/src';
-import { closedHalves } from '../../../engine-core/src/compiler/structure/mesh/occluder';
-import { resolveGridState } from '../../../engine-core/src/compiler/structure/tiles';
-import { LIGHT_SOLID } from '../../../engine-core/src/lighting/voxelLight';
 import {
   decodePrimitive,
   parseGlb,
@@ -105,16 +102,6 @@ const OCCLUDERS: readonly (readonly [string, boolean, string])[] = [
 ];
 
 const run = async (): Promise<void> => {
-  // Half a cell at a time: an opaque slab fills its half, a cut-out one holds it and stops nothing.
-  const block = { block: 'oak_slab', properties: { type: 'bottom' } };
-  const slab = resolveGridState(testStructureCatalog.blocks, block);
-  const cut = { ...slab, descriptor: { ...slab.descriptor, layer: 'cutout' as const } };
-  const halves = (closed: number) => [
-    { holds: true, closed },
-    { holds: false, closed: 0 },
-  ];
-  assert.deepEqual(closedHalves(slab), halves(LIGHT_SOLID), 'an opaque slab');
-  assert.deepEqual(closedHalves(cut), halves(0), 'a cut-out slab');
   for (const width of [3, 14])
     for (const pad of [0, 1])
       for (const face of [0, 1, 4, 5]) {

@@ -1,5 +1,10 @@
+use crate::aperture::{Aperture, Opening, Part};
 use crate::*;
-use alloc::{collections::BTreeSet, vec, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    vec,
+    vec::Vec,
+};
 
 impl<'a> Lighting<'a> {
     pub(crate) fn load(self, page: &mut subscriber::Page<'a>) -> Result<(), Error> {
@@ -33,69 +38,235 @@ impl<'a> Lighting<'a> {
     }
 }
 
-// Match the bake. Count the connected aperture in quarter faces.
-// One share is absorbed before the path pays its step loss.
-const fn transmit(light: u8, open_faces: u8) -> u8 {
-    const STEP_LOSS: u8 = 16;
-    let area = 4 * open_faces as u16;
-    ((light as u16 * area / (area + 1)) as u8).saturating_sub(STEP_LOSS)
+// Apertures are measured in quarter faces. Count each connected interface
+// once, including when several disjoint windows meet on the other side.
+const fn transmit(light: u8, quarters: u8) -> u8 {
+    let area = quarters as u16;
+    ((light as u16 * area / (area + 1)) as u8).saturating_sub(16)
 }
-
 const REACH: i32 = {
     let mut light = u8::MAX;
     let mut steps = 0;
-    while transmit(light, 6) > 0 {
-        light = transmit(light, 6);
+    while transmit(light, 24) > 0 {
+        light = transmit(light, 24);
         steps += 1;
     }
     steps
 };
 
-fn neighbours(i: usize, [w, h, d]: [usize; 3]) -> impl Iterator<Item = usize> {
+pub(super) fn neighbours(i: usize, [w, h, d]: [usize; 3]) -> [Option<usize>; 6] {
     let layer = w * d;
-    let x = i % w;
-    let z = i / w % d;
     [
-        (x > 0).then(|| i - 1),
-        (x + 1 < w).then_some(i + 1),
-        (z > 0).then(|| i - w),
-        (z + 1 < d).then_some(i + w),
+        (!i.is_multiple_of(w)).then(|| i - 1),
+        (i % w + 1 < w).then_some(i + 1),
         (i >= layer).then(|| i - layer),
         (i + layer < layer * h).then_some(i + layer),
+        (!((i / w).is_multiple_of(d))).then(|| i - w),
+        (i / w % d + 1 < d).then_some(i + w),
     ]
-    .into_iter()
-    .flatten()
 }
 
-// One bounded local solve per affected brick. Only direct shafts and
-// currently open world neighbours are sources, never the previous flood.
-struct Sky {
+const PARTIAL: u8 = 255;
+struct Openings<'a> {
+    size: [usize; 3],
+    cells: usize,
+    ranges: BTreeMap<usize, core::ops::Range<usize>>,
+    ports: Vec<(usize, &'a Opening)>,
+}
+
+impl Openings<'_> {
+    fn part(&self, i: usize) -> Option<(usize, &Opening)> {
+        self.ports.get(i.checked_sub(self.cells)?).copied()
+    }
+    fn edges(&self, i: usize, area: &[u8], mut visit: impl FnMut(usize)) -> u8 {
+        let part = self.part(i);
+        let cell = part.map_or(i, |p| p.0);
+        let mut quarters = 0;
+        for (face, next) in neighbours(cell, self.size).into_iter().enumerate() {
+            let own = part.map_or(1., |(_, p)| p.area(face));
+            if own == 0. {
+                continue;
+            }
+            let Some(j) = next else {
+                continue;
+            };
+            if area[j] == 0 {
+                continue;
+            }
+            let mut amount = own;
+            if area[j] == PARTIAL {
+                amount = 0.;
+                for k in self.ranges[&j].clone() {
+                    let (_, other) = self.part(k).unwrap();
+                    let shared =
+                        part.map_or_else(|| other.area(face ^ 1), |(_, p)| p.overlap(face, other));
+                    if shared > 0. {
+                        amount += shared;
+                        visit(k);
+                    }
+                }
+            } else {
+                visit(j);
+            }
+            quarters += if amount > 0. {
+                ((4. * amount + 0.5) as u8).clamp(1, 4)
+            } else {
+                0
+            };
+        }
+        quarters
+    }
+}
+
+// Ordinary cells use one byte of admission. Only partial states need extra
+// flood nodes. Their cell slot never transports light between components.
+struct Sky<'a> {
+    graph: Openings<'a>,
     area: Vec<u8>,
     values: Vec<u8>,
-    levels: [Vec<u16>; 256],
+    levels: [Vec<u32>; 256],
     limit: usize,
 }
-impl Sky {
-    fn new(n: usize, limit: usize) -> Result<Self, Error> {
-        if n > limit || n > u16::MAX as usize {
+impl<'a> Sky<'a> {
+    fn new(size: [usize; 3], limit: usize) -> Result<Self, Error> {
+        let n = size.iter().product();
+        if n > limit {
             return Err(Error::Capacity);
         }
         Ok(Self {
+            graph: Openings {
+                size,
+                cells: n,
+                ranges: BTreeMap::new(),
+                ports: Vec::new(),
+            },
             area: vec![0; n],
             values: vec![0; n],
             levels: core::array::from_fn(|_| Vec::new()),
             limit,
         })
     }
+
+    fn partial(&mut self, i: usize, shape: &'a Aperture, top: u8) -> Result<(), Error> {
+        let start = self.area.len();
+        if shape.openings.len() > self.limit - start {
+            return Err(Error::Capacity);
+        }
+        self.area[i] = PARTIAL;
+        self.values[i] = 0;
+        for p in &shape.openings {
+            self.graph.ports.push((i, p));
+            self.area.push(1);
+            self.values.push(if p.area(3) > 0. { top } else { 0 });
+        }
+        self.graph.ranges.insert(i, start..self.area.len());
+        Ok(())
+    }
+
+    fn exterior(
+        &mut self,
+        world: &'a Projection,
+        parts: &mut BTreeMap<usize, Vec<Part>>,
+        cache: &'a mut BTreeMap<Vec<Part>, Aperture>,
+        left: &mut usize,
+    ) -> Result<(), Error> {
+        // Only split or overlapping placement cells need a new union.
+        // Reuse equal assemblies across the entire solve window.
+        for row in parts.values_mut() {
+            row.sort_unstable();
+            row.dedup();
+            if !matches!(row.as_slice(), [(_, _, 0)]) && !cache.contains_key(row) {
+                cache.insert(row.clone(), Aperture::combine(world.blocks, row, left)?);
+            }
+        }
+        for (&at, row) in parts.iter() {
+            let shape = match row.as_slice() {
+                &[(id, yaw, 0)] => world.apertures.get(id, yaw).ok_or(Error::Palette)?,
+                _ => &cache[row],
+            };
+            self.partial(at, shape, 0)?;
+        }
+        Ok(())
+    }
+    fn faces(&self, i: usize) -> [u8; 6] {
+        let mut result = [0; 6];
+        for j in self.graph.ranges[&i].clone() {
+            let (_, p) = self.graph.part(j).unwrap();
+            for (f, value) in result.iter_mut().enumerate() {
+                if p.area(f) > 0. {
+                    *value = (*value).max(self.values[j]);
+                }
+            }
+        }
+        result
+    }
+    fn solve(&mut self, cancel: &mut dyn FnMut() -> bool) -> Result<(), Error> {
+        let mut left = self.limit;
+        for i in 0..self.area.len() {
+            if matches!(self.area[i], 0 | PARTIAL)
+                || (i < self.graph.cells && self.values[i] == 255)
+            {
+                continue;
+            }
+            let mut beam = 0;
+            let mut area = self.graph.edges(i, &self.area, |j| {
+                if j < self.graph.cells && self.values[j] == 255 {
+                    beam = 255;
+                }
+            });
+            if i >= self.graph.cells && self.values[i] != 0 {
+                beam = beam.max(self.values[i]);
+                self.values[i] = 0;
+                let top = self.graph.part(i).unwrap().1.area(3);
+                area += ((top * 4. + 0.5) as u8).clamp(1, 4);
+            }
+            self.area[i] = area;
+            self.values[i] = self.values[i].max(transmit(beam, area));
+            if self.values[i] > 0 {
+                self.levels[self.values[i] as usize].push(i as u32);
+            }
+        }
+        for level in (1..256).rev() {
+            while let Some(index) = self.levels[level].pop() {
+                left = left.checked_sub(1).ok_or(Error::Capacity)?;
+                if left.is_multiple_of(256) && cancel() {
+                    return Err(Error::Cancelled);
+                }
+                let i = index as usize;
+                if self.values[i] as usize != level {
+                    continue;
+                }
+                self.graph.edges(i, &self.area, |j| {
+                    if self.values[j] >= level as u8 {
+                        return;
+                    }
+                    let next = transmit(level as u8, self.area[j]);
+                    if next > self.values[j] {
+                        self.values[j] = next;
+                        self.levels[next as usize].push(j as u32);
+                    }
+                });
+            }
+        }
+        for (&i, range) in &self.graph.ranges {
+            self.values[i] = self.values[range.clone()]
+                .iter()
+                .copied()
+                .max()
+                .unwrap_or(0);
+        }
+        Ok(())
+    }
     fn seed(
         &mut self,
         world: &Projection,
+        shapes: &'a aperture::Apertures,
         id: u64,
         origin: [i32; 3],
-        [w, h, d]: [usize; 3],
         levels: &BTreeSet<i32>,
         sides: &[Option<u64>],
     ) -> Result<(), Error> {
+        let [w, h, d] = self.graph.size;
         // Skip absent storeys above the solve window. Within it, air still
         // transmits sideways and must participate in the flood.
         let top = origin[1] + h as i32;
@@ -121,13 +292,19 @@ impl Sky {
                 if y % 16 == 15 || y == top - 1 {
                     source = world.lookup(key);
                 }
-                let flags = match source {
-                    Ok(Some(t)) => world.flags(world.page(t).ids[j]),
+                let id = match source {
+                    Ok(Some(t)) => world.page(t).ids[j],
                     Ok(None) => 0,
-                    Err(Error::Unavailable) => 2,
+                    Err(Error::Unavailable) => {
+                        light = 0;
+                        continue;
+                    }
                     Err(e) => return Err(e),
                 };
-                if flags & 2 != 0 {
+                let shape = shapes.get(id, 0);
+                let flags = world.flags(id);
+                let above = light;
+                if shape.is_some() || flags & 2 != 0 {
                     light = 0;
                 }
                 if light > 0 && flags & 4 != 0 {
@@ -138,54 +315,12 @@ impl Sky {
                     continue;
                 }
                 let i = column + row * w * d;
-                self.area[i] = u8::from(flags & 2 == 0);
-                self.values[i] = light;
-            }
-        }
-        Ok(())
-    }
-    fn solve(&mut self, size: [usize; 3], cancel: &mut dyn FnMut() -> bool) -> Result<(), Error> {
-        // Start at full-sky transitions and filtered direct beams. Diffuse
-        // values never seed the scan, so it cannot race the descending flood.
-        let mut left = self.limit;
-        for i in 0..size.iter().product() {
-            if self.area[i] == 0 || self.values[i] == 255 {
-                continue;
-            }
-            let mut area = 0;
-            let mut shaft = false;
-            for j in neighbours(i, size) {
-                area += u8::from(self.area[j] != 0);
-                shaft |= self.values[j] == 255;
-            }
-            self.area[i] = area;
-            if shaft {
-                self.values[i] = self.values[i].max(transmit(255, area));
-            }
-            if self.values[i] != 0 {
-                self.levels[self.values[i] as usize].push(i as u16);
-            }
-        }
-        for level in (1..256).rev() {
-            while let Some(index) = self.levels[level].pop() {
-                left = left.checked_sub(1).ok_or(Error::Capacity)?;
-                if left.is_multiple_of(256) && cancel() {
-                    return Err(Error::Cancelled);
-                }
-                let i = index as usize;
-                if self.values[i] as usize != level {
+                if let Some(shape) = shape {
+                    self.partial(i, shape, if row + 1 == h { above } else { 0 })?;
                     continue;
                 }
-                for j in neighbours(i, size) {
-                    if self.area[j] == 0 || self.values[j] >= level as u8 {
-                        continue;
-                    }
-                    let next = transmit(level as u8, self.area[j]);
-                    if next > self.values[j] {
-                        self.values[j] = next;
-                        self.levels[next as usize].push(j as u16);
-                    }
-                }
+                self.area[i] = u8::from(flags & 2 == 0);
+                self.values[i] = light;
             }
         }
         Ok(())
@@ -209,6 +344,7 @@ impl Projection<'_> {
         left: &mut usize,
         samples: &[usize],
         sky: &mut [u8],
+        openings: &mut BTreeMap<usize, [u8; 6]>,
     ) -> Result<(), Error> {
         let coords = |k: usize| [k % 18, k / 324, k / 18 % 18];
         let mut lo = [18; 3];
@@ -221,7 +357,8 @@ impl Projection<'_> {
         }
         let dim = [0, 1, 2].map(|a| hi[a] - lo[a] + 1 + 2 * REACH as usize);
         let [w, h, d] = dim;
-        let mut light = Sky::new(w * h * d, *left)?;
+        let mut light = Sky::new(dim, *left)?;
+        let mut parts = BTreeMap::<_, Vec<_>>::new();
         *left -= w * h * d;
         let base = [0, 1, 2].map(|a| tile.key[a] * 16 + lo[a] as i32 - 1 - REACH);
         for column in 0..w * d {
@@ -238,12 +375,25 @@ impl Projection<'_> {
                     light.area[i] = u8::from(mask.closed & pair == 0);
                     light.values[i] = 255 * u8::from(mask.covered & pair == 0);
                 }
+                for (row, (id, turn, shift)) in mask.parts {
+                    let i = column + (start + row) * w * d;
+                    if start + row < h && light.area[i] != 0 {
+                        let yaw = turn.wrapping_sub(tile.placement.yaw()) & 3;
+                        parts.entry(i).or_default().push((id, yaw, shift));
+                    }
+                }
             }
         }
-        light.solve(dim, &mut || false)?;
+        let mut cache = BTreeMap::new();
+        light.exterior(self, &mut parts, &mut cache, left)?;
+        light.solve(&mut || false)?;
         for &sample in samples {
             let [x, y, z] = [0, 1, 2].map(|a| coords(sample)[a] - lo[a] + REACH as usize);
-            sky[sample] = light.values[x + w * (z + d * y)] & 254;
+            let at = x + w * (z + d * y);
+            sky[sample] = light.values[at] & 254;
+            if light.area[at] == PARTIAL {
+                openings.insert(sample, light.faces(at));
+            }
         }
         Ok(())
     }
@@ -267,9 +417,12 @@ impl Projection<'_> {
             if matches!(source.lighting, Lighting::Unlit) {
                 continue;
             }
-            let changed = (self.flags(e.before) ^ self.flags(e.after)) & 6 != 0;
-            let obstruction =
-                SkyMask::opaque(self.blocks, e.before) != SkyMask::opaque(self.blocks, e.after);
+            let partial = [e.before, e.after]
+                .iter()
+                .any(|&id| self.apertures.get(id, 0).is_some());
+            let changed = partial || (self.flags(e.before) ^ self.flags(e.after)) & 6 != 0;
+            let obstruction = partial
+                || SkyMask::opaque(self.blocks, e.before) != SkyMask::opaque(self.blocks, e.after);
             if !changed && !obstruction {
                 continue;
             }
@@ -313,7 +466,6 @@ impl Projection<'_> {
         initial: bool,
         cancel: &mut dyn FnMut() -> bool,
     ) -> Result<(), Error> {
-        let mut sky = None;
         for i in self.sky_targets(initial)? {
             if cancel() {
                 return Err(Error::Cancelled);
@@ -335,6 +487,7 @@ impl Projection<'_> {
             });
             let [w, h, d] = dim;
             let mut sides = vec![None; w * d];
+            let mut parts = BTreeMap::<_, Vec<_>>::new();
             let mut blocked = false;
             let mut left = self.budget.steps;
             for (col, side) in sides.iter_mut().enumerate() {
@@ -352,7 +505,18 @@ impl Projection<'_> {
                 let mut closed = 0;
                 for row in (0..h).step_by(32) {
                     let point = t.placement.world_cell([x, origin[1] + row as i32, z])?;
-                    let mask = self.boundary_mask(point, !initial, &mut left)?.covered;
+                    let boundary = self.boundary_mask(point, !initial, &mut left)?;
+                    let mask = boundary.covered;
+                    for (j, (id, turn, shift)) in boundary.parts {
+                        if row + j < h && boundary.closed & (3 << (j * 2)) == 0 {
+                            let at = col + (row + j) * w * d;
+                            parts.entry(at).or_default().push((
+                                id,
+                                turn.wrapping_sub(t.placement.yaw()) & 3,
+                                shift,
+                            ));
+                        }
+                    }
                     for j in 0..32.min(h - row) {
                         if mask & (3 << (j * 2)) != 0 {
                             closed |= 1 << (row + j);
@@ -362,7 +526,13 @@ impl Projection<'_> {
                 blocked |= closed != 0;
                 *side = Some(closed);
             }
-            if initial && !blocked {
+            if initial
+                && !blocked
+                && !self.live[i]
+                    .mapping
+                    .iter()
+                    .any(|&(id, _)| self.apertures.get(id, 0).is_some())
+            {
                 continue;
             }
             let id = t.placement.id;
@@ -377,18 +547,27 @@ impl Projection<'_> {
                 })
                 .map(|p| p.key[1])
                 .collect();
-            let count = w * h * d;
-            if sky.as_ref().is_none_or(|s: &Sky| s.values.len() < count) {
-                sky = Some(Sky::new(count, self.budget.steps)?);
+            let mut s = Sky::new(dim, self.budget.steps)?;
+            s.seed(self, &self.apertures, id, origin, &levels, &sides)?;
+            let mut cache = BTreeMap::new();
+            s.exterior(self, &mut parts, &mut cache, &mut left)?;
+            s.solve(cancel)?;
+            let mut openings = Vec::new();
+            for &k in s.graph.ranges.keys() {
+                let p = [k % w, k / (w * d), k / w % d];
+                let at = [0, 1, 2].map(|a| origin[a] + p[a] as i32);
+                let (key, j) = Cell(id, at).address();
+                if key == t.index() {
+                    openings.push((j as u16, s.faces(k)));
+                }
             }
-            let s = sky.as_mut().unwrap();
-            s.seed(self, id, origin, dim, &levels, &sides)?;
-            s.solve(dim, cancel)?;
+            let values = s.values;
             let page = if initial {
                 &mut self.live[i]
             } else {
                 self.touch(i, false)?
             };
+            page.openings = openings;
             for y in start[1]..end[1] {
                 for z in start[2]..end[2] {
                     for x in start[0]..end[0] {
@@ -396,13 +575,93 @@ impl Projection<'_> {
                         let [a, b, c] =
                             [0, 1, 2].map(|axis| ([x, y, z][axis] - origin[axis]) as usize);
                         let k = a + w * (c + d * b);
-                        if page.sky[j] != s.values[k] {
-                            page.sky.to_mut()[j] = s.values[k];
+                        if page.sky[j] != values[k] {
+                            page.sky.to_mut()[j] = values[k];
                         }
                     }
                 }
             }
         }
         Ok(())
+    }
+}
+
+// Build-only entry. Shape rows and solve windows share the caller's scratch.
+// An index always names resolved geometry, independent of material or collision.
+#[derive(Default)]
+pub struct SkyBake(Vec<Aperture>);
+impl SkyBake {
+    pub fn coverage(&mut self, data: &mut [u8], size: [usize; 3]) -> Result<usize, Error> {
+        if size == [0; 3] {
+            if data.is_empty() {
+                return Ok(REACH as usize);
+            }
+            let (rows, tail) = data.as_chunks::<24>();
+            if rows.is_empty() || !tail.is_empty() || rows.len() > 64 {
+                return Err(Error::Length);
+            }
+            let mut boxes = Vec::with_capacity(rows.len());
+            for row in rows {
+                let values = row
+                    .as_chunks::<4>()
+                    .0
+                    .first_chunk::<6>()
+                    .unwrap()
+                    .map(f32::from_le_bytes);
+                if !values.iter().all(|n| n.is_finite())
+                    || (0..3).any(|a| values[a] >= values[a + 3])
+                {
+                    return Err(Error::Coordinate);
+                }
+                // Mesh details can cross a cell boundary. Only their intersection
+                // with this cell contributes to the local air components.
+                let low = [0, 1, 2].map(|a| values[a].max(0.));
+                let high = [3, 4, 5].map(|a| values[a].min(1.));
+                if (0..3).all(|a| low[a] < high[a]) {
+                    boxes.push([low, high]);
+                }
+            }
+            let shape = Aperture::resolve(&boxes, &mut (1 << 24))?;
+            data[0] = shape.closed();
+            data[1] = shape.halves;
+            data[2] = shape.filled;
+            data[3] = shape.cover;
+            data[4..8].copy_from_slice(&shape.transmission().to_le_bytes());
+            if boxes.is_empty() {
+                return Ok(0);
+            }
+            if shape.openings.is_empty() {
+                return Ok(1);
+            }
+            self.0.push(shape);
+            return Ok(self.0.len() + 1);
+        }
+        let n = size
+            .into_iter()
+            .try_fold(1usize, usize::checked_mul)
+            .ok_or(Error::Capacity)?;
+        if n == 0 || n != data.len() / 8 || !data.len().is_multiple_of(8) {
+            return Err(Error::Length);
+        }
+        let mut light = Sky::new(size, 1 << 24)?;
+        for (i, cell) in data.chunks_exact(8).enumerate() {
+            let state = u32::from_le_bytes(*cell.first_chunk().unwrap()) as usize;
+            match state {
+                0 => {
+                    light.area[i] = 1;
+                    light.values[i] = cell[4];
+                }
+                1 => (),
+                _ => light.partial(i, self.0.get(state - 2).ok_or(Error::Palette)?, cell[4])?,
+            }
+        }
+        light.solve(&mut || false)?;
+        for (i, cell) in data.chunks_exact_mut(8).enumerate() {
+            cell[0] = light.values[i];
+            if light.area[i] == PARTIAL {
+                cell[1..7].copy_from_slice(&light.faces(i));
+            }
+        }
+        Ok(0)
     }
 }

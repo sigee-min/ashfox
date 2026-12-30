@@ -28,7 +28,7 @@ import {
 import { structureFrameOffset } from '../spatial';
 import { describeBlockState, type BlockDescriptor } from '../tiles';
 import { tileMeanSrgb } from './atlasTiles';
-import { closedFaces } from './occluder';
+import { lightCoverage } from './occluder';
 
 export interface MutableFaceShadeInfo {
   aoCode: number;
@@ -95,7 +95,14 @@ export const computeFaceShade = (
   const ao2 = (packedAo >> 4) & 3;
   const ao3 = packedAo & 3;
   const sky = useSampleCell
-    ? sampleSkyVisibility(lighting, sx, sy, sz)
+    ? sampleSkyVisibility(
+        lighting,
+        sx,
+        sy,
+        sz,
+        undefined,
+        2 * basis.axes[0] + Number(basis.normalSign < 0),
+      )
     : sampleSkyVisibility(lighting, x, y, z);
   const colors = outColors ?? new Array<number>(12);
   writeVertexShade(colors, 0, sky, sky, sky, ao0);
@@ -126,7 +133,7 @@ const shellAlbedoTile = (desc: BlockDescriptor, continuousBark: boolean): string
 const prepareShell = (product: LightInputs) => {
   const { grid } = product;
   const descs = grid.states.map(describeBlockState);
-  const closed = grid.states.map(closedFaces);
+  const closed = grid.states.map((s) => lightCoverage(s).closed);
   const solidStates = new Set<number>();
   const origin = structureFrameOffset(grid);
   const seeds: Cell[] = [];
@@ -141,9 +148,8 @@ const prepareShell = (product: LightInputs) => {
   }
   for (const i of cellIndices(grid.voxels, 1)) {
     if (grid.customTags.has(i)) continue;
-    const state = readCell(grid.voxels, i),
-      desc = descs[state]!;
-    if (desc.solidOpaque) solidStates.add(state);
+    const state = readCell(grid.voxels, i);
+    if (closed[state] === 1) solidStates.add(state);
   }
   const albedo = new Float64Array((descs.length - 1) * 3);
   const continuousBark = grid.auditProfile === 'tree';
@@ -160,7 +166,6 @@ const prepareShell = (product: LightInputs) => {
     origin,
     seeds,
     closed,
-    descs,
     product,
     scratch: createVoxelScratch(grid.states.length - 1),
   };
@@ -182,7 +187,6 @@ function fillLightWindow(
 ) {
   const {
     product: { grid, lighting },
-    descs,
     closed,
   } = shell;
   const [w, h, d] = grid.size;
@@ -196,12 +200,12 @@ function fillLightWindow(
         const v = readCell(grid.voxels, i);
         if (v <= 0 || grid.customTags.has(i)) continue;
         walls[j] = closed[v]!;
-        if (descs[v]!.solidOpaque) materials[j] = v;
+        if (closed[v] === 1) materials[j] = v;
       }
       for (let y = y0 - 1; y >= 0 && !materials[base]; y--) {
         const i = (y * d + z) * w + x,
           v = readCell(grid.voxels, i);
-        if (v > 0 && !grid.customTags.has(i) && descs[v]!.solidOpaque) materials[base] = v;
+        if (v > 0 && !grid.customTags.has(i) && closed[v] === 1) materials[base] = v;
       }
     }
 }

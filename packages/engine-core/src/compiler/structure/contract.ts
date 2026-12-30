@@ -180,6 +180,7 @@ export interface StructureLightingField {
   readonly sky: {
     readonly columns: ReadonlyMap<number, readonly number[]>;
     readonly diffuse: BrickField;
+    readonly openings: ReadonlyMap<number, Uint8Array>;
   };
 }
 

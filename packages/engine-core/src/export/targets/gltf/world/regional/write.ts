@@ -75,7 +75,6 @@ export type RegionalModel = { readonly volumes?: Parameters<typeof spatialVolume
 type ArchetypeModels = Map<string, Promise<RegionalModel>>;
 
 export interface RegionalWrite {
-  readonly voxelModule: Uint8Array;
   readonly input: RegionalInput;
   readonly plan: RegionalPlan;
   readonly surfaces: RegionalSurfaces;
@@ -596,7 +595,7 @@ export async function* writeRegional(
 ): AsyncGenerator<RegionalOutput, RegionalReport> {
   const { plan, signal } = write;
   const { atmosphere } = write.scene.file;
-  const built = buildContext(write.input, plan, write.surfaces, atmosphere, write.voxelModule);
+  const built = buildContext(write.input, plan, write.surfaces, atmosphere);
   const { context } = built;
   const bytes = jsonLine(write.scene.file);
   const scene = yield* output('scene.json', bytes, write.partBytes);

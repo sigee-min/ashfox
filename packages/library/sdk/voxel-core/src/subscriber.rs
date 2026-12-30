@@ -13,6 +13,7 @@ pub(crate) struct Page<'a> {
     pub section_state: u16,
     pub ids: Cow<'a, [u16]>,
     pub light: Cow<'a, [u8]>,
+    pub openings: Vec<(u16, [u8; 6])>,
     pub sky: Cow<'a, [u8]>,
     pub ground: Option<Vec<u16>>,
     pub brick: Brick,
@@ -26,6 +27,7 @@ impl Page<'_> {
             section_state: 0,
             ids: Cow::Borrowed(&[0; CELLS]),
             light: Cow::Borrowed(&[0; CELLS]),
+            openings: Vec::new(),
             sky: Cow::Borrowed(&[255; CELLS]),
             ground: None,
             brick,
@@ -40,6 +42,7 @@ impl Page<'_> {
     fn copy(&mut self, src: &Self) {
         self.section_state = src.section_state;
         self.light.clone_from(&src.light);
+        self.openings.clone_from(&src.openings);
         self.sky.clone_from(&src.sky);
         self.ground.clone_from(&src.ground);
         self.ids.clone_from(&src.ids);
@@ -71,6 +74,7 @@ impl core::ops::IndexMut<usize> for Pages<'_> {
 pub struct Projection<'a> {
     directory: Arc<Directory<'a>>,
     pub(crate) provisional: Vec<usize>,
+    pub(crate) apertures: aperture::Apertures,
     revision: Revision<'a>,
     pub(crate) budget: Budget,
     pub(crate) live: Pages<'a>,
@@ -164,6 +168,7 @@ impl<'a> Projection<'a> {
             provisional: (snapshot.baked..tiles.len())
                 .filter(|&i| tiles[i].base.is_some())
                 .collect(),
+            apertures: aperture::Apertures::index(blocks)?,
             budget,
             live,
             staged: (0..n).map(|_| Page::empty()).collect::<Result<_, _>>()?,
@@ -259,7 +264,8 @@ impl<'a> Projection<'a> {
     /// Storage actually retained by live pages. The caller owns the immutable
     /// IDs, baked slices, directory and the transaction scratch reservation.
     pub fn page_bytes(&self) -> usize {
-        self.tiles.capacity() * size_of::<Tile>()
+        self.apertures.bytes()
+            + self.tiles.capacity() * size_of::<Tile>()
             + self.definitions.capacity() * size_of::<u16>()
             + self.terrain.len() * size_of::<([i32; 3], Option<usize>)>()
             + self
@@ -279,6 +285,7 @@ impl<'a> Projection<'a> {
                             .iter()
                             .map(|s| s.boxes.capacity() * size_of::<Cuboid>())
                             .sum::<usize>()
+                        + page.openings.capacity() * size_of::<(u16, [u8; 6])>()
                         + page.mapping.capacity() * size_of::<(u16, u16)>()
                         + page.quads.capacity() * size_of::<Quad>()
                         + match &page.ids {
