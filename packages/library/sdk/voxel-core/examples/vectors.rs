@@ -873,6 +873,67 @@ fn main() -> Result<(), Error> {
             Err(Error::Capacity)
         ));
     }
+    // Neighbouring bricks and a second placement repeat the same local offsets.
+    let blank = Brick::empty(pal.clone());
+    let mut east = blank.clone();
+    east.set(15, 1)?;
+    let page = |id, x, base| {
+        let mut t = flat[0];
+        t.placement.id = id;
+        t.placement.translation[1] = 4 * id as i32;
+        t.key[0] = x;
+        t.base = base;
+        t
+    };
+    let seam = [
+        page(0, -1, Some(east.cells())),
+        page(0, 0, Some(blank.cells())),
+        page(0, 1, None),
+        page(2, 0, Some(east.cells())),
+    ];
+    let cut = Revision {
+        revision: 0,
+        ..expected
+    };
+    let near = World::open(
+        cut,
+        &blocks,
+        &seam,
+        Budget {
+            resident: 3,
+            ..budget
+        },
+    )?;
+    let edited = edit_cell(&near, Cell(0, [-1, 0, 0]), 1, 0)?.snapshot;
+    let west = Ok(Some((Cell(0, [-1, 0, 0]), 0.5, [1, 0, 0])));
+    let placed = Ok(Some((Cell(2, [15, 0, 0]), 0.4375, [-1, 0, 0])));
+    for (min, size, v, want) in [
+        ([8., 0.5, 0.5], 0., [-16., 0., 0.], west),
+        ([8., 0.25, 0.25], 0.5, [-16., 0., 0.], west),
+        ([2., 0.5, 2.5], 0., [-4., 0., -4.], west),
+        ([0.25; 3], 0.5, [-0.5, 0., -0.5], west),
+        ([8., 0.5, 0.5], 0., [16., 0., 0.], Err(Error::Unavailable)),
+        ([8., 4.5, 0.5], 0., [16., 0., 0.], placed),
+        ([8., 0.5, 0.5], 0., [0., 0., 5000.], Err(Error::Capacity)),
+    ] {
+        let max = (size > 0.).then(|| min.map(|x| x + size));
+        for (w, want) in [
+            (&near, want),
+            (&*edited, if want == west { Ok(None) } else { want }),
+        ] {
+            let hit = w.cast(min, max, v, 1, |_| true);
+            assert_eq!(hit.map(|h| h.map(|h| (h.cell, h.time, h.normal))), want);
+        }
+    }
+    // The descending ray reads a later cell of the cold brick first.
+    let mut path = Traversal::new(f64::INFINITY, false, CELLS);
+    let start = [8., 4.125, 0.5];
+    let ray = Bounds {
+        min: start,
+        max: start,
+    };
+    path.visit(&near, 0, ray, [16., -4., 0.], None, |_, _| Ok(0.))?;
+    assert_eq!(path.unknown(), 0.5);
     let cell = Cell(raised.id, [15; 3]);
     for (sequence, before, after) in [(1, 0, 1), (2, 1, 0), (3, 0, 1)] {
         let cmd = Command { expected, sequence };

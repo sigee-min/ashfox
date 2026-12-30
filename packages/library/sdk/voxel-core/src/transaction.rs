@@ -423,6 +423,27 @@ impl<'a> Directory<'a> {
         self.slots[i] as usize
     }
 }
+/// Cell reads over one borrowed world. Consecutive cells of a brick resolve it once.
+pub(crate) struct Reader<'w, 'a> {
+    world: &'w World<'a>,
+    last: Option<(Cell, Resolved<'w>)>,
+}
+/// Known empty bricks are `None`. Unavailable bricks keep their error.
+type Resolved<'w> = Result<Option<&'w [u16; CELLS]>, Error>;
+impl Reader<'_, '_> {
+    pub(crate) fn cell(&mut self, p: Cell) -> Result<u16, Error> {
+        let (key, j) = p.address();
+        let ids = match self.last {
+            Some((last, ids)) if last == key => ids,
+            _ => {
+                let ids = self.world.lookup(key).map(|i| i.map(|i| self.world.ids(i)));
+                self.last = Some((key, ids));
+                ids
+            }
+        };
+        Ok(ids?.map_or(0, |ids| ids[j]))
+    }
+}
 const SHARD: usize = 64;
 const SHARD_BYTES: usize = SHARD * size_of::<usize>() + 64;
 const GRID_BYTES: usize = size_of::<Cells>() + 16;
@@ -651,8 +672,13 @@ impl<'a> World<'a> {
         self.lease.resize(self.page_bytes())
     }
     pub fn cell(&self, p: Cell) -> Result<u16, Error> {
-        let (key, j) = p.address();
-        Ok(self.lookup(key)?.map_or(0, |i| self.ids(i)[j]))
+        self.reader().cell(p)
+    }
+    pub(crate) fn reader(&self) -> Reader<'_, 'a> {
+        Reader {
+            world: self,
+            last: None,
+        }
     }
     /// Physical model IDs remain available even when the drawing client is behind.
     pub fn model_page(&self, tile: usize) -> Option<&[u16]> {
