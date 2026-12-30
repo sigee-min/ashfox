@@ -4,7 +4,7 @@ import type { TerrainVolume as Volume } from '../../../project/world/intent/sche
 import type { SourceSpan } from '../../../project/source/contract';
 import { CARDINAL_DIRS, type WalkCell } from '../access';
 import { floorDiv } from '../regions';
-import { solidTicks, turnedCell, worldCell } from './shape';
+import { placedSolids, turnedCell, worldCell } from './shape';
 import { regionalTile } from './tiles';
 import { incident, nearest, type Run } from './volume';
 import {
@@ -148,21 +148,6 @@ function targets(
   };
 }
 
-function stamp(runs: Run[], grid: StructureShapeGrid, p: PlacedStructure, x: number, z: number) {
-  const [width, height, depth] = grid.size;
-  const at = turnedCell(
-    ((4 - p.rotation) % 4) as PlacedStructure['rotation'],
-    x - p.origin.x,
-    z - p.origin.z,
-  );
-  if (at.x < 0 || at.z < 0 || at.x >= width || at.z >= depth) return;
-  for (let y = 0; y < height; y++) {
-    const state = readCell(grid.voxels, (y * depth + at.z) * width + at.x);
-    const ticks = solidTicks(grid, state, y);
-    if (ticks) runs.push({ low: p.origin.y + ticks[0], high: p.origin.y + ticks[1] });
-  }
-}
-
 // Merge the actual placed solids into just the columns visited by the proof.
 // Discard both the sampled tiles and the frontier before returning the plan.
 function passageColumns(plan: RegionalPlan, grids: Grids) {
@@ -181,7 +166,8 @@ function passageColumns(plan: RegionalPlan, grids: Grids) {
     const i = (z - tz * side) * side + x - tx * side;
     const runs = [...(tile.solids[i] ?? [{ low: plan.field.floor, high: tile.heights[i]! }])];
     const content = plan.tiles.get(key);
-    for (const p of content?.structures ?? []) stamp(runs, grids.get(p.packId)!, p, x, z);
+    for (const p of content?.structures ?? [])
+      runs.push(...placedSolids(grids.get(p.packId)!, p, x, z));
     for (const cell of content?.ground ?? [])
       if (cell.x === x && cell.z === z && cell.surface === 'bridge')
         runs.push({ low: cell.y - 2, high: cell.y });

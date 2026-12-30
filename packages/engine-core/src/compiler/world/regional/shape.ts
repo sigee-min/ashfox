@@ -1,3 +1,5 @@
+import { isEnclosedRoom, visitRoomInteriorBoxes } from '../../structure/spatial';
+import type { Run } from './volume';
 import { cellIndices, readCell } from '../../structure/bricks';
 /**
  * What a structure needs on the ground, read from its solved grid: footprint, height, and for
@@ -97,7 +99,7 @@ const bearingOf = (grid: StructureShapeGrid): StructureShape['bearing'] => {
 type Ticks = readonly [number, number];
 
 /** The ticks that the block in a cell fills for a walker, or null. */
-export const solidTicks = (grid: StructureShapeGrid, index: number, y: number): Ticks | null => {
+const solidTicks = (grid: StructureShapeGrid, index: number, y: number): Ticks | null => {
   if (index <= 0) return null;
   const state = grid.states[index]!;
   const { shape, passable } = state.descriptor;
@@ -236,3 +238,68 @@ export const envelopeOf = (
     waterline,
   };
 };
+
+/** Local half-open tick runs. Only solids carry attachments or obstruct a walk. */
+export type SiteColumn = { x: number; z: number; solids: Run[]; reserved: Run[] };
+const shapes = new WeakMap<StructureShapeGrid, ReturnType<typeof compileColumns>>();
+
+function compileColumns(grid: StructureShapeGrid) {
+  const [width, , depth] = grid.size;
+  const base = 2 * (grid.originY ?? 0);
+  const columns = new Map<number, SiteColumn>();
+  function column(key: number) {
+    let c = columns.get(key);
+    if (!c) {
+      c = { x: key % width, z: Math.floor(key / width), solids: [], reserved: [] };
+      columns.set(key, c);
+    }
+    return c;
+  }
+  let top = -Infinity;
+  for (const i of cellIndices(grid.voxels, 1)) {
+    const key = i % (width * depth);
+    const y = Math.floor(i / (width * depth));
+    const ticks = solidTicks(grid, readCell(grid.voxels, i), y);
+    const c = column(key);
+    // Doors and passable blocks still own their cells, but cannot carry a mount.
+    const [low, high] = ticks ?? [base + 2 * y, base + 2 * y + 2];
+    const runs = ticks ? c.solids : c.reserved;
+    const last = runs.at(-1);
+    if (last?.high === low) runs[runs.length - 1] = { low: last.low, high };
+    else runs.push({ low, high });
+    top = Math.max(top, high);
+  }
+  for (const room of grid.rooms) {
+    if (!isEnclosedRoom(room)) continue;
+    visitRoomInteriorBoxes(room, [0, depth - 1], ([x0, y0, z0], [x1, y1, z1]) => {
+      const air = { low: base + 2 * y0, high: base + 2 * (y1 + 1) };
+      for (let z = z0; z <= z1; z++)
+        for (let x = x0; x <= x1; x++) column(z * width + x).reserved.push(air);
+    });
+  }
+  return { columns, base, top };
+}
+
+export function structureColumns(grid: StructureShapeGrid) {
+  let cached = shapes.get(grid);
+  if (!cached) shapes.set(grid, (cached = compileColumns(grid)));
+  return cached;
+}
+
+export function localCell(site: PlacedStructure, x: number, z: number) {
+  return turnedCell(((4 - site.rotation) % 4) as QuarterTurn, x - site.origin.x, z - site.origin.z);
+}
+
+export function placedSolids(
+  grid: StructureShapeGrid,
+  site: PlacedStructure,
+  x: number,
+  z: number,
+) {
+  const p = localCell(site, x, z);
+  const width = grid.size[0];
+  if (p.x < 0 || p.x >= width) return [];
+  const c = structureColumns(grid).columns.get(p.z * width + p.x);
+  const y = site.origin.y;
+  return c?.solids.map((r) => ({ low: r.low + y, high: r.high + y })) ?? [];
+}

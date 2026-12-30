@@ -1,10 +1,16 @@
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { OUTWARD } from '../../../project/world/intent/packRead';
-import { cellIndices, readCell } from '../../structure/bricks';
 import type { Bounds2, QuarterTurn } from '../frontage';
 import type { WalkCell } from '../access';
 import { binding, patch, type SupportCell } from '../support';
-import { turnedCell, solidTicks } from './shape';
+import {
+  turnedCell,
+  structureColumns,
+  worldCell,
+  localCell,
+  placedSolids,
+  type SiteColumn as Column,
+} from './shape';
 import { socket, firstLane } from './portal';
 import { contentOf } from './lookup';
 import { lotId, type LotPlan } from './lots';
@@ -54,26 +60,12 @@ function footprint(
   };
 }
 
-function local({ site }: Owner, x: number, z: number) {
-  return turnedCell(((4 - site.rotation) % 4) as QuarterTurn, x - site.origin.x, z - site.origin.z);
-}
-
 function ownerRuns(owner: Owner, x: number, z: number) {
-  const { grid } = owner.house;
-  const [w, h, d] = grid.size;
-  const p = local(owner, x, z);
-  const runs: Run[] = [];
-  if (p.x < 0 || p.z < 0 || p.x >= w || p.z >= d) return runs;
-  for (let y = 0; y < h; y++) {
-    const ticks = solidTicks(grid, readCell(grid.voxels, (y * d + p.z) * w + p.x), y);
-    if (ticks)
-      runs.push({ low: owner.site.origin.y + ticks[0], high: owner.site.origin.y + ticks[1] });
-  }
-  return runs;
+  return placedSolids(owner.house.grid, owner.site, x, z);
 }
 function contact(owner: Owner | undefined, x: number, tick: number, z: number): SupportCell {
   if (!owner) return { x, y: Math.floor(tick / 2), z };
-  const cell = local(owner, x, z);
+  const cell = localCell(owner.site, x, z);
   return {
     owner: owner.site.id,
     x: cell.x,
@@ -97,35 +89,34 @@ function reservations(
   };
   function hold(x: number, z: number, low: number, high: number) {
     const i = index(x, z);
-    if (i < 0) return;
+    if (i < 0) return true;
     const row = claims.get(i) ?? [];
     row.push({ low, high });
     claims.set(i, row);
+    return true;
   }
-  function occupy(box: Bounds2, low: number, high: number) {
-    for (
-      let z = Math.max(grid.minZ, box.minZ);
-      z <= Math.min(box.maxZ, grid.minZ + grid.sizeZ - 1);
-      z++
+  function addStructure(p: PlacedStructure) {
+    const b = p.footprint;
+    if (
+      b.maxX < grid.minX ||
+      b.maxZ < grid.minZ ||
+      b.minX >= grid.minX + grid.sizeX ||
+      b.minZ >= grid.minZ + grid.sizeZ
     )
-      for (
-        let x = Math.max(grid.minX, box.minX);
-        x <= Math.min(box.maxX, grid.minX + grid.sizeX - 1);
-        x++
-      )
-        hold(x, z, low, high);
+      return;
+    visitClaims(claimsOf.get(p)!, p.origin.y, hold);
   }
-  const addStructure = (p: PlacedStructure) => occupy(p.footprint, p.bottomTick, p.topTick);
+  function addObject(p: ZonePlan['objects'][number]) {
+    const top = p.origin.y + p.heightTicks;
+    for (const { x, z } of objectCells(p.footprint)) hold(x, z, p.origin.y, top);
+    for (const [dx, dz, low] of p.hanging ?? [])
+      hold(p.origin.x + dx, p.origin.z + dz, p.origin.y + low, top);
+  }
   const addGround = (c: WalkCell) => hold(c.x, c.z, c.y - 1, c.y + 4);
   for (const zone of earlier) {
     zone.structures.forEach(addStructure);
     zone.ground.forEach(addGround);
-    for (const p of zone.objects) {
-      const top = p.origin.y + p.heightTicks;
-      occupy(p.footprint, p.origin.y, top);
-      for (const [dx, dz, low] of p.hanging ?? [])
-        hold(p.origin.x + dx, p.origin.z + dz, p.origin.y + low, top);
-    }
+    zone.objects.forEach(addObject);
   }
   if (planned) {
     planned.structures.forEach(addStructure);
@@ -134,7 +125,7 @@ function reservations(
     planned.porches.forEach(addGround);
     for (const c of planned.contacts) hold(c.x, c.z, c.y - 1, c.y);
   }
-  return { seed: input.intent.seed, index, occupy, claims, grid, blocked: routeEnvelope(input) };
+  return { seed: input.intent.seed, index, hold, claims, grid, blocked: routeEnvelope(input) };
 }
 
 function routeEnvelope(input: RegionalInput) {
@@ -162,49 +153,78 @@ function routeEnvelope(input: RegionalInput) {
 }
 type Space = ReturnType<typeof reservations>;
 
-function free(space: Space, box: Bounds2, low: number, high: number, waterline: number) {
-  if (
-    low < -32767 ||
-    high > 32767 ||
-    space.index(box.minX, box.minZ) < 0 ||
-    space.index(box.maxX, box.maxZ) < 0
-  )
-    return false;
+type Profile = { columns: Column[]; below: number; above: number };
+// Keep placement-only claims off the published plan. Earlier zones replay exactly what was tested.
+const claimsOf = new WeakMap<PlacedStructure, Profile>();
+function profile(site: Site, house: House, below = 0, above = 0): Profile {
+  const { columns } = structureColumns(house.grid);
+  return {
+    columns: Array.from(columns.values(), (c) => ({ ...c, ...worldCell(site, c) })),
+    below,
+    above,
+  };
+}
+
+function free(
+  space: Space,
+  x: number,
+  z: number,
+  low: number,
+  high: number,
+  waterline: number,
+  solid = true,
+) {
+  const i = space.index(x, z);
+  if (i < 0 || low < -32767 || high > 32767) return false;
   const intersects = (r: Run) => r.low < high && r.high > low;
-  for (let z = box.minZ; z <= box.maxZ; z++)
-    for (let x = box.minX; x <= box.maxX; x++) {
-      const i = space.index(x, z);
-      if (
-        space.blocked(x, z, low, high) ||
-        space.claims.get(i)?.some(intersects) ||
-        space.grid.columns[i]!.some(intersects)
-      )
-        return false;
-      if (space.grid.media[i]?.some((r) => r.low < high && r.high > waterline)) return false;
-    }
+  return (
+    (!solid || !space.blocked(x, z, low, high)) &&
+    !space.claims.get(i)?.some(intersects) &&
+    !space.grid.columns[i]!.some(intersects) &&
+    !space.grid.media[i]?.some((r) => r.low < high && r.high > Math.max(low, waterline))
+  );
+}
+
+function visitClaims(
+  { columns, below, above }: Profile,
+  y: number,
+  visit: (x: number, z: number, low: number, high: number, solid: boolean) => boolean,
+) {
+  for (const { x, z, solids, reserved } of columns) {
+    for (const { low, high } of solids)
+      if (!visit(x, z, y + low - below, y + high + above, true)) return false;
+    for (const { low, high } of reserved)
+      if (!visit(x, z, y + low - below, y + high + above, false)) return false;
+  }
   return true;
 }
 
 function bankPatch(
   space: Space,
-  box: Bounds2,
+  base: Column[],
+  columns: Column[],
   predicate: Place['support'],
   datum: number,
   bottom: number,
 ) {
   const cells: SupportCell[] = [];
   const minWater = predicate === 'water' ? datum : datum - 2;
+  const waterAt = (at: number) =>
+    space.grid.media[at]?.find((r) => r.high <= datum && r.high >= minWater);
   let wet = 0;
-  for (let x = box.minX; x <= box.maxX; x++)
-    for (let z = box.minZ; z <= box.maxZ; z++) {
-      const at = space.index(x, z);
-      const surface = space.grid.media[at]?.find((r) => r.high <= datum && r.high >= minWater);
-      if (surface) wet++;
-      else if (predicate === 'water' || !patch(space.grid.columns[at]!, bottom, bottom, false, 0))
-        return [];
-      cells.push(contact(undefined, x, (surface?.high ?? bottom) - 1, z));
-    }
-  if (!wet || (predicate === 'shore' && wet === cells.length)) return [];
+  for (const { x, z } of base) {
+    const at = space.index(x, z);
+    const surface = waterAt(at);
+    if (surface) wet++;
+    else if (predicate === 'water' || !patch(space.grid.columns[at]!, bottom, bottom, false, 0))
+      return [];
+    cells.push(contact(undefined, x, (surface?.high ?? bottom) - 1, z));
+  }
+  // A deck can span water between two dry banks without bearing on the stream.
+  if (predicate === 'shore') {
+    if (wet === cells.length) return [];
+    if (!wet && !columns.some((c) => c.solids.length && waterAt(space.index(c.x, c.z)))) return [];
+  }
   return cells;
 }
 
@@ -214,42 +234,53 @@ function mountNormal(block: SiteRequest) {
     ? { x: face.dx, y: 0, z: face.dz }
     : { x: 0, y: block.mount === 'ceiling' ? -1 : 1, z: 0 };
 }
+
+function bearing(columns: Column[], normal: WalkCell, base: number, top: number) {
+  if (normal.y > 0) return columns.filter((c) => c.solids[0]?.low === base);
+  if (normal.y < 0) return columns.filter((c) => c.solids.at(-1)?.high === top);
+  const distance = (c: Column) => c.x * normal.x + c.z * normal.z;
+  let face = Infinity;
+  for (const c of columns) if (c.solids.length) face = Math.min(face, distance(c));
+  return columns.filter((c) => c.solids.length && distance(c) === face);
+}
+
 function supports(
   space: Space,
   owner: Owner | undefined,
-  box: Bounds2,
+  base: Column[],
+  columns: Column[],
   normal: WalkCell,
   bottom: number,
   top: number,
   predicate: Place['support'],
   datum: number,
 ) {
-  if (predicate !== 'land') return bankPatch(space, box, predicate, datum, bottom);
+  if (predicate !== 'land') return bankPatch(space, base, columns, predicate, datum, bottom);
   const cells: SupportCell[] = [];
   const edge = normal.y < 0 ? top : bottom;
-  for (let x = box.minX; x <= box.maxX; x++)
-    for (let z = box.minZ; z <= box.maxZ; z++) {
-      const u = x - normal.x,
-        v = z - normal.z;
-      if (!normal.y && u >= box.minX && u <= box.maxX && v >= box.minZ && v <= box.maxZ) continue;
-      const at = space.index(u, v);
-      if (at < 0) return [];
-      const runs = owner ? ownerRuns(owner, u, v) : space.grid.columns[at]!;
-      const found = normal.y
-        ? patch(runs, edge, edge, normal.y < 0, 0)
-        : runs.find((r) => r.high > bottom && r.low < top);
-      if (!found) return [];
-      const tick = normal.y ? edge - Number(normal.y > 0) : Math.max(bottom, found.low);
+  for (const { x, z, solids } of base) {
+    const u = x - normal.x,
+      v = z - normal.z;
+    const at = space.index(u, v);
+    if (at < 0) return [];
+    const runs = owner ? ownerRuns(owner, u, v) : space.grid.columns[at]!;
+    if (normal.y) {
+      if (!patch(runs, edge, edge, normal.y < 0, 0)) return [];
+      cells.push(contact(owner, u, edge - Number(normal.y > 0), v));
+    } else {
+      const tick = wallContact(runs, solids, datum);
+      if (tick === undefined) return [];
       cells.push(contact(owner, u, tick, v));
     }
+  }
   return cells;
 }
 
-/** The authored grid can include unwritten space above a basement. */
-function occupiedHeight({ grid }: House) {
-  let last = -1;
-  for (const index of cellIndices(grid.voxels, 1)) last = index;
-  return 2 * (1 + Math.floor(last / (grid.size[0] * grid.size[2])));
+function wallContact(runs: readonly Run[], solids: Run[], y: number) {
+  for (const solid of solids) {
+    const hit = runs.find((r) => r.high > y + solid.low && r.low < y + solid.high);
+    if (hit) return Math.max(y + solid.low, hit.low);
+  }
 }
 
 function resolveSite(
@@ -257,7 +288,6 @@ function resolveSite(
   house: House,
   block: SiteRequest,
   site: Site,
-  height: number,
   owner?: Owner,
   ordinal?: number,
 ): PlacedStructure {
@@ -271,21 +301,41 @@ function resolveSite(
   const above = normal.y < 0 ? 0 : clearance;
   const facing = directions[rotation];
   const frame = { interval, clearance, footprint: box, facing };
-  const offset = 2 * (house.grid.originY ?? 0);
-  for (const y of heights(space, owner, block, box, normal, origin, offset, height, interval)) {
+  const { base, top } = structureColumns(house.grid);
+  if (!Number.isFinite(top)) reject(block, 'has no occupied cells');
+  const projected = profile(site, house, below, above);
+  const feet = bearing(projected.columns, normal, base, top);
+  const anchors = floating ? [] : site.anchors;
+  if (!anchors && !feet.length)
+    reject(block, 'has no solid support contacts on its mounting plane');
+  for (const y of heights(space, owner, block, feet, normal, origin, base, top, interval)) {
     if (y < interval[0] || y > interval[1]) continue;
-    const bottomTick = y + offset,
-      topTick = bottomTick + height;
-    const low = bottomTick - below,
-      high = topTick + above;
-    if (!free(space, box, low, high, block.support === 'land' ? low : y)) continue;
+    const bottomTick = y + base,
+      topTick = y + top;
+    const waterline = block.support === 'land' ? -Infinity : y;
+    if (
+      !visitClaims(projected, y, (x, z, low, high, solid) =>
+        free(space, x, z, low, high, waterline, solid),
+      )
+    )
+      continue;
     const position = { ...origin, y };
     const contacts =
-      site.anchors ??
-      (floating ? [] : supports(space, owner, box, normal, bottomTick, topTick, block.support, y));
+      anchors ??
+      supports(
+        space,
+        owner,
+        feet,
+        projected.columns,
+        normal,
+        bottomTick,
+        topTick,
+        block.support,
+        y,
+      );
     if (!floating && !contacts.length) continue;
-    space.occupy(box, low, high);
-    return {
+    visitClaims(projected, y, space.hold);
+    const result: PlacedStructure = {
       id: lotId(space.seed, block.symbol, box, ordinal),
       blockSymbol: block.symbol,
       ordinal: ordinal ?? 0,
@@ -309,6 +359,8 @@ function resolveSite(
             contacts,
           ),
     };
+    claimsOf.set(result, projected);
+    return result;
   }
   return reject(block, 'has no clear supported transform within its bounds');
 }
@@ -332,6 +384,11 @@ function exactSpace(
   )
     reject(block, 'is outside the terrain');
   return reservations(input, sampleZone(terrain, box), earlier);
+}
+
+function* objectCells(box: Bounds2) {
+  for (let x = box.minX; x <= box.maxX; x++)
+    for (let z = box.minZ; z <= box.maxZ; z++) yield { x, z };
 }
 
 function exactObject(
@@ -371,18 +428,23 @@ function exactObject(
   }
   const space = exactSpace(input, terrain, earlier, block, extent);
   const top = y + size.heightTicks;
-  if (!free(space, box, y, top, y)) reject(block, 'has no clearance');
+  for (const { x, z } of objectCells(box))
+    if (!free(space, x, z, y, top, y)) reject(block, 'has no clearance');
   for (const [dx, dz, ticks] of object.hanging ?? []) {
     const u = left + dx,
       v = near + dz;
-    if (!free(space, { minX: u, maxX: u, minZ: v, maxZ: v }, y + ticks, top, y + ticks))
-      reject(block, 'has no overhead clearance');
+    if (!free(space, u, v, y + ticks, top, y + ticks)) reject(block, 'has no overhead clearance');
   }
   const normal = { x: 0, y: 1, z: 0 };
   const interval = [y, y] as const;
   const floating = mount === 'floating';
-  const cells = floating ? [] : supports(space, undefined, box, normal, y, top, 'land', y);
-  if (!floating && !cells.length) reject(block, 'has no support at the requested height');
+  const cells: SupportCell[] = [];
+  if (!floating)
+    for (const { x, z } of objectCells(box)) {
+      if (!patch(space.grid.columns[space.index(x, z)]!, y, y, false, 0))
+        reject(block, 'has no support at the requested height');
+      cells.push(contact(undefined, x, y - 1, z));
+    }
   return {
     ...object,
     binding: floating
@@ -427,10 +489,8 @@ export function exactSites(input: RegionalInput, terrain: WorldTerrain) {
     };
     const bounds = footprint(site, house);
     const space = exactSpace(input, terrain, zones, block, bounds);
-    const height = occupiedHeight(house);
-    if (!height) reject(block, 'has no occupied cells');
     const request = { ...block, support: 'land' as const, use: [use] };
-    const structure = resolveSite(space, house, request, site, height);
+    const structure = resolveSite(space, house, request, site);
     zones.push({ ...common, bounds, objects: [], structures: [structure] });
   }
   return zones;
@@ -497,6 +557,7 @@ export function resolveSites(
   earlier: readonly ZonePlan[],
   planned: LotPlan,
 ): LotPlan {
+  for (const p of planned.structures) claimsOf.set(p, profile(p, planned.houses.get(p.packId)!));
   if (!blocks.length) return planned;
   const structures = [...planned.structures],
     houses = new Map(planned.houses);
@@ -535,18 +596,8 @@ export function resolveSites(
             rotation: (block.turn ?? 0) as QuarterTurn,
           },
         ];
-    const height = occupiedHeight(house);
-    if (!height) reject(block, 'has no occupied cells');
     sites.forEach((site, i) => {
-      const result = resolveSite(
-        space,
-        house,
-        block,
-        site,
-        height,
-        owner,
-        block.join ? i : undefined,
-      );
+      const result = resolveSite(space, house, block, site, owner, block.join ? i : undefined);
       structures.push(result);
       remember(result);
     });
@@ -609,37 +660,37 @@ function heights(
   space: Space,
   owner: Owner | undefined,
   block: SiteRequest,
-  box: Bounds2,
+  feet: Column[],
   normal: WalkCell,
   origin: WalkCell,
   offset: number,
-  height: number,
+  top: number,
   interval: readonly [number, number],
 ) {
   const candidates = new Set<number>();
   if (interval[0] === interval[1]) return [interval[0]];
-  const x = (normal.x < 0 ? box.maxX : box.minX) - normal.x,
-    z = (normal.z < 0 ? box.maxZ : box.minZ) - normal.z;
+  const first = feet[0];
+  if (!first) return [];
+  const x = first.x - normal.x,
+    z = first.z - normal.z;
   const at = space.index(x, z);
   if (at < 0) reject(block, 'is outside its zone');
-  if (block.support !== 'land')
-    for (const { high: wet } of space.grid.media[at] ?? []) {
-      candidates.add(wet);
-      if (block.support === 'shore') {
-        candidates.add(wet + 1);
-        candidates.add(wet + 2);
-      }
+  for (const { high: wet } of block.support === 'land' ? [] : (space.grid.media[at] ?? [])) {
+    candidates.add(wet);
+    if (block.support === 'shore') {
+      candidates.add(wet + 1);
+      candidates.add(wet + 2);
     }
+  }
   const runs = owner ? ownerRuns(owner, x, z) : space.grid.columns[at]!;
   for (const r of runs) {
-    if (normal.y) candidates.add((normal.y < 0 ? r.low - height : r.high) - offset);
+    if (normal.y) candidates.add(normal.y < 0 ? r.low - top : r.high - offset);
     else
-      candidates.add(
-        Math.max(
-          interval[0],
-          Math.min(interval[1], Math.max(r.low - offset, Math.min(origin.y, r.high - offset - 1))),
-        ),
-      );
+      for (const solid of first.solids) {
+        const low = Math.max(interval[0], r.low - solid.high + 1),
+          high = Math.min(interval[1], r.high - solid.low - 1);
+        if (low <= high) candidates.add(Math.max(low, Math.min(high, origin.y)));
+      }
   }
   const rank = (y: number) => Math.abs(y - origin.y);
   return [...candidates].sort((u, v) => rank(u) - rank(v) || u - v);
