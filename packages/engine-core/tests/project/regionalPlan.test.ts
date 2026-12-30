@@ -306,6 +306,25 @@ const run = async (): Promise<void> => {
     assert.throws(digest, /world\.missing-source|is missing/);
     put(path, source);
   }
+  for (const other of ['a', 'z']) {
+    for (const [z, clear] of [
+      [0, true],
+      [4, false],
+      [5, false],
+    ] as const) {
+      const result = regional.planRegionalWorld(
+        inputOf(
+          1,
+          `
+        zone ${other} { on = ground; scale = small; density = k.outer; }
+        place room { in = core; use = m.hall; count = 1; at = (0b,40b,0b); mount = floating; }
+        place beam { in = ${other}; use = m.deck; count = 1; at = (3b,42b,${z}b); mount = floating; }`,
+        ),
+      );
+      assert.equal(result.ok, clear, result.ok ? '' : result.error.message);
+      if (!result.ok) assert.equal(result.error.code, 'world.invalid-placement');
+    }
+  }
   for (const name of ['hall', 'court', 'reversed']) {
     const input = inputOf(
       1,

@@ -239,6 +239,7 @@ export const envelopeOf = (
   };
 };
 
+/** Local half-open tick runs. Only solids carry attachments or obstruct a walk. */
 export type SiteColumn = { x: number; z: number; solids: Run[]; reserved: Run[] };
 const shapes = new WeakMap<StructureShapeGrid, ReturnType<typeof compileColumns>>();
 

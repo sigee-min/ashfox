@@ -89,16 +89,11 @@ function reservations(
   };
   function hold(x: number, z: number, low: number, high: number) {
     const i = index(x, z);
-    if (i < 0) return;
+    if (i < 0) return true;
     const row = claims.get(i) ?? [];
     row.push({ low, high });
     claims.set(i, row);
-  }
-  function occupy({ columns, below, above }: Profile, y: number) {
-    for (const { x, z, solids, reserved } of columns) {
-      for (const r of solids) hold(x, z, y + r.low - below, y + r.high + above);
-      for (const r of reserved) hold(x, z, y + r.low - below, y + r.high + above);
-    }
+    return true;
   }
   function addStructure(p: PlacedStructure) {
     const b = p.footprint;
@@ -109,18 +104,19 @@ function reservations(
       b.minZ >= grid.minZ + grid.sizeZ
     )
       return;
-    occupy(claimsOf.get(p)!, p.origin.y);
+    visitClaims(claimsOf.get(p)!, p.origin.y, hold);
+  }
+  function addObject(p: ZonePlan['objects'][number]) {
+    const top = p.origin.y + p.heightTicks;
+    for (const { x, z } of objectCells(p.footprint)) hold(x, z, p.origin.y, top);
+    for (const [dx, dz, low] of p.hanging ?? [])
+      hold(p.origin.x + dx, p.origin.z + dz, p.origin.y + low, top);
   }
   const addGround = (c: WalkCell) => hold(c.x, c.z, c.y - 1, c.y + 4);
   for (const zone of earlier) {
     zone.structures.forEach(addStructure);
     zone.ground.forEach(addGround);
-    for (const p of zone.objects) {
-      const top = p.origin.y + p.heightTicks;
-      for (const { x, z } of objectCells(p.footprint)) hold(x, z, p.origin.y, top);
-      for (const [dx, dz, low] of p.hanging ?? [])
-        hold(p.origin.x + dx, p.origin.z + dz, p.origin.y + low, top);
-    }
+    zone.objects.forEach(addObject);
   }
   if (planned) {
     planned.structures.forEach(addStructure);
@@ -129,7 +125,7 @@ function reservations(
     planned.porches.forEach(addGround);
     for (const c of planned.contacts) hold(c.x, c.z, c.y - 1, c.y);
   }
-  return { seed: input.intent.seed, index, occupy, claims, grid, blocked: routeEnvelope(input) };
+  return { seed: input.intent.seed, index, hold, claims, grid, blocked: routeEnvelope(input) };
 }
 
 function routeEnvelope(input: RegionalInput) {
@@ -169,28 +165,36 @@ function profile(site: Site, house: House, below = 0, above = 0): Profile {
   };
 }
 
-function free(space: Space, x: number, z: number, low: number, high: number, waterline: number) {
+function free(
+  space: Space,
+  x: number,
+  z: number,
+  low: number,
+  high: number,
+  waterline: number,
+  solid = true,
+) {
   const i = space.index(x, z);
   if (i < 0 || low < -32767 || high > 32767) return false;
   const intersects = (r: Run) => r.low < high && r.high > low;
   return (
-    !space.blocked(x, z, low, high) &&
+    (!solid || !space.blocked(x, z, low, high)) &&
     !space.claims.get(i)?.some(intersects) &&
     !space.grid.columns[i]!.some(intersects) &&
     !space.grid.media[i]?.some((r) => r.low < high && r.high > Math.max(low, waterline))
   );
 }
 
-function fits(
-  space: Space,
+function visitClaims(
   { columns, below, above }: Profile,
   y: number,
-  support: Place['support'],
+  visit: (x: number, z: number, low: number, high: number, solid: boolean) => boolean,
 ) {
   for (const { x, z, solids, reserved } of columns) {
-    const clear = ({ low, high }: Run) =>
-      free(space, x, z, y + low - below, y + high + above, support === 'land' ? -Infinity : y);
-    if (!solids.every(clear) || !reserved.every(clear)) return false;
+    for (const { low, high } of solids)
+      if (!visit(x, z, y + low - below, y + high + above, true)) return false;
+    for (const { low, high } of reserved)
+      if (!visit(x, z, y + low - below, y + high + above, false)) return false;
   }
   return true;
 }
@@ -297,13 +301,19 @@ function resolveSite(
     if (y < interval[0] || y > interval[1]) continue;
     const bottomTick = y + base,
       topTick = y + top;
-    if (!fits(space, projected, y, block.support)) continue;
+    const waterline = block.support === 'land' ? -Infinity : y;
+    if (
+      !visitClaims(projected, y, (x, z, low, high, solid) =>
+        free(space, x, z, low, high, waterline, solid),
+      )
+    )
+      continue;
     const position = { ...origin, y };
     const contacts =
       site.anchors ??
       (floating ? [] : supports(space, owner, feet, normal, bottomTick, topTick, block.support, y));
     if (!floating && !contacts.length) continue;
-    space.occupy(projected, y);
+    visitClaims(projected, y, space.hold);
     const result: PlacedStructure = {
       id: lotId(space.seed, block.symbol, box, ordinal),
       blockSymbol: block.symbol,
@@ -644,14 +654,13 @@ function heights(
     z = first.z - normal.z;
   const at = space.index(x, z);
   if (at < 0) reject(block, 'is outside its zone');
-  if (block.support !== 'land')
-    for (const { high: wet } of space.grid.media[at] ?? []) {
-      candidates.add(wet);
-      if (block.support === 'shore') {
-        candidates.add(wet + 1);
-        candidates.add(wet + 2);
-      }
+  for (const { high: wet } of block.support === 'land' ? [] : (space.grid.media[at] ?? [])) {
+    candidates.add(wet);
+    if (block.support === 'shore') {
+      candidates.add(wet + 1);
+      candidates.add(wet + 2);
     }
+  }
   const runs = owner ? ownerRuns(owner, x, z) : space.grid.columns[at]!;
   for (const r of runs) {
     if (normal.y) candidates.add(normal.y < 0 ? r.low - top : r.high - offset);
