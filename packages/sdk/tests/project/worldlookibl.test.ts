@@ -160,8 +160,18 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         atmo.detach();
         const sunlit = await runLook('noon', p.sunlit, p.defaultNoon, p.cams[0]);
         attach(p.sunlit, p.defaultNoon, undefined, p.defaultStages);
-        const shadowScene = new THREE.Scene(), shadowAtmo = createAshfoxWorldAtmosphere(shadowScene);
+        let ground: () => number;
+        const shadowScene = new THREE.Scene(), shadowAtmo = createAshfoxWorldAtmosphere(shadowScene, undefined, {
+          startSky: (_, __, fill) => { ground = () => fill.groundColor.r * fill.intensity; },
+        });
         shadowAtmo.attach(root.clone(), cam);
+        shadowAtmo.setEnabled(true);
+        const bounce = [1, .5].map(scale => {
+          const photometry = p.GOLDEN.photometry;
+          shadowAtmo.setStage({ ...p.GOLDEN, sunElevationDeg: 12, photometry: { ...photometry, skyCdM2: photometry.skyCdM2 * scale } });
+          return ground();
+        });
+        if (!(Math.abs(bounce[0] / bounce[1] - 2) < 1e-6)) throw new Error('Ground bounce must scale linearly with sky luminance: ' + bounce);
         const probe = (sc: THREE.Scene, a: typeof atmo) => (st: any, wm: number) => {
           a.setStage(st, { weatherMultiplier: wm });
           const ls: THREE.DirectionalLight[] = [];
