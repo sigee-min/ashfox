@@ -155,7 +155,7 @@ class RegionalStream<Loaded, Mounted> {
   private above = new Set<string>();
   private wanted: Node<Loaded, Mounted>[] = [];
   private clock = 0;
-  private replacement?: string;
+  private replacement?: { key: string; room: boolean };
   private inBytes = 0;
   private resident = 0;
   private uploads = 0;
@@ -257,7 +257,7 @@ class RegionalStream<Loaded, Mounted> {
     this.pixels.clear();
     if (apply) this.applyPrepared();
     const recovering = this.recovering();
-    if (recovering || (this.replacement && this.error(this.replacement) > 1))
+    if (recovering || (this.replacement && this.error(this.replacement.key) > 1))
       this.replacement = undefined;
     const ahead = this.margin && !recovering && !this.preparation;
     const next = reach
@@ -448,9 +448,9 @@ class RegionalStream<Loaded, Mounted> {
   private trim(): void {
     const limit = this.budget.residentBytes;
     if (this.resident <= limit) return;
-    if (this.replacement && !this.ready(this.replacement)) this.replacement = undefined;
+    if (this.replacement && !this.ready(this.replacement.key)) this.replacement = undefined;
     for (const node of this.nodes.values()) {
-      if (node.key !== this.replacement && this.spare(node, true)) this.drop(node);
+      if (node.key !== this.replacement?.key && this.spare(node, true)) this.drop(node);
       if (this.resident <= limit) return;
     }
     this.budgetBlocked = true;
@@ -470,14 +470,13 @@ class RegionalStream<Loaded, Mounted> {
 
   /** Hold the new models together, or wait for a complete covering swap. */
   hold(bytes: number): boolean | 'pending' {
-    if (!bytes) return true;
     let over = this.resident + bytes - this.budget.residentBytes * REFINE_SHARE;
-    if (over > 0) {
+    if (bytes && over > 0) {
       const spares = [...this.nodes.values()]
-        .filter((node) => this.spare(node, true) && node.key !== this.replacement)
+        .filter((node) => this.spare(node, true) && node.key !== this.replacement?.key)
         .sort((a, b) => this.rank(b.tile) - this.rank(a.tile) || a.used - b.used);
       if (spares.reduce((sum, node) => sum + node.mounted!.bytes, 0) < over) {
-        this.reclaim();
+        this.reclaim('room');
         return this.replacement ? 'pending' : false;
       }
       for (const node of spares) {
@@ -487,6 +486,8 @@ class RegionalStream<Loaded, Mounted> {
         if (over <= 0) break;
       }
     }
+    // A smaller or withdrawn reservation no longer needs its swap.
+    if (this.replacement?.room) this.replacement = undefined;
     this.resident += bytes;
     return true;
   }
@@ -546,6 +547,10 @@ class RegionalStream<Loaded, Mounted> {
     return Math.min(...childKeys(parent).map((key) => this.rank(this.index.tiles.get(key)!)));
   }
 
+  private eligible(node?: Node<Loaded, Mounted>): boolean {
+    return !node?.failure || this.now() >= node.failure.retryAt;
+  }
+
   /** A downgrade can exhaust even the reserve. Only an already drawable ancestor
    * can then cover the group, and intermediate levels may have been evicted. */
   private coverFor(key: string, refining?: string): string | undefined {
@@ -554,7 +559,7 @@ class RegionalStream<Loaded, Mounted> {
     const tile = this.index.tiles.get(key)!;
     if (tile.level === this.index.header.rootLevel) return;
     const parent = parentKey(tile);
-    if (this.error(parent) > 1 || this.nodes.get(parent)?.failure) return;
+    if (this.error(parent) > 1 || !this.eligible(this.nodes.get(parent))) return;
     const children = childKeys(this.index.tiles.get(parent)!);
     if (children[0] !== key || !children.every((child) => this.visible.has(child))) return;
     // Removing the parent being refined would cancel this swap and request its cover again.
@@ -562,8 +567,9 @@ class RegionalStream<Loaded, Mounted> {
   }
 
   /** Exchange the farthest complete group for its cover. */
-  private reclaim(refinement?: RegionalTileRecord): void {
+  private reclaim(reason?: RegionalTileRecord | 'room'): void {
     if (this.replacement || this.preparation || this.recovering()) return;
+    const refinement = reason === 'room' ? undefined : reason;
     let distance = refinement ? this.groupRank(refinement) : -Infinity;
     const cover = refinement && parentKey(refinement);
     for (const key of this.visible) {
@@ -572,7 +578,7 @@ class RegionalStream<Loaded, Mounted> {
       const away = this.groupRank(this.index.tiles.get(key)!);
       if (away <= distance) continue;
       distance = away;
-      this.replacement = parent;
+      this.replacement = { key: parent, room: reason === 'room' };
     }
     if (this.replacement) this.clock += 1;
   }
@@ -605,7 +611,7 @@ class RegionalStream<Loaded, Mounted> {
         keys.add(this.ancestorOf(key, (up) => this.target.has(up))!);
       }
     }
-    if (this.replacement) keys.add(this.replacement);
+    if (this.replacement) keys.add(this.replacement.key);
     return keys;
   }
 
@@ -627,7 +633,7 @@ class RegionalStream<Loaded, Mounted> {
     }
     const recovering = this.recovering();
     if (this.preparation && !recovering) return;
-    if (this.replacement) return this.replace(this.replacement);
+    if (this.replacement) return this.replace(this.replacement.key);
     for (const key of this.unseen)
       if (ready(key)) {
         this.unseen.delete(key);
@@ -644,10 +650,7 @@ class RegionalStream<Loaded, Mounted> {
   }
 
   private replace(to: string): void {
-    if (!this.ready(to)) {
-      if (this.nodes.get(to)?.failure) this.replacement = undefined;
-      return;
-    }
+    if (!this.ready(to)) return;
     this.coarsen(to);
     this.replacement = undefined;
   }
@@ -665,7 +668,7 @@ class RegionalStream<Loaded, Mounted> {
     for (const old of [...this.visible]) {
       if (!this.ancestorOf(old, (up) => up === to)) continue;
       this.show(old, false);
-      if (to === this.replacement) this.drop(this.nodes.get(old)!);
+      if (to === this.replacement?.key) this.drop(this.nodes.get(old)!);
     }
     this.show(to, true);
   }
@@ -735,7 +738,7 @@ class RegionalStream<Loaded, Mounted> {
     // on the next group, even if its reads happened to finish first.
     let refining: string | undefined;
     for (const [at, upload] of order.entries()) {
-      if (this.replacement && upload.node.key !== this.replacement) continue;
+      if (this.replacement && upload.node.key !== this.replacement.key) continue;
       if (upload.refines) {
         const parent = this.ancestorOf(upload.node.key, (up) => this.visible.has(up))!;
         refining ??= parent;
@@ -862,13 +865,7 @@ class RegionalStream<Loaded, Mounted> {
   private ask(flush: boolean): void {
     let admitted = 0;
     for (const node of this.wanted) {
-      if (
-        node.abort ||
-        node.loaded ||
-        node.mounted ||
-        (node.failure && this.now() < node.failure.retryAt)
-      )
-        continue;
+      if (node.abort || node.loaded || node.mounted || !this.eligible(node)) continue;
       const size = this.host.requestBytes(node.tile);
       // Model reads can initiate GPU work before mount. Keep speculative
       // admission at the publication rate, leaving the other lanes for the view.
@@ -930,6 +927,8 @@ class RegionalStream<Loaded, Mounted> {
         ? Infinity
         : this.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (attempts - 1));
     const reason = error instanceof Error ? error.message : String(error);
+    // Cancel this attempt here. The failure record survives while a retry is in flight.
+    if (this.replacement?.key === node.key) this.replacement = undefined;
     node.failure = { attempts, retryAt, reason };
     this.host.failed?.(node.tile, reason);
   }
