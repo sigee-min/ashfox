@@ -149,10 +149,7 @@ fn parse_transform(
             })?)
             .map_err(|_| ext_err(path, EXT_TEX_TRANSFORM, format!("{ctx}: texCoord overflow")))?,
         };
-    let Some(ext) = info
-        .get("extensions")
-        .and_then(|e| e.get(EXT_TEX_TRANSFORM))
-    else {
+    let Some(ext) = info["extensions"].get(EXT_TEX_TRANSFORM) else {
         return Ok((base_tc, None));
     };
     let offset = match ext.get("offset") {
@@ -445,20 +442,13 @@ pub(crate) fn normalize_material_uv_transforms(
             let Some(info) = slot_info_mut(mat, slot) else {
                 continue;
             };
-            if let Some(exts) = info.get_mut("extensions").and_then(Value::as_object_mut) {
-                exts.remove(EXT_TEX_TRANSFORM);
-                if exts.is_empty()
-                    && let Some(obj) = info.as_object_mut()
-                {
-                    obj.remove("extensions");
-                }
-            }
-            if out_tc == 0 {
-                if let Some(obj) = info.as_object_mut() {
+            if let Some(obj) = info.as_object_mut() {
+                super::remove_extension(obj, EXT_TEX_TRANSFORM);
+                if out_tc == 0 {
                     obj.remove("texCoord");
+                } else {
+                    obj.insert("texCoord".into(), Value::from(out_tc as u64));
                 }
-            } else {
-                info["texCoord"] = Value::from(out_tc as u64);
             }
         }
     }

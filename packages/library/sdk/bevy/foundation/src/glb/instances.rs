@@ -12,19 +12,6 @@ const MAX_EXPANDED_NODES: usize = 65_536;
 /// Cap the cross product of animated weights and generated children across clips.
 const MAX_EXPANDED_CHANNELS: usize = 65_536;
 
-/// Returns true if any node declares `EXT_mesh_gpu_instancing`.
-pub(crate) fn has_gpu_instancing(doc: &Value) -> bool {
-    doc.get("nodes")
-        .and_then(Value::as_array)
-        .is_some_and(|nodes| {
-            nodes.iter().any(|n| {
-                n.get("extensions")
-                    .and_then(|e| e.get(EXT_GPU_INSTANCING))
-                    .is_some()
-            })
-        })
-}
-
 #[derive(Clone, Copy)]
 struct InstAttrs {
     translation: Option<AccessorLayout>,
@@ -398,113 +385,91 @@ pub(crate) fn expand_gpu_instancing(
     path: &str,
     limits: &GlbDecodeLimits,
     peak: &mut PeakTracker,
-) -> Result<usize, GlbNormalizeError> {
+) -> Result<(), GlbNormalizeError> {
     let mesh_count = doc
         .get("meshes")
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
-    let nodes_len = doc
-        .get("nodes")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    if nodes_len == 0 {
-        return Ok(0);
-    }
-
+    let Some(nodes) = doc["nodes"].as_array() else {
+        return Ok(());
+    };
+    let nodes_len = nodes.len();
     let mut plans = Vec::new();
     let mut total_new_nodes = 0usize;
     let mut total_est_bytes = 0usize;
 
-    {
-        let nodes = doc
-            .get("nodes")
-            .and_then(Value::as_array)
-            .ok_or_else(|| invalid_container(path, "missing nodes array"))?;
-        for (node_idx, node) in nodes.iter().enumerate() {
-            let Some(ext_val) = node
-                .get("extensions")
-                .and_then(|e| e.get(EXT_GPU_INSTANCING))
-            else {
-                continue;
-            };
-            let ctx = format!("nodes[{node_idx}]");
-            if node.get("skin").is_some() {
-                return Err(ext_err(
-                    path,
-                    EXT_GPU_INSTANCING,
-                    format!("{ctx}: skinned instancing is not supported"),
-                ));
-            }
-            let mesh_idx = json_usize(node, "mesh", path, EXT_GPU_INSTANCING, &ctx)?;
-            if mesh_idx >= mesh_count {
-                return Err(ext_err(
-                    path,
-                    EXT_GPU_INSTANCING,
-                    format!("{ctx}: mesh[{mesh_idx}] out of range"),
-                ));
-            }
-            let attrs = parse_inst_attrs(doc, bin, ext_val, path, &ctx)?;
-            let next_total = total_new_nodes.checked_add(attrs.count).ok_or_else(|| {
-                limit_err(path, EXT_GPU_INSTANCING, "expanded node count overflow")
-            })?;
-            let projected_nodes = nodes_len
-                .checked_add(next_total)
-                .ok_or_else(|| limit_err(path, EXT_GPU_INSTANCING, "total node count overflow"))?;
-            if projected_nodes > MAX_EXPANDED_NODES {
-                return Err(limit_err(
-                    path,
-                    EXT_GPU_INSTANCING,
-                    format!(
-                        "{ctx}: expanded node count {projected_nodes} exceeds limit {MAX_EXPANDED_NODES}"
-                    ),
-                ));
-            }
-            let weights = node.get("weights").cloned();
-            let weights_bytes = weights
-                .as_ref()
-                .and_then(Value::as_array)
-                .map_or(0, |w| 11 + w.len() * 2);
-            let est_bytes = estimate_added_json_bytes(
-                mesh_idx,
-                &attrs,
-                weights_bytes,
-                nodes_len + total_new_nodes,
-            )
-            .ok_or_else(|| {
-                limit_err(path, EXT_GPU_INSTANCING, "expanded JSON estimate overflow")
-            })?;
-            let next_est = total_est_bytes.checked_add(est_bytes).ok_or_else(|| {
-                limit_err(path, EXT_GPU_INSTANCING, "expanded JSON estimate overflow")
-            })?;
-            if next_est > limits.max_json_bytes {
-                return Err(limit_err(
-                    path,
-                    EXT_GPU_INSTANCING,
-                    format!(
-                        "{ctx}: expanded JSON size exceeds limit {}",
-                        limits.max_json_bytes
-                    ),
-                ));
-            }
-            for i in 0..attrs.count {
-                attrs.transform(bin, i, path, &ctx)?;
-            }
-            total_new_nodes = next_total;
-            total_est_bytes = next_est;
-            plans.push(NodePlan {
-                node_idx,
-                first_child: projected_nodes - attrs.count,
-                mesh_idx,
-                weights,
-                attrs,
-            });
+    for (node_idx, node) in nodes.iter().enumerate() {
+        let Some(ext_val) = node["extensions"].get(EXT_GPU_INSTANCING) else {
+            continue;
+        };
+        let ctx = format!("nodes[{node_idx}]");
+        if node.get("skin").is_some() {
+            return Err(ext_err(
+                path,
+                EXT_GPU_INSTANCING,
+                format!("{ctx}: skinned instancing is not supported"),
+            ));
         }
+        let mesh_idx = json_usize(node, "mesh", path, EXT_GPU_INSTANCING, &ctx)?;
+        if mesh_idx >= mesh_count {
+            return Err(ext_err(
+                path,
+                EXT_GPU_INSTANCING,
+                format!("{ctx}: mesh[{mesh_idx}] out of range"),
+            ));
+        }
+        let attrs = parse_inst_attrs(doc, bin, ext_val, path, &ctx)?;
+        let next_total = total_new_nodes
+            .checked_add(attrs.count)
+            .ok_or_else(|| limit_err(path, EXT_GPU_INSTANCING, "expanded node count overflow"))?;
+        let projected_nodes = nodes_len
+            .checked_add(next_total)
+            .ok_or_else(|| limit_err(path, EXT_GPU_INSTANCING, "total node count overflow"))?;
+        if projected_nodes > MAX_EXPANDED_NODES {
+            return Err(limit_err(
+                path,
+                EXT_GPU_INSTANCING,
+                format!(
+                    "{ctx}: expanded node count {projected_nodes} exceeds limit {MAX_EXPANDED_NODES}"
+                ),
+            ));
+        }
+        let weights = node.get("weights").cloned();
+        let weights_bytes = weights
+            .as_ref()
+            .and_then(Value::as_array)
+            .map_or(0, |w| 11 + w.len() * 2);
+        let est_bytes =
+            estimate_added_json_bytes(mesh_idx, &attrs, weights_bytes, nodes_len + total_new_nodes)
+                .ok_or_else(|| {
+                    limit_err(path, EXT_GPU_INSTANCING, "expanded JSON estimate overflow")
+                })?;
+        let next_est = total_est_bytes.checked_add(est_bytes).ok_or_else(|| {
+            limit_err(path, EXT_GPU_INSTANCING, "expanded JSON estimate overflow")
+        })?;
+        if next_est > limits.max_json_bytes {
+            return Err(limit_err(
+                path,
+                EXT_GPU_INSTANCING,
+                format!(
+                    "{ctx}: expanded JSON size exceeds limit {}",
+                    limits.max_json_bytes
+                ),
+            ));
+        }
+        for i in 0..attrs.count {
+            attrs.transform(bin, i, path, &ctx)?;
+        }
+        total_new_nodes = next_total;
+        total_est_bytes = next_est;
+        plans.push(NodePlan {
+            node_idx,
+            first_child: projected_nodes - attrs.count,
+            mesh_idx,
+            weights,
+            attrs,
+        });
     }
-
-    if plans.is_empty() {
-        return Ok(0);
-    }
-
     let redirects = weight_channels(doc, &plans, &mut total_est_bytes, path)?;
     let base_json_bytes = serde_json::to_vec(doc)
         .map_err(|e| invalid_container(path, format!("JSON serialize failed: {e}")))?
@@ -551,12 +516,7 @@ pub(crate) fn expand_gpu_instancing(
         if let Some(obj) = parent.as_object_mut() {
             obj.remove("mesh");
             obj.remove("weights");
-            if let Some(exts) = obj.get_mut("extensions").and_then(Value::as_object_mut) {
-                exts.remove(EXT_GPU_INSTANCING);
-                if exts.is_empty() {
-                    obj.remove("extensions");
-                }
-            }
+            super::remove_extension(obj, EXT_GPU_INSTANCING);
             let child_entry = obj
                 .entry("children")
                 .or_insert_with(|| Value::Array(Vec::new()));
@@ -574,5 +534,5 @@ pub(crate) fn expand_gpu_instancing(
         }
     }
 
-    Ok(total_new_nodes)
+    Ok(())
 }
