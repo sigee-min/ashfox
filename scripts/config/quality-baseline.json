@@ -169,9 +169,6 @@
     "packages/engine-core/src/export/targets/gltf/hooksEmit.ts::collectRigSocketAnchors": {
       "cognitive": 29
     },
-    "packages/engine-core/src/export/targets/gltf/mesh/binary.ts::GltfBinaryWriter/addInterleavedVertexAccessors": {
-      "cognitive": 29
-    },
     "packages/engine-core/src/export/targets/gltf/mesh/binary.ts::classifyUvEncoding": {
       "cognitive": 33
     },

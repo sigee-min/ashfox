@@ -48,18 +48,20 @@ const qNorm = (v: number, lo: number, scale: number): number =>
 /** Single authority for normalized UNSIGNED_BYTE encoding of unit scalars (`_SKY_EDGE` `.x`/`.y`). */
 export const quantizeUnitByte = (value: number): number => qNorm(value, 0, 255);
 
-export const ACCESSOR_COMPONENT_COUNTS = {
+const componentCounts = {
   SCALAR: 1,
   VEC2: 2,
   VEC3: 3,
   VEC4: 4,
   MAT4: 16,
 } as const;
-
 export const componentByteSize = (t: GltfAccessor['componentType']): 1 | 2 | 4 =>
   t === 5120 || t === 5121 ? 1 : t === 5122 || t === 5123 ? 2 : 4;
 
-const ACCESSOR_TYPES = { 1: 'SCALAR', 2: 'VEC2', 3: 'VEC3', 4: 'VEC4', 16: 'MAT4' } as const;
+export const accessorByteSize = (
+  type: GltfAccessor['type'],
+  componentType: GltfAccessor['componentType'],
+) => componentCounts[type] * componentByteSize(componentType);
 
 const quantizeScalar = (out: number, norm: boolean, lo: number, scale: number, vs: number) => {
   if (vs === 1) return norm ? qNorm(out, lo, scale) : Math.round(out);
@@ -134,7 +136,7 @@ const writeQuantizedField = (
   valueScale: number,
   bounds?: AccessorBounds,
 ): void => {
-  const step = type === 5120 || type === 5121 ? 1 : 2;
+  const step = componentByteSize(type);
   const lo = type === 5122 || type === 5120 ? -1 : 0;
   const scale = type === 5123 ? 65535 : type === 5122 ? 32767 : type === 5121 ? 255 : 127;
   for (let v = 0, src = 0; v < count; v += 1) {
@@ -159,8 +161,7 @@ const writeField = (
   stride = 0,
   valueScale = 1,
 ): void => {
-  const step = componentByteSize(type);
-  const rowStride = stride || comps * step;
+  const rowStride = stride || comps * componentByteSize(type);
   if (type === 5126) writeFloat32Field(view, values, count, comps, rowStride, offset, bounds);
   else if (type === 5125) writeUint32Field(view, values, count, comps, rowStride, offset, bounds);
   else
@@ -183,10 +184,6 @@ const allMatch = (values: ArrayLike<number>, pred: (v: number) => boolean): bool
   return true;
 };
 
-const allFinite = (v: ArrayLike<number>): boolean => {
-  for (let i = 0; i < v.length; i += 1) if (!Number.isFinite(v[i]!)) return false;
-  return true;
-};
 const allNormalizedSigned = (v: ArrayLike<number>): boolean => {
   for (let i = 0; i < v.length; i += 1) {
     const x = v[i]!;
@@ -341,11 +338,11 @@ const writeInterleavedField = (
   stride: number,
   f: VertexFieldSpec,
 ): void => {
-  if (f.rigidSkin === 'weights') {
+  if (f.key === 'weights') {
     for (let v = 0; v < count; v += 1) view.setUint8(v * stride + f.offset, 255);
     return;
   }
-  const comps = f.rigidSkin === 'joints' ? 1 : ACCESSOR_COMPONENT_COUNTS[f.type];
+  const comps = f.key === 'joints' ? 1 : componentCounts[f.type];
   writeField(
     view,
     f.values,
@@ -367,9 +364,7 @@ interface VertexFieldSpec {
   readonly componentType: 5120 | 5121 | 5122 | 5123 | 5126;
   readonly normalized: boolean;
   readonly offset: number;
-  readonly quantized: boolean;
   readonly bounds?: AccessorBounds;
-  readonly rigidSkin?: 'joints' | 'weights';
   readonly valueScale?: number;
 }
 
@@ -378,11 +373,13 @@ const pushField = (
   cursor: number,
   spec: Omit<VertexFieldSpec, 'offset'>,
 ): number => {
-  const offset = align4(cursor);
-  fields.push({ ...spec, offset });
-  return align4(
-    offset + ACCESSOR_COMPONENT_COUNTS[spec.type] * componentByteSize(spec.componentType),
-  );
+  fields.push({ ...spec, offset: cursor });
+  return cursor + align4(accessorByteSize(spec.type, spec.componentType));
+};
+
+const signedField = (values: ArrayLike<number>, componentType: 5120 | 5122, allow = true) => {
+  const normalized = allow && allNormalizedSigned(values);
+  return { values, normalized, componentType: normalized ? componentType : (5126 as const) };
 };
 
 const pushUv = (
@@ -410,7 +407,6 @@ const pushUv = (
     type: 'VEC2',
     componentType: enc !== 'float' ? 5123 : 5126,
     normalized: enc === 'normalized',
-    quantized: enc !== 'float',
     ...(uvScale !== 1 ? { valueScale: uvScale } : {}),
   });
 };
@@ -535,7 +531,7 @@ export class GltfBinaryWriter {
       readonly includeBounds?: boolean;
     },
   ): number {
-    const compCount = ACCESSOR_COMPONENT_COUNTS[type];
+    const compCount = componentCounts[type];
     const bytes = new Uint8Array(values.length * componentByteSize(componentType));
     const bounds =
       options?.includeBounds && values.length > 0 ? createBounds(compCount) : undefined;
@@ -566,8 +562,7 @@ export class GltfBinaryWriter {
       readonly bounds?: AccessorBounds;
     },
   ): number {
-    const stride =
-      options?.byteStride ?? ACCESSOR_COMPONENT_COUNTS[type] * componentByteSize(componentType);
+    const stride = options?.byteStride ?? accessorByteSize(type, componentType);
     return (
       this.state.accessors.push({
         bufferView: this.addBufferView(bytes, options?.target, options?.byteStride),
@@ -586,10 +581,15 @@ export class GltfBinaryWriter {
     includeBounds: boolean,
     target?: 34962,
   ): number {
-    return this.emitAccessor(values, ACCESSOR_TYPES[componentCount], 5126, {
-      includeBounds,
-      target,
-    });
+    return this.emitAccessor(
+      values,
+      componentCount === 1 ? 'SCALAR' : `VEC${componentCount}`,
+      5126,
+      {
+        includeBounds,
+        target,
+      },
+    );
   }
 
   addNormalizedShortAccessor(values: ArrayLike<number>, componentCount: 4): number {
@@ -600,7 +600,7 @@ export class GltfBinaryWriter {
   }
 
   addFloatMatrixAccessor(values: ArrayLike<number>): number {
-    if (values.length % 16 !== 0 || !allFinite(values)) {
+    if (values.length % 16 !== 0 || !allMatch(values, Number.isFinite)) {
       throw new Error('glTF MAT4 values must be finite 4 × 4 matrices.');
     }
     return this.emitAccessor(values, 'MAT4', 5126);
@@ -624,40 +624,29 @@ export class GltfBinaryWriter {
     }
     const count = positions.length / 3;
     const fields: VertexFieldSpec[] = [];
-    const qPos = quantizePos && allNormalizedSigned(positions);
-    const qNorm = allNormalizedSigned(normals);
     let cursor = pushField(fields, 0, {
       key: 'position',
-      values: positions,
       type: 'VEC3',
-      componentType: qPos ? 5122 : 5126,
-      normalized: qPos,
-      quantized: qPos,
+      ...signedField(positions, 5122, quantizePos),
       ...(count > 0 ? { bounds: createBounds(3) } : {}),
     });
     cursor = pushField(fields, cursor, {
       key: 'normal',
-      values: normals,
       type: 'VEC3',
-      componentType: qNorm ? 5120 : 5126,
-      normalized: qNorm,
-      quantized: qNorm,
+      ...signedField(normals, 5120),
     });
     if (tangents) {
       if (tangents.length !== count * 4)
         throw new Error('glTF vertex tangents must be VEC4 matching position count.');
-      const q = allNormalizedSigned(tangents);
       cursor = pushField(fields, cursor, {
         key: 'tangent',
-        values: tangents,
         type: 'VEC4',
-        componentType: q ? 5120 : 5126,
-        normalized: q,
-        quantized: q,
+        ...signedField(tangents, 5120),
       });
     }
     cursor = pushUv(fields, cursor, 'uv', uvs, count, true, uvScale, uvEncoding);
     cursor = pushUv(fields, cursor, 'uv1', uv1, count, quantizeUv1);
+    const quantized = fields.some((field) => field.componentType !== 5126);
     if (colors) {
       if (colors.length !== count * 3 && colors.length !== count * 4)
         throw new Error('glTF vertex COLOR_0 must match VEC3 or VEC4 position count.');
@@ -667,7 +656,6 @@ export class GltfBinaryWriter {
         type: colors.length === count * 4 ? 'VEC4' : 'VEC3',
         componentType: 5121,
         normalized: true,
-        quantized: false,
       });
     }
     if (joints) {
@@ -683,8 +671,6 @@ export class GltfBinaryWriter {
         type: 'VEC4',
         componentType: hasValueAbove(joints, 255) ? 5123 : 5121,
         normalized: false,
-        quantized: false,
-        rigidSkin: 'joints',
       });
       cursor = pushField(fields, cursor, {
         key: 'weights',
@@ -692,18 +678,16 @@ export class GltfBinaryWriter {
         type: 'VEC4',
         componentType: 5121,
         normalized: true,
-        quantized: false,
-        rigidSkin: 'weights',
       });
     }
-    const stride = align4(cursor);
+    if (quantized) this.state.usesMeshQuantization = true;
+    const stride = cursor;
     const bytes = new Uint8Array(count * stride);
     const view = new DataView(bytes.buffer);
     const bv = this.addBufferView(bytes, 34962, stride);
     const result = {} as GltfVertexAccessors;
     for (const f of fields) {
       writeInterleavedField(view, count, stride, f);
-      if (f.quantized) this.state.usesMeshQuantization = true;
       result[f.key] =
         this.state.accessors.push({
           bufferView: bv,
@@ -718,9 +702,9 @@ export class GltfBinaryWriter {
     return result;
   }
 
-  addIndexAccessor(values: ArrayLike<number>, target: 34963 = 34963): number {
+  addIndexAccessor(values: ArrayLike<number>): number {
     return this.emitAccessor(values, 'SCALAR', hasValueAbove(values, 65535) ? 5125 : 5123, {
-      target,
+      target: 34963,
     });
   }
 
