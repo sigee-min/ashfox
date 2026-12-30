@@ -146,15 +146,56 @@ function spritePose(atlas: AshfoxSpriteAtlas, id: string) {
   return { data, sockets, hitboxes };
 }
 
+function spriteInstances(
+  geometry: THREE.BufferGeometry,
+  capacity: number,
+  attributes: string[],
+  setCount: (count: number) => void,
+) {
+  const stride = attributes.length * 4;
+  const data = new Float32Array(capacity * stride);
+  const buffer = new THREE.InstancedInterleavedBuffer(data, stride).setUsage(
+    THREE.DynamicDrawUsage,
+  );
+  attributes.forEach((name, i) =>
+    geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, 4, i * 4)),
+  );
+  const shown: (string | undefined)[] = [];
+  const ranges: { start: number; count: number; epoch: number }[] = [];
+  let epoch = 0;
+  setCount(0);
+  buffer.onUpload(() => {
+    epoch++;
+    buffer.clearUpdateRanges();
+  });
+  const blank = new Float32Array(stride);
+  function write(slot: number, id?: string, pose: Float32Array = blank, force = false) {
+    if (shown[slot] === id && (!id || !force)) return;
+    shown[slot] = id;
+    while (shown.length && shown[shown.length - 1] === undefined) shown.pop();
+    setCount(shown.length);
+    const start = slot * stride;
+    data.set(pose, start);
+    const range = (ranges[slot] ??= {
+      start,
+      count: stride,
+      epoch: -1,
+    });
+    if (range.epoch !== epoch) {
+      range.epoch = epoch;
+      range.count = stride;
+      buffer.updateRanges.push(range);
+      buffer.needsUpdate = true;
+    }
+    return start;
+  }
+  return { data, write };
+}
+
 export function createSpriteBatch(atlas: AshfoxSpriteAtlas, capacity: number): AshfoxSpriteBatch {
   if (!Number.isSafeInteger(capacity) || capacity < 1)
     throw new RangeError('Invalid sprite capacity');
   const geometry = new THREE.PlaneGeometry();
-  const frames = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * 8), 8).setUsage(
-    THREE.DynamicDrawUsage,
-  );
-  geometry.setAttribute('frameUv', new THREE.InterleavedBufferAttribute(frames, 4, 0));
-  geometry.setAttribute('frameBounds', new THREE.InterleavedBufferAttribute(frames, 4, 4));
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -183,26 +224,12 @@ export function createSpriteBatch(atlas: AshfoxSpriteAtlas, capacity: number): A
   const clockFor = spriteClocks(atlas.doc);
   const poses = new Map<string, ReturnType<typeof spritePose>>();
   const slots = new Map<number, SpriteClock>();
-  const shown: (string | undefined)[] = [];
-  mesh.count = 0;
-  const pending = new Set<number>();
-  frames.onUpload(() => {
-    pending.clear();
-    frames.clearUpdateRanges();
-  });
-  const blank = new Float32Array(8);
-  function write(slot: number, id?: string, data = blank) {
-    if (shown[slot] === id) return;
-    shown[slot] = id;
-    mesh.count = Math.max(mesh.count, slot + 1);
-    while (mesh.count && shown[mesh.count - 1] === undefined) mesh.count--;
-
-    frames.array.set(data, slot * 8);
-    if (pending.has(slot)) return;
-    pending.add(slot);
-    frames.addUpdateRange(slot * 8, 8);
-    frames.needsUpdate = true;
-  }
+  const { write } = spriteInstances(
+    geometry,
+    capacity,
+    ['frameUv', 'frameBounds'],
+    (count) => (mesh.count = count),
+  );
   let disposed = false;
   function player(slot: number) {
     const clock = slots.get(slot);
@@ -252,35 +279,24 @@ export function createSpriteBatch(atlas: AshfoxSpriteAtlas, capacity: number): A
       material.dispose();
       slots.clear();
       poses.clear();
-
-      pending.clear();
-      shown.length = 0;
     },
   };
 }
 
 // Base, value, selected, checked, focused and one transient action.
 const spriteLayers = 6;
-const spriteStride = 24;
 function screenSurface(atlas: AshfoxSpriteAtlas, capacity: number) {
   const geometry = new THREE.InstancedBufferGeometry();
   const quad = new THREE.PlaneGeometry();
   geometry.setIndex(quad.index);
   geometry.setAttribute('position', quad.getAttribute('position'));
   geometry.setAttribute('uv', quad.getAttribute('uv'));
-  const buffer = new THREE.InstancedInterleavedBuffer(
-    new Float32Array(capacity * spriteLayers * spriteStride),
-    spriteStride,
-  ).setUsage(THREE.DynamicDrawUsage);
-  for (const [i, name] of [
-    'bounds',
-    'origin',
-    'middle',
-    'sourceBand',
-    'crop',
-    'offsetTile',
-  ].entries())
-    geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, 4, i * 4));
+  const { data, write: update } = spriteInstances(
+    geometry,
+    capacity * spriteLayers,
+    ['bounds', 'origin', 'middle', 'sourceBand', 'crop', 'offsetTile'],
+    (count) => (geometry.instanceCount = count),
+  );
   const viewport = new THREE.Vector4();
   const material = new THREE.ShaderMaterial({
     uniforms: {
@@ -335,43 +351,22 @@ function screenSurface(atlas: AshfoxSpriteAtlas, capacity: number) {
   mesh.onBeforeRender = (renderer) => {
     renderer.getCurrentViewport(viewport);
   };
-  geometry.instanceCount = 0;
-  const shown: (string | undefined)[] = [];
-  const ranges = Array.from({ length: capacity * spriteLayers }, (_, i) => ({
-    start: i * spriteStride,
-    count: 0,
-    epoch: -1,
-  }));
-  let epoch = 0;
-  buffer.onUpload(() => {
-    epoch++;
-    buffer.clearUpdateRanges();
-  });
+  const hidden = new Float32Array(4);
   function write(i: number, id?: string, layout?: ReturnType<typeof screenLayout>, force = false) {
     const frame = id ? atlas.doc.sprites[id] : undefined;
-    if (!frame?.packed) id = undefined;
-    if (shown[i] === id && (!id || !force)) return;
-    shown[i] = id;
-    geometry.instanceCount = Math.max(geometry.instanceCount, i + 1);
-    while (geometry.instanceCount && !shown[geometry.instanceCount - 1]) geometry.instanceCount--;
-    const range = ranges[i]!,
-      n = range.start;
-    const data = buffer.array;
-    if (layout && frame?.packed && frame.trim) {
-      data.set(layout.data, n);
-      const { x, y, w, h } = frame.trim;
-      data[n + 16] = x;
-      data[n + 17] = y;
-      data[n + 18] = w;
-      data[n + 19] = h;
-      data[n + 20] = frame.packed.x;
-      data[n + 21] = frame.packed.y;
-    } else data.fill(0, n, n + 4);
-    if (range.epoch === epoch) return;
-    range.epoch = epoch;
-    range.count = spriteStride;
-    buffer.updateRanges.push(range);
-    buffer.needsUpdate = true;
+    if (!frame?.packed || !frame.trim || !layout) {
+      update(i, frame?.packed ? id : undefined, hidden, force);
+      return;
+    }
+    const n = update(i, id, layout.data, force);
+    if (n === undefined) return;
+    const { x, y, w, h } = frame.trim;
+    data[n + 16] = x;
+    data[n + 17] = y;
+    data[n + 18] = w;
+    data[n + 19] = h;
+    data[n + 20] = frame.packed.x;
+    data[n + 21] = frame.packed.y;
   }
   return { mesh, write };
 }
