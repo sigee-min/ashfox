@@ -20,7 +20,11 @@ export function channelAt(data: Float64Array, offset: number): Channel {
   return { stations, mouth: data[offset]!, flow: data[offset + 1]! };
 }
 
-export function streams(s: Grid, terrain: NormalizedTerrain) {
+export function streams(
+  s: Grid,
+  terrain: NormalizedTerrain,
+  work?: { charge(steps: number, ticks: number, bytes: number): void },
+) {
   const point = (i: number) => ({
     x: s.originX + (i % s.nx) * s.stepBlocks,
     z: s.originZ + Math.floor(i / s.nx) * s.stepBlocks,
@@ -43,6 +47,8 @@ export function streams(s: Grid, terrain: NormalizedTerrain) {
     }
     reaches.set(i, { a: point(i), b: { ...point(p), fixed: lake }, mouth: s.mouths[p]!, flow });
   }
+  // Station data and the per-reach clearance limit share the field budget.
+  work?.charge(reaches.size, 0, reaches.size * (CHANNEL_SIZE + 1) * Float64Array.BYTES_PER_ELEMENT);
   const offsets = new Int32Array(s.parent.length).fill(-1);
   const data = new GrowableFloat64(reaches.size * CHANNEL_SIZE);
   let offset = 0;

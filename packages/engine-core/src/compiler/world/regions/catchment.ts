@@ -207,6 +207,7 @@ export const buildCatchmentSummary = (
   seed: number,
   terrain: NormalizedTerrain,
   edits: readonly RegionEdit[],
+  work?: { charge(steps: number, ticks: number, bytes: number): void },
 ): CatchmentSummary => {
   const originX = terrain.minTx * terrain.tileBlocks;
   const originZ = terrain.minTz * terrain.tileBlocks;
@@ -222,6 +223,12 @@ export const buildCatchmentSummary = (
   const nx = Math.ceil(spanX / stepBlocks) + 1;
   const nz = Math.ceil(spanZ / stepBlocks) + 1;
   const count = nx * nz;
+  // Flood grid, order, mouths, flow, offsets and temporary drainage arrays.
+  // One padded stream raster and bank pass are live at a time. Gully
+  // incision samples neighbours in place and has no separate grid.
+  const side = terrain.tileBlocks + 2;
+  const padded = side + 2 * Math.ceil(6 / terrain.blockMeters);
+  work?.charge(count, 0, 48 * count + 33 * padded ** 2 + 22 * side ** 2);
   const grid: FloodGrid = {
     nx,
     nz,
@@ -296,7 +303,7 @@ export const buildCatchmentSummary = (
   };
   return Object.freeze({
     ...base,
-    ...streams(base, terrain),
+    ...streams(base, terrain, work),
     lakes: Object.freeze([...roots].sort((a, b) => a - b).map((r) => lakeAt(base, r))),
   });
 };
