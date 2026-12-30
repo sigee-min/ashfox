@@ -1269,7 +1269,18 @@ fn offscreen_water_fixtures_and_room_lighting() {
     let above = Transform::from_xyz(0., 5., 0.).looking_at(Vec3::ZERO, Vec3::Z);
     let into = RenderTarget::from(target.clone());
     stage.push(w.spawn((Camera3d::default(), look, into, above)).id());
-    (0..8).for_each(|_| a.update());
+    use bevy::render::{render_resource::PollType, renderer::RenderDevice};
+    let pump = |a: &mut App| {
+        a.update();
+        let device = a.world().resource::<RenderDevice>();
+        device
+            .poll(PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_secs(30)),
+            })
+            .unwrap();
+    };
+    (0..8).for_each(|_| pump(&mut a));
     let (tx, rx) = std::sync::mpsc::channel();
     // Change only the cloud deck. Both diffuse and rough specular must see it on the cut.
     let mut deck = day.clone();
@@ -1284,12 +1295,11 @@ fn offscreen_water_fixtures_and_room_lighting() {
             let lit = [16, 48].map(|x| s.image.get_color_at(x, 32).unwrap().to_linear().to_vec3());
             let _ = tx.send((frame, lit.map(Vec3::element_sum)));
         });
-        a.update();
+        pump(&mut a);
     }
     let mut lit = Vec::new();
-    for _ in 0..600 {
-        a.update();
-        std::thread::sleep(std::time::Duration::from_millis(5));
+    for _ in 0..8 {
+        pump(&mut a);
         lit.extend(rx.try_iter());
         if lit.len() == plans.len() {
             break;
@@ -1350,17 +1360,6 @@ fn offscreen_water_fixtures_and_room_lighting() {
     let water_mesh = w.add_asset(both);
     let top = w.spawn((Mesh3d(water_mesh), MeshMaterial3d(water))).id();
     let shot = |a: &mut App| {
-        use bevy::render::{render_resource::PollType, renderer::RenderDevice};
-        let pump = |a: &mut App| {
-            a.update();
-            let device = a.world().resource::<RenderDevice>();
-            device
-                .poll(PollType::Wait {
-                    submission_index: None,
-                    timeout: Some(std::time::Duration::from_secs(30)),
-                })
-                .unwrap();
-        };
         (0..8).for_each(|_| pump(a));
         let (tx, rx) = std::sync::mpsc::channel();
         let mut shot = a.world_mut().spawn(Screenshot::image(image.clone()));
