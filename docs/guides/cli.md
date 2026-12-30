@@ -38,7 +38,7 @@ It leaves npm packages, project files and PATH alone. Run `node ~/.ashfox-direct
 (PowerShell: `node "$HOME/.ashfox-direct/ashfox.cjs" --version`). Use that launcher for the commands below.
 
 - `upgrade --check` compares the installed version with the latest stable release on any installation. It reads only GitHub metadata.
-- `upgrade` installs only a newer stable version. For npm installations, rerun the pinned npm command in the [installation guide](install.md) and commit the lockfile. Rebuild source checkouts with `npm run build:cli`.
+- `upgrade` installs only a newer stable version. For npm installations, rerun the pinned npm command in the [installation guide](install.md) and commit the lockfile.
 - `upgrade --version <tag>` can roll back or select a prerelease. Only compatible packages with direct upgrade support work.
 - After activation, run `skills` to list clients. Update a managed copy explicitly with `skills install ashfox --client codex --scope project --replace`. Local edits are protected.
 
