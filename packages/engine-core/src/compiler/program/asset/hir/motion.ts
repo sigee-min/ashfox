@@ -500,7 +500,6 @@ const buildGaitSpec = (
         ...GAIT_FOOT_ROLES,
         'left_foot_anchor',
         'right_foot_anchor',
-        'arm_swing',
         ...GAIT_JOINT_ROLES.filter((k) => k !== 'pelvis' && k !== 'torso'),
       ]
     : ['pairs', 'groups', 'neighbors', 'turn'];
