@@ -107,6 +107,9 @@ export const regionalSource = (
   };
 };
 
+export const openWorld = (files: Readonly<Record<string, string>>) =>
+  openRegionalWorld(regionalSource(files), worldContent());
+
 export interface RegionalFixture {
   /** The published files by path and size; their bytes stand in that order in `gzip`. */
   readonly files: readonly (readonly [string, number])[];

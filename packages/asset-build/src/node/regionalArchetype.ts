@@ -16,7 +16,7 @@ import {
   type RegionalTarget,
   type RegionalWrite,
 } from '@ashfox/engine-core/exports/regional';
-import { exportPreparedVfx } from '@ashfox/engine-core/exports/nonWorld';
+import { cellProxy, exportPreparedVfx } from '@ashfox/engine-core/exports/nonWorld';
 import type { RegionalWorld } from '@ashfox/engine-core/exports/regional';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { digest, json } from '../shared/digest';
@@ -143,22 +143,25 @@ export function regionalBlockModels(
         },
       };
     },
-    blockFiles: (panels: Panels) => regionalBlocks(world, blocks, panels),
+    blockFiles: (panels: Panels, ownerOf: OwnerOf) =>
+      regionalBlocks(world, blocks, panels, ownerOf),
   };
 }
 
 type Panels = Parameters<NonNullable<RegionalWrite['blockFiles']>>[0];
+type OwnerOf = Parameters<NonNullable<RegionalWrite['blockFiles']>>[1];
 type RegionalBlockSource = { product: Product; bytes: Uint8Array };
 async function addBlockCues(
   world: Pick<RegionalWorld, 'cue'>,
   blocks: ReadonlyMap<string, RegionalBlockSource>,
   bindings: Map<string, string>,
   add: (id: string, asset: CatalogMetadata, files: readonly Artifact[]) => void,
-  { model, sourcePath }: Product,
+  { model }: Product,
+  owner: string,
 ) {
   for (const edge of model.states?.transitions ?? [])
     for (const { kind, name } of edge.cues) {
-      const where = sourcePath + ' ' + edge.from + ' -> ' + edge.to;
+      const where = owner + ' ' + edge.from + ' -> ' + edge.to;
       if (blocks.has(name) || (bindings.has(name) && bindings.get(name) !== kind))
         throw new Error(where + ': ambiguous binding ' + name);
       if (bindings.has(name)) continue;
@@ -188,6 +191,7 @@ async function regionalBlocks(
   world: Pick<RegionalWorld, 'name' | 'cue'>,
   blocks: ReadonlyMap<string, RegionalBlockSource>,
   panels: Panels,
+  ownerOf: OwnerOf,
 ) {
   if (!blocks.size && !panels.size) return [];
   const assets: CatalogAsset[] = [];
@@ -208,16 +212,19 @@ async function regionalBlocks(
       { path: id + '.hooks.json', bytes: encodeUtf8(json({ colliders })) },
     ]);
   for (const [id, { product, bytes }] of blocks) {
-    const { sourcePath, hooks } = product;
-    if (!hooks?.colliders) throw new Error(sourcePath + ' requires a block proxy');
+    const { model, hooks } = product;
+    if (!hooks?.colliders) throw new Error(ownerOf(id) + ' requires a block proxy');
+    // A block or stateful model states its cell proxy. A prop states none, so its cell is fitted.
+    const stated = model.states || model.profile === 'block';
+    const colliders = stated ? hooks.colliders : cellProxy(bytes, hooks.colliders);
     add(id, { kind: 'model', metadata: modelDeliveryStrategy.buildMetadata(product) }, [
       { path: id + '.glb', bytes },
       {
         path: id + '.hooks.json',
-        bytes: encodeUtf8(json({ ...hooks, colliders: { ...hooks.colliders, profile: 'block' } })),
+        bytes: encodeUtf8(json({ ...hooks, colliders: { ...colliders, profile: 'block' } })),
       },
     ]);
-    await addBlockCues(world, blocks, bindings, add, product);
+    await addBlockCues(world, blocks, bindings, add, product, ownerOf(id));
   }
   return compileGamePack(
     {
@@ -238,6 +245,6 @@ async function regionalBlocks(
     assets,
     artifacts,
     undefined,
-    { deduplicateTextures: false, packAtlases: false },
+    { deduplicateTextures: false, packAtlases: false, ownerOf },
   );
 }
