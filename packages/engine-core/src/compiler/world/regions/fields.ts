@@ -1,3 +1,4 @@
+import { worldBlockHash } from '../../../math/blockHash';
 import { projectSegment } from '../../../math/terrainAxis';
 import { fbm2d } from '../../../math/noise';
 import type { NormalizedTerrain, TerrainSource } from './types';
@@ -8,14 +9,9 @@ const NOISE_SCALE = 1 / 128;
  * Pure point-evaluated base ground elevation in integer half-block ticks. Where the columns drawn
  * stand `step` blocks apart, noise with a lattice finer than two steps is left out.
  */
-export const presetTicks = (
-  x: number,
-  z: number,
-  seed: number,
-  terrain: NormalizedTerrain,
-  step = 1,
-): number => {
+const substrate = (x: number, z: number, seed: number, terrain: NormalizedTerrain, step = 1) => {
   let h = terrain.baseElevationTicks;
+  let resistance = 0;
   if (terrain.reliefTicks > 0) {
     const scale = terrain.blockMeters * NOISE_SCALE;
     const shown = { maxFrequency: 1 / (2 * step * scale) };
@@ -29,41 +25,116 @@ export const presetTicks = (
     const dist = Math.hypot(dx, dz);
     if (dist >= lf.radiusBlocks) continue;
     const t = 1 - dist / lf.radiusBlocks;
-    const mag = Math.round(lf.deltaTicks * t * t * (3 - 2 * t));
+    const weight = t * t * (3 - 2 * t);
+    resistance = Math.max(resistance, weight);
+    const mag = Math.round(lf.deltaTicks * weight);
     h += lf.kind === 'basin' ? -mag : mag;
   }
-  return h;
+  return { bedrock: h, resistance };
 };
-// The axis is a shared polyline sampled from the source spline at resolution time.
-// Project onto its nearest segment, keeping the earlier segment on exact ties.
-function profile({ axis }: TerrainSource, x: number, z: number) {
-  let nearest = Infinity,
-    delta = 0;
-  for (let i = 1; i < axis.length; i++) {
-    const a = axis[i - 1]!,
-      b = axis[i]!;
-    const { t, distance } = projectSegment(a, b, x, z);
-    if (distance >= nearest) continue;
-    nearest = distance;
-    const radius = a.radius + (b.radius - a.radius) * t;
-    const strength = Math.max(0, 1 - distance / radius);
-    delta =
-      (a.relief + (b.relief - a.relief) * t) *
-      strength ** (a.falloff + (b.falloff - a.falloff) * t);
-  }
-  return delta;
+
+export const presetTicks = (
+  x: number,
+  z: number,
+  seed: number,
+  terrain: NormalizedTerrain,
+  step = 1,
+) => substrate(x, z, seed, terrain, step).bedrock;
+
+interface Geology {
+  readonly bedrock: number;
+  readonly sediment: number;
+  readonly hardness: number;
+  readonly exposed: boolean;
+  readonly joint: boolean;
 }
 
-function elevation(s: TerrainSource, x: number, z: number, seed: number) {
-  const raw = (u: number, v: number) =>
-    presetTicks(u, v, seed, s.preset) + profile(s, u - s.x, v - s.z);
-  let h = raw(x, z);
-  if (s.erosion) {
-    const average = (raw(x - 1, z) + raw(x + 1, z) + raw(x, z - 1) + raw(x, z + 1)) / 4;
-    h += (average - h) * s.erosion;
+const surface = (cell: Geology) => cell.bedrock + cell.sediment;
+
+// The axis is sampled once at resolution. Keep the earlier segment on ties.
+function sectionAt({ profile: { axis }, x, z }: TerrainSource, wx: number, wz: number) {
+  let distance = Infinity,
+    index = 0,
+    t = 0;
+  for (let i = 1; i < axis.length; i++) {
+    const hit = projectSegment(axis[i - 1]!, axis[i]!, wx - x, wz - z);
+    if (hit.distance >= distance) continue;
+    distance = hit.distance;
+    index = i;
+    t = hit.t;
   }
-  if (s.terrace) h = s.phase + Math.floor((h - s.phase) / s.terrace) * s.terrace;
-  return h;
+  const a = axis[index - 1]!,
+    b = axis[index]!;
+  const mix = (key: keyof typeof a) => a[key] + (b[key] - a[key]) * t;
+  return {
+    distance,
+    radius: mix('radius'),
+    relief: mix('relief'),
+    falloff: mix('falloff'),
+    x: Math.round(x + mix('x')),
+    z: Math.round(z + mix('z')),
+  };
+}
+
+function geology(s: TerrainSource, x: number, z: number, seed: number): Geology {
+  const { bedrock: base, resistance: radial } = substrate(x, z, seed, s.preset);
+  const { coverTicks, resistance, section } = s.profile;
+  const cut = s.profile.axis.length ? sectionAt(s, x, z) : undefined;
+  if (section === 'canyon' && cut) {
+    // A fracture retreats a column, a resistant spur projects one. Use the
+    // foot on the axis so successive cells across a wall take the same offset.
+    const fault = worldBlockHash(cut.x, 0, cut.z, seed) % 23;
+    const inset = cut.radius - cut.distance + (fault === 0 ? 1 : fault === 1 ? -1 : 0);
+    const exposed = Math.abs(inset) <= 2;
+    if (inset > 0) {
+      // Fallen blocks already resting on the floor thin out away from the toe.
+      const sediment = Math.min(-cut.relief, Math.max(0, Math.ceil(3 - inset)));
+      return { bedrock: base + cut.relief, sediment, hardness: resistance, exposed, joint: false };
+    }
+    const hardness = fault === 1 ? resistance : (worldBlockHash(x, 0, z, seed) % 3) / 2;
+    const sediment = coverTicks * (1 - hardness);
+    return { bedrock: base - sediment, sediment, hardness, exposed, joint: exposed && fault === 0 };
+  }
+  const strength = cut ? Math.max(0, 1 - cut.distance / cut.radius) ** cut.falloff : 0;
+  const hardness = resistance * Math.max(radial, strength);
+  const sediment = coverTicks * (1 - hardness);
+  return {
+    bedrock: base + (cut?.relief ?? 0) * strength - sediment,
+    sediment,
+    hardness,
+    exposed: false,
+    joint: false,
+  };
+}
+
+const neighbours = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+] as const;
+
+// One simultaneous step. Each edge reserves at most one quarter of its
+// donor's cover and one eighth of the excess drop. Even four incoming
+// transfers cannot overshoot the highest donor. The halo is one cell.
+function weather(s: TerrainSource, x: number, z: number, seed: number) {
+  const cell = geology(s, x, z, seed);
+  if (!s.profile.erosion) return cell;
+  let net = 0;
+  for (const [dx, dz] of neighbours) {
+    const u = x + dx,
+      v = z + dz;
+    if (!influence(s, u, v, seed)) continue;
+    const other = geology(s, u, v, seed);
+    const drop = surface(cell) - surface(other);
+    const excess = Math.abs(drop) - s.profile.reposeTicks;
+    if (excess <= 0) continue;
+    const donor = drop > 0 ? cell : other;
+    const amount =
+      s.profile.erosion * Math.min(donor.sediment / 4, (excess * (1 - donor.hardness)) / 8);
+    net -= Math.sign(drop) * amount;
+  }
+  return { ...cell, sediment: cell.sediment + net };
 }
 
 function influence(s: TerrainSource, x: number, z: number, seed: number) {
@@ -103,7 +174,10 @@ export function contributors(
   for (const source of sources) {
     const fade = influence(source, x, z, seed);
     if (!fade) continue;
-    const height = elevation(source, x, z, seed);
+    const cell = weather(source, x, z, seed);
+    const { terrace, phase } = source;
+    const raw = surface(cell);
+    const height = terrace ? phase + Math.floor((raw - phase) / terrace) * terrace : raw;
     // Depth grows down. At cell centres [near, far) in depth becomes
     // (height - far, height - near] in altitude. Keep density continuous.
     const low = Math.max(
@@ -114,7 +188,8 @@ export function contributors(
       source.altitude?.[1] ?? Infinity,
       source.depth ? Math.floor(height - source.depth[0] + 0.5) : Infinity,
     );
-    if (low < high) samples.push({ source, fade, height, low, high });
+    if (low < high)
+      samples.push({ source, fade, height, low, high, exposed: cell.exposed, joint: cell.joint });
   }
   return samples;
 }

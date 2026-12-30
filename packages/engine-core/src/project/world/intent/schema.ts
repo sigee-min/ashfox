@@ -118,9 +118,13 @@ const WORLD_FIELD_TABLE = deepFreeze({
       { valueKind: 'range', units: ['block'], min: 0, max: 32767, needs: ['priority'] },
       'Half-open band below the local surface.',
     ),
+    profile: field(
+      { valueKind: 'enum', enumValues: ['slope', 'canyon'], needs: ['priority'] },
+      'Spline cross-section. The default slope takes falloff. A canyon cuts negative relief at the width radius.',
+    ),
     erosion: field(
       { valueKind: 'number', units: ['plain'], min: 0, max: 1, needs: ['priority'] },
-      'Fraction of four-neighbour erosion.',
+      'Fraction of loose cover available for downhill transport above the angle of repose.',
     ),
     terrace: field(
       {

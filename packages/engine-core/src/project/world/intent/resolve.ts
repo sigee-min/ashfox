@@ -715,6 +715,22 @@ function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
   }
 }
 
+function terrainAxisError({
+  profile,
+  axis_x,
+  axis_z,
+  width,
+  relief,
+  falloff,
+}: WorldIntent['terrains'][number]) {
+  if (!profile && ![axis_x, axis_z, width, relief, falloff].some(Boolean)) return;
+  const rows = profile === 'canyon' ? [width, relief] : [width, relief, falloff];
+  const error = checkAxis(axis_x, axis_z, rows);
+  if (error) return error;
+  if (profile === 'canyon' && (falloff || relief!.some((value) => value >= 0)))
+    return 'needs negative canyon relief and no falloff';
+}
+
 function validateProfile(
   source: WorldIntent['terrains'][number],
   invalid: (reason: string) => void,
@@ -724,11 +740,8 @@ function validateProfile(
   for (const band of [altitude, depth, climate])
     if (band && band[0] === band[1]) invalid('has an empty band');
   if (phase !== undefined && phase >= terrace!) invalid('needs phase smaller than terrace');
-  const { axis_x, axis_z, width, relief, falloff } = source;
-  if ([axis_x, axis_z, width, relief, falloff].some(Boolean)) {
-    const error = checkAxis(axis_x, axis_z, [width, relief, falloff]);
-    if (error) invalid(error);
-  }
+  const error = terrainAxisError(source);
+  if (error) invalid(error);
   if (source.priority !== undefined) {
     if (source.frame !== 'world' || source.volumes?.some((v) => v.op !== 'fill'))
       invalid('needs a world origin and can only select fill profiles');

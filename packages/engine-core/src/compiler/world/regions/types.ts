@@ -42,7 +42,22 @@ export interface RegionLandform {
   readonly retainWater?: boolean;
 }
 
-/** Minimal terrain input record; source: #3715. */
+// Serializable: tile workers receive the same resolved strategy as drainage.
+export interface LandformProfile {
+  readonly section: 'slope' | 'canyon';
+  readonly coverTicks: number;
+  readonly reposeTicks: number;
+  readonly resistance: number;
+  readonly erosion: number;
+  readonly axis: readonly {
+    x: number;
+    z: number;
+    radius: number;
+    relief: number;
+    falloff: number;
+  }[];
+}
+
 export interface TerrainSource {
   readonly preset: NormalizedTerrain;
   readonly x: number;
@@ -56,16 +71,9 @@ export interface TerrainSource {
   readonly climate?: readonly [number, number];
   readonly altitude?: readonly [number, number];
   readonly depth?: readonly [number, number];
-  readonly erosion: number;
+  readonly profile: LandformProfile;
   readonly terrace: number;
   readonly phase: number;
-  readonly axis: readonly {
-    x: number;
-    z: number;
-    radius: number;
-    relief: number;
-    falloff: number;
-  }[];
 }
 
 export interface RegionTerrainSpec {

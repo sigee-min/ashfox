@@ -341,6 +341,11 @@ const run = async (): Promise<void> => {
   for (const blk of ['world', ...wi.WORLD_BLOCK_KINDS] as const) {
     for (const [n, sp] of Object.entries(fieldsForBlock(blk))) {
       if (blk === 'place' && (n in fixed || n in joined)) continue;
+      if (blk === 'terrain' && n === 'profile') {
+        const cut = B.replace('4b]; falloff = [1, 2]', '-4b]; profile = canyon');
+        assert.equal(go(cut, [P, A]).intent?.terrains[1]?.profile, 'canyon');
+        continue;
+      }
       const re = new RegExp(`(${blk} [^{]+\\{[^}]*?\\b${n}\\s*=\\s*)([^;]+)(;)`);
       const nx = sp.packRefs
         ? B.replace(new RegExp(`\\b${n} = k\\.`), `${n} = a.`)
@@ -369,6 +374,7 @@ const run = async (): Promise<void> => {
       [P, A],
     ],
     [B.replace('weight = 0', 'weight = -1'), 'world.out-of-range', [P, A]],
+    [B.replace('falloff = [1, 2]', 'profile = canyon'), 'world.invalid-terrain', [P, A]],
     [B.replace('phase = 0b', 'phase = 4b'), 'world.invalid-terrain', [P, A]],
     [B.replace('[1, 2]', '[1]'), 'world.invalid-terrain', [P, A]],
     [B.replace('(0, 50)', '(0, 0)'), 'world.invalid-terrain', [P, A]],

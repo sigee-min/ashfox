@@ -282,10 +282,18 @@ Exact ties follow the domain and then source name order.
 - `climate` selects a range on a seeded noise field from 0 to 100. `altitude` measures
   absolute height and `depth` measures down from the source surface, both in whole blocks.
   All three ranges include the low end and exclude the high end. They must overlap at the sample.
-- Pair 2 to 16 local `axis_x` and `axis_z` controls with equally long lists of positive
-  `width` radii, signed `relief` and positive `falloff` exponents up to 16. The spline follows
-  the controls. Negative relief cuts a valley. Positive relief raises a ridge.
-- `erosion` mixes the height with its four immediate neighbours, from 0 to 1.
+- Give a terrain source 2 to 16 local `axis_x` and `axis_z` controls with matching lists of
+  positive `width` radii and signed `relief`, all in blocks. The axis follows the controls.
+  The default `profile = slope` takes one positive `falloff` exponent up to 16 per control.
+  Negative relief cuts a valley. Positive relief raises a ridge.
+- For steep walls, use `profile = canyon;` with negative relief at every control and omit
+  `falloff`. For example, `axis_x = [0b, 0b]; axis_z = [-32b, 32b]; width = [12b, 12b]; relief = [-20b, -20b];`
+  cuts 20 blocks below the source surface, 12 blocks to each side before blending.
+  Local fractures and outcrops shift the rim by a cell. A mix of rock layers in the preset
+  shows strata on exposed faces. The layers do not set ledge heights.
+- `erosion` (0 to 1, default 0) moves loose cover downhill to cardinal neighbours inside
+  the source. Bedrock stays in place. Debris collects at the foot of a steep cut.
+  Both profiles accept terraces after erosion and before source blending.
   Positive `terrace` spacing and an optional `phase` from zero up to the spacing, exclusive,
   set horizontal ledges. Both accept half-block steps. The compiler blends density before
   choosing solid half-blocks. Each exposed span starts its own surface and soil layers.

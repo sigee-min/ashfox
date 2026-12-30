@@ -131,7 +131,11 @@ function familyAt(
   const { domain, families } = plan.ground;
   const mix = weightsAt(samples, y);
   const weights = new Map([[domain, mix.domain]]);
-  for (const { source, weight } of mix.active) {
+  let exposure = 0;
+  let joints = 0;
+  for (const { source, weight, exposed, joint } of mix.active) {
+    if (exposed) exposure += weight;
+    if (joint) joints += weight;
     const family = families.get(source.preset.id)!;
     weights.set(family, (weights.get(family) ?? 0) + weight);
   }
@@ -139,11 +143,13 @@ function familyAt(
   // Each band samples the same volume at its own half-cell centre.
   const field = (salt: number) => volumeNoise(x, y - 0.5, z, { period: 5, salt });
   let draw = 0.5 + Math.atan2(field(plan.seed), field(plan.seed ^ 0x42bf)) / (2 * Math.PI);
+  const exposed = draw < exposure;
+  const joint = draw < joints;
   for (const [family, weight] of weights) {
     draw -= weight;
-    if (draw <= 0) return family;
+    if (draw <= 0) return { family, exposed, joint };
   }
-  return domain;
+  return { family: domain, exposed, joint };
 }
 
 // Trace only the rock a slope can expose. Project the authored surface patch
@@ -158,16 +164,23 @@ function rockBeds(
   rockId: number,
   rock: number,
 ) {
-  if (
-    high - low <= 2 ||
-    !samples.some((s) => plan.ground.families.get(s.source.preset.id) !== plan.ground.domain)
-  )
-    return;
+  if (high - low <= 2) return;
+  const mixed = samples.some(
+    (s) => plan.ground.families.get(s.source.preset.id) !== plan.ground.domain,
+  );
+  if (!mixed && !samples.some((s) => s.exposed)) return;
   const beds = [];
   for (let y = high - 2; y > low; y -= 2) {
-    const id = familyAt(plan, x, z, y - 0.5, samples).surfaceOf.rock;
+    const { family, joint } = familyAt(plan, x, z, y - 0.5, samples);
+    const id = family.surfaceOf.rock;
     const mix = plan.surfaces[id]!;
-    const layer = mix.layers.length > 1 ? mixLayer(plan.seed, mix, x + y / 2, z - y / 4, 0) : 0;
+    // Stretch the rock patch along bedding planes. A fracture exposes the
+    // same seam vertically, without introducing another material or mesh.
+    const dip = volumeNoise(x, y, z, { period: 18, salt: plan.seed });
+    const layer =
+      mix.layers.length > 1
+        ? mixLayer(plan.seed, mix, (x - z) / 8, joint ? 0 : y / 2 + (x + z) / 24 + dip, 0)
+        : 0;
     if (rockId === id && rock === layer) continue;
     rockId = id;
     rock = layer;
@@ -187,16 +200,18 @@ function choose(
   samples: ReturnType<typeof contributors>,
 ): GroundChoice {
   const base = high === terrain.heights[at];
-  const family = samples.length ? familyAt(plan, x, z, high - 0.5, samples) : plan.ground.domain;
+  const { family, exposed } = samples.length
+    ? familyAt(plan, x, z, high - 0.5, samples)
+    : { family: plan.ground.domain, exposed: false };
   const { surfaceOf, shoreBlocks, rockSlope } = family;
   // Only the sky-facing skin grows topsoil. A buried cut exposes its own bed.
-  const soilDepth = base ? family.soilDepthTicks : 0;
+  const soilDepth = base && !exposed ? family.soilDepthTicks : 0;
   let soilId = base ? surfaceOf.soil : surfaceOf.rock;
   let rockId = surfaceOf.rock;
   if (base && samples.length) {
     // Sample the first half-cell of each underlying band below the one-block skin.
-    soilId = familyAt(plan, x, z, high - 2.5, samples).surfaceOf.soil;
-    rockId = familyAt(plan, x, z, high - 2.5 - family.soilDepthTicks, samples).surfaceOf.rock;
+    soilId = familyAt(plan, x, z, high - 2.5, samples).family.surfaceOf.soil;
+    rockId = familyAt(plan, x, z, high - 2.5 - soilDepth, samples).family.surfaceOf.rock;
   }
   const pick = (surface: number) => {
     const mix = plan.surfaces[surface]!;
@@ -204,7 +219,7 @@ function choose(
   };
   const skin = terrain.skin ?? terrain;
   const cliff = rockSlope !== undefined && skin.slope[at]! / 2 >= rockSlope;
-  let role: GroundRole = !base || cliff ? 'rock' : 'top';
+  let role: GroundRole = !base || cliff || exposed ? 'rock' : 'top';
   if (base && skin.waterDistance[at]! <= shoreBlocks) role = 'shore';
   if (base && terrain.waterKind[at]) role = 'bed';
   const rock = pick(rockId);

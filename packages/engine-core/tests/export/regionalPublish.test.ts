@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
+import { normalizeTerrain, sampleBaseTicks } from '../../src/compiler/world/regions';
 import { regionalTile } from '../../src/compiler/world/regional';
 import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
@@ -44,6 +45,32 @@ registerTest(
       altitude = (20b, 32b); depth = (0b, 12b); climate = (0, 100); }`;
     const flat = KIT.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, '');
     const plain = NEAR.replace(/zone core[^]*?preview/, 'preview');
+    const section = (erosion: number) => {
+      const cut = `terrain layer { preset = k.coast; size = (64m, 32m);
+        at = (0m, 0m, 0m); frame = world; priority = 12; erosion = ${erosion}; profile = canyon;
+        axis_x = [-8b,-8b,-4b]; axis_z = [-16b,0b,16b];
+        width = [8b,8b,8b]; relief = [-20b,-20b,-20b]; }`;
+      const { plan } = deliveryWorld(plain.replace('preview', cut + ' preview'), flat);
+      const tile = (tx: number) => regionalTile(plan, { tx, tz: 0 }).terrain;
+      if (erosion) assert.deepEqual([tile(-1), tile(0)], [tile(0), tile(-1)].reverse());
+      const t = normalizeTerrain(plan.terrain);
+      return Array.from({ length: 34 * 66 }, (_, i) =>
+        sampleBaseTicks((i % 66) - 33, Math.floor(i / 66) - 17, 3, t, []),
+      );
+    };
+    const initial = section(0),
+      settled = section(1);
+    const delta = settled.map((h, i) => h - initial[i]!);
+    assert.equal(
+      delta.reduce((a, b) => a + b),
+      0,
+    );
+    assert.ok(delta.some((d) => d < 0) && Math.min(...delta) >= -8);
+    assert.ok(delta.some((d, i) => d > 0 && settled[i]! < -20));
+    assert.ok(
+      settled.every((h, i) => h >= -26 && h <= 14 && ((i % 66 !== 0 && i % 66 !== 65) || h === 14)),
+    );
+    assert.ok(settled.some((h, i) => h === 14 && settled[i - 1]! <= -22));
     const edge = source.replace('(0m, 24m, 0m)', '(20m, 24m, -20m)');
     const clipped = (ops: string, placeEdge: 'before' | 'after') => {
       const base = NEAR.replace('eye_above = 32m', 'eye_above = 8m')

@@ -4,7 +4,7 @@
  * from the terrain centre, and world-framed coordinates are shifted by `offsetX` and `offsetZ`.
  */
 import { terrainAxis } from '../../../math/terrainAxis';
-import type { TerrainSource } from '../regions/types';
+import type { LandformProfile, TerrainSource } from '../regions/types';
 import type { WorldIntent, WorldBlockIntent } from '../../../project/world/intent';
 import type { Bounds2, UsableGrid } from '../frontage';
 import {
@@ -63,6 +63,22 @@ function presetOf(
   };
 }
 
+function profileOf(block: Terrain): LandformProfile {
+  const section = block.profile ?? 'slope';
+  return {
+    section,
+    ...(section === 'canyon'
+      ? { coverTicks: 8, reposeTicks: 2, resistance: 1 }
+      : { coverTicks: 4, reposeTicks: 1, resistance: 0.5 }),
+    erosion: block.erosion ?? 0,
+    axis: terrainAxis(block.axis_x ?? [], block.axis_z ?? [], (mix) => ({
+      radius: mix(block.width!),
+      relief: 2 * mix(block.relief!),
+      falloff: block.falloff ? mix(block.falloff) : 1,
+    })),
+  };
+}
+
 function sourceOf(
   block: Terrain,
   domain: Terrain,
@@ -102,14 +118,9 @@ function sourceOf(
     climate: block.climate,
     altitude: ticks(block.altitude),
     depth: ticks(block.depth),
-    erosion: block.erosion ?? 0,
+    profile: profileOf(block),
     terrace: block.terrace ?? 0,
     phase: block.phase ?? 0,
-    axis: terrainAxis(block.axis_x ?? [], block.axis_z ?? [], (mix) => ({
-      radius: mix(block.width!),
-      relief: 2 * mix(block.relief!),
-      falloff: mix(block.falloff!),
-    })),
   };
 }
 
@@ -160,7 +171,7 @@ function peak(preset: TerrainSource['preset'], kind: 'basin' | 'ridge') {
   return best;
 }
 
-function limits(preset: TerrainSource['preset'], axis: TerrainSource['axis'] = [], terrace = 0) {
+function limits(preset: TerrainSource['preset'], axis: LandformProfile['axis'] = [], terrace = 0) {
   const low = preset.baseElevationTicks - preset.reliefTicks - peak(preset, 'basin');
   const high = preset.baseElevationTicks + preset.reliefTicks + peak(preset, 'ridge');
   const delta = axis.map((point) => point.relief);
@@ -188,13 +199,13 @@ export const resolveTerrain = (
   const minX = -Math.floor(block.size[0] / 2),
     minZ = -Math.floor(block.size[1] / 2);
   const bounds = { minX, minZ, maxX: minX + block.size[0] - 1, maxZ: minZ + block.size[1] - 1 };
-  // Erosion and source blending are convex averages.
+  // Transport cannot raise a receiver above its highest donor or lower it below the lowest neighbour.
   const base = limits(normalized);
   let low = base.low,
     top = base.high;
   for (const source of sources) {
     if (!source.weight) continue;
-    const range = limits(source.preset, source.axis, source.terrace);
+    const range = limits(source.preset, source.profile.axis, source.terrace);
     low = Math.min(low, range.low);
     top = Math.max(top, range.high);
   }

@@ -118,6 +118,16 @@ const footprintFor = (
     h.addInt(lf.deltaTicks);
     h.addInt(lf.retainWater ? 1 : 0);
   }
+  for (const source of t.sources ?? []) {
+    if (
+      source.weight &&
+      source.minX <= (tile.tx + 1) * t.tileBlocks &&
+      source.maxX >= tile.tx * t.tileBlocks &&
+      source.minZ <= (tile.tz + 1) * t.tileBlocks &&
+      source.maxZ >= tile.tz * t.tileBlocks
+    )
+      h.addString(JSON.stringify(source));
+  }
   const waterRoots = new Set<number>();
   for (let gz = w.minGz; gz <= w.maxGz; gz += 1) {
     for (let gx = w.minGx; gx <= w.maxGx; gx += 1) {
