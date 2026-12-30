@@ -1,0 +1,72 @@
+{
+  "format": "ashfox-workspace",
+  "version": 1,
+  "name": "districts",
+  "libraries": [
+    {
+      "name": "std"
+    }
+  ],
+  "packages": [
+    {
+      "name": "worlds",
+      "root": "assets/worlds",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [
+          {
+            "name": "shore",
+            "path": "shore.ashfox"
+          }
+        ],
+        "dependencies": [
+          {
+            "name": "std"
+          }
+        ],
+        "modules": []
+      }
+    },
+    {
+      "name": "districts",
+      "root": "assets/module",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "dependencies": [
+          {
+            "name": "std"
+          }
+        ],
+        "modules": [
+          {
+            "subpath": "./coast",
+            "path": "coast.ashfox"
+          },
+          {
+            "subpath": "./waterfront",
+            "path": "waterfront.ashfox"
+          },
+          {
+            "subpath": "./woodland",
+            "path": "woodland.ashfox"
+          },
+          {
+            "subpath": "./ridge",
+            "path": "ridge.ashfox"
+          }
+        ]
+      }
+    }
+  ],
+  "include": [
+    "assets/**/*.ashfox"
+  ],
+  "ignore": [],
+  "build": {
+    "directory": "dist"
+  },
+  "exports": []
+}

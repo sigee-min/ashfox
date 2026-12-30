@@ -15,6 +15,7 @@ import type {
   DirectoryFile,
   PreparedVfxEntry,
   PreparedAssetModules,
+  BuildModuleGraph,
   GlbPerformanceMetrics,
   ModelDamageStateMeta,
   StructureAuditReport,
@@ -105,6 +106,7 @@ export interface PreparedStructures {
   readonly products: ReadonlyMap<string, SharedArrayBuffer>;
 }
 export interface BuildWorldTaskInput extends TargetTaskBase {
+  readonly packModules: ReturnType<BuildModuleGraph['packs']>;
   readonly structures?: PreparedStructures['products'];
   readonly kind: 'build-world';
   readonly root: string;

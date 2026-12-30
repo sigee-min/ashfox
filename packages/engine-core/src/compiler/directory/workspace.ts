@@ -17,6 +17,7 @@ import {
   type NativeSourceMetadata,
 } from '../../project/directory/source';
 import { SourceFailureError, sourceFailures } from '../../project/source/failure';
+import type { WorldPackModules } from '../../project/world/intent';
 import type { VfxTextureCache } from '../../project/vfx/texture';
 import { SPRITE_POLICY } from '../../project/sprite/contract';
 import {
@@ -110,13 +111,6 @@ export const entryTopKind = (
   filesByPath: FilesByPath,
   cache?: Pick<DirectoryWorkspaceCache, 'topKinds'>,
 ): string | undefined => readTopKind(filePath, filesByPath.get(filePath)!.source, cache?.topKinds);
-
-const inspectCachedSource = (
-  source: string,
-  filePath: string,
-  cache?: DirectoryWorkspaceCache,
-): NativeSourceMetadata =>
-  readUnit(cache?.inspected, (s, p) => inspectNativeSource(s, p, cache), source, filePath);
 
 export const createSpriteWorkspaceCache = (): SpriteWorkspaceCache => ({
   spriteUnits: new Map(),
@@ -281,10 +275,16 @@ export const prepareWorkspaceInputs = (
   const effectiveFiles = [...filesByPath.values()];
   const entries: readonly DirectoryEntry[] = workspaceEntryDeclarations(config);
   if (!entries.length) throw new Error('Workspace must declare an entry');
+  const packModules: WorldPackModules = new Map();
   if (config.name !== 'standalone') {
     const inspected = new Map<string, NativeSourceMetadata>();
     const fileViolation = validateLayoutFiles(filesByPath, (file, path) => {
-      const meta = inspectCachedSource(file.source, path, cache);
+      const meta = readUnit(
+        cache?.inspected,
+        (source, file) => inspectNativeSource(source, file, cache, packModules),
+        file.source,
+        path,
+      );
       inspected.set(path, meta);
       return meta;
     });
@@ -316,6 +316,7 @@ export const prepareWorkspaceInputs = (
     filesByPath,
     entries,
     cache,
+    packModules,
     cameraFor: createCameraLookup(),
     virtualLibraries,
   };

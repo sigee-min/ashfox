@@ -403,6 +403,16 @@ decoration { } in an export surface: small detail.
 | `use` | `{"kind":"ref","target":"export"}` | false | — | A prop with a model file: small detail on one cell that blocks nothing. Large, solid or moving things go through populate. |
 | `density` | `{"kind":"number","unit":"plain","min":0,"max":1}` | false | — | Share of the free cells of the surface that carry one. |
 
+### `district`
+
+Instance in a domain terrain or district. Expand volumes here in written order.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `use` | `{"kind":"ref","target":"export"}` | false | — | District export in an imported module. |
+| `origin` | `{"kind":"vec3","unit":"block"}` | false | — | Origin in the containing frame, in blocks or metres. |
+| `turn` | `{"kind":"number","integer":true,"unit":"plain","min":0,"max":3}` | false | — | Quarter turns from south towards east. |
+
 ### `emission`
 
 Physical linear emission
@@ -446,6 +456,13 @@ Share of street frontage that is built on by distance, for zone.density.
 | `distance` | `{"kind":"list","of":{"kind":"number","unit":"block","min":0,"max":65536},"maxItems":9007199254740991}` | false | — | Distances along the streets from their centre, rising from the first. |
 | `cover` | `{"kind":"list","of":{"kind":"number","unit":"plain","min":0,"max":1},"maxItems":9007199254740991}` | false | — | Share of the frontage built on at each distance, above 0 up to 1. |
 | `between` | `{"kind":"enum","values":["linear","step"]}` | false | — | How the cover runs from one distance to the next. |
+
+### `export_district`
+
+export district name { ... }. A local set of zones (on = terrain), paths, plazas, placements, populations, volumes and nested districts.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
 
 ### `export_edge`
 

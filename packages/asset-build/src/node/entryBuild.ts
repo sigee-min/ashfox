@@ -155,6 +155,7 @@ const withEntryTasks = <T>(
         entries.map((entry, i) => ({
           kind: 'build-world',
           ...entrySnapshot(entry),
+          packModules: entry.modules.packs(entry.files),
           root: join(directory, String(i)),
           entry: entry.entry,
           entryPath: entry.sourcePath,

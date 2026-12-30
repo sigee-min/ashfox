@@ -20,6 +20,10 @@ export interface WorldPackKindRule {
 }
 
 export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>> = deepFreeze({
+  district: {
+    forms: ['export district <name> { ... }'],
+    help: 'A local set of zones (on = terrain), paths, plazas, placements, populations, volumes and nested districts.',
+  },
   terrain: {
     forms: ['export terrain <name> { ... }'],
     help: 'Heights, sea level, landforms, and ground surfaces for terrain.preset.',
@@ -89,6 +93,7 @@ export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>
  * least one; `one` and `optional` are a single block without a name.
  */
 export const WORLD_PACK_BODIES = deepFreeze({
+  district: {},
   terrain: { landform: 'any' },
   surface: { layer: 'some', decoration: 'optional' },
   audio: { rule: 'some' },

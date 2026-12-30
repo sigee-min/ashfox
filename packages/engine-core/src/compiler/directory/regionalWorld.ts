@@ -109,6 +109,10 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
     draft,
     loaded.map((pack) => pack.module),
     (owner, spec) => resolveWorkspaceImport(packages, owner, spec),
+    ({ packPath, name }) => {
+      const item = packs.get(packPath)?.content[name];
+      return item?.kind === 'prop' && !!blockIdOf(compile(item.object));
+    },
   );
   const intent = resolved.intent ?? reject(entryPath, resolved.diagnostics);
   const dependencies = collectWorldDependencies({
@@ -138,8 +142,11 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
   };
   /** Fails the build at the place in the world source that an error of the plan names. */
   const refuse = ({ code, message, span }: RegionalError): never => {
-    const location = sourceLocation(entryPath, span);
-    throw new SourceFailureError([{ code, message, file: entryPath, location }]);
+    const origin = resolved.originOf?.(span);
+    const file = origin?.path ?? entryPath;
+    const location = sourceLocation(file, span);
+    if (origin) message = `[${origin.chain.slice(0, -1)}] ${message}`;
+    throw new SourceFailureError([{ code, message, file, location }]);
   };
   const layOut = () => {
     const result = planRegionalWorld(input);

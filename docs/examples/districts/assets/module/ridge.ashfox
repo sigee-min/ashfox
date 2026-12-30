@@ -1,0 +1,18 @@
+ashfox 1
+module ridge {
+  import "std/world/prop/countryside" as p;
+  export district crest {
+    volume step0_0 { op = union; low = (32b, 6b, -60b); high = (36b, 16b, -50b); }
+    volume step1_0 { op = union; low = (32b, 6b, -50b); high = (36b, 14b, -40b); }
+    volume step2_0 { op = union; low = (32b, 6b, -40b); high = (36b, 16b, -30b); }
+    volume step3_0 { op = union; low = (32b, 6b, -30b); high = (36b, 14b, -20b); }
+    volume step4_0 { op = union; low = (32b, 6b, -20b); high = (36b, 17b, -10b); }
+    volume step5_0 { op = union; low = (32b, 6b, -10b); high = (36b, 14b, 0b); }
+    volume step6_0 { op = union; low = (32b, 6b, 0b); high = (36b, 16b, 10b); }
+    volume step7_0 { op = union; low = (32b, 6b, 10b); high = (36b, 12b, 20b); }
+    volume step8_0 { op = union; low = (32b, 6b, 20b); high = (36b, 15b, 30b); }
+    volume step9_0 { op = union; low = (32b, 6b, 30b); high = (36b, 13b, 40b); }
+    volume step10_0 { op = union; low = (32b, 6b, 40b); high = (36b, 17b, 50b); }
+    volume step11_0 { op = union; low = (32b, 6b, 50b); high = (36b, 15b, 60b); }
+  }
+}

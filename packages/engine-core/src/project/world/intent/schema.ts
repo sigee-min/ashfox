@@ -372,6 +372,18 @@ const WORLD_FIELD_TABLE = deepFreeze({
   },
 } as const satisfies WorldSchema);
 
+export const DISTRICT_TABLE = deepFreeze({
+  use: packRef(['district'], 'District export in an imported module.', true),
+  origin: field(
+    { valueKind: 'coord3', units: BLOCK_OR_METRE, required: true },
+    'Origin in the containing frame, in blocks or metres.',
+  ),
+  turn: field(
+    { valueKind: 'int', units: PLAIN, min: 0, max: 3, required: true },
+    'Quarter turns from south towards east.',
+  ),
+});
+
 const controls = (help: string, min: number, max: number) =>
   field({ valueKind: 'numberList', units: ['block'], min, max }, help);
 

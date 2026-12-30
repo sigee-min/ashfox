@@ -356,7 +356,40 @@ const run = async (): Promise<void> => {
   }
   assert.ok(go(S.replace('seed', 'sead'), [P]).diagnostics.some((d) => d.hint?.includes('seed')));
   const cy = [forward('kit.ashfox', './b.ashfox'), forward('b.ashfox', './kit.ashfox')];
+  const header = 'ashfox 1 module ridge { import "./kit.ashfox" as k; export district bank';
+  const district = (body: string) => pack('d.ashfox', `${header} { ${body} } }`);
+  const instance = 'district west { use = d.bank; origin = (-8b, 1b, 0b); turn = 1; }';
+  const entry = S.replace('seed =', 'import "./d.ashfox" as d; seed =');
+  const modular = entry.replace('terrain ground {', '$& ' + instance);
+  const grove = district(`
+    place cap { in = base; use = k.unit; count = 1; at = (1b, 4b, 2b); mount = west; owner = foot; }
+    place foot { in = base; use = k.unit; count = 1; at = (0b, 1b, 0b); turn = 3; }
+    zone base { on = terrain; scale = small; density = k.bands; }
+    at lamp { use = k.light; position = (1b, 0.5b, 2b); facing = south; }`);
+  const twice = instance + instance.replace('west', 'east');
+  const imports = 'ashfox 1 module pair { import "./d.ashfox" as d;';
+  const pair = pack('pair.ashfox', `${imports} export district bank { ${twice} } }`);
+  const nested = modular.replace('./d.ashfox', './pair.ashfox').replace(
+    'preview map',
+    `place bridge { in = core; use = kit.unit; count = 1; join = bridge;
+      start = west.east.foot.gate; end = west.west.cap.gate; } preview map`,
+  );
+  const combined = go(nested, [P, pair, grove]).intent!;
+  assert.deepEqual(combined.ats[0]!.position, [-9, 5, 6]);
+  assert.equal(combined.ats[0]!.facing, 'north');
+  assert.equal(combined.places[0]!.start, 'west__east__foot.gate');
+  assert.equal(combined.places.at(-2)!.owner, combined.places.at(-1)!.symbol);
+  assert.deepEqual(go(nested, [grove, pair, P]).intent, combined);
+  const broken = district('populate trees { in = missing; use = k.light; count = 1; }');
+  const [error] = go(modular, [P, broken]).diagnostics;
+  assert.equal(error!.path, 'd.ashfox');
+  assert.match(error!.message, /west.*missing/);
+  const many = district('populate trees { in = base; use = k.light; count = 60000; }');
   const bad: [string, string, readonly wi.WorldPackModule[]][] = [
+    [modular.replace(instance, instance + instance), 'world.duplicate-block', [P, grove]],
+    [modular.replace('turn = 1', 'turn = 4'), 'world.out-of-range', [P, grove]],
+    [modular.replace('-8b', '-8.5b'), 'world.non-integer-blocks', [P, grove]],
+    [modular.replace(instance, twice), 'world.expansion-budget', [P, many]],
     ...[...BAD, ...PLACED_BAD].map(
       ([x, y, z]) => [S.replace(x, y), z, [P]] as [string, string, wi.WorldPackModule[]],
     ),
