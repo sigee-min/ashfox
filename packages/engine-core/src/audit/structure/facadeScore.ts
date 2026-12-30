@@ -77,7 +77,7 @@ const accumulateFacadeBlock = (
   if (!meta.descriptor.solidOpaque || grid.customTags.has(idx)) acc.reliefBlocks += 1;
   if (
     meta.descriptor.light ||
-    meta.descriptor.material === 'foliage' ||
+    meta.descriptor.boundary === 'porous' ||
     meta.descriptor.shape === 'trapdoor'
   ) {
     acc.exteriorAccents += 1;

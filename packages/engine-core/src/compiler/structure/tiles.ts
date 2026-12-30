@@ -61,7 +61,10 @@ export interface StructureCatalog {
     source?: { readonly file: string; readonly span: SourceSpan },
   ) => InteriorProfile | undefined;
   readonly vignette: (id: string, file: string) => RecordEntry<'vignette'>['value'];
-  readonly supportReach: (local: StructureSourceUnit['support']) => (state: GridState) => number;
+  readonly supportReach: (
+    file: string,
+    local: StructureSourceUnit['support'],
+  ) => (state: GridState) => number;
   readonly building: (tags: readonly string[]) => BuildingTraits;
   readonly profiles?: ReadonlyMap<string, AssetProfile>;
   readonly surfaces: readonly WorldSurface[];
@@ -188,7 +191,7 @@ const furnitureBody = (
 };
 
 const descriptorFor = (
-  { value: v, contact, litEmission }: ResolvedBlock,
+  { value: v, contact, boundary, litEmission }: ResolvedBlock,
   state: BlockState,
 ): BlockDescriptor => {
   const has = (key: string) => v.tags.includes(key);
@@ -215,6 +218,7 @@ const descriptorFor = (
     light: emissionEmits(emissive),
     emissive,
     material: contact,
+    boundary,
     interact: interaction(v),
     framing: has('framing'),
     glazed: has('glazed'),
@@ -347,7 +351,10 @@ const supportReach = (records: RecordRegistry): StructureCatalog['supportReach']
   type Rule = RecordEntry<'support_rule'>;
   const rules = new Map<Rule['value']['contact'], Rule>();
   for (const rule of records.all('support_rule')) {
-    const { contact, reach } = rule.value;
+    const { contact: id, reach } = rule.value;
+    const contact =
+      id &&
+      records.binding(records.get('contact_profile', { file: rule.file, span: rule.span, id }));
     const previous = rules.get(contact);
     if (!previous) rules.set(contact, rule);
     else if (previous.value.reach !== reach)
@@ -361,9 +368,24 @@ const supportReach = (records: RecordRegistry): StructureCatalog['supportReach']
       ]);
   }
   const fallback = rules.get(undefined)?.value.reach ?? 0;
-  return (local) =>
-    ({ descriptor: { material } }) =>
-      (material && local?.[material]) ?? rules.get(material)?.value.reach ?? fallback;
+  return (file, local) => {
+    const overrides = new Map<string | undefined, number>();
+    for (const { id, span, reach } of local ?? []) {
+      const profile = records.find('contact_profile', { file, id });
+      if (!profile)
+        throw new StructureInputError({
+          file,
+          span,
+          code: 'structure.syntax',
+          pointer: 'support',
+          expected: 'declared contact profile',
+          actual: id,
+        });
+      overrides.set(records.binding(profile), reach);
+    }
+    return ({ descriptor: { material } }) =>
+      overrides.get(material) ?? rules.get(material)?.value.reach ?? fallback;
+  };
 };
 
 /** A wall finish stays this close to the inner face, in 1/16 block; deeper forms are volumes. */
@@ -559,7 +581,7 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
       ]);
     const bound = bindBlockFaces(records, record);
     const catalog = { id: file, surfaces };
-    const surface = surfaceOf(catalog, bound.surface).value;
+    const { value: surface, boundary } = surfaceOf(catalog, bound.surface);
     if (!surface.contact)
       throw new SourceFailureError([
         { file, code: 'block.invalid', message: id + ' needs a surface with contact.' },
@@ -572,6 +594,7 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
       ...record,
       id,
       contact: surface.contact,
+      boundary,
       litEmission,
       value: { ...bound, emissive },
     });
@@ -671,15 +694,11 @@ const knownTileIds = (catalog: SurfaceCatalog) =>
 const isKnownTile = (catalog: SurfaceCatalog, tile: string) =>
   !!surfaceIndex(catalog).get(tile)?.value.finish;
 
-export const tileSemantics = (catalog: SurfaceCatalog, tile: string) => {
+export const tileContact = (catalog: SurfaceCatalog, tile: string) => {
   const value = surfaceIndex(catalog).get(tile)?.value;
   if (!value?.finish || !value.contact || !value.relief_pattern)
     throw new Error('Structure tile "' + tile + '" has no semantics entry.');
-  return {
-    pbr: value.finish,
-    material: value.contact,
-    normal: value.relief_pattern,
-  };
+  return value.contact;
 };
 
 export const assertCatalogTile = (

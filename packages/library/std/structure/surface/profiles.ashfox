@@ -1,0 +1,19 @@
+ashfox 1
+module profiles {
+  export design anodized_metal : surface_finish {}
+  export design architectural_concrete : surface_finish {}
+  export design brushed_metal : surface_finish {}
+  export design corrugated_steel : surface_finish {}
+  export design emissive_glass : surface_finish {}
+  export design glass : surface_finish {}
+  export design metal : surface_finish {}
+  export design plaster : surface_finish {}
+  export design polished_stone : surface_finish {}
+  export design stone : surface_finish {}
+  export design wood : surface_finish {}
+  export design brick : relief_pattern {}
+  export design none : relief_pattern {}
+  export design plank : relief_pattern {}
+  export design seam : relief_pattern {}
+  export design tile : relief_pattern {}
+}

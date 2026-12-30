@@ -82,7 +82,7 @@ const isFaceCulled = (
   const nv = readCell(g.ctx.grid.voxels, nIdx);
   if (nv <= 0 || g.ctx.grid.customTags.has(nIdx)) return false;
   if (g.tiles.isOpaque[nv] === 1) return true;
-  return ownDesc.material === 'glass' && nv === ownIdx;
+  return ownDesc.boundary === 'transmitting' && nv === ownIdx;
 };
 
 interface FaceSpan {

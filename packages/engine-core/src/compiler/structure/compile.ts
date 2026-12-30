@@ -201,9 +201,10 @@ const finalizeEvalResult = (
     interiors.length > 0 ? interiors : undefined,
   );
   const grid = attachGridExtras(baseGrid, stairs, state, originY, tree, root.enclosure);
+  const reach = state.catalog.supportReach(rootPath, root.support);
   const fault =
     grid.rooms.length || grid.enclosure === 'open'
-      ? structureFault(grid, state.catalog.supportReach(root.support), state.shafts)
+      ? structureFault(grid, reach, state.shafts)
       : undefined;
   if (fault) fail(fault);
   return {

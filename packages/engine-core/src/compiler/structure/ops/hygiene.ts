@@ -1,3 +1,4 @@
+import type { TypedDesign } from '../../../project/program/syntax/schemas';
 import type { StructureOp, ResolvedStructureUnit } from '../../../project/structure/contract';
 import { markPaletteReference, type EvalState } from './evalState';
 import { previewCameraAliases } from '../../../project/directory/previewDecl';
@@ -103,6 +104,41 @@ export const markStaticRefs = (
   for (const alias of imports) state.usedImports.get(ownerPath)?.add(alias);
 };
 
+const markRecordAliases = (imports: Set<string>, record: TypedDesign) => {
+  if (record.schema === 'support_rule') markAliases(imports, record.value.contact);
+  if (record.schema === 'room_program')
+    markAliases(imports, record.value.finish?.floor, record.value.finish?.wall);
+  if (record.schema === 'structure_style') {
+    const { mood, floor_pattern, baseboard, wainscot, molding, ceiling, truss } = record.value;
+    markAliases(imports, mood, floor_pattern, baseboard, wainscot, molding, ceiling, truss);
+  }
+  if (record.schema === 'asset_ref') imports.add(record.value.source);
+  if (record.schema === 'surface_texture' || record.schema === 'leaf_cluster')
+    markAliases(imports, record.value.profile);
+  if (record.schema === 'material_family')
+    markAliases(imports, record.value.weather, record.value.pigment);
+  if (record.schema === 'surface') {
+    const { texture, side, border } = record.value;
+    markAliases(
+      imports,
+      texture,
+      side,
+      border,
+      record.value.material,
+      record.value.pigment,
+      record.value.substrate,
+      record.value.finish,
+      record.value.relief_pattern,
+      record.value.contact,
+    );
+  }
+  if (record.schema === 'block') {
+    const { value } = record;
+    markAliases(imports, value.surface, ...BLOCK_FACE_FIELDS.map((key) => value[key]));
+    for (const box of [...value.boxes, ...value.alternate_boxes]) markAliases(imports, box.surface);
+  }
+};
+
 const checkUnitHygiene = (
   state: EvalState,
   filePath: string,
@@ -113,35 +149,8 @@ const checkUnitHygiene = (
     ...previewCameraAliases(unit.previews),
     ...(unit.hookAliases ?? []),
   ]);
-  for (const record of Object.values(unit.records ?? {})) {
-    if (record.schema === 'structure_style') {
-      const { mood, floor_pattern, baseboard, wainscot, molding, ceiling, truss } = record.value;
-      markAliases(imports, mood, floor_pattern, baseboard, wainscot, molding, ceiling, truss);
-    }
-    if (record.schema === 'asset_ref') imports.add(record.value.source);
-    if (record.schema === 'surface_texture' || record.schema === 'leaf_cluster')
-      markAliases(imports, record.value.profile);
-    if (record.schema === 'material_family')
-      markAliases(imports, record.value.weather, record.value.pigment);
-    if (record.schema === 'surface') {
-      const { texture, side, border } = record.value;
-      markAliases(
-        imports,
-        texture,
-        side,
-        border,
-        record.value.material,
-        record.value.pigment,
-        record.value.substrate,
-      );
-    }
-    if (record.schema === 'block') {
-      const { value } = record;
-      markAliases(imports, value.surface, ...BLOCK_FACE_FIELDS.map((key) => value[key]));
-      for (const box of [...value.boxes, ...value.alternate_boxes])
-        markAliases(imports, box.surface);
-    }
-  }
+  for (const rule of unit.support ?? []) markAliases(imports, rule.id);
+  for (const record of Object.values(unit.records ?? {})) markRecordAliases(imports, record);
   if (unit.look?.preset.kind === 'design') imports.add(unit.look.preset.alias);
   const badImport = unit.imports.find((imp) => !imports.has(imp.alias));
   if (badImport)

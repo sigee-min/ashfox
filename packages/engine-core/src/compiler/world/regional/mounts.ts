@@ -71,12 +71,12 @@ const blockAt = ({ house: { grid }, x, z }: Column, up: number) => {
 
 const isWall = (column: Column, up: number): boolean => {
   const block = blockAt(column, up);
-  return !!block && block.shape === 'full' && !block.passable && block.material !== 'glass';
+  return !!block && block.shape === 'full' && !block.passable && block.boundary !== 'transmitting';
 };
 
 const isOpening = (column: Column, up: number): boolean => {
   const block = blockAt(column, up);
-  return !!block && (['door', 'pane'].includes(block.shape) || block.material === 'glass');
+  return !!block && (['door', 'pane'].includes(block.shape) || block.boundary === 'transmitting');
 };
 
 /** Whether a face listed by name is the side of the placed house that looks this way. */

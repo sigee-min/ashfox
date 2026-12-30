@@ -284,7 +284,7 @@ Placement facts declared on a model or structure.
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Open selection tags. |
-| `contact` | `{"kind":"enum","values":["foliage","glass","metal","stone","wood"]}` | true | — | Contact material of the placed model. |
+| `contact` | `{"kind":"tag"}` | true | — | Contact material of the placed model. |
 | `face` | `{"kind":"bool"}` | true | — | Require visible eyes on a model even for a non-creature profile. |
 | `exhaust` | `{"kind":"bool"}` | true | — | A source that needs open air or a whole chimney above it. |
 | `mount` | `{"kind":"enum","values":["ground","wall","ceiling","surface","span"]}` | true | `"ground"` | Attachment constraint. |
@@ -397,6 +397,14 @@ Weather climate
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `label` | `{"kind":"tag"}` | false | — | Climate name that weather presets list. |
+
+### `contact_profile`
+
+Block contact
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `boundary` | `{"kind":"enum","values":["solid","transmitting","porous"]}` | false | — | How an adjacent block treats this boundary. |
 
 ### `decoration`
 
@@ -984,6 +992,14 @@ OKLCH shadow and light response.
 | `tint_gain` | `{"kind":"number","unit":"none","min":0,"max":4,"integer":false}` | false | — | Tint gain. |
 | `tint_limit` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Tint limit. |
 
+### `relief_pattern`
+
+Tile relief
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `depth` | `{"kind":"number","unit":"metre","min":0,"max":0.05}` | true | — | Height range in metres when the surface does not specify one. |
+
 ### `resident`
 
 NPC
@@ -1124,7 +1140,7 @@ Overhang limit
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `contact` | `{"kind":"enum","values":["foliage","glass","metal","stone","wood"]}` | true | — | Contact material the limit applies to; unset applies to every other block. |
+| `contact` | `{"kind":"tag"}` | true | — | Contact material the limit applies to; unset applies to every other block. |
 | `reach` | `{"kind":"number","unit":"none","min":0,"max":32}` | false | — | Blocks a block may stand out sideways from what carries it. |
 
 ### `surface`
@@ -1133,9 +1149,9 @@ World material
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `finish` | `{"kind":"enum","values":["anodized_metal","architectural_concrete","brushed_metal","corrugated_steel","emissive_glass","glass","metal","plaster","polished_stone","stone","wood"]}` | true | — | Structure tile finish. |
-| `relief_pattern` | `{"kind":"enum","values":["brick","none","plank","seam","tile"]}` | true | — | Structure tile relief_pattern. |
-| `contact` | `{"kind":"enum","values":["foliage","glass","metal","stone","wood"]}` | true | — | Structure tile contact. |
+| `finish` | `{"kind":"tag"}` | true | — | Surface finish design. |
+| `relief_pattern` | `{"kind":"tag"}` | true | — | Relief pattern design. |
+| `contact` | `{"kind":"tag"}` | true | — | Contact profile design. |
 | `tiles` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | true | `[]` | Block face identifiers bound to this surface. |
 | `texture` | `{"kind":"tag"}` | false | — | Source texture. |
 | `roughness` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Roughness. |
@@ -1162,6 +1178,14 @@ World material
 | `connect` | `{"kind":"number","unit":"none","min":0,"max":5,"integer":true}` | true | `0` | Connected edge class. |
 | `side` | `{"kind":"tag"}` | true | — | Surface on vertical faces. |
 | `border` | `{"kind":"tag"}` | true | — | Adjacent edge material. |
+
+### `surface_finish`
+
+Tile finish
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `roughness` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Perceptual roughness when the surface does not specify one. |
 
 ### `surface_flags`
 

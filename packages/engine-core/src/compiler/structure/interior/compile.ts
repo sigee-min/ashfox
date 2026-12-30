@@ -5,6 +5,7 @@ import { lowerInteriorRoomOp, type LoweredInteriorContext } from './lowerAst';
 import { lowerInteriorToVanillaNbt } from './nbtLower';
 import { emitPlayableInteriorMeta } from './hooksBridge';
 import { IDENTITY_FRAME, type FrameTransform } from '../ops/transform';
+import type { RoomSurface } from '../../../project/program/syntax/schemas';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import {
   type CompiledInteriorRoom,
@@ -92,23 +93,19 @@ const sampleTileAt = (
 const finishTile = (
   state: EvalState,
   owner: string,
-  tag: string | undefined,
+  tag: RoomSurface | undefined,
   sampled: string | undefined,
 ) => {
   if (!tag) return sampled;
   let best: string | undefined;
   for (const { value } of state.catalog.surfaces) {
-    if (
-      !value.finish ||
-      ![value.finish, value.relief_pattern, value.material].some((value) => value === tag)
-    )
-      continue;
+    if (!value.finish || value[tag.field] !== tag.id) continue;
     for (const tile of value.tiles) {
       if (tile === sampled) return tile;
       if (!best || tile < best) best = tile;
     }
   }
-  return best ?? failEval(owner, 'structure.unknown-finish', 'No surface matches ' + tag);
+  return best ?? failEval(owner, 'structure.unknown-finish', 'No surface matches ' + tag.id);
 };
 
 const sampleRoomPalette = (

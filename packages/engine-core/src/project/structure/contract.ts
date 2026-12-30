@@ -303,9 +303,11 @@ export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureD
   readonly id: string;
   readonly imports: readonly StructureImport[];
   readonly records?: Readonly<Record<string, TypedDesign>>;
-  readonly support?: Readonly<
-    Partial<Record<NonNullable<SupportRule['contact']>, SupportRule['reach']>>
-  >;
+  readonly support?: readonly {
+    readonly id: string;
+    readonly span: SourceSpan;
+    readonly reach: SupportRule['reach'];
+  }[];
   readonly hookAliases?: readonly string[];
   readonly hookSchemas?: readonly import('../../hooks/contract').HookSchemaDecl[];
   readonly outputs: readonly RawDeclaredOutput[];

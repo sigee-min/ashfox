@@ -7,7 +7,7 @@ import { trimSchemas } from '../../structure/trimSchema';
 import { roomSchemas } from '../../structure/roomSchema';
 import { blockSchemas } from '../../structure/blockSchema';
 import { textureSchemas } from '../../world/textureSchema';
-import { surface, surfaceFlags } from '../../world/surfaceSchema';
+import { surface, surfaceFlags, surfaceProfiles } from '../../world/surfaceSchema';
 import { emissionSchema } from './emission';
 import { vfxSchemas } from '../../vfx/schema';
 import { spriteSchemas } from '../../sprite/schema';
@@ -21,7 +21,7 @@ import {
 } from '../../world/ambienceSchema';
 import { traitsExample } from './traitsExample';
 import { CARDINAL_FACINGS } from '../../structure/facings';
-import { T_BOOL, T_COLOR, T_METRE, def, enm, lst, opt, req } from './schemaDsl';
+import { T_BOOL, T_COLOR, T_METRE, T_TAG, def, enm, lst, opt, req } from './schemaDsl';
 
 const assetTraits = {
   id: 'asset_traits',
@@ -31,7 +31,7 @@ const assetTraits = {
   doc: 'Placement facts declared on a model or structure.',
   fields: {
     tags: def(openTags, [] as const, 'Open selection tags.'),
-    contact: { ...surface.fields.contact, doc: 'Contact material of the placed model.' },
+    contact: opt(T_TAG, 'Contact material of the placed model.'),
     face: opt(T_BOOL, 'Require visible eyes on a model even for a non-creature profile.'),
     exhaust: opt(T_BOOL, 'A source that needs open air or a whole chimney above it.'),
     mount: def(
@@ -96,6 +96,7 @@ export const LANGUAGE_SCHEMAS = deepFreeze({
   ...roomSchemas,
   ...trimSchemas,
   [emissionSchema.id]: emissionSchema,
+  ...surfaceProfiles,
   [surface.id]: surface,
   [surfaceFlags.id]: surfaceFlags,
   [assetRef.id]: assetRef,
@@ -143,10 +144,18 @@ export type TypedDesign = {
 }[keyof Registry];
 
 type ProgramFields = Fields<typeof roomSchemas.room_program.fields>;
+export type RoomSurface = {
+  readonly field: 'finish' | 'relief_pattern' | 'material';
+  readonly id: string;
+};
 export type RoomProgram = Pick<ProgramFields, 'slots'> & {
   readonly finish?:
     | Partial<
-        Omit<NonNullable<ProgramFields['finish']>, 'opening_style' | 'wall_decor'> &
+        Omit<
+          NonNullable<ProgramFields['finish']>,
+          'opening_style' | 'wall_decor' | 'floor' | 'wall'
+        > &
+          Record<'floor' | 'wall', RoomSurface> &
           Fields<typeof roomSchemas.opening_style.fields> &
           Fields<typeof roomSchemas.wall_decor.fields>
       >

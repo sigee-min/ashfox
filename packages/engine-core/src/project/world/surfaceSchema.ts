@@ -17,32 +17,32 @@ import {
 
 export { surfaceFlags };
 
+export const surfaceProfiles = {
+  surface_finish: modSchema('surface_finish', 'Tile finish', 'roughness = 0.25;', {
+    roughness: opt(T_RATIO, 'Perceptual roughness when the surface does not specify one.'),
+  }),
+  relief_pattern: modSchema('relief_pattern', 'Tile relief', 'depth = 0.006m;', {
+    depth: opt(
+      num(0, 0.05, 'metre'),
+      'Height range in metres when the surface does not specify one.',
+    ),
+  }),
+  contact_profile: modSchema('contact_profile', 'Block contact', 'boundary = solid;', {
+    boundary: req(
+      enm(['solid', 'transmitting', 'porous']),
+      'How an adjacent block treats this boundary.',
+    ),
+  }),
+} as const;
+
 export const surface = modSchema(
   'surface',
   'World material',
   'texture = textures.basalt; roughness = 0.9; metallic = 0; relief_depth = 0.008m; variants = 4; tiling = world; flags = { wet = true; snow = true; triplanar = true; };',
   {
-    finish: opt(
-      enm([
-        'anodized_metal',
-        'architectural_concrete',
-        'brushed_metal',
-        'corrugated_steel',
-        'emissive_glass',
-        'glass',
-        'metal',
-        'plaster',
-        'polished_stone',
-        'stone',
-        'wood',
-      ]),
-      'Structure tile finish.',
-    ),
-    relief_pattern: opt(
-      enm(['brick', 'none', 'plank', 'seam', 'tile']),
-      'Structure tile relief_pattern.',
-    ),
-    contact: opt(enm(['foliage', 'glass', 'metal', 'stone', 'wood']), 'Structure tile contact.'),
+    finish: opt(T_TAG, 'Surface finish design.'),
+    relief_pattern: opt(T_TAG, 'Relief pattern design.'),
+    contact: opt(T_TAG, 'Contact profile design.'),
     tiles: def(lst(T_TAG, 64), [] as const, 'Block face identifiers bound to this surface.'),
     texture: req(T_TAG, 'Source texture.'),
     roughness: opt(T_RATIO, 'Roughness.'),

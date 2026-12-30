@@ -107,7 +107,7 @@ const connMatches = (shape: ConnShape, nb: SolverPaletteEntry | null): boolean =
   const desc = nb.descriptor;
   if (desc.solidOpaque || desc.shape === shape) return true;
   if (shape === 'wall') return desc.shape === 'pane';
-  return shape === 'pane' && desc.material === 'glass' && desc.shape === 'full';
+  return shape === 'pane' && desc.boundary === 'transmitting' && desc.shape === 'full';
 };
 
 const connArmVal = (

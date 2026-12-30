@@ -502,8 +502,9 @@ structure mini_oak {
     const isPane = (name = '') => /^struct_(cutout|translucent)_(\w+_stained_)?glass$/.test(name);
     const clearGlass = testArtDirection.palette.find((m) => m.id === 'glass_clear')!;
     const texelPack = (size: number) => `ashfox 1 module pack {
+  import "./coatings.ashfox" as kit;
   export design p_tex : surface_texture { size = ${size}px; seed = 3; relief = 0.02; ramp = [#7a7d80, #94979a]; layers = [{ kernel = fbm; scale = 4; amount = 0.6; }]; roughness = { base = 0.8; from_height = 0; }; }
-  export design p_face : surface { tiles = [p_tile]; finish = stone; relief_pattern = none; contact = metal; texture = p_tex; material = stone; flags = { architecture = true; }; }
+  export design p_face : surface { tiles = [p_tile]; finish = kit.satin; relief_pattern = kit.grooves; contact = kit.alloy; texture = p_tex; material = stone; flags = { architecture = true; }; }
   export design p_block : block { palette_key = p_block; form = full; surface = p_face; minecraft = "stone"; }
   ${['lantern', 'lantern', 'torch', ''].map((kind, i) => `export design lamp${i} : block { form = full; surface = p_face; emissive = { ${kind ? `kind = ${kind};` : ''} intensity = 2; color = ${i ? '(0,0,1)' : '(1,0,0)'}; radius = 4m; }; }`).join('\n')}
 }`;
@@ -529,7 +530,12 @@ structure mini_oak {
                 format: 'ashfox-package',
                 version: 1,
                 entries: [{ name: 't', path: 't.ashfox' }],
-                modules: packed ? [{ subpath: './pack', path: 'pack.ashfox' }] : [],
+                modules: packed
+                  ? ['pack', 'coatings'].map((name) => ({
+                      subpath: './' + name,
+                      path: name + '.ashfox',
+                    }))
+                  : [],
                 dependencies: [],
               },
             },
@@ -540,7 +546,19 @@ structure mini_oak {
           exports: [],
         }),
         [
-          ...(packed ? [{ path: 'assets/structures/pack.ashfox', source: texelPack(size) }] : []),
+          ...(packed
+            ? [
+                { path: 'assets/structures/pack.ashfox', source: texelPack(size) },
+                {
+                  path: 'assets/structures/coatings.ashfox',
+                  source: `ashfox 1 module coatings {
+              export design satin : surface_finish { roughness = 0.25; }
+              export design grooves : relief_pattern { depth = 0.013m; }
+              export design alloy : contact_profile { boundary = solid; }
+            }`,
+                },
+              ]
+            : []),
           {
             path: 'assets/structures/t.ashfox',
             source: `ashfox 1 structure t {
@@ -680,8 +698,10 @@ structure mini_oak {
             const mr = mat.pbrMetallicRoughness.metallicRoughnessTexture.index;
             const orm = readImage(doc, binBytes, mr);
             meta?.layers.forEach((layer, i) => {
+              if (family === 'pack') assert.equal(layer.reliefDepthM, 0.013);
               const size = [orm.width, orm.height];
               const [x, y, w, h] = rects![i]!.map((v, k) => Math.round(v * size[k % 2]!));
+              if (family === 'pack') assert.equal(orm.rgba[(y! * orm.width + x!) * 4 + 1], 64);
               orm.rgba.forEach((alpha, at) => {
                 const [u, v] = [(at >> 2) % orm.width, Math.floor(at / 4 / orm.width)];
                 if (at % 4 < 3 || u < x! - 1 || u > x! + w! || v < y! - 1 || v > y! + h!) return;
