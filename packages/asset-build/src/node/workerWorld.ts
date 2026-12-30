@@ -7,7 +7,7 @@
 import { worldContent } from '../../../library/sdk/content/worldLife';
 import './nodeHash';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { serialize, deserialize } from 'node:v8';
+import { Serializer, deserialize } from 'node:v8';
 import {
   sourceFailures,
   SourceFailureError,
@@ -41,7 +41,13 @@ export const prepareStructures = (task: PrepareStructures): PreparedStructures =
     if (!issues) throw error;
     value = { issues };
   }
-  const bytes = serialize(value);
+  // The default serializer can decode a grid page as a view into the
+  // entire file. Give each backing store its own lifetime so a cached
+  // grid cannot retain the baked mesh and its textures.
+  const writer = new Serializer();
+  writer.writeHeader();
+  writer.writeValue(value);
+  const bytes = writer.releaseBuffer();
   writeFileSync(task.destination, bytes, { flag: 'wx' });
   return { kind: task.kind, bytes: bytes.length };
 };
