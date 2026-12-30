@@ -666,6 +666,60 @@ fn pack_rgba16f(dst: &mut Vec<u8>, rgb: [f32; 3]) {
     }
 }
 
+#[cfg(feature = "render")]
+fn sky_cubemap(size: u32, mip_levels: u32, sample: impl Fn([f32; 3]) -> [f32; 3]) -> Image {
+    let texels: usize = (0..mip_levels)
+        .map(|level| ((size >> level) as usize).pow(2))
+        .sum();
+    let mut bytes = Vec::with_capacity(6 * texels * 8);
+    let mut pixels = Vec::with_capacity((size as usize).pow(2));
+    let center = |i: u32| (i as f32 + 0.5) / size as f32;
+    // LayerMajor stores each face with all its mips. Filter in f32 before half conversion.
+    for face in 0..6 {
+        pixels.clear();
+        for y in 0..size {
+            for x in 0..size {
+                let rgb = sample(cube_face_world_dir(face, center(x), center(y)));
+                pixels.push(rgb);
+                pack_rgba16f(&mut bytes, rgb);
+            }
+        }
+        let mut stride = size as usize;
+        for _ in 1..mip_levels {
+            let half = stride / 2;
+            // Each output precedes the next unread 2x2 block, so the face can shrink in place.
+            for y in 0..half {
+                for x in 0..half {
+                    let i = 2 * (y * stride + x);
+                    let [a, b, c, d] = [i, i + 1, i + stride, i + stride + 1].map(|j| pixels[j]);
+                    let rgb = std::array::from_fn(|k| (a[k] + b[k] + c[k] + d[k]) * 0.25);
+                    pixels[y * half + x] = rgb;
+                    pack_rgba16f(&mut bytes, rgb);
+                }
+            }
+            stride = half;
+        }
+    }
+    let mut image = Image::new_uninit(
+        Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 6,
+        },
+        TextureDimension::D2,
+        TextureFormat::Rgba16Float,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.texture_descriptor.mip_level_count = mip_levels;
+    image.data = Some(bytes);
+    image.texture_view_descriptor = Some(TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::Cube),
+        ..Default::default()
+    });
+    image.sampler = ImageSampler::linear();
+    image
+}
+
 /// Builds matching Bevy `EnvironmentMapLight` diffuse and specular `Rgba16Float` cubemaps
 /// directly from [`eval_sky_sphere`].
 ///
@@ -679,135 +733,36 @@ pub(crate) fn build_sky_cubemap_images(
 ) -> (Image, Image) {
     let spec_s = spec_size.max(4).next_power_of_two();
     let diff_s = diff_size.max(4).next_power_of_two();
-    let mip_levels = (spec_s.trailing_zeros() + 1).clamp(1, 5);
-    // Bake mip 0 specular cubemap from the canonical sky sphere (the directional light supplies the disc).
-    let mut mips: Vec<(u32, Vec<[f32; 3]>)> = Vec::with_capacity(mip_levels as usize);
-    let mut base = Vec::with_capacity(6 * (spec_s * spec_s) as usize);
-    for face in 0..6 {
-        for py in 0..spec_s {
-            let v = (py as f32 + 0.5) / spec_s as f32;
-            for px in 0..spec_s {
-                let u = (px as f32 + 0.5) / spec_s as f32;
-                let dir = cube_face_world_dir(face, u, v);
-                let mut col = eval_sky_sphere(dir, table, false);
-                for c in &mut col {
-                    *c = c.min(65504.);
-                }
-                base.push(col);
-            }
-        }
-    }
-    mips.push((spec_s, base));
-    // Box-filter downsampled specular mip chain matching rough-to-smooth prefiltering.
-    for lvl in 1..mip_levels {
-        let (prev_s, ref prev) = mips[(lvl - 1) as usize];
-        let cur_s = (prev_s / 2).max(1);
-        let mut cur = Vec::with_capacity(6 * (cur_s * cur_s) as usize);
-        for face in 0..6 {
-            let f_off = face * (prev_s * prev_s) as usize;
-            for py in 0..cur_s {
-                for px in 0..cur_s {
-                    let mut sum = [0.0_f32; 3];
-                    for dy in 0..2 {
-                        for dx in 0..2 {
-                            let sx = (px * 2 + dx).min(prev_s - 1);
-                            let sy = (py * 2 + dy).min(prev_s - 1);
-                            let p = prev[f_off + (sy * prev_s + sx) as usize];
-                            for k in 0..3 {
-                                sum[k] += p[k];
-                            }
-                        }
-                    }
-                    cur.push(sum.map(|c| c * 0.25));
-                }
-            }
-        }
-        mips.push((cur_s, cur));
-    }
-
-    // Bevy expects mip-contiguous per face or standard cubemap layout:
-    // wgpu `TextureDataOrder::LayerMajor` (default in Image::new) expects face 0 [mip0..mipN], face 1 [mip0..mipN], ...
-    let mut spec_bytes = Vec::new();
-    for face in 0..6 {
-        for (sz, buf) in &mips {
-            let f_off = face * (sz * sz) as usize;
-            for p in &buf[f_off..f_off + (sz * sz) as usize] {
-                pack_rgba16f(&mut spec_bytes, *p);
-            }
-        }
-    }
-    let mut spec_img = Image::new(
-        Extent3d {
-            width: spec_s,
-            height: spec_s,
-            depth_or_array_layers: 6,
-        },
-        TextureDimension::D2,
-        vec![0u8; 6 * (spec_s * spec_s) as usize * 8],
-        TextureFormat::Rgba16Float,
-        RenderAssetUsages::RENDER_WORLD,
-    );
-    spec_img.texture_descriptor.usage |=
-        bevy::render::render_resource::TextureUsages::STORAGE_BINDING;
-    spec_img.texture_descriptor.mip_level_count = mip_levels;
-    spec_img.data = Some(spec_bytes);
-    spec_img.texture_view_descriptor = Some(TextureViewDescriptor {
-        dimension: Some(TextureViewDimension::Cube),
-        ..Default::default()
+    let mip_levels = (spec_s.ilog2() + 1).min(5);
+    let mut specular = sky_cubemap(spec_s, mip_levels, |dir| {
+        eval_sky_sphere(dir, table, false).map(|c| c.min(65504.))
     });
-    spec_img.sampler = ImageSampler::linear();
+    specular.texture_descriptor.usage |=
+        bevy::render::render_resource::TextureUsages::STORAGE_BINDING;
 
-    // Pre-sample sky directions once over a low-discrepancy Fibonacci sphere for fast cosine convolution.
+    // Pre-sample the Fibonacci sphere once for cosine convolution.
     const SAMPLES: usize = 128;
     let golden = PI * (3.0 - 5.0_f32.sqrt());
-    let mut sample_dirs = [[0.0_f32; 3]; SAMPLES];
-    let mut sample_rads = [[0.0_f32; 3]; SAMPLES];
-    for i in 0..SAMPLES {
+    let samples = std::array::from_fn::<_, SAMPLES, _>(|i| {
         let y = 1.0 - ((i as f32 + 0.5) / SAMPLES as f32) * 2.0;
         let rad = (1.0 - y * y).max(0.0).sqrt();
         let phi = golden * i as f32;
         let dir = [phi.cos() * rad, y, phi.sin() * rad];
-        sample_dirs[i] = dir;
-        let col = eval_sky_sphere(dir, table, false);
-        sample_rads[i] = col;
-    }
-    let mut diff_bytes = Vec::with_capacity(6 * (diff_s * diff_s) as usize * 8);
-    for face in 0..6 {
-        for py in 0..diff_s {
-            let v = (py as f32 + 0.5) / diff_s as f32;
-            for px in 0..diff_s {
-                let u = (px as f32 + 0.5) / diff_s as f32;
-                let n = cube_face_world_dir(face, u, v);
-                let mut acc = [0.0_f32; 3];
-                let mut wsum = 0.0_f32;
-                for i in 0..SAMPLES {
-                    let w = dot3(n, sample_dirs[i]).max(0.0);
-                    if w > 0.0 {
-                        for k in 0..3 {
-                            acc[k] += sample_rads[i][k] * w;
-                        }
-                        wsum += w;
-                    }
+        (dir, eval_sky_sphere(dir, table, false))
+    });
+    let diffuse = sky_cubemap(diff_s, 1, |n| {
+        let mut acc = [0.0_f32; 3];
+        let mut wsum = 0.0_f32;
+        for &(dir, radiance) in &samples {
+            let w = dot3(n, dir).max(0.0);
+            if w > 0.0 {
+                for k in 0..3 {
+                    acc[k] += radiance[k] * w;
                 }
-                pack_rgba16f(&mut diff_bytes, acc.map(|v| v / wsum));
+                wsum += w;
             }
         }
-    }
-    let mut diff_img = Image::new(
-        Extent3d {
-            width: diff_s,
-            height: diff_s,
-            depth_or_array_layers: 6,
-        },
-        TextureDimension::D2,
-        diff_bytes,
-        TextureFormat::Rgba16Float,
-        RenderAssetUsages::RENDER_WORLD,
-    );
-    diff_img.texture_view_descriptor = Some(TextureViewDescriptor {
-        dimension: Some(TextureViewDimension::Cube),
-        ..Default::default()
+        acc.map(|v| v / wsum)
     });
-    diff_img.sampler = ImageSampler::linear();
-    (diff_img, spec_img)
+    (diffuse, specular)
 }
