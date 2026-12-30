@@ -1232,7 +1232,8 @@ Ground and water from a terrain export. Set at and frame together so the terrain
 | `climate` | `{"kind":"vec2","unit":"plain","min":0,"max":100}` | true | — | Half-open interval on the seeded climate field. When written, needs priority. |
 | `altitude` | `{"kind":"vec2","unit":"block","min":-16383,"max":16383}` | true | — | Half-open height band in absolute blocks. When written, needs priority. |
 | `depth` | `{"kind":"vec2","unit":"block","min":0,"max":32767}` | true | — | Half-open band below the local surface. When written, needs priority. |
-| `erosion` | `{"kind":"number","unit":"plain","min":0,"max":1}` | true | — | Fraction of four-neighbour erosion. When written, needs priority. |
+| `profile` | `{"kind":"enum","values":["slope","canyon"]}` | true | — | Spline cross-section. The default slope takes falloff. A canyon cuts negative relief at the width radius. When written, needs priority. |
+| `erosion` | `{"kind":"number","unit":"plain","min":0,"max":1}` | true | — | Fraction of loose cover available for downhill transport above the angle of repose. When written, needs priority. |
 | `terrace` | `{"kind":"number","unit":"block","min":0,"max":16383}` | true | — | Positive spacing of steps in elevation. When written, needs priority. |
 | `phase` | `{"kind":"number","unit":"block","min":0,"max":16383}` | true | — | Elevation of the first terrace within a step. When written, needs terrace. |
 | `axis_x` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | true | — | Local X coordinates of the spline controls. When written, needs priority. |
