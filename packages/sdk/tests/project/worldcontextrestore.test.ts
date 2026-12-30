@@ -235,8 +235,9 @@ registerTest(
         eq(stats.queuedUploads, 0, 'drained');
         ok(stats.uploadAllowanceMs >= 2 && stats.uploadAllowanceMs <= 4, 'bounded allowance');
         eq(gl.getError(), 0, 'restored uploads');
-        cam.position.set(48, 30, 60); cam.lookAt(48, 100, 60); cam.updateMatrixWorld();
-        await w.streamAround(cam);
+        cam.position.set(48, 30, 60); cam.lookAt(51, 14, 60); cam.updateMatrixWorld();
+        const ready = await w.streamAround(cam);
+        ok(ready.readyForView, 'ready before visible edits');
         WebAssembly.Instance = Instance;
         globalThis.reportError = e => reports.push(e);
         const upload = gl.texSubImage2D.bind(gl), broken = Error('transfer interrupted');
@@ -252,6 +253,7 @@ registerTest(
           fault = error;
           if (error === broken) gl.texSubImage2D = () => { throw broken; };
           eq(w.applyEdits(w.revision, [{cell:[x,y,60],blockId,facing:0,state:0}]).revision?.revision, next, 'accepted once');
+          if (error) eq(w.stats().readyForView, false, 'incomplete projection');
           eq(w.pickBlock([x+.5,y+2,60.5],[0,-3,0])?.blockId, blockId, 'committed query');
           await Promise.resolve();
           if (error) {
@@ -264,9 +266,14 @@ registerTest(
           gl.texSubImage2D = upload;
           w.update(.016, cam);
           await Promise.resolve();
+          const view = await w.streamAround(cam);
+          eq(view.readyForView, recover, 'still projection');
+          eq(view.failed, ready.failed, 'no tile failure');
+          eq(view.voxelProjectionError, w.stats().voxelProjectionError, 'same diagnostic');
           eq(attempts, work, 'bounded refresh');
           eq(commits, count+1, 'single cue delivery');
           eq(reports.length, recover ? work - 1 : work, 'one report per transition '+reports);
+          eq(w.stats().readyForView, recover, 'published projection');
           eq(!!w.stats().voxelProjectionError, !recover, 'outstanding refusal');
           eq(geometry() !== before, recover, 'complete publication');
           if (recover) published = next;
