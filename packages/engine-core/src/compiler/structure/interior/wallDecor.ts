@@ -191,7 +191,7 @@ const collectFlankingCells = (
   openings: readonly StructureOpeningMeta[],
 ): readonly number[] =>
   openings.flatMap((op) => {
-    if (op.wall !== wc.wall || (op.kind !== 'door' && op.kind !== 'arch')) return [];
+    if (op.side !== wc.wall || (op.kind !== 'door' && op.kind !== 'arch')) return [];
     const [u0, u1] = openingWallCellSpan(op, wc.alongX);
     return [u0 - 1, u1 + 1];
   });

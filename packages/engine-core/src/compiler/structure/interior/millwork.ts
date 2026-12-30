@@ -180,7 +180,7 @@ export const emitOpeningMillwork = (
   const fy = (input.bounds_from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK;
   const out: SubVoxelBoxIR[] = [];
   for (const [idx, op] of input.openings.entries()) {
-    const wc = wallMap.get(op.wall);
+    const wc = wallMap.get(op.side);
     if (!wc) continue;
     const clipped = resolveClippedOpening(op, wc, wallSkipCells);
     if (!clipped) continue;

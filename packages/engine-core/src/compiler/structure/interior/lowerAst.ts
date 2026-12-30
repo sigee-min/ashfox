@@ -541,7 +541,7 @@ const lowerDrapery = (
           : o.kind === 'door' || o.kind === 'arch',
       )
       .map((op, i) => {
-        const [dx, dz] = OUTWARD[OPPOSITE[op.wall]];
+        const [dx, dz] = OUTWARD[OPPOSITE[op.side]];
         const [offX, offZ] = [dx * 9.5, dz * 9.5];
         return {
           id: `${d.id}_${i}`,
@@ -551,7 +551,7 @@ const lowerDrapery = (
           to_16: [(op.to[0] + 1) * u + offX, op.from[1] * u, (op.to[2] + 1) * u + offZ],
           sag_16: d.sag_16 ?? 4,
           ...draperyOpt(d),
-          facing: op.wall,
+          facing: op.side,
           tieback: d.tieback ?? profile.form === 'curtain',
         };
       });

@@ -178,12 +178,12 @@ export const countSunlitOpenings = (room: InteriorRoomInput, sunDir?: Vec3): num
   const effectiveSun = sunDir
     ? normalize(sunDir)
     : (([x, , z]) => normalize([x * 0.65 + 0.12, -0.72, z * 0.65 + 0.12]))(
-        inwardVec(firstLit.wall),
+        inwardVec(firstLit.side),
       );
   let count = 0;
   for (const opening of room.openings) {
     if (!isLitOpening(opening)) continue;
-    const inward = inwardVec(opening.wall);
+    const inward = inwardVec(opening.side);
     if (
       effectiveSun[0] * inward[0] + effectiveSun[1] * inward[1] + effectiveSun[2] * inward[2] >
       0.05
@@ -197,7 +197,7 @@ export const countSunlitOpenings = (room: InteriorRoomInput, sunDir?: Vec3): num
 // Flat panes span their authored frame behind later masonry. Coverage only
 // replaces glass voxels, so the masonry still occludes the window.
 const flatGlazing = (op: StructureOpeningMeta): OpeningGlazingBox => {
-  const axis = across(wallAxis(op.wall));
+  const axis = across(wallAxis(op.side));
   const rect = {
     start: op.from[axis],
     end: op.to[axis],
@@ -233,7 +233,7 @@ export const resolveRoomGlazing = (
   }
   if (!boxes.length) return { opening: op, record };
   if (front && exterior) {
-    const axis = wallAxis(op.wall);
+    const axis = wallAxis(op.side);
     const center = (front.from_16[axis] + front.to_16[axis]) / 2;
     // A bay front may lie beyond the entire reveal.
     const fraction = (center - record.rect[axis]) / (record.rect[axis + 3]! - record.rect[axis]);

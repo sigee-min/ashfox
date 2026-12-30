@@ -25,6 +25,7 @@ import { roomGrid } from './roomGrid';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import type {
   Box16,
+  RoomBoundaries,
   RoomOpeningRecord,
   StructureGrid,
   StructureOpeningMeta,
@@ -64,9 +65,9 @@ const stacked = (lower: StructureRoomMeta, upper: StructureRoomMeta): boolean =>
 const openingRecord = (
   grid: StructureGrid,
   op: StructureOpeningMeta,
-  side: CardinalFacing,
   beyond: string,
 ): RoomOpeningRecord => {
+  const { side } = op;
   const solid = roomGrid(grid).backs;
   const [dx, dz] = OUTWARD[side];
   const blockers: Box16[] = [];
@@ -302,10 +303,45 @@ const clipOpening = (
     Math.min(op.to[2], wall.to[2]),
   ];
   if (from.some((n, i) => n > to[i]!)) return;
-  const part = { ...op, from, to };
-  if (owner.enclosed) return { part, room: owner, peer: wall.peer };
-  if (wall.peer) part.side = OPPOSITE[op.wall];
-  return { part, room: wall.peer, peer: null };
+  const room = owner.enclosed ? owner : wall.peer;
+  const side = !owner.enclosed && wall.peer ? OPPOSITE[wall.side] : wall.side;
+  const part = { ...op, from, to, side };
+  const peer =
+    owner.enclosed && wall.peer
+      ? { room: wall.peer, part: { ...part, side: OPPOSITE[side] } }
+      : null;
+  return { part, room, peer };
+};
+
+/** Open spaces can supply a facade, but only enclosed rooms have an inward side. */
+export const resolveRoomBoundaries = (
+  all: readonly StructureRoomMeta[],
+  openings: readonly StructureOpeningMeta[],
+): RoomBoundaries => {
+  const rooms = all.filter((room) => room.enclosed);
+  const byRoom = new Map(
+    all.map((room) => [
+      room.name,
+      {
+        room,
+        walls: SIDES.flatMap((side) => wallSpans(room, rooms, side)),
+        openings: [] as StructureOpeningMeta[],
+      },
+    ]),
+  );
+  const parts = [];
+  for (const op of openings) {
+    const owner = byRoom.get(op.room)!;
+    for (const wall of owner.walls) {
+      const clipped = clipOpening(owner.room, op, wall);
+      if (!clipped) continue;
+      const { part, room, peer } = clipped;
+      parts.push(clipped);
+      if (room) byRoom.get(room.name)!.openings.push(part);
+      if (peer) byRoom.get(peer.room.name)!.openings.push(peer.part);
+    }
+  }
+  return { rooms, byRoom, parts };
 };
 
 // Split only the unoccupied remainder of the slab cell. The solved mesh recipe
@@ -449,6 +485,7 @@ const stairOpenings = (
 };
 
 export const resolveRoomGeometry = (
+  { rooms, byRoom, parts }: RoomBoundaries,
   grid: StructureGrid,
   catalog: StructureCatalog,
   models: Readonly<Record<string, CompiledModel>>,
@@ -458,55 +495,34 @@ export const resolveRoomGeometry = (
     const floor = grid.floors.find((f) => f.y === room.from[1])?.name ?? `y${room.from[1]}`;
     return `${grid.id}/${floor}/${room.name}`;
   };
-  // Open zones still own authored facades, but never bound indoor light.
-  const rooms = grid.rooms.filter((room) => room.enclosed);
   const adjacent = new Map(rooms.map((room) => [room.name, new Set<string>()]));
-  const boundaries = new Map(
-    grid.rooms.map((room) => [
+  const records = new Map(
+    rooms.map((room) => [
       room.name,
-      {
-        room,
-        walls: SIDES.flatMap((side) => wallSpans(room, rooms, side)),
-        openings: room.enclosed
-          ? stairOpenings(grid, room, rooms, (peer) => {
-              adjacent.get(peer.name)!.add(idOf(room));
-              adjacent.get(room.name)!.add(idOf(peer));
-              return idOf(peer);
-            })
-          : [],
-      },
+      stairOpenings(grid, room, rooms, (peer) => {
+        adjacent.get(peer.name)!.add(idOf(room));
+        adjacent.get(room.name)!.add(idOf(peer));
+        return idOf(peer);
+      }),
     ]),
   );
-  const openings: StructureOpeningMeta[] = [];
-  for (const op of grid.openings) {
-    const owner = boundaries.get(op.room)!;
-    for (const wall of owner.walls) {
-      const opening = clipOpening(owner.room, op, wall);
-      if (!opening) continue;
-      const { part, room, peer } = opening;
-      if (!room) {
-        openings.push(part);
-        continue;
-      }
-      const record = openingRecord(grid, part, part.side, peer ? idOf(peer) : EXTERIOR);
-      const resolved = resolveRoomGlazing(catalog, grid, room, part, record, !peer);
-      boundaries.get(room.name)!.openings.push(resolved.record);
-      openings.push({
-        ...resolved.opening,
-        aperture: idOf(room) + '/' + record.id,
-        ...(peer && record.transmits && op.kind !== 'window' && op.kind !== 'bay_window'
-          ? { connectsRooms: [op.room, peer.name] as const }
-          : {}),
-      });
-      if (peer)
-        boundaries
-          .get(peer.name)!
-          .openings.push(openingRecord(grid, part, OPPOSITE[part.side], idOf(room)));
-    }
-  }
+  const openings = parts.map(({ part, room, peer }): StructureOpeningMeta => {
+    if (!room) return part;
+    const record = openingRecord(grid, part, peer ? idOf(peer.room) : EXTERIOR);
+    const resolved = resolveRoomGlazing(catalog, grid, room, part, record, !peer);
+    records.get(room.name)!.push(resolved.record);
+    if (peer) records.get(peer.room.name)!.push(openingRecord(grid, peer.part, idOf(room)));
+    return {
+      ...resolved.opening,
+      aperture: idOf(room) + '/' + record.id,
+      ...(peer && record.transmits && part.kind !== 'window' && part.kind !== 'bay_window'
+        ? { connectsRooms: [room.name, peer.room.name] as const }
+        : {}),
+    };
+  });
   const roomRecords = rooms.map((room): StructureRoomRecord => {
     const [f, t] = [room.from, room.to];
-    const boundary = boundaries.get(room.name)!;
+    const boundary = byRoom.get(room.name)!;
     const walls = boundary.walls.map(({ side, peer, from, to }) => ({
       side,
       box: cells(from, to),
@@ -522,7 +538,7 @@ export const resolveRoomGeometry = (
       slab: { box: cells(f, [t[0], f[1], t[2]]), owner: idOf(room) },
       ceiling: ceilingSpans(grid, room, rooms, idOf),
       walls,
-      openings: boundary.openings.sort((a, b) => compareText(a.id, b.id)),
+      openings: records.get(room.name)!.sort((a, b) => compareText(a.id, b.id)),
       occluders: occluders(grid, room, custom),
       adjacent: [...neighbors].sort(),
       emitters: emitters(grid, room.name),

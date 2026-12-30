@@ -135,7 +135,7 @@ for (const [name, face, normal] of [
       import "std/structure/block/shapes" as shapes; size = (9b,6b,12b);
       palette { p = s.block_oak_planks; door = shapes.block_oak_door(facing = south, half = lower, hinge = left, open = false); }
       floor ground { at = 0b; height = 5b;
-        room hall { from = (1b,1b); size = (7b,7b); kind = hall; wall = p; floor = p; ceiling = p; }
+        room hall { from = (2b,4b); size = (5b,4b); kind = hall; wall = p; floor = p; ceiling = p; interior { dna { arch = rustic; } } }
         room court { from = (1b,7b); size = (7b,5b); kind = courtyard; floor = p; }
         facade ${face} { door { at = center; size = (3b,2b); block = door; hinge = left; } } }
       anchor gate : std.entry { at = (4b,1b,7b); normal = ${normal}; } }`,
@@ -427,4 +427,4 @@ export const checkTown = (seed: number) => {
   }
   return tiles;
 };
-export { inputOf, tilesOf, TOWN, room, cellsOf, read, grid, files, put };
+export { compile, inputOf, tilesOf, TOWN, room, cellsOf, read, grid, files, put };

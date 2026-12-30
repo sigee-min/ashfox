@@ -144,7 +144,7 @@ const applyOpeningCell = (
       isDoor
         ? {
             ...c.pal.door,
-            facing: op.wall,
+            facing: op.side,
             properties: { half },
             hinge: op.hinge ?? 'left',
             open: false,
@@ -153,7 +153,7 @@ const applyOpeningCell = (
     );
     c.protectedClear.add(idx);
   }
-  const [ox, oz] = OUTWARD[op.wall];
+  const [ox, oz] = OUTWARD[op.side];
   const [ix, iz] = [-ox, -oz];
   if (inBounds(c, lx + ix, ly, lz + iz)) {
     const inIdx = idxOf(c, lx + ix, ly, lz + iz);
