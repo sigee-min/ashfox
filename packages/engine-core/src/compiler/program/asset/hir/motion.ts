@@ -38,7 +38,7 @@ import type {
   AssetTrackBindingDecl,
   AssetTrackBindingEntryDecl,
   AssetTrackDecl,
-  AssetValueType,
+  AssetWaveArgDecl,
   AssetWaveBindingDecl,
 } from '../../../../project/program/asset/contract';
 import { modelSchemas } from '../../../../project/program/syntax/modelSchema';
@@ -179,17 +179,17 @@ const checkIkLimb = (
 // ── Gait, combat ops & cues ──────────────────────────────────────────────────────────────────
 
 const GAIT_FIELDS: readonly PropFieldSpec[] = [
-  ['turn', 'turn', 'scalar', ['degree']],
-  ['stride', GAIT_INPUT_FIELDS.stride, 'scalar', ['unit', 'ratio']],
-  ['lift', GAIT_INPUT_FIELDS.lift, 'scalar', ['unit', 'ratio']],
-  ['bounce', GAIT_INPUT_FIELDS.bounce, 'scalar', ['unit', 'ratio']],
-  ['hip_sway', GAIT_INPUT_FIELDS.hip_sway, 'scalar', ['unit', 'ratio']],
-  ['counter_twist', GAIT_INPUT_FIELDS.counter_twist, 'scalar', ['degree', 'ratio']],
-  ['lean', GAIT_INPUT_FIELDS.lean, 'scalar', ['degree', 'ratio']],
-  ['arm_swing', GAIT_INPUT_FIELDS.arm_swing, 'scalar', ['degree', 'ratio']],
-  ['stance_duty', GAIT_INPUT_FIELDS.stance_duty, 'scalar', ['ratio']],
-  ['phase_offset', GAIT_INPUT_FIELDS.phase_offset, 'scalar', ['ratio']],
-  ['speed', GAIT_INPUT_FIELDS.speed, 'scalar', ['unit', 'ratio']],
+  ['turn', 'turn', ['degree']],
+  ['stride', GAIT_INPUT_FIELDS.stride, ['unit', 'ratio']],
+  ['lift', GAIT_INPUT_FIELDS.lift, ['unit', 'ratio']],
+  ['bounce', GAIT_INPUT_FIELDS.bounce, ['unit', 'ratio']],
+  ['hip_sway', GAIT_INPUT_FIELDS.hip_sway, ['unit', 'ratio']],
+  ['counter_twist', GAIT_INPUT_FIELDS.counter_twist, ['degree', 'ratio']],
+  ['lean', GAIT_INPUT_FIELDS.lean, ['degree', 'ratio']],
+  ['arm_swing', GAIT_INPUT_FIELDS.arm_swing, ['degree', 'ratio']],
+  ['stance_duty', GAIT_INPUT_FIELDS.stance_duty, ['ratio']],
+  ['phase_offset', GAIT_INPUT_FIELDS.phase_offset, ['ratio']],
+  ['speed', GAIT_INPUT_FIELDS.speed, ['unit', 'ratio']],
   ['direction', GAIT_INPUT_FIELDS.direction, 'vec3', 'vec3<ratio>'],
 ];
 
@@ -294,7 +294,7 @@ export const buildProfiles = (s: LowerScope, profiles: AssetRigContractDecl['pro
       if (!base || standardProfile(id))
         return s.badProp(span, 'Name a distinct profile derived from a standard gait.');
       const props = propMap(properties);
-      const referenceLength = s.optScalar(props.get('reference_length'), ['unit']);
+      const referenceLength = s.scalar(props.get('reference_length')?.value, ['unit']) ?? undefined;
       if (referenceLength !== undefined && !(referenceLength > 0))
         s.badProp(span, 'Expected a positive reference length.');
       return { ...base, referenceLength, ...readGaitFields(s, props, id, base) };
@@ -540,22 +540,22 @@ const combatSpec = (
 
 const COMBAT_SPECS = {
   hitstop: combatSpec('hitstops', null, [
-    ['hold', 'hold', 'scalar', ['second'], 0.06],
-    ['shake', 'shake', 'scalar', ['unit'], 0.25],
+    ['hold', 'hold', ['second'], 0.06],
+    ['shake', 'shake', ['unit'], 0.25],
   ]),
   smear: combatSpec('smears', 'scale', [
-    ['stretch', 'stretch', 'scalar', ['ratio'], 1.5],
+    ['stretch', 'stretch', ['ratio'], 1.5],
     ['axis', 'axis', 'axis'],
   ]),
   recoil: combatSpec('recoils', 'rotation', [
     ['impulse', 'impulseDeg', 'vec3', 'vec3<degree>', [-10, 0, 0]],
-    ['decay', 'decay', 'scalar', ['second'], 0.18],
+    ['decay', 'decay', ['second'], 0.18],
   ]),
   squash: combatSpec('squashes', 'scale', [
-    ['duration', 'duration', 'scalar', ['second']],
+    ['duration', 'duration', ['second']],
     ['axis', 'axis', 'axis', 'y'],
-    ['amount', 'amount', 'scalar', ['ratio'], -0.15],
-    ['pivot', 'pivotHeight', 'scalar', ['unit']],
+    ['amount', 'amount', ['ratio'], -0.15],
+    ['pivot', 'pivotHeight', ['unit']],
   ]),
 };
 
@@ -783,48 +783,48 @@ const lowerCurveSpec = (s: LowerScope, curve: AssetCurveDecl): CurveSpec => {
   return params.length > 0 ? { kind, params } : { kind };
 };
 
-const WAVE_SPECS: Readonly<
-  Record<WaveKind, readonly (readonly [string, string, AssetValueType | 'amp', number?])[]>
-> = {
-  breath: [
-    ['period', 'period', 'second', 2.5],
-    ['inhale', 'inhale', 'ratio', 0.42],
-  ],
-  flap: [
-    ['period', 'period', 'second', 0.42],
-    ['down_ratio', 'downRatio', 'ratio', 0.38],
-    ['com_lift', 'comLiftAmp', 'unit'],
-  ],
-  simplex: [
-    ['freq', 'freq', 'ratio', 1.5],
-    ['amp', 'amp', 'amp', 1],
-    ['seed', 'seed', 'integer', 1],
-    ['period', 'period', 'second', 1],
-  ],
+const waveFields = (kind: WaveKind, channel: AssetMotionChannel): readonly PropFieldSpec[] => {
+  switch (kind) {
+    case 'breath':
+      return [
+        ['period', 'period', 'second', 2.5],
+        ['inhale', 'inhale', 'ratio', 0.42],
+      ];
+    case 'flap':
+      return [
+        ['period', 'period', 'second', 0.42],
+        ['down_ratio', 'downRatio', 'ratio', 0.38],
+        ['com_lift', 'comLiftAmp', 'unit'],
+      ];
+    case 'simplex':
+      return [
+        ['freq', 'freq', 'ratio', 1.5],
+        ['amp', 'amp', CHANNEL_UNITS[channel], 1],
+        ['seed', 'seed', 'integer', 1],
+        ['period', 'period', 'second', 1],
+      ];
+  }
 };
 
-const bindWaveArgs = (
-  s: LowerScope,
-  kind: WaveKind,
-  args: AssetWaveBindingDecl['args'],
-): ReadonlyMap<string, ProgramExpr> | null => {
-  const names = WAVE_SPECS[kind].map((f) => f[0]);
-  const bound = new Map<string, ProgramExpr>();
+const readWaveSpec = (s: LowerScope, { waveKind: kind, property, args }: AssetWaveBindingDecl) => {
+  const fields = waveFields(kind, property);
+  const bound = new Map<string, AssetWaveArgDecl>();
   let pos = 0;
   for (const arg of args) {
-    const name = arg.name === null ? names[pos++] : names.find((p) => p === arg.name);
+    const field = arg.name === null ? fields[pos++] : fields.find(([name]) => name === arg.name);
+    const name = field?.[0];
     if (name === undefined)
       s.badProp(
         arg.span,
         arg.name === null
-          ? `Too many positional arguments for ${kind}. Expected at most ${names.length}.`
-          : `Unknown ${kind} argument "${arg.name}". Expected one of ${names.join(', ')}.`,
+          ? `Too many positional arguments for ${kind}. Expected at most ${fields.length}.`
+          : `Unknown ${kind} argument "${arg.name}". Expected one of ${fields.map(([key]) => key).join(', ')}.`,
       );
     else if (bound.has(name))
       s.issue(arg.span, 'asset.duplicate-property', `Duplicate ${kind} argument "${name}".`);
-    else bound.set(name, arg.value);
+    else bound.set(name, arg);
   }
-  return bound.size === args.length ? bound : null;
+  return bound.size === args.length ? { kind, period: 0, ...readProps(s, bound, fields) } : null;
 };
 
 const buildWaves = (
@@ -835,20 +835,9 @@ const buildWaves = (
   const result: TypedWaveBinding[] = [];
   for (const decl of waves) {
     if (!checkJointChannel(s, rig, decl.target, decl.property, decl.span)) continue;
-    const scaleType = CHANNEL_UNITS[decl.property];
-    const scale = decl.scale ? (s.scalar(decl.scale, scaleType) ?? 1) : 1;
-    const bound = bindWaveArgs(s, decl.waveKind, decl.args);
-    if (!bound) continue;
-    const spec: { kind: WaveKind; period: number; [k: string]: unknown } = {
-      kind: decl.waveKind,
-      period: 0,
-    };
-    for (const [param, outKey, rawType, fallback] of WAVE_SPECS[decl.waveKind]) {
-      const expr = bound.get(param);
-      const fieldType = rawType === 'amp' ? scaleType : rawType;
-      const val = (expr ? s.scalar(expr, fieldType) : null) ?? fallback;
-      if (val !== undefined) spec[outKey] = val;
-    }
+    const scale = s.scalar(decl.scale, CHANNEL_UNITS[decl.property]) ?? 1;
+    const spec = readWaveSpec(s, decl);
+    if (!spec) continue;
     if (flapComLiftAmp(spec) !== 0)
       requireRootPositionJoint(
         s,
@@ -856,13 +845,8 @@ const buildWaves = (
         decl.span,
         'Flap com_lift lands on root/hips-role joints, but none exposes position; add position to a root/hips joint or set com_lift = 0u.',
       );
-    result.push({
-      target: decl.target,
-      property: decl.property,
-      axis: decl.axis,
-      spec,
-      scale,
-    });
+    const { target, property, axis } = decl;
+    result.push({ target, property, axis, spec, scale });
   }
   return result;
 };
@@ -1043,7 +1027,7 @@ const buildLayers = (
     const { s, rig } = m;
     const p = propMap(layer.properties);
     const [modeProp, maskProp, mirrorProp] = [p.get('mode'), p.get('mask'), p.get('mirror')];
-    const weight = s.optScalar(p.get('weight'), ['ratio']) ?? 1;
+    const weight = s.scalar(p.get('weight')?.value, ['ratio']) ?? 1;
     if (weight < 0 || weight > 1)
       s.badProp(p.get('weight')?.span ?? layer.span, 'Layer weight must lie in 0..1.');
     let mode = layer.mode;
@@ -1075,11 +1059,11 @@ const buildLayers = (
   });
 
 const SECONDARY_FIELDS: readonly PropFieldSpec[] = [
-  ['stiffness', 'stiffness', 'scalar', ['ratio'], 16],
-  ['damping', 'damping', 'scalar', ['ratio'], 0.35],
-  ['gravity', 'gravity', 'scalar', ['ratio']],
-  ['drag', 'drag', 'scalar', ['ratio']],
-  ['lag', 'lagSeconds', 'scalar', ['second']],
+  ['stiffness', 'stiffness', ['ratio'], 16],
+  ['damping', 'damping', ['ratio'], 0.35],
+  ['gravity', 'gravity', ['ratio']],
+  ['drag', 'drag', ['ratio']],
+  ['lag', 'lagSeconds', ['second']],
 ];
 
 const validateMotionHeader = (

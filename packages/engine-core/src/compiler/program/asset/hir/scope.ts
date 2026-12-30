@@ -103,7 +103,7 @@ export interface AssemblyContext {
 }
 
 export type PropFieldSpec =
-  | readonly [string, string, 'scalar', ScalarCandidates, number?]
+  | readonly [string, string, ScalarCandidates | AssetScalarValueType, number?]
   | readonly [string, string, 'vec3', Vec3Type, (readonly [number, number, number])?]
   | readonly [string, string, 'axis', ('x' | 'y' | 'z')?];
 
@@ -347,21 +347,21 @@ export const createLowerScope = (context: AssemblyContext, state: BuildState) =>
     },
     eval: evalVal,
     num,
-    scalar: (expr: ProgramExpr, type: AssetValueType) => {
-      const val = num(expr, type);
-      return val ? toFloat(val) : null;
-    },
-    optScalar: (prop: AssetPropertyDecl | undefined, types: ScalarCandidates) => {
-      if (!prop) return undefined;
+    scalar: (expr: ProgramExpr | null | undefined, types: AssetValueType | ScalarCandidates) => {
+      if (!expr) return null;
+      if (typeof types === 'string') {
+        const val = num(expr, types);
+        return val ? toFloat(val) : null;
+      }
       let first: Parameters<AssetIssue> | undefined;
       for (const type of types) {
-        const val = evalConst(prop.value, type, path, (...args) => {
+        const val = evalConst(expr, type, path, (...args) => {
           first ??= args;
         });
         if (val?.kind === 'number') return toFloat(val);
       }
       if (first) context.issue(...first);
-      return undefined;
+      return null;
     },
     vec3: (expr: ProgramExpr, type: Vec3Type) => {
       const val = evalVal(expr, type);
@@ -393,22 +393,21 @@ export const propMap = (props: readonly AssetPropertyDecl[]) =>
 
 export const readProps = (
   s: LowerScope,
-  map: ReadonlyMap<string, AssetPropertyDecl>,
+  map: ReadonlyMap<string, Pick<AssetPropertyDecl, 'value'>>,
   specs: readonly PropFieldSpec[],
 ): Record<string, unknown> => {
   const out: Record<string, unknown> = {};
-  for (const spec of specs) {
-    const p = map.get(spec[0]);
+  for (const field of specs) {
+    const [name, key] = field;
+    const expr = map.get(name)?.value;
     let val: unknown;
-    if (spec[2] === 'scalar') val = s.optScalar(p, spec[3]) ?? spec[4];
-    else if (spec[2] === 'vec3') val = (p ? s.vec3(p.value, spec[3]) : undefined) ?? spec[4];
-    else {
-      const v = matchName(p?.value, AXES);
-      if (p && v === null)
-        s.badProp(p.value.span, `Property "${spec[0]}" must be one of x, y, or z.`);
-      else val = v ?? spec[3];
-    }
-    if (val !== undefined) out[spec[1]] = val;
+    if (field[2] === 'axis') {
+      const v = matchName(expr, AXES);
+      if (expr && v === null) s.badProp(expr.span, `Property "${name}" must be one of x, y, or z.`);
+      else val = v ?? field[3];
+    } else if (field[2] === 'vec3') val = (expr && s.vec3(expr, field[3])) ?? field[4];
+    else val = s.scalar(expr, field[2]) ?? field[3];
+    if (val !== undefined) out[key] = val;
   }
   return out;
 };
