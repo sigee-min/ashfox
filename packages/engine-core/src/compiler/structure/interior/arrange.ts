@@ -101,7 +101,7 @@ const atOpening = (
   owner: string,
 ): InteriorPropSpec => {
   if (!opening) return failEval(owner, 'structure.missing-opening', 'No opening for ' + child.id);
-  const facing = OPPOSITE[opening.wall];
+  const facing = OPPOSITE[opening.side];
   const [w, d] = projectedSize(child, facing);
   const [x, y, z] = opening.from;
   const [u, , v] = opening.to;

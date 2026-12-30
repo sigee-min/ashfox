@@ -11,7 +11,7 @@ import {
   type InteriorRoomInput,
   type InteriorRoomPalette,
   type InteriorSubVoxelIR,
-  type StructureOpeningMeta,
+  type RoomBoundaries,
   type StructureRoomMeta,
   type StructureStairMeta,
 } from '../contract';
@@ -25,17 +25,7 @@ import { gridOccupancyQuery, type GridOccupancyQuery } from '../meta/physics';
 import type { EvalState } from '../ops/evalState';
 import { assertCatalogTile, describeBlockState, packCellKey } from '../tiles';
 
-const indexRoomFixtures = (
-  rooms: readonly StructureRoomMeta[],
-  openings: readonly StructureOpeningMeta[],
-  stairs: readonly StructureStairMeta[],
-) => {
-  const openingsByRoom = new Map<string, StructureOpeningMeta[]>();
-  for (const opening of openings) {
-    const owned = openingsByRoom.get(opening.room);
-    if (owned) owned.push(opening);
-    else openingsByRoom.set(opening.room, [opening]);
-  }
+const indexStairs = (stairs: readonly StructureStairMeta[]) => {
   const entries = stairs.map((stair) => {
     const cells = [...stair.stepCells, ...stair.entryCells, ...stair.exitCells];
     const min: [number, number, number] = [Infinity, Infinity, Infinity];
@@ -48,35 +38,27 @@ const indexRoomFixtures = (
     }
     return { cells, min, max, stair };
   });
-  return new Map(
-    rooms.map((room) => [
-      room.name,
-      {
-        room,
-        openings: openingsByRoom.get(room.name) ?? [],
-        stairs: entries
-          .filter(
-            ({ cells, min, max }) =>
-              max[0] > room.from[0] &&
-              min[0] < room.to[0] &&
-              max[2] > room.from[2] &&
-              min[2] < room.to[2] &&
-              max[1] >= room.from[1] &&
-              min[1] <= room.to[1] &&
-              cells.some(
-                ([x, y, z]) =>
-                  x > room.from[0] &&
-                  x < room.to[0] &&
-                  y >= room.from[1] &&
-                  y <= room.to[1] &&
-                  z > room.from[2] &&
-                  z < room.to[2],
-              ),
-          )
-          .map((e) => e.stair),
-      },
-    ]),
-  );
+  return (room: StructureRoomMeta) =>
+    entries
+      .filter(
+        ({ cells, min, max }) =>
+          max[0] > room.from[0] &&
+          min[0] < room.to[0] &&
+          max[2] > room.from[2] &&
+          min[2] < room.to[2] &&
+          max[1] >= room.from[1] &&
+          min[1] <= room.to[1] &&
+          cells.some(
+            ([x, y, z]) =>
+              x > room.from[0] &&
+              x < room.to[0] &&
+              y >= room.from[1] &&
+              y <= room.to[1] &&
+              z > room.from[2] &&
+              z < room.to[2],
+          ),
+      )
+      .map((e) => e.stair);
 };
 
 /** Authored tile ids (architecture and volume trim) are checked whether or not a box uses them. */
@@ -263,15 +245,15 @@ export const compileEvaluatedInteriors = (
     readonly frame?: FrameTransform;
   }[],
   rooms: readonly StructureRoomMeta[],
-  openings: readonly StructureOpeningMeta[],
+  boundaries: RoomBoundaries['byRoom'],
   stairs: readonly StructureStairMeta[] = [],
 ): readonly CompiledInteriorRoom[] => {
-  const fixturesByRoom = indexRoomFixtures(rooms, openings, stairs);
+  const stairsFor = indexStairs(stairs);
   // Every room is read first and cut once; placement and finishes read the cut grid.
   const lowered = specs.map(({ ownerPath, op, frame = IDENTITY_FRAME }) => {
-    const fixtures = fixturesByRoom.get(op.room);
+    const fixtures = boundaries.get(op.room);
     if (!fixtures) throw new Error(`Unknown interior target room "${op.room}" in ${ownerPath}`);
-    const { room, openings: roomOpenings, stairs: roomStairs } = fixtures;
+    const { room, openings: roomOpenings } = fixtures;
     const { measure, resolve } = placementResolver(state, ownerPath, room, frame);
     const palette = sampleRoomPalette(state, room, ownerPath);
     const ctx = lowerInteriorRoomOp(
@@ -282,7 +264,7 @@ export const compileEvaluatedInteriors = (
       roomOpenings,
       state.seed,
       measure,
-      roomStairs,
+      stairsFor(room),
       palette,
     );
     assertAuthoredTiles(state, ownerPath, ctx.roomInput);

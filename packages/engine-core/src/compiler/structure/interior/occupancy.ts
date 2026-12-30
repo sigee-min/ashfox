@@ -93,7 +93,7 @@ export const resolveLocalPartition = (
 };
 
 export const openingInwardCell = (op: StructureOpeningMeta): IntVec3 => {
-  const [dx, dz] = OUTWARD[OPPOSITE[op.wall]];
+  const [dx, dz] = OUTWARD[OPPOSITE[op.side]];
   return [
     Math.floor((op.from[0] + op.to[0]) / 2) + dx,
     op.from[1],
@@ -118,16 +118,22 @@ export const propSpanY = (spec: InteriorPropSpec): CellSpan => ({
   y1: spec.at[1] + propHeight(spec.profile),
 });
 
-const collectDoorClearZones = (openings: readonly StructureOpeningMeta[]): OccupiedMap => {
+const collectDoorClearZones = (
+  openings: readonly StructureOpeningMeta[],
+  bounds: InteriorBounds,
+): OccupiedMap => {
   const zones: OccupiedMap = new Map();
   for (const op of openings) {
     if (op.kind === 'window' || op.kind === 'bay_window') continue;
-    const [dx, dz] = OUTWARD[OPPOSITE[op.wall]];
+    const [dx, dz] = OUTWARD[OPPOSITE[op.side]];
     const [y0, y1] = [op.from[1], op.to[1] + 1];
     for (let z = op.from[2]; z <= op.to[2]; z += 1) {
       for (let x = op.from[0]; x <= op.to[0]; x += 1) {
-        addOccupied(zones, packCellKey(x + dx, z + dz), y0, y1);
-        addOccupied(zones, packCellKey(x + dx * 2, z + dz * 2), y0, y1);
+        for (const depth of [1, 2]) {
+          const ix = x + dx * depth,
+            iz = z + dz * depth;
+          if (isInsideBounds(bounds, ix, iz)) addOccupied(zones, packCellKey(ix, iz), y0, y1);
+        }
       }
     }
   }
@@ -324,7 +330,7 @@ export const resolveStructuralOccupancy = (
   const { bounds, stairs } = shellLayout(room, shape);
   const partitionCells = partitionColumns(volumeBoxes);
   const solids: OccupiedMap = new Map();
-  const doorClear = collectDoorClearZones(room.openings);
+  const doorClear = collectDoorClearZones(room.openings, bounds);
   for (const st of room.stairs ?? []) {
     for (const [x, y, z] of st.railCells ?? []) {
       if (y !== bounds.floorY || !isInsideBounds(bounds, x, z)) continue;

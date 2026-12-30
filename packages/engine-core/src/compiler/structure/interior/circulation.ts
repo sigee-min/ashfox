@@ -9,7 +9,7 @@ import {
   type InteriorRoomInput,
   type StructureOpeningMeta,
 } from '../contract';
-import { DIRS4, OPPOSITE, OUTWARD } from '../spatial';
+import { DIRS4 } from '../spatial';
 import { packCellKey } from '../tiles';
 import {
   elevatedLevelKey,
@@ -125,20 +125,14 @@ const collectSpineAnchors = (room: InteriorRoomInput, s: StructuralOccupancy) =>
   return { center, terminals };
 };
 
-const collectDoorwayClear = (room: InteriorRoomInput, b: InteriorBounds, out: Set<number>) => {
+const collectPartitionClearance = (
+  room: InteriorRoomInput,
+  b: InteriorBounds,
+  out: Set<number>,
+) => {
   const add = (x: number, z: number) => {
     if (isInsideBounds(b, x, z)) out.add(packCellKey(x, z));
   };
-  for (const op of room.openings) {
-    if (isWindow(op) || op.from[1] > b.floorY + 1) continue;
-    const [dx, dz] = OUTWARD[OPPOSITE[op.wall]];
-    for (let z = op.from[2]; z <= op.to[2]; z += 1) {
-      for (let x = op.from[0]; x <= op.to[0]; x += 1) {
-        add(x + dx, z + dz);
-        add(x + dx * 2, z + dz * 2);
-      }
-    }
-  }
   for (const vol of room.volumes) {
     if (vol.kind !== 'partition') continue;
     for (let u = vol.doorway_at; u < vol.doorway_at + vol.doorway_width; u += 1) {
@@ -234,7 +228,9 @@ export const buildCirculationSpine = (
   const { center, terminals } = collectSpineAnchors(room, s);
   const singleDeadEnd = terminals.length === 1 && !(room.stairs ?? []).length;
   const spineCells = new Set<number>(s.stairs.landingCells);
-  collectDoorwayClear(room, b, spineCells);
+  for (const [key, spans] of s.doorClear)
+    if (spans.some((span) => span.y0 <= b.floorY + 1)) spineCells.add(key);
+  collectPartitionClearance(room, b, spineCells);
   const g = buildSpineGrid(room, s);
   if (center) for (const t of terminals) traceSpine(g, center, t, spineCells, singleDeadEnd);
   for (let i = 0; i + 1 < terminals.length; i += 1) {

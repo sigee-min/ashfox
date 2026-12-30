@@ -40,7 +40,7 @@ import {
   type ResolvedStructureDesigns,
 } from './designResolve';
 import { compileEvaluatedInteriors } from './interior/compile';
-import { resolveRoomGeometry } from './interior/roomRecords';
+import { resolveRoomBoundaries, resolveRoomGeometry } from './interior/roomRecords';
 import { structureFault, type StructureFault } from './interior/bearing';
 import { buildStructureBakedMesh } from './mesh/greedyMesh';
 import { computeStructureLighting } from './mesh/lighting';
@@ -166,7 +166,7 @@ const finalizeEvalResult = (
         ? r.kind !== 'courtyard'
         : isRoomEnclosed(r, state.voxels, state.size),
   }));
-  const openings = state.openingPlan.committed;
+  const boundaries = resolveRoomBoundaries(rooms, state.openingPlan.committed);
   const stairs = getStairMetas(state);
   for (const stair of stairs) {
     const upperRooms = rooms.filter((r) => r.from[1] <= stair.yTo && r.to[1] > stair.yTo);
@@ -176,7 +176,7 @@ const finalizeEvalResult = (
   }
   const interiors =
     state.interiorSpecs.length > 0
-      ? compileEvaluatedInteriors(state, state.interiorSpecs, rooms, openings, stairs)
+      ? compileEvaluatedInteriors(state, state.interiorSpecs, rooms, boundaries.byRoom, stairs)
       : [];
   // Generated panels and lights bind exported capabilities without a schema reference in the source.
   for (const imp of root.imports)
@@ -197,7 +197,7 @@ const finalizeEvalResult = (
     root,
     state,
     rooms,
-    openings,
+    boundaries.parts.map(({ part }) => part),
     interiors.length > 0 ? interiors : undefined,
   );
   const grid = attachGridExtras(baseGrid, stairs, state, originY, tree, root.enclosure);
@@ -208,6 +208,7 @@ const finalizeEvalResult = (
   if (fault) fail(fault);
   return {
     unit: root,
+    boundaries,
     grid,
     prefabUses: state.prefabUses,
   };
@@ -430,7 +431,7 @@ const compileEvaluatedStructure = (
   catalog: StructureCatalog,
   rootPath: string,
   root: StructureSourceUnit,
-  { grid: evaluated, prefabUses }: EvaluatedStructureResult,
+  { grid: evaluated, boundaries, prefabUses }: EvaluatedStructureResult,
   customModels: Readonly<Record<string, CompiledModel>>,
   evaluateAudit: StructureAuditEvaluator,
   resolveHooks: ((grid: StructureGrid) => HooksDocument | undefined) | undefined,
@@ -440,7 +441,7 @@ const compileEvaluatedStructure = (
   blockSettings: AshfoxBlockSettings,
 ): StructureProduct => {
   const resolved = evaluated.rooms.length
-    ? { ...evaluated, ...resolveRoomGeometry(evaluated, catalog, customModels) }
+    ? { ...evaluated, ...resolveRoomGeometry(boundaries, evaluated, catalog, customModels) }
     : evaluated;
   const grid = { ...resolved, panels: compilePanels(resolved, catalog) };
   const gridHooks = resolveSocketAnchors(grid, mergeInteriorHooks(grid, resolveHooks?.(grid)));

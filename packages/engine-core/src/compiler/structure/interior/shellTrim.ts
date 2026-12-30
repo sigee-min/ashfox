@@ -39,7 +39,7 @@ export const isOpeningAt = (
 ): boolean => {
   const ax = wallAlongX(wall);
   return openings.some((op) => {
-    if (op.wall !== wall) return false;
+    if (op.side !== wall) return false;
     const [u0, u1] = openingWallCellSpan(op, ax);
     return u >= u0 && u <= u1 && yHi >= op.from[1] && yLo <= op.to[1];
   });

@@ -48,7 +48,7 @@ const canCarveAlcoveCell = (
   if (
     openings.some(
       (op) =>
-        op.wall === carve.wall &&
+        op.side === carve.wall &&
         x >= op.from[0] &&
         x <= op.to[0] &&
         z >= op.from[2] &&

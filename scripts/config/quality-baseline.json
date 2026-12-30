@@ -127,9 +127,6 @@
     "packages/engine-core/src/compiler/structure/interior/circulation.ts::buildElevatedReachable": {
       "cognitive": 27
     },
-    "packages/engine-core/src/compiler/structure/interior/circulation.ts::collectDoorwayClear": {
-      "cognitive": 27
-    },
     "packages/engine-core/src/compiler/structure/interior/circulation.ts::collectSpineAnchors": {
       "cognitive": 29
     },

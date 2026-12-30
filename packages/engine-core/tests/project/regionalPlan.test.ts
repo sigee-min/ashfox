@@ -3,6 +3,7 @@ import * as regional from '../../src/compiler/world/regional';
 import { registerTest } from '../support/pending';
 import {
   checkTown,
+  compile,
   inputOf,
   tilesOf,
   TOWN,
@@ -321,6 +322,32 @@ const run = async (): Promise<void> => {
       ports.map((p) => [p.outward, ...p.cell, p.widthBlocks, p.heightTicks]),
       [[{ dx: 0, dz: 1 }, 5, 2, 7, 3, 4]],
     );
+    if (name === 'reversed') continue;
+    // A three-wide door leaves no legal chair position in this two-row hall.
+    const file = 'a/entry.ashfox';
+    const source = read(`a/${name}.ashfox`)!;
+    const turned = source
+      .replace('(9b,6b,12b)', '(12b,6b,9b)')
+      .replace('floor ground', 'prefab unit { floor ground')
+      .replace(/anchor gate [^}]*}/, '} place unit { at = (11b,0b,0b); rotate = 90; }');
+    for (const body of [source, turned]) {
+      put(file, body);
+      const cells = compile(file).interiors![0]!.playable_meta.clear_path_cells;
+      const entry = cells.map(([x, y, z]) => (body === turned ? [z, y, 11 - x] : [x, y, z]));
+      assert.deepEqual(
+        entry.sort(),
+        [3, 4, 5].flatMap((x) => [
+          [x, 1, 5],
+          [x, 1, 6],
+        ]),
+      );
+      const chair = 'place tall { asset = chair; at = (4,1,5); facing = north; }';
+      const furnished = body
+        .replace('import ', 'import "std/asset/furniture/oak_chair" as chair; import ')
+        .replace('arch = rustic; }', `arch = rustic; } ${chair}`);
+      put(file, furnished);
+      assert.throws(() => compile(file), /prop tall has no free supported placement/);
+    }
   }
 };
 

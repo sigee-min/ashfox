@@ -348,7 +348,31 @@ export type StructureAuditEvaluator = (
   walkable?: BrickField,
 ) => StructureAuditReport;
 
+/** A facade contributes one clipped part to the grid and a view from each enclosed side. */
+export interface RoomBoundaries {
+  readonly rooms: readonly StructureRoomMeta[];
+  readonly byRoom: ReadonlyMap<
+    string,
+    {
+      readonly room: StructureRoomMeta;
+      readonly walls: readonly {
+        readonly side: CardinalFacing;
+        readonly peer: StructureRoomMeta | null;
+        readonly from: IntVec3;
+        readonly to: IntVec3;
+      }[];
+      readonly openings: readonly StructureOpeningMeta[];
+    }
+  >;
+  readonly parts: readonly {
+    readonly part: StructureOpeningMeta;
+    readonly room: StructureRoomMeta | null;
+    readonly peer: { readonly room: StructureRoomMeta; readonly part: StructureOpeningMeta } | null;
+  }[];
+}
+
 export interface EvaluatedStructureResult {
+  readonly boundaries: RoomBoundaries;
   readonly unit: StructureSourceUnit;
   readonly grid: StructureGrid;
   readonly prefabUses: number;
