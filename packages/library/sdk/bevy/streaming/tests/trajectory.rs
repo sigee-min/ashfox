@@ -295,6 +295,34 @@ fn regional_vectors_take_memory_in_one_order() {
             assert!(
                 read_regional_index(&input).is_err_and(|e| e.to_string().contains("stale emitter"))
             );
+            let house = &mut missing["archetypes"][0];
+            let mut other = house["targets"][0].clone();
+            other["key"] = "window".into();
+            house["targets"].as_array_mut().unwrap().push(other);
+            house["lights"] = serde_json::json!([{"id":"wick","room":"hall","sourceKind":"building",
+                "members":[{"id":"wick","target":0}],"position":[0.5,2,0.5],"radius":1,
+                "intensity":1,"color":"#ffffff","appearance":{"id":"lamp","weight":1,"halo":false}}]);
+            let wick = &house["lights"][0];
+            let mut group = wick.clone();
+            let mut window = wick.clone();
+            window["id"] = "window".into();
+            window["members"] = serde_json::json!([{"id":"window","target":1}]);
+            group["members"] = serde_json::json!([wick["members"][0], window["members"][0]]);
+            for (switched, lights, valid) in [
+                (true, serde_json::json!([wick]), true),
+                (true, serde_json::json!([group]), false),
+                (false, serde_json::json!([group]), true),
+                (false, serde_json::json!([group, window]), false),
+            ] {
+                let mut test = missing.clone();
+                let house = &mut test["archetypes"][0];
+                house["lights"] = lights;
+                if !switched {
+                    house["interior"]["rooms"][0]["emitters"] = serde_json::json!([]);
+                }
+                let input = [&[test.to_string()], &lines[1..]].concat().join("\n");
+                assert_eq!(read_regional_index(&input).is_ok(), valid);
+            }
             for (path, key) in [
                 ("0/openings/0", "treads"),
                 ("0/openings/0", "recesses"),

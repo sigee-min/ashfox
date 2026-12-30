@@ -196,6 +196,7 @@ pub struct RegionalTarget {
 
 impl RegionalArchetype {
     fn check_targets(&self) -> Result<(), RegionalError> {
+        let switched = self.check_interior()?;
         let mut keys = HashSet::new();
         let mut joints = HashSet::new();
         let mut owned = BTreeMap::new();
@@ -240,14 +241,6 @@ impl RegionalArchetype {
                 last = Some(key);
             }
         }
-        let mut seen = HashSet::new();
-        let switched: HashSet<_> = self
-            .interior
-            .iter()
-            .flat_map(|i| &i.rooms)
-            .flat_map(|r| &r.emitters)
-            .map(|e| &e.id)
-            .collect();
         for l in &self.lights {
             if l.members.first().is_none_or(|m| m.id != l.id) {
                 return fail("invalid light lead");
@@ -257,8 +250,8 @@ impl RegionalArchetype {
                 let valid = self.targets.get(m.target).is_some_and(|t| m.id == t.key);
                 if !valid
                     || m.id.as_str() <= previous
-                    || !seen.insert(&m.id)
-                    || (switched.contains(&m.id) && l.members.len() != 1)
+                    || !keys.remove(&m.id)
+                    || (switched.contains(m.id.as_str()) && l.members.len() != 1)
                 {
                     return fail(format!("{} invalid member {}", self.id, m.id));
                 }
@@ -687,13 +680,7 @@ impl RoomEmitter {
 }
 
 impl RegionalArchetype {
-    /// Validate a placement-local design against the same catalogue as the base.
-    fn check_rooms_and_targets(&self) -> Result<(), RegionalError> {
-        self.check_interior()?;
-        self.check_targets()
-    }
-
-    fn check_interior(&self) -> Result<(), RegionalError> {
+    fn check_interior(&self) -> Result<HashSet<&str>, RegionalError> {
         let shell = self
             .fragments
             .as_ref()
@@ -717,14 +704,14 @@ impl RegionalArchetype {
                 return fail(format!("{} invalid room of lamp {}", self.id, lamp.id));
             }
         }
-        let mut seen = HashSet::new();
+        let mut switched = HashSet::new();
         for room in rooms {
             if !room.valid(&ids) {
                 return fail(format!("{} invalid room {}", self.id, room.id));
             }
             for e in &room.emitters {
                 if e.id.is_empty()
-                    || !seen.insert(&e.id)
+                    || !switched.insert(e.id.as_str())
                     || lamps.get(&e.id).is_none_or(|l| {
                         !e.matches(l, &room.id, self.interior.as_ref().unwrap().origin)
                     })
@@ -736,7 +723,7 @@ impl RegionalArchetype {
                 }
             }
         }
-        Ok(())
+        Ok(switched)
     }
 }
 
@@ -1435,7 +1422,7 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
                 .as_ref()
                 .map_or(0, |a| a.layers.len()),
         )?;
-        kind.check_rooms_and_targets()?;
+        kind.check_targets()?;
         if let Some(batch) = &kind.batch {
             batch.check(&header.prop_pages)?;
         }
