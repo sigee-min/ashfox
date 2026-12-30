@@ -349,15 +349,16 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
     );
 }
 const cases = ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 'tight'];
-for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate']) {
+for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate', 'cloth', 'hammer']) {
   const charts = [],
     rig = [],
     binds = [],
     links = [],
     parts = [],
     tracks = [];
-  const axis = new Vector3(1, 0, 0);
-  const rotation = (a: number) => new Quaternion().setFromAxisAngle(axis, (a * Math.PI) / 180);
+  const yaw = new Vector3(0, 1, 0);
+  const rotation = (a: number, axis = new Vector3(1, 0, 0)) =>
+    new Quaternion().setFromAxisAngle(axis, (a * Math.PI) / 180);
   const pose = new Map<string, Quaternion>();
   const plate = variant === 'plate';
   const far = variant === 'vanes' || variant === 'paws';
@@ -380,21 +381,26 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate']) {
         ['stud' + x, driver, x, variant === 'tight' && x === 7 ? 19 : 11, -4, 5, 5, 4] as const,
     ),
   ] as const;
-  const tailRows =
-    variant === 'tail'
-      ? ([
-          ['tail0', 'root', -2, 94, 16, 4, 4, 16],
-          ['tail1', 'tail0', -2, 94, 32, 4, 4, 16],
-          ['tail2', 'tail1', -2, 94, 48, 4, 4, 16],
-          ['tail3', 'tail2', -2, 94, 64, 4, 4, 16],
-        ] as const)
-      : [];
+  const tailRows = Array.from(
+    { length: variant === 'tail' ? 5 : 0 },
+    (_, i) => ['tail' + i, i ? 'tail' + (i - 1) : 'root', -2, 94, 16 + i * 16, 4, 4, 16] as const,
+  );
+  const hand = variant === 'tail' ? 0 : 84;
+  const held = variant === 'cloth' || variant === 'hammer';
   for (const s of middle ? [0] : [0, -1, 1]) {
     const rows = s
       ? ([
           ['arm', 'root', 24, 125, -10, 20, 35, 20, 35],
-          ['elbow', 'arm', 24, 100, -10, 20, 25, 20],
-          ['hand', 'arm', 24, 84, -10, 20, 16, 20],
+          ['elbow', 'arm', 24, hand + 16, -10, 20, 109 - hand, 20],
+          ['hand', held || !hand ? 'elbow' : 'arm', 24, hand, -10, 20, 16, 20],
+          ...(held && s === 1
+            ? ([
+                ['staff', 'handR', 42, 66, -12, 6, 100, 6],
+                variant === 'cloth'
+                  ? (['panel', 'staffR', 48, 100, -12, 42, 64, 4] as const)
+                  : (['mallet', 'staffR', 38, 145, -48, 18, 20, 60] as const),
+              ] as const)
+            : []),
           ['leg', 'root', 4, 48, -12, 20, 40, 24, 15],
           ['shin', 'leg', 4, 14, -12, 20, 34, 24],
           variant === 'paws'
@@ -416,15 +422,22 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate']) {
           ] as const);
     for (const [name, base, left, y, z, w, h, d, pitch = 0] of rows) {
       const side = s < 0 ? 'L' : s ? 'R' : '';
+      if (held && ['wing', 'fan', 'tip'].includes(name)) continue;
       const id = name + side,
-        parent = base + (['arm', 'wing', 'leg'].includes(base) ? side : '');
+        parent = base + (['arm', 'elbow', 'wing', 'leg'].includes(base) ? side : '');
       const x = s < 0 ? -left - w : left;
       const tail = name.startsWith('tail');
+      const turn =
+        name === 'panel' ||
+        (name === 'staff' && variant === 'hammer') ||
+        ((!hand || held) && name === 'elbow');
       const role = ['head', 'root'].includes(id) ? id : id === 'torso' ? 'spine' : 'prop';
       const angle =
         middle && id === driver ? -12 : variant === 'lost' && id === 'torso' ? 45 : s * pitch;
       charts.push(`chart c${id}{layout=box;fill=b;pattern gradient{to=g;axis=y;soft=0.2;}}`);
-      rig.push(`joint ${id}{parent=${parent};role=${tail ? 'tail' : role};channels=rotation;}`);
+      rig.push(
+        `joint ${id}{parent=${parent};role=${tail || name === 'panel' ? 'tail' : turn && name === 'elbow' ? 'lower_limb' : role};channels=rotation;}`,
+      );
       const tip = far && name === 'tip';
       const origin = tail
         ? id === 'tail0'
@@ -433,12 +446,22 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate']) {
         : tip
           ? '0,16.875u'
           : `${!middle && angle ? y + h : 0}u,0`;
-      binds.push(`bind ${id}{parent_origin=(0,${origin});}`);
+      const pivot = turn
+        ? name === 'elbow'
+          ? `${s * 34}u,-35u,0`
+          : name === 'panel'
+            ? '14u,39u,-10u'
+            : '11u,-30u,-9u'
+        : '0,' + origin;
+      binds.push(`bind ${id}{parent_origin=(${pivot});}`);
+      if (turn) {
+        tracks.push(`track ${id}.rotation{key 0s=(0,-35deg,0) linear;key 1s=(0,35deg,0) linear;}`);
+      }
       links.push(`bind bone ${id} to sk.${id};`);
       const gap = variant === 'compact' && name === 'arm' ? 0.05 : 0;
       const fringe = variant === 'overflow' && name === 'arm';
       const studs = Array.from(
-        { length: middle || tail ? 0 : fringe ? 9 : 4 },
+        { length: middle || tail || turn ? 0 : fringe ? 9 : 4 },
         (_, i) =>
           `cube pin${i}{at=(${fringe ? s * (i + 1) * 2 : x + i * 2 + (tip ? 1 : 0)}u,${y + 3}u,${fringe ? -17 : tip ? z + 0.75 : z > 0 ? z + d : z - 1 - (i ? 0 : gap)}u);size=(1u,1u,1u);surface=sf.gold;}`,
       );
@@ -457,7 +480,7 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate']) {
     }
   }
   const source = `ashfox 1 model b {
-    settings{density=16;forward=north;profile=creature;budget_profile=${middle || far ? 'rigged_medium' : 'rigged_large'};}
+    settings{density=16;forward=north;profile=creature;budget_profile=${middle || far || held ? 'rigged_medium' : 'rigged_large'};}
     resource Frame:rig_contract{${rig.join(' ')}}
     skeleton Bones:Frame{${binds.join(' ')}} skeleton=Bones;
     surface Coat{material=opaque;texture atlas{density=2;atlas=(1024px,1024px);background=bg;background_alpha=255;palette{bg=#101010;b=(#156979,#3CA4B1,#9ADBDA);g=(#B65F1B,#FFBB40,#FFE997);}${charts.join(' ')}${middle ? '' : 'chart gold{layout=box;fill=g;}'}}}
@@ -518,11 +541,7 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate']) {
           return;
         }
         if (plate || variant === 'lost') {
-          if (plate)
-            pose.set(
-              'torso',
-              new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 12),
-            );
+          if (plate) pose.set('torso', rotation(15, yaw));
           const corner = plate ? new Vector3(40, 120, 16) : new Vector3(-24, -42, 16);
           corner.applyQuaternion(pose.get('torso')!);
           if (!plate) corner.y += 162;
@@ -530,8 +549,20 @@ for (const variant of [...cases, 'vanes', 'paws', 'tail', 'plate']) {
             assert.ok(points(tier).some((p) => p.distanceTo(corner) < 0.01));
           return;
         }
+        if (held) {
+          pose.clear();
+          const opening = rotation(-35, yaw);
+          pose.set('elbowR', opening);
+          pose.set(variant === 'cloth' ? 'panelR' : 'staffR', opening);
+          const end = (tier: number) => Math.max(...points(tier).map((p) => p.x));
+          assert.ok(end(0) > 50 && end(0) - end(2) < 1);
+          return;
+        }
         if (variant === 'tail') {
-          pose.set('tail1', new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 6));
+          pose.clear();
+          for (const side of [-1, 1])
+            assert.ok(points(2).some((p) => p.x * side > 40 && p.y < 0.01));
+          pose.set('tail1', rotation(30, yaw));
           const tip = (tier: number) => Math.max(...points(tier).map((p) => p.z));
           assert.ok(tip(0) - tip(2) < 1);
           return;

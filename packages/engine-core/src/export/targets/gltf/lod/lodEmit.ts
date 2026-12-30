@@ -811,7 +811,7 @@ const projectionLoss = (
 
 // Score pre-weld parts against the indexed near mesh. A rigid attachment
 // moves with its own joint even when several joints share one silhouette.
-const middleProjection = (
+const figureProjection = (
   compiled: BoundGltf,
   doc: ProjectDocument,
   chains: NonNullable<ReturnType<typeof figureRegions>>['chains'],
@@ -825,7 +825,7 @@ const middleProjection = (
     original: posedBounds(source, poses, chains),
   }));
   const drivers = [...new Set([...chains.values()].map((c) => c.driver))];
-  const project = (joint: string, vertices: Vec3[]) => {
+  const project = (joint: string, vertices: Vec3[], tier: 1 | 2 = 1) => {
     const driver = chains.get(joint)!.driver;
     const points = projectedEndpoints(vertices);
     const covered: number[] = [];
@@ -835,7 +835,7 @@ const middleProjection = (
       if (!near) continue;
       const box = posedBox(points, poses.get(joint) ?? IDENTITY_WORLD);
       for (let i = 0; i < 3; i++) {
-        const axis = endpointError(near, box, i, 1);
+        const axis = endpointError(near, box, i, tier);
         if (!axis) continue;
         const { lo, hi, limit } = axis;
         const offset = 6 * (start + index) + 2 * i;
@@ -875,9 +875,13 @@ export const attachModelLods = (
   const lod = options.budget ?? MODEL_LOD;
   const analysis = computeModelBoundsAndPartSizes(sourceDocument);
   const regions = figureRegions(sourceDocument, analysis, lod);
+  const figure = regions && {
+    parts: regions.parts,
+    ...figureProjection(compiled, sourceDocument, regions.chains),
+  };
   const candidates = sourceDocument.states
     ? [undefined]
-    : modelLod2Candidates(sourceDocument, lod, analysis, regions?.parts);
+    : modelLod2Candidates(sourceDocument, lod, analysis, figure);
   let middle: ProjectDocument | undefined;
   let loss: Error | undefined;
   for (const l2 of candidates) {
@@ -888,15 +892,7 @@ export const attachModelLods = (
         );
       return compiled;
     }
-    middle ??= buildModelLod1Document(
-      sourceDocument,
-      lod,
-      analysis,
-      regions && {
-        parts: regions.parts,
-        ...middleProjection(compiled, sourceDocument, regions.chains),
-      },
-    );
+    middle ??= buildModelLod1Document(sourceDocument, lod, analysis, figure);
     const { assembled, l0Idx, l1Idx, l2Idx } = assembleModelLods(
       compiled,
       sourceDocument,
