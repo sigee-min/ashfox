@@ -320,7 +320,7 @@ registerTest(
     const yard = `zone yard { on = terrain; scale = small; density = k.inner; size = (40b,40b); }
       place house { in = yard; use = k.hall; count = 1; at = (0b,1b,0b); search = (-2b,2b); }`;
     const pit = 'volume pit { op = subtract; low = (1b,-3b,1b); high = (14b,4b,13b); }';
-    const place = (turn: number, body = yard, cut = pit) =>
+    const place = (turn: number, body = yard, cut = pit, gap = '') =>
       readRegionalWorld(
         regionalSource({
           'a/w.ashfox': centre
@@ -335,7 +335,7 @@ registerTest(
           'a/hall.ashfox': `ashfox 1 structure hall { import "std/structure/block/solids" as s;
         size = (15b,6b,13b); origin_y = -3b; palette { p = s.block_oak_planks; }
         box { from = (1b,-3b,1b); to = (13b,-3b,12b); block = p; }
-        box { from = (1b,-2b,1b); to = (1b,2b,1b); block = p; }
+        ${gap} box { from = (1b,-2b,1b); to = (1b,2b,1b); block = p; }
         box { from = (0b,3b,0b); to = (14b,3b,12b); block = p; } }`,
         }),
       ).layOut().zones[0]!.structures[0]!.binding;
@@ -356,6 +356,13 @@ registerTest(
       place(0, body, support === 'shore' ? mixed : wet);
       assert.throws(() => place(0, body, support === 'shore' ? wet : mixed), /supported transform/);
     }
+    const gap = 'carve { from = (2b,-3b,1b); to = (12b,-3b,12b); }';
+    const shore = yard.replace('search =', 'support = shore; search =');
+    const stream =
+      'volume water { op = fill; body = river; low = (2b,-3b,1b); high = (13b,-1b,13b); }';
+    const bridge = place(0, shore, pit + stream, gap);
+    assert.equal(bridge.mode === 'contact' && bridge.contacts.length, 24);
+    assert.throws(() => place(0, shore, pit, gap), /supported transform/);
     // The lid and pools straddle tile seams within the four central leaves.
     const stacked = centre
       .replace(
