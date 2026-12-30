@@ -1,15 +1,19 @@
 import type { StagePhotometry } from '../../spec/look';
 import { readLookHex } from '../../spec/lookWire';
-import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
+import {
+  INSPECTION_PLANET,
+  type PlanetProfile,
+  type AtmoTuningSpec,
+  WORLD_ATMO_TUNING,
+} from '../../spec/atmo';
 import type { WorldAtmosphereWire } from '../../spec/lookWire';
 import type { AshfoxWorldTimeStage } from './worldTypes';
 
 const CLEAR_DAY_REF_ELEVATION_DEG = 48;
-// CIE D54 (~5400 K) base spectrum so neutral daylight looks (~[1, 1.01, 1.04]) calibrate to ~5500 K.
-const CLEAR_DAY_SOLAR_SPECTRUM: Vec3 = [1.118, 0.985, 0.799];
 type Vec3Mut = { x: number; y: number; z: number };
 
 export interface ResolvedWorldAtmoStage extends AshfoxWorldTimeStage {
+  readonly planet: PlanetProfile;
   readonly cloudCoverage: number;
   readonly cloudAltitude: number;
   readonly cloudDensity: number;
@@ -218,6 +222,7 @@ export function resolveWorldAtmoStage(
     } satisfies AshfoxWorldTimeStage);
   return {
     ...sample,
+    planet: atmosphere ? atmosphere.planet : INSPECTION_PLANET,
     fogColor: mixSrgbHex(sample.fogColor, sample.horizonColor, tuning.fogHorizonMix),
     cloudCoverage: atmosphere?.clouds.coverage ?? tuning.defaultCloudCoverage,
     cloudAltitude: atmosphere?.clouds.altitude ?? tuning.defaultCloudAltitude,
@@ -263,23 +268,24 @@ export function computeWorldSunParams(
   tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
 ): ComputedWorldSunParams {
   const elevation = stage.sunElevationDeg;
-  const daylight = clamp01((elevation + 6) / 24);
+  const { twilightDeg, sunRgb, moonElevationDeg } = stage.planet;
+  const daylight = clamp01((elevation + twilightDeg) / (4 * twilightDeg));
   // Reuse the directional light only when the sun has completely set.
-  const moon = smooth01(0, 6, -elevation);
-  const lightEl = elevation < 0 ? tuning.moonElevationDeg * moon : elevation;
+  const moon = smooth01(0, twilightDeg, -elevation);
+  const lightEl = elevation < 0 ? moonElevationDeg * moon : elevation;
   const warmth = 1 - clamp01((elevation - 4) / 28);
   const [kr, kg, kb] = stage.sunKeyRgb ?? tuning.defaultSunKeyRgb;
   const keyMax = Math.max(kr, kg, kb);
   // Apply D54 noon calibration only near high noon; avoid double-warming low noon sun.
   const noonWeight = daylight * smooth01(24, CLEAR_DAY_REF_ELEVATION_DEG, stage.sunElevationDeg);
-  let sr = kr * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[0], noonWeight);
-  let sg = kg * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[1], noonWeight);
-  let sb = kb * lerpNum(1, CLEAR_DAY_SOLAR_SPECTRUM[2], noonWeight);
+  let sr = kr * lerpNum(1, sunRgb[0], noonWeight);
+  let sg = kg * lerpNum(1, sunRgb[1], noonWeight);
+  let sb = kb * lerpNum(1, sunRgb[2], noonWeight);
   if (stage.sunElevationDeg < CLEAR_DAY_REF_ELEVATION_DEG && daylight > 0) {
     const elRad = (Math.max(stage.sunElevationDeg, 4) * Math.PI) / 180;
     const refRad = (CLEAR_DAY_REF_ELEVATION_DEG * Math.PI) / 180;
-    const tEl = sunOdTransAt(0, elRad, 0, stage.mieHalo);
-    const tRef = sunOdTransAt(0, refRad, 0, stage.mieHalo);
+    const tEl = sunOdTransAt(stage.planet, elRad, stage.mieHalo);
+    const tRef = sunOdTransAt(stage.planet, refRad, stage.mieHalo);
     sr *= lerpNum(1, tEl[0] / Math.max(tRef[0], 1e-4), daylight);
     sg *= lerpNum(1, tEl[1] / Math.max(tRef[1], 1e-4), daylight);
     sb *= lerpNum(1, tEl[2] / Math.max(tRef[2], 1e-4), daylight);
@@ -313,12 +319,12 @@ export function computeWorldStageParams(
 ) {
   const sun = computeWorldSunParams(resolved, tuning);
   const horizonDaylight = sun.daylight;
-  const nightWeight = 1 - smooth01(0, 6, resolved.sunElevationDeg);
+  const nightWeight = 1 - smooth01(0, resolved.planet.twilightDeg, resolved.sunElevationDeg);
   const rainHaze = clamp01((weatherMult - 1) / 0.8);
   const [sbr, sbg, sbb] = resolved.skyBounceRgb;
   const sbMax = Math.max(sbr, sbg, sbb, 1e-4);
   // Cloud shadows sample the actual volume per receiver. Rain is the separate curtain below it.
-  const sunScale = 1 - 0.9 * rainHaze;
+  const sunScale = 1 - resolved.planet.stormAttenuation * rainHaze;
   const rainSun: ComputedWorldSunParams =
     sunScale < 1
       ? {
@@ -349,45 +355,28 @@ const smooth01 = (a: number, b: number, x: number): number => {
   const t = clamp01((x - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
-const rayDist = (r: number, mu: number): number =>
-  Math.max(-r * mu + Math.sqrt(Math.max(r * r * (mu * mu - 1) + 41216400, 0)), 0);
-const BETA_R: Vec3 = [0.005802, 0.013558, 0.0331];
-const BETA_O: Vec3 = [0.00065, 0.001881, 0.000085];
-
-const ATMO_PLANET_R_KM = 6360;
-const SUN_ANGULAR_RADIUS_RAD = 0.004654211;
-const HORIZON_REFRAC_RAD = 0.009948377;
-
-const horizonDipRad = (heightKm: number): number => {
-  const h = Math.max(heightKm, 0);
-  const r = ATMO_PLANET_R_KM + h;
-  return Math.asin(clamp01(Math.sqrt(Math.max(h * (2 * ATMO_PLANET_R_KM + h), 0)) / r));
+const horizonDipRad = (p: PlanetProfile, h: number): number => {
+  const r = p.radiusKm + h;
+  return Math.asin(clamp01(Math.sqrt(Math.max(h * (2 * p.radiusKm + h), 0)) / r));
 };
 
-const solarDiskVisFromEl = (heightKm: number, sunEl: number): number => {
-  const dip = horizonDipRad(heightKm);
-  const x = (sunEl + dip + HORIZON_REFRAC_RAD) / SUN_ANGULAR_RADIUS_RAD;
+/** Exact circular disk fraction above the refracted horizon. */
+export function solarHorizonVisibility(p: PlanetProfile, heightM: number, sunDirY: number): number {
+  const sunEl = Math.asin(Math.min(1, Math.max(-1, sunDirY)));
+  const dip = horizonDipRad(p, Math.max(heightM, 0) * 0.001);
+  const x = (sunEl + dip + p.refractionRad) / p.sunRadiusRad;
   if (x >= 1) return 1;
   if (x <= -1) return 0;
   return clamp01(0.5 + (x * Math.sqrt(Math.max(1 - x * x, 0)) + Math.asin(x)) / Math.PI);
-};
-
-/** Exact circular solar disk fraction visible above the refracted curved planet horizon at heightM. */
-export function solarHorizonVisibility(heightM: number, sunDirY: number): number {
-  const sunEl = Math.asin(Math.min(1, Math.max(-1, sunDirY)));
-  return solarDiskVisFromEl(Math.max(heightM, 0) * 0.001, sunEl);
 }
-
-const refractedSunMuFromEl = (heightKm: number, sunEl: number, refracEl: number): number => {
-  const dip = horizonDipRad(heightKm);
-  return Math.sin(Math.max(sunEl + refracEl, -dip));
-};
 
 /** Sun samples of the sun colour, which the sky table does not feed. */
 const DIRECT_SUN_SAMPLES = 3;
 
-const sunOpticalDepth = (r: number, muSun: number): Vec3 => {
-  const tS = rayDist(r, muSun);
+const sunOdTransAt = (p: PlanetProfile, elevation: number, mieHalo: number): Vec3 => {
+  const r = p.radiusKm;
+  const muSun = Math.sin(elevation);
+  const tS = Math.sqrt(r * r * (muSun * muSun - 1) + p.atmosphereRadiusKm ** 2) - r * muSun;
   let sR = 0;
   let sM = 0;
   let sO = 0;
@@ -395,25 +384,17 @@ const sunOpticalDepth = (r: number, muSun: number): Vec3 => {
     const u = (j + 0.5) / DIRECT_SUN_SAMPLES;
     const t = tS * u * u;
     const dS = (tS * 2 * u) / DIRECT_SUN_SAMPLES;
-    const a = Math.max(Math.sqrt(Math.max(r * r + 2 * r * t * muSun + t * t, 40449600)) - 6360, 0);
-    sR += Math.exp(-a / 8) * dS;
-    sM += Math.exp(-a / 1.2) * dS;
-    sO += Math.max(0, 1 - Math.abs(a - 25) / 15) * dS;
+    const a = Math.max(Math.sqrt(Math.max(r * r + 2 * r * t * muSun + t * t, r * r)) - r, 0);
+    sR += Math.exp(-a / p.rayleighHeightKm) * dS;
+    sM += Math.exp(-a / p.mieHeightKm) * dS;
+    sO += Math.max(0, 1 - Math.abs(a - p.ozonePeakKm) / p.ozoneHalfWidthKm) * dS;
   }
-  return [sR, sM, sO];
-};
-
-const sunOdTransAt = (heightM: number, sunEl: number, refracEl: number, mieHalo: number): Vec3 => {
-  const hKm = Math.max(heightM, 0) * 0.001;
-  const r = ATMO_PLANET_R_KM + hKm;
-  const muSun = refractedSunMuFromEl(hKm, sunEl, refracEl);
-  const od = sunOpticalDepth(r, muSun);
-  const betaMExt = 0.0044 * (0.65 + Math.min(2, Math.max(0, mieHalo)) * 1.45);
-  return [
-    Math.exp(-Math.min(BETA_R[0] * od[0] + betaMExt * od[1] + BETA_O[0] * od[2], 40)),
-    Math.exp(-Math.min(BETA_R[1] * od[0] + betaMExt * od[1] + BETA_O[1] * od[2], 40)),
-    Math.exp(-Math.min(BETA_R[2] * od[0] + betaMExt * od[1] + BETA_O[2] * od[2], 40)),
-  ];
+  const betaMExt = p.mieExtinctionPerKm * (0.65 + Math.min(2, Math.max(0, mieHalo)) * 1.45);
+  const channel = (k: 0 | 1 | 2) =>
+    Math.exp(
+      -Math.min(p.rayleighPerKm[k] * sR + betaMExt * sM + p.ozoneAbsorptionPerKm[k] * sO, 40),
+    );
+  return [channel(0), channel(1), channel(2)];
 };
 
 /** Computes 1..4 cascade split fractions (2-cascade keeps 32 m hero; 3/4 scale geometrically). */

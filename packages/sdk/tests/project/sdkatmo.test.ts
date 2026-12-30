@@ -6,18 +6,15 @@ import { compileSunVisibilityIr } from '../../../library/sdk/spec/sunVisibility/
 import { WetnessController } from '../../../library/sdk/spec/wetness';
 import { readRegionalWorld } from '../../../engine-core/src/compiler/directory/regionalWorld';
 import { resolveLook } from '../../../engine-core/src/compiler/look/resolve';
-import { GOLDEN, NIGHT, NOON, baseAtmosphere } from '../support/worldatmo';
+import { GOLDEN, NIGHT, NOON, baseAtmosphere, WORLD_SKY_FRAGMENT_GLSL } from '../support/worldatmo';
 import {
   probeSwitch,
   runBrowserModule,
   runWebgl2Probes,
   THREE_TEST_PRELUDE,
 } from '../../../engine-core/tests/support/chromeHarness';
-import { THREE_V185_SHADERS } from '../../../library/sdk/three/adapters/v185';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 import { regionalSource } from '../support/regionalworld';
-
-const { worldSkyFrag: WORLD_SKY_FRAGMENT_GLSL } = THREE_V185_SHADERS;
 
 const run = async (): Promise<void> => {
   const sdks = generateAllRuntimeSdks(['world.alpine']);
@@ -248,12 +245,44 @@ const run = async (): Promise<void> => {
     resolved(
       'cw',
       'preset = m.C;',
-      `export design Cycle : world_timeline { keys = [{ id = solar_peak; duration = 21600s; interpolation = linear; emission = 0; daylight = true; elevation = 48deg; azimuth = 210deg; zenith = #3560a3; horizon = #d8e2ec; fog_color = #d8e2ec; fog_density = 0.0024; ambient = (0.88, 0.91, 0.96); weather_tint = (1, 1, 1); particle_tint = (1, 1, 1); sun_key = (1, 1.01, 1.04); sky_bounce = (0.36, 0.4, 0.46); ground_bounce = #7d8078; sun_lux = 100000; moon_lux = 0; sky_cd_m2 = 3800; ev100 = 14; min_ev100 = 8; max_ev100 = 16; }]; }
-  export design C : look_preset { zenith = #1f3358; horizon = #9ec4de; sun_halo = #fff1c8; horizon_glow = 0.24; alpenglow = 0.35; mie_halo = 0.28; sun_key_r = 1.15; sun_key_g = 0.96; sun_key_b = 0.78; sun_elevation = 24deg; sun_azimuth = 140deg; sky_bounce_r = 0.32; sky_bounce_g = 0.38; sky_bounce_b = 0.54; ground_bounce = #4f636e; ambient_r = 0.8; ambient_g = 0.86; ambient_b = 1.02; fog_color = #b2cbd9; fog_density = 0; fog_height_falloff = 0.018;${x} cloud_altitude = 135; cloud_coverage = 0.28; exposure_ev = 0.05; timeline = Cycle; block_light = #ffb86c; night_emissive_gain = 1.25; anchor_stage = solar_peak; }`,
+      `export design Amber : planet_profile {
+    radius_km = 3400; atmosphere_radius_km = 3470;
+    rayleigh_per_km = (0.028, 0.013, 0.006); rayleigh_height_km = 8;
+    mie_scattering_per_km = 0.003; mie_absorption_per_km = 0.001; mie_height_km = 1.2;
+    ozone_absorption_per_km = (0, 0, 0); ozone_peak_km = 25; ozone_half_width_km = 15;
+    sun_rgb = (1, 1, 1);
+    sky_rgb = (1.3, 0.98, 0.6);
+    moon_rgb = (1, 1, 1);
+    night_zenith = (0.046, 0.021, 0.012);
+    night_horizon = (0.078, 0.045, 0.023);
+    moon_elevation_deg = 22;
+    twilight_deg = 5;
+    storm_attenuation = 0.8;
+    sun_radius_rad = 0.007; refraction_rad = 0.004;
+  }
+  export design Cycle : world_timeline { keys = [{ id = solar_peak; duration = 21600s; interpolation = linear; emission = 0; daylight = true; elevation = 48deg; azimuth = 210deg; zenith = #3560a3; horizon = #d8e2ec; fog_color = #d8e2ec; fog_density = 0.0024; ambient = (0.88, 0.91, 0.96); weather_tint = (1, 1, 1); particle_tint = (1, 1, 1); sun_key = (1, 1.01, 1.04); sky_bounce = (0.36, 0.4, 0.46); ground_bounce = #7d8078; sun_lux = 100000; moon_lux = 0; sky_cd_m2 = 3800; ev100 = 14; min_ev100 = 8; max_ev100 = 16; }]; }
+  export design C : look_preset { zenith = #1f3358; horizon = #9ec4de; sun_halo = #fff1c8; horizon_glow = 0.24; alpenglow = 0.35; mie_halo = 0.28; sun_key_r = 1.15; sun_key_g = 0.96; sun_key_b = 0.78; sun_elevation = 24deg; sun_azimuth = 140deg; sky_bounce_r = 0.32; sky_bounce_g = 0.38; sky_bounce_b = 0.54; ground_bounce = #4f636e; ambient_r = 0.8; ambient_g = 0.86; ambient_b = 1.02; fog_color = #b2cbd9; fog_density = 0; fog_height_falloff = 0.018;${x} cloud_altitude = 135; cloud_coverage = 0.28; exposure_ev = 0.05; planet = Amber; timeline = Cycle; block_light = #ffb86c; night_emissive_gain = 1.25; anchor_stage = solar_peak; }`,
     );
   const okLook = readResolvedLook(cRes(''));
   assert.deepEqual(okLook.fog, { color: '#b2cbd9', density: 0, heightFalloff: 0.018 });
   assert.equal(atmosphereFromLook(okLook).fogDensity, 0);
+  const { planet } = atmosphereFromLook(okLook);
+  assert.deepEqual(
+    [planet.radiusKm, planet.mieExtinctionPerKm, planet.rayleighPerKm],
+    [3400, 0.004, [0.028, 0.013, 0.006]],
+  );
+  for (const change of [
+    { radiusKm: 3470 },
+    { mieExtinctionPerKm: 0 },
+    { rayleighPerKm: [0, 0, -1] },
+    { sunRadiusRad: 0 },
+    { ozonePeakKm: 71 },
+    { mieHeightKm: 1e-50 },
+  ])
+    assert.throws(
+      () => readResolvedLook({ ...okLook, planet: { ...planet, ...change } }),
+      /planet/,
+    );
   for (const v of ['0', '0.08']) {
     assert.throws(
       () => cRes(` fog_warm_mix = ${v};`),

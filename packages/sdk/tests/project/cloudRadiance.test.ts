@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { SKY_SAMPLES } from '../../../library/sdk/three/core/worldAtmo';
 import { solarHorizonVisibility } from '../../../library/sdk/three/core/worldAtmoMath';
-import { THREE_V185_SHADERS } from '../../../library/sdk/three/adapters/v185';
 import {
   gf,
   probeSwitch,
@@ -9,9 +8,7 @@ import {
   runWebgl2Probes,
 } from '../../../engine-core/tests/support/chromeHarness';
 import { registerTest } from '../../../engine-core/tests/support/pending';
-import { baseAtmosphere, GOLDEN } from '../support/worldatmo';
-
-const { worldSkyFrag: WORLD_SKY_FRAGMENT_GLSL } = THREE_V185_SHADERS;
+import { baseAtmosphere, GOLDEN, WORLD_SKY_FRAGMENT_GLSL } from '../support/worldatmo';
 
 const run = async (): Promise<void> => {
   const banned = ['nightRim', 'stormLit', 'cloudDay', '1.26, 1.28, 1.32', 'sunDir.y > 0.04'];
@@ -127,7 +124,10 @@ const run = async (): Promise<void> => {
     [2000, -2, m2H!],
     [220, 0, p0!],
   ] as const)
-    assert.ok(Math.abs(solarHorizonVisibility(h, el(d)) - r[3]!) < 1e-4, `vis ${h}@${d}`);
+    assert.ok(
+      Math.abs(solarHorizonVisibility(baseAtmosphere().planet, h, el(d)) - r[3]!) < 1e-4,
+      `vis ${h}@${d}`,
+    );
   assert.ok(
     cLo!.every((x, i) => Math.abs(x - cHi![i]!) < 0.03),
     `0.04 jump ${cLo}/${cHi}`,

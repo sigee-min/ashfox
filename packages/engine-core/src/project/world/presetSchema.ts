@@ -43,9 +43,38 @@ export const captureSchema = {
   },
 } as const;
 
+const planetExample =
+  'radius_km = 3400; atmosphere_radius_km = 3470; rayleigh_per_km = (0.028, 0.013, 0.006); rayleigh_height_km = 8; mie_scattering_per_km = 0.003; mie_absorption_per_km = 0.001; mie_height_km = 1.2; ozone_absorption_per_km = (0, 0, 0); ozone_peak_km = 25; ozone_half_width_km = 15; sun_rgb = (1, 1, 1); sky_rgb = (1.3, 0.98, 0.6); moon_rgb = (1, 1, 1); night_zenith = (0.046, 0.021, 0.012); night_horizon = (0.078, 0.045, 0.023); moon_elevation_deg = 22; twilight_deg = 5; storm_attenuation = 0.8; sun_radius_rad = 0.007; refraction_rad = 0.004;';
 const timeExample =
   'id = noon; duration = 21600s; interpolation = linear; emission = 0; daylight = true; elevation = 48deg; azimuth = 210deg; zenith = #3560a3; horizon = #d8e2ec; fog_color = #d8e2ec; fog_density = 0.0024; ambient = (0.88, 0.91, 0.96); weather_tint = (1, 1, 1); particle_tint = (1, 1, 1); sun_key = (1, 1.01, 1.04); sky_bounce = (0.36, 0.4, 0.46); ground_bounce = #7d8078; sun_lux = 1; moon_lux = 1; sky_cd_m2 = 1; ev100 = 1; min_ev100 = 1; max_ev100 = 1;';
 export const presetSchemas = {
+  planet_profile: modSchema(
+    'planet_profile',
+    'Spherical atmosphere and solar disc',
+    planetExample,
+    {
+      radius_km: req(num(0), 'Surface radius in km.'),
+      atmosphere_radius_km: req(num(0), 'Outer radius in km, above the surface.'),
+      rayleigh_per_km: req(T_VEC3, 'Rayleigh RGB scattering per km.'),
+      rayleigh_height_km: req(num(0), 'Rayleigh scale height in km.'),
+      mie_scattering_per_km: req(num(0), 'Aerosol scattering per km.'),
+      mie_absorption_per_km: req(num(0), 'Aerosol absorption per km.'),
+      mie_height_km: req(num(0), 'Aerosol scale height in km.'),
+      ozone_absorption_per_km: req(T_VEC3, 'Ozone RGB absorption per km.'),
+      ozone_peak_km: req(num(0), 'Altitude of peak ozone density in km.'),
+      ozone_half_width_km: req(num(0), 'Half-width of triangular ozone layer in km.'),
+      sun_rgb: req(T_VEC3, 'Direct sun chromaticity at the reference elevation.'),
+      sky_rgb: req(T_VEC3, 'Daylight sky fill chromaticity.'),
+      moon_rgb: req(T_VEC3, 'Moonlight chromaticity.'),
+      night_zenith: req(T_VEC3, 'Night zenith tint in linear RGB.'),
+      night_horizon: req(T_VEC3, 'Night horizon tint in linear RGB.'),
+      moon_elevation_deg: req(num(0, 90), 'Lunar key elevation in degrees.'),
+      twilight_deg: req(num(0, 90), 'Twilight half-width in degrees.'),
+      storm_attenuation: req(T_RATIO, 'Fraction of direct light lost in a storm.'),
+      sun_radius_rad: req(num(0), 'Solar angular radius in radians.'),
+      refraction_rad: req(num(0), 'Horizon refraction in radians.'),
+    },
+  ),
   world_timeline: modSchema(
     'world_timeline',
     'Repeating time keys',
@@ -100,7 +129,7 @@ export const presetSchemas = {
     kinds: ['module'],
     since: 1,
     doc: 'Look',
-    example: `ashfox 1 module sample { export design Cycle : world_timeline { keys = [{ ${timeExample} }]; }
+    example: `ashfox 1 module sample { export design Amber : planet_profile { ${planetExample} } export design Cycle : world_timeline { keys = [{ ${timeExample} }]; }
   export design Example : look_preset {
     zenith = #3f78c8;
     horizon = #cfe4f7;
@@ -130,7 +159,7 @@ export const presetSchemas = {
     grade_shadow_fade = 0;
     grade_highlight_fade = 0;
     grade_contrast = 1;
-    timeline = Cycle;
+    planet = Amber; timeline = Cycle;
     block_light = #ffc27a;
     night_emissive_gain = 0.8;
     anchor_stage = noon;
@@ -170,6 +199,7 @@ export const presetSchemas = {
         0,
         'Surface rain ripple frequency in Hz.',
       ),
+      planet: req(T_ASSET, 'Local planet_profile design.'),
       timeline: req(T_ASSET, 'Local world_timeline design.'),
       exposure_ev: rf('Camera compensation in stops.'),
       grade_saturation: def(

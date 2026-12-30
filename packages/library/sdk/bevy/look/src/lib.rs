@@ -52,8 +52,8 @@ pub use art_direction::{
     validate_art_direction_contract,
 };
 pub use atmosphere::{
-    ASHFOX_ATMOSPHERE_WGSL, SkyParams, SkyTable, eval_physical_sky, eval_sky_sphere, eval_sun_disc,
-    sun_od_trans_at,
+    ASHFOX_ATMOSPHERE_WGSL, PlanetProfile, SkyParams, SkyTable, eval_physical_sky, eval_sky_sphere,
+    eval_sun_disc, sun_od_trans_at,
 };
 #[cfg(feature = "render")]
 pub use glass_material::{
@@ -88,18 +88,8 @@ use thiserror::Error;
 
 /// Reference contrast threshold (5% transmittance) for exponential fog visibility distance.
 pub const FOG_VISIBILITY_CONTRAST: f32 = 0.05;
-/// Earth inner planet radius in meters matching `bevy::light::Atmosphere::earth`.
-pub const EARTH_INNER_RADIUS_M: f32 = 6_360_000.0;
-/// Earth outer atmosphere radius in meters matching `bevy::light::Atmosphere::earth`.
-pub const EARTH_OUTER_RADIUS_M: f32 = 6_460_000.0;
-/// Default Earth ground albedo matching `bevy::light::Atmosphere::earth`.
-pub const EARTH_GROUND_ALBEDO: Vec3 = Vec3::splat(0.3);
-
-const MOON_ELEVATION: f64 = 24.0;
-const MOON_SPECTRUM: [f32; 3] = [0.76, 0.84, 1.0];
 const HEMI_SKY_BOUNCE_MIX: f32 = 0.45;
 const DAY_AMBIENT_CHROMATICITY_MIX: f32 = 0.55;
-const RAYLEIGH_SKY_CHROMATICITY: [f32; 3] = [0.7333, 1.0104, 1.6819];
 const FALLBACK_AMBIENT_RGB: [f64; 3] = [0.88, 0.91, 0.96];
 const SUN_WARM_HEX: &str = "#ffba73";
 const SUN_WARM_MIX: f64 = 0.08;
@@ -137,7 +127,6 @@ pub fn agx_linear(color_linear: [f32; 3], exposure_mul: f32) -> [f32; 3] {
     ];
     outset.map(|v| v.max(0.0).powf(2.2).clamp(0.0, 1.0))
 }
-const CLEAR_DAY_SOLAR_SPECTRUM: [f64; 3] = [1.118, 0.985, 0.799];
 const MIN_EXPOSURE_EV: f64 = -126.0;
 const MAX_EXPOSURE_EV: f64 = 127.0;
 
@@ -326,6 +315,8 @@ pub struct StagePhotometry {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LookAtmosphereInput {
+    /// Resolved optical profile.
+    pub planet: PlanetProfile,
     /// Look preset ID or `<alias>.<Design>`.
     pub preset: String,
     /// Sun elevation angle in degrees.
@@ -1160,6 +1151,7 @@ impl LookManifestSection {
                     expected: "a non-empty string",
                 });
             }
+            a.planet.validate()?;
             parse_hex_srgb(&a.fog_color, "atmosphere.fogColor")?;
             check_vec3_nonneg(a.sun_key_rgb, "atmosphere.sunKeyRgb")?;
             check_vec3_nonneg(a.sky_bounce_rgb, "atmosphere.skyBounceRgb")?;
@@ -1389,19 +1381,6 @@ pub struct SunLightPlan {
     pub illuminance_lux: f32,
     /// Whether shadow maps should be enabled for this light.
     pub shadows_enabled: bool,
-}
-
-/// Validated planetary atmosphere parameters for Bevy `Atmosphere` + `ScatteringMedium`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AtmospherePlan {
-    /// Planet inner radius in meters.
-    pub inner_radius_m: f32,
-    /// Planet outer atmosphere radius in meters.
-    pub outer_radius_m: f32,
-    /// Average ground albedo (linear RGB).
-    pub ground_albedo: Vec3,
-    /// Density multiplier applied to `ScatteringMedium::earth`.
-    pub scattering_density_scale: f32,
 }
 
 const VALLEY_MIST_EXTINCTION_SCALE: f64 = 0.0005;
@@ -1678,8 +1657,6 @@ pub struct AshfoxLookPlan {
     pub preset: String,
     /// Directional light parameters.
     pub sun: SunLightPlan,
-    /// Planetary atmosphere parameters.
-    pub atmosphere: AtmospherePlan,
     /// Exponential distance fog parameters.
     pub fog: FogPlan,
     /// Exclusive environment energy parameters.
@@ -1853,6 +1830,7 @@ pub fn fog_visibility_distance_m(density: f32, contrast: f32) -> Option<f32> {
 
 /// Canonical `WORLD_ATMO_TUNING` defaults (`packages/library/sdk/spec/atmo.ts`).
 struct LookInputs<'a> {
+    planet: PlanetProfile,
     light: StagePhotometry,
     preset: String,
     sun_az: f64,
@@ -1881,6 +1859,7 @@ struct LookInputs<'a> {
 impl Default for LookInputs<'static> {
     fn default() -> Self {
         Self {
+            planet: stock::INSPECTION_PLANET,
             light: StagePhotometry::default(),
             preset: "default".to_owned(),
             sun_az: 210.0,
@@ -1912,6 +1891,7 @@ impl<'a> LookInputs<'a> {
     fn from_atmo(a: &'a LookAtmosphereInput, light: StagePhotometry) -> Self {
         Self {
             light,
+            planet: a.planet,
             preset: a.preset.clone(),
             sun_az: a.sun_azimuth_deg,
             sun_el: a.sun_elevation_deg,
@@ -2088,12 +2068,17 @@ fn build_plan(
         .map(|s| s.fog_density)
         .unwrap_or(inputs.fog_density);
 
-    let daylight = ((sun_el + 6.0) / 24.0).clamp(0.0, 1.0);
+    let planet = inputs.planet;
+    let twilight = f64::from(planet.twilight_deg);
+    let daylight = ((sun_el + twilight) / (4. * twilight)).clamp(0.0, 1.0);
     let light = inputs.light;
-    let moon = materials::smoothstep(0., 6., -sun_el);
-    let night_weight = 1. - materials::smoothstep(0., 6., sun_el);
+    let moon = materials::smoothstep(0., twilight, -sun_el);
+    let night_weight = 1. - materials::smoothstep(0., twilight, sun_el);
     let sky_sun_dir = sun_direction_from_angles(sun_az, sun_el);
-    let direction_to_sun = sun_direction_from_angles(sun_az, sun_el.max(MOON_ELEVATION * moon));
+    let direction_to_sun = sun_direction_from_angles(
+        sun_az,
+        sun_el.max(f64::from(planet.moon_elevation_deg) * moon),
+    );
     let warmth = 1.0 - ((sun_el - 4.0) / 28.0).clamp(0.0, 1.0);
     let sun_key_rgb = stage_override.map_or(inputs.sun_key_rgb, |s| s.sun_key_rgb);
     let sky_bounce_rgb = stage_override.map_or(inputs.sky_bounce_rgb, |s| s.sky_bounce_rgb);
@@ -2103,20 +2088,20 @@ fn build_plan(
     let rain_haze = inputs.rain.clamp(0.0, 1.0);
     let overcast =
         materials::smoothstep(0.55, 1., inputs.cloud_coverage) * inputs.cloud_density.clamp(0., 1.);
-    let sun_rain_scale = (1. - overcast) * (1. - 0.9 * rain_haze);
+    let sun_rain_scale = (1. - overcast) * (1. - f64::from(planet.storm_attenuation) * rain_haze);
     let (beam_spectrum, illuminance_lux) = if key_max <= 0.0 {
         ([1.; 3], 0.) // A dark key leaves the authored diffuse sky independent.
     } else {
         let t = ((sun_el - 24.0) / (CLEAR_DAY_REF_ELEVATION_DEG - 24.0)).clamp(0.0, 1.0);
         let noon_weight = daylight * t * t * (3.0 - 2.0 * t);
         let mut s_rgb = [0, 1, 2]
-            .map(|i| sun_key_rgb[i] * (1.0 + (CLEAR_DAY_SOLAR_SPECTRUM[i] - 1.0) * noon_weight));
+            .map(|i| sun_key_rgb[i] * (1.0 + (f64::from(planet.sun_rgb[i]) - 1.0) * noon_weight));
         // Apply physical atmospheric reddening once for low sun angles (matching `worldAtmoMath.ts`).
         if sun_el < CLEAR_DAY_REF_ELEVATION_DEG && daylight > 0.0 {
             let el_rad = (sun_el.max(4.0) as f32).to_radians();
             let ref_rad = (CLEAR_DAY_REF_ELEVATION_DEG as f32).to_radians();
-            let t_el = sun_od_trans_at(0.0, el_rad, inputs.mie_halo as f32);
-            let t_ref = sun_od_trans_at(0.0, ref_rad, inputs.mie_halo as f32);
+            let t_el = sun_od_trans_at(&inputs.planet, 0.0, el_rad, inputs.mie_halo as f32);
+            let t_ref = sun_od_trans_at(&inputs.planet, 0.0, ref_rad, inputs.mie_halo as f32);
             for i in 0..3 {
                 let ratio = f64::from(t_el[i] / t_ref[i].max(1e-4));
                 s_rgb[i] *= 1.0 + (ratio - 1.0) * daylight;
@@ -2147,7 +2132,7 @@ fn build_plan(
     };
     let linear_rgb = if sun_el < 0.0 {
         normalize_by_luma(
-            [0, 1, 2].map(|i| sun_key_rgb[i] as f32 * MOON_SPECTRUM[i]),
+            [0, 1, 2].map(|i| sun_key_rgb[i] as f32 * planet.moon_rgb[i]),
             1.0,
         )
     } else {
@@ -2197,7 +2182,7 @@ fn build_plan(
     let mut hemi_sky_linear = mix_linear_rgb(zenith_linear, sky_bounce_norm, HEMI_SKY_BOUNCE_MIX);
     hemi_sky_linear = mix_linear_rgb(
         hemi_sky_linear,
-        RAYLEIGH_SKY_CHROMATICITY,
+        planet.sky_rgb,
         day_f32 * (1.0 - rain_f32 * 0.85) * 0.72,
     );
     hemi_sky_linear = apply_ambient_chromaticity(
@@ -2222,6 +2207,7 @@ fn build_plan(
     let hemi_intensity = std::f32::consts::PI * sky_luminance;
     let sky_rgb = |rgb| lamp_chromaticity(rgb).map(|c| c * sky_luminance);
     let mut sky = SkyParams {
+        planet,
         sun_dir: sky_sun_dir.as_vec3().to_array(),
         // The clear sky integrates its own optical depth.
         sun_color: [sky_luminance; 3],
@@ -2302,12 +2288,6 @@ fn build_plan(
             linear_rgb,
             illuminance_lux,
             shadows_enabled: illuminance_lux > 0.0,
-        },
-        atmosphere: AtmospherePlan {
-            inner_radius_m: EARTH_INNER_RADIUS_M,
-            outer_radius_m: EARTH_OUTER_RADIUS_M,
-            ground_albedo: EARTH_GROUND_ALBEDO,
-            scattering_density_scale: (1.0 + rain_haze * 0.6) as f32,
         },
         fog: FogPlan {
             clear_air_m: section

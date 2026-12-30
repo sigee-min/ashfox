@@ -108,6 +108,8 @@ float ashfoxFbm2(vec2 p, float gain) {
 // @ashfox:generated-end noise
 // Local preview-only physical single-scattering Rayleigh/Mie + ozone sky and tiered 1..3 layer procedural clouds.
 // @section physical
+uniform vec4 uPlanet[4];
+vec4 ashfoxPlanet(int row) { return uPlanet[row]; }
 // @ashfox:generated-start skyPhysical
 // Generated from packages/library/sdk/shader-core/skyPhysical.core.glsl (glsl); do not edit.
 float ashfoxRayleighPhase(float cosTheta) {
@@ -120,10 +122,8 @@ float ashfoxMiePhase(float cosTheta, float g) {
   return 0.1193662 * (1.0 - g2) * (1.0 + cosTheta * cosTheta) / ((2.0 + g2) * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.001), 1.5));
 }
 
-const float ASHFOX_ATMO_PLANET_R_KM = 6360.0;
-const float ASHFOX_ATMO_TOP_R_KM = 6420.0;
-const float ASHFOX_SUN_ANGULAR_RADIUS_RAD = 0.004654211;
-const float ASHFOX_HORIZON_REFRAC_RAD = 0.009948377;
+// Planet rows: sphere radii (km) and solar angles (rad), Rayleigh and scale height,
+// Mie scattering/extinction and layer widths, ozone absorption and peak altitude.
 // Analytic distance from radius r along direction cosine mu to concentric sphere of radius targetR.
 float ashfoxAtmoRayDist(float r, float mu, float targetR) {
   float disc = r * r * (mu * mu - 1.0) + targetR * targetR;
@@ -133,13 +133,13 @@ float ashfoxAtmoRayDist(float r, float mu, float targetR) {
 // Local horizon depression acos(R/(R+h)) computed stably without float32 cancellation.
 float ashfoxHorizonDipRad(float heightKm) {
   float h = max(heightKm, 0.0);
-  float r = ASHFOX_ATMO_PLANET_R_KM + h;
-  return asin(clamp(sqrt(max(h * (2.0 * ASHFOX_ATMO_PLANET_R_KM + h), 0.0)) / r, 0.0, 1.0));
+  float r = ashfoxPlanet(0).x + h;
+  return asin(clamp(sqrt(max(h * (2.0 * ashfoxPlanet(0).x + h), 0.0)) / r, 0.0, 1.0));
 }
 
 // Exact circular solar disk fraction visible above the refracted curved planet horizon.
 float ashfoxSolarDiskVisFromDip(float dip, float sunEl) {
-  float x = (sunEl + dip + ASHFOX_HORIZON_REFRAC_RAD) / ASHFOX_SUN_ANGULAR_RADIUS_RAD;
+  float x = (sunEl + dip + ashfoxPlanet(0).w) / ashfoxPlanet(0).z;
   if (x >= 1.0) return 1.0;
   if (x <= -1.0) return 0.0;
   return clamp(0.5 + (x * sqrt(max(1.0 - x * x, 0.0)) + asin(x)) * 0.3183098861837907, 0.0, 1.0);
@@ -156,23 +156,23 @@ float ashfoxSolarDiskVis(float heightM, float sunDirY) {
 float ashfoxRefractedSunMu(float heightKm, float sunDirY) {
   float dip = ashfoxHorizonDipRad(heightKm);
   float sunEl = asin(clamp(sunDirY, -1.0, 1.0));
-  float refracEl = ASHFOX_HORIZON_REFRAC_RAD * (1.0 - smoothstep(0.0, 0.25, sunEl));
+  float refracEl = ashfoxPlanet(0).w * (1.0 - smoothstep(0.0, 0.25, sunEl));
   return sin(max(sunEl + refracEl, -dip));
 }
 
 // Optical depth along the sun ray (R, M, ozone) from the given count of quadratically spaced points.
 vec3 ashfoxSunOpticalDepth(float r, float muSun, int samples) {
-  float tSun = ashfoxAtmoRayDist(r, muSun, ASHFOX_ATMO_TOP_R_KM);
+  float tSun = ashfoxAtmoRayDist(r, muSun, ashfoxPlanet(0).y);
   vec3 od = vec3(0.0);
   for (int j = 0; j < samples; j++) {
     float u = (float(j) + 0.5) / float(samples);
     float t = tSun * u * u;
     float ds = tSun * (2.0 * u / float(samples));
-    float rSample = sqrt(max(r * r + 2.0 * r * t * muSun + t * t, ASHFOX_ATMO_PLANET_R_KM * ASHFOX_ATMO_PLANET_R_KM));
-    float alt = max(rSample - ASHFOX_ATMO_PLANET_R_KM, 0.0);
-    float dR = exp(-alt / 8.0);
-    float dM = exp(-alt / 1.2);
-    float dO = max(0.0, 1.0 - abs(alt - 25.0) / 15.0);
+    float rSample = sqrt(max(r * r + 2.0 * r * t * muSun + t * t, ashfoxPlanet(0).x * ashfoxPlanet(0).x));
+    float alt = max(rSample - ashfoxPlanet(0).x, 0.0);
+    float dR = exp(-alt / ashfoxPlanet(1).w);
+    float dM = exp(-alt / ashfoxPlanet(2).z);
+    float dO = max(0.0, 1.0 - abs(alt - ashfoxPlanet(3).w) / ashfoxPlanet(2).w);
     od += vec3(dR, dM, dO) * ds;
   }
   return od;
@@ -181,11 +181,11 @@ vec3 ashfoxSunOpticalDepth(float r, float muSun, int samples) {
 // Slant atmospheric optical transmittance (without solar disk horizon occlusion).
 vec3 ashfoxSunOdTrans(float heightM, float sunEl, float refracEl, float betaMExt, int sunSamples) {
   float hKm = max(heightM, 0.0) * 0.001;
-  float r = ASHFOX_ATMO_PLANET_R_KM + hKm;
+  float r = ashfoxPlanet(0).x + hKm;
   float dip = ashfoxHorizonDipRad(hKm);
   vec3 odSun = ashfoxSunOpticalDepth(r, sin(max(sunEl + refracEl, -dip)), sunSamples);
-  vec3 betaR = vec3(0.005802, 0.013558, 0.0331);
-  vec3 betaO = vec3(0.000650, 0.001881, 0.000085);
+  vec3 betaR = ashfoxPlanet(1).xyz;
+  vec3 betaO = ashfoxPlanet(3).xyz;
   vec3 tau = betaR * odSun.x + vec3(betaMExt * odSun.y) + betaO * odSun.z;
   return exp(-min(tau, vec3(40.0)));
 }
@@ -195,8 +195,8 @@ vec3 ashfoxSolarDirectTrans(float heightM, float sunDirY, float mieHalo, int sun
   float vis = ashfoxSolarDiskVis(heightM, sunDirY);
   if (vis <= 0.0001) return vec3(0.0);
   float sunEl = asin(clamp(sunDirY, -1.0, 1.0));
-  float refracEl = ASHFOX_HORIZON_REFRAC_RAD * (1.0 - smoothstep(0.0, 0.25, sunEl));
-  float betaMExt = 0.00440 * (0.65 + clamp(mieHalo, 0.0, 2.0) * 1.45);
+  float refracEl = ashfoxPlanet(0).w * (1.0 - smoothstep(0.0, 0.25, sunEl));
+  float betaMExt = ashfoxPlanet(2).y * (0.65 + clamp(mieHalo, 0.0, 2.0) * 1.45);
   return ashfoxSunOdTrans(heightM, sunEl, refracEl, betaMExt, sunSamples) * vis;
 }
 
@@ -219,26 +219,26 @@ mat3 ashfoxSkyTerms(
   float mu = clamp(elevationY, 0.001, 1.0);
   float nightScale = 1.0 - smoothstep(-0.18, 0.06, sunDirY);
   vec3 nightRadiance = mix(horizonTint, zenithTint, 1.0 - exp(-mu * 3.4)) * nightScale;
-  if (ashfoxSolarDiskVis(60000.0, sunDirY) <= 0.0001) {
+  if (ashfoxSolarDiskVis((ashfoxPlanet(0).y - ashfoxPlanet(0).x) * 1000.0, sunDirY) <= 0.0001) {
     return mat3(vec3(0.0), vec3(0.0), nightRadiance);
   }
-  float r0 = ASHFOX_ATMO_PLANET_R_KM + 0.2;
-  float tMax = ashfoxAtmoRayDist(r0, mu, ASHFOX_ATMO_TOP_R_KM);
-  vec3 betaR = vec3(0.005802, 0.013558, 0.0331);
+  float r0 = ashfoxPlanet(0).x + 0.2;
+  float tMax = ashfoxAtmoRayDist(r0, mu, ashfoxPlanet(0).y);
+  vec3 betaR = ashfoxPlanet(1).xyz;
   float mieScale = 0.65 + clamp(mieHalo, 0.0, 2.0) * 1.45;
-  float betaMScat = 0.003996 * mieScale;
-  float betaMExt = 0.00440 * mieScale;
-  vec3 betaO = vec3(0.000650, 0.001881, 0.000085);
+  float betaMScat = ashfoxPlanet(2).x * mieScale;
+  float betaMExt = ashfoxPlanet(2).y * mieScale;
+  vec3 betaO = ashfoxPlanet(3).xyz;
 
   vec3 sumR = vec3(0.0);
   vec3 sumM = vec3(0.0);
   vec3 odView = vec3(0.0);
   float muSun = clamp(sunDirY, -1.0, 1.0);
   float sunEl = asin(muSun);
-  float refracEl = ASHFOX_HORIZON_REFRAC_RAD * (1.0 - smoothstep(0.0, 0.25, sunEl));
+  float refracEl = ashfoxPlanet(0).w * (1.0 - smoothstep(0.0, 0.25, sunEl));
   float sunRefracEl = sunEl + refracEl;
   float sinSunRefrac = sin(sunRefracEl);
-  bool sunAlwaysVis = sunEl + ASHFOX_HORIZON_REFRAC_RAD >= ASHFOX_SUN_ANGULAR_RADIUS_RAD;
+  bool sunAlwaysVis = sunEl + ashfoxPlanet(0).w >= ashfoxPlanet(0).z;
 
   for (int i = 0; i < viewSamples; i++) {
     float s0 = float(i) / float(viewSamples);
@@ -248,17 +248,17 @@ mat3 ashfoxSkyTerms(
     float tMid = 0.5 * (t0 + t1);
     float ds = t1 - t0;
 
-    float r = sqrt(max(r0 * r0 + 2.0 * r0 * tMid * mu + tMid * tMid, ASHFOX_ATMO_PLANET_R_KM * ASHFOX_ATMO_PLANET_R_KM));
-    float alt = max(r - ASHFOX_ATMO_PLANET_R_KM, 0.0);
-    float dR = exp(-alt / 8.0) * ds;
-    float dM = exp(-alt / 1.2) * ds;
-    float dO = max(0.0, 1.0 - abs(alt - 25.0) / 15.0) * ds;
+    float r = sqrt(max(r0 * r0 + 2.0 * r0 * tMid * mu + tMid * tMid, ashfoxPlanet(0).x * ashfoxPlanet(0).x));
+    float alt = max(r - ashfoxPlanet(0).x, 0.0);
+    float dR = exp(-alt / ashfoxPlanet(1).w) * ds;
+    float dM = exp(-alt / ashfoxPlanet(2).z) * ds;
+    float dO = max(0.0, 1.0 - abs(alt - ashfoxPlanet(3).w) / ashfoxPlanet(2).w) * ds;
     odView += vec3(dR, dM, dO);
 
     float sunVis = 1.0;
     float muSC = sinSunRefrac;
     if (!sunAlwaysVis) {
-      float sinDip = clamp(sqrt(max(alt * (2.0 * ASHFOX_ATMO_PLANET_R_KM + alt), 0.0)) / r, 0.0, 1.0);
+      float sinDip = clamp(sqrt(max(alt * (2.0 * ashfoxPlanet(0).x + alt), 0.0)) / r, 0.0, 1.0);
       float dip = asin(sinDip);
       sunVis = ashfoxSolarDiskVisFromDip(dip, sunEl);
       if (sunRefracEl < -dip) muSC = -sinDip;
@@ -285,7 +285,7 @@ mat3 ashfoxSkyTerms(
   float msGate = smoothstep(-0.08, 0.12, sunDirY);
   vec3 trZ = exp(-min(betaR * odZ.x * 0.3 + vec3(betaMExt * odZ.y * 0.3), vec3(40.0)));
   vec3 msTerm = (vec3(1.0) - exp(-min(betaR * odView.x, vec3(40.0))))
-    * (betaR / 0.0331) * trZ * (sunLuma * (18.0 * 0.0596831 * 0.9 * 0.65) * msGate);
+    * (betaR / max(max(betaR.r, betaR.g), max(betaR.b, 0.00000001))) * trZ * (sunLuma * (18.0 * 0.0596831 * 0.9 * 0.65) * msGate);
   // At low sun, use the authored horizon chromaticity as the view path
   // becomes opaque. Preserve the luminance of each scattering order.
   vec3 weights = vec3(0.2126, 0.7152, 0.0722);
@@ -360,11 +360,11 @@ vec3 ashfoxEvalPhysicalSky(
 // What the disc takes from the sun path, the same for every pixel: rgb transmittance, a Mie depth.
 vec4 ashfoxSunDiscTerms(vec3 sunDir, float mieHalo, int sunSamples) {
   float muSun = clamp(sunDir.y, 0.0, 1.0);
-  vec3 odSun = ashfoxSunOpticalDepth(ASHFOX_ATMO_PLANET_R_KM + 0.2, muSun, sunSamples);
+  vec3 odSun = ashfoxSunOpticalDepth(ashfoxPlanet(0).x + 0.2, muSun, sunSamples);
   float mieScale = 0.65 + clamp(mieHalo, 0.0, 2.0) * 1.45;
-  vec3 tau = vec3(0.005802, 0.013558, 0.0331) * odSun.x + vec3(0.00440 * mieScale * odSun.y) + vec3(0.000650, 0.001881, 0.000085) * odSun.z;
+  vec3 tau = ashfoxPlanet(1).xyz * odSun.x + vec3(ashfoxPlanet(2).y * mieScale * odSun.y) + ashfoxPlanet(3).xyz * odSun.z;
   vec3 trans = exp(-min(tau, vec3(40.0)));
-  return vec4(trans, 0.003996 * mieScale * odSun.y);
+  return vec4(trans, ashfoxPlanet(2).x * mieScale * odSun.y);
 }
 
 vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor, vec4 discTerms) {
@@ -374,11 +374,15 @@ vec3 ashfoxEvalSunDisc(vec3 dir, vec3 sunDir, vec3 sunColor, vec4 discTerms) {
   if (vis <= 0.0001) return vec3(0.0);
   float cosTheta = clamp(dot(dir, sunDir), -1.0, 1.0);
   vec3 discTrans = mix(vec3(1.0), discTerms.rgb, 0.55);
-  float disc = smoothstep(0.99935, 0.99982, cosTheta);
+  // Soft display footprint in squared angular radii, normalized to conserve lux.
+  float radius2 = ashfoxPlanet(0).z * ashfoxPlanet(0).z;
+  float outerCos = 1.0 - 30.007 * radius2;
+  float innerCos = 1.0 - 8.31 * radius2;
+  float disc = smoothstep(outerCos, innerCos, cosTheta);
   float mieExcess = max(ashfoxMiePhase(cosTheta, 0.94) - ashfoxMiePhase(cosTheta, 0.78), 0.0);
   // The smoothed disc integrates to 2π times one minus its midpoint cosine.
   // Direct normal illuminance is already measured at the receiver.
-  float omega = 6.2831853 * (1.0 - 0.5 * (0.99935 + 0.99982));
+  float omega = 6.2831853 * (1.0 - 0.5 * (outerCos + innerCos));
   return sunColor * (vec3(disc / omega) + discTrans * (mieExcess * discTerms.a)) * vis;
 }
 // @ashfox:generated-end skyPhysical

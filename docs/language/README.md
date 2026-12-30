@@ -740,6 +740,7 @@ Look
 | `weather_wetness` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Initial surface wetness. |
 | `weather_puddle_level` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0` | Initial standing puddle level. |
 | `weather_ripple_rate` | `{"kind":"number","unit":"ratio","min":0}` | true | `0` | Surface rain ripple frequency in Hz. |
+| `planet` | `{"kind":"asset"}` | false | — | Local planet_profile design. |
 | `timeline` | `{"kind":"asset"}` | false | — | Local world_timeline design. |
 | `exposure_ev` | `{"kind":"number","unit":"ratio"}` | false | — | Camera compensation in stops. |
 | `grade_saturation` | `{"kind":"number","unit":"ratio","min":0,"max":2}` | true | `1` | Display chroma multiplier in [0, 2]. |
@@ -846,6 +847,33 @@ Buildings on the lots of a zone. A zone that places structures states walk_width
 | `front` | `{"kind":"ref","target":"local"}` | true | — | Optional local path or plaza that lots should face. |
 | `side` | `{"kind":"enum","values":["water","land"]}` | true | — | Which side of the path named in front the lots stand on: the one nearer water, or the other. |
 | `support` | `{"kind":"enum","values":["land","shore","water"]}` | true | `"land"` | land stands on dry ground; shore stands across the bank, entry and approach dry and the rest over water; water stands on the water surface. |
+
+### `planet_profile`
+
+Spherical atmosphere and solar disc
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `radius_km` | `{"kind":"number","unit":"none","min":0}` | false | — | Surface radius in km. |
+| `atmosphere_radius_km` | `{"kind":"number","unit":"none","min":0}` | false | — | Outer radius in km, above the surface. |
+| `rayleigh_per_km` | `{"kind":"vec3","unit":"none"}` | false | — | Rayleigh RGB scattering per km. |
+| `rayleigh_height_km` | `{"kind":"number","unit":"none","min":0}` | false | — | Rayleigh scale height in km. |
+| `mie_scattering_per_km` | `{"kind":"number","unit":"none","min":0}` | false | — | Aerosol scattering per km. |
+| `mie_absorption_per_km` | `{"kind":"number","unit":"none","min":0}` | false | — | Aerosol absorption per km. |
+| `mie_height_km` | `{"kind":"number","unit":"none","min":0}` | false | — | Aerosol scale height in km. |
+| `ozone_absorption_per_km` | `{"kind":"vec3","unit":"none"}` | false | — | Ozone RGB absorption per km. |
+| `ozone_peak_km` | `{"kind":"number","unit":"none","min":0}` | false | — | Altitude of peak ozone density in km. |
+| `ozone_half_width_km` | `{"kind":"number","unit":"none","min":0}` | false | — | Half-width of triangular ozone layer in km. |
+| `sun_rgb` | `{"kind":"vec3","unit":"none"}` | false | — | Direct sun chromaticity at the reference elevation. |
+| `sky_rgb` | `{"kind":"vec3","unit":"none"}` | false | — | Daylight sky fill chromaticity. |
+| `moon_rgb` | `{"kind":"vec3","unit":"none"}` | false | — | Moonlight chromaticity. |
+| `night_zenith` | `{"kind":"vec3","unit":"none"}` | false | — | Night zenith tint in linear RGB. |
+| `night_horizon` | `{"kind":"vec3","unit":"none"}` | false | — | Night horizon tint in linear RGB. |
+| `moon_elevation_deg` | `{"kind":"number","unit":"none","min":0,"max":90}` | false | — | Lunar key elevation in degrees. |
+| `twilight_deg` | `{"kind":"number","unit":"none","min":0,"max":90}` | false | — | Twilight half-width in degrees. |
+| `storm_attenuation` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Fraction of direct light lost in a storm. |
+| `sun_radius_rad` | `{"kind":"number","unit":"none","min":0}` | false | — | Solar angular radius in radians. |
+| `refraction_rad` | `{"kind":"number","unit":"none","min":0}` | false | — | Horizon refraction in radians. |
 
 ### `plaza`
 

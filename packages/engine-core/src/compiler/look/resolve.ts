@@ -8,6 +8,7 @@ import type {
   LookRgb8,
   ResolvedLook,
 } from '../../../../../packages/library/sdk/spec/look';
+import { INSPECTION_PLANET } from '../../../../../packages/library/sdk/spec/atmo';
 import { readResolvedLook } from '../../../../../packages/library/sdk/spec/lookWire';
 import { deepFreeze } from '../../immutable';
 import { failDecl } from '../../project/directory/declTokens';
@@ -49,6 +50,7 @@ type ResolvePath = (owner: string, spec: string) => string | null;
 type Rgb = readonly [number, number, number];
 
 interface LookDesignValues {
+  readonly planet: ResolvedLook['planet'];
   readonly timeline: ResolvedLook['timeline'];
   readonly hex: (name: string) => string;
   readonly rgb8: (name: string) => LookRgb8;
@@ -238,6 +240,10 @@ const selectLookDesign = (
   const value = graph.designs.has(id)
     ? evaluatedLook(graph, file, id, fail)
     : graph.records.get('look_preset', { file, id }).value;
+  const planet = graph.records.get('planet_profile', {
+    file,
+    id: value.planet,
+  }).value;
   const fields: Readonly<Record<string, unknown>> = value;
   const hex = (name: string) => String(fields[name]).toLowerCase();
   return {
@@ -245,6 +251,28 @@ const selectLookDesign = (
     rgb8: (name) => hexRgb8(hex(name)),
     num: (name) => Number(fields[name]),
     anchorStage: value.anchor_stage,
+    planet: {
+      radiusKm: planet.radius_km,
+      atmosphereRadiusKm: planet.atmosphere_radius_km,
+      rayleighPerKm: planet.rayleigh_per_km,
+      rayleighHeightKm: planet.rayleigh_height_km,
+      mieScatteringPerKm: planet.mie_scattering_per_km,
+      mieExtinctionPerKm: planet.mie_scattering_per_km + planet.mie_absorption_per_km,
+      mieHeightKm: planet.mie_height_km,
+      ozoneAbsorptionPerKm: planet.ozone_absorption_per_km,
+      ozonePeakKm: planet.ozone_peak_km,
+      ozoneHalfWidthKm: planet.ozone_half_width_km,
+      sunRgb: planet.sun_rgb,
+      skyRgb: planet.sky_rgb,
+      moonRgb: planet.moon_rgb,
+      nightZenith: planet.night_zenith,
+      nightHorizon: planet.night_horizon,
+      moonElevationDeg: planet.moon_elevation_deg,
+      twilightDeg: planet.twilight_deg,
+      stormAttenuation: planet.storm_attenuation,
+      sunRadiusRad: planet.sun_radius_rad,
+      refractionRad: planet.refraction_rad,
+    },
     timeline: graph.records
       .get('world_timeline', { file, id: value.timeline })
       .value.keys.map((k) => ({
@@ -334,6 +362,7 @@ const buildResolvedLook = (
   spec: LookBlockSpec,
 ): ResolvedLook => ({
   preset,
+  planet: design.planet,
   timeline: design.timeline,
   sky: {
     zenithRgb: design.rgb8('zenith'),
@@ -404,6 +433,7 @@ const buildResolvedLook = (
 const inspectionLight: ResolvedLook = deepFreeze(
   readResolvedLook({
     preset: 'inspection',
+    planet: INSPECTION_PLANET,
     timeline: [
       {
         stage: 'inspection',

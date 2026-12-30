@@ -1,3 +1,4 @@
+import { checkPlanet, type PlanetProfile } from './atmo.ts';
 import { worldClock } from './timeStages.ts';
 import type { LookTimeKey, ResolvedLook } from './look.ts';
 import { POST_FILM_GRADE_LIMITS } from './post.ts';
@@ -68,6 +69,7 @@ export const LOOK_FOG_WIRE = {
 } as const satisfies WireTable;
 
 export const RESOLVED_LOOK_WIRE = {
+  planet: wireRequired('record'),
   preset: wireRequired('text'),
   sky: wireRequired('record'),
   sun: wireRequired('record'),
@@ -205,6 +207,7 @@ export function readTimeline(
 function assertResolvedLook(value: unknown): asserts value is ResolvedLook {
   const doc = checkLookRecord(value, RESOLVED_LOOK_WIRE, 'look');
   readTimeline(doc.timeline, doc.anchorStage);
+  checkPlanet(doc.planet);
   const sky = checkLookRecord(doc.sky, LOOK_SKY_WIRE, 'look.sky');
   checkLookRgb8(sky.zenithRgb, 'look.sky.zenithRgb');
   checkLookRgb8(sky.horizonRgb, 'look.sky.horizonRgb');
@@ -243,6 +246,7 @@ export const readResolvedLook = (value: unknown): ResolvedLook => {
 
 /** Typed `atmosphere` record of a world scene. */
 export interface WorldAtmosphereWire {
+  readonly planet: PlanetProfile;
   readonly preset: string;
   readonly sunElevationDeg: number;
   readonly sunAzimuthDeg: number;

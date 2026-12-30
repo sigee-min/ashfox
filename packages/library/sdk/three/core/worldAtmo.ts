@@ -5,7 +5,7 @@ import {
   verifyWorldPrograms,
 } from './regionalPrograms';
 import { STOCK_ART_TARGETS } from '../../spec/artDirection';
-import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
+import { type PlanetProfile, WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { STOCK_QUALITY, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import type { WaterTuningSpec } from '../../spec/water';
 import {
@@ -406,8 +406,26 @@ function acquireSkyEnvBaker(renderer: THREE.WebGLRenderer): SkyBakeLease<ThreeSk
   };
 }
 
+// Four vec4 rows shared by the sky bake, the visible disc and cloud illumination.
+export const planetUniform = (p: PlanetProfile) =>
+  new Float32Array([
+    p.radiusKm,
+    p.atmosphereRadiusKm,
+    p.sunRadiusRad,
+    p.refractionRad,
+    ...p.rayleighPerKm,
+    p.rayleighHeightKm,
+    p.mieScatteringPerKm,
+    p.mieExtinctionPerKm,
+    p.mieHeightKm,
+    p.ozoneHalfWidthKm,
+    ...p.ozoneAbsorptionPerKm,
+    p.ozonePeakKm,
+  ]);
+
 /** The inputs the sky table is made from. */
 interface SkyLutInputs {
+  readonly uPlanet: { value: Float32Array };
   readonly uSunDir: { value: THREE.Vector3 };
   readonly uSunColor: { value: THREE.Color };
   readonly uZenith: { value: THREE.Color };
@@ -417,6 +435,7 @@ interface SkyLutInputs {
 }
 
 function copySkyInputs(inputs: SkyLutInputs, source: SkyLutInputs): void {
+  inputs.uPlanet.value = source.uPlanet.value;
   inputs.uSunDir.value.copy(source.uSunDir.value);
   inputs.uSunColor.value.copy(source.uSunColor.value);
   inputs.uZenith.value.copy(source.uZenith.value);
@@ -436,7 +455,7 @@ function skyLutOpticalKey(u: SkyLutInputs): string {
   const sc = u.uSunColor.value;
   const z = u.uZenith.value;
   const h = u.uHorizon.value;
-  return `${s.x},${s.y},${s.z}|${sc.r},${sc.g},${sc.b}|${z.r},${z.g},${z.b}|${h.r},${h.g},${h.b}|${u.uMieHalo.value}|${u.uAlpenglow.value}`;
+  return `${s.x},${s.y},${s.z}|${sc.r},${sc.g},${sc.b}|${z.r},${z.g},${z.b}|${h.r},${h.g},${h.b}|${u.uMieHalo.value}|${u.uAlpenglow.value}|${u.uPlanet.value}`;
 }
 
 /** Writes the four fog vectors read from the last column of the sky table. */
@@ -495,14 +514,7 @@ function createSkyLutPass(onLost?: () => void, onDetach?: () => void) {
   let boundRenderer: THREE.WebGLRenderer | null = null;
   let boundGen = 0;
   // The pass's own inputs: the sky's are copied in, so a back set never changes what is shown.
-  const inputs: SkyLutInputs = {
-    uSunDir: uVal(new THREE.Vector3()),
-    uSunColor: uVal(new THREE.Color()),
-    uZenith: uVal(new THREE.Color()),
-    uHorizon: uVal(new THREE.Color()),
-    uMieHalo: uVal(0),
-    uAlpenglow: uVal(0),
-  };
+  const inputs = resolveStageLook(undefined, WORLD_ATMO_TUNING).sky;
   const detach = (): void => {
     onDetach?.();
     if (onLost) boundRenderer?.domElement?.removeEventListener('webglcontextlost', lose);
@@ -1044,8 +1056,6 @@ const setSrgbBytes = (c: THREE.Color, rgb: readonly [number, number, number]): T
 
 const SKY_ZENITH_SCALE = 0.94;
 const SKY_GROUND_SCALE = 0.42;
-// CIE D-series ~14000 K luminance-normalized Rayleigh skylight chromaticity (linear sRGB).
-const RAYLEIGH_SKY_CHROMATICITY = new THREE.Color(0.7333, 1.0104, 1.6819);
 const CSM_LIGHT_FAR = 900;
 const CSM_LIGHT_MARGIN = 120;
 const CSM_SHADOW_BIAS = -0.00035;
@@ -1260,7 +1270,7 @@ const updateStageHemiAndSun = (
   hemi.color
     .copy(skyZenith)
     .lerp(skyBounceColor, tuning.hemiSkyBounceMix)
-    .lerp(RAYLEIGH_SKY_CHROMATICITY, skyRayleighWeight);
+    .lerp(fillColor.setRGB(...resolved.planet.skyRgb), skyRayleighWeight);
   applyAmbientChromaticity(
     hemi.color,
     resolved.ambientRgb,
@@ -1312,7 +1322,7 @@ interface SkyPrecomputedUniforms {
   readonly uCloudSunVis: { value: THREE.Vector3 };
 }
 
-const syncSkyPrecomputed = (skyU: SkyPrecomputedUniforms): void => {
+const syncSkyPrecomputed = (skyU: SkyPrecomputedUniforms, planet: PlanetProfile): void => {
   const s = skyU.uSunDir.value;
   const storm = clamp01(skyU.uRainHaze.value);
   const cov0 = clamp01(skyU.uCloudCover.value);
@@ -1320,8 +1330,8 @@ const syncSkyPrecomputed = (skyU: SkyPrecomputedUniforms): void => {
   const baseAlt = Math.min(900, Math.max(90, skyU.uCloudAltitude.value));
   const slabThick = 145 + (290 - 145) * effCover;
   skyU.uCloudSunVis.value.set(
-    solarHorizonVisibility(baseAlt, s.y),
-    solarHorizonVisibility(baseAlt + slabThick, s.y),
+    solarHorizonVisibility(planet, baseAlt, s.y),
+    solarHorizonVisibility(planet, baseAlt + slabThick, s.y),
     Math.asin(THREE.MathUtils.clamp(s.y, -1, 1)),
   );
 };
@@ -1493,6 +1503,7 @@ const resolveStageLook = (
   normalizeByLuma(tintedSun);
   const zenith = new THREE.Color(resolved.skyColor).multiplyScalar(SKY_ZENITH_SCALE);
   const sky: SkyLutInputs = {
+    uPlanet: uVal(planetUniform(resolved.planet)),
     uSunDir: uVal(new THREE.Vector3(...p.sun.sunDir).normalize()),
     uSunColor: uVal(new THREE.Color().setScalar(p.skySunScale)),
     uZenith: uVal(zenith.clone()),
@@ -1502,13 +1513,16 @@ const resolveStageLook = (
   };
   if (p.nightWeight > 0) {
     const bounce = normalizeByLuma(new THREE.Color(...resolved.skyBounceRgb));
-    sky.uZenith.value.lerp(new THREE.Color(...tuning.nightZenith).multiply(bounce), p.nightWeight);
+    sky.uZenith.value.lerp(
+      new THREE.Color(...resolved.planet.nightZenith).multiply(bounce),
+      p.nightWeight,
+    );
     sky.uHorizon.value.lerp(
-      new THREE.Color(...tuning.nightHorizon).multiply(bounce),
+      new THREE.Color(...resolved.planet.nightHorizon).multiply(bounce),
       p.nightWeight,
     );
     if (resolved.sunElevationDeg < 0) {
-      tintedSun.setRGB(...resolved.sunKeyRgb).multiply(new THREE.Color(...tuning.moonSpectrum));
+      tintedSun.setRGB(...resolved.sunKeyRgb).multiply(new THREE.Color(...resolved.planet.moonRgb));
       normalizeByLuma(tintedSun);
     }
   }
@@ -1642,12 +1656,9 @@ export function createAshfoxWorldAtmosphere(
   const cloudVolumeUniforms = createCloudVolumeUniforms(tier);
   const worldMaterialAerial = { ...aerial, ...sunVisUniforms, ...lampHazeUniforms };
   const skyU = {
-    uZenith: uVal(new THREE.Color(tuning.fallbackSkyColor)),
-    uHorizon: uVal(new THREE.Color(tuning.fallbackHorizonColor)),
+    ...resolveStageLook(undefined, tuning).sky,
     uHaze: uVal(new THREE.Color(tuning.fallbackFogColor)),
     uGround: uVal(new THREE.Color(tuning.hemiGroundCoolHex)),
-    uSunDir: uVal(new THREE.Vector3(0, 1, 0)),
-    uSunColor: uVal(new THREE.Color(0)),
     uDirectNormal: uVal(new THREE.Color(0)),
     uTime: new WorldFrameClock(),
     uCloudCover: uVal(tuning.defaultCloudCoverage),
@@ -1656,8 +1667,6 @@ export function createAshfoxWorldAtmosphere(
     uCloudContrast: uVal(tuning.defaultCloudContrast),
     uCloudLayers: uVal(qualitySpec.cloudLayers),
     ...cloudVolumeUniforms,
-    uMieHalo: uVal(tuning.defaultMieHalo),
-    uAlpenglow: uVal(tuning.defaultAlpenglow),
     uRainHaze: uVal(0),
     uAerialFogDensity: uVal(tuning.fallbackFogDensity),
     uAerialHeightFalloff: aerial.uAerialHeightFalloff,
@@ -1908,7 +1917,7 @@ export function createAshfoxWorldAtmosphere(
       .lerp(groundBounceColor.clone().multiplyScalar(p.hemiIntensity / Math.PI), p.groundBounceMix);
     skyU.uRainHaze.value = p.rainHaze;
     skyU.uAerialFogDensity.value = resolved.fogDensity;
-    syncSkyPrecomputed(skyU);
+    syncSkyPrecomputed(skyU, resolved.planet);
     skyLut.setFog(p.rainHaze, p.horizonDaylight, entering ? undefined : renderer);
     syncAerialMeta(
       aerial,

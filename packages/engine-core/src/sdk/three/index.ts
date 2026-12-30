@@ -20,6 +20,7 @@ import { emitThreeHookSchemas } from './hookSchemas';
 export const SIMULATION_MODULES = Object.freeze([
   'spec/timeStages.ts',
   'spec/wire.ts',
+  'spec/atmo.ts',
   'spec/artDirection.ts',
   'spec/quality.ts',
   'spec/lightFixtures.ts',
@@ -70,7 +71,6 @@ const THREE_SPEC_INPUTS = [
   'ambience.ts',
   'lightBake.ts',
   'ambient.ts',
-  'atmo.ts',
   'look.ts',
   'temporalCamera/index.ts',
 ];

@@ -1069,6 +1069,7 @@ fn sync_look_cameras(
                 ),
                 // `view.exposure` is already applied by Bevy PBR; sky/fog share the same linear units.
                 view_params: Vec4::new(0.0, plan.fog.clear_air_m, 1.0, 1.0),
+                planet: s.planet.uniforms(),
                 sky_sun_dir: Vec4::new(s.sun_dir[0], s.sun_dir[1], s.sun_dir[2], s.mie_halo),
                 direct_normal: Vec3::from_array(s.direct_normal).extend(0.),
                 sky_sun_color: Vec4::new(

@@ -79,6 +79,8 @@ pub struct AshfoxAerialAgxSettings {
     pub fog_params: Vec4,
     /// `x` = ref_y (`m`), `y` = clear_air_m, `z` = exposure_mul (`1.0`), `w` = has_depth (`1.0` or `0.0`).
     pub view_params: Vec4,
+    /// Radii and sun angles, Rayleigh, Mie and ozone.
+    pub planet: [Vec4; 4],
     /// `xyz` = sun direction toward sky, `w` = `mie_halo`.
     pub sky_sun_dir: Vec4,
     /// `xyz` = sky-scaled linear sun color, `w` = `alpenglow`.
@@ -107,6 +109,7 @@ impl Default for AshfoxAerialAgxSettings {
             fog_color: Vec4::ZERO,
             fog_params: Vec4::ZERO,
             view_params: Vec4::new(0.0, crate::stock::CLEAR_AIR_M, 1.0, 0.0),
+            planet: [Vec4::ZERO; 4],
             sky_sun_dir: Vec4::new(0.0, 1.0, 0.0, 0.36),
             sky_sun_color: Vec4::ZERO,
             direct_normal: Vec4::ZERO,

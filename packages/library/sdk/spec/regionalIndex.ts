@@ -65,6 +65,7 @@ import {
   WORLD_PART_MAX_BYTES,
   worldDeliveryPartPath,
 } from './worldDelivery.ts';
+import { checkPlanet } from './atmo.ts';
 import type { WorldAtmosphereWire } from './lookWire.ts';
 
 export const REGIONAL_INDEX_FORMAT = 'ashfox-regional';
@@ -613,6 +614,7 @@ export function readRegionalScene(bytes: Uint8Array): RegionalScene {
     if (error) throw new Error(error);
   };
   check(scene, REGIONAL_SCENE_WIRE, 'regional scene');
+  checkPlanet(scene.atmosphere.planet);
   const group = wireRequired('enum', QUALITY_NAMES);
   check(
     scene.quality,
