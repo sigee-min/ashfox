@@ -164,8 +164,8 @@ const declaredOpenings = (t: TrimCtx, g: GableTriangle, result: GableOpenings) =
       g.yBase,
       g.yApex,
     );
-    for (const { wall, from, to, order } of column) {
-      if (wall !== g.dir || from[fixed] !== g.v || hits.has(order)) continue;
+    for (const { side, from, to, order } of column) {
+      if (side !== g.dir || from[fixed] !== g.v || hits.has(order)) continue;
       hits.set(order, { u0: from[axis], u1: to[axis], y0: from[1], y1: to[1], authored: true });
     }
   }

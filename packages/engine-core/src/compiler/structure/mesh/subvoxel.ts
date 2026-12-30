@@ -147,7 +147,7 @@ export const collectBeltCourseLevels = (grid: StructureGrid): readonly number[] 
 };
 
 export const openingSpan = (op: StructureOpeningMeta) => {
-  const u = CUBE_FACE_FRAMES[op.wall].axes[1];
+  const u = CUBE_FACE_FRAMES[op.side].axes[1];
   const alongX = u === 0;
   return {
     alongX,

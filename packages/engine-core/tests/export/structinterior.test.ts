@@ -265,6 +265,45 @@ const testInteriorTargetValidation = (): void => {
     assert.equal(audit.metrics.walkableCells, playableMeta.navigation.walkableCellCount);
     if (pass) assert.equal(audit.metrics.walkableReachRatio, 1);
   }
+  for (const mode of ['clear', 'blocked', 'rotated', 'arch']) {
+    const opening =
+      mode === 'arch'
+        ? 'arch { at = center; size = (3b, 2b); }'
+        : 'window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; }';
+    const floor = `floor ground { at = 0b; height = 5b;
+      room court { from = (1b, 7b); size = (7b, 5b); kind = courtyard; floor = floor; }
+      room hall { from = (1b, 1b); size = (7b, 7b); kind = hall; wall = wall; floor = floor;
+        ceiling = floor; interior { dna { arch = rustic; } } }
+      facade hall.south { ${opening} } }`;
+    const body =
+      mode === 'rotated'
+        ? `prefab unit { ${floor} } place unit { at = (13b, 0b, 2b); rotate = 90; }`
+        : floor +
+          (mode === 'blocked'
+            ? 'box { from = (2b, 1b, 8b); to = (2b, 2b, 8b); block = wall; }'
+            : '');
+    const src = `ashfox 1 structure target_room { size = (18b, 8b, 18b);
+      palette { wall = stone_bricks; floor = oak_planks; ${mode === 'arch' ? '' : 'glass = glass_pane;'} } ${body} }`;
+    const hall = compileInterior(src);
+    const court = compileInterior(src.replace('hall.south', 'court.north'));
+    assert.equal(court.audit.metrics.openingRatio, hall.audit.metrics.openingRatio);
+    // The stud and jamb project south from z = -1 and sample the sunlit court.
+    if (mode === 'clear' || mode === 'blocked') {
+      const depths = new Set<number>();
+      for (const { positions, normals, colors } of court.bakedMesh.batches) {
+        for (let i = 0; i < positions.length; i += 3) {
+          const x = positions[i],
+            z = positions[i + 2];
+          if (x <= -7 || x >= -6 || positions[i + 1] !== 2 || z <= -1 || normals[i + 2] !== 1)
+            continue;
+          assert.equal(colors[i], 1);
+          depths.add(Number(((z + 1) * 16).toFixed(2)));
+        }
+      }
+      assert.deepEqual([...depths].sort(), mode === 'clear' ? [1.55, 2] : []);
+    }
+    assert.deepEqual(court.bakedMesh.batches, hall.bakedMesh.batches, mode);
+  }
   const leak = interiorSource('', 'carve { from = (4b,5b,4b); to = (4b,5b,4b); }');
   for (const mode of ['open', 'enclosed']) {
     const { audit } = compileUser(leak.replace('size =', `enclosure = ${mode}; size =`));
