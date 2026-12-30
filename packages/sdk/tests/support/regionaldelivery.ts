@@ -512,7 +512,7 @@ const buildWorld = (source: string, kit: string, objectOf: regional.RegionalInpu
   const world = {
     input,
     plan,
-    surfaces: { records: scope.records, bridge: 'oak_planks', lamp: 'glowstone' },
+    surfaces: { records: scope.records },
     scene,
     revision: 'test',
     voxelModule: loadVoxelModule(),

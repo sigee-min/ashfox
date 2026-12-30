@@ -21,14 +21,11 @@ export interface RegionalSun {
   readonly rgb: readonly [number, number, number];
 }
 
-/** Where the surfaces of one world come from, and the three that no plan names. */
+/** Where the surfaces of one world come from. */
 export interface RegionalSurfaces {
   /** The records of every source the world reaches. */
   readonly records: RecordRegistry;
   readonly pbrAssets?: ReadonlyMap<string, WorkspacePbrAsset>;
-  /** Deck of a bridge without paving, and a lamp. */
-  readonly bridge: string;
-  readonly lamp: string;
 }
 
 /** Texture layers of one layer of a planned surface. */

@@ -14,8 +14,6 @@ export interface ClosureMetadata {
   readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world' | 'module';
   readonly id: string;
   readonly imports: readonly string[];
-  readonly needsStructureDesigns?: boolean;
-  readonly surfaceImports?: readonly string[];
 }
 
 type Packages = DirectoryWorkspace['packages'];
@@ -115,15 +113,6 @@ class ClosureStack {
   }
 }
 
-export const entrySourceImports = (
-  owner: ClosureMetadata,
-  kind: ClosureMetadata['kind'],
-  designs = false,
-): readonly string[] => {
-  if (kind === 'structure' && !designs && owner.surfaceImports) return owner.surfaceImports;
-  return owner.imports;
-};
-
 export const collectEntryClosure = (
   entryPath: string,
   packages: Packages,
@@ -158,7 +147,7 @@ export const collectEntryClosure = (
       const meta = metaByPath.get(path);
       if (meta) queue.push({ path, meta });
     }
-    for (const spec of entrySourceImports(owner, entry.kind, entry.needsStructureDesigns)) {
+    for (const spec of owner.imports) {
       const target = resolveWorkspaceImport(packages, cur, spec);
       const meta = target ? metaByPath.get(target) : undefined;
       if (!target || !meta) {

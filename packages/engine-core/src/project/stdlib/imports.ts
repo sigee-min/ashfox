@@ -44,9 +44,6 @@ export const mergeVirtualLibraryFiles = (
 ) => {
   if (!config.libraries?.length) return { config, files };
   const { packages, available, queue, present } = indexLibraryInputs(config, files, catalog);
-  const own = new Map(queue.map((file) => [file, sourceEdges(file.source)]));
-  const world = [...own.values()].some((edge) => edge.kind === 'world');
-  const designs = world || [...own.values()].some((edge) => edge.needsStructureDesigns);
   const enqueue = (path: string | null) => {
     if (!path || present.has(path)) return;
     const source = available.get(path);
@@ -58,9 +55,8 @@ export const mergeVirtualLibraryFiles = (
   for (const spec of packModules(config))
     enqueue(workspaceTarget({ packages, libraries: config.libraries }, spec));
   for (const file of queue) {
-    const edge = own.get(file) ?? sourceEdges(file.source);
-    const imports = designs ? edge.imports : (edge.surfaceImports ?? edge.imports);
-    for (const spec of [...imports, ...edge.offered])
+    const edge = sourceEdges(file.source);
+    for (const spec of [...edge.imports, ...edge.offered])
       enqueue(resolveWorkspaceImport(packages, file.path, spec));
     if (edge.kind === 'structure' && !edge.needsStructureSurfaces) continue;
     for (const path of defaultPaths(packages, edge.kind, file.path)) enqueue(path);

@@ -2,7 +2,7 @@ ashfox 1
 module solids {
   export design block_oak_planks : block {
     palette_key = oak_planks;
-    defaults = [rustic_floor, desert_trim];
+    defaults = [rustic_floor, desert_trim, deck];
     form = full; surface = oak_planks; minecraft = "oak_planks";
     corbel = oak_stairs;
     tags = [breachable, plank, wood];
@@ -243,6 +243,7 @@ module solids {
   }
   export design block_glowstone : block {
     palette_key = glowstone;
+    defaults = [lamp];
     form = full; surface = glowstone; minecraft = "glowstone";
     tags = [breachable, stone, interior];
     layer = emissive;

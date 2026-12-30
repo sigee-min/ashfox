@@ -8,7 +8,6 @@ import {
   mergeVirtualLibraryFiles,
   isSourcePath,
   buildStandaloneWorkspace,
-  entrySourceImports,
   inspectNativeSource,
   readDirectoryWorkspace,
   validateAssetDeclarations,
@@ -76,7 +75,6 @@ const readStandaloneSource = (state: StandaloneVisitState, relative: string): st
 };
 
 interface StandaloneImporter {
-  readonly entry: ReturnType<typeof inspectNativeSource>;
   readonly owner: string;
   readonly specifier: string;
 }
@@ -119,15 +117,13 @@ const visitStandaloneModule = (
   state.budget.charge(relative, source);
   state.files.push({ path: relative, source });
   state.active.add(relative);
-  const entry = importer?.entry ?? unit;
-  for (const specifier of entrySourceImports(unit, entry.kind, entry.needsStructureDesigns)) {
+  for (const specifier of unit.imports) {
     if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
       state.external.push({ owner: relative, specifier });
       continue;
     }
     const target = path.posix.normalize(path.posix.join(path.posix.dirname(relative), specifier));
     const child = visitStandaloneModule(state, target, depth + 1, {
-      entry,
       owner: relative,
       specifier,
     });

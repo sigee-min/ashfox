@@ -518,7 +518,12 @@ export const resolveLook = (
 };
 
 const readCapture = (graph: LookGraph, file: string) => {
-  const fields = graph.designs.get(captureSchema.id);
+  const candidates = [...graph.designs.values()].filter((design) =>
+    Object.keys(captureSchema.fields).some((key) => design.has(key)),
+  );
+  if (candidates.length > 1)
+    return failWorld(file, ZERO_SPAN, 'one capture design', String(candidates.length));
+  const [fields] = candidates;
   if (!fields) return;
   const entries = Array.from(fields, ([key, value]) => ({ key, value, span: value.span }));
   const result = readDeclaration(

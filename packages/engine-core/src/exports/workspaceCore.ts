@@ -81,7 +81,6 @@ export {
 export { validateWorkspaceLayout } from '../project/directory/layoutGraph';
 export {
   collectEntryClosure,
-  entrySourceImports,
   workspaceEntryDeclarations,
   joinPackagePath,
   resolveWorkspaceImport,

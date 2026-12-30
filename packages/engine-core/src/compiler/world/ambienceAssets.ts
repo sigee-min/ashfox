@@ -1,5 +1,5 @@
 import { renderSpaceImpulseResponse, type SoundProduct } from '@ashfox/audio-core';
-import { compareText, fnv1a32 } from '@ashfox/internal-contracts';
+import { compareText } from '@ashfox/internal-contracts';
 import {
   type AmbiencePresetId,
   type WorldAmbienceWire,
@@ -26,7 +26,7 @@ const collectLayerTargets = (
   resolved: ResolvedWorldAmbience,
 ): readonly LayerSoundTarget[] => {
   const byId = new Map<string, LayerSoundTarget>();
-  for (const presetId of Object.keys(ambience.presets).sort(compareText)) {
+  for (const presetId of Object.keys(ambience.presets)) {
     const spec = resolved.presets[presetId as AmbiencePresetId];
     const wire = ambience.presets[presetId as AmbiencePresetId];
     if (!spec || !wire || wire.layers.length !== spec.layers.length) {
@@ -50,20 +50,14 @@ const collectLayerTargets = (
       }
     }
   }
-  return [...byId.values()].sort((a, b) => compareText(a.id, b.id));
+  return [...byId.values()];
 };
 
 const compileLayerSound = (
   target: LayerSoundTarget,
   files: DirectoryFileIndex,
 ): AmbienceCompiledSound => {
-  const hash = fnv1a32(target.id);
-  const prepared = prepareDirectorySound(files, target.modulePath, undefined, {
-    voice: target.voice,
-    loop: target.loop,
-    id: `amb_${target.voice.toLowerCase().slice(0, 20)}_${(hash >>> 0).toString(36).slice(0, 6)}`,
-    seed: (hash % 899_999) + 1001,
-  });
+  const prepared = prepareDirectorySound(files, target.modulePath, undefined, target);
   const compiled = compilePreparedSound(prepared, target.modulePath);
   return Object.freeze({ id: target.id, sounds: compiled.sounds });
 };

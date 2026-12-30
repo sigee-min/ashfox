@@ -1,4 +1,3 @@
-import { compareText } from '@ashfox/internal-contracts';
 import type { Range, SoundRecipe, SoundVariant, SoundVoice } from './contract';
 import { frame } from './curve';
 import { streams, type Domain } from './random';
@@ -21,7 +20,9 @@ const buildScheduledEvent = (
   iteration: number,
   step: SoundRecipe['sequences'][number]['steps'][number],
 ): Event => {
-  const stream = streams(recipe, variant, sequence.id, iteration, step.id, step.voice);
+  const sequenceIndex = recipe.sequences.indexOf(sequence);
+  const stepIndex = sequence.steps.indexOf(step);
+  const stream = streams(recipe, variant, sequenceIndex, iteration, stepIndex);
   const sample = (range: Range, domain: Domain) =>
     range[0] === range[1] ? range[0] : range[0] + (range[1] - range[0]) * stream(domain)();
   const vary = step.vary ?? {};
@@ -37,17 +38,16 @@ const buildScheduledEvent = (
     gain: (step.gain ?? 1) * sample(gainR, 'gain'),
     pitch: 2 ** (((step.pitchCents ?? 0) + sample(pitchR, 'pitch')) / 1200),
     stream,
-    path: `recipe.sequences[${recipe.sequences.indexOf(sequence)}].steps[${sequence.steps.indexOf(step)}] (sequence ${sequence.id}, step ${step.id}, iteration ${iteration})`,
+    path: `recipe.sequences[${sequenceIndex}].steps[${stepIndex}] (sequence ${sequence.id}, step ${step.id}, iteration ${iteration})`,
   };
 };
 
 export function* schedule(recipe: SoundRecipe, variant: SoundVariant): Generator<Event> {
   const voices = new Map(recipe.voices.map((v) => [v.id, v]));
-  for (const sequence of [...recipe.sequences].sort((a, b) => compareText(a.id, b.id))) {
-    const steps = [...sequence.steps].sort((a, b) => compareText(a.id, b.id));
+  for (const sequence of recipe.sequences) {
     const count = sequence.repeat?.count ?? 1;
     for (let iteration = 0; iteration < count; iteration++) {
-      for (const step of steps)
+      for (const step of sequence.steps)
         yield buildScheduledEvent(recipe, variant, voices, sequence, iteration, step);
     }
   }

@@ -1,5 +1,5 @@
 {
-  "contract": "sound:stereo-fx-whoosh-waveguide-cascade:pcm16",
+  "contract": "sound:stereo-fx-whoosh-waveguide-cascade:ordinal-streams:pcm16",
   "results": [
     {
       "name": "evening_marsh",
@@ -10,7 +10,7 @@
         "startFrame": 0,
         "endFrame": 174720
       },
-      "sha256": "33cc6a3b855d61094528402de1fb3c0e3778279c4ec9159e4c5263d3ca479468"
+      "sha256": "7a2ce7d6adf76b18ac52c70c4d7fbbbebb01881215f3b7570d1c5e7a4bd4f961"
     },
     {
       "name": "evening_marsh",
@@ -21,7 +21,7 @@
         "startFrame": 0,
         "endFrame": 174720
       },
-      "sha256": "7df27306068689513ade22164e57e09b36ac3938d32c63ea00145b48e20a3ac6"
+      "sha256": "357ce9e7c69ff63ae3a579ec5bcc9101564de845b5777d4ad1797351ff5fda32"
     },
     {
       "name": "ferry_bell",
@@ -30,7 +30,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "2ec1e079e4fce2f2c8921d685d5712c8f39d6c6a841f42e0a9272f4d9dcf89ac"
+      "sha256": "4922b53c6029d2ed3f6b7ab4a6ed04d8211666b8a44c080e85fa4fd61a447221"
     },
     {
       "name": "ferry_bell",
@@ -39,7 +39,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "b5e2a82051791404293ce0c446cde08c28e1e2b01f740a06211fc171e612fcd3"
+      "sha256": "ae7e62116e8ad1bc123d0011d8a6b57273a9515fc3a1526cc19d28d9abb0c86e"
     },
     {
       "name": "glass_chime",
@@ -48,7 +48,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "40837fd2e875539151f0aa9e8b79c2e682247b18302faddc7e5ccde3665c5522"
+      "sha256": "1bda77fdfbc127b553acb42673df711c9c9ab1ff2ec6684f97f5c2ea6b64afeb"
     },
     {
       "name": "glass_chime",
@@ -57,7 +57,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "467236e4c9186cb5bf078c32969e45122c6d8533f5f8b4d6a6084fc04d0e2bfd"
+      "sha256": "ead9f6efe90bf9624fb6cb27b333b20ac08eb04a1077b284bfdae097a13c8310"
     },
     {
       "name": "leaf_steps",
@@ -66,7 +66,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "d37f8f29583c0058c2d8b1e79e3286caa93d9e74545e5481b39c10c69e7e3a28"
+      "sha256": "7574079a9503b16bedc1f586cb2ae0035f6ed352e9f21050f5aa4dabed60f422"
     },
     {
       "name": "leaf_steps",
@@ -75,7 +75,7 @@
       "playback": {
         "kind": "oneshot"
       },
-      "sha256": "886ea981499ae131c90fabc23197c71367fb3fb9eb6ce0e30c7dafce3f59f573"
+      "sha256": "78d3359e8eb29f590eb1a7a479cfaac9835d8dedea39619324371e07d98a1859"
     },
     {
       "name": "wind_tunnel",
@@ -86,7 +86,7 @@
         "startFrame": 0,
         "endFrame": 174720
       },
-      "sha256": "e94d54801688e4b157adee45a8167ead93708eb5db62a458d99b443dd8c24729"
+      "sha256": "d8f2b59507323f9b506bd7bd8798778c8ce48546a3a9627b9bda540eb30632e1"
     },
     {
       "name": "wind_tunnel",
@@ -97,7 +97,7 @@
         "startFrame": 0,
         "endFrame": 174720
       },
-      "sha256": "32e3a2cfb1d333f04a38061cda95dd5ed6fe7afc7c2fc5f41530f399a88f902f"
+      "sha256": "906a3046267a10febaae543ef7e89d64aebf2d6c3c9d257ebd3c4f343ae2dc55"
     }
   ]
 }
