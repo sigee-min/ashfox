@@ -45,12 +45,6 @@ const CALM_WIND: LifeGroundPoint = {
   z: WEATHER_TUNING.calmWindZ,
 };
 
-interface WeatherLayer {
-  readonly geometry: THREE.InstancedBufferGeometry;
-  readonly material: THREE.ShaderMaterial;
-  readonly mesh: THREE.Mesh;
-}
-
 interface WeatherUniforms {
   readonly time: WorldFrameClock;
   readonly wind: { readonly value: THREE.Vector2 };
@@ -67,16 +61,17 @@ interface WeatherUniforms {
 
 const WEATHER_MAX_LAMPS = 8;
 
-function createWeatherLayer(name: string, shared: WeatherUniforms, mode: number): WeatherLayer {
+function createWeatherLayer(shared: WeatherUniforms, splash: boolean) {
   const { shaders } = threeAdapter();
-  const geometry = particleQuad();
-  const mesh = particleMesh(geometry, name, 6, false, {
+  const name = splash ? 'ashfoxWorldWeather_splashes' : 'ashfoxWorldWeather_precip';
+  const w = WEATHER_TUNING;
+  return particleMesh(particleQuad(), name, 6, false, {
     vertexShader: shaders.worldWeatherVert,
     fragmentShader: shaders.worldWeatherFrag,
     uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), {
       uTime: shared.time,
       uSoftFade: { value: WEATHER_TUNING.defaultSoftFade },
-      uMode: { value: mode },
+      uMode: { value: splash ? 2 : 0 },
       uIntensity: { value: 0 },
       uVolumeOrigin: shared.volumeOrigin,
       uVolumeSize: shared.volumeSize,
@@ -85,10 +80,14 @@ function createWeatherLayer(name: string, shared: WeatherUniforms, mode: number)
       uWindCoupling: { value: WEATHER_TUNING.rainWindCoupling },
       uCurlStrength: { value: WEATHER_TUNING.rainCurlStrength },
       uSize: {
-        value: new THREE.Vector2(WEATHER_TUNING.rainWidth, WEATHER_TUNING.rainHeight),
+        value: splash
+          ? new THREE.Vector2(w.splashWidth * 0.72, w.splashHeight * 0.72)
+          : new THREE.Vector2(w.rainWidth, w.rainHeight),
       },
-      uColor: { value: new THREE.Color(WEATHER_TUNING.rainColorHex) },
-      uAlpha: { value: WEATHER_TUNING.rainAlpha },
+      uColor: {
+        value: new THREE.Color(splash ? w.splashColorHex : w.rainColorHex),
+      },
+      uAlpha: { value: splash ? w.splashAlpha * 0.55 : w.rainAlpha },
       uSkyTint: shared.skyTint,
       uOcclusionMap: shared.occlusionMap,
       uOcclusionBounds: shared.occlusionBounds,
@@ -98,8 +97,9 @@ function createWeatherLayer(name: string, shared: WeatherUniforms, mode: number)
       uLampCount: shared.lampCount,
     }),
   });
-  return { geometry, material: mesh.material, mesh };
 }
+
+type WeatherMesh = ReturnType<typeof createWeatherLayer>;
 
 class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   readonly group: THREE.Group;
@@ -116,8 +116,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   private readonly invGroupScratch = new THREE.Matrix4();
   private tier: LookQualityTier;
   private tierSpec: LookQualitySpec;
-  private precipLayer: WeatherLayer | undefined;
-  private splashLayer: WeatherLayer | undefined;
+  private layers?: readonly [precipitation: WeatherMesh, splashes: WeatherMesh];
   private activeKind: WorldPrecipKind = 'none';
   private appliedKind: Exclude<WorldPrecipKind, 'none'> | '' = '';
   private activeIntensity = 0;
@@ -138,8 +137,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
   private prewarmedRenderer: THREE.WebGLRenderer | null = null;
   private disposed = false;
   private readonly onPrewarmLost = (): void => {
-    this.precipLayer?.geometry.dispose();
-    this.splashLayer?.geometry.dispose();
+    for (const layer of this.layers ?? []) layer.geometry.dispose();
     this.occlusion.dispose();
     this.prewarmCtxLost = true;
     this.prewarmCtxGen += 1;
@@ -391,15 +389,14 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     ) {
       return false;
     }
-    const precip = this.precipLayer;
-    const splash = this.splashLayer;
-    if (!precip || !splash) return false;
-    const prevPrecipCount = precip.geometry.instanceCount;
-    const prevSplashCount = splash.geometry.instanceCount;
-    const prevPrecipColorWrite = precip.material.colorWrite;
-    const prevPrecipDepthWrite = precip.material.depthWrite;
-    const prevSplashColorWrite = splash.material.colorWrite;
-    const prevSplashDepthWrite = splash.material.depthWrite;
+    if (!this.layers) return false;
+    const saved = this.layers.map(({ geometry, material }) => ({
+      geometry,
+      material,
+      count: geometry.instanceCount,
+      colorWrite: material.colorWrite,
+      depthWrite: material.depthWrite,
+    }));
     withRenderPassState(renderer, () => {
       const prevShadowAuto = renderer.shadowMap.autoUpdate;
       const prevShadowNeeds = renderer.shadowMap.needsUpdate;
@@ -414,20 +411,17 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
         renderer.toneMapping = warmToneMapping;
         renderer.toneMappingExposure = warmExposure;
         renderer.setRenderTarget(warmRenderTarget);
-        precip.material.colorWrite = false;
-        precip.material.depthWrite = false;
-        splash.material.colorWrite = false;
-        splash.material.depthWrite = false;
-        precip.geometry.instanceCount = 1;
-        splash.geometry.instanceCount = 1;
+        for (const { geometry, material } of saved) {
+          material.colorWrite = material.depthWrite = false;
+          geometry.instanceCount = 1;
+        }
         renderer.render(warmScene, warmCam);
       } finally {
-        precip.material.colorWrite = prevPrecipColorWrite;
-        precip.material.depthWrite = prevPrecipDepthWrite;
-        splash.material.colorWrite = prevSplashColorWrite;
-        splash.material.depthWrite = prevSplashDepthWrite;
-        precip.geometry.instanceCount = prevPrecipCount;
-        splash.geometry.instanceCount = prevSplashCount;
+        for (const { geometry, material, count, colorWrite, depthWrite } of saved) {
+          material.colorWrite = colorWrite;
+          material.depthWrite = depthWrite;
+          geometry.instanceCount = count;
+        }
         renderer.shadowMap.autoUpdate = prevShadowAuto;
         renderer.shadowMap.needsUpdate = prevShadowNeeds;
         renderer.shadowMap.type = prevShadowType;
@@ -511,12 +505,12 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     this.prewarmPromise = null;
     this.prewarmedRenderer = renderer;
     this.prewarmKey = key;
-    this.createLayers();
     const warmScene = new THREE.Scene();
-    const precipClone = new THREE.Mesh(this.precipLayer!.geometry, this.precipLayer!.material);
-    const splashClone = new THREE.Mesh(this.splashLayer!.geometry, this.splashLayer!.material);
-    precipClone.frustumCulled = splashClone.frustumCulled = false;
-    warmScene.add(precipClone, splashClone);
+    for (const { geometry, material } of this.getLayers()) {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.frustumCulled = false;
+      warmScene.add(mesh);
+    }
     // Three keys even unlit particles on the light and shadow counts. Keep the
     // isolated draw on the live program without rendering any attached meshes.
     warmScene.fog = sceneRoot?.fog ?? null;
@@ -568,29 +562,25 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     delete (this.group.userData as { __ashfoxWeatherPrewarm?: unknown }).__ashfoxWeatherPrewarm;
     this.unsubscribeBudget();
     this.budget.reserveWeather(0);
-    for (const layer of [this.precipLayer, this.splashLayer]) {
-      if (!layer) continue;
+    for (const layer of this.layers ?? []) {
       layer.geometry.dispose();
       disposeWorldPassMaterial(layer.material);
     }
-    this.precipLayer = undefined;
-    this.splashLayer = undefined;
+    this.layers = undefined;
     this.occlusion.dispose();
     this.group.removeFromParent();
     this.group.clear();
   }
 
-  private setLayerState(layer: WeatherLayer | undefined, intensity: number, count: number): void {
-    if (!layer) return;
+  private setLayerState(layer: WeatherMesh, intensity: number, count: number): void {
     layer.material.uniforms.uIntensity!.value = count > 0 ? intensity : 0;
     layer.geometry.instanceCount = count;
-    layer.mesh.visible = count > 0;
+    layer.visible = count > 0;
   }
 
   private hideLayers(): void {
     this.budget.reserveWeather(0);
-    this.setLayerState(this.precipLayer, 0, 0);
-    this.setLayerState(this.splashLayer, 0, 0);
+    if (this.layers) for (const layer of this.layers) this.setLayerState(layer, 0, 0);
     this.shared.lampCount.value = 0;
     this.visibleParticles = this.visibleSplashes = this.drawCalls = 0;
   }
@@ -684,32 +674,17 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     }
   }
 
-  private createLayers(): void {
-    if (!this.precipLayer) {
-      this.precipLayer = createWeatherLayer('ashfoxWorldWeather_precip', this.shared, 0);
-    }
-    if (!this.splashLayer) {
-      this.splashLayer = createWeatherLayer('ashfoxWorldWeather_splashes', this.shared, 2);
-      const su = this.splashLayer.material.uniforms;
-      (su.uSize!.value as THREE.Vector2).set(
-        WEATHER_TUNING.splashWidth * 0.72,
-        WEATHER_TUNING.splashHeight * 0.72,
-      );
-      (su.uColor!.value as THREE.Color).set(WEATHER_TUNING.splashColorHex);
-      su.uAlpha!.value = WEATHER_TUNING.splashAlpha * 0.55;
-    }
+  private getLayers() {
+    return (this.layers ??= [
+      createWeatherLayer(this.shared, false),
+      createWeatherLayer(this.shared, true),
+    ] as const);
   }
 
-  private ensureLayers(): void {
-    this.createLayers();
-    if (this.precipLayer!.mesh.parent !== this.group) this.group.add(this.precipLayer!.mesh);
-    if (this.splashLayer!.mesh.parent !== this.group) this.group.add(this.splashLayer!.mesh);
-  }
-
-  private applyPrecipPreset(kind: Exclude<WorldPrecipKind, 'none'>): void {
+  private applyPrecipPreset(precip: WeatherMesh, kind: Exclude<WorldPrecipKind, 'none'>): void {
     const w = WEATHER_TUNING;
     const preset = this.effects[kind] ?? undefined;
-    const u = this.precipLayer!.material.uniforms;
+    const u = precip.material.uniforms;
     const isRain = kind === 'rain';
     u.uSoftFade!.value = preset?.softFade ?? w.defaultSoftFade;
     u.uMode!.value = isRain ? 0 : 1;
@@ -739,9 +714,11 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
       this.hideLayers();
       return;
     }
-    this.ensureLayers();
+    const layers = this.getLayers();
+    for (const layer of layers) if (layer.parent !== this.group) this.group.add(layer);
+    const [precip, splash] = layers;
     if (this.appliedKind !== kind) {
-      this.applyPrecipPreset(kind);
+      this.applyPrecipPreset(precip, kind);
       this.appliedKind = kind;
     }
     const isRain = kind === 'rain';
@@ -753,8 +730,8 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
           )
         : 0;
     const precipCount = Math.max(1, total - splashCount);
-    this.setLayerState(this.precipLayer!, intensity, precipCount);
-    this.setLayerState(this.splashLayer, intensity, splashCount);
+    this.setLayerState(precip, intensity, precipCount);
+    this.setLayerState(splash, intensity, splashCount);
     this.visibleParticles = precipCount + splashCount;
     this.visibleSplashes = splashCount;
     this.drawCalls = splashCount > 0 ? 2 : 1;
