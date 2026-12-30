@@ -50,7 +50,6 @@ import {
   reportValueDiags,
   type AssemblyContext,
   type AssemblyEntry,
-  type BuildState,
   type LowerScope,
 } from './scope';
 
@@ -65,7 +64,7 @@ interface StyleBody {
   readonly depth: number;
 }
 interface ChartResolver {
-  readonly resolve: (state: BuildState, chart: SourceChart) => ProgramTextureChart;
+  readonly resolve: (owner: AssemblyEntry, chart: SourceChart) => ProgramTextureChart;
   readonly stylePath: AssetUnloweredTextureSource['stylePath'];
 }
 
@@ -141,12 +140,12 @@ const indexStyleSources = (
 
 const resolveGrain = (
   context: AssemblyContext,
-  state: BuildState,
+  owner: AssemblyEntry,
   value: ProgramExpr,
 ): GrainRecipe | null => {
   if (value.kind !== 'name') {
     context.issue(
-      state.path,
+      owner.path,
       value.span,
       'asset.texture.invalid-grain',
       'Grain must name a grain resource or none.',
@@ -155,7 +154,7 @@ const resolveGrain = (
   }
   if (value.value === 'none') return NEUTRAL_GRAIN;
   const declaration = context.resolve(
-    state,
+    owner,
     { kind: 'qualified-name', segments: value.value.split('.'), span: value.span },
     'grain',
   )?.declaration;
@@ -164,46 +163,46 @@ const resolveGrain = (
 
 const bindGrain = (
   context: AssemblyContext,
-  state: BuildState,
+  owner: AssemblyEntry,
   statement: ProgramChartStatement,
 ): ProgramChartStatement => {
   if (statement.kind === 'face') {
-    const statements = statement.statements.map((s) => bindGrain(context, state, s));
+    const statements = statement.statements.map((s) => bindGrain(context, owner, s));
     return statements.some((s, i) => s !== statement.statements[i])
       ? { ...statement, statements }
       : statement;
   }
   if (statement.kind !== 'property' || statement.name !== 'grain') return statement;
   const { value, span } = statement;
-  return { kind: 'grain', value, recipe: resolveGrain(context, state, value), seed: null, span };
+  return { kind: 'grain', value, recipe: resolveGrain(context, owner, value), seed: null, span };
 };
 
 const bindGrainStatement = (
   context: AssemblyContext,
-  state: BuildState,
+  owner: AssemblyEntry,
   statement: ProgramTextureStatement,
 ): ProgramTextureStatement =>
   statement.kind === 'grain'
-    ? { ...statement, recipe: resolveGrain(context, state, statement.value) }
+    ? { ...statement, recipe: resolveGrain(context, owner, statement.value) }
     : statement;
 
 const bindBodyReferences = (
   context: AssemblyContext,
-  state: BuildState,
+  owner: AssemblyEntry,
   body: ChartBody,
 ): ChartBody => {
   let maskCount = 0;
   const statements = body.statements.map((statement): ProgramChartStatement => {
-    if (statement.kind !== 'mask') return bindGrain(context, state, statement);
+    if (statement.kind !== 'mask') return bindGrain(context, owner, statement);
     if (++maskCount === 2)
       context.issue(
-        state.path,
+        owner.path,
         statement.span,
         'asset.chart-coverage-mismatch',
         'A chart or style may declare a mask only once.',
       );
     if (statement.source.kind === 'inline') return statement;
-    const declaration = context.resolve(state, statement.source, 'mask')?.declaration;
+    const declaration = context.resolve(owner, statement.source, 'mask')?.declaration;
     return declaration?.kind === 'mask'
       ? { ...statement, source: { kind: 'inline', shapes: declaration.shapes } }
       : statement;
@@ -223,7 +222,6 @@ const buildStyleBody = (statements: ChartStatements, depth: number): StyleBody =
 
 export const resolveStyles = (
   context: AssemblyContext,
-  states: ReadonlyMap<string, BuildState>,
   styles: readonly { entry: AssemblyEntry }[],
 ): ChartResolver => {
   const sources = new WeakMap<SourceSpan, string>();
@@ -255,13 +253,12 @@ export const resolveStyles = (
       return null;
     }
     active.add(entry);
-    const state = states.get(entry.symbol.modulePath)!;
-    const target = style.parent && context.resolve(state, style.parent, 'style');
+    const target = style.parent && context.resolve(entry, style.parent, 'style');
     const parent = target ? visit(target) : null;
     active.delete(entry);
     const depth = (parent?.depth ?? 0) + 1;
     if (depth > 3) depthError();
-    const body = bindBodyReferences(context, state, style);
+    const body = bindBodyReferences(context, entry, style);
     indexStyleSources(sources, entry.path, body.statements);
     const statements = parent
       ? mergeStyleBody(parent, body, (c) => context.chargeTree(entry.path, style.span, c))
@@ -274,16 +271,16 @@ export const resolveStyles = (
   for (const { entry } of styles) visit(entry);
   return {
     stylePath: sources.get.bind(sources),
-    resolve: (state, chart) => {
-      const body = bindBodyReferences(context, state, chart);
-      const entry = chart.parent && context.resolve(state, chart.parent, 'style');
+    resolve: (owner, chart) => {
+      const body = bindBodyReferences(context, owner, chart);
+      const entry = chart.parent && context.resolve(owner, chart.parent, 'style');
       const base = entry ? cache.get(entry) : undefined;
-      const charge = (count: number) => context.chargeTree(state.path, chart.span, count);
+      const charge = (count: number) => context.chargeTree(owner.path, chart.span, count);
       const statements = base ? mergeStyleBody(base, body, charge) : body.statements;
       if (base && statements === base.statements) charge(base.weight);
       if (base && chart.layout === 'flat' && statements.some((s) => s.kind === 'face'))
         context.issue(
-          state.path,
+          owner.path,
           chart.span,
           'asset.invalid-scope',
           'Flat charts cannot inherit face scopes.',
@@ -465,9 +462,9 @@ export const buildSurface = (
   let textureSource: AssetUnloweredTextureSource | null = null;
   if (decl.texture !== null) {
     const statements = decl.texture.statements.map((item) => {
-      if (item.kind === 'chart') return resolveChart.resolve(s.state, item);
+      if (item.kind === 'chart') return resolveChart.resolve(entry, item);
       if (item.kind !== 'stamp-decl' || item.source.kind === 'inline')
-        return bindGrainStatement(s.context, s.state, item);
+        return bindGrainStatement(s.context, entry, item);
       const { target, args } = item.source;
       const tpl = s.resolve(target, 'stamp')?.declaration;
       if (tpl?.kind !== 'stamp') return item;

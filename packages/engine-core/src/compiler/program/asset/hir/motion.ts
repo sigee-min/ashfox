@@ -970,9 +970,12 @@ const resolvePose = (
   key: AssetPoseKeyDecl,
 ): string => {
   const poseId = key.pose.segments.join('.');
-  if (poses[poseId]) return poseId;
   const local = key.pose.segments.length === 1 && !s.state.direct.has(poseId);
-  const symbol = local ? s.state.symbols.get(poseId)?.symbol : s.resolve(key.pose, 'pose')?.symbol;
+  const known = !local || s.state.symbols.get(poseId)?.symbol.kind === 'pose';
+  const symbol = known
+    ? s.resolve(key.pose, poses[poseId] ? undefined : 'pose')?.symbol
+    : undefined;
+  if (poses[poseId]) return poseId;
   const shared = symbol && modulePoses[symbol.key];
   if (!shared) {
     if (local) s.badProp(key.span, `Unknown pose "${poseId}" in motion or module.`);

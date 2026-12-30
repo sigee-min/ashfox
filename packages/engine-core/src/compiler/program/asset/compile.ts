@@ -16,12 +16,7 @@ import {
   previewCameraAliases,
   type RawDeclaredPreview,
 } from '../../../project/directory/previewDecl';
-import type {
-  AssetDeclaration,
-  AssetDiagnostic,
-  AssetQualifiedName,
-} from '../../../project/program/asset/contract';
-import type { ProgramExpr } from '../../../project/program/syntax/contract';
+import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import { DEFAULT_TRAITS, type AssetTraits } from '../../../project/program/syntax/schemas';
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
@@ -49,14 +44,14 @@ import { finalizeCompiledModel, lowerIndexedAssetGeometry } from './geometry';
 import { buildAssetHir } from './hir';
 import { instantiateAsset } from './instantiate';
 import {
-  directNames,
+  declarationKey,
   failWithDiagnostics,
   rootDiagnostic,
   geometryFailureDiagnostic,
   mapWorkspaceDiagnostics,
   rootLocationOf,
-  type AssetSymbolId,
   type CompileAssetWorkspaceFailure,
+  type HirReferences,
   type InstantiatedAssetIr,
   type TypedAssetAssembly,
   type TypedAssetHir,
@@ -65,142 +60,8 @@ import {
 import { lowerAssetRigAndMotions } from './rig';
 import { planMotionExpressions, validateMotionExpressionRefs } from './rigExpression';
 import { lowerAssetTextures } from './texturePlan';
-import { isFillToneProperty } from './textureBinding';
-import { dottedExprName, exprChildren } from './value';
 
-// ── Reference & hygiene walking ──────────────────────────────────────────────────────────────
-
-const declarationKey = (fileKey: string, kind: AssetDeclaration['kind'], id: string): string =>
-  `${fileKey}\u0000${kind}\u0000${id}`;
-
-interface FileRefSet {
-  readonly direct: ReadonlySet<string>;
-  readonly aliases: Set<string>;
-  readonly dependencies: Set<string>;
-  readonly localKey: string;
-  readonly symbols: ReadonlyMap<string, ReadonlyMap<string, string>>;
-  readonly fileImports: ReadonlyMap<string, string>;
-}
-
-const EXPR_KINDS = new Set([
-  'number',
-  'string',
-  'boolean',
-  'color',
-  'name',
-  'member',
-  'unary',
-  'binary',
-  'vector',
-  'call',
-]);
-
-const recordDottedRef = (name: string, refs: FileRefSet): void => {
-  const [head = '', member] = name.split('.', 2);
-  if (member === undefined) return;
-  const target = refs.fileImports.get(head);
-  if (target !== undefined) refs.aliases.add(head);
-  const id = target === undefined || refs.direct.has(head) ? head : member;
-  const key = id && refs.symbols.get(target ?? refs.localKey)?.get(id);
-  if (key) refs.dependencies.add(key);
-};
-
-const walkQName = (
-  qname: AssetQualifiedName | null | undefined,
-  refs: FileRefSet,
-): string | undefined => {
-  if (!qname) return;
-  const alias = qname.segments[0]!;
-  if (qname.segments.length === 1 && !refs.direct.has(alias)) return refs.localKey;
-  const target = refs.fileImports.get(alias);
-  if (target !== undefined) refs.aliases.add(alias);
-  return target;
-};
-
-const recordQNameDep = (qname: AssetQualifiedName | null | undefined, refs: FileRefSet): void => {
-  const file = walkQName(qname, refs);
-  const key =
-    file !== undefined && qname ? refs.symbols.get(file)?.get(qname.segments.at(-1)!) : '';
-  if (key) refs.dependencies.add(key);
-};
-
-/** Pose keys, track bindings and grain recipes can reference module declarations. */
-const recordNameDep = (node: Record<string, unknown>, refs: FileRefSet): void => {
-  if (node.kind === 'pose-key') {
-    recordQNameDep(node.pose as AssetQualifiedName, refs);
-    return;
-  }
-  if (node.kind === 'track-binding') {
-    recordQNameDep(node.tracks as AssetQualifiedName, refs);
-    return;
-  }
-  if (node.kind !== 'grain' && !(node.kind === 'property' && node.name === 'grain')) return;
-  const value = node.value as ProgramExpr | undefined;
-  if (value?.kind !== 'name') return;
-  const segments = value.value.split('.');
-  recordQNameDep({ kind: 'qualified-name', segments, span: value.span }, refs);
-};
-
-const recordExprDep = (expr: ProgramExpr, refs: FileRefSet): void => {
-  if (expr.kind === 'call') {
-    const symbols =
-      expr.name === 'bind' ? expr.args : expr.name === 'ramp' ? expr.args.slice(1) : [];
-    for (const arg of symbols) {
-      const name = dottedExprName(arg);
-      if (name)
-        recordQNameDep({ kind: 'qualified-name', segments: name.split('.'), span: arg.span }, refs);
-    }
-  } else if (expr.kind === 'name' || expr.kind === 'member') {
-    const dotted = dottedExprName(expr);
-    if (dotted !== null) recordDottedRef(dotted, refs);
-  }
-};
-
-const walkAst = (value: unknown, refs: FileRefSet, scope?: unknown): void => {
-  if (value === null || typeof value !== 'object') return;
-  if (Array.isArray(value)) {
-    for (const item of value) if (!isFillToneProperty(scope, item)) walkAst(item, refs);
-    return;
-  }
-  const node = value as Record<string, unknown>;
-  const kind = node.kind;
-  if (typeof kind === 'string' && EXPR_KINDS.has(kind)) {
-    const expr = value as ProgramExpr;
-    recordExprDep(expr, refs);
-    for (const child of exprChildren(expr)) walkAst(child, refs);
-    return;
-  }
-  if (kind === 'tone' || kind === 'qualified-name') return;
-  if (kind === 'mask') {
-    const source = node.source as { readonly kind?: string } | undefined;
-    if (source?.kind === 'qualified-name') recordQNameDep(source as AssetQualifiedName, refs);
-    return;
-  }
-  if (kind === 'stamp-decl') {
-    const source = node.source as { readonly kind?: string; readonly target?: AssetQualifiedName };
-    if (source?.kind === 'reference') walkQName(source.target, refs);
-    return;
-  }
-  if (kind === 'style' || kind === 'chart')
-    recordQNameDep(node.parent as AssetQualifiedName | null, refs);
-  recordNameDep(node, refs);
-  for (const key of Object.keys(node)) if (key !== 'span') walkAst(node[key], refs, kind);
-};
-
-const declQNames = (decl: AssetDeclaration): readonly (AssetQualifiedName | null | undefined)[] => {
-  if (decl.kind === 'rig-contract') return decl.sockets.map((s) => s.contract);
-  if (decl.kind === 'skeleton') return [decl.implements];
-  if (decl.kind === 'surface') return [decl.contract];
-  if (decl.kind === 'motion' || decl.kind === 'pose') return [decl.rig];
-  if (decl.kind === 'component') return decl.ports.map((p) => p.type);
-  if (decl.kind === 'asset')
-    return [
-      decl.skeleton,
-      ...decl.motions.map((m) => m.binding),
-      ...decl.uses.map((u) => u.component),
-    ];
-  return [];
-};
+// ── Hook metadata ────────────────────────────────────────────────────────────────────────────
 
 const collectEquipment = (
   file: WorkspaceCompilationFile,
@@ -232,45 +93,6 @@ const collectEquipment = (
       span: { start: decl.span.start, end: decl.span.end },
     });
   }
-};
-
-const collectFileRefs = (
-  file: WorkspaceCompilationFile,
-  fileImports: ReadonlyMap<string, string>,
-  symbols: FileRefSet['symbols'],
-  dependencies: Map<string, ReadonlySet<string>>,
-  armorMetas: ParsedArmorPieceMeta[],
-  twoHanded: Map<string, SourceSpan>,
-): ReadonlySet<string> => {
-  const localKey = file.identity.key;
-  const direct = directNames(file);
-  const aliases = new Set<string>();
-  for (const decl of file.unit.declarations) {
-    if (decl.kind === 'mask' || decl.kind === 'stamp') continue;
-    const refs: FileRefSet = {
-      direct,
-      aliases,
-      dependencies: new Set(),
-      localKey,
-      symbols,
-      fileImports,
-    };
-    for (const qname of declQNames(decl)) walkQName(qname, refs);
-    walkAst(decl, refs);
-    if (refs.dependencies.size)
-      dependencies.set(declarationKey(localKey, decl.kind, decl.id), refs.dependencies);
-  }
-  if (file.unit.kind === 'asset') {
-    for (const alias of previewCameraAliases(file.unit.previews)) aliases.add(alias);
-    if (file.unit.look.preset.kind === 'design') aliases.add(file.unit.look.preset.alias);
-  }
-  const parsedHooks = parseHooksSource(file.source, file.identity.path, {
-    allowHostStatements: true,
-  }).unit;
-  for (const alias of collectUsedHookAliases(parsedHooks))
-    if (fileImports.has(alias)) aliases.add(alias);
-  collectEquipment(file, parsedHooks.meta, armorMetas, twoHanded);
-  return aliases;
 };
 
 // ── Armor contract validation ────────────────────────────────────────────────────────────────
@@ -432,88 +254,48 @@ const checkArmorContracts = (
 
 // ── Hygiene checks ───────────────────────────────────────────────────────────────────────────
 
-const addHirSymbolDeps = (
-  symbolKey: string,
+const indexHygieneReferences = (
+  closure: WorkspaceCompilationClosure,
   hir: TypedAssetHir,
-  enqueue: (sym: AssetSymbolId | undefined) => void,
-): void => {
-  const asset = hir.assets[symbolKey];
-  if (asset) {
-    enqueue(asset.skeleton);
-    asset.motions.forEach(enqueue);
-    for (const u of asset.uses) {
-      enqueue(u.component);
-      Object.values(u.portBindings).forEach(enqueue);
-    }
-    return;
-  }
-  enqueue(hir.skeletons[symbolKey]?.reference);
-  const rig = hir.rigs[symbolKey];
-  if (rig) Object.values(rig.sockets).forEach((s) => enqueue(s.contract));
-  const comp = hir.components[symbolKey];
-  if (comp) comp.ports.forEach((p) => enqueue(p.type));
-  enqueue(
-    hir.skeletons[symbolKey]?.rig.symbol ??
-      hir.motions[symbolKey]?.rig ??
-      hir.surfaces[symbolKey]?.contract,
-  );
-};
-
-const indexHygieneReferences = (closure: WorkspaceCompilationClosure, hir: TypedAssetHir) => {
-  const symbols = new Map<string, Map<string, string>>();
+  { aliases }: HirReferences,
+) => {
   const roots = new Set<string>();
-  for (const file of closure.files) {
-    const locals = new Map<string, string>();
-    symbols.set(file.identity.key, locals);
-    for (const decl of file.unit.declarations) {
-      const key = declarationKey(file.identity.key, decl.kind, decl.id);
-      locals.set(decl.id, key);
-      if (
-        (file.unit.kind === 'module' && decl.exported) ||
-        (decl.kind === 'design' && decl.checks.length)
-      )
-        roots.add(key);
-    }
-  }
-  const dependencies = new Map<string, ReadonlySet<string>>();
-  const aliases = new Map<string, ReadonlySet<string>>();
   const armorMetas: ParsedArmorPieceMeta[] = [];
   const twoHanded = new Map<string, SourceSpan>();
   for (const file of closure.files) {
-    const modImports = new Map(Object.entries(hir.modules[file.identity.key]?.imports ?? {}));
-    aliases.set(
-      file.identity.key,
-      collectFileRefs(file, modImports, symbols, dependencies, armorMetas, twoHanded),
-    );
+    const { unit, identity } = file;
+    const used = aliases.get(identity.key)!;
+    const imports = hir.modules[identity.key]!.imports;
+    for (const decl of unit.declarations)
+      if (
+        (unit.kind === 'module' && decl.exported) ||
+        (decl.kind === 'design' && decl.checks.length)
+      )
+        roots.add(declarationKey(identity.key, decl.kind, decl.id));
+    if (unit.kind === 'asset') {
+      for (const alias of previewCameraAliases(unit.previews)) used.add(alias);
+      const { preset } = unit.look;
+      if (preset.kind === 'design') {
+        used.add(preset.alias);
+        const target = imports[preset.alias];
+        if (target) roots.add(declarationKey(target, 'design', preset.design));
+      }
+    }
+    const hooks = parseHooksSource(file.source, identity.path, { allowHostStatements: true }).unit;
+    for (const alias of collectUsedHookAliases(hooks)) used.add(alias);
+    collectEquipment(file, hooks.meta, armorMetas, twoHanded);
   }
-  const { unit, identity } = closure.root;
-  if (unit.kind === 'asset' && unit.look.preset.kind === 'design') {
-    const target = hir.modules[identity.key]?.imports[unit.look.preset.alias];
-    const look = target && symbols.get(target)?.get(unit.look.preset.design);
-    if (look) roots.add(look);
-  }
-  return { roots, dependencies, aliases, armorMetas, twoHanded };
+  return { roots, armorMetas, twoHanded };
 };
 
 const collectReachableSymbols = (
   hir: TypedAssetHir,
-  index: ReturnType<typeof indexHygieneReferences>,
+  roots: ReadonlySet<string>,
+  { dependencies }: HirReferences,
 ): ReadonlySet<string> => {
-  const seen = new Set([...index.roots, ...Object.keys(hir.assets)]);
-  const queue = [...seen];
-  const enqueue = (key: string): void => {
-    if (seen.has(key)) return;
-    seen.add(key);
-    queue.push(key);
-  };
-  const enqueueSym = (sym: AssetSymbolId | undefined): void => {
-    if (sym) enqueue(sym.key);
-  };
-  while (queue.length > 0) {
-    const key = queue.pop()!;
-    addHirSymbolDeps(key, hir, enqueueSym);
-    index.dependencies.get(key)?.forEach(enqueue);
-  }
+  const seen = new Set([...roots, ...Object.keys(hir.assets)]);
+  // A set visits the members added while it is walked.
+  for (const key of seen) dependencies.get(key)?.forEach((target) => seen.add(target));
   return seen;
 };
 
@@ -561,9 +343,10 @@ const reportUnusedInFile = (
 const checkAssetHygiene = (
   closure: WorkspaceCompilationClosure,
   hir: TypedAssetHir,
+  references: HirReferences,
 ): readonly AssetDiagnostic[] => {
   const out: AssetDiagnostic[] = [];
-  const index = indexHygieneReferences(closure, hir);
+  const index = indexHygieneReferences(closure, hir, references);
   for (const asset of Object.values(hir.assets)) {
     const span = index.twoHanded.get(asset.symbol.modulePath);
     if (!span) continue;
@@ -583,14 +366,14 @@ const checkAssetHygiene = (
     const edge = closure.imports.find(
       (e) => e.importer.key === file && e.target.key === symbol.modulePath,
     );
-    if (edge) index.aliases.set(file, new Set([...(index.aliases.get(file) ?? []), edge.alias]));
+    if (edge) references.aliases.get(file)?.add(edge.alias);
   });
-  const reachable = collectReachableSymbols(hir, index);
+  const reachable = collectReachableSymbols(hir, index.roots, references);
   for (const file of closure.files) {
     reportUnusedInFile(
       file,
       file.identity.key === closure.root.identity.key,
-      index.aliases.get(file.identity.key)!,
+      references.aliases.get(file.identity.key)!,
       reachable,
       out,
     );
@@ -667,7 +450,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   });
   const hir = buildAssetHir(closure);
   if (!hir.ok) return failWith(hir.diagnostics);
-  const hygiene = checkAssetHygiene(closure, hir.hir);
+  const hygiene = checkAssetHygiene(closure, hir.hir, hir.references);
   if (hygiene.length > 0) return failWith(hygiene);
   const instantiated = instantiateAsset(hir.hir);
   if (!instantiated.ok) return failWith(instantiated.diagnostics);
