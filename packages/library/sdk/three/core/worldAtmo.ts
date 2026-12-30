@@ -1775,7 +1775,7 @@ export function createAshfoxWorldAtmosphere(
     fog.color.setRGB(gradeMie.x, gradeMie.y, gradeMie.z).multiplyScalar(gain);
     if (renderer) {
       renderer.toneMappingExposure = gain;
-      renderer.setClearColor(fog.color, 1);
+      renderer.setClearColor(fog.color, Number(sky.visible));
     }
   };
   let worldRoot: THREE.Object3D | null = null;
