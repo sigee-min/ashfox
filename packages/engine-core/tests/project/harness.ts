@@ -5,7 +5,7 @@ import {
   compileDirectoryWorkspace,
   encodeCanonicalPng,
   exportProductionProjectResolved,
-  openAssetProject,
+  openCompiledModelProject,
   rasterizeTexture,
   type GameSoundVariant,
 } from '../../src';
@@ -32,13 +32,12 @@ export const exportModelProductToGlb = async (
   } = {},
 ) => {
   const modelPath = options.modelPath ?? 'main';
-  const opened = openAssetProject({
-    workspace: prod.workspace,
-    entry: prod.entry,
-    identity: { id: modelPath, revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
+  const opened = openCompiledModelProject(prod, {
+    id: modelPath,
+    revision: 'r1',
+    createdAt: '2026-01-01T00:00:00.000Z',
   });
-  assert.equal(opened.ok, true);
-  if (!opened.ok) throw new Error('open failed');
+  assert.ok(opened.ok, opened.ok ? '' : JSON.stringify(opened.diagnostics));
   const doc = opened.project.document;
   const textures = new Map(Object.values(doc.textures).map((t) => [t.source.key, t]));
   const bundle = await exportProductionProjectResolved(
