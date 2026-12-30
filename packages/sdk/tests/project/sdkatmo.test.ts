@@ -267,6 +267,16 @@ const run = async (): Promise<void> => {
   assert.deepEqual(okLook.fog, { color: '#b2cbd9', density: 0, heightFalloff: 0.018 });
   assert.equal(atmosphereFromLook(okLook).fogDensity, 0);
   const { planet } = atmosphereFromLook(okLook);
+  const shell = (atmosphereRadiusKm: number) => ({
+    ...planet,
+    radiusKm: 0.03125,
+    ozonePeakKm: 0.1,
+    atmosphereRadiusKm,
+  });
+  assert.deepEqual(
+    readResolvedLook({ ...okLook, planet: shell(0.23125002) }).planet,
+    shell(0.23125002),
+  );
   for (const field of ['sunRadiusRad', 'refractionRad'] as const) {
     const compile = (angle: number) =>
       field === 'sunRadiusRad' ? cRes('', angle) : cRes('', undefined, angle);
@@ -282,6 +292,8 @@ const run = async (): Promise<void> => {
     [3400, 0.004, [0.028, 0.013, 0.006]],
   );
   for (const change of [
+    shell(0.23124999),
+    shell(0.23125),
     { radiusKm: 3470 },
     { mieExtinctionPerKm: 0 },
     { rayleighPerKm: [0, 0, -1] },
