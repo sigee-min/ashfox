@@ -168,7 +168,7 @@ const of = (scale: F.ZoneScale, rest: Partial<In> & Pick<In, 'paths'>, cover = 0
   const zone = { id: 'z', scale, cover: curve(cover), loops: 0 };
   return { seed: 7, tileBlocks: 64, maxCutFill: 2, walkWidth: 1, zone, ...rest };
 };
-const sq = (id = 'h', x = 0, n = 7) => ({ id, size: [n, n] as const, center: { x, z: 0 } });
+const sq = (id = 'h', x = 0, n = 7, z = 0) => ({ id, size: [n, n] as const, center: { x, z } });
 const south = { dx: 0, dz: 1 } as const;
 /** A door in the middle of the south side. */
 const gate = (sizeX: number, sizeZ: number): F.DoorSocket => ({
@@ -194,7 +194,6 @@ const ends = { paths: [main], plazas: [sq('pW', -12, 5), sq('pE', 12, 5)] };
 const way = { ...ends, paths: [main, path('l', 'local', 'pW', 'pE')] };
 const g0 = g();
 const wide = g(undefined, 96);
-const vast = g(undefined, 128);
 const slope = g((x, z) => [1, ((x + 24) >> 1) + ((z + 24) >> 2)]);
 const pond = g((x, z) => (x * x + z * z <= 16 ? [0, 0, 2] : [1, 0]));
 const river = g((x) => (x >= 2 && x <= 5 ? [0, 0, 1] : [1, 0]));
@@ -240,7 +239,6 @@ const off = (r: Ok, l: F.StreetLot) => {
 const nearSquare = (r: Ok) =>
   new Set(houses(r).map((l) => l.entryNormal.dz)).size > 1 &&
   houses(r).every((l) => Math.hypot(l.entryCell.x, l.entryCell.z) < 20);
-const depth = (b: F.Bounds2) => [-b.minZ, b.maxZ];
 const short = (r: Ok) =>
   r.edges.find((e) => e.pathId === 'b')!.centerline.length < 24 &&
   r.squares.some((q) => q.kind === 'end' && q.pathId === 'b');
@@ -395,8 +393,11 @@ const asked = of('medium', {
   paths: [main],
   plazas: [sq('pW', -14, 5), { ...sq('pE', 4, 5), tolerance: 24 }],
 });
-/** A stream that runs slantwise between two squares. */
-const slant = g((x, z) => (Math.abs(x + z) <= 1 ? [0, 0, 1] : [1, 0]));
+const diagonal = of('medium', {
+  paths: [path('m', 'central', 'pE', 'pW')],
+  plazas: [sq('pW', -12, 5, -10), sq('pE', 12, 5, 10)],
+});
+const slant = g((x, z) => (Math.abs(x + z) <= 1 ? [0, 10, 1] : [1, 10]));
 type Case = [string, F.UsableGrid, In, RegExp | ((r: Ok, input: In) => boolean)];
 const cases: Case[] = [
   ['the water side of a named street', quay, sided('water'), looking(-1)],
@@ -494,7 +495,7 @@ const cases: Case[] = [
   ['a square moves to where its house fits', spit, hosting, (r) => r.movedPlazas?.[0]!.dx! > 8],
   ['a square stays where a street reaches', sea, overWide, (r) => !bridged(r)],
   ['a square keeps to its side of the water', beck, asked, (r) => r.movedPlazas?.[0]!.dx! > 0],
-  ['a bridge over a slanting stream', slant, of('medium', ends), bridged],
+  ['a bridge over a slanting stream', slant, diagonal, above],
   ['deck above deep water', deep, of('medium', ends), above],
   ['dry way', ford, of('medium', ends), (r) => !bridged(r)],
   ['dry way round a bay', bay, of('small', { paths: lane }), (r) => !bridged(r)],
