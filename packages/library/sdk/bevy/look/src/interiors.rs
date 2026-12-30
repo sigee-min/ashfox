@@ -377,6 +377,7 @@ impl RoomLighting {
         at: &GlobalTransform,
         plan: &AshfoxLookPlan,
         rows: &mut Vec<Vec4>,
+        base: f32,
     ) -> [Vec4; 2] {
         // One skip range per placement. These bounds only cull candidates.
         let start = rows.len();
@@ -495,9 +496,12 @@ impl RoomLighting {
                 rows.extend([point.extend(l.radius), power.extend(l.flicker)]);
             }
             let indirect = incoming / (surfaces.area * PI);
-            receiver.finish(rows, plan, first, surfaces.diffuse(flux), indirect);
+            receiver.finish(rows, plan, base, first, surfaces.diffuse(flux), indirect);
         }
-        [low.extend(start as f32), high.extend(rows.len() as f32)]
+        [
+            low.extend(base + start as f32),
+            high.extend(base + rows.len() as f32),
+        ]
     }
 }
 
@@ -550,15 +554,16 @@ impl Receiver {
         self,
         rows: &mut [Vec4],
         plan: &AshfoxLookPlan,
+        base: f32,
         first: usize,
         (gain, illuminance): (f32, f32),
         indirect: Vec3,
     ) {
         let albedo = Vec3::from_array(plan.environment.ground_bounce_linear) * gain;
-        rows[self.start].w = rows.len() as f32;
-        rows[self.start + 1].w = self.portals as f32;
+        rows[self.start].w = base + rows.len() as f32;
+        rows[self.start + 1].w = base + self.portals as f32;
         // The first pass is direct. Only subsequent room returns light a shadow.
-        rows[self.start + 2] = Vec3::splat(gain - 1.).extend(first as f32);
+        rows[self.start + 2] = Vec3::splat(gain - 1.).extend(base + first as f32);
         rows[self.start + 3] = (indirect * albedo).extend(illuminance);
     }
 }
@@ -599,6 +604,20 @@ struct Field {
 pub(crate) struct RoomWrites(std::sync::Mutex<Vec<RoomWrite>>);
 type RoomWrite = (Handle<Image>, usize, Vec<u8>);
 
+const ROOM_WIDTH: usize = 256;
+const TEXEL_BYTES: usize = size_of::<Vec4>();
+
+fn room_bytes(rows: &[Vec4], texels: usize) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(texels * TEXEL_BYTES);
+    bytes.extend(
+        rows.iter()
+            .flat_map(|v| v.to_array())
+            .flat_map(f32::to_ne_bytes),
+    );
+    bytes.resize(texels * TEXEL_BYTES, 0);
+    bytes
+}
+
 pub(crate) fn upload_rooms(
     writes: bevy::render::Extract<bevy::prelude::Res<RoomWrites>>,
     images: bevy::prelude::Res<
@@ -606,32 +625,29 @@ pub(crate) fn upload_rooms(
     >,
     queue: bevy::prelude::Res<bevy::render::renderer::RenderQueue>,
 ) {
-    use bevy::render::render_resource::{Origin3d, TexelCopyBufferLayout};
+    use bevy::render::render_resource::TexelCopyBufferLayout;
     for (handle, mut offset, bytes) in writes.0.lock().unwrap().drain(..) {
         let Some(image) = images.get(handle.id()) else {
             continue;
         };
         let mut data = bytes.as_slice();
         while !data.is_empty() {
-            let width = (256 - offset % 256).min(data.len() / 16);
+            let width = (ROOM_WIDTH - offset % ROOM_WIDTH).min(data.len() / TEXEL_BYTES);
             let mut target = image.texture.as_image_copy();
-            target.origin = Origin3d {
-                x: (offset % 256) as u32,
-                y: (offset / 256) as u32,
-                z: 0,
-            };
+            target.origin.x = (offset % ROOM_WIDTH) as u32;
+            target.origin.y = (offset / ROOM_WIDTH) as u32;
+            let (line, rest) = data.split_at(width * TEXEL_BYTES);
             queue.write_texture(
                 target,
-                &data[..width * 16],
+                line,
                 TexelCopyBufferLayout::default(),
                 Extent3d {
                     width: width as u32,
-                    height: 1,
-                    depth_or_array_layers: 1,
+                    ..Default::default()
                 },
             );
             offset += width;
-            data = &data[width * 16..];
+            data = rest;
         }
     }
 }
@@ -647,18 +663,7 @@ impl Field {
     ) -> bool {
         let start = self.rows[i * 2].w as usize;
         let mut data = Vec::new();
-        let mut bounds = rooms.write(at, plan, &mut data);
-        let mut row = 0;
-        while row < data.len() {
-            let next = data[row].w as usize;
-            for word in &mut data[row..row + 3] {
-                word.w += start as f32;
-            }
-            row = next;
-        }
-        for b in &mut bounds {
-            b.w += start as f32;
-        }
+        let bounds = rooms.write(at, plan, &mut data, start as f32);
         let end = start + data.len();
         // An added lamp or a newly exposed aperture can grow this receiver.
         // Repack the field before publishing any partial writes in that case.
@@ -669,10 +674,7 @@ impl Field {
         self.rows[start..end].copy_from_slice(&data);
         self.rows[2 * i..2 * i + 2].copy_from_slice(&bounds);
         for (offset, rows) in [(2 * i, bounds.as_slice()), (start, data.as_slice())] {
-            let bytes = rows
-                .iter()
-                .flat_map(|v| v.to_array().into_iter().flat_map(f32::to_ne_bytes))
-                .collect();
+            let bytes = room_bytes(rows, rows.len());
             writes.push((self.image.clone().unwrap(), offset, bytes));
         }
         true
@@ -683,23 +685,15 @@ impl Field {
             self.image = None;
             return;
         }
-        let width = 256;
-        let height = self.rows.len().div_ceil(width);
-        let mut data = Vec::with_capacity(width * height * 16);
-        for v in &self.rows {
-            for channel in v.to_array() {
-                data.extend(channel.to_ne_bytes());
-            }
-        }
-        data.resize(width * height * 16, 0);
+        let height = self.rows.len().div_ceil(ROOM_WIDTH);
         let image = Image::new(
             Extent3d {
-                width: width as u32,
+                width: ROOM_WIDTH as u32,
                 height: height as u32,
                 depth_or_array_layers: 1,
             },
             TextureDimension::D2,
-            data,
+            room_bytes(&self.rows, ROOM_WIDTH * height),
             TextureFormat::Rgba32Float,
             RenderAssetUsages::RENDER_WORLD,
         );
@@ -857,25 +851,25 @@ impl RoomBindings<'_, '_> {
                 .iter()
                 .filter(|(_, r, _)| r.furnished && r.key == plan.source_key);
             let count = placed.clone().count();
-            let rebuild = !self.added.is_empty()
-                || field.revision != plan.revision
-                || field.placements.len() != count
-                || placed.clone().enumerate().any(|(i, (id, r, t))| {
+            let mut pending = Vec::new();
+            if self.added.is_empty()
+                && field.revision == plan.revision
+                && field.placements.len() == count
+                && placed.clone().enumerate().all(|(i, (id, r, t))| {
                     let (prior, revision, _) = field.placements[i];
-                    prior != id
-                        || t.is_changed()
-                        || (r.is_changed() && (r.edited || revision == r.pose_revision))
-                });
-            if !rebuild {
-                let mut pending = Vec::new();
-                if placed.clone().enumerate().all(|(i, (_, r, t))| {
-                    !r.is_changed() || field.patch(i, &r, &t, plan, &mut pending)
-                }) {
-                    if !pending.is_empty() {
-                        self.writes.0.get_mut().unwrap().extend(pending);
+                    if prior != id || t.is_changed() {
+                        return false;
                     }
-                    continue;
+                    !r.is_changed()
+                        || (!r.edited
+                            && revision != r.pose_revision
+                            && field.patch(i, &r, &t, plan, &mut pending))
+                })
+            {
+                if !pending.is_empty() {
+                    self.writes.0.get_mut().unwrap().extend(pending);
                 }
+                continue;
             }
             {
                 field.placements.clear();
@@ -884,7 +878,7 @@ impl RoomBindings<'_, '_> {
                 // following dependent offsets through the room records.
                 field.rows.resize(2 * (count + rooms.len()), Vec4::ZERO);
                 for (index, (id, rooms, at)) in placed.enumerate() {
-                    let bounds = rooms.write(&at, plan, &mut field.rows);
+                    let bounds = rooms.write(&at, plan, &mut field.rows, 0.);
                     field.rows[index * 2..index * 2 + 2].copy_from_slice(&bounds);
                     field
                         .placements
@@ -899,6 +893,7 @@ impl RoomBindings<'_, '_> {
                     receiver.finish(
                         &mut field.rows,
                         plan,
+                        0.,
                         first,
                         (room.gain, room.illuminance),
                         Vec3::ZERO,
