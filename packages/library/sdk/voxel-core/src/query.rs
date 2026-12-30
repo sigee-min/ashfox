@@ -309,9 +309,10 @@ impl Traversal {
         size: Option<[i32; 3]>,
         mut visit: impl FnMut(Cell, u16) -> Result<f64, Error>,
     ) -> Result<(), Error> {
+        let mut cells = world.reader();
         self.walk(world, b, d, size, (1., id), |cell| {
             let p = Cell(id, cell);
-            match world.cell(p)? {
+            match cells.cell(p)? {
                 0 => Ok(f64::INFINITY),
                 block => visit(p, block),
             }
