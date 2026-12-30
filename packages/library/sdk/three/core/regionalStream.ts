@@ -377,6 +377,21 @@ class RegionalStream<Loaded, Mounted> {
     return this.visible.has(key) ? this.nodes.get(key)!.mounted!.value : undefined;
   }
 
+  private get hasFailure() {
+    return !!this.pageError || this.wanted.some((node) => node.failure);
+  }
+
+  readyForView(overLimit = this.recovering(), failed = this.hasFailure): boolean {
+    return (
+      this.visible.size > 0 &&
+      !overLimit &&
+      !failed &&
+      !this.budgetBlocked &&
+      !!this.scale &&
+      ![...this.unseen].some((key) => this.inView?.(this.index.tiles.get(key)!))
+    );
+  }
+
   stats(): RegionalStreamStats {
     const pageError = this.pageError;
     let [ready, failed] = [0, Number(!!pageError)];
@@ -403,13 +418,7 @@ class RegionalStream<Loaded, Mounted> {
         [...this.preparation].every(this.ready),
       budgetBlocked: this.budgetBlocked,
       wayTilesOverLimit,
-      readyForView:
-        this.visible.size > 0 &&
-        !wayTilesOverLimit &&
-        ![...this.unseen].some((key) => this.inView?.(this.index.tiles.get(key)!)) &&
-        !failed &&
-        !this.budgetBlocked &&
-        !!this.scale,
+      readyForView: this.readyForView(!!wayTilesOverLimit, !!failed),
       ready,
       loading:
         this.pending.size +
@@ -427,13 +436,7 @@ class RegionalStream<Loaded, Mounted> {
   /** A stationary spawn can fill the rest of its turn before speculative rooms.
    * Never make room progress depend on unavailable offscreen coverage. */
   fillingView(reach: number) {
-    if (
-      this.constrained ||
-      this.budgetBlocked ||
-      this.pageError ||
-      this.wanted.some((node) => node.failure)
-    )
-      return false;
+    if (this.constrained || this.budgetBlocked || this.hasFailure) return false;
     for (const key of this.unseen) if (this.rank(this.index.tiles.get(key)!) <= reach) return true;
     return false;
   }

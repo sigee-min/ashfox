@@ -179,9 +179,11 @@ registerTest(
         eq(calls, 2, 'only live writes');
       } finally { Reflect.deleteProperty(performance, 'now'); }
       const { fetchFn: read, transcoder } = await regionalPage(fixture);
-      let refuse = false, refused = 0;
+      let refuse = false, refused = 0, hold;
       const fetchFn = async (...args) => {
-        if (refuse && String(args[0]).includes('/bricks/')) {
+        const brick = String(args[0]).includes('/bricks/');
+        if (brick && hold) { hold.started.resolve(); await hold.gate.promise; }
+        if (brick && refuse) {
           refused++;
           throw new VoxelPageError('missing sky sample', true);
         }
@@ -195,11 +197,11 @@ registerTest(
         // Face away from the terrain so entry publishes only the spawn ring.
         cam.position.set(48, 30, 60); cam.lookAt(48, 100, 60); cam.updateMatrixWorld();
         const Instance = WebAssembly.Instance, report = globalThis.reportError, reports = [];
-        let fault, attempts = 0;
+        let fault, attempts = 0, primary = 0;
         WebAssembly.Instance = class extends Instance {
           get exports() {
             const api = super.exports;
-            return !api.project ? api : {...api, project(full) {
+            return !api.project ? api : {...api, room_view(...args) { primary++; return api.room_view(...args); }, project(full) {
               attempts++;
               if (fault instanceof VoxelPageError) throw fault;
               return api.project(full);
@@ -225,19 +227,47 @@ registerTest(
             ok((await w.streamAround(cam)).readyForView, 'retry after publication');
           }
         }
+        cam.position.set(48, 30, 60); cam.lookAt(51, 14, 60); cam.updateMatrixWorld();
+        const ready = await w.streamAround(cam);
+        ok(ready.readyForView, 'ready before visible edits');
+        const pick = () => w.pickBlock([48.5,30,60.5],[0,-40,0])?.blockId;
+        const block = pick(), revision = w.revision.revision;
+        ok(block, 'committed ground');
         const event = (name: string) => new Promise(resolve => renderer.domElement.addEventListener(name, resolve, { once: true }));
         const ext = gl.getExtension('WEBGL_lose_context')!, lost = event('webglcontextlost'), restored = event('webglcontextrestored');
-        ext.loseContext(); await lost; await new Promise(requestAnimationFrame);
-        ext.restoreContext(); await restored;
+        // Interrupt an optional read so recovery cannot reuse only cached bricks.
+        const next = cam.clone(); next.position.set(90,30,-90); next.lookAt(0,10,0); next.updateMatrixWorld();
+        const pause = () => ({ started: Promise.withResolvers(), gate: Promise.withResolvers() });
+        hold = pause();
+        w.prepareView(next); w.update(.016, cam); await hold.started.promise;
+        ok(w.stats().readyForView, 'optional prefetch');
+        ext.loseContext(); await lost;
+        eq(w.stats().readyForView, false, 'lost arena');
+        hold.gate.resolve();
+        await new Promise(requestAnimationFrame);
+        hold = pause();
+        const failure = Promise.withResolvers();
+        globalThis.reportError = failure.resolve;
+        ext.restoreContext(); await restored; await hold.started.promise;
+        eq(w.stats().readyForView, false, 'replacement pending');
+        ok(w.render(cam), 'restored GL');
+        eq(primary, 0, 'no retired primary');
+        eq(pick(), block, 'committed during loss');
+        hold.gate.reject(Error('recovery interrupted')); hold = undefined;
+        eq((await failure.promise).message, 'recovery interrupted', 'failed recovery');
+        eq(w.stats().readyForView, false, 'failed replacement');
+        w.prepareView();
         const stats = await w.streamAround(cam);
+        eq(stats.failed, ready.failed, 'no extra tile failure');
+        eq(stats.voxelProjectionError, undefined, 'no edit failure');
+        eq(w.revision.revision, revision, 'same revision');
+        eq(pick(), block, 'committed after recovery');
+        w.render(cam); eq(primary, 1, 'replacement primary');
         ok(stats.readyForView, 'restored view ' + JSON.stringify(stats));
         ok(w.shownTiles().some(tile => !seen.has(key(tile))), 'new tile published ' + [...seen]);
         eq(stats.queuedUploads, 0, 'drained');
         ok(stats.uploadAllowanceMs >= 2 && stats.uploadAllowanceMs <= 4, 'bounded allowance');
         eq(gl.getError(), 0, 'restored uploads');
-        cam.position.set(48, 30, 60); cam.lookAt(51, 14, 60); cam.updateMatrixWorld();
-        const ready = await w.streamAround(cam);
-        ok(ready.readyForView, 'ready before visible edits');
         WebAssembly.Instance = Instance;
         globalThis.reportError = e => reports.push(e);
         const upload = gl.texSubImage2D.bind(gl), broken = Error('transfer interrupted');
