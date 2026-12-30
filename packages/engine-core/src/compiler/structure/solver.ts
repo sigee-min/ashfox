@@ -8,6 +8,7 @@ import {
   DIRS4,
   classifyRoomCell,
   isOpeningCell,
+  isUnexcavated,
   visitRoomInteriorBoxes,
   visitRoomPerimeter,
   voxelAt,
@@ -273,7 +274,10 @@ const wallBreaches = (
   weathering: ReadonlySet<number>,
 ) => {
   const [w, , d] = state.size;
-  const solid = (x: number, y: number, z: number) => walls[voxelAt(state, x, y, z)];
+  const solid = (x: number, y: number, z: number) => {
+    const cell = voxelAt(state, x, y, z);
+    return isUnexcavated(cell, y, state.groundY) || walls[cell];
+  };
   const role = (x: number, z: number) =>
     classifyFootprintCell(x, z, room.from, room.to, room.shape);
   const targets: string[] = [];

@@ -136,6 +136,9 @@ export const voxelAt = (
   return readCell(grid.voxels, (y * d + z) * w + x);
 };
 
+/** Regional placement leaves soil in unwritten cells and excavates explicit air. */
+export const isUnexcavated = (cell: number, y: number, groundY: number) => cell < 0 && y < groundY;
+
 export const nativeVoxelAt = (grid: StructureGrid, x: number, y: number, z: number): number => {
   if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z)) return 0;
   const v = voxelAt(grid, x, y, z);
