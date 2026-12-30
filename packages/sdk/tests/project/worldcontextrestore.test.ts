@@ -301,7 +301,7 @@ registerTest(
           eq(view.failed, ready.failed, 'no tile failure');
           eq(commits, count + edits, 'one notification per edit');
           eq(reports.length, Number(!!fault), 'one report per failure');
-          if (fault) ok(view.voxelProjectionError.message.includes(lostWorker ? 'Worker' : broken.message), 'diagnostic');
+          if (fault) ok(view.voxelProjectionError.message.includes(lostWorker ? 'Voxel Worker lost output' : broken.message), 'diagnostic');
           eq(geometry() !== before, !fault, 'complete publication');
         }
         w.render(cam); off(); globalThis.reportError = report;

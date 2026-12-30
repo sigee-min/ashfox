@@ -1095,7 +1095,9 @@ class VoxelProjector {
       event.preventDefault();
       this.stop(new Error('Voxel Worker failed: ' + event.message));
     };
-    this.worker.onmessageerror = () => this.stop(new Error('Voxel Worker lost output'));
+    this.worker.addEventListener('messageerror', () =>
+      this.stop(new Error('Voxel Worker lost output')),
+    );
   }
   run(owner: VoxelRuntime, job: VoxelJob) {
     this.installed = owner;
