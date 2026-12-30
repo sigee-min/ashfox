@@ -93,7 +93,7 @@ export type TakenLot = Omit<StreetLot, 'interval' | 'doors'> & {
   /** The street or square cells in front of the footprint, column by column. */
   readonly front: readonly PublicCell[];
 };
-export type SolvedLot = TakenLot | WaterLot;
+export type SolvedLot = TakenLot | (WaterLot & { readonly front: readonly Cell2[] });
 type Candidate =
   | Omit<TakenLot, 'id' | 'sourceId' | 'frontageId' | 'frontPathId'>
   | Omit<WaterLot, 'id' | 'sourceId'>;
@@ -127,6 +127,21 @@ export const doorOf = ({ shapes }: DoorLog, req: LotRequest): DoorBlock | undefi
   const shape = shapes.get(shapeKey(req));
   return shape?.housed ? undefined : shape?.blocked;
 };
+
+/** From a named way only its first bank is reachable, without crossing another way. */
+const waterReaches = ({ g, publicMap }: LotCtx, { anchor, dir, owner }: Slot): number[] => {
+  if (owner === undefined) return [0];
+  const out: number[] = [];
+  for (let reach = 0; reach < BANK_REACH; reach += 1) {
+    const [x, z] = stepAt(anchor, dir, reach + 1, 0);
+    const i = gridIndex(g, x, z);
+    if (!inGrid(g, x, z) || publicMap.has(i)) break;
+    if (g.water[i]) out.push(reach);
+    else if (out.length) break;
+  }
+  return out;
+};
+
 /**
  * The cells a footprint is moved back from its street, the first to try first: the same for all
  * that face one way, so the facades of one side of a street stand in line. No name takes part.
@@ -138,7 +153,7 @@ const reaches = (
   req: LotRequest,
   seat: ReturnType<typeof seatOf>,
 ): number[] => {
-  if (req.support === 'water') return [0];
+  if (req.support === 'water') return waterReaches(ctx, slot);
   const covered = coveredBy(ctx, slot, seat);
   if (covered === null) return [];
   const { dir, street } = slot;
@@ -617,7 +632,7 @@ const recordLot = (v: Candidate, slot: Slot, seed: number, sourceId: string): So
   const cell = 'entryCell' in v ? v.entryCell : { x: v.bounds.minX, z: v.bounds.minZ };
   const named = { id: stableId('lot', seed, sourceId, cell), sourceId };
   return v.support === 'water'
-    ? { ...v, ...named }
+    ? { ...v, ...named, front: slot.owner === undefined ? [] : [slot.anchor] }
     : { ...v, ...named, frontageId: slot.anchor.id!, frontPathId: slot.owner! };
 };
 
@@ -662,11 +677,10 @@ const planner = ({ g, publicMap }: LotCtx, built: Assembly, net: Network, { shap
   return (req: LotRequest): Placement => {
     const { front, side, support } = req;
     let candidates = slots;
-    if (support === 'water') candidates = sea ??= waterSlots(g, built.rootCell, BANK_REACH);
-    else if (front !== undefined) {
+    if (front !== undefined) {
       const matches = side && onBank(g, net.shore, publicMap, side);
       candidates = slots.filter((s) => s.owner === front && (!matches || matches(s)));
-    }
+    } else if (support === 'water') candidates = sea ??= waterSlots(g, built.rootCell, BANK_REACH);
     const shape = shapeKey(req);
     let trials = shapes.get(shape);
     if (!trials) {
@@ -830,7 +844,7 @@ export const solveLots = (
   const onWritten = writtenBy(net, squares);
   const written: SolvedLot[] = [];
   const pending = requests.map((req) => {
-    const started = req.front !== undefined && req.support !== 'water' ? planFor(req) : undefined;
+    const started = req.front !== undefined ? planFor(req) : undefined;
     if (started) placeRequest(ctx, input, started, written, onWritten);
     return { req, started };
   });

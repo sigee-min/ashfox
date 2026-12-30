@@ -315,9 +315,11 @@ export const solveFrontage = (input: FrontageInput): FrontageResult => {
     const cell = before.get(id)!;
     return publicMap.get(gridIndex(grid, cell.x, cell.z))!;
   };
-  const lots = taken.map((lot) =>
-    lot.support === 'water' ? lot : finishLot(lot, now, edges, net.plazas),
-  );
+  const lots = taken.map((lot) => {
+    if (lot.support !== 'water') return finishLot(lot, now, edges, net.plazas);
+    const { front: _front, ...water } = lot;
+    return water;
+  });
   return {
     ok: true,
     publicCells,

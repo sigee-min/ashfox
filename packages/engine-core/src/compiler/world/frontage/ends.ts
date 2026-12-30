@@ -22,13 +22,13 @@ import {
   sideOf,
   stableId,
 } from './grid';
-import type { SolvedLot, TakenLot } from './lots';
+import type { SolvedLot } from './lots';
 import { touchesOther, type Network, type Street } from './networkState';
 import { tooNear } from './routerState';
 import type { Bounds2, Cell2, FrontageInput, StreetSquare, WalkCell } from './types';
 
 /** Whether a lot stands along the line cell `c` of a street, on either side. */
-const alongside = (lot: TakenLot, c: Cell2, s: Street): boolean => {
+const alongside = (lot: SolvedLot, c: Cell2, s: Street): boolean => {
   const b = lot.bounds;
   const reach = crossOffsets(s.width).hi + sideOf(s.street) + s.street.setback[1] + 1;
   const dx = Math.max(b.minX - c.x, c.x - b.maxX);
@@ -37,11 +37,11 @@ const alongside = (lot: TakenLot, c: Cell2, s: Street): boolean => {
 };
 
 /** Whether a house stands on the line cell `c` of `s`: the frontage of a lot, or a lot beside it. */
-const housed = (lots: readonly TakenLot[], s: Street): ((c: Cell2) => boolean) => {
+const housed = (lots: readonly SolvedLot[], s: Street): ((c: Cell2) => boolean) => {
   // The frontage of a lot stays, with the cells its walks arrive on, whichever stretch it names.
   const reach = crossOffsets(s.width).hi + 1;
   const fronts = lots.flatMap((lot) => lot.front);
-  const own = lots.filter((lot) => lot.frontPathId === s.pathId);
+  const own = lots.filter((lot) => lot.support !== 'water' && lot.frontPathId === s.pathId);
   return (c) =>
     fronts.some((front) => manhattan(front, c) <= reach) || own.some((lot) => alongside(lot, c, s));
 };
@@ -55,7 +55,7 @@ const cut = (
   input: FrontageInput,
   shore: Int32Array,
   net: Network,
-  lots: readonly TakenLot[],
+  lots: readonly SolvedLot[],
   s: Street,
 ): Street | null => {
   if (!s.open) return s;
@@ -93,7 +93,7 @@ const cut = (
  * What is left of a stretch without one of its sections between two houses or junctions, for each
  * that is longer than an end square at both ends and between them.
  */
-const withoutSection = (net: Network, lots: readonly TakenLot[], s: Street): Street[][] => {
+const withoutSection = (net: Network, lots: readonly SolvedLot[], s: Street): Street[][] => {
   const [joined, stood] = [touchesOther(net.streets, net.plazas, s), housed(lots, s)];
   const margin = Math.ceil(Math.max(...s.street.end) / 2);
   const at = s.line.flatMap((c, i) => (joined(c) || stood(c) ? [i] : []));
@@ -286,7 +286,7 @@ const pieceCounter = ({ grid }: FrontageInput) => {
  * open stretches, then middle sections of them, then the ends. A ring stays only where houses
  * stand on it. A path keeps a stretch, and nothing that goes may part the network.
  */
-const needed = (input: FrontageInput, net: Network, lots: readonly TakenLot[]): Network => {
+const needed = (input: FrontageInput, net: Network, lots: readonly SolvedLot[]): Network => {
   const pieces = pieceCounter(input);
   const { shore } = net;
   let kept = net;
@@ -323,8 +323,7 @@ export const endStreets = (
   lots: readonly SolvedLot[],
   held: HeldWalks,
 ): { net: Network; squares: StreetSquare[] } => {
-  const walked = lots.filter((lot): lot is TakenLot => lot.support !== 'water');
-  const cutNet = needed(input, net, walked);
+  const cutNet = needed(input, net, lots);
   const { shore } = net;
   return { net: cutNet, squares: squaresOf(input, built, shore, cutNet, lots, held) };
 };
