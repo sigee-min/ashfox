@@ -18,8 +18,14 @@ module structure {
   import "std/structure/block/fixtures" as fixtures;
   import "std/structure/block/trees" as trees;
   import "std/structure/surface/textures" as textures;
+  import "std/structure/surface/profiles" as profiles;
   import "std/structure/surface/materials" as materials;
   import "std/world/leaf/canopy" as canopy;
+  export design glass : contact_profile { boundary = transmitting; }
+  export design metal : contact_profile { boundary = solid; }
+  export design stone : contact_profile { boundary = solid; }
+  export design wood : contact_profile { boundary = solid; }
+  export design foliage : contact_profile { boundary = porous; }
   export design ArchAnodizedMetalSurface : surface {
     tiles = [arch_anodized_metal, anodized_metal];
     finish = anodized_metal; relief_pattern = seam; contact = metal;

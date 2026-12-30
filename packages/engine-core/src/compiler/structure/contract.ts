@@ -429,6 +429,7 @@ export interface BlockPhysicsFlags {
 export type BlockRecord = RecordEntry<'block'>;
 export type ResolvedBlock = BlockRecord & {
   readonly contact: SurfaceMaterial;
+  readonly boundary: WorldSurface['boundary'];
   readonly litEmission?: EmissionRecord;
 };
 export type BlockCatalog = ReadonlyMap<BlockId, ResolvedBlock>;
@@ -476,6 +477,7 @@ export interface BlockDescriptor extends BlockPhysicsFlags {
   readonly light: boolean;
   readonly emissive: EmissionRecord | null;
   readonly material?: SurfaceMaterial;
+  readonly boundary?: WorldSurface['boundary'];
   readonly interact: BlockInteractKind;
   readonly framing: boolean;
   readonly glazed: boolean;

@@ -40,8 +40,8 @@ export interface PaletteStateMeta {
 const isRoofCapable = (desc: BlockDescriptor): boolean => {
   if (desc.solidOpaque || desc.shape === 'stair' || desc.shape === 'slab') return true;
   if (desc.shape === 'trapdoor' || desc.shape === 'door') return true;
-  if (desc.shape === 'full' && desc.material === 'foliage') return true;
-  return desc.shape === 'full' && desc.material === 'glass';
+  if (desc.shape === 'full' && desc.boundary === 'porous') return true;
+  return desc.shape === 'full' && desc.boundary === 'transmitting';
 };
 
 const isBarrierBlock = (
@@ -172,7 +172,8 @@ export const buildPaletteMeta = (states: readonly GridState[]): readonly Palette
     const canStandOn = descriptor.standable;
     const isRoofCover = isRoofCapable(descriptor);
     const isWallBarrier = isBarrierBlock(index, descriptor, isPassable, isDoor);
-    const isOpening = isDoor || descriptor.shape === 'pane' || descriptor.material === 'glass';
+    const isOpening =
+      isDoor || descriptor.shape === 'pane' || descriptor.boundary === 'transmitting';
     return {
       baseId,
       descriptor,

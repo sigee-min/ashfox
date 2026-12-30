@@ -214,7 +214,7 @@ const isExt = (
   if (nv <= 0 || ctx.grid.customTags.has(nIdx)) return false;
   const nD = ctx.exterior[nv];
   if (!nD) return true;
-  if (isOpaqueCube(nD) || (desc.material === 'glass' && nv === own)) return false;
+  if (isOpaqueCube(nD) || (desc.boundary === 'transmitting' && nv === own)) return false;
   // Distant tiers read foliage as a shell: faces between cutout leaf voxels are never seen.
   if (shadesLeaves(desc) && shadesLeaves(nD) && nD.shape === 'full') return false;
   return nD.shape !== 'pane' && nD.shape !== 'door';

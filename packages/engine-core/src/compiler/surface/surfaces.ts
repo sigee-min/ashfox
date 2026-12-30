@@ -224,6 +224,34 @@ const bindSubstrate = (
   return { ...recipe, value: { ...recipe.value, substrate: under.value } };
 };
 
+const bindSurface = (
+  records: RecordRegistry,
+  record: RecordEntry<'surface'>,
+  family: WorldSurface['family'],
+) => {
+  const { side, border, finish, relief_pattern, contact } = record.value;
+  const ref = (id: string) => ({ file: record.file, span: record.span, id });
+  const coating = finish ? records.get('surface_finish', ref(finish)) : undefined;
+  const pattern = relief_pattern ? records.get('relief_pattern', ref(relief_pattern)) : undefined;
+  const touch = contact ? records.get('contact_profile', ref(contact)) : undefined;
+  return {
+    ...record,
+    id: records.binding(record),
+    boundary: touch?.value.boundary,
+    value: {
+      ...record.value,
+      finish: coating && records.binding(coating),
+      relief_pattern: pattern && records.binding(pattern),
+      contact: touch && records.binding(touch),
+      roughness: record.value.roughness ?? coating?.value.roughness,
+      relief_depth: record.value.relief_depth ?? pattern?.value.depth,
+      material: record.value.material && family.id,
+      ...(side && { side: surfaceBinding(records, record, side) }),
+      ...(border && { border: surfaceBinding(records, record, border) }),
+    },
+  };
+};
+
 export const resolveSurfaces = (
   records: RecordRegistry,
   pbrAssets?: ReadonlyMap<string, WorkspacePbrAsset>,
@@ -312,16 +340,8 @@ export const resolveSurfaces = (
           records.get('surface', { file: record.file, id: substrate, span: record.span }),
         )?.recipe
       : undefined;
-    const { side, border } = record.value;
     const resolved: WorldSurface = {
-      ...record,
-      id: records.binding(record),
-      value: {
-        ...record.value,
-        material: record.value.material && family.id,
-        ...(side && { side: surfaceBinding(records, record, side) }),
-        ...(border && { border: surfaceBinding(records, record, border) }),
-      },
+      ...bindSurface(records, record, family),
       family,
       porosity: record.value.porosity ?? porosity,
       recipe: bindSubstrate(record, recipe, under),

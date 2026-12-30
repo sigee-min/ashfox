@@ -2,7 +2,7 @@ import { readLiteral } from '@ashfox/internal-contracts';
 import { STRUCTURE_COORDINATE_LIMIT } from './bounds';
 import { roomSchemas } from './roomSchema';
 import { readCollision } from '../program/syntax/collision';
-import { bindFields, enumField, openExpressions } from '../program/syntax/domainFields';
+import { bindFields, openExpressions } from '../program/syntax/domainFields';
 import { SourceFailureError } from '../source/failure';
 import { readAssetTraits } from '../program/syntax/designReader';
 import { DEFAULT_TRAITS, type AssetTraits } from '../program/syntax/schemas';
@@ -233,15 +233,14 @@ const readEntryBlock = (stmt: AshfoxNamedBlock, draft: StructureDraft): void => 
     const { file } = draft;
     if (draft.support || stmt.name || stmt.typeRef)
       return failAst(file, stmt.span, 'one unnamed support block', stmt.name ?? stmt.blockKind);
-    const { contact, reach } = roomSchemas.support_rule.fields;
-    draft.support = Object.fromEntries(
-      bindFields(openExpressions, stmt.block, file, failAst).map(({ path, span, value }) => {
-        const key = enumField(path, contact.type.values, file, span, 'contact', failAst);
+    const { reach } = roomSchemas.support_rule.fields;
+    draft.support = bindFields(openExpressions, stmt.block, file, failAst).map(
+      ({ path, span, value }) => {
         const result = readLiteral(reach.type, value);
-        if (!result.value)
-          return failAst(file, value.span, 'support reach', key, undefined, result.diagnostics);
-        return [key, result.value.value];
-      }),
+        if (typeof result.value?.value !== 'number')
+          return failAst(file, value.span, 'support reach', path, undefined, result.diagnostics);
+        return { id: path, span, reach: result.value.value };
+      },
     );
     return;
   }

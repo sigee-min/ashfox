@@ -175,11 +175,28 @@ const evaluateRoomBounds = (
 
 const resolveFinish = (
   ctx: StructureOpContext,
+  file: string,
   records: Readonly<Record<string, TypedDesign>>,
   finish: NonNullable<Extract<TypedDesign, { schema: 'room_program' }>['value']['finish']>,
 ): RoomProgram['finish'] => {
   const resolved: Record<string, unknown> = {};
   for (const [field, value] of Object.entries(finish)) {
+    if (field === 'wall' || field === 'floor') {
+      const registry = ctx.state.catalog.records;
+      const entry = registry.get(['surface_finish', 'relief_pattern', 'material_family'], {
+        file,
+        id: finish[field]!,
+      });
+      resolved[field] = {
+        field: {
+          surface_finish: 'finish',
+          material_family: 'material',
+          relief_pattern: 'relief_pattern',
+        }[entry.schema],
+        id: registry.binding(entry),
+      };
+      continue;
+    }
     if (field !== 'opening_style' && field !== 'wall_decor') {
       resolved[field] = value;
       continue;
@@ -203,7 +220,7 @@ const resolveProgram = (ctx: StructureOpContext, owner: string, ref: string): Ro
   const { slots, finish } = design.value;
   return {
     ...design.value,
-    finish: finish && resolveFinish(ctx, records, finish),
+    finish: finish && resolveFinish(ctx, ctx.state.relative(owner, imp.path), records, finish),
     slots: slots.map((slot) => (slot.group ? { ...slot, group: alias + '.' + slot.group } : slot)),
   };
 };

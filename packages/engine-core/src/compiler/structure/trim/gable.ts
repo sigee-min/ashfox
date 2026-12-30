@@ -214,7 +214,7 @@ export const isTrimOpeningCell = (t: TrimCtx, x: number, y: number, z: number): 
     desc.shape === 'door' ||
     desc.shape === 'trapdoor' ||
     desc.shape === 'fence' ||
-    desc.material === 'glass'
+    desc.boundary === 'transmitting'
   );
 };
 

@@ -5,7 +5,7 @@ import type { Vec3 } from '../../../model/identity';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 import type { PlayableCollider, StructureGrid } from '../contract';
 import { structureFrameOffset } from '../spatial';
-import { tileSemantics, type BlockDescriptor } from '../tiles';
+import { tileContact, type BlockDescriptor } from '../tiles';
 import {
   ColliderBoundsIndex,
   mergeIndexedColliders,
@@ -465,7 +465,7 @@ const collectRoomInteriorBoxes = (
 ): void => {
   for (const box of room.ir.boxes) {
     if (!box.collides) continue;
-    const material: ColliderMaterial = tileSemantics(catalog, box.tile_id).material;
+    const material: ColliderMaterial = tileContact(catalog, box.tile_id);
     raw.push({
       roomIndex,
       id: box.id,
