@@ -18,6 +18,8 @@ import {
   sliceShowcaseWorkspaceCached,
 } from '../support/showcasecache';
 import {
+  compileModelGlbBytes,
+  compiledModelToProjectDocument,
   buildStructureGlbBytes,
   compileStructureUnits,
   parseStructureSource,
@@ -346,7 +348,7 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
     );
 }
 const cases = ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 'tight'];
-for (const variant of [...cases, 'paws', 'tail', 'held']) {
+for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
   const charts = [],
     rig = [],
     binds = [],
@@ -357,6 +359,12 @@ for (const variant of [...cases, 'paws', 'tail', 'held']) {
   const rotation = (a: number, axis = new Vector3(1, 0, 0)) =>
     new Quaternion().setFromAxisAngle(axis, (a * Math.PI) / 180);
   const pose = new Map<string, Quaternion>();
+  const meter = variant === 'meter';
+  const instrument = [
+    ['root', 'none', -24, 0, -8, 48, 32, 16],
+    ['arm', 'root', -3, 32, -3, 6, 16, 6],
+    ['tip', 'arm', -6, 48, -3, 12, 4, 6],
+  ] as const;
   const tailed = variant === 'tail';
   const paws = variant === 'paws';
   const middle = ['root', 'wing', 'tight'].includes(variant);
@@ -384,7 +392,8 @@ for (const variant of [...cases, 'paws', 'tail', 'held']) {
   );
   const hand = tailed ? 0 : 84;
   const held = variant === 'held';
-  for (const s of middle ? [0] : [0, -1, 1]) {
+  const sampleRows = meter ? instrument : middle ? panel : undefined;
+  for (const s of sampleRows ? [0] : [0, -1, 1]) {
     const rows = s
       ? ([
           ['arm', 'root', 24, 125, -10, 20, 35, 20, 35],
@@ -408,8 +417,8 @@ for (const variant of [...cases, 'paws', 'tail', 'held']) {
           ['tip', 'wing', 94, 118, 16, 32, 64, paws ? 1 : 8, paws ? 28 : 0],
           ['horn', 'head', 10, 202, -6, 10, 22, 12],
         ] as const)
-      : middle
-        ? panel
+      : sampleRows
+        ? sampleRows
         : ([
             ['root', 'none', -24, 88, -16, 48, 32, 32],
             ['torso', 'root', tailed ? -40 : -24, 120, -16, tailed ? 80 : 48, tailed ? 4 : 42, 32],
@@ -431,7 +440,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held']) {
         middle && id === driver ? -12 : variant === 'lost' && id === 'torso' ? 45 : s * pitch;
       charts.push(`chart c${id}{layout=box;fill=b;pattern gradient{to=g;axis=y;soft=0.2;}}`);
       rig.push(
-        `joint ${id}{parent=${parent};role=${tail || name === 'panel' ? 'tail' : turn && name === 'elbow' ? 'lower_limb' : role};channels=rotation;}`,
+        `joint ${id}{parent=${parent};role=${tail || name === 'panel' ? 'tail' : turn && name === 'elbow' ? 'lower_limb' : role};channels=${meter && id === 'arm' ? 'scale' : 'rotation'};}`,
       );
       const tip = paws && name === 'tip';
       const origin = tail
@@ -448,7 +457,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held']) {
             ? '14u,39u,-10u'
             : '-11u,-30u,-9u'
         : '0,' + origin;
-      binds.push(`bind ${id}{parent_origin=(${pivot});}`);
+      binds.push(`bind ${id}{parent_origin=(${meter && id === 'arm' ? '0,32u,0' : pivot});}`);
       if (turn) {
         tracks.push(
           `track ${id}.rotation{key 0s=(0,${-s * 35}deg,0) linear;key 1s=(0,${s * 35}deg,0) linear;}`,
@@ -458,7 +467,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held']) {
       const gap = variant === 'compact' && name === 'arm' ? 0.05 : 0;
       const fringe = variant === 'overflow' && name === 'arm';
       const studs = Array.from(
-        { length: middle || tail || turn ? 0 : fringe ? 9 : 4 },
+        { length: middle || tail || turn || (meter && id !== 'root') ? 0 : fringe ? 9 : 4 },
         (_, i) =>
           `cube pin${i}{at=(${fringe ? s * (i + 1) * 2 : x + i * 2 + (tip ? 1 : 0)}u,${y + 3}u,${fringe ? -17 : tip ? z + 0.75 : z > 0 ? z + d : z - 1 - (i ? 0 : gap)}u);size=(1u,1u,1u);surface=sf.gold;}`,
       );
@@ -476,8 +485,12 @@ for (const variant of [...cases, 'paws', 'tail', 'held']) {
       pose.set(id, rotation(angle));
     }
   }
+  if (variant === 'meter')
+    tracks.push(
+      'track arm.scale{key 0s=(0.5,0.5,0.5) linear;key 0.25s=(1,1,1) linear;key 0.5s=(0.5,0.5,0.5) linear;key 1s=(1,1,1) linear;}',
+    );
   const source = `ashfox 1 model b {
-    settings{density=16;forward=north;profile=creature;budget_profile=${middle || paws || held ? 'rigged_medium' : 'rigged_large'};}
+    settings{density=16;forward=north;profile=${meter ? 'prop' : 'creature;budget_profile=' + (middle || paws || held ? 'rigged_medium' : 'rigged_large')};}
     resource Frame:rig_contract{${rig.join(' ')}}
     skeleton Bones:Frame{${binds.join(' ')}} skeleton=Bones;
     surface Coat{material=opaque;texture atlas{background=bg;background_alpha=255;palette{bg=#101010;b=(#156979,#3CA4B1,#9ADBDA);g=(#B65F1B,#FFBB40,#FFE997);}${charts.join(' ')}${middle ? '' : 'chart gold{layout=box;fill=g;}'}}}
@@ -486,7 +499,22 @@ for (const variant of [...cases, 'paws', 'tail', 'held']) {
     motion pose:Frame{purpose=action;duration=1s;fps=24;loop=hold_on_last_frame;rest_relative=true;${tracks.join(' ')}} motions=[pose=pose];
   }`;
   const model = compileActors({ b: source })[0]!;
-  const emit = exportModelProductToGlb(model);
+  // Source tracks require positive ratios. Exercise exact zero on the public GLB document API.
+  const document = meter && compiledModelToProjectDocument(model.model, { sealBones: false });
+  if (document) {
+    document.animations = structuredClone(document.animations);
+    const clip = Object.values(document.animations)[0]!;
+    for (const key of Object.values(clip.channels)[0]!.keys)
+      if (key.value[0] === 0.5) key.value = [0, 0, 0];
+    registerTest(
+      compileModelGlbBytes({ ...document, animations: {} }, { includeLods: true }).then((bytes) =>
+        assert.ok(!parseGlb(bytes).doc.skins?.length),
+      ),
+    );
+  }
+  const emit = document
+    ? compileModelGlbBytes(document, { includeLods: true }).then((bytes) => ({ bytes }))
+    : exportModelProductToGlb(model);
   if (variant === 'tight')
     registerTest(
       assert.rejects(
@@ -509,6 +537,26 @@ for (const variant of [...cases, 'paws', 'tail', 'held']) {
             new Vector3().fromArray(positions, i * 3).multiplyScalar(16),
           );
         };
+        if (meter) {
+          const clip = doc.animations![0]!;
+          const { target, sampler } = clip.channels.find((c) => c.target.path === 'scale')!;
+          const { input, output } = clip.samplers[sampler]!;
+          const times = readAccessor(doc, bin, input),
+            scales = readAccessor(doc, bin, output);
+          assert.equal(doc.nodes[target.node]!.name, 'arm');
+          for (const time of [0, 0.25, 0.5, 1]) {
+            const start = times.indexOf(time) * 3;
+            Object.assign(doc.nodes[target.node]!, { scale: scales.slice(start, start + 3) });
+            for (const tier of [0, 1, 2]) {
+              const xyz = points(tier);
+              const heights = xyz.map((p) => Math.round(p.y)).filter((y) => y >= 32);
+              const expected = time === 0 || time === 0.5 ? [32] : [32, 48, 52];
+              assert.deepEqual(new Set(heights), new Set(expected), `LOD${tier} at ${time}`);
+              assert.equal(Math.round(Math.max(...xyz.map((p) => p.x))), 24);
+            }
+          }
+          return;
+        }
         if (middle) {
           assert.deepEqual(
             [metrics.triangles, metrics.lod1Triangles, metrics.lod2Triangles],

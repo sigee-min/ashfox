@@ -53,16 +53,16 @@ import {
   resolveLodMaterial as resolveMat,
 } from './lodMat';
 import {
-  computeModelBoundsAndPartSizes,
   type ModelBoundsAnalysis,
   type ModelLod2Mesh,
   VEHICLE_ENDPOINT_RATIO,
   MODEL_LOD_DISTANCES,
 } from './modelLodShell';
 import {
+  analyzeModelLod,
   buildModelLod1Document,
   modelLod2Candidates,
-  figureRegions,
+  type LodAnalysis,
   pixelsPerMeter,
 } from './modelLod';
 
@@ -724,7 +724,7 @@ const posedBox = (vertices: Float64Array, pose: WorldPose): ModelAabb => {
 const posedBounds = (
   groups: Map<string, Float64Array>,
   poses: ReadonlyMap<string, WorldPose>,
-  chains?: NonNullable<ReturnType<typeof figureRegions>>['chains'],
+  chains?: NonNullable<LodAnalysis['regions']>['chains'],
 ) => {
   const points = new Map<string, Vec3[]>();
   for (const [id, vertices] of groups) {
@@ -745,7 +745,7 @@ const checkProjection = (
   middle: number,
   far: number,
   budget: ModelBudget | undefined,
-  regions: ReturnType<typeof figureRegions>,
+  regions: LodAnalysis['regions'],
 ) => {
   if (!budget || !('enforceLods' in budget) || (budget.kind !== 'vehicle' && !regions)) return;
   const source = meshVertices(compiled, near);
@@ -814,7 +814,7 @@ const projectionLoss = (
 const figureProjection = (
   compiled: BoundGltf,
   doc: ProjectDocument,
-  chains: NonNullable<ReturnType<typeof figureRegions>>['chains'],
+  chains: NonNullable<LodAnalysis['regions']>['chains'],
 ) => {
   const roots = compiled.document.scenes[0]!.nodes.filter(
     (i) => compiled.document.nodes[i]!.mesh !== undefined,
@@ -873,8 +873,8 @@ export const attachModelLods = (
   } = {},
 ): CompiledGltfWithLod => {
   const lod = options.budget ?? MODEL_LOD;
-  const analysis = computeModelBoundsAndPartSizes(sourceDocument);
-  const regions = figureRegions(sourceDocument, analysis, lod);
+  const analysis = analyzeModelLod(sourceDocument, lod);
+  const { regions } = analysis;
   const figure = regions && {
     parts: regions.parts,
     ...figureProjection(compiled, sourceDocument, regions.chains),
@@ -886,9 +886,9 @@ export const attachModelLods = (
   let loss: Error | undefined;
   for (const l2 of candidates) {
     if (l2 && 'required' in l2) {
-      if ('enforceLods' in lod)
+      if ('enforceLods' in lod || analysis.anchors.size)
         throw new Error(
-          `Model "${sourceDocument.name}" LOD2 requires ${l2.required} triangles for ${l2.missing ?? 'all groups'}, exceeding the ${options.budget!.kind} budget of ${l2.budget}.`,
+          `Model "${sourceDocument.name}" LOD2 requires ${l2.required} triangles for ${l2.missing ?? 'all groups'}, exceeding the ${options.budget?.kind ?? 'model'} budget of ${l2.budget}.`,
         );
       return compiled;
     }
@@ -898,7 +898,6 @@ export const attachModelLods = (
       sourceDocument,
       options,
       analysis,
-      !!regions,
       middle,
       l2,
     );
@@ -913,7 +912,6 @@ const assembleModelLods = (
   sourceDocument: ProjectDocument,
   options: AttachLodOptions & { readonly budget?: ModelBudget },
   analysis: ModelBoundsAnalysis,
-  figure: boolean,
   middle: ProjectDocument,
   l2: ModelLod2Mesh | undefined,
 ) => {
@@ -945,7 +943,7 @@ const assembleModelLods = (
         l2.colors,
         undefined,
         l2.skin?.joints,
-        figure,
+        l2.twoSided,
       );
   const farSkin =
     l2Res && l2?.skin
