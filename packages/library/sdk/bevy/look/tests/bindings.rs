@@ -124,6 +124,15 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     assert!(nl > gl && gl > tl && tg > gg && gg > dg);
     assert!(tl > 0. && t.sky.hemi_intensity > 0.);
     assert!(t.sky.sun_dir[1] < 0. && t.sun.direction_to_sun.y > 0.);
+    let mut scene: Value = serde_json::from_str(ATMO).unwrap();
+    scene["atmosphere"]["planet"]["nightZenith"] = serde_json::json!([1, 0, 0]);
+    scene["atmosphere"]["planet"]["nightHorizon"] = serde_json::json!([0, 1, 0]);
+    let tinted = pr("w", scene.to_string().as_bytes(), Some("night")).unwrap();
+    let horizon = SkyTable::new(&tinted.sky).scatter([1., 0., 0.]);
+    let zenith = tinted.sky_reflection[1];
+    assert!(horizon[1] > horizon[0] + horizon[2]);
+    assert!(zenith[0] > zenith[1] + zenith[2]);
+    assert!(tinted.sky.hemi_sky_linear[0] > tinted.sky.hemi_sky_linear[2]);
     let unlit = pr("w", sub(ZERO).as_bytes(), Some("night")).unwrap();
     assert!(unlit.sun.illuminance_lux == 0. && unlit.sky.hemi_intensity > 0.);
     assert!(n.emissive.stage_gain == 0.0 && n.tonemapping == TonemappingPlan::AgX);

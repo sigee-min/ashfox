@@ -2073,7 +2073,7 @@ fn build_plan(
     let daylight = ((sun_el + twilight) / (4. * twilight)).clamp(0.0, 1.0);
     let light = inputs.light;
     let moon = materials::smoothstep(0., twilight, -sun_el);
-    let night_weight = 1. - materials::smoothstep(0., twilight, sun_el);
+    let night_weight = (1. - materials::smoothstep(0., twilight, sun_el)) as f32;
     let sky_sun_dir = sun_direction_from_angles(sun_az, sun_el);
     let direction_to_sun = sun_direction_from_angles(
         sun_az,
@@ -2143,10 +2143,16 @@ fn build_plan(
     let horizon_linear = srgb_bytes_to_linear(parse_hex_srgb(horizon_hex, "horizonColor")?);
     let zenith_linear = srgb_bytes_to_linear(parse_hex_srgb(sky_hex, "skyColor")?)
         .map(|c| c * atmosphere::sky_zenith_scale());
+    let sky_bounce_linear = sky_bounce_rgb.map(|c| c as f32);
+    let bounce = lamp_chromaticity(sky_bounce_linear);
+    let tint = |day, night: [f32; 3]| {
+        mix_linear_rgb(day, [0, 1, 2].map(|i| night[i] * bounce[i]), night_weight)
+    };
+    let zenith_linear = tint(zenith_linear, planet.night_zenith);
+    let horizon_linear = tint(horizon_linear, planet.night_horizon);
     let raw_fog_linear = srgb_bytes_to_linear(parse_hex_srgb(fog_hex, "fogColor")?);
     let fog_linear = mix_linear_rgb(raw_fog_linear, horizon_linear, FOG_HORIZON_MIX as f32);
 
-    let sky_bounce_linear = sky_bounce_rgb.map(|c| c as f32);
     let ground_bounce_linear = srgb_bytes_to_linear(ground_bounce_rgb);
     let bounce_luma = f64::from(linear_rgb_to_luma(sky_bounce_linear));
     let sky_luminance = if bounce_luma > 0. {
@@ -2198,12 +2204,6 @@ fn build_plan(
     );
     hemi_sky_linear = normalize_by_luma(hemi_sky_linear, day_f32);
 
-    let weight = night_weight as f32;
-    hemi_sky_linear = mix_linear_rgb(
-        hemi_sky_linear,
-        normalize_by_luma(sky_bounce_linear, 1.),
-        weight,
-    );
     let hemi_intensity = std::f32::consts::PI * sky_luminance;
     let sky_rgb = |rgb| lamp_chromaticity(rgb).map(|c| c * sky_luminance);
     let mut sky = SkyParams {
@@ -2231,6 +2231,12 @@ fn build_plan(
     };
 
     atmosphere::normalize_sky(&mut sky, sky_luminance);
+    // At night the openings receive the same cosine-weighted sky as the environment.
+    sky.hemi_sky_linear = mix_linear_rgb(
+        sky.hemi_sky_linear,
+        lamp_chromaticity(sky.diffuse_mean),
+        night_weight,
+    );
     let emissive = EmissivePlan {
         block_light_linear: srgb_bytes_to_linear(inputs.block_light_rgb),
         night_emissive_gain: inputs.night_emissive_gain as f32,
