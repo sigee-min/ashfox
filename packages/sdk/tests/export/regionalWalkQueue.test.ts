@@ -7,6 +7,7 @@ import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { decodeVoxelRayPayload, traceVoxelDdaCpu } from '../../../library/sdk/spec/voxelGi';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { createRegionalDraw } from '../../../library/sdk/three/core/regionalDraw';
+import { RegionalLinkError } from '../../../library/sdk/three/core/regionalPrograms';
 import { createRegionalShore } from '../../../library/sdk/three/core/regionalShore';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
 import { VoxelRayGridResidency } from '../../../library/sdk/three/core/voxelGi/rayGrid';
@@ -302,6 +303,65 @@ const residency = async (
       assert.ok(reads - before < keyed.size, 'reloaded a cover');
     }
     tree.dispose();
+
+    // A room needs the evicted parent, even though the eye still wants all four leaves.
+    keyed.set(root.key, { ...root, children: 1, errorTicks: 1 });
+    const equal = () => 0;
+    const allowance = { ...limits, residentBytes: 8 * tileBytes };
+    for (const [end, deadlines] of [
+      ['room', [0]],
+      ['room', [0, 1000]],
+      ['room', [0, 1000, 3000]],
+      ['withdraw', [0, 1000]],
+      ['link', [0]],
+    ] as const) {
+      let clock = 0;
+      let parents = 0;
+      const view = {
+        ...host,
+        load: async (tile: spec.RegionalTileRecord) => {
+          if (tile.level === 1 && ++parents > 1 && parents <= deadlines.length)
+            throw new Error('lost');
+          return tile;
+        },
+        linked: () =>
+          end === 'link' && parents === 2 ? Promise.reject(new RegionalLinkError()) : undefined,
+      };
+      const retry = createRegionalStream(single, view, allowance, () => clock);
+      await retry.settle(equal);
+      retry.retarget([0, 0], 999, equal);
+      await retry.settle(equal);
+      const fine = retry.shown();
+      assert.equal(fine.length, 4);
+      assert.equal(retry.hold(tileBytes), true);
+      retry.free(tileBytes);
+      for (const [i, time] of deadlines.entries()) {
+        clock = time;
+        assert.equal(retry.hold(2 * tileBytes), 'pending');
+        retry.step(equal);
+        assert.deepEqual(retry.shown(), fine);
+        assert.equal(retry.stats().residentBytes, 5 * tileBytes);
+        assert.equal(parents, i + 2);
+        const last = i + 1 === deadlines.length;
+        if (last && end === 'withdraw') assert.equal(retry.hold(0), true);
+        await nextTurn();
+        retry.step(equal);
+        if (last && end === 'room') {
+          assert.deepEqual(retry.shown(), [keyed.get(left.key)]);
+          assert.equal(retry.hold(2 * tileBytes), true);
+          assert.equal(retry.stats().residentBytes, 4 * tileBytes);
+          break;
+        }
+        await nextTurn();
+        clock = last ? 120000 : deadlines[i + 1]! - 1;
+        if (!last || end === 'link') assert.equal(retry.hold(2 * tileBytes), false);
+        await retry.settle(equal);
+        assert.equal(parents, i + 2);
+        assert.deepEqual(retry.shown(), fine);
+        assert.equal(retry.stats().residentBytes, 5 * tileBytes);
+      }
+      retry.dispose();
+    }
   } else {
     // The other set of children gets the room that the set of the lost tile cannot use.
     const others = ['0/2/0', '0/3/0', '0/2/1', '0/3/1'].filter((key) => !uploads.includes(key));
