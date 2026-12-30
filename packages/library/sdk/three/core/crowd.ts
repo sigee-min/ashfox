@@ -187,120 +187,6 @@ function partitionCrowdMesh(mesh: THREE.Mesh, binding: CrowdSkinBinding, hasSkin
   return byKey.values();
 }
 
-class CrowdInstances {
-  readonly meshes: THREE.InstancedMesh[] = [];
-  readonly tinted: THREE.InstancedBufferAttribute[] = [];
-  private readonly materials: THREE.Material[] = [];
-  private readonly batches: {
-    source: THREE.InstancedMesh;
-    offset: THREE.Matrix4;
-    bounds: CrowdBounds;
-    parts: THREE.InstancedMesh[];
-  }[] = [];
-  private dirty = false;
-
-  constructor(
-    private readonly capacity: number,
-    private readonly binding: CrowdSkinBinding,
-    private readonly frame: THREE.InstancedBufferAttribute,
-    private readonly paint?: THREE.InstancedBufferAttribute,
-  ) {}
-
-  add(mesh: THREE.Mesh, offset: THREE.Matrix4, name: string, root: THREE.Group): void {
-    const hasSkin = Boolean(
-      mesh.geometry.attributes.skinIndex && mesh.geometry.attributes.skinWeight,
-    );
-    const parts: THREE.InstancedMesh[] = [];
-    for (const { geometry, materials } of partitionCrowdMesh(mesh, this.binding, hasSkin)) {
-      geometry.setAttribute('aBatFrame', this.frame);
-      if (this.paint) geometry.setAttribute('aPaint', this.paint);
-      const surface = materials[0]!;
-      const material = Array.isArray(mesh.material) ? materials : surface;
-      this.materials.push(...materials);
-      const inst = new THREE.InstancedMesh(geometry, material, parts.length ? 0 : this.capacity);
-      if (parts.length) inst.instanceMatrix = parts[0]!.instanceMatrix;
-      inst.count = this.capacity;
-      inst.name = parts.length ? name + '_' + parts.length : name;
-      inst.frustumCulled = false;
-      inst.castShadow = true;
-      inst.receiveShadow = true;
-      ensureInstancedWetExposureAttr(inst);
-      markPointCasterDynamic(inst);
-      if (hasSkin) {
-        crowdSkins.set(inst, this.binding);
-        const [depth, distance] = createCrowdShadowMaterials(surface, this.binding);
-        inst.customDepthMaterial = depth;
-        inst.customDistanceMaterial = distance;
-        this.materials.push(depth, distance);
-      }
-      if (!isCutout(surface)) {
-        inst.instanceColor = new THREE.InstancedBufferAttribute(
-          new Float32Array(this.capacity * 3).fill(1),
-          3,
-        );
-        inst.instanceColor.setUsage(THREE.DynamicDrawUsage);
-        this.tinted.push(inst.instanceColor);
-      }
-      parts.push(inst);
-      this.meshes.push(inst);
-      root.add(inst);
-    }
-    const source = parts[0];
-    if (!source) return;
-    const bounds = new CrowdBounds(
-      source,
-      this.binding.words,
-      this.binding.batTex.image.width,
-      this.binding.clips.values(),
-    );
-    for (const part of parts) {
-      part.geometry.boundingBox = source.geometry.boundingBox;
-      part.geometry.boundingSphere = source.geometry.boundingSphere;
-      part.boundingBox = new THREE.Box3();
-      part.boundingSphere = new THREE.Sphere();
-      bindPointCasterBox(part, part.boundingBox);
-    }
-    this.batches.push({ source, offset, bounds, parts });
-  }
-
-  setMatrix = (index: number, matrix: THREE.Matrix4): void => {
-    if (!validCrowdSlot(index, this.capacity)) return;
-    for (const { source, offset, bounds } of this.batches) {
-      INSTANCE_SCRATCH.writeMatrix(source, index, matrix, offset);
-      queueCrowdSlot(source.instanceMatrix, index);
-      bounds.invalidate(index);
-    }
-    this.dirty = true;
-  };
-
-  commit(count: number, countChanged = false): void {
-    if (!this.dirty && !countChanged) return;
-    for (const { source, bounds, parts } of this.batches) {
-      if (this.dirty) commitCrowdMatrix(source.instanceMatrix);
-      const extent = bounds.resolve(count);
-      for (const mesh of parts) {
-        mesh.count = count;
-        mesh.boundingBox!.copy(extent.box);
-        mesh.boundingSphere!.copy(extent.sphere);
-      }
-    }
-    this.dirty = false;
-  }
-
-  dispose(): void {
-    for (const mesh of this.meshes) {
-      mesh.removeFromParent();
-      mesh.customDepthMaterial = undefined;
-      mesh.customDistanceMaterial = undefined;
-      mesh.dispose();
-      mesh.geometry.dispose();
-    }
-    for (const m of this.materials) m.dispose();
-    this.binding.batTex.dispose();
-    this.meshes.length = this.tinted.length = this.batches.length = this.materials.length = 0;
-  }
-}
-
 interface CrowdHost {
   readonly services: AshfoxServices;
   mount(): AshfoxActor;
@@ -392,7 +278,14 @@ function verifyCrowdClips(
 
 class BatCrowd implements AshfoxCrowdHandle {
   readonly root = new THREE.Group();
-  readonly meshes: THREE.InstancedMesh[];
+  readonly meshes: THREE.InstancedMesh[] = [];
+  private readonly tinted: THREE.InstancedBufferAttribute[] = [];
+  private readonly materials: THREE.Material[] = [];
+  private readonly batches: {
+    offset: THREE.Matrix4;
+    bounds: CrowdBounds;
+    parts: THREE.InstancedMesh[];
+  }[] = [];
   readonly clipNames: string[];
   get drawCalls(): number {
     for (let parent = this.root.parent; parent; parent = parent.parent) {
@@ -404,7 +297,6 @@ class BatCrowd implements AshfoxCrowdHandle {
     });
     return calls;
   }
-  private readonly instances: CrowdInstances;
 
   private readonly frame: THREE.InstancedBufferAttribute;
   private readonly paint?: THREE.InstancedBufferAttribute;
@@ -418,7 +310,7 @@ class BatCrowd implements AshfoxCrowdHandle {
   private readonly vDir = new THREE.Vector3();
   private mounted = 0;
   private activeCount: number;
-  private readonly clips: CrowdSkinBinding['clips'];
+  private dirtyMatrix = false;
   private dirtyFrame = false;
   private dirtyColor = false;
   private disposed = false;
@@ -435,20 +327,19 @@ class BatCrowd implements AshfoxCrowdHandle {
     >,
     private readonly host?: CrowdHost,
   ) {
-    const binding = createCrowdBinding(id, crowd, batWords);
+    this.binding = createCrowdBinding(id, crowd, batWords);
 
     const loaded = templatePoses.get(template.scene);
     const animations = loaded?.animations ?? template.animations;
     this.actions = animationActions(animations);
-    verifyCrowdClips(binding, this.actions, host);
+    verifyCrowdClips(this.binding, this.actions, host);
     if (
       !Number.isSafeInteger(options?.individualCapacity ?? 0) ||
       (options?.individualCapacity ?? 0) < 0
     )
       throw new RangeError('Invalid individual actor capacity');
     this.activeCount = capacity;
-    this.clips = binding.clips;
-    this.clipNames = [...this.clips.keys()].sort();
+    this.clipNames = [...this.binding.clips.keys()].sort();
     this.frame = new THREE.InstancedBufferAttribute(
       new Float32Array(capacity).fill(-1),
       1,
@@ -458,30 +349,107 @@ class BatCrowd implements AshfoxCrowdHandle {
         THREE.DynamicDrawUsage,
       );
     }
-    this.instances = new CrowdInstances(capacity, binding, this.frame, this.paint);
-    this.meshes = this.instances.meshes;
     this.root.name = id + '_crowd';
-    this.binding = binding;
     const rig = loaded?.rig;
     visitTemplateMeshes(template.scene, (mesh, offset) => {
       const skin = (mesh as THREE.SkinnedMesh).skeleton;
       if (rig && skin && !this.anchors.size) batTargets(rig, skin, this.anchors);
-      this.instances.add(mesh, offset, (mesh.name || id) + '_crowd_instances', this.root);
+      this.addBatch(mesh, offset);
     });
 
     const name = options?.defaultClip;
-    if (name !== undefined && !this.clips.has(name))
+    if (name !== undefined && !this.binding.clips.has(name))
       throw new Error('Missing default action ' + name);
-    const identity = new THREE.Matrix4();
     for (let i = 0; i < capacity; i++) {
       if (name !== undefined) this.play(i, name);
-      else this.setMatrix(i, identity);
+      else this.writeMatrix(i, this.createMember(i).root.matrix);
     }
     this.commit();
     // Three uploads the full buffer at creation without clearing queued ranges.
     this.frame.clearUpdateRanges();
     this.paint?.clearUpdateRanges();
-    for (const mesh of this.meshes) mesh.instanceMatrix.clearUpdateRanges();
+    for (const { parts } of this.batches) parts[0]!.instanceMatrix.clearUpdateRanges();
+  }
+
+  private addBatch(mesh: THREE.Mesh, offset: THREE.Matrix4): void {
+    const name = (mesh.name || this.id) + '_crowd_instances';
+    const hasSkin = Boolean(
+      mesh.geometry.attributes.skinIndex && mesh.geometry.attributes.skinWeight,
+    );
+    const parts: THREE.InstancedMesh[] = [];
+    for (const { geometry, materials } of partitionCrowdMesh(mesh, this.binding, hasSkin)) {
+      geometry.setAttribute('aBatFrame', this.frame);
+      if (this.paint) geometry.setAttribute('aPaint', this.paint);
+      const surface = materials[0]!;
+      const material = Array.isArray(mesh.material) ? materials : surface;
+      this.materials.push(...materials);
+      const inst = new THREE.InstancedMesh(geometry, material, parts.length ? 0 : this.capacity);
+      if (parts.length) inst.instanceMatrix = parts[0]!.instanceMatrix;
+      inst.count = this.capacity;
+      inst.name = parts.length ? name + '_' + parts.length : name;
+      inst.frustumCulled = false;
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      ensureInstancedWetExposureAttr(inst);
+      markPointCasterDynamic(inst);
+      if (hasSkin) {
+        crowdSkins.set(inst, this.binding);
+        const [depth, distance] = createCrowdShadowMaterials(surface, this.binding);
+        inst.customDepthMaterial = depth;
+        inst.customDistanceMaterial = distance;
+        this.materials.push(depth, distance);
+      }
+      if (!isCutout(surface)) {
+        inst.instanceColor = new THREE.InstancedBufferAttribute(
+          new Float32Array(this.capacity * 3).fill(1),
+          3,
+        );
+        inst.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        this.tinted.push(inst.instanceColor);
+      }
+      parts.push(inst);
+      this.meshes.push(inst);
+      this.root.add(inst);
+    }
+    const source = parts[0];
+    if (!source) return;
+    const bounds = new CrowdBounds(
+      source,
+      this.binding.words,
+      this.binding.batTex.image.width,
+      this.binding.clips.values(),
+    );
+    for (const part of parts) {
+      part.geometry.boundingBox = source.geometry.boundingBox;
+      part.geometry.boundingSphere = source.geometry.boundingSphere;
+      part.boundingBox = new THREE.Box3();
+      part.boundingSphere = new THREE.Sphere();
+      bindPointCasterBox(part, part.boundingBox);
+    }
+    this.batches.push({ offset, bounds, parts });
+  }
+
+  private writeMatrix(index: number, matrix: THREE.Matrix4): void {
+    for (const { parts, offset, bounds } of this.batches) {
+      const source = parts[0]!;
+      INSTANCE_SCRATCH.writeMatrix(source, index, matrix, offset);
+      queueCrowdSlot(source.instanceMatrix, index);
+      bounds.invalidate(index);
+    }
+    this.dirtyMatrix = true;
+  }
+
+  private commitMatrices(): void {
+    for (const { bounds, parts } of this.batches) {
+      if (this.dirtyMatrix) commitCrowdMatrix(parts[0]!.instanceMatrix);
+      const extent = bounds.resolve(this.activeCount);
+      for (const mesh of parts) {
+        mesh.count = this.activeCount;
+        mesh.boundingBox!.copy(extent.box);
+        mesh.boundingSphere!.copy(extent.sphere);
+      }
+    }
+    this.dirtyMatrix = false;
   }
 
   get count() {
@@ -495,7 +463,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     if (member.actor) {
       member.actor.root.matrix.copy(matrix);
       member.actor.root.matrixWorldNeedsUpdate = true;
-    } else this.instances.setMatrix(index, matrix);
+    } else this.writeMatrix(index, matrix);
   };
 
   setTransform = INSTANCE_SCRATCH.transformSetter((index, matrix) => this.setMatrix(index, matrix));
@@ -544,7 +512,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     const { slot, actor, root } = member;
     if (this.paint && !actor) this.writePaint(index, paintWord(slot, member.ambient));
     if (!slot.clipName) return;
-    const clip = this.clips.get(slot.clipName!)!;
+    const clip = this.binding.clips.get(slot.clipName!)!;
     const frame = crowdFrame(clip, slot.time);
     if (!actor) this.writeFrame(index, frame);
     if (!slot.cues.length || (!interrupt && !slot.queued && slot.ownsCues)) return;
@@ -567,7 +535,7 @@ class BatCrowd implements AshfoxCrowdHandle {
           }
           const anchor = this.anchors.get(cue.anchor);
           if (!anchor) return { ...cue, target };
-          const clip = this.clips.get(slot.clipName!)!;
+          const clip = this.binding.clips.get(slot.clipName!)!;
           const node = target,
             binding = this.binding;
           return {
@@ -618,7 +586,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     actor.root.matrix.copy(member.root.matrix);
     actor.root.visible = index < this.activeCount;
     this.root.add(actor.root);
-    this.instances.setMatrix(index, this.hidden);
+    this.writeMatrix(index, this.hidden);
   }
 
   promote(index: number) {
@@ -641,7 +609,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     if (!member?.actor || member.locked) return false;
     this.unmount(member);
     this.bindTargets(member);
-    this.instances.setMatrix(index, member.root.matrix);
+    this.writeMatrix(index, member.root.matrix);
     this.sample(index, member);
     this.commit();
     return true;
@@ -688,7 +656,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     this.stop(index, member);
     this.unmount(member);
     member.services?.retireOwner(member.cueOwner);
-    this.instances.setMatrix(index, this.hidden);
+    this.writeMatrix(index, this.hidden);
     this.writeFrame(index, -1);
     this.writePaint(index, 0);
     this.setInstanceColor(index, 1, 1, 1);
@@ -703,7 +671,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     const seed = opts?.seed ?? 0;
     const variant = (Math.imul(seed, 0x9e3779b1) >>> 0) % (1 + (opts?.variants?.length ?? 0));
     const selected = variant ? opts!.variants![variant - 1]! : name;
-    const clip = this.clips.get(selected);
+    const clip = this.binding.clips.get(selected);
     if (!clip) return false;
     const phase = opts?.phase ?? 0;
     const speed = opts?.speed ?? 1;
@@ -724,7 +692,7 @@ class BatCrowd implements AshfoxCrowdHandle {
         : undefined;
     const member = current ?? this.createMember(index, opts?.seed);
     if (prepared && !member.actor) this.mount(index, member, prepared.actor);
-    else if (!current) this.instances.setMatrix(index, member.root.matrix);
+    else if (!current) this.writeMatrix(index, member.root.matrix);
     const slot = member.slot;
     this.stop(index, member);
     if (member.actor) detachCrowdLayer(member.actor);
@@ -756,7 +724,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     const tr = crowdTint(r),
       tg = crowdTint(g),
       tb = crowdTint(b);
-    for (const attr of this.instances.tinted) {
+    for (const attr of this.tinted) {
       attr.setXYZ(index, tr, tg, tb);
       queueCrowdSlot(attr, index);
     }
@@ -772,7 +740,7 @@ class BatCrowd implements AshfoxCrowdHandle {
       if (actor) actor.root.visible = i < count;
     }
     this.activeCount = count;
-    this.instances.commit(count, true);
+    this.commitMatrices();
   }
 
   update(dt: number): void {
@@ -797,14 +765,14 @@ class BatCrowd implements AshfoxCrowdHandle {
   commit = (): void => this.flush(false);
 
   private flush(advanced: boolean): void {
-    this.instances.commit(this.activeCount);
+    if (this.dirtyMatrix) this.commitMatrices();
     if (advanced || this.dirtyFrame) {
       for (const mesh of this.meshes) if (mesh.customDistanceMaterial) markPointCasterMotion(mesh);
     }
     if (this.dirtyFrame) this.frame.needsUpdate = true;
     this.dirtyFrame = false;
     if (this.dirtyColor) {
-      for (const attr of this.instances.tinted) attr.needsUpdate = true;
+      for (const attr of this.tinted) attr.needsUpdate = true;
       this.dirtyColor = false;
     }
   }
@@ -815,7 +783,16 @@ class BatCrowd implements AshfoxCrowdHandle {
     for (let i = 0; i < this.members.length; i++) this.remove(i);
     this.members.length = 0;
     this.root.removeFromParent();
-    this.instances.dispose();
+    for (const mesh of this.meshes) {
+      mesh.removeFromParent();
+      mesh.customDepthMaterial = undefined;
+      mesh.customDistanceMaterial = undefined;
+      mesh.dispose();
+      mesh.geometry.dispose();
+    }
+    for (const m of this.materials) m.dispose();
+    this.binding.batTex.dispose();
+    this.meshes.length = this.tinted.length = this.batches.length = this.materials.length = 0;
   };
 }
 
