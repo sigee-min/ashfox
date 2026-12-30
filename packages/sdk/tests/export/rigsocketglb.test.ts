@@ -171,6 +171,28 @@ registerTest(
         row += clip.frameCount;
       }
       assert.equal(bat.height, 33);
+      const [shared] = compileActors({
+        crowdtest: source.replaceAll('purpose = action;', 'set = faces; purpose = action;'),
+      });
+      const result = await exportProductGlb(shared!, { exportOptions: { includeLods: false } });
+      const file = result.files.find((f) => f.path.endsWith('.motion.glb'));
+      assert.ok(file?.kind === 'binary');
+      installTestPoseModule();
+      const faces = sampler.readPoseRig(file.data, null);
+      for (const missing of ['', '/face', '/happy']) {
+        const { doc, binBytes } = parseGlb<GltfDocument>(result.bytes);
+        for (const node of doc.nodes) {
+          node.children?.reverse();
+          if (node.extras?.ashfoxPatch) {
+            node.name = 'patch';
+            if (missing) node.extras.ashfoxId = node.extras.ashfoxId!.replace(missing, '/other');
+          }
+        }
+        const rig = sampler.readPoseRig(binBytes, [], doc);
+        const bind = () => sampler.joinPoseRigs(rig, [faces]);
+        if (missing) assert.throws(bind, /missing motion expression/);
+        else sampler.evaluatePose(bind(), 'faceonly', 0.5);
+      }
     }
     const [hearth] = compileActors({
       fireplace: loadStdLibsCached().get('std/asset/furniture/fireplace')!,
@@ -195,7 +217,6 @@ registerTest(
       assertBoneParentedAnchor(footman.gltf, slotId, boneId, 'rig.socket', 'bipedskeleton');
     }
     const zones = actors.get('bipedskeleton')!.hooks!.colliders!.hitzones!;
-    installTestPoseModule();
     const model = sampler.readPoseRig(footman.bytes, zones);
     const seconds = new Float64Array([0.35, 0.1, 0.35]);
     const clip = model.clips.findIndex(

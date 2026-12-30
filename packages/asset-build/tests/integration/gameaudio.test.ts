@@ -249,7 +249,8 @@ const main = async () => {
   const [actor] = compileActors({
     bay_courser: horse.replace(
       'motion listen : rig.QuadrupedRig {',
-      'motion listen : rig.QuadrupedRig { set = ears; cue 1s event "notice" id notice;',
+      `motion listen : rig.QuadrupedRig { set = ears; cue 1s event "notice" id notice;
+        expression face { at 0.5s..1s = alert; at 1s..1.5s = blink; }`,
     ),
   });
   const { rigContract, rigSockets } = actor!.telemetry!;
@@ -260,6 +261,7 @@ const main = async () => {
   assert.ok(set?.kind === 'binary');
   const { doc } = parseGlb(set.data);
   assert.equal(doc.meshes, undefined);
+  assert.doesNotMatch(JSON.stringify(doc.nodes), /ashfoxPatch|lowered|slit|half/);
   assert.equal(doc.animations?.length, 1);
   assert.ok(
     !parseGlb(motion.bytes).doc.animations?.some((a) => a.name === doc.animations![0]!.name),
@@ -338,10 +340,18 @@ const main = async () => {
           }
           const detach = set.attach(actor);
           if (!actor.play('idle')) throw Error('idle');
+          const face = expected => actor.root.traverse(m => {
+            if (m.isMesh && m.userData.ashfoxChoice !== expected) throw Error('face ' + expected);
+          });
           actor.update(.75);
+          face(9);
           try { set.attach(actor); throw Error(id); } catch (e) { if (!/Duplicate motion/.test(e)) throw e; }
+          face(9);
           actor.update(.5);
+          face(18);
           renderer.render(scene, new THREE.PerspectiveCamera());
+          actor.update(.75);
+          face(0);
           actor.stop(); detach();
         }
         actor.dispose();

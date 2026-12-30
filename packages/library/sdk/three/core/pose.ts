@@ -34,7 +34,7 @@ interface PoseClip {
   actions: string[];
   extras: Record<string, unknown>;
   tracks: { joint: number; path: string }[];
-  paint: [number, { mask: number; value: number }, [number, boolean][]][];
+  paint: [number, string | { mask: number; value: number }, [number, boolean][]][];
 }
 interface PoseMetadata {
   skin: number[];

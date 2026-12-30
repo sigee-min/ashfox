@@ -108,6 +108,18 @@ impl Track {
         }
     }
 }
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct PaintChoice {
+    pub mask: u32,
+    pub value: u32,
+}
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum PaintTarget {
+    Required(String),
+    Bound(PaintChoice),
+}
+pub type PaintKeys = std::sync::Arc<[(f32, bool)]>;
 #[derive(Debug, Clone, Serialize)]
 pub struct Clip {
     pub name: String,
@@ -116,7 +128,7 @@ pub struct Clip {
     pub looping: bool,
     pub actions: Vec<String>,
     pub tracks: std::sync::Arc<[Track]>,
-    pub paint: Vec<(usize, Value, Vec<(f32, bool)>)>,
+    pub paint: Vec<(usize, PaintTarget, PaintKeys)>,
 }
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Rig {
@@ -127,9 +139,15 @@ pub struct Rig {
     pub sockets: HashMap<String, usize>,
     pub zones: Vec<GameHitZone>,
     #[serde(skip)]
+    patches: HashMap<String, (usize, PaintChoice)>,
+    #[serde(skip)]
     aim: Vec<Aim>,
 }
 impl Rig {
+    pub fn has_patches(&self) -> bool {
+        !self.patches.is_empty()
+    }
+
     /// Validate resolved joint frames and every used channel before publishing any clip.
     pub fn attach(&mut self, set: &Rig) -> Result<()> {
         // The exporter includes only rig joints in the motion skeleton. Component bones
@@ -142,7 +160,7 @@ impl Rig {
         {
             return Err("incompatible motion skeleton".into());
         }
-        let mut map = vec![0; set.joints.len()];
+        let mut map = vec![None; set.joints.len()];
         for (id, &i) in set.bindings.iter().chain(&set.sockets) {
             let targets = if set.sockets.contains_key(id) {
                 &self.sockets
@@ -160,13 +178,14 @@ impl Rig {
             {
                 return Err(format!("incompatible motion joint {id}"));
             }
-            map[i] = j;
+            map[i] = Some(j);
         }
         for id in set.sockets.keys() {
             if self.bindings.contains_key(id) {
                 return Err(format!("missing motion anchor {id}"));
             }
         }
+        let resolve = |i: usize| map.get(i).copied().flatten().ok_or("unbound motion joint");
         let names: HashSet<_> = self
             .clips
             .iter()
@@ -183,7 +202,7 @@ impl Rig {
             }
             let mut next = c.clone();
             for track in std::sync::Arc::make_mut(&mut next.tracks) {
-                track.joint = map[track.joint];
+                track.joint = resolve(track.joint)?;
                 let key = match track.path {
                     Path::Rotation => "rotation",
                     Path::Translation => "position",
@@ -195,6 +214,18 @@ impl Rig {
                 {
                     return Err(format!("missing motion channel {key}"));
                 }
+            }
+            for (joint, target, _) in &mut next.paint {
+                *joint = resolve(*joint)?;
+                let PaintTarget::Required(id) = target else {
+                    return Err("model-local motion choice".into());
+                };
+                let (_, choice) = self
+                    .patches
+                    .get(id)
+                    .filter(|(owner, _)| owner == joint)
+                    .ok_or_else(|| format!("missing motion expression {id}"))?;
+                *target = PaintTarget::Bound(*choice);
             }
             clips.push(next);
         }

@@ -3,18 +3,12 @@ use crate::*;
 use bevy::animation::{AnimationPlayer, RepeatAnimation, graph::AnimationNodeIndex};
 use bevy::ecs::{component::Component, entity::Entity};
 use bevy::platform::collections::HashMap;
-use serde::Deserialize;
 use std::sync::Arc;
 
 const MAX_LOOP_WRAPS: u64 = 1_000_000;
 
-#[derive(Clone, Debug, Deserialize)]
-pub(crate) struct PaintChoice {
-    pub(crate) mask: u32,
-    pub(crate) value: u32,
-}
-
-pub(crate) type PaintTracks = HashMap<String, Vec<(PaintChoice, Vec<(f32, bool)>)>>;
+pub(crate) type PaintTracks =
+    HashMap<String, Vec<(evaluation::PaintChoice, evaluation::PaintKeys)>>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct PaintPlayback {
