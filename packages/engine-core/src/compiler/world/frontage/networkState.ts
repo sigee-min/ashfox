@@ -214,7 +214,6 @@ export const restamp = (ctx: NetworkCtx): void => {
   ctx.ws = buildWorkspace(ctx);
   ctx.ground = { ...ctx.ground, ws: ctx.ws };
   ctx.routes.clear();
-  ctx.previous = undefined;
   recount(ctx);
 };
 /** Keeps a routed line as one street; false on unusable ground. */

@@ -502,12 +502,6 @@ const cases: Case[] = [
   ['square on water', pond, of('medium', town), /^plaza_unfit h/],
   ['largest land', split, of('small', { paths: lane }), westOnly],
   ['bad front', g0, of('small', { paths: lane, placements: lots(1, 'no') }), /_front_path no/],
-  [
-    'no space',
-    g0,
-    of('small', { paths: lane, placements: lots(99, 's') }),
-    / s lot:7:u:\d+ 99 \d+$/,
-  ],
   ['shore on a straight bank', bank, on('shore'), banked],
   ['water inside, land behind', ditch, on('shore'), /^no_shore_frontage /],
   ['diagonal touch only', dots, on('shore'), /^no_shore_frontage /],
@@ -543,19 +537,22 @@ const cases: Case[] = [
   // Ground too steep for what is asked of it.
   ['no way up between squares', cliff, of('medium', ends), /^reachability pW$/],
   ['a way up a cliff', cliff, of('medium', way), /^no_legal_route l$/],
-  ['a lot across a steep ramp', ramp, one, /^uneven_footprint lot:7:u:0 1 0$/],
   ['a lot far over its street', trench, one, /^approach_slope_exceeded lot:7:u:0 1 0$/],
   ['a deep plinth takes a steep ramp', ramp, plinthed(6), Boolean],
   ['a door up its plinth', tilt, plinthed(2), (r) => houses(r)[0]!.doors[0]!.climb !== 0],
   ['no plinth, level ground only', tilt, plinthed(0), /^uneven_footprint lot:7:u:0 1 0$/],
 ];
 
+const diagnostic = (e: F.FrontageError) =>
+  [e.constraint, e.pathId, e.lotId, e.required, e.bankDistance, e.available]
+    .filter((v) => v !== undefined)
+    .join(' ');
+
 for (const [name, grid, input, expect] of cases) {
   const r = F.solveFrontage({ ...input, grid });
   if (expect instanceof RegExp) {
-    const e = r.ok ? undefined : r.error;
-    const said = [e?.constraint, e?.pathId, e?.lotId, e?.required, e?.bankDistance, e?.available];
-    assert.match(said.filter((v) => v !== undefined).join(' '), expect, name);
+    assert.ok(!r.ok, name);
+    assert.match(diagnostic(r.error), expect, name);
   } else {
     assert.ok(r.ok, `${name}: ${r.ok ? '' : r.error.constraint}`);
     sound(r, input, grid);
@@ -565,14 +562,22 @@ for (const [name, grid, input, expect] of cases) {
 /** Ground too small is proven; a search that ends proves nothing, and says how many stand and why. */
 const crowded = (count: number, size?: number) =>
   of('small', { paths: lane, placements: lots(count, 's', size, size) });
-for (const [grid, input, code, barred] of [
+for (const [grid, input, code, barred, expect, name] of [
   [g0, crowded(99, 12), 'no_frontage', undefined],
-  [g0, crowded(99), 'search_exhausted', 'taken'],
-  [ramp, one, 'search_exhausted', 'slope'],
+  [g0, crowded(99), 'search_exhausted', 'taken', / s lot:7:u:\d+ 99 \d+$/, 'no space'],
+  [
+    ramp,
+    one,
+    'search_exhausted',
+    'slope',
+    /^uneven_footprint lot:7:u:0 1 0$/,
+    'a lot across a steep ramp',
+  ],
   [bank, crowded(20), 'search_exhausted', 'water'],
 ] as const) {
   const r = F.solveFrontage({ ...input, grid });
   assert.ok(!r.ok && r.error.code === code, `${code} ${barred}`);
+  if (expect) assert.match(diagnostic(r.error), expect, name);
   const { layout } = r.error;
   assert.ok(!barred || (layout && layout.stand < layout.asked && layout[barred] > 0), barred);
 }
