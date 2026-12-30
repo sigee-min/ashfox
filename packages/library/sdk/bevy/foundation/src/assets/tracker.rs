@@ -7,8 +7,8 @@
 
 use crate::AssetKey;
 use bevy::asset::{
-    Asset, AssetEvent, AssetLoadFailedEvent, AssetPath, AssetServer, Handle, LoadState,
-    RecursiveDependencyLoadState, UntypedAssetId, UntypedAssetLoadFailedEvent, UntypedHandle,
+    Asset, AssetEvent, AssetPath, AssetServer, Handle, LoadState, RecursiveDependencyLoadState,
+    UntypedAssetId, UntypedAssetLoadFailedEvent, UntypedHandle,
 };
 use bevy::ecs::component::Component;
 use bevy::ecs::event::Event;
@@ -260,13 +260,14 @@ impl AshfoxAssetTracker {
     fn complete(
         &mut self,
         id: UntypedAssetId,
-        failure: Option<String>,
+        result: Result<(), String>,
         server: &AssetServer,
         commands: &mut Commands,
     ) {
         let Some(keys) = self.by_id.get(&id) else {
             return;
         };
+        let mut reload = None;
         for key in keys {
             let Some(entry) = self.entries.get_mut(key) else {
                 continue;
@@ -275,17 +276,10 @@ impl AshfoxAssetTracker {
                 continue;
             };
             if std::mem::take(&mut entry.reload_queued) {
-                server.reload(entry.path.clone());
+                reload = Some(entry.path.clone());
                 continue;
             }
-            let Some(result) = failure
-                .as_ref()
-                .map(|reason| Err(reason.clone()))
-                .or_else(|| Self::load_result(server, id))
-            else {
-                continue;
-            };
-            entry.state = AshfoxAssetState::settled(generation, result);
+            entry.state = AshfoxAssetState::settled(generation, result.clone());
             self.pending.remove(key);
             commands.trigger(AshfoxAssetStatusEvent {
                 key: key.clone(),
@@ -293,17 +287,20 @@ impl AshfoxAssetTracker {
                 state: entry.state.clone(),
             });
         }
+        if let Some(path) = reload {
+            server.reload(path);
+        }
     }
 
     fn recheck_pending_failures(&mut self, server: &AssetServer, commands: &mut Commands) {
-        let pending_ids: Vec<UntypedAssetId> = self
+        let pending_ids: HashSet<UntypedAssetId> = self
             .pending
             .iter()
             .filter_map(|key| self.entries.get(key)?.handle.as_ref().map(|h| h.id()))
             .collect();
         for id in pending_ids {
             if let Some(Err(reason)) = Self::load_result(server, id) {
-                self.complete(id, Some(reason), server, commands);
+                self.complete(id, Err(reason), server, commands);
             }
         }
     }
@@ -331,30 +328,24 @@ pub(super) fn sync_untyped_failures(
     mut tracker: ResMut<AshfoxAssetTracker>,
     mut commands: Commands,
 ) {
-    if failures.read().next().is_some() {
+    // One untyped batch covers both direct and recursive dependency failures.
+    if failures.read().count() != 0 {
         tracker.recheck_pending_failures(&server, &mut commands);
     }
 }
 
 pub(super) fn sync_asset_events<A: Asset>(
     mut events: MessageReader<AssetEvent<A>>,
-    mut failures: MessageReader<AssetLoadFailedEvent<A>>,
     server: Res<AssetServer>,
     mut tracker: ResMut<AshfoxAssetTracker>,
     mut commands: Commands,
 ) {
     for ev in events.read() {
-        if let AssetEvent::LoadedWithDependencies { id } = ev {
-            tracker.complete(id.untyped(), None, &server, &mut commands);
+        if let AssetEvent::LoadedWithDependencies { id } = ev
+            && server.is_loaded_with_dependencies(*id)
+        {
+            tracker.complete(id.untyped(), Ok(()), &server, &mut commands);
         }
-    }
-    for fail in failures.read() {
-        tracker.complete(
-            fail.id.untyped(),
-            Some(fail.error.to_string()),
-            &server,
-            &mut commands,
-        );
     }
 }
 

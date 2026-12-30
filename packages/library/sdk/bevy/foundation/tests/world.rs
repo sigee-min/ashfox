@@ -5,6 +5,7 @@ use ashfox_bevy_foundation::{AshfoxAssetState as St, AshfoxAssetStatusEvent as E
 use ashfox_bevy_foundation::{AshfoxAssetTracker as Tr, AshfoxGameManifest as Gm};
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId, memory::*};
 use bevy::asset::{Asset, AssetApp, AssetPlugin, AssetServer, Assets, LoadState};
+use bevy::ecs::message::{Message, Messages};
 use bevy::ecs::{hierarchy::ChildOf, observer::On, resource::Resource, system::*};
 use bevy::state::{state::NextState, state_scoped::DespawnOnExit};
 use bevy::{MinimalPlugins, app::*, math::*, transform::components::Transform};
@@ -183,13 +184,52 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
     let manifests = a.world().resource::<Assets<Gm>>();
     let digest = &manifests.get(rid).unwrap().worlds[&k("fantasy_harbor")].sha256;
     let evs = &a.world().resource::<Log<Ev>>().0;
-    let mut ev = vec![];
-    for e in evs {
-        if let (true, St::Ready { generation: g }) = (e.key == kr, &e.state) {
-            ev.push(*g);
+    let mut ready = evs.iter().filter(|e| e.key == kr);
+    assert!(g3 > g2 && digest == "ghi");
+    assert!(matches!(ready.next().unwrap().state, St::Ready { generation } if generation < g3));
+    assert_eq!(ready.next().unwrap().state, St::Ready { generation: g3 });
+    assert!(ready.next().is_none());
+    // Deliver the two notifications for a failed read on either side of AssetSync.
+    fn delay<T: Message>(a: &mut App) {
+        let w = a.world_mut();
+        let event = w.resource_mut::<Messages<T>>().drain().last().unwrap();
+        w.run_schedule(Update);
+        w.write_message(event);
+    }
+    for (name, valid) in [("typed", true), ("untyped", true), ("broken", false)] {
+        let p = format!("{name}/manifest.json");
+        put(&p, "{}");
+        let (key, peer) = (k(name), k(&format!("{name}_peer")));
+        let h = rq::<Gm>(&mut a, &key, &p).handle;
+        rq::<Gm>(&mut a, &peer, &p);
+        let generation = rl(&mut a, &key);
+        let end = Instant::now() + Duration::from_secs(5);
+        while !matches!(srv.get_load_state(&h), Some(LoadState::Failed(_))) {
+            assert!(Instant::now() < end);
+            a.world_mut().run_schedule(PreUpdate);
+        }
+        put(&p, if valid { M } else { "{}" });
+        if name == "typed" {
+            delay::<bevy::asset::UntypedAssetLoadFailedEvent>(&mut a);
+        } else {
+            delay::<bevy::asset::AssetLoadFailedEvent<Gm>>(&mut a);
+        }
+        wt(&mut a, |x| dn(x, &key) && dn(x, &peer));
+        assert!(matches!(st(&a, &peer), Some(St::Failed { .. })));
+        let events = &a.world().resource::<Log<Ev>>().0;
+        for id in [&key, &peer] {
+            assert_eq!(events.iter().filter(|e| &e.key == id).count(), 1);
+        }
+        if valid {
+            assert_eq!(st(&a, &key), Some(&St::Ready { generation }));
+            let m = a.world().resource::<Assets<Gm>>().get(&h).unwrap();
+            assert_eq!(m.worlds[&k("fantasy_harbor")].sha256, "abc");
+        } else {
+            assert!(
+                matches!(st(&a, &key), Some(St::Failed { generation: g, .. }) if *g == generation)
+            );
         }
     }
-    assert!(g3 > g2 && digest == "ghi" && ev.len() == 2 && ev[1] == g3 && ev[0] < ev[1]);
     put("s/manifest.json", M); // Reload+exit releases handle; no Pending(0).
     a.world_mut().resource_mut::<NextState<_>>().set(Active);
     a.update();
@@ -216,11 +256,11 @@ fn async_manifests_malformed_reload_cancel_and_cleanup() {
     a.world_mut().despawn(e2);
     a.update();
     assert!(matches!(st(&a, &ko), Some(St::Cancelled { .. })));
-    rq::<Gm>(&mut a, &kx, "manifest.json"); // Explicit cancel ignores late events.
+    rq::<Gm>(&mut a, &kx, "missing/manifest.json"); // Cancel before the failure reaches AssetSync.
     let sys = move |mut t: ResMut<Tr>, mut c: Commands| {
         let _ = t.cancel(&kx, &mut c);
     };
-    a.add_systems(Update, sys);
+    a.add_systems(PreUpdate, sys);
     a.update();
     a.update();
     assert!(matches!(st(&a, &k("x")), Some(St::Cancelled { .. })));
