@@ -176,7 +176,7 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
       },
     ],
   });
-  // Each additional instance contributes twelve exposed triangles to the 348-triangle rig.
+  // The wolf has 348 triangles. At 12 per stud, 163 and 259 reach 2,304 and 3,456 exactly.
   for (const [tier, count] of [
     ['rigged_medium', 163],
     ['rigged_large', 259],
@@ -184,17 +184,17 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
     for (const extra of [0, 1]) {
       const studs = Array.from(
         { length: count + extra },
-        (_, i) => `use s${i}:Stud { offset=${i};frame=rig.QuadrupedRig;skin=coat.wolf_coat; }`,
+        (_, i) => `use s${i}:S{x=${i};f=rig.QuadrupedRig;s=coat.wolf_coat;}`,
       );
       const source =
         wolf
           .replace('profile = creature;', `profile = creature; budget_profile = ${tier};`)
           .replace(
             'settings {',
-            `component Stud {
-          param offset:ratio=1; requires rig frame:rig.QuadrupedRig; requires surface skin:coat.QuadrupedCoatSurface;
-          bind bone cap to frame.head;
-          geometry { bone cap { cube tile { at=(-1u,19.05u+1.05u*offset,-13u);size=(2u,1u,1u);surface=skin.nose; } } }
+            `component S {
+          param x:ratio=1; requires rig f:rig.QuadrupedRig; requires surface s:coat.QuadrupedCoatSurface;
+          bind bone cap to f.head;
+          geometry { bone cap { cube tile { at=(-1u,19.05u+1.05u*x,-13u);size=(2u,1u,1u);surface=s.nose; } } }
         } settings {`,
           )
           .trimEnd()
