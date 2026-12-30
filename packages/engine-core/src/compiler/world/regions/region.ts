@@ -6,6 +6,7 @@
  * digest with no revision number or global digest.
  */
 
+import { channelAt } from './channel';
 import { channelWidth } from '../../../math/channels';
 import { buildCatchmentSummary, lakeAt, sampleBaseTicks } from './catchment';
 import {
@@ -150,8 +151,8 @@ const footprintFor = (
       const i = gz * s.nx + gx;
       const lr = s.lakeRoot[i]!;
       if (lr >= 0) waterRoots.add(lr);
-      const channel = s.channels.get(i);
-      if (channel) h.addString(JSON.stringify(channel));
+      const offset = s.channels.offsets[i]!;
+      if (offset >= 0) h.addString(JSON.stringify(channelAt(s.channels.stations, offset)));
       h.addInt(s.rawTicks[i]!);
       h.addInt(s.levelTicks[i]!);
       h.addInt(s.parent[i]!);
@@ -330,8 +331,8 @@ const rasterizeStreams = (
   };
   for (let gz = window.minGz; gz <= window.maxGz; gz++)
     for (let gx = window.minGx; gx <= window.maxGx; gx++) {
-      const channel = s.channels.get(gz * s.nx + gx);
-      if (channel) stampChannel(buffer, channel);
+      const offset = s.channels.offsets[gz * s.nx + gx]!;
+      if (offset >= 0) stampChannel(buffer, channelAt(s.channels.stations, offset));
     }
   return buffer;
 };

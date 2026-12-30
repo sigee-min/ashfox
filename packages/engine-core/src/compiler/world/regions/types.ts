@@ -152,7 +152,7 @@ export type Channel = { flow: number; mouth: number; stations: Station[] };
 export interface CatchmentSummary {
   readonly riverWidths: readonly number[];
   readonly blockMeters: number;
-  readonly channels: ReadonlyMap<number, Channel>;
+  readonly channels: { offsets: Int32Array; stations: Float64Array };
   readonly channelReach: number;
   readonly seed: number;
   readonly terrainId: string;

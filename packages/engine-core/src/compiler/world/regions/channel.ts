@@ -1,3 +1,4 @@
+import { GrowableFloat64 } from '../../../math/typedBuffer';
 import { channelWidth, STREAM_FLOW_THRESHOLD_M2 } from '../../../math/channels';
 import { nearestSection } from '../../../math/terrainMask';
 import { projectSegment } from '../../../math/terrainAxis';
@@ -7,6 +8,17 @@ import type { CatchmentSummary, NormalizedTerrain, Channel, Station } from './ty
 type Point = { x: number; z: number; level: number; sea: boolean; fixed?: boolean };
 export type Reach = { a: Point; b: Point; flow: number; mouth: number };
 type Grid = Omit<CatchmentSummary, 'channels' | 'channelReach'>;
+
+// A reach stores its mouth and flow followed by seven (x, z, level, width) stations.
+const STEPS = 6;
+export const CHANNEL_SIZE = 2 + (STEPS + 1) * 4;
+
+export function channelAt(data: Float64Array, offset: number): Channel {
+  const stations: Station[] = [];
+  for (let i = offset + 2; i < offset + CHANNEL_SIZE; i += 4)
+    stations.push([data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!]);
+  return { stations, mouth: data[offset]!, flow: data[offset + 1]! };
+}
 
 export function streams(s: Grid, terrain: NormalizedTerrain) {
   const point = (i: number) => ({
@@ -31,7 +43,15 @@ export function streams(s: Grid, terrain: NormalizedTerrain) {
     }
     reaches.set(i, { a: point(i), b: { ...point(p), fixed: lake }, mouth: s.mouths[p]!, flow });
   }
-  return curveChannels(s, reaches, terrain);
+  const offsets = new Int32Array(s.parent.length).fill(-1);
+  const data = new GrowableFloat64(reaches.size * CHANNEL_SIZE);
+  let offset = 0;
+  for (const id of reaches.keys()) {
+    offsets[id] = offset;
+    offset += CHANNEL_SIZE;
+  }
+  const channelReach = curveChannels(s, [...reaches.values()], terrain, data);
+  return { channels: { offsets, stations: data.subarray() }, channelReach };
 }
 
 function separation(a: Reach, b: Reach) {
@@ -39,14 +59,16 @@ function separation(a: Reach, b: Reach) {
   return Math.min(gap(a.a, b), gap(a.b, b), gap(b.a, a), gap(b.b, a));
 }
 
+export const binSpan = (s: Grid) => 3 * s.stepBlocks + Math.ceil(s.riverWidths[2]! / s.blockMeters);
+
 // Nonincident flood edges cannot cross. Reserve half their free distance
 // for each bend, including the two voxel staircases and both wet radii.
-function clearance(s: Grid, reaches: Map<number, Reach>, terrain: NormalizedTerrain) {
+function clearance(s: Grid, reaches: readonly Reach[], terrain: NormalizedTerrain) {
   const protectedSources = terrain.sources?.filter((q) => q.weight && q.dry) ?? [];
   const bins = new Map<string, Reach[]>();
   const width = (r: Reach) => channelWidth(s, r.flow);
-  const span = 3 * s.stepBlocks + Math.ceil(s.riverWidths[2]! / s.blockMeters);
-  for (const r of reaches.values()) {
+  const span = binSpan(s);
+  for (const r of reaches) {
     const k = Math.floor(r.a.x / span) + ',' + Math.floor(r.a.z / span);
     const bin = bins.get(k) ?? [];
     bin.push(r);
@@ -80,13 +102,13 @@ function clearance(s: Grid, reaches: Map<number, Reach>, terrain: NormalizedTerr
   };
 }
 
-type Knot = { fixed?: boolean; incoming: Point[]; next?: Point; room: number };
+type Knot = { fixed?: boolean; incoming: number; prev?: Point; next?: Point; room: number };
 function control(p: Point, k: Knot, seed: number) {
-  const prev = k.incoming[0],
+  const prev = k.prev,
     next = k.next;
   const noise = (salt: number) => 2 * hash2d(p.x, p.z, seed ^ salt) - 1;
   const factor = p.sea ? 0.62 : noise(67) * 0.14;
-  if (k.fixed || !prev || !next || k.incoming.length !== 1)
+  if (k.fixed || !prev || !next || k.incoming !== 1)
     return { x: p.x, z: p.z, dx: 0, dz: 0, factor };
   const dx = (next.x - prev.x) / 6,
     dz = (next.z - prev.z) / 6;
@@ -95,45 +117,53 @@ function control(p: Point, k: Knot, seed: number) {
   return { x: p.x - (dz * offset) / len, z: p.z + (dx * offset) / len, dx, dz, factor };
 }
 
-export function curveChannels(s: Grid, reaches: Map<number, Reach>, terrain: NormalizedTerrain) {
+export function curveChannels(
+  s: Grid,
+  reaches: readonly Reach[],
+  terrain: NormalizedTerrain,
+  data: GrowableFloat64,
+  first = 0,
+  end = reaches.length,
+) {
   const available = clearance(s, reaches, terrain);
   const knots = new Map<string, Knot>();
   const knot = (p: Point) => {
     const key = p.x + ',' + p.z;
     let k = knots.get(key);
     if (!k) {
-      k = { incoming: [], room: Infinity };
+      k = { incoming: 0, room: Infinity };
       knots.set(key, k);
     }
     return k;
   };
-  const limits = new Map<Reach, number>();
-  for (const r of reaches.values()) {
+  const limits = new Float64Array(reaches.length);
+  for (const [i, r] of reaches.entries()) {
     const a = knot(r.a),
       b = knot(r.b);
     a.next = r.b;
-    b.incoming.push(r.a);
+    b.incoming++;
+    b.prev = r.a;
     if (r.b.fixed) b.fixed = true;
     const room = available(r);
     const bend = Math.min(room * 0.75, 1 / s.blockMeters + channelWidth(s, r.flow) * 0.8);
     a.room = Math.min(a.room, bend);
     b.room = Math.min(b.room, bend);
-    limits.set(r, room);
+    limits[i] = room;
   }
-  const channels = new Map<number, Channel>();
   let channelReach = 0;
-  for (const [id, r] of reaches) {
+  for (let i = first; i < end; i++) {
+    const r = reaches[i]!;
     const width = channelWidth(s, r.flow);
     const a = control(r.a, knot(r.a), s.seed),
       b = control(r.b, knot(r.b), s.seed);
-    const room = limits.get(r)!;
-    const stations: Station[] = [];
+    const room = limits[i]!;
+    data.push2(r.mouth, r.flow);
     const bow =
       Math.min(room, width * 0.8 + 1 / s.blockMeters) *
       (2 * hash2d(r.a.x, r.a.z, s.seed ^ 135) - 1);
     const length = Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z);
-    for (let j = 0; j <= 6; j++) {
-      const t = j / 6,
+    for (let j = 0; j <= STEPS; j++) {
+      const t = j / STEPS,
         u = 1 - t;
       const x = r.a.x * u + r.b.x * t,
         z = r.a.z * u + r.b.z * t;
@@ -149,14 +179,9 @@ export function curveChannels(s: Grid, reaches: Map<number, Reach>, terrain: Nor
       const radius = width / 2 + spread;
       const shift = Math.min(1, (room - Math.max(0, spread)) / (Math.hypot(dx, dz) || 1));
       channelReach = Math.max(channelReach, Math.ceil(radius + Math.hypot(dx, dz) * shift));
-      stations.push([
-        x + dx * shift,
-        z + dz * shift,
-        Math.ceil(r.a.level + (r.b.level - r.a.level) * t),
-        radius * 2,
-      ]);
+      data.push2(x + dx * shift, z + dz * shift);
+      data.push2(Math.ceil(r.a.level + (r.b.level - r.a.level) * t), radius * 2);
     }
-    channels.set(id, { stations, mouth: r.mouth, flow: r.flow });
   }
-  return { channels, channelReach };
+  return channelReach;
 }

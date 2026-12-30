@@ -8,7 +8,8 @@
  * gives no straight channel. Samples every `stride` blocks.
  */
 import { projectSegment } from '../../../math/terrainAxis';
-import { curveChannels, type Reach } from './channel';
+import { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
+import { binSpan, CHANNEL_SIZE, channelAt, curveChannels, type Reach } from './channel';
 import { CREST_WIDTH, openGap, rimReach } from './fields';
 import { sampleBaseTicks } from './catchment';
 import { hashCoords } from './coords';
@@ -58,45 +59,86 @@ const mouths = (s: CatchmentSummary): number[] => {
 const outside = ({ nx, nz }: CatchmentSummary, gx: number, gz: number): number =>
   Math.max(-gx, gx - nx + 1, -gz, gz - nz + 1, 0);
 
-const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: number) => {
+function* river(
+  terrain: NormalizedTerrain,
+  s: CatchmentSummary,
+  reach: number,
+  mouth: number,
+): Generator<Reach> {
   const S = s.stepBlocks;
 
   const raw = (gx: number, gz: number) =>
     sampleBaseTicks(s.originX + gx * S, s.originZ + gz * S, s.seed, terrain, []);
-  const reaches = new Map<number, Reach>();
-  const rings: number[][] = [];
   const point = (gx: number, gz: number, level: number, sea = false) => ({
     x: s.originX + gx * S,
     z: s.originZ + gz * S,
     level,
     sea,
   });
-  for (const mouth of mouths(s)) {
-    let [gx, gz] = [mouth % s.nx, Math.floor(mouth / s.nx)];
-    let level = s.levelTicks[mouth]!;
-    let a = point(gx, gz, level);
-    // Every step leads one node further out, so a river ends.
-    while (outside(s, gx, gz) * S <= reach) {
-      const out = outside(s, gx, gz) + 1;
-      let best: readonly [number, number, number, number] | undefined;
-      for (const [dx, dz] of AROUND) {
-        if (outside(s, gx + dx, gz + dz) !== out) continue;
-        const height = raw(gx + dx, gz + dz);
-        const draw = hashCoords(s.seed, gx + dx, gz + dz, 3);
-        if (!best || height < best[2] || (height === best[2] && draw < best[3])) {
-          best = [gx + dx, gz + dz, height, draw];
-        }
+  let [gx, gz] = [mouth % s.nx, Math.floor(mouth / s.nx)];
+  let level = s.levelTicks[mouth]!;
+  let a = point(gx, gz, level);
+  // Every step leads one node further out, so a river ends.
+  while (outside(s, gx, gz) * S <= reach) {
+    const out = outside(s, gx, gz) + 1;
+    let best: readonly [number, number, number, number] | undefined;
+    for (const [dx, dz] of AROUND) {
+      if (outside(s, gx + dx, gz + dz) !== out) continue;
+      const height = raw(gx + dx, gz + dz);
+      const draw = hashCoords(s.seed, gx + dx, gz + dz, 3);
+      if (!best || height < best[2] || (height === best[2] && draw < best[3])) {
+        best = [gx + dx, gz + dz, height, draw];
       }
-      [gx, gz] = [best![0], best![1]];
-      level = Math.max(terrain.seaLevelTicks, Math.min(level, best![2]));
-      const b = point(gx, gz, level, best![2] < terrain.seaLevelTicks);
-      (rings[out - 1] ??= []).push(reaches.size);
-      reaches.set(reaches.size, { a, b, mouth, flow: s.flowM2[mouth]! });
-      a = b;
-      if (best![2] < terrain.seaLevelTicks) break;
     }
+    [gx, gz] = [best![0], best![1]];
+    level = Math.max(terrain.seaLevelTicks, Math.min(level, best![2]));
+    const b = point(gx, gz, level, best![2] < terrain.seaLevelTicks);
+    yield { a, b, mouth, flow: s.flowM2[mouth]! };
+    a = b;
+    if (best![2] < terrain.seaLevelTicks) break;
   }
-  return { ...curveChannels(s, reaches, terrain), rings };
+}
+
+const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: number) => {
+  // Every river advances one ring per step. A knot needs the incident
+  // reaches (one ring) and their neighbouring clearance bins (two spans).
+  // Keep that much on either side and emit the middle band in ring order.
+  const rivers = mouths(s).map((mouth) => river(terrain, s, reach, mouth));
+  const depth = 1 + Math.ceil((2 * binSpan(s)) / s.stepBlocks);
+  const offsets = new GrowableUint32();
+  const data = new GrowableFloat64();
+  offsets.push(0);
+  function band() {
+    const rows: Reach[] = [];
+    for (let i = 0; i < depth; i++) {
+      const start = rows.length;
+      for (const stream of rivers) {
+        const step = stream.next();
+        if (!step.done) rows.push(step.value);
+      }
+      if (start === rows.length) break;
+      offsets.push(offsets.at(offsets.length - 1) + (rows.length - start) * CHANNEL_SIZE);
+    }
+    return rows;
+  }
+  let before: Reach[] = [],
+    current = band(),
+    channelReach = 0;
+  while (current.length) {
+    const after = band();
+    const width = curveChannels(
+      s,
+      before.concat(current, after),
+      terrain,
+      data,
+      before.length,
+      before.length + current.length,
+    );
+    channelReach = Math.max(width, channelReach);
+    before = current;
+    current = after;
+  }
+  return { stations: data.subarray(), offsets: offsets.subarray(), channelReach };
 };
 
 // The rock follows the nearest part of the wetted route. Projecting along
@@ -163,13 +205,15 @@ const stampRivers = (
     z + span - s.originZ - (s.nz - 1) * step,
   );
   const first = Math.max(0, Math.ceil((far - span - reach) / step) - 1);
-  const last = Math.min(rivers.rings.length - 1, Math.floor((far + reach) / step));
+  const last = Math.min(rivers.offsets.length - 2, Math.floor((far + reach) / step));
   for (let i = first; i <= last; i++)
-    for (const id of rivers.rings[i]!) {
-      const channel = rivers.channels.get(id)!;
-      const [ax, az] = channel.stations[0]!;
+    for (let offset = rivers.offsets[i]!; offset < rivers.offsets[i + 1]!; offset += CHANNEL_SIZE) {
+      const ax = rivers.stations[offset + 2]!,
+        az = rivers.stations[offset + 3]!;
       if (Math.max(x - ax, z - az, ax - x - span, az - z - span) > reach + 2 * step) continue;
-      stampChannel(buffer, channel, (a, b) => projectBank(sections, buffer, a, b, reach, ring));
+      stampChannel(buffer, channelAt(rivers.stations, offset), (a, b) =>
+        projectBank(sections, buffer, a, b, reach, ring),
+      );
     }
   return sections;
 };
