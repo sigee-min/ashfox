@@ -1,5 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { loadVoxelModule } from './voxelModule';
 import {
   SDK_TARGETS,
   generateRuntimeSdk,
@@ -10,11 +9,7 @@ import {
 import { compareText } from '@ashfox/internal-contracts';
 import type { Catalog } from './contract';
 
-declare const ASHFOX_LOAD_VOXEL_MODULE: (() => Uint8Array) | undefined;
-export const loadVoxelModule = () =>
-  typeof ASHFOX_LOAD_VOXEL_MODULE === 'function'
-    ? ASHFOX_LOAD_VOXEL_MODULE()
-    : readFileSync(join(__dirname, '../../../library/sdk/voxel-core/generated/ashfox-voxel.wasm'));
+export { loadVoxelModule };
 
 type BundleSdkFile = Omit<GeneratedSdkFile, 'content'> & {
   readonly content: string | Uint8Array;

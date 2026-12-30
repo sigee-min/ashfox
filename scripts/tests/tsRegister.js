@@ -92,6 +92,8 @@ const register = () => {
   for (const ext of SDK_TEXT_EXTENSIONS) {
     extensions[ext] = compileTextAsset;
   }
+  // Some suites compile structures directly through engine-core.
+  require('../../packages/asset-build/src/bundle/voxelModule');
   if (globalThis.ASHFOX_SDK_LIBRARY === undefined) {
     const repoRoot = path.resolve(__dirname, '../..');
     globalThis.ASHFOX_SDK_LIBRARY = loadPublishedLibraryBundle(repoRoot);

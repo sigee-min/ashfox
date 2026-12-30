@@ -1,3 +1,4 @@
+import { voxelSky } from '../../../../../compiler/structure/mesh/occluder';
 import { brickOrigin, cellIndices, readCell } from '../../../../../compiler/structure/bricks';
 
 /**
@@ -166,23 +167,11 @@ const fillPlacement = (cells: Cells, placement: Placement, solid: Solid): void =
   }
 };
 
-interface SkyModule {
-  memory: WebAssembly.Memory;
-  reserve(bytes: number): number;
-  diffuse(side: number, height: number): number;
-}
-const modules = new WeakMap<Uint8Array, SkyModule>();
-function bakeSky(volume: LightWindow, blocked: Uint8Array, bytes: Uint8Array) {
-  let api = modules.get(bytes);
-  if (!api) {
-    const wasm = new WebAssembly.Module(new Uint8Array(bytes));
-    api = new WebAssembly.Instance(wasm).exports as WebAssembly.Exports & SkyModule;
-    modules.set(bytes, api);
-  }
+function bakeSky(volume: LightWindow, blocked: Uint8Array) {
+  const { api, reserve } = voxelSky();
   const { codes, flags, size, height, sky } = volume;
   const length = codes.length + blocked.length;
-  const ptr = api.reserve(length);
-  if (ptr < 0) throw new RangeError('Sky window exceeds voxel memory');
+  const ptr = reserve(length);
   const input = new Uint8Array(api.memory.buffer, ptr, length);
   for (let i = 0; i < codes.length; i++) input[i] = flags[codes[i]!]! & CELL_FLAG.opaque;
   input.set(blocked, codes.length);
@@ -274,7 +263,7 @@ function buildWindow(
     if (placement.kind === 'structure')
       fillPlacement(cells, placement, context.solids.get(placement.packId)!);
   }
-  bakeSky(volume, blocked, context.voxelModule);
+  bakeSky(volume, blocked);
   for (const placement of input.placements) {
     if (placement.kind !== 'structure')
       fillPlacement(cells, placement, context.solids.get(placement.packId)!);

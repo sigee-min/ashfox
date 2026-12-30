@@ -4,6 +4,8 @@
 
 extern crate alloc;
 
+#[cfg(feature = "projection")]
+mod aperture;
 mod batch;
 #[cfg(feature = "spatial")]
 pub mod contact;
@@ -47,6 +49,8 @@ pub use delta::*;
 pub use ground::diffuse_sky;
 #[cfg(feature = "projection")]
 pub use lattice::ground_vertices;
+#[cfg(feature = "projection")]
+pub use sky::SkyBake;
 
 #[cfg(feature = "projection")]
 pub use mesh::{Mesher, PAGE_RECORDS, Quad, quad_owner};

@@ -68,6 +68,7 @@ function instantiate(bytes) {
     pose_clock: 3,
     reserve: 1,
     diffuse: 2,
+    coverage: 3,
     palette: 2,
     summary: 0,
     grid: 11,

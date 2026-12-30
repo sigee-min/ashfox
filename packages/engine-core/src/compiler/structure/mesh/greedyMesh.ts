@@ -123,7 +123,14 @@ function affectedPlanes(g: GreedyState, base: StructureGrid, lighting: Structure
   const dirty = DIRS6.map(() => new Set<number>());
   for (const i of haloIndices(base.voxels, grid.voxels)) {
     const voxel = readCell(base.voxels, i) !== readCell(grid.voxels, i);
-    if (!voxel && skyValue(lighting.sky, i) === skyValue(next.sky, i)) continue;
+    const before = lighting.sky.openings.get(i),
+      after = next.sky.openings.get(i);
+    if (
+      !voxel &&
+      (before === after || before?.every((value, face) => value === after?.[face])) &&
+      skyValue(lighting.sky, i) === skyValue(next.sky, i)
+    )
+      continue;
     const pos = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d];
     DIRS6.forEach((dir, k) => {
       const { normal } = FACE_BASIS[dir];

@@ -492,6 +492,82 @@ fn main() -> Result<(), Error> {
             }
         }
     }
+    // A slit through adjoining cells crosses the brick seam. Opposite halves seal it.
+    let mut slabs = bytes[..55].to_vec();
+    slabs.extend([3, 0]);
+    for bounds in [
+        [0, 0, 0, 64, 1, 64],
+        [0, 1, 0, 64, 64, 64],
+        [0, 0, 0, 1, 64, 64],
+    ] {
+        slabs.extend([0; 8]);
+        slabs.push(1);
+        slabs.extend(bounds);
+        slabs.extend([0; 12]);
+    }
+    let p = Palette::decode(&slabs)?;
+    let mut gates = stone.to_vec();
+    for (n, s) in [(1, "x"), (2, "y"), (3, "z")] {
+        let gate = Block::resolved(s, &p, n, 1, rock, [0, 0], surface)?;
+        gates.push(gate);
+    }
+    let mut tunnel = [porch, [0; CELLS]];
+    tunnel[0][287] = 2;
+    tunnel[1][272] = 2;
+    let pair = [0, 1].map(|i| Tile {
+        key: [i as i32, 0, 0],
+        base: Some(&tunnel[i]),
+        lighting: Lighting::Structure {
+            size: [32, 16, 16],
+            sky: &[0],
+            mask: None,
+        },
+        ..building(1, 0)
+    });
+    let mut w = Arc::new(World::open(expected, &gates, &pair, cap)?);
+    let mut view = Projection::subscribe(&w, cap)?;
+    let gate = Cell(1, [16, 1, 1]);
+    for after in [3, 2, 4, 2] {
+        let next = edit_cell(&w, gate, w.cell(gate)?, after)?;
+        w = next.snapshot;
+        view.consume(&w, &next.diff)?.publish();
+        for p in [&view, &Projection::subscribe(&w, cap)?] {
+            p.shade(0, &mut faces)?;
+            assert_eq!(faces[CELLS + 285][0] > 0, after == 2);
+            assert_eq!(faces[3 * CELLS + 31][0], 0);
+        }
+    }
+    tunnel[1][272] = 4;
+    let mask = SkyMask::new(&gates, &tunnel[1])?;
+    for (pose, offset, lit) in [
+        (flat[0].placement, [16, 0, 0], false),
+        (flat[0].placement, [16, -1, 0], true),
+        (flat[0].placement, [16, 1, 0], false),
+        (turn, [18, 0, 1], true),
+    ] {
+        let mut other = building(2, 0);
+        other.base = None;
+        other.placement = pose;
+        other.placement.id = 2;
+        other.placement.translation = offset;
+        if let Lighting::Structure { mask: slot, .. } = &mut other.lighting {
+            *slot = Some(&mask);
+        }
+        let pair = [
+            Tile {
+                base: Some(&tunnel[0]),
+                ..building(1, 0)
+            },
+            other,
+        ];
+        let w = World::open(expected, &gates, &pair, cap)?;
+        Projection::subscribe(&w, cap)?.shade(0, &mut faces)?;
+        assert_eq!(faces[CELLS + 285][0] > 0, lit);
+        assert_eq!(
+            w.rain_top([16.25, 1.25], |_| true)?,
+            2. + f64::from(offset[1]) * 0.5
+        );
+    }
     for (width, center) in [(13, 80), (15, 60), (17, 42)] {
         let mut plates = vec![[0; CELLS]; if width > 16 { 4 } else { 1 }];
         for x in 0..width {

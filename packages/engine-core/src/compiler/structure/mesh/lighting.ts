@@ -18,7 +18,6 @@ import {
 } from '../contract';
 import { collectInteriorLights } from '../meta/playable';
 import {
-  DIR_OFFSETS6,
   nativeVoxelAt,
   ROOM_INSIDE,
   ROOM_NEAR,
@@ -28,6 +27,7 @@ import {
 import { type BlockDescriptor } from '../tiles';
 import { cacheBlockState } from './atlasTiles';
 import { rotateBox } from './shapes';
+import { lightCoverage, voxelSky } from './occluder';
 
 export const isInsideEnclosedRoom = (
   grid: StructureGrid,
@@ -369,7 +369,9 @@ const occluderAt = (
   const v = readCell(grid.voxels, idx);
   if (v <= 0 || grid.customTags.has(idx)) return 0;
   const desc = descs[v]!;
-  return desc.solidOpaque && desc.layer !== 'emissive' && !desc.emissive ? 1 : 0;
+  return lightCoverage(grid.states[v]!).closed === 1 && desc.layer !== 'emissive' && !desc.emissive
+    ? 1
+    : 0;
 };
 
 const aoCorner = (
@@ -547,6 +549,11 @@ function quad(mesh: Mesh, i: number, origin: P3, grid: StructureGrid, contact: S
   return remapFaceEdgeToUv(word, span(3), span(9), rot, uv[j + 1]! > uv[j + 7]!);
 }
 
+function sampleFace(mesh: Mesh, k: number, at: (a: number, side?: number) => number) {
+  const axis = mesh.normals[k + 1] ? 1 : mesh.normals[k] ? 0 : 2;
+  return at(axis) === at(axis, -1) ? undefined : axis * 2 + Number(mesh.normals[k + axis]! < 0);
+}
+
 export function structureFaceSampler(
   { grid, lighting }: Pick<StructureProduct, 'grid' | 'lighting'>,
   placement?: SurfaceContact,
@@ -555,12 +562,12 @@ export function structureFaceSampler(
     contact = placement ?? { ground: lowestLayer(grid), water: -1 };
   const [w, h, d] = grid.size;
   // Only a direct sky seed reaches 255. Light can turn a corner under a roof, rain cannot.
-  const skyAt = (x: number, y: number, z: number) =>
+  const skyAt = (x: number, y: number, z: number, face?: number) =>
     x < 0 || x >= w || y >= h || z < 0 || z >= d
       ? 255
       : y < 0
         ? 0
-        : skyValue(lighting.sky, (y * d + z) * w + x);
+        : skyValue(lighting.sky, (y * d + z) * w + x, face);
   return (mesh: Mesh) => {
     const count = mesh.positions.length / 3;
     const faceEdge = new Uint8Array(2 * count),
@@ -577,7 +584,7 @@ export function structureFaceSampler(
         );
       const y = at(1);
       const up = mesh.normals[i * 3 + 1]!;
-      const sky = skyAt(at(0), y, at(2));
+      const sky = skyAt(at(0), y, at(2), sampleFace(mesh, 3 * i, at));
       let exposed = up >= 0 && sky === 255;
       // An outside face can sit flush with an awning. Check the air over its own
       // block too, unless the wall continues into the next block.
@@ -626,35 +633,23 @@ const precomputeStateProfiles = (grid: StructureGrid, descs: readonly BlockDescr
     };
   });
 
-const isPassableAt = (
-  grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  const [w, h, d] = grid.size;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return false;
-  const idx = (y * d + z) * w + x;
-  return (
-    grid.customTags.has(idx) ||
-    readCell(grid.voxels, idx) <= 0 ||
-    !descs[readCell(grid.voxels, idx)]!.solidOpaque
-  );
-};
-
 type Sky = StructureLightingField['sky'];
 
 // Descending discontinuities. The first opaque block closes the column.
 // Only the four highest foliage cells can attenuate the direct beam.
-function skyColumns(grid: StructureGrid, descs: readonly BlockDescriptor[]) {
+function skyColumns(
+  grid: StructureGrid,
+  descs: readonly BlockDescriptor[],
+  ids: readonly number[],
+) {
   const area = grid.size[0] * grid.size[2];
   const columns = new Map<number, number[]>();
   for (const i of cellIndices(grid.voxels, 1)) {
-    const desc = descs[readCell(grid.voxels, i)]!;
+    const v = readCell(grid.voxels, i);
+    const desc = descs[v]!;
     const col = i % area,
       y = Math.floor(i / area);
-    if (desc.solidOpaque && !grid.customTags.has(i)) columns.set(col, [y]);
+    if (ids[v] && !grid.customTags.has(i)) columns.set(col, [y]);
     else if (desc.foliage || desc.clinging) {
       const layers = columns.get(col) ?? [-1];
       if (layers.length === 5) layers.splice(1, 1);
@@ -671,7 +666,9 @@ function direct(layers: readonly number[] | undefined, y: number) {
   for (let i = layers.length - 1; i > 0 && layers[i]! >= y; i--) light -= 56;
   return Math.max(64, light);
 }
-export function skyValue(sky: Sky, i: number) {
+export function skyValue(sky: Sky, i: number, face?: number) {
+  const value = face === undefined ? undefined : sky.openings.get(i)?.[face];
+  if (value !== undefined) return value;
   const [w, , d] = sky.diffuse.size;
   return Math.max(
     readCell(sky.diffuse, i),
@@ -679,74 +676,104 @@ export function skyValue(sky: Sky, i: number) {
   );
 }
 
-// Only transitions in the direct beam can seed a brighter neighbour.
-// Drain in descending brightness so the first finalized value is maximal.
-function seedSky(
+function seedWindow(
   grid: StructureGrid,
+  ids: readonly number[],
   columns: Sky['columns'],
-  raise: (x: number, y: number, z: number, light: number) => void,
+  input: Uint32Array,
+  [x0, y0, z0]: IntVec3,
+  [width, height, depth]: IntVec3,
 ) {
-  const [w, , d] = grid.size;
-  for (const [col, layers] of columns) {
-    const x = col % w,
-      z = Math.floor(col / w);
-    for (const y of layers.slice(1))
-      if (y + 1 < grid.size[1]) raise(x, y, z, direct(layers, y + 1));
-    for (const [dx, , dz] of DIR_OFFSETS6) {
-      if (!(dx || dz)) continue;
-      // An exterior column has a clear beam. Linearizing it could wrap into the next row.
-      const other =
-        x + dx < 0 || x + dx >= w || z + dz < 0 || z + dz >= d
-          ? undefined
-          : columns.get(col + dx + dz * w);
-      const bottom = other?.[0] ?? -1;
-      if (bottom === layers[0] && layers.length === 1) continue;
-      for (let y = layers[layers.length - 1]!; y > bottom; y--) raise(x, y, z, direct(other, y));
+  const [w, h, d] = grid.size;
+  const layer = width * depth;
+  for (let z = z0; z < z0 + depth; z++)
+    for (let x = x0; x < x0 + width; x++) {
+      const col = z * w + x;
+      const layers = x >= 0 && x < w && z >= 0 && z < d ? columns.get(col) : undefined;
+      let k = 2 * ((z - z0) * width + x - x0);
+      for (let y = y0; y < y0 + height; y++, k += 2 * layer) {
+        const i = y * w * d + col;
+        const v = layers ? readCell(grid.voxels, i) : 0;
+        const id = v > 0 && !grid.customTags.has(i) ? ids[v]! : 0;
+        input[k] = id;
+        input[k + 1] = id === 0 ? direct(layers, y) : Number(y + 1 === h) * 255;
+      }
     }
-  }
 }
-// Match voxel-core sky transport. Count the connected aperture in
-// quarter faces. One share is absorbed before the path pays its step loss.
-const SKY_STEP_LOSS = 16;
-const transmitSky = (beam: number, openFaces: number) => {
-  const area = 4 * openFaces;
-  return Math.max(0, Math.floor((beam * area) / (area + 1)) - SKY_STEP_LOSS);
-};
+
+// Transfer only columns in the shadow of a blocker. The private window
+// includes the solver's entire support, including an exterior air column.
+function bakeWindow(
+  grid: StructureGrid,
+  ids: readonly number[],
+  columns: Sky['columns'],
+  diffuse: Sky['diffuse'],
+  openings: Map<number, Uint8Array>,
+  lo: IntVec3,
+  hi: IntVec3,
+) {
+  const { reach, api, reserve } = voxelSky();
+  const [w, h, d] = grid.size;
+  const x0 = Math.max(-1, lo[0] - reach),
+    x1 = Math.min(w + 1, hi[0] + reach);
+  const z0 = Math.max(-1, lo[2] - reach),
+    z1 = Math.min(d + 1, hi[2] + reach);
+  const y0 = Math.max(0, lo[1] - reach),
+    y1 = Math.min(h, hi[1] + reach);
+  const width = x1 - x0,
+    depth = z1 - z0,
+    height = y1 - y0;
+  const layer = width * depth,
+    bytes = 8 * layer * height;
+  const ptr = reserve(bytes);
+  const input = new Uint32Array(api.memory.buffer, ptr, bytes / 4);
+  seedWindow(grid, ids, columns, input, [x0, y0, z0], [width, height, depth]);
+  if (api.coverage(width, height, depth) !== 0)
+    throw new RangeError('Invalid structure sky window');
+  const output = new Uint8Array(api.memory.buffer, ptr, bytes);
+  for (let z = lo[2]; z < hi[2]; z++)
+    for (let x = lo[0]; x < hi[0]; x++) {
+      const col = z * w + x;
+      const layers = columns.get(col);
+      if (!layers) continue;
+      let j = 8 * ((lo[1] - y0) * layer + (z - z0) * width + x - x0);
+      for (let y = lo[1]; y < hi[1]; y++, j += layer * 8) {
+        const i = y * w * d + col;
+        if (output[j]! > direct(layers, y)) writeCell(diffuse, i, output[j]!);
+        const v = readCell(grid.voxels, i);
+        if (v > 0 && ids[v]! > 1 && !grid.customTags.has(i))
+          openings.set(i, output.slice(j + 1, j + 7));
+      }
+    }
+}
 
 function floodSkyLight(grid: StructureGrid, descs: readonly BlockDescriptor[]): Sky {
-  const [w, , d] = grid.size,
-    area = w * d;
-  const columns = skyColumns(grid, descs);
-  const sky = { columns, diffuse: brickField(grid.size) };
-  const levels: number[][] = [];
-  function raise(x: number, y: number, z: number, beam: number) {
-    if (!isPassableAt(grid, descs, x, y, z)) return;
-    const i = (y * d + z) * w + x;
-    const current = skyValue(sky, i);
-    if (transmitSky(beam, 6) <= current) return;
-    let open = 0;
-    for (const [dx, dy, dz] of DIR_OFFSETS6) {
-      const a = x + dx,
-        b = z + dz;
-      if (a < 0 || a >= w || b < 0 || b >= d || isPassableAt(grid, descs, a, y + dy, b)) open++;
-    }
-    const light = transmitSky(beam, open);
-    if (light <= current) return;
-    writeCell(sky.diffuse, i, light);
-    if (transmitSky(light, 6)) (levels[light] ??= []).push(i);
+  const [w, , d] = grid.size;
+  const ids = grid.states.map((s) => lightCoverage(s).id);
+  const columns = skyColumns(grid, descs, ids);
+  const diffuse = brickField(grid.size);
+  const openings = new Map<number, Uint8Array>();
+  const span = 48;
+  const regions = new Map<number, number>();
+  for (const [col, layers] of columns) {
+    const key = Math.floor((col % w) / span) * span + Math.floor(col / w / span) * span * w;
+    regions.set(key, Math.max(regions.get(key) ?? 0, layers[layers.length - 1]! + 1));
   }
-  seedSky(grid, columns, raise);
-  for (let light = levels.length - 1; light > 0; light--) {
-    for (const i of levels[light] ?? []) {
-      if (readCell(sky.diffuse, i) !== light) continue;
-      const x = i % w,
-        y = Math.floor(i / area),
-        z = Math.floor(i / w) % d;
-      for (const [dx, dy, dz] of DIR_OFFSETS6) raise(x + dx, y + dy, z + dz, light);
-    }
-    delete levels[light];
+  for (const [key, top] of regions) {
+    const x = key % w,
+      z = Math.floor(key / w);
+    for (let y = 0; y < top; y += span)
+      bakeWindow(
+        grid,
+        ids,
+        columns,
+        diffuse,
+        openings,
+        [x, y, z],
+        [Math.min(w, x + span), Math.min(top, y + span), Math.min(d, z + span)],
+      );
   }
-  return sky;
+  return { columns, diffuse, openings };
 }
 
 export const cellLightId = (x: number, y: number, z: number) => `light_${x}_${y}_${z}`;
@@ -808,6 +835,7 @@ export const sampleSkyVisibility = (
   y: number,
   z: number,
   reads?: Set<number>,
+  face?: number,
 ): number => {
   const size = lighting.size;
   const w = size[0];
@@ -816,7 +844,7 @@ export const sampleSkyVisibility = (
   if (y < 0) return SKY_OCCLUSION_FLOOR;
   const at = (y * d + z) * w + x;
   reads?.add(at);
-  const open = skyValue(lighting.sky, at) / 255;
+  const open = skyValue(lighting.sky, at, face) / 255;
   return SKY_OCCLUSION_FLOOR + (1 - SKY_OCCLUSION_FLOOR) * open;
 };
 

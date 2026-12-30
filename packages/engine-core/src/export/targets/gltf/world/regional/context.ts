@@ -11,7 +11,8 @@ import {
  * as a voxel solid.
  */
 import type { StructureGrid } from '../../../../../compiler/structure/contract';
-import { closedHalves } from '../../../../../compiler/structure/mesh/occluder';
+import { lightFace, LIGHT_SOLID } from '../../../../../lighting/voxelLight';
+import { lightCoverage } from '../../../../../compiler/structure/mesh/occluder';
 import { lightAnchorPoint, modelFrame } from '../../../../../compiler/assets/modelFrame';
 import type { RegionalPlan } from '../../../../../compiler/world/regional';
 import type { ObjectSource, RegionalInput } from '../../../../../compiler/world/regional';
@@ -136,7 +137,7 @@ const boxSolid = (model: CompiledModel, shading: Shading): Solid => {
 
 interface Shading {
   readonly blockMeters: number;
-  readonly codeOf: (descriptor: Descriptor) => number;
+  readonly codeOf: (descriptor: Descriptor, opaque: boolean) => number;
   /** The code of a lamp head, which stands in for a model. */
   readonly lamp: number;
 }
@@ -148,11 +149,13 @@ const gridSolid = (grid: StructureShapeGrid, shading: Shading): Solid => {
   const light = new Uint8Array(grid.states.length);
   const closed = new Uint8Array(grid.states.length * ROWS);
   for (const [state, descriptor] of states) {
-    const own = shading.codeOf(descriptor);
-    closedHalves(grid.states[state]!).forEach((half, at) => {
-      code[ROWS * state + at] = half.holds ? own : 0;
-      closed[ROWS * state + at] = half.closed;
-    });
+    const { halves, closed: faces, filled, cover } = lightCoverage(grid.states[state]!);
+    for (let half = 0; half < ROWS; half++) {
+      const bit = 1 << half;
+      if (!(halves & bit)) continue;
+      code[ROWS * state + half] = shading.codeOf(descriptor, !!(cover & bit));
+      closed[ROWS * state + half] = filled & bit ? LIGHT_SOLID : faces & ~lightFace(1, 1 - half);
+    }
     light[state] = Number(descriptor.light || descriptor.emissive !== null);
   }
   const originY = grid.originY ?? 0;
@@ -229,7 +232,6 @@ export const buildContext = (
   plan: RegionalPlan,
   surfaces: RegionalSurfaces,
   atmosphere: WorldAtmosphereWire,
-  voxelModule: Uint8Array,
 ): {
   readonly context: RegionalContext;
   readonly terrain: ArrayPixels;
@@ -243,8 +245,8 @@ export const buildContext = (
   const lamp = kinds[layers.lamp]!;
   const shading: Shading = {
     blockMeters,
-    codeOf: (descriptor) =>
-      table.codeOf(blockKind(descriptor, albedoOf(descriptor.side), lamp.emissive)),
+    codeOf: (descriptor, opaque) =>
+      table.codeOf(blockKind(descriptor, albedoOf(descriptor.side), lamp.emissive, opaque)),
     lamp: table.codeOf({
       ...lamp,
       flags: CELL_FLAG.light,
@@ -259,7 +261,6 @@ export const buildContext = (
   );
   return {
     context: {
-      voxelModule,
       blockMeters,
       floorTick: plan.field.floor,
       layers,

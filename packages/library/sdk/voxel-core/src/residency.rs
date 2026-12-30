@@ -31,8 +31,12 @@ fn column([x, y, z]: [i32; 3]) -> [i32; 3] {
     [x, z, y]
 }
 
-/// One bit per opaque half-block, in brick-local X/Z column order.
-pub struct SkyMask(#[cfg(feature = "projection")] pub(crate) [u32; 256]);
+/// Whole blockers in X/Z column order and sparse (column * 16 + row, state)
+/// entries for cells whose openings depend on the placement's orientation.
+pub struct SkyMask(
+    #[cfg(feature = "projection")] pub(crate) [u32; 256],
+    #[cfg(feature = "projection")] pub(crate) alloc::boxed::Box<[(u16, u16)]>,
+);
 
 /// Draw and edit origins indexed in signed world brick coordinates, X/Z/Y.
 /// Multiple exposed surfaces may share a horizontal column.

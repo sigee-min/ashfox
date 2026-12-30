@@ -105,6 +105,7 @@ impl Projection<'_> {
             bits.fill(0);
         }
         let mut flags = [0u8; 18 * 18 * 18];
+        let mut openings = alloc::collections::BTreeMap::new();
         let mut sky = [255u8; 18 * 18 * 18];
         let origin = position(tile.index(), 0);
         for k in 0..sky.len() {
@@ -127,6 +128,9 @@ impl Projection<'_> {
                 let id = page.ids[j];
                 if id != 0 {
                     flags[k] = self.flags(id) | 128;
+                    if let Ok(at) = page.openings.binary_search_by_key(&(j as u16), |p| p.0) {
+                        openings.insert(k, page.openings[at].1);
+                    }
                     if let Some(bits) = &mut halo {
                         bits[k / 8] |= 1 << (k % 8);
                     }
@@ -213,7 +217,14 @@ impl Projection<'_> {
             }
         }
         if !indirect.is_empty() {
-            self.shade_openings(*tile, pending, &mut left, &indirect, &mut sky)?;
+            self.shade_openings(
+                *tile,
+                pending,
+                &mut left,
+                &indirect,
+                &mut sky,
+                &mut openings,
+            )?;
         }
         for (face, values) in out.chunks_exact_mut(CELLS).enumerate() {
             let axis = face / 2;
@@ -244,7 +255,14 @@ impl Projection<'_> {
                     (255, 0)
                 } else {
                     (
-                        sky[if state & 8 != 0 { i } else { p } as usize],
+                        if state & 8 != 0 {
+                            sky[k]
+                        } else {
+                            let j = p as usize;
+                            openings
+                                .get(&j)
+                                .map_or(sky[j], |ports| ports[face ^ 1].min(sky[j] | 1))
+                        },
                         corners(&flags, p, u, v),
                     )
                 };

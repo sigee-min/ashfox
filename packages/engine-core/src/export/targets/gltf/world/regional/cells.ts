@@ -24,11 +24,16 @@ type Descriptor = StructureGrid['states'][number]['descriptor'];
 const scaled = ([r, g, b]: Rgb, gain: number): Rgb => [r * gain, g * gain, b * gain];
 
 /** A lamp without its own emission, and every pane, glows as the lamp surface does. */
-export const blockKind = (descriptor: Descriptor, albedo: Rgb, lamp: Rgb): CellKind => {
-  const { passable, solidOpaque, foliage, light, emissive, glazed } = descriptor;
+export const blockKind = (
+  descriptor: Descriptor,
+  albedo: Rgb,
+  lamp: Rgb,
+  opaque: boolean,
+): CellKind => {
+  const { passable, foliage, light, emissive, glazed } = descriptor;
   const lit = light || emissive !== null;
   const flags =
-    (solidOpaque || foliage ? CELL_FLAG.opaque : 0) |
+    (opaque || foliage ? CELL_FLAG.opaque : 0) |
     (passable ? 0 : CELL_FLAG.solid) |
     (lit ? CELL_FLAG.light : 0) |
     (foliage ? CELL_FLAG.foliage : 0);
