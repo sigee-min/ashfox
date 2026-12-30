@@ -297,6 +297,9 @@ function resolveSite(
   if (!Number.isFinite(top)) reject(block, 'has no occupied cells');
   const projected = profile(site, house, below, above);
   const feet = bearing(projected.columns, normal, base, top);
+  const anchors = floating ? [] : site.anchors;
+  if (!anchors && !feet.length)
+    reject(block, 'has no solid support contacts on its mounting plane');
   for (const y of heights(space, owner, block, feet, normal, origin, base, top, interval)) {
     if (y < interval[0] || y > interval[1]) continue;
     const bottomTick = y + base,
@@ -310,8 +313,7 @@ function resolveSite(
       continue;
     const position = { ...origin, y };
     const contacts =
-      site.anchors ??
-      (floating ? [] : supports(space, owner, feet, normal, bottomTick, topTick, block.support, y));
+      anchors ?? supports(space, owner, feet, normal, bottomTick, topTick, block.support, y);
     if (!floating && !contacts.length) continue;
     visitClaims(projected, y, space.hold);
     const result: PlacedStructure = {
