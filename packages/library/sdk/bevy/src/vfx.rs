@@ -13,6 +13,7 @@ use bevy::{
 };
 use draw::{Product, Products};
 use std::{
+    borrow::Cow,
     collections::HashMap,
     sync::{Arc, Weak},
 };
@@ -409,6 +410,13 @@ fn publish(
     buffer.extend_from_slice(&clocks.values);
 }
 
+fn mounted<'a>(
+    local: Option<&'a EffectPack>,
+    global: Option<&'a AshfoxEffects>,
+) -> Option<&'a Handle<AshfoxGameManifest>> {
+    local.map(|pack| &pack.0).or(global).map(|pack| &pack.0)
+}
+
 fn advance(
     mut commands: Commands,
     time: Res<Time>,
@@ -424,19 +432,14 @@ fn advance(
     for (entity, mut effect, mut player, local) in &mut effects {
         effect.elapsed += time.delta_secs_f64();
         let duration = effect.source.duration;
-        if local
-            .map(|p| &p.0)
-            .or(catalog.as_deref())
-            .is_none_or(|c| c.0.id() != effect.source.catalog)
+        let ended = effect.elapsed >= duration + effect.source.mark_start;
+        if mounted(local, catalog.as_deref()).map(Handle::id) != Some(effect.source.catalog)
+            || (ended && !effect.source.repeat)
         {
             commands.entity(entity).despawn();
             continue;
         }
-        if effect.elapsed >= duration + effect.source.mark_start {
-            if !effect.source.repeat {
-                commands.entity(entity).despawn();
-                continue;
-            }
+        if ended {
             effect.elapsed %= duration;
         }
         let t = effect.elapsed as f32;
@@ -468,14 +471,15 @@ fn ready<A: Asset>(server: &AssetServer, handle: &Handle<A>) -> Result<bool, Str
 
 fn resolve(
     name: &str,
-    catalog: &AshfoxEffects,
+    catalog: &Handle<AshfoxGameManifest>,
+    stroke: Option<&Stroke>,
     manifests: &Assets<AshfoxGameManifest>,
     server: &AssetServer,
 ) -> Result<Option<Loading>, String> {
-    if !ready(server, &catalog.0)? {
+    if !ready(server, catalog)? {
         return Ok(None);
     }
-    let manifest = manifests.get(&catalog.0).ok_or("Manifest unloaded")?;
+    let manifest = manifests.get(catalog).ok_or("Manifest unloaded")?;
     let Some(
         entry @ GameAssetEntry::Vfx {
             model,
@@ -499,14 +503,16 @@ fn resolve(
         .ok_or("Missing effect file")?;
     let expected = (file.byte_length, file.sha256.clone());
     Ok(Some(Loading {
-        catalog: catalog.0.id(),
+        catalog: catalog.id(),
         digest: file.sha256.clone(),
         model: server
             .load_builder()
             .with_settings(move |s: &mut (u64, String)| *s = expected.clone())
             .load(path),
         duration: *duration_seconds,
-        mark_start: *mark_start_seconds,
+        mark_start: stroke
+            .and_then(|s| s.receiver.as_ref())
+            .map_or(0., |_| *mark_start_seconds),
         repeat: loop_mode == "loop",
     }))
 }
@@ -550,34 +556,25 @@ fn load(
                 crate::audio::Delivery::Play => {}
             }
         }
+        let catalog = mounted(local, catalog.as_deref());
+        if pending.is_some_and(|source| Some(source.catalog) != catalog.map(Handle::id)) {
+            commands.entity(entity).despawn();
+            continue;
+        }
         let mut start = || -> Result<(), String> {
-            let Some(catalog) = local.map(|p| &p.0).or(catalog.as_deref()) else {
-                if pending.is_some() {
-                    commands.entity(entity).despawn();
-                    return Ok(());
-                }
-                return Err("No effect manifest mounted".into());
-            };
-            let mut resolved;
             let source = if let Some(source) = pending {
-                source
+                Cow::Borrowed(source)
             } else {
-                let Some(source) = resolve(&request.name, catalog, &manifests, &server)? else {
+                let catalog = catalog.ok_or("No effect manifest mounted")?;
+                let Some(source) = resolve(&request.name, catalog, stroke, &manifests, &server)?
+                else {
                     return Ok(());
                 };
-                resolved = source;
-                if stroke.and_then(|s| s.receiver.as_ref()).is_none() {
-                    resolved.mark_start = 0.;
-                }
-                &resolved
+                Cow::Owned(source)
             };
-            if source.catalog != catalog.0.id() {
-                commands.entity(entity).despawn();
-                return Ok(());
-            }
             if !ready(&server, &source.model)? {
-                if pending.is_none() {
-                    commands.entity(entity).insert(source.clone());
+                if let Cow::Owned(source) = source {
+                    commands.entity(entity).insert(source);
                 }
                 return Ok(());
             }
@@ -599,19 +596,19 @@ fn load(
                 clocks.products.insert(id, Arc::downgrade(&p));
                 p
             };
-            let slot = clocks.free.last().copied().unwrap_or(clocks.values.len());
             let cost = product.instances + extra;
             clocks.instances += cost;
-            clocks.free.pop();
             let state = Vec4::new(0., request.intensity, request.hue.rem_euclid(1.) * 3., 0.);
-            if slot == clocks.values.len() {
-                clocks.values.push(state)
+            let slot = if let Some(slot) = clocks.free.pop() {
+                clocks.values[slot] = state;
+                slot
             } else {
-                clocks.values[slot] = state
-            }
+                clocks.values.push(state);
+                clocks.values.len() - 1
+            };
             product.spawn(&mut commands, entity, slot);
             commands.entity(entity).remove::<Loading>().insert(Playing {
-                source: source.clone(),
+                source: source.into_owned(),
                 product,
                 slot,
                 cost,
@@ -760,7 +757,7 @@ impl Stroke {
         playing: &Playing,
         fx: &AshfoxEffect,
         transforms: &Query<&GlobalTransform>,
-        batch: &mut SurfaceBatch,
+        mut quad: impl FnMut([Vec3; 4], Vec3, [f32; 4]),
     ) {
         let t = playing.elapsed as f32;
         let duration = playing.source.duration as f32;
@@ -773,7 +770,7 @@ impl Stroke {
                 let fade = (3. * (1. - age as f32 / duration)).min(1.);
                 for (i, p) in face.pixels.iter().enumerate() {
                     let alpha = fade * if i < 5 { 0.88 } else { 0.62 };
-                    batch.quad(*p, Vec3::new(0.0168, 0.0086, 0.0052), [alpha; 4]);
+                    quad(*p, Vec3::new(0.0168, 0.0086, 0.0052), [alpha; 4]);
                 }
             }
         }
@@ -807,7 +804,7 @@ impl Stroke {
                 end.heel = pivot.heel;
                 colors[1..3].fill(alpha(pivot.time));
             }
-            batch.quad(
+            quad(
                 [start.tip, start.heel, end.heel, end.tip],
                 fx.blade_color * fx.intensity,
                 colors,
@@ -816,39 +813,41 @@ impl Stroke {
     }
 }
 
-#[derive(Default)]
-struct SurfaceBatch {
-    mesh: Option<(Entity, Handle<Mesh>)>,
-    positions: Vec<[f32; 3]>,
-    colors: Vec<[f32; 4]>,
-}
-impl SurfaceBatch {
-    fn quad(&mut self, points: [Vec3; 4], tint: Vec3, alpha: [f32; 4]) {
-        for i in [0, 1, 2, 0, 2, 3] {
-            self.positions.push(points[i].to_array());
-            self.colors.push(tint.extend(alpha[i]).to_array());
-        }
-    }
-}
 fn draw_surfaces(
     mut commands: Commands,
-    mut batch: Local<SurfaceBatch>,
+    mut surface: Local<Option<(Entity, Handle<Mesh>)>>,
     mut effects: Query<(&Playing, &AshfoxEffect, &mut Stroke)>,
     transforms: Query<&GlobalTransform>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<AshfoxAirMaterial>>,
 ) {
-    use bevy::mesh::{PrimitiveTopology, VertexAttributeValues};
+    use bevy::mesh::PrimitiveTopology;
+    let mut recycle = || {
+        let (_, handle) = surface.as_ref()?;
+        let mesh = meshes.get_mut_untracked(handle)?;
+        let mut positions = Vec::try_from(mesh.remove_attribute(Mesh::ATTRIBUTE_POSITION)?).ok()?;
+        let mut colors = Vec::try_from(mesh.remove_attribute(Mesh::ATTRIBUTE_COLOR)?).ok()?;
+        positions.clear();
+        colors.clear();
+        Some((positions, colors))
+    };
+    let mut vertices = None;
     for (playing, fx, mut stroke) in &mut effects {
-        stroke.draw(playing, fx, &transforms, &mut batch);
+        stroke.draw(playing, fx, &transforms, |points, tint, alpha| {
+            let (positions, colors) = vertices.get_or_insert_with(|| recycle().unwrap_or_default());
+            for i in [0, 1, 2, 0, 2, 3] {
+                positions.push(points[i].to_array());
+                colors.push(tint.extend(alpha[i]).to_array());
+            }
+        });
     }
-    if batch.positions.is_empty() {
-        if let Some((entity, _)) = batch.mesh.take() {
+    let Some((positions, colors)) = vertices else {
+        if let Some((entity, _)) = surface.take() {
             commands.entity(entity).try_despawn();
         }
         return;
-    }
-    let (_, handle) = batch.mesh.get_or_insert_with(|| {
+    };
+    let (_, handle) = surface.get_or_insert_with(|| {
         let mesh = meshes.add(Mesh::new(PrimitiveTopology::TriangleList, default()));
         let material = materials.add(AshfoxAirMaterial {
             extension: default(),
@@ -871,19 +870,6 @@ fn draw_surfaces(
         (entity, mesh)
     });
     let mut mesh = meshes.get_mut(&*handle).unwrap();
-    let positions = mesh.remove_attribute(Mesh::ATTRIBUTE_POSITION);
-    let colors = mesh.remove_attribute(Mesh::ATTRIBUTE_COLOR);
-    mesh.insert_attribute(
-        Mesh::ATTRIBUTE_POSITION,
-        std::mem::take(&mut batch.positions),
-    );
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, std::mem::take(&mut batch.colors));
-    if let Some(VertexAttributeValues::Float32x3(mut p)) = positions {
-        p.clear();
-        batch.positions = p;
-    }
-    if let Some(VertexAttributeValues::Float32x4(mut c)) = colors {
-        c.clear();
-        batch.colors = c;
-    }
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
 }
