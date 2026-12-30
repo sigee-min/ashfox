@@ -30,13 +30,13 @@ import {
   readRef,
   skipStatement,
   type Cursor,
+  type ParsedWorldBlock,
 } from './parse';
 import { resolvePackFields } from './resolve';
 import type {
   CardinalDir,
   DiagSink,
   WorldAmbienceRule,
-  ParsedWorldField,
   ParsedWorldNumber,
   ParsedWorldRef,
   WorldActorBehaviour,
@@ -69,11 +69,7 @@ interface WorldPackReadResult<G extends WorldSolvedStructure> {
   readonly diagnostics: readonly WorldIntentDiagnostic[];
 }
 
-interface ParsedBlock {
-  readonly name: string;
-  readonly fields: Readonly<Record<string, ParsedWorldField>>;
-  readonly span: SourceSpan;
-}
+type ParsedBlock = Pick<ParsedWorldBlock, 'name' | 'fields' | 'span'>;
 
 type Bodies = typeof WORLD_PACK_BODIES;
 type ChildWord = { [K in keyof Bodies]: keyof Bodies[K] }[keyof Bodies];
@@ -327,12 +323,6 @@ const solve = <G extends WorldSolvedStructure>(
   }
 };
 
-const readTableFields = <G extends WorldSolvedStructure>(
-  state: ReadState<G>,
-  table: keyof typeof WORLD_PACK_TABLE,
-  { fields, span }: Pick<ParsedBlock, 'fields' | 'span'>,
-) => resolvePackFields(WORLD_PACK_TABLE[table], table, fields, span, state.diags, state.fail);
-
 const terrainPreset = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
   ground: Readonly<Record<string, unknown>>,
@@ -344,7 +334,7 @@ const terrainPreset = <G extends WorldSolvedStructure>(
     reliefMeters: ground.relief,
     maxBuildSlopeTicks: ground.max_slope,
     landforms: landforms.map((block) => {
-      const form = readTableFields(state, 'landform', block);
+      const form = resolvePackFields(state, 'landform', block);
       const retain = block.fields.retain_water;
       if (retain && form.kind === 'ridge') {
         const msg = `Ridge "${block.name}" sets retain_water, which only a basin holds.`;
@@ -431,7 +421,7 @@ const readDesignRef = <G extends WorldSolvedStructure>(
 
 const addAudio = <G extends WorldSolvedStructure>(state: ReadState<G>, body: ParsedBody) => {
   const rules = body.children.flatMap((child) => {
-    const values = readTableFields(state, 'rule', child);
+    const values = resolvePackFields(state, 'rule', child);
     const ref = values.preset as ParsedWorldRef | undefined;
     const preset = readDesignRef(state, ref, 'ambience_preset');
     if (!preset) return [];
@@ -440,7 +430,7 @@ const addAudio = <G extends WorldSolvedStructure>(state: ReadState<G>, body: Par
     const written = Object.entries({ ...facts, stages, space }).filter(([, v]) => v !== undefined);
     return [{ name: child.name, preset, ...Object.fromEntries(written) } as WorldAmbienceRule];
   });
-  readTableFields(state, 'audio', body);
+  resolvePackFields(state, 'audio', body);
   const sources = [...new Set([state.path, ...rules.map((rule) => rule.preset.path)])];
   addExport(state, 'audio', body.name, body.span, { kind: 'audio', sources, rules });
 };
@@ -562,7 +552,7 @@ const followRefs = <G extends WorldSolvedStructure>(
 };
 
 const addTerrain = <G extends WorldSolvedStructure>(state: ReadState<G>, body: ParsedBody) => {
-  const values = readTableFields(state, 'terrain', body);
+  const values = resolvePackFields(state, 'terrain', body);
   const preset = terrainPreset(state, values, body.children);
   const used = new Set([state.path]);
   const ground = followRefs(state, 'terrain', values, used) as WorldGround;
@@ -584,7 +574,7 @@ const readDecoration = <G extends WorldSolvedStructure>(
   block: ParsedChild,
   sources: Set<string>,
 ): WorldDecoration | undefined => {
-  const values = readTableFields(state, 'decoration', block);
+  const values = resolvePackFields(state, 'decoration', block);
   const prop = followRefs(state, 'decoration', values, sources).use as WorldPropRef | undefined;
   if (!prop) return undefined;
   const { path, name, source } = prop;
@@ -594,7 +584,7 @@ const readDecoration = <G extends WorldSolvedStructure>(
 const addSurface = <G extends WorldSolvedStructure>(state: ReadState<G>, body: ParsedBody) => {
   const blocks = body.children.filter((child) => child.word === 'layer');
   const layers = blocks.flatMap((child) => {
-    const layer = readTableFields(state, 'layer', child);
+    const layer = resolvePackFields(state, 'layer', child);
     const ref = layer.block as ParsedWorldRef | undefined;
     const block = readDesignRef(state, ref, 'block');
     if (!block?.schema) return [];
@@ -606,7 +596,7 @@ const addSurface = <G extends WorldSolvedStructure>(state: ReadState<G>, body: P
     const msg = `Surface "${body.name}" has ${share} 0 on every layer.`;
     state.fail('world.empty-share', msg, body.span, `Give one layer ${share} above 0.`);
   }
-  const patchBlocks = readTableFields(state, 'surface', body).patch as number;
+  const patchBlocks = resolvePackFields(state, 'surface', body).patch as number;
   const block = body.children.find((child) => child.word === 'decoration');
   const used = new Set([state.path, ...layers.map((layer) => layer.block.path)]);
   const decoration = block && readDecoration(state, block, used);
@@ -659,7 +649,7 @@ const addKit = <G extends WorldSolvedStructure>(
 ) => {
   const used = new Set([state.path]);
   const record = (table: keyof typeof WORLD_PACK_TABLE, block: ParsedBlock) => {
-    const values = readTableFields(state, table, block);
+    const values = resolvePackFields(state, table, block);
     return { ...values, ...followRefs(state, table, values, used) };
   };
   const values: Record<string, unknown> = record(kind, body);
@@ -745,7 +735,7 @@ const readFileExport = <G extends WorldSolvedStructure>(
     addExport(state, kind, name, span, content);
     return;
   }
-  const facts = readTableFields(state, 'structure', body ?? { fields: {}, span });
+  const facts = resolvePackFields(state, 'structure', body ?? { fields: {}, span });
   const { plinth, vines } = facts as { plinth: number; vines: readonly string[] };
   if (plinth > 0 && facts.foundation === undefined) {
     const msg = `Structure "${name}" takes a plinth and states no foundation.`;
@@ -828,7 +818,7 @@ const readBlockExport = <G extends WorldSolvedStructure>(
     // A surface design alone is a plain pavement: the same record with one layer.
     const block = { path: state.path, name, schema: 'surface' as const };
     const layers = [{ name, block, weight: 1, edge: 1 }];
-    const patch = readTableFields(state, 'surface', { fields: {}, span }).patch as number;
+    const patch = resolvePackFields(state, 'surface', { fields: {}, span }).patch as number;
     addExport(state, kind, name, span, { kind, sources, patchBlocks: patch, layers });
   } else if (kind === 'actor') {
     const behaviour = typedDesign as WorldActorBehaviour;
