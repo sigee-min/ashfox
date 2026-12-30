@@ -412,12 +412,9 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
     ctxGen: number,
   ): void {
     try {
-      const stale =
-        this.disposed ||
-        this.prewarmGen !== gen ||
-        this.context.gen() !== ctxGen ||
-        this.context.sync(renderer);
-      if (stale) return;
+      if (this.disposed || this.prewarmGen !== gen || !this.context.isCurrent(renderer, ctxGen)) {
+        return;
+      }
       if (
         !this.drawWarmLayers(renderer, warmScene, warmCam, warmTarget, warmTm, warmExp) &&
         this.prewarmGen === gen
@@ -486,14 +483,14 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherController {
           ),
         (err: unknown) => {
           warmScene.children.length = 0;
-          const wasCurrent = this.prewarmGen === gen;
-          if (wasCurrent) this.clearPrewarm();
-          const active =
+          if (
             !this.disposed &&
-            wasCurrent &&
-            this.context.gen() === ctxGen &&
-            !this.context.sync(renderer);
-          if (active) throw err;
+            this.prewarmGen === gen &&
+            this.context.isCurrent(renderer, ctxGen)
+          ) {
+            this.clearPrewarm();
+            throw err;
+          }
         },
       );
     } finally {
