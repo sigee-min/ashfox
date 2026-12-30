@@ -69,8 +69,15 @@ const isHeavyEngine = (file, repoRoot) => {
 };
 
 // Stable repository order within each stratum. When `weight` is provided, assign each
-// stratum heaviest-first to the least-loaded shard in its `Math.floor(stratum)` bucket.
-const shardQueue = (files, { index, total }, id = (file) => file, stratum = () => 0, weight) => {
+// stratum heaviest-first, carrying the load through all sequential phases.
+const shardQueue = (
+  files,
+  { index, total },
+  id = (file) => file,
+  stratum = () => 0,
+  weight,
+  setup,
+) => {
   const unique = new Map(files.map((file) => [canonicalPath(id(file)), file]));
   const keys = [...unique.keys()].sort(compareText);
   if (!weight) {
@@ -92,19 +99,25 @@ const shardQueue = (files, { index, total }, id = (file) => file, stratum = () =
     if (!byGroup.has(group)) byGroup.set(group, []);
     byGroup.get(group).push([key, file, weight(file)]);
   }
-  const loads = new Map();
+  const loads = new Array(total).fill(0);
+  let setupTarget;
   const queue = [];
   for (const group of [...byGroup.keys()].sort((a, b) => a - b)) {
-    const loadKey = Math.floor(group);
-    if (!loads.has(loadKey)) loads.set(loadKey, new Array(total).fill(0));
-    const bucket = loads.get(loadKey);
     const items = byGroup.get(group).sort((a, b) => b[2] - a[2] || compareText(a[0], b[0]));
+    let setupCost = 0;
     for (const [key, file, cost] of items) {
-      let target = 0;
-      for (let i = 1; i < total; i++) if (bucket[i] < bucket[target]) target = i;
-      bucket[target] += cost;
+      const fixed = setup?.(file);
+      const target =
+        fixed && setupTarget !== undefined ? setupTarget : loads.indexOf(Math.min(...loads));
+      if (fixed && setupTarget === undefined) {
+        setupTarget = target;
+        setupCost = fixed;
+      }
+      loads[target] += cost;
       if (target === index - 1) queue.push([key, file]);
     }
+    // Preserve the heavy stratum placement, then seed independent work with setup once.
+    if (setupCost) loads[setupTarget] += setupCost;
   }
   return queue.sort((a, b) => compareText(a[0], b[0])).map(([, file]) => file);
 };
