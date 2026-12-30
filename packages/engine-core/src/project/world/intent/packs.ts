@@ -32,6 +32,43 @@ export const hasValidExteriorPort = (ports: readonly WorldExteriorPort[] | undef
       p.heightTicks >= 1,
   );
 
+function checkPackImports(
+  byPath: ReadonlyMap<string, WorldPackModule>,
+  paths: readonly string[],
+  span: SourceSpan,
+  fail: DiagSink,
+) {
+  const visiting = new Set<string>();
+  const depths = new Map<string, number>();
+  const visit = (packPath: string): number => {
+    const depth = depths.get(packPath) ?? 1;
+    if (!byPath.has(packPath)) return 0;
+    if (visiting.has(packPath)) {
+      const msg = `Pack "${packPath}" imports itself directly or through another pack.`;
+      fail('world.pack-cyclic-export', msg, span, `Remove the cycle involving "${packPath}".`);
+      return 0;
+    }
+    if (visiting.size + depth > DEFAULT_WORKSPACE_LIMITS.maxImportDepth) {
+      fail(
+        'world.expansion-budget',
+        `Import depth exceeded at "${packPath}".`,
+        span,
+        'Reduce nested imports.',
+      );
+      return 0;
+    }
+    if (depths.has(packPath)) return depth;
+    visiting.add(packPath);
+    let longest = 1;
+    for (const target of Object.values(byPath.get(packPath)?.imports ?? {}))
+      longest = Math.max(longest, 1 + visit(target));
+    visiting.delete(packPath);
+    depths.set(packPath, longest);
+    return longest;
+  };
+  for (const packPath of paths) visit(packPath);
+}
+
 export const indexPackClosure = (
   packs: readonly WorldPackModule[],
   span: SourceSpan,
@@ -45,29 +82,7 @@ export const indexPackClosure = (
     } else byPath.set(pack.path, pack);
   }
   const paths = [...byPath.keys()].sort(compareStrings);
-  const [visiting, visited] = [new Set<string>(), new Set<string>()];
-  const visit = (packPath: string): void => {
-    if (visited.has(packPath)) return;
-    if (visiting.has(packPath)) {
-      const msg = `Pack "${packPath}" imports itself directly or through another pack.`;
-      fail('world.pack-cyclic-export', msg, span, `Remove the cycle involving "${packPath}".`);
-      return;
-    }
-    if (visiting.size >= DEFAULT_WORKSPACE_LIMITS.maxImportDepth) {
-      fail(
-        'world.expansion-budget',
-        `Import depth exceeded at "${packPath}".`,
-        span,
-        'Reduce nested imports.',
-      );
-      return;
-    }
-    visiting.add(packPath);
-    for (const target of Object.values(byPath.get(packPath)?.imports ?? {})) visit(target);
-    visiting.delete(packPath);
-    visited.add(packPath);
-  };
-  for (const packPath of paths) visit(packPath);
+  checkPackImports(byPath, paths, span, fail);
   const owners = new Map<string, { path: string; name: string }>();
   for (const packPath of paths) {
     for (const exp of byPath.get(packPath)!.exports) {
