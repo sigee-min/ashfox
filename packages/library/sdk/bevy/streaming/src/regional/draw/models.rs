@@ -989,7 +989,14 @@ fn raise(
                             &design.lights,
                             header.block_meters as f32,
                         )
-                        .exterior(design.pivot)
+                        .exterior(
+                            design.pivot,
+                            design.targets.iter().map(|target| {
+                                super::lamps::member_cell(&target.key).map(|cell| {
+                                    (cell, !target.faces.is_empty(), !target.exclude.is_empty())
+                                })
+                            }),
+                        )
                     });
                     let mut placed = light.clone();
                     if let Some(changes) = picture.models.switches.get(&id) {

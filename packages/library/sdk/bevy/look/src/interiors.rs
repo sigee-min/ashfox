@@ -94,12 +94,19 @@ pub struct RoomLighting {
     apertures: HashMap<String, HashMap<String, Aperture>>,
     pose_revision: u64,
     lamps: Arc<[RegionalLight]>,
+    cells: Arc<[Option<FixtureCell>]>,
     scales: Vec<(f32, f32)>,
     overrides: HashMap<String, bool>,
     edited: bool,
     pivot: Vec3,
     origin: Vec3,
     scale: f32,
+}
+
+struct FixtureCell {
+    center: Vec3,
+    emits: bool,
+    excludes: bool,
 }
 
 impl RoomLighting {
@@ -113,6 +120,7 @@ impl RoomLighting {
         Self {
             key,
             rooms: Arc::from(interior.rooms.as_slice()),
+            cells: Arc::default(),
             scales: vec![(0., 1.); interior.rooms.len()],
             apertures: Default::default(),
             pose_revision: 0,
@@ -130,7 +138,20 @@ impl RoomLighting {
         }
     }
     /// The exterior transform is based at the model origin, not its placement anchor.
-    pub fn exterior(mut self, [x, z]: [f64; 2]) -> Self {
+    pub fn exterior(
+        mut self,
+        [x, z]: [f64; 2],
+        targets: impl Iterator<Item = Option<([i32; 3], bool, bool)>>,
+    ) -> Self {
+        self.cells = targets
+            .map(|t| {
+                t.map(|(cell, emits, excludes)| FixtureCell {
+                    center: self.origin + Vec3::from_array(cell.map(|n| n as f32 + 0.5)),
+                    emits,
+                    excludes,
+                })
+            })
+            .collect();
         self.pivot = Vec3::new(x as f32, 0., z as f32);
         self.furnished = false;
         self
@@ -276,19 +297,22 @@ impl RoomLighting {
         room: &'a StructureRoomRecord,
         at: &'a GlobalTransform,
     ) -> impl Iterator<Item = (Vec3, Vec3, &'a RegionalLight)> {
-        let pose = at.to_isometry();
-        self.lamps.iter().filter_map(move |l| {
-            if l.room.as_ref() != Some(&room.id) || !self.on(l) {
-                return None;
-            }
-            let rgb = crate::lamp_chromaticity(srgb_bytes_to_linear(
-                parse_hex_srgb(&l.color, "light.color").ok()?,
-            ));
-            let power = Vec3::from_array(rgb) * l.intensity;
-            let point =
-                pose * ((self.pivot + Vec3::from_array(l.position.map(|x| x as f32))) * self.scale);
-            Some((point, power, l))
-        })
+        self.lamps
+            .iter()
+            .filter(move |l| l.room.as_ref() == Some(&room.id))
+            .filter_map(move |l| self.lit(l, at).map(|(point, power)| (point, power, l)))
+    }
+
+    fn lit(&self, l: &RegionalLight, at: &GlobalTransform) -> Option<(Vec3, Vec3)> {
+        if !self.on(l) {
+            return None;
+        }
+        let rgb = crate::lamp_chromaticity(srgb_bytes_to_linear(
+            parse_hex_srgb(&l.color, "light.color").ok()?,
+        ));
+        let point = at.to_isometry()
+            * ((self.pivot + Vec3::from_array(l.position.map(|x| x as f32))) * self.scale);
+        Some((point, Vec3::from_array(rgb) * l.intensity))
     }
 
     /// Incident radiance at the mouth of a connecting door or stair. Only the
@@ -372,6 +396,49 @@ impl RoomLighting {
         (lamps + incoming / (PI * surfaces.area)) * gain
     }
 
+    // One leading cell per powered source, in lamp order. A cluster still
+    // switches all its emitting faces, but only the lead houses the light.
+    // Signed unit values drive UV1. Zero is unbound and two is caster-only.
+    fn write_lamps(
+        &self,
+        room: &StructureRoomRecord,
+        at: &GlobalTransform,
+        rows: &mut Vec<Vec4>,
+    ) -> (usize, Vec3) {
+        let mut flux = Vec3::ZERO;
+        let mut lights = Vec::new();
+        let pose = at.to_isometry();
+        let mut surfaces = Vec::new();
+        for lamp in self
+            .lamps
+            .iter()
+            .filter(|l| l.room.as_ref() == Some(&room.id))
+        {
+            let lit = self.lit(lamp, at);
+            let mut lead = Vec4::ZERO;
+            for member in &lamp.members {
+                let Some(Some(cell)) = self.cells.get(member.target) else {
+                    continue;
+                };
+                let center = pose * ((self.pivot + cell.center) * self.scale);
+                if lit.is_some() && member.id == lamp.id && cell.excludes {
+                    lead = center.extend(if cell.emits { 1. } else { 2. });
+                } else if cell.emits {
+                    surfaces.push(center.extend(if lit.is_some() { 1. } else { -1. }));
+                }
+            }
+            if let Some((point, power)) = lit {
+                flux += power * (4. * PI);
+                rows.push(lead);
+                lights.extend([point.extend(lamp.radius), power.extend(lamp.flicker)]);
+            }
+        }
+        rows.extend(surfaces);
+        let first = rows.len();
+        rows.extend(lights);
+        (first, flux)
+    }
+
     fn write(
         &self,
         at: &GlobalTransform,
@@ -390,10 +457,7 @@ impl RoomLighting {
             let mut receiver = Receiver::new(rows, min, max);
             let mut surfaces = RoomSurfaces::new(max - min);
             let mut incoming = Vec3::ZERO;
-            let mut flux = Vec3::ZERO;
-            for &b in &room.occluders {
-                rows.extend(self.bounds(at, b).map(|p| p.extend(0.)));
-            }
+            write_runs(rows, &room.occluders, |b| self.bounds(at, b), false);
             // The upper room sees only the steps intersecting its floor.
             for owner in self.rooms.iter() {
                 for o in &owner.openings {
@@ -408,7 +472,7 @@ impl RoomLighting {
                         .map(|&t| self.bounds(at, t))
                         .collect();
                     flight.sort_unstable_by(|a, b| a[0].y.total_cmp(&b[0].y));
-                    write_flight(rows, &flight);
+                    write_runs(rows, &flight, |step| step, true);
                 }
             }
             receiver.portals = rows.len();
@@ -489,13 +553,17 @@ impl RoomLighting {
                     }
                 }
             }
-            let first = rows.len();
-            for (point, power, l) in self.lamps(room, at) {
-                flux += power * (4. * PI);
-                rows.extend([point.extend(l.radius), power.extend(l.flicker)]);
-            }
+            let cells = rows.len();
+            let (first, flux) = self.write_lamps(room, at, rows);
             let indirect = incoming / (surfaces.area * PI);
-            receiver.finish(rows, plan, base, first, surfaces.diffuse(flux), indirect);
+            receiver.finish(
+                rows,
+                plan,
+                base,
+                (cells, first, self.scale * 0.5),
+                surfaces.diffuse(flux),
+                indirect,
+            );
         }
         [
             low.extend(base + start as f32),
@@ -504,32 +572,42 @@ impl RoomLighting {
     }
 }
 
-// The shadow walker skips a missed subtree in one jump. Group steps by
-// height so rays crossing a flight only visit the bands they can hit.
-fn write_flight(rows: &mut Vec<Vec4>, steps: &[[Vec3; 2]]) {
-    if steps.is_empty() {
-        return;
-    }
+// One shared skip tree per run, independent of lamp count. A negative
+// skip spans partitions. Positive skips enter a height-sorted flight.
+fn write_runs<T: Copy>(
+    rows: &mut Vec<Vec4>,
+    blocks: &[T],
+    bounds: impl Fn(T) -> [Vec3; 2] + Copy,
+    flight: bool,
+) -> [Vec3; 2] {
     let start = rows.len();
-    rows.extend([Vec4::ZERO; 2]);
+    let grouped = blocks.len() > 4;
+    let header = grouped || (flight && !blocks.is_empty());
+    if header {
+        rows.extend([Vec4::ZERO; 2]);
+    }
     let mut min = Vec3::INFINITY;
     let mut max = Vec3::NEG_INFINITY;
-    if steps.len() > 4 {
-        for band in steps.chunks(steps.len().div_ceil(4)) {
-            let at = rows.len();
-            write_flight(rows, band);
-            min = min.min(rows[at].truncate());
-            max = max.max(rows[at + 1].truncate());
+    if grouped {
+        for band in blocks.chunks(blocks.len().div_ceil(4)) {
+            let [lo, hi] = write_runs(rows, band, bounds, flight);
+            min = min.min(lo);
+            max = max.max(hi);
         }
     } else {
-        for &[lo, hi] in steps {
+        for &block in blocks {
+            let [lo, hi] = bounds(block);
             min = min.min(lo);
             max = max.max(hi);
             rows.extend([lo.extend(0.), hi.extend(0.)]);
         }
     }
-    rows[start] = min.extend((rows.len() - start - 2) as f32);
-    rows[start + 1] = max.extend(0.);
+    if header {
+        let skip = (rows.len() - start - 2) as f32;
+        rows[start] = min.extend(if flight { skip } else { -skip });
+        rows[start + 1] = max.extend(0.);
+    }
+    [min, max]
 }
 
 // The same receiver header precedes occluders, portals and lamps for both
@@ -554,7 +632,7 @@ impl Receiver {
         rows: &mut [Vec4],
         plan: &AshfoxLookPlan,
         base: f32,
-        first: usize,
+        (cells, first, half): (usize, usize, f32),
         (gain, illuminance): (f32, f32),
         indirect: Vec3,
     ) {
@@ -562,7 +640,7 @@ impl Receiver {
         rows[self.start].w = base + rows.len() as f32;
         rows[self.start + 1].w = base + self.portals as f32;
         // The first pass is direct. Only subsequent room returns light a shadow.
-        rows[self.start + 2] = Vec3::splat(gain - 1.).extend(base + first as f32);
+        rows[self.start + 2] = Vec4::new(gain - 1., base + cells as f32, half, base + first as f32);
         rows[self.start + 3] = (indirect * albedo).extend(illuminance);
     }
 }
@@ -894,7 +972,7 @@ impl RoomBindings<'_, '_> {
                         &mut field.rows,
                         plan,
                         0.,
-                        first,
+                        (first, first, 0.),
                         (room.gain, room.illuminance),
                         Vec3::ZERO,
                     );

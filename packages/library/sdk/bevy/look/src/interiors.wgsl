@@ -32,11 +32,11 @@ fn room_at(position: vec3<f32>, normal: vec3<f32>) -> u32 {
 
 // Segment against opaque sixteenth-block runs, with the end points excluded.
 fn blocked(start: u32, end: u32, p: vec3<f32>, ray: vec3<f32>) -> bool {
-    return room_shadow(start,end,p,ray) != 0u;
+    return room_shadow(start,end,p,ray,0.999) != 0u;
 }
 
 const PARTITION: u32 = 2u;
-fn room_shadow(start: u32, end: u32, p: vec3<f32>, ray: vec3<f32>) -> u32 {
+fn room_shadow(start: u32, end: u32, p: vec3<f32>, ray: vec3<f32>, stop_at: f32) -> u32 {
     var shadow = PARTITION;
     let inv = 1.0 / select(ray, vec3(0.000001), abs(ray) < vec3(0.000001));
     for (var j = start; j < end; j += 2u) {
@@ -45,11 +45,12 @@ fn room_shadow(start: u32, end: u32, p: vec3<f32>, ray: vec3<f32>) -> u32 {
         let b = (record_at(j+1u).xyz - p) * inv;
         let lo = min(a,b);
         let hi = max(a,b);
-        if max(max(lo.x,lo.y),max(lo.z,0.001)) < min(min(hi.x,hi.y),min(hi.z,0.999)) {
+        let limit = select(stop_at,0.999,shadow == 1u || box_min.w > 0.);
+        if max(max(lo.x,lo.y),max(lo.z,0.001)) < min(min(hi.x,hi.y),min(hi.z,limit)) {
             if box_min.w == 0.0 { return shadow; }
-            shadow = 1u;
+            if box_min.w > 0.0 { shadow = 1u; }
         } else {
-            j += u32(box_min.w);
+            j += u32(abs(box_min.w));
         }
     }
     return 0u;
@@ -59,7 +60,7 @@ fn room_shadow(start: u32, end: u32, p: vec3<f32>, ray: vec3<f32>) -> u32 {
 // reveal facing across the clear span. Never claim an outward face.
 fn opening_at(i: u32, lo: vec4<f32>, hi: vec4<f32>, p: vec3<f32>, normal: vec3<f32>) -> bool {
     var j = u32(hi.w);
-    let end = u32(record_at(i+2u).w);
+    let end = u32(record_at(i+2u).y);
     while j < end {
         let a = record_at(j);
         let b = record_at(j+1u);
@@ -130,7 +131,7 @@ fn room_light(i: u32, surface: PbrInput, emission: vec3<f32>) -> vec4<f32> {
     var direct = vec3(0.0);
     var sunlit = 0.0;
     var j = u32(hi.w);
-    while j < u32(bounce.w) {
+    while j < u32(bounce.y) {
         let a = record_at(j);
         let b = record_at(j+1u);
         let outward = record_at(j+2u);
@@ -177,13 +178,22 @@ fn room_light(i: u32, surface: PbrInput, emission: vec3<f32>) -> vec4<f32> {
         let ray = lamp.xyz-p;
         let d2 = dot(ray,ray);
         if d2 >= lamp.w*lamp.w {continue;}
-        let shade = room_shadow(i+4u,u32(hi.w),p,ray);
+        var stop_at = 0.999;
+        if bounce.z > 0.0 {
+            let cell = record_at(u32(bounce.y) + (k-u32(bounce.w))/2u);
+            if cell.w > 0.0 && all(abs(lamp.xyz-cell.xyz) <= vec3(bounce.z)) {
+                let inv = 1.0 / select(ray, vec3(0.000001), abs(ray) < vec3(0.000001));
+                let near = min((cell.xyz-bounce.z-p)*inv,(cell.xyz+bounce.z-p)*inv);
+                stop_at = min(stop_at,max(max(near.x,near.y),near.z));
+            }
+        }
+        let shade = room_shadow(i+4u,u32(hi.w),p,ray,stop_at);
         if shade == PARTITION {continue;}
         let phase = globals.time*7.0 + lamp.x + lamp.z*3.0;
         let intensity = power.xyz*(1.0-power.w*(0.5+0.25*(sin(phase)+sin(phase*2.3))));
         let falloff = lighting::getDistanceAttenuation(max(d2,0.04),1.0/(lamp.w*lamp.w));
         // Isotropic flux is 4πI. Lambertian reflection divides by π once.
-        incident += intensity*bounce.xyz*(falloff*d2*4.0/(walls+12.56637*d2));
+        incident += intensity*bounce.x*(falloff*d2*4.0/(walls+12.56637*d2));
         if shade != 0u {continue;}
         var angles = lighting::derive_lighting_input(n,surface.V,normalize(ray));
         let f = brdf.diffuse_color*lighting::Fd_Burley(&brdf,&angles)+lighting::specular(&brdf,&angles,rough,1.0);

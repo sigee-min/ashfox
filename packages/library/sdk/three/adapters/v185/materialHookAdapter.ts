@@ -490,7 +490,7 @@ function patchPointLightGuard(chunk: string): string {
           int shade = 0;
           if (localFlight) {
             vec3 ray = mat3(uAshfoxLampFrame) * (delta * mat3(viewMatrix));
-            shade = ashfoxRoomShadow(ashfoxRoom, ashfoxReceiver, ray, true);
+            shade = ashfoxFixtureShadow(ashfoxRoom, ashfoxReceiver, ray, true, ashfoxRoomData(256 + slot));
             if (shade == ASHFOX_PARTITION) continue;
           }
           ashfoxIndirect += ashfoxRoomBounce(directLight.color, dot(delta, delta), ashfoxRoomReturn.xy);

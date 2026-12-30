@@ -664,7 +664,7 @@ vec2 ashfoxRoomHit(vec3 p, vec3 d, vec3 lo, vec3 hi) {
 
 // A partition isolates the source completely. A tread shadows only direct light.
 const int ASHFOX_PARTITION = 2;
-int ashfoxRoomShadow(int at, vec3 p, vec3 d, bool direct) {
+int ashfoxRoomShadow(int at, vec3 p, vec3 d, bool direct, float stopAt) {
   int start = int(ashfoxRoomData(at).w);
   int end = int(ashfoxRoomData(at + 1).w);
   int shade = ASHFOX_PARTITION;
@@ -677,13 +677,25 @@ int ashfoxRoomShadow(int at, vec3 p, vec3 d, bool direct) {
       shade = 1;
     }
     vec2 hit = ashfoxRoomHit(p,d,lo.xyz,hi);
-    if (max(hit.x,0.0) < min(hit.y,1.0)) {
+    if (max(hit.x,0.0) < min(hit.y,shade == ASHFOX_PARTITION ? stopAt : 1.0)) {
       if (lo.w == 0.0) return shade;
     } else {
       i += int(abs(lo.w));
     }
   }
   return 0;
+}
+
+int ashfoxRoomShadow(int at, vec3 p, vec3 d, bool direct) {
+  return ashfoxRoomShadow(at,p,d,direct,1.0);
+}
+
+int ashfoxFixtureShadow(int at, vec3 p, vec3 d, bool direct, vec4 cell) {
+  float stopAt = 1.0;
+  if (cell.w > 0.0 && all(lessThanEqual(abs(p+d-cell.xyz),vec3(cell.w)))) {
+    stopAt = ashfoxRoomHit(p,d,cell.xyz-cell.w,cell.xyz+cell.w).x;
+  }
+  return ashfoxRoomShadow(at,p,d,direct,stopAt);
 }
 
 // Both faces of the frame must clear the ray. Follow a shared wall or stair
@@ -1042,13 +1054,13 @@ ashfoxFilmCov = ashfoxLocalFilmCov;
 if (ashfoxRoom != 0) {
   int gridAt = int(ashfoxRoomReturn.z);
   for (int j = 1; j <= ashfoxFixtureCount; ++j) {
-    vec4 lamp = ashfoxRoomData(gridAt - 2*j);
+    vec4 lamp = ashfoxRoomData(gridAt - 3*j);
     vec3 ray = lamp.xyz - ashfoxReceiver;
     float d2 = dot(ray, ray);
     if (d2 >= lamp.w*lamp.w) continue;
-    int shade = ashfoxRoomShadow(ashfoxRoom, ashfoxReceiver, ray, dot(ashfoxRoomN,ray) > 0.0);
+    int shade = ashfoxFixtureShadow(ashfoxRoom, ashfoxReceiver, ray, dot(ashfoxRoomN,ray) > 0.0, ashfoxRoomData(gridAt - 3*j + 2));
     if (shade == ASHFOX_PARTITION) continue;
-    vec4 power = ashfoxRoomData(gridAt - 2*j + 1);
+    vec4 power = ashfoxRoomData(gridAt - 3*j + 1);
     float phase = uAshfoxRoomTime * 3.3 + lamp.y;
     float flicker = 1.0 + power.w * (sin(phase)*0.7 + sin(phase*2.63)*0.3);
     directLight.color = power.rgb * (flicker * getDistanceAttenuation(sqrt(d2), lamp.w, 2.0));

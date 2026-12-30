@@ -1259,6 +1259,7 @@ class RegionalWorld {
               id: at.id,
               interior: design.interior!,
               lights: design.lights,
+              targets: base.targets,
               matrix: regionalPlacementMatrix(
                 header,
                 { pivot: [0, 0] },

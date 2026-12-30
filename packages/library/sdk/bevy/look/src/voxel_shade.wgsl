@@ -4,6 +4,18 @@
 @group(3) @binding(109) var<storage, read> voxel_pages: array<u32>;
 
 @if(ASHFOX_VOXEL_PAGES)
+fn voxel_fixture(room: u32, point: vec3<f32>, normal: vec3<f32>) -> f32 {
+    if room == layers.room_end { return 0.; }
+    let header = record_at(room + 2u);
+    let p = point - normal * (header.z * 0.001);
+    for (var j = u32(header.y); j < u32(header.w); j++) {
+        let cell = record_at(j);
+        if abs(cell.w) == 1. && all(abs(p-cell.xyz) < vec3(header.z)) { return cell.w; }
+    }
+    return 0.;
+}
+
+@if(ASHFOX_VOXEL_PAGES)
 fn voxel_visibility(tag: u32, point: vec3<f32>, face: u32, fixture: bool) -> vec4<f32> {
     let axis = face >> 1u;
     let sign = select(-1.,1.,(face & 1u) != 0u);

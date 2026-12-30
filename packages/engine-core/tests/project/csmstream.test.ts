@@ -32,10 +32,10 @@ export async function run(arg: { worldState: any }) {
       renderer.readRenderTargetPixels(linear,32,24,1,1,pixel);
       return pixel[0]!;
     };
-    const red = (wall?: number, room?: string, live = false) => {
-      const lamp = { ...arg.worldState.nightLights[0], position: [0, 0, 2], intensity: 80,
+    const red = (wall?: number, room?: string, live = false, id = 'bulb', z = 2) => {
+      const lamp = { ...arg.worldState.nightLights[0], position: [0, 0, z], intensity: 80,
         enclosure: { min: [-2, -2, wall], max: [2, 2, 3] } };
-      const source = room ? { ...lamp, id: 'house/bulb', room, shadow: true, flicker: 0 } : lamp;
+      const source = room ? { ...lamp, id: 'house/' + id, room, shadow: true, flicker: 0 } : lamp;
       pool.setLights(wall === undefined ? {} : { interiorLights: [source] });
       if (live) warmAtmo.update(expCam, 0);
       else warmAtmo.updateStill(expCam);
@@ -148,6 +148,22 @@ export async function run(arg: { worldState: any }) {
     pool.rooms.setRooms([{ ...house, interior: { ...house.interior, rooms: [
       { ...hall, occluders: [[-32,-32,16,32,32,20]] }] } }], 1);
     ok(red(-2, 'hall') === red(), 'wall did not block the lamp');
+    // A merged run can continue below the source, or in front of it into a second lamp.
+    const bulb = 'light_0_0_2';
+    const pair = [bulb,'light_0_0_1'].map((id,target) => ({ id, room: hall.id, members: [{ id, target }] }));
+    const support = [0,-16,32,16,16,48], partition = [0,0,18,16,16,21];
+    for (const [occluders, owned, visible, front = false, wall = false] of [
+      [[support], true, true], [[support], false, false], [[support,partition], true, false],
+      [[[0,0,16,16,16,48]], true, false], [[[0,0,16,16,16,48]], true, true, true],
+      [[[-32,-32,32,32,32,48]], true, false, false, true],
+    ]) {
+      pool.rooms.setRooms([{ ...house, lights: pair, targets: pair.map(() => ({ exclude: owned ? [[0,0,0,6]] : [] })),
+        interior: { origin: [-.5,-.5,-.5], rooms: [
+          { ...hall, clear: [-32,-32,wall ? 32 : -32,32,32,64], occluders },
+          ...(wall ? [{ ...hall, id: 'next', clear: [-32,-32,-32,32,32,32], emitters: [] }] : [])] } }], 1);
+      const energy = red(wall ? 1.5 : -2, 'hall', false, front ? pair[1].id : bulb, front ? 1 : 2);
+      ok((energy > red()) === visible, 'fixture shadow ' + JSON.stringify([occluders, owned, energy]));
+    }
     expCam.position.z = 5; expCam.fov = 46; expCam.updateProjectionMatrix();
     renderer.setRenderTarget(null); linear.dispose();
     pool.dispose();
