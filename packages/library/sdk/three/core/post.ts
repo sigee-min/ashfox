@@ -28,13 +28,7 @@ import {
   type ExposureFrame,
   type PostRenderOptions,
 } from './post/config';
-import {
-  PostPipeline,
-  collectVisibleWaterMeshes,
-  renderContinuationPass,
-  renderWaterDepthPass,
-  resolveUiObjects,
-} from './post/passes';
+import { PostPipeline, collectVisibleWaterMeshes, resolveUiObjects } from './post/passes';
 
 export type { PostFrameStats, PostRenderOptions } from './post/config';
 
@@ -102,13 +96,9 @@ export class AshfoxPostGraph {
   private readonly waterMeshesTmp: THREE.Mesh[] = [];
   private readonly waterSetTmp = new Set<THREE.Object3D>();
   private readonly waterMatsTmp: THREE.ShaderMaterial[] = [];
-  private readonly savedLayerObjs: THREE.Object3D[] = [];
-  private readonly savedLayerMasks: number[] = [];
-  private readonly savedWaterDepthWrite: boolean[] = [];
   private readonly softDepthMatsTmp: THREE.ShaderMaterial[] = [];
   private readonly continuationDepth = new ContinuationDepthResolver();
   private readonly softResTmp = new THREE.Vector2();
-  private readonly uiObjects: THREE.Object3D[] = [];
   private readonly uiRoots = new Set<THREE.Object3D>();
   private readonly clearColorTmp = new THREE.Color();
   private readonly savedCameraProj = new THREE.Matrix4();
@@ -294,27 +284,18 @@ export class AshfoxPostGraph {
       try {
         ds.bindMaterials(this.waterMatsTmp, camera, handoff);
         this.renderer.setRenderTarget(this.pipe.targets.scene!);
-        renderWaterDepthPass(
-          this.renderer,
+        this.pipe.renderContinuation(
           scene,
           camera,
-          this.waterSetTmp,
+          (obj) => this.waterSetTmp.has(obj),
           this.waterMatsTmp,
-          this.savedLayerObjs,
-          this.savedLayerMasks,
-          this.savedWaterDepthWrite,
         );
         this.bindSoftParticleDepth(scene, camera, width, height);
         try {
-          renderContinuationPass(
-            this.renderer,
+          this.pipe.renderContinuation(
             scene,
             camera,
-            false,
-            this.uiRoots,
-            this.waterSetTmp,
-            this.savedLayerObjs,
-            this.savedLayerMasks,
+            (obj) => !this.waterSetTmp.has(obj) && [obj.material].flat().some((m) => m.transparent),
           );
         } finally {
           this.unbindSoftParticleDepth();
@@ -614,8 +595,8 @@ export class AshfoxPostGraph {
         } else {
           this.pipe.jitterUv.set(0, 0);
         }
-        resolveUiObjects(scene, this.uiObjects, this.uiRoots);
-        for (let i = 0; i < this.uiObjects.length; i += 1) this.uiObjects[i]!.visible = false;
+        resolveUiObjects(scene, this.uiRoots);
+        for (const root of this.uiRoots) root.visible = false;
         this.renderer.toneMapping = THREE.NoToneMapping;
         this.renderer.toneMappingExposure = exposure.exposureMul;
         if (producers && !producers.isDisposed()) {
@@ -702,26 +683,14 @@ export class AshfoxPostGraph {
         this.waterSetTmp.clear();
         camera.projectionMatrix.copy(this.savedCameraProj);
         camera.projectionMatrixInverse.copy(this.savedCameraInvProj);
-        for (let i = 0; i < this.uiObjects.length; i += 1) this.uiObjects[i]!.visible = true;
+        for (const root of this.uiRoots) root.visible = true;
         this.renderer.setRenderTarget(null);
         this.renderer.toneMapping = prevToneMapping;
         this.renderer.toneMappingExposure = prevExposure;
       }
-      if (this.uiObjects.length > 0) {
-        renderContinuationPass(
-          this.renderer,
-          scene,
-          camera,
-          true,
-          this.uiRoots,
-          this.waterSetTmp,
-          this.savedLayerObjs,
-          this.savedLayerMasks,
-        );
-      }
+      if (this.uiRoots.size > 0) this.pipe.renderContinuation(scene, camera, this.uiRoots);
     } finally {
       this.uiRoots.clear();
-      this.uiObjects.length = 0;
     }
   }
 
