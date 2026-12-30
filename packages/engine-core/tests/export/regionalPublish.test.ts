@@ -421,7 +421,7 @@ registerTest(
       export terrain`,
       );
     const publish = async (body: string) => {
-      const source = COMPACT.replace(/zone core[^]*?preview/, 'preview').replace(
+      const source = COMPACT.replace(
         'terrain ground {',
         `terrain ground {
         volume rise { op = union; low = (-4b, 6b, -8b); high = (4b, 8b, 8b); }
