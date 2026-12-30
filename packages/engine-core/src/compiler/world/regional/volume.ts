@@ -1,6 +1,5 @@
 /** Signed world coordinates. X and Z count blocks, vertical endpoints count half blocks.
  * A run is half open. No row or iterator represents a gap between runs. */
-import { RegionalFailure } from './types';
 import { projectSegment } from '../../../math/terrainAxis';
 import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { WorldBlockIntent } from '../../../project/world/intent';
@@ -26,29 +25,33 @@ type Terrain = WorldBlockIntent<'terrain'>;
 type Volume = NonNullable<Terrain['volumes']>[number];
 /** Charge union occupancy once, and the independent cost of evaluating repeated operands.
  * All counters are debited before expanding the corresponding loop or retaining its rows. */
-class FieldWork {
+export class FieldWork {
   private remaining = 2 ** 26;
   private ticks = 2 ** 26;
   private bytes = 256 * 1024 * 1024;
-  constructor(private readonly block: Terrain) {}
+  constructor(
+    spec: RegionTerrainSpec,
+    private readonly refuse: () => never,
+  ) {
+    // Each source brings its own normalized preset. Repeated references
+    // still cost a traversal, even where the resulting heights coincide.
+    const sources = spec.sources ?? [];
+    this.charge(1 + sources.length + (spec.landforms?.length ?? 0));
+    for (const { preset, profile } of sources)
+      this.charge(1 + preset.landforms.length + profile.axis.length);
+  }
   charge(steps: number, ticks = 0, bytes = 0) {
     this.remaining -= steps;
     this.ticks -= ticks;
     this.bytes -= bytes;
-    if (![this.remaining, this.ticks, this.bytes].every((n) => Number.isSafeInteger(n) && n >= 0)) {
-      throw new RegionalFailure({
-        code: 'world.volume-work',
-        span: this.block.span,
-        message: 'Terrain field exceeds occupied span, sample or storage budget.',
-      });
-    }
+    if (![this.remaining, this.ticks, this.bytes].every((n) => Number.isSafeInteger(n) && n >= 0))
+      this.refuse();
   }
   retain(spans: readonly Run[]) {
     let end = -Infinity;
     let occupied = 0;
     for (const { low, high } of spans) {
-      if (low < end || high <= low || low < -32767 || high > 32767)
-        throw new RangeError('Invalid sampled terrain span');
+      if (low < end || high <= low || low < -32767 || high > 32767) this.refuse();
       occupied += high - low;
       end = high;
     }
@@ -388,9 +391,9 @@ function footprint(bounds: readonly Bounds[], x: number, z: number, side: number
   return mask;
 }
 
-function binVolumes(block: Terrain, seed: number, side: number) {
+function binVolumes(block: Terrain, seed: number, side: number, work: FieldWork) {
   const lift = block.datum + (block.at?.[1] ?? 0);
-  const bins = { map: new Map<string, Bin>(), work: new FieldWork(block) };
+  const bins = { map: new Map<string, Bin>(), work };
   let intersections = 0;
   const ordered = [...(block.volumes ?? [])].sort(
     (a, b) => Number(a.op === 'protect') - Number(b.op === 'protect'),
@@ -528,14 +531,14 @@ export function terrainField(
   floor: number,
   side: number,
   top: number,
+  work: FieldWork,
 ) {
-  const { bins, intersections } = binVolumes(block, seed, side);
+  const { bins, intersections } = binVolumes(block, seed, side, work);
   const tiles = new Map<string, Map<number, readonly Run[]>>();
   const cuts: SignedCell[] = [];
   const water = new Map<string, WetRun[]>();
   const protectedRock = new Map<string, Stamp[]>();
   const layers = layersOf(spec, seed, floor, bins, side);
-  const { work } = bins;
   for (const [key, { stamps, bounds }] of bins.map) {
     const probes = stamps.reduce((n, s) => n + 1 + s.edges.length, 0);
     work.charge((side + 2) ** 2 + side * side * probes);
