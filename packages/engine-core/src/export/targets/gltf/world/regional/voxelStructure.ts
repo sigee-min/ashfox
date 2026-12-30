@@ -162,7 +162,7 @@ function structureCells(
         Number(desc.solidOpaque && !emissive && !desc.emissive) |
         (Number(desc.solidOpaque) << 1) |
         (Number(desc.foliage || desc.clinging) << 2) |
-        (Number(desc.shape !== 'full') << 3) |
+        (Number(!desc.solidOpaque && desc.shape !== 'full') << 3) |
         (Number(solid) << 4) |
         (Number(!proxy && (desc.shape === 'fence' || desc.shape === 'wall')) << 5) |
         (Number(emissive) << 6),
