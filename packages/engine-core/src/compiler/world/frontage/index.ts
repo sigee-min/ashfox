@@ -11,16 +11,16 @@
  * zone has no ground for the lots or the search ended without a result. Every door of a lot has
  * its walk before the lot is taken, and the lot states the stretch of frontage those walks end on.
  */
-import { shapeWalks, type HeldWalks } from '../access';
+import { shapeWalks } from '../access';
 import { assemble, edgesOf, type Assembly } from './assemble';
 import { endStreets } from './ends';
-import { coverAt, fail, fillBounds, gridIndex, isLandCell, isSafeCoord } from './grid';
+import { fail, fillBounds, gridIndex, isLandCell, isSafeCoord } from './grid';
 import { finishLot } from './interval';
-import { doorOf, solveLots, type DoorLog, type SolvedLot, type SolvedLots } from './lots';
+import { doorOf, solveLots, type DoorLog, type SolvedLots } from './lots';
 import { solveNetwork, type Builder } from './network';
-import type { Demand, Network } from './networkState';
-import { footprintSize, frontageGap, groundFor } from './places';
-import type { FrontageError, FrontageInput, FrontageResult, UsableGrid } from './types';
+import type { Network } from './networkState';
+import { groundFor } from './places';
+import type { FrontageError, FrontageInput, FrontageResult, LotRequest, UsableGrid } from './types';
 
 export { coverAt, crossOffsets, sideOf } from './grid';
 export { toWater } from './waterfront';
@@ -88,24 +88,6 @@ const badPlaza = (input: FrontageInput): string | null => {
   return null;
 };
 
-/** What the land and shore requests take of the streets; without any, a street's own width. */
-const demandOf = ({ placements = [], paths, zone }: FrontageInput): Demand => {
-  const cover = coverAt(zone.cover, 0);
-  let length = 0;
-  let front = Infinity;
-  let depth = Infinity;
-  for (const { count, footprint: fp, support } of placements) {
-    if (support === 'water') continue;
-    const { span: wide, depth: deep } = footprintSize(fp);
-    length += count * (wide + frontageGap(wide, cover));
-    front = Math.min(front, wide);
-    depth = Math.min(depth, deep + 1);
-  }
-  if (front !== Infinity) return { length, front, depth };
-  const width = Math.max(1, ...paths.map((path) => path.street.width));
-  return { length: 0, front: width, depth: width };
-};
-
 /** The cells the footprints on land take, and those the zone has for them at all. */
 const groundOf = ({ grid, placements = [] }: FrontageInput) => {
   const required = placements.reduce(
@@ -141,6 +123,7 @@ const failure = (
   input: FrontageInput,
   builder: Builder,
   doorLog: DoorLog,
+  request: LotRequest,
   error: FrontageError,
 ): FrontageError => {
   const ground = groundOf(input);
@@ -148,7 +131,7 @@ const failure = (
     const { requestId, lotId } = error;
     return { code: 'no_frontage', constraint: 'no_ground', requestId, lotId, ...ground };
   }
-  return { ...error, code: 'search_exhausted', layout: layoutOf(input, builder, doorLog, error) };
+  return { ...error, code: 'search_exhausted', layout: layoutOf(input, builder, doorLog, request) };
 };
 
 /** What stands on the streets laid, and what bars the ground for the house that does not. */
@@ -156,7 +139,7 @@ const layoutOf = (
   input: FrontageInput,
   builder: Builder,
   doorLog: DoorLog,
-  { requestId }: FrontageError,
+  { footprint }: LotRequest,
 ): FrontageError['layout'] => {
   const { grid, placements = [] } = input;
   const net = builder.network();
@@ -167,7 +150,6 @@ const layoutOf = (
   for (const { x, z } of [...full.built.publicCells, ...full.built.sides])
     held[gridIndex(grid, x, z)] = 1;
   for (const { bounds } of lots) fillBounds(grid, held, bounds, 1);
-  const { footprint } = placements.find((request) => request.sourceId === requestId)!;
   return {
     stand: lots.length,
     asked: placements.reduce((sum, request) => sum + request.count, 0),
@@ -177,43 +159,25 @@ const layoutOf = (
 };
 
 type Solved =
-  | {
-      readonly ok: true;
-      readonly built: Assembly;
-      readonly lots: SolvedLot[];
-      readonly held: HeldWalks;
-      readonly written: readonly SolvedLot[];
-      readonly extended: Extract<SolvedLots, { ok: true }>['extended'];
-    }
-  | {
-      readonly ok: false;
-      readonly error: FrontageError;
+  | (Extract<SolvedLots, { ok: true }> & { readonly built: Assembly })
+  | (Extract<SolvedLots, { ok: false }> & {
+      readonly request?: LotRequest;
       readonly roomy?: boolean;
-      /** The lots that stood before the one that found no place. */
-      readonly lots?: SolvedLot[];
-      readonly written?: readonly SolvedLot[];
-    };
+    });
 
 const solveOnce = (input: FrontageInput, builder: Builder, doorLog: DoorLog): Solved => {
   const net = builder.network();
   const full = assemble(input, net, [], net.streets);
   if (!full.ok) return full;
   const placed = solveLots(input, net, full.built, doorLog);
-  if (!placed.ok) return { ...placed, roomy: leavesRoom(input, full.built) };
-  return { ...placed, built: full.built };
-};
-
-/** Whether what failed wants a street: a request on land or a shore. */
-const wantsStreet = (input: FrontageInput, error: FrontageError): boolean => {
-  const request = input.placements?.find((entry) => entry.sourceId === error.requestId);
-  const short = error.constraint !== 'missing_front_path' && error.code !== 'invalid_input';
-  return short && request !== undefined && request.support !== 'water';
-};
-
-/** New streets never add frontage to a square, so they cannot place a lot that must stand on one. */
-const onSquare = (input: FrontageInput, { requestId }: FrontageError): boolean => {
-  const front = input.placements!.find((entry) => entry.sourceId === requestId)!.front;
-  return input.plazas?.some((plaza) => plaza.id === front) ?? false;
+  if (placed.ok) return { ...placed, built: full.built };
+  const { constraint, code, requestId } = placed.error;
+  const roomy = leavesRoom(input, full.built);
+  const request = input.placements?.find((entry) => entry.sourceId === requestId);
+  const short = constraint !== 'missing_front_path' && code !== 'invalid_input';
+  return short && request && request.support !== 'water'
+    ? { ...placed, roomy, request }
+    : { ...placed, roomy };
 };
 
 /** Adds stretches until every lot stands, taking one back when the next gains nothing. */
@@ -227,31 +191,33 @@ const growUntilPlaced = (input: FrontageInput, builder: Builder, doorLog: DoorLo
   const asked = (input.placements ?? []).reduce((sum, request) => sum + request.count, 0);
   const limit = asked + input.paths.length;
   let grown = 0;
-  while (!solved.ok && solved.roomy && wantsStreet(input, solved.error)) {
-    if (onSquare(input, solved.error)) break;
-    const { requestId } = solved.error;
-    const front = input.placements!.find((request) => request.sourceId === requestId)!.front;
-    if (grown < limit && builder.grow(front, solved.lots ?? [], requestId)) {
+  while (!solved.ok && solved.roomy && solved.request) {
+    const { front, sourceId } = solved.request;
+    // New streets never add frontage to a square.
+    if (input.plazas?.some((plaza) => plaza.id === front)) break;
+    if (grown < limit && builder.grow(front, solved.lots ?? [], sourceId)) {
       grown += 1;
       const next = attempt();
-      if (next.ok || wantsStreet(input, next.error)) solved = next;
+      if (next.ok || next.request) solved = next;
       else if (!builder.retreat()) break;
       continue;
     }
     // With the last stretch spent, taking one back only loses streets.
     if (grown >= limit || !builder.retreat()) break;
   }
-  if (solved.ok || !wantsStreet(input, solved.error)) return solved;
+  if (solved.ok || !solved.request) return solved;
   const { error } = solved;
   const why = declared?.requestId === error.requestId ? declared! : error;
   const { constraint, bankDistance } = why;
-  const door = doorOf(
-    doorLog,
-    input.placements!.find((r) => r.sourceId === error.requestId)!,
-  );
+  const door = doorOf(doorLog, solved.request);
   return {
     ok: false,
-    error: failure(input, builder, doorLog, { ...error, constraint, bankDistance, door }),
+    error: failure(input, builder, doorLog, solved.request, {
+      ...error,
+      constraint,
+      bankDistance,
+      door,
+    }),
   };
 };
 
@@ -290,8 +256,7 @@ export const solveFrontage = (input: FrontageInput): FrontageResult => {
   if (!validGrid(grid)) return fail('invalid_input', 'invalid_grid');
   const badId = badPlaza(input);
   if (badId !== null) return fail('invalid_input', 'plaza_invalid', { pathId: badId });
-  const demand = demandOf(input);
-  const network = solveNetwork(input, demand, maxCutFill);
+  const network = solveNetwork(input);
   if (!network.ok) return network;
   const { builder } = network;
   const doorLog: DoorLog = { shapes: new Map(), walks: new Map() };
