@@ -867,7 +867,6 @@ interface WalkFrame {
   readonly children: readonly ProgramExpr[];
   readonly expectations: Expectations;
   readonly values: (NodeSummary | null)[];
-  next: number;
 }
 
 const resolveNameLeaf = (
@@ -1032,26 +1031,6 @@ const resolveCompound = (
     : { type, value };
 };
 
-const expectedAt = (ex: Expectations, i: number): Expected => (typeof ex === 'object' ? ex[i] : ex);
-
-const deliverSummary = (
-  c: WalkContext,
-  pending: WalkFrame[],
-  value: NodeSummary | null,
-): NodeSummary | null => {
-  let current = value;
-  while (pending.length > 0) {
-    const parent = pending[pending.length - 1]!;
-    parent.values.push(current);
-    if (parent.next < parent.children.length) return null;
-    pending.pop();
-    current = parent.values.includes(null)
-      ? null
-      : resolveCompound(c, parent.expression, parent.values as NodeSummary[], parent.expected);
-  }
-  return current;
-};
-
 const runAssetExpression = <T>(
   root: ProgramExpr,
   context: Pick<WalkContext, 'typeEnv' | 'valueEnv' | 'literalUnit'>,
@@ -1062,8 +1041,8 @@ const runAssetExpression = <T>(
   const c: WalkContext = { ...context, diagnostics: [] };
   const pending: WalkFrame[] = [];
   let [expression, expected, visited]: [ProgramExpr, Expected, number] = [root, rootExpected, 0];
-  let summary: NodeSummary | null = null;
-  while (true) {
+  let summary: NodeSummary | null | undefined;
+  do {
     if (++visited > MAX_EXPRESSION_NODES) {
       pushDiag(
         c.diagnostics,
@@ -1073,25 +1052,31 @@ const runAssetExpression = <T>(
       );
       break;
     }
-    let resolved = resolveLeaf(c, expression, expected);
-    if (resolved === undefined) {
-      const children = exprChildren(expression);
-      if (children.length === 0) {
-        resolved = resolveCompound(c, expression, [], expected);
-      } else {
-        const expectations = expectedChildren(expression, expected, c.literalUnit);
-        pending.push({ expression, expected, children, expectations, values: [], next: 1 });
-        expression = children[0]!;
-        expected = expectedAt(expectations, 0);
-        continue;
+    summary = resolveLeaf(c, expression, expected);
+    if (summary === undefined)
+      pending.push({
+        expression,
+        expected,
+        children: exprChildren(expression),
+        expectations: expectedChildren(expression, expected, c.literalUnit),
+        values: [],
+      });
+    while (pending.length) {
+      const parent = pending[pending.length - 1]!;
+      const { children, expectations, values } = parent;
+      if (summary !== undefined) values.push(summary);
+      const index = values.length;
+      if (index < children.length) {
+        expression = children[index]!;
+        expected = typeof expectations === 'object' ? expectations[index] : expectations;
+        break;
       }
+      pending.pop();
+      summary = values.includes(null)
+        ? null
+        : resolveCompound(c, parent.expression, values as NodeSummary[], parent.expected);
     }
-    summary = deliverSummary(c, pending, resolved);
-    if (pending.length === 0) break;
-    const parent = pending[pending.length - 1]!;
-    expression = parent.children[parent.next]!;
-    expected = expectedAt(parent.expectations, parent.next++);
-  }
+  } while (pending.length);
   if (c.diagnostics.length > 0) return freeze({ ok: false, diagnostics: freeze(c.diagnostics) });
   const value = extract(summary ?? undefined);
   return value === undefined
