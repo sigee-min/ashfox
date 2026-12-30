@@ -201,8 +201,8 @@ module textures {
   }
   export design arch_terracotta_texture : surface_texture {
     seed = 86; relief = 0.009;
-    ramp = [#704634, #81533e, #8f644f, #a2745c, #b8886c];
-    layers = [{ kernel = blotch; scale = 4; octaves = 3; amount = 0.44; }, { kernel = fbm; scale = 17; octaves = 2; amount = 0.33; }, { kernel = speckle; scale = 54; amount = 0.23; }];
+    ramp = [#794e3b, #855942, #91634c, #9d6f55, #aa7c62];
+    layers = [{ kernel = fbm; scale = 7; octaves = 3; amount = 0.18; }, { kernel = fbm; scale = 19; octaves = 3; amount = 0.54; }, { kernel = speckle; scale = 53; amount = 0.28; }];
     roughness = { base = 0.88; from_height = -0.08; };
   }
   export design arch_iron_texture : surface_texture {

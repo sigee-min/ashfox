@@ -30,6 +30,7 @@ interface Portal {
 interface Room {
   fixtures: Map<string, THREE.Box3 | undefined>;
   flux: number;
+  daylight: number;
   box: THREE.Box3;
   portals: Portal[];
   solids: THREE.Box3[];
@@ -160,6 +161,7 @@ const place = (
       box,
       fixtures: new Map(),
       flux: 0,
+      daylight: 0,
       solids,
       runs: [],
       partials: solids.filter((_, i) => r.occluders[i]!.some((n) => n % 16 !== 0)),
@@ -273,13 +275,14 @@ const measureRoom = (room: Room) => {
 };
 
 function writeRoom(data: Float32Array, r: Room) {
+  r.daylight = 0;
   let at = r.offset * 4;
   const push = (v: THREE.Vector3, w: number) => {
     v.toArray(data, at);
     data[at + 3] = w;
     at += 4;
   };
-  const end = r.offset + 4 + 3 * r.portals.length;
+  const end = r.offset + 4 + 4 * r.portals.length;
   push(r.box.min, end);
   push(r.box.max, end + 2 * r.runs.length);
   data.set([r.surface, r.returnGain, r.start, pane], at);
@@ -290,6 +293,7 @@ function writeRoom(data: Float32Array, r: Room) {
     push(p.box.min, p.next?.offset ?? -p.split);
     push(p.box.max, p.next?.sky ?? p.transmission);
     push(p.normal, p.area);
+    at += 4; // Incident flux, refreshed with the light schedule.
   }
   for (const { box, skip } of r.runs) {
     push(box.min, 2 * skip);
@@ -314,7 +318,7 @@ const pack = (rooms: Room[], cell: number) => {
   let at = 256 + 32;
   for (const r of rooms) {
     r.offset = at;
-    at += 4 + 3 * r.portals.length + 2 * (r.runs.length + r.recesses.length);
+    at += 4 + 4 * r.portals.length + 2 * (r.runs.length + r.recesses.length);
     for (let x = Math.floor(r.bounds.min.x / cell); x <= Math.floor(r.bounds.max.x / cell); x++)
       for (let z = Math.floor(r.bounds.min.z / cell); z <= Math.floor(r.bounds.max.z / cell); z++)
         buckets[(x + 31 * z) & 255]!.add(r);
@@ -359,7 +363,7 @@ const pack = (rooms: Room[], cell: number) => {
     }
     texture.needsUpdate = true;
   };
-  return { texture, data, update };
+  return { texture, data, update, daylight: undefined as ResolvedLightSchedule['room'] };
 };
 
 type Sources = readonly {
@@ -545,6 +549,42 @@ export function lampChromaticity(color: THREE.Color) {
   return y > 0 ? color.multiplyScalar(1 / y) : color;
 }
 
+// The meter and the fragment shader consume the same transmitted flux.
+const writeDaylight = (
+  table: ReturnType<typeof pack>,
+  rooms: Room[],
+  day: ResolvedLightSchedule['room'],
+) => {
+  if (table.daylight === day) return;
+  table.daylight = day;
+  const sky = new THREE.Color(0),
+    beam = new THREE.Color(0),
+    power = new THREE.Color();
+  const sun = new THREE.Vector3();
+  if (day) {
+    sky.fromArray(day.sky);
+    beam.fromArray(day.sun);
+    sun.fromArray(day.direction);
+  }
+  for (const room of rooms) {
+    room.daylight = 0;
+    const start = (room.offset + 4) * 4;
+    let at = start;
+    for (const p of room.portals) {
+      const cosine = p.next ? 0 : Math.max(0, p.normal.dot(sun));
+      power
+        .copy(beam)
+        .multiplyScalar(cosine)
+        .add(sky)
+        .multiplyScalar(table.data[at + 7]! * p.area);
+      power.toArray(table.data, at + 12);
+      room.daylight += luma(power);
+      at += 16;
+    }
+    if (at > start) table.update(start, at - start);
+  }
+};
+
 // Enclosed sources belong to the receiver, independent of the camera's point
 // budget. Three texels per source immediately precede the receiver grid.
 type Fixtures = ReadonlyMap<string, AshfoxWorldNightLight>;
@@ -637,16 +677,15 @@ const meter = (
   const floor = field && !field.rain ? field.floor : undefined;
   let energy: number;
   if (room) {
-    energy = room.flux / room.surface;
+    energy = room.flux + room.daylight;
     for (const { light, entry } of slots)
       if (!entry?.source.data.room && light.visible && room.box.containsPoint(light.position))
-        energy += (4 * Math.PI * light.intensity * luma(light.color)) / room.surface;
-    energy *= room.returnGain;
-  } else energy = incidentAt(eye, slots);
-  // Sky access estimates the share of daylight-lit surfaces, even in shade.
-  // The published field already includes the enclosure. Only lamps need its return gain.
-  energy += (schedule.room?.horizontalLux ?? 0) * (field?.sky ?? room?.sky ?? 0);
-  energy += 1.2 * Math.PI * (field?.block ?? 0);
+        energy += 4 * Math.PI * light.intensity * luma(light.color);
+    energy *= room.returnGain / room.surface;
+  } else {
+    energy = incidentAt(eye, slots) + (schedule.room?.horizontalLux ?? 0) * field!.sky;
+    energy += 1.2 * Math.PI * field!.block;
+  }
   const max = floor === undefined ? schedule.maxShift : schedule.stageEv - floor;
   const shift = THREE.MathUtils.clamp(
     schedule.stageEv + Math.log2((1.2 * Math.PI) / energy),
@@ -654,7 +693,7 @@ const meter = (
     max,
   );
   // Blend meter readings in EV. Open air keeps the stage exposure.
-  return shift * (1 - (field?.openness ?? 0));
+  return room ? shift : shift * (1 - field!.openness);
 };
 
 export interface RoomPlacement {
@@ -874,6 +913,7 @@ export const createRoomLight = (
       const slots = getSlots();
       if (table && (refresh(table, rooms, slots, previous) || windows.fixtures !== next))
         writeFixtures(table, rooms, next, slots);
+      if (table) writeDaylight(table, rooms, schedule?.room);
       windows.fixtures = next;
       windows.schedule = schedule;
       frame.copy(root.matrixWorld).invert();
