@@ -222,16 +222,6 @@ export const propCellRect = (
   return { x0, x1, z0, z1 };
 };
 
-/** Checks whether a prop's rotated XZ footprint fits inside bounds without enumerating cells. */
-export const propFitsBounds = (
-  spec: InteriorPropSpec,
-  x: number,
-  z: number,
-  bounds: ZoneFootprint,
-  rect: ZoneFootprint = propCellRect(spec, spec.facing, x, z),
-): boolean =>
-  rect.x0 >= bounds.x0 && rect.x1 <= bounds.x1 && rect.z0 >= bounds.z0 && rect.z1 <= bounds.z1;
-
 const occupiedCells = (spec: InteriorPropSpec, x: number, z: number, rect: ZoneFootprint) => {
   const { profile } = spec;
   if (!profile) return;
@@ -264,24 +254,18 @@ const occupiedCells = (spec: InteriorPropSpec, x: number, z: number, rect: ZoneF
   return mask;
 };
 
-/** Returns occupied block coordinates for a prop at [x, z], clipped to bounds and compilation caps. */
+/** Returns occupied block coordinates for a prop at [x, z], subject to compilation caps. */
 export const propFootprintCoords = (
   spec: InteriorPropSpec,
   x: number,
   z: number,
-  bounds?: ZoneFootprint,
   rect: ZoneFootprint = propCellRect(spec, spec.facing, x, z),
 ): readonly (readonly [number, number])[] => {
-  const { x0: bx0, z0: bz0, x1: bx1, z1: bz1 } = rect;
-  const { x0, x1, z0, z1 } = bounds ?? rect;
-  const cx0 = Math.max(bx0, x0);
-  const cz0 = Math.max(bz0, z0);
-  const cx1 = Math.min(bx1, x1);
-  const cz1 = Math.min(bz1, z1);
+  const { x0: cx0, z0: cz0, x1: cx1, z1: cz1 } = rect;
   const spanArea = cx1 >= cx0 && cz1 >= cz0 ? (cx1 - cx0 + 1) * (cz1 - cz0 + 1) : 0;
   if (spanArea === 0 || spanArea > STRUCTURE_COORDINATE_LIMIT * STRUCTURE_COORDINATE_LIMIT)
     return [];
-  const mask = occupiedCells(spec, x, z, { x0: cx0, x1: cx1, z0: cz0, z1: cz1 });
+  const mask = occupiedCells(spec, x, z, rect);
   let index = 0;
   const out: [number, number][] = [];
   for (let cz = cz0; cz <= cz1; cz += 1) {

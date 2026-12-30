@@ -1,13 +1,11 @@
 import {
   propBoxRotation16,
   propCellRect,
-  propFitsBounds,
   propFootprintCoords,
   orientLocalBox16,
 } from './propFootprint';
 import { moves, type openingSpace } from './opening';
 import { DIRS4, OPPOSITE, failEval } from '../spatial';
-import { isCellBlockedAt, propHeight, propSpanY, resolveZoneRect } from './occupancy';
 import {
   type CellSpan,
   hashSeed01,
@@ -18,13 +16,14 @@ import {
 import { blockedAccessSides, type Item, profileAccessSides } from './facingSolver';
 import { type CirculationSpine } from './circulation';
 import {
+  isCellBlockedAt,
+  propHeight,
+  propSpanY,
+  resolveZoneRect,
   isGridAccessCell,
-  isLowMount,
-  isMounted,
   isPassable,
-  mountIsBelowStepHeight,
-  overlapsDoorway,
-  propGridConflict,
+  resolvePropOccupancy,
+  type PoseGeometry,
 } from './occupancy';
 import type { Vec3 } from '../../../model/identity';
 import { type CardinalFacing } from '../../../project/structure/contract';
@@ -123,7 +122,7 @@ const stacked = (
   const member = { ...child, group_id: anchor.id, facing, facing_explicit: true };
   if (child.mount_on === 'ceiling') return { ...member, at: [x, child.at[1], z] };
   // Both poses translate together, so their footprint contact is invariant during search.
-  const cells = propFootprintCoords(anchor, anchor.at[0], anchor.at[2], undefined, r);
+  const cells = propFootprintCoords(anchor, anchor.at[0], anchor.at[2], r);
   const support = new Set(cells.map((cell) => packCellKey(...cell)));
   if (!propFootprintCoords(member, x, z).some((cell) => support.has(packCellKey(...cell))))
     return failEval(owner, 'structure.interior-prop-unplaced', child.id + ' misses ' + anchor.id);
@@ -233,12 +232,10 @@ export interface PlacementSearch {
   readonly spine: CirculationSpine;
 }
 
-export interface PoseGeometry {
-  readonly rect: ZoneFootprint;
-  readonly coords: readonly (readonly [number, number])[];
-  readonly cells: readonly number[];
-  readonly span: CellSpan;
-  readonly highMount: boolean;
+export interface ScoredPose {
+  readonly pose: InteriorPropSpec;
+  readonly geom: PoseGeometry;
+  readonly score: number;
 }
 
 const isClearanceBlocked = (search: PlacementSearch, key: number, span: CellSpan): boolean =>
@@ -276,8 +273,7 @@ const reserveSpan = <T extends CellSpan>(
 };
 
 export const reservePropGeometry = (
-  spec: InteriorPropSpec,
-  geom: PoseGeometry,
+  { pose: spec, geom }: ScoredPose,
   search: PlacementSearch,
   undo?: ReservationUndo,
 ): void => {
@@ -298,89 +294,31 @@ export const reservePropGeometry = (
   }
 };
 
-export const resolvePoseGeometry = (
-  spec: InteriorPropSpec,
-  bounds: ZoneFootprint,
-  structure: StructuralOccupancy,
-): PoseGeometry => {
-  const [x, , z] = spec.at;
-  const rect = propCellRect(spec);
-  const coords = propFootprintCoords(spec, x, z, bounds, rect);
-  return {
-    rect,
-    coords,
-    cells: coords.map(([cx, cz]) => packCellKey(cx, cz)),
-    span: propSpanY(spec),
-    highMount: isMounted(spec) && !isLowMount(structure, spec),
-  };
-};
-
-const isCellFreeForProp = (
+const canReserve = (
   search: PlacementSearch,
-  cell: number,
-  span: CellSpan,
+  { cells, span, highMount, belowStep }: PoseGeometry,
   passable: boolean,
-  highMount: boolean,
-): boolean => {
-  if (isCellBlockedAt(search.structure.stairClear, cell, span)) return false;
-  if (passable) return true;
-  if (!highMount && isClearanceBlocked(search, cell, span)) return false;
-  return !isCellBlockedAt(search.bodiesOverlay, cell, span);
-};
-
-const legalPoseGeometry = (
-  spec: InteriorPropSpec,
-  bounds: ZoneFootprint,
-  search: PlacementSearch,
-): PoseGeometry | undefined => {
-  const [x, , z] = spec.at;
-  const rect = propCellRect(spec);
-  if (!propFitsBounds(spec, x, z, bounds, rect)) return undefined;
-  const coords = propFootprintCoords(spec, x, z, bounds, rect);
-  const { structure } = search;
-  if (propGridConflict(structure, spec, x, z, { rect, coords })) return undefined;
-  const span = propSpanY(spec);
-  if (overlapsDoorway(structure, spec, coords, span)) return undefined;
-  const highMount = isMounted(spec) && !isLowMount(structure, spec);
-  const passable = isPassable(spec);
-  const cells = coords.map(([cx, cz]) => packCellKey(cx, cz));
-  if (!cells.every((c) => isCellFreeForProp(search, c, span, passable, highMount)))
-    return undefined;
-  return { rect, coords, cells, span, highMount };
-};
+): boolean =>
+  cells.every((cell) => {
+    if (!belowStep && isCellBlockedAt(search.structure.doorClear, cell, span)) return false;
+    if (isCellBlockedAt(search.structure.stairClear, cell, span)) return false;
+    if (passable) return true;
+    if (!highMount && isClearanceBlocked(search, cell, span)) return false;
+    return !isCellBlockedAt(search.bodiesOverlay, cell, span);
+  });
 
 const reservationPenalty = (
   spec: InteriorPropSpec,
   geom: PoseGeometry,
   { structure, spine }: PlacementSearch,
 ): number => {
-  if (mountIsBelowStepHeight(structure, spec, geom.span)) return 0;
+  if (geom.belowStep) return 0;
   let penalty = 0;
   for (const cell of geom.cells) {
     if (!isPassable(spec) && isCellBlockedAt(spine.lockedMap, cell, geom.span)) penalty += 100000;
     if (spec.profile && isCellBlockedAt(structure.windowClear, cell, geom.span)) penalty += 100000;
   }
   return penalty;
-};
-
-const hasAdjacentOpenCell = (
-  x: number,
-  z: number,
-  bounds: ZoneFootprint,
-  search: PlacementSearch,
-  span: CellSpan,
-): boolean => {
-  const [ix, iz] = [Math.floor(x), Math.floor(z)];
-  for (const [dx, dz] of DIRS4) {
-    const [nx, nz] = [ix + dx, iz + dz];
-    if (nx < bounds.x0 || nx > bounds.x1 || nz < bounds.z0 || nz > bounds.z1) continue;
-    if (
-      isGridAccessCell(search.structure, nx, nz, span.y0) &&
-      !isClearanceBlocked(search, packCellKey(nx, nz), span)
-    )
-      return true;
-  }
-  return false;
 };
 
 const criticalPenalty = (
@@ -391,20 +329,22 @@ const criticalPenalty = (
   includeInferred: boolean,
 ): number => {
   const { span, cells, rect } = geom;
+  const open = (x: number, z: number) =>
+    isGridAccessCell(search.structure, x, z, span.y0) &&
+    !isClearanceBlocked(search, packCellKey(x, z), span);
   if (spec.profile?.access.length && spec.mount_on !== 'ceiling') {
-    const blocked = blockedAccessSides(
-      spec,
-      rect,
-      (x, z) =>
-        isGridAccessCell(search.structure, x, z, span.y0) &&
-        !isClearanceBlocked(search, packCellKey(x, z), span),
-    );
+    const blocked = blockedAccessSides(spec, rect, open);
     const obstructs = cells.some((c) =>
       isFrontBlockedAt(search.reservedFront, c, span, spec.group_id, includeInferred),
     );
     return (blocked ? 120 : 0) + (obstructs ? 120 : 0);
   }
-  let pen = hasAdjacentOpenCell(spec.at[0], spec.at[2], bounds, search, span) ? 0 : 25;
+  const adjacent = DIRS4.some(([dx, dz]) => {
+    const x = Math.floor(spec.at[0]) + dx,
+      z = Math.floor(spec.at[2]) + dz;
+    return x >= bounds.x0 && x <= bounds.x1 && z >= bounds.z0 && z <= bounds.z1 && open(x, z);
+  });
+  let pen = adjacent ? 0 : 25;
   for (const c of cells) {
     if (isFrontBlockedAt(search.reservedFront, c, span, spec.group_id, includeInferred)) pen += 120;
   }
@@ -416,10 +356,19 @@ export const scorePose = (
   bounds: ZoneFootprint,
   search: PlacementSearch,
   phase: 'anchor' | 'candidate' = 'candidate',
-): { readonly score: number; readonly geom: PoseGeometry } | undefined => {
-  const geom = legalPoseGeometry(pose, bounds, search);
-  if (!geom || search.openings?.conflict(pose)) return undefined;
+): ScoredPose | undefined => {
+  const rect = propCellRect(pose);
+  if (rect.x0 < bounds.x0 || rect.x1 > bounds.x1 || rect.z0 < bounds.z0 || rect.z1 > bounds.z1)
+    return undefined;
+  const geom = resolvePropOccupancy(search.structure, pose, rect);
+  if (
+    !('cells' in geom) ||
+    !canReserve(search, geom, isPassable(pose)) ||
+    search.openings?.conflict(pose)
+  )
+    return undefined;
   return {
+    pose,
     geom,
     score:
       criticalPenalty(pose, bounds, search, geom, phase !== 'anchor') +
@@ -469,19 +418,19 @@ const findPosition = (
   spec: InteriorPropSpec,
   search: PlacementSearch,
   bounds: ZoneFootprint,
-  anchored: number | undefined,
-): ScoredCandidate<InteriorPropSpec> | undefined => {
+  anchored: ScoredPose | undefined,
+): ScoredCandidate<ScoredPose> | undefined => {
   const [sx, sz] = [Math.round(spec.at[0]), Math.round(spec.at[2])];
   return selectMinGridCandidate(bounds.x0, bounds.x1, bounds.z0, bounds.z1, (x, z) => {
     const pose = moveProp(spec, x, z);
-    const cost = pose === spec ? anchored : scorePose(pose, bounds, search)?.score;
-    if (cost === undefined) return undefined;
+    const scored = pose === spec ? anchored : scorePose(pose, bounds, search);
+    if (!scored) return undefined;
     return {
-      value: pose,
+      value: scored,
       score:
         Math.abs(x - sx) +
         Math.abs(z - sz) +
-        cost +
+        scored.score +
         hashSeed01(search.room.seed, `${spec.id}:${x},${z}`) * 0.1,
     };
   });
@@ -493,20 +442,22 @@ export const findCandidatePlacement = (
 ): GroupPlacement => {
   const bounds = resolveZoneRect(search.room, spec.zone_id);
   const fixed = spec.at_explicit && spec.facing_explicit && moves(spec);
-  const anchors: { readonly pose: InteriorPropSpec; readonly score: number | undefined }[] = [];
+  const anchors: { readonly pose: InteriorPropSpec; readonly scored: ScoredPose | undefined }[] =
+    [];
   for (const pose of anchorOptions(spec)) {
     const scored = scorePose(pose, bounds, search, 'anchor');
-    if (scored && (scored.score === 0 || fixed)) return { kind: 'placed', poses: [pose] };
-    anchors.push({ pose, score: scored?.score });
+    if (scored && (scored.score === 0 || fixed)) return { kind: 'placed', poses: [scored] };
+    anchors.push({ pose, scored });
   }
   if (fixed) return { kind: 'unplaceable', prop: spec };
-  let best: ScoredCandidate<InteriorPropSpec> | undefined;
-  for (const { pose, score } of anchors) {
-    const placed = findPosition(pose, search, bounds, score);
+  let best: ScoredCandidate<ScoredPose> | undefined;
+  for (const { pose, scored } of anchors) {
+    const placed = findPosition(pose, search, bounds, scored);
     if (
       placed &&
       (!best ||
-        placed.score < (best.value.facing === spec.facing ? Math.floor(best.score) : best.score))
+        placed.score <
+          (best.value.pose.facing === spec.facing ? Math.floor(best.score) : best.score))
     )
       best = placed;
   }
@@ -519,7 +470,7 @@ interface GroupMember {
 }
 
 interface GroupCandidate {
-  readonly poses: InteriorPropSpec[];
+  readonly poses: ScoredPose[];
   failedIndex: number;
 }
 
@@ -549,8 +500,8 @@ const scoreGroupMembers = (
       tried.add(signature);
     }
     const undo: ReservationUndo = [];
-    reservePropGeometry(pose, scored.geom, search, undo);
-    candidate.poses.push(pose);
+    reservePropGeometry(scored, search, undo);
+    candidate.poses.push(scored);
     const remaining = scoreGroupMembers(members, [dx, dz], search, candidate);
     for (const restore of undo.reverse()) restore();
     if (remaining !== undefined) return scored.score + remaining;
@@ -596,5 +547,5 @@ export const findGroupPlacement = (
 };
 
 type GroupPlacement =
-  | { readonly kind: 'placed'; readonly poses: readonly InteriorPropSpec[] }
+  | { readonly kind: 'placed'; readonly poses: readonly ScoredPose[] }
   | { readonly kind: 'unplaceable'; readonly prop: InteriorPropSpec };
