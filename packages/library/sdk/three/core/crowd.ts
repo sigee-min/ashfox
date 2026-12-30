@@ -266,7 +266,7 @@ class CrowdInstances {
   setMatrix = (index: number, matrix: THREE.Matrix4): void => {
     if (!validCrowdSlot(index, this.capacity)) return;
     for (const { source, offset, bounds } of this.batches) {
-      source.setMatrixAt(index, INSTANCE_SCRATCH.world.multiplyMatrices(matrix, offset));
+      INSTANCE_SCRATCH.writeMatrix(source, index, matrix, offset);
       queueCrowdSlot(source.instanceMatrix, index);
       bounds.invalidate(index);
     }
@@ -498,18 +498,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     } else this.instances.setMatrix(index, matrix);
   };
 
-  setTransform = (
-    index: number,
-    position: readonly [number, number, number],
-    rotation?: readonly [number, number, number],
-    scale?: readonly [number, number, number],
-  ): void => {
-    const s = INSTANCE_SCRATCH;
-    s.pos.set(...position);
-    s.quat.setFromEuler(rotation ? s.euler.set(...rotation) : s.euler.set(0, 0, 0));
-    s.scale.set(scale?.[0] ?? 1, scale?.[1] ?? 1, scale?.[2] ?? 1);
-    this.setMatrix(index, s.matrix.compose(s.pos, s.quat, s.scale));
-  };
+  setTransform = INSTANCE_SCRATCH.transformSetter((index, matrix) => this.setMatrix(index, matrix));
 
   private createMember(index: number, seed = index + 1) {
     const root = new THREE.Object3D();

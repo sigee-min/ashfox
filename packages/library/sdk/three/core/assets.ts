@@ -1304,6 +1304,24 @@ export const INSTANCE_SCRATCH = {
   euler: new THREE.Euler(),
   pos: new THREE.Vector3(),
   scale: new THREE.Vector3(),
+  transformSetter(
+    setMatrix: AshfoxInstancedGroup['setMatrix'],
+  ): AshfoxInstancedGroup['setTransform'] {
+    return (index, position, rotation, scale) => {
+      this.pos.set(...position);
+      this.quat.setFromEuler(rotation ? this.euler.set(...rotation) : this.euler.set(0, 0, 0));
+      this.scale.set(scale?.[0] ?? 1, scale?.[1] ?? 1, scale?.[2] ?? 1);
+      setMatrix(index, this.matrix.compose(this.pos, this.quat, this.scale));
+    };
+  },
+  writeMatrix(
+    mesh: THREE.InstancedMesh,
+    index: number,
+    matrix: THREE.Matrix4,
+    offset: THREE.Matrix4,
+  ) {
+    mesh.setMatrixAt(index, this.world.multiplyMatrices(matrix, offset));
+  },
 };
 
 export function createInstancedGroup(
@@ -1325,7 +1343,7 @@ export function createInstancedGroup(
   });
   const setMatrix = (index: number, matrix: THREE.Matrix4): void => {
     for (let i = 0; i < meshes.length; i += 1) {
-      meshes[i]!.setMatrixAt(index, INSTANCE_SCRATCH.world.multiplyMatrices(matrix, offsets[i]!));
+      INSTANCE_SCRATCH.writeMatrix(meshes[i]!, index, matrix, offsets[i]!);
     }
   };
   const identity = new THREE.Matrix4();
@@ -1338,15 +1356,7 @@ export function createInstancedGroup(
     count,
     drawCalls: meshes.length,
     setMatrix,
-    setTransform(index, position, rotation, scale) {
-      const s = INSTANCE_SCRATCH;
-      s.pos.set(position[0], position[1], position[2]);
-      s.quat.setFromEuler(
-        rotation ? s.euler.set(rotation[0], rotation[1], rotation[2]) : s.euler.set(0, 0, 0),
-      );
-      s.scale.set(scale?.[0] ?? 1, scale?.[1] ?? 1, scale?.[2] ?? 1);
-      setMatrix(index, s.matrix.compose(s.pos, s.quat, s.scale));
-    },
+    setTransform: INSTANCE_SCRATCH.transformSetter(setMatrix),
     commit() {
       for (const mesh of meshes) {
         mesh.instanceMatrix.needsUpdate = true;
