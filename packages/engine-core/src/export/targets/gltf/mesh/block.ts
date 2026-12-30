@@ -19,8 +19,10 @@ import type { Vec3 } from '../../../../model/identity';
 import type { GltfDocument } from '../contract';
 import { parseGlbContainer } from './glb';
 
-function requireBlock(value: unknown): asserts value {
-  if (!value) throw new Error('Invalid rigid block geometry, state or collision proxy');
+/** The contract of a block that a model can break. */
+type Invariant = 'joint' | 'run' | 'state' | 'proxy';
+function requireBlock(value: unknown, invariant: Invariant): asserts value {
+  if (!value) throw new Error('Invalid block ' + invariant);
 }
 
 const zero: Vec3 = [0, 0, 0];
@@ -35,23 +37,23 @@ function blockFrames(doc: GltfDocument, states?: ModelStates) {
   for (const i of worlds.keys()) {
     const id = doc.nodes![i]!.extras?.ashfoxId;
     if (!id) continue;
-    requireBlock(!joints.has(id));
+    requireBlock(!joints.has(id), 'joint');
     joints.set(id, i);
   }
   const joint = (id: string) => {
     const index = joints.get(id);
-    requireBlock(index !== undefined);
+    requireBlock(index !== undefined, 'joint');
     return index;
   };
   const parts = states?.parts.map((p) => joint(p.joint)) ?? [];
   const driver = driverOf(doc, new Set(parts));
   for (const [i, n] of doc.nodes!.entries())
-    if (n.children?.some((child) => parts.includes(child))) requireBlock(driver(i) === undefined);
+    if (n.children?.some((child) => parts.includes(child)))
+      requireBlock(driver(i) === undefined, 'joint');
   const bind = (i: number) => multiplyMat4(cellFrame, worlds.get(i)!);
   const frames = parts.map((i) => {
     const m = bind(i);
-    requireBlock(Math.abs(cofactors3x3(m, 4).det) > 1e-12);
-
+    requireBlock(Math.abs(cofactors3x3(m, 4).det) > 1e-12, 'joint');
     return m;
   });
   const owner = (i: number) => parts.indexOf(driver(i) ?? -1) + 1;
@@ -73,15 +75,15 @@ function rigidRuns(doc: GltfDocument, bin: Uint8Array, links: ReturnType<typeof 
     meshes.push(multiplyMat4(cellFrame, rest));
     for (const [p, prim] of doc.meshes![m]!.primitives.entries()) {
       const groups = primitiveRuns(doc, bin, index, p, prim, links.owner);
-      requireBlock(groups);
+      requireBlock(groups, 'run');
       for (const { first, count, driver } of groups) {
-        requireBlock(driver !== undefined);
+        requireBlock(driver !== undefined, 'run');
         runs.push([m, p, first, count, driver]);
         if (driver) used.add(driver);
       }
     }
   }
-  requireBlock(runs.length && runs.length <= 65535 && used.size === links.frames.length);
+  requireBlock(runs.length && runs.length <= 65535 && used.size === links.frames.length, 'run');
   return { runs, meshes };
 }
 
@@ -98,7 +100,7 @@ function heldTransforms(frames: Mat4[], values: readonly number[], states?: Mode
 
 function heldBoxes(solids: ModelColliderSet, links: ReturnType<typeof blockFrames>, held: Mat4[]) {
   return solids.colliders.map((s) => {
-    requireBlock(s.shape === 'box');
+    requireBlock(s.shape === 'box', 'proxy');
     const joint = links.joint(s.bone);
     const part = links.owner(joint);
     const bind = links.bind(joint);
@@ -110,9 +112,67 @@ function heldBoxes(solids: ModelColliderSet, links: ReturnType<typeof blockFrame
     const { min, max } = partBounds(points.map((v) => transformPointMat4(frame, v)));
     requireBlock(
       min.every((v, i) => Number.isFinite(v) && Number.isFinite(max[i]!) && v < max[i]!),
+      'proxy',
     );
     return [...min, ...max] as ModelBlock['boxes'][number];
   });
+}
+
+type CellBox = ModelBlock['boxes'][number];
+
+const cornersOf = ([a, b, c, d, e, f]: CellBox): [Vec3, Vec3] => [
+  [a, b, c],
+  [d, e, f],
+];
+const cellBox = (points: readonly Vec3[]) => {
+  const { min, max } = partBounds(points);
+  return [...min, ...max] as CellBox;
+};
+const hull = (boxes: readonly CellBox[]) => cellBox(boxes.flatMap(cornersOf));
+const volumeOf = (boxes: readonly CellBox[]) =>
+  boxes.reduce((n, b) => n + (b[3] - b[0]) * (b[4] - b[1]) * (b[5] - b[2]), 0);
+
+/** The split of the boxes along one axis whose two hulls take the least room. */
+const fitted = (boxes: readonly CellBox[]) => {
+  let best = [hull(boxes)];
+  for (const axis of [0, 1, 2]) {
+    const sorted = [...boxes].sort((a, b) => a[axis]! + a[axis + 3]! - b[axis]! - b[axis + 3]!);
+    for (let at = 1; at < sorted.length; at++) {
+      const pair = [hull(sorted.slice(0, at)), hull(sorted.slice(at))];
+      if (volumeOf(pair) < volumeOf(best)) best = pair;
+    }
+  }
+  return best;
+};
+
+/**
+ * The cell proxy of a model that authored none: a cell holds at most two boxes, and the automatic
+ * colliders of a prop follow its parts.
+ */
+export function cellProxy(bytes: Uint8Array, solids: ModelColliderSet): ModelColliderSet {
+  const { colliders } = solids;
+  if (colliders.length <= 2 && colliders.every((s) => s.shape === 'box')) return solids;
+  const parsed = parseGlbContainer<GltfDocument>(bytes);
+  requireBlock(parsed, 'run');
+  const links = blockFrames(parsed.gltf);
+  const cells = colliders.map((s) => {
+    const points =
+      s.shape === 'box'
+        ? [...cubeFaceCorners('north', s.min, s.max), ...cubeFaceCorners('south', s.min, s.max)]
+        : s.vertices;
+    const bind = links.bind(links.joint(s.bone));
+    return cellBox(points.map((v) => transformPointMat4(bind, v)));
+  });
+  const { bone } = colliders[0]!;
+  const back = invertAffineMat4(links.bind(links.joint(bone)));
+  return {
+    ...solids,
+    colliders: fitted(cells).map((b) => ({
+      shape: 'box',
+      bone,
+      ...partBounds(cornersOf(b).map((v) => transformPointMat4(back, v))),
+    })),
+  };
 }
 
 export function compileModelBlock(
@@ -121,11 +181,12 @@ export function compileModelBlock(
   bindings: ReadonlyMap<string, number>,
   states?: ModelStates,
 ): ModelBlock {
-  requireBlock(!states || validModelStates(states));
+  requireBlock(!states || validModelStates(states), 'state');
   const parsed = parseGlbContainer<GltfDocument>(bytes);
-  requireBlock(parsed && solids && solids.colliders.length >= 1 && solids.colliders.length <= 2);
+  requireBlock(parsed, 'run');
+  requireBlock(solids && solids.colliders.length >= 1 && solids.colliders.length <= 2, 'proxy');
   const { gltf, binChunk } = parsed;
-  requireBlock(validSwitchBinding(states, gltf.extras?.ashfox?.hooks?.anchors));
+  requireBlock(validSwitchBinding(states, gltf.extras?.ashfox?.hooks?.anchors), 'state');
   const links = blockFrames(gltf, states);
   const poses = states
     ? [...states.poses].sort((a, b) => a.code - b.code)

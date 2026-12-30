@@ -284,7 +284,8 @@ const modelPrimitives = (
     if (node.kind === 'bone' || node.kind === 'locator') continue;
     const world = worlds.get(node.id)!;
     const jointId = animated.size > 0 ? findDrivingJointId(doc, node, animated) : null;
-    for (const source of primitiveDataForGltfNode(doc, node, opts)) {
+    const faces = primitiveDataForGltfNode(doc, node, opts);
+    for (const source of opts.clip?.(node.id, faces) ?? faces) {
       const primitive = transformPrimitiveByWorldMat4(source, world, jointId);
       const owner = opts.owners?.get(node.id);
       if (owner) {

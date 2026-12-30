@@ -1,49 +1,55 @@
 import { round2 } from '@ashfox/internal-contracts';
 import { aabbDisjoint, type ObbBasis } from '../../math/obb';
-import { add3, cross3, dot3, length3, scale3, sub3 } from '../../math/vec3';
+import { add3, cross3, dot3, scale3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
 
-const obbRadius = (obb: ObbBasis, axis: Vec3): number =>
-  obb.half[0] * Math.abs(dot3(obb.ax, axis)) +
-  obb.half[1] * Math.abs(dot3(obb.ay, axis)) +
-  obb.half[2] * Math.abs(dot3(obb.az, axis));
-
+// Project directly onto the separating axis without allocating a normal
+// for every face and edge pair.
+const obbRadius = (obb: ObbBasis, x: number, y: number, z: number): number => {
+  const radius = (v: Vec3) => Math.abs(v[0] * x + v[1] * y + v[2] * z);
+  return obb.half[0] * radius(obb.ax) + obb.half[1] * radius(obb.ay) + obb.half[2] * radius(obb.az);
+};
 const obbAxisVec = (obb: ObbBasis, index: number): Vec3 =>
   index === 0 ? obb.ax : index === 1 ? obb.ay : obb.az;
 
-/** Unnormalized face normal of a (possibly sheared) affine box: cross product of the two face edge directions. */
-const obbFaceNormal = (obb: ObbBasis, index: number): Vec3 => {
-  const u = obbAxisVec(obb, (index + 1) % 3);
-  const v = obbAxisVec(obb, (index + 2) % 3);
-  return cross3(u, v);
-};
-
-/** Signed projection overlap in world units, i.e. negative for a separating axis. */
 const minAxisOverlap = (
   a: ObbBasis,
   b: ObbBasis,
   delta: Vec3,
-  axis: Vec3,
+  u: Vec3,
+  v: Vec3,
   best: number,
+  margin?: number,
 ): number => {
-  const len = length3(axis);
-  if (len === 0) return best;
-  const depth = (obbRadius(a, axis) + obbRadius(b, axis) - Math.abs(dot3(delta, axis))) / len;
-  return Math.min(best, depth);
+  const x = u[1] * v[2] - u[2] * v[1],
+    y = u[2] * v[0] - u[0] * v[2],
+    z = u[0] * v[1] - u[1] * v[0];
+  const depth =
+    obbRadius(a, x, y, z) +
+    obbRadius(b, x, y, z) -
+    Math.abs(delta[0] * x + delta[1] * y + delta[2] * z);
+  // A zero-margin contact only needs the sign. A degenerate axis
+  // contributes zero and can never separate the two boxes.
+  if (margin === 0) return Math.min(best, depth);
+  const len = Math.hypot(x, y, z);
+  return len === 0 ? best : Math.min(best, depth / len);
 };
 
-const minSatOverlap = (a: ObbBasis, b: ObbBasis, delta: Vec3, cutoff: number): number => {
+const minSatOverlap = (a: ObbBasis, b: ObbBasis, delta: Vec3, margin?: number): number => {
+  const cutoff = -(margin ?? 0);
   let best = Infinity;
   for (let i = 0; i < 3; i += 1) {
-    best = minAxisOverlap(a, b, delta, obbFaceNormal(a, i), best);
+    const j = (i + 1) % 3,
+      k = (i + 2) % 3;
+    best = minAxisOverlap(a, b, delta, obbAxisVec(a, j), obbAxisVec(a, k), best, margin);
     if (best < cutoff) return best;
-    best = minAxisOverlap(a, b, delta, obbFaceNormal(b, i), best);
+    best = minAxisOverlap(a, b, delta, obbAxisVec(b, j), obbAxisVec(b, k), best, margin);
     if (best < cutoff) return best;
   }
   for (let i = 0; i < 3; i += 1) {
     const u = obbAxisVec(a, i);
     for (let j = 0; j < 3; j += 1) {
-      best = minAxisOverlap(a, b, delta, cross3(u, obbAxisVec(b, j)), best);
+      best = minAxisOverlap(a, b, delta, u, obbAxisVec(b, j), best, margin);
       if (best < cutoff) return best;
     }
   }
@@ -53,7 +59,7 @@ const minSatOverlap = (a: ObbBasis, b: ObbBasis, delta: Vec3, cutoff: number): n
 /** Exact 15-axis SAT penetration depth between two affine boxes (parallelepipeds) in world units (0 when separated). */
 export const obbPenetrationDepth = (a: ObbBasis, b: ObbBasis): number => {
   if (aabbDisjoint(a, b)) return 0;
-  const minOverlap = minSatOverlap(a, b, sub3(b.center, a.center), 0);
+  const minOverlap = minSatOverlap(a, b, sub3(b.center, a.center));
   return Number.isFinite(minOverlap) ? Math.max(0, minOverlap) : 0;
 };
 
@@ -75,7 +81,8 @@ export const obbSeparationDelta = (
   let bestAxis: Vec3 = [1, 0, 0];
   let bestOverlap = Infinity;
   for (const ax of axes) {
-    const overlap = obbRadius(moving, ax) + obbRadius(obstacle, ax) - Math.abs(dot3(delta, ax));
+    const overlap =
+      obbRadius(moving, ...ax) + obbRadius(obstacle, ...ax) - Math.abs(dot3(delta, ax));
     if (overlap > 0 && overlap < bestOverlap) {
       bestOverlap = overlap;
       bestAxis = ax;
@@ -156,7 +163,7 @@ export const obbsTouchWithin = (a: ObbBasis, b: ObbBasis, margin: number): boole
   const delta = sub3(b.center, a.center);
   // An isotropic margin bounds the gap along every unit SAT axis equally.
   // It is necessary but not sufficient for diagonal (edge/vertex) separation.
-  const overlap = minSatOverlap(a, b, delta, -margin);
+  const overlap = minSatOverlap(a, b, delta, margin);
   if (overlap < -margin) return false;
   return overlap >= 0 || separatedWithin(a, b, delta, margin);
 };

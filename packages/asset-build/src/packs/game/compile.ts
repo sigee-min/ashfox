@@ -598,21 +598,23 @@ const finalizeGamePack = (
   impacts: GamePackOptions['impacts'],
   motions: ReturnType<typeof planMotions>,
   transformGlbs: GameGlbStageTransform = defaultGlbStageTransform,
+  ownerOf = (id: string) => id,
 ): readonly Artifact[] => {
   const transformed = transformGlbs(staged, propGlbPaths, deduplicate, packAtlases);
   const fileByPath = new Map(transformed.files.map((f) => [f.path, f]));
   const bindings = new Map(pending.map(({ detail }, index) => [detail.id, index]));
+  const blockOf = (detail: Extract<RuntimeAssetDetail, { kind: 'model' }>) => {
+    const bytes = fileByPath.get(detail.model)!.bytes;
+    try {
+      return compileModelBlock(bytes, detail.colliders, bindings, detail.states);
+    } catch (error) {
+      throw new BuildFailure('pack.source', `${ownerOf(detail.id)}: ${(error as Error).message}`);
+    }
+  };
   const runtime: RuntimeAsset[] = pending.map(({ detail, localFiles }) => ({
     ...detail,
     ...(detail.kind === 'model' &&
-      (detail.states || detail.colliders.profile === 'block') && {
-        block: compileModelBlock(
-          fileByPath.get(detail.model)!.bytes,
-          detail.colliders,
-          bindings,
-          detail.states,
-        ),
-      }),
+      (detail.states || detail.colliders.profile === 'block') && { block: blockOf(detail) }),
     files: localFiles.map(({ path }) => toFileRecord(fileByPath.get(path)!)),
   }));
   const sharedFiles = [...transformed.sharedTextures, ...(atlas?.pages ?? [])].sort((a, b) =>
@@ -837,5 +839,6 @@ export const compileGamePack = async (
     options.impacts,
     planMotions(sortedBindings, builder),
     options.transformGlbs,
+    options.ownerOf,
   );
 };

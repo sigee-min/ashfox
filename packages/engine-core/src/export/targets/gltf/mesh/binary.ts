@@ -11,6 +11,7 @@ import type {
   GltfMaterial,
   GltfMesh,
   GltfNode,
+  GltfPrimitiveData,
   GltfSampler,
   GltfSkin,
   GltfTexture,
@@ -28,6 +29,7 @@ export interface GltfSceneCompileOptions {
   preservePartNodes?: boolean;
   unitScale: number;
   cubeFaceOcclusion?: CubeFaceOcclusion;
+  clip?: (id: string, prims: GltfPrimitiveData[]) => GltfPrimitiveData[];
 }
 
 export type GltfGeometryOptions = Omit<GltfSceneCompileOptions, 'writer'>;

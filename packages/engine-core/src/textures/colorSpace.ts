@@ -87,22 +87,3 @@ export const hexToLinearRgb = (hex: string): readonly [number, number, number] =
 /** Encode a linear `[0, 1]` RGB triple as lowercase `#rrggbb` sRGB hex. */
 export const linearRgbToHex = (rgb: readonly [number, number, number]): string =>
   formatRgbHex(linearToSrgbByte(rgb[0]), linearToSrgbByte(rgb[1]), linearToSrgbByte(rgb[2]));
-
-/** Averages sRGB texel bytes in linear light (decode first, then average). */
-interface SrgbTexelAverage {
-  add(r: number, g: number, b: number): void;
-  result(fallback: LinearRgb): LinearRgb;
-}
-
-export const createSrgbTexelAverage = (): SrgbTexelAverage => {
-  let [sr, sg, sb, n] = [0, 0, 0, 0];
-  return {
-    add: (r, g, b) => {
-      sr += SRGB_BYTE_TO_LINEAR[r]!;
-      sg += SRGB_BYTE_TO_LINEAR[g]!;
-      sb += SRGB_BYTE_TO_LINEAR[b]!;
-      n += 1;
-    },
-    result: (fallback) => (n === 0 ? fallback : linearFactor(sr / n, sg / n, sb / n)),
-  };
-};

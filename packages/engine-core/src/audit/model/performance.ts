@@ -423,7 +423,7 @@ const checkLodViolations = (
   const out: GlbPerformanceViolation[] = [];
   const target = lod1TriangleTarget(m.triangles, b);
   const ratio = m.triangles > 0 ? m.lod1Triangles / m.triangles : m.lod1Triangles > 0 ? 1 : 0;
-  const structure = !('enforceLods' in b);
+  const structure = ['structure', 'tree'].includes(kind);
   if (kind === 'vehicle') {
     for (const metric of ['lod1Triangles', 'lod2Triangles'] as const) {
       if (!m[metric])
@@ -435,7 +435,7 @@ const checkLodViolations = (
         });
     }
   }
-  if (m.hasLod1 && (structure ? m.lod1Triangles > target : ratio > b.maxLod1Ratio)) {
+  if (m.hasLod1 && ('enforceLods' in b ? ratio > b.maxLod1Ratio : m.lod1Triangles > target)) {
     const retained = [...geometry].map(([role, n]) => `${role} ${n}`).join(', ');
     const detail = structure
       ? ` Automatic LOD1 retains ${m.lod1Triangles} triangles (${retained}) for a target of ${target}.`
