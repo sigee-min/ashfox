@@ -235,7 +235,7 @@ pub(crate) struct OpenWorld {
     /// What a renderer holds of the world.
     #[cfg(feature = "render")]
     pub(crate) picture: super::draw::WorldPicture,
-    pub(super) reads: HashMap<TileKey, (u64, Task<Result<RegionalTile, String>>)>,
+    reads: HashMap<TileKey, (u64, Task<Result<RegionalTile, String>>)>,
     since: Instant,
     pub(super) deadline: Option<Instant>,
 }
@@ -571,25 +571,20 @@ impl OpenWorld {
     pub(crate) fn drive(&mut self, commands: &mut Commands, by: Drive) -> Vec<(TileKey, String)> {
         self.source.collect();
         let now = self.since.elapsed();
-        let done: Vec<_> = self
-            .reads
-            .iter_mut()
-            .filter_map(|(&key, (ticket, task))| {
-                block_on(poll_once(task)).map(|result| (key, *ticket, result))
-            })
-            .collect();
         let mut failed = Vec::new();
-        for (key, ticket, result) in done {
-            self.reads.remove(&key);
+        self.reads.retain(|&key, (ticket, task)| {
+            let Some(result) = block_on(poll_once(task)) else {
+                return true;
+            };
             let held = result.as_ref().map(|t| t.bytes).map_err(Clone::clone);
-            if !self.stream.loaded(now, (key, ticket), held) {
-                continue;
+            if self.stream.loaded(now, (key, *ticket), held) {
+                match result {
+                    Ok(tile) => _ = self.tiles.insert(key, tile),
+                    Err(message) => failed.push((key, message)),
+                }
             }
-            match result {
-                Ok(tile) => _ = self.tiles.insert(key, tile),
-                Err(message) => failed.push((key, message)),
-            }
-        }
+            false
+        });
         let h = &self.index.header;
         let views = by
             .eyes
@@ -720,8 +715,8 @@ impl OpenWorld {
             if let Some((key, why)) = failed.iter().find(|(k, _)| self.stream.required(*k)) {
                 self.failure = Some(format!("required tile {key:?}: {why}"));
             }
-            if self.stream.stats().budget_blocked {
-                self.failure = self.stream.stats().last_error;
+            if let Some(message) = self.stream.budget_error() {
+                self.failure = Some(message);
             }
         }
         self.step = step;
