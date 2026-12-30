@@ -293,15 +293,6 @@ type NodeSummary = Readonly<{
 type Expected = AssetExpressionType | undefined;
 type Expectations = Expected | readonly Expected[];
 type FailFn = (code: AssetValueDiagnosticCode, message: string) => null;
-interface ScalarOpArgs {
-  readonly op: ProgramBinaryOperator;
-  readonly left: NodeSummary;
-  readonly right: NodeSummary;
-  readonly l: ScalarInfo;
-  readonly r: ScalarInfo;
-  readonly fail: FailFn;
-}
-type ScalarOpResolver = (a: ScalarOpArgs) => TypedSummary | null;
 
 const MAX_EXPRESSION_NODES = 16384;
 const COMPARISON_OPS = new Set<ProgramBinaryOperator>(['==', '!=', '<', '<=', '>', '>=']);
@@ -427,18 +418,13 @@ const exactToExprValue = (exact: AssetExactNumber, invalidMsg: string): OpResult
   }
 };
 
-const equalValues = (a: ExprValue, b: ExprValue): boolean => {
-  const [an, bn] = [asExact(a), asExact(b)];
-  if (an && bn) return an.unit === bn.unit && compareDesignNums(an, bn) === 0;
-  if (an || bn || a.kind !== b.kind) return false;
-  if (a.kind !== 'vector') return a.value === (b as typeof a).value;
-  const r = b as AssetVectorValue;
-  return (
-    a.type === r.type &&
-    a.values.length === r.values.length &&
-    a.values.every((v, i) => equalValues(v, r.values[i]!))
-  );
-};
+const equalVectors = (a: AssetVectorValue, b: AssetVectorValue): boolean =>
+  a.type === b.type &&
+  a.values.length === b.values.length &&
+  a.values.every(({ value }, i) => {
+    const other = b.values[i]!.value;
+    return value.unit === other.unit && compareDesignNums(value, other) === 0;
+  });
 
 const exactUnary = (op: '+' | '-', exact: AssetExactNumber): OpResult<AssetExactNumber> => {
   try {
@@ -501,26 +487,26 @@ const evalBinary = (
   type: AssetExpressionType,
 ): OpResult<ExprValue> => {
   const [ln, rn] = [asExact(left), asExact(right)];
-  if (COMPARISON_OPS.has(op)) {
-    if (ln && rn) {
-      const res = exactScalarBinary(op, ln, rn);
-      return res.ok
-        ? { ok: true, value: assetBooleanValue((res.value as { value: boolean }).value) }
-        : exactErr(res.error, res.message);
-    }
-    const same = equalValues(left, right);
-    return { ok: true, value: assetBooleanValue(op === '==' ? same : !same) };
-  }
   if (ln && rn) {
-    const res = exactBinary(op, ln, rn);
-    return res.ok
+    const res = exactScalarBinary(op, ln, rn);
+    if (!res.ok) return exactErr(res.error, res.message);
+    if (res.value.kind === 'bool') return { ok: true, value: assetBooleanValue(res.value.value) };
+    const exact = exactFromDesign(res.value);
+    return exact.ok
       ? exactToExprValue(
-          res.value,
+          exact.value,
           op === '/'
             ? 'A plain division result must be an exact integer.'
             : 'Plain arithmetic must produce an exact integer.',
         )
-      : res;
+      : exact;
+  }
+  if (type === 'bool') {
+    const same =
+      left.kind === 'vector' && right.kind === 'vector'
+        ? equalVectors(left, right)
+        : left.kind !== 'vector' && left.kind === right.kind && left.value === right.value;
+    return { ok: true, value: assetBooleanValue(op === '==' ? same : !same) };
   }
   return evalVectorBinary(op, left, right, ln, rn, type as AssetVectorValueType);
 };
@@ -705,110 +691,74 @@ const numericSummary = (res: OpResult<AssetExactNumber>, fail: FailFn): TypedSum
     ? { type: scalarTypeFromExact(res.value), literal: res.value }
     : fail(res.code, res.message);
 
-const resolveAddSubType: ScalarOpResolver = ({ op, left, right, l, r, fail }) => {
-  if (l.unit !== r.unit)
-    return fail('asset.value.unit-mismatch', 'Arithmetic operands must use compatible units.');
-  return left.literal && right.literal
-    ? numericSummary(exactBinary(op, left.literal, right.literal), fail)
-    : { type: l.type === 'integer' && r.type === 'integer' ? 'integer' : l.unit };
-};
-
-const resolveMulType: ScalarOpResolver = ({ left, right, l, r, fail }) => {
-  const unit = mulUnit(l.unit, r.unit);
-  if (!unit)
-    return fail(
-      'asset.value.invalid-operator',
-      'Multiplication may have at most one dimensional operand.',
-    );
-  if (left.literal && right.literal)
-    return numericSummary(exactBinary('*', left.literal, right.literal), fail);
-  return { type: l.type === 'integer' && r.type === 'integer' ? 'integer' : unit };
-};
-
-const resolveDivisionType: ScalarOpResolver = ({ left, right, l, r, fail }) => {
+const resolveDivisionType = (
+  l: ScalarInfo,
+  r: ScalarInfo,
+  left: AssetExactNumber | undefined,
+  right: AssetExactNumber | undefined,
+  fail: FailFn,
+): TypedSummary | null => {
   if (r.unit !== 'plain' && r.unit !== 'ratio' && l.unit !== r.unit)
     return fail(
       'asset.value.unit-mismatch',
       'Division requires a plain divisor or matching units.',
     );
   if (l.unit === 'plain' && r.unit === 'ratio') return { type: 'ratio' };
-  const hasDivisor =
-    left.literal !== undefined && right.literal !== undefined && right.literal.numerator !== 0n;
-  if (r.unit !== l.unit || l.unit === 'ratio')
-    return !hasDivisor || l.unit === 'ratio'
+  if (l.unit === 'ratio') return { type: 'ratio' };
+  if (!left || !right || right.numerator === 0n)
+    return l.unit !== r.unit
       ? { type: l.type }
-      : numericSummary(exactBinary('/', left.literal!, right.literal!), fail);
-  if (!hasDivisor)
-    return fail(
-      'asset.value.invalid-type',
-      'A plain division result requires an exact integral result or dimensional context.',
-    );
-  const res = numericSummary(exactBinary('/', left.literal!, right.literal!), fail);
-  if (!res) return null;
+      : fail(
+          'asset.value.invalid-type',
+          'A plain division result requires an exact integral result or dimensional context.',
+        );
+  const res = numericSummary(exactBinary('/', left, right), fail);
+  if (!res || l.unit !== r.unit) return res;
   return res.type === 'integer'
     ? res
     : fail('asset.value.invalid-type', 'A plain division result must be an exact integer.');
 };
 
-const resolveRemType: ScalarOpResolver = ({ left, right, l, r, fail }) => {
-  if (l.type !== 'integer' || r.type !== 'integer')
-    return fail('asset.value.invalid-operator', 'Remainder requires exact integer plain operands.');
-  return left.literal && right.literal && right.literal.numerator !== 0n
-    ? numericSummary(exactBinary('%', left.literal, right.literal), fail)
-    : { type: 'integer' };
-};
-
-const SCALAR_OP_TYPE: Readonly<Record<string, ScalarOpResolver>> = {
-  '+': resolveAddSubType,
-  '-': resolveAddSubType,
-  '*': resolveMulType,
-  '/': resolveDivisionType,
-  '%': resolveRemType,
-};
-
-const resolveComparisonType = (
+const resolveScalarType = (
   op: ProgramBinaryOperator,
-  left: AssetExpressionType,
-  right: AssetExpressionType,
-  l: ScalarInfo | null,
-  r: ScalarInfo | null,
+  l: ScalarInfo,
+  r: ScalarInfo,
+  left: AssetExactNumber | undefined,
+  right: AssetExactNumber | undefined,
   fail: FailFn,
 ): TypedSummary | null => {
-  const eq = op === '==' || op === '!=';
-  const ok =
-    l && r ? l.unit === r.unit : eq && (typeCompatible(left, right) || typeCompatible(right, left));
-  return ok
-    ? { type: 'bool' }
-    : fail(
-        'asset.value.type-mismatch',
-        'Comparison operands must have compatible numeric or equality types.',
-      );
-};
-
-const resolveVectorBinaryType = (
-  op: ProgramBinaryOperator,
-  left: AssetExpressionType,
-  right: AssetExpressionType,
-  l: ScalarInfo | null,
-  r: ScalarInfo | null,
-  fail: FailFn,
-): TypedSummary | null | undefined => {
-  const [lv, rv] = [assetVectorDescriptor(left), assetVectorDescriptor(right)];
-  if ((op === '+' || op === '-') && lv && rv)
-    return lv === rv
-      ? { type: lv.type }
-      : fail('asset.value.unit-mismatch', 'Vector operands must have the same shape and unit.');
-  if ((op === '*' || op === '/') && (lv || rv)) {
-    const scalar = lv ? r : l;
-    return scalar && (scalar.unit === 'plain' || scalar.unit === 'ratio') && (op !== '/' || lv)
-      ? { type: (lv ?? rv)!.type }
+  if (op === '/') return resolveDivisionType(l, r, left, right, fail);
+  const integers = l.type === 'integer' && r.type === 'integer';
+  if (op === '%' && !integers)
+    return fail('asset.value.invalid-operator', 'Remainder requires exact integer plain operands.');
+  if (left && right && (op !== '%' || right.numerator !== 0n))
+    return numericSummary(exactBinary(op, left, right), fail);
+  if (integers) return { type: 'integer' };
+  if (op === '*') {
+    const unit = mulUnit(l.unit, r.unit);
+    return unit
+      ? { type: unit }
       : fail(
           'asset.value.invalid-operator',
-          'Vector scaling requires a plain or ratio scalar operand.',
+          'Multiplication may have at most one dimensional operand.',
         );
   }
-  return undefined;
+  return l.unit === r.unit
+    ? { type: l.unit }
+    : fail('asset.value.unit-mismatch', 'Arithmetic operands must use compatible units.');
 };
+
+const resolveVectorScale = (
+  vector: VectorInfo,
+  scalar: ValueInfo | undefined,
+  fail: FailFn,
+): TypedSummary | null =>
+  scalar?.kind === 'number' && (scalar.unit === 'plain' || scalar.unit === 'ratio')
+    ? { type: vector.type }
+    : fail(
+        'asset.value.invalid-operator',
+        'Vector scaling requires a plain or ratio scalar operand.',
+      );
 
 const resolveBinaryType = (
   op: ProgramBinaryOperator,
@@ -816,17 +766,38 @@ const resolveBinaryType = (
   right: NodeSummary,
   fail: FailFn,
 ): TypedSummary | null => {
-  const [l, r] = [scalarInfo(left.type), scalarInfo(right.type)];
-  if (COMPARISON_OPS.has(op)) return resolveComparisonType(op, left.type, right.type, l, r, fail);
-  const vector = resolveVectorBinaryType(op, left.type, right.type, l, r, fail);
-  if (vector !== undefined) return vector;
-  const scalarOp = Object.hasOwn(SCALAR_OP_TYPE, op) ? SCALAR_OP_TYPE[op] : undefined;
-  return l && r && scalarOp
-    ? scalarOp({ op, left, right, l, r, fail })
-    : fail(
-        'asset.value.invalid-operator',
-        `Operator "${op}" is not valid for these operand types.`,
-      );
+  const l = VALUE_BY_TYPE.get(left.type);
+  const r = VALUE_BY_TYPE.get(right.type);
+  if (COMPARISON_OPS.has(op)) {
+    const compatible =
+      l?.kind === 'number' && r?.kind === 'number'
+        ? l.unit === r.unit
+        : (op === '==' || op === '!=') && left.type === right.type;
+    return compatible
+      ? { type: 'bool' }
+      : fail(
+          'asset.value.type-mismatch',
+          'Comparison operands must have compatible numeric or equality types.',
+        );
+  }
+  if (
+    l?.kind === 'number' &&
+    r?.kind === 'number' &&
+    (op === '+' || op === '-' || op === '*' || op === '/' || op === '%')
+  )
+    return resolveScalarType(op, l, r, left.literal, right.literal, fail);
+  if ((op === '+' || op === '-') && l?.kind === 'vector' && r?.kind === 'vector')
+    return l === r
+      ? { type: l.type }
+      : fail('asset.value.unit-mismatch', 'Vector operands must have the same shape and unit.');
+  if (op === '*' || op === '/') {
+    if (l?.kind === 'vector') return resolveVectorScale(l, r, fail);
+    if (r?.kind === 'vector') return resolveVectorScale(r, op === '*' ? l : undefined, fail);
+  }
+  return fail(
+    'asset.value.invalid-operator',
+    `Operator "${op}" is not valid for these operand types.`,
+  );
 };
 
 const resolveVectorExprType = (
