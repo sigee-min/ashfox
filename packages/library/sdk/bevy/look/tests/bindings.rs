@@ -1288,6 +1288,32 @@ fn offscreen_water_fixtures_and_room_lighting() {
     let dry = shot(&mut a)[1];
     assert!((clear - dry * 0.98).abs().max_element() < 0.01 && no_input == dry);
 
+    // Both the texel and tint exceed the cutoff, but their product leaves the bed visible.
+    use bevy::render::render_resource::{Extent3d, TextureDimension};
+    let w = a.world_mut();
+    let mut canopy = half(0., 0., 0., 1.);
+    canopy.generate_tangents().unwrap();
+    let mut leaf = AshfoxWetMaterial::default();
+    leaf.base.alpha_mode = AlphaMode::Mask(0.6);
+    leaf.base.base_color = Color::linear_rgba(1., 0., 0., 0.7);
+    leaf.base.unlit = true;
+    leaf.extension.layers.uv_scale = 1.;
+    leaf.extension.layer_base = Some(w.add_asset(Image::new_fill(
+        Extent3d {
+            depth_or_array_layers: 2,
+            ..default()
+        },
+        TextureDimension::D2,
+        &[255, 255, 255, 192],
+        TextureFormat::Rgba8UnormSrgb,
+        default(),
+    )));
+    let canopy = Mesh3d(w.add_asset(canopy));
+    let leaf = MeshMaterial3d::<AshfoxWetMaterial>(w.add_asset(leaf));
+    let mask = w.spawn((canopy, leaf)).id();
+    assert_eq!(shot(&mut a)[1], dry);
+    a.world_mut().despawn(mask);
+
     use bevy::camera::visibility::{CascadesVisibleEntities, CubemapVisibleEntities};
     use bevy::light::{DirectionalLightShadowMap, NotShadowCaster, PointLightShadowMap};
     use impact_lights::{

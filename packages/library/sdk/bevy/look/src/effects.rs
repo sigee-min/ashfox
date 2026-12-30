@@ -1,6 +1,8 @@
 //! Instance-local effects for authored glTF surface materials.
 use crate::AshfoxWetMaterial;
-use crate::wet_material::{wet_prepass_source, wet_surface_source};
+use crate::wet_material::{
+    MASK_COVERAGE, WET_PREPASS_SHADER_HANDLE, wet_prepass_source, wet_surface_source,
+};
 use bevy::{
     asset::uuid_handle,
     gltf::GltfMaterialExtras,
@@ -243,27 +245,21 @@ impl MaterialExtension for Extension {
                 depth.bias.constant = -2;
                 depth.bias.slope_scale = -24.;
             }
+        } else if let Some(fragment) = &mut descriptor.fragment
+            && fragment.shader == WET_PREPASS_SHADER_HANDLE
+        {
+            fragment.shader = DEPTH;
         }
         Ok(())
     }
     fn fragment_shader() -> ShaderRef {
         FORWARD.into()
     }
-    fn prepass_fragment_shader() -> ShaderRef {
-        DEPTH.into()
-    }
 }
 
 fn effect_shader(depth: bool) -> Shader {
     let src = if depth {
-        wet_prepass_source(
-            r#"fn cut(input: VertexOutput) {
-            var in = input;
-            in.uv = scroll_surface(in.uv);
-            prepass_sample_color_and_alpha_discard(in);
-            _ = dissolve_edge(in.uv);
-        }"#,
-        )
+        wet_prepass_source("in.uv = scroll_surface(in.uv); _ = dissolve_edge(in.uv);")
     } else {
         wet_surface_source(
             "in.uv = scroll_surface(in.uv); let edge = dissolve_edge(in.uv);",
@@ -311,9 +307,9 @@ impl Plugin for MaterialEffectsPlugin {
             (
                 OUTLINE,
                 Shader::from_wesl(
-                    concat!(
+                    format!(
+                        "{}\n{MASK_COVERAGE}\n{}",
                         include_str!("outline.wgsl"),
-                        "\n",
                         include_str!("effects.wgsl")
                     ),
                     "ashfox://look/outline.wesl",

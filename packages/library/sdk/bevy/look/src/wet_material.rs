@@ -7,7 +7,7 @@ use bevy::asset::{Asset, Handle, uuid_handle};
 use bevy::ecs::resource::Resource;
 use bevy::image::Image;
 use bevy::math::Vec3;
-use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::mesh::{Mesh, MeshAttributeCompressionFlags, MeshVertexBufferLayoutRef};
 use bevy::pbr::{
     ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
     StandardMaterial,
@@ -180,39 +180,64 @@ impl MaterialExtension for AshfoxWetExtension {
     fn fragment_shader() -> ShaderRef {
         ShaderRef::Handle(WET_EXT_SHADER_HANDLE.clone())
     }
-    // Layers and switched flames need the same coverage in every pass that writes depth, normals or
-    // motion. Deferred passes and every other material keep the prepass of Bevy.
     fn specialize(
         _pipeline: &MaterialExtensionPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         layout: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        if key.bind_group_data.sway && layout.0.contains(bevy::mesh::Mesh::ATTRIBUTE_UV_1) {
+        if key.bind_group_data.sway && layout.0.contains(Mesh::ATTRIBUTE_UV_1) {
             descriptor.vertex.shader = FLORA_VERTEX;
         }
-        let prepass = descriptor
-            .vertex
-            .shader_defs
-            .contains(&"PREPASS_PIPELINE".into());
-        if let Some(fragment) = &mut descriptor.fragment
-            && !prepass
-            && key.bind_group_data.cutout
-            && fragment.shader_defs.contains(&"MAY_DISCARD".into())
-        {
-            fragment
-                .shader_defs
-                .push("STANDARD_MATERIAL_DIFFUSE_TRANSMISSION".into());
-        }
-        if let Some(fragment) = &mut descriptor.fragment
-            && prepass
-            && key.bind_group_data.cutout
-            && !descriptor
-                .vertex
-                .shader_defs
-                .contains(&"DEFERRED_PREPASS".into())
+        let Some(fragment) = &mut descriptor.fragment else {
+            return Ok(());
+        };
+        let defs = &mut descriptor.vertex.shader_defs;
+        let discard = fragment.shader_defs.contains(&"MAY_DISCARD".into());
+        if !defs.contains(&"PREPASS_PIPELINE".into()) {
+            if key.bind_group_data.cutout && discard {
+                fragment
+                    .shader_defs
+                    .push("STANDARD_MATERIAL_DIFFUSE_TRANSMISSION".into());
+            }
+        } else if !defs.contains(&"DEFERRED_PREPASS".into())
+            && (discard || key.bind_group_data.cutout)
         {
             fragment.shader = WET_PREPASS_SHADER_HANDLE;
+            // Even depth-only passes need the tangent frame for relief UVs. Packed
+            // vertices supply it in their own shader, ordinary meshes use Bevy's slots.
+            let basis = "NORMAL_PREPASS_OR_DEFERRED_PREPASS";
+            if discard && !defs.contains(&basis.into()) {
+                defs.push(basis.into());
+                fragment.shader_defs.push(basis.into());
+                let compression = layout.0.get_attribute_compression();
+                for (attr, slot, flag, compressed) in [
+                    (
+                        Mesh::ATTRIBUTE_NORMAL,
+                        3,
+                        "VERTEX_NORMALS",
+                        MeshAttributeCompressionFlags::COMPRESS_NORMAL,
+                    ),
+                    (
+                        Mesh::ATTRIBUTE_TANGENT,
+                        4,
+                        "VERTEX_TANGENTS",
+                        MeshAttributeCompressionFlags::COMPRESS_TANGENT,
+                    ),
+                ] {
+                    if layout.0.contains(attr) {
+                        let extra = layout.0.get_layout(&[attr.at_shader_location(slot)])?;
+                        descriptor.vertex.buffers[0]
+                            .attributes
+                            .extend(extra.attributes);
+                        defs.push(flag.into());
+                        fragment.shader_defs.push(flag.into());
+                        if compression.contains(compressed) {
+                            defs.push(format!("{flag}_COMPRESSED").into());
+                        }
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -234,22 +259,25 @@ impl From<&AshfoxWetExtension> for AshfoxWetKey {
     }
 }
 
-/// Prepass of an array material: cut-outs of its layers.
+/// Depth, normal, motion and shadow passes for wet cutouts.
 pub const WET_PREPASS_SHADER_HANDLE: Handle<Shader> =
     uuid_handle!("7b1e5c02-9a4d-4d2f-8c11-2f6a9d3b7e55");
 
 /// Builds the prepass shader of the wet material.
 pub fn build_wet_prepass_shader() -> Shader {
-    Shader::from_wesl(
-        wet_prepass_source(WET_CUT),
-        "ashfox://look/wet_prepass.wgsl",
-    )
+    Shader::from_wesl(wet_prepass_source(""), "ashfox://look/wet_prepass.wgsl")
 }
 
-pub(crate) fn wet_prepass_source(cut: &str) -> String {
-    WET_PREPASS_SOURCE.replace("{CUT}", cut).replace(
-        "{LAYERS}",
-        &format!("{LAYER_UNIFORM}\n{LAYER_BINDINGS}\n{PATTERN_SCALE}"),
+pub(crate) fn wet_prepass_source(before_sample: &str) -> String {
+    WET_PREPASS_SOURCE
+        .replace("{BEFORE_SAMPLE}", before_sample)
+        .replace("{LAYERS}", &wet_layers())
+}
+
+fn wet_layers() -> String {
+    format!(
+        "{LAYER_UNIFORM}\n{LAYER_BINDINGS}\n{MASK_COVERAGE}\n{}\n{LAYER_SAMPLE}",
+        build_wet_kernel_wgsl()
     )
 }
 
@@ -312,36 +340,102 @@ fn surface_emission(state: f32, color: vec3<f32>, gain: f32) -> vec3<f32> {
 }
 "#;
 
-const WET_CUT: &str = r#"// COLOR_0.a names the layer and is no opacity.
-fn cut(in: VertexOutput) {
-    if layers.emission_gain > 0.0 {
-        @if(VERTEX_UVS_B) {
-            if fixture_state(get_tag(in.instance_index), in.uv_b) < 0.0 { discard; }
-        }
-        @if(!ASHFOX_INSTANCE_FACTORS) {
-            prepass_sample_color_and_alpha_discard(in);
-        }
-        return;
-    }
-    @if(MAY_DISCARD && VERTEX_UVS_A && VERTEX_COLORS) {
-        let layer = u32(in.color.a * 255.0 + 0.5);
-        let uv = in.uv * pattern_uv_scale(layers.uv_scale, layers.surfaces[layer * 3u + 2u]);
-        if textureSample(layer_base, layer_sampler, uv, physical_layer(layer)).a < material.alpha_cutoff {
-            discard;
-        }
-    }
-}"#;
+// Binary coverage includes equality. Discard in the fragment, before writing depth or colour.
+pub(crate) const MASK_COVERAGE: &str = r#"
+fn mask_coverage(alpha: f32, cutoff: f32) -> f32 {
+    return step(cutoff, alpha);
+}
+"#;
+
+const LAYER_SAMPLE: &str = r#"
+@if(ASHFOX_INSTANCE_FACTORS)
+@group(3) @binding(107) var<storage, read> instance_factors: array<vec4<f32>>;
+
+@if(ASHFOX_INSTANCE_FACTORS)
+fn factor_index(uv: vec2<f32>) -> u32 {
+    let high = u32(round(uv.y)) & 16383u;
+    return ((u32(round(uv.x)) & 4095u) + (high << 12u)) * 4u;
+}
+
+struct LayerSample {
+    layer: u32,
+    slice: u32,
+    uv: vec2<f32>,
+    dx: vec2<f32>,
+    dy: vec2<f32>,
+    frame: mat3x3<f32>,
+    base: vec4<f32>,
+}
+
+fn layer_opacity(in: VertexOutput) -> f32 {
+    // Blended shadows use texture alpha alone, while the colour draw keeps instance opacity.
+    @if(PREPASS_PIPELINE)
+    if !is_mask() { return 1.0; }
+    @if(ASHFOX_INSTANCE_FACTORS)
+    return instance_factors[factor_index(in.uv_b) + 1u].y;
+    @elif(MAY_DISCARD)
+    return material.base_color.a;
+    @else
+    return 1.0;
+}
+
+@if(VERTEX_UVS_A && VERTEX_COLORS && VERTEX_TANGENTS && (!PREPASS_PIPELINE || MAY_DISCARD))
+fn sample_layer(in: VertexOutput) -> LayerSample {
+    // COLOR_0.a is an address, never opacity. Keep the footprint before relief.
+    let layer = u32(in.color.a * 255.0 + 0.5);
+    let slice = physical_layer(layer);
+    let st = in.uv * pattern_uv_scale(layers.uv_scale, layers.surfaces[layer * 3u + 2u]);
+    let dx = dpdx(st);
+    let dy = dpdy(st);
+    let wn = normalize(in.world_normal);
+    let t = normalize(in.world_tangent.xyz);
+    let b = cross(wn, t) * in.world_tangent.w;
+    let eye = view.world_position - in.world_position.xyz;
+    let ray = vec3(dot(eye, t), dot(eye, b), dot(eye, wn));
+    let uv = ashfox_relief_uv(layer_mr, surface_sampler, slice, st, dx, dy, ray, layers.surfaces[layer * 3u]);
+    var base = textureSampleGrad(layer_base, layer_sampler, uv, slice, dx, dy);
+    base.a *= layer_opacity(in);
+    return LayerSample(layer, slice, uv, dx, dy, mat3x3(t, b, wn), base);
+}
+"#;
 
 const WET_PREPASS_SOURCE: &str = r#"
 import bevy_pbr::prepass::io::VertexOutput;
-import bevy_pbr::render::{mesh_functions::get_tag, pbr_prepass_functions::prepass_sample_color_and_alpha_discard};
+import bevy_pbr::render::{
+    mesh_functions::get_tag, mesh_view_bindings::view,
+    pbr_fragment::pbr_input_from_standard_material,
+    pbr_prepass_functions::prepass_sample_color_and_alpha_discard, pbr_types,
+};
 @if(PREPASS_FRAGMENT)
 import bevy_pbr::prepass::io::FragmentOutput;
 @if(MOTION_VECTOR_PREPASS)
 import bevy_pbr::render::pbr_prepass_functions::calculate_motion_vector;
 import bevy_pbr::render::pbr_bindings::material;
 {LAYERS}
-{CUT}
+fn is_mask() -> bool {
+    return (material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_ALPHA_MODE_RESERVED_BITS)
+        == pbr_types::STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK;
+}
+
+@if(MAY_DISCARD)
+fn depth_alpha(in: VertexOutput) -> f32 {
+    @if(VERTEX_UVS_A && VERTEX_COLORS && VERTEX_TANGENTS) {
+        if layers.uv_scale > 0.0 { return sample_layer(in).base.a; }
+    }
+    return pbr_input_from_standard_material(in, true).material.base_color.a;
+}
+
+fn cut(input: VertexOutput) {
+    var in = input;{BEFORE_SAMPLE}
+    @if(MAY_DISCARD) {
+        if layers.uv_scale == 0.0 && !is_mask() {
+            prepass_sample_color_and_alpha_discard(in);
+        } else if mask_coverage(depth_alpha(in), material.alpha_cutoff) == 0.0 { discard; }
+    }
+    @if(VERTEX_UVS_B) {
+        if layers.emission_gain > 0.0 && fixture_state(get_tag(in.instance_index), in.uv_b) < 0.0 { discard; }
+    }
+}
 
 @if(PREPASS_FRAGMENT)
 @fragment
@@ -379,6 +473,7 @@ import bevy_pbr::render::{
     pbr_lighting as lighting,
     shadows,
     pbr_types::PbrInput,
+    pbr_bindings::material,
     pbr_functions::{calculate_diffuse_color,calculate_F0_dielectric},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
@@ -388,9 +483,6 @@ import bevy_pbr::render::{
 @group(3) @binding(100)
 var<uniform> wet: AshfoxWetParams;
 
-// A tagged material stores emissive RGB, roughness and metalness before its vertex data.
-@if(ASHFOX_INSTANCE_FACTORS)
-@group(3) @binding(107) var<storage, read> instance_factors: array<vec4<f32>>;
 "#;
 
 const WET_EXT_ENTRY: &str = r#"
@@ -422,19 +514,15 @@ fn fragment(
     var leaf_transmission = 0.0;
     let tag = get_tag(in.instance_index);
     var state = 0.0;
-    var opacity = 1.0;
     @if(VERTEX_UVS_B) {
         state = fixture_state(tag, in.uv_b);
     }
     @if(ASHFOX_INSTANCE_FACTORS) {
-        let high = u32(round(in.uv_b.y)) & 16383u;
-        let source = (u32(round(in.uv_b.x)) & 4095u) + (high << 12u);
-        let factors = instance_factors[source * 4u];
+        let index = factor_index(in.uv_b);
+        let factors = instance_factors[index];
         pbr_input.material.emissive = vec4<f32>(factors.xyz, 1.0);
         pbr_input.material.perceptual_roughness = factors.w;
-        let surface = instance_factors[source * 4u + 1u];
-        pbr_input.material.metallic = surface.x;
-        opacity = surface.y;
+        pbr_input.material.metallic = instance_factors[index + 1u].x;
     }
     if (tag >> 31u) != 0u {
         let open_to_sky = 1.0 - f32(tag & 255u) / 255.0;
@@ -444,25 +532,13 @@ fn fragment(
     }
     @if(VERTEX_UVS_A && VERTEX_COLORS && VERTEX_TANGENTS) {
         if layers.uv_scale > 0.0 {
-            // COLOR_0.a names the layer and is no opacity; factors apply as in glTF.
-            let layer = u32(in.color.a * 255.0 + 0.5);
+            let tile = sample_layer(in);
+            let layer = tile.layer;
             let traits = layers.surfaces[layer * 3u + 2u];
-            let st = in.uv * pattern_uv_scale(layers.uv_scale, traits);
-            let dx = dpdx(st);
-            let dy = dpdy(st);
-            let wn = normalize(in.world_normal);
-            let t = normalize(in.world_tangent.xyz);
-            let b = cross(wn, t) * in.world_tangent.w;
-            let eye = view.world_position - in.world_position.xyz;
-            let ray = vec3(dot(eye, t), dot(eye, b), dot(eye, wn));
-            let slice = physical_layer(layer);
-            let uv = ashfox_relief_uv(layer_mr, surface_sampler, slice, st, dx, dy, ray, layers.surfaces[layer * 3u]);
-            let base = textureSampleGrad(layer_base, layer_sampler, uv, slice, dx, dy);
-            let mr = textureSampleGrad(layer_mr, surface_sampler, uv, slice, dx, dy);
-
-            let packed = textureSampleGrad(layer_normal, surface_sampler, uv, slice, dx, dy);
-            let n = packed.xyz * 2.0 - vec3<f32>(1.0);
-            pbr_input.N = t * n.x + b * n.y + wn * n.z;
+            let base = tile.base;
+            let mr = textureSampleGrad(layer_mr, surface_sampler, tile.uv, tile.slice, tile.dx, tile.dy);
+            let packed = textureSampleGrad(layer_normal, surface_sampler, tile.uv, tile.slice, tile.dx, tile.dy);
+            pbr_input.N = tile.frame * (packed.xyz * 2.0 - vec3<f32>(1.0));
             let ao = pbr_input.diffuse_occlusion;
             pbr_input.diffuse_occlusion = select(ao * mr.r, min(ao, vec3(mr.r)), room < layers.room_end);
             if traits.w < 0.0 {
@@ -474,7 +550,7 @@ fn fragment(
                 here.porosity = traits.y;
             }
             let factor = pbr_input.material.base_color.rgb;
-            pbr_input.material.base_color = vec4<f32>(base.rgb * factor, base.a * opacity);
+            pbr_input.material.base_color = vec4<f32>(base.rgb * factor, base.a);
             pbr_input.material.perceptual_roughness *= mr.g;
             pbr_input.material.metallic *= mr.b;
             let fixture = layer >= layers.glow_from;
@@ -516,11 +592,15 @@ fn fragment(
     if only && state < 0.0 { discard; }
     let gain = select(1.0, layers.emission_gain, only);
     pbr_input.material.emissive = vec4(surface_emission(state, pbr_input.material.emissive.rgb, gain), 1.0);
-    pbr_input.material.base_color = alpha_discard(
-        pbr_input.material.flags,
-        pbr_input.material.alpha_cutoff,
-        pbr_input.material.base_color,
-    );
+    @if(MAY_DISCARD) {
+        let coverage = mask_coverage(pbr_input.material.base_color.a, pbr_input.material.alpha_cutoff);
+        if coverage == 0.0 { discard; }
+        pbr_input.material.base_color.a = coverage;
+    } @else {
+        pbr_input.material.base_color = alpha_discard(
+            pbr_input.material.flags, pbr_input.material.alpha_cutoff, pbr_input.material.base_color,
+        );
+    }
     if only {
         var result: FragmentOutput;
         let emitted = pbr_input.material.emissive.rgb * view.exposure;
@@ -604,8 +684,8 @@ pub(crate) fn wet_surface_source(before_sample: &str, after_lighting: &str) -> S
         .replace("{BEFORE_SAMPLE}", before_sample)
         .replace("{AFTER_LIGHTING}", after_lighting);
     format!(
-        "{WET_EXT_HEADER}\n{LAYER_UNIFORM}\n{LAYER_BINDINGS}\n{}\n{}\n{}\n{entry}",
-        build_wet_kernel_wgsl(),
+        "{WET_EXT_HEADER}\n{}\n{}\n{}\n{entry}",
+        wet_layers(),
         include_str!("interiors.wgsl"),
         include_str!("voxel_shade.wgsl")
     )

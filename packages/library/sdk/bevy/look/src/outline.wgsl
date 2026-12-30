@@ -28,7 +28,7 @@ fn vertex(input: Vertex) -> StrokeVertex {
 fn fragment(input: StrokeVertex) -> @location(0) vec4<f32> {
     let uv = scroll_surface(input.uv);
     let alpha = textureSample(base_color_texture,base_color_sampler,uv).a * material.base_color.a;
-    if alpha < material.alpha_cutoff {discard;}
+    if mask_coverage(alpha, material.alpha_cutoff) == 0.0 { discard; }
     _ = dissolve_edge(uv);
     return vec4(fx.stroke.yzw, 1.0);
 }
