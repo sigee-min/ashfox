@@ -5,7 +5,7 @@ use super::{
     ext_err,
 };
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct TextureTransform {
@@ -63,48 +63,15 @@ impl TextureTransform {
     }
 }
 
-#[derive(Clone, Copy)]
-enum SlotPath {
-    BaseColor,
-    MetallicRoughness,
-    Normal,
-    Occlusion,
-    Emissive,
-}
-
-const SLOTS: &[SlotPath] = &[
-    SlotPath::BaseColor,
-    SlotPath::MetallicRoughness,
-    SlotPath::Normal,
-    SlotPath::Occlusion,
-    SlotPath::Emissive,
+type TextureSlot = &'static [&'static str];
+const BASE_COLOR: TextureSlot = &["pbrMetallicRoughness", "baseColorTexture"];
+const SLOTS: &[TextureSlot] = &[
+    BASE_COLOR,
+    &["pbrMetallicRoughness", "metallicRoughnessTexture"],
+    &["normalTexture"],
+    &["occlusionTexture"],
+    &["emissiveTexture"],
 ];
-
-fn slot_info(mat: &Value, slot: SlotPath) -> Option<&Value> {
-    match slot {
-        SlotPath::BaseColor => mat.get("pbrMetallicRoughness")?.get("baseColorTexture"),
-        SlotPath::MetallicRoughness => mat
-            .get("pbrMetallicRoughness")?
-            .get("metallicRoughnessTexture"),
-        SlotPath::Normal => mat.get("normalTexture"),
-        SlotPath::Occlusion => mat.get("occlusionTexture"),
-        SlotPath::Emissive => mat.get("emissiveTexture"),
-    }
-}
-
-fn slot_info_mut(mat: &mut Value, slot: SlotPath) -> Option<&mut Value> {
-    match slot {
-        SlotPath::BaseColor => mat
-            .get_mut("pbrMetallicRoughness")?
-            .get_mut("baseColorTexture"),
-        SlotPath::MetallicRoughness => mat
-            .get_mut("pbrMetallicRoughness")?
-            .get_mut("metallicRoughnessTexture"),
-        SlotPath::Normal => mat.get_mut("normalTexture"),
-        SlotPath::Occlusion => mat.get_mut("occlusionTexture"),
-        SlotPath::Emissive => mat.get_mut("emissiveTexture"),
-    }
-}
 
 fn parse_vec2(
     v: &Value,
@@ -201,7 +168,7 @@ struct MaterialPlan {
     /// Target UV channel (0 or 1) mapped to `(source_tex_coord, affine_transform)`.
     channels: Vec<(u32, TextureTransform)>,
     /// For each present slot, its index into `channels`.
-    slot_channel: Vec<(SlotPath, usize)>,
+    slot_channel: Vec<(TextureSlot, usize)>,
 }
 
 fn plan_material(
@@ -213,23 +180,14 @@ fn plan_material(
         Some(name) if !name.is_empty() => format!("materials[{mat_idx}] ('{name}')"),
         _ => format!("materials[{mat_idx}]"),
     };
-    let mut slots: Vec<(SlotPath, u32, Option<TextureTransform>)> = Vec::new();
-    let mut base_info: Option<(u32, Option<TextureTransform>)> = None;
-    let mut any_tx = false;
-
+    let mut slots = Vec::new();
     for &slot in SLOTS {
-        if let Some(info) = slot_info(mat, slot) {
+        if let Some(info) = slot.iter().try_fold(mat, |value, key| value.get(*key)) {
             let (tc, tx) = parse_transform(info, path, &ctx)?;
-            if tx.is_some() {
-                any_tx = true;
-            }
-            if matches!(slot, SlotPath::BaseColor) {
-                base_info = Some((tc, tx));
-            }
             slots.push((slot, tc, tx));
         }
     }
-    if !any_tx {
+    if slots.iter().all(|(_, _, tx)| tx.is_none()) {
         return Ok((None, false));
     }
 
@@ -237,7 +195,7 @@ fn plan_material(
     // every present slot is equivalent under that matrix, and no slot overrides texCoord
     // or references a channel beyond Bevy's Uv0/Uv1 (bevy_gltf ignores transform.texCoord
     // and pbr_fragment.wesl applies uv_transform to both Uv0 and Uv1).
-    if let Some((_, Some(base_tx))) = base_info {
+    if let Some(&(BASE_COLOR, _, Some(base_tx))) = slots.first() {
         let all_equiv = slots.iter().all(|(_, tc, tx_opt)| {
             let eff_tx = tx_opt.unwrap_or_default();
             *tc < 2
@@ -298,20 +256,6 @@ fn plan_material(
     ))
 }
 
-/// Returns true if any material requires UV transform baking (cannot be preserved natively).
-pub(crate) fn needs_uv_bake(doc: &Value, path: &str) -> Result<bool, GlbNormalizeError> {
-    let Some(mats) = doc.get("materials").and_then(Value::as_array) else {
-        return Ok(false);
-    };
-    for (i, mat) in mats.iter().enumerate() {
-        let (plan, _) = plan_material(mat, i, path)?;
-        if plan.is_some() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 fn bake_uv_accessor(
     expand: &mut ExpandCtx<'_>,
     src_acc: usize,
@@ -338,120 +282,115 @@ fn bake_uv_accessor(
     })
 }
 
-/// Preserves native `baseColorTexture` UV transforms and bakes unmapped/differing slots into
-/// per-slot `TEXCOORD_0` / `TEXCOORD_1` without double application.
-///
-/// Returns `(baked_unique_uv_accessors, any_remaining_khr_texture_transform)`.
-pub(crate) fn normalize_material_uv_transforms(
-    doc: &mut Value,
-    bin: &mut Vec<u8>,
-    path: &str,
-    limits: &GlbDecodeLimits,
-    peak: &mut PeakTracker,
-) -> Result<(usize, bool), GlbNormalizeError> {
-    let mat_count = doc
-        .get("materials")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    let mut plans: HashMap<usize, MaterialPlan> = HashMap::new();
-    let mut any_remaining = false;
+#[derive(Default)]
+pub(super) struct UvPlan {
+    bakes: HashMap<usize, MaterialPlan>,
+    preserved: bool,
+    next: usize,
+}
 
-    for mi in 0..mat_count {
-        let (plan, preserved) = plan_material(&doc["materials"][mi], mi, path)?;
-        if preserved {
-            any_remaining = true;
+impl UvPlan {
+    // Stop at the first bake for the pass-through decision. Later material errors
+    // must follow mesh validation.
+    pub(super) fn next_bake(&mut self, doc: &Value, path: &str) -> Result<bool, GlbNormalizeError> {
+        let Some(mats) = doc.get("materials").and_then(Value::as_array) else {
+            return Ok(false);
+        };
+        for (i, mat) in mats.iter().enumerate().skip(self.next) {
+            self.next = i + 1;
+            let (plan, preserved) = plan_material(mat, i, path)?;
+            self.preserved |= preserved;
+            if let Some(plan) = plan {
+                self.bakes.insert(i, plan);
+                return Ok(true);
+            }
         }
-        if let Some(p) = plan {
-            plans.insert(mi, p);
-        }
-    }
-    if plans.is_empty() {
-        return Ok((0, any_remaining));
+        Ok(false)
     }
 
-    let mut baked_cache: HashMap<(usize, [u64; 5]), usize> = HashMap::new();
-    let mut baked_count = 0usize;
-    let mesh_count = doc
-        .get("meshes")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-
-    for mi in 0..mesh_count {
-        let prim_count = doc["meshes"][mi]
-            .get("primitives")
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len);
-        for pi in 0..prim_count {
-            let Some(mat_idx) = doc["meshes"][mi]["primitives"][pi]
-                .get("material")
-                .and_then(Value::as_u64)
-                .map(|i| i as usize)
-            else {
-                continue;
+    pub(super) fn apply(
+        mut self,
+        doc: &mut Value,
+        bin: &mut Vec<u8>,
+        path: &str,
+        limits: &GlbDecodeLimits,
+        peak: &mut PeakTracker,
+    ) -> Result<(usize, bool), GlbNormalizeError> {
+        if self.bakes.is_empty() {
+            return Ok((0, self.preserved));
+        }
+        while self.next_bake(doc, path)? {}
+        let count = super::mesh::with_meshes(doc, |doc, meshes| {
+            let mut expand = ExpandCtx {
+                doc,
+                bin,
+                limits,
+                peak,
+                path,
+                extension: EXT_TEX_TRANSFORM,
             };
-            let Some(plan) = plans.get(&mat_idx) else {
-                continue;
-            };
-            let mut new_attrs: Vec<(String, usize)> = Vec::with_capacity(plan.channels.len());
-            for (out_tc, &(src_tc, tx)) in plan.channels.iter().enumerate() {
-                let src_key = format!("TEXCOORD_{src_tc}");
-                let src_acc = doc["meshes"][mi]["primitives"][pi]
-                    .get("attributes")
-                    .and_then(|a| a.get(&src_key))
+            let mut baked_cache = HashMap::new();
+            for (mi, pi, prim) in super::mesh::primitives_mut(meshes) {
+                let Some(mat_idx) = prim
+                    .get("material")
                     .and_then(Value::as_u64)
                     .map(|i| i as usize)
-                    .ok_or_else(|| {
-                        ext_err(
+                else {
+                    continue;
+                };
+                let Some(plan) = self.bakes.get(&mat_idx) else {
+                    continue;
+                };
+                let mut new_attrs = Vec::with_capacity(plan.channels.len());
+                for (out_tc, &(src_tc, tx)) in plan.channels.iter().enumerate() {
+                    let src_key = format!("TEXCOORD_{src_tc}");
+                    let Some(src_acc) = prim["attributes"].get(&src_key).and_then(Value::as_u64)
+                    else {
+                        return Err(ext_err(
                             path,
                             EXT_TEX_TRANSFORM,
-                            format!("meshes[{mi}].primitives[{pi}] material[{mat_idx}] missing {src_key}"),
-                        )
-                    })?;
-                let out_acc = if tx.is_identity_affine() {
-                    src_acc
-                } else {
-                    let key = (src_acc, tx.key());
-                    if let Some(&hit) = baked_cache.get(&key) {
-                        hit
+                            format!(
+                                "meshes[{mi}].primitives[{pi}] material[{mat_idx}] missing {src_key}"
+                            ),
+                        ));
+                    };
+                    let src_acc = src_acc as usize;
+                    let out_acc = if tx.is_identity_affine() {
+                        src_acc
                     } else {
-                        let mut expand = ExpandCtx {
-                            doc,
-                            bin,
-                            limits,
-                            peak,
-                            path,
-                            extension: EXT_TEX_TRANSFORM,
-                        };
-                        let idx = bake_uv_accessor(&mut expand, src_acc, tx)?;
-                        baked_cache.insert(key, idx);
-                        baked_count += 1;
-                        idx
+                        match baked_cache.entry((src_acc, tx.key())) {
+                            Entry::Occupied(hit) => *hit.get(),
+                            Entry::Vacant(slot) => {
+                                *slot.insert(bake_uv_accessor(&mut expand, src_acc, tx)?)
+                            }
+                        }
+                    };
+                    new_attrs.push((format!("TEXCOORD_{out_tc}"), out_acc));
+                }
+                for (k, v) in new_attrs {
+                    prim["attributes"][&k] = Value::from(v);
+                }
+            }
+            Ok::<_, GlbNormalizeError>(baked_cache.len())
+        })?;
+        for (mat_idx, plan) in self.bakes {
+            let mat = &mut doc["materials"][mat_idx];
+            for (slot, out_tc) in plan.slot_channel {
+                if let Some(obj) = slot
+                    .iter()
+                    .try_fold(&mut *mat, |value, key| value.get_mut(*key))
+                    .and_then(Value::as_object_mut)
+                {
+                    super::remove_extension(obj, EXT_TEX_TRANSFORM);
+                    if out_tc == 0 {
+                        obj.remove("texCoord");
+                    } else {
+                        obj.insert("texCoord".into(), Value::from(out_tc as u64));
                     }
-                };
-                new_attrs.push((format!("TEXCOORD_{out_tc}"), out_acc));
-            }
-            for (k, v) in new_attrs {
-                doc["meshes"][mi]["primitives"][pi]["attributes"][&k] = Value::from(v);
-            }
-        }
-    }
-
-    for (&mat_idx, plan) in &plans {
-        let mat = &mut doc["materials"][mat_idx];
-        for &(slot, out_tc) in &plan.slot_channel {
-            let Some(info) = slot_info_mut(mat, slot) else {
-                continue;
-            };
-            if let Some(obj) = info.as_object_mut() {
-                super::remove_extension(obj, EXT_TEX_TRANSFORM);
-                if out_tc == 0 {
-                    obj.remove("texCoord");
-                } else {
-                    obj.insert("texCoord".into(), Value::from(out_tc as u64));
                 }
             }
         }
-    }
 
-    Ok((baked_count, any_remaining))
+        Ok((count, self.preserved))
+    }
 }
