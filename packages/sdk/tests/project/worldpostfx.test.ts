@@ -919,6 +919,30 @@ export async function run({ worldMeta, weatherTint }) {
     wCtrl2.dispose(); wCtrl.dispose(); wRt.dispose();
     // Hold both first submissions through a rejected second link on the same materials.
     const has = renderer.extensions.has.bind(renderer.extensions), wait = gl.clientWaitSync.bind(gl), fence = gl.fenceSync.bind(gl);
+    const getContext = renderer.getContext;
+    const other = new Proxy(gl, { get(g, k) { const v = Reflect.get(g, k); return typeof v === 'function' ? v.bind(g) : v; } });
+    for (const fail of [false, true]) {
+      const p = mkP(1), weather = createWorldWeatherController(wRoot, { wetness: wet, quality: 'high' });
+      const warm = () => [p.hook(renderer, cam), weather.prewarm(renderer, wCam, wSc)];
+      const scenes: THREE.Object3D[] = [], target = renderer.getRenderTarget();
+      renderer.compile = (...args) => { scenes.push(args[0]); return oComp(...args); };
+      renderer.extensions.has = name => name !== 'KHR_parallel_shader_compile' && has(name);
+      const stale = warm();
+      renderer.getContext = () => other;
+      if (fail) gl.clientWaitSync = () => gl.WAIT_FAILED;
+      let draws = 0;
+      renderer.render = (...args) => { draws++; oRen(...args); };
+      await Promise.all(stale);
+      eq(draws, 0, 'retired context draws'); eq(renderer.getRenderTarget(), target, 'live target');
+      ok(scenes.every(s => !s.children.length), 'released warm scenes');
+      gl.clientWaitSync = wait; renderer.extensions.has = has; renderer.render = oRen;
+      p.ctrl.advance(); p.ctrl.renderShadows(renderer, p.sc, cam);
+      scenes.length = 0;
+      await Promise.all([...warm(), ...warm()]); await Promise.all(warm());
+      eq(scenes.length, 2, 'one replacement compile per hook');
+      renderer.getContext = getContext; renderer.compile = oComp;
+      p.ctrl.dispose(); weather.dispose(); p.pl.dispose(); p.geo.dispose(); p.mat.dispose();
+    }
     for (const pending of [true, false]) {
       const p = mkP(1), weather = createWorldWeatherController(wRoot, { wetness: wet, quality: 'high' });
       const warm = () => [p.hook(renderer, cam), weather.prewarm(renderer, wCam, wSc)];
@@ -960,6 +984,10 @@ export async function run({ worldMeta, weatherTint }) {
     const [pA, pB, pC, pD, pE] = [mkProd(async () => { hits.push('A'); }), mkProd(async () => { hits.push('B'); }), mkProd(() => new Promise<void>((res) => { hits.push('C'); resC = res; })), mkProd(() => new Promise<void>((res) => { hits.push('D'); resD = res; })), mkProd(async () => { hits.push('E'); if (failOnce) { failOnce = false; throw new Error('boom-E'); } })];
     await pg.prewarm(pgSc, cam, { producers: pA as never }); await pg.prewarm(pgSc, cam, { producers: pA as never });
     await pg.prewarm(pgSc, cam, { producers: pB as never }); await pg.prewarm(pgSc, cam, { producers: pB as never });
+    const staleProducer = pg.prewarm(pgSc, cam, { producers: mkProd(async () => { throw new Error('retired producer'); }) as never });
+    renderer.getContext = () => other;
+    await staleProducer;
+    renderer.getContext = getContext;
     const prC = pg.prewarm(pgSc, cam, { producers: pC as never }), prD = pg.prewarm(pgSc, cam, { producers: pD as never }); resC?.(); await prC; resD?.(); await prD;
     const lateW = new THREE.Group(); lateW.name = 'ashfoxWorldWeather'; lateW.userData.__ashfoxWeatherPrewarm = async () => { hits.push('W'); };
     pgSc.add(lateW); pgSc.userData.__ashfoxPointShadowPrewarm = async () => { hits.push('P'); };

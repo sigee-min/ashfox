@@ -357,7 +357,7 @@ function createPointShadowPrewarm(
       if (gen === curGen) clearPending();
     };
     const isActiveGen = (): boolean =>
-      !disposed && gen === curGen && ctxTracker.gen() === ctxGen && !ctxTracker.isLost(renderer);
+      !disposed && gen === curGen && ctxTracker.isCurrent(renderer, ctxGen);
     const pending = withPointWarmPassState(renderer, cube, () =>
       compileWorldPass(renderer, warmScene, shadowCam),
     ).then(
@@ -372,8 +372,10 @@ function createPointShadowPrewarm(
         ),
       (err: unknown) => {
         warmScene.children.length = 0;
-        clearIfCurrent();
-        if (isActiveGen()) throw err;
+        if (isActiveGen()) {
+          clearPending();
+          throw err;
+        }
       },
     );
     promise = pending;

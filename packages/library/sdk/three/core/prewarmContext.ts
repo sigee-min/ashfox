@@ -40,7 +40,9 @@ export function createContextTracker(
   }
   return {
     gen: () => gen,
-    isLost,
+    isCurrent(renderer: THREE.WebGLRenderer, captured: number) {
+      return !isLost(renderer) && gen === captured;
+    },
     sync(renderer: THREE.WebGLRenderer) {
       const dom = renderer.domElement;
       const next = typeof dom?.addEventListener === 'function' ? dom : undefined;

@@ -704,12 +704,7 @@ export class AshfoxPostGraph {
           slot.key = '';
         }
         if (slot === this.prewarmPasses) throw err;
-        if (
-          !this.disposed &&
-          slot.gen === gen &&
-          this.context.gen() === ctxGen &&
-          !this.context.sync(this.renderer)
-        ) {
+        if (!this.disposed && slot.gen === gen && this.context.isCurrent(this.renderer, ctxGen)) {
           throw err;
         }
       },
