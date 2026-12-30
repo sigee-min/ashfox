@@ -169,7 +169,7 @@ function bedLayer(plan: RegionalPlan, id: number, x: number, y: number, z: numbe
 // along dipping strata and keep just the changes, never one record per tick.
 function rockBeds(
   plan: RegionalPlan,
-  samples: ReturnType<typeof contributors>,
+  band: ((y: number) => GroundFamily) | undefined,
   x: number,
   z: number,
   high: number,
@@ -178,13 +178,10 @@ function rockBeds(
   rock: number,
 ) {
   if (high - low <= 2) return;
-  const mixed = samples.some(
-    (s) => plan.ground.families.get(s.source.preset.id) !== plan.ground.domain,
-  );
-  if (!mixed && plan.surfaces[rockId]!.layers.length === 1) return;
+  if (!band && plan.surfaces[rockId]!.layers.length === 1) return;
   const beds = [];
   for (let y = high - 2; y > low; y -= 2) {
-    const id = mixed ? familyAt(plan, x, z, y - 0.5, samples).family.surfaceOf.rock : rockId;
+    const id = band?.(y - 0.5).surfaceOf.rock ?? rockId;
     const layer = bedLayer(plan, id, x, y, z);
     if (rockId === id && rock === layer) continue;
     rockId = id;
@@ -211,13 +208,13 @@ function choose(
   const { surfaceOf, shoreBlocks, rockSlope } = family;
   // Only the sky-facing skin grows topsoil. A buried cut exposes its own bed.
   const soilDepth = base && !exposed ? family.soilDepthTicks : 0;
-  let soilId = base ? surfaceOf.soil : surfaceOf.rock;
-  let rockId = surfaceOf.rock;
-  if (base && samples.length) {
-    // Sample the first half-cell of each underlying band below the one-block skin.
-    soilId = familyAt(plan, x, z, high - 2.5, samples).family.surfaceOf.soil;
-    rockId = familyAt(plan, x, z, high - 2.5 - soilDepth, samples).family.surfaceOf.rock;
-  }
+  // The whole column inherits its surface family. Only authored vertical
+  // intervals can change membership beneath the skin.
+  const band = samples.some(({ source }) => source.altitude || source.depth)
+    ? (y: number) => familyAt(plan, x, z, y, samples).family
+    : undefined;
+  const soilId = base ? (band?.(high - 2.5) ?? family).surfaceOf.soil : surfaceOf.rock;
+  const rockId = (band?.(high - 2.5 - soilDepth) ?? family).surfaceOf.rock;
   const pick = (surface: number) => {
     const mix = plan.surfaces[surface]!;
     return mix.layers.length > 1 ? mixLayer(plan.seed, mix, x, z, 0) : 0;
@@ -231,7 +228,7 @@ function choose(
   const rock =
     role === 'rock' || low < rockTop ? bedLayer(plan, rockId, x, rockTop, z) : pick(rockId);
   return {
-    beds: rockBeds(plan, samples, x, z, rockTop, low, rockId, rock),
+    beds: rockBeds(plan, band, x, z, rockTop, low, rockId, rock),
     soilId,
     rockId,
     soilDepth,

@@ -191,7 +191,10 @@ function incisionAt(
   const trunk = clamp01(1 - divide / (0.21 + 0.22 * down));
   const fork = clamp01(1 - Math.abs(divide - 0.36 * join) / 0.16);
   const seam = valueNoise2d(u * 3, v * 3, seed ^ 0x199, { signed: true });
-  const groove = Math.max(trunk, 0.72 * fork) * (0.8 + 0.2 * seam);
+  // Smaller clefts divide the shoulders. Their floor runs into the same trunk.
+  const rib = Math.abs(3 * along + seam * 0.5);
+  const cleft = 0.32 * clamp01(1 - 3 * Math.abs(rib - Math.round(rib)));
+  const groove = Math.max(trunk, 0.72 * fork, cleft) * (0.8 + 0.2 * seam);
   const cutTicks = Math.min(incision * clamp01(5 * down), Math.abs(cut.relief) * strength * 0.87);
   return Math.sign(cut.relief) * cutTicks * groove;
 }

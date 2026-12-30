@@ -279,7 +279,8 @@ using 100 climate units per 96 blocks. Zero width keeps a sharp boundary.
 Where fades overlap, each source covers a fraction of the sample from zero to its fade.
 The compiler mixes the sources covering each fraction in proportion to their full weights.
 The domain supplies the uncovered fraction. Surface families and their plants follow seeded
-three-dimensional patches sampled at the height of each skin, soil and rock band.
+three-dimensional patches sampled at the surface. Soil and rock inherit the same family
+unless an altitude or depth band changes the mix.
 The strongest family wins after a bounded variation of its combined weight. This keeps
 a weak contribution from scattering individual blocks across a dominant surface.
 Exact ties follow the domain and then source name order.
