@@ -80,6 +80,14 @@ registerTest(
             join(__dirname, '../../../../docs/showcase/assets/structures/cliff_archive.ashfox'),
             'utf8',
           )
+            .replace(
+              'structure cliff_archive {',
+              'structure cliff_archive { import "std/asset/furniture/book_stack" as books;',
+            )
+            .replace(
+              'place folios',
+              'scatter pile { query = { all = [minimal_books]; }; on = reading; count = 1; } place folios',
+            )
             .replace('../module/quay/', './')
             .replace('(13b, 24b, 18b)', '(17b, 24b, 18b)')
             .replace(
@@ -175,6 +183,14 @@ registerTest(
     const names = rd.listFiles(streetRoot);
     const read = (name: string) => readFileSync(join(streetRoot, name));
     checkWorldFiles(names, read);
+    const { assets } = JSON.parse(
+      readFileSync(join(directory, 'game-assets/manifest.json'), 'utf8'),
+    );
+    const books = assets.find(({ id }: { id: string }) => id === 'book_stack');
+    assert.deepEqual(books.block.boxes, [
+      [6, 0, 7, 9, 3, 10],
+      [7, 3, 7.5, 8, 5, 9.5],
+    ]);
     assert.throws(
       () =>
         checkWorldFiles(names, (name) =>

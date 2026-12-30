@@ -42,12 +42,19 @@ model book_stack {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube leather { at = (-2u, 0u, -1u); size = (1u, 4u, 1u); surface = skin.leather; }
-        cube folio { at = (-2u, 0u, 0u); size = (1u, 4u, 2u); surface = skin.folio; }
-        cube spine { at = (-1u, 0u, -0.5u); size = (1u, 5u, 1u); surface = skin.spine; }
-        cube pages { at = (-1u, 0u, 0.5u); size = (1u, 5u, 1u); surface = skin.pages; }
-        cube red { at = (0u, 0u, -1u); size = (1u, 3u, 1u); surface = skin.red; }
-        cube leaves { at = (0u, 0u, 0u); size = (1u, 3u, 2u); surface = skin.leaves; }
+        cube leather {
+          collision {
+            mode = proxy;
+            box { from = (0u, 0u, 0u); to = (3u, 3u, 3u); }
+            box { from = (1u, 3u, 0.5u); to = (2u, 5u, 2.5u); }
+          }
+          at = (-2u, 0u, -1u); size = (1u, 4u, 1u); surface = skin.leather;
+        }
+        cube folio { collision { mode = exclude; } at = (-2u, 0u, 0u); size = (1u, 4u, 2u); surface = skin.folio; }
+        cube spine { collision { mode = exclude; } at = (-1u, 0u, -0.5u); size = (1u, 5u, 1u); surface = skin.spine; }
+        cube pages { collision { mode = exclude; } at = (-1u, 0u, 0.5u); size = (1u, 5u, 1u); surface = skin.pages; }
+        cube red { collision { mode = exclude; } at = (0u, 0u, -1u); size = (1u, 3u, 1u); surface = skin.red; }
+        cube leaves { collision { mode = exclude; } at = (0u, 0u, 0u); size = (1u, 3u, 2u); surface = skin.leaves; }
       }
     }
   }
