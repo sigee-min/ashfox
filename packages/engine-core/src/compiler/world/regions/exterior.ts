@@ -7,6 +7,7 @@
  * rising, until the sea or the reach; the seed chooses among equally low nodes, so that flat ground
  * gives no straight channel. Samples every `stride` blocks.
  */
+import { projectSegment } from '../../../math/terrainAxis';
 import { channelWidth } from '../../../math/channels';
 import { CREST_WIDTH, openGap, rimReach } from './fields';
 import { sampleBaseTicks } from './catchment';
@@ -108,8 +109,8 @@ const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: nu
   return rivers;
 };
 
-// Each river crosses every outward ring once. Interpolate on that ring so
-// the next bend cannot cut back across the mouth or the preceding reach.
+// The rock follows the nearest part of the wetted route. Projecting along
+// an outward grid ring overestimates bank distance on oblique bends.
 function projectBank(
   sections: Map<number, BankSection>,
   { originX, originZ, stride, size }: StreamBuffer,
@@ -126,17 +127,16 @@ function projectBank(
   const left = first(a[0], b[0], originX),
     right = last(a[0], b[0], originX);
   const bottom = last(a[1], b[1], originZ);
-  const start = ring(a[0], a[1]);
-  const span = ring(b[0], b[1]) - start;
+  const from = { x: a[0], z: a[1] },
+    to = { x: b[0], z: b[1] };
   for (let z = first(a[1], b[1], originZ); z <= bottom; z++) {
     const wz = originZ + z * stride;
     for (let x = left; x <= right; x++) {
       const wx = originX + x * stride;
-      const t = (ring(wx, wz) - start) / span;
-      if (t < 0 || t > 1) continue;
+      if (ring(wx, wz) <= 0) continue;
+      const { t, distance } = projectSegment(from, to, wx, wz);
       const u = a[0] + (b[0] - a[0]) * t;
       const v = a[1] + (b[1] - a[1]) * t;
-      const distance = Math.hypot(wx - u, wz - v);
       const i = z * size + x;
       if (distance > reach || distance >= (sections.get(i)?.distance ?? Infinity)) continue;
       sections.set(i, {

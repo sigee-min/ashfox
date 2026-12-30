@@ -230,8 +230,8 @@ const anchor = (s: CatchmentSummary, gx: number, gz: number): [number, number] =
 const misses = (a: number, b: number, half: number, size: number): boolean =>
   Math.max(a, b) < -half || Math.min(a, b) >= size + half;
 
-// Walk upstream. Each new square overlaps the preceding, lower one except
-// for a single strip. Visit only that strip, even at the widest mouths.
+// Walk upstream. Each new disk overlaps the preceding, lower one except
+// for one new cell per scanline. Transpose the scan for steps along Z.
 function stampStrip(
   buffer: StreamBuffer,
   x: number,
@@ -243,15 +243,21 @@ function stampStrip(
   mouth: number,
   axis: number,
 ) {
-  const half = width >> 1,
-    high = width - half - 1;
-  const left = Math.max(0, x + (move === 1 ? high : -half));
-  const right = Math.min(buffer.size - 1, x + (move === -1 ? -half : high));
-  const top = Math.max(0, z + (move === 2 ? high : -half));
-  const bottom = Math.min(buffer.size - 1, z + (move === -2 ? -half : high));
-  for (let bz = top; bz <= bottom; bz++) {
-    for (let bx = left; bx <= right; bx++) {
-      const i = bz * buffer.size + bx;
+  const vertical = Math.abs(move) === 2;
+  const offset = width % 2 ? 0 : 0.5;
+  const radius = width / 2;
+  const u = (vertical ? z : x) - offset,
+    v = (vertical ? x : z) - offset;
+  const top = Math.max(0, Math.ceil(v - radius));
+  const bottom = Math.min(buffer.size - 1, Math.floor(v + radius));
+  for (let j = top; j <= bottom; j++) {
+    const span = Math.sqrt(radius ** 2 - (j - v) ** 2);
+    const left = Math.ceil(u - span),
+      right = Math.floor(u + span);
+    const first = Math.max(0, move > 0 ? right : left);
+    const last = Math.min(buffer.size - 1, move < 0 ? left : right);
+    for (let k = first; k <= last; k++) {
+      const i = vertical ? k * buffer.size + j : j * buffer.size + k;
       if (level < buffer.level[i]! || (level === buffer.level[i]! && flowM2 > buffer.flow[i]!)) {
         buffer.level[i] = level;
         buffer.flow[i] = flowM2;
@@ -282,9 +288,7 @@ export const stampLine = (
   const sx = x0 < x1 ? 1 : -1,
     sz = z0 < z1 ? 1 : -1;
   const total = dx + dz;
-  // A square projects more widely across an oblique channel.
-  const projection = total ? Math.hypot(dx, dz) / total : 1;
-  const width = Math.round(channelWidth(buffer.summary, flowM2, stride) * projection);
+  const width = channelWidth(buffer.summary, flowM2, stride);
   const hw = width >> 1;
   if (misses(x0, x1, hw, buffer.size) || misses(z0, z1, hw, buffer.size)) return;
   let x = x1,

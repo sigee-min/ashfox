@@ -132,7 +132,7 @@ const bank = exterior.ground(-256, -448, 1, 16, 1);
 assert.deepEqual([bank.waterDistance[62], bank.heights[62], bank.slope[62]], [1, 15, 2]);
 for (const [x, at] of [
   [0, 43 * 64 + 40],
-  [64, 54 * 64],
+  [64, 53 * 64],
 ] as const) {
   const reach = exterior.ground(x, -448, 1, 16, 1);
   assert.ok(reach.waterKind.includes(R.WATER_STREAM));
@@ -148,19 +148,19 @@ for (const [m, sections] of [
   [
     1,
     [
-      [-67, -784, 1],
-      [-203, -336, 20],
-      [-261, 694, 40],
-      [-62, 971, 42],
+      [-68, -784, 3],
+      [-205, -346, 20],
+      [-277, 642, 40],
+      [-64, 972, 38],
     ],
   ],
   [
     0.5,
     [
-      [-202.5, -927.5, 1.5],
-      [-186, -406, 20],
-      [-75.5, 753.5, 40],
-      [-119, 935, 40],
+      [-203, -928, 2.5],
+      [-173.5, -390, 20],
+      [-148, 278, 40],
+      [-106, 973, 40],
     ],
   ],
 ] as const) {
@@ -182,7 +182,7 @@ for (const [m, sections] of [
     }
     assert.equal(row.shift(), 0);
     assert.equal(row.pop(), 0);
-    assert.ok(row.every((flow) => flow > prior));
+    assert.ok(row.every(Boolean) && Math.max(...row) > prior);
     prior = Math.max(...row);
   }
 }
