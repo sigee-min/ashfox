@@ -831,16 +831,44 @@ impl Projection<'_> {
         Ok(SkyMask::column(self.blocks, ids, j))
     }
 
-    fn outside_ground(&self, p: Tick) -> bool {
-        !self.leaves.is_empty() && self.air_owner(address_tick(p).0).is_none()
-    }
-
     fn sky_column(
         &self,
         [x, y, z]: Tick,
         pending: bool,
         left: &mut usize,
         include_cover: bool,
+        diagnose: Option<bool>,
+        parts: Option<&mut Vec<(usize, aperture::Part)>>,
+    ) -> Result<Column, Error> {
+        self.column_at(
+            [x, y, z],
+            left,
+            |i| {
+                let row = if pending {
+                    &self.page(i).ids
+                } else {
+                    &self.live[i].ids
+                };
+                (row.as_ref(), matches!(row, alloc::borrow::Cow::Owned(_)))
+            },
+            include_cover.then_some(&self.apertures),
+            diagnose,
+            parts,
+        )
+    }
+}
+
+impl Directory<'_> {
+    fn outside_ground(&self, p: Tick) -> bool {
+        !self.leaves.is_empty() && self.air_owner(address_tick(p).0).is_none()
+    }
+
+    fn column_at<'a>(
+        &self,
+        [x, y, z]: Tick,
+        left: &mut usize,
+        ids: impl Fn(usize) -> (&'a [u16], bool),
+        apertures: Option<&aperture::Apertures>,
         diagnose: Option<bool>,
         mut parts: Option<&mut Vec<(usize, aperture::Part)>>,
     ) -> Result<Column, Error> {
@@ -881,18 +909,17 @@ impl Projection<'_> {
         for (&[_, _, layer], &i) in self.terrain.range([a, b, y >> 5]..=[a, b, i32::MAX]) {
             spend(left, 1)?;
             let dy = i64::from(layer) * 32 - i64::from(y);
-            if include_cover && i.is_none_or(|slot| self.tiles[slot].base.is_none()) {
+            if let Some(slot) = i.filter(|&slot| self.tiles[slot].base.is_some()) {
+                merge(SkyMask::column(self.blocks, ids(slot).0, j), dy);
+            } else if apertures.is_some() {
                 cold(dy, dy + 32, 0, [a, layer, b])?;
             } else {
-                merge(
-                    self.column_bits(i.ok_or(Error::Unavailable)?, j, pending)?,
-                    dy,
-                );
+                return Err(Error::Unavailable);
             }
         }
-        if !include_cover {
+        let Some(apertures) = apertures else {
             return Ok(Column::new(solid, above));
-        }
+        };
         if let Some(&[lo, hi]) = self.occluders.decks.get(&[x, z]) {
             let start = (i64::from(lo) - i64::from(y)).clamp(0, 64);
             let end = (i64::from(hi) - i64::from(y)).clamp(0, 65);
@@ -917,13 +944,7 @@ impl Projection<'_> {
                     Lighting::Structure { mask, .. } => mask,
                     _ => None,
                 };
-                let ids = t.base.map(|_| {
-                    if pending {
-                        &self.page(i).ids
-                    } else {
-                        &self.live[i].ids
-                    }
-                });
+                let cells = t.base.map(|_| ids(i));
                 let mut insert = |row: usize, id: u16, shape: &aperture::Aperture| {
                     let offset = dy + 2 * row as i64;
                     let Some(out) = &mut parts else {
@@ -942,10 +963,10 @@ impl Projection<'_> {
                     }
                 };
                 if let Some(mask) = mask
-                    && !matches!(ids, Some(alloc::borrow::Cow::Owned(_)))
+                    && !matches!(cells, Some((_, true)))
                 {
                     for (row, id) in mask.parts(local) {
-                        insert(row, id, self.apertures.get(id, 0).ok_or(Error::Palette)?);
+                        insert(row, id, apertures.get(id, 0).ok_or(Error::Palette)?);
                     }
                     merge(mask.0[local], dy);
                     continue;
@@ -966,8 +987,8 @@ impl Projection<'_> {
                 }
                 let mut bits = 0;
                 for row in 0..16 {
-                    let id = ids.unwrap()[local + 256 * row];
-                    if let Some(shape) = self.apertures.get(id, 0) {
+                    let id = cells.unwrap().0[local + 256 * row];
+                    if let Some(shape) = apertures.get(id, 0) {
                         insert(row, id, shape);
                     } else {
                         bits |= SkyMask::opaque(self.blocks, id) << (2 * row);
@@ -980,7 +1001,9 @@ impl Projection<'_> {
         column.missing = missing;
         Ok(column)
     }
+}
 
+impl Projection<'_> {
     fn sky_window(
         &self,
         [x, y, z]: Tick,
