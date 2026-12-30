@@ -652,17 +652,17 @@ const backingsOf = ({ grid }: RegionalStructure): readonly Backing[] => {
   return [...rooms.values()];
 };
 
-const backingMaterial = (name: string, { room }: Backing): GltfMaterial => ({
-  name: `${name}_backing_${room}`,
-  pbrMetallicRoughness: {
-    baseColorFactor: [...DARK_ROOM, 1],
-    metallicFactor: 0,
-    roughnessFactor: 1,
-  },
-  extras: { ashfoxBackingRoom: room } satisfies RegionalMaterialExtras,
-});
-
-const materialOf = (name: string, faces: MaterialFaces): GltfMaterial => {
+const materialOf = (name: string, faces: MaterialFaces | Backing): GltfMaterial => {
+  if ('room' in faces)
+    return {
+      name: `${name}_backing_${faces.room}`,
+      pbrMetallicRoughness: {
+        baseColorFactor: [...DARK_ROOM, 1],
+        metallicFactor: 0,
+        roughnessFactor: 1,
+      },
+      extras: { ashfoxBackingRoom: faces.room } satisfies RegionalMaterialExtras,
+    };
   if (faces.policy.color) return buildGltfMaterial(faces.policy, `${name}_pane`, { base: 0 });
   const extras = { ashfoxArray: 'archetype' } satisfies RegionalMaterialExtras;
   const factors = { metallicFactor: 1, roughnessFactor: 1 };
@@ -685,39 +685,6 @@ const materialOf = (name: string, faces: MaterialFaces): GltfMaterial => {
   };
 };
 
-/** The node of the backings of a model, which a runtime hides while its inside stands. */
-const addBackings = (
-  writer: GltfBinaryWriter,
-  id: string,
-  backings: readonly Backing[],
-  out: { nodes: GltfNode[]; meshes: GltfMesh[]; materials: GltfMaterial[] },
-): number[] => {
-  if (backings.length === 0) return [];
-  const name = `${id}_backing`;
-  const extras = { ashfoxRole: 'window_backing' as const, ashfoxCastShadow: false };
-  const bounds = computePositionsBounds(backings.map(({ positions }) => positions));
-  const primitives = backings.map((backing) =>
-    compileGltfPrimitive(
-      writer,
-      normalizePositionsWithBounds(backing.positions, bounds),
-      backing.normals,
-      undefined,
-      undefined,
-      out.materials.push(backingMaterial(id, backing)) - 1,
-      backing.indices,
-    ),
-  );
-  const mesh = out.meshes.push({ name, primitives, extras }) - 1;
-  const node: GltfNode = {
-    name,
-    mesh,
-    translation: [...bounds.center],
-    scale: [...bounds.halfExtent],
-    extras,
-  };
-  return [out.nodes.push(node) - 1];
-};
-
 /** Tile counts as the fractions of `ARCHETYPE_UV_UNIT_SCALE` that the writer quantizes. */
 const inUvUnits = (id: string, counts: readonly number[]): number[] =>
   counts.map((count) => {
@@ -729,12 +696,23 @@ const inUvUnits = (id: string, counts: readonly number[]): number[] =>
 const writeFaces = (
   writer: GltfBinaryWriter,
   id: string,
-  faces: MaterialFaces,
+  faces: MaterialFaces | Backing,
   layers: readonly number[],
   gltfMaterials: GltfMaterial[],
   bounds: ReturnType<typeof computePositionsBounds>,
 ) => {
   const material = gltfMaterials.push(materialOf(id, faces)) - 1;
+  const positions = normalizePositionsWithBounds(faces.positions, bounds);
+  if ('room' in faces)
+    return compileGltfPrimitive(
+      writer,
+      positions,
+      faces.normals,
+      undefined,
+      undefined,
+      material,
+      faces.indices,
+    );
   const colors: number[] = [];
   for (const [vertex, tile] of faces.tiles.entries()) {
     const i = vertex * 3;
@@ -747,7 +725,7 @@ const writeFaces = (
   }
   return compileGltfPrimitive(
     writer,
-    normalizePositionsWithBounds(faces.positions, bounds),
+    positions,
     faces.normals,
     inUvUnits(id, faces.uvs),
     undefined,
@@ -771,22 +749,25 @@ const structureGeometry = (
   id: string,
   materials: readonly MaterialFaces[],
   layers: readonly number[],
-  backings: readonly Backing[] = [],
+  backings: readonly Backing[],
 ) => {
   const writer = new GltfBinaryWriter({ deferVertexCache: true, repeatingBounds: true });
   const meshes: GltfMesh[] = [];
   const shell = { ashfoxRole: 'structure_shell' as const, ashfoxCastShadow: true };
   const nodes: GltfNode[] = [{ name: id, extras: shell }];
   const parts = [
-    [false, `${id}_mesh`, shell],
-    [true, `${id}_leaves`, { ashfoxRole: 'leaf_block' as const, ashfoxCastShadow: true }],
+    [`${id}_mesh`, shell, materials.filter((faces) => !faces.foliage)],
+    [
+      `${id}_leaves`,
+      { ashfoxRole: 'leaf_block', ashfoxCastShadow: true },
+      materials.filter((faces) => faces.foliage),
+    ],
+    [`${id}_backing`, { ashfoxRole: 'window_backing', ashfoxCastShadow: false }, backings],
   ] as const;
   const gltfMaterials: GltfMaterial[] = [];
   const children: number[] = [];
-  const rootNodes = [0];
-  for (const [foliage, name, extras] of parts) {
-    const own = materials.filter((faces) => faces.foliage === foliage);
-    if (own.length === 0) continue;
+  for (const [name, extras, own] of parts) {
+    if (!own.length) continue;
     const bounds = computePositionsBounds(own.map((faces) => faces.positions));
     const primitives = own.map((faces) =>
       writeFaces(writer, id, faces, layers, gltfMaterials, bounds),
@@ -802,13 +783,12 @@ const structureGeometry = (
       }) - 1,
     );
   }
-  children.push(...addBackings(writer, id, backings, { nodes, meshes, materials: gltfMaterials }));
   nodes[0]!.children = children;
   return writer.assembleDocument({
     name: id,
     nodes,
     meshes,
-    rootNodes,
+    rootNodes: [0],
     materials: gltfMaterials,
     usesTextureTransform: false,
     usesGpuInstancing: false,
@@ -822,7 +802,7 @@ const writeGlb = async (
   fragment: string,
   role: keyof RegionalFragments,
   editable: boolean,
-  backings: readonly Backing[] = [],
+  backings: readonly Backing[],
   buriedLights?: readonly string[],
 ) => {
   await waitForMeshoptEncoder();
