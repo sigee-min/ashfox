@@ -109,6 +109,10 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
     draft,
     loaded.map((pack) => pack.module),
     (owner, spec) => resolveWorkspaceImport(packages, owner, spec),
+    ({ packPath, name }) => {
+      const item = packs.get(packPath)?.content[name];
+      return item?.kind === 'prop' && !!blockIdOf(compile(item.object));
+    },
   );
   const intent = resolved.intent ?? reject(entryPath, resolved.diagnostics);
   const dependencies = collectWorldDependencies({

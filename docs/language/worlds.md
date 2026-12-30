@@ -322,8 +322,10 @@ district east { use = wood.copse; origin = (38b, 0b, -10b); turn = 3; }
 
 Give each instance a unique name. The origin uses whole blocks on X and Z and half blocks
 on Y. You can also write it in metres. Turns 0, 1, 2 and 3 take south to south, east, north
-and west. A nested origin is relative to its parent. A plaza with `frame = zone` keeps its
-offset from the zone centre. Only the direction of the offset turns.
+and west. A nested origin is relative to its parent. A plaza with `frame = zone` turns
+around the zone centre. Grid cells turn with their half-open bounds. At turn 1 a cell
+at (0, 0) occupies (0, −1) relative to the origin. A deck in a matching cut stays seated
+without moving its anchor by hand. Continuous prop positions turn as points.
 
 Use local names inside the district. From outside, follow the instance names, as in
 `west.hut` or `west.hut.entry` for a socket. The corresponding placement name in a flat

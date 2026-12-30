@@ -602,6 +602,7 @@ export const resolveWorldIntent = (
   draft: ParsedWorldDraft,
   packs: readonly WorldPackModule[],
   resolve = resolveImportPath,
+  cell?: (ref: WorldResolvedRef) => boolean,
 ): WorldResolveResult => {
   const diags: WorldIntentDiagnostic[] = [];
   const fail = createDiagSink(draft.sourcePath, diags);
@@ -654,6 +655,7 @@ export const resolveWorldIntent = (
         imports: mod ? (mod.imports ?? {}) : imports,
       }),
     report,
+    cell,
     failed: () => diags.length > 0,
   });
   if (diags.length) return deepFreeze({ intent: null, diagnostics: diags });

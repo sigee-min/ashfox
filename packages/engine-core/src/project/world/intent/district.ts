@@ -29,45 +29,82 @@ function rotate(x: number, z: number, turn: number) {
         ? ([-x, -z] as const)
         : ([-z, x] as const);
 }
-function point(frame: Frame, [x, y, z]: number[]) {
-  const [u, v] = rotate(x!, z!, frame.turn);
-  return [frame.x + u, frame.y + y!, frame.z + v];
+// Rotate opposite boundaries, then take the lower corner. A cell occupies [x,x+1),
+// while a continuous position or the origin of another frame has zero extent.
+function box(frame: Frame, x: number, z: number, width = 0, depth = 0) {
+  const [a, b] = rotate(x, z, frame.turn);
+  const [c, d] = rotate(x + width, z + depth, frame.turn);
+  return {
+    x: frame.x + Math.min(a, c),
+    z: frame.z + Math.min(b, d),
+    width: Math.abs(c - a),
+    depth: Math.abs(d - b),
+  };
+}
+function point(frame: Frame, [x, y, z]: number[], extent = 0) {
+  const at = box(frame, x!, z!, extent, extent);
+  return [at.x, frame.y + y!, at.z];
 }
 function compose(frame: Frame, values: Values): Frame {
   const [x, y, z] = point(frame, values.origin as number[]);
   return { x: x!, y: y!, z: z!, turn: (frame.turn + Number(values.turn)) % 4 };
 }
 
+type Centers = Map<string, readonly [number, number]>;
+function rectangle(frame: Frame, zone: boolean, name: string, v: Values, centers: Centers) {
+  if (!Array.isArray(v.size)) return;
+  const [w, d] = v.size;
+  // Zone bounds take the upper central cell, frontage the lower one.
+  const center = (size: number) => Math.floor((size - (zone ? 0 : 1)) / 2);
+  const [x, z] = Array.isArray(v.at) ? v.at : [0, 0];
+  const bounds = box(frame, x - center(w), z - center(d), w, d);
+  v.size = [bounds.width, bounds.depth];
+  if (!zone && !v.at) return;
+  const u = bounds.x + center(bounds.width),
+    t = bounds.z + center(bounds.depth);
+  if (zone) {
+    const [dx, dz] = rotate(x, z, frame.turn);
+    centers.set(name, [u - dx, t - dz]);
+    if (!v.at) v.frame = 'terrain';
+  }
+  v.at = [u, t];
+}
+
 const directions = ['south', 'east', 'north', 'west'];
-function transform(frame: Frame, kind: WorldStatement, v: Values) {
-  const { turn, x, z } = frame;
+function transform(
+  frame: Frame,
+  kind: WorldStatement,
+  name: string,
+  v: Values,
+  centers: Centers,
+  cell: Reader['cell'],
+) {
   for (const key of ['facing', 'mount', 'outward']) {
     const index = directions.indexOf(String(v[key]));
-    if (index >= 0) v[key] = directions[(index + turn) % 4];
+    if (index >= 0) v[key] = directions[(index + frame.turn) % 4];
   }
-  if (Array.isArray(v.position)) v.position = point(frame, v.position);
+  if (kind === 'at') {
+    const use = v.use as WorldResolvedRef;
+    v.position = point(
+      frame,
+      v.position as number[],
+      use.kind === 'structure' || cell?.(use) ? 1 : 0,
+    );
+  }
   if (kind === 'place' && Array.isArray(v.at)) {
-    v.at = point(frame, v.at);
-    v.turn = (Number(v.turn ?? 0) + turn) % 4;
+    v.at = point(frame, v.at, 1);
+    v.turn = (Number(v.turn ?? 0) + frame.turn) % 4;
   }
-  if (kind === 'zone' || kind === 'plaza') {
-    if (Array.isArray(v.size) && turn % 2) v.size = [v.size[1], v.size[0]];
-    if (Array.isArray(v.at)) {
-      const [u, w] = rotate(v.at[0], v.at[1], turn);
-      v.at = v.frame === 'zone' ? [u, w] : [x + u, z + w];
-    } else if (kind === 'zone' && v.size) {
-      v.at = [x, z];
-      v.frame = 'terrain';
-    }
-  }
+  if (kind === 'zone' || kind === 'plaza') rectangle(frame, kind === 'zone', name, v, centers);
   if (kind === 'volume') transformVolume(frame, v);
 }
 
 function transformVolume(frame: Frame, v: Values) {
-  const a = point(frame, v.low as number[]),
-    b = point(frame, v.high as number[]);
-  v.low = a.map((n, i) => Math.min(n, b[i]!));
-  v.high = a.map((n, i) => Math.max(n, b[i]!));
+  const low = v.low as number[],
+    high = v.high as number[];
+  const bounds = box(frame, low[0]!, low[2]!, high[0]! - low[0]!, high[2]! - low[2]!);
+  v.low = [bounds.x, frame.y + low[1]!, bounds.z];
+  v.high = [bounds.x + bounds.width, frame.y + high[1]!, bounds.z + bounds.depth];
   if (Array.isArray(v.axis_x) && Array.isArray(v.axis_z) && v.axis_x.length === v.axis_z.length) {
     const zs = v.axis_z;
     const axis = v.axis_x.map((x, i) => rotate(x, zs[i], frame.turn));
@@ -174,6 +211,7 @@ interface Reader {
   read: (b: Statement, mod: WorldPackModule | undefined, fail: DiagSink) => Values;
   report: (scope: Scope) => DiagSink;
   failed: () => boolean;
+  cell?: (ref: WorldResolvedRef) => boolean;
 }
 
 class Expansion {
@@ -182,6 +220,7 @@ class Expansion {
   readonly charge = budget();
   readonly rows: Row[] = [];
   readonly names = new Set<string>();
+  readonly centers: Centers = new Map();
   readonly origins = new Map<SourceSpan, Scope>();
   constructor(readonly reader: Reader) {}
 
@@ -269,7 +308,7 @@ class Expansion {
       if (scope.chain) this.origins.set(span, scope);
       const values = { ...entry.values };
       qualify(b, scope, values, this.instances, fail);
-      if (scope.chain) transform(scope.frame, b.kind, values);
+      if (scope.chain) transform(scope.frame, b.kind, name, values, this.centers, this.reader.cell);
       const names = b.kind === 'volume' ? volumes : this.names;
       if (names.has(name) || this.instances.has(name))
         fail('world.duplicate-block', `Duplicate name "${name}".`, span, 'Rename it.');
@@ -293,5 +332,12 @@ export function normalizeWorld(blocks: readonly ParsedWorldBlock[], path: string
   const root = { path, chain: '', terrain: '', frame: { x: 0, y: 0, z: 0, turn: 0 } };
   plan.check(blocks, root, 0);
   if (!reader.failed()) plan.expand(blocks, root, new Map());
+  // Forward zone references resolve after all transformed centers are known.
+  for (const { block, values } of plan.rows) {
+    if (values.frame !== 'zone' || !Array.isArray(values.at) || !plan.origins.has(block.span))
+      continue;
+    const center = plan.centers.get(String(values.in));
+    if (center) values.at = [values.at[0] - center[0], values.at[1] - center[1]];
+  }
   return { rows: plan.rows, origins: plan.origins };
 }
