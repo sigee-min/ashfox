@@ -82,10 +82,14 @@ its `channels` list.
 
 Each key must name its interpolation (`linear`, `step`, `smooth`, `ease_in`,
 `ease_out`, `ease_in_out`, `cubic`, `snap`, `anticipate`, `overshoot`,
-`bounce`, `elastic`, or `catmullrom`), with optional curve parameters (for
-example `smooth(...)` or `overshoot(strength = 1.4)`). The interpolation curve
-belongs after the value, before the semicolon; rotation channels bake with
-quaternion-native SLERP interpolation.
+`bounce`, `elastic`, or `catmullrom`). Write the curve after the value and before
+the semicolon. Rotation channels bake with quaternion-native SLERP interpolation.
+
+Curve arguments are positional ratios. `anticipate(0.35)` and `overshoot(1.4)`
+each take one optional strength. Omitting it gives `anticipate` a strength of
+`0.35` and `overshoot` a strength of `0.25`. For `cubic(0.25, 0.1, 0.25, 1)`,
+the arguments are the two control points in `x1, y1, x2, y2` order. Omit any
+trailing values to use the defaults shown. All other curves take no arguments.
 
 Every export target reads the same keys. Before a track's first key the joint
 holds that key's value. Closed `smooth` position and scale loops with a hold

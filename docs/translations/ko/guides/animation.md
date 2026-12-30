@@ -34,7 +34,9 @@ skeleton 바인딩은 **부모 관절 좌표계의 `parent_origin`**을 사용�
 
 회전은 도 단위 세 값(`vec3<degree>`), 위치는 모델 공간 오프셋(`vec3<unit>`), 크기는 양수 ratio 세 값(`vec3<ratio>`)이며 대상 관절의 `channels`에 해당 채널이 있어야 합니다.
 
-키마다 보간(`linear`, `step`, `smooth`, `ease_in`, `ease_out`, `ease_in_out`, `cubic`, `snap`, `anticipate`, `overshoot`, `bounce`, `elastic`, `catmullrom`)과 선택적 매개변수(예: `overshoot(strength = 1.4)`)를 명시합니다. 보간 단어는 값 뒤, 세미콜론 앞에 놓이며 회전 트랙은 쿼터니언 네이티브 SLERP로 베이크됩니다.
+키마다 보간(`linear`, `step`, `smooth`, `ease_in`, `ease_out`, `ease_in_out`, `cubic`, `snap`, `anticipate`, `overshoot`, `bounce`, `elastic`, `catmullrom`)을 명시합니다. 보간 단어는 값 뒤, 세미콜론 앞에 놓이며 회전 트랙은 쿼터니언 네이티브 SLERP로 베이크됩니다.
+
+곡선 인수는 순서대로 지정하는 비율 값입니다. `anticipate(0.35)`와 `overshoot(1.4)`에는 강도를 하나씩 지정할 수 있습니다. 강도를 생략하면 `anticipate`는 `0.35`, `overshoot`은 `0.25`를 사용합니다. `cubic(0.25, 0.1, 0.25, 1)`의 인수는 두 제어점의 좌표이며 순서는 `x1, y1, x2, y2`입니다. 뒤쪽 인수를 생략하면 예시의 기본값을 사용합니다. 나머지 곡선은 인수를 받지 않습니다.
 
 모든 내보내기 대상은 같은 키를 읽습니다. 트랙의 첫 키 이전에는 관절이 그 키의 값을 유지합니다. 시작과 끝 값이 같은 `smooth` 위치·스케일 반복 트랙은 첫 키 이전이나 마지막 키 이후에 유지 구간이 있으면 속도 0으로 그 구간에 진입하고 벗어나며, 키가 전체 길이를 채우는 닫힌 반복 트랙은 순환 접선을 유지합니다. 축별 변화가 `120deg` 이상인 회전 트랙이나 보간 방식이 섞인 트랙은 프레임 단위로 샘플링되어 glTF, Bedrock, GeckoLib, 미리보기가 모두 선언한 오일러 회전 방향을 따릅니다. 모든 키가 `step`인 트랙은 다시 샘플링하지 않습니다. Bedrock은 `step` 키를 `pre`/`post` 값으로 정확히 인코딩합니다. Minecraft 내보내기는 숫자 키와 Molang 키가 섞인 회전 트랙, 그리고 너무 짧아 `0.5deg` 이내로 따라갈 수 없는 선형 회전 구간을 거부합니다.
 

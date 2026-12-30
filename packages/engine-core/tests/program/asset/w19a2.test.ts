@@ -125,6 +125,40 @@ for (const [action, code] of [
 }
 
 const raised = 'pose raised { root.position = (0u, 2u, 0u); }';
+const reusable = forwardSource
+  .replace(
+    'export motion idle',
+    'tracks turn { track slot.rotation { key 0s = (0,0,0) linear; } } export motion idle',
+  )
+  .replace(/track root.rotation [^}]+}/, 'bind turn { slot=root; }');
+const layered = forwardSource.replace(
+  'track root.rotation',
+  raised + ' layer lift { at 0s pose raised linear; } track root.rotation',
+);
+for (const [source, curve, arg] of [
+  [forwardSource, 'linear(9)', '9'],
+  [forwardSource, 'overshoot(1.4,9)', '9'],
+  [forwardSource, 'catmullrom(1s)', '1s'],
+  [forwardSource, 'cubic(0,1,1,0,9)', '9'],
+  [reusable, 'anticipate(2s)', '2s'],
+  [layered, 'smooth(9)', '9'],
+] as const) {
+  const input = source.replace('linear;', curve + ';');
+  const bad = compile('fwd', input);
+  const offset = input.indexOf(curve) + curve.indexOf(arg);
+  assert.ok(!bad.ok && bad.diagnostics.some((d) => d.source?.start.offset === offset), curve);
+}
+const turn = (curve: string) => {
+  const result = compile('fwd', forwardSource.replace('linear;', curve + ';'));
+  assert.ok(result.ok, curve);
+  const clip = Object.values(result.products[0]!.model.animations)[0]!;
+  return Object.values(clip.channels)[0]!.keys;
+};
+assert.deepEqual(turn('catmullrom'), turn('smooth'));
+assert.deepEqual(turn('cubic'), turn('cubic(0.25, 0.1, 0.25, 1)'));
+assert.deepEqual(turn('anticipate'), turn('anticipate(0.35)'));
+assert.deepEqual(turn('overshoot'), turn('overshoot(0.25)'));
+assert.notDeepEqual(turn('overshoot(1.4)')[1]!.value, turn('overshoot(0.25)')[1]!.value);
 const localPoses = strides.replaceAll(
   'track root.rotation',
   raised + ' at 0s pose raised; track root.rotation',
