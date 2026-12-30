@@ -228,10 +228,16 @@ const componentEntry = (modules: Modules, decl: StdExport, name: string, retry =
       connects.push(`  connect host.${id} -> c0.${req.param};`);
     }
   }
-  const units = decl.requiredUnits
-    ?.map((p) => `${p} = ${sampleDimensions.get(p) ?? 12}u`)
-    .join('; ');
-  const use = `  use c0 : ${imports.ref(decl)} { ${units ? `${units}; ` : ''}${args.join(' ')} }`;
+  for (const [i, token] of decl.body.entries()) {
+    if (token.value !== 'param') continue;
+    const name = decl.body[i + 1]!.value;
+    const type = decl.body[i + 3]!.value;
+    if (type === 'unit' && decl.body[i + 4]?.value === ';')
+      args.push(`${name} = ${sampleDimensions.get(name) ?? 12}u;`);
+    if (type === 'vec3' && decl.body[i + 5]?.value === 'unit' && decl.body[i + 7]?.value === ';')
+      args.push(`${name} = (0u, 0u, 0u);`);
+  }
+  const use = `  use c0 : ${imports.ref(decl)} { ${args.join(' ')} }`;
   const used = retry ? componentUsedCharts(decl, module) : undefined;
   const covers: HostCover[] = !used
     ? []
