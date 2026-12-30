@@ -61,6 +61,8 @@ import { collectRootMeshes } from './helpers';
 import { createCloudVolumeUniforms, syncCloudVolumeUniforms } from './cloudVolume';
 import {
   createSkyMapMaterial,
+  createSkyMapTargets,
+  type SkyBakeLease,
   SKY_RADIANCE_UNIT,
   createSkyDome,
   createSkyDomeMaterial,
@@ -142,11 +144,6 @@ function buildSkyLutFragmentShader(worldSkyFrag: string): string {
   return `${LUT_UNIFORMS}\n${physical}\n${LUT_STAGE}\n${LUT_MAIN}\n`;
 }
 
-interface SkyBakeLease<T> {
-  readonly value: T;
-  release(): void;
-}
-
 type SkyUniformMap = THREE.ShaderMaterial['uniforms'];
 
 const createSkyLutMaterial = (uniforms: SkyUniformMap): THREE.ShaderMaterial =>
@@ -171,6 +168,8 @@ const createSkyUniformStubs = (uniforms: SkyUniformMap): SkyUniformMap => {
 
 interface RendererSkyBakePool {
   readonly studios: Map<string, StudioSky>;
+  activeMaps: number;
+  idleMap?: ReturnType<typeof createSkyMapTargets>;
   refs: number;
   generation: number;
   disposed: boolean;
@@ -189,6 +188,8 @@ const LIVE_SKY_BAKE_POOLS = new WeakMap<THREE.WebGLRenderer, RendererSkyBakePool
 function disposeSkyBakePoolIdle(pool: RendererSkyBakePool): void {
   for (const entry of pool.studios.values()) disposeStudioSky(entry);
   pool.studios.clear();
+  pool.idleMap?.dispose();
+  pool.idleMap = undefined;
   releaseSkyPrograms(pool);
 }
 
@@ -212,6 +213,7 @@ export function registerSkyBakeOwner(renderer?: THREE.WebGLRenderer): () => void
   if (!pool) {
     const next: RendererSkyBakePool = {
       studios: new Map(),
+      activeMaps: 0,
       refs: 0,
       generation: 0,
       disposed: false,
@@ -589,6 +591,22 @@ function readSkyRow(
   return read;
 }
 
+// A studio switch can overlap two live views. Only the last view returns its storage
+// to the renderer. The next dome starts with a full bake, independent of the look.
+function acquireSkyMap(pool?: RendererSkyBakePool) {
+  const value = pool?.idleMap ?? createSkyMapTargets(SKY_LUT_ROWS, SKY_LUT_COLUMNS);
+  if (!pool) return { value, release: value.dispose };
+  pool.idleMap = undefined;
+  pool.activeMaps++;
+  return {
+    value,
+    release() {
+      if (--pool.activeMaps === 0 && !pool.disposed) pool.idleMap = value;
+      else value.dispose();
+    },
+  };
+}
+
 interface StudioSky {
   readonly pass: ReturnType<typeof createSkyLutPass>;
   readonly row: Uint16Array;
@@ -904,6 +922,9 @@ function createWorldSkyLut(
   };
   return {
     attach: studio.attach,
+    acquireMap(renderer: THREE.WebGLRenderer) {
+      return acquireSkyMap(studio.value ? LIVE_SKY_BAKE_POOLS.get(renderer) : undefined);
+    },
     get studio() {
       return studio.value;
     },
@@ -1693,9 +1714,7 @@ export function createAshfoxWorldAtmosphere(
   const worldMaterialAerial = { ...aerial, ...sunVisUniforms, ...lampHazeUniforms };
   const skyU = createSkyUniforms(tuning, cloudVolumeUniforms, aerial, medium);
   const skyLut = createWorldSkyLut(skyU, aerial, () => lighting.clear());
-  const dome = createSkyDome(skyU, tuning.skyRadius, SKY_LUT_ROWS, SKY_LUT_COLUMNS, (drawing) =>
-    skyLut.ensureBaked(drawing),
-  );
+  const dome = createSkyDome(skyU, tuning.skyRadius, skyLut.acquireMap, skyLut.ensureBaked);
   const { sky } = dome;
   const skyFrame = createSkyFrame(dome, cloudVolumeUniforms, lampHazeUniforms, aerial);
   const hemi = { color: new THREE.Color(), groundColor: new THREE.Color(), intensity: 0 };

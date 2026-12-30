@@ -55,16 +55,39 @@ function captureSkyInputs(from: SkyInputs, to: SkyInputs) {
   }
 }
 
-function createDirectionalSky(inputs: SkyInputs, tableWidth: number, tableHeight: number) {
+export function createSkyMapTargets(tableWidth: number, tableHeight: number) {
   const atlas = skySlices(SKY_SIDE, SKY_SIDE);
   const terms = skySlices(tableWidth, tableHeight);
+  return {
+    atlas,
+    terms,
+    dispose() {
+      atlas.dispose();
+      terms.dispose();
+    },
+  };
+}
+
+export interface SkyBakeLease<T> {
+  readonly value: T;
+  release(): void;
+}
+
+type SkyMapLease = SkyBakeLease<ReturnType<typeof createSkyMapTargets>>;
+type AcquireSkyMap = (renderer: THREE.WebGLRenderer) => SkyMapLease;
+
+function createDirectionalSky(inputs: SkyInputs, acquire: AcquireSkyMap) {
+  let targets: SkyMapLease | undefined;
   const slice = { value: 0 };
   const bakeSlice = { value: 0 };
-  const common = { uSkyUnit: { value: SKY_RADIANCE_UNIT }, uSkyTerms: { value: terms.texture } };
+  const common = {
+    uSkyUnit: { value: SKY_RADIANCE_UNIT },
+    uSkyTerms: { value: null as THREE.Texture | null },
+  };
   const uniforms = {
     ...inputs,
     ...common,
-    uSkyMap: { value: atlas.texture },
+    uSkyMap: { value: null as THREE.Texture | null },
     uSkySlice: slice,
     uSunDir: { value: new THREE.Vector3() },
     uDirectNormal: { value: new THREE.Color() },
@@ -90,8 +113,9 @@ function createDirectionalSky(inputs: SkyInputs, tableWidth: number, tableHeight
   const release = () => {
     owner?.domElement?.removeEventListener('webglcontextlost', invalidate);
     owner = undefined;
-    atlas.dispose();
-    terms.dispose();
+    targets?.release();
+    targets = undefined;
+    uniforms.uSkyMap.value = common.uSkyTerms.value = null;
     invalidate();
   };
   const publish = () => {
@@ -110,6 +134,12 @@ function createDirectionalSky(inputs: SkyInputs, tableWidth: number, tableHeight
       owner.domElement?.addEventListener('webglcontextlost', invalidate);
     }
     if (!cut && !pending) return;
+    if (!targets) {
+      targets = acquire(renderer);
+      uniforms.uSkyMap.value = targets.value.atlas.texture;
+      common.uSkyTerms.value = targets.value.terms.texture;
+    }
+    const { atlas, terms } = targets.value;
     const next = (current + 1) % 3;
     const start = cut ? 0 : strip;
     const end = cut ? SKY_STRIPS : start + 1;
@@ -166,11 +196,10 @@ function createDirectionalSky(inputs: SkyInputs, tableWidth: number, tableHeight
 export function createSkyDome(
   inputs: SkyInputs,
   radius: number,
-  tableWidth: number,
-  tableHeight: number,
+  acquire: AcquireSkyMap,
   fillTable: (renderer: THREE.WebGLRenderer) => void,
 ) {
-  const map = createDirectionalSky(inputs, tableWidth, tableHeight);
+  const map = createDirectionalSky(inputs, acquire);
   const material = createSkyDomeMaterial(map.uniforms);
   const envMaterial = createSkyMaterial(map.uniforms);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 16), material);
