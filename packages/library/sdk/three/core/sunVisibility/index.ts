@@ -1,4 +1,4 @@
-import { STOCK_QUALITY } from '../../../spec/quality';
+import { STOCK_QUALITY, type SunVisibilityTierSpec } from '../../../spec/quality';
 import * as THREE from 'three';
 import {
   compileWorldPass,
@@ -14,7 +14,6 @@ import {
   SUN_VISIBILITY_SHAFT_ANISOTROPY_G,
   SUN_VISIBILITY_SHAFT_EXTINCTION,
   SUN_VISIBILITY_SHAFT_MAX_DIST_M,
-  type SunVisibilityTierSpec,
 } from '../../../spec/sunVisibility/index';
 import type { ThreeCsm } from '../adapter';
 import { sunDepthRevision } from '../worldCascades';
