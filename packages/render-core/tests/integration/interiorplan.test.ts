@@ -287,7 +287,14 @@ export async function run({ look, cases }) {
       root.add(mesh);
     }
     const emitter = new THREE.PointLight('#ffb46b', lamp);
-    if (effect) {
+    if (effect === 'pane') {
+      const glass = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.5, roughness: 0.1 });
+      glass.userData.ashfoxPane = true;
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.85), glass);
+      pane.position.set(-0.48, 1.5, -0.985);
+      root.add(pane);
+      scene.getObjectByName('ashfoxWorldSunLight').visible = false;
+    } else if (effect) {
       const glow = new THREE.MeshBasicMaterial({
         color: 0x00ffff, opacity: 0.5,
       });
@@ -322,7 +329,7 @@ export async function run({ look, cases }) {
     const probes = scene.children.find((child) => child.isLightProbeGrid).boundingBox;
     const lit = { exposure, peak: Math.max(...green), mean: green.reduce((a, b) => a + b, 0) / green.length };
     const alpha = green.map((_, i) => THREE.DataUtils.fromHalfFloat(half[i * 4 + 3]));
-    return { ...lit, opaque: alpha.every(a => a === 1), covered: probes.containsBox(new THREE.Box3().setFromObject(root)) };
+    return { ...lit, pane: green[39 * 96 + 40], wall: green[58 * 96 + 26], opaque: alpha.every(a => a === 1), covered: probes.containsBox(new THREE.Box3().setFromObject(root)) };
   });
   studio.dispose();
   return rooms;
@@ -341,15 +348,18 @@ test('a sealed room is dark; an opening or an emitter lights it', async () => {
     [true, 0, [[1, 1, 1, 6.8, 9.1, 7.2]]],
     [true, 0, [], 'additive'],
     [true, 0, [], 'blend'],
+    [false, 0, [], 'pane'],
   ];
   type Light = {
     exposure: number;
     peak: number;
+    pane: number;
+    wall: number;
     mean: number;
     covered: boolean;
     opaque: boolean;
   };
-  const [sealed, opened, lamplit, wide, glow, surface] = await chrome.runBrowserModule<
+  const [sealed, opened, lamplit, wide, glow, surface, sky] = await chrome.runBrowserModule<
     Light[],
     object
   >(ROOM, { look, cases }, __dirname);
@@ -363,6 +373,11 @@ test('a sealed room is dark; an opening or an emitter lights it', async () => {
   assert.ok(
     matchesLayer(glow!, 2) && matchesLayer(surface!, 0.5),
     'half coverage over an opaque wall preserves HDR emission and ordinary surface colour',
+  );
+  // Direct sun and lamps off. Measure the reflection and the side wall lit through the window.
+  assert.ok(
+    Math.abs(sky!.pane - 0.218) < 0.02 && Math.abs(sky!.wall - 2.8e-6) < 1e-6,
+    `sky: ${sky!.pane} ${sky!.wall}`,
   );
   // A boarded window with the lamp out is the control of both pairs.
   assert.ok(sealed!.peak < opened!.peak / 100, `opening: ${sealed!.peak} ${opened!.peak}`);
