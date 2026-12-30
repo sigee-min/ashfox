@@ -373,6 +373,22 @@ const defaultValue = (
   return parseValueText(text, name, spec, span, ctx.diags, ctx.fail);
 };
 
+function checkNeeds(
+  kind: string,
+  schema: Readonly<Record<string, WorldFieldSpec>>,
+  fields: Readonly<Record<string, ParsedWorldField>>,
+  fail: DiagSink,
+) {
+  for (const [name, field] of Object.entries(fields)) {
+    const spec = schema[name];
+    for (const need of spec?.needs ?? []) {
+      if (Object.hasOwn(fields, need)) continue;
+      const msg = `The ${kind} block sets ${name}, which also needs ${need}.`;
+      fail('world.missing-field', msg, field.span, `Add ${need} = <value>; beside ${name}.`);
+    }
+  }
+}
+
 const resolveFields = (
   ctx: ResolveCtx,
   readers: Readonly<Record<WorldFieldValueKind, Reader>>,
@@ -384,11 +400,6 @@ const resolveFields = (
   const output: Record<string, unknown> = {};
   for (const [name, spec] of Object.entries(schema)) {
     const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
-    for (const need of field ? (spec.needs ?? []) : []) {
-      if (Object.hasOwn(fields, need)) continue;
-      const msg = `The ${kind} block sets ${name}, which also needs ${need}.`;
-      ctx.fail('world.missing-field', msg, field!.span, `Add ${need} = <value>; beside ${name}.`);
-    }
     const raw = field?.value ?? defaultValue(ctx, schema, fields, name, span);
     if (!raw) {
       if (spec.required && !field) {
@@ -445,6 +456,7 @@ export const resolvePackFields = (
 ) => {
   const none = new Map<string, never>();
   const ctx = { diags, fail, packs: none, imports: {}, symbols: none, blockMm: 1 };
+  checkNeeds(kind, WORLD_PACK_TABLE[kind], fields, fail);
   return resolveFields(ctx, PACK_READERS, WORLD_PACK_TABLE[kind], kind, fields, span);
 };
 
@@ -457,6 +469,7 @@ const runRules = (
   span: SourceSpan,
   fail: DiagSink,
 ) => {
+  checkNeeds(kind, fieldsForBlock(kind), fields, fail);
   for (const rule of WORLD_BLOCK_RULES) {
     if (rule.kind === kind) rule.check({ kind, name, fields, resolved, bySymbol, span, fail });
   }
@@ -621,7 +634,9 @@ export const resolveWorldIntent = (
       };
       const readers =
         b.kind === 'preview' ? PREVIEW_READERS : b.kind === 'at' ? POSITION_READERS : READERS;
-      return resolveFields(ctx, readers, statementFields(b.kind), b.kind, b.fields, b.span);
+      const schema = statementFields(b.kind);
+      if (b.kind === 'volume' || b.kind === 'district') checkNeeds(b.kind, schema, b.fields, fail);
+      return resolveFields(ctx, readers, schema, b.kind, b.fields, b.span);
     },
     report,
     failed: () => diags.length > 0,
