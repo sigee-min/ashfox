@@ -125,6 +125,15 @@ for (const name of ['hero_LOD1', 'hero']) {
       group.meshes.map((m) => m.instanceMatrix.array[12]),
       [3, 0],
     );
+    group.setTransform(0, [1, 2, 3], [0, 0, Math.PI / 2], [2, 1, 1]);
+    group.commit();
+    assert.deepEqual(
+      group.meshes.map((m) => Array.from(m.instanceMatrix.array.slice(12, 15))),
+      [
+        [1, 8, 3],
+        [1, 2, 3],
+      ],
+    );
     group.dispose();
   }
 }

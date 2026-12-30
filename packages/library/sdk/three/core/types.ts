@@ -337,7 +337,7 @@ export interface AshfoxCrowdOptions {
   readonly batBuffer?: ArrayBuffer | Uint16Array;
 }
 
-export interface AshfoxCrowdHandle {
+export interface AshfoxCrowdHandle extends AshfoxInstancedGroup {
   /** Mount a player at the current sample. The crowd retains ownership of the clock. */
   promote(
     index: number,
@@ -353,21 +353,8 @@ export interface AshfoxCrowdHandle {
         readonly individual: boolean;
       })
     | undefined;
-  readonly id: string;
-  readonly root: THREE.Group;
-  readonly meshes: readonly THREE.InstancedMesh[];
   readonly capacity: number;
-  readonly count: number;
-  /** Visible nonempty draw ranges under this root for one main pass, before camera culling. */
-  readonly drawCalls: number;
   readonly clipNames: readonly string[];
-  setMatrix(index: number, matrix: THREE.Matrix4): void;
-  setTransform(
-    index: number,
-    position: readonly [number, number, number],
-    rotation?: readonly [number, number, number],
-    scale?: readonly [number, number, number],
-  ): void;
   play(index: number, clipName: string, opts?: AshfoxCrowdPlayOptions): boolean;
   /**
    * Subtle per-instance tint multiplier (linear RGB, each channel clamped to 0.72..1) applied in
@@ -376,8 +363,6 @@ export interface AshfoxCrowdHandle {
   setInstanceColor(index: number, r: number, g: number, b: number): void;
   setCount(count: number): void;
   update(dt: number): void;
-  commit(): void;
-  dispose(): void;
 }
 
 export type AshfoxActorLifecycleState = 'alive' | 'dying' | 'dead' | 'despawning' | 'disposed';
