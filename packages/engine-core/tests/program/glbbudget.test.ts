@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from 'three';
+import { Quaternion, Ray, Vector3 } from 'three';
 import { bipedSource, compileActors } from '../support/actors';
 import { decodePrimitive, parseGlb, readAccessor, type GlbDoc } from '../support/glb';
 import assert from 'node:assert/strict';
@@ -181,7 +181,20 @@ for (const model of [deck, ...showcase.products]) {
   assert.ok(model.kind === 'model');
   registerTest(
     exportModelProductToGlb(model, { exportOptions: { hooks: model.hooks } }).then(({ bytes }) => {
-      const { nodes } = parseGlbContainer<GltfDocument>(bytes)!.gltf;
+      const { doc, bin } = parseGlb(bytes);
+      const { nodes } = doc;
+      if (model.entry.entryName === 'orchard_automaton') {
+        const node = nodes.find((n) => n.extras?.ashfoxTier === 1)!;
+        const { positions, indices } = decodePrimitive(doc, bin, node, 0);
+        const ray = new Ray(new Vector3(-6.3 / 16, 0.4, -1), new Vector3(0, 0, 1));
+        const at = (i: number) => new Vector3().fromArray(positions, 3 * indices[i]!);
+        const depths = [];
+        for (let i = 0; i < indices.length; i += 3) {
+          const hit = ray.intersectTriangle(at(i), at(i + 1), at(i + 2), true, new Vector3());
+          if (hit) depths.push(Math.round(hit.z * 16));
+        }
+        assert.deepEqual(depths, [-2]);
+      }
       if (model === deck) assert.ok(nodes.some((n) => n.name === 'hitzone_deck'));
       assert.ok(nodes.some((n) => n.extras?.ashfoxTier === 2 && n.skin !== undefined));
       assert.ok(evaluateGlbPerformance(bytes, model.budget).passed, model.entry.entryName);
@@ -284,8 +297,17 @@ for (const gap of [0, 2, 'rails', 'pegs', 'meander'] as const) {
       }),
     );
 }
+const front = (xyz: Vector3[], x: number, y: number) => {
+  const ray = new Ray(new Vector3(x, y, -20), new Vector3(0, 0, 1));
+  let z = Infinity;
+  for (let i = 0; i < xyz.length; i += 3) {
+    const hit = ray.intersectTriangle(xyz[i]!, xyz[i + 1]!, xyz[i + 2]!, false, new Vector3());
+    if (hit) z = Math.min(z, hit.z);
+  }
+  return z;
+};
 const limbs = ['left_arm', 'right_arm', 'left_leg', 'right_leg'];
-for (const row of [2, 4, 6, 'direct', 'leaf', 'lost'] as const) {
+for (const row of [2, 4, 6, 'direct', 'leaf', 'lost', 'paint'] as const) {
   const count = typeof row === 'number' ? row : 0;
   const joints = count ? limbs : [...limbs, 'left_hand', 'right_hand'];
   const poses = [
@@ -326,16 +348,30 @@ for (const row of [2, 4, 6, 'direct', 'leaf', 'lost'] as const) {
       bones.set(side + '_arm', block(15));
       bones.set(side + '_hand', row === 'direct' ? block(8) : `bone mount_${side}{${block(8)}}`);
     }
-  const source = body
-    .replace('profile = creature;', 'profile = creature;budget_profile=rigged_medium;')
-    .replace(
-      'settings {',
-      `
-surface Crown { material=opaque;texture atlas {density=2;atlas=(128px,128px);background=bg;background_alpha=255;palette{bg=#101010;t=(#555555,#888888,#bbbbbb);}chart h {layout=box;fill=t;}chart s {layout=box;fill=t;}}}
+  const source =
+    row === 'paint'
+      ? bipedSource(
+          'BipedSkeleton',
+          'b',
+          'import "std/model/motion/humanoid/lifecycle" as life; motions=[consume_item = life.biped_consume_item];',
+        ).replace(
+          'Haircut {',
+          'Haircut {length = 7u; crop = 5u; part = -1u; sweep = -3.75u; drop = 2u;',
+        )
+      : body
+          .replace('profile = creature;', 'profile = creature;budget_profile=rigged_medium;')
+          .replace(
+            'settings {',
+            `
+surface Crown { material=opaque;texture atlas {${
+              loadStdLibsCached()
+                .get('std/model/anatomy/expedition')!
+                .match(/density[^{}]+?(?=background)/)![0]
+            }background=bg;background_alpha=255;palette{bg=#101010;t=(#555555,#888888,#bbbbbb);}chart h {layout=box;fill=t;}chart s {layout=box;fill=t;}}}
 component Crest {requires rig sk:biped.BipedRig;requires surface sf:Crown;${[...bones.keys()].map((b) => `bind bone ${b} to sk.${b};`).join(' ')}
 geometry{${[...bones].map(([b, parts]) => `bone ${b}{${parts}}`).join(' ')}}}
 use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
-    );
+          );
   const emit = exportModelProductToGlb(compileActors({ b: source })[0]!);
   if (row === 'lost') registerTest(assert.rejects(emit, /LOD2 .*_arm Z endpoint error .* at pose/));
   else if (count === 6) registerTest(assert.rejects(emit, /"b".*LOD2.*horn.*60/));
@@ -351,6 +387,7 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
             ]),
           );
           const tips = new Map<number, Vector3>();
+          let paint = 0;
           for (const tier of [0, 1, 2]) {
             const n = doc.nodes.find((n) => n.extras?.ashfoxTier === tier)!;
             const xyz = doc.meshes[n.mesh!]!.primitives.flatMap((_, j) => {
@@ -359,6 +396,15 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
                 new Vector3().fromArray(positions, i * 3).multiplyScalar(16),
               );
             });
+            if (row === 'paint') {
+              if (!tier) paint = front(xyz, 1.5, 27);
+              for (const x of [-2, 0, 2])
+                assert.ok(tier === 2 || front(xyz, x, x ? 5 : 17) < Infinity);
+              if (tier === 1) assert.ok(Math.abs(paint - front(xyz, 1.5, 27)) < 0.01);
+              if (tier === 2)
+                assert.ok(doc.meshes[n.mesh!]!.primitives[0]!.attributes.TEXCOORD_0 !== undefined);
+              continue;
+            }
             if (count === 4)
               for (const x of [-4, 3, -2, 1])
                 assert.ok(xyz.some((p) => Math.abs(p.x - x) < 0.01 && p.y > 36));
@@ -389,7 +435,7 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
       }),
     );
 }
-const cases = ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 'tight'];
+const cases = ['flight', 'compact', 'overflow', 'lost', 'root', 'wing', 'tight', 'hinge', 'visor'];
 for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
   const charts = [],
     rig = [],
@@ -409,10 +455,35 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
   ] as const;
   const tailed = variant === 'tail';
   const paws = variant === 'paws';
-  const middle = ['root', 'wing', 'tight'].includes(variant);
+  const middle = ['root', 'wing', 'tight', 'hinge', 'visor'].includes(variant);
   const driver = variant === 'root' ? 'root' : 'wing';
   const separate = driver === 'wing';
+  const hinge = variant === 'hinge';
+  const visor = variant === 'visor';
   const panel = [
+    ['root', 'none', -8, 0, -4, 8, 12, 10],
+    ['wing', 'root', 4, 4, 0, 6, 24, 4],
+    ['link', 'wing', 0, 6, 0, 4, 2, 4],
+    ['beam', 'wing', -4, 28, 0, 40, 6, 4],
+    ['rim', 'wing', 30, 10, 0, 6, 18, 4],
+    ['rail', 'wing', 10, 10, 0, 20, 6, 4],
+    ['step', 'wing', 15, 34, 0, 15, 4, 4],
+    ...(visor
+      ? ([
+          ['head', 'wing', 10, 38, 0, 12, 9, 6],
+          ['mask', 'wing', 10, 40, -1, 12, 4, 1],
+          ['brow', 'wing', 10, 44, -2, 12, 2, 2],
+          ['eyeL', 'wing', 12, 41, -2, 2, 2, 1],
+          ['eyeR', 'wing', 18, 41, -2, 2, 2, 1],
+        ] as const)
+      : []),
+    ['float', 'wing', 44, 20, 0, 4, 8, 4],
+    ...Array.from(
+      { length: 10 },
+      (_, i) => ['pin' + i, 'wing', i * 3, 28, 4, 3, 6, i ? 2 : 3] as const,
+    ),
+  ] as const;
+  const slabs = [
     ...(separate
       ? ([
           ['root', 'none', -6, 0, 0, 6, 8, 10],
@@ -434,7 +505,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
   );
   const hand = tailed ? 0 : 84;
   const held = variant === 'held';
-  const sampleRows = meter ? instrument : middle ? panel : undefined;
+  const sampleRows = meter ? instrument : hinge || visor ? panel : middle ? slabs : undefined;
   for (const s of sampleRows ? [0] : [0, -1, 1]) {
     const rows = s
       ? ([
@@ -480,7 +551,10 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
       const role = ['head', 'root'].includes(id) ? id : id === 'torso' ? 'spine' : 'prop';
       const angle =
         middle && id === driver ? -12 : variant === 'lost' && id === 'torso' ? 45 : s * pitch;
-      charts.push(`chart c${id}{layout=box;fill=b;pattern gradient{to=g;axis=y;soft=0.2;}}`);
+      const ink = id === 'mask' ? 'dark' : id.startsWith('eye') ? 'g' : undefined;
+      charts.push(
+        `chart c${id}{layout=box;fill=${ink ? ink + ';' : 'b;pattern gradient{to=g;axis=y;soft=0.2;}'}}`,
+      );
       rig.push(
         `joint ${id}{parent=${parent};role=${tail || name === 'panel' ? 'tail' : turn && name === 'elbow' ? 'lower_limb' : role};channels=${meter && id === 'arm' ? 'scale' : 'rotation'};}`,
       );
@@ -535,7 +609,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
     settings{density=16;forward=north;profile=${meter ? 'prop' : 'creature;budget_profile=' + (middle || paws || held ? 'rigged_medium' : 'rigged_large')};}
     resource Frame:rig_contract{${rig.join(' ')}}
     skeleton Bones:Frame{${binds.join(' ')}} skeleton=Bones;
-    surface Coat{material=opaque;texture atlas{background=bg;background_alpha=255;palette{bg=#101010;b=(#156979,#3CA4B1,#9ADBDA);g=(#B65F1B,#FFBB40,#FFE997);}${charts.join(' ')}${middle ? '' : 'chart gold{layout=box;fill=g;}'}}}
+    surface Coat{material=opaque;texture atlas{background=bg;background_alpha=255;palette{bg=#101010;dark=(#070707,#101010,#191919);b=(#156979,#3CA4B1,#9ADBDA);g=(#B65F1B,#FFBB40,#FFE997);}${charts.join(' ')}${middle ? '' : 'chart gold{layout=box;fill=g;}'}}}
     component Body{requires rig sk:Frame;requires surface sf:Coat;${links.join(' ')}geometry{${parts.join(' ')}}}
     use body:Body{sk=Frame;sf=Coat;}
     motion pose:Frame{purpose=action;duration=1s;fps=24;loop=hold_on_last_frame;rest_relative=true;${tracks.join(' ')}} motions=[pose=pose];
@@ -599,10 +673,33 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
           }
           return;
         }
+        if (visor) {
+          pose.clear();
+          for (const tier of [0, 1])
+            for (const x of [13, 16, 19])
+              assert.ok(
+                Math.abs(front(points(tier), x, 42) + (x === 16 ? 1 : 2)) < 0.01,
+                `tier ${tier} at ${x}`,
+              );
+          return;
+        }
+        if (hinge) {
+          assert.ok(metrics.lod2Triangles <= 60);
+          for (const pitch of [0, -12]) {
+            pose.set(driver, rotation(pitch));
+            for (const tier of [0, 1, 2]) {
+              const vertices = points(tier).map((v) => v.applyQuaternion(rotation(-pitch)));
+              const solid = (x: number, y: number) => Number.isFinite(front(vertices, x, y));
+              assert.ok(solid(2, 7) && solid(6, 7) && solid(20, 36) && solid(46, 23));
+              assert.ok(!solid(20, 20) && !solid(6, 36) && !solid(40, 23));
+            }
+          }
+          return;
+        }
         if (middle) {
           assert.deepEqual(
             [metrics.triangles, metrics.lod1Triangles, metrics.lod2Triangles],
-            separate ? [120, 60, 24] : [96, 48, 12],
+            separate ? [120, 60, 32] : [96, 48, 24],
           );
           const support = new Vector3(separate ? -6 : 0, 0, 0);
           for (const pitch of [0, -6, -12]) {
