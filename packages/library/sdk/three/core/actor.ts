@@ -780,7 +780,7 @@ function applyPose(eng: LayerEngine) {
 
 type CueContext = Pick<
   LayerEngine,
-  'root' | 'fixed' | 'listeners' | 'actorTime' | 'generation' | 'cueOwner' | 'vPos' | 'vDir'
+  'root' | 'fixed' | 'listeners' | 'cueOwner' | 'vPos' | 'vDir'
 > & { services?: Pick<AshfoxServices, 'spawnVfx' | 'playSound'> };
 
 type StateCue = ModelStates['transitions'][number]['cues'][number];
@@ -895,11 +895,12 @@ export function bindModelStates(
 
 const emitEngineCue = (
   eng: CueContext,
+  clock: LayerSlot | LayerEngine,
   cue: BoundCue,
-  slot?: LayerSlot,
   cycle = 0,
   reason?: AshfoxCueEvent['reason'],
 ): void => {
+  const slot = 'layer' in clock ? clock : undefined;
   if (slot && cue.edge === 'open') {
     slot.openCycle = cycle;
     slot.open.set(cue.eventId, cue);
@@ -918,11 +919,11 @@ const emitEngineCue = (
     semantic: cue.semantic,
     foot: cue.foot,
     kind: cue.kind,
-    time: slot ? cue.phase * slot.duration : eng.actorTime,
+    time: 'layer' in clock ? cue.phase * clock.duration : clock.actorTime,
     layer: slot?.layer ?? 'full',
     eventId: cue.eventId,
     instance: eng.root.uuid,
-    generation: slot?.generation ?? eng.generation,
+    generation: clock.generation,
     cue: slot?.sourceClip
       ? { clip: slot.sourceClip.name, cycle, phase: cue.phase, edge: cue.edge }
       : undefined,
@@ -965,12 +966,12 @@ const reconcile = (
   slot.ownsCues = !!after;
   for (const [id, cue] of slot.open) {
     if (cycle !== slot.openCycle || !after?.has(id))
-      emitEngineCue(eng, { ...cue, edge: 'close', phase }, slot, slot.openCycle, reason);
+      emitEngineCue(eng, slot, { ...cue, edge: 'close', phase }, slot.openCycle, reason);
     if (revision !== slot.revision) return;
   }
   if (!after) return;
   for (const [id, cue] of after) {
-    if (!slot.open.has(id)) emitEngineCue(eng, { ...cue, phase }, slot, cycle, reason);
+    if (!slot.open.has(id)) emitEngineCue(eng, slot, { ...cue, phase }, cycle, reason);
     if (revision !== slot.revision) return;
   }
 };
@@ -1111,7 +1112,7 @@ function drainActorCues(eng: LayerEngine) {
       for (const layer of eng.order) eng.layers[layer]!.queued = false;
       return;
     }
-    emitEngineCue(eng, slot.cues[slot.cursor++]!, slot, slot.edgeCycle);
+    emitEngineCue(eng, slot, slot.cues[slot.cursor++]!, slot.edgeCycle);
   }
 }
 
@@ -1274,7 +1275,7 @@ function enterLayerCues(eng: CueContext, slot: LayerSlot, phaseMatch: boolean, r
     slot.ownsCues = true;
     for (const cue of slot.cues) {
       if (cue.phase !== 0 || revision !== slot.revision) break;
-      emitEngineCue(eng, cue, slot);
+      emitEngineCue(eng, slot, cue);
     }
   }
 }
@@ -1341,7 +1342,7 @@ export function deliverCrowdLayer(
   if (operation === 'start')
     return enterLayerCues(eng, slot, !!(slot.time || slot.cycle), slot.revision);
   while (nextEdge(slot) !== Infinity)
-    emitEngineCue(eng, slot.cues[slot.cursor++]!, slot, slot.edgeCycle);
+    emitEngineCue(eng, slot, slot.cues[slot.cursor++]!, slot.edgeCycle);
   slot.queued = false;
 }
 
@@ -1810,7 +1811,7 @@ export function createActorInstance(
         if (targetMeta?.breakSound)
           void services.playSound(targetMeta.breakSound, root, eng.cueOwner);
       }
-      emitEngineCue(eng, {
+      emitEngineCue(eng, eng, {
         kind: 'event',
         eventId: 'damage_state',
         semantic: 'event',
