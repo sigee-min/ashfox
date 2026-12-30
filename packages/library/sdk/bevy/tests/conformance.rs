@@ -849,7 +849,21 @@ fn client_gltf_label_helper_and_exit_cleanup() {
                     w.query::<(&mut Act, &mut Ap)>().get_mut(w, host).unwrap();
                 let play = actor.play("idle", default(), &cache, &mut player);
                 assert_eq!(play.is_ok(), listed);
+                if listed {
+                    for (t, word) in [(0.5, 9), (1., 18), (1.5, 0), (2., 0), (0.5, 9)] {
+                        actor.seek_layer(ActorLayer::FULL, t, &mut player).unwrap();
+                        assert_eq!(actor.paint_word(), Some(word));
+                    }
+                }
             });
+            if listed {
+                let graph = w.get::<Act>(host).unwrap().graph_key().clone();
+                assert!(set_motions(w, host, &[sets[0].clone(), sets[0].clone()]).is_err());
+                let actor = w.get::<Act>(host).unwrap();
+                assert_eq!(actor.graph_key(), &graph);
+                assert_eq!(actor.paint_word(), Some(9));
+                assert_eq!(actor.layer_state(ActorLayer::FULL).time, 0.5);
+            }
         }
         let id = sets[0].id();
         drop(sets);

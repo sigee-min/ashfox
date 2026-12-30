@@ -97,7 +97,7 @@ fn accessor(doc: &Value, bytes: &[u8], id: &Value, width: usize) -> Result<Vec<V
 fn chunk<'a>(bytes: &mut &'a [u8], kind: &[u8]) -> Result<&'a [u8]> {
     let header = bytes.get(..8).ok_or("missing GLB chunk")?;
     let size = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
-    if &header[4..] != kind || size % 4 != 0 || size > bytes.len() - 8 {
+    if &header[4..] != kind || !size.is_multiple_of(4) || size > bytes.len() - 8 {
         return Err("invalid GLB chunk".into());
     }
     let (data, rest) = bytes[8..].split_at(size);
@@ -161,18 +161,21 @@ pub fn read_motion(bytes: &[u8]) -> Result<Rig> {
             }
         }
     }
-    let set = read_document(&doc, bin, vec![])?;
+    let set = decode(&doc, bin, vec![], true)?;
     if set.clips.is_empty()
         || set
             .clips
             .iter()
-            .any(|c| c.actions.is_empty() || c.tracks.is_empty() || !c.paint.is_empty())
+            .any(|c| c.actions.is_empty() || c.tracks.is_empty() && c.paint.is_empty())
     {
         return Err("invalid motion clips".into());
     }
     Ok(set)
 }
 pub fn read_document(doc: &Value, bin: &[u8], zones: Vec<GameHitZone>) -> Result<Rig> {
+    decode(doc, bin, zones, false)
+}
+fn decode(doc: &Value, bin: &[u8], zones: Vec<GameHitZone>, motion: bool) -> Result<Rig> {
     let bin = if let Some(buffer) = doc["buffers"].get(0) {
         if buffer.get("uri").is_some() {
             return Err("external animation buffer".into());
@@ -202,8 +205,7 @@ pub fn read_document(doc: &Value, bin: &[u8], zones: Vec<GameHitZone>) -> Result
     let channels = Channels {
         doc,
         bin,
-        nodes,
-        parents: &parents,
+        paint: bind_patches(nodes, &parents, &joint, motion, &mut rig)?,
         joint: &joint,
     };
     channels.bind(&mut rig)?;
@@ -354,11 +356,74 @@ fn validate_grips(rig: &Rig, nodes: &[Value]) -> Result<()> {
     }
     Ok(())
 }
+// A locator's ashfoxId is its qualified slot and variant. Only the model
+// assigns selector bits, including the zero choice for the original face.
+fn bind_patches(
+    nodes: &[Value],
+    parents: &[Option<usize>],
+    joints: &[Option<usize>],
+    motion: bool,
+    rig: &mut Rig,
+) -> Result<HashMap<usize, (usize, PaintTarget)>> {
+    let mut paint = HashMap::new();
+    let mut ids = HashSet::new();
+    let mut masks = HashMap::new();
+    let mut used = 0;
+    let mut choices = HashSet::new();
+    for (i, node) in nodes.iter().enumerate() {
+        let extras = &node["extras"];
+        let patch = extras.get("ashfoxPatch");
+        if patch.is_none() && (!motion || extras.get("ashfoxId").is_none()) {
+            continue;
+        }
+        let Some(j) = parents[i].and_then(|p| joints[p]) else {
+            continue;
+        };
+        let joint = &rig.joints[j];
+        if joints[i].is_some() || joint.id.is_none() {
+            return Err("invalid expression owner".into());
+        }
+        let target = if motion {
+            let id = text(&extras["ashfoxId"])?;
+            if patch.is_some() || !joint.data["motionChannels"].is_array() || !ids.insert(id) {
+                return Err("invalid motion expression".into());
+            }
+            PaintTarget::Required(id.to_owned())
+        } else {
+            let choice: PaintChoice =
+                serde_json::from_value(patch.unwrap().clone()).map_err(|e| e.to_string())?;
+            let PaintChoice { mask, value } = choice;
+            if value & !mask != 0 {
+                return Err("invalid expression choice".into());
+            }
+            if joint.data["motionChannels"].is_array() {
+                let id = text(&extras["ashfoxId"])?;
+                let (slot, _) = id.rsplit_once('/').ok_or("missing expression slot")?;
+                if !choices.insert((slot, value)) {
+                    return Err("ambiguous expression choice".into());
+                }
+                if let Some(prev) = masks.insert(slot, (j, mask)) {
+                    if prev != (j, mask) {
+                        return Err("inconsistent expression slot".into());
+                    }
+                } else if used & mask != 0 {
+                    return Err("overlapping expression slots".into());
+                }
+                used |= mask;
+                if rig.patches.insert(id.to_owned(), (j, choice)).is_some() {
+                    return Err("ambiguous expression target".into());
+                }
+            }
+            PaintTarget::Bound(choice)
+        };
+        paint.insert(i, (j, target));
+    }
+    Ok(paint)
+}
 struct Channels<'a> {
     doc: &'a Value,
     bin: &'a [u8],
-    nodes: &'a [Value],
-    parents: &'a [Option<usize>],
+    paint: HashMap<usize, (usize, PaintTarget)>,
     joint: &'a [Option<usize>],
 }
 impl Channels<'_> {
@@ -427,8 +492,7 @@ impl Channels<'_> {
         let Self {
             doc,
             bin,
-            nodes,
-            parents,
+            ref paint,
             joint,
         } = *self;
         let mut seen = HashSet::new();
@@ -468,13 +532,19 @@ impl Channels<'_> {
             {
                 return Err("invalid sample times".into());
             }
-            if let Some(patch) = nodes.get(i).and_then(|n| n["extras"].get("ashfoxPatch")) {
-                let p = parents[i]
-                    .and_then(|p| joint[p])
-                    .ok_or("unbound expression")?;
+            if let Some((p, target)) = paint.get(&i) {
+                if path != Path::Scale
+                    || !step
+                    || values.iter().any(|v| {
+                        let scale = v.truncate();
+                        scale != Vec3::ZERO && scale != Vec3::ONE
+                    })
+                {
+                    return Err("invalid expression channel".into());
+                }
                 clip.paint.push((
-                    p,
-                    patch.clone(),
+                    *p,
+                    target.clone(),
                     times
                         .into_iter()
                         .zip(values)

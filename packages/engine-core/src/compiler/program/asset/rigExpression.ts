@@ -264,6 +264,26 @@ export const validateMotionExpressionRefs = (
   return diagnostics;
 };
 
+// Shared clips require only the authored variants and the slot's neutral choice.
+// Extra artwork on one model must not become a dependency of every other model.
+function requiredSlots(
+  slots: ExpressionSlots,
+  specs: readonly LocatedExpression[],
+): ExpressionSlots {
+  return new Map(
+    specs.map(({ slot, entries }) => {
+      const variants = new Set(entries.map((e) => e.variant));
+      return [
+        slot,
+        (slots.get(slot) ?? []).map((binding) => ({
+          ...binding,
+          nodes: binding.nodes.filter((n) => n.variant === binding.rest || variants.has(n.variant)),
+        })),
+      ];
+    }),
+  );
+}
+
 export const planMotionExpressions = (
   motionKeysUsed: number,
   slots: ExpressionSlots,
@@ -275,7 +295,7 @@ export const planMotionExpressions = (
   for (const [id, specs] of Object.entries(schedules)) {
     const plan = planExpressionChannels(
       specs,
-      slots,
+      animations[id]!.motionSet ? requiredSlots(slots, specs) : slots,
       remaining,
       animations[id]!.durationSeconds,
       id,

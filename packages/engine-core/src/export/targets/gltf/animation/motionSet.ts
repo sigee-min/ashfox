@@ -7,13 +7,12 @@ import { buildGlb } from '../mesh/glb';
 import { buildRestMaps } from '../scene';
 import { compileGltfAnimations } from './animation';
 
-function motionTargets(
+function appendAnchors(
   model: GltfDocument,
-  nodes: GltfNode[],
+  targets: GltfNode[],
   index: Map<string, number>,
   anchors: Set<string>,
 ) {
-  const targets = nodes.map((n) => ({ ...n, ...(n.children && { children: [...n.children] }) }));
   for (const id of anchors) {
     const matches = model.nodes.filter((n) => n.extras?.ashfox?.hook?.id === id);
     if (index.has(id) && !matches.length) continue;
@@ -31,7 +30,6 @@ function motionTargets(
       extras: { ashfox: { hook: { kind: 'anchor', id } } },
     });
   }
-  return targets;
 }
 function motionSkeleton(model: GltfDocument) {
   const nodes: GltfNode[] = [];
@@ -57,21 +55,37 @@ function motionSkeleton(model: GltfDocument) {
   });
   return { nodes, nodeIndexById, roots };
 }
-function requiredMotionAnchors(
+function motionTargets(
+  doc: ExportAdaptedDocument,
+  model: GltfDocument,
   selected: ExportAdaptedDocument['animations'][string][],
-  nodes: GltfNode[],
-  nodeIndexById: Map<string, number>,
 ) {
+  const skeleton = motionSkeleton(model);
+  const { nodes, nodeIndexById } = skeleton;
   const anchors = new Set<string>();
+  const patches = new Set<string>();
   for (const clip of selected) {
-    for (const ch of Object.values(clip.channels)) {
-      const joint = nodes[nodeIndexById.get(ch.targetNodeId)!]?.extras?.ashfox;
-      if (!joint?.motionChannels?.includes(ch.property))
-        throw new Error('Unavailable motion target ' + ch.targetNodeId + '.' + ch.property);
+    for (const { targetNodeId: id, property } of Object.values(clip.channels)) {
+      const target = doc.scene.nodes[id]!;
+      if (target.kind === 'locator' && target.patch && property === 'scale') {
+        patches.add(id);
+      } else if (
+        !nodes[nodeIndexById.get(id)!]?.extras?.ashfox?.motionChannels?.includes(property)
+      ) {
+        throw new Error('Unavailable motion target ' + id + '.' + property);
+      }
     }
     for (const { anchor } of clip.cues ?? []) if (anchor) anchors.add(anchor);
   }
-  return anchors;
+  appendAnchors(model, nodes, nodeIndexById, anchors);
+  for (const id of [...patches].sort(compareText)) {
+    const parent = nodeIndexById.get(doc.scene.nodes[id]!.parentId!);
+    if (parent === undefined) throw new Error('Motion expression requires a joint: ' + id);
+    (nodes[parent]!.children ??= []).push(nodes.length);
+    nodeIndexById.set(id, nodes.length);
+    nodes.push({ extras: { ashfoxId: id } });
+  }
+  return skeleton;
 }
 export function motionFiles(
   doc: ExportAdaptedDocument,
@@ -82,15 +96,14 @@ export function motionFiles(
   const sets = new Set(clips.flatMap((c) => (c.motionSet ? [c.motionSet] : [])));
   if (!sets.size) return [];
   if (!model.skins?.length) throw new Error('Motion sets require a skinned model');
-  const { nodes, nodeIndexById, roots } = motionSkeleton(model);
-  const rest = buildRestMaps(
-    [...nodeIndexById.keys()].map((id) => doc.scene.nodes[id]!),
-    doc,
-    scale,
-  );
   return [...sets].sort(compareText).map((set) => {
     const selected = clips.filter((c) => c.motionSet === set);
-    const anchors = requiredMotionAnchors(selected, nodes, nodeIndexById);
+    const { nodes, nodeIndexById, roots } = motionTargets(doc, model, selected);
+    const rest = buildRestMaps(
+      [...nodeIndexById.keys()].map((id) => doc.scene.nodes[id]!),
+      doc,
+      scale,
+    );
     const writer = new GltfBinaryWriter();
     const animations = compileGltfAnimations(
       doc,
@@ -101,7 +114,7 @@ export function motionFiles(
     const result = writer.assembleDocument({
       name: set,
       rootNodes: roots,
-      nodes: motionTargets(model, nodes, nodeIndexById, anchors),
+      nodes,
       animations,
     });
     const samples = animations

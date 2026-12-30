@@ -161,7 +161,10 @@ function actorMotionBindings(
   template: AshfoxInstance['template'],
   asset: AshfoxManifestAsset,
 ) {
-  let actions = bindActorActions(eng, template.animations);
+  eng.paint = bindPaintTracks(eng.root, template.animations);
+  let actions = animationActions(template.animations);
+  eng.ambient = ambientLayer(actions, eng.root.id);
+  applyPaint(eng);
   const sets = new Map<string, ActorMotion>();
   const base = eng.pose.rig;
   function commit(next: ActorMotion[]) {
@@ -174,10 +177,16 @@ function actorMotionBindings(
       : base;
     try {
       const extra = rig.clips.slice(base.clips.length).map(actorAnimation);
-      for (const clip of extra) bindCues(clip, eng);
+      for (const clip of extra) {
+        bindCues(clip, eng);
+        bindPosePaint(clip);
+      }
       const actions = animationActions([...template.animations, ...extra]);
+      const ambient = ambientLayer(actions, eng.root.id);
       const previous = eng.pose.rig!;
       updateMotionCache(eng, rig);
+      if (eng.ambient?.clipName !== ambient?.clipName) eng.ambient = ambient;
+      applyPaint(eng);
       if (previous !== base) releasePoseRig(previous);
       return actions;
     } catch (error) {
@@ -228,6 +237,18 @@ type PaintTrack = {
   keys?: [number, boolean][];
 };
 const paintTracks = new WeakMap<THREE.AnimationClip, PaintTrack[]>();
+function bindPosePaint(clip: THREE.AnimationClip) {
+  const source = poseSources.get(clip);
+  if (!source) return false;
+  paintTracks.set(
+    clip,
+    source.paint.map(([joint, choice, keys]) => {
+      if (typeof choice === 'string') throw new Error('Unbound motion expression ' + choice);
+      return { ...choice, joint, keys };
+    }),
+  );
+  return true;
+}
 export function bindPaintTracks(root: THREE.Object3D, clips: readonly THREE.AnimationClip[]) {
   const targets = new Map<string, { mask: number; value: number }>();
   const meshes: THREE.Mesh[] = [];
@@ -237,15 +258,12 @@ export function bindPaintTracks(root: THREE.Object3D, clips: readonly THREE.Anim
   });
   if (!targets.size) return;
   for (const clip of clips) {
-    if (paintTracks.has(clip)) continue;
-    const tracks: PaintTrack[] =
-      poseSources.get(clip)?.paint.map(([joint, choice, keys]) => ({ ...choice, joint, keys })) ??
-      [];
-    if (!poseSources.has(clip))
-      for (const track of clip.tracks) {
-        const target = targets.get(THREE.PropertyBinding.parseTrackName(track.name).nodeName);
-        if (target) tracks.push({ ...target, track });
-      }
+    if (paintTracks.has(clip) || bindPosePaint(clip)) continue;
+    const tracks: PaintTrack[] = [];
+    for (const track of clip.tracks) {
+      const target = targets.get(THREE.PropertyBinding.parseTrackName(track.name).nodeName);
+      if (target) tracks.push({ ...target, track });
+    }
     paintTracks.set(clip, tracks);
   }
   return meshes;
@@ -294,15 +312,14 @@ export function ambientLayer(actions: ReadonlyMap<string, THREE.AnimationClip>, 
     timeScale: 1,
   });
 }
-function bindActorActions(eng: LayerEngine, clips: readonly THREE.AnimationClip[]) {
-  const actions = animationActions(clips);
-  eng.paint = bindPaintTracks(eng.root, clips);
-  eng.ambient = ambientLayer(actions, eng.root.id);
-  if (eng.paint) {
-    const word = selectPaint(eng.ambient, 0);
-    for (const mesh of eng.paint) mesh.userData.ashfoxChoice = word;
+function applyPaint(eng: LayerEngine) {
+  if (!eng.paint) return;
+  let word = selectPaint(eng.ambient, 0);
+  for (const layer of eng.order) {
+    const slot = eng.layers[layer]!;
+    if (slot.action && slot.weight > 0) word = selectPaint(slot, word);
   }
-  return actions;
+  for (const mesh of eng.paint) mesh.userData.ashfoxChoice = word;
 }
 
 interface LayerEngine {
@@ -378,6 +395,7 @@ const clearLayerSlot = (eng: LayerEngine, slot: LayerSlot): void => {
 
 function clearActorLayers(eng: LayerEngine) {
   for (const id of eng.order) clearLayerSlot(eng, eng.layers[id]!);
+  applyPaint(eng);
   eng.pose.apply([], undefined, []);
 }
 const bumpMotionEpoch = (root: THREE.Object3D): void => {
@@ -744,14 +762,7 @@ function applyPose(eng: LayerEngine) {
     if (slot.outgoing) slot.outgoing.action.time = slot.outgoing.time;
   }
 
-  if (eng.paint) {
-    let word = selectPaint(eng.ambient, 0);
-    for (const layer of eng.order) {
-      const slot = eng.layers[layer]!;
-      if (slot.action && slot.weight > 0) word = selectPaint(slot, word);
-    }
-    for (const mesh of eng.paint) mesh.userData.ashfoxChoice = word;
-  }
+  applyPaint(eng);
   let active = eng.layers.full;
   for (const key of eng.order) {
     const candidate = eng.layers[key]!;

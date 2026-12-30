@@ -1,6 +1,6 @@
 //! Native binding of one spawned glTF actor. Keep this scene's entities separate from other instances.
 
-use crate::cursor::{PaintChoice, PaintPlayback, PaintTracks};
+use crate::cursor::{PaintPlayback, PaintTracks};
 use crate::schema::select_travel;
 use crate::*;
 use ashfox_bevy_foundation::AssetKey;
@@ -151,7 +151,7 @@ struct Rig {
 
 impl Rig {
     fn paint(&self, entity: Entity) -> Option<Box<PaintPlayback>> {
-        if self.tracks.is_empty() {
+        if self.tracks.is_empty() && !self.pose.has_patches() {
             return None;
         }
         let seed = entity.index_u32().wrapping_mul(0x9e3779b1);
@@ -416,12 +416,14 @@ fn bind_rig(
             }
         }
         for (i, choice, keys) in &clip.paint {
-            let choice: PaintChoice = serde_json::from_value(choice.clone()).map_err(invalid)?;
+            let evaluation::PaintTarget::Bound(choice) = choice else {
+                return Err(AnimationError::Binding("unbound expression".into()));
+            };
             *paint_masks.entry(joint_id(*i)?.clone()).or_insert(0) |= choice.mask;
             tracks
                 .entry(clip.name.clone())
                 .or_default()
-                .push((choice, keys.clone()));
+                .push((*choice, keys.clone()));
         }
         let extras = &clip.extras;
         let cues: Vec<CueRecord> = extras
@@ -534,37 +536,58 @@ pub fn set_motions(
                         }
                     }
                 }
+                let mut paint = rig.paint(entity);
+                if let (Some(old), Some(next)) = (
+                    actor.paint.as_ref().and_then(|p| p.ambient.as_ref()),
+                    paint.as_mut().and_then(|p| p.ambient.as_mut()),
+                ) && old.clip_id == next.clip_id
+                {
+                    next.time = old.time;
+                    next.cycle = old.cycle;
+                }
+                let fresh = cache.get(&rig.key).is_none();
                 let key =
                     cache.register(rig.key, || (rig.schema, rig.clips, rig.pose), &mut graphs)?;
                 let new = cache.get(&key).unwrap();
                 let mut next = AnimationPlayer::default();
-                let mut nodes = Vec::new();
-                for (layer, slot) in actor.slots.iter().enumerate() {
-                    let mut remap = |name: &Option<String>,
-                                     node: Option<_>,
-                                     index|
-                     -> Result<_, AnimationError> {
-                        let (Some(name), Some(node)) = (name, node) else {
-                            return Ok(None);
+                let nodes = actor
+                    .slots
+                    .iter()
+                    .enumerate()
+                    .map(|(layer, slot)| {
+                        let mut remap = |name: &Option<String>,
+                                         node: Option<_>,
+                                         index|
+                         -> Result<_, AnimationError> {
+                            let (Some(name), Some(node)) = (name, node) else {
+                                return Ok(None);
+                            };
+                            let target = new
+                                .node_index(ActorLayer(layer), name, index)
+                                .ok_or_else(|| fail("incompatible motion mask"))?;
+                            let state = player
+                                .animation(node)
+                                .ok_or_else(|| fail("missing playing node"))?;
+                            *next.play(target) = *state;
+                            Ok(Some(target))
                         };
-                        let target = new
-                            .node_index(ActorLayer(layer), name, index)
-                            .ok_or_else(|| fail("incompatible motion mask"))?;
-                        let state = player
-                            .animation(node)
-                            .ok_or_else(|| fail("missing playing node"))?;
-                        *next.play(target) = *state;
-                        Ok(Some(target))
-                    };
-                    nodes.push((
-                        remap(&slot.clip_name, slot.active_node, slot.slot_index)?,
-                        remap(&slot.outgoing_name, slot.outgoing_node, 1 - slot.slot_index)?,
-                    ));
-                }
+                        Ok((
+                            remap(&slot.clip_name, slot.active_node, slot.slot_index)?,
+                            remap(&slot.outgoing_name, slot.outgoing_node, 1 - slot.slot_index)?,
+                        ))
+                    })
+                    .collect::<Result<Vec<_>, AnimationError>>()
+                    .inspect_err(|_| {
+                        if fresh {
+                            graphs.remove(&cache.get(&key).unwrap().handle);
+                            cache.remove_if_unused(&key);
+                        }
+                    })?;
                 *handle = shared_actor_graph_handle(&mut cache, &key)?;
                 cache.release(actor.graph_key());
                 cache.remove_if_unused(actor.graph_key());
                 actor.graph_key = key;
+                actor.paint = paint;
                 for (slot, (incoming, outgoing)) in actor.slots.iter_mut().zip(nodes) {
                     slot.active_node = incoming;
                     slot.outgoing_node = outgoing;

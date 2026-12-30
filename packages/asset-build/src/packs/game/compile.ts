@@ -1,4 +1,5 @@
 import type { AmbienceCompiledSound } from '@ashfox/engine-core';
+import type { GltfDocument } from '@ashfox/engine-core/exports/atlas';
 import { bakeUi, spriteFrameId } from './ui';
 import { readGameAssetManifest } from './read';
 import {
@@ -498,15 +499,45 @@ function projectImpacts(
   };
 }
 
+function expressionOwners(nodes: GltfDocument['nodes'], motion: boolean) {
+  const owners = new Map<string, string>();
+  for (const node of nodes) {
+    const joint = node.extras?.ashfox;
+    if (!joint?.id || !joint.motionChannels) continue;
+    for (const index of node.children ?? []) {
+      const child = nodes[index]?.extras;
+      if (!child?.ashfoxId || (!motion && !child.ashfoxPatch)) continue;
+      if (owners.has(child.ashfoxId))
+        throw new BuildFailure('pack.source', 'Ambiguous expression ' + child.ashfoxId);
+      owners.set(child.ashfoxId, joint.id);
+    }
+  }
+  return owners;
+}
+
 function planMotions(bindings: GameAssetPack['assets'], builder: PackBuilder) {
   const records = new Map<string, GameMotionSet & { models: string[] }>();
   for (const binding of bindings) {
     const asset = builder.asset(binding.source);
     if (asset.kind !== 'model') continue;
+    let owners: Map<string, string> | undefined;
     for (const { path } of asset.files) {
       const id = /\/motions\/([a-z][a-z0-9_]*)\.motion\.glb$/u.exec(path)?.[1];
       if (!id) continue;
       const bytes = builder.bytes(path);
+      const motion = parseGlbContainer<GltfDocument>(bytes)?.gltf;
+      if (!motion?.animations?.length)
+        throw new BuildFailure('pack.source', 'Missing motion clips');
+      for (const [target, joint] of expressionOwners(motion.nodes, true)) {
+        owners ??= expressionOwners(
+          parseGlbContainer<GltfDocument>(
+            builder.bytes(builder.sourceFiles(binding.source).glbPath!),
+          )!.gltf.nodes,
+          false,
+        );
+        if (owners.get(target) !== joint)
+          throw new BuildFailure('pack.source', 'Incompatible motion expression ' + target);
+      }
       const file = toFileRecord({ path: 'motions/' + id + '.glb', bytes });
       const previous = records.get(id);
       if (previous) {
@@ -516,24 +547,21 @@ function planMotions(bindings: GameAssetPack['assets'], builder: PackBuilder) {
         continue;
       }
       builder.add(file.path, bytes);
-      records.set(id, { id, file, models: [binding.id], ...motionMetadata(bytes, bindings) });
+      records.set(id, {
+        id,
+        file,
+        models: [binding.id],
+        ...motionMetadata(motion.animations, bindings),
+      });
     }
   }
   return { records: [...records.values()], files: builder.files };
 }
-function motionMetadata(bytes: Uint8Array, bindings: GameAssetPack['assets']) {
-  const animations = parseGlbContainer<{
-    animations: {
-      name: string;
-      extras: {
-        ashfoxActions: string[];
-        ashfoxDurationSeconds: number;
-        ashfoxCues?: { kind: string; name: string }[];
-      };
-    }[];
-  }>(bytes)?.gltf.animations;
-  if (!animations?.length) throw new BuildFailure('pack.source', 'Missing motion clips');
-  const cues = animations.flatMap((a) => a.extras.ashfoxCues ?? []);
+function motionMetadata(
+  animations: NonNullable<GltfDocument['animations']>,
+  bindings: GameAssetPack['assets'],
+) {
+  const cues = animations.flatMap((a) => a.extras!.ashfoxCues ?? []);
   const dependencies = (kind: string) =>
     [
       ...new Set(
@@ -542,10 +570,10 @@ function motionMetadata(bytes: Uint8Array, bindings: GameAssetPack['assets']) {
     ].sort(compareText);
   return {
     clips: animations.flatMap((a) =>
-      a.extras.ashfoxActions.map((name) => ({
+      a.extras!.ashfoxActions!.map((name) => ({
         name,
-        clipId: a.name,
-        durationSeconds: a.extras.ashfoxDurationSeconds,
+        clipId: a.name!,
+        durationSeconds: a.extras!.ashfoxDurationSeconds,
       })),
     ),
     sounds: dependencies('sound'),
