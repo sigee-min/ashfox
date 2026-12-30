@@ -1,5 +1,5 @@
 {
-  "revision": "dc150f754c800118010de54cba1c5071f8c8afff",
+  "revision": "220aaae4e6296868a1e251d45a1ab0262634e0eb",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -84,11 +84,11 @@
     },
     "hillside_greenhouse": {
       "source": "docs/showcase/assets/structures/hillside_greenhouse.ashfox",
-      "sourceDigest": "bff7e10c5d637f78d227420bfc9a6100269ae1c909abf6f96137c8122097befe",
+      "sourceDigest": "12f33f05f27fb11bd35e1819f1dd5d2a7ac4fd867fc1b7f5e97aa8203c3bf932",
       "view": "azimuth = 36; elevation = 22; zoom = 1.12;",
       "files": {
-        "/assets-previews/hillside-greenhouse.webp": "eeae3d720795fb5c9a0e642acf2ee42eceac7471ad9c552136135937ef8bda0e",
-        "/assets-previews/hillside-greenhouse-thumb.webp": "5136a6b2537ebc199a7c6cfa52b35794fbd59aa2568c377334de7f3fc7dc58b7"
+        "/assets-previews/hillside-greenhouse.webp": "4dc4c3882377af73a71d961196dd9a1b28644d53d170b29ee895b79426cf1d7f",
+        "/assets-previews/hillside-greenhouse-thumb.webp": "1c23f85213787e29a51410ecbffce500f96a8665318dd1a21b6ed4307dfba9ba"
       }
     },
     "kiln_hall": {
@@ -111,11 +111,11 @@
     },
     "port_sailor": {
       "source": "docs/showcase/assets/models/harbor/port_sailor.ashfox",
-      "sourceDigest": "3d5042beb670b9844664493ba178d36199389d07f95260c82fcfac06869bcddb",
+      "sourceDigest": "44e402fb98c02c335b9df4aa769d2a7bc231b70fe89a75f778506deb5494195f",
       "view": "azimuth = 36; elevation = 14;",
       "files": {
-        "/assets-previews/port-sailor.webp": "97f5ad3e0deb92c5020f15187dfa082cda6688de65576dab2807983a806fe486",
-        "/assets-previews/port-sailor-thumb.webp": "745b92024101e9351de908800916d7632ece08c51e18990e71d3abc8c6a0f482"
+        "/assets-previews/port-sailor.webp": "413fdb87dffc07a470581660f9e3852003e0518332e0fd9b2990a98178289bfa",
+        "/assets-previews/port-sailor-thumb.webp": "ce949bbe105bd17d87a846d967740b0b42b5eb50561acbb4eadb229ef041aaa4"
       }
     },
     "prismatic_ripple": {

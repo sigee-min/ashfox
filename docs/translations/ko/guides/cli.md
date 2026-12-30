@@ -34,7 +34,7 @@
 `node ~/.ashfox-direct/ashfox.cjs --version`(PowerShell에서는 `node "$HOME/.ashfox-direct/ashfox.cjs" --version`)으로 버전을 확인하고 이 실행기로 다음 명령을 실행하세요.
 
 - `upgrade --check`는 설치 방식과 관계없이 GitHub 메타데이터만 읽고 현재 버전과 최신 안정 버전을 비교합니다.
-- `upgrade`는 더 새로운 안정 버전만 설치합니다. npm 설치는 [설치 안내](install.md)의 버전 고정 명령을 다시 실행하고 잠금 파일을 커밋하세요. 소스에서는 `npm run build:cli`로 다시 빌드하세요.
+- `upgrade`는 더 새로운 안정 버전만 설치합니다. npm 설치는 [설치 안내](install.md)의 버전 고정 명령을 다시 실행하고 잠금 파일을 커밋하세요.
 - `upgrade --version <tag>`로 이전 버전이나 시험판을 선택할 수 있습니다. 직접 업데이트를 지원하는 호환 패키지만 사용할 수 있습니다.
 - 전환 후 `skills`로 클라이언트를 확인하세요. 관리 중인 스킬은 `skills install ashfox --client codex --scope project --replace`로 직접 갱신합니다. 로컬 편집 내용은 보호됩니다.
 
