@@ -12,11 +12,11 @@ import type {
 } from '../../../../compiler/structure/contract';
 import type { StructureBatchLight } from '../../../../compiler/structure/mesh/lightBake';
 import type { ProjectDocument, Vec3 } from '../../../../model';
-import { partBounds } from '../../../../model/collider';
+import { partBounds, type ModelAabb } from '../../../../model/collider';
 import { scale3 } from '../../../../math/vec3';
 import { transformPointMat4, trsMat4 } from '../../../../math/affine';
 import {
-  worldPointOf,
+  IDENTITY_WORLD,
   buildChannelLookup,
   prepareBonePoseSampler,
   type WorldPose,
@@ -563,16 +563,13 @@ const appendLod1Model = (
   doc: ProjectDocument,
   st: LodEmitState,
   baseById: ReadonlyMap<string, number>,
-  lod: typeof MODEL_LOD,
-  analysis: ModelBoundsAnalysis,
-  regions: ReturnType<typeof figureRegions>,
   atlasMeta: NonNullable<BoundGltf['atlasMeta']>,
 ): GltfNode[] => {
   const normalMaterialIndices = new Set<number>();
   st.materials.forEach((m, idx) => {
     if (m.normalTexture !== undefined) normalMaterialIndices.add(idx);
   });
-  const l1 = compileGltfScene(buildModelLod1Document(doc, lod, analysis, regions?.parts), {
+  const l1 = compileGltfScene(doc, {
     writer: st.writer,
     materialByTextureId: atlasMeta.materialByTextureId,
     singleSidedMaterialByTextureId: atlasMeta.singleSidedMaterialByTextureId,
@@ -659,10 +656,10 @@ const projectedEndpoints = (points: Vec3[]) => {
       if (lo !== hi) points.push(hi);
     }
   }
-  return points;
+  return Float64Array.from(points.flat());
 };
 
-const meshVertices = (compiled: CompiledGltf, root: number) => {
+const meshVertices = (compiled: CompiledGltf, ...roots: number[]) => {
   const doc = compiled.document;
   const { bindings, bytes, stream, referenced } = meshStreams(compiled);
   const groups = new Map<string, Vec3[]>();
@@ -690,7 +687,7 @@ const meshVertices = (compiled: CompiledGltf, root: number) => {
       groups.set(bind.id, vertices);
     }
   };
-  const queue = [root];
+  const queue = roots;
   for (const id of queue) {
     const node = doc.nodes[id]!;
     queue.push(...(node.children ?? []));
@@ -698,12 +695,34 @@ const meshVertices = (compiled: CompiledGltf, root: number) => {
     const binds = bindings(node);
     for (const primitive of doc.meshes![node.mesh]!.primitives) append(primitive, binds);
   }
-  groups.forEach((vertices, id) => groups.set(id, projectedEndpoints(vertices)));
-  return groups;
+  return new Map([...groups].map(([id, vs]) => [id, projectedEndpoints(vs)]));
+};
+
+// Project indexed joint-local endpoints onto the three rows of the sampled
+// affine pose. Translation moves both ends equally, so apply it just once.
+const posedBox = (vertices: Float64Array, pose: WorldPose): ModelAabb => {
+  const min: [number, number, number] = [0, 0, 0],
+    max: [number, number, number] = [0, 0, 0];
+  const { linear, pos } = pose;
+  for (const i of [0, 1, 2] as const) {
+    const x = linear[i],
+      y = linear[i + 3]!,
+      z = linear[i + 6]!;
+    let lo = Infinity,
+      hi = -Infinity;
+    for (let j = 0; j < vertices.length; j += 3) {
+      const p = x * vertices[j]! + y * vertices[j + 1]! + z * vertices[j + 2]!;
+      lo = Math.min(lo, p);
+      hi = Math.max(hi, p);
+    }
+    min[i] = lo + pos[i];
+    max[i] = hi + pos[i];
+  }
+  return { min, max };
 };
 
 const posedBounds = (
-  groups: Map<string, Vec3[]>,
+  groups: Map<string, Float64Array>,
   poses: ReadonlyMap<string, WorldPose>,
   chains?: NonNullable<ReturnType<typeof figureRegions>>['chains'],
 ) => {
@@ -712,7 +731,8 @@ const posedBounds = (
     const pose = poses.get(id);
     const key = chains ? (chains.get(id)?.driver ?? id) : 'vehicle';
     const list = points.get(key) ?? [];
-    for (const v of vertices) list.push(pose ? worldPointOf(pose, v) : v);
+    const box = posedBox(vertices, pose ?? IDENTITY_WORLD);
+    list.push(box.min, box.max);
     points.set(key, list);
   }
   return new Map([...points].map(([id, p]) => [id, partBounds(p)]));
@@ -746,12 +766,12 @@ const checkProjection = (
         `cannot fit coverage for ${[...new Set(regions.parts.map((p) => p.driver))].join(', ')} in ${stats.triangles[tier + 1]} triangles`,
       );
   }
-  const tolerances = chains ? [16 / pixelsPerMeter(1), 16 / pixelsPerMeter(2)] : [0, 0];
+  const tiers = chains ? ([1, 2] as const) : [];
   for (const [poses, label] of samplePoses(doc)) {
     const original = posedBounds(source, poses, chains);
     for (const [tier, proxy] of proxies.entries()) {
       const reduced = posedBounds(proxy, poses, chains);
-      const loss = projectionLoss(original, reduced, tolerances[tier]!);
+      const loss = projectionLoss(original, reduced, tiers[tier]);
       if (!loss) continue;
       const error = problem(tier, loss + ' at ' + label);
       if (tier === 0) throw error;
@@ -760,24 +780,72 @@ const checkProjection = (
   }
 };
 
+// Figures may grow outwards. Vehicles constrain both directions of travel.
+const endpointError = (a: ModelAabb, b: ModelAabb, i: number, tier?: 1 | 2) => {
+  const span = a.max[i]! - a.min[i]!;
+  if (span <= 1e-6) return;
+  const lo = b.min[i]! - a.min[i]!,
+    hi = a.max[i]! - b.max[i]!;
+  const limit = tier ? 16 / pixelsPerMeter(tier) : span * VEHICLE_ENDPOINT_RATIO;
+  return { span, limit, lo: tier ? lo : Math.abs(lo), hi: tier ? hi : Math.abs(hi) };
+};
+
 const projectionLoss = (
   original: ReturnType<typeof posedBounds>,
   reduced: ReturnType<typeof posedBounds>,
-  pixel: number,
+  tier?: 1 | 2,
 ) => {
   for (const [id, a] of original) {
     const b = reduced.get(id);
     if (!b) return `lost driver "${id}"`;
-    for (const i of [0, 1, 2] as const) {
-      const span = a.max[i] - a.min[i];
-      if (span <= 1e-6) continue;
-      const lo = b.min[i] - a.min[i],
-        hi = a.max[i] - b.max[i];
-      const error = pixel ? Math.max(lo, hi) : Math.max(Math.abs(lo), Math.abs(hi));
-      if (error > (pixel || span * VEHICLE_ENDPOINT_RATIO))
+    for (let i = 0; i < 3; i++) {
+      const axis = endpointError(a, b, i, tier);
+      if (!axis) continue;
+      const { span, limit, lo, hi } = axis;
+      const error = Math.max(lo, hi);
+      if (error > limit)
         return `${id} ${'XYZ'[i]} endpoint error ${((100 * error) / span).toFixed(2)}%`;
     }
   }
+};
+
+// Score pre-weld parts against the indexed near mesh. A rigid attachment
+// moves with its own joint even when several joints share one silhouette.
+const middleProjection = (
+  compiled: BoundGltf,
+  doc: ProjectDocument,
+  chains: NonNullable<ReturnType<typeof figureRegions>>['chains'],
+) => {
+  const roots = compiled.document.scenes[0]!.nodes.filter(
+    (i) => compiled.document.nodes[i]!.mesh !== undefined,
+  );
+  const source = meshVertices(compiled, ...roots);
+  const samples = Array.from(samplePoses(doc), ([poses]) => ({
+    poses,
+    original: posedBounds(source, poses, chains),
+  }));
+  const drivers = [...new Set([...chains.values()].map((c) => c.driver))];
+  const project = (joint: string, vertices: Vec3[]) => {
+    const driver = chains.get(joint)!.driver;
+    const points = projectedEndpoints(vertices);
+    const covered: number[] = [];
+    const start = drivers.indexOf(driver) * samples.length;
+    for (const [index, { poses, original }] of samples.entries()) {
+      const near = original.get(driver);
+      if (!near) continue;
+      const box = posedBox(points, poses.get(joint) ?? IDENTITY_WORLD);
+      for (let i = 0; i < 3; i++) {
+        const axis = endpointError(near, box, i, 1);
+        if (!axis) continue;
+        const { lo, hi, limit } = axis;
+        const offset = 6 * (start + index) + 2 * i;
+        if (lo <= limit) covered.push(offset);
+        if (hi <= limit) covered.push(offset + 1);
+      }
+    }
+    return covered;
+  };
+  return { project, capacity: 6 * drivers.length * samples.length };
 };
 
 function* samplePoses(doc: ProjectDocument) {
@@ -810,6 +878,7 @@ export const attachModelLods = (
   const candidates = sourceDocument.states
     ? [undefined]
     : modelLod2Candidates(sourceDocument, lod, analysis, regions?.parts);
+  let middle: ProjectDocument | undefined;
   let loss: Error | undefined;
   for (const l2 of candidates) {
     if (l2 && 'required' in l2) {
@@ -819,12 +888,22 @@ export const attachModelLods = (
         );
       return compiled;
     }
+    middle ??= buildModelLod1Document(
+      sourceDocument,
+      lod,
+      analysis,
+      regions && {
+        parts: regions.parts,
+        ...middleProjection(compiled, sourceDocument, regions.chains),
+      },
+    );
     const { assembled, l0Idx, l1Idx, l2Idx } = assembleModelLods(
       compiled,
       sourceDocument,
       options,
       analysis,
-      regions,
+      !!regions,
+      middle,
       l2,
     );
     loss = checkProjection(assembled, sourceDocument, l0Idx, l1Idx, l2Idx, options.budget, regions);
@@ -838,22 +917,14 @@ const assembleModelLods = (
   sourceDocument: ProjectDocument,
   options: AttachLodOptions & { readonly budget?: ModelBudget },
   analysis: ModelBoundsAnalysis,
-  regions: ReturnType<typeof figureRegions>,
+  figure: boolean,
+  middle: ProjectDocument,
   l2: ModelLod2Mesh | undefined,
 ) => {
-  const lod = options.budget ?? MODEL_LOD;
   const st = initLodState(compiled, options);
   const baseById = new Map<string, number>();
   st.nodes.forEach((n, i) => n.extras?.ashfoxId && baseById.set(n.extras.ashfoxId, i));
-  const l1Meshes = appendLod1Model(
-    sourceDocument,
-    st,
-    baseById,
-    lod,
-    analysis,
-    regions,
-    compiled.atlasMeta!,
-  );
+  const l1Meshes = appendLod1Model(middle, st, baseById, compiled.atlasMeta!);
   const l1Idx =
     l1Meshes.length <= 1
       ? st.nodes.push({ ...(l1Meshes[0] ?? {}), name: `${sourceDocument.id}_LOD1` }) - 1
@@ -878,7 +949,7 @@ const assembleModelLods = (
         l2.colors,
         undefined,
         l2.skin?.joints,
-        !!regions,
+        figure,
       );
   const farSkin =
     l2Res && l2?.skin
