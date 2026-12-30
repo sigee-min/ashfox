@@ -132,10 +132,8 @@ function familyAt(
   const mix = weightsAt(samples, y);
   const weights = new Map([[domain, mix.domain]]);
   let exposure = 0;
-  let joints = 0;
-  for (const { source, weight, exposed, joint } of mix.active) {
+  for (const { source, weight, exposed } of mix.active) {
     if (exposed) exposure += weight;
-    if (joint) joints += weight;
     const family = families.get(source.preset.id)!;
     weights.set(family, (weights.get(family) ?? 0) + weight);
   }
@@ -144,12 +142,20 @@ function familyAt(
   const field = (salt: number) => volumeNoise(x, y - 0.5, z, { period: 5, salt });
   let draw = 0.5 + Math.atan2(field(plan.seed), field(plan.seed ^ 0x42bf)) / (2 * Math.PI);
   const exposed = draw < exposure;
-  const joint = draw < joints;
   for (const [family, weight] of weights) {
     draw -= weight;
-    if (draw <= 0) return { family, exposed, joint };
+    if (draw <= 0) return { family, exposed };
   }
-  return { family: domain, exposed, joint };
+  return { family: domain, exposed };
+}
+
+// Project the same world-space beds onto the skin, lip and buried spans.
+// Elevation and dip are independent of the local cap and shelf heights.
+function bedLayer(plan: RegionalPlan, id: number, x: number, y: number, z: number) {
+  const mix = plan.surfaces[id]!;
+  if (mix.layers.length === 1) return 0;
+  const dip = volumeNoise(x, y, z, { period: 18, salt: plan.seed });
+  return mixLayer(plan.seed, mix, (x - z) / 8, y / 2 + (x + z) / 24 + dip, 0);
 }
 
 // Trace only the rock a slope can expose. Project the authored surface patch
@@ -171,16 +177,9 @@ function rockBeds(
   if (!mixed && !samples.some((s) => s.exposed)) return;
   const beds = [];
   for (let y = high - 2; y > low; y -= 2) {
-    const { family, joint } = familyAt(plan, x, z, y - 0.5, samples);
+    const { family } = familyAt(plan, x, z, y - 0.5, samples);
     const id = family.surfaceOf.rock;
-    const mix = plan.surfaces[id]!;
-    // Stretch the rock patch along bedding planes. A fracture exposes the
-    // same seam vertically, without introducing another material or mesh.
-    const dip = volumeNoise(x, y, z, { period: 18, salt: plan.seed });
-    const layer =
-      mix.layers.length > 1
-        ? mixLayer(plan.seed, mix, (x - z) / 8, joint ? 0 : y / 2 + (x + z) / 24 + dip, 0)
-        : 0;
+    const layer = bedLayer(plan, id, x, y, z);
     if (rockId === id && rock === layer) continue;
     rockId = id;
     rock = layer;
@@ -222,17 +221,19 @@ function choose(
   let role: GroundRole = !base || cliff || exposed ? 'rock' : 'top';
   if (base && skin.waterDistance[at]! <= shoreBlocks) role = 'shore';
   if (base && terrain.waterKind[at]) role = 'bed';
-  const rock = pick(rockId);
+  const rockTop = high - 2 - soilDepth;
+  const rock = exposed ? bedLayer(plan, rockId, x, rockTop, z) : pick(rockId);
   return {
-    beds: samples.length
-      ? rockBeds(plan, samples, x, z, high - 2 - soilDepth, low, rockId, rock)
-      : undefined,
+    beds: samples.length ? rockBeds(plan, samples, x, z, rockTop, low, rockId, rock) : undefined,
     soilId,
     rockId,
     soilDepth,
     role: GROUND_ROLES.indexOf(role),
     surface: surfaceOf[role],
-    layer: pick(surfaceOf[role]),
+    layer:
+      exposed && role === 'rock'
+        ? bedLayer(plan, surfaceOf.rock, x, high, z)
+        : pick(surfaceOf[role]),
     soil: pick(soilId),
     rock,
   };

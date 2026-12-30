@@ -1,6 +1,6 @@
-import { worldBlockHash } from '../../../math/blockHash';
+import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import { projectSegment } from '../../../math/terrainAxis';
-import { fbm2d } from '../../../math/noise';
+import { fbm2d, valueNoise2d } from '../../../math/noise';
 import type { NormalizedTerrain, TerrainSource } from './types';
 
 const CLIMATE_PERIOD = 96;
@@ -46,7 +46,7 @@ interface Geology {
   readonly sediment: number;
   readonly hardness: number;
   readonly exposed: boolean;
-  readonly joint: boolean;
+  readonly gap?: { readonly low: number; readonly high: number };
 }
 
 const surface = (cell: Geology) => cell.bedrock + cell.sediment;
@@ -71,30 +71,103 @@ function sectionAt({ profile: { axis }, x, z }: TerrainSource, wx: number, wz: n
     radius: mix('radius'),
     relief: mix('relief'),
     falloff: mix('falloff'),
-    x: Math.round(x + mix('x')),
-    z: Math.round(z + mix('z')),
+    x: x + mix('x'),
+    z: z + mix('z'),
   };
+}
+
+// Maximum lateral displacement in metres, shared with sparse span binning.
+export const rimReach = (radiusMeters: number) => Math.min(8, radiusMeters * 0.45);
+
+// Sample on the unbroken rim. A ray across a buttress then keeps the same
+// fracture and cap, even where the valley bends or crosses a tile edge.
+function canyon(
+  s: TerrainSource,
+  cut: ReturnType<typeof sectionAt>,
+  x: number,
+  z: number,
+  seed: number,
+  base: number,
+): Geology {
+  const m = s.preset.blockMeters;
+  const depth = -cut.relief;
+  const offset = (cut.radius - cut.distance) * m;
+  const reach = rimReach(cut.radius * m);
+  const floor = base - depth;
+  if (offset < -reach - 12 || offset > reach + 12) {
+    const top = offset > 0 ? floor : base;
+    return { bedrock: top, sediment: 0, hardness: s.profile.resistance, exposed: false };
+  }
+  const ratio = cut.radius / (cut.distance || 1);
+  const u = (cut.x + (x - cut.x) * ratio) * m;
+  const v = (cut.z + (z - cut.z) * ratio) * m;
+  const a = u + 6 * fbm2d(u / 31, v / 31, seed ^ 0x49f, 2, 31 / 13);
+  const b = v + 6 * fbm2d(u / 31, v / 31, seed ^ 0x4d3, 2, 31 / 13);
+  const field = (p: number, salt: number) =>
+    valueNoise2d(a / p, b / p, seed ^ salt, { signed: true });
+  const spur = field(17, 0x791);
+  const fracture = Math.abs(field(6, 0xf31));
+  const notch = Math.max(0, 1 - 5 * Math.abs(field(3, 0x13d)));
+  const inset = offset + reach * clamp(spur + 0.9 * fracture - 0.55 + notch * 0.48, -1, 1);
+  // Leave the centre of even a narrow channel free of shelves and debris.
+  const width = Math.min(1, (cut.distance * m + inset) / 18);
+  const ticksPerMeter = 2 / m;
+  // Sample crest relief in place. Extending a projected rim fracture inland
+  // would repeat the same notch all the way across the plateau.
+  const rock = (p: number, salt: number) =>
+    valueNoise2d((x * m) / p, (z * m) / p, seed ^ salt, { signed: true });
+  const loss = 0.36 + 0.85 * rock(37, 0x511) + 0.39 * rock(11, 0xaff) + 0.18 * rock(4, 0x17a);
+  const relief =
+    depth -
+    Math.round(
+      Math.min(depth * 0.66, 23 * ticksPerMeter) *
+        clamp01(loss) *
+        clamp01(1 + (offset + reach) / 12),
+    );
+  // Recess the crest within the authored cut. Each patch can lose either
+  // shelf entirely. Neither shelf changes the elevation of a rock bed.
+  const cap = Math.round((9 + 3 * field(9, 0xac1)) * ticksPerMeter);
+  const upper = Math.max(0, relief - cap);
+  const shelf = width * clamp(1 + 4 * field(13, 0xe31), 0, 3);
+  const apron = width * clamp(0.5 + 3 * field(8, 0x38b), 0, 2);
+  const talus = Math.max(
+    0,
+    width * (2 + 3.5 * field(9, 0x78a)) - Math.max(0, inset - shelf - apron) * 0.85,
+  );
+  const exposed = inset >= -2 && inset <= shelf + apron + Math.max(1, talus);
+  if (inset > 0) {
+    const ledge =
+      inset <= shelf
+        ? upper
+        : inset <= shelf + apron
+          ? Math.round(upper * (0.46 + 0.22 * field(7, 0xd1c)))
+          : 0;
+    const sediment = ledge ? 0 : Math.min(Math.floor(depth / 4), Math.round(talus * ticksPerMeter));
+    return {
+      bedrock: floor + ledge,
+      sediment,
+      hardness: ledge ? s.profile.resistance : 0,
+      exposed,
+    };
+  }
+  const hardness = fracture < 0.2 && upper >= s.profile.coverTicks ? 0 : s.profile.resistance;
+  const sediment = s.profile.coverTicks * (1 - hardness);
+  const crest = floor + relief;
+  const gap =
+    inset > -m && fracture > 0.45 && upper >= 5 * ticksPerMeter
+      ? {
+          low: crest - cap - Math.round((2 + 2 * fracture) * ticksPerMeter),
+          high: crest - cap,
+        }
+      : undefined;
+  return { bedrock: crest - sediment, sediment, hardness, exposed, gap };
 }
 
 function geology(s: TerrainSource, x: number, z: number, seed: number): Geology {
   const { bedrock: base, resistance: radial } = substrate(x, z, seed, s.preset);
   const { coverTicks, resistance, section } = s.profile;
   const cut = s.profile.axis.length ? sectionAt(s, x, z) : undefined;
-  if (section === 'canyon' && cut) {
-    // A fracture retreats a column, a resistant spur projects one. Use the
-    // foot on the axis so successive cells across a wall take the same offset.
-    const fault = worldBlockHash(cut.x, 0, cut.z, seed) % 23;
-    const inset = cut.radius - cut.distance + (fault === 0 ? 1 : fault === 1 ? -1 : 0);
-    const exposed = Math.abs(inset) <= 2;
-    if (inset > 0) {
-      // Fallen blocks already resting on the floor thin out away from the toe.
-      const sediment = Math.min(-cut.relief, Math.max(0, Math.ceil(3 - inset)));
-      return { bedrock: base + cut.relief, sediment, hardness: resistance, exposed, joint: false };
-    }
-    const hardness = fault === 1 ? resistance : (worldBlockHash(x, 0, z, seed) % 3) / 2;
-    const sediment = coverTicks * (1 - hardness);
-    return { bedrock: base - sediment, sediment, hardness, exposed, joint: exposed && fault === 0 };
-  }
+  if (section === 'canyon' && cut) return canyon(s, cut, x, z, seed, base);
   const strength = cut ? Math.max(0, 1 - cut.distance / cut.radius) ** cut.falloff : 0;
   const hardness = resistance * Math.max(radial, strength);
   const sediment = coverTicks * (1 - hardness);
@@ -103,7 +176,6 @@ function geology(s: TerrainSource, x: number, z: number, seed: number): Geology 
     sediment,
     hardness,
     exposed: false,
-    joint: false,
   };
 }
 
@@ -119,22 +191,34 @@ const neighbours = [
 // transfers cannot overshoot the highest donor. The halo is one cell.
 function weather(s: TerrainSource, x: number, z: number, seed: number) {
   const cell = geology(s, x, z, seed);
-  if (!s.profile.erosion) return cell;
+  if (!s.profile.erosion && !cell.gap) return cell;
+  let open = false;
+  let backed = false;
   let net = 0;
   for (const [dx, dz] of neighbours) {
     const u = x + dx,
       v = z + dz;
     if (!influence(s, u, v, seed)) continue;
     const other = geology(s, u, v, seed);
+    // A notch must open to air and keep an unbroken rock face behind the cap.
+    if (cell.gap) {
+      open ||= surface(other) <= cell.gap.low;
+      backed ||= !other.gap && other.bedrock > cell.gap.high;
+    }
     const drop = surface(cell) - surface(other);
     const excess = Math.abs(drop) - s.profile.reposeTicks;
     if (excess <= 0) continue;
     const donor = drop > 0 ? cell : other;
     const amount =
       s.profile.erosion * Math.min(donor.sediment / 4, (excess * (1 - donor.hardness)) / 8);
-    net -= Math.sign(drop) * amount;
+    // A fractured wall sheds whole ticks, debited and credited on the same edge.
+    net -= Math.sign(drop) * (s.profile.section === 'canyon' ? Math.floor(amount) : amount);
   }
-  return { ...cell, sediment: cell.sediment + net };
+  return {
+    ...cell,
+    gap: open && backed ? cell.gap : undefined,
+    sediment: cell.sediment + net,
+  };
 }
 
 function influence(s: TerrainSource, x: number, z: number, seed: number) {
@@ -189,7 +273,7 @@ export function contributors(
       source.depth ? Math.floor(height - source.depth[0] + 0.5) : Infinity,
     );
     if (low < high)
-      samples.push({ source, fade, height, low, high, exposed: cell.exposed, joint: cell.joint });
+      samples.push({ source, fade, height, low, high, exposed: cell.exposed, gap: cell.gap });
   }
   return samples;
 }
@@ -225,5 +309,9 @@ export function weightsAt(samples: readonly Sample[], y?: number) {
 // so identical sources preserve the exact base even on a rounding boundary.
 export function blendHeight(base: number, samples: readonly Sample[], y?: number) {
   const { active } = weightsAt(samples, y);
-  return active.reduce((h, s) => h + (s.height - base) * s.weight, base);
+  return active.reduce((h, s) => {
+    const gap = s.gap;
+    const height = gap && y !== undefined && y >= gap.low && y < gap.high ? gap.low : s.height;
+    return h + (height - base) * s.weight;
+  }, base);
 }
