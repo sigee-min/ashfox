@@ -52,7 +52,13 @@ import { compressGltfWithMeshoptSync, waitForMeshoptEncoder } from '../mesh/mesh
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import { panelBlocks } from './panels';
-import { occupiedBricks, partitionFaces, type FaceGroup, type Backing } from './fragments';
+import {
+  occupiedBricks,
+  partitionFaces,
+  type FaceGroup,
+  type Backing,
+  type Bin,
+} from './fragments';
 
 /**
  * The `uvScale` of the array: TEXCOORD_0 is a normalized uint16 whose step is 1/256 of a tile.
@@ -117,31 +123,33 @@ export interface StructureArchetype {
 }
 
 /** The faces of one material, as parallel streams. */
-interface MaterialFaces {
+class MaterialFaces {
   owners?: TriangleOwners;
-  readonly policy: MaterialPolicy;
-  readonly foliage: boolean;
-  glows: boolean;
-  readonly positions: number[];
-  readonly normals: number[];
-  readonly uvs: number[];
-  readonly uv1: number[];
-  readonly colors: number[];
-  readonly indices: number[];
+  constructor(
+    readonly policy: MaterialPolicy,
+    readonly foliage: boolean,
+  ) {}
+  glows = false;
+  readonly positions: number[] = [];
+  readonly normals: number[] = [];
+  readonly uvs: number[] = [];
+  readonly uv1: number[] = [];
+  readonly colors: number[] = [];
+  readonly indices: number[] = [];
   /** The tile of each vertex; a pane shows none, which is -1. */
-  readonly tiles: number[];
-  readonly access: number[];
-  readonly exposure: number[];
-  readonly light: number[];
-  readonly bounds: number[];
-  readonly faceEdge: number[];
-  readonly faceSt: number[];
+  readonly tiles: number[] = [];
+  readonly access: number[] = [];
+  readonly exposure: number[] = [];
+  readonly light: number[] = [];
+  readonly bounds: number[] = [];
+  readonly faceEdge: number[] = [];
+  readonly faceSt: number[] = [];
   /** The first vertex of the second sides of two-sided faces, which come last. */
   back?: number;
 }
 
-const append = (out: number[], values: ArrayLike<number> | undefined): void => {
-  for (let i = 0; i < (values?.length ?? 0); i += 1) out.push(values![i]!);
+const append = (out: number[], values: ArrayLike<number>): void => {
+  for (let i = 0; i < values.length; i += 1) out.push(values[i]!);
 };
 
 /** The texels of one tile of a sheet; `scale` restores the height to the tile's own depth. */
@@ -303,18 +311,18 @@ const appendQuads = (
   omitted: number,
   distant: boolean,
   relief: boolean,
+  rawUvs: number[],
 ) => {
-  const positions: number[] = [],
-    normals: number[] = [],
-    uvs: number[] = [],
+  const baseVertex = faces.positions.length / 3;
+  const uvs: number[] = [],
     uv1: number[] = [];
   for (const quad of own) {
     if (omitted && omitted & quadSide(batch, quad)) continue;
     if (!distant && !faces.foliage) trackQuad(faces, batch, quad);
-    const base = (faces.positions.length + positions.length) / 3;
+    const base = faces.positions.length / 3;
     for (let i = quad * 12; i < quad * 12 + 12; i++) {
-      positions.push(batch.positions[i]!);
-      normals.push(batch.normals[i]!);
+      faces.positions.push(batch.positions[i]!);
+      faces.normals.push(batch.normals[i]!);
       faces.colors.push(batch.colors.length ? batch.colors[i]! : 1);
     }
     for (let i = quad * 8; i < quad * 8 + 8; i++) {
@@ -328,44 +336,10 @@ const appendQuads = (
   const local = fromZero(uvs);
   const bounds: number[] = [];
   if (relief) appendRepeatBounds(bounds, local);
-  join(faces, bounds, 'bounds', positions.length / 3);
-  join(faces, uv1, 'uv1', positions.length / 3);
-  append(faces.positions, positions);
-  append(faces.normals, normals);
+  join(faces, bounds, 'bounds', baseVertex);
+  join(faces, uv1, 'uv1', baseVertex);
   append(faces.uvs, local);
-  return { positions, normals, uvs };
-};
-
-/** The faces that share the material of a policy. */
-const facesOf = (
-  materials: Map<string, MaterialFaces>,
-  policy: MaterialPolicy,
-  foliage: boolean,
-): MaterialFaces => {
-  const key = [foliage, policy.alphaMode, policy.doubleSided, policy.opacity, policy.color].join();
-  let faces = materials.get(key);
-  if (!faces) {
-    faces = {
-      policy,
-      foliage,
-      glows: false,
-      positions: [],
-      normals: [],
-      uvs: [],
-      uv1: [],
-      colors: [],
-      indices: [],
-      tiles: [],
-      access: [],
-      exposure: [],
-      light: [],
-      bounds: [],
-      faceEdge: [],
-      faceSt: [],
-    };
-    materials.set(key, faces);
-  }
-  return faces;
+  if (!faces.foliage) append(rawUvs, uvs);
 };
 
 /**
@@ -405,21 +379,19 @@ const join = (
   into: MaterialFaces,
   values: readonly number[],
   stream: 'uv1' | 'bounds',
-  adds: number,
+  had: number,
 ) => {
+  const out = into[stream];
+  if (!out.length && !values.length) return;
   const size = stream === 'uv1' ? 2 : 4;
-  const had = into.positions.length / 3;
-  if (!into[stream].length && !values.length) return;
-  for (let i = into[stream].length; i < had * size; i += 1) into[stream].push(0);
-  if (values.length) append(into[stream], values);
-  else for (let i = 0; i < adds * size; i += 1) into[stream].push(0);
+  const start = values.length ? had : into.positions.length / 3;
+  while (out.length < start * size) out.push(0);
+  append(out, values);
 };
 
 /** Adds faces to faces; `turned` adds their other side, wound and facing the other way. */
 const addFaces = (into: MaterialFaces, from: MaterialFaces, turned = false): void => {
   const base = into.positions.length / 3;
-  join(into, from.uv1, 'uv1', from.positions.length / 3);
-  join(into, from.bounds, 'bounds', from.positions.length / 3);
   for (let i = 0; i < from.indices.length; i += 3) {
     const owner = from.owners?.[i / 3];
     if (owner) (into.owners ??= [])[into.indices.length / 3] = owner;
@@ -431,6 +403,8 @@ const addFaces = (into: MaterialFaces, from: MaterialFaces, turned = false): voi
   const streams = ['positions', 'uvs', 'colors', 'tiles', 'access', 'exposure', 'light'] as const;
   for (const stream of [...streams, 'faceEdge', 'faceSt'] as const)
     append(into[stream], from[stream]);
+  join(into, from.uv1, 'uv1', base);
+  join(into, from.bounds, 'bounds', base);
   into.glows ||= from.glows;
 };
 
@@ -555,11 +529,13 @@ const planFaces = (product: RegionalStructure) => {
       glows: !batch.isFoliage && policy.emissiveFactor !== undefined,
       cutoff: batch.isFoliage ? buildTreeLeafBlockMaterial(0).alphaCutoff : masked,
     };
+    const { alphaMode, doubleSided, opacity, color } = policy;
+    const material = [!!batch.isFoliage, alphaMode, doubleSided, opacity, color].join();
     const hidden = withinRooms(product, batch, policy);
     const { uvs, byTile } = quadsByTile(batch, texture, hidden);
     for (const [at, [outside, within]] of byTile) {
       const tile = policy.color ? -1 : tiles.tileOf(texture, at, look);
-      const group = { batch, uvs, tile, policy };
+      const group = { batch, uvs, tile, policy, material };
       if (within.length) interior.push({ ...group, own: within });
       if (outside.length) exterior.push({ ...group, own: outside });
     }
@@ -587,27 +563,28 @@ function quadSide(batch: StructureBakedBatch, quad: number) {
 const expandFaces = (
   sampleLight: ReturnType<typeof prepareStructureLightBake>,
   sampleFaces: ReturnType<typeof structureFaceSampler>,
-  distant: boolean,
-  groups: readonly FaceGroup[],
+  { role, materials }: Bin,
   tiles: readonly ArrayTile[],
   omitted: number,
 ) => {
-  const materials = new Map<string, MaterialFaces>();
-  for (const group of groups) {
-    const { batch, tile, policy } = group;
-    const faces = facesOf(materials, policy, !!batch.isFoliage);
-    const surface = tiles[tile];
-    faces.glows ||= surface?.glows ?? false;
-    const part = appendQuads(faces, group, omitted, distant, !!surface?.layer.reliefDepthM);
+  const draws: MaterialFaces[] = [];
+  for (const groups of materials.values()) {
+    const first = groups[0]!;
+    const faces = new MaterialFaces(first.policy, !!first.batch.isFoliage);
+    draws.push(faces);
+    const rawUvs: number[] = [];
+    for (const group of groups) {
+      const surface = tiles[group.tile];
+      faces.glows ||= surface?.glows ?? false;
+      appendQuads(faces, group, omitted, role === 'distant', !!surface?.layer.reliefDepthM, rawUvs);
+    }
     if (faces.foliage) continue;
-    append(faces.light, sampleLight(part));
-    const data = sampleFaces(part);
-    append(faces.access, data.access);
-    append(faces.exposure, data.exposure);
-    append(faces.faceEdge, data.faceEdge);
-    append(faces.faceSt, data.faceSt);
+    append(faces.light, sampleLight(faces));
+    const data = sampleFaces({ ...faces, uvs: rawUvs });
+    for (const stream of ['access', 'exposure', 'faceEdge', 'faceSt'] as const)
+      append(faces[stream], data[stream]);
   }
-  return joinCutouts([...materials.values()], tiles);
+  return joinCutouts(draws, tiles);
 };
 
 /** Linear colour of an unlit room behind its glass. */
@@ -799,10 +776,8 @@ const writeGlb = async (
   { id, hooks, grid }: Pick<RegionalStructure, 'id' | 'hooks' | 'grid'>,
   materials: readonly MaterialFaces[],
   layers: readonly number[],
-  fragment: string,
-  role: keyof RegionalFragments,
+  { id: fragment, role, backings }: Bin,
   editable: boolean,
-  backings: readonly Backing[],
   buriedLights?: readonly string[],
 ) => {
   await waitForMeshoptEncoder();
@@ -834,15 +809,16 @@ export const structureArchetype = (
   sources: Readonly<Record<string, string>>,
 ): StructureArchetype => {
   const { tiles, exterior, interior } = planFaces(product);
-  const positions: number[] = [];
-  for (const { batch, own } of exterior)
-    for (const quad of own)
-      for (let i = quad * 12; i < quad * 12 + 12; i++) positions.push(batch.positions[i]!);
-  const { center, halfExtent } = computePositionsBounds([positions]);
   const panels = panelBlocks(product);
   const props = propsOf(product, sources);
   const bricks = occupiedBricks(product.grid, [...props, ...panels.cells]);
-  const bins = partitionFaces(product.grid, bricks, { exterior, interior }, backingsOf(product));
+  const { bins, min, max } = partitionFaces(
+    product.grid,
+    bricks,
+    { exterior, interior },
+    backingsOf(product),
+  );
+  const { center, halfExtent } = computePositionsBounds(exterior.length ? [min, max] : []);
   const staticShell = !product.hooks && !interior.length && !product.bakedMesh.instances.length;
   const sampleFaces = structureFaceSampler(product);
   let sampleLight: ReturnType<typeof prepareStructureLightBake> | undefined;
@@ -857,27 +833,24 @@ export const structureArchetype = (
     },
     staticShell,
     leafCube: staticShell && leafCube(product.grid, exterior),
-    fragments: bins.map(({ role, id, min, max, groups, backings }, index) => ({
-      role,
-      id,
-      min,
-      max,
+    fragments: bins.map((bin, index) => ({
+      role: bin.role,
+      id: bin.id,
+      min: bin.min,
+      max: bin.max,
       encode: (layers, editable, omitted = 0) =>
         writeGlb(
           index === 0 ? product : { id: product.id, grid: product.grid },
           expandFaces(
             (sampleLight ??= prepareStructureLightBake(product)),
             sampleFaces,
-            role === 'distant',
-            groups,
+            bin,
             tiles,
             omitted,
           ),
           layers,
-          id,
-          role,
+          bin,
           editable,
-          backings,
           index === 0 ? product.bakedMesh.buriedLights : undefined,
         ),
     })),

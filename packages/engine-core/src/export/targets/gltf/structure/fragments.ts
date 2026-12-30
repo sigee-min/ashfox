@@ -5,6 +5,7 @@ import { structureFrameOffset } from '../../../../compiler/structure/spatial';
 import type { MaterialPolicy } from '../../../../model/materialPolicy';
 
 export interface FaceGroup {
+  readonly material: string;
   readonly policy: MaterialPolicy;
   readonly batch: StructureBakedBatch;
   readonly uvs: Float64Array;
@@ -22,12 +23,12 @@ export interface Backing {
 
 type Role = keyof RegionalFragments;
 type Point = [number, number, number];
-interface Bin {
+export interface Bin {
   id: string;
   role: Role;
   min: Point;
   max: Point;
-  groups: FaceGroup[];
+  materials: Map<string, FaceGroup[]>;
   backings: Backing[];
 }
 const axes = [0, 1, 2] as const;
@@ -111,10 +112,16 @@ function ownerAddress(
   if (!best) throw new Error(grid.id + ' missing structure brick at ' + point);
   return best;
 }
+function addGroup(bin: Bin, group: FaceGroup) {
+  const groups = bin.materials.get(group.material);
+  if (groups) groups.push(group);
+  else bin.materials.set(group.material, [group]);
+}
 function split(
   role: Role,
   group: FaceGroup,
   origin: readonly number[],
+  bounds: { min: Point; max: Point },
   owner: (role: Role, point: Point, key?: string, support?: readonly number[]) => Bin,
 ) {
   const lists = new Map<Bin, number[]>();
@@ -135,13 +142,20 @@ function split(
       key,
       typeof label === 'object' && 'trim' in label ? label.trim[0] : undefined,
     );
-    for (let k = q * 12; k < q * 12 + 12; k += 3)
+    for (let k = q * 12; k < q * 12 + 12; k += 3) {
       include(bin, corner(group.batch.positions, k, origin));
+      if (role === 'exterior')
+        for (const a of axes) {
+          const value = group.batch.positions[k + a]!;
+          bounds.min[a] = Math.min(bounds.min[a], value);
+          bounds.max[a] = Math.max(bounds.max[a], value);
+        }
+    }
     let list = lists.get(bin);
     if (!list) lists.set(bin, (list = []));
     list.push(q);
   }
-  for (const [bin, own] of lists) bin.groups.push({ ...group, own });
+  for (const [bin, own] of lists) addGroup(bin, { ...group, own });
 }
 /** A quad is never split. Discover its one owner. */
 export function partitionFaces(
@@ -165,7 +179,7 @@ export function partitionFaces(
         id,
         min: at.map((n) => n * 16) as Point,
         max: at.map((n) => n * 16 + 16) as Point,
-        groups: [],
+        materials: new Map(),
         backings: [],
       };
       bins.set(id, bin);
@@ -173,8 +187,10 @@ export function partitionFaces(
     if (key) owners.set(key, bin);
     return bin;
   }
+  const min: Point = [Infinity, Infinity, Infinity];
+  const max: Point = [-Infinity, -Infinity, -Infinity];
   for (const role of ['exterior', 'interior'] as const)
-    for (const group of roles[role]) split(role, group, origin, owner);
+    for (const group of roles[role]) split(role, group, origin, { min, max }, owner);
   for (const backing of backings) {
     const bin = owner('exterior', corner(backing.positions, 0, origin));
     for (let k = 0; k < backing.positions.length; k += 3)
@@ -183,12 +199,12 @@ export function partitionFaces(
   }
   // Share the exterior at rest, with its original atlas.
   const distant = owner('distant', [0, 0, 0]);
-  distant.groups = roles.exterior;
+  for (const group of roles.exterior) addGroup(distant, group);
   distant.backings = [...backings];
   for (const bin of bins.values()) {
     if (bin.role !== 'exterior') continue;
     include(distant, bin.min);
     include(distant, bin.max);
   }
-  return [...bins.values()];
+  return { bins: [...bins.values()], min, max };
 }
