@@ -1828,103 +1828,38 @@ pub fn fog_visibility_distance_m(density: f32, contrast: f32) -> Option<f32> {
     }
 }
 
-/// Canonical `WORLD_ATMO_TUNING` defaults (`packages/library/sdk/spec/atmo.ts`).
-struct LookInputs<'a> {
-    planet: PlanetProfile,
-    light: StagePhotometry,
-    preset: String,
-    sun_az: f64,
-    sun_el: f64,
-    sun_key_rgb: [f64; 3],
-    sky_bounce_rgb: [f64; 3],
-    ground_bounce_rgb: [u8; 3],
-    fog_color: &'a str,
-    fog_density: f64,
-    fog_height_falloff: f64,
-    valley_mist_altitude: f64,
-    valley_mist_density: f64,
-    rain: f64,
-    cloud_coverage: f64,
-    cloud_altitude: f64,
-    cloud_density: f64,
-    cloud_contrast: f64,
-    alpenglow: f64,
-    mie_halo: f64,
-    exposure_ev: f64,
-    grade: GradePlan,
-    block_light_rgb: [u8; 3],
-    night_emissive_gain: f64,
-}
-
-impl Default for LookInputs<'static> {
-    fn default() -> Self {
-        Self {
-            planet: stock::INSPECTION_PLANET,
-            light: StagePhotometry::default(),
-            preset: "default".to_owned(),
-            sun_az: 210.0,
-            sun_el: 52.0,
-            sun_key_rgb: [1.0, 1.01, 1.04],
-            sky_bounce_rgb: [0.36, 0.4, 0.46],
-            ground_bounce_rgb: [125, 128, 120],
-            fog_color: "#d8e2ec",
-            fog_density: 0.00013,
-            fog_height_falloff: 0.01,
-            valley_mist_altitude: 0.0,
-            valley_mist_density: 0.0,
-            rain: 0.0,
-            cloud_coverage: 0.32,
-            cloud_altitude: 220.0,
-            cloud_density: 1.0,
-            cloud_contrast: 1.0,
-            alpenglow: 0.04,
-            mie_halo: 0.36,
-            exposure_ev: 0.0,
-            grade: GradePlan::default(),
-            block_light_rgb: [255, 194, 122],
-            night_emissive_gain: 1.0,
-        }
-    }
-}
-
-impl<'a> LookInputs<'a> {
-    fn from_atmo(a: &'a LookAtmosphereInput, light: StagePhotometry) -> Self {
-        Self {
-            light,
-            planet: a.planet,
-            preset: a.preset.clone(),
-            sun_az: a.sun_azimuth_deg,
-            sun_el: a.sun_elevation_deg,
-            sun_key_rgb: a.sun_key_rgb,
-            sky_bounce_rgb: a.sky_bounce_rgb,
-            ground_bounce_rgb: a.ground_bounce_rgb,
-            fog_color: &a.fog_color,
-            fog_density: a.fog_density,
-            fog_height_falloff: a.fog_height_falloff,
-            valley_mist_altitude: a.valley_mist.as_ref().map_or(0.0, |m| m.altitude),
-            valley_mist_density: a
-                .valley_mist
-                .as_ref()
-                .map_or(0.0, |m| m.density.max(0.0) * VALLEY_MIST_EXTINCTION_SCALE),
-            rain: a.weather.as_ref().map_or(0.0, |w| w.rain),
-            cloud_coverage: a.clouds.coverage,
-            cloud_altitude: a.clouds.altitude,
-            cloud_density: a.clouds.density.unwrap_or(1.0),
-            cloud_contrast: a.clouds.contrast.unwrap_or(1.0),
-            alpenglow: a.alpenglow,
-            mie_halo: a.mie_halo,
-            exposure_ev: a.exposure_ev,
-            grade: GradePlan {
-                saturation: a.grade.saturation.unwrap_or(1.0) as f32,
-                shadow_fade: a.grade.shadow_fade.unwrap_or(0.0) as f32,
-                highlight_fade: a.grade.highlight_fade.unwrap_or(0.0) as f32,
-                contrast: a.grade.contrast.unwrap_or(1.0) as f32,
-            },
-            block_light_rgb: a.block_light_rgb,
-            night_emissive_gain: a.night_emissive_gain,
-        }
-    }
-}
+static INSPECTION_ATMOSPHERE: std::sync::LazyLock<LookAtmosphereInput> =
+    std::sync::LazyLock::new(|| LookAtmosphereInput {
+        planet: stock::INSPECTION_PLANET,
+        preset: "default".to_owned(),
+        sun_azimuth_deg: 210.0,
+        sun_elevation_deg: 52.0,
+        sun_key_rgb: [1.0, 1.01, 1.04],
+        sky_bounce_rgb: [0.36, 0.4, 0.46],
+        ground_bounce_rgb: [125, 128, 120],
+        fog_color: "#d8e2ec".to_owned(),
+        fog_density: 0.00013,
+        fog_height_falloff: 0.01,
+        valley_mist: None,
+        weather: None,
+        clouds: LookCloudsInput {
+            coverage: 0.32,
+            altitude: 220.0,
+            density: None,
+            contrast: None,
+        },
+        alpenglow: 0.04,
+        mie_halo: 0.36,
+        exposure_ev: 0.0,
+        grade: LookGradeInput {
+            saturation: None,
+            shadow_fade: None,
+            highlight_fade: None,
+            contrast: None,
+        },
+        block_light_rgb: [255, 194, 122],
+        night_emissive_gain: 1.0,
+    });
 
 /// Builds a validated [`AshfoxLookPlan`] from JSON bytes of a regional scene file.
 pub fn plan_world_look_from_json(
@@ -1955,47 +1890,20 @@ pub fn plan_world_time(
     seconds: f64,
     env_source: EnvironmentEnergySource,
 ) -> Result<AshfoxLookPlan, LookError> {
-    let mut diagnostics = Vec::new();
+    let clock = &section.world_state;
     let requested = requested_stage
-        .or(section.world_state.default_stage.as_deref())
-        .or_else(|| {
-            section
-                .world_state
-                .time_stages
-                .first()
-                .map(|k| k.stage.as_str())
-        });
+        .or(clock.default_stage.as_deref())
+        .or_else(|| clock.time_stages.first().map(|k| k.stage.as_str()));
     let sample = requested
         .map(|id| section.sample_time(id, seconds))
         .transpose()?;
-    let stage_override = sample.as_ref();
-    let stage = stage_override.map_or("inspection", |s| s.stage.as_str());
-    let inputs = match section.atmosphere {
-        Some(ref a) => {
-            #[cfg(not(feature = "render"))]
-            record_unsupported_diagnostics(a, &mut diagnostics);
-            LookInputs::from_atmo(a, stage_override.map(|k| k.photometry).unwrap_or_default())
-        }
-        None => {
-            diagnostics.push(LookDiagnostic::MissingAtmosphereFallback);
-            LookInputs::default()
-        }
-    };
-    let plan = build_plan(
+    build_plan(
         key,
-        stage,
-        inputs,
-        stage_override,
         section,
+        sample.as_ref(),
+        seconds + requested.map_or(0., |id| clock.offsets[id]),
         env_source,
-        diagnostics,
-    )?;
-    Ok(AshfoxLookPlan {
-        seconds: seconds + requested.map_or(0., |id| section.world_state.offsets[id]),
-        weather: section.atmosphere.as_ref().and_then(|a| a.weather.clone()),
-        water: section.water.clone(),
-        ..plan
-    })
+    )
 }
 
 fn mix_linear_rgb(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
@@ -2040,38 +1948,38 @@ fn apply_ambient_chromaticity(
 
 fn build_plan(
     source_key: AssetKey,
-    stage: &str,
-    inputs: LookInputs<'_>,
-    stage_override: Option<&LookTimeStageInput>,
     section: &LookManifestSection,
+    stage_override: Option<&LookTimeStageInput>,
+    seconds: f64,
     env_source: EnvironmentEnergySource,
-    diagnostics: Vec<LookDiagnostic>,
 ) -> Result<AshfoxLookPlan, LookError> {
+    let stage = stage_override.map_or("inspection", |s| s.stage.as_str());
+    let mut diagnostics = Vec::new();
+    let (atmo, light) = match &section.atmosphere {
+        Some(a) => {
+            #[cfg(not(feature = "render"))]
+            record_unsupported_diagnostics(a, &mut diagnostics);
+            (a, stage_override.map(|s| s.photometry).unwrap_or_default())
+        }
+        None => {
+            diagnostics.push(LookDiagnostic::MissingAtmosphereFallback);
+            (&*INSPECTION_ATMOSPHERE, StagePhotometry::default())
+        }
+    };
     let world_state = &section.world_state;
     let (max_point_lights, shadowed_point_lights) = section.quality.look.settings().lights;
-    let sun_az = stage_override
-        .map(|s| s.sun_azimuth_deg)
-        .unwrap_or(inputs.sun_az);
-    let sun_el = stage_override
-        .map(|s| s.sun_elevation_deg)
-        .unwrap_or(inputs.sun_el);
-    let horizon_hex = stage_override
-        .map(|s| s.horizon_color.as_str())
-        .unwrap_or(FALLBACK_HORIZON_HEX);
-    let sky_hex = stage_override
-        .map(|s| s.sky_color.as_str())
-        .unwrap_or(FALLBACK_SKY_HEX);
-    let fog_hex = stage_override
-        .map(|s| s.fog_color.as_str())
-        .unwrap_or(inputs.fog_color);
-    let fog_density_raw = stage_override
-        .map(|s| s.fog_density)
-        .unwrap_or(inputs.fog_density);
-
-    let planet = inputs.planet;
+    let sun_az = stage_override.map_or(atmo.sun_azimuth_deg, |s| s.sun_azimuth_deg);
+    let sun_el = stage_override.map_or(atmo.sun_elevation_deg, |s| s.sun_elevation_deg);
+    let horizon_hex = stage_override.map_or(FALLBACK_HORIZON_HEX, |s| s.horizon_color.as_str());
+    let sky_hex = stage_override.map_or(FALLBACK_SKY_HEX, |s| s.sky_color.as_str());
+    let fog_hex = stage_override.map_or(atmo.fog_color.as_str(), |s| s.fog_color.as_str());
+    let fog_density = stage_override.map_or(atmo.fog_density, |s| s.fog_density) as f32;
+    let mist = atmo.valley_mist.as_ref();
+    let clouds = &atmo.clouds;
+    let cloud_density = clouds.density.unwrap_or(1.0);
+    let planet = atmo.planet;
     let twilight = f64::from(planet.twilight_deg);
     let daylight = ((sun_el + twilight) / (4. * twilight)).clamp(0.0, 1.0);
-    let light = inputs.light;
     let moon = materials::smoothstep(0., twilight, -sun_el);
     let night_weight = (1. - materials::smoothstep(0., twilight, sun_el)) as f32;
     let sky_sun_dir = sun_direction_from_angles(sun_az, sun_el);
@@ -2080,14 +1988,16 @@ fn build_plan(
         sun_el.max(f64::from(planet.moon_elevation_deg) * moon),
     );
     let warmth = 1.0 - ((sun_el - 4.0) / 28.0).clamp(0.0, 1.0);
-    let sun_key_rgb = stage_override.map_or(inputs.sun_key_rgb, |s| s.sun_key_rgb);
-    let sky_bounce_rgb = stage_override.map_or(inputs.sky_bounce_rgb, |s| s.sky_bounce_rgb);
-    let ground_bounce_rgb =
-        stage_override.map_or(inputs.ground_bounce_rgb, |s| s.ground_bounce_rgb);
+    let sun_key_rgb = stage_override.map_or(atmo.sun_key_rgb, |s| s.sun_key_rgb);
+    let sky_bounce_rgb = stage_override.map_or(atmo.sky_bounce_rgb, |s| s.sky_bounce_rgb);
+    let ground_bounce_rgb = stage_override.map_or(atmo.ground_bounce_rgb, |s| s.ground_bounce_rgb);
     let key_max = sun_key_rgb.into_iter().fold(0.0_f64, f64::max);
-    let rain_haze = inputs.rain.clamp(0.0, 1.0);
-    let overcast =
-        materials::smoothstep(0.55, 1., inputs.cloud_coverage) * inputs.cloud_density.clamp(0., 1.);
+    let rain_haze = atmo
+        .weather
+        .as_ref()
+        .map_or(0.0, |w| w.rain)
+        .clamp(0.0, 1.0);
+    let overcast = materials::smoothstep(0.55, 1., clouds.coverage) * cloud_density.clamp(0., 1.);
     let sun_rain_scale = (1. - overcast) * (1. - f64::from(planet.storm_attenuation) * rain_haze);
     let (beam_spectrum, illuminance_lux) = if key_max <= 0.0 {
         ([1.; 3], 0.) // A dark key leaves the authored diffuse sky independent.
@@ -2100,8 +2010,8 @@ fn build_plan(
         if sun_el < CLEAR_DAY_REF_ELEVATION_DEG && daylight > 0.0 {
             let el_rad = (sun_el.max(4.0) as f32).to_radians();
             let ref_rad = (CLEAR_DAY_REF_ELEVATION_DEG as f32).to_radians();
-            let t_el = sun_od_trans_at(&inputs.planet, 0.0, el_rad, inputs.mie_halo as f32);
-            let t_ref = sun_od_trans_at(&inputs.planet, 0.0, ref_rad, inputs.mie_halo as f32);
+            let t_el = sun_od_trans_at(&atmo.planet, 0.0, el_rad, atmo.mie_halo as f32);
+            let t_ref = sun_od_trans_at(&atmo.planet, 0.0, ref_rad, atmo.mie_halo as f32);
             for i in 0..3 {
                 let ratio = f64::from(t_el[i] / t_ref[i].max(1e-4));
                 s_rgb[i] *= 1.0 + (ratio - 1.0) * daylight;
@@ -2139,7 +2049,6 @@ fn build_plan(
         beam_spectrum
     };
 
-    let fog_density = fog_density_raw as f32;
     let horizon_linear = srgb_bytes_to_linear(parse_hex_srgb(horizon_hex, "horizonColor")?);
     let zenith_linear = srgb_bytes_to_linear(parse_hex_srgb(sky_hex, "skyColor")?)
         .map(|c| c * atmosphere::sky_zenith_scale());
@@ -2166,9 +2075,9 @@ fn build_plan(
         } => explicit,
         _ => sky_luminance,
     };
-    let ev100 = exposure_ev_to_ev100(inputs.exposure_ev, light.ev100 as f32);
+    let ev100 = exposure_ev_to_ev100(atmo.exposure_ev, light.ev100 as f32);
     let emission_level = stage_override.map_or(0., |s| s.emission);
-    let stage_gain = (emission_level * inputs.night_emissive_gain) as f32;
+    let stage_gain = (emission_level * atmo.night_emissive_gain) as f32;
 
     let sky_ground_mix = (0.35 * (0.25 + 0.75 * daylight)) as f32;
     let sky_ground = mix_linear_rgb(
@@ -2218,13 +2127,13 @@ fn build_plan(
         haze_linear: sky_rgb(fog_linear),
         ground_linear: sky_ground.map(|c| c * sky_luminance),
         sky_bounce_linear,
-        mie_halo: inputs.mie_halo as f32,
-        alpenglow: inputs.alpenglow as f32,
+        mie_halo: atmo.mie_halo as f32,
+        alpenglow: atmo.alpenglow as f32,
         rain_haze: rain_f32,
-        cloud_coverage: inputs.cloud_coverage as f32,
-        cloud_density: inputs.cloud_density as f32,
-        cloud_contrast: inputs.cloud_contrast as f32,
-        cloud_altitude: inputs.cloud_altitude as f32,
+        cloud_coverage: clouds.coverage as f32,
+        cloud_density: cloud_density as f32,
+        cloud_contrast: clouds.contrast.unwrap_or(1.0) as f32,
+        cloud_altitude: clouds.altitude as f32,
         daylight: day_f32,
         hemi_sky_linear: lamp_chromaticity(hemi_sky_linear),
         hemi_intensity,
@@ -2238,8 +2147,8 @@ fn build_plan(
         night_weight,
     );
     let emissive = EmissivePlan {
-        block_light_linear: srgb_bytes_to_linear(inputs.block_light_rgb),
-        night_emissive_gain: inputs.night_emissive_gain as f32,
+        block_light_linear: srgb_bytes_to_linear(atmo.block_light_rgb),
+        night_emissive_gain: atmo.night_emissive_gain as f32,
         stage_gain,
         emission_level: emission_level as f32,
     };
@@ -2278,16 +2187,19 @@ fn build_plan(
     }
 
     sealed_rooms(&lights)?;
+    let neutral = GradePlan::default();
+    let grade = &atmo.grade;
+    let resolve = |value: Option<f64>, default| value.map_or(default, |v| v as f32);
     Ok(AshfoxLookPlan {
         source_key,
         revision: 0,
-        seconds: 0.,
+        seconds,
         wind: section.wind,
         beds: section.beds.get(stage).cloned().unwrap_or_default(),
-        weather: None,
+        weather: atmo.weather.clone(),
         stage: stage.to_owned(),
         daylight: stage_override.is_none_or(|s| s.daylight),
-        preset: inputs.preset,
+        preset: atmo.preset.clone(),
         sun: SunLightPlan {
             direction_to_sun,
             light_forward: -direction_to_sun,
@@ -2302,10 +2214,12 @@ fn build_plan(
                 .map_or(stock::CLEAR_AIR_M, |art| art.atmosphere.clear_air_m as f32),
             color_linear: fog_linear,
             density: fog_density,
-            height_falloff: inputs.fog_height_falloff as f32,
-            mist_altitude: inputs.valley_mist_altitude as f32,
+            height_falloff: atmo.fog_height_falloff as f32,
+            mist_altitude: mist.map_or(0., |m| m.altitude as f32),
             mist_density: if fog_density > 0.0 {
-                inputs.valley_mist_density as f32
+                mist.map_or(0., |m| {
+                    (m.density.max(0.0) * VALLEY_MIST_EXTINCTION_SCALE) as f32
+                })
             } else {
                 0.0
             },
@@ -2321,21 +2235,26 @@ fn build_plan(
         exposure: ExposurePlan {
             base_ev100: light.ev100 as f32,
             limits: [light.min_ev100, light.max_ev100]
-                .map(|v| exposure_ev_to_ev100(inputs.exposure_ev, v as f32)),
-            exposure_ev: inputs.exposure_ev,
+                .map(|v| exposure_ev_to_ev100(atmo.exposure_ev, v as f32)),
+            exposure_ev: atmo.exposure_ev,
             ev100,
             linear_scale: (-ev100).exp2() / 1.2,
         },
         emissive,
         quality: section.quality.clone(),
-        grade: inputs.grade,
+        grade: GradePlan {
+            saturation: resolve(grade.saturation, neutral.saturation),
+            shadow_fade: resolve(grade.shadow_fade, neutral.shadow_fade),
+            highlight_fade: resolve(grade.highlight_fade, neutral.highlight_fade),
+            contrast: resolve(grade.contrast, neutral.contrast),
+        },
         sky_reflection: [[0.0, 0.08, -1.0], [0.0, 1.0, 0.0]].map(|d| eval_physical_sky(d, &sky)),
         sky,
         lights,
         max_point_lights,
         shadowed_point_lights,
         tonemapping: TonemappingPlan::AgX,
-        water: Vec::new(),
+        water: section.water.clone(),
         diagnostics,
     })
 }
