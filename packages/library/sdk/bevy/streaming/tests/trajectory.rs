@@ -510,6 +510,7 @@ fn regional_vectors_take_memory_in_one_order() {
         }
         let current = serde_json::json!({"generation":name,"pages":[{"kind":"metadata","offset":0,"length":text.len(),"sha256":format!("sha256:{name}")}]}).to_string();
         dir.insert_asset_text(Path::new("w/current.json"), &current);
+        name
     };
     publish("first", &header, &lines);
     let mut a = App::new();
@@ -673,6 +674,68 @@ fn regional_vectors_take_memory_in_one_order() {
         a.world_mut().remove_resource::<AshfoxRegionalWorld>();
         tick(&mut a, 1);
         assert_eq!(pins.keep_loaded(&[[0, 0]]), PinStatus::Unavailable);
+        // Two independent leaves fit the pin plan. The old decoded body stays pinned
+        // while a replacement reserves a pack prefix or admits the decoded terrain.
+        let expanded = body.replace(r#""boxes":[]"#, r#""boxes":[["terrain",0,0,0,0,1,1,1]]"#);
+        let limit =
+            ashfox_voxel_core::PinPlan::charge((body.len() + expanded.len()) as u64, 0, 0) as usize;
+        let mut bounds = header.clone();
+        bounds["bounds"]["maxTx"] = 4.into();
+        let mut config = a.world_mut().resource_mut::<AshfoxRegionalConfig>();
+        let previous = std::mem::replace(&mut config.budget.resident_bytes, limit as u64);
+        for (name, offset, status) in [
+            ("reserve", limit - 2 * expanded.len(), PinStatus::OverBudget),
+            ("actual", 1, PinStatus::OverBudget),
+            ("Capacity", 1, PinStatus::Unavailable),
+        ] {
+            let mut candidate = tiles[3].clone();
+            let bytes = format!("{}{}", "x".repeat(offset), expanded);
+            candidate["pack"] = serde_json::json!({"path":name,"bytes":bytes.len(),"sha256":format!("sha256:{}",sha256_hex(bytes.as_bytes()))});
+            candidate["sections"]["spatial"] = serde_json::json!({"offset":offset,"length":expanded.len(),"sha256":format!("sha256:{}",sha256_hex(expanded.as_bytes()))});
+            let mut records = lines.clone();
+            records[4] = candidate.to_string();
+            let generation = publish(name, &bounds, &records);
+            if status == PinStatus::OverBudget {
+                dir.insert_asset_text(
+                    Path::new(&format!("w/generations/{generation}/{name}")),
+                    &bytes,
+                );
+            }
+            a.insert_resource(world.clone());
+            until(&mut a, &|a| revision(a).as_deref() == Some(name));
+            let old = regional(&a).pin_set().unwrap();
+            let changed = regional(&a).pin_set().unwrap();
+            assert_eq!(old.keep_loaded(&[[0, 0]]), PinStatus::Requested);
+            until(&mut a, &|_| old.status() == PinStatus::Ready);
+            assert_eq!(changed.keep_loaded(&[[0, 0]]), PinStatus::Ready);
+            let spatial = rs::<regional::spatial::SpatialWorld>;
+            let epoch = spatial(&a).epoch();
+            assert_eq!(changed.keep_loaded(&[[3, 0]]), PinStatus::Requested);
+            until(&mut a, &|_| changed.status() != PinStatus::Requested);
+            assert_eq!(changed.status(), status, "{name}");
+            assert_eq!(old.status(), PinStatus::Ready);
+            assert_eq!(spatial(&a).epoch(), epoch);
+            let why = regional(&a).stats().unwrap().last_error.unwrap();
+            let id = regional(&a).revision().unwrap().generation;
+            assert!(why.contains(&format!("generation {id} revision")), "{why}");
+            if status == PinStatus::Unavailable {
+                assert!(why.contains(name), "{why}");
+            } else {
+                assert!(why.contains("budget exhausted"), "{why}");
+                changed.release();
+                old.release();
+                tick(&mut a, 2);
+                let retry = regional(&a).pin_set().unwrap();
+                assert_eq!(retry.keep_loaded(&[[3, 0]]), PinStatus::Requested);
+                until(&mut a, &|_| retry.status() == PinStatus::Ready);
+            }
+            a.world_mut().remove_resource::<AshfoxRegionalWorld>();
+            tick(&mut a, 1);
+        }
+        a.world_mut()
+            .resource_mut::<AshfoxRegionalConfig>()
+            .budget
+            .resident_bytes = previous;
         a.world_mut().entity_mut(eye).insert(Fo);
         a.insert_resource(world);
         // Extend the fixture west. With one read in flight, failures expose request order.

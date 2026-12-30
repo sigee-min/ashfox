@@ -244,7 +244,7 @@ impl AshfoxRegionalState {
                 .as_ref()
                 .or(o.failure.as_ref())
                 .cloned()
-                .or_else(|| o.rejected.as_ref().map(|r| r.message()))
+                .or_else(|| o.rejected.as_ref().map(|r| r.message.clone()))
             {
                 stats.failed += 1;
                 stats.last_error = Some(why);
@@ -657,7 +657,7 @@ fn drive_regional_world(
         if (live || views.is_empty())
             && let Err(why) = next.update_collision(None)
         {
-            next.failure = Some(why);
+            next.failure = Some(why.message);
         }
         next.stream.hold = live && !next.collision.ready;
         #[cfg(feature = "render")]
@@ -689,13 +689,8 @@ fn drive_regional_world(
     if open.failure.is_none()
         && !(arrived && open.installed)
         && let Err(why) = open.update_collision(spatial.as_deref_mut())
-        && !open
-            .interests
-            .lock()
-            .unwrap()
-            .reject(open.epoch, super::PinStatus::Unavailable)
     {
-        open.failure = Some(why);
+        open.reject(None, why);
     }
     for (key, message) in failed {
         commands.trigger(AshfoxTileFailed { key, message });

@@ -3,7 +3,7 @@
 //! Every byte handed out matched its digest: every whole file and every section of a tile pack.
 //! A missing, short or changed file is an error.
 
-use super::stream::RegionalBudget;
+use super::{stream::RegionalBudget, world::CoverFailure};
 use ashfox_bevy_foundation::regional::{RegionalFileRef, RegionalTileRecord};
 use ashfox_bevy_foundation::{regional_file_path, verify_regional_bytes};
 use bevy::asset::{AssetPath, AssetServer, AsyncReadExt, AsyncSeekExt};
@@ -80,7 +80,7 @@ type Key = (TypeId, String);
 
 #[derive(Default)]
 struct Shared {
-    result: OnceLock<Result<Value, String>>,
+    result: OnceLock<Result<Value, CoverFailure>>,
     waiting: Mutex<Vec<Waker>>,
 }
 
@@ -149,7 +149,12 @@ impl Cache {
             .filter(|e| Arc::ptr_eq(&e.shared, done))
     }
 
-    fn finish(&mut self, key: &Key, done: &Arc<Shared>, actual: u64) -> Option<Result<(), String>> {
+    fn finish(
+        &mut self,
+        key: &Key,
+        done: &Arc<Shared>,
+        actual: u64,
+    ) -> Option<Result<(), CoverFailure>> {
         let entry = self.current(key, done).filter(|e| e.running)?;
         entry.running = false;
         let reserved = std::mem::take(&mut entry.bytes);
@@ -190,7 +195,7 @@ impl Cache {
         });
     }
 
-    fn reserve(&mut self, bytes: u64) -> Result<(), String> {
+    fn reserve(&mut self, bytes: u64) -> Result<(), CoverFailure> {
         self.reclaim();
         let limit = self.budget.resident_bytes;
         while bytes > limit.saturating_sub(self.bytes) {
@@ -203,7 +208,7 @@ impl Cache {
                 })
                 .min_by_key(|(_, e)| e.used)
                 .map(|(key, _)| key.clone())
-                .ok_or("regional dependency budget exhausted")?;
+                .ok_or_else(|| CoverFailure::budget("regional dependency budget exhausted"))?;
             self.remove(&oldest);
         }
         self.bytes += bytes;
@@ -277,7 +282,7 @@ impl RegionalSource {
         id: String,
         bytes: u64,
         work: impl Future<Output = Result<T, String>> + Send + 'static,
-    ) -> Result<Arc<T>, String> {
+    ) -> Result<Arc<T>, CoverFailure> {
         let key = (TypeId::of::<T>(), id);
         let shared = {
             let mut cache = self.cache.lock().unwrap();
@@ -293,7 +298,7 @@ impl RegionalSource {
                 let owner = Arc::downgrade(&self.cache);
                 let id = key.clone();
                 let task = Box::pin(async move {
-                    let value = work.await;
+                    let value = work.await.map_err(CoverFailure::from);
                     if let (Some(done), Some(owner)) = (weak.upgrade(), owner.upgrade()) {
                         let held = value.as_ref().map_or(0, Payload::bytes);
                         let Some(admitted) = owner.lock().unwrap().finish(&id, &done, held) else {
@@ -399,7 +404,7 @@ impl RegionalSource {
     }
 
     /// A whole file of the generation, verified.
-    pub(crate) async fn file(&self, file: &RegionalFileRef) -> Result<Arc<Vec<u8>>, String> {
+    pub(crate) async fn file(&self, file: &RegionalFileRef) -> Result<Arc<Vec<u8>>, CoverFailure> {
         let path = self.path(&file.path)?;
         let server = self.server.clone();
         let digest = file.sha256.clone();
@@ -448,7 +453,7 @@ impl RegionalSource {
     }
 }
 impl ashfox_spatial::Delivery for RegionalSource {
-    type Failure = String;
+    type Failure = CoverFailure;
     fn blocks(&self) -> ashfox_spatial::PackBlocks {
         self.blocks.clone()
     }
@@ -460,7 +465,7 @@ impl ashfox_spatial::Delivery for RegionalSource {
         &self,
         tile: &RegionalTileRecord,
         names: &[&str],
-    ) -> Result<RegionalSections, String> {
+    ) -> Result<RegionalSections, Self::Failure> {
         let path = self.path(&tile.pack.path)?;
         let end = prefix_bytes(tile, names);
         let server = self.server.clone();
@@ -473,7 +478,7 @@ impl ashfox_spatial::Delivery for RegionalSource {
             .await?;
         RegionalSections::verify(bytes.clone(), tile, names).map_err(|e| {
             self.cache.lock().unwrap().reject(id, &bytes);
-            e.to_string()
+            e.into()
         })
     }
 
@@ -481,7 +486,7 @@ impl ashfox_spatial::Delivery for RegionalSource {
         &self,
         file: &RegionalFileRef,
         ranges: &[&ashfox_spatial::RegionalRange],
-    ) -> Result<Vec<Vec<u8>>, String> {
+    ) -> Result<Vec<Vec<u8>>, Self::Failure> {
         let mut out = Vec::with_capacity(ranges.len());
         let path = self.path(&file.path)?;
         let source = self

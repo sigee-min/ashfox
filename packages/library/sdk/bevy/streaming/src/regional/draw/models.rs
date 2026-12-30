@@ -54,12 +54,12 @@ type ModelFiles = (
 
 enum Model {
     /// The files on their way and the path they will be handed to Bevy under.
-    Reading(Task<Result<ModelFiles, String>>, String),
+    Reading(Task<Result<ModelFiles, CoverFailure>>, String),
     Loading(Handle<Gltf>, String, Vec<MapFiles>, Option<Timing>),
     /// The scene that is placed and the file it came from, which names its clips.
     Ready(Handle<WorldAsset>, Handle<Gltf>, Option<Clip>),
     /// Failed for good, and why; its placements stay empty.
-    Missing(String),
+    Missing(CoverFailure),
 }
 
 /// A hidden scene of one kind of plant and, once it stands, the mesh entities it shows with their
@@ -136,7 +136,7 @@ async fn read_model(
         Option<ashfox_bevy_foundation::assets::game::PackBlock>,
     )>,
     actor: Option<Files>,
-) -> Result<ModelFiles, String> {
+) -> Result<ModelFiles, CoverFailure> {
     let bytes = source.file(&file).await?;
     let maps = read_maps(source.clone(), maps).await?;
     let is_actor = actor.is_some();
@@ -169,7 +169,7 @@ async fn read_model(
                 let doc: serde_json::Value =
                     serde_json::from_slice(&container.json).map_err(|e| e.to_string())?;
                 if !targets.iter().all(|t| t.check_geometry(&doc)) {
-                    return Err("invalid emitter geometry".to_owned());
+                    return Err("invalid emitter geometry".into());
                 }
             }
             let shape = batch
@@ -231,7 +231,7 @@ fn start(
         Ok(files) => files,
         Err(why) => {
             error!("regional actor {name}: {why}");
-            return Model::Missing(why);
+            return Model::Missing(why.into());
         }
     };
     let read = read_model(
@@ -326,7 +326,7 @@ fn stage_fragments(open: &mut OpenWorld, commands: &mut Commands, scenes: &Scene
                     .ok_or("invalid fragment")?;
                 if !models.fragments.contains_key(&key) {
                     if !open.stream.hold(f.file.bytes) {
-                        return Err("insufficient fragment budget".to_owned());
+                        return Err(CoverFailure::budget("insufficient fragment budget"));
                     }
                     models.reserved.insert(key.clone(), f.file.bytes);
                     let model = start(&open.source, Some(design), Some(f), &[], b.at.to_string());
@@ -334,7 +334,7 @@ fn stage_fragments(open: &mut OpenWorld, commands: &mut Commands, scenes: &Scene
                 }
                 match outcome(&models.fragments[&key]) {
                     Some(Ok(_)) => {}
-                    Some(Err(e)) => return Err(format!("{id}: {e}")),
+                    Some(Err(e)) => return Err(e.clone().context(id)),
                     None => ready = false,
                 }
             }
@@ -371,9 +371,8 @@ fn stage_fragments(open: &mut OpenWorld, commands: &mut Commands, scenes: &Scene
     })();
     models.buildings = buildings;
     if let Err(why) = result {
-        let why = format!("structure fragment: {why}");
         // A building can enter after the voxel cover that selected its fragments.
-        open.reject(cover.clone(), CoverFailure::Load(why));
+        open.reject(Some(cover.clone()), why.context("structure fragment"));
         open.incoming = None;
         return;
     }
@@ -494,7 +493,7 @@ impl Models {
 
     /// The scene of a model once it is ready, or why there is none; `None` while it is on its way.
     pub(crate) fn settled(&self, at: usize) -> Option<Result<&Handle<WorldAsset>, &str>> {
-        outcome(self.models.get(&at)?)
+        outcome(self.models.get(&at)?).map(|result| result.map_err(|e| e.message.as_str()))
     }
 
     /// Hand off the checked texture only once its scene is ready.
@@ -590,7 +589,7 @@ impl Models {
                         *model = Model::Loading(file, path, maps, timing);
                     }
                     Some(Err(message)) => {
-                        error!("[ashfox-bevy] regional model {at}: {message}");
+                        error!("[ashfox-bevy] regional model {at}: {}", message.message);
                         *model = Model::Missing(message);
                     }
                     None => {}
@@ -636,7 +635,7 @@ impl Models {
                     *model = result.unwrap_or_else(|message| {
                         self.bats.remove(&at);
                         error!("[ashfox-bevy] regional model {at}: {message}");
-                        Model::Missing(message)
+                        Model::Missing(message.into())
                     });
                 }
                 Model::Ready(..) | Model::Missing(_) => {}
@@ -683,7 +682,7 @@ impl Models {
     }
 }
 
-fn outcome(model: &Model) -> Option<Result<&Handle<WorldAsset>, &str>> {
+fn outcome(model: &Model) -> Option<Result<&Handle<WorldAsset>, &CoverFailure>> {
     match model {
         Model::Ready(handle, ..) => Some(Ok(handle)),
         Model::Missing(message) => Some(Err(message)),
