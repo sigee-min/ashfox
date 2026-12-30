@@ -92,7 +92,7 @@ On a 3D seat anchor, set `rest = lean;` to select the declared pose. Each profil
 
 ## Hook Declarations on Assets
 
-- **`anchor <id> : <schema> { ... }`**: point marker in 3D (`u`, `b`) or 2D sprite coordinates (`px`), optionally parented with `bone = <id>;`, `room = <id>;`, or `floor = <id>;`, plus `at = (...);` and `facing = north|south|east|west|up|down;`.
+- **`anchor <id> : <schema> { ... }`**: point marker in 3D (`u`, `b`) or 2D sprite coordinates (`px`), optionally parented with `bone = <id>;`, `room = <id>;`, or `floor = <id>;`, plus `at = (...);` and `facing = north|south|east|west|up|down;`. In a structure, `at` is a point of the anchor’s room, floor or prefab on the 1/16-block lattice: an integer is an exact point too, so the middle of the first cell is `0.5b` across. A rotated placement turns the point with its cells, and anything off the lattice is a compile error. An entry anchor and `std.road`, `std.wall_join` and `std.courtyard` are grid connectors instead: their `at` names one cell in whole numbers.
 - **Vector units**: a vector carries one unit (plain components adopt it); mixing units is `hooks.mixed-unit`. Models take `u` or `b` (1b = 16u), structures and compounds take `b`, sprites take `px`; any other unit is `hooks.invalid-unit`.
 - **`volume <id> : <schema> { ... }`**: spatial bounds via `from`/`to` or `from`/`size`, with optional `bone`/`room`/`floor` parenting and `enclosure = enclosed|semi_open|open;`.
 - **`cue <id> : <schema> { ... }`**: timeline marker or span via `clip = <name>;` and `at = <time>` or `at = <from>..<to>`.

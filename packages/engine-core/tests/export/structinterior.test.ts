@@ -964,7 +964,8 @@ const testLoadsAndRecords = async (): Promise<void> => {
 
 const testPlacedAnchorsAndOpenTruss = async (): Promise<void> => {
   const rules = `ashfox 1 module atelier { export schema Spot : anchor {
-    field level : int = 2; field active : bool = true; field item? : asset; } }`;
+    field level : int = 2; field active : bool = true; field item? : asset; }
+    export schema Socket : anchor {} }`;
   const desk = 'anchor desk : local.Spot { at = (1b,1b,0b); facing = east; level = 7; item = s; }';
   const studio = `ashfox 1 module studio {
     import "std/structure/block/solids" as s;
@@ -982,9 +983,9 @@ const testPlacedAnchorsAndOpenTruss = async (): Promise<void> => {
   assert.deepEqual(
     hooks.anchors.map((a) => [a.id, a.position, a.normal]),
     [
-      ['Pair_1.Desk_1.desk', [1, 2, 1], [0, 0, 1]],
-      ['Pair_2.Desk_1.desk', [-1, 2, 1], [-1, 0, 0]],
-      ['Pair_3.Desk_1.desk', [-1, 2, -1], [0, 0, -1]],
+      ['Pair_1.Desk_1.desk', [2, 2, 1], [0, 0, 1]],
+      ['Pair_2.Desk_1.desk', [0, 2, 2], [-1, 0, 0]],
+      ['Pair_3.Desk_1.desk', [-1, 2, 0], [0, 0, -1]],
       ['Pair_4.Desk_1.desk', [1, 2, -1], [1, 0, 0]],
       ['direct', [-2, 1, -2], [0, 0, 1]],
     ],
@@ -1011,7 +1012,9 @@ const testPlacedAnchorsAndOpenTruss = async (): Promise<void> => {
     );
   }
 
-  const seat = 'anchor desk : rules.Spot { at = (3b,1b,1b); facing = east; }';
+  const seat = 'anchor desk : rules.Spot { at = (3.5b,1.5625b,2b); facing = east; }';
+  const marks = `anchor mark : rules.Socket { at = (3.5b,1b,1.5b); }
+    anchor door : std.entry { room = hall; at = (3b,1b,1b); normal = west; }`;
   const housed = (ops: string) => `ashfox 1 structure target_room {
     import "./atelier.ashfox" as rules; import "std/structure/block/solids" as s;
     size = (18b,9b,18b); enclosure = open; palette { rock = s.block_stone; mark = s.block_bricks; }
@@ -1022,27 +1025,38 @@ const testPlacedAnchorsAndOpenTruss = async (): Promise<void> => {
     housed(`prefab A { box { from = (1b,0b,1b); to = (5b,2b,4b); block = rock; }
       floor ground { at = 2b; height = 4b; repeat { axis = x; count = 1; step = 1; ${cabin(header, body)} } }
       set { at = (4b,3b,2b); block = mark; } } place A { at = (9b,0b,9b); rotate = ${turn}; }`);
-  for (const [header, turn, normal] of [
-    ['hall', 0, [1, 0, 0]],
-    ['hall', 90, [0, 0, 1]],
-    ['hall : std.courtyard', 180, [-1, 0, 0]],
-    ['hall : std.courtyard', 270, [0, 0, -1]],
+  for (const [header, turn, normal, [sx, sz]] of [
+    ['hall', 0, [1, 0, 0], [0, 0.5]],
+    ['hall', 90, [0, 0, 1], [-0.5, 0]],
+    ['hall : std.courtyard', 180, [-1, 0, 0], [0, -0.5]],
+    ['hall : std.courtyard', 270, [0, 0, -1], [0.5, 0]],
   ] as const) {
-    const placed = compileUser(turned(header, turn), undefined, rules);
+    const placed = compileUser(turned(header, turn, seat + marks), undefined, rules);
     const { states, voxels } = placed.grid;
     const mark = states.findIndex((s) => s.block === 'bricks');
     const cell = Array.from({ length: 18 * 9 * 18 }, (_, i) => i).find(
       (i) => readCell(voxels, i) === mark,
     )!;
-    const at = [(cell % 18) - 9, Math.floor(cell / 324), (Math.floor(cell / 18) % 18) - 9];
+    const [x, y, z] = [
+      (cell % 18) - 8.5,
+      Math.floor(cell / 324),
+      (Math.floor(cell / 18) % 18) - 8.5,
+    ];
     const regional = await structureArchetype(placed, {}).fragments[0]!.encode([0, 1, 2], false);
     for (const bytes of [buildStructureGlbBytes(placed), regional.bytes]) {
       const doc = parseGlbJson<GltfDocument>(bytes);
-      const id = 'A_1.repeat_1.desk';
-      const anchor = doc.extras!.ashfox!.hooks!.anchors.find((a) => a.id === id)!;
-      assert.deepEqual([anchor.position, anchor.normal, anchor.room], [at, normal, 'hall'], header);
+      for (const [id, at] of [
+        ['A_1.repeat_1.desk', [x + sx, y + 0.5625, z + sz]],
+        ['A_1.repeat_1.mark', [x, y, z]],
+        ['door', [x, y, z]],
+      ] as const) {
+        for (const { anchors } of [placed.hooks!, doc.extras!.ashfox!.hooks!])
+          assert.deepEqual(anchors.find((a) => a.id === id)!.position, at, `${turn} ${id}`);
+        assert.deepEqual(doc.nodes.find((n) => n.name === 'anchor_' + id)!.translation, at);
+      }
+      const anchor = doc.extras!.ashfox!.hooks!.anchors.find((a) => a.id.endsWith('.desk'))!;
+      assert.deepEqual([anchor.normal, anchor.room], [normal, 'hall'], header);
       assert.equal(anchor.mcBlock, 'minecraft:stone');
-      assert.deepEqual(doc.nodes.find((n) => n.name === 'anchor_' + id)!.translation, at);
     }
   }
   const cellar = `floor low { at = -4b; height = 4b; ${cabin('hall : std.courtyard')} }
@@ -1050,7 +1064,7 @@ const testPlacedAnchorsAndOpenTruss = async (): Promise<void> => {
   assert.deepEqual(
     compileUser(housed(cellar), undefined, rules).hooks!.anchors.map((a) => [a.id, a.position]),
     [
-      ['desk', [-5, -3, -7]],
+      ['desk', [-4.5, -2.4375, -6]],
       ['direct', [-7, 1, -7]],
     ],
   );
@@ -1061,6 +1075,18 @@ const testPlacedAnchorsAndOpenTruss = async (): Promise<void> => {
     const result = compileFiles(turned('hall : std.courtyard', 90, body), undefined, rules);
     const fault = !result.ok && result.diagnostics.find((d) => d.code === code);
     assert.ok(fault && fault.file?.endsWith('target_room.ashfox') && fault.message.includes('A_1'));
+  }
+  const entry = 'anchor door : std.entry { at = (1b,1b,1b); normal = west; }';
+  for (const [body, value] of [
+    [seat.replace('(3.5b,', '(1.03125b,'), '(1.03125, 1.5625, 2)'],
+    [seat.replace(',1.5625b,', ',1.03125b,'), '(3.5, 1.03125, 2)'],
+    [seat.replace(',2b)', ',-0.03125b)'), '(3.5, 1.5625, -0.03125)'],
+    [entry.replace('(1b,', '(1.5b,'), 'got 1.5'],
+    [entry.replace(',1b,1b)', ',1.5b,1b)'), 'got 1.5'],
+    [entry.replace(',1b)', ',1.5b)'), 'got 1.5'],
+  ] as const) {
+    const result = compileFiles(turned('hall', 90, body), undefined, rules);
+    assert.ok(!result.ok && result.diagnostics[0]!.message.includes(value), value);
   }
 
   const product = compileInterior(

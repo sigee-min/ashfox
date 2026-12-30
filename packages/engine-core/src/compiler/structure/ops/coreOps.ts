@@ -22,6 +22,7 @@ import {
   applyFrameScalars,
   composeFrames,
   mirrorFrame,
+  pointFrame,
   stepOffset,
   applyFrame,
   roomFrame,
@@ -39,6 +40,7 @@ import {
   type ExprVec3,
   type IntVec2,
   type IntVec3,
+  StructureInputError,
   type StructureCanopyOp,
   type StructureLimbOp,
   type StructureOp,
@@ -415,38 +417,45 @@ const handleAnchorOp = (
 ): void => {
   const schema = op.op === 'anchor' ? socketSchema(ctx, op.schema) : undefined;
   const { state, ownerPath, frame, instance } = ctx;
+  const { anchors, mcBlocks } = state.units.get(ownerPath)!.hooks.unit;
+  const decl = [...anchors, ...mcBlocks]
+    .filter((d) => d.span.start.offset === op.span.start.offset)
+    .at(-1);
   const connector =
     schema?.capability?.kind === 'entry' ||
     (op.op === 'anchor' && ['std.road', 'std.wall_join', 'std.courtyard'].includes(op.schema));
+  // A connector names a grid cell; every other anchor names a point on the sixteenth lattice.
+  const at = decl?.kind === 'anchor' && !connector ? decl.at : undefined;
+  if (at && !at.every((v) => Number.isInteger(v * 16)))
+    throw new StructureInputError({
+      code: 'structure.syntax',
+      file: ownerPath,
+      span: decl!.span,
+      expected: 'sixteenths of a block in anchor at',
+      actual: `(${at.join(', ')})`,
+    });
   state.placedAnchors.push({
     span: { file: ownerPath, ...op.span },
     instance,
     frame,
+    decl,
     kind: connector ? 'socket' : op.op,
   });
   if (connector && op.op === 'anchor') emitSocket(ctx, op, schema);
 };
 
-/** Bind each placed anchor to its declaration and to the frame of the room or floor that holds it. */
-export const resolveAnchorPlacements = (state: EvalState): readonly HookAnchorPlacement[] => {
-  const declarations = new Map(
-    [...state.units].map(([file, { hooks }]) => [
-      file,
-      new Map([...hooks.unit.anchors, ...hooks.unit.mcBlocks].map((d) => [d.span.start.offset, d])),
-    ]),
-  );
-  return state.placedAnchors.map((placed) => {
-    const decl = declarations.get(placed.span.file)?.get(placed.span.start.offset);
+/** The point frame of each placed anchor, seen from the room or floor that holds it. */
+export const resolveAnchorPlacements = (state: EvalState): readonly HookAnchorPlacement[] =>
+  state.placedAnchors.map((placed) => {
+    const { decl } = placed;
     const parent = decl?.kind === 'anchor' ? decl.parent : undefined;
     const room = parent?.kind === 'room' ? state.rooms.get(parent.id) : undefined;
-    if (room) return { ...placed, decl, frame: roomFrame(room, placed.frame) };
     const floor =
       parent?.kind === 'floor' ? state.floors.find((f) => f.name === parent.id) : undefined;
-    if (!floor) return { ...placed, decl };
-    const [x, , z] = placed.frame.offset;
-    return { ...placed, decl, frame: { ...placed.frame, offset: [x, floor.y, z] } };
+    let cells = room ? roomFrame(room, placed.frame) : placed.frame;
+    if (floor) cells = { ...cells, offset: [cells.offset[0], floor.y, cells.offset[2]] };
+    return { ...placed, frame: pointFrame(cells) };
   });
-};
 
 const emitSocket = (
   ctx: StructureOpContext,

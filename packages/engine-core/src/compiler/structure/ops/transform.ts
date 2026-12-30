@@ -120,6 +120,13 @@ export const roomFrame = (
   return { ...frame, offset: [(sx < 0 ? to : from)[0], from[1], (sz < 0 ? to : from)[2]] };
 };
 
+/** A cell frame read as a point frame: a reversed axis starts at the far face of its first cell. */
+export const pointFrame = (frame: FrameTransform): FrameTransform => {
+  const [sx, , sz] = applyLinear([1, 0, 1], frame);
+  const [x, y, z] = frame.offset;
+  return { ...frame, offset: [x + Number(sx < 0), y, z + Number(sz < 0)] };
+};
+
 const ROTATE_CORNER: Readonly<Record<'nw' | 'ne' | 'se' | 'sw', readonly [number, number]>> = {
   nw: [-1, -1],
   ne: [1, -1],

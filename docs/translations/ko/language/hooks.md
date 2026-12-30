@@ -33,7 +33,7 @@ Ashfox 에셋은 `model`, `structure`, `sprite`, `sound` 단위 전반에 걸쳐
 
 ## 에셋의 훅 선언
 
-- **`anchor <id> : <schema> { ... }`**: 3D(`u`, `b`) 또는 2D 스프라이트(`px`) 좌표계의 점 마커입니다. 선택적으로 `bone = <id>;`, `room = <id>;`, `floor = <id>;` 부모 연결과 `at = (...);`, `facing = north|south|east|west|up|down;`를 지정합니다.
+- **`anchor <id> : <schema> { ... }`**: 3D(`u`, `b`) 또는 2D 스프라이트(`px`) 좌표계의 점 마커입니다. 선택적으로 `bone = <id>;`, `room = <id>;`, `floor = <id>;` 부모 연결과 `at = (...);`, `facing = north|south|east|west|up|down;`를 지정합니다. 구조물에서 `at`은 앵커가 속한 방·층·프리팹 안의 점이며 1/16블록 격자를 따릅니다. 정수도 그 점을 그대로 가리키므로 첫 칸의 가로 중앙은 `0.5b`입니다. 회전 배치하면 점이 칸과 함께 돌고, 격자를 벗어난 값은 컴파일 오류입니다. 다만 entry 앵커와 `std.road`, `std.wall_join`, `std.courtyard`는 격자 연결점이라 `at`이 정수로 칸 하나를 가리킵니다.
 - **벡터 단위**: 벡터는 한 가지 단위만 가집니다(단위 없는 성분은 그 단위를 따름). 단위를 섞으면 `hooks.mixed-unit`입니다. 모델은 `u` 또는 `b`(1b = 16u), 구조물과 컴파운드는 `b`, 스프라이트는 `px`를 받으며, 그 밖의 단위는 `hooks.invalid-unit`입니다.
 - **`volume <id> : <schema> { ... }`**: `from`/`to` 또는 `from`/`size` 기반 공간 영역으로, 선택적 `bone`/`room`/`floor` 부모 및 `enclosure = enclosed|semi_open|open;`를 지원합니다.
 - **`cue <id> : <schema> { ... }`**: `clip = <name>;`과 `at = <time>` 또는 `at = <from>..<to>`로 지정하는 타임라인 마커/구간입니다.
