@@ -512,21 +512,52 @@ const silenceBlended = (blended: ReadonlyMap<THREE.Material, boolean>): (() => v
   return () => held.forEach((restore) => restore());
 };
 
-export class ThreeWaterSnapshotPool {
+abstract class SampleableDepthTarget {
+  protected target?: THREE.WebGLRenderTarget;
+  protected allocations = 0;
+  protected disposed = false;
+
+  getDepthTexture(): THREE.DepthTexture | null {
+    return this.target?.depthTexture ?? null;
+  }
+
+  protected resize(
+    width: number,
+    height: number,
+    type: THREE.TextureDataType,
+    filter: THREE.MagnificationTextureFilter,
+  ): boolean {
+    const w = Math.max(1, Math.floor(width));
+    const h = Math.max(1, Math.floor(height));
+    if (this.target?.width === w && this.target.height === h) return false;
+    this.releaseTarget();
+    const target = new THREE.WebGLRenderTarget(w, h, {
+      type,
+      minFilter: filter,
+      magFilter: filter,
+    });
+    target.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+    this.target = target;
+    this.allocations += 1;
+    return true;
+  }
+
+  protected releaseTarget(): void {
+    this.target?.depthTexture?.dispose();
+    this.target?.dispose();
+    this.target = undefined;
+  }
+}
+
+export class ThreeWaterSnapshotPool extends SampleableDepthTarget {
   private readonly pomState = createPomPassState();
-  private target?: THREE.WebGLRenderTarget;
-  private width = 0;
-  private height = 0;
-  private allocations = 0;
   private captures = 0;
-  private disposed = false;
 
   private readonly savedVisibility: boolean[] = [];
   /** What blends in the captured view, and whether a mesh that has it casts a shadow. */
   private readonly blended = new Map<THREE.Material, boolean>();
   private view?: { scene: THREE.Scene; camera: THREE.Camera; water: readonly THREE.Object3D[] };
   private readonly invProjTmp = new THREE.Matrix4();
-  private readonly resTmp = new THREE.Vector2();
   private medium?: ReturnType<typeof createWaterMedium>;
   private blitScene?: THREE.Scene;
   private blitCam?: THREE.OrthographicCamera;
@@ -534,13 +565,15 @@ export class ThreeWaterSnapshotPool {
   private blitGeo?: THREE.BufferGeometry;
 
   getStats(): WaterSnapshotStats {
+    const width = this.target?.width ?? 0;
+    const height = this.target?.height ?? 0;
     return {
-      width: this.width,
-      height: this.height,
+      width,
+      height,
       allocations: this.allocations,
       captures: this.captures,
       // RGBA16F (8 bytes/px) + DEPTH_COMPONENT24/32 (4 bytes/px)
-      estimatedBytes: this.target ? this.width * this.height * 12 : 0,
+      estimatedBytes: width * height * 12,
       disposed: this.disposed,
     };
   }
@@ -549,37 +582,8 @@ export class ThreeWaterSnapshotPool {
     return this.target?.texture ?? null;
   }
 
-  getDepthTexture(): THREE.DepthTexture | null {
-    return this.target?.depthTexture ?? null;
-  }
-
   ensureSize(width: number, height: number): boolean {
-    if (this.disposed) return false;
-    const w = Math.max(1, Math.floor(width));
-    const h = Math.max(1, Math.floor(height));
-    if (this.target && this.width === w && this.height === h) return false;
-    this.target?.depthTexture?.dispose();
-    this.target?.dispose();
-    const target = new THREE.WebGLRenderTarget(w, h, {
-      format: THREE.RGBAFormat,
-      type: THREE.HalfFloatType,
-      minFilter: THREE.LinearFilter,
-      magFilter: THREE.LinearFilter,
-      wrapS: THREE.ClampToEdgeWrapping,
-      wrapT: THREE.ClampToEdgeWrapping,
-      depthBuffer: true,
-      stencilBuffer: false,
-      generateMipmaps: false,
-    });
-    const depthTex = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
-    depthTex.minFilter = depthTex.magFilter = THREE.NearestFilter;
-    depthTex.wrapS = depthTex.wrapT = THREE.ClampToEdgeWrapping;
-    target.depthTexture = depthTex;
-    this.target = target;
-    this.width = w;
-    this.height = h;
-    this.allocations += 1;
-    return true;
+    return !this.disposed && this.resize(width, height, THREE.HalfFloatType, THREE.LinearFilter);
   }
 
   /**
@@ -668,8 +672,7 @@ export class ThreeWaterSnapshotPool {
     ssr?: WaterSsrHandoff,
   ): void {
     if (this.disposed || !this.target) return;
-    this.invProjTmp.copy(camera.projectionMatrixInverse);
-    this.resTmp.set(this.width, this.height);
+    const { width, height } = this.target;
     const hasSsr = Boolean(ssr?.texture);
     const ssrWeight = ssr?.weight ?? 1;
     for (let i = 0; i < materials.length; i += 1) {
@@ -682,8 +685,8 @@ export class ThreeWaterSnapshotPool {
       if (u.uSceneProjection)
         (u.uSceneProjection.value as THREE.Matrix4).copy(camera.projectionMatrix);
       if (u.uSceneProjectionInverse)
-        (u.uSceneProjectionInverse.value as THREE.Matrix4).copy(this.invProjTmp);
-      if (u.uResolution) (u.uResolution.value as THREE.Vector2).copy(this.resTmp);
+        (u.uSceneProjectionInverse.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
+      if (u.uResolution) (u.uResolution.value as THREE.Vector2).set(width, height);
     }
   }
 
@@ -818,10 +821,7 @@ export class ThreeWaterSnapshotPool {
     this.blitMat?.dispose();
     this.blitGeo?.dispose();
     this.blitScene = this.blitCam = this.blitMat = this.blitGeo = undefined;
-    this.target?.depthTexture?.dispose();
-    this.target?.dispose();
-    this.target = undefined;
-    this.width = this.height = 0;
+    this.releaseTarget();
   }
 }
 
@@ -830,48 +830,9 @@ export class ThreeWaterSnapshotPool {
  * Copies the active framebuffer's depth buffer (including written water depth) via hardware
  * `blitFramebuffer` so translucent particles can sample scene depth without read/write feedback.
  */
-export class ContinuationDepthResolver {
-  private target?: THREE.WebGLRenderTarget;
-  private width = 0;
-  private height = 0;
-  private allocations = 0;
-  private disposed = false;
-
-  getDepthTexture(): THREE.DepthTexture | null {
-    return this.target?.depthTexture ?? null;
-  }
-
+export class ContinuationDepthResolver extends SampleableDepthTarget {
   getAllocations(): number {
     return this.allocations;
-  }
-
-  private ensureTarget(width: number, height: number): THREE.WebGLRenderTarget | null {
-    if (this.disposed) return null;
-    const w = Math.max(1, Math.floor(width));
-    const h = Math.max(1, Math.floor(height));
-    if (this.target && this.width === w && this.height === h) return this.target;
-    this.target?.depthTexture?.dispose();
-    this.target?.dispose();
-    const target = new THREE.WebGLRenderTarget(w, h, {
-      format: THREE.RGBAFormat,
-      type: THREE.UnsignedByteType,
-      minFilter: THREE.NearestFilter,
-      magFilter: THREE.NearestFilter,
-      wrapS: THREE.ClampToEdgeWrapping,
-      wrapT: THREE.ClampToEdgeWrapping,
-      depthBuffer: true,
-      stencilBuffer: false,
-      generateMipmaps: false,
-    });
-    const depthTex = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
-    depthTex.minFilter = depthTex.magFilter = THREE.NearestFilter;
-    depthTex.wrapS = depthTex.wrapT = THREE.ClampToEdgeWrapping;
-    target.depthTexture = depthTex;
-    this.target = target;
-    this.width = w;
-    this.height = h;
-    this.allocations += 1;
-    return target;
   }
 
   /** Copies depth from the currently bound `srcTarget` into an independent sampleable texture. */
@@ -884,7 +845,8 @@ export class ContinuationDepthResolver {
     if (this.disposed) return null;
     const gl = renderer.getContext() as WebGL2RenderingContext;
     if (typeof gl.blitFramebuffer !== 'function') return null;
-    const dst = this.ensureTarget(width, height);
+    this.resize(width, height, THREE.UnsignedByteType, THREE.NearestFilter);
+    const dst = this.target;
     if (!dst?.depthTexture) return null;
     const srcFb = ensureTargetFramebuffer(renderer, srcTarget);
     const dstFb = ensureTargetFramebuffer(renderer, dst);
@@ -893,12 +855,12 @@ export class ContinuationDepthResolver {
       gl.blitFramebuffer(
         0,
         0,
-        this.width,
-        this.height,
+        dst.width,
+        dst.height,
         0,
         0,
-        this.width,
-        this.height,
+        dst.width,
+        dst.height,
         gl.DEPTH_BUFFER_BIT,
         gl.NEAREST,
       );
@@ -909,9 +871,6 @@ export class ContinuationDepthResolver {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.target?.depthTexture?.dispose();
-    this.target?.dispose();
-    this.target = undefined;
-    this.width = this.height = 0;
+    this.releaseTarget();
   }
 }
