@@ -104,21 +104,40 @@ impl AshfoxInstanceMap {
             .push((instance.clone(), Pending::Change(command, false)));
     }
 
+    fn owned(&self, instance: &AshfoxInstance) -> Option<&crate::InstanceEntry> {
+        self.entries
+            .get(&instance.key)
+            .filter(|e| e.owner == instance.owner)
+    }
+
+    fn participates(&self, instance: &AshfoxInstance) -> bool {
+        self.state(instance) == (EntityStatus::Active, true)
+    }
+
+    fn state(&self, instance: &AshfoxInstance) -> (EntityStatus, bool) {
+        match self.owned(instance) {
+            Some(e) if e.ready => (EntityStatus::Active, e.resident),
+            Some(e) => (EntityStatus::Loading, e.resident),
+            None => (EntityStatus::Removed, false),
+        }
+    }
+
     /// Read the committed state, including stale handles.
     pub fn status(&self, instance: &AshfoxInstance) -> EntityStatus {
-        match self.entries.get(&instance.key) {
-            Some(e) if e.owner == instance.owner && e.ready => EntityStatus::Active,
-            Some(e) if e.owner == instance.owner => EntityStatus::Loading,
-            _ => EntityStatus::Removed,
-        }
+        self.state(instance).0
     }
 
     /// An evicted entity keeps its owner and component state.
     pub fn resident(&self, instance: &AshfoxInstance) -> bool {
-        self.entries
-            .get(&instance.key)
-            .is_some_and(|e| e.owner == instance.owner && e.resident)
+        self.state(instance).1
     }
+}
+
+/// Follow socket ownership even when a headless socket is outside its host hierarchy.
+fn hosts(world: &World, id: Entity) -> impl Iterator<Item = Entity> + '_ {
+    std::iter::successors(Some(id), |e| {
+        world.get::<AshfoxSocketAttachment>(*e).map(|a| a.host)
+    })
 }
 
 /// Host-selected full body action.
@@ -265,10 +284,10 @@ fn detach(world: &mut World, id: Entity) {
 /// Bind a child to a validated socket.
 pub fn equip(world: &mut World, id: Entity, parent: AshfoxInstance, socket: SocketId) {
     let map = world.resource::<AshfoxInstanceMap>();
-    if map.status(&parent) != EntityStatus::Active {
+    let Some(entry) = map.owned(&parent).filter(|e| e.ready) else {
         return;
-    }
-    let host = map.entity(&parent.key).unwrap();
+    };
+    let host = entry.entity;
     let Some(host_map) = world.get::<AshfoxSocketMap>(host) else {
         return;
     };
@@ -281,23 +300,13 @@ pub fn equip(world: &mut World, id: Entity, parent: AshfoxInstance, socket: Sock
         return;
     }
     let grip = provider.is_none_or(|p| p.role.as_deref() == Some("grip"));
-    // A headless socket can be an independent entity outside the host's hierarchy.
-    if std::iter::successors(Some(host), |e| {
-        world.get::<AshfoxSocketAttachment>(*e).map(|a| a.host)
-    })
-    .any(|e| e == id)
+    if hosts(world, host).any(|e| e == id)
+        || std::iter::successors(Some(bone), |e| {
+            world.get::<ChildOf>(*e).map(ChildOf::parent)
+        })
+        .any(|e| e == id)
     {
         return;
-    }
-    let mut cursor = bone;
-    loop {
-        if cursor == id {
-            return;
-        }
-        let Some(link) = world.get::<ChildOf>(cursor) else {
-            break;
-        };
-        cursor = link.parent();
     }
     let previous = world.get::<Children>(bone).and_then(|children| {
         children
@@ -320,10 +329,10 @@ pub fn equip(world: &mut World, id: Entity, parent: AshfoxInstance, socket: Sock
         Transform::IDENTITY
     };
     if let Some(old) = previous {
-        if provider.is_none() || old == id {
+        let Some(provider) = provider.filter(|_| old != id) else {
             return;
-        }
-        if provider.is_some_and(|p| p.capacity == "one") {
+        };
+        if provider.capacity == "one" {
             detach(world, old);
         }
     }
@@ -388,11 +397,11 @@ pub fn action(world: &mut World, id: Entity, next: Option<EntityAction>) {
 
 fn report(world: &mut World, instance: AshfoxInstance) {
     let tick = world.resource::<EntityTick>().0;
-    let map = world.resource::<AshfoxInstanceMap>();
+    let (status, resident) = world.resource::<AshfoxInstanceMap>().state(&instance);
     world.write_message(EntityOutcome {
         tick,
-        status: map.status(&instance),
-        resident: map.resident(&instance),
+        status,
+        resident,
         instance,
     });
 }
@@ -417,10 +426,8 @@ fn remove(world: &mut World, id: Entity) {
 fn apply(world: &mut World, instance: AshfoxInstance, change: Pending) {
     let key = &instance.key;
     let map = world.resource::<AshfoxInstanceMap>();
-    let current = map.entity(key);
-    let status = map.status(&instance);
     if let Pending::Spawn(root) = change {
-        if let Some(old) = current {
+        if let Some(old) = map.entity(key) {
             remove(world, old);
         }
         let id = root.unwrap_or_else(|| world.spawn_empty().id());
@@ -438,15 +445,16 @@ fn apply(world: &mut World, instance: AshfoxInstance, change: Pending) {
         report(world, instance);
         return;
     }
-    let (Some(id), Pending::Change(cmd, completed)) = (current, change) else {
+    let (Some(entry), Pending::Change(cmd, completed)) = (map.owned(&instance), change) else {
         return;
     };
-    if status == EntityStatus::Removed || world.get::<EntityPose>(id).is_none() {
+    if world.get::<EntityPose>(entry.entity).is_none() {
         return;
     }
+    let id = entry.entity;
     match cmd {
         EntityCommand::Remove => remove(world, id),
-        EntityCommand::Ready if status == EntityStatus::Loading => {
+        EntityCommand::Ready if !entry.ready => {
             world
                 .resource_mut::<AshfoxInstanceMap>()
                 .mark_ready(key, instance.owner);
@@ -460,8 +468,8 @@ fn apply(world: &mut World, instance: AshfoxInstance, change: Pending) {
             world.get_mut::<EntityPose>(id).unwrap().suspended = !value;
             residency(world, id);
         }
-        _ if status != EntityStatus::Active => (),
-        EntityCommand::Play(a) if map.resident(&instance) => action(world, id, Some(a)),
+        _ if !entry.ready => (),
+        EntityCommand::Play(a) if entry.resident => action(world, id, Some(a)),
         EntityCommand::Cancel => {
             if !completed {
                 super::feedback::stop(world, id);
@@ -478,21 +486,9 @@ fn apply(world: &mut World, instance: AshfoxInstance, change: Pending) {
 }
 
 fn residency(world: &mut World, id: Entity) {
-    let mut cursor = id;
-    let mut active = true;
-    loop {
-        if world.get::<EntityPose>(cursor).unwrap().suspended {
-            active = false;
-            break;
-        }
-        let Some(parent) = world.get::<AshfoxSocketAttachment>(cursor) else {
-            break;
-        };
-        cursor = parent.host;
-    }
+    let active = hosts(world, id).all(|e| !world.get::<EntityPose>(e).unwrap().suspended);
     let instance = world.get::<AshfoxInstance>(id).unwrap();
-    let changed = world.resource::<AshfoxInstanceMap>().resident(instance) != active;
-    if changed {
+    if world.resource::<AshfoxInstanceMap>().resident(instance) != active {
         let instance = instance.clone();
         world
             .resource_mut::<AshfoxInstanceMap>()
@@ -529,13 +525,11 @@ fn commit(
     mut batch: Local<Vec<(AshfoxInstance, Pending)>>,
 ) {
     world.resource_mut::<EntityTick>().0 += 1;
-    if world.resource::<AshfoxInstanceMap>().pending.is_empty() {
+    let mut map = world.resource_mut::<AshfoxInstanceMap>();
+    if map.pending.is_empty() {
         return;
     }
-    std::mem::swap(
-        &mut *batch,
-        &mut world.resource_mut::<AshfoxInstanceMap>().pending,
-    );
+    std::mem::swap(&mut *batch, &mut map.pending);
     for (instance, change) in batch.drain(..) {
         apply(world, instance, change);
     }
@@ -550,21 +544,23 @@ fn commit(
     }
 }
 
+type FixedRoot<'a> = (
+    Entity,
+    &'a AshfoxInstance,
+    &'a Transform,
+    &'a mut EntityPose,
+    Option<&'a ChildOf>,
+    Option<(&'a mut AshfoxAnimationActor, &'a mut AnimationPlayer)>,
+);
+
 fn advance(
     time: Res<Time<Fixed>>,
     map: Res<AshfoxInstanceMap>,
     mut queue: ResMut<PendingCues>,
-    mut roots: Query<(
-        Entity,
-        &AshfoxInstance,
-        &Transform,
-        &mut EntityPose,
-        Option<&ChildOf>,
-    )>,
-    mut players: Query<(&mut AshfoxAnimationActor, &mut AnimationPlayer)>,
+    mut roots: Query<FixedRoot<'_>>,
 ) {
-    for (id, instance, transform, mut pose, parent) in &mut roots {
-        let active = map.resident(instance) && map.is_ready(&instance.key);
+    for (id, instance, transform, mut pose, parent, player) in &mut roots {
+        let active = map.participates(instance);
         let movable = active && parent.is_none();
         if pose.movable != movable {
             pose.movable = movable
@@ -576,7 +572,7 @@ fn advance(
         if pose.previous != previous {
             pose.previous = previous;
         }
-        if let Ok((mut actor, mut player)) = players.get_mut(id) {
+        if let Some((mut actor, mut player)) = player {
             pose.finished =
                 actor.advance_fixed(id, time.timestep().as_secs_f32(), &mut player, &mut queue);
             pose.travel = actor.take_travel();
