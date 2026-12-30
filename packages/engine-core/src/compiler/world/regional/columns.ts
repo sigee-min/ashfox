@@ -138,16 +138,22 @@ function familyAt(
     const family = families.get(source.preset.id)!;
     weights.set(family, (weights.get(family) ?? 0) + weight);
   }
-  // The angle of two independent fields keeps rare families in the draw.
-  // Each band samples the same volume at its own half-cell centre.
-  const field = (salt: number) => volumeNoise(x, y - 0.5, z, { period: 5, salt });
-  let draw = 0.5 + Math.atan2(field(plan.seed), field(plan.seed ^ 0x42bf)) / (2 * Math.PI);
-  const exposed = draw < exposure;
-  for (const [family, weight] of weights) {
-    draw -= weight;
-    if (draw <= 0) return { family, exposed };
+  // Bounded, continuous competition preserves dominant cover even on a steep
+  // face. A trace of the domain cannot win a whole cell at a phase wrap.
+  let family = domain,
+    best = 0;
+  for (const [candidate, weight] of weights) {
+    const patch = volumeNoise(x, y - 0.5, z, {
+      period: 9,
+      salt: plan.seed ^ candidate.surfaceOf.top,
+    });
+    const score = weight * (1 + 0.55 * patch);
+    if (score > best) {
+      best = score;
+      family = candidate;
+    }
   }
-  return { family: domain, exposed };
+  return { family, exposed: exposure > 0.5 };
 }
 
 // Project the same world-space beds onto the skin, lip and buried spans.

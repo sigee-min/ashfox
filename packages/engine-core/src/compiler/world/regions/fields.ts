@@ -42,6 +42,7 @@ export const presetTicks = (
 
 interface Geology {
   readonly bedrock: number;
+  readonly incision?: number;
   readonly sediment: number;
   readonly hardness: number;
   readonly exposed: boolean;
@@ -61,6 +62,7 @@ function sectionAt({ profile: { axis, bins }, x, z }: TerrainSource, wx: number,
     inland:
       ((b.x - a.x) * (wz - z - a.z) - (b.z - a.z) * (wx - x - a.x)) /
       Math.hypot(b.x - a.x, b.z - a.z),
+    along: mix('along'),
     radius: mix('radius'),
     relief: mix('relief'),
     falloff: mix('falloff'),
@@ -78,7 +80,7 @@ export const CREST_WIDTH = 12;
 // fracture and cap, even where the valley bends or crosses a tile edge.
 export function canyon(
   m: number,
-  cut: Omit<ReturnType<typeof sectionAt>, 'falloff' | 'inland'>,
+  cut: Omit<ReturnType<typeof sectionAt>, 'falloff' | 'inland' | 'along'>,
   x: number,
   z: number,
   seed: number,
@@ -168,6 +170,32 @@ function strengthAt(
   return t ** cut.falloff;
 }
 
+// Two tributaries converge on a trunk as the distance below the crest grows.
+// Warp the divide in world space so neighbouring ribs vary in span and length.
+function incisionAt(
+  s: TerrainSource,
+  cut: ReturnType<typeof sectionAt>,
+  strength: number,
+  x: number,
+  z: number,
+  seed: number,
+) {
+  const { spacing, incision, section } = s.profile;
+  const down = section === 'scarp' ? 1 - strength : clamp01(cut.distance / cut.radius);
+  const u = x / spacing,
+    v = z / spacing;
+  const warp = fbm2d(u, v, seed ^ 0x349, 3);
+  const along = cut.along / spacing + 0.58 * warp;
+  const divide = Math.abs(along - Math.round(along));
+  const join = clamp01(1 - 1.65 * down + 0.4 * warp);
+  const trunk = clamp01(1 - divide / (0.21 + 0.22 * down));
+  const fork = clamp01(1 - Math.abs(divide - 0.36 * join) / 0.16);
+  const seam = valueNoise2d(u * 3, v * 3, seed ^ 0x199, { signed: true });
+  const groove = Math.max(trunk, 0.72 * fork) * (0.8 + 0.2 * seam);
+  const cutTicks = Math.min(incision * clamp01(5 * down), Math.abs(cut.relief) * strength * 0.87);
+  return Math.sign(cut.relief) * cutTicks * groove;
+}
+
 function geology(s: TerrainSource, x: number, z: number, seed: number): Geology {
   const { bedrock: base, resistance: radial } = substrate(x, z, seed, s.preset);
   const { coverTicks, resistance, section } = s.profile;
@@ -175,10 +203,15 @@ function geology(s: TerrainSource, x: number, z: number, seed: number): Geology 
   if (section === 'canyon' && cut)
     return canyon(s.preset.blockMeters, cut, x, z, seed, base, s.profile);
   const strength = cut ? strengthAt(section, cut) : 0;
+  const loss =
+    cut && (section === 'spine' || section === 'scarp')
+      ? incisionAt(s, cut, strength, x, z, seed)
+      : 0;
   const hardness = resistance * Math.max(radial, strength);
   const sediment = coverTicks * (1 - hardness);
   return {
-    bedrock: base + (cut?.relief ?? 0) * strength - sediment,
+    bedrock: base + (cut?.relief ?? 0) * strength - loss - sediment,
+    incision: loss,
     sediment,
     hardness,
     exposed: false,
@@ -281,7 +314,10 @@ export function contributors(
     const cell = weather(source, x, z, seed);
     const { terrace, phase } = source;
     const raw = surface(cell);
-    const height = terrace ? phase + Math.floor((raw - phase) / terrace) * terrace : raw;
+    const level = (h: number) =>
+      terrace ? phase + Math.floor((h - phase) / terrace) * terrace : h;
+    const height = level(raw);
+    const incision = cell.incision ? level(raw + cell.incision) - height : 0;
     // Depth grows down. At cell centres [near, far) in depth becomes
     // (height - far, height - near] in altitude. Keep density continuous.
     const low = Math.max(
@@ -297,6 +333,7 @@ export function contributors(
         source,
         fade,
         height,
+        incision,
         low,
         high,
         exposed: cell.exposed,
@@ -335,11 +372,16 @@ export function weightsAt(samples: readonly Sample[], y?: number) {
 
 // Density is height minus sample elevation. Subtract the domain before mixing
 // so identical sources preserve the exact base even on a rounding boundary.
-export function blendHeight(base: number, samples: readonly Sample[], y?: number) {
+export function blendHeight(base: number, samples: readonly Sample[], sea: number, y?: number) {
   const { active } = weightsAt(samples, y);
-  return active.reduce((h, s) => {
+  let loss = 0;
+  const height = active.reduce((h, s) => {
+    loss += s.incision * s.weight;
     const gap = s.gap;
     const height = gap && y !== undefined && y >= gap.low && y < gap.high ? gap.low : s.height;
     return h + (height - base) * s.weight;
   }, base);
+  // The uncut mixed surface owns the shoreline, including fractional fades.
+  const above = height + loss - sea;
+  return height + loss * (1 - clamp01(above / Math.max(1, Math.abs(loss) * 2)));
 }

@@ -6,6 +6,7 @@
  * digest with no revision number or global digest.
  */
 
+import type { Channel, Station } from './channel';
 import { channelWidth } from '../../../math/channels';
 import { buildCatchmentSummary, lakeAt, sampleBaseTicks } from './catchment';
 import {
@@ -15,14 +16,12 @@ import {
   editOverlaps,
   floorDiv,
   formatId,
-  hashCoords,
   normalizeTerrain,
   sortEdits,
 } from './coords';
 import { dryAt, canyon, MAX_RIM_SHIFT, surface } from './fields';
 import { NO_WATER_IN_BAND, waterDistances } from './shore';
 import {
-  STREAM_FLOW_THRESHOLD_M2,
   WATER_LAKE,
   WATER_NONE,
   WATER_OCEAN,
@@ -90,11 +89,9 @@ type PaddedTile = {
   streamAxis: Int8Array;
 };
 
-const jitterRadius = (stepBlocks: number): number => Math.floor(stepBlocks / 4);
-
 /** The nodes that can reach the tile, or water within `band` cells of it. */
 const nodeWindow = (t: SignedTile, T: number, s: CatchmentSummary, band: number): NodeWindow => {
-  const reach = Math.max(bankWidth(s) + 1, band) + jitterRadius(s.stepBlocks) * 2 + s.channelReach;
+  const reach = bankWidth(s) + Math.max(1, band) + s.channelReach;
   const [mx, mz] = [t.tx * T, t.tz * T];
   return {
     minGx: Math.max(0, floorDiv(mx - reach - s.originX, s.stepBlocks) - 1),
@@ -152,6 +149,8 @@ const footprintFor = (
       const i = gz * s.nx + gx;
       const lr = s.lakeRoot[i]!;
       if (lr >= 0) waterRoots.add(lr);
+      const channel = s.channels.get(i);
+      if (channel) h.addString(JSON.stringify(channel));
       h.addInt(s.rawTicks[i]!);
       h.addInt(s.levelTicks[i]!);
       h.addInt(s.parent[i]!);
@@ -189,39 +188,6 @@ const footprintFor = (
     editIds: Object.freeze(editIds),
     digest: h.hex(),
   });
-};
-
-const nearWater = (s: CatchmentSummary, gx: number, gz: number): boolean => {
-  for (let oz = -1; oz <= 1; oz += 1) {
-    for (let ox = -1; ox <= 1; ox += 1) {
-      const [x, z] = [gx + ox, gz + oz];
-      if (
-        x >= 0 &&
-        z >= 0 &&
-        x < s.nx &&
-        z < s.nz &&
-        (s.lakeRoot[z * s.nx + x]! >= 0 || s.isSea[z * s.nx + x])
-      ) {
-        return true;
-      }
-    }
-  }
-  return false;
-};
-
-const anchor = (s: CatchmentSummary, gx: number, gz: number): [number, number] => {
-  const [bx, bz, jr] = [
-    s.originX + gx * s.stepBlocks,
-    s.originZ + gz * s.stepBlocks,
-    jitterRadius(s.stepBlocks),
-  ];
-  if (jr <= 0 || gx <= 0 || gz <= 0 || gx >= s.nx - 1 || gz >= s.nz - 1 || nearWater(s, gx, gz)) {
-    return [bx, bz];
-  }
-  return [
-    bx + (hashCoords(s.seed, gx, gz, 1) % (jr * 2 + 1)) - jr,
-    bz + (hashCoords(s.seed, gx, gz, 2) % (jr * 2 + 1)) - jr,
-  ];
 };
 
 /**
@@ -269,10 +235,10 @@ function stampStrip(
   }
 }
 
-export const stampLine = (
+const stampSpan = (
   buffer: StreamBuffer,
-  from: readonly [number, number, number],
-  to: readonly [number, number, number],
+  from: Station,
+  to: Station,
   flowM2: number,
   mouth: number,
 ): void => {
@@ -289,16 +255,31 @@ export const stampLine = (
   const sx = x0 < x1 ? 1 : -1,
     sz = z0 < z1 ? 1 : -1;
   const total = dx + dz;
-  const width = channelWidth(buffer.summary, flowM2, stride);
-  const hw = width >> 1;
+  const hw = Math.ceil(Math.max(from[3], to[3]) / (2 * stride));
   if (misses(x0, x1, hw, buffer.size) || misses(z0, z1, hw, buffer.size)) return;
+  let prior = 0;
   let x = x1,
     z = z1,
     err = dx - dz,
     move = 0;
   for (let step = total; step >= 0; step--) {
     const lv = total ? l0 - Math.floor(((l0 - l1) * step) / total) : l1;
-    stampStrip(buffer, x, z, width, move, lv, flowM2, mouth, dx >= dz ? sx : 2 * sz);
+    const width = Math.max(
+      1,
+      Math.round((total ? from[3] + ((to[3] - from[3]) * step) / total : to[3]) / stride),
+    );
+    stampStrip(
+      buffer,
+      x,
+      z,
+      width,
+      prior === width ? move : 0,
+      lv,
+      flowM2,
+      mouth,
+      dx >= dz ? sx : 2 * sz,
+    );
+    prior = width;
     const e2 = err * 2;
     if (e2 > -dz && (e2 >= dx || dx >= dz)) {
       err -= dz;
@@ -312,46 +293,18 @@ export const stampLine = (
   }
 };
 
-const bestOutlets = (s: CatchmentSummary, nodes: readonly number[]): Map<number, number> => {
-  const out = new Map<number, number>();
-  for (const i of nodes) {
-    const p = s.parent[i]!;
-    if (s.lakeRoot[i]! < 0 || s.lakeRoot[p]! >= 0 || s.flowM2[p]! < STREAM_FLOW_THRESHOLD_M2)
-      continue;
-    const prev = out.get(p);
-    if (
-      prev === undefined ||
-      s.flowM2[i]! > s.flowM2[prev]! ||
-      (s.flowM2[i] === s.flowM2[prev] && i < prev)
-    ) {
-      out.set(p, i);
-    }
-  }
-  return out;
-};
-
-const emitEdge = (
+export function stampChannel(
   buffer: StreamBuffer,
-  s: CatchmentSummary,
-  i: number,
-  p: number,
-  flowM2: number,
-): void => {
-  const [gx, gz, px, pz] = [i % s.nx, (i / s.nx) | 0, p % s.nx, (p / s.nx) | 0];
-  const [[ax, az], [bx, bz]] = [anchor(s, gx, gz), anchor(s, px, pz)];
-  const [l0, l1, jr] = [s.levelTicks[i]!, s.levelTicks[p]!, jitterRadius(s.stepBlocks)];
-  if (jr <= 0 || nearWater(s, gx, gz) || nearWater(s, px, pz)) {
-    stampLine(buffer, [ax, az, l0], [bx, bz, l1], flowM2, s.mouths[p]!);
-    return;
+  { stations, flow, mouth }: Channel,
+  bank?: (a: Station, b: Station) => void,
+) {
+  for (let j = 1; j < stations.length; j++) {
+    const a = stations[j - 1]!,
+      b = stations[j]!;
+    stampSpan(buffer, a, b, flow, mouth);
+    bank?.(a, b);
   }
-  const len = Math.hypot(bx - ax, bz - az);
-  const off = (hashCoords(s.seed, i, p, 3) % (jr * 2 + 1)) - jr;
-  const mx = Math.round((ax + bx) / 2 + (len > 0 ? (-(bz - az) / len) * off : 0));
-  const mz = Math.round((az + bz) / 2 + (len > 0 ? ((bx - ax) / len) * off : 0));
-  const lm = Math.floor((l0 + l1) / 2);
-  stampLine(buffer, [ax, az, l0], [mx, mz, lm], flowM2, s.mouths[p]!);
-  stampLine(buffer, [mx, mz, lm], [bx, bz, l1], flowM2, s.mouths[p]!);
-};
+}
 
 /** Rasterizes threshold-exceeding stream edges and one dominant outlet per lake into a padded grid, keeping the lowest level (and highest flow on ties) per cell. */
 const rasterizeStreams = (
@@ -374,21 +327,11 @@ const rasterizeStreams = (
     axis: new Int8Array(size * size),
     flow: new Float64Array(size * size),
   };
-  const nodes: number[] = [];
-  for (let gz = window.minGz; gz <= window.maxGz; gz += 1) {
-    for (let gx = window.minGx; gx <= window.maxGx; gx += 1) {
-      const i = gz * s.nx + gx;
-      if (s.parent[i]! >= 0 && !s.isSea[i]) nodes.push(i);
+  for (let gz = window.minGz; gz <= window.maxGz; gz++)
+    for (let gx = window.minGx; gx <= window.maxGx; gx++) {
+      const channel = s.channels.get(gz * s.nx + gx);
+      if (channel) stampChannel(buffer, channel);
     }
-  }
-  const outlets = bestOutlets(s, nodes);
-  for (const i of nodes) {
-    const p = s.parent[i]!;
-    const isOut = s.lakeRoot[i]! >= 0 && outlets.get(p) === i;
-    if (isOut) emitEdge(buffer, s, i, p, s.flowM2[p]!);
-    else if (s.lakeRoot[i]! < 0 && s.flowM2[i]! >= STREAM_FLOW_THRESHOLD_M2)
-      emitEdge(buffer, s, i, p, s.flowM2[i]!);
-  }
   return buffer;
 };
 
@@ -622,7 +565,7 @@ export const evalPadded = (
       } else if (buffer.level[bi]! < INF && !dryAt(terrain, wx, wz, s.seed)) {
         const fl = buffer.flow[bi]!;
         const lv = buffer.level[bi]!;
-        out.heights[pi] = Math.min(base, lv - Math.ceil(Math.sqrt(channelWidth(s, fl))));
+        out.heights[pi] = lv - Math.ceil(Math.sqrt(channelWidth(s, fl)));
         out.waterKinds[pi] = WATER_STREAM;
         out.waterLevels[pi] = lv;
         out.flows[pi] = fl;

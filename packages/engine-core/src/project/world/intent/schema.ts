@@ -146,6 +146,10 @@ const WORLD_FIELD_TABLE = deepFreeze({
       { valueKind: 'enum', enumValues: ['slope', 'canyon', 'spine', 'scarp'], needs: ['priority'] },
       'Spline cross-section. Slope takes falloff, canyon cuts, spine sharpens and scarp rises on the positive cross-product side.',
     ),
+    gullies: field(
+      { valueKind: 'numberList', units: METRE, min: 0, minExclusive: true, needs: ['profile'] },
+      'Gully spacing and depth in metres on a spine or scarp. Omit for zero incision.',
+    ),
     erosion: field(
       { valueKind: 'number', units: ['plain'], min: 0, max: 1, needs: ['priority'] },
       'Fraction of loose cover available for downhill transport above the angle of repose.',

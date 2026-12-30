@@ -447,11 +447,11 @@ function layersOf(
     }
     const sorted = [...cuts].filter((y) => y >= floor && y <= 32767).sort((a, b) => a - b);
     const base = presetTicks(x, z, seed, domain, 1);
-    const shift = top - Math.round(blendHeight(base, samples));
+    const shift = top - Math.round(blendHeight(base, samples, domain.seaLevelTicks));
     const layers: Operand[] = [];
     for (let i = 1; i < sorted.length; i++) {
       const low = sorted[i - 1]!;
-      const height = blendHeight(base, samples, low + 0.5) + shift;
+      const height = blendHeight(base, samples, domain.seaLevelTicks, low + 0.5) + shift;
       const high = Math.min(sorted[i]!, Math.round(height));
       if (high > low) layers.push(surfaceOperand(low, high));
     }

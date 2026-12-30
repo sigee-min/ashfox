@@ -809,6 +809,7 @@ function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
 }
 
 function terrainAxisError({
+  gullies: g,
   profile,
   axis_x,
   axis_z,
@@ -816,6 +817,8 @@ function terrainAxisError({
   relief,
   falloff,
 }: WorldIntent['terrains'][number]) {
+  if (g && (g.length !== 2 || (profile !== 'spine' && profile !== 'scarp')))
+    return 'needs gully spacing and depth on a spine or scarp';
   if (!profile && ![axis_x, axis_z, width, relief, falloff].some(Boolean)) return;
   const rows = !profile || profile === 'slope' ? [width, relief, falloff] : [width, relief];
   const error = checkAxis(axis_x, axis_z, rows);

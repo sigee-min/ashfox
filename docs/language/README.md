@@ -1255,6 +1255,7 @@ Ground and water from a terrain export. Set at and frame together so the terrain
 | `altitude` | `{"kind":"vec2","unit":"block","min":-16383,"max":16383}` | true | — | Half-open height band in absolute blocks. When written, needs priority. |
 | `depth` | `{"kind":"vec2","unit":"block","min":0,"max":32767}` | true | — | Half-open band below the local surface. When written, needs priority. |
 | `profile` | `{"kind":"enum","values":["slope","canyon","spine","scarp"]}` | true | — | Spline cross-section. Slope takes falloff, canyon cuts, spine sharpens and scarp rises on the positive cross-product side. When written, needs priority. |
+| `gullies` | `{"kind":"list","of":{"kind":"number","unit":"metre","min":0},"maxItems":9007199254740991}` | true | — | Gully spacing and depth in metres on a spine or scarp. Omit for zero incision. When written, needs profile. |
 | `erosion` | `{"kind":"number","unit":"plain","min":0,"max":1}` | true | — | Fraction of loose cover available for downhill transport above the angle of repose. When written, needs priority. |
 | `terrace` | `{"kind":"number","unit":"block","min":0,"max":16383}` | true | — | Positive spacing of steps in elevation. When written, needs priority. |
 | `phase` | `{"kind":"number","unit":"block","min":0,"max":16383}` | true | — | Elevation of the first terrace within a step. When written, needs terrace. |

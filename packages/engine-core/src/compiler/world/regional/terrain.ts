@@ -68,15 +68,21 @@ function presetOf(
   };
 }
 
-function profileOf(block: Terrain): LandformProfile {
+function profileOf(block: Terrain, bm: number): LandformProfile {
+  let along = 0;
   const axis = terrainAxis(block.axis_x ?? [], block.axis_z ?? [], (mix) => ({
     radius: mix(block.width!),
     relief: 2 * mix(block.relief!),
     falloff: block.falloff ? mix(block.falloff) : 1,
-  }));
+  })).map((p, i, points) => {
+    if (i) along += Math.hypot(p.x - points[i - 1]!.x, p.z - points[i - 1]!.z);
+    return { ...p, along };
+  });
   const section = block.profile ?? 'slope';
   return {
     section,
+    spacing: (block.gullies?.[0] ?? 1) / bm,
+    incision: (2 * (block.gullies?.[1] ?? 0)) / bm,
     ...(section === 'canyon'
       ? { coverTicks: 8, reposeTicks: 2, resistance: 1 }
       : { coverTicks: 4, reposeTicks: 1, resistance: 0.5 }),
@@ -151,7 +157,7 @@ function sourceOf(
     climate: block.climate,
     altitude: ticks(block.altitude),
     depth: ticks(block.depth),
-    profile: profileOf(block),
+    profile: profileOf(block, bm),
     terrace: block.terrace ?? 0,
     phase: block.phase ?? 0,
   };

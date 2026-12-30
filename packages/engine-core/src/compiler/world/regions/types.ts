@@ -4,6 +4,7 @@
  * finite bank halo, and bounded node summary (<= MAX_NODE_DIM per axis).
  */
 
+import type { Channel } from './channel';
 import type { segmentBounds } from '../../../math/terrainMask';
 
 export const REGION_TILE_METERS = 64;
@@ -47,6 +48,8 @@ export interface RegionLandform {
 // Serializable: tile workers receive the same resolved strategy as drainage.
 export interface LandformProfile {
   readonly section: 'slope' | 'canyon' | 'spine' | 'scarp';
+  readonly spacing: number;
+  readonly incision: number;
   readonly coverTicks: number;
   readonly reposeTicks: number;
   readonly resistance: number;
@@ -58,6 +61,7 @@ export interface LandformProfile {
     radius: number;
     relief: number;
     falloff: number;
+    along: number;
   }[];
 }
 
@@ -146,6 +150,7 @@ export interface LakeSummary {
 export interface CatchmentSummary {
   readonly riverWidths: readonly number[];
   readonly blockMeters: number;
+  readonly channels: ReadonlyMap<number, Channel>;
   readonly channelReach: number;
   readonly seed: number;
   readonly terrainId: string;

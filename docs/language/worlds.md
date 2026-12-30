@@ -280,6 +280,8 @@ Where fades overlap, each source covers a fraction of the sample from zero to it
 The compiler mixes the sources covering each fraction in proportion to their full weights.
 The domain supplies the uncovered fraction. Surface families and their plants follow seeded
 three-dimensional patches sampled at the height of each skin, soil and rock band.
+The strongest family wins after a bounded variation of its combined weight. This keeps
+a weak contribution from scattering individual blocks across a dominant surface.
 Exact ties follow the domain and then source name order.
 
 - Use `boundary = polygon` for straight segments or `boundary = spline` for a closed
@@ -292,11 +294,17 @@ Exact ties follow the domain and then source name order.
   are `[1m, 8m, 40m]`. Use three nondecreasing values from 0.25 to 128 m. Width grows
   linearly with the square root of the upstream area between 64, 512 and 1024 m of
   catchment length, then stays at the mouth width. Channels occupy whole cells. Bends
-  and joining channels can widen a measured cross-section.
+  and joining channels can widen a measured cross-section. Channels curve within the
+  space between drainage routes. Banks vary along the curve and open at the sea.
+  Junctions, outlets and mouths stay on their drainage nodes.
 - `profile = spine` has a pointed crest and quadratic flanks. Join axes on overlapping
   sources for spurs and use negative relief for valley cuts. For `profile = scarp`,
   `width` spans the toe to the crest. With positive relief and an eastbound axis the
   high side is south. Reverse the controls to swap sides. Omit `falloff` for both.
+  On either profile, `gullies = [18m, 6m];` spaces the main channels about 18 m apart
+  and cuts up to 6 m into the flank. Give two finite positive lengths in metres or
+  omit the pair for an uncut slope. Seeded branches merge downhill. The cuts fade
+  out at the crest, toe and shoreline.
 - `climate` selects a range on a seeded noise field from 0 to 100. `altitude` measures
   absolute height and `depth` measures down from the source surface, both in whole blocks.
   All three ranges include the low end and exclude the high end. They must overlap at the sample.

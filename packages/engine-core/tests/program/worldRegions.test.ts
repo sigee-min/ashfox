@@ -75,7 +75,12 @@ const check = (seed: number, spec: R.RegionTerrainSpec, rev: R.RegionRevision, b
       if (!cx || !cz || cx === W - 1 || cz === D - 1 || K[cur]! >= R.WATER_LAKE) ok = true;
       else
         for (const d of ds)
-          if (K[cur + d] && L[cur + d]! <= L[cur]! && !seen.has(cur + d))
+          if (
+            K[cur + d] &&
+            L[cur + d]! <= L[cur]! &&
+            (K[cur + d] !== R.WATER_STREAM || H[cur + d]! <= H[cur]!) &&
+            !seen.has(cur + d)
+          )
             seen.add(cur + d) && st.push(cur + d);
     }
     assert.ok(ok);
@@ -131,8 +136,8 @@ const exterior = R.exteriorSampler(coast, R.buildCatchmentSummary(17, coast, [])
 const bank = exterior.ground(-256, -448, 1, 16, 1);
 assert.deepEqual([bank.waterDistance[62], bank.heights[62], bank.slope[62]], [1, 15, 2]);
 for (const [x, at] of [
-  [0, 43 * 64 + 40],
-  [64, 53 * 64],
+  [0, 46 * 64 + 40],
+  [64, 51 * 64],
 ] as const) {
   const reach = exterior.ground(x, -448, 1, 16, 1);
   assert.ok(reach.waterKind.includes(R.WATER_STREAM));
@@ -148,19 +153,19 @@ for (const [m, sections] of [
   [
     1,
     [
-      [-68, -784, 3],
-      [-205, -346, 20],
-      [-277, 642, 40],
+      [-65, -783, 2],
+      [-218, -352, 20],
+      [-261, 708, 40],
       [-64, 972, 38],
     ],
   ],
   [
     0.5,
     [
-      [-203, -928, 2.5],
-      [-173.5, -390, 20],
-      [-148, 278, 40],
-      [-106, 973, 40],
+      [-208.5, -928, 1.5],
+      [-182.5, -396.5, 20],
+      [-147, 640.5, 40],
+      [-116, 929, 40],
     ],
   ],
 ] as const) {
@@ -187,7 +192,7 @@ for (const [m, sections] of [
   }
 }
 
-const survey = (xs: string, shape = 'polygon') =>
+const survey = (xs: string, shape = 'polygon', cuts = '') =>
   readRegionalWorld(
     regionalSource({
       'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 17; block = 1m; eye_above = 32m;
@@ -195,15 +200,27 @@ const survey = (xs: string, shape = 'polygon') =>
     preview map { at = (0m,20m,10m); target = (0m,8m,0m); }
     terrain sea { preset = k.floor; size = (128m,128m); }
     terrain cape { preset = k.floor; size = (128m,128m); priority = 10; at = (0m,8m,0m); frame = world;
-      boundary = ${shape}; boundary_x = [${xs}]; boundary_z = [-32b,-32b,32b,0b,32b]; runoff = dry; } }`,
+      boundary = ${shape}; boundary_x = [${xs}]; boundary_z = [-32b,-32b,32b,0b,32b]; runoff = dry; profile = spine; ${cuts}
+      axis_x = [-24b,24b]; axis_z = [-16b,-16b]; relief = [20b,20b]; width = [16b,16b]; } }`,
       'a/kit.ashfox': `ashfox 1 module kit {import "std/world/surface/terrain" as g;
     export terrain floor {base = 1m; relief = 0m; sea = 4m; top = g.GrassTopSurface;} }`,
     }),
   ).layOut();
 for (const xs of ['0b,1b', '32b,-32b,-32b,0b,32b', '-32b,32b,-32b,0b,32b', '0b,0b,32b,0b,-32b'])
   assert.throws(() => survey(xs));
+const controls = '-32b,32b,32b,0b,-32b';
+for (const pair of ['1m', '0m,4m', '1m,-2m', '2m,1m,3m'])
+  assert.throws(() => survey(controls, 'polygon', `gullies = [${pair}];`));
 for (const kind of ['polygon', 'spline']) {
-  const { terrain, summary } = survey('-32b,32b,32b,0b,-32b', kind);
+  const { terrain, summary } = survey(controls, kind);
+  const cut = survey(controls, kind, 'gullies = [10m,6m];');
+  const flank = (spec: R.RegionTerrainSpec) => R.region(17, spec, { tx: 0, tz: -1 }, r0);
+  const a = flank(terrain),
+    b = flank(cut.terrain);
+  const crest = 48 * 64;
+  assert.deepEqual(a.heights.slice(crest, crest + 24), b.heights.slice(crest, crest + 24));
+  assert.ok(b.heights.some((v, i) => v < a.heights[i]!));
+  assert.deepEqual(a.waterKind, b.waterKind);
   const tile = R.region(17, terrain, { tx: 0, tz: 0 }, r0, summary);
   assert.equal(tile.waterKind[16 * 64], R.WATER_OCEAN);
   assert.equal(tile.waterKind[8 * 64 + 24], R.WATER_NONE);

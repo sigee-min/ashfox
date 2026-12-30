@@ -346,6 +346,11 @@ const run = async (): Promise<void> => {
         assert.equal(go(dry, [P, A]).intent?.terrains[1]?.runoff, 'dry');
         continue;
       }
+      if (blk === 'terrain' && n === 'gullies') {
+        const ridge = B.replace('falloff = [1, 2]', 'profile = scarp; gullies = [8m, 2m]');
+        assert.deepEqual(go(ridge, [P, A]).intent?.terrains[1]?.gullies, [8, 2]);
+        continue;
+      }
       if (blk === 'terrain' && n === 'profile') {
         const cut = B.replace('4b]; falloff = [1, 2]', '-4b]; profile = canyon');
         assert.equal(go(cut, [P, A]).intent?.terrains[1]?.profile, 'canyon');
