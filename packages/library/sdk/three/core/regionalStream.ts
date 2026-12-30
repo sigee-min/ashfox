@@ -100,20 +100,38 @@ export interface RegionalStreamStats {
   readonly voxelProjectionError?: Error;
 }
 
-interface Node<Loaded, Mounted> {
-  readonly key: string;
-  tile: RegionalTileRecord;
-  abort?: AbortController;
-  loaded?: { readonly value: Loaded };
-  mounted?: {
-    readonly value: Mounted;
-    readonly bytes: number;
-    readonly viewOnly: boolean;
-    linking: boolean;
-  };
-  failure?: { attempts: number; retryAt: number; reason: string };
-  used: number;
-  age: number;
+interface RegionalFailure {
+  attempts: number;
+  retryAt: number;
+  reason: string;
+}
+
+class RegionalNode<Loaded, Mounted> {
+  phase:
+    | { age: number; failure?: RegionalFailure }
+    | { abort: AbortController; failure?: RegionalFailure }
+    | { abort: AbortController; loaded: Loaded }
+    | {
+        abort: AbortController;
+        value: Mounted;
+        bytes: number;
+        viewOnly: boolean;
+        linking: boolean;
+        used: number;
+      } = { age: 0 };
+
+  constructor(
+    readonly key: string,
+    readonly tile: RegionalTileRecord,
+  ) {}
+
+  get mounted() {
+    return 'value' in this.phase ? this.phase : undefined;
+  }
+
+  get failure() {
+    return 'failure' in this.phase ? this.phase.failure : undefined;
+  }
 }
 
 const RETRY_BASE_MS = 1000;
@@ -128,12 +146,6 @@ const childKeys = ({ level, x, z, children }: RegionalTileRecord): string[] =>
     .filter((child) => children & (1 << child))
     .map((child) => regionalTileKey(level - 1, 2 * x + (child & 1), 2 * z + (child >> 1)));
 
-/** A wanted tile, and whether it refines what is shown. */
-interface Upload<Loaded, Mounted> {
-  readonly node: Node<Loaded, Mounted>;
-  readonly refines: boolean;
-}
-
 class RegionalStream<Loaded, Mounted> {
   private preparation?: Set<string>;
   private budgetBlocked = false;
@@ -145,18 +157,16 @@ class RegionalStream<Loaded, Mounted> {
   private inView?: (tile: RegionalTileRecord) => boolean;
   private readonly pixels = new Map<string, number>();
   private scale?: (tile: RegionalTileRecord) => number;
-  private readonly nodes = new Map<string, Node<Loaded, Mounted>>();
+  private readonly nodes = new Map<string, RegionalNode<Loaded, Mounted>>();
   private readonly visible = new Set<string>();
-  private readonly pending = new Set<Promise<void>>();
-  /** Mounted tiles that no swap takes yet. */
-  private readonly linking = new Set<Promise<void>>();
+  /** Reads retain their charge until settlement, even after cancellation. Links have no charge. */
+  private readonly work = new Map<Promise<void>, number | undefined>();
   private target: Set<string>;
   /** Keys of every tile with a target below it. */
   private above = new Set<string>();
-  private wanted: Node<Loaded, Mounted>[] = [];
+  private wanted: RegionalNode<Loaded, Mounted>[] = [];
   private clock = 0;
   private replacement?: { key: string; room: boolean };
-  private inBytes = 0;
   private resident = 0;
   private uploads = 0;
   private get budgetError() {
@@ -264,10 +274,18 @@ class RegionalStream<Loaded, Mounted> {
       ? selectRegionalTiles(this.index, eye, reach, (key) => pixels(key) * (ahead ? 2 : 1))
       : this.roots;
     this.target = new Set(next);
-    this.above = new Set();
-    for (const key of next) {
-      this.ancestorOf(key, (up) => (this.above.add(up), false));
-    }
+    this.above = this.ancestorsOf(next);
+  }
+
+  private ancestorsOf(keys: Iterable<string>) {
+    const ancestors = new Set<string>();
+    for (const key of keys)
+      this.ancestorOf(key, (parent) => {
+        if (ancestors.has(parent)) return true;
+        ancestors.add(parent);
+        return false;
+      });
+    return ancestors;
   }
 
   /** Start directly at a valid cover. The collision cells need their finest
@@ -278,12 +296,7 @@ class RegionalStream<Loaded, Mounted> {
     rank: (tile: RegionalTileRecord) => number,
   ) {
     this.inView = inView;
-    const split = new Set<string>();
-    for (const key of ring)
-      this.ancestorOf(key, (parent) => {
-        split.add(parent);
-        return false;
-      });
+    const split = this.ancestorsOf(ring);
     const visit = (key: string): string[] => {
       const tile = this.index.tiles.get(key)!;
       if (split.has(key)) return childKeys(tile).flatMap(visit);
@@ -309,9 +322,8 @@ class RegionalStream<Loaded, Mounted> {
           continue;
         }
         if (this.uploads) continue;
-        const work = [...this.pending, ...this.linking];
-        if (!work.length) throw new Error('Incomplete regional entry cover');
-        await Promise.race(work);
+        if (!this.work.size) throw new Error('Incomplete regional entry cover');
+        await Promise.race(this.work.keys());
       }
     } finally {
       this.entering = undefined;
@@ -355,7 +367,6 @@ class RegionalStream<Loaded, Mounted> {
       this.step(rank, true);
       if (this.disposed) return;
       if (before !== this.clock) afterSwap?.();
-      const waited = [...this.pending, ...this.linking];
       const stage = this.staging;
       if (stage) {
         await stage.done;
@@ -363,7 +374,7 @@ class RegionalStream<Loaded, Mounted> {
         if (this.staging === stage) this.staging = undefined;
         continue;
       }
-      if (waited.length > 0) await Promise.race(waited);
+      if (this.work.size) await Promise.race(this.work.keys());
       else if (this.clock === before) return;
     }
   }
@@ -420,13 +431,10 @@ class RegionalStream<Loaded, Mounted> {
       wayTilesOverLimit,
       readyForView: this.readyForView(!!wayTilesOverLimit, !!failed),
       ready,
-      loading:
-        this.pending.size +
-        this.linking.size +
-        Number(!pageError && this.pages?.settled() === false),
+      loading: this.work.size + Number(!pageError && this.pages?.settled() === false),
       failed,
       lastError: pageError ?? lastError,
-      requestBytes: this.inBytes,
+      requestBytes: this.reads().bytes,
       residentLimit: this.budget.residentBytes,
       residentBytes: this.resident,
       uploads: this.uploads,
@@ -477,7 +485,7 @@ class RegionalStream<Loaded, Mounted> {
     if (bytes && over > 0) {
       const spares = [...this.nodes.values()]
         .filter((node) => this.spare(node, true) && node.key !== this.replacement?.key)
-        .sort((a, b) => this.rank(b.tile) - this.rank(a.tile) || a.used - b.used);
+        .sort((a, b) => this.rank(b.tile) - this.rank(a.tile) || a.mounted!.used - b.mounted!.used);
       if (spares.reduce((sum, node) => sum + node.mounted!.bytes, 0) < over) {
         this.reclaim('room');
         return this.replacement ? 'pending' : false;
@@ -501,11 +509,11 @@ class RegionalStream<Loaded, Mounted> {
   }
 
   /** View-only roots can return to unseen. Collision and swap cover stay pinned. */
-  private offscreenRoot({ key, mounted, tile }: Node<Loaded, Mounted>): boolean {
+  private offscreenRoot({ key, mounted, tile }: RegionalNode<Loaded, Mounted>): boolean {
     return !!mounted?.viewOnly && !this.preparation?.has(key) && !this.inView?.(tile);
   }
 
-  private spare(node: Node<Loaded, Mounted>, required = false): boolean {
+  private spare(node: RegionalNode<Loaded, Mounted>, required = false): boolean {
     const { key, mounted } = node;
     if (required && this.offscreenRoot(node) && this.roots.includes(key)) return true;
     return (
@@ -525,10 +533,10 @@ class RegionalStream<Loaded, Mounted> {
     this.wanted = [];
   }
 
-  private nodeOf(key: string): Node<Loaded, Mounted> {
+  private nodeOf(key: string): RegionalNode<Loaded, Mounted> {
     let node = this.nodes.get(key);
     if (!node) {
-      node = { key, tile: this.index.tiles.get(key)!, used: 0, age: 0 };
+      node = new RegionalNode<Loaded, Mounted>(key, this.index.tiles.get(key)!);
       this.nodes.set(key, node);
     }
     return node;
@@ -550,7 +558,7 @@ class RegionalStream<Loaded, Mounted> {
     return Math.min(...childKeys(parent).map((key) => this.rank(this.index.tiles.get(key)!)));
   }
 
-  private eligible(node?: Node<Loaded, Mounted>): boolean {
+  private eligible(node?: RegionalNode<Loaded, Mounted>): boolean {
     return !node?.failure || this.now() >= node.failure.retryAt;
   }
 
@@ -620,52 +628,47 @@ class RegionalStream<Loaded, Mounted> {
 
   private show(key: string, visible: boolean): void {
     const node = this.nodes.get(key)!;
-    node.used = ++this.clock;
-    this.host.show(node.mounted!.value, visible);
+    const mounted = node.mounted!;
+    mounted.used = ++this.clock;
+    this.host.show(mounted.value, visible);
     if (visible) this.visible.add(key);
     else this.visible.delete(key);
   }
 
   private swap(): void {
-    const ready = this.ready;
     if (this.visible.size === 0) {
-      if (!this.roots.every(ready)) return;
+      if (!this.roots.every(this.ready)) return;
       if (!this.entering) this.unseen.clear();
       for (const key of this.roots) this.show(key, true);
       return;
     }
     const recovering = this.recovering();
     if (this.preparation && !recovering) return;
-    if (this.replacement) return this.replace(this.replacement.key);
+    if (this.replacement) return this.coarsen(this.replacement.key);
     for (const key of this.unseen)
-      if (ready(key)) {
+      if (this.ready(key)) {
         this.unseen.delete(key);
         this.show(key, true);
       }
     for (const key of [...this.visible]) {
       if (!this.visible.has(key) || (recovering && this.error(key) <= 1)) continue;
-      if (recovering || this.above.has(key)) this.refine(key, ready);
+      if (recovering || this.above.has(key)) this.refine(key);
       else if (!this.target.has(key)) {
         const to = this.ancestorOf(key, (up) => this.target.has(up))!;
-        if (ready(to)) this.coarsen(to);
+        this.coarsen(to);
       }
     }
   }
 
-  private replace(to: string): void {
-    if (!this.ready(to)) return;
-    this.coarsen(to);
-    this.replacement = undefined;
-  }
-
-  private refine(key: string, ready: (key: string) => boolean): void {
+  private refine(key: string): void {
     const children = this.refinement(key);
-    if (!children.every(ready)) return;
+    if (!children.every(this.ready)) return;
     this.show(key, false);
     for (const child of children) this.show(child, true);
   }
 
   private coarsen(to: string): void {
+    if (!this.ready(to)) return;
     for (const key of this.unseen)
       if (this.ancestorOf(key, (up) => up === to)) this.unseen.delete(key);
     for (const old of [...this.visible]) {
@@ -674,22 +677,23 @@ class RegionalStream<Loaded, Mounted> {
       if (to === this.replacement?.key) this.drop(this.nodes.get(old)!);
     }
     this.show(to, true);
+    this.replacement = undefined;
   }
 
-  private drop(node: Node<Loaded, Mounted>): void {
+  private drop(node: RegionalNode<Loaded, Mounted>): void {
     if (this.visible.has(node.key)) {
       this.show(node.key, false);
       this.unseen.add(node.key);
       this.constrained = true;
     }
-    node.abort?.abort();
-    node.abort = undefined;
-    node.loaded = undefined;
-    if (node.mounted) {
-      this.host.release(node.mounted.value);
-      this.resident -= node.mounted.bytes;
-      node.mounted = undefined;
+    const { phase } = node;
+    if ('age' in phase) return;
+    phase.abort.abort();
+    if ('value' in phase) {
+      this.host.release(phase.value);
+      this.resident -= phase.bytes;
     }
+    node.phase = { age: 0, failure: node.failure };
   }
 
   /** Drops the requests and loads of tiles that are no longer wanted. */
@@ -707,29 +711,27 @@ class RegionalStream<Loaded, Mounted> {
    * of holding parts of many. Children of which one failed cannot swap and come last, so they give
    * their room up.
    */
-  private uploadOrder(): Upload<Loaded, Mounted>[] {
-    const { rootLevel } = this.index.header;
-    const groupOf = ({ key, tile }: Node<Loaded, Mounted>): string =>
-      this.ancestorOf(key, (up) => this.visible.has(up)) ??
-      (tile.level < rootLevel ? parentKey(tile) : '');
-    const nearest = new Map<string, number>();
-    const blocked = new Set<string>();
-    this.wanted.forEach((node, at) => {
-      if (!nearest.has(groupOf(node))) nearest.set(groupOf(node), at);
-      if (node.failure) blocked.add(groupOf(node));
-    });
+  private uploadOrder() {
     const ordinary = !this.preparation && !this.recovering();
-    return this.wanted
-      .map((node) => ({
-        node,
-        refines: ordinary && this.ancestorOf(node.key, (up) => this.visible.has(up)) !== undefined,
-      }))
-      .sort(
-        (a, b) =>
-          Number(a.refines) - Number(b.refines) ||
-          Number(blocked.has(groupOf(a.node))) - Number(blocked.has(groupOf(b.node))) ||
-          nearest.get(groupOf(a.node))! - nearest.get(groupOf(b.node))!,
-      );
+    const groups = new Map<string, { refines: boolean; blocked: boolean; nearest: number }>();
+    const order = this.wanted.map((node, nearest) => {
+      const parent = this.ancestorOf(node.key, (up) => this.visible.has(up));
+      const key =
+        parent ?? (node.tile.level < this.index.header.rootLevel ? parentKey(node.tile) : '');
+      let group = groups.get(key);
+      if (!group) {
+        group = { refines: ordinary && parent !== undefined, blocked: false, nearest };
+        groups.set(key, group);
+      }
+      if (node.failure) group.blocked = true;
+      return { node, group };
+    });
+    return order.sort(
+      ({ group: a }, { group: b }) =>
+        Number(a.refines) - Number(b.refines) ||
+        Number(a.blocked) - Number(b.blocked) ||
+        a.nearest - b.nearest,
+    );
   }
 
   /** Mounts the loaded tiles as far as the bounds of one step and the memory allow. */
@@ -737,23 +739,21 @@ class RegionalStream<Loaded, Mounted> {
     let bytes = 0;
     this.uploads = 0;
     const order = this.uploadOrder();
-    // A swap exposes new, possibly nearer children. Rank those before spending bytes
-    // on the next group, even if its reads happened to finish first.
-    let refining: string | undefined;
-    for (const [at, upload] of order.entries()) {
-      if (this.replacement && upload.node.key !== this.replacement.key) continue;
-      if (upload.refines) {
-        const parent = this.ancestorOf(upload.node.key, (up) => this.visible.has(up))!;
-        refining ??= parent;
-        if (parent !== refining) break;
+    let refining: (typeof order)[number]['group'] | undefined;
+    for (const [at, { node, group }] of order.entries()) {
+      if (this.replacement && node.key !== this.replacement.key) continue;
+      // Rank newly exposed children before spending bytes on another refinement.
+      if (group.refines) {
+        refining ??= group;
+        if (refining !== group) break;
       }
-      if (!upload.node.loaded) continue;
-      // Offscreen swaps also publish cluster buffers and materials. Keep one
-      // speculative mount per frame so that publication has its own headroom.
-      if (!flush && this.uploads && this.prefetch(upload.node)) break;
+      if (!('loaded' in node.phase)) continue;
+      if (!flush && this.uploads && this.prefetch(node)) break;
       const full = this.uploads >= this.budget.uploads || bytes >= this.budget.uploadBytes;
       if (!flush && (full || this.host.available?.() === false)) break;
-      const mounted = this.mount(upload, keys, order.slice(at + 1));
+      const mounted = this.mount(node, node.phase, group.refines, (required) =>
+        this.evict(keys, order, at, required),
+      );
       if (mounted === null) break;
       bytes += mounted;
       this.uploads += 1;
@@ -766,16 +766,18 @@ class RegionalStream<Loaded, Mounted> {
    */
   private evict(
     keep: ReadonlySet<string>,
-    behind: readonly Upload<Loaded, Mounted>[],
+    order: readonly { node: RegionalNode<Loaded, Mounted> }[],
+    start: number,
     required: boolean,
   ): boolean {
-    let victim: Node<Loaded, Mounted> | undefined;
+    let victim: RegionalNode<Loaded, Mounted> | undefined;
     for (const node of this.nodes.values()) {
       if (keep.has(node.key) || !this.spare(node, required)) continue;
-      if (!victim || node.used < victim.used) victim = node;
+      if (!victim || node.mounted!.used < victim.mounted!.used) victim = node;
     }
-    for (let at = behind.length - 1; !victim && at >= 0; at -= 1) {
-      if (this.spare(behind[at]!.node)) victim = behind[at]!.node;
+    for (let i = order.length - 1; !victim && i > start; i--) {
+      const { node } = order[i]!;
+      if (this.spare(node)) victim = node;
     }
     if (!victim) return false;
     this.drop(victim);
@@ -786,16 +788,17 @@ class RegionalStream<Loaded, Mounted> {
 
   /** The bytes the tile now holds; null when no other tile can give up the room for it. */
   private mount(
-    { node, refines }: Upload<Loaded, Mounted>,
-    keep: ReadonlySet<string>,
-    behind: readonly Upload<Loaded, Mounted>[],
+    node: RegionalNode<Loaded, Mounted>,
+    load: { abort: AbortController; loaded: Loaded },
+    refines: boolean,
+    evict: (required: boolean) => boolean,
   ): number | null {
-    const loaded = node.loaded!.value;
+    const { loaded, abort } = load;
     const bytes = this.host.residentBytes(loaded);
     const prefetch = this.prefetch(node);
     const limit = this.budget.residentBytes * (refines || prefetch ? REFINE_SHARE : 1);
     while (this.resident + bytes > limit) {
-      if (this.evict(keep, behind, !prefetch && !refines)) continue;
+      if (evict(!prefetch && !refines)) continue;
       // Stop speculative reads under pressure. A shown group can only yield
       // through a drawable parent, even when the current camera faces away.
       if (prefetch) {
@@ -816,11 +819,12 @@ class RegionalStream<Loaded, Mounted> {
     }
     let mounted = this.host.mount(node.tile, loaded);
     while (mounted === null) {
-      if (!this.evict(keep, behind, !prefetch && !refines)) return null;
+      if (!evict(!prefetch && !refines)) return null;
       mounted = this.host.mount(node.tile, loaded);
     }
-    node.loaded = undefined;
-    node.mounted = {
+    node.phase = {
+      abort,
+      used: this.clock + 1,
       value: mounted,
       bytes,
       viewOnly:
@@ -828,102 +832,107 @@ class RegionalStream<Loaded, Mounted> {
       linking: false,
     };
     this.link(node);
-    node.used = ++this.clock;
+    this.clock++;
     this.resident += bytes;
     return bytes;
   }
 
   /** Holds a mounted tile back from the swaps until the host can draw it at once. */
-  private link(node: Node<Loaded, Mounted>): void {
+  private link(node: RegionalNode<Loaded, Mounted>): void {
     const mounted = node.mounted!;
     const current = () => node.mounted === mounted;
-    const linked = this.host.linked?.(current, mounted.value, node.abort!.signal);
+    const linked = this.host.linked?.(current, mounted.value, mounted.abort.signal);
     if (!linked) return;
     mounted.linking = true;
-    const task: Promise<void> = linked
-      .then(
+    this.carry(
+      linked.then(
         () => {
           mounted.linking = false;
         },
         (error: unknown) => {
-          if (!current()) return;
-          this.drop(node);
-          this.fail(node, error);
+          if (current()) this.fail(node, error);
         },
-      )
-      .finally(() => this.linking.delete(task));
-    this.linking.add(task);
+      ),
+    );
   }
 
   /** Count admission opportunities, independent of refresh rate. */
-  private overdue(node: Node<Loaded, Mounted>) {
-    return node.age >= this.budget.requests * 2 ? node.age : 0;
+  private overdue(node: RegionalNode<Loaded, Mounted>) {
+    const { phase } = node;
+    return 'age' in phase && phase.age >= this.budget.requests * 2 ? phase.age : 0;
   }
 
-  private prefetch(node: Node<Loaded, Mounted>) {
+  private prefetch(node: RegionalNode<Loaded, Mounted>) {
     return this.visible.size > 0 && this.unseen.has(node.key) && !this.inView?.(node.tile);
   }
 
   /** Starts the reads that the bounds allow: the most wanted tiles first, then what waits. */
   private ask(flush: boolean): void {
-    let admitted = 0;
+    const active = this.reads();
+    let { count, bytes } = active;
+    const admit = (size: number) => {
+      if (count < this.budget.requests && (!count || bytes + size <= this.budget.requestBytes)) {
+        count++;
+        bytes += size;
+        return true;
+      }
+      return false;
+    };
     for (const node of this.wanted) {
-      if (node.abort || node.loaded || node.mounted || !this.eligible(node)) continue;
+      if (!('age' in node.phase) || !this.eligible(node)) continue;
       const size = this.host.requestBytes(node.tile);
       // Model reads can initiate GPU work before mount. Keep speculative
       // admission at the publication rate, leaving the other lanes for the view.
-      if ((!flush && admitted && this.prefetch(node)) || !this.admits(size)) {
-        node.age += admitted;
+      const admitted = count - active.count;
+      if ((!flush && admitted && this.prefetch(node)) || !admit(size)) {
+        node.phase.age += admitted;
         continue;
       }
-      node.age = 0;
       this.request(node, size);
-      admitted++;
     }
     if (this.entering) return;
-    for (let read = this.host.behind?.(); read && this.admits(read.bytes);) {
-      this.carry(read.bytes, read.start());
+    for (let read = this.host.behind?.(); read && admit(read.bytes);) {
+      this.carry(read.start(), read.bytes);
       read = this.host.behind?.();
     }
   }
 
-  /** One read is always admitted, however large. */
-  private admits(bytes: number): boolean {
-    const { requests, requestBytes } = this.budget;
-    const { size } = this.pending;
-    return size < requests && (size === 0 || this.inBytes + bytes <= requestBytes);
+  private reads() {
+    let count = 0;
+    let bytes = 0;
+    for (const size of this.work.values()) {
+      if (size === undefined) continue;
+      count++;
+      bytes += size;
+    }
+    return { count, bytes };
   }
 
-  /** Counts a read against the bounds until it ends. */
-  private carry(bytes: number, read: Promise<void>): void {
-    this.inBytes += bytes;
-    const task: Promise<void> = read.finally(() => {
-      this.inBytes -= bytes;
-      this.pending.delete(task);
+  private carry(work: Promise<void>, bytes?: number): void {
+    const task = work.finally(() => {
+      this.work.delete(task);
     });
-    this.pending.add(task);
+    this.work.set(task, bytes);
   }
 
-  private request(node: Node<Loaded, Mounted>, bytes: number): void {
+  private request(node: RegionalNode<Loaded, Mounted>, bytes: number): void {
     const abort = new AbortController();
-    node.abort = abort;
-    const current = () => !this.disposed && node.abort === abort;
+    const loading = { abort, failure: node.failure };
+    node.phase = loading;
+    const current = () => !this.disposed && node.phase === loading;
     const load = this.host.load(node.tile, abort.signal).then(
       (value) => {
-        if (!current()) return;
-        node.loaded = { value };
-        node.failure = undefined;
+        if (current()) node.phase = { abort, loaded: value };
       },
       (error: unknown) => {
         if (current()) this.fail(node, error);
       },
     );
-    this.carry(bytes, load);
+    this.carry(load, bytes);
   }
 
-  private fail(node: Node<Loaded, Mounted>, error: unknown): void {
-    node.abort?.abort();
-    node.abort = undefined;
+  private fail(node: RegionalNode<Loaded, Mounted>, error: unknown): void {
+    this.drop(node);
     const attempts = (node.failure?.attempts ?? 0) + 1;
     const retryAt =
       error instanceof RegionalLinkError
@@ -932,7 +941,7 @@ class RegionalStream<Loaded, Mounted> {
     const reason = error instanceof Error ? error.message : String(error);
     // Cancel this attempt here. The failure record survives while a retry is in flight.
     if (this.replacement?.key === node.key) this.replacement = undefined;
-    node.failure = { attempts, retryAt, reason };
+    node.phase = { age: 0, failure: { attempts, retryAt, reason } };
     this.host.failed?.(node.tile, reason);
   }
 }
