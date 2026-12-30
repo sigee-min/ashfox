@@ -1258,7 +1258,7 @@ const updateStageHemiAndSun = (
   lamps: ReturnType<typeof createLampHazeUniforms>,
   hemi: SkyBounce,
   skyZenith: THREE.Color,
-  skyHaze: THREE.Color,
+  hazeTint: THREE.Color,
   skyBounceColor: THREE.Color,
   neutralFill: THREE.Color,
   fillColor: THREE.Color,
@@ -1285,7 +1285,7 @@ const updateStageHemiAndSun = (
   hemi.groundColor
     .copy(lamps.uAshfoxRoomAlbedo.value)
     .lerp(
-      fillColor.copy(skyHaze).multiplyScalar(SKY_GROUND_SCALE),
+      fillColor.copy(hazeTint).multiplyScalar(SKY_GROUND_SCALE),
       tuning.hemiGroundFogMix * (1 - p.sun.daylight * (1 - p.rainHaze)),
     )
     .lerp(
@@ -1873,9 +1873,6 @@ export function createAshfoxWorldAtmosphere(
     sunDir.copy(sky.uSunDir.value);
     lightDir.set(sun.lightDir[0], sun.lightDir[1], sun.lightDir[2]).normalize();
     copySkyInputs(skyU, sky);
-    normalizeByLuma(skyU.uHaze.value.set(resolved.fogColor)).multiplyScalar(
-      p.hemiIntensity / Math.PI,
-    );
     skyU.uCloudCover.value = resolved.cloudCoverage;
     skyU.uCloudAltitude.value = resolved.cloudAltitude;
     skyU.uCloudDensity.value = resolved.cloudDensity;
@@ -1888,11 +1885,13 @@ export function createAshfoxWorldAtmosphere(
     sunIntensity = sun.sunIntensity;
     skyU.uDirectNormal.value.copy(sunColor).multiplyScalar(sunIntensity);
     lightBake.uAshfoxStageLightScale.value = sun.stageLightScale;
+    // Ground bounce takes the haze tint. Its intensity already carries sky luminance.
+    const haze = normalizeByLuma(skyU.uHaze.value.set(resolved.fogColor));
     updateStageHemiAndSun(
       lampHazeUniforms,
       hemi,
       at.zenith,
-      skyU.uHaze.value,
+      haze,
       skyBounceColor,
       neutralFill,
       fillColor,
@@ -1900,6 +1899,12 @@ export function createAshfoxWorldAtmosphere(
       p,
       tuning,
     );
+    skyU.uGround.value
+      .copy(haze)
+      .multiplyScalar(SKY_GROUND_SCALE)
+      .lerp(groundBounceColor, p.groundBounceMix)
+      .multiplyScalar(p.skySunScale);
+    haze.multiplyScalar(p.skySunScale);
     environmentIntensity = p.environmentIntensity;
     if (attached && enabled && lighting.texture) scene.environmentIntensity = environmentIntensity;
     if (csm) {
@@ -1911,10 +1916,6 @@ export function createAshfoxWorldAtmosphere(
     }
     if (sunLight) ensureUnshadowedSun();
     updateWaterLight(waterLight, skyU, sunColor, lampHazeUniforms.uAshfoxRoomSky.value, p);
-    skyU.uGround.value
-      .copy(skyU.uHaze.value)
-      .multiplyScalar(SKY_GROUND_SCALE)
-      .lerp(groundBounceColor.clone().multiplyScalar(p.hemiIntensity / Math.PI), p.groundBounceMix);
     skyU.uRainHaze.value = p.rainHaze;
     skyU.uAerialFogDensity.value = resolved.fogDensity;
     syncSkyPrecomputed(skyU, resolved.planet);
@@ -1935,7 +1936,6 @@ export function createAshfoxWorldAtmosphere(
     sceneUd.__ashfoxStageEv = p.schedule.stageEv;
     sceneUd.__ashfoxStage = resolved.stage;
     fog.density = p.fogDensity;
-    const haze = skyU.uHaze.value;
     gradeMie.set(haze.r, haze.g, haze.b);
     blendRainMistInto(gradeMie, p.rainHaze * (0.48 + 0.34 * (1 - p.horizonDaylight)));
     if (attached && enabled && !entering) {
