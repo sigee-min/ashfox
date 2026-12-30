@@ -527,13 +527,16 @@ fn main() -> Result<(), Error> {
     let mut w = Arc::new(World::open(expected, &gates, &pair, cap)?);
     let mut view = Projection::subscribe(&w, cap)?;
     let gate = Cell(1, [16, 1, 1]);
-    for after in [3, 2, 4, 2] {
+    for after in [3, 2, 4, 2, 1, 2] {
         let next = edit_cell(&w, gate, w.cell(gate)?, after)?;
         w = next.snapshot;
         view.consume(&w, &next.diff)?.publish();
         for p in [&view, &Projection::subscribe(&w, cap)?] {
             p.shade(0, &mut faces)?;
             assert_eq!(faces[CELLS + 285][0] > 0, after == 2);
+            // The recessed top sees the slit, but the solid ceiling cannot transmit it.
+            assert_eq!(faces[3 * CELLS + 287][0] > 0, after == 2);
+            assert_eq!(faces[3 * CELLS + 543][0], 0);
             assert_eq!(faces[3 * CELLS + 31][0], 0);
         }
     }

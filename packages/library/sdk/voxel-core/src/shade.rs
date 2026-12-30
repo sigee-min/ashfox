@@ -259,9 +259,17 @@ impl Projection<'_> {
                             sky[k]
                         } else {
                             let j = p as usize;
-                            openings
-                                .get(&j)
-                                .map_or(sky[j], |ports| ports[face ^ 1].min(sky[j] | 1))
+                            // A solid neighbour buries the boundary plane. Only recessed
+                            // facets can be visible, facing air in this cell instead.
+                            if flags[j] & 2 != 0
+                                && let Some(ports) = openings.get(&k)
+                            {
+                                ports[face].min(sky[k] | 1)
+                            } else {
+                                openings
+                                    .get(&j)
+                                    .map_or(sky[j], |ports| ports[face ^ 1].min(sky[j] | 1))
+                            }
                         },
                         corners(&flags, p, u, v),
                     )
