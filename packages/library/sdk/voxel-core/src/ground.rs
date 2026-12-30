@@ -381,18 +381,23 @@ impl Projection<'_> {
         point: Tick,
         attached: impl Fn(u64) -> bool,
     ) -> Result<Option<[u8; 2]>, Error> {
-        self.directory_light(point, attached, |i, j| {
-            let p = &self.live[i];
-            if let Some(row) = &p.ground {
-                row.get(j).copied()
-            } else {
-                Some(u16::from_le_bytes([p.sky[j], p.light[j]]))
-            }
-        })
+        self.sample_light(
+            point,
+            attached,
+            |i| &self.live[i].ids,
+            |i, j| {
+                let p = &self.live[i];
+                if let Some(row) = &p.ground {
+                    row.get(j).copied()
+                } else {
+                    Some(u16::from_le_bytes([p.sky[j], p.light[j]]))
+                }
+            },
+        )
     }
 }
 
-impl Directory<'_> {
+impl World<'_> {
     /// Read the published diffuse and emissive channels at an air sample.
     /// Terrain is indexed by half tick. A structure uses its own translated,
     /// rotated lattice. Never run the hemisphere solve on an observer thread.
@@ -402,9 +407,22 @@ impl Directory<'_> {
         attached: impl Fn(u64) -> bool,
         read: impl Fn(usize, usize) -> Option<u16>,
     ) -> Result<Option<[u8; 2]>, Error> {
+        self.sample_light(point, attached, |i| self.ids(i), read)
+    }
+}
+
+impl Directory<'_> {
+    fn sample_light<'a>(
+        &self,
+        point: Tick,
+        attached: impl Fn(u64) -> bool,
+        ids: impl Fn(usize) -> &'a [u16],
+        read: impl Fn(usize, usize) -> Option<u16>,
+    ) -> Result<Option<[u8; 2]>, Error> {
         let [x, y, z] = point;
         let (key, offset) = address_tick(point);
-        let mut sample = if let Some(i) = self.lookup(key)? {
+        let mut placed = None;
+        let ground = if let Some(i) = self.lookup(key)? {
             let Lighting::Ground(bytes) = self.tiles[i].lighting else {
                 return Err(Error::Invalid);
             };
@@ -452,11 +470,24 @@ impl Directory<'_> {
                 let j = k + 256 * local[1];
                 let [diffuse, emitted] =
                     read(i, j).map_or_else(|| [baked[j % baked.len()], 0], u16::to_le_bytes);
-                let [sky, block] = sample.unwrap_or([255, 0]);
-                sample = Some([diffuse.min(sky), emitted.max(block)]);
+                let [sky, block] = placed.unwrap_or([255, 0]);
+                placed = Some([sky.min(diffuse), block.max(emitted)]);
             }
         }
-        Ok(sample)
+        let Some([mut sky, block]) = placed else {
+            return Ok(ground);
+        };
+        // A placement already shadows the ground bake. As on faces, only
+        // an actual terrain roof can further darken its own air.
+        let [diffuse, emitted] = ground.unwrap_or([255, 0]);
+        if diffuse < sky {
+            let mut left = COLUMN_PAGES;
+            let column = self.column_at(point, &mut left, |i| (ids(i), false), None, None, None)?;
+            if column.covered != 0 {
+                sky = diffuse;
+            }
+        }
+        Ok(Some([sky, block.max(emitted)]))
     }
 }
 
