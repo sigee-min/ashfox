@@ -1,12 +1,13 @@
-// Y-up octahedron. Reflect the extra texel on each side through its paired edge.
+// Put the horizon on texel axes so filtering the shell boundary cannot staircase.
+// Fold the extra texel on each side through its paired edge.
 vec2 ashfoxSkyFold(vec2 p) {
   vec2 side = vec2(ashfoxSelect(p.x < 0.0, -1.0, 1.0), ashfoxSelect(p.y < 0.0, -1.0, 1.0));
   return (vec2(1.0, 1.0) - abs(p.yx)) * side;
 }
 
 vec2 ashfoxSkyUv(vec3 dir) {
-  vec2 p = dir.xz / (abs(dir.x) + abs(dir.y) + abs(dir.z));
-  if (dir.y < 0.0) p = ashfoxSkyFold(p);
+  vec2 p = dir.yx / (abs(dir.x) + abs(dir.y) + abs(dir.z));
+  if (dir.z < 0.0) p = ashfoxSkyFold(p);
   return (p * 512.0 + vec2(513.0, 513.0)) / 1026.0;
 }
 
@@ -16,7 +17,7 @@ vec3 ashfoxSkyDirection(vec2 pixel) {
   if (abs(p.y) > 1.0) p = vec2(-p.x, 2.0 * sign(p.y) - p.y);
   float h = 1.0 - abs(p.x) - abs(p.y);
   if (h < 0.0) p = ashfoxSkyFold(p);
-  return normalize(vec3(p.x, h, p.y));
+  return normalize(vec3(p.y, p.x, h));
 }
 
 // Normalized Henyey-Greenstein phase function (integrates to 1 over 4*pi sr).

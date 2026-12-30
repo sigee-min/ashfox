@@ -560,15 +560,16 @@ fn ashfoxEvalSunDisc(dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>, dis
 
 // @ashfox:generated-start skyClouds
 // Generated from packages/library/sdk/shader-core/skyClouds.core.glsl (wgsl); do not edit.
-// Y-up octahedron. Reflect the extra texel on each side through its paired edge.
+// Put the horizon on texel axes so filtering the shell boundary cannot staircase.
+// Fold the extra texel on each side through its paired edge.
 fn ashfoxSkyFold(p: vec2<f32>) -> vec2<f32> {
   var side: vec2<f32> = vec2<f32>(select(1.0, -1.0, p.x < 0.0), select(1.0, -1.0, p.y < 0.0));
   return (vec2<f32>(1.0, 1.0) - abs(p.yx)) * side;
 }
 
 fn ashfoxSkyUv(dir: vec3<f32>) -> vec2<f32> {
-  var p: vec2<f32> = dir.xz / (abs(dir.x) + abs(dir.y) + abs(dir.z));
-  if (dir.y < 0.0) { p = ashfoxSkyFold(p); }
+  var p: vec2<f32> = dir.yx / (abs(dir.x) + abs(dir.y) + abs(dir.z));
+  if (dir.z < 0.0) { p = ashfoxSkyFold(p); }
   return (p * 512.0 + vec2<f32>(513.0, 513.0)) / 1026.0;
 }
 
@@ -578,7 +579,7 @@ fn ashfoxSkyDirection(pixel: vec2<f32>) -> vec3<f32> {
   if (abs(p.y) > 1.0) { p = vec2<f32>(-p.x, 2.0 * sign(p.y) - p.y); }
   var h: f32 = 1.0 - abs(p.x) - abs(p.y);
   if (h < 0.0) { p = ashfoxSkyFold(p); }
-  return normalize(vec3<f32>(p.x, h, p.y));
+  return normalize(vec3<f32>(p.y, p.x, h));
 }
 
 // Normalized Henyey-Greenstein phase function (integrates to 1 over 4*pi sr).
