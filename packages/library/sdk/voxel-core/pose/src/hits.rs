@@ -147,8 +147,10 @@ impl WorldZone<'_> {
             let p = self.inverse.transform_point3(point);
             return p.abs().cmple(Vec3::from_array(half)).all();
         }
-        // Widen before transforming and squaring. Allow one rounding of an f32 surface point.
-        let mut p = self.inverse.as_dmat4().transform_point3(point.as_dvec3());
+        // Subtract the published center before applying the independently rounded inverse basis.
+        let delta = point.as_dvec3() - self.transform.w_axis.truncate().as_dvec3();
+        let mut p = self.inverse.as_dmat4().transform_vector3(delta);
+        // Allow one rounding of an f32 surface point.
         p /= 1. + 0.5 * f64::from(f32::EPSILON);
         let r = z.radius.unwrap();
         if matches!(z.shape, HitShape::Capsule) {
