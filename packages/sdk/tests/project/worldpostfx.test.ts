@@ -8,7 +8,7 @@ import {
 } from '../../../library/sdk/spec/voxelGi';
 import * as browser from '../../../engine-core/tests/support/chromeHarness';
 import { registerTest } from '../../../engine-core/tests/support/pending';
-import { baseAtmosphere } from '../support/worldatmo';
+import { NIGHT, noonWorld } from '../support/worldatmo';
 
 // 1. Pure data: per-tier quality specs.
 {
@@ -56,7 +56,7 @@ import {
 import postGlsl from './packages/library/sdk/three/adapters/v185/shaders/post.glsl';
 
 ${browser.THREE_TEST_PRELUDE}
-export async function run(atmosphere) {
+export async function run({ worldMeta, weatherTint }) {
   const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
   renderer.setSize(32, 24);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -66,7 +66,7 @@ export async function run(atmosphere) {
   const skyPixels: Record<string, number[]> = {};
   for (const mode of skyModes) {
     const scene = new THREE.Scene();
-    renderSky(scene, renderer, mode, atmosphere);
+    renderSky(scene, renderer, mode, worldMeta);
     const px = new Uint8Array(4);
     gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
     skyPixels[mode] = [...px];
@@ -887,7 +887,7 @@ export async function run(atmosphere) {
     const wSc = new THREE.Scene(), wRoot = new THREE.Group(), wet = new WetnessController({ rainIntensity: 1, surfaceWetness: 1, puddleCoverage: 1 }), wCam = new THREE.PerspectiveCamera(60, 1, 0.1, 50);
     const wSun = new THREE.DirectionalLight(); wSun.castShadow = true; wSc.add(wSun);
     wSc.add(wRoot); wCam.position.set(0, 0, 1); wCam.lookAt(0, 0, -10); wCam.updateMatrixWorld(true);
-    const wCtrl = createWorldWeatherController(wRoot, { wetness: wet, quality: 'high' }); wCtrl.update(0.1, 'night', { x: 0, z: 0 }, wCam, new THREE.Color(1, 1, 1), 'rain');
+    const wCtrl = createWorldWeatherController(wRoot, { wetness: wet, quality: 'high' }); wCtrl.update(0.1, weatherTint, { x: 0, z: 0 }, wCam, new THREE.Color(1, 1, 1), 'rain');
     const wMat = (wCtrl.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial, wRt = new THREE.WebGLRenderTarget(16, 16), wPx = new Uint8Array(1024);
     (wMat.uniforms.uVolumeOrigin!.value as THREE.Vector3).set(-5, -5, -15); (wMat.uniforms.uVolumeSize!.value as THREE.Vector3).set(10, 10, 10); (wMat.uniforms.uSize!.value as THREE.Vector2).set(40, 40); wMat.uniforms.uMode!.value = wMat.uniforms.uAlpha!.value = wMat.uniforms.uIntensity!.value = 1;
     const wClear = () => (oSetRt(wRt), renderer.setClearColor(new THREE.Color(0.5, 0.125, 0.25), 1), renderer.clear(true, true, false));
@@ -898,7 +898,7 @@ export async function run(atmosphere) {
     wClear(); oSetRt(wRt); await wCtrl.prewarm(renderer, wCam, wSc); const wWarmChanged = wDiff(wRef);
     if (renderer.info.programs!.length !== weatherPrograms) throw new Error("Weather prewarm linked a second variant after drawing rain");
     wSun.dispose(); wSc.remove(wSun);
-    const wCtrl2 = createWorldWeatherController(new THREE.Group(), { wetness: wet, quality: 'high' }); wCtrl2.update(0.1, 'night', { x: 0, z: 0 }, wCam, new THREE.Color(1, 1, 1), 'rain');
+    const wCtrl2 = createWorldWeatherController(new THREE.Group(), { wetness: wet, quality: 'high' }); wCtrl2.update(0.1, weatherTint, { x: 0, z: 0 }, wCam, new THREE.Color(1, 1, 1), 'rain');
     renderer.render = () => { throw new Error('warm-w'); };
     let wThrew = false; try { oSetRt(wRt); await wCtrl2.prewarm(renderer, wCam, wSc); } catch { wThrew = true; }
     renderer.render = oRen;
@@ -1129,7 +1129,10 @@ const runSkyWebgl = async (): Promise<void> => {
       bloomSamplers: number;
     };
     pwRes: unknown[];
-  }>(BROWSER_SKY, baseAtmosphere());
+  }>(BROWSER_SKY, {
+    worldMeta: noonWorld,
+    weatherTint: NIGHT.weatherTint,
+  });
   assert.equal(r.glErr, 0, 'zero WebGL2 errors during direct sky + post camera optics');
   for (const [mode, px] of Object.entries(r.skyPixels)) {
     assert.equal(px[3], 255, `sky mode ${mode} opaque`);

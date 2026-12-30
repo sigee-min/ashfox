@@ -68,6 +68,11 @@ export const baseAtmosphere = (
   ...overrides,
 });
 
+export const noonWorld = {
+  atmosphere: baseAtmosphere(),
+  worldState: { defaultStage: NOON.stage, timeStages: [NOON] },
+};
+
 const resolveCamera = createCameraResolver(
   fs.readFileSync(
     path.resolve(__dirname, '../../../library/std/core/camera/presets.ashfox'),

@@ -1273,7 +1273,7 @@ fn offscreen_water_fixtures_and_room_lighting() {
     w.insert_resource(PointLightShadowMap { size: 128 });
     w.insert_resource(DirectionalLightShadowMap { size: 128 });
     // A mixed shell and a ceiling model share one slot. Leave the peer in every cube.
-    let mut plan = pr("room", ATMO.as_bytes(), Some(Night)).unwrap();
+    let mut plan = pr("room", ATMO.as_bytes(), Some("night")).unwrap();
     plan.shadowed_point_lights = 1;
     let key = plan.source_key.clone();
     w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();

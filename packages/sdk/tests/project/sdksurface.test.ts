@@ -32,7 +32,7 @@ import {
   runWebgl2Probes,
 } from '../../../engine-core/tests/support/chromeHarness';
 import { testSurfaceCatalog } from '../../../engine-core/tests/support/look';
-import { baseAtmosphere } from '../support/worldatmo';
+import { noonWorld } from '../support/worldatmo';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 
 {
@@ -195,12 +195,12 @@ float testSample(float u, float v, bool blend) {
         readonly k?: number[];
         readonly m?: number[];
       }[],
-      { readonly layers: readonly unknown[]; atmosphere: unknown }
+      { readonly layers: readonly unknown[]; worldMeta: unknown }
     >(
       `
       import * as THREE from 'three';
       import { bindWorldRootPom, createAshfoxWorldAtmosphere } from './packages/library/sdk/three/adapters/v185';
-      export async function run(payload: { layers: unknown[]; atmosphere: unknown }) {
+      export async function run(payload: { layers: unknown[]; worldMeta: unknown }) {
         const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
         renderer.setSize(16, 16, false);
         renderer.debug.onShaderError = (gl, _p, vs, fs) => { throw new Error('Shader error: ' + gl.getShaderInfoLog(vs) + ' ' + gl.getShaderInfoLog(fs)); };
@@ -216,7 +216,7 @@ float testSample(float u, float v, bool blend) {
             const geo = new THREE.PlaneGeometry(4, 4);
             geo.setAttribute('ashfoxAtlasLayer', new THREE.Float32BufferAttribute([0, 0, 0, 0], 1));
             const mesh = new THREE.Mesh(geo, mat);
-            root.userData.worldMeta = { atmosphere: payload.atmosphere }; root.add(mesh); scene.add(root);
+            root.userData.worldMeta = payload.worldMeta; root.add(mesh); scene.add(root);
             const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
             cam.position.set(0, 0, 3); cam.lookAt(0, 0, 0);
             bindWorldRootPom(root, root, { quality: tier });
@@ -268,7 +268,7 @@ float testSample(float u, float v, bool blend) {
       }
       `,
       {
-        atmosphere: baseAtmosphere(),
+        worldMeta: noonWorld,
         layers: [testLayers[testLayer('cobble_road')]!, testLayers[testLayer('bridge_timber')]!],
       },
     );
