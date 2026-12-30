@@ -47,7 +47,12 @@ import { computeStructureLighting } from './mesh/lighting';
 import { bodyObstruction, evaluationBlockAt, hasStandSupport } from './meta/physics';
 import { buildPlayableStructureMeta } from './meta/playable';
 import { ARCH_OP_HANDLERS, getStairMetas } from './ops/archOps';
-import { CORE_OP_HANDLERS, createOpContext, type StructureOpHandler } from './ops/coreOps';
+import {
+  CORE_OP_HANDLERS,
+  createOpContext,
+  resolveAnchorPlacements,
+  type StructureOpHandler,
+} from './ops/coreOps';
 import { createEvalState, finalizeEvaluatedGrid, type EvalState } from './ops/evalState';
 import { verifyReachableHygiene } from './ops/hygiene';
 import { IDENTITY_FRAME } from './ops/transform';
@@ -216,7 +221,7 @@ const finalizeEvalResult = (
     unit: root,
     boundaries,
     grid,
-    placedAnchors: state.placedAnchors,
+    placedAnchors: resolveAnchorPlacements(state),
     prefabUses: state.prefabUses,
   };
 };

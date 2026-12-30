@@ -111,6 +111,15 @@ export const transformRoomBounds = (
   };
 };
 
+/** The frame of a room's own cells: its bounds seen from the frame that names the room. */
+export const roomFrame = (
+  { from, to }: { readonly from: IntVec3; readonly to: IntVec3 },
+  frame: FrameTransform,
+): FrameTransform => {
+  const [sx, , sz] = applyLinear([1, 0, 1], frame);
+  return { ...frame, offset: [(sx < 0 ? to : from)[0], from[1], (sz < 0 ? to : from)[2]] };
+};
+
 const ROTATE_CORNER: Readonly<Record<'nw' | 'ne' | 'se' | 'sw', readonly [number, number]>> = {
   nw: [-1, -1],
   ne: [1, -1],

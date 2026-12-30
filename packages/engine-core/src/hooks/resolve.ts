@@ -244,23 +244,12 @@ const collectUnitClosure = (
 
 function instantiateAnchors(
   placements: readonly HookAnchorPlacement[],
-  units: ReadonlyMap<string, HookSourceUnit>,
   diagnostics: HookDiagnostic[],
 ) {
-  const index = new Map<string, Map<number, HookAnchorDecl | HookMcBlockDecl>>();
   const anchors: HookAnchorDecl[] = [];
   const mcBlocks: HookMcBlockDecl[] = [];
   for (const placement of placements) {
-    const { span, instance, kind } = placement;
-    let byOffset = index.get(span.file);
-    if (!byOffset) {
-      const unit = units.get(span.file);
-      byOffset = new Map(
-        unit && [...unit.anchors, ...unit.mcBlocks].map((a) => [a.span.start.offset, a]),
-      );
-      index.set(span.file, byOffset);
-    }
-    const decl = byOffset.get(span.start.offset);
+    const { span, decl, instance, kind } = placement;
     if (!decl) {
       diagnostics.push(
         createHookDiagnostic(
@@ -378,7 +367,7 @@ export const compileHooksForWorkspaceFile = (
     unitsByPath.get(normalizedEntry) ??
     readWorkspaceHookSource({ path: normalizedEntry, source: '' }).unit;
   const unit = context?.placedAnchors
-    ? { ...entry, ...instantiateAnchors(context.placedAnchors, unitsByPath, parseDiags) }
+    ? { ...entry, ...instantiateAnchors(context.placedAnchors, parseDiags) }
     : entry;
   const importedUnits = Object.fromEntries(unitsByPath);
   const validated = validateHooksUnit(unit, {

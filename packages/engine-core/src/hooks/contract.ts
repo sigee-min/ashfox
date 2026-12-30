@@ -189,7 +189,9 @@ export interface HookEnclosure {
 
 export interface HookAnchorPlacement {
   readonly span: HookSourceSpan;
+  readonly decl?: HookAnchorDecl | HookMcBlockDecl;
   readonly instance: string;
+  /** Maps the authored point of the anchor, local to its room or floor, to the grid. */
   readonly frame: {
     readonly offset: Vec3;
     readonly rotate: import('../project/structure/facings').BlockRotation;
