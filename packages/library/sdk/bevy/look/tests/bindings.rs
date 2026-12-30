@@ -1297,6 +1297,13 @@ fn offscreen_water_fixtures_and_room_lighting() {
     a.world_mut().entity_mut(top).insert(MeshMaterial3d(clear));
     let [left, clear] = shot(&mut a);
     assert_eq!(left, shallow);
+    // A more oblique view reflects more of the black environment. The grey
+    // bed fills the screen but can only contribute through transmission.
+    let tilt = Transform::from_xyz(0., 0.6, 1.).looking_at(Vec3::ZERO, Vec3::Y);
+    a.world_mut().entity_mut(eye).insert(tilt);
+    let angled = shot(&mut a)[1];
+    assert!(angled.x < clear.x, "{angled} {clear}");
+    a.world_mut().entity_mut(eye).insert(at);
     a.world_mut().entity_mut(eye).remove::<Sst>();
     let no_input = shot(&mut a)[1];
     a.world_mut().entity_mut(top).insert(Visibility::Hidden);
