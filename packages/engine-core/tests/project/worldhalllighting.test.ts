@@ -18,6 +18,8 @@ registerTest(
         {
           const scene = new THREE.Scene();
           renderer.shadowMap.enabled = true;
+          // Prewarming builds every surface program; the draws below build the ones the checks read.
+          renderer.compile = () => new Set();
           let shell = '', fail = false, transient = false;
           const gate = Promise.withResolvers<void>();
           const rt = createAshfoxRuntime({ scene, renderer, fetchFn: async (url, init) => {

@@ -36,8 +36,8 @@ const addGround = (set: Set<string>, faces: Face[], wide: number) => {
  * Read the water of each wet tile by the indices of its vertices.
  */
 export const checkDelivery = (directory: string, plan: regional.RegionalPlan) => {
-  const text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
-  const { header, tiles } = spec.readRegionalIndex(text);
+  const index = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8');
+  const { header, tiles } = spec.readRegionalIndex(index);
   const file = readFileSync(join(directory, header.scene.path));
   const scene = spec.readRegionalScene(file);
   const [a, b] = scene.water;
@@ -335,7 +335,7 @@ export const checkDelivery = (directory: string, plan: regional.RegionalPlan) =>
     assert.ok(own, `no cellar under the hall at ${p.x},${p.y / 2},${p.z}`);
   }
   checkWater(wet, scene);
-  return { header, tiles, halls, text };
+  return tiles;
 };
 
 const checkWater = (wet: Map<string, string>, scene: spec.RegionalScene) => {
@@ -378,11 +378,7 @@ const checkWater = (wet: Map<string, string>, scene: spec.RegionalScene) => {
   });
   assert.deepEqual(wet, expected);
 };
-export const insides = (
-  directory: string,
-  text = readFileSync(join(directory, spec.REGIONAL_INDEX_FILE), 'utf8'),
-  header = spec.readRegionalIndex(text).header,
-): readonly spec.RegionalArchetype[] => {
+export const insides = (directory: string, header: spec.RegionalHeader) => {
   const hall = header.archetypes.find(({ id }) => id === 'kit.hall')!;
   const roles = hall.files.map(({ role }) => role);
   assert.deepEqual(roles, ['spatial.json']);

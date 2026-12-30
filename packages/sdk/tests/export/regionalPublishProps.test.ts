@@ -11,39 +11,18 @@ import {
 import { worldContent } from '../../../library/sdk/content/worldLife';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import * as compiler from '../../../engine-core/src/exports/regional';
-import * as delivery from '../../../engine-core/src/export/targets/gltf/world/regional';
 import { virtualLibraryLogicalPath } from '../../../engine-core/src/project/stdlib/resolve';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../../engine-core/src/settings';
 import { decodePrimitive, parseGlb } from '../../../engine-core/tests/support/glb';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 import * as rd from '../support/regionaldelivery';
 import { withDelivery } from '../../../engine-core/tests/support/regionalfaces';
-import { quaySource, regionalSource } from '../support/regionalworld';
+import { COAST_TERRAIN, STREETS, quaySource, regionalSource } from '../support/regionalworld';
 import { loadStdLibsCached } from '../../../engine-core/tests/support/stdlibs';
 
 registerTest(
   withDelivery(async (root) => {
-    const { input, world } = rd.deliveryWorld(rd.COMPACT, rd.COMPACT_KIT);
-    const first = await publishRegional(root, delivery.writeRegional(world));
-    // The order in which a structure names its models does not reach the index.
-    const turned = { structure: { ...rd.built, props: [...rd.built.props].reverse() } };
-    const reversed = delivery.writeRegional({
-      ...world,
-      archetypeOf: async (id) => (id === 'kit.hall' ? turned : world.archetypeOf(id)),
-    });
-    assert.equal((await publishRegional(root, reversed)).generation, first.generation);
-    // Stated block settings reach the ground array, which the header names before any tile.
-    const groundOf = async (blocks: typeof DEFAULT_ASHFOX_SETTINGS.blocks) => {
-      const outputs = delivery.writeRegional({ ...world, input: { ...input, blocks } });
-      for await (const { kind, bytes } of outputs)
-        if (kind === 'index') return JSON.parse(new TextDecoder().decode(bytes)).arrays.terrain;
-    };
-    const few = { ...DEFAULT_ASHFOX_SETTINGS.blocks, maxColors: 3 };
-    const { terrain } = rd.readIndex(first.directory).header.arrays;
-    assert.notDeepEqual((await groundOf(few)).base, terrain.base);
-
     // Street publication: archive covered window panes, barrel block model, hedges, and street lamps.
-    const cache = rd.propCache;
     const std = loadStdLibsCached();
     const arm = std.get('std/asset/street/arm_post')!;
     const directions = ['north', 'east', 'south', 'west'];
@@ -61,10 +40,11 @@ registerTest(
       'export prop candle = "std/asset/furniture/candle"; export prop hedge = "std/asset/nature/hedge"; ' +
         posts.map((id) => `export prop ${id} = "./${id}.ashfox";`).join(' '),
     );
+    const lamp = 'at lamp { use = k.candle; position = (-33b, 4b, -32b); facing = west; }';
     const street = rd.COMPACT.replace(
       /populate lamps[^}]+}/,
-      'at lamp { use = k.candle; position = (-33b, 4b, -32b); facing = west; } ' +
-        'at fixed { use = k.north; position = (-16.25m, 24.5m, 0m); facing = east; mount = floating; } ' +
+      lamp +
+        ' at fixed { use = k.north; position = (-16.25m, 24.5m, 0m); facing = east; mount = floating; } ' +
         'populate hedge { along = main; use = k.hedge; spacing = 1b; } ' +
         posts.map((id) => `populate ${id} { in = core; use = k.${id}; count = 32; }`).join(' '),
     );
@@ -116,32 +96,58 @@ registerTest(
         }),
         worldContent(),
       );
-    for (const [at, reason] of [
-      ['-33.5b, 4b', /integral/],
-      ['-33b, 12b', /support/],
-      ['-129b, 4b', /outside/],
-    ] as const)
-      assert.throws(() => openStreet(street.replace('-33b, 4b', at)).layOut(), reason);
-    const crowded = street.replace(/at lamp ([^}]+})/, '$& at duplicate $1');
-    assert.throws(() => openStreet(crowded).layOut(), /clearance/);
+    // A refusal compiles its workspace anew: its kit holds the lamp alone.
+    const bare = `ashfox 1 module kit { import "std/world/surface/terrain" as ground; ${COAST_TERRAIN}
+      export prop candle = "std/asset/furniture/candle"; ${STREETS} }`;
+    const lampOnly = rd.COMPACT.replace(/place homes[^}]+}/, '').replace(/populate [^}]+}/, lamp);
+    for (const [from, to, reason] of [
+      ['-33b, 4b', '-33.5b, 4b', /integral/],
+      ['-33b, 4b', '-33b, 12b', /support/],
+      ['-33b, 4b', '-129b, 4b', /outside/],
+      [/at lamp ([^}]+})/, '$& at duplicate $1', /clearance/],
+    ] as const) {
+      const files = { 'a/kit.ashfox': bare, 'a/w.ashfox': lampOnly.replace(from, to) };
+      const opened = compiler.openRegionalWorld(regionalSource(files), worldContent());
+      assert.throws(() => opened.layOut(), reason);
+    }
     const streetWorld = openStreet(street);
     const town = streetWorld.layOut();
+    const world = {
+      encode: rd.encode,
+      ...town,
+      placeable: [
+        ...streetWorld.placeable(),
+        virtualLibraryLogicalPath('std/asset/furniture/barrel'),
+      ],
+      ...regionalBlockModels(streetWorld, town.modelAt, (_, model) =>
+        regionalModel(rd.propCache, model, false),
+      ),
+      archetypeOf: (id: string) => regionalModel(rd.propCache, town.objectOf(id).object, false),
+    };
     const { directory } = await publishRegional(
       join(root, 'street'),
-      compiler.writeRegional({
-        ...world,
-        ...town,
-        placeable: [
-          ...streetWorld.placeable(),
-          virtualLibraryLogicalPath('std/asset/furniture/barrel'),
-        ],
-        ...regionalBlockModels(streetWorld, town.modelAt, (_, model) =>
-          regionalModel(cache, model, false),
-        ),
-        archetypeOf: (id) => regionalModel(cache, town.objectOf(id).object, false),
-      }),
+      compiler.writeRegional(world),
     );
-    const { header: road, tiles: roadTiles } = rd.readIndex(directory);
+    const { header: road, tiles: roadTiles, text } = rd.readIndex(directory);
+    // The header is the first index chunk, written before any tile: no second publication.
+    const headerOf = async (over: Partial<typeof world>) => {
+      for await (const { kind, bytes } of compiler.writeRegional({ ...world, ...over }))
+        if (kind === 'index') return new TextDecoder().decode(bytes);
+      throw new Error('no header');
+    };
+    // The order in which a structure names its models does not reach the index.
+    const archetypeOf = async (id: string) => {
+      const model = await world.archetypeOf(id);
+      if (id !== 'kit.hall' || !('structure' in model)) return model;
+      const props = [...model.structure.props].reverse();
+      assert.notDeepEqual(props, model.structure.props);
+      return { ...model, structure: { ...model.structure, props } };
+    };
+    assert.equal((await headerOf({ archetypeOf })).trim(), text.slice(0, text.indexOf('\n')));
+    // Stated block settings reach the ground array of the header.
+    const blocks = { ...DEFAULT_ASHFOX_SETTINGS.blocks, maxColors: 3 };
+    const few = JSON.parse(await headerOf({ input: { ...world.input, blocks } }));
+    assert.notDeepEqual(few.arrays.terrain.base, road.arrays.terrain.base);
     const archive = road.archetypes.find(({ id }) => id === 'kit.hall')!;
     const { materials, bricks } = archive.voxels!;
     const occupied = new Set(bricks.map((b) => b.at.join('/')));

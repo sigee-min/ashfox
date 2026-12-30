@@ -155,7 +155,7 @@ export const resolveScene = (
 ) => delivery.resolveRegionalScene(input, plan, { ...getBase(), gridOf: grid });
 export const built = lazyProxy(() => structureOf(hallPath));
 /** No test reads a texel: the KTX2 header of the image, which a loader checks. */
-const encode = async ({ layers, width }: delivery.RegionalImage) => {
+export const encode = async ({ layers, width }: delivery.RegionalImage) => {
   const head = [0x58544bab, 0xbb303220, 0x0a1a0a0d, 0, 0, width, width, 0, layers.length, 1];
   const words = new Uint32Array([...head, Math.log2(width) + 1, 0]);
   return Buffer.concat([Buffer.from(words.buffer), layers[0]!.slice(0, 8)]);

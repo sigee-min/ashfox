@@ -674,7 +674,7 @@ const run = async (root: string): Promise<void> => {
   assert.deepEqual(fine, fine.map(own), 'the finest ring ground lost an octave');
   const relief = [6, 7].map((n) => new Set(at(n)).size > 1);
   assert.deepEqual(relief, [true, false], 'octaves of a coarse ring tile');
-  for (const model of insides(first.directory, text, header))
+  for (const model of insides(first.directory, header))
     assert.ok(model.files.some((f) => f.role === 'exterior.glb'));
   await readBack(root);
 };
