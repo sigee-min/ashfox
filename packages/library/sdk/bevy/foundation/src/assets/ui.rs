@@ -1,7 +1,8 @@
 //! Load the optional UI sidecar by the owning manifest path.
 use super::{
-    AshfoxGameManifest, parse_game_manifest,
-    sprite::{self, Rect, SpriteAtlas, present, read_file, verify_file},
+    AshfoxGameManifest, read_file, read_manifest,
+    sprite::{self, Rect, SpriteAtlas, present},
+    verify_file,
 };
 use crate::assets::{AshfoxManifestError, invalid};
 #[cfg(feature = "client")]
@@ -113,9 +114,7 @@ impl AssetLoader for UiLoader {
         _: &(),
         context: &mut LoadContext<'_>,
     ) -> Result<UiProduct> {
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes).await?;
-        let game = parse_game_manifest(&bytes, context.path())?;
+        let game = read_manifest(reader, context.path()).await?;
         Ok(UiProduct(game.load_ui(context).await?))
     }
 }
@@ -127,7 +126,7 @@ impl AshfoxGameManifest {
         };
         let atlas = self.load_atlas(context).await?;
         let bytes = read_file(context, file).await?;
-        verify_file(file, &bytes)?;
+        verify_file(file, &bytes, super::FILE_INTEGRITY)?;
         let mut tokens = self.read_ui_tokens(&bytes, &atlas)?;
         let mut sizes = BTreeMap::new();
         #[cfg(feature = "client")]
@@ -146,7 +145,7 @@ impl AshfoxGameManifest {
                     .find(|f| f.path == *path)
                     .ok_or_else(|| invalid("unknown UI page"))?;
                 let png = read_file(context, file).await?;
-                verify_file(file, &png)?;
+                verify_file(file, &png, super::FILE_INTEGRITY)?;
                 sizes.insert(path.clone(), sprite::png_size(&png)?);
                 #[cfg(feature = "client")]
                 pages.insert(
