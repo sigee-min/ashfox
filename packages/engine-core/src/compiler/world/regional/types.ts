@@ -25,7 +25,7 @@ import type { StructureGrid } from '../../structure/contract';
 
 export type StructureShapeGrid = Pick<
   StructureGrid,
-  'size' | 'originY' | 'states' | 'voxels' | 'openings' | 'sockets'
+  'size' | 'originY' | 'states' | 'voxels' | 'openings' | 'sockets' | 'rooms'
 >;
 export type RegionalPack = WorldPack<StructureShapeGrid>;
 export interface House {
