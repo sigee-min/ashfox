@@ -345,6 +345,10 @@ structure mini_oak {
         for (const i of cellIndices(g.voxels))
           if (g.states[readCell(g.voxels, i)]!.descriptor.bark) bark.add(i);
         assert.ok(bark.size, entryName);
+        if (entryName === 'silver_birch' && g === prod.structure.grid) {
+          // The slender birch's forward tip broke through the leaf edge at (5, 9, 7).
+          assert.ok(!bark.has((9 - g.originY!) * layer + 7 * w + 5));
+        }
         const seen = new Set([bark.values().next().value!]);
         for (const i of seen)
           for (const step of [1, -1, w, -w, layer, -layer]) {
