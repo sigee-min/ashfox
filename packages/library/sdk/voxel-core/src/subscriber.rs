@@ -71,7 +71,6 @@ impl core::ops::IndexMut<usize> for Pages<'_> {
 pub struct Projection<'a> {
     directory: Arc<Directory<'a>>,
     pub(crate) provisional: Vec<usize>,
-    pub(crate) occluders: ground::Occluders,
     revision: Revision<'a>,
     pub(crate) budget: Budget,
     pub(crate) live: Pages<'a>,
@@ -112,11 +111,7 @@ impl<'a> World<'a> {
 }
 
 impl<'a> Projection<'a> {
-    pub fn subscribe(
-        snapshot: &World<'a>,
-        decks: &[[i32; 6]],
-        budget: Budget,
-    ) -> Result<Self, Error> {
+    pub fn subscribe(snapshot: &World<'a>, budget: Budget) -> Result<Self, Error> {
         let directory = snapshot.projection_directory();
         let tiles = &directory.tiles;
         let blocks = snapshot.blocks;
@@ -169,7 +164,6 @@ impl<'a> Projection<'a> {
             provisional: (snapshot.baked..tiles.len())
                 .filter(|&i| tiles[i].base.is_some())
                 .collect(),
-            occluders: ground::Occluders::index(tiles)?,
             budget,
             live,
             staged: (0..n).map(|_| Page::empty()).collect::<Result<_, _>>()?,
@@ -178,8 +172,7 @@ impl<'a> Projection<'a> {
             mesher: Mesher::pooled(budget.records)?,
             edits: Vec::new(),
             queue: Vec::new(),
-        }
-        .with_decks(decks)?;
+        };
         for (i, t) in tiles.iter().enumerate() {
             if t.demand == Demand::Draw && t.base.is_some() {
                 world.remesh(i, true, &[])?;
@@ -266,8 +259,7 @@ impl<'a> Projection<'a> {
     /// Storage actually retained by live pages. The caller owns the immutable
     /// IDs, baked slices, directory and the transaction scratch reservation.
     pub fn page_bytes(&self) -> usize {
-        self.occluders.bytes()
-            + self.tiles.capacity() * size_of::<Tile>()
+        self.tiles.capacity() * size_of::<Tile>()
             + self.definitions.capacity() * size_of::<u16>()
             + self.terrain.len() * size_of::<([i32; 3], Option<usize>)>()
             + self

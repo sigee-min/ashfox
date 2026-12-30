@@ -40,6 +40,8 @@ pub struct RoomProgram {
     profiles: BTreeMap<String, Profile>,
     zones: Vec<Zone>,
     impulses: BTreeMap<String, Impulse>,
+    #[serde(skip)]
+    water_reach: f64,
 }
 /// Listener measurement with no direct-path attenuation.
 #[derive(Clone, Debug, Default)]
@@ -99,6 +101,54 @@ impl RoomState {
         }
     }
 }
+/// Committed light and precipitation at the observer in world coordinates.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LocalField {
+    /// Unobstructed vertical path for rain.
+    pub rain: bool,
+    /// Diffuse sky irradiance fraction.
+    pub sky: f64,
+    /// Local emissive channel.
+    pub block: f64,
+}
+
+/// A single environmental observation, shared by co-located eyes and ears.
+#[derive(bevy::prelude::Component, Clone)]
+pub struct Observation {
+    /// World-space metres.
+    pub at: DVec3,
+    /// Committed geometry supplying this observation.
+    pub revision: super::RegionalRevision,
+    /// Precipitation and light.
+    pub field: LocalField,
+    /// Connected liquid at the observer.
+    pub body: Option<usize>,
+    /// Distance to reachable surface water in metres.
+    pub water: f64,
+    /// Local return.
+    pub room: RoomState,
+    /// Invalidate temporal consumers on cuts.
+    pub reset: bool,
+}
+impl Observation {
+    /// Smooth continuous controls only. Contact, rain and water ownership are discrete.
+    pub fn blend(&mut self, previous: Option<&Self>, dt: f64) {
+        if let Some(old) = previous.filter(|old| {
+            old.revision == self.revision && old.at.distance(self.at) <= 8. && dt > 0.
+        }) {
+            self.reset = false;
+            self.room.smooth(&old.room, dt);
+            let w = (-dt / 0.12).exp();
+            self.field.sky += (old.field.sky - self.field.sky) * w;
+            self.field.block += (old.field.block - self.field.block) * w;
+        }
+    }
+    /// A cut severs all temporal links with the previous position.
+    pub fn matches(&self, world: &SpatialWorld, at: DVec3) -> bool {
+        &self.revision == world.revision() && self.at.distance(at) <= 8.
+    }
+}
+
 /// One reader reuses both the world scratch and the cast descriptor.
 pub struct RoomProbe {
     query: SpatialQuery,
@@ -149,6 +199,87 @@ impl RoomProbe {
             (r.status == "miss").then_some(false)
         }
     }
+    fn connected_water(
+        &mut self,
+        world: &SpatialWorld,
+        credit: &mut SpatialAllowance,
+        at: DVec3,
+        reach: f64,
+    ) -> f64 {
+        if reach <= 0. {
+            return f64::INFINITY;
+        }
+        let query = SpatialQuery {
+            origin: at.into(),
+            probe: Probe::Capsule {
+                axis: [0.; 3],
+                radius: reach,
+            },
+            path: Path::Overlap,
+            layers: Some(vec![Layer::Water]),
+            limit: 16,
+            exclude: None,
+        };
+        let answer = world.query(&query, &mut self.scratch, credit);
+        let nearest = answer
+            .hits
+            .iter()
+            .map(|h| {
+                if h.medium
+                    .as_ref()
+                    .is_some_and(|m| m.medium.direction[1] != 0)
+                {
+                    h.point
+                } else {
+                    h.point.with_y(h.interval[1])
+                }
+            })
+            .min_by(|a, b| at.distance_squared(*a).total_cmp(&at.distance_squared(*b)));
+        if let Some(p) = nearest
+            && at.distance(p) <= reach
+            && self.obstructed(world, credit, at, p) == Some(false)
+        {
+            return at.distance(p);
+        }
+        f64::INFINITY
+    }
+
+    /// Six axial casts, one medium query and at most two water queries.
+    pub fn observe(
+        &mut self,
+        world: &SpatialWorld,
+        credit: &mut SpatialAllowance,
+        at: DVec3,
+        program: &RoomProgram,
+        header: Option<&super::RegionalHeader>,
+        field: LocalField,
+    ) -> Observation {
+        let body = world
+            .medium_at(at, 0., None, &mut self.scratch, credit)
+            .filter(|s| s.weight > 0.)
+            .and_then(|s| s.medium)
+            .map(|m| m.medium.body as usize);
+        let water = if body.is_some() {
+            0.
+        } else {
+            self.connected_water(world, credit, at, program.water_reach)
+        };
+        let mut room = self.measure(world, credit, at, program, header);
+        room.openness = room.openness.max(field.sky);
+        if room.confidence < 1. {
+            room.send = 0.;
+        }
+        Observation {
+            at,
+            revision: world.revision().clone(),
+            field,
+            body,
+            water,
+            room,
+            reset: true,
+        }
+    }
+
     /// Sample one revision. An incomplete result must never replace a complete room as open.
     pub fn measure(
         &mut self,
@@ -237,7 +368,19 @@ impl RoomProgram {
         #[derive(Deserialize)]
         struct Soundscape {
             acoustics: RoomProgram,
+            #[serde(default)]
+            rules: Vec<Rule>,
         }
-        Ok(serde_json::from_slice::<Scene>(scene)?.soundscape.acoustics)
+        #[derive(Deserialize)]
+        struct Rule {
+            #[serde(rename = "nearWaterMeters")]
+            reach: Option<f64>,
+        }
+        let Soundscape {
+            mut acoustics,
+            rules,
+        } = serde_json::from_slice::<Scene>(scene)?.soundscape;
+        acoustics.water_reach = rules.iter().filter_map(|r| r.reach).fold(0., f64::max);
+        Ok(acoustics)
     }
 }

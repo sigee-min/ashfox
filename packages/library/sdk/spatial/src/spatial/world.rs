@@ -903,7 +903,14 @@ impl SpatialWorld {
                 None,
                 detached.as_deref(),
             )?;
-            if let Some(voxels) = &self.voxels {
+            // The live voxel reader only owns solid terrain and structures.
+            if let Some(voxels) = &self.voxels
+                && q.layers.as_ref().is_none_or(|layers| {
+                    layers
+                        .iter()
+                        .any(|l| matches!(l, Layer::Terrain | Layer::Structure))
+                })
+            {
                 let stop = |s: &SpatialScratch| {
                     if q.limit == 1 || s.truncated {
                         s.hits.last().map_or(f64::INFINITY, |h| h.fraction)

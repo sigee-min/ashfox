@@ -1,5 +1,79 @@
 use super::*;
 
+#[unsafe(no_mangle)]
+pub extern "C" fn rain_top(x: f64, z: f64, exterior: u64) -> f64 {
+    STATE.with_borrow(|s| {
+        s.world()
+            .and_then(|w| w.rain_top([x, z], |id| id != exterior && !s.lost.contains(&id)))
+            .unwrap_or(f64::INFINITY)
+    })
+}
+
+// Only projection overrides travel. The simulation already owns the immutable
+// layer data, and sparse pages can have different ordinals after a coalesced cut.
+#[unsafe(no_mangle)]
+pub extern "C" fn field_page(slot: usize) -> i32 {
+    run(|s| {
+        let Some(&i) = s.field_changes.get(slot) else {
+            return Ok(0);
+        };
+        let p = s.projection.as_ref().ok_or(Error::Unavailable)?;
+        let Cell(id, [x, y, z]) = p.environment_page(i, &mut s.field_data)?;
+        s.output[..6].copy_from_slice(&[
+            id as u32 as f64,
+            (id >> 32) as f64,
+            x as f64,
+            y as f64,
+            z as f64,
+            s.field_data.len() as f64,
+        ]);
+        Ok(s.field_data.as_ptr() as usize)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn clear_fields() {
+    STATE.with_borrow_mut(|s| s.fields.clear());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn field_target(lo: u32, hi: u32, x: i32, y: i32, z: i32, n: usize) -> i32 {
+    run(|s| {
+        let key = Cell(u64::from(lo) | (u64::from(hi) << 32), [x, y, z]);
+        if n == 0 {
+            s.fields.remove(&key);
+            return Ok(0);
+        }
+        if (n != CELLS && n != 2 * CELLS)
+            || s.fields.len() >= s.world()?.tile_count() && !s.fields.contains_key(&key)
+        {
+            return Err(Error::Capacity);
+        }
+        let values = s.fields.entry(key).or_default();
+        values.resize(n, 0);
+        Ok(values.as_mut_ptr() as usize)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn environment_light(x: i32, y: i32, z: i32) -> i32 {
+    STATE.with_borrow(|s| {
+        let Ok(world) = s.world() else { return -1 };
+        world
+            .directory_light(
+                [x, y, z],
+                |id| !s.lost.contains(&id),
+                |i, j| {
+                    let t = world.tile(i)?;
+                    s.fields.get(&Cell(t.placement.id, t.key))?.get(j).copied()
+                },
+            )
+            .ok()
+            .flatten()
+            .map_or(-1, |pair| i32::from(u16::from_le_bytes(pair)))
+    })
+}
+
 impl Runtime {
     fn output_cell(&mut self, cell: Cell) -> Result<(), Error> {
         let i = self.tiles.partition_point(|t| t.placement.id < cell.0);

@@ -14,7 +14,7 @@ pub struct Hit {
     pub material: u16,
 }
 
-fn floor(v: f64) -> Result<i32, Error> {
+pub(crate) fn floor(v: f64) -> Result<i32, Error> {
     if !(i32::MIN as f64..i32::MAX as f64 + 1.).contains(&v) {
         return Err(Error::Coordinate);
     }
@@ -247,6 +247,49 @@ impl Traversal {
     pub fn remaining(&self) -> usize {
         self.remaining
     }
+    /// Collect the distinct frames in a swept world envelope, in owner order.
+    /// Charge empty columns as well as candidates before entering the narrow phase.
+    pub fn placements(
+        &mut self,
+        world: &World<'_>,
+        bounds: Bounds,
+    ) -> Result<impl Iterator<Item = (Placement, Option<[i32; 3]>)> + use<>, Error> {
+        let reach = world.overhang;
+        let margin = reach.max[0]
+            .max(reach.max[2])
+            .max(-reach.min[0])
+            .max(-reach.min[2]);
+        let span = |axis: usize| -> Result<_, Error> {
+            let lo = floor(bounds.min[axis] - margin)?.saturating_sub(1);
+            let hi = floor(bounds.max[axis] + margin)?;
+            Ok((lo >> 4)..=(hi >> 4))
+        };
+        let mut frames = alloc::collections::BTreeMap::new();
+        if let Some(&p) = world.frames.first().filter(|f| f.id == 0) {
+            frames.insert(0, (p, None));
+        }
+        for x in span(0)? {
+            for z in span(2)? {
+                self.remaining = self.remaining.checked_sub(1).ok_or(Error::Capacity)?;
+                let Some(list) = world.occluders.placed.get(&[x, z]) else {
+                    continue;
+                };
+                self.remaining = self
+                    .remaining
+                    .checked_sub(list.len())
+                    .ok_or(Error::Capacity)?;
+                for &i in list {
+                    let t = &world.tiles[i];
+                    let size = match t.lighting {
+                        Lighting::Structure { size, .. } => Some(size),
+                        _ => None,
+                    };
+                    frames.insert(t.placement.id, (t.placement, size));
+                }
+            }
+        }
+        Ok(frames.into_values())
+    }
     /// Only contacts strictly before this fraction are certain.
     pub fn unknown(&self) -> f64 {
         if self.missing <= self.stop {
@@ -342,25 +385,23 @@ impl Traversal {
         // Keep cold owners in the walk. Only gaps in the directory are air.
         let mut levels = alloc::vec::Vec::new();
         let stride = if side == 1. { 16 } else { 1 };
-        let sparse = axis == 1 && span.end().saturating_sub(*span.start()) > 2 * stride;
+        let sparse =
+            owner == 0 && axis == 1 && span.end().saturating_sub(*span.start()) > 2 * stride;
         if sparse {
-            let x = range(0, 0., end)?;
-            let z = range(2, 0., end)?;
-            let overlaps = |r: &core::ops::RangeInclusive<i32>, k| {
-                (r.start().div_euclid(stride)..=r.end().div_euclid(stride)).contains(&k)
+            let pages = |r: &core::ops::RangeInclusive<i32>| {
+                r.start().div_euclid(stride)..=r.end().div_euclid(stride)
             };
-            let structures = world.tiles[..world.baked]
-                .iter()
-                .filter(|t| t.placement.id != 0)
-                .map(|t| t.key);
-            for [a, y, c] in world
-                .terrain
-                .keys()
-                .map(|&[x, z, y]| [x, y, z])
-                .chain(structures)
-            {
-                if overlaps(&x, a) && overlaps(&z, c) && overlaps(&span, y) {
-                    levels.push(y);
+            let y = pages(&span);
+            let z = pages(&range(2, 0., end)?);
+            for x in pages(&range(0, 0., end)?) {
+                for z in z.clone() {
+                    self.remaining = self.remaining.checked_sub(1).ok_or(Error::Capacity)?;
+                    for (&[_, _, level], _) in
+                        world.terrain.range([x, z, *y.start()]..=[x, z, *y.end()])
+                    {
+                        self.remaining = self.remaining.checked_sub(1).ok_or(Error::Capacity)?;
+                        levels.push(level);
+                    }
                 }
             }
             levels.sort_unstable();

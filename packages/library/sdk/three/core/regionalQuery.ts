@@ -190,14 +190,6 @@ export const createRegionalQueries = (
         (a, b) => contacts()?.crossing(a, b),
       ),
     ground,
-    sheltered: (x: number, y: number, z: number) => {
-      const { base } = column(x, z);
-      if (base === undefined || base === floorTick) return false;
-      const bx = Math.floor(x / blockMeters),
-        bz = Math.floor(z / blockMeters);
-      const top = base / 2;
-      return contacts()?.sheltered(bx, y / blockMeters, bz, top) ?? top > y / blockMeters;
-    },
     sampleVerticalSpanAt: (wx: number, wz: number, refY: number) => span(wx, wz, refY, false),
     heightAt: (wx: number, wz: number, refY?: number): number | undefined =>
       refY === undefined ? column(wx, wz).surfaceY : span(wx, wz, refY, true)?.floorY,
@@ -208,12 +200,6 @@ export const createRegionalQueries = (
         if (sub) return sub.walkable;
       }
       return walkable;
-    },
-    /** How far underground the point is, from 0 to 1. */
-    subterraneanFactor(x: number, y: number, z: number): number {
-      const found = span(x, z, y, false);
-      if (!found?.subterranean || y > found.ceilingY + 0.5) return 0;
-      return Math.max(0, Math.min(1, 1 - found.skyAccess));
     },
   };
 };

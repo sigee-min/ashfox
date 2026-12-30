@@ -778,7 +778,7 @@ void ashfoxTerrainDirect(const in IncidentLight incident, const in vec3 position
 #define RE_Direct ashfoxTerrainDirect
 
 // @section arr_physical_frag
-ashfoxTransmission = ashfoxFoliage ? ashfoxRelief.w : 0.0;
+ashfoxTransmission = ashfoxFoliage ? float(ashfoxSurfaceFlags >> 14u) / 1000.0 : 0.0;
 #include <lights_physical_fragment>
 #if ASHFOX_SURFACE_CLEARCOAT
 ashfoxCoat = vec2(ashfoxClassOptics.z, ashfoxLobe(ashfoxClassOptics.w, ashfoxSurface.kernel));

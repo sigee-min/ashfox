@@ -150,7 +150,7 @@ impl Plugin for RegionalDrawPlugin {
             )
             .add_systems(
                 bevy::app::PostUpdate,
-                look::meter_terrain
+                look::observe
                     .after(bevy::transform::TransformSystems::Propagate)
                     .before(ashfox_bevy_look::interiors::SyncRoomFields),
             )

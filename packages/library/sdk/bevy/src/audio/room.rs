@@ -18,6 +18,7 @@ const SCALE: f32 = 1048576.;
 #[derive(Default)]
 pub(super) struct ReturnBus {
     sum: AtomicI32,
+    cut: AtomicU32,
     feedback: [AtomicU32; 4],
     cutoff: AtomicU32,
     early: AtomicU32,
@@ -26,6 +27,10 @@ pub(super) struct ReturnBus {
     diffuse: AtomicU32,
 }
 impl ReturnBus {
+    pub fn reset(&self) {
+        self.sum.store(0, Relaxed);
+        self.cut.fetch_add(1, Relaxed);
+    }
     pub fn send(&self, sample: f32) {
         self.sum
             .fetch_add((sample.clamp(-4., 4.) * SCALE) as i32, Relaxed);
@@ -68,6 +73,7 @@ pub(super) struct ReturnDecoder {
     right: Option<f32>,
     silent: usize,
     delay: f32,
+    cut: u32,
 }
 impl Decodable for RoomReturn {
     type Decoder = ReturnDecoder;
@@ -81,6 +87,7 @@ impl Decodable for RoomReturn {
             right: None,
             silent: 0,
             delay: self.0.early.load(Relaxed) as f32,
+            cut: self.0.cut.load(Relaxed),
         }
     }
 }
@@ -89,6 +96,16 @@ impl Iterator for ReturnDecoder {
     fn next(&mut self) -> Option<f32> {
         if let Some(r) = self.right.take() {
             return Some(r);
+        }
+        let cut = self.bus.cut.load(Relaxed);
+        if cut != self.cut {
+            self.cut = cut;
+            for line in &mut self.lines {
+                line.fill(0.);
+            }
+            self.early.fill(0.);
+            self.low.fill(0.);
+            self.delay = self.bus.early.load(Relaxed) as f32;
         }
         let input = self.bus.sum.swap(0, Relaxed) as f32 / SCALE;
         if input != 0. {
