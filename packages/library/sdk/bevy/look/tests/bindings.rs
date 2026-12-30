@@ -1,4 +1,4 @@
-//! Headless contract tests for `ashfox-bevy-look` (no GPU or window).
+//! Headless contracts and offscreen rendering for `ashfox-bevy-look`.
 
 use LookDiagnostic::{
     MissingAtmosphereFallback as Missing, MissingStageFallback as Msf, UnsupportedField as Unsup,
@@ -515,77 +515,25 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         .sum::<f32>();
     assert!((0.005 - kept).abs() < 1. / 255., "{kept}");
     let rig = w.spawn(Transform::IDENTITY).id();
-    use bevy::camera::visibility::CubemapVisibleEntities;
-    use bevy::camera::visibility::InheritedVisibility;
-    use impact_lights::{
-        FixtureCaster,
-        LightInstance::{Cell, Placement},
-        LightOwnerId, RegionalLamp,
-    };
-    let pair = [1., 9.].map(|x| {
-        w.spawn((
-            Transform::from_xyz(x, 0., -10.),
-            InheritedVisibility::VISIBLE,
-        ))
-        .id()
-    });
-    let owners = [
-        LightOwnerId(Placement(1, "hall".into()), 0),
-        LightOwnerId(Placement(1, "hall".into()), 1),
-        LightOwnerId(Placement(1, "peer".into()), 0),
-        LightOwnerId(Cell(pair[0], [1, 2, 3]), 0),
-    ];
-    let casters = owners.clone().map(|id| w.spawn(FixtureCaster(id)).id());
-    let wall = w.spawn_empty().id();
     // Thirteen neutral sources leave one resident slot after the impact reserve.
     let tiny = f64::from_bits(1);
-    for (moving, x, weights, winner, fixtures) in [
-        (cam, 10., [1., 1.], 9., None),
-        (rig, 0., [1., 1.], 1., None),
-        (rig, 10., [1., 1.], 9., None),
-        (rig, 5., [4., 1.], 1., None),
-        (rig, 5., [1., 4.], 9., None),
-        (rig, 5., [tiny * 2., tiny], 1., None),
-        (rig, 5., [tiny, tiny * 2.], 9., None),
-        (rig, 5., [f64::MAX, 1e308], 1., None),
-        (rig, 5., [1e308, f64::MAX], 9., None),
-        (rig, 5., [4., 1.], 1., Some([0, 1])),
-        (rig, 5., [1., 4.], 9., Some([0, 1])),
-        (rig, 5., [1., 0.], 1., Some([0, 1])),
-        (rig, 5., [1., 4.], 9., Some([2, 3])),
-        (rig, 5., [1., 0.], 1., Some([2, 3])),
-        (rig, 5., [1., 4.], 9., Some([2, 3])),
+    for (moving, x, weights, winner) in [
+        (cam, 10., [1., 1.], 9.),
+        (rig, 0., [1., 1.], 1.),
+        (rig, 10., [1., 1.], 9.),
+        (rig, 5., [4., 1.], 1.),
+        (rig, 5., [1., 4.], 9.),
+        (rig, 5., [tiny * 2., tiny], 1.),
+        (rig, 5., [tiny, tiny * 2.], 9.),
+        (rig, 5., [f64::MAX, 1e308], 1.),
+        (rig, 5., [1e308, f64::MAX], 9.),
     ] {
-        let regional = fixtures.is_some();
         let lights = &mut scene["worldState"]["nightLights"];
         *lights = (2..15).map(|i| lamp(i, 5., 0., 1.)).collect();
         for (i, weight) in weights.into_iter().enumerate() {
             let mut source = lamp(i as i32, [1., 9.][i], -10., 1.);
             source["appearance"] = serde_json::json!({"id":"street","weight":weight,"halo":false});
-            if !regional {
-                lights.as_array_mut().unwrap().push(source);
-            } else if weight == 0. {
-                a.world_mut()
-                    .entity_mut(pair[i])
-                    .remove::<impact_lights::RegionalLamps>();
-            } else {
-                source["members"] = serde_json::json!([{"id":source["id"],"target":i}]);
-                source["sourceKind"] = "poi".into();
-                source["shadow"] = true.into();
-                let input = serde_json::from_value(source).unwrap();
-                let lamp = RegionalLamp::outdoor(&input).unwrap();
-                a.world_mut()
-                    .entity_mut(pair[i])
-                    .insert(impact_lights::RegionalLamps {
-                        key: hk.clone(),
-                        heads: vec![(
-                            Vec3::ZERO,
-                            owners[fixtures.unwrap()[i]].clone(),
-                            lamp.into(),
-                            false,
-                        )],
-                    });
-            }
+            lights.as_array_mut().unwrap().push(source);
         }
         let ranked = pr("harbor", &serde_json::to_vec(&scene).unwrap(), Some(Night)).unwrap();
         let w = a.world_mut();
@@ -593,13 +541,6 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         if moving == rig {
             w.entity_mut(cam)
                 .insert((Transform::IDENTITY, hierarchy::ChildOf(rig)));
-        }
-        for mut cube in w.query::<&mut CubemapVisibleEntities>().iter_mut(w) {
-            for face in cube.iter_mut() {
-                face.entities.clear();
-                face.entities.extend(casters);
-                face.entities.push(wall);
-            }
         }
         w.entity_mut(moving).insert(Transform::from_xyz(x, 0., 0.));
         a.update();
@@ -611,23 +552,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
             .filter(|(p, t)| p.intensity > 0. && t.translation.z == -10.)
             .map(|(p, t)| (t.translation.x, p.intensity, p.range, p.shadow_maps_enabled))
             .collect::<Vec<_>>();
-        assert_eq!(edge, [(winner, 4. * std::f32::consts::PI, 8., regional)]);
-        if let Some(ids) = fixtures {
-            let mut query = w.query::<(&PointLight, &Transform, &CubemapVisibleEntities)>();
-            let (_, _, cube) = query
-                .iter(w)
-                .find(|(l, t, _)| l.shadow_maps_enabled && t.translation.z == -10.)
-                .unwrap();
-            for face in cube.iter() {
-                assert!(face.entities.contains(&wall));
-                for (i, caster) in casters.iter().enumerate() {
-                    assert_eq!(
-                        face.entities.contains(caster),
-                        i != ids[usize::from(winner == 9.)]
-                    );
-                }
-            }
-        }
+        assert_eq!(edge, [(winner, 4. * std::f32::consts::PI, 8., false)]);
     }
     a.world_mut()
         .entity_mut(cam)
@@ -1218,7 +1143,7 @@ fn real_cli_export() {
 
 #[cfg(feature = "render")]
 #[test]
-fn water_attenuates_the_bed_once_per_channel() {
+fn offscreen_water_fixtures_and_room_lighting() {
     use ashfox_bevy_look::{AshfoxWaterExtension as Ext, AshfoxWaterMaterial as Water};
     use bevy::render::{RenderPlugin, render_resource::TextureFormat, view::screenshot::*};
     use bevy::{camera::RenderTarget, core_pipeline::prepass::DepthPrepass, prelude::*};
@@ -1269,15 +1194,28 @@ fn water_attenuates_the_bed_once_per_channel() {
     let water_mesh = w.add_asset(both);
     let top = w.spawn((Mesh3d(water_mesh), MeshMaterial3d(water))).id();
     let shot = |a: &mut App| {
-        (0..8).for_each(|_| a.update());
+        use bevy::render::{render_resource::PollType, renderer::RenderDevice};
+        let pump = |a: &mut App| {
+            a.update();
+            let device = a.world().resource::<RenderDevice>();
+            device
+                .poll(PollType::Wait {
+                    submission_index: None,
+                    timeout: Some(std::time::Duration::from_secs(30)),
+                })
+                .unwrap();
+        };
+        (0..8).for_each(|_| pump(a));
         let (tx, rx) = std::sync::mpsc::channel();
         let mut shot = a.world_mut().spawn(Screenshot::image(image.clone()));
         shot.observe(move |s: On<ScreenshotCaptured>| {
             let _ =
                 tx.send([1, 2].map(|x| s.image.get_color_at(x, 2).unwrap().to_linear().to_vec3()));
         });
-        let mut frames = std::iter::repeat_with(|| a.update());
-        frames.find_map(|_| rx.try_recv().ok()).unwrap()
+        let mut frames = (0..8).map(|_| pump(a));
+        frames
+            .find_map(|_| rx.try_recv().ok())
+            .expect("missing offscreen crop")
     };
     let [shallow, c] = shot(&mut a);
     assert!(c.x < 0.7 * c.y && c.y < c.z, "{shallow} {c}");
@@ -1294,6 +1232,103 @@ fn water_attenuates_the_bed_once_per_channel() {
     let dry = shot(&mut a)[1];
     assert!((clear - dry * 0.98).abs().max_element() < 0.01 && no_input == dry);
 
+    use bevy::camera::visibility::{CascadesVisibleEntities, CubemapVisibleEntities};
+    use bevy::light::{DirectionalLightShadowMap, NotShadowCaster, PointLightShadowMap};
+    use impact_lights::{
+        FixtureCaster, LightInstance::*, LightOwnerId, RegionalLamp, RegionalLamps,
+    };
+    let w = a.world_mut();
+    w.insert_resource(PointLightShadowMap { size: 128 });
+    w.insert_resource(DirectionalLightShadowMap { size: 128 });
+    // A mixed shell and a ceiling model share one slot. Leave the peer in every cube.
+    let mut plan = pr("room", ATMO.as_bytes(), Some(Night)).unwrap();
+    plan.shadowed_point_lights = 1;
+    let key = plan.source_key.clone();
+    w.resource_mut::<AshfoxLookRegistry>().set(plan).unwrap();
+    let look = render::AshfoxLookCamera { key: key.clone() };
+    let rig = w
+        .spawn((Visibility::Inherited, Transform::IDENTITY, look))
+        .id();
+    let light = DirectionalLight {
+        shadow_maps_enabled: true,
+        illuminance: 1.,
+        ..default()
+    };
+    let dir = Transform::from_xyz(0., 5., 4.).looking_at(Vec3::ZERO, Vec3::Y);
+    let sun = w.spawn((light, dir)).id();
+    let block = Mesh3d(w.add_asset(Mesh::from(Cuboid::from_size(Vec3::splat(0.8)))));
+    let white = MeshMaterial3d::<StandardMaterial>(w.add_asset(StandardMaterial::default()));
+    let receiver = w.spawn((Mesh3d(plane.clone()), white.clone())).id();
+    let owners = [
+        LightOwnerId(Cell(rig, [1, 2, 2]), 0),
+        LightOwnerId(Placement(1, "ceiling".into()), 1),
+    ];
+    let pos = [Vec3::new(-1.5, 2., 2.), Vec3::new(1.5, 2., 2.)];
+    let cube = |p| (block.clone(), white.clone(), Transform::from_translation(p));
+    let other = FixtureCaster(LightOwnerId(owners[1].0.clone(), 0));
+    let peer = w.spawn((cube(Vec3::new(-2.4, 2., 2.)), other)).id();
+    let cages = [0, 1].map(|i| {
+        w.spawn((cube(pos[i]), FixtureCaster(owners[i].clone())))
+            .id()
+    });
+    let rev = option_env!("GITHUB_SHA").unwrap_or("local");
+    for (frame, i) in [1, 0, 1].into_iter().enumerate() {
+        let head = |j: usize| {
+            let input = serde_json::from_value(serde_json::json!({
+                "id":"lamp", "position":[0,0,0], "color":"#ffffff", "radius":8, "intensity":400,
+                "appearance":{"id":"street","weight":1+j,"halo":false},"shadow":true,
+                "members":[{"id":"lamp","target":j}],"sourceKind":"poi"
+            }))
+            .unwrap();
+            let lamp = RegionalLamp::outdoor(&input).unwrap();
+            (pos[j], owners[j].clone(), lamp.into(), true)
+        };
+        a.world_mut().entity_mut(rig).insert(RegionalLamps {
+            key: key.clone(),
+            heads: (0..=i).map(head).collect(),
+        });
+        for (view, rot) in [
+            ("floor", Quat::IDENTITY),
+            ("wall", Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+        ] {
+            let w = a.world_mut();
+            let turn = Transform::from_rotation(rot);
+            w.entity_mut(eye).insert(turn * at);
+            w.entity_mut(receiver).insert(turn);
+            let actual = shot(&mut a);
+            let at = format!("Bevy {rev} switch {view} frame {frame} owner {i} crop {actual:?}");
+            let w = a.world_mut();
+            let mut q = w.query::<(&PointLight, &Transform, &CubemapVisibleEntities)>();
+            let mut slots = q.iter(w).filter(|(l, ..)| l.shadow_maps_enabled);
+            let (_, t, faces) = slots.next().unwrap();
+            assert!(slots.next().is_none());
+            assert_eq!(t.translation, pos[i], "{at}");
+            let casts = |id| faces.iter().any(|f| f.entities.contains(&id));
+            assert_eq!(
+                [cages[i], cages[1 - i], peer, receiver].map(casts),
+                [false, true, true, true],
+                "{at}"
+            );
+            let sun = w.get::<CascadesVisibleEntities>(sun).unwrap();
+            let mut faces = sun.entities.values().flatten();
+            assert!(faces.any(|f| f.entities.contains(&cages[i])), "{at}");
+            w.entity_mut(cages[i]).insert(NotShadowCaster);
+            let clear = shot(&mut a);
+            assert!(
+                actual.iter().all(|p| p.is_finite() && p.x > 0.),
+                "{at} expected light"
+            );
+            assert_eq!(actual, clear, "{at} expected self-free");
+            a.world_mut()
+                .entity_mut(cages[i])
+                .remove::<NotShadowCaster>();
+        }
+    }
+    for id in [sun, receiver, rig, peer, cages[0], cages[1]] {
+        a.world_mut().despawn(id);
+    }
+    // Classify a single pixel centre at the sill and tread boundaries.
+    a.world_mut().entity_mut(eye).insert((at, Msaa::Off));
     a.world_mut().entity_mut(top).insert(Mesh3d(plane));
     let shot = |a: &mut App| shot(a)[1];
     // Same offscreen eye and linear readback. An unshadowed street point must
@@ -1441,6 +1476,7 @@ fn water_attenuates_the_bed_once_per_channel() {
         if area == 1024 {
             // Centre the readback exactly on the boundary, then sample either side.
             use ashfox_bevy_foundation::regional::OpeningKind;
+            a.world_mut().entity_mut(eye).insert(Projection::Orthographic(OrthographicProjection::default_3d()));
             a.world_mut().get_mut::<Camera>(eye).unwrap().viewport = Some(bevy::camera::Viewport {
                 physical_position: UVec2::ONE, physical_size: UVec2::splat(3), ..default()
             });
@@ -1463,8 +1499,9 @@ fn water_attenuates_the_bed_once_per_channel() {
                         RoomLighting::new(key.clone(), &facade, &[], 1.)));
                     shot(&mut a).z
                 });
-                assert!(outer == street && edge == street && inner != street, "{street} {outer} {edge} {inner}");
+                assert!(outer == street && edge == street && inner != street, "sign {sign}: {street} {outer} {edge} {inner}");
             }
+            a.world_mut().entity_mut(eye).insert(Projection::default());
             a.world_mut().get_mut::<Camera>(eye).unwrap().viewport = None;
             a.world_mut().entity_mut(owner).insert(Transform::IDENTITY);
             // The sampled floor lies on the sill between two clear boxes.
@@ -1513,6 +1550,8 @@ fn water_attenuates_the_bed_once_per_channel() {
             pair.rooms[0].openings.push(stair);
             let mut above = lamp;
             above.position = [0.,2.,0.];
+            // Keep the lit tread distinct from the street after 8-bit quantization.
+            above.intensity = 900.;
             let [off,on] = [false,true].map(|on| {
                 let lamps = if on { std::slice::from_ref(&above) } else { &[] };
                 a.world_mut().entity_mut(owner).insert(RoomLighting::new(key.clone(), &pair, lamps, 1.));
@@ -1535,7 +1574,7 @@ fn water_attenuates_the_bed_once_per_channel() {
                 ));
                 shot(&mut a).z
             });
-            assert!(clear == on && covered == absent && clear != absent, "{clear} {covered} {absent}");
+            assert!(clear == on && covered == absent && clear != absent, "stair {on} vs {clear} {covered} {absent}, street {street}");
             a.world_mut().entity_mut(owner).insert(RoomLighting::new(key.clone(), &inside, &[], 1.));
         }
         let floor = shot(&mut a).z;

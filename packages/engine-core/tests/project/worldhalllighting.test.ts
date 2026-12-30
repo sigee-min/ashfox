@@ -22,7 +22,7 @@ registerTest(
             return fetchFn(url, init);
           } });
           // Attach the atmosphere after loading. Pass cameras per view to avoid warming unused programs.
-          const world = await mount(rt, { quality: 'high', enableAtmosphere: false, lighting: {maxLights:2, shadowLights:2} });
+          const world = await mount(rt, { quality: 'high', enableAtmosphere: false, lighting: {maxLights:2, shadowLights:1} });
           const hall = hallBox(world.root), mid = hall.getCenter(new THREE.Vector3()), top = hall.max.y;
           cam.position.set(mid.x + 10, top + 4, mid.z + 10); cam.lookAt(mid.x, top, mid.z);
           const prefix = 'generations/' + world.revision.baseDigest + '/';
@@ -106,7 +106,9 @@ registerTest(
           world.setTimeStage('night');
           cam.position.set(mid.x, hall.min.y + 6, mid.z); cam.lookAt(mid.x, hall.min.y, mid.z - 2);
           world.updateStill(cam);
+          scene.traverse(o => { if (o.isDirectionalLight) o.shadow.mapSize.setScalar(128); });
           const pendants = world.root.getObjectByName(pendant.id)!.children;
+          let control=false, drawing=false;
           const voxelDepth = new Set<string>();
           let sunlight = 0;
           const probes = new Map<string, WebGLQuery>();
@@ -115,8 +117,8 @@ registerTest(
           const skyward = cam.clone();
           skyward.position.set(mid.x, top + 10, mid.z);
           const ground = new Map<THREE.Mesh, number>();
-          // Stop at draw submission for the ground and shadow counts. Only rain and panes need pixels.
-          renderer.renderBufferDirect = function(camera, scene, geometry, material, object) {
+          // Count ground submissions first, then rasterize both shadow and receiver passes.
+          renderer.renderBufferDirect = function(camera, scene, geometry, material, object, group) {
             if (camera === skyward && object.parent?.name.startsWith('tile_') && material.userData.ashfoxWater === undefined)
               ground.set(object, Math.min(geometry.drawRange.count, geometry.index.count));
             if (material.isMeshDepthMaterial && object.castShadow) sunlight++;
@@ -154,7 +156,9 @@ registerTest(
                 for (let j = start; j < Math.min(geometry.index.count, start + count); j++)
                   casts.get(copy).add(geometry.id + '/' + j);
               }
+              if(control) return;
             }
+            if(drawing)direct.call(renderer,camera,scene,geometry,material,object,group);
           };
           skyward.lookAt(mid);
           renderer.render(scene, skyward);
@@ -171,19 +175,32 @@ registerTest(
               eq(ground.get(tile), up && tile !== tiles[0] ? 0 : count, 'ground submission follows the current camera');
             }
           }
-          for (const slot of [0, 1, 0]) {
-            const box = hallBox(world.root, slot), centre = box.getCenter(new THREE.Vector3());
-            cam.position.set(centre.x, box.min.y + 6, centre.z);
-            cam.lookAt(centre.x, box.min.y, centre.z - 2);
-            // Load the full ring for this point so the second pendant also casts behind the camera.
-            await world.streamAround(cam.position.toArray());
+          drawing=true;
+          await world.streamAround(cam.position.toArray());
+          // The first pass removes the housings from the distance draw for a self-free reference.
+          const hit=world.pickBlock([-19.5,8.5,-42.5],[0,2,0]);
+          eq(hit?.state,1,'lit ceiling fixture');
+          let reference;
+          for (const frame of [0,1,2]) {
+            control=frame===0;
+            if(frame) ok(world.applyEdits(world.revision,[{...hit,state:frame-1}]).revision,'switch '+frame);
             world.updateStill(cam); casts.clear();
-            for (let i = 0; i < 8 && casts.size < 3; i++) {
-              world.update(0.1, cam);
-              renderer.render(scene, cam);
-            }
-            // Only the 366 housing indices cast in each copy. The flame and tip stay visible.
-            eq([...casts.values()].map(s => s.size).sort().join(','), '366,366,366', 'pendant shadow coverage');
+            const px=renderSum(scene,cam).px;
+            const slots=[];
+            scene.traverse(o=>{if(o.isPointLight && o.castShadow)slots.push(o.position.toArray().join())});
+            const crops=[10,44].map(y=>[...px.slice(y*256+88,y*256+152)].filter((_,i)=>i%4===0));
+            const where = 'Three hall ' + world.revision.baseDigest + ' frame ' + frame;
+            const owner = frame === 1 ? '-19.5,7.75,-41.5' : '-19.5,9.8125,-42.5';
+            eq(slots.join(), owner, where + ' shadow owner');
+            const copy = id => casts.get(owner + '/' + id)?.size ?? 0;
+            eq(copy('9/-53'), 366, where + ' peer housing');
+            eq(copy('-20/-43'), frame === 1 ? 366 : 0, where + ' own housing');
+            if (control) reference = crops;
+            else crops.forEach((row,i) => {
+              const view = where + (i ? ' wall' : ' floor');
+              if (frame === 1) ok(row.some((v,j)=>v < reference[i][j]),view + ' must dim ' + row);
+              else eq(row.join(),reference[i].join(),view + ' self-free crop');
+            });
           }
           for(let i=0;i<60 && [...probes.values()].some(q=>!gl.getQueryParameter(q,gl.QUERY_RESULT_AVAILABLE));i++) await new Promise(requestAnimationFrame);
           const coverage=[...probes.values()].map(q=>{const cast=gl.getQueryParameter(q,gl.QUERY_RESULT);gl.deleteQuery(q);return Number(cast)});
