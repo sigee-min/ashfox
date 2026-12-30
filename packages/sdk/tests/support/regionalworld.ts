@@ -47,10 +47,9 @@ export const WORLD_CORE = `terrain ground { preset = k.coast; size = (192m, 192m
   zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.gravel; }
   path main { in = core; rank = local; street = k.lane; surface = k.gravel; }`;
 
-const source = (lanterns: string, block: number): Parameters<typeof openRegionalWorld>[0] => {
+const source = (edit: (text: string) => string, block: number) => {
   // Carve the two blocks of headroom above the cellar floor.
-  const dug = kilnHallSource()
-    .replace('  roof {', lanterns + '  roof {')
+  const dug = edit(kilnHallSource())
     .replace('size = (17b, 24b, 14b);', 'size = (17b, 27b, 14b); origin_y = -3b;')
     .replace(
       /\}\s*$/,
@@ -61,10 +60,10 @@ const source = (lanterns: string, block: number): Parameters<typeof openRegional
     'a/quay.ashfox': quaySource(),
     'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; ${COAST_TERRAIN}
       export structure hall = "./kiln.ashfox" { plinth = 2b; foundation = gravel; vines = []; } ${STREETS} }`,
-    'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = ${block}m;
+    'a/w.ashfox': edit(`ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = ${block}m;
       eye_above = ${32 * block}m; travel = (192m, 192m); projection_scale = 16; ${WORLD_CORE}
       place homes { in = core; use = k.hall; count = 2; front = main; }
-      preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`,
+      preview gate { at = (48m, 30m, 60m); target = (0m, 10m, 0m); } }`),
   });
 };
 
@@ -132,10 +131,10 @@ const publish = async (
 };
 
 export const publishedHall = async ({
-  lanterns = '',
+  edit = (text: string) => text,
   block = 1,
 } = {}): Promise<RegionalFixture> => {
-  const input = source(lanterns, block);
+  const input = source(edit, block);
   const read = [input.configuration, input.files, [...input.virtualLibraries!]];
   const key = fixtureKey({
     content: createHash('sha256').update(JSON.stringify(read)).digest('hex'),
@@ -184,10 +183,14 @@ const regionalPage = async (fixture: any) => {
 };
 `;
 
-/** Run one group of scenes with the same crowded halls and a fresh WebGL context. */
+/** Run scenes with two lantern halls on less ground, which keep only the pendant and the fire. */
 export const runHallScene = async (scene: string): Promise<void> => {
   const fixture = await publishedHall({
-    lanterns: 'box { from = (5b, 1b, 4b); to = (7b, 3b, 5b); block = lamp; }',
+    edit: (text) =>
+      text
+        .replaceAll('192m', '128m')
+        .replace(/^ *(scatter |.*\bf_(?!pendant|fireplace)).*\n/gm, '')
+        .replace('roof {', 'box { from = (5b, 1b, 4b); to = (7b, 3b, 5b); block = lamp; } $&'),
   });
   const res = await runBrowserModule<{ ok: boolean; glErr: number }, unknown>(
     `
