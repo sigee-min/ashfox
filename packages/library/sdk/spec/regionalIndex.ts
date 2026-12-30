@@ -5,8 +5,7 @@ import { QUALITY_NAMES, type BloomSettings, type QualityGroups } from './quality
  * It never decides what a tile holds, where something stands or how high water is.
  *
  * Positions are blocks in X and Z and half-block ticks in Y, from the terrain centre. A tile of
- * level `L` covers `tileBlocks * 2^L` blocks and is named by `(level, x, z)`. A pack is one file
- * of sections; each section has its byte range and digest. A point `p` of an archetype file, in
+ * level `L` covers `tileBlocks * 2^L` blocks and is named by `(level, x, z)`. A container holds multiple tiles in postorder; each section has its byte range and digest. A point `p` of an archetype file, in
  * blocks, lands on `anchor + turn(p - pivot)` at the height of its placement; quarter turn 1
  * carries +Z to +X.
  *
@@ -62,13 +61,14 @@ import {
 } from './wire.ts';
 import {
   WORLD_DELIVERY_MAX_FILE_BYTES,
+  WORLD_DELIVERY_MAX_FILES,
   WORLD_PART_MAX_BYTES,
   worldDeliveryPartPath,
 } from './worldDelivery.ts';
 import { checkPlanet } from './atmo.ts';
 import type { WorldAtmosphereWire } from './lookWire.ts';
 
-export const REGIONAL_INDEX_FORMAT = 'ashfox-regional';
+export const REGIONAL_INDEX_FORMAT = 'ashfox-regional-containers';
 /** The index file of a generation. */
 export const REGIONAL_INDEX_FILE = 'index.jsonl';
 /**
@@ -1975,13 +1975,58 @@ export const readRegionalHeader = (line: string): RegionalHeader => {
 
 export const REGIONAL_PACK_BYTES = 2 * 1024 * 1024;
 
-function checkBrickPacks(d: RegionalVoxelDirectory) {
+/** Each 4 by 4 Morton subtree starts a fresh sequence of bounded containers. */
+export function regionalContainerGroup({
+  level,
+  x,
+  z,
+}: Pick<RegionalTileRecord, 'level' | 'x' | 'z'>) {
+  const side = 2 ** Math.max(0, 2 - level);
+  return `regions/${Math.max(2, level)}_${Math.floor(x / side)}_${Math.floor(z / side)}_`;
+}
+
+/** Advance in physical byte order. A container may cross tile records, never a gap. */
+export function regionalContainerCursor() {
+  const seen = new Set<string>();
+  let current: RegionalFileRef | undefined;
+  let end = 0;
+  function finish() {
+    if (current && end !== current.bytes) fail('unclaimed container bytes');
+  }
+  function take(file: RegionalFileRef, ranges: readonly RegionalRange[]) {
+    if (file.path !== current?.path) {
+      finish();
+      if (seen.has(file.path) || seen.size >= WORLD_DELIVERY_MAX_FILES)
+        fail('invalid regional container count or order');
+      seen.add(file.path);
+      current = file;
+      end = 0;
+    }
+    if (current.bytes !== file.bytes || current.sha256 !== file.sha256)
+      fail('inconsistent regional container');
+    for (const range of ranges) {
+      if (range.offset !== end || range.length > file.bytes - end)
+        fail('invalid regional container range');
+      end += range.length;
+    }
+  }
+  return {
+    finish,
+    tile(tile: RegionalTileRecord) {
+      take(tile.pack, Object.values(tile.sections));
+      for (const { file, ranges } of tile.voxels?.packs ?? []) take(file, ranges);
+    },
+  };
+}
+
+function checkBrickPacks(d: RegionalVoxelDirectory, shared = false) {
   let count = 0;
   for (const { file, ranges } of d.packs) {
-    checkFile(file, 'brick pack');
+    checkFragmentFile(file, 'brick pack');
     if (file.parts || file.bytes > REGIONAL_PACK_BYTES || !ranges.length)
       fail('invalid brick pack');
-    let end = 0;
+    let end = shared ? ranges[0]!.offset : 0;
+    if (!isWireWhole(end, 0)) fail('invalid brick offset');
     for (const { offset, length, sha256 } of ranges) {
       if (
         offset !== end ||
@@ -1993,7 +2038,7 @@ function checkBrickPacks(d: RegionalVoxelDirectory) {
       end += length;
       count++;
     }
-    if (end !== file.bytes) fail('unclaimed brick bytes');
+    if (!shared && end !== file.bytes) fail('unclaimed brick bytes');
   }
   const seen = new Set<string>();
   for (const { at, palette, grid, light, solid } of d.bricks) {
@@ -2020,8 +2065,9 @@ const readTile = (value: unknown): RegionalTileRecord => {
   ) {
     fail('invalid way edge error');
   }
-  if (tile.voxels) checkBrickPacks(tile.voxels);
-  const pack = checkFile(tile.pack, 'pack');
+  if (tile.voxels) checkBrickPacks(tile.voxels, true);
+  const pack = tile.pack;
+  checkFragmentFile(pack, 'pack');
   if (pack.bytes > REGIONAL_PACK_BYTES) fail(`oversized regional pack: ${pack.path}`);
   if (pack.parts) fail(`${pack.path} is read by ranges and cannot lie in parts`);
   const label = `tile ${tile.level}/${tile.x}/${tile.z}`;
@@ -2041,18 +2087,25 @@ const readTile = (value: unknown): RegionalTileRecord => {
     (tile.level && tile.deckIndices)
   )
     fail(label + '.deckIndices has an invalid mesh range');
-  for (const [name, section] of Object.entries(tile.sections)) {
-    const range = section;
+  let end = tile.sections.mesh?.offset ?? fail(label + ' lacks its mesh section');
+  let last = -1;
+  const order: readonly string[] = REGIONAL_SECTION_ORDER;
+  for (const [name, range] of Object.entries(tile.sections)) {
+    const place = order.indexOf(name);
+    if (place <= last) fail(`${pack.path} has its ${name} section out of order`);
+    last = place;
     if (
       !range ||
       Object.keys(range).length !== 3 ||
       !isWireWhole(range.offset, 0) ||
+      range.offset !== end ||
       !isWireWhole(range.length, 1) ||
       typeof range.sha256 !== 'string' ||
-      !range.sha256
+      !/^sha256:[a-f0-9]{64}$/.test(range.sha256)
     )
       fail(label + '.' + name + ' has an invalid dependency range');
-    if (range.offset + range.length > pack.bytes) fail(`${label}.${name} runs past its pack`);
+    if (range.length > pack.bytes - end) fail(`${label}.${name} runs past its pack`);
+    end += range.length;
   }
   return tile;
 };
@@ -2098,23 +2151,6 @@ export const checkRegionalSections = (
   tile: RegionalTileRecord,
   { minTx, minTz, maxTx, maxTz }: RegionalHeader['bounds'],
 ) => {
-  let end = 0;
-  let last = -1;
-  const order: readonly string[] = REGIONAL_SECTION_ORDER;
-  for (const [name, { offset, length }] of Object.entries(tile.sections)) {
-    const place = order.indexOf(name);
-    if (place <= last) fail(`${tile.pack.path} has its ${name} section out of order`);
-    last = place;
-    if (
-      offset !== end ||
-      !Number.isSafeInteger(length) ||
-      length <= 0 ||
-      length > tile.pack.bytes - end
-    )
-      fail(`${tile.pack.path} has a broken ${name} section`);
-    end += length;
-  }
-  if (end !== tile.pack.bytes) fail(`${tile.pack.path} holds bytes that no section names`);
   const inside =
     tile.level === 0 && tile.x >= minTx && tile.x < maxTx && tile.z >= minTz && tile.z < maxTz;
   if (inside !== !!tile.voxels) fail('invalid voxel directory ownership');
@@ -2139,6 +2175,7 @@ export const readRegionalIndex = (text: string): RegionalIndex => {
   const lines = text.split('\n').filter((line) => line.length > 0);
   const header = readRegionalHeader(lines[0] ?? fail('is empty'));
   const tiles = new Map<string, RegionalTileRecord>();
+  const cursor = regionalContainerCursor();
   let end: RegionalEnd | null = null;
   for (const line of lines.slice(1)) {
     if (end) fail('goes on after its end record');
@@ -2150,10 +2187,12 @@ export const readRegionalIndex = (text: string): RegionalIndex => {
     const { level, x, z } = record.tile;
     const key = regionalTileKey(level, x, z);
     if (tiles.has(key)) fail(`holds tile ${key} twice`);
+    cursor.tile(record.tile);
     checkRegionalChildren(record.tile, (k) => tiles.get(k));
     tiles.set(key, record.tile);
   }
   if (!end || end.tiles !== tiles.size) fail('is cut off');
+  cursor.finish();
   return { header, tiles };
 };
 
@@ -2277,7 +2316,11 @@ export const regionalGenerationFiles = (
 ) => [
   regionalIndexFile(pointer),
   ...regionalRecordFiles(header),
-  ...Array.from(tiles.values()).flatMap(regionalRecordFiles),
+  ...new Map(
+    Array.from(tiles.values())
+      .flatMap(regionalRecordFiles)
+      .map((file) => [file.path, file]),
+  ).values(),
 ];
 
 /**

@@ -98,16 +98,17 @@ export type NonWorldWorkerTaskInput =
 
 export interface PrepareStructures extends SnapshotTaskBase {
   readonly kind: 'prepare-structures';
-  readonly paths: readonly string[];
+  readonly path: string;
+  readonly destination: string;
   readonly settings?: AshfoxSettingsOverride;
 }
 export interface PreparedStructures {
   readonly kind: 'prepare-structures';
-  readonly products: ReadonlyMap<string, SharedArrayBuffer>;
+  readonly bytes: number;
 }
 export interface BuildWorldTaskInput extends TargetTaskBase {
   readonly packModules: ReturnType<BuildModuleGraph['packs']>;
-  readonly structures?: PreparedStructures['products'];
+  readonly structures?: ReadonlyMap<string, string>;
   readonly kind: 'build-world';
   readonly root: string;
   readonly entry: WorkspaceEntrySelector;

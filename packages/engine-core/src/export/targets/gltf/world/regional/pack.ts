@@ -1,6 +1,7 @@
-/** The pack of one tile, its index record and the other files of a generation. */
+/** Postorder spatial containers and authenticated index records. */
 import {
   checkRegionalSupport,
+  regionalContainerGroup,
   REGIONAL_SECTION_ORDER,
   REGIONAL_PACK_BYTES,
   splitRegionalFile,
@@ -108,18 +109,10 @@ export function packVoxels(
   return { files, voxels: { ...directory, packs } };
 }
 
-interface PackedTile {
-  readonly bricks: RegionalFile[];
-  readonly file: RegionalFile;
-  readonly record: RegionalTileRecord;
-}
-
-export const packTile = (
-  walked: WalkedTile,
-  neighbours: number,
+function tileSections(
+  { built, placements, decorations }: WalkedTile,
   archetypeOf: (packId: string, placement?: string) => number,
-): PackedTile => {
-  const { level, x, z, built, children, placements, decorations } = walked;
+) {
   const sections: [string, Uint8Array][] = [['mesh', built.glb]];
   for (const { role, bytes } of built.sidecars) sections.push([role, bytes]);
   if (placements.length > 0) {
@@ -136,22 +129,66 @@ export const packTile = (
   }
   const order: readonly string[] = REGIONAL_SECTION_ORDER;
   sections.sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
-  const bytes = new Uint8Array(sections.reduce((sum, [, part]) => sum + part.length, 0));
-  const ranges: Record<string, RegionalRange> = {};
-  let offset = 0;
-  for (const [name, part] of sections) {
-    bytes.set(part, offset);
-    ranges[name] = { offset, length: part.length, sha256: sha256ByteDigest(part) };
-    offset += part.length;
+  return sections;
+}
+
+/** Delay index lines until their last file has its final length and digest. */
+export function regionalContainers() {
+  let group = '';
+  let ordinal = 0;
+  let ref = { path: '', bytes: 0, sha256: '' };
+  const chunks: Uint8Array[] = [];
+  const records: RegionalTileRecord[] = [];
+  function* flush(): Generator<RegionalOutput> {
+    if (!chunks.length) return;
+    const bytes = new Uint8Array(ref.bytes);
+    let at = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, at);
+      at += chunk.length;
+    }
+    chunks.length = 0;
+    ref.sha256 = sha256ByteDigest(bytes);
+    yield { kind: 'file', path: ref.path, bytes };
+    for (const record of records) yield { kind: 'index', bytes: jsonLine(record) };
+    records.length = 0;
   }
-  const path = `tiles/${level}_${x}_${z}.pack`;
-  const file = { path, bytes };
-  const packed = built.voxels && packVoxels(`bricks/${x}_${z}`, built.voxels);
-  return {
-    file,
-    bricks: packed?.files ?? [],
-    record: {
-      voxels: packed?.voxels,
+  function* reserve(size: number): Generator<RegionalOutput> {
+    if (size > REGIONAL_PACK_BYTES) throw new Error('Oversized regional payload');
+    if (ref.bytes + size > REGIONAL_PACK_BYTES) yield* flush();
+    if (!chunks.length) ref = { path: group + ordinal++ + '.pack', bytes: 0, sha256: '' };
+  }
+  function append(bytes: Uint8Array): RegionalRange {
+    const offset = ref.bytes;
+    ref.bytes += bytes.length;
+    chunks.push(bytes);
+    return { offset, length: bytes.length, sha256: sha256ByteDigest(bytes) };
+  }
+  function* add(
+    walked: WalkedTile,
+    neighbours: number,
+    archetypeOf: (packId: string, placement?: string) => number,
+  ): Generator<RegionalOutput> {
+    const next = regionalContainerGroup(walked);
+    if (next !== group) {
+      yield* flush();
+      group = next;
+      ordinal = 0;
+    }
+    const { level, x, z, built, children, placements } = walked;
+    const sections = tileSections(walked, archetypeOf);
+    yield* reserve(sections.reduce((size, [, part]) => size + part.length, 0));
+    const pack = ref;
+    const ranges: Record<string, RegionalRange> = {};
+    for (const [name, part] of sections) ranges[name] = append(part);
+    const packs: NonNullable<RegionalTileRecord['voxels']>['packs'] = [];
+    for (const slice of built.voxels?.slices ?? []) {
+      yield* reserve(slice.length);
+      if (packs.at(-1)?.file !== ref) packs.push({ file: ref, ranges: [] });
+      packs.at(-1)!.ranges.push(append(slice));
+    }
+    records.push({
+      voxels: built.voxels && { ...built.voxels.directory, packs },
       level,
       x,
       z,
@@ -165,11 +202,9 @@ export const packTile = (
       deckIndices: built.deckIndices,
       closing: built.closing,
       placements: placements.length,
-      pack:
-        sections.length === 1
-          ? { path, bytes: offset, sha256: ranges.mesh!.sha256 }
-          : fileRef(file),
+      pack,
       sections: ranges,
-    },
-  };
-};
+    });
+  }
+  return { add, flush };
+}

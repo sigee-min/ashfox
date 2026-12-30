@@ -5,6 +5,9 @@ import {
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { join } from 'node:path';
+import { serialize } from 'node:v8';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { type BuildStage, generationFiles, withWorldDirectory } from './regionalFiles';
 import { compileChecked } from '../bundle/compileCore';
 import { compareText } from '@ashfox/internal-contracts';
@@ -145,7 +148,7 @@ const withEntryTasks = <T>(
   settings: AshfoxSettingsOverride | undefined,
   run: (tasks: EntryWorkerTaskInput[]) => Promise<T>,
   targetsByEntry?: ReadonlyMap<string, readonly TargetExportSpec[]>,
-  structures?: ReadonlyMap<string, SharedArrayBuffer>,
+  structures?: ReadonlyMap<string, string>,
   root?: string,
 ): Promise<T> => {
   const targets = (entry: PlannedEntry) => targetsByEntry?.get(entrySelectorKey(entry.entry)) ?? [];
@@ -161,7 +164,14 @@ const withEntryTasks = <T>(
           entryPath: entry.sourcePath,
           targets: targets(entry),
           cache,
-          structures,
+          structures:
+            structures &&
+            new Map(
+              entry.worldStructures?.flatMap((path) => {
+                const file = structures.get(path);
+                return file ? [[path, file] as const] : [];
+              }),
+            ),
           settings,
         })),
       );
@@ -281,12 +291,14 @@ const runSharedBuildBatch = async (
       undefined,
       options?.offloadSingleTask ?? false,
     );
+  let spool: string | undefined;
   try {
     const worlds = uncached.filter((entry) => entry.kind === 'world');
-    const structures =
-      worlds.length > 1
-        ? await sharedStructures(worlds, pool, executor, batchSignal, options?.settings)
-        : undefined;
+    if (worlds.some((e) => e.worldStructures?.length))
+      spool = mkdtempSync(join(tmpdir(), 'ashfox-structures-'));
+    const structures = spool
+      ? await stageStructures(spool, worlds, pool, executor, batchSignal, options?.settings)
+      : undefined;
     const jobs = scheduleBuildJobs(
       structures,
       uncached,
@@ -310,50 +322,68 @@ const runSharedBuildBatch = async (
     assertNotAborted(signal);
   } finally {
     if (!sharedPool) await pool.close();
+    if (spool) rmSync(spool, { recursive: true, force: true });
   }
 };
 
-// A path shared by two world closures names the same structure in this
-// snapshot. Distribute its solve once, preserving the importer's settings.
-const sharedStructures = async (
+// Each solve writes its private spool slot. Only byte counts cross the worker
+// channel. Commit the ordered path table after a whole admitted window settles.
+const stageStructures = async (
+  root: string,
   entries: readonly PlannedEntry[],
   pool: WorkerPoolHandle,
   executor: DomainBuildExecutor,
   signal: AbortSignal,
   settings?: AshfoxSettingsOverride,
 ) => {
-  const seen = new Set<string>();
-  const common = new Map<string, PlannedEntry>();
+  const paths = new Map<string, PlannedEntry>();
   for (const entry of entries)
-    for (const path of entry.worldStructures ?? []) {
-      if (seen.has(path)) common.set(path, entry);
-      seen.add(path);
-    }
-  const groups = new Map<PlannedEntry, string[]>();
-  for (const [path, entry] of common) {
-    let paths = groups.get(entry);
-    if (!paths) groups.set(entry, (paths = []));
-    paths.push(path);
-  }
+    for (const path of entry.worldStructures ?? []) if (!paths.has(path)) paths.set(path, entry);
+  const products = new Map<string, string>();
   const tasks: PrepareStructures[] = [];
-  for (const [entry, paths] of groups) {
-    const size = resolveWorkerCount(paths.length);
-    for (let i = 0; i < size; i++)
-      tasks.push({
-        kind: 'prepare-structures',
-        settings,
-        paths: paths.filter((_, j) => j % size === i),
-        configuration: entry.subConfigJson,
-        files: entry.files,
-        assetModules: entry.modules.assets(entry.files),
-      });
+  const workers = resolveWorkerCount(paths.size);
+  const budget = 512 * 1024 * 1024;
+  let held = 0;
+  // Cold reserve per product covers the observed 35-structure census
+  // (about 12 MiB heap and 5 MiB typed storage per structure).
+  let peak = 18 * 1024 * 1024;
+  const flush = async () => {
+    const replies = await pool.run(tasks, (task) => executor.executeWorkerTask(task), signal);
+    assertNotAborted(signal);
+    for (const [i, reply] of replies.entries()) {
+      const task = tasks[i]!;
+      products.set(task.path, task.destination);
+      peak = Math.max(peak, reply.bytes);
+    }
+    tasks.length = 0;
+    held = 0;
+  };
+  for (const [path, entry] of paths) {
+    assertNotAborted(signal);
+    const task: PrepareStructures = {
+      kind: 'prepare-structures',
+      settings,
+      path,
+      destination: join(root, String(products.size + tasks.length)),
+      configuration: entry.subConfigJson,
+      files: entry.files,
+      assetModules: entry.modules.assets(entry.files),
+    };
+    const input = serialize(task).length;
+    // Snapshot, decoded geometry and texture data, and the serialization buffer.
+    if (tasks.length && (tasks.length === workers || held + input + 3 * peak > budget))
+      await flush();
+    if (input + 3 * peak > budget)
+      throw new BuildFailure('output.budget', 'Structure worker input exceeds the build budget', 3);
+    tasks.push(task);
+    held += input + 3 * peak;
   }
-  const replies = await pool.run(tasks, (task) => executor.executeWorkerTask(task), signal);
-  return new Map(replies.flatMap((reply) => [...reply.products]));
+  if (tasks.length) await flush();
+  return products;
 };
 
 const scheduleBuildJobs = (
-  structures: ReadonlyMap<string, SharedArrayBuffer> | undefined,
+  structures: ReadonlyMap<string, string> | undefined,
   uncached: readonly PlannedEntry[],
   targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
   cache: DiskCacheContext,

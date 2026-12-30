@@ -3,7 +3,7 @@
 //! closing the world takes every one of them with it.
 
 use super::PinStatus;
-use super::source::{RegionalSections, RegionalSource, prefix_bytes};
+use super::source::{RegionalSections, RegionalSource, section_span};
 use super::stream::{RegionalStep, RegionalStream};
 use super::tile::{QUERY_SECTIONS, RegionalTile, read_tile};
 use ashfox_bevy_foundation::regional::{
@@ -671,7 +671,7 @@ impl OpenWorld {
         let step = self.stream.step(
             now,
             by.flush,
-            |record| prefix_bytes(record, &names),
+            |record| section_span(record, &names).1,
             |record| {
                 let (distance, visible) = by
                     .eyes

@@ -135,7 +135,7 @@ const run = async (): Promise<void> => {
           const bricks: string[] = [];
           const rt = createAshfoxRuntime({ scene: rtScene, renderer, fetchFn: async (url, init) => {
             if (String(url).endsWith('.pack')) requested = true;
-            if (!String(url).includes('/bricks/')) return fetchFn(url, init);
+            if (!String(url).includes('/regions/')) return fetchFn(url, init);
             const index = bricks.push(String(url));
             peak = Math.max(peak, ++reading);
             const response = await fetchFn(url, init);

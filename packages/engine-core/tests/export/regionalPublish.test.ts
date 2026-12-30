@@ -31,10 +31,10 @@ const loseChild = (o: spec.RegionalOutput) => {
   return level === 0 && x === 0 && z === 0 ? [] : [o];
 };
 const truncate = (o: spec.RegionalOutput) =>
-  o.kind === 'file' && o.path === 'tiles/0_0_0.pack' ? [{ ...o, bytes: o.bytes.subarray(1) }] : [o];
+  o.kind === 'file' && o.path.startsWith('regions/') ? [{ ...o, bytes: o.bytes.subarray(1) }] : [o];
 type Fault = Partial<{ change: typeof truncate; diesAfter: number; cancelAfter: number }>;
 const CASES: readonly (readonly [string, RegExp, Fault])[] = [
-  ['a missing child', /0\/0\/0 is missing/, { change: loseChild }],
+  ['a missing child', /0\/0\/0 is missing|container range/, { change: loseChild }],
   ['a truncated file', /bytes/, { change: truncate }],
   ['a killed worker', /worker died/, { diesAfter: 3 }],
   ['a cancel', /abort/i, { cancelAfter: 8 }],
@@ -47,6 +47,16 @@ registerTest(
       altitude = (20b, 32b); depth = (0b, 12b); climate = (0, 100); }`;
     const flat = KIT.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, '');
     const plain = NEAR.replace(/zone core[^]*?preview/, 'preview');
+    const extent = 'low = (-80b, 20b, -80b); high = (80b, 1600b, 80b);';
+    const sweep = `op = subtract; lining = 1b; ${extent} shape = sweep;
+      axis_x = [-70b,70b]; axis_z = [-70b,70b]; width = [2b,2b];
+      floor = [1200b,1200b]; headroom = [3b,3b];`;
+    const bands = (rows: string) =>
+      deliveryWorld(plain.replace('192m); }', `192m); ${rows} }`), flat).plan;
+    const sparse = bands(`volume ridge { ${sweep} }`);
+    assert.equal(sparse.field.top, 2408);
+    assert.equal(bands(`volume a { ${sweep} } volume b { ${sweep} }`).field.top, sparse.field.top);
+    assert.throws(() => bands(`volume ridge { op = union; ${extent} }`), /span.*budget/);
     const section = (erosion: number) => {
       const cut = `terrain layer { preset = k.coast; size = (64m, 32m);
         at = (0m, 0m, 0m); frame = world; priority = 12; erosion = ${erosion}; profile = canyon;
@@ -126,6 +136,8 @@ registerTest(
       }
     }
     const first = await publishRegional(root, kept());
+    const { tiles } = readIndex(first.directory);
+    assert.ok(new Set([...tiles.values()].map((t) => t.pack.path)).size < tiles.size);
     const { world: tiny } = deliveryWorld(
       plain
         .replaceAll('192m', '64m')

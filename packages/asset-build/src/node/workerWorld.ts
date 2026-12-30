@@ -6,6 +6,7 @@
  */
 import { worldContent } from '../../../library/sdk/content/worldLife';
 import './nodeHash';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { serialize, deserialize } from 'node:v8';
 import {
   sourceFailures,
@@ -32,27 +33,22 @@ import type {
 // has already solved a referenced structure.
 export const prepareStructures = (task: PrepareStructures): PreparedStructures => {
   const { compile } = openWorkspace({ ...task, evaluateStructureAudit: evaluateStructureQuality });
-  const products = new Map<string, SharedArrayBuffer>();
-  for (const path of task.paths) {
-    let value: CompiledObject | { issues: readonly SourceFailure[] };
-    try {
-      value = compile(path);
-    } catch (error) {
-      const issues = sourceFailures(error);
-      if (!issues) throw error;
-      value = { issues };
-    }
-    const bytes = serialize(value);
-    const shared = new SharedArrayBuffer(bytes.length);
-    new Uint8Array(shared).set(bytes);
-    products.set(path, shared);
+  let value: CompiledObject | { issues: readonly SourceFailure[] };
+  try {
+    value = compile(task.path);
+  } catch (error) {
+    const issues = sourceFailures(error);
+    if (!issues) throw error;
+    value = { issues };
   }
-  return { kind: task.kind, products };
+  const bytes = serialize(value);
+  writeFileSync(task.destination, bytes, { flag: 'wx' });
+  return { kind: task.kind, bytes: bytes.length };
 };
-const preparedStructure = (bytes?: SharedArrayBuffer) => {
-  if (!bytes) return;
+const preparedStructure = (file?: string) => {
+  if (!file) return;
   const value: CompiledObject | { issues: readonly SourceFailure[] } = deserialize(
-    new Uint8Array(bytes),
+    readFileSync(file),
   );
   if ('issues' in value) throw new SourceFailureError(value.issues);
   return value;

@@ -81,7 +81,7 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
           ...options,
           stage,
         });
-        tile = bundle.artifacts.find((file) => file.path.includes('/tiles/'));
+        tile = bundle.artifacts.find((file) => file.path.includes('/regions/'));
         assert.ok(tile?.bytes.length);
         if (fault === 'read') fs.renameSync(stage.root, stage.root + '-gone');
         if (fault === 'install')

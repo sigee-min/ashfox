@@ -32,6 +32,7 @@ import {
   type RegionalVoxelDirectory,
   type RegionalTileRecord,
 } from '../../spec/regionalIndex';
+import { WORLD_DELIVERY_MAX_FILE_BYTES } from '../../spec/worldDelivery';
 import { STOCK_QUALITY } from '../../spec/quality';
 import { spawnRing } from '../../spec/streaming/index';
 import { REGIONAL_REQUEST_BYTES, RegionalResidency, regionalWait } from './regionalResidency';
@@ -191,28 +192,41 @@ const readTogether = async <T, R>(
 };
 
 /** A custom fetch may leave the body running after the request signal fires. */
-const readBody = async (response: Response, from: string, signal?: AbortSignal): Promise<Bytes> => {
+const readBody = async (
+  response: Response,
+  from: string,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<Bytes> => {
   if (!response.ok || signal?.aborted) {
     void response.body?.cancel().catch(() => {});
     signal?.throwIfAborted();
     failSource(`HTTP ${response.status} for ${from}`);
   }
-  if (!signal || !response.body) return new Uint8Array(await response.arrayBuffer());
+  if (Number(response.headers.get('Content-Length')) > limit) {
+    void response.body?.cancel().catch(() => {});
+    failSource('oversized response for ' + from);
+  }
+  if (!response.body) return new Uint8Array();
   const reader = response.body.getReader();
   const cancel = () => void reader.cancel().catch(() => {});
-  signal.addEventListener('abort', cancel, { once: true });
+  signal?.addEventListener('abort', cancel, { once: true });
   const chunks: Uint8Array[] = [];
   let length = 0;
   try {
     for (;;) {
       const { value, done } = await reader.read();
-      signal.throwIfAborted();
+      signal?.throwIfAborted();
       if (done) break;
+      if (value.length > limit - length) {
+        cancel();
+        failSource('oversized response for ' + from);
+      }
       chunks.push(value);
       length += value.length;
     }
   } finally {
-    signal.removeEventListener('abort', cancel);
+    signal?.removeEventListener('abort', cancel);
     reader.releaseLock();
   }
   const bytes = new Uint8Array(length);
@@ -224,19 +238,58 @@ const readBody = async (response: Response, from: string, signal?: AbortSignal):
   return bytes;
 };
 
+type RegionalRequestRange = Pick<Run, 'offset' | 'length'> & { bytes?: number };
+function regionalResponse(
+  from: string,
+  response: Response,
+  body: Bytes,
+  range?: RegionalRequestRange,
+) {
+  // A server that ignores Range answers 200 with the whole file.
+  if (!range) return body;
+  if (response.status === 206) {
+    const span = response.headers.get('Content-Range');
+    if (
+      body.length !== range.length ||
+      (span &&
+        (!span.startsWith(
+          'bytes ' + range.offset + '-' + (range.offset + range.length - 1) + '/',
+        ) ||
+          (range.bytes !== undefined && !span.endsWith('/' + range.bytes))))
+    )
+      failSource('wrong range for ' + from);
+    return body;
+  }
+  if (
+    (range.bytes !== undefined && body.length !== range.bytes) ||
+    range.length > body.length - range.offset
+  )
+    failSource('wrong file length for ' + from);
+  return body.slice(range.offset, range.offset + range.length);
+}
+
 function requestFrom(fetchFn: typeof fetch, limit: number) {
   if (!Number.isSafeInteger(limit) || limit < 0 || limit > 0xffffffff)
     throw new RangeError('Invalid concurrency');
   let active = 0;
   const waiting: (() => void)[] = [];
   // Opening the directory still needs a reader when no pin can be admitted.
-  const read = async (from: string, init: RequestInit) => {
+  const read = async (from: string, init: RequestInit, range?: RegionalRequestRange) => {
     if (active >= Math.max(1, limit)) await new Promise<void>((resolve) => waiting.push(resolve));
     else active++;
     try {
       init.signal?.throwIfAborted();
       const response = await fetchFn(from, init);
-      return { response, body: await readBody(response, from, init.signal ?? undefined) };
+      const size = response.status === 206 ? range?.length : range?.bytes;
+      return {
+        response,
+        body: await readBody(
+          response,
+          from,
+          size ?? WORLD_DELIVERY_MAX_FILE_BYTES,
+          init.signal ?? undefined,
+        ),
+      };
     } finally {
       const next = waiting.shift();
       if (next) next();
@@ -246,26 +299,15 @@ function requestFrom(fetchFn: typeof fetch, limit: number) {
   return async (
     from: string,
     signal?: AbortSignal,
-    range?: Pick<Run, 'offset' | 'length'>,
+    range?: RegionalRequestRange,
     cache?: RequestCache,
   ): Promise<Bytes> => {
     const headers = range && {
       Range: `bytes=${range.offset}-${range.offset + range.length - 1}`,
     };
     signal?.throwIfAborted();
-    const request = read(from, { signal, headers, cache }).then(({ response, body }) => {
-      // A server that ignores Range answers 200 with the whole file.
-      if (!range) return body;
-      if (response.status === 206) {
-        const span = response.headers.get('Content-Range');
-        if (
-          span &&
-          !span.startsWith('bytes ' + range.offset + '-' + (range.offset + range.length - 1) + '/')
-        )
-          failSource('wrong range for ' + from);
-        return body;
-      }
-      return body.slice(range.offset, range.offset + range.length);
+    const request = read(from, { signal, headers, cache }, range).then(({ response, body }) => {
+      return regionalResponse(from, response, body, range);
     });
     return signal ? regionalWait(request, signal) : request;
   };
@@ -291,7 +333,7 @@ async function readBrickRanges(
       const offset = ranges[i]!.offset;
       let length = 0;
       while (i < ranges.length && ids.has(first + i)) length += ranges[i++]!.length;
-      const bytes = await get(at(file.path), signal, { offset, length });
+      const bytes = await get(at(file.path), signal, { offset, length, bytes: file.bytes });
       if (bytes.length !== length) failSource('invalid brick range length');
       await Promise.all(
         ranges.slice(start, i).map(async (r, k) => {
@@ -403,7 +445,7 @@ const openRegionalPages = async (
       signal?.throwIfAborted();
       const found = new Map<string, Bytes>();
       await readTogether(runsOf(tile, names), signal, async (run, scope) => {
-        const body = await get(at(tile.pack.path), scope, run);
+        const body = await get(at(tile.pack.path), scope, { ...run, bytes: tile.pack.bytes });
         for (const [name, { offset, length, sha256 }] of run.parts) {
           const part = body.subarray(offset - run.offset, offset - run.offset + length);
           found.set(name, await verifiedRegionalFile(part, sha256, `${tile.pack.path} ${name}`));

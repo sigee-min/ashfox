@@ -108,10 +108,17 @@ impl RegionalSections {
     }
 }
 
-/// Bytes from the start of its pack that reading `names` of a tile takes.
-pub fn prefix_bytes(tile: &RegionalTileRecord, names: &[&str]) -> u64 {
-    let held = names.iter().filter_map(|name| tile.sections.get(*name));
-    held.map(|r| r.offset + r.length).max().unwrap_or(0)
+/// Smallest contiguous read covering all requested sections.
+pub fn section_span(tile: &RegionalTileRecord, names: &[&str]) -> (u64, u64) {
+    let mut held = names.iter().filter_map(|name| tile.sections.get(*name));
+    let Some(first) = held.next() else {
+        return (0, 0);
+    };
+    let (start, end) = held.fold(
+        (first.offset, first.offset + first.length),
+        |(start, end), r| (start.min(r.offset), end.max(r.offset + r.length)),
+    );
+    (start, end - start)
 }
 
 impl RegionalSections {
@@ -120,6 +127,7 @@ impl RegionalSections {
         tile: &RegionalTileRecord,
         names: &[&str],
     ) -> Result<Self, RegionalError> {
+        let (start, _) = section_span(tile, names);
         let mut ranges = BTreeMap::new();
         for &name in names {
             let Some(range) = tile.sections.get(name) else {
@@ -129,7 +137,7 @@ impl RegionalSections {
                 .offset
                 .checked_add(range.length)
                 .ok_or_else(|| RegionalError::Invalid(name.into()))?;
-            let span = range.offset as usize..end as usize;
+            let span = (range.offset - start) as usize..(end - start) as usize;
             let section = bytes
                 .get(span.clone())
                 .ok_or_else(|| RegionalError::Invalid(name.into()))?;

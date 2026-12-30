@@ -181,7 +181,7 @@ registerTest(
       const { fetchFn: read, transcoder } = await regionalPage(fixture);
       let refuse = false, refused = 0, hold;
       const fetchFn = async (...args) => {
-        const brick = String(args[0]).includes('/bricks/');
+        const brick = String(args[0]).includes('/regions/');
         if (brick && hold) { hold.started.resolve(); await hold.gate.promise; }
         if (brick && refuse) {
           refused++;

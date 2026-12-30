@@ -218,7 +218,7 @@ const taskLabel = (payload: unknown): string => {
     case 'build-world':
       return `world ${task.entryPath}`;
     case 'prepare-structures':
-      return `structures ${task.paths.join(', ')}`;
+      return `structures ${task.path}`;
     default:
       return task?.kind ?? 'task';
   }
