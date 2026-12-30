@@ -18,6 +18,7 @@ import {
   statementFields,
   type ParsedWorldBlock,
   type ParsedWorldDraft,
+  type WorldStatement,
 } from './parse';
 import { WORLD_PACK_TABLE } from './packSchema';
 import {
@@ -455,7 +456,14 @@ export const resolvePackFields = (
   { fields, span }: Pick<ParsedWorldBlock, 'fields' | 'span'>,
 ) => {
   const none = new Map<string, never>();
-  const ctx = { diags, fail, packs: none, imports: {}, symbols: none, blockMm: 1 };
+  const ctx = {
+    diags,
+    fail,
+    packs: none,
+    imports: {},
+    symbols: none,
+    blockMm: 1,
+  };
   checkNeeds(kind, WORLD_PACK_TABLE[kind], fields, fail);
   return resolveFields(ctx, PACK_READERS, WORLD_PACK_TABLE[kind], kind, fields, span);
 };
@@ -553,7 +561,12 @@ function resolveBlocks(
     const blockSymbol = symbols.get(blk.name)!.symbol;
     bindLocals({ ...ctx, fail }, blk, fields);
     if (Array.isArray(fields.volumes)) fields.volumes = resolveVolumes(ctx, fields.volumes, fields);
-    const resolved = { name: blk.name, symbol: blockSymbol, ...fields, span: blk.span };
+    const resolved = {
+      name: blk.name,
+      symbol: blockSymbol,
+      ...fields,
+      span: blk.span,
+    };
     bySymbol.set(blockSymbol, resolved);
     const { camera } = blk;
     const lens =
@@ -574,6 +587,14 @@ function resolveBlocks(
     );
 
   return buckets;
+}
+
+function readStatement(b: ParsedWorldBlock<WorldStatement>, ctx: ResolveCtx) {
+  const readers =
+    b.kind === 'preview' ? PREVIEW_READERS : b.kind === 'at' ? POSITION_READERS : READERS;
+  const schema = statementFields(b.kind);
+  if (b.kind === 'volume' || b.kind === 'district') checkNeeds(b.kind, schema, b.fields, ctx.fail);
+  return resolveFields(ctx, readers, schema, b.kind, b.fields, b.span);
 }
 
 /** Resolves a parsed world draft and loaded packs into an immutable WorldIntent. */
@@ -625,19 +646,13 @@ export const resolveWorldIntent = (
   };
   const { rows, origins } = normalizeWorld(draft.blocks, draft.sourcePath, {
     packs: packsClosed,
-    read: (b, mod, fail) => {
-      const ctx = {
+    read: (b, mod, fail) =>
+      readStatement(b, {
         ...baseCtx,
         blockMm: block,
         fail,
         imports: mod ? (mod.imports ?? {}) : imports,
-      };
-      const readers =
-        b.kind === 'preview' ? PREVIEW_READERS : b.kind === 'at' ? POSITION_READERS : READERS;
-      const schema = statementFields(b.kind);
-      if (b.kind === 'volume' || b.kind === 'district') checkNeeds(b.kind, schema, b.fields, fail);
-      return resolveFields(ctx, readers, schema, b.kind, b.fields, b.span);
-    },
+      }),
     report,
     failed: () => diags.length > 0,
   });
@@ -663,7 +678,11 @@ export const resolveWorldIntent = (
   checkTerrainSources(intent, located);
   for (const t of intent.terrains)
     if (t.volumes && t.priority === undefined) checkConnections(t.volumes, intent, located);
-  return deepFreeze({ intent: diags.length ? null : intent, diagnostics: diags, originOf });
+  return deepFreeze({
+    intent: diags.length ? null : intent,
+    diagnostics: diags,
+    originOf,
+  });
 };
 
 // Dependencies resolve aperture definitions, not physical travel. A ring of
