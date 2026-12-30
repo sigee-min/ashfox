@@ -156,6 +156,15 @@ impl Projection<'_> {
                 .step_by(324)
                 .take((size[1] - origin.1[1] + 2) as usize);
             if x < 0 || z < 0 || x == size[0] || z == size[2] {
+                // Only the inward face can own an exterior sample. Its cell
+                // must belong to this brick, including along the other axis.
+                let (u, v) = match (x, z) {
+                    (-1, _) => (1, k / 18),
+                    (_, -1) => (k % 18, 1),
+                    _ if x == size[0] => (k % 18 - 1, k / 18),
+                    _ => (k % 18, k / 18 - 1),
+                };
+                let owned = (1..=16).contains(&u) && (1..=16).contains(&v);
                 let mask = self.boundary_mask(point, pending, &mut left)?;
                 for (row, seed) in column.enumerate() {
                     let pair = 3 << (2 * row);
@@ -164,9 +173,8 @@ impl Projection<'_> {
                         let sample = k + 324 * row;
                         if mask.closed & pair == 0
                             && (1..=16).contains(&row)
-                            && [1, -1, 18, -18]
-                                .iter()
-                                .any(|&d| flags[sample.wrapping_add_signed(d)] != 0)
+                            && owned
+                            && flags[u + 18 * v + 324 * row] & (128 | 64 | 8) == 128
                         {
                             indirect.push(sample);
                         }
