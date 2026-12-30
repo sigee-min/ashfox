@@ -354,6 +354,16 @@ const checkCompiledPack = async (
       ]);
       assert.deepEqual(actual, control);
     };
+    for (const value of [104, 66]) {
+      for (const bar of bars) bar.update(value, 116);
+      assert.throws(() => bars[0]!.update(21, 116, true), /one gauge binding for warning/);
+      compare();
+      for (const s of screens) s.advance(0.125);
+      compare();
+    }
+    assert.deepEqual([bars[0]!.live, bars[0]!.trail], [3, 4]);
+    for (const s of screens) s.advance(0.25);
+    compare();
     for (const value of [6, 2]) {
       for (const bar of bars) bar.update(value, 6);
       compare();
@@ -369,6 +379,13 @@ const checkCompiledPack = async (
   }
   assert.equal(panel.hit(5, 2), false);
   const pulse = atlas.doc.clips['ui.panel#pulse'];
+  Object.assign(atlas.doc.clips, { warning: { ...pulse, bind: { state: 'warning' } } });
+  const warned = atlas.createScreen(1);
+  const meter = warned.gauge(0, 'ui.panel', origin);
+  meter.update(66, 116, true);
+  warned.advance(0.125);
+  assert.equal(warned.mesh.geometry.instanceCount, 4);
+  warned.dispose();
   const clips = {
     ...gaugeClips,
     ...Object.fromEntries(

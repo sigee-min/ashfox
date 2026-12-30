@@ -563,6 +563,21 @@ impl SpriteGauge {
         {
             return Err(invalid("invalid gauge input"));
         }
+        let overlay = if warning {
+            let id = self
+                .warning
+                .as_ref()
+                .ok_or_else(|| invalid("missing or ambiguous warning"))?;
+            if reduced_motion || self.pulse.clip_id().is_empty() {
+                self.pulse.play(atlas, id)?;
+            }
+            self.pulse
+                .advance(atlas, if reduced_motion { 0. } else { seconds }, 1.)?
+                .frame
+        } else {
+            self.pulse.stop();
+            ""
+        };
         let next = (value / maximum).clamp(0., 1.);
         let prior = self.amount.replace(next);
         if reduced_motion {
@@ -588,21 +603,7 @@ impl SpriteGauge {
             }
         }
         self.overlay.clear();
-        if warning {
-            let id = self
-                .warning
-                .as_ref()
-                .ok_or_else(|| invalid("missing or ambiguous warning"))?;
-            if reduced_motion || self.pulse.clip_id().is_empty() {
-                self.pulse.play(atlas, id)?;
-            }
-            let p = self
-                .pulse
-                .advance(atlas, if reduced_motion { 0. } else { seconds }, 1.)?;
-            self.overlay.push_str(p.frame);
-        } else {
-            self.pulse.stop();
-        }
+        self.overlay.push_str(overlay);
         let amount = f64::from(self.live()) / f64::from(self.rail.w);
         let p = self.fill.sample_at(atlas, &self.value, amount)?;
         self.live_frame.clear();
