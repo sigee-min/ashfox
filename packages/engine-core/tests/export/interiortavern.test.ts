@@ -69,6 +69,9 @@ registerTest(
     // Both SDKs start the fireplace and pendant from the placement's GLB extras.
     const hall = products.find((p) => p.kind === 'structure' && p.entry.entryName === 'kiln_hall');
     assert.ok(hall?.kind === 'structure');
+    const gallery = hall.structure.grid.interiors![0]!;
+    assert.ok(gallery.custom_mounts.some((mount) => mount.id === 'slip_jug:0'));
+    assert.equal(gallery.audit.metrics.blocked_opening_count, 0);
     const doc = parseGlbJson(buildStructureGlbBytes(hall.structure, { includeLods: false }));
     const clips = new Set<number>();
     for (const node of doc.nodes) {

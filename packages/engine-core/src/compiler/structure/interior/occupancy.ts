@@ -118,13 +118,16 @@ export const propSpanY = (spec: InteriorPropSpec): CellSpan => ({
   y1: spec.at[1] + propHeight(spec.profile),
 });
 
+export const isWindow = (op: StructureOpeningMeta) =>
+  op.kind === 'window' || op.kind === 'bay_window';
+
 const collectDoorClearZones = (
   openings: readonly StructureOpeningMeta[],
   bounds: InteriorBounds,
 ): OccupiedMap => {
   const zones: OccupiedMap = new Map();
   for (const op of openings) {
-    if (op.kind === 'window' || op.kind === 'bay_window') continue;
+    if (isWindow(op)) continue;
     const [dx, dz] = OUTWARD[OPPOSITE[op.side]];
     const [y0, y1] = [op.from[1], op.to[1] + 1];
     for (let z = op.from[2]; z <= op.to[2]; z += 1) {
@@ -143,7 +146,7 @@ const collectDoorClearZones = (
 const collectWindowZones = (openings: readonly StructureOpeningMeta[]): OccupiedMap => {
   const zones: OccupiedMap = new Map();
   for (const o of openings) {
-    if (o.kind !== 'window' && o.kind !== 'bay_window') continue;
+    if (!isWindow(o)) continue;
     const [x, , z] = openingInwardCell(o);
     addOccupied(zones, packCellKey(x, z), o.from[1], o.to[1] + 1);
   }
@@ -153,6 +156,35 @@ const collectWindowZones = (openings: readonly StructureOpeningMeta[]): Occupied
 /** Inclusive walkable cell bounds of a room plus its floor, slab, ceiling, and footprint shape. */
 /** Boxes whose top is at most this far above their base can be stepped over. */
 export const MAX_STEP_OVER_16 = 3.5;
+
+export const openingBlocked = (
+  op: StructureOpeningMeta,
+  boxes: readonly ClearanceBox[],
+): boolean => {
+  const window = isWindow(op);
+  const [ix, , iz] = openingInwardCell(op);
+  const bottomY16 = op.from[1] * SUBVOXEL_UNITS_PER_BLOCK + (window ? 6 : MAX_STEP_OVER_16);
+  const topY16 = (op.to[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK;
+  return boxes.some((box) => {
+    const permitted =
+      box.fixture === 'trim' ||
+      box.fixture === 'grate' ||
+      box.fixture === 'curtain' ||
+      (window ? box.layer === 'translucent' || box.fixture === 'pane' : box.fixture === 'door');
+    if (permitted || box.to_16[1] <= bottomY16 || box.from_16[1] >= topY16) return false;
+    const [bx0, bz0, bx1, bz1] = boxCellRange16(box);
+    if (bx0 <= op.to[0] && bx1 >= op.from[0] && bz0 <= op.to[2] && bz1 >= op.from[2]) return true;
+    return (
+      window &&
+      box.fixture !== 'overhead' &&
+      box.fixture !== 'truss' &&
+      ix >= bx0 &&
+      ix <= bx1 &&
+      iz >= bz0 &&
+      iz <= bz1
+    );
+  });
+};
 
 export const isPassable = (p: InteriorPropSpec): boolean =>
   p.profile?.collision === 'none' || p.profile?.collision === 'flat';

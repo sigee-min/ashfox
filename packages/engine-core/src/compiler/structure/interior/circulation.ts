@@ -7,7 +7,6 @@ import {
   type ClearanceBox,
   type CustomPropMount,
   type InteriorRoomInput,
-  type StructureOpeningMeta,
 } from '../contract';
 import { DIRS4 } from '../spatial';
 import { packCellKey } from '../tiles';
@@ -27,6 +26,8 @@ import {
   isInsideBounds,
   isRaisedFloor,
   MAX_STEP_OVER_16,
+  isWindow,
+  openingBlocked,
   openingInwardCell,
   resolveZoneRect,
   STEP_TOLERANCE_B,
@@ -44,7 +45,6 @@ import {
 } from './shellTypes';
 import { mountBoxes } from './support';
 
-const isWindow = (op: StructureOpeningMeta) => op.kind === 'window' || op.kind === 'bay_window';
 const widthOf = (b: InteriorBounds) => Math.max(0, b.x1 - b.x0 + 1);
 const cellIdx = (b: InteriorBounds, x: number, z: number) => (z - b.z0) * widthOf(b) + (x - b.x0);
 const inZone = (z: ZoneFootprint, x: number, zz: number) =>
@@ -436,32 +436,6 @@ const buildElevatedReachable = (
     visit(y, zoneId);
   }
   return out;
-};
-
-const openingBlocked = (op: StructureOpeningMeta, boxes: readonly ClearanceBox[]): boolean => {
-  const window = isWindow(op);
-  const [ix, , iz] = openingInwardCell(op);
-  const bottomY16 = op.from[1] * SUBVOXEL_UNITS_PER_BLOCK + (window ? 6 : MAX_STEP_OVER_16);
-  const topY16 = (op.to[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK;
-  return boxes.some((box) => {
-    const permitted =
-      box.fixture === 'trim' ||
-      box.fixture === 'grate' ||
-      box.fixture === 'curtain' ||
-      (window ? box.layer === 'translucent' || box.fixture === 'pane' : box.fixture === 'door');
-    if (permitted || box.to_16[1] <= bottomY16 || box.from_16[1] >= topY16) return false;
-    const [bx0, bz0, bx1, bz1] = boxCellRange16(box);
-    if (bx0 <= op.to[0] && bx1 >= op.from[0] && bz0 <= op.to[2] && bz1 >= op.from[2]) return true;
-    return (
-      window &&
-      box.fixture !== 'overhead' &&
-      box.fixture !== 'truss' &&
-      ix >= bx0 &&
-      ix <= bx1 &&
-      iz >= bz0 &&
-      iz <= bz1
-    );
-  });
 };
 
 const computeHeadroomMetrics = (

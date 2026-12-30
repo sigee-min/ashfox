@@ -1,3 +1,4 @@
+import { openingBlocked } from './occupancy';
 import type { openingSpace } from './opening';
 import {
   boxYawCosSin,
@@ -107,12 +108,16 @@ export const scatterOnSupports = (
     const world = (local: Vec3) =>
       add3(mount.at_16, scale3(canonicalRotatePoint(local, [0, yaw, 0]), U));
     const pose: InteriorPropSpec = { ...item, mount_on: 'counter_top', facing: mount.facing };
+    let selected: readonly CustomPropMount[] = [];
     const local = space.get(on)?.(item.profile.bounds, (at) => {
       const point = world(at);
-      return (
-        !result.some(({ at_16 }) => at_16.every((n, i) => n === point[i])) &&
-        !openings?.scatter(pose, point)
-      );
+      if (result.some(({ at_16 }) => at_16.every((n, i) => n === point[i]))) return false;
+      const candidate = buildCustomMounts(pose, point, mount.rotation_y_deg);
+      const boxes = mountBoxes(candidate);
+      if (room.openings.some((op) => openingBlocked(op, boxes)) || openings?.scatter(pose, point))
+        return false;
+      selected = candidate;
+      return true;
     });
     if (!local)
       return failEval(source, 'structure.insufficient-support', item.id + ' cannot fit on ' + on);
@@ -123,7 +128,7 @@ export const scatterOnSupports = (
         'structure.insufficient-support',
         item.id + ' exceeds the ceiling above ' + on,
       );
-    result.push(...buildCustomMounts(pose, pivot, mount.rotation_y_deg));
+    result.push(...selected);
   }
   return result;
 };
