@@ -52,7 +52,6 @@ export class VoxelOperations {
         ?.values;
   }
   advance(dt: number, update: (name: string) => void) {
-    this.linked.runtime.retryProjection();
     if (!this.motions.size) return;
     const active = new Set<string>();
     for (const [key, m] of this.motions) {

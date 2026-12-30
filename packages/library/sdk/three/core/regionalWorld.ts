@@ -651,6 +651,17 @@ class RegionalWorld {
             options.renderer,
             options.fetchFn ?? fetch,
             this.life.signal,
+            this.textures.uploads,
+            () => {
+              this.post?.resetHistory();
+              if (this.voxels!.contacts.fixturesChanged) {
+                this.draw.attachments(this.voxels!.contacts.lost);
+                if (this.draw.flush()) this.syncShown();
+                else this.syncLights(this.draw.placements());
+                this.furnish();
+              }
+              this.weather.markOcclusionDirty();
+            },
             (name, indices) => this.textures.layers(name, indices, this.life.signal),
             (mesh, bind) => {
               bindWorldRootPom(
@@ -678,16 +689,7 @@ class RegionalWorld {
       this.stream.pages = this.voxels;
       this.voxels.show(this.stream.shown());
       this.compile(this.voxels.entryMeshes());
-      this.voxels.operations.subscribe((_, cues) => {
-        this.playBlockCues(cues);
-        if (this.voxels!.contacts.fixturesChanged) {
-          this.draw.attachments(this.voxels!.contacts.lost);
-          if (this.draw.flush()) this.syncShown();
-          else this.syncLights(this.draw.placements());
-          this.furnish();
-        }
-        this.weather.markOcclusionDirty();
-      });
+      this.voxels.operations.subscribe((_, cues) => this.playBlockCues(cues));
       this.skyReady = undefined;
       if (this.post && options.camera instanceof THREE.PerspectiveCamera)
         this.preparation = this.post.prewarm(scene, options.camera, { producers: this.producers });
@@ -1168,6 +1170,7 @@ class RegionalWorld {
     if (this.disposed) return this.stats();
     this.entryPoint = undefined;
     await this.startBackground();
+    await this.voxels?.contacts.runtime.settleProjection();
     if (this.disposed) return this.stats();
     this.lookFrom(target);
     this.retarget(STOCK_QUALITY[this.quality].reach);

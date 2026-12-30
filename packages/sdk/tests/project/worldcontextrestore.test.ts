@@ -196,16 +196,20 @@ registerTest(
       try {
         // Face away from the terrain so entry publishes only the spawn ring.
         cam.position.set(48, 30, 60); cam.lookAt(48, 100, 60); cam.updateMatrixWorld();
-        const Instance = WebAssembly.Instance, report = globalThis.reportError, reports = [];
-        let fault, attempts = 0, primary = 0;
+        const Instance = WebAssembly.Instance;
+        let primary = 0;
         WebAssembly.Instance = class extends Instance {
           get exports() {
             const api = super.exports;
-            return !api.project ? api : {...api, room_view(...args) { primary++; return api.room_view(...args); }, project(full) {
-              attempts++;
-              if (fault instanceof VoxelPageError) throw fault;
-              return api.project(full);
-            }};
+            return !api.room_view ? api : {...api, room_view(...args) { primary++; return api.room_view(...args); }};
+          }
+        };
+        const NativeWorker = Worker, report = globalThis.reportError, reports = [];
+        let lostWorker = false;
+        globalThis.Worker = class extends NativeWorker {
+          postMessage(...args) {
+            if (lostWorker) return this.dispatchEvent(new MessageEvent('messageerror'));
+            super.postMessage(...args);
           }
         };
         const w = await rt.loadWorld('current.json', { camera: cam, transcoder, quality: 'mobile', enableAtmosphere: false });
@@ -269,44 +273,34 @@ registerTest(
         ok(stats.uploadAllowanceMs >= 2 && stats.uploadAllowanceMs <= 4, 'bounded allowance');
         eq(gl.getError(), 0, 'restored uploads');
         WebAssembly.Instance = Instance;
+        globalThis.Worker = NativeWorker;
         globalThis.reportError = e => reports.push(e);
         const upload = gl.texSubImage2D.bind(gl), broken = Error('transfer interrupted');
-        const limit = new VoxelPageError('brick [3,0,3] during meshing needs 7 records, 6 available', true);
-        const pressure = new VoxelPageError('transaction pages exhausted', false);
-        let commits = 0, published = w.revision.revision;
+        let commits = 0;
         const off = w.onRevision(() => commits++);
         const geometry = () => w.root.getObjectsByProperty('isMesh', true).filter(m => m.material.name === 'voxel_ground').map(m => m.geometry.id).join();
-        for (const [error, recover, work] of [[broken,false,2],[null,true,1],[pressure,true,2],[pressure,false,2],[limit,false,1]]) {
-          const x = 49 + commits, y = Math.ceil(w.heightAt(x,60)), blockId = w.blockId('terrain.GrassTopSurface');
-          const before = geometry(), next = w.revision.revision + 1, count = commits;
-          attempts = reports.length = 0;
-          fault = error;
-          if (error === broken) gl.texSubImage2D = () => { throw broken; };
-          eq(w.applyEdits(w.revision, [{cell:[x,y,60],blockId,facing:0,state:0}]).revision?.revision, next, 'accepted once');
-          if (error) eq(w.stats().readyForView, false, 'incomplete projection');
-          eq(w.pickBlock([x+.5,y+2,60.5],[0,-3,0])?.blockId, blockId, 'committed query');
-          await Promise.resolve();
-          if (error) {
+        for (const [fault, edits] of [['upload',1],['',3],['worker',1]]) {
+          const before = geometry(), count = commits;
+          reports.length = 0;
+          lostWorker = fault === 'worker';
+          if (fault === 'upload') gl.texSubImage2D = () => { throw broken; };
+          for (let i = 0; i < edits; i++) {
+            const x = 49 + commits, y = Math.ceil(w.heightAt(x,60)), blockId = w.blockId('terrain.GrassTopSurface');
+            const next = w.revision.revision + 1;
+            eq(w.applyEdits(w.revision, [{cell:[x,y,60],blockId,facing:0,state:0}]).revision?.revision, next, 'accepted once');
+            eq(w.stats().readyForView, false, 'projection pending');
             eq(geometry(), before, 'held draw');
-            eq(w.stats().voxelProjectionError?.cause, error, 'original refusal');
-            ok(reports[0].message.includes('generation '+w.revision.generation+', committed '+next+', published '+published) && reports[0].message.includes(error.message), 'projection context');
+            await Promise.resolve(); // Let the first job leave before the next commit.
+            eq(w.pickBlock([x+.5,y+2,60.5],[0,-3,0])?.blockId, blockId, 'committed query');
           }
-          if (recover) fault = null;
-          w.update(.016, cam);
-          gl.texSubImage2D = upload;
-          w.update(.016, cam);
-          await Promise.resolve();
           const view = await w.streamAround(cam);
-          eq(view.readyForView, recover, 'still projection');
+          gl.texSubImage2D = upload;
+          eq(view.readyForView, !fault, 'complete projection ' + reports);
           eq(view.failed, ready.failed, 'no tile failure');
-          eq(view.voxelProjectionError, w.stats().voxelProjectionError, 'same diagnostic');
-          eq(attempts, work, 'bounded refresh');
-          eq(commits, count+1, 'single cue delivery');
-          eq(reports.length, recover ? work - 1 : work, 'one report per transition '+reports);
-          eq(w.stats().readyForView, recover, 'published projection');
-          eq(!!w.stats().voxelProjectionError, !recover, 'outstanding refusal');
-          eq(geometry() !== before, recover, 'complete publication');
-          if (recover) published = next;
+          eq(commits, count + edits, 'one notification per edit');
+          eq(reports.length, Number(!!fault), 'one report per failure');
+          if (fault) ok(view.voxelProjectionError.message.includes(lostWorker ? 'Worker' : broken.message), 'diagnostic');
+          eq(geometry() !== before, !fault, 'complete publication');
         }
         w.render(cam); off(); globalThis.reportError = report;
         w.dispose();

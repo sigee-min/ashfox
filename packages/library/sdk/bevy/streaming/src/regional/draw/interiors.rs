@@ -458,9 +458,11 @@ fn furnish_world(
     let index = &open.index;
     let source = &open.source;
     let header = &index.header;
+    let ready = open.draw_ready();
     let inside = &mut open.picture.interiors;
     let clusters = &mut open.picture.clusters;
-    if let Some(cells) = open.voxels.as_deref()
+    if ready
+        && let Some(cells) = open.voxels.as_deref()
         && (inside.revision != Some(open.base.revision) || inside.cover != open.cover)
     {
         if !staged && inside.revision != Some(open.base.revision) {

@@ -92,7 +92,7 @@ function instantiate(bytes) {
     pinned: 5,
     anchor: 1,
     cue: 1,
-    project: 1,
+    project: 0,
     page: 1,
     room_view: 4,
     in_view: 6,
@@ -167,7 +167,7 @@ function replay(bytes, [palette, dense, ...steps]) {
 function replayBrick(bytes, palette, steps, dense, draw = true) {
   const api = instantiate(bytes);
   function project(expected) {
-    assert.equal(api.project(0), 1);
+    assert.equal(api.project(), 1);
     const p = api.page(0);
     const [tile, words, n] = new Uint32Array(api.memory.buffer, p, 3);
     assert.equal(tile, 1);
@@ -203,7 +203,7 @@ function replayBrick(bytes, palette, steps, dense, draw = true) {
   const result = api.open(1, 1, 2, 2, 4096, 0, 0, 0);
   assert(result > 0);
   if (dense) project(dense[1]);
-  else if (draw) assert.equal(api.project(0), 1);
+  else if (draw) assert.equal(api.project(), 1);
   assert(api.resolve(2, 0, 1) < 0);
   for (let i = 0; i < 4; i++) assert.equal(api.resolve(2, i, 2), 3 + i);
   for (const [seq, before, after, expected] of steps) {
@@ -239,13 +239,13 @@ function replayBrick(bytes, palette, steps, dense, draw = true) {
     assert.equal(new Float64Array(api.memory.buffer, result, 16)[14], 0);
     assert.equal(api.save(0, 0), 0);
     assert.equal(api.inspect(0, 15, 15, 15), 0);
-    if (draw) assert.equal(api.project(0), 1);
+    if (draw) assert.equal(api.project(), 1);
     api.begin();
     for (const x of [0, -1]) assert.equal(api.change(0, x, 8, 8, 0, 1, 0), 0);
     assert.equal(api.apply(steps.length + 1, -1, 0), 2);
     assert.equal(api.save(0, 0), 2);
     assert.equal(new Float64Array(api.memory.buffer, result, 2)[1], -1);
-    if (draw) assert.equal(api.project(0), 1);
+    if (draw) assert.equal(api.project(), 1);
     assert.equal(api.inspect(0, -1, 8, 8), 1);
     api.begin();
     assert.equal(api.change(0, 1, 8, 8, 0, 1, 0), 0);

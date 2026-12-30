@@ -1,6 +1,4 @@
 //! Regional voxel asset scheduling and view selection.
-#[cfg(feature = "render")]
-use self::core::{CELLS, Error};
 use super::{
     source::RegionalSource,
     world::{CoverFailure, Eye},
@@ -125,53 +123,4 @@ pub(super) fn load(
             })
             .await
     })
-}
-
-#[cfg(feature = "render")]
-pub(crate) trait Illuminate {
-    fn illuminate(
-        &self,
-        world: &core::Projection,
-        emit: impl Fn(usize, &[u8]) -> Result<(), Error> + Sync,
-    ) -> Result<(), Error>;
-}
-#[cfg(feature = "render")]
-impl Illuminate for Layout<'_> {
-    /// Cold lighting reads one shared linked world, including neighbouring
-    /// sections. Each task owns one pair of scratch pages and writes only its
-    /// section's exposed ranges. Return after all workers finish.
-    fn illuminate(
-        &self,
-        world: &core::Projection,
-        emit: impl Fn(usize, &[u8]) -> Result<(), Error> + Sync,
-    ) -> Result<(), Error> {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        let pool = AsyncComputeTaskPool::get();
-        let next = AtomicUsize::new(0);
-        let inserted: Vec<_> = (self.tiles.len()..world.tile_count()).collect();
-        let jobs = pool.scope(|scope| {
-            for _ in 0..pool
-                .thread_num()
-                .min(self.sections.len() + usize::from(!inserted.is_empty()))
-            {
-                scope.spawn(async {
-                    let mut shell = vec![[0; 2]; 6 * CELLS];
-                    let mut terrain = vec![[0; 4]; 4 * world.quad_capacity()];
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(indices) = self
-                            .sections
-                            .get(i)
-                            .or_else(|| (i == self.sections.len()).then_some(&inserted))
-                        else {
-                            break;
-                        };
-                        world.light_section(indices, &mut shell, &mut terrain, &emit)?;
-                    }
-                    Ok(())
-                });
-            }
-        });
-        jobs.into_iter().collect()
-    }
 }

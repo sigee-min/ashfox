@@ -57,14 +57,36 @@ export interface RegionalCellRows {
   casters?: Map<number, FixtureOwners>;
 }
 
+class VoxelFixtures {
+  batches = new Map<string, Map<number, RegionalCellRows>>();
+  lamps = new Map<string, number[]>();
+  openings = new Map<string, Box16[]>();
+  samples: [number[], number, number, number][] = [];
+}
 class VoxelContacts {
   fixturesChanged = false;
-  batches = new Map<string, Map<number, RegionalCellRows>>();
+  private pending = new VoxelFixtures();
+  private visible = this.pending;
+  private readonly excluded = new Set<string>();
+  private detached: ReadonlySet<string> = new Set();
+  get batches() {
+    return this.visible.batches;
+  }
+  // Proxies serve committed queries immediately. Swap their render data only
+  // with the matching page and fixture lighting.
+  publish() {
+    this.visible = this.pending;
+    for (const [row, at, tile, index] of this.visible.samples)
+      row[at] = row[at]! | (this.runtime.modelLight(tile, index) << 8);
+    this.visible.samples.length = 0;
+    this.designs.clear();
+    this.lost = this.detached;
+    this.removed.clear();
+    for (const id of this.excluded) this.removed.add(id);
+  }
   private readonly proxies = new Map<string, SpatialBox[]>();
   private readonly designs = new Map<string, RegionalArchetype>();
-  private readonly lamps = new Map<string, number[]>();
   private readonly scales = new Map<string, { power: number; scale: number }>();
-  private readonly openings = new Map<string, Box16[]>();
   private readonly kinds: Map<string, number>;
   private readonly touched = new Set<string>();
   private changes = new Map<string, Map<string, VoxelContact>>();
@@ -83,11 +105,8 @@ class VoxelContacts {
   }
   private readModels(world: string) {
     const { runtime } = this.linked;
-    this.batches = new Map();
+    this.pending = new VoxelFixtures();
     this.proxies.clear();
-    this.openings.clear();
-    this.designs.clear();
-    this.lamps.clear();
     for (let tile = 0; ; tile++) {
       const offset = runtime.abi.model_page(tile);
       if (offset < 0) break;
@@ -101,11 +120,11 @@ class VoxelContacts {
     const meters = this.header.blockMeters;
     const frame = bricks[tile]?.frame;
     const owner = frame?.id ? this.names.get(frame.id)! : '';
-    if (this.lost.has(owner)) return;
+    if (this.detached.has(owner)) return;
     const yaw = frame?.yaw ?? 0;
     const cells = new Uint16Array(runtime.abi.memory.buffer, offset, 4096);
-    const group = this.batches.get(owner) ?? new Map<number, RegionalCellRows>();
-    this.batches.set(owner, group);
+    const group = this.pending.batches.get(owner) ?? new Map<number, RegionalCellRows>();
+    this.pending.batches.set(owner, group);
     const [ox, oy, oz] = [
       runtime.output[10]! * 16,
       runtime.output[11]! * 16,
@@ -125,13 +144,12 @@ class VoxelContacts {
       let batch = group.get(key);
       if (!batch) group.set(key, (batch = { values: [] }));
       const off = value.states?.parts.length === 0 && value.bits < 4 ? 64 : 0;
-      runtime.sample({ tile, x, y, z });
-      const light = runtime.output[4]!;
+      this.pending.samples.push([batch.values, batch.values.length + 3, tile, i]);
       batch.values.push(
         (wx + (frame?.x ?? 0)) * meters,
         (y + (frame?.y ?? 0) * 0.5) * meters,
         (wz + (frame?.z ?? 0)) * meters,
-        (value.bits & 60) | ((value.bits + yaw) & 3) | off | (light << 8),
+        (value.bits & 60) | ((value.bits + yaw) & 3) | off,
       );
       this.recordLamp(batch, owner, key, x, y, z, value.bits | off);
       this.modelBoxes(world, tile, owner, x, y, z, value);
@@ -152,8 +170,8 @@ class VoxelContacts {
         batch.values.length / 4 - 1,
         fixtureOwners(lightOwnerId(owner, [x, y, z].join('/')), heads),
       );
-      let lamps = this.lamps.get(owner);
-      if (!lamps) this.lamps.set(owner, (lamps = []));
+      let lamps = this.pending.lamps.get(owner);
+      if (!lamps) this.pending.lamps.set(owner, (lamps = []));
       lamps.push(key, x, y, z, bits);
     }
   }
@@ -184,8 +202,8 @@ class VoxelContacts {
       owner ? 'structure' : 'terrain',
     );
     if (!owner) return;
-    const openings = this.openings.get(owner) ?? [];
-    this.openings.set(owner, openings);
+    const openings = this.pending.openings.get(owner) ?? [];
+    this.pending.openings.set(owner, openings);
     for (let i = start; i < boxes.length; i++) {
       const [, , a, b, c, u, v, w] = boxes[i]!;
       openings.push([a - dx * 16, b - dy * 16, c - dz * 16, u - dx * 16, v - dy * 16, w - dz * 16]);
@@ -207,7 +225,7 @@ class VoxelContacts {
     if (cached) return cached;
     const inside = base.interior;
     if (!inside) return base;
-    const boxes = this.openings.get(id) ?? [];
+    const boxes = this.visible.openings.get(id) ?? [];
     const rooms = inside.rooms.map((room) => ({
       ...room,
       openings: room.openings.map((o) => effectiveOpening(o, boxes)),
@@ -224,7 +242,7 @@ class VoxelContacts {
   ) {
     const lights = [...sources];
     const [ox, oy, oz] = inside?.origin ?? [0, 0, 0];
-    const rows = this.lamps.get(id) ?? [];
+    const rows = this.visible.lamps.get(id) ?? [];
     const off = new Set<number>();
     for (let i = 0; i < rows.length; i += 5) {
       const x = rows[i + 1]!,
@@ -317,7 +335,7 @@ class VoxelContacts {
     return next;
   }
   private attachments(cells: readonly VoxelDeltaCell[], reset: boolean) {
-    const { absent, lost, names } = this;
+    const { absent, detached: lost, names } = this;
     if (reset) absent.clear();
     for (const { placement, cell, after, before } of cells) {
       const key = (placement ? names.get(placement)! : '') + '/' + cell.join('/');
@@ -335,7 +353,7 @@ class VoxelContacts {
     for (const [key, id] of names)
       if (lost.has(id) !== next.has(id) || (reset && next.has(id))) changed.set(key, !next.has(id));
     if (changed.size) this.linked.runtime.supportChanged(changed);
-    this.lost = next;
+    this.detached = next;
   }
   refresh(owners: ReadonlyMap<bigint, number>, streaming: boolean) {
     this.terrainTile = owners.get(0n);
@@ -345,7 +363,7 @@ class VoxelContacts {
     if (streaming) {
       for (const id of prior.keys()) this.touched.add(id);
       for (const id of this.proxies.keys()) this.touched.add(id);
-      this.removed.clear();
+      this.excluded.clear();
       this.changes = new Map();
       this.columns.clear();
     }
@@ -354,6 +372,7 @@ class VoxelContacts {
     this.readModels(world);
     if (streaming) for (const id of this.proxies.keys()) this.touched.add(id);
     for (const row of cells) this.updateCell(world, owners, prior, row);
+    if (!this.runtime.pendingProjection) this.publish();
   }
   private updateCell(
     world: string,
@@ -381,7 +400,7 @@ class VoxelContacts {
     const changes = this.changes.get(id) ?? new Map<string, VoxelContact>();
     this.fixturesChanged = true;
     this.touched.add(id);
-    this.removed.delete(id + '/light_' + key);
+    this.excluded.delete(id + '/light_' + key);
     if (before === after) {
       changes.delete(key);
       if (!changes.size) this.changes.delete(id);
@@ -395,7 +414,7 @@ class VoxelContacts {
     const value = runtime.sample(at);
     const boxes = value === undefined ? (prior.get(id)?.get(key)?.boxes ?? []) : [];
     const state = blocks[(value ?? 0) - 1];
-    if (placement && before) this.removed.add(id + '/light_' + key);
+    if (placement && before) this.excluded.add(id + '/light_' + key);
     if (state && !('block' in state)) this.boxes(at, state, boxes, origin, layer);
     changes.set(key, { origin, layer, boxes });
     this.changes.set(id, changes);
@@ -418,7 +437,7 @@ class VoxelContacts {
   }
   instances(data: readonly SpatialInstance[]) {
     return data
-      .filter((item) => !this.lost.has(item.id))
+      .filter((item) => !this.detached.has(item.id))
       .map((item) => {
         const changes = this.changes.get(item.id)?.values(),
           proxies = this.proxies.get(item.id);

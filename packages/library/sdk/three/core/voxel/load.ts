@@ -148,6 +148,7 @@ function stageVoxelCover(
       releaseFence();
       rejected = undefined;
       pending?.abort();
+      linked.runtime.stopProjection();
       linked.arena.dispose();
     },
     { signal },
@@ -332,6 +333,8 @@ async function loadRegionalVoxels(
   renderer: THREE.WebGLRenderer,
   fetchFn: typeof fetch,
   signal: AbortSignal,
+  uploads: VoxelMount['uploads'],
+  projected: () => void,
   layers: VoxelMount['layers'],
   prepare: VoxelMount['prepare'],
   sight: () => VoxelSight,
@@ -393,6 +396,8 @@ async function loadRegionalVoxels(
         },
         {
           root: buildings,
+          uploads,
+          signal: pin,
           shadowOnly: cover.shadowOnly,
           sources,
           layers,
@@ -409,6 +414,10 @@ async function loadRegionalVoxels(
         pin,
         previous,
       );
+      opened.runtime.onPublished = () => {
+        contacts.publish();
+        projected();
+      };
       return {
         ...opened,
         release() {
@@ -432,7 +441,10 @@ async function loadRegionalVoxels(
   const { stage } = stream;
   return {
     operations,
-    projectionReady: () => linked.arena.current() && !linked.runtime.projectionError,
+    projectionReady: () =>
+      linked.arena.current() &&
+      !linked.runtime.pendingProjection &&
+      !linked.runtime.projectionError,
     primary: voxelPrimary(linked, operations, meters),
     batches: (): RegionalBlockBatches => contacts.batches,
     contacts,

@@ -1,5 +1,5 @@
 //! Conservative primary-view visibility in the current placement's block grid.
-use crate::{Bounds, Cell, Placement, Point, Projection};
+use crate::{Bounds, Cell, Demand, Placement, Point, World};
 
 const RANGE: i32 = 4;
 const PAD: f64 = 0.001;
@@ -64,7 +64,7 @@ impl RoomView {
     }
 }
 
-impl Projection<'_> {
+impl World<'_> {
     /// Only solid, drawn full cubes certify occlusion. Dynamic models (including
     /// moving doors), partial shapes, cutouts and glass always pass coverage.
     fn blocker(&self, cell: Cell) -> Option<bool> {
@@ -72,8 +72,17 @@ impl Projection<'_> {
         let Some(i) = self.lookup(key).ok()? else {
             return Some(false);
         };
-        let (brick, _, _) = self.geometry(i)?;
-        Some(brick.grid.opaque[index / 64] & (1 << (index % 64)) != 0)
+        if self.tile(i)?.demand != Demand::Draw {
+            return None;
+        }
+        let id = self.ids(i)[index];
+        Some(
+            id != 0
+                && self.blocks[id as usize - 1]
+                    .palette
+                    .and_then(|p| p.state(self.blocks[id as usize - 1].state))
+                    .is_some_and(|s| s.opaque),
+        )
     }
 
     pub fn room_view(&self, owner: u64, eye: Point) -> Option<RoomView> {

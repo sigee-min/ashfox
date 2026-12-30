@@ -64,6 +64,7 @@ pub(super) struct Resident {
 pub(crate) struct WorldPicture {
     pub(super) lost: std::sync::Arc<std::collections::BTreeSet<String>>,
     pub(crate) pages: Option<super::voxel::Picture>,
+    pub(crate) projection: super::voxel::Subscriber,
     pub(super) presented: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(super) surfaces: Option<Surfaces>,
     pub(super) resident: HashMap<TileKey, Resident>,
@@ -380,8 +381,9 @@ fn follow(
     changes: &Changes,
     uploads: &Uploads,
 ) {
+    let ready = open.draw_ready();
     let draw = &mut open.picture;
-    if let Some(cells) = &open.voxels {
+    if ready && let Some(cells) = &open.voxels {
         let lost = cells.live.load().snapshot().lost.clone();
         if lost != draw.lost {
             for (&key, tile) in &draw.resident {

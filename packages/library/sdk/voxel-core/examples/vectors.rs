@@ -212,7 +212,6 @@ fn main() -> Result<(), Error> {
     let mut room_budget = budget;
     room_budget.steps *= 16;
     let mut room = Arc::new(World::open(expected, &rows, &batch, room_budget)?);
-    let mut view = Projection::subscribe(&room, &[], room_budget)?;
     let cell = Cell(0, [10, 8, 8]);
     for after in [0, 1, 3, 2, 1] {
         let before = room.cell(cell)?;
@@ -228,8 +227,7 @@ fn main() -> Result<(), Error> {
         }];
         let commit = room.commit(cmd, &edits, &[], &[], &mut || false)?;
         room = commit.snapshot;
-        view.consume(&room, &commit.diff)?.publish();
-        let sight = view.room_view(0, [-8.5, 17., 8.5]).unwrap();
+        let sight = room.room_view(0, [-8.5, 17., 8.5]).unwrap();
         for z in [32., -32.] {
             let target = Bounds {
                 min: [-9., 16., z],
@@ -237,7 +235,7 @@ fn main() -> Result<(), Error> {
             };
             assert_eq!(sight.intersects(target), z > 0. && after != 1);
         }
-        assert!(view.room_view(0, [-8.5, 17., 14.5]).is_none());
+        assert!(room.room_view(0, [-8.5, 17., 14.5]).is_none());
     }
     let mut terrain = tiles;
     let proxy = Block::resolved("wall", &pal, 1, 1, light, [0, 0], Surface::default())?

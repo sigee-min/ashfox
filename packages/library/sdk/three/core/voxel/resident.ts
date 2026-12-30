@@ -549,7 +549,7 @@ export async function openVoxelData(
     await projection?.prepare(bricks);
     signal.throwIfAborted();
     checkVoxel(!projection || projection.current());
-    runtime.open(previous);
+    await runtime.open(previous);
     for (const [i, { input, ids }] of inputs.entries()) {
       const data = held[i]!;
       input.cached = data.map((v, j) => (ids.has(j) ? v : undefined));
