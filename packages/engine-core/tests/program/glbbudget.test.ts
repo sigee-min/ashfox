@@ -174,14 +174,18 @@ for (const bay_courser of [horse, empty]) {
     }),
   );
 }
-registerTest(
-  exportModelProductToGlb(deck, { exportOptions: { hooks: deck.hooks } }).then(({ bytes }) => {
-    const { nodes } = parseGlbContainer<GltfDocument>(bytes)!.gltf;
-    assert.ok(nodes.some((n) => n.name === 'hitzone_deck'));
-    assert.ok(nodes.some((n) => n.extras?.ashfoxTier === 2 && n.skin !== undefined));
-    assert.ok(evaluateGlbPerformance(bytes, b).passed);
-  }),
-);
+const models = ['gliding_ray', 'tideline_heron', 'climbing_gecko', 'orchard_automaton'];
+for (const model of [deck, ...sliceShowcaseWorkspaceCached({ models }).products]) {
+  assert.ok(model.kind === 'model');
+  registerTest(
+    exportModelProductToGlb(model, { exportOptions: { hooks: model.hooks } }).then(({ bytes }) => {
+      const { nodes } = parseGlbContainer<GltfDocument>(bytes)!.gltf;
+      if (model === deck) assert.ok(nodes.some((n) => n.name === 'hitzone_deck'));
+      assert.ok(nodes.some((n) => n.extras?.ashfoxTier === 2 && n.skin !== undefined));
+      assert.ok(evaluateGlbPerformance(bytes, model.budget).passed, model.entry.entryName);
+    }),
+  );
+}
 for (const gap of [0, 2]) {
   const slabs = Array.from(
     { length: 44 },
@@ -292,11 +296,10 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
                 new Vector3().fromArray(positions, i * 3).multiplyScalar(16),
               );
             });
+            const raised = angles[0] === 110;
             for (const side of [-1, 1]) {
               assert.ok(xyz.some((p) => side * p.x > 2 && p.y > 36));
-              assert.ok(
-                xyz.some((p) => side * p.x > 5 && (angles[0] === 110 ? p.y > 24 : p.y < 19)),
-              );
+              assert.ok(xyz.some((p) => side * p.x > 5 && (raised ? p.y > 24 : p.y < 19)));
               assert.ok(xyz.some((p) => side * p.x > 1 && p.y < (angles[2] ? 2 : 0.01)));
             }
             assert.ok(xyz.some((p) => p.y > 24 && p.z < -3));

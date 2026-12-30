@@ -20,6 +20,7 @@ import {
   type TaperNode,
   type WedgeNode,
 } from '../../../../model';
+import { localCorners } from '../../../../model/measurement/geometry';
 import { partBounds, type ModelAabb } from '../../../../model/collider';
 import type { CanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
@@ -29,6 +30,7 @@ import type { LinearRgb } from '../../../../textures/colorSpace';
 import { resolveLod2FaceColor } from './lodMat';
 import {
   collectLodTextures,
+  computeModelBoundsAndPartSizes,
   filterLodAnims,
   lodGeometryOptions,
   retainedDetails,
@@ -181,7 +183,6 @@ interface Detail extends ModelAabb {
 
 interface Region extends Detail {
   joint: BoneNode;
-  tris: number;
   driver: string;
 }
 
@@ -230,16 +231,11 @@ export const figureRegions = (
     const node = doc.scene.nodes[p.id]!;
     const joint = regionJoint(doc, node);
     if (!isLodPart(node) || !joint || p.restHidden || !p.triCount || !p.volume) continue;
-    const tris =
-      node.kind === 'cube'
-        ? CUBE_FACE_DIRECTIONS.filter((d) => node.faces[d].enabled).length * 2
-        : p.triCount;
     parts.push({
       ...(p.surface ?? p.box),
       node,
       joint,
       driver: chainDriver(doc, joint, animated),
-      tris,
     });
   }
   if (!parts.some((p) => p.joint.limb || p.joint.role === 'head' || animated.has(p.driver))) return;
@@ -266,20 +262,45 @@ const separates = (parts: ModelAabb[], candidate: ModelAabb) => {
   return true;
 };
 
-const resizePart = (
-  n: AxisCubeNode | TaperNode,
-  box: ModelAabb,
-  worlds: ReadonlyMap<string, Mat4>,
-) => {
-  const inverse = invertAffineMat4(worlds.get(n.id)!);
-  const local = (v: Vec3) => add3(n.transform.pivot, scale3(transformPointMat4(inverse, v), 16));
-  const { min: from, max: to } = partBounds([local(box.min), local(box.max)]);
-  return { ...n, bounds: { from, to }, inflate: 0 };
+const canResize = (node: LodPartNode): node is AxisCubeNode | TaperNode =>
+  node.kind === 'taper' || (node.kind === 'cube' && node.geometryMode === 'axis-box');
+
+const texturedGroups = (groups: Detail[][], worlds: ModelBoundsAnalysis['worlds']) => {
+  const selected = new Map<string, SceneNode>();
+  for (const group of groups) {
+    const { node } = group[0]!;
+    if (group.length === 1 || !canResize(node)) {
+      selected.set(node.id, node);
+      continue;
+    }
+    // Fit all corners in the surviving part's frame, even for rotated neighbours.
+    const inverse = invertAffineMat4(worlds.get(node.id)!);
+    const points = group.flatMap(({ node: n }) =>
+      localCorners(n).map((v) => {
+        const world = transformPointMat4(worlds.get(n.id)!, scale3(v, 1 / 16));
+        return add3(node.transform.pivot, scale3(transformPointMat4(inverse, world), 16));
+      }),
+    );
+    const { min: from, max: to } = partBounds(points);
+    selected.set(node.id, { ...node, bounds: { from, to }, inflate: 0 });
+  }
+  return selected;
 };
 
 // At the reference camera, a voxel protrusion subtending a pixel is visible.
 export const pixelsPerMeter = (tier: 1 | 2) =>
   360 / Math.tan((52 * Math.PI) / 360) / MODEL_LOD_DISTANCES[tier];
+
+// A single frame can carry several planted supports. Keep the gap between
+// them even when the author bound the whole lower body to one joint.
+const planted = (island: Region[], floor: number) => {
+  const main = island[0]!;
+  if (main.joint.limb || main.min[1] <= floor) return [];
+  const feet = connectedGroups(island.filter((p) => p.min[1] < main.min[1])).filter((g) =>
+    g.some((p) => p.min[1] === floor),
+  );
+  return feet.length > 1 ? feet : [];
+};
 
 const figureGroups = (parts: Region[], tier: 1 | 2) => {
   const chains = new Map<string, Region[]>();
@@ -288,6 +309,7 @@ const figureGroups = (parts: Region[], tier: 1 | 2) => {
     list.push(part);
     chains.set(part.driver, list);
   }
+  const floor = envelope(parts).min[1];
   const scale = pixelsPerMeter(tier);
   const groups = [];
   for (const chain of chains.values()) {
@@ -300,73 +322,93 @@ const figureGroups = (parts: Region[], tier: 1 | 2) => {
           p.min[1] > (main.min[1] + main.max[1]) / 2 &&
           (p.max[1] - main.max[1]) * scale >= 1,
       );
+      const feet = planted(island, floor);
+      const neck = island.filter((p) => p.joint.role === 'neck' && p.driver !== p.joint.id);
+      const separate =
+        tier === 2 &&
+        neck.some((p) => (p.max[1] - main.max[1]) * scale >= 1) &&
+        !neck.includes(main);
+      const removed = new Set([...crown, ...feet.flat(), ...(separate ? neck : [])]);
       groups.push({
-        parts: island.filter((p) => !crown.includes(p)),
+        parts: island.filter((p) => !removed.has(p)),
         tip: false,
+        support: main.joint.limb === 'leg',
       });
-      for (const horn of connectedGroups(crown)) groups.push({ parts: horn, tip: true });
+      if (separate) groups.push({ parts: neck, tip: false, support: false });
+      for (const foot of feet) groups.push({ parts: foot, tip: false, support: true });
+      for (const horn of connectedGroups(crown))
+        groups.push({ parts: horn, tip: true, support: false });
     }
   }
   return groups;
 };
 
+const figureOutline = (
+  regions: Region[],
+  owners: ReadonlySet<string>,
+  protectedBones: Set<string>,
+) => {
+  const ordered = regions
+    .slice()
+    .sort((a, b) => area(b) - area(a) || compareText(a.node.id, b.node.id));
+  const required = new Set(owners);
+  const islands = new Map<Region, Region[]>();
+  const floor = envelope(ordered).min[1];
+  for (const { parts } of figureGroups(ordered, 1)) {
+    required.add(parts[0]!.node.id);
+    for (const p of parts) {
+      islands.set(p, parts);
+      protectedBones.add(p.joint.id);
+      if (p.min[1] === floor || separates(parts, p)) required.add(p.node.id);
+    }
+    const bounds = envelope(parts);
+    for (const axis of axes)
+      for (const side of ['min', 'max'] as const) {
+        const end = parts.find(
+          (p) => Math.abs(p[side][axis] - bounds[side][axis]) * pixelsPerMeter(1) < 1,
+        )!;
+        // Preserve paired projections of equal size on the same silhouette edge.
+        for (const p of parts)
+          if (p[side][axis] === end[side][axis] && area(p) === area(end)) required.add(p.node.id);
+      }
+  }
+  return { ordered, required, islands, floor };
+};
+
 const middleFigure = (
   doc: ProjectDocument,
   regions: Region[],
-  owners: Set<string>,
+  owners: ReadonlySet<string>,
   budget: number,
   protectedBones: Set<string>,
+  worlds: ModelBoundsAnalysis['worlds'],
 ) => {
-  const groups = figureGroups(regions, 1);
-  const required = reserveBodies(
-    regions.map((p) => ({ ...p, volume: area(p) })).sort((a, b) => b.volume - a.volume),
-    0,
-  );
-  for (const p of required) owners.add(p.node.id);
-  for (const { parts } of groups) {
-    owners.add(parts[0]!.node.id);
-    if (parts[0]!.joint.limb === 'leg')
-      owners.add(parts.reduce((a, b) => (a.min[1] <= b.min[1] ? a : b)).node.id);
-    for (const p of parts) {
-      protectedBones.add(p.joint.id);
-      if (separates(parts, p)) owners.add(p.node.id);
-    }
-  }
-  const ordered = regions.sort(
-    (a, b) =>
-      Number(owners.has(b.node.id)) - Number(owners.has(a.node.id)) ||
-      area(b) - area(a) ||
-      compareText(a.node.id, b.node.id),
-  );
-  return fillMiddle(doc, ordered, owners, budget);
-};
-
-const fillMiddle = (
-  doc: ProjectDocument,
-  ordered: Region[],
-  owners: Set<string>,
-  budget: number,
-) => {
-  const selected = new Map<string, SceneNode>();
-  let spent = 0;
-  for (const p of ordered) {
-    if (!owners.has(p.node.id) && spent + p.tris > budget) continue;
-    selected.set(p.node.id, p.node);
-    spent += p.tris;
-  }
-  const cost = () => {
-    const occ = compileOpaqueCubeFaceOcclusion(
-      retainedPartsDocument(doc, new Set(selected.keys())),
-    );
-    return ordered.reduce(
-      (sum, p) =>
-        sum + (selected.has(p.node.id) ? p.tris - 2 * (occ.get(p.node.id)?.size ?? 0) : 0),
-      0,
+  const { ordered, required, islands, floor } = figureOutline(regions, owners, protectedBones);
+  const groups = ordered.filter((p) => required.has(p.node.id)).map((p) => [p]);
+  const canJoin = (a: Region[], b: Region[]) => {
+    const first = a[0]!,
+      second = b[0]!;
+    const { node } = first;
+    return (
+      islands.get(first) === islands.get(second) &&
+      first.node.parentId === second.node.parentId &&
+      !owners.has(first.node.id) &&
+      !owners.has(second.node.id) &&
+      canResize(node) &&
+      CUBE_FACE_DIRECTIONS.every((d) => node.faces[d].enabled)
     );
   };
-  spent = cost();
+  let selected: Map<string, SceneNode>;
+  const cost = () =>
+    computeModelBoundsAndPartSizes(retainedPartsDocument(doc, selected)).lod0TriCount;
+  // Measure the joined outline with its new occlusion before adding optional detail.
+  let spent;
+  do {
+    selected = texturedGroups(groups, worlds);
+    spent = cost();
+  } while (spent > budget && mergeContact(groups, (p) => p.min[1] === floor, canJoin));
   for (const p of ordered) {
-    if (selected.has(p.node.id) || spent + 2 > budget) continue;
+    if (required.has(p.node.id) || spent + 2 > budget) continue;
     selected.set(p.node.id, p.node);
     const next = cost();
     if (next > budget) selected.delete(p.node.id);
@@ -399,7 +441,8 @@ const texturedParts = (
   }
   let budget = analysis.lod0TriCount * lod.targetLod1Ratio;
   if (isVehicle(lod)) return middleVehicle(document, analysis, owners, budget);
-  if (regions) return middleFigure(document, regions, owners, budget, protectedBones);
+  if (regions)
+    return middleFigure(document, regions, owners, budget, protectedBones, analysis.worlds);
   const parts = new Map(analysis.parts);
   for (const id of owners) {
     budget -= parts.get(id)?.triCount ?? 0;
@@ -582,7 +625,8 @@ const outlineFaces = (
   const vertical = CUBE_FACE_DIRECTIONS.filter((d) => d !== 'up' && d !== 'down');
   const [axis] = projectCardinalBasis(ctx.doc.settings.forward).right;
   const sign = box.min[axis] + box.max[axis] < 0 ? -1 : 1;
-  if (tip)
+  const [width, height, depth] = sub3(box.max, box.min);
+  if (tip || (support && height < Math.min(width, depth)))
     return [
       ctx.doc.settings.forward,
       vertical.find((d) => CUBE_FACE_FRAMES[d].normal[axis] === sign)!,
@@ -602,7 +646,7 @@ const figureCaps = (groups: ReturnType<typeof figureGroups>, boxes: ModelAabb[])
       const box = boxes[i]!;
       const neighbours = boxes.filter((other) => other !== box && touches(box, other));
       const limb = parts[0]!.joint.limb;
-      const end = limb ? 'down' : 'up';
+      const end = limb || groups[i]!.support ? 'down' : 'up';
       const size = (box.max[0] - box.min[0]) * (box.max[2] - box.min[2]);
       return (['down', 'up'] as const).flatMap((face) => {
         // A cap buried against a rigid neighbour cannot become visible in motion.
@@ -614,7 +658,7 @@ const figureCaps = (groups: ReturnType<typeof figureGroups>, boxes: ModelAabb[])
           )
         )
           return [];
-        const required = face === end && (limb === 'leg' || !neighbours.length);
+        const required = face === end && (groups[i]!.support || !neighbours.length);
         const priority = face === end ? capPriority(parts[0]!.joint) : 0;
         return [{ i, face, priority, size, required }];
       });
@@ -629,11 +673,20 @@ const appendFigure = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
   const skin: NonNullable<ModelLod2Mesh['skin']> = { jointIds: [], joints: [] };
   const groups = figureGroups(parts, 2).sort((a, b) => Number(a.tip) - Number(b.tip));
   const boxes = groups.map((g) => envelope(g.parts));
-  const faces = groups.map(({ tip, parts }, i) => {
+  const faces = groups.map(({ tip, parts, support }, i) => {
     const box = boxes[i]!;
-    const support =
-      parts[0]!.joint.limb === 'leg' && boxes.some((other) => other !== box && touches(other, box));
-    return outlineFaces(ctx, box, tip, support);
+    const joint = parts[0]!.joint;
+    const narrow =
+      joint.role === 'tail' ||
+      joint.role === 'digit' ||
+      joint.role === 'neck' ||
+      joint.limb === 'wing';
+    return outlineFaces(
+      ctx,
+      box,
+      tip || narrow,
+      support && boxes.some((other) => other !== box && touches(other, box)),
+    );
   });
   const spare = Math.floor(budget / 2) - faces.reduce((sum, f) => sum + f.length, 0);
   const caps = figureCaps(groups, boxes);
@@ -642,11 +695,9 @@ const appendFigure = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
   let extra = spare - caps.length;
   for (const [i, group] of groups.entries()) {
     if (extra <= 0 || group.tip) continue;
-    const side = CUBE_FACE_DIRECTIONS.find(
-      (d) => d !== 'up' && d !== 'down' && !faces[i]!.includes(d),
-    );
-    if (side) {
-      faces[i]!.push(side);
+    for (const d of CUBE_FACE_DIRECTIONS) {
+      if (extra <= 0 || d === 'up' || d === 'down' || faces[i]!.includes(d)) continue;
+      faces[i]!.push(d);
       extra--;
     }
   }
@@ -668,11 +719,12 @@ const appendFigure = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
 
 const retainedPartsDocument = (
   document: ProjectDocument,
-  kept: ReadonlySet<string>,
+  kept: ReadonlySet<string> | ReadonlyMap<string, SceneNode>,
 ): ProjectDocument => {
   const nodes: Record<string, SceneNode> = {};
   for (const node of Object.values(document.scene.nodes))
-    if (!isLodPart(node) || kept.has(node.id)) nodes[node.id] = node;
+    if (!isLodPart(node) || kept.has(node.id))
+      nodes[node.id] = 'get' in kept ? (kept.get(node.id) ?? node) : node;
   return { ...document, scene: { ...document.scene, nodes } };
 };
 
@@ -769,9 +821,8 @@ const vehicleBearings = <T extends ModelAabb>(box: T, parts: T[]) => {
   return lo && hi ? [lo, hi] : [];
 };
 
-const reserveBodies = <T extends ModelAabb & { driver: string; volume: number }>(
+const reserveVehicleBodies = <T extends ModelAabb & { driver: string; volume: number }>(
   boxes: T[],
-  endpointRatio = VEHICLE_ENDPOINT_RATIO,
 ) => {
   const required = new Set<T>();
   const drivers = new Map<string, typeof boxes>();
@@ -791,7 +842,7 @@ const reserveBodies = <T extends ModelAabb & { driver: string; volume: number }>
           body.find(
             (p) =>
               Math.abs(p[side][axis] - bounds[side][axis]) <=
-              (extent.max[axis] - extent.min[axis]) * endpointRatio,
+              (extent.max[axis] - extent.min[axis]) * VEHICLE_ENDPOINT_RATIO,
           )!,
         );
     const major = body[0]!.volume * 0.015;
@@ -819,7 +870,7 @@ const vehicleGroups = (parts: VehiclePart[], budget: number, owners?: ReadonlySe
   boxes.sort(
     (a, b) => b.volume - a.volume || compareText(a.group[0]!.node.id, b.group[0]!.node.id),
   );
-  const required = reserveBodies(boxes);
+  const required = reserveVehicleBodies(boxes);
   const spans = new Set<VehiclePart>();
   for (const box of boxes) {
     if (boxes.some((other) => other.driver !== box.driver && touches(other, box)))
@@ -902,14 +953,7 @@ const middleVehicle = (
 ) => {
   const parts = vehicleParts(doc, a, collectAnimatedNodeIds(doc));
   for (const p of parts) if (owners.has(p.node.id)) p.slab = false;
-  const selected = new Map<string, SceneNode>();
-  for (const group of vehicleGroups(parts, budget, owners)) {
-    const { node } = group[0]!;
-    if (group.length === 1 || node.kind !== 'cube' || node.geometryMode !== 'axis-box')
-      selected.set(node.id, node);
-    else selected.set(node.id, resizePart(node, envelope(group), a.worlds));
-  }
-  return selected;
+  return texturedGroups(vehicleGroups(parts, budget, owners), a.worlds);
 };
 
 const detailSelection = (a: ModelBoundsAnalysis, budget: number) => {
