@@ -1,3 +1,4 @@
+import { motionLoader } from './motionSet';
 import { resolveRelUrl } from './assetUrl';
 import { loadPoseModule } from './actorPose';
 import { actorRigPlugin } from './actorPose';
@@ -171,12 +172,14 @@ function createManifestLoader(
     return manifestPromise;
   };
   const { loadImpacts, clearImpacts } = createImpactLoader(opts, getManifest, fetchFn, isDisposed);
+  const motions = motionLoader(getManifest, opts.manifestUrl, fetchFn, isDisposed);
   const spriteHandlers = createSpriteHandlers(opts, getManifest, fetchFn, isDisposed);
   const invalidateManifest = () => {
     if (opts.manifestUrl && fetchFn) {
       manifestPromise = null;
       readSupplied = false;
     }
+    motions.invalidate();
     clearImpacts();
     spriteHandlers.unloadUi();
   };
@@ -188,7 +191,8 @@ function createManifestLoader(
     return { asset, base, url: resolveRelUrl(asset.model, base) };
   };
 
-  return { getManifest, findModel, loadImpacts, spriteHandlers, invalidateManifest };
+  const handlers = { ...spriteHandlers, loadMotionSet: motions.loadMotionSet };
+  return { getManifest, findModel, loadImpacts, handlers, invalidateManifest };
 }
 function createImpactLoader(
   opts: AshfoxRuntimeOptions,
@@ -256,7 +260,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
       ? fetch
       : undefined);
   let disposed = false;
-  const { getManifest, findModel, loadImpacts, spriteHandlers, invalidateManifest } =
+  const { getManifest, findModel, loadImpacts, handlers, invalidateManifest } =
     createManifestLoader(opts, fetchFn, () => disposed);
   const templates = createRuntimeTemplates(opts.loader, fetchFn);
   const releaseSkyBake = registerSkyBakeOwner(opts.renderer);
@@ -457,7 +461,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     loadWorld,
     feedback: services.feedback,
     spawnVfx: (id, anchor, spawn) => services.spawnVfx(id, anchor, null, spawn),
-    ...spriteHandlers,
+    ...handlers,
     ...services.feedback.impacts.register(loadImpacts),
     update(dt, cameraOrPos) {
       const camPos = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;

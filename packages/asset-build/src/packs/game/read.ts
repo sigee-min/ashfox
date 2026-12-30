@@ -137,7 +137,7 @@ export const readGameAssetManifest = (
   const allPaths = new Set<string>();
   for (const asset of wire.assets) validateManifestAsset(asset, allPaths);
   if (wire.sharedTextures) validateSharedTextures(wire.sharedTextures, allPaths);
-  checkImpactFile(wire, allPaths, read);
+  checkSidecars(wire, allPaths, read);
   if (wire.uiTokens) {
     validateFileEntry(wire.uiTokens, allPaths, 'Invalid UI file');
     if (read) checkedPackBytes(wire.uiTokens, read);
@@ -163,11 +163,15 @@ export const readGameAssetManifest = (
   return wire as GameAssetManifest;
 };
 
-function checkImpactFile(
+function checkSidecars(
   wire: ReturnType<typeof readGameAssetsManifest>,
   allPaths: Set<string>,
   read?: (path: string) => Uint8Array,
 ) {
+  for (const { file } of wire.motions ?? []) {
+    validateFileEntry(file, allPaths, 'Invalid motion file');
+    if (read) checkedPackBytes(file, read);
+  }
   if (wire.impacts) {
     validateFileEntry(wire.impacts, allPaths, 'Invalid impact file');
     if (read) {

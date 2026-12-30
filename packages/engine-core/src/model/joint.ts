@@ -25,6 +25,7 @@ export const LOCOMOTION = ['biped', 'quadruped', 'flight', 'crawl', 'hop'] as co
 export const LIMB_PAIRS = ['front', 'back'] as const;
 
 export interface JointBinding {
+  readonly motionChannels?: readonly string[];
   readonly leaf?: (typeof LEAF_MOTIONS)[number];
   readonly aimWeight?: number;
   readonly lookWeight?: number;
@@ -38,6 +39,7 @@ export interface JointBinding {
 }
 
 export const jointBinding = ({
+  motionChannels,
   leaf,
   role,
   masks,
@@ -49,6 +51,7 @@ export const jointBinding = ({
   aimWeight,
   lookWeight,
 }: JointBinding): JointBinding => ({
+  ...(motionChannels && { motionChannels }),
   ...(leaf && { leaf }),
   ...(role && { role }),
   ...(masks && { masks }),

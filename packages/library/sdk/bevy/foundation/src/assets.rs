@@ -4,6 +4,7 @@
 //! No bare `.json` extension is registered so unrelated JSON assets are never captured.
 
 pub mod game;
+pub mod motion;
 mod regional;
 
 mod tracker;
@@ -134,6 +135,8 @@ impl Plugin for AshfoxAssetsPlugin {
         }
         app.init_state::<AshfoxWorldPhase>();
         app.init_asset::<AshfoxGameManifest>()
+            .init_asset::<motion::MotionSet>()
+            .register_asset_loader(motion::MotionLoader::default())
             .init_asset::<ImpactMatrix>()
             .register_asset_loader(ImpactMatrixLoader)
             .init_asset::<UiProduct>()

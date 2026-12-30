@@ -1,3 +1,5 @@
+import { compileActors } from '../../../engine-core/tests/support/actors';
+import { loadStdLibsCached } from '../../../engine-core/tests/support/stdlibs';
 import path from 'node:path';
 import { compileTestModels } from '../../../engine-core/tests/support/propmodel';
 import { exportModelProductToGlb } from '../../../engine-core/tests/project/harness';
@@ -241,12 +243,30 @@ const main = async () => {
       () => compileTestModels(names, 'material opaque { ' + field + ' }'),
       /Model compile failed/,
     );
+  const horse = loadStdLibsCached().get('std/asset/creature/classic/bay_courser')!;
+  const [actor] = compileActors({
+    bay_courser: horse.replace(
+      'motion listen : rig.QuadrupedRig {',
+      'motion listen : rig.QuadrupedRig { set = ears; cue 1s event "notice" id notice;',
+    ),
+  });
+  const motion = await exportModelProductToGlb(actor!, { exportOptions: { includeLods: false } });
+  const set = motion.files.find((f) => f.path === 'motions/ears.motion.glb');
+  assert.ok(set?.kind === 'binary');
+  const { doc } = parseGlb(set.data);
+  assert.equal(doc.meshes, undefined);
+  assert.equal(doc.animations?.length, 1);
+  assert.ok(
+    !parseGlb(motion.bytes).doc.animations?.some((a) => a.name === doc.animations![0]!.name),
+  );
+  assert.match(JSON.stringify(doc.animations), /notice/);
   const models = compileTestModels(names, 'material opaque { uv_scroll = (1, 0); }');
   const parts = await Promise.all(
-    names.map(async (id) => {
-      const model = models.get(id)!;
-      const { bytes } = await exportModelProductToGlb(model);
+    [...names, 'courser'].map(async (id) => {
+      const model = id === 'courser' ? actor! : models.get(id)!;
+      const { bytes } = model === actor ? motion : await exportModelProductToGlb(model);
       const artifacts = [
+        ...(model === actor ? [{ path: 'models/' + set.path, bytes: set.data }] : []),
         { path: `models/${id}.glb`, bytes },
         { path: `models/${id}.hooks.json`, bytes: Buffer.from(JSON.stringify(model.hooks)) },
       ];
@@ -265,13 +285,30 @@ const main = async () => {
     }),
   );
   const packed = await compileGamePack(
-    { ...single, assets: names.map((id) => ({ id, source: id, path: 'models/' + id })) },
+    {
+      ...single,
+      assets: [...names, 'courser', 'pony'].map((id) => ({
+        id,
+        source: id === 'pony' ? 'courser' : id,
+        path: 'models/' + id,
+      })),
+    },
     parts,
     parts.flatMap((part) => part.artifacts),
   );
   assert.ok(packed.some((file) => file.path.endsWith('world_props_atlas.png')));
+  const shipped = packed.filter((f) => f.path.endsWith('/motions/ears.glb'));
+  assert.deepEqual(
+    shipped.map((f) => digest(f.bytes)),
+    [digest(set.data)],
+  );
+  const catalogFile = packed.find((f) => f.path === 'game-assets/manifest.json')!;
+  const record = readGameAssetManifest(JSON.parse(Buffer.from(catalogFile.bytes).toString()))
+    .motions![0]!;
+  assert.deepEqual(record.models, ['courser', 'pony']);
+  assert.equal(record.clips[0]!.clipId, doc.animations![0]!.name);
   await glbDecoderReady;
-  for (const file of packed.filter((f) => f.path.endsWith('.glb'))) {
+  for (const file of packed.filter((f) => names.some((n) => f.path.endsWith('/' + n + '.glb')))) {
     const { doc, bin } = parseGlb(file.bytes);
     const bindings = doc.materials!.map((m) => m.extras?.ashfoxMaterialEffects);
     const material = bindings.findIndex(Boolean);

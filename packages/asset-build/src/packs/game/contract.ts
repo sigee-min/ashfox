@@ -4,6 +4,7 @@ import type {
   DirectoryFile,
   GAME_ASSETS_FORMAT,
   GAME_ASSETS_VERSION,
+  GameMotionSet,
   GameSoundVariant,
   ModelArmorMeta,
   ModelColliderSet,
@@ -129,6 +130,7 @@ export interface GameAssetManifest {
   readonly format: typeof GAME_ASSETS_FORMAT;
   readonly version: typeof GAME_ASSETS_VERSION;
   readonly sharedTextures?: readonly FileRecord[];
+  readonly motions?: readonly GameMotionSet[];
   readonly impacts?: FileRecord;
   readonly uiTokens?: FileRecord;
   readonly spriteAtlas?: GameSpriteAtlasRecord;

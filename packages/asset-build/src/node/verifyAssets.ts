@@ -151,6 +151,7 @@ const verifyGameManifestAssets = (
   );
   const references = [
     ...manifest.assets.flatMap((a) => a.files),
+    ...(manifest.motions ?? []).map((m) => m.file),
     ...(manifest.impacts ? [manifest.impacts] : []),
     ...(manifest.uiTokens ? [manifest.uiTokens] : []),
     ...(manifest.sharedTextures ?? []),

@@ -104,7 +104,7 @@ fn chunk<'a>(bytes: &mut &'a [u8], kind: &[u8]) -> Result<&'a [u8]> {
     *bytes = rest;
     Ok(data)
 }
-pub fn read_rig(bytes: &[u8], zones: Vec<GameHitZone>) -> Result<Rig> {
+fn container(bytes: &[u8]) -> Result<(Value, &[u8])> {
     if bytes.get(..8) != Some(b"glTF\x02\0\0\0")
         || bytes.get(8..12) != Some(&(bytes.len() as u32).to_le_bytes())
     {
@@ -121,7 +121,56 @@ pub fn read_rig(bytes: &[u8], zones: Vec<GameHitZone>) -> Result<Rig> {
     if !chunks.is_empty() {
         return Err("unexpected GLB chunk".into());
     }
+    Ok((doc, bin))
+}
+pub fn read_rig(bytes: &[u8], zones: Vec<GameHitZone>) -> Result<Rig> {
+    let (doc, bin) = container(bytes)?;
     read_document(&doc, bin, zones)
+}
+/// Decode the mesh-free subset. Charge each referenced channel before expanding reused accessors.
+pub fn read_motion(bytes: &[u8]) -> Result<Rig> {
+    if bytes.len() > 512 * 1024 {
+        return Err("motion file budget".into());
+    }
+    let (doc, bin) = container(bytes)?;
+    if [
+        "meshes",
+        "skins",
+        "materials",
+        "images",
+        "textures",
+        "extensionsUsed",
+    ]
+    .iter()
+    .any(|k| doc.get(k).is_some())
+        || array(&doc["bufferViews"])?
+            .iter()
+            .any(|v| v.get("extensions").is_some())
+    {
+        return Err("expected uncompressed motion GLB".into());
+    }
+    let mut budget = 2 * 1024 * 1024usize;
+    for a in array(&doc["animations"])? {
+        for channel in array(&a["channels"])? {
+            let sampler = &a["samplers"][index(&channel["sampler"])?];
+            for (key, stride) in [("input", 4), ("output", 16)] {
+                let count = index(&doc["accessors"][index(&sampler[key])?]["count"])?;
+                budget = budget
+                    .checked_sub(count.saturating_mul(stride))
+                    .ok_or("motion sample budget")?;
+            }
+        }
+    }
+    let set = read_document(&doc, bin, vec![])?;
+    if set.clips.is_empty()
+        || set
+            .clips
+            .iter()
+            .any(|c| c.actions.is_empty() || c.tracks.is_empty() || !c.paint.is_empty())
+    {
+        return Err("invalid motion clips".into());
+    }
+    Ok(set)
 }
 pub fn read_document(doc: &Value, bin: &[u8], zones: Vec<GameHitZone>) -> Result<Rig> {
     let bin = if let Some(buffer) = doc["buffers"].get(0) {
@@ -453,8 +502,8 @@ impl Channels<'_> {
             tracks.push(Track {
                 joint: j,
                 path,
-                times,
-                values,
+                times: times.into(),
+                values: values.into(),
                 step,
             });
         }

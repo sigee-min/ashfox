@@ -14,6 +14,8 @@ export {
   gameModelPayloadError,
   readGameAssetsManifest,
   spriteNineSliceError,
+  motionDependency,
+  type GameMotionSet,
   type GameAssetWire,
   type GameSoundVariant,
   type SpriteNineSlice,

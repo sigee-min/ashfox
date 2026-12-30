@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 mod reader;
-pub use reader::{read_document, read_rig};
+pub use reader::{read_document, read_motion, read_rig};
 mod controls;
 mod hits;
 pub use controls::*;
@@ -40,7 +40,7 @@ impl Local {
             && self.scale.abs().min_element() > 0.
     }
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Joint {
     pub node: usize,
     pub parent: Option<usize>,
@@ -63,9 +63,9 @@ pub struct Track {
     pub joint: usize,
     pub path: Path,
     #[cfg_attr(target_arch = "wasm32", serde(skip))]
-    times: Vec<f32>,
+    times: std::sync::Arc<[f32]>,
     #[cfg_attr(target_arch = "wasm32", serde(skip))]
-    values: Vec<Vec4>,
+    values: std::sync::Arc<[Vec4]>,
     pub step: bool,
 }
 impl Track {
@@ -87,8 +87,8 @@ impl Track {
         Ok(Self {
             joint,
             path,
-            times,
-            values,
+            times: times.into(),
+            values: values.into(),
             step: false,
         })
     }
@@ -108,7 +108,7 @@ impl Track {
         }
     }
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Clip {
     pub name: String,
     pub extras: Value,
@@ -118,7 +118,7 @@ pub struct Clip {
     pub tracks: std::sync::Arc<[Track]>,
     pub paint: Vec<(usize, Value, Vec<(f32, bool)>)>,
 }
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Rig {
     pub joints: Vec<Joint>,
     pub clips: Vec<Clip>,
@@ -128,6 +128,72 @@ pub struct Rig {
     pub zones: Vec<GameHitZone>,
     #[serde(skip)]
     aim: Vec<Aim>,
+}
+impl Rig {
+    /// Validate resolved joint frames and every used channel before publishing any clip.
+    pub fn attach(&mut self, set: &Rig) -> Result<()> {
+        if self.skin.is_empty() || self.bindings.len() != set.bindings.len() {
+            return Err("incompatible motion skeleton".into());
+        }
+        let mut map = vec![0; set.joints.len()];
+        for (id, &i) in set.bindings.iter().chain(&set.sockets) {
+            let targets = if set.sockets.contains_key(id) {
+                &self.sockets
+            } else {
+                &self.bindings
+            };
+            let &j = targets.get(id).ok_or("missing motion target")?;
+            let a = &self.joints[j];
+            let b = &set.joints[i];
+            if a.parent.map(|p| &self.joints[p].id) != b.parent.map(|p| &set.joints[p].id)
+                || a.rest.translation != b.rest.translation
+                || a.rest.rotation != b.rest.rotation
+                || a.rest.scale != b.rest.scale
+                || a.data["motionChannels"] != b.data["motionChannels"]
+            {
+                return Err(format!("incompatible motion joint {id}"));
+            }
+            map[i] = j;
+        }
+        for id in set.sockets.keys() {
+            if self.bindings.contains_key(id) {
+                return Err(format!("missing motion anchor {id}"));
+            }
+        }
+        let names: HashSet<_> = self
+            .clips
+            .iter()
+            .flat_map(|c| c.actions.iter().chain([&c.name]))
+            .collect();
+        let mut clips = Vec::new();
+        for c in &set.clips {
+            if c.actions
+                .iter()
+                .chain([&c.name])
+                .any(|name| names.contains(name))
+            {
+                return Err(format!("duplicate motion {}", c.name));
+            }
+            let mut next = c.clone();
+            for track in std::sync::Arc::make_mut(&mut next.tracks) {
+                track.joint = map[track.joint];
+                let key = match track.path {
+                    Path::Rotation => "rotation",
+                    Path::Translation => "position",
+                    Path::Scale => "scale",
+                };
+                if !self.joints[track.joint].data["motionChannels"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|v| v == key))
+                {
+                    return Err(format!("missing motion channel {key}"));
+                }
+            }
+            clips.push(next);
+        }
+        self.clips.extend(clips);
+        Ok(())
+    }
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Layer<'a> {

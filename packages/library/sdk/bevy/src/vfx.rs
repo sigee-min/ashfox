@@ -17,8 +17,46 @@ use std::{
     sync::{Arc, Weak},
 };
 
-/// Load the manifest through the raw asset source. The game loader checks the
-/// original bytes and decodes each effect once. Removing or replacing this
+#[derive(Asset, TypePath)]
+struct EffectModel(Handle<Gltf>, String);
+
+#[derive(Default, TypePath)]
+struct EffectLoader;
+impl bevy::asset::AssetLoader for EffectLoader {
+    type Asset = EffectModel;
+    type Settings = (u64, String);
+    type Error = std::io::Error;
+    async fn load(
+        &self,
+        reader: &mut dyn bevy::asset::io::Reader,
+        expected: &Self::Settings,
+        context: &mut bevy::asset::LoadContext<'_>,
+    ) -> Result<Self::Asset, Self::Error> {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        if bytes.len() as u64 != expected.0
+            || ashfox_bevy_foundation::assets::sha256_hex(&bytes) != expected.1
+        {
+            return Err(std::io::Error::other("effect integrity"));
+        }
+        let path = context.path().clone_owned();
+        let normalized =
+            ashfox_bevy_foundation::normalize_glb(&bytes, &path.to_string(), &Default::default())
+                .map_err(std::io::Error::other)?;
+        let mut reader = bevy::asset::io::VecReader::new(normalized.bytes);
+        let asset = context
+            .load_builder()
+            .load_value_from_reader::<Gltf>(path, &mut reader)
+            .await
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+        Ok(EffectModel(
+            context.add_loaded_labeled_asset("effect", asset),
+            expected.1.clone(),
+        ))
+    }
+}
+
+/// Load through the raw asset source. Effects are verified on demand. Removing or replacing this
 /// resource retires its live effects.
 #[derive(Resource)]
 pub struct AshfoxEffects(pub Handle<AshfoxGameManifest>);
@@ -229,7 +267,9 @@ impl Plugin for EffectsPlugin {
                 .in_set(AshfoxPostSet::SocketConsumers)
                 .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
         );
-        app.init_resource::<Playback>()
+        app.init_asset::<EffectModel>()
+            .register_asset_loader(EffectLoader)
+            .init_resource::<Playback>()
             .add_observer(release)
             .add_systems(
                 Update,
@@ -289,7 +329,8 @@ fn cue(
 #[derive(Component, Clone)]
 struct Loading {
     catalog: AssetId<AshfoxGameManifest>,
-    model: Handle<Gltf>,
+    model: Handle<EffectModel>,
+    digest: String,
     duration: f64,
     mark_start: f64,
     repeat: bool,
@@ -317,7 +358,7 @@ struct Playback {
     next_order: usize,
     instances: usize,
     key_bytes: usize,
-    products: HashMap<AssetId<Gltf>, Weak<Product>>,
+    products: HashMap<AssetId<EffectModel>, Weak<Product>>,
     values: Vec<Vec4>,
     free: Vec<usize>,
     buffer: Option<Handle<ShaderBuffer>>,
@@ -339,7 +380,7 @@ fn release(event: On<Remove<Playing>>, playing: Query<&Playing>, mut clocks: Res
 
 // Only additive layers can share fragment work. The other layers still read
 // their own clocks and blend normally, including when an owner is hidden.
-type AdditiveKey = (AssetId<Gltf>, [u32; 12], [u32; 3]);
+type AdditiveKey = (AssetId<EffectModel>, [u32; 12], [u32; 3]);
 
 fn publish(
     mut clocks: ResMut<Playback>,
@@ -441,22 +482,35 @@ fn resolve(
         return Ok(None);
     }
     let manifest = manifests.get(&catalog.0).ok_or("Manifest unloaded")?;
-    let Some(GameAssetEntry::Vfx {
-        loaded,
-        duration_seconds,
-        mark_start_seconds,
-        loop_mode,
-        ..
-    }) = manifest.assets.iter().find(|a| {
+    let Some(
+        entry @ GameAssetEntry::Vfx {
+            model,
+            files,
+            duration_seconds,
+            mark_start_seconds,
+            loop_mode,
+            ..
+        },
+    ) = manifest.assets.iter().find(|a| {
         let id = a.id().as_str();
         id == name || id.strip_prefix("vfx.") == Some(name)
     })
     else {
         return Err(format!("Unknown effect {name}"));
     };
+    let path = manifest.file(entry, model).ok_or("Missing effect path")?;
+    let file = files
+        .iter()
+        .find(|f| &f.path == model)
+        .ok_or("Missing effect file")?;
+    let expected = (file.byte_length, file.sha256.clone());
     Ok(Some(Loading {
         catalog: catalog.0.id(),
-        model: loaded.clone(),
+        digest: file.sha256.clone(),
+        model: server
+            .load_builder()
+            .with_settings(move |s: &mut (u64, String)| *s = expected.clone())
+            .load(path),
         duration: *duration_seconds,
         mark_start: *mark_start_seconds,
         repeat: loop_mode == "loop",
@@ -471,20 +525,21 @@ type PendingEffect<'a> = (
     Option<&'a Stroke>,
     Option<&'a EffectPack>,
 );
+type EffectSources<'w> = (
+    Option<Res<'w, AshfoxEffects>>,
+    Res<'w, AssetServer>,
+    Res<'w, Assets<AshfoxGameManifest>>,
+    Res<'w, Assets<EffectModel>>,
+);
 fn load(
     mut commands: Commands,
-    sources: (
-        Option<Res<AshfoxEffects>>,
-        Res<AssetServer>,
-        Res<Assets<AshfoxGameManifest>>,
-    ),
+    (catalog, server, manifests, verified): EffectSources,
     requests: Query<PendingEffect, Without<Playing>>,
     clock: crate::impact::ImpactClock,
     impacts: Query<&crate::impact::ImpactPlayback>,
     mut products: Products,
     mut clocks: ResMut<Playback>,
 ) {
-    let (catalog, server, manifests) = sources;
     for (entity, request, impact, pending, stroke, local) in &requests {
         if let Some(impact) = impact {
             let Ok(handle) = impacts.get(impact.0) else {
@@ -536,12 +591,16 @@ fn load(
                 return Err("Impact surfaces require a one-shot effect".into());
             }
             let extra = stroke.map_or(0, Stroke::cost);
+            let model = verified
+                .get(&source.model)
+                .filter(|m| m.1 == source.digest)
+                .ok_or("Stale effect model")?;
             let id = source.model.id();
             let product = if let Some(p) = clocks.products.get(&id).and_then(Weak::upgrade) {
                 p.check_capacity(clocks.instances + extra)?;
                 p
             } else {
-                let p = Arc::new(products.prepare(&source.model, &mut clocks, extra)?);
+                let p = Arc::new(products.prepare(&model.0, &mut clocks, extra)?);
                 clocks.key_bytes += p.key_bytes;
                 clocks.products.insert(id, Arc::downgrade(&p));
                 p

@@ -145,13 +145,15 @@ export const modelDeliveryStrategy: ProductDeliveryStrategy<NonWorldProductByKin
   },
   compileArtifacts: compileModelArtifacts,
   buildMetadata: (product, performance) => ({
-    clips: Object.values(product.model.animations).flatMap((clip) =>
-      (clip.actions ?? []).map((name) => ({
-        name,
-        clipId: clip.id,
-        durationSeconds: clip.durationSeconds,
-      })),
-    ),
+    clips: Object.values(product.model.animations)
+      .filter((clip) => !clip.motionSet)
+      .flatMap((clip) =>
+        (clip.actions ?? []).map((name) => ({
+          name,
+          clipId: clip.id,
+          durationSeconds: clip.durationSeconds,
+        })),
+      ),
     ...(performance ? { performance } : {}),
   }),
   performanceBudget: (product) => product.budget,

@@ -22,6 +22,12 @@ export const templatePoses = new WeakMap<
   THREE.Object3D,
   { rig: AshfoxPoseRig; animations: THREE.AnimationClip[] }
 >();
+export function actorAnimation(source: AshfoxPoseRig['clips'][number]) {
+  const clip = new THREE.AnimationClip(source.name, source.duration, []);
+  clip.userData = source.extras;
+  poseSources.set(clip, source);
+  return clip;
+}
 export function actorRigPlugin(
   parser: ThreeGltfParser,
   fetchFn?: typeof fetch,
@@ -36,11 +42,7 @@ export function actorRigPlugin(
       rig = readPoseRig(bin ? new Uint8Array(bin) : new Uint8Array(), [], parser.json);
     },
     loadAnimation(index: number) {
-      const source = rig.clips[index]!;
-      const clip = new THREE.AnimationClip(source.name, source.duration, []);
-      clip.userData = source.extras;
-      poseSources.set(clip, source);
-      return Promise.resolve(clip);
+      return Promise.resolve(actorAnimation(rig.clips[index]!));
     },
     async afterRoot(result: { scene: THREE.Object3D; animations: THREE.AnimationClip[] }) {
       templatePoses.set(result.scene, { rig, animations: result.animations });
@@ -290,7 +292,13 @@ export function createActorPose(
   let current: AshfoxPose | undefined;
   return {
     ...controls,
-    rig,
+    get rig() {
+      return rig;
+    },
+    replace(next: AshfoxPoseRig) {
+      rig = next;
+      current = undefined;
+    },
     apply(layers: AshfoxPoseLayer[], owner: PoseOwner | undefined, grips: AshfoxPoseGrip[]) {
       if (!rig || !bound) return;
       current = instanceFrame(rig, layers, controls.input(owner, grips));

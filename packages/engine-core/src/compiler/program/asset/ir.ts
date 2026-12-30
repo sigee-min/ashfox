@@ -673,6 +673,7 @@ export type TypedMotion = Readonly<{
   rig: AssetSymbolId;
   duration: TypedNum<'second'>;
   fps: AssetIntegerValue;
+  motionSet?: string;
   purpose?: MotionPurpose;
   loop: 'once' | 'loop' | 'hold_on_last_frame';
   tracks: readonly TypedMotionTrack[];

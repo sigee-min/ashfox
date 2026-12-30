@@ -1280,6 +1280,10 @@ export const buildMotion = (
   if (!resolved) return null;
   const rig = resolved.value;
   const props = propMap(decl.properties);
+  const owner = props.get('set');
+  const motionSet = nameValue(owner?.value);
+  if (owner && (!motionSet || !/^[a-z][a-z0-9_]{0,63}$/u.test(motionSet)))
+    return s.fail(owner.span, 'asset.motion-set', 'Expected a lowercase motion set identifier.');
   const header = validateMotionHeader(s, decl, props);
   if (!header) return null;
   const poses = collectRecord(s, decl.poses, 'asset.duplicate-property', 'Pose', (pose) => {
@@ -1334,6 +1338,7 @@ export const buildMotion = (
     duration: header.duration as TypedMotion['duration'],
     fps: header.fps,
     loop: header.loop,
+    ...(motionSet && { motionSet }),
     ...(header.purpose && { purpose: header.purpose }),
     requiredJoints: requiredJoints(s, rig, decl),
     source: readMotionSource(s, rig, props.get('travel')),

@@ -589,6 +589,7 @@ const emittedNodeScales = (document: ProjectDocument): ReadonlyMap<string, reado
 export const compileGltfAnimations = (
   document: ProjectDocument,
   options: GltfAnimationCompileOptions,
+  set?: string,
 ): GltfAnimation[] => {
   assertValidatedExportTargetDocument(document as ExportAdaptedDocument, ['glb']);
   const context: ClipContext = {
@@ -602,6 +603,7 @@ export const compileGltfAnimations = (
     compareText(left.id, right.id),
   );
   for (const clip of orderedClips) {
+    if (clip.motionSet !== set) continue;
     const compiled = compileGltfClip(clip, context);
     if (compiled !== null) animations.push(compiled);
   }

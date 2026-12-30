@@ -146,6 +146,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'vfx.ts',
   'travel.ts',
   'actor.ts',
+  'motionSet.ts',
   'arraySurface.ts',
   'atlasPom.ts',
   'worldPomTier.ts',

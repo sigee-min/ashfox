@@ -294,10 +294,6 @@ pub enum GameAssetEntry {
         files: Vec<GameFileRecord>,
         /// Relative glTF/GLB path.
         model: String,
-        /// Client model loaded from the verified GLB of this entry.
-        #[cfg(feature = "client")]
-        #[serde(skip)]
-        loaded: bevy::asset::Handle<bevy::gltf::Gltf>,
         /// Relative VFX spec path.
         vfx_spec: String,
         /// Must be `"gltf2"`.
@@ -402,6 +398,8 @@ struct GameAssetsWire {
     #[serde(default)]
     sprite_atlas: Option<GameSpriteAtlasWire>,
     #[serde(default, deserialize_with = "sprite::present")]
+    motions: Option<Vec<super::motion::GameMotionSet>>,
+    #[serde(default, deserialize_with = "sprite::present")]
     impacts: Option<GameFileRecord>,
     #[serde(default, deserialize_with = "sprite::present")]
     ui_tokens: Option<GameFileRecord>,
@@ -432,6 +430,8 @@ pub struct AshfoxGameManifest {
     pub assets: Vec<GameAssetEntry>,
     /// Optional lazy response table relative to this manifest.
     pub impacts: Option<GameFileRecord>,
+    /// Mesh-free motion files, loaded only by explicit request.
+    pub motions: Vec<super::motion::GameMotionSet>,
     /// Optional UI sidecar, relative to this manifest.
     pub ui_tokens: Option<GameFileRecord>,
     /// File records for shared textures, including baked font pages.
@@ -994,6 +994,16 @@ pub fn parse_game_manifest(
         validate_entry(owner, entry, &label, &mut worlds)?;
         resolved_dependencies.insert(id.clone(), deps);
     }
+    if wire.motions.as_ref().is_some_and(Vec::is_empty) {
+        return Err(invalid("empty motion table"));
+    }
+    let motions = wire.motions.unwrap_or_default();
+    super::motion::validate(
+        &motions,
+        &wire.assets,
+        owner,
+        wire.shared_textures.as_deref().unwrap_or_default(),
+    )?;
     let blocks = check_state_links(&wire.assets)?;
     for entry in worlds.values_mut() {
         entry.blocks = blocks.clone();
@@ -1003,6 +1013,7 @@ pub fn parse_game_manifest(
         format: wire.format,
         version: wire.version,
         assets: wire.assets,
+        motions,
         impacts: wire.impacts,
         ui_tokens: wire.ui_tokens,
         shared_textures: wire.shared_textures.unwrap_or_default(),
@@ -1028,49 +1039,13 @@ async fn verified_model(
     Ok(bytes)
 }
 
-#[cfg(feature = "client")]
-async fn bind_effects(
-    pack: &mut AshfoxGameManifest,
-    context: &mut LoadContext<'_>,
-) -> Result<(), AshfoxManifestError> {
-    for entry in &mut pack.assets {
-        let GameAssetEntry::Vfx {
-            id,
-            model,
-            files,
-            loaded,
-            ..
-        } = entry
-        else {
-            continue;
-        };
-        let i = files
-            .iter()
-            .position(|f| &f.path == model)
-            .ok_or_else(|| invalid(format!("missing effect {model}")))?;
-        let path = &pack.resolved_dependencies[id][i];
-        let bytes = verified_model(context, path, &files[i]).await?;
-        let normalized = crate::normalize_glb(&bytes, &path.to_string(), &Default::default())
-            .map_err(|e| invalid(e.to_string()))?;
-        let mut reader = bevy::asset::io::VecReader::new(normalized.bytes);
-        let asset = context
-            .load_builder()
-            .load_value_from_reader::<bevy::gltf::Gltf>(path.clone_owned(), &mut reader)
-            .await
-            .map_err(|e| invalid(format!("{path}: {e}")))?;
-        *loaded = context.add_loaded_labeled_asset(format!("effect/{}", id.as_str()), asset);
-    }
-    Ok(())
-}
-
 pub(super) async fn load_bound_pack(
     bytes: &[u8],
     owner: &AssetPath<'_>,
     context: &mut LoadContext<'_>,
 ) -> Result<AshfoxGameManifest, AshfoxManifestError> {
     let mut pack = parse_game_manifest(bytes, owner)?;
-    #[cfg(feature = "client")]
-    bind_effects(&mut pack, context).await?;
+
     if pack.blocks.iter().all(PackBlock::ready) {
         return Ok(pack);
     }

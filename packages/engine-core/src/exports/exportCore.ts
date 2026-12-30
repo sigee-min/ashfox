@@ -44,6 +44,8 @@ export {
   SPRITE_ATLAS_FORMAT,
   SPRITE_ATLAS_UV_ORIGIN,
   SPRITE_ATLAS_VERSION,
+  motionDependency,
+  type GameMotionSet,
   type GameAssetWire,
   type GameSoundVariant,
   GAME_WIRE_LIMITS,

@@ -197,6 +197,7 @@ const lowerBones = (
   boneLayouts: ReadonlyMap<string, AssetExactFrame>,
   rigPath: string,
   diagnostics: AssetDiagnostic[],
+  shared: boolean,
 ) => {
   const lowered: BoneNode[] = [];
   const ids = Object.keys(rig.joints).sort(compareText);
@@ -229,6 +230,7 @@ const lowerBones = (
       id: id as EntityId,
       kind: 'bone',
       ...jointBinding(joint),
+      ...(shared && { motionChannels: [...joint.channels].sort(compareText) }),
       ...(parentId === null && rig.masks.length && { masks: rig.masks }),
       ...(joint.limits && { limits: joint.limits }),
       name: id,
@@ -769,7 +771,14 @@ export const lowerAssetRigAndMotions = (
   const rig = skeleton.rig;
   const rigPath = hir.modules[rig.symbol.modulePath]?.path ?? hir.rootPath;
   try {
-    const plan = lowerBones(rig, skeleton, ir.boneLayouts, rigPath, diagnostics);
+    const plan = lowerBones(
+      rig,
+      skeleton,
+      ir.boneLayouts,
+      rigPath,
+      diagnostics,
+      ir.motions.some((m) => m.motionSet),
+    );
     const reference = skeleton.reference && hir.skeletons[skeleton.reference.key];
     const offset = (frame: AssetExactFrame): Vec3 => [
       fractionToFloat(frame.origin[0]),
@@ -827,7 +836,11 @@ export const lowerAssetRigAndMotions = (
         expressionSpecsByClipId,
       );
       if (!clip) continue;
-      clips.push({ ...clip, actions: byClip[clip.id]! });
+      clips.push({
+        ...clip,
+        ...(motion.motionSet && { motionSet: motion.motionSet }),
+        actions: byClip[clip.id]!,
+      });
     }
     if (diagnostics.length > 0) return failed();
     return deepFreeze({

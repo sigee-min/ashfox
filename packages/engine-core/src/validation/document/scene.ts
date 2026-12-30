@@ -165,6 +165,8 @@ const validateBoneFields = (
       expectLiteral(m.mode, ['override', 'additive'], p + '.mode', context);
       expectStringArray(m.joints, p + '.joints', context);
     });
+  if (hasOwn(record, 'motionChannels'))
+    expectStringArray(record.motionChannels, path + '.motionChannels', context);
   if (hasOwn(record, 'aimWeight'))
     expectFiniteNumber(record.aimWeight, `${path}.aimWeight`, context);
   if (hasOwn(record, 'lookWeight'))
@@ -245,6 +247,7 @@ const NODE_SPECS: Readonly<
       'locomotion',
       'attachment',
       'limits',
+      'motionChannels',
       'aimWeight',
       'lookWeight',
       'leaf',
