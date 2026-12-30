@@ -1,10 +1,7 @@
 import { errorDiagnostic, type WorkspaceDiagnostic } from '../diagnostic';
 import type { WorkspaceParsedImport, WorkspacePackage } from '../contract';
 import { type NodeRef, type PackageIndex } from './contract';
-import { normalizeLogicalPath } from '../path';
-import { resolveAssetRef } from '../pbrAssets';
-
-export { resolveAssetRef };
+import { joinRelativePath, normalizeLogicalPath } from '../path';
 
 interface PackageSpecifier {
   readonly packageName: string;
@@ -19,26 +16,13 @@ const isNormalizedRelativeSpecifier = (specifier: string): boolean =>
   !specifier.endsWith('/') &&
   specifier.normalize('NFC') === specifier;
 
-/** Applies relative segments to the importer directory; undefined escapes the root. */
-const applySegments = (importer: string, specifier: string): string | undefined => {
-  const base = importer.split('/');
-  base.pop();
-  for (const segment of specifier.split('/')) {
-    if (segment === '' || segment === '.') continue;
-    if (segment !== '..') base.push(segment);
-    else if (base.length === 0) return undefined;
-    else base.pop();
-  }
-  return base.join('/');
-};
-
 const relativeTargetPath = (
   importer: string,
   specifier: string,
   root: string,
 ): string | undefined => {
   if (!isNormalizedRelativeSpecifier(specifier)) return undefined;
-  const result = applySegments(importer, specifier);
+  const result = joinRelativePath(importer, specifier);
   if (result === undefined) return undefined;
   if (root.length > 0 && !result.startsWith(`${root}/`)) return undefined;
   try {

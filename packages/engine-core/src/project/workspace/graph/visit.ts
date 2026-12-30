@@ -8,12 +8,7 @@ import {
   type Sha256Digest,
   type WorkspaceFile,
 } from '../contract';
-import {
-  errorDiagnostic,
-  errorMessage,
-  type SourceRef,
-  type WorkspaceReadResult,
-} from '../diagnostic';
+import type { SourceRef, WorkspaceReadResult } from '../diagnostic';
 import {
   computeEntryBuildKey,
   computeModuleInterfaceHash,
@@ -33,17 +28,11 @@ import {
   type WorkspaceSourceParseCache,
 } from '../graphSource';
 import { createWorkspaceCompilationClosure, type WorkspaceCompilationClosure } from '../closure';
-import {
-  indexWorkspacePbrAssets,
-  projectPbrAssetDigests,
-  type WorkspacePbrAsset,
-} from '../pbrAssets';
-import { resolveAssetRef } from './resolve';
+import { projectPbrAssetDigests, resolveAssetRef, type WorkspacePbrAsset } from '../pbrAssets';
 import type {
   NodeRef,
   PackageIndex,
   WorkspaceEntryBuild,
-  WorkspaceEntrySelector,
   WorkspaceGraphEdge,
   WorkspaceGraphNode,
 } from './contract';
@@ -73,7 +62,7 @@ const closureProjection = (
   entry: NodeRef,
   nodes: readonly WorkspaceGraphNode[],
   edges: readonly WorkspaceGraphEdge[],
-  assets?: readonly WorkspacePbrAsset[],
+  assets: readonly WorkspacePbrAsset[],
 ): unknown => ({
   format: 'ashfox-entry-closure',
   version: 1,
@@ -109,7 +98,7 @@ const closureProjection = (
       specifier: edge.specifier,
       alias: edge.alias,
     })),
-  ...(assets?.length ? { assets: projectPbrAssetDigests(assets) } : {}),
+  ...(assets.length ? { assets: projectPbrAssetDigests(assets) } : {}),
 });
 
 const buildVisitedNode = (
@@ -188,13 +177,11 @@ export const visitEntryNode = (
 /** Seals closure hash, build key, and semantic compilation closure for a traversed entry. */
 export const finalizeEntryCompilation = (
   snapshot: WorkspaceCompilationSnapshot,
-  selector: WorkspaceEntrySelector,
   root: NodeRef,
-  entryPath: string,
   nodes: readonly WorkspaceGraphNode[],
   importEdges: readonly WorkspaceGraphEdge[],
 ): WorkspaceReadResult<WorkspaceEntryCompilation> => {
-  const assetsByPath = indexWorkspacePbrAssets(snapshot.workspace.assets);
+  const assetsByPath = new Map(snapshot.workspace.assets?.map((asset) => [asset.path, asset]));
   const referencedMap = new Map<string, WorkspacePbrAsset>();
   for (const node of nodes) {
     const state = snapshot.cache.states.get(keyFor(node.packageName, node.path));
@@ -220,34 +207,20 @@ export const finalizeEntryCompilation = (
   ) as Sha256Digest;
   const buildKey = computeEntryBuildKey(closureHash);
   const build = Object.freeze({
-    packageName: selector.packageName,
-    entryName: selector.entryName,
-    entryPath,
+    packageName: root.packageName,
+    entryName: root.name,
+    entryPath: root.path,
     closureHash,
     buildKey,
     compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
     nodes: Object.freeze(nodes),
     edges: Object.freeze(importEdges),
   });
-  try {
-    const closure = createWorkspaceCompilationClosure(
-      root,
-      // Implicit dependency edges attest the build, but introduce no lexical symbols.
-      { ...build, edges: build.edges.filter((edge) => edge.alias !== null) },
-      snapshot.cache.states,
-      snapshot.indexes,
-      referencedAssets,
-    );
-    return { ok: true, value: Object.freeze({ build, closure }) };
-  } catch (error) {
-    return {
-      ok: false,
-      diagnostics: Object.freeze([
-        errorDiagnostic(
-          'workspace.closure.invalid',
-          errorMessage(error, 'Selected workspace closure is invalid.'),
-        ),
-      ]),
-    };
-  }
+  const closure = createWorkspaceCompilationClosure(
+    root,
+    build,
+    snapshot.cache.states,
+    snapshot.indexes,
+  );
+  return { ok: true, value: Object.freeze({ build, closure }) };
 };

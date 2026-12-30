@@ -1,6 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { lexProgramSource, type ProgramToken } from '../program/syntax/lex';
 
+import { joinRelativePath } from '../workspace/path';
 import type { VirtualLibraryDescriptor, VirtualModuleDescription } from './contract';
 import { parseModuleHeader, projectModuleDescription, projectSourceImports } from './projection';
 
@@ -38,20 +39,8 @@ export const isLibraryAssetPath = (path: string): boolean =>
 
 export const resolveImportPath = (ownerPath: string, specifier: string): string | null => {
   if (!specifier.startsWith('./') && !specifier.startsWith('../')) return null;
-  if (!specifier.endsWith(ASHFOX_EXT) || /[\\\x00-\x1f]/u.test(specifier)) return null;
-  const parts = ownerPath.split('/').slice(0, -1);
-  for (const segment of specifier.split('/')) {
-    if (segment === '.') continue;
-    if (segment === '..') {
-      if (parts.length === 0) return null;
-      parts.pop();
-    } else if (!segment) {
-      return null;
-    } else {
-      parts.push(segment);
-    }
-  }
-  return parts.length > 0 ? parts.join('/') : null;
+  if (!specifier.endsWith(ASHFOX_EXT) || /[\\\x00-\x1f]|\/\//u.test(specifier)) return null;
+  return joinRelativePath(ownerPath, specifier) || null;
 };
 
 const lexSourceTokens = (source: string): readonly ProgramToken[] =>
