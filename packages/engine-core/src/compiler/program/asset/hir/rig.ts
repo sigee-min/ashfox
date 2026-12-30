@@ -719,7 +719,7 @@ export const buildSkeleton = (s: LowerScope, entry: AssemblyEntry): TypedSkeleto
 
 // ── Asset assembly ───────────────────────────────────────────────────────────────────────────
 
-type AssemblyInstance = Readonly<{ use: AssetAssemblyUse; component: TypedComponent }>;
+type AssemblyInstance = Readonly<{ span: SourceSpan; ports: readonly TypedPort[] }>;
 
 const bindSurface = (
   s: LowerScope,
@@ -899,27 +899,8 @@ const buildAssemblyUse = (
         'asset.missing-port-binding',
         `Required component port "${port.id}" must be bound by the assembly.`,
       );
-  instances.set(use.id, { use, component: comp });
+  instances.set(use.id, { span: use.span, ports: comp.ports });
   return { component: comp.symbol, id: use.id, parameters, portBindings, span: use.span };
-};
-
-const resolveConnSource = (
-  from: readonly string[],
-  instances: ReadonlyMap<string, AssemblyInstance>,
-  rig: TypedRigContract,
-) => {
-  if (from[0] === 'skeleton') {
-    const sk = rig.sockets[from[1]!];
-    return { inst: null, type: sk?.contract, cap: sk?.capacity, skelMissing: sk === undefined };
-  }
-  const inst = instances.get(from[0]!) ?? null;
-  const sp = inst?.component.ports.find((p) => p.id === from[1]);
-  return {
-    inst,
-    type: sp?.domain === 'socket' && sp.direction === 'provides' ? sp.type : undefined,
-    cap: sp?.capacity,
-    skelMissing: false,
-  };
 };
 
 const checkRequiredSockets = (
@@ -928,14 +909,14 @@ const checkRequiredSockets = (
   requiredConnected: ReadonlySet<string>,
 ) => {
   for (const [id, item] of instances)
-    for (const port of item.component.ports)
+    for (const port of item.ports)
       if (
         port.domain === 'socket' &&
         port.direction === 'requires' &&
         !requiredConnected.has(`${id}.${port.id}`)
       )
         s.issue(
-          item.use.span,
+          item.span,
           'asset.missing-socket-connection',
           'Every required socket port needs exactly one provider connection.',
         );
@@ -949,8 +930,16 @@ const buildAssemblyConnections = (
 ): readonly TypedAssemblyConnection[] => {
   const connections: TypedAssemblyConnection[] = [];
   const requiredConnected = new Set<string>();
-  const providerUseCount = new Map<string, number>();
-  const edges = new Map<string, Set<string>>();
+  const usedProviders = new Set<string>();
+  const socketPort = (endpoint: readonly string[], direction: TypedPort['direction']) => {
+    if (direction === 'provides' && endpoint[0] === 'skeleton') {
+      const socket = rig.sockets[endpoint[1]!];
+      return socket && { type: socket.contract, capacity: socket.capacity };
+    }
+    const port = instances.get(endpoint[0]!)?.ports.find((p) => p.id === endpoint[1]);
+    return port?.domain === 'socket' && port.direction === direction ? port : undefined;
+  };
+  const edges = nullRecord<Set<string>>();
   for (const item of decl.connections) {
     const [from, to] = [item.from.segments, item.to.segments];
     if (from.length !== 2 || to.length !== 2) {
@@ -961,8 +950,8 @@ const buildAssemblyConnections = (
       );
       continue;
     }
-    const targetPort = instances.get(to[0]!)?.component.ports.find((p) => p.id === to[1]);
-    if (targetPort?.domain !== 'socket' || targetPort.direction !== 'requires') {
+    const targetPort = socketPort(to, 'requires');
+    if (!targetPort) {
       s.issue(
         item.span,
         'asset.socket-direction',
@@ -970,8 +959,8 @@ const buildAssemblyConnections = (
       );
       continue;
     }
-    const src = resolveConnSource(from, instances, rig);
-    if (src.skelMissing && targetPort.type.socketRole === 'armor') {
+    const provider = socketPort(from, 'provides');
+    if (from[0] === 'skeleton' && !provider && targetPort.type.socketRole === 'armor') {
       s.issue(
         item.span,
         'armor.unsupported-slot',
@@ -979,7 +968,7 @@ const buildAssemblyConnections = (
       );
       continue;
     }
-    if (src.type?.key !== targetPort.type.key || !isMountRole(src.type.socketRole)) {
+    if (provider?.type.key !== targetPort.type.key || !isMountRole(provider.type.socketRole)) {
       s.issue(
         item.span,
         'asset.socket-mismatch',
@@ -994,20 +983,15 @@ const buildAssemblyConnections = (
       'asset.socket-cardinality',
       'Every required socket endpoint must connect exactly once.',
     );
-    const providerKey = from.join('.');
-    const count = (providerUseCount.get(providerKey) ?? 0) + 1;
-    providerUseCount.set(providerKey, count);
-    if (src.cap === 'one' && count > 1)
-      s.issue(
+    if (provider.capacity === 'one')
+      s.unique(
+        usedProviders,
+        from.join('.'),
         item.span,
         'asset.socket-cardinality',
         'A one-capacity provider cannot feed multiple required endpoints.',
       );
-    if (src.inst) {
-      let targets = edges.get(from[0]!);
-      if (!targets) edges.set(from[0]!, (targets = new Set()));
-      targets.add(to[0]!);
-    }
+    if (from[0] !== 'skeleton') (edges[from[0]!] ??= new Set()).add(to[0]!);
     connections.push({
       fromInstance: from[0]!,
       fromPort: from[1]!,
@@ -1019,7 +1003,7 @@ const buildAssemblyConnections = (
   checkRequiredSockets(s, instances, requiredConnected);
   checkGraphAcyclic(
     instances.keys(),
-    (id) => edges.get(id) ?? [],
+    (id) => edges[id] ?? [],
     (id) =>
       s.issue(
         connections.find((c) => c.toInstance === id)?.span ?? decl.span,
