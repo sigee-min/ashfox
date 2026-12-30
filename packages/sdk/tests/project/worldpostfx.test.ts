@@ -697,15 +697,15 @@ export async function run({ worldMeta, weatherTint }) {
   // and at +17.5 stops separates loss before fp16 storage from lost diffuse transport.
   const lamp = new THREE.PointLight(0xffffff);
   lamp.position.set(-1,1,0); aoSc.add(lamp);
-  const probe = (exposureEv, intensity, gtao, bloom=false, ssr=false) => {
+  const probe = (exposureEv, intensity, gtao, bloom=false, ssr=false, cameraCut=true) => {
     lamp.intensity = intensity;
-    graph.render(aoSc, aoCam, { exposureEv, cameraCut:true, taa:false, passes:{gtao, ssr, bloom, agx:false} });
+    graph.render(aoSc, aoCam, { exposureEv, cameraCut, taa:false, passes:{gtao, ssr, bloom, agx:false} });
   };
-  const patch = (ev, power, bounce) => {
-    probe(ev,power,bounce);
+  const patch = (ev, power, bounce, cut=true, width=2) => {
+    probe(ev,power,bounce,false,false,cut);
     const { scene, sceneLit } = (graph as any).pipe.targets;
-    const buf = new Uint16Array(16);
-    renderer.readRenderTargetPixels(bounce ? sceneLit : scene,38,8,2,2,buf);
+    const buf = new Uint16Array(width*8);
+    renderer.readRenderTargetPixels(bounce ? sceneLit : scene,38,8,width,2,buf);
     const red = [...buf.filter((_,i)=>i%4===0)].map(THREE.DataUtils.fromHalfFloat);
     ok(red.every(Number.isFinite),'Three cave '+[revision,ev,power,bounce,red]);
     return red;
@@ -714,6 +714,14 @@ export async function run({ worldMeta, weatherTint }) {
   const indirect=patch(17.5,power,true), dark=patch(17.5,0,true);
   ok(cave.every((v,i)=> v === noon[i] && v >= 2**-14 && indirect[i] > v && dark[i] === 0),
     'Three #4673 floor (38,8) 2x2 expected noon=cave>0, bounce>direct, dark=0 '+JSON.stringify({revision,noon,cave,indirect,dark}));
+  // An odd-width lighting grid must keep the receiver lit across both phases and a cut.
+  renderer.setSize(66,48);
+  const oddDirect = patch(0,1,false,true,24);
+  for (const cut of [true,false,false,true]) {
+    const lit = patch(0,1,true,cut,24);
+    ok(lit.every((v,i)=>v>=oddDirect[i]) && lit.some((v,i)=>v>oddDirect[i]), 'Lost diffuse bounce '+JSON.stringify({cut,oddDirect,lit}));
+  }
+  renderer.setSize(64,48);
   aoMat.roughness=.34;
   const bulb = new THREE.Mesh(new THREE.BoxGeometry(.25,.25,.25), new THREE.MeshStandardMaterial({emissive:0xffffff,emissiveIntensity:16}));
   bulb.position.set(-1,1,-2); aoSc.add(bulb);

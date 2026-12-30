@@ -136,7 +136,6 @@ export class PostScreenLightingPass {
         uMaterialTex: { value: this.fallbackTex },
         uEmissiveTex: { value: this.fallbackTex },
         uAxis: { value: this.axisX },
-        uTexelSize: { value: this.ssrTexelTmp },
       },
       depthTest: false,
       depthWrite: false,
