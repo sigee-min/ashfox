@@ -277,8 +277,7 @@
       "cognitive": 99
     },
     "packages/library/sdk/three/core/worldParticles.ts::createWorldParticlesController": {
-      "lines": 336,
-      "cognitive": 92
+      "cognitive": 57
     },
     "packages/library/sdk/three/core/worldParticles.ts::cullAmbientEmitters": {
       "cognitive": 85

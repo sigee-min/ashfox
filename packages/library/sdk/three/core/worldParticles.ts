@@ -8,8 +8,6 @@ import {
   effectRules,
   AMBIENT_EMITTER_SHAPES,
   AMBIENT_SPRITE_SHAPES,
-  type AmbientPresetId,
-  type AmbientPresetRule,
   type AmbientSpriteShape,
   type AmbientTuningSpec,
   type WorldAmbientPreset,
@@ -20,15 +18,6 @@ import type { WorldAmbientEmitter } from '../../spec/ambient';
 import { threeAdapter } from './adapter';
 import { lifeHash, type LifeGroundPoint } from './worldLifeWalk';
 import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
-
-const AMBIENT_ENGINE_KINEMATICS = Object.freeze(
-  Object.fromEntries(
-    (Object.keys(effectRules) as (keyof typeof effectRules)[]).map((id) => [
-      id,
-      effectRules[id].motion,
-    ]),
-  ) as Record<AmbientPresetId, AmbientPresetRule['motion']>,
-);
 
 /** Single-authority shared particle budget coordinating ambient emitters and weather VFX. */
 export interface WorldParticleBudget {
@@ -139,7 +128,6 @@ const PARTICLE_WIND_BLEND_S = 2.5;
 const PARTICLE_CALM_WIND: LifeGroundPoint = { x: 0.7, z: 0.3 };
 
 interface PackedAmbientEmitter {
-  readonly row: number;
   readonly bucketIndex: number;
   readonly priority: 0 | 1;
   readonly weatherGate: string;
@@ -163,30 +151,17 @@ interface PackedAmbientEmitter {
 }
 
 interface ParticleBucket {
-  geometry: THREE.InstancedBufferGeometry;
-  readonly material: THREE.ShaderMaterial;
-  readonly mesh: THREE.Mesh;
+  readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   readonly maxPossible: number;
-  capacity: number;
-  metaArray: Float32Array;
-  metaAttr: THREE.InstancedBufferAttribute;
-}
-
-interface ParticleSharedUniforms {
-  readonly time: WorldFrameClock;
-  readonly wind: { readonly value: THREE.Vector2 };
-  readonly skyTint: { readonly value: THREE.Vector3 };
-  readonly emitterTex: { readonly value: THREE.DataTexture };
-  readonly emitterTexSize: { readonly value: THREE.Vector2 };
+  dirty: boolean;
 }
 
 interface ParticleRuntimeScratch {
+  drawCalls: number;
   readonly desired: Int32Array;
   readonly alloc: Int32Array;
   readonly prevAlloc: Int32Array;
   readonly distScale: Float32Array;
-  readonly bucketDirty: Uint8Array;
-  readonly bucketCursor: Int32Array;
   readonly frustumPlanes: Float64Array;
   readonly modelView: THREE.Matrix4;
   readonly lastCameraWorld: THREE.Matrix4;
@@ -207,10 +182,16 @@ function packAmbientEmitter(
   bucketIndex: number,
   emitter: WorldAmbientEmitter,
   preset: WorldAmbientPreset,
-  kinematics: AmbientPresetRule['motion'],
   tuning: AmbientTuningSpec,
   c: THREE.Color,
 ): PackedAmbientEmitter {
+  const { motion: kinematics, weather } =
+    preset.initSpeedY === undefined
+      ? effectRules[emitter.preset]
+      : {
+          motion: { initSpeedY: preset.initSpeedY, spreadSpeed: preset.spreadSpeed! },
+          weather: preset.condition ?? '',
+        };
   const isPoint = emitter.shape === 'point';
   const radius = emitter.radius ?? tuning.pointRadiusM;
   const [minX, minY, minZ] = isPoint ? emitter.position : emitter.min;
@@ -279,13 +260,9 @@ function packAmbientEmitter(
     ),
   );
   return {
-    row,
     bucketIndex,
     priority: isPoint ? 0 : 1,
-    weatherGate:
-      preset.initSpeedY === undefined
-        ? effectRules[emitter.preset].weather
-        : (preset.condition ?? ''),
+    weatherGate: weather,
     stages: preset.stages && new Set(preset.stages),
     level: 0,
     baseCount: isPoint
@@ -320,20 +297,9 @@ function packAmbientEmitter(
   };
 }
 
-function createParticleGeometry(capacity: number): {
-  readonly geometry: THREE.InstancedBufferGeometry;
-  readonly metaArray: Float32Array;
-  readonly metaAttr: THREE.InstancedBufferAttribute;
-  readonly capacity: number;
-} {
-  const geometry = particleQuad();
-  const safeCap = Math.max(1, capacity);
-  const metaArray = new Float32Array(safeCap * 2);
-  const metaAttr = new THREE.InstancedBufferAttribute(metaArray, 2);
-  metaAttr.setUsage(THREE.DynamicDrawUsage);
-  geometry.setAttribute('aInstanceMeta', metaAttr);
-  geometry.instanceCount = 0;
-  return { geometry, metaArray, metaAttr, capacity: safeCap };
+function createParticleGeometry(capacity: number) {
+  const meta = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, capacity) * 2), 2);
+  return particleQuad().setAttribute('aInstanceMeta', meta.setUsage(THREE.DynamicDrawUsage));
 }
 
 function distributeParticleBudget(
@@ -552,17 +518,18 @@ function syncParticleBuckets(
   emitterTex: THREE.DataTexture,
   scratch: ParticleRuntimeScratch,
 ): number {
-  scratch.bucketDirty.fill(0);
-  scratch.bucketCursor.fill(0);
   let texChanged = false;
   let activeEmitters = 0;
   for (let i = 0; i < packed.length; i += 1) {
     const count = scratch.alloc[i]!;
-    if (count > 0) activeEmitters += 1;
     const em = packed[i]!;
     if (count !== scratch.prevAlloc[i]) {
       scratch.prevAlloc[i] = count;
-      if (em.bucketIndex < buckets.length) scratch.bucketDirty[em.bucketIndex] = 1;
+      const bucket = buckets[em.bucketIndex];
+      if (bucket) {
+        bucket.dirty = true;
+        bucket.mesh.geometry.instanceCount = 0;
+      }
     }
     const alphaIdx = i * PARTICLE_TEX_COLS * 4 + 26;
     const nextAlpha = count > 0 ? scratch.distScale[i]! : 0;
@@ -576,30 +543,160 @@ function syncParticleBuckets(
   for (let i = 0; i < packed.length; i += 1) {
     const count = scratch.alloc[i]!;
     if (count <= 0) continue;
-    const em = packed[i]!;
-    const b = em.bucketIndex;
-    if (scratch.bucketDirty[b] === 0) continue;
-    const bucket = buckets[b]!;
-    const arr = bucket.metaArray;
-    let cursor = scratch.bucketCursor[b]!;
-    for (let k = 0; k < count && cursor < bucket.capacity; k += 1) {
-      const off = cursor * 2;
-      arr[off] = em.row;
-      arr[off + 1] = k;
-      cursor += 1;
+    activeEmitters += 1;
+    const bucket = buckets[packed[i]!.bucketIndex]!;
+    if (!bucket.dirty) continue;
+    const geometry = bucket.mesh.geometry;
+    const meta = geometry.getAttribute('aInstanceMeta');
+    const start = geometry.instanceCount;
+    geometry.instanceCount = Math.min(start + count, meta.count);
+    for (let slot = start; slot < geometry.instanceCount; slot += 1) {
+      meta.setXY(slot, i, slot - start);
     }
-    scratch.bucketCursor[b] = cursor;
   }
 
-  for (let b = 0; b < buckets.length; b += 1) {
-    if (scratch.bucketDirty[b] === 0) continue;
-    const bucket = buckets[b]!;
-    const count = scratch.bucketCursor[b]!;
-    bucket.geometry.instanceCount = count;
-    bucket.mesh.visible = count > 0;
-    bucket.metaAttr.needsUpdate = true;
+  scratch.drawCalls = 0;
+  for (const bucket of buckets) {
+    const { mesh } = bucket;
+    if (bucket.dirty) {
+      bucket.dirty = false;
+      mesh.visible = mesh.geometry.instanceCount > 0;
+      mesh.geometry.getAttribute('aInstanceMeta').needsUpdate = true;
+    }
+    if (mesh.visible && mesh.geometry.instanceCount > 0) scratch.drawCalls += 1;
   }
   return activeEmitters;
+}
+
+function createAmbientDraws(
+  source: readonly WorldAmbientEmitter[],
+  tuning: AmbientTuningSpec,
+  tierSpec: LookQualitySpec,
+  presets?: WorldAmbientPresetMap,
+) {
+  const group = new THREE.Group();
+  group.name = 'ashfoxWorldParticles';
+
+  const ordered = [
+    ...source.filter((e) => e.shape === 'point'),
+    ...source.filter((e) => e.shape !== 'point'),
+  ];
+  const emitterCount = ordered.length;
+  const emittersPerRow = Math.min(
+    PARTICLE_MAX_EMITTERS_PER_ROW,
+    Math.max(1, Math.ceil(emitterCount / PARTICLE_TARGET_ROWS)),
+  );
+  const texWidth = emittersPerRow * PARTICLE_TEX_COLS;
+  const texHeight = Math.max(1, Math.ceil(emitterCount / emittersPerRow));
+  const texData = new Float32Array(texWidth * texHeight * 4);
+  const emitterTex = new THREE.DataTexture(
+    texData,
+    texWidth,
+    texHeight,
+    THREE.RGBAFormat,
+    THREE.FloatType,
+  );
+  const bucketSpecs: {
+    sprite: AmbientSpriteShape;
+    blend: AmbientBlendMode;
+    maxPossible: number;
+  }[] = [];
+  const bucketLookup = new Map<string, number>();
+  const packed: PackedAmbientEmitter[] = [];
+  const colorScratch = new THREE.Color();
+  for (let i = 0; i < emitterCount; i += 1) {
+    const em = ordered[i]!;
+    const preset = presets?.[em.preset];
+    if (!preset) {
+      emitterTex.dispose();
+      throw new Error(`Ashfox world particles: missing resolved ambient preset "${em.preset}"`);
+    }
+    const key = `${preset.sprite}:${preset.blend}`;
+    let bIdx = bucketLookup.get(key);
+    if (bIdx === undefined) {
+      bIdx = bucketSpecs.length;
+      bucketLookup.set(key, bIdx);
+      bucketSpecs.push({
+        sprite: preset.sprite,
+        blend: preset.blend,
+        maxPossible: 0,
+      });
+    }
+    const item = packAmbientEmitter(texData, i, bIdx, em, preset, tuning, colorScratch);
+    packed.push(item);
+    bucketSpecs[bIdx]!.maxPossible += item.baseCount;
+  }
+  emitterTex.needsUpdate = true;
+
+  const shaders = threeAdapter().shaders;
+  const vertexShader = `${shaders.particlesHeader(tuning)}${shaders.worldParticlesVert}`;
+  const fragmentShader = shaders.worldParticlesFrag;
+  const atlas = new THREE.DataTexture(
+    particleAtlas(),
+    AMBIENT_CELL_SIZE,
+    AMBIENT_CELL_SIZE * AMBIENT_SPRITE_SHAPES.length,
+  );
+  atlas.minFilter = atlas.magFilter = THREE.LinearFilter;
+  atlas.needsUpdate = true;
+  const releaseTextures = () => {
+    atlas.dispose();
+    emitterTex.dispose();
+  };
+  particleTextureRelease.set(group, releaseTextures);
+  const uniforms = {
+    uTime: new WorldFrameClock(tuning.particlePeriodS),
+    uWind: {
+      value: new THREE.Vector2(PARTICLE_CALM_WIND.x, PARTICLE_CALM_WIND.z),
+    },
+    uSkyTint: { value: new THREE.Vector3(1, 1, 1) },
+    uEmitterTex: { value: emitterTex },
+    uEmitterTexSize: { value: new THREE.Vector2(texWidth, texHeight) },
+  };
+  const buckets: ParticleBucket[] = [];
+  for (let i = 0; i < bucketSpecs.length && i < tierSpec.ambientDrawCallsMax; i += 1) {
+    const spec = bucketSpecs[i]!;
+    const isAdditive = spec.blend === 'additive';
+    const mesh = particleMesh(
+      createParticleGeometry(Math.min(tierSpec.ambientParticlesMax, spec.maxPossible)),
+      `ashfoxWorldParticles_${spec.sprite}_${spec.blend}`,
+      isAdditive ? 5 : 4,
+      isAdditive,
+      {
+        vertexShader,
+        fragmentShader,
+        uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uniforms, {
+          uSpriteShape: { value: AMBIENT_SPRITE_SHAPES.indexOf(spec.sprite) },
+          uParticleAtlas: { value: atlas },
+        }),
+      },
+    );
+    buckets.push({ mesh, maxPossible: spec.maxPossible, dirty: false });
+    group.add(mesh);
+  }
+  return {
+    group,
+    packed,
+    buckets,
+    texData,
+    emitterTex,
+    uniforms,
+    releaseTextures,
+  };
+}
+
+function fadeParticleStage(
+  packed: readonly PackedAmbientEmitter[],
+  timeStage: string,
+  delta: number,
+  snap: boolean,
+) {
+  let settled = true;
+  for (const em of packed) {
+    const target = !em.stages || em.stages.has(timeStage) ? 1 : 0;
+    em.level = snap ? target : em.level + Math.max(-delta, Math.min(delta, target - em.level));
+    if (em.level !== target) settled = false;
+  }
+  return settled ? timeStage : undefined;
 }
 
 /**
@@ -628,134 +725,17 @@ export function createWorldParticlesController(
     0.95,
     tuning.distanceFadeStartM / Math.max(1, tuning.distanceFadeEndM),
   );
-  const group = new THREE.Group();
-  group.name = 'ashfoxWorldParticles';
-
-  const source = emitters ?? [];
-  const ordered = [
-    ...source.filter((e) => e.shape === 'point'),
-    ...source.filter((e) => e.shape !== 'point'),
-  ];
-  const emitterCount = ordered.length;
-  const emittersPerRow = Math.min(
-    PARTICLE_MAX_EMITTERS_PER_ROW,
-    Math.max(1, Math.ceil(emitterCount / PARTICLE_TARGET_ROWS)),
-  );
-  const texWidth = emittersPerRow * PARTICLE_TEX_COLS;
-  const texHeight = Math.max(1, Math.ceil(emitterCount / emittersPerRow));
-  const texData = new Float32Array(texWidth * texHeight * 4);
-  const emitterTex = new THREE.DataTexture(
-    texData,
-    texWidth,
-    texHeight,
-    THREE.RGBAFormat,
-    THREE.FloatType,
-  );
-  const uniforms: ParticleSharedUniforms = {
-    time: new WorldFrameClock(tuning.particlePeriodS),
-    wind: {
-      value: new THREE.Vector2(PARTICLE_CALM_WIND.x, PARTICLE_CALM_WIND.z),
-    },
-    skyTint: { value: new THREE.Vector3(1, 1, 1) },
-    emitterTex: { value: emitterTex },
-    emitterTexSize: { value: new THREE.Vector2(texWidth, texHeight) },
-  };
-
-  const bucketSpecs: {
-    sprite: AmbientSpriteShape;
-    blend: AmbientBlendMode;
-    maxPossible: number;
-  }[] = [];
-  const bucketLookup = new Map<string, number>();
-  const packed: PackedAmbientEmitter[] = [];
-  const colorScratch = new THREE.Color();
-  const presets = options.presets;
-  for (let i = 0; i < emitterCount; i += 1) {
-    const em = ordered[i]!;
-    const preset = presets?.[em.preset];
-    if (!preset) {
-      emitterTex.dispose();
-      throw new Error(`Ashfox world particles: missing resolved ambient preset "${em.preset}"`);
-    }
-    const kinematics =
-      preset.initSpeedY === undefined
-        ? AMBIENT_ENGINE_KINEMATICS[em.preset]
-        : { initSpeedY: preset.initSpeedY, spreadSpeed: preset.spreadSpeed! };
-    const key = `${preset.sprite}:${preset.blend}`;
-    let bIdx = bucketLookup.get(key);
-    if (bIdx === undefined) {
-      bIdx = bucketSpecs.length;
-      bucketLookup.set(key, bIdx);
-      bucketSpecs.push({
-        sprite: preset.sprite,
-        blend: preset.blend,
-        maxPossible: 0,
-      });
-    }
-    const item = packAmbientEmitter(texData, i, bIdx, em, preset, kinematics, tuning, colorScratch);
-    packed.push(item);
-    bucketSpecs[bIdx]!.maxPossible += item.baseCount;
-  }
-  emitterTex.needsUpdate = true;
-
-  const shaders = threeAdapter().shaders;
-  const vertexShader = `${shaders.particlesHeader(tuning)}${shaders.worldParticlesVert}`;
-  const fragmentShader = shaders.worldParticlesFrag;
-  const atlas = new THREE.DataTexture(
-    particleAtlas(),
-    AMBIENT_CELL_SIZE,
-    AMBIENT_CELL_SIZE * AMBIENT_SPRITE_SHAPES.length,
-  );
-  atlas.minFilter = atlas.magFilter = THREE.LinearFilter;
-  atlas.needsUpdate = true;
-  const releaseTextures = () => {
-    atlas.dispose();
-    emitterTex.dispose();
-  };
-  particleTextureRelease.set(group, releaseTextures);
-  const buckets: ParticleBucket[] = [];
-  for (let i = 0; i < bucketSpecs.length && i < tierSpec.ambientDrawCallsMax; i += 1) {
-    const spec = bucketSpecs[i]!;
-    const { geometry, metaArray, metaAttr, capacity } = createParticleGeometry(
-      Math.min(tierSpec.ambientParticlesMax, spec.maxPossible),
-    );
-    const isAdditive = spec.blend === 'additive';
-    const mesh = particleMesh(
-      geometry,
-      `ashfoxWorldParticles_${spec.sprite}_${spec.blend}`,
-      isAdditive ? 5 : 4,
-      isAdditive,
-      { vertexShader, fragmentShader, uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog) },
-    );
-    Object.assign(mesh.material.uniforms, {
-      uTime: uniforms.time,
-      uWind: uniforms.wind,
-      uSkyTint: uniforms.skyTint,
-      uEmitterTex: uniforms.emitterTex,
-      uEmitterTexSize: uniforms.emitterTexSize,
-      uSpriteShape: { value: AMBIENT_SPRITE_SHAPES.indexOf(spec.sprite) },
-      uParticleAtlas: { value: atlas },
-    });
-    buckets.push({
-      geometry,
-      material: mesh.material,
-      mesh,
-      maxPossible: spec.maxPossible,
-      capacity,
-      metaArray,
-      metaAttr,
-    });
-    group.add(mesh);
-  }
+  const { group, packed, buckets, texData, emitterTex, uniforms, releaseTextures } =
+    createAmbientDraws(emitters ?? [], tuning, tierSpec, options.presets);
+  const emitterCount = packed.length;
   root.add(group);
 
   const scratch: ParticleRuntimeScratch = {
+    drawCalls: 0,
     desired: new Int32Array(emitterCount),
     alloc: new Int32Array(emitterCount),
     prevAlloc: new Int32Array(emitterCount).fill(-1),
     distScale: new Float32Array(emitterCount),
-    bucketDirty: new Uint8Array(buckets.length),
-    bucketCursor: new Int32Array(buckets.length),
     frustumPlanes: new Float64Array(24),
     modelView: new THREE.Matrix4(),
     lastCameraWorld: new THREE.Matrix4(),
@@ -771,28 +751,23 @@ export function createWorldParticlesController(
   };
 
   let snap = true;
-  let lastStageName = '';
+  let settledStage: string | undefined;
   let lastTint: readonly number[] | undefined;
-  let stageSettled = false;
   let hadSkyColor = false;
   const lastSkyColor = new THREE.Color();
   let disposed = false;
   let visibleEmitters = 0;
   let visibleParticles = 0;
-  let drawCalls = 0;
 
-  const syncTier = (nextTier: LookQualityTier): void => {
-    if (nextTier === tier) return;
-    tier = nextTier;
+  const syncTier = (): void => {
+    if (sharedBudget.tier === tier) return;
+    tier = sharedBudget.tier;
     tierSpec = STOCK_QUALITY[tier];
-    for (let b = 0; b < buckets.length; b += 1) {
-      const bucket = buckets[b]!;
-      const needed = Math.max(1, Math.min(tierSpec.ambientParticlesMax, bucket.maxPossible));
-      if (needed <= bucket.capacity) continue;
-      const oldGeometry = bucket.geometry;
-      const next = createParticleGeometry(needed);
-      Object.assign(bucket, next);
-      bucket.mesh.geometry = next.geometry;
+    for (const { mesh, maxPossible } of buckets) {
+      const needed = Math.min(tierSpec.ambientParticlesMax, maxPossible);
+      const oldGeometry = mesh.geometry;
+      if (needed <= oldGeometry.getAttribute('aInstanceMeta').count) continue;
+      mesh.geometry = createParticleGeometry(needed);
       oldGeometry.dispose();
     }
     scratch.prevAlloc.fill(-1);
@@ -812,16 +787,11 @@ export function createWorldParticlesController(
     );
     visibleParticles = propUsed + volUsed;
     visibleEmitters = syncParticleBuckets(packed, buckets, texData, emitterTex, scratch);
-    drawCalls = 0;
-    for (let b = 0; b < buckets.length; b += 1) {
-      const bucket = buckets[b]!;
-      if (bucket.mesh.visible && bucket.geometry.instanceCount > 0) drawCalls += 1;
-    }
   };
 
   const unsubscribeBudget = sharedBudget.subscribe(() => {
     if (disposed || emitterCount === 0) return;
-    syncTier(sharedBudget.tier);
+    syncTier();
     // Reuse the last demand even when a new tier requires fresh culling on the next frame.
     applyBudgetAllocation();
   });
@@ -831,7 +801,7 @@ export function createWorldParticlesController(
     setQuality(nextTier) {
       if (disposed) return;
       sharedBudget.setQuality(nextTier);
-      syncTier(sharedBudget.tier);
+      syncTier();
     },
     update(
       dt,
@@ -844,26 +814,18 @@ export function createWorldParticlesController(
       tint,
     ) {
       if (disposed) return;
-      if (sharedBudget.tier !== tier) syncTier(sharedBudget.tier);
+      syncTier();
       const step = dt > 0 && Number.isFinite(dt) ? (dt > 1 ? 1 : dt) : 0;
-      uniforms.time.advance(step);
-      const stageChanged = snap || lastStageName !== timeStage || !stageSettled;
+      uniforms.uTime.advance(step);
+      const stageChanged = snap || settledStage !== timeStage;
       if (stageChanged) {
         const delta = snap ? 1 : step / PARTICLE_STAGE_FADE_S;
-        stageSettled = true;
-        for (const em of packed) {
-          const target = !em.stages || em.stages.has(timeStage) ? 1 : 0;
-          em.level = snap
-            ? target
-            : em.level + Math.max(-delta, Math.min(delta, target - em.level));
-          if (em.level !== target) stageSettled = false;
-        }
-        lastStageName = timeStage;
+        settledStage = fadeParticleStage(packed, timeStage, delta, snap);
       }
-      if (snap || uniforms.wind.value.x !== wind.x || uniforms.wind.value.y !== wind.z) {
+      if (snap || uniforms.uWind.value.x !== wind.x || uniforms.uWind.value.y !== wind.z) {
         const windBlend = snap ? 1 : 1 - Math.exp(-step / PARTICLE_WIND_BLEND_S);
-        uniforms.wind.value.x += (wind.x - uniforms.wind.value.x) * windBlend;
-        uniforms.wind.value.y += (wind.z - uniforms.wind.value.y) * windBlend;
+        uniforms.uWind.value.x += (wind.x - uniforms.uWind.value.x) * windBlend;
+        uniforms.uWind.value.y += (wind.z - uniforms.uWind.value.y) * windBlend;
       }
       if (
         stageChanged ||
@@ -879,7 +841,7 @@ export function createWorldParticlesController(
           g = g * 0.55 + skyColor.g * lum * 0.45;
           b = b * 0.55 + skyColor.b * lum * 0.45;
         }
-        uniforms.skyTint.value.set(r, g, b);
+        uniforms.uSkyTint.value.set(r, g, b);
         hadSkyColor = Boolean(skyColor);
         if (skyColor) lastSkyColor.copy(skyColor);
       }
@@ -892,7 +854,7 @@ export function createWorldParticlesController(
           buckets.length,
           group,
           stageChanged,
-          uniforms.wind.value,
+          uniforms.uWind.value,
           weather,
           tierSpec.ambientDistanceM,
           fadeRatio,
@@ -906,13 +868,10 @@ export function createWorldParticlesController(
     },
     reset() {
       if (disposed) return;
-      uniforms.time.value = 0;
-      uniforms.wind.value.set(PARTICLE_CALM_WIND.x, PARTICLE_CALM_WIND.z);
-      uniforms.skyTint.value.set(1, 1, 1);
+      uniforms.uTime.value = 0;
+      uniforms.uWind.value.set(PARTICLE_CALM_WIND.x, PARTICLE_CALM_WIND.z);
+      uniforms.uSkyTint.value.set(1, 1, 1);
       snap = true;
-      lastStageName = '';
-      stageSettled = false;
-      hadSkyColor = false;
       scratch.prevAlloc.fill(-1);
       scratch.desired.fill(0);
       scratch.cullValid = false;
@@ -927,16 +886,16 @@ export function createWorldParticlesController(
         totalEmitters: emitterCount,
         visibleEmitters,
         visibleParticles,
-        drawCalls,
+        drawCalls: scratch.drawCalls,
       };
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       unsubscribeBudget();
-      for (const bucket of buckets) {
-        bucket.geometry.dispose();
-        bucket.material.dispose();
+      for (const { mesh } of buckets) {
+        mesh.geometry.dispose();
+        mesh.material.dispose();
       }
       releaseTextures();
       particleTextureRelease.delete(group);
