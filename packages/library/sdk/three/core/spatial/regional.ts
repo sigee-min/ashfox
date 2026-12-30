@@ -2,10 +2,12 @@ import type { SimulationModule } from '../../../spec/simulation';
 import { voxelInput, voxelResult } from '../../../spec/voxelRecords';
 import type { VoxelRuntime } from '../voxel/runtime';
 import type { VoxelContacts } from '../voxel/contacts';
-import type { SpatialInstance } from '../../../spec/spatial';
+import { connectedWater, measureAcousticRoom } from '../../../spec/acoustics';
+import type { SpatialInstance, SpatialPoint } from '../../../spec/spatial';
 import {
   regionalChunkKey,
   regionalTileKey,
+  type RegionalScene,
   type RegionalPlacement,
 } from '../../../spec/regionalIndex';
 import { readSpatial, spatialLeaf, spatialOwners, type SpatialBody } from '../../../spec/spatial';
@@ -185,6 +187,7 @@ export class RegionalSpatial extends SpatialWorld {
         if (!accepted) return 'unavailable';
       }
       for (const [key, [x, z]] of keys) {
+        this.cameraCells.delete(key);
         const data = rows.get(key);
         if (data) {
           this.publishCell(x, z, data);
@@ -353,38 +356,29 @@ export class RegionalSpatial extends SpatialWorld {
 
   private readonly cameraCells = new Map<string, [number, number]>();
   // A render camera can move outside the explicitly loaded gameplay ring.
-  // Pin only wet leaves touched by its point probe, including seam neighbours.
-  cameraMedium(origin: SpatialInstance['root']['pos']) {
+  // The six 24 m listener rays share the same bounded neighbourhood as the eye.
+  observeEnvironment(origin: SpatialInstance['root']['pos']) {
     if (this.closed || !origin.every(Number.isFinite)) return;
     const { tiles } = this.source.index;
-    const x0 = Math.ceil(origin[0] / this.side) - 1,
-      x1 = Math.floor(origin[0] / this.side);
-    const z0 = Math.ceil(origin[2] / this.side) - 1,
-      z1 = Math.floor(origin[2] / this.side);
+    const reach = Math.min(24, this.side * 0.5);
+    const x0 = Math.floor((origin[0] - reach) / this.side),
+      x1 = Math.floor((origin[0] + reach) / this.side);
+    const z0 = Math.floor((origin[2] - reach) / this.side),
+      z1 = Math.floor((origin[2] + reach) / this.side);
     for (const [x, z] of this.cameraCells.values())
       if (x < x0 || x > x1 || z < z0 || z > z1) this.evict(x, z);
     if (Math.max(Math.abs(x0), Math.abs(x1), Math.abs(z0), Math.abs(z1)) > 2147483647) return;
-    const cells: [number, number][] = [];
-    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) cells.push([x, z]);
-    if (
-      !cells.some(
-        ([x, z]) =>
-          ((tiles.get(regionalTileKey(0, x, z))?.water.at(-1) ?? -Infinity) * this.blockMeters) /
-            2 >=
-          origin[1],
-      )
-    )
-      return;
-    for (const [x, z] of cells) {
-      const key = regionalTileKey(0, x, z);
-      const tile = tiles.get(key);
-      if (!tile) continue;
-      if (this.installed.has(key) || this.pending.has(key) || this.cameraCells.has(key)) continue;
-      this.cameraCells.set(key, [x, z]);
-      void this.loadCell(x, z).catch(() => {
-        /* Unavailable until the next camera visit. */
-      });
-    }
+    for (let z = z0; z <= z1; z++)
+      for (let x = x0; x <= x1; x++) {
+        const key = regionalTileKey(0, x, z);
+        const tile = tiles.get(key);
+        if (!tile) continue;
+        if (this.installed.has(key) || this.pending.has(key) || this.cameraCells.has(key)) continue;
+        this.cameraCells.set(key, [x, z]);
+        void this.loadCell(x, z).catch(() => {
+          /* Unavailable until the next camera visit. */
+        });
+      }
     return this.mediumAt(origin);
   }
   load(x: number, z: number, signal?: AbortSignal) {
@@ -477,3 +471,100 @@ export class RegionalSpatial extends SpatialWorld {
     this.pins.clear();
   }
 }
+
+function readEnvironment(
+  spatial: RegionalSpatial,
+  scene: RegionalScene,
+  point: SpatialPoint,
+  camera: boolean,
+  reach: number,
+  field: { sky: number; block: number; rain: number } | undefined,
+) {
+  const medium = camera ? spatial.observeEnvironment(point) : spatial.mediumAt(point);
+  const room = measureAcousticRoom(spatial, scene.soundscape.acoustics, point);
+  const rain = field?.rain ?? 0;
+  const sky = field?.sky ?? rain;
+  const openness = Math.max(sky, room.openness);
+  const waterMeters = medium?.weight ? 0 : connectedWater(spatial, point, reach);
+  return {
+    ...room,
+    medium,
+    waterMeters,
+    sky,
+    block: field?.block ?? 0,
+    rain,
+    openness,
+    inside: !rain,
+    epoch: spatial.epoch,
+    revision: spatial.revision,
+    point,
+    reset: true,
+  };
+}
+
+/** A camera and a coincident listener share geometry, timing and the current cut.
+ * A separate listener has independent crossing history. */
+export function regionalEnvironment(
+  local: (point: { x: number; y: number; z: number }) => [number, number, number],
+  spatial: RegionalSpatial,
+  scene: RegionalScene,
+  light: (p: SpatialPoint) => { sky: number; block: number; rain: number } | undefined,
+) {
+  const reach = Math.max(0, ...scene.soundscape.rules.map((r) => r.nearWaterMeters ?? 0));
+  type Sample = ReturnType<typeof readEnvironment>;
+  let publication = 0;
+  function observer(camera: boolean) {
+    let previous: Sample | undefined;
+    let seen = 0;
+    let last = -Infinity;
+    return (point: SpatialPoint, now: number, still = false) => {
+      const old = previous;
+      const distance = old ? Math.hypot(...point.map((v, i) => v - old.point[i]!)) : Infinity;
+      const reset =
+        still ||
+        seen !== publication ||
+        distance > 8 ||
+        old?.revision !== spatial.revision ||
+        now < last;
+      if (!reset && old?.epoch === spatial.epoch && distance === 0 && now - last < 0.1) return old;
+      const next = readEnvironment(spatial, scene, point, camera, reach, light(point));
+      next.reset = reset;
+      if (next.confidence < 1) next.send = 0;
+      if (!reset && old) {
+        const w = Math.exp(-(now - last) / 0.12);
+        for (const k of ['openness', 'rt60', 'damping', 'send', 'sky', 'block'] as const)
+          next[k] += (old[k] - next[k]) * w;
+        next.size = next.size.map((v, i) => v + (old.size[i]! - v) * w);
+        next.reflections = next.reflections.map((v, i) => v + (old.reflections[i]! - v) * w);
+      }
+      seen = publication;
+      last = now;
+      return (previous = next);
+    };
+  }
+  const view = observer(true),
+    ear = observer(false);
+  let current: Sample | undefined;
+  return {
+    spatial,
+    local,
+    invalidate() {
+      publication++;
+      current = undefined;
+    },
+    view(point: SpatialPoint, now: number, still: boolean) {
+      return (current = view(point, now, still));
+    },
+    listen(point: SpatialPoint, now: number) {
+      if (
+        current &&
+        current.revision === spatial.revision &&
+        current.epoch === spatial.epoch &&
+        point.every((v, i) => v === current!.point[i])
+      )
+        return current;
+      return ear(point, now);
+    },
+  };
+}
+export type RegionalEnvironment = ReturnType<typeof regionalEnvironment>;

@@ -4,7 +4,7 @@ use crate::{
     spatial::{Layer, SpatialVoxels, VoxelBox},
 };
 use arc_swap::ArcSwap;
-use ashfox_voxel_core::{Bounds, Cell, Error, Lighting, Placement, Traversal, World};
+use ashfox_voxel_core::{Bounds, Cell, Error, Traversal, World};
 use glam::DVec3;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -61,45 +61,25 @@ impl VoxelRead {
 pub struct Cells {
     pub live: ArcSwap<Resident>,
     meters: f64,
-    frames: Vec<(Placement, Option<[i32; 3]>)>,
     ground: BTreeMap<[i32; 2], String>,
     side: i32,
 }
 
 impl Cells {
-    pub fn new(resident: Resident, h: &RegionalHeader) -> Result<Self, Error> {
+    pub fn new(resident: Resident, h: &RegionalHeader) -> Self {
         let linked = resident.borrow_linked();
-        let mut frames = Vec::new();
-        if !linked.ground.is_empty() {
-            frames.push((Placement::decode(&[0; 21])?, None));
-        }
-        for tile in &resident.borrow_layout().tiles {
-            let p = tile.placement;
-            if frames
-                .last()
-                .is_some_and(|(prev, _): &(Placement, _)| prev.id == p.id)
-            {
-                continue;
-            }
-            let size = match tile.lighting {
-                Lighting::Structure { size, .. } => Some(size),
-                _ => None,
-            };
-            frames.push((p, size));
-        }
         let world = resident.snapshot().revision().world;
         let ground = linked
             .ground
             .iter()
             .map(|k| ([k.x, k.z], k.chunk_key(world)))
             .collect();
-        Ok(Self {
+        Self {
             live: ArcSwap::from_pointee(resident),
             meters: h.block_meters,
-            frames,
             ground,
             side: h.tile_blocks as i32,
-        })
+        }
     }
 }
 struct CellRead {
@@ -132,7 +112,11 @@ impl SpatialVoxels for CellRead {
         let linked = live.borrow_linked();
         let world = self.data.published();
         let mut path = Traversal::new(stop, movement, limit);
-        for &(p, size) in &self.source.frames {
+        let swept = Bounds {
+            min: (min / self.source.meters).to_array(),
+            max: (max / self.source.meters).to_array(),
+        };
+        for (p, size) in path.placements(world, swept).ok()? {
             if p.id != 0 && world.lost.contains(&linked.owners[&p.id].1) {
                 continue;
             }

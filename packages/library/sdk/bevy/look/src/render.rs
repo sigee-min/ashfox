@@ -4,9 +4,7 @@
 //! (`StandardMaterial`) dependencies. Never mutates shared host materials, cameras,
 //! or lights outside an explicitly marked Ashfox instance.
 
-use ashfox_bevy_foundation::regional::spatial::{SpatialAllowance, SpatialScratch, SpatialWorld};
-use bevy::ecs::system::Local;
-use bevy::transform::components::GlobalTransform;
+use ashfox_bevy_foundation::regional::acoustics::Observation;
 use std::cell::LazyCell;
 
 use crate::atmosphere::{SkyTable, build_sky_cubemap_images};
@@ -1341,36 +1339,30 @@ fn sync_sky_time(time: Option<Res<Time>>, mut cameras: Query<&mut AshfoxAerialAg
 // changes the participating medium on the same frame.
 fn sync_camera_medium(
     registry: Res<AshfoxLookRegistry>,
-    spatial: Option<Res<SpatialWorld>>,
-    mut allowance: Option<ResMut<SpatialAllowance>>,
-    mut scratch: Local<SpatialScratch>,
-    mut cameras: Query<(&mut CameraMedium, &AshfoxLookCamera, &GlobalTransform)>,
+    mut cameras: Query<(
+        &mut CameraMedium,
+        &AshfoxLookCamera,
+        Option<&Observation>,
+        &mut AshfoxAerialAgxSettings,
+    )>,
 ) {
-    for (mut medium, camera, transform) in &mut cameras {
+    for (mut medium, camera, sample, mut air) in &mut cameras {
         *medium = CameraMedium::default();
-        let (Some(world), Some(budget), Some(plan)) = (
-            &spatial,
-            allowance.as_deref_mut(),
-            registry.get(&camera.key),
-        ) else {
+        let Some(plan) = registry.get(&camera.key) else {
             continue;
         };
-        if plan.water.is_empty() {
-            continue;
-        }
-        let eye = world.world_point(transform.translation().as_dvec3());
-        let Some(sample) = world.medium_at(eye, 0., None, &mut scratch, budget) else {
-            continue;
-        };
-        if sample.weight == 0. {
-            continue;
-        }
+        let openness = sample.map_or(1., |s| s.room.openness as f32);
+        air.fog_params.x = plan.fog.density * openness;
+        air.fog_params.w = plan.fog.mist_density * openness;
+        air.sky_zenith.w = plan.sky.rain_haze * openness;
         if let Some(body) = sample
-            .medium
-            .and_then(|run| plan.water.get(run.medium.body as usize))
+            .and_then(|s| s.body)
+            .and_then(|id| plan.water.get(id))
         {
             medium.extinction = Vec3::from_array(body.extinction_per_meter).extend(1.);
-            medium.albedo = Vec3::from_array(body.scatter_albedo).extend(0.);
+            medium.albedo = Vec3::from_array(body.scatter_albedo);
+            medium.emission = Vec3::from_array(body.emission);
+            medium.sky = sample.map_or(1., |s| s.field.sky as f32);
         }
     }
 }

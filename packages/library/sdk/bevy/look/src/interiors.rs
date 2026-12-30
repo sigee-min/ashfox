@@ -439,7 +439,6 @@ impl RoomLighting {
                         let cos = normal.dot(plan.sun.direction_to_sun.as_vec3()).max(0.);
                         incoming += Vec3::from_array(plan.sun.linear_rgb)
                             * (plan.sun.illuminance_lux * tr * cos * area);
-                        flux += sky(plan) * (tr * PI * area);
                         sky(plan) * tr
                     } else {
                         let Some(next) = self.rooms.iter().find(|r| &r.id == other) else {
@@ -743,6 +742,7 @@ type RoomCamera = (
     &'static GlobalTransform,
     &'static mut Exposure,
     Option<&'static ShelteredEye>,
+    Option<&'static ashfox_bevy_foundation::regional::acoustics::Observation>,
     Option<&'static mut MeteredRoom>,
 );
 
@@ -934,7 +934,7 @@ impl RoomBindings<'_, '_> {
                 field.upload(&mut self.images);
             }
         }
-        for (cam, at, mut ev, sheltered, metered) in &mut self.cameras {
+        for (cam, at, mut ev, sheltered, sample, metered) in &mut self.cameras {
             let room = self
                 .fields
                 .0
@@ -942,7 +942,7 @@ impl RoomBindings<'_, '_> {
                 .and_then(|f| f.meter(at.translation()));
             let (identity, meter) = if let Some((id, lux)) = room {
                 (id, Some(lux))
-            } else if sheltered.is_some() {
+            } else if sheltered.is_some() || sample.is_some_and(|s| s.field.sky < 1.) {
                 let lux = self
                     .points
                     .iter()
@@ -965,18 +965,24 @@ impl RoomBindings<'_, '_> {
             };
             let exposure = plan.exposure;
             let target = meter.map_or(exposure.ev100, |lux| {
+                let lux = sample.map_or(lux, |eye| {
+                    let diffuse = crate::linear_rgb_to_luma(sky(plan).to_array()) * PI;
+                    lux + diffuse * eye.field.sky as f32 + 1.2 * PI * eye.field.block as f32
+                });
                 let [lo, hi] = exposure.limits;
                 let lo = sheltered.map_or(lo, |limit| {
                     crate::exposure_ev_to_ev100(exposure.exposure_ev, limit.0)
                 });
-                ((lux / (1.2 * PI)).log2() - exposure.exposure_ev as f32).clamp(lo, hi)
+                let local = ((lux / (1.2 * PI)).log2() - exposure.exposure_ev as f32).clamp(lo, hi);
+                let openness = sample.map_or(0., |s| s.room.openness as f32);
+                local + (exposure.ev100 - local) * openness
             });
             let dt = time.map_or(0., Time::delta_secs);
             if ev.ev100 == target {
                 continue;
             }
             // Start a new binding or camera cut at its own meter reading.
-            if cam.is_changed() || ev.is_changed() {
+            if cam.is_changed() || ev.is_changed() || sample.is_some_and(|s| s.reset) {
                 ev.ev100 = target;
             } else {
                 // Higher EV100 reduces light. Adapt to bright rooms faster.

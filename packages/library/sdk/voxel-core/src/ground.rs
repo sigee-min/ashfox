@@ -334,6 +334,122 @@ impl Projection<'_> {
         Ok(self.sky_column(point, pending, left, false, None)?.covered)
     }
 
+    /// Publish only overrides of the immutable layer data to a remote observer.
+    pub fn environment_page(&self, i: usize, row: &mut Vec<u16>) -> Result<Cell, Error> {
+        row.clear();
+        let tile = self.tiles.get(i).ok_or(Error::Coordinate)?;
+        if tile.base.is_none() {
+            return Ok(tile.index());
+        }
+        let page = &self.live[i];
+        match tile.lighting {
+            Lighting::Ground(_) => {
+                if let Some(values) = &page.ground {
+                    row.extend_from_slice(values);
+                }
+            }
+            Lighting::Structure { .. } => {
+                if matches!(page.sky, alloc::borrow::Cow::Owned(_))
+                    || matches!(page.light, alloc::borrow::Cow::Owned(_))
+                {
+                    row.extend(
+                        page.sky
+                            .iter()
+                            .zip(page.light.iter())
+                            .map(|(&s, &l)| u16::from_le_bytes([s, l])),
+                    );
+                }
+            }
+            Lighting::Unlit => {}
+        }
+        Ok(tile.index())
+    }
+
+    pub fn environment_light(
+        &self,
+        point: Tick,
+        attached: impl Fn(u64) -> bool,
+    ) -> Result<Option<[u8; 2]>, Error> {
+        self.directory_light(point, attached, |i, j| {
+            let p = &self.live[i];
+            if let Some(row) = &p.ground {
+                row.get(j).copied()
+            } else {
+                Some(u16::from_le_bytes([p.sky[j], p.light[j]]))
+            }
+        })
+    }
+}
+
+impl Directory<'_> {
+    /// Read the published diffuse and emissive channels at an air sample.
+    /// Terrain is indexed by half tick. A structure uses its own translated,
+    /// rotated lattice. Never run the hemisphere solve on an observer thread.
+    pub fn directory_light(
+        &self,
+        point: Tick,
+        attached: impl Fn(u64) -> bool,
+        read: impl Fn(usize, usize) -> Option<u16>,
+    ) -> Result<Option<[u8; 2]>, Error> {
+        let [x, y, z] = point;
+        let (key, offset) = address_tick(point);
+        let mut sample = if let Some(i) = self.lookup(key)? {
+            let Lighting::Ground(bytes) = self.tiles[i].lighting else {
+                return Err(Error::Invalid);
+            };
+            if bytes.len() != 2 && bytes.len() != 4 * CELLS {
+                return Err(Error::Length);
+            }
+            let value = read(i, offset).unwrap_or_else(|| {
+                let k = 2 * offset % bytes.len();
+                u16::from_le_bytes([bytes[k], bytes[k + 1]])
+            });
+            Some([value as u8, ((value >> 8) & 15) as u8])
+        } else {
+            None
+        };
+        if let Some(list) = self.occluders.placed.get(&[x >> 4, z >> 4]) {
+            if list.len() > COLUMN_PAGES {
+                return Err(Error::Capacity);
+            }
+            for &i in list {
+                let t = &self.tiles[i];
+                let dy =
+                    i64::from(y) - i64::from(t.placement.translation[1]) - i64::from(t.key[1]) * 32;
+                if !(0..32).contains(&dy) || !attached(t.placement.id) {
+                    continue;
+                }
+                let Some(k) = local_column(t, x, z) else {
+                    continue;
+                };
+                let Lighting::Structure {
+                    size, sky: baked, ..
+                } = t.lighting
+                else {
+                    continue;
+                };
+                let local = [k % 16, dy as usize / 2, k / 16];
+                if (0..3).any(|a| t.key[a] * 16 + local[a] as i32 >= size[a]) {
+                    continue;
+                }
+                if t.base.is_none() {
+                    return Err(Error::Unavailable);
+                }
+                if baked.len() != 1 && baked.len() != CELLS {
+                    return Err(Error::Length);
+                }
+                let j = k + 256 * local[1];
+                let [diffuse, emitted] =
+                    read(i, j).map_or_else(|| [baked[j % baked.len()], 0], u16::to_le_bytes);
+                let [sky, block] = sample.unwrap_or([255, 0]);
+                sample = Some([diffuse.min(sky), emitted.max(block)]);
+            }
+        }
+        Ok(sample)
+    }
+}
+
+impl Projection<'_> {
     /// Committed sky and block light at a model, including the terrain at its world cell.
     pub fn model_light(&self, cell: Cell) -> Result<u16, Error> {
         let (key, j) = cell.address();
@@ -455,40 +571,6 @@ fn affects(old: u16, from: u16, to: u16, loss: u16) -> bool {
     after > old || (before == old && after < old)
 }
 
-// World-space brick columns, including the fractional Y translation of each
-// placement. Keys are independent of draw ownership and directory order.
-#[derive(Default)]
-pub(crate) struct Occluders {
-    pub(crate) placed: BTreeMap<[i32; 2], Vec<usize>>,
-    pub(crate) decks: BTreeMap<[i32; 2], [i32; 2]>,
-}
-impl Occluders {
-    pub(crate) fn index(tiles: &[Tile]) -> Result<Self, Error> {
-        let mut result = Self::default();
-        for (i, t) in tiles.iter().enumerate() {
-            if t.placement.id == 0 {
-                continue;
-            }
-            let [x, _, z] = t.placement.world_cell(t.key.map(|v| v * 16))?;
-            let [u, _, w] = t.placement.world_cell(t.key.map(|v| v * 16 + 15))?;
-            for bx in x.min(u) >> 4..=x.max(u) >> 4 {
-                for bz in z.min(w) >> 4..=z.max(w) >> 4 {
-                    result.placed.entry([bx, bz]).or_default().push(i);
-                }
-            }
-        }
-        Ok(result)
-    }
-    pub(crate) fn bytes(&self) -> usize {
-        self.decks.len() * 16
-            + self
-                .placed
-                .values()
-                .map(|v| 32 + v.capacity() * size_of::<usize>())
-                .sum::<usize>()
-    }
-}
-
 impl SkyFootprint {
     pub(crate) fn intersects(
         &self,
@@ -577,22 +659,130 @@ fn spend(left: &mut usize, n: usize) -> Result<(), Error> {
     Ok(())
 }
 
-impl Projection<'_> {
+// Probe one indexed column. Even adversarial stacks are bounded. Missing
+// masks and exhausted credit never certify a clear path.
+const COLUMN_PAGES: usize = 128;
+
+fn local_column(t: &Tile, x: i32, z: i32) -> Option<usize> {
+    let [tx, _, tz] = t.placement.translation;
+    let (mut u, mut v) = (i64::from(x) - i64::from(tx), i64::from(z) - i64::from(tz));
+    for _ in 0..t.placement.yaw() {
+        (u, v) = (v, !u);
+    }
+    if u >> 4 != i64::from(t.key[0]) || v >> 4 != i64::from(t.key[2]) {
+        return None;
+    }
+    Some(((v & 15) * 16 + (u & 15)) as usize)
+}
+
+impl World<'_> {
+    /// The highest physical blocker in the column, independent of light
+    /// transmission. Work limits include empty pages and all tested shape boxes.
+    pub fn rain_top(&self, at: [f64; 2], attached: impl Fn(u64) -> bool) -> Result<f64, Error> {
+        let [x, z] = [query::floor(at[0])?, query::floor(at[1])?];
+        let (a, b) = (x >> 4, z >> 4);
+        let j = ((z & 15) * 16 + (x & 15)) as usize;
+        let mut left = COLUMN_PAGES;
+        let mut boxes = COLUMN_PAGES * 16;
+        let mut top = self
+            .occluders
+            .decks
+            .get(&[x, z])
+            .map_or(f64::NEG_INFINITY, |d| f64::from(d[1]) * 0.5);
+        let mut visit = |i: usize, k: usize| -> Result<(), Error> {
+            let tile = &self.tiles[i];
+            let base =
+                f64::from(tile.placement.translation[1]) * 0.5 + f64::from(tile.key[1]) * 16.;
+            if base + 16. <= top {
+                return Ok(());
+            }
+            if tile.base.is_none() {
+                let Lighting::Structure {
+                    mask: Some(mask), ..
+                } = tile.lighting
+                else {
+                    // A cold page can hide a roof within its extent, never above it.
+                    top = top.max(base + 16. + self.overhang.max[1]);
+                    return Ok(());
+                };
+                if mask.0[k] != 0 {
+                    top = top.max(base + f64::from(32 - mask.0[k].leading_zeros()) * 0.5);
+                }
+                return Ok(());
+            }
+            let (mut u, mut v) = (at[0] - f64::from(x), at[1] - f64::from(z));
+            for _ in 0..tile.placement.yaw() {
+                (u, v) = (v, 1. - u);
+            }
+            let ids = self.ids(i);
+            for row in (0..16).rev() {
+                let Some(id) = ids[k + row * 256].checked_sub(1) else {
+                    continue;
+                };
+                let block = &self.blocks[id as usize];
+                if block.mask == 0 {
+                    continue;
+                }
+                let mut index = 0;
+                while let Some(b) = block.bounds(index) {
+                    spend(&mut boxes, 1)?;
+                    index += 1;
+                    if u >= b.min[0] && u <= b.max[0] && v >= b.min[2] && v <= b.max[2] {
+                        top = top.max(base + row as f64 + b.max[1]);
+                    }
+                }
+                if top >= base + row as f64 {
+                    break;
+                }
+            }
+            Ok(())
+        };
+        for (_, &i) in self
+            .terrain
+            .range([a, b, i32::MIN]..=[a, b, i32::MAX])
+            .rev()
+        {
+            spend(&mut left, 1)?;
+            visit(i.ok_or(Error::Unavailable)?, j)?;
+        }
+        if let Some(list) = self.occluders.placed.get(&[a, b]) {
+            spend(&mut left, list.len())?;
+            for &i in list {
+                let t = &self.tiles[i];
+                if attached(t.placement.id)
+                    && let Some(k) = local_column(t, x, z)
+                {
+                    visit(i, k)?;
+                }
+            }
+        }
+        Ok(top)
+    }
+
     /// Authenticated bridge spans, in world columns and half-block ticks.
     pub fn with_decks(mut self, spans: &[[i32; 6]]) -> Result<Self, Error> {
+        let columns = Arc::get_mut(
+            &mut Arc::get_mut(&mut self.directory)
+                .ok_or(Error::Stale)?
+                .occluders,
+        )
+        .ok_or(Error::Stale)?;
         for &[x, y, z, u, v, w] in spans {
             if u <= x || w <= z || v <= y || u.abs_diff(x) > 256 || w.abs_diff(z) > 256 {
                 return Err(Error::Coordinate);
             }
             for a in x..u {
                 for b in z..w {
-                    self.occluders.decks.insert([a, b], [y, v]);
+                    columns.decks.insert([a, b], [y, v]);
                 }
             }
         }
+        self.account()?;
         Ok(self)
     }
+}
 
+impl Projection<'_> {
     fn column_bits(&self, i: usize, j: usize, pending: bool) -> Result<u32, Error> {
         self.tiles[i].base.ok_or(Error::Unavailable)?;
         let ids = if pending {
@@ -684,19 +874,14 @@ impl Projection<'_> {
             for &i in list {
                 spend(left, 1)?;
                 let t = self.tiles[i];
-                let [tx, ty, tz] = t.placement.translation;
+                let ty = t.placement.translation[1];
                 let dy = i64::from(t.key[1]) * 32 + i64::from(ty) - i64::from(y);
                 if dy <= -32 {
                     continue;
                 }
-                let (mut dx, mut dz) = (i64::from(x) - i64::from(tx), i64::from(z) - i64::from(tz));
-                for _ in 0..t.placement.yaw() {
-                    (dx, dz) = (dz, !dx);
-                }
-                if dx >> 4 != i64::from(t.key[0]) || dz >> 4 != i64::from(t.key[2]) {
+                let Some(local) = local_column(&t, x, z) else {
                     continue;
-                }
-                let local = ((dz & 15) * 16 + (dx & 15)) as usize;
+                };
                 if t.base.is_none() {
                     // Bound a cold page by the real shell, excluding brick padding.
                     let Lighting::Structure { size, mask, .. } = t.lighting else {
@@ -707,7 +892,10 @@ impl Projection<'_> {
                         continue;
                     }
                     let roof = i64::from(ty) + 2 * i64::from(size[1]) - i64::from(y);
-                    if dx < i64::from(size[0]) && dz < i64::from(size[2]) && roof > 0 {
+                    if 16 * t.key[0] + ((local % 16) as i32) < size[0]
+                        && 16 * t.key[2] + ((local / 16) as i32) < size[2]
+                        && roof > 0
+                    {
                         cold(dy, (dy + 32).min(roof), t.placement.id, t.key)?;
                     }
                     continue;

@@ -38,7 +38,7 @@ import { regionalFixtures, type RegionalFixtures } from './regionalFixtures';
 import { createRegionalInteriors } from './regionalInteriors';
 import { createRegionalPrograms } from './regionalPrograms';
 import { createRegionalQueries } from './regionalQuery';
-import { RegionalSpatial } from './spatial/regional';
+import { RegionalSpatial, regionalEnvironment, type RegionalEnvironment } from './spatial/regional';
 import { createRegionalBricks } from './regionalBricks';
 import { createRegionalShore } from './regionalShore';
 import { createRegionalSound } from './regionalSound';
@@ -321,8 +321,8 @@ class RegionalWorld {
   private readonly floraEnvironment;
   private readonly switches = new Map<string, boolean>();
   private fixtures: RegionalFixtures;
-  /** Boxes of what is placed on the shown tiles, in the space of the world. */
-  private roofs: THREE.Box3[] = [];
+  private readonly environment: RegionalEnvironment;
+  private observation?: ReturnType<RegionalEnvironment['view']>;
   private readonly shelters: ReturnType<typeof trackWetWorld>;
   private readonly events: AshfoxTileEvent[] = [];
   private readonly listeners = new Set<(event: AshfoxTileEvent) => void>();
@@ -377,7 +377,7 @@ class RegionalWorld {
       Infinity,
     );
     this.lighting = createWorldLighting(this.root, this.worldState, {
-      darkFloor: ({ x, y, z }) => (this.queries.sheltered(x, y, z) ? darkFloor : undefined),
+      environment: () => this.observation && { ...this.observation, floor: darkFloor },
       quality,
       reserve: true,
       maxLights: options.lighting?.maxLights,
@@ -392,7 +392,7 @@ class RegionalWorld {
     });
     this.attachedCamera = options.camera;
     this.water = createWaterSurfaceRegistry({
-      sampleMedium: () => this.spatial.cameraMedium(this.eyePoint.toArray()),
+      sampleMedium: () => this.observation?.medium,
       waterBodies: world.water,
       quality,
     });
@@ -474,6 +474,26 @@ class RegionalWorld {
       draw: this.draw,
     });
     this.spatial = new RegionalSpatial(source, world.id, world.water.length, options.spatialBudget);
+    this.environment = regionalEnvironment(
+      ({ x, y, z }) => this.root.worldToLocal(this.exposurePoint.set(x, y, z)).toArray(),
+      this.spatial,
+      world,
+      ([x, y, z]) => {
+        const runtime = this.voxels?.contacts.runtime;
+        if (!runtime) return;
+        const rain = Number(y >= this.rainTop(x, z));
+        const word = runtime.environmentLight(
+          Math.floor(x / bm),
+          Math.floor((2 * y) / bm),
+          Math.floor(z / bm),
+        );
+        return {
+          rain,
+          sky: word < 0 ? rain : (word & 255) / 255,
+          block: word < 0 ? 0 : (word >> 8) / 15,
+        };
+      },
+    );
     this.queries = createRegionalQueries(
       header,
       (tx, tz) => {
@@ -500,7 +520,12 @@ class RegionalWorld {
       header,
       this.models.models,
     );
-    this.fixtures = regionalFixtures(header, [], this.switches, this.queries.sheltered);
+    this.fixtures = regionalFixtures(
+      header,
+      [],
+      this.switches,
+      (x, y, z, exterior) => y < this.rainTop(x, z, exterior),
+    );
     this.handle = this.createHandle();
     this.shelters = trackWetWorld(this.root, this.handle.queryWetExposureAt);
   }
@@ -509,13 +534,11 @@ class RegionalWorld {
 
   private startBackground() {
     if (this.background) return this.background;
-    const { source, world, quality, water, life, options } = this;
+    const { source, world, quality, life, options } = this;
     const { min, max } = this.extent;
     const sound = createRegionalSound(options.ambiencePool, world, quality, {
       bounds: { min, max },
-      spatial: this.spatial,
-      water: water.meshes,
-      inside: ({ x, y, z }) => this.wetExposureAt(x, y, z) <= 0,
+      environment: this.environment,
     }).then((ambience) => {
       if (life.signal.aborted) ambience?.dispose();
       else this.ambience = ambience;
@@ -611,9 +634,7 @@ class RegionalWorld {
       options.renderer.domElement?.addEventListener('webglcontextrestored', this.restoreContext, {
         signal: this.life.signal,
       });
-      this.weather.setOcclusionQuery((wx, wz) =>
-        Math.max(this.roofAt(wx, wz), this.queries.heightAt(wx, wz) ?? -Infinity),
-      );
+      this.weather.setOcclusionQuery((wx, wz) => this.rainTop(wx, wz));
       (this.sceneData().__ashfoxBeforeRender ??= []).push(this.beforeRender);
       this.reader = createRegionalTileReader(source, this.world.water.length);
       this.textures.bind(root);
@@ -660,6 +681,8 @@ class RegionalWorld {
                 else this.syncLights(this.draw.placements());
                 this.furnish();
               }
+              this.environment.invalidate();
+              this.shelters.invalidate();
               this.weather.markOcclusionDirty();
             },
             (name, indices) => this.textures.layers(name, indices, this.life.signal),
@@ -1102,7 +1125,7 @@ class RegionalWorld {
       this.source.index.header,
       present,
       this.switches,
-      this.queries.sheltered,
+      (x, y, z, exterior) => y < this.rainTop(x, z, exterior),
       this.voxels?.contacts,
     );
     this.lighting.setLights({ ...this.worldState, ...this.fixtures });
@@ -1155,7 +1178,7 @@ class RegionalWorld {
   /** Hands what is shown now to everything that reads it. */
   private syncShown(): void {
     this.voxels?.show(this.stream.shown());
-    this.syncRoofs();
+    this.shelters.invalidate();
     this.syncFixtures();
     this.bricks.sync(this.stream.shown());
     this.water.syncBinding();
@@ -1291,39 +1314,25 @@ class RegionalWorld {
     };
   }
 
-  private syncRoofs(): void {
-    const { header } = this.source.index;
-    const placed = new THREE.Matrix4();
-    this.roofs = this.draw.placements().flatMap((placement) => {
-      const model = this.models.models.get(placement.archetype);
-      if (!model || model.crowd) return [];
-      regionalPlacementMatrix(header, header.archetypes[placement.archetype]!, placement, placed);
-      return [model.bounds.clone().applyMatrix4(placed)];
-    });
-    this.shelters.invalidate();
-  }
-
-  /** Top of the highest placed archetype over the point, as a shelter against rain and sky. */
-  private roofAt(x: number, z: number): number {
-    let top = -Infinity;
-    for (const { min, max } of this.roofs) {
-      if (x >= min.x && x <= max.x && z >= min.z && z <= max.z) top = Math.max(top, max.y);
-    }
-    return top;
+  private rainTop(x: number, z: number, exterior?: string): number {
+    const { bm } = this.extent;
+    const top = this.voxels?.contacts.runtime.abi.rain_top(
+      x / bm,
+      z / bm,
+      exterior ? (this.voxels.fixtureFrames.get(exterior) ?? 0n) : 0n,
+    );
+    return top === undefined ? Infinity : top * bm;
   }
 
   private wetExposureAt(wx: number, wy: number, wz: number): number {
     const at = this.root.worldToLocal(this.exposurePoint.set(wx, wy, wz));
-    const span = this.queries.sampleVerticalSpanAt(at.x, at.z, at.y);
-    if (span?.subterranean && at.y <= span.ceilingY) return span.skyAccess;
-    return at.y < this.roofAt(at.x, at.z) - 0.5 ? 0 : 1;
+    return Number(at.y >= this.rainTop(at.x, at.z));
   }
 
-  private fogMultAt(camera?: THREE.Camera): number {
+  private fogMultAt(): number {
     const mult = this.profile?.fogMultiplier ?? 1;
-    if (mult === 1 || !camera) return mult;
-    const at = resolveCameraWorldPosition(camera, this.cameraPosition);
-    return this.wetExposureAt(at.x, at.y, at.z) <= 0 ? 1 : mult;
+    if (!mult || !this.observation) return mult;
+    return 1 + (mult - 1) * this.observation.openness;
   }
 
   /** The stages and weathers as the root states them, so that a host may put its own there. */
@@ -1337,9 +1346,9 @@ class RegionalWorld {
     return this.timeline;
   }
 
-  private applyAtmo(bake = false, camera = this.attachedCamera): void {
+  private applyAtmo(bake = false): void {
     const stage = this.activeTime;
-    this.appliedFogMult = this.fogMultAt(camera);
+    this.appliedFogMult = this.fogMultAt();
     if (this.atmosphere) {
       this.atmosphere.setStage(stage, { weatherMultiplier: this.appliedFogMult, bake });
       this.syncWaterAtmo();
@@ -1395,6 +1404,7 @@ class RegionalWorld {
     void this.startBackground();
     this.spatial.frame();
     this.frameDelta = still ? 0 : dt;
+    const cut = still || camera !== this.viewed;
     if (camera) this.lookFrom(camera);
     this.retarget(STOCK_QUALITY[this.quality].reach);
     // Finish the turn within approach range plus one tile of movement.
@@ -1414,21 +1424,16 @@ class RegionalWorld {
       this.water.advanceTime(dt);
       this.clock.advance(dt);
     }
+    if (camera) {
+      this.observation = this.environment.view(this.eyePoint.toArray(), this.clock.value, cut);
+      if (this.fogMultAt() !== this.appliedFogMult) this.applyAtmo();
+      this.atmosphere?.setSubterraneanFactor(1 - this.observation.sky);
+      this.water.setSubterraneanFactor(1 - this.observation.sky);
+    }
     this.water.updateUnderwater(this.options.scene, camera);
-    if (camera) this.shelter(camera);
     if (!still) this.wetness.update(dt);
     this.updateSky(dt, camera, still);
     this.updateLife(dt, camera, still);
-  }
-
-  /** What the camera being under a roof or the ground changes. */
-  private shelter(camera: THREE.Camera): void {
-    const at = resolveCameraWorldPosition(camera, this.cameraPosition);
-    if (this.fogMultAt(camera) !== this.appliedFogMult) this.applyAtmo(false, camera);
-    const local = this.root.worldToLocal(this.exposurePoint.copy(at));
-    const underground = this.queries.subterraneanFactor(local.x, local.y, local.z);
-    this.atmosphere?.setSubterraneanFactor(underground);
-    this.water.setSubterraneanFactor(underground);
   }
 
   private updateSky(dt: number, camera: THREE.Camera | undefined, still: boolean): void {
@@ -1460,7 +1465,7 @@ class RegionalWorld {
         at,
         camera,
         sky(),
-        profile?.preset,
+        this.observation?.inside ? undefined : profile?.preset,
         activeTime.particleTint,
       );
     }

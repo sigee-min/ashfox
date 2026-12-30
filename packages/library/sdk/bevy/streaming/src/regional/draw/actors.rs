@@ -27,7 +27,7 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::Children;
 use bevy::ecs::query::With;
 use bevy::ecs::system::{Commands, Query, Res, ResMut, SystemParam};
-use bevy::math::{DVec3, Quat, Vec3};
+use bevy::math::{DVec3, Quat};
 use bevy::mesh::{Mesh3d, MeshTag};
 use bevy::prelude::DetectChanges;
 use bevy::prelude::Transform;
@@ -435,7 +435,6 @@ impl Stage<'_, '_> {
 fn where_now(open: &mut OpenWorld, ground: &AshfoxRegionalGround, night: bool) -> Vec<Now> {
     let header = &open.index.header;
     let actors = &mut open.picture.actors;
-    let roofs = roofs(header, ground);
     let mut everyone = Vec::new();
     for placement in ground.placements() {
         let Some(behaviour) = &header.archetypes[placement.archetype].behaviour else {
@@ -449,7 +448,11 @@ fn where_now(open: &mut OpenWorld, ground: &AshfoxRegionalGround, night: bool) -
             behaviour["dwell"].as_f64().unwrap_or_default(),
         );
         let mut now = walker(header, ground, actors, placement, pace);
-        now.shelter = shelter(header, ground, &roofs, now.at);
+        now.shelter = if ground.field(now.at, false, None).rain {
+            0
+        } else {
+            u8::MAX
+        };
         everyone.push(now);
     }
     for (at, flight) in header.flights.iter().enumerate() {
@@ -535,43 +538,5 @@ fn walker(
         action,
         phase: regional_life_share(&placement.id, 7) as f32 * 4.0,
         shelter: 0,
-    }
-}
-
-/// The ground that each placed design that stands still covers, in blocks of X and Z, and the
-/// height of its top.
-fn roofs(header: &RegionalHeader, ground: &AshfoxRegionalGround) -> Vec<([f64; 4], f64)> {
-    let still = ground.placements().filter_map(|p| {
-        let design = &header.archetypes[p.archetype];
-        design.behaviour.is_none().then_some((p, design.bounds))
-    });
-    still
-        .map(|(p, b)| {
-            let turned = quarter(p.turn);
-            let [low, high] =
-                [b.min, b.max].map(|c| turned * Vec3::new(c[0] as f32, 0.0, c[2] as f32));
-            let (low, high) = (low.min(high).as_dvec3(), low.max(high).as_dvec3());
-            let covered = [p.x + low.x, p.z + low.z, p.x + high.x, p.z + high.z];
-            (covered, f64::from(p.y) * 0.5 + b.max[1])
-        })
-        .collect()
-}
-
-/// How far a point in metres is sheltered: wholly half a metre under a roof, else as far as the
-/// ground above it keeps the sky out.
-fn shelter(
-    header: &RegionalHeader,
-    ground: &AshfoxRegionalGround,
-    roofs: &[([f64; 4], f64)],
-    at: DVec3,
-) -> u8 {
-    let [x, z] = [at.x, at.z].map(|v| v / header.block_meters);
-    let under = roofs.iter().any(|&([x0, z0, x1, z1], top)| {
-        x >= x0 && x <= x1 && z >= z0 && z <= z1 && at.y < top * header.block_meters - 0.5
-    });
-    if under {
-        u8::MAX
-    } else {
-        (ground.subterranean_factor(at) * 255.0).round() as u8
     }
 }

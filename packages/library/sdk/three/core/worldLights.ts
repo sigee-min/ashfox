@@ -237,7 +237,7 @@ type WorldLightingOptions = NonNullable<AshfoxRegionalWorldLoadOptions['lighting
   readonly quality?: LookQualityTier;
   /** Keeps the whole pool of the tier: lights that arrive later must not recompile a shader. */
   readonly reserve?: boolean;
-  readonly darkFloor?: (eye: THREE.Vector3) => number | undefined;
+  readonly environment?: Parameters<typeof createRoomLight>[1];
 };
 
 function resolveLightPoolBudget(
@@ -456,7 +456,7 @@ export function createWorldLighting(
     resetQueues();
     initial = 'live';
   };
-  const rooms = createRoomLight(() => slots, options?.darkFloor);
+  const rooms = createRoomLight(() => slots, options?.environment);
   const impacts = new AshfoxImpactLights();
   const controller = {
     rooms,

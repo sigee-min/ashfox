@@ -144,6 +144,11 @@ interface VoxelAbi extends VoxelRecordAbi {
   ): number;
   visit(index: number): number;
   save(index: number, diff: number): number;
+  rain_top(x: number, z: number, exterior: bigint): number;
+  field_page(slot: number): number;
+  field_target(lo: number, hi: number, x: number, y: number, z: number, n: number): number;
+  clear_fields(): void;
+  environment_light(x: number, y: number, z: number): number;
   model_page(tile: number): number;
 }
 
@@ -530,7 +535,7 @@ export class VoxelRuntime {
     if (!this.instance || !this.projector || revision !== this.revision) return;
     this.workerBytes = result.memory;
     if (full && edit) this.sink!.replace();
-    await this.stage(result, !!edit);
+    await this.stage(result, !!edit, full);
   }
   private currentCut() {
     this.refresh();
@@ -551,7 +556,10 @@ export class VoxelRuntime {
     }
     return { changes: rows, cut: this.results[6]! };
   }
-  private async stage(result: VoxelOutput, publish: boolean) {
+  environmentLight(x: number, y: number, z: number) {
+    return this.published === this.revision ? this.abi.environment_light(x, y, z) : -1;
+  }
+  private async stage(result: VoxelOutput, publish: boolean, full: boolean) {
     const sink = this.sink!;
     for (const data of result.pages) {
       await sink.write(() => {
@@ -569,6 +577,13 @@ export class VoxelRuntime {
     }
     for (const row of result.anchors) sink.anchor((row >>> 1) - 1, (row & 1) !== 0);
     if (!sink.ready()) throw new Error('Voxel projection refused');
+    if (full) this.abi.clear_fields();
+    for (const [lo, hi, x, y, z, data] of result.fields) {
+      const at = voxelResult(this.abi.field_target(lo, hi, x, y, z, data.byteLength / 2));
+      if (data.byteLength)
+        new Uint8Array(this.abi.memory.buffer, at, data.byteLength).set(new Uint8Array(data));
+    }
+    this.refresh();
     this.published = result.revision;
     this.projectedResident = result.resident;
     this.lights = result.models;
@@ -904,6 +919,7 @@ type VoxelJob = {
 interface VoxelOutput {
   revision: number;
   pages: ArrayBuffer[];
+  fields: [number, number, number, number, number, ArrayBuffer][];
   anchors: number[];
   models: Map<string, number>;
   resident: number;
@@ -926,7 +942,7 @@ class VoxelProjectionKernel {
     };
     port.onmessage = ({ data }) => {
       const out = this.project(data);
-      port.postMessage(out, out.pages);
+      port.postMessage(out, [...out.pages, ...out.fields.map((row) => row[5])]);
     };
   }
   private result(n: number) {
@@ -1006,10 +1022,32 @@ class VoxelProjectionKernel {
       }
     }
   }
+  private fields(out: VoxelOutput, full: boolean, bytes: number) {
+    this.phase = 'light';
+    for (let i = 0; ; i++) {
+      const ptr = this.result(this.abi.field_page(i));
+      if (!ptr) break;
+      const source = this.abi.memory.buffer;
+      const v = new Float64Array(source, this.offset, 6);
+      const length = v[5]! * 2;
+      if (full && !length) continue;
+      bytes += length;
+      if (bytes + source.byteLength > 2 ** 29) throw new Error('Voxel staging capacity exceeded');
+      out.fields.push([
+        v[0]!,
+        v[1]!,
+        v[2]!,
+        v[3]!,
+        v[4]!,
+        new Uint8Array(source, ptr, length).slice().buffer,
+      ]);
+    }
+  }
   private project(job: VoxelJob) {
     const out: VoxelOutput = {
       revision: job.revision,
       pages: [],
+      fields: [],
       anchors: [],
       models: new Map(),
       resident: 0,
@@ -1059,10 +1097,12 @@ class VoxelProjectionKernel {
       }
       this.phase = 'model';
       this.models(out);
+      this.fields(out, !!job.install, bytes);
       out.memory = this.abi.memory.buffer.byteLength;
     } catch (error) {
       out.error = String(error);
       out.pages = [];
+      out.fields = [];
     }
     return out;
   }

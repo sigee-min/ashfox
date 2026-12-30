@@ -22,7 +22,7 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Commands, Query, Res, ResMut};
 use bevy::image::Image;
 use bevy::math::URect;
-use bevy::math::Vec4;
+use bevy::math::{Vec3, Vec4};
 use bevy::pbr::{DistanceFog, FogMeta, GpuFog, ViewFogUniformOffset, main_transmissive_pass_3d};
 use bevy::post_process::bloom::{BloomPlugin, bloom as bloom_pass};
 use bevy::render::camera::ExtractedCamera;
@@ -128,7 +128,9 @@ impl Default for AshfoxAerialAgxSettings {
 #[derive(Component, Clone, Copy, Default)]
 pub(crate) struct CameraMedium {
     pub(crate) extinction: Vec4,
-    pub(crate) albedo: Vec4,
+    pub(crate) albedo: Vec3,
+    pub(crate) sky: f32,
+    pub(crate) emission: Vec3,
 }
 
 #[derive(Component, Clone, ShaderType)]
@@ -155,8 +157,8 @@ impl ExtractComponent<RenderApp> for CameraMedium {
     ) -> Option<Self::Out> {
         let sky = *sky?;
         let sun = sky.direct_normal.truncate() * (sky.sky_sun_dir.y.max(0.) / std::f32::consts::PI);
-        let scatter = medium.albedo.truncate()
-            * (sky.sky_mean.truncate() + sun)
+        let scatter = (medium.emission
+            + medium.albedo * (sky.sky_mean.truncate() * medium.sky + sun))
             * exposure.map_or(1., Exposure::exposure);
         let extinction = medium.extinction.truncate();
         // Keep the mesh key stable from loading through the first dive. Dry

@@ -339,7 +339,7 @@ export function computeWorldStageParams(
     schedule: computeStageEmissionSchedule(resolved),
     horizonDaylight,
     rainHaze,
-    fogDensity: Math.max(0, resolved.fogDensity) * Math.max(0.1, weatherMult),
+    fogDensity: Math.max(0, resolved.fogDensity) * Math.max(0, weatherMult),
     hemiIntensity: sun.hemiIntensity * lerpNum(1, 0.5, rainHaze),
     environmentIntensity: sun.hemiIntensity > 0 ? 1 : 0,
     skySunScale: (sun.hemiIntensity * lerpNum(1, 0.5, rainHaze)) / Math.PI,

@@ -111,7 +111,14 @@ impl Sources<'_> {
                     Cow::Owned(l) => Arc::new(RegionalLamp::outdoor(&l)?),
                 };
                 let point = anchor + turn * *offset;
-                let sheltered = self.ground.sheltered(self.origin + point.as_dvec3());
+                let exterior = match &instance {
+                    LightInstance::Placement(_, id) => Some(id.as_ref()),
+                    LightInstance::Cell(..) => None,
+                };
+                let sheltered = !self
+                    .ground
+                    .field(self.origin + point.as_dvec3(), false, exterior)
+                    .rain;
                 Some((
                     point,
                     LightOwnerId(instance.clone(), *source),

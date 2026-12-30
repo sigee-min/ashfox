@@ -62,7 +62,7 @@ function composeRoom(
     send = roomLerp(send, profile.send ?? send, w);
   }
   if (surface) apply(program.profiles[surface], 1);
-  for (const zone of program.zones) {
+  for (const zone of program.zones.slice(0, 64)) {
     let depth = zone.fade;
     for (let i = 0; i < 3; i++)
       depth = Math.min(depth, point[i]! - zone.min[i]!, zone.max[i]! - point[i]!);
@@ -113,31 +113,27 @@ export function measureAcousticRoom(reader: RoomReader, program: RoomProgram, po
 }
 
 export type AcousticState = ReturnType<typeof measureAcousticRoom>;
-export function roomProbe(reader: RoomReader, program: RoomProgram) {
-  let previous: SpatialPoint | undefined,
-    last = -Infinity,
-    valid = -Infinity;
-  let state: AcousticState | undefined;
-  return (point: SpatialPoint, now: number) => {
-    const travel = previous ? Math.hypot(...point.map((x, i) => x - previous![i]!)) : Infinity;
-    if (travel > 8) {
-      state = undefined;
-      valid = -Infinity;
+
+/** The nearest candidate must also be reachable. Keep borrowed contacts out of the next query. */
+export function connectedWater(reader: RoomReader, point: SpatialPoint, reach: number) {
+  if (reach <= 0) return Infinity;
+  const result = reader.query({
+    origin: point,
+    probe: { kind: 'capsule', axis: [0, 0, 0], radius: reach },
+    path: { kind: 'overlap' },
+    layers: ['water'],
+    limit: 16,
+  });
+  let distance = Infinity;
+  let nearest: SpatialPoint | undefined;
+  for (const hit of result.hits) {
+    const [x, y, z] = hit.point;
+    const top = hit.medium?.direction[1] ? y : (hit.interval?.[1] ?? y);
+    const d = Math.hypot(x - point[0], top - point[1], z - point[2]);
+    if (d < distance && d <= reach) {
+      nearest = [x, top, z];
+      distance = d;
     }
-    if (state && now - last < 0.1) return state;
-    if (travel >= 0.15) previous = [...point];
-    const next = measureAcousticRoom(reader, program, point);
-    const w = 1 - Math.exp(-(now - last) / 0.12);
-    last = now;
-    if (next.confidence === 1) valid = now;
-    else if (state && now - valid <= 0.25) return { ...state, confidence: next.confidence };
-    else next.send = 0;
-    if (state) {
-      for (const k of ['openness', 'rt60', 'damping', 'send'] as const)
-        next[k] = roomLerp(state[k], next[k], w);
-      next.size = next.size.map((x, i) => roomLerp(state!.size[i]!, x, w));
-      next.reflections = next.reflections.map((x, i) => roomLerp(state!.reflections[i]!, x, w));
-    }
-    return (state = next);
-  };
+  }
+  return nearest && roomObstruction(reader, point, nearest) === 0 ? distance : Infinity;
 }

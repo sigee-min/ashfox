@@ -90,7 +90,6 @@ class VoxelContacts {
   private readonly kinds: Map<string, number>;
   private readonly touched = new Set<string>();
   private changes = new Map<string, Map<string, VoxelContact>>();
-  private terrainTile?: number;
   private readonly columns = new Map<string, Map<number, boolean>>();
   constructor(
     private readonly linked: Awaited<ReturnType<typeof openVoxelData>>,
@@ -356,7 +355,6 @@ class VoxelContacts {
     this.detached = next;
   }
   refresh(owners: ReadonlyMap<bigint, number>, streaming: boolean) {
-    this.terrainTile = owners.get(0n);
     this.fixturesChanged = this.columns.size > 0 || this.proxies.size > 0;
     this.touched.clear();
     const prior = this.changes;
@@ -467,21 +465,6 @@ class VoxelContacts {
       1,
     );
     return hit === undefined ? undefined : !hit;
-  }
-  // The height sidecar is the highest terrain span. Only edited columns
-  // need a bounded scan of resident terrain above the lamp's own cell.
-  sheltered(x: number, y: number, z: number, top: number) {
-    const changes = this.columns.get(x + ',' + z);
-    const tile = this.terrainTile;
-    if (!changes || tile === undefined) return top > y;
-    const start = Math.floor(y) + 1;
-    for (const [tick, solid] of changes)
-      if (solid && tick >= 2 * start && this.supports({ tile, x, y: Math.floor(tick / 2), z }))
-        return true;
-    for (let row = Math.ceil(top) - 1; row >= start; row--) {
-      if (this.supports({ tile, x, y: row, z })) return true;
-    }
-    return false;
   }
   column(x: number, z: number, ticks: number) {
     const changed = this.columns.get(x + ',' + z);
