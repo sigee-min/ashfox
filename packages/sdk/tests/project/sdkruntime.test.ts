@@ -741,6 +741,50 @@ export async function run(manifest: Record<string, unknown>) {
     }
   }
 
+  for (const count of [0, STOCK_QUALITY.mobile.ambientParticlesMax]) {
+    const scene = new THREE.Scene(), tpl = makeTrackedTemplate('vfx_marker', []);
+    if (count) {
+      const start = 4 + 2 * count;
+      const runs = Array(count).fill([start, start + 1, start + 2, 0, 1, 0, 0, 0]).flat();
+      tpl.scene.children[0].material.userData.ashfoxEffect = {
+        count, width: 2, min: [0,0,0], max: [1,1,1],
+        pixels: [1,1,1,1, 0,0,0,1, 1,1,1,1, 0,1,0,0, ...runs, 0,0,0,0, 1,1,1,1],
+      };
+    }
+    const loader = { setMeshoptDecoder: () => loader, loadAsync: async () => tpl };
+    const failures: string[] = [];
+    let mode = 'throw';
+    const rt = createAshfoxRuntime({
+      scene, manifest, loader,
+      onDiagnostic: d => failures.push([d.code, rt.getStats().vfx.active, scene.children.length].join(':')),
+      onVfxSpawn: ({ loop }) => {
+        if (!loop) rt.update(1);
+        if (mode === 'dispose') rt.dispose();
+        if (mode !== 'live') throw new Error('observer');
+      },
+    });
+    const spawn = () => rt.spawnVfx('aura', scene, { attach: 'world' });
+    for (let i = 1; i <= 2; i++) {
+      const failed = await spawn();
+      rt.update(60);
+      if (failed !== null || failures.length !== i || failures.at(-1) !== 'vfx.load_failed:0:0' ||
+          rt.getStats().vfx.active || scene.children.length) throw new Error('Leaked loop: ' + failures);
+    }
+    mode = 'live';
+    const live = await spawn();
+    if (!live) throw new Error('Lost VFX capacity');
+    if (!count) {
+      mode = 'throw';
+      if (await rt.spawnVfx('burst', scene) || live.object.parent !== scene || rt.getStats().vfx.active !== 1)
+        throw new Error('Retired unrelated loop');
+    }
+    live.stop();
+    if (scene.children.length || rt.getStats().vfx.active) throw new Error('Failed stop');
+    mode = 'dispose';
+    if (await spawn() || scene.children.length || rt.getStats().vfx.active || failures.length !== (count ? 2 : 3))
+      throw new Error('Reentrant VFX disposal');
+  }
+
   // Pooled VFX stop handles must stay isolated to a single activation.
   let poolBurstLoads = 0;
   const poolBurstTpl = makeTrackedTemplate('vfx_marker', []);

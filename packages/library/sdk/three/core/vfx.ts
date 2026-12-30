@@ -605,7 +605,7 @@ interface VfxInstance {
   markStart: number;
   loop: boolean;
   detachable: boolean;
-  activation: number;
+  activation: AshfoxVfxHandle | null;
   owner: object | null;
   anchor: THREE.Object3D | null;
   id: string;
@@ -648,6 +648,7 @@ function placement(
     throw new Error('Invalid effect spawn');
   const position = new THREE.Vector3();
   const world = attach === 'world';
+  const tracked = !world && attached(scene, anchor) ? anchor : null;
   if (offset) position.copy(offset);
   if (world) scene.worldToLocal(anchor.localToWorld(position));
   const orientation = new THREE.Quaternion().setFromUnitVectors(
@@ -658,6 +659,8 @@ function placement(
   orientation.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle));
   if (world) orientation.premultiply(scene.getWorldQuaternion(new THREE.Quaternion()).invert());
   return {
+    tracked,
+    attached: () => !tracked || attached(scene, tracked),
     position,
     orientation,
     scale,
@@ -726,7 +729,7 @@ async function createVfxInstance(
     markStart: stroke?.hasReceiver ? asset.markStartSeconds! : 0,
     loop,
     detachable: false,
-    activation: 0,
+    activation: null,
     owner: null,
     anchor: null,
     id,
@@ -770,7 +773,7 @@ function retireEffect(
   vfxPool: Map<string, VfxInstance[]>,
 ) {
   const inst = activeVfx[index]!;
-  inst.activation = 0;
+  inst.activation = null;
   inst.root.visible = false;
   inst.root.removeFromParent();
   inst.owner = null;
@@ -795,7 +798,6 @@ function createVfxService(
   const vfxPool = new Map<string, VfxInstance[]>();
   const activeVfx: VfxInstance[] = [];
   let generation = 0;
-  let nextActivation = 0;
   const missingDepth = flashDepthReporter(opts);
   const capacity = effectCapacity(opts.scene);
   const bind = (root: THREE.Object3D, stroke: VfxInstance['stroke']) =>
@@ -818,12 +820,11 @@ function createVfxService(
     at?: { position: THREE.Vector3; pack?: AshfoxManifest },
   ): Promise<AshfoxVfxHandle | null> => {
     const requested = generation;
+    let rollback: (() => void) | undefined;
     try {
       const pose = placement(opts.scene, anchor, spawn, at?.position);
       const stroke = impactStroke(opts.scene, pose.position, spawn);
-      const tracked = spawn.attach === 'local' && attached(opts.scene, anchor) ? anchor : null;
-      const current = () =>
-        requested === generation && live(owner) && (!tracked || attached(opts.scene, tracked));
+      const current = () => requested === generation && live(owner) && pose.attached();
       const manifest = at?.pack ?? (await getManifest());
       if (!current()) return null;
       const asset = resolveVfx(opts, manifest, id);
@@ -842,16 +843,26 @@ function createVfxService(
           manifest.baseUrl ?? opts.manifestUrl,
           stroke,
         ));
+      rollback = () => releaseVfxInst(inst);
       if ((ready && !(await ready())) || !current()) {
-        releaseVfxInst(inst);
+        rollback();
         return null;
       }
-      const activation = ++nextActivation;
-      inst.activation = activation;
+      const handle: AshfoxVfxHandle = {
+        id,
+        object: inst.root,
+        loop: inst.loop,
+        stop: () => {
+          if (inst.activation === handle) retire(activeVfx.indexOf(inst));
+        },
+      };
+      inst.activation = handle;
+      activeVfx.push(inst);
+      rollback = handle.stop;
       inst.elapsed = 0;
       inst.owner = owner;
       inst.detachable = spawn.attach === 'world' && !inst.loop;
-      inst.anchor = tracked;
+      inst.anchor = pose.tracked;
       inst.root.position.copy(pose.position);
       inst.root.quaternion.copy(pose.orientation);
       inst.root.scale.setScalar(pose.scale);
@@ -861,22 +872,11 @@ function createVfxService(
       pose.parent.add(inst.root);
       inst.effect.pose(0);
       stroke?.sample?.(0);
-      activeVfx.push(inst);
-      opts.onVfxSpawn?.({
-        id,
-        anchor: anchor.name,
-        object: inst.root,
-        loop: inst.loop,
-      });
-      return {
-        id,
-        object: inst.root,
-        loop: inst.loop,
-        stop: () => {
-          if (inst.activation === activation) retire(activeVfx.indexOf(inst));
-        },
-      };
+      if (inst.activation !== handle) return null;
+      opts.onVfxSpawn?.({ id, anchor: anchor.name, object: inst.root, loop: inst.loop });
+      return inst.activation === handle ? handle : null;
     } catch (err) {
+      rollback?.();
       if (requested === generation && live(owner)) {
         reportDiagnostic(opts, {
           code: 'vfx.load_failed',
