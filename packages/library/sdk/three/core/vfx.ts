@@ -45,35 +45,45 @@ function effectGeometry(source: THREE.BufferGeometry, effect: EffectLayer) {
       new THREE.Vector3().fromArray(effect.max!).multiplyScalar(unit),
     );
     geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
-  }
+  } else geometry.computeBoundingSphere();
   return geometry;
 }
 
 type EffectSource = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 interface Activation {
+  source: EffectSource;
+  parent: THREE.Object3D;
+  effect: EffectLayer;
   group: THREE.Group;
   clock: { value: number };
   radiance: THREE.Vector2;
 }
 
-function visibleIn(group: THREE.Object3D, root: THREE.Object3D) {
+function attached(root: THREE.Object3D, group: THREE.Object3D, requireVisible = false) {
   for (let node: THREE.Object3D | null = group; node; node = node.parent) {
-    if (!node.visible) return false;
+    if (requireVisible && !node.visible) return false;
     if (node === root) return true;
   }
   return false;
 }
 
+function publishEffectRange(attribute: THREE.BufferAttribute, count: number) {
+  if (!count) return;
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, count * attribute.itemSize);
+  attribute.needsUpdate = true;
+}
+
 function effectBatch(
-  source: EffectSource,
+  { source, effect }: Activation,
   parent: THREE.Object3D,
   programs: Map<THREE.Side, THREE.ShaderMaterial>,
   onMissingDepth?: () => void,
 ) {
   const mat = source.material;
-  const effect: EffectLayer = mat.userData.ashfoxEffect;
   const burst = effect.count > 0;
   const geometry = effectGeometry(source.geometry, effect);
+  const stride = geometry.instanceCount;
   const controls = new THREE.Vector3().fromArray(effect.pixels, 4);
   const tail = controls.x ? 4 * (2 + effect.pixels[2]! + effect.pixels[7]!) : 0;
   const keys = new THREE.DataTexture(
@@ -98,7 +108,7 @@ function effectBatch(
       side,
       uniforms: {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-        uCount: { value: effect.count || 1 },
+        uCount: { value: stride },
         uKeys: { value: keys },
         uMap: { value: mat.map },
         uTint: { value: mat.color },
@@ -122,11 +132,9 @@ function effectBatch(
 
   programs.delete(side);
   const members = new Set<Activation>();
-  const stride = effect.count || 1;
   const inverse = new THREE.Matrix4(),
     local = new THREE.Matrix4();
   const bounds = new THREE.Sphere();
-  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
   const original = geometry.boundingSphere!.clone();
   const update = mesh.updateMatrixWorld.bind(mesh);
   // The fourth row of each affine matrix carries the clock, intensity and hue.
@@ -147,44 +155,42 @@ function effectBatch(
     }
     inverse.copy(mesh.matrixWorld).invert();
     geometry.boundingSphere!.makeEmpty();
-    let offset = 0;
+    let count = 0;
     for (const { group, clock, radiance } of members) {
-      if (!visibleIn(group, parent)) continue;
+      if (!attached(parent, group, true)) continue;
       group.updateWorldMatrix(true, false);
       local.multiplyMatrices(inverse, group.matrixWorld);
       geometry.boundingSphere!.union(bounds.copy(original).applyMatrix4(local));
+      const offset = count++ * poses.itemSize;
       local.toArray(poses.array, offset);
       poses.array[offset + 3] = clock.value;
       poses.array[offset + 7] = radiance.x;
       poses.array[offset + 11] = radiance.y;
-      offset += 16;
     }
-    geometry.instanceCount = (stride * offset) / 16;
-    mesh.visible = offset > 0;
-    if (offset) {
-      poses.clearUpdateRanges();
-      poses.addUpdateRange(0, offset);
-      poses.needsUpdate = true;
-    }
+    geometry.instanceCount = stride * count;
+    mesh.visible = count > 0;
+    publishEffectRange(poses, count);
   };
   const container = new THREE.Group();
   container.add(mesh);
   parent.add(container);
-  return { members, mesh, keys, container };
+  return {
+    members,
+    dispose(reuse: boolean) {
+      keys.dispose();
+      container.removeFromParent();
+      geometry.dispose();
+      const material = mesh.material;
+      if (!reuse || programs.has(material.side)) return material.dispose();
+      material.userData = {};
+      for (const key of Object.keys(material.uniforms)) delete material.uniforms[key];
+      programs.set(material.side, material);
+    },
+  };
 }
 
-const activeRings = new WeakMap<THREE.Scene, Map<Activation, EffectLayer>>();
+const activeRings = new WeakMap<THREE.Scene, Set<Activation>>();
 
-function registerRing(scene: THREE.Scene | undefined, activation: Activation, effect: EffectLayer) {
-  if (scene && effect.wave) {
-    let rings = activeRings.get(scene);
-    if (!rings) {
-      rings = new Map();
-      activeRings.set(scene, rings);
-    }
-    rings.set(activation, effect);
-  }
-}
 export function bindShockWaves(
   scene: THREE.Scene,
   camera: THREE.Camera,
@@ -202,9 +208,9 @@ export function bindShockWaves(
     });
     const m = new THREE.Matrix4();
     rows.value.fill(0);
-    for (const [{ group, clock, radiance }, layer] of rings) {
+    for (const { group, clock, radiance, effect: layer } of rings) {
       const [start, end] = layer.pixels;
-      if (clock.value < start! || clock.value >= end! || !visibleIn(group, scene)) continue;
+      if (clock.value < start! || clock.value >= end! || !attached(scene, group, true)) continue;
       m.multiplyMatrices(camera.matrixWorldInverse, group.parent!.matrixWorld);
       const [radius, strength] = layer.wave!;
       const scale = m.getMaxScaleOnAxis();
@@ -239,6 +245,8 @@ export function bindShockWaves(
 }
 
 function effectCapacity(scene?: THREE.Scene) {
+  const rings = scene && (activeRings.get(scene) ?? new Set<Activation>());
+  if (scene) activeRings.set(scene, rings!);
   const programs = new Map<THREE.Side, THREE.ShaderMaterial>();
   const limits = STOCK_QUALITY.mobile;
   const shared = new Map<EffectLayer, ReturnType<typeof effectBatch>>();
@@ -249,48 +257,49 @@ function effectCapacity(scene?: THREE.Scene) {
       for (const material of programs.values()) material.dispose();
       programs.clear();
     },
-    reserve(layers: EffectLayer[], extra = 0) {
-      const count = layers.reduce((n, l) => n + (l.count || 1), 0);
-      const upload = layers.reduce((n, l) => n + (shared.has(l) ? 0 : l.pixels.length * 4), 0);
+    reserve(layers: Activation[], extra: number) {
+      let count = extra,
+        upload = 0;
+      for (const { effect } of layers) {
+        count += effect.count || 1;
+        if (!shared.has(effect)) upload += effect.pixels.length * 4;
+      }
       if (
-        instances + extra + count > limits.ambientParticlesMax ||
+        instances + count > limits.ambientParticlesMax ||
         bytes + upload > effectAtlasBytes(limits)
       )
         throw new Error('Effect capacity exceeded');
-      instances += count + extra;
+      instances += count;
     },
     releaseStroke(count: number) {
       instances -= count;
     },
 
-    acquire(source: EffectSource, activation: Activation, onMissingDepth?: () => void) {
-      const effect: EffectLayer = source.material.userData.ashfoxEffect;
+    acquire(activation: Activation, onMissingDepth?: () => void) {
+      const { effect, group, parent, source } = activation;
       let batch = shared.get(effect);
       if (!batch) {
-        batch = effectBatch(source, scene ?? activation.group, programs, onMissingDepth);
+        batch = effectBatch(activation, scene ?? group, programs, onMissingDepth);
         bytes += effect.pixels.length * 4;
         shared.set(effect, batch);
       }
       batch.members.add(activation);
-      registerRing(scene, activation, effect);
+      if (effect.wave) rings?.add(activation);
+      parent.add(group);
+      source.removeFromParent();
     },
-    release(effect: EffectLayer, activation: Activation) {
+    release(activation: Activation) {
+      const { effect, group, parent, source } = activation;
+      group.removeFromParent();
+      parent.add(source);
       const batch = shared.get(effect)!;
       batch.members.delete(activation);
-      if (scene) activeRings.get(scene)?.delete(activation);
+      rings?.delete(activation);
       instances -= effect.count || 1;
       if (batch.members.size) return;
       shared.delete(effect);
       bytes -= effect.pixels.length * 4;
-      batch.keys.dispose();
-      batch.container.removeFromParent();
-      batch.mesh.geometry.dispose();
-      const material = batch.mesh.material;
-      if (scene && !programs.has(material.side)) {
-        material.userData = {};
-        for (const key of Object.keys(material.uniforms)) delete material.uniforms[key];
-        programs.set(material.side, material);
-      } else material.dispose();
+      batch.dispose(!!scene);
     },
   };
 }
@@ -300,41 +309,32 @@ export function bindEffect(
   capacity = effectCapacity(),
   extra = 0,
 ) {
-  const layers: EffectSource[] = [];
-  root.traverse((obj) => {
-    const mesh = obj as EffectSource;
-    if (mesh.isMesh && mesh.material.userData?.ashfoxEffect) {
-      validateEffectLayer(mesh.material.userData.ashfoxEffect);
-      layers.push(mesh);
-    }
-  });
-  capacity.reserve(
-    layers.map((l) => l.material.userData.ashfoxEffect),
-    extra,
-  );
+  const layers: Activation[] = [];
   const radiance = new THREE.Vector2(1, 0);
   const clock = { value: 0 };
-  const bindings = layers.map((source) => {
-    const effect: EffectLayer = source.material.userData.ashfoxEffect;
+  root.traverse((obj) => {
+    const source = obj as EffectSource;
+    if (!source.isMesh) return;
+    const effect: EffectLayer = source.material.userData?.ashfoxEffect;
+    if (!effect) return;
+    validateEffectLayer(effect);
     const group = new THREE.Group();
-    const parent = source.parent!;
     if (!effect.count) {
       group.position.copy(source.position);
       group.quaternion.copy(source.quaternion);
       group.scale.copy(source.scale);
     }
-    const activation = { group, clock, radiance };
-    capacity.acquire(source, activation, onMissingDepth);
-    parent.add(group);
-    source.removeFromParent();
-    return { activation, source, parent, effect };
+    const parent = source.parent!;
+    layers.push({ source, parent, effect, group, clock, radiance });
   });
+  capacity.reserve(layers, extra);
+  for (const layer of layers) capacity.acquire(layer, onMissingDepth);
   return {
     hasParticles: layers.length > 0,
     clips(animations: THREE.AnimationClip[]) {
       // Pure GPU bursts have no transform channels in glTF.
       if (animations.length || !layers.length) return animations;
-      const effect: EffectLayer = layers[0]!.material.userData.ashfoxEffect;
+      const { effect } = layers[0]!;
       const clip = new THREE.AnimationClip(root.name, effect.pixels[1]!, []);
       clip.userData.ashfoxActions = [root.name];
       clip.userData.ashfoxLoop = effect.pixels[0] ? 'loop' : 'once';
@@ -345,11 +345,7 @@ export function bindEffect(
     },
     radiance,
     dispose() {
-      for (const b of bindings) {
-        b.activation.group.removeFromParent();
-        b.parent.add(b.source);
-        capacity.release(b.effect, b.activation);
-      }
+      for (const layer of layers) capacity.release(layer);
     },
   };
 }
@@ -587,11 +583,8 @@ function impactBatch(scene: THREE.Scene) {
         mesh.matrix.copy(scene.matrixWorld).invert();
         mesh.matrixWorldNeedsUpdate = true;
         if (!mesh.parent) scene.add(mesh);
-        for (const attr of [position, color]) {
-          attr.clearUpdateRanges();
-          attr.addUpdateRange(0, n * attr.itemSize);
-          attr.needsUpdate = true;
-        }
+        publishEffectRange(position, n);
+        publishEffectRange(color, n);
       } else mesh.removeFromParent();
       n = 0;
     },
@@ -674,12 +667,6 @@ function placement(
     hue: (hue - Math.floor(hue)) * 3,
     parent: world ? scene : anchor,
   };
-}
-
-function attached(scene: THREE.Scene, anchor: THREE.Object3D) {
-  for (let node: THREE.Object3D | null = anchor; node; node = node.parent)
-    if (node === scene) return true;
-  return false;
 }
 
 const resolveVfx = (
