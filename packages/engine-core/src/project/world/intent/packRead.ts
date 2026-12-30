@@ -40,7 +40,6 @@ import type {
   ParsedWorldNumber,
   ParsedWorldRef,
   WorldActorBehaviour,
-  WorldBlockRef,
   WorldContentRef,
   WorldDecoration,
   WorldExteriorPort,
@@ -399,43 +398,34 @@ const openRef = <G extends WorldSolvedStructure>(
   return opened && { ...opened, path, name, written, declarations: opened.named.get(name) ?? [] };
 };
 
-/** A layer names a surface or a full-cube block design. */
-const readBlockRef = <G extends WorldSolvedStructure>(
+const readDesignRef = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
-  ref: ParsedWorldRef,
-): WorldBlockRef | null => {
-  const opened = openRef(state, ref);
+  ref: ParsedWorldRef | undefined,
+  target: 'block' | 'ambience_preset',
+) => {
+  const opened = ref && openRef(state, ref);
   if (!opened) return null;
   const { path, name, written, declarations } = opened;
-  const { span } = ref;
   for (const { typedDesign: design } of declarations) {
+    if (target === 'ambience_preset') {
+      if (design?.schema === target) return { path, name };
+      continue;
+    }
     if (design?.schema === 'surface') return { path, name, schema: design.schema };
     if (design?.schema !== 'block') continue;
     if (design.value.form === 'full') return { path, name, schema: design.schema };
     const msg = `"${written}" is a ${design.value.form} block, and paving takes whole cubes.`;
-    state.fail('world.wrong-export-kind', msg, span, 'Name a form = full block or a surface.');
+    state.fail('world.wrong-export-kind', msg, ref.span, 'Name a form = full block or a surface.');
     return null;
   }
-  const msg = `"${path}" has no block or surface design "${name}".`;
-  state.fail('world.pack-missing-export', msg, span, `Export design ${name} : block there.`);
-  return null;
-};
-
-/** A rule names a preset design; its other facts are plain values that stay as written. */
-const readPreset = <G extends WorldSolvedStructure>(
-  state: ReadState<G>,
-  ref: ParsedWorldRef,
-): WorldContentRef | null => {
-  const opened = openRef(state, ref);
-  if (!opened) return null;
-  const { path, name, declarations } = opened;
-  const isPreset = declarations.some(
-    ({ typedDesign }) => typedDesign?.schema === 'ambience_preset',
+  const expected = target === 'block' ? 'block or surface' : target;
+  const msg = `"${path}" has no ${expected} design "${name}".`;
+  state.fail(
+    'world.pack-missing-export',
+    msg,
+    ref.span,
+    `Export design ${name} : ${target} there.`,
   );
-  if (isPreset) return { path, name };
-  const msg = `"${path}" has no ambience_preset design "${name}".`;
-  const hint = `Export design ${name} : ambience_preset there.`;
-  state.fail('world.pack-missing-export', msg, ref.span, hint);
   return null;
 };
 
@@ -443,7 +433,7 @@ const addAudio = <G extends WorldSolvedStructure>(state: ReadState<G>, body: Par
   const rules = body.children.flatMap((child) => {
     const values = readTableFields(state, 'rule', child);
     const ref = values.preset as ParsedWorldRef | undefined;
-    const preset = ref && readPreset(state, ref);
+    const preset = readDesignRef(state, ref, 'ambience_preset');
     if (!preset) return [];
     const { near_water, above, below, stages, space } = values;
     const facts = { nearWaterMeters: near_water, aboveMeters: above, belowMeters: below };
@@ -486,13 +476,15 @@ const fileDesign = <G extends WorldSolvedStructure>(
   return null;
 };
 
-/** The export of one of `kinds` that a written name names, followed through forwarded exports. */
+type Followed = WorldContentRef & { readonly source?: string };
+
 const followExport = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
   ref: ParsedWorldRef,
   kinds: readonly WorldPackKind[],
+  files: WorldFieldSpec['files'],
   seen = new Set<string>(),
-): (WorldContentRef & { readonly file?: string; readonly object?: string }) | null => {
+): Followed | null => {
   const opened = openRef(state, ref);
   if (!opened) return null;
   const { path, name, written, own, declarations } = opened;
@@ -512,11 +504,13 @@ const followExport = <G extends WorldSolvedStructure>(
     const msg = `"${written}" is ${kind}, but this field takes ${kinds.join(' or ')}.`;
     state.fail('world.wrong-export-kind', msg, span, `Name a ${kinds.join(' or ')} export.`);
   } else if (entry?.ref === undefined) {
-    return { path, name, file: entry?.file };
+    if (!files) return { path, name };
+    const source = readTarget({ ...state, path }, entry?.file!, files, span);
+    return source === null ? null : { path, name, ...(source && { source }) };
   } else {
     const imports = importsOf(path, opened.imports, state.host.resolve);
     const object = kind === 'prop' && fileDesign(state, imports, entry.ref, span);
-    if (object) return { path, name, object };
+    if (object) return { path, name, ...(files && { source: object }) };
     const key = `${path} ${name}`;
     if (!seen.has(key)) {
       seen.add(key);
@@ -524,6 +518,7 @@ const followExport = <G extends WorldSolvedStructure>(
         { ...state, path, imports },
         { parts: entry.ref.split('.'), span },
         kinds,
+        files,
         seen,
       );
     }
@@ -531,29 +526,6 @@ const followExport = <G extends WorldSolvedStructure>(
     state.fail('world.pack-cyclic-export', msg, span, `Point "${name}" to a concrete export.`);
   }
   return null;
-};
-
-/**
- * Follows the pack references among the fields of a block, one entry per row of its table. A row
- * that names files gives the file of each export too; every path used joins `sources`.
- */
-type Followed = WorldContentRef & { readonly source?: string };
-
-/** The export a reference of a table field leads to, its files added to `sources`. */
-const followOne = <G extends WorldSolvedStructure>(
-  state: ReadState<G>,
-  ref: ParsedWorldRef,
-  { packRefs, files }: WorldFieldSpec,
-  sources: Set<string>,
-): Followed | null => {
-  const found = followExport(state, ref, packRefs!);
-  const at = found && { ...state, path: found.path };
-  const source =
-    at && files ? (found.object ?? readTarget(at, found.file!, files, ref.span)) : undefined;
-  if (!found || source === null) return null;
-  // A named design is read from its file.
-  for (const path of [found.path, source?.split('#')[0]]) if (path) sources.add(path);
-  return { path: found.path, name: found.name, ...(source && { source }) };
 };
 
 const followRefs = <G extends WorldSolvedStructure>(
@@ -564,22 +536,29 @@ const followRefs = <G extends WorldSolvedStructure>(
 ): Record<string, Followed | readonly Followed[]> => {
   // An inherited field holds the same parsed reference, which is followed and reported once.
   const followed = new Map<ParsedWorldRef, Followed | null>();
-  const follow = (ref: ParsedWorldRef, spec: WorldFieldSpec): Followed | null => {
-    let found = followed.get(ref);
-    if (found === undefined) followed.set(ref, (found = followOne(state, ref, spec, sources)));
-    return found;
-  };
+  const result: Record<string, Followed | readonly Followed[]> = {};
   const rows: Readonly<Record<string, WorldFieldSpec>> = WORLD_PACK_TABLE[table];
-  return Object.fromEntries(
-    Object.entries(rows).flatMap(([field, spec]): [string, Followed | readonly Followed[]][] => {
-      const written = values[field] as ParsedWorldRef | readonly ParsedWorldRef[] | undefined;
-      if (!spec.packRefs || !written) return [];
-      const found = Array.isArray(written)
-        ? written.flatMap((ref) => follow(ref, spec) ?? [])
-        : follow(written as ParsedWorldRef, spec);
-      return found ? [[field, found]] : [];
-    }),
-  );
+  for (const [field, { packRefs, files, valueKind }] of Object.entries(rows)) {
+    const written = values[field];
+    if (!packRefs || !written) continue;
+    const follow = (ref: ParsedWorldRef) => {
+      const cached = followed.get(ref);
+      if (cached !== undefined) return cached;
+      const found = followExport(state, ref, packRefs, files);
+      followed.set(ref, found);
+      if (found?.path) sources.add(found.path);
+      const file = found?.source?.split('#')[0];
+      if (file) sources.add(file);
+      return found;
+    };
+    if (valueKind === 'refOrList') {
+      result[field] = (written as readonly ParsedWorldRef[]).flatMap((ref) => follow(ref) ?? []);
+    } else {
+      const found = follow(written as ParsedWorldRef);
+      if (found) result[field] = found;
+    }
+  }
+  return result;
 };
 
 const addTerrain = <G extends WorldSolvedStructure>(state: ReadState<G>, body: ParsedBody) => {
@@ -617,8 +596,8 @@ const addSurface = <G extends WorldSolvedStructure>(state: ReadState<G>, body: P
   const layers = blocks.flatMap((child) => {
     const layer = readTableFields(state, 'layer', child);
     const ref = layer.block as ParsedWorldRef | undefined;
-    const block = ref && readBlockRef(state, ref);
-    if (!block) return [];
+    const block = readDesignRef(state, ref, 'block');
+    if (!block?.schema) return [];
     const weight = layer.weight as number;
     return [{ name: child.name, block, weight, edge: (layer.edge ?? weight) as number }];
   });
