@@ -113,6 +113,12 @@ const readBack = async (root: string): Promise<void> => {
       assert.throws(() => readPlanet({ ...planet, [field]: 1.57079632 }), new RegExp(field));
       assert.equal(readPlanet({ ...planet, [field]: 1.5707963 })[field], 1.5707963);
     }
+    const thinShell = { ...planet, radiusKm: 0.01, atmosphereRadiusKm: 0.23 };
+    for (const ozonePeakKm of [0.21999998, 0.22]) {
+      const profile = { ...thinShell, ozonePeakKm };
+      assert.deepEqual(readPlanet(profile), profile);
+    }
+    assert.throws(() => readPlanet({ ...thinShell, ozonePeakKm: 0.22000002 }), /planet/);
     const smallPlanet = { ...planet, radiusKm: 0.03125, ozonePeakKm: 0.1 };
     for (const atmosphereRadiusKm of [0.23124999, 0.23125])
       assert.throws(() => readPlanet({ ...smallPlanet, atmosphereRadiusKm }), /planet/);

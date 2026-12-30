@@ -88,7 +88,7 @@ export function checkPlanet(value: unknown): asserts value is PlanetProfile {
     p.twilightDeg > 90 ||
     p.moonElevationDeg > 90 ||
     thickness <= Math.fround(0.2) ||
-    p.ozonePeakKm > thickness ||
+    Math.fround(p.ozonePeakKm) > thickness ||
     p.mieExtinctionPerKm < p.mieScatteringPerKm ||
     p.sunRadiusRad < 0.0001
   )
