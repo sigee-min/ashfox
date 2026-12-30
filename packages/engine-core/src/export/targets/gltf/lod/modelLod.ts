@@ -1,5 +1,6 @@
 import { faceTexelToLocal } from '../../../../model/faceTexel';
-import { MODEL_LOD } from '../../../../model/compiled';
+import { lod1TriangleTarget } from '../../../../audit/model/performance';
+import { MODEL_LOD, type ModelBudget } from '../../../../model/compiled';
 import { projectCardinalBasis } from '../../../../model/identity';
 import { CUBE_FACE_FRAMES } from '../../../../model/scene';
 import { compareText } from '@ashfox/internal-contracts';
@@ -1022,7 +1023,7 @@ const prepareFigurePart = (
       measured.set(key, shape);
       return shape;
     };
-    return { node, faces, solid, measure };
+    return { node, faces, solid, measure, prims };
   };
 };
 
@@ -1068,7 +1069,7 @@ const figureMeasure = (
       providers.set(node.id, shape.ends);
       for (const end of shape.ends) covered[end] = 1;
     }
-    return { selected, cost, covered, providers, shapesById, clip };
+    return { selected, cost, covered, providers, shapesById, clip, prepared };
   };
 };
 
@@ -1245,11 +1246,12 @@ const contrast = (a: FigureSurface, b: FigureSurface, face: CubeFaceDirection) =
   return Math.sqrt(source.rgb.reduce((sum, c, i) => sum + (c - target.rgb[i]!) ** 2, 0) / 3) / 255;
 };
 
-const detailPriority = (surfaces: FigureSurfaces, p: Region) => {
+const detailPriority = (surfaces: FigureSurfaces, p: Region, face?: CubeFaceDirection) => {
   const surface = surfaces.get(p)!;
   const neighbors = [...surfaces.keys()].filter((q) => q !== p && touches(p, q));
   let score = 0;
   for (const { wall, weight, painted } of surface.walls) {
+    if (face && wall.face !== face) continue;
     if (painted || surface.colors.get(wall.face)!.emits) return Infinity;
     let difference = 0;
     for (const q of neighbors) {
@@ -1573,11 +1575,75 @@ const reserveOutline = (
     }
 };
 
+const wallDirection = ({ normals }: GltfPrimitiveData) => {
+  const normal: Vec3 = [normals[0]!, normals[1]!, normals[2]!];
+  const alignment = (d: CubeFaceDirection) => dot3(CUBE_FACE_FRAMES[d].normal, normal);
+  return CUBE_FACE_DIRECTIONS.reduce((a, b) => (alignment(a) > alignment(b) ? a : b));
+};
+
+// A chain of moving boxes may need every joint even at middle distance.
+// Spend its remaining budget on walls, preserving every indexed corner so the
+// posed endpoints, contact boxes and separated tips cannot change.
+const trimFigure = (
+  plan: ReturnType<ReturnType<typeof figureMeasure>>,
+  surfaces: FigureSurfaces,
+  budget: number,
+  worlds: ModelBoundsAnalysis['worlds'],
+) => {
+  const regions = new Map([...surfaces.keys()].map((p) => [p.node.id, p]));
+  const removed = new Map<string, Set<number>>();
+  const choices = plan.prepared.flatMap(({ node, prims }) => {
+    if (!isLodPart(node) || node.kind === 'plane' || (node.kind === 'cube' && node.lightEmission))
+      return [];
+    const region = regions.get(node.id)!;
+    const surface = surfaces.get(region)!;
+    const faces = plan.clip(node.id, prims);
+    const references = new Map<string, number>();
+    const drop = new Set<number>();
+    removed.set(node.id, drop);
+    const directions = faces.map(wallDirection);
+    return faces.map((prim, index) => {
+      const points = Array.from(new Set(Array.from(prim.indices)), (i) =>
+        [prim.positions[3 * i], prim.positions[3 * i + 1], prim.positions[3 * i + 2]].join(),
+      );
+      for (const p of points) references.set(p, (references.get(p) ?? 0) + 1);
+      const direction = directions[index]!;
+      const visible = surface.walls.reduce(
+        (n, w) => n + (w.wall.face === direction ? w.weight : 0),
+        0,
+      );
+      const contrast = detailPriority(surfaces, region, direction);
+      const triangles = prim.indices.length / 3;
+      const score = (surfaceArea(prim, worlds.get(node.id)!) + visible + contrast) / triangles;
+      return { points, references, index, drop, score, triangles, directions, direction };
+    });
+  });
+  let cost = plan.cost;
+  for (const choice of choices.sort((a, b) => a.score - b.score)) {
+    if (cost <= budget) break;
+    const { points, references, index, drop, triangles, directions, direction, score } = choice;
+    if (!Number.isFinite(score) || points.some((p) => references.get(p) === 1)) continue;
+    const axis = wallAxis(direction);
+    if (
+      axis !== 1 &&
+      !directions.some((d, i) => i !== index && !drop.has(i) && wallAxis(d) === axis)
+    )
+      continue;
+    drop.add(index);
+    for (const p of points) references.set(p, references.get(p)! - 1);
+    cost -= triangles;
+  }
+  const clip = (id: string, prims: GltfPrimitiveData[]) =>
+    plan.clip(id, prims).filter((_, i) => !removed.get(id)?.has(i));
+  return { ...plan, clip, cost };
+};
+
 const middleFigure = (
   doc: ProjectDocument,
   figure: ProjectedFigure,
   patches: LodAnalysis['patches'],
   budget: number,
+  limit: number,
   protectedBones: Set<string>,
   worlds: ModelBoundsAnalysis['worlds'],
 ) => {
@@ -1636,10 +1702,11 @@ const middleFigure = (
     const next = measure(new Map(plan.selected).set(p.node.id, p.node));
     if (next.cost <= budget && covers(next)) plan = next;
   }
-  if (valid(plan)) return plan;
-  if (plan !== mandatory && valid(mandatory)) return mandatory;
+  if (!valid(plan)) plan = mandatory;
+  if (plan.cost > limit) plan = trimFigure(plan, surfaces, limit, worlds);
+  if (plan.cost <= limit && valid(plan)) return plan;
   throw new Error(
-    `Model "${doc.name}" LOD1 cannot preserve sampled connections in ${Math.floor(budget)} triangles.`,
+    `Model "${doc.name}" LOD1 cannot preserve sampled connections in ${Math.floor(limit)} triangles.`,
   );
 };
 
@@ -1650,7 +1717,7 @@ const texturedParts = (
   document: ProjectDocument,
   analysis: LodAnalysis,
   protectedBones: Set<string>,
-  lod: typeof MODEL_LOD,
+  lod: typeof MODEL_LOD | ModelBudget,
   projection: Projection | undefined,
 ) => {
   const owners = new Set(analysis.patches.keys());
@@ -1666,6 +1733,9 @@ const texturedParts = (
       { parts: analysis.regions.parts, ...projection! },
       analysis.patches,
       budget,
+      'maxLod1Ratio' in lod && !('enforceLods' in lod)
+        ? lod1TriangleTarget(analysis.lod0TriCount, lod)
+        : budget,
       protectedBones,
       analysis.worlds,
     );
@@ -1679,7 +1749,7 @@ const texturedParts = (
 /** Produces a simplified LOD1 ProjectDocument by pruning small parts and flattening leaf bones. */
 export const buildModelLod1Document = (
   document: ProjectDocument,
-  lod: typeof MODEL_LOD,
+  lod: typeof MODEL_LOD | ModelBudget,
   analysis: LodAnalysis,
   projection: Projection | undefined,
 ) => {

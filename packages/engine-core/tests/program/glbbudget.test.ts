@@ -177,7 +177,11 @@ const actors = loadSlicedShowcaseWorkspace({
 });
 const showcase = compileDirectoryWorkspace(actors.cfg, actors.files);
 assert.ok(showcase.ok);
-for (const model of [deck, ...showcase.products]) {
+for (const model of [
+  deck,
+  ...showcase.products,
+  ...compileActors({ timber_wolf: loadStdLibsCached().get('std/asset/creature/timber_wolf')! }),
+]) {
   assert.ok(model.kind === 'model');
   registerTest(
     exportModelProductToGlb(model, { exportOptions: { hooks: model.hooks } }).then(({ bytes }) => {
@@ -631,14 +635,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
   const emit = document
     ? compileModelGlbBytes(document, { includeLods: true }).then((bytes) => ({ bytes }))
     : exportModelProductToGlb(model);
-  if (variant === 'tight')
-    registerTest(
-      assert.rejects(
-        emit,
-        /LOD1 cannot fit coverage for root, wing in 72 triangles .*66 triangles/,
-      ),
-    );
-  else if (variant === 'overflow') registerTest(assert.rejects(emit, /LOD2 requires .*192/));
+  if (variant === 'overflow') registerTest(assert.rejects(emit, /LOD2 requires .*192/));
   else
     registerTest(
       emit.then(({ bytes }) => {
@@ -699,7 +696,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
         if (middle) {
           assert.deepEqual(
             [metrics.triangles, metrics.lod1Triangles, metrics.lod2Triangles],
-            separate ? [120, 60, 32] : [96, 48, 24],
+            variant === 'tight' ? [120, 66, 34] : separate ? [120, 60, 32] : [96, 48, 24],
           );
           const support = new Vector3(separate ? -6 : 0, 0, 0);
           for (const pitch of [0, -6, -12]) {
