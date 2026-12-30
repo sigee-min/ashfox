@@ -177,27 +177,33 @@ const actors = loadSlicedShowcaseWorkspace({
 });
 const showcase = compileDirectoryWorkspace(actors.cfg, actors.files);
 assert.ok(showcase.ok);
-for (const model of [
-  deck,
-  ...showcase.products,
-  ...compileActors({ timber_wolf: loadStdLibsCached().get('std/asset/creature/timber_wolf')! }),
-]) {
+const people = compileActors({
+  apothecary: loadStdLibsCached().get('std/asset/folk/melee/apothecary')!,
+  lamplighter: loadStdLibsCached().get('std/asset/actor/lamplighter')!,
+});
+for (const model of [deck, ...showcase.products, ...people]) {
   assert.ok(model.kind === 'model');
   registerTest(
     exportModelProductToGlb(model, { exportOptions: { hooks: model.hooks } }).then(({ bytes }) => {
       const { doc, bin } = parseGlb(bytes);
       const { nodes } = doc;
-      if (model.entry.entryName === 'orchard_automaton') {
+      const ear = people.some((p) => p === model);
+      if (ear || model.entry.entryName === 'orchard_automaton') {
         const node = nodes.find((n) => n.extras?.ashfoxTier === 1)!;
-        const { positions, indices } = decodePrimitive(doc, bin, node, 0);
-        const ray = new Ray(new Vector3(-6.3 / 16, 0.4, -1), new Vector3(0, 0, 1));
-        const at = (i: number) => new Vector3().fromArray(positions, 3 * indices[i]!);
+        // Look into the back of the right ear, just outside the skull.
+        const ray = ear
+          ? new Ray(new Vector3(4.2 / 16, 27.6 / 16, 2 / 16), new Vector3(0, 0, -1))
+          : new Ray(new Vector3(-6.3 / 16, 0.4, -1), new Vector3(0, 0, 1));
         const depths = [];
-        for (let i = 0; i < indices.length; i += 3) {
-          const hit = ray.intersectTriangle(at(i), at(i + 1), at(i + 2), true, new Vector3());
-          if (hit) depths.push(Math.round(hit.z * 16));
+        for (const j of doc.meshes[node.mesh!]!.primitives.keys()) {
+          const { positions, indices } = decodePrimitive(doc, bin, node, j);
+          const at = (i: number) => new Vector3().fromArray(positions, 3 * indices[i]!);
+          for (let i = 0; i < indices.length; i += 3) {
+            const hit = ray.intersectTriangle(at(i), at(i + 1), at(i + 2), true, new Vector3());
+            if (hit) depths.push(Math.round(hit.z * 16));
+          }
         }
-        assert.deepEqual(depths, [-2]);
+        assert.deepEqual(depths, ear ? [1] : [-2]);
       }
       if (model === deck) assert.ok(nodes.some((n) => n.name === 'hitzone_deck'));
       assert.ok(nodes.some((n) => n.extras?.ashfoxTier === 2 && n.skin !== undefined));
@@ -635,7 +641,14 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
   const emit = document
     ? compileModelGlbBytes(document, { includeLods: true }).then((bytes) => ({ bytes }))
     : exportModelProductToGlb(model);
-  if (variant === 'overflow') registerTest(assert.rejects(emit, /LOD2 requires .*192/));
+  if (variant === 'tight')
+    registerTest(
+      assert.rejects(
+        emit,
+        /LOD1 cannot fit coverage for root, wing in 72 triangles .*66 triangles/,
+      ),
+    );
+  else if (variant === 'overflow') registerTest(assert.rejects(emit, /LOD2 requires .*192/));
   else
     registerTest(
       emit.then(({ bytes }) => {
@@ -696,7 +709,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
         if (middle) {
           assert.deepEqual(
             [metrics.triangles, metrics.lod1Triangles, metrics.lod2Triangles],
-            variant === 'tight' ? [120, 66, 34] : separate ? [120, 60, 32] : [96, 48, 24],
+            separate ? [120, 60, 32] : [96, 48, 24],
           );
           const support = new Vector3(separate ? -6 : 0, 0, 0);
           for (const pitch of [0, -6, -12]) {

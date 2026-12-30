@@ -912,7 +912,11 @@ const buriedFace = (face: RestFace, bodies: RestFace[][]) =>
     ),
   );
 
-type RestPart = { node: SceneNode; faces: RestFace[]; solid: boolean };
+type RestPart = {
+  node: SceneNode;
+  faces: RestFace[];
+  solid: RestFace[] | undefined;
+};
 const nearbyBodies = (parts: RestPart[]) => {
   const bodies = new Map<string, RestFace[][]>();
   const addBody = (i: number, j: number) => {
@@ -920,7 +924,7 @@ const nearbyBodies = (parts: RestPart[]) => {
       other = parts[j]!;
     if (!other.solid || node.parentId !== other.node.parentId) return;
     const row = bodies.get(node.id) ?? [];
-    row.push(other.faces);
+    row.push(other.solid);
     bodies.set(node.id, row);
   };
   for (const [i, j] of neighbours(
@@ -1007,11 +1011,18 @@ const prepareFigurePart = (
 ) => {
   return (node: SceneNode, opts: GltfGeometryOptions) => {
     const prims = primitiveDataForGltfNode(doc, node, opts);
-    const faces = prims.map((p, i) => restFace(p, worlds.get(node.id)!, node.id, i));
+    const face = (p: GltfPrimitiveData, i: number) => restFace(p, worlds.get(node.id)!, node.id, i);
+    const faces = prims.map(face);
+    // An occluded cube still encloses its full volume on this joint.
+    const hull = opts.cubeFaceOcclusion?.has(node.id)
+      ? primitiveDataForGltfNode(doc, node, lodGeometryOptions()).map(face)
+      : faces;
     const solid =
-      faces.length === 6 &&
+      hull.length === 6 &&
       (node.kind === 'cube' || node.kind === 'taper') &&
-      CUBE_FACE_DIRECTIONS.every((d) => isOpaque(node.faces[d]));
+      CUBE_FACE_DIRECTIONS.every((d) => isOpaque(node.faces[d]))
+        ? hull
+        : undefined;
     // Many proposals change only a neighbouring part. Pose a cut again
     // only when its referenced vertices or triangle count change.
     const measured = new Map<string, ReturnType<typeof geometry>>();
@@ -1023,7 +1034,7 @@ const prepareFigurePart = (
       measured.set(key, shape);
       return shape;
     };
-    return { node, faces, solid, measure, prims };
+    return { node, faces, solid, measure };
   };
 };
 
@@ -1069,7 +1080,7 @@ const figureMeasure = (
       providers.set(node.id, shape.ends);
       for (const end of shape.ends) covered[end] = 1;
     }
-    return { selected, cost, covered, providers, shapesById, clip, prepared };
+    return { selected, cost, covered, providers, shapesById, clip };
   };
 };
 
@@ -1246,12 +1257,11 @@ const contrast = (a: FigureSurface, b: FigureSurface, face: CubeFaceDirection) =
   return Math.sqrt(source.rgb.reduce((sum, c, i) => sum + (c - target.rgb[i]!) ** 2, 0) / 3) / 255;
 };
 
-const detailPriority = (surfaces: FigureSurfaces, p: Region, face?: CubeFaceDirection) => {
+const detailPriority = (surfaces: FigureSurfaces, p: Region) => {
   const surface = surfaces.get(p)!;
   const neighbors = [...surfaces.keys()].filter((q) => q !== p && touches(p, q));
   let score = 0;
   for (const { wall, weight, painted } of surface.walls) {
-    if (face && wall.face !== face) continue;
     if (painted || surface.colors.get(wall.face)!.emits) return Infinity;
     let difference = 0;
     for (const q of neighbors) {
@@ -1575,67 +1585,33 @@ const reserveOutline = (
     }
 };
 
-const wallDirection = ({ normals }: GltfPrimitiveData) => {
-  const normal: Vec3 = [normals[0]!, normals[1]!, normals[2]!];
-  const alignment = (d: CubeFaceDirection) => dot3(CUBE_FACE_FRAMES[d].normal, normal);
-  return CUBE_FACE_DIRECTIONS.reduce((a, b) => (alignment(a) > alignment(b) ? a : b));
-};
-
-// A chain of moving boxes may need every joint even at middle distance.
-// Spend its remaining budget on walls, preserving every indexed corner so the
-// posed endpoints, contact boxes and separated tips cannot change.
-const trimFigure = (
+// A reserved part can become redundant after refitting its neighbours.
+// Recompute occlusion, endpoints and contacts after each proposed omission.
+const omitInterior = (
   plan: ReturnType<ReturnType<typeof figureMeasure>>,
+  ordered: Region[],
+  owners: ReadonlySet<string>,
   surfaces: FigureSurfaces,
-  budget: number,
-  worlds: ModelBoundsAnalysis['worlds'],
+  measure: ReturnType<typeof figureMeasure>,
+  valid: (plan: ReturnType<typeof measure>) => boolean,
+  limit: number,
 ) => {
-  const regions = new Map([...surfaces.keys()].map((p) => [p.node.id, p]));
-  const removed = new Map<string, Set<number>>();
-  const choices = plan.prepared.flatMap(({ node, prims }) => {
-    if (!isLodPart(node) || node.kind === 'plane' || (node.kind === 'cube' && node.lightEmission))
-      return [];
-    const region = regions.get(node.id)!;
-    const surface = surfaces.get(region)!;
-    const faces = plan.clip(node.id, prims);
-    const references = new Map<string, number>();
-    const drop = new Set<number>();
-    removed.set(node.id, drop);
-    const directions = faces.map(wallDirection);
-    return faces.map((prim, index) => {
-      const points = Array.from(new Set(Array.from(prim.indices)), (i) =>
-        [prim.positions[3 * i], prim.positions[3 * i + 1], prim.positions[3 * i + 2]].join(),
-      );
-      for (const p of points) references.set(p, (references.get(p) ?? 0) + 1);
-      const direction = directions[index]!;
-      const visible = surface.walls.reduce(
-        (n, w) => n + (w.wall.face === direction ? w.weight : 0),
-        0,
-      );
-      const contrast = detailPriority(surfaces, region, direction);
-      const triangles = prim.indices.length / 3;
-      const score = (surfaceArea(prim, worlds.get(node.id)!) + visible + contrast) / triangles;
-      return { points, references, index, drop, score, triangles, directions, direction };
-    });
-  });
-  let cost = plan.cost;
-  for (const choice of choices.sort((a, b) => a.score - b.score)) {
-    if (cost <= budget) break;
-    const { points, references, index, drop, triangles, directions, direction, score } = choice;
-    if (!Number.isFinite(score) || points.some((p) => references.get(p) === 1)) continue;
-    const axis = wallAxis(direction);
+  for (const p of ordered) {
+    const id = p.node.id;
+    if (!plan.selected.has(id) || owners.has(id) || detailPriority(surfaces, p)) continue;
+    const selected = new Map(plan.selected);
+    selected.delete(id);
     if (
-      axis !== 1 &&
-      !directions.some((d, i) => i !== index && !drop.has(i) && wallAxis(d) === axis)
+      outlineGain(
+        p,
+        ordered.filter((q) => selected.has(q.node.id)),
+      )
     )
       continue;
-    drop.add(index);
-    for (const p of points) references.set(p, references.get(p)! - 1);
-    cost -= triangles;
+    const next = measure(selected);
+    if (next.cost <= limit && valid(next)) return next;
   }
-  const clip = (id: string, prims: GltfPrimitiveData[]) =>
-    plan.clip(id, prims).filter((_, i) => !removed.get(id)?.has(i));
-  return { ...plan, clip, cost };
+  return plan;
 };
 
 const middleFigure = (
@@ -1703,10 +1679,11 @@ const middleFigure = (
     if (next.cost <= budget && covers(next)) plan = next;
   }
   if (!valid(plan)) plan = mandatory;
-  if (plan.cost > limit) plan = trimFigure(plan, surfaces, limit, worlds);
-  if (plan.cost <= limit && valid(plan)) return plan;
+  if (plan.cost > limit)
+    plan = omitInterior(plan, ordered, owners, surfaces, measure, valid, limit);
+  if (valid(plan)) return plan;
   throw new Error(
-    `Model "${doc.name}" LOD1 cannot preserve sampled connections in ${Math.floor(limit)} triangles.`,
+    `Model "${doc.name}" LOD1 cannot preserve sampled connections in ${Math.floor(budget)} triangles.`,
   );
 };
 
