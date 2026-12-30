@@ -43,6 +43,7 @@ export const MODEL_BUDGET_PROFILES = {
   rigged_large: Object.freeze({
     enforceLods: true,
     ...modelBudget('rigged_large', 3456, 512, 3),
+    maxLod2Triangles: 192,
     minExtent: 2,
     minJoints: 20,
   }),

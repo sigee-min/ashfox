@@ -345,4 +345,104 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
       }),
     );
 }
+for (const variant of ['flight', 'compact', 'overflow', 'lost']) {
+  const charts = [],
+    rig = [],
+    binds = [],
+    links = [],
+    parts = [],
+    tracks = [];
+  const axis = new Vector3(1, 0, 0);
+  const rotation = (a: number) => new Quaternion().setFromAxisAngle(axis, (a * Math.PI) / 180);
+  const pose = new Map<string, Quaternion>();
+  for (const s of [0, -1, 1]) {
+    const rows = s
+      ? ([
+          ['arm', 'root', 24, 125, -10, 20, 35, 20, 35],
+          ['elbow', 'arm', 24, 100, -10, 20, 25, 20],
+          ['hand', 'arm', 24, 84, -10, 20, 16, 20],
+          ['leg', 'root', 4, 48, -12, 20, 40, 24, 15],
+          ['shin', 'leg', 4, 14, -12, 20, 34, 24],
+          ['foot', 'leg', 4, 0, -12, 20, 14, 24],
+          ['wing', 'root', 16, 118, 16, 42, 64, 8, 18],
+          ['fan', 'wing', 58, 118, 16, 36, 64, 8],
+          ['tip', 'wing', 94, 118, 16, 32, 64, 8],
+          ['horn', 'head', 10, 202, -6, 10, 22, 12],
+        ] as const)
+      : ([
+          ['root', 'none', -24, 88, -16, 48, 32, 32],
+          ['torso', 'root', -24, 120, -16, 48, 42, 32],
+          ['collar', 'root', -16, 162, -12, 32, 8, 24],
+          ['head', 'root', -20, 170, -18, 40, 32, 36],
+        ] as const);
+    for (const [name, base, left, y, z, w, h, d, pitch = 0] of rows) {
+      const side = s < 0 ? 'L' : s ? 'R' : '';
+      const id = name + side,
+        parent = base + (['arm', 'wing', 'leg'].includes(base) ? side : '');
+      const x = s < 0 ? -left - w : left;
+      const role = ['head', 'root'].includes(id) ? id : id === 'torso' ? 'spine' : 'prop';
+      const angle = variant === 'lost' && id === 'torso' ? 45 : s * pitch;
+      charts.push(`chart c${id}{layout=box;fill=b;pattern gradient{to=g;axis=y;soft=0.2;}}`);
+      rig.push(`joint ${id}{parent=${parent};role=${role};channels=rotation;}`);
+      binds.push(`bind ${id}{parent_origin=(0,${angle ? y + h : 0}u,0);}`);
+      links.push(`bind bone ${id} to sk.${id};`);
+      const gap = variant === 'compact' && name === 'arm' ? 0.05 : 0;
+      const fringe = variant === 'overflow' && name === 'arm';
+      const studs = Array.from(
+        { length: fringe ? 9 : 4 },
+        (_, i) =>
+          `cube pin${i}{at=(${fringe ? s * (i + 1) * 2 : x + i * 2}u,${y + 3}u,${fringe ? -17 : z > 0 ? z + d : z - 1 - (i ? 0 : gap)}u);size=(1u,1u,1u);surface=sf.gold;}`,
+      );
+      parts.push(
+        `bone ${id}{cube main{at=(${x}u,${y}u,${z}u);size=(${w}u,${h}u,${d}u);surface=sf.c${id};}${studs.join(' ')}}`,
+      );
+      if (!angle) continue;
+      tracks.push(`track ${id}.rotation{key 0s=(0,0,0) linear;key 1s=(${angle}deg,0,0) linear;}`);
+      pose.set(id, rotation(angle));
+    }
+  }
+  const source = `ashfox 1 model b {
+    settings{density=16;forward=north;profile=creature;budget_profile=rigged_large;}
+    resource Frame:rig_contract{${rig.join(' ')}}
+    skeleton Bones:Frame{${binds.join(' ')}} skeleton=Bones;
+    surface Coat{material=opaque;texture atlas{density=2;atlas=(1024px,1024px);background=bg;background_alpha=255;palette{bg=#101010;b=(#156979,#3CA4B1,#9ADBDA);g=(#B65F1B,#FFBB40,#FFE997);}${charts.join(' ')}chart gold{layout=box;fill=g;}}}
+    component Body{requires rig sk:Frame;requires surface sf:Coat;${links.join(' ')}geometry{${parts.join(' ')}}}
+    use body:Body{sk=Frame;sf=Coat;}
+    motion pose:Frame{purpose=action;duration=1s;fps=24;loop=hold_on_last_frame;rest_relative=true;${tracks.join(' ')}} motions=[pose=pose];
+  }`;
+  const model = compileActors({ b: source })[0]!;
+  const emit = exportModelProductToGlb(model);
+  if (variant === 'overflow') registerTest(assert.rejects(emit, /LOD2 requires .*192/));
+  else if (variant === 'lost')
+    registerTest(assert.rejects(emit, /LOD2 root Z endpoint error .* at pose/));
+  else
+    registerTest(
+      emit.then(({ bytes }) => {
+        const { doc, bin } = parseGlb(bytes);
+        const { passed, metrics } = evaluateGlbPerformance(bytes, model.budget);
+        assert.ok(passed);
+        assert.equal(metrics.lod2DrawCalls, 1);
+        assert.equal(metrics.lod2Triangles, variant === 'compact' ? 60 : 72);
+        for (const tier of [0, 1, 2]) {
+          const n = doc.nodes.find((n) => n.extras?.ashfoxTier === tier)!;
+          const { positions, indices } = decodePrimitive(doc, bin, n, 0, pose);
+          const xyz = Array.from(indices, (i) =>
+            new Vector3().fromArray(positions, i * 3).multiplyScalar(16),
+          );
+          for (const s of [-1, 1]) {
+            for (const [x, y, z, pivot, a] of [
+              [44, 84, 10, 160, 35],
+              [24, 0, 12, 88, 15],
+              [126, 118, 16, 182, 18],
+              [20, 224, 6, 0, 0],
+            ] as const) {
+              const p = new Vector3(x * s, y - pivot, z).applyQuaternion(rotation(s * a));
+              p.y += pivot;
+              assert.ok(xyz.some((v) => v.distanceTo(p) < 0.01));
+            }
+          }
+        }
+      }),
+    );
+}
 console.log('glb budget gate tests ok');
