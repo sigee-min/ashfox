@@ -3,7 +3,6 @@ import type { AssetRigContractDecl } from '../../../../project/program/asset/con
 import { readMotionSource } from './travel';
 import { choices, compareText } from '@ashfox/internal-contracts';
 import {
-  CURVE_KINDS,
   GAIT_FOOT_ROLES,
   GAIT_JOINT_ROLES,
   LAYER_MODES,
@@ -767,9 +766,21 @@ const evaluateChannelValue = (
 };
 
 const lowerCurveSpec = (s: LowerScope, curve: AssetCurveDecl): CurveSpec => {
-  if (curve.name === 'catmullrom') return { kind: 'smooth' };
-  const kind = CURVE_KINDS.find((c) => c === curve.name) ?? 'linear';
-  const params = curve.args.map((a) => s.scalar(a, 'ratio')).filter((v): v is number => v !== null);
+  const { name, args } = curve;
+  const limit = name === 'cubic' ? 4 : name === 'anticipate' || name === 'overshoot' ? 1 : 0;
+  const params: number[] = [];
+  for (const [index, arg] of args.entries()) {
+    if (index >= limit) {
+      s.badProp(
+        arg.span,
+        `Unexpected argument for curve "${name}". Maximum argument count is ${limit}.`,
+      );
+      continue;
+    }
+    const value = s.scalar(arg, 'ratio');
+    if (value !== null) params.push(value);
+  }
+  const kind = name === 'catmullrom' ? 'smooth' : name;
   return params.length > 0 ? { kind, params } : { kind };
 };
 
