@@ -1,4 +1,4 @@
-import type { MODEL_LOD } from '../../../../model/compiled';
+import { MODEL_LOD } from '../../../../model/compiled';
 import { projectCardinalBasis } from '../../../../model/identity';
 import { CUBE_FACE_FRAMES } from '../../../../model/scene';
 import { compareText } from '@ashfox/internal-contracts';
@@ -775,10 +775,12 @@ const figureFaces = (ctx: Lod2Ctx, groups: FigureGroup[], budget: number, reach:
       gap,
     );
   });
-  const spare = Math.floor(budget / 2) - faces.reduce((sum, f) => sum + f.length, 0);
+  const walls = faces.reduce((sum, f) => sum + f.length, 0);
   // When even the walls exceed the cap, further faces cannot make this
   // resolution fit. Avoid a neighbour scan over unresolved islands.
-  if (spare < 0) return { groups, boxes, faces, gap };
+  if (walls * 2 > budget) return { groups, boxes, faces, gap };
+  // Reserve the larger allowance for coverage. Optional faces keep the shared target.
+  const spare = Math.floor(Math.min(budget, MODEL_LOD.maxLod2Triangles) / 2) - walls;
   const caps = figureCaps(groups, boxes, gap).filter((c) => !boxes[c.i]!.plane);
   for (const [rank, { i, face, required }] of caps.entries())
     if (required || rank < spare) faces[i]!.push(face);
