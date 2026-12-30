@@ -182,6 +182,7 @@ const area = (box: ModelAabb) => {
 interface Detail extends ModelAabb {
   node: LodPartNode;
   driver: string;
+  binding?: string;
 }
 
 interface Region extends Detail {
@@ -252,27 +253,43 @@ export interface LodAnalysis extends ModelBoundsAnalysis {
   anchors: ReadonlyMap<string, string>;
 }
 
+// Only keyed transforms and live pose controls separate rigid frames.
+// The original joint remains addressable by reactions on retained geometry.
+const motionFrame = (doc: ProjectDocument, id: string, animated: ReadonlySet<string>) => {
+  for (
+    let n: SceneNode | undefined = doc.scene.nodes[id];
+    n;
+    n = n.parentId ? doc.scene.nodes[n.parentId] : undefined
+  ) {
+    if (animated.has(n.id)) return n.id;
+    if (n.kind === 'bone' && (n.aimWeight || n.lookWeight || n.limb === 'arm')) return n.id;
+  }
+  return '';
+};
+
 export const analyzeModelLod = (doc: ProjectDocument, lod: typeof MODEL_LOD): LodAnalysis => {
   const bounds = computeModelBoundsAndPartSizes(doc);
   const animated = collectAnimatedNodeIds(doc, true);
   const regions = figureRegions(doc, bounds, lod, animated);
   const details: Detail[] = [];
   const anchors = new Map<string, string>();
-  if (!regions && !doc.states) {
-    for (const p of bounds.parts.values()) {
-      const node = doc.scene.nodes[p.id]!;
-      if (!isLodPart(node) || (p.restHidden && !animated.size)) continue;
-      const driver = animated.size ? findDrivingJointId(doc, node, animated) : '';
-      if (driver === null) throw new Error('Missing mesh driver for ' + node.id);
-      details.push({ ...(p.surface ?? p.box), node, driver });
-      // A whole joint may fall below the model-wide volume threshold.
-      if (driver && p.triCount) {
-        const id = anchors.get(driver);
-        if (!id || p.volume > bounds.parts.get(id)!.volume) anchors.set(driver, p.id);
-      }
+  const analysis = { ...bounds, animated, regions, details, anchors };
+  if (regions || doc.states) return analysis;
+  for (const p of bounds.parts.values()) {
+    const node = doc.scene.nodes[p.id]!;
+    if (!isLodPart(node) || (p.restHidden && !animated.size)) continue;
+    const binding = animated.size ? findDrivingJointId(doc, node, animated) : '';
+    if (binding === null) throw new Error('Missing mesh driver for ' + node.id);
+    const driver = binding && motionFrame(doc, binding, animated);
+    details.push({ ...(p.surface ?? p.box), node, driver, binding });
+    // A whole joint may fall below the model-wide volume threshold.
+    if (binding && p.triCount) {
+      const id = anchors.get(driver);
+      if (!id || p.volume > bounds.parts.get(id)!.volume) anchors.set(driver, p.id);
     }
   }
-  return { ...bounds, animated, regions, details, anchors };
+  if (anchors.size === 1) anchors.delete('');
+  return analysis;
 };
 
 // Removing a bridge can detach a small boot just as easily as a large head.
@@ -670,7 +687,8 @@ export const buildModelLod1Document = (
 ): ProjectDocument => {
   const vis = analysis.visibleNodeIds;
   const protectedBones = collectProtectedBones(document, analysis.animated);
-  for (const driver of analysis.anchors.keys()) protectedBones.add(driver);
+  if (analysis.anchors.size)
+    for (const p of analysis.details) if (p.binding) protectedBones.add(p.binding);
   const selected = texturedParts(document, analysis, protectedBones, lod, regions);
   const kept = new Set(selected.keys());
   const flat = isVehicle(lod)
@@ -1486,7 +1504,7 @@ const detailSelection = (a: LodAnalysis, budget: number, owners?: ReadonlySet<st
     budget -= parts.get(id)?.triCount ?? 0;
     parts.delete(id);
   }
-  const { kept, omitted } = retainedDetails({ ...a, parts }, budget, !owners && !a.animated.size);
+  const { kept, omitted } = retainedDetails({ ...a, parts }, budget, !owners && !a.anchors.size);
   // The ranked prefix allows two parts even in a tiny model. Count reserved
   // drivers towards that minimum before spending any remaining triangles.
   if (a.anchors.size)
@@ -1542,7 +1560,9 @@ const appendDetails = (ctx: Lod2Ctx, groups: Detail[][], simplify: boolean) => {
     if (group.length > 1 || (simplify && node.kind === 'cylinder'))
       boxFaces(ctx, envelope(group), regionColor(ctx, group));
     else appendLod2Prims(ctx, node, ctx.worlds.get(node.id)!);
-    if (group[0]!.driver) bindFarVertices(ctx, skin, group[0]!.driver);
+    const part = group[0]!;
+    const joint = group.length > 1 && part.driver ? part.driver : part.binding;
+    if (joint) bindFarVertices(ctx, skin, joint);
   }
   return skin.joints.length ? skin : undefined;
 };
@@ -1564,9 +1584,9 @@ function* detailPlans(
   const parts: Region[] = [];
   for (const group of groups)
     for (const part of group) {
-      const joint = doc.scene.nodes[part.driver];
+      const joint = doc.scene.nodes[part.driver || part.binding!];
       if (joint?.kind !== 'bone') return;
-      parts.push({ ...part, joint, binding: part.driver });
+      parts.push({ ...part, joint, binding: joint.id });
     }
   const outlines = figureGroups(parts, 2);
   for (const reach of [0, ...reaches]) yield figureFaces(doc, outlines, budget, reach, a.worlds);
