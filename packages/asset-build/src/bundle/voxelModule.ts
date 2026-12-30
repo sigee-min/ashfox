@@ -1,10 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-declare const ASHFOX_LOAD_VOXEL_MODULE: (() => Uint8Array) | undefined;
-
-// The packaged host supplies the embedded binary. The source host registers
-// this same loader before evaluating compiler modules.
+// The CLI embeds the loader. Source builds read the same shipped module on demand.
 export const loadVoxelModule =
   typeof ASHFOX_LOAD_VOXEL_MODULE === 'function'
     ? ASHFOX_LOAD_VOXEL_MODULE
@@ -12,3 +9,6 @@ export const loadVoxelModule =
         readFileSync(
           join(__dirname, '../../../library/sdk/voxel-core/generated/ashfox-voxel.wasm'),
         );
+
+// Each worker evaluates its own bundle and has its own global scope.
+globalThis.ASHFOX_LOAD_VOXEL_MODULE = loadVoxelModule;

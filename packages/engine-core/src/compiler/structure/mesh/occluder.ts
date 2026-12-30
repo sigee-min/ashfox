@@ -4,7 +4,6 @@ import { cacheBlockState } from './atlasTiles';
 import { partitionBoxes, type LocalBoxSpec } from './shapes';
 import { shapeBoxSpecs } from './subvoxel';
 
-declare const ASHFOX_LOAD_VOXEL_MODULE: (() => Uint8Array) | undefined;
 interface VoxelSky {
   memory: WebAssembly.Memory;
   reserve(bytes: number): number;
@@ -23,8 +22,9 @@ interface Cover {
 
 function startSky() {
   try {
-    if (typeof ASHFOX_LOAD_VOXEL_MODULE !== 'function') throw new Error('missing module loader');
-    const module = new WebAssembly.Module(new Uint8Array(ASHFOX_LOAD_VOXEL_MODULE()));
+    const load = globalThis.ASHFOX_LOAD_VOXEL_MODULE;
+    if (typeof load !== 'function') throw new Error('missing module loader');
+    const module = new WebAssembly.Module(new Uint8Array(load()));
     const api = new WebAssembly.Instance(module).exports as WebAssembly.Exports & VoxelSky;
     if (
       !(api.memory instanceof WebAssembly.Memory) ||
