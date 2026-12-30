@@ -429,32 +429,16 @@ export const isGridAccessCell = (
   );
 };
 
-export const isMounted = ({ mount_on }: InteriorPropSpec): boolean =>
+const isMounted = ({ mount_on }: InteriorPropSpec): boolean =>
   mount_on === 'wall' || mount_on === 'ceiling';
 
-export const mountIsBelowStepHeight = (
-  structure: StructuralOccupancy,
-  spec: InteriorPropSpec,
-  span: CellSpan = propSpanY(spec),
-): boolean =>
-  isMounted(spec) &&
-  span.y1 <= structure.bounds.floorY + MAX_STEP_OVER_16 / SUBVOXEL_UNITS_PER_BLOCK;
-
-/** Doorway reservations block prop footprints above the step-over allowance. */
-export const overlapsDoorway = (
-  structure: StructuralOccupancy,
-  spec: InteriorPropSpec,
-  coords: readonly (readonly [number, number])[],
-  span: CellSpan = propSpanY(spec),
-): boolean =>
-  structure.doorClear.size > 0 &&
-  !mountIsBelowStepHeight(structure, spec, span) &&
-  coords.some(([x, z]) => isCellBlockedAt(structure.doorClear, packCellKey(x, z), span));
-
 /** Floor-level mounting bodies occupy the same vertical space as floor furniture. */
-export const isLowMount = (structure: StructuralOccupancy, spec: InteriorPropSpec): boolean => {
+export const isLowMount = (
+  structure: StructuralOccupancy,
+  spec: InteriorPropSpec,
+  body = propSpanY(spec),
+): boolean => {
   if (!isMounted(spec)) return false;
-  const body = propSpanY(spec);
   const floorY = structure.bounds.floorY;
   return body.y0 < floorY + 0.8 && body.y1 > floorY + MAX_STEP_OVER_16 / SUBVOXEL_UNITS_PER_BLOCK;
 };
@@ -527,28 +511,24 @@ const hasPropSupport = (
   return hasSpanSupport(structure.floorSupports, packCellKey(cx, cz), spec.at[1]);
 };
 
-interface ResolvedFootprint {
+export interface PoseGeometry {
   readonly rect: ZoneFootprint;
-  readonly coords: readonly (readonly [number, number])[];
+  readonly cells: readonly number[];
+  readonly span: CellSpan;
+  readonly highMount: boolean;
+  readonly belowStep: boolean;
 }
 
-/** The physical footprint test shared by authored validation, candidate placement and facing. */
-export const propGridConflict = (
+/** Returns the first physical conflict in footprint order, or the cells to reserve. */
+export const resolvePropOccupancy = (
   structure: StructuralOccupancy,
   spec: InteriorPropSpec,
-  x = spec.at[0],
-  z = spec.at[2],
-  footprint?: ResolvedFootprint,
-): readonly [number, number, number] | undefined => {
+  rect = propCellRect(spec),
+): IntVec3 | PoseGeometry => {
   const { bounds, gridSolids } = structure;
+  const [x, , z] = spec.at;
   if (spec.profile) {
-    const [left, back, right, front] = orientedPropFootprint(
-      spec,
-      spec.size ?? [1, 1],
-      spec.facing,
-      x,
-      z,
-    ).bounds;
+    const [left, back, right, front] = orientedPropFootprint(spec, spec.size ?? [1, 1]).bounds;
     if (left < bounds.x0 || back < bounds.z0 || right > bounds.x1 + 1 || front > bounds.z1 + 1)
       return [x, spec.at[1], z];
   }
@@ -563,20 +543,25 @@ export const propGridConflict = (
           y0: span.y0,
           y1: Math.max(span.y1, span.y0 + MIN_VANILLA_HEADROOM_BLOCKS),
         };
-  const rect = footprint?.rect ?? propCellRect(spec, spec.facing, x, z);
   if (
     (spec.against === 'wall' || spec.mount_on === 'wall') &&
     !wallBackedAt(structure, spec, body, rect)
   )
     return [x, spec.at[1], z];
-  const coords = footprint?.coords ?? propFootprintCoords(spec, x, z, undefined, rect);
-  for (const [cx, cz] of coords) {
-    if (
-      !isInsideBounds(bounds, cx, cz) ||
-      !hasPropSupport(structure, spec, cx, cz, span) ||
-      isCellBlockedAt(gridSolids, packCellKey(cx, cz), body)
-    )
+  const cells: number[] = [];
+  for (const [cx, cz] of propFootprintCoords(spec, x, z, rect)) {
+    if (!isInsideBounds(bounds, cx, cz) || !hasPropSupport(structure, spec, cx, cz, span))
       return [cx, spec.at[1], cz];
+    const key = packCellKey(cx, cz);
+    if (isCellBlockedAt(gridSolids, key, body)) return [cx, spec.at[1], cz];
+    cells.push(key);
   }
-  return undefined;
+  return {
+    rect,
+    cells,
+    span,
+    highMount: isMounted(spec) && !isLowMount(structure, spec, span),
+    belowStep:
+      isMounted(spec) && span.y1 <= bounds.floorY + MAX_STEP_OVER_16 / SUBVOXEL_UNITS_PER_BLOCK,
+  };
 };

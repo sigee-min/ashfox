@@ -12,18 +12,17 @@ import {
 } from '../contract';
 import type { ZoneFootprint, StructuralOccupancy } from './shellTypes';
 import { compileDrapery } from './drapery';
-import { isLowMount, isPassable, propGridConflict, withShellSolids } from './occupancy';
+import { isLowMount, isPassable, resolvePropOccupancy, withShellSolids } from './occupancy';
 import {
   anchorOptions,
   compileStoryVignette,
   findCandidatePlacement,
   findGroupPlacement,
   type PlacementSearch,
-  type PoseGeometry,
+  type ScoredPose,
   poseOptions,
   type ReservationUndo,
   reservePropGeometry,
-  resolvePoseGeometry,
   scorePose,
 } from './arrange';
 import { createFacingScorer } from './facingSolver';
@@ -76,10 +75,12 @@ const findAuthoredCollision = (
 ): Extract<RoomPlacement, { kind: 'collision' }> | undefined => {
   for (const prop of props) {
     if (!prop.at_explicit) continue;
-    const cell = propGridConflict(structure, prop);
+    const cell = resolvePropOccupancy(structure, prop);
     if (
-      cell &&
-      anchorOptions(prop).every((pose) => pose === prop || propGridConflict(structure, pose))
+      !('cells' in cell) &&
+      anchorOptions(prop).every(
+        (pose) => pose === prop || !('cells' in resolvePropOccupancy(structure, pose)),
+      )
     )
       return { kind: 'collision', prop, cell };
   }
@@ -87,51 +88,49 @@ const findAuthoredCollision = (
 };
 
 const chooseBestFacing = (
-  anchor: InteriorPropSpec,
+  anchor: ScoredPose,
   options: readonly InteriorPropSpec[],
   bounds: ZoneFootprint,
   search: PlacementSearch,
   facing: ReturnType<typeof createFacingScorer>,
-): { readonly pose: InteriorPropSpec; readonly geom: PoseGeometry | undefined } => {
+): ScoredPose => {
   let best = anchor;
-  let bestGeom: PoseGeometry | undefined;
   let cost = Infinity;
   let preference = -Infinity;
   for (const pose of options) {
     const scored = scorePose(pose, bounds, search);
     if (!scored || scored.score > cost) continue;
-    const rank = facing.score(anchor, pose);
+    const rank = facing.score(anchor.pose, pose, scored.geom.rect);
     if (scored.score === cost && rank <= preference) continue;
-    best = pose;
-    bestGeom = scored.geom;
+    best = scored;
     cost = scored.score;
     preference = rank;
   }
-  return { pose: best, geom: bestGeom };
+  return best;
 };
 
 const commitFacings = (
-  specs: Map<InteriorPropSpec, InteriorPropSpec>,
+  specs: Map<InteriorPropSpec, ScoredPose>,
   withdrawals: ReadonlyMap<InteriorPropSpec, ReservationUndo>,
   search: PlacementSearch,
 ): void => {
-  const placedProps = [...specs.values()];
-  const facing = createFacingScorer(search.room, placedProps, search.structure, () =>
+  const placements = [...specs.values()];
+  const facing = createFacingScorer(search.room, placements, search.structure, () =>
     buildCirculationSnapshot(
       { ...search.room, props: [], stories: [] },
       search.structure,
       [...search.structure.shellBoxes, ...search.structure.volumeBoxes],
-      compileInteriorProps(placedProps).custom_mounts,
+      compileInteriorProps(placements.map(({ pose }) => pose)).custom_mounts,
     ),
   );
   for (const [source, anchor] of specs) {
-    const options = poseOptions(anchor);
+    const options = poseOptions(anchor.pose);
     if (options.length === 1) continue;
     for (const restore of withdrawals.get(source)!) restore();
-    const bounds = resolveZoneRect(search.room, anchor.zone_id);
-    const { pose: best, geom } = chooseBestFacing(anchor, options, bounds, search, facing);
-    reservePropGeometry(best, geom ?? resolvePoseGeometry(best, bounds, search.structure), search);
-    facing.commit(anchor, best);
+    const bounds = resolveZoneRect(search.room, anchor.pose.zone_id);
+    const best = chooseBestFacing(anchor, options, bounds, search, facing);
+    reservePropGeometry(best, search);
+    facing.index.replace(anchor.pose, best.pose, best.geom);
     specs.set(source, best);
   }
 };
@@ -139,7 +138,7 @@ const commitFacings = (
 type RoomPlacement =
   | {
       readonly kind: 'placed';
-      readonly specs: ReadonlyMap<InteriorPropSpec, InteriorPropSpec>;
+      readonly specs: ReadonlyMap<InteriorPropSpec, ScoredPose>;
     }
   | {
       readonly kind: 'unplaceable';
@@ -171,7 +170,7 @@ const planPropPlacements = (
   };
   const placementOrder = deferThinWallMounts(ordered, structure);
   const groups = indexGroups(placementOrder);
-  const specs = new Map<InteriorPropSpec, InteriorPropSpec>();
+  const specs = new Map<InteriorPropSpec, ScoredPose>();
   const withdrawals = new Map<InteriorPropSpec, ReservationUndo>();
   for (const prop of placementOrder) {
     if (specs.has(prop)) continue;
@@ -190,8 +189,7 @@ const planPropPlacements = (
     if (outcome.kind === 'unplaceable') return { ...outcome, group: group ?? [] };
     outcome.poses.forEach((pose, index) => {
       const undo: ReservationUndo = [];
-      const bounds = resolveZoneRect(room, pose.zone_id);
-      reservePropGeometry(pose, resolvePoseGeometry(pose, bounds, structure), search, undo);
+      reservePropGeometry(pose, search, undo);
       withdrawals.set(batch[index]!, undo);
       specs.set(batch[index]!, pose);
     });
@@ -288,7 +286,7 @@ const resolvePropSpecs = (
       `Structure ${source}: Room ${room.room_id} prop ${prop.id}${context} has no free supported placement`,
     );
   }
-  return ordered.map((spec) => outcome.specs.get(spec)!);
+  return ordered.map((spec) => outcome.specs.get(spec)!.pose);
 };
 
 const resolveStoryForPlacement = (

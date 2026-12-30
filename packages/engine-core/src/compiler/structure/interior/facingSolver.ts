@@ -1,5 +1,5 @@
 import { DIRS4, OPPOSITE, OUTWARD } from '../spatial';
-import { isCellBlockedAt, resolveZoneRect } from './occupancy';
+import { type PoseGeometry, isCellBlockedAt, resolveZoneRect } from './occupancy';
 import type { ZoneFootprint, StructuralOccupancy } from './shellTypes';
 import {
   effectiveFacingFor,
@@ -115,48 +115,37 @@ interface FacingEntry {
   cells: ReadonlySet<number>;
 }
 
-const propFootprintKeySet = (prop: InteriorPropSpec, rect: CellRect): ReadonlySet<number> =>
-  new Set(
-    propFootprintCoords(prop, prop.at[0], prop.at[2], undefined, rect).map(([x, z]) =>
-      packCellKey(x, z),
-    ),
-  );
-
 export class FacingIndex {
   private readonly cells = new Map<number, FacingEntry[]>();
-  private readonly entries: readonly FacingEntry[];
+  private readonly entries = new Map<InteriorPropSpec, FacingEntry>();
 
   constructor(props: readonly InteriorPropSpec[] = []) {
-    this.entries = props.map((prop, order) => {
+    for (const prop of props) {
       const rect = propCellRect(prop);
-      const entry: FacingEntry = {
-        order,
-        y: prop.at[1],
-        blocksRay: !isPassable(prop) && prop.mount_on !== 'ceiling',
-        prop,
-        rect,
-        cells: propFootprintKeySet(prop, rect),
-      };
-      for (const key of entry.cells) this.addCell(key, entry);
-      return entry;
-    });
+      const cells = propFootprintCoords(prop, prop.at[0], prop.at[2], rect).map(([x, z]) =>
+        packCellKey(x, z),
+      );
+      this.add(prop, { rect, cells });
+    }
   }
 
-  rectFor(prop: InteriorPropSpec, facing: CardinalFacing = prop.facing): CellRect {
-    return propCellRect(prop, facing);
+  add(prop: InteriorPropSpec, { rect, cells }: Pick<PoseGeometry, 'rect' | 'cells'>): void {
+    const entry: FacingEntry = {
+      order: this.entries.size,
+      y: prop.at[1],
+      blocksRay: !isPassable(prop) && prop.mount_on !== 'ceiling',
+      prop,
+      rect,
+      cells: new Set(cells),
+    };
+    this.entries.set(prop, entry);
+    for (const key of entry.cells) this.addCell(key, entry);
   }
 
-  atCell(
-    x: number,
-    z: number,
-    y: number,
-    selfId: string,
-    onVisit?: () => void,
-  ): InteriorPropSpec | undefined {
+  atCell(x: number, z: number, y: number, selfId: string): InteriorPropSpec | undefined {
     const bucket = this.cells.get(packCellKey(x, z));
     if (!bucket) return undefined;
     for (const entry of bucket) {
-      onVisit?.();
       if (
         entry.blocksRay &&
         entry.prop.id !== selfId &&
@@ -189,11 +178,10 @@ export class FacingIndex {
     );
   }
 
-  replace(order: number, prop: InteriorPropSpec): void {
-    const entry = this.entries[order]!;
+  replace(anchor: InteriorPropSpec, prop: InteriorPropSpec, { rect, cells }: PoseGeometry): void {
+    const entry = this.entries.get(anchor)!;
     if (entry.prop === prop) return;
-    const rect = propCellRect(prop);
-    const nextCells = propFootprintKeySet(prop, rect);
+    const nextCells = new Set(cells);
     for (const key of entry.cells) {
       if (nextCells.has(key)) continue;
       const bucket = this.cells.get(key)!;
@@ -203,6 +191,8 @@ export class FacingIndex {
     for (const key of nextCells) {
       if (!entry.cells.has(key)) this.addCell(key, entry);
     }
+    this.entries.delete(anchor);
+    this.entries.set(prop, entry);
     entry.prop = prop;
     entry.rect = rect;
     entry.cells = nextCells;
@@ -486,18 +476,17 @@ const scoreAnchoredClear = (
 /** Only ranks legal poses. Committed positions replace authored hints in the ray index. */
 export const createFacingScorer = (
   room: InteriorRoomInput,
-  props: readonly InteriorPropSpec[],
+  placements: readonly { readonly pose: InteriorPropSpec; readonly geom: PoseGeometry }[],
   structure: StructuralOccupancy,
   buildReachability: () => Pick<FacingSolveEnv, 'reachable' | 'surface_y_b' | 'elevated_reachable'>,
 ) => {
-  const index = new FacingIndex(props);
-  const orders = new Map(props.map((prop, order) => [prop, order]));
+  const index = new FacingIndex();
+  for (const { pose, geom } of placements) index.add(pose, geom);
   let env: FacingSolveEnv | undefined;
   return {
-    score(spec: InteriorPropSpec, pose: InteriorPropSpec): number {
+    score(spec: InteriorPropSpec, pose: InteriorPropSpec, rect: CellRect): number {
       if (!isSeat(spec) && !spec.profile?.access.length) return pose.facing === spec.facing ? 4 : 0;
       env ??= { room, ...structure, ...buildReachability() };
-      const rect = propCellRect(pose);
       if (isSeat(spec)) {
         return scoreWallAwareFacing(spec, pose.facing, rect, env, index, (eff, open) =>
           scoreSeatClear(spec, rect, env!, index, eff, open),
@@ -518,9 +507,7 @@ export const createFacingScorer = (
       );
       return (pose.facing === spec.facing ? 4 : 0) - 400 * blocked;
     },
-    commit(spec: InteriorPropSpec, pose: InteriorPropSpec): void {
-      index.replace(orders.get(spec)!, pose);
-    },
+    index,
   };
 };
 
