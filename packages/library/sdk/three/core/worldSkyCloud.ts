@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { threeAdapter, withRenderState } from './adapter';
 
 type SkyInputs = THREE.ShaderMaterial['uniforms'];
+// Four stops of headroom in both half-float targets. A power of two preserves the significand.
+export const SKY_RADIANCE_UNIT = 16;
 const SKY_SIDE = 1026;
 const SKY_STRIPS = 16;
 
@@ -36,14 +38,12 @@ export const createSkyMapMaterial = (uniforms: SkyInputs): THREE.ShaderMaterial 
   });
 
 function skySlices(width: number, height: number) {
-  const target = new THREE.WebGL3DRenderTarget(width, height, 3, {
+  return new THREE.WebGLArrayRenderTarget(width, height, 3, {
     type: THREE.HalfFloatType,
     depthBuffer: false,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
   });
-  target.texture.wrapR = THREE.RepeatWrapping;
-  return target;
 }
 
 // The table advances independently of the map. Freeze its small set of terms with each round.
@@ -60,7 +60,7 @@ function createDirectionalSky(inputs: SkyInputs, tableWidth: number, tableHeight
   const terms = skySlices(tableWidth, tableHeight);
   const slice = { value: 0 };
   const bakeSlice = { value: 0 };
-  const common = { uSkyTerms: { value: terms.texture } };
+  const common = { uSkyUnit: { value: SKY_RADIANCE_UNIT }, uSkyTerms: { value: terms.texture } };
   const uniforms = {
     ...inputs,
     ...common,
@@ -98,7 +98,7 @@ function createDirectionalSky(inputs: SkyInputs, tableWidth: number, tableHeight
     const t = strip / SKY_STRIPS;
     const a = moments[previous]!,
       b = moments[current]!;
-    slice.value = (previous + 0.5 + (previous === current ? 0 : t)) / 3;
+    slice.value = previous + (previous === current ? 0 : t);
     uniforms.uSunDir.value.lerpVectors(a.uSunDir!.value, b.uSunDir!.value, t).normalize();
     uniforms.uDirectNormal.value.lerpColors(a.uDirectNormal!.value, b.uDirectNormal!.value, t);
     uniforms.uZenith.value.lerpColors(a.uZenith!.value, b.uZenith!.value, t);
@@ -123,7 +123,7 @@ function createDirectionalSky(inputs: SkyInputs, tableWidth: number, tableHeight
         if (start === 0) {
           captureSkyInputs(inputs, moments[next]!);
           Object.assign(bake.uniforms, moments[next]);
-          bakeSlice.value = (next + 0.5) / 3;
+          bakeSlice.value = next;
           renderer.initRenderTarget(terms);
           renderer.copyTextureToTexture(
             inputs.uSkyLut!.value,

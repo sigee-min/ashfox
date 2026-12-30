@@ -26,6 +26,8 @@ use bevy::{
     shader::Shader,
 };
 
+// Four stops of headroom for the half-float sky and both environment maps.
+pub(crate) const SKY_RADIANCE_UNIT: f32 = 16.;
 const SIDE: u32 = 1026;
 const STRIPS: u32 = 16;
 
@@ -46,7 +48,7 @@ pub(crate) struct SkyClock {
 
 #[derive(ShaderType, Default)]
 struct Tile {
-    origin: Vec4,
+    origin_unit: Vec4,
     rows: UVec4,
 }
 
@@ -56,7 +58,7 @@ struct Moment {
     direct_normal: Vec4,
     disc_terms: Vec4,
     zenith: Vec4,
-    haze: Vec4,
+    haze_unit: Vec4,
 }
 
 #[derive(Resource)]
@@ -90,7 +92,7 @@ pub(super) fn init(
             ShaderStages::COMPUTE | ShaderStages::FRAGMENT,
             (
                 sampler(SamplerBindingType::Filtering),
-                texture_3d(TextureSampleType::Float { filterable: true }),
+                texture_2d_array(TextureSampleType::Float { filterable: true }),
                 uniform_buffer::<Moment>(false),
             ),
         ),
@@ -103,7 +105,10 @@ pub(super) fn init(
                 (0, uniform_buffer::<AerialUniform>(false)),
                 (
                     3,
-                    texture_storage_3d(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
+                    texture_storage_2d_array(
+                        TextureFormat::Rgba16Float,
+                        StorageTextureAccess::WriteOnly,
+                    ),
                 ),
                 (4, uniform_buffer::<Tile>(false)),
             ),
@@ -142,7 +147,6 @@ pub(super) fn init(
         sampler: device.create_sampler(&SamplerDescriptor {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
-            address_mode_w: AddressMode::Repeat,
             ..Default::default()
         }),
     });
@@ -213,7 +217,7 @@ impl Map {
                 },
                 mip_level_count: 1,
                 sample_count: 1,
-                dimension: TextureDimension::D3,
+                dimension: TextureDimension::D2,
                 format: TextureFormat::Rgba16Float,
                 usage: TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING,
                 view_formats: &[],
@@ -269,7 +273,7 @@ impl Map {
                 water_extinction: Vec4::ZERO,
             });
             self.frozen.write_buffer(&gpu.device, &gpu.queue);
-            self.tile.get_mut().origin = self.last.origin.extend(1.);
+            self.tile.get_mut().origin_unit = self.last.origin.extend(SKY_RADIANCE_UNIT);
         }
         let y = SIDE * start / STRIPS;
         let stop = SIDE * end / STRIPS;
@@ -299,8 +303,7 @@ impl Map {
         let t = self.strip as f32 / STRIPS as f32;
         let a = &self.pages[self.previous as usize];
         let b = &self.pages[self.current as usize];
-        let slice =
-            (self.previous as f32 + 0.5 + if self.previous == self.current { 0. } else { t }) / 3.;
+        let slice = self.previous as f32 + if self.previous == self.current { 0. } else { t };
         let disc = a.sky_table.len() - 1;
         self.moment.set(Moment {
             sun_slice: a
@@ -312,7 +315,11 @@ impl Map {
             direct_normal: a.direct_normal.lerp(b.direct_normal, t),
             disc_terms: a.sky_table[disc].lerp(b.sky_table[disc], t),
             zenith: a.sky_zenith.lerp(b.sky_zenith, t),
-            haze: a.sky_haze.lerp(b.sky_haze, t),
+            haze_unit: a
+                .sky_haze
+                .lerp(b.sky_haze, t)
+                .truncate()
+                .extend(SKY_RADIANCE_UNIT),
         });
         self.moment.write_buffer(&gpu.device, &gpu.queue);
     }

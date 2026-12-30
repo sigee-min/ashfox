@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateRuntimeSdk } from '../../src';
 import { runBrowserModule, THREE_TEST_PRELUDE } from '../support/chromeHarness';
-import { NIGHT, NOON, baseAtmosphere } from '../../../sdk/tests/support/worldatmo';
+import { GOLDEN, NIGHT, NOON, baseAtmosphere } from '../../../sdk/tests/support/worldatmo';
 import { registerTest } from '../support/pending';
 
 const run = async () => {
@@ -11,7 +11,7 @@ const run = async () => {
     ${threeTs}
     ${THREE_TEST_PRELUDE}
     export async function run(p: any) {
-      const { NIGHT, NOON, atmosphere } = p;
+      const { GOLDEN, NIGHT, NOON, atmosphere } = p;
       const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(32, 32, false);
       const gl = renderer.getContext();
@@ -33,16 +33,36 @@ const run = async () => {
           scene.add(root);
           const cam = new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000);
           const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality: 'ultra' });
+          const bind = renderer.setRenderTarget.bind(renderer);
+          let map: THREE.WebGLRenderTarget;
+          renderer.setRenderTarget = (target, face, level) => {
+            if (target && target.depth > 1) map = target;
+            bind(target, face, level);
+          };
           atmo.attach(root, cam);
           atmo.setEnabled(true);
           const env1 = scene.environment;
           ok(env1 instanceof THREE.Texture, 'PMREM baked');
           atmo.update(cam, 0.016); atmo.update(cam, 0.016);
           eq(scene.environment, env1, 'no per-frame rebake');
-          atmo.setStage(NIGHT, { bake: true });
+          const finite = (target: THREE.WebGLRenderTarget, stage: string) => {
+            const pixels = new Uint16Array(target.width * target.height * 4);
+            renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, pixels);
+            ok(pixels.every(v => (v & 0x7c00) !== 0x7c00), stage + ' finite ' + target.texture.name);
+          };
+          for (const stage of [NOON, { ...GOLDEN, sunElevationDeg: 12 }, NIGHT, NOON]) {
+            atmo.setStage(stage, { bake: true });
+            for (let layer = 0; layer < map.depth; layer++) {
+              renderer.setRenderTarget(map, layer);
+              finite(map, stage.stage + ' sky');
+            }
+            renderer.setRenderTarget(null);
+            finite(scene.environment!.renderTarget!, stage.stage + ' environment');
+          }
+          renderer.setRenderTarget = bind;
           const env2 = scene.environment;
           ok(env2 instanceof THREE.Texture && env2 !== env1, 'stage change rebakes');
-          atmo.setStage(NIGHT, { bake: true });
+          atmo.setStage(NOON, { bake: true });
           eq(scene.environment, env2, 'same stage skips rebake');
           const palette = { ...NIGHT, skyColor: '#223344', horizonColor: '#445566', fogColor: '#667788' };
           atmo.setStage(palette, { bake: true });
@@ -132,12 +152,13 @@ const run = async () => {
     }
   `,
     {
+      GOLDEN,
       NIGHT,
       NOON,
       atmosphere: baseAtmosphere({
         alpenglow: 0.75,
         mieHalo: 0.42,
-        clouds: { coverage: 0.58, altitude: 340, density: 1.8, contrast: 1.4 },
+        clouds: { coverage: 0.3, altitude: 200, density: 1.15, contrast: 1.25 },
         valleyMist: { altitude: 18, density: 0.28 },
         weather: { rain: 0.6, wetness: 0.8, puddleLevel: 0.5, rippleRate: 2.4 },
       }),

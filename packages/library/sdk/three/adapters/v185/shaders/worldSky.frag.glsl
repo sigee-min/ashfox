@@ -25,20 +25,29 @@ uniform float uAerialRefY;
 uniform vec3 uCloudSunVis;
 #ifndef ASHFOX_SKY_BAKE
 varying vec3 vDir;
-uniform highp sampler3D uSkyMap;
+uniform highp sampler2DArray uSkyMap;
 #if !defined(ASHFOX_INDIRECT_SKY) && !defined(TONE_MAPPING)
 uniform float toneMappingExposure;
 #endif
 #endif
 
+uniform float uSkyUnit;
 uniform float uSkySlice;
-uniform highp sampler3D uSkyTerms;
+// Each slice is a separate instant. A cut reads exactly one, even if another contains invalid terms.
+vec4 ashfoxSkySample(highp sampler2DArray pages, vec2 uv) {
+  float layer = floor(uSkySlice);
+  vec4 a = texture(pages, vec3(uv, layer));
+  float t = fract(uSkySlice);
+  if (t == 0.0) return a;
+  return mix(a, texture(pages, vec3(uv, mod(layer + 1.0, 3.0))), t);
+}
+uniform highp sampler2DArray uSkyTerms;
 // The sky table: elevation along x, even in the square root of the view cosine; along y the three
 // sky terms, what the sun disc takes from the sun path, and what a stage reads once.
 vec4 ashfoxSkyTable(float dirY, float column) {
   float rows = float(textureSize(uSkyTerms, 0).x);
   float s = sqrt(clamp((dirY - 0.001) / 0.999, 0.0, 1.0));
-  return texture(uSkyTerms, vec3((s * (rows - 1.0) + 0.5) / rows, (column + 0.5) / float(textureSize(uSkyTerms, 0).y), uSkySlice));
+  return ashfoxSkySample(uSkyTerms, vec2((s * (rows - 1.0) + 0.5) / rows, (column + 0.5) / float(textureSize(uSkyTerms, 0).y)));
 }
 
 // @ashfox:generated-start noise
@@ -757,16 +766,16 @@ void main() {
     uCloudSunVis, sunDisc
   );
   vec3 background = mix(mix(uHaze, uGround, 0.45), scatter, smoothstep(-0.04, 0.0, h));
-  gl_FragColor = vec4(background * (1.0 - cloud.a) + cloud.rgb, 1.0 - cloud.a);
+  gl_FragColor = vec4((background * (1.0 - cloud.a) + cloud.rgb) / uSkyUnit, 1.0 - cloud.a);
 #else
   vec3 dir = normalize(vDir);
   vec2 uv = ashfoxSkyUv(dir);
-  vec4 sky = texture(uSkyMap, vec3(uv, uSkySlice));
+  vec4 sky = ashfoxSkySample(uSkyMap, uv);
   vec3 celestial = ashfoxStars(dir, uSunDir, uZenith);
   #ifndef ASHFOX_INDIRECT_SKY
     celestial += ashfoxEvalSunDisc(dir, uSunDir, uDirectNormal, ashfoxSkyTable(dir.y, 3.0));
   #endif
-  vec3 col = sky.rgb + celestial * sky.a;
+  vec3 col = sky.rgb * uSkyUnit + celestial * sky.a;
   if (uRainHaze > 0.001) {
     float storm = clamp(uRainHaze, 0.0, 1.0);
     float dayHaze = smoothstep(-0.12, 0.06, uSunDir.y);
@@ -776,7 +785,9 @@ void main() {
     col = mix(col, mistCol, clamp(uRainHaze * 0.62 * band, 0.0, 0.72));
   }
   if (uAshfoxUnderwater > 0.0 && !uAshfoxWaterCapture) col = uAshfoxWaterScatter;
-  #if !defined(ASHFOX_INDIRECT_SKY) && !defined(TONE_MAPPING)
+  #ifdef ASHFOX_INDIRECT_SKY
+    col /= uSkyUnit;
+  #elif !defined(TONE_MAPPING)
     col *= toneMappingExposure;
   #endif
   gl_FragColor = vec4(col, 1.0);

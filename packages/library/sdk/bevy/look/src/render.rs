@@ -14,7 +14,7 @@ use crate::materials::{
     GLASS_IOR, GLASS_PANE_ALPHA, GLASS_ROUGHNESS, bevy_reflectance_from_ior,
     calibrate_standard_material,
 };
-use crate::post::sky::{SkyClock, SkyCubemaps};
+use crate::post::sky::{SKY_RADIANCE_UNIT, SkyClock, SkyCubemaps};
 use crate::post::{AshfoxAerialAgxSettings, AshfoxAirMaterial, CameraMedium, install_post_plugin};
 use crate::water_material::{
     AshfoxWaterExtension, AshfoxWaterMaterial, AshfoxWaterParams, WATER_EXT_SHADER_HANDLE,
@@ -1164,7 +1164,7 @@ fn sync_look_cameras(
                     .insert(EnvironmentMapLight {
                         diffuse_map,
                         specular_map,
-                        intensity: 1.,
+                        intensity: SKY_RADIANCE_UNIT,
                         rotation: Quat::IDENTITY,
                         affects_lightmapped_mesh_diffuse: false,
                     });

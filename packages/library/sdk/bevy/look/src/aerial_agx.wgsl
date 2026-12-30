@@ -67,14 +67,14 @@ struct FullscreenVertexOutput {
 @group(0) @binding(1) var depth_texture: texture_depth_2d;
 @if(!ASHFOX_TRANSPARENT && !AIR) @group(1) @binding(0) var screen_texture: texture_2d<f32>;
 @if(!ASHFOX_TRANSPARENT) @group(1) @binding(0) var sky_sampler: sampler;
-@if(!ASHFOX_TRANSPARENT) @group(1) @binding(1) var sky_map: texture_3d<f32>;
+@if(!ASHFOX_TRANSPARENT) @group(1) @binding(1) var sky_map: texture_2d_array<f32>;
 
 struct SkyMoment {
     sun_slice: vec4<f32>,
     direct_normal: vec4<f32>,
     disc_terms: vec4<f32>,
     zenith: vec4<f32>,
-    haze: vec4<f32>,
+    haze_unit: vec4<f32>,
 }
 @if(!ASHFOX_TRANSPARENT) @group(1) @binding(2) var<uniform> moment: SkyMoment;
 
@@ -165,10 +165,10 @@ fn ashfox_sky_scatter(dir: vec3<f32>) -> vec3<f32> {
 }
 
 struct SkyTile {
-    origin: vec4<f32>,
+    origin_unit: vec4<f32>,
     rows: vec4<u32>,
 }
-@if(SKY_BAKE) @group(0) @binding(3) var sky_output: texture_storage_3d<rgba16float, write>;
+@if(SKY_BAKE) @group(0) @binding(3) var sky_output: texture_storage_2d_array<rgba16float, write>;
 @if(SKY_BAKE) @group(0) @binding(4) var<uniform> tile: SkyTile;
 
 @if(SKY_BAKE)
@@ -183,7 +183,7 @@ fn bake_sky(@builtin(global_invocation_id) id: vec3<u32>) {
     let cloud = ashfoxEvalCloudTransport(
         48,
         4,
-        tile.origin.xyz,
+        tile.origin_unit.xyz,
         dir,
         normalize(settings.sky_sun_dir.xyz),
         settings.direct_normal.xyz,
@@ -204,16 +204,22 @@ fn bake_sky(@builtin(global_invocation_id) id: vec3<u32>) {
     );
     let below = mix(settings.sky_haze.xyz, settings.sky_ground.xyz, 0.45);
     let background = mix(below, scatter, smoothstep(-0.04, 0.0, dir.y));
-    let value = vec4<f32>(background * (1.0 - cloud.a) + cloud.rgb, 1.0 - cloud.a);
-    textureStore(sky_output, vec3<u32>(xy, tile.rows.z), value);
+    let value = vec4<f32>((background * (1.0 - cloud.a) + cloud.rgb) / tile.origin_unit.w, 1.0 - cloud.a);
+    textureStore(sky_output, xy, tile.rows.z, value);
 }
 
 // Indirect specular excludes the solar disc, which the native directional BRDF owns.
 @if(!ASHFOX_TRANSPARENT)
 fn sky_radiance(dir: vec3<f32>) -> vec3<f32> {
-    let sky = textureSampleLevel(sky_map, sky_sampler, vec3<f32>(ashfoxSkyUv(dir), moment.sun_slice.w), 0.0);
+    let uv = ashfoxSkyUv(dir);
+    let layer = i32(moment.sun_slice.w);
+    let t = fract(moment.sun_slice.w);
+    var sky = textureSampleLevel(sky_map, sky_sampler, uv, layer, 0.0);
+    if t > 0.0 {
+        sky = mix(sky, textureSampleLevel(sky_map, sky_sampler, uv, (layer + 1) % 3, 0.0), t);
+    }
     let sun_dir = moment.sun_slice.xyz;
-    let haze = moment.haze.xyz;
+    let haze = moment.haze_unit.xyz;
     let h = dir.y;
     let storm = clamp(moment.zenith.w, 0.0, 1.0);
     let day_haze = smoothstep(-0.12, 0.06, sun_dir.y);
@@ -221,7 +227,7 @@ fn sky_radiance(dir: vec3<f32>) -> vec3<f32> {
     @if(AIR) {
         celestial += ashfoxEvalSunDisc(dir, sun_dir, moment.direct_normal.xyz, moment.disc_terms);
     }
-    var col = sky.rgb + celestial * sky.a;
+    var col = sky.rgb * moment.haze_unit.w + celestial * sky.a;
     if storm > 0.001 {
         let haze_luma = dot(haze, vec3<f32>(0.2126, 0.7152, 0.0722));
         var mist_col = mix(haze, vec3<f32>(haze_luma), 0.78 + 0.22 * storm) * mix(1.0, mix(0.68, 0.36, storm), day_haze);
@@ -396,7 +402,7 @@ fn specular_sky(@builtin(global_invocation_id) id: vec3<u32>) {
             sum += sky_radiance(probe_direction(id.z, uv));
         }
     }
-    let color = min(sum / f32(stride * stride), vec3<f32>(65504.0));
+    let color = sum / (f32(stride * stride) * moment.haze_unit.w);
     textureStore(sky_probe, id.xy, id.z, vec4<f32>(color, 1.0));
 }
 
@@ -423,5 +429,5 @@ fn diffuse_sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invo
     for (var i = 0u; i < 128u; i++) {
         sum += max(dot(normal, directions[i]), 0.0) * vec4<f32>(radiances[i], 1.0);
     }
-    textureStore(sky_probe, id.xy, id.z, sum / sum.w);
+    textureStore(sky_probe, id.xy, id.z, vec4<f32>(sum.rgb / (sum.w * moment.haze_unit.w), 1.0));
 }

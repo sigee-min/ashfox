@@ -61,6 +61,7 @@ import { collectRootMeshes } from './helpers';
 import { createCloudVolumeUniforms, syncCloudVolumeUniforms } from './cloudVolume';
 import {
   createSkyMapMaterial,
+  SKY_RADIANCE_UNIT,
   createSkyDome,
   createSkyDomeMaterial,
   createSkyMaterial,
@@ -1922,7 +1923,7 @@ export function createAshfoxWorldAtmosphere(
       .lerp(groundBounceColor, p.groundBounceMix)
       .multiplyScalar(p.skySunScale);
     haze.multiplyScalar(p.skySunScale);
-    environmentIntensity = p.environmentIntensity;
+    environmentIntensity = p.environmentIntensity * SKY_RADIANCE_UNIT;
     if (attached && enabled && lighting.texture) scene.environmentIntensity = environmentIntensity;
     if (csm) {
       csm.lightDirection.copy(lightDir).negate();
