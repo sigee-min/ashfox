@@ -207,7 +207,7 @@ const contourOf =
     if (dx >= 0 && dz >= 0 && dx < (s.nx - 1) * s.stepBlocks && dz < (s.nz - 1) * s.stepBlocks)
       return evalSquareRim(s, wx, wz, out, ground);
     const sea = terrain.seaLevelTicks;
-    out.kind = ground < sea ? WATER_OCEAN : WATER_NONE;
+    out.kind = ground(wx, wz) < sea ? WATER_OCEAN : WATER_NONE;
     out.level = sea;
     out.root = -1;
     out.rim = sea;

@@ -166,13 +166,14 @@ const footprintFor = (
     h.addInt(s.levelTicks[r]!);
     h.addInt(Math.round(s.flowM2[r]!));
   }
-  const [ex0, ez0] = [tile.tx * t.tileBlocks - 1, tile.tz * t.tileBlocks - 1];
+  // A shore query can read edited ground in the next tile.
+  const halo = Math.max(1, band);
+  const ex0 = tile.tx * t.tileBlocks - halo,
+    ez0 = tile.tz * t.tileBlocks - halo;
+  const extent = t.tileBlocks + 2 * halo;
   const editIds: string[] = [];
   for (const e of edits) {
-    if (
-      e.deltaTicks === 0 ||
-      !editOverlaps(e, ex0, ez0, ex0 + t.tileBlocks + 2, ez0 + t.tileBlocks + 2)
-    ) {
+    if (e.deltaTicks === 0 || !editOverlaps(e, ex0, ez0, ex0 + extent, ez0 + extent)) {
       continue;
     }
     editIds.push(e.id);
@@ -441,7 +442,7 @@ const checkSquare = (
   wx: number,
   wz: number,
   out: SquareState,
-  ground: number,
+  ground: (x: number, z: number) => number,
 ): void => {
   if (squareX < 0 || squareZ < 0 || squareX >= s.nx - 1 || squareZ >= s.nz - 1) return;
   const c00 = squareZ * s.nx + squareX;
@@ -485,7 +486,7 @@ const checkSquare = (
     s.rawTicks[c01]! * (S - u) * v +
     s.rawTicks[c11]! * u * v;
   // Half-tick contour avoids pinning shores onto flat grid lines at raw === level.
-  if (sea ? ground < level : num * 2 < (level * 2 - 1) * S * S) {
+  if (sea ? ground(wx, wz) < level : num * 2 < (level * 2 - 1) * S * S) {
     out.kind = sea ? WATER_OCEAN : WATER_LAKE;
     out.level = level;
     out.root = sea ? -1 : root;
@@ -499,7 +500,7 @@ export const evalSquareRim = (
   wx: number,
   wz: number,
   out: SquareState,
-  ground: number,
+  ground: (x: number, z: number) => number,
 ): void => {
   out.kind = WATER_NONE;
   out.level = 0;
@@ -540,7 +541,7 @@ function bankSampler(
 ) {
   const route = extend?.(buffer);
   const limits =
-    buffer.stride === 1
+    buffer.stride === 1 && buffer.level.some((level) => level < INF)
       ? computeBanks(buffer.level, buffer.size, bankWidth(buffer.summary))
       : undefined;
   const m = terrain.blockMeters;
@@ -611,7 +612,7 @@ export const evalPadded = (
       const bi = bRow + px;
       const pi = pRow + px;
       const base = sampleBaseTicks(wx, wz, s.seed, terrain, edits, column ?? stride);
-      contour(s, wx, wz, square, base);
+      contour(s, wx, wz, square, () => base);
       if (square.kind === WATER_OCEAN || square.kind === WATER_LAKE) {
         out.heights[pi] = Math.min(base, square.level - 1);
         out.waterKinds[pi] = square.kind;
@@ -772,8 +773,9 @@ function waterSampler(
     root: -1,
     rim: -INF,
   };
+  const ground = (x: number, z: number) => sampleBaseTicks(x, z, s.seed, terrain, edits);
   return (x: number, z: number): WaterSpan | undefined => {
-    evalSquareRim(s, x, z, square, sampleBaseTicks(x, z, s.seed, terrain, edits));
+    evalSquareRim(s, x, z, square, ground);
     const { kind, level, root } = square;
     if (kind !== WATER_NONE) return { kind, level, root, flow: root < 0 ? 0 : s.flowM2[root]! };
     const i = (z - oz) * size + x - ox;
