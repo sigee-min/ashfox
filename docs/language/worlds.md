@@ -302,6 +302,36 @@ Exact ties follow the domain and then source name order.
   set horizontal ledges. Both accept half-block steps. The compiler blends density before
   choosing solid half-blocks. Each exposed span starts its own surface and soil layers.
 
+### district
+
+The [waterfront example](../examples/districts/assets/worlds/shore.ashfox) places a quay and a ridge.
+The quay imports one woodland and plants it twice. Each file gets its own 20,000 UTF-16 code units.
+
+In a module, write `export district copse { … }`. Put imports in the module that uses them.
+Inside the district you can write `zone`, `path`, `plaza`, `place`, `at`, `populate`, `volume`
+and other district instances. Write `on = terrain;` in each zone to bind the domain terrain.
+Keep the seed, block size, terrain sources, view limits, look, audio and previews in the world.
+
+Import the module with `import "./woodland.ashfox" as wood;`. Put each instance inside
+the domain terrain or another district.
+
+```text
+district west { use = wood.copse; origin = (-38b, 0b, -10b); turn = 2; }
+district east { use = wood.copse; origin = (38b, 0b, -10b); turn = 3; }
+```
+
+Give each instance a unique name. The origin uses whole blocks on X and Z and half blocks
+on Y. You can also write it in metres. Turns 0, 1, 2 and 3 take south to south, east, north
+and west. A nested origin is relative to its parent. A plaza with `frame = zone` keeps its
+offset from the zone centre. Only the direction of the offset turns.
+
+Use local names inside the district. From outside, follow the instance names, as in
+`west.hut` or `west.hut.entry` for a socket. The corresponding placement name in a flat
+world is `west__hut`. Keep that name free. A district runs its volumes in place, including
+nested volumes, before the next operation in its parent. Import order has no effect.
+The world shares one work budget across all instances. Cycles and excessive expansion fail
+before placement.
+
 ### zone
 
 A part of the terrain that is built on.

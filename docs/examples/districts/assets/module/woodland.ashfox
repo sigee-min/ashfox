@@ -1,0 +1,14 @@
+ashfox 1
+module woodland {
+  import "std/world/prop/countryside" as p;
+  export district copse {
+    at crown00 { use = p.pine; position = (-18b, 7b, -19b); facing = north; mount = floor; }
+    at crown03 { use = p.oak; position = (-18b, 7b, 9b); facing = east; mount = floor; }
+    at crown12 { use = p.oak; position = (-8b, 7b, -1b); facing = west; mount = floor; }
+    at crown21 { use = p.spruce; position = (-1b, 7b, -10b); facing = south; mount = floor; }
+    at crown24 { use = p.spruce; position = (-1b, 7b, 17b); facing = west; mount = floor; }
+    at crown30 { use = p.spruce; position = (8b, 7b, -17b); facing = north; mount = floor; }
+    at crown33 { use = p.pine; position = (8b, 7b, 8b); facing = north; mount = floor; }
+    at crown42 { use = p.birch; position = (19b, 7b, -1b); facing = north; mount = floor; }
+  }
+}

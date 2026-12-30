@@ -1,0 +1,25 @@
+ashfox 1
+module waterfront {
+  import "./woodland.ashfox" as wood;
+  import "std/world/prop/countryside" as p;
+  import "std/world/surface/paths" as ways;
+  export district quay {
+    volume basin { op = subtract; low = (-64b, 2b, 28b); high = (64b, 9b, 64b); }
+    district west { use = wood.copse; origin = (-38b, 0b, -10b); turn = 2; }
+    district east { use = wood.copse; origin = (38b, 0b, -10b); turn = 3; }
+    volume lake { op = fill; body = lake; low = (-64b, 2b, 28b); high = (64b, 6b, 64b); }
+    zone pathside { on = terrain; scale = small; density = ways.village; size = (28b, 62b);
+      at = (0b, -8b); frame = terrain; civic = square; loops = 0; }
+    plaza square { in = pathside; size = (9b, 9b); at = (0b, 18b); frame = zone; style = ways.clearing; }
+    plaza trail { in = pathside; size = (9b, 9b); at = (0b, -18b); frame = zone; style = ways.clearing; }
+    path lane { in = pathside; rank = local; street = ways.lane; surface = ways.country_lane; from = square; to = trail; }
+    populate lamps { along = lane; use = p.lantern; spacing = 8b; }
+    at seat0 { use = p.bench; position = (-54b, 7b, 23b); facing = south; mount = floor; }
+    at seat6 { use = p.bench; position = (-30b, 7b, 23b); facing = south; mount = floor; }
+    at seat12 { use = p.bench; position = (-6b, 7b, 23b); facing = south; mount = floor; }
+    at seat18 { use = p.bench; position = (18b, 7b, 23b); facing = south; mount = floor; }
+    at seat24 { use = p.bench; position = (42b, 7b, 23b); facing = south; mount = floor; }
+    at grass0 { use = p.tuft; position = (-52b, 7b, 26b); facing = east; mount = floor; }
+    at grass1 { use = p.tuft; position = (-48b, 7b, 26b); facing = east; mount = floor; }
+  }
+}

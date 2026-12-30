@@ -1,0 +1,10 @@
+ashfox 1
+module coast {
+  import "std/world/terrain/landscapes" as land;
+  export terrain plain {
+    base = 7m; relief = 0m; sea = 0m;
+    top = land.meadow; soil = land.earth; soil_depth = 2m;
+    rock = land.rock; rock_slope = 1; shore = land.beach; shore_width = 2b; bed = land.pebble_bed;
+  }
+  export look noon { preset = sunlit_voxel; }
+}

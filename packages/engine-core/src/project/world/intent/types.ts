@@ -8,8 +8,6 @@ import type { TypedDesign } from '../../program/syntax/schemas';
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
 import type { CardinalFacing } from '../../structure/facings';
 
-import type { ParsedWorldBlock, WorldStatement } from './parse';
-
 export type WorldPackKind =
   | 'district'
   | 'terrain'
@@ -88,11 +86,21 @@ export interface WorldExteriorPort {
   readonly exterior: boolean;
 }
 
+export interface ParsedStatement<K extends string> {
+  readonly kind: K;
+  readonly name: string;
+  readonly fields: Readonly<Record<string, ParsedWorldField>>;
+  readonly span: SourceSpan;
+}
+
+type DistrictStatement =
+  Exclude<WorldLocalKind, 'terrain'> | 'at' | 'populate' | 'volume' | 'district';
+
 export interface WorldPackExport {
   readonly kind: WorldPackKind;
   readonly name: string;
   readonly id: string;
-  readonly district?: readonly ParsedWorldBlock<WorldStatement>[];
+  readonly district?: readonly ParsedStatement<DistrictStatement>[];
   /** The export that this one forwards, as written: `alias.name`, or a bare name of this pack. */
   readonly ref?: string;
   readonly ports?: readonly WorldExteriorPort[];

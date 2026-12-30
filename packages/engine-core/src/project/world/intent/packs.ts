@@ -3,6 +3,7 @@
  * Guarantees: rejects missing, cyclic, and conflicting exports across packs;
  * validates cardinal exterior ports on connected structure placements.
  */
+import { DEFAULT_WORKSPACE_LIMITS } from '../../workspace/limits';
 import type { SourceSpan } from '../../source/contract';
 import type {
   CardinalDir,
@@ -50,6 +51,15 @@ export const indexPackClosure = (
     if (visiting.has(packPath)) {
       const msg = `Pack "${packPath}" imports itself directly or through another pack.`;
       fail('world.pack-cyclic-export', msg, span, `Remove the cycle involving "${packPath}".`);
+      return;
+    }
+    if (visiting.size >= DEFAULT_WORKSPACE_LIMITS.maxImportDepth) {
+      fail(
+        'world.expansion-budget',
+        `Import depth exceeded at "${packPath}".`,
+        span,
+        'Reduce nested imports.',
+      );
       return;
     }
     visiting.add(packPath);

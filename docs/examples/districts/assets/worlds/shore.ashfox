@@ -1,0 +1,15 @@
+ashfox 1
+world shore {
+  import "../module/coast.ashfox" as coast;
+  import "../module/waterfront.ashfox" as port;
+  import "../module/ridge.ashfox" as ridge;
+  seed = 7; block = 1m; eye_above = 72m; travel = (128m, 128m); projection_scale = 2173;
+  look = coast.noon;
+  terrain ground {
+    preset = coast.plain; size = (128m, 128m);
+    district w { use = port.quay; origin = (0b, 0b, 0b); turn = 0; }
+    district r { use = ridge.crest; origin = (0b, 0b, -24b); turn = 1; }
+  }
+
+  preview quay { at = (5m, 9m, 19m); target = (0m, 7m, -10m); }
+}

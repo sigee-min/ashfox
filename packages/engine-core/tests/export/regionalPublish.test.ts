@@ -407,3 +407,34 @@ registerTest(
     }
   }),
 );
+
+registerTest(
+  withDelivery(async (root) => {
+    const volume = `op = subtract; shape = sweep; width = [2b, 2b]; headroom = [6b, 6b];`;
+    const kit = KIT.replace('relief = 10m', 'relief = 0m')
+      .replace(/landform bay [^}]+}/, '')
+      .replace(
+        'export terrain',
+        `
+      export district bank { volume channel { ${volume} low = (-8b, 1b, -2b); high = (8b, 10b, 2b);
+        axis_x = [-6b, 6b]; axis_z = [0b, 0b]; floor = [1b, 2b]; } }
+      export terrain`,
+      );
+    const publish = async (body: string) => {
+      const source = COMPACT.replace(/zone core[^]*?preview/, 'preview').replace(
+        'terrain ground {',
+        `terrain ground {
+        volume rise { op = union; low = (-4b, 6b, -8b); high = (4b, 8b, 8b); }
+        ${body}
+        volume lake { op = fill; body = lake; low = (-2b, 2b, -8b); high = (2b, 6b, 8b); }`,
+      );
+      return (await publishRegional(root, delivery.writeRegional(deliveryWorld(source, kit).world)))
+        .generation;
+    };
+    assert.equal(
+      await publish('district quay { use = k.bank; origin = (0b, 1b, 0b); turn = 1; }'),
+      await publish(`volume quay__channel { ${volume} low = (-2b, 2b, -8b); high = (2b, 11b, 8b);
+      axis_x = [0b, 0b]; axis_z = [6b, -6b]; floor = [2b, 3b]; }`),
+    );
+  }),
+);

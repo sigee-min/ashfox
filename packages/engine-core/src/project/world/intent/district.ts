@@ -77,6 +77,7 @@ function transformVolume(frame: Frame, v: Values) {
   if (Array.isArray(v.floor)) v.floor = v.floor.map((n) => n + frame.y / 2);
 }
 
+// Rotation permutes side lengths. Charge the local half-cell volume before allocating any rows.
 function volumeWork(v: Values) {
   const low = v.low as number[],
     high = v.high as number[];
@@ -140,7 +141,13 @@ function qualify(
   fail: DiagSink,
 ) {
   const prefix = scope.chain.replaceAll('.', '__');
-  const local = (name: string) => prefix + name.replaceAll('.', '__');
+  // Consume instance segments only. A trailing socket or sweep endpoint belongs to its owner.
+  const local = (name: string) => {
+    const parts = name.split('.');
+    let id = prefix + parts.shift();
+    while (parts.length && instances.has(id)) id += '__' + parts.shift();
+    return [id, ...parts].join('.');
+  };
   for (const [key, spec] of Object.entries(statementFields(b.kind))) {
     const raw = values[key];
     if (raw === undefined) continue;
@@ -155,13 +162,8 @@ function qualify(
       values.on = scope.terrain;
     } else if (spec.localRefs)
       values[key] = Array.isArray(raw) ? raw.map(local) : local(String(raw));
-    else if (key === 'outlet' && raw !== 'open') values[key] = local(String(raw));
-    else if (key === 'start' || key === 'end') {
-      const parts = String(raw).split('.');
-      let name = prefix + parts.shift();
-      while (parts.length && instances.has(name)) name += '__' + parts.shift();
-      values[key] = [name, ...parts].join('.');
-    }
+    else if (key === 'start' || key === 'end' || (key === 'outlet' && raw !== 'open'))
+      values[key] = local(String(raw));
   }
 }
 

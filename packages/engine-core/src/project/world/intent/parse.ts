@@ -19,6 +19,7 @@ import {
 import type { WorldNamedBlockKind } from './schema';
 import type {
   DiagSink,
+  ParsedStatement,
   ParsedWorldField,
   ParsedWorldNumber,
   ParsedWorldRef,
@@ -31,11 +32,9 @@ import type {
 
 type Operation = 'district' | 'volume';
 export type WorldStatement = WorldNamedBlockKind | Operation;
-export interface ParsedWorldBlock<K extends WorldStatement = WorldNamedBlockKind> {
-  readonly kind: K;
-  readonly name: string;
-  readonly fields: Readonly<Record<string, ParsedWorldField>>;
-  readonly span: SourceSpan;
+export interface ParsedWorldBlock<
+  K extends WorldStatement = WorldNamedBlockKind,
+> extends ParsedStatement<K> {
   readonly body?: readonly ParsedWorldBlock<Operation>[];
   /** The `camera { ... }` block of a preview. */
   readonly camera?: Pick<ParsedWorldBlock, 'fields' | 'span'>;

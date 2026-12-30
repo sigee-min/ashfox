@@ -58,7 +58,7 @@ interface ResolveCtx {
   readonly diags: WorldIntentDiagnostic[];
   readonly fail: DiagSink;
   readonly packs: ReadonlyMap<string, WorldPackModule>;
-  readonly imports: ReadonlyMap<string, string>;
+  readonly imports: Readonly<Record<string, string>>;
   readonly symbols: ReadonlyMap<string, SymbolEntry>;
   readonly blockMm: number;
 }
@@ -196,7 +196,7 @@ const readPack = (
     return undefined;
   }
   const [alias, name] = value.parts as [string, string];
-  const packPath = ctx.imports.get(alias);
+  const packPath = Object.hasOwn(ctx.imports, alias) && ctx.imports[alias];
   if (!packPath) {
     const msg = `Import alias "${alias}" used in ${label} is not declared.`;
     ctx.fail(
@@ -444,7 +444,7 @@ export const resolvePackFields = (
   { fields, span }: Pick<ParsedWorldBlock, 'fields' | 'span'>,
 ) => {
   const none = new Map<string, never>();
-  const ctx = { diags, fail, packs: none, imports: none, symbols: none, blockMm: 1 };
+  const ctx = { diags, fail, packs: none, imports: {}, symbols: none, blockMm: 1 };
   return resolveFields(ctx, PACK_READERS, WORLD_PACK_TABLE[kind], kind, fields, span);
 };
 
@@ -571,10 +571,10 @@ export const resolveWorldIntent = (
 ): WorldResolveResult => {
   const diags: WorldIntentDiagnostic[] = [];
   const fail = createDiagSink(draft.sourcePath, diags);
-  const imports = new Map<string, string>();
+  const imports: Record<string, string> = Object.create(null);
   for (const entry of draft.imports) {
     const target = resolve(draft.sourcePath, entry.path);
-    if (target) imports.set(entry.alias, target);
+    if (target) imports[entry.alias] = target;
     else {
       const msg = `Import "${entry.path}" is not a relative .ashfox path or a declared library export.`;
       const hint = `Write import "./kit.ashfox" as ${entry.alias};.`;
@@ -617,7 +617,7 @@ export const resolveWorldIntent = (
         ...baseCtx,
         blockMm: block,
         fail,
-        imports: mod ? new Map(Object.entries(mod.imports ?? {})) : imports,
+        imports: mod ? (mod.imports ?? {}) : imports,
       };
       const readers =
         b.kind === 'preview' ? PREVIEW_READERS : b.kind === 'at' ? POSITION_READERS : READERS;
