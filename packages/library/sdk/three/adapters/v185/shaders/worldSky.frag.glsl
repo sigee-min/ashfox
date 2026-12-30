@@ -754,6 +754,12 @@ void main() {
 #ifdef ASHFOX_SKY_BAKE
   vec3 dir = ashfoxSkyDirection(gl_FragCoord.xy);
   float h = dir.y;
+  vec3 ground = mix(uHaze, uGround, 0.45);
+  // Below the deck a downward ray misses the shell. Keep the horizon blend and above-cloud views.
+  if (h <= -0.04 && uCloudCamPos.y < clamp(uCloudAltitude, 90.0, 900.0)) {
+    gl_FragColor = vec4(ground / uSkyUnit, 1.0);
+    return;
+  }
   float storm = clamp(uRainHaze, 0.0, 1.0);
   vec4 layer = ashfoxCloudLayerState(uCloudCover, uCloudDensity, uCloudContrast, storm);
   mat3 terms = mat3(ashfoxSkyTable(h, 0.0).rgb, ashfoxSkyTable(h, 1.0).rgb, ashfoxSkyTable(h, 2.0).rgb);
@@ -765,7 +771,7 @@ void main() {
     max(uCloudWindSpeed, 0.0), uAerialFogDensity, uAerialHeightFalloff, uAerialRefY,
     uCloudSunVis, sunDisc
   );
-  vec3 background = mix(mix(uHaze, uGround, 0.45), scatter, smoothstep(-0.04, 0.0, h));
+  vec3 background = mix(ground, scatter, smoothstep(-0.04, 0.0, h));
   gl_FragColor = vec4((background * (1.0 - cloud.a) + cloud.rgb) / uSkyUnit, 1.0 - cloud.a);
 #else
   vec3 dir = normalize(vDir);

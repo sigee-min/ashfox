@@ -55,12 +55,32 @@ function captureSkyInputs(from: SkyInputs, to: SkyInputs) {
   }
 }
 
+// A cut can return to a completed layer. Compare the frozen inputs, including the table's
+// physical parameters, without relying on a mutable texture handle.
+function matchesSkyInputs(frozen: SkyInputs, inputs: SkyInputs) {
+  if (frozen.uTime!.value !== inputs.uTime!.value) return false;
+  return Object.entries(frozen).every(([key, { value }]) => {
+    const next = inputs[key]!.value;
+    // Wind advects the field by elapsed time times speed.
+    if (key === 'uCloudWindSpeed')
+      return value * frozen.uTime!.value === next * inputs.uTime!.value;
+    if (value instanceof Float32Array) return value.every((v, i) => v === next[i]);
+    return value?.equals ? value.equals(next) : value === next;
+  });
+}
+
 export function createSkyMapTargets(tableWidth: number, tableHeight: number) {
   const atlas = skySlices(SKY_SIDE, SKY_SIDE);
   const terms = skySlices(tableWidth, tableHeight);
+  const pages = Array.from({ length: 3 }, () => ({ inputs: {} as SkyInputs, complete: false }));
   return {
     atlas,
     terms,
+    current: 0,
+    pages,
+    invalidate() {
+      for (const page of pages) page.complete = false;
+    },
     dispose() {
       atlas.dispose();
       terms.dispose();
@@ -76,10 +96,68 @@ export interface SkyBakeLease<T> {
 type SkyMapLease = SkyBakeLease<ReturnType<typeof createSkyMapTargets>>;
 type AcquireSkyMap = (renderer: THREE.WebGLRenderer) => SkyMapLease;
 
+function createSkyPageWriter(inputs: SkyInputs, common: SkyInputs) {
+  const bakeSlice = { value: 0 };
+  const bake = createSkyMapMaterial({ ...common, uSkySlice: bakeSlice });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bake);
+  quad.frustumCulled = false;
+  const scene = new THREE.Scene();
+  scene.add(quad);
+  const flat = new THREE.OrthographicCamera();
+  const offset = new THREE.Vector3();
+  const write = (
+    renderer: THREE.WebGLRenderer,
+    target: SkyMapLease['value'],
+    strip: number,
+    cut: boolean,
+  ) => {
+    const { atlas, terms, pages, current } = target;
+    const next = (current + 1) % pages.length;
+    const page = pages[next]!;
+    const start = cut ? 0 : strip;
+    const end = cut ? SKY_STRIPS : start + 1;
+    const y = Math.floor((SKY_SIDE * start) / SKY_STRIPS);
+    atlas.viewport.set(0, y, SKY_SIDE, Math.floor((SKY_SIDE * end) / SKY_STRIPS) - y);
+    const { autoReset } = renderer.info;
+    try {
+      renderer.info.autoReset = false;
+      withRenderState(renderer, () => {
+        renderer.autoClear = false;
+        if (start === 0) {
+          page.complete = false;
+          captureSkyInputs(inputs, page.inputs);
+          Object.assign(bake.uniforms, page.inputs);
+          bakeSlice.value = next;
+          renderer.initRenderTarget(terms);
+          renderer.copyTextureToTexture(
+            inputs.uSkyLut!.value,
+            terms.texture,
+            null,
+            offset.set(0, 0, next),
+          );
+        }
+        renderer.setRenderTarget(atlas, next);
+        renderer.render(scene, flat);
+      });
+    } finally {
+      renderer.info.autoReset = autoReset;
+    }
+    page.complete = end === SKY_STRIPS;
+    if (page.complete) target.current = next;
+    return end % SKY_STRIPS;
+  };
+  return {
+    write,
+    dispose() {
+      quad.geometry.dispose();
+      bake.dispose();
+    },
+  };
+}
+
 function createDirectionalSky(inputs: SkyInputs, acquire: AcquireSkyMap) {
   let targets: SkyMapLease | undefined;
   const slice = { value: 0 };
-  const bakeSlice = { value: 0 };
   const common = {
     uSkyUnit: { value: SKY_RADIANCE_UNIT },
     uSkyTerms: { value: null as THREE.Texture | null },
@@ -93,21 +171,14 @@ function createDirectionalSky(inputs: SkyInputs, acquire: AcquireSkyMap) {
     uDirectNormal: { value: new THREE.Color() },
     uZenith: { value: new THREE.Color() },
   };
-  const moments: SkyInputs[] = [{}, {}, {}];
-  const bake = createSkyMapMaterial({ ...common, uSkySlice: bakeSlice });
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bake);
-  quad.frustumCulled = false;
-  const scene = new THREE.Scene();
-  scene.add(quad);
-  const flat = new THREE.OrthographicCamera();
-  const offset = new THREE.Vector3();
-  let current = 0,
-    previous = 0,
+  const pass = createSkyPageWriter(inputs, common);
+  let previous = 0,
     strip = 0;
   let cut = true,
     pending = true;
   let owner: THREE.WebGLRenderer | undefined;
   const invalidate = () => {
+    targets?.value.invalidate();
     cut = true;
   };
   const release = () => {
@@ -119,9 +190,11 @@ function createDirectionalSky(inputs: SkyInputs, acquire: AcquireSkyMap) {
     invalidate();
   };
   const publish = () => {
+    const { pages, current } = targets!.value;
+    cut = pending = false;
     const t = strip / SKY_STRIPS;
-    const a = moments[previous]!,
-      b = moments[current]!;
+    const a = pages[previous]!.inputs,
+      b = pages[current]!.inputs;
     slice.value = previous + (previous === current ? 0 : t);
     uniforms.uSunDir.value.lerpVectors(a.uSunDir!.value, b.uSunDir!.value, t).normalize();
     uniforms.uDirectNormal.value.lerpColors(a.uDirectNormal!.value, b.uDirectNormal!.value, t);
@@ -139,41 +212,19 @@ function createDirectionalSky(inputs: SkyInputs, acquire: AcquireSkyMap) {
       uniforms.uSkyMap.value = targets.value.atlas.texture;
       common.uSkyTerms.value = targets.value.terms.texture;
     }
-    const { atlas, terms } = targets.value;
-    const next = (current + 1) % 3;
-    const start = cut ? 0 : strip;
-    const end = cut ? SKY_STRIPS : start + 1;
-    const y = Math.floor((SKY_SIDE * start) / SKY_STRIPS);
-    atlas.viewport.set(0, y, SKY_SIDE, Math.floor((SKY_SIDE * end) / SKY_STRIPS) - y);
-    const { autoReset } = renderer.info;
-    try {
-      renderer.info.autoReset = false;
-      withRenderState(renderer, () => {
-        renderer.autoClear = false;
-        if (start === 0) {
-          captureSkyInputs(inputs, moments[next]!);
-          Object.assign(bake.uniforms, moments[next]);
-          bakeSlice.value = next;
-          renderer.initRenderTarget(terms);
-          renderer.copyTextureToTexture(
-            inputs.uSkyLut!.value,
-            terms.texture,
-            null,
-            offset.set(0, 0, next),
-          );
-        }
-        renderer.setRenderTarget(atlas, next);
-        renderer.render(scene, flat);
-      });
-    } finally {
-      renderer.info.autoReset = autoReset;
+    const { pages, current } = targets.value;
+    if (cut || (!strip && previous === current)) {
+      const ready = pages.findIndex(
+        (page) => page.complete && matchesSkyInputs(page.inputs, inputs),
+      );
+      if (ready >= 0) {
+        previous = targets.value.current = ready;
+        strip = 0;
+        return publish();
+      }
     }
-    if (end === SKY_STRIPS) {
-      previous = cut ? next : current;
-      current = next;
-    }
-    strip = end % SKY_STRIPS;
-    cut = pending = false;
+    strip = pass.write(renderer, targets.value, strip, cut);
+    if (!strip) previous = cut ? targets.value.current : current;
     publish();
   };
   return {
@@ -186,8 +237,7 @@ function createDirectionalSky(inputs: SkyInputs, acquire: AcquireSkyMap) {
     },
     dispose() {
       release();
-      quad.geometry.dispose();
-      bake.dispose();
+      pass.dispose();
     },
   };
 }

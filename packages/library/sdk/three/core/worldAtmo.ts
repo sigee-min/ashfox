@@ -592,7 +592,7 @@ function readSkyRow(
 }
 
 // A studio switch can overlap two live views. Only the last view returns its storage
-// to the renderer. The next dome starts with a full bake, independent of the look.
+// to the renderer. Its completed layers retain their frozen sky inputs.
 function acquireSkyMap(pool?: RendererSkyBakePool) {
   const value = pool?.idleMap ?? createSkyMapTargets(SKY_LUT_ROWS, SKY_LUT_COLUMNS);
   if (!pool) return { value, release: value.dispose };
