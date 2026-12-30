@@ -140,26 +140,25 @@ function grounded(
   };
 }
 
-/** Whether a crown with its underside at this tick leaves a walker room over a cell it reaches. */
+/** Whether a crown with its underside at this tick may hang over a cell: clear, with walker room. */
 const roomUnder = ({ mask, level, room }: Reservations, at: number, underside: number): boolean =>
   at < 0 ||
-  !(mask[at]! & OPEN_TO_A_CROWN) ||
-  underside - level[at]! >= Math.max(WALKER_TICKS, room[at]!);
+  (!(mask[at]! & NEVER_UNDER_A_CROWN) &&
+    (!(mask[at]! & OPEN_TO_A_CROWN) ||
+      underside - level[at]! >= Math.max(WALKER_TICKS, room[at]!)));
 
 function hasRoom(
   reserved: Reservations,
   { x, z }: Spot,
   support: Support,
   open: number,
-  size: ObjectSize,
+  size: Sides,
   y: number,
   needs: number,
 ) {
-  for (let dz = -size.crown; dz < size.sizeZ + size.crown; dz += 1) {
-    for (let dx = -size.crown; dx < size.sizeX + size.crown; dx += 1) {
+  for (let dz = 0; dz < size.sizeZ; dz += 1) {
+    for (let dx = 0; dx < size.sizeX; dx += 1) {
       const at = reserved.index(x + dx, z + dz);
-      if (size.crown > 0 && at >= 0 && reserved.mask[at]! & NEVER_UNDER_A_CROWN) return false;
-      if (dx < 0 || dx >= size.sizeX || dz < 0 || dz >= size.sizeZ) continue;
       if (reservedPatch(reserved, x + dx, z + dz, support, open, needs) !== y) return false;
       if (reserved.overhead[at]! - y < needs) return false;
     }
@@ -169,9 +168,9 @@ function hasRoom(
 
 /**
  * The object at a spot if it may stand there: every cell of its footprint free for its support
- * and on one level with room under what hangs there, its crown clear of houses, walks and doors,
- * and what reaches over a street as high as its class keeps free. `open` names the claims that it may
- * share. What floats or spans the bank is checked by its hull instead.
+ * and on one level with room under what hangs there; every cell it hangs over is clear of houses,
+ * walks and doors, and over a street it is as high as the class keeps free. `open` names the claims
+ * that it may share. What floats or spans the bank is checked by its hull instead.
  */
 export const objectAt = (
   reserved: Reservations,
