@@ -332,19 +332,7 @@ fn main() -> Result<(), Error> {
             };
             let after = installed.resolve(value, 1)?;
             let before = installed.cell(cell)?;
-            let expected = installed.revision();
-            let cmd = Command {
-                expected,
-                sequence: expected.revision + 1,
-            };
-            let edit = Edit {
-                cell,
-                before,
-                after,
-            };
-            installed = installed
-                .commit(cmd, &[edit], &[], &[], &mut || false)?
-                .snapshot;
+            installed = edit_cell(&installed, cell, before, after)?.snapshot;
             assert_eq!(installed.delta().next(), Some(DeltaCell { cell, value }));
             let bounds = installed.cell_box(cell, 0)?.unwrap();
             let [x, y, z] = core::array::from_fn(|i| (bounds.min[i] + bounds.max[i]) / 2.);
@@ -416,42 +404,51 @@ fn main() -> Result<(), Error> {
         t.placement.translation[0] = x;
         t
     };
-    for blocker in [floating[0], building(1, 0)] {
-        let cell = Cell(blocker.placement.id, [0, 1, 1]);
+    for (mut blocker, layer) in [
+        (floating[0], 0),
+        (floating[0], 3),
+        (building(1, 0), 0),
+        (building(1, 0), 3),
+    ] {
+        blocker.key[1] = layer;
+        if let Lighting::Structure { ref mut size, .. } = blocker.lighting {
+            size[1] += 16 * layer;
+        }
+        let cell = Cell(blocker.placement.id, [0, 16 * layer + 1, 1]);
         let face = CELLS + 285;
+        let check = |faces: &[[u8; 2]], value, cold| {
+            assert_eq!(faces[face][0], value, "{cell:?}");
+            if layer > 0 {
+                // The continuing wall samples exterior sky and rain above the opening.
+                let shaded = if cold { 0 } else { 222 };
+                assert_eq!(faces[CELLS + 543][0], if value == 0 { shaded } else { 255 });
+            }
+        };
         let mut tiles = [blocker, building(2, -16), building(3, 32)];
         let mut w = World::open(expected, &stone, &tiles, cap)?;
         for (page, value) in [(None, 0), (Some(empty.cells()), 190), (None, 0)] {
             tiles[0].base = page;
             w = w.reopen(expected, &stone, &tiles, cap)?;
             Projection::subscribe(&w, &[], cap)?.shade(1, &mut faces)?;
-            assert_eq!(faces[face][0], value);
+            check(&faces, value, page.is_none());
         }
         tiles[0].base = Some(&stop);
         let mut w = Arc::new(w.reopen(expected, &stone, &tiles, cap)?);
         let mut view = Projection::subscribe(&w, &[], cap)?;
         view.shade(1, &mut faces)?;
-        assert_eq!(faces[face][0], 0);
+        check(&faces, 0, false);
         for (before, after, value) in [(1, 0, 190), (0, 1, 0)] {
-            let expected = w.revision();
-            let sequence = expected.revision + 1;
-            let cmd = Command { expected, sequence };
-            let edit = Edit {
-                cell,
-                before,
-                after,
-            };
-            let next = w.commit(cmd, &[edit], &[], &[], &mut || false)?;
+            let next = edit_cell(&w, cell, before, after)?;
             w = next.snapshot;
             let draw = view.consume(&w, &next.diff)?;
             let slot = draw.dirty().iter().position(|d| d.tile == 1).unwrap();
             draw.shade(slot, &mut faces)?;
-            assert_eq!(faces[face][0], value);
+            check(&faces, value, false);
             draw.publish();
             for p in [&view, &Projection::subscribe(&w, &[], cap)?] {
                 for (i, v) in [(1, value), (2, 190)] {
                     p.shade(i, &mut faces)?;
-                    assert_eq!(faces[face][0], v);
+                    check(&faces, v, false);
                 }
             }
         }
@@ -514,17 +511,7 @@ fn main() -> Result<(), Error> {
     let mut view = Projection::subscribe(&sparse_world, &[], sky_budget)?;
     let cell = Cell(0, [8, 8192, 8]);
     for (before, after) in [(0, 1), (1, 3), (3, 0)] {
-        let rev = sparse_world.revision();
-        let cmd = Command {
-            expected: rev,
-            sequence: rev.revision + 1,
-        };
-        let edit = Edit {
-            cell,
-            before,
-            after,
-        };
-        let result = sparse_world.commit(cmd, &[edit], &[], &[], &mut || false)?;
+        let result = edit_cell(&sparse_world, cell, before, after)?;
         assert_eq!(sparse_world.cell(cell)?, before);
         sparse_world = result.snapshot;
         view.consume(&sparse_world, &result.diff)?.publish();
@@ -818,6 +805,18 @@ fn main() -> Result<(), Error> {
     assert_eq!(back.sweep(bounds, v, 1)?, w.sweep(bounds, v, 1)?);
     assert_eq!(back.revision(), expected);
     Ok(())
+}
+
+fn edit_cell<'a>(w: &World<'a>, cell: Cell, before: u16, after: u16) -> Result<Commit<'a>, Error> {
+    let expected = w.revision();
+    let sequence = expected.revision + 1;
+    let cmd = Command { expected, sequence };
+    let edit = Edit {
+        cell,
+        before,
+        after,
+    };
+    w.commit(cmd, &[edit], &[], &[], &mut || false)
 }
 
 // Expand both sides independently onto the fixture's half-block lattice.

@@ -201,6 +201,12 @@ pub fn diffuse_sky(data: &mut [u8], side: usize, height: usize) -> Result<(), Er
 
 type Tick = [i32; 3];
 
+#[derive(Default)]
+pub(crate) struct Boundary {
+    pub covered: u64,
+    pub closed: u64,
+}
+
 fn shift(mut p: Tick, d: usize) -> Result<Tick, Error> {
     p[d / 2] = p[d / 2]
         .checked_add(if d.is_multiple_of(2) { -1 } else { 1 })
@@ -300,19 +306,23 @@ impl Projection<'_> {
         }
         Ok(())
     }
-    // A lateral opening spans both half-block ticks. Unknown data cannot
-    // certify either half. Beyond the declared terrain there is no cold page.
+    // Both half-block ticks need a clear shaft. A cold page anywhere
+    // above the opening withholds sky until its cover is known.
     pub(crate) fn boundary_mask(
         &self,
         point: Tick,
         pending: bool,
         left: &mut usize,
-    ) -> Result<u64, Error> {
+    ) -> Result<Boundary, Error> {
         if self.outside_ground(point) {
-            return Ok(0);
+            return Ok(Boundary::default());
         }
         let column = self.sky_column(point, pending, left, true, None)?;
-        Ok(column.solid | column.missing)
+        let cold = Column::below(column.missing);
+        Ok(Boundary {
+            covered: column.covered | cold,
+            closed: column.solid | cold,
+        })
     }
 
     pub(crate) fn terrain_cover(

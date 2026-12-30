@@ -139,6 +139,7 @@ impl Projection<'_> {
         }
         // Exterior face samples use the same world neighbours as diffuse ingress.
         // One mask covers the whole halo column, including fractional placement heights.
+        let mut indirect = alloc::vec::Vec::new();
         let mut sheltered = [0_u8; 324];
         let mut left = self.budget.steps;
         for k in 0..324 {
@@ -155,12 +156,21 @@ impl Projection<'_> {
                 .step_by(324)
                 .take((size[1] - origin.1[1] + 2) as usize);
             if x < 0 || z < 0 || x == size[0] || z == size[2] {
-                let mut mask = self.boundary_mask(point, pending, &mut left)?;
-                for seed in column {
-                    if mask & 3 != 0 {
+                let mask = self.boundary_mask(point, pending, &mut left)?;
+                for (row, seed) in column.enumerate() {
+                    let pair = 3 << (2 * row);
+                    if mask.covered & pair != 0 {
                         *seed = 0;
+                        let sample = k + 324 * row;
+                        if mask.closed & pair == 0
+                            && (1..=16).contains(&row)
+                            && [1, -1, 18, -18]
+                                .iter()
+                                .any(|&d| flags[sample.wrapping_add_signed(d)] != 0)
+                        {
+                            indirect.push(sample);
+                        }
                     }
-                    mask >>= 2;
                 }
                 continue;
             }
@@ -193,6 +203,9 @@ impl Projection<'_> {
                 cover >>= 2;
                 point[1] = point[1].checked_add(2).ok_or(Error::Coordinate)?;
             }
+        }
+        if !indirect.is_empty() {
+            self.shade_openings(*tile, pending, &mut left, &mut indirect, &mut sky)?;
         }
         for (face, values) in out.chunks_exact_mut(CELLS).enumerate() {
             let axis = face / 2;

@@ -160,6 +160,52 @@ impl Projection<'_> {
             self.blocks[id as usize - 1].surface.flags
         }
     }
+    // A covered exterior face can still see side light. Flood only the
+    // requested horizontal slices, sharing one world window across heights.
+    pub(crate) fn shade_openings(
+        &self,
+        tile: Tile,
+        pending: bool,
+        left: &mut usize,
+        samples: &mut [usize],
+        sky: &mut [u8],
+    ) -> Result<(), Error> {
+        const PAD: usize = REACH as usize;
+        const SIDE: usize = 18 + 2 * PAD;
+        let [x, y, z] = tile.key.map(|n| n * 16);
+        let mut columns = Vec::with_capacity(SIDE * SIDE);
+        for j in 0..SIDE * SIDE {
+            let offset =
+                |n: i32, k: usize| n.checked_add(k as i32 - REACH - 1).ok_or(Error::Coordinate);
+            let point =
+                tile.placement
+                    .world_cell([offset(x, j % SIDE)?, y, offset(z, j / SIDE)?])?;
+            columns.push(self.boundary_mask(point, pending, left)?);
+        }
+        let mut light = Sky::new(columns.len(), *left)?;
+        samples.sort_unstable();
+        for row in samples.chunk_by(|a, b| a / 324 == b / 324) {
+            *left = left.checked_sub(columns.len()).ok_or(Error::Capacity)?;
+            let pair = 3 << (2 * (row[0] / 324 - 1));
+            light.queue.clear();
+            for (i, mask) in columns.iter().enumerate() {
+                light.flags[i] = if mask.closed & pair != 0 { 2 } else { 0 };
+                light.values[i] = if mask.covered & pair == 0 {
+                    light.queue.push(i);
+                    255
+                } else {
+                    0
+                };
+            }
+            light.solve([SIDE, 1, SIDE], &mut || false)?;
+            for &sample in row.iter() {
+                let j = sample % 18 + PAD + SIDE * (sample / 18 % 18 + PAD);
+                sky[sample] = light.values[j] & 254;
+            }
+        }
+        Ok(())
+    }
+
     fn sky_targets(&self, initial: bool) -> Result<BTreeSet<usize>, Error> {
         let mut targets = BTreeSet::new();
         if initial {
@@ -204,11 +250,8 @@ impl Projection<'_> {
                         let high = [0, 1, 2].map(|k| (low[k] + 15).min(size[k] - 1));
                         let p = other.placement.world_cell(low)?;
                         let q = other.placement.world_cell(high)?;
-                        // A local shaft can change all the way to the floor. A
-                        // neighbour only changes ingress at its two half-ticks.
-                        if p[1] > y.saturating_add(2 * REACH + 1)
-                            || (!local && q[1].saturating_add(2 * DOWN + 1) < y)
-                        {
+                        // Both local and boundary shafts extend down to the floor.
+                        if p[1] > y.saturating_add(2 * REACH + 1) {
                             continue;
                         }
                         let distance =
@@ -262,7 +305,7 @@ impl Projection<'_> {
                     }
                     for row in (0..h).step_by(32) {
                         let point = t.placement.world_cell([a, origin[1] + row as i32, b])?;
-                        let mask = self.boundary_mask(point, !initial, &mut left)?;
+                        let mask = self.boundary_mask(point, !initial, &mut left)?.covered;
                         for j in 0..32.min(h - row) {
                             if mask & (3 << (j * 2)) == 0 {
                                 *bits |= 1 << (row + j);
