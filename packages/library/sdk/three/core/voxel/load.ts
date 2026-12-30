@@ -114,6 +114,13 @@ function rejectVoxelCover(error: unknown, current: boolean, remember: () => void
   throw error;
 }
 
+async function settleVoxelStill(linked: VoxelView, recover: () => Promise<void>) {
+  await recover();
+  await linked.runtime.settleProjection();
+  if (linked.runtime.projectionError) throw linked.runtime.projectionError;
+  if (!linked.arena.current()) throw new Error('Voxel projection unavailable');
+}
+
 function stageVoxelCover(
   linked: VoxelView,
   open: (
@@ -238,12 +245,7 @@ function stageVoxelCover(
   const settled = () => active.signature === requested.signature && linked.arena.current();
   return {
     stage,
-    async settleStill() {
-      await recover();
-      await linked.runtime.settleProjection();
-      if (linked.runtime.projectionError) throw linked.runtime.projectionError;
-      if (!linked.arena.current()) throw new Error('Voxel projection unavailable');
-    },
+    settleStill: () => settleVoxelStill(linked, recover),
     replace,
     has: (key: string) => active.keys.has(key),
     settled,
