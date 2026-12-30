@@ -121,10 +121,10 @@ import {
 }
 
 // 2. Real Chrome WebGL2 execution of wetness, shore-wetness & PBR ripple kernels + puddle targets.
-const pD = (i: string, x: string) =>
-  `export design ${i} : weather_preset { label = ${i}; climates = [temperate]; fog = 1; wind = 1; cloud = 1; precipitation = rain; intensity = 1; wetness = 1; ripple_rate = 1; ${x} }`;
+const pD = (i: string, x: string, fog = 1) =>
+  `export design ${i} : weather_preset { label = ${i}; climates = [temperate]; fog = ${fog}; wind = 1; cloud = 1; precipitation = rain; intensity = 1; wetness = 1; ripple_rate = 1; ${x} }`;
 const pA = (s: string) => testWorldAmbient('p.ashfox', new Map([[STD_AMBIENT_PATH, s]])).weather;
-const pX = `${pD('p_dry', 'puddle_level = 0;')}\n${pD('p_high', 'puddle_level = 0.8;')}\n${pD('p_omit', '')}\n}`;
+const pX = `${pD('p_dry', 'puddle_level = 0;', 0)}\n${pD('p_high', 'puddle_level = 0.8;')}\n${pD('p_omit', '')}\n}`;
 const pS = pA(STD_AMBIENT_SOURCE.replace(/}\s*$/, pX));
 const pK = STD_AMBIENT_SOURCE.replace('splash;', 'splash; puddle_level = 0.321111111111111;');
 const pR = (i: string, m = pS) =>
@@ -144,7 +144,7 @@ registerTest(
         cam.position.set(48, 30, 60); cam.lookAt(0, 10, 0);
         const seqs: [string, number, number][][] = [[['p_dry', 120, 0]], [['p_omit', 120, 0.6389423960552447]], [['rain', 240, 0.8210591040563714]], [['p_high', 120, 0.6917317734107099], ['p_dry', 60, 0.5387212468076324], ['p_omit', 60, 0.7354740766665852]]];
         try {
-          const rt = createAshfoxRuntime({ scene: new THREE.Scene(), renderer, fetchFn });
+          const scene = new THREE.Scene(), rt = createAshfoxRuntime({ scene, renderer, fetchFn });
           const w = await rt.loadWorld('current.json', { camera: cam, transcoder });
           await w.streamAround(cam);
           // The ground bakes its sky access per vertex, under roofs as under the open sky.
@@ -155,20 +155,23 @@ registerTest(
           });
           ok(access.has(0) && access.has(255), 'baked sky access ' + [...access].slice(0, 8));
           // A point under a roof is sheltered, one above it is not.
-          const roof = new THREE.Box3();
-          w.root.updateMatrixWorld(true);
-          w.root.getObjectByName('kit.hall')!.traverse((o) => {
-            const mesh = o as THREE.InstancedMesh, at = new THREE.Matrix4();
-            if (!mesh.isInstancedMesh || !mesh.count) return;
-            mesh.geometry.computeBoundingBox();
-            mesh.getMatrixAt(0, at);
-            roof.union(mesh.geometry.boundingBox!.clone().applyMatrix4(at.premultiply(mesh.matrixWorld)));
-          });
-          const mid = roof.getCenter(new THREE.Vector3());
-          eq(w.queryWetExposureAt(mid.x, roof.max.y - 2, mid.z), 0, 'under the roof');
-          eq(w.queryWetExposureAt(mid.x, roof.max.y + 1, mid.z), 1, 'above the roof');
+          const x = -20.5, z = -42.5;
+          const roof = w.pickBlock([x, 32, z], [0, -30, 0])!.cell[1];
+          eq(w.queryWetExposureAt(x, roof - 1, z), 0, 'under the roof');
+          eq(w.queryWetExposureAt(x, roof + 1, z), 1, 'above the roof');
+          const y = Math.ceil(w.heightAt(48.5, 60.5)!) + 3;
+          const cover = { cell: [48, y, 60], blockId: w.blockId('terrain.GrassTopSurface'), facing: 0, state: 0 };
+          const dry = w.save();
+          for (const open of [false, true]) {
+            const change = open ? w.restore(w.revision, dry) : w.applyEdits(w.revision, [cover]);
+            ok(change.revision, 'committed roof');
+            eq(w.queryWetExposureAt(48.5, y - 1, 60.5), Number(open), 'rain below edited roof');
+            eq(w.queryWetExposureAt(48.5, y + 1, 60.5), 1, 'open above edited roof');
+            eq(w.queryWetExposureAt(49.5, y - 1, 60.5), 1, 'adjacent shaft');
+          }
           const meta = w.root.userData.worldMeta;
           meta.worldState = { ...meta.worldState, weatherPresets: p.ps };
+          w.setWeather('p_dry'); eq(scene.fog!.density, 0, 'zero fog');
           for (const seq of seqs) {
             w.setWetness({ rainIntensity: 0, surfaceWetness: 0, puddleCoverage: 0 });
             for (const [id, dt, exp] of seq) { w.setWeather(id); w.update(dt, cam); const v = w.atmosphere!.getWetnessUniforms().uAshfoxPuddleCoverage.value; ok(exp === 0 ? v === 0 : Math.abs(v - exp) < 1e-12, id + ' ' + v); }

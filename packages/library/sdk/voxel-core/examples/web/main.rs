@@ -33,6 +33,9 @@ struct Runtime {
     projection: Option<Box<Projection<'static>>>,
     diff: Option<WorldDiff>,
     uploads: Vec<Dirty>,
+    fields: std::collections::BTreeMap<Cell, Vec<u16>>,
+    field_changes: Vec<usize>,
+    field_data: Vec<u16>,
     cues: Vec<CueRef>,
     budget: Option<Budget>,
     held: usize,
@@ -514,6 +517,7 @@ pub extern "C" fn open(
             },
         )?
         .with_ground(std::mem::take(&mut s.leaves))?
+        .with_decks(&std::mem::take(&mut s.decks))?
         .resume(revision, cut as u64, &s.edits, &s.halo, &mut || false)?;
         s.output[15] = w.resident() as f64;
         s.seen.reserve_exact(resident * 64);
@@ -534,10 +538,12 @@ pub extern "C" fn project() -> i32 {
     run(|s| {
         let snapshot = s.world.as_deref().ok_or(Error::Unavailable)?;
         s.uploads.clear();
+        s.field_changes.clear();
         s.visibility.clear();
         if let Some(view) = &mut s.projection {
             let diff = s.diff.as_ref().ok_or(Error::Stale)?;
             let draw = view.consume(snapshot, diff)?;
+            s.field_changes.extend(draw.dirty().iter().map(|d| d.tile));
             s.uploads.extend(
                 draw.dirty()
                     .iter()
@@ -605,7 +611,8 @@ pub extern "C" fn project() -> i32 {
                     if (0..16).contains(&y) { y as u8 } else { 255 }
                 }));
             }
-            let view = Projection::subscribe(snapshot, &s.decks, budget)?;
+            let view = Projection::subscribe(snapshot, budget)?;
+            s.field_changes.extend(0..view.tile_count());
             for tile in 0..view.tile_count() {
                 if view.geometry(tile).is_some_and(|(_, q, _)| !q.is_empty()) {
                     s.uploads.push(Dirty {

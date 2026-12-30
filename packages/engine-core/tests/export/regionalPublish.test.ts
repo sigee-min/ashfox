@@ -432,6 +432,28 @@ registerTest(
       await publish(`volume quay__channel { ${volume} low = (-2b, 2b, -8b); high = (2b, 11b, 8b);
       axis_x = [0b, 0b]; axis_z = [6b, -6b]; floor = [2b, 3b]; }`),
     );
+    const layout = (size: string, flat = '') => {
+      const source = regionalSource({
+        'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; import "./court.ashfox" as c;
+          seed = 1; block = 1m; eye_above = 40m; travel = (128m, 128m); projection_scale = 1;
+          terrain ground { preset = k.coast; size = (512m, 512m);
+          ${flat ? '' : 'district west { use = c.bank; origin = (-8b, 1b, 0b); turn = 1; }'} } ${flat} }`,
+        'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; ${level(COAST_TERRAIN)} ${STREETS} }`,
+        'a/court.ashfox': `ashfox 1 module court { import "./kit.ashfox" as k; export district bank {
+          zone base { on = terrain; scale = small; density = k.inner; civic = a; at = (3b, 5b); frame = terrain; ${size} }
+          plaza a { in = base; size = (7b, 7b); at = (1b, 2b); frame = zone; style = k.yard; } } }`,
+      });
+      return readRegionalWorld(source).layOut().zones[0]!;
+    };
+    const expected = layout(
+      '',
+      `
+      zone west__base { on = ground; scale = small; density = k.inner; civic = west__a;
+        at = (-3b, -3b); frame = terrain; }
+      plaza west__a { in = west__base; size = (7b, 7b); at = (2b, -2b); frame = zone; style = k.yard; }`,
+    );
+    assert.deepEqual(expected.bounds, { minX: -256, minZ: -256, maxX: 252, maxZ: 252 });
+    for (const size of ['', 'size = (512b, 512b);']) assert.deepEqual(layout(size), expected);
     for (const w of [7, 8]) {
       const picture = (turn: number) => {
         const source = regionalSource({

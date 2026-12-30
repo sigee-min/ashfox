@@ -557,30 +557,44 @@ const incidentAt = (eye: THREE.Vector3, slots: Sources) => {
   return energy;
 };
 
+interface EyeField {
+  openness: number;
+  floor: number;
+  sky: number;
+  block: number;
+  rain: number;
+  reset: boolean;
+}
+
 const meter = (
   room: Room | undefined,
-  lamps: LampHazeUniforms | undefined,
   slots: Sources,
   eye: THREE.Vector3,
-  floor: number | undefined,
+  field: EyeField | undefined,
   schedule?: ResolvedLightSchedule,
 ) => {
-  if (!schedule || (!room && floor === undefined)) return 0;
-  let energy = 0;
+  if (!schedule || (!room && (!field || (field.rain && field.sky >= 1)))) return;
+  const floor = field && !field.rain ? field.floor : undefined;
+  let energy: number;
   if (room) {
-    const sky = lamps?.uAshfoxRoomSky.value;
-    energy = room.flux / room.surface + (sky ? room.sky * luma(sky) : 0);
+    energy = room.flux / room.surface;
     for (const { light, entry } of slots)
       if (!entry?.source.data.room && light.visible && room.box.containsPoint(light.position))
         energy += (4 * Math.PI * light.intensity * luma(light.color)) / room.surface;
     energy *= room.returnGain;
   } else energy = incidentAt(eye, slots);
+  // Sky access estimates the share of daylight-lit surfaces, even in shade.
+  // The published field already includes the enclosure. Only lamps need its return gain.
+  energy += (schedule.room?.horizontalLux ?? 0) * (field?.sky ?? room?.sky ?? 0);
+  energy += 1.2 * Math.PI * (field?.block ?? 0);
   const max = floor === undefined ? schedule.maxShift : schedule.stageEv - floor;
-  return THREE.MathUtils.clamp(
+  const shift = THREE.MathUtils.clamp(
     schedule.stageEv + Math.log2((1.2 * Math.PI) / energy),
     schedule.minShift,
     max,
   );
+  // Blend meter readings in EV. Open air keeps the stage exposure.
+  return shift * (1 - (field?.openness ?? 0));
 };
 
 export interface RoomPlacement {
@@ -630,13 +644,14 @@ const bind = (
 
 /** Capture the resident room's incident light for windows without a receiver. */
 export const roomSchedule = (
-  { schedule, sun }: ReturnType<typeof computeWorldStageParams>,
+  { schedule, sun, hemiIntensity }: ReturnType<typeof computeWorldStageParams>,
   lamps: LampHazeUniforms,
   color: THREE.Color,
   direction: THREE.Vector3,
 ): ResolvedLightSchedule => ({
   ...schedule,
   room: {
+    horizontalLux: hemiIntensity + sun.sunIntensity * Math.max(0, direction.y),
     sky: lamps.uAshfoxRoomSky.value.toArray(),
     sun: color.clone().multiplyScalar(sun.sunIntensity).toArray(),
     direction: direction.toArray(),
@@ -736,15 +751,15 @@ export const windowRadiance = (
   };
 };
 
-function adaptView(ev: number, target: number, dt: number) {
-  if (dt === 0) return target;
+function adaptView(ev: number, target: number, dt: number, reset?: boolean) {
+  if (reset || dt === 0) return target;
   if (dt > 0) ev = THREE.MathUtils.damp(ev, target, target > ev ? 2 : 4, dt);
   return Math.abs(ev - target) < 1e-4 ? target : ev;
 }
 
 export const createRoomLight = (
   getSlots: () => Sources,
-  darkFloor?: (eye: THREE.Vector3) => number | undefined,
+  environment?: () => EyeField | undefined,
 ) => {
   const resident: Resident = new Map();
   let table: ReturnType<typeof pack> | undefined;
@@ -807,13 +822,14 @@ export const createRoomLight = (
         lamps.uAshfoxRoomCell.value = cell;
       }
       const room = rooms.find((r) => insideRoom(r, eye));
-      const floor = darkFloor?.(eye);
-      meteredRoom = room ?? floor !== undefined;
-      const target = meter(room, lamps, slots, eye, floor, schedule);
+      const field = environment?.();
+      const reading = meter(room, slots, eye, field, schedule);
+      meteredRoom = room ?? reading !== undefined;
+      const target = reading ?? 0;
       const view = views.get(camera);
       if (view) {
         view.target = target;
-        view.ev = adaptView(view.ev, target, dt);
+        view.ev = adaptView(view.ev, target, dt, field?.reset);
       } else views.set(camera, { ev: target, target });
     },
     dispose() {

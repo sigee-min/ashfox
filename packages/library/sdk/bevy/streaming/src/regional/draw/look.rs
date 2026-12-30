@@ -69,34 +69,101 @@ pub(crate) fn bind_look(
     *planned = open;
 }
 
-/// Read the propagated eye in the same world frame as the committed spans.
-pub(crate) fn meter_terrain(
-    state: Res<AshfoxRegionalState>,
-    look: Res<AshfoxRegionalLook>,
-    ground: Res<crate::regional::AshfoxRegionalGround>,
-    anchor: super::spawn::Origin,
+use ashfox_bevy_foundation::regional::{
+    acoustics::{Observation, RoomProbe, RoomProgram},
+    spatial::{SpatialAllowance, SpatialWorld},
+};
+use ashfox_bevy_look::interiors::ShelteredEye;
+
+#[derive(Default)]
+pub(crate) struct Observer {
+    generation: Option<String>,
+    program: RoomProgram,
+    probe: Option<RoomProbe>,
+    measured: Option<(u64, Observation)>,
+}
+
+type View = (
+    bevy::prelude::Entity,
+    &'static ashfox_bevy_look::render::AshfoxLookCamera,
+    &'static bevy::prelude::GlobalTransform,
+    Option<&'static Observation>,
+    Option<&'static ShelteredEye>,
+);
+
+type RegionalView<'w> = (
+    Res<'w, AshfoxRegionalState>,
+    Res<'w, AshfoxRegionalLook>,
+    Res<'w, crate::regional::AshfoxRegionalGround>,
+);
+
+/// Sample after propagation, before metering and the listener mix.
+pub(crate) fn observe(
+    (state, look, ground): RegionalView,
+    spatial: Option<Res<SpatialWorld>>,
+    mut allowance: Option<ResMut<SpatialAllowance>>,
+    mut observer: Local<Observer>,
+    time: Res<bevy::prelude::Time>,
     mut commands: bevy::prelude::Commands,
-    cameras: bevy::prelude::Query<(
-        bevy::prelude::Entity,
-        &ashfox_bevy_look::render::AshfoxLookCamera,
-        &bevy::prelude::GlobalTransform,
-        Option<&ashfox_bevy_look::interiors::ShelteredEye>,
-    )>,
+    cameras: bevy::prelude::Query<View>,
 ) {
-    use ashfox_bevy_look::interiors::ShelteredEye;
-    let floor = state.open.as_ref().map(|o| o.look.world_state.min_ev100);
-    let origin = anchor.anchor_cell().0.as_dvec3() * anchor.config().cell_size_m;
-    for (entity, camera, at, prior) in &cameras {
-        let limit = floor.filter(|_| {
-            camera.key == look.key && ground.sheltered(origin + at.translation().as_dvec3())
-        });
-        if prior.map(|p| p.0) == limit {
+    let observer = &mut *observer;
+    if observer.generation.as_deref() != state.generation() {
+        observer.generation = state.generation().map(str::to_owned);
+        observer.program = state
+            .scene()
+            .and_then(|bytes| RoomProgram::read(bytes).ok())
+            .unwrap_or_default();
+        observer.probe = None;
+        observer.measured = None;
+    }
+    for (entity, camera, at, prior, limit) in &cameras {
+        let Some(((world, credit), open)) = spatial
+            .as_deref()
+            .zip(allowance.as_deref_mut())
+            .zip(state.open.as_ref())
+            .filter(|_| camera.key == look.key)
+        else {
+            if prior.is_some() {
+                commands
+                    .entity(entity)
+                    .remove::<(Observation, ShelteredEye)>();
+            }
             continue;
-        }
-        if let Some(value) = limit {
-            commands.entity(entity).insert(ShelteredEye(value));
+        };
+        let at = world.world_point(at.translation().as_dvec3());
+        let field = ground.field(at, true, None);
+        // Reuse only a complete measurement. Blending still advances every frame.
+        let mut sample = if let Some((epoch, last)) = &observer.measured
+            && *epoch == world.epoch()
+            && last.at == at
+            && last.field == field
+            && &last.revision == world.revision()
+            && last.room.confidence == 1.
+        {
+            last.clone()
         } else {
-            commands.entity(entity).remove::<ShelteredEye>();
+            let probe = observer.probe.get_or_insert_with(|| RoomProbe::new(world));
+            let sample = probe.observe(
+                world,
+                credit,
+                at,
+                &observer.program,
+                state.index().map(|i| &i.header),
+                field,
+            );
+            observer.measured = Some((world.epoch(), sample.clone()));
+            sample
+        };
+        sample.blend(prior, time.delta_secs_f64());
+        let floor = (!sample.field.rain).then_some(open.look.world_state.min_ev100);
+        if limit.map(|l| l.0) != floor {
+            if let Some(value) = floor {
+                commands.entity(entity).insert(ShelteredEye(value));
+            } else {
+                commands.entity(entity).remove::<ShelteredEye>();
+            }
         }
+        commands.entity(entity).insert(sample);
     }
 }

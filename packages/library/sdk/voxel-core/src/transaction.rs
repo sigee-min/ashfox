@@ -246,6 +246,41 @@ pub(crate) fn adjacent(mut p: Cell, d: usize) -> Result<Cell, Error> {
     Ok(p)
 }
 
+// World-space brick columns, including the fractional Y translation of each
+// placement. Keys are independent of draw ownership and directory order.
+#[derive(Default)]
+pub(crate) struct Occluders {
+    pub(crate) placed: BTreeMap<[i32; 2], Vec<usize>>,
+    placement_bytes: usize,
+    pub(crate) decks: BTreeMap<[i32; 2], [i32; 2]>,
+}
+impl Occluders {
+    pub(crate) fn index(tiles: &[Tile]) -> Result<Self, Error> {
+        let mut result = Self::default();
+        for (i, t) in tiles.iter().enumerate() {
+            if t.placement.id == 0 {
+                continue;
+            }
+            let [x, _, z] = t.placement.world_cell(t.key.map(|v| v * 16))?;
+            let [u, _, w] = t.placement.world_cell(t.key.map(|v| v * 16 + 15))?;
+            for bx in x.min(u) >> 4..=x.max(u) >> 4 {
+                for bz in z.min(w) >> 4..=z.max(w) >> 4 {
+                    result.placed.entry([bx, bz]).or_default().push(i);
+                }
+            }
+        }
+        result.placement_bytes = result
+            .placed
+            .values()
+            .map(|v| 32 + v.capacity() * size_of::<usize>())
+            .sum();
+        Ok(result)
+    }
+    fn bytes(&self) -> usize {
+        size_of::<Self>() + self.decks.len() * 16 + self.placement_bytes
+    }
+}
+
 #[derive(Clone)]
 pub struct Directory<'a> {
     /// Extra cell reach for boxes crossing their owner's boundary.
@@ -255,6 +290,7 @@ pub struct Directory<'a> {
     pub(crate) blocks: &'a [Block<'a>],
     pub(crate) definitions: Vec<u16>,
     pub(crate) frames: Vec<Placement>,
+    pub(crate) occluders: Arc<Occluders>,
     pub(crate) tiles: Vec<Tile<'a>>,
     pub(crate) baked: usize,
     // Indexed by X,Z,Y for vertical successor queries independent of empty height.
@@ -524,6 +560,7 @@ impl<'a> World<'a> {
                 0.
             },
             frames,
+            occluders: Arc::new(Occluders::index(tiles)?),
             blocks,
             definitions,
             tiles: tiles.to_vec(),
@@ -593,7 +630,8 @@ impl<'a> World<'a> {
     /// Charged bytes for this revision. Input slices belong to the host.
     /// Charge shared storage in full and allow for sparse B-tree nodes.
     pub fn page_bytes(&self) -> usize {
-        size_of::<Self>()
+        self.occluders.bytes()
+            + size_of::<Self>()
             + size_of::<Directory>()
             + size_of::<Pool>()
             + 10 * size_of::<usize>()
@@ -609,7 +647,7 @@ impl<'a> World<'a> {
             + self.detached * GRID_BYTES
             + self.patch.bytes()
     }
-    fn account(&mut self) -> Result<(), Error> {
+    pub(crate) fn account(&mut self) -> Result<(), Error> {
         self.lease.resize(self.page_bytes())
     }
     pub fn cell(&self, p: Cell) -> Result<u16, Error> {
@@ -870,6 +908,7 @@ impl<'a> World<'a> {
         let mut next = self
             .reopen(self.revision, self.blocks, tiles, budget)?
             .with_ground(self.leaves.clone())?;
+        Arc::make_mut(&mut next.directory).occluders = self.occluders.clone();
         next.budget = self.budget;
         let halo = self.tiles[self.baked..]
             .iter()

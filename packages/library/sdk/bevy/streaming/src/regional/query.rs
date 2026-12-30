@@ -191,33 +191,58 @@ impl AshfoxRegionalGround {
         })
     }
 
+    /// Read rain at the current commit. Only the matching projection may
+    /// contribute light, and observers never wait for a projection worker.
     #[cfg(feature = "render")]
-    pub(crate) fn sheltered(&self, at: DVec3) -> bool {
-        let (x, z) = (self.block(at.x), self.block(at.z));
-        let Some((data, i)) = self.column(x, z) else {
-            return false;
-        };
-        let y = at.y / self.block_meters;
-        let top = i32::from(data.height[i]);
-        let Some(changes) = self.changed.get(&[x, z]) else {
-            return top != self.floor_tick && f64::from(top) * 0.5 > y;
-        };
+    pub fn field(
+        &self,
+        at: DVec3,
+        light: bool,
+        exterior: Option<&str>,
+    ) -> ashfox_bevy_foundation::regional::acoustics::LocalField {
+        use ashfox_bevy_foundation::regional::acoustics::LocalField;
         let Some(cells) = &self.cells else {
-            return false;
+            return LocalField::default();
         };
         let live = cells.live.load();
-        let world = live.snapshot();
-        let covered = |row| {
-            Self::supports(
-                &world,
-                ashfox_voxel_core::Cell(0, [x as i32, row, z as i32]),
-            )
+        let pin = live.snapshot();
+        let [x, y, z] = (at / self.block_meters * DVec3::new(1., 2., 1.))
+            .floor()
+            .as_ivec3()
+            .to_array();
+        // Exterior lamps face away from their own shell. A separate roof
+        // can still shelter them, including one added by a terrain edit.
+        let attached = |id| {
+            !pin.detached.contains(&id)
+                && !exterior.is_some_and(|name| {
+                    live.borrow_linked()
+                        .owners
+                        .get(&id)
+                        .is_some_and(|(_, p, _)| p == name)
+                })
         };
-        let start = y.floor() as i32 + 1;
-        changes
-            .range(2 * start..)
-            .any(|(&tick, &solid)| solid && covered(tick.div_euclid(2)))
-            || (start..(top + 1).div_euclid(2)).rev().any(covered)
+        let eye = at / self.block_meters;
+        let rain = pin
+            .rain_top([eye.x, eye.z], attached)
+            .is_ok_and(|top| eye.y >= top);
+        let channels = if light {
+            live.with(|r| {
+                let slot = r.state.projection.try_lock().ok()?;
+                let p = slot.as_ref()?;
+                if p.revision() != pin.revision() {
+                    return None;
+                }
+                p.environment_light([x, y, z], attached).ok().flatten()
+            })
+        } else {
+            None
+        };
+        let [sky, block] = channels.unwrap_or([if rain { 255 } else { 0 }, 0]);
+        LocalField {
+            rain,
+            sky: f64::from(sky) / 255.,
+            block: f64::from(block) / 15.,
+        }
     }
 
     fn floor(&self, bx: i64, bz: i64) -> Option<(Option<i32>, bool)> {
@@ -390,16 +415,6 @@ impl AshfoxRegionalGround {
             .values()
             .flat_map(|t| &t.placements)
             .filter(move |p| !lost.as_ref().is_some_and(|ids| ids.contains(&p.id)))
-    }
-
-    /// How far underground a point is, from 0 to 1.
-    pub fn subterranean_factor(&self, at: DVec3) -> f64 {
-        match self.span(at, false) {
-            Some(s) if s.subterranean && at.y <= s.ceiling_y + 0.5 => {
-                (1.0 - s.sky_access).clamp(0.0, 1.0)
-            }
-            _ => 0.0,
-        }
     }
 
     /// The tick of walkable ground in a block column: `Some(None)` where nobody stands, as

@@ -45,15 +45,17 @@ const installedDesign = (
   id: string,
   contacts?: VoxelContacts,
 ) => contacts?.design(id, base) ?? base;
-const fixtureGroup = (lamp: AshfoxWorldNightLight, sheltered: boolean) => {
-  if (sheltered) return 'subterraneanLights';
-  return lamp.room ? 'interiorLights' : 'nightLights';
+type FixtureCover = (x: number, y: number, z: number, exterior?: string) => boolean;
+const fixtureGroup = (lamp: AshfoxWorldNightLight, sheltered: FixtureCover, exterior?: string) => {
+  if (lamp.room) return 'interiorLights';
+  // An exterior fixture follows the daylight schedule outside its own shell.
+  return sheltered(...lamp.position, exterior) ? 'subterraneanLights' : 'nightLights';
 };
 export const regionalFixtures = (
   header: RegionalHeader,
   placements: readonly RegionalPlacement[],
   switches: ReadonlyMap<string, boolean>,
-  sheltered: (x: number, y: number, z: number) => boolean,
+  sheltered: FixtureCover,
   contacts?: VoxelContacts,
 ): RegionalFixtures => {
   const lights: Record<Exclude<keyof RegionalFixtures, 'emitters'>, AshfoxWorldNightLight[]> = {
@@ -61,9 +63,8 @@ export const regionalFixtures = (
     interiorLights: [],
     subterraneanLights: [],
   };
-  const add = (lamp: AshfoxWorldNightLight) => {
-    lights[fixtureGroup(lamp, sheltered(...lamp.position))].push(lamp);
-  };
+  const add = (lamp: AshfoxWorldNightLight, exterior?: string) =>
+    lights[fixtureGroup(lamp, sheltered, exterior)].push(lamp);
   const emitters: WorldAmbientEmitter[] = [];
   const matrix = new THREE.Matrix4();
   const point = new THREE.Vector3();
@@ -93,12 +94,15 @@ export const regionalFixtures = (
           max: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
         };
       }
-      add({
-        ...light,
-        id,
-        position: moved(position),
-        ...(room ? { enclosure: room } : {}),
-      });
+      add(
+        {
+          ...light,
+          id,
+          position: moved(position),
+          ...(room ? { enclosure: room } : {}),
+        },
+        placement.id,
+      );
     }
     for (const { preset, position, radius } of design.emitters ?? []) {
       emitters.push({

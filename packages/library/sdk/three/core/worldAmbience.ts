@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { worldTimeJump } from '../../spec/timeStages';
 import { liveRoom } from './roomReturn';
-import type { RoomReader } from '../../spec/acoustics';
+import type { RegionalEnvironment } from './spatial/regional';
 import {
   WORLD_AMBIENCE_TUNING,
   type WorldAmbienceWire,
@@ -14,6 +14,7 @@ import {
   createAmbienceMixer,
   ambiencePosition,
   type AmbienceChoice,
+  type AmbienceSource,
 } from './worldAmbienceMix';
 
 type AmbienceClips = Awaited<ReturnType<AmbiencePool['prepare']>>;
@@ -221,37 +222,51 @@ function ambienceVoices(
   };
 }
 
+function attachAmbienceListener(
+  listener: THREE.AudioListener,
+  camera: THREE.Camera | undefined,
+  attached: THREE.Camera | undefined,
+) {
+  if (!camera || listener.parent === camera || (listener.parent && listener.parent !== attached))
+    return attached;
+  camera.add(listener);
+  return camera;
+}
+
 export async function createWorldAmbience(
   pool: AmbiencePool | undefined,
   wire: WorldAmbienceWire | undefined,
   tier: LookQualityTier,
-  holds?: Parameters<typeof createAmbienceMixer>[1],
-  inside?: (point: THREE.Vector3) => boolean,
-  spatial?: RoomReader,
+  environment?: RegionalEnvironment,
+  holds?: (
+    source: AmbienceSource,
+    point: AmbienceVec3,
+    stage: string,
+    sample: ReturnType<RegionalEnvironment['listen']>,
+  ) => boolean,
 ) {
   if (!pool || !wire) return;
   const ids = new Set(Object.values(wire.presets).flatMap((p) => p.layers.map((l) => l.sound)));
   const clips = await pool.prepare(ids);
   if (!pool.live()) return;
-  const rank = createAmbienceMixer(wire, holds);
-  // Regional worlds supply shelter classification instead of authored enclosure volumes.
-  const probe = new THREE.Vector3();
-  const roomAt = inside ? (p: AmbienceVec3) => (inside(probe.set(...p)) ? 0 : -1) : rank.roomAt;
-  const room =
-    spatial && wire.acoustics
-      ? liveRoom(
-          pool.listener,
-          wire.acoustics,
-          spatial,
-          async (id) => (await pool.prepare(new Set([id]), true)).get(id)?.[0]?.buffer,
-        )
-      : undefined;
+  let sample: ReturnType<RegionalEnvironment['listen']> | undefined;
+  const rank = createAmbienceMixer(
+    wire,
+    (source, point, stage) => !holds || (!!sample && holds(source, point, stage, sample)),
+  );
+  const room = environment
+    ? liveRoom(
+        pool.listener,
+        environment,
+        async (id) => (await pool.prepare(new Set([id]), true)).get(id)?.[0]?.buffer,
+      )
+    : undefined;
   const voices = ambienceVoices(
     pool,
     wire,
     clips,
     STOCK_QUALITY[tier].ambientVoicesMax,
-    roomAt,
+    rank.roomAt,
     room,
   );
   const { listener, live } = pool;
@@ -269,20 +284,19 @@ export async function createWorldAmbience(
     seconds: number,
   ) {
     if (disposed || !live()) return;
-    if (
-      camera &&
-      listener.parent !== camera &&
-      (!listener.parent || listener.parent === attached)
-    ) {
-      camera.add(listener);
-      attached = camera;
-    }
+    attached = attachAmbienceListener(listener, camera, attached);
     listener.getWorldPosition(position);
-    const point: AmbienceVec3 = [position.x, position.y, position.z];
+    const point: AmbienceVec3 = environment?.local(position) ?? position.toArray();
     const now = listener.context.currentTime;
-    room?.update(point, now);
-    voices.transition(roomAt(point));
-    if (worldTimeJump(prior, seconds)) {
+    const previous = sample;
+    sample = environment?.listen(point, now);
+    const reset = sample !== previous && !!sample?.reset;
+    if (sample) {
+      room?.update(point, now, sample, reset);
+      rain *= sample.rain;
+      wind *= sample.openness;
+    } else voices.transition(rank.roomAt(point));
+    if (reset || worldTimeJump(prior, seconds)) {
       voices.reset();
       next = 0;
     }
@@ -293,7 +307,7 @@ export async function createWorldAmbience(
       voices.select(rank(point, stage, rain, wind), now, seconds);
     }
     voices.advance(now);
-    voices.move(point);
+    voices.move(position.toArray());
   }
   function dispose() {
     disposed = true;

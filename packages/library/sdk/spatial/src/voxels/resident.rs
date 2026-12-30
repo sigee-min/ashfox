@@ -552,7 +552,7 @@ impl Resident {
                     records: available / size_of::<Quad>(),
                     ..BUDGET
                 };
-                let view = Projection::subscribe(&pin, &r.input.decks, budget)?;
+                let view = Projection::subscribe(&pin, budget)?;
                 indices.extend(
                     (0..view.tile_count())
                         .filter(|&i| view.geometry(i).is_some_and(|(_, q, _)| !q.is_empty())),
@@ -614,8 +614,10 @@ impl Resident {
                 };
                 let world = world
                     .with_input(i.bytes(l))?
-                    .with_ground(i.leaves.clone())?
-                    .resume(revision, cut, &changes, &i.halo, &mut || false)?;
+                    .with_ground(i.leaves.clone())?;
+                #[cfg(feature = "projection")]
+                let world = world.with_decks(&i.decks)?;
+                let world = world.resume(revision, cut, &changes, &i.halo, &mut || false)?;
                 Ok(State {
                     root: arc_swap::ArcSwap::from_pointee(Published::new(Arc::new(world), i)),
                     #[cfg(feature = "projection")]
@@ -623,7 +625,7 @@ impl Resident {
                 })
             },
         )
-        .and_then(|resident| Cells::new(resident, header))
+        .map(|resident| Cells::new(resident, header))
     }
 }
 impl Input {

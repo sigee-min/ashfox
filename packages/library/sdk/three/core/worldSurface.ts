@@ -23,11 +23,12 @@ export interface AshfoxTerrainSurfaceLayerMeta extends Partial<SurfaceResponse> 
   readonly borderLayer: number;
   readonly patternScale?: number;
   readonly porosity?: number;
+  readonly translucency?: number;
 }
 
-const packUnitByte = (value: number | undefined): number =>
+const packUnit = (value: number | undefined, scale: number): number =>
   typeof value === 'number' && Number.isFinite(value)
-    ? Math.round(Math.max(0, Math.min(1, value)) * SURFACE_FLAG_BITS.byteMask)
+    ? Math.round(Math.max(0, Math.min(1, value)) * scale)
     : 0;
 
 /** Encodes a terrain layer variation mode into the shader-core bitmask. */
@@ -39,7 +40,8 @@ export function terrainVariationToMask(variation?: AshfoxTerrainSurfaceVariation
 
 /**
  * Packs `extras.ashfoxTerrainArray.layers[]` into a fixed-length uniform `vec4` array:
- * `(flags[0..13]: variation|dry:8|snowFree:16|triplanar:32|porosity<<6, classIndex, borderLayer, patternScale)`.
+ * `(flags, classIndex, borderLayer, patternScale)`. The low 14 bits hold the surface flags.
+ * The remaining ten exact integer bits of a float32 hold leaf transmission in thousandths.
  */
 export function packTerrainSurfaceLayerUniforms(
   layers: readonly AshfoxTerrainSurfaceLayerMeta[] | undefined,
@@ -72,7 +74,9 @@ export function packTerrainSurfaceLayerUniforms(
         ),
       );
     }
-    const surfaceProps = packUnitByte(entry.porosity) << SURFACE_FLAG_BITS.porosityShift;
+    const surfaceProps =
+      (packUnit(entry.porosity, SURFACE_FLAG_BITS.byteMask) << SURFACE_FLAG_BITS.porosityShift) |
+      (packUnit(entry.translucency, 1000) << 14);
     packed.push(
       new THREE.Vector4(
         terrainVariationToMask(entry.variation) |
@@ -92,7 +96,7 @@ export function packTerrainSurfaceLayerUniforms(
 
 /** Two vec4 rows per surface. The post pass reads the same rows from its material texture. */
 export function packSurfaceResponse(
-  layers: readonly (Partial<SurfaceResponse> & { readonly translucency?: number })[] | undefined,
+  layers: readonly Partial<SurfaceResponse>[] | undefined,
   count: number,
 ) {
   const data = new Float32Array(count * 8);
@@ -103,7 +107,7 @@ export function packSurfaceResponse(
         v.reliefSteps,
         v.reliefFadeStartM,
         v.reliefFadeEndM,
-        v.translucency ?? v.wallCoating,
+        v.wallCoating,
         v.patchScaleM,
         v.fillThreshold,
         v.wetDarkening,

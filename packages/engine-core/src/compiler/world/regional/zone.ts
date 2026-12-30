@@ -5,6 +5,7 @@
  * renaming one of two overlapping zones may move houses.
  */
 import type { WorldBlockIntent, WorldStreet } from '../../../project/world/intent';
+import { zoneExtent } from '../../../project/world/intent/district';
 import { CARDINAL_DIRS } from '../access';
 import type { Bounds2, FrontageInput, PathInput, PlazaInput, StreetClass } from '../frontage';
 import { resolveSites } from './sites';
@@ -44,8 +45,7 @@ const zoneBounds = (terrain: WorldTerrain, zone: Zone): Bounds2 => {
   const all = host
     ? { minX: host.minX, minZ: host.minZ, maxX: host.maxX - 1, maxZ: host.maxZ - 1 }
     : terrain.bounds;
-  const width = zone.size?.[0] ?? all.maxX - all.minX + 1;
-  const depth = zone.size?.[1] ?? all.maxZ - all.minZ + 1;
+  const [width, depth] = zoneExtent(zone.size, [all.maxX - all.minX + 1, all.maxZ - all.minZ + 1]);
   const world = zone.frame === 'world';
   const x = (zone.at?.[0] ?? 0) - (world ? terrain.offsetX : -(host?.x ?? 0));
   const z = (zone.at?.[1] ?? 0) - (world ? terrain.offsetZ : -(host?.z ?? 0));

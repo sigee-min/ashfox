@@ -577,10 +577,14 @@ vec4 ashfoxTestWaveSurface() {
     );
     assert.ok(pixels.underground > 0.5, `a cellar is mostly without sky: ${pixels.underground}`);
     assert.deepEqual(pixels.poseCellar, [1, pixels.underground], 'the camera in a cellar');
-    const inPose = [1, 0];
+    const inPose = pixels.poseDirectIn;
+    const [fog, covered] = inPose;
+    assert.ok(
+      covered! > 0 && covered! < 1 && Math.abs(fog! + 3 * covered! - 4) < 0.001,
+      'partial sky and weather above the cellar',
+    );
     const outPose = [4, 0];
     assert.equal(pixels.poseWeather, 4, 'standalone setWeather uses world camera pose');
-    assert.deepEqual(pixels.poseDirectIn, inPose, 'direct camera under a roof');
     assert.deepEqual(pixels.poseParentIn, inPose, 'rotated parent live update under a roof');
     assert.deepEqual(pixels.poseStillIn, inPose, 'rotated parent still update under a roof');
     assert.deepEqual(pixels.poseParentOut, outPose, 'parent-only move live out into the open');

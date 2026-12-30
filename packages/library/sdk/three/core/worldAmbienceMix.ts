@@ -13,7 +13,7 @@ import {
   type WorldAmbienceEnclosure,
 } from '../../spec/ambience';
 
-type AmbienceSource = WorldAmbienceEmitter | WorldAmbienceBed;
+export type AmbienceSource = WorldAmbienceEmitter | WorldAmbienceBed;
 interface AmbienceTrack {
   readonly source: AmbienceSource;
   readonly layer: WorldAmbienceLayerWire;

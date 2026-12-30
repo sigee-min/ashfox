@@ -1,11 +1,7 @@
+import type { RegionalEnvironment } from './spatial/regional';
 import * as THREE from 'three';
-import {
-  roomProbe,
-  roomObstruction,
-  type RoomReader,
-  type AcousticState,
-} from '../../spec/acoustics';
-import type { RoomProgram, AmbienceVec3 } from '../../spec/ambience';
+import { roomObstruction, type AcousticState } from '../../spec/acoustics';
+import type { AmbienceVec3 } from '../../spec/ambience';
 type LoadRoomImpulse = (id: string) => Promise<AudioBuffer | undefined>;
 
 /** Construct a wet-only kernel. The packaged stereo response provides the
@@ -46,7 +42,12 @@ function roomKernel(ctx: BaseAudioContext, state: AcousticState, ir?: AudioBuffe
   return out;
 }
 
-type RoomPath = { key: string; convolver: ConvolverNode; gain: GainNode; until: number };
+type RoomPath = {
+  key: string;
+  convolver: ConvolverNode;
+  gain: GainNode;
+  until: number;
+};
 function fadeRoomPaths(paths: RoomPath[], next: RoomPath, now: number) {
   for (const p of paths) {
     if (p !== next && p.until < Infinity) continue;
@@ -94,6 +95,11 @@ function roomPaths(listener: THREE.AudioListener) {
   return {
     input,
     update,
+    clear() {
+      for (const p of [...paths]) remove(p);
+      input.gain.cancelScheduledValues(0);
+      input.gain.value = 0;
+    },
     dispose() {
       for (const p of [...paths]) remove(p);
       input.disconnect();
@@ -139,11 +145,9 @@ function roomImpulse(load: LoadRoomImpulse) {
  * stale completions cannot grow the impulse cache across rapid crossings. */
 export function liveRoom(
   listener: THREE.AudioListener,
-  program: RoomProgram,
-  reader: RoomReader,
+  environment: RegionalEnvironment,
   load: LoadRoomImpulse,
 ) {
-  const measure = roomProbe(reader, program);
   const paths = roomPaths(listener);
   const sources = new Map<THREE.Vector3, { value: number; at: number }>();
   const impulse = roomImpulse(load);
@@ -153,16 +157,17 @@ export function liveRoom(
   let ear: AmbienceVec3 = [0, 0, 0];
   function sample(p: THREE.Vector3, now: number) {
     credit--;
-    const blocked = roomObstruction(reader, ear, [p.x, p.y, p.z]);
+    const blocked = roomObstruction(environment.spatial, ear, environment.local(p));
     if (blocked !== undefined) sources.set(p, { value: blocked, at: now });
   }
-  function update(point: AmbienceVec3, now: number) {
-    const moved = Math.hypot(...point.map((v, i) => v - ear[i]!)) > 8;
-    if (!moved && now - last < 0.1) return;
-    if (moved) sources.clear();
+  function update(point: AmbienceVec3, now: number, state: AcousticState, reset: boolean) {
+    if (!reset && now - last < 0.1) return;
+    if (reset) {
+      sources.clear();
+      paths.clear();
+    }
     last = now;
     ear = point;
-    const state = measure(point, now);
     credit = 8;
     const positions = [...sources.keys()];
     for (let i = 0; i < Math.min(8, positions.length); i++)

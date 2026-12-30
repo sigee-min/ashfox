@@ -18,6 +18,7 @@ import {
   normalizeTerrain,
   sortEdits,
 } from './coords';
+import { canyon, MAX_RIM_SHIFT, surface } from './fields';
 import { NO_WATER_IN_BAND, waterDistances } from './shore';
 import {
   STREAM_FLOW_THRESHOLD_M2,
@@ -38,7 +39,17 @@ import {
 } from './types';
 
 const BANK_WIDTH_BLOCKS = 6;
-export const MAX_STREAM_HALF_WIDTH = 2;
+export const bankRadius = (meters: number) => BANK_WIDTH_BLOCKS + MAX_RIM_SHIFT / meters;
+
+export interface BankSection {
+  x: number;
+  z: number;
+  distance: number;
+  level: number;
+}
+type Gap = NonNullable<ReturnType<typeof canyon>['gap']>;
+const BEDROCK = { resistance: 1, coverTicks: 0 };
+const MAX_STREAM_HALF_WIDTH = 2;
 const INF = 0x3fffffff;
 const PAD = BANK_WIDTH_BLOCKS + 1;
 const CARDINAL_DIRS: readonly (readonly [number, -1 | 0 | 1, -1 | 0 | 1])[] = [
@@ -61,6 +72,7 @@ export type StreamBuffer = {
   flow: Float64Array;
 };
 type PaddedTile = {
+  gaps?: Map<number, Gap>;
   samples: SampleSquare;
   size: number;
   heights: Int32Array;
@@ -479,6 +491,42 @@ interface SampleSquare {
   readonly footprint?: 'full' | 'rim';
 }
 
+// The water stamp fixes the allowable bank elevations. The exterior route
+// supplies a continuous section beyond the one-tick hydraulic envelope.
+function bankSampler(
+  buffer: StreamBuffer,
+  terrain: NormalizedTerrain,
+  seed: number,
+  extend?: (buffer: StreamBuffer) => ReadonlyMap<number, BankSection>,
+) {
+  const route = extend?.(buffer);
+  const limits = buffer.stride === 1 ? computeBanks(buffer.level, buffer.size) : undefined;
+  const m = terrain.blockMeters;
+  const radius = bankRadius(m);
+  return (
+    out: PaddedTile,
+    pi: number,
+    bi: number,
+    x: number,
+    z: number,
+    base: number,
+    rim: number,
+  ) => {
+    const lower = Math.max(rim, limits?.floor[bi] ?? -INF);
+    const upper = limits?.ceil[bi] ?? INF;
+    const section = route?.get(bi);
+    // A dry foot starts one tick above the routed water, independent of width.
+    const grade = section ? Math.round(section.level) + 1 : base;
+    const rock =
+      section && base > grade
+        ? canyon(m, { ...section, radius, relief: grade - base }, x, z, seed, base, BEDROCK)
+        : undefined;
+    const height = Math.max(lower, Math.min(upper, rock ? surface(rock) : base));
+    if (rock?.gap && height === rock.bedrock) (out.gaps ??= new Map()).set(pi, rock.gap);
+    return height;
+  };
+}
+
 /** Assigns each sample of a padded square from lake/sea contours first, then rasterized streams, else base ground clamped between the lake rim and 1-tick/block bank bounds. */
 export const evalPadded = (
   s: CatchmentSummary,
@@ -486,14 +534,12 @@ export const evalPadded = (
   edits: readonly RegionEdit[],
   samples: SampleSquare,
   contour: typeof evalSquareRim = evalSquareRim,
-  extend?: (buffer: StreamBuffer) => void,
+  extend?: (buffer: StreamBuffer) => ReadonlyMap<number, BankSection>,
 ): PaddedTile => {
   const { minX, minZ, side, margin, column, footprint, stride } = samples;
   const size = side + margin * 2;
   const buffer = rasterizeStreams(s, samples, BANK_WIDTH_BLOCKS);
-  extend?.(buffer);
-  // Only adjacent columns resolve the one-tick bank steps.
-  const banks = stride === 1 ? computeBanks(buffer.level, buffer.size) : undefined;
+  const bank = bankSampler(buffer, terrain, s.seed, extend);
   const out: PaddedTile = {
     samples,
     size,
@@ -534,10 +580,7 @@ export const evalPadded = (
         out.waterRoots[pi] = buffer.mouth[bi]!;
         out.streamAxis[pi] = buffer.axis[bi]!;
       } else {
-        const h = Math.max(
-          Math.max(square.rim, banks?.floor[bi] ?? -INF),
-          Math.min(base, banks?.ceil[bi] ?? INF),
-        );
+        const h = bank(out, pi, bi, wx, wz, base, square.rim);
         out.heights[pi] = h;
         out.waterLevels[pi] = h;
       }

@@ -30,12 +30,14 @@ function updateWaterMedium(medium: WaterMedium, body: number, u: Record<string, 
   const albedo: THREE.Vector4 = u.uBodyShallow!.value[body];
   const sky: THREE.Color = u.uSkyIrradiance!.value;
   const sun: THREE.Color = u.uSunColor!.value;
+  const emission: THREE.Vector4 = u.uBodyEmission!.value[body];
+  const diffuse = 1 - u.uCameraSubterraneanFactor!.value;
   const cosine = Math.max(0, u.uSunDir!.value.y);
   medium.uAshfoxWaterExtinction.value.set(ext.x, ext.y, ext.z);
   medium.uAshfoxWaterScatter.value.set(
-    albedo.x * (sky.r + sun.r * cosine),
-    albedo.y * (sky.g + sun.g * cosine),
-    albedo.z * (sky.b + sun.b * cosine),
+    emission.x + albedo.x * (sky.r * diffuse + sun.r * cosine),
+    emission.y + albedo.y * (sky.g * diffuse + sun.g * cosine),
+    emission.z + albedo.z * (sky.b * diffuse + sun.b * cosine),
   );
 }
 

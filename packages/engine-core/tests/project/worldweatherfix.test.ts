@@ -94,8 +94,11 @@ registerTest(
           ok(Math.abs(vol.x - (eye.x - 15)) < 0.01 && Math.abs(vol.y - (eye.y - 6)) < 0.01 && Math.abs(vol.z - (eye.z - 15)) < 0.01, 'volOrigin');
           ok(Math.abs(occB.x - (eye.x - 16)) < 0.6 && Math.abs(occB.y - (eye.z - 16)) < 0.6, 'occBounds');
           const moved = hallBox(world.root), at = moved.getCenter(new THREE.Vector3());
-          eq(world.weather!.isOccludedAt(at.x, moved.max.y - 1, at.z), true, 'shifted roof occluded');
-          eq(world.weather!.isOccludedAt(at.x, moved.max.y + 1, at.z), false, 'shifted sky wet');
+          const from = world.root.worldToLocal(at.clone().setY(moved.max.y + 1));
+          const roof = world.pickBlock(from.toArray(), [0, -32, 0])!.cell[1] + 1;
+          const height = world.root.localToWorld(from.setY(roof)).y;
+          eq(world.weather!.isOccludedAt(at.x, height - 1, at.z), true, 'shifted roof occluded');
+          eq(world.weather!.isOccludedAt(at.x, height + 1, at.z), false, 'shifted sky wet');
           ok(renderSum(scene, rigCam).lit > 0, 'shifted world rendered');
           world.dispose();
 

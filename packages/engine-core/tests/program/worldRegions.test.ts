@@ -125,11 +125,20 @@ assert.equal(m1!.rawTicks.length, m2!.rawTicks.length);
 m1!.rawTicks.forEach((v, i) => assert.ok(Math.abs(v * 0.5 - m2!.rawTicks[i]! * 0.25) <= 0.5));
 // The nearest stream runs just outside this dry exterior tile, within its shore and bank halo.
 const coast = R.normalizeTerrain(bs);
-const bank = R.exteriorSampler(coast, R.buildCatchmentSummary(17, coast, []), 2048).ground(
-  -256,
-  -448,
-  1,
-  16,
-  1,
-);
+const exterior = R.exteriorSampler(coast, R.buildCatchmentSummary(17, coast, []), 2048);
+const bank = exterior.ground(-256, -448, 1, 16, 1);
 assert.deepEqual([bank.waterDistance[63], bank.heights[63], bank.slope[63]], [1, 15, 2]);
+// Follow the same river across two tiles. The seventh dry cell used to rise 7 m in one step.
+for (const [x, at, wet] of [
+  [0, 43 * 64 + 40, 81],
+  [64, 55 * 64, 38],
+] as const) {
+  const reach = exterior.ground(x, -448, 1, 16, 1);
+  assert.equal(reach.waterKind.filter((k) => k === R.WATER_STREAM).length, wet);
+  // The river is level at six ticks. Even on bends the bank rises at most one tick per block.
+  reach.waterDistance.forEach((d, i) => {
+    if (d <= 6) assert.ok(reach.heights[i]! <= 6 + d);
+  });
+  assert.equal(reach.waterDistance[at], 7);
+  assert.ok(reach.slope[at]! <= 2);
+}

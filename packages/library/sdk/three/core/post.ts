@@ -1,3 +1,4 @@
+import { createContextTracker } from './prewarmContext';
 import { STOCK_QUALITY } from '../../spec/quality';
 /**
  * Three.js WebGL2 Look C post-processing graph orchestrator.
@@ -59,13 +60,6 @@ const isDescendantOf = (ancestor: THREE.Object3D, node: THREE.Object3D | undefin
   return false;
 };
 
-const rendererCanvasOf = (renderer: THREE.WebGLRenderer): EventTarget | undefined => {
-  const dom = (renderer as { domElement?: unknown }).domElement;
-  return dom && typeof (dom as EventTarget).addEventListener === 'function'
-    ? (dom as EventTarget)
-    : undefined;
-};
-
 interface PrewarmSlot {
   key: string;
   gen: number;
@@ -116,21 +110,12 @@ export class AshfoxPostGraph {
   private readonly prewarmSun = makePrewarmSlot();
   private readonly prewarmWeather = makePrewarmSlot();
   private readonly prewarmPoint = makePrewarmSlot();
-  private prewarmCtxGen = 0;
-  private prewarmCtxLost = false;
-  private prewarmLastGl: unknown;
-  private prewarmCanvas?: EventTarget;
   private prewarmWeatherGroup?: THREE.Object3D;
-  private readonly onPrewarmLost = (): void => {
-    this.prewarmCtxLost = true;
-    this.pipe.targets.release();
-    this.invalidatePrewarm(true);
-  };
-  private readonly onPrewarmRestored = (): void => {
-    this.prewarmCtxLost = false;
-    this.resetHistory();
-    this.invalidatePrewarm(true);
-  };
+  private readonly context = createContextTracker(
+    () => this.invalidatePrewarm(),
+    () => this.pipe.targets.release(),
+    () => this.resetHistory(),
+  );
   private stats: PostFrameStats;
 
   constructor(
@@ -152,7 +137,7 @@ export class AshfoxPostGraph {
       0,
       STOCK_QUALITY[tier].sampling.jitterFrames,
     );
-    this.syncPrewarmContext();
+    this.context.sync(this.renderer);
   }
 
   getStats(): PostFrameStats {
@@ -162,7 +147,7 @@ export class AshfoxPostGraph {
   setTier(tier: LookQualityTier): void {
     if (this.tier === tier) return;
     this.tier = tier;
-    this.invalidatePrewarm(false);
+    this.invalidatePrewarm();
     this.pipe.targets.release();
     uniformsOf(this.pipe.mats.composite).uEmissiveTex!.value = this.pipe.emptyEmissiveTex;
     this.resetHistory();
@@ -694,12 +679,11 @@ export class AshfoxPostGraph {
     }
   }
 
-  private invalidatePrewarm(bumpCtx: boolean): void {
+  private invalidatePrewarm(): void {
     resetPrewarmSlot(this.prewarmPasses);
     resetPrewarmSlot(this.prewarmSun);
     resetPrewarmSlot(this.prewarmWeather);
     resetPrewarmSlot(this.prewarmPoint);
-    if (bumpCtx) this.prewarmCtxGen += 1;
   }
 
   private runPrewarmSlot(
@@ -723,8 +707,8 @@ export class AshfoxPostGraph {
         if (
           !this.disposed &&
           slot.gen === gen &&
-          this.prewarmCtxGen === ctxGen &&
-          !this.syncPrewarmContext()
+          this.context.gen() === ctxGen &&
+          !this.context.sync(this.renderer)
         ) {
           throw err;
         }
@@ -732,33 +716,6 @@ export class AshfoxPostGraph {
     );
     slot.promise = pending;
     return pending;
-  }
-
-  private syncPrewarmContext(): boolean {
-    const canvas = rendererCanvasOf(this.renderer);
-    if (canvas !== this.prewarmCanvas) {
-      this.prewarmCanvas?.removeEventListener('webglcontextlost', this.onPrewarmLost);
-      this.prewarmCanvas?.removeEventListener('webglcontextrestored', this.onPrewarmRestored);
-      this.prewarmCanvas = canvas;
-      canvas?.addEventListener('webglcontextlost', this.onPrewarmLost);
-      canvas?.addEventListener('webglcontextrestored', this.onPrewarmRestored);
-    }
-    const gl = typeof this.renderer.getContext === 'function' ? this.renderer.getContext() : null;
-    const glLost = Boolean(gl?.isContextLost?.());
-    if (glLost) {
-      if (!this.prewarmCtxLost || (this.prewarmLastGl !== undefined && gl !== this.prewarmLastGl)) {
-        this.invalidatePrewarm(true);
-      }
-      this.prewarmCtxLost = true;
-      this.prewarmLastGl = gl;
-      return true;
-    }
-    if (this.prewarmCtxLost || (this.prewarmLastGl !== undefined && gl !== this.prewarmLastGl)) {
-      this.prewarmCtxLost = false;
-      this.invalidatePrewarm(true);
-    }
-    this.prewarmLastGl = gl;
-    return false;
   }
 
   private findWeatherGroup(scene: THREE.Scene): THREE.Object3D | undefined {
@@ -788,7 +745,7 @@ export class AshfoxPostGraph {
     const fogVariant = scene.fog ? (scene.fog instanceof THREE.FogExp2 ? 2 : 1) : 0;
     const shadowVariant = this.renderer.shadowMap.enabled ? this.renderer.shadowMap.type : -1;
     const revDepth = this.renderer.capabilities?.reversedDepthBuffer ? 1 : 0;
-    const ctxGen = this.prewarmCtxGen;
+    const ctxGen = this.context.gen();
     return `${ctxGen}|${scene.uuid}|${this.tier}|${w}x${h}|${fogVariant}|${shadowVariant}|${revDepth}`;
   }
 
@@ -805,7 +762,7 @@ export class AshfoxPostGraph {
       track: (materials: Iterable<THREE.Material>) => void;
     },
   ): Promise<void> {
-    if (this.disposed || this.syncPrewarmContext()) return Promise.resolve();
+    if (this.disposed || this.context.sync(this.renderer)) return Promise.resolve();
     const size = this.renderer.getDrawingBufferSize(this.pipe.texelTmp);
     const w = Math.max(1, Math.floor(size.x));
     const h = Math.max(1, Math.floor(size.y));
@@ -846,7 +803,7 @@ export class AshfoxPostGraph {
           }
         | undefined
     )?.__ashfoxPointShadowPrewarm;
-    const ctxGen = this.prewarmCtxGen;
+    const ctxGen = this.context.gen();
     const baseKey = this.prewarmKey(scene, w, h);
     const tasks: Promise<void>[] = [];
     if ('isWebGLRenderer' in this.renderer) {
@@ -948,11 +905,9 @@ export class AshfoxPostGraph {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.prewarmCanvas?.removeEventListener('webglcontextlost', this.onPrewarmLost);
-    this.prewarmCanvas?.removeEventListener('webglcontextrestored', this.onPrewarmRestored);
-    this.prewarmCanvas = undefined;
+    this.context.dispose();
     this.prewarmWeatherGroup = undefined;
-    this.invalidatePrewarm(true);
+    this.invalidatePrewarm();
     this.continuationDepth.dispose();
     this.pipe.dispose();
   }

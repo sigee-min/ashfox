@@ -422,7 +422,9 @@ registerTest(
     for (const override of [false, true]) {
       const [calls, loads] = [[] as string[], {} as Record<string, (mode?: string) => void>];
       const broken = new Set<string>();
-      const load = (url: string) => {
+      let loadSignal: AbortSignal | undefined;
+      const load = (url: string, signal?: AbortSignal) => {
+        loadSignal = signal;
         calls.push(url);
         if (broken.delete(url)) throw new Error('sync');
         return new Promise<ThreeGltf>((ok, no) => {
@@ -461,6 +463,7 @@ registerTest(
         await started('bad', 'k');
         acs[1]!.abort();
         await aborted(c1);
+        if (override) assert.equal(loadSignal?.aborted, false);
         await done('k', c2);
         // A synchronous throw and a failed preparation release once, then the retry succeeds.
         broken.add('sync');
@@ -489,6 +492,7 @@ registerTest(
         cache.release(holder);
         acs[3]!.abort();
         await Promise.all([aborted(e), started('e')]);
+        if (override) assert.equal(loadSignal?.aborted, true);
         loads.e!();
         await started('f');
         await done('f', f);

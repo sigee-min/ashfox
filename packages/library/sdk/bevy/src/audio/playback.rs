@@ -4,14 +4,12 @@ use super::{
     *,
 };
 use crate::foundation::regional::{
-    RegionalRevision,
-    acoustics::{RoomProbe, RoomProgram, RoomState},
+    acoustics::{Observation, RoomProbe, RoomProgram},
     spatial::{SpatialAllowance, SpatialWorld},
 };
 use crate::gameplay::entities::EntityTick;
 use crate::{AshfoxAnimationCue, AshfoxGameManifest, CueKind};
 use ashfox_bevy_foundation::GameAssetEntry;
-use bevy::math::DVec3;
 use bevy::{
     asset::LoadState,
     audio::{AddAudioSource, AudioPlugin, DefaultSpatialScale},
@@ -50,10 +48,10 @@ impl Plugin for AshfoxAudioPlugin {
             },
         );
         #[cfg(feature = "client")]
-        app.add_systems(Last, bind_beds.before(advance));
+        app.add_systems(Last, bind_beds.after(sample_room).before(advance));
         app.init_resource::<EntityTick>()
             .add_observer(cue)
-            .add_systems(Last, (advance, admit, sample_room, mix).chain());
+            .add_systems(Last, (sample_room, advance, admit, mix).chain());
     }
 }
 
@@ -549,78 +547,17 @@ struct ListenerRoom {
     cycles: Cycles,
     bus: Arc<ReturnBus>,
     probe: Option<RoomProbe>,
-    revision: Option<RegionalRevision>,
     program: RoomProgram,
-    state: RoomState,
-    previous: Option<DVec3>,
+    sample: Option<Observation>,
     last: f64,
-    valid: Option<f64>,
     cursor: usize,
-}
-impl ListenerRoom {
-    fn sample(
-        &mut self,
-        world: &SpatialWorld,
-        credit: &mut SpatialAllowance,
-        ear: DVec3,
-        now: f64,
-        regional: Option<&crate::AshfoxRegionalState>,
-    ) -> bool {
-        let revision = world.revision();
-        let replaced = self.revision.as_ref().is_none_or(|r| {
-            r.generation != revision.generation
-                || r.world != revision.world
-                || r.base_digest != revision.base_digest
-        });
-        if replaced {
-            self.program = regional
-                .and_then(|r| r.scene())
-                .and_then(|bytes| RoomProgram::read(bytes).ok())
-                .unwrap_or_default();
-            self.probe = Some(RoomProbe::new(world));
-            self.previous = None;
-        }
-        let jump = self.previous.is_none_or(|p| p.distance(ear) > 8.);
-        let dt = now - self.last;
-        if !jump && dt < 0.1 {
-            return false;
-        }
-        if jump {
-            self.valid = None;
-        }
-        if self.previous.is_none_or(|p| p.distance(ear) >= 0.15) {
-            self.previous = Some(ear);
-        }
-        self.last = now;
-        if self.revision.as_ref() != Some(revision) {
-            self.revision = Some(revision.clone());
-        }
-        let mut state = self.probe.as_mut().unwrap().measure(
-            world,
-            credit,
-            ear,
-            &self.program,
-            regional.and_then(|r| r.index()).map(|i| &i.header),
-        );
-        if state.confidence == 1. {
-            self.valid = Some(now);
-        } else if self.valid.is_some_and(|t| now - t <= 0.25) {
-            self.state.confidence = state.confidence;
-            return true;
-        } else {
-            state.send = 0.;
-        }
-        if !jump {
-            state.smooth(&self.state, dt);
-        }
-        self.bus.set(&state);
-        self.state = state;
-        true
-    }
 }
 #[derive(bevy::ecs::system::SystemParam)]
 struct RoomWorld<'w, 's> {
     regional: Option<Res<'w, crate::AshfoxRegionalState>>,
+    views: Query<'w, 's, &'static Observation>,
+    #[cfg(feature = "client")]
+    ground: Option<Res<'w, crate::AshfoxRegionalGround>>,
     spatial: Option<Res<'w, SpatialWorld>>,
     credit: Option<ResMut<'w, SpatialAllowance>>,
     returns: Option<ResMut<'w, Assets<RoomReturn>>>,
@@ -680,15 +617,69 @@ fn sample_room(
         env.credit.as_deref_mut(),
         space.listeners.iter().next(),
     ) else {
-        room.state.send = 0.;
-        room.previous = None;
+        room.sample = None;
         return;
     };
     let ear = world.world_point(listener.translation().as_dvec3());
     let now = time.elapsed_secs_f64();
-    if !room.sample(world, credit, ear, now, env.regional.as_deref()) {
+    let old = room.sample.as_ref();
+    let jump = old.is_none_or(|p| !p.matches(world, ear)) || now < room.last;
+    if !jump && now - room.last < 0.1 {
         return;
     }
+    if old.is_none_or(|p| {
+        p.revision.generation != world.revision().generation
+            || p.revision.world != world.revision().world
+            || p.revision.base_digest != world.revision().base_digest
+    }) {
+        room.program = env
+            .regional
+            .as_deref()
+            .and_then(|r| r.scene())
+            .and_then(|bytes| RoomProgram::read(bytes).ok())
+            .unwrap_or_default();
+        room.probe = Some(RoomProbe::new(world));
+    }
+    let probe = room.probe.as_mut().unwrap();
+    let mut sample = if let Some(view) = env
+        .views
+        .iter()
+        .find(|p| &p.revision == world.revision() && p.at == ear)
+    {
+        view.clone()
+    } else {
+        #[cfg(feature = "client")]
+        let field = env
+            .ground
+            .as_ref()
+            .map(|g| g.field(ear, true, None))
+            .unwrap_or_default();
+        #[cfg(not(feature = "client"))]
+        let field = Default::default();
+        let mut sample = probe.observe(
+            world,
+            credit,
+            ear,
+            &room.program,
+            env.regional
+                .as_deref()
+                .and_then(|r| r.index())
+                .map(|i| &i.header),
+            field,
+        );
+        sample.blend(old, now - room.last);
+        sample
+    };
+    sample.reset |= jump;
+    if sample.reset {
+        for mut source in &mut playing {
+            source.blocked = None;
+        }
+        room.bus.reset();
+    }
+    room.last = now;
+    room.bus.set(&sample.room);
+    room.sample = Some(sample);
     let mut remaining = 8;
     for _ in 0..pool.active.len() {
         room.cursor = (room.cursor + 1) % pool.active.len();
@@ -720,9 +711,8 @@ fn sample_room(
 }
 
 fn mix(
-    simulation: Res<EntityTick>,
+    (simulation, time): (Res<EntityTick>, Res<Time<Virtual>>),
     scene: Option<ResMut<AshfoxSounds>>,
-    time: Res<Time<Virtual>>,
     mut output: Output,
     mut playing: Query<(&mut Playing, Option<&SpatialAudioSink>, Option<&AudioSink>)>,
     acoustics: Query<&Acoustics>,
@@ -731,7 +721,11 @@ fn mix(
 ) {
     let Some(scene) = scene else { return };
     let scene_tick = scene.tick;
-    let send = scene.room.state.send as f32;
+    let send = scene
+        .room
+        .sample
+        .as_ref()
+        .map_or(0., |s| s.room.send as f32);
     let AshfoxSounds { room, pool, .. } = scene.into_inner();
     let impact = pool.active.iter().any(|v| {
         v.layer.category == Bus::Impact
@@ -798,7 +792,6 @@ struct BedVoices {
     interval: Option<Arc<[Arc<crate::look::ActiveBed>]>>,
     seconds: f64,
     next_probe: f64,
-    scratch: Option<crate::foundation::regional::spatial::SpatialScratch>,
 }
 
 #[cfg(feature = "client")]
@@ -807,48 +800,14 @@ struct BedWorld<'w, 's> {
     look: Option<Res<'w, crate::AshfoxRegionalLook>>,
     plans: Option<Res<'w, crate::AshfoxLookRegistry>>,
     wetness: Option<Res<'w, crate::look::AshfoxWetnessState>>,
-    ground: Option<Res<'w, crate::AshfoxRegionalGround>>,
-    spatial: Option<Res<'w, SpatialWorld>>,
-    credit: Option<ResMut<'w, SpatialAllowance>>,
     ear: Query<'w, 's, (Entity, &'static GlobalTransform), With<SpatialListener>>,
-}
-
-#[cfg(feature = "client")]
-impl BedWorld<'_, '_> {
-    fn surface_distance(&mut self, at: DVec3, reach: f64, voices: &mut BedVoices) -> f64 {
-        use crate::foundation::regional::spatial::{Layer, Path, Probe, SpatialQuery};
-        let (Some(world), Some(credit)) = (&self.spatial, &mut self.credit) else {
-            return f64::INFINITY;
-        };
-        let q = SpatialQuery {
-            origin: at.into(),
-            probe: Probe::Capsule {
-                axis: [0.; 3],
-                radius: reach.max(0.001),
-            },
-            path: Path::Overlap,
-            layers: Some(vec![Layer::Water]),
-            limit: usize::MAX,
-            exclude: None,
-        };
-        let scratch = voices.scratch.get_or_insert_with(|| world.scratch());
-        let answer = world.query(&q, scratch, credit);
-        if answer.status != "hit" {
-            return f64::INFINITY;
-        }
-        answer
-            .hits
-            .iter()
-            .map(|hit| at.distance(hit.point.with_y(hit.interval[1])))
-            .fold(f64::INFINITY, f64::min)
-    }
 }
 
 #[cfg(feature = "client")]
 fn bind_beds(
     mut commands: Commands,
     scene: Option<ResMut<AshfoxSounds>>,
-    mut env: BedWorld,
+    env: BedWorld,
     time: Res<Time<Virtual>>,
     mut voices: Local<BedVoices>,
 ) {
@@ -869,6 +828,7 @@ fn bind_beds(
     let ear = env.ear.iter().next();
     let listener_id = ear.map(|(id, _)| id);
     let jump = scene.bed_listener != listener_id
+        || (scene.room.last == now && scene.room.sample.as_ref().is_some_and(|s| s.reset))
         || seconds < voices.seconds
         || seconds - voices.seconds > 0.25;
     if jump {
@@ -909,24 +869,12 @@ fn bind_beds(
             .copied()
             .unwrap_or_else(|| crate::look::AshfoxWetnessState::from_plan(plan))
             .rain_intensity;
-        let local = listener.translation();
-        let at = env.spatial.as_ref().map_or(local.as_dvec3(), |world| {
-            world.world_point(local.as_dvec3())
-        });
-        let inside = env
-            .ground
-            .as_ref()
-            .and_then(|g| g.sample_vertical_span(at))
-            .is_some_and(|span| {
-                span.ceiling_y.is_finite() && at.y <= span.ceiling_y && span.sky_access <= 0.
-            });
-        let water = beds
-            .iter()
-            .filter_map(|b| b.near_water_meters)
-            .reduce(f64::max)
-            .map_or(f64::INFINITY, |reach| {
-                env.surface_distance(at, reach, &mut voices)
-            });
+        let sample = scene.room.sample.as_ref();
+        let at = sample.map_or(listener.translation().as_dvec3(), |s| s.at);
+        let inside = sample.is_some_and(|s| !s.field.rain);
+        let water = sample.map_or(f64::INFINITY, |s| s.water);
+        let wind = wind * sample.map_or(1., |s| s.room.openness as f32);
+        let rain = if inside { 0. } else { rain };
         voices.interval = Some(beds.clone());
         for bed in beds.iter() {
             let gain = bed.gain(at.y, inside, water, rain, wind);
@@ -979,7 +927,7 @@ fn bind_beds(
             scene.play(Sound {
                 emitter,
                 target: listener_id,
-                point: local,
+                point: listener.translation(),
                 layer,
                 intensity: 1.,
                 seed: id as u32 ^ tick as u32,

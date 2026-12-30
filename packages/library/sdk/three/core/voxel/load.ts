@@ -449,6 +449,7 @@ async function loadRegionalVoxels(
   const { stage } = stream;
   return {
     operations,
+    fixtureFrames: new Map([...sources].map(([key, source]) => [source.id, key])),
     projectionReady: () =>
       linked.arena.current() &&
       !linked.runtime.pendingProjection &&

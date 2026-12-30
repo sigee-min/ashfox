@@ -196,7 +196,7 @@ fn main() -> Result<(), Error> {
     for lighting in [Lighting::Unlit, Lighting::Ground(&[0, 0])] {
         batch[0].lighting = lighting;
         let scene = World::open(expected, &rows, &batch, budget)?;
-        let scene = Projection::subscribe(&scene, &[], budget)?;
+        let scene = Projection::subscribe(&scene, budget)?;
         let (_, quads, ends) = scene.geometry(0).unwrap();
         assert_eq!(ends, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18]);
         assert_eq!(quads.len(), 18);
@@ -277,12 +277,12 @@ fn main() -> Result<(), Error> {
             .map(|i| view.geometry(i).unwrap().1.len())
             .sum::<usize>()
     };
-    let live = count(&Projection::subscribe(&w, &[], budget2)?);
-    let complete = Projection::subscribe(&result.snapshot, &[], budget2)?;
+    let live = count(&Projection::subscribe(&w, budget2)?);
+    let complete = Projection::subscribe(&result.snapshot, budget2)?;
     let needed = live + count(&complete);
     assert_eq!(complete.geometry(0).unwrap().1.len(), 8194);
     for records in [live, needed - 1, needed, needed + 1] {
-        let mut view = Projection::subscribe(&w, &[], Budget { records, ..budget2 })?;
+        let mut view = Projection::subscribe(&w, Budget { records, ..budget2 })?;
         let before = view.geometry(0).unwrap().1.to_vec();
         if records < needed {
             assert!(matches!(
@@ -317,11 +317,11 @@ fn main() -> Result<(), Error> {
         diagonal[1].base = Some(ends.cells());
         diagonal[1].demand = Demand::Halo;
         let evicted = World::open(expected, &blocks, &diagonal, budget2)?;
-        let view = Projection::subscribe(&evicted, &[], budget2)?;
+        let view = Projection::subscribe(&evicted, budget2)?;
         assert_eq!(view.geometry(0).unwrap().1.len(), 6);
         diagonal[1].demand = Demand::Draw;
         let scene = World::open(expected, &blocks, &diagonal, budget2)?;
-        let mut view = Projection::subscribe(&scene, &[], budget2)?;
+        let mut view = Projection::subscribe(&scene, budget2)?;
         let (_, q, ranges) = view.geometry(0).unwrap();
         let mut cuts = Vec::new();
         for (i, &[a, b]) in q.iter().enumerate() {
@@ -403,7 +403,7 @@ fn main() -> Result<(), Error> {
     for (state, phase) in [(1, 0), (5, 128)] {
         let rows = [Block::link("wall", &pal, state, &[1], &[light], [0, 0])?];
         let ground = World::open(expected, &rows, &terrain, budget)?;
-        let ground = Projection::subscribe(&ground, &[], budget)?;
+        let ground = Projection::subscribe(&ground, budget)?;
         let (brick, quads, _) = ground.geometry(0).unwrap();
         let side = quads.iter().find(|q| q[0] >> 30 == 2).unwrap();
         assert_eq!(brick.palette().faces()[(side[1] >> 21) as usize].uv, phase);
@@ -468,12 +468,12 @@ fn main() -> Result<(), Error> {
         for (page, value) in [(None, 0), (Some(empty.cells()), 152), (None, 0)] {
             tiles[0].base = page;
             w = w.reopen(expected, &stone, &tiles, cap)?;
-            Projection::subscribe(&w, &[], cap)?.shade(1, &mut faces)?;
+            Projection::subscribe(&w, cap)?.shade(1, &mut faces)?;
             check(&faces, value, page.is_none());
         }
         tiles[0].base = Some(&stop);
         let mut w = Arc::new(w.reopen(expected, &stone, &tiles, cap)?);
-        let mut view = Projection::subscribe(&w, &[], cap)?;
+        let mut view = Projection::subscribe(&w, cap)?;
         view.shade(1, &mut faces)?;
         check(&faces, 0, false);
         for (before, after, value) in [(1, 0, 152), (0, 1, 0)] {
@@ -484,7 +484,7 @@ fn main() -> Result<(), Error> {
             draw.shade(slot, &mut faces)?;
             check(&faces, value, false);
             draw.publish();
-            for p in [&view, &Projection::subscribe(&w, &[], cap)?] {
+            for p in [&view, &Projection::subscribe(&w, cap)?] {
                 for (i, v) in [(1, value), (2, 152)] {
                     p.shade(i, &mut faces)?;
                     check(&faces, v, false);
@@ -519,7 +519,7 @@ fn main() -> Result<(), Error> {
         let w = World::open(expected, &stone, &tiles, cap)?;
         let m = width as i32 / 2;
         let roof = edit_cell(&w, Cell(1, [m, 4, m]), 0, 1)?;
-        Projection::subscribe(&roof.snapshot, &[], cap)?.shade(0, &mut faces)?;
+        Projection::subscribe(&roof.snapshot, cap)?.shade(0, &mut faces)?;
         assert_eq!(faces[3 * CELLS + middle][0], center);
     }
     let row = Coverage {
@@ -557,7 +557,7 @@ fn main() -> Result<(), Error> {
                 ..floating[0]
             };
             let w = World::open(expected, &mixed, &[floating[0], building], sky_budget)?;
-            Projection::subscribe(&w, &[], sky_budget)?.corner(0, [8, 32, 8], 3)
+            Projection::subscribe(&w, sky_budget)?.corner(0, [8, 32, 8], 3)
         };
         let reference = sample(Demand::Halo, Some(&shell), None)?;
         assert!(reference[0] < 255 && demand == Demand::Sky);
@@ -577,7 +577,7 @@ fn main() -> Result<(), Error> {
             .to_vec(),
     )?;
     let mut sparse_world = Arc::new(sparse_world);
-    let mut view = Projection::subscribe(&sparse_world, &[], sky_budget)?;
+    let mut view = Projection::subscribe(&sparse_world, sky_budget)?;
     let cell = Cell(0, [8, 8192, 8]);
     for (before, after) in [(0, 1), (1, 3), (3, 0)] {
         let result = edit_cell(&sparse_world, cell, before, after)?;
@@ -626,7 +626,7 @@ fn main() -> Result<(), Error> {
         ..t
     });
     let pinned = World::open(expected, &wall, &pins, limits)?;
-    let mut empty = Projection::subscribe(&pinned, &[], limits)?;
+    let mut empty = Projection::subscribe(&pinned, limits)?;
     let update = pinned.commit(cmd, &batch, &[], &[], &mut || false)?;
     empty.consume(&update.snapshot, &update.diff)?.publish();
     assert_eq!(empty.resident(), 0);
@@ -639,7 +639,7 @@ fn main() -> Result<(), Error> {
         [Cell(0, [-1, 0, 0]), Cell(0, [0; 3])]
     );
     assert_eq!(committed.snapshot.change_count(), 2);
-    let mut subscriber = Projection::subscribe(&signed, &[], limits)?;
+    let mut subscriber = Projection::subscribe(&signed, limits)?;
     let draw = subscriber.consume(&committed.snapshot, &committed.diff)?;
     draw.publish();
     for e in batch {
@@ -651,7 +651,7 @@ fn main() -> Result<(), Error> {
         field[start..start + 2].fill(1);
         diffuse_sky(&mut field, 26, 5)?;
         let w = World::open(expected, &wall, &pages, limits)?;
-        let mut view = Projection::subscribe(&w, &[], limits)?;
+        let mut view = Projection::subscribe(&w, limits)?;
         let change = Edit {
             cell: Cell(0, [x as i32, y as i32, z as i32]),
             before: 0,
@@ -714,11 +714,11 @@ fn main() -> Result<(), Error> {
     let mut sparse = [missing, surface, missing];
     sparse[0].key = [0, -1, 0];
     let mut w = Arc::new(World::open(expected, &blocks, &tiles, budget)?);
-    let mut view = Projection::subscribe(&w, &[], budget)?;
+    let mut view = Projection::subscribe(&w, budget)?;
     {
         let incomplete = World::open(expected, &blocks, &[tiles[0], missing], budget)?;
         assert!(matches!(
-            Projection::subscribe(&incomplete, &[], budget),
+            Projection::subscribe(&incomplete, budget),
             Err(Error::Unavailable)
         ));
         let all = [blocks[0], proxy];
@@ -863,7 +863,7 @@ fn main() -> Result<(), Error> {
     assert!(away.delta().eq(w.delta()));
     let back = away.replacement(expected, &tiles, &mut || false)?;
     assert_eq!(back.cell(cell), w.cell(cell));
-    let fresh = Projection::subscribe(&back, &[], budget)?;
+    let fresh = Projection::subscribe(&back, budget)?;
     assert_eq!(fresh.light_page(0), view.light_page(0));
     assert_eq!(fresh.geometry(0).unwrap().1, view.geometry(0).unwrap().1);
     assert_eq!(
