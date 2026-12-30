@@ -505,7 +505,7 @@ function bindLocals(ctx: ResolveCtx, block: ParsedWorldBlock, values: Record<str
   for (const [key, spec] of Object.entries(fieldsForBlock(block.kind))) {
     const kinds = spec.localRefs;
     const value = values[key];
-    if (!kinds || value === undefined) continue;
+    if (!kinds || !block.fields[key]) continue;
     const raw = block.fields[key]!.value;
     const bind = (name: string, i: number) =>
       readLocal(
