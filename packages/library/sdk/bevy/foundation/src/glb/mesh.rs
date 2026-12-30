@@ -349,6 +349,8 @@ fn dequantize_single_accessor(
     expand: &mut ExpandCtx<'_>,
     acc_idx: usize,
     semantic: &str,
+    morph: bool,
+    cache: &mut HashMap<(usize, bool), usize>,
 ) -> Result<usize, GlbNormalizeError> {
     let ctx = format!("{semantic} accessor[{acc_idx}]");
     let layout = accessor_layout(
@@ -362,8 +364,8 @@ fn dequantize_single_accessor(
     let (type_name, expected_comps, include_bounds) = match semantic {
         "POSITION" => ("VEC3", 3, true),
         "NORMAL" => ("VEC3", 3, false),
-        "TANGENT" => ("VEC4", 4, false),
-        "WEIGHTS_0" => ("VEC4", 4, false),
+        "TANGENT" if morph => ("VEC3", 3, false),
+        "TANGENT" | "WEIGHTS_0" => ("VEC4", 4, false),
         "COLOR_0" if layout.components == 3 => ("VEC3", 3, false),
         "COLOR_0" if layout.components == 4 => ("VEC4", 4, false),
         s if s.starts_with("TEXCOORD_") => ("VEC2", 2, false),
@@ -388,11 +390,19 @@ fn dequantize_single_accessor(
     let has_bounds = include_bounds
         || expand.doc["accessors"][acc_idx].get("min").is_some()
         || expand.doc["accessors"][acc_idx].get("max").is_some();
-    expand.emit_f32_accessor(&layout, type_name, has_bounds, &ctx, |values, dst| {
-        for (slot, value) in dst.iter_mut().zip(values) {
-            *slot = value as f32;
-        }
-    })
+    // Each use must match its role. Once validated, only the bounds policy can differ.
+    let slot = match cache.entry((acc_idx, has_bounds)) {
+        Entry::Occupied(hit) => return Ok(*hit.get()),
+        Entry::Vacant(slot) => slot,
+    };
+    let output =
+        expand.emit_f32_accessor(&layout, type_name, has_bounds, &ctx, |values, dst| {
+            for (slot, value) in dst.iter_mut().zip(values) {
+                *slot = value as f32;
+            }
+        })?;
+    slot.insert(output);
+    Ok(output)
 }
 
 /// Dequantizes Bevy-incompatible quantized vertex and morph-target attributes to `f32`.
@@ -453,12 +463,8 @@ pub(crate) fn dequantize_vertex_attributes(
                     if !attr_needs_dequant(sem, acc) {
                         continue;
                     }
-                    let new_idx = match cache.entry((sem, acc_idx)) {
-                        Entry::Occupied(hit) => *hit.get(),
-                        Entry::Vacant(slot) => {
-                            *slot.insert(dequantize_single_accessor(&mut expand, acc_idx, sem)?)
-                        }
-                    };
+                    let new_idx =
+                        dequantize_single_accessor(&mut expand, acc_idx, sem, morph, &mut cache)?;
                     *index = Value::from(new_idx);
                 }
             }
