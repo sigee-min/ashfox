@@ -121,6 +121,25 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
     checkBase,
   );
 
+  const pair = workspaceConfig('pair', [pkgSpec('homes', 'assets/structures', ['a', 'b'])]);
+  const house = (id: string, x: number) => `ashfox 1 structure ${id} {
+    size = (8b,5b,3b); enclosure = open;
+    box { from = (0b,0b,0b); to = (7b,0b,2b); block = oak_planks; }
+    anchor ${id}_gate : std.entry { at = (0b,1b,1b); normal = west; }
+    anchor ${id}_road : std.road { at = (${x}b,1b,1b); normal = east; } }`;
+  for (const x of [6, 7, 5]) {
+    const config = writeWorkspace(path.join(temp, 'pair'), pair, {
+      'assets/structures/a.ashfox': house('a', 7),
+      'assets/structures/b.ashfox': house('b', x),
+    });
+    const snap = readSnapshot(config);
+    for (const opts of [{ noCache: true }, { cacheDir: checkDir }, { cacheDir: checkDir }]) {
+      const check = checkNodeSnapshot(snap, undefined, opts);
+      if (x === 7) await assert.rejects(check, { code: 'modular.duplicate-boilerplate' });
+      else assert.equal((await check).products.length, 2);
+    }
+  }
+
   // 4. Cached planner tracks effective output-affecting overrides without stale hits or purging.
   const makeSnap = (
     sub: string,
