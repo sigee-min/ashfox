@@ -32,6 +32,15 @@ import type {
   GltfSkin,
 } from '../contract';
 import { compileGltfPrimitive, compileQuantizedGltfPrimitive } from '../mesh/primitive';
+import { linearToSrgbByte } from '../../../../textures/colorSpace';
+import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
+import { bindMaterialImages } from '../material/textureCompile';
+import {
+  encodeAtlasPng,
+  ensureGltfSampler,
+  pushGltfImageTexture,
+  remapUvsByRect,
+} from '../material/atlasPack';
 import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
 import { buildSkinForMesh } from '../mesh/rigid';
 import {
@@ -173,6 +182,56 @@ const finalizeLodGltf = (
   return assembled;
 };
 
+// Reuse the authored atlas and its patch selectors. The dominant chart
+// of each wall supplies the same UV orientation as its source face.
+const wallPaint = (
+  st: LodEmitState,
+  model: ModelLod2Mesh,
+  atlas: NonNullable<BoundGltf['atlasMeta']>,
+) => {
+  const first = model.charts.find((c) => c.painted);
+  if (!first) return;
+  const material = st.materials[atlas.materialByTextureId.get(first.texture)!]!;
+  const colors = model.colors.slice();
+  const uvs = new Array<number>((model.positions.length / 3) * 2).fill(0);
+  for (const chart of model.charts) {
+    const source = st.materials[atlas.materialByTextureId.get(chart.texture)!]!;
+    if (
+      source.pbrMetallicRoughness.baseColorTexture?.index !==
+      material.pbrMetallicRoughness.baseColorTexture?.index
+    )
+      continue;
+    const mapped = remapUvsByRect(chart.uvs, atlas.uvRectByTextureId?.get(chart.texture))!;
+    uvs.splice(2 * chart.start, 8, ...mapped);
+    colors.fill(1, chart.start * 3, (chart.start + 4) * 3);
+  }
+  return { material, uvs, colors };
+};
+
+// A black swatch prevents ordinary walls from emitting in the same draw.
+const emissionPalette = (st: LodEmitState, name: string, { colors, emission }: ModelLod2Mesh) => {
+  if (!emission.length) return;
+  const palette = new Map<number, number>([[0, 0]]);
+  const indices = new Uint16Array(colors.length / 3);
+  for (const vertex of emission) {
+    const [r, g, b] = colors.slice(vertex * 3, vertex * 3 + 3).map(linearToSrgbByte);
+    const rgb = r! * 65536 + g! * 256 + b!;
+    if (!palette.has(rgb)) palette.set(rgb, palette.size);
+    indices[vertex] = palette.get(rgb)!;
+  }
+  const bytes = Uint8Array.from(
+    [...palette.keys()].flatMap((rgb) => [rgb >> 16, rgb >> 8, rgb, 255]),
+  );
+  const index = pushGltfImageTexture(
+    encodeAtlasPng(palette.size, 1, bytes),
+    name,
+    ensureGltfSampler(st.samplers, resolvePackedAtlasFilter('nearest')),
+    st.writer,
+    { images: st.images, gltfTextures: st.textures },
+  );
+  return { index, uvs: Array.from(indices).flatMap((i) => [(i + 0.5) / palette.size, 0.5]) };
+};
+
 const buildColorLodMesh = (
   st: LodEmitState,
   name: string,
@@ -184,25 +243,36 @@ const buildColorLodMesh = (
   lightBake?: readonly number[],
   joints?: readonly number[],
   twoSided = false,
+  model?: ModelLod2Mesh,
+  atlas?: BoundGltf['atlasMeta'],
 ): QMesh | undefined => {
   if (idx.length === 0 || p.length === 0) return undefined;
+  const paint = model && atlas ? wallPaint(st, model, atlas) : undefined;
+  const glow = model && emissionPalette(st, matName, model);
   const mid = dedupGltfMaterial(st.materials, buildLod1BaseMatMap(st.materials), {
+    pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.88 },
+    ...paint?.material,
+    ...(glow
+      ? {
+          emissiveTexture: { index: glow.index, ...(paint ? { texCoord: 1 } : {}) },
+          emissiveFactor: [1, 1, 1] as [number, number, number],
+        }
+      : {}),
     name: matName,
     ...(twoSided ? { doubleSided: true } : {}),
-    pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.88 },
   });
   const bounds = computePositionsBounds([p]);
   const prim = compileGltfPrimitive(
     st.writer,
     normalizePositionsWithBounds(p, bounds),
     n,
-    undefined,
+    paint?.uvs ?? glow?.uvs,
     joints,
     mid,
     idx,
-    optionalLinearVertexColors(col, 3),
+    optionalLinearVertexColors(paint?.colors ?? col, 3),
     undefined,
-    undefined,
+    paint ? glow?.uvs : undefined,
     undefined,
     undefined,
     undefined,
@@ -761,6 +831,7 @@ const checkProjection = (
   far: number,
   budget: ModelBudget | undefined,
   analysis: LodAnalysis,
+  projection: ReturnType<typeof outlineProjection> | undefined,
 ) => {
   const { regions } = analysis;
   if (!budget || !('enforceLods' in budget) || (budget.kind !== 'vehicle' && !regions)) return;
@@ -783,8 +854,15 @@ const checkProjection = (
       );
   }
   const tiers = chains ? ([1, 2] as const) : [];
-  for (const [poses, label] of samplePoses(doc)) {
-    const original = posedBounds(source, poses, chains);
+  const samples =
+    projection?.samples ??
+    Array.from(samplePoses(doc), ([poses, label]) => ({
+      poses,
+      label,
+      original: posedBounds(source, poses, chains),
+    }));
+  for (const { poses, label, original: bounds } of samples) {
+    const original = chains ? bounds : posedBounds(source, poses, chains);
     for (const [tier, proxy] of proxies.entries()) {
       const reduced = posedBounds(proxy, poses, chains);
       const loss = projectionLoss(original, reduced, tiers[tier]);
@@ -833,8 +911,9 @@ const outlineProjection = (compiled: BoundGltf, doc: ProjectDocument, analysis: 
   );
   const source = meshVertices(compiled, ...roots);
   const chains = analysis.regions?.chains ?? detailFrames(analysis);
-  const samples = Array.from(samplePoses(doc), ([poses]) => ({
+  const samples = Array.from(samplePoses(doc), ([poses, label]) => ({
     poses,
+    label,
     original: posedBounds(source, poses, chains),
   }));
   const drivers = [...new Set([...chains.values()].map((c) => c.driver))];
@@ -862,7 +941,7 @@ const outlineProjection = (compiled: BoundGltf, doc: ProjectDocument, analysis: 
     }
     return { ends: covered, score };
   };
-  return { project, capacity: 6 * drivers.length * samples.length };
+  return { project, samples, capacity: 6 * drivers.length * samples.length };
 };
 
 function* samplePoses(doc: ProjectDocument) {
@@ -926,8 +1005,13 @@ export const attachModelLods = (
       l2Idx,
       options.budget,
       analysis,
+      projection,
     );
-    if (!loss) return assembled;
+    if (!loss)
+      return {
+        ...assembled,
+        ...bindMaterialImages(assembled.document, compiled.materialByTextureId),
+      };
   }
   throw loss;
 };
@@ -969,6 +1053,8 @@ const assembleModelLods = (
         undefined,
         l2.skin?.joints,
         l2.twoSided,
+        l2,
+        compiled.atlasMeta,
       );
   const farSkin =
     l2Res && l2?.skin

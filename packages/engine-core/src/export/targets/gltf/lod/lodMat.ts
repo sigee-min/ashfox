@@ -1,12 +1,7 @@
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
 import { resolveStructureLayerMaterial } from '../../../../compiler/structure';
 import type { ProjectDocument } from '../../../../model';
-import {
-  createSrgbTexelAverage,
-  srgb,
-  toLinear,
-  type LinearRgb,
-} from '../../../../textures/colorSpace';
+import { srgb, toLinear, type LinearRgb } from '../../../../textures/colorSpace';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import {
   createCanonicalTextureRaster,
@@ -140,7 +135,39 @@ export const resolveLodFoliageMaterial = (
 
 const LOD2_FALLBACK_ALBEDO = toLinear(srgb(0.65, 0.65, 0.65));
 
-/** Linear albedo for one model LOD2 face (vertex color), averaged over opaque sRGB texels. */
+const dominantTexel = (
+  r: CanonicalTextureRaster,
+  uv: readonly [number, number, number, number],
+) => {
+  const u0 = Math.max(0, Math.min(r.width - 1, Math.floor(Math.min(uv[0], uv[2]))));
+  const v0 = Math.max(0, Math.min(r.height - 1, Math.floor(Math.min(uv[1], uv[3]))));
+  const u1 = Math.max(u0 + 1, Math.min(r.width, Math.ceil(Math.max(uv[0], uv[2]))));
+  const v1 = Math.max(v0 + 1, Math.min(r.height, Math.ceil(Math.max(uv[1], uv[3]))));
+  const counts = new Map<number, number>();
+  let most = 0,
+    chosen = 0;
+  for (let v = v0; v < v1; v += 1) {
+    for (let u = u0; u < u1; u += 1) {
+      const off = (v * r.width + u) * 4;
+      if ((r.rgba.at(off + 3) ?? 0) !== 0) {
+        const rgb =
+          ((r.rgba.at(off) ?? 0) << 16) |
+          ((r.rgba.at(off + 1) ?? 0) << 8) |
+          (r.rgba.at(off + 2) ?? 0);
+        const count = (counts.get(rgb) ?? 0) + 1;
+        counts.set(rgb, count);
+        if (count > most || (count === most && rgb < chosen)) {
+          most = count;
+          chosen = rgb;
+        }
+      }
+    }
+  }
+  if (!most) return LOD2_FALLBACK_ALBEDO;
+  return toLinear(srgb((chosen >> 16) / 255, ((chosen >> 8) & 255) / 255, (chosen & 255) / 255));
+};
+
+/** Linear albedo for one model LOD2 face (vertex color), most frequent opaque texel, ties by ascending packed RGB. */
 export const resolveLod2FaceColor = (
   doc: ProjectDocument,
   rasters: Map<string, CanonicalTextureRaster | null>,
@@ -157,23 +184,7 @@ export const resolveLod2FaceColor = (
     const tex = doc.textures[tid];
     rasters.set(tid, (r = tex?.raster ? rasterizeTexture(doc, tex) : null));
   }
-  let base = LOD2_FALLBACK_ALBEDO;
-  if (r) {
-    const u0 = Math.max(0, Math.min(r.width - 1, Math.floor(Math.min(uv[0], uv[2]))));
-    const v0 = Math.max(0, Math.min(r.height - 1, Math.floor(Math.min(uv[1], uv[3]))));
-    const u1 = Math.max(u0 + 1, Math.min(r.width, Math.ceil(Math.max(uv[0], uv[2]))));
-    const v1 = Math.max(v0 + 1, Math.min(r.height, Math.ceil(Math.max(uv[1], uv[3]))));
-    const avg = createSrgbTexelAverage();
-    for (let v = v0; v < v1; v += 1) {
-      for (let u = u0; u < u1; u += 1) {
-        const off = (v * r.width + u) * 4;
-        if ((r.rgba.at(off + 3) ?? 0) !== 0) {
-          avg.add(r.rgba.at(off) ?? 0, r.rgba.at(off + 1) ?? 0, r.rgba.at(off + 2) ?? 0);
-        }
-      }
-    }
-    base = avg.result(LOD2_FALLBACK_ALBEDO);
-  }
+  const base = r ? dominantTexel(r, uv) : LOD2_FALLBACK_ALBEDO;
   colorsCache.set(key, base);
   return base;
 };

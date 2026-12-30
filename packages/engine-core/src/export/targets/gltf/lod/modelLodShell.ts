@@ -50,12 +50,20 @@ export interface ModelBoundsAnalysis {
   readonly parts: ReadonlyMap<string, ModelPartSize>;
   readonly lod0TriCount: number;
 }
+export interface LodChart {
+  start: number;
+  texture: string;
+  painted: boolean;
+  uvs: readonly number[];
+}
 export interface ModelLod2Mesh {
+  readonly charts: readonly LodChart[];
   readonly twoSided: boolean;
   readonly skin?: { jointIds: string[]; joints: number[] };
   readonly positions: readonly number[];
   readonly normals: readonly number[];
   readonly colors: readonly number[];
+  readonly emission: readonly number[];
   readonly indices: readonly number[];
 }
 interface BoundsCtx {
