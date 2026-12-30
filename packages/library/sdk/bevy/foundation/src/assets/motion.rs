@@ -1,5 +1,7 @@
 //! Mesh-free motion assets. Bevy owns the request, cancellation and last-handle release.
-use super::game::{GameAssetEntry, GameFileRecord, GameModelClip, parse_game_manifest};
+use super::game::{
+    GameAssetEntry, GameFileRecord, GameModelClip, parse_game_manifest, valid_digest,
+};
 use super::{AshfoxManifestError, invalid, resolve_manifest_relative, sha256_hex};
 use crate::AssetKey;
 use bevy::asset::{Asset, AssetLoader, AssetPath, AsyncReadExt, LoadContext, io::Reader};
@@ -31,21 +33,20 @@ pub struct GameMotionSet {
     /// Mesh-free GLB, relative to the manifest.
     pub file: GameFileRecord,
 }
-pub(super) fn validate(
+pub(super) fn validate<'a>(
     sets: &[GameMotionSet],
     assets: &[GameAssetEntry],
     owner: &AssetPath<'_>,
-    shared: &[GameFileRecord],
+    owned: impl Iterator<Item = &'a GameFileRecord>,
 ) -> Result<(), AshfoxManifestError> {
+    if sets.is_empty() {
+        return Err(invalid("empty motion table"));
+    }
     let by_id: HashMap<_, _> = assets.iter().map(|a| (a.id().as_str(), a)).collect();
-    let mut paths: HashSet<_> = assets
-        .iter()
-        .flat_map(GameAssetEntry::files)
-        .chain(shared)
-        .map(|f| f.path.to_lowercase())
-        .collect();
+    let mut paths: HashSet<_> = owned.map(|f| f.path.to_lowercase()).collect();
     for m in sets {
         let file = &m.file;
+        let mut clip_names = HashSet::new();
         if !m.id.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
             || m.id.len() > 64
             || !m
@@ -55,22 +56,13 @@ pub(super) fn validate(
             || file.path != format!("motions/{}.glb", m.id)
             || !paths.insert(file.path.clone())
             || !(1..=512 * 1024).contains(&file.byte_length)
-            || file.sha256.len() != 64
-            || !file
-                .sha256
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            || !valid_digest(&file.sha256)
             || m.models.is_empty()
             || m.clips.is_empty()
-            || m.clips
+            || !m
+                .clips
                 .iter()
-                .any(|c| c.name.is_empty() || c.clip_id.is_empty() || c.duration_seconds < 0.)
-            || m.clips
-                .iter()
-                .map(|c| &c.name)
-                .collect::<HashSet<_>>()
-                .len()
-                != m.clips.len()
+                .all(|c| c.valid() && clip_names.insert(&c.name))
         {
             return Err(invalid("invalid motion record"));
         }

@@ -12,7 +12,7 @@ use super::{
 use crate::AssetKey;
 use bevy::asset::io::Reader;
 use bevy::asset::{Asset, AssetLoader, AssetPath, LoadContext};
-use bevy::platform::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet, hash_map::Entry};
 use bevy::reflect::TypePath;
 use serde::Deserialize;
 use serde_json::Value;
@@ -100,6 +100,12 @@ pub struct GameModelClip {
     pub clip_id: String,
     /// Length in seconds.
     pub duration_seconds: f64,
+}
+
+impl GameModelClip {
+    pub(super) fn valid(&self) -> bool {
+        !self.name.is_empty() && !self.clip_id.is_empty() && self.duration_seconds >= 0.
+    }
 }
 
 pub use ashfox_pose::{GameHitZone, HitShape};
@@ -454,6 +460,13 @@ impl AshfoxGameManifest {
     }
 }
 
+pub(super) fn valid_digest(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
 fn validate_files(
     owner: &AssetPath<'_>,
     files: &[GameFileRecord],
@@ -683,6 +696,7 @@ fn validate_entry(
     owner: &AssetPath<'_>,
     entry: &GameAssetEntry,
     label: &str,
+    dependencies: &[AssetPath<'static>],
     worlds: &mut HashMap<AssetKey, AshfoxWorldEntry>,
 ) -> Result<(), AshfoxManifestError> {
     match entry {
@@ -707,11 +721,7 @@ fn validate_entry(
                 return Err(invalid(format!("{label}.coordinateSystem must be 'gltf2'")));
             }
             check_positive_finite(*units_per_meter, &format!("{label}.unitsPerMeter"))?;
-            if clips
-                .iter()
-                .any(|c| c.name.is_empty() || c.clip_id.is_empty() || c.duration_seconds < 0.)
-                || !colliders.valid(clips)
-            {
+            if !clips.iter().all(GameModelClip::valid) || !colliders.valid(clips) {
                 return Err(invalid(format!(
                     "{label} invalid clip or collision geometry"
                 )));
@@ -822,7 +832,7 @@ fn validate_entry(
             if coordinate_system != "gltf2" {
                 return Err(invalid(format!("{label}.coordinateSystem must be 'gltf2'")));
             }
-            let [record] = files.as_slice() else {
+            let ([record], [current]) = (files.as_slice(), dependencies) else {
                 return Err(invalid(format!("{label}.files must record meta alone")));
             };
             if record.path != *meta || !meta.ends_with("current.json") {
@@ -830,13 +840,11 @@ fn validate_entry(
                     "{label}.meta must be its recorded current.json"
                 )));
             }
-            let current = resolve_manifest_relative(owner, meta)?;
-            let sha256 = record.sha256.clone();
             worlds.insert(
                 id.clone(),
                 AshfoxWorldEntry {
-                    current,
-                    sha256,
+                    current: current.clone(),
+                    sha256: record.sha256.clone(),
                     blocks: Default::default(),
                 },
             );
@@ -921,14 +929,14 @@ pub fn parse_game_manifest(
         Some(ref list) => validate_files(owner, list, "sharedTextures")?,
         None => Vec::new(),
     };
+    let owned = wire
+        .assets
+        .iter()
+        .flat_map(GameAssetEntry::files)
+        .chain(wire.shared_textures.iter().flatten());
     if let Some(ref atlas) = wire.sprite_atlas {
         atlas.validate_paths()?;
-        let mut owned = wire
-            .assets
-            .iter()
-            .flat_map(GameAssetEntry::files)
-            .chain(wire.shared_textures.iter().flatten());
-        if owned.any(|f| {
+        if owned.clone().any(|f| {
             f.path.eq_ignore_ascii_case(&atlas.image.path)
                 || f.path.eq_ignore_ascii_case(&atlas.manifest.path)
         }) {
@@ -949,16 +957,9 @@ pub fn parse_game_manifest(
                 && (wire.sprite_atlas.is_none()
                     || file.byte_length == 0
                     || file.byte_length > 9_007_199_254_740_991))
-            || file.sha256.len() != 64
-            || !file
-                .sha256
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-            || wire
-                .assets
-                .iter()
-                .flat_map(GameAssetEntry::files)
-                .chain(wire.shared_textures.iter().flatten())
+            || !valid_digest(&file.sha256)
+            || owned
+                .clone()
                 .any(|f| f.path.eq_ignore_ascii_case(&file.path))
         {
             return Err(invalid("invalid or conflicting sidecar file"));
@@ -968,15 +969,14 @@ pub fn parse_game_manifest(
     if wire.assets.is_empty() {
         return Err(invalid("manifest.assets must be non-empty"));
     }
-    let mut seen_ids = HashSet::new();
     let mut resolved_dependencies = HashMap::new();
     let mut worlds = HashMap::new();
     for (i, entry) in wire.assets.iter().enumerate() {
         let label = format!("assets[{i}]");
         let id = entry.id();
-        if !seen_ids.insert(id.clone()) {
+        let Entry::Vacant(slot) = resolved_dependencies.entry(id.clone()) else {
             return Err(invalid(format!("{label} duplicates asset id '{id}'")));
-        }
+        };
         let deps = if let GameAssetEntry::Sprite {
             image: None,
             nine_slice,
@@ -991,19 +991,12 @@ pub fn parse_game_manifest(
         } else {
             validate_files(owner, entry.files(), &format!("{label}.files"))?
         };
-        validate_entry(owner, entry, &label, &mut worlds)?;
-        resolved_dependencies.insert(id.clone(), deps);
+        validate_entry(owner, entry, &label, &deps, &mut worlds)?;
+        slot.insert(deps);
     }
-    if wire.motions.as_ref().is_some_and(Vec::is_empty) {
-        return Err(invalid("empty motion table"));
+    if let Some(motions) = &wire.motions {
+        super::motion::validate(motions, &wire.assets, owner, owned)?;
     }
-    let motions = wire.motions.unwrap_or_default();
-    super::motion::validate(
-        &motions,
-        &wire.assets,
-        owner,
-        wire.shared_textures.as_deref().unwrap_or_default(),
-    )?;
     let blocks = check_state_links(&wire.assets)?;
     for entry in worlds.values_mut() {
         entry.blocks = blocks.clone();
@@ -1013,7 +1006,7 @@ pub fn parse_game_manifest(
         format: wire.format,
         version: wire.version,
         assets: wire.assets,
-        motions,
+        motions: wire.motions.unwrap_or_default(),
         impacts: wire.impacts,
         ui_tokens: wire.ui_tokens,
         shared_textures: wire.shared_textures.unwrap_or_default(),
