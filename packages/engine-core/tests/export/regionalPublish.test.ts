@@ -228,6 +228,52 @@ registerTest(
       'export prop post = "./post.ashfox";',
       'export structure post = "./beacon.ashfox" { plinth = 0b; vines = []; }',
     );
+    const port = plain
+      .replace(
+        'terrain ground {',
+        `terrain ground {
+      volume ditch { op = subtract; low = (-80b,0b,-44b); high = (80b,10b,-34b); }
+      volume pond { op = fill; body = lake; low = (-80b,0b,-44b); high = (80b,4b,-34b); }
+      volume cut { op = subtract; low = (-80b,0b,4b); high = (80b,10b,18b); }
+      volume pool { op = fill; body = lake; low = (-80b,0b,4b); high = (80b,4b,18b); }`,
+      )
+      .replace(
+        'preview',
+        `
+      zone core { on = ground; scale = medium; density = k.inner; loops = 0; civic = a; walk_width = 1; walk_surface = k.gravel; }
+      plaza a { in = core; size = (5b,5b); frame = zone; at = (-24b,0b); style = k.yard; }
+      plaza b { in = core; size = (5b,5b); frame = zone; at = (24b,0b); style = k.yard; }
+      plaza c { in = core; size = (5b,5b); frame = zone; at = (-24b,-24b); style = k.yard; }
+      plaza d { in = core; size = (5b,5b); frame = zone; at = (24b,-24b); style = k.yard; }
+      path quay { in = core; rank = local; street = k.lane; surface = k.gravel; from = a; to = b; }
+      path link { in = core; rank = access; street = k.lane; surface = k.gravel; from = a; to = c; }
+      path rear { in = core; rank = access; street = k.lane; surface = k.gravel; from = c; to = d; }
+      place raft { in = core; use = k.post; count = 1; support = water; front = quay; side = water; }
+      preview`,
+      );
+    const named = 'front = quay; side = water;';
+    for (const front of ['front = rear; side = water;', 'front = quay; side = land;']) {
+      for (const suffix of ['', '\n'])
+        assert.throws(
+          () => deliveryWorld(port.replace(named, front) + suffix, posts),
+          /place:raft" with seed 3: no_usable_frontage \(0 of 1 found\)/,
+        );
+    }
+    for (const [front, x] of [
+      [named, -20],
+      ['front = a;', -26],
+      ['', -24],
+    ] as const) {
+      const { plan, world } = deliveryWorld(port.replace(named, front), posts);
+      const [raft] = regionalTile(plan, { tx: -1, tz: 0 }).structures;
+      assert.deepEqual([raft!.origin, raft!.rotation, raft!.doors], [{ x, y: 8, z: 4 }, 2, []]);
+      if (front !== named) continue;
+      const { directory } = await publishRegional(root, delivery.writeRegional(world));
+      const [spot] = [...readIndex(directory).tiles.values()].flatMap((t) =>
+        t.level ? [] : placementsOf(directory, t),
+      );
+      assert.deepEqual([spot!.x, spot!.y, spot!.z, spot!.turn], [x + 0.5, 8, 4.5, 2]);
+    }
     const stacked = plain
       .replace(
         'terrain ground {',

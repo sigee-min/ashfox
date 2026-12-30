@@ -259,7 +259,7 @@ export interface StreetLot extends LotBase {
   readonly interval: FrontInterval;
   readonly doors: readonly LotDoor[];
 }
-/** A lot afloat: no street (`front` is not read), no entry; `rotation` turns it to the bank. */
+/** A lot afloat: no entry or door walk; `rotation` turns it to the bank. */
 export type WaterLot = LotBase & { readonly support: 'water' };
 export type LotBoundary = StreetLot | WaterLot;
 export type FrontageErrorCode =
