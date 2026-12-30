@@ -1357,12 +1357,14 @@ const regionColor = (ctx: Lod2Ctx, parts: Detail[], wall?: Wall): SurfaceSample 
     const scale = wall ? wallOverlap(wall, part) : 1;
     if (!scale) continue;
     for (const [index, prim] of data.prims.entries()) {
+      const weight = scale * surfaceArea(prim, world, wall?.face);
+      if (!weight) continue;
       const sample = data.rgbs[index]!;
+      if (wall && sample.chart?.painted) return sample;
       const key = sample.rgb.join() + sample.emits;
       const vote = votes.get(key) ?? { sample, weight: 0 };
-      vote.weight += scale * surfaceArea(prim, world, wall?.face);
-      if (vote.weight && wall && sample.chart?.painted) return sample;
-      if (vote.weight) votes.set(key, vote);
+      vote.weight += weight;
+      votes.set(key, vote);
     }
   }
   const best = [...votes.values()].sort((a, b) => b.weight - a.weight)[0];
