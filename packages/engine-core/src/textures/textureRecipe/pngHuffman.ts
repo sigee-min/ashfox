@@ -16,7 +16,7 @@ export const DEFLATE_CL_ORDER: readonly number[] = [
   16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
 ];
 
-export const reverseBits = (value: number, bits: number): number => {
+const reverseBits = (value: number, bits: number): number => {
   let reversed = 0;
   for (let bit = 0; bit < bits; bit += 1) {
     reversed = (reversed << 1) | ((value >>> bit) & 1);
@@ -199,16 +199,18 @@ const buildDecodeHuff = (lengths: Uint8Array): DecodeHuffTable => {
   return { maxBits, counts, symbols };
 };
 
-const FIXED_DECODE_LIT = (() => {
+export const FIXED_LIT_LENGTHS = (() => {
   const lens = new Uint8Array(288);
   lens.fill(8, 0, 144);
   lens.fill(9, 144, 256);
   lens.fill(7, 256, 280);
   lens.fill(8, 280, 288);
-  return buildDecodeHuff(lens);
+  return lens;
 })();
 
-const FIXED_DECODE_DIST = buildDecodeHuff(new Uint8Array(32).fill(5));
+export const FIXED_DIST_LENGTHS = new Uint8Array(32).fill(5);
+const FIXED_DECODE_LIT = buildDecodeHuff(FIXED_LIT_LENGTHS);
+const FIXED_DECODE_DIST = buildDecodeHuff(FIXED_DIST_LENGTHS);
 
 const readInflateByte = (r: InflateBitReader): number => {
   while (r.partIdx < r.parts.length) {
