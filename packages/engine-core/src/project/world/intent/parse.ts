@@ -9,7 +9,13 @@ import { ASHFOX_GRAMMAR } from '../../program/syntax/blockAst';
 import { lexProgramSource, type ProgramToken } from '../../program/syntax/lex';
 import type { SourceSpan } from '../../source/contract';
 import { formatAllowedUnits, formatUnitSuffix } from './packSchema';
-import { WORLD_BLOCK_KINDS, WORLD_LENS_TABLE, WORLD_VOLUME_TABLE, fieldsForBlock } from './schema';
+import {
+  DISTRICT_TABLE,
+  WORLD_BLOCK_KINDS,
+  WORLD_LENS_TABLE,
+  WORLD_VOLUME_TABLE,
+  fieldsForBlock,
+} from './schema';
 import type { WorldNamedBlockKind } from './schema';
 import type {
   DiagSink,
@@ -23,12 +29,14 @@ import type {
   WorldUnitKind,
 } from './types';
 
-export interface ParsedWorldBlock {
-  readonly kind: WorldNamedBlockKind;
+type Operation = 'district' | 'volume';
+export type WorldStatement = WorldNamedBlockKind | Operation;
+export interface ParsedWorldBlock<K extends WorldStatement = WorldNamedBlockKind> {
+  readonly kind: K;
   readonly name: string;
   readonly fields: Readonly<Record<string, ParsedWorldField>>;
   readonly span: SourceSpan;
-  readonly volumes?: readonly Pick<ParsedWorldBlock, 'name' | 'fields' | 'span'>[];
+  readonly body?: readonly ParsedWorldBlock<Operation>[];
   /** The `camera { ... }` block of a preview. */
   readonly camera?: Pick<ParsedWorldBlock, 'fields' | 'span'>;
 }
@@ -48,7 +56,11 @@ interface WorldParseResult {
 }
 
 const NUMBER_RE = /^(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)([A-Za-z%]*)$/;
-const BLOCK_SET: ReadonlySet<string> = new Set(WORLD_BLOCK_KINDS);
+const OPERATIONS = ['volume', 'district'] as const;
+const DISTRICT_KINDS = [
+  ...OPERATIONS,
+  ...WORLD_BLOCK_KINDS.filter((k) => k !== 'preview' && k !== 'terrain'),
+];
 const ORIGIN_SPAN: SourceSpan = deepFreeze({
   start: { offset: 0, line: 1, column: 1 },
   end: { offset: 0, line: 1, column: 1 },
@@ -447,49 +459,55 @@ const parseImport = (cursor: Cursor, imports: WorldImportSpec[], aliases: Set<st
   });
 };
 
-const terrainChildren = (cursor: Cursor) => {
-  const volumes: Pick<ParsedWorldBlock, 'name' | 'fields' | 'span'>[] = [];
+const children = <K extends WorldStatement>(cursor: Cursor, allowed: readonly K[]) => {
+  const body: ParsedWorldBlock<K>[] = [];
   const names = new Set<string>();
   const read = (key: ProgramToken) => {
-    if (key.value !== 'volume') {
-      cursor.fail(
-        'world.unknown-block',
-        `Unknown terrain block "${key.value}".`,
-        key.span,
-        'Write volume name { ... }.',
-      );
-      return skipStatement(cursor);
-    }
-    const name = expectIdentifier(cursor, 'a volume name');
-    if (!name || !expectSymbol(cursor, '{', 'Open the volume with "{".'))
-      return skipStatement(cursor);
-    if (names.has(name.value))
+    const block = parseBlock(cursor, key, allowed);
+    if (!block) return;
+    if (names.has(block.name))
       cursor.fail(
         'world.duplicate-block',
-        `Duplicate volume "${name.value}".`,
-        name.span,
-        'Use a unique volume name.',
+        `Duplicate ${block.kind} "${block.name}".`,
+        block.span,
+        'Use a unique name.',
       );
-    names.add(name.value);
-    const { fields, close } = parseFields(cursor, WORLD_VOLUME_TABLE, 'volume', name.value);
-    volumes.push({ name: name.value, fields, span: joinSpans(key.span, close?.span ?? name.span) });
+    names.add(block.name);
+    body.push(block);
   };
-  return { volumes, read };
+  return { body, read };
 };
 
-const parseBlock = (cursor: Cursor, kindToken: ProgramToken): ParsedWorldBlock | null => {
-  if (!BLOCK_SET.has(kindToken.value)) {
+export const parseDistrict = (cursor: Cursor, name: string, start: SourceSpan) => {
+  const { body, read } = children(cursor, DISTRICT_KINDS);
+  const { close } = parseFields(cursor, {}, 'district', name, read);
+  return { body, span: joinSpans(start, close?.span ?? start) };
+};
+
+export const statementFields = (kind: WorldStatement) =>
+  kind === 'volume'
+    ? WORLD_VOLUME_TABLE
+    : kind === 'district'
+      ? DISTRICT_TABLE
+      : fieldsForBlock(kind);
+
+const parseBlock = <K extends WorldStatement>(
+  cursor: Cursor,
+  kindToken: ProgramToken,
+  allowed: readonly K[],
+): ParsedWorldBlock<K> | null => {
+  const kind = kindToken.value as K;
+  if (!allowed.includes(kind)) {
     reportNull(
       cursor,
       'world.unknown-block',
       `Unknown block kind "${kindToken.value}".`,
-      hintClosest(kindToken.value, WORLD_BLOCK_KINDS),
+      hintClosest(kindToken.value, allowed),
       kindToken.span,
     );
     skipStatement(cursor);
     return null;
   }
-  const kind = kindToken.value as WorldNamedBlockKind;
   const name = expectIdentifier(cursor, `a name for ${kind}`);
   if (!name || !expectSymbol(cursor, '{', `Open "${kind}" with "{".`)) {
     skipStatement(cursor);
@@ -506,15 +524,15 @@ const parseBlock = (cursor: Cursor, kindToken: ProgramToken): ParsedWorldBlock |
     const body = parseFields(cursor, WORLD_LENS_TABLE, 'camera', name.value);
     camera = { fields: body.fields, span: joinSpans(key.span, body.close?.span ?? key.span) };
   };
-  const terrain = kind === 'terrain' ? terrainChildren(cursor) : undefined;
+  const terrain = kind === 'terrain' ? children(cursor, OPERATIONS) : undefined;
   const child = kind === 'preview' ? lens : terrain?.read;
-  const { fields, close } = parseFields(cursor, fieldsForBlock(kind), kind, name.value, child);
+  const { fields, close } = parseFields(cursor, statementFields(kind), kind, name.value, child);
   return {
     kind,
     name: name.value,
     fields,
     ...(camera && { camera }),
-    ...(terrain?.volumes.length && { volumes: terrain.volumes }),
+    ...(terrain?.body.length && { body: terrain.body }),
     span: joinSpans(kindToken.span, close?.span ?? name.span),
   };
 };
@@ -586,7 +604,7 @@ export const parseWorldIntent = (source: string, path = 'world.ashfox'): WorldPa
       parseAssignment(cursor, fieldsForBlock('world'), 'world', key, fields);
       continue;
     }
-    const block = parseBlock(cursor, key);
+    const block = parseBlock(cursor, key, WORLD_BLOCK_KINDS);
     if (!block) continue;
     const prev = byName.get(block.name);
     if (prev) {

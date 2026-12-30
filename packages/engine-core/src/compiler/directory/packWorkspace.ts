@@ -167,8 +167,10 @@ export const openWorkspace = (source: WorkspaceModuleSource) => {
     if (object.kind !== 'structure') throw new Error(`Not a structure: ${path}`);
     return object.product.grid;
   };
+  const modules: NonNullable<Parameters<typeof readWorldPack>[2]['modules']> = new Map();
   const loadPack = (text: string, path: string): RegionalPack => {
     const loaded = readWorldPack(text, path, {
+      modules,
       read,
       solveStructure: gridOf,
       resolve: (owner, spec) => resolveWorkspaceImport(compiler.packages, owner, spec),

@@ -8,12 +8,14 @@ import { deepFreeze } from '../../../immutable';
 import { resolveImportPath } from '../../stdlib/resolve';
 import type { SourceSpan } from '../../source/contract';
 import { compareStrings, indexPackClosure, lookupPackExport } from './packs';
+import { normalizeWorld, type Volume } from './district';
 import { checkAxis, sweepOf } from './sweep';
 import { worldPreview } from './preview';
 import {
   createDiagSink,
   hintClosest,
   parseValueText,
+  statementFields,
   type ParsedWorldBlock,
   type ParsedWorldDraft,
 } from './parse';
@@ -23,7 +25,6 @@ import {
   WORLD_BLOCK_KINDS,
   WORLD_BLOCK_RULES,
   WORLD_LENS_TABLE,
-  WORLD_VOLUME_TABLE,
   fieldsForBlock,
 } from './schema';
 import type { TerrainVolume, WorldBlockKind, WorldIntent, WorldNamedBlockKind } from './schema';
@@ -44,6 +45,7 @@ import type {
 } from './types';
 
 interface WorldResolveResult {
+  readonly originOf?: (span: SourceSpan) => { path: string; chain: string } | undefined;
   readonly intent: WorldIntent | null;
   readonly diagnostics: readonly WorldIntentDiagnostic[];
 }
@@ -249,25 +251,24 @@ const readThresholds = (
 
 const readLocal = (
   ctx: ResolveCtx,
-  { parts, span }: ParsedWorldRef,
-  kinds: WorldFieldSpec['localRefs'],
-  owner: string | undefined,
+  name: string,
+  span: SourceSpan,
+  kinds: NonNullable<WorldFieldSpec['localRefs']>,
+  owner: string,
   label: string,
 ) => {
-  if (!kinds) return parts.join('.');
-  const name = parts.length === 1 ? parts[0]! : '';
-  if (owner !== undefined && name === owner) {
+  if (name === owner) {
     const msg = `Field ${label} references its own block "${owner}".`;
     ctx.fail('world.self-ref', msg, span, `Reference a different ${kinds.join(' or ')} block.`);
     return undefined;
   }
-  const entry = name ? ctx.symbols.get(name) : undefined;
+  const entry = ctx.symbols.get(name);
   const allowed: readonly string[] = kinds;
   if (entry && allowed.includes(entry.kind)) return entry.symbol;
   const candidates = [...ctx.symbols.entries()]
     .filter(([, t]) => allowed.includes(t.kind))
     .map(([k]) => k);
-  const msg = `Field ${label} references "${parts.join('.')}", which is not a declared ${kinds.join(' or ')}.`;
+  const msg = `Field ${label} references "${name}", which is not a declared ${kinds.join(' or ')}.`;
   ctx.fail('world.dangling-ref', msg, span, hintClosest(name, candidates));
   return undefined;
 };
@@ -277,7 +278,6 @@ type Reader = (
   value: ParsedWorldValue,
   spec: WorldFieldSpec,
   label: string,
-  owner?: string,
 ) => unknown;
 const numberReader =
   (convert?: NumberConverter): Reader =>
@@ -339,16 +339,12 @@ const READERS: Record<WorldFieldValueKind, Reader> = {
     );
     return undefined;
   },
-  ref: (ctx, value, spec, label, owner) => {
+  ref: (ctx, value, spec, label) => {
     if (value.kind !== 'ref') return undefined;
-    return spec.packRefs
-      ? readPack(ctx, value, spec.packRefs, label)
-      : readLocal(ctx, value, spec.localRefs, owner, label);
+    return spec.packRefs ? readPack(ctx, value, spec.packRefs, label) : value.parts.join('.');
   },
-  refList: (ctx, value, spec, label, owner) =>
-    value.kind === 'list'
-      ? value.items.flatMap((item) => readLocal(ctx, item, spec.localRefs, owner, label) ?? [])
-      : undefined,
+  refList: (_, value) =>
+    value.kind === 'list' ? value.items.map((item) => item.parts.join('.')) : undefined,
   refOrList: (ctx, value, spec, label) => {
     const refs = (referenceItems(value) ?? []).map((item) =>
       readPack(ctx, item, spec.packRefs ?? [], label),
@@ -384,7 +380,6 @@ const resolveFields = (
   kind: string,
   fields: Readonly<Record<string, ParsedWorldField>>,
   span: SourceSpan,
-  owner?: string,
 ) => {
   const output: Record<string, unknown> = {};
   for (const [name, spec] of Object.entries(schema)) {
@@ -407,7 +402,7 @@ const resolveFields = (
       }
       continue;
     }
-    const resolved = readers[spec.valueKind](ctx, raw, spec, `${kind}.${name}`, owner);
+    const resolved = readers[spec.valueKind](ctx, raw, spec, `${kind}.${name}`);
     if (resolved !== undefined) output[name] = resolved;
   }
   return output;
@@ -467,14 +462,9 @@ const runRules = (
   }
 };
 
-function resolveVolumes(
-  ctx: ResolveCtx,
-  volumes: NonNullable<ParsedWorldDraft['blocks'][number]['volumes']>,
-  fields: Record<string, unknown>,
-) {
-  return volumes.map(({ name, span, fields: body }) => {
+function resolveVolumes(ctx: ResolveCtx, volumes: Volume[], fields: Record<string, unknown>) {
+  return volumes.map(({ name, span, values, fail }) => {
     const start = ctx.diags.length;
-    const values = resolveFields(ctx, READERS, WORLD_VOLUME_TABLE, 'volume', body, span);
     const { low, high } = values;
     if (Array.isArray(low) && Array.isArray(high) && Array.isArray(fields.size)) {
       const [width, depth] = fields.size;
@@ -490,7 +480,7 @@ function resolveVolumes(
         low[1] + lift < -32767 ||
         high[1] + lift > 32767
       )
-        ctx.fail(
+        fail(
           'world.out-of-range',
           `Invalid bounds for volume "${name}".`,
           span,
@@ -500,7 +490,7 @@ function resolveVolumes(
     const volume = { name, span, ...values } as TerrainVolume;
     if (ctx.diags.length !== start) return volume;
     const sweep = sweepOf(volume, (reason) => {
-      ctx.fail(
+      fail(
         'world.invalid-volume',
         `Volume "${name}" ${reason}.`,
         span,
@@ -509,6 +499,68 @@ function resolveVolumes(
     });
     return sweep ? { ...volume, sweep } : volume;
   });
+}
+
+function bindLocals(ctx: ResolveCtx, block: ParsedWorldBlock, values: Record<string, unknown>) {
+  for (const [key, spec] of Object.entries(fieldsForBlock(block.kind))) {
+    const kinds = spec.localRefs;
+    const value = values[key];
+    if (!kinds || value === undefined) continue;
+    const raw = block.fields[key]!.value;
+    const bind = (name: string, i: number) =>
+      readLocal(
+        ctx,
+        name,
+        raw.kind === 'list' ? raw.items[i]!.span : raw.span,
+        kinds,
+        block.name,
+        `${block.kind}.${key}`,
+      );
+    values[key] = Array.isArray(value) ? value.map(bind) : bind(String(value), 0);
+  }
+}
+
+function resolveBlocks(
+  rows: ReturnType<typeof normalizeWorld>['rows'],
+  symbol: string,
+  baseCtx: ResolveCtx,
+  bySymbol: Map<string, Readonly<Record<string, unknown>>>,
+) {
+  const symbols = new Map(
+    rows.map(({ block: e }) => [e.name, { kind: e.kind, symbol: `${symbol}/${e.kind}:${e.name}` }]),
+  );
+  const ctx: ResolveCtx = { ...baseCtx, symbols };
+  const buckets: Record<string, Record<string, unknown>[]> = {};
+  for (const kind of WORLD_BLOCK_KINDS) buckets[`${kind}s`] = [];
+  rows.sort(
+    ({ block: a }, { block: b }) =>
+      compareStrings(a.kind, b.kind) || compareStrings(a.name, b.name),
+  );
+  for (const { block: blk, values: fields, fail } of rows) {
+    const blockSymbol = symbols.get(blk.name)!.symbol;
+    bindLocals({ ...ctx, fail }, blk, fields);
+    if (Array.isArray(fields.volumes)) fields.volumes = resolveVolumes(ctx, fields.volumes, fields);
+    const resolved = { name: blk.name, symbol: blockSymbol, ...fields, span: blk.span };
+    bySymbol.set(blockSymbol, resolved);
+    const { camera } = blk;
+    const lens =
+      camera &&
+      resolveFields(ctx, PREVIEW_READERS, WORLD_LENS_TABLE, 'camera', camera.fields, camera.span);
+    const view = blk.kind === 'preview' && worldPreview(blk, fields, lens, fail);
+    buckets[`${blk.kind}s`]!.push((view || resolved) as Record<string, unknown>);
+  }
+  for (const { block: blk, fail } of rows)
+    runRules(
+      blk.kind,
+      blk.name,
+      blk.fields,
+      bySymbol.get(symbols.get(blk.name)!.symbol)!,
+      bySymbol,
+      blk.span,
+      fail,
+    );
+
+  return buckets;
 }
 
 /** Resolves a parsed world draft and loaded packs into an immutable WorldIntent. */
@@ -552,34 +604,31 @@ export const resolveWorldIntent = (
   if (typeof seed !== 'number' || typeof block !== 'number' || REGION_TILE_MM % block !== 0) {
     return deepFreeze({ intent: null, diagnostics: diags });
   }
-  const symbol = `w:${seed}:${draft.name}`;
-  const symbols = new Map(
-    draft.blocks.map((e) => [e.name, { kind: e.kind, symbol: `${symbol}/${e.kind}:${e.name}` }]),
-  );
-  const ctx: ResolveCtx = { ...baseCtx, symbols, blockMm: block };
-  const buckets: Record<string, Record<string, unknown>[]> = {};
-  for (const kind of WORLD_BLOCK_KINDS) buckets[`${kind}s`] = [];
-  const sorted = [...draft.blocks].sort(
-    (a, b) => compareStrings(a.kind, b.kind) || compareStrings(a.name, b.name),
-  );
-  const pending = sorted.map((blk) => {
-    const blockSymbol = symbols.get(blk.name)!.symbol;
-    const schema = fieldsForBlock(blk.kind);
-    const readers =
-      blk.kind === 'preview' ? PREVIEW_READERS : blk.kind === 'at' ? POSITION_READERS : READERS;
-    const fields = resolveFields(ctx, readers, schema, blk.kind, blk.fields, blk.span, blk.name);
-    if (blk.volumes) fields.volumes = resolveVolumes(ctx, blk.volumes, fields);
-    const resolved = { name: blk.name, symbol: blockSymbol, ...fields, span: blk.span };
-    bySymbol.set(blockSymbol, resolved);
-    const { camera } = blk;
-    const lens =
-      camera && resolveFields(ctx, readers, WORLD_LENS_TABLE, 'camera', camera.fields, camera.span);
-    const view = blk.kind === 'preview' && worldPreview(blk, fields, lens, fail);
-    buckets[`${blk.kind}s`]!.push((view || resolved) as Record<string, unknown>);
-    return { blk, resolved };
+  const report = ({ path, chain }: { path: string; chain: string }): DiagSink => {
+    if (!chain) return fail;
+    const sink = createDiagSink(path, diags);
+    return (code, message, span, hint) =>
+      sink(code, `[${chain.slice(0, -1)}] ${message}`, span, hint);
+  };
+  const { rows, origins } = normalizeWorld(draft.blocks, draft.sourcePath, {
+    packs: packsClosed,
+    read: (b, mod, fail) => {
+      const ctx = {
+        ...baseCtx,
+        blockMm: block,
+        fail,
+        imports: mod ? new Map(Object.entries(mod.imports ?? {})) : imports,
+      };
+      const readers =
+        b.kind === 'preview' ? PREVIEW_READERS : b.kind === 'at' ? POSITION_READERS : READERS;
+      return resolveFields(ctx, readers, statementFields(b.kind), b.kind, b.fields, b.span);
+    },
+    report,
+    failed: () => diags.length > 0,
   });
-  for (const { blk, resolved } of pending)
-    runRules(blk.kind, blk.name, blk.fields, resolved, bySymbol, blk.span, fail);
+  if (diags.length) return deepFreeze({ intent: null, diagnostics: diags });
+  const symbol = `w:${seed}:${draft.name}`;
+  const buckets = resolveBlocks(rows, symbol, { ...baseCtx, blockMm: block }, bySymbol);
   if (diags.length > 0) return deepFreeze({ intent: null, diagnostics: diags });
   const intent = {
     name: draft.name,
@@ -591,10 +640,15 @@ export const resolveWorldIntent = (
     ...buckets,
     span: draft.span,
   } as WorldIntent;
-  checkTerrainSources(intent, fail);
+  const originOf = (span: SourceSpan) => origins.get(span);
+  const located: DiagSink = (code, msg, span, hint) => {
+    const scope = originOf(span);
+    (scope ? report(scope) : fail)(code, msg, span, hint);
+  };
+  checkTerrainSources(intent, located);
   for (const t of intent.terrains)
-    if (t.volumes && t.priority === undefined) checkConnections(t.volumes, intent, fail);
-  return deepFreeze({ intent: diags.length ? null : intent, diagnostics: diags });
+    if (t.volumes && t.priority === undefined) checkConnections(t.volumes, intent, located);
+  return deepFreeze({ intent: diags.length ? null : intent, diagnostics: diags, originOf });
 };
 
 // Dependencies resolve aperture definitions, not physical travel. A ring of
@@ -663,8 +717,6 @@ function checkConnections(volumes: readonly TerrainVolume[], intent: WorldIntent
   for (const v of volumes) visit(v, new Set());
 }
 
-const overBudget = (work: number) => !Number.isSafeInteger(work) || work > 2 ** 26;
-
 function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
   const domains = terrains.filter((s) => s.priority === undefined);
   if (terrains.length && domains.length !== 1) {
@@ -676,9 +728,8 @@ function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
       'Set priority and a world origin on each additional source.',
     );
   }
-  let work = 0;
   for (const [index, source] of terrains.entries()) {
-    const { altitude, depth, span } = source;
+    const { span } = source;
     const invalid = (reason: string) =>
       fail(
         'world.invalid-terrain',
@@ -688,30 +739,6 @@ function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
       );
     if (index >= 16) return invalid('exceeds the 16 contributor limit');
     validateProfile(source, invalid, domains[0]);
-    if (source.priority !== undefined) {
-      const extent = (band?: readonly number[]) => (band ? 2 * (band[1]! - band[0]!) : Infinity);
-      work +=
-        source.size[0] *
-        source.size[1] *
-        Math.min(extent(altitude), extent(depth), altitude || depth ? Infinity : 1);
-    }
-    for (const { name, low, high, span: location } of source.volumes ?? []) {
-      work += (high[0] - low[0]) * (high[2] - low[2]) * (high[1] - low[1]);
-      if (overBudget(work))
-        return fail(
-          'world.volume-work',
-          `Volume "${name}" exceeds the half-cell work budget.`,
-          location,
-          'Reduce the volume bounds.',
-        );
-    }
-    if (overBudget(work))
-      return fail(
-        'world.volume-work',
-        `Terrain "${source.name}" exceeds the half-cell work budget.`,
-        span,
-        'Reduce the volume bounds.',
-      );
   }
 }
 

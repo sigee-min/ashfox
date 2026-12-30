@@ -5,6 +5,7 @@
 import type { FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
 import { WORLD_PACK_BODIES, WORLD_PACK_KINDS, WORLD_PACK_TABLE } from './packSchema';
 import {
+  DISTRICT_TABLE,
   WORLD_BLOCK_KINDS,
   WORLD_BLOCK_RULES,
   WORLD_LENS_TABLE,
@@ -125,15 +126,15 @@ export const worldDeclarations = (): readonly RegisteredSchema[] => {
     declaration(id, doc, table, written(head, table), true);
   const camera = 'camera { } in a preview: at most one, not with camera = top.';
   // Exports with no block of their own show the form to write.
-  const exports = (['structure', 'prop', 'actor', 'look', 'quality', 'audio'] as const).map(
-    (kind) => {
-      const { forms, help } = WORLD_PACK_KINDS[kind];
-      // Without angle brackets, which a Markdown page would read as tags.
-      const form = forms.join(' or ').replaceAll(/<([^<>]+)>/gu, '$1');
-      const table = kind === 'structure' ? WORLD_PACK_TABLE.structure : {};
-      return declaration(`export_${kind}`, `${form}. ${help}`, table, forms[0]!, true);
-    },
-  );
+  const exports = (
+    ['structure', 'prop', 'actor', 'look', 'quality', 'audio', 'district'] as const
+  ).map((kind) => {
+    const { forms, help } = WORLD_PACK_KINDS[kind];
+    // Without angle brackets, which a Markdown page would read as tags.
+    const form = forms.join(' or ').replaceAll(/<([^<>]+)>/gu, '$1');
+    const table = kind === 'structure' ? WORLD_PACK_TABLE.structure : {};
+    return declaration(`export_${kind}`, `${form}. ${help}`, table, forms[0]!, true);
+  });
   // A street kit: each export with the blocks its body takes.
   const kit = (['curve', 'street', 'edge', 'square'] as const).flatMap((kind) => {
     const { help } = WORLD_PACK_KINDS[kind];
@@ -147,6 +148,12 @@ export const worldDeclarations = (): readonly RegisteredSchema[] => {
   });
   return [
     ...blocks,
+    declaration(
+      'district',
+      'Instance in a domain terrain or district. Expand volumes here in written order.',
+      DISTRICT_TABLE,
+      written('district name', DISTRICT_TABLE),
+    ),
     declaration(
       'volume',
       'Ordered density operation in a terrain.',

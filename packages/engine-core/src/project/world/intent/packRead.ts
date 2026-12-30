@@ -27,6 +27,7 @@ import {
   isSymbol,
   joinSpans,
   parseFields,
+  parseDistrict,
   readRef,
   skipStatement,
   type Cursor,
@@ -58,6 +59,7 @@ import type {
 
 interface WorldPackHost<G extends WorldSolvedStructure> {
   readonly resolve?: typeof resolveImportPath;
+  readonly modules?: Map<string, NonNullable<ReturnType<typeof parseModule>>>;
   /** Source of a logical path, or undefined; the caller supplies the closure. */
   readonly read: (path: string) => string | undefined;
   /** Evaluates a structure file to its voxel grid; compiler code supplies it. */
@@ -97,6 +99,7 @@ interface OwnExport {
   readonly file?: string;
   readonly ref?: string;
   readonly body?: ParsedBody;
+  readonly district?: WorldPackExport['district'];
 }
 
 export const OUTWARD: Readonly<Record<string, CardinalDir>> = deepFreeze({
@@ -180,6 +183,10 @@ const readOwnExport = (cursor: Cursor): OwnExport | null => {
   const file = current(cursor).kind === 'string' ? consume(cursor).value : undefined;
   if (direct || (file !== undefined && kind.value === 'structure' && isSymbol(cursor, '{'))) {
     consume(cursor);
+    if (kind.value === 'district') {
+      const { body, span } = parseDistrict(cursor, name, start);
+      return { kind, name, span, district: body };
+    }
     const body = readBody(cursor, kind.value, name, start);
     return { kind, name, span: body.span, file, body };
   }
@@ -265,7 +272,7 @@ const addExport = <G extends WorldSolvedStructure>(
   name: string,
   span: SourceSpan,
   content: WorldPackContent<G> | null,
-  extra?: Pick<WorldPackExport, 'ref' | 'ports' | 'flightClearance' | 'thresholds'>,
+  extra?: Pick<WorldPackExport, 'district' | 'ref' | 'ports' | 'flightClearance' | 'thresholds'>,
 ) => {
   if (state.names.has(name)) {
     const msg = `Pack "${state.path}" exports "${name}" more than once.`;
@@ -682,7 +689,11 @@ const readOwn = <G extends WorldSolvedStructure>(state: ReadState<G>, own: OwnEx
   }
   const kind = own.kind.value as WorldPackKind;
   const rule = WORLD_PACK_KINDS[kind];
-  if (body && kind === 'surface') {
+  if (own.district) {
+    for (const path of Object.values(state.imports))
+      if (programTopKind(state.host.read(path) ?? '') === 'module') state.refers.add(path);
+    addExport(state, kind, own.name, span, null, { district: own.district });
+  } else if (body && kind === 'surface') {
     addSurface(state, body);
   } else if (body && kind === 'audio') {
     addAudio(state, body);
@@ -839,6 +850,20 @@ const readBlockExport = <G extends WorldSolvedStructure>(
   }
 };
 
+function checkAliases(imports: readonly AshfoxImportStmt[], fail: DiagSink) {
+  const aliases = new Set<string>();
+  for (const { alias, span } of imports) {
+    if (aliases.has(alias))
+      fail(
+        'world.duplicate-import',
+        `Duplicate import alias "${alias}".`,
+        span,
+        'Use a unique alias.',
+      );
+    aliases.add(alias);
+  }
+}
+
 /** Reads one pack module. Forwarded exports name packs that the caller reads the same way. */
 export const readWorldPack = <G extends WorldSolvedStructure>(
   source: string,
@@ -848,7 +873,15 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
   const diags: WorldIntentDiagnostic[] = [];
   const fail = createDiagSink(path, diags);
   const failed = () => deepFreeze({ pack: null, diagnostics: diags });
-  const opened = parseModule(source, path, diags);
+  const modules = host.modules ?? new Map<string, NonNullable<ReturnType<typeof parseModule>>>();
+  const open = (file: string, text: string) => {
+    const parsed = modules.get(file);
+    if (parsed?.source === text) return parsed;
+    const next = parseModule(text, file, diags);
+    if (next) modules.set(file, next);
+    return next;
+  };
+  const opened = open(path, source);
   if (!opened) return failed();
   const { own, top } = opened;
   if (top.kind !== 'module') {
@@ -856,20 +889,14 @@ export const readWorldPack = <G extends WorldSolvedStructure>(
     fail('world.invalid-pack', msg, top.span, 'Write ashfox 1 module <name> { ... }.');
     return failed();
   }
-  const modules = new Map([[path, opened]]);
   const imports = importsOf(path, opened.imports, host.resolve);
+  checkAliases(opened.imports, fail);
   const state: ReadState<G> = {
     path,
     module: top.name,
     host: { ...host, read: (file) => (file === path ? source : host.read(file)) },
     imports,
-    open(file, text) {
-      const parsed = modules.get(file);
-      if (parsed?.source === text) return parsed;
-      const next = parseModule(text, file, diags);
-      if (next) modules.set(file, next);
-      return next;
-    },
+    open,
     specifiers: opened.imports.filter(({ alias, path, pathSpan }) => {
       if (Object.hasOwn(imports, alias)) return true;
       const msg = `Import "${path}" is not a relative .ashfox path or a declared library export.`;
