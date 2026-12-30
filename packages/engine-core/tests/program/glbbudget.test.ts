@@ -345,7 +345,7 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
       }),
     );
 }
-for (const variant of ['flight', 'overflow', 'lost']) {
+for (const variant of ['flight', 'compact', 'overflow', 'lost']) {
   const charts = [],
     rig = [],
     binds = [],
@@ -355,7 +355,6 @@ for (const variant of ['flight', 'overflow', 'lost']) {
   const axis = new Vector3(1, 0, 0);
   const rotation = (a: number) => new Quaternion().setFromAxisAngle(axis, (a * Math.PI) / 180);
   const pose = new Map<string, Quaternion>();
-  // Joint, parent, lower corner, size and signed pitch. Mirror the paired chains.
   for (const s of [0, -1, 1]) {
     const rows = s
       ? ([
@@ -387,11 +386,12 @@ for (const variant of ['flight', 'overflow', 'lost']) {
       rig.push(`joint ${id}{parent=${parent};role=${role};channels=rotation;}`);
       binds.push(`bind ${id}{parent_origin=(0,${angle ? y + h : 0}u,0);}`);
       links.push(`bind bone ${id} to sk.${id};`);
+      const gap = variant === 'compact' && name === 'arm' ? 0.05 : 0;
       const fringe = variant === 'overflow' && name === 'arm';
       const studs = Array.from(
         { length: fringe ? 9 : 4 },
         (_, i) =>
-          `cube pin${i}{at=(${fringe ? s * (i + 1) * 2 : x + i * 2}u,${y + 3}u,${fringe ? -17 : z > 0 ? z + d : z - 1}u);size=(1u,1u,1u);surface=sf.gold;}`,
+          `cube pin${i}{at=(${fringe ? s * (i + 1) * 2 : x + i * 2}u,${y + 3}u,${fringe ? -17 : z > 0 ? z + d : z - 1 - (i ? 0 : gap)}u);size=(1u,1u,1u);surface=sf.gold;}`,
       );
       parts.push(
         `bone ${id}{cube main{at=(${x}u,${y}u,${z}u);size=(${w}u,${h}u,${d}u);surface=sf.c${id};}${studs.join(' ')}}`,
@@ -422,7 +422,7 @@ for (const variant of ['flight', 'overflow', 'lost']) {
         const { passed, metrics } = evaluateGlbPerformance(bytes, model.budget);
         assert.ok(passed);
         assert.equal(metrics.lod2DrawCalls, 1);
-        assert.equal(metrics.lod2Triangles, 72);
+        assert.equal(metrics.lod2Triangles, variant === 'compact' ? 60 : 72);
         for (const tier of [0, 1, 2]) {
           const n = doc.nodes.find((n) => n.extras?.ashfoxTier === tier)!;
           const { positions, indices } = decodePrimitive(doc, bin, n, 0, pose);

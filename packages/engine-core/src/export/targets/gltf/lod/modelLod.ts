@@ -681,7 +681,7 @@ const mergeContact = <T extends Detail>(
 // The outer wall is double-sided. At a planted support, reserve its sole
 // before the opposite wall. A tip needs the forward and lateral projections.
 const outlineFaces = (
-  ctx: Lod2Ctx,
+  doc: ProjectDocument,
   box: ModelAabb,
   group: FigureGroup,
   support: boolean,
@@ -697,14 +697,11 @@ const outlineFaces = (
       joint.limb === 'wing';
 
   const vertical = CUBE_FACE_DIRECTIONS.filter((d) => d !== 'up' && d !== 'down');
-  const [axis] = projectCardinalBasis(ctx.doc.settings.forward).right;
+  const [axis] = projectCardinalBasis(doc.settings.forward).right;
   const sign = box.min[axis] + box.max[axis] < 0 ? -1 : 1;
   const [width, height, depth] = sub3(box.max, box.min);
   if (tip || narrow || (support && height < Math.min(width, depth)))
-    return [
-      ctx.doc.settings.forward,
-      vertical.find((d) => CUBE_FACE_FRAMES[d].normal[axis] === sign)!,
-    ];
+    return [doc.settings.forward, vertical.find((d) => CUBE_FACE_FRAMES[d].normal[axis] === sign)!];
   return vertical.filter((d) => (!gap && !support) || CUBE_FACE_FRAMES[d].normal[axis] !== -sign);
 };
 
@@ -759,7 +756,12 @@ const fitOutline = (box: ModelAabb, gap: number, support: boolean, tip: boolean)
   return { min, max };
 };
 
-const figureFaces = (ctx: Lod2Ctx, groups: FigureGroup[], budget: number, reach: number) => {
+const figureFaces = (
+  doc: ProjectDocument,
+  groups: FigureGroup[],
+  budget: number,
+  reach: number,
+) => {
   const gap = reach / pixelsPerMeter(2);
   const boxes = groups.map((g) =>
     fitOutline(envelope(g.parts), gap, g.support, g.tip && connectedGroups(g.parts).length === 1),
@@ -768,7 +770,7 @@ const figureFaces = (ctx: Lod2Ctx, groups: FigureGroup[], budget: number, reach:
     const box = boxes[i]!;
     if (box.plane) return [box.plane];
     return outlineFaces(
-      ctx,
+      doc,
       box,
       group,
       group.support && (gap > 0 || boxes.some((other) => other !== box && touches(other, box))),
@@ -796,19 +798,30 @@ const figureFaces = (ctx: Lod2Ctx, groups: FigureGroup[], budget: number, reach:
   return { groups, boxes, faces, gap };
 };
 
-const farFigure = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
+function* farFigure(doc: ProjectDocument, parts: Region[], budget: number) {
+  // Preserve the first resolution that fits the shared target. Only consider
+  // costlier outlines if the compact ones cannot cover the sampled poses.
+  const expanded: { plan: ReturnType<typeof figureFaces>; triangles: number }[] = [];
   const exact = figureGroups(parts, 2);
   let plan;
+  let fits = false;
   for (const reach of [0, ...reaches]) {
     const { groups, islands } = reach ? figureGroups(parts, 2, reach) : exact;
     if (reach && islands >= exact.islands) continue;
     groups.sort((a, b) => Number(a.tip) - Number(b.tip));
     if (groups.length * 2 > budget && reach < 1) continue;
-    plan = figureFaces(ctx, groups, budget, reach);
-    if (plan.faces.reduce((n, f) => n + 2 * f.length, 0) <= budget) return plan;
+    plan = figureFaces(doc, groups, budget, reach);
+    const triangles = plan.faces.reduce((n, f) => n + 2 * f.length, 0);
+    if (triangles > budget) continue;
+    fits = true;
+    if (triangles <= MODEL_LOD.maxLod2Triangles) {
+      yield plan;
+      if (budget <= MODEL_LOD.maxLod2Triangles) return;
+    } else expanded.push({ plan, triangles });
   }
-  return plan ?? figureFaces(ctx, exact.groups, budget, 0);
-};
+  if (!fits) yield plan ?? figureFaces(doc, exact.groups, budget, 0);
+  for (const candidate of expanded.sort((a, b) => a.triangles - b.triangles)) yield candidate.plan;
+}
 
 const outlinePlan = (
   ctx: Lod2Ctx,
@@ -847,9 +860,9 @@ const outlinePlan = (
   });
 };
 
-const appendFigure = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
+const appendFigure = (ctx: Lod2Ctx, plan: ReturnType<typeof figureFaces>, budget: number) => {
   const skin: NonNullable<ModelLod2Mesh['skin']> = { jointIds: [], joints: [] };
-  const { groups, boxes, faces, gap } = farFigure(ctx, parts, budget);
+  const { groups, boxes, faces, gap } = plan;
   for (const [i, group] of groups.entries()) {
     const color = regionColor(ctx, group.parts);
     for (const wall of outlinePlan(ctx, group, boxes[i]!, faces[i]!, gap)) {
@@ -1167,13 +1180,13 @@ const appendDetails = (
   return skin;
 };
 
-/** Builds a baked vertex-colored LOD2 silhouette mesh for a ProjectDocument. */
-export const buildModelLod2Mesh = (
+/** Supply baked silhouettes in coverage preference order. */
+export function* modelLod2Candidates(
   document: ProjectDocument,
   lod: typeof MODEL_LOD,
   a: ModelBoundsAnalysis,
   regions: Region[] | undefined,
-): ModelLod2Mesh | { required: number; budget: number; missing?: string } => {
+): Generator<ModelLod2Mesh | { required: number; budget: number; missing?: string }> {
   const target = Math.min(Math.floor(a.lod0TriCount * lod.targetLod1Ratio), lod.maxLod2Triangles);
   const animated = isVehicle(lod) ? collectAnimatedNodeIds(document) : undefined;
   const vehicle = animated
@@ -1185,8 +1198,10 @@ export const buildModelLod2Mesh = (
   const budget = regions && !('enforceLods' in lod) ? target : lod.maxLod2Triangles;
   const rasters: Lod2Ctx['rasters'] = new Map();
   const colorsCache: Lod2Ctx['colorsCache'] = new Map();
-  // Each retry removes one complete part or joins two touching groups. Share only caches independent of occlusion.
+  const plans = regions && farFigure(document, regions, budget);
   for (;;) {
+    const plan = plans?.next();
+    if (plan?.done) return;
     const opts = lodGeometryOptions(
       compileOpaqueCubeFaceOcclusion(retainedPartsDocument(document, kept)),
     );
@@ -1201,17 +1216,17 @@ export const buildModelLod2Mesh = (
       colors: [],
       indices: [],
     };
-    let skin: ModelLod2Mesh['skin'];
-    if (regions) skin = appendFigure(ctx, regions, budget);
-    else skin = appendDetails(ctx, groups, animated, !!vehicle && a.lod0TriCount > budget);
+    const skin = plan
+      ? appendFigure(ctx, plan.value, budget)
+      : appendDetails(ctx, groups, animated, !!vehicle && a.lod0TriCount > budget);
     const { positions, normals, colors, indices } = ctx;
     const required = indices.length / 3;
-    if (required <= budget) return { skin, positions, normals, colors, indices };
-    if (regions || animated || !reduceDetails(groups, kept))
-      return {
-        required,
-        budget,
-        missing: ctx.missing,
-      };
+    if (required <= budget) {
+      yield { skin, positions, normals, colors, indices };
+      if (!plans) return;
+    } else if (regions || animated || !reduceDetails(groups, kept)) {
+      yield { required, budget, missing: ctx.missing };
+      return;
+    }
   }
-};
+}

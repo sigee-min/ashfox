@@ -55,12 +55,13 @@ import {
 import {
   computeModelBoundsAndPartSizes,
   type ModelBoundsAnalysis,
+  type ModelLod2Mesh,
   VEHICLE_ENDPOINT_RATIO,
   MODEL_LOD_DISTANCES,
 } from './modelLodShell';
 import {
   buildModelLod1Document,
-  buildModelLod2Mesh,
+  modelLod2Candidates,
   figureRegions,
   pixelsPerMeter,
 } from './modelLod';
@@ -745,15 +746,18 @@ const checkProjection = (
         `cannot fit coverage for ${[...new Set(regions.parts.map((p) => p.driver))].join(', ')} in ${stats.triangles[tier + 1]} triangles`,
       );
   }
-  samplePoses(doc, (poses, label) => {
+  const tolerances = chains ? [16 / pixelsPerMeter(1), 16 / pixelsPerMeter(2)] : [0, 0];
+  for (const [poses, label] of samplePoses(doc)) {
     const original = posedBounds(source, poses, chains);
     for (const [tier, proxy] of proxies.entries()) {
       const reduced = posedBounds(proxy, poses, chains);
-      const tolerance = chains ? 16 / pixelsPerMeter(tier === 0 ? 1 : 2) : 0;
-      const loss = projectionLoss(original, reduced, tolerance);
-      if (loss) throw problem(tier, loss + ' at ' + label);
+      const loss = projectionLoss(original, reduced, tolerances[tier]!);
+      if (!loss) continue;
+      const error = problem(tier, loss + ' at ' + label);
+      if (tier === 0) throw error;
+      return error;
     }
-  });
+  }
 };
 
 const projectionLoss = (
@@ -776,11 +780,8 @@ const projectionLoss = (
   }
 };
 
-const samplePoses = (
-  doc: ProjectDocument,
-  check: (poses: ReadonlyMap<string, WorldPose>, label: string) => void,
-) => {
-  check(prepareBonePoseSampler(doc.scene.nodes, new Map())(0), 'rest');
+function* samplePoses(doc: ProjectDocument) {
+  yield [prepareBonePoseSampler(doc.scene.nodes, new Map())(0), 'rest'] as const;
   for (const clip of Object.values(doc.animations)) {
     const sample = prepareBonePoseSampler(doc.scene.nodes, buildChannelLookup(clip));
     const times = [
@@ -788,11 +789,12 @@ const samplePoses = (
     ].sort((a, b) => a - b);
     for (const [index, t] of times.entries()) {
       const next = times[index + 1];
-      check(sample(t), `${clip.name} ${t}s`);
-      if (next !== undefined) check(sample((t + next) / 2), `${clip.name} ${(t + next) / 2}s`);
+      yield [sample(t), `${clip.name} ${t}s`] as const;
+      if (next !== undefined)
+        yield [sample((t + next) / 2), `${clip.name} ${(t + next) / 2}s`] as const;
     }
   }
-};
+}
 
 /** Attach LOD0, LOD1, and LOD2 nodes directly in scene roots with canonical `ashfoxTier`/`ashfoxLod` extras. */
 export const attachModelLods = (
@@ -805,16 +807,41 @@ export const attachModelLods = (
   const lod = options.budget ?? MODEL_LOD;
   const analysis = computeModelBoundsAndPartSizes(sourceDocument);
   const regions = figureRegions(sourceDocument, analysis, lod);
-  const l2 = sourceDocument.states
-    ? undefined
-    : buildModelLod2Mesh(sourceDocument, lod, analysis, regions?.parts);
-  if (l2 && 'required' in l2) {
-    if ('enforceLods' in lod)
-      throw new Error(
-        `Model "${sourceDocument.name}" LOD2 requires ${l2.required} triangles for ${l2.missing ?? 'all groups'}, exceeding the ${options.budget!.kind} budget of ${l2.budget}.`,
-      );
-    return compiled;
+  const candidates = sourceDocument.states
+    ? [undefined]
+    : modelLod2Candidates(sourceDocument, lod, analysis, regions?.parts);
+  let loss: Error | undefined;
+  for (const l2 of candidates) {
+    if (l2 && 'required' in l2) {
+      if ('enforceLods' in lod)
+        throw new Error(
+          `Model "${sourceDocument.name}" LOD2 requires ${l2.required} triangles for ${l2.missing ?? 'all groups'}, exceeding the ${options.budget!.kind} budget of ${l2.budget}.`,
+        );
+      return compiled;
+    }
+    const { assembled, l0Idx, l1Idx, l2Idx } = assembleModelLods(
+      compiled,
+      sourceDocument,
+      options,
+      analysis,
+      regions,
+      l2,
+    );
+    loss = checkProjection(assembled, sourceDocument, l0Idx, l1Idx, l2Idx, options.budget, regions);
+    if (!loss) return assembled;
   }
+  throw loss;
+};
+
+const assembleModelLods = (
+  compiled: BoundGltf,
+  sourceDocument: ProjectDocument,
+  options: AttachLodOptions & { readonly budget?: ModelBudget },
+  analysis: ModelBoundsAnalysis,
+  regions: ReturnType<typeof figureRegions>,
+  l2: ModelLod2Mesh | undefined,
+) => {
+  const lod = options.budget ?? MODEL_LOD;
   const st = initLodState(compiled, options);
   const baseById = new Map<string, number>();
   st.nodes.forEach((n, i) => n.extras?.ashfoxId && baseById.set(n.extras.ashfoxId, i));
@@ -897,6 +924,5 @@ export const attachModelLods = (
     extras: { ...(prev.extras ?? {}), ashfoxTier: 0, ashfoxLod: meta },
   };
   const assembled = finalizeLodGltf(compiled, st, [...boneRoots, l0Idx, l1Idx, l2Idx]);
-  checkProjection(assembled, sourceDocument, l0Idx, l1Idx, l2Idx, options.budget, regions);
-  return assembled;
+  return { assembled, l0Idx, l1Idx, l2Idx };
 };
