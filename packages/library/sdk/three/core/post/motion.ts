@@ -382,6 +382,55 @@ const syncPoseTextures = (
   );
 };
 
+export type PostLayerSelection =
+  | ((obj: THREE.Mesh | THREE.Sprite | THREE.Line | THREE.Points) => boolean)
+  | ReadonlySet<THREE.Object3D>;
+
+export class PostRenderLayer {
+  private readonly objects: THREE.Object3D[] = [];
+  private readonly masks: number[] = [];
+
+  render(
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    layer: number,
+    select: PostLayerSelection,
+    draw: () => void,
+  ): void {
+    const bit = 1 << layer;
+    const cameraMask = camera.layers.mask;
+    const predicate = typeof select === 'function' ? select : undefined;
+    const roots = typeof select === 'function' ? undefined : select;
+    const visit = (obj: THREE.Object3D, inherited: boolean): void => {
+      if (!obj.visible) return;
+      const selected = inherited || roots?.has(obj) === true;
+      const drawable =
+        obj instanceof THREE.Mesh ||
+        obj instanceof THREE.Sprite ||
+        obj instanceof THREE.Line ||
+        obj instanceof THREE.Points;
+      const prev = obj.layers.mask;
+      const keep = (prev & cameraMask) !== 0 && (!drawable || selected || predicate?.(obj));
+      const next = keep ? prev | bit : prev & ~bit;
+      if (next !== prev) {
+        this.objects.push(obj);
+        this.masks.push(prev);
+        obj.layers.mask = next;
+      }
+      for (let i = 0; i < obj.children.length; i += 1) visit(obj.children[i]!, selected);
+    };
+    try {
+      for (let i = 0; i < scene.children.length; i += 1) visit(scene.children[i]!, false);
+      camera.layers.mask = bit;
+      draw();
+    } finally {
+      camera.layers.mask = cameraMask;
+      for (let i = 0; i < this.objects.length; i += 1)
+        this.objects[i]!.layers.mask = this.masks[i]!;
+      this.objects.length = this.masks.length = 0;
+    }
+  }
+}
 /**
  * Pooled dynamic motion G-buffer, 24-bit object-ID pass, and disocclusion resolver.
  * Never commits pose history on failed frames.
@@ -402,8 +451,7 @@ export class PostMotionPass {
   private readonly texelTmp = new THREE.Vector2(1, 1);
   private readonly clearColorTmp = new THREE.Color();
 
-  private readonly savedLayerObjs: THREE.Object3D[] = [];
-  private readonly savedLayerMasks: number[] = [];
+  private readonly motionLayer = new PostRenderLayer();
   private readonly frameMeshes: THREE.Mesh[] = [];
   private readonly frameRecs: MotionRecord[] = [];
   private readonly motionBindings = new Map<THREE.Object3D, MotionDrawBinding>();
@@ -760,36 +808,6 @@ export class PostMotionPass {
       b.mesh!.material = b.material!;
       b.mesh!.onBeforeRender = b.onBeforeRender;
     }
-    for (let i = 0; i < this.savedLayerObjs.length; i += 1) {
-      this.savedLayerObjs[i]!.layers.mask = this.savedLayerMasks[i]!;
-    }
-    this.savedLayerObjs.length = this.savedLayerMasks.length = 0;
-  }
-
-  private isolateLayerForRender(scene: THREE.Scene, camera: THREE.Camera): number {
-    const motionBit = 1 << threeAdapter().layers.motion;
-    const prevCamMask = camera.layers.mask;
-    const visit = (obj: THREE.Object3D): void => {
-      if (!obj.visible) return;
-      const isDrawable =
-        obj instanceof THREE.Mesh ||
-        obj instanceof THREE.Sprite ||
-        obj instanceof THREE.Line ||
-        obj instanceof THREE.Points;
-      const keep =
-        (obj.layers.mask & prevCamMask) !== 0 && (!isDrawable || this.motionBindings.has(obj));
-      const prev = obj.layers.mask;
-      const next = keep ? prev | motionBit : prev & ~motionBit;
-      if (next !== prev) {
-        this.savedLayerObjs.push(obj);
-        this.savedLayerMasks.push(prev);
-        obj.layers.mask = next;
-      }
-      for (let i = 0; i < obj.children.length; i += 1) visit(obj.children[i]!);
-    };
-    for (let i = 0; i < scene.children.length; i += 1) visit(scene.children[i]!);
-    camera.layers.mask = motionBit;
-    return prevCamMask;
   }
 
   /** Renders SkinnedMesh and InstancedMesh directly into the G-buffer MRT with exact pose motion. */
@@ -835,21 +853,24 @@ export class PostMotionPass {
         mesh.onBeforeRender = NOOP_RENDER;
       });
       if (drawn > 0) {
-        const prevCamMask = this.isolateLayerForRender(scene, camera);
-        try {
-          withRenderState(
-            this.renderer,
-            () => {
-              scene.background = null;
-              this.renderer.setRenderTarget(gbuffer);
-              this.renderer.autoClear = false;
-              this.renderer.render(scene, camera);
-            },
-            scene,
-          );
-        } finally {
-          camera.layers.mask = prevCamMask;
-        }
+        this.motionLayer.render(
+          scene,
+          camera,
+          threeAdapter().layers.motion,
+          (obj) => this.motionBindings.has(obj),
+          () => {
+            withRenderState(
+              this.renderer,
+              () => {
+                scene.background = null;
+                this.renderer.setRenderTarget(gbuffer);
+                this.renderer.autoClear = false;
+                this.renderer.render(scene, camera);
+              },
+              scene,
+            );
+          },
+        );
       }
     } finally {
       this.restoreSwaps();
