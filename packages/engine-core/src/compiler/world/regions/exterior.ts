@@ -10,13 +10,11 @@
 import { sampleBaseTicks } from './catchment';
 import { floorDiv, hashCoords } from './coords';
 import {
-  BANK_WIDTH_BLOCKS,
   MAX_STREAM_HALF_WIDTH,
-  computeBanks,
+  groundCells,
   evalPadded,
   evalSquareRim,
-  nodeWindow,
-  rasterizeStreams,
+  type StreamBuffer,
   stampLine,
   type SquareState,
 } from './region';
@@ -106,11 +104,7 @@ const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: nu
 };
 
 /** Each segment advances one grid step outward. Its two ends can jitter across the window. */
-const stampRivers = (
-  rivers: readonly River[],
-  s: CatchmentSummary,
-  buffer: ReturnType<typeof rasterizeStreams>,
-) => {
+const stampRivers = (rivers: readonly River[], s: CatchmentSummary, buffer: StreamBuffer) => {
   const { originX: x, originZ: z, size, stride } = buffer;
   const step = s.stepBlocks;
   const span = size * stride - 1;
@@ -218,21 +212,7 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
     const [x0, z0] = [minX + (stride >> 1), minZ + (stride >> 1)];
     const band = Math.floor(shoreBlocks / stride);
     const margin = Math.max(1, band);
-    const pad = margin + BANK_WIDTH_BLOCKS;
-    const window = nodeWindow(tile, span, s, pad * stride);
-    const [bx, bz] = [x0 - pad * stride, z0 - pad * stride];
-    const buffer = rasterizeStreams(s, window, bx, bz, side + pad * 2, stride);
-    stampRivers(rivers, s, buffer);
-    const open = buffer.level.length;
-    // Banks are some blocks wide, so only columns one block apart show them.
-    const banks =
-      stride === 1
-        ? computeBanks(buffer.level, buffer.size)
-        : {
-            floor: new Int32Array(open).fill(-0x3fffffff),
-            ceil: new Int32Array(open).fill(0x3fffffff),
-          };
-    const square = { minX: x0, minZ: z0, side, margin, column, footprint };
+    const square = { tile, stride, minX: x0, minZ: z0, side, margin, column, footprint };
     // Include the padded samples and the grid nodes on both sides of each contour.
     const edge = margin * stride + s.stepBlocks;
     const landforms = terrain.landforms.filter(({ x, z, radiusBlocks }) => {
@@ -240,8 +220,10 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
       return x >= x0 - reach && x < x0 + span + reach && z >= z0 - reach && z < z0 + span + reach;
     });
     const local = { ...terrain, landforms };
-    const padded = evalPadded(s, local, [], square, buffer, banks, contourOf(local, s, stride));
-    return { tile, x0, z0, margin, band, padded };
+    const padded = evalPadded(s, local, [], square, contourOf(local, s, stride), (buffer) =>
+      stampRivers(rivers, s, buffer),
+    );
+    return { band, padded };
   };
   const ground = (
     minX: number,
@@ -250,41 +232,12 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
     shoreBlocks: number,
     column: number,
   ): RegionGround => {
-    const { tile, x0, z0, margin, band, padded } = paddedAtScale(
-      minX,
-      minZ,
-      stride,
-      shoreBlocks,
-      column,
-      'full',
-    );
-    const cells = side * side;
-    const waterRoots = new Int32Array(cells),
-      streamAxis = new Int8Array(cells);
-    const [heights, waterLevelTicks] = [new Int32Array(cells), new Int32Array(cells)];
-    const [waterKind, slope] = [new Uint8Array(cells), new Uint16Array(cells)];
-    const paddedAt = (x: number, z: number) => (z + margin) * padded.size + x + margin;
-    for (let i = 0; i < cells; i += 1) {
-      const at = paddedAt(i % side, Math.floor(i / side));
-      const height = padded.heights[at]!;
-      heights[i] = height;
-      waterKind[i] = padded.waterKinds[at]!;
-      waterRoots[i] = padded.waterRoots[at]!;
-      streamAxis[i] = padded.streamAxis[at]!;
-      waterLevelTicks[i] = padded.waterLevels[at]!;
-      const h = padded.heights;
-      const step = Math.max(
-        Math.abs(height - h[at - 1]!),
-        Math.abs(height - h[at + 1]!),
-        Math.abs(height - h[at - padded.size]!),
-        Math.abs(height - h[at + padded.size]!),
-      );
-      slope[i] = Math.min(65535, Math.round(step / stride));
-    }
+    const { band, padded } = paddedAtScale(minX, minZ, stride, shoreBlocks, column, 'full');
+    const { tile, minX: x0, minZ: z0, margin } = padded.samples;
     const waterDistance = waterDistances(
       side,
       band,
-      (x, z) => padded.waterKinds[paddedAt(x, z)] !== WATER_NONE,
+      (x, z) => padded.waterKinds[(z + margin) * padded.size + x + margin] !== WATER_NONE,
     );
     return {
       tile,
@@ -292,13 +245,7 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
       minX: x0,
       minZ: z0,
       stride,
-      heights,
-      waterKind,
-      waterRoots,
-      streamAxis,
-      waterLevelTicks,
-      waterDistance,
-      slope,
+      ...groundCells(padded, waterDistance),
     };
   };
   const rim = (minX: number, minZ: number, step: number) => {
