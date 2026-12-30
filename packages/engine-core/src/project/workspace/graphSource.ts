@@ -1,5 +1,6 @@
 import { diagnosticDetails, compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
+import { sha256Digest } from '../../provenance/digest';
 import { parseAssetSource } from '../program/asset/parse';
 
 import type {
@@ -63,8 +64,11 @@ export const keyFor = (packageName: string, path: string): string => `${packageN
 export const qualified = (packageName: string, path: string): string => `${packageName}:${path}`;
 export const sourceKey = (ref: NodeRef): string => keyFor(ref.packageName, ref.path);
 
-const sourceRefFor = (packageName: string, path: string, ref: SourceRef): SourceRef =>
-  Object.freeze({ packageName, path, start: ref.start, end: ref.end });
+const sourceRefFor = (
+  packageName: string,
+  path: string,
+  { start, end }: Pick<SourceRef, 'start' | 'end'>,
+): SourceRef => Object.freeze({ packageName, path, start, end });
 
 const addDiagnostic = (
   diagnostics: WorkspaceDiagnostic[],
@@ -95,6 +99,13 @@ export const makeIndexes = (
     }));
     indexes.set(pkg.name, {
       view: pkg,
+      instanceKey: sha256Digest(
+        canonicalJsonString({
+          format: 'ashfox-workspace-package-instance',
+          version: 1,
+          name: pkg.name,
+        }),
+      ),
       filesByPath,
       entriesByName: new Map(entries),
       modulesByPath: new Map(modules.map((module) => [module.path, module])),
@@ -119,16 +130,9 @@ const buildParsedImports = (
 ): readonly WorkspaceParsedImport[] =>
   Object.freeze(
     unit.imports.map((item: AssetImportDecl) => ({
-      packageName,
-      path,
       specifier: item.path,
       alias: item.alias,
-      source: sourceRefFor(packageName, path, {
-        packageName,
-        path,
-        start: item.ref.span.start,
-        end: item.ref.span.end,
-      }),
+      source: sourceRefFor(packageName, path, item.ref.span),
     })),
   );
 
@@ -151,16 +155,9 @@ const implicitEntryImports = (
     }
   }
   return [...specs].map((specifier) => ({
-    packageName: ref.packageName,
-    path: ref.path,
     specifier,
     alias: null,
-    source: sourceRefFor(ref.packageName, ref.path, {
-      packageName: ref.packageName,
-      path: ref.path,
-      start: unit.span.start,
-      end: unit.span.end,
-    }),
+    source: sourceRefFor(ref.packageName, ref.path, unit.span),
   }));
 };
 
@@ -174,12 +171,7 @@ const convertParserDiagnostic = (
     ...errorDiagnostic(
       `workspace.source.${diagnostic.code.replace(/^asset\./u, '')}`,
       diagnostic.message,
-      sourceRefFor(packageName, path, {
-        packageName,
-        path,
-        start: diagnostic.span.start,
-        end: diagnostic.span.end,
-      }),
+      sourceRefFor(packageName, path, diagnostic.span),
       undefined,
       diagnostic.hint,
     ),
@@ -200,24 +192,11 @@ const extractPbrAssetRefs = (
       readonly maps?: Readonly<Record<string, unknown>>;
     };
     if (val.source !== 'pbr_maps' || !val.maps) continue;
-    const ref = sourceRefFor(packageName, path, {
-      packageName,
-      path,
-      start: decl.span.start,
-      end: decl.span.end,
-    });
+    const ref = sourceRefFor(packageName, path, decl.span);
     for (const field of PBR_MAP_FIELDS) {
       const target = val.maps[field];
       if (typeof target === 'string') {
-        refs.push(
-          Object.freeze({
-            field,
-            path: target,
-            ownerFile: path,
-            textureId: decl.id,
-            source: ref,
-          }),
-        );
+        refs.push({ path: target, source: ref });
       }
     }
   }
@@ -249,12 +228,7 @@ const parseSource = (
       errorDiagnostic(
         'workspace.source.unit_kind',
         `Source ${path} must declare a ${expectedKind} unit.`,
-        sourceRefFor(packageName, path, {
-          packageName,
-          path,
-          start: parsed.unit.span.start,
-          end: parsed.unit.span.end,
-        }),
+        sourceRefFor(packageName, path, parsed.unit.span),
       ),
     );
     return undefined;

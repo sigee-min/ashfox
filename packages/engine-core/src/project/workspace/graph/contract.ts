@@ -3,6 +3,8 @@ import type { SourceRef } from '../diagnostic';
 
 export interface PackageIndex {
   readonly view: WorkspacePackage;
+  /** Part of every symbol key, from which compiled texture ids are derived. */
+  readonly instanceKey: string;
   readonly filesByPath: ReadonlyMap<string, WorkspaceFile>;
   readonly entriesByName: ReadonlyMap<string, string>;
   readonly modulesByPath: ReadonlyMap<string, { readonly subpath: string; readonly path: string }>;

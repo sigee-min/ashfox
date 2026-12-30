@@ -1,10 +1,5 @@
 import { computeWorkspaceHash } from './hash';
-import {
-  localWorkspace,
-  inputDiagnostic,
-  isEntryIdentifier,
-  type AuthoredAssetWorkspace,
-} from './contract';
+import { localWorkspace, inputDiagnostic, isEntryIdentifier } from './contract';
 import { hasExactContractKeys, isClosedContractRecord } from '@ashfox/internal-contracts';
 
 import {
@@ -90,7 +85,7 @@ const isValidSelector = (selector: WorkspaceEntrySelector): boolean =>
 const resolveEntryRoot = (
   snapshot: WorkspaceCompilationSnapshot,
   selector: WorkspaceEntrySelector,
-): WorkspaceReadResult<{ readonly root: NodeRef; readonly entryPath: string }> => {
+): WorkspaceReadResult<NodeRef> => {
   if (!isValidSelector(selector)) {
     return failure([
       errorDiagnostic(
@@ -131,7 +126,7 @@ const resolveEntryRoot = (
       ),
     ]);
   }
-  return { ok: true, value: { root, entryPath } };
+  return { ok: true, value: root };
 };
 
 export const resolveWorkspaceEntryCompilationFromSnapshot = (
@@ -140,7 +135,7 @@ export const resolveWorkspaceEntryCompilationFromSnapshot = (
 ): WorkspaceReadResult<WorkspaceEntryCompilation> => {
   const entry = resolveEntryRoot(snapshot, selector);
   if (!entry.ok) return entry;
-  const { root, entryPath } = entry.value;
+  const root = entry.value;
   const diagnostics: WorkspaceDiagnostic[] = [];
   const rootState = parseWorkspaceSource(
     snapshot.indexes,
@@ -168,24 +163,7 @@ export const resolveWorkspaceEntryCompilationFromSnapshot = (
     edgeCount: 0,
   };
   if (!visitEntryNode(context, root) || diagnostics.length > 0) return failure(diagnostics);
-  return finalizeEntryCompilation(
-    snapshot,
-    selector,
-    root,
-    entryPath,
-    context.nodes,
-    context.importEdges,
-  );
-};
-
-export const resolveWorkspaceEntryCompilation = (
-  input: AuthoredAssetWorkspace,
-  selector: WorkspaceEntrySelector,
-  options: ResolveWorkspaceEntryOptions = {},
-): WorkspaceReadResult<WorkspaceEntryCompilation> => {
-  const prepared = prepareCompilationSnapshot(input, options);
-  if (!prepared.ok) return prepared;
-  return resolveWorkspaceEntryCompilationFromSnapshot(prepared.value, selector);
+  return finalizeEntryCompilation(snapshot, root, context.nodes, context.importEdges);
 };
 
 // Preserve declaration order from ingress and reuse each resolved closure during lowering.

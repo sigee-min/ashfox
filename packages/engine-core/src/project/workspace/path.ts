@@ -202,6 +202,17 @@ export const joinLogicalPath = (
 ): string =>
   normalizeLogicalPath(root.length === 0 ? relative : `${root}/${relative}`, maxCodeUnits);
 
+/** Applies the segments of a relative specifier to the directory of its importer; undefined escapes the root. */
+export const joinRelativePath = (importer: string, specifier: string): string | undefined => {
+  const base = importer.split('/').slice(0, -1);
+  for (const segment of specifier.split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment !== '..') base.push(segment);
+    else if (base.pop() === undefined) return undefined;
+  }
+  return base.join('/');
+};
+
 export const assertUniqueLogicalPaths = (paths: readonly string[]): void => {
   const exact = new Set<string>();
   const folded = new Map<string, string>();

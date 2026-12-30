@@ -24,7 +24,11 @@ export { DEFAULT_WORKSPACE_LIMITS } from './limits';
 import { type AuthoredAssetWorkspace } from './contract';
 import { type WorkspaceReadResult } from './diagnostic';
 import type { WorkspaceEntryBuild, WorkspaceEntrySelector } from './graph/contract';
-import { type ResolveWorkspaceEntryOptions, resolveWorkspaceEntryCompilation } from './graph';
+import {
+  prepareCompilationSnapshot,
+  type ResolveWorkspaceEntryOptions,
+  resolveWorkspaceEntryCompilationFromSnapshot,
+} from './graph';
 
 /** Public projection that intentionally omits the semantic closure. */
 export const resolveWorkspaceEntry = (
@@ -32,7 +36,9 @@ export const resolveWorkspaceEntry = (
   selector: WorkspaceEntrySelector,
   options: ResolveWorkspaceEntryOptions = {},
 ): WorkspaceReadResult<WorkspaceEntryBuild> => {
-  const resolved = resolveWorkspaceEntryCompilation(input, selector, options);
+  const prepared = prepareCompilationSnapshot(input, options);
+  if (!prepared.ok) return prepared;
+  const resolved = resolveWorkspaceEntryCompilationFromSnapshot(prepared.value, selector);
   if (!resolved.ok) return resolved;
   return { ok: true, value: resolved.value.build };
 };

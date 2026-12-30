@@ -2,7 +2,7 @@ import { compareText, isClosedContractRecord } from '@ashfox/internal-contracts'
 import { MAX_PBR_MAP_BYTES } from '../../../../library/sdk/spec/surface';
 import { sha256ByteDigest } from '../../provenance/digest';
 import { errorDiagnostic, type SourceRef, type WorkspaceDiagnostic } from './diagnostic';
-import { normalizeLogicalPath } from './path';
+import { joinRelativePath, normalizeLogicalPath } from './path';
 
 type Sha256Digest = `sha256:${string}`;
 
@@ -20,11 +20,8 @@ interface PbrAssetDigestEntry {
 }
 
 export interface PbrAssetMapRef {
-  readonly field: 'albedo' | 'normal' | 'height' | 'orm';
   readonly path: string;
-  readonly ownerFile: string;
-  readonly textureId: string;
-  readonly source?: SourceRef;
+  readonly source: SourceRef;
 }
 
 const PNG_EXT_RE = /\.png$/iu;
@@ -64,27 +61,13 @@ export const resolveRelativePbrMapPath = (
   if (!rawPath.startsWith('./') && !rawPath.startsWith('../')) {
     return validatePbrMapPath(rawPath, maxCodeUnits);
   }
-  const base = importerPath.split('/');
-  base.pop();
-  for (const segment of rawPath.split('/')) {
-    if (segment === '' || segment === '.') continue;
-    if (segment === '..') {
-      if (base.length === 0) throw new Error(`PBR map path escapes project root: ${rawPath}`);
-      base.pop();
-    } else {
-      base.push(segment);
-    }
-  }
-  const joined = base.join('/');
+  const joined = joinRelativePath(importerPath, rawPath);
+  if (joined === undefined) throw new Error(`PBR map path escapes project root: ${rawPath}`);
   if (root.length > 0 && !joined.startsWith(`${root}/`)) {
     throw new Error(`PBR map path escapes package root ${root}: ${rawPath}`);
   }
   return validatePbrMapPath(joined, maxCodeUnits);
 };
-
-/** Hashes raw PNG bytes deterministically with SHA-256. */
-const hashPbrAssetBytes = (bytes: Uint8Array): Sha256Digest =>
-  sha256ByteDigest(bytes) as Sha256Digest;
 
 /** Validates and freezes workspace binary PBR PNG assets sorted by logical path. */
 export const validateWorkspacePbrAssets = (
@@ -121,7 +104,7 @@ export const validateWorkspacePbrAssets = (
         `Workspace PBR asset exceeds ${maxBytesPerAsset} byte budget (${item.bytes.byteLength} bytes): ${path}`,
       );
     }
-    const sha256 = hashPbrAssetBytes(item.bytes);
+    const sha256 = sha256ByteDigest(item.bytes) as Sha256Digest;
     if (typeof item.sha256 === 'string' && item.sha256 !== sha256) {
       throw new Error(`Workspace PBR asset digest mismatch for ${path}.`);
     }
@@ -132,25 +115,11 @@ export const validateWorkspacePbrAssets = (
   return Object.freeze(out);
 };
 
-/** Canonical hash-ready summary list for workspace hash and closure projection. */
+/** Hash-ready summaries of assets that are already in canonical path order. */
 export const projectPbrAssetDigests = (
-  assets: readonly WorkspacePbrAsset[] | undefined,
+  assets: readonly WorkspacePbrAsset[],
 ): readonly PbrAssetDigestEntry[] =>
-  !assets?.length
-    ? []
-    : [...assets]
-        .sort((a, b) => compareText(a.path, b.path))
-        .map((a) => ({ path: a.path, sha256: a.sha256, byteLength: a.bytes.byteLength }));
-
-/** Builds a path lookup map from validated workspace PBR assets. */
-export const indexWorkspacePbrAssets = (
-  assets: readonly WorkspacePbrAsset[] | undefined,
-): ReadonlyMap<string, WorkspacePbrAsset> => {
-  const map = new Map<string, WorkspacePbrAsset>();
-  if (!assets) return map;
-  for (const asset of assets) map.set(asset.path, asset);
-  return map;
-};
+  assets.map(({ path, sha256, bytes }) => ({ path, sha256, byteLength: bytes.byteLength }));
 
 /** Validates that a PBR map path exists in the workspace asset index and returns a diagnostic if not. */
 export const resolveAssetRef = (
@@ -158,7 +127,7 @@ export const resolveAssetRef = (
   rawPath: string,
   packageRoot: string,
   assetsByPath: ReadonlyMap<string, WorkspacePbrAsset>,
-  source?: SourceRef,
+  source: SourceRef,
 ): WorkspacePbrAsset | WorkspaceDiagnostic => {
   let resolved: string;
   try {

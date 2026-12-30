@@ -26,10 +26,7 @@ import {
 import { loadStdLibsCached } from '../../support/showcasecache';
 import { inputDiagnostic, workspacePackages } from '../../../src/project/workspace/contract';
 import type { WorkspaceReadResult } from '../../../src/project/workspace/diagnostic';
-import {
-  prepareCompilationSnapshot,
-  resolveWorkspaceEntryCompilation,
-} from '../../../src/project/workspace/graph';
+import { prepareCompilationSnapshot } from '../../../src/project/workspace/graph';
 import {
   MAX_DIRECTORY_CONFIG_BYTES,
   withWorkspaceLimits,
@@ -191,7 +188,7 @@ const sel = (entryName = 'main', packageName = 'dragon') => ({ packageName, entr
     'maxImportDepth',
   );
   expectFail(
-    resolveWorkspaceEntryCompilation(deep, sel(), { limits: { maxImportEdges: 1 } }),
+    resolveWorkspaceEntry(deep, sel(), { limits: { maxImportEdges: 1 } }),
     'workspace.budget.import_edges',
     'maxImportEdges',
   );

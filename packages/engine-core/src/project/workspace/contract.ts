@@ -104,8 +104,6 @@ export interface WorkspaceAbiExport {
 
 /** Import records produced by the canonical Ashfox parser, not re-parsed here. */
 export interface WorkspaceParsedImport {
-  readonly packageName: string;
-  readonly path: string;
   readonly specifier: string;
   readonly alias: string | null;
   readonly source: SourceRef;
