@@ -3,6 +3,7 @@
  */
 import {
   CARDINALS,
+  boundsOf,
   crossOffsets,
   fillBounds,
   gridIndex,
@@ -231,12 +232,6 @@ export const restamp = (ctx: NetworkCtx): void => {
   ctx.previous = undefined;
   recount(ctx);
 };
-export const boundsOf = (cells: readonly Cell2[], margin: number): Bounds2 => ({
-  minX: Math.min(...cells.map((c) => c.x)) - margin,
-  minZ: Math.min(...cells.map((c) => c.z)) - margin,
-  maxX: Math.max(...cells.map((c) => c.x)) + margin,
-  maxZ: Math.max(...cells.map((c) => c.z)) + margin,
-});
 /** Keeps a routed line as one street; false on unusable ground. */
 export const keep = (
   ctx: NetworkCtx,

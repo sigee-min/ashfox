@@ -2,17 +2,9 @@
  * Candidate street stretch proposal, scoring, straight-line score cache, trimming, and ranking.
  */
 import { groundLine } from '../support';
-import { compareText, distanceFrom, gridIndex, headingOf, manhattan } from './grid';
+import { boundsOf, compareText, distanceFrom, gridIndex, headingOf, manhattan } from './grid';
 import { endsFrom, straightCells } from './growth';
-import {
-  beside,
-  boundsOf,
-  climbTo,
-  frontOf,
-  lengthFor,
-  type NetworkCtx,
-  type Worth,
-} from './networkState';
+import { beside, climbTo, frontOf, lengthFor, type NetworkCtx, type Worth } from './networkState';
 import { unchangedAlong } from './places';
 import { overlong } from './routeProfile';
 import { routeSegment } from './router';
@@ -143,7 +135,7 @@ const tried = (
   const ends = { startY: from.y, lead, detour: lengthFor(ctx, path) };
   const r = routeSegment(ctx.ws, path.id, from, to, path.street, ends);
   const cells = r.ok ? freshPart(ctx, path.street, r.cells) : [];
-  ctx.routes.set(key, { cells, bounds: boundsOf(r.ok ? r.cells : [from, to], 0) });
+  ctx.routes.set(key, { cells, bounds: boundsOf(r.ok ? r.cells : [from, to]) });
   return cells;
 };
 /** Only straight-line worth is reusable. Admission, order and actual routes still
