@@ -186,17 +186,14 @@ interface Region extends Detail {
   driver: string;
 }
 
-// Follow attachment frames (for example a hat mount) to their anatomical joint.
-const regionJoint = (doc: ProjectDocument, node: SceneNode) => {
-  let joint = node.parentId && doc.scene.nodes[node.parentId];
-  while (joint && joint.kind === 'bone' && !joint.role && joint.parentId)
-    joint = doc.scene.nodes[joint.parentId];
-  return joint && joint.kind === 'bone' ? joint : undefined;
-};
-
-// A limb has one outline from shoulder to hand or hip to sole. An independent
-// branch outside those named chains keeps its own animated frame.
-const chainDriver = (doc: ProjectDocument, joint: BoneNode, animated: ReadonlySet<string>) => {
+// Resolve both source attachments and emitted joints in the original skeleton.
+// An independently animated attachment keeps its own outline.
+const figureChain = (doc: ProjectDocument, joint: BoneNode, animated: ReadonlySet<string>) => {
+  while (!joint.role && joint.parentId && !animated.has(joint.id)) {
+    const parent = doc.scene.nodes[joint.parentId];
+    if (parent?.kind !== 'bone') break;
+    joint = parent;
+  }
   let frame = joint;
   while (frame.parentId && frame.role !== 'head' && frame.role !== 'hips') {
     if (
@@ -211,7 +208,7 @@ const chainDriver = (doc: ProjectDocument, joint: BoneNode, animated: ReadonlySe
     if (parent?.kind !== 'bone' || parent.limb !== frame.limb) break;
     frame = parent;
   }
-  return frame.id;
+  return { joint, driver: frame.id };
 };
 
 export const figureRegions = (
@@ -226,20 +223,18 @@ export const figureRegions = (
     (n) => n.kind === 'bone' && (n.locomotion || n.limb || n.role === 'head'),
   );
   if (!anatomy && !('minJoints' in lod)) return;
+  const chains = new Map<string, ReturnType<typeof figureChain>>();
+  for (const node of Object.values(doc.scene.nodes))
+    if (node.kind === 'bone') chains.set(node.id, figureChain(doc, node, animated));
   const parts: Region[] = [];
   for (const p of analysis.parts.values()) {
     const node = doc.scene.nodes[p.id]!;
-    const joint = regionJoint(doc, node);
-    if (!isLodPart(node) || !joint || p.restHidden || !p.triCount || !p.volume) continue;
-    parts.push({
-      ...(p.surface ?? p.box),
-      node,
-      joint,
-      driver: chainDriver(doc, joint, animated),
-    });
+    const chain = node.parentId && chains.get(node.parentId);
+    if (!isLodPart(node) || !chain || p.restHidden || !p.triCount || !p.volume) continue;
+    parts.push({ ...(p.surface ?? p.box), node, ...chain });
   }
   if (!parts.some((p) => p.joint.limb || p.joint.role === 'head' || animated.has(p.driver))) return;
-  return parts;
+  return { parts, chains };
 };
 
 // Removing a bridge can detach a small boot just as easily as a large head.
@@ -813,9 +808,8 @@ const farFigure = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
   return plan ?? figureFaces(ctx, exact.groups, budget, 0);
 };
 
-const appendOutline = (
+const outlinePlan = (
   ctx: Lod2Ctx,
-  skin: NonNullable<ModelLod2Mesh['skin']>,
   group: FigureGroup,
   box: ReturnType<typeof fitOutline>,
   faces: CubeFaceDirection[],
@@ -825,44 +819,41 @@ const appendOutline = (
     forward: [depth, sign],
     right: [axis],
   } = projectCardinalBasis(ctx.doc.settings.forward);
-  const { parts } = group,
-    main = parts[0]!;
-  const color = regionColor(ctx, parts);
+  const { parts } = group;
   const end = parts.find((p) => p.joint.role === 'end_limb');
-  const knee = gap && parts.find((p) => p.joint.role === 'upper_limb');
   const neck = gap && parts.find((p) => p.joint.role === 'neck');
-  // Cover half a pixel at the open inner edge of a narrow moving leg.
-  if (knee) {
+  // Only a full-height front or back wall can carry the span below a lateral cut.
+  const knee =
+    gap &&
+    faces.some((d) => CUBE_FACE_FRAMES[d].normal[depth] !== 0) &&
+    parts.find((p) => p.joint.role === 'upper_limb');
+  if (knee && faces.some((d) => CUBE_FACE_FRAMES[d].normal[axis] !== 0)) {
     if (box.min[axis] + box.max[axis] < 0) box.max[axis] += gap / 2;
     else box.min[axis] -= gap / 2;
   }
-  for (const face of CUBE_FACE_DIRECTIONS) {
-    if (!faces.includes(face)) continue;
+  const front = sign === 1 ? box.max[depth] : box.min[depth];
+  return CUBE_FACE_DIRECTIONS.filter((face) => faces.includes(face)).map((face) => {
     const side = CUBE_FACE_FRAMES[face].normal[axis] !== 0;
-    // Keep the lateral knee at the end of the upper segment. The front
-    // wall spans the chain to the planted sole.
     const cut = side && knee;
     const min: Vec3 = cut ? [box.min[0], cut.min[1], box.min[2]] : box.min;
-    boxFaces(ctx, { min, max: box.max }, color, [face]);
-    const front = sign === 1 ? box.max[depth] : box.min[depth];
-    bindFarVertices(
-      ctx,
-      skin,
-      main.driver,
-      neck
-        ? { axis: depth, edge: front, id: side ? neck.joint.id : main.joint.id }
-        : end && !cut
-          ? { axis: 1, edge: min[1], id: end.joint.id }
-          : undefined,
-    );
-  }
+    const binding = neck
+      ? { axis: depth, edge: front, id: side ? neck.joint.id : parts[0]!.joint.id }
+      : end && !cut
+        ? { axis: 1, edge: min[1], id: end.joint.id }
+        : undefined;
+    return { face, min, max: box.max, binding };
+  });
 };
 
 const appendFigure = (ctx: Lod2Ctx, parts: Region[], budget: number) => {
   const skin: NonNullable<ModelLod2Mesh['skin']> = { jointIds: [], joints: [] };
   const { groups, boxes, faces, gap } = farFigure(ctx, parts, budget);
   for (const [i, group] of groups.entries()) {
-    appendOutline(ctx, skin, group, boxes[i]!, faces[i]!, gap);
+    const color = regionColor(ctx, group.parts);
+    for (const wall of outlinePlan(ctx, group, boxes[i]!, faces[i]!, gap)) {
+      boxFaces(ctx, wall, color, [wall.face]);
+      bindFarVertices(ctx, skin, group.parts[0]!.driver, wall.binding);
+    }
     if (ctx.indices.length / 3 > budget) ctx.missing ??= group.parts[0]!.node.id;
   }
   return skin;
