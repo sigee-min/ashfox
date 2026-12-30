@@ -487,7 +487,7 @@ registerTest(
         'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; ${level(COAST_TERRAIN)} ${STREETS} }`,
         'a/court.ashfox': `ashfox 1 module court { import "./kit.ashfox" as k; export district bank {
           zone base { on = terrain; scale = small; density = k.inner; civic = a; at = (3b, 5b); frame = terrain; ${size} }
-          plaza a { in = base; size = (7b, 7b); at = (1b, 2b); frame = zone; style = k.yard; } } }`,
+          plaza a { in = base; size = (7b, 7b); at = (1b, 10b); frame = zone; style = k.yard; } } }`,
       });
       return readRegionalWorld(source).layOut().zones[0]!;
     };
@@ -496,7 +496,7 @@ registerTest(
       `
       zone west__base { on = ground; scale = small; density = k.inner; civic = west__a;
         at = (-3b, -3b); frame = terrain; }
-      plaza west__a { in = west__base; size = (7b, 7b); at = (2b, -2b); frame = zone; style = k.yard; }`,
+      plaza west__a { in = west__base; size = (7b, 7b); at = (10b, -2b); frame = zone; style = k.yard; }`,
     );
     assert.deepEqual(expected.bounds, { minX: -256, minZ: -256, maxX: 252, maxZ: 252 });
     for (const size of ['', 'size = (512b, 512b);']) assert.deepEqual(layout(size), expected);
