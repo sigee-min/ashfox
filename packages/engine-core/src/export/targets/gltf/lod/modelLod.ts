@@ -456,19 +456,19 @@ const reservePeaks = (parts: Region[], required: Set<string>, peaks: Set<string>
   for (const axis of axes)
     for (const side of ['min', 'max'] as const) {
       const edge = parts.filter((p) => p[side][axis] === bounds[side][axis]);
-      // Two disjoint tips both define the outline. Keep their steps
-      // separate when neither has a broader base than its height.
-      if (edge.length === 2 && !touches(edge[0]!, edge[1]!)) {
-        for (const p of edge) required.add(p.node.id);
-        if (
-          area(edge[0]!) === area(edge[1]!) &&
-          edge.every((p) => p.max[axis] - p.min[axis] >= Math.max(...sub3(p.max, p.min)))
-        )
-          for (const p of edge) peaks.add(p.node.id);
-      }
+      const pair = edge.length === 2 && !touches(edge[0]!, edge[1]!);
+      // Both separated tips contribute. Keep matching upright steps intact.
+      const upright =
+        pair &&
+        area(edge[0]!) === area(edge[1]!) &&
+        edge.every((p) => p.max[axis] - p.min[axis] >= Math.max(...sub3(p.max, p.min)));
       for (const p of edge) {
         const size = sub3(p.max, p.min);
-        if (area(p) === area(edge[0]!) && axes.every((i) => i === axis || size[i] < size[axis]))
+        if (upright) peaks.add(p.node.id);
+        if (
+          pair ||
+          (area(p) === area(edge[0]!) && axes.every((i) => i === axis || size[i] < size[axis]))
+        )
           required.add(p.node.id);
       }
     }
@@ -1068,7 +1068,7 @@ const outlineGrowth = (bounds: ModelAabb, parts: Region[]) => {
       const width = Math.max(
         ...gaps.map((gap) => Math.min(gap.max[u] - gap.min[u], gap.max[v] - gap.min[v])),
       );
-      if (width > 3 / 16) return Infinity;
+      if (Math.round(width * pixelsPerMeter(1)) > 8) return Infinity;
       if (width >= 1 / 16) growth += 16 ** 3 * excess;
     }
     growth += excess;
@@ -1206,6 +1206,18 @@ const interiorProviders = (parts: { id: string; box: ModelAabb }[], keep: Readon
   return needed;
 };
 
+const reserveOutline = (ordered: Region[], keep: Set<string>) => {
+  const projected = ordered.map((p) => ({ id: p.node.id, box: p }));
+  for (const id of interiorProviders(projected, keep)) keep.add(id);
+  // Reserve a voxel of projected area on average over the weighted views.
+  const outline = ordered.filter((p) => keep.has(p.node.id));
+  for (const p of ordered)
+    if (!keep.has(p.node.id) && outlineGain(p, outline) * 16 ** 2 > 5) {
+      keep.add(p.node.id);
+      outline.push(p);
+    }
+};
+
 const middleFigure = (
   doc: ProjectDocument,
   figure: ProjectedFigure,
@@ -1247,22 +1259,14 @@ const middleFigure = (
       valid,
     );
   let { keep, alternatives } = reserveEndpoints(required, source);
-  const projected = ordered.map((p) => ({ id: p.node.id, box: p }));
-  for (const id of interiorProviders(projected, contacts.reserve(keep))) keep.add(id);
-  // Reserve a voxel of projected area on average over the weighted views.
-  const outline = ordered.filter((p) => keep.has(p.node.id));
-  for (const p of ordered)
-    if (!keep.has(p.node.id) && outlineGain(p, outline) * 16 ** 2 > 5) {
-      keep.add(p.node.id);
-      outline.push(p);
-    }
+  reserveOutline(ordered, contacts.reserve(keep));
   let plan = compact(keep);
   // Bound exchanges to one exclusion per discretionary provider.
   for (const skip of [undefined, ...alternatives]) {
     if (plan.cost <= budget && valid(plan)) break;
     const candidate = reserveEndpoints(required, source, skip).keep;
     const next = compact(candidate);
-    if (next.cost <= budget && valid(next)) {
+    if ((next.cost <= budget || next.cost < plan.cost) && valid(next)) {
       keep = candidate;
       plan = next;
     }
