@@ -7,10 +7,12 @@
  * rising, until the sea or the reach; the seed chooses among equally low nodes, so that flat ground
  * gives no straight channel. Samples every `stride` blocks.
  */
+import { CREST_WIDTH, openGap, rimReach } from './fields';
 import { sampleBaseTicks } from './catchment';
 import { floorDiv, hashCoords } from './coords';
 import {
-  MAX_STREAM_HALF_WIDTH,
+  bankRadius,
+  type BankSection,
   groundCells,
   evalPadded,
   evalSquareRim,
@@ -25,7 +27,6 @@ import {
   WATER_OCEAN,
   type CatchmentSummary,
   type NormalizedTerrain,
-  type RegionGround,
 } from './types';
 
 interface River {
@@ -103,10 +104,54 @@ const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: nu
   return rivers;
 };
 
+// Each river crosses every outward ring once. Interpolate on that ring so
+// the next bend cannot cut back across the mouth or the preceding reach.
+function projectBank(
+  sections: Map<number, BankSection>,
+  { originX, originZ, stride, size }: StreamBuffer,
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  reach: number,
+  ring: (x: number, z: number) => number,
+) {
+  const first = (u: number, v: number, origin: number) =>
+    Math.max(0, Math.ceil((Math.min(u, v) - reach - origin) / stride));
+  const last = (u: number, v: number, origin: number) =>
+    Math.min(size - 1, Math.floor((Math.max(u, v) + reach - origin) / stride));
+  const left = first(a[0], b[0], originX),
+    right = last(a[0], b[0], originX);
+  const bottom = last(a[1], b[1], originZ);
+  const start = ring(a[0], a[1]);
+  const span = ring(b[0], b[1]) - start;
+  for (let z = first(a[1], b[1], originZ); z <= bottom; z++) {
+    const wz = originZ + z * stride;
+    for (let x = left; x <= right; x++) {
+      const wx = originX + x * stride;
+      const t = (ring(wx, wz) - start) / span;
+      if (t < 0 || t > 1) continue;
+      const u = a[0] + (b[0] - a[0]) * t;
+      const v = a[1] + (b[1] - a[1]) * t;
+      const distance = Math.hypot(wx - u, wz - v);
+      const i = z * size + x;
+      if (distance > reach || distance >= (sections.get(i)?.distance ?? Infinity)) continue;
+      sections.set(i, { distance, x: u, z: v, level: a[2] + (b[2] - a[2]) * t });
+    }
+  }
+}
+
 /** Each segment advances one grid step outward. Its two ends can jitter across the window. */
-const stampRivers = (rivers: readonly River[], s: CatchmentSummary, buffer: StreamBuffer) => {
+const stampRivers = (
+  rivers: readonly River[],
+  s: CatchmentSummary,
+  buffer: StreamBuffer,
+  meters: number,
+) => {
+  const sections = new Map<number, BankSection>();
+  const radius = bankRadius(meters);
+  const reach = radius + (rimReach(radius * meters) + CREST_WIDTH) / meters;
   const { originX: x, originZ: z, size, stride } = buffer;
   const step = s.stepBlocks;
+  const ring = (x: number, z: number) => outside(s, (x - s.originX) / step, (z - s.originZ) / step);
   const span = size * stride - 1;
   // Distances from the farthest edge of the square to each side of the node grid.
   const far = Math.max(
@@ -116,7 +161,7 @@ const stampRivers = (rivers: readonly River[], s: CatchmentSummary, buffer: Stre
     z + span - s.originZ - (s.nz - 1) * step,
   );
   const jitter = Math.floor(step / 4);
-  const margin = jitter + MAX_STREAM_HALF_WIDTH;
+  const margin = jitter + reach;
   const first = Math.max(0, Math.ceil((far - span - margin) / step) - 1);
   const last = Math.floor((far + margin) / step);
   for (const { points, flow, mouth } of rivers) {
@@ -127,22 +172,20 @@ const stampRivers = (rivers: readonly River[], s: CatchmentSummary, buffer: Stre
       const ax = points[at]!;
       const az = points[at + 1]!;
       // Skip steps that cannot get here even moving directly towards the square.
-      const gap = Math.max(x - ax, z - az, ax - x - span, az - z - span) - MAX_STREAM_HALF_WIDTH;
+      const gap = Math.max(x - ax, z - az, ax - x - span, az - z - span) - reach;
       const steps = Math.ceil((gap - 2 * jitter) / step);
       if (steps > 1) {
         i += steps - 1;
         continue;
       }
-      stampLine(
-        buffer,
-        [ax, az, points[at + 2]!],
-        [points[at + 3]!, points[at + 4]!, points[at + 5]!],
-        flow,
-        mouth,
-      );
+      const a = [ax, az, points[at + 2]!] as const;
+      const b = [points[at + 3]!, points[at + 4]!, points[at + 5]!] as const;
+      stampLine(buffer, a, b, flow, mouth);
+      projectBank(sections, buffer, a, b, reach, ring);
       i += 1;
     }
   }
+  return sections;
 };
 
 /** Within the grid as the tiles see it; beyond it only the sea, on the bilinear node contour. */
@@ -221,7 +264,7 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
     });
     const local = { ...terrain, landforms };
     const padded = evalPadded(s, local, [], square, contourOf(local, s, stride), (buffer) =>
-      stampRivers(rivers, s, buffer),
+      stampRivers(rivers, s, buffer, terrain.blockMeters),
     );
     return { band, padded };
   };
@@ -231,7 +274,7 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
     stride: number,
     shoreBlocks: number,
     column: number,
-  ): RegionGround => {
+  ) => {
     const { band, padded } = paddedAtScale(minX, minZ, stride, shoreBlocks, column, 'full');
     const { tile, minX: x0, minZ: z0, margin } = padded.samples;
     const waterDistance = waterDistances(
@@ -239,7 +282,22 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
       band,
       (x, z) => padded.waterKinds[(z + margin) * padded.size + x + margin] !== WATER_NONE,
     );
+    const gaps = new Map<number, { low: number; high: number }>();
+    if (stride === 1 && padded.gaps) {
+      const { size, heights, gaps: candidates } = padded;
+      for (const [i, gap] of candidates) {
+        const x = (i % size) - margin,
+          z = Math.floor(i / size) - margin;
+        if (x < 0 || x >= side || z < 0 || z >= side) continue;
+        const adjacent = [i - 1, i + 1, i - size, i + size].map((j) => ({
+          top: heights[j]!,
+          backing: candidates.has(j) ? -Infinity : heights[j]!,
+        }));
+        if (openGap(gap, adjacent)) gaps.set(z * side + x, gap);
+      }
+    }
     return {
+      gaps,
       tile,
       tileBlocks: side,
       minX: x0,

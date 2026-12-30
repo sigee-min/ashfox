@@ -49,7 +49,7 @@ interface Geology {
   readonly gap?: { readonly low: number; readonly high: number };
 }
 
-const surface = (cell: Geology) => cell.bedrock + cell.sediment;
+export const surface = (cell: Geology) => cell.bedrock + cell.sediment;
 
 // The axis is sampled once at resolution. Keep the earlier segment on ties.
 function sectionAt({ profile: { axis }, x, z }: TerrainSource, wx: number, wz: number) {
@@ -77,26 +77,28 @@ function sectionAt({ profile: { axis }, x, z }: TerrainSource, wx: number, wz: n
 }
 
 // Maximum lateral displacement in metres, shared with sparse span binning.
-export const rimReach = (radiusMeters: number) => Math.min(8, radiusMeters * 0.45);
+export const MAX_RIM_SHIFT = 8;
+export const rimReach = (radiusMeters: number) => Math.min(MAX_RIM_SHIFT, radiusMeters * 0.45);
+export const CREST_WIDTH = 12;
 
 // Sample on the unbroken rim. A ray across a buttress then keeps the same
 // fracture and cap, even where the valley bends or crosses a tile edge.
-function canyon(
-  s: TerrainSource,
-  cut: ReturnType<typeof sectionAt>,
+export function canyon(
+  m: number,
+  cut: Omit<ReturnType<typeof sectionAt>, 'falloff'>,
   x: number,
   z: number,
   seed: number,
   base: number,
+  { resistance, coverTicks }: Pick<TerrainSource['profile'], 'resistance' | 'coverTicks'>,
 ): Geology {
-  const m = s.preset.blockMeters;
   const depth = -cut.relief;
   const offset = (cut.radius - cut.distance) * m;
   const reach = rimReach(cut.radius * m);
   const floor = base - depth;
-  if (offset < -reach - 12 || offset > reach + 12) {
+  if (offset < -reach - CREST_WIDTH || offset > reach + CREST_WIDTH) {
     const top = offset > 0 ? floor : base;
-    return { bedrock: top, sediment: 0, hardness: s.profile.resistance, exposed: false };
+    return { bedrock: top, sediment: 0, hardness: resistance, exposed: false };
   }
   const ratio = cut.radius / (cut.distance || 1);
   const u = (cut.x + (x - cut.x) * ratio) * m;
@@ -122,7 +124,7 @@ function canyon(
     Math.round(
       Math.min(depth * 0.66, 23 * ticksPerMeter) *
         clamp01(loss) *
-        clamp01(1 + (offset + reach) / 12),
+        clamp01(1 + (offset + reach) / CREST_WIDTH),
     );
   // Recess the crest within the authored cut. Each patch can lose either
   // shelf entirely. Neither shelf changes the elevation of a rock bed.
@@ -146,12 +148,12 @@ function canyon(
     return {
       bedrock: floor + ledge,
       sediment,
-      hardness: ledge ? s.profile.resistance : 0,
+      hardness: ledge ? resistance : 0,
       exposed,
     };
   }
-  const hardness = fracture < 0.2 && upper >= s.profile.coverTicks ? 0 : s.profile.resistance;
-  const sediment = s.profile.coverTicks * (1 - hardness);
+  const hardness = fracture < 0.2 && upper >= coverTicks ? 0 : resistance;
+  const sediment = coverTicks * (1 - hardness);
   const crest = floor + relief;
   const gap =
     inset > -m && fracture > 0.45 && upper >= 5 * ticksPerMeter
@@ -167,7 +169,8 @@ function geology(s: TerrainSource, x: number, z: number, seed: number): Geology 
   const { bedrock: base, resistance: radial } = substrate(x, z, seed, s.preset);
   const { coverTicks, resistance, section } = s.profile;
   const cut = s.profile.axis.length ? sectionAt(s, x, z) : undefined;
-  if (section === 'canyon' && cut) return canyon(s, cut, x, z, seed, base);
+  if (section === 'canyon' && cut)
+    return canyon(s.preset.blockMeters, cut, x, z, seed, base, s.profile);
   const strength = cut ? Math.max(0, 1 - cut.distance / cut.radius) ** cut.falloff : 0;
   const hardness = resistance * Math.max(radial, strength);
   const sediment = coverTicks * (1 - hardness);
@@ -186,25 +189,32 @@ const neighbours = [
   [0, -1],
 ] as const;
 
+// An undercut must open to air and have solid backing behind the cap.
+export function openGap(
+  gap: NonNullable<Geology['gap']>,
+  adjacent: readonly { top: number; backing: number }[],
+) {
+  return (
+    adjacent.some((other) => other.top <= gap.low) &&
+    adjacent.some((other) => other.backing > gap.high)
+  );
+}
+
 // One simultaneous step. Each edge reserves at most one quarter of its
 // donor's cover and one eighth of the excess drop. Even four incoming
 // transfers cannot overshoot the highest donor. The halo is one cell.
 function weather(s: TerrainSource, x: number, z: number, seed: number) {
   const cell = geology(s, x, z, seed);
   if (!s.profile.erosion && !cell.gap) return cell;
-  let open = false;
-  let backed = false;
+  const adjacent = [];
   let net = 0;
   for (const [dx, dz] of neighbours) {
     const u = x + dx,
       v = z + dz;
     if (!influence(s, u, v, seed)) continue;
     const other = geology(s, u, v, seed);
-    // A notch must open to air and keep an unbroken rock face behind the cap.
-    if (cell.gap) {
-      open ||= surface(other) <= cell.gap.low;
-      backed ||= !other.gap && other.bedrock > cell.gap.high;
-    }
+    if (cell.gap)
+      adjacent.push({ top: surface(other), backing: other.gap ? -Infinity : other.bedrock });
     const drop = surface(cell) - surface(other);
     const excess = Math.abs(drop) - s.profile.reposeTicks;
     if (excess <= 0) continue;
@@ -216,7 +226,7 @@ function weather(s: TerrainSource, x: number, z: number, seed: number) {
   }
   return {
     ...cell,
-    gap: open && backed ? cell.gap : undefined,
+    gap: cell.gap && openGap(cell.gap, adjacent) ? cell.gap : undefined,
     sediment: cell.sediment + net,
   };
 }
