@@ -528,19 +528,28 @@ export class PostMotionPass {
   }
 
   private getOrCreateProxy(mesh: THREE.Mesh, src: THREE.Material): MotionProxyEntry {
-    const isSkinned = mesh instanceof THREE.SkinnedMesh ? 1 : 0;
-    const isInst = mesh instanceof THREE.InstancedMesh ? 1 : 0;
+    const isSkinned = mesh instanceof THREE.SkinnedMesh;
+    const isInst = mesh instanceof THREE.InstancedMesh;
     const key = `${src.uuid}|${isSkinned}|${isInst}`;
-    const existing = this.proxies.get(key);
-    if (existing) return existing;
-    this.trackSourceDispose(src);
+    let entry = this.proxies.get(key);
+    if (!entry) {
+      this.trackSourceDispose(src);
+      entry = this.createProxy(mesh, isSkinned, isInst);
+      this.proxies.set(key, entry);
+    }
+    const { motionMat, idMat } = entry;
+    // Raw shader programs have no side variant. Three reads culling state at draw time.
+    if (motionMat.side !== src.side) motionMat.side = idMat.side = src.side;
+    return entry;
+  }
+
+  private createProxy(mesh: THREE.Mesh, isSkinned: boolean, isInst: boolean): MotionProxyEntry {
     // Both passes read the vertex layout. Culling stays in GL state, and
     // neither instance colors nor scene lighting changes the shader.
     const motionMat = new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: this.vertMotion,
       fragmentShader: this.fragMotion,
-      side: src.side,
       depthTest: true,
       depthWrite: true,
       blending: THREE.NoBlending,
@@ -596,7 +605,6 @@ export class PostMotionPass {
       glslVersion: THREE.GLSL3,
       vertexShader: this.vertId,
       fragmentShader: this.fragId,
-      side: src.side,
       depthTest: true,
       depthWrite: true,
       blending: THREE.NoBlending,
@@ -635,9 +643,7 @@ export class PostMotionPass {
       applyIdBinding(idMat.uniforms, binding, this.fallbackTex, this.dummyBoneTex);
       idMat.uniformsNeedUpdate = true;
     };
-    const entry: MotionProxyEntry = { motionMat, idMat };
-    this.proxies.set(key, entry);
-    return entry;
+    return { motionMat, idMat };
   }
 
   prepareVariants(mesh: THREE.Mesh, materials: THREE.Material[]) {
