@@ -390,10 +390,12 @@ function compileAnchors(
     const binding = scope ?? ctx;
     const anchor = compileAnchor(binding, a, seenIds, overrides);
     const placement = a.placement;
+    if (placement && placement.kind !== 'socket')
+      anchors.push(placeAnchor(ctx, a, anchor, placement));
+    // The solved socket supplies the entry anchor of a prefab and its routing capability.
+    else if (!placement?.instance || binding.schemas.get(a.schema)?.capability?.kind !== 'entry')
+      anchors.push(anchor);
     if (placement?.instance) {
-      // The solved socket supplies the entry anchor and its routing capability.
-      if (placement.kind !== 'socket') anchors.push(placeAnchor(ctx, a, anchor, placement.frame));
-      else if (binding.schemas.get(a.schema)?.capability?.kind !== 'entry') anchors.push(anchor);
       for (let i = before; i < ctx.diagnostics.length; i++) {
         const d = ctx.diagnostics[i]!;
         ctx.diagnostics[i] = {
@@ -401,7 +403,7 @@ function compileAnchors(
           message: 'Placement ' + placement.instance.slice(0, -1) + ': ' + d.message,
         };
       }
-    } else anchors.push(anchor);
+    }
   }
   return anchors;
 }
@@ -410,13 +412,11 @@ function placeAnchor(
   ctx: ValidationContext,
   a: HookAnchorDecl,
   anchor: CompiledAnchor,
-  frame: NonNullable<HookAnchorDecl['placement']>['frame'],
+  { instance, frame }: NonNullable<HookAnchorDecl['placement']>,
 ): CompiledAnchor {
   if (
-    frame.mirrorX ||
-    a.space !== '3d' ||
-    a.parent?.kind === 'bone' ||
-    a.parent?.kind === 'surface'
+    instance &&
+    (frame.mirrorX || a.space !== '3d' || a.parent?.kind === 'bone' || a.parent?.kind === 'surface')
   )
     pushDiag(
       ctx,
@@ -425,13 +425,10 @@ function placeAnchor(
       a.span,
       a.id,
     );
-  const [x, y, z] = frame.offset;
-  const offset: Vec3 =
-    a.parent?.kind === 'room' ? ZERO3 : [x, a.parent?.kind === 'floor' ? 0 : y, z];
   return transformAnchor(anchor, {
     postTransforms: [
       { kind: 'rotate', degrees: [0, -frame.rotate, 0] },
-      { kind: 'translate', offset },
+      { kind: 'translate', offset: frame.offset },
     ],
   });
 }

@@ -1,3 +1,4 @@
+import type { HookAnchorPlacement } from '../../../hooks/contract';
 import { STD_SCHEMAS } from '../../../hooks/stdSchemas';
 import { readSocket } from '../../../project/structure/ops';
 import {
@@ -23,7 +24,7 @@ import {
   mirrorFrame,
   stepOffset,
   applyFrame,
-  applyLinear,
+  roomFrame,
   transformBlockState,
   type FrameTransform,
 } from './transform';
@@ -316,15 +317,7 @@ const resolveSocketPosition = (
   ownerPath: string,
 ): IntVec3 => {
   const room = op.room === undefined ? undefined : rooms.get(op.room);
-  if (room && at) {
-    const [sx, , sz] = applyLinear([1, 0, 1], frame);
-    const [dx, dy, dz] = applyLinear(at, frame);
-    return [
-      (sx < 0 ? room.to[0] : room.from[0]) + dx,
-      room.from[1] + dy,
-      (sz < 0 ? room.to[2] : room.from[2]) + dz,
-    ];
-  }
+  if (room && at) return applyFrame(at, roomFrame(room, frame));
   if (room && direction) return roomWallCenter(room, direction);
   if (op.room === undefined && at) return applyFrame(at, frame);
   return failEval(ownerPath, 'structure.unknown-room', `Unknown room in anchor "${op.name}"`);
@@ -432,6 +425,27 @@ const handleAnchorOp = (
     kind: connector ? 'socket' : op.op,
   });
   if (connector && op.op === 'anchor') emitSocket(ctx, op, schema);
+};
+
+/** Bind each placed anchor to its declaration and to the frame of the room or floor that holds it. */
+export const resolveAnchorPlacements = (state: EvalState): readonly HookAnchorPlacement[] => {
+  const declarations = new Map(
+    [...state.units].map(([file, { hooks }]) => [
+      file,
+      new Map([...hooks.unit.anchors, ...hooks.unit.mcBlocks].map((d) => [d.span.start.offset, d])),
+    ]),
+  );
+  return state.placedAnchors.map((placed) => {
+    const decl = declarations.get(placed.span.file)?.get(placed.span.start.offset);
+    const parent = decl?.kind === 'anchor' ? decl.parent : undefined;
+    const room = parent?.kind === 'room' ? state.rooms.get(parent.id) : undefined;
+    if (room) return { ...placed, decl, frame: roomFrame(room, placed.frame) };
+    const floor =
+      parent?.kind === 'floor' ? state.floors.find((f) => f.name === parent.id) : undefined;
+    if (!floor) return { ...placed, decl };
+    const [x, , z] = placed.frame.offset;
+    return { ...placed, decl, frame: { ...placed.frame, offset: [x, floor.y, z] } };
+  });
 };
 
 const emitSocket = (

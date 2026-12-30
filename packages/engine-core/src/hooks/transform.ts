@@ -196,12 +196,13 @@ export const buildObbFromBox = (
 
 export { obbToAabb };
 
-/** Propagate parent and post transforms onto a compiled anchor. */
+/** Propagate bone and post transforms onto a compiled anchor. Structure evaluation places the rest. */
 export const transformAnchor = (
   anchor: CompiledAnchor,
   context: HookTransformContext = {},
 ): CompiledAnchor => {
-  const xform = buildTotalAffine(anchor.parent, context);
+  const bone = anchor.parent?.kind === 'bone' ? anchor.parent : undefined;
+  const xform = buildTotalAffine(bone, context);
   const m = mulMat3(xform.linear, rotationMat3XYZ(anchor.rotation));
   return Object.freeze({
     ...anchor,

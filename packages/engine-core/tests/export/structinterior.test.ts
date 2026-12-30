@@ -6,6 +6,7 @@ import {
   parseStructureSource,
 } from '../../src';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
+import { readCell } from '../../src/compiler/structure/bricks';
 import { structureArchetype } from '../../src/export/targets/gltf/world/regional';
 import { assertValidGlb, parseGlbJson } from '../support/glb';
 import { meshVertCount, testShowcaseInteriorsInGlb } from '../support/interiorglb';
@@ -961,7 +962,7 @@ const testLoadsAndRecords = async (): Promise<void> => {
   }
 };
 
-const testPlacedAnchorsAndOpenTruss = (): void => {
+const testPlacedAnchorsAndOpenTruss = async (): Promise<void> => {
   const rules = `ashfox 1 module atelier { export schema Spot : anchor {
     field level : int = 2; field active : bool = true; field item? : asset; } }`;
   const desk = 'anchor desk : local.Spot { at = (1b,1b,0b); facing = east; level = 7; item = s; }';
@@ -1010,6 +1011,58 @@ const testPlacedAnchorsAndOpenTruss = (): void => {
     );
   }
 
+  const seat = 'anchor desk : rules.Spot { at = (3b,1b,1b); facing = east; }';
+  const housed = (ops: string) => `ashfox 1 structure target_room {
+    import "./atelier.ashfox" as rules; import "std/structure/block/solids" as s;
+    size = (18b,9b,18b); enclosure = open; palette { rock = s.block_stone; mark = s.block_bricks; }
+    anchor direct : rules.Spot { at = (2b,1b,2b); } ${ops} }`;
+  const cabin = (header: string, body = seat) => `room ${header} {
+    from = (1b,1b); size = (5b,4b); wall = rock; floor = rock; ${body} target desk { minecraft = "minecraft:stone"; } }`;
+  const turned = (header: string, turn: number, body?: string) =>
+    housed(`prefab A { box { from = (1b,0b,1b); to = (5b,2b,4b); block = rock; }
+      floor ground { at = 2b; height = 4b; repeat { axis = x; count = 1; step = 1; ${cabin(header, body)} } }
+      set { at = (4b,3b,2b); block = mark; } } place A { at = (9b,0b,9b); rotate = ${turn}; }`);
+  for (const [header, turn, normal] of [
+    ['hall', 0, [1, 0, 0]],
+    ['hall', 90, [0, 0, 1]],
+    ['hall : std.courtyard', 180, [-1, 0, 0]],
+    ['hall : std.courtyard', 270, [0, 0, -1]],
+  ] as const) {
+    const placed = compileUser(turned(header, turn), undefined, rules);
+    const { states, voxels } = placed.grid;
+    const mark = states.findIndex((s) => s.block === 'bricks');
+    const cell = Array.from({ length: 18 * 9 * 18 }, (_, i) => i).find(
+      (i) => readCell(voxels, i) === mark,
+    )!;
+    const at = [(cell % 18) - 9, Math.floor(cell / 324), (Math.floor(cell / 18) % 18) - 9];
+    const regional = await structureArchetype(placed, {}).fragments[0]!.encode([0, 1, 2], false);
+    for (const bytes of [buildStructureGlbBytes(placed), regional.bytes]) {
+      const doc = parseGlbJson<GltfDocument>(bytes);
+      const id = 'A_1.repeat_1.desk';
+      const anchor = doc.extras!.ashfox!.hooks!.anchors.find((a) => a.id === id)!;
+      assert.deepEqual([anchor.position, anchor.normal, anchor.room], [at, normal, 'hall'], header);
+      assert.equal(anchor.mcBlock, 'minecraft:stone');
+      assert.deepEqual(doc.nodes.find((n) => n.name === 'anchor_' + id)!.translation, at);
+    }
+  }
+  const cellar = `floor low { at = -4b; height = 4b; ${cabin('hall : std.courtyard')} }
+    set { at = (4b,-3b,2b); block = mark; }`;
+  assert.deepEqual(
+    compileUser(housed(cellar), undefined, rules).hooks!.anchors.map((a) => [a.id, a.position]),
+    [
+      ['desk', [-5, -3, -7]],
+      ['direct', [-7, 1, -7]],
+    ],
+  );
+  for (const [body, code] of [
+    [seat.replace('Spot', 'Missing'), 'hooks.unknown-schema'],
+    [seat + seat, 'hooks.duplicate-id'],
+  ] as const) {
+    const result = compileFiles(turned('hall : std.courtyard', 90, body), undefined, rules);
+    const fault = !result.ok && result.diagnostics.find((d) => d.code === code);
+    assert.ok(fault && fault.file?.endsWith('target_room.ashfox') && fault.message.includes('A_1'));
+  }
+
   const product = compileInterior(
     `ashfox 1\nstructure truss_probe { size = (11b, 8b, 9b); palette { wall = stone_bricks; floor = oak_planks; door = oak_door(facing = south, half = lower, hinge = left, open = false); } floor ground { at = 0b; height = 7b; room hall { from = (1b, 1b); size = (9b, 7b); kind = hall; wall = wall; floor = floor; ceiling = floor; interior { dna { arch = rustic; } architecture { ceiling = open_truss; } } } facade hall.south { door { at = center; size = (1b, 2b); block = door; } } } }`,
   );
@@ -1020,7 +1073,7 @@ const testPlacedAnchorsAndOpenTruss = (): void => {
 registerTest(
   (async () => {
     testInteriorTargetValidation();
-    testPlacedAnchorsAndOpenTruss();
+    await testPlacedAnchorsAndOpenTruss();
     await testLoadsAndRecords();
     await testOrthogonalShellAndLosslessInteriorSplit();
     await testShowcaseInteriorsInGlb(showcaseEntryNames('structures'));

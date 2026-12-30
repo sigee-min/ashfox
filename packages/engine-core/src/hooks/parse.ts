@@ -59,34 +59,32 @@ const skipOptionalImportParams = (state: ParseState, fallbackEnd: ReturnType<typ
 
 type HostState = ParseState & Pick<HookParseOptions, 'structure'>;
 
-const nestedStructureHook = (state: ParseState) => {
-  const name = peek(state).value;
-  return name === 'anchor'
-    ? peek(state, 2).value === ':'
-    : (name === 'room' || name === 'floor' || name === 'target') && peek(state, 2).value === '{';
-};
+/** A keyword before a name opens a declaration. Before `=` it is a property. */
+const declares = (state: ParseState, ...keywords: readonly string[]) =>
+  keywords.includes(peek(state).value) && peek(state, 1).kind === 'identifier';
 
 const skipHostStatement = (state: HostState): void => {
   const first = peek(state);
-  if (first.value === 'floor' || first.value === 'room') {
+  if (declares(state, 'floor', 'room')) {
     const kind = take(state).value as 'floor' | 'room';
-    const idTok = peek(state);
-    if (idTok.kind === 'identifier' && peek(state, 1).value === '{') {
+    const id = take(state).value;
+    if (peek(state).value === ':') {
       take(state);
-      state.parentStack.push(Object.freeze({ kind, id: idTok.value }));
-      take(state, '{');
-      while (peek(state).kind !== 'eof' && peek(state).value !== '}') {
-        readHookStatement(state, () => parseStatement(state));
-      }
-      if (peek(state).value === '}') take(state, '}');
-      state.parentStack.pop();
-      return;
+      readQualified(state, 'schema id');
     }
+    take(state, '{');
+    state.parentStack.push(Object.freeze({ kind, id }));
+    while (peek(state).kind !== 'eof' && peek(state).value !== '}') {
+      readHookStatement(state, () => parseStatement(state));
+    }
+    if (peek(state).value === '}') take(state, '}');
+    state.parentStack.pop();
+    return;
   }
   const group = state.structure && ['prefab', 'repeat', 'mirror'].includes(first.value);
   let depth = 0;
   while (peek(state).kind !== 'eof') {
-    if (group && depth > 0 && nestedStructureHook(state)) {
+    if (group && depth > 0 && declares(state, 'anchor', 'floor', 'room', 'target')) {
       const nested = { ...state, unitKind: 'structure' as const };
       readHookStatement(nested, () => parseStatement(nested));
       state.offset = nested.offset;
