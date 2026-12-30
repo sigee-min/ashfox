@@ -69,7 +69,6 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         const hidden: any[] = [];
         const isolate = () => w.root.traverse((o: any) => { if (o.parent !== props && o.isMesh && !o.name.startsWith('ashfox') && o.material.name !== 'voxel_ground') { o.visible = false; hidden.push(o); } });
         const props = new THREE.Group(), tP = tex([220,180,140,255,235,200,160,255,210,170,130,255,225,190,150,255]), tL = tex([40,160,50,255,40,160,50,255,40,160,50,255,40,160,50,255]);
-        isolate();
         const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, cs = false, rs = false, rx = 0) => { const o = new THREE.Mesh(g, m); o.position.set(lamp.x + x, lamp.y + y, lamp.z + z); o.rotation.x = rx; o.castShadow = cs; o.receiveShadow = rs; props.add(o); };
         add(new THREE.PlaneGeometry(6, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, map: tP, roughness: 0.9 }), 0, -2.5, 0, false, true, -Math.PI / 2);
         add(new THREE.BoxGeometry(0.8, 0.3, 2), new THREE.MeshStandardMaterial({ color: 0x222222 }), 0.9, -1.2, 0, true);
@@ -86,6 +85,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         });
         // Bright lamps can give different readings across the plane even without a shadow.
         const capture = () => {
+          hidden.length = 0; isolate();
           const px = draw();
           if (night) eq(s.getObjectByProperty('isPointLight', true)?.shadow.intensity, 1, id + ' complete point shadow');
           return px;
@@ -114,7 +114,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
             const hit = w.spatial.query({ origin: [x + 0.5, y + 3, z + 0.5], probe: { kind: 'point' }, path: { kind: 'ground', travel: 6 }, layers: ['terrain'], limit: 1 });
             eq(hit.hits[0]?.point[1], y + 2, 'edited collision');
           }
-          if (!rest) await wait(10); hidden.length = 0; isolate(); if (detach) w.atmosphere?.setEnabled(true);
+          if (!rest) await wait(10); if (detach) w.atmosphere?.setEnabled(true);
           while (gl.getError() !== 0) {} let drawErrs = 0, tdErrs = 0, uploads = 0;
           const oDraw = gl.drawElements.bind(gl), oDel = delFns.map((k) => [k, (gl as any)[k].bind(gl)] as const);
           for (const [k, fn] of oDel) (gl as any)[k] = (...a: any[]) => { const out = fn(...a); if (gl.getError()) tdErrs++; return out; }; gl.drawElements = (...a: any[]) => { const out = oDraw(...a); if (gl.getError()) drawErrs++; return out; };
