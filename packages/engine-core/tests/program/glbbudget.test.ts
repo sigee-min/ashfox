@@ -1,3 +1,4 @@
+import { parseGlb, readAccessor, type GlbDoc } from '../support/glb';
 import assert from 'node:assert/strict';
 import { testStructureCatalog } from '../support/look';
 import { compileDirectoryWorkspace } from '../support/camera';
@@ -38,12 +39,12 @@ assert.equal(
 const { cfg, files } = loadSlicedShowcaseWorkspace({
   models: ['clockwork_tram'],
 });
-const compile = (profile = 'prop', bone = 'body') =>
+const compile = (profile = 'prop', bone = 'body', slabs = '') =>
   compileDirectoryWorkspace(
     cfg,
     files.map(({ path, source }) => ({
       path,
-      source: source.replace(
+      source: source.replace('bone root{', 'bone root{' + slabs).replace(
         'settings { density = 16; forward = north; profile = prop; crowd = true; }',
         `volume deck : std.hitbox { bone=${bone};from=(-6u,0u,-11u);to=(6u,1u,11u);damage_mult=1;}
 settings {density=16;forward=north;profile=${profile};budget_profile=vehicle;}`,
@@ -157,4 +158,61 @@ registerTest(
     assert.ok(evaluateGlbPerformance(bytes, b).passed);
   }),
 );
+for (const gap of [0, 2]) {
+  const slabs = Array.from(
+    { length: 44 },
+    (_, i) => `cube slab${i}{at=(20u,${i * (4 + gap)}u,0);size=(12u,4u,20u);surface=finish.sill;}`,
+  ).join(' ');
+  const result = compile('prop', 'body', slabs);
+  assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.diagnostics));
+  const [model] = result.products;
+  assert.ok(model?.kind === 'model');
+  const emit = () => exportModelProductToGlb(model);
+  if (gap) registerTest(assert.rejects(emit, /LOD2.*requires.*512/));
+  else
+    registerTest(
+      emit().then(({ bytes }) => {
+        const { doc, bin } = parseGlb<GltfDocument & GlbDoc>(bytes);
+        const tiers = [0, 1, 2].map((tier) => {
+          const n = doc.nodes.find((n) => n.extras?.ashfoxTier === tier)!;
+          const { joints, inverseBindMatrices } = doc.skins![n.skin!]!;
+          const body = joints.findIndex((i) => doc.nodes[i]!.name === 'body');
+          const bind = readAccessor(doc, bin, inverseBindMatrices!).subarray(16 * body);
+          const posts = new Set<number>(),
+            drivers = new Set<number>();
+          for (const { indices, attributes } of doc.meshes[n.mesh!]!.primitives) {
+            const ids = readAccessor(doc, bin, indices!);
+            const weights = readAccessor(doc, bin, attributes.WEIGHTS_0!);
+            const bones = readAccessor(doc, bin, attributes.JOINTS_0!);
+            const pos = readAccessor(doc, bin, attributes.POSITION);
+            const at = (j: number, k: number) =>
+              Math.round(16 * (pos[3 * j + k]! * bind[k * 5]! + bind[12 + k]!));
+            for (let i = 0; i < ids.length; i += 3) {
+              const tri = ids.subarray(i, i + 3),
+                j = ids[i]!;
+              if (weights[4 * j]) drivers.add(joints[bones[4 * j]!]!);
+              if (bones[4 * j] !== body) continue;
+              // Each corner must bridge the sill and roof inside its own one-unit footprint.
+              const x = Math.sign(at(j, 0)),
+                z = Math.sign(at(j, 2));
+              const ys = tri.map((v) => at(v, 1));
+              if (
+                ys.includes(5) &&
+                ys.includes(11) &&
+                tri.every(
+                  (v) =>
+                    Math.abs(x * at(v, 0) - 5.5) === 0.5 && Math.abs(z * at(v, 2) - 9.5) === 0.5,
+                )
+              )
+                posts.add(x * 2 + z);
+            }
+          }
+          assert.equal(posts.size, 4, `LOD${tier} corner posts`);
+          return drivers;
+        });
+        for (const tier of tiers.slice(1)) assert.deepEqual(tier, tiers[0]);
+        assert.ok(evaluateGlbPerformance(bytes, b).passed);
+      }),
+    );
+}
 console.log('glb budget gate tests ok');
