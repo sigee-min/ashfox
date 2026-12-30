@@ -44,13 +44,7 @@ import {
 import { obbsTouchWithin } from '../../../../audit/model/shearedBox';
 import { worldAabbFromBasis } from '../../../../math/obb';
 import { IDENTITY_WORLD, type WorldPose } from '../../../../animation/worldPose';
-import {
-  mulMat3Vec3,
-  applyAffine3,
-  invertAffineMat4,
-  transformPointMat4,
-  type Mat4,
-} from '../../../../math/affine';
+import { invertAffineMat4, transformPointMat4, type Mat4 } from '../../../../math/affine';
 import {
   findDrivingJointId,
   primitiveDataForGltfNode,
@@ -546,32 +540,82 @@ const contactShape = (
 type Links = Map<string, string[]>;
 // A basis vector is a half edge. Keep flush contacts through inverse-bind rounding.
 const half: Vec3 = [1 + 1e-7, 1 + 1e-7, 1 + 1e-7];
-const contactBox = (shape: ContactShape, poses: ReadonlyMap<string, WorldPose>) => {
-  const { joint, id } = shape;
-  const pose = poses.get(joint) ?? IDENTITY_WORLD;
-  const center = applyAffine3(pose, shape.center);
-  const ax = mulMat3Vec3(pose.linear, shape.ax),
-    ay = mulMat3Vec3(pose.linear, shape.ay),
-    az = mulMat3Vec3(pose.linear, shape.az);
-  const { aabbMin, aabbMax } = worldAabbFromBasis(center, ax, ay, az, half);
-  return {
-    id,
-    joint,
-    obb: { center, ax, ay, az, half, aabbMin, aabbMax },
-    min: aabbMin,
-    max: aabbMax,
+// Reuse one set of world vectors per part throughout the sweep. Neither
+// the rigid links nor the sampled pair results retain these scratch boxes.
+const contactBox = (shape: ContactShape) => {
+  const copy = (v: Vec3): [number, number, number] => [...v];
+  const obb = {
+    center: copy(shape.center),
+    ax: copy(shape.ax),
+    ay: copy(shape.ay),
+    az: copy(shape.az),
+    half,
+    ...worldAabbFromBasis(shape.center, shape.ax, shape.ay, shape.az, half),
   };
+  return { shape, id: shape.id, joint: shape.joint, obb, min: obb.aabbMin, max: obb.aabbMax };
+};
+const poseContact = (box: ReturnType<typeof contactBox>, pose: WorldPose) => {
+  const { shape, obb } = box;
+  const { linear, pos } = pose;
+  for (const i of axes) {
+    const x = linear[i],
+      y = linear[i + 3]!,
+      z = linear[i + 6]!;
+    const project = (v: Vec3) => x * v[0] + y * v[1] + z * v[2];
+    obb.center[i] = pos[i] + project(shape.center);
+    obb.ax[i] = project(shape.ax);
+    obb.ay[i] = project(shape.ay);
+    obb.az[i] = project(shape.az);
+  }
+  const bounds = worldAabbFromBasis(obb.center, obb.ax, obb.ay, obb.az, half);
+  box.min = obb.aabbMin = bounds.aabbMin;
+  box.max = obb.aabbMax = bounds.aabbMax;
+};
+
+// Refits retain the same shape object for every unchanged part. A pair's
+// SAT result at a sample is independent of the proposed spanning forest.
+const sampledContacts = (samples: Projection['samples']) => {
+  const pairs = new WeakMap<ContactShape, WeakMap<ContactShape, Int8Array>>();
+  return (
+    index: number,
+    left: ReturnType<typeof contactBox>,
+    right: ReturnType<typeof contactBox>,
+  ) => {
+    const a = left.shape,
+      b = right.shape;
+    let row = pairs.get(a);
+    if (!row) pairs.set(a, (row = new WeakMap()));
+    let hits = row.get(b);
+    if (!hits) row.set(b, (hits = new Int8Array(samples.length)));
+    if (!hits[index]) hits[index] = obbsTouchWithin(left.obb, right.obb, 0) ? 1 : -1;
+    return hits[index] === 1;
+  };
+};
+const jointRuns = (boxes: ReturnType<typeof contactBox>[], sorted: number[]) => {
+  const size = boxes.length;
+  // Rigid contacts are already resolved. Jump over a whole run of
+  // boxes on the same joint without changing the order of crossing edges.
+  const nextJoint = new Int32Array(size);
+  for (let k = size - 1; k >= 0; k--)
+    nextJoint[k] =
+      k + 1 < size && boxes[sorted[k]!]!.joint === boxes[sorted[k + 1]!]!.joint
+        ? nextJoint[k + 1]!
+        : k + 1;
+  return nextJoint;
 };
 
 const crossingEdges = (
-  shapes: ContactShape[],
+  boxes: ReturnType<typeof contactBox>[],
   roots: number[],
   sorted: number[],
   poses: ReadonlyMap<string, WorldPose>,
+  index: number,
+  touchesAt: ReturnType<typeof sampledContacts>,
 ) => {
-  const size = shapes.length;
-  const boxes = shapes.map((s) => contactBox(s, poses));
+  const size = boxes.length;
+  for (const box of boxes) poseContact(box, poses.get(box.joint) ?? IDENTITY_WORLD);
   sorted.sort((i, j) => boxes[i]!.min[0] - boxes[j]!.min[0]);
+  const nextJoint = jointRuns(boxes, sorted);
   const pairs: number[] = [];
   const deferred: number[] = [];
   const parent = roots.slice();
@@ -582,26 +626,24 @@ const crossingEdges = (
   const connectPair = (i: number, j: number) => {
     const u = root(i),
       v = root(j);
-    if (u === v || !obbsTouchWithin(boxes[i]!.obb, boxes[j]!.obb, 0)) return;
+    if (u === v || !touchesAt(index, boxes[i]!, boxes[j]!)) return;
     parent[v] = u;
     pairs.push(Math.min(i, j) * size + Math.max(i, j));
   };
   for (let k = 0; k < size; k++) {
     const i = sorted[k]!,
       a = boxes[i]!;
-    for (let l = k + 1; l < size; l++) {
+    for (let l = nextJoint[k]!; l < size; l++) {
       const j = sorted[l]!,
         b = boxes[j]!;
       if (a.max[0] < b.min[0]) break;
-      if (
-        a.joint === b.joint ||
-        a.max[1] < b.min[1] ||
-        a.min[1] > b.max[1] ||
-        a.max[2] < b.min[2] ||
-        a.min[2] > b.max[2]
-      )
+      if (a.joint === b.joint) {
+        l = nextJoint[l]! - 1;
         continue;
-      if (shapes[i]!.driver === shapes[j]!.driver) connectPair(i, j);
+      }
+      if (a.max[1] < b.min[1] || a.min[1] > b.max[1] || a.max[2] < b.min[2] || a.min[2] > b.max[2])
+        continue;
+      if (a.shape.driver === b.shape.driver) connectPair(i, j);
       else deferred.push(i * size + j);
     }
   }
@@ -613,13 +655,17 @@ const crossingEdges = (
 
 // Collect contacts in the joint frame once. Only cross-frame edges can
 // vary with a pose. Key the graph by those edges before copying adjacency.
-const contactGraph = (shapes: ContactShape[]) => {
+const contactGraph = (
+  shapes: ContactShape[],
+  samples: Projection['samples'],
+  touchesAt: ReturnType<typeof sampledContacts>,
+) => {
   const rigid: Links = new Map(shapes.map((s) => [s.id, []]));
   const link = (links: Links, a: string, b: string) => {
     links.get(a)!.push(b);
     links.get(b)!.push(a);
   };
-  const local = shapes.map((s) => contactBox(s, new Map()));
+  const local = shapes.map(contactBox);
   for (const [i, j] of neighbours(
     local,
     0,
@@ -631,8 +677,8 @@ const contactGraph = (shapes: ContactShape[]) => {
   const ids = new Map(shapes.map((s, i) => [s.id, i]));
   const roots = shapes.map((s) => ids.get(labels.get(s.id) ?? s.id)!);
   const sorted = shapes.map((_, i) => i);
-  const edges = (poses: ReadonlyMap<string, WorldPose>) =>
-    crossingEdges(shapes, roots, sorted, poses);
+  const edges = (index: number) =>
+    crossingEdges(local, roots, sorted, samples[index]!.poses, index, touchesAt);
   const adjacency = (pairs: number[], internal: boolean) => {
     const links: Links = new Map();
     for (const [id, neighbors] of rigid) links.set(id, neighbors.slice());
@@ -701,7 +747,7 @@ const joinComponents = (links: Links, labels: Map<string, string>, keep: Set<str
 
 interface ContactSample {
   constraints: { internal: boolean; links: Links; labels: Map<string, string> }[];
-  poses: ReadonlyMap<string, WorldPose>[];
+  poses: number[];
 }
 const matchesPose = (
   kept: ReadonlySet<string>,
@@ -731,20 +777,21 @@ const matchesPose = (
 const figureContacts = (shapes: Map<string, ContactShape>, samples: Projection['samples']) => {
   const source = [...shapes.values()];
   const all = new Set(shapes.keys());
-  const original = contactGraph(source);
+  const touchesAt = sampledContacts(samples);
+  const original = contactGraph(source, samples, touchesAt);
   const graphs = new Map<string, ContactSample>();
   const modes = new Set(source.map((p) => p.driver)).size > 1 ? [true, false] : [false];
-  for (const { poses } of samples) {
-    const pairs = original.edges(poses);
+  for (const index of samples.keys()) {
+    const pairs = original.edges(index);
     const key = pairs.join();
     const graph = graphs.get(key);
-    if (graph) graph.poses.push(poses);
+    if (graph) graph.poses.push(index);
     else {
       const constraints = modes.map((internal) => {
         const links = original.adjacency(pairs, internal);
         return { internal, links, labels: components(links, all) };
       });
-      graphs.set(key, { constraints, poses: [poses] });
+      graphs.set(key, { constraints, poses: [index] });
     }
   }
   const reserve = (keep: Set<string>) => {
@@ -758,7 +805,7 @@ const figureContacts = (shapes: Map<string, ContactShape>, samples: Projection['
   };
   const matches = (selected: Map<string, ContactShape>) => {
     const kept = new Set(selected.keys());
-    const changed = contactGraph([...selected.values()]);
+    const changed = contactGraph([...selected.values()], samples, touchesAt);
     for (const sample of graphs.values()) if (!matchesPose(kept, sample, changed)) return false;
     return true;
   };
@@ -800,13 +847,7 @@ const splitPolygon = (polygon: Corner[], origin: Vec3, inward: Vec3) => {
   return { inside, outside };
 };
 
-const restFace = (
-  prim: GltfPrimitiveData,
-  world: Mat4,
-  id: string,
-  index: number,
-  parent: string,
-) => {
+const restFace = (prim: GltfPrimitiveData, world: Mat4, id: string, index: number) => {
   const points = Array.from({ length: prim.positions.length / 3 }, (_, i) =>
     transformPointMat4(world, [
       prim.positions[3 * i]!,
@@ -820,7 +861,6 @@ const restFace = (
   const plane = [...normal, dot3(origin, normal)].map((x) => Math.round(x * 1e7)).join();
   return {
     id,
-    parent,
     index,
     points,
     normal,
@@ -863,35 +903,55 @@ const fragment = (prim: GltfPrimitiveData, polygon: Corner[]): GltfPrimitiveData
 
 // Only a closed opaque solid on the same joint can hide a face throughout motion.
 const buriedFace = (face: RestFace, bodies: RestFace[][]) =>
-  bodies.some(
-    (body) =>
-      body[0]!.id !== face.id &&
-      body.every(
-        (side) =>
-          side.plane !== face.plane &&
-          face.points.every((p) => dot3(sub3(p, side.points[0]!), side.normal) <= 1e-10),
-      ),
+  bodies.some((body) =>
+    body.every(
+      (side) =>
+        side.plane !== face.plane &&
+        face.points.every((p) => dot3(sub3(p, side.points[0]!), side.normal) <= 1e-10),
+    ),
   );
 
-const clipFaces = (parts: { node: SceneNode; faces: RestFace[]; solid: boolean }[]) => {
+type RestPart = { node: SceneNode; faces: RestFace[]; solid: boolean };
+const nearbyBodies = (parts: RestPart[]) => {
   const bodies = new Map<string, RestFace[][]>();
-  for (const { node, faces, solid } of parts) {
-    if (!solid) continue;
-    const list = bodies.get(node.parentId!) ?? [];
-    list.push(faces);
-    bodies.set(node.parentId!, list);
+  const addBody = (i: number, j: number) => {
+    const { node } = parts[i]!,
+      other = parts[j]!;
+    if (!other.solid || node.parentId !== other.node.parentId) return;
+    const row = bodies.get(node.id) ?? [];
+    row.push(other.faces);
+    bodies.set(node.id, row);
+  };
+  for (const [i, j] of neighbours(
+    parts.map((p) => envelope(p.faces)),
+    0,
+    touches,
+  )) {
+    addBody(i, j);
+    addBody(j, i);
   }
-  const faces = parts.flatMap((p) => p.faces);
-  // Smaller faces own the overlap. Stable order breaks equal-area ties.
-  const planes = new Map<string, RestFace[]>();
+  return bodies;
+};
+
+const clipFaces = (parts: RestPart[]) => {
+  const bodies = nearbyBodies(parts);
+  // Sweep in space, then apply cuts in stable area order. Smaller faces
+  // own the overlap, including when two faces belong to one part.
+  const faces = parts.flatMap((p) => p.faces).sort((a, b) => a.area - b.area);
+  const covers = new Map<number, number[]>();
+  for (const [i, j] of neighbours(faces, 0, (a, b) => a.plane === b.plane && touches(a, b))) {
+    const index = Math.max(i, j);
+    const row = covers.get(index) ?? [];
+    row.push(Math.min(i, j));
+    covers.set(index, row);
+  }
   const cuts = new Map<string, Map<number, Corner[][]>>();
-  for (const face of faces.sort((a, b) => a.area - b.area)) {
-    const plane = planes.get(face.plane) ?? [];
-    let pieces: Corner[][] | undefined = buriedFace(face, bodies.get(face.parent) ?? [])
+  for (const [index, face] of faces.entries()) {
+    let pieces: Corner[][] | undefined = buriedFace(face, bodies.get(face.id) ?? [])
       ? []
       : undefined;
-    for (const other of plane) {
-      if (!touches(face, other)) continue;
+    for (const i of covers.get(index)?.sort((a, b) => a - b) ?? []) {
+      const other = faces[i]!;
       const original = pieces ?? [
         face.points.map((point, i) => ({
           point,
@@ -901,8 +961,6 @@ const clipFaces = (parts: { node: SceneNode; faces: RestFace[]; solid: boolean }
       const next: Corner[][] = original.flatMap((p) => cutPolygon(p, other));
       if (next.length !== original.length || next.some((p, i) => p !== original[i])) pieces = next;
     }
-    plane.push(face);
-    planes.set(face.plane, plane);
     if (pieces) {
       const row = cuts.get(face.id) ?? new Map<number, Corner[][]>();
       row.set(face.index, pieces);
@@ -944,13 +1002,11 @@ const prepareFigurePart = (
   doc: ProjectDocument,
   worlds: ModelBoundsAnalysis['worlds'],
   geometry: ReturnType<typeof projectedGeometry>,
+  isOpaque: ReturnType<typeof createFaceOpacityCheck>,
 ) => {
-  const isOpaque = createFaceOpacityCheck(doc);
   return (node: SceneNode, opts: GltfGeometryOptions) => {
     const prims = primitiveDataForGltfNode(doc, node, opts);
-    const faces = prims.map((p, i) =>
-      restFace(p, worlds.get(node.id)!, node.id, i, node.parentId!),
-    );
+    const faces = prims.map((p, i) => restFace(p, worlds.get(node.id)!, node.id, i));
     const solid =
       faces.length === 6 &&
       (node.kind === 'cube' || node.kind === 'taper') &&
@@ -978,10 +1034,13 @@ const figureMeasure = (
   { project, capacity, parts }: ProjectedFigure,
 ) => {
   const geometry = projectedGeometry(worlds, project, parts);
-  const prepare = prepareFigurePart(doc, worlds, geometry);
+  const isFaceOpaque = createFaceOpacityCheck(doc);
+  const prepare = prepareFigurePart(doc, worlds, geometry, isFaceOpaque);
   const cache = new Map<string, Map<string, ReturnType<typeof prepare>>>();
   return (selected: Map<string, SceneNode>, source = false) => {
-    const occ = compileOpaqueCubeFaceOcclusion(retainedPartsDocument(doc, selected));
+    const occ = compileOpaqueCubeFaceOcclusion(retainedPartsDocument(doc, selected), {
+      isFaceOpaque,
+    });
     const opts = lodGeometryOptions(occ);
     const covered = new Uint8Array(capacity);
     const providers = new Map<string, number[]>();
@@ -1413,20 +1472,35 @@ const coversEndpoints = (source: Uint8Array, selected: Uint8Array) => {
   return true;
 };
 
+// A run between consecutive snapped edges has identical occupancy in
+// every selection. One cell represents the run without changing connectivity.
+const outlineCells = (parts: ModelAabb[]) => {
+  const bounds = envelope(parts);
+  const grid = { min: bounds.min, sides: [0, 1] as const, scale: pixelsPerMeter(1) * 2 };
+  const { x1, y1 } = cellRect(grid, bounds);
+  const rects = parts.map((p) => cellRect(grid, p));
+  const ranks = (values: number[]) =>
+    new Map([...new Set(values)].sort((a, b) => a - b).map((v, i) => [v, i]));
+  const x = ranks([x1 + 1, ...rects.flatMap((r) => [r.x0, r.x1])]);
+  const y = ranks([y1 + 1, ...rects.flatMap((r) => [r.y0, r.y1])]);
+  const cells = new Map(
+    parts.map((p, i) => {
+      const r = rects[i]!;
+      return [p, { x0: x.get(r.x0)!, x1: x.get(r.x1)!, y0: y.get(r.y0)!, y1: y.get(r.y1)! }];
+    }),
+  );
+  return { width: x.size - 1, height: y.size - 1, cells };
+};
+
 // Flood unoccupied cells from the exterior and every source opening.
 // What remains is background that the proposed tier alone exposes.
 const exposedCells = (parts: (ModelAabb & { id: string })[], keep: ReadonlySet<string>) => {
-  const bounds = envelope(parts);
-  const sides = [0, 1] as const;
-  const grid = { min: bounds.min, sides, scale: pixelsPerMeter(1) * 2 };
-  const { x1, y1 } = cellRect(grid, bounds);
-  const width = x1 + 1;
-  const view = { ...grid, width };
-  const source = new Uint8Array(width * (y1 + 1));
+  const { width, height, cells } = outlineCells(parts);
+  const source = new Uint8Array(width * height);
   const solid = new Uint8Array(source.length);
   for (const part of parts) {
-    paint(view, source, part);
-    if (keep.has(part.id)) paint(view, solid, part);
+    paintRect(width, source, cells.get(part)!);
+    if (keep.has(part.id)) paintRect(width, solid, cells.get(part)!);
   }
   const queue = new Uint32Array(source.length);
   let size = 0;
@@ -1444,11 +1518,11 @@ const exposedCells = (parts: (ModelAabb & { id: string })[], keep: ReadonlySet<s
       }
   }
   return (part: ModelAabb) => {
-    const { x0, x1, y0, y1 } = cellRect(view, part);
+    const { x0, x1, y0, y1 } = cells.get(part)!;
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++)
         if (!solid[y * width + x]) {
-          paint(view, solid, part);
+          paintRect(width, solid, cells.get(part)!);
           return true;
         }
     }
@@ -2217,6 +2291,8 @@ const fillWalls = (
   projection: Projection | undefined,
   budget: number,
 ) => {
+  const limit = Math.min(budget, MODEL_LOD.maxLod2Triangles);
+  if (2 * walls + 2 > limit) return;
   const score = (i: number, face: CubeFaceDirection, size: number) => {
     if (!projection) return size;
     const joint = groups[i]!.parts[0]!.binding;
@@ -2242,15 +2318,10 @@ const fillWalls = (
     for (const face of vertical)
       if (!faces[i]!.includes(face)) choices.push(choice(i, face, -1, 0));
   }
-  spendOutline(
-    { cost: 2 * walls },
-    choices,
-    Math.min(budget, MODEL_LOD.maxLod2Triangles),
-    (p, { i, face }) => {
-      faces[i]!.push(face);
-      return { cost: p.cost + 2 };
-    },
-  );
+  spendOutline({ cost: 2 * walls }, choices, limit, (p, { i, face }) => {
+    faces[i]!.push(face);
+    return { cost: p.cost + 2 };
+  });
 };
 
 const figureFaces = (
@@ -2607,8 +2678,14 @@ const paint = (
   cells: Uint8Array,
   box: ModelAabb,
 ) => {
-  const { x0, x1, y0, y1 } = cellRect(view, box);
-  for (let y = y0; y < y1; y++) cells.fill(1, y * view.width + x0, y * view.width + x1);
+  paintRect(view.width, cells, cellRect(view, box));
+};
+const paintRect = (
+  width: number,
+  cells: Uint8Array,
+  { x0, x1, y0, y1 }: ReturnType<typeof cellRect>,
+) => {
+  for (let y = y0; y < y1; y++) cells.fill(1, y * width + x0, y * width + x1);
 };
 
 // Mark the inside of an empty run between two solids. Small steps may close

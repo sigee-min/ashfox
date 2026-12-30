@@ -905,6 +905,35 @@ const projectionLoss = (
   }
 };
 
+const projectFrames = (
+  sequence: { near: ModelAabb; pose: WorldPose; offset: number }[],
+  points: Float64Array,
+  tier: 1 | 2,
+  figure: boolean,
+) => {
+  const covered: number[] = [];
+  const ppm = pixelsPerMeter(tier);
+  const figureTier = figure ? tier : undefined;
+  let score = 0;
+  for (const { near, pose, offset } of sequence) {
+    const box = posedBox(points, pose);
+    if (tier === 2) {
+      const x = ((box.max[0] - box.min[0]) * ppm) / 16;
+      const y = ((box.max[1] - box.min[1]) * ppm) / 16;
+      const z = ((box.max[2] - box.min[2]) * ppm) / 16;
+      score = Math.max(score, x * y + y * z + z * x);
+    }
+    for (let i = 0; i < 3; i++) {
+      const axis = endpointError(near, box, i, figureTier);
+      if (!axis) continue;
+      const { lo, hi, limit } = axis;
+      if (lo <= limit) covered.push(offset + 2 * i);
+      if (hi <= limit) covered.push(offset + 2 * i + 1);
+    }
+  }
+  return { ends: covered, score };
+};
+
 // Score pre-weld parts against the indexed near mesh. A rigid attachment
 // moves with its own joint even when several joints share one silhouette.
 const outlineProjection = (compiled: BoundGltf, doc: ProjectDocument, analysis: LodAnalysis) => {
@@ -919,29 +948,31 @@ const outlineProjection = (compiled: BoundGltf, doc: ProjectDocument, analysis: 
     original: posedBounds(source, poses, chains),
   }));
   const drivers = [...new Set([...chains.values()].map((c) => c.driver))];
-  const tierFor = (tier: 1 | 2) => (analysis.regions ? tier : undefined);
-  const project = (joint: string, vertices: Vec3[], tier: 1 | 2 = 1) => {
+  // Every part on a joint sees the same sequence of near bounds and
+  // transforms. Index it once, retaining original sample offsets.
+  const framesFor = (joint: string) => {
     const driver = chains.get(joint)?.driver ?? joint;
-    const points = projectedEndpoints(vertices);
-    const covered: number[] = [];
-    let score = 0;
     const start = drivers.indexOf(driver) * samples.length;
-    for (const [index, { poses, original }] of samples.entries()) {
+    return samples.flatMap(({ poses, original }, index) => {
       const near = original.get(driver);
-      if (!near) continue;
-      const box = posedBox(points, poses.get(joint) ?? IDENTITY_WORLD);
-      const [x, y, z] = box.max.map((v, i) => ((v - box.min[i]!) * pixelsPerMeter(tier)) / 16);
-      score = Math.max(score, x! * y! + y! * z! + z! * x!);
-      for (let i = 0; i < 3; i++) {
-        const axis = endpointError(near, box, i, tierFor(tier));
-        if (!axis) continue;
-        const { lo, hi, limit } = axis;
-        const offset = 6 * (start + index) + 2 * i;
-        if (lo <= limit) covered.push(offset);
-        if (hi <= limit) covered.push(offset + 1);
-      }
-    }
-    return { ends: covered, score };
+      return near
+        ? [{ near, pose: poses.get(joint) ?? IDENTITY_WORLD, offset: 6 * (start + index) }]
+        : [];
+    });
+  };
+  const frames = new Map<string, ReturnType<typeof framesFor>>();
+  const projections = new Map<string, { ends: number[]; score: number }>();
+  const project = (joint: string, vertices: Vec3[], tier: 1 | 2 = 1) => {
+    const points = projectedEndpoints(vertices);
+    // The same wall may be reserved, ranked and cut in successive fits.
+    const key = JSON.stringify([joint, tier, ...points]);
+    const cached = projections.get(key);
+    if (cached) return cached;
+    const sequence = frames.get(joint) ?? framesFor(joint);
+    frames.set(joint, sequence);
+    const result = projectFrames(sequence, points, tier, !!analysis.regions);
+    projections.set(key, result);
+    return result;
   };
   return { project, samples, capacity: 6 * drivers.length * samples.length };
 };
