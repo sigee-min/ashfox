@@ -244,50 +244,72 @@ for (const gap of [0, 2]) {
     );
 }
 const limbs = ['left_arm', 'right_arm', 'left_leg', 'right_leg'];
-const tracks = limbs.map(
-  (b, i) =>
-    `track ${b}.rotation {key 0s=(0deg,0,0) linear;key 1s=(${i % 2 ? -23 : 23}deg,0,0) linear;key 2s=(${i < 2 ? 110 : 0}deg,0,0) linear;}`,
-);
-for (const count of [2, 4]) {
-  const body = bipedSource(
-    'BipedSkeleton',
-    'b',
-    `motion pose : biped.BipedRig {purpose=action;duration=2s;fps=24;loop=hold_on_last_frame;rest_relative=true;${tracks.join(' ')}} motions=[pose=pose];`,
+for (const row of [2, 4, 'direct', 'leaf', 'lost'] as const) {
+  const count = typeof row === 'number' ? row : 0;
+  const joints = count ? limbs : [...limbs, 'left_hand', 'right_hand'];
+  const poses = [
+    [0, 0, 0, 0, 0, 0],
+    [23, -23, 23, -23, row === 'lost' ? 90 : 23, row === 'lost' ? 90 : -23],
+    [110, 110, 0, 0, 0, 0],
+  ];
+  const tracks = joints.map(
+    (b, i) =>
+      `track ${b}.rotation {${poses.map((a, t) => `key ${t}s=(${a[i]}deg,0,0) linear;`).join(' ')}}`,
   );
+  const motion = `motion pose : biped.BipedRig {purpose=action;duration=2s;fps=24;loop=hold_on_last_frame;rest_relative=true;${tracks.join(' ')}} motions=[pose=pose];`;
+  const body = count
+    ? bipedSource('BipedSkeleton', 'b', motion)
+    : `ashfox 1 model b { import "std/model/rig/biped" as biped;
+    settings { density=16; forward=north; profile = creature; } skeleton=biped.BipedSkeleton; ${motion} }`;
   const horns = [-4, 3, -2, 1]
     .slice(0, count)
     .map((x, i) => `cube horn${i}{at=(${x}u,32.4u,0);size=(1u,5u,1u);surface=sf.h;}`);
-  const trim = Array.from(
-    { length: 32 },
-    (_, i) =>
-      `cube stud${i}{at=(${(i % 8) - 4}u,${25 + Math.floor(i / 8) * 2}u,4u);size=(1u,1u,1u);surface=sf.s;}`,
-  );
+  const bones = new Map<string, string>();
+  const rows = count ? ['head'] : ['head', 'chest', 'spine', 'pelvis', 'left_leg', 'right_leg'];
+  // Half-unit gaps force positive reach. Each mirrored arm then fits one lateral plane.
+  for (const [i, bone] of rows.entries()) {
+    const parts = [...horns];
+    for (let j = 0; j < (count ? 32 : 6); j++) {
+      const at = count
+        ? [(j % 8) - 4, 25 + Math.floor(j / 8) * 2, 4]
+        : [j ? j - 3 : -3.5, 30 - i * 5, 6];
+      parts.push(`cube stud${i}_${j}{at=(${at.join('u,')}u);size=(1u,1u,1u);surface=sf.s;}`);
+    }
+    bones.set(bone, parts.join(' '));
+  }
+  if (!count)
+    for (const side of ['left', 'right']) {
+      const x = side === 'left' ? -6 : 5;
+      const block = (y: number) =>
+        `cube ${side}${y}{at=(${x}u,${y}u,-1u);size=(1u,7u,2u);surface=sf.h;}`;
+      bones.set(side + '_arm', block(15));
+      bones.set(side + '_hand', row === 'direct' ? block(8) : `bone mount_${side}{${block(8)}}`);
+    }
   const source = body
     .replace('profile = creature;', 'profile = creature;budget_profile=rigged_medium;')
     .replace(
       'settings {',
       `
 surface Crown { material=opaque;texture atlas {density=2;atlas=(128px,128px);background=bg;background_alpha=255;palette{bg=#101010;t=(#555555,#888888,#bbbbbb);}chart h {layout=box;fill=t;}chart s {layout=box;fill=t;}}}
-component Crest {requires rig sk:biped.BipedRig;requires surface sf:Crown;bind bone head to sk.head; geometry{bone head{${[...horns, ...trim].join(' ')}}}}
+component Crest {requires rig sk:biped.BipedRig;requires surface sf:Crown;${[...bones.keys()].map((b) => `bind bone ${b} to sk.${b};`).join(' ')}
+geometry{${[...bones].map(([b, parts]) => `bone ${b}{${parts}}`).join(' ')}}}
 use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
     );
   const emit = exportModelProductToGlb(compileActors({ b: source })[0]!);
-  if (count === 4) registerTest(assert.rejects(emit, /"b".*LOD2.*horn.*60/));
+  if (row === 'lost') registerTest(assert.rejects(emit, /LOD2 .*_arm Z endpoint error .* at pose/));
+  else if (count === 4) registerTest(assert.rejects(emit, /"b".*LOD2.*horn.*60/));
   else
     registerTest(
       emit.then(({ bytes }) => {
         const { doc, bin } = parseGlb(bytes);
-        for (const angles of [
-          [0, 0, 0, 0],
-          [23, -23, 23, -23],
-          [110, 110, 0, 0],
-        ]) {
+        for (const angles of poses) {
           const pose = new Map(
-            limbs.map((name, i) => [
+            joints.map((name, i) => [
               name,
               new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), (angles[i]! * Math.PI) / 180),
             ]),
           );
+          const tips = new Map<number, Vector3>();
           for (const tier of [0, 1, 2]) {
             const n = doc.nodes.find((n) => n.extras?.ashfoxTier === tier)!;
             const xyz = doc.meshes[n.mesh!]!.primitives.flatMap((_, j) => {
@@ -298,10 +320,24 @@ use crest:Crest{sk=biped.BipedRig;sf=Crown;} settings {`,
             });
             const raised = angles[0] === 110;
             for (const side of [-1, 1]) {
+              if (!count) {
+                const arm = xyz.filter((p) => side * p.x > 4);
+                const reach = (v: Vector3) => Math.hypot(v.y - 22, v.z);
+                if (!tier)
+                  tips.set(
+                    side,
+                    arm.reduce((a, b) => (reach(a) > reach(b) ? a : b)),
+                  );
+                const tip = tips.get(side)!;
+                assert.ok(arm.some((p) => Math.hypot(p.y - tip.y, p.z - tip.z) < 0.01));
+                if (tier === 2) assert.equal(arm.length, 6);
+                continue;
+              }
               assert.ok(xyz.some((p) => side * p.x > 2 && p.y > 36));
               assert.ok(xyz.some((p) => side * p.x > 5 && (raised ? p.y > 24 : p.y < 19)));
               assert.ok(xyz.some((p) => side * p.x > 1 && p.y < (angles[2] ? 2 : 0.01)));
             }
+            if (!count) continue;
             assert.ok(xyz.some((p) => p.y > 24 && p.z < -3));
             assert.ok(xyz.some((p) => p.y > 15 && p.y < 24 && Math.abs(p.x) < 5));
           }

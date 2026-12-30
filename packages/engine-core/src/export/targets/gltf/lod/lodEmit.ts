@@ -571,7 +571,7 @@ const appendLod1Model = (
   st.materials.forEach((m, idx) => {
     if (m.normalTexture !== undefined) normalMaterialIndices.add(idx);
   });
-  const l1 = compileGltfScene(buildModelLod1Document(doc, lod, analysis, regions), {
+  const l1 = compileGltfScene(buildModelLod1Document(doc, lod, analysis, regions?.parts), {
     writer: st.writer,
     materialByTextureId: atlasMeta.materialByTextureId,
     singleSidedMaterialByTextureId: atlasMeta.singleSidedMaterialByTextureId,
@@ -704,12 +704,12 @@ const meshVertices = (compiled: CompiledGltf, root: number) => {
 const posedBounds = (
   groups: Map<string, Vec3[]>,
   poses: ReadonlyMap<string, WorldPose>,
-  chains?: Map<string, string>,
+  chains?: NonNullable<ReturnType<typeof figureRegions>>['chains'],
 ) => {
   const points = new Map<string, Vec3[]>();
   for (const [id, vertices] of groups) {
     const pose = poses.get(id);
-    const key = chains ? (chains.get(id) ?? id) : 'vehicle';
+    const key = chains ? (chains.get(id)?.driver ?? id) : 'vehicle';
     const list = points.get(key) ?? [];
     for (const v of vertices) list.push(pose ? worldPointOf(pose, v) : v);
     points.set(key, list);
@@ -729,7 +729,7 @@ const checkProjection = (
   if (!budget || !('enforceLods' in budget) || (budget.kind !== 'vehicle' && !regions)) return;
   const source = meshVertices(compiled, near);
   const proxies = [middle, far].map((root) => meshVertices(compiled, root));
-  const chains = regions && new Map(regions.map((p) => [p.node.parentId!, p.driver]));
+  const chains = regions?.chains;
   const stats = collectLodStats(compiled.document);
   const limits = [Math.floor(stats.triangles[0]! * budget.maxLod1Ratio), budget.maxLod2Triangles];
   const problem = (tier: number, part: string) =>
@@ -742,7 +742,7 @@ const checkProjection = (
     if (regions && stats.triangles[tier + 1]! > limits[tier]!)
       throw problem(
         tier,
-        `cannot fit coverage for ${[...new Set(regions.map((p) => p.driver))].join(', ')} in ${stats.triangles[tier + 1]} triangles`,
+        `cannot fit coverage for ${[...new Set(regions.parts.map((p) => p.driver))].join(', ')} in ${stats.triangles[tier + 1]} triangles`,
       );
   }
   samplePoses(doc, (poses, label) => {
@@ -807,7 +807,7 @@ export const attachModelLods = (
   const regions = figureRegions(sourceDocument, analysis, lod);
   const l2 = sourceDocument.states
     ? undefined
-    : buildModelLod2Mesh(sourceDocument, lod, analysis, regions);
+    : buildModelLod2Mesh(sourceDocument, lod, analysis, regions?.parts);
   if (l2 && 'required' in l2) {
     if ('enforceLods' in lod)
       throw new Error(
