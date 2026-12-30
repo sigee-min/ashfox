@@ -56,7 +56,7 @@ import {
 import { createEvalState, finalizeEvaluatedGrid, type EvalState } from './ops/evalState';
 import { verifyReachableHygiene } from './ops/hygiene';
 import { IDENTITY_FRAME } from './ops/transform';
-import { isRoomEnclosed, solveBlockConnections } from './solver';
+import { solveRoomEnclosures, solveBlockConnections } from './solver';
 import {
   failEval,
   classifyFootprintCell,
@@ -139,9 +139,6 @@ const attachGridExtras = (
   ...(originY < 0 ? { originY } : {}),
   ...(tree ? { auditProfile: 'tree' as const } : { enclosure: enclosure ?? 'enclosed' }),
   ...(stairs.length > 0 ? { stairs } : {}),
-  ...(state.intentionalBreaches.length > 0
-    ? { intentionalBreaches: state.intentionalBreaches }
-    : {}),
   ...(state.shafts.length > 0 ? { chimneyTops: state.shafts.map((s) => s.top) } : {}),
 });
 
@@ -169,13 +166,7 @@ const finalizeEvalResult = (
     state.stateToIdx,
     state.size,
   );
-  const rooms = [...state.rooms.values()].map((r) => ({
-    ...r,
-    enclosed:
-      root.enclosure === 'open'
-        ? r.kind !== 'courtyard'
-        : isRoomEnclosed(r, state.voxels, state.size),
-  }));
+  const rooms = solveRoomEnclosures(state);
   const boundaries = resolveRoomBoundaries(rooms, state.openingPlan.committed);
   const stairs = getStairMetas(state);
   for (const stair of stairs) {

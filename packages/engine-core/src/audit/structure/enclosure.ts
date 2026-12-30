@@ -17,9 +17,7 @@ import {
   DIR_OFFSETS6,
   DIRS4,
   classifyFootprintCell,
-  isEnclosedRoom,
 } from '../../compiler/structure/spatial';
-import { buildBreachSet, scanRoomEnvelopeBreaches } from './envelope';
 import {
   floodSolidVoxels,
   visitPerimeterCols,
@@ -151,31 +149,6 @@ const recordInteriorCell = (
   const col = z * grid.size[0] + x;
   if (topCoverY[col]! <= y && !leakedCols.has(col)) leakedCols.set(col, label);
   return 1;
-};
-
-const markRoomBounds = (
-  grid: StructureGrid,
-  paletteMeta: readonly PaletteStateMeta[],
-  room: StructureRoomMeta,
-  topCoverY: Int16Array,
-  interiorMask: BrickField,
-  leakedCols: Map<number, string>,
-): number => {
-  let checked = 0;
-  visitRoomInterior(grid, room, (x, y, z) => {
-    checked += recordInteriorCell(
-      grid,
-      paletteMeta,
-      topCoverY,
-      interiorMask,
-      leakedCols,
-      x,
-      y,
-      z,
-      `${room.name}(${x},${y},${z})`,
-    );
-  });
-  return checked;
 };
 
 const markVoxelEnclosedLayer = (
@@ -326,25 +299,35 @@ const scanEnclosureInterior = (
   outdoorMask: BrickField,
   leakedCols: Map<number, string>,
 ) => {
-  const enclosedRooms = grid.rooms.filter(isEnclosedRoom);
   const envelopeBreachTargets: string[] = [];
-  const breachSet = buildBreachSet(grid);
   let checkedCells = 0;
   let envelopeBreachCells = 0;
-  if (enclosedRooms.length > 0) {
-    // Declared room envelopes are authoritative, even across unlabelled wall passages.
-    for (const room of enclosedRooms) {
-      markRoomEnvelope(grid, room, outdoorMask);
-      checkedCells += markRoomBounds(grid, paletteMeta, room, topCoverY, interiorMask, leakedCols);
-      envelopeBreachCells += scanRoomEnvelopeBreaches(
-        grid,
-        paletteMeta,
-        breachSet,
-        room,
-        envelopeBreachTargets,
-      );
+  if (grid.rooms.length) {
+    for (const room of grid.rooms) {
+      if (room.enclosed) {
+        markRoomEnvelope(grid, room, outdoorMask);
+        visitRoomInterior(grid, room, (_x, _y, _z, idx) => {
+          const st = readCell(grid.voxels, idx);
+          if (st > 0 && !paletteMeta[st]!.isPassable) return;
+          writeCell(interiorMask, idx, 1);
+          checkedCells++;
+        });
+      }
+      for (const col of room.uncovered ?? []) {
+        const width = grid.size[0];
+        leakedCols.set(
+          col,
+          `${room.name}(${col % width},${room.to[1] - 1},${Math.floor(col / width)})`,
+        );
+      }
+      if (room.breaches) {
+        envelopeBreachCells += room.breaches.count;
+        envelopeBreachTargets.push(
+          ...room.breaches.targets.slice(0, 4 - envelopeBreachTargets.length),
+        );
+      }
     }
-  } else if (grid.rooms.length === 0 && grid.enclosure !== 'open') {
+  } else if (grid.enclosure !== 'open') {
     checkedCells = scanVoxelLayers(
       grid,
       paletteMeta,
@@ -376,7 +359,7 @@ export const analyzeEnclosure = (
     leakedCols,
   );
   let interiorCells = 0;
-  const interiorCols = new Set<number>();
+  const interiorCols = new Set(leakedCols.keys());
   for (const i of cellIndices(interiorMask, 1)) {
     interiorCells++;
     interiorCols.add(i % topCoverY.length);
@@ -391,7 +374,7 @@ export const analyzeEnclosure = (
     skyLeakCells: leakedCols.size,
     skyLeakRate: interiorCols.size > 0 ? round4(leakedCols.size / interiorCols.size) : 0,
     leakTargets: [...leakedCols.values()].slice(0, 4),
-    roofedInteriorChecked: checkedCells > 0,
+    roofedInteriorChecked: checkedCells > 0 || leakedCols.size > 0,
     envelopeBreachCells,
     envelopeBreachTargets,
   };

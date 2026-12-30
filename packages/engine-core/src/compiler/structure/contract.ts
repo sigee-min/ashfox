@@ -71,15 +71,20 @@ export interface StructureFloorMeta {
   readonly jetty?: Readonly<Partial<Record<CardinalFacing, number>>>;
 }
 
-export interface StructureRoomMeta {
+export interface RoomShell {
   readonly program?: RoomProgram;
   readonly name: string;
   readonly kind: string;
   readonly acousticSpace: AcousticSpace;
   readonly from: IntVec3;
   readonly to: IntVec3;
-  readonly enclosed: boolean;
   readonly shape?: 'rect' | 'octagon';
+}
+
+export interface StructureRoomMeta extends RoomShell {
+  readonly enclosed: boolean;
+  readonly uncovered?: readonly number[];
+  readonly breaches?: { readonly count: number; readonly targets: readonly string[] };
 }
 
 export interface StructureSocketMeta {
@@ -158,7 +163,6 @@ export interface StructureGrid {
   readonly chimneyTops?: readonly IntVec3[];
   readonly semanticStats: StructureSemanticStats;
   readonly stairs?: readonly StructureStairMeta[];
-  readonly intentionalBreaches?: readonly IntVec3[];
   readonly interiors?: readonly CompiledInteriorRoom[];
   /** One record per enclosed room, in authored order. */
   readonly roomRecords?: readonly StructureRoomRecord[];

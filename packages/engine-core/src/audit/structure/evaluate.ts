@@ -16,7 +16,6 @@ import {
   makeStructurePillar,
   scoreStructureSpecs,
 } from '../contract';
-import { isEnclosedRoom } from '../../compiler/structure/spatial';
 import { analyzeCirculation, type CirculationResult } from './circulation';
 import { computeMeshAndSemanticRatios, evaluateCraftPillar } from './craftScore';
 import {
@@ -206,7 +205,7 @@ const buildGates = (
   facade: ReturnType<typeof analyzeFacade>,
 ): readonly StructureAuditGate[] => {
   const open = grid.enclosure === 'open';
-  const rooms = !open || grid.rooms.some(isEnclosedRoom);
+  const rooms = !open || grid.rooms.some((room) => room.kind !== 'courtyard');
   const entries = circ.unreachableEntries;
   const reachable =
     circ.walkableCells >= 6 &&

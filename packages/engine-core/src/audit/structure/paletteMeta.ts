@@ -1,3 +1,4 @@
+import { isRoofCapable, isWallBarrierBlock } from '../../compiler/structure/solver';
 import { readCell, writeCell, type BrickField } from '../../compiler/structure/bricks';
 import type { StructureGrid, StructureRoomMeta } from '../../compiler/structure/contract';
 import { classifyRoomCell, voxelAt } from '../../compiler/structure/spatial';
@@ -36,25 +37,6 @@ export interface PaletteStateMeta {
   readonly isWallBarrier: boolean;
   readonly isOpening: boolean;
 }
-
-const isRoofCapable = (desc: BlockDescriptor): boolean => {
-  if (desc.solidOpaque || desc.shape === 'stair' || desc.shape === 'slab') return true;
-  if (desc.shape === 'trapdoor' || desc.shape === 'door') return true;
-  if (desc.shape === 'full' && desc.boundary === 'porous') return true;
-  return desc.shape === 'full' && desc.boundary === 'transmitting';
-};
-
-const isBarrierBlock = (
-  index: number,
-  desc: BlockDescriptor,
-  isPassable: boolean,
-  isDoor: boolean,
-): boolean => {
-  if (index <= 0) return false;
-  if (isDoor || desc.shape === 'pane' || desc.shape === 'wall' || desc.shape === 'fence')
-    return true;
-  return !isPassable;
-};
 
 export const voxelIdx = (
   grid: { readonly size: IntVec3 },
@@ -171,7 +153,7 @@ export const buildPaletteMeta = (states: readonly GridState[]): readonly Palette
     const isPassable = descriptor.passable;
     const canStandOn = descriptor.standable;
     const isRoofCover = isRoofCapable(descriptor);
-    const isWallBarrier = isBarrierBlock(index, descriptor, isPassable, isDoor);
+    const isWallBarrier = isWallBarrierBlock(descriptor);
     const isOpening =
       isDoor || descriptor.shape === 'pane' || descriptor.boundary === 'transmitting';
     return {

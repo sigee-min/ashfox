@@ -186,6 +186,8 @@ export const isExposedWall = (
   !isInteriorRoomAirCell(t.ctx.grid, x + ox, y, z + oz) &&
   !isOpeningCell(t.ctx.grid.openings, x, y, z);
 
+const LONG_QUOIN = 10.5;
+
 const emitCornerQuoinPair = (
   t: TrimCtx,
   cx: number,
@@ -199,8 +201,8 @@ const emitCornerQuoinPair = (
   const [ox, oz] = OUTWARD[dir];
   if (!isExposedWall(t, cx, y, cz, ox, oz)) return 0;
   const back = DIR_BIT[OPPOSITE[dir]];
-  const wA = longRun ? 10.5 : 6.0;
-  const wB = longRun ? 6.0 : 10.5;
+  const wA = longRun ? LONG_QUOIN : 6.0;
+  const wB = longRun ? 6.0 : LONG_QUOIN;
   const span = (w: number): readonly [number, number] => (isFirstEdge ? [0, w] : [16 - w, 16]);
   return emitOutwardBoxes(
     t,
@@ -311,9 +313,11 @@ const emitCornerDownspouts = (t: TrimCtx): number => {
   for (const r of t.ctx.grid.rooms) {
     if (!r.enclosed || r.shape === 'octagon') continue;
     const prof = resolveRoomTrimProfile(t.ctx.grid, r.name, t.profile);
+    const start = LONG_QUOIN + 0.5;
+    const end = start + 1.8;
     const corners: readonly [number, number, CardinalFacing, number, number][] = [
-      [r.from[0], r.from[2], 'north', 5.8, 7.6],
-      [r.to[0], r.to[2], 'south', 8.4, 10.2],
+      [r.from[0], r.from[2], 'north', start, end],
+      [r.to[0], r.to[2], 'south', 16 - end, 16 - start],
     ];
     for (const [cx, cz, dir, u0, u1] of corners) {
       const key = packVoxelKey(cx, r.from[1], cz);

@@ -393,9 +393,6 @@ export const visitRoomInteriorBoxes = (
   for (let z = z0; z <= z1; z += 1) visitRow(z);
 };
 
-export const isEnclosedRoom = (room: StructureRoomMeta): boolean =>
-  room.enclosed && room.kind !== 'courtyard';
-
 export const isFootprintCorner = (
   x: number,
   z: number,

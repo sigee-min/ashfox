@@ -25,6 +25,7 @@ import type {
   StructureFloorMeta,
   StructureGrid,
   StructureOpeningMeta,
+  RoomShell,
   StructureRoomMeta,
   StructureSocketMeta,
 } from '../contract';
@@ -48,9 +49,9 @@ interface SpatialBounds {
 
 interface RoomIndex {
   readonly isRoomInterior: (x: number, y: number, z: number) => boolean;
-  readonly rooms: ReadonlyMap<string, StructureRoomMeta>;
-  readonly overlappingRoom: (bounds: SpatialBounds) => StructureRoomMeta | undefined;
-  readonly registerRoom: (room: StructureRoomMeta) => void;
+  readonly rooms: ReadonlyMap<string, RoomShell>;
+  readonly overlappingRoom: (bounds: SpatialBounds) => RoomShell | undefined;
+  readonly registerRoom: (room: RoomShell) => void;
   readonly roofBounds: (on: string) => SpatialBounds | undefined;
 }
 
@@ -70,7 +71,7 @@ const roomsIntersect = ({ from, to }: SpatialBounds, prev: SpatialBounds) =>
   to[2] - 1 >= prev.from[2] + 1;
 
 interface RoomEntry {
-  readonly room: StructureRoomMeta;
+  readonly room: RoomShell;
   readonly order: number;
 }
 
@@ -88,7 +89,7 @@ const findOverlap = (buckets: ReadonlyMap<number, RoomEntry[]>, bounds: SpatialB
 };
 
 const mergeRoomRoofBounds = (
-  { from, to }: StructureRoomMeta,
+  { from, to }: RoomShell,
   top: number,
   prev?: SpatialBounds,
 ): SpatialBounds =>
@@ -105,7 +106,7 @@ const mergeRoomRoofBounds = (
 
 const createRoomIndex = (size: IntVec3): RoomIndex => {
   const buckets = new Map<number, RoomEntry[]>();
-  const rooms = new Map<string, StructureRoomMeta>();
+  const rooms = new Map<string, RoomShell>();
   const [w, h, d] = size;
 
   let all: SpatialBounds | undefined;

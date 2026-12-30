@@ -4,7 +4,7 @@ import type {
   IntVec3,
   StairStyle,
 } from '../../../project/structure/contract';
-import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
+import type { StructureOpeningMeta, RoomShell } from '../contract';
 import { type PaletteResolution } from './evalState';
 import { type BlockState } from '../../../project/structure/block';
 import { withBlockProperties } from '../../../project/structure/state';
@@ -33,7 +33,7 @@ interface StairEvalContext {
   readonly ownerPath: string;
   readonly size: IntVec3;
   readonly reserve: (work: number) => void;
-  readonly room: StructureRoomMeta | null;
+  readonly room: RoomShell | null;
   readonly openings: readonly StructureOpeningMeta[];
   readonly blockAt: (x: number, y: number, z: number) => BlockDescriptor | undefined;
   readonly put: (
@@ -48,7 +48,7 @@ interface StairEvalContext {
   readonly fail: (code: string, message: string) => never;
 }
 
-const isOutsideRoomInterior = (r: StructureRoomMeta, x: number, z: number): boolean =>
+const isOutsideRoomInterior = (r: RoomShell, x: number, z: number): boolean =>
   x <= r.from[0] ||
   x >= r.to[0] ||
   z <= r.from[2] ||

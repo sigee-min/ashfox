@@ -1,17 +1,11 @@
 /** Wall and corner frames of the interior shell, cut around openings and reserved cells. */
-import {
-  axialBox,
-  projectInwardSpan,
-  type VerticalSpan,
-  wallAlongX,
-  type WallSpan,
-} from './shellTypes';
+import { axialBox, projectInwardSpan, type VerticalSpan, type WallSpan } from './shellTypes';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type StructureOpeningMeta,
   type SubVoxelBoxIR,
 } from '../contract';
-import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
+import type { IntVec3 } from '../../../project/structure/contract';
 import { packCellKey } from '../tiles';
 import { paintBox, partBoxes, type ProfilePaint } from './profileShell';
 import type { InteriorProfile } from './contract';
@@ -29,21 +23,6 @@ export const openingVerticalSpan = (
   Math.max(minY, op.from[1] * SUBVOXEL_UNITS_PER_BLOCK),
   (op.to[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK,
 ];
-
-export const isOpeningAt = (
-  openings: readonly StructureOpeningMeta[],
-  wall: CardinalFacing,
-  u: number,
-  yLo: number,
-  yHi: number,
-): boolean => {
-  const ax = wallAlongX(wall);
-  return openings.some((op) => {
-    if (op.side !== wall) return false;
-    const [u0, u1] = openingWallCellSpan(op, ax);
-    return u >= u0 && u <= u1 && yHi >= op.from[1] && yLo <= op.to[1];
-  });
-};
 
 export const wallCellKey = (wc: WallSpan, u: number): number => {
   const cellFixed =

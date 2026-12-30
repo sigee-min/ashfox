@@ -1,0 +1,17 @@
+ashfox 1
+module masonry {
+  import "std/core/material/families" as fam;
+  import "std/structure/surface/blocks" as blocks;
+  import "std/structure/surface/textures" as textures;
+  export design Block_calcite : surface {
+    tiles = [calcite];
+    finish = stone; relief_pattern = none; contact = stone; texture = blocks.block_calcite; material = fam.stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design CrackedStoneBrickSurface : surface {
+    tiles = [cracked_stone_bricks];
+    finish = stone; relief_pattern = brick; contact = stone;
+    texture = textures.cracked_stone_brick_texture; material = fam.brick; variation = mirror; connect = 1;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+}

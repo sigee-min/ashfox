@@ -19,6 +19,7 @@ module structure {
   import "std/structure/block/trees" as trees;
   import "std/structure/surface/textures" as textures;
   import "std/structure/surface/profiles" as profiles;
+  import "std/structure/surface/masonry" as masonry;
   import "std/structure/surface/materials" as materials;
   import "std/world/leaf/canopy" as canopy;
   export design glass : contact_profile { boundary = transmitting; }

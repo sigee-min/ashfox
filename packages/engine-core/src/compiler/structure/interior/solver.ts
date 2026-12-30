@@ -1,4 +1,4 @@
-import { openingSpace } from './opening';
+import { openingSpace, wallClearance } from './opening';
 import { propSpanY, resolveZoneRect } from './occupancy';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -350,8 +350,12 @@ export const solveInteriorLayout = (
     source,
     openings,
   );
-  const wallDecorBoxes = buildInteriorWallDecor(catalog, room, structure, resolvedSpecs).filter(
-    (box) => !openings?.blocked(box),
+  const wallDecorBoxes = buildInteriorWallDecor(
+    catalog,
+    room,
+    structure,
+    resolvedSpecs,
+    wallClearance(room.openings, shellBoxes, openings),
   );
   const { anchors, hangingLights } = mountAnchors(room, custom_mounts, scope);
   const hooks: PlayableInteriorHook[] = [...anchors.flatMap(interactionForAnchor)];

@@ -9,7 +9,7 @@ import type {
   BayGlazingFootprint,
   BlockCatalog,
   StructureOpeningMeta,
-  StructureRoomMeta,
+  RoomShell,
 } from '../contract';
 import type { PorchSpec, FacadeOpeningSpec, IntVec3 } from '../../../project/structure/contract';
 import { type BlockState } from '../../../project/structure/block';
@@ -23,7 +23,7 @@ import type { OpeningDelta, PaletteResolution } from './evalState';
 interface FacadeEvalContext extends WallOrientation {
   readonly blocks: BlockCatalog;
   readonly ownerPath: string;
-  readonly room: StructureRoomMeta;
+  readonly room: RoomShell;
   readonly resolve: (key: string, owner: string, pos: IntVec3) => PaletteResolution;
   readonly put: (x: number, y: number, z: number, state: BlockState, alias: string | null) => void;
   readonly carve: (x: number, y: number, z: number) => void;

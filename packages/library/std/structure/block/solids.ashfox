@@ -79,7 +79,7 @@ module solids {
   }
   export design block_cracked_stone_bricks : block {
     palette_key = cracked_stone_bricks;
-    form = full; surface = stone_bricks; minecraft = "cracked_stone_bricks";
+    form = full; surface = cracked_stone_bricks; minecraft = "cracked_stone_bricks";
     corbel = stone_brick_stairs;
     tags = [masonry, breachable, rustable, sootable, stone, group_stone_bricks];
   }
@@ -126,7 +126,7 @@ module solids {
   export design block_calcite : block {
     palette_key = calcite;
     defaults = [japanese_wall, desert_wall];
-    form = full; surface = plaster_cream; minecraft = "calcite";
+    form = full; surface = calcite; minecraft = "calcite";
     tags = [breachable, stone, plaster, light_wall, group_plaster];
   }
   export design block_white_terracotta : block {

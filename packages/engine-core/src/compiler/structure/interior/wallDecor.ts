@@ -12,6 +12,7 @@ import type { IntVec3 } from '../../../project/structure/contract';
 import { type StructureCatalog } from '../tiles';
 
 type WallInput = InteriorRoomInput & {
+  readonly clear: (box: SubVoxelBoxIR) => boolean;
   readonly fixture_tint: string;
   readonly art: string;
   readonly display_tile: string;
@@ -211,7 +212,10 @@ const emitFlankingSconces = (
   for (const flank of cells) {
     if (count >= 2) break;
     if (!isWallCellFree(wc, flank, input, wallSkipCells, used)) continue;
-    emitSconce(wc, flank, fy, p, input, out);
+    const parts: SubVoxelBoxIR[] = [];
+    emitSconce(wc, flank, fy, p, input, parts);
+    if (!parts.every(input.clear)) continue;
+    out.push(...parts);
     used.add(flank);
     count += 1;
   }
@@ -235,9 +239,13 @@ const placePropFocalDecor = (
     const cu = propCenterUOnWall(prop, wc, input.bounds_from, input.bounds_to);
     if (cu === null) continue;
     if (finish?.focal_art !== false && isWallCellFree(wc, cu, input, wallSkipCells, used)) {
-      if (finish?.hanging_rail) emitHangingRail(wc, cu, fy, p, input, out);
-      else emitFocalTapestry(wc, cu, fy, p, input, out);
-      used.add(cu);
+      const parts: SubVoxelBoxIR[] = [];
+      const emit = finish?.hanging_rail ? emitHangingRail : emitFocalTapestry;
+      emit(wc, cu, fy, p, input, parts);
+      if (parts.every(input.clear)) {
+        out.push(...parts);
+        used.add(cu);
+      }
     }
     sconces = emitFlankingSconces(
       wc,
@@ -382,8 +390,10 @@ const placeWallFocalAndFlanks = (
   let placedUtil = 0;
   for (const u of [midU, wc.uMin + 2, wc.uMax - 2]) {
     if (placedUtil >= utilCap || !isWallCellFree(wc, u, input, wallSkipCells, used)) continue;
-    const res = emitWallFixtureAt(wc, u, fy, input, p, placedUtil, sconces, out);
-    if (res === 'skip') continue;
+    const parts: SubVoxelBoxIR[] = [];
+    const res = emitWallFixtureAt(wc, u, fy, input, p, placedUtil, sconces, parts);
+    if (res === 'skip' || !parts.every(input.clear)) continue;
+    out.push(...parts);
     if (res === 'sconce') sconces += 1;
     used.add(u);
     placedUtil += 1;
@@ -398,6 +408,7 @@ export const emitWallDecor = (
   p: TileTuple,
   wallSkipCells: ReadonlySet<number>,
   props: readonly InteriorPropSpec[],
+  clear: WallInput['clear'],
 ): readonly SubVoxelBoxIR[] => {
   const [from, to] = [input.bounds_from, input.bounds_to];
   if (to[1] * SUBVOXEL_UNITS_PER_BLOCK - (from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK < 48) return [];
@@ -410,6 +421,7 @@ export const emitWallDecor = (
   const { art, display_tile, metal, highlight_tile: highlight } = style.furnishings;
   const wallInput: WallInput = {
     ...input,
+    clear,
     art,
     display_tile,
     metal,
