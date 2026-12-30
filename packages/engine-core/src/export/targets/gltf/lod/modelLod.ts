@@ -453,9 +453,8 @@ type FigureGroup = ReturnType<typeof figureGroups>[number];
 
 // A broad plane can be the only provider of an outer wall even if
 // another part projects to the same pixel along its short axis.
-const outerPlane = (edge: Region[], axis: number) => {
-  if (edge.length !== 1) return false;
-  const size = sub3(edge[0]!.max, edge[0]!.min);
+const outerPlane = (owner: Region, axis: number) => {
+  const size = sub3(owner.max, owner.min);
   return axes.every((i) => i === axis || size[i] > size[axis]!);
 };
 
@@ -474,7 +473,7 @@ const reservePeaks = (parts: Region[], required: Set<string>, peaks: Set<string>
         const size = sub3(p.max, p.min);
         if (upright) peaks.add(p.node.id);
         if (
-          outerPlane(edge, axis) ||
+          (edge.length === 1 && outerPlane(p, axis)) ||
           pair ||
           (area(p) === area(edge[0]!) && axes.every((i) => i === axis || size[i] < size[axis]))
         )
@@ -939,9 +938,10 @@ const exposedWalls = (wall: Wall, parts: Region[], owner: Region, slope: number)
 
 // The front counts three times. Each diagonal sees a foreshortened
 // contribution from both the front/back and the lateral face.
+const frontWeight = 3;
 const projectedArea = (wall: Wall, slope: number) => {
   const side = wallAxis(wall.face) === 2 ? 0 : 2;
-  const weight = slope ? Math.SQRT1_2 : wall.face === 'north' ? 3 : 1;
+  const weight = slope ? Math.SQRT1_2 : wall.face === 'north' ? frontWeight : 1;
   return (wall.max[1] - wall.min[1]) * (wall.max[side] - wall.min[side]) * weight;
 };
 
@@ -1007,6 +1007,16 @@ const detailPriority = (surfaces: FigureSurfaces, p: Region) => {
   return score;
 };
 
+// A shallow panel can disappear at almost no cost to its outline. On a
+// resolved front patch, count quarter-scale contrast as full contrast.
+const panelContrast = (owner: Region, face: CubeFaceDirection, slope: number, weight: number) =>
+  !slope &&
+  face === 'north' &&
+  weight * pixelsPerMeter(1) ** 2 >= frontWeight * 8 ** 2 &&
+  (outerPlane(owner, 2) || outerPlane(owner, 1))
+    ? 4
+    : 1;
+
 // A refit can bury a third part, even one on another driver. Charge the
 // covered fraction of each visible patch. Reject changes in emission,
 // strong colour substitutions and coverage of most of a painted patch.
@@ -1028,7 +1038,8 @@ const surfaceLoss = (
       const difference = painted ? 1 : contrast(surface, target, wall.face);
       if (!slope && fraction >= 0.5 && difference >= 0.7 && keep.has(owner.node.id))
         return Infinity;
-      loss += fraction * weight * difference ** 2;
+      loss +=
+        fraction * weight * (difference * panelContrast(owner, wall.face, slope, weight)) ** 2;
     }
   }
   return loss;
@@ -1042,7 +1053,7 @@ const outlineViews = [
 const outlineProjections = outlineViews.map(([x, z]) => {
   const plane = (a: Vec3): Vec3 => [x * a[0] + z * a[2], a[1], 0];
   return {
-    weight: z === 0 ? 3 : 1,
+    weight: z === 0 ? frontWeight : 1,
     project: (b: ModelAabb) => ({ min: plane(b.min), max: plane(b.max) }),
   };
 });
