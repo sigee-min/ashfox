@@ -143,6 +143,8 @@ registerTest(
     assert.ok(exterior.some((f) => f.max[0] > 16) && bricks.every((b) => b.at[0] === 0));
     const { glowFrom } = road.arrays.archetype!;
     assert.ok(materials.some(({ block }) => block === 'structure:barrel'));
+    for (const { flags } of archive.voxels!.collisions)
+      assert.ok(!(flags & 2 && flags & 8), 'a sky blocker cannot sample its own cell');
     for (const [wood, side] of [
       ['oak', 'ArchOakLogSurface'],
       ['dark_oak', 'ArchDarkOakLogSurface'],
