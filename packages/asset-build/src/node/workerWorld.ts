@@ -70,6 +70,7 @@ export const runBuildWorldTask = async (
       configuration: task.configuration,
       files: task.files,
       assetModules: task.assetModules,
+      packModules: task.packModules,
       entryPath,
       evaluateStructureAudit: evaluateStructureQuality,
     },

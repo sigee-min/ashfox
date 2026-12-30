@@ -13,6 +13,7 @@ import { prepareVfxEntry } from '../compiler/directory/compile';
 import { prepareDirectorySound } from '../compiler/directory/sound';
 import { prepareAssetModules } from '../compiler/directory/models';
 import type { DirectoryEntry, FilesByPath } from '../compiler/directory/units';
+import { readWorldPackImports, type WorldPackModules } from '../project/world/intent';
 import { inspectNativeSource } from '../project/directory/source';
 
 export { compileImpactModule } from '../compiler/directory/impact';
@@ -29,8 +30,21 @@ export const createBuildModuleGraph = (
   packages: DirectoryWorkspace['packages'],
 ) => {
   const cache = createDirectoryWorkspaceCache();
+  const packModules: WorldPackModules = new Map();
   return Object.freeze({
-    inspect: (source: string, path: string) => inspectNativeSource(source, path, cache),
+    inspect: (source: string, path: string) =>
+      inspectNativeSource(source, path, cache, packModules),
+    packs: (closure: readonly DirectoryFile[]) => {
+      const selected: WorldPackModules = new Map();
+      for (const { path, source } of closure) {
+        // Metadata can come from disk, without visiting the source during inspection.
+        if (!packModules.has(path) && cache.readTopKind(path, source, cache.topKinds) === 'module')
+          readWorldPackImports(source, path, packModules);
+        const pack = packModules.get(path);
+        if (pack) selected.set(path, pack);
+      }
+      return selected;
+    },
     sound: (path: string) => prepareDirectorySound(files, path, cache),
     vfx: (entry: DirectoryEntry) => prepareVfxEntry(entry, files, packages, cache).prepared,
     assets: (closure: readonly DirectoryFile[]) => prepareAssetModules(closure, cache),
