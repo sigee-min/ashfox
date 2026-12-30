@@ -2,6 +2,7 @@
 #![cfg(feature = "client")]
 
 use ashfox_bevy_foundation::*;
+use ashfox_spatial::glb::parse_glb;
 use bevy::asset::io::{AssetSourceBuilder as Asb, AssetSourceId::Default as Def, memory::*};
 use bevy::asset::{AssetApp, LoadState};
 use bevy::mesh::{Indices, MeshPlugin, VertexAttributeValues as Vav};
@@ -112,9 +113,7 @@ fn glb_normalize_contract_matrix() {
         let r = normalize_glb(&glb(&d, enc), "m.glb", &lim).unwrap();
         assert_eq!(r.decompressed_views, 1);
         if m != "ATTRIBUTES" {
-            let (_, bin) =
-                ashfox_spatial::glb::parse_glb(&r.bytes, lim.max_input_bytes, lim.max_json_bytes)
-                    .unwrap();
+            let (_, bin) = parse_glb(&r.bytes, lim.max_input_bytes, lim.max_json_bytes).unwrap();
             let indices = if m == "TRIANGLES" {
                 [0u32, 1, 2]
             } else {
@@ -200,10 +199,53 @@ fn glb_normalize_contract_matrix() {
                     {"sampler":1,"target":{"node":1,"path":"translation"}},
                     {"sampler":2,"target":{"node":2,"path":"scale"}}]
     })).into());
+    let mut poses = Vec::new();
+    for (ct, row, delta) in [
+        (5120, &[192, 0, 0, 0][..], -64f32 / 127.),
+        (5122, &[0, 192, 0, 0, 0, 0, 0, 0], -16384. / 32767.),
+    ] {
+        let (mut model, mut bin) = (d.clone(), b.clone());
+        model["extensionsUsed"] = json!([ext, "KHR_mesh_quantization"]);
+        model["extensionsRequired"] = json!(["KHR_mesh_quantization"]);
+        for (view, kind, code, bytes) in [
+            (3, "VEC4", 5120, &[127, 0, 0, 129][..]),
+            (4, "VEC3", ct, row),
+        ] {
+            model["bufferViews"].as_array_mut().unwrap().push(json!({"buffer":0,"byteOffset":bin.len(),"byteLength":3*bytes.len(),"byteStride":bytes.len()}));
+            model["accessors"].as_array_mut().unwrap().push(json!({"bufferView":view,"componentType":code,"normalized":true,"count":3,"type":kind}));
+            bin.extend(bytes.repeat(3));
+        }
+        model["buffers"][0]["byteLength"] = bin.len().into();
+        let p = &mut model["meshes"][0]["primitives"][0];
+        p["attributes"]["TANGENT"] = 7.into();
+        p["targets"][0]["TANGENT"] = 8.into();
+        model["meshes"] = json!([model["meshes"][0], model["meshes"][0]]);
+        let norm = |m: &Value| normalize_glb(&glb(&m.to_string(), &bin), "pose", &lim);
+        let out = norm(&model).unwrap();
+        let (doc, data) = parse_glb(&out.bytes, lim.max_input_bytes, lim.max_json_bytes).unwrap();
+        assert_eq!(doc["meshes"][0], doc["meshes"][1]);
+        let prim = &doc["meshes"][0]["primitives"][0];
+        for (path, bad, kind, values) in [
+            ("/attributes/TANGENT", 8, "VEC4", &[1f32, 0., 0., -1.][..]),
+            ("/targets/0/TANGENT", 7, "VEC3", &[delta, 0., 0.]),
+        ] {
+            let a = &doc["accessors"][prim.pointer(path).unwrap().as_u64().unwrap() as usize];
+            assert!(a["type"] == kind && a["componentType"] == 5126);
+            let v = &doc["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
+            let start = v["byteOffset"].as_u64().unwrap() as usize;
+            for (i, x) in values.repeat(3).iter().enumerate() {
+                assert_eq!(data[start + i * 4..][..4], x.to_le_bytes());
+            }
+            let mut invalid = model.clone();
+            let other = &mut invalid["meshes"][1]["primitives"][0];
+            *other.pointer_mut(path).unwrap() = bad.into();
+            assert!(norm(&invalid).is_err());
+        }
+        poses.push((2, out.bytes));
+    }
     let input = glb(&d.to_string(), &b);
     let out = normalize_glb(&input, "pose.glb", &lim).unwrap();
-    let n = u32::from_le_bytes(out.bytes[12..16].try_into().unwrap()) as usize;
-    let doc: Value = serde_json::from_slice(&out.bytes[20..20 + n]).unwrap();
+    let (doc, _) = parse_glb(&out.bytes, lim.max_input_bytes, lim.max_json_bytes).unwrap();
     for child in [3, 4] {
         assert_eq!(doc["nodes"][child]["weights"], d["nodes"][1]["weights"]);
     }
@@ -212,7 +254,8 @@ fn glb_normalize_contract_matrix() {
     let plain = glb(&d.to_string(), &b);
     assert_eq!(normalize_glb(&plain, "plain", &lim).unwrap().bytes, plain);
     let mut reference = Vec::new();
-    for (copies, bytes) in [(1, plain), (2, input)] {
+    for (copies, bytes) in [(1, plain), (2, input)].into_iter().chain(poses) {
+        let mut samples = vec![];
         let dir = Dir::default();
         dir.insert_asset(Path::new("pose.glb"), bytes);
         let (mut app, handles) = load(Some(dir), None, &["pose.glb".into()]);
@@ -232,19 +275,16 @@ fn glb_normalize_contract_matrix() {
                 let (_, mut player) = players.single_mut(app.world_mut()).unwrap();
                 player.stop_all().play(index).pause().set_seek_time(t);
                 app.update();
-                let values = weights
-                    .iter(app.world())
-                    .map(|m| m.weights()[0])
-                    .collect::<Vec<_>>();
-                if copies == 1 {
-                    reference.push(values[0]);
-                } else {
-                    assert_eq!(values, [reference.remove(0); 2]);
-                }
+                let values: Vec<_> = weights.iter(app.world()).map(|m| m.weights()[0]).collect();
+                assert_eq!(values, vec![values[0]; copies]);
+                samples.push(values[0]);
             }
         }
         if copies == 1 {
-            assert_eq!(reference[..6], [0., 0.25, 1., 0., 0., 1.]);
+            assert_eq!(samples[..6], [0., 0.25, 1., 0., 0., 1.]);
+            reference = samples;
+        } else {
+            assert_eq!(samples, reference);
         }
     }
     for i in 0..3 {
