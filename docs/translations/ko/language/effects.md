@@ -6,19 +6,27 @@
 ashfox 1
 sound hit {
   preview inspect { sheet = inspect; }
-  profile = foley; duration = 450ms; seed = 42;
-  space { preset = dry_close; mix = 5%; }
-  voice tick : material {
-    material = wood; pitch = 365hz; hardness = 0.9; damping = 0.28;
-    brightness = 0.9; stereo_spread = 0.35;
-    gain { env = ad; attack = 0ms; peak = 0.45; curve = exp; }
+  profile = foley; duration = 780ms; seed = 4;
+  space { preset = timber_room; mix = 24%; }
+  modal plank {
+    ratios = [1.14, 1.51, 1.97, 2.39, 3.18, 4.21, 5.32, 7.13, 9.4, 12.8];
+    q = 27; high_damping = 0.25; inharmonicity = 0.02;
+    strike_noise = 0.72; scrape_noise = 0.48; compression = 0; mode_spacing = 3;
+  }
+  voice tick : particles {
+    texture = wood; pitch = 1850hz; density = 410; burst = 6;
+    gain { env = ad; attack = 0ms; peak = 0.52; curve = exp; }
+  }
+  voice scuff : noise {
+    color = pink; lowpass = 1350hz;
+    gain = smooth(0: 0 -> 0.01: 0.58 -> 0.12: 0.35 -> 0.35: 0.17 -> 0.7: 0 -> 1: 0);
   }
   sfx {
-    material = wood; action = mallet;
-    intensity = 0.7; size = 0.5; hardness = 0.7; damping = 0.32; variation = 0.5;
-    whoosh { duration = 80ms; }
-    transient { at = 38ms; duration = 40ms; }
-    body { at = 38ms; duration = 380ms; sweetener = tick; }
+    material = wood; bank = plank; action = mallet;
+    intensity = 0.7; size = 0.5; hardness = 0.88; damping = 0.48; variation = 1;
+    whoosh { duration = 128ms; }
+    transient { at = 108ms; duration = 76ms; sweetener = tick; }
+    body { at = 112ms; duration = 560ms; sweetener = scuff; }
   }
   master { target = -18lufs; peak = -1.5db; limit = true; }
 }
@@ -57,7 +65,7 @@ ashfox 1
 sound wind {
   preview inspect { sheet = inspect; }
   profile = ambient; duration = 2s; seed = 79;
-  sfx { whoosh { duration = 2s; } }
+  sfx { hardness = 0.24; size = 0.75; whoosh { duration = 2s; } }
   loop { at = 100ms..1.9s; xfade = 80ms; }
   master { target = -18lufs; peak = -1.5db; limit = true; }
 }
