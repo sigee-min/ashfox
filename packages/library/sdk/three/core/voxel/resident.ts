@@ -15,6 +15,7 @@ import {
 } from '../../../spec/regionalVoxels';
 import {
   readVoxelRecords,
+  type VoxelPaletteSummary,
   voxelPlacement,
   voxelInput,
   voxelResult,
@@ -40,11 +41,6 @@ export interface VoxelResident {
   /** Transform slices from the owning leaf, one per occurrence of this archetype. */
   placements?: readonly DataView[];
 }
-interface VoxelPaletteLink {
-  ids: Uint16Array;
-  slot: number;
-  bits: number;
-}
 interface VoxelBlockRow {
   layer: number;
   name: string;
@@ -57,7 +53,7 @@ interface VoxelBlockRow {
   emission: number;
   flags: number;
   albedo: VoxelPoint;
-  ids: Uint16Array;
+  id: number;
 }
 export type VoxelSection = ReturnType<typeof readVoxelRecords>;
 export interface VoxelBrick {
@@ -75,43 +71,132 @@ export function absoluteVoxelCell({ frame }: VoxelBrick, [x, y, z]: VoxelPoint):
   for (let i = 0; i < frame.yaw; i++) [x, z] = [-1 - z, x];
   return [x + frame.x, y + Math.floor(frame.y / 2), z + frame.z];
 }
-function voxelCatalog(
-  section: VoxelSection,
-  blocks: VoxelBlockRow[],
-  links: Map<string, VoxelPaletteLink[]>,
-  mapping: Map<number, Uint16Array>,
-) {
-  const d = section.directory;
-  for (const { id, refs } of section.palettes.values()) {
-    const ids = new Uint16Array(refs.length / 3);
-    mapping.set(id, ids);
-    for (let i = 0; i < ids.length; i++) {
-      if (refs[i * 3 + 2] === 0xffffffff) {
-        const name = d.blocks![refs[i * 3]!]!;
-        const entries = links.get(name) ?? [];
-        entries.push({ ids, slot: i, bits: refs[i * 3 + 1]! });
-        links.set(name, entries);
+function voxelIntern(table: Map<string, number>, key: string) {
+  const found = table.get(key);
+  if (found !== undefined) return found;
+  const id = table.size;
+  table.set(key, id);
+  return id;
+}
+
+type VoxelSlot = VoxelBlockRow | { name: string; bits: number };
+
+class VoxelCatalog {
+  readonly rows: VoxelBlockRow[] = [];
+  private readonly mapping = new Map<number, VoxelSlot[]>();
+  private readonly dictionaries = new Map<string, number>();
+  private readonly faces = new Map<string, number>();
+  private readonly states = new Map<string, number>();
+
+  constructor(models: NonNullable<VoxelGeneration['blocks']>) {
+    for (const { block } of models)
+      for (let mask = block.mask; mask; mask &= mask - 1) this.capacity -= 4;
+    this.checkCapacity(0);
+  }
+
+  private capacity = 65535;
+
+  private checkCapacity(count: number) {
+    if (count > this.capacity) throw new Error('Voxel state capacity exceeded (65535)');
+  }
+
+  remap(poses: Map<string, Uint16Array>) {
+    const mapping = new Map<number, Uint16Array>();
+    for (const [palette, slots] of this.mapping)
+      mapping.set(
+        palette,
+        Uint16Array.from(slots, (row) => {
+          const id = 'id' in row ? row.id : poses.get(row.name)?.[row.bits];
+          checkVoxel(id);
+          return id;
+        }),
+      );
+    return mapping;
+  }
+
+  add(
+    d: VoxelResident['directory'],
+    { id, fractions, faces, refs, ends, boxes }: VoxelPaletteSummary,
+  ) {
+    // Projection inherits the first ordinary block's entire fraction dictionary.
+    const dictionary = voxelIntern(this.dictionaries, fractions.join());
+    const resolved = new Uint32Array(faces.length / 3);
+    for (let i = 0; i < faces.length; i += 3) {
+      const m = d.materials[faces[i]!]!;
+      const e = m.emission,
+        source = e?.source;
+      resolved[i / 3] = voxelIntern(
+        this.faces,
+        JSON.stringify([
+          !!d.size,
+          m.block,
+          m.layer,
+          m.tint,
+          m.surface,
+          m.albedo?.map(Math.fround),
+          e?.joint,
+          source && [
+            source.color.map(Math.fround),
+            Math.fround(source.intensity),
+            Math.fround(source.radius),
+          ],
+          d.uv[faces[i + 1]!],
+          faces[i + 2],
+        ]),
+      );
+    }
+    const slots: VoxelSlot[] = [];
+    let start = 0;
+    for (const [i, end] of ends.entries()) {
+      const a = refs[i * 3]!,
+        b = refs[i * 3 + 1]!;
+      if (start === end) {
+        slots.push({ name: d.blocks![a]!, bits: b });
         continue;
       }
-      const collision = d.collisions[refs[i * 3]!]!;
-      const transmission = d.transmissions[refs[i * 3 + 1]!]!;
-      const material = d.materials[refs[i * 3 + 2]!]!;
-      const source = material.emission?.source;
-      blocks.push({
-        name: material.block,
-        material: collision.material,
-        layer: material.layer ?? 0,
-        palette: id,
-        state: i + 1,
-        solid: !!(collision.flags & 16),
-        boxes: collision.boxes,
-        flags: collision.flags,
-        albedo: material.albedo ?? [0, 0, 0],
-        loss: Math.max(1, Math.round(255 * (1 - transmission))),
-        emission: source ? Math.min(255, Math.ceil(source.radius)) : 0,
-        ids,
-      });
+      const geometry = [];
+      for (; start < end; start++) {
+        const offset = start * 12;
+        for (let j = 0; j < 6; j++) geometry.push(boxes[offset + j]);
+        for (let j = 6; j < 12; j++) geometry.push(resolved[boxes[offset + j]!]!);
+      }
+      const collision = d.collisions[a]!;
+      const transmission = d.transmissions[b]!;
+      const index = voxelIntern(
+        this.states,
+        JSON.stringify([
+          dictionary,
+          geometry,
+          collision.material,
+          collision.flags,
+          collision.boxes ?? [],
+          !!collision.climbable,
+          !!collision.standable,
+          transmission,
+        ]),
+      );
+      if (index === this.rows.length) {
+        this.checkCapacity(index + 1);
+        const material = d.materials[refs[i * 3 + 2]!]!;
+        const source = material.emission?.source;
+        this.rows.push({
+          id: 0,
+          name: material.block,
+          material: collision.material,
+          layer: material.layer ?? 0,
+          palette: id,
+          state: i + 1,
+          solid: !!(collision.flags & 16),
+          boxes: collision.boxes,
+          flags: collision.flags,
+          albedo: material.albedo ?? [0, 0, 0],
+          loss: Math.max(1, Math.round(255 * (1 - transmission))),
+          emission: source ? Math.min(255, Math.ceil(source.radius)) : 0,
+        });
+      }
+      slots.push(this.rows[index]!);
     }
+    this.mapping.set(id, slots);
   }
 }
 function voxelBricks(
@@ -160,8 +245,7 @@ function voxelTileBytes(brick: VoxelBrick, ids: Uint16Array) {
 }
 function linkVoxelBlocks(
   runtime: VoxelRuntime,
-  rows: VoxelBlockRow[],
-  links: Map<string, VoxelPaletteLink[]>,
+  catalog: VoxelCatalog,
   models: NonNullable<VoxelGeneration['blocks']>,
 ) {
   const blocks: (
@@ -172,7 +256,8 @@ function linkVoxelBlocks(
         layer: number;
         emission: number;
       })
-  )[] = rows;
+  )[] = catalog.rows;
+  const poses = new Map<string, Uint16Array>();
   for (const m of models) blocks.push({ ...m, bits: 0, material: m.name, layer: 0, emission: 0 });
   blocks.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const linked: typeof blocks = [];
@@ -196,16 +281,12 @@ function linkVoxelBlocks(
       for (let bits = 0; bits < 64; bits++)
         if (b.block.mask & (1 << (bits >> 2))) variants[bits] = linked.push({ ...b, bits });
       checkVoxel(linked.length === end);
-      for (const { ids, slot, bits } of links.get(b.name) ?? []) {
-        checkVoxel(variants[bits]);
-        ids[slot] = variants[bits]!;
-      }
-      links.delete(b.name);
+      poses.set(b.name, variants);
       continue;
     }
     linked.push(b);
     const mask = Number(b.solid);
-    b.ids[b.state - 1] = runtime.block(
+    b.id = runtime.block(
       b.name,
       b.palette,
       b.state,
@@ -219,8 +300,7 @@ function linkVoxelBlocks(
       b.boxes,
     );
   }
-  checkVoxel(!links.size);
-  return linked;
+  return { blocks: linked, mapping: catalog.remap(poses) };
 }
 // Equal logical names retain this order, then first palette occurrence and state.
 // Resident arrival order must never choose a different physical placement.
@@ -506,11 +586,9 @@ export async function openVoxelData(
   previous?: VoxelRuntime,
   projection?: VoxelProjection,
 ) {
-  const rows: VoxelBlockRow[] = [],
-    bricks: VoxelBrick[] = [];
+  const catalog = new VoxelCatalog(generation.blocks ?? []);
+  const bricks: VoxelBrick[] = [];
   let faceCount = 0;
-  const mapping = new Map<number, Uint16Array>();
-  const links = new Map<string, VoxelPaletteLink[]>();
   const runtime = new VoxelRuntime(module, generation, projection?.sink, true, previous);
   try {
     const ordered = [...residents].sort(voxelSectionOrder);
@@ -535,15 +613,15 @@ export async function openVoxelData(
           input.layers,
           input.tile,
           faceCount,
+          (summary) => catalog.add(directory, summary),
         );
 
         faceCount += directory.materials.length;
-        voxelCatalog(section, rows, links, mapping);
         await projection?.section(input, section, demands);
         voxelBricks(runtime, input, section, bricks, demands);
       },
     );
-    const blocks = linkVoxelBlocks(runtime, rows, links, generation.blocks ?? []);
+    const { blocks, mapping } = linkVoxelBlocks(runtime, catalog, generation.blocks ?? []);
     bindVoxelDirectory(bricks, runtime, mapping);
 
     await projection?.prepare(bricks);

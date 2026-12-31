@@ -3,7 +3,7 @@
 pub use ashfox_voxel_core as core;
 
 use crate::{RegionalIndex, RegionalPlacement, TileKey};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::RegionalArchetype;
 use glam::DVec3;
@@ -27,7 +27,7 @@ struct Directory {
     materials: Vec<Material>,
     uv: Vec<[f32; 6]>,
     collisions: Vec<Collision>,
-    transmissions: Vec<f32>,
+    transmissions: Vec<f64>,
 
     #[serde(default)]
     blocks: Vec<String>,
@@ -48,6 +48,8 @@ pub struct Material {
     pub layer: Option<u8>,
     /// Solid colour when the face has no texture layer.
     pub tint: Option<String>,
+    /// Authored surface in the section texture bank.
+    pub surface: Option<String>,
     /// Optional light emitted by this face.
     pub emission: Option<Emission>,
 }
@@ -103,7 +105,7 @@ pub struct Section<'a> {
     blocks: Vec<String>,
     bricks: Vec<GridSource<'a>>,
     collisions: Vec<Collision>,
-    transmissions: Vec<f32>,
+    transmissions: Vec<f64>,
 }
 
 struct GridSource<'a> {
@@ -270,13 +272,102 @@ pub struct Catalogue<'a> {
     grids: Vec<Grid<'a>>,
 }
 
+impl Material {
+    fn face_key(&self, ground: bool, face: core::Face) -> impl Eq + std::hash::Hash + '_ {
+        let emission = self.emission.as_ref().map(|e| {
+            (
+                &e.joint,
+                e.source.as_ref().map(|s| {
+                    (
+                        s.color.map(f32::to_bits),
+                        s.intensity.to_bits(),
+                        s.radius.to_bits(),
+                    )
+                }),
+            )
+        });
+        // Directory validation fixes the two UV transforms in order.
+        (
+            ground,
+            &self.block,
+            self.layer,
+            &self.tint,
+            &self.surface,
+            self.albedo.map(|v| v.map(f32::to_bits)),
+            emission,
+            face.uv,
+            face.rule,
+        )
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        pal: &'a Palette,
+        id: u16,
+        collision: &'a Collision,
+        transmission: f32,
+        ground: bool,
+    ) -> Result<(Block<'a>, Collider), Error> {
+        let solid = collision.flags & 16 != 0;
+        let light = Light {
+            emission: self
+                .emission
+                .as_ref()
+                .and_then(|e| e.source.as_ref())
+                .map_or(0, |s| s.radius.ceil() as u8),
+            loss: ((255. * (1. - transmission)).round() as u8).max(1),
+        };
+        let surface = Surface {
+            flags: collision.flags,
+            albedo: if ground {
+                self.albedo.ok_or(Error::Palette)?
+            } else {
+                [0.; 3]
+            },
+        };
+        let ports = [
+            if light.loss == 255 { 0 } else { 63 },
+            if solid { 0 } else { 63 },
+        ];
+        let block = Block::resolved(
+            &self.block,
+            pal,
+            id,
+            u32::from(solid),
+            light,
+            ports,
+            surface,
+        )?
+        .with_boxes(&collision.boxes)?;
+        Ok((
+            block,
+            Collider {
+                flags: collision.flags,
+                surface: Arc::new(if ground {
+                    ContactSurface::Index(u32::from(self.layer.ok_or(Error::Palette)?))
+                } else {
+                    ContactSurface::Name(collision.material.clone())
+                }),
+            },
+        ))
+    }
+}
+
+fn intern<K: Eq + std::hash::Hash>(table: &mut HashMap<K, usize>, key: K) -> usize {
+    let next = table.len();
+    *table.entry(key).or_insert(next)
+}
+
 impl Generation<'_> {
     /// Stable name order preserves the first authored variant for placement.
     /// Each occupied cell retains its physical variant for exact restoration.
     pub fn link(&self) -> Result<Catalogue<'_>, Error> {
         // Model ordinal then terrain (x,z) is the same stable order as the web linker.
         let mut rows = Vec::new();
-        let mut offsets = std::collections::HashMap::new();
+        let mut offsets = HashMap::new();
+        let mut dictionaries = HashMap::new();
+        let mut faces = HashMap::new();
+        let mut states = HashMap::new();
         let mut remap = Vec::new();
         let mut installed = Vec::new();
         let mut grids = Vec::new();
@@ -288,6 +379,23 @@ impl Generation<'_> {
                     std::collections::hash_map::Entry::Occupied(e) => *e.get(),
                     std::collections::hash_map::Entry::Vacant(e) => {
                         let offset = remap.len();
+                        // Projection inherits even the unused fractions of the first ordinary block.
+                        let dictionary = intern(
+                            &mut dictionaries,
+                            pal.fractions()
+                                .iter()
+                                .map(|v| v.to_bits())
+                                .collect::<Vec<_>>(),
+                        );
+                        let ground = matches!(lighting, Lighting::Ground(_));
+                        let resolved: Vec<_> = pal
+                            .faces()
+                            .iter()
+                            .map(|face| {
+                                let m = &self.materials[face.material as usize];
+                                intern(&mut faces, m.face_key(ground, *face))
+                            })
+                            .collect();
                         for id in 1..=u16::MAX {
                             let Some(state) = pal.state(id) else { break };
                             let slot = remap.len();
@@ -308,6 +416,36 @@ impl Generation<'_> {
                                 .transmissions
                                 .get(state.transmission as usize)
                                 .ok_or(Error::Palette)?;
+                            let geometry: Vec<_> = state
+                                .boxes()
+                                .iter()
+                                .map(|b| (b.low, b.high, b.faces.map(|f| resolved[f as usize])))
+                                .collect();
+                            let boxes: Vec<_> = collision
+                                .boxes
+                                .iter()
+                                .map(|b| b.map(f64::to_bits))
+                                .collect();
+                            let key = intern(
+                                &mut states,
+                                (
+                                    dictionary,
+                                    geometry,
+                                    &collision.material,
+                                    collision.flags,
+                                    boxes,
+                                    collision.climbable,
+                                    collision.standable,
+                                    transmission.to_bits(),
+                                ),
+                            );
+                            remap[slot] = key + 1;
+                            if key < rows.len() {
+                                continue;
+                            }
+                            if key == u16::MAX as usize {
+                                return Err(Error::Capacity);
+                            }
                             let top = state
                                 .boxes()
                                 .iter()
@@ -315,51 +453,9 @@ impl Generation<'_> {
                                 .ok_or(Error::Palette)?;
                             let face = pal.faces()[top.faces[3] as usize];
                             let m = &self.materials[face.material as usize];
-                            let solid = collision.flags & 16 != 0;
-                            let light = Light {
-                                emission: m
-                                    .emission
-                                    .as_ref()
-                                    .and_then(|e| e.source.as_ref())
-                                    .map_or(0, |s| s.radius.ceil() as u8),
-                                loss: ((255. * (1. - transmission)).round() as u8).max(1),
-                            };
-                            let surface = Surface {
-                                flags: collision.flags,
-                                albedo: match lighting {
-                                    Lighting::Ground(_) => m.albedo.ok_or(Error::Palette)?,
-                                    _ => [0.; 3],
-                                },
-                            };
-                            let ports = [
-                                if light.loss == 255 { 0 } else { 63 },
-                                if solid { 0 } else { 63 },
-                            ];
-                            let block = Block::resolved(
-                                &m.block,
-                                pal,
-                                id,
-                                u32::from(solid),
-                                light,
-                                ports,
-                                surface,
-                            )?
-                            .with_boxes(&collision.boxes)?;
-                            rows.push((
-                                (m.block.as_str(), index),
-                                Some(slot),
-                                block,
-                                Collider {
-                                    flags: collision.flags,
-                                    surface: Arc::new(if matches!(lighting, Lighting::Ground(_)) {
-                                        ContactSurface::Index(u32::from(
-                                            m.layer.ok_or(Error::Palette)?,
-                                        ))
-                                    } else {
-                                        ContactSurface::Name(collision.material.clone())
-                                    }),
-                                },
-                            ));
+                            let (block, collider) =
+                                m.resolve(pal, id, collision, transmission as f32, ground)?;
+                            rows.push((m.block.as_str(), Some(key), block, collider));
                         }
                         *e.insert(offset)
                     }
@@ -374,8 +470,11 @@ impl Generation<'_> {
             let d = &item.definition;
             let surface = Arc::new(ContactSurface::Name(item.name.clone()));
             for block in Block::custom(&item.name, d.mask, &d.boxes)? {
+                if rows.len() == u16::MAX as usize {
+                    return Err(Error::Capacity);
+                }
                 rows.push((
-                    (item.name.as_str(), usize::MAX),
+                    item.name.as_str(),
                     None,
                     block,
                     Collider {
@@ -386,19 +485,21 @@ impl Generation<'_> {
             }
         }
         rows.sort_by_key(|r| r.0);
+        let mut numbers = vec![0; states.len() + 1];
         let mut variants = BTreeMap::new();
         let mut blocks = Vec::with_capacity(rows.len());
         let mut collision = Vec::with_capacity(rows.len());
-        for ((name, _), old, block, shape) in rows {
+        for (name, old, block, shape) in rows {
             collision.push(shape);
             blocks.push(block);
-            let id = blocks.len().try_into().map_err(|_| Error::Capacity)?;
-            if let Some(slot) = old {
-                remap[slot] = id;
+            let id = blocks.len() as u16;
+            if let Some(key) = old {
+                numbers[key + 1] = id;
             } else if variants.insert((name, block.pose().unwrap()), id).is_some() {
                 return Err(Error::Palette);
             }
         }
+        let mut remap: Vec<_> = remap.into_iter().map(|key| numbers[key]).collect();
         for (slot, name, bits) in installed {
             remap[slot] = *variants.get(&(name, bits)).ok_or(Error::Palette)?;
         }

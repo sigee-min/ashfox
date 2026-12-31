@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { generateRuntimeSdk } from '../../../src';
 import { runBrowserModule } from '../chromeHarness';
+import { pathToFileURL } from 'node:url';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const HARBOR_FIXTURE_ROOT = path.join(
@@ -83,7 +84,7 @@ export function run() {
  * builds a temporary harbor game pack through the real CLI, emits both Three.js and Bevy SDKs,
  * compiles the emitted Bevy crate, and runs its headless example against the real pack.
  */
-export const checkBevyRealExport = (): void => {
+export const checkBevyRealExport = async (): Promise<void> => {
   const cargo = requireOnCi(probeCargo(), 'pinned Rust/Cargo 1.97.1 toolchain');
   if (!cargo) return;
   const requireCli = process.env.CI !== undefined || process.env.ASHFOX_REQUIRE_NATIVE === '1';
@@ -172,6 +173,35 @@ export const checkBevyRealExport = (): void => {
     const opened = read();
     assert.match(opened, /beacon_cove: [1-9]\d+ placements/);
     assert.match(opened, /Ground at origin: Some/);
+    const { openVoxelWorld } = await import(
+      pathToFileURL(path.join(sdkDir, 'ashfox-simulation.mjs')).href
+    );
+    const wasm = fs.readFileSync(path.join(sdkDir, 'ashfox-voxel.wasm'));
+    const web = await openVoxelWorld('current.json', 'beacon_cove', wasm, {
+      fetchFn: async (url: string) =>
+        new Response(fs.readFileSync(path.join(path.dirname(current), url))),
+    });
+    try {
+      const pins = web.pinSet();
+      const regions = [
+        [-1, 0],
+        [0, 0],
+        [0, -1],
+        [-1, -1],
+      ] as [number, number][];
+      const hit = (x: number, z: number) =>
+        web.runtime.trace([x, 64, z], undefined, [0, -96, 0], 0xffffffff);
+      for (const order of [regions, [...regions].reverse()]) {
+        assert.equal(await pins.keep_loaded(order), 'ready');
+        assert.equal(hit(0, 0), Number(/material: (\d+)/.exec(opened)?.[1]));
+        // Equal ground across two leaf palettes, then a different surface.
+        assert.ok(hit(-32, 1));
+        assert.equal(hit(-32, 1), hit(-1, -32));
+        assert.notEqual(hit(-32, 1), hit(-32, -16));
+      }
+    } finally {
+      web.dispose();
+    }
     const root = JSON.parse(fs.readFileSync(current, 'utf8'));
     const [page, ...rest] = root.pages;
     for (const [change, error] of [
