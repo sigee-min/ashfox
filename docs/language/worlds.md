@@ -334,10 +334,57 @@ Exact ties follow the domain and then source name order.
   set horizontal ledges. Both accept half-block steps. The compiler blends density before
   choosing solid half-blocks. Each exposed span starts its own surface and soil layers.
 
+#### Changing the exposed ground
+
+Use a `cover` inside a terrain to change its visible material after the compiler settles
+the ground and water. For example, give the high ground inside a polygon the plain's
+surface and use the same family's bed in shallow water.
+
+```text
+ashfox 1
+world shelf {
+  import "std/world/terrain/landscapes" as land;
+  seed = 17; block = 1m; eye_above = 64m;
+  travel = (256m, 256m); projection_scale = 1273;
+  terrain ground {
+    preset = land.green_coast; size = (256m, 256m);
+    cover upland {
+      preset = land.open_plain; elevation = (6.5m, 32m);
+      boundary = polygon;
+      boundary_x = [-96m, 64m, 48m, -80m];
+      boundary_z = [-120m, -120m, -24m, 0m];
+      fade = 2m; patch = 3b;
+    }
+    cover shallows { preset = land.open_plain; water_depth = (0m, 3m); }
+  }
+  preview ridge { at = (0m, 40m, 60m); target = (0m, 8m, 0m); }
+}
+```
+
+- A dry rule needs `elevation`, a boundary, or both. Elevation measures the final top
+  face in metres above the domain sea level. Dry land below sea level has negative elevation.
+- Use `water_depth` instead of elevation for a bed. It measures positive depth from the
+  local water surface, including lakes and flowing rivers. Zero depth never counts.
+  Both ranges include the first value and exclude the second. Bounds may use millimetres
+  written as fractional metres.
+- A `polygon` or `spline` tests cell centres against clockwise X/Z controls in world metres.
+  Supply `exclude_x` and `exclude_z` for a hole of the same kind. All supplied tests must
+  pass. Repeat the rule with another name and outline for a disconnected patch.
+- `fade` softens every edge inward, including both range limits, in metres. The world seed
+  chooses whole patches (`patch` defaults to 4 blocks). Omit the fade for a sharp limit.
+- The first winning rule in world declaration order applies. Each `terrain_source` contributes
+  its rules in place, in written order. A missed patch falls through to later rules and
+  finally to the original ground. Rules use world coordinates independently of the host's
+  height footprint. Up to 256 rules share the terrain work budget without using any of the
+  64 source or 16 contributor slots.
+- The chosen preset supplies the wet bed or the dry shore within the original shore width.
+  Elsewhere its own `rock_slope` chooses rock or top, with exposed rock staying rock.
+  Soil, deeper layers, plants, water and movement stay in place.
+
 #### Terrain sources from modules
 
 Each file holds 20,000 UTF-16 code units. A module can hold terrains for the world with
-`export terrain_source`. Its body is that of a `terrain` block, with the `volume` and `district`
+`export terrain_source`. Its body is that of a `terrain` block, with the `cover`, `volume` and `district`
 blocks, but without `priority`. A world row takes one with `source`.
 
 `assets/module/shapes.ashfox` names two terrains:

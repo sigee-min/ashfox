@@ -164,11 +164,12 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
     (item) => !owned(item),
   );
   const solids = gradedRuns(plan, terrain, heights);
-  const columns = tileColumns(plan, terrain, content, solids);
+  const media = tileMedia(plan, terrain, heights, solids);
+  const columns = tileColumns(plan, terrain, content, solids, media);
   return {
     tile: terrain.tile,
     solids,
-    media: tileMedia(plan, terrain, heights, solids),
+    media,
     terrain,
     heights,
     columns,
@@ -193,13 +194,14 @@ export const exteriorTile = (
       { low: plan.field.floor, high: gap.low },
       { low: gap.high, high: ground.heights[at]! },
     ];
+  const media = tileMedia(plan, ground, ground.heights, solids);
   return {
     tile: ground.tile,
     solids,
-    media: tileMedia(plan, ground, ground.heights, solids),
+    media,
     terrain: ground,
     heights: ground.heights,
-    columns: tileColumns(plan, ground, undefined, solids),
+    columns: tileColumns(plan, ground, undefined, solids, media),
     decorations: [],
     ground: [],
     contacts: [],

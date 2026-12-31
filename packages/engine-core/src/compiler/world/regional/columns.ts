@@ -6,21 +6,24 @@
  * nothing per cell.
  */
 import { blockSalt, worldBlockHash } from '../../../math/blockHash';
+import { nearestSection } from '../../../math/terrainMask';
 import type { SourceSpan } from '../../../project/source/contract';
-import type { WorldDecoration } from '../../../project/world/intent';
+import type { WorldDecoration, WorldIntent } from '../../../project/world/intent';
 import { freeVoxel } from '../support';
 import { candidates, contributors, weightsAt } from '../regions/fields';
 import type { RegionGround } from '../regions';
 import { contentOf, sectionOf, squareOf, surfaceOf } from './lookup';
 import { measureObject } from './measure';
 import { volumeNoise } from './volume';
-import { mixLayer } from './surfaceMix';
+import type { WorldTerrain } from './terrain';
+import { mixLayer, patchValue } from './surfaceMix';
 import {
   GROUND_ROLES,
   RegionalFailure,
   type DecorationGroup,
   type GroundRole,
   type GroundFamily,
+  type SurfaceCover,
   type GroundChoice,
   type PlanGround,
   type PlanSurface,
@@ -53,18 +56,85 @@ const foundationsOf = ({ intent, packs }: RegionalInput): PlanSurface[] =>
     }),
   );
 
+// The same ordered list serves every sample of a tile, including coarse passes.
+// Charge the complete candidate rectangle before allocating any of its buckets.
+function indexCover(
+  terrain: WorldTerrain,
+  rules: NonNullable<WorldIntent['covers']>,
+  resolve: (rule: (typeof rules)[number]) => GroundFamily,
+) {
+  const {
+    bounds,
+    offsetX: x,
+    offsetZ: z,
+    work,
+    tileBlocks: side,
+    spec: { blockMeters: bm },
+  } = terrain;
+  const rows = new Map<number, Map<number, SurfaceCover[]>>();
+  for (const [i, rule] of rules.entries()) {
+    const { ring, exclude, elevation, water_depth, fade } = rule;
+    const box = ring?.bounds ?? {
+      minX: -Infinity,
+      minZ: -Infinity,
+      maxX: Infinity,
+      maxZ: Infinity,
+    };
+    const left = Math.floor(Math.max(bounds.minX, box.minX / bm - x) / side);
+    const right = Math.floor(Math.min(bounds.maxX, box.maxX / bm - x) / side);
+    const back = Math.floor(Math.max(bounds.minZ, box.minZ / bm - z) / side);
+    const front = Math.floor(Math.min(bounds.maxZ, box.maxZ / bm - z) / side);
+    const tiles = Math.max(0, right - left + 1) * Math.max(0, front - back + 1);
+    if (!tiles) continue;
+    const points = (ring?.points.length ?? 0) + (exclude?.points.length ?? 0);
+    try {
+      work.charge(
+        tiles * (1 + side * side) + points,
+        0,
+        tiles * 192 + points * 128 + 256,
+        side * side,
+      );
+    } catch (error) {
+      if (error instanceof RegionalFailure)
+        throw new RegionalFailure({ ...error.detail, span: rule.span });
+      throw error;
+    }
+    const entry = {
+      ring,
+      exclude,
+      elevation,
+      water_depth,
+      fade,
+      family: resolve(rule),
+      patch: rule.patch ?? 4,
+      salt: blockSalt('cover', terrain.seed) ^ i,
+    };
+    for (let tz = back; tz <= front; tz++) {
+      const row = rows.get(tz) ?? new Map<number, SurfaceCover[]>();
+      rows.set(tz, row);
+      for (let tx = left; tx <= right; tx++) {
+        const list = row.get(tx) ?? [];
+        list.push(entry);
+        row.set(tx, list);
+      }
+    }
+  }
+  return { rows, x, z };
+}
+
 function groundFamilies(
   input: RegionalInput,
   domainId: string,
   indexOf: (surface: PlanSurface) => number,
-): PlanGround {
+) {
   const { intent, packs } = input;
   const families = new Map<string, GroundFamily>();
   const unique = new Map<string, GroundFamily>();
-  for (const block of intent.terrains) {
+  function resolve(block: Pick<WorldIntent['terrains'][number], 'preset' | 'span'>, cover = false) {
     const { ground } = contentOf(packs, block.preset, 'terrain', block.span);
     const roles = (['top', 'shore', 'rock', 'bed', 'soil'] as const).map((role) => {
       const surface = surfaceOf(packs, ground[role], block.span);
+      if (cover) return [role, indexOf({ ...surface, decoration: undefined })] as const;
       if (surface.decoration) checkSmall(input, surface.decoration, block.span);
       return [role, indexOf(surface)] as const;
     });
@@ -77,19 +147,22 @@ function groundFamilies(
     };
     const key = JSON.stringify(family);
     if (!unique.has(key)) unique.set(key, family);
-    families.set(block.symbol, unique.get(key)!);
+    return unique.get(key)!;
   }
+  for (const block of intent.terrains) families.set(block.symbol, resolve(block));
+  const shoreBlocks = Math.max(...[...unique.values()].map((f) => f.shoreBlocks));
   return {
     domain: families.get(domainId)!,
     families,
-    shoreBlocks: Math.max(...[...unique.values()].map((f) => f.shoreBlocks)),
+    shoreBlocks,
+    resolve,
   };
 }
 
 /** The surfaces of a world, its ground roles first, then those of its paths, plazas and walks. */
 export const planGround = (
   input: RegionalInput,
-  domainId: string,
+  terrain: WorldTerrain,
 ): { readonly surfaces: readonly PlanSurface[]; readonly ground: PlanGround } => {
   const { intent, packs } = input;
 
@@ -98,7 +171,7 @@ export const planGround = (
     if (!surfaces.has(surface.id)) surfaces.set(surface.id, surface);
     return [...surfaces.keys()].indexOf(surface.id);
   };
-  const ground = groundFamilies(input, domainId, indexOf);
+  const { resolve, ...ground } = groundFamilies(input, terrain.spec.id, indexOf);
   const walks = intent.zones.map((zone) => ({ surface: zone.walk_surface, span: zone.span }));
   for (const { surface: ref, span } of [...intent.paths, ...walks]) {
     if (ref) indexOf(surfaceOf(packs, { path: ref.packPath, name: ref.name }, span));
@@ -116,9 +189,17 @@ export const planGround = (
     for (const ring of rings) indexOf(ring.surface);
   }
   for (const surface of foundationsOf(input)) indexOf(surface);
+  // Append cover-only surfaces last so paths and foundations retain their existing indices.
+  const cover = intent.covers && indexCover(terrain, intent.covers, (rule) => resolve(rule, true));
+  if (intent.covers && surfaces.size > 256)
+    throw new RegionalFailure({
+      code: 'world.invalid-terrain',
+      span: intent.covers.at(-1)!.span,
+      message: 'Ground exceeds 256 distinct surfaces.',
+    });
   return {
     surfaces: [...surfaces.values()],
-    ground,
+    ground: cover ? { ...ground, cover } : ground,
   };
 };
 
@@ -193,6 +274,78 @@ function rockBeds(
   return beds.length ? beds : undefined;
 }
 
+// Signed distance, in millimetres, to the nearest included or excluded outline.
+function marginOf(rule: SurfaceCover, x: number, z: number) {
+  if (!rule.ring) return Infinity;
+  const edge = nearestSection(rule.ring, x, z).distance;
+  return (
+    1000 * (rule.exclude ? Math.min(edge, -nearestSection(rule.exclude, x, z).distance) : edge)
+  );
+}
+
+function covering(
+  plan: RegionalPlan,
+  x: number,
+  z: number,
+  high: number,
+  water: RegionalTile['media'][number],
+) {
+  const index = plan.ground.cover;
+  if (!index || high <= plan.field.floor) return;
+  const { blockMeters: bm } = plan.terrain;
+  const side = plan.summary.tileBlocks;
+  const rules = index.rows.get(Math.floor(z / side))?.get(Math.floor(x / side));
+  if (!rules) return;
+  const wet = water?.find((run) => run.low === high);
+  const depth = wet ? wet.surface - high : 0;
+  const u = x + index.x,
+    v = z + index.z;
+  const mm = Math.round(1000 * bm);
+  const submerged = depth > 0;
+  const value = submerged
+    ? (depth * mm) / 2
+    : (high * mm) / 2 - Math.round(plan.terrain.seaLevelMeters * 1000);
+  for (const rule of rules) {
+    if (Boolean(rule.water_depth) !== submerged) continue;
+    const band = rule.water_depth ?? rule.elevation;
+    if (band && (value < band[0] || value >= band[1])) continue;
+    const margin = marginOf(rule, (u + 0.5) * bm, (v + 0.5) * bm);
+    if (margin <= 0) continue;
+    const edge = band ? Math.min(margin, value - band[0], band[1] - value) : margin;
+    if (
+      !rule.fade ||
+      edge >= rule.fade ||
+      patchValue(rule.salt, rule.patch, u, v) < edge / rule.fade
+    )
+      return rule;
+  }
+}
+
+// Only the visible role follows the cover. The original outcrop continues
+// through its soil band and the original vegetation still owns its cells.
+function skinOf(
+  terrain: RegionGround,
+  at: number,
+  base: boolean,
+  family: GroundFamily,
+  exposed: boolean,
+  cover?: SurfaceCover,
+) {
+  const skin = terrain.skin ?? terrain;
+  const shore = base && skin.waterDistance[at]! <= family.shoreBlocks;
+  const roleOf = ({ rockSlope }: GroundFamily, wet: boolean): GroundRole => {
+    if (wet) return 'bed';
+    if (shore) return 'shore';
+    return !base || exposed || (rockSlope !== undefined && skin.slope[at]! / 2 >= rockSlope)
+      ? 'rock'
+      : 'top';
+  };
+  const original = roleOf(family, base && !!terrain.waterKind[at]);
+  const role = cover ? roleOf(cover.family, !!cover.water_depth) : original;
+  const surface = (cover?.family ?? family).surfaceOf[role];
+  return { original, role, surface };
+}
+
 function choose(
   plan: RegionalPlan,
   terrain: RegionGround,
@@ -202,12 +355,15 @@ function choose(
   high: number,
   low: number,
   samples: ReturnType<typeof contributors>,
+  built = false,
+  planting?: Uint8Array,
+  cover?: SurfaceCover,
 ): GroundChoice {
   const base = high === terrain.heights[at];
   const { family, exposed } = samples.length
     ? familyAt(plan, x, z, high - 0.5, samples)
     : { family: plan.ground.domain, exposed: false };
-  const { surfaceOf, shoreBlocks, rockSlope } = family;
+  const { surfaceOf } = family;
   // Only the sky-facing skin grows topsoil. A buried cut exposes its own bed.
   const soilDepth = base && !exposed ? family.soilDepthTicks : 0;
   // The whole column inherits its surface family. Only authored vertical
@@ -221,25 +377,32 @@ function choose(
     const mix = plan.surfaces[surface]!;
     return mix.layers.length > 1 ? mixLayer(plan.seed, mix, x, z, 0) : 0;
   };
-  const skin = terrain.skin ?? terrain;
-  const cliff = rockSlope !== undefined && skin.slope[at]! / 2 >= rockSlope;
-  let role: GroundRole = !base || cliff || exposed ? 'rock' : 'top';
-  if (base && skin.waterDistance[at]! <= shoreBlocks) role = 'shore';
-  if (base && terrain.waterKind[at]) role = 'bed';
+  const { original, role, surface } = skinOf(terrain, at, base, family, exposed, cover);
+  if (planting) planting[at] = surfaceOf[original];
+  const rockFace = original === 'rock' && !built;
+  const layer = role === 'rock' ? bedLayer(plan, surface, x, high, z) : pick(surface);
   const rockTop = high - 2 - soilDepth;
   const rock =
-    role === 'rock' || low < rockTop ? bedLayer(plan, rockId, x, rockTop, z) : pick(rockId);
+    original === 'rock' || low < rockTop ? bedLayer(plan, rockId, x, rockTop, z) : pick(rockId);
   return {
     beds: rockBeds(plan, band, x, z, rockTop, low, rockId, rock),
-    soilId,
+    soilId: rockFace ? surfaceOf.rock : soilId,
     rockId,
     soilDepth,
     role: GROUND_ROLES.indexOf(role),
-    surface: surfaceOf[role],
-    layer: role === 'rock' ? bedLayer(plan, surfaceOf.rock, x, high, z) : pick(surfaceOf[role]),
-    soil: pick(soilId),
+    surface,
+    layer,
+    soil: rockFace ? (cover ? bedLayer(plan, surfaceOf.rock, x, high, z) : layer) : pick(soilId),
     rock,
   };
+}
+
+// A bridge deck stands above the column and leaves its ground untouched.
+function construction(content: TileContent | undefined, minX: number, minZ: number, side: number) {
+  const built = new Map<number, TileContent['ground'][number]>();
+  for (const cell of content?.ground ?? [])
+    if (cell.surface !== 'bridge') built.set((cell.z - minZ) * side + cell.x - minX, cell);
+  return built;
 }
 
 export const tileColumns = (
@@ -247,6 +410,7 @@ export const tileColumns = (
   terrain: RegionGround,
   content: TileContent | undefined,
   solids: RegionalTile['solids'],
+  media: RegionalTile['media'],
 ): TileColumns => {
   const { minX, minZ, tileBlocks, stride = 1 } = terrain;
   const reach = (tileBlocks - 1) * stride;
@@ -254,7 +418,9 @@ export const tileColumns = (
   const empty: ReturnType<typeof contributors> = [];
   const strata = new Map<number, Map<number, GroundChoice>>();
   const size = tileBlocks * tileBlocks;
+  const planting = plan.ground.cover ? new Uint8Array(size) : undefined;
   const columns = {
+    ...(planting && { planting }),
     soilId: new Uint8Array(size),
     rockId: new Uint8Array(size),
     soilDepth: new Uint16Array(size),
@@ -265,6 +431,7 @@ export const tileColumns = (
     soil: new Uint8Array(size),
     rock: new Uint8Array(size),
   };
+  const built = construction(content, minX, minZ, tileBlocks);
   for (let at = 0; at < size; at += 1) {
     const x = minX + (at % tileBlocks) * stride;
     const z = minZ + Math.floor(at / tileBlocks) * stride;
@@ -274,7 +441,20 @@ export const tileColumns = (
     const top = terrain.heights[at]!;
     const runs = solids[at];
     const low = Math.max(runs?.at(-1)?.low ?? plan.field.floor, top - terrain.slope[at]! * stride);
-    const choice = choose(plan, terrain, at, x, z, top, low, samples);
+    const constructed = built.has(at);
+    const choice = choose(
+      plan,
+      terrain,
+      at,
+      x,
+      z,
+      top,
+      low,
+      samples,
+      constructed,
+      planting,
+      constructed ? undefined : covering(plan, x, z, top, media[at]),
+    );
     if (choice.beds) strata.set(at, new Map([[top, choice]]));
     for (const key of [
       'surface',
@@ -293,10 +473,7 @@ export const tileColumns = (
       strata.get(at)!.set(high, choose(plan, terrain, at, x, z, high, low, samples));
     }
   }
-  // A bridge deck stands over its column; every other constructed surface is the column's skin.
-  for (const cell of content?.ground ?? []) {
-    if (cell.surface === 'bridge') continue;
-    const at = (cell.z - minZ) * tileBlocks + (cell.x - minX);
+  for (const [at, cell] of built) {
     columns.role[at] = BUILT;
     if (cell.paving === undefined) continue;
     columns.surface[at] = plan.surfaces.findIndex((surface) => surface.id === cell.paving);
@@ -335,7 +512,7 @@ export const tileDecorations = (
   const salt = blockSalt('decoration', plan.seed);
   const groups = new Map<WorldDecoration, { cells: number[]; turns: number[] }>();
   for (let at = 0; at < taken.length; at += 1) {
-    const { decoration } = plan.surfaces[columns.surface[at]!]!;
+    const { decoration } = plan.surfaces[(columns.planting ?? columns.surface)[at]!]!;
     const y = heights[at]!;
     if (
       y === plan.field.floor ||

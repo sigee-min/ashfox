@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import { regionalTile } from '../../src/compiler/world/regional';
+import { openWorld, COAST_TERRAIN } from '../../../sdk/tests/support/regionalworld';
 import * as wi from '../../src/project/world/intent';
 import { fieldsForBlock } from '../../src/project/world/intent/schema';
 import { registerTest } from '../support/pending';
@@ -344,6 +346,53 @@ const run = async (): Promise<void> => {
       shape === 'polygon',
     );
   }
+  const layout = (rules: string) =>
+    openWorld({
+      'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; ${COAST_TERRAIN}
+    export terrain ice { base = 0m; relief = 0m; sea = 0m; top = ground.SnowTopSurface;
+      rock = ground.DarkBasaltSurface; rock_slope = 0.5; soil_depth = 6m; bed = ground.BeachSandSurface; } }`,
+      'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 3; block = 0.5m;
+    eye_above = 32m; travel = (192m,192m); projection_scale = 107;
+    terrain ground { preset = k.coast; size = (192m,192m); ${rules} }
+    preview map { at = (0m,30m,10m); target = (0m,0m,0m); } }`,
+    }).layOut().plan;
+  const bare = layout(''),
+    painted = layout(`cover snow { preset = k.ice; elevation = (-2m,6.25m);
+    boundary = polygon; boundary_x = [-18m,48m,48m,-18m]; boundary_z = [-4m,-4m,18m,18m];
+    exclude_x = [-3m,3m,3m,-3m]; exclude_z = [2m,2m,6m,6m]; }
+    cover sand { preset = k.ice; water_depth = (0.5m,4m); }`);
+  assert.deepEqual(painted.summary, bare.summary);
+  const tiles = [-1, 0].map((tx) => ({ tx, tz: 0 }));
+  const inOrder = tiles.map((t) => regionalTile(painted, t));
+  for (const tile of inOrder.reverse()) {
+    assert.deepEqual(tile, regionalTile(painted, tile.tile));
+    const plain = regionalTile(bare, tile.tile);
+    for (const k of ['heights', 'solids', 'terrain', 'media', 'decorations'] as const)
+      assert.deepEqual(tile[k], plain[k]);
+    for (const k of ['soil', 'soilDepth', 'soilId', 'rock', 'rockId', 'strata'] as const)
+      assert.deepEqual(tile.columns[k], plain.columns[k]);
+    tile.columns.surface.forEach((id, i) => {
+      const x = tile.terrain.minX + (i % 128),
+        z = Math.floor(i / 128),
+        h = tile.heights[i]!,
+        water = tile.media[i]?.[0];
+      const inside = x >= -36 && x < 96 && z < 36 && !(x >= -6 && x < 6 && z >= 4 && z < 12);
+      const hit = water
+        ? water.surface - h >= 2 && water.surface - h < 16
+        : inside && h >= 8 && h < 41;
+      assert.equal(id !== plain.columns.surface[i], hit);
+      if (hit)
+        assert.ok(
+          painted.surfaces[id]!.id.endsWith(
+            water
+              ? 'BeachSandSurface'
+              : tile.terrain.slope[i]! >= 1
+                ? 'DarkBasaltSurface'
+                : 'SnowTopSurface',
+          ),
+        );
+    });
+  }
   const exact = go(B, [P, A]);
   assert.deepEqual(
     exact.intent?.ats[0]?.position,
@@ -384,6 +433,29 @@ const run = async (): Promise<void> => {
   );
   const ground = (src: string, ps: readonly wi.WorldPackModule[]) =>
     JSON.stringify(go(src, ps).intent?.terrains, drop);
+  const snowRule =
+    'cover snowRule { preset = k.surface; elevation = (-1.25m, 4m); fade = 1m; patch = 2b; }';
+  const withCap = shapes('source g {', 'source g { ' + snowRule).pack!.module;
+  const covers = (src: string) => JSON.stringify(go(src, [P, A, withCap]).intent!.covers, drop);
+  assert.equal(covers(modules), covers(B.replace('terrain g {', 'terrain g { ' + snowRule)));
+  for (const bad of [
+    'elevation = (1m,1m);',
+    'water_depth = (-1m,1m);',
+    'boundary = polygon;',
+    'elevation = (0m,2m); water_depth = (0m,1m);',
+    'boundary = polygon; boundary_x = [0m,1m,2m]; boundary_z = [0m,0m,0m];',
+  ]) {
+    const result = go(
+      B.replace('terrain g {', 'terrain g { ' + snowRule.replace(/elevation.*}/, bad + ' }')),
+      [P, A],
+    );
+    assert.ok(!result.intent && result.diagnostics[0]?.span);
+  }
+  assert.equal(
+    go(B.replace('terrain g {', 'terrain g { ' + snowRule.replace('k.surface', 'k.none')), [P, A])
+      .diagnostics[0]?.code,
+    'world.pack-missing-export',
+  );
   const S5 = shapes().pack!.module;
   assert.equal(ground(modules, [P, A, S5]), ground(B, [P, A]));
   for (const [world, code, from, to] of [
@@ -497,7 +569,7 @@ const run = async (): Promise<void> => {
         } priority = 1; }`,
     );
     const input = modules.replace(/terrain g2 [^}]+}/, rows.join('\n'));
-    const result = go(input, [P, A, S5]);
+    const result = go(input, [P, A, withCap]);
     if (n < 64) assert.equal(result.intent?.terrains.length, n + 1);
     else {
       const [error] = result.diagnostics;

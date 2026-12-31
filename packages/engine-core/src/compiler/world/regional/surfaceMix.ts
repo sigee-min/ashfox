@@ -10,7 +10,7 @@ import type { PathRank, PublicCell, PublicEdge } from '../frontage';
 import { floorDiv } from '../regions';
 
 /** A number from 0 up to 1 shared by all cells of one patch. */
-const patchValue = (salt: number, patch: number, x: number, z: number): number => {
+export const patchValue = (salt: number, patch: number, x: number, z: number): number => {
   const home = { x: floorDiv(x, patch), z: floorDiv(z, patch) };
   let near = Infinity;
   let value = 0;

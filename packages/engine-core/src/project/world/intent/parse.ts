@@ -13,6 +13,7 @@ import {
   DISTRICT_TABLE,
   TERRAIN_SOURCE_TABLE,
   WORLD_BLOCK_KINDS,
+  WORLD_COVER_TABLE,
   WORLD_LENS_TABLE,
   WORLD_VOLUME_TABLE,
   fieldsForBlock,
@@ -31,7 +32,7 @@ import type {
   WorldUnitKind,
 } from './types';
 
-type Operation = 'district' | 'volume';
+type Operation = (typeof OPERATIONS)[number];
 export type WorldStatement = WorldNamedBlockKind | Operation;
 export interface ParsedWorldBlock<
   K extends WorldStatement = WorldNamedBlockKind,
@@ -56,9 +57,9 @@ interface WorldParseResult {
 }
 
 const NUMBER_RE = /^(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)([A-Za-z%]*)$/;
-const OPERATIONS = ['volume', 'district'] as const;
+const OPERATIONS = ['volume', 'district', 'cover'] as const;
 const DISTRICT_KINDS = [
-  ...OPERATIONS,
+  ...OPERATIONS.filter((kind) => kind !== 'cover'),
   ...WORLD_BLOCK_KINDS.filter((k) => k !== 'preview' && k !== 'terrain'),
 ];
 const ORIGIN_SPAN: SourceSpan = deepFreeze({
@@ -493,11 +494,13 @@ export const parseTerrainSource = (cursor: Cursor, name: string, start: SourceSp
 };
 
 export const statementFields = (kind: WorldStatement) =>
-  kind === 'volume'
-    ? WORLD_VOLUME_TABLE
-    : kind === 'district'
-      ? DISTRICT_TABLE
-      : fieldsForBlock(kind);
+  kind === 'cover'
+    ? WORLD_COVER_TABLE
+    : kind === 'volume'
+      ? WORLD_VOLUME_TABLE
+      : kind === 'district'
+        ? DISTRICT_TABLE
+        : fieldsForBlock(kind);
 
 const parseBlock = <K extends WorldStatement>(
   cursor: Cursor,

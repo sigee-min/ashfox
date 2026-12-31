@@ -4,7 +4,7 @@
  */
 import { REGIONAL_LEAF_PAD as LEAF_PAD } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import type { CardinalDir } from '../../../../../compiler/world/access';
-import { GROUND_ROLES, type PlacedObject } from '../../../../../compiler/world/regional';
+import type { PlacedObject } from '../../../../../compiler/world/regional';
 import type {
   GroundChoice,
   PlacedStructure,
@@ -84,16 +84,12 @@ const objectPlacement = (object: PlacedObject, context: RegionalContext): Placem
   };
 };
 
-const ROCK = GROUND_ROLES.indexOf('rock');
-
-/** A rock outcrop continues its chosen side down to the deep rock boundary. */
 const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): void => {
   const { skins } = context.ground;
   const planned = tile.columns;
   function layers(choice: GroundChoice) {
-    const { surface: surfaceId, soilId: soil, rockId: rock, soilDepth, role, layer } = choice;
+    const { surface: surfaceId, soilId: soil, rockId: rock, soilDepth, layer } = choice;
     const top = skins[surfaceId]![layer]!;
-    const exposed = role === ROCK;
     return {
       beds: choice.beds?.map(({ high, rockId, rock }) => ({
         high,
@@ -103,8 +99,8 @@ const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): v
       surfaceId,
       surface: top.top,
       lip: top.side,
-      soilId: exposed ? surfaceId : soil,
-      soil: exposed ? top.side : skins[soil]![choice.soil]!.side,
+      soilId: soil,
+      soil: skins[soil]![choice.soil]!.side,
       rockId: rock,
       rock: skins[rock]![choice.rock]!.side,
       soilDepth,

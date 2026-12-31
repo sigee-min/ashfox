@@ -415,6 +415,43 @@ const WORLD_FIELD_TABLE = deepFreeze({
 const { source: _, priority: __, ...sourceFields } = WORLD_FIELD_TABLE.terrain;
 export const TERRAIN_SOURCE_TABLE = deepFreeze(sourceFields);
 
+const coverAxis = (needs: string[], help: string) =>
+  field({ valueKind: 'numberList', units: METRE, min: -262144, max: 262144, needs }, help);
+export const WORLD_COVER_TABLE = deepFreeze({
+  preset: packRef(['terrain'], 'Use only this terrain family on the exposed face.', true),
+  elevation: field(
+    { valueKind: 'range', units: METRE, min: -262144, max: 262144 },
+    'Dry top face above sea level, inclusive start and exclusive end.',
+  ),
+  water_depth: field(
+    { valueKind: 'range', units: METRE, min: 0, max: 262144 },
+    'Wet bed below local water, inclusive start and exclusive end.',
+  ),
+  boundary: field(
+    { valueKind: 'enum', enumValues: ['polygon', 'spline'], needs: ['boundary_x', 'boundary_z'] },
+    'Clockwise world outline in metres.',
+  ),
+  boundary_x: coverAxis(['boundary'], 'World X controls.'),
+  boundary_z: coverAxis(['boundary'], 'World Z controls.'),
+  exclude_x: coverAxis(['boundary', 'exclude_z'], 'World X controls of an excluded outline.'),
+  exclude_z: coverAxis(['boundary', 'exclude_x'], 'World Z controls of an excluded outline.'),
+  fade: field(
+    { valueKind: 'length', units: METRE, min: 0, max: 262144 },
+    'Inward patch transition on every edge in metres.',
+  ),
+  patch: field(
+    {
+      valueKind: 'dist',
+      units: BLOCK_OR_METRE,
+      min: 0,
+      minExclusive: true,
+      max: 65536,
+      needs: ['fade'],
+    },
+    'Width of seeded patches in whole blocks.',
+  ),
+});
+
 export const DISTRICT_TABLE = deepFreeze({
   use: packRef(['district'], 'District export in an imported module.', true),
   origin: field(
@@ -617,7 +654,13 @@ export type WorldBlockIntent<K extends WorldNamedBlockKind> = WorldBlockFields<K
       }
     : {});
 
+type Cover = Fields<typeof WORLD_COVER_TABLE> & {
+  readonly span: SourceSpan;
+  readonly ring?: ReturnType<typeof closedRing>;
+  readonly exclude?: ReturnType<typeof closedRing>;
+};
 export type WorldIntent = WorldBlockFields<'world'> & {
+  readonly covers?: readonly Cover[];
   /** Named views for capture. They are no part of the plan; see `worldGeometrySource`. */
   readonly previews: readonly RawDeclaredPreview[];
   readonly name: string;
