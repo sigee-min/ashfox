@@ -1,66 +1,53 @@
 import tiers from '../config/ci-tiers.json' with { type: 'json' };
 import { readFileSync } from 'node:fs';
-import ts from 'typescript';
 
 // JSON.parse silently keeps only the last assignment of a duplicated oracle.
 export const uniqueAssignments = (text) => {
-  const file = ts.parseJsonText('ci-tiers.json', text);
-  const inspect = (node) => {
-    if (ts.isObjectLiteralExpression(node)) {
-      const names = new Set();
-      for (const { name } of node.properties) {
-        if (names.has(name.text)) throw new Error('Duplicate tier assignment: ' + name.text);
-        names.add(name.text);
-      }
-    }
-    ts.forEachChild(node, inspect);
-  };
-  inspect(file);
-};
-uniqueAssignments(readFileSync(new URL('../config/ci-tiers.json', import.meta.url), 'utf8'));
-const consumers = Object.fromEntries(
-  Object.entries(tiers.tools).map(([name, ids]) => [name, new Set(ids)]),
-);
-export const requirements = ({ engine, cli, capture }) => ({
-  native: engine.some((file) => consumers.native.has(file)),
-  chrome:
-    engine.some((file) => consumers.chrome.has(file)) ||
-    cli.some((file) => consumers.chrome.has(file)) ||
-    capture.some((group) => !consumers.headless.has('#' + group)),
-  cli:
-    cli.some((file) => consumers.cli.has(file)) ||
-    capture.some((group) => consumers.cli.has('#' + group)),
-});
-const pairs = tiers.nightly;
-const id = (unit) => (unit.kind === 'capture' ? '#' + unit.id : unit.id);
-
-export const isStandard = (file) => !Object.hasOwn(pairs, file);
-export const tierOf = (event) =>
-  ['schedule', 'workflow_dispatch'].includes(event) ? 'nightly' : 'standard';
-
-const validatePairs = (mapping, byId) => {
-  for (const [source, targets] of Object.entries(mapping)) {
-    if (
-      !byId.has(source) ||
-      !Array.isArray(targets) ||
-      !targets.length ||
-      new Set(targets).size !== targets.length
-    )
-      throw new Error('Missing scale case or contract: ' + source);
-    for (const target of targets) {
-      if (!byId.has(target) || Object.hasOwn(mapping, target))
-        throw new Error('Missing standard contract: ' + target);
+  const scopes = [];
+  for (const [token, string, colon] of text.matchAll(/[{}]|("(?:[^"\\]|\\.)*")(\s*:)?/g)) {
+    if (token === '{') scopes.push(new Set());
+    else if (token === '}') scopes.pop();
+    else if (colon) {
+      const name = JSON.parse(string);
+      if (scopes.at(-1).has(name)) throw new Error('Duplicate tier assignment: ' + name);
+      scopes.at(-1).add(name);
     }
   }
 };
-export const tierInventory = (units, nightly, mapping = pairs) => {
-  const byId = new Set(units.map(id));
-  if (byId.size !== units.length) throw new Error('Duplicate discovered unit');
-  validatePairs(mapping, byId);
-  if (mapping === pairs)
-    for (const [name, ids] of Object.entries(tiers.tools)) {
-      if (ids.length !== consumers[name].size || ids.some((id) => !byId.has(id)))
-        throw new Error('Invalid tool consumers: ' + name);
-    }
-  return nightly ? units : units.filter((unit) => !Object.hasOwn(mapping, id(unit)));
+uniqueAssignments(readFileSync(new URL('../config/ci-tiers.json', import.meta.url), 'utf8'));
+
+export const requirements = ({ engine, cli, capture }) => {
+  const uses = (tool, ids) => ids.some((id) => tiers.tools[tool].includes(id));
+  return {
+    native: uses('native', engine),
+    chrome: capture.length > 0 || uses('chrome', [...engine, ...cli]),
+    cli: uses('cli', [...cli, ...capture]),
+  };
+};
+
+export const isStandard = (id) => !Object.hasOwn(tiers.nightly, id);
+export const tierOf = (event) =>
+  ['schedule', 'workflow_dispatch'].includes(event) ? 'nightly' : 'standard';
+
+const isUnique = (ids) => Array.isArray(ids) && new Set(ids).size === ids.length;
+
+/** Refuses every tier entry which does not name discovered units of the index. */
+export const assertTiers = (index, { nightly, heavy, tools, weights } = tiers) => {
+  for (const [source, contracts] of Object.entries(nightly)) {
+    if (!index.has(source) || !isUnique(contracts) || !contracts.length)
+      throw new Error('Missing scale case or contract: ' + source);
+    for (const contract of contracts)
+      if (!index.has(contract) || Object.hasOwn(nightly, contract))
+        throw new Error('Missing standard contract: ' + contract);
+  }
+  if (!isUnique(heavy) || heavy.some((id) => index.get(id)?.kind !== 'engine'))
+    throw new Error('Invalid heavy engine units');
+  for (const [name, ids] of Object.entries(tools))
+    if (!isUnique(ids) || ids.some((id) => !index.has(id)))
+      throw new Error('Invalid tool consumers: ' + name);
+  if (!weights || typeof weights !== 'object' || Array.isArray(weights))
+    throw new Error('Invalid shard weights');
+  for (const [id, value] of Object.entries(weights))
+    if (!index.has(id) || !Number.isFinite(value) || value <= 0)
+      throw new Error('Invalid shard weight: ' + id);
 };

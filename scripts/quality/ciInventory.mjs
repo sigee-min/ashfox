@@ -1,57 +1,40 @@
 import discovery from '../tests/discovery.js';
 import tiers from '../config/ci-tiers.json' with { type: 'json' };
-import { tierInventory, requirements, tierOf } from './ciTiers.mjs';
+import captureGroups from '../../apps/cli/tests/integration/captureGroups.json' with { type: 'json' };
+import { assertTiers, isStandard, requirements, tierOf } from './ciTiers.mjs';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { assertWorkflowGuards, assertCheckRecords } from './ciWorkflow.mjs';
 const ROOT = path.resolve(import.meta.dirname, '../..');
-const CAPTURE_GROUPS_PATH = 'apps/cli/tests/integration/captureGroups.json';
+const engine = 'packages/engine-core';
 
-/** `{ group: file }` from the capture group map; each group runs one capture file. */
-export const readCaptureGroups = (root = ROOT) =>
-  JSON.parse(readFileSync(path.join(root, CAPTURE_GROUPS_PATH), 'utf8'));
-
-export const discoveredIds = (root = ROOT, groups = readCaptureGroups(root)) => {
-  const files = (workspace) =>
+/** Every test unit by its stable id: a repository path, or the name of a capture group. */
+export const discoverUnits = (root = ROOT, groups = captureGroups) => {
+  const files = (kind, workspace) =>
     discovery
       .discoverTests(path.join(root, workspace, 'tests'))
-      .map((file) => path.relative(root, file).split(path.sep).join('/'));
+      .map((file) => ({ kind, id: path.relative(root, file).split(path.sep).join('/') }));
   const captures = new Set(Object.values(groups));
-  return [
-    ...files('packages/engine-core'),
+  const units = [
+    ...files('engine', engine),
     ...discovery.integrationRoots
-      .flatMap(files)
-      .filter((file) => !captures.has(path.basename(file))),
-    ...Object.keys(groups).map((group) => '#' + group),
+      .flatMap((workspace) => files('cli', workspace))
+      .filter(({ id }) => !captures.has(path.basename(id))),
+    ...Object.keys(groups).map((id) => ({ kind: 'capture', id })),
   ];
+  const index = new Map(units.map((unit) => [unit.id, unit]));
+  if (index.size !== units.length) throw new Error('Duplicate discovered unit');
+  return index;
 };
 
 const manifest = (dir) => JSON.parse(readFileSync(path.join(ROOT, dir, 'package.json'), 'utf8'));
-const roots = manifest('').workspaces;
-const engine = 'packages/engine-core';
 export const needsSuites = (selected) =>
   selected.has(engine) || discovery.integrationRoots.some((root) => selected.has(root));
-const dependencies = new Map(
-  roots.map((root) => {
-    const pkg = manifest(root);
-    return [root, pkg];
-  }),
-);
-const dependents = new Map(roots.map((dir) => [dir, new Set()]));
-for (const [dir, pkg] of dependencies) {
-  const deps = {
-    ...pkg.dependencies,
-    ...pkg.devDependencies,
-    ...pkg.peerDependencies,
-    ...pkg.optionalDependencies,
-  };
-  for (const [other, { name }] of dependencies)
-    if (Object.hasOwn(deps, name)) dependents.get(other).add(dir);
-}
 export function affected(paths) {
-  const selected = new Set();
+  const roots = manifest('').workspaces;
   if (!paths) return new Set(roots);
+  const selected = new Set();
   for (const file of paths) {
     const owner = roots.find((dir) => file.startsWith(dir + '/'));
     if (
@@ -63,7 +46,16 @@ export function affected(paths) {
       return new Set(roots);
     selected.add(owner);
   }
-  for (const dir of selected) for (const next of dependents.get(dir)) selected.add(next);
+  const packages = new Map(roots.map((dir) => [dir, manifest(dir)]));
+  // The set grows while it is read, so consumers of consumers are reached as well.
+  for (const dir of selected)
+    for (const [next, pkg] of packages)
+      if (
+        ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'].some(
+          (section) => Object.hasOwn(pkg[section] ?? {}, packages.get(dir).name),
+        )
+      )
+        selected.add(next);
   return selected;
 }
 function changes({ GITHUB_EVENT_NAME: event, ASHFOX_CI_BASE_SHA: base, ASHFOX_CI_HEAD_SHA: head }) {
@@ -81,26 +73,6 @@ function changes({ GITHUB_EVENT_NAME: event, ASHFOX_CI_BASE_SHA: base, ASHFOX_CI
   }
 }
 
-const assertHeavy = (heavy, all) => {
-  const engineIds = new Set(all.filter((unit) => unit.kind === 'engine').map((unit) => unit.id));
-  if (
-    !Array.isArray(heavy) ||
-    new Set(heavy).size !== heavy.length ||
-    heavy.some((id) => !engineIds.has(id))
-  )
-    throw new Error('Invalid heavy engine units');
-};
-
-const assertWeights = (weights, all) => {
-  const ids = new Set(all.map((unit) => (unit.kind === 'capture' ? '#' + unit.id : unit.id)));
-  if (!weights || typeof weights !== 'object' || Array.isArray(weights))
-    throw new Error('Invalid shard weights');
-  for (const [id, value] of Object.entries(weights)) {
-    if (!ids.has(id) || typeof value !== 'number' || !Number.isFinite(value) || value <= 0)
-      throw new Error('Invalid shard weight: ' + id);
-  }
-};
-
 export const shardStratum = ({ kind, id }) =>
   kind === 'capture'
     ? 2
@@ -112,26 +84,18 @@ export const shardStratum = ({ kind, id }) =>
         ? 0
         : 0.5;
 
-export const unitWeight = ({ kind, id }) => tiers.weights[kind === 'capture' ? '#' + id : id] ?? 1;
+export const unitWeight = ({ id }) => tiers.weights[id] ?? 1;
 
 export function shardUnits(spec, tier, enabled = true) {
   const shard = discovery.parseShardSpec(spec);
-  const groups = readCaptureGroups();
-  const all = discoveredIds(ROOT, groups).map((id) =>
-    id.startsWith('#')
-      ? { kind: 'capture', id: id.slice(1) }
-      : { kind: id.startsWith(engine + '/') ? 'engine' : 'cli', id },
-  );
-  assertHeavy(tiers.heavy, all);
-  assertWeights(tiers.weights, all);
-  const selected = tierInventory(all, tier === 'nightly');
+  const index = discoverUnits();
+  assertTiers(index);
   const job = { engine: [], cli: [], capture: [] };
   if (!enabled) return job;
   const queue = discovery.shardQueue(
-    selected,
+    [...index.values()].filter(({ id }) => tier === 'nightly' || isStandard(id)),
     shard,
-    ({ kind, id }) =>
-      kind === 'capture' ? 'apps/cli/tests/integration/' + groups[id] + '#' + id : id,
+    ({ id }) => id,
     shardStratum,
     unitWeight,
     // Median native step in seconds over three main and three Rust PR runs (#4898).

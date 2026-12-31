@@ -1,19 +1,12 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { globSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import {
-  needsSuites,
-  affected,
-  discoveredIds,
-  shardStratum,
-  shardUnits,
-  unitWeight,
-  readCaptureGroups,
-} from './ciInventory.mjs';
+import { needsSuites, affected, shardStratum, shardUnits, unitWeight } from './ciInventory.mjs';
 import { isStandard, requirements } from './ciTiers.mjs';
 import discovery from '../tests/discovery.js';
+import groups from '../../apps/cli/tests/integration/captureGroups.json' with { type: 'json' };
 import tiers from '../config/ci-tiers.json' with { type: 'json' };
 const engine = 'packages/engine-core',
   cli = 'apps/cli';
@@ -58,32 +51,39 @@ const list = (runner, args, tier, files = '') =>
       },
     }),
   );
-const ids = discoveredIds();
+// Listed without the runner discovery, so that a unit it loses is noticed here.
+const captureFiles = Object.values(groups).map((file) => cli + '/tests/integration/' + file);
+const listed = (roots) =>
+  globSync(roots.map((root) => root + '/tests/**/*.test.ts')).map((file) =>
+    file.replaceAll(path.sep, '/'),
+  );
+const expectedUnits = [
+  ...listed([engine]).map((id) => ({ kind: 'engine', id })),
+  ...listed([cli, 'packages/asset-build', 'packages/render-core'])
+    .filter((id) => !captureFiles.includes(id))
+    .map((id) => ({ kind: 'cli', id })),
+  ...Object.keys(groups).map((id) => ({ kind: 'capture', id })),
+];
 const captures = list(cli, ['capture'], 'nightly');
-for (const file of Object.values(readCaptureGroups()))
-  assert.ok(captures.includes('apps/cli/tests/integration/' + file));
+for (const file of captureFiles) assert.ok(captures.includes(file));
 const dir = mkdtempSync(path.join(tmpdir(), 'ashfox-inventory-'));
 const manifest = path.join(dir, 'files.json');
 const checkRunner = (runner, files, tier) => {
   writeFileSync(manifest, JSON.stringify(files));
   assert.deepEqual(list(runner, runner === cli ? ['default'] : [], tier, manifest), files);
 };
-const groups = readCaptureGroups();
-const key = (id) =>
-  id.startsWith('#') ? 'apps/cli/tests/integration/' + groups[id.slice(1)] + id : id;
-const toUnit = (id) =>
-  id.startsWith('#')
-    ? { kind: 'capture', id: id.slice(1) }
-    : { kind: id.startsWith(engine + '/') ? 'engine' : 'cli', id };
-const unitKey = (u) => key(u.kind === 'capture' ? '#' + u.id : u.id);
 const verify = (tier, total) => {
-  const expected = ids.filter((id) => tier === 'nightly' || isStandard(id));
+  const units = expectedUnits.filter(({ id }) => tier === 'nightly' || isStandard(id));
+  const expected = units.map(({ id }) => id);
   const actual = [];
   const seen = new Set();
   const isolatedAt = {};
   assert.deepEqual(
     [...list(engine, [], tier), ...list(cli, ['default'], tier)].sort(),
-    expected.filter((id) => !id.startsWith('#')).sort(),
+    units
+      .filter(({ kind }) => kind !== 'capture')
+      .map(({ id }) => id)
+      .sort(),
   );
   const maxHeavy = Math.ceil(tiers.heavy.length / total);
   for (let i = 1; i <= total; i++) {
@@ -91,7 +91,7 @@ const verify = (tier, total) => {
     const job = shardUnits(spec, tier);
     checkRunner(engine, job.engine, tier);
     checkRunner(cli, job.cli, tier);
-    const members = [...job.engine, ...job.cli, ...job.capture.map((id) => '#' + id)];
+    const members = [...job.engine, ...job.cli, ...job.capture];
     assert.equal(new Set(members).size, members.length, `dup in ${tier} ${spec}`);
     for (const id of members) {
       assert.ok(!seen.has(id), `overlap in ${tier}: ${id}`);
@@ -100,8 +100,7 @@ const verify = (tier, total) => {
     }
     assert.ok(job.engine.filter((id) => discovery.isHeavyEngine(id)).length <= maxHeavy);
     const q = (list) =>
-      discovery.shardQueue(list, { index: i, total }, unitKey, shardStratum, unitWeight);
-    const units = expected.map(toUnit);
+      discovery.shardQueue(list, { index: i, total }, ({ id }) => id, shardStratum, unitWeight);
     assert.deepEqual(q([...units].reverse()), q(units));
     assert.deepEqual(shardUnits(spec, tier, false), { engine: [], cli: [], capture: [] });
     actual.push(...members);
