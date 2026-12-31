@@ -3,6 +3,7 @@ import { pinDeathAnimationsToGround } from '../../../animation/deathPin';
 import { canonicalJsonString } from '../../../canonicalJson';
 import { isArmorPieceMetaSchema, validateArmorClearance } from '../../../hooks/armor/contract';
 import { parseHooksSource } from '../../../hooks/parse';
+import type { PlacedVolumes } from '../../../hooks/contract';
 import { collectUsedHookAliases } from '../../../hooks/resolve';
 import { deepFreeze } from '../../../immutable';
 import type { CompiledModel } from '../../../model/compiled';
@@ -39,6 +40,7 @@ import type {
 } from '../../../project/workspace/graph/visit';
 import { joinLogicalPath } from '../../../project/workspace/path';
 import { sha256Digest } from '../../../provenance/digest';
+import { placeComponentVolumes } from './componentVolumes';
 import { socketMetadata, spaceIssue } from './spaces';
 import { finalizeCompiledModel, lowerIndexedAssetGeometry } from './geometry';
 import { buildAssetHir } from './hir';
@@ -254,6 +256,9 @@ const checkArmorContracts = (
 
 // ── Hygiene checks ───────────────────────────────────────────────────────────────────────────
 
+const readHooks = ({ source, identity }: WorkspaceCompilationFile) =>
+  parseHooksSource(source, identity.path, { allowHostStatements: true }).unit;
+
 const indexHygieneReferences = (
   closure: WorkspaceCompilationClosure,
   hir: TypedAssetHir,
@@ -281,7 +286,7 @@ const indexHygieneReferences = (
         if (target) roots.add(declarationKey(target, 'design', preset.design));
       }
     }
-    const hooks = parseHooksSource(file.source, identity.path, { allowHostStatements: true }).unit;
+    const hooks = readHooks(file);
     for (const alias of collectUsedHookAliases(hooks)) used.add(alias);
     collectEquipment(file, hooks.meta, armorMetas, twoHanded);
   }
@@ -397,6 +402,7 @@ type CompileAssetWorkspaceDetailedResult =
       readonly model: CompiledModel;
       readonly build: AssetBuildIdentity;
       readonly telemetry: AssetAuthoringTelemetry;
+      readonly volumes: readonly PlacedVolumes[];
     }>
   | CompileAssetWorkspaceFailure;
 
@@ -405,6 +411,7 @@ type LoweringResult =
       readonly ok: true;
       readonly model: CompiledModel;
       readonly telemetry: AssetAuthoringTelemetry;
+      readonly volumes: readonly PlacedVolumes[];
     }>
   | Readonly<{ readonly ok: false; readonly result: CompileAssetWorkspaceFailure }>;
 
@@ -454,6 +461,12 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   if (hygiene.length > 0) return failWith(hygiene);
   const instantiated = instantiateAsset(hir.hir);
   if (!instantiated.ok) return failWith(instantiated.diagnostics);
+  const volumes = placeComponentVolumes(
+    closure.files.map((file) => ({ ...file, hooks: readHooks(file) })),
+    hir.hir,
+    instantiated.ir,
+  );
+  if (volumes.issues.length > 0) return failWith(volumes.issues);
   const textures = lowerAssetTextures(hir.hir, instantiated.ir);
   if (!textures.ok) return failWith(textures.diagnostics);
   const rig = lowerAssetRigAndMotions(hir.hir, instantiated.ir);
@@ -516,6 +529,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   return {
     ok: true,
     model: states ? { ...finalized.model, states } : finalized.model,
+    volumes: volumes.placed,
     telemetry: {
       ...(geometry.spaces.length ? { spaces: geometry.spaces } : {}),
       ...collectAuthoringTelemetry(
@@ -562,6 +576,7 @@ const compileResolvedAssetWorkspaceEntryDetailed = (
         productHash: sha256Digest(canonicalJsonString(lowered.model)) as Sha256Digest,
       }),
       telemetry: lowered.telemetry,
+      volumes: lowered.volumes,
     });
   });
 

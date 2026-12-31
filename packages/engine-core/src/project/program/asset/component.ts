@@ -15,6 +15,7 @@ import {
   readProperty,
   readSingleEntry,
   readUniqueFrame,
+  skipHookDeclaration,
   type AssetReader,
   type Token,
 } from './parserSupport';
@@ -144,7 +145,8 @@ const readComponentEntry = (reader: AssetReader, state: ComponentState): void =>
       'A component may contain only one geometry block.',
       () => parseGeometryPayload(reader, reader.take()),
     );
-  } else reader.scopeError('component');
+  } else if (reader.checkWord('volume')) skipHookDeclaration(reader);
+  else reader.scopeError('component');
 };
 
 export const parseComponent = (reader: AssetReader, exported: boolean): AssetComponentDecl => {

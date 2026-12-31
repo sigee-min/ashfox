@@ -198,6 +198,7 @@ export const collectUsedHookAliases = (unit: HookSourceUnit): ReadonlySet<string
   for (const decl of [
     ...unit.anchors,
     ...unit.volumes,
+    ...unit.componentVolumes,
     ...unit.cues,
     ...unit.meta,
     ...unit.zones,
@@ -374,14 +375,32 @@ export const compileHooksForWorkspaceFile = (
     importedUnits,
     validParentIds: parentIdsFromContext(context),
   });
-  const document = context
-    ? propagateHooksTransforms(validated.document, context)
-    : validated.document;
+  const volumes = [...validated.document.volumes];
+  const diagnostics = [...parseDiags, ...validated.diagnostics];
+  for (const placed of context?.placedVolumes ?? []) {
+    const path = normalizeWorkspacePath(placed.path);
+    const owner = validateHooksUnit(
+      {
+        ...unitsByPath.get(path)!,
+        unitKind: 'model',
+        anchors: [],
+        volumes: placed.volumes,
+        cues: [],
+        meta: [],
+        zones: [],
+        mcBlocks: [],
+      },
+      { importedUnits, validParentIds: parentIdsFromContext(context) },
+    );
+    volumes.push(...owner.document.volumes);
+    diagnostics.push(...owner.diagnostics);
+  }
+  const owned = { ...validated.document, volumes: Object.freeze(volumes) };
+  const document = context ? propagateHooksTransforms(owned, context) : owned;
   const usedAliasesByFile = new Map<string, ReadonlySet<string>>();
   for (const [filePath, loaded] of unitsByPath) {
     usedAliasesByFile.set(filePath, collectUsedHookAliases(loaded));
   }
-  const diagnostics = [...parseDiags, ...validated.diagnostics];
   if (!diagnostics.length) validateParts(unit, document, context, diagnostics);
   return Object.freeze({
     ok: diagnostics.length === 0,

@@ -63,8 +63,26 @@ type HostState = ParseState & Pick<HookParseOptions, 'structure'>;
 const declares = (state: ParseState, ...keywords: readonly string[]) =>
   keywords.includes(peek(state).value) && peek(state, 1).kind === 'identifier';
 
+/** A component is a host block; only its volumes are hook declarations, in model units. */
+const parseComponentBody = (state: HostState): void => {
+  take(state);
+  const component = take(state).value;
+  take(state, '{');
+  const body: HostState = { ...state, unitKind: 'model', volumes: [] };
+  while (peek(body).kind !== 'eof' && peek(body).value !== '}') {
+    readHookStatement(body, () =>
+      peek(body).value === 'volume' ? DECL_PARSERS.volume!(body) : skipHostStatement(body),
+    );
+  }
+  if (peek(body).value === '}') take(body, '}');
+  state.offset = body.offset;
+  for (const volume of body.volumes)
+    state.componentVolumes.push(Object.freeze({ ...volume, component }));
+};
+
 const skipHostStatement = (state: HostState): void => {
   const first = peek(state);
+  if (declares(state, 'component')) return parseComponentBody(state);
   if (declares(state, 'floor', 'room')) {
     const kind = take(state).value as 'floor' | 'room';
     const id = take(state).value;
@@ -277,6 +295,7 @@ const toHookSourceUnit = (state: ParseState): HookSourceUnit =>
     schemas: Object.freeze(state.schemas),
     anchors: Object.freeze(state.anchors),
     volumes: Object.freeze(state.volumes),
+    componentVolumes: Object.freeze(state.componentVolumes),
     cues: Object.freeze(state.cues),
     meta: Object.freeze(state.meta),
     zones: Object.freeze(state.zones),
@@ -329,6 +348,7 @@ export const parseHooksSource = (
     schemas: [],
     anchors: [],
     volumes: [],
+    componentVolumes: [],
     cues: [],
     meta: [],
     zones: [],
