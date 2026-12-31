@@ -153,3 +153,24 @@ export const testCamera = (ev = 0, overrides?: CameraOverrides) => {
     camera,
   };
 };
+
+/**
+ * Page code for draws whose pixels no check reads. A draw of a material the last pattern names
+ * still links, binds and submits, but shades nothing, which costs a software GPU seconds.
+ */
+export const UNREAD = `
+const LIGHT_BAKES = /^(CubemapToCubeUV|PMREMGGXConvolution)$/;
+const unreadDraws = (...renderers: THREE.WebGLRenderer[]) => {
+  let unread: RegExp | undefined;
+  for (const renderer of renderers) {
+    const gl = renderer.getContext() as WebGL2RenderingContext, draw = renderer.renderBufferDirect;
+    renderer.renderBufferDirect = (...args) => {
+      const skip = unread?.test(args[3].name);
+      if (skip) gl.enable(gl.RASTERIZER_DISCARD);
+      draw.apply(renderer, args);
+      if (skip) gl.disable(gl.RASTERIZER_DISCARD);
+    };
+  }
+  return (names?: RegExp) => { unread = names; };
+};
+`;
