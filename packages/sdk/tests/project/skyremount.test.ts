@@ -15,7 +15,7 @@ import {
 } from '../../../engine-core/tests/support/fixturecache';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 import { regionalSource, REGIONAL_PAGE, type RegionalFixture } from '../support/regionalworld';
-import { testCamera } from '../support/worldatmo';
+import { testCamera, UNREAD } from '../support/worldatmo';
 
 const BASIS = join(__dirname, '../../../../node_modules/three/examples/jsm/libs/basis');
 const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
@@ -65,6 +65,7 @@ const run = async (): Promise<void> => {
     import { createAshfoxRuntime } from './packages/library/sdk/three/adapters/v185';
     ${browser.THREE_TEST_PRELUDE}
     ${REGIONAL_PAGE}
+    ${UNREAD}
     export async function run(p: any) {
       const { fetchFn, transcoder } = await regionalPage(p);
       const mk = () => { const r = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true }); return (r.setSize(32, 32, false), (r.shadowMap.enabled = false), r); };
@@ -86,6 +87,8 @@ const run = async (): Promise<void> => {
       const draw = (r: THREE.WebGLRenderer, gl: WebGLRenderingContext, s: THREE.Scene, c: THREE.Camera) => { if (r === rA) s.traverse(skyOnly); const px = new Uint8Array(4096); return (r.render(s, c), gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, px), px); };
       const luma = (px: Uint8Array) => px.reduce((a, v, i) => (i % 4 < 3 ? a + v : a), 0) / 1024;
       const baseA = snap(rA), baseB = snap(rB);
+      const unread = unreadDraws(rA, rB);
+      unread(/^/);
       let envBakes = 0;
       const oFC = THREE.PMREMGenerator.prototype.fromCubemap;
       THREE.PMREMGenerator.prototype.fromCubemap = function (t) { envBakes++; return oFC.call(this, t); };
@@ -122,6 +125,8 @@ const run = async (): Promise<void> => {
         unopened.dispose();
         eq(skyCompiles, links, 'closing before the first frame submits no sky programs');
         skyCompiles = 0;
+        // The pictures of the cycles show the sky, not the light it bakes.
+        unread(LIGHT_BAKES);
         let firstPx: Uint8Array | null = null, idleRef: ReturnType<typeof snap> | null = null;
         for (let i = 0; i < 2; i++) {
           const w = await mount(rtA, cA);
@@ -141,6 +146,7 @@ const run = async (): Promise<void> => {
           else { eq(cur.t, idleRef.t, 'textures ' + i); eq(cur.g, idleRef.g, 'geometries ' + i); eq(cur.p, idleRef.p, 'programs ' + i); }
         }
         eq(skyCompiles, 0, 'remount reuses sky/LUT/PMREM programs');
+        unread(/^/);
         const wB = await mount(rtB, cB);
         const groundCam = cA.clone(); groundCam.position.set(4, 14, 6); groundCam.lookAt(0, 7, 0);
         await wB.updateStill(groundCam, 0); rB.render(sB, groundCam);
@@ -150,6 +156,8 @@ const run = async (): Promise<void> => {
         const envB0 = sB.environment;
         const siblingScene = new THREE.Scene();
         const sibling = createAshfoxRuntime({ scene: siblingScene, renderer: rA, fetchFn });
+        // The next world on this renderer draws from the same sky map.
+        unread();
         await mount(sibling, cA);
         const wR = await mount(rtA, cA);
         const lights = (scene: THREE.Scene) => scene.getObjectsByProperty('isLight', true).map(l => [l.type, l.castShadow]);
@@ -190,6 +198,7 @@ const run = async (): Promise<void> => {
         eq(glA.getError(), 0, 'restored frame has zero GL errors');
         wR.update(0.016, cA); draw(rA, glA, sA, cA); eq(envBakes, 1, 'unchanged frame skips rebake');
         const env1 = sA.environment;
+        unread(/^/);
         await loseRestore(rA, glA); wR.update(0.016, cA);
         ok(sA.environment && sA.environment !== env1, 'active restore replaces envRT');
         eq(envBakes, 2, 'active restore bakes env once');

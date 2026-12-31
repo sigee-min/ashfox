@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { GOLDEN, NIGHT, NOON, baseAtmosphere, testCamera } from '../support/worldatmo';
+import { GOLDEN, NIGHT, NOON, UNREAD, baseAtmosphere, testCamera } from '../support/worldatmo';
 import { repoSource } from '../../../engine-core/tests/support/look';
 import { resolveLook } from '../../../engine-core/src/compiler/look/resolve';
 import { atmosphereFromLook, deriveTimeStages } from '../../../library/sdk/spec/lookAtmosphere';
@@ -61,10 +61,11 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
     import * as THREE from 'three';
     import { sampleWorldTime } from './packages/library/sdk/three/core/worldAtmoMath';
     import { createAshfoxWorldAtmosphere } from './packages/library/sdk/three/adapters/v185';
+    ${UNREAD}
     export async function run(p: any) {
       const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(16, 16, false); renderer.toneMapping = THREE.LinearToneMapping;
-      const gl = renderer.getContext();
+      const gl = renderer.getContext(), unread = unreadDraws(renderer);
       let detachRestoredExposure = true, rainEnvReused = true, restoreErr = 0, preRestoreErr = 0;
       let goldenSkySunB, noonSkySunB, switchExposure;
       const rainCycle: number[][] = [];
@@ -90,7 +91,10 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         if (mode === 'noon') cam.position.set(0, 4, 0);
         attach(atmosphere, stage, cameraSpawn, mode === 'golden' ? [p.NOON, stage, p.NIGHT] : [stage]);
         if (mode === 'noon') atmo.setStage(stage, { weatherMultiplier: 1.8 });
+        // No surface reads the light of the overcast sky or of the first rain of noon.
+        unread(mode === 'golden' ? undefined : LIGHT_BAKES);
         atmo.setEnabled(true);
+        unread();
         const envRain = scene.environment;
         if (mode === 'noon') atmo.setStage(stage, { weatherMultiplier: 1, bake: true });
         const sun = scene.getObjectByName('ashfoxWorldSunLight') as THREE.DirectionalLight;
