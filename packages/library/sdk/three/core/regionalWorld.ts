@@ -706,6 +706,7 @@ class RegionalWorld {
             this.models,
             (cover) => this.draw.publishFragments(cover),
             { voxelTime: this.clock, voxelWind: { value: this.wind } },
+            STOCK_QUALITY[this.quality].reach,
             blocks.flat(),
           ),
         ),

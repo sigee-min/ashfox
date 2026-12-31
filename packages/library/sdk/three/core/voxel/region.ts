@@ -218,8 +218,10 @@ function appendVoxelFaces(
   });
   for (const material of d.materials) {
     const rgb = material.tint && parseInt(material.tint.slice(1), 16);
-    const bounds = material.layer == null ? undefined : layers[material.layer]?.plantBounds;
+    const layer = material.layer == null ? undefined : layers[material.layer];
+    const bounds = layer?.plantBounds;
     faces.push({
+      support: !d.size && !bounds && !!layer?.family.foliage,
       crop: bounds && bounds[0] | (bounds[1] << 8) | (bounds[2] << 16),
       reach: material.layer == null ? 0 : regionalLayerReach(layers[material.layer]!),
       ground: !d.size,

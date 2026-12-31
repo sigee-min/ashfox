@@ -146,10 +146,7 @@ const GI_VERT_BODY = /* glsl */ `
   vAshfoxGiWorldNormal *= max(uAshfoxGiGrid.z, 1e-4) * 0.5;
   vAshfoxPlantGi = vec3(0.0);
   if (uv1.y > 0.5 && uAshfoxGiReady > 0.5) {
-    vec3 plane = vAshfoxGiWorldNormal;
-    plane.y = -dot(plane.xz, voxelTipShift);
-    float side = dot(plane, cameraPosition - vAshfoxGiWorldPos) < 0.0 ? -1.0 : 1.0;
-    vec4 gi = ashfoxSampleVoxelGi(vAshfoxGiWorldPos, side * vAshfoxGiWorldNormal);
+    vec4 gi = ashfoxSampleVoxelGi(vAshfoxGiWorldPos, vAshfoxGiWorldNormal);
     vAshfoxPlantGi = gi.rgb * gi.a;
   }
 #endif

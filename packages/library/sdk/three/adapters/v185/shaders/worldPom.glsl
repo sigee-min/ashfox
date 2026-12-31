@@ -337,6 +337,13 @@ if (ashfoxPlant) {
   float scale = uAshfoxSurfaceLayers[int(vAshfoxLayer)].w;
   vec4 paint = texture(uAshfoxTerrainBaseArr, vec3(vAshfoxTerrainUv * (scale > 0.0 ? scale : 1.0), float(vAshfoxLayer)));
   if (paint.a < alphaTest) discard;
+  if (voxelGround > 0.5 && voxelRise < 0.28) {
+    // The last mip is the mean colour of the block below. Petals keep theirs.
+    vec3 ground = textureLod(uAshfoxTerrainBaseArr, vec3(0.5, 0.5, voxelGround - 1.0), 16.0).rgb;
+    float petal = texture(uAshfoxTerrainOrmhArr, vec3(vAshfoxTerrainUv * (scale > 0.0 ? scale : 1.0), float(vAshfoxLayer))).b;
+    paint.rgb = mix(paint.rgb, ground, (1.0 - smoothstep(0.0, 0.28, voxelRise)) * (1.0 - petal));
+  }
+  paint.rgb *= mix(0.7, 1.0, smoothstep(0.0, 1.0, voxelRise));
   diffuseColor *= paint;
 }
 #endif
@@ -362,7 +369,7 @@ if (ashfoxPlant) {
   ashfoxOrmh = vec4(1.0, 214.0 / 255.0, 0.0, 0.0);
   roughnessFactor = roughness * ashfoxOrmh.g;
   metalnessFactor = 0.0;
-  normal = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+  normal = normalize(vNormal);
   nonPerturbedNormal = normal;
   ashfoxSurfaceFlags = uint(layer.x) | 24u;
   ashfoxFoliage = (ASHFOX_FOLIAGE_MASK & (1u << uint(layer.y))) != 0u;

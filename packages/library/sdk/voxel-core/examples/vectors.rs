@@ -273,7 +273,17 @@ fn main() -> Result<(), Error> {
         assert_eq!(quads.len(), 8);
         for (i, q) in quads.iter().enumerate() {
             let face = page.palette().faces()[(q[1] >> 21) as usize];
-            assert_eq!(face.uv == Face::CROSSED, i >= 6);
+            assert_eq!(face.uv & 255 == Face::CROSSED, i >= 6);
+            // Only a plant names the material it stands on.
+            assert_eq!(face.uv >> 8 != 0, i >= 6);
+        }
+        // An edit of the support refreshes the plant above it.
+        let bare = edit_cell(&live, Cell(0, [0; 3]), 2, 0)?.snapshot;
+        let view = Projection::subscribe(&bare, budget)?;
+        let (page, quads, _) = view.geometry(0).unwrap();
+        assert_eq!(quads.len(), 2);
+        for q in quads {
+            assert_eq!(page.palette().faces()[(q[1] >> 21) as usize].uv, Face::CROSSED);
         }
         let eye = [0.5, 2.5, 0.5];
         let down = [0., -2., 0.];

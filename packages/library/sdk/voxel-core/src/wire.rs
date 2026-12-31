@@ -81,6 +81,8 @@ pub struct Face {
 
 impl Face {
     /// Linked diagonal UV basis, distinct from rotation and the ground lip.
+    /// A resident crossed row also names its support material, plus one, above
+    /// the low byte.
     pub const CROSSED: u32 = 64;
 }
 

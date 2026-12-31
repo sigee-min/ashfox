@@ -199,6 +199,36 @@ impl Page<'_> {
         )?;
         if self.ground.is_some() {
             self.ground_sides(halos[3].as_ref())?;
+            self.plant_supports(halos[2].as_ref())?;
+        }
+        Ok(())
+    }
+
+    // A plant takes its root colour from the block below, even across a brick
+    // boundary. Its record names that block's top material in the face row.
+    fn plant_supports(&mut self, below: Option<&Brick>) -> Result<(), Error> {
+        for i in 0..self.quads.len() {
+            let [lo, hi] = self.quads[i];
+            let mut row = self.brick.palette.faces[(hi >> 21) as usize];
+            if row.uv != Face::CROSSED {
+                continue;
+            }
+            let cell = ((lo >> 6 & 15) + (lo >> 26 & 15) * 16 + (lo >> 16 & 15) * 256) as usize;
+            let (brick, j) = if cell < 256 {
+                (below, cell + CELLS - 256)
+            } else {
+                (Some(&self.brick), cell - 256)
+            };
+            let Some(top) = brick.and_then(|b| Some((b, b.at(j)?.boxes().last()?))) else {
+                continue;
+            };
+            let support = top.0.palette.faces[top.1.faces[3] as usize];
+            if support.rule != 0 {
+                continue;
+            }
+            row.uv |= (support.material + 1) << 8;
+            let key = face_index(Arc::make_mut(&mut self.brick.palette), row)?;
+            self.quads[i][1] = (hi & 0x1f_ffff) | u32::from(key) << 21;
         }
         Ok(())
     }

@@ -349,7 +349,9 @@ async function loadRegionalVoxels(
   initial: () => Set<string>,
   models: FragmentModels,
   publish: (cover: RegionalFragmentCover) => void,
-  wind: VoxelMount['wind'],
+  wind: Pick<VoxelMount['wind'], 'voxelTime' | 'voxelWind'>,
+  /** Blocks per error tick at which a tile gives way to finer ones. */
+  reach: number,
   blocks?: readonly VoxelModelBlock[],
 ) {
   const panes = palette.filter((m) => m.surfaceState === 'glass');
@@ -362,6 +364,12 @@ async function loadRegionalVoxels(
   const { residents, sources, decks } = data;
   const { world, baseDigest: digest, generation } = spatial.revision;
   const { blockMeters: meters, tileBlocks } = source.index.header;
+  const plants = { ...wind, voxelSide: { value: 2 * tileBlocks } };
+  const switchAt = ([x, , z]: readonly [number, number, number]) => {
+    const [px, pz] = [x, z].map((brick) => Math.floor((brick * 16) / (2 * tileBlocks)));
+    const parent = source.index.tiles.get(regionalTileKey(1, px!, pz!));
+    return parent && parent.wayEdgeErrorBlocks >= 0 ? parent.errorTicks * reach : 1e9;
+  };
   const current = () =>
     !signal.aborted && source.generation === digest && spatial.revision.generation === generation;
   checkVoxel(current());
@@ -406,7 +414,8 @@ async function loadRegionalVoxels(
         },
         {
           root: buildings,
-          wind,
+          wind: plants,
+          switchAt,
           uploads,
           signal: pin,
           shadowOnly: cover.shadowOnly,

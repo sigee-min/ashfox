@@ -67,7 +67,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
     @if(UNCLIPPED_DEPTH_ORTHO_EMULATION)
     out.frag_depth = in.unclipped_depth;
     @if(NORMAL_PREPASS)
-    out.normal = vec4<f32>(normalize(select(-in.world_normal,in.world_normal,front))*0.5+0.5,1.);
+    // Both sides of a plant keep its upward normal.
+    out.normal = vec4<f32>(normalize(select(-in.world_normal,in.world_normal,front || in.uv_b.x < 0.))*0.5+0.5,1.);
     @if(MOTION_VECTOR_PREPASS)
     out.motion_vector = calculate_motion_vector(in.world_position,in.previous_world_position);
     return out;
@@ -99,12 +100,24 @@ fn terrain_input(in: VertexOutput, is_front: bool) -> PbrInput {
             let paint = textureSampleGrad(terrain_base, terrain_sampler, uv, physical_layer(layer), dpdx(uv), dpdy(uv));
             if paint.a < 0.5 { discard; }
             var plant = pbr_input_from_standard_material(in, is_front);
-            plant.material.base_color = vec4<f32>(paint.rgb, 1.);
+            // Height on the authored texture, before trim, wind and distance.
+            let v = 1. - in.uv.y;
+            var albedo = paint.rgb;
+            let support = surface & 255u;
+            if support > 0u && v < 0.28 {
+                // The last mip is the mean colour of the block below.
+                let ground = textureSampleLevel(terrain_base, terrain_sampler, vec2<f32>(0.5), physical_layer(support - 1u), 16.).rgb
+                    * mix(vec3<f32>(1.), in.color.gba, terrain.tint.x);
+                let petal = textureSampleGrad(terrain_mr, surface_sampler, uv, physical_layer(layer), dpdx(uv), dpdy(uv)).b;
+                albedo = mix(albedo, ground, (1. - smoothstep(0., 0.28, v)) * (1. - petal));
+            }
+            plant.material.base_color = vec4<f32>(albedo * mix(0.7, 1., smoothstep(0., 1., v)), 1.);
             plant.material.perceptual_roughness = 214. / 255.;
             plant.material.metallic = 0.;
-            plant.N = select(-wn, wn, is_front);
-            // Open paint has no material cavities. Only baked contact and sky occlude it.
-            let occlusion = contact * clamp(in.color.x,0.,1.);
+            plant.world_normal = wn;
+            plant.N = wn;
+            // Open paint has no material cavities. Only the sky and the root shade above occlude it.
+            let occlusion = clamp(in.color.x,0.,1.);
             plant.diffuse_occlusion = vec3<f32>(occlusion);
             plant.specular_occlusion = occlusion;
             return plant;

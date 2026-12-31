@@ -1,9 +1,9 @@
 // The shared indexed mesh only carries a quad ordinal. Bevy may allocate
 // its vertices at a non-zero offset and compact instances differently per view.
 @if(ASHFOX_GROUND && MAY_DISCARD && PREPASS_PIPELINE)
-import bevy_render::globals::Globals;
+import bevy_render::{globals::Globals, view::View};
 @if(ASHFOX_GROUND && MAY_DISCARD && !PREPASS_PIPELINE)
-import bevy_pbr::render::mesh_view_bindings::globals;
+import bevy_pbr::render::mesh_view_bindings::{globals, view};
 import bevy_pbr::render::{mesh_bindings::mesh, mesh_functions, view_transformations::position_world_to_clip};
 @if(PREPASS_PIPELINE)
 import bevy_pbr::prepass::io::VertexOutput;
@@ -11,11 +11,12 @@ import bevy_pbr::prepass::io::VertexOutput;
 import bevy_pbr::render::forward_io::VertexOutput;
 
 @if(ASHFOX_GROUND && MAY_DISCARD && PREPASS_PIPELINE)
+@group(0) @binding(0) var<uniform> view: View;
+@if(ASHFOX_GROUND && MAY_DISCARD && PREPASS_PIPELINE)
 @group(0) @binding(1) var<uniform> globals: Globals;
+// x: wind strength, y: blocks along a finest tile.
 @if(ASHFOX_GROUND && MAY_DISCARD)
-@group(3) @binding(110) var<uniform> wind: f32;
-@if(ASHFOX_SUN && MAY_DISCARD)
-@group(1) @binding(0) var<uniform> near_cascade: u32;
+@group(3) @binding(110) var<uniform> plants: vec4<f32>;
 @if(ASHFOX_GROUND && MAY_DISCARD)
 @group(3) @binding(111) var<uniform> plant_bounds: array<vec4<f32>,255>;
 
@@ -28,6 +29,15 @@ fn unpack_rank(rank: u32, table: u32) -> f32 {
 fn turn(p: vec3<f32>, yaw: u32) -> vec3<f32> {
     let q = select(p, vec3<f32>(-p.z,p.y,p.x), (yaw & 1u) != 0u);
     return select(q, vec3<f32>(-q.x,q.y,-q.z), yaw >= 2u);
+}
+
+// One integer mix of the world cell, shared with the other renderer.
+@if(ASHFOX_GROUND && MAY_DISCARD)
+fn plant_hash(c: vec3<u32>) -> u32 {
+    var h = (c.x * 0x8da6b343u) ^ (c.y * 0xd8163841u) ^ (c.z * 0xcb1ab31fu);
+    h = (h ^ (h >> 16u)) * 0x7feb352du;
+    h = (h ^ (h >> 15u)) * 0x846ca68bu;
+    return h ^ (h >> 16u);
 }
 
 fn voxel_tint(sample: u32) -> vec3<f32> {
@@ -120,26 +130,46 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     const crossed = false;
     @if(ASHFOX_GROUND && MAY_DISCARD) {
         if crossed {
-            let root = vec2<f32>(low.xz >> vec2<u32>(6u)) + 0.5;
-            let dir = vec2<f32>(1.,select(-1.,1.,axis == 0u));
+            let cell = vec3<i32>(vec3<u32>(pages[table-5u], pages[table-4u], pages[table-3u])) * 16
+                + vec3<i32>(low >> vec3<u32>(6u));
+            let h = plant_hash(vec3<u32>(cell));
+            let g = plant_hash(vec3<u32>(cell) + 1u);
+            let bytes = vec4<f32>((vec4<u32>(g) >> vec4<u32>(0u,8u,16u,24u)) & vec4<u32>(255u)) / 255.;
+            let turned = f32(h & 1023u) / 1024. * 6.2831853;
+            let width = 0.72 + 0.04 * bytes.x;
+            // The shift takes what the turned planes and the strongest wind leave of the cell.
+            let reach = max(abs(cos(turned + 0.7853982)), abs(sin(turned + 0.7853982))) * width * 0.5;
+            let sway_max = vec2<f32>(0.09,0.035);
+            let room = min(vec2<f32>((1. - width) * 0.5), vec2<f32>(0.5 - reach) - sway_max);
+            let root = vec2<f32>(low.xz >> vec2<u32>(6u)) + 0.5 + (bytes.yz * 2. - 1.) * room;
+            let angle = turned + select(-0.7853982,0.7853982,axis == 0u);
+            let dir = vec2<f32>(cos(angle),sin(angle));
             let bounds = plant_bounds[material & 255u];
-            let height = select(0.,1.-bounds.y,corner >= 2u);
+            let v = select(0.,1.-bounds.y,corner >= 2u);
             let along_u = select(bounds.x,bounds.z,corner == 1u || corner == 2u);
-            plant_uv = vec2<f32>(along_u,1.-height);
-            let y = f32(low.y >> 6u) + height;
-            tangent = normalize(vec3<f32>(dir.x,0.,dir.y));
-            normal = cross(tangent,vec3<f32>(0.,1.,0.));
-            let phase = f32(material >> 16u) / 2048. + dot(root,vec2<f32>(0.53,0.37));
+            plant_uv = vec2<f32>(along_u,1.-v);
+            // Shrink to nothing where the parent tile takes this page over.
+            let model = mesh_functions::get_world_from_local(instance);
+            let meters = length(model[0].xyz);
+            let foot = mesh_functions::mesh_position_local_to_world(model,vec4<f32>(vec3<f32>(low >> vec3<u32>(6u)) + 0.5,1.));
+            let eye = vec2<f32>(cell.xz) + 0.5 + (view.world_position.xz - foot.xz) / meters;
+            let side = 2. * plants.y;
+            let square = floor(vec2<f32>(cell.xz) / side) * side;
+            let away = max(max(square - eye, eye - square - side), vec2<f32>(0.));
+            let switches = bitcast<f32>(pages[table-2u]);
+            let kept = 1. - smoothstep(0.75 * switches, switches, max(away.x, away.y));
+            let rise = v * min(0.85 + 0.3 * f32((h >> 10u) & 255u) / 255., 1. / max(1. - bounds.y, 0.001));
+            tangent = vec3<f32>(dir.x,0.,dir.y);
+            normal = vec3<f32>(0.,1.,0.);
+            let phase = dot(vec2<f32>(cell.xz) + 0.5,vec2<f32>(0.53,0.37));
             let time = vec2<f32>(globals.time,globals.time-globals.delta_time);
             let wave = 0.65*sin(vec2<f32>(phase)-2.*time)+0.35*sin(vec2<f32>(3.*phase)+3.*time);
-            var strength = clamp(wind,0.,1.);
-            @if(ASHFOX_SUN && MAY_DISCARD) {
-                if near_cascade == 0u { strength = 0.; }
-            }
-            let sway = vec2<f32>(0.09,0.035)*strength*height;
-            let base = root + dir*(along_u-0.5)*0.8;
+            let sway = sway_max*clamp(plants.x,0.,1.)*v*kept;
+            let mirror = select(1.,-1.,(h & 0x40000u) != 0u);
+            let base = root + dir*(along_u-0.5)*width*mirror;
             let now = base+sway*wave.x;
             let last = base+sway*wave.y;
+            let y = f32(low.y >> 6u) + rise*kept;
             local = vec4<f32>(now.x,y,now.y,1.);
             prior = vec4<f32>(last.x,y,last.y,1.);
         }
@@ -194,9 +224,10 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             out.color = vec4<f32>(1. + tint*0.175,0.);
             @if(MAY_DISCARD)
             if crossed {
-                out.color = vec4<f32>(out.uv,0.,0.);
+                // Sky access and baked tint; the layer and the support it stands on.
+                out.color = vec4<f32>(out.uv.x,out.color.rgb);
                 out.uv = plant_uv;
-                out.uv_b.x = -out.uv_b.x;
+                out.uv_b = vec2<f32>(-1.,f32((layer << 8u) | ((material >> 16u) & 255u)));
             }
         }
     }

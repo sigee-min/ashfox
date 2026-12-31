@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { RegionalUploads } from '../regionalUploads';
 import type { VoxelPrimaryView } from './visibility';
-import { markPointCasterMotion, publishPageCaster } from '../shadowCasters';
+import { publishPageCaster } from '../shadowCasters';
 import { VoxelTrimPlacement, type VoxelTrimSource } from './trim';
 
 import { bindVoxelProgram, type VoxelTables, type VoxelSource } from './program';
@@ -10,6 +10,8 @@ import type { VoxelPageSink, VoxelPoint } from './runtime';
 interface VoxelFace {
   reach: number;
   crop?: number;
+  /** Its colour is the one a plant above takes at the root. */
+  support?: boolean;
   ground: boolean;
   layer: number | null;
   tint?: number;
@@ -22,7 +24,9 @@ interface VoxelDraw {
   trim?: VoxelTrimPlacement;
 }
 interface VoxelMount {
-  wind: Pick<VoxelTables, 'voxelTime' | 'voxelWind'>;
+  wind: Pick<VoxelTables, 'voxelTime' | 'voxelWind' | 'voxelSide'>;
+  /** Blocks from the parent of a brick's finest tile at which that tile gives way. */
+  switchAt(at: VoxelPoint): number;
   uploads: RegionalUploads;
   signal: AbortSignal;
   primary?: VoxelPrimaryView;
@@ -130,10 +134,11 @@ class VoxelBank {
   sources = 0;
   groundReach = 0;
   blockReach = 0;
-  crossed = false;
+  /** Crossed records at the end of the terrain span. */
+  plants = 0;
   has(surface: number) {
     if (surface === 0 || surface === 4)
-      return this.ends[5]! > 0 && this.crossed === (surface === 4);
+      return this.ends[5]! > 0 && this.plants > 0 === (surface === 4);
     if (surface === 3) return this.ends[18]! > this.ends[17]! || !!this.trim?.panes;
     // Both block spans sample the same array. A mask only costs a discard
     // on pages that contain cutouts, never an extra draw on a structure.
@@ -297,7 +302,14 @@ class VoxelSlot {
     this.reserve = this.live;
     this.tables = {
       ...mount.wind,
-      voxelRoot: { value: new THREE.Vector2(draw.at[0] * 16, draw.at[2] * 16) },
+      voxelPage: {
+        value: new THREE.Vector4(
+          draw.at[0] * 16,
+          draw.at[1] * 16,
+          draw.at[2] * 16,
+          mount.switchAt(draw.at),
+        ),
+      },
       voxelCount: { value: 0 },
       voxelGaps: { value: new Int32Array(14) },
       voxelRows: { value: this.live.rows },
@@ -336,6 +348,8 @@ class VoxelSlot {
     if (surface === 4) {
       mesh.material.alphaTest = 0.5;
       mesh.material.side = THREE.DoubleSide;
+      // The ground of this page casts as the ground of every other page.
+      mesh.material.shadowSide = THREE.BackSide;
     }
     if (surface === 2) {
       mesh.material.alphaTest = 0.5;
@@ -372,7 +386,23 @@ class VoxelSlot {
       mesh.geometry.setDrawRange(0, this.live.count * 6);
       after.call(mesh, ...args);
     };
+    if (surface === 4) this.bindCasterRange(mesh);
     return { mesh, publish };
+  }
+  /** Small plants receive shadows but cast none. Only ground enters a shadow map. */
+  private bindCasterRange(mesh: THREE.Mesh) {
+    const before = mesh.onBeforeShadow;
+    mesh.onBeforeShadow = (...args) => {
+      before.call(mesh, ...args);
+      const ground = this.live.ends[5]! - this.live.plants;
+      const geometry = mesh.geometry;
+      geometry.setDrawRange(ground ? 0 : geometry.index!.count + 1, ground * 6);
+    };
+    const after = mesh.onAfterShadow;
+    mesh.onAfterShadow = (...args) => {
+      mesh.geometry.setDrawRange(0, this.live.count * 6);
+      after.call(mesh, ...args);
+    };
   }
   private bindRanges(material: THREE.Material, surface: number) {
     const before = material.onBeforeRender;
@@ -431,7 +461,6 @@ class VoxelSlot {
         if (!mesh.parent) this.root.add(mesh);
         publish?.(surface === 0 || surface === 4 ? this.live.groundReach : this.live.blockReach);
         if (mesh.castShadow) publishPageCaster(mesh, brickCasterBounds);
-        if (surface === 4) markPointCasterMotion(mesh);
       }
       this.reserve = old === this.live ? undefined : old;
     } else {
@@ -615,7 +644,7 @@ class VoxelArena implements VoxelPageSink {
     if (!this.palette(bank, memory, fractions / 4, ranks, faces / 4, rows)) return false;
     bank.range(memory, ends / 4, count, words / 4);
     // A retained palette can also contain buried faces and earlier occupants.
-    bank.crossed = false;
+    bank.plants = 0;
     bank.groundReach = 0;
     bank.blockReach = bank.trim?.source.reach ?? 0;
     for (let q = 0; q < bank.ends[17]!; q++) {
@@ -623,7 +652,8 @@ class VoxelArena implements VoxelPageSink {
       if (memory[i]! >>> 30 === 3) continue;
       const row = memory[i + 1]! >>> 21;
       const entry = faces / 4 + 3 * row;
-      if (memory[entry + 1]! & 64) bank.crossed = true;
+      if (!bank.plants && q < bank.ends[5]! && memory[entry + 1]! & 64)
+        bank.plants = bank.ends[5]! - q;
       const face = this.faces[memory[entry]!]!;
       if (face.ground) bank.groundReach = Math.max(bank.groundReach, face.reach);
       else bank.blockReach = Math.max(bank.blockReach, face.reach);
@@ -660,10 +690,13 @@ class VoxelArena implements VoxelPageSink {
       const src = faces + i * 3,
         dst = (64 + i) * 4;
       const face = this.faces[memory[src]!]!;
-      const tint = face.crop ?? face.tint ?? 0xffffff;
       const packed = memory[src + 1]!,
         uv = face.uv[packed & 1]! | (packed & 192),
         rule = memory[src + 2]!;
+      // A crossed row carries its crop and the layer of the block it stands on.
+      const below = packed >>> 8 ? this.faces[(packed >>> 8) - 1] : undefined;
+      const support = below?.support ? below.layer! + 1 : 0;
+      const tint = face.crop === undefined ? (face.tint ?? 0xffffff) : face.crop + support * 2 ** 24;
       const surface = rule > 1 ? 3 : face.ground ? 0 : 1;
       if (rule === 0 || surface === 0) bank.sources |= 1 << surface;
       const layer = face.layer ?? 0; // A pane carries tint instead of a layer.
