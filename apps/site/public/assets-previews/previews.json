@@ -1,5 +1,5 @@
 {
-  "revision": "220aaae4e6296868a1e251d45a1ab0262634e0eb",
+  "revision": "bf24bbd1d9bea82f9c27ffaf5816770fb31075bb",
   "command": "ashfox render <source> --view still --output <id>.png",
   "capture": {
     "size": [
@@ -57,11 +57,11 @@
     },
     "fantasy_harbor": {
       "source": "docs/showcase/assets/worlds/fantasy_harbor.ashfox",
-      "sourceDigest": "33819ad2c3ed143de64085eb65ab6fc9ff46532d355d3f2612391b3b37644bce",
+      "sourceDigest": "d68a8f79232ef2e35685c32bbe0b38439bb93081e38ace3d05018b688973116b",
       "view": "camera = perspective; at = (92m, 34m, 96m); target = (-2m, 12m, 6m); camera { fov = 56; } stage = golden_hour; weather = clear;",
       "files": {
-        "/assets-previews/fantasy-harbor.webp": "23ad8a5841a3852767da3b238febe61cdb52e0bddf04242bfd7d85f047c2c6ac",
-        "/assets-previews/fantasy-harbor-thumb.webp": "c9352ecbaa322bec9c1d8eef0f34e6c3f070b500f77f5089fee634ddeb5e6d22"
+        "/assets-previews/fantasy-harbor.webp": "1755d69552c332db41968b223b110794b377876c8c3287f13d0fa5add02f2aa2",
+        "/assets-previews/fantasy-harbor-thumb.webp": "1971ee9d70cfc66f48e54bb75cb24dc12c313d57c1f2b5486d234c832a885733"
       }
     },
     "firefly_spiral": {
@@ -111,11 +111,11 @@
     },
     "port_sailor": {
       "source": "docs/showcase/assets/models/harbor/port_sailor.ashfox",
-      "sourceDigest": "44e402fb98c02c335b9df4aa769d2a7bc231b70fe89a75f778506deb5494195f",
+      "sourceDigest": "4155a7044f9467036b3d76c24646fea86d7d2b8662fb382991b2667e11e647b3",
       "view": "azimuth = 36; elevation = 14;",
       "files": {
-        "/assets-previews/port-sailor.webp": "413fdb87dffc07a470581660f9e3852003e0518332e0fd9b2990a98178289bfa",
-        "/assets-previews/port-sailor-thumb.webp": "ce949bbe105bd17d87a846d967740b0b42b5eb50561acbb4eadb229ef041aaa4"
+        "/assets-previews/port-sailor.webp": "5346eed70853d6632e88548ec38a9ba7596762ebfb36806c05991a62cb2aafdf",
+        "/assets-previews/port-sailor-thumb.webp": "22ae9e682afbedbd2f0ec1da537ec498a3ef0ffe1808fe8847cf6474676174b3"
       }
     },
     "prismatic_ripple": {
@@ -165,11 +165,11 @@
     },
     "watershed_frontier": {
       "source": "docs/showcase/assets/worlds/watershed_frontier.ashfox",
-      "sourceDigest": "351cb0051e66f91a772cfcfa0f24326a88b8e13fe5a5d45711d4ae6395f1064c",
+      "sourceDigest": "d2fc095a732056555a70fb27bd1ac8373905d6eeba9725fdc7a8521e09fe1f85",
       "view": "camera = perspective; at = (19m, 24m, -57m); target = (-9m, 26m, -77m); camera { fov = 68; } stage = golden_hour; weather = clear;",
       "files": {
-        "/assets-previews/watershed-frontier.webp": "6d9e1fc9f75c51c52f836d5f840ed9017c75871cd7fda6ef8e40b341cf07b760",
-        "/assets-previews/watershed-frontier-thumb.webp": "0d955194c2f0a65e268bc66b18757eb04f1812446905adbe9fdf183905c55452"
+        "/assets-previews/watershed-frontier.webp": "7361dafd9ddcab5bb3b1b225da5955ab6733e35db183c39f50e47d3a76eeede0",
+        "/assets-previews/watershed-frontier-thumb.webp": "1f45678b3e7122dec245812e88ca992452d617cc100f51436048838a59f4cc8b"
       }
     }
   }
