@@ -338,6 +338,7 @@ export const resolveRoomBoundaries = (
       const { part, room, peer } = clipped;
       parts.push(clipped);
       if (room) byRoom.get(room.name)!.openings.push(part);
+      if (!owner.room.enclosed) owner.openings.push({ ...part, side: wall.side });
       if (peer) byRoom.get(peer.room.name)!.openings.push(peer.part);
     }
   }

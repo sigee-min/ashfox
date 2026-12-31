@@ -12,6 +12,7 @@ import type { IntVec3 } from '../../../project/structure/contract';
 import { type StructureCatalog } from '../tiles';
 
 type WallInput = InteriorRoomInput & {
+  readonly clear: (box: SubVoxelBoxIR) => boolean;
   readonly fixture_tint: string;
   readonly art: string;
   readonly display_tile: string;
@@ -149,7 +150,7 @@ const emitHookRack = (
 const emitShelf = (
   wc: WallSpan,
   u: number,
-  sy: number,
+  fy: number,
   p: TileTuple,
   i: WallInput,
   out: SubVoxelBoxIR[],
@@ -158,7 +159,7 @@ const emitShelf = (
     `wsh_${wc.wall}_${u}`,
     wc,
     u * SUBVOXEL_UNITS_PER_BLOCK,
-    sy,
+    fy + 38,
     'wall_shelf',
     [
       ['bl', [2.6, 3.8, 0, 1.8, 3.4], i.metal],
@@ -169,12 +170,7 @@ const emitShelf = (
     out,
   );
 
-const propCenterUOnWall = (
-  prop: InteriorPropSpec,
-  wc: WallSpan,
-  from: IntVec3,
-  to: IntVec3,
-): number | null => {
+const wallFootprint = (prop: InteriorPropSpec, wc: WallSpan, from: IntVec3, to: IntVec3) => {
   const [wB, dB] = prop.size ?? [1, 1];
   const [rw, rd] = prop.facing === 'east' || prop.facing === 'west' ? [dB, wB] : [wB, dB];
   const near =
@@ -183,7 +179,8 @@ const propCenterUOnWall = (
     (wc.wall === 'west' && prop.at[0] <= from[0] + 2) ||
     (wc.wall === 'east' && prop.at[0] + rw >= to[0] - 1);
   if (!near) return null;
-  return Math.floor(wc.alongX ? prop.at[0] + rw * 0.5 : prop.at[2] + rd * 0.5);
+  const span = wc.alongX ? rw : rd;
+  return { center: Math.floor(prop.at[wc.alongX ? 0 : 2] + span * 0.5), span };
 };
 
 const collectFlankingCells = (
@@ -196,75 +193,17 @@ const collectFlankingCells = (
     return [u0 - 1, u1 + 1];
   });
 
-const emitFlankingSconces = (
-  wc: WallSpan,
-  cells: readonly number[],
-  fy: number,
-  input: WallInput,
-  p: TileTuple,
-  wallSkipCells: ReadonlySet<number>,
-  used: Set<number>,
-  sconces: number,
-  out: SubVoxelBoxIR[],
-): number => {
-  let count = sconces;
-  for (const flank of cells) {
-    if (count >= 2) break;
-    if (!isWallCellFree(wc, flank, input, wallSkipCells, used)) continue;
-    emitSconce(wc, flank, fy, p, input, out);
-    used.add(flank);
-    count += 1;
-  }
-  return count;
-};
-
-const placePropFocalDecor = (
-  wc: WallSpan,
-  input: WallInput,
-  props: readonly InteriorPropSpec[],
-  p: TileTuple,
-  wallSkipCells: ReadonlySet<number>,
-  used: Set<number>,
-  out: SubVoxelBoxIR[],
-): number => {
-  const fy = (input.bounds_from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK;
-  const finish = input.program?.finish;
-  let sconces = 0;
-  for (const prop of props) {
-    if (prop.against !== 'wall') continue;
-    const cu = propCenterUOnWall(prop, wc, input.bounds_from, input.bounds_to);
-    if (cu === null) continue;
-    if (finish?.focal_art !== false && isWallCellFree(wc, cu, input, wallSkipCells, used)) {
-      if (finish?.hanging_rail) emitHangingRail(wc, cu, fy, p, input, out);
-      else emitFocalTapestry(wc, cu, fy, p, input, out);
-      used.add(cu);
-    }
-    sconces = emitFlankingSconces(
-      wc,
-      [cu - 2, cu + 2],
-      fy,
-      input,
-      p,
-      wallSkipCells,
-      used,
-      sconces,
-      out,
-    );
-  }
-  return sconces;
-};
-
 const emitBarnLoftLadder = (
   wc: WallSpan,
   u: number,
   fy: number,
-  cy: number,
   p: TileTuple,
+  input: WallInput,
   out: SubVoxelBoxIR[],
 ): void => {
   const u0 = u * SUBVOXEL_UNITS_PER_BLOCK;
   const id = `wld_${wc.wall}_${u}`;
-  const topY = Math.min(cy - 2.0, fy + 64.0);
+  const topY = Math.min(input.bounds_to[1] * SUBVOXEL_UNITS_PER_BLOCK - 2, fy + 64);
   out.push(
     strip(`${id}_rl`, wc, [u0 + 2.4, u0 + 3.8, fy, topY, 2.2], p[2], 'wall_frame_ladder'),
     strip(`${id}_rr`, wc, [u0 + 12.2, u0 + 13.6, fy, topY, 2.2], p[2], 'wall_frame_ladder'),
@@ -282,44 +221,21 @@ const emitBarnLoftLadder = (
   }
 };
 
-const emitWallFixtureAt = (
+const wallFixture = (
   wc: WallSpan,
-  u: number,
   fy: number,
   input: WallInput,
-  p: TileTuple,
-  placedUtil: number,
+  placed: number,
   sconces: number,
-  out: SubVoxelBoxIR[],
-): 'sconce' | 'other' | 'skip' => {
+) => {
   const finish = input.program?.finish;
-  if (finish?.hanging_rail) {
-    emitHangingRail(wc, u, fy, p, input, out);
-    return 'other';
-  }
-  if (finish?.loft_access && placedUtil === 0 && wc.wall === 'north') {
-    emitBarnLoftLadder(wc, u, fy, input.bounds_to[1] * SUBVOXEL_UNITS_PER_BLOCK, p, out);
-    return 'other';
-  }
-  if (finish?.wall_hooks) {
-    emitHookRack(wc, u, fy, p, input, out);
-    return 'other';
-  }
-  if (finish?.wall_lighting || (placedUtil > 0 && sconces === 0)) {
-    emitSconce(wc, u, fy, p, input, out);
-    return 'sconce';
-  }
-  if (placedUtil === 0 && (wc.wall === 'north' || wc.wall === 'west')) {
-    emitFocalTapestry(wc, u, fy, p, input, out);
-    return 'other';
-  }
-  if (sconces === 0) {
-    emitSconce(wc, u, fy, p, input, out);
-    return 'sconce';
-  }
-  if (input.bounds_to[1] * SUBVOXEL_UNITS_PER_BLOCK - fy < 56) return 'skip';
-  emitShelf(wc, u, fy + 38, p, input, out);
-  return 'other';
+  if (finish?.hanging_rail) return emitHangingRail;
+  if (finish?.loft_access && !placed && wc.wall === 'north') return emitBarnLoftLadder;
+  if (finish?.wall_hooks) return emitHookRack;
+  if (finish?.wall_lighting || (placed && !sconces)) return emitSconce;
+  if (!placed && (wc.wall === 'north' || wc.wall === 'west')) return emitFocalTapestry;
+  if (!sconces) return emitSconce;
+  if (input.bounds_to[1] * SUBVOXEL_UNITS_PER_BLOCK - fy >= 56) return emitShelf;
 };
 
 const markMountedWallProps = (
@@ -327,25 +243,42 @@ const markMountedWallProps = (
   input: WallInput,
   props: readonly InteriorPropSpec[],
   used: Set<number>,
-): boolean => {
+) => {
   let hasWallLight = false;
+  const focal: number[] = [];
   for (const prop of props) {
+    if (prop.mount_on !== 'wall' && prop.against !== 'wall') continue;
+    const footprint = wallFootprint(prop, wc, input.bounds_from, input.bounds_to);
+    if (!footprint) continue;
+    const { center, span } = footprint;
+    if (prop.against === 'wall') focal.push(center);
     if (prop.mount_on !== 'wall') continue;
-    const cu = propCenterUOnWall(prop, wc, input.bounds_from, input.bounds_to);
-    if (cu === null) continue;
-    const [wB, dB] = prop.size ?? [1, 1];
-    const span = wc.alongX
-      ? prop.facing === 'east' || prop.facing === 'west'
-        ? dB
-        : wB
-      : prop.facing === 'east' || prop.facing === 'west'
-        ? wB
-        : dB;
     const half = Math.max(0, Math.floor(span * 0.5));
-    for (let u = cu - half; u <= cu + half; u += 1) used.add(u);
+    for (let u = center - half; u <= center + half; u += 1) used.add(u);
     if (prop.profile?.activities.includes('illuminate')) hasWallLight = true;
   }
-  return hasWallLight;
+  return { hasWallLight, focal };
+};
+
+const wallPlacement = (
+  wc: WallSpan,
+  input: WallInput,
+  p: TileTuple,
+  wallSkipCells: ReadonlySet<number>,
+  out: SubVoxelBoxIR[],
+) => {
+  const fy = (input.bounds_from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK;
+  const used = new Set<number>();
+  const place = (u: number, emit: typeof emitSconce) => {
+    if (!isWallCellFree(wc, u, input, wallSkipCells, used)) return false;
+    const parts: SubVoxelBoxIR[] = [];
+    emit(wc, u, fy, p, input, parts);
+    if (!parts.every(input.clear)) return false;
+    out.push(...parts);
+    used.add(u);
+    return true;
+  };
+  return { fy, used, place };
 };
 
 const placeWallFocalAndFlanks = (
@@ -356,36 +289,31 @@ const placeWallFocalAndFlanks = (
   wallSkipCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
-  const fy = (input.bounds_from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK;
-  const used = new Set<number>();
-  const hasAuthoredWallLight = markMountedWallProps(wc, input, props, used);
-  let sconces = hasAuthoredWallLight
-    ? 2
-    : placePropFocalDecor(wc, input, props, p, wallSkipCells, used, out);
-  if (hasAuthoredWallLight) {
-    placePropFocalDecor(wc, input, props, p, wallSkipCells, used, out);
-  }
-  sconces = emitFlankingSconces(
-    wc,
-    collectFlankingCells(wc, input.openings),
-    fy,
-    input,
-    p,
-    wallSkipCells,
-    used,
-    sconces,
-    out,
-  );
-  const midU = Math.floor((wc.uMin + wc.uMax) * 0.5);
+  const { fy, used, place } = wallPlacement(wc, input, p, wallSkipCells, out);
+  const { hasWallLight, focal } = markMountedWallProps(wc, input, props, used);
   const finish = input.program?.finish;
+  let sconces = 0;
+  const flank = (cells: readonly number[]) => {
+    for (const u of cells) {
+      if (sconces >= 2) break;
+      if (place(u, emitSconce)) sconces++;
+    }
+  };
+  for (const u of focal) {
+    if (finish?.focal_art !== false)
+      place(u, finish?.hanging_rail ? emitHangingRail : emitFocalTapestry);
+    flank([u - 2, u + 2]);
+  }
+  if (hasWallLight) sconces = 2;
+  flank(collectFlankingCells(wc, input.openings));
+  const midU = Math.floor((wc.uMin + wc.uMax) * 0.5);
   const utilCap = finish?.wall_hooks || finish?.hanging_rail || finish?.wall_lighting ? 1 : 2;
   let placedUtil = 0;
   for (const u of [midU, wc.uMin + 2, wc.uMax - 2]) {
-    if (placedUtil >= utilCap || !isWallCellFree(wc, u, input, wallSkipCells, used)) continue;
-    const res = emitWallFixtureAt(wc, u, fy, input, p, placedUtil, sconces, out);
-    if (res === 'skip') continue;
-    if (res === 'sconce') sconces += 1;
-    used.add(u);
+    if (placedUtil >= utilCap) break;
+    const emit = wallFixture(wc, fy, input, placedUtil, sconces);
+    if (!emit || !place(u, emit)) continue;
+    if (emit === emitSconce) sconces++;
     placedUtil += 1;
   }
 };
@@ -398,6 +326,7 @@ export const emitWallDecor = (
   p: TileTuple,
   wallSkipCells: ReadonlySet<number>,
   props: readonly InteriorPropSpec[],
+  clear: WallInput['clear'],
 ): readonly SubVoxelBoxIR[] => {
   const [from, to] = [input.bounds_from, input.bounds_to];
   if (to[1] * SUBVOXEL_UNITS_PER_BLOCK - (from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK < 48) return [];
@@ -410,6 +339,7 @@ export const emitWallDecor = (
   const { art, display_tile, metal, highlight_tile: highlight } = style.furnishings;
   const wallInput: WallInput = {
     ...input,
+    clear,
     art,
     display_tile,
     metal,

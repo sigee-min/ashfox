@@ -8,7 +8,7 @@ import {
   type BlockState,
 } from '../../../project/structure/block';
 import type { IntVec3, WeatheringRule } from '../../../project/structure/contract';
-import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
+import type { StructureOpeningMeta, RoomShell } from '../contract';
 import { DIR_OFFSETS6, DIRS4, visitRoomCorners, voxelAt } from '../spatial';
 import { defaultBlock, inheritableKeys, resolveGridState, type BlockCatalog } from '../tiles';
 import { buildWeatheringExclusions, type WeatheringExclusions } from './exclusions';
@@ -23,7 +23,7 @@ interface WeatheringContext {
   readonly size: IntVec3;
   readonly voxels: BrickField;
   readonly states: readonly BlockState[];
-  readonly rooms: ReadonlyMap<string, StructureRoomMeta>;
+  readonly rooms: ReadonlyMap<string, RoomShell>;
   readonly chimneyTops: readonly IntVec3[];
   readonly openings?: readonly StructureOpeningMeta[];
   readonly protectedAir: BrickField;

@@ -345,6 +345,22 @@ impl Projection<'_> {
             .covered)
     }
 
+    pub(crate) fn terrain_solids(
+        &self,
+        point: Tick,
+        pending: bool,
+        left: &mut usize,
+    ) -> Result<u64, Error> {
+        if self.terrain.is_empty() || self.outside_ground(point) {
+            return Ok(0);
+        }
+        match self.sky_column(point, pending, left, false, None, None) {
+            Ok(column) => Ok(column.solid),
+            Err(Error::Unavailable) => Ok(u64::MAX),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Publish only overrides of the immutable layer data to a remote observer.
     pub fn environment_page(&self, i: usize, row: &mut Vec<u16>) -> Result<Cell, Error> {
         row.clear();
@@ -381,18 +397,23 @@ impl Projection<'_> {
         point: Tick,
         attached: impl Fn(u64) -> bool,
     ) -> Result<Option<[u8; 2]>, Error> {
-        self.directory_light(point, attached, |i, j| {
-            let p = &self.live[i];
-            if let Some(row) = &p.ground {
-                row.get(j).copied()
-            } else {
-                Some(u16::from_le_bytes([p.sky[j], p.light[j]]))
-            }
-        })
+        self.sample_light(
+            point,
+            attached,
+            |i| &self.live[i].ids,
+            |i, j| {
+                let p = &self.live[i];
+                if let Some(row) = &p.ground {
+                    row.get(j).copied()
+                } else {
+                    Some(u16::from_le_bytes([p.sky[j], p.light[j]]))
+                }
+            },
+        )
     }
 }
 
-impl Directory<'_> {
+impl World<'_> {
     /// Read the published diffuse and emissive channels at an air sample.
     /// Terrain is indexed by half tick. A structure uses its own translated,
     /// rotated lattice. Never run the hemisphere solve on an observer thread.
@@ -402,9 +423,22 @@ impl Directory<'_> {
         attached: impl Fn(u64) -> bool,
         read: impl Fn(usize, usize) -> Option<u16>,
     ) -> Result<Option<[u8; 2]>, Error> {
+        self.sample_light(point, attached, |i| self.ids(i), read)
+    }
+}
+
+impl Directory<'_> {
+    fn sample_light<'a>(
+        &self,
+        point: Tick,
+        attached: impl Fn(u64) -> bool,
+        ids: impl Fn(usize) -> &'a [u16],
+        read: impl Fn(usize, usize) -> Option<u16>,
+    ) -> Result<Option<[u8; 2]>, Error> {
         let [x, y, z] = point;
         let (key, offset) = address_tick(point);
-        let mut sample = if let Some(i) = self.lookup(key)? {
+        let mut placed = None;
+        let ground = if let Some(i) = self.lookup(key)? {
             let Lighting::Ground(bytes) = self.tiles[i].lighting else {
                 return Err(Error::Invalid);
             };
@@ -452,11 +486,24 @@ impl Directory<'_> {
                 let j = k + 256 * local[1];
                 let [diffuse, emitted] =
                     read(i, j).map_or_else(|| [baked[j % baked.len()], 0], u16::to_le_bytes);
-                let [sky, block] = sample.unwrap_or([255, 0]);
-                sample = Some([diffuse.min(sky), emitted.max(block)]);
+                let [sky, block] = placed.unwrap_or([255, 0]);
+                placed = Some([sky.min(diffuse), block.max(emitted)]);
             }
         }
-        Ok(sample)
+        let Some([mut sky, block]) = placed else {
+            return Ok(ground);
+        };
+        // A placement already shadows the ground bake. As on faces, only
+        // an actual terrain roof can further darken its own air.
+        let [diffuse, emitted] = ground.unwrap_or([255, 0]);
+        if diffuse < sky {
+            let mut left = COLUMN_PAGES;
+            let column = self.column_at(point, &mut left, |i| (ids(i), false), None, None, None)?;
+            if column.covered != 0 {
+                sky = diffuse;
+            }
+        }
+        Ok(Some([sky, block.max(emitted)]))
     }
 }
 
@@ -831,16 +878,44 @@ impl Projection<'_> {
         Ok(SkyMask::column(self.blocks, ids, j))
     }
 
-    fn outside_ground(&self, p: Tick) -> bool {
-        !self.leaves.is_empty() && self.air_owner(address_tick(p).0).is_none()
-    }
-
     fn sky_column(
         &self,
         [x, y, z]: Tick,
         pending: bool,
         left: &mut usize,
         include_cover: bool,
+        diagnose: Option<bool>,
+        parts: Option<&mut Vec<(usize, aperture::Part)>>,
+    ) -> Result<Column, Error> {
+        self.column_at(
+            [x, y, z],
+            left,
+            |i| {
+                let row = if pending {
+                    &self.page(i).ids
+                } else {
+                    &self.live[i].ids
+                };
+                (row.as_ref(), matches!(row, alloc::borrow::Cow::Owned(_)))
+            },
+            include_cover.then_some(&self.apertures),
+            diagnose,
+            parts,
+        )
+    }
+}
+
+impl Directory<'_> {
+    fn outside_ground(&self, p: Tick) -> bool {
+        !self.leaves.is_empty() && self.air_owner(address_tick(p).0).is_none()
+    }
+
+    fn column_at<'a>(
+        &self,
+        [x, y, z]: Tick,
+        left: &mut usize,
+        ids: impl Fn(usize) -> (&'a [u16], bool),
+        apertures: Option<&aperture::Apertures>,
         diagnose: Option<bool>,
         mut parts: Option<&mut Vec<(usize, aperture::Part)>>,
     ) -> Result<Column, Error> {
@@ -881,18 +956,17 @@ impl Projection<'_> {
         for (&[_, _, layer], &i) in self.terrain.range([a, b, y >> 5]..=[a, b, i32::MAX]) {
             spend(left, 1)?;
             let dy = i64::from(layer) * 32 - i64::from(y);
-            if include_cover && i.is_none_or(|slot| self.tiles[slot].base.is_none()) {
+            if let Some(slot) = i.filter(|&slot| self.tiles[slot].base.is_some()) {
+                merge(SkyMask::column(self.blocks, ids(slot).0, j), dy);
+            } else if apertures.is_some() {
                 cold(dy, dy + 32, 0, [a, layer, b])?;
             } else {
-                merge(
-                    self.column_bits(i.ok_or(Error::Unavailable)?, j, pending)?,
-                    dy,
-                );
+                return Err(Error::Unavailable);
             }
         }
-        if !include_cover {
+        let Some(apertures) = apertures else {
             return Ok(Column::new(solid, above));
-        }
+        };
         if let Some(&[lo, hi]) = self.occluders.decks.get(&[x, z]) {
             let start = (i64::from(lo) - i64::from(y)).clamp(0, 64);
             let end = (i64::from(hi) - i64::from(y)).clamp(0, 65);
@@ -917,13 +991,7 @@ impl Projection<'_> {
                     Lighting::Structure { mask, .. } => mask,
                     _ => None,
                 };
-                let ids = t.base.map(|_| {
-                    if pending {
-                        &self.page(i).ids
-                    } else {
-                        &self.live[i].ids
-                    }
-                });
+                let cells = t.base.map(|_| ids(i));
                 let mut insert = |row: usize, id: u16, shape: &aperture::Aperture| {
                     let offset = dy + 2 * row as i64;
                     let Some(out) = &mut parts else {
@@ -942,10 +1010,10 @@ impl Projection<'_> {
                     }
                 };
                 if let Some(mask) = mask
-                    && !matches!(ids, Some(alloc::borrow::Cow::Owned(_)))
+                    && !matches!(cells, Some((_, true)))
                 {
                     for (row, id) in mask.parts(local) {
-                        insert(row, id, self.apertures.get(id, 0).ok_or(Error::Palette)?);
+                        insert(row, id, apertures.get(id, 0).ok_or(Error::Palette)?);
                     }
                     merge(mask.0[local], dy);
                     continue;
@@ -966,8 +1034,8 @@ impl Projection<'_> {
                 }
                 let mut bits = 0;
                 for row in 0..16 {
-                    let id = ids.unwrap()[local + 256 * row];
-                    if let Some(shape) = self.apertures.get(id, 0) {
+                    let id = cells.unwrap().0[local + 256 * row];
+                    if let Some(shape) = apertures.get(id, 0) {
                         insert(row, id, shape);
                     } else {
                         bits |= SkyMask::opaque(self.blocks, id) << (2 * row);
@@ -980,7 +1048,9 @@ impl Projection<'_> {
         column.missing = missing;
         Ok(column)
     }
+}
 
+impl Projection<'_> {
     fn sky_window(
         &self,
         [x, y, z]: Tick,

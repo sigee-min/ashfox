@@ -12,11 +12,17 @@ module blocks {
     layers = [{ kernel = masonry_bevel; scale = 1; rows = 1; stagger = 0; bevel = 0.02; width = 1.5px; joint_depth = 0.6; amount = 0.85; }, { kernel = fbm; scale = 4; octaves = 3; amount = 0.15; }];
     roughness = { base = 0.84; from_height = -0.05; };
   }
+  export design block_calcite : surface_texture {
+    seed = 304; relief = 0.008;
+    ramp = [#a89e8e, #bfb6a5, #cec6b6, #e2dccd, #efe9dc];
+    layers = [{ kernel = strata; scale = 4; amount = 0.56; }, { kernel = fbm; scale = 14; octaves = 3; amount = 0.32; }, { kernel = micro_fracture; scale = 5; width = 2px; fracture_density = 0.3; amount = 0.12; }];
+    roughness = { base = 0.78; from_height = -0.08; };
+  }
   export design block_tuff : surface_texture {
-    seed = 303; relief = 0.006;
-    ramp = [#9c9d94, #9c9d94, #9c9d94, #9c9d94, #9c9d94, #9c9d94, #9c9d94, #a8a9a0, #a8a9a0, #b4b5ab, #b4b5ab, #b4b5ab, #b4b5ab, #b4b5ab, #b4b5ab, #b4b5ab];
-    layers = [{ kernel = fbm; scale = 4; octaves = 3; amount = 1; }];
-    roughness = { base = 0.89; from_height = -0.04; };
+    seed = 303; relief = 0.012;
+    ramp = [#767970, #96998c, #a7a99e, #b6b7ad, #c4c6b9];
+    layers = [{ kernel = voronoi; scale = 8; amount = 0.52; }, { kernel = blotch; scale = 4; octaves = 3; amount = 0.26; }, { kernel = speckle; scale = 48; amount = 0.22; }];
+    roughness = { base = 0.89; from_height = -0.08; };
   }
   export design block_cobblestone : surface_texture {
     seed = 421; relief = 0.035;
@@ -97,10 +103,10 @@ module blocks {
     roughness = { base = 0.86; from_height = -0.04; };
   }
   export design block_smooth_quartz : surface_texture {
-    seed = 330; relief = 0.006;
-    ramp = [#bdb8ae, #bdb8ae, #bdb8ae, #bdb8ae, #bdb8ae, #bdb8ae, #bdb8ae, #c9c4ba, #c9c4ba, #d5d0c6, #d5d0c6, #d5d0c6, #d5d0c6, #d5d0c6, #d5d0c6, #d5d0c6];
-    layers = [{ kernel = fbm; scale = 4; octaves = 3; amount = 1; }];
-    roughness = { base = 0.84; from_height = -0.04; };
+    seed = 330; relief = 0.003;
+    ramp = [#b3ada5, #c2beb5, #ccc7be, #d6d3c8, #e3e0d6];
+    layers = [{ kernel = fbm; scale = 3; octaves = 3; amount = 0.62; }, { kernel = strata; scale = 2; amount = 0.24; }, { kernel = speckle; scale = 50; amount = 0.14; }];
+    roughness = { base = 0.65; from_height = -0.06; };
   }
   export design block_oak_planks : surface_texture {
     seed = 445; relief = 0.022;

@@ -10,7 +10,6 @@ import {
 import { box, type ClippedOpening, strip, type TileTuple, type WallSpan } from './shellTypes';
 import {
   collectUnreservedWallRuns,
-  isOpeningAt,
   isWallCellReserved,
   isWallSpanUnreserved,
   openingVerticalSpan,
@@ -282,8 +281,5 @@ export const isWallCellFree = (
 ): boolean => {
   if (u < wc.uMin + 1 || u > wc.uMax - 1 || used.has(u)) return false;
   if (wallSkipCells.has(wallCellKey(wc, u))) return false;
-  if (isOpeningAt(input.openings, wc.wall, u, input.bounds_from[1] + 1, input.bounds_to[1] - 1)) {
-    return false;
-  }
   return !isVolumeBlockedWallCell(input.volumes, input.bounds_from, wc.wall, u);
 };

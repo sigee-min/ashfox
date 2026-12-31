@@ -561,7 +561,7 @@ impl RoomLighting {
                 plan,
                 base,
                 (cells, first, self.scale * 0.5),
-                surfaces.diffuse(flux),
+                surfaces.diffuse(flux + incoming),
                 indirect,
             );
         }
@@ -1018,6 +1018,7 @@ impl RoomBindings<'_, '_> {
                 .0
                 .get(&cam.key)
                 .and_then(|f| f.meter(at.translation()));
+            let field = sample.filter(|_| room.is_none());
             let (identity, meter) = if let Some((id, lux)) = room {
                 (id, Some(lux))
             } else if sheltered.is_some() || sample.is_some_and(|s| s.field.sky < 1.) {
@@ -1043,9 +1044,8 @@ impl RoomBindings<'_, '_> {
             };
             let exposure = plan.exposure;
             let target = meter.map_or(exposure.ev100, |lux| {
-                let lux = sample.map_or(lux, |eye| {
-                    // Sky access estimates the share of daylight-lit surfaces, even in shade.
-                    // Add diffuse and projected direct illuminance before converting lux to EV.
+                let lux = field.map_or(lux, |eye| {
+                    // Only unmodelled shelter relies on the voxel estimate.
                     let horizontal = plan.sky.hemi_intensity
                         + plan.sun.illuminance_lux * plan.sun.direction_to_sun.y.max(0.) as f32;
                     lux + horizontal * eye.field.sky as f32 + 1.2 * PI * eye.field.block as f32
@@ -1055,7 +1055,7 @@ impl RoomBindings<'_, '_> {
                     crate::exposure_ev_to_ev100(exposure.exposure_ev, limit.0)
                 });
                 let local = ((lux / (1.2 * PI)).log2() - exposure.exposure_ev as f32).clamp(lo, hi);
-                let openness = sample.map_or(0., |s| s.room.openness as f32);
+                let openness = field.map_or(0., |s| s.room.openness as f32);
                 local + (exposure.ev100 - local) * openness
             });
             let dt = time.map_or(0., Time::delta_secs);

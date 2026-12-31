@@ -18,11 +18,13 @@ import {
 } from '../contract';
 import { collectInteriorLights } from '../meta/playable';
 import {
+  isUnexcavated,
   nativeVoxelAt,
   ROOM_INSIDE,
   ROOM_NEAR,
   roomFlagsAt,
   structureFrameOffset,
+  voxelAt,
 } from '../spatial';
 import { type BlockDescriptor } from '../tiles';
 import { cacheBlockState } from './atlasTiles';
@@ -686,6 +688,7 @@ function seedWindow(
 ) {
   const [w, h, d] = grid.size;
   const layer = width * depth;
+  const groundY = -(grid.originY ?? 0);
   for (let z = z0; z < z0 + depth; z++)
     for (let x = x0; x < x0 + width; x++) {
       const col = z * w + x;
@@ -693,8 +696,9 @@ function seedWindow(
       let k = 2 * ((z - z0) * width + x - x0);
       for (let y = y0; y < y0 + height; y++, k += 2 * layer) {
         const i = y * w * d + col;
-        const v = layers ? readCell(grid.voxels, i) : 0;
-        const id = v > 0 && !grid.customTags.has(i) ? ids[v]! : 0;
+        const v = layers || y < groundY ? voxelAt(grid, x, y, z) : 0;
+        const id =
+          v > 0 && !grid.customTags.has(i) ? ids[v]! : Number(isUnexcavated(v, y, groundY));
         input[k] = id;
         input[k + 1] = id === 0 ? direct(layers, y) : Number(y + 1 === h) * 255;
       }

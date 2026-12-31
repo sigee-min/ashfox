@@ -13,6 +13,12 @@ module textures {
     layers = [{ kernel = masonry_bevel; scale = 2; rows = 2; bevel = 0.02; width = 7px; joint_depth = 0.84; }];
     roughness = { base = 0.87; from_height = -0.05; };
   }
+  export design cracked_stone_brick_texture : surface_texture {
+    seed = 56; relief = 0.035;
+    ramp = [#989b9f, #a1a4a9, #a9acb1, #b1b4b9, #b5b8bd];
+    layers = [{ kernel = masonry_bevel; scale = 2; rows = 2; bevel = 0.02; width = 7px; joint_depth = 0.84; amount = 0.68; }, { kernel = micro_fracture; scale = 3; width = 3px; fracture_density = 0.6; joint_depth = 1; amount = 0.32; }];
+    roughness = { base = 0.87; from_height = -0.05; };
+  }
   export design arch_moss_brick_texture : surface_texture {
     seed = 57; relief = 0.035;
     ramp = [#949c95, #9ca59e, #a4ada6, #acb5ae, #b0b9b2];
@@ -194,10 +200,10 @@ module textures {
     roughness = { base = 0.86; from_height = -0.05; };
   }
   export design arch_terracotta_texture : surface_texture {
-    seed = 86; relief = 0.015;
-    ramp = [#815a47, #8b624e, #956c57];
-    layers = [{ kernel = fbm; scale = 24; octaves = 3; amount = 1; }];
-    roughness = { base = 0.88; from_height = -0.04; };
+    seed = 86; relief = 0.009;
+    ramp = [#794e3b, #855942, #91634c, #9d6f55, #aa7c62];
+    layers = [{ kernel = fbm; scale = 7; octaves = 3; amount = 0.18; }, { kernel = fbm; scale = 19; octaves = 3; amount = 0.54; }, { kernel = speckle; scale = 53; amount = 0.28; }];
+    roughness = { base = 0.88; from_height = -0.08; };
   }
   export design arch_iron_texture : surface_texture {
     seed = 87; relief = 0.02; metallic = 0.9;

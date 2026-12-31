@@ -420,6 +420,8 @@ fn main() -> Result<(), Error> {
     let mut porch = [1; CELLS];
     let mut sky = [0; CELLS];
     porch[286..288].fill(0);
+    porch[334] = 0; // Sealed pockets at x=14 and z=4,6.
+    porch[366] = 0;
     sky[286..288].copy_from_slice(&[152, 210]);
     let mut stop = [0; CELLS];
     stop[272] = 1;
@@ -443,6 +445,39 @@ fn main() -> Result<(), Error> {
         t.placement.translation[0] = x;
         t
     };
+    // A ground page can include the building's own shadow without covering its air.
+    let mut ground = floating[0];
+    ground.base = Some(empty.cells());
+    let mut field = [4, 0].repeat(2 * CELLS);
+    field[2 * (6 * 16 + 2 * 256) + 1] = 10;
+    ground.lighting = Lighting::Ground(&field);
+    let rooms = [ground, building(2, -14)];
+    let mut w = Arc::new(World::open(expected, &stone, &rooms, cap)?);
+    let mut view = Projection::subscribe(&w, cap)?;
+    for (x, sky) in [(0, 152), (1, 210), (2, 4), (1, 210), (0, 152)] {
+        let got = view.environment_light([x, 2, 1], |_| true)?;
+        assert_eq!(got, Some([sky, 0]));
+    }
+    for (z, lamp) in [(4, 0), (6, 10)] {
+        let got = view.environment_light([0, 2, z], |_| true)?;
+        assert_eq!(got, Some([0, lamp]));
+    }
+    for (before, after) in [(0, 1), (1, 0)] {
+        let next = edit_cell(&w, Cell(0, [0, 4, 1]), before, after)?;
+        w = next.snapshot;
+        view.consume(&w, &next.diff)?.publish();
+        view.shade(1, &mut faces)?;
+        let at = [0, 2, 1];
+        let sky = faces[CELLS + 285][0];
+        assert_eq!(sky == 152, after == 0);
+        assert_eq!(view.environment_light(at, |_| true)?.unwrap()[0], sky);
+        let mut pages = [vec![], vec![]];
+        for (i, page) in pages.iter_mut().enumerate() {
+            view.environment_page(i, page)?;
+        }
+        let web = w.directory_light(at, |_| true, |i, j| pages[i].get(j).copied())?;
+        assert_eq!(web.unwrap()[0], sky);
+    }
     for (mut blocker, layer) in [
         (floating[0], 0),
         (floating[0], 3),
@@ -527,13 +562,16 @@ fn main() -> Result<(), Error> {
     let mut w = Arc::new(World::open(expected, &gates, &pair, cap)?);
     let mut view = Projection::subscribe(&w, cap)?;
     let gate = Cell(1, [16, 1, 1]);
-    for after in [3, 2, 4, 2] {
+    for after in [3, 2, 4, 2, 1, 2] {
         let next = edit_cell(&w, gate, w.cell(gate)?, after)?;
         w = next.snapshot;
         view.consume(&w, &next.diff)?.publish();
         for p in [&view, &Projection::subscribe(&w, cap)?] {
             p.shade(0, &mut faces)?;
             assert_eq!(faces[CELLS + 285][0] > 0, after == 2);
+            // The recessed top sees the slit, but the solid ceiling cannot transmit it.
+            assert_eq!(faces[3 * CELLS + 287][0] > 0, after == 2);
+            assert_eq!(faces[3 * CELLS + 543][0], 0);
             assert_eq!(faces[3 * CELLS + 31][0], 0);
         }
     }

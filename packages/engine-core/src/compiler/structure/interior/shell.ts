@@ -335,7 +335,8 @@ export const buildInteriorWallDecor = (
   input: InteriorRoomInput,
   structure: Pick<StructuralOccupancy, 'stairs'>,
   props: readonly InteriorPropSpec[],
+  clear: (box: SubVoxelBoxIR) => boolean,
 ): readonly SubVoxelBoxIR[] => {
   const { p, walls, wallSkipCells } = resolveShellContext(catalog, input, structure);
-  return emitWallDecor(catalog, walls, input, p, wallSkipCells, props);
+  return emitWallDecor(catalog, walls, input, p, wallSkipCells, props, clear);
 };

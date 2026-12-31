@@ -28,15 +28,13 @@ export interface WallSpan extends WallFrame {
   readonly uMax: number;
 }
 
-export const wallAlongX = (wall: CardinalFacing): boolean => wall === 'north' || wall === 'south';
-
 /** The interior-face datum and axes for a wall at a block coordinate. */
 export const resolveWallFrame = (wall: CardinalFacing, wallB: number): WallFrame => {
   const inward = wall === 'north' || wall === 'west' ? 1 : -1;
   return {
     fixed: inward > 0 ? (wallB + 1) * SUBVOXEL_UNITS_PER_BLOCK : wallB * SUBVOXEL_UNITS_PER_BLOCK,
     inward,
-    alongX: wallAlongX(wall),
+    alongX: wall === 'north' || wall === 'south',
   };
 };
 

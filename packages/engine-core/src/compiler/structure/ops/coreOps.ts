@@ -30,7 +30,7 @@ import {
   type FrameTransform,
 } from './transform';
 import { withBlockFacing } from '../../../project/structure/state';
-import { type StructureRoomMeta } from '../contract';
+import { type RoomShell } from '../contract';
 import { markStaticRefs } from './hygiene';
 import { transformFacing } from '../../../project/structure/facings';
 import { type BlockState } from '../../../project/structure/block';
@@ -299,7 +299,7 @@ const resolveStructurePrefab = (state: EvalState, ownerPath: string, ref: string
   return { targetPath, ops: found.ops };
 };
 
-const roomWallCenter = (room: StructureRoomMeta, wall: CardinalFacing): IntVec3 => {
+const roomWallCenter = (room: RoomShell, wall: CardinalFacing): IntVec3 => {
   const [cx, cz, y] = [
     Math.floor((room.from[0] + room.to[0]) / 2),
     Math.floor((room.from[2] + room.to[2]) / 2),
@@ -313,7 +313,7 @@ const roomWallCenter = (room: StructureRoomMeta, wall: CardinalFacing): IntVec3 
 const resolveSocketPosition = (
   op: { name: string; room?: string },
   at: IntVec3 | null,
-  rooms: ReadonlyMap<string, StructureRoomMeta>,
+  rooms: ReadonlyMap<string, RoomShell>,
   frame: FrameTransform,
   direction: CardinalFacing | undefined,
   ownerPath: string,

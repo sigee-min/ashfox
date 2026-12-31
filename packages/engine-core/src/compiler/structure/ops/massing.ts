@@ -6,7 +6,7 @@ import type {
   StructureOp,
 } from '../../../project/structure/contract';
 import { mirrorHinge, withBlockProperties } from '../../../project/structure/state';
-import type { BlockCatalog, StructureRoomMeta } from '../contract';
+import type { BlockCatalog, RoomShell } from '../contract';
 import { AIR_STATE, type BlockState } from '../../../project/structure/block';
 import { transformFacing } from '../../../project/structure/facings';
 import {
@@ -43,7 +43,7 @@ export interface WallFrame {
   readonly cellAt: (u: number, depthOffset?: number) => readonly [number, number];
 }
 
-export const buildWallFrame = (room: StructureRoomMeta, wall: CardinalFacing): WallFrame => {
+export const buildWallFrame = (room: RoomShell, wall: CardinalFacing): WallFrame => {
   const [x0, y0, z0] = room.from;
   const [x1, y1, z1] = room.to;
   const [ox, oz] = OUTWARD[wall];
@@ -85,7 +85,7 @@ export interface FloorRoomEnvelope {
   readonly minZ: number;
   readonly maxZ: number;
 }
-export type RoomBounds = Pick<StructureRoomMeta, 'from' | 'to'>;
+export type RoomBounds = Pick<RoomShell, 'from' | 'to'>;
 
 export const inferCorbelStair = (blocks: BlockCatalog, source: BlockState) => {
   const record = blocks.get(source.block);
@@ -285,7 +285,7 @@ export const emitRoomShell = (
   ctx: StructureOpContext,
   op: Extract<StructureOp, { op: 'room' }>,
   bounds: RoomBounds,
-): StructureRoomMeta => {
+): RoomShell => {
   const { ownerPath, frame } = ctx;
   const put = (p: IntVec3, s: BlockState, a: string | null) =>
     ctx.putVoxel(p, transformBlockState(s, frame), a);
@@ -309,7 +309,6 @@ export const emitRoomShell = (
     acousticSpace,
     from: bounds.from,
     to: bounds.to,
-    enclosed: op.kind !== 'courtyard',
     ...(op.shape ? { shape: op.shape } : {}),
   };
 };

@@ -584,7 +584,7 @@ int ashfoxReceiverRoom(vec3 p, vec3 normal, out float roomWeight) {
     if (any(lessThan(p.xz,bounds.xy)) || any(greaterThan(p.xz,bounds.zw))) continue;
     // The adjoining throat already has disjoint panes with blockers removed.
     // Axial faces choose a floor by normal, side walls split at mid-slab.
-    for (int j = room.x + 4; j < int(first.w); j += 3) {
+    for (int j = room.x + 4; j < int(first.w); j += 4) {
       vec4 a = ashfoxRoomData(j);
       vec3 b = ashfoxRoomData(j+1).xyz;
       if (any(lessThan(p,a.xyz)) || any(greaterThanEqual(p,b))) continue;
@@ -705,7 +705,7 @@ float ashfoxRoomRay(int at, vec3 p, vec3 d) {
     if (ashfoxRoomShadow(at,p,d,true) != 0) return 0.0;
     int end = int(ashfoxRoomData(at).w);
     int nextRoom = -1;
-    for (int i = at + 4; i < end; i += 3) {
+    for (int i = at + 4; i < end; i += 4) {
       vec4 n = ashfoxRoomData(i+2);
       float cosine = dot(n.xyz,d);
       if (cosine <= 0.0) continue;
@@ -728,11 +728,11 @@ float ashfoxRoomRay(int at, vec3 p, vec3 d) {
 
 // Projected solid angle of each clear rectangle. Skylight strikes the
 // receiver directly and returns diffusely from opposing walls and ground.
-vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float inverseArea, vec3 sun, vec3 key, out float skyAccess) {
+vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float inverseArea, out float skyAccess) {
   skyAccess = 0.0;
   vec3 flux = vec3(0.0);
   int end = int(ashfoxRoomData(at).w);
-  for (int i = at + 4; i < end; i += 3) {
+  for (int i = at + 4; i < end; i += 4) {
     vec4 lo = ashfoxRoomData(i), hi = ashfoxRoomData(i+1), n = ashfoxRoomData(i+2);
     vec3 d = (lo.xyz + hi.xyz)*0.5 - p;
     if (lo.w <= 0.0) d += n.xyz * (hi.xyz-lo.xyz) * (-lo.w-0.5);
@@ -743,11 +743,7 @@ vec3 ashfoxRoomSky(int at, vec3 p, vec3 normal, float inverseArea, vec3 sun, vec
     int shade = ashfoxRoomShadow(at,p,d,cosine > 0.0 && projected > 0.0);
     if (shade == ASHFOX_PARTITION) continue;
     float omega = projected / (PI*r2 + projected);
-    vec3 transmitted = uAshfoxRoomSky * hi.w;
-    #if NUM_DIR_LIGHTS > 0
-      if (lo.w <= 0.0) transmitted += hi.w * key * max(dot(n.xyz,sun),0.0);
-    #endif
-    flux += transmitted * uAshfoxRoomAlbedo * (n.w * inverseArea);
+    flux += ashfoxRoomData(i+3).rgb * uAshfoxRoomAlbedo * inverseArea;
     if (cosine > 0.0 && shade == 0)
       skyAccess += hi.w * omega * cosine;
   }
@@ -942,7 +938,7 @@ if (ashfoxRoom != 0) {
   bool keyOn = any(greaterThan(ashfoxKey,vec3(0.0)));
   ashfoxSkyAtten = 0.0;
   if (keyOn || any(greaterThan(uAshfoxRoomSky,vec3(0.0))))
-    ashfoxIndirect = ashfoxRoomSky(ashfoxRoom,ashfoxReceiver,ashfoxRoomN,ashfoxRoomReturn.y/ashfoxRoomReturn.x,ashfoxSunRay,ashfoxKey,ashfoxSkyAtten);
+    ashfoxIndirect = ashfoxRoomSky(ashfoxRoom,ashfoxReceiver,ashfoxRoomN,ashfoxRoomReturn.y/ashfoxRoomReturn.x,ashfoxSkyAtten);
   ashfoxSkyAtten = mix(ashfoxFaceSky, ashfoxSkyAtten, ashfoxRoomWeight);
   #if NUM_DIR_LIGHTS > 0
     ashfoxRoomSun = keyOn && dot(ashfoxRoomN,ashfoxSunRay) > 0.0 ? ashfoxRoomRay(ashfoxRoom,ashfoxReceiver,ashfoxSunRay*10000.0) : 0.0;

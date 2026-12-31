@@ -18,7 +18,8 @@ export async function run(arg: { worldState: any }) {
     warmScene.add(warmRoot);
     const warmBox = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
     warmRoot.add(warmBox);
-    const pool = createWorldLighting(warmRoot, arg.worldState, { maxLights: 1, shadowLights: 1 });
+    let field;
+    const pool = createWorldLighting(warmRoot, arg.worldState, { maxLights: 1, shadowLights: 1, environment: () => field });
     expCam.position.set(0, 0, 5); expCam.lookAt(0, 0, 0);
     const warmAtmo = createAshfoxWorldAtmosphere(warmScene, renderer, { quality: 'mobile' });
     warmAtmo.attach(warmRoot, expCam); warmAtmo.setEnabled(true); warmAtmo.update(expCam, 0.1);
@@ -72,6 +73,16 @@ export async function run(arg: { worldState: any }) {
     const open = measure([window]);
     const half = measure([{ ...window, blockers: [[0,-16,48,16,16,64]], clearArea: 512 }]);
     ok(sealed === 0 && lit > 0 && open > half && half > 0, 'room light ' + [sealed,lit,open,half]);
+    expCam.position.z = 2;
+    const exposure = (sky, openings) => {
+      field = { sky, block: sky, openness: sky, rain: 0, floor: 0, reset: true };
+      measure(openings);
+      return renderer.toneMappingExposure;
+    };
+    const through = exposure(0, [window]);
+    ok(through === exposure(1, [window]) && through < exposure(0, []), 'portal exposure ' + through);
+    field = undefined;
+    expCam.position.z = 5;
     const rear = { ...window, outward: [0,0,-1], rect: [-16,-16,-48,16,16,-32] };
     warmBox.material.metalness = 1;
     const reflected = measure([window]), hidden = measure([rear]);

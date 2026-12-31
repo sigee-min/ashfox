@@ -264,7 +264,7 @@ impl<'a> Sky<'a> {
         id: u64,
         origin: [i32; 3],
         levels: &BTreeSet<i32>,
-        sides: &[Option<u64>],
+        sides: &[(bool, u64)],
     ) -> Result<(), Error> {
         let [w, h, d] = self.graph.size;
         // Skip absent storeys above the solve window. Within it, air still
@@ -274,8 +274,8 @@ impl<'a> Sky<'a> {
             let y = layer * 16;
             y.max(top)..y.saturating_add(16)
         });
-        for (column, &open) in sides.iter().enumerate() {
-            if let Some(closed) = open {
+        for (column, &(exterior, closed)) in sides.iter().enumerate() {
+            if exterior {
                 for row in 0..h {
                     let i = column + row * w * d;
                     self.area[i] = u8::from(closed & (1 << row) == 0);
@@ -291,6 +291,11 @@ impl<'a> Sky<'a> {
                 let (key, j) = Cell(id, [x, y, z]).address();
                 if y % 16 == 15 || y == top - 1 {
                     source = world.lookup(key);
+                }
+                let row = (y - origin[1]) as usize;
+                if row < h && closed & (1 << row) != 0 {
+                    light = 0;
+                    continue;
                 }
                 let id = match source {
                     Ok(Some(t)) => world.page(t).ids[j],
@@ -310,7 +315,6 @@ impl<'a> Sky<'a> {
                 if light > 0 && flags & 4 != 0 {
                     light = light.saturating_sub(56).max(64);
                 }
-                let row = (y - origin[1]) as usize;
                 if row >= h {
                     continue;
                 }
@@ -486,26 +490,35 @@ impl Projection<'_> {
                 (end[a].saturating_add(REACH).min(bound) - origin[a]) as usize
             });
             let [w, h, d] = dim;
-            let mut sides = vec![None; w * d];
+            let mut sides = vec![(false, 0); w * d];
             let mut parts = BTreeMap::<_, Vec<_>>::new();
             let mut blocked = false;
             let mut left = self.budget.steps;
             for (col, side) in sides.iter_mut().enumerate() {
                 let x = origin[0] + (col % w) as i32;
                 let z = origin[2] + (col / w) as i32;
-                match ((0..size[0]).contains(&x), (0..size[2]).contains(&z)) {
-                    (true, true) => continue,
+                let exterior = match ((0..size[0]).contains(&x), (0..size[2]).contains(&z)) {
+                    (true, true) => false,
                     (false, false) => {
                         // A diagonal exterior column owns no face.
-                        *side = Some(u64::MAX);
+                        *side = (true, u64::MAX);
                         continue;
                     }
-                    _ => {}
-                }
+                    _ => true,
+                };
                 let mut closed = 0;
                 for row in (0..h).step_by(32) {
                     let point = t.placement.world_cell([x, origin[1] + row as i32, z])?;
-                    let boundary = self.boundary_mask(point, !initial, &mut left)?;
+                    // Inside the placement only occupied terrain cells close air paths.
+                    // Outside it the whole sky shaft must be clear to supply daylight.
+                    let boundary = if exterior {
+                        self.boundary_mask(point, !initial, &mut left)?
+                    } else {
+                        crate::ground::Boundary {
+                            covered: self.terrain_solids(point, !initial, &mut left)?,
+                            ..Default::default()
+                        }
+                    };
                     let mask = boundary.covered;
                     for (j, (id, turn, shift)) in boundary.parts {
                         if row + j < h && boundary.closed & (3 << (j * 2)) == 0 {
@@ -524,7 +537,7 @@ impl Projection<'_> {
                     }
                 }
                 blocked |= closed != 0;
-                *side = Some(closed);
+                *side = (exterior, closed);
             }
             if initial
                 && !blocked

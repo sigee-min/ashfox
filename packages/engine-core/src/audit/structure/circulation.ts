@@ -19,7 +19,6 @@ import {
   DIRS4 as DIRS_4,
   classifyFootprintCell,
   classifyRoomCell,
-  isEnclosedRoom,
   voxelAt,
 } from '../../compiler/structure/spatial';
 import type { BlockDescriptor } from '../../compiler/structure/tiles';
@@ -90,7 +89,7 @@ const enqueueCell = (s: GridBfsState, x: number, y: number, z: number): void => 
 const isInsideEnclosedEnvelope = (grid: StructureGrid, x: number, y: number, z: number): boolean =>
   grid.rooms.some(
     (r) =>
-      isEnclosedRoom(r) &&
+      r.enclosed &&
       classifyRoomCell(r, x, y, z) !== 'outside' &&
       classifyFootprintCell(x, z, r.from, r.to, r.shape) === 'interior',
   );
@@ -332,7 +331,7 @@ const evaluateGridStairGates = (
   for (const st of grid.stairs ?? []) {
     const inRoom = st.inRoom ? grid.rooms.find((r) => r.name === st.inRoom) : undefined;
     const upperRooms = grid.rooms.filter(
-      (r) => isEnclosedRoom(r) && r.from[1] <= st.yTo && r.to[1] > st.yTo,
+      (r) => r.enclosed && r.from[1] <= st.yTo && r.to[1] > st.yTo,
     );
     checkApproachCells(
       st.id,
@@ -465,7 +464,7 @@ const requiredSpaces = (grid: StructureGrid) => {
   const rooms: StructureGrid['rooms'][number][] = [];
   const floorApplicability = new Map<string, boolean>();
   for (const room of grid.rooms) {
-    const required = isEnclosedRoom(room);
+    const required = room.enclosed;
     if (required) rooms.push(room);
     const span = `${room.from[1]}:${room.to[1]}`;
     floorApplicability.set(span, required || floorApplicability.get(span) === true);

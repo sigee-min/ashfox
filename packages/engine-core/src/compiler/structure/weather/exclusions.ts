@@ -1,5 +1,5 @@
 import type { IntVec3 } from '../../../project/structure/contract';
-import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
+import type { StructureOpeningMeta, RoomShell } from '../contract';
 import {
   classifyFootprintCell,
   visitFootprintBoxes,
@@ -21,7 +21,7 @@ const PADDED_OPENING = 4;
 
 const addBreachProtection = (
   add: (from: IntVec3, to: IntVec3) => void,
-  { from, to, shape }: StructureRoomMeta,
+  { from, to, shape }: RoomShell,
   h: number,
 ): void => {
   const room = { from, to, shape };
@@ -41,7 +41,7 @@ const addBreachProtection = (
 
 export const buildWeatheringExclusions = (
   size: IntVec3,
-  rooms: ReadonlyMap<string, StructureRoomMeta>,
+  rooms: ReadonlyMap<string, RoomShell>,
   openings: readonly StructureOpeningMeta[] | undefined,
 ): WeatheringExclusions => {
   const [w, h, d] = size;

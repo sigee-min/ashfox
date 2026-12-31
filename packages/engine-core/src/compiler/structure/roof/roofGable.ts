@@ -34,7 +34,7 @@ import type {
   RoofStyle,
 } from '../../../project/structure/contract';
 import { type BlockState } from '../../../project/structure/block';
-import type { StructureRoomMeta } from '../contract';
+import type { RoomShell } from '../contract';
 import { failEval } from '../spatial';
 import { defaultBlock } from '../tiles';
 
@@ -389,7 +389,7 @@ const chimneyBounds = (
   c: RoofChimneySpec,
   min: IntVec3,
   max: IntVec3,
-  rooms: ReadonlyMap<string, StructureRoomMeta>,
+  rooms: ReadonlyMap<string, RoomShell>,
   owner: string,
 ): IntVec3 => {
   const room =
@@ -483,7 +483,7 @@ const makeRoofWriter =
 
 export const emitRoof = (
   op: RoofOpInput,
-  rooms: ReadonlyMap<string, StructureRoomMeta>,
+  rooms: ReadonlyMap<string, RoomShell>,
   put: VoxelSetter,
   carve: VoxelCarver,
   resolve: StateResolver,

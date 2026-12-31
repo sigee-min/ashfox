@@ -364,9 +364,40 @@ const testInteriorTargetValidation = (): void => {
     }
     assert.deepEqual(court.bakedMesh.batches, hall.bakedMesh.batches, mode);
   }
+  const capped = interiorSource(
+    '',
+    'box { from = (1b,4b,1b); to = (7b,4b,7b); block = wall; }',
+  ).replace('ceiling = wall;', '');
+  for (const [op, indoor] of [
+    ['', true],
+    ['set { at = (4b,4b,4b); block = smithing_table; }', true],
+    ['carve { from = (4b,1b,1b); to = (4b,2b,1b); }', false],
+  ] as const) {
+    const { playableMeta, grid, audit, bakedMesh } = compileUser(capped.replace(/}$/, op + '}'));
+    assert.equal(playableMeta.zones[0]!.enclosed, indoor);
+    assert.equal(grid.roomRecords?.length, Number(indoor));
+    assert.equal(
+      audit.hardGates.find((g) => g.id === 'exterior_envelope_integrity')?.passed,
+      indoor,
+    );
+    if (indoor) assert.equal(grid.roomRecords![0]!.openings.length, 2);
+    const lights = bakedMesh.batches.find(
+      (b) => b.role === 'interior' && b.layer === 'emissive',
+    )!.positions;
+    let besideDoor = false;
+    for (let i = 0; i < lights.length; i += 3) {
+      const [x, y, z] = lights.slice(i, i + 3);
+      assert.ok(!(x > 2.3 && y >= 2 && y < 4 && z > -1.5 && z < 0.5));
+      if (z > 2.3 && Math.abs(x) > 0.5) besideDoor = true;
+    }
+    assert.ok(besideDoor);
+  }
   const leak = interiorSource('', 'carve { from = (4b,5b,4b); to = (4b,5b,4b); }');
   for (const mode of ['open', 'enclosed']) {
-    const { audit } = compileUser(leak.replace('size =', `enclosure = ${mode}; size =`));
+    const { audit, playableMeta } = compileUser(
+      leak.replace('size =', `enclosure = ${mode}; size =`),
+    );
+    assert.equal(playableMeta.zones[0]!.enclosed, false);
     assert.ok(audit.hardGates.some((g) => g.id === 'weatherproof_enclosure' && !g.passed));
   }
   assert.deepEqual(

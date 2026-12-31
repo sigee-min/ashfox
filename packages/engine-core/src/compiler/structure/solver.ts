@@ -1,9 +1,24 @@
+import { lightCoverage } from './mesh/occluder';
 import { readCell, writeCell, cellIndices, type BrickField } from './bricks';
 import { CUBE_FACE_FRAMES } from '../../model/scene';
 import { stateParts, toBlockState, type BlockState } from '../../project/structure/block';
 import type { CardinalFacing, IntVec3 } from '../../project/structure/contract';
-import type { StructureRoomMeta } from './contract';
-import { classifyFootprintCell, OPPOSITE, readFacing, TURN_LEFT, TURN_RIGHT } from './spatial';
+import type { EvalState } from './ops/evalState';
+import type { RoomShell, StructureRoomMeta } from './contract';
+import {
+  DIRS4,
+  classifyRoomCell,
+  isOpeningCell,
+  isUnexcavated,
+  visitRoomInteriorBoxes,
+  visitRoomPerimeter,
+  voxelAt,
+  classifyFootprintCell,
+  OPPOSITE,
+  readFacing,
+  TURN_LEFT,
+  TURN_RIGHT,
+} from './spatial';
 import {
   describeBlockState,
   internGridState,
@@ -218,24 +233,94 @@ export const solveBlockConnections = (
   for (const [idx, v] of changed) writeCell(voxels, idx, v);
 };
 
-export const isRoomEnclosed = (
-  room: StructureRoomMeta,
-  voxels: BrickField,
-  [w, h, d]: IntVec3,
-): boolean => {
-  if (room.kind === 'courtyard') return false;
-  let [covered, total] = [0, 0];
-  for (let z = room.from[2] + 1; z <= room.to[2] - 1; z += 1) {
-    for (let x = room.from[0] + 1; x <= room.to[0] - 1; x += 1) {
-      if (classifyFootprintCell(x, z, room.from, room.to, room.shape) !== 'interior') continue;
-      total += 1;
-      for (let y = room.to[1]; y < h; y += 1) {
-        if (readCell(voxels, (y * d + z) * w + x) > 0) {
-          covered += 1;
-          break;
-        }
+export const isWallBarrierBlock = (block: BlockDescriptor) =>
+  !block.passable || ['door', 'pane', 'wall', 'fence'].includes(block.shape);
+
+/** The cap may occupy the top interior layer or rise above the wall plate.
+ * Keep the failed columns for audit instead of deciding a second time from passability. */
+const roofedRoom = (
+  state: EvalState,
+  room: RoomShell,
+  roofs: readonly boolean[],
+): StructureRoomMeta => {
+  if (room.kind === 'courtyard') return { ...room, enclosed: false };
+  const [width, height, depth] = state.size;
+  const uncovered: number[] = [];
+  let inside = false;
+  visitRoomInteriorBoxes(room, [0, depth - 1], ([x0, , z0], [x1, top, z1]) => {
+    inside = true;
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) {
+        let y = top;
+        while (y < height && !roofs[voxelAt(state, x, y, z)]) y++;
+        if (y === height) uncovered.push(z * width + x);
       }
     }
-  }
-  return total > 0 && covered / total >= 0.85;
+  });
+  return uncovered.length ? { ...room, enclosed: false, uncovered } : { ...room, enclosed: inside };
+};
+
+const wallBreaches = (
+  state: EvalState,
+  room: StructureRoomMeta,
+  peers: readonly StructureRoomMeta[],
+  walls: readonly boolean[],
+  weathering: ReadonlySet<number>,
+) => {
+  const [w, , d] = state.size;
+  const solid = (x: number, y: number, z: number) => {
+    const cell = voxelAt(state, x, y, z);
+    return isUnexcavated(cell, y, state.groundY) || walls[cell];
+  };
+  const role = (x: number, z: number) =>
+    classifyFootprintCell(x, z, room.from, room.to, room.shape);
+  const targets: string[] = [];
+  let count = 0;
+  const exposed = (x: number, y: number, z: number) =>
+    DIRS4.some(([dx, dz]) => {
+      const a = x + dx,
+        b = z + dz;
+      return (
+        role(a, b) === 'outside' &&
+        !solid(a, y, b) &&
+        !peers.some((peer) => peer.enclosed && classifyRoomCell(peer, a, y, b) !== 'outside')
+      );
+    });
+  visitRoomPerimeter(room, (x, z) => {
+    if (!DIRS4.some(([dx, dz]) => role(x + dx, z + dz) === 'interior')) return;
+    for (let y = room.from[1] + 1; y < room.to[1]; y++) {
+      if (
+        solid(x, y, z) ||
+        weathering.has((y * d + z) * w + x) ||
+        isOpeningCell(state.openingPlan.committed, x, y, z) ||
+        !exposed(x, y, z)
+      )
+        continue;
+      count++;
+      if (targets.length < 4) targets.push(`${room.name}(${x},${y},${z})`);
+    }
+  });
+  return { count, targets };
+};
+
+export const solveRoomEnclosures = (state: EvalState): StructureRoomMeta[] => {
+  if (!state.rooms.size) return [];
+  const roofs = state.states.map((s, i) => i > 0 && lightCoverage(s).roof);
+  const walls = state.states.map((s, i) => i > 0 && isWallBarrierBlock(describeBlockState(s)));
+  const [w, , d] = state.size;
+  const weathering = new Set(state.intentionalBreaches.map(([x, y, z]) => (y * d + z) * w + x));
+  const rooms = [...state.rooms.values()].map((room) => roofedRoom(state, room, roofs));
+  // An unlabelled passage only seals a wall while the room beyond it is enclosed.
+  let changed;
+  do {
+    changed = false;
+    for (const [i, room] of rooms.entries()) {
+      if (!room.enclosed) continue;
+      const breaches = wallBreaches(state, room, rooms, walls, weathering);
+      if (!breaches.count) continue;
+      rooms[i] = { ...room, enclosed: false, breaches };
+      changed = true;
+    }
+  } while (changed);
+  return rooms;
 };

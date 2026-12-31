@@ -5,9 +5,9 @@ import type { CompiledModel } from '../../../model/compiled';
 import { measureModelPhysics, partBounds, type ModelAabb } from '../../../model/collider';
 import { spatialModel } from '../meta/spatial';
 import { rotatePt } from '../ops/transform';
-import type { InteriorPropSpec, SubVoxelBoxIR } from '../contract';
+import type { InteriorPropSpec, SubVoxelBoxIR, StructureOpeningMeta } from '../contract';
 import { boxCellRange16, modelPivot, rotatedBoxBounds16, turnAngle } from './propFootprint';
-import { packCellKey } from '../spatial';
+import { packCellKey, OUTWARD } from '../spatial';
 import type { StructuralOccupancy } from './shellTypes';
 
 export function measureFurniture(model: CompiledModel) {
@@ -170,6 +170,28 @@ const shellPart = (box: SubVoxelBoxIR): ModelAabb => {
   const [x, z, u, v] = rotatedBoxBounds16(box);
   return { min: [x, box.from_16[1], z], max: [u, box.to_16[1], v] };
 };
+
+/** Reserve the reveal on the room side and the actual jamb, sill and header geometry. */
+export function wallClearance(
+  openings: readonly StructureOpeningMeta[],
+  shell: readonly SubVoxelBoxIR[],
+  moving: ReturnType<typeof openingSpace>,
+) {
+  const reserved = shell
+    .filter((b) => b.semantic_tag === 'molding_window' || b.semantic_tag === 'molding_door')
+    .map(shellPart);
+  for (const { side, from, to } of openings) {
+    const [x, z] = OUTWARD[side];
+    reserved.push({
+      min: [(from[0] - x) * 16, from[1] * 16, (from[2] - z) * 16],
+      max: [(to[0] + 1 - x) * 16, (to[1] + 1) * 16, (to[2] + 1 - z) * 16],
+    });
+  }
+  return (box: SubVoxelBoxIR) => {
+    const part = shellPart(box);
+    return !reserved.some((r) => overlaps(r, part)) && !moving?.blocked(box);
+  };
+}
 
 const hits = (path: Sweep, box: ModelAabb) => overlaps(path, box) && path.hits(box);
 const obstructs = (moving: Body, other: Body) =>

@@ -23,7 +23,7 @@ import {
   type StructureOp,
 } from '../../../project/structure/contract';
 import { transformFacing } from '../../../project/structure/facings';
-import type { StructureFloorMeta, StructureRoomMeta, StructureStairMeta } from '../contract';
+import type { StructureFloorMeta, RoomShell, StructureStairMeta } from '../contract';
 import { emitRoof, type RoofVoxelAccess } from '../roof/roofGable';
 import {
   defineOpHandler,
@@ -309,7 +309,7 @@ export const getStairMetas = (state: EvalState): readonly StructureStairMeta[] =
 const resolveStairSpanY = (
   ctx: StructureOpContext,
   op: Extract<StructureOp, { op: 'staircase' }>,
-  room: StructureRoomMeta | null,
+  room: RoomShell | null,
 ): readonly [number, number] => {
   const { state, frame } = ctx;
   const yFrom =

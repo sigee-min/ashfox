@@ -1,4 +1,4 @@
-import { isEnclosedRoom, visitRoomInteriorBoxes } from '../../structure/spatial';
+import { visitRoomInteriorBoxes } from '../../structure/spatial';
 import type { Run } from './volume';
 import { cellIndices, readCell } from '../../structure/bricks';
 /**
@@ -270,7 +270,7 @@ function compileColumns(grid: StructureShapeGrid) {
     top = Math.max(top, high);
   }
   for (const room of grid.rooms) {
-    if (!isEnclosedRoom(room)) continue;
+    if (!room.enclosed) continue;
     visitRoomInteriorBoxes(room, [0, depth - 1], ([x0, y0, z0], [x1, y1, z1]) => {
       const air = { low: base + 2 * y0, high: base + 2 * (y1 + 1) };
       for (let z = z0; z <= z1; z++)
