@@ -61,11 +61,21 @@ const sample = ({
   skinned = true,
   missing = false,
   farDraws = 1,
+  mandatory = 0,
 } = {}) =>
   encodeGlbContainer(
     {
       nodes: tiers
-        .map((_, mesh) => ({ mesh, ...(skinned ? { skin: 0 } : {}), extras: { ashfoxTier: mesh } }))
+        .map((_, mesh) => ({
+          mesh,
+          ...(skinned ? { skin: 0 } : {}),
+          extras: {
+            ashfoxTier: mesh,
+            ...(mandatory && {
+              ashfoxMandatory: { triangles: mandatory, boxes: mandatory / 12 },
+            }),
+          },
+        }))
         .slice(0, missing ? 2 : 3),
       meshes: tiers.map((_, indices) => ({
         primitives: Array([draws, 1, farDraws][indices]!).fill({ indices }),
@@ -113,6 +123,27 @@ for (const [metric, limit] of [
       !extra,
     );
 
+// [near, mandatory, limit]: the ratio target, raised only to a proven cost, never above near.
+for (const [near, mandatory, limit, budget = b] of [
+  [250, 192, 192],
+  [250, 24, 137],
+  [48, 36, 36],
+  [60, 36, 36],
+  [72, 36, 39],
+  [48, 96, 48],
+  [48, 0, 48, tram.budget],
+  [62, 0, 40, tram.budget],
+] as const)
+  for (const extra of [0, 1]) {
+    const tiers = [near, limit + extra, 1];
+    const report = evaluateGlbPerformance(sample({ tiers, mandatory }), budget);
+    assert.equal(report.budget.maxLod1Triangles, limit);
+    assert.equal(
+      report.violations.some((v) => v.metric === 'lod1Ratio'),
+      !!extra,
+      `${near}/${mandatory}/${extra}`,
+    );
+  }
 for (const roof of [true, false]) {
   const file = 'shell.ashfox';
   const source = `ashfox 1
@@ -150,6 +181,35 @@ structure shell {
   if (roof) assert.deepEqual(buildStructureGlbBytes(product), bytes);
   else assert.match(report.violations[0]!.message, /exterior shell.*target/);
 }
+
+// Sixteen boxes that move apart are all required. An empty helper joint and studs within a
+// pixel of a face, sharing the root's motion, add nothing.
+const moving = Array.from({ length: 16 }, (_, i) => (i ? 'p' + i : 'root'));
+const studs = ['.5u,.5u', '2.5u,.5u', '.5u,2.5u', '2.5u,2.5u'];
+const joints = [...moving, ...studs.map((_, i) => 's' + i)];
+const rigged = [...joints, 'helper'];
+const box = (name: string, i: number, at: string, size: number) =>
+  `cube ${name}{at=(${i * 8}${at});size=(${size}u,${size}u,${size}u);surface=sf.s${size};}`;
+const [mannequin] = compileActors({
+  b: `ashfox 1 model b {
+    settings{density=16;forward=north;profile=creature;budget_profile=rigged_large;}
+    resource F:rig_contract{${rigged.map((id, i) => `joint ${id}{parent=${i ? 'root' : 'none'};role=${i ? 'prop' : 'root'};channels=rotation;}`).join('')}}
+    skeleton B:F{${rigged.map((id) => `bind ${id}{parent_origin=(0,0,0);}`).join('')}} skeleton=B;
+    surface C{material=opaque;texture atlas{background=bg;background_alpha=255;palette{bg=#101010;b=(#156979,#3CA4B1,#9ADBDA);}chart s4{layout=box;fill=b;}chart s1{layout=box;fill=b;}}}
+    component Body{requires rig sk:F;requires surface sf:C;${joints.map((id) => `bind bone ${id} to sk.${id};`).join('')}
+      geometry{${moving.map((id, i) => `bone ${id}{${box('main', i, 'u,0,0', 4)}}`).join('')}${studs.map((at, i) => `bone s${i}{cube main{at=(${at},-.25u);size=(1u,1u,1u);surface=sf.s1;}}`).join('')}}}
+    use body:Body{sk=F;sf=C;}
+    motion pose:F{purpose=action;duration=1s;fps=24;loop=hold_on_last_frame;rest_relative=true;${moving.map((id, i) => `track ${id}.rotation{key 0s=(0,0,0) linear;key 1s=(${i * 5 + 5}deg,0,0) linear;}`).join('')}} motions=[pose=pose];
+  }`,
+});
+registerTest(
+  exportModelProductToGlb(mannequin!).then(({ bytes }) => {
+    const { metrics, budget, passed } = evaluateGlbPerformance(bytes, mannequin!.budget);
+    assert.ok(passed);
+    assert.deepEqual(budget.lod1Mandatory, { triangles: 192, boxes: 16 });
+    assert.deepEqual([metrics.triangles, metrics.lod1Triangles], [240, 192]);
+  }),
+);
 
 const horse = loadStdLibsCached().get('std/asset/creature/classic/bay_courser')!;
 const empty = horse

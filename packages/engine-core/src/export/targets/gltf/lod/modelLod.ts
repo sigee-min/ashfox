@@ -1,6 +1,10 @@
 import { faceTexelToLocal } from '../../../../model/faceTexel';
-import { lod1TriangleTarget } from '../../../../audit/model/performance';
-import { MODEL_LOD, type ModelBudget } from '../../../../model/compiled';
+import {
+  lod1Allowance,
+  MODEL_LOD,
+  type LodMandatory,
+  type ModelBudget,
+} from '../../../../model/compiled';
 import { projectCardinalBasis } from '../../../../model/identity';
 import { CUBE_FACE_FRAMES } from '../../../../model/scene';
 import { compareText } from '@ashfox/internal-contracts';
@@ -747,7 +751,11 @@ const joinComponents = (links: Links, labels: Map<string, string>, keep: Set<str
 };
 
 interface ContactSample {
-  constraints: { internal: boolean; links: Links; labels: Map<string, string> }[];
+  constraints: {
+    internal: boolean;
+    links: Links;
+    labels: Map<string, string>;
+  }[];
   poses: number[];
 }
 const matchesPose = (
@@ -1034,7 +1042,7 @@ const prepareFigurePart = (
       measured.set(key, shape);
       return shape;
     };
-    return { node, faces, solid, measure };
+    return { node, faces, solid, measure, prims };
   };
 };
 
@@ -1080,7 +1088,7 @@ const figureMeasure = (
       providers.set(node.id, shape.ends);
       for (const end of shape.ends) covered[end] = 1;
     }
-    return { selected, cost, covered, providers, shapesById, clip };
+    return { selected, cost, covered, providers, shapesById, clip, prepared };
   };
 };
 
@@ -1406,6 +1414,47 @@ const fitChartRuns = (
   return next.cost < plan.cost && valid(next) ? next : plan;
 };
 
+const wallDirection = ({ normals }: GltfPrimitiveData) => {
+  const normal: Vec3 = [normals[0]!, normals[1]!, normals[2]!];
+  const alignment = (d: CubeFaceDirection) => dot3(CUBE_FACE_FRAMES[d].normal, normal);
+  return CUBE_FACE_DIRECTIONS.reduce((a, b) => (alignment(a) > alignment(b) ? a : b));
+};
+
+// A box is mandatory only when no plan can lose it: it carries paint, or it alone
+// reaches a sampled endpoint. Parts that may share one fitted box count once.
+const mandatoryGeometry = (
+  ordered: Region[],
+  owners: ReadonlySet<string>,
+  islands: ReadonlyMap<string, string>,
+  source: ReturnType<ReturnType<typeof figureMeasure>>,
+): LodMandatory => {
+  const fitted = ordered.filter((p) => canFit(p, owners));
+  const shared = new Map(islands);
+  for (const run of visibleMasses(fitted, 1, 1).filter(canShareChart)) {
+    const joined = new Set(run.map((p) => shared.get(p.node.id)));
+    const into = shared.get(run[0]!.node.id)!;
+    for (const [id, group] of shared) if (joined.has(group)) shared.set(id, into);
+  }
+  const sole = new Set(uncoveredEndpoints(new Set(owners), source).values());
+  const clip = clipFaces(source.prepared);
+  const boxes = new Map<string, number>();
+  for (const { node, prims } of source.prepared) {
+    if (!owners.has(node.id) && !sole.has(node.id)) continue;
+    const triangles = 2 * new Set(clip(node.id, prims).map(wallDirection)).size;
+    const key = fitted.some((p) => p.node === node) ? shared.get(node.id)! : node.id;
+    boxes.set(key, Math.min(boxes.get(key) ?? triangles, triangles));
+  }
+  return {
+    triangles: [...boxes.values()].reduce((n, t) => n + t, 0),
+    boxes: boxes.size,
+  };
+};
+
+const canFit = ({ node }: Region, owners: ReadonlySet<string>) =>
+  !owners.has(node.id) &&
+  canResize(node) &&
+  CUBE_FACE_DIRECTIONS.every((d) => node.faces[d].enabled);
+
 const compactFigure = (
   ordered: Region[],
   islands: ReadonlyMap<string, string>,
@@ -1418,17 +1467,12 @@ const compactFigure = (
   keep: Set<string>,
   valid: (plan: ReturnType<typeof measure>) => boolean,
 ) => {
-  const canFit = ({ node }: Region) =>
-    !owners.has(node.id) &&
-    canResize(node) &&
-    CUBE_FACE_DIRECTIONS.every((d) => node.faces[d].enabled);
-
   const canJoin = (a: Region[], b: Region[]) => {
     const first = a[0]!,
       second = b[0]!;
     return (
       islands.get(first.node.id) === islands.get(second.node.id) &&
-      canFit(first) &&
+      canFit(first, owners) &&
       !owners.has(second.node.id) &&
       a.some((p) => b.some((q) => touches(p, q)))
     );
@@ -1475,7 +1519,13 @@ const compactFigure = (
   // A merged wall can have created a contact in just one sampled pose.
   while (fits.length && !valid(plan)) plan = measure(fits.pop()!);
   return plan.cost > budget
-    ? fitChartRuns(mandatory.filter(canFit), plan, worlds, measure, valid)
+    ? fitChartRuns(
+        mandatory.filter((p) => canFit(p, owners)),
+        plan,
+        worlds,
+        measure,
+        valid,
+      )
     : plan;
 };
 
@@ -1619,7 +1669,7 @@ const middleFigure = (
   figure: ProjectedFigure,
   patches: LodAnalysis['patches'],
   budget: number,
-  limit: number,
+  lod: Parameters<typeof lod1Allowance>[1],
   protectedBones: Set<string>,
   worlds: ModelBoundsAnalysis['worlds'],
 ) => {
@@ -1633,6 +1683,9 @@ const middleFigure = (
     contacts.rigid,
     new Set([...source.shapesById.keys()].filter((id) => !owners.has(id))),
   );
+  // Read before peaks join the owners: a reserved tip is a preference, not a proof.
+  const needed = mandatoryGeometry(ordered, owners, islands, source);
+  const limit = lod1Allowance(source.cost, lod, needed);
   const covers = (plan: typeof source) => coversEndpoints(source.covered, plan.covered);
   let accepted: typeof source | undefined;
   const valid = (plan: typeof source) => {
@@ -1681,7 +1734,7 @@ const middleFigure = (
   if (!valid(plan)) plan = mandatory;
   if (plan.cost > limit)
     plan = omitInterior(plan, ordered, owners, surfaces, measure, valid, limit);
-  if (valid(plan)) return plan;
+  if (valid(plan)) return { ...plan, mandatory: needed };
   throw new Error(
     `Model "${doc.name}" LOD1 cannot preserve sampled connections in ${Math.floor(budget)} triangles.`,
   );
@@ -1703,6 +1756,7 @@ const texturedParts = (
     return {
       selected: middleVehicle(document, analysis, owners, budget, projection!),
       clip: undefined,
+      mandatory: undefined,
     };
   if (analysis.regions)
     return middleFigure(
@@ -1710,9 +1764,7 @@ const texturedParts = (
       { parts: analysis.regions.parts, ...projection! },
       analysis.patches,
       budget,
-      'maxLod1Ratio' in lod && !('enforceLods' in lod)
-        ? lod1TriangleTarget(analysis.lod0TriCount, lod)
-        : budget,
+      'maxLod1Ratio' in lod ? lod : { maxLod1Ratio: lod.targetLod1Ratio },
       protectedBones,
       analysis.worlds,
     );
@@ -1720,6 +1772,7 @@ const texturedParts = (
   return {
     selected: new Map([...kept].map((id) => [id, document.scene.nodes[id]!])),
     clip: undefined,
+    mandatory: undefined,
   };
 };
 
@@ -1734,7 +1787,13 @@ export const buildModelLod1Document = (
   const protectedBones = collectProtectedBones(document, analysis.animated);
   if (analysis.anchors.size)
     for (const p of analysis.details) if (p.binding) protectedBones.add(p.binding);
-  const { selected, clip } = texturedParts(document, analysis, protectedBones, lod, projection);
+  const { selected, clip, mandatory } = texturedParts(
+    document,
+    analysis,
+    protectedBones,
+    lod,
+    projection,
+  );
   const kept = new Set(selected.keys());
   const flat = isVehicle(lod)
     ? new Map<string, string>()
@@ -1746,6 +1805,7 @@ export const buildModelLod1Document = (
   }
   return {
     clip,
+    mandatory,
     document: {
       ...document,
       scene: {
@@ -2660,7 +2720,10 @@ interface Solid extends ModelAabb {
 
 const solidParts = (
   a: LodAnalysis,
-  textured?: { owners: ReadonlySet<string>; frame: (node: LodPartNode) => string },
+  textured?: {
+    owners: ReadonlySet<string>;
+    frame: (node: LodPartNode) => string;
+  },
   groups?: Detail[][],
 ) => {
   const boxes: Solid[] = [];

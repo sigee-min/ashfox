@@ -6,6 +6,7 @@ import {
   WORLD_LIGHT_ST_ATTRIBUTE,
   WORLD_SKY_EDGE_ATTRIBUTE,
 } from '../../../../../../packages/library/sdk/spec/lightBake';
+import type { LodMandatory } from '../../../model/compiled';
 import type { HooksDocument } from '../../../hooks/contract';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract';
 import type { JointBinding } from '../../../model/joint';
@@ -158,6 +159,7 @@ interface GltfNodeExtras {
   ashfoxRole?: AshfoxRenderRole;
   ashfoxCastShadow?: boolean;
   ashfoxLod?: GltfAshfoxLodExtras;
+  ashfoxMandatory?: LodMandatory;
   cullDistanceM?: number;
   castShadowInWorld?: boolean;
   ashfoxCanonicalFrame?: BoneNode['canonicalFrame'];
