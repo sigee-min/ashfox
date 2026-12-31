@@ -121,7 +121,7 @@ const validateCubeNode = (record: ContractRecord, path: string, context: Contrac
       }
     }
   }
-  expectFiniteNumber(record.inflate, `${path}.inflate`, context);
+  expectNumericTuple(record.inflate, 3, `${path}.inflate`, context);
   expectBoolean(record.mirror, `${path}.mirror`, context);
   expectBoolean(record.boxUv, `${path}.boxUv`, context);
   validateFaces(record.faces, `${path}.faces`, CUBE_FACE_DIRECTIONS, context);
@@ -134,7 +134,7 @@ const validateCubeNode = (record: ContractRecord, path: string, context: Contrac
 };
 
 const validateBoxMeshTail = (r: ContractRecord, p: string, ctx: ContractContext): void => {
-  expectFiniteNumber(r.inflate, `${p}.inflate`, ctx);
+  expectNumericTuple(r.inflate, 3, `${p}.inflate`, ctx);
   expectBoolean(r.mirror, `${p}.mirror`, ctx);
   validateFaces(r.faces, `${p}.faces`, CUBE_FACE_DIRECTIONS, ctx);
 };

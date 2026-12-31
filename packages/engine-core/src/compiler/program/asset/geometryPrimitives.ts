@@ -283,6 +283,20 @@ const solidFaces = (surface: SurfacePlan, uv: CubeUvs): CubeFaces =>
     rotation: 0,
   }));
 
+// The only reader of the source value: every later one takes three axes.
+const readInflate = (
+  r: ReturnType<typeof nodeReader>,
+  entry: ReturnType<ReturnType<typeof nodeReader>['props']['get']>,
+): Vec3 | null => {
+  if (!entry) return [0, 0, 0];
+  if (entry.value.kind === 'vector') {
+    const axes = r.vec(entry, 'vec3<unit>');
+    return axes && r.vec3(axes, NUMBER_BOUNDARY, entry.span);
+  }
+  const all = r.num(entry, 'unit', NUMBER_BOUNDARY, entry.span);
+  return all === null ? null : [all, all, all];
+};
+
 const readBoxGeometry = (
   node: InstantiatedGeometryNode,
   offset: AssetExactUnitVector | null,
@@ -317,7 +331,7 @@ const readBoxGeometry = (
   if (!from || !to || !size) return null;
   const transform = r.transform(true, 'offset', null, offset);
   const infEntry = r.props.get('inflate');
-  const inflate = infEntry ? r.num(infEntry, 'unit', NUMBER_BOUNDARY, infEntry.span) : 0;
+  const inflate = readInflate(r, infEntry);
   if (inflate !== null && !isInflatedBoxValid(size, inflate))
     return ctx.fail(node, 'asset.geometry-inflate', INFLATED_BOX_MESSAGE, infEntry!.span);
   const mirror = r.bool('mirror', false);

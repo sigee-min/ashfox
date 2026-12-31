@@ -52,7 +52,7 @@ export const validateOrientedCubeAuthority = (
       entityIds: [cube.id],
     });
   if (
-    cube.inflate !== 0 ||
+    cube.inflate.some((v) => v !== 0) ||
     cube.mirror ||
     cube.boxUv ||
     cube.transform.scale.some((value) => Math.abs(value - 1) > EPSILON)

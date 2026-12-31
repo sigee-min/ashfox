@@ -185,13 +185,12 @@ const compileJavaElement = (
   if (cube.geometryMode !== 'axis-box') {
     throw new RangeError('Minecraft Java block export does not accept oriented entity boxes.');
   }
-  const pad = [cube.inflate, cube.inflate, cube.inflate] as const;
-  const from = [...sub3(add3(cube.bounds.from, cube.transform.position), pad)] as [
+  const from = [...sub3(add3(cube.bounds.from, cube.transform.position), cube.inflate)] as [
     number,
     number,
     number,
   ];
-  const to = [...add3(add3(cube.bounds.to, cube.transform.position), pad)] as [
+  const to = [...add3(add3(cube.bounds.to, cube.transform.position), cube.inflate)] as [
     number,
     number,
     number,

@@ -592,8 +592,13 @@ const compileGeomProperty = (
     });
     return;
   }
-  const expected = fields[prop.name]!;
-  const res = checkAssetExpression(prop.value, ctx.environment, expected);
+  // One inflate number means the same on all three axes; a vector names each.
+  let expected = fields[prop.name]!;
+  let res = checkAssetExpression(prop.value, ctx.environment, expected);
+  if (!res.ok && prop.name === 'inflate') {
+    const vector = checkAssetExpression(prop.value, ctx.environment, 'vec3<unit>');
+    if (vector.ok) [expected, res] = ['vec3<unit>', vector];
+  }
   if (res.ok)
     typed.push({
       kind: 'typed-geometry-property',

@@ -43,6 +43,7 @@ chart head { layout = box;}
 material=double;
 }
 export component BowBody {
+param string_size:unit=0.45u;
 requires rig skeleton:BowRig;
 requires surface skin:ShortBowSurface;
 bind bone root to skeleton.root;
@@ -63,14 +64,14 @@ bone upper_limb{
 cube limb_top{at=(-0.5u,4u,-1.5u);size=(1u,4u,2u);pivot=(0,4u,-0.5u);rotate=(18deg,0,0);surface=skin.limb;}
 cube upper_nock{at=(-1u,8u,-0.5u);size=(2u,2u,2u);pivot=(0,4u,-0.5u);rotate=(18deg,0,0);surface=skin.tip;}
 bone string_upper{
-cube string_top{at=(-0.5u,0,1.75u);size=(1u,9u,1u);surface=skin.string;}
+cube string_top{at=(-0.5u,0,1.75u);size=(1u,9u,1u);inflate=(0.5*(string_size-1u),0u,0.5*(string_size-1u));surface=skin.string;}
 }
 }
 bone lower_limb{
 cube limb_bot{at=(-0.5u,-8u,-1.5u);size=(1u,4u,2u);pivot=(0,-4u,-0.5u);rotate=(-18deg,0,0);surface=skin.limb;}
 cube lower_nock{at=(-1u,-10u,-0.5u);size=(2u,2u,2u);pivot=(0,-4u,-0.5u);rotate=(-18deg,0,0);surface=skin.tip;}
 bone string_lower{
-cube string_bot{at=(-0.5u,-9u,1.75u);size=(1u,9u,1u);surface=skin.string;}
+cube string_bot{at=(-0.5u,-9u,1.75u);size=(1u,9u,1u);inflate=(0.5*(string_size-1u),0u,0.5*(string_size-1u));surface=skin.string;}
 }
 }
 bone nock{

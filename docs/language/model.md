@@ -177,6 +177,11 @@ Geometry nodes may be nested as follows:
 | `locator`            | none                                                | `at`, `rotate`, `visible`                                                                                                                               |
 | `face` inside a cube | none                                                | `enabled`, `rotate`                                                                                                                                     |
 
+`inflate` moves both faces of an axis outward, or inward when negative. One number applies to all
+three axes; `(x, y, z)` sets each. Size, UVs and chart stay whole units, so
+`size = (1u, 9u, 1u); inflate = (-0.25u, 0u, -0.25u);` draws a half-unit thick rod. No axis may
+turn inside out, and at most one may become flat.
+
 Bones can contain bones, cubes, planes, tapers, wedges, cylinders, and locators. Cubes can contain face
 blocks named `north`, `south`, `east`, `west`, `up`, or `down`. A face rotation
 is one of `0`, `90`, `180`, or `270`. Giving a `cube`, `plane`, `taper`, `wedge`, or `cylinder` `mirror_x = <id>;`
@@ -860,13 +865,13 @@ rig joints with a role that directly carry visible geometry. Empty joints, socke
 and repeated parts on one joint cannot increase that count. Both minima must hold
 on a valid skeleton. The exported mesh must be skinned.
 
-| Selection | Minimum span | Minimum joints | Near triangles | Encoded GLB | Near draws (skinned) | Middle / near triangles | Far triangles | Far draws | Estimated GPU memory |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Omitted, prop or block | — | — | 2,000 | 192 KiB | 4 (2) | 65% | 60 target | 1 | — |
-| Omitted, creature | — | — | 1,500 | 320 KiB | 4 (3) | 55% | 60 target | 1 | — |
-| `rigged_medium` | 1.5 m | 8 | 2,304 | 384 KiB | 3 | 55% | 60 | 1 | — |
-| `rigged_large` | 2 m | 20 | 3,456 | 512 KiB | 3 | 55% | 60 | 1 | — |
-| `vehicle` | — | — | 24,576 | 768 KiB | 4 (4) | 55% | 512 | 1 | 96 MiB |
+| Selection              | Minimum span | Minimum joints | Near triangles | Encoded GLB | Near draws (skinned) | Middle / near triangles | Far triangles | Far draws | Estimated GPU memory |
+| ---------------------- | -----------: | -------------: | -------------: | ----------: | -------------------: | ----------------------: | ------------: | --------: | -------------------: |
+| Omitted, prop or block |            — |              — |          2,000 |     192 KiB |                4 (2) |                     65% |     60 target |         1 |                    — |
+| Omitted, creature      |            — |              — |          1,500 |     320 KiB |                4 (3) |                     55% |     60 target |         1 |                    — |
+| `rigged_medium`        |        1.5 m |              8 |          2,304 |     384 KiB |                    3 |                     55% |            60 |         1 |                    — |
+| `rigged_large`         |          2 m |             20 |          3,456 |     512 KiB |                    3 |                     55% |            60 |         1 |                    — |
+| `vehicle`              |            — |              — |         24,576 |     768 KiB |                4 (4) |                     55% |           512 |         1 |               96 MiB |
 
 File size covers animation, embedded textures and all levels of detail in one GLB.
 Explicit profiles enforce the far triangle cap. Omitted profiles skip the middle

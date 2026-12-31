@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { validateExportTarget } from '../../../src/export/targetValidate';
 import { ProjectExportError } from '../../../src/export/contract';
 import { buildMinecraftActorAnimation } from '../../../src/export/minecraft/compile';
+import { buildMinecraftGeometry } from '../../../src/export/minecraft/geometry';
 import { evaluateAssetQuality, compiledModelToProjectDocument } from '../../../src';
 import { evaluateProductionReadiness } from '../../../src/readiness/evaluate';
 import {
@@ -1408,6 +1409,41 @@ for (const [path, actions] of [
         id,
       );
   }
+}
+
+// Both string segments keep their length and centre line at any thickness, nothing else moves, none or less is refused.
+for (const name of ['prop/shortbow', 'folk/arcana/field_bow']) {
+  const source = loadStdLibsCached().get(`std/asset/${name}`)!;
+  const sized = (size: string) => ({
+    [name.split('/').at(-1)!]: source.replace('skin = paint;', `skin = paint; ${size}`),
+  });
+  const [thin, thick] = [0.45, 0.8].map((size) => {
+    const [actor] = compileActors(sized(size === 0.45 ? '' : `string_size = ${size}u;`));
+    const spans = Object.values(actor!.model.scene.nodes).flatMap((p) =>
+      p.kind !== 'cube' || !/\/string_(top|bot)$/.test(p.name)
+        ? []
+        : [p.bounds!.from.map((v, i) => +(p.bounds!.to[i]! - v + 2 * p.inflate[i]!).toFixed(4))],
+    );
+    assert.deepEqual(spans, Array(2).fill([size, 9, size]), name);
+    return [actor!.model.animations, actor!.hooks?.anchors];
+  });
+  assert.deepEqual(thin, thick, name);
+  for (const size of ['0u', '-0.1u'])
+    assert.throws(() => compileActors(sized(`string_size = ${size};`)), /geometry-inflate/, name);
+}
+
+// Bedrock keeps one inflate per cube: equal axes are written as before, unequal ones as the box.
+for (const [inflate, written] of [
+  ['-0.25u', [[2, 2, 2], -0.25]],
+  ['(-0.25u,0u,-0.25u)', [[1.5, 2, 1.5], undefined]],
+] as const) {
+  const [box] = compileActors({
+    box: `ashfox 1 model box{settings{density=16;forward=north;profile=prop;} resource F:rig_contract{joint root{parent=none;role=root;channels=rotation;}} skeleton B:F{bind root{parent_origin=(0,0,0);}} skeleton=B; surface C{material=opaque;texture atlas{background=a;background_alpha=255;palette{a=(#404040,#808080,#c0c0c0);}chart c{layout=box;fill=a;}}} component P{requires rig sk:F;requires surface sf:C;bind bone root to sk.root;geometry{bone root{cube c{at=(0,0,0);size=(2u,2u,2u);inflate=${inflate};surface=sf.c;}}}} use p:P{sk=F;sf=C;}}`,
+  });
+  const file = compiledModelToProjectDocument(box!.model);
+  const options = { formatVersion: '1.12.0', identifier: 'geometry.box' } as const;
+  const [bone] = buildMinecraftGeometry(file, options)['minecraft:geometry'][0]!.bones;
+  assert.deepEqual([bone!.cubes![0]!.size, bone!.cubes![0]!.inflate], written, inflate);
 }
 
 // Gait-driven biped locomotion (#3438): 14 states x 5 rigs, cues, neutrality, break-once checks.

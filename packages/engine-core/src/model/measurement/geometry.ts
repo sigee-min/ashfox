@@ -20,9 +20,9 @@ export const cubeLocalCorners = (
   const rot =
     bakeOrientedBox && node.geometryMode === 'oriented-box' ? cubeGeometryRotation(node) : null;
   const points: Vec3[] = [];
-  for (const x of [bounds.from[0] - node.inflate, bounds.to[0] + node.inflate]) {
-    for (const y of [bounds.from[1] - node.inflate, bounds.to[1] + node.inflate]) {
-      for (const z of [bounds.from[2] - node.inflate, bounds.to[2] + node.inflate]) {
+  for (const x of [bounds.from[0] - node.inflate[0], bounds.to[0] + node.inflate[0]]) {
+    for (const y of [bounds.from[1] - node.inflate[1], bounds.to[1] + node.inflate[1]]) {
+      for (const z of [bounds.from[2] - node.inflate[2], bounds.to[2] + node.inflate[2]]) {
         const point = sub3([x, y, z], pivot);
         points.push(rot ? add3(canonicalRotatePoint(point, rot), pivot) : point);
       }

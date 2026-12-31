@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { add3 } from '../../math/vec3';
+import { inflatedBoxBounds } from '../../model/boxExtent';
 import {
   CUBE_FACE_DIRECTIONS,
   type BoneNode,
@@ -158,8 +159,15 @@ const compileFaceUv = (
 
 const compileCube = (cube: CubeNode, occlusion: CubeFaceOcclusion): MinecraftGeometryCube => {
   const bounds = cubeUnrotatedBounds(cube);
-  const from = add3(bounds.from, cube.transform.position);
-  const to = add3(bounds.to, cube.transform.position);
+  // Bedrock holds one inflate per cube. Unequal axes become part of the box itself, whose
+  // size no longer matches the box UV layout, so its faces are written one by one.
+  const [inflate, y, z] = cube.inflate;
+  const even = inflate === y && inflate === z;
+  const [low, high] = even
+    ? [bounds.from, bounds.to]
+    : inflatedBoxBounds(bounds.from, bounds.to, cube.inflate);
+  const from = add3(low, cube.transform.position);
+  const to = add3(high, cube.transform.position);
   const size: [number, number, number] = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
   const rotation = cubeGeometryRotation(cube);
   const pivot = cubeGeometryPivot(cube);
@@ -168,7 +176,7 @@ const compileCube = (cube: CubeNode, occlusion: CubeFaceOcclusion): MinecraftGeo
   return {
     origin: [negate(to[0]), from[1], from[2]],
     size,
-    ...(cube.inflate ? { inflate: cube.inflate } : {}),
+    ...(even && inflate ? { inflate } : {}),
     ...(hasRotation
       ? {
           pivot: [
@@ -179,9 +187,10 @@ const compileCube = (cube: CubeNode, occlusion: CubeFaceOcclusion): MinecraftGeo
           rotation: canonicalMinecraftRotation(rotation),
         }
       : {}),
-    uv: cube.boxUv
-      ? [cube.uvOffset?.[0] ?? 0, cube.uvOffset?.[1] ?? 0]
-      : compileFaceUv(cube, occlusion.get(cube.id) ?? NO_OCCLUDED_FACES),
+    uv:
+      even && cube.boxUv
+        ? [cube.uvOffset?.[0] ?? 0, cube.uvOffset?.[1] ?? 0]
+        : compileFaceUv(cube, occlusion.get(cube.id) ?? NO_OCCLUDED_FACES),
   };
 };
 

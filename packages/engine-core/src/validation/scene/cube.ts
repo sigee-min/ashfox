@@ -7,6 +7,7 @@ import {
   type CubeNode,
   type ProjectDocument,
   type SceneNode,
+  type Vec3,
 } from '../../model';
 import { INFLATED_BOX_MESSAGE, isInflatedBoxValid } from '../../model/boxExtent';
 import { EPSILON, isNonEmptyString, validateVec } from '../shared/value';
@@ -34,7 +35,7 @@ const faceIssue = (
 export const validateBoxBoundsAndInflate = (
   nodeId: string,
   bounds: { readonly from: readonly number[]; readonly to: readonly number[] },
-  inflate: number,
+  inflate: Vec3,
   boundsPath: string,
   inflatePath: string,
   invalidBoundsMessage: string,

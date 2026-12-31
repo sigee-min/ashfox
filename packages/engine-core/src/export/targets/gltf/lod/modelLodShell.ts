@@ -131,9 +131,8 @@ const childrenOf = (doc: ProjectDocument, vis: ReadonlySet<string>) => {
 
 const measureCubeNode = (ctx: BoundsCtx, node: CubeNode, world: Mat4): void => {
   const [b, p] = [cubeUnrotatedBounds(node), cubeGeometryPivot(node)];
-  const inflate: Vec3 = [node.inflate, node.inflate, node.inflate];
-  const lo = scale3(sub3(sub3(b.from, p), inflate), SCALE);
-  const hi = scale3(add3(sub3(b.to, p), inflate), SCALE);
+  const lo = scale3(sub3(sub3(b.from, p), node.inflate), SCALE);
+  const hi = scale3(add3(sub3(b.to, p), node.inflate), SCALE);
   const points: Vec3[] = [];
   for (let m = 0; m < 8; m += 1) {
     const w = transformPointMat4(world, [
