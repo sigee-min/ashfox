@@ -152,7 +152,12 @@ export const publishedHall = async ({
 
 let made: Promise<RegionalFixture> | undefined;
 
-export const regionalFixture = (): Promise<RegionalFixture> => (made ??= publishedHall());
+// One lamp box in each hall lights the pages that read lamp shadows and glow.
+export const regionalFixture = (): Promise<RegionalFixture> =>
+  (made ??= publishedHall({
+    edit: (text) =>
+      text.replace('roof {', 'box { from = (5b, 1b, 4b); to = (7b, 3b, 5b); block = lamp; } $&'),
+  }));
 
 /**
  * Page code that goes with a `RegionalFixture` payload: `await regionalPage(fixture)` gives the
@@ -207,15 +212,9 @@ const regionalPage = async (fixture: any) => {
 };
 `;
 
-/** Run scenes with two lantern halls on less ground, which keep only the pendant and the fire. */
+/** Run a scene in the shared world, with its two halls at hand. */
 export const runHallScene = async (scene: string): Promise<void> => {
-  const fixture = await publishedHall({
-    edit: (text) =>
-      text
-        .replaceAll('192m', '128m')
-        .replace(/^ *(scatter |.*\bf_(?!pendant|fireplace)).*\n/gm, '')
-        .replace('roof {', 'box { from = (5b, 1b, 4b); to = (7b, 3b, 5b); block = lamp; } $&'),
-  });
+  const fixture = await regionalFixture();
   const res = await runBrowserModule<{ ok: boolean; glErr: number }, unknown>(
     `
     import * as THREE from 'three';
