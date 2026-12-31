@@ -51,7 +51,7 @@ Now change `count`, `spacing` or `seed` and draw again.
 
 ## Blocks of a world
 
-A world needs `seed` and `block`. `block` must divide 64 m evenly.
+A world needs `seed` and `block`. Each 64 m tile must fit a whole number of 16-block bricks along each side. For example, a 4 m block gives one brick per side and a 2 m block gives two.
 `look` and `audio` take a pack export each. Every block needs its own name.
 
 A world that you build or render also states which views it serves. The ground goes on far enough
