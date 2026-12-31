@@ -1,43 +1,30 @@
 # 절차적 효과음
 
-[사운드](sounds.md) 안에 `sfx` 블록 하나를 씁니다. `std` 라이브러리를 선언한 워크스페이스에서 다음 예제를 `hit.ashfox`로 저장하세요. 공기가 움직이고 분홍 잡음이 접촉 순간을 표현한 뒤 나무가 울립니다.
+[사운드](sounds.md) 안에 `sfx` 블록 하나를 씁니다. 다음은 타격의 레이어 배치만 보여 주는 구문입니다. 동작이 시작되고 100ms 뒤에 접촉과 재질 반응이 함께 시작됩니다.
 
-```ashfox
-ashfox 1
-sound hit {
-  preview inspect { sheet = inspect; }
-  profile = foley; duration = 780ms; seed = 4;
-  space { preset = timber_room; mix = 24%; }
-  modal plank {
-    ratios = [3.5, 6.1, 8.8, 10.2, 12, 14, 16, 19];
-    q = 38; high_damping = 0; inharmonicity = 0.02;
-    strike_noise = 0.38; scrape_noise = 0.48; compression = 0; mode_spacing = 3;
-  }
-  voice tick : particles {
-    texture = wood; pitch = 690hz; density = 1350; burst = 6;
-    impulse_ms = 3.2ms; spread = 1.15; lowpass = 1900hz;
-    gain = smooth(0: 0 -> 0.02: 2 -> 0.18: 1.26 -> 0.38: 0.56 -> 0.7: 0.18 -> 1: 0);
-  }
-  voice scuff : noise {
-    color = pink; highpass = 55hz; lowpass = 1350hz;
-    gain = smooth(0: 0 -> 0.01: 2 -> 0.04: 0.16 -> 0.08: 0.024 -> 0.11: 0.03 -> 0.24: 0.16 -> 0.55: 0 -> 1: 0);
-  }
-  sfx {
-    material = wood; bank = plank; action = mallet;
-    intensity = 0.7; size = 0.5; hardness = 0.88; damping = 0.48; variation = 1;
-    whoosh { duration = 128ms; }
-    transient { at = 108ms; duration = 165ms; sweetener = tick; }
-    body { at = 112ms; duration = 560ms; sweetener = scuff; }
-  }
-  master { target = -18lufs; peak = -1.5db; limit = true; }
+```text
+sfx {
+  material = wood; action = mallet;
+  whoosh { duration = 120ms; }
+  transient { at = 100ms; duration = 40ms; }
+  body { at = 100ms; duration = 300ms; }
 }
 ```
+
+| 필드 | 역할 |
+| --- | --- |
+| `whoosh` | 접촉 전후의 움직임을 지정합니다. |
+| `transient` | 처음 접촉하는 순간을 지정합니다. |
+| `body` | 재질의 반응을 지정합니다. `material`이 필요합니다. |
+| `material`, `bank`, `action` | 재질과 모달 프로필을 고르고 가진 방식을 따로 지정합니다. |
+| `sweetener` | 레이어 안에서 보조음으로 쓸 보이스를 지정합니다. |
+| `intensity`, `size`, `hardness`, `damping`, `variation` | 블록 전체에 적용할 조절값을 지정합니다. |
 
 `whoosh`, `transient`, `body` 중 하나 이상을 고르고 각각 한 번만 씁니다. 레이어는 `at`(기본값 `0s`)에 시작하고 소리 길이 안에서 최소 20ms의 `duration`이 필요합니다. 레이어 안에 `sweetener = tick;`을 넣으면 선언한 보이스를 함께 재생합니다. 가져온 보이스는 `sweetener = kit.tick;`처럼 씁니다. 시작점, 길이, 게인 배율, 출력 경로를 공유하며 두 스텝 모두 보이스, 잔향, 비용 한도에 포함됩니다. 블록이 시퀀스를 생성합니다. 직접 합성할 때는 보이스와 시퀀스를 명시하세요.
 
 ## 재질과 동작
 
-몸체에는 물리 재질이 필요합니다. 기본적으로 현재 파일이나 워크스페이스에서 재질과 이름이 같은 모달 뱅크를 찾습니다. 가져온 모듈에서 이름이 다른 프로필을 쓰려면 `material = metal; bank = kit.steel;`로 지정하세요. 표준 뱅크는 `wood`, `stone`, `glass`, `bone`을 바로 제공합니다. `metal`에는 예를 들어 `steel`을 연결하세요. `flesh`, `shell`, `jelly`, `energy_membrane`은 모달 프로필을 직접 제공하세요. 프로필이 없으면 컴파일에 실패합니다. 가진 방식은 `action = mallet;`(기본값), `scrape`, `bounce` 중에서 따로 고릅니다.
+기본적으로 현재 파일이나 워크스페이스에서 재질과 이름이 같은 모달 뱅크를 찾습니다. 가져온 모듈에서 이름이 다른 프로필을 쓰려면 `material = metal; bank = kit.steel;`로 지정하세요. 표준 뱅크는 `wood`, `stone`, `glass`, `bone`을 바로 제공합니다. `metal`에는 예를 들어 `steel`을 연결하세요. `flesh`, `shell`, `jelly`, `energy_membrane`은 모달 프로필을 직접 제공하세요. 프로필이 없으면 컴파일에 실패합니다. 가진 방식은 `action = mallet;`(기본값), `scrape`, `bounce` 중에서 따로 고릅니다.
 
 ## 조절값
 
@@ -64,4 +51,4 @@ sound gust {
 }
 ```
 
-예제들을 사운드 엔트리로 등록하고 `ashfox check .ashfoxworkspace`와 `ashfox build .ashfoxworkspace`를 실행하세요. 엔트리 폴더에서 `ashfox render hit.ashfox --view inspect --output hit.png`를 실행하세요.
+예제를 `gust.ashfox`로 저장하고 워크스페이스에 사운드 엔트리로 등록하세요. `ashfox check .ashfoxworkspace`와 `ashfox build .ashfoxworkspace`를 실행한 뒤 엔트리 폴더에서 `ashfox render gust.ashfox --view inspect --output gust.png`를 실행하세요.
