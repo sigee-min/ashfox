@@ -15,6 +15,12 @@ const run = async () => {
       const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(32, 32, false);
       const gl = renderer.getContext();
+      let skyDraws = 0;
+      const render = renderer.render.bind(renderer);
+      renderer.render = (scene, camera) => {
+        if (renderer.getRenderTarget()?.depth > 1) skyDraws++;
+        render(scene, camera);
+      };
       // Exercise all six faces and every PMREM texel at a small WebGL2 fixture size.
       const capture = THREE.CubeCamera.prototype.update;
       THREE.CubeCamera.prototype.update = function (drawing, scene) {
@@ -74,6 +80,12 @@ const run = async () => {
           atmosphere.clouds.altitude = 500;
           atmo.setStage(palette, { bake: true });
           ok(scene.environment instanceof THREE.Texture && scene.environment !== wet, 'cloud altitude rebakes');
+          const draws = skyDraws;
+          const density = atmosphere.clouds.density;
+          atmosphere.clouds.density = 0;
+          atmo.setStage(NOON, { bake: true });
+          eq(skyDraws, draws, 'clear sky reads the elevation table directly');
+          atmosphere.clouds.density = density;
           atmo.dispose();
         }
 
@@ -88,7 +100,8 @@ const run = async () => {
             return { atmo, cam, state, scene };
           };
           // A moving day takes effect whole once its sky table's row has arrived; a still takes it at once.
-          const world = make(), still = make(), before = world.state();
+          const draws = skyDraws, world = make(), still = make(), before = world.state();
+          eq(skyDraws - draws, 1, 'two identical views march the sky once');
           const moved = { ...NOON, sunElevationDeg: 8 };
           gl.getError();
           world.atmo.setStage(moved); still.atmo.setStage(moved);

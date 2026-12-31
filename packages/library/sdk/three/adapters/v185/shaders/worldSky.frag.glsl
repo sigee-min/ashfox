@@ -42,12 +42,15 @@ vec4 ashfoxSkySample(highp sampler2DArray pages, vec2 uv) {
   return mix(a, texture(pages, vec3(uv, mod(layer + 1.0, 3.0))), t);
 }
 uniform highp sampler2DArray uSkyTerms;
+uniform sampler2D uSkyLut;
+vec3 ashfoxSkyScatter(vec3 dir);
 // The sky table: elevation along x, even in the square root of the view cosine; along y the three
 // sky terms, what the sun disc takes from the sun path, and what a stage reads once.
 vec4 ashfoxSkyTable(float dirY, float column) {
-  float rows = float(textureSize(uSkyTerms, 0).x);
+  vec2 size = vec2(uSkySlice < 0.0 ? textureSize(uSkyLut, 0) : textureSize(uSkyTerms, 0).xy);
   float s = sqrt(clamp((dirY - 0.001) / 0.999, 0.0, 1.0));
-  return ashfoxSkySample(uSkyTerms, vec2((s * (rows - 1.0) + 0.5) / rows, (column + 0.5) / float(textureSize(uSkyTerms, 0).y)));
+  vec2 uv = vec2(s * (size.x - 1.0) + 0.5, column + 0.5) / size;
+  return uSkySlice < 0.0 ? texture(uSkyLut, uv) : ashfoxSkySample(uSkyTerms, uv);
 }
 
 // @ashfox:generated-start noise
@@ -762,8 +765,7 @@ void main() {
   }
   float storm = clamp(uRainHaze, 0.0, 1.0);
   vec4 layer = ashfoxCloudLayerState(uCloudCover, uCloudDensity, uCloudContrast, storm);
-  mat3 terms = mat3(ashfoxSkyTable(h, 0.0).rgb, ashfoxSkyTable(h, 1.0).rgb, ashfoxSkyTable(h, 2.0).rgb);
-  vec3 scatter = uSkyScale * ashfoxSkyFromTerms(dir, uSunDir, uSunColor, uAlpenglow, terms);
+  vec3 scatter = ashfoxSkyScatter(dir);
   vec3 sunDisc = ashfoxEvalSunDisc(dir, uSunDir, uDirectNormal, ashfoxSkyTable(h, 3.0));
   vec4 cloud = ashfoxEvalCloudTransportSlab(
     uCloudSteps, uCloudLightSteps, uCloudCamPos, dir, uSunDir, uDirectNormal, uSkyMean,
@@ -775,8 +777,13 @@ void main() {
   gl_FragColor = vec4((background * (1.0 - cloud.a) + cloud.rgb) / uSkyUnit, 1.0 - cloud.a);
 #else
   vec3 dir = normalize(vDir);
-  vec2 uv = ashfoxSkyUv(dir);
-  vec4 sky = ashfoxSkySample(uSkyMap, uv);
+  vec4 sky;
+  if (uSkySlice < 0.0) {
+    vec3 ground = mix(uHaze, uGround, 0.45);
+    sky = vec4(mix(ground, ashfoxSkyScatter(dir), smoothstep(-0.04, 0.0, dir.y)) / uSkyUnit, 1.0);
+  } else {
+    sky = ashfoxSkySample(uSkyMap, ashfoxSkyUv(dir));
+  }
   vec3 celestial = ashfoxStars(dir, uSunDir, uZenith);
   #ifndef ASHFOX_INDIRECT_SKY
     celestial += ashfoxEvalSunDisc(dir, uSunDir, uDirectNormal, ashfoxSkyTable(dir.y, 3.0));
@@ -800,4 +807,10 @@ void main() {
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 #endif
+}
+
+vec3 ashfoxSkyScatter(vec3 dir) {
+  float h = dir.y;
+  mat3 terms = mat3(ashfoxSkyTable(h, 0.0).rgb, ashfoxSkyTable(h, 1.0).rgb, ashfoxSkyTable(h, 2.0).rgb);
+  return uSkyScale * ashfoxSkyFromTerms(dir, uSunDir, uSunColor, uAlpenglow, terms);
 }

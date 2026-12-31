@@ -844,10 +844,11 @@ function createSkyLatch() {
       return { done, next };
     },
     /** Ends the wait and hands back the newest stage asked for. */
-    drop(): (() => void) | undefined {
-      const commit = later?.commit ?? waiting?.commit;
+    flush(adopt: (key: string) => void) {
+      const stage = later ?? waiting;
+      if (waiting && waiting.state !== 'lost' && !later) adopt(waiting.key);
       cancel();
-      return commit;
+      stage?.commit();
     },
   };
 }
@@ -884,21 +885,21 @@ function createWorldSkyLut(
     },
   );
   const studio = studioSkyBinding(skyU);
-  const bake = (renderer: THREE.WebGLRenderer, force = false): void => {
+  const bake = (renderer: THREE.WebGLRenderer): void => {
     if (studio.bound) {
       studio.bind(renderer);
       return;
     }
     const key = skyLutOpticalKey(skyU);
-    if (force || pass.moved(renderer) || lastKey !== key) {
+    if (pass.moved(renderer) || lastKey !== key) {
       pass.draw(renderer, skyU, front);
       lastKey = key;
       contextDirty = false;
     }
     skyU.uSkyLut.value = pass.target(front).texture;
   };
-  const ensureBaked = (renderer: THREE.WebGLRenderer, force = false): void => {
-    bake(renderer, force);
+  const ensureBaked = (renderer: THREE.WebGLRenderer): void => {
+    bake(renderer);
     if (!fogDue) return;
     fogDue = false;
     if (studio.value) row.set(studio.value.row);
@@ -960,7 +961,11 @@ function createWorldSkyLut(
     },
     /** Applies the newest stage asked for now, waiting for its row. */
     flush(): void {
-      latch.drop()?.();
+      // A still may overtake its asynchronous row. Read the table already submitted.
+      latch.flush((key) => {
+        front = 1 - front;
+        lastKey = key;
+      });
     },
     cancel: latch.cancel,
     /**
@@ -971,9 +976,6 @@ function createWorldSkyLut(
       mist = { rainHaze, daylight };
       fogDue = true;
       if (renderer) ensureBaked(renderer);
-    },
-    invalidate: (): void => {
-      lastKey = null;
     },
     dispose(): void {
       latch.cancel();
@@ -1341,6 +1343,9 @@ interface SkyPrecomputedUniforms {
   readonly uSunDir: { value: THREE.Vector3 };
   readonly uRainHaze: { value: number };
   readonly uCloudCover: { value: number };
+  readonly uCloudDensity: { value: number };
+  readonly uCloudSteps: { value: number };
+  readonly uHasClouds: { value: boolean };
   readonly uCloudAltitude: { value: number };
   readonly uCloudSunVis: { value: THREE.Vector3 };
 }
@@ -1355,6 +1360,10 @@ const syncSkyPrecomputed = (
   const cov0 = clamp01(skyU.uCloudCover.value);
   const effCover = cov0 + (Math.max(cov0, 0.88) - cov0) * storm;
   const baseAlt = Math.min(900, Math.max(90, skyU.uCloudAltitude.value));
+  skyU.uHasClouds.value =
+    effCover > 0.001 &&
+    skyU.uCloudDensity.value * (1 + storm * 0.45) > 0.001 &&
+    skyU.uCloudSteps.value > 0;
   const slabThick = 145 + (290 - 145) * effCover;
   deck.set(baseAlt, baseAlt + slabThick);
   skyU.uCloudSunVis.value.set(
@@ -1486,6 +1495,7 @@ export const sceneExposure = (root: THREE.Object3D | null, camera?: THREE.Camera
 };
 
 const createSkyPrecomputedUniforms = () => ({
+  uHasClouds: uVal(false),
   uSkyScale: uVal(1),
   uSkyMean: uVal(new THREE.Color()),
   uSkyLut: uVal<THREE.Texture | null>(null),
@@ -1603,7 +1613,7 @@ function createAtmosphereLighting(
   };
   const bake = (force = false) => {
     if (!renderer) return;
-    lut.ensureBaked(renderer, force);
+    lut.ensureBaked(renderer);
     const studio = lut.studio;
     const key = studio ? undefined : envBakeKey(dome.inputs, bounce, ground);
     if (!force && target && generation === getSkyBakeGeneration(renderer) && key === lastKey)
@@ -1898,7 +1908,6 @@ export function createAshfoxWorldAtmosphere(
     cascades.attach(csm, scene);
     const sunVis = visibility.resolve(worldRoot);
     if (renderer && sunVis) sunVis.ensureAtlas(renderer, csm);
-    syncSunVisibility();
     if (worldRoot && attached) prepareMeshes(worldRoot);
   };
 
@@ -1974,12 +1983,8 @@ export function createAshfoxWorldAtmosphere(
     fog.density = p.fogDensity;
     gradeMie.set(haze.r, haze.g, haze.b);
     blendRainMistInto(gradeMie, p.rainHaze * (0.48 + 0.34 * (1 - p.horizonDaylight)));
-    if (attached && enabled && !entering) {
-      syncExposure();
-      if (renderer) skyLut.ensureBaked(renderer);
-    }
+    if (attached && enabled && !entering) syncExposure();
     if (worldRoot) syncWorldFloraSunDir(worldRoot, lightDir);
-    syncSunVisibility();
     return { resolved, schedule: roomSchedule(p, lampHazeUniforms, sunColor, lightDir) };
   };
 
@@ -1995,6 +2000,7 @@ export function createAshfoxWorldAtmosphere(
         fog: scene.fog,
         host: renderer ? acquireHostState(renderer) : null,
       };
+      syncSunVisibility();
       if (!entering && (!lighting.texture || lighting.stale)) lighting.bake();
       if (lighting.texture) {
         scene.environment = lighting.texture;
@@ -2025,7 +2031,6 @@ export function createAshfoxWorldAtmosphere(
       lighting.bake(force);
       applyEnabled();
     } else {
-      skyLut.invalidate();
       lighting.clear();
     }
   };
@@ -2042,6 +2047,7 @@ export function createAshfoxWorldAtmosphere(
       if (worldRoot) getWorldLighting(worldRoot)?.setSchedule(schedule);
       materials.syncEmissive();
       if (bake || !enabled) scheduleBake();
+      else syncSunVisibility();
     };
     // A break reads at once: a bake, another stage or weather, or no frames to take the row in.
     const broken = bake || !enabled || isStageBreak(applied, at.resolved.stage, weatherMult);

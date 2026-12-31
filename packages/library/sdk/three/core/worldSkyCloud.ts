@@ -49,7 +49,7 @@ function skySlices(width: number, height: number) {
 // The table advances independently of the map. Freeze its small set of terms with each round.
 function captureSkyInputs(from: SkyInputs, to: SkyInputs) {
   for (const [key, uniform] of Object.entries(from)) {
-    if (key === 'uSkyLut') continue;
+    if (key === 'uSkyLut' || key.startsWith('uAshfox')) continue;
     const value = uniform.value;
     to[key] = { value: value?.clone ? value.clone() : value };
   }
@@ -78,6 +78,9 @@ export function createSkyMapTargets(tableWidth: number, tableHeight: number) {
     terms,
     current: 0,
     pages,
+    find(inputs: SkyInputs) {
+      return pages.findIndex((page) => page.complete && matchesSkyInputs(page.inputs, inputs));
+    },
     invalidate() {
       for (const page of pages) page.complete = false;
     },
@@ -96,9 +99,37 @@ export interface SkyBakeLease<T> {
 type SkyMapLease = SkyBakeLease<ReturnType<typeof createSkyMapTargets>>;
 type AcquireSkyMap = (renderer: THREE.WebGLRenderer) => SkyMapLease;
 
+// A renderer may have several live views. Copy a matching layer on the GPU so each
+// view can rotate its own pages without pinning another view or sharing mutable storage.
+const liveSkyMaps = new WeakMap<THREE.WebGLRenderer, Set<SkyMapLease['value']>>();
+
+function copySkyLayer(
+  renderer: THREE.WebGLRenderer,
+  target: SkyMapLease['value'],
+  inputs: SkyInputs,
+  offset: THREE.Vector3,
+) {
+  for (const source of liveSkyMaps.get(renderer)!) {
+    if (source === target) continue;
+    const layer = source.find(inputs);
+    if (layer < 0) continue;
+    const region = new THREE.Box3(
+      new THREE.Vector3(0, 0, layer),
+      new THREE.Vector3(SKY_SIDE, SKY_SIDE, layer + 1),
+    );
+    renderer.copyTextureToTexture(source.atlas.texture, target.atlas.texture, region, offset);
+    return true;
+  }
+  return false;
+}
+
 function createSkyPageWriter(inputs: SkyInputs, common: SkyInputs) {
   const bakeSlice = { value: 0 };
-  const bake = createSkyMapMaterial({ ...common, uSkySlice: bakeSlice });
+  const bake = createSkyMapMaterial({
+    ...common,
+    uSkySlice: bakeSlice,
+    uSkyLut: inputs.uSkyLut!,
+  });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bake);
   quad.frustumCulled = false;
   const scene = new THREE.Scene();
@@ -136,7 +167,10 @@ function createSkyPageWriter(inputs: SkyInputs, common: SkyInputs) {
             offset.set(0, 0, next),
           );
         }
+        // A texture copy changes the GL framebuffer too. Bind the layer so the
+        // enclosing pass restores the caller's target on either path.
         renderer.setRenderTarget(atlas, next);
+        if (cut && copySkyLayer(renderer, target, inputs, offset)) return;
         renderer.render(scene, flat);
       });
     } finally {
@@ -179,10 +213,11 @@ function createDirectionalSky(inputs: SkyInputs, acquire: AcquireSkyMap) {
   let owner: THREE.WebGLRenderer | undefined;
   const invalidate = () => {
     targets?.value.invalidate();
-    cut = true;
+    cut = pending = true;
   };
   const release = () => {
     owner?.domElement?.removeEventListener('webglcontextlost', invalidate);
+    if (targets) liveSkyMaps.get(owner!)!.delete(targets.value);
     owner = undefined;
     targets?.release();
     targets = undefined;
@@ -202,21 +237,32 @@ function createDirectionalSky(inputs: SkyInputs, acquire: AcquireSkyMap) {
   };
   const draw = (renderer: THREE.WebGLRenderer) => {
     if (owner !== renderer) {
-      if (owner) release();
+      release();
       owner = renderer;
       owner.domElement?.addEventListener('webglcontextlost', invalidate);
     }
-    if (!cut && !pending) return;
+    if (!pending) return;
+    // A clear view reads the elevation table directly, without a directional atlas.
+    if (!inputs.uHasClouds!.value) {
+      slice.value = -1;
+      uniforms.uSunDir.value.copy(inputs.uSunDir!.value);
+      uniforms.uDirectNormal.value.copy(inputs.uDirectNormal!.value);
+      uniforms.uZenith.value.copy(inputs.uZenith!.value);
+      pending = false;
+      cut = true;
+      return;
+    }
     if (!targets) {
       targets = acquire(renderer);
+      const live = liveSkyMaps.get(renderer) ?? new Set();
+      live.add(targets.value);
+      liveSkyMaps.set(renderer, live);
       uniforms.uSkyMap.value = targets.value.atlas.texture;
       common.uSkyTerms.value = targets.value.terms.texture;
     }
-    const { pages, current } = targets.value;
+    const { current } = targets.value;
     if (cut || (!strip && previous === current)) {
-      const ready = pages.findIndex(
-        (page) => page.complete && matchesSkyInputs(page.inputs, inputs),
-      );
+      const ready = targets.value.find(inputs);
       if (ready >= 0) {
         previous = targets.value.current = ready;
         strip = 0;
