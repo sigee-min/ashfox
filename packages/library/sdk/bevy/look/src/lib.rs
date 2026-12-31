@@ -18,6 +18,8 @@
 pub mod art_direction;
 pub mod atmosphere;
 mod bloom;
+#[cfg(feature = "render")]
+mod cloud_shade;
 mod stock;
 pub use bloom::BloomPlan;
 #[cfg(feature = "render")]
@@ -1762,6 +1764,7 @@ impl Plugin for AshfoxLookPlugin {
         {
             render::finish_render_plugin(app);
             post::finish_post_plugin(app);
+            cloud_shade::finish_cloud_shade(app);
         }
         let _ = app;
     }
@@ -1997,8 +2000,8 @@ fn build_plan(
         .as_ref()
         .map_or(0.0, |w| w.rain)
         .clamp(0.0, 1.0);
-    let overcast = materials::smoothstep(0.55, 1., clouds.coverage) * cloud_density.clamp(0., 1.);
-    let sun_rain_scale = (1. - overcast) * (1. - f64::from(planet.storm_attenuation) * rain_haze);
+    // Clouds shade the sun where they are (`cloud_shade`); only rain haze dims the whole beam.
+    let sun_rain_scale = 1. - f64::from(planet.storm_attenuation) * rain_haze;
     let (beam_spectrum, illuminance_lux) = if key_max <= 0.0 {
         ([1.; 3], 0.) // A dark key leaves the authored diffuse sky independent.
     } else {

@@ -9,6 +9,8 @@ publish = false
 default = []
 render = [
     "bevy/bevy_pbr",
+    "bevy/pbr_clustered_decals",
+    "bevy/pbr_light_textures",
     "bevy/bevy_anti_alias",
     "bevy/smaa_luts",
     "bevy/zstd_rust",

@@ -1317,6 +1317,34 @@ fn offscreen_water_fixtures_and_room_lighting() {
             "{lit:?}"
         );
     }
+    // A full deck takes the direct sun alone, which is what the sun adds to the same sky.
+    let marker = ashfox_bevy_look::render::AshfoxLookSun {
+        key: AssetKey::new("sky").unwrap(),
+    };
+    let sun = DirectionalLight::default();
+    stage.push(a.world_mut().spawn((sun, Transform::IDENTITY, marker)).id());
+    let [clear, cloudy] = [(0., 1.), (1., 4.)].map(|(coverage, density)| {
+        [true, false].map(|on| {
+            let mut plan = day.clone();
+            (plan.sky.cloud_coverage, plan.sky.cloud_density) = (coverage, density);
+            plan.sun.illuminance_lux *= f32::from(on);
+            publish(&mut a, &plan);
+            (0..8).for_each(|_| pump(&mut a));
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut shot = a.world_mut().spawn(Screenshot::image(target.clone()));
+            shot.observe(move |s: On<ScreenshotCaptured>| {
+                let lit = s.image.get_color_at(16, 32).unwrap().to_linear().to_vec3();
+                let _ = tx.send(lit.element_sum());
+            });
+            let mut frames = (0..8).map(|_| pump(&mut a));
+            frames.find_map(|_| rx.try_recv().ok()).unwrap()
+        })
+    });
+    let [open, shaded] = [clear, cloudy].map(|[lit, sky]| lit - sky);
+    assert!(
+        open > 0.1 && shaded.abs() < 0.1 * open,
+        "{clear:?} {cloudy:?}"
+    );
     let w = a.world_mut();
     stage.into_iter().for_each(|e| {
         w.despawn(e);
