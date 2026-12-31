@@ -606,6 +606,13 @@ Heights, sea level, landforms, and ground surfaces for terrain.preset.
 | `rock_slope` | `{"kind":"number","unit":"plain","min":0,"max":64}` | true | — | Rise over run from which a dry cell is steep; 1 is 45 degrees. |
 | `shore_width` | `{"kind":"number","unit":"block","min":0,"max":64}` | true | — | Width of the shore from the water, in whole blocks. |
 
+### `export_terrain_source`
+
+export terrain_source name { preset = alias.name; size = (256m, 256m); ... }. One terrain of a world, for terrain.source: the fields of a terrain block except priority, with its volume and district blocks.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+
 ### `fixture_appearance`
 
 Light selection and halo
@@ -1276,6 +1283,7 @@ Ground and water from a terrain export. Set at and frame together so the terrain
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `source` | `{"kind":"ref","target":"export"}` | true | — | A terrain_source export that defines this terrain; write only priority beside it. |
 | `boundary` | `{"kind":"enum","values":["polygon","spline"]}` | true | — | Clockwise closed boundary in the source frame. When written, needs priority and boundary_x and boundary_z. |
 | `boundary_x` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | true | — | Local X controls of the boundary. When written, needs boundary. |
 | `boundary_z` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | true | — | Local Z controls of the boundary. When written, needs boundary. |
