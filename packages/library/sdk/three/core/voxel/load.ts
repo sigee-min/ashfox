@@ -332,6 +332,23 @@ function voxelObserver(source: RegionalSource, spatial: RegionalSpatial, tileBlo
   };
 }
 
+/** What the plant vertices of every page share, and the distance of each brick. */
+function voxelPlantMount(
+  { header, tiles }: RegionalSource['index'],
+  wind: Pick<VoxelMount['wind'], 'voxelTime' | 'voxelWind'>,
+  reach: number,
+): Pick<VoxelMount, 'wind' | 'switchAt'> {
+  const side = 2 * header.tileBlocks;
+  return {
+    wind: { ...wind, voxelSide: { value: side } },
+    switchAt: ([x, , z]) => {
+      const parent = tiles.get(
+        regionalTileKey(1, Math.floor((x * 16) / side), Math.floor((z * 16) / side)),
+      );
+      return parent && parent.wayEdgeErrorBlocks >= 0 ? parent.errorTicks * reach : 1e9;
+    },
+  };
+}
 async function loadRegionalVoxels(
   source: RegionalSource,
   palette: RegionalScene['artDirection']['palette'],
@@ -364,12 +381,7 @@ async function loadRegionalVoxels(
   const { residents, sources, decks } = data;
   const { world, baseDigest: digest, generation } = spatial.revision;
   const { blockMeters: meters, tileBlocks } = source.index.header;
-  const plants = { ...wind, voxelSide: { value: 2 * tileBlocks } };
-  const switchAt = ([x, , z]: readonly [number, number, number]) => {
-    const [px, pz] = [x, z].map((brick) => Math.floor((brick * 16) / (2 * tileBlocks)));
-    const parent = source.index.tiles.get(regionalTileKey(1, px!, pz!));
-    return parent && parent.wayEdgeErrorBlocks >= 0 ? parent.errorTicks * reach : 1e9;
-  };
+  const plants = voxelPlantMount(source.index, wind, reach);
   const current = () =>
     !signal.aborted && source.generation === digest && spatial.revision.generation === generation;
   checkVoxel(current());
@@ -414,8 +426,7 @@ async function loadRegionalVoxels(
         },
         {
           root: buildings,
-          wind: plants,
-          switchAt,
+          ...plants,
           uploads,
           signal: pin,
           shadowOnly: cover.shadowOnly,

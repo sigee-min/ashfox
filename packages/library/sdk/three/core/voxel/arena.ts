@@ -250,6 +250,22 @@ function voxelDirections(camera: THREE.Camera, world: THREE.Matrix4) {
   }
   return mask;
 }
+/** The row of a palette face as the shaders read it. */
+function voxelFaceRow(faces: readonly VoxelFace[], memory: Uint32Array, src: number) {
+  const face = faces[memory[src]!]!;
+  const packed = memory[src + 1]!,
+    rule = memory[src + 2]!;
+  // A crossed row carries its crop and the layer of the block it stands on.
+  const below = packed >>> 8 ? faces[(packed >>> 8) - 1] : undefined;
+  const support = below?.support ? below.layer! + 1 : 0;
+  return {
+    face,
+    rule,
+    uv: face.uv[packed & 1]! | (packed & 192),
+    tint: face.crop === undefined ? (face.tint ?? 0xffffff) : face.crop + support * 2 ** 24,
+    surface: rule > 1 ? 3 : face.ground ? 0 : 1,
+  };
+}
 class VoxelSlot {
   private readonly meshes = new Map<
     number,
@@ -689,15 +705,7 @@ class VoxelArena implements VoxelPageSink {
     for (let i = 0; i < rows; i++) {
       const src = faces + i * 3,
         dst = (64 + i) * 4;
-      const face = this.faces[memory[src]!]!;
-      const packed = memory[src + 1]!,
-        uv = face.uv[packed & 1]! | (packed & 192),
-        rule = memory[src + 2]!;
-      // A crossed row carries its crop and the layer of the block it stands on.
-      const below = packed >>> 8 ? this.faces[(packed >>> 8) - 1] : undefined;
-      const support = below?.support ? below.layer! + 1 : 0;
-      const tint = face.crop === undefined ? (face.tint ?? 0xffffff) : face.crop + support * 2 ** 24;
-      const surface = rule > 1 ? 3 : face.ground ? 0 : 1;
+      const { face, uv, tint, surface, rule } = voxelFaceRow(this.faces, memory, src);
       if (rule === 0 || surface === 0) bank.sources |= 1 << surface;
       const layer = face.layer ?? 0; // A pane carries tint instead of a layer.
       if (

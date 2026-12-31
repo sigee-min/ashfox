@@ -9,7 +9,7 @@ import {
 import { createShadowCasterIndex } from './shadowCasters';
 import { refreshWorldTransform } from './worldFrame';
 
-export const distantSunViews = new WeakSet<THREE.Camera>();
+const distantSunViews = new WeakSet<THREE.Camera>();
 const sunRevisions = new WeakMap<THREE.DirectionalLightShadow, number>();
 
 export function sunDepthRevision(shadow: THREE.DirectionalLightShadow): number {
