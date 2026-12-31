@@ -6,56 +6,64 @@ module vegetation {
 
   export design tall_grass : crossed_block {
     base = plant.vegetation;
-    ramp = [#203e32, #396537, #689038, #a2bc4f];
+    ramp = [#283e1f, #466230, #689038, #a2bc4f];
     strokes = [
-      { from=(22,128); to=(8,82); width=8; tip=5; ink=0; },
-      { from=(8,82); to=(5,50); width=5; ink=0; },
-      { from=(33,128); to=(18,60); width=8; tip=5; ink=0; },
-      { from=(18,60); to=(17,9); width=5; ink=0; },
-      { from=(52,128); to=(42,62); width=8; tip=5; ink=0; },
-      { from=(42,62); to=(40,8); width=5; ink=0; },
-      { from=(78,128); to=(88,61); width=8; tip=5; ink=0; },
-      { from=(88,61); to=(88,8); width=5; ink=0; },
-      { from=(96,128); to=(111,64); width=8; tip=5; ink=0; },
-      { from=(111,64); to=(113,18); width=5; ink=0; },
-      { from=(108,128); to=(120,88); width=7; tip=4; ink=0; },
-      { from=(120,88); to=(123,61); width=4; ink=0; },
-      { from=(27,128); to=(35,74); width=8; tip=5; ink=1; },
-      { from=(35,74); to=(30,38); width=5; ink=1; },
-      { from=(43,128); to=(26,70); width=8; tip=5; ink=1; },
-      { from=(26,70); to=(24,32); width=5; ink=1; },
-      { from=(62,128); to=(72,60); width=9; tip=5; ink=1; },
-      { from=(72,60); to=(70,8); width=5; ink=1; },
-      { from=(72,128); to=(59,62); width=8; tip=5; ink=1; },
-      { from=(59,62); to=(58,12); width=5; ink=1; },
-      { from=(88,128); to=(100,75); width=8; tip=5; ink=1; },
-      { from=(100,75); to=(100,38); width=5; ink=1; },
-      { from=(103,128); to=(92,80); width=7; tip=4; ink=1; },
-      { from=(92,80); to=(92,47); width=4; ink=1; },
-      { from=(37,128); to=(49,69); width=7; tip=4; ink=2; },
-      { from=(49,69); to=(49,26); width=4; ink=2; },
-      { from=(57,128); to=(52,62); width=7; tip=4; ink=2; },
-      { from=(52,62); to=(55,8); width=4; ink=2; },
-      { from=(84,128); to=(74,72); width=7; tip=4; ink=2; },
-      { from=(74,72); to=(74,29); width=4; ink=2; },
-      { from=(93,128); to=(105,94); width=6; tip=4; ink=2; },
-      { from=(105,94); to=(108,73); width=4; ink=2; },
-      { from=(31,128); to=(18,104); width=6; tip=4; ink=2; },
-      { from=(18,104); to=(10,87); width=4; ink=2; },
-      { from=(68,128); to=(80,88); width=6; tip=4; ink=2; },
-      { from=(80,88); to=(82,61); width=4; ink=2; },
-      { from=(48,128); to=(36,96); width=5; tip=3; ink=3; },
-      { from=(36,96); to=(34,76); width=3; ink=3; },
-      { from=(79,128); to=(83,68); width=4; tip=2; ink=3; },
-      { from=(83,68); to=(80,18); width=2; ink=3; },
-      { from=(61,128); to=(54,88); width=4; tip=2; ink=3; },
-      { from=(54,88); to=(52,56); width=2; ink=3; }
+      { from=(19,128); to=(12,89); width=3; tip=9; ink=0; },
+      { from=(12,89); to=(4,35); width=9; ink=0; },
+      { from=(26,125); to=(25,83); width=3; tip=9; ink=1; },
+      { from=(25,83); to=(23,17); width=9; ink=1; },
+      { from=(36,127); to=(35,87); width=3; tip=9; ink=2; },
+      { from=(35,87); to=(32,35); width=9; ink=2; },
+      { from=(41,124); to=(41,87); width=3; tip=9; ink=1; },
+      { from=(41,87); to=(39,40); width=9; ink=1; },
+      { from=(50,128); to=(51,89); width=3; tip=9; ink=0; },
+      { from=(51,89); to=(52,20); width=9; ink=0; },
+      { from=(56,126); to=(55,91); width=3; tip=9; ink=2; },
+      { from=(55,91); to=(51,46); width=9; ink=2; },
+      { from=(64,123); to=(63,92); width=3; tip=9; ink=3; },
+      { from=(63,92); to=(61,26); width=9; ink=3; },
+      { from=(72,127); to=(70,80); width=3; tip=9; ink=1; },
+      { from=(70,80); to=(66,16); width=9; ink=1; },
+      { from=(80,125); to=(83,83); width=3; tip=9; ink=0; },
+      { from=(83,83); to=(91,29); width=9; ink=0; },
+      { from=(86,128); to=(89,89); width=3; tip=9; ink=2; },
+      { from=(89,89); to=(98,48); width=9; ink=2; },
+      { from=(94,124); to=(101,96); width=3; tip=9; ink=1; },
+      { from=(101,96); to=(121,37); width=9; ink=1; },
+      { from=(100,126); to=(109,94); width=3; tip=9; ink=3; },
+      { from=(109,94); to=(124,32); width=9; ink=3; },
+      { from=(108,127); to=(115,88); width=3; tip=9; ink=0; },
+      { from=(115,88); to=(124,19); width=9; ink=0; },
+      { from=(15,103); to=(25,66); width=5; tip=7; ink=2; },
+      { from=(25,66); to=(30,29); width=7; ink=2; },
+      { from=(36,108); to=(31,74); width=5; tip=7; ink=0; },
+      { from=(31,74); to=(29,40); width=7; ink=0; },
+      { from=(35,101); to=(38,80); width=5; tip=7; ink=3; },
+      { from=(38,80); to=(40,58); width=7; ink=3; },
+      { from=(51,105); to=(46,89); width=5; tip=7; ink=1; },
+      { from=(46,89); to=(43,73); width=7; ink=1; },
+      { from=(51,108); to=(61,74); width=5; tip=7; ink=1; },
+      { from=(61,74); to=(66,41); width=7; ink=1; },
+      { from=(63,106); to=(60,70); width=5; tip=7; ink=0; },
+      { from=(60,70); to=(58,35); width=7; ink=0; },
+      { from=(63,106); to=(68,66); width=5; tip=7; ink=2; },
+      { from=(68,66); to=(70,26); width=7; ink=2; },
+      { from=(81,107); to=(71,90); width=5; tip=7; ink=0; },
+      { from=(71,90); to=(66,74); width=7; ink=0; },
+      { from=(81,105); to=(88,82); width=5; tip=7; ink=3; },
+      { from=(88,82); to=(91,60); width=7; ink=3; },
+      { from=(98,109); to=(91,93); width=5; tip=7; ink=1; },
+      { from=(91,93); to=(87,77); width=7; ink=1; },
+      { from=(97,111); to=(105,74); width=5; tip=7; ink=2; },
+      { from=(105,74); to=(109,37); width=7; ink=2; },
+      { from=(113,100); to=(106,78); width=5; tip=7; ink=0; },
+      { from=(106,78); to=(103,55); width=7; ink=0; }
     ];
   }
 
   export design wildflowers : crossed_block {
     base = plant.vegetation;
-    ramp = [#243f37, #3b6f41, #75a347, #a4c962, #ce613f, #ff9b55, #e4d9ab, #fff9da, #f4b331];
+    ramp = [#21361a, #35532a, #578230, #86ab46, #a82c18, #e86412, #e4d9ab, #fff9da, #e89a00];
     petals = 4;
     strokes = [
       { from=(36,128); to=(17,54); width=6; tip=4; ink=1; },
@@ -113,7 +121,7 @@ module vegetation {
 
   export design flower_border : crossed_block {
     base = plant.vegetation;
-    ramp = [#263f37, #416540, #659142, #a8c859, #9f3758, #e56779, #b0649b, #f1a3bf, #ffd85f];
+    ramp = [#21351a, #364d27, #4a7530, #8aaa40, #801636, #cc3450, #85306f, #e2709a, #eebc20];
     petals = 4;
     strokes = [
       { from=(37,128); to=(15,81); width=6; tip=3; ink=1; },

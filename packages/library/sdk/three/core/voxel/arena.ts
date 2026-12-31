@@ -25,8 +25,8 @@ interface VoxelDraw {
 }
 interface VoxelMount {
   wind: Pick<VoxelTables, 'voxelTime' | 'voxelWind' | 'voxelSide'>;
-  /** Blocks from the parent of a brick's finest tile at which that tile gives way. */
-  switchAt(at: VoxelPoint): number;
+  /** The switch distances a brick's plants shrink by, in blocks. */
+  switchAt(at: VoxelPoint): THREE.Vector4;
   uploads: RegionalUploads;
   signal: AbortSignal;
   primary?: VoxelPrimaryView;
@@ -319,13 +319,9 @@ class VoxelSlot {
     this.tables = {
       ...mount.wind,
       voxelPage: {
-        value: new THREE.Vector4(
-          draw.at[0] * 16,
-          draw.at[1] * 16,
-          draw.at[2] * 16,
-          mount.switchAt(draw.at),
-        ),
+        value: new THREE.Vector3(draw.at[0] * 16, draw.at[1] * 16, draw.at[2] * 16),
       },
+      voxelSwitch: { value: mount.switchAt(draw.at) },
       voxelCount: { value: 0 },
       voxelGaps: { value: new Int32Array(14) },
       voxelRows: { value: this.live.rows },

@@ -339,13 +339,17 @@ function voxelPlantMount(
   reach: number,
 ): Pick<VoxelMount, 'wind' | 'switchAt'> {
   const side = 2 * header.tileBlocks;
+  const at = (i: number, j: number) => {
+    const parent = tiles.get(regionalTileKey(1, i, j));
+    return parent && parent.wayEdgeErrorBlocks >= 0 ? parent.errorTicks * reach : 1e9;
+  };
   return {
     wind: { ...wind, voxelSide: { value: side } },
     switchAt: ([x, , z]) => {
-      const parent = tiles.get(
-        regionalTileKey(1, Math.floor((x * 16) / side), Math.floor((z * 16) / side)),
-      );
-      return parent && parent.wayEdgeErrorBlocks >= 0 ? parent.errorTicks * reach : 1e9;
+      const [i, j] = [x, z].map((v) => Math.floor((v * 16) / side)) as [number, number];
+      // A brick lies in one half of its square along each axis.
+      const [a, b] = [x * 16 - i * side, z * 16 - j * side].map((v) => (v < side / 2 ? -1 : 1));
+      return new THREE.Vector4(at(i, j), at(i + a!, j), at(i, j + b!), at(i + a!, j + b!));
     },
   };
 }

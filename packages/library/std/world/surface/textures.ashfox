@@ -3,8 +3,8 @@ ashfox 1
 module textures {
   export design grass_top_texture : surface_texture {
     seed = 7; relief = 0.024;
-    ramp = [#4d6f38, #5a7f3c, #678d40, #759a46];
-    layers = [{ kernel = turf; scale = 18; width = 1.5px; amount = 0.68; }, { kernel = speckle; scale = 64; amount = 0.2; }, { kernel = fbm; octaves = 2; amount = 0.12; }];
+    ramp = [#628049, #67844c, #6b884f, #719152];
+    layers = [{ kernel = turf; scale = 12; width = 2px; amount = 0.88; }, { kernel = fbm; octaves = 2; amount = 0.12; }];
     roughness = { base = 0.88; from_height = -0.04; };
   }
   export design moss_texture : surface_texture {

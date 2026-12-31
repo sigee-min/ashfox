@@ -17,8 +17,11 @@ interface VoxelSource {
 interface VoxelTables {
   voxelTime: { value: number };
   voxelWind: { value: { x: number; y: number; z: number } };
-  /** Brick origin in blocks, and the distance at which its tile gives way. */
-  voxelPage: { value: THREE.Vector4 };
+  /** Brick origin in blocks. */
+  voxelPage: { value: THREE.Vector3 };
+  /** Switch distances of the brick's parent square and the three it can meet:
+   *  the x neighbour, the z neighbour and the diagonal on the brick's side. */
+  voxelSwitch: { value: THREE.Vector4 };
   /** Blocks along the parent of a finest tile. */
   voxelSide: { value: number };
   voxelCount: { value: number };
@@ -33,17 +36,39 @@ const voxelDeclarations = `
 uniform float voxelUvScale;
 #ifdef ASHFOX_PLANTS
 uniform float voxelTime;
-uniform vec4 voxelPage;
+uniform vec3 voxelPage;
+uniform vec4 voxelSwitch;
 uniform float voxelSide;
 uniform vec3 voxelWind;
 out float voxelRise;
 flat out float voxelGround;
+// The eye in brick space and the block top the plant stands on.
+flat out vec4 voxelStand;
 // One integer mix of the world cell, shared with the other renderer.
 uint plantHash(uvec3 c){
   uint h=(c.x*0x8da6b343u)^(c.y*0xd8163841u)^(c.z*0xcb1ab31fu);
   h=(h^(h>>16u))*0x7feb352du;
   h=(h^(h>>15u))*0x846ca68bu;
   return h^(h>>16u);
+}
+// What is left of the plants of one parent square before it gives way.
+float squareKept(vec2 square,float at,vec2 eye){
+  vec2 away=max(max(square-eye,eye-square-voxelSide),vec2(0.));
+  return 1.-smoothstep(.75*at,at,max(away.x,away.y));
+}
+// A plant near a side also follows the square across it, so a shared side and
+// corner have one value for every page that meets there.
+float plantKept(vec2 root,vec2 eye){
+  vec2 square=floor(root/voxelSide)*voxelSide, local=root-square;
+  vec2 way=step(voxelSide*.5,local)*2.-1.;
+  vec2 gap=min(local,voxelSide-local);
+  vec2 other=square+way*voxelSide;
+  vec3 near=vec3(
+    squareKept(vec2(other.x,square.y),voxelSwitch.y,eye),
+    squareKept(vec2(square.x,other.y),voxelSwitch.z,eye),
+    squareKept(other,voxelSwitch.w,eye));
+  near=mix(near,vec3(1.),smoothstep(0.,16.,vec3(gap,max(gap.x,gap.y))));
+  return min(squareKept(square,voxelSwitch.x,eye),min(near.x,min(near.y,near.z)));
 }
 #endif
 uniform ivec2 voxelGaps[7];
@@ -177,12 +202,15 @@ if((face.y&64u)!=0u){
   ivec3 cell=ivec3(voxelPage.xyz)+ivec3(origin+.5);
   uint h=plantHash(uvec3(cell)), g=plantHash(uvec3(cell)+1u);
   vec4 bytes=vec4(uvec4(g,g>>8u,g>>16u,g>>24u)&255u)/255.;
-  float turned=float(h&1023u)/1024.*6.2831853;
+  // Turns stay near the quarters, where the planes reach least and the shift has room.
+  float turned=float((h>>8u)&3u)*1.5707963+(float(h&255u)/255.-.5)*.418879;
   float width=.72+.04*bytes.x;
   // The shift takes what the turned planes and the strongest wind leave of the cell.
   float reach=max(abs(cos(turned+.7853982)),abs(sin(turned+.7853982)))*width*.5;
   vec2 room=min(vec2((1.-width)*.5),vec2(.5-reach-.1));
-  vec2 root=origin.xz+.5+(bytes.yz*2.-1.)*room;
+  // The square root moves most shifts toward the ends of the room.
+  vec2 pull=bytes.yz*2.-1.;
+  vec2 root=origin.xz+.5+sign(pull)*sqrt(abs(pull))*room;
   float angle=turned+(axis==0?.7853982:-.7853982);
   vec2 dir=vec2(cos(angle),sin(angle));
   float v=1.-st.y;
@@ -190,10 +218,10 @@ if((face.y&64u)!=0u){
   float meters=length(modelMatrix[0].xyz);
   vec3 foot=(modelMatrix*vec4(origin+.5,1.)).xyz;
   // The ID pass is a raw shader: take the eye from the view matrix every pass declares.
-  vec2 eye=vec2(cell.xz)+.5+((-viewMatrix[3].xyz*mat3(viewMatrix)).xz-foot.xz)/meters;
-  vec2 square=floor(vec2(cell.xz)/voxelSide)*voxelSide;
-  vec2 away=max(max(square-eye,eye-square-voxelSide),vec2(0.));
-  float kept=1.-smoothstep(.75*voxelPage.w,voxelPage.w,max(away.x,away.y));
+  vec3 view=(-viewMatrix[3].xyz*mat3(viewMatrix)-foot)/meters;
+  vec2 eye=vec2(cell.xz)+.5+view.xz;
+  voxelStand=vec4(origin+.5+view,origin.y);
+  float kept=plantKept(vec2(cell.xz)+.5,eye);
   float rise=v*min(.85+.3*float((h>>10u)&255u)/255.,1./max(1.-crop.y,.001));
   position.y=origin.y+rise*kept;
   uv1.y=1.;
@@ -251,6 +279,7 @@ precision highp int;
 #ifdef ASHFOX_PLANTS
 in float voxelRise;
 flat in float voxelGround;
+flat in vec4 voxelStand;
 #endif
 uniform highp sampler2D voxelLight;
 in vec3 voxelLocal;

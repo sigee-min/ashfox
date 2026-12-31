@@ -395,7 +395,7 @@ registerTest(
       // The coarse mips reach both sides beyond the full-resolution blades.
       assert.deepEqual(
         layers.flatMap((l) => l.plantBounds ?? []),
-        [0, 20, 128],
+        [0, 31, 128],
       );
       for (const bounds of [
         [6, 61, 6],

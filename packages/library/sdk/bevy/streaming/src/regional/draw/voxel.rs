@@ -27,8 +27,8 @@ fn material(group: usize) -> usize {
     }
 }
 const SHORE: usize = 17 * 17;
-// Brick key, switch distance and shore offset follow the group rows.
-const HEADER: usize = GROUPS * 4 + 5;
+// Brick key, four switch distances and shore offset follow the group rows.
+const HEADER: usize = GROUPS * 4 + 8;
 const FACES: usize = HEADER + 64;
 const SHELL_WORDS: usize = 6 * CELLS / 2;
 
@@ -236,7 +236,7 @@ impl Arena {
         rows: &[u32],
         record: &Tile,
         bytes: &[u8],
-        switch: f32,
+        switch: [f32; 4],
     ) -> Result<Draw, Error> {
         let yaw = record.placement.yaw();
         let ground = matches!(record.lighting, Lighting::Ground(_));
@@ -251,9 +251,11 @@ impl Arena {
         let mut put =
             |i: usize, n: u32| self.scratch[4 * i..4 * i + 4].copy_from_slice(&n.to_le_bytes());
         for (i, k) in record.key.iter().enumerate() {
-            put(HEADER - 5 + i, *k as u32);
+            put(HEADER - 8 + i, *k as u32);
         }
-        put(HEADER - 2, switch.to_bits());
+        for (i, at) in switch.iter().enumerate() {
+            put(HEADER - 5 + i, at.to_bits());
+        }
         put(HEADER - 1, draw.shore);
         put(HEADER, 0);
         for (i, f) in palette.fractions().iter().enumerate() {
@@ -576,8 +578,18 @@ impl Picture {
                         draw.shore = (at + size) as u32;
                         arena.write(draw.bank, at + size, &[0; SHORE * 4]);
                     }
-                    let parent = [0, 2].map(|a| tile.key[a].div_euclid(2 * self.side));
-                    let switch = self.switches.get(&parent).copied().unwrap_or(f32::MAX);
+                    // A brick lies in one half of its parent square along each axis:
+                    // own square, x neighbour, z neighbour and diagonal on that side.
+                    let [x, z] = [0, 2].map(|a| tile.key[a].div_euclid(2 * self.side));
+                    let [a, b] = [0, 2].map(|a| {
+                        if tile.key[a].rem_euclid(2 * self.side) < self.side {
+                            -1
+                        } else {
+                            1
+                        }
+                    });
+                    let switch = [[x, z], [x + a, z], [x, z + b], [x + a, z + b]]
+                        .map(|p| self.switches.get(&p).copied().unwrap_or(f32::MAX));
                     draw = arena.geometry(draw, page, &self.materials, tile, bytes, switch)?;
                     if !bytes.is_empty()
                         && tile.placement.id != 0

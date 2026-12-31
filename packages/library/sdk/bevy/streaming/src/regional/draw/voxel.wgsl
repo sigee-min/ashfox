@@ -41,6 +41,29 @@ fn plant_hash(c: vec3<u32>) -> u32 {
     return h ^ (h >> 16u);
 }
 
+// What is left of the plants of one parent square before it gives way.
+@if(ASHFOX_GROUND && MAY_DISCARD)
+fn square_kept(square: vec2<f32>, at: f32, eye: vec2<f32>, side: f32) -> f32 {
+    let away = max(max(square - eye, eye - square - side), vec2<f32>(0.));
+    return 1. - smoothstep(0.75 * at, at, max(away.x, away.y));
+}
+
+// A plant near a side also follows the square across it, so a shared side and
+// corner have one value for every page that meets there.
+@if(ASHFOX_GROUND && MAY_DISCARD)
+fn plant_kept(root: vec2<f32>, eye: vec2<f32>, at: vec4<f32>, side: f32) -> f32 {
+    let square = floor(root / side) * side;
+    let local = root - square;
+    let other = square + (step(vec2<f32>(side * 0.5), local) * 2. - 1.) * side;
+    let gap = min(local, side - local);
+    let near = mix(vec3<f32>(
+        square_kept(vec2<f32>(other.x, square.y), at.y, eye, side),
+        square_kept(vec2<f32>(square.x, other.y), at.z, eye, side),
+        square_kept(other, at.w, eye, side),
+    ), vec3<f32>(1.), smoothstep(vec3<f32>(0.), vec3<f32>(16.), vec3<f32>(gap, max(gap.x, gap.y))));
+    return min(square_kept(square, at.x, eye, side), min(near.x, min(near.y, near.z)));
+}
+
 fn voxel_tint(sample: u32) -> vec3<f32> {
     return vec3<f32>((vec3<u32>(sample) >> vec3<u32>(16u,18u,20u)) & vec3<u32>(3u));
 }
@@ -131,18 +154,21 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     const crossed = false;
     @if(ASHFOX_GROUND && MAY_DISCARD) {
         if crossed {
-            let cell = vec3<i32>(vec3<u32>(pages[table-5u], pages[table-4u], pages[table-3u])) * 16
+            let cell = vec3<i32>(vec3<u32>(pages[table-8u], pages[table-7u], pages[table-6u])) * 16
                 + vec3<i32>(low >> vec3<u32>(6u));
             let h = plant_hash(vec3<u32>(cell));
             let g = plant_hash(vec3<u32>(cell) + 1u);
             let bytes = vec4<f32>((vec4<u32>(g) >> vec4<u32>(0u,8u,16u,24u)) & vec4<u32>(255u)) / 255.;
-            let turned = f32(h & 1023u) / 1024. * 6.2831853;
+            // Turns stay near the quarters, where the planes reach least and the shift has room.
+            let turned = f32((h >> 8u) & 3u) * 1.5707963 + (f32(h & 255u) / 255. - 0.5) * 0.418879;
             let width = 0.72 + 0.04 * bytes.x;
             // The shift takes what the turned planes and the strongest wind leave of the cell.
             let reach = max(abs(cos(turned + 0.7853982)), abs(sin(turned + 0.7853982))) * width * 0.5;
             let sway_max = vec2<f32>(0.09,0.035);
             let room = min(vec2<f32>((1. - width) * 0.5), vec2<f32>(0.5 - reach) - sway_max);
-            let root = vec2<f32>(low.xz >> vec2<u32>(6u)) + 0.5 + (bytes.yz * 2. - 1.) * room;
+            // The square root moves most shifts toward the ends of the room.
+            let pull = bytes.yz * 2. - 1.;
+            let root = vec2<f32>(low.xz >> vec2<u32>(6u)) + 0.5 + sign(pull) * sqrt(abs(pull)) * room;
             let angle = turned + select(-0.7853982,0.7853982,axis == 0u);
             let dir = vec2<f32>(cos(angle),sin(angle));
             let bounds = plant_bounds[material & 255u];
@@ -154,11 +180,8 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             let meters = length(model[0].xyz);
             let foot = mesh_functions::mesh_position_local_to_world(model,vec4<f32>(vec3<f32>(low >> vec3<u32>(6u)) + 0.5,1.));
             let eye = vec2<f32>(cell.xz) + 0.5 + (view.world_position.xz - foot.xz) / meters;
-            let side = 2. * plants.y;
-            let square = floor(vec2<f32>(cell.xz) / side) * side;
-            let away = max(max(square - eye, eye - square - side), vec2<f32>(0.));
-            let switches = bitcast<f32>(pages[table-2u]);
-            let kept = 1. - smoothstep(0.75 * switches, switches, max(away.x, away.y));
+            let switches = bitcast<vec4<f32>>(vec4<u32>(pages[table-5u], pages[table-4u], pages[table-3u], pages[table-2u]));
+            let kept = plant_kept(vec2<f32>(cell.xz) + 0.5, eye, switches, 2. * plants.y);
             let rise = v * min(0.85 + 0.3 * f32((h >> 10u) & 255u) / 255., 1. / max(1. - bounds.y, 0.001));
             tangent = vec3<f32>(dir.x,0.,dir.y);
             normal = vec3<f32>(0.,1.,0.);
@@ -229,6 +252,9 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
                 out.color = vec4<f32>(out.uv.x,out.color.rgb);
                 out.uv = plant_uv;
                 out.uv_b = vec2<f32>(-1.,f32((layer << 8u) | ((material >> 16u) & 255u)));
+                // The block top it stands on, where the ground bank height is otherwise.
+                @if(!PREPASS_PIPELINE)
+                { out.world_tangent = vec4<f32>(mesh_functions::mesh_position_local_to_world(model,vec4<f32>(local.x,f32(low.y >> 6u),local.z,1.)).y,0.,0.,0.); }
             }
         }
     }
