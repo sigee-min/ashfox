@@ -51,17 +51,30 @@ export async function run(cases: Record<string, StudioOptions>) {
   failOnShaderError(renderer);
   const gl = renderer.getContext();
   const out: Record<string, any> = {}, seen = new Map<string, any>();
-  { const ws = new THREE.Scene(), wb = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()); ws.add(wb); renderer.render(ws, new THREE.PerspectiveCamera()); wb.geometry.dispose(); wb.material.dispose(); }
-  for (const [key, options] of Object.entries(cases)) {
-    const wantSky = key.endsWith('_capture') || key.endsWith('_night'), wantNeutral = key.endsWith('_capture');
-    const sig = JSON.stringify([options.quality, options.backdrop, options.look, options.resolvedCamera]);
-    const hit = seen.get(sig); if (hit && (!wantSky || hit.skyRgb) && (!wantNeutral || hit.neutralRgb)) { out[key] = hit; continue; }
-    const baseTextures = renderer.info.memory.textures;
+  const mount = (options: StudioOptions) => {
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 4 / 3, 0.1, 100);
     camera.position.set(0, 1.5, 4); camera.lookAt(0, 0, 0);
     const studio = createStudioEnvironment(renderer, scene, camera, options);
     const subject = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color: 0xc0c0c0 }));
     scene.add(subject); studio.prepare(subject);
+    const dispose = () => { studio.dispose(); subject.removeFromParent(); subject.geometry.dispose(); subject.material.dispose(); };
+    return { scene, camera, studio, subject, dispose };
+  };
+  { const ws = new THREE.Scene(), wb = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()); ws.add(wb); renderer.render(ws, new THREE.PerspectiveCamera()); wb.geometry.dispose(); wb.material.dispose(); }
+  const idleTextures = renderer.info.memory.textures;
+  // Disposing the last studio of a renderer releases its programs, and software GL takes seconds to
+  // compile each again: one studio of each tier and sky stays mounted while the cases come and go.
+  const held = [cases.high_capture!, cases.high_night!, cases.balanced_capture!].map((options) => {
+    const kept = mount(options);
+    kept.studio.render(kept.camera);
+    return kept;
+  });
+  for (const [key, options] of Object.entries(cases)) {
+    const wantSky = key.endsWith('_capture') || key.endsWith('_night'), wantNeutral = key.endsWith('_capture');
+    const sig = JSON.stringify([options.quality, options.backdrop, options.look, options.resolvedCamera]);
+    const hit = seen.get(sig); if (hit && (!wantSky || hit.skyRgb) && (!wantNeutral || hit.neutralRgb)) { out[key] = hit; continue; }
+    const baseTextures = renderer.info.memory.textures;
+    const { scene, camera, studio, subject, dispose } = mount(options);
     const pcssMatch = (subject.material.defines?.ASHFOX_CSM_PCSS !== undefined) === (STOCK_QUALITY[options.quality].shadowFilter === 'pcss');
     let hasEnv = false, skyMatch = false, cascadeCountMatch = false, envPreserved = false, lightingBefore: number[][] = [], lightingAfterNeutral: number[][] = [];
     let skyRgb: [number, number, number] | undefined, neutralRgb: [number, number, number] | undefined;
@@ -74,11 +87,13 @@ export async function run(cases: Record<string, StudioOptions>) {
       lightingBefore = readLights(); if (wantSky) { studio.render(camera); skyRgb = meanRgb(renderer, 80, 60); }
       studio.setBackdrop('neutral'); envPreserved = sky!.visible === false && scene.environment === env;
       lightingAfterNeutral = readLights(); if (wantNeutral) { studio.render(camera); neutralRgb = meanRgb(renderer, 80, 60); }
-    } finally { studio.dispose(); subject.removeFromParent(); subject.geometry.dispose(); subject.material.dispose(); }
+    } finally { dispose(); }
     seen.set(sig, out[key] = { pcssMatch, hasEnv, skyMatch, cascadeCountMatch, lightingBefore, lightingAfterNeutral, envPreserved, disposedClean: scene.environment === null && scene.children.length === 0, leakedTextures: renderer.info.memory.textures - baseTextures, skyRgb, neutralRgb, glErr: gl.getError() });
   }
+  for (const kept of held.reverse()) kept.dispose();
+  const leakedTextures = renderer.info.memory.textures - idleTextures;
   renderer.dispose();
-  return out;
+  return { out, leakedTextures };
 }
 `;
 
@@ -105,11 +120,15 @@ test('studio environment renders matching lighting across capture, dev, landing 
     ...cases.balanced_capture!,
     look: { ...noon, preset: 'inspection' },
   };
-  const results = await runBrowserModule<Record<string, any>>(
+  const { out: results, leakedTextures } = await runBrowserModule<{
+    out: Record<string, any>;
+    leakedTextures: number;
+  }>(
     BROWSER_STUDIO_RIG,
     cases,
     path.resolve(__dirname, '../../../../packages/engine-core/tests/support'),
   );
+  assert.equal(leakedTextures, 0, 'the last studio releases the shared textures');
   const day = results.balanced_capture.neutralRgb;
   assert.notDeepEqual(results.custom_capture.neutralRgb, day, 'custom grade affects the subject');
   assert.notDeepEqual(results.inspection_capture.neutralRgb, day, 'inspection retains Neutral');
