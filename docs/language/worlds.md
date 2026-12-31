@@ -377,6 +377,10 @@ world pass {
   projection_scale = 1273;
   terrain ground { source = shapes.base; }
   terrain spine { source = shapes.ridge; priority = 1; }
+  preview pass_view {
+    camera = perspective; at = (0m, 34m, 45m); target = (0m, 12m, 0m);
+    size = (1280, 720);
+  }
 }
 ```
 
