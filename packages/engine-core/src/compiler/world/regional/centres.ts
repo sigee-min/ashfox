@@ -114,7 +114,7 @@ export const setCentres = (context: SquareContext, reserved: Reservations) => {
       continue;
     }
     objects.push(take(reserved, fits[0]!));
-    kit.set(found.id, found.file);
+    if (found.file) kit.set(found.id, found.file);
   }
   return { objects, kit, blocked };
 };

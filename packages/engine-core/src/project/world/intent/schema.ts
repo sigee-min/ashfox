@@ -351,7 +351,7 @@ const WORLD_FIELD_TABLE = deepFreeze({
     ),
   },
   at: {
-    use: packRef(['structure', 'prop', 'actor'], 'Asset to place once.', true),
+    use: packRef(['structure', 'prop', 'actor', 'block'], 'Asset to place once.', true),
     position: field(
       { valueKind: 'coord3', units: BLOCK_OR_METRE, required: true },
       'Signed world position (x, y, z) in blocks or metres. Grid fixtures address whole cells.',
@@ -362,7 +362,11 @@ const WORLD_FIELD_TABLE = deepFreeze({
   populate: {
     along: localRef(['path', 'plaza'], 'Linear target path or plaza; pair with spacing or count.'),
     in: localRef(['zone'], 'Area target zone; pair with density or count.'),
-    use: packRef(['prop', 'actor'], 'Pack prop or actor export to scatter or spawn.', true),
+    use: packRef(
+      ['prop', 'actor', 'block'],
+      'Pack block, prop or actor export to scatter or spawn.',
+      true,
+    ),
     spacing: field(
       { valueKind: 'dist', units: BLOCK_OR_METRE, min: 1, max: 4096 },
       'Distance between items in blocks or metres; use only with along.',

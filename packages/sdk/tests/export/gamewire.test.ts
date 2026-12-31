@@ -702,7 +702,6 @@ const testGameplayAndUxContracts = (): void => {
   }
   // One opaque texel in two quads of a cut-out: a plain average would cut both away.
   const leaf = new Uint8Array(64);
-  [leaf[3], leaf[11]] = [255, 200];
   const image = {
     slot: 'base' as const,
     width: 4,
@@ -710,10 +709,13 @@ const testGameplayAndUxContracts = (): void => {
     layers: [leaf],
     cutoffs: [0.5],
   };
-  const passing = layerMips(image, 0).map(
-    ({ data }) => data.filter((alpha, i) => i % 4 === 3 && alpha >= 128).length,
-  );
-  assert.deepEqual(passing, [2, 1, 0], 'cut-out coverage');
+  for (const alpha of [200, 255]) {
+    [leaf[3], leaf[11]] = [255, alpha];
+    const passing = layerMips(image, 0).map(
+      ({ data }) => data.filter((v, i) => i % 4 === 3 && v >= 128).length,
+    );
+    assert.deepEqual(passing, [2, 1, 0], 'cut-out coverage');
+  }
   // A block of light reaches as far in half block rows as in whole blocks.
   const flood = (rows: number) => {
     const source = Array.from({ length: rows }, (_, row) => 84 * rows + row);

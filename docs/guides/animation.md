@@ -401,7 +401,6 @@ Export a model from the standard library and pass an action from its `motions` l
 | `actor/arbalist`, `actor/arcanist`                                   | Use `aim`, `fire`, `reload` on the arbalist and `staff_cast`, `channel_loop`, `area_burst` on the arcanist. |
 | `actor/raider`                                                       | `sprint_frenzy`, `barricade_bash`                                                                           |
 | `creature/timber_wolf`, `creature/ember_cap`, `creature/ridge_eagle` | Try `pounce`, `hop` and `glide` respectively.                                                               |
-| `prop/marsh_reeds`                         | `sway`                                                                          |
 
 To build a smaller set, import only the motion modules you need in a model with a compatible rig. Bind the required actions in `motions`. The exporter writes one track per selected motion, even when two actions share it.
 

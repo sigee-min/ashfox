@@ -187,7 +187,7 @@ const place = (setter: Setter, ref: WorldContentRef, object: PlacedObject): void
   for (let z = minZ; z <= maxZ; z += 1)
     for (let x = minX; x <= maxX; x += 1) setter.own.add(cellKey(x, z));
   const { id, file } = setter.prop(ref);
-  setter.kit.set(id, file);
+  if (file) setter.kit.set(id, file);
   setter.objects.push(take(setter.context.reserved, object));
   setter.set += 1;
 };
@@ -245,6 +245,7 @@ const faced = (setter: Setter, ref: WorldContentRef, anchor: Slot, onHouse: bool
   const { context, job, prop, walls } = setter;
   const { from, clear } = job.rule;
   const found = prop(ref);
+  if (!found.file) return null;
   const item = settingOf(`edge:${job.rule.name}`, found);
   const spot = beside(item, anchor.x, anchor.z, anchor.away);
   const object = placed(item, spot, 0, turned(found.size, spot.facing));

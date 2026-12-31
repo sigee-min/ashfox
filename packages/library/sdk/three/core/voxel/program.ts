@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { RegionalArchetype } from '../../../spec/regionalIndex';
 import { fixtureVoxel } from '../worldInteriorLighting';
 import { lightOwnerId } from '../regionalSource';
+import { distantSunViews } from '../worldCascades';
 import { pointSources } from '../regionalCasters';
 import { threeAdapter } from '../adapter';
 import { getArraySurface, getArrayCutout, patchArrayCutout } from '../arraySurface';
@@ -15,6 +16,9 @@ interface VoxelSource {
   removed: ReadonlySet<string>;
 }
 interface VoxelTables {
+  voxelTime: { value: number };
+  voxelWind: { value: { x: number; y: number; z: number } };
+  voxelRoot: { value: THREE.Vector2 };
   voxelCount: { value: number };
   voxelGaps: { value: Int32Array };
   voxelTrim?: { value: THREE.DataTexture };
@@ -25,6 +29,11 @@ interface VoxelTables {
 const voxelDeclarations = `
 #define ASHFOX_VOXEL_CORNERS
 uniform float voxelUvScale;
+#ifdef ASHFOX_PLANTS
+uniform float voxelTime;
+uniform vec2 voxelRoot;
+uniform vec3 voxelWind;
+#endif
 uniform ivec2 voxelGaps[7];
 #ifdef VOXEL_TRIM
 uniform highp sampler2D voxelTrim;
@@ -71,6 +80,9 @@ vec3 position,normal=vec3(0.),color=vec3(1.);
 vec2 uv,uv1=vec2(1.,0.);
 vec4 tangent,_pom_bounds,_sky_edge=vec4(1.,1.,0.,0.),_light_st=vec4(0.);
 float voxelWeight=0.;
+#ifdef ASHFOX_PLANTS
+vec2 voxelTipShift=vec2(0.);
+#endif
 uint ashfoxLayer;
 #ifdef VOXEL_TRIM
 if(quad>=voxelCount){
@@ -149,6 +161,26 @@ vec2 limits=vec2(extent[u],extent[v]);
 vec2 st=vec2(faceU[u]>0.?position[u]-origin[u]:limits.x-(position[u]-origin[u]),
              faceV[v]<0.?position[v]-origin[v]:limits.y-(position[v]-origin[v]));
 vec3 tangentU=faceU;
+#ifdef ASHFOX_PLANTS
+if((face.y&64u)!=0u){
+  vec3 crop=vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/128.;
+  st=mix(crop.xy,vec2(crop.z,1.),st);
+  position.y=origin.y+1.-st.y;
+  uv1.y=1.;
+  vec2 root=origin.xz+.5;
+  vec2 dir=vec2(1.,axis==0?1.:-1.);
+  float phase=dot(voxelRoot+root,vec2(.53,.37));
+  float wave=.65*sin(phase-voxelTime*2.)+.35*sin(phase*3.+voxelTime*3.);
+  vec2 sway=voxelWind.xz/max(4.,length(voxelWind.xz));
+  voxelTipShift=.1*sway*wave;
+  position.xz=root+dir*(st.x-.5)*.8+voxelTipShift*(1.-st.y);
+  uv=st;
+  tangentU=normalize(vec3(dir.x,0.,dir.y));
+  normal=cross(tangentU,vec3(0.,1.,0.));
+  voxelOutward=normal;
+  voxelLocal=position;
+}
+#endif
 if((face.y&1u)!=0u){
   uv=vec2(-uv.y,uv.x);
   st=vec2(limits.y-st.y,st.x);
@@ -174,6 +206,12 @@ if(VOXEL_TERRAIN){
   _light_st.xy=mod(vec2(a.z,b.z),64.);
 }
 voxelTint=vec4(vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/255.,1.);
+#ifdef ASHFOX_PLANTS
+if((face.y&64u)!=0u){
+  voxelAxis=vec3(0.);
+  voxelTint=vec4(1.);
+}
+#endif
 if(face.w!=VOXEL_SURFACE)position=vec3(0.);
 }
 `;
@@ -229,9 +267,10 @@ float voxelContact(){
 function voxelShadowMask(
   mesh: THREE.Mesh,
   at: readonly number[],
-  owner: VoxelSource,
+  owner: VoxelSource | undefined,
   trim: boolean,
 ) {
+  if (!owner) return;
   const masks = new Map<string, { slot: number; cells: Map<string, number> }>();
   for (const [index, light] of owner.design.lights!.entries()) {
     const cells = new Map<string, number>();
@@ -258,43 +297,60 @@ function voxelShadowMask(
   };
   return { mask, fixture };
 }
-function bindVoxelProgram(
-  mesh: THREE.Mesh,
+function voxelInputs(
   tables: VoxelTables,
   surface: number,
   terrain: boolean,
   trim: boolean,
-  at: readonly number[],
-  owner?: VoxelSource,
+  plantDefine: string,
+  voxelUvScale: { value: number },
 ) {
-  const material = mesh.material as THREE.Material;
-  const pane = surface === 3;
-  const key = '|voxel:' + surface + Number(terrain) + ':' + Number(trim);
-  const voxelUvScale = { value: getArraySurface(material)?.uvScale ?? 1 };
-  const bridge = threeAdapter().materialHooks;
-  const lighting = (terrain ? '' : '#define ASHFOX_VOXEL_SHELL\n') + voxelLighting;
-  const visibility = terrain ? '1.' : '(voxelTint.a<=0.?1.:voxelContact())';
-  function vertex(
+  return function vertex(
     shader: Pick<THREE.WebGLProgramParametersWithUniforms, 'uniforms' | 'vertexShader'>,
     corners = terrain,
   ) {
     Object.assign(shader.uniforms, tables, { voxelUvScale });
     shader.vertexShader =
       (trim && !corners ? '#define VOXEL_TRIM\n' : '') +
+      plantDefine +
       voxelDeclarations +
       shader.vertexShader.replace(
         /void main\s*\(\s*\)\s*\{/,
         (match) =>
           match +
           voxelVertex
-            .replaceAll('VOXEL_PANE', String(pane))
+            .replaceAll('VOXEL_PANE', String(surface === 3))
             .replace('VOXEL_SURFACE', surface + 'u')
             .replace('VOXEL_TERRAIN', String(corners)),
       );
-  }
+  };
+}
+function bindPlantWind(mesh: THREE.Mesh, tables: VoxelTables) {
+  const depthWind = { value: tables.voxelWind.value };
+  const rest = new THREE.Vector3();
+  mesh.onBeforeShadow = (_renderer, _object, _view, camera) => {
+    depthWind.value = distantSunViews.has(camera) ? rest : tables.voxelWind.value;
+  };
+  return depthWind;
+}
+function voxelPageProgram(
+  material: THREE.Material,
+  tables: VoxelTables,
+  surface: number,
+  terrain: boolean,
+  trim: boolean,
+) {
+  const plants = terrain && material.alphaTest > 0;
+  const plantDefine = plants ? '#define ASHFOX_PLANTS\n' : '';
+  const key = '|voxel:' + surface + Number(terrain) + ':' + Number(trim) + Number(plants);
+  const voxelUvScale = { value: getArraySurface(material)?.uvScale ?? 1 };
+  const bridge = threeAdapter().materialHooks;
+  const lighting = (terrain ? '' : '#define ASHFOX_VOXEL_SHELL\n') + voxelLighting;
+  const visibility = terrain ? '1.' : '(voxelTint.a<=0.?1.:voxelContact())';
+  const vertex = voxelInputs(tables, surface, terrain, trim, plantDefine, voxelUvScale);
   function install(
     target: THREE.Material,
-    shadow: boolean,
+    shadow?: VoxelTables['voxelWind'],
     distanceMask?: ReturnType<typeof voxelShadowMask>,
   ) {
     const previous = bridge.read(target);
@@ -305,6 +361,7 @@ function bindVoxelProgram(
         const cut = getArrayCutout(material);
         if (shadow && cut) patchArrayCutout(shader, cut);
         vertex(shader);
+        shader.uniforms.voxelWind = shadow ?? tables.voxelWind;
         if (distanceMask) {
           shader.vertexShader = '#define VOXEL_FIXTURE\n' + shader.vertexShader;
           shader.uniforms.voxelExcluded = distanceMask.mask;
@@ -332,7 +389,15 @@ function bindVoxelProgram(
             );
         }
         if (shadow) return;
+        // The page shader has already tested the crossed pixels. Three's
+        // material-wide test would run again after ground relief and detail.
+        if (plants)
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <alphatest_fragment>',
+            '',
+          );
         shader.fragmentShader =
+          plantDefine +
           lighting +
           shader.fragmentShader.replace(
             '#include <color_fragment>',
@@ -344,11 +409,32 @@ function bindVoxelProgram(
       },
     });
   }
-  install(material, false);
+  return { install, vertex, plants, gbufferPrefix: terrain ? plantDefine : lighting };
+}
+function bindVoxelProgram(
+  mesh: THREE.Mesh,
+  tables: VoxelTables,
+  surface: number,
+  terrain: boolean,
+  trim: boolean,
+  at: readonly number[],
+  owner?: VoxelSource,
+) {
+  const material = mesh.material as THREE.Material;
+  const pane = surface === 3;
+  const { install, vertex, plants, gbufferPrefix } = voxelPageProgram(
+    material,
+    tables,
+    surface,
+    terrain,
+    trim,
+  );
+  install(material);
   bindGbufferProgram(material, (shader) => {
     vertex(shader);
-    if (!terrain) shader.fragmentShader = lighting + shader.fragmentShader;
+    shader.fragmentShader = gbufferPrefix + shader.fragmentShader;
   });
+  if (mesh.customDepthMaterial) return;
   // ShaderMaterial keys include the actual source. IDs need position and UV only,
   // so a ground page uses the same unlit vertex inputs as an untrimmed wall.
   clusterIds.set(mesh, { span: 1, bind: (shader) => vertex(shader, false) });
@@ -360,8 +446,8 @@ function bindVoxelProgram(
     mesh.customDistanceMaterial = new THREE.MeshDistanceMaterial({
       alphaTest: material.alphaTest,
     });
-    install(mesh.customDepthMaterial, true);
-    install(mesh.customDistanceMaterial, true, owner && voxelShadowMask(mesh, at, owner, trim));
+    install(mesh.customDepthMaterial, plants ? bindPlantWind(mesh, tables) : tables.voxelWind);
+    install(mesh.customDistanceMaterial, tables.voxelWind, voxelShadowMask(mesh, at, owner, trim));
   }
 }
 export { bindVoxelProgram };

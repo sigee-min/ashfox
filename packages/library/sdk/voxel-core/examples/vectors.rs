@@ -245,6 +245,62 @@ fn main() -> Result<(), Error> {
         placement: Placement::decode(&[0; 21])?,
         ..tiles[0]
     }];
+    {
+        let mut ground = Palette::decode(&bytes)?;
+        ground.link_ground()?;
+        let air = Light {
+            emission: 0,
+            loss: 1,
+        };
+        let plants = [
+            Block::link("grass", &ground, 4, &[0], &[air], [63; 2])?,
+            blocks[0],
+        ];
+        let mut cells = [0; CELLS];
+        cells[0] = 2;
+        let field = [Tile {
+            base: Some(&cells),
+            lighting: Lighting::Ground(&[0, 0]),
+            ..flat[0]
+        }];
+        let w = World::open(expected, &plants, &field, budget)?;
+        let cell = Cell(0, [0, 1, 0]);
+        let live = edit_cell(&w, cell, 0, 1)?.snapshot;
+        assert_eq!(live.cell(cell)?, 1);
+        assert!(live.cell_box(cell, 0)?.is_none());
+        let view = Projection::subscribe(&live, budget)?;
+        let (page, quads, _) = view.geometry(0).unwrap();
+        assert_eq!(quads.len(), 8);
+        for (i, q) in quads.iter().enumerate() {
+            let face = page.palette().faces()[(q[1] >> 21) as usize];
+            assert_eq!(face.uv == Face::CROSSED, i >= 6);
+        }
+        let eye = [0.5, 2.5, 0.5];
+        let down = [0., -2., 0.];
+        assert_eq!(live.ray(eye, down, u32::MAX)?.unwrap().cell, cell);
+        assert_eq!(live.ray(eye, down, 1)?.unwrap().cell, Cell(0, [0; 3]));
+        let saved = Delta {
+            world: "w",
+            digest: "d",
+            revision: 1,
+            cells: &live.delta().collect::<Vec<_>>(),
+        };
+        let loaded = w
+            .restore(
+                Command {
+                    expected,
+                    sequence: 1,
+                },
+                saved,
+                &[],
+                &mut || false,
+            )?
+            .snapshot;
+        assert_eq!(loaded.cell(cell)?, 1);
+        let cleared = edit_cell(&loaded, cell, 1, 0)?.snapshot;
+        assert_eq!(cleared.cell(Cell(0, [0; 3]))?, 2);
+        assert_eq!(cleared.delta().count(), 0);
+    }
     let mut lower = empty.clone();
     for i in 0..2724 {
         lower.set(i, ((i + i / 16 + i / 256) % 2) as u16)?;

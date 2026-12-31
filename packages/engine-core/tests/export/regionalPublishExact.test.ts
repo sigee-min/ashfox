@@ -68,7 +68,7 @@ registerTest(
           size = (${w}b, 1b, 7b); palette { deck = s.block_oak_planks; }
           box { from = (0b, 0b, 0b); to = (${w - 1}b, 0b, 6b); block = deck; } }`,
           'a/court.ashfox': `ashfox 1 module court { import "./kit.ashfox" as k;
-          import "std/world/prop/countryside" as p; export district bank {
+          import "std/world/block/vegetation" as p; export district bank {
             volume seat { op = subtract; low = (0b, -1b, 0b); high = (${w}b, 5b, 7b); }
             zone park { on = terrain; scale = small; density = k.inner; size = (${32 + w}b, 40b);
               civic = a; loops = 0; walk_width = 2; walk_surface = k.gravel; }
@@ -76,7 +76,7 @@ registerTest(
             plaza b { in = park; size = (7b, 7b); at = (-9b, 12b); frame = zone; style = k.yard; }
             path lane { in = park; rank = local; street = k.lane; surface = k.gravel; from = a; to = b; }
             place deck { in = park; use = k.porch; count = 1; at = (0b, -1b, 0b); }
-            populate plants { along = lane; use = p.tuft; spacing = 1b; } } }`,
+            populate plants { along = lane; use = p.short_grass; spacing = 1b; } } }`,
         });
         const zone = readRegionalWorld(source).layOut().zones[0]!;
         const cell = (x: number, z: number) => {
@@ -85,6 +85,7 @@ registerTest(
         };
         const lot = zone.structures[0]!.lot;
         const cells = zone.ground.map((g) => g.surface + ':' + cell(g.x, g.z));
+        assert.ok(zone.objects.some((o) => o.kind === 'block'));
         for (const { origin } of zone.objects) cells.push('plant:' + cell(origin.x, origin.z));
         for (let x = lot.minX; x <= lot.maxX; x++)
           for (let z = lot.minZ; z <= lot.maxZ; z++) cells.push('deck:' + cell(x, z));

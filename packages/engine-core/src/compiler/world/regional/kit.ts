@@ -3,7 +3,7 @@ import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldContentRef } from '../../../project/world/intent';
 import type { Bounds2 } from '../frontage';
 import { propOf } from './lookup';
-import { measureObject, type ObjectSize } from './measure';
+import { cellSize, measureObject, type ObjectSize } from './measure';
 import { RESERVED, type Reservations } from './reserve';
 import type { Setting } from './spots';
 import { cellKey } from './surfaceMix';
@@ -11,7 +11,7 @@ import type { RegionalInput } from './types';
 
 export interface Kit {
   readonly id: string;
-  readonly file: string;
+  readonly file?: string;
   readonly size: ObjectSize;
 }
 
@@ -22,7 +22,9 @@ export const propsOf = (input: RegionalInput, span: SourceSpan) => {
     const { id, file } = propOf(input.packs, ref, span);
     let found = kits.get(id);
     if (!found) {
-      const size = measureObject(input.objectOf(file), input.intent.block / 1000);
+      const size = file
+        ? measureObject(input.objectOf(file), input.intent.block / 1000)
+        : cellSize(id);
       kits.set(id, (found = { id, file, size }));
     }
     return found;
@@ -30,9 +32,9 @@ export const propsOf = (input: RegionalInput, span: SourceSpan) => {
 };
 
 /** A prop as a thing of this block symbol. */
-export const settingOf = (symbol: string, { id, size }: Kit): Setting => ({
+export const settingOf = (symbol: string, { id, size, file }: Kit): Setting => ({
   block: { symbol, use: { id } },
-  kind: 'prop',
+  kind: file ? 'prop' : 'block',
   support: 'land',
   size,
   behaviour: undefined,

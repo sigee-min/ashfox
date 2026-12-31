@@ -192,6 +192,7 @@ export const sourcesOf = (
   for (const [id, { grid, sources: files }] of structureSources(input))
     sources.set(id, { object: grid, file: files[0]! });
   for (const { use, span } of [...populates, ...ats.filter((b) => b.use.kind !== 'structure')]) {
+    if (use.kind === 'block') continue;
     const kind = use.kind === 'actor' ? 'actor' : 'prop';
     add(use.id, contentOf(input.packs, use, kind, span).object);
   }
@@ -204,7 +205,7 @@ export const sourcesOf = (
 const decorationsOf = (input: RegionalInput, plan: RegionalPlan): ReadonlyMap<string, string> =>
   new Map(
     plan.surfaces.flatMap(({ decoration }) => {
-      if (!decoration) return [];
+      if (!decoration?.source) return [];
       const { use, source } = decoration;
       const pack = input.packs.find((entry) => entry.module.path === use.path);
       const id = pack?.module.exports.find((entry) => entry.name === use.name)?.id;
@@ -239,7 +240,7 @@ export const buildContext = (
   const { blockMeters } = plan.terrain;
   const sources = [...sourcesOf(input, plan)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const id = input.intent.sourcePath;
-  const shared = shareSurfaces(id, surfaces, plan, input.blocks);
+  const shared = shareSurfaces(id, surfaces, plan, input);
   const { layers, ground, albedoOf, materials, kinds } = shared;
   const table = createCellTable(kinds);
   const lamp = kinds[layers.lamp]!;

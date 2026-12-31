@@ -378,6 +378,10 @@ function refreshCasterGeometry(
   }
 }
 
+function publishedCaster(object: ThreePointShadowCaster, trackMotion: boolean) {
+  return trackMotion && dynamicCasters.has(object) ? undefined : pageCasters.get(object);
+}
+
 function snapshotCaster(trackMotion: boolean) {
   const scratch = new THREE.Box3();
   const tempAttrs: (THREE.BufferAttribute | THREE.InterleavedBufferAttribute)[] = [];
@@ -389,7 +393,8 @@ function snapshotCaster(trackMotion: boolean) {
     old: PointCasterSnapshot | undefined,
     change: CasterChange,
   ) => {
-    const page = pageCasters.get(object);
+    // Wind moves local-light silhouettes but the distant sun caches the rest pose.
+    const page = publishedCaster(object, trackMotion);
     if (page) return snapshotPage(object, page, old, scratch, change);
     const knownDynamic = isDynamicPointCaster(object);
     if (!trackMotion && knownDynamic) return movingSunCaster(object, old, change);

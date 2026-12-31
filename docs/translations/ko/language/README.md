@@ -394,13 +394,34 @@ Block contact
 | --- | --- | --- | --- | --- |
 | `boundary` | `{"kind":"enum","values":["solid","transmitting","porous"]}` | false | — | How an adjacent block treats this boundary. |
 
+### `crossed_base`
+
+Two intersecting cutout planes rooted in one voxel
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `surface` | `{"kind":"ref","target":"export"}` | false | — | Surface supplying the material family. |
+| `size` | `{"kind":"number","unit":"texel","min":128,"max":128,"integer":true}` | false | — | Texture side. |
+| `ramp` | `{"kind":"list","of":{"kind":"color"},"minItems":1,"maxItems":16}` | false | — | Pigments from shadow to highlight. |
+| `strokes` | `{"kind":"list","of":{"kind":"record","schema":"paint_stroke"},"minItems":1,"maxItems":512}` | false | — | Silhouette painted in order. |
+
+### `crossed_block`
+
+Walk-through, wind-blown voxel block
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `base` | `{"kind":"ref","target":"export"}` | false | — | Imported crossed_base design. |
+| `ramp` | `{"kind":"list","of":{"kind":"color"},"minItems":1,"maxItems":16}` | true | — | Replace the inherited pigments. |
+| `strokes` | `{"kind":"list","of":{"kind":"record","schema":"paint_stroke"},"minItems":1,"maxItems":512}` | true | — | Replace the inherited silhouette. |
+
 ### `decoration`
 
 decoration { } in an export surface: small detail.
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `use` | `{"kind":"ref","target":"export"}` | false | — | A prop with a model file: small detail on one cell that blocks nothing. Large, solid or moving things go through populate. |
+| `use` | `{"kind":"ref","target":"export"}` | false | — | A crossed block or a model prop: small detail on one cell that blocks nothing. Large, solid or moving things go through populate. |
 | `density` | `{"kind":"number","unit":"plain","min":0,"max":1}` | false | — | Share of the free cells of the surface that carry one. |
 
 ### `district`
@@ -659,7 +680,7 @@ item name { } in an export edge.
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `use` | `{"kind":"ref","target":"export"}` | false | — | The prop to set. |
+| `use` | `{"kind":"ref","target":"export"}` | false | — | The prop or block to set. |
 | `weight` | `{"kind":"number","unit":"plain","min":0,"max":1000}` | false | — | Relative share among the items of the edge rule. |
 
 ### `junction_square`
@@ -788,6 +809,18 @@ Window dressing
 | --- | --- | --- | --- | --- |
 | `plinth_trim` | `{"kind":"bool"}` | true | — | Use the plinth surface for opening trim. |
 
+### `paint_stroke`
+
+Tapered stroke in texture pixels
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `from` | `{"kind":"vec2","unit":"none"}` | false | — | Start point from the upper left. |
+| `to` | `{"kind":"vec2","unit":"none"}` | false | — | End point from the upper left. |
+| `width` | `{"kind":"number","unit":"none","min":1,"max":128,"integer":false}` | false | — | Starting diameter. |
+| `tip` | `{"kind":"number","unit":"none","min":0,"max":128,"integer":false}` | true | `0` | Final diameter. |
+| `ink` | `{"kind":"number","unit":"none","min":0,"max":15,"integer":true}` | false | — | Zero-based ramp index. |
+
 ### `palette_material`
 
 Linear optics and micro-relief
@@ -910,7 +943,7 @@ Props or actors along a path or over a zone. Choose along with exactly one of sp
 | --- | --- | --- | --- | --- |
 | `along` | `{"kind":"ref","target":"local"}` | true | — | Linear target path or plaza; pair with spacing or count. |
 | `in` | `{"kind":"ref","target":"local"}` | true | — | Area target zone; pair with density or count. |
-| `use` | `{"kind":"ref","target":"export"}` | false | — | Pack prop or actor export to scatter or spawn. |
+| `use` | `{"kind":"ref","target":"export"}` | false | — | Pack block, prop or actor export to scatter or spawn. |
 | `spacing` | `{"kind":"number","unit":"block","min":1,"max":4096}` | true | — | Distance between items in blocks or metres; use only with along. |
 | `density` | `{"kind":"number","unit":"plain","min":0,"max":1}` | true | — | Share of area to fill, above 0 up to 1; use only with in. |
 | `count` | `{"kind":"number","integer":true,"unit":"plain","min":1,"max":100000}` | true | — | Exact whole number of items, from 1 to 100000. |

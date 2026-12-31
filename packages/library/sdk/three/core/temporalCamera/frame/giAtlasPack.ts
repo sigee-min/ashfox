@@ -38,9 +38,98 @@ void main() {
 }
 `;
 
-const GI_VERT_PARS = /* glsl */ `
+const GI_VARYINGS = /* glsl */ `
 varying vec3 vAshfoxGiWorldPos;
+#ifdef ASHFOX_PLANTS
+flat varying vec3 vAshfoxGiWorldNormal;
+varying vec3 vAshfoxPlantGi;
+#else
 varying vec3 vAshfoxGiWorldNormal;
+#endif
+`;
+
+const GI_SAMPLER = /* glsl */ `
+uniform vec4 uAshfoxGiGrid;
+uniform sampler2D uAshfoxGiPacked;
+uniform vec2 uAshfoxGiAtlasSize;
+uniform float uAshfoxGiReady;
+uniform float uAshfoxGiRadianceDecode;
+
+uniform vec4 uAshfoxGiOrigin;
+uniform mat4 uAshfoxGiInvWorld;
+uniform vec4 uAshfoxGiBrickKeys[${GI_MAX_BRICKS}];
+vec3 ashfoxGiCell(vec3 worldPos, vec3 worldNormal) {
+  float scale = max(uAshfoxGiGrid.z, 1e-4);
+#ifdef ASHFOX_PLANTS
+  vec3 offsetPos = worldPos + worldNormal;
+#else
+  float nLen = length(worldNormal);
+  vec3 nW = nLen > 1e-4 ? worldNormal / nLen : vec3(0.0, 1.0, 0.0);
+  // Offset receiver position slightly outward along world normal to sample front-side air cell.
+  vec3 offsetPos = worldPos + nW * (scale * 0.5);
+#endif
+  vec3 localPos = (uAshfoxGiInvWorld * vec4(offsetPos, 1.0)).xyz;
+  return (localPos - uAshfoxGiOrigin.xyz) / scale;
+}
+float ashfoxGiSlot(vec3 brickF) {
+  int count = int(uAshfoxGiOrigin.w + 0.5);
+  for (int i = 0; i < ${GI_MAX_BRICKS}; i++) {
+    if (i >= count) break;
+    vec4 entry = uAshfoxGiBrickKeys[i];
+    vec3 d = entry.xyz - brickF;
+    if (dot(d, d) < 0.25) return entry.w;
+  }
+  return -1.0;
+}
+vec4 ashfoxSampleVoxelGi(vec3 worldPos, vec3 worldNormal) {
+  float core = max(uAshfoxGiGrid.x, 1.0);
+  vec3 cellF = ashfoxGiCell(worldPos, worldNormal);
+  vec3 brickF = floor(cellF / core);
+  float slot = ashfoxGiSlot(brickF);
+  if (slot < -0.5) return vec4(0.0);
+  float halo = max(uAshfoxGiGrid.y, 0.0);
+  float stride = core + halo * 2.0;
+  float cols = max(uAshfoxGiGrid.w, 1.0);
+  vec2 tile = vec2(mod(slot, cols) * stride * stride, floor(slot / cols) * stride);
+  // Filter in the halo, retaining the nearest sample for an empty neighbourhood.
+  vec3 p = (cellF - brickF * core) + halo - vec3(0.5);
+  vec3 b0 = floor(p);
+  vec3 f = clamp(p - b0, vec3(0.0), vec3(1.0));
+  vec3 nearest = floor(cellF - brickF * core) + halo;
+  vec4 center = vec4(0.0);
+  vec3 radSum = vec3(0.0);
+  float wSum = 0.0;
+  for (int oz = 0; oz < 2; oz++) {
+    float wz = oz == 0 ? (1.0 - f.z) : f.z;
+    if (wz == 0.0) continue;
+    for (int oy = 0; oy < 2; oy++) {
+      float wy = oy == 0 ? (1.0 - f.y) : f.y;
+      if (wy == 0.0) continue;
+      for (int ox = 0; ox < 2; ox++) {
+        float wx = ox == 0 ? (1.0 - f.x) : f.x;
+        vec3 cell = b0 + vec3(float(ox), float(oy), float(oz));
+        if (wx == 0.0 || any(lessThan(cell, vec3(0.0))) || any(greaterThanEqual(cell, vec3(stride)))) continue;
+        vec2 tc = tile + vec2(cell.y * stride + cell.x, cell.z);
+        if (any(greaterThanEqual(tc, uAshfoxGiAtlasSize))) continue;
+        vec4 s = texelFetch(uAshfoxGiPacked, ivec2(tc), 0);
+        s.rgb *= uAshfoxGiRadianceDecode;
+        if (all(equal(cell, nearest))) center = s;
+        float w = wx * wy * wz * clamp(s.a, 0.0, 1.0);
+        radSum += s.rgb * w;
+        wSum += w;
+      }
+    }
+  }
+  return wSum > 1e-4 ? vec4(radSum / wSum, 1.0) : center;
+}
+`;
+
+const GI_FRAG_PARS = GI_VARYINGS + GI_SAMPLER;
+const GI_VERT_PARS = /* glsl */ `
+${GI_VARYINGS}
+#ifdef ASHFOX_PLANTS
+${GI_SAMPLER}
+#endif
 `;
 
 const GI_VERT_BODY = /* glsl */ `
@@ -52,84 +141,30 @@ const GI_VERT_BODY = /* glsl */ `
   vAshfoxGiWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
   vAshfoxGiWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
 #endif
-`;
-
-const GI_FRAG_PARS = /* glsl */ `
-varying vec3 vAshfoxGiWorldPos;
-varying vec3 vAshfoxGiWorldNormal;
-uniform sampler2D uAshfoxGiPacked;
-uniform vec2 uAshfoxGiAtlasSize;
-uniform float uAshfoxGiReady;
-uniform float uAshfoxGiRadianceDecode;
-uniform vec4 uAshfoxGiGrid;
-uniform vec4 uAshfoxGiOrigin;
-uniform mat4 uAshfoxGiInvWorld;
-uniform vec4 uAshfoxGiBrickKeys[${GI_MAX_BRICKS}];
-vec4 ashfoxFetchGiCell(float slot, vec3 cell, float stride, float cols) {
-  if (cell.x < 0.0 || cell.y < 0.0 || cell.z < 0.0 || cell.x >= stride || cell.y >= stride || cell.z >= stride) {
-    return vec4(0.0);
+#ifdef ASHFOX_PLANTS
+  // Every vertex of a pulled face has the same outward sampling offset.
+  vAshfoxGiWorldNormal *= max(uAshfoxGiGrid.z, 1e-4) * 0.5;
+  vAshfoxPlantGi = vec3(0.0);
+  if (uv1.y > 0.5 && uAshfoxGiReady > 0.5) {
+    vec3 plane = vAshfoxGiWorldNormal;
+    plane.y = -dot(plane.xz, voxelTipShift);
+    float side = dot(plane, cameraPosition - vAshfoxGiWorldPos) < 0.0 ? -1.0 : 1.0;
+    vec4 gi = ashfoxSampleVoxelGi(vAshfoxGiWorldPos, side * vAshfoxGiWorldNormal);
+    vAshfoxPlantGi = gi.rgb * gi.a;
   }
-  float sliceW = stride * stride;
-  float col = mod(slot, cols);
-  float row = floor(slot / cols);
-  vec2 tc = vec2(col * sliceW + cell.y * stride + cell.x, row * stride + cell.z);
-  if (tc.x < 0.0 || tc.x >= uAshfoxGiAtlasSize.x || tc.y < 0.0 || tc.y >= uAshfoxGiAtlasSize.y) {
-    return vec4(0.0);
-  }
-  vec4 s = texture2D(uAshfoxGiPacked, (tc + vec2(0.5)) / max(uAshfoxGiAtlasSize, vec2(1.0)));
-  return vec4(s.rgb * uAshfoxGiRadianceDecode, s.a);
-}
-vec4 ashfoxSampleVoxelGi(vec3 worldPos, vec3 worldNormal) {
-  int count = int(uAshfoxGiOrigin.w + 0.5);
-  if (uAshfoxGiReady <= 0.5 || count <= 0) return vec4(0.0);
-  float core = max(uAshfoxGiGrid.x, 1.0);
-  float halo = max(uAshfoxGiGrid.y, 0.0);
-  float stride = core + halo * 2.0;
-  float scale = max(uAshfoxGiGrid.z, 1e-4);
-  float cols = max(uAshfoxGiGrid.w, 1.0);
-  float nLen = length(worldNormal);
-  vec3 nW = nLen > 1e-4 ? worldNormal / nLen : vec3(0.0, 1.0, 0.0);
-  // Offset receiver position slightly outward along world normal to sample front-side air cell.
-  vec3 offsetPos = worldPos + nW * (scale * 0.5);
-  vec3 localPos = (uAshfoxGiInvWorld * vec4(offsetPos, 1.0)).xyz;
-  vec3 cellF = (localPos - uAshfoxGiOrigin.xyz) / scale;
-  vec3 brickF = floor(cellF / core);
-  float slot = -1.0;
-  for (int i = 0; i < ${GI_MAX_BRICKS}; i++) {
-    if (i >= count) break;
-    vec4 entry = uAshfoxGiBrickKeys[i];
-    vec3 d = entry.xyz - brickF;
-    if (dot(d, d) < 0.25) {
-      slot = entry.w;
-      break;
-    }
-  }
-  if (slot < -0.5) return vec4(0.0);
-  // Opacity-weighted trilinear filter over the brick's haloed cell neighborhood (zero wall bleed).
-  vec3 p = (cellF - brickF * core) + halo - vec3(0.5);
-  vec3 b0 = floor(p);
-  vec3 f = clamp(p - b0, vec3(0.0), vec3(1.0));
-  vec3 radSum = vec3(0.0);
-  float wSum = 0.0;
-  for (int oz = 0; oz < 2; oz++) {
-    float wz = oz == 0 ? (1.0 - f.z) : f.z;
-    for (int oy = 0; oy < 2; oy++) {
-      float wy = oy == 0 ? (1.0 - f.y) : f.y;
-      for (int ox = 0; ox < 2; ox++) {
-        float wx = ox == 0 ? (1.0 - f.x) : f.x;
-        vec4 s = ashfoxFetchGiCell(slot, b0 + vec3(float(ox), float(oy), float(oz)), stride, cols);
-        float w = wx * wy * wz * clamp(s.a, 0.0, 1.0);
-        radSum += s.rgb * w;
-        wSum += w;
-      }
-    }
-  }
-  return wSum > 1e-4 ? vec4(radSum / wSum, 1.0) : ashfoxFetchGiCell(slot, floor(cellF - brickF * core) + halo, stride, cols);
-}
+#endif
 `;
 
 const GI_INDIRECT_BODY = /* glsl */ `
 #include <lights_fragment_end>
+#ifdef ASHFOX_ROOM_LIGHT
+if (ashfoxFaceSky > 0.0 && (ashfoxRoom == 0 || ashfoxRoomWeight < 1.0))
+#endif
+#ifdef ASHFOX_PLANTS
+if (ashfoxPlant) {
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * vAshfoxPlantGi;
+} else
+#endif
 if (uAshfoxGiReady > 0.5) {
   vec4 ashfoxGi = ashfoxSampleVoxelGi(vAshfoxGiWorldPos, vAshfoxGiWorldNormal);
   reflectedLight.indirectDiffuse += diffuseColor.rgb * ashfoxGi.rgb * ashfoxGi.a;

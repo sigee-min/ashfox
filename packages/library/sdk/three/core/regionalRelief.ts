@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 
+import type { RegionalLayer } from '../../spec/regionalIndex';
 import { getArraySurface } from './arraySurface';
 import { cloneSharingUserData } from './helpers';
 
@@ -15,10 +16,58 @@ export type RegionalUniformsOf = (
   material: THREE.Material,
 ) => Record<string, THREE.IUniform | undefined> | undefined;
 
+export const regionalLayerReach = (layer: RegionalLayer): number =>
+  layer.reliefDepthM > 0 && layer.reliefSteps > 0 ? layer.reliefFadeEndM : 0;
+
+/** A page keeps one mesh and one shadow caster across both programs. */
+function bindReliefPage(
+  pages: Set<() => void>,
+  eye: THREE.Vector3,
+  near: (bounds: THREE.Box3, limit: number) => boolean,
+  mesh: THREE.Mesh,
+  close: THREE.Material,
+  far: THREE.Material,
+  plants: boolean,
+) {
+  const closest = new THREE.Vector3();
+  const bounds = new THREE.Box3();
+  let limit = 0;
+  const select = () => {
+    // Three sorts material IDs before distance. Draw opaque pages first,
+    // then masked terrain from the eye out, including pages without relief.
+    if (plants) mesh.renderOrder = 1 + bounds.clampPoint(eye, closest).distanceToSquared(eye);
+    const material = near(bounds, limit) ? close : far;
+    if (mesh.material !== material) mesh.material = material;
+  };
+  const release = () => {
+    pages.delete(select);
+    close.removeEventListener('dispose', release);
+    far.removeEventListener('dispose', release);
+    if (far !== close) (mesh.material === close ? far : close).dispose();
+  };
+  close.addEventListener('dispose', release);
+  far.addEventListener('dispose', release);
+  return (reach: number) => {
+    mesh.updateWorldMatrix(true, false);
+    bounds.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld);
+    limit = reach;
+    pages.add(select);
+    select();
+  };
+}
+
 export const createRegionalRelief = (uniformsOf: RegionalUniformsOf) => {
   const eye = new THREE.Vector3();
   const beyond = new Map<THREE.Material, number | undefined>();
+  const pages = new Set<() => void>();
+  const closest = new THREE.Vector3();
   let fadeEnd = Infinity;
+  const near = (bounds: THREE.Box3, end = fadeEnd) =>
+    end > 0 && bounds.clampPoint(eye, closest).distanceToSquared(eye) <= end * end;
+  const drop = (material: THREE.Material) => {
+    material.defines = { ...material.defines, ASHFOX_POM_BEYOND_FADE: 1 };
+    material.needsUpdate = true;
+  };
   return {
     /** A material like `source` before anything is bound to it; the textures are shared. */
     copy: (source: THREE.Material): THREE.Material => cloneSharingUserData(source),
@@ -33,23 +82,38 @@ export const createRegionalRelief = (uniformsOf: RegionalUniformsOf) => {
         material,
         layers?.reduce((end, layer) => Math.max(end, layer.reliefFadeEndM ?? 0), 0),
       );
-      material.defines = { ...material.defines, ASHFOX_POM_BEYOND_FADE: 1 };
+      drop(material);
       material.addEventListener('dispose', () => beyond.delete(material));
-      material.needsUpdate = true;
+    },
+    page(mesh: THREE.Mesh, bind: () => void, plants: boolean) {
+      const spare = this.copy(mesh.material as THREE.Material);
+      bind();
+      const close = mesh.material as THREE.Material;
+      let far = close;
+      if (this.writesDepth(close)) {
+        mesh.material = spare;
+        bind();
+        far = mesh.material as THREE.Material;
+        drop(far);
+        mesh.material = close;
+      } else {
+        spare.dispose();
+        if (!plants) return;
+      }
+      return bindReliefPage(pages, eye, near, mesh, close, far, plants);
     },
     /** The eye, in world space. */
     look(from: THREE.Vector3): void {
-      eye.copy(from);
       fadeEnd = beyond.size ? 0 : Infinity;
       for (const [material, limit] of beyond) {
         const end = limit ?? uniformsOf(material)?.uAshfoxPomFadeEnd?.value;
         fadeEnd = Math.max(fadeEnd, end ?? Infinity);
       }
+      if (eye.equals(from)) return;
+      eye.copy(from);
+      for (const select of pages) select();
     },
-    /** Whether relief may show on anything inside the world space box. */
-    near(box: THREE.Box3): boolean {
-      return box.distanceToPoint(eye) <= fadeEnd;
-    },
+    near,
   };
 };
 

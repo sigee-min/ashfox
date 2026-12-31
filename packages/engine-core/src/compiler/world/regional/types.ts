@@ -12,7 +12,6 @@ import type {
   WorldActorBehaviour,
   WorldAmbienceRule,
   WorldBlockIntent,
-  WorldContentRef,
   WorldDecoration,
   WorldIntent,
   WorldPack,
@@ -127,7 +126,7 @@ export interface PlacedObject {
   readonly cell?: { readonly id: string; readonly state: number };
   readonly binding: ResolvedSupport;
   readonly id: string;
-  readonly kind: 'prop' | 'actor';
+  readonly kind: 'prop' | 'actor' | 'block';
   readonly blockSymbol: string;
   readonly packId: string;
   readonly origin: WalkCell;
@@ -207,13 +206,10 @@ export interface TileColumns {
 }
 
 /** The decorations of one kind in one tile: column indices and quarter turns. */
-export interface DecorationGroup {
-  readonly use: WorldContentRef;
-  /** The model file of the prop. */
-  readonly source: string;
+export type DecorationGroup = WorldDecoration & {
   readonly cells: Uint32Array;
   readonly turns: Uint8Array;
-}
+};
 
 /** A flying group: it wheels round `home` within `radius`, at one altitude in every tile. */
 export interface FlightGroup {

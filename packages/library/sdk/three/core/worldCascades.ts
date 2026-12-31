@@ -9,6 +9,7 @@ import {
 import { createShadowCasterIndex } from './shadowCasters';
 import { refreshWorldTransform } from './worldFrame';
 
+export const distantSunViews = new WeakSet<THREE.Camera>();
 const sunRevisions = new WeakMap<THREE.DirectionalLightShadow, number>();
 
 export function sunDepthRevision(shadow: THREE.DirectionalLightShadow): number {
@@ -204,7 +205,10 @@ export class WorldCascades {
     for (const light of csm.lights) this.splits.push(new SunSplit(light));
     const near = csm.lights[0]!.shadow;
     const update = near.updateMatrices.bind(near);
-    for (const split of this.splits.slice(1)) split.light.shadow.autoUpdate = !renderer;
+    for (const split of this.splits.slice(1)) {
+      distantSunViews.add(split.light.shadow.camera);
+      split.light.shadow.autoUpdate = !renderer;
+    }
     // At this point Three has updated the whole scene, including animated casters,
     // and has a live render state. Finish far maps before it binds the light uniforms.
     near.updateMatrices = (light) => {

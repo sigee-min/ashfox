@@ -43,6 +43,7 @@ export type { CompiledObject };
 const recordModulesOf = (packs: readonly RegionalPack[]): readonly string[] =>
   packs.flatMap(({ content }) =>
     Object.values(content).flatMap((entry) => {
+      if (entry.kind === 'block') return [entry.file];
       if (entry.kind === 'surface') return entry.layers.map((layer) => layer.block.path);
       return entry.kind === 'audio' ? entry.rules.map((rule) => rule.preset.path) : [];
     }),

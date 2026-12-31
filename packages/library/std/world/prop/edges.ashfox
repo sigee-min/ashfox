@@ -2,6 +2,7 @@ ashfox 1
 module edges {
   import "std/world/prop/garden" as garden;
   import "std/world/prop/countryside" as country;
+  import "std/world/block/vegetation" as herbs;
 
   export prop bracket = "std/asset/street/wall_lantern";
   export prop arm_post = "std/asset/street/arm_post";
@@ -37,18 +38,18 @@ module edges {
   export edge undergrowth {
     at = [verge, stair_foot, terrace]; side = both; density = 0.68; group = (2, 4);
     order = mixed; attach = ground; clear = 0b;
-    item tuft { use = country.tuft; weight = 6; }
+    item tuft { use = herbs.short_grass; weight = 6; }
     item thicket { use = garden.shrub; weight = 1; }
     item stone { use = country.boulder; weight = 1; }
-    item bed { use = garden.bed; weight = 1; }
-    item flowers { use = country.flowers; weight = 2; }
+    item bed { use = herbs.flower_border; weight = 1; }
+    item flowers { use = herbs.wildflowers; weight = 2; }
   }
 
   export edge beds {
     at = [wall_foot, stair_foot, terrace, verge]; side = both; density = 0.68; group = (2, 4);
     order = mixed; attach = ground; clear = 0b;
-    item flowers { use = garden.bed; weight = 6; }
-    item scatter { use = country.flowers; weight = 2; }
+    item flowers { use = herbs.flower_border; weight = 6; }
+    item scatter { use = herbs.wildflowers; weight = 2; }
     item hedge { use = garden.hedge; weight = 1; }
   }
 
@@ -143,7 +144,7 @@ module edges {
     at = [verge, lot]; side = both; density = 0.95;
     order = even; attach = ground; clear = 0b;
     item hedge { use = garden.hedge; weight = 1; }
-    item flowers { use = garden.bed; weight = 2; }
+    item flowers { use = herbs.flower_border; weight = 2; }
   }
 
   export edge seats {

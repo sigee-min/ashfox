@@ -44,6 +44,7 @@ export interface RegionalLayers {
 
 /** The ground of the plan as the tiles read it. */
 export interface RegionalGround {
+  readonly plants: ReadonlyMap<string, number>;
   /** By index of `plan.surfaces` and of its layer. */
   readonly skins: readonly (readonly GroundSkin[])[];
   /** Ids of `plan.surfaces`, which paving cells name. */
@@ -228,6 +229,7 @@ export type PackedColumns = Omit<Columns, 'solids' | 'media'> & {
 
 /** Everything a finest tile is built from: its padded columns and what stands in them. */
 export interface LeafInput<C = Columns> {
+  readonly plants?: readonly (readonly [string, number, number, number])[];
   readonly tx: number;
   readonly tz: number;
   readonly columns: C;

@@ -296,7 +296,7 @@ class RegionalWorld {
   private readonly clock = new WorldFrameClock();
   private readonly sunElevation: { value: number };
   private skyFill?: SkyBounce;
-  private readonly wind = { x: 0, z: 0 };
+  private readonly wind = { x: 0, y: 0, z: 0 };
   private readonly failures: { label: string; error: unknown }[] = [];
 
   private readonly eye: [number, number] = [0, 0];
@@ -686,21 +686,26 @@ class RegionalWorld {
               this.weather.markOcclusionDirty();
             },
             (name, indices) => this.textures.layers(name, indices, this.life.signal),
-            (mesh, bind) => {
-              bindWorldRootPom(
-                mesh,
-                root,
-                { quality: this.quality, sunElevation: this.sunElevation },
-                [mesh],
-              );
-              // Atmosphere variants must capture the page vertex inputs in their base hook.
-              bind();
-              this.atmosphere?.prepareRoot(mesh, [mesh]);
+            (mesh, bind, kind) => {
+              const prepare = () => {
+                bindWorldRootPom(
+                  mesh,
+                  root,
+                  { quality: this.quality, sunElevation: this.sunElevation },
+                  [mesh],
+                );
+                // Atmosphere variants must capture the page vertex inputs in their base hook.
+                bind();
+                this.atmosphere?.prepareRoot(mesh, [mesh]);
+              };
+              if (kind !== 'pane') return this.draw.relief.page(mesh, prepare, kind === 'plants');
+              prepare();
             },
             () => this.voxelSight(),
             () => this.stream.coverage(),
             this.models,
             (cover) => this.draw.publishFragments(cover),
+            { voxelTime: this.clock, voxelWind: { value: this.wind } },
             blocks.flat(),
           ),
         ),

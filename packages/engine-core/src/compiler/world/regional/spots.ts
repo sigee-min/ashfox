@@ -7,13 +7,13 @@ import type { CardinalDir } from '../access';
 import type { Bounds2 } from '../frontage';
 import { berthLevel, hullOf, type Spot } from './berths';
 import { contentOf } from './lookup';
-import { hangingOf, measureObject, turned, type Hull, type ObjectSize } from './measure';
+import { cellSize, hangingOf, measureObject, turned, type Hull, type ObjectSize } from './measure';
 import { hang, RESERVED, reservedPatch, waterSide, type Reservations } from './reserve';
 import { RegionalFailure, type RegionalInput, type PlacedObject, type Support } from './types';
 
 export interface PopulateItem {
   readonly block: WorldBlockIntent<'populate'>;
-  readonly kind: 'prop' | 'actor';
+  readonly kind: PlacedObject['kind'];
   readonly support: Support;
   readonly size: ObjectSize;
   readonly behaviour?: WorldActorBehaviour;
@@ -25,7 +25,10 @@ export interface PopulateItem {
 
 /** What of an item says where it may stand; a prop of an edge rule states no more. */
 export type Setting = Pick<PopulateItem, 'kind' | 'support' | 'size' | 'behaviour' | 'hulls'> & {
-  readonly block: { readonly symbol: string; readonly use: { readonly id: string } };
+  readonly block: {
+    readonly symbol: string;
+    readonly use: { readonly id: string };
+  };
 };
 
 export function objectItem<B extends WorldBlockIntent<'at'> | WorldBlockIntent<'populate'>>(
@@ -33,17 +36,18 @@ export function objectItem<B extends WorldBlockIntent<'at'> | WorldBlockIntent<'
   block: B,
   support: Support,
 ) {
-  const kind = block.use.kind === 'actor' ? 'actor' : 'prop';
-  const content = contentOf(input.packs, block.use, kind, block.span);
-  const source = input.objectOf(content.object);
-  const size = measureObject(source, input.intent.block / 1000);
+  const kind = block.use.kind === 'actor' ? 'actor' : block.use.kind === 'block' ? 'block' : 'prop';
+  const content =
+    kind === 'block' ? undefined : contentOf(input.packs, block.use, kind, block.span);
+  const source = content && input.objectOf(content.object);
+  const size = source ? measureObject(source, input.intent.block / 1000) : cellSize(block.use.id);
   if (size.cell && (kind === 'actor' || support === 'water'))
     throw new RegionalFailure({
       code: 'world.invalid-placement',
       message: 'A grid fixture requires a supported prop cell.',
       span: block.span,
     });
-  const behaviour = content.kind === 'actor' ? content.behaviour : undefined;
+  const behaviour = content?.kind === 'actor' ? content.behaviour : undefined;
   return { source, item: { block, kind, support, size, behaviour } as const };
 }
 

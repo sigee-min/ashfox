@@ -2,7 +2,7 @@ ashfox 1
 // Terrain presets with their ground. Landforms are placed for a terrain of (256m, 256m).
 module landscapes {
   import "std/world/surface/terrain" as natural;
-  import "std/world/prop/countryside" as plants;
+  import "std/world/block/vegetation" as plants;
 
   // Ground of the terrains. Each surface is one role: top, soil, rock, shore or bed.
 
@@ -12,7 +12,7 @@ module landscapes {
     layer grass { block = natural.GrassTopSurface; weight = 14; }
     layer moss { block = natural.MossSurface; weight = 3; }
     layer heath { block = natural.TundraLichenSurface; weight = 1; }
-    decoration { use = plants.tuft; density = 0.1; }
+    decoration { use = plants.short_grass; density = 0.1; }
   }
   export surface earth {
     layer dirt { block = natural.DirtSurface; weight = 1; }

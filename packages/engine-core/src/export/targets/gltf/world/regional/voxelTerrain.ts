@@ -71,6 +71,28 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
   };
 }
 
+function installPlants(
+  section: ReturnType<typeof voxelSection>,
+  cells: NonNullable<LeafInput['plants']>,
+  layers: RegionalContext['ground']['plants'],
+) {
+  const plants = new Map<string, CellState[]>();
+  for (const [block, x, y, z] of cells) {
+    let stack = plants.get(block);
+    if (!stack) plants.set(block, (stack = []));
+    section.column(x, z, y, y + 1, stack, () => {
+      const layer = layers.get(block);
+      if (layer === undefined) throw new Error(`Unbound crossed block ${block}`);
+      const material = section.material({ block, layer, albedo: [0, 0, 0] });
+      return {
+        collision: section.collision({ material: block, flags: 0, standable: false }),
+        transmission: section.transmission(1),
+        boxes: [{ low: [0, 0, 0], high: [1, 1, 1], faces: Array(6).fill([material, 0, 1]) }],
+      };
+    });
+  }
+}
+
 function groundLight(volume: LocalVolume, { tx, tz, columns: { side } }: LeafInput) {
   return ([bx, by, bz]: readonly [number, number, number]) => {
     const bottom = by * 32;
@@ -164,6 +186,7 @@ export function voxelTerrain(
     }
   const owned = new Set(input.owned);
   const blocks = installCells(section, input.placements, owned);
+  installPlants(section, input.plants ?? [], context.ground.plants);
   const placements = input.placements
     .filter((p) => owned.has(p.id) && p.kind === 'structure')
     .map((p) => ({

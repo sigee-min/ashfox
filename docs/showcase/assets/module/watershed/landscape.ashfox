@@ -2,14 +2,14 @@ ashfox 1
 module watershed {
   import "std/world/terrain/landscapes" as land;
   import "std/world/surface/terrain" as ground;
-  import "std/world/prop/countryside" as plants;
+  import "std/world/block/vegetation" as plants;
 
   export surface heath {
     patch = 7b;
     layer grass { block = ground.GrassTopSurface; weight = 12; }
     layer moss { block = ground.MossSurface; weight = 3; }
     layer lichen { block = ground.TundraLichenSurface; weight = 2; }
-    decoration { use = plants.tuft; density = 0.045; }
+    decoration { use = plants.short_grass; density = 0.045; }
   }
   export surface shingle {
     patch = 4b;

@@ -74,8 +74,11 @@ leaf uses the fixed table [0.5] so neighbours across tiles agree. Direct callers
 of `Mesher::mesh` must supply matching dictionaries. The projection worker
 collects foreign facing ranks in reusable worker scratch and remaps touching
 rectangles while clipping. Water sheets remain in the water section and leave
-the terrain surface exposed. Voxel leaves and cutout blocks use rule one. Instanced
-flora and anchored models remain outside the brick grid.
+the terrain surface exposed. Structure cutouts and crossed terrain blocks use rule one. Linking a terrain
+palette marks the latter with UV bit 6 in memory. Each occupies one selectable,
+light-transmitting cell with no collision or support. Its two unmerged negative
+X and Z unit records select diagonal planes in the ground span. Both sides use
+the same layer. Anchored models remain outside the brick grid.
 
 ## Placement and seams
 

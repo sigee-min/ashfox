@@ -4,6 +4,7 @@ world watershed_frontier {
   import "std/world/surface/paths" as paths;
   import "std/world/surface/masonry" as masonry;
   import "std/world/prop/countryside" as trees;
+  import "std/world/block/vegetation" as herbs;
   import "std/world/actor/folk" as folk;
   import "std/world/audio/beds" as beds;
   import "../module/harbor/theme.ashfox" as town;
@@ -62,7 +63,7 @@ world watershed_frontier {
   populate apples { in = meadow; use = trees.fruit_tree; count = 9; }
   populate sheep { in = meadow; use = folk.sheep; count = 11; }
   populate hedge { in = meadow; use = trees.oak; count = 20; }
-  populate flowers { in = meadow; use = trees.flowers; count = 51; }
+  populate flowers { in = meadow; use = herbs.wildflowers; count = 51; }
 
   // The fruit trees frame an open stretch of the lower tread.
   zone low_row { on = ground; scale = small; density = paths.woodland; size = (9b, 12b); at = (60b, -40b); frame = terrain; }
@@ -80,7 +81,7 @@ world watershed_frontier {
 
   zone copse { on = ground; scale = small; density = paths.woodland; size = (83b, 72b); at = (-115b, 91b); frame = terrain; }
   populate oaks { in = copse; use = trees.oak; count = 21; }
-  populate pasture { in = copse; use = trees.flowers; count = 26; }
+  populate pasture { in = copse; use = herbs.wildflowers; count = 26; }
 
   zone headland { on = ground; scale = small; density = paths.woodland; size = (79b, 76b); at = (-106b, 165b); frame = terrain; }
   populate windbreak { in = headland; use = trees.pine; count = 18; }

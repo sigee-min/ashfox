@@ -1,4 +1,4 @@
-import type { RegionalVoxelDirectory } from './regionalIndex';
+import type { RegionalVoxelDirectory, RegionalLayer } from './regionalIndex';
 import {
   checkVoxel,
   regionalVoxelSection,
@@ -113,6 +113,7 @@ function voxelPalette(
   d: RegionalVoxelDirectory,
   base: number,
   first: number,
+  surfaces: readonly RegionalLayer[],
   visit?: VoxelPaletteVisitor,
 ) {
   const id = voxelResult(voxelInput(abi, data).palette(base, first));
@@ -130,7 +131,10 @@ function voxelPalette(
     const material = d.materials[rows[i * 3]!]!,
       rule = rows[i * 3 + 2]!;
     checkVoxel(material && rows[i * 3 + 1]! < d.uv.length);
-    if (rule <= 1 && material.layer != null) layers.add(material.layer);
+    if (rule <= 1 && material.layer != null) {
+      checkVoxel((!d.size && rule === 1) === !!surfaces[material.layer]?.plantBounds);
+      layers.add(material.layer);
+    }
     checkVoxel(
       rule === 0xffffffff
         ? d.size !== undefined
@@ -188,32 +192,34 @@ function voxelCarriers(trim: VoxelTrimTables) {
 function readVoxelRecords(
   abi: VoxelRecordAbi,
   input: VoxelInput & { verifyPages?: string },
-  layers: number,
+  layers: readonly RegionalLayer[],
   tile?: VoxelTileBounds,
   base = 0,
   visit?: VoxelPaletteVisitor,
 ) {
-  const section = regionalVoxelSection(input, layers, !!tile);
+  const section = regionalVoxelSection(input, layers.length, !!tile);
   const { directory: d, slice } = section;
   const palettes = new Map<number, ReturnType<typeof voxelPalette>>();
   const checked = new Set<number>();
   const carriers = voxelCarriers(section.trim);
   const edge = (n: number) => Math.min(16, Math.max(0, n));
+  const originX = tile ? tile.x * tile.side : 0;
+  const originZ = tile ? tile.z * tile.side : 0;
   // A ground section starts with the fixed world half-tick table.
   let dictionary = tile ? -2 : -1;
   for (const [i, { at, palette, grid }] of d.bricks.entries()) {
     let row = palettes.get(palette);
     if (!row) {
-      row = voxelPalette(abi, slice(palette), d, base, dictionary, visit);
-      dictionary = row.id;
+      row = voxelPalette(abi, slice(palette), d, base, dictionary, layers, visit);
+      if (!tile) dictionary = row.id;
       palettes.set(palette, row);
     }
     if (input.selected?.has(i) === false) continue;
     const x = 16 * at[0],
       y = 16 * at[1],
       z = 16 * at[2];
-    const dx = tile ? tile.x * tile.side - x : -x,
-      dz = tile ? tile.z * tile.side - z : -z;
+    const dx = originX - x,
+      dz = originZ - z;
     // Whole interior bricks often share one bedrock slice and palette.
     if (tile && dx <= 0 && dz <= 0 && dx + tile.side >= 16 && dz + tile.side >= 16) {
       const key = palette * input.data.length + grid;

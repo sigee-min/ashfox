@@ -122,7 +122,14 @@ impl World<'_> {
             return;
         }
         let b = self.blocks[id as usize - 1];
-        if b.mask & mask == 0 {
+        // The full selection ray includes passable crossed blocks. A sweep
+        // or collision ray still sees only the requested physical masks.
+        if b.mask & mask == 0
+            && !(mask == u32::MAX
+                && bounds.min == bounds.max
+                && b.palette
+                    .is_some_and(|p| p.crossed(p.state(b.state).unwrap())))
+        {
             return;
         }
         let mut index = 0;

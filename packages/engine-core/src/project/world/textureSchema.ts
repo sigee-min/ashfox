@@ -11,6 +11,7 @@ import {
   WEATHERING_CLASSES,
 } from '../../../../library/sdk/spec/surface';
 import {
+  T_VEC2,
   T_BOOL,
   T_RATIO,
   T_METRE,
@@ -272,6 +273,42 @@ export const textureSchemas = {
       directional: flag('Lay tiles in directional courses.'),
       clay: flag('Use the curved tile cross section.'),
     },
+  ),
+  paint_stroke: modSchema(
+    'paint_stroke',
+    'Tapered stroke in texture pixels',
+    'from = (64, 127); to = (48, 32); width = 8; ink = 0;',
+    {
+      from: req(T_VEC2, 'Start point from the upper left.'),
+      to: req(T_VEC2, 'End point from the upper left.'),
+      width: req(scalar(1, 128), 'Starting diameter.'),
+      tip: def(scalar(0, 128), 0, 'Final diameter.'),
+      ink: req(scalar(0, 15, 'none', true), 'Zero-based ramp index.'),
+    },
+    { kinds, name: 'blade' },
+  ),
+  crossed_base: modSchema(
+    'crossed_base',
+    'Two intersecting cutout planes rooted in one voxel',
+    'surface = natural.GrassTopSurface; size = 128px; ramp = [#718c38]; strokes = [{ from = (64,127); to = (48,32); width = 8; ink = 0; }];',
+    {
+      surface: req({ kind: 'ref', target: 'export' }, 'Surface supplying the material family.'),
+      size: req(scalar(128, 128, 'texel', true), 'Texture side.'),
+      ramp: req(lst(T_COLOR, 16, 1), 'Pigments from shadow to highlight.'),
+      strokes: req(lst(rec('paint_stroke'), 512, 1), 'Silhouette painted in order.'),
+    },
+    { kinds, name: 'vegetation' },
+  ),
+  crossed_block: modSchema(
+    'crossed_block',
+    'Walk-through, wind-blown voxel block',
+    'base = plant.vegetation; ramp = [#859532];',
+    {
+      base: req({ kind: 'ref', target: 'export' }, 'Imported crossed_base design.'),
+      ramp: opt(lst(T_COLOR, 16, 1), 'Replace the inherited pigments.'),
+      strokes: opt(lst(rec('paint_stroke'), 512, 1), 'Replace the inherited silhouette.'),
+    },
+    { kinds, name: 'grass' },
   ),
   leaf_cluster: leafCluster,
   texture_layer: layer,

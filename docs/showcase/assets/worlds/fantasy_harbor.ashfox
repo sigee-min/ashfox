@@ -5,6 +5,7 @@ world fantasy_harbor {
   import "std/world/surface/paths" as paths;
   import "std/world/surface/masonry" as masonry;
   import "std/world/prop/countryside" as country;
+  import "std/world/block/vegetation" as herbs;
   import "std/world/actor/folk" as folk;
   import "std/world/audio/beds" as beds;
   import "../module/harbor/theme.ashfox" as harbor;
@@ -51,7 +52,7 @@ world fantasy_harbor {
   populate beacon_lamps { along = cape; use = country.lantern; count = 2; }
   populate market_sacks { along = market; use = country.sacks; spacing = 7b; }
   populate wharf_sacks { along = west_end; use = country.sacks; count = 2; }
-  populate flowers { in = town; use = country.flowers; count = 40; }
+  populate flowers { in = town; use = herbs.wildflowers; count = 40; }
   populate orchard { in = town; use = harbor.orchard; count = 5; }
   populate maples { in = town; use = harbor.maple; count = 3; }
   populate rocks { in = town; use = country.boulder; count = 4; }

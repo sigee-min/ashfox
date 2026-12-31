@@ -12,6 +12,110 @@ use bevy::{
     shader::ShaderRef,
 };
 
+// The shadow phase has no camera lights binding. Supply its own cascade ordinal
+// in the empty prepass group and retain Bevy's mesh and material commands.
+use bevy::ecs::system::{SystemParamItem, lifetimeless::SRes};
+use bevy::pbr::{
+    DrawMesh, LightEntity, RenderMaterialInstances, SetMaterialBindGroup, SetMeshBindGroup,
+    SetPrepassViewBindGroup, Shadow, SpecializedShadowMaterialPipelineCache,
+};
+use bevy::render::{
+    Render, RenderApp, RenderStartup, RenderSystems,
+    render_phase::{
+        AddRenderCommand, DrawFunctions, RenderCommand, RenderCommandResult, SetItemPipeline,
+        TrackedRenderPass,
+    },
+    render_resource::{
+        BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries,
+        BufferInitDescriptor, BufferUsages, PipelineCache, ShaderStages,
+        binding_types::uniform_buffer,
+    },
+    renderer::RenderDevice,
+};
+
+fn wind_layout() -> BindGroupLayoutDescriptor {
+    BindGroupLayoutDescriptor::new(
+        "plant wind",
+        &BindGroupLayoutEntries::single(ShaderStages::VERTEX, uniform_buffer::<u32>(false)),
+    )
+}
+
+#[derive(Resource)]
+struct ShadowWind([BindGroup; 2]);
+
+fn prepare_wind(mut commands: Commands, device: Res<RenderDevice>, cache: Res<PipelineCache>) {
+    let layout = cache.get_bind_group_layout(&wind_layout());
+    commands.insert_resource(ShadowWind([0u32, 1].map(|enabled| {
+        let buffer = device.create_buffer_with_data(&BufferInitDescriptor {
+            label: None,
+            contents: &enabled.to_ne_bytes(),
+            usage: BufferUsages::UNIFORM,
+        });
+        device.create_bind_group(
+            "plant wind",
+            &layout,
+            &BindGroupEntries::single(buffer.as_entire_binding()),
+        )
+    })));
+}
+
+type DrawGroundShadow = (
+    SetItemPipeline,
+    SetPrepassViewBindGroup<0>,
+    ShadowWind,
+    SetMeshBindGroup<2>,
+    SetMaterialBindGroup<3>,
+    DrawMesh,
+);
+
+impl RenderCommand<Shadow> for ShadowWind {
+    type Param = SRes<Self>;
+    type ViewQuery = &'static LightEntity;
+    type ItemQuery = ();
+
+    fn render<'w>(
+        _: &Shadow,
+        light: &LightEntity,
+        _: Option<()>,
+        wind: SystemParamItem<'w, '_, Self::Param>,
+        pass: &mut TrackedRenderPass<'w>,
+    ) -> RenderCommandResult {
+        let near = matches!(
+            light,
+            LightEntity::Directional {
+                cascade_index: 0,
+                ..
+            }
+        );
+        pass.set_bind_group(1, &wind.into_inner().0[usize::from(near)], &[]);
+        RenderCommandResult::Success
+    }
+}
+
+fn ground_shadows(
+    mut pipelines: ResMut<SpecializedShadowMaterialPipelineCache>,
+    materials: Res<RenderMaterialInstances>,
+    draws: Res<DrawFunctions<Shadow>>,
+) {
+    let draw = draws.read().id::<DrawGroundShadow>();
+    for (view, entries) in pipelines.iter_mut() {
+        if view.auxiliary_entity.is_none() {
+            continue;
+        }
+        for (entity, (_, command, depth_only)) in entries.iter_mut() {
+            if !*depth_only
+                && *command != draw
+                && materials
+                    .instances
+                    .get(entity)
+                    .is_some_and(|m| m.asset_id.type_id() == std::any::TypeId::of::<Ground>())
+            {
+                *command = draw;
+            }
+        }
+    }
+}
+
 const SHADER: Handle<Shader> = uuid_handle!("d83b05bf-0865-4f1a-8ee5-c0c07b51ef58");
 pub(super) const ORDINAL: MeshVertexAttribute =
     MeshVertexAttribute::new("Quad", 168028, VertexFormat::Uint32);
@@ -51,7 +155,7 @@ pub type Ground = ExtendedMaterial<RegionalTerrainMaterial, Pages>;
 pub type Pane = ExtendedMaterial<AshfoxGlassMaterial, Pages>;
 
 pub(super) struct Surface {
-    pub(super) terrain: Handle<Ground>,
+    pub(super) terrain: [Handle<Ground>; 2],
     pub(super) solids: [[Handle<Shell>; 2]; 2],
     pub(super) glass: [Handle<Pane>; 2],
 }
@@ -93,9 +197,17 @@ impl Surface {
                     shading,
                 };
                 Surface {
-                    terrain: ecs.resource_mut::<Assets<Ground>>().add(Ground {
-                        base: ground.clone(),
-                        extension: pages(Shading::Ground),
+                    terrain: [false, true].map(|crossed| {
+                        let mut base = ground.clone();
+                        if crossed {
+                            base.base.alpha_mode = AlphaMode::Mask(0.5);
+                            base.base.cull_mode = None;
+                            base.base.double_sided = true;
+                        }
+                        ecs.resource_mut::<Assets<Ground>>().add(Ground {
+                            base,
+                            extension: pages(Shading::Ground),
+                        })
                     }),
                     solids: [Shading::Shell, Shading::Block].map(|mode| {
                         [&base, &mask].map(|value| {
@@ -130,6 +242,15 @@ where
 }
 /// Register the native draw materials during regional plugin setup.
 pub fn install(app: &mut App) {
+    app.sub_app_mut(RenderApp)
+        .add_render_command::<Shadow, DrawGroundShadow>()
+        .add_systems(RenderStartup, prepare_wind)
+        .add_systems(
+            Render,
+            ground_shadows
+                .after(RenderSystems::Specialize)
+                .before(bevy::pbr::queue_shadows),
+        );
     app.add_systems(Last, select_faces);
     super::trim::install(app);
     app.world_mut()
@@ -181,6 +302,23 @@ impl MaterialExtension for Pages {
         }
         if mode == Shading::Ground {
             desc.vertex.shader_defs.push("ASHFOX_GROUND".into());
+            if key
+                .mesh_key
+                .contains(bevy::pbr::MeshPipelineKey::UNCLIPPED_DEPTH_ORTHO)
+            {
+                // Depth-only draws keep Bevy's empty group.
+                if desc.fragment.is_some() {
+                    desc.layout[1] = wind_layout();
+                }
+                desc.vertex.shader_defs.push("ASHFOX_SUN".into());
+            }
+            if desc.vertex.shader_defs.contains(&"PREPASS_PIPELINE".into())
+                && let Some(f) = &mut desc.fragment
+                && f.shader_defs.contains(&"MAY_DISCARD".into())
+            {
+                f.shader = super::material::TERRAIN_SHADER;
+                f.shader_defs.push("ASHFOX_GROUND_DEPTH".into());
+            }
         }
         if matches!(mode, Shading::Shell | Shading::Pane)
             && let Some(fragment) = &mut desc.fragment
@@ -222,13 +360,14 @@ use bevy::{
 struct FacePlane {
     normal: Vec3,
     minimum: f32,
+    crossed: bool,
 }
 
 #[derive(Component)]
 struct CasterRange;
 
 impl FacePlane {
-    fn new(group: usize, yaw: u8) -> Self {
+    fn new(group: usize, yaw: u8, crossed: bool) -> Self {
         let mut normal = Vec3::AXES[group % 6 / 2];
         if group.is_multiple_of(2) {
             normal = -normal;
@@ -238,6 +377,7 @@ impl FacePlane {
         }
         Self {
             normal,
+            crossed,
             minimum: if group.is_multiple_of(2) { -16. } else { 0. },
         }
     }
@@ -273,6 +413,9 @@ fn select_faces(
             let Ok((transform, plane)) = spans.get(id) else {
                 return false;
             };
+            if plane.crossed {
+                return true;
+            }
             let local = transform.affine().inverse();
             let distance = match projection {
                 Projection::Perspective(_) => {
@@ -363,9 +506,10 @@ impl Buckets {
                 .unwrap();
             classes.clear();
             classes.push(std::any::TypeId::of::<FacePlane>());
-            world
-                .entity_mut(id)
-                .insert((FacePlane::new(group, yaw), bevy::light::NotShadowCaster));
+            world.entity_mut(id).insert((
+                FacePlane::new(group, yaw, group == 0 && draw.crossed),
+                bevy::light::NotShadowCaster,
+            ));
         } else if group == GLASS {
             world.entity_mut(id).insert(bevy::light::NotShadowCaster);
         } else {
@@ -385,6 +529,9 @@ impl Buckets {
         let count = draw.counts[group];
         let bucket = self.select(world, count);
         let mut row = world.entity_mut(entity);
+        if group == 0 {
+            row.get_mut::<FacePlane>().unwrap().crossed = draw.crossed;
+        }
         *row.get_mut::<bevy::mesh::MeshTag>().unwrap() = draw.tag(group);
         if let Some(bounds) = draw.bounds(group) {
             row.get_mut::<Aabb>().unwrap().set_if_neq(bounds);

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { regionalLayerReach } from '../regionalRelief';
 import type {
+  RegionalLayer,
   RegionalVoxelDirectory,
   RegionalFragment,
   RegionalArchetype,
@@ -17,6 +19,7 @@ import { verifiedRegionalFile } from '../regionalSource';
 
 type VoxelModels = ReadonlyMap<RegionalFragment, ThreeGltf>;
 interface VoxelTrimSource {
+  reach: number;
   points: THREE.DataTexture;
   triangles: number;
   bounds: THREE.Box3;
@@ -139,6 +142,7 @@ async function voxelTrims(
   tables: VoxelTrimTables,
   models: VoxelModels,
   fragments: readonly RegionalFragment[],
+  layers: readonly RegionalLayer[],
   owner?: readonly [number, number, number],
   design?: RegionalArchetype,
 ) {
@@ -212,7 +216,12 @@ async function voxelTrims(
   }
   const points = new THREE.DataTexture(data, 1024, height, THREE.RGBAFormat, THREE.FloatType);
   points.needsUpdate = true;
-  return { points, triangles: count / 3, bounds, rows };
+  let reach = 0;
+  for (let i = 0; i < k; i += 60) {
+    if (data[i + 15]! < 0) continue;
+    reach = Math.max(reach, regionalLayerReach(layers[data[i + 3]!]!));
+  }
+  return { points, triangles: count / 3, bounds, rows, reach };
 }
 
 class VoxelTrimPlacement {

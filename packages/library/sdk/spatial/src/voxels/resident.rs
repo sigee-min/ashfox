@@ -76,7 +76,7 @@ pub struct Input {
     frames: Arc<Instances>,
     demands: BTreeMap<u64, Vec<Demand>>,
     structures: BTreeMap<usize, Payload>,
-    layers: [usize; 2],
+    layers: [Vec<bool>; 2],
     revision: RegionalRevision,
 }
 pub struct Linked<'a> {
@@ -340,8 +340,13 @@ impl Input {
             structures,
             revision,
             layers: [
-                h.arrays.terrain.layers.len(),
-                h.arrays.archetype.as_ref().map_or(0, |a| a.layers.len()),
+                h.arrays
+                    .terrain
+                    .layers
+                    .iter()
+                    .map(|l| l.plant_bounds.is_some())
+                    .collect(),
+                vec![false; h.arrays.archetype.as_ref().map_or(0, |a| a.layers.len())],
             ],
         })
     }
@@ -355,14 +360,14 @@ impl Input {
         let mut ground = Vec::new();
         let mut sections = BTreeMap::new();
         for (&at, bytes) in &self.structures {
-            let section = data.read(bytes, self.layers[1])?;
+            let section = data.read(bytes, &self.layers[1])?;
             sections.insert(at, section);
         }
         // Sections append their face materials in link order.
         #[cfg(feature = "projection")]
         let block_materials = data.materials.len();
         for (key, payload) in &self.ground {
-            let s = data.read(payload, self.layers[0])?;
+            let s = data.read(payload, &self.layers[0])?;
             ground.push(*key);
             if !payload.directory.bricks.is_empty() {
                 instances.push((s, Placement::decode(&[0; 21])?));

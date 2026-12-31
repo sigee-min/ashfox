@@ -36,6 +36,7 @@ const SHELL_WORDS: usize = 6 * CELLS / 2;
 pub(super) struct Draw {
     /// Index into the arena banks, fixed for the lifetime of this tile.
     pub bank: usize,
+    pub crossed: bool,
     shore: u32,
     end: usize,
     address: u32,
@@ -250,9 +251,12 @@ impl Arena {
         for (i, f) in palette.fractions().iter().enumerate() {
             put(HEADER + 1 + i, f.to_bits())
         }
+        draw.crossed = false;
         for (i, f) in palette.faces().iter().enumerate() {
             let material = *rows.get(f.material as usize).ok_or(Error::Palette)?;
-            if !matches!(f.uv, 0 | 1 | 128) {
+            if f.uv == ashfox_voxel_core::Face::CROSSED {
+                draw.crossed = true;
+            } else if !matches!(f.uv, 0 | 1 | 128) {
                 return Err(Error::Palette);
             }
             let surface = if f.rule > 1 {
@@ -260,9 +264,25 @@ impl Arena {
             } else {
                 material & 255
             };
-            put(FACES + i, surface | f.uv << 31 | (f.uv & 128) << 8);
+            // Anchor phase to the absolute brick, independent of floating-origin shifts.
+            let phase = if f.uv == ashfox_voxel_core::Face::CROSSED {
+                let [x, _, z] = record.key;
+                let radians = (x as f64 * 0.53 + z as f64 * 0.37) * 16.;
+                (radians.rem_euclid(std::f64::consts::TAU) * 2048.) as u32
+            } else {
+                0
+            };
+            put(
+                FACES + i,
+                surface | f.uv << 31 | (f.uv & 192) << 8 | phase << 16,
+            );
         }
-        let (ends, order) = ranges((brick, quads, ends), rows);
+        let (mut ends, order) = ranges((brick, quads, ends), rows);
+        if draw.crossed {
+            // The two diagonals have no rejecting axis. Submit the contiguous terrain once.
+            let count = ends[5];
+            ends[..6].fill(count);
+        }
         draw.counts = std::array::from_fn(|g| {
             // Shadow cascades use the entire contiguous material, never a camera subset.
             let (first_span, last_span) = if g >= CASTERS {
@@ -336,7 +356,9 @@ use crate::regional::{
     world::{CoverFailure, OpenWorld},
 };
 use ashfox_bevy_foundation::regional::TileKey;
-use bevy::prelude::{Commands, DetectChangesMut, Entity, Mut, Visibility, World as Ecs};
+use bevy::prelude::{
+    Commands, DetectChangesMut, Entity, MeshMaterial3d, Mut, Visibility, World as Ecs,
+};
 use std::collections::HashMap;
 
 pub(crate) struct Picture {
@@ -585,12 +607,26 @@ impl Picture {
                     });
                     continue;
                 }
+                if material(group) == 0 {
+                    ecs.get_mut::<MeshMaterial3d<super::voxel_material::Ground>>(id)
+                        .unwrap()
+                        .set_if_neq(MeshMaterial3d(
+                            surface.terrain[draw.crossed as usize].clone(),
+                        ));
+                }
                 self.buckets.update(ecs, id, draw, group, shown);
             } else if shown && draw.counts[group] > 0 {
                 let b = &mut self.buckets;
                 let corners = usize::from(matches!(tile.lighting, Lighting::Ground(_)));
                 *entity = Some(if material(group) == 0 {
-                    b.spawn(ecs, surface.terrain.clone(), tile, draw, group, meters)?
+                    b.spawn(
+                        ecs,
+                        surface.terrain[draw.crossed as usize].clone(),
+                        tile,
+                        draw,
+                        group,
+                        meters,
+                    )?
                 } else if group == GLASS {
                     b.spawn(
                         ecs,

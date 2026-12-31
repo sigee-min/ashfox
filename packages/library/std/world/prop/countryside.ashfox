@@ -7,8 +7,6 @@ module countryside {
   export prop barrel = "std/asset/furniture/barrel";
   export prop sacks = "std/asset/furniture/linen_grain_sacks";
   export prop boulder = "std/asset/nature/natural_boulder";
-  export prop flowers = "std/asset/nature/meadow_flowers";
-  export prop tuft = "std/asset/nature/grass_tuft";
   export prop oak = "std/asset/tree/english_oak";
   export prop birch = "std/asset/tree/silver_birch";
   export prop fruit_tree = "std/asset/tree/orchard_tree";
