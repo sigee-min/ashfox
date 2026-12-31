@@ -27,6 +27,7 @@ import {
   runRegionalJob,
   type RegionalWrite,
   writeRegional,
+  checkRegionalStructures,
   type RegionalContext,
   type RegionalPool,
   type RegionalReport,
@@ -193,6 +194,18 @@ const prepareWorld = async (
     signal,
   };
   return { write, work };
+};
+
+/** The warnings of a world's plan, after its placed structures passed what a build refuses. */
+export const checkWorld = async (
+  world: RegionalWorld,
+  { cache, signal }: Pick<Publication, 'cache' | 'signal'>,
+) => {
+  const jobs = regionalJobs(1, signal);
+  const publication = { delivered: new Set<string>(), cache, jobs: 1, signal };
+  const { write } = await prepareWorld(world, publication, jobs);
+  await checkRegionalStructures(write);
+  return write.plan.warnings;
 };
 
 /** Lays a world out and publishes it under `root`. */

@@ -44,7 +44,7 @@ import {
   type RegionalEncoder,
 } from './arrays';
 import { buildContext } from './context';
-import { planVoxelFaces, voxelStructure } from './voxelStructure';
+import { checkVoxelStructure, planVoxelFaces, voxelStructure } from './voxelStructure';
 import { blockLights, fromPivot } from './designs';
 import { exteriorOf, type Exterior } from './exterior';
 import { externalModel, regionalClusterRuns, structureLayers, type ExternalModel } from './maps';
@@ -486,6 +486,25 @@ function collectProps(
     if (!definitions.has(id)) definitions.set(id, encode());
 }
 
+const structuresOf = (plan: RegionalPlan) =>
+  new Set(plan.zones.flatMap((zone) => zone.structures.map((s) => s.packId)));
+
+/** Refuses the placed structures a build would refuse, with no file encoded. */
+export async function checkRegionalStructures(write: RegionalWrite): Promise<void> {
+  for (const id of [...structuresOf(write.plan)].sort(compareText)) {
+    write.signal?.throwIfAborted();
+    const model = await modelOf(write.archetypeOf, new Map(), id);
+    if (!('structure' in model)) continue;
+    const faces = planVoxelFaces(id, model.structure);
+    // Equal tiles of one structure share a layer, whatever else the array of the world holds.
+    async function* own() {
+      yield faces.tiles;
+    }
+    const { placed } = await archetypeArray(own(), write.input.intent.sourcePath);
+    checkVoxelStructure(model.structure, faces, placed);
+  }
+}
+
 /** Keep shared materials and prop definitions, releasing each building after the census. */
 async function census(
   write: RegionalWrite,
@@ -550,7 +569,7 @@ async function* writeArchetypes(
   ]);
   const planned = [...placed, ...plan.flights].map((item) => item.packId);
   const ids = [...new Set([...planned, ...context.decorations.values()])].sort();
-  const structures = new Set(plan.zones.flatMap((zone) => zone.structures.map((s) => s.packId)));
+  const structures = structuresOf(plan);
   const { array, byKind, byPlacement, own, kinds, props } = await census(
     write,
     context,

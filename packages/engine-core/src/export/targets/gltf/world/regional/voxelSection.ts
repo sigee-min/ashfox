@@ -34,6 +34,23 @@ function dictionary<T>() {
   return { rows, intern };
 }
 
+/** The only owner of face slots. A crown face takes two adjacent ones, open then closed. */
+function facePalette() {
+  const rows: Face[] = [];
+  const keys = new Map<string, number>();
+  function slot(open: Face, closed?: Face) {
+    const pair = closed ? [open, closed] : [open];
+    const key = JSON.stringify(pair);
+    let at = keys.get(key);
+    if (at === undefined) {
+      keys.set(key, (at = rows.length));
+      rows.push(...pair);
+    }
+    return at;
+  }
+  return { rows, slot };
+}
+
 export interface Grid {
   at: Point;
   cells: CellState[];
@@ -63,7 +80,8 @@ function compareBox(a: CellBox, b: CellBox) {
 }
 
 function encodeGrid(grid: Grid, fractions: number[], place: string) {
-  const faces = dictionary<Face>();
+  const faces = facePalette();
+  const slots = new Map<CellBox, number[]>();
   const states = dictionary<CellState>();
   const indices = new Map<CellState, number>();
   const bytes = new Uint8Array(512 + 4096 * 2);
@@ -75,11 +93,10 @@ function encodeGrid(grid: Grid, fractions: number[], place: string) {
       id = states.intern(state) + 1;
       indices.set(state, id);
       for (const box of state.boxes)
-        box.faces.forEach((face, side) => {
-          const key = faces.intern(face);
-          if (box.closed && faces.intern(box.closed[side]!) !== key + 1)
-            throw new Error(`${place} has inconsistent crown materials`);
-        });
+        slots.set(
+          box,
+          box.faces.map((face, side) => faces.slot(face, box.closed?.[side])),
+        );
     }
     bytes[i >> 3] = bytes[i >> 3]! | (1 << (i & 7));
     view.setUint16(512 + i * 2, id, true);
@@ -102,17 +119,19 @@ function encodeGrid(grid: Grid, fractions: number[], place: string) {
         boxes[0]!.low.every((v) => v === 0) &&
         boxes[0]!.high.every((v) => v === 1),
     );
-  return { palette: encodePalette(fractions, faces, states.rows, count), bytes, solid };
+  const palette = encodePalette(fractions, faces.rows, slots, states.rows, count);
+  return { palette, bytes, solid };
 }
 
 function encodePalette(
   fractions: number[],
-  faces: ReturnType<typeof dictionary<Face>>,
+  faces: readonly Face[],
+  slots: ReadonlyMap<CellBox, readonly number[]>,
   states: CellState[],
   count: number,
 ) {
   const palette = new Uint8Array(
-    5 + 4 * fractions.length + 12 * faces.rows.length + 9 * states.length + 18 * count,
+    5 + 4 * fractions.length + 12 * faces.length + 9 * states.length + 18 * count,
   );
   const data = new DataView(palette.buffer);
   let p = 0;
@@ -129,17 +148,18 @@ function encodePalette(
     data.setFloat32(p, n, true);
     p += 4;
   }
-  word(faces.rows.length);
-  faces.rows.forEach((row) => row.forEach(wide));
+  word(faces.length);
+  faces.forEach((row) => row.forEach(wide));
   word(states.length);
   for (const { collision, transmission, boxes } of states) {
     wide(collision);
     wide(transmission);
     palette[p++] = boxes.length;
-    for (const { low, high, faces: rows } of boxes) {
+    for (const box of boxes) {
+      const { low, high } = box;
       for (const n of [...low, ...high])
         palette[p++] = n === 0 ? 0 : n === 1 ? 64 : fractions.indexOf(n) + 1;
-      for (const row of rows) word(faces.intern(row));
+      slots.get(box)!.forEach(word);
     }
   }
   return palette;

@@ -20,7 +20,7 @@ import {
   openRegionalWorld,
 } from '@ashfox/engine-core/exports/regional';
 import { BuildFailure } from '../bundle/contract';
-import { publishWorld } from './regionalBuild';
+import { checkWorld, publishWorld } from './regionalBuild';
 import { sharedReader } from './sharedInput';
 import { resolveWorkerCount } from './workerPool';
 import type {
@@ -87,7 +87,7 @@ export const runBuildWorldTask = async (
     throw new BuildFailure('source.entry', `Entry name must match world id: ${entryPath}`, 1);
   }
   if (targets.length === 0) {
-    const { warnings } = world.layOut().plan;
+    const warnings = await checkWorld(world, { cache, signal });
     return { kind: 'check-entry', productKind: 'world', entry, warnings };
   }
   const { warnings } = await publishWorld(task.root, world, {

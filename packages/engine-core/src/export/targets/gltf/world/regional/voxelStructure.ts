@@ -289,3 +289,14 @@ export function voxelStructure(
     () => structurePages(model, cell, entries),
   );
 }
+
+/** Encodes the palettes of a build. An installed block names no face, so any definition stands in. */
+export function checkVoxelStructure(
+  model: StructureArchetype,
+  plan: ReturnType<typeof planVoxelFaces>,
+  layers: readonly number[],
+) {
+  const placed = [...model.props, ...model.panels.cells];
+  const stand = new Map(placed.map(({ source }) => [source, { id: source, state: 0 }]));
+  voxelStructure(model, plan, layers, stand);
+}

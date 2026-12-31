@@ -8,6 +8,8 @@ import {
   regionalBlockModels,
   regionalModel,
 } from '../../../asset-build/src/node/regionalArchetype';
+import { createDiskCache } from '../../../asset-build/src/node/diskCache';
+import { checkWorld, worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
 import { worldContent } from '../../../library/sdk/content/worldLife';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import * as compiler from '../../../engine-core/src/exports/regional';
@@ -18,6 +20,7 @@ import { registerTest } from '../../../engine-core/tests/support/pending';
 import * as rd from '../support/regionaldelivery';
 import { withDelivery } from '../../../engine-core/tests/support/regionalfaces';
 import { COAST_TERRAIN, STREETS, quaySource, regionalSource } from '../support/regionalworld';
+import { openWorld } from '../support/regionalworld';
 import { loadStdLibsCached } from '../../../engine-core/tests/support/stdlibs';
 
 registerTest(
@@ -279,5 +282,102 @@ registerTest(
       }
       assert.equal(turns.size, 4, id);
     }
+  }),
+);
+// #5127: two open tiles share one closed tile; 1022 two-faced lit cells plus a pair fill 2048 slots.
+registerTest(
+  withDelivery(async () => {
+    const cache = createDiskCache('.', 'memory', { noCache: true });
+    const crownWorld = (palette: string, floor: string, body: string) =>
+      openWorld({
+        'a/kit.ashfox':
+          'ashfox 1 module kit { export structure planter = "./planter.ashfox" { plinth = 0b; vines = []; } }',
+        'a/plants.ashfox': `ashfox 1 module plants { export design Sprout : block { form = boxes;
+          surface = leaf_shrub; minecraft = "short_grass"; tags = [foliage]; boxes = [ { from = (4,0,4); to = (12,8,12); } ]; }
+          export design Bush : block { form = foliage; surface = leaf_shrub; minecraft = "azalea_leaves"; tags = [foliage]; layer = cutout; }
+          export design Lamp : block { form = full; surface = stone_bricks; minecraft = "stone_bricks";
+            layer = emissive; emissive = { kind = lantern; intensity = 1; color = (1,1,1); radius = 1m; }; } }`,
+        'a/planter.ashfox': `ashfox 1 structure planter { import "std/structure/block/solids" as solids;
+          import "./plants.ashfox" as plants; enclosure = open; size = (20b, 10b, 16b); palette { ${palette} }
+          floor grade { at = 0b; height = 3b; room path { kind = courtyard; from = (3b, 0b); size = (3b, 16b); floor = ${floor}; } } ${body} }`,
+        'a/w.ashfox': `ashfox 1 world w { import "std/world/terrain/landscapes" as land;
+          import "std/world/surface/paths" as paths; import "./kit.ashfox" as kit; seed = 7; block = 1m;
+          eye_above = 40m; travel = (512m, 512m); projection_scale = 1; terrain ground { preset = land.open_plain; size = (512m, 512m); }
+          zone meadow { on = ground; scale = medium; density = paths.woodland; walk_width = 2;
+            walk_surface = paths.country_lane; size = (96b, 96b); at = (0b, 0b); frame = terrain; loops = 0; }
+          path lane { in = meadow; rank = local; street = paths.lane; surface = paths.country_lane; }
+          place bed { in = meadow; use = kit.planter; count = 1; } preview start { at = (0m, 30m, 60m); target = (0m, 10m, 0m); } }`,
+      });
+    const box = (block: string, from: string, to: string) =>
+      `box { from = (${from}); to = (${to}); block = ${block}; }`;
+    const at = (x: number) => `${x}b, 1b, 7b`;
+    const set = (block: string, ...xs: number[]) =>
+      xs.map((x) => box(block, at(x), at(x))).join('');
+    const bed = (first: string, second: string) =>
+      crownWorld(
+        'turf = solids.block_grass_block; bush = plants.Bush; sprout = plants.Sprout;',
+        'turf',
+        box('turf', '0b, 0b, 0b', '19b, 0b, 15b') + set(first, 1, 2, 17) + set(second, 15, 16),
+      );
+    for (const order of ['sprout bush', 'bush sprout']) {
+      const [first, second] = order.split(' ') as [string, string];
+      await checkWorld(bed(first, second), { cache });
+      const { files } = await worldGenerationFiles(bed(first, second), { jobs: 1 });
+      assert.deepEqual((await worldGenerationFiles(bed(first, second), { jobs: 1 })).files, files);
+      const read = (path: string) => Buffer.from(files.find((f) => f.path.endsWith(path))!.bytes);
+      const { header } = spec.readRegionalIndex(read(spec.REGIONAL_INDEX_FILE).toString());
+      const { materials, bricks, packs } = header.archetypes.find(
+        ({ id }) => id === 'kit.planter',
+      )!.voxels!;
+      const slices = packs.flatMap(({ file, ranges }) =>
+        ranges.map((r) => read(file.path).subarray(r.offset, r.offset + r.length)),
+      );
+      const [openLayers, closedLayers] = [new Set<unknown>(), new Set<unknown>()];
+      for (const { palette } of bricks) {
+        const bytes = slices[palette]!;
+        let at = 1 + 4 * bytes[0]!;
+        const word = () => bytes.readUInt16LE((at += 2) - 2);
+        const wide = () => bytes.readUInt32LE((at += 4) - 4);
+        const faces = Array.from({ length: word() }, () => [wide(), wide(), wide()] as const);
+        for (let state = word(); state > 0; state--) {
+          at += 8;
+          for (let box = bytes[at++]!; box > 0; box--) {
+            at += 6;
+            for (let side = 0; side < 6; side++) {
+              const slot = word();
+              const [material, uv, rule] = faces[slot]!;
+              const open = materials[material!]!;
+              if (!open.block.includes('Bush')) {
+                assert.equal(rule, 0);
+                continue;
+              }
+              const [closedMaterial, closedUv, closedRule] = faces[slot + 1]!;
+              const closed = materials[closedMaterial!]!;
+              assert.deepEqual([closed.block, closed.surface], [open.block, open.surface]);
+              assert.deepEqual([rule, closedUv, closedRule], [1, uv, 0]);
+              openLayers.add(open.layer);
+              closedLayers.add(closed.layer);
+            }
+          }
+        }
+      }
+      assert.deepEqual([openLayers.size, closedLayers.size], [2, 1]);
+    }
+    const wall = (x: number) => box('lamp', `${x}b, 1b, 0b`, `${x}b, 8b, 15b`);
+    const lit = (last: string) =>
+      crownWorld(
+        'paving = solids.block_stone_bricks; bush = plants.Bush; lamp = plants.Lamp;',
+        'paving',
+        box('paving', '0b, 0b, 0b', '19b, 0b, 15b') +
+          box('bush', '1b, 1b, 7b', '1b, 1b, 7b') +
+          [0, 2, 4, 6, 8, 10, 12].map(wall).join(' ') +
+          box('lamp', '14b, 1b, 0b', '14b, 8b, 14b') +
+          box('lamp', '14b, 1b, 15b', last),
+      );
+    await checkWorld(lit('14b, 6b, 15b'), { cache });
+    await worldGenerationFiles(lit('14b, 6b, 15b'), { jobs: 1 });
+    const [over, refused] = [lit('14b, 7b, 15b'), /kit\.planter brick 0,0,0 exceeds .* 2050 faces/];
+    await assert.rejects(checkWorld(over, { cache }), refused);
+    await assert.rejects(worldGenerationFiles(over, { jobs: 1 }), refused);
   }),
 );

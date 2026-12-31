@@ -14,7 +14,7 @@ export { runRegionalJob } from './tile';
 export { coverageRefusal } from './coverage';
 export { resolveRegionalScene } from './scene';
 export type { ResolvedRegionalScene } from './scene';
-export { writeRegional } from './write';
+export { checkRegionalStructures, writeRegional } from './write';
 export type { RegionalModel, RegionalReport, RegionalWrite } from './write';
 export { layerMips } from './arrays';
 export type { RegionalEncoder, RegionalImage } from './arrays';

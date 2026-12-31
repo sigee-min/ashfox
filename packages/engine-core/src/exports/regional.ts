@@ -14,6 +14,7 @@ export { openRegionalWorld, type RegionalWorld } from '../export/targets/gltf/wo
 export { regionalFacts, type RegionalFacts } from '../export/regionalFacts';
 export { resolveRegionalViews } from '../export/regionalViews';
 export {
+  checkRegionalStructures,
   layerMips,
   runRegionalJob,
   structureArchetype,
