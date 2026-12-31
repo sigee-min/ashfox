@@ -435,6 +435,15 @@ names a slot declared by the host rig. For a standalone item, place a
 `normal` points along local +Z, opposite the forward direction. Mark the solid
 that must touch the grip with `grip_contact = true;`.
 
+A body marks each palm with `grasp = true;` on its box. The centre of that box is
+the hand's grasp, in the same coordinates as its geometry. The hand's `held`
+joint sits there, geometry bound to that joint moves with it, and the hand's grip
+sockets are measured from it. A hand without a marked palm uses the skeleton
+bind of its held joint, or the mirrored bind of the other hand. Author a held
+item with its origin at the grip centre. A guarded blade puts the guard on the
+upper face of the fist. The standard bows are the exception: their origin is the
+arrow axis, and the grip centre is 2u below it.
+
 A skeleton bind uses **`parent_origin`**, measured in the parent joint's frame.
 A root uses the model frame. If an unrotated torso is at `y = 13u` and its
 shoulder should be at model `y = 19.5u`, bind the shoulder with

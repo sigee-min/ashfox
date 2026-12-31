@@ -477,7 +477,7 @@ registerTest(
           `component Palms {
           requires rig rig: biped.BipedRig; requires surface skin: PieceSurface;
           bind bone left_hand to rig.left_hand; bind bone right_hand to rig.right_hand;
-          geometry { ${palm('left', -6.25)} ${palm('right', 4.75)} } }
+          geometry { ${palm('left', -6.75)} ${palm('right', 4.75)} } }
         surface rod_skin: staff.MageStaffSurface { material = double; texture atlas {
           density = 2; background = steel; background_alpha = 255;
           palette { steel = (#606a78, #8c98a8, #c4d0df); } ${charts} } }`,

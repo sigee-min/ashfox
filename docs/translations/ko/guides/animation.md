@@ -452,7 +452,7 @@ worker.play('mining', { layer: 'upper', transitionDuration: 0 });
 | `ranger`와 권총 `kestrel` 또는 소총 `osprey` | `ads`에서 `fire`, `hip_ready`에서 `hip_fire`를 시작하고 장비에서 `cycle`을 시작하세요. 1프레임에 `muzzle`, 2프레임에 장비의 `port`에서 `eject`가 발생합니다. 탄약이 바닥나면 양쪽에서 `reload` 다음 `chamber`를 재생하세요.                          |
 | `breacher`와 펌프식 산탄총 `breaker`         | 한 번 쏜 뒤 양쪽에서 `pump`를 재생하세요. 9프레임에 `eject`, 14프레임에 `chambered`가 발생합니다. 허용된 입력마다 `insert_shell`을 한 번 재생합니다. 12프레임에 `shell`이 한 번 발생합니다. 현재 한 발을 넣고 멈추거나 넣기 전에 취소하세요.         |
 | `marksman`과 정밀 소총 `spire`               | 한 번 쏜 뒤 양쪽에서 `bolt_cycle`을 재생하세요. 13프레임에 `eject`, 20프레임에 `chambered`가 발생합니다. 탄창 교체에는 `reload`를 사용하세요.                                                                                                        |
-| `responder`와 `signal_charge`                | 손에 장착한 장비의 루트 Y를 −1.5/16 m로 설정하세요. `pull_pin`에서 `pin`을 받고 손이 제자리에 오면 `hold`를 반복하세요. 버튼을 놓으면 `lunge` 위에 `throw`를 시작하세요. 11프레임의 `release`에서 장비를 분리하고 `main_hand`에 발사체를 생성합니다. |
+| `responder`와 `signal_charge`                | `pull_pin`에서 `pin`을 받고 손이 제자리에 오면 `hold`를 반복하세요. 버튼을 놓으면 `lunge` 위에 `throw`를 시작하세요. 11프레임의 `release`에서 장비를 분리하고 `main_hand`에 발사체를 생성합니다. |
 | 빈손인 `responder` 또는 키가 작은 `sapper`   | `self_care`를 재생하거나 가까운 동료를 향해 `aid_ally`를 재생하세요. 각각 21 또는 24프레임의 `care`에서 대상을 다시 확인하고 이동으로 돌아갑니다.                                                                                                    |
 
 다음 Three.js 예제는 이동 중 재장전을 시작합니다. 프레임마다 `runtime.update(dt, camera)`를 한 번 호출하세요. 보조 손은 비워 둡니다. 자동 배출 이벤트는 장비에서, 수동 배출 이벤트는 캐릭터에서 받으세요. 선택한 큐에 맞는 사운드 에셋도 팩에 넣으세요.
