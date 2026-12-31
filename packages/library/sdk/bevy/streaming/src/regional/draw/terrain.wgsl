@@ -112,7 +112,9 @@ fn terrain_input(in: VertexOutput, is_front: bool) -> PbrInput {
                 albedo = mix(albedo, ground, (1. - smoothstep(0., 0.28, v)) * (1. - petal));
             }
             plant.material.base_color = vec4<f32>(albedo * mix(0.7, 1., smoothstep(0., 1., v)), 1.);
-            plant.material.perceptual_roughness = 214. / 255.;
+            // The up normal of a card is at a glancing angle to a level eye: no mirrored sky on it.
+            plant.material.perceptual_roughness = 1.;
+            plant.material.reflectance = vec3<f32>(0.);
             plant.material.metallic = 0.;
             plant.world_normal = wn;
             plant.N = wn;

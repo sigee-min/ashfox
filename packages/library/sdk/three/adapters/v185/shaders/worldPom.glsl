@@ -367,7 +367,7 @@ if (ashfoxPlant) {
   #endif
   // @ashfox:frag-depth-end
   ashfoxOrmh = vec4(1.0, 214.0 / 255.0, 0.0, 0.0);
-  roughnessFactor = roughness * ashfoxOrmh.g;
+  roughnessFactor = 1.0;
   metalnessFactor = 0.0;
   normal = normalize(vNormal);
   nonPerturbedNormal = normal;
@@ -872,6 +872,13 @@ if (ashfoxArrLayer >= 0.0 && ashfoxClassOptics.x >= 0.0) {
   material.specularF90 = exterior;
   material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, metalnessFactor);
 }
+#ifdef ASHFOX_PLANTS
+// The up normal of a card is at a glancing angle to a level eye: no mirrored sky on it.
+if (ashfoxPlant) {
+  material.specularColor = material.specularColorBlended = vec3(0.0);
+  material.specularF90 = 0.0;
+}
+#endif
 
 vec3 ashfoxViewDir = isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition);
 ashfoxViewDfg = texture2D(dfgLUT, vec2(material.roughness, saturate(dot(normal, ashfoxViewDir)))).rg;

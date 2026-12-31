@@ -1,17 +1,18 @@
 // The shared indexed mesh only carries a quad ordinal. Bevy may allocate
 // its vertices at a non-zero offset and compact instances differently per view.
 @if(ASHFOX_GROUND && MAY_DISCARD && PREPASS_PIPELINE)
-import bevy_render::{globals::Globals, view::View};
+import bevy_render::globals::Globals;
 @if(ASHFOX_GROUND && MAY_DISCARD && !PREPASS_PIPELINE)
-import bevy_pbr::render::mesh_view_bindings::{globals, view};
+import bevy_pbr::render::mesh_view_bindings::globals;
+// The view the clip transform already binds, in the prepass as well.
+@if(ASHFOX_GROUND && MAY_DISCARD)
+import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::{mesh_bindings::mesh, mesh_functions, view_transformations::position_world_to_clip};
 @if(PREPASS_PIPELINE)
 import bevy_pbr::prepass::io::VertexOutput;
 @else
 import bevy_pbr::render::forward_io::VertexOutput;
 
-@if(ASHFOX_GROUND && MAY_DISCARD && PREPASS_PIPELINE)
-@group(0) @binding(0) var<uniform> view: View;
 @if(ASHFOX_GROUND && MAY_DISCARD && PREPASS_PIPELINE)
 @group(0) @binding(1) var<uniform> globals: Globals;
 // x: wind strength, y: blocks along a finest tile.

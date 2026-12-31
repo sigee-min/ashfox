@@ -189,7 +189,8 @@ if((face.y&64u)!=0u){
   // Shrink to nothing where the parent tile takes this page over.
   float meters=length(modelMatrix[0].xyz);
   vec3 foot=(modelMatrix*vec4(origin+.5,1.)).xyz;
-  vec2 eye=vec2(cell.xz)+.5+(cameraPosition.xz-foot.xz)/meters;
+  // The ID pass is a raw shader: take the eye from the view matrix every pass declares.
+  vec2 eye=vec2(cell.xz)+.5+((-viewMatrix[3].xyz*mat3(viewMatrix)).xz-foot.xz)/meters;
   vec2 square=floor(vec2(cell.xz)/voxelSide)*voxelSide;
   vec2 away=max(max(square-eye,eye-square-voxelSide),vec2(0.));
   float kept=1.-smoothstep(.75*voxelPage.w,voxelPage.w,max(away.x,away.y));
