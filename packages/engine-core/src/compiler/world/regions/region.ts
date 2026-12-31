@@ -26,6 +26,7 @@ import {
   WATER_NONE,
   WATER_OCEAN,
   WATER_STREAM,
+  type TerrainWork,
   type CatchmentSummary,
   type Station,
   type Channel,
@@ -152,7 +153,7 @@ const footprintFor = (
       const lr = s.lakeRoot[i]!;
       if (lr >= 0) waterRoots.add(lr);
       const offset = s.channels.offsets[i]!;
-      if (offset >= 0) h.addString(JSON.stringify(channelAt(s.channels.stations, offset)));
+      if (offset >= 0) h.addString(JSON.stringify(channelAt(s, s.channels.curves, offset)));
       h.addInt(s.rawTicks[i]!);
       h.addInt(s.levelTicks[i]!);
       h.addInt(s.parent[i]!);
@@ -332,7 +333,7 @@ const rasterizeStreams = (
   for (let gz = window.minGz; gz <= window.maxGz; gz++)
     for (let gx = window.minGx; gx <= window.maxGx; gx++) {
       const offset = s.channels.offsets[gz * s.nx + gx]!;
-      if (offset >= 0) stampChannel(buffer, channelAt(s.channels.stations, offset));
+      if (offset >= 0) stampChannel(buffer, channelAt(s, s.channels.curves, offset));
     }
   return buffer;
 };
@@ -523,10 +524,12 @@ export const evalPadded = (
   samples: SampleSquare,
   contour: typeof evalSquareRim = evalSquareRim,
   extend?: (buffer: StreamBuffer) => ReadonlyMap<number, BankSection>,
+  work?: TerrainWork,
 ): PaddedTile => {
   const { minX, minZ, side, margin, column, footprint, stride } = samples;
   const size = side + margin * 2;
   const pad = stride === 1 ? bankWidth(s) : 0;
+  work?.charge(size * size);
   const buffer = rasterizeStreams(s, samples, pad);
   const bank = bankSampler(buffer, terrain, s.seed, extend);
   const out: PaddedTile = {
@@ -556,7 +559,7 @@ export const evalPadded = (
       const wx = minX + (px - margin) * stride;
       const bi = bRow + px;
       const pi = pRow + px;
-      const base = sampleBaseTicks(wx, wz, s.seed, terrain, edits, column ?? stride);
+      const base = sampleBaseTicks(wx, wz, s.seed, terrain, edits, column ?? stride, work);
       contour(s, wx, wz, square, () => base);
       if (square.kind === WATER_OCEAN || square.kind === WATER_LAKE) {
         out.heights[pi] = Math.min(base, square.level - 1);
@@ -1045,6 +1048,7 @@ export const region = (
   catchment?: CatchmentSummary,
   shoreBandBlocks = 0,
   projection?: Projection,
+  work?: TerrainWork,
 ): RegionTile => {
   if (!Number.isInteger(seed) || !Number.isInteger(revision.number) || revision.number < 0) {
     throw new RangeError('seed must be an integer and revision.number >= 0');
@@ -1059,14 +1063,22 @@ export const region = (
   const s = catchment ?? buildCatchmentSummary(seed, terrain, edits);
   const T = terrain.tileBlocks;
   const [minX, minZ] = [tile.tx * T, tile.tz * T];
-  const padded = evalPadded(s, terrain, edits, {
-    tile,
-    minX,
-    minZ,
-    side: T,
-    margin: 1,
-    stride: 1,
-  });
+  const padded = evalPadded(
+    s,
+    terrain,
+    edits,
+    {
+      tile,
+      minX,
+      minZ,
+      side: T,
+      margin: 1,
+      stride: 1,
+    },
+    undefined,
+    undefined,
+    work,
+  );
   const surface = projectSurface(s, terrain, padded, band, edits, projection);
   const edgeExits: RegionEdgeExit[] = [];
   for (const d of CARDINAL_DIRS) scanBorder(edgeExits, padded, d, T, tile, s);

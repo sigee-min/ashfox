@@ -23,6 +23,46 @@ export interface Run {
 
 type Terrain = WorldBlockIntent<'terrain'>;
 type Volume = NonNullable<Terrain['volumes']>[number];
+/** Charge union occupancy once, and the independent cost of evaluating repeated operands.
+ * All counters are debited before expanding the corresponding loop or retaining its rows. */
+export class FieldWork {
+  private remaining = 2 ** 26;
+  private ticks = 2 ** 26;
+  private bytes = 256 * 1024 * 1024;
+  constructor(
+    spec: RegionTerrainSpec,
+    private readonly refuse: () => never,
+  ) {
+    // Each source brings its own normalized preset. Repeated references
+    // still cost a traversal, even where the resulting heights coincide.
+    const sources = spec.sources ?? [];
+    this.charge(1 + sources.length + (spec.landforms?.length ?? 0));
+    for (const { preset, profile } of sources)
+      this.charge(1 + preset.landforms.length + profile.axis.length);
+  }
+  charge(steps: number, ticks = 0, bytes = 0, scratch = 0) {
+    this.remaining -= steps;
+    this.ticks -= ticks;
+    this.bytes -= bytes;
+    if (
+      ![this.remaining, this.ticks, this.bytes - scratch].every(
+        (n) => Number.isSafeInteger(n) && n >= 0,
+      )
+    )
+      this.refuse();
+  }
+  retain(spans: readonly Run[]) {
+    let end = -Infinity;
+    let occupied = 0;
+    for (const { low, high } of spans) {
+      if (low < end || high <= low || low < -32767 || high > 32767) this.refuse();
+      occupied += high - low;
+      end = high;
+    }
+    this.charge(0, occupied, 64 + 48 * spans.length);
+  }
+}
+
 interface Operand extends Run {
   readonly op: Volume['op'];
   readonly salt: number;
@@ -115,7 +155,8 @@ export function surfaceRuns(low: number) {
   };
 }
 
-function evaluate(x: number, z: number, ops: readonly Operand[]): Run[] {
+function evaluate(x: number, z: number, ops: readonly Operand[], work?: FieldWork): Run[] {
+  work?.charge(ops.length);
   const cuts = [
     ...new Set(
       ops.flatMap((o) => [
@@ -135,7 +176,9 @@ function evaluate(x: number, z: number, ops: readonly Operand[]): Run[] {
   for (let i = 1; i < cuts.length; i++) {
     const low = cuts[i - 1]!,
       high = cuts[i]!;
+    work?.charge(ops.length);
     const { solid, boundary } = interval(ops, low, high);
+    work?.charge(boundary.length * (high - low));
     if (!boundary.length) {
       if (solid) add(low, high);
     } else {
@@ -289,6 +332,7 @@ function column(
   top: number,
   epoch: number,
   layers: readonly Operand[],
+  work: FieldWork,
 ) {
   const ops: Operand[] = [];
   // A missing intersection resets the preceding density to -Infinity.
@@ -314,26 +358,25 @@ function column(
     while (ops.length && ops.at(-1)!.op !== 'union') ops.pop();
     if (!ops.length) return [];
   }
-  return evaluate(x, z, ops.reverse());
+  return evaluate(x, z, ops.reverse(), work);
 }
 
 const SPARSE = 2;
 type Bounds = Pick<Edge, 'minX' | 'maxX' | 'minZ' | 'maxZ'> & { readonly sparse?: boolean };
 type Bin = { stamps: Stamp[]; bounds: Bounds[] };
+type FieldBins = { map: Map<string, Bin>; work: FieldWork };
 
-function binFootprint(
-  bins: Map<string, Bin>,
-  side: number,
-  b: Bounds,
-  add?: (bin: Stamp[]) => void,
-) {
+function binFootprint(bins: FieldBins, side: number, b: Bounds, add?: (bin: Stamp[]) => void) {
+  const width = floorDiv(b.maxX - 1, side) - floorDiv(b.minX, side) + 1;
+  const depth = floorDiv(b.maxZ - 1, side) - floorDiv(b.minZ, side) + 1;
+  bins.work.charge((b.maxX - b.minX) * (b.maxZ - b.minZ) + width * depth, 0, width * depth * 128);
   for (let z = floorDiv(b.minZ, side); z <= floorDiv(b.maxZ - 1, side); z++)
     for (let x = floorDiv(b.minX, side); x <= floorDiv(b.maxX - 1, side); x++) {
       const key = `${x},${z}`;
-      const bin: Bin = bins.get(key) ?? { stamps: [], bounds: [] };
+      const bin: Bin = bins.map.get(key) ?? { stamps: [], bounds: [] };
       bin.bounds.push(b);
       add?.(bin.stamps);
-      bins.set(key, bin);
+      bins.map.set(key, bin);
     }
 }
 
@@ -352,9 +395,9 @@ function footprint(bounds: readonly Bounds[], x: number, z: number, side: number
   return mask;
 }
 
-function binVolumes(block: Terrain, seed: number, side: number) {
+function binVolumes(block: Terrain, seed: number, side: number, work: FieldWork) {
   const lift = block.datum + (block.at?.[1] ?? 0);
-  const bins = new Map<string, Bin>();
+  const bins = { map: new Map<string, Bin>(), work };
   let intersections = 0;
   const ordered = [...(block.volumes ?? [])].sort(
     (a, b) => Number(a.op === 'protect') - Number(b.op === 'protect'),
@@ -397,7 +440,7 @@ function binVolumes(block: Terrain, seed: number, side: number) {
 
 // Vertical bands can reach their whole source. Only the strip around each
 // canyon segment can expose an undercut, even on a very large territory.
-function binLayers(spec: RegionTerrainSpec, bins: Map<string, Bin>, side: number) {
+function binLayers(spec: RegionTerrainSpec, bins: FieldBins, side: number) {
   const sources = spec.sources ?? [];
   const bands = sources.filter((s) => s.weight && (s.altitude || s.depth));
   const canyons = sources.filter(
@@ -431,14 +474,15 @@ function layersOf(
   spec: RegionTerrainSpec,
   seed: number,
   floor: number,
-  bins: Map<string, Bin>,
+  bins: FieldBins,
   side: number,
 ) {
   const sources = spec.sources ?? [];
   if (!binLayers(spec, bins, side)) return;
   const domain = normalizeTerrain(spec);
   return (x: number, z: number, top: number) => {
-    const samples = contributors(sources, x, z, seed);
+    const samples = contributors(sources, x, z, seed, bins.work);
+    bins.work.charge(samples.length ** 2);
     if (!samples.some((s) => s.gap || s.source.altitude || s.source.depth)) return [];
     const cuts = new Set([floor, 32767]);
     for (const s of samples) {
@@ -446,6 +490,7 @@ function layersOf(
       if (s.gap) cuts.add(s.gap.low).add(s.gap.high);
     }
     const sorted = [...cuts].filter((y) => y >= floor && y <= 32767).sort((a, b) => a - b);
+    bins.work.charge(sorted.length * samples.length ** 2);
     const base = presetTicks(x, z, seed, domain, 1);
     const shift = top - Math.round(blendHeight(base, samples, domain.seaLevelTicks));
     const layers: Operand[] = [];
@@ -490,16 +535,28 @@ export function terrainField(
   floor: number,
   side: number,
   top: number,
+  work: FieldWork,
 ) {
-  const { bins, intersections } = binVolumes(block, seed, side);
+  const { bins, intersections } = binVolumes(block, seed, side, work);
   const tiles = new Map<string, Map<number, readonly Run[]>>();
   const cuts: SignedCell[] = [];
   const water = new Map<string, WetRun[]>();
   const protectedRock = new Map<string, Stamp[]>();
   const layers = layersOf(spec, seed, floor, bins, side);
-  for (const [key, { stamps, bounds }] of bins) {
+  for (const [key, { stamps, bounds }] of bins.map) {
+    const probes = stamps.reduce((n, s) => n + 1 + s.edges.length, 0);
+    work.charge(side * side * probes);
     const [tx, tz] = key.split(',').map(Number) as [number, number];
-    const tile = region(seed, spec, { tx, tz }, { number: 0, edits: [] }, summary);
+    const tile = region(
+      seed,
+      spec,
+      { tx, tz },
+      { number: 0, edits: [] },
+      summary,
+      0,
+      undefined,
+      work,
+    );
     const rows = new Map<number, readonly Run[]>();
     const guards = stamps.filter((s) => s.volume.op === 'protect');
     if (guards.length) protectedRock.set(key, guards);
@@ -516,9 +573,11 @@ export function terrainField(
         tile.heights[i]!,
         intersections,
         layers?.(x, z, tile.heights[i]!) ?? [],
+        work,
       );
       if (!runs && (intersections || mask[i] === SPARSE)) continue;
       const spans = runs ?? [{ low: floor, high: tile.heights[i]! }];
+      work.retain(spans);
       rows.set(i, spans);
       seedGap(tile, i, spans, water, x, z);
       const base = spans[0];

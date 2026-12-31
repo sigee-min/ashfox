@@ -117,28 +117,8 @@ function transformVolume(frame: Frame, v: Values) {
   if (Array.isArray(v.floor)) v.floor = v.floor.map((n) => n + frame.y / 2);
 }
 
-// Rotation permutes side lengths. Charge the local half-cell volume before allocating any rows.
-function volumeWork(v: Values) {
-  const low = v.low as number[],
-    high = v.high as number[];
-  const sides = high.map((n, i) => n - low[i]!);
-  return sides.every((n) => n > 0) ? sides.reduce((a, b) => a * b, 1) : NaN;
-}
-
-function terrainWork(v: Values) {
-  if (v.priority === undefined) return 0;
-  const extent = (band: unknown) => (Array.isArray(band) ? 2 * (band[1] - band[0]) : Infinity);
-  const size = v.size as number[];
-  return (
-    size[0]! *
-    size[1]! *
-    Math.min(extent(v.altitude), extent(v.depth), v.altitude || v.depth ? Infinity : 1)
-  );
-}
-
 function budget() {
-  let work = 0,
-    records = 0,
+  let records = 0,
     text = 0,
     places = 0,
     population = 0;
@@ -148,16 +128,6 @@ function budget() {
     text += span.end.offset - span.start.offset + scope.chain.length;
     if (kind === 'place') places += Number(values.count);
     if (kind === 'populate') population += Number(values.count ?? 0);
-    if (kind === 'volume') work += volumeWork(values);
-    if (kind === 'terrain') work += terrainWork(values);
-    if (kind === 'district') work++;
-    if (!Number.isSafeInteger(work) || work > 2 ** 26)
-      fail(
-        kind === 'volume' && !Number.isFinite(work) ? 'world.out-of-range' : 'world.volume-work',
-        `Invalid bounds or excessive half-cell work at "${b.name}".`,
-        span,
-        'Reduce work and increase each axis from low to high.',
-      );
     if (
       records > limits.maxImportEdges ||
       text > limits.maxSourceCodeUnits ||

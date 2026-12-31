@@ -1,6 +1,6 @@
 /**
  * A workspace as the world reader takes its modules: a pack module is read with the files it names,
- * and a structure and a model file are compiled once and by the same compile as an entry of their own.
+ * and a structure and a model file use the same compiler as an entry of their own.
  *
  * This module reaches no world compiler, so that a domain without worlds reads an orphan pack
  * module without one in its build.
@@ -79,6 +79,34 @@ function visualHooks({ colliders: _physical, ...visual }: StructureProduct['hook
   return hasHooksContent(visual) ? visual : undefined;
 }
 
+function objectStore(build: (key: string) => CompiledObject) {
+  // Pack facts and layout use grids only. Never pin baked geometry and all
+  // texture planes for the lifetime of a world through the module cache.
+  const compiled = new Map<string, CompiledObject>();
+  const grids = new Map<string, RegionalStructure['grid']>();
+  let recent: { key: string; object: CompiledObject } | undefined;
+  /** `key` is a file, or `file#design` for a named design of a structure file. */
+  const compile = (key: string): CompiledObject => {
+    if (recent?.key === key) return recent.object;
+    let object = compiled.get(key);
+    if (object) return object;
+    object = build(key);
+    if (object.kind === 'structure') {
+      recent = { key, object };
+      grids.set(key, object.product.grid);
+    } else compiled.set(key, object);
+    return object;
+  };
+  const gridOf = (path: string) => {
+    const grid = grids.get(path);
+    if (grid) return grid;
+    const object = compile(path);
+    if (object.kind !== 'structure') throw new Error(`Not a structure: ${path}`);
+    return object.product.grid;
+  };
+  return { compile, gridOf };
+}
+
 const compilerOf = (
   source: WorkspaceModuleSource,
   filesByPath: FilesByPath,
@@ -116,18 +144,14 @@ const compilerOf = (
   const resources = { cameraFor: createCameraLookup(), cache };
   const loadModel = createPropLoader({ ...config, packages }, filesByPath, moduleOf, resources);
   const loadImportedModel = (path: string) => loadModel(path)[0];
-  const compiled = new Map<string, CompiledObject>();
-  /** `key` is a file, or `file#design` for a named design of a structure file. */
-  const compile = (key: string): CompiledObject => {
-    let object = compiled.get(key);
-    if (object) return object;
+  const store = objectStore((key) => {
     const [path, design] = key.split('#') as [string, string?];
     const prepared = source.preparedStructures?.(key);
-    if (prepared) object = prepared;
-    else if (kindOf(path) === 'model') {
+    if (prepared) return prepared;
+    if (kindOf(path) === 'model') {
       const products = loadModel(path);
       if (products.length === 0) throw new Error(`Missing model source: ${path}`);
-      object = { kind: 'model', product: products[0]! };
+      return { kind: 'model', product: products[0]! };
     } else {
       const { structure, variants, modelSources } = compileDirectoryStructure(
         filesByPath,
@@ -153,12 +177,10 @@ const compilerOf = (
         hooks: visualHooks(hooks),
         audit,
       };
-      object = { kind: 'structure', product, modelSources };
+      return { kind: 'structure', product, modelSources };
     }
-    compiled.set(key, object);
-    return object;
-  };
-  return { packages, cache, compile };
+  });
+  return { packages, cache, ...store };
 };
 
 /** A pack module of a workspace and what compiles the files it names. */
@@ -167,22 +189,17 @@ export const openWorkspace = (source: WorkspaceModuleSource) => {
   const filesByPath = declaredFiles(config, source.files, source.virtualLibraries);
   const read = sourceReader(filesByPath);
   const compiler = compilerOf(source, filesByPath, config);
-  const gridOf = (path: string) => {
-    const object = compiler.compile(path);
-    if (object.kind !== 'structure') throw new Error(`Not a structure: ${path}`);
-    return object.product.grid;
-  };
   const modules: WorldPackModules = source.packModules ?? new Map();
   const loadPack = (text: string, path: string): RegionalPack => {
     const loaded = readWorldPack(text, path, {
       modules,
       read,
-      solveStructure: gridOf,
+      solveStructure: compiler.gridOf,
       resolve: (owner, spec) => resolveWorkspaceImport(compiler.packages, owner, spec),
     });
     return loaded.pack ?? reject(path, loaded.diagnostics);
   };
-  return { ...compiler, config, filesByPath, read, gridOf, loadPack };
+  return { ...compiler, config, filesByPath, read, loadPack };
 };
 
 /** Reads one pack module on its own and fails with what the pack reader reports. */

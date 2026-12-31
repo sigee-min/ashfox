@@ -3,13 +3,14 @@
  * be published. It holds one line at a time and the tiles that still wait for their parent.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import {
   regionalIndexFile,
+  regionalContainerCursor,
   checkRegionalSections,
   regionalSupportOrder,
   joinRegionalFile,
@@ -27,7 +28,7 @@ import type {
   RegionalTileRecord,
 } from '../../../../library/sdk/spec/regionalIndex';
 import { voxelInputOf } from './voxels';
-import { refuse } from './files';
+import { checkSections, refuse } from './files';
 import { assertGrounds, checkGroundHere, createWorldGate } from './gate';
 import type { CheckGround, Built, GroundTask } from './gate';
 
@@ -46,6 +47,10 @@ const readPiece = (directory: string, path: string, digest: string | undefined):
 
 const readChecked = (directory: string, ref: RegionalFileRef): Uint8Array => {
   const { path, bytes, sha256, parts } = ref;
+  if (!parts && existsSync(join(directory, path))) {
+    const size = statSync(join(directory, path)).size;
+    if (size !== bytes) refuse(`${path} holds ${size} of ${bytes} bytes`);
+  }
   const content = joinRegionalFile(ref, (name, at) => readPiece(directory, name, parts?.[at]));
   if (content.length !== bytes) refuse(`${path} holds ${content.length} of ${bytes} bytes`);
   if (sha256Of(content) !== sha256) refuse(`${path} does not match its digest`);
@@ -78,11 +83,7 @@ const checkTile = (
 ): Built[] => {
   const pack = named.get(tile.pack.path)!;
   checkRegionalSections(tile, bounds);
-  for (const [name, { offset, length, sha256 }] of Object.entries(tile.sections)) {
-    const digest =
-      length === pack.length ? tile.pack.sha256 : sha256Of(pack.subarray(offset, offset + length));
-    if (digest !== sha256) refuse(`${tile.pack.path} has a broken ${name} section`);
-  }
+  checkSections(tile, pack);
   const d = tile.voxels;
   const input = d && voxelInputOf(d, (path) => named.get(path)!);
   return gate?.(tile, pack, input, placements) ?? [];
@@ -135,6 +136,26 @@ async function* groundTasks(
   }
 }
 
+function generationReader(directory: string) {
+  let files = 0;
+  let last: { path: string; bytes: Uint8Array } | undefined;
+  const readFiles = (record: RegionalHeader | RegionalTileRecord) => {
+    const named = new Map<string, Uint8Array>();
+    for (const file of regionalRecordFiles(record)) {
+      if ('pack' in record && last?.path === file.path) {
+        named.set(file.path, last.bytes);
+        continue;
+      }
+      const bytes = readChecked(directory, file);
+      if ('pack' in record) last = { path: file.path, bytes };
+      named.set(file.path, bytes);
+      files += regionalPartPaths(file).length;
+    }
+    return named;
+  };
+  return { readFiles, count: () => files };
+}
+
 /**
  * Checks every file and tile; returns how many files the index names, itself included.
  * `checkGround` is null only for bytes that have passed the whole gate under the code that runs
@@ -151,15 +172,8 @@ export const verifyGeneration = async (
   const index = regionalPartPaths(regionalIndexFile(pointer));
   let header: RegionalHeader | null = null;
   let tiles = 0;
-  let files = index.length;
-  const readFiles = (record: RegionalHeader | RegionalTileRecord) => {
-    const named = new Map<string, Uint8Array>();
-    for (const file of regionalRecordFiles(record)) {
-      named.set(file.path, readChecked(directory, file));
-      files += regionalPartPaths(file).length;
-    }
-    return named;
-  };
+  const cursor = regionalContainerCursor();
+  const { readFiles, count } = generationReader(directory);
   let ended = false;
   const waiting = new Set<string>();
   let gate: ReturnType<typeof createWorldGate> | undefined;
@@ -181,10 +195,12 @@ export const verifyGeneration = async (
     }
     // All of it reads on this thread: a turn per tile lets a cancel arrive.
     await nextTurn(undefined, { signal });
+    cursor.tile(record.tile);
     built.push(...checkTile(readFiles(record.tile), record.tile, header.bounds, gate, placements));
     claim(waiting, record.tile);
     tiles += 1;
   }
+  cursor.finish();
   if (!header || !ended) return refuse('the index is cut off');
   const { rootLevel, roots } = header;
   const expected = roots.map(([x, z]) => regionalTileKey(rootLevel, x, z));
@@ -204,5 +220,5 @@ export const verifyGeneration = async (
     );
     await assertGrounds(tasks, checkGround, batchSize);
   }
-  return files;
+  return count() + index.length;
 };

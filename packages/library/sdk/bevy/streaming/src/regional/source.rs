@@ -216,7 +216,7 @@ impl Cache {
     }
 }
 
-pub(crate) use ashfox_spatial::{RegionalSections, prefix_bytes};
+pub(crate) use ashfox_spatial::{RegionalSections, section_span};
 
 /// One generation of a world.
 #[derive(Clone)]
@@ -385,6 +385,7 @@ impl RegionalSource {
     async fn read(
         server: &AssetServer,
         path: &AssetPath<'_>,
+        offset: u64,
         size: u64,
         whole: bool,
     ) -> Result<Vec<u8>, String> {
@@ -395,6 +396,14 @@ impl RegionalSource {
             .read(path.path())
             .await
             .map_err(|e| fail(&e))?;
+        if offset != 0 {
+            reader
+                .seekable()
+                .map_err(|e| fail(&e))?
+                .seek(std::io::SeekFrom::Start(offset))
+                .await
+                .map_err(|e| fail(&e))?;
+        }
         let mut bytes = vec![0; usize::try_from(size).map_err(|e| fail(&e))?];
         reader.read_exact(&mut bytes).await.map_err(|e| fail(&e))?;
         if whole && reader.read(&mut [0]).await.map_err(|e| fail(&e))? != 0 {
@@ -435,14 +444,14 @@ impl RegionalSource {
                     let mut data = Vec::with_capacity(size as usize);
                     for (piece, hash) in parts {
                         let n = PART.min(size - data.len() as u64);
-                        let bytes = Self::read(&server, &piece, n, true).await?;
+                        let bytes = Self::read(&server, &piece, 0, n, true).await?;
                         verify_regional_bytes(&bytes, &hash, &piece.to_string())
                             .map_err(|e| e.to_string())?;
                         data.extend(bytes);
                     }
                     data
                 } else {
-                    Self::read(&server, &path, size, true).await?
+                    Self::read(&server, &path, 0, size, true).await?
                 };
                 verify_regional_bytes(&data, &digest, &path.to_string())
                     .map_err(|e| e.to_string())?;
@@ -460,20 +469,20 @@ impl ashfox_spatial::Delivery for RegionalSource {
     fn generation(&self) -> &str {
         &self.generation
     }
-    /// Those of the named sections that the tile holds, from one read of the front of its pack.
+    /// Those of the named sections that the tile holds, from one bounded range read.
     async fn sections(
         &self,
         tile: &RegionalTileRecord,
         names: &[&str],
     ) -> Result<RegionalSections, Self::Failure> {
         let path = self.path(&tile.pack.path)?;
-        let end = prefix_bytes(tile, names);
+        let (offset, length) = section_span(tile, names);
         let server = self.server.clone();
         let at = path.clone();
-        let id = format!("{}:{end}", tile.pack.sha256);
+        let id = format!("{}:{offset}:{length}", tile.pack.sha256);
         let bytes = self
-            .acquire(id.clone(), end, async move {
-                Self::read(&server, &at, end, false).await
+            .acquire(id.clone(), length, async move {
+                Self::read(&server, &at, offset, length, false).await
             })
             .await?;
         RegionalSections::verify(bytes.clone(), tile, names).map_err(|e| {

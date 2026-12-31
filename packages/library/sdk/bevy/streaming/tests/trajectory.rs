@@ -20,7 +20,11 @@ impl<R: AssetReader> AssetReader for Delay<R> {
             let file = if first { "wrong" } else { "correct" };
             return self.0.read(Path::new(file)).await;
         }
-        let gates = ["tiles/1_0_-2.pack", "tiles/1_-2_0.pack", "tiles/4_1_0.pack"];
+        let gates = [
+            "regions/2_0_-1_0.pack",
+            "regions/2_-1_0_0.pack",
+            "regions/4_1_0_0.pack",
+        ];
         for (i, file) in gates.iter().enumerate() {
             while p.ends_with(file) && STEP.load(Relaxed) <= i {
                 BLOCKED.store(1, Relaxed);
@@ -110,7 +114,7 @@ fn regional_vectors_take_memory_in_one_order() {
         bytes
     );
     let case = &vectors["residency"];
-    let file = serde_json::json!({ "path": "p", "bytes": 1, "sha256": "sha256:0" });
+    let file = serde_json::json!({ "path": "p", "bytes": 1, "sha256": format!("sha256:{}",sha256_hex(b"x")) });
     let layer = serde_json::json!({ "wet": true, "snow": true, "triplanar": false,
         "variation": "none", "family":{"id":"glaze","f0":0.04,"clearcoat":0,"clearcoatRoughness":0,"microRoughnessAmp":0,"foliage":false,"weatheringClass":"none","response":[0,0,0,0]}, "borderLayer": -1, "connectClass": 0,
         "reliefSteps": 0, "reliefFadeStartM": 0, "reliefFadeEndM": 0, "patchScaleM": 0, "fillThreshold": 0, "wetDarkening": 0, "wetRoughnessFloor": 0, "wallCoating": 0, "porosity": 0, "reliefDepthM": 0 });
@@ -137,14 +141,16 @@ fn regional_vectors_take_memory_in_one_order() {
             "triangles": 0, "placements": 0, "pack": file, "sections": {"mesh": section},
             "deckIndices":0,"closing": { "east": none, "west": none, "south": none, "north": none } });
         record.extend(rest.as_object().unwrap().clone());
+        tile["pack"]["path"] = format!("p{}", lines.len()).into();
         lines.push(tile.to_string());
     }
     lines.push(serde_json::json!({ "tiles": tiles.len() }).to_string());
     let index = std::sync::Arc::new(read_regional_index(&lines.join("\n")).unwrap());
+    let max = ashfox_spatial::REGIONAL_PACK_BYTES;
     for (bytes, offset, valid) in [
-        (2_097_152, 2_097_151, true),
-        (2_097_153, 2_097_152, false),
-        (2_097_152, 2_097_152, false),
+        (max, max - 1, true),
+        (max + 1, max, false),
+        (max, max, false),
     ] {
         let mut tile = tiles[0].clone();
         tile["pack"]["bytes"] = bytes.into();
@@ -529,12 +535,11 @@ fn regional_vectors_take_memory_in_one_order() {
         header["scene"] = serde_json::json!({ "path": "s", "bytes": scene_json.len(), "sha256": format!("sha256:{scene}") });
         let text = [&[header.to_string()], &lines[1..]].concat().join("\n");
         let name = sha256_hex(text.as_bytes());
-        for (at, bytes) in [
-            ("index.jsonl", text.as_str()),
-            ("s", scene_json),
-            ("p", &pack),
-        ] {
+        for (at, bytes) in [("index.jsonl", text.as_str()), ("s", scene_json)] {
             dir.insert_asset_text(Path::new(&format!("w/generations/{name}/{at}")), bytes);
+        }
+        for i in 1..lines.len() - 1 {
+            dir.insert_asset_text(Path::new(&format!("w/generations/{name}/p{i}")), &pack);
         }
         let current = serde_json::json!({"generation":name,"pages":[{"kind":"metadata","offset":0,"length":text.len(),"sha256":format!("sha256:{name}")}]}).to_string();
         dir.insert_asset_text(Path::new("w/current.json"), &current);
@@ -661,6 +666,8 @@ fn regional_vectors_take_memory_in_one_order() {
         if name == "bad" {
             let mut outside = tiles[0].clone();
             outside["sections"]["height"] = section.clone();
+            outside["sections"]["height"]["offset"] = 1.into();
+            outside["pack"]["bytes"] = 2.into();
             lines[1] = outside.to_string();
         }
         a.world_mut().resource_mut::<Log>().0.clear();
@@ -732,6 +739,7 @@ fn regional_vectors_take_memory_in_one_order() {
             let mut candidate = tiles[3].clone();
             let bytes = format!("{}{}", "x".repeat(offset), expanded);
             candidate["pack"] = serde_json::json!({"path":name,"bytes":bytes.len(),"sha256":format!("sha256:{}",sha256_hex(bytes.as_bytes()))});
+            candidate["sections"]["mesh"]["length"] = offset.into();
             candidate["sections"]["spatial"] = serde_json::json!({"offset":offset,"length":expanded.len(),"sha256":format!("sha256:{}",sha256_hex(expanded.as_bytes()))});
             let mut records = lines.clone();
             records[4] = candidate.to_string();
@@ -790,7 +798,7 @@ fn regional_vectors_take_memory_in_one_order() {
         let live: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
         let ground = tiles.iter().take_while(|t| t["level"] == 0);
         for (line, mut tile) in lines[1..].iter_mut().zip(ground.cloned()) {
-            tile["pack"] = live["pack"].clone();
+            tile["pack"]["bytes"] = live["pack"]["bytes"].clone();
             tile["sections"] = live["sections"].clone();
             *line = tile.to_string();
         }
@@ -800,18 +808,20 @@ fn regional_vectors_take_memory_in_one_order() {
             leaf["level"] = 1.into();
             leaf["x"] = x.into();
             leaf["z"] = z.into();
+            leaf["pack"]["path"] = format!("p{}", lines.len()).into();
             if (x, z) == (-1, 0) {
-                dir.insert_asset_text(Path::new("wrong"), "[}");
-                dir.insert_asset_text(Path::new("correct"), "[]");
+                dir.insert_asset_text(Path::new("wrong"), "x[}");
+                dir.insert_asset_text(Path::new("correct"), "x[]");
                 let digest = format!("sha256:{}", sha256_hex(b"[]"));
-                leaf["pack"] = serde_json::json!({"path":"retry","bytes":2,"sha256":digest});
+                leaf["pack"] = serde_json::json!({"path":"retry","bytes":3,"sha256":format!("sha256:{}",sha256_hex(b"x[]"))});
                 leaf["sections"]["placements"] =
-                    serde_json::json!({"offset":0,"length":2,"sha256":digest});
+                    serde_json::json!({"offset":1,"length":2,"sha256":digest});
             }
             lines.push(leaf.to_string());
         }
         for x in [-1, 0] {
             let mut root = tiles.last().unwrap().clone();
+            root["pack"]["path"] = format!("p{}", lines.len()).into();
             root["level"] = 2.into();
             root["x"] = x.into();
             lines.push(root.to_string());
@@ -853,6 +863,15 @@ fn regional_vectors_take_memory_in_one_order() {
         until(&mut a, &|a| regional(a).shown_tiles().contains(&child));
         assert_eq!(READS.load(Relaxed), 2);
     }
+    header["tileBlocks"] = 8.into();
+    header["blockMeters"] = 8.into();
+    publish("partial", &header, &lines);
+    a.world_mut().resource_mut::<Tr>().reload(&server, &key);
+    until(&mut a, &|a| {
+        regional(a)
+            .error()
+            .is_some_and(|e| e.contains("tileBlocks"))
+    });
 }
 
 #[cfg(feature = "render")]

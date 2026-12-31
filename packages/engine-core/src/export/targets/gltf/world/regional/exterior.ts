@@ -47,23 +47,17 @@ const seenFrom = (plan: RegionalPlan, column: number): RegionalPlan => ({
   }),
 });
 
-export const exteriorOf = (plan: RegionalPlan, context: RegionalContext, reach: number) => {
+export const exteriorOf = (plan: RegionalPlan, context: RegionalContext) => {
   const terrain = normalizeTerrain(plan.terrain);
   const { minTx, minTz, maxTx, maxTz, tileBlocks } = terrain;
-  const needed = Math.max(-minTx, maxTx, -minTz, maxTz, reach / tileBlocks);
-  // Four roots around the centre, each the least power of two that reaches far enough.
-  const rootLevel = Math.ceil(Math.log2(needed));
+  const { rootLevel, rivers } = plan.exterior!;
   const roots: readonly (readonly [number, number])[] = [
     [-1, -1],
     [0, -1],
     [-1, 0],
     [0, 0],
   ];
-  const { ground: sample, rim } = exteriorSampler(
-    terrain,
-    plan.summary,
-    2 ** rootLevel * tileBlocks,
-  );
+  const { ground: sample, rim } = exteriorSampler(terrain, plan.summary, rivers);
 
   /** Whether the tile has four children: every tile nearer to the bounds than half its side. */
   const split = (level: number, x: number, z: number): boolean => {

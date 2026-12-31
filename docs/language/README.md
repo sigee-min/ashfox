@@ -1658,12 +1658,12 @@ Surface weather mask and signed response
 
 ### `world`
 
-The world itself: seed, block size, sky and sound. World block size must evenly divide the 64m region tile (for example 0.5m, 1m, 2m, or 4m).
+The world itself: seed, block size, sky and sound. Each side of a 64m tile must fit a whole number of 16-block bricks. Use a block size such as 0.5m, 1m, 2m or 4m.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `seed` | `{"kind":"number","integer":true,"unit":"plain","min":0,"max":2147483647}` | false | — | Non-negative integer that makes terrain, placement, and ids reproducible. |
-| `block` | `{"kind":"number","unit":"metre","min":0,"max":64}` | false | — | Side length of one voxel block in metres; must evenly divide a 64m tile. |
+| `block` | `{"kind":"number","unit":"metre","min":0,"max":64}` | false | — | Side length of one voxel block in metres. |
 | `quality` | `{"kind":"ref","target":"export"}` | true | — | Named rendering profile and optional art policy. |
 | `look` | `{"kind":"ref","target":"export"}` | true | — | Optional pack export for sky, sun, fog, clouds, and weather. |
 | `audio` | `{"kind":"ref","target":"export"}` | true | — | Optional pack export for ambient sound. |

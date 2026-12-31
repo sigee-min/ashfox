@@ -1,7 +1,7 @@
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { WATER_LAKE, WATER_STREAM, WATER_OCEAN } from '../regions';
 import { connectedRuns, type WetRun } from '../regions/region';
-import type { Run } from './volume';
+import type { FieldWork, Run } from './volume';
 import type { RegionGround, RegionTerrainSpec } from '../regions';
 import { contributors, weightsAt } from '../regions/fields';
 import { RegionalFailure, type MediumRun, type RegionalPlan } from './types';
@@ -76,6 +76,7 @@ function resolveFill(
   lift: number,
   rows: Map<string, WetRun[]>,
   runs: (x: number, z: number) => readonly Run[] | undefined,
+  work: FieldWork,
 ) {
   const [left, bottom, back] = v.low,
     [right, top, front] = v.high;
@@ -93,13 +94,20 @@ function resolveFill(
   };
   const gaps = (x: number, z: number) => {
     if (x < left || x >= right || z < back || z >= front) return [];
-    return gapAt(runs(x, z) ?? [], rows.get(`${x},${z}`) ?? [], source, falling);
+    const solids = runs(x, z) ?? [];
+    const row = rows.get(`${x},${z}`) ?? [];
+    work.charge(1 + solids.length + row.length);
+    return gapAt(solids, row, source, falling);
   };
   let count = 0,
     start;
   for (let z = back; z < front; z++)
     for (let x = left; x < right; x++) {
-      if (!gaps(x, z).length) continue;
+      const gap = gaps(x, z);
+      if (!gap.length) continue;
+      // Connected traversal visits a gap from several neighbours. Reserve
+      // each wet run and its queue entry just once, before starting it.
+      work.retain(gap);
       const key = `${x},${z}`;
       const row = rows.get(key);
       if (row)
@@ -272,13 +280,14 @@ export function fillBasins(
   seed: number,
   biomes: readonly Terrain[],
   rows: Map<string, WetRun[]>,
+  work: FieldWork,
   runs?: (x: number, z: number) => readonly Run[] | undefined,
 ) {
   if (!runs) return [];
   const fills = terrain.volumes?.filter((v) => v.op === 'fill') ?? [];
   const lift = terrain.datum + (terrain.at?.[1] ?? 0);
   fills.sort((a, b) => a.high[1] - b.high[1] || (a.name < b.name ? -1 : 1));
-  for (const v of fills) resolveFill(v, lift, rows, runs);
+  for (const v of fills) resolveFill(v, lift, rows, runs, work);
   for (const v of fills)
     if (v.outlet && !reaches(v, rows, terrain)) reject(v, 'cannot reach its outlet');
   return fills.map((v) => chooseProfile(v, rows, spec, seed, biomes, lift));

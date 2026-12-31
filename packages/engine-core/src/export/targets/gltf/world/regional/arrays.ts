@@ -163,7 +163,10 @@ interface ArchetypeArray extends ArrayPixels {
 }
 
 /** Equal tiles share a layer; the layers that give off come last. */
-export const archetypeArray = (tiles: readonly ArrayTile[], file: string): ArchetypeArray => {
+export const archetypeArray = async (
+  tiles: AsyncIterable<readonly ArrayTile[]>,
+  file: string,
+): Promise<ArchetypeArray> => {
   const keys = new WeakMap<ArrayTile, string>();
   const keyOf = (tile: ArrayTile): string => {
     let key = keys.get(tile);
@@ -181,15 +184,21 @@ export const archetypeArray = (tiles: readonly ArrayTile[], file: string): Arche
     if (!unique.has(keyOf(tile))) unique.set(keyOf(tile), tile);
     if (tile.border) collect(tile.border);
   };
-  for (const tile of tiles) collect(tile);
-  if (unique.size > MAX_LAYERS)
-    throw new SourceFailureError([
-      {
-        code: 'surface.count',
-        file,
-        message: `The buildings and trees of this world show ${unique.size} surface layers, one texture array holds ${MAX_LAYERS}. Use fewer surfaces in them, or place fewer kinds.`,
-      },
-    ]);
+  const order: string[] = [];
+  for await (const group of tiles) {
+    for (const tile of group) {
+      collect(tile);
+      order.push(keyOf(tile));
+    }
+    if (unique.size > MAX_LAYERS)
+      throw new SourceFailureError([
+        {
+          code: 'surface.count',
+          file,
+          message: `The buildings and trees of this world show ${unique.size} surface layers, one texture array holds ${MAX_LAYERS}. Use fewer surfaces in them, or place fewer kinds.`,
+        },
+      ]);
+  }
   const ordered = [...unique.values()].sort((a, b) => Number(a.glows) - Number(b.glows));
   const places = new Map(ordered.map((tile, layer) => [keyOf(tile), layer]));
   const tilePx = Math.max(1, ...ordered.map((tile) => tile.size));
@@ -207,7 +216,7 @@ export const archetypeArray = (tiles: readonly ArrayTile[], file: string): Arche
     cutoffs: ordered.map((tile) => tile.cutoff),
     largest: ordered.find((tile) => tile.size === tilePx)?.surface,
     glowFrom: ordered.filter((tile) => !tile.glows).length,
-    placed: tiles.map((tile) => places.get(keyOf(tile))!),
+    placed: order.map((key) => places.get(key)!),
   };
 };
 

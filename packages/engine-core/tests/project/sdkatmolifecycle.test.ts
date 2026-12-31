@@ -132,10 +132,11 @@ const run = async (): Promise<void> => {
           const baseGeo = renderer.info.memory.geometries;
           const rtScene = new THREE.Scene();
           let requested = false, corrupt = true, reading = 0, peak = 0;
+          const { isBrick } = await publishedHalls(fetchFn);
           const bricks: string[] = [];
           const rt = createAshfoxRuntime({ scene: rtScene, renderer, fetchFn: async (url, init) => {
             if (String(url).endsWith('.pack')) requested = true;
-            if (!String(url).includes('/bricks/')) return fetchFn(url, init);
+            if (!isBrick(url, init)) return fetchFn(url, init);
             const index = bricks.push(String(url));
             peak = Math.max(peak, ++reading);
             const response = await fetchFn(url, init);
@@ -156,9 +157,9 @@ const run = async (): Promise<void> => {
           await mount({ enableAtmosphere: false }).then(
             () => ok(false, 'corrupt brick accepted'),
             e => ok(String(e).includes(bricks[0]!.split('/').pop()!), 'first requested brick fails first'));
+          ok(peak > 1 && new Set(bricks).size > 1, 'independent brick packs overlap');
           corrupt = false; bricks.length = 0;
           const unattached = await mount({ camera: lens, enableAtmosphere: false });
-          ok(peak > 1, 'independent bricks overlap');
           eq(unattached.atmosphere, undefined, 'unattached');
           for (const camSpec of cams) { unattached.setCamera(camSpec); eq(lens.fov, camSpec.fov, 'fov'); }
           for (const tier of ['mobile', 'high', 'mobile'] as const) {

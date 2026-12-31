@@ -25,6 +25,7 @@ import {
 } from '../../../../library/sdk/spec/regionalIndex';
 import type { RegionalOutput, RegionalPointer } from '../../../../library/sdk/spec/regionalIndex';
 import type { CheckGround } from './gate';
+import { assertBundleFileCount, assertBundleFileSize } from '../budget';
 import { verifyGeneration } from './verify';
 
 const POINTER = 'current.json';
@@ -150,6 +151,8 @@ const stage = async (
   const index = createHash('sha256');
   const tally = { written: 0, linked: 0, writtenBytes: 0 };
   const place = (path: string, bytes: Uint8Array): void => {
+    assertBundleFileCount(tally.written + tally.linked + 2, 'regional generation');
+    assertBundleFileSize(bytes.length, path);
     const target = join(staging, path);
     mkdirSync(dirname(target), { recursive: true });
     const old = previous && join(previous, path);
@@ -162,10 +165,13 @@ const stage = async (
       tally.writtenBytes += bytes.length;
     }
   };
+  let indexBytes = 0;
   const whole = join(staging, REGIONAL_INDEX_FILE);
   for await (const output of files) {
     signal?.throwIfAborted();
     if (output.kind === 'index') {
+      indexBytes += output.bytes.length;
+      assertBundleFileSize(indexBytes, REGIONAL_INDEX_FILE);
       appendFileSync(whole, output.bytes);
       index.update(output.bytes);
       tally.writtenBytes += output.bytes.length;
@@ -222,6 +228,7 @@ export const publishRegional = async (
   const staging = mkdtempSync(join(root, STAGING));
   try {
     const { pointer, indexFiles, ...tally } = await stage(files, staging, previous, options);
+    assertBundleFileCount(tally.written + tally.linked + indexFiles + 1, 'regional generation');
     const { generation } = pointer;
     const named = await verifyGeneration(
       staging,

@@ -133,8 +133,8 @@ const refusesPartWorld = async ({
 }: Awaited<ReturnType<typeof compileNodeBundle>>) => {
   const world = catalog.assets.find((asset) => asset.kind === 'world')!;
   const pack = worldPack(false);
-  const tile = world.files.find(({ path }) => path.includes('/tiles/'))!;
-  const stray = { ...tile, path: tile.path.replace('/tiles/', '/tiles/stray_') };
+  const tile = world.files.find(({ path }) => path.includes('/regions/'))!;
+  const stray = { ...tile, path: tile.path.replace('/regions/', '/regions/stray_') };
   const cases = [
     { files: world.files.filter((file) => file !== tile), named: tile, state: 'is missing' },
     { files: [...world.files, stray], named: stray, state: 'is not listed by the index' },

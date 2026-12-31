@@ -1,7 +1,5 @@
 /**
- * Writes a planned world as the files of one generation: the scene, the texture arrays, archetypes,
- * one pack per tile and one index. Files come out one at a time, each tile after its children and its index line
- * after its pack, so that nothing of the world's size is held.
+ * Stream each generation in bounded regional containers, indexing each tile after its pack.
  */
 import { lightFace } from '../../../../../lighting/voxelLight';
 import { turnFaces } from './columns';
@@ -48,28 +46,36 @@ import {
 import { buildContext } from './context';
 import { planVoxelFaces, voxelStructure } from './voxelStructure';
 import { blockLights, fromPivot } from './designs';
-import { coverageReach } from './coverage';
 import { exteriorOf, type Exterior } from './exterior';
 import { externalModel, regionalClusterRuns, structureLayers, type ExternalModel } from './maps';
 import { PropPages } from './propPages';
-import { jsonLine, output, packTile, packVoxels } from './pack';
+import { jsonLine, output, regionalContainers, packVoxels } from './pack';
 import type { ResolvedRegionalScene } from './scene';
 import { runRegionalJob } from './tile';
 import type { RegionalContext, RegionalSurfaces, Solid } from './types';
 import { walkTiles, type RegionalMarks, type RegionalPool } from './walk';
 
 /** What a placed kind hands the writer. */
-export type RegionalModel = { readonly volumes?: Parameters<typeof spatialVolumes>[1] } &
+export type RegionalModel = {
+  readonly volumes?: Parameters<typeof spatialVolumes>[1];
+} &
   /** A structure: its exterior samples the archetype array. */
   (
     | { readonly structure: StructureArchetype }
     /** A model with its own images: `exterior.glb` and the files beside it. */
     | {
-        readonly block?: { id: string; state: number; lamps: Parameters<typeof blockLights>[0] };
+        readonly block?: {
+          id: string;
+          state: number;
+          lamps: Parameters<typeof blockLights>[0];
+        };
         readonly physics?: ReturnType<typeof spatialModel>;
         readonly actions?: WorldModelBinding['actions'];
         readonly targets?: readonly RegionalTarget[];
-        readonly files: readonly { readonly role: string; readonly bytes: Uint8Array }[];
+        readonly files: readonly {
+          readonly role: string;
+          readonly bytes: Uint8Array;
+        }[];
       }
   );
 
@@ -252,12 +258,18 @@ async function* writeModel(
   let batch: RegionalBatch | undefined;
   for (const { role, bytes } of model.files) {
     if (role !== 'exterior.glb') {
-      files.push({ role, ...(yield* output(path(role), bytes, write.partBytes)) });
+      files.push({
+        role,
+        ...(yield* output(path(role), bytes, write.partBytes)),
+      });
       continue;
     }
     const external = await externalModel(bytes, !!pages);
     bounds = external.bounds;
-    files.push({ role, ...(yield* output(path(role), external.glb, write.partBytes)) });
+    files.push({
+      role,
+      ...(yield* output(path(role), external.glb, write.partBytes)),
+    });
     if (external.runs && pages) {
       const surfaces = pages.add(external);
       if (surfaces) batch = { runs: external.runs, surfaces };
@@ -312,7 +324,10 @@ function leafVariants(
     if (!shared) continue;
     const omitted = turnFaces(shared, [dz, -dx, -dz, dx].indexOf(1));
     const key = packId + '#' + omitted;
-    variants.set(key, { ...leaves.get(packId)!, variant: { id: key, omitted } });
+    variants.set(key, {
+      ...leaves.get(packId)!,
+      variant: { id: key, omitted },
+    });
     byPlacement.set(id, key);
   }
   return {
@@ -324,34 +339,17 @@ function leafVariants(
 /** A key by the name given for it, or itself. */
 const named = (names: ReadonlyMap<string, string>) => (key: string) => names.get(key) ?? key;
 
-/** The first structure that places each model, so that an error of its block names the place. */
-const placesOf = (planned: readonly Kind[]) => {
-  const places = new Map<string, string>();
-  for (const { id, model } of planned) {
-    if (!('structure' in model)) continue;
-    const { grid, props } = model.structure;
-    for (const { source, position } of props)
-      if (!places.has(source))
-        places.set(source, `${id}: ${source} at ${installedPoint(grid, position)}`);
-  }
-  return named(places);
-};
-
 const propKinds = async (
   write: RegionalWrite,
-  models: ArchetypeModels,
-  planned: readonly Kind[],
+  stored: Set<string>,
+  places: Map<string, string>,
+  panels: Map<string, PanelModel>,
 ) => {
-  const files = new Set([
-    ...(write.placeable ?? []),
-    ...planned.flatMap(({ model }) =>
-      'structure' in model ? model.structure.props.map((p) => p.source) : [],
-    ),
-  ]);
-  const stored = new Set(planned.map((k) => k.id));
+  const files = new Set([...(write.placeable ?? []), ...places.keys()]);
+  const models: ArchetypeModels = new Map();
   const added = new Map<string, Kind>();
   const definitions = new Map<string, { id: string; state: number }>();
-  const placeOf = placesOf(planned);
+  const placeOf = named(places);
   const owners = new Map<string, string>();
   for (const source of [...files].sort(compareText)) {
     const whole = await modelOf(write.propOf, models, source);
@@ -359,7 +357,7 @@ const propKinds = async (
       throw new Error('Missing block definition for ' + placeOf(source));
     const { id } = whole.block;
     if (stored.has(id)) throw new Error('Ambiguous block ' + id);
-    owners.set(id, placeOf(source));
+    if (!owners.has(id)) owners.set(id, placeOf(source));
     definitions.set(source, whole.block);
     added.set(id, {
       id,
@@ -371,21 +369,15 @@ const propKinds = async (
       pivot: [0, 0],
     });
   }
-  const panels = new Map<string, PanelModel>();
-  for (const { model } of planned)
-    if ('structure' in model)
-      for (const [id, encode] of model.structure.panels.definitions) {
-        if (panels.has(id)) continue;
-        if (added.has(id) || stored.has(id)) throw new Error('Ambiguous block ' + id);
-        const data = encode();
-        panels.set(id, data);
-        definitions.set(id, { id, state: 0 });
-        added.set(id, {
-          id,
-          model: { files: [{ role: 'exterior.glb', bytes: data.bytes }] },
-          pivot: [0, 0],
-        });
-      }
+  for (const [id, data] of panels) {
+    if (added.has(id) || stored.has(id)) throw new Error('Ambiguous block ' + id);
+    definitions.set(id, { id, state: 0 });
+    added.set(id, {
+      id,
+      model: { files: [{ role: 'exterior.glb', bytes: data.bytes }] },
+      pivot: [0, 0],
+    });
+  }
   const kinds = [...added.values()].sort((a, b) => compareText(a.id, b.id));
   return { kinds, definitions, panels, ownerOf: named(owners) };
 };
@@ -413,7 +405,10 @@ const placedDesign = (
   const placed = fromPivot(design, pivot);
   if (!placed.behaviour) return placed;
   if (!('actions' in model) || !model.actions) throw new Error('Actor has no motion selection');
-  return { ...placed, behaviour: { ...placed.behaviour, actions: model.actions } };
+  return {
+    ...placed,
+    behaviour: { ...placed.behaviour, actions: model.actions },
+  };
 };
 
 async function* modelFiles(
@@ -430,7 +425,13 @@ async function* modelFiles(
   if ('structure' in model && !body) throw new Error('Missing spatial grid');
 
   const meters = write.plan.terrain.blockMeters;
-  const source = body ?? { boxes: [], frames: {}, solids: [], sockets: [], ports: [] };
+  const source = body ?? {
+    boxes: [],
+    frames: {},
+    solids: [],
+    sockets: [],
+    ports: [],
+  };
   const data = spatialVolumes(
     source,
     model.volumes ?? [],
@@ -459,28 +460,74 @@ async function* modelFiles(
   return { files: assets };
 }
 
-function planArray(sources: readonly Kind[], structures: ReadonlySet<string>, file: string) {
-  const plans = new Map<string, ReturnType<typeof planVoxelFaces>>();
-  const tiles = sources.map(({ id, model }) => {
-    if (!('structure' in model)) return [];
-    if (!structures.has(id)) return model.structure.tiles;
-    const faces = planVoxelFaces(id, model.structure);
-    plans.set(id, faces);
-    return faces.tiles;
-  });
-  const array = archetypeArray(tiles.flat(), file);
-  let taken = 0;
-  const byKind = new Map(
-    sources.map(({ id }, at) => [id, array.placed.slice(taken, (taken += tiles[at]!.length))]),
-  );
-  return { plans, array, byKind };
+async function readKind(
+  write: RegionalWrite,
+  kind: Pick<Kind, 'id' | 'pivot' | 'variant'> & Partial<Pick<Kind, 'model'>>,
+  structures: ReadonlySet<string>,
+) {
+  const { id } = kind;
+  write.signal?.throwIfAborted();
+  const model = kind.model ?? (await modelOf(write.archetypeOf, new Map(), id));
+  const faces =
+    structures.has(id) && 'structure' in model ? planVoxelFaces(id, model.structure) : undefined;
+  return { ...kind, model, faces };
 }
 
-/**
- * Everything the plan places, sorted, then the models standing in its structures, with the files
- * of each, and the array its structures share. The array needs every structure's tiles, so all
- * models are built before the first is written.
- */
+function collectProps(
+  owner: string,
+  { grid, props, panels }: StructureArchetype,
+  places: Map<string, string>,
+  definitions: Map<string, PanelModel>,
+) {
+  for (const { source, position } of props)
+    if (!places.has(source))
+      places.set(source, `${owner}: ${source} at ${installedPoint(grid, position)}`);
+  for (const [id, encode] of panels.definitions)
+    if (!definitions.has(id)) definitions.set(id, encode());
+}
+
+/** Keep shared materials and prop definitions, releasing each building after the census. */
+async function census(
+  write: RegionalWrite,
+  context: RegionalContext,
+  ids: string[],
+  structures: Set<string>,
+) {
+  const places = new Map<string, string>();
+  const panels = new Map<string, PanelModel>();
+  const sizes = new Map<string, number>();
+  const leaves: Kind[] = [];
+  const planned = ids.map((id) => ({
+    id,
+    pivot: pivotOf(context.solids.get(id)!, structures.has(id)),
+  }));
+  async function* groups() {
+    for (const item of planned) {
+      write.signal?.throwIfAborted();
+      const model = await modelOf(write.archetypeOf, new Map(), item.id);
+      if (!('structure' in model)) continue;
+      const kind = { ...item, model };
+      if (model.structure.leafCube) leaves.push(kind);
+      collectProps(item.id, model.structure, places, panels);
+      const tiles = structures.has(item.id)
+        ? planVoxelFaces(item.id, model.structure).tiles
+        : model.structure.tiles;
+      sizes.set(item.id, tiles.length);
+      yield tiles;
+    }
+  }
+  const array = await archetypeArray(groups(), write.input.intent.sourcePath);
+  let taken = 0;
+  const byKind = new Map(
+    ids.map((id) => [id, array.placed.slice(taken, (taken += sizes.get(id) ?? 0))]),
+  );
+  const props = await propKinds(write, new Set(ids), places, panels);
+  const { variants, byPlacement } = leafVariants(write.plan, leaves, byKind);
+  const own = [...planned, ...variants];
+  const kinds = [...own, ...props.kinds];
+  return { array, byKind, byPlacement, own, kinds, props };
+}
+
 async function* writeArchetypes(
   write: RegionalWrite,
   context: RegionalContext,
@@ -504,23 +551,16 @@ async function* writeArchetypes(
   const planned = [...placed, ...plan.flights].map((item) => item.packId);
   const ids = [...new Set([...planned, ...context.decorations.values()])].sort();
   const structures = new Set(plan.zones.flatMap((zone) => zone.structures.map((s) => s.packId)));
-  // Only this stage needs the model closures and their mesh buffers.
-  const models: ArchetypeModels = new Map();
-  const own: Kind[] = [];
-  for (const id of ids) {
-    const model = await modelOf(write.archetypeOf, models, id);
-    own.push({ id, model, pivot: pivotOf(context.solids.get(id)!, structures.has(id)) });
-  }
-  const props = await propKinds(write, models, own);
+  const { array, byKind, byPlacement, own, kinds, props } = await census(
+    write,
+    context,
+    ids,
+    structures,
+  );
   const blockFiles = (await write.blockFiles?.(props.panels, props.ownerOf)) ?? [];
   const sharedFiles: RegionalArchetype['files'][number][] = [];
   for (const { path, bytes } of blockFiles)
     sharedFiles.push({ role: path, ...(yield* output(path, bytes)) });
-  const sources = [...own, ...props.kinds];
-  const { plans, array, byKind } = planArray(sources, structures, write.input.intent.sourcePath);
-  const { variants, byPlacement } = leafVariants(plan, own, byKind);
-  own.push(...variants);
-  const kinds = [...own, ...props.kinds];
   let shared: RegionalArrays['archetype'];
   if (array.layers.length > 0) {
     const files = yield* writeArray(array, store);
@@ -530,8 +570,9 @@ async function* writeArchetypes(
   const moving = new Set(plan.flights.map((f) => f.packId));
   const authoredLayers = new Set<string>();
   const archetypes: RegionalArchetype[] = [];
-  for (const [at, { id, model, pivot, variant }] of kinds.entries()) {
-    const layers = byKind.get(id)!;
+  for (const [at, kind] of kinds.entries()) {
+    const { id, pivot, variant, model, faces } = await readKind(write, kind, structures);
+    const layers = byKind.get(id) ?? [];
     const design = scene.designs.get(id);
     const eligible =
       !structures.has(id) &&
@@ -539,7 +580,6 @@ async function* writeArchetypes(
       !design?.behaviour &&
       !design?.interior?.rooms.length &&
       ('structure' in model || model.files.length === 1);
-    const faces = plans.get(id);
     const {
       files: sourceFiles,
       fragments,
@@ -569,7 +609,10 @@ async function* writeArchetypes(
     archetypes.push({
       id: variant?.id ?? id,
       pivot,
-      bounds: { min: [min[0] - x, min[1], min[2] - z], max: [max[0] - x, max[1], max[2] - z] },
+      bounds: {
+        min: [min[0] - x, min[1], min[2] - z],
+        max: [max[0] - x, max[1], max[2] - z],
+      },
       ...(yield* modelFiles(
         write,
         at,
@@ -630,7 +673,7 @@ export async function* writeRegional(
     numbers.get(placement ? (byPlacement.get(placement) ?? packId) : packId)!;
   const terrain = normalizeTerrain(plan.terrain);
   const bounds: TileRange = terrain;
-  const exterior = exteriorOf(plan, context, coverageReach(write.input, plan));
+  const exterior = exteriorOf(plan, context);
   const { rootLevel, roots } = exterior;
   const header: RegionalHeader = {
     format: REGIONAL_INDEX_FORMAT,
@@ -639,7 +682,12 @@ export async function* writeRegional(
     blockMeters: context.blockMeters,
     floorTick: context.floorTick,
     tileBlocks: terrain.tileBlocks,
-    bounds: { minTx: bounds.minTx, minTz: bounds.minTz, maxTx: bounds.maxTx, maxTz: bounds.maxTz },
+    bounds: {
+      minTx: bounds.minTx,
+      minTz: bounds.minTz,
+      maxTx: bounds.maxTx,
+      maxTz: bounds.maxTz,
+    },
     rootLevel,
     scene,
     arrays: { terrain: ground, ...(shared ? { archetype: shared } : {}) },
@@ -656,18 +704,13 @@ export async function* writeRegional(
   let tiles = 0;
   try {
     const walk = { plan, context, pool, bounds, exterior, signal, marks };
+    const containers = regionalContainers();
     for await (const walked of walkTiles(walk, rootLevel, roots)) {
       const { level, x, z } = walked;
-      const { file, record, bricks } = packTile(
-        walked,
-        neighboursOf(exterior, level, x, z),
-        archetypeOf,
-      );
-      yield { kind: 'file', ...file };
-      for (const brick of bricks) yield { kind: 'file', ...brick };
-      yield { kind: 'index', bytes: jsonLine(record) };
+      yield* containers.add(walked, neighboursOf(exterior, level, x, z), archetypeOf);
       tiles += 1;
     }
+    yield* containers.flush();
   } finally {
     await pool.close();
   }

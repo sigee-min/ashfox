@@ -113,7 +113,8 @@ impl Interests {
                     .map(|s| s.length)
                     .sum::<u64>();
                 let (bricks, packs) = t.voxels.as_ref().map_or((0, 0), |d| {
-                    (d.bricks.len(), d.packs.iter().map(|p| p.file.bytes).sum())
+                    let ranges = d.packs.iter().flat_map(|p| &p.ranges);
+                    (d.bricks.len(), ranges.map(|r| r.length).sum())
                 });
                 ([t.x, t.z], PinPlan::charge(sections, bricks, packs))
             })

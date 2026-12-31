@@ -2,7 +2,7 @@
  * The hard limits of a finished world (#3720): what a tile may draw, weigh and hold. A generation
  * that passes one of them by is refused with `quality.gate` and never named.
  */
-import { readFileSync } from 'node:fs';
+import { openSync, closeSync, readSync } from 'node:fs';
 import { decodeUtf8 } from '@ashfox/internal-contracts';
 import { parseGlbContainer } from '@ashfox/engine-core/exports/atlas';
 import {
@@ -316,32 +316,40 @@ export const runGroundTask = ({
   built,
   floor,
 }: GroundTask): GroundReply => {
-  const pack = readFileSync(file);
+  const fd = openSync(file, 'r');
   const cut = (section: string): Uint8Array | undefined => {
     const range = tile.sections[section];
-    return range && pack.subarray(range.offset, range.offset + range.length);
+    if (!range) return;
+    const bytes = new Uint8Array(range.length);
+    if (readSync(fd, bytes, 0, bytes.length, range.offset) !== bytes.length)
+      refuseWorld('short ground section');
+    return bytes;
   };
-  const [nav, height] = [cut('nav'), cut('height')];
-  const under = (column: number, tick: number): boolean => {
-    const x = tile.x * side + (column % side) + 0.5;
-    const z = tile.z * side + Math.floor(column / side) + 0.5;
-    return built.some(
-      ([a, b, u, w, top]) => x >= a && x < u && z >= b && z < w && top >= tick && top <= tick + 2,
-    );
-  };
-  const walk = nav && height ? { nav, height, built: under } : undefined;
-  const cell = 2 ** tile.level;
-  return {
-    kind,
-    result: checkRegionalGround({
-      mesh: cut('mesh')!,
-      spatial: cut('spatial'),
-      owner: { x: tile.x, z: tile.z, level: tile.level, floor },
-      side,
-      cell,
-      walk,
-    }),
-  };
+  try {
+    const [nav, height] = [cut('nav'), cut('height')];
+    const under = (column: number, tick: number): boolean => {
+      const x = tile.x * side + (column % side) + 0.5;
+      const z = tile.z * side + Math.floor(column / side) + 0.5;
+      return built.some(
+        ([a, b, u, w, top]) => x >= a && x < u && z >= b && z < w && top >= tick && top <= tick + 2,
+      );
+    };
+    const walk = nav && height ? { nav, height, built: under } : undefined;
+    const cell = 2 ** tile.level;
+    return {
+      kind,
+      result: checkRegionalGround({
+        mesh: cut('mesh')!,
+        spatial: cut('spatial'),
+        owner: { x: tile.x, z: tile.z, level: tile.level, floor },
+        side,
+        cell,
+        walk,
+      }),
+    };
+  } finally {
+    closeSync(fd);
+  }
 };
 
 export const checkGroundHere: CheckGround = async (tasks) => {

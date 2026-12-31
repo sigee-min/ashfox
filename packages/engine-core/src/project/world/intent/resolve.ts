@@ -25,6 +25,7 @@ import {
 import { WORLD_PACK_TABLE } from './packSchema';
 import {
   REGION_TILE_MM,
+  validWorldBlock,
   WORLD_BLOCK_KINDS,
   WORLD_BLOCK_RULES,
   WORLD_LENS_TABLE,
@@ -666,7 +667,7 @@ export const resolveWorldIntent = (
   const bySymbol = new Map<string, Readonly<Record<string, unknown>>>();
   runRules('world', draft.name, draft.fields, worldFields, bySymbol, draft.span, fail);
   const { seed, block } = worldFields;
-  if (typeof seed !== 'number' || typeof block !== 'number' || REGION_TILE_MM % block !== 0) {
+  if (typeof seed !== 'number' || typeof block !== 'number' || !validWorldBlock(block)) {
     return deepFreeze({ intent: null, diagnostics: diags });
   }
   const report = ({ path, chain }: { path: string; chain: string }): DiagSink => {

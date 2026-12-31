@@ -41,26 +41,44 @@ const named = (bytes: Uint8Array) => ({
   sha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
 });
 /** One section of a tile, or a whole model file, changed and named again in the index. */
-const tamper = (directory: string, path: string, section: string, edit: Edit): void => {
+const tamper = (
+  directory: string,
+  path: string,
+  section: string,
+  edit: Edit,
+  offset: number,
+): void => {
   const index = join(directory, spec.REGIONAL_INDEX_FILE);
   const lines = readFileSync(index, 'utf8').split('\n');
-  const at = lines.findIndex((line) => line.includes(`"${path}"`));
+  const at = lines.findIndex(
+    (line) =>
+      line.includes(`"${path}"`) &&
+      (!section || JSON.parse(line).sections?.[section]?.offset === offset),
+  );
   const record = JSON.parse(lines[at]!);
   let next = readFileSync(join(directory, path));
   if (record.sections) {
-    let offset = 0;
-    const parts = Object.entries<spec.RegionalRange>(record.sections).map(([name, range]) => {
-      const old = next.subarray(range.offset, range.offset + range.length);
-      const part = name === section ? edit(old) : old;
-      if (name === 'placements' && name === section)
-        record.placements = JSON.parse(Buffer.from(part).toString()).length;
-      const { bytes: length, sha256 } = named(part);
-      record.sections[name] = { offset, length, sha256 };
-      offset += length;
-      return part;
+    const range = record.sections[section];
+    const part = edit(next.subarray(offset, offset + range.length));
+    if (section === 'placements')
+      record.placements = JSON.parse(Buffer.from(part).toString()).length;
+    const delta = part.length - range.length;
+    next = Buffer.concat([next.subarray(0, offset), part, next.subarray(offset + range.length)]);
+    const digest = named(next);
+    Object.assign(range, { length: part.length, sha256: named(part).sha256 });
+    lines.forEach((line, i) => {
+      if (!line.includes(`"${path}"`)) return;
+      const row = i === at ? record : JSON.parse(line);
+      for (const { file, ranges } of [
+        { file: row.pack, ranges: Object.values(row.sections) },
+        ...(row.voxels?.packs ?? []),
+      ]) {
+        if (file.path !== path) continue;
+        Object.assign(file, digest);
+        for (const r of ranges) if (r.offset > offset) r.offset += delta;
+      }
+      lines[i] = JSON.stringify(row);
     });
-    next = Buffer.concat(parts);
-    Object.assign(record.pack, named(next));
   } else {
     next = Buffer.from(edit(next));
     const files = record.archetypes.flatMap((a: spec.RegionalArchetype) => [
@@ -78,11 +96,15 @@ const tamper = (directory: string, path: string, section: string, edit: Edit): v
 /** Each hard limit of a finished world refuses bytes that pass it by. */
 const limits = async (published: string, root: string): Promise<void> => {
   const { text: read, header, tiles } = rd.readIndex(published);
+  assert.throws(
+    () => spec.readRegionalHeader(JSON.stringify({ ...header, tileBlocks: 8, blockMeters: 8 })),
+    /tileBlocks/,
+  );
   const fileOf = (kind: string, role: keyof spec.RegionalFragments) =>
     header.archetypes.find(({ id }) => id === kind)!.fragments![role][0]!.file.path;
   const model = fileOf('kit.post', 'distant');
-  const tile = 'tiles/0_0_0.pack';
   const tile0 = tiles.get(spec.regionalTileKey(0, 0, 0))!;
+  const tile = tile0.pack.path;
   const { mesh, nav } = tile0.sections;
   const home = [...tiles.values()].find(
     (t) => !t.level && rd.placementsOf(published, t).some((p) => p.id.startsWith('lot:')),
@@ -214,7 +236,13 @@ const limits = async (published: string, root: string): Promise<void> => {
   const changed = (path: string, section: string, edit: Edit): string => {
     const copy = mkdtempSync(join(root, 'limit-'));
     cpSync(published, copy, { recursive: true });
-    tamper(copy, path, section, edit);
+    tamper(
+      copy,
+      path,
+      section,
+      edit,
+      (section === 'placements' ? home : tile0).sections[section]?.offset ?? 0,
+    );
     return copy;
   };
   const nameOf = (directory: string) =>
@@ -227,13 +255,15 @@ const limits = async (published: string, root: string): Promise<void> => {
     [
       brick,
       { ...brick, ranges: [{ ...range, offset: 1 }, ...brick.ranges.slice(1)] },
-      /brick range/,
+      /brick range|container range/,
     ],
     [
       brick,
       { ...brick, ranges: [{ ...range, sha256: named(pack).sha256 }, ...brick.ranges.slice(1)] },
       /brick range/,
     ],
+    [mesh!, { ...mesh!, offset: Number.MAX_SAFE_INTEGER }, /past its pack|range/],
+    [nav!, { ...nav!, offset: mesh!.offset }, /range/],
     [file, { ...file, bytes: file.bytes + 1 }, /holds .* bytes/],
     [file, { ...file, sha256: named(pack).sha256 }, /digest/],
   ] as const) {
@@ -290,7 +320,7 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
       landforms: [],
     };
     const summary = buildCatchmentSummary(plan.seed, normalizeTerrain(terrain), []);
-    const flat = exteriorOf({ ...plan, terrain, summary }, context, 512);
+    const flat = exteriorOf({ ...plan, terrain, summary }, context);
     const input = cutLeaf([-2, -4], flat.slice, context);
     const tile = delivery.runRegionalJob(
       { kind: 'leaf', input },
@@ -308,11 +338,7 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
   const terrain = normalizeTerrain(spec);
   const [side, cell, bm] = [terrain.tileBlocks, 2 ** 9, terrain.blockMeters];
   const floor = -912;
-  const ring = exteriorOf(
-    { ...plan, terrain: spec, field: { ...plan.field, floor } },
-    context,
-    2 * side * cell,
-  );
+  const ring = exteriorOf({ ...plan, terrain: spec, field: { ...plan.field, floor } }, context);
   // A cliff with one half-block of soil and partial bricks at both ends.
   const input = { ...cutLeaf([0, 0], ring.slice, context), bare: false };
   const { ground, pad, lip, soil, rock, surface } = input.columns;

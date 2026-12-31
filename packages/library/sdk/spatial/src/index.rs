@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use thiserror::Error;
 
 /// Value of the `format` field of a header.
-pub const REGIONAL_INDEX_FORMAT: &str = "ashfox-regional";
+pub const REGIONAL_INDEX_FORMAT: &str = "ashfox-regional-containers";
+/// Maximum bytes in one regional container.
+pub const REGIONAL_PACK_BYTES: u64 = 2 * 1024 * 1024;
 /// The index file of a generation.
 pub const REGIONAL_INDEX_FILE: &str = "index.jsonl";
 
@@ -103,18 +105,18 @@ pub(super) fn file_digest(s: &str) -> bool {
     })
 }
 impl RegionalVoxelDirectory {
-    fn check(&self) -> Result<(), RegionalError> {
+    fn check(&self, shared: bool) -> Result<(), RegionalError> {
         let mut count = 0;
         for pack in &self.packs {
             check_path(&pack.file.path)?;
             if !file_digest(&pack.file.sha256)
                 || pack.file.parts.is_some()
-                || pack.file.bytes > 2 * 1024 * 1024
+                || pack.file.bytes > REGIONAL_PACK_BYTES
                 || pack.ranges.is_empty()
             {
                 return fail("invalid brick pack");
             }
-            let mut end = 0;
+            let mut end = if shared { pack.ranges[0].offset } else { 0 };
             for r in &pack.ranges {
                 if !file_digest(&r.sha256)
                     || r.offset != end
@@ -126,7 +128,7 @@ impl RegionalVoxelDirectory {
                 end += r.length;
                 count += 1;
             }
-            if end != pack.file.bytes {
+            if !shared && end != pack.file.bytes {
                 return fail("unclaimed brick bytes");
             }
         }
@@ -1385,8 +1387,14 @@ pub(super) fn check_path(path: &str) -> Result<(), RegionalError> {
 
 fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
     let header: RegionalHeader = serde_json::from_str(line)?;
-    let measured = header.block_meters > 0.0 && header.tile_blocks > 0;
-    if header.format != REGIONAL_INDEX_FORMAT || !measured {
+    if header.tile_blocks == 0
+        || !header
+            .tile_blocks
+            .is_multiple_of(ashfox_voxel_core::SIDE as u32)
+    {
+        return fail("tileBlocks must span whole voxel bricks");
+    }
+    if header.format != REGIONAL_INDEX_FORMAT || header.block_meters <= 0.0 {
         return fail("header is not of a regional world");
     }
     check_path(&header.scene.path)?;
@@ -1413,7 +1421,7 @@ fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
     }
     for kind in &header.archetypes {
         if let Some(d) = &kind.voxels {
-            d.check()?;
+            d.check(false)?;
         }
         kind.check_fragments(
             header
@@ -1452,14 +1460,20 @@ fn check_tile(tile: &RegionalTileRecord) -> Result<(), RegionalError> {
     }
     check_path(&tile.pack.path)?;
     if let Some(d) = &tile.voxels {
-        d.check()?;
+        d.check(true)?;
     }
-    if tile.pack.bytes > 2 * 1024 * 1024 {
+    if tile.pack.parts.is_some()
+        || !file_digest(&tile.pack.sha256)
+        || tile.pack.bytes > REGIONAL_PACK_BYTES
+    {
         return fail("oversized regional pack");
     }
     for (name, range) in &tile.sections {
         let end = range.offset.checked_add(range.length);
-        if range.length == 0 || end.is_none_or(|end| end > tile.pack.bytes) {
+        if !file_digest(&range.sha256)
+            || range.length == 0
+            || end.is_none_or(|end| end > tile.pack.bytes)
+        {
             return fail(format!("{}.{name} runs past its pack", tile.key()));
         }
     }
@@ -1483,6 +1497,73 @@ fn check_children<'a>(
     Ok(())
 }
 
+#[derive(Default)]
+struct Containers {
+    seen: HashSet<String>,
+    current: Option<RegionalFileRef>,
+    end: u64,
+}
+impl Containers {
+    fn finish(&self) -> Result<(), RegionalError> {
+        if self.current.as_ref().is_some_and(|f| f.bytes != self.end) {
+            return fail("unclaimed regional bytes");
+        }
+        Ok(())
+    }
+    fn take<'a>(
+        &mut self,
+        file: &RegionalFileRef,
+        ranges: impl Iterator<Item = &'a RegionalRange>,
+    ) -> Result<(), RegionalError> {
+        if self.current.as_ref() != Some(file) {
+            self.finish()?;
+            if self.seen.len() >= 8192 || !self.seen.insert(file.path.clone()) {
+                return fail("inconsistent regional container");
+            }
+            self.current = Some(file.clone());
+            self.end = 0;
+        }
+        for r in ranges {
+            if r.offset != self.end || r.length > file.bytes.saturating_sub(self.end) {
+                return fail("invalid regional container range");
+            }
+            self.end += r.length;
+        }
+        Ok(())
+    }
+    fn tile(&mut self, tile: &RegionalTileRecord) -> Result<(), RegionalError> {
+        let order = [
+            "mesh",
+            "height",
+            "nav",
+            "sub",
+            "spatial",
+            "placements",
+            "decoration",
+            "gi",
+            "ray",
+        ];
+        if !tile.sections.contains_key("mesh")
+            || tile
+                .sections
+                .keys()
+                .any(|name| !order.contains(&name.as_str()))
+        {
+            return fail("invalid regional sections");
+        }
+        self.take(
+            &tile.pack,
+            order.iter().filter_map(|name| tile.sections.get(*name)),
+        )?;
+        if let Some(d) = &tile.voxels {
+            for pack in &d.packs {
+                self.take(&pack.file, pack.ranges.iter())?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The whole index; a missing end record, root, child or a double tile is an error.
 pub fn read_regional_index(text: &str) -> Result<RegionalIndex, RegionalError> {
     let mut lines = text.split('\n').filter(|line| !line.is_empty());
@@ -1491,6 +1572,7 @@ pub fn read_regional_index(text: &str) -> Result<RegionalIndex, RegionalError> {
     };
     let header = read_header(first)?;
     let mut tiles: HashMap<TileKey, RegionalTileRecord> = HashMap::new();
+    let mut containers = Containers::default();
     let mut end = None;
     for line in lines {
         if end.is_some() {
@@ -1502,12 +1584,14 @@ pub fn read_regional_index(text: &str) -> Result<RegionalIndex, RegionalError> {
             continue;
         }
         let tile = read_tile(value)?;
+        containers.tile(&tile)?;
         let key = tile.key();
         check_children(&tile, |k| tiles.get(&k))?;
         if tiles.insert(key, tile).is_some() {
             return fail(format!("holds tile {key} twice"));
         }
     }
+    containers.finish()?;
     if end != Some(tiles.len() as u64) {
         return fail("is cut off");
     }

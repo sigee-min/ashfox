@@ -132,7 +132,8 @@ assert.equal(m1!.rawTicks.length, m2!.rawTicks.length);
 m1!.rawTicks.forEach((v, i) => assert.ok(Math.abs(v * 0.5 - m2!.rawTicks[i]! * 0.25) <= 0.5));
 // The adjacent bank and the stream cross the signed tile boundary.
 const coast = R.normalizeTerrain(bs);
-const exterior = R.exteriorSampler(coast, R.buildCatchmentSummary(17, coast, []), 2048);
+const drainage = R.buildCatchmentSummary(17, coast, []);
+const exterior = R.exteriorSampler(coast, drainage, R.riversBeyond(coast, drainage, 2048));
 const bank = exterior.ground(-192, -448, 1, 16, 1);
 const edge = 62 * 64 + 63;
 assert.equal(exterior.ground(-128, -448, 1, 16, 1).waterKind[edge - 63], R.WATER_STREAM);

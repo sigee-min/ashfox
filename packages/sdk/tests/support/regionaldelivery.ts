@@ -259,7 +259,7 @@ const checkHostedWorld: typeof hosted = async (root, banded) => {
   const quality = banded === 'floating' ? 'mobile' : undefined;
   const load = (cancel?: AbortController) => {
     const fetchFn = (async (url: string) => {
-      if (cancel && url.includes('tiles/')) {
+      if (cancel && url.includes('regions/')) {
         setImmediate(() => cancel.abort());
         return new Response(new ReadableStream({ cancel: () => void stopped++ }));
       }

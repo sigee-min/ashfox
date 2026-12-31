@@ -223,9 +223,21 @@ const blockLight = (
 
 export const buildVolume = (input: LeafInput, context: RegionalContext): LocalVolume => {
   const size = input.columns.side + 2 * input.columns.pad;
-  const blocked = new Uint8Array(size * size),
+  const windows = windowsOf(input, context);
+  // Six resident bytes per tick plus a base mask per window. The largest
+  // flood needs two i32 queues and a u8 level map, reused between windows.
+  const area = size * size;
+  let held = 2 * area,
+    scratch = 0;
+  for (const { height } of windows) {
+    held += area * (1 + 6 * height);
+    scratch = Math.max(scratch, area * height * 9);
+  }
+  if (!Number.isSafeInteger(held + scratch) || held + scratch > 256 * 1024 * 1024)
+    throw new RangeError('Terrain lighting windows exceed working memory');
+  const blocked = new Uint8Array(area),
     rain = blocked.slice();
-  return windowsOf(input, context)
+  return windows
     .reverse()
     .map(({ y0, height }) => buildWindow(input, context, y0, height, blocked, rain))
     .reverse();
@@ -242,8 +254,6 @@ function buildWindow(
   const { side, pad } = input.columns;
   const size = side + 2 * pad;
   const count = size * size * height;
-  if (!Number.isSafeInteger(count) || count > 0x7fff_ffff / 6)
-    throw new RangeError('Terrain lighting window exceeds addressable bytes');
   const volume: LightWindow = {
     size,
     pad,

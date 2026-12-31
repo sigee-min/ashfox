@@ -11,7 +11,7 @@ import {
   type RegionalPlacement,
 } from '../../../spec/regionalIndex';
 import { readSpatial, spatialLeaf, spatialOwners, type SpatialBody } from '../../../spec/spatial';
-import { regionalPlacements, type RegionalSource } from '../regionalSource';
+import { regionalPlacements, regionalVoxelBytes, type RegionalSource } from '../regionalSource';
 import { combineTrees, type SpatialTree } from './tree';
 import { SpatialWorld, terrainCoverage, type SpatialBudget } from './world';
 
@@ -45,7 +45,7 @@ function regionalPinCatalog(source: RegionalSource) {
     let bytes = 0;
     for (const name of ['spatial', 'placements', 'height', 'nav', 'sub'] as const)
       bytes += t.sections[name]?.length ?? 0;
-    const packs = t.voxels?.packs.reduce((sum, pack) => sum + pack.file.bytes, 0) ?? 0;
+    const packs = t.voxels ? regionalVoxelBytes(t.voxels) : 0;
     catalog.push(
       t.x,
       t.z,

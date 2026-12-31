@@ -178,7 +178,14 @@ async function publishedHalls(fetchFn) {
     pose.premultiply(new THREE.Matrix4().makeScale(header.blockMeters,header.blockMeters,header.blockMeters));
     return {...p, pose, design: header.archetypes[p.archetype]};
   });
-  return { halls, records };
+  // Mesh and brick ranges share containers. A brick read starts at a listed voxel offset.
+  const packs = records.flatMap(tile => tile.voxels?.packs ?? []);
+  const isBrick = (url, init) => {
+    const range = new Headers(init?.headers).get('Range');
+    return packs.some(({ file, ranges }) => String(url).endsWith('/' + file.path) &&
+      ranges.some(({ offset }) => range?.startsWith('bytes=' + offset + '-')));
+  };
+  return { halls, records, isBrick };
 }
 const regionalPage = async (fixture: any) => {
   const bytesOf = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));

@@ -192,12 +192,8 @@ impl Delivery for &Reader<'_> {
         tile: &RegionalTileRecord,
         names: &[&str],
     ) -> Result<RegionalSections, RegionalError> {
-        let bytes = self.bytes(
-            &tile.pack.path,
-            tile.pack.bytes,
-            0,
-            prefix_bytes(tile, names),
-        )?;
+        let (offset, length) = section_span(tile, names);
+        let bytes = self.bytes(&tile.pack.path, tile.pack.bytes, offset, length)?;
         RegionalSections::verify(Arc::new(bytes), tile, names)
     }
     async fn read_pack(

@@ -39,5 +39,5 @@ export {
 export { floorDiv, normalizeTerrain, tileOfBlock } from './coords';
 export { buildCatchmentSummary, sampleBaseTicks } from './catchment';
 export { region } from './region';
-export { exteriorSampler } from './exterior';
+export { exteriorSampler, riversBeyond } from './exterior';
 export { NO_WATER_IN_BAND } from './shore';

@@ -18,7 +18,14 @@ import {
   type RegionRevision,
   type RegionTerrainSpec,
 } from '../regions';
-import { terrainField, projectTerrain, surfaceRuns, type Run, type TerrainField } from './volume';
+import {
+  FieldWork,
+  terrainField,
+  projectTerrain,
+  surfaceRuns,
+  type Run,
+  type TerrainField,
+} from './volume';
 import { fillBasins } from './media';
 import { contentOf } from './lookup';
 import { RegionalFailure, type RegionalPack } from './types';
@@ -26,6 +33,7 @@ import { RegionalFailure, type RegionalPack } from './types';
 export const NO_EDITS: RegionRevision = Object.freeze({ number: 0, edits: [] });
 
 export interface WorldTerrain {
+  readonly work: FieldWork;
   readonly field: TerrainField;
   readonly seed: number;
   readonly spec: RegionTerrainSpec;
@@ -245,6 +253,13 @@ export const resolveTerrain = (
     sources,
     riverWidths: block.river_widths,
   };
+  const work = new FieldWork(spec, () => {
+    throw new RegionalFailure({
+      code: 'world.volume-work',
+      span: block.span,
+      message: 'Terrain field exceeds occupied span, sample or storage budget.',
+    });
+  });
   const normalized = normalizeTerrain(spec);
   const [offsetX, , offsetZ] = block.at ?? [0, 0, 0];
   const minX = -Math.floor(block.size[0] / 2),
@@ -272,17 +287,28 @@ export const resolveTerrain = (
   for (const volume of block.volumes ?? []) floor = Math.min(floor, lift + volume.low[1] - 1);
   if (floor < -32767 || top > 32767)
     failSource(block, 'Terrain profile exceeds signed height limits.');
-  const summary = buildCatchmentSummary(intent.seed, normalized, []);
-  const field = terrainField(block, spec, summary, intent.seed, floor, intent.blocksPerTile, top);
+  const summary = buildCatchmentSummary(intent.seed, normalized, [], work);
+  const field = terrainField(
+    block,
+    spec,
+    summary,
+    intent.seed,
+    floor,
+    intent.blocksPerTile,
+    top,
+    work,
+  );
   const fills = fillBasins(
     block,
     spec,
     intent.seed,
     intent.terrains.filter((t) => t.priority !== undefined),
     field.water,
+    work,
     projectTerrain(field, intent.blocksPerTile)?.runs,
   );
   return {
+    work,
     field: { ...field, fills },
     seed: intent.seed,
     spec,

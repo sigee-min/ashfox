@@ -3,7 +3,7 @@
 //! closing the world takes every one of them with it.
 
 use super::PinStatus;
-use super::source::{RegionalSections, RegionalSource, prefix_bytes};
+use super::source::{RegionalSections, RegionalSource, section_span};
 use super::stream::{RegionalStep, RegionalStream};
 use super::tile::{QUERY_SECTIONS, RegionalTile, read_tile};
 use ashfox_bevy_foundation::regional::{
@@ -358,11 +358,17 @@ impl OpenWorld {
     }
 
     pub(super) fn reject(&mut self, cover: Option<super::voxels::Cover>, reason: CoverFailure) {
-        let side = self.index.header.tile_blocks as i32 / 16;
+        let side = self.index.header.tile_blocks as i32 / ashfox_voxel_core::SIDE as i32;
         let tile = cover.as_ref().and_then(|c| {
             c.eyes
                 .first()
-                .map(|[x, _, z]| TileKey::new(0, x.div_euclid(side), z.div_euclid(side)))
+                .and_then(|[x, _, z]| {
+                    Some(TileKey::new(
+                        0,
+                        x.checked_div_euclid(side)?,
+                        z.checked_div_euclid(side)?,
+                    ))
+                })
                 .or_else(|| c.pins.first().copied())
         });
         let message = format!(
@@ -671,7 +677,7 @@ impl OpenWorld {
         let step = self.stream.step(
             now,
             by.flush,
-            |record| prefix_bytes(record, &names),
+            |record| section_span(record, &names).1,
             |record| {
                 let (distance, visible) = by
                     .eyes
