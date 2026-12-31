@@ -2413,6 +2413,10 @@ export const selectRegionalTiles = (
   return shown;
 };
 
+/** Plants keep full height to the first distance and are gone at the second, in
+ * blocks: the floor under a finest parent's switch, and half again. */
+export const regionalPlantFade = (reach: number) => [4 * reach, 6 * reach] as const;
+
 /** The baked visibility and light halo read by cutLeaf, in blocks. */
 export const REGIONAL_LEAF_PAD = 16;
 

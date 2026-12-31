@@ -168,6 +168,12 @@ pub struct RegionalStream {
     last_error: Option<String>,
 }
 
+/// Plants keep full height to the first distance and are gone at the second, in
+/// blocks: the floor under a finest parent's switch, and half again.
+pub(crate) fn plant_fade(reach: u32) -> [u32; 2] {
+    [4 * reach, 6 * reach]
+}
+
 impl RegionalStream {
     /// A stream that wants the roots until it is told where the eye is.
     pub fn new(index: Arc<RegionalIndex>, budget: RegionalBudget) -> Self {

@@ -277,6 +277,16 @@ fn main() -> Result<(), Error> {
             // Only a plant names the material it stands on.
             assert_eq!(face.uv >> 8 != 0, i >= 6);
         }
+        // Ground that another leaf shows keeps the plant and no face of its own.
+        let unshown =
+            World::open(expected, &plants, &field, budget)?.with_ground(vec![GroundLeaf {
+                at: [0; 2],
+                side: 16,
+                demand: Demand::Simulation,
+            }])?;
+        let unshown = edit_cell(&unshown, cell, 0, 1)?.snapshot;
+        let view = Projection::subscribe(&unshown, budget)?;
+        assert_eq!(view.geometry(0).unwrap().1.len(), 2);
         // An edit of the support refreshes the plant above it.
         let bare = edit_cell(&live, Cell(0, [0; 3]), 2, 0)?.snapshot;
         let view = Projection::subscribe(&bare, budget)?;

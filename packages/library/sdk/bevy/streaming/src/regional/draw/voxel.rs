@@ -17,18 +17,22 @@ use std::sync::{
 };
 pub(super) const GLASS: usize = 18;
 const CASTERS: usize = GLASS + 1;
-const GROUPS: usize = CASTERS + 3;
+/// The crossed records alone, for a tile whose ground a coarser one shows.
+const PLANTS: usize = CASTERS + 3;
+const GROUPS: usize = PLANTS + 1;
 
 fn material(group: usize) -> usize {
-    if group >= CASTERS {
+    if group == PLANTS {
+        0
+    } else if group >= CASTERS {
         group - CASTERS
     } else {
         group / 6
     }
 }
 const SHORE: usize = 17 * 17;
-// Brick key, four switch distances and shore offset follow the group rows.
-const HEADER: usize = GROUPS * 4 + 8;
+// Brick key and shore offset follow the group rows.
+const HEADER: usize = GROUPS * 4 + 4;
 const FACES: usize = HEADER + 64;
 const SHELL_WORDS: usize = 6 * CELLS / 2;
 
@@ -236,7 +240,6 @@ impl Arena {
         rows: &[u32],
         record: &Tile,
         bytes: &[u8],
-        switch: [f32; 4],
     ) -> Result<Draw, Error> {
         let yaw = record.placement.yaw();
         let ground = matches!(record.lighting, Lighting::Ground(_));
@@ -251,10 +254,7 @@ impl Arena {
         let mut put =
             |i: usize, n: u32| self.scratch[4 * i..4 * i + 4].copy_from_slice(&n.to_le_bytes());
         for (i, k) in record.key.iter().enumerate() {
-            put(HEADER - 8 + i, *k as u32);
-        }
-        for (i, at) in switch.iter().enumerate() {
-            put(HEADER - 5 + i, at.to_bits());
+            put(HEADER - 4 + i, *k as u32);
         }
         put(HEADER - 1, draw.shore);
         put(HEADER, 0);
@@ -298,13 +298,17 @@ impl Arena {
         }
         draw.counts = std::array::from_fn(|g| {
             // Shadow cascades use the entire contiguous material, never a camera subset.
-            let (first_span, last_span) = if g >= CASTERS {
+            let (first_span, last_span) = if g == PLANTS {
+                (5, 5)
+            } else if g >= CASTERS {
                 let base = material(g) * 6;
                 (base, base + 5)
             } else {
                 (g, g)
             };
-            let start = if first_span == 0 {
+            let start = if g == PLANTS {
+                ends[5] - plants
+            } else if first_span == 0 {
                 0
             } else {
                 ends[first_span - 1]
@@ -386,8 +390,6 @@ pub(crate) struct Picture {
     detached: std::collections::BTreeSet<u64>,
     shadow_only: Arc<std::collections::BTreeSet<[i32; 3]>>,
     side: i32,
-    /// The switch distance in blocks of each parent of level-0 tiles.
-    switches: HashMap<[i32; 2], f32>,
     draws: Vec<[Option<Entity>; GROUPS]>,
     pub(super) details: Vec<DetailSet>,
     pub(super) retained: super::trim::Retained,
@@ -500,14 +502,6 @@ impl Picture {
         }
         let surfaces = Surface::bind(ecs, &open.picture, &arena.banks)?;
         let side = open.index.header.tile_blocks as i32 / 16;
-        // A level-0 page gives way where its parent comes within its error.
-        let switches = open
-            .index
-            .tiles
-            .values()
-            .filter(|t| t.level == 1 && t.way_edge_error_blocks >= 0)
-            .map(|t| ([t.x, t.z], (t.error_ticks * open.reach) as f32))
-            .collect();
         let owners = (0..world.tile_count())
             .map(|i| {
                 world.tile(i).map(|t| {
@@ -521,7 +515,6 @@ impl Picture {
             .collect();
         Ok(Self {
             side,
-            switches,
             retired: Arc::new(AtomicBool::new(true)),
             arena,
             buckets: Buckets::default(),
@@ -578,19 +571,7 @@ impl Picture {
                         draw.shore = (at + size) as u32;
                         arena.write(draw.bank, at + size, &[0; SHORE * 4]);
                     }
-                    // A brick lies in one half of its parent square along each axis:
-                    // own square, x neighbour, z neighbour and diagonal on that side.
-                    let [x, z] = [0, 2].map(|a| tile.key[a].div_euclid(2 * self.side));
-                    let [a, b] = [0, 2].map(|a| {
-                        if tile.key[a].rem_euclid(2 * self.side) < self.side {
-                            -1
-                        } else {
-                            1
-                        }
-                    });
-                    let switch = [[x, z], [x + a, z], [x, z + b], [x + a, z + b]]
-                        .map(|p| self.switches.get(&p).copied().unwrap_or(f32::MAX));
-                    draw = arena.geometry(draw, page, &self.materials, tile, bytes, switch)?;
+                    draw = arena.geometry(draw, page, &self.materials, tile, bytes)?;
                     if !bytes.is_empty()
                         && tile.placement.id != 0
                         && let Some(index) = DetailSet::index(&self.details, tile.placement.id)
@@ -640,8 +621,15 @@ impl Picture {
         } else {
             0
         };
+        let casting = self.shadow_only.contains(&tile.key);
         for (group, entity) in self.draws[i].iter_mut().enumerate().skip(first) {
-            let split = (group > CASTERS)
+            // The ground and its plants as one, or the plants of a ground not shown.
+            let shown = if group == PLANTS {
+                !shown && !casting
+            } else {
+                shown
+            };
+            let split = (group > CASTERS && group < PLANTS)
                 .then(|| self.casters.get(&i))
                 .flatten()
                 .filter(|s| !s.groups[group - CASTERS - 1].is_empty());
@@ -659,7 +647,7 @@ impl Picture {
                     ecs.get_mut::<MeshMaterial3d<super::voxel_material::Ground>>(id)
                         .unwrap()
                         .set_if_neq(MeshMaterial3d(
-                            surface.terrain[usize::from(draw.crossed && group < CASTERS)].clone(),
+                            surface.terrain[usize::from(draw.crossed && group != CASTERS)].clone(),
                         ));
                 }
                 self.buckets.update(ecs, id, draw, group, shown);
@@ -669,7 +657,7 @@ impl Picture {
                 *entity = Some(if material(group) == 0 {
                     b.spawn(
                         ecs,
-                        surface.terrain[usize::from(draw.crossed && group < CASTERS)].clone(),
+                        surface.terrain[usize::from(draw.crossed && group != CASTERS)].clone(),
                         tile,
                         draw,
                         group,

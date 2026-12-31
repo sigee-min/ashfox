@@ -288,10 +288,11 @@ pub(crate) fn sync_surfaces(
     let (Some(plan), Some(surfaces)) = (plan, surfaces) else {
         return;
     };
-    let tile_blocks = state
+    let [near, far] = state
         .open
         .as_ref()
-        .map_or(0., |o| o.index.header.tile_blocks as f32);
+        .map_or([0, 0], |o| crate::regional::stream::plant_fade(o.reach))
+        .map(|v| v as f32);
     let seconds = time.map_or(0.0, |t| t.elapsed_secs());
     let weather = weather.map_or_else(|| AshfoxWetnessState::from_plan(plan), |w| *w);
     let rooms = assets
@@ -346,7 +347,7 @@ pub(crate) fn sync_surfaces(
         tint.x = 1.0 - plan.emissive.emission_level;
         tint.y = gain;
         let params = wet(material.extension.wet);
-        let plants = Vec4::new(plan.wind, tile_blocks, 0., 0.);
+        let plants = Vec4::new(plan.wind, near, far, 0.);
         let changed = |e: &RegionalTerrain| {
             e.plants != plants || e.params.lamp != lamp || e.params.tint != tint || e.wet != params
         };

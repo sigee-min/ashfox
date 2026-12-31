@@ -377,14 +377,16 @@ impl Buckets {
                 Visibility::Inherited,
             ))
             .id();
-        if group < GLASS {
+        // The group past the casters holds crossed records, seen from every side.
+        let plants = group >= GLASS + 4;
+        if group < GLASS || plants {
             let mut classes = world
                 .get_mut::<bevy::camera::visibility::VisibilityClass>(id)
                 .unwrap();
             classes.clear();
             classes.push(std::any::TypeId::of::<FacePlane>());
             world.entity_mut(id).insert((
-                FacePlane::new(group, yaw, group == 0 && draw.crossed),
+                FacePlane::new(if plants { 0 } else { group }, yaw, plants || group == 0 && draw.crossed),
                 bevy::light::NotShadowCaster,
             ));
         } else if group == GLASS {

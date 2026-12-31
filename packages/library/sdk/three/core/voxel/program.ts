@@ -19,11 +19,8 @@ interface VoxelTables {
   voxelWind: { value: { x: number; y: number; z: number } };
   /** Brick origin in blocks. */
   voxelPage: { value: THREE.Vector3 };
-  /** Switch distances of the brick's parent square and the three it can meet:
-   *  the x neighbour, the z neighbour and the diagonal on the brick's side. */
-  voxelSwitch: { value: THREE.Vector4 };
-  /** Blocks along the parent of a finest tile. */
-  voxelSide: { value: number };
+  /** Blocks from the eye where plants start to shrink and where all are gone. */
+  voxelFade: { value: THREE.Vector2 };
   voxelCount: { value: number };
   voxelGaps: { value: Int32Array };
   voxelTrim?: { value: THREE.DataTexture };
@@ -37,8 +34,7 @@ uniform float voxelUvScale;
 #ifdef ASHFOX_PLANTS
 uniform float voxelTime;
 uniform vec3 voxelPage;
-uniform vec4 voxelSwitch;
-uniform float voxelSide;
+uniform vec2 voxelFade;
 uniform vec3 voxelWind;
 out float voxelRise;
 flat out float voxelGround;
@@ -50,25 +46,6 @@ uint plantHash(uvec3 c){
   h=(h^(h>>16u))*0x7feb352du;
   h=(h^(h>>15u))*0x846ca68bu;
   return h^(h>>16u);
-}
-// What is left of the plants of one parent square before it gives way.
-float squareKept(vec2 square,float at,vec2 eye){
-  vec2 away=max(max(square-eye,eye-square-voxelSide),vec2(0.));
-  return 1.-smoothstep(.75*at,at,max(away.x,away.y));
-}
-// A plant near a side also follows the square across it, so a shared side and
-// corner have one value for every page that meets there.
-float plantKept(vec2 root,vec2 eye){
-  vec2 square=floor(root/voxelSide)*voxelSide, local=root-square;
-  vec2 way=step(voxelSide*.5,local)*2.-1.;
-  vec2 gap=min(local,voxelSide-local);
-  vec2 other=square+way*voxelSide;
-  vec3 near=vec3(
-    squareKept(vec2(other.x,square.y),voxelSwitch.y,eye),
-    squareKept(vec2(square.x,other.y),voxelSwitch.z,eye),
-    squareKept(other,voxelSwitch.w,eye));
-  near=mix(near,vec3(1.),smoothstep(0.,16.,vec3(gap,max(gap.x,gap.y))));
-  return min(squareKept(square,voxelSwitch.x,eye),min(near.x,min(near.y,near.z)));
 }
 #endif
 uniform ivec2 voxelGaps[7];
@@ -214,14 +191,13 @@ if((face.y&64u)!=0u){
   float angle=turned+(axis==0?.7853982:-.7853982);
   vec2 dir=vec2(cos(angle),sin(angle));
   float v=1.-st.y;
-  // Shrink to nothing where the parent tile takes this page over.
+  // The column seed only spreads where each tuft ends, past the common start.
   float meters=length(modelMatrix[0].xyz);
   vec3 foot=(modelMatrix*vec4(origin+.5,1.)).xyz;
   // The ID pass is a raw shader: take the eye from the view matrix every pass declares.
   vec3 view=(-viewMatrix[3].xyz*mat3(viewMatrix)-foot)/meters;
-  vec2 eye=vec2(cell.xz)+.5+view.xz;
   voxelStand=vec4(origin+.5+view,origin.y);
-  float kept=plantKept(vec2(cell.xz)+.5,eye);
+  float kept=1.-smoothstep(voxelFade.x,mix(voxelFade.x,voxelFade.y,.5+.5*bytes.w),length(view));
   float rise=v*min(.85+.3*float((h>>10u)&255u)/255.,1./max(1.-crop.y,.001));
   position.y=origin.y+rise*kept;
   uv1.y=1.;

@@ -12,6 +12,7 @@ import {
   type RegionalScene,
   type RegionalPlacement,
   type RegionalFragment,
+  regionalPlantFade,
 } from '../../../spec/regionalIndex';
 import { installedBlocks, readRegionalInputs, type RegionalSource } from '../regionalSource';
 import type { createRegionalModels, RegionalFragmentCover } from '../regionalDraw';
@@ -253,7 +254,8 @@ function stageVoxelCover(
 }
 
 function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
-  const groups = new Map<string, { group: THREE.Group; owners: number; release(): void }>();
+  type Entry = ReturnType<VoxelMount['terrain']> & { owners: number };
+  const groups = new Map<string, Entry>();
   const shown = new Set<string>();
   const terrain: VoxelMount['terrain'] = (at) => {
     const key = regionalTileKey(
@@ -263,16 +265,19 @@ function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
     );
     let entry = groups.get(key);
     if (!entry) {
-      const group = new THREE.Group();
+      const group = new THREE.Group(),
+        plants = new THREE.Group();
       group.visible = shown.has(key);
-      root.add(group);
+      root.add(group, plants);
       entry = {
         group,
+        plants,
         owners: 0,
         release() {
           if (--this.owners) return;
           groups.delete(key);
           group.removeFromParent();
+          plants.removeFromParent();
         },
       };
       groups.set(key, entry);
@@ -332,27 +337,6 @@ function voxelObserver(source: RegionalSource, spatial: RegionalSpatial, tileBlo
   };
 }
 
-/** What the plant vertices of every page share, and the distance of each brick. */
-function voxelPlantMount(
-  { header, tiles }: RegionalSource['index'],
-  wind: Pick<VoxelMount['wind'], 'voxelTime' | 'voxelWind'>,
-  reach: number,
-): Pick<VoxelMount, 'wind' | 'switchAt'> {
-  const side = 2 * header.tileBlocks;
-  const at = (i: number, j: number) => {
-    const parent = tiles.get(regionalTileKey(1, i, j));
-    return parent && parent.wayEdgeErrorBlocks >= 0 ? parent.errorTicks * reach : 1e9;
-  };
-  return {
-    wind: { ...wind, voxelSide: { value: side } },
-    switchAt: ([x, , z]) => {
-      const [i, j] = [x, z].map((v) => Math.floor((v * 16) / side)) as [number, number];
-      // A brick lies in one half of its square along each axis.
-      const [a, b] = [x * 16 - i * side, z * 16 - j * side].map((v) => (v < side / 2 ? -1 : 1));
-      return new THREE.Vector4(at(i, j), at(i + a!, j), at(i, j + b!), at(i + a!, j + b!));
-    },
-  };
-}
 async function loadRegionalVoxels(
   source: RegionalSource,
   palette: RegionalScene['artDirection']['palette'],
@@ -385,7 +369,7 @@ async function loadRegionalVoxels(
   const { residents, sources, decks } = data;
   const { world, baseDigest: digest, generation } = spatial.revision;
   const { blockMeters: meters, tileBlocks } = source.index.header;
-  const plants = voxelPlantMount(source.index, wind, reach);
+  const plants = { ...wind, voxelFade: { value: new THREE.Vector2(...regionalPlantFade(reach)) } };
   const current = () =>
     !signal.aborted && source.generation === digest && spatial.revision.generation === generation;
   checkVoxel(current());
@@ -395,7 +379,7 @@ async function loadRegionalVoxels(
   root.add(buildings);
   const { groups, terrain, shown } = voxelTerrainGroups(root, tileBlocks);
   const select = (keys: Set<string>, pins: ReadonlySet<string>) =>
-    voxelCover(residents, keys, sight(), source.index.header, pins);
+    voxelCover(residents, keys, sight(), source.index.header, pins, reach);
   let initialPins: ReadonlySet<string> = new Set();
   let stream: ReturnType<typeof stageVoxelCover> | undefined;
   spatial.bindRegions(module, async (pins, scope) =>
@@ -407,7 +391,7 @@ async function loadRegionalVoxels(
   );
   const observe = voxelObserver(source, spatial, tileBlocks);
   checkVoxel((await observe(spawn)) === 'ready');
-  const active = voxelCover(residents, initial(), spawn, source.index.header, initialPins);
+  const active = select(initial(), initialPins);
   const open = async (
     cover: VoxelCover,
     valid: () => boolean,
@@ -430,7 +414,7 @@ async function loadRegionalVoxels(
         },
         {
           root: buildings,
-          ...plants,
+          wind: plants,
           uploads,
           signal: pin,
           shadowOnly: cover.shadowOnly,
@@ -503,7 +487,10 @@ async function loadRegionalVoxels(
         if (group.visible) batch.children.push(...group.children.filter((mesh) => mesh.visible));
       };
       include(buildings);
-      for (const { group } of groups.values()) include(group);
+      for (const { group, plants } of groups.values()) {
+        include(group);
+        include(plants);
+      }
       return batch;
     },
     show(tiles: readonly RegionalTileRecord[]) {

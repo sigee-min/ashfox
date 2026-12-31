@@ -454,6 +454,40 @@ impl OpenWorld {
                 }
             }
         }
+        // A finest tile under a coarser one still grows the plants near an eye.
+        let far = i64::from(super::stream::plant_fade(by.reach)[1]);
+        let side = f64::from(self.index.header.tile_blocks);
+        for view in by.eyes.iter().copied().chain(predicted).filter(|_| by.draw) {
+            let eye = (view.at / 16.).floor().as_ivec3();
+            // Whole bricks between the two, so the set changes only with the eye's brick.
+            let [low, high] = [-1., 1.].map(|way| {
+                let edge = eye.as_dvec3() * 16. + way * (far as f64 + 32.);
+                [edge.x, edge.z].map(|v| (v / side).floor() as i32)
+            });
+            for x in low[0]..=high[0] {
+                for z in low[1]..=high[1] {
+                    let key = TileKey::new(0, x, z);
+                    let Some(directory) =
+                        self.index.tiles.get(&key).and_then(|t| t.voxels.as_ref())
+                    else {
+                        continue;
+                    };
+                    if keys.contains(&key) {
+                        continue;
+                    }
+                    for row in directory.bricks.iter().filter(|row| !row.solid) {
+                        let [x, z] = [(row.at[0], eye.x), (row.at[2], eye.z)]
+                            .map(|(a, b)| 16 * i64::from((a.abs_diff(b)).saturating_sub(1)));
+                        let low = DVec3::from_array(row.at.map(|n| f64::from(n) * 16.)) - view.at;
+                        if x * x + z * z < far * far
+                            && view.intersects(&self.index.header, low, low + DVec3::splat(16.))
+                        {
+                            visible.insert(row.at);
+                        }
+                    }
+                }
+            }
+        }
         let eyes = if by.draw { by.eyes.as_slice() } else { &[] };
         let brick = |eye: Eye| (eye.at / 16.).floor().as_ivec3().to_array();
         let mut parts = std::collections::BTreeMap::new();
