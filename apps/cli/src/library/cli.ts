@@ -10,13 +10,8 @@ import {
   searchVirtualLibraries,
   type VirtualModuleDescription,
 } from '@ashfox/engine-core';
-import {
-  LIBRARY_ACTIONS,
-  LIBRARY_OPTIONS,
-  type LibraryAction,
-  type LibraryOptionFlag,
-} from '../commands/usage';
-import { parseCliArgs, type CliOptionSpec } from '../commands/args';
+import { CLI_USAGE, LIBRARY_ACTIONS } from '../commands/usage';
+import { parseCliArgs } from '../commands/args';
 import { emitCliResult } from '../diagnostics';
 import {
   formatModuleListText,
@@ -28,6 +23,8 @@ import {
   toSearchMatchSummary,
 } from './format';
 import { buildLibraryCatalog } from './catalog';
+
+type LibraryAction = keyof typeof LIBRARY_ACTIONS;
 
 const DEFAULT_EJECT_DIR = 'assets/module';
 const DEFAULT_SEARCH_LIMIT = 20;
@@ -64,16 +61,9 @@ const resolveLibraryPositionals = (
   return { action, namespace, target };
 };
 
-const LIBRARY_ARG_OPTIONS = Object.fromEntries(
-  (Object.keys(LIBRARY_OPTIONS) as LibraryOptionFlag[]).map((flag) => [
-    flag,
-    LIBRARY_OPTIONS[flag].syntax === flag ? 'b' : LIBRARY_OPTIONS[flag].repeatable ? 's*' : 's',
-  ]),
-) as Readonly<Record<LibraryOptionFlag, CliOptionSpec>>;
-
 const parseLibraryArgs = (args: readonly string[]) => {
   const { flags, values, lists, positionals } = parseCliArgs(args, {
-    options: LIBRARY_ARG_OPTIONS,
+    options: CLI_USAGE.library.options,
     onUnknown: (flag) => `Unknown option "${flag}" for ashfox library`,
   });
   let limit = DEFAULT_SEARCH_LIMIT;
@@ -88,7 +78,7 @@ const parseLibraryArgs = (args: readonly string[]) => {
     }
   }
   const resolved = resolveLibraryPositionals(positionals);
-  const allowed = LIBRARY_ACTIONS[resolved.action].options;
+  const allowed: readonly string[] = LIBRARY_ACTIONS[resolved.action].options;
   for (const flag of flags) {
     if (!allowed.includes(flag)) throw new BuildFailure('cli.arguments', USAGE, 2);
   }

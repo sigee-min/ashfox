@@ -2,6 +2,7 @@ import { suggestionText, type FieldType } from '@ashfox/internal-contracts';
 import { BuildFailure } from '@ashfox/asset-build';
 import { describeLanguage, type LanguageDescription } from '@ashfox/engine-core';
 import { parseCliArgs } from '../commands/args';
+import { CLI_USAGE } from '../commands/usage';
 import { formatCliResult } from '../diagnostics';
 
 const unknown = (label: string, name: string, names: readonly string[]): never => {
@@ -83,7 +84,7 @@ const SCHEMA_USAGE = 'Usage: ashfox docs schema [name] --json | ashfox docs sche
 
 export const renderSchema = (args: readonly string[]): string => {
   const { flags, values, positionals } = parseCliArgs(args, {
-    options: { '--card': 's', '--json': 'b' },
+    options: CLI_USAGE.docs.schema,
     startIndex: 0,
     onUnknown: () => SCHEMA_USAGE,
     onDuplicate: () => SCHEMA_USAGE,

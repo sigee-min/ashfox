@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { parseCliArgs } from '../commands/args';
+import { CLI_USAGE } from '../commands/usage';
 import { writeTree } from './write';
 import { emitCliResult } from '../diagnostics';
 import { renderSchema } from './schema';
@@ -24,17 +25,9 @@ interface Catalogue {
 const catalogue = (): Catalogue =>
   JSON.parse(inflateRawSync(Buffer.from(ASHFOX_DOCS, 'base64')).toString());
 
-const DOCS_OPTIONS = {
-  '--json': 'b',
-  '--replace': 'b',
-  '--scope': 's',
-  '--client': 's',
-  '--out': 's',
-} as const;
-
 export const runSkillsCommand = (args: readonly string[]) => {
   const { flags, values, positionals } = parseCliArgs(args, {
-    options: DOCS_OPTIONS,
+    options: CLI_USAGE.skills.options,
     nodeStyle: true,
   });
   const json = flags.has('--json');
@@ -116,7 +109,7 @@ export const runDocsCommand = (args: readonly string[]): void => {
     return;
   }
   const { flags, values, positionals } = parseCliArgs(args, {
-    options: DOCS_OPTIONS,
+    options: CLI_USAGE.docs.options,
     nodeStyle: true,
   });
   const json = flags.has('--json');

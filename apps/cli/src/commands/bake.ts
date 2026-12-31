@@ -5,25 +5,11 @@ import { withChromeRenderer } from '../observe/chrome';
 import { prepare, readObservationFileSnapshot } from '../observe/prepare';
 import { extractModelGlbMeta } from '../observe/operations';
 import { parseCliArgs } from './args';
-
-const BAKE_OPTIONS = {
-  '--clip': 's*=',
-  '--ticks': 's*=',
-  '--rate': 's*=',
-  '--camera': 's*=',
-  '--directions': 's*=',
-  '--scale': 's*=',
-  '--canvas': 's*=',
-  '--anchor': 's*=',
-  '--palette': 's*=',
-  '--output': 's*=',
-  '--sprite': 's*=',
-  '--no-outline': 'b*',
-} as const;
+import { CLI_USAGE } from './usage';
 
 function argumentsForBake(args: readonly string[]) {
   const { flags, values, lists, positionals } = parseCliArgs(args, {
-    options: BAKE_OPTIONS,
+    options: CLI_USAGE.bake.options,
     code: 'build.failure',
     exitCode: 3,
     nodeStyle: true,

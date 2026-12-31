@@ -62,6 +62,26 @@ void withTempDir('ashfox-observe-test-', async (temp) => {
     2,
   );
 
+  // One option catalog drives parsing and help; the same flag may follow another rule per verb.
+  const equip = '--equip <slot>=<path-or-id>';
+  for (const [line, status, expected] of [
+    ['help render', 0, `[${equip}] [--output <file-or-dir>]`],
+    ['render --help', 0, `\n  ${equip}  `],
+    ['help bake', 0, '\n  --ticks <0,...> --rate <ticks-per-second>  '],
+    ['help dev', 0, 'dev <input> [--port 4173] [--no-open]\n'],
+    ['check x --json --json', 2, 'Duplicate --json'],
+    ['render --input-json --input-json', 2, 'Invalid JSON passed to --input-json'],
+    ['render x --camera a --camera b', 2, 'Duplicate --camera'],
+    ['bake x --camera=1,2 --camera 3,4', 2, 'Expected model and all bake parameters'],
+    ['build x --set=nope=1', 2, 'Unknown --set key'],
+    ['docs --card model', 2, "Unknown option '--card'"],
+    ['skills --out x', 2, 'See ashfox skills --help'],
+  ] as const) {
+    const reply = await commandOutput(line.split(' '), { cwd: temp, stdin: '{bad' });
+    assert.equal(reply.status, status, line);
+    assert.ok((reply.stdout + reply.stderr).includes(expected), line);
+  }
+
   // 2. CRLF parity, oversized memory source, and path traversal fail-closed guards.
   const colors = fs
     .readFileSync(path.join(REPO_ROOT, 'packages/library/std/sprite/palette.ashfox'), 'utf8')
