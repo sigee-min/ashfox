@@ -122,6 +122,7 @@ pub struct State {
     pub transmission: u32,
     pub(crate) boxes: Vec<Cuboid>,
     pub(crate) opaque: bool,
+    pub(crate) crown: bool,
     pub(crate) covered: bool,
 }
 
@@ -143,6 +144,7 @@ impl State {
                 transmission,
                 boxes: Vec::new(),
                 opaque: false,
+                crown: false,
                 covered: false,
             });
         }
@@ -175,6 +177,7 @@ impl State {
             transmission,
             boxes,
             opaque,
+            crown: false,
             covered,
         })
     }

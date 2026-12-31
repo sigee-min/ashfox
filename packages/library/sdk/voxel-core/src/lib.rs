@@ -111,8 +111,6 @@ pub enum PageResource {
 
 #[derive(Clone)]
 struct Grid {
-    #[cfg(feature = "projection")]
-    crown_faces: u16,
     cells: [u16; CELLS],
     occupied: Mask,
     opaque: Mask,
@@ -130,8 +128,6 @@ impl Brick {
         Self {
             palette,
             grid: Arc::new(Grid {
-                #[cfg(feature = "projection")]
-                crown_faces: 0,
                 cells: [0; CELLS],
                 occupied: [0; WORDS],
                 opaque: [0; WORDS],

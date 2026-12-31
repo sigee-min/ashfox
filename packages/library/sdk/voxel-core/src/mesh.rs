@@ -641,10 +641,8 @@ impl Mesher {
             let plane = if d.high { b.high } else { b.low }[d.axis];
             let outer = plane == if d.high { 64 } else { 0 };
             let mut key = b.faces[d.face];
-            if key < brick.grid.crown_faces {
-                if let (Some(front), Some(s)) = (front, &other)
-                    && s.state.boxes[0].faces[0] < front.grid.crown_faces
-                {
+            if own.state.crown {
+                if other.as_ref().is_some_and(|s| s.state.crown) {
                     continue;
                 }
                 let back = Direction::new(d.face ^ 1);
@@ -654,10 +652,7 @@ impl Mesher {
                 } else {
                     Some(brick)
                 };
-                if behind.is_some_and(|rear| {
-                    rear.at(k)
-                        .is_some_and(|s| s.opaque || s.boxes[0].faces[0] < rear.grid.crown_faces)
-                }) {
+                if behind.is_some_and(|rear| rear.at(k).is_some_and(|s| s.opaque || s.crown)) {
                     key += 1;
                 }
             }

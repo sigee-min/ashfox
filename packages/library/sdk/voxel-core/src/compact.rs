@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 impl Block<'_> {
     pub(crate) fn crown(&self, p: &Palette, state: &State) -> bool {
         self.surface.flags & 4 != 0
+            && !p.crossed(state)
             && matches!(state.boxes(), [b] if b.low == [0; 3] && b.high == [64; 3]
                 && b.faces.iter().all(|&key| p.faces[key as usize].rule == 1))
     }
@@ -45,23 +46,34 @@ fn face_index(out: &mut Palette, row: Face) -> Result<u16, Error> {
     out.faces.push(row);
     Ok(i as u16)
 }
-fn intern(out: &mut Palette, p: &Palette, s: &State) -> Result<u16, Error> {
+fn intern(out: &mut Palette, p: &Palette, s: &State, crown: bool) -> Result<u16, Error> {
     let mut boxes = s.boxes.clone();
     boxes.sort_unstable_by_key(|b| (b.low, b.high));
     for b in &mut boxes {
         b.low = b.low.map(|r| rank(p, &out.fractions, r));
         b.high = b.high.map(|r| rank(p, &out.fractions, r));
         for key in &mut b.faces {
-            *key = face_index(out, p.faces[*key as usize])?;
+            let source = *key as usize;
+            *key = face_index(out, p.faces[source])?;
+            if crown {
+                let closed = *p.faces.get(source + 1).ok_or(Error::Palette)?;
+                if closed.rule != 0 || face_index(out, closed)? != *key + 1 {
+                    return Err(Error::Palette);
+                }
+            }
         }
     }
     if let Some(i) = out.states.iter().position(|o| {
-        o.collision == s.collision && o.transmission == s.transmission && o.boxes == boxes
+        o.crown == crown
+            && o.collision == s.collision
+            && o.transmission == s.transmission
+            && o.boxes == boxes
     }) {
         return Ok(i as u16 + 1);
     }
     out.states.push(State {
         boxes,
+        crown,
         collision: s.collision,
         transmission: s.transmission,
         opaque: s.opaque,
@@ -102,20 +114,6 @@ impl Page<'_> {
                 if let Some(palette) = b.palette {
                     let state = palette.state(b.state).unwrap();
                     collect(&mut out.fractions, palette, state)?;
-                    // Link only full crowns into the paired prefix. Ordinary cutouts
-                    // and crossed plants keep their own independent face keys.
-                    if b.crown(palette, state) {
-                        for key in state.boxes[0].faces {
-                            let open = palette.faces[key as usize];
-                            let closed =
-                                *palette.faces.get(key as usize + 1).ok_or(Error::Palette)?;
-                            if closed.rule != 0
-                                || face_index(&mut out, open)? + 1 != face_index(&mut out, closed)?
-                            {
-                                return Err(Error::Palette);
-                            }
-                        }
-                    }
                 }
                 self.mapping.push((id, 0));
             }
@@ -138,15 +136,14 @@ impl Page<'_> {
                 out.fractions.insert(i, x);
             }
         }
-        let crown_faces = out.faces.len() as u16;
         for (id, key) in self.mapping.iter_mut().skip(1) {
             let b = blocks[*id as usize - 1];
             if let Some(palette) = b.palette {
-                *key = intern(&mut out, palette, palette.state(b.state).unwrap())?;
+                let state = palette.state(b.state).unwrap();
+                *key = intern(&mut out, palette, state, b.crown(palette, state))?;
             }
         }
         self.brick = Brick::empty(Arc::new(out));
-        Arc::make_mut(&mut self.brick.grid).crown_faces = crown_faces;
         for (i, &id) in self.ids.iter().enumerate() {
             let key = self.mapping.iter().find(|p| p.0 == id).unwrap().1;
             self.brick.set(i, key)?;
