@@ -82,11 +82,11 @@ registerTest(
           await world.updateStill(band);
           ok(cold > 0 && cold < 1 && cold === cover(), 'still window coverage ' + [cold, cover()]);
           await world.updateStill(cam);
-          // Submit one-pixel frames for exposure stats. Resume rasterization for the rain picture.
+          // Submit frames for exposure and rain stats. No sky is baked before the first picture.
           renderer.setSize(1, 1, false);
-          world.attachAtmosphere(renderer);
           const direct = renderer.renderBufferDirect;
           renderer.renderBufferDirect = () => {};
+          world.attachAtmosphere(renderer);
           await world.updateStill(inside); world.render(inside);
           const target = world.postStats!.exposureEv;
           await world.updateStill(far); world.render(far);
@@ -114,8 +114,6 @@ registerTest(
           eq(world.postStats!.exposureEv, outdoor, 'teleport resets exposure');
           world.update(1/30, cam); world.render(cam);
           eq(world.postStats!.exposureEv, outdoor, 'independent outdoor camera');
-          renderer.renderBufferDirect = direct;
-          renderer.setSize(64, 64, false);
           world.setWeather('rain');
           world.update(10, cam);
           const u = ((world.weather!.group.getObjectByName('ashfoxWorldWeather_precip') as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
@@ -127,10 +125,15 @@ registerTest(
           const tex = u.uOcclusionMap!.value as THREE.DataTexture;
           const roof = spot(0, 0, 10.5, 0)[1];
           ok(Math.abs(decodeTexel(tex, bounds.x, bounds.y, 1 / bounds.z, [range.x, range.y], mid.x, mid.z) - roof) < 0.02, 'roof height');
+          // Clear the rain so the cool daylight stays distinct from the warm lamps.
+          world.setWeather('clear');
+          renderer.renderBufferDirect = direct;
+          renderer.setSize(64, 64, false);
           // Two halls share a pendant batch. The clustered lanterns see both housings.
           // The indoor source sees only the other pendant.
           world.setTimeStage('night');
           cam.position.set(mid.x, hall.min.y + 6, mid.z); cam.lookAt(mid.x, hall.min.y, mid.z - 2);
+          ok((await world.streamAround(cam)).readyForView, 'night view settled');
           await world.updateStill(cam);
           scene.traverse(o => { if (o.isDirectionalLight) o.shadow.mapSize.setScalar(128); });
           const pendants = world.root.getObjectByName(pendant.id)!.children;
@@ -190,8 +193,11 @@ registerTest(
           };
           skyward.lookAt(mid);
           renderer.render(scene, skyward);
-          const tiles = [...ground.keys()].sort((a, b) => a.geometry.index!.count - b.geometry.index!.count);
-          for (const tile of [tiles[0]!, tiles.at(-1)!]) {
+          const tiles = [...ground.keys()].filter(t => t.geometry.index!.count).sort((a, b) => a.geometry.index!.count - b.geometry.index!.count);
+          // Only a tile of 5120 triangles or more is worth its own test against the camera.
+          const [small, large] = [tiles[0]!, tiles.at(-1)!], culled = (t: THREE.Mesh) => t.geometry.index!.count >= 3 * 5120;
+          ok(!culled(small) && culled(large), 'ground tiles on both sides of the limit');
+          for (const tile of [small, large]) {
             const count = Math.min(tile.geometry.drawRange.count, tile.geometry.index!.count);
             const box = new THREE.Box3().setFromObject(tile);
             box.getCenter(skyward.position);
@@ -200,7 +206,7 @@ registerTest(
               ground.clear();
               skyward.lookAt(skyward.position.clone().add(new THREE.Vector3(0, up ? 1 : -1, 0)));
               renderer.render(scene, skyward);
-              eq(ground.get(tile), up && tile !== tiles[0] ? 0 : count, 'ground submission follows the current camera');
+              eq(ground.get(tile), up && tile === large ? 0 : count, 'ground submission follows the current camera');
             }
           }
           drawing=true;
@@ -261,8 +267,6 @@ registerTest(
             }
           }
           renderer.renderBufferDirect = direct;
-          // Clear the rain so the cool daylight stays distinct from the warm lamps.
-          world.setWeather('clear');
           // Resolve HDR radiance before checking for clipping on the 8-bit canvas.
           renderer.toneMapping = THREE.AgXToneMapping;
           cam.position.set(mid.x, top, mid.z + 114); await world.streamAround(cam);
@@ -277,10 +281,10 @@ registerTest(
             const { px } = renderSum(pane, view);
             return [0,2].map(c => Math.max(...px.filter((_,i) => i%4===c)));
           };
-          const day = await paneAt('noon'), night = await paneAt('night'), again = await paneAt('noon');
+          const night = await paneAt('night'), day = await paneAt('noon'), again = await paneAt('night');
           ok(day[1] > day[0] && night[0] > night[1] && night[0] > day[0] && night[0] < 255 &&
-            day[0] === again[0] && day[1] === again[1],
-            'distant pane ' + [day, night, again]);
+            night[0] === again[0] && night[1] === again[1],
+            'distant pane ' + [night, day, again]);
           world.dispose(); rt.dispose();
         }
 `),
