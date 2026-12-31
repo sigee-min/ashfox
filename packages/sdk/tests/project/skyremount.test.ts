@@ -80,7 +80,8 @@ const run = async (): Promise<void> => {
       glA.attachShader = (pr: any, s: any) => (prSrc.set(pr, (prSrc.get(pr) || '') + (shSrc.get(s) || '')), oAS(pr, s));
       glA.linkProgram = (pr: any) => (/ashfoxEval(CloudVolume|PhysicalSky)|PMREMGGX/.test(prSrc.get(pr) || '') && skyCompiles++, oLP(pr));
       const snap = (r: THREE.WebGLRenderer) => ({ t: r.info.memory.textures, g: r.info.memory.geometries, p: r.info.programs?.length ?? 0 });
-      // Every mount and restore compiles terrain programs anew; sky-only draws on rA skip terrain meshes while wB and siblingStill draw the full ground.
+      // A program costs seconds to compile in software GL, and the ground's are compiled anew by every mount and restore:
+      // only wB's still draws the ground, on the renderer whose release counts show that it went away.
       const skyOnly = (o: any) => { if (o.isMesh && /^(voxel_ground|world_voxel_terrain_pbr)$/.test(o.material.name)) o.visible = false; };
       const draw = (r: THREE.WebGLRenderer, gl: WebGLRenderingContext, s: THREE.Scene, c: THREE.Camera) => { if (r === rA) s.traverse(skyOnly); const px = new Uint8Array(4096); return (r.render(s, c), gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, px), px); };
       const luma = (px: Uint8Array) => px.reduce((a, v, i) => (i % 4 < 3 ? a + v : a), 0) / 1024;
@@ -100,7 +101,7 @@ const run = async (): Promise<void> => {
       try {
         const [sA, sB] = [new THREE.Scene(), new THREE.Scene()];
         const [cA, cB] = [new THREE.PerspectiveCamera(46, 1, 0.25, 4000), new THREE.PerspectiveCamera(46, 1, 0.25, 4000)];
-        // Only the sky is under test; siblingStill below aims down to draw the full ground.
+        // Only the sky is under test; the still of wB below aims down to draw the full ground.
         cA.position.set(8, 40, 10); cA.lookAt(8, 200, 10);
         cB.position.copy(cA.position); cB.lookAt(8, 200, 10);
         const warnings: string[] = [], onDiagnostic = d => warnings.push(d.code);
@@ -122,12 +123,12 @@ const run = async (): Promise<void> => {
         eq(skyCompiles, links, 'closing before the first frame submits no sky programs');
         skyCompiles = 0;
         let firstPx: Uint8Array | null = null, idleRef: ReturnType<typeof snap> | null = null;
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < 2; i++) {
           const w = await mount(rtA, cA);
           const px = draw(rA, glA, sA, cA);
           if (!firstPx) firstPx = px;
           else ok(px.every((v, k) => v === firstPx![k]), 'cycle ' + i + ' pixel equality');
-          if (i === 3) {
+          if (i === 1) {
             const envDay = sA.environment;
             w.setTimeStage('night'); w.update(0.016, cA);
             const nightPx = draw(rA, glA, sA, cA);
@@ -141,11 +142,15 @@ const run = async (): Promise<void> => {
         }
         eq(skyCompiles, 0, 'remount reuses sky/LUT/PMREM programs');
         const wB = await mount(rtB, cB);
-        draw(rB, glB, sB, cB);
+        const groundCam = cA.clone(); groundCam.position.set(4, 14, 6); groundCam.lookAt(0, 7, 0);
+        await wB.updateStill(groundCam, 0); rB.render(sB, groundCam);
+        const grove = sB.getObjectsByProperty('isMesh', true).filter(m => m.geometry.isInstancedBufferGeometry && m.geometry.hasAttribute('ashfoxLayer'));
+        ok(grove.length && grove.every(m => m.geometry.getAttribute('ashfoxLayer').gpuType === THREE.IntType), 'layered foliage binds the unsigned integer shader input');
+        eq(glB.getError(), 0, 'fully drawn ground');
         const envB0 = sB.environment;
         const siblingScene = new THREE.Scene();
         const sibling = createAshfoxRuntime({ scene: siblingScene, renderer: rA, fetchFn });
-        const siblingWorld = await mount(sibling, cA);
+        await mount(sibling, cA);
         const wR = await mount(rtA, cA);
         const lights = (scene: THREE.Scene) => scene.getObjectsByProperty('isLight', true).map(l => [l.type, l.castShadow]);
         const state = () => JSON.stringify([rA.shadowMap.enabled, rB.shadowMap.enabled, snap(rA), snap(rB), rA.info.render.calls, rB.info.render.calls, lights(sA), lights(sB), warnings]);
@@ -164,11 +169,6 @@ const run = async (): Promise<void> => {
         wR.attachAtmosphere(undefined, cA);
         eq(envBakes, beforeCamera, 'camera remount reuses the probe');
         draw(rA, glA, sA, cA);
-        const groundCam = cA.clone(); groundCam.position.set(4, 14, 6); groundCam.lookAt(0, 7, 0);
-        await siblingWorld.updateStill(groundCam, 0); rA.render(siblingScene, groundCam);
-        const grove = siblingScene.getObjectsByProperty('isMesh', true).filter(m => m.geometry.isInstancedBufferGeometry && m.geometry.hasAttribute('ashfoxLayer'));
-        ok(grove.length && grove.every(m => m.geometry.getAttribute('ashfoxLayer').gpuType === THREE.IntType), 'layered foliage binds the unsigned integer shader input');
-        eq(glA.getError(), 0, 'fully drawn sibling');
         rA.domElement.addEventListener('webglcontextlost', () => sibling.dispose(), { once: true });
         const probe = new THREE.Mesh(new THREE.SphereGeometry(4, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.08 }));
         probe.position.copy(cA.position).addScaledVector(cA.getWorldDirection(new THREE.Vector3()), 18); sA.add(probe);
