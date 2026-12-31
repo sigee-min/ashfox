@@ -74,6 +74,8 @@ impl SurfaceFamily {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RegionalLayer {
+    /// Left, top and exclusive right in a crossed terrain pattern.
+    pub plant_bounds: Option<[u8; 3]>,
     /// Rain wets it.
     pub wet: bool,
     /// Snow lies on it.
@@ -254,7 +256,9 @@ impl RegionalTextureArray {
                 layer.wet_roughness_floor,
                 layer.wall_coating,
             ];
-            layer.family.valid()
+            layer.plant_bounds.is_none_or(|[left, top, right]| {
+                !glows && left < right && right <= 128 && top < 128
+            }) && layer.family.valid()
                 && layer.pattern_scale.is_none_or(|s| {
                     s * self.tile_px as f32 >= 1. && s <= 1. && s.log2().fract() == 0.
                 })

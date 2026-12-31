@@ -256,6 +256,27 @@ registerTest(
       ],
     ] as const)
       assert.throws(() => deliveryWorld(route.replace(before, after), flat), /mine.*west.*east/);
+    const grass = `export design tuft : crossed_block { base = grass.vegetation; }
+      export edge row { at = [verge]; side = both; spacing = (3b, 4b); order = even;
+        attach = ground; clear = 0b; item fern { use = tuft; weight = 1; } }
+      export surface gravel { decoration { use = tuft; density = 1; }`;
+    const planted = (kit: string) =>
+      kit
+        .replace('module kit {', 'module kit { import "std/world/block/plant" as grass;')
+        .replace(/top = ground\.\w+Surface/, 'top = gravel')
+        .replace('export surface gravel {', grass);
+    const field = 'populate field { in = core; use = k.tuft; count = 5; }';
+    const { plan } = deliveryWorld(
+      COMPACT.replace('seed = 3', 'seed = 1')
+        .replace('k.post;', 'k.tuft;')
+        .replace('preview', field + ' preview'),
+      planted(KIT).replace('shoulder {', 'edges = row; verge {'),
+    );
+    const plants = plan.zones[0]!.objects;
+    assert.equal(new Set(plants.map((o) => o.blockSymbol)).size, 3);
+    assert.ok(plants.every((o) => o.origin.y % 2 === 0));
+    const { heights, decorations } = regionalTile(plan, { tx: -1, tz: -1 });
+    for (const { cells } of decorations) assert.ok(cells.every((i) => heights[i]! % 2 === 0));
     const carved = deliveryWorld(
       plain.replace(
         'terrain ground {',
@@ -268,16 +289,33 @@ registerTest(
         floor = [1b, 1b, 1b]; headroom = [3b, 3b, 3b]; }
       volume shaft { op = subtract; shape = shaft; low = (6b, 4b, -1b); high = (9b, 8b, 2b); }`,
       ),
-      BANDED.replace('relief = 10m', 'relief = 0m')
-        .replace(/landform bay [^}]+}/, '')
-        .replace('top = ground.MossSurface', 'top = gravel')
-        .replace(
-          'export surface gravel {',
-          'export surface gravel { decoration { use = post; density = 1; }',
-        ),
+      planted(BANDED.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, '')),
     );
+    for await (const record of delivery.writeRegional(carved.world)) {
+      if (record.kind !== 'index') continue;
+      const text = Buffer.from(record.bytes).toString();
+      const { layers } = spec.readRegionalHeader(text).arrays.terrain;
+      // The coarse mips reach both sides beyond the full-resolution blades.
+      assert.deepEqual(
+        layers.flatMap((l) => l.plantBounds ?? []),
+        [0, 60, 128],
+      );
+      for (const bounds of [
+        [6, 61, 6],
+        [0, 128, 128],
+        [0, 0, 129],
+      ]) {
+        const header = JSON.parse(text);
+        header.arrays.terrain.layers.at(-1).plantBounds = bounds;
+        assert.throws(() => spec.readRegionalHeader(JSON.stringify(header)));
+      }
+      break;
+    }
     for (const tx of [0, -1]) {
       const { solids, columns, decorations, heights } = regionalTile(carved.plan, { tx, tz: 0 });
+      assert.ok(
+        decorations.some(({ block, cells }) => block === 'kit.tuft' && cells.includes(tx ? 63 : 0)),
+      );
       assert.deepEqual(solids[tx ? 63 : 0], [
         { low: -18, high: -10 },
         { low: -4, high: 2 },

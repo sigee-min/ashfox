@@ -349,6 +349,7 @@ async function loadRegionalVoxels(
   initial: () => Set<string>,
   models: FragmentModels,
   publish: (cover: RegionalFragmentCover) => void,
+  wind: VoxelMount['wind'],
   blocks?: readonly VoxelModelBlock[],
 ) {
   const panes = palette.filter((m) => m.surfaceState === 'glass');
@@ -404,6 +405,7 @@ async function loadRegionalVoxels(
         },
         {
           root: buildings,
+          wind,
           uploads,
           signal: pin,
           shadowOnly: cover.shadowOnly,

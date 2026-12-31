@@ -328,9 +328,7 @@ path는 길입니다.
 
 ### populate
 
-prop과 actor입니다.
-
-- `use`: prop이나 actor입니다.
+- `use`에는 교차 블록, prop 또는 actor를 지정합니다.
 - `along`은 path나 plaza를 따라 놓습니다. `spacing`이나 `count`를 씁니다. `count`는 고르게 나눕니다.
 - `in`은 zone 안에 놓습니다. `count`나 `density`를 씁니다.
 - `support`: `land`, `shore`, `water` 가운데 하나입니다. 나는 actor에는 적지 않습니다.
@@ -381,7 +379,8 @@ std 팩은 `std/world/` 아래에 있습니다.
 | `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed`                                                |
 | `surface/paths`      | `country_lane`, `paved_street`, `stone_quay`                                                                                 |
 | `surface/terrain`    | `GrassTopSurface`, `DirtSurface`, `BeachSandSurface` 같은 지표 텍스처                                                        |
-| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `flowers`, `tuft`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce` |
+| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce` |
+| `block/vegetation`   | `short_grass`, `tall_grass`, `wildflowers`, `flower_border`, `silver_grass`, `ferns`, `reeds`, `dry_grass`, `alpine_grass` |
 | `actor/folk`         | `villager`, `sheep`, `seabirds`                                                                                              |
 | `audio/beds`         | `sea_coast`                                                                                                                  |
 
@@ -401,7 +400,7 @@ structure 파일은 `y = 0` 아래까지 내려갈 수 있습니다. [배](#boat
 ## 내 팩 쓰기
 
 이 팩에는 지형 하나, surface 둘, 동물 하나, 하늘 하나, 소리 하나가 있습니다.
-std의 prop 둘은 그대로 다시 내보냅니다. `assets/module/shore.ashfox`로 저장하세요.
+표준 랜턴과 들꽃을 함께 씁니다. `assets/module/shore.ashfox`로 저장하세요.
 
 {{source-code:6}}
 
@@ -516,9 +515,17 @@ plaza에는 평평한 마른 땅이 필요합니다. `at`은 원하는 가운데
 
 {{source-code:17}}
 
-surface는 작은 prop 하나를 함께 둘 수 있습니다. 그 surface의 마른 빈 땅에 자라며,
+surface에는 교차 블록이나 작은 prop 하나를 둘 수 있습니다. 그 surface의 마른 빈 땅에 자라며,
 포장, 집 밑, 다른 것이 선 자리에는 놓이지 않습니다. `density`는 그런 칸 가운데의 비율입니다.
 prop은 모델 파일이어야 하고, 수관 없이 한 칸에 들어가야 합니다.
+
+`std/world/block/vegetation`을 `plants`로 가져오면 `at`, `populate`, 지면 가장자리와
+장식에서 같은 블록을 쓸 수 있습니다. 식물은 온전한 지면 위 한 칸을 차지합니다.
+빛과 사람이 통과하며, 선택해 지워도 받치는 지면인 `GrassTopSurface`는 그대로입니다.
+
+프로젝트에서 `std/world/block/plant`를 `plant`로 가져오고 `export design sage : crossed_block { base = plant.vegetation; ramp = [#335141, #567a56, #95ae68, #c6d18b]; }`처럼 색을 바꿀 수 있습니다.
+기본 텍스처는 128 × 128픽셀입니다. 윤곽은 `strokes`로 바꿉니다. 각 획은 왼쪽 위에서
+잰 시작점과 끝점, 시작 너비 `width`, 끝 지름 `tip`, 0부터 세는 색 번호 `ink`를 씁니다.
 
 ## 두 가지 월드
 

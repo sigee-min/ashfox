@@ -63,6 +63,7 @@ export function bindScreenSurface(source: THREE.Material, proxy: THREE.ShaderMat
   const binding = pomBindings.get(source);
   if (!binding) return;
   for (const key of [
+    'ASHFOX_POM_BEYOND_FADE',
     'ASHFOX_GROUND_ARRAY',
     'ASHFOX_ARCHETYPE_ARRAY',
     'ASHFOX_SCATTER_COLS',

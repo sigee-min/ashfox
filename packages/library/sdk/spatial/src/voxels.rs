@@ -158,7 +158,7 @@ impl Directory {
 impl<'a> Generation<'a> {
     /// Decode a verified section once. A material index stays valid when a state
     /// crosses into a different brick or its generation-local palette changes.
-    fn read(&mut self, input: &'a resident::Payload, layers: usize) -> Result<usize, Error> {
+    fn read(&mut self, input: &'a resident::Payload, crossed: &[bool]) -> Result<usize, Error> {
         let base = self
             .materials
             .len()
@@ -166,7 +166,7 @@ impl<'a> Generation<'a> {
             .map_err(|_| Error::Capacity)?;
         let d: Directory =
             serde_json::from_value(input.directory.tables.clone()).map_err(|_| Error::Invalid)?;
-        d.validate(layers)?;
+        d.validate(crossed.len())?;
         let slices = &input.slices;
         let mut slice = |id: usize| -> Result<&'a [u8], Error> {
             slices
@@ -193,7 +193,9 @@ impl<'a> Generation<'a> {
                         .get(face.material as usize)
                         .ok_or(Error::Palette)?;
                     let covered = d.size.is_some() && face.rule == u32::MAX;
-                    if face.uv as usize >= d.uv.len()
+                    if m.layer.is_some_and(|i| {
+                        crossed[i as usize] != (d.size.is_none() && face.rule == 1)
+                    }) || face.uv as usize >= d.uv.len()
                         || !covered
                             && match &m.tint {
                                 Some(tint) => {
@@ -205,6 +207,9 @@ impl<'a> Generation<'a> {
                     {
                         return Err(Error::Palette);
                     }
+                }
+                if d.size.is_none() {
+                    palette.link_ground()?;
                 }
                 palette.offset_materials(base)?;
                 *entry = Some(Arc::new(palette));

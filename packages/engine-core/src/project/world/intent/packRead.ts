@@ -51,7 +51,6 @@ import type {
   WorldPackContent,
   WorldPackExport,
   WorldPackKind,
-  WorldPropRef,
   WorldSolvedStructure,
   WorldTerrainPreset,
   WorldThreshold,
@@ -490,7 +489,7 @@ const fileDesign = <G extends WorldSolvedStructure>(
   return null;
 };
 
-type Followed = WorldContentRef & { readonly source?: string };
+type Followed = WorldContentRef & { readonly source?: string; readonly block?: string };
 
 const followExport = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
@@ -518,6 +517,7 @@ const followExport = <G extends WorldSolvedStructure>(
     const msg = `"${written}" is ${kind}, but this field takes ${kinds.join(' or ')}.`;
     state.fail('world.wrong-export-kind', msg, span, `Name a ${kinds.join(' or ')} export.`);
   } else if (entry?.ref === undefined) {
+    if (kind === 'block') return { path, name, block: `${opened.top.name}.${name}` };
     if (!files) return { path, name };
     const source = readTarget({ ...state, path }, entry?.file!, files, span);
     return source === null ? null : { path, name, ...(source && { source }) };
@@ -599,10 +599,13 @@ const readDecoration = <G extends WorldSolvedStructure>(
   sources: Set<string>,
 ): WorldDecoration | undefined => {
   const values = resolvePackFields(state, 'decoration', block);
-  const prop = followRefs(state, 'decoration', values, sources).use as WorldPropRef | undefined;
+  const prop = followRefs(state, 'decoration', values, sources).use as Followed | undefined;
   if (!prop) return undefined;
   const { path, name, source } = prop;
-  return { use: { path, name }, source, density: values.density as number };
+  const decoration = { use: { path, name }, density: values.density as number };
+  if (source) return { ...decoration, source };
+  if (prop.block) return { ...decoration, block: prop.block };
+  return undefined;
 };
 
 const addSurface = <G extends WorldSolvedStructure>(state: ReadState<G>, body: ParsedBody) => {
@@ -651,10 +654,12 @@ const KIT_CHECKS: Readonly<
     const { rise = 0 } = (sidewalk ?? {}) as { rise?: number };
     return rise % 0.5 === 0 ? undefined : 'raises its sidewalk by neither 0b nor 0.5b';
   },
-  edge: ({ spacing, density, attach, from, reach }) => {
+  edge: ({ spacing, density, attach, from, reach, items }) => {
     if ((spacing === undefined) === (density === undefined))
       return 'needs spacing or density, one of them';
     const onWall = attach === 'wall';
+    if (onWall && (items as { use?: Followed }[]).some((item) => item.use?.block))
+      return 'needs ground beneath a crossed block';
     return (from !== undefined) === onWall && (reach !== undefined) === onWall
       ? undefined
       : 'states from and reach exactly when attach = wall';
@@ -812,6 +817,43 @@ const readFlight = <G extends WorldSolvedStructure>(
   return null;
 };
 
+function readCrossedBlock<G extends WorldSolvedStructure>(
+  state: ReadState<G>,
+  name: string,
+  span: SourceSpan,
+  typedDesign: Extract<AshfoxNamedBlock['typedDesign'], { schema: 'crossed_block' }>,
+) {
+  const { base, strokes, ramp } = typedDesign.value;
+  const opened = openRef(state, { parts: base.split('.'), span });
+  if (!opened) return;
+  const design = opened.declarations[0]?.typedDesign;
+  if (design?.schema !== 'crossed_base') {
+    state.fail(
+      'world.wrong-export-kind',
+      `Expected a crossed_base design at "${base}".`,
+      span,
+      'Name a crossed_base from an imported module.',
+    );
+    return;
+  }
+  const texture = {
+    ...design.value,
+    strokes: strokes ?? design.value.strokes,
+    ramp: ramp ?? design.value.ramp,
+  };
+  if (texture.strokes.some((s) => s.ink >= texture.ramp.length)) {
+    state.fail(
+      'world.invalid-export',
+      `Stroke in "${name}" uses an undefined pigment.`,
+      span,
+      'Choose a zero-based index in the resolved ramp.',
+    );
+    return;
+  }
+  const sources = [state.path, opened.path];
+  addExport(state, 'block', name, span, { kind: 'block', sources, file: opened.path, texture });
+}
+
 /** `export look` and the `export design` blocks that are world exports; others are not ours. */
 const readBlockExport = <G extends WorldSolvedStructure>(
   state: ReadState<G>,
@@ -833,6 +875,10 @@ const readBlockExport = <G extends WorldSolvedStructure>(
     return;
   }
   if (blockKind !== 'design' || !typedDesign) return;
+  if (typedDesign.schema === 'crossed_block') {
+    readCrossedBlock(state, name, span, typedDesign);
+    return;
+  }
   if (typedDesign.schema === 'quality_profile') {
     addExport(state, 'quality', name, span, {
       kind: 'quality',

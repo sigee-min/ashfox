@@ -14,6 +14,7 @@ export type WorldPackKind =
   | 'surface'
   | 'structure'
   | 'prop'
+  | 'block'
   | 'actor'
   | 'quality'
   | 'look'
@@ -173,14 +174,15 @@ export type WorldGround = Readonly<
   Record<'top' | 'soil' | 'rock' | 'shore' | 'bed', WorldContentRef>
 >;
 
-/** One still prop on a share of the free cells of a surface. */
-export interface WorldDecoration {
+/** One decoration on a share of the free cells of a surface. */
+export type WorldDecoration = {
   readonly use: WorldContentRef;
-  /** The model file of the prop. */
-  readonly source: string;
   /** From 0 to 1. */
   readonly density: number;
-}
+} & (
+  | { readonly source: string; readonly block?: never }
+  | { readonly block: string; readonly source?: never }
+);
 
 /** One material of a paving mix: `weight` is its share on a way, `edge` in its shoulder. */
 export interface WorldSurfaceLayer {
@@ -281,7 +283,7 @@ export interface WorldEdge {
   /** What is set, each by its share. */
   readonly items: readonly {
     readonly name: string;
-    readonly use: WorldPropRef;
+    readonly use: WorldContentRef;
     readonly weight: number;
   }[];
   readonly attach: 'ground' | 'wall';
@@ -350,6 +352,11 @@ export type WorldPackContent<G extends WorldSolvedStructure = WorldSolvedStructu
     }
   | { readonly kind: 'audio'; readonly rules: readonly WorldAmbienceRule[] }
   | { readonly kind: 'prop'; readonly object: string }
+  | {
+      readonly kind: 'block';
+      readonly file: string;
+      readonly texture: Extract<TypedDesign, { schema: 'crossed_base' }>['value'];
+    }
   | WorldCurve
   | WorldStreet
   | WorldEdge

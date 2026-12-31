@@ -59,6 +59,10 @@ pub(crate) struct TerrainParams {
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 /// The regional texture arrays and lighting shared by static and editable terrain.
 pub struct RegionalTerrain {
+    #[uniform(111)]
+    bounds: [Vec4; 255],
+    #[uniform(110)]
+    wind: f32,
     #[uniform(112)]
     physical: ashfox_bevy_look::layers::LayerMap,
     #[uniform(100)]
@@ -155,6 +159,15 @@ pub(crate) fn terrain_material(
             ..Default::default()
         },
         extension: RegionalTerrain {
+            bounds: std::array::from_fn(|i| {
+                array.layers.get(i).and_then(|l| l.plant_bounds).map_or(
+                    Vec4::ZERO,
+                    |[left, top, right]| {
+                        Vec4::new(left as f32, top as f32, right as f32, 128.) / 128.
+                    },
+                )
+            }),
+            wind: 0.,
             physical: Default::default(),
             params: TerrainParams {
                 lamp: Vec4::ZERO,
@@ -329,9 +342,12 @@ pub(crate) fn sync_surfaces(
         tint.x = 1.0 - plan.emissive.emission_level;
         tint.y = gain;
         let params = wet(material.extension.wet);
-        let changed =
-            |e: &RegionalTerrain| e.params.lamp != lamp || e.params.tint != tint || e.wet != params;
+        let wind = plan.wind;
+        let changed = |e: &RegionalTerrain| {
+            e.wind != wind || e.params.lamp != lamp || e.params.tint != tint || e.wet != params
+        };
         let bind = |e: &mut RegionalTerrain| {
+            e.wind = wind;
             e.params.lamp = lamp;
             e.params.tint = tint;
             e.wet = params;

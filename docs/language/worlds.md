@@ -178,11 +178,11 @@ the higher floor on both sides.
 #### Choose a support
 
 Use a top-level declaration such as `at marker { use = k.post; position = (-16.25m, 7m, 2m); facing = east; }`.
-Import a pack that exports the prop, actor or structure. Use signed triples with
+Import a pack that exports the block, prop, actor or structure. Use signed triples with
 `m` or `b` on all three coordinates, measured from the terrain centre, Y up.
 Face north, east, south or west. Loose assets use their footprint centre in X and Z
 and a half-block elevation. Structures address their first cell in X and Z and
-their ground datum in Y. Structures and grid fixtures require whole block coordinates.
+their ground datum in Y. Structures, grid fixtures and crossed blocks require whole block coordinates.
 
 The planner reserves these footprints in name order before filling zones. A floor
 must support the footprint at that height. Use `mount = floating` to suspend a
@@ -419,9 +419,7 @@ A structure on water gets no walk.
 
 ### populate
 
-Props and actors.
-
-- `use`: a prop or an actor.
+- `use` selects a crossed block, prop or actor.
 - `along` a path or plaza, with `spacing` or `count`. A `count` is spread evenly over it.
 - `in` a zone, with `count` or `density`.
 - `support`: `land`, `shore` or `water`. Leave it out for a flying actor.
@@ -475,7 +473,8 @@ The std packs are under `std/world/`.
 | `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed`                                                |
 | `surface/paths`      | `country_lane`, `paved_street`, `stone_quay`                                                                                 |
 | `surface/terrain`    | ground textures such as `GrassTopSurface`, `DirtSurface`, `BeachSandSurface`                                                 |
-| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `flowers`, `tuft`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce` |
+| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce` |
+| `block/vegetation`   | `short_grass`, `tall_grass`, `wildflowers`, `flower_border`, `silver_grass`, `ferns`, `reeds`, `dry_grass`, `alpine_grass` |
 | `actor/folk`         | `villager`, `sheep`, `seabirds`                                                                                              |
 | `audio/beds`         | `sea_coast`                                                                                                                  |
 
@@ -498,22 +497,21 @@ A structure file can reach below `y = 0`: see [Boats](#boats) and [Piers](#piers
 ## Write your own pack
 
 This pack has a ground, two surfaces, an animal, a sky and a sound.
-It passes on two std props. Save it as `assets/module/shore.ashfox`.
+It combines a std lantern with wildflowers. Save it as `assets/module/shore.ashfox`.
 
 ```ashfox
 ashfox 1
 module shore {
   import "std/world/surface/terrain" as natural;
-  import "std/world/prop/countryside" as plants;
+  import "std/world/block/vegetation" as plants;
   import "std/asset/creature/sheep" as sheep_model;
   import "std/core/ambience/presets" as sounds;
 
-  export prop flowers = plants.flowers;
   export prop lantern = "std/asset/prop/village_lantern";
 
   export surface lawn {
     layer grass { block = natural.GrassTopSurface; weight = 1; }
-    decoration { use = flowers; density = 0.03; }
+    decoration { use = plants.wildflowers; density = 0.03; }
   }
   export surface sand {
     patch = 1b;
@@ -656,14 +654,14 @@ world landing {
 ashfox 1
 module boats {
   import "std/world/surface/terrain" as natural;
-  import "std/world/prop/countryside" as plants;
+  import "std/world/block/vegetation" as plants;
 
   export prop pier = "../structures/pier.ashfox";
   export prop raft = "../structures/raft.ashfox";
 
   export surface lawn {
     layer grass { block = natural.GrassTopSurface; weight = 1; }
-    decoration { use = plants.flowers; density = 0.03; }
+    decoration { use = plants.wildflowers; density = 0.03; }
   }
   export surface sand {
     layer sand { block = natural.BeachSandSurface; weight = 1; }
@@ -778,13 +776,23 @@ and y = 0 of that structure is the ground of its lot.
 ```text
   export surface lawn {
     layer grass { block = natural.GrassTopSurface; weight = 1; }
-    decoration { use = plants.flowers; density = 0.03; }
+    decoration { use = plants.wildflowers; density = 0.03; }
   }
 ```
 
-A surface can carry one small prop. It grows on dry open ground of that surface,
-not on paving, under houses or where something stands. `density` is the share of those cells.
-The prop needs a model file, and it must fit into one cell without a crown.
+A surface can carry a crossed block or a model prop that fits in one cell without a crown.
+`density` sets the share of dry, free columns. The planner skips paving, houses and occupied cells.
+
+Import `std/world/block/vegetation` as `plants` to use the same blocks in `at`, `populate`,
+ground edge items and decorations. Each plant occupies the empty cell above a whole block.
+It lets walkers and light through. Picking and removing it leaves the supporting surface intact.
+`GrassTopSurface` is the ground itself.
+
+To change the base pigments in a project module, import `std/world/block/plant` as `plant` and write
+`export design sage : crossed_block { base = plant.vegetation; ramp = [#335141, #567a56, #95ae68, #c6d18b]; }`.
+The base supplies a 128 × 128 texture. Replace `strokes` to change the silhouette.
+Each stroke has a start and end in pixels measured from the upper left, a starting
+`width`, an optional final `tip` diameter and a zero-based `ink` index into the ramp.
 
 ## Two worlds
 

@@ -1,10 +1,23 @@
 // The shared indexed mesh only carries a quad ordinal. Bevy may allocate
 // its vertices at a non-zero offset and compact instances differently per view.
+@if(ASHFOX_GROUND && MAY_DISCARD && PREPASS_PIPELINE)
+import bevy_render::globals::Globals;
+@if(ASHFOX_GROUND && MAY_DISCARD && !PREPASS_PIPELINE)
+import bevy_pbr::render::mesh_view_bindings::globals;
 import bevy_pbr::render::{mesh_bindings::mesh, mesh_functions, view_transformations::position_world_to_clip};
 @if(PREPASS_PIPELINE)
 import bevy_pbr::prepass::io::VertexOutput;
 @else
 import bevy_pbr::render::forward_io::VertexOutput;
+
+@if(ASHFOX_GROUND && MAY_DISCARD && PREPASS_PIPELINE)
+@group(0) @binding(1) var<uniform> globals: Globals;
+@if(ASHFOX_GROUND && MAY_DISCARD)
+@group(3) @binding(110) var<uniform> wind: f32;
+@if(ASHFOX_SUN && MAY_DISCARD)
+@group(1) @binding(0) var<uniform> near_cascade: u32;
+@if(ASHFOX_GROUND && MAY_DISCARD)
+@group(3) @binding(111) var<uniform> plant_bounds: array<vec4<f32>,255>;
 
 @group(3) @binding(109) var<storage, read> pages: array<u32>;
 
@@ -97,7 +110,40 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     let material = pages[table + 64u + (hi >> 21u)];
     let uv = vec2<f32>(dot(p,tangent),-dot(p,across));
     let rotated = (material >> 31u) != 0u;
-    let local = vec4<f32>(turn(p,yaw),1.);
+    var local = vec4<f32>(turn(p,yaw),1.);
+    var prior = local;
+    @if(ASHFOX_GROUND && MAY_DISCARD)
+    var plant_uv = vec2<f32>(0.);
+    @if(ASHFOX_GROUND && MAY_DISCARD)
+    let crossed = (material & 16384u) != 0u;
+    @if(ASHFOX_GROUND && !MAY_DISCARD)
+    const crossed = false;
+    @if(ASHFOX_GROUND && MAY_DISCARD) {
+        if crossed {
+            let root = vec2<f32>(low.xz >> vec2<u32>(6u)) + 0.5;
+            let dir = vec2<f32>(1.,select(-1.,1.,axis == 0u));
+            let bounds = plant_bounds[material & 255u];
+            let height = select(0.,1.-bounds.y,corner >= 2u);
+            let along_u = select(bounds.x,bounds.z,corner == 1u || corner == 2u);
+            plant_uv = vec2<f32>(along_u,1.-height);
+            let y = f32(low.y >> 6u) + height;
+            tangent = normalize(vec3<f32>(dir.x,0.,dir.y));
+            normal = cross(tangent,vec3<f32>(0.,1.,0.));
+            let phase = f32(material >> 16u) / 2048. + dot(root,vec2<f32>(0.53,0.37));
+            let time = vec2<f32>(globals.time,globals.time-globals.delta_time);
+            let wave = 0.65*sin(vec2<f32>(phase)-2.*time)+0.35*sin(vec2<f32>(3.*phase)+3.*time);
+            var strength = clamp(wind,0.,1.);
+            @if(ASHFOX_SUN && MAY_DISCARD) {
+                if near_cascade == 0u { strength = 0.; }
+            }
+            let sway = vec2<f32>(0.09,0.035)*strength*height;
+            let base = root + dir*(along_u-0.5)*0.8;
+            let now = base+sway*wave.x;
+            let last = base+sway*wave.y;
+            local = vec4<f32>(now.x,y,now.y,1.);
+            prior = vec4<f32>(last.x,y,last.y,1.);
+        }
+    }
     let model = mesh_functions::get_world_from_local(instance);
     out.world_position = mesh_functions::mesh_position_local_to_world(model,local);
     out.position = position_world_to_clip(out.world_position.xyz);
@@ -131,19 +177,27 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
         visibility = mix(contact.x*sky.x,contact.y*sky.y,weight);
         @if(ASHFOX_GROUND) {
             @if(!PREPASS_PIPELINE) {
-                let shore = pages[table - 1u];
-                let a_bank = voxel_bank(shore,left,model[1].y,model[3].y);
-                var bank = a_bank;
-                if weight != 0. {
-                    bank = mix(a_bank,voxel_bank(shore,right,model[1].y,model[3].y),weight);
+                if !crossed {
+                    let shore = pages[table - 1u];
+                    let a_bank = voxel_bank(shore,left,model[1].y,model[3].y);
+                    var bank = a_bank;
+                    if weight != 0. {
+                        bank = mix(a_bank,voxel_bank(shore,right,model[1].y,model[3].y),weight);
+                    }
+                    out.world_tangent = vec4<f32>(bank,0.,0.);
                 }
-                out.world_tangent = vec4<f32>(bank,0.,0.);
             }
             let exposure = vec2<f32>((samples >> vec2<u32>(8u)) & vec2<u32>(1u));
             out.uv = mix(vec2<f32>(sky.x,exposure.x),vec2<f32>(sky.y,exposure.y),weight);
             out.uv_b = vec2<f32>((0.5 + mix(contact.x,contact.y,weight) * 15.) / 16.,f32((layer << 8u) | ((material >> 8u) & 128u)));
             let tint = mix(voxel_tint(a),voxel_tint(b),weight);
             out.color = vec4<f32>(1. + tint*0.175,0.);
+            @if(MAY_DISCARD)
+            if crossed {
+                out.color = vec4<f32>(out.uv,0.,0.);
+                out.uv = plant_uv;
+                out.uv_b.x = -out.uv_b.x;
+            }
         }
     }
     @if(!ASHFOX_GROUND) {
@@ -166,7 +220,7 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
         out.position.z = min(out.position.z,1.);
     }
     @if(PREPASS_PIPELINE && MOTION_VECTOR_PREPASS) {
-        out.previous_world_position = mesh_functions::get_previous_world_from_local(instance)*local;
+        out.previous_world_position = mesh_functions::get_previous_world_from_local(instance)*prior;
     }
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = instance;

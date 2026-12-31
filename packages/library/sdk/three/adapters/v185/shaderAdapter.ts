@@ -335,6 +335,19 @@ const SNOW_DEFINES = [
 ].join('\n');
 const WEATHER_PARS = `${SNOW_DEFINES}\n${AERIAL_SECTIONS.weather_pars!}`;
 export const WORLD_AERIAL_FRAG_PARS = `${waterMedium}${fog}${SHARED_SURFACE_FILM}\n${WEATHER_PARS}\n${AERIAL_SECTIONS.room_lookup!}\n${AERIAL_SECTIONS.frag_pars!}`;
+// r185 samples the same view integral for each direct light and both indirect
+// lobes. The coat has a separate normal and retains its own EnvironmentBRDF.
+const terrainLighting = THREE.ShaderChunk.lights_physical_pars_fragment
+  .replace(/vec2 dfgV = texture2D\( dfgLUT, [^;]+;/u, 'vec2 dfgV = ashfoxViewDfg;')
+  .replace(
+    /(#endif\s+)float dotNV = [^;]+;\s+vec2 fab = texture2D\( dfgLUT, [^;]+;/u,
+    '$1vec2 fab = ashfoxViewDfg;',
+  )
+  .replace(
+    /(computeMultiscattering\w*\( geometryNormal, geometryViewDir, material\.diffuseColor,)/gu,
+    'if (material.metalness > 0.0) $1',
+  );
+
 // Replace r185's additive geometric estimate for the base lobe. Derivatives
 // must run before per-fragment cutouts and after every normal edit.
 const physicalSurface = THREE.ShaderChunk.lights_physical_fragment
@@ -467,7 +480,13 @@ ${arrayShadowVertex}
         .replace('#include <metalnessmap_fragment>', POM_SECTIONS.arr_metal_frag!)
         .replace('#include <normal_fragment_begin>', POM_SECTIONS.arr_norm_begin_frag!)
         .replace('#include <normal_fragment_maps>', POM_SECTIONS.arr_norm_frag!)
-        .replace('#include <lights_physical_pars_fragment>', POM_SECTIONS.arr_direct_pars!)
+        .replace(
+          '#include <lights_physical_pars_fragment>',
+          POM_SECTIONS.arr_direct_pars!.replace(
+            '#include <lights_physical_pars_fragment>',
+            () => terrainLighting,
+          ),
+        )
         .replace('#include <lights_physical_fragment>', POM_SECTIONS.arr_physical_frag!)
         .replace('#include <opaque_fragment>', POM_SECTIONS.arr_coat_frag!)
         .replace('#include <aomap_fragment>', POM_SECTIONS.arr_ao_frag!)

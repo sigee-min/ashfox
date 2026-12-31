@@ -19,6 +19,10 @@ export type ResolvedSupport = {
     }
 );
 
+/** A loose block occupies both ticks of one voxel on the finished grade. */
+export const freeVoxel = (y: number, occupied?: readonly Run[]) =>
+  Number.isSafeInteger(y / 2) && !occupied?.some(({ low, high }) => low < y + 2 && high > y);
+
 /** A signed contact interval is inclusive. Query the exposed face, never the column maximum. */
 export function patch(
   runs: readonly Run[],

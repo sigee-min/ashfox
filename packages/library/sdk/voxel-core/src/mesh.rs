@@ -351,15 +351,16 @@ impl Mesher {
         self.reserve(out, self.staged.len())?;
         let quads = &self.staged;
         let bucket = |[lo, hi]: Quad| {
-            let group = brick.palette.faces[(hi >> 21) as usize].rule.min(2);
-            (6 * group
-                + if group == 2 {
-                    0
-                } else {
-                    2 * (lo >> 30) + ((hi >> 20) & 1)
-                }) as usize
+            let face = brick.palette.faces[(hi >> 21) as usize];
+            let direction = (2 * (lo >> 30) + ((hi >> 20) & 1)) as usize;
+            match face.rule {
+                0 => direction,
+                1 if face.uv == crate::Face::CROSSED => 6,
+                1 => 7 + direction,
+                _ => 13,
+            }
         };
-        let mut ends = [0u32; 13];
+        let mut ends = [0u32; 14];
         for &q in quads {
             ends[bucket(q)] += 1;
         }
@@ -375,7 +376,9 @@ impl Mesher {
             out[*cursor as usize] = q;
             *cursor += 1;
         }
-        Ok(ends)
+        // Crossed pages draw all six terrain directions together. Append their
+        // diagonals to that span after opaque depth, without another draw.
+        Ok(core::array::from_fn(|i| ends[i + usize::from(i >= 5)]))
     }
 
     pub(super) fn capacity(&self) -> usize {
@@ -596,6 +599,14 @@ impl Mesher {
         let (border, j) = d.neighbor(i);
         let other = if border { halo } else { Some(brick) }.and_then(|b| Surface::at(b, j));
         let own = Surface::at(brick, i).expect("validated occupancy");
+        if own.palette.crossed(own.state) {
+            // Two independent unit records. Their X/Z basis selects the diagonal.
+            if d.face == 0 || d.face == 4 {
+                let b = &own.state.boxes[0];
+                self.emit(d.pack(i, 0, d.rect(b), b.faces[0]))?;
+            }
+            return Ok(None);
+        }
         if own.state.covered {
             return Ok(None);
         }

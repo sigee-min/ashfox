@@ -2,6 +2,7 @@ import type { SimulationInput } from '../../../spec/simulation';
 import {
   regionalTileKey,
   regionalSupportOrder,
+  type RegionalLayer,
   type RegionalFragment,
   type RegionalPlacement,
   type RegionalArchetype,
@@ -35,7 +36,7 @@ export interface VoxelResident {
   fetch(ids: ReadonlySet<number>, scope: AbortSignal): Promise<(DataView | undefined)[]>;
   transforms?: (DataView | undefined)[];
   model?: number;
-  layers: number;
+  layers: readonly RegionalLayer[];
   tile?: VoxelTileBounds;
   placed?: readonly RegionalPlacement[];
   /** Transform slices from the owning leaf, one per occurrence of this archetype. */
@@ -673,7 +674,7 @@ export async function voxelResidents(source: RegionalSource, signal: AbortSignal
         directory,
         fetch: (ids, scope) => source.voxelRanges(directory, ids, scope),
         tile: { x, z, side },
-        layers: arrays.terrain!.layers.length,
+        layers: arrays.terrain!.layers,
       };
       residents.push(leaf);
       const rows = directory.placements!;
@@ -736,7 +737,7 @@ export async function voxelResidents(source: RegionalSource, signal: AbortSignal
       directory,
       placements: rows.map((r) => r.view),
       placed: rows.map((r) => r.placement),
-      layers: arrays.archetype!.layers.length,
+      layers: arrays.archetype!.layers,
       fetch: (ids, scope) => source.voxelRanges(directory, ids, scope),
       model: id,
     });

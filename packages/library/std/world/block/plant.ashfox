@@ -1,0 +1,38 @@
+ashfox 1
+module plant {
+  import "std/world/surface/terrain" as natural;
+
+  export design vegetation : crossed_base {
+    surface = natural.GrassTopSurface;
+    size = 128px;
+    ramp = [#284538, #466f38, #779b41, #b2c958];
+    strokes = [
+      { from=(30,128); to=(6,92); width=13; ink=0; },
+      { from=(29,125); to=(12,101); width=4; ink=1; },
+      { from=(44,128); to=(24,69); width=16; ink=1; },
+      { from=(43,125); to=(29,84); width=5; ink=2; },
+      { from=(50,128); to=(53,82); width=12; ink=0; },
+      { from=(49,125); to=(52,94); width=4; ink=1; },
+      { from=(70,128); to=(77,66); width=15; ink=0; },
+      { from=(69,125); to=(75,82); width=5; ink=1; },
+      { from=(88,128); to=(113,73); width=16; ink=1; },
+      { from=(87,125); to=(107,87); width=5; ink=2; },
+      { from=(96,128); to=(122,104); width=12; ink=0; },
+      { from=(95,125); to=(116,110); width=4; ink=1; },
+      { from=(31,128); to=(43,91); width=11; ink=2; },
+      { from=(30,125); to=(40,100); width=3; ink=3; },
+      { from=(57,128); to=(36,77); width=12; ink=2; },
+      { from=(56,125); to=(41,90); width=4; ink=3; },
+      { from=(65,128); to=(62,58); width=11; ink=2; },
+      { from=(64,125); to=(63,76); width=3; ink=3; },
+      { from=(79,128); to=(96,87); width=15; ink=2; },
+      { from=(78,125); to=(92,97); width=5; ink=3; },
+      { from=(47,128); to=(15,108); width=13; ink=1; },
+      { from=(46,125); to=(23,113); width=4; ink=2; },
+      { from=(65,128); to=(82,102); width=10; ink=1; },
+      { from=(64,125); to=(78,108); width=3; ink=2; },
+      { from=(95,128); to=(105,97); width=8; ink=2; },
+      { from=(94,125); to=(102,105); width=2; ink=3; }
+    ];
+  }
+}

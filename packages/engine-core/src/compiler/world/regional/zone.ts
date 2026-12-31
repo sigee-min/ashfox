@@ -162,7 +162,7 @@ const populateItem = (input: RegionalInput, block: WorldBlockIntent<'populate'>)
   const item = { ...resolved, flightTicks };
   // On the shore, what reaches a block under its ground line is built out over the water.
   const spans = block.support === 'shore' && item.size.draftTicks >= 2;
-  if (flightTicks !== undefined || (block.support !== 'water' && !spans)) return item;
+  if (!source || flightTicks !== undefined || (block.support !== 'water' && !spans)) return item;
   const hull: Hull | string = measureHull(source, input.intent.block / 1000);
   if (typeof hull === 'string') {
     const message = `"${block.name}" cannot stand on water: ${hull}.`;

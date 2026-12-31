@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
-import type { RegionalScene } from '../../../../../packages/library/sdk/spec/regionalIndex';
+import {
+  readRegionalIndex,
+  type RegionalScene,
+} from '../../../../../packages/library/sdk/spec/regionalIndex';
 import { prepareObservation, sealObservation } from '../../../src/observe/prepare';
 import { exportSpec, pkgSpec, runCliAsync, withTempDir, writeWorkspace } from './observecheck';
 
@@ -98,7 +101,11 @@ export const runObservationParity = async (
       'flow',
     );
     const index = path.join(built.directory, 'generations', built.generation, 'index.jsonl');
-    assert.equal(fs.readFileSync(index, 'utf8').includes('"decoration"'), !tc.bare, 'flora');
+    const { tiles } = readRegionalIndex(fs.readFileSync(index, 'utf8'));
+    const flora = [...tiles.values()].some((tile) =>
+      tile.voxels?.materials.some(({ block }) => block === 'vegetation.short_grass'),
+    );
+    assert.equal(flora, !tc.bare, 'flora');
 
     const observe = async (state: Pick<ObservationParityCase, 'ws' | 'views' | 'caller'>) => {
       writeWaterCfg(state.ws);

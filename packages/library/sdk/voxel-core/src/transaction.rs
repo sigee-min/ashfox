@@ -81,6 +81,15 @@ impl<'a> Block<'a> {
         surface: Surface,
     ) -> Result<Self, Error> {
         let shape = palette.state(state).ok_or(Error::Palette)?;
+        if palette.crossed(shape)
+            && (mask != 0
+                || light.loss != 1
+                || surface.flags != 0
+                || openings != 63
+                || navigation != 63)
+        {
+            return Err(Error::Palette);
+        }
         if shape.boxes().is_empty() {
             return Err(Error::Palette);
         }
@@ -111,7 +120,7 @@ impl<'a> Block<'a> {
             boxes: &[],
             surface,
             #[cfg(feature = "projection")]
-            halves,
+            halves: if palette.crossed(shape) { 0 } else { halves },
             #[cfg(feature = "projection")]
             light,
             openings,

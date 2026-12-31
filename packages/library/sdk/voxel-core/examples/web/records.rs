@@ -50,6 +50,9 @@ pub extern "C" fn palette(base: u32, first: i32) -> i32 {
                 out.extend(b.faces.map(u32::from));
             }
         }
+        if first == -2 {
+            p.link_ground()?;
+        }
         p.offset_materials(base)?;
         let id = s.palettes.len();
         s.palettes.push(Box::leak(Box::new(Arc::new(p))));

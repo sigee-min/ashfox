@@ -5,9 +5,17 @@
 // 4. dark, dirty and water-holding joints between blocks;
 // 5. the baked sky, bounce tint and lamp light of the vertices.
 // Lighting, shadows, atmosphere and fog stay Bevy's.
+@if(ASHFOX_GROUND_DEPTH)
+import bevy_pbr::prepass::io::VertexOutput;
+@if(ASHFOX_GROUND_DEPTH && PREPASS_FRAGMENT)
+import bevy_pbr::prepass::io::FragmentOutput;
+@if(ASHFOX_GROUND_DEPTH && MOTION_VECTOR_PREPASS)
+import bevy_pbr::render::pbr_prepass_functions::calculate_motion_vector;
+@if(!ASHFOX_GROUND_DEPTH)
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     mesh_view_bindings::{view, lights},
+    pbr_types::PbrInput,
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
@@ -34,11 +42,74 @@ const CONTACT_STRENGTH: f32 = 0.65;
 @group(3) @binding(104) var terrain_normal: texture_2d_array<f32>;
 @group(3) @binding(105) var<uniform> wet_params: AshfoxWetParams;
 
+@if(ASHFOX_GROUND_DEPTH)
+fn cut_terrain(in: VertexOutput) {
+    let layer = u32(round(in.uv_b.y)) >> 8u;
+    let uv = in.uv * pattern_uv_scale(1., terrain.layers[layer * 3u + 2u]);
+    let dx = dpdx(uv);
+    let dy = dpdy(uv);
+    if in.uv_b.x < 0. && textureSampleGrad(terrain_base, terrain_sampler, uv, physical_layer(layer), dx, dy).a < 0.5 {
+        discard;
+    }
+}
+
+@if(ASHFOX_GROUND_DEPTH && !PREPASS_FRAGMENT)
+@fragment
+fn fragment(in: VertexOutput) {
+    cut_terrain(in);
+}
+
+@if(ASHFOX_GROUND_DEPTH && PREPASS_FRAGMENT)
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
+    cut_terrain(in);
+    var out: FragmentOutput;
+    @if(UNCLIPPED_DEPTH_ORTHO_EMULATION)
+    out.frag_depth = in.unclipped_depth;
+    @if(NORMAL_PREPASS)
+    out.normal = vec4<f32>(normalize(select(-in.world_normal,in.world_normal,front))*0.5+0.5,1.);
+    @if(MOTION_VECTOR_PREPASS)
+    out.motion_vector = calculate_motion_vector(in.world_position,in.previous_world_position);
+    return out;
+}
+
+@if(!ASHFOX_GROUND_DEPTH)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
-    var pbr_input = pbr_input_from_standard_material(in, is_front);
-    let wn = normalize(in.world_normal);
+    let pbr_input = terrain_input(in, is_front);
+    var out: FragmentOutput;
+    out.color = apply_pbr_lighting(pbr_input);
+    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
+    return out;
+}
 
+@if(!ASHFOX_GROUND_DEPTH)
+fn terrain_input(in: VertexOutput, is_front: bool) -> PbrInput {
+    let wn = normalize(in.world_normal);
+    // TEXCOORD_1.x addresses the contact ramp; it takes from indirect light only.
+    let ramp = clamp((abs(in.uv_b.x) * CONTACT_TEXELS - 0.5) / (CONTACT_TEXELS - 1.0), 0.0, 1.0);
+    let contact = 1.0 - CONTACT_STRENGTH * (1.0 - ramp);
+
+    let surface = u32(round(in.uv_b.y));
+    let layer = surface >> 8u;
+    let traits = terrain.layers[layer * 3u + 2u];
+    @if(MAY_DISCARD) {
+        if in.uv_b.x < 0. {
+            let uv = in.uv * pattern_uv_scale(1., traits);
+            let paint = textureSampleGrad(terrain_base, terrain_sampler, uv, physical_layer(layer), dpdx(uv), dpdy(uv));
+            if paint.a < 0.5 { discard; }
+            var plant = pbr_input_from_standard_material(in, is_front);
+            plant.material.base_color = vec4<f32>(paint.rgb, 1.);
+            plant.material.perceptual_roughness = 214. / 255.;
+            plant.material.metallic = 0.;
+            plant.N = select(-wn, wn, is_front);
+            // Open paint has no material cavities. Only baked contact and sky occlude it.
+            let occlusion = contact * clamp(in.color.x,0.,1.);
+            plant.diffuse_occlusion = vec3<f32>(occlusion);
+            plant.specular_occlusion = occlusion;
+            return plant;
+        }
+    }
     // Faces are axis aligned, so the plane of a face gives its texture axes. Tiles repeat every
     // metre, which a floating origin moving by whole cells keeps.
     let an = abs(wn);
@@ -51,19 +122,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         t = vec3<f32>(select(-1.0, 1.0, wn.z >= 0.0), 0.0, 0.0);
         b = vec3<f32>(0.0, -1.0, 0.0);
     }
-    let surface = u32(round(in.uv_b.y));
-    let layer = surface >> 8u;
     let phase = select(0.0, f32(surface & 255u) / 256.0, b.y < 0.0);
-    let traits = terrain.layers[layer * 3u + 2u];
     let scale = pattern_uv_scale(terrain.tint.z, traits);
     let st = vec2<f32>(dot(in.world_position.xyz, t), dot(in.world_position.xyz, b) + phase) * scale;
     let dx = dpdx(st);
     let dy = dpdy(st);
+    let slice = physical_layer(layer);
     let eye = view.world_position - in.world_position.xyz;
     let ray = vec3(dot(eye,t), dot(eye,b), dot(eye,wn));
-    let slice = physical_layer(layer);
     let uv = ashfox_relief_uv(terrain_mr, surface_sampler, slice, st, dx, dy, ray, terrain.layers[layer * 3u]);
     let base = textureSampleGrad(terrain_base, terrain_sampler, uv, slice, dx, dy);
+    var pbr_input = pbr_input_from_standard_material(in, is_front);
     let mr = textureSampleGrad(terrain_mr, surface_sampler, uv, slice, dx, dy);
     let packed_normal = textureSampleGrad(terrain_normal, surface_sampler, uv, slice, dx, dy);
     let normal_t = packed_normal.xyz * 2.0 - vec3<f32>(1.0);
@@ -72,6 +141,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let surf_height = clamp(mr.a, 0.0, 1.0);
     let crevice = ashfoxCreviceFactor(surf_ao, surf_height);
     let dirt = ashfoxCreviceDirt(crevice);
+
     let tint = mix(vec3<f32>(1.0), in.color.rgb, terrain.tint.x);
     pbr_input.material.base_color = vec4<f32>(base.rgb * dirt.x * tint, 1.0);
     pbr_input.material.perceptual_roughness = clamp(mr.g + dirt.y, 0.04, 0.98);
@@ -84,7 +154,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let glow = base.rgb * terrain.glow[layer].rgb * terrain.tint.y;
     pbr_input.material.emissive = vec4<f32>(lamp + glow, 1.0);
 
-    let sky_access = clamp(in.uv.x, 0.0, 1.0);
     let sky_exposure = clamp(in.uv.y, 0.0, 1.0);
     let bank = in.world_tangent.xy;
     let above = in.world_position.y - bank.x / max(bank.y, 0.001);
@@ -122,7 +191,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         pbr_input.N = res.normal;
     }
-
+    let sky_access = clamp(in.uv.x,0.,1.);
     let closed = finalizeSurface(pbr_input.N, pbr_input.material.perceptual_roughness);
     pbr_input.N = closed.xyz;
     pbr_input.material.perceptual_roughness = closed.w;
@@ -133,9 +202,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     let micro = ashfoxMicroShadow(sun_nl, surf_ao);
     let cavity = ashfoxPomCavityAmbient(surf_ao, surf_height, micro);
-    // TEXCOORD_1.x addresses the contact ramp; it takes from indirect light only.
-    let ramp = clamp((in.uv_b.x * CONTACT_TEXELS - 0.5) / (CONTACT_TEXELS - 1.0), 0.0, 1.0);
-    let contact = 1.0 - CONTACT_STRENGTH * (1.0 - ramp);
     let view_dir = normalize(view.world_position - in.world_position.xyz);
     pbr_input.diffuse_occlusion = vec3<f32>(contact * cavity * sky_access);
     pbr_input.specular_occlusion = ashfoxSpecularOcclusion(
@@ -144,8 +210,5 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr_input.material.perceptual_roughness,
     ) * contact * sky_access;
 
-    var out: FragmentOutput;
-    out.color = apply_pbr_lighting(pbr_input);
-    out.color = main_pass_post_lighting_processing(pbr_input, out.color);
-    return out;
+    return pbr_input;
 }

@@ -1,20 +1,19 @@
 /**
  * The ground array of a world and the materials of its tiles: one set of layers, chosen from every
- * surface a tile mesh can show, so that all tiles bind the same textures. What stands on the ground
- * is drawn by its own models and only lends its colour to the light bake.
+ * surface a tile mesh can show, so that all tiles bind the same textures. Crossed blocks share the ground array.
+ * Models lend their colour to the light bake.
  */
 import type { RegionalMaterialExtras } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import { blockForRole } from '../../../../../compiler/structure/tiles';
 import { resolveSurfaces, surfaceBinding } from '../../../../../compiler/surface/surfaces';
 import { surfaceOf, type SurfaceCatalog } from '../../../../../compiler/surface/surfaceLookup';
-import type { RegionalPlan } from '../../../../../compiler/world/regional';
+import type { RegionalPlan, RegionalInput } from '../../../../../compiler/world/regional';
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
 import type { WorldBlockRef } from '../../../../../project/world/intent';
-import type { AshfoxSettings } from '../../../../../settings';
 import { SRGB_BYTE_TO_LINEAR } from '../../../../../textures/colorSpace';
 import type { GltfMaterial } from '../../contract';
 import { buildSurfaceRegistry, sourceTable } from '../surfaceRegistry';
-import { terrainArray, type ArrayPixels } from './arrays';
+import { terrainArray, type ArrayPixels, type PlantLayer } from './arrays';
 import { buildWaterMaterial } from '../worldWaterLook';
 import type { CellKind } from './cells';
 import { CELL_FLAG } from './types';
@@ -63,11 +62,43 @@ const tileMaterials = (): GltfMaterial[] => {
   ];
 };
 
+function plantLayers(
+  input: RegionalInput,
+  plan: RegionalPlan,
+  catalog: SurfaceCatalog,
+  records: RecordRegistry,
+  first: number,
+) {
+  const used = new Set<string>();
+  for (const { decoration } of plan.surfaces) if (decoration?.block) used.add(decoration.block);
+  for (const zone of plan.zones)
+    for (const object of zone.objects) if (object.kind === 'block') used.add(object.packId);
+  const plants = new Map<string, number>();
+  const tiles: PlantLayer[] = [];
+  const keys = new Map<string, number>();
+  for (const pack of input.packs)
+    for (const entry of pack.module.exports) {
+      if (entry.kind !== 'block' || !used.has(entry.id)) continue;
+      const item = pack.content[entry.name];
+      if (item?.kind !== 'block') continue;
+      const { file, texture } = item;
+      const binding = records.binding(records.get('surface', { file, id: texture.surface }));
+      const { family, porosity } = surfaceOf(catalog, binding);
+      const key = JSON.stringify([family, porosity, texture.ramp, texture.strokes]);
+      if (!keys.has(key)) {
+        keys.set(key, first + tiles.length);
+        tiles.push({ family, porosity, texture });
+      }
+      plants.set(entry.id, keys.get(key)!);
+    }
+  return { plants, tiles };
+}
+
 export const shareSurfaces = (
   id: string,
   surfaces: RegionalSurfaces,
-  plan: Pick<RegionalPlan, 'surfaces' | 'ground'>,
-  blocks?: AshfoxSettings['blocks'],
+  plan: RegionalPlan,
+  input: RegionalInput,
 ): SharedSurfaces => {
   const { records } = surfaces;
   const defaults = records.all('block');
@@ -104,7 +135,9 @@ export const shareSurfaces = (
   });
   const ids = plan.surfaces.map((surface) => surface.id);
   const roles = plan.ground.domain.surfaceOf;
+  const { plants, tiles } = plantLayers(input, plan, catalog, records, registry.records.length);
   const ground: RegionalGround = {
+    plants,
     skins: skins.map((layers) =>
       layers.map(({ top, side }) => ({ top: layerOf(top), side: layerOf(side) })),
     ),
@@ -120,6 +153,6 @@ export const shareSurfaces = (
       lamp: layerOf(lamp),
     },
     materials: tileMaterials(),
-    terrain: terrainArray(registry, blocks),
+    terrain: terrainArray(registry, input.blocks, tiles),
   };
 };

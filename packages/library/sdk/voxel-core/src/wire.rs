@@ -79,6 +79,11 @@ pub struct Face {
     pub rule: u32,
 }
 
+impl Face {
+    /// Linked diagonal UV basis, distinct from rotation and the ground lip.
+    pub const CROSSED: u32 = 64;
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cuboid {
     pub low: [u8; 3],
@@ -133,7 +138,13 @@ impl State {
             if collision > u16::MAX as u32 || transmission >= 64 {
                 return Err(Error::Palette);
             }
-            return Ok(Self {collision,transmission,boxes:Vec::new(),opaque:false,covered:false});
+            return Ok(Self {
+                collision,
+                transmission,
+                boxes: Vec::new(),
+                opaque: false,
+                covered: false,
+            });
         }
         if n > 64 {
             return Err(Error::Palette);
@@ -177,6 +188,42 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// A masked terrain layer is a pair of diagonal planes. Mark the resident
+    /// UV basis only after validating the section's ordinary wire references.
+    pub fn link_ground(&mut self) -> Result<(), Error> {
+        for state in &self.states {
+            if state
+                .boxes
+                .iter()
+                .flat_map(|b| b.faces)
+                .any(|k| self.faces[k as usize].rule == 1)
+            {
+                let [b] = state.boxes.as_slice() else {
+                    return Err(Error::Palette);
+                };
+                if b.low != [0; 3] || b.high != [64; 3] || b.faces != [b.faces[0]; 6] {
+                    return Err(Error::Palette);
+                }
+            }
+        }
+        for face in &mut self.faces {
+            if face.rule == 1 {
+                if face.uv != 0 {
+                    return Err(Error::Palette);
+                }
+                face.uv = Face::CROSSED;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn crossed(&self, state: &State) -> bool {
+        state
+            .boxes
+            .first()
+            .is_some_and(|b| self.faces[b.faces[0] as usize].uv == Face::CROSSED)
+    }
+
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let mut r = Reader(bytes);
         let count = r.byte()?;

@@ -8,6 +8,7 @@
 import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldDecoration } from '../../../project/world/intent';
+import { freeVoxel } from '../support';
 import { contributors, weightsAt } from '../regions/fields';
 import type { RegionGround } from '../regions';
 import { contentOf, sectionOf, squareOf, surfaceOf } from './lookup';
@@ -34,6 +35,7 @@ const BUILT = GROUND_ROLES.indexOf('built');
 
 /** A decoration is a small thing on its cell: one that is wider or has a crown is refused. */
 const checkSmall = (input: RegionalInput, decoration: WorldDecoration, span: SourceSpan) => {
+  if (!decoration.source) return;
   const source = input.objectOf(decoration.source);
   const { sizeX, sizeZ, crown } = measureObject(source, input.intent.block / 1000);
   if (sizeX === 1 && sizeZ === 1 && crown === 0) return;
@@ -307,6 +309,7 @@ export const tileColumns = (
 export const tileDecorations = (
   plan: RegionalPlan,
   terrain: RegionGround,
+  heights: RegionalTile['heights'],
   columns: TileColumns,
   content: TileContent | undefined,
 ): DecorationGroup[] => {
@@ -319,22 +322,24 @@ export const tileDecorations = (
     ].map(({ x, z }) => ({ minX: x, minZ: z, maxX: x, maxZ: z })),
     ...(content?.objects ?? []).map((object) => object.footprint),
   ]) {
-    for (let z = box.minZ; z <= box.maxZ; z += 1) {
-      for (let x = box.minX; x <= box.maxX; x += 1) {
-        if (x >= minX && x < minX + tileBlocks && z >= minZ && z < minZ + tileBlocks)
-          taken[(z - minZ) * tileBlocks + x - minX] = 1;
-      }
+    const start = Math.max(0, box.minX - minX);
+    const end = Math.min(tileBlocks, box.maxX - minX + 1);
+    for (let z = Math.max(minZ, box.minZ); z <= Math.min(box.maxZ, minZ + tileBlocks - 1); z++) {
+      const row = (z - minZ) * tileBlocks;
+      if (start < end) taken.fill(1, row + start, row + end);
     }
   }
   const salt = blockSalt('decoration', plan.seed);
   const groups = new Map<WorldDecoration, { cells: number[]; turns: number[] }>();
   for (let at = 0; at < taken.length; at += 1) {
     const { decoration } = plan.surfaces[columns.surface[at]!]!;
+    const y = heights[at]!;
     if (
-      terrain.heights[at] === plan.field.floor ||
+      y === plan.field.floor ||
       terrain.skin?.cut[at] ||
       taken[at] ||
-      !decoration
+      !decoration ||
+      (decoration.block && !freeVoxel(y, content?.cuts.get(at)))
     )
       continue;
     const x = minX + (at % tileBlocks);
@@ -344,11 +349,10 @@ export const tileDecorations = (
     let group = groups.get(decoration);
     if (!group) groups.set(decoration, (group = { cells: [], turns: [] }));
     group.cells.push(at);
-    group.turns.push(hash & 3);
+    if (decoration.source) group.turns.push(hash & 3);
   }
-  return [...groups].map(([{ use, source }, { cells, turns }]) => ({
-    use,
-    source,
+  return [...groups].map(([decoration, { cells, turns }]) => ({
+    ...decoration,
     cells: Uint32Array.from(cells),
     turns: Uint8Array.from(turns),
   }));

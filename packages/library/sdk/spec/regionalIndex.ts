@@ -299,6 +299,8 @@ export function validSurfaceBindings(extras: RegionalMaterialExtras, alphaMode?:
 
 /** What a layer of an array is beyond its pixels. */
 export interface RegionalLayer extends SurfaceResponse {
+  /** Crossed terrain only. Left, top and exclusive right in the 128-texel pattern. */
+  readonly plantBounds?: readonly [number, number, number];
   /** Rain wets it; false on leaves. */
   readonly wet: boolean;
   readonly snow: boolean;
@@ -1125,6 +1127,7 @@ const FILE_WIRE: WireTable = {
 };
 
 const LAYER_WIRE: WireTable = {
+  plantBounds: wireOptional('vec3'),
   wet: wireRequired('flag'),
   snow: wireRequired('flag'),
   triplanar: wireRequired('flag'),
@@ -1232,6 +1235,19 @@ const checkArray = (value: unknown, extra: WireTable, label: string): void => {
       LAYER_WIRE,
       name,
     );
+    if (value.plantBounds) {
+      const [left, top, right] = value.plantBounds;
+      if (
+        'glowFrom' in extra ||
+        !value.plantBounds.every(Number.isInteger) ||
+        left < 0 ||
+        left >= right ||
+        right > 128 ||
+        top < 0 ||
+        top >= 128
+      )
+        fail(name + ' invalid crossed bounds');
+    }
     if (!isSurfaceFamily(family)) fail(name + ' invalid material family');
     if (families.add(surfaceFamilyKey(family)).size > MAX_SURFACE_FAMILIES)
       fail(label + ' too many material families');

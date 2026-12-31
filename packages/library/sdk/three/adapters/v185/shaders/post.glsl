@@ -760,9 +760,18 @@ void main() {
     cutout = a < uAlphaTest;
   }
   #ifdef ASHFOX_GBUF_SURFACE
+  #ifdef ASHFOX_GROUND_ARRAY
+  float scale = uAshfoxSurfaceLayers[int(vAtlasLayer)].w;
+  float patternScale = scale > 0.0 ? scale : 1.0;
+  #else
   float patternScale = uHasLayerWetTex > 0.5 ? texelFetch(uLayerWetTex, ivec2(int(vAtlasLayer), 0), 0).b : 1.0;
+  #endif
   vec4 surfaceBase = texture(uSurfaceBase, vec3(vTileUv * patternScale, vAtlasLayer));
-  cutout = cutout || surfaceBase.a < uAlphaTest;
+  #ifdef ASHFOX_PLANTS
+  if (vAshfoxTerrainUv1.y > 0.5 && surfaceBase.a < uAlphaTest) discard;
+  #elif !defined(ASHFOX_GROUND_ARRAY)
+  if (surfaceBase.a < uAlphaTest) discard;
+  #endif
   #endif
   float depthM = max(-vViewPos.z, 0.001);
   float ao = uStaticAo;

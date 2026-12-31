@@ -91,7 +91,7 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
       } = readVoxelRecords(
         abi,
         { ...voxelInputOf(directory, read), fragments, verifyPages: model.id },
-        header.arrays.archetype?.layers.length ?? 0,
+        header.arrays.archetype?.layers ?? [],
       );
       checkBlockNames(d, masks);
       check(Number.isInteger(d.originY));
@@ -124,7 +124,7 @@ export function voxelGate(header: RegionalHeader, read: (path: string) => Uint8A
         palettes,
         slice,
         finish,
-      } = readVoxelRecords(abi, input, header.arrays.terrain.layers.length, {
+      } = readVoxelRecords(abi, input, header.arrays.terrain.layers, {
         x: tile.x,
         z: tile.z,
         side: header.tileBlocks,

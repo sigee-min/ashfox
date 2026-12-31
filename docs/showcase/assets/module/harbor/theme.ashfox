@@ -10,6 +10,7 @@ module harbor {
   import "std/world/surface/masonry" as paving;
   import "std/world/prop/garden" as garden;
   import "std/world/prop/countryside" as country;
+  import "std/world/block/vegetation" as herbs;
   import "std/world/prop/edges" as edges;
   import "std/structure/block/solids" as stone;
   import "std/asset/civil/bridge_arch" as masonry;
@@ -69,17 +70,17 @@ module harbor {
     at = [lot]; side = both; density = 1; order = even; attach = ground; clear = 1b;
     post = wall_block;
     item hedge { use = garden.hedge; weight = 3; }
-    item flowers { use = garden.bed; weight = 1; }
+    item flowers { use = herbs.flower_border; weight = 1; }
   }
   export edge promenade {
     at = [curb]; side = both; spacing = (3b, 4b); order = even; attach = ground; clear = 0b;
     item bench { use = country.bench; weight = 1; }
-    item flowers { use = garden.bed; weight = 2; }
+    item flowers { use = herbs.flower_border; weight = 2; }
   }
   export edge stoops {
     at = [wall_foot]; side = both; density = 0.32; group = (2, 3);
     order = mixed; attach = ground; clear = 0b;
-    item flowers { use = garden.bed; weight = 6; }
+    item flowers { use = herbs.flower_border; weight = 6; }
     item bench { use = country.bench; weight = 1; }
   }
   export edge pier_lights {

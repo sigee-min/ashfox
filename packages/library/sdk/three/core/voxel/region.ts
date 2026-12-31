@@ -1,3 +1,4 @@
+import { regionalLayerReach } from '../regionalRelief';
 import type { SimulationInput } from '../../../spec/simulation';
 import {
   regionalTileKey,
@@ -193,6 +194,7 @@ async function voxelPlacementTrims(
           section.trim,
           models,
           rows,
+          input.layers,
           first?.at,
           sources.get(transform.getBigUint64(0, true))?.design,
         ),
@@ -202,7 +204,11 @@ async function voxelPlacementTrims(
   }
   return trims;
 }
-function appendVoxelFaces(section: VoxelSection, faces: VoxelFace[]) {
+function appendVoxelFaces(
+  section: VoxelSection,
+  faces: VoxelFace[],
+  layers: VoxelResident['layers'],
+) {
   const d = section.directory;
   const uv = d.uv.map(([a, b, c, e, x, y]) => {
     checkVoxel(x === 0 && y === 0);
@@ -212,7 +218,10 @@ function appendVoxelFaces(section: VoxelSection, faces: VoxelFace[]) {
   });
   for (const material of d.materials) {
     const rgb = material.tint && parseInt(material.tint.slice(1), 16);
+    const bounds = material.layer == null ? undefined : layers[material.layer]?.plantBounds;
     faces.push({
+      crop: bounds && bounds[0] | (bounds[1] << 8) | (bounds[2] << 16),
+      reach: material.layer == null ? 0 : regionalLayerReach(layers[material.layer]!),
       ground: !d.size,
       layer: material.layer,
       uv,
@@ -255,7 +264,7 @@ async function openVoxelRegion(
       sink: arena,
       current: () => mount.current(),
       async section(input, section, demands) {
-        appendVoxelFaces(section, faces);
+        appendVoxelFaces(section, faces, input.layers);
         const layers = input.tile ? terrain : archetype;
         for (const palette of section.palettes.values())
           for (const layer of palette.layers) layers.add(layer);

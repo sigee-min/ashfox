@@ -996,7 +996,7 @@ class RegionalDraw {
   private readonly poses = new Map<RegionalSpot, PlacementSlot>();
   private readonly vacant = new Map<string, Set<PlacementSlot>>();
   private readonly clusters = new Set<ClusterDraw>();
-  private readonly relief: RegionalRelief;
+  readonly relief: RegionalRelief;
   private readonly binder: ReturnType<typeof createTileBinder>;
   private readonly shadows = createCutShadows();
   private readonly pairsOf = new WeakMap<RegionalTileData, [THREE.Mesh, THREE.Mesh][]>();

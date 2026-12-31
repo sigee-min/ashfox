@@ -89,19 +89,25 @@ const forwardOf = (source: ObjectSource): CardinalDir => {
   return { dx: 0, dz: source.forward === 'south' ? 1 : -1 };
 };
 
+export const cellSize = (
+  id: string,
+  state = 0,
+  forward: CardinalDir = { dx: 0, dz: 1 },
+): ObjectSize => ({
+  cell: { id, state },
+  sizeX: 1,
+  sizeZ: 1,
+  heightTicks: 2,
+  draftTicks: 0,
+  crown: 0,
+  outliers: [],
+  reach: 1,
+  forward,
+});
+
 export const measureObject = (source: ObjectSource, blockMeters: number): ObjectSize => {
   if ('blockId' in source && source.blockId)
-    return {
-      cell: { id: source.blockId, state: source.states?.initial ?? 0 },
-      sizeX: 1,
-      sizeZ: 1,
-      heightTicks: 2,
-      draftTicks: 0,
-      crown: 0,
-      outliers: [],
-      reach: 1,
-      forward: forwardOf(source),
-    };
+    return cellSize(source.blockId, source.states?.initial, forwardOf(source));
   const solids = solidsOf(source, blockMeters);
   const points = solids.flat();
   const forward = forwardOf(source);

@@ -24,6 +24,7 @@ import type {
 } from './types';
 
 export interface TileSlice {
+  readonly plants?: LeafInput['plants'];
   readonly columns: Columns;
   readonly placements: readonly Placement[];
   readonly decorations: readonly Decoration[];
@@ -58,6 +59,7 @@ const structurePlacement = (structure: PlacedStructure): Placement => ({
 
 const objectPlacement = (object: PlacedObject, context: RegionalContext): Placement => {
   const { minX, minZ, maxX, maxZ } = object.footprint;
+  if (object.kind === 'block') throw new Error('A terrain block cannot have a model placement');
   const solid = context.solids.get(object.packId)!;
   const turn = ((turnOf(object.facing) + 4 - solid.forward) % 4) as Placement['turn'];
   // A floating thing has all of itself in the footprint, anything else what stands on the ground.
@@ -196,21 +198,35 @@ export const sliceOf = (tile: RegionalTile, context: RegionalContext): TileSlice
   }
   skin(columns, tile, context);
   build(columns, tile, context);
+  const plants: [string, number, number, number][] = [];
+  const objects = tile.objects.filter((o) => o.kind !== 'block');
+  for (const { kind, packId, origin } of tile.objects)
+    if (kind === 'block') plants.push([packId, origin.x, origin.y / 2, origin.z]);
+  const decorations: Decoration[] = [];
+  for (const { source, block, cells, turns } of tile.decorations) {
+    if (source !== undefined)
+      decorations.push({ packId: context.decorations.get(source)!, cells, turns });
+    else
+      for (const i of cells)
+        plants.push([
+          block,
+          tile.terrain.minX + (i % tileBlocks),
+          tile.heights[i]! / 2,
+          tile.terrain.minZ + Math.floor(i / tileBlocks),
+        ]);
+  }
   return {
     columns,
-    owned: [...tile.structures, ...tile.objects].map((item) => item.id),
+    plants,
+    owned: [...tile.structures, ...objects].map((item) => item.id),
     placements: [
       ...tile.structures.map(structurePlacement),
-      ...tile.references.map((item) =>
-        'lot' in item ? structurePlacement(item) : objectPlacement(item, context),
-      ),
-      ...tile.objects.map((object) => objectPlacement(object, context)),
+      ...tile.references
+        .filter((item) => 'lot' in item || item.kind !== 'block')
+        .map((item) => ('lot' in item ? structurePlacement(item) : objectPlacement(item, context))),
+      ...objects.map((object) => objectPlacement(object, context)),
     ],
-    decorations: tile.decorations.map(({ source, cells, turns }) => ({
-      packId: context.decorations.get(source)!,
-      cells,
-      turns,
-    })),
+    decorations,
   };
 };
 
@@ -272,6 +288,7 @@ export const cutLeaf = (
     columns: packColumns(columns, context.floorTick),
     placements: placements.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     owned: centre.owned,
+    plants: centre.plants,
     decorations: centre.decorations,
     bare: centre.bare,
   };

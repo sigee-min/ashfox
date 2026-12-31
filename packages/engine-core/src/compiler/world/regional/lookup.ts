@@ -80,9 +80,12 @@ export const propOf = (
   packs: readonly RegionalPack[],
   { path, name }: WorldContentRef,
   span: SourceSpan,
-): { readonly id: string; readonly file: string } => {
-  const exports = packs.find((entry) => entry.module.path === path)?.module.exports;
-  const id = exports?.find((entry) => entry.name === name)?.id ?? name;
+): { readonly id: string; readonly file?: string } => {
+  const entry = packs
+    .find((entry) => entry.module.path === path)
+    ?.module.exports.find((item) => item.name === name);
+  if (entry?.kind === 'block') return { id: entry.id };
+  const id = entry?.id ?? name;
   const ref = { kind: 'prop' as const, alias: '', packPath: path, name, id };
   return { id, file: contentOf(packs, ref, 'prop', span).object };
 };

@@ -92,6 +92,7 @@ function encodeGrid(grid: Grid, fractions: number[], place: string) {
     states.rows.every(
       ({ boxes }) =>
         boxes.length === 1 &&
+        boxes[0]!.faces.every(([, , rule]) => rule === 0) &&
         boxes[0]!.low.every((v) => v === 0) &&
         boxes[0]!.high.every((v) => v === 1),
     );
@@ -181,8 +182,10 @@ export function voxelSection(place: string) {
     while (y < end) {
       const cells = cellsAt(x, y, z);
       const stop = Math.min(end, y + 16 - (y & 15));
-      for (let i = index(x, y, z); y < stop; y++, i += 256)
+      for (let i = index(x, y, z); y < stop; y++, i += 256) {
+        if (cells[i]) throw new Error(`${place} occupied voxel at ${x},${y},${z}`);
         cells[i] = stack[y - start] ??= stateAt(y);
+      }
     }
   }
   function finish(

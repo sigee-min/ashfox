@@ -43,6 +43,11 @@ export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>
     ],
     help: 'Building for place.use. Its doors become the entrances.',
   },
+  block: {
+    designs: ['crossed_block'],
+    forms: ['export design <name> : crossed_block { base = alias.name; }'],
+    help: 'A passable cutout block in one ground cell.',
+  },
   prop: {
     files: ['model', 'structure'],
     forms: ['export prop <name> = "./lamp.ashfox";', 'export prop <name> = alias.design;'],
@@ -181,10 +186,10 @@ export const WORLD_PACK_TABLE = deepFreeze({
   decoration: {
     use: {
       valueKind: 'ref',
-      packRefs: ['prop'],
+      packRefs: ['prop', 'block'],
       files: ['model'],
       required: true,
-      help: 'A prop with a model file: small detail on one cell that blocks nothing. Large, solid or moving things go through populate.',
+      help: 'A crossed block or a model prop: small detail on one cell that blocks nothing. Large, solid or moving things go through populate.',
     },
     density: {
       valueKind: 'number',
@@ -432,10 +437,10 @@ export const WORLD_PACK_TABLE = deepFreeze({
   item: {
     use: {
       valueKind: 'ref',
-      packRefs: ['prop'],
+      packRefs: ['prop', 'block'],
       files: ['model', 'structure'],
       required: true,
-      help: 'The prop to set.',
+      help: 'The prop or block to set.',
     },
     weight: {
       ...ratio(0, 1000, 'Relative share among the items of the edge rule.'),
