@@ -654,12 +654,14 @@ export class ThreeWaterSnapshotPool extends SampleableDepthTarget {
         this.view = { scene, camera, water: waterMeshes };
         break;
       }
+    } catch (error) {
+      renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
+      renderer.shadowMap.needsUpdate = prevShadowNeedsUpdate;
+      throw error;
     } finally {
       if (this.medium) this.medium.uAshfoxWaterCapture.value = false;
       restoreBlended();
       restorePomState(this.pomState);
-      renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
-      renderer.shadowMap.needsUpdate = prevShadowNeedsUpdate;
       for (let i = 0; i < hiddenWaterCount; i += 1)
         waterMeshes[i]!.visible = this.savedVisibility[i]!;
     }

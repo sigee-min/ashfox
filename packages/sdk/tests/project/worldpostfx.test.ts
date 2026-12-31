@@ -84,7 +84,15 @@ export async function run({ worldMeta, weatherTint }) {
   hiddenUi.position.set(0, 0.5, 2.5); hiddenUi.userData.ashfoxUi = true;
   const hiddenGroup = new THREE.Group(); hiddenGroup.visible = false; hiddenGroup.add(hiddenUi);
   scene.add(box, uiGroup, hiddenGroup);
+  const sun = new THREE.DirectionalLight();
+  let shadows = 0;
+  box.onBeforeShadow = () => { shadows++; };
+  renderer.shadowMap.enabled = sun.castShadow = box.castShadow = true;
+  scene.add(sun);
   graph.render(scene, cam, { autoExposure: true, taa: true, dtSeconds: 0.5, cameraCut: true, worldKey: 'w1' });
+  if (shadows !== 1 || !renderer.shadowMap.autoUpdate) throw new Error('Expected one sun shadow draw, got ' + shadows);
+  renderer.shadowMap.enabled = box.castShadow = false;
+  scene.remove(sun); sun.shadow.dispose();
   const uiPx = new Uint8Array(4); gl.readPixels(16, 12, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, uiPx);
   graph.render(scene, cam, { autoExposure: true, taa: true, dtSeconds: 0.5, worldKey: 'w1' });
   const darkEv = graph.readExposureState()?.adaptedEv ?? NaN;
@@ -295,6 +303,15 @@ export async function run({ worldMeta, weatherTint }) {
   };
   const oOff = (a: Uint8Array, b: Uint8Array) => a.reduce((n, v, i) => Math.max(n, Math.abs(v - b[i]!)), 0);
   const oWith = oFrame(); oWater.visible = false; const oRef = oFrame(); oWater.visible = true;
+  const oSun = new THREE.DirectionalLight(); oSc.add(oSun);
+  let waterShadows = 0;
+  oSky.onBeforeShadow = () => { waterShadows++; };
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.enabled = renderer.shadowMap.needsUpdate = oSun.castShadow = oSky.castShadow = true;
+  oFrame(); oFrame();
+  if (waterShadows !== 1 || renderer.shadowMap.needsUpdate || renderer.shadowMap.autoUpdate) throw new Error('Expected one requested water shadow draw, got ' + waterShadows);
+  renderer.shadowMap.autoUpdate = true; renderer.shadowMap.enabled = oSky.castShadow = false;
+  oSc.remove(oSun); oSun.shadow.dispose();
   // Again with a near parallax surface, which the capture draws in its own split passes.
   const oOrmh = new THREE.DataArrayTexture(new Uint8Array([255, 128, 0, 128]), 1, 1, 1); oOrmh.needsUpdate = true;
   const oPomGeo = new THREE.PlaneGeometry(2, 4, 4, 4).rotateX(-Math.PI / 2);
