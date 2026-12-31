@@ -28,9 +28,6 @@
     "packages/audio-core/src/fx.ts::createVoiceFxRack": {
       "cognitive": 29
     },
-    "packages/audio-core/src/material.ts::createMaterial": {
-      "cognitive": 35
-    },
     "packages/audio-core/src/render.ts::renderEventIntoVoice": {
       "cognitive": 31
     },
