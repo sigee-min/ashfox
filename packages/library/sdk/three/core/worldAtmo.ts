@@ -1995,7 +1995,7 @@ export function createAshfoxWorldAtmosphere(
         fog: scene.fog,
         host: renderer ? acquireHostState(renderer) : null,
       };
-      if (!entering) lighting.bake();
+      if (!entering && (!lighting.texture || lighting.stale)) lighting.bake();
       if (lighting.texture) {
         scene.environment = lighting.texture;
         scene.environmentIntensity = environmentIntensity;
@@ -2022,11 +2022,11 @@ export function createAshfoxWorldAtmosphere(
     if (entering) return;
     if (force) skyLut.flush();
     if (enabled) {
-      if (force) lighting.bake(true);
+      lighting.bake(force);
       applyEnabled();
     } else {
       skyLut.invalidate();
-      if (force) lighting.clear();
+      lighting.clear();
     }
   };
 
@@ -2041,7 +2041,7 @@ export function createAshfoxWorldAtmosphere(
       const { schedule } = applyStage(at);
       if (worldRoot) getWorldLighting(worldRoot)?.setSchedule(schedule);
       materials.syncEmissive();
-      if (bake) scheduleBake(false);
+      if (bake || !enabled) scheduleBake();
     };
     // A break reads at once: a bake, another stage or weather, or no frames to take the row in.
     const broken = bake || !enabled || isStageBreak(applied, at.resolved.stage, weatherMult);
