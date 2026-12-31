@@ -386,7 +386,8 @@ class VoxelSlot {
           draw.at,
           mount.sources.get(frame.id),
         );
-        this.bindRanges(mesh.material as THREE.Material, ground ? 0 : surface, surface === 4);
+        this.bindRanges(mesh.material as THREE.Material, ground ? 0 : surface);
+        if (surface === 4) this.bindUnshownRange(mesh.material as THREE.Material);
       },
       pane ? 'pane' : surface === 4 ? 'plants' : 'solid',
     );
@@ -415,7 +416,18 @@ class VoxelSlot {
       after.call(mesh, ...args);
     };
   }
-  private bindRanges(material: THREE.Material, surface: number, plants: boolean) {
+  /** While a coarser tile shows the ground, the plants draw alone. */
+  private bindUnshownRange(material: THREE.Material) {
+    const ranged = material.onBeforeRender;
+    material.onBeforeRender = (...args) => {
+      ranged.apply(material, args);
+      const geometry = args[3],
+        { ends, plants } = this.live;
+      if (this.terrain?.group.visible === false && geometry.drawRange.count)
+        geometry.setDrawRange((ends[5]! - plants) * 6, plants * 6);
+    };
+  }
+  private bindRanges(material: THREE.Material, surface: number) {
     const before = material.onBeforeRender;
     const shadowOnly = this.mount.shadowOnly.has(this.draw.at);
     const gaps = this.tables.voxelGaps.value;
@@ -427,10 +439,6 @@ class VoxelSlot {
         return;
       }
       const { ends, count } = this.live;
-      if (plants && this.terrain?.group.visible === false) {
-        geometry.setDrawRange((ends[5]! - this.live.plants) * 6, this.live.plants * 6);
-        return;
-      }
       if (surface === 3) {
         geometry.setDrawRange(ends[17]! * 6, (count - ends[17]!) * 6);
         return;
