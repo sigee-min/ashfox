@@ -821,43 +821,103 @@ const figureContacts = (shapes: Map<string, ContactShape>, samples: Projection['
   return { reserve, matches, rigid: original.rigid, graphs, samples };
 };
 
-// Whether two boxes carrying one source label end up in different components.
-const splits = (
-  reduced: ReadonlyMap<string, string>,
-  labelOf: (id: string) => string | undefined,
-) => {
-  const roots = new Map<string, string>();
-  for (const [id, root] of reduced) {
-    const label = labelOf(id);
-    if (label === undefined) continue;
-    if ((roots.get(label) ?? root) !== root) return true;
-    roots.set(label, root);
-  }
-  return false;
+const rootOf = (parent: number[], i: number) => {
+  while (parent[i] !== i) i = parent[i] = parent[parent[i]!]!;
+  return i;
 };
 
-// Whether these boxes come apart in some pose where the source holds them together.
-const comesApart = (
-  shapes: ContactShape[],
+type Contact = ReturnType<typeof contactBox>;
+type Agreed = ReadonlyMap<string, string>;
+
+// A pair of boxes is one number, so that a pose with many contacts stays small.
+const pairOf = (boxes: readonly Contact[], i: number, j: number) => i * boxes.length + j;
+const endsOf = (boxes: readonly Contact[], pair: number) =>
+  [Math.floor(pair / boxes.length), pair % boxes.length] as const;
+
+// Every touching pair across joints in the present pose, not a spanning forest: any of
+// them may bypass a left out group. Boxes far from the other joint are not compared.
+const crossingPairs = (boxes: readonly Contact[], joints: readonly number[][]) => {
+  const pairs: number[] = [];
+  const posed = joints.map((ids) => ({ ids, bounds: envelope(ids.map((i) => boxes[i]!)) }));
+  const compare = (a: (typeof posed)[number], b: (typeof posed)[number]) => {
+    if (!touches(a.bounds, b.bounds)) return;
+    const near = b.ids.filter((j) => touches(a.bounds, boxes[j]!));
+    for (const i of a.ids.filter((i) => touches(boxes[i]!, b.bounds)))
+      for (const j of near)
+        if (obbsTouchWithin(boxes[i]!.obb, boxes[j]!.obb, 0)) pairs.push(pairOf(boxes, i, j));
+  };
+  for (const [k, a] of posed.entries()) for (const b of posed.slice(k + 1)) compare(a, b);
+  return pairs;
+};
+
+// A group has a source label only when all its parts agree on one.
+const agreedLabels = (groups: ReadonlyMap<string, Region[]>, labels: Agreed): Agreed =>
+  new Map(
+    [...groups].flatMap(([key, group]) => {
+      const [label, ...others] = new Set(group.map((p) => labels.get(p.node.id)!));
+      return others.length ? [] : [[key, label!] as const];
+    }),
+  );
+
+const widestContacts = (
+  groups: ReadonlyMap<string, Region[]>,
+  boxes: readonly Contact[],
   { graphs, samples }: ReturnType<typeof figureContacts>,
-  touching: ReturnType<typeof sampledContacts>,
-  labelOf: (id: string, labels: ReadonlyMap<string, string>) => string | undefined,
 ) => {
-  const changed = contactGraph(shapes, samples, touching);
-  const all = new Set(shapes.map((s) => s.id));
-  for (const { poses, constraints } of graphs.values()) {
-    const seen = new Set<string>();
+  const joints = new Map<string, number[]>();
+  for (const [i, { joint }] of boxes.entries())
+    joints.set(joint, [...(joints.get(joint) ?? []), i]);
+  const inside = (pair: number) => {
+    const [i, j] = endsOf(boxes, pair);
+    return boxes[i]!.shape.driver === boxes[j]!.shape.driver;
+  };
+  return [...graphs.values()].flatMap(({ poses, constraints }) => {
+    const distinct = new Map<string, number[]>();
     for (const pose of poses) {
-      const pairs = changed.edges(pose);
-      if (seen.has(pairs.join())) continue;
-      seen.add(pairs.join());
-      const lost = constraints.some(({ internal, labels }) =>
-        splits(components(changed.adjacency(pairs, internal), all), (id) => labelOf(id, labels)),
-      );
-      if (lost) return true;
+      for (const box of boxes)
+        poseContact(box, samples[pose]!.poses.get(box.joint) ?? IDENTITY_WORLD);
+      const pairs = crossingPairs(boxes, [...joints.values()]);
+      distinct.set(pairs.join(), pairs);
     }
+    return constraints.flatMap(({ internal, labels }) => {
+      const agreed = agreedLabels(groups, labels);
+      return Array.from(distinct.values(), (pairs) => ({
+        agreed,
+        pairs: internal ? pairs.filter(inside) : pairs,
+      }));
+    });
+  });
+};
+
+const joinBoxes = (
+  boxes: readonly Contact[],
+  parent: number[],
+  pairs: readonly number[],
+  without: string,
+) => {
+  for (const pair of pairs) {
+    const [i, j] = endsOf(boxes, pair);
+    if (boxes[i]!.id !== without && boxes[j]!.id !== without)
+      parent[rootOf(parent, i)] = rootOf(parent, j);
   }
-  return false;
+  return parent;
+};
+
+// Whether two wanted boxes of one source label stand in different parts.
+const labelSplits = (
+  boxes: readonly Contact[],
+  parent: number[],
+  agreed: Agreed,
+  wanted: ReadonlySet<string>,
+) => {
+  const roots = new Map<string, number>();
+  return boxes.some(({ id }, i) => {
+    const label = wanted.has(id) ? agreed.get(id) : undefined;
+    if (label === undefined) return false;
+    const root = rootOf(parent, i);
+    if (!roots.has(label)) roots.set(label, root);
+    return roots.get(label) !== root;
+  });
 };
 
 // Groups without which two needed groups come apart, although every other group offers
@@ -865,37 +925,29 @@ const comesApart = (
 const linkingGroups = (
   groups: ReadonlyMap<string, Region[]>,
   widest: ReadonlyMap<string, ContactShape[]>,
-  contacts: ReturnType<typeof figureContacts>,
+  figure: ReturnType<typeof figureContacts>,
   needed: ReadonlySet<string>,
 ) => {
-  const owner = new Map<string, string>();
-  const boxes = new Map(
-    [...widest].map(([key, shapes]) => [
-      key,
-      shapes.map((shape, i) => {
-        const id = key + '\n' + i;
-        owner.set(id, key);
-        return { ...shape, id };
-      }),
-    ]),
+  const boxes = [...widest].flatMap(([key, shapes]) =>
+    shapes.map((shape) => contactBox({ ...shape, id: key })),
   );
+  const rigid = Array.from(
+    neighbours(boxes, 0, (a, b) => a.joint === b.joint && obbsTouchWithin(a.obb, b.obb, 0)),
+    ([i, j]) => pairOf(boxes, i, j),
+  );
+  const contacts = widestContacts(groups, boxes, figure);
   const wanted = new Set(needed);
-  // A group has a source label only when all its parts agree on one.
-  const labelOf = (id: string, labels: ReadonlyMap<string, string>) => {
-    const key = owner.get(id)!;
-    const found = new Set(groups.get(key)!.map((p) => labels.get(p.node.id)!));
-    return wanted.has(key) && found.size === 1 ? [...found][0] : undefined;
-  };
-  const touching = sampledContacts(contacts.samples);
   const essential = (without: string) => {
-    const rest = [...boxes].flatMap(([key, shapes]) => (key === without ? [] : shapes));
-    return comesApart(rest, contacts, touching, labelOf);
+    const still = joinBoxes(boxes, [...boxes.keys()], rigid, without);
+    return contacts.some(({ agreed, pairs }) =>
+      labelSplits(boxes, joinBoxes(boxes, still.slice(), pairs, without), agreed, wanted),
+    );
   };
-  let size;
+  let found;
   do {
-    size = wanted.size;
-    for (const key of boxes.keys()) if (!wanted.has(key) && essential(key)) wanted.add(key);
-  } while (size !== wanted.size);
+    found = wanted.size;
+    for (const key of widest.keys()) if (!wanted.has(key) && essential(key)) wanted.add(key);
+  } while (found !== wanted.size);
   return wanted;
 };
 
