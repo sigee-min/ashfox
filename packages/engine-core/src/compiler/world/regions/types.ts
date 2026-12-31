@@ -163,8 +163,16 @@ export interface LakeSummary {
 export type Station = readonly [x: number, z: number, levelTicks: number, widthBlocks: number];
 export type Channel = { flow: number; mouth: number; stations: Station[] };
 
-/** Bounded regular node grid summary (<= MAX_NODE_DIM nodes per axis). */
+export interface Ocean {
+  readonly level: number;
+  readonly width: number;
+  readonly depth: number;
+  readonly tiles: ReadonlyMap<number, Uint32Array | boolean>;
+}
+
+/** Drainage grid (<= MAX_NODE_DIM nodes per axis) and connected sea tiles. */
 export interface CatchmentSummary {
+  readonly ocean: Ocean;
   readonly riverWidths: readonly number[];
   readonly blockMeters: number;
   readonly channels: { offsets: Int32Array; curves: Float64Array };

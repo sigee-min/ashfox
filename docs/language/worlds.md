@@ -547,7 +547,8 @@ Then `terrain ground { preset = shore.cove; size = (256m, 256m); }` uses its ter
 
 ### terrain
 
-- `base` is the ground height and `relief` adds rolling ground. Ground below `sea` is under water.
+- `base` is the ground height and `relief` adds rolling ground. Seawater reaches ground below `sea`
+  through cells that share an edge with one another and connect to the open sea.
 - A `basin` landform lowers the ground. A `ridge` raises it.
   `retain_water = false` lets a basin drain.
 - `top` is the ground. `soil` lies under it, down to `soil_depth`, and `rock` lies under that.

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { terrainRing, nearestSection } from '../../src/math/terrainMask';
 import { projectSegment } from '../../src/math/terrainAxis';
+import { regionalTile } from '../../src/compiler/world/regional';
+import { resolveTerrain, sampleZone } from '../../src/compiler/world/regional/terrain';
 import { readRegionalWorld } from '../../src/compiler/directory/regionalWorld';
 import { regionalSource } from '../../../sdk/tests/support/regionalworld';
 import * as R from '../../src/compiler/world/regions';
@@ -269,6 +271,87 @@ for (const spline of [false, true]) {
         t,
         distance: inside ? distance : -distance,
       });
+    }
+  }
+}
+
+// A sill occupies one row of the notch. Two staggered half-sills leave only a corner.
+for (const [width, right, bend, dams] of [
+  [128, 12, 4, []],
+  [128, 5, 4, []],
+  [128, 5, -36, []],
+  [
+    128,
+    6,
+    4,
+    [
+      [4, -20],
+      [5, -19],
+    ],
+  ],
+  [128, 5, 4, [[4, -47]]],
+  [128, 5, 4, [[4, -20]]],
+  [128, 5, 4, [[5, -20]]],
+  [4224, 5, -36, []],
+] as const) {
+  const xs =
+    bend === 4
+      ? [-48, 4, 4, right, right, 48, 48, -48]
+      : [-48, 4, 4, bend, bend, right, right, 48, 48, -48];
+  const zs =
+    bend === 4 ? [-48, -48, 8, 8, -48, -48, 48, 48] : [-48, -48, 7, 7, 8, 8, -48, -48, 48, 48];
+  const world = readRegionalWorld(
+    regionalSource({
+      'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 7; block = 1m; eye_above = 32m;
+    travel = (${width}m,128m); projection_scale = 1;
+    preview map { at = (0m,20m,10m); target = (0m,8m,0m); }
+    terrain sea { preset = k.floor; size = (${width}m,128m); }
+    terrain cape { preset = k.bank; size = (128m,128m); priority = 8; at = (0m,0m,0m); frame = world;
+      boundary = polygon; boundary_x = [${xs.join('b,')}b]; boundary_z = [${zs.join('b,')}b]; }
+    ${dams.map(([x, z], i) => `terrain dam${i} { preset = k.sill; size = (1m,1m); priority = 8; at = (${x}m,0m,${z}m); frame = world; }`).join('')} }`,
+      'a/kit.ashfox': `ashfox 1 module kit {import "std/world/surface/terrain" as g;
+    export terrain floor {base = -4m; relief = 0m; sea = 8m; top = g.GrassTopSurface;}
+    export terrain bank {base = 28m; relief = 0m; sea = 8m; top = g.GrassTopSurface;}
+    export terrain sill {base = 8m; relief = 0m; sea = 8m; top = g.GrassTopSurface;} }`,
+    }),
+  );
+  const plan = world.layOut();
+  const terrain = resolveTerrain(world.intent, world.input.packs);
+  const { grid } = sampleZone(terrain, terrain.bounds);
+  const n = R.normalizeTerrain(plan.terrain);
+  assert.equal(plan.summary.stepBlocks, width === 128 ? 16 : 32);
+  const wet = new Uint8Array(width * 128);
+  const queue = [0];
+  wet[0] = 1;
+  for (const i of queue) {
+    for (const j of [i - 1, i + 1, i - width, i + width]) {
+      if (j < 0 || j >= wet.length || wet[j] || Math.abs((j % width) - (i % width)) > 1) continue;
+      const x = (j % width) - width / 2,
+        z = Math.floor(j / width) - 64;
+      if (R.sampleBaseTicks(x, z, 7, n, []) >= 16) continue;
+      wet[j] = 1;
+      queue.push(j);
+    }
+  }
+  const tiles = Array.from({ length: width / 32 }, (_, i) =>
+    R.tileOfBlock(((i * 64) % width) - width / 2, Math.floor((i * 64) / width) * 64 - 64, 64),
+  );
+  const delivered = tiles.map((tile) => regionalTile(plan, tile).media);
+  for (const tile of tiles.reverse()) {
+    const t = R.region(7, plan.terrain, tile, r0, plan.summary);
+    const media = delivered.pop()!;
+    for (let i = 0; i < t.heights.length; i++) {
+      const x = t.minX + (i % 64),
+        z = t.minZ + Math.floor(i / 64);
+      const j = (z + 64) * width + x + width / 2;
+      const kind = wet[j] ? R.WATER_OCEAN : R.WATER_NONE;
+      assert.equal(t.waterKind[i], kind, `${x},${z}`);
+      assert.equal(grid.water[j], kind);
+      assert.equal(grid.media[j]?.[0]?.high, wet[j] ? 16 : undefined);
+      assert.equal(t.heights[i], R.sampleBaseTicks(x, z, 7, n, []));
+      assert.equal(media[i]?.[0]?.kind ?? 0, kind);
+      assert.equal(media[i]?.[0]?.high, wet[j] ? 16 : undefined);
+      assert.equal(t.waterLevelTicks[i], wet[j] ? 16 : t.heights[i]);
     }
   }
 }

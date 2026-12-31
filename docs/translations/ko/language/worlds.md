@@ -414,7 +414,8 @@ structure 파일은 `y = 0` 아래까지 내려갈 수 있습니다. [배](#boat
 
 ### terrain
 
-- `base`는 땅 높이이고 `relief`는 굴곡을 더합니다. `sea`보다 낮은 땅은 물에 잠깁니다.
+- `base`는 땅 높이이고 `relief`는 굴곡을 더합니다.
+  `sea`보다 낮은 칸들이 변을 맞대고 바다까지 이어지면 그곳에 바닷물이 들어옵니다.
 - `basin` landform은 땅을 낮추고 `ridge`는 높입니다.
   `retain_water = false`는 분지의 물을 빼 냅니다.
 - `top`은 지표입니다. 그 아래 `soil_depth`까지가 `soil`이고, 더 아래는 `rock`입니다.
