@@ -7,6 +7,8 @@ use thiserror::Error;
 
 /// Value of the `format` field of a header.
 pub const REGIONAL_INDEX_FORMAT: &str = "ashfox-regional-containers";
+/// Maximum bytes in one regional container.
+pub const REGIONAL_PACK_BYTES: u64 = 2 * 1024 * 1024;
 /// The index file of a generation.
 pub const REGIONAL_INDEX_FILE: &str = "index.jsonl";
 
@@ -109,7 +111,7 @@ impl RegionalVoxelDirectory {
             check_path(&pack.file.path)?;
             if !file_digest(&pack.file.sha256)
                 || pack.file.parts.is_some()
-                || pack.file.bytes > 2 * 1024 * 1024
+                || pack.file.bytes > REGIONAL_PACK_BYTES
                 || pack.ranges.is_empty()
             {
                 return fail("invalid brick pack");
@@ -1462,7 +1464,7 @@ fn check_tile(tile: &RegionalTileRecord) -> Result<(), RegionalError> {
     }
     if tile.pack.parts.is_some()
         || !file_digest(&tile.pack.sha256)
-        || tile.pack.bytes > 2 * 1024 * 1024
+        || tile.pack.bytes > REGIONAL_PACK_BYTES
     {
         return fail("oversized regional pack");
     }

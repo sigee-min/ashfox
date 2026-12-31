@@ -927,10 +927,10 @@ registerTest(
           const cam = new THREE.PerspectiveCamera(50, 1, 0.25, 4000); cam.position.set(48, 30, 60); cam.lookAt(0, 10, 0); cam.updateMatrixWorld(true);
           const options = { camera: cam, transcoder, enableAtmosphere: false };
           const broken = mod.createAshfoxRuntime({ scene, renderer, fetchFn: (url, init) =>
-            String(url).endsWith('/0_0_0.pack') ? Promise.resolve(new Response(null, { status: 404 })) : fetchFn(url, init) });
+            String(url).includes('regions/') ? Promise.resolve(new Response(null, { status: 404 })) : fetchFn(url, init) });
           await broken.loadWorld('current.json', options).then(
             () => { throw new Error('Missing spawn pack accepted'); },
-            error => { if (!String(error).includes('0_0_0.pack')) throw error; });
+            error => { if (!String(error).includes('regions/')) throw error; });
           broken.dispose();
           const compile = renderer.compile;
           renderer.compile = function (root, camera, target) {

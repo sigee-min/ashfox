@@ -146,10 +146,11 @@ fn regional_vectors_take_memory_in_one_order() {
     }
     lines.push(serde_json::json!({ "tiles": tiles.len() }).to_string());
     let index = std::sync::Arc::new(read_regional_index(&lines.join("\n")).unwrap());
+    let max = ashfox_spatial::REGIONAL_PACK_BYTES;
     for (bytes, offset, valid) in [
-        (2_097_152, 2_097_151, true),
-        (2_097_153, 2_097_152, false),
-        (2_097_152, 2_097_152, false),
+        (max, max - 1, true),
+        (max + 1, max, false),
+        (max, max, false),
     ] {
         let mut tile = tiles[0].clone();
         tile["pack"]["bytes"] = bytes.into();
@@ -636,12 +637,6 @@ fn regional_vectors_take_memory_in_one_order() {
         .entity_mut(eye)
         .insert(CellLocalOffset(bevy::math::DVec3::ZERO));
     expect_failure(&mut a, "spatial");
-    let mut partial = header.clone();
-    partial["tileBlocks"] = 8.into();
-    partial["blockMeters"] = 8.into();
-    publish("partial", &partial, &lines);
-    a.world_mut().resource_mut::<Tr>().reload(&server, &key);
-    expect_failure(&mut a, "tileBlocks");
     world.sha256 = Some(scene.clone());
     a.insert_resource(world.clone());
     expect_failure(&mut a, "manifest");
@@ -868,6 +863,15 @@ fn regional_vectors_take_memory_in_one_order() {
         until(&mut a, &|a| regional(a).shown_tiles().contains(&child));
         assert_eq!(READS.load(Relaxed), 2);
     }
+    header["tileBlocks"] = 8.into();
+    header["blockMeters"] = 8.into();
+    publish("partial", &header, &lines);
+    a.world_mut().resource_mut::<Tr>().reload(&server, &key);
+    until(&mut a, &|a| {
+        regional(a)
+            .error()
+            .is_some_and(|e| e.contains("tileBlocks"))
+    });
 }
 
 #[cfg(feature = "render")]

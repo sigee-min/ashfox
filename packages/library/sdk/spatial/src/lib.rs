@@ -14,15 +14,15 @@ pub use directory::*;
 pub use game::*;
 pub use index::{
     Box16, LightAppearance, OpeningKind, REGIONAL_INDEX_FILE, REGIONAL_INDEX_FORMAT,
-    REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, RegionalArchetype,
-    RegionalArchetypeFile, RegionalBatch, RegionalBounds, RegionalBox, RegionalBrick,
-    RegionalBrickPack, RegionalClosing, RegionalClusterRun, RegionalDecoration, RegionalDrawRange,
-    RegionalError, RegionalExtent, RegionalFileRef, RegionalFlight, RegionalFragment,
-    RegionalFragments, RegionalHeader, RegionalIndex, RegionalInterior, RegionalLight,
-    RegionalLightMember, RegionalPlacement, RegionalPoint, RegionalPropLayer, RegionalPropPage,
-    RegionalRange, RegionalRevision, RegionalSupport, RegionalTarget, RegionalTileRecord,
-    RegionalVoxelDirectory, RoomEmitter, RoomOpeningRecord, RoomSurface, RoomWall,
-    StructureRoomRecord, TileKey, fail, read_regional_index,
+    REGIONAL_INTERIOR_HYSTERESIS_METERS, REGIONAL_INTERIOR_LOAD_METERS, REGIONAL_PACK_BYTES,
+    RegionalArchetype, RegionalArchetypeFile, RegionalBatch, RegionalBounds, RegionalBox,
+    RegionalBrick, RegionalBrickPack, RegionalClosing, RegionalClusterRun, RegionalDecoration,
+    RegionalDrawRange, RegionalError, RegionalExtent, RegionalFileRef, RegionalFlight,
+    RegionalFragment, RegionalFragments, RegionalHeader, RegionalIndex, RegionalInterior,
+    RegionalLight, RegionalLightMember, RegionalPlacement, RegionalPoint, RegionalPropLayer,
+    RegionalPropPage, RegionalRange, RegionalRevision, RegionalSupport, RegionalTarget,
+    RegionalTileRecord, RegionalVoxelDirectory, RoomEmitter, RoomOpeningRecord, RoomSurface,
+    RoomWall, StructureRoomRecord, TileKey, fail, read_regional_index,
 };
 pub use movement::{RegionalCell, RegionalGroundFn, RegionalWay, find_regional_way, flood};
 pub use sha256::sha256_hex;
