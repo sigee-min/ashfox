@@ -3,6 +3,7 @@ import { parseSoundDocument, parseSoundUnit } from './source';
 import { readBank, sharedBanks } from './banks';
 import { SoundError, fail } from './validate';
 export { SoundError };
+export { effectSchemas } from './effectSchema';
 export { isSoundDecimal } from './scalar';
 import { checkMastered, renderValidatedRecipe, measure } from './render';
 import { conditionMaster, masterVariants } from './master';
@@ -100,6 +101,13 @@ const productFromPcm = (
     ) ?? fail('recipe.playback', 'Invalid baked playback metadata');
   return Object.freeze({
     id: recipe.id,
+    ...(recipe.sfx && {
+      sfx: {
+        ...recipe.sfx,
+        seed: recipe.seed,
+        layers: recipe.sequences.flatMap((s) => s.layer ?? []),
+      },
+    }),
     ...(impulses?.peak ? { impulses: Object.freeze(impulses) } : {}),
     profile: recipe.profile,
     ...(recipe.scoring

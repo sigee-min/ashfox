@@ -32,6 +32,7 @@ VFX의 시간 구간은 `time`, 프레임의 기저 방향은 `x_axis`, `y_axis`
 | [컴포넌트와 소켓](components.md) | 매개변수, 명목적 포트, 구체적 바인딩, 부착 규칙                                          |
 | [모델 텍스처](textures.md)       | 표면 계약, 아틀라스 차트, 팔레트, 스탬프, 픽셀 좌표                                      |
 | [스프라이트 문법](sprites.md)    | 네이티브 레코드, 재사용 형상, 재질, 레이어, 검증                                         |
+| [효과음](effects.md)             | 움직임, 접촉, 재질 반응을 한 소리로 합성하기                                              |
 | [사운드 문법](sounds.md)         | 리터럴 레코드, 소스 변형, 필드 범위, 합성 동작                                           |
 | [VFX 문법](vfx.md)               | 기하 VFX 프리미티브, 절차적 텍스처, 실시간 침식, 파티클 이미터                         |
 | [구조물 문법](structures.md)     | Minecraft `.nbt`·glTF 2.0 GLB 건축물, 팔레트, 프리팹, 지붕, 단면 보기                    |
@@ -1141,6 +1142,34 @@ Related search terms
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `groups` | `{"kind":"list","of":{"kind":"list","of":{"kind":"tag"},"maxItems":128},"maxItems":1024}` | false | — | Each group starts with the query followed by its related terms. |
+
+### `sfx`
+
+Choose one or more procedural layers. Each target increases linearly from 0 to 1.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `intensity` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.5` | step.gain increases from 0.1 to 1. |
+| `size` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.5` | material.size increases from 0.5 to 2. |
+| `hardness` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.5` | material.hardness increases from 0 to 1. |
+| `damping` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.5` | material.damping increases from 0 to 1. |
+| `variation` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.5` | vary_pitch (± cents) increases from 0 to 100. |
+| `material` | `{"kind":"enum","values":["flesh","metal","stone","wood","shell","jelly","bone","energy_membrane","glass"]}` | true | — | Physical role, required for body. |
+| `action` | `{"kind":"enum","values":["mallet","scrape","bounce"]}` | true | `"mallet"` | Excitation of the body. |
+| `bank` | `{"kind":"string"}` | true | — | Modal profile name or alias.name. Defaults to the material role. |
+| `whoosh` | `{"kind":"record","schema":"sfx_layer"}` | true | — | The whoosh layer. |
+| `transient` | `{"kind":"record","schema":"sfx_layer"}` | true | — | The transient layer. |
+| `body` | `{"kind":"record","schema":"sfx_layer"}` | true | — | The body layer. |
+
+### `sfx_layer`
+
+One timed voice and an optional accent.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `at` | `{"kind":"number","unit":"second","min":0,"max":30}` | true | `0` | Start time. |
+| `duration` | `{"kind":"number","unit":"second","min":0.02,"max":30}` | false | — | Duration of both steps. |
+| `sweetener` | `{"kind":"string"}` | true | — | Local or imported accent voice. |
 
 ### `shoulder`
 

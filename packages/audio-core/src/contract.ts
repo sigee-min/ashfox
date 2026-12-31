@@ -1,3 +1,4 @@
+import type { EffectControls, Layer, MATERIAL_ACTIONS } from './effectSchema';
 import type { SoundPlayback } from '../../../packages/library/sdk/spec/playback';
 export {
   isBakedLoopFrameCount,
@@ -174,7 +175,7 @@ export interface MaterialSource {
   readonly damping?: number;
   readonly brightness?: number;
   readonly modes?: number;
-  readonly strike?: 'mallet' | 'scrape' | 'bounce';
+  readonly strike?: (typeof MATERIAL_ACTIONS)[number];
   readonly bounces?: number;
   readonly twinBeat?: number;
   readonly splash?: number;
@@ -437,6 +438,7 @@ export interface SoundStep {
 }
 
 export interface SoundSequence {
+  readonly layer?: Layer;
   readonly id: string;
   readonly start: number;
   readonly repeat?: { readonly count: number; readonly period: number };
@@ -449,6 +451,7 @@ export interface SoundVariant {
 }
 
 export interface SoundRecipe {
+  readonly sfx?: EffectControls;
   readonly id: string;
   /** The name of the scoring bank, and its data when the compile could bind it. */
   readonly profile: string;
@@ -473,6 +476,7 @@ export interface SoundRecipe {
 }
 
 export interface SoundProduct {
+  readonly sfx?: EffectControls & { readonly seed: number; readonly layers: readonly Layer[] };
   /** Peak per-event occupancy and rejected arrivals across rendered particle passes. */
   readonly impulses?: { readonly peak: number; readonly overflow: number };
   readonly id: string;

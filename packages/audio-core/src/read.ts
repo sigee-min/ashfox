@@ -1,3 +1,5 @@
+import { LAYERS } from './effectSchema';
+import { readEffectControls } from './effects';
 import { exceeds, isSoundDecimal, roundedScalar, type SoundScalar } from './scalar';
 import { readBody } from './body';
 import { readBank } from './banks';
@@ -310,6 +312,7 @@ export const readRecipeWithBudget = (
     voices[i] = readVoiceEntry(raw, i, channels, voiceIds);
   });
   const seqIds = new Set<string>();
+  const layers = new Set<string>();
   const referenced = new Set<string>();
   const checked = new Map<unknown[], readonly SoundStep[]>();
   const sequences: SoundSequence[] = ordered(
@@ -339,7 +342,12 @@ export const readRecipeWithBudget = (
       );
       checked.set(rawSteps, steps);
     }
-    return { id: seqId, start, repeat: { count, period }, steps };
+    const layer = s.layer === undefined ? undefined : choice(s.layer, LAYERS, p + '.layer');
+    if (layer) {
+      if (layers.has(layer)) fail(p + '.layer', 'duplicate layer ' + layer);
+      layers.add(layer);
+    }
+    return { id: seqId, ...(layer && { layer }), start, repeat: { count, period }, steps };
   });
   for (const voice of voiceIds) {
     if (!referenced.has(voice))
@@ -361,6 +369,7 @@ export const readRecipeWithBudget = (
   );
   const normalized: SoundRecipe = {
     id: recipeId,
+    ...(root.sfx !== undefined && { sfx: readEffectControls(root.sfx) }),
     profile,
     ...(scoring && { scoring }),
     duration: roundedScalar(duration),

@@ -7,6 +7,7 @@ import {
   type SoundMetrics,
 } from './auditMetrics';
 import { FFT_SIZE } from './auditSpectrum';
+import { keys as controlKeys } from './effectSchema';
 import type { SoundProduct } from './contract';
 
 const W = 800;
@@ -195,6 +196,26 @@ const drawSeamOrAuditPanel = (
   audit: SoundAuditReport,
 ): void => {
   const primary = analysis.products[0]!;
+  const sfx = primary.sfx;
+  if (sfx) {
+    const color: Rgba = [185, 198, 214, 255];
+    const labels = controlKeys.map((key) => key.toUpperCase() + ' ' + sfx[key].toFixed(3));
+    drawText(buf, labels.slice(0, 3).join(' '), PW + 18, PH + 225, color);
+    drawText(
+      buf,
+      labels.slice(3).join(' ') + (sfx.layers.includes('transient') ? ' (CONTACT UNPITCHED)' : ''),
+      PW + 18,
+      PH + 237,
+      color,
+    );
+    drawText(
+      buf,
+      'SEED ' + sfx.seed + ' ' + sfx.layers.join(' ').toUpperCase(),
+      PW + 18,
+      PH + 249,
+      color,
+    );
+  }
   if (primary.playback.kind === 'loop')
     drawLoopSeam(buf, analysis.mono, PW + 18, PH + 40, PW - 36, 128);
   else drawVariantEnvelopes(buf, analysis.variants, PW + 18, PH + 40, PW - 36, 128);
@@ -210,7 +231,7 @@ const drawSeamOrAuditPanel = (
     buf,
     `${primary.channels}CH ${primary.frames}F VAR ${analysis.variantDistinctness.toFixed(3)}`,
     PW + 18,
-    PH + 216,
+    PH + (sfx ? 211 : 216),
     [185, 198, 214, 255],
   );
 };
