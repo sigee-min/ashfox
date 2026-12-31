@@ -360,7 +360,9 @@ export type WorldPackContent<G extends WorldSolvedStructure = WorldSolvedStructu
   | {
       readonly kind: 'block';
       readonly file: string;
-      readonly texture: Extract<TypedDesign, { schema: 'crossed_base' }>['value'];
+      readonly texture: Extract<TypedDesign, { schema: 'crossed_base' }>['value'] & {
+        readonly petals: number;
+      };
     }
   | WorldCurve
   | WorldStreet

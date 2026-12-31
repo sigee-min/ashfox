@@ -307,6 +307,11 @@ export const textureSchemas = {
       base: req({ kind: 'ref', target: 'export' }, 'Imported crossed_base design.'),
       ramp: opt(lst(T_COLOR, 16, 1), 'Replace the inherited pigments.'),
       strokes: opt(lst(rec('paint_stroke'), 512, 1), 'Replace the inherited silhouette.'),
+      petals: def(
+        scalar(1, 16, 'none', true),
+        16,
+        'Inks from this ramp index are petals and keep their authored colour.',
+      ),
     },
     { kinds, name: 'grass' },
   ),
