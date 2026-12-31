@@ -12,6 +12,7 @@ import * as mo from '../../src/export/targets/gltf/mesh/meshopt';
 import { exportProducts } from '../../src/export/directoryCore';
 import { compileNonWorldDirectory } from '../../src/exports/nonWorld';
 import { compileDirectoryWorkspace } from '../../src/exports/workspace';
+import { GrowableFloat32, GrowableFloat64, GrowableUint32 } from '../../src/math/typedBuffer';
 import { collectEntryClosure } from '../../src/project/directory/closure';
 import { inspectNativeSource } from '../../src/project/directory/source';
 import { makeDirectoryConfig } from '../project/harness';
@@ -32,6 +33,33 @@ const softRaster = rasterizeCanonicalTexture(8, 8, {
 assert.equal(softRaster.rgba.at(3), 64);
 assert.equal(softRaster.rgba.at((2 * 8 + 2) * 4 + 3), 180);
 assert.equal(encodeCanonicalPng(softRaster)[0], 0x89);
+
+// Mesh storage keeps its native precision; a view aliases it until growth, a copy never does.
+for (const [Buffer, stored] of [
+  [GrowableFloat32, [Math.fround(0.1), -1, 0.5, 2 ** 32]],
+  [GrowableFloat64, [0.1, -1, 0.5, 2 ** 32]],
+  [GrowableUint32, [0, 2 ** 32 - 1, 0, 0]],
+] as const) {
+  const buffer = new Buffer(0);
+  buffer.push(0.1);
+  const retained = buffer.subarray();
+  buffer.push3(-1, 0.5, 2 ** 32);
+  const view = buffer.subarray();
+  assert.deepEqual(buffer.toArray(), stored);
+  buffer.toArray().fill(9);
+  view[0] = 7;
+  assert.deepEqual([buffer.at(0), view[1], retained[0]], [7, stored[1], stored[0]]);
+  buffer.truncate(2);
+  buffer.truncate(3);
+  assert.deepEqual(buffer.toArray(), [7, stored[1]]);
+  buffer.clear();
+  assert.equal(buffer.subarray().length, 0);
+}
+const quads = new GrowableUint32();
+quads.pushQuadIndices(4, false);
+quads.pushQuadIndices(4, true);
+quads.pushOffset([0, 2], 8);
+assert.deepEqual(quads.toArray(), [4, 5, 6, 4, 6, 7, 5, 6, 7, 5, 7, 4, 8, 10]);
 
 // 2. VFX DSL import boundary + directory compile -> GLB + Bedrock warning.
 const config = makeDirectoryConfig({

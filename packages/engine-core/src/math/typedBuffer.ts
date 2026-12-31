@@ -1,40 +1,31 @@
-const nextCapacity = (current: number, needed: number): number => {
-  let cap = Math.max(1, current);
-  while (cap < needed) cap *= 2;
-  return cap;
-};
-
-interface TypedNumericArray extends ArrayLike<number> {
-  readonly length: number;
-  [index: number]: number;
-  set(array: ArrayLike<number>, offset?: number): void;
-  subarray(begin?: number, end?: number): TypedNumericArray;
+/** A native typed array whose prefix view keeps its own type. */
+interface TypedStorage<T> extends Pick<Float64Array, number | 'length' | 'set'> {
+  subarray(begin: number, end: number): T;
 }
 
-class GrowableTypedBase<T extends TypedNumericArray> {
+/** Growable storage with 2x capacity doubling. */
+class GrowableTypedBase<T extends TypedStorage<T>> {
   protected data: T;
   protected len = 0;
 
   constructor(
-    private readonly allocate: (capacity: number) => T,
+    private readonly Storage: new (capacity: number) => T,
     initialCapacity = 64,
   ) {
-    this.data = allocate(Math.max(1, initialCapacity | 0));
+    this.data = new Storage(Math.max(1, initialCapacity | 0));
   }
 
   get length(): number {
     return this.len;
   }
 
-  get capacity(): number {
-    return this.data.length;
-  }
-
   ensure(extra: number): void {
     const needed = this.len + extra;
-    if (needed <= this.data.length) return;
-    const next = this.allocate(nextCapacity(this.data.length, needed));
-    next.set(this.data.subarray(0, this.len));
+    let capacity = this.data.length;
+    if (needed <= capacity) return;
+    while (capacity < needed) capacity *= 2;
+    const next = new this.Storage(capacity);
+    next.set(this.subarray());
     this.data = next;
   }
 
@@ -83,50 +74,36 @@ class GrowableTypedBase<T extends TypedNumericArray> {
   clear(): void {
     this.len = 0;
   }
+
+  /** Returns a zero-copy view of the populated prefix `[0, length)`; growth detaches it. */
+  subarray(): T {
+    return this.data.subarray(0, this.len);
+  }
+
+  /** Returns a detached copy of the populated prefix. */
+  toArray(): number[] {
+    return Array.from(this.subarray());
+  }
 }
 
-/**
- * Growable Float32 buffer with 2x capacity doubling and zero-copy subarray views.
- */
+/** Single precision for normals and matrices. */
 export class GrowableFloat32 extends GrowableTypedBase<Float32Array> {
-  constructor(initialCapacity = 64) {
-    super((cap) => new Float32Array(cap), initialCapacity);
-  }
-
-  /** Returns a zero-copy view of the populated prefix `[0, length)`. */
-  subarray(): Float32Array {
-    return this.data.subarray(0, this.len);
-  }
-
-  toArray(): number[] {
-    return Array.from(this.subarray());
+  constructor(initialCapacity?: number) {
+    super(Float32Array, initialCapacity);
   }
 }
 
-/**
- * Growable Float64 buffer with 2x capacity doubling for float64-exact geometry attributes.
- */
+/** Float64-exact geometry attributes. */
 export class GrowableFloat64 extends GrowableTypedBase<Float64Array> {
-  constructor(initialCapacity = 64) {
-    super((cap) => new Float64Array(cap), initialCapacity);
-  }
-
-  /** Returns a zero-copy view of the populated prefix `[0, length)`. */
-  subarray(): Float64Array {
-    return this.data.subarray(0, this.len);
-  }
-
-  toArray(): number[] {
-    return Array.from(this.subarray());
+  constructor(initialCapacity?: number) {
+    super(Float64Array, initialCapacity);
   }
 }
 
-/**
- * Growable Uint32 buffer with 2x capacity doubling and zero-copy subarray views.
- */
+/** Unsigned vertex and joint indices. */
 export class GrowableUint32 extends GrowableTypedBase<Uint32Array> {
-  constructor(initialCapacity = 64) {
-    super((cap) => new Uint32Array(cap), initialCapacity);
+  constructor(initialCapacity?: number) {
+    super(Uint32Array, initialCapacity);
   }
 
   push6(v0: number, v1: number, v2: number, v3: number, v4: number, v5: number): void {
@@ -154,14 +131,5 @@ export class GrowableUint32 extends GrowableTypedBase<Uint32Array> {
     const base = this.len;
     for (let i = 0; i < count; i += 1) dst[base + i] = offset + src[i]!;
     this.len = base + count;
-  }
-
-  /** Returns a zero-copy view of the populated prefix `[0, length)`. */
-  subarray(): Uint32Array {
-    return this.data.subarray(0, this.len);
-  }
-
-  toArray(): number[] {
-    return Array.from(this.subarray());
   }
 }
