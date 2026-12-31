@@ -9,23 +9,24 @@ sound hit {
   profile = foley; duration = 780ms; seed = 4;
   space { preset = timber_room; mix = 24%; }
   modal plank {
-    ratios = [4.3, 5.05, 5.85, 6.8, 7.68, 9.8, 12.3, 16.5];
-    q = 28; high_damping = 0; inharmonicity = 0.02;
-    strike_noise = 0.72; scrape_noise = 0.48; compression = 0; mode_spacing = 3;
+    ratios = [3.5, 6.1, 8.8, 10.2, 12, 14, 16, 19];
+    q = 38; high_damping = 0; inharmonicity = 0.02;
+    strike_noise = 0.38; scrape_noise = 0.48; compression = 0; mode_spacing = 3;
   }
   voice tick : particles {
-    texture = wood; pitch = 1850hz; density = 410; burst = 6;
-    gain { env = ad; attack = 0ms; peak = 1.05; curve = exp; }
+    texture = wood; pitch = 690hz; density = 1350; burst = 6;
+    impulse_ms = 3.2ms; spread = 1.15; lowpass = 1900hz;
+    gain = smooth(0: 0 -> 0.02: 2 -> 0.18: 1.26 -> 0.38: 0.56 -> 0.7: 0.18 -> 1: 0);
   }
   voice scuff : noise {
-    color = pink; lowpass = 1350hz;
-    gain = smooth(0: 0 -> 0.01: 0.58 -> 0.12: 0.35 -> 0.35: 0.17 -> 0.7: 0 -> 1: 0);
+    color = pink; highpass = 55hz; lowpass = 1350hz;
+    gain = smooth(0: 0 -> 0.01: 2 -> 0.04: 0.16 -> 0.08: 0.024 -> 0.11: 0.03 -> 0.24: 0.16 -> 0.55: 0 -> 1: 0);
   }
   sfx {
     material = wood; bank = plank; action = mallet;
     intensity = 0.7; size = 0.5; hardness = 0.88; damping = 0.48; variation = 1;
     whoosh { duration = 128ms; }
-    transient { at = 108ms; duration = 76ms; sweetener = tick; }
+    transient { at = 108ms; duration = 165ms; sweetener = tick; }
     body { at = 112ms; duration = 560ms; sweetener = scuff; }
   }
   master { target = -18lufs; peak = -1.5db; limit = true; }
