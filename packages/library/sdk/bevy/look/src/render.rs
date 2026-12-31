@@ -427,11 +427,6 @@ impl AshfoxMaterialCache {
         self.water_materials.len()
     }
 
-    /// Returns the number of cached `AshfoxGlassMaterial` entries.
-    pub fn glass_material_count(&self) -> usize {
-        self.glass_materials.len()
-    }
-
     /// Returns the number of cached `AshfoxWetMaterial` entries.
     pub fn wet_material_count(&self) -> usize {
         self.wet_materials.len()
@@ -796,31 +791,6 @@ fn apply_gain_if_changed(
         entry.last_gain = new_gain;
         stats.materials_updated += 1;
     }
-}
-
-/// Converts every material in a loaded [`Gltf`] into cached, instance-owned [`StandardMaterial`]s.
-pub fn resolve_gltf_materials(
-    key: &AssetKey,
-    gltf: &Gltf,
-    gltf_materials: &Assets<GltfMaterial>,
-    std_materials: &mut Assets<StandardMaterial>,
-    cache: &mut AshfoxMaterialCache,
-    plan: &AshfoxLookPlan,
-    stats: &mut AshfoxLookRenderStats,
-) -> Vec<Handle<StandardMaterial>> {
-    gltf.materials
-        .iter()
-        .filter_map(|h| {
-            cache.get_or_insert_gltf(
-                key,
-                h,
-                gltf_materials,
-                std_materials,
-                plan.emissive.stage_gain,
-                stats,
-            )
-        })
-        .collect()
 }
 
 pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) {

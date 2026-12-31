@@ -7,10 +7,7 @@
 mod evaluation;
 mod validation;
 
-pub use evaluation::{
-    area_mask_at, evaluate_atmosphere_segment, evaluate_contact_visibility,
-    evaluate_surface_response, linear_luminance, srgb_to_linear,
-};
+pub use evaluation::evaluate_surface_response;
 pub use validation::validate_art_direction_contract;
 
 use crate::{LookError, check_finite};
@@ -226,17 +223,6 @@ pub struct ArtDirectionMoisture {
     pub wet_coat_max: f64,
     /// Sky-exposure cutoff at or below which surfaces stay strictly dry.
     pub shelter_dry_cutoff: f64,
-}
-
-/// Result of evaluating a ray segment through [`ArtDirectionAtmosphere`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ArtDirectionAtmosphereSample {
-    /// Integrated optical depth `τ`.
-    pub optical_depth: f64,
-    /// Beer-Lambert transmittance `exp(-τ)`.
-    pub transmittance: f64,
-    /// Energy-bounded directional Henyey-Greenstein in-scatter weight.
-    pub in_scatter_weight: f64,
 }
 
 /// Result of applying shelter-attenuated moisture to a material.

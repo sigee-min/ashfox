@@ -16,7 +16,7 @@ use bevy::render::render_resource::{
     Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
 };
 
-/// WGSL counterpart of [`eval_physical_sky`] and [`eval_sun_disc`].
+/// WGSL counterpart of [`eval_physical_sky`].
 pub const ASHFOX_ATMOSPHERE_WGSL: &str = include_str!("atmosphere.wgsl");
 
 /// Physical inputs in km, inverse km and radians.
@@ -493,12 +493,11 @@ pub fn eval_physical_sky(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
 }
 
 /// The sky of one set of inputs: its terms by elevation, which the background and the fog read per
-/// pixel, and what the sun disc takes from the sun path.
+/// pixel.
 #[derive(Debug, Clone)]
 pub struct SkyTable {
     params: SkyParams,
     rows: [SkyTerms; SKY_TABLE_ROWS],
-    disc: [f32; 4],
 }
 
 impl SkyTable {
@@ -512,7 +511,6 @@ impl SkyTable {
         Self {
             params: *params,
             rows,
-            disc: sun_disc_terms(params),
         }
     }
 
@@ -529,49 +527,17 @@ impl SkyTable {
     /// The table in the order of the shader uniform.
     #[cfg(feature = "render")]
     pub(crate) fn texels(&self) -> [[f32; 4]; SKY_TABLE_TEXELS] {
+        let disc = sun_disc_terms(&self.params);
         std::array::from_fn(|i| match self.rows.as_flattened().get(i) {
             Some([r, g, b]) => [*r, *g, *b, 0.0],
-            None => self.disc,
+            None => disc,
         })
     }
 }
 
-/// Evaluates full sky-sphere radiance including lower hemisphere, rain mist, and optional sun disc.
-pub fn eval_sky_sphere(dir: [f32; 3], table: &SkyTable, include_sun_disc: bool) -> [f32; 3] {
-    let params = &table.params;
-    let d = norm3(dir);
-    let h = d[1];
-    let storm = clamp01(params.rain_haze);
-    let day_haze = smooth01(-0.12, 0.06, params.sun_dir[1]);
-    let scatter = table.scatter(d);
-    let ground_mix = 1.0 - smooth01(-0.04, 0.0, h);
-    let mut col = [0, 1, 2].map(|k| {
-        let hor = params.haze_linear[k];
-        let below = lerp(hor, params.ground_linear[k], 0.45);
-        lerp(scatter[k], below, ground_mix)
-    });
-    if include_sun_disc {
-        let sun_d = sun_disc(d, params, table.disc);
-        for k in 0..3 {
-            col[k] += sun_d[k];
-        }
-    }
-    if storm > 0.001 {
-        let haze_luma = luma3(params.haze_linear);
-        let scale = lerp(1., lerp(0.68, 0.36, storm), day_haze);
-        let mist =
-            [0, 1, 2].map(|k| lerp(params.haze_linear[k], haze_luma, 0.78 + 0.22 * storm) * scale);
-        let band = (-h.max(0.0) * lerp(5.6, 3.8, storm)).exp();
-        let w = (storm * 0.62 * band).clamp(0.0, 0.72);
-        for k in 0..3 {
-            col[k] = lerp(col[k], mist[k], w);
-        }
-    }
-    col
-}
-
 /// What the disc takes from the sun path, the same for every direction: rgb transmittance and a Mie
 /// depth. CPU counterpart of `ashfoxSunDiscTerms`.
+#[cfg(feature = "render")]
 fn sun_disc_terms(params: &SkyParams) -> [f32; 4] {
     let p = &params.planet;
     let mu_sun = norm3(params.sun_dir)[1].clamp(0.0, 1.0);
@@ -586,31 +552,6 @@ fn sun_disc_terms(params: &SkyParams) -> [f32; 4] {
         (-tau).exp()
     });
     [r, g, b, p.mie_scattering_per_km * mie_scale * od_sun[1]]
-}
-
-fn sun_disc(d: [f32; 3], params: &SkyParams, terms: [f32; 4]) -> [f32; 3] {
-    let p = &params.planet;
-    let sun_dir = norm3(params.sun_dir);
-    let vis = solar_disk_vis(p, 0.0, sun_dir[1]) * smooth01(-0.004, 0.02, d[1]);
-    if vis <= 0.0001 {
-        return [0.0; 3];
-    }
-    let cos_theta = dot3(d, sun_dir).clamp(-1.0, 1.0);
-    let radius2 = p.sun_radius_rad * p.sun_radius_rad;
-    let outer_cos = 1. - 30.007 * radius2;
-    let inner_cos = 1. - 8.31 * radius2;
-    let disc = smooth01(outer_cos, inner_cos, cos_theta);
-    let mie_excess = (mie_phase(cos_theta, 0.94) - mie_phase(cos_theta, 0.78)).max(0.0);
-    [0, 1, 2].map(|k| {
-        let trans = lerp(1.0, terms[k], 0.55);
-        let omega = 2. * PI * (1. - 0.5 * (outer_cos + inner_cos));
-        params.direct_normal[k] * (disc / omega + trans * mie_excess * terms[3]) * vis
-    })
-}
-
-/// Evaluates the energy-bounded solar disc and forward Mie excess matching `worldSky.frag.glsl`.
-pub fn eval_sun_disc(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
-    sun_disc(norm3(dir), params, sun_disc_terms(params))
 }
 
 /// The renderer fills these images in place before drawing each lit view.
