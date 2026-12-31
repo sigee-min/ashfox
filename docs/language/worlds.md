@@ -231,7 +231,12 @@ Restoring a contact restores support. An unloaded cell is unknown.
 
 #### Blend terrain sources
 
-Place up to 15 more terrain sources inside the domain terrain. Give each one a world-space
+Place up to 63 more terrain sources inside the domain terrain (64 in all). At each sampled
+X/Z column, at most 16 sources may contribute, including the domain. Each source with
+positive horizontal influence counts once before altitude and depth bands apply.
+Sources can share a tile or have overlapping bounds without sharing a column.
+
+Give each additional source a world-space
 centre with `at` and `frame = world`. By default the source fills its rectangle. Zones named with `on` use their source's footprint. Put all
 `volume` operations on the world domain. They run in written order after blending.
 

@@ -445,6 +445,22 @@ const run = async (): Promise<void> => {
   assert.equal(error!.path, 'd.ashfox');
   assert.match(error!.message, /west.*missing/);
   const many = district('populate trees { in = base; use = k.light; count = 60000; }');
+  for (const n of [15, 16, 63, 64]) {
+    const rows = Array.from(
+      { length: n },
+      (_, i) => `terrain patch${n - i} { preset = k.surface; size = (4m,4m);
+      at = (${(i % 8) * 8}m,0m,${Math.floor(i / 8) * 8}m); frame = world; priority = 1; }`,
+    );
+    const input = B.replace(/terrain g2 [^}]+}/, rows.join('\n'));
+    const result = go(input, [P, A]);
+    if (n < 64) assert.equal(result.intent?.terrains.length, n + 1);
+    else {
+      const [error] = result.diagnostics;
+      assert.equal(error!.code, 'world.invalid-terrain');
+      assert.match(error!.message, /"patch1".*total.*64/);
+      assert.equal(error!.span.start.offset, input.indexOf('terrain patch1 {'));
+    }
+  }
   const bad: [string, string, readonly wi.WorldPackModule[]][] = [
     [modular.replace(instance, instance + instance), 'world.duplicate-block', [P, grove]],
     [modular.replace('turn = 1', 'turn = 4'), 'world.out-of-range', [P, grove]],
@@ -459,13 +475,6 @@ const run = async (): Promise<void> => {
     [B.replace('at = (0b, 0b); frame = zone;', 'frame = zone;'), 'world.orphan-frame', [P, A]],
     [B.replace('at = (0b, 0b); frame = zone;', ''), 'world.missing-field', [P, A]],
     [B.replace(/priority = 1;[^}]+}/, '}'), 'world.terrain-domain', [P, A]],
-    [
-      B.replace(/terrain g2 [^}]+}/, (row) =>
-        Array.from({ length: 16 }, (_, i) => row.replace('g2', 'extra' + i)).join(' '),
-      ),
-      'world.invalid-terrain',
-      [P, A],
-    ],
     [B.replace('weight = 0', 'weight = -1'), 'world.out-of-range', [P, A]],
     [B.replace('falloff = [1, 2]', 'profile = canyon'), 'world.invalid-terrain', [P, A]],
     [B.replace('phase = 0b', 'phase = 4b'), 'world.invalid-terrain', [P, A]],

@@ -3,7 +3,7 @@
 import { projectSegment } from '../../../math/terrainAxis';
 import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { WorldBlockIntent } from '../../../project/world/intent';
-import { blendHeight, contributors, presetTicks, rimReach } from '../regions/fields';
+import { blendHeight, candidates, contributors, presetTicks, rimReach } from '../regions/fields';
 import {
   floorDiv,
   normalizeTerrain,
@@ -477,11 +477,10 @@ function layersOf(
   bins: FieldBins,
   side: number,
 ) {
-  const sources = spec.sources ?? [];
   if (!binLayers(spec, bins, side)) return;
   const domain = normalizeTerrain(spec);
   return (x: number, z: number, top: number) => {
-    const samples = contributors(sources, x, z, seed, bins.work);
+    const samples = contributors(candidates(spec, x, z, bins.work), x, z, seed, bins.work);
     bins.work.charge(samples.length ** 2);
     if (!samples.some((s) => s.gap || s.source.altitude || s.source.depth)) return [];
     const cuts = new Set([floor, 32767]);

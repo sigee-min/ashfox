@@ -88,6 +88,7 @@ export const normalizeTerrain = (spec: RegionTerrainSpec): NormalizedTerrain => 
     id: spec.id,
     riverWidths,
     sources: spec.sources,
+    sourceIndex: spec.sourceIndex,
     blockMeters: bm,
     tileBlocks,
     minTx: floorDiv(minX, tileBlocks),

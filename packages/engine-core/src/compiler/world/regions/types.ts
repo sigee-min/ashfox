@@ -88,9 +88,22 @@ export interface TerrainSource {
   readonly phase: number;
 }
 
-export interface RegionTerrainSpec {
-  readonly riverWidths?: readonly number[];
+export interface SourceSpanMask {
+  readonly at: number;
+  readonly a: number;
+  readonly b: number;
+}
+
+export interface TerrainSelection {
   readonly sources?: readonly TerrainSource[];
+  readonly sourceIndex?: {
+    readonly x: readonly SourceSpanMask[];
+    readonly z: readonly SourceSpanMask[];
+  };
+}
+
+export interface RegionTerrainSpec extends TerrainSelection {
+  readonly riverWidths?: readonly number[];
   readonly id: string;
   readonly blockMeters: number;
   readonly widthMeters: number;
@@ -116,9 +129,8 @@ export interface RegionRevision {
   readonly edits: readonly RegionEdit[];
 }
 
-export interface NormalizedTerrain {
+export interface NormalizedTerrain extends TerrainSelection {
   readonly riverWidths: readonly number[];
-  readonly sources?: readonly TerrainSource[];
   readonly id: string;
   readonly blockMeters: number;
   readonly tileBlocks: number;

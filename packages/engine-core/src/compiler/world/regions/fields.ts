@@ -1,7 +1,13 @@
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import { nearestSection } from '../../../math/terrainMask';
 import { fbm2d, valueNoise2d } from '../../../math/noise';
-import type { NormalizedTerrain, TerrainWork, TerrainSource } from './types';
+import type {
+  NormalizedTerrain,
+  SourceSpanMask,
+  TerrainSelection,
+  TerrainWork,
+  TerrainSource,
+} from './types';
 
 const CLIMATE_PERIOD = 96;
 const NOISE_SCALE = 1 / 128;
@@ -251,8 +257,8 @@ function weather(s: TerrainSource, x: number, z: number, seed: number, work?: Te
   for (const [dx, dz] of neighbours) {
     const u = x + dx,
       v = z + dz;
-    if (!influence(s, u, v, seed)) continue;
     work?.charge(1);
+    if (!influence(s, u, v, seed)) continue;
     const other = geology(s, u, v, seed);
     if (cell.gap)
       adjacent.push({
@@ -302,8 +308,130 @@ function influence(s: TerrainSource, x: number, z: number, seed: number) {
   return fade(distance) * fade(margin);
 }
 
-export function dryAt(terrain: NormalizedTerrain, x: number, z: number, seed: number) {
-  return terrain.sources?.some((s) => s.dry && influence(s, x, z, seed) > 0);
+// Two words cover the 63 patches in canonical order. Only source edges split
+// an axis, so even a continent-sized rectangle needs just two events per axis.
+function spans(
+  rows: readonly TerrainSource[],
+  low: 'minX' | 'minZ',
+  high: 'maxX' | 'maxZ',
+  work: TerrainWork,
+) {
+  const edges = rows.flatMap((s, i) =>
+    s.weight
+      ? [
+          { at: s[low], i },
+          { at: s[high], i },
+        ]
+      : [],
+  );
+  work.charge(rows.length + edges.length, 0, edges.length * 48);
+  edges.sort((a, b) => {
+    work.charge(1);
+    return a.at - b.at;
+  });
+  const spans: SourceSpanMask[] = [];
+  let a = 0,
+    b = 0;
+  for (const { at, i } of edges) {
+    if (i < 32) a ^= 1 << i;
+    else b ^= 1 << (i - 32);
+    if (spans.at(-1)?.at === at) spans.pop();
+    spans.push({ at, a, b });
+  }
+  return spans;
+}
+
+function along(axis: readonly SourceSpanMask[], start: number, end: number, work?: TerrainWork) {
+  let lo = 0,
+    hi = axis.length,
+    steps = 0;
+  while (lo < hi) {
+    steps++;
+    const mid = (lo + hi) >>> 1;
+    if (axis[mid]!.at <= start) lo = mid + 1;
+    else hi = mid;
+  }
+  let a = 0,
+    b = 0;
+  for (let i = Math.max(0, lo - 1); i < axis.length && axis[i]!.at <= end; i++) {
+    steps++;
+    a |= axis[i]!.a;
+    b |= axis[i]!.b;
+  }
+  work?.charge(steps);
+  return { a, b };
+}
+
+function intersect(
+  rows: readonly TerrainSource[],
+  x: Pick<SourceSpanMask, 'a' | 'b'>,
+  z: Pick<SourceSpanMask, 'a' | 'b'>,
+) {
+  const found: TerrainSource[] = [];
+  for (let offset = 0; offset < 64; offset += 32) {
+    let bits = offset ? x.b & z.b : x.a & z.a;
+    while (bits) {
+      found.push(rows[offset + 31 - Math.clz32(bits & -bits)]!);
+      bits &= bits - 1;
+    }
+  }
+  return found;
+}
+
+export function candidates(
+  { sources, sourceIndex }: TerrainSelection,
+  x: number,
+  z: number,
+  work?: TerrainWork,
+  maxX = x,
+  maxZ = z,
+) {
+  if (!sources?.length) return [];
+  const index = sourceIndex!;
+  return intersect(sources, along(index.x, x, maxX, work), along(index.z, z, maxZ, work));
+}
+
+export const MAX_CONTRIBUTORS = 16;
+
+// Preflight in coordinate order, independent of drainage and worker schedules.
+// The domain always contributes, even where a patch is vertically clipped.
+export function indexSources(
+  rows: readonly TerrainSource[],
+  seed: number,
+  work: TerrainWork,
+  conflict: (x: number, z: number, hits: TerrainSource[]) => never,
+) {
+  const x = spans(rows, 'minX', 'maxX', work),
+    z = spans(rows, 'minZ', 'maxZ', work);
+  const index = { x, z };
+  if (rows.length < MAX_CONTRIBUTORS) return index;
+  for (let j = 0; j + 1 < z.length; j++)
+    for (let i = 0; i + 1 < x.length; i++) {
+      const possible = intersect(rows, x[i]!, z[j]!);
+      work.charge(1 + possible.length);
+      if (possible.length < MAX_CONTRIBUTORS) continue;
+      for (let v = z[j]!.at; v < z[j + 1]!.at; v++)
+        for (let u = x[i]!.at; u < x[i + 1]!.at; u++) {
+          work.charge(possible.length);
+          const hits = possible.filter((s) => influence(s, u, v, seed) > 0);
+          if (hits.length >= MAX_CONTRIBUTORS) conflict(u, v, hits);
+        }
+    }
+  return index;
+}
+
+export function dryAt(
+  terrain: NormalizedTerrain,
+  x: number,
+  z: number,
+  seed: number,
+  work?: TerrainWork,
+) {
+  for (const s of candidates(terrain, x, z, work)) {
+    work?.charge(1);
+    if (s.dry && influence(s, x, z, seed) > 0) return true;
+  }
+  return false;
 }
 
 export function contributors(
