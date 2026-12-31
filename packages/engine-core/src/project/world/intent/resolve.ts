@@ -307,7 +307,8 @@ const referenceItems = (value: ParsedWorldValue) =>
 const READERS: Record<WorldFieldValueKind, Reader> = {
   int: numberReader(asWhole),
   range: (ctx, value, spec, label) => {
-    const range = readTuple(ctx, value, spec, label, [asWhole, asWhole]);
+    const convert = spec.units?.includes('metre') ? toMillimetres : asWhole;
+    const range = readTuple(ctx, value, spec, label, [convert, convert]);
     if (!range || range[0]! <= range[1]!) return range;
     const msg = `Field ${label} runs from ${range[0]} down to ${range[1]}.`;
     ctx.fail('world.out-of-range', msg, value.span, 'Write the least first, then the most.');
@@ -623,12 +624,38 @@ function resolveBlocks(
   return buckets;
 }
 
+function checkCover(fields: Record<string, unknown>, fail: DiagSink, span: SourceSpan) {
+  const { elevation, water_depth, boundary } = fields;
+  const invalid = (reason: string) =>
+    fail(
+      'world.invalid-terrain',
+      'Cover ' + reason + '.',
+      span,
+      'Use an increasing elevation or water_depth range, a clockwise boundary, or both a range and a boundary.',
+    );
+  if (elevation && water_depth) return invalid('cannot address dry and wet faces together');
+  const band = elevation ?? water_depth;
+  if (!band && !boundary) return invalid('needs a range or boundary');
+  if (Array.isArray(band) && band[0] === band[1]) return invalid('has an empty range');
+  for (const key of ['boundary', 'exclude']) {
+    const xs = fields[key + '_x'],
+      zs = fields[key + '_z'];
+    if (!Array.isArray(xs) || !Array.isArray(zs)) continue;
+    const ring = terrainRing(xs, zs, boundary === 'spline');
+    if (typeof ring === 'string') return invalid(key + ' ' + ring);
+    fields[key === 'boundary' ? 'ring' : 'exclude'] = ring;
+  }
+}
+
 function readStatement(b: ParsedWorldBlock<WorldStatement>, ctx: ResolveCtx) {
   const readers =
     b.kind === 'preview' ? PREVIEW_READERS : b.kind === 'at' ? POSITION_READERS : READERS;
   const schema = statementFields(b.kind);
-  if (b.kind === 'volume' || b.kind === 'district') checkNeeds(b.kind, schema, b.fields, ctx.fail);
-  return resolveFields(ctx, readers, schema, b.kind, b.fields, b.span);
+  if (b.kind === 'volume' || b.kind === 'district' || b.kind === 'cover')
+    checkNeeds(b.kind, schema, b.fields, ctx.fail);
+  const values = resolveFields(ctx, readers, schema, b.kind, b.fields, b.span);
+  if (b.kind === 'cover' && !ctx.diags.length) checkCover(values, ctx.fail, b.span);
+  return values;
 }
 
 /** Resolves a parsed world draft and loaded packs into an immutable WorldIntent. */
@@ -681,7 +708,7 @@ export const resolveWorldIntent = (
     return (code, message, span, hint) =>
       createDiagSink(fileOf(scope, span), diags)(code, `[${label}] ${message}`, span, hint);
   };
-  const { rows, origins } = normalizeWorld(draft.blocks, draft.sourcePath, {
+  const { rows, origins, covers } = normalizeWorld(draft.blocks, draft.sourcePath, {
     packs: packsClosed,
     read: (b, mod, fail) =>
       readStatement(b, {
@@ -724,6 +751,7 @@ export const resolveWorldIntent = (
     imports: draft.imports,
     ...worldFields,
     ...buckets,
+    ...(covers.length && { covers }),
     span: draft.span,
   } as WorldIntent;
   const originOf = (span: SourceSpan) => {

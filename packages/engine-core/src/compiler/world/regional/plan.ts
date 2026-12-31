@@ -146,7 +146,7 @@ function planExterior(input: RegionalInput, domain: WorldTerrain, shore: number)
 export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
   try {
     const terrain = resolveTerrain(input.intent, input.packs);
-    const { ground, surfaces } = planGround(input, terrain.spec.id);
+    const { ground, surfaces } = planGround(input, terrain);
     const stats: ZoneStats = {
       frontageSolves: 0,
       portChanges: 0,

@@ -125,7 +125,8 @@ function budget() {
   let records = 0,
     text = 0,
     places = 0,
-    population = 0;
+    population = 0,
+    covers = 0;
   return (b: Statement, values: Values, scope: Scope, fail: DiagSink) => {
     const { kind, span } = b;
     records++;
@@ -133,6 +134,7 @@ function budget() {
     if (kind === 'place') places += Number(values.count);
     if (kind === 'populate') population += Number(values.count ?? 0);
     if (
+      (kind === 'cover' && ++covers > 256) ||
       records > limits.maxImportEdges ||
       text > limits.maxSourceCodeUnits ||
       places > fieldsForBlock('place').count!.max! ||
@@ -199,6 +201,7 @@ class Expansion {
   readonly instances = new Map<string, Scope>();
   readonly charge = budget();
   readonly rows: Row[] = [];
+  readonly covers: Values[] = [];
   readonly names = new Set<string>();
   readonly centers: Centers = new Map();
   readonly origins = new Map<SourceSpan, Scope>();
@@ -309,7 +312,16 @@ class Expansion {
     }
   }
 
+  origin(scope: Scope, b: Statement) {
+    // A district or source body is shared by its uses, so each use has spans of its own.
+    const shared = scope.chain || (scope.use && !scope.use.spans.has(b.span));
+    const span = shared ? { ...b.span } : b.span;
+    if (scope.chain || scope.use) this.origins.set(span, scope);
+    return span;
+  }
+
   expand(body: readonly Statement[], outer: Scope, volumes: Map<string, Volume>) {
+    const covers = new Set<string>();
     for (const b of body) {
       const scope = this.declared.get(b) ?? outer;
       const fail = this.reader.report(scope);
@@ -319,16 +331,18 @@ class Expansion {
         this.expand(entry.body!, this.instances.get(name)!, volumes);
         continue;
       }
-      // A district or source body is shared by its uses, so each use has spans of its own.
-      const shared = scope.chain || (scope.use && !scope.use.spans.has(b.span));
-      const span = shared ? { ...b.span } : b.span;
-      if (scope.chain || scope.use) this.origins.set(span, scope);
+      const span = this.origin(scope, b);
       const values = { ...entry.values };
       qualify(b, scope, values, this.instances, fail);
       if (scope.chain) transform(scope.frame, b.kind, name, values, this.centers, this.reader.cell);
-      const names = b.kind === 'volume' ? volumes : this.names;
+      const names = b.kind === 'volume' ? volumes : b.kind === 'cover' ? covers : this.names;
       if (names.has(name) || this.instances.has(name))
         fail('world.duplicate-block', `Duplicate name "${name}".`, span, 'Rename it.');
+      if (b.kind === 'cover') {
+        covers.add(name);
+        this.covers.push({ ...values, span });
+        continue;
+      }
       if (b.kind === 'volume') {
         volumes.set(name, { name, span, values, fail });
         continue;
@@ -357,5 +371,5 @@ export function normalizeWorld(blocks: readonly ParsedWorldBlock[], path: string
     const center = plan.centers.get(String(values.in));
     if (center) values.at = [values.at[0] - center[0], values.at[1] - center[1]];
   }
-  return { rows: plan.rows, origins: plan.origins };
+  return { rows: plan.rows, origins: plan.origins, covers: plan.covers };
 }

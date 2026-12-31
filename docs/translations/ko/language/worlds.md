@@ -246,10 +246,56 @@ place skywalk {
   둘 다 반 블록 단위입니다. 밀도를 먼저 섞은 뒤 반 블록마다 채울지 정합니다.
   드러난 각 층의 윗면에서 지표와 흙층이 새로 시작합니다.
 
+#### 드러난 지표 바꾸기
+
+지형 안에 `cover`를 쓰면 땅과 물의 높이가 정해진 뒤 지표의 재질만 바뀝니다.
+다음 예에서는 다각형 안의 고지대에 평원의 지표를 입히고, 얕은 물 아래에는 같은
+프리셋의 바닥 재질을 씁니다.
+
+```text
+ashfox 1
+world shelf {
+  import "std/world/terrain/landscapes" as land;
+  seed = 17; block = 1m; eye_above = 64m;
+  travel = (256m, 256m); projection_scale = 1273;
+  terrain ground {
+    preset = land.green_coast; size = (256m, 256m);
+    cover upland {
+      preset = land.open_plain; elevation = (6.5m, 32m);
+      boundary = polygon;
+      boundary_x = [-96m, 64m, 48m, -80m];
+      boundary_z = [-120m, -120m, -24m, 0m];
+      fade = 2m; patch = 3b;
+    }
+    cover shallows { preset = land.open_plain; water_depth = (0m, 3m); }
+  }
+  preview ridge { at = (0m, 40m, 60m); target = (0m, 8m, 0m); }
+}
+```
+
+- 마른 땅에는 `elevation`과 경계 중 하나 이상을 지정합니다. 높이는 기준 지형의 해수면에서
+  최종 윗면까지 미터로 잽니다. 해수면 아래의 마른 땅은 높이가 음수입니다.
+- 물속 바닥에는 높이 대신 `water_depth`를 씁니다. 호수나 경사진 강에서도 해당 위치의
+  수면에서 바닥까지 깊이를 잽니다. 깊이가 0이면 적용하지 않습니다. 두 범위 모두 첫 값은
+  포함하고 끝 값은 제외합니다. 미터 단위 소수로 밀리미터까지 지정할 수 있습니다.
+- `polygon`이나 `spline`의 X/Z 제어점을 월드 좌표에서 미터 단위로 시계 방향으로 나열합니다.
+  셀 중심이 경계 안에 있고 다른 조건도 모두 맞아야 합니다. 같은 형태의 구멍은 `exclude_x`와
+  `exclude_z`로 냅니다. 떨어진 곳은 이름과 경계를 바꿔 규칙을 하나 더 씁니다.
+- `fade`는 범위 양 끝과 경계에서 안쪽으로 재질을 섞을 폭입니다. 미터 단위로 쓰며 생략하면
+  경계가 선명합니다. 월드 시드가 패치 단위로 재질을 고릅니다. `patch`의 기본값은 4블록입니다.
+- 월드에 쓴 순서대로 처음 선택된 규칙을 적용합니다. `terrain_source`의 규칙은 그 소스를
+  불러온 자리에 본문 순서대로 들어갑니다. 패치가 선택되지 않으면 다음 규칙을 살펴보고
+  끝까지 맞지 않으면 원래 재질을 씁니다. 규칙은 소스의 높이 적용 영역과 독립적으로 월드
+  좌표를 씁니다. 규칙은 최대 256개로 지형 작업 예산을 공유하며 소스 64개와 기여자 16개
+  한도에 포함되지 않습니다.
+- 물속 바닥과 원래 너비의 마른 물가에는 선택된 프리셋의 해당 재질을 씁니다. 나머지 땅에서는
+  드러난 암반을 유지하며 선택된 프리셋의 `rock_slope`로 바위와 윗면을 구분합니다.
+  흙과 지층, 식물, 물, 이동 방식은 그대로입니다.
+
 #### 모듈의 지형 소스
 
 파일 하나는 UTF-16 코드 단위 20,000개까지 담습니다. 모듈은 `export terrain_source`로 월드의
-지형을 담을 수 있습니다. 본문은 `volume`과 `district` 블록을 포함한 `terrain` 블록과 같지만
+지형을 담을 수 있습니다. 본문은 `cover`, `volume`과 `district` 블록을 포함한 `terrain` 블록과 같지만
 `priority`는 쓰지 않습니다. 월드의 행은 `source`로 하나를 가져옵니다.
 
 `assets/module/shapes.ashfox`는 지형 두 개를 이름 붙여 담습니다.

@@ -156,7 +156,20 @@ export interface PlanSurface {
 export const GROUND_ROLES = ['top', 'shore', 'rock', 'bed', 'built'] as const;
 export type GroundRole = Exclude<(typeof GROUND_ROLES)[number], 'built'>;
 
+export type SurfaceCover = Pick<
+  NonNullable<WorldIntent['covers']>[number],
+  'ring' | 'exclude' | 'elevation' | 'water_depth' | 'fade'
+> & {
+  readonly family: GroundFamily;
+  readonly patch: number;
+  readonly salt: number;
+};
 export interface PlanGround {
+  readonly cover?: {
+    readonly x: number;
+    readonly z: number;
+    readonly rows: ReadonlyMap<number, ReadonlyMap<number, readonly SurfaceCover[]>>;
+  };
   readonly domain: GroundFamily;
   readonly families: ReadonlyMap<string, GroundFamily>;
   readonly shoreBlocks: number;
@@ -191,6 +204,7 @@ export interface GroundChoice {
 }
 
 export interface TileColumns {
+  readonly planting?: Uint8Array;
   readonly soilId: Uint8Array;
   readonly rockId: Uint8Array;
   readonly soilDepth: Uint16Array;

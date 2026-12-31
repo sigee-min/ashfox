@@ -406,6 +406,23 @@ Block contact
 | --- | --- | --- | --- | --- |
 | `boundary` | `{"kind":"enum","values":["solid","transmitting","porous"]}` | false | — | How an adjacent block treats this boundary. |
 
+### `cover`
+
+Ordered surface rule in a terrain or terrain_source.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `preset` | `{"kind":"ref","target":"export"}` | false | — | Use only this terrain family on the exposed face. |
+| `elevation` | `{"kind":"vec2","unit":"metre","min":-262144,"max":262144}` | true | — | Dry top face above sea level, inclusive start and exclusive end. |
+| `water_depth` | `{"kind":"vec2","unit":"metre","min":0,"max":262144}` | true | — | Wet bed below local water, inclusive start and exclusive end. |
+| `boundary` | `{"kind":"enum","values":["polygon","spline"]}` | true | — | Clockwise world outline in metres. When written, needs boundary_x and boundary_z. |
+| `boundary_x` | `{"kind":"list","of":{"kind":"number","unit":"metre","min":-262144,"max":262144},"maxItems":9007199254740991}` | true | — | World X controls. When written, needs boundary. |
+| `boundary_z` | `{"kind":"list","of":{"kind":"number","unit":"metre","min":-262144,"max":262144},"maxItems":9007199254740991}` | true | — | World Z controls. When written, needs boundary. |
+| `exclude_x` | `{"kind":"list","of":{"kind":"number","unit":"metre","min":-262144,"max":262144},"maxItems":9007199254740991}` | true | — | World X controls of an excluded outline. When written, needs boundary and exclude_z. |
+| `exclude_z` | `{"kind":"list","of":{"kind":"number","unit":"metre","min":-262144,"max":262144},"maxItems":9007199254740991}` | true | — | World Z controls of an excluded outline. When written, needs boundary and exclude_x. |
+| `fade` | `{"kind":"number","unit":"metre","min":0,"max":262144}` | true | — | Inward patch transition on every edge in metres. |
+| `patch` | `{"kind":"number","unit":"block","min":0,"max":65536}` | true | — | Width of seeded patches in whole blocks. When written, needs fade. |
+
 ### `crossed_base`
 
 Two intersecting cutout planes rooted in one voxel
