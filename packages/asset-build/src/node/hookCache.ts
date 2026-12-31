@@ -163,6 +163,21 @@ export const isCanonicalSoundHooksJson = (value: string, assetId: string): boole
   }
 };
 
+const volumeFields = {
+  kind: literal('volume'),
+  id: text,
+  schema: text,
+  parent,
+  from: optional(vec3),
+  to: optional(vec3),
+  space,
+  rotate: optional(vec3),
+  enclosure: optional(enclosure),
+  mcBlock: optional(text),
+  props,
+  span,
+};
+
 const sourceUnit: Guard<HookSourceUnit> = record({
   header: union(text, literal(null)),
   unitKind: literal('module', 'structure', 'model', 'sprite', 'sound', 'vfx', 'hooks'),
@@ -186,22 +201,8 @@ const sourceUnit: Guard<HookSourceUnit> = record({
       span,
     }),
   ),
-  volumes: array(
-    record({
-      kind: literal('volume'),
-      id: text,
-      schema: text,
-      parent,
-      from: optional(vec3),
-      to: optional(vec3),
-      space,
-      rotate: optional(vec3),
-      enclosure: optional(enclosure),
-      mcBlock: optional(text),
-      props,
-      span,
-    }),
-  ),
+  volumes: array(record(volumeFields)),
+  componentVolumes: array(record({ ...volumeFields, component: text })),
   cues: array(
     record({
       kind: literal('cue'),

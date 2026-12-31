@@ -1,6 +1,6 @@
 import { validSwitchBinding, validModelStates } from '../../../../library/sdk/spec/gameManifest';
 import { isArmorPieceMetaSchema } from '../../hooks/armor/contract';
-import type { CompiledAnchor, HooksDocument } from '../../hooks/contract';
+import type { CompiledAnchor, HooksDocument, PlacedVolumes } from '../../hooks/contract';
 import { buildHooksBoneContext, emptyHooksDocument } from '../../hooks/resolve';
 import { extractEulerDegrees, propagateHooksTransforms } from '../../hooks/transform';
 import { isWeaponMeta } from '../../model/joint';
@@ -95,13 +95,15 @@ function withRegions(model: CompiledModel, hooks: HooksDocument | undefined, fil
 const resolvePlacement = (
   model: CompiledModel,
   authored: AssetAuthoringTelemetry | undefined,
+  placedVolumes: readonly PlacedVolumes[],
   virtualPath: string,
   sourcePath: string,
   files: FilesByPath,
   packages: DirectoryWorkspace['packages'],
 ) => {
   const bones = buildHooksBoneContext(model);
-  const resolved = resolveDirectoryHooks(virtualPath, files, undefined, bones, packages);
+  const context = { ...bones, placedVolumes };
+  const resolved = resolveDirectoryHooks(virtualPath, files, undefined, context, packages);
   if (resolved.failure) return { failure: resolved.failure };
   const frames: CompiledAnchor[] = [];
   const mk = (
@@ -506,6 +508,7 @@ export const compileModels = (
     const placement = resolvePlacement(
       model,
       result.telemetry,
+      result.volumes,
       virtualPath,
       sourcePath,
       expFiles,

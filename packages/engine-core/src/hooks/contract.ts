@@ -231,6 +231,11 @@ export interface HookVolumeDecl {
   readonly span: HookSourceSpan;
 }
 
+/** A volume a component declares; each use of the component places its own copy. */
+export interface HookComponentVolume extends HookVolumeDecl {
+  readonly component: string;
+}
+
 export interface HookCueDecl {
   readonly kind: 'cue';
   readonly id: string;
@@ -284,6 +289,7 @@ export interface HookSourceUnit {
   readonly schemas: readonly HookSchemaDecl[];
   readonly anchors: readonly HookAnchorDecl[];
   readonly volumes: readonly HookVolumeDecl[];
+  readonly componentVolumes: readonly HookComponentVolume[];
   readonly cues: readonly HookCueDecl[];
   readonly meta: readonly HookMetaDecl[];
   readonly zones: readonly HookZoneDecl[];
@@ -439,7 +445,14 @@ export type HookTransformStep =
   | Readonly<{ kind: 'translate'; offset: Vec3 }>
   | Readonly<{ kind: 'rotate'; degrees: Vec3; pivot?: Vec3 }>;
 
+/** Component volumes placed on a model, validated with the schemas of their own source. */
+export interface PlacedVolumes {
+  readonly path: string;
+  readonly volumes: readonly HookVolumeDecl[];
+}
+
 export interface HookTransformContext {
+  readonly placedVolumes?: readonly PlacedVolumes[];
   readonly placedAnchors?: readonly HookAnchorPlacement[];
   readonly states?: import('../model/compiled').CompiledModel['states'];
   readonly bones?: Readonly<Record<string, HookBoneTransform>>;

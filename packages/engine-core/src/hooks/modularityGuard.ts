@@ -7,6 +7,7 @@ import {
   type FileFacts,
   type SchemaRec,
 } from './modularityScan';
+import { parseHooksSource } from './parse';
 
 interface ModularityFileInput {
   readonly path: string;
@@ -81,8 +82,17 @@ const collectDuplicates = (facts: readonly FileFacts[]) => {
     const peers = [...distinct].sort(compareText).join(', ');
     for (const o of userItems) {
       const domain = inferStdDomain(o.file, o.kind);
-      const hint = `Run 'ashfox library std list ${domain}' to reuse an existing standard module.`;
-      const msg = `Duplicate inline ${o.kind} block (${hash.slice(0, 15)}) across files (${peers}); extract into a shared module and import it. Hint: ashfox library std list ${domain}.`;
+      const [remedy, hint] =
+        o.kind === 'volume'
+          ? [
+              'declare it once in the component these models share',
+              'A component volume is placed on each model that uses the component.',
+            ]
+          : [
+              `extract into a shared module and import it. Hint: ashfox library std list ${domain}`,
+              `Run 'ashfox library std list ${domain}' to reuse an existing standard module.`,
+            ];
+      const msg = `Duplicate inline ${o.kind} block (${hash.slice(0, 15)}) across files (${peers}); ${remedy}.`;
       diagnostics.push(
         createHookDiagnostic(
           'modular.duplicate-boilerplate',
@@ -179,6 +189,21 @@ const fileHygiene = (
   return out;
 };
 
+/** A module has no model frame: only a component, room or floor can own its volumes. */
+const freeVolumes = (file: ModularityFileInput, facts: FileFacts): readonly HookDiagnostic[] =>
+  facts.unitKind !== 'module' || !file.source.includes('volume')
+    ? []
+    : parseHooksSource(file.source, facts.file, { allowHostStatements: true })
+        .unit.volumes.filter((v) => v.parent?.kind !== 'room' && v.parent?.kind !== 'floor')
+        .map((v) =>
+          createHookDiagnostic(
+            'hooks.unbound-volume',
+            `Volume "${v.id}" in module "${facts.file}" has no spatial owner; declare it in a component or a model.`,
+            v.span,
+            `${facts.file}#volume:${v.id}`,
+          ),
+        );
+
 const cmpDiag = (a: HookDiagnostic, b: HookDiagnostic): number =>
   compareText(a.file, b.file) ||
   a.line - b.line ||
@@ -193,7 +218,8 @@ export const checkWorkspaceModularity = (
   const dup = collectDuplicates(facts);
   const uses = indexSchemaUses(facts);
   const hygiene = facts.flatMap((f) => fileHygiene(f, uses));
-  const diagnostics = Object.freeze([...dup.diagnostics, ...hygiene].sort(cmpDiag));
+  const unbound = files.flatMap((file, i) => freeVolumes(file, facts[i]!));
+  const diagnostics = Object.freeze([...dup.diagnostics, ...hygiene, ...unbound].sort(cmpDiag));
   return Object.freeze({
     ok: !diagnostics.some((d) => d.severity === 'error'),
     diagnostics,

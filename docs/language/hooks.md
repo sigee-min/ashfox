@@ -73,7 +73,35 @@ module gameplay_rules {
 
 A motion capability binds the anchor’s 3D `at` position to the pivot. Set `leaf` to a unique rigid joint in the model’s states and `angle` to its maximum absolute displacement in degrees. For a slide, use `capability slide` and bind `travel` to a `b` field in blocks. The state table owns motion.
 
-A hit region uses a model volume’s `bone` and axis-aligned `from` and `to` bounds in model units. Its ID names the hit zone. Give it a positive multiplier. The exported box follows the joint pose.
+A hit region uses a volume’s `bone` and axis-aligned `from` and `to` bounds in model units. Its ID names the hit zone. Give it a positive multiplier. The exported box follows the joint pose.
+
+A model declares its own volumes. A component can also declare them, and each `use` gets one copy on the bones of that use. `bone` names a geometry bone of the component: a bound bone follows its joint, and any other bone follows the component. The hit zone ID is `<use>/<volume>`. A module cannot declare a volume outside a component, room or floor.
+
+```ashfox
+ashfox 1
+module armor {
+  export resource Frame : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  surface Plate {
+    material = opaque;
+    texture atlas {
+      background = bg; background_alpha = 255;
+      palette { bg = #101010; iron = (#156979, #3CA4B1, #9ADBDA); }
+      chart plate { layout = box; fill = iron; }
+    }
+  }
+  export component Chest {
+    requires rig sk : Frame;
+    requires surface skin : Plate;
+    bind bone body to sk.root;
+    geometry {
+      bone body { cube shell { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.plate; } }
+    }
+    volume core : std.hitbox { bone = body; from = (-2u, 2u, -4u); to = (2u, 6u, -1u); damage_mult = 2; }
+  }
+}
+```
+
+`use chest : body.Chest { ... }` in a model gives that model the hit zone `chest/core`.
 
 An ownership anchor binds a light to its placement. Map the initial state, colour, intensity, radius and emission kind to the schema’s fields. The optional `facets` and `mask` strings list space-separated model part paths for emission and shadow exclusion. Give each emitter its own paths when several sources share a fitting.
 

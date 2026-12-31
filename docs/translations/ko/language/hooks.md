@@ -14,7 +14,35 @@ Ashfox 에셋은 `model`, `structure`, `sprite`, `sound` 단위 전반에 걸쳐
 
 동작 기능은 앵커의 3차원 `at` 위치를 회전축 또는 이동 기준점으로 사용합니다. `leaf`에는 모델 상태에 선언한 고유한 강체 관절을, `angle`에는 최대 각변위의 절댓값을 도 단위로 지정합니다. 직선 이동은 `capability slide`에서 `travel`을 블록 단위의 `b` 필드에 연결합니다. 실제 동작은 상태 표에서 정합니다.
 
-피격 영역은 모델 볼륨의 `bone`과 모델 단위의 축 정렬 경계 `from`, `to`로 지정합니다. 볼륨 ID는 피격 영역의 이름이며 배율은 양수여야 합니다. 내보낸 상자는 관절 자세를 따라 움직입니다.
+피격 영역은 볼륨의 `bone`과 모델 단위의 축 정렬 경계 `from`, `to`로 지정합니다. 볼륨 ID는 피격 영역의 이름이며 배율은 양수여야 합니다. 내보낸 상자는 관절 자세를 따라 움직입니다.
+
+모델은 자기 볼륨을 직접 선언합니다. 컴포넌트도 볼륨을 선언할 수 있고, `use`마다 그 사용의 본에 복사본이 하나씩 생깁니다. `bone`은 컴포넌트의 지오메트리 본 이름입니다. 바인딩한 본은 해당 관절을 따르고, 그 밖의 본은 컴포넌트를 따릅니다. 피격 영역 ID는 `<use>/<volume>`입니다. 모듈은 컴포넌트, room, floor 밖에 볼륨을 선언할 수 없습니다.
+
+```ashfox
+ashfox 1
+module armor {
+  export resource Frame : rig_contract { joint root { parent = none; role = root; channels = rotation; } }
+  surface Plate {
+    material = opaque;
+    texture atlas {
+      background = bg; background_alpha = 255;
+      palette { bg = #101010; iron = (#156979, #3CA4B1, #9ADBDA); }
+      chart plate { layout = box; fill = iron; }
+    }
+  }
+  export component Chest {
+    requires rig sk : Frame;
+    requires surface skin : Plate;
+    bind bone body to sk.root;
+    geometry {
+      bone body { cube shell { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.plate; } }
+    }
+    volume core : std.hitbox { bone = body; from = (-2u, 2u, -4u); to = (2u, 6u, -1u); damage_mult = 2; }
+  }
+}
+```
+
+모델에서 `use chest : body.Chest { ... }`를 쓰면 그 모델에 `chest/core` 피격 영역이 생깁니다.
 
 소유권 앵커는 조명을 배치에 연결합니다. 초기 상태, 색상, 세기, 반경, 발광 종류를 스키마 필드에 연결합니다. 선택 문자열 `facets`와 `mask`에는 각각 발광과 그림자 제외에 사용하는 모델 부품 경로를 공백으로 구분해 지정합니다. 한 기구에 광원이 여러 개면 광원마다 경로를 따로 지정합니다.
 

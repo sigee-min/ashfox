@@ -290,6 +290,7 @@ const compileInteriorAnchors = (
     schemas,
     anchors: Object.freeze(anchors),
     volumes: Object.freeze([]),
+    componentVolumes: Object.freeze([]),
     cues: Object.freeze([]),
     meta: Object.freeze([]),
     zones: Object.freeze([]),

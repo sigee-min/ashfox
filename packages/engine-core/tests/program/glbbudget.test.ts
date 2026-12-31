@@ -6,7 +6,7 @@ import { testStructureCatalog } from '../support/look';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { registerTest } from '../support/pending';
-import { exportModelProductToGlb } from '../project/harness';
+import { exportModelProductToGlb, makeDirectoryConfig } from '../project/harness';
 import {
   parseGlbContainer,
   type GltfDocument,
@@ -885,3 +885,94 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
     );
 }
 console.log('glb budget gate tests ok');
+
+// A component's volumes are placed once per use, in bone-local bounds under the posed bone.
+const zone = (id: string, x: number, bone: string) =>
+  `volume ${id}:std.hitbox{bone=${bone};from=(${x}u,4u,-4u);to=(${x + 3}u,8u,-1u);damage_mult=2;}`;
+const pair = (bone: string) => zone('left', -4, bone) + zone('right', 1, bone);
+const cube = 'cube c{at=(-4u,0u,-4u);size=(8u,8u,8u);surface=sf.s;}';
+const socket = (id: string, x: number, axes: string) =>
+  `socket ${id}:M{joint=root;capacity=one;frame{at=(${x}u,16u,0);${axes}}}`;
+const upright = 'x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);';
+const parts = (box = pair('root'), extra = '') => `ashfox 1 module body{
+ export resource M:socket_contract{}
+ export resource R:rig_contract{joint root{parent=none;role=root;channels=rotation;}${socket('a', -16, upright)}${socket('b', 16, 'x_axis=(0,0,-1);y_axis=(0,1,0);z_axis=(1,0,0);')}}
+ export skeleton S:R{bind root{parent_origin=(0,0,0);}}
+ export surface C{material=opaque;texture atlas{background=bg;background_alpha=255;palette{bg=#101010;b=(#156979,#3CA4B1,#9ADBDA);}chart s{layout=box;fill=b;}}}
+ export component Box{requires rig sk:R;requires surface sf:C;bind bone root to sk.root;geometry{bone root{${cube}}}${box}}
+ export component Pod{requires socket plug:M;requires surface sf:C;bind socket plug to bone pod{frame{at=(0,0,0);${upright}}}geometry{bone pod{${cube}}}${pair('pod')}}
+ ${extra}}`;
+const solo = 'use box:body.Box{sk=body.R;sf=body.C;}';
+const pods =
+  'use a:body.Pod{sf=body.C;}use b:body.Pod{sf=body.C;}connect skeleton.a->a.plug;connect skeleton.b->b.plug;';
+const prop = (name: string, body: string) =>
+  `ashfox 1 model ${name}{import "demo/body" as body;settings{density=16;forward=north;profile=prop;}skeleton=body.S;${body}}`;
+const demo = (models: Record<string, string>, module = parts(), lonely = '') => {
+  const names = Object.keys(models);
+  const extra = lonely ? [{ subpath: './lonely', path: 'module/lonely.ashfox' }] : [];
+  return compileDirectoryWorkspace(
+    makeDirectoryConfig({
+      name: 'demo',
+      packageName: 'demo',
+      entries: names.map((name) => ({ name, path: 'models/' + name + '.ashfox' })),
+      modules: [{ subpath: './body', path: 'module/body.ashfox' }, ...extra],
+    }),
+    [
+      ...names.map((n) => ({ path: `assets/models/${n}.ashfox`, source: prop(n, models[n]!) })),
+      { path: 'assets/module/body.ashfox', source: module },
+      ...(lonely ? [{ path: 'assets/module/lonely.ashfox', source: lonely }] : []),
+    ],
+  );
+};
+const zonesOf = (models: Record<string, string>, module = parts()) => {
+  const result = demo(models, module);
+  assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.diagnostics));
+  return result.products.map((p) => {
+    assert.ok(p.kind === 'model');
+    return { product: p, zones: p.hooks?.colliders?.hitzones ?? [] };
+  });
+};
+const shape = (zones: readonly object[]) => zones.map((z) => ({ ...z, id: 0, tag: 0 }));
+const single = zonesOf({ control: solo + pair('root') }, parts(''))[0]!.zones;
+for (const { zones } of zonesOf({ red: solo, green: solo, blue: solo })) {
+  assert.equal(zones.map((z) => z.id).join(), 'box/left,box/right');
+  assert.deepEqual(shape(zones), shape(single));
+  // (0, 6u, -2u) is inside the cube and outside both boxes.
+  const gap = [0, 6 / 16, -2 / 16];
+  assert.ok(!zones.some((z) => gap.every((v, i) => Math.abs(v - z.center[i]!) <= z.size![i]! / 2)));
+}
+const [podded] = zonesOf({ pods });
+assert.equal(
+  podded!.zones.map((z) => z.id + ':' + z.bone).join(),
+  'a/left:a/pod,a/right:a/pod,b/left:b/pod,b/right:b/pod',
+);
+registerTest(
+  exportModelProductToGlb(podded!.product, { exportOptions: podded!.product }).then(({ bytes }) => {
+    const { nodes } = parseGlb(bytes).doc;
+    for (const [i, z] of podded!.zones.entries()) {
+      const at = nodes.findIndex((n) => n.name === 'hitzone_' + z.id);
+      const bone = nodes.find((n) => n.children?.includes(at))!;
+      // The turn lives on the bone; the box keeps the authored bone-local centre (1e-4 m).
+      assert.deepEqual([bone.name, !!bone.rotation?.[1]], [z.bone, i > 1]);
+      const off = nodes[at]!.translation!.map((v, k) => Math.abs(v - single[i % 2]!.center[k]!));
+      assert.ok(Math.max(...off) < 2e-4);
+    }
+  }),
+);
+const twice: Record<string, string> = { a: solo + pair('root'), b: solo + pair('root') };
+const free = (unit: string) =>
+  `volume free:std.hitbox{from=(0${unit},0${unit},0${unit});to=(1${unit},1${unit},1${unit});}`;
+for (const [code, count, module, lonely, models = { red: solo } as Record<string, string>] of [
+  ['hooks.unbound-volume', 1, parts(pair('root'), free('u'))],
+  ['hooks.unbound-volume', 1, parts(pair('root'), free(''))],
+  ['hooks.unbound-volume', 1, parts(), `ashfox 1 module lonely{${free('u')}}`],
+  ['hooks.unknown-parent', 1, parts(zone('left', -4, 'tail'))],
+  ['hooks.invalid-unit', 2, parts(zone('left', -4, 'root').replace(/(\d)u/g, '$1px'))],
+  ['hooks.duplicate-id', 1, parts(pair('root') + zone('left', 1, 'root'))],
+  ['modular.duplicate-boilerplate', 4, parts(''), '', twice],
+] as const) {
+  const result = demo(models, module, lonely);
+  assert.ok(!result.ok, code);
+  const found = result.diagnostics.filter((d) => d.code === code && d.location);
+  assert.equal(found.length, count, JSON.stringify(result.diagnostics));
+}

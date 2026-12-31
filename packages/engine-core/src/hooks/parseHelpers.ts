@@ -24,6 +24,7 @@ import {
   type HookTargetKind,
   type HookUnitKind,
   type HookVolumeDecl,
+  type HookComponentVolume,
   type HookZoneDecl,
 } from './contract';
 import { convertHookNumber } from './units';
@@ -44,6 +45,7 @@ export interface ParseState {
   readonly schemas: HookSchemaDecl[];
   readonly anchors: HookAnchorDecl[];
   readonly volumes: HookVolumeDecl[];
+  readonly componentVolumes: HookComponentVolume[];
   readonly cues: HookCueDecl[];
   readonly meta: HookMetaDecl[];
   readonly zones: HookZoneDecl[];
