@@ -20,7 +20,7 @@ const run = async (): Promise<void> => {
   const threeTs = sdks.three[0]!.content;
   assert.ok(sdks.bevy.some((f) => f.fileName === 'bevy/Cargo.toml'));
 
-  const gpu = await runBrowserModule<{ readonly ok: boolean; readonly glErr: number }, unknown>(
+  const glErr = await runBrowserModule<number, unknown>(
     `
     ${threeTs}
     ${THREE_TEST_PRELUDE}
@@ -29,8 +29,11 @@ const run = async (): Promise<void> => {
       const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, preserveDrawingBuffer: true });
       renderer.setSize(32, 32, false);
       const gl = renderer.getContext();
+      // Keeps the linked sky programs. Every atmosphere below still bakes its own light.
+      const releaseSky = registerSkyBakeOwner(renderer);
       try {
-        // 2b. Independent moon and diffuse sky, with or without shadow maps.
+        // 2b. Independent moon and diffuse sky, with or without shadow maps. The sky map does not
+        // depend on them, so the cloudy one of each key and sky is baked with shadows only.
         const readFill = (s: THREE.Scene, n: number, atmo: any) => {
           const sky = atmo.getWaterEnv().skyIrradiance;
           const keys: number[] = [];
@@ -44,7 +47,7 @@ const run = async (): Promise<void> => {
             const scene = new THREE.Scene();
             const root = new THREE.Group();
             const stages=[NOON,GOLDEN,NIGHT].map(s=>{const a=s.photometry; return {...s,photometry:{...a,sunLux:key?a.sunLux:0,moonLux:key?a.moonLux:0,skyCdM2:sky?a.skyCdM2:0}}});
-            root.userData.worldMeta={size:64,atmosphere:p.atmosphere,worldState:{defaultStage:'noon',timeStages:stages}};
+            root.userData.worldMeta={size:64,atmosphere:{...p.atmosphere,clouds:{...p.atmosphere.clouds,coverage:shadowed?p.atmosphere.clouds.coverage:0}},worldState:{defaultStage:'noon',timeStages:stages}};
             scene.add(root);
             const atmo = createAshfoxWorldAtmosphere(scene, renderer);
             atmo.attach(root, new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000));
@@ -166,6 +169,7 @@ const run = async (): Promise<void> => {
           geo.setAttribute('_sky_edge', new THREE.BufferAttribute(new Uint8Array(geo.attributes.position.count * 4).fill(255), 4, true));
           geo.setAttribute('_light_st', new THREE.BufferAttribute(new Uint8Array(geo.attributes.position.count * 4).fill(128), 4, true));
           const samplerTypes = [gl.SAMPLER_2D, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_ARRAY_SHADOW, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_CUBE_SHADOW];
+          renderer.shadowMap.enabled = true; // An atmosphere picks its sun when it attaches.
           for (const [tier, maxWithoutGi] of [['high', 14], ['ultra', 15]] as const) {
             const s = new THREE.Scene(), r = new THREE.Group(), c = new THREE.PerspectiveCamera(56, 1, 0.25, 400);
             c.position.set(6, 6, 6); c.lookAt(0, 0, 0); s.environment = env;
@@ -173,8 +177,7 @@ const run = async (): Promise<void> => {
             const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; r.add(m); s.add(r);
             for (let i = 0; i < 2; i++) { const pl = new THREE.PointLight(0xffaa55, 4, 20); pl.castShadow = true; pl.position.set(i * 2 - 1, 3, 2); s.add(pl); }
             const a = createAshfoxWorldAtmosphere(s, renderer, { quality: tier });
-            a.attach(r, c); a.setEnabled(true); a.update(c, 0.1);
-            renderer.shadowMap.enabled = true; renderer.render(s, c);
+            a.attach(r, c); a.setEnabled(true); a.update(c, 0.1); renderer.render(s, c);
             const prog = (renderer.properties.get(mat) as any)?.currentProgram?.program as WebGLProgram | undefined;
             ok(prog && gl.getProgramParameter(prog, gl.LINK_STATUS), tier + ' heavy atlas program linked');
             let count = 0; const names: string[] = [];
@@ -187,22 +190,17 @@ const run = async (): Promise<void> => {
           }
           env.dispose(); pmrem.dispose(); geo.dispose(); t.dispose();
         }
-        return { ok: true, glErr: gl.getError() };
+        return gl.getError();
       } finally {
+        releaseSky();
         renderer.dispose();
         renderer.forceContextLoss();
       }
     }
   `,
-    {
-      GOLDEN,
-      NIGHT,
-      NOON,
-      atmosphere: baseAtmosphere(),
-    },
+    { GOLDEN, NIGHT, NOON, atmosphere: baseAtmosphere() },
   );
-  assert.equal(gpu.ok, true);
-  assert.equal(gpu.glErr, 0, 'zero WebGL2 errors in sdkatmo');
+  assert.equal(glErr, 0, 'zero WebGL2 errors in sdkatmo');
   // Physical clouds/fog/weather DSL & three-engine weather/atmosphere wire parity.
   // The look of a world that states `look`, read and resolved as the writer of a regional world does.
   const resolved = (name: string, look: string, design = '') => {
