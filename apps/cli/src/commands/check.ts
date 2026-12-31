@@ -2,15 +2,13 @@ import * as fs from 'node:fs';
 import { BuildFailure, checkNodeSnapshot, readSnapshot, verifyCurrent } from '@ashfox/asset-build';
 import { hasSettingsOverride } from '@ashfox/engine-core';
 import { writeCliResult } from '../diagnostics';
+import { CLI_USAGE } from './usage';
 import { loadSourceInput, parseObserveArgs } from '../observe/cli';
 import { checkWorker } from '../observe/worker';
 import { parseEnvSettings } from '../settings/env';
 
 const parseCheckArgs = (args: readonly string[]) => {
-  const { flags, source } = parseObserveArgs(args, {
-    '--json': 'b',
-    '--no-cache': 'b',
-  });
+  const { flags, source } = parseObserveArgs(args, CLI_USAGE.check.options);
   const target = source.file;
   if (!target) return { mode: 'memory' as const, input: source };
   if (target.endsWith('.png')) {

@@ -22,9 +22,9 @@ import {
 import { writeCliSuccess } from '../diagnostics';
 import { parseCliSettings } from '../settings/env';
 import { parseCliArgs } from './args';
-import { CLI_USAGE } from './usage';
+import { CLI_USAGE, usageLine } from './usage';
 
-const BUILD_USAGE = `Usage: ashfox ${CLI_USAGE.build.synopsis}`;
+const BUILD_USAGE = `Usage: ${usageLine('build')}`;
 const SDK_TARGET_USAGE = SDK_TARGETS.join('|');
 
 const assertNoStrictWarnings = (warnings: readonly FailureDiagnostic[], strict: boolean): void => {
@@ -70,13 +70,7 @@ const readSdkTargets = (
 
 const parseBuildArgs = (args: readonly string[]) => {
   const { flags, lists, positionals } = parseCliArgs(args, {
-    options: {
-      '--json': 'b',
-      '--no-cache': 'b',
-      '--strict': 'b',
-      '--sdk': 's*e',
-      '--set': 's*=',
-    },
+    options: CLI_USAGE.build.options,
     onUnknown: (flag) => `Unknown option "${flag}". ${BUILD_USAGE}`,
     onMissing: (flag) =>
       flag === '--sdk'

@@ -6,7 +6,8 @@ import { BroadcastChannel } from 'node:worker_threads';
 import { BuildFailure } from '@ashfox/asset-build';
 import { resolveStudioPresets } from '@ashfox/engine-core/exports/nonWorld';
 import { readRenderControls } from '@ashfox/render-core/observation/contract';
-import { parseCliArgs, type CliOptionSpec } from '../commands/args';
+import { parseCliArgs, type CliOptionRules } from '../commands/args';
+import { CLI_USAGE } from '../commands/usage';
 import { withChromeRenderer } from './chrome';
 import { assertObservationActive, type Media, type SourceInput } from './contract';
 import { mergeEquipmentSpecs, resolveRenderEquipment } from './equipment';
@@ -44,23 +45,6 @@ const parseEquipList = (
   return equipment;
 };
 
-const SOURCE_OPTIONS = {
-  '--stdin': 'b',
-  '--input-json': 'b',
-  '--name': 'se',
-} as const;
-
-const RENDER_OPTIONS = {
-  '--input-json': 'b*',
-  '--camera': 'se',
-  '--look': 'se',
-  '--quality': 'se',
-  '--output': 'se',
-  '--camera-set': 's*e',
-  '--equip': 's*e',
-  '--view': 's*e',
-} as const;
-
 const validateSourceArgs = (source: SourceArgs, output: string | undefined): void => {
   const { file, name, stdin, inputJson } = source;
   if (file === '') throw new BuildFailure('observe.arguments', 'Input path must not be empty', 2);
@@ -79,14 +63,12 @@ const validateSourceArgs = (source: SourceArgs, output: string | undefined): voi
 
 export const parseObserveArgs = <T extends string>(
   args: readonly string[],
-  extraOptions: Readonly<Record<T, CliOptionSpec>>,
+  options: CliOptionRules<T | '--stdin' | '--input-json' | '--name'>,
   onUnknown: (flag: string, next: string | undefined) => string = (flag) =>
     `Unknown option: ${flag}`,
 ) => {
   const parsed = parseCliArgs(args, {
-    options: { ...SOURCE_OPTIONS, ...extraOptions } as Readonly<
-      Record<keyof typeof SOURCE_OPTIONS | T, CliOptionSpec>
-    >,
+    options,
     code: 'observe.arguments',
     onUnknown,
     onMissing: (flag) => `Missing or unknown option: ${flag}`,
@@ -106,7 +88,7 @@ export const parseObserveArgs = <T extends string>(
 const parseRenderArgs = (args: readonly string[]) => {
   const { values, lists, source } = parseObserveArgs(
     args,
-    RENDER_OPTIONS,
+    CLI_USAGE.render.options,
     (flag, next) =>
       `${next === undefined || next.startsWith('--') ? 'Missing or unknown option: ' : 'Unknown option: '}${flag}`,
   );

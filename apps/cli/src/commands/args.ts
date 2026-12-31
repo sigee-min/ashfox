@@ -3,8 +3,13 @@ import { BuildFailure } from '@ashfox/asset-build';
 /** Option spec: `'b'`/`'s'` (bool/string), `'*'` repeatable, `'='` inline `=val`, `'e'` allow empty. */
 export type CliOptionSpec = 'b' | 'b*' | 's' | 's*' | 's*=' | 's*e' | 'se';
 
+/** The parser reads only the token rule of a catalog row. */
+export type CliOptionRules<T extends string> = Readonly<
+  Record<T, { readonly parse: CliOptionSpec }>
+>;
+
 interface ParseOptions<T extends string> {
-  readonly options: Readonly<Record<T, CliOptionSpec>>;
+  readonly options: CliOptionRules<T>;
   readonly startIndex?: number;
   readonly code?: string;
   readonly exitCode?: number;
@@ -16,14 +21,14 @@ interface ParseOptions<T extends string> {
 
 const matchOption = <T extends string>(
   arg: string,
-  options: Readonly<Record<T, CliOptionSpec>>,
+  options: CliOptionRules<T>,
   nodeStyle: boolean,
 ) => {
-  if (Object.hasOwn(options, arg)) return { name: arg as T, spec: options[arg as T] };
+  if (Object.hasOwn(options, arg)) return { name: arg as T, spec: options[arg as T].parse };
   const eq = arg.startsWith('--') ? arg.indexOf('=') : -1;
   const head = eq > 2 ? arg.slice(0, eq) : '';
   if (!head || !Object.hasOwn(options, head)) return undefined;
-  const spec = options[head as T];
+  const spec = options[head as T].parse;
   return spec[0] === 's' && (spec.includes('=') || nodeStyle)
     ? { name: head as T, spec, inlineVal: arg.slice(eq + 1) }
     : undefined;

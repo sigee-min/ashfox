@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { BuildFailure } from '@ashfox/asset-build';
 import { parseCliArgs } from '../commands/args';
+import { CLI_USAGE } from '../commands/usage';
 import { formatDiagnosticLine } from '../diagnostics';
 import { startDevSession } from './watch';
 
@@ -15,7 +16,7 @@ const INVALID_PORT = 'Invalid --port value; expected 0..65535';
 
 const parseDevArgs = (args: readonly string[]): DevCliOptions => {
   const { flags, lists, positionals } = parseCliArgs(args, {
-    options: { '--no-open': 'b*', '--port': 's*' },
+    options: CLI_USAGE.dev.options,
     onUnknown: (flag) => `Unknown option "${flag}" for ashfox dev`,
     onMissing: () => INVALID_PORT,
   });

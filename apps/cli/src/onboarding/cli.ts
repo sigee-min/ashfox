@@ -12,7 +12,15 @@ import {
   SPRITE_CANVAS_MAX,
 } from '@ashfox/engine-core';
 import { parseCliArgs } from '../commands/args';
-import { CLI_VERBS, commandList, formatVerbHelp, isCliVerb, usageSummary } from '../commands/usage';
+import {
+  CLI_USAGE,
+  CLI_VERBS,
+  commandList,
+  formatVerbHelp,
+  isCliVerb,
+  usageLine,
+  usageSummary,
+} from '../commands/usage';
 import { emitCliResult } from '../diagnostics';
 import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
 import { CHROME_COMMAND_TIMEOUT_SECONDS, findChromeExecutable } from '../observe/chrome';
@@ -188,16 +196,12 @@ const parseJsonCommandArgs = (
 ): { readonly positionals: readonly string[]; readonly json: boolean } => {
   const onlyJson = () => 'Only --json is supported for this command.';
   const { flags, positionals } = parseCliArgs(args, {
-    options: { '--json': 'b' },
+    options: CLI_USAGE[command].options,
     onUnknown: onlyJson,
     onDuplicate: onlyJson,
   });
   if (positionals.length !== (command === 'init' ? 1 : 0)) {
-    const usage =
-      command === 'init'
-        ? 'Usage: ashfox init <new-folder> [--json]'
-        : 'Usage: ashfox doctor [--json]';
-    throw new BuildFailure('cli.arguments', usage, 2);
+    throw new BuildFailure('cli.arguments', `Usage: ${usageLine(command)}`, 2);
   }
   return { positionals, json: flags.has('--json') };
 };
