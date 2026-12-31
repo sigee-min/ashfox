@@ -161,11 +161,11 @@ export async function readRegionalInputs<T, R>(
   }
 }
 
-export function regionalVoxelBytes(directory: RegionalVoxelDirectory, ids: ReadonlySet<number>) {
+export function regionalVoxelBytes(directory: RegionalVoxelDirectory, ids?: ReadonlySet<number>) {
   let index = 0,
     bytes = 0;
   for (const pack of directory.packs)
-    for (const range of pack.ranges) if (ids.has(index++)) bytes += range.length;
+    for (const range of pack.ranges) if (!ids || ids.has(index++)) bytes += range.length;
   return bytes;
 }
 

@@ -179,9 +179,10 @@ registerTest(
         eq(calls, 2, 'only live writes');
       } finally { Reflect.deleteProperty(performance, 'now'); }
       const { fetchFn: read, transcoder } = await regionalPage(fixture);
+      const { isBrick } = await publishedHalls(read);
       let refuse = false, refused = 0, hold;
       const fetchFn = async (...args) => {
-        const brick = String(args[0]).includes('/regions/');
+        const brick = isBrick(...args);
         if (brick && hold) { hold.started.resolve(); await hold.gate.promise; }
         if (brick && refuse) {
           refused++;
