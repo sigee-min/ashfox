@@ -519,7 +519,13 @@ export const prepareDirectorySound = (
     throw new Error(`${entryPath}: Expected sound entry`);
   const input = resolveRecipeGraph(state, layer);
   checkSoundHygiene(state);
-  const recipe = prepareSoundRecipe(input.raw);
+  let recipe;
+  try {
+    recipe = prepareSoundRecipe(input.raw);
+  } catch (error) {
+    if (root.body.sfx && error instanceof SoundError) return root.report(error);
+    throw error;
+  }
   const resolvedRecipe = input.forWorker();
   return {
     unit: root,

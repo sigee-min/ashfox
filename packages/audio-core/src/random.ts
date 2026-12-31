@@ -52,7 +52,13 @@ export const random =
   };
 
 export const streams =
-  (recipe: SoundRecipe, variant: SoundVariant, sequence: number, iteration: number, step: number) =>
+  (
+    recipe: SoundRecipe,
+    variant: SoundVariant,
+    sequence: string | number,
+    iteration: number,
+    step: string | number,
+  ) =>
   (domain: Domain): (() => number) =>
     random(
       randomSeed([
@@ -82,6 +88,6 @@ export const resolveDriftSeed = (
         recipe.seed,
         recipe.variants.indexOf(variant),
         variant.seed,
-        recipe.voices.indexOf(voice),
+        recipe.sequences.some((s) => s.layer) ? voice.id : recipe.voices.indexOf(voice),
         'drift',
       ]);

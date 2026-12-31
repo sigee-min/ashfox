@@ -2,9 +2,78 @@ import assert from 'node:assert/strict';
 import {
   SoundSyntaxError,
   compileSoundSource,
+  compileSoundRecipe,
   parseSoundUnit,
   resolveCrossModuleSoundDesigns,
 } from '../../src';
+import { fixture, STD_BANKS } from './fixture';
+
+const effect = (layers: string, voice = '', banks = STD_BANKS) =>
+  compileSoundSource(
+    `ashfox 1
+sound test { profile = ui; duration = 1s; seed = 123; channels = 1;
+  variants { base = 42; alternate = 43; }
+  ${voice}
+  sfx { ${layers} }
+  master { gain = -12db; peak = -3db; }
+}`,
+    'effect.ashfox',
+    banks,
+  );
+const contact = 'transient { duration = 60ms; }';
+const explicit = compileSoundRecipe({
+  ...fixture(),
+  voices: [
+    {
+      id: 'tap',
+      source: { kind: 'noise', color: 'pink' },
+      lowpass: 6000,
+      gain: { env: 'ad', attack: 0, curve: 'exp', peak: 0.22 },
+    },
+  ],
+  sequences: [
+    {
+      id: 'hit',
+      layer: 'transient',
+      start: 0,
+      steps: [{ id: 'primary', voice: 'tap', at: 0, duration: 0.06, gain: 0.55 }],
+    },
+  ],
+});
+assert.deepEqual(
+  effect(contact).map((p) => p.wav),
+  explicit.map((p) => p.wav),
+);
+const motion = 'whoosh { duration = 150ms; }';
+const solid = 'material = metal; bank = steel; body { duration = 300ms; }';
+assert.deepEqual(effect(motion + solid + contact), effect(contact + solid + motion));
+const replacement = STD_BANKS.map(({ file, source }) => ({
+  file,
+  source: source.replace('modal steel {', 'modal alloy {'),
+}));
+assert.deepEqual(effect(solid.replace('steel', 'alloy'), '', replacement), effect(solid));
+assert.throws(() => effect(solid, '', replacement), /unknown modal bank "steel"/);
+const single = effect(motion)[0]!;
+assert.deepEqual(single.sfx?.layers, ['whoosh']);
+const later = effect(motion + 'transient { at = 500ms; duration = 60ms; }')[0]!;
+const onset = Math.floor(single.wav.length / 3);
+assert.ok(single.wav.subarray(0, onset).every((byte, i) => byte === later.wav[i]));
+assert.notDeepEqual(
+  effect(
+    'transient { duration = 60ms; sweetener = tick; }',
+    'voice tick : noise { color = white; gain { env = ad; attack = 0ms; } }',
+  )[0]!.wav,
+  explicit[0]!.wav,
+);
+for (const [input, reason] of [
+  ['', /at least one/],
+  [motion + motion, /duplicate layer/],
+  ['sweetener = tap;' + motion, /unknown sfx field/],
+  ['body { duration = 200ms; } material = jelly;', /unknown modal bank "jelly"/],
+  ['whoosh { duration = 100ms; sweetener = missing; }', /unknown voice missing/],
+  ['size = 1.01;' + motion, /effect.ashfox:5:.*size.*0\.\.1/],
+] as const)
+  assert.throws(() => effect(input), reason);
 
 const dsl = `ashfox 1
 sound dsl_demo {

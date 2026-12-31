@@ -22,7 +22,13 @@ const buildScheduledEvent = (
 ): Event => {
   const sequenceIndex = recipe.sequences.indexOf(sequence);
   const stepIndex = sequence.steps.indexOf(step);
-  const stream = streams(recipe, variant, sequenceIndex, iteration, stepIndex);
+  const stream = streams(
+    recipe,
+    variant,
+    sequence.layer ?? sequenceIndex,
+    iteration,
+    sequence.layer ? step.id : stepIndex,
+  );
   const sample = (range: Range, domain: Domain) =>
     range[0] === range[1] ? range[0] : range[0] + (range[1] - range[0]) * stream(domain)();
   const vary = step.vary ?? {};

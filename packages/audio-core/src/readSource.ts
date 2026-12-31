@@ -1,3 +1,4 @@
+import { MATERIAL_ACTIONS } from './effectSchema';
 import { readBank } from './banks';
 import { soundSchemas } from './schema';
 import {
@@ -107,9 +108,7 @@ const readMaterialSource = (s: Record<string, unknown>, path: string): MaterialS
   ]);
   const modes = s.modes !== undefined ? number(s.modes, 4, 32, `${path}.modes`, true) : undefined;
   const strike =
-    s.strike !== undefined
-      ? choice(s.strike, ['mallet', 'scrape', 'bounce'], `${path}.strike`)
-      : undefined;
+    s.strike !== undefined ? choice(s.strike, MATERIAL_ACTIONS, `${path}.strike`) : undefined;
   const bounces =
     s.bounces !== undefined ? number(s.bounces, 1, 6, `${path}.bounces`, true) : undefined;
   if (bounces !== undefined && strike !== 'bounce') {

@@ -4,6 +4,7 @@ import {
   afterStatement,
   HOOK_PASS_KINDS,
 } from '@ashfox/internal-contracts/program';
+import { parseEffect, lowerEffect } from './effects';
 import { roundedScalar } from './scalar';
 import { SOUND_SOURCE_KINDS } from './readSource';
 import {
@@ -107,6 +108,7 @@ const ROOT_SCALARS: Record<string, UnitDim | 'enum' | 'playback'> = {
   playback: 'playback',
 };
 const SOUND_BODY_KEYS = [
+  'sfx',
   'outputs',
   'preview',
   'variants',
@@ -450,6 +452,26 @@ const parseSoundImport = (
   imports.push({ path, pathSpan, alias, ...(params ? { params } : {}) });
 };
 
+const applyEffect = (
+  cursor: SoundParser,
+  sfx: ReturnType<typeof parseEffect> | undefined,
+  body: Record<string, unknown>,
+  voices: SoundNamedDecl[],
+  sequences: SoundNamedDecl[],
+) => {
+  if (!sfx) return;
+  const effect = lowerEffect(
+    sfx,
+    (body.playback as { kind?: string } | undefined)?.kind === 'loop',
+  );
+  if (sequences.length) cursor.fail('sfx supplies its own sequences');
+  for (const voice of effect.voices)
+    if (voices.some((v) => v.id === voice.id)) cursor.fail('duplicate voice ' + voice.id);
+  voices.push(...effect.voices);
+  sequences.push(...effect.sequences);
+  body.sfx = effect.controls;
+};
+
 export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSourceUnit => {
   const { cursor, tokens } = readSoundCursor(source, file);
   const kind = cursor.name();
@@ -469,6 +491,7 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
   const sequenceNames = new Set<string>();
   const voiceNames = new Set<string>();
   const body: Record<string, unknown> = Object.create(null);
+  let sfx: ReturnType<typeof parseEffect> | undefined;
   let seenNonImport = false;
   const id = cursor.name();
   cursor.take('{');
@@ -492,10 +515,13 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
     else if (HOOK_PASS_KINDS.has(keyword)) readHookReferences(cursor, hookAliases);
     else if (kind === 'module')
       cursor.fail('module allows only import, params and export declarations');
-    else parseSoundBodyStmt(cursor, keyword, keyOffset, outputs, previews, body);
+    else if (keyword === 'sfx') {
+      sfx = parseEffect(cursor, !!sfx);
+    } else parseSoundBodyStmt(cursor, keyword, keyOffset, outputs, previews, body);
   });
   cursor.take('}');
   if (cursor.current.kind !== 'eof') cursor.fail('unexpected trailing source');
+  applyEffect(cursor, sfx, body, voices, sequences);
   resolvePendingSoundDesigns(
     pendingDesigns,
     designs,

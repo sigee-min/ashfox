@@ -35,6 +35,7 @@ A single measurement keeps its specific name, such as a zone's `walk_width` or a
 | [Components and sockets](components.md) | Parameters, nominal ports, concrete bindings and attachment rules                              |
 | [Model textures](textures.md)           | Surface contracts, atlas charts, palettes, stamps and pixel coordinates                        |
 | [Sprite syntax](sprites.md)             | Native sprite records, reusable shapes, materials, layers and validation                       |
+| [Sound effects](effects.md)            | Motion, contact and material response in one procedural sound                                  |
 | [Sound syntax](sounds.md)               | Literal records, source variants, field ranges and synthesis behavior                          |
 | [VFX syntax](vfx.md)                    | Geometric VFX primitives, procedural textures, live erosion and particle emitters           |
 | [Structure syntax](structures.md)       | Minecraft `.nbt` & glTF 2.0 GLB buildings, palettes, prefabs, roofs and cutaway views          |
@@ -1153,6 +1154,34 @@ Related search terms
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `groups` | `{"kind":"list","of":{"kind":"list","of":{"kind":"tag"},"maxItems":128},"maxItems":1024}` | false | — | Each group starts with the query followed by its related terms. |
+
+### `sfx`
+
+Choose one or more procedural layers. Each target increases linearly from 0 to 1.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `intensity` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.5` | step.gain increases from 0.1 to 1. |
+| `size` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.5` | material.size increases from 0.5 to 2. |
+| `hardness` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.5` | material.hardness increases from 0 to 1. |
+| `damping` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.5` | material.damping increases from 0 to 1. |
+| `variation` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | true | `0.5` | vary_pitch (± cents) increases from 0 to 100. |
+| `material` | `{"kind":"enum","values":["flesh","metal","stone","wood","shell","jelly","bone","energy_membrane","glass"]}` | true | — | Physical role, required for body. |
+| `action` | `{"kind":"enum","values":["mallet","scrape","bounce"]}` | true | `"mallet"` | Excitation of the body. |
+| `bank` | `{"kind":"string"}` | true | — | Modal profile name or alias.name. Defaults to the material role. |
+| `whoosh` | `{"kind":"record","schema":"sfx_layer"}` | true | — | The whoosh layer. |
+| `transient` | `{"kind":"record","schema":"sfx_layer"}` | true | — | The transient layer. |
+| `body` | `{"kind":"record","schema":"sfx_layer"}` | true | — | The body layer. |
+
+### `sfx_layer`
+
+One timed voice and an optional accent.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `at` | `{"kind":"number","unit":"second","min":0,"max":30}` | true | `0` | Start time. |
+| `duration` | `{"kind":"number","unit":"second","min":0.02,"max":30}` | false | — | Duration of both steps. |
+| `sweetener` | `{"kind":"string"}` | true | — | Local or imported accent voice. |
 
 ### `shoulder`
 

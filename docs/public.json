@@ -218,6 +218,10 @@
         }
       },
       {
+        "source": "language/effects.md",
+        "route": "/docs/language/effects/"
+      },
+      {
         "source": "language/vfx.md",
         "route": "/docs/language/vfx/",
         "studioDomain": "vfx",
