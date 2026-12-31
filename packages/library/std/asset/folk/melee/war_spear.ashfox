@@ -42,6 +42,7 @@ model war_spear {
   }
 
 
+  anchor held_grip : combat.WeaponGripAnchor { at = (0u, 0u, 0u); facing = down; }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = arms.SpearSkeleton;
   use item : WarSpear { frame = arms.TwoHandRig; skin = Tempered; }

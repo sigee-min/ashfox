@@ -46,6 +46,7 @@ model greatblade {
   }
 
 
+  anchor held_grip : combat.WeaponGripAnchor { at = (0u, 0u, 0u); facing = down; }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = arms.GreatswordSkeleton;
   use item : Greatblade { frame = arms.TwoHandRig; skin = Tempered; }

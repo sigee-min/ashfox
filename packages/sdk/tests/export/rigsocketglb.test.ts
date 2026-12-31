@@ -9,6 +9,7 @@ import {
   bindGrip,
   bindReaction,
   buildRigJointIndex,
+  evaluateAssetQuality,
   evaluatePose,
   emptyHooksDocument,
   readGlbAshfoxMeta,
@@ -510,9 +511,19 @@ registerTest(
         turned.map((c) => c.target.path),
         ['rotation'],
       );
-      const [blade] = compileActors({
-        greatblade: loadStdLibsCached().get('std/asset/folk/melee/greatblade')!,
+      const held = (id: string) => loadStdLibsCached().get('std/asset/folk/' + id)!;
+      const items = compileActors({
+        greatblade: held('melee/greatblade'),
+        fishing_rod: held('melee/fishing_rod'),
+        long_axe: held('melee/long_axe'),
+        maul: held('melee/maul'),
+        pickaxe: held('melee/pickaxe'),
+        war_spear: held('melee/war_spear'),
+        signal_charge: held('shooter/signal_charge'),
       });
+      // A grip-centred item also ships on its own: its declared grip replaces the ground check.
+      for (const item of items) assert.ok(evaluateAssetQuality(item).passed);
+      const [blade] = items;
       const points = (glb: Uint8Array) => {
         const { doc, bin } = parseGlb(glb);
         const tier = doc.nodes.find((n) => n.extras?.ashfoxTier === 0)!;
