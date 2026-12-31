@@ -1,4 +1,8 @@
-import type { RegionalFragment, RegionalVoxelDirectory } from './regionalIndex';
+import {
+  REGIONAL_BRICK_SIDE,
+  type RegionalFragment,
+  type RegionalVoxelDirectory,
+} from './regionalIndex';
 
 function checkVoxel(valid: unknown): asserts valid {
   if (!valid) throw new Error('invalid brick record');
@@ -57,8 +61,8 @@ interface VoxelTrim {
 }
 export function voxelTrimTable(data: DataView, d: RegionalVoxelDirectory) {
   const [w, h, depth] = d.size!;
-  const sx = Math.ceil(w / 16),
-    sz = Math.ceil(depth / 16);
+  const sx = Math.ceil(w / REGIONAL_BRICK_SIDE),
+    sz = Math.ceil(depth / REGIONAL_BRICK_SIDE);
   const sets = data.getUint32(0, true);
   checkVoxel(sets <= 65535);
   let at = 4;
@@ -75,9 +79,9 @@ export function voxelTrimTable(data: DataView, d: RegionalVoxelDirectory) {
       const key = b * 4096 + local;
       checkVoxel(local < 4096 && !seen.has(key));
       seen.add(key);
-      const x = (b % sx) * 16 + (local & 15);
-      const y = Math.floor(b / (sx * sz)) * 16 + (local >> 8);
-      const z = (Math.floor(b / sx) % sz) * 16 + ((local >> 4) & 15);
+      const x = (b % sx) * REGIONAL_BRICK_SIDE + (local & 15);
+      const y = Math.floor(b / (sx * sz)) * REGIONAL_BRICK_SIDE + (local >> 8);
+      const z = (Math.floor(b / sx) % sz) * REGIONAL_BRICK_SIDE + ((local >> 4) & 15);
       checkVoxel(x < w && y < h && z < depth);
       cells.push([x, y, z]);
     }

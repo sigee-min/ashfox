@@ -473,6 +473,19 @@ async function readKind(
   return { ...kind, model, faces };
 }
 
+function collectProps(
+  owner: string,
+  { grid, props, panels }: StructureArchetype,
+  places: Map<string, string>,
+  definitions: Map<string, PanelModel>,
+) {
+  for (const { source, position } of props)
+    if (!places.has(source))
+      places.set(source, `${owner}: ${source} at ${installedPoint(grid, position)}`);
+  for (const [id, encode] of panels.definitions)
+    if (!definitions.has(id)) definitions.set(id, encode());
+}
+
 /** Keep shared materials and prop definitions, releasing each building after the census. */
 async function census(
   write: RegionalWrite,
@@ -495,12 +508,7 @@ async function census(
       if (!('structure' in model)) continue;
       const kind = { ...item, model };
       if (model.structure.leafCube) leaves.push(kind);
-      const { grid, props, panels: panelSet } = model.structure;
-      for (const { source, position } of props)
-        if (!places.has(source))
-          places.set(source, `${item.id}: ${source} at ${installedPoint(grid, position)}`);
-      for (const [id, encode] of panelSet.definitions)
-        if (!panels.has(id)) panels.set(id, encode());
+      collectProps(item.id, model.structure, places, panels);
       const tiles = structures.has(item.id)
         ? planVoxelFaces(item.id, model.structure).tiles
         : model.structure.tiles;

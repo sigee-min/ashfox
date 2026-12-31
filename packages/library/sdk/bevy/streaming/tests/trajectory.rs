@@ -636,6 +636,12 @@ fn regional_vectors_take_memory_in_one_order() {
         .entity_mut(eye)
         .insert(CellLocalOffset(bevy::math::DVec3::ZERO));
     expect_failure(&mut a, "spatial");
+    let mut partial = header.clone();
+    partial["tileBlocks"] = 8.into();
+    partial["blockMeters"] = 8.into();
+    publish("partial", &partial, &lines);
+    a.world_mut().resource_mut::<Tr>().reload(&server, &key);
+    expect_failure(&mut a, "tileBlocks");
     world.sha256 = Some(scene.clone());
     a.insert_resource(world.clone());
     expect_failure(&mut a, "manifest");

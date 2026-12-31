@@ -3,6 +3,7 @@
  * Guarantees: adding a field requires one row in WORLD_FIELD_TABLE; block types, parsing,
  * defaults, validation, and the language description all derive from it.
  */
+import { wholeRegionalBricks } from '../../../../../library/sdk/spec/regionalIndex';
 import { WATER_BODY_KINDS } from '../../../../../library/sdk/spec/water';
 import { CAMERA_FOCUS_MODES } from '../../../../../library/sdk/spec/camera';
 import { STOCK_QUALITY, type LookQualityTier } from '../../../../../library/sdk/spec/look';
@@ -20,6 +21,7 @@ import type {
 } from './types';
 
 export const REGION_TILE_MM = 64000;
+export const validWorldBlock = (blockMm: number) => wholeRegionalBricks(REGION_TILE_MM / blockMm);
 
 type WorldSchema = Readonly<Record<string, Readonly<Record<string, WorldFieldSpec>>>>;
 const PLAIN = ['plain'] as const;
@@ -68,7 +70,7 @@ const WORLD_FIELD_TABLE = deepFreeze({
     ),
     block: field(
       { valueKind: 'length', units: METRE, min: 0, minExclusive: true, max: 64, required: true },
-      'Side length of one voxel block in metres; must evenly divide a 64m tile.',
+      'Side length of one voxel block in metres.',
     ),
     quality: packRef(['quality'], 'Named rendering profile and optional art policy.'),
     look: packRef(['look'], 'Optional pack export for sky, sun, fog, clouds, and weather.'),
@@ -669,12 +671,17 @@ const atNeedsFrame = (
 
 const blockDividesTile: WorldBlockRule = {
   kind: 'world',
-  help: 'World block size must evenly divide the 64m region tile (for example 0.5m, 1m, 2m, or 4m).',
+  help: 'Each side of a 64m tile must fit a whole number of 16-block bricks. Use a block size such as 0.5m, 1m, 2m or 4m.',
   check: ({ fields, resolved, fail }) => {
     const blockMm = resolved.block;
-    if (typeof blockMm !== 'number' || REGION_TILE_MM % blockMm === 0) return;
-    const msg = `World block size ${blockMm / 1000}m does not evenly divide the 64m region tile.`;
-    fail('world.invalid-block-size', msg, fields.block!.span, 'Use a divisor of 64m, like 1m.');
+    if (typeof blockMm !== 'number' || validWorldBlock(blockMm)) return;
+    const msg = `A 64m tile cannot fit whole 16-block bricks with ${blockMm / 1000}m blocks.`;
+    fail(
+      'world.invalid-block-size',
+      msg,
+      fields.block!.span,
+      'Use a block size such as 1m, 2m or 4m.',
+    );
   },
 };
 

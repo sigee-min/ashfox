@@ -96,6 +96,10 @@ export const REGIONAL_SECTION_ORDER = [
   'ray',
 ] as const;
 
+export const REGIONAL_BRICK_SIDE = 16;
+export const wholeRegionalBricks = (blocks: number) =>
+  blocks > 0 && blocks % REGIONAL_BRICK_SIDE === 0;
+
 /**
  * Authenticated ranges are numbered in pack order. Identical slices in one
  * directory share their range. Coordinates and references live in the index.
@@ -1954,6 +1958,7 @@ export function checkRegionalDesign(
 
 export const readRegionalHeader = (line: string): RegionalHeader => {
   const header = checked<RegionalHeader>(JSON.parse(line), HEADER_WIRE, 'header');
+  if (!wholeRegionalBricks(header.tileBlocks)) fail('tileBlocks must span whole voxel bricks');
   const names = header.authoredLayers;
   if (
     names &&

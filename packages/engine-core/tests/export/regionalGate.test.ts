@@ -96,6 +96,10 @@ const tamper = (
 /** Each hard limit of a finished world refuses bytes that pass it by. */
 const limits = async (published: string, root: string): Promise<void> => {
   const { text: read, header, tiles } = rd.readIndex(published);
+  assert.throws(
+    () => spec.readRegionalHeader(JSON.stringify({ ...header, tileBlocks: 8, blockMeters: 8 })),
+    /tileBlocks/,
+  );
   const fileOf = (kind: string, role: keyof spec.RegionalFragments) =>
     header.archetypes.find(({ id }) => id === kind)!.fragments![role][0]!.file.path;
   const model = fileOf('kit.post', 'distant');

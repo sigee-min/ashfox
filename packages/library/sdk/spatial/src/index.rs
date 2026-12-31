@@ -1385,8 +1385,14 @@ pub(super) fn check_path(path: &str) -> Result<(), RegionalError> {
 
 fn read_header(line: &str) -> Result<RegionalHeader, RegionalError> {
     let header: RegionalHeader = serde_json::from_str(line)?;
-    let measured = header.block_meters > 0.0 && header.tile_blocks > 0;
-    if header.format != REGIONAL_INDEX_FORMAT || !measured {
+    if header.tile_blocks == 0
+        || !header
+            .tile_blocks
+            .is_multiple_of(ashfox_voxel_core::SIDE as u32)
+    {
+        return fail("tileBlocks must span whole voxel bricks");
+    }
+    if header.format != REGIONAL_INDEX_FORMAT || header.block_meters <= 0.0 {
         return fail("header is not of a regional world");
     }
     check_path(&header.scene.path)?;
