@@ -1,6 +1,6 @@
 use super::*;
 
-// Expose only validated external references. No host walks a palette's wire layout.
+// Expose validated records. No host walks a palette's wire layout.
 #[unsafe(no_mangle)]
 pub extern "C" fn palette(base: u32, first: i32) -> i32 {
     run(|s| {
@@ -21,7 +21,8 @@ pub extern "C" fn palette(base: u32, first: i32) -> i32 {
         }
         let out = &mut s.summary;
         out.clear();
-        out.extend([p.faces().len() as u32, 0]);
+        out.extend([p.faces().len() as u32, 0, p.fractions().len() as u32, 0]);
+        out.extend(p.fractions().iter().map(|v| v.to_bits()));
         for f in p.faces() {
             out.extend([f.material, f.uv, f.rule]);
         }
@@ -34,6 +35,20 @@ pub extern "C" fn palette(base: u32, first: i32) -> i32 {
                 .max_by_key(|b| b.high[1])
                 .map_or(u32::MAX, |b| p.faces()[b.faces[3] as usize].material);
             out.extend([row.collision, row.transmission, material]);
+        }
+        // Cumulative box ends follow the reference triples, then twelve words per box.
+        let states = out[1] as usize;
+        let start = out.len();
+        out.resize(start + states, 0);
+        for i in 0..states {
+            let boxes = p.state((i + 1) as u16).unwrap().boxes();
+            out[3] += boxes.len() as u32;
+            out[start + i] = out[3];
+            for b in boxes {
+                out.extend(b.low.map(u32::from));
+                out.extend(b.high.map(u32::from));
+                out.extend(b.faces.map(u32::from));
+            }
         }
         p.offset_materials(base)?;
         let id = s.palettes.len();

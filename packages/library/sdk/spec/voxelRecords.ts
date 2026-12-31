@@ -97,19 +97,34 @@ function voxelPlacement(abi: VoxelRecordAbi, data: DataView) {
   };
 }
 
+interface VoxelPaletteSummary {
+  id: number;
+  fractions: Uint32Array;
+  faces: Uint32Array;
+  refs: Uint32Array;
+  ends: Uint32Array;
+  boxes: Uint32Array;
+}
+type VoxelPaletteVisitor = (summary: VoxelPaletteSummary) => void;
+
 function voxelPalette(
   abi: VoxelRecordAbi,
   data: DataView,
   d: RegionalVoxelDirectory,
   base: number,
   first: number,
+  visit?: VoxelPaletteVisitor,
 ) {
   const id = voxelResult(voxelInput(abi, data).palette(base, first));
   const offset = voxelResult(abi.summary());
-  const counts = voxelWords(abi, offset, 2);
+  const counts = voxelWords(abi, offset, 4);
   const faces = counts[0]!,
-    states = counts[1]!;
-  const rows = voxelWords(abi, offset + 8, (faces + states) * 3);
+    states = counts[1]!,
+    ranks = counts[2]!,
+    total = counts[3]!;
+  checkVoxel(faces <= 2048 && states <= 65535 && ranks <= 63 && total <= states * 64);
+  const fractions = voxelWords(abi, offset + 16, ranks);
+  const rows = voxelWords(abi, fractions.byteOffset + fractions.byteLength, faces * 3);
   const layers = new Set<number>();
   for (let i = 0; i < faces; i++) {
     const material = d.materials[rows[i * 3]!]!,
@@ -124,14 +139,28 @@ function voxelPalette(
           : rule <= 1,
     );
   }
-  const refs = rows.slice(faces * 3);
-  for (let i = 0; i < refs.length; i += 3)
+  const refs = voxelWords(abi, rows.byteOffset + rows.byteLength, states * 3);
+  const ends = voxelWords(abi, refs.byteOffset + refs.byteLength, states);
+  const boxes = voxelWords(abi, ends.byteOffset + ends.byteLength, total * 12);
+  let start = 0;
+  for (const [slot, end] of ends.entries()) {
+    const i = slot * 3;
+    checkVoxel(start <= end && end <= total && end - start <= 64);
     checkVoxel(
-      refs[i + 2] === 0xffffffff
-        ? d.blocks?.[refs[i]!]
-        : refs[i]! < d.collisions.length && refs[i + 1]! < d.transmissions.length,
+      start === end
+        ? refs[i + 2] === 0xffffffff && d.blocks?.[refs[i]!] && refs[i + 1]! < 64
+        : refs[i + 2]! < d.materials.length &&
+            refs[i]! < d.collisions.length &&
+            refs[i + 1]! < d.transmissions.length,
     );
-  return { id, refs, layers };
+    start = end;
+  }
+  checkVoxel(start === total);
+  for (let i = 0; i < boxes.length; i += 12)
+    for (let j = i + 6; j < i + 12; j++) checkVoxel(boxes[j]! < faces);
+  // Visit before any further WASM calls can invalidate the views.
+  visit?.({ id, fractions, faces: rows, refs, ends, boxes });
+  return { id, refs: refs.slice(), layers };
 }
 
 function voxelCarriers(trim: VoxelTrimTables) {
@@ -162,6 +191,7 @@ function readVoxelRecords(
   layers: number,
   tile?: VoxelTileBounds,
   base = 0,
+  visit?: VoxelPaletteVisitor,
 ) {
   const section = regionalVoxelSection(input, layers, !!tile);
   const { directory: d, slice } = section;
@@ -174,7 +204,7 @@ function readVoxelRecords(
   for (const [i, { at, palette, grid }] of d.bricks.entries()) {
     let row = palettes.get(palette);
     if (!row) {
-      row = voxelPalette(abi, slice(palette), d, base, dictionary);
+      row = voxelPalette(abi, slice(palette), d, base, dictionary, visit);
       dictionary = row.id;
       palettes.set(palette, row);
     }
@@ -218,4 +248,4 @@ export {
   voxelPageResult,
   VoxelPageError,
 };
-export type { VoxelRecordAbi };
+export type { VoxelRecordAbi, VoxelPaletteSummary };
