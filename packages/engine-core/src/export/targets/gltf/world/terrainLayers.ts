@@ -1,5 +1,7 @@
 /** The mip chain of one terrain array layer: sRGB alpha-weighted, linear data or renormalized normals. */
 
+import { SRGB_BYTE_TO_LINEAR, linearToSrgbByte } from '../../../../textures/colorSpace';
+
 type TerrainChannelMode = 'srgb' | 'linear' | 'normal';
 
 export interface TerrainMipLevel {
@@ -8,143 +10,86 @@ export interface TerrainMipLevel {
   readonly data: Uint8Array;
 }
 
-const srgbToLinear = (c: number): number =>
-  c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-
-const linearToSrgb = (c: number): number => {
-  const v = c <= 0 ? 0 : c >= 1 ? 1 : c;
-  return v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
-};
-
 const toByte = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255));
 
-const downsampleSrgb = (
+/** Writes one texel at `out` from the four source texels at `i0`..`i3`. */
+type TexelFilter = (
   src: Uint8Array,
-  sw: number,
-  sh: number,
-  dw: number,
-  dh: number,
-): Uint8Array => {
-  const dst = new Uint8Array(dw * dh * 4);
-  for (let y = 0; y < dh; y += 1) {
-    const sy0 = Math.min(sh - 1, y * 2);
-    const sy1 = Math.min(sh - 1, sy0 + 1);
-    for (let x = 0; x < dw; x += 1) {
-      const sx0 = Math.min(sw - 1, x * 2);
-      const sx1 = Math.min(sw - 1, sx0 + 1);
-      const i0 = (sy0 * sw + sx0) * 4;
-      const i1 = (sy0 * sw + sx1) * 4;
-      const i2 = (sy1 * sw + sx0) * 4;
-      const i3 = (sy1 * sw + sx1) * 4;
-      const taps = [i0, i1, i2, i3];
-      let aSum = 0;
-      let rSum = 0;
-      let gSum = 0;
-      let bSum = 0;
-      for (const idx of taps) {
-        const a = src[idx + 3]! / 255;
-        aSum += a;
-        rSum += srgbToLinear(src[idx]! / 255) * a;
-        gSum += srgbToLinear(src[idx + 1]! / 255) * a;
-        bSum += srgbToLinear(src[idx + 2]! / 255) * a;
-      }
-      const out = (y * dw + x) * 4;
-      if (aSum > 1e-6) {
-        dst[out] = toByte(linearToSrgb(rSum / aSum));
-        dst[out + 1] = toByte(linearToSrgb(gSum / aSum));
-        dst[out + 2] = toByte(linearToSrgb(bSum / aSum));
-      } else {
-        let fr = 0;
-        let fg = 0;
-        let fb = 0;
-        for (const idx of taps) {
-          fr += srgbToLinear(src[idx]! / 255);
-          fg += srgbToLinear(src[idx + 1]! / 255);
-          fb += srgbToLinear(src[idx + 2]! / 255);
-        }
-        dst[out] = toByte(linearToSrgb(fr * 0.25));
-        dst[out + 1] = toByte(linearToSrgb(fg * 0.25));
-        dst[out + 2] = toByte(linearToSrgb(fb * 0.25));
-      }
-      dst[out + 3] = toByte(aSum * 0.25);
-    }
+  i0: number,
+  i1: number,
+  i2: number,
+  i3: number,
+  dst: Uint8Array,
+  out: number,
+) => void;
+
+/** Averages in linear light by alpha weight; four transparent texels weigh evenly. */
+const srgbTexel: TexelFilter = (src, i0, i1, i2, i3, dst, out) => {
+  const a0 = src[i0 + 3]! / 255;
+  const a1 = src[i1 + 3]! / 255;
+  const a2 = src[i2 + 3]! / 255;
+  const a3 = src[i3 + 3]! / 255;
+  const alpha = a0 + a1 + a2 + a3;
+  for (let c = 0; c < 3; c += 1) {
+    const v0 = SRGB_BYTE_TO_LINEAR[src[i0 + c]!]!;
+    const v1 = SRGB_BYTE_TO_LINEAR[src[i1 + c]!]!;
+    const v2 = SRGB_BYTE_TO_LINEAR[src[i2 + c]!]!;
+    const v3 = SRGB_BYTE_TO_LINEAR[src[i3 + c]!]!;
+    const mean =
+      alpha > 1e-6 ? (v0 * a0 + v1 * a1 + v2 * a2 + v3 * a3) / alpha : (v0 + v1 + v2 + v3) * 0.25;
+    dst[out + c] = linearToSrgbByte(mean);
   }
-  return dst;
+  dst[out + 3] = toByte(alpha * 0.25);
 };
 
-const downsampleLinear = (
-  src: Uint8Array,
-  sw: number,
-  sh: number,
-  dw: number,
-  dh: number,
-): Uint8Array => {
-  const dst = new Uint8Array(dw * dh * 4);
-  for (let y = 0; y < dh; y += 1) {
-    const sy0 = Math.min(sh - 1, y * 2);
-    const sy1 = Math.min(sh - 1, sy0 + 1);
-    for (let x = 0; x < dw; x += 1) {
-      const sx0 = Math.min(sw - 1, x * 2);
-      const sx1 = Math.min(sw - 1, sx0 + 1);
-      const i0 = (sy0 * sw + sx0) * 4;
-      const i1 = (sy0 * sw + sx1) * 4;
-      const i2 = (sy1 * sw + sx0) * 4;
-      const i3 = (sy1 * sw + sx1) * 4;
-      const out = (y * dw + x) * 4;
-      for (let c = 0; c < 4; c += 1) {
-        dst[out + c] = Math.round(
-          (src[i0 + c]! + src[i1 + c]! + src[i2 + c]! + src[i3 + c]!) * 0.25,
-        );
-      }
-    }
+const linearTexel: TexelFilter = (src, i0, i1, i2, i3, dst, out) => {
+  for (let c = 0; c < 4; c += 1) {
+    dst[out + c] = Math.round((src[i0 + c]! + src[i1 + c]! + src[i2 + c]! + src[i3 + c]!) * 0.25);
   }
-  return dst;
 };
 
-const downsampleNormal = (
-  src: Uint8Array,
-  sw: number,
-  sh: number,
-  dw: number,
-  dh: number,
-): Uint8Array => {
-  const dst = new Uint8Array(dw * dh * 4);
-  for (let y = 0; y < dh; y += 1) {
-    const sy0 = Math.min(sh - 1, y * 2);
-    const sy1 = Math.min(sh - 1, sy0 + 1);
-    for (let x = 0; x < dw; x += 1) {
-      const sx0 = Math.min(sw - 1, x * 2);
-      const sx1 = Math.min(sw - 1, sx0 + 1);
-      const i0 = (sy0 * sw + sx0) * 4;
-      const i1 = (sy0 * sw + sx1) * 4;
-      const i2 = (sy1 * sw + sx0) * 4;
-      const i3 = (sy1 * sw + sx1) * 4;
-      const taps = [i0, i1, i2, i3];
-      let nx = 0;
-      let ny = 0;
-      let nz = 0;
-      let a = 0;
-      for (const idx of taps) {
-        nx += (src[idx]! / 255) * 2 - 1;
-        ny += (src[idx + 1]! / 255) * 2 - 1;
-        nz += (src[idx + 2]! / 255) * 2 - 1;
-        a += src[idx + 3]!;
-      }
-      const len = Math.hypot(nx, ny, nz);
-      const out = (y * dw + x) * 4;
-      if (len > 1e-6) {
-        dst[out] = toByte((nx / len) * 0.5 + 0.5);
-        dst[out + 1] = toByte((ny / len) * 0.5 + 0.5);
-        dst[out + 2] = toByte((nz / len) * 0.5 + 0.5);
-      } else {
-        dst[out] = 128;
-        dst[out + 1] = 128;
-        dst[out + 2] = 255;
-      }
-      dst[out + 3] = Math.round(a * 0.25);
+const signed = (byte: number): number => (byte / 255) * 2 - 1;
+
+const signedSum = (src: Uint8Array, i0: number, i1: number, i2: number, i3: number): number =>
+  signed(src[i0]!) + signed(src[i1]!) + signed(src[i2]!) + signed(src[i3]!);
+
+const normalTexel: TexelFilter = (src, i0, i1, i2, i3, dst, out) => {
+  const x = signedSum(src, i0, i1, i2, i3);
+  const y = signedSum(src, i0 + 1, i1 + 1, i2 + 1, i3 + 1);
+  const z = signedSum(src, i0 + 2, i1 + 2, i2 + 2, i3 + 2);
+  const len = Math.hypot(x, y, z);
+  if (len > 1e-6) {
+    dst[out] = toByte((x / len) * 0.5 + 0.5);
+    dst[out + 1] = toByte((y / len) * 0.5 + 0.5);
+    dst[out + 2] = toByte((z / len) * 0.5 + 0.5);
+  } else {
+    dst[out] = 128;
+    dst[out + 1] = 128;
+    dst[out + 2] = 255;
+  }
+  dst[out + 3] = Math.round((src[i0 + 3]! + src[i1 + 3]! + src[i2 + 3]! + src[i3 + 3]!) * 0.25);
+};
+
+/** Halves a level; an axis of one texel repeats it and an odd trailing texel is dropped. */
+const nextLevel = (
+  { width, height, data }: TerrainMipLevel,
+  mode: TerrainChannelMode,
+): TerrainMipLevel => {
+  const w = Math.max(1, width >> 1);
+  const h = Math.max(1, height >> 1);
+  const next = new Uint8Array(w * h * 4);
+  const right = width > 1 ? 4 : 0;
+  const below = height > 1 ? width * 4 : 0;
+  for (let y = 0, out = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1, out += 4) {
+      const i = (y * width + x) * 8;
+      const j = i + below;
+      if (mode === 'srgb') srgbTexel(data, i, i + right, j, j + right, next, out);
+      else if (mode === 'normal') normalTexel(data, i, i + right, j, j + right, next, out);
+      else linearTexel(data, i, i + right, j, j + right, next, out);
     }
   }
-  return dst;
+  return { width: w, height: h, data: next };
 };
 
 /**
@@ -163,22 +108,11 @@ export const buildTerrainMipChain = (
       `Expected ${width * height * 4} RGBA bytes for level 0, got ${level0Rgba.byteLength}`,
     );
   }
-  const levels: TerrainMipLevel[] = [{ width, height, data: level0Rgba.slice() }];
-  let w = width;
-  let h = height;
-  while (w > 1 || h > 1) {
-    const prev = levels[levels.length - 1]!.data;
-    const nw = Math.max(1, w >> 1);
-    const nh = Math.max(1, h >> 1);
-    const next =
-      mode === 'srgb'
-        ? downsampleSrgb(prev, w, h, nw, nh)
-        : mode === 'normal'
-          ? downsampleNormal(prev, w, h, nw, nh)
-          : downsampleLinear(prev, w, h, nw, nh);
-    levels.push({ width: nw, height: nh, data: next });
-    w = nw;
-    h = nh;
+  let level: TerrainMipLevel = { width, height, data: level0Rgba.slice() };
+  const levels = [level];
+  while (level.width > 1 || level.height > 1) {
+    level = nextLevel(level, mode);
+    levels.push(level);
   }
   return levels;
 };
