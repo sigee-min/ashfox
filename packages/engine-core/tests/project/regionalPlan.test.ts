@@ -109,7 +109,7 @@ const run = async (): Promise<void> => {
   // the houses on it stand at its level.
   const moored = `${CORE} populate skiffs { along = main; use = k.spare; count = 1;
     support = water; }`;
-  const shore = regional.planRegionalWorld(inputOf(1, moored, 'k.dressed'));
+  const shore = regional.planRegionalWorld(inputOf(2, moored, 'k.dressed'));
   assert.ok(shore.ok, shore.ok ? '' : shore.error.message);
   const wharfs = tilesOf(shore.plan);
   const wet = new Set(
@@ -149,10 +149,10 @@ const run = async (): Promise<void> => {
   assert.ok(hangs!.length > 0 && mounted!.length > 0 && draped!.length === 0, 'the walls');
   // A wall rule keeps its clear of openings, walks and doors: without either more would hang here.
   assert.ok(mounted!.length <= 47, `${mounted!.length} mounted`);
-  // On the turned hall the station at -15,-9 is beside the porch. Only a loose spacing
+  // On the turned hall the first station is beside the porch. Only a loose spacing
   // can reach the next clear face. The other three walls keep their original mounts.
   const hall = inputOf(
-    1,
+    2,
     'place homes { in = core; use = k.hall; count = 1; front = main; }',
     'k.dressed',
   );
@@ -166,18 +166,20 @@ const run = async (): Promise<void> => {
     assert.ok(result.ok);
     const { ground, structures, objects } = result.plan.zones[0]!;
     assert.equal(structures[0]!.rotation, 1);
-    const porch = ground.find(({ x, z }) => x === -15 && z === -8);
+    const { x, z } = structures[0]!.doors[0]!.threshold;
+    const porch = ground.find((c) => c.x === x - 1 && c.z === z);
     assert.equal(porch?.surface, 'walk');
     assert.equal(porch.y, structures[0]!.origin.y);
     const missed = result.plan.warnings.filter((w) => w.message.includes('"mounted"'));
     assert.equal(missed.length, far === 14 ? 1 : 0);
-    if (missed.length) assert.match(missed[0]!.message, /leaves 1 .*first at -13,-9/);
-    return of('mounted', objects).map(({ origin: { x, z } }) => `${x},${z}`);
+    if (missed.length)
+      assert.match(missed[0]!.message, new RegExp(`leaves 1 .*first at ${x + 1},${z - 1}`));
+    return of('mounted', objects).map(({ origin: o }) => `${o.x - x},${o.z - z}`);
   };
-  const otherWalls = ['-26,-9', '-20,-1', '-20,-15'];
-  assert.deepEqual(mounts(18), ['-14,-11', ...otherWalls]);
+  const otherWalls = ['-12,-1', '-6,7', '-6,-7'];
+  assert.deepEqual(mounts(18), ['0,-3', ...otherWalls]);
   assert.deepEqual(mounts(14), otherWalls);
-  assert.deepEqual(mounts(18), ['-14,-11', ...otherWalls]);
+  assert.deepEqual(mounts(18), ['0,-3', ...otherWalls]);
   assert.match(shore.plan.warnings.map((w) => w.message).join(), /"draped" leaves \d+ of its/);
   for (const { id, origin, facing } of hangs!) {
     const [x, z] = [origin.x + facing.dx, origin.z + facing.dz];
@@ -197,14 +199,14 @@ const run = async (): Promise<void> => {
       around(cell).some((key) => (level.get(key) ?? -Infinity) > cell.y),
   );
   assert.ok(stairs(laid).length >= 2 && free, 'no steps to the water');
-  const bare = regional.planRegionalWorld(inputOf(1, CORE, 'k.dressed'));
+  const bare = regional.planRegionalWorld(inputOf(2, CORE, 'k.dressed'));
   assert.ok(bare.ok);
   assert.equal(stairs(tilesOf(bare.plan).flatMap((tile) => tile.ground)).length, 0);
   const crowd = `populate woodtrees { in = core; use = k.tree; density = 0.2; }
   populate zlowtrees { in = core; use = k.lowtree; density = 0.2; }
   populate cats { in = core; use = k.cats; density = 0.05; }
   populate crowd { in = core; use = k.post; density = 1; }`;
-  const full = regional.planRegionalWorld(inputOf(2, `${CORE} ${crowd}`));
+  const full = regional.planRegionalWorld(inputOf(1, `${CORE} ${crowd}`));
   assert.ok(full.ok);
   const dense = tilesOf(full.plan);
   room(dense);
@@ -227,7 +229,7 @@ const run = async (): Promise<void> => {
       );
   };
   assert.ok(overStreet(dense).length > 0, 'no crown over the next tile');
-  const tall = regional.planRegionalWorld(inputOf(2, `${CORE} ${crowd}`, 'k.dressed'));
+  const tall = regional.planRegionalWorld(inputOf(1, `${CORE} ${crowd}`, 'k.dressed'));
   assert.ok(tall.ok);
   assert.equal(overStreet(tilesOf(tall.plan)).length, 0, 'under 3b');
   // The arm of a turned thing is never over a street, a house or a walk, though the thing is by
