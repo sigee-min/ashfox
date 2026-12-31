@@ -25,18 +25,31 @@ ${REGIONAL_PAGE}
 export async function run(arg: { fixture: any; worldState: any; atmosphere: any; cameraSpawn: any }) {
   const { fetchFn, transcoder } = await regionalPage(arg.fixture);
   ${CSM_RENDERER}
-  ${CSM_MOUNT}
-  // The uniforms a compiled material of the world holds for its sun visibility.
-  const mirrorOf = (world: { root: THREE.Object3D }, device = renderer) => {
-    let found: Record<string, { value: any }> | null = null;
-    world.root.traverse((o) => {
-      const material = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (!material?.isMeshStandardMaterial || !o.visible) return;
-      const uniforms = (device.properties.get(material) as any).uniforms;
-      if (uniforms?.uAshfoxSunVisDir) found ??= uniforms;
-    });
-    return found as Record<string, { value: any }> | null;
+  // Every program costs seconds in software GL. The prewarm and the draws of both worlds keep to one lit material.
+  const compile = renderer.compile.bind(renderer);
+  const surface = (o: THREE.Object3D) => ((o as THREE.Mesh).material as THREE.Material | undefined)?.name ?? '';
+  const lit = ['kiln_hall_pane'];
+  renderer.compile = (part, camera, scene) => {
+    const own = new Set<THREE.Material>();
+    for (const o of part.getObjectsByProperty('isMesh', true)) if (lit.includes(surface(o))) for (const m of compile(o, camera, scene ?? part)) own.add(m);
+    return own;
   };
+  const draw = (scene: THREE.Scene) => {
+    for (const o of scene.getObjectsByProperty('isMesh', true)) o.layers.mask = lit.includes(surface(o)) ? 1 : 0;
+    renderer.render(scene, expCam);
+  };
+  ${CSM_MOUNT}
+  // The uniforms this material of a world was last compiled with.
+  const uniformsOf = (world: { root: THREE.Object3D }) => {
+    const mesh = world.root.getObjectsByProperty('isMesh', true).find((o) => o.visible && surface(o) === lit[0]) as THREE.Mesh;
+    return (renderer.properties.get(mesh.material) as any).uniforms as Record<string, { value: any }> | undefined;
+  };
+  // Those which hold its sun visibility, once an atmosphere is attached.
+  const mirrorOf = (world: { root: THREE.Object3D }) => {
+    const uniforms = uniformsOf(world);
+    return uniforms?.uAshfoxSunVisDir ? uniforms : null;
+  };
+  const prewarmed = (world: { root: THREE.Object3D }) => !!uniformsOf(world) && !mirrorOf(world);
   const readSun = (s: THREE.Scene, p: SunVisibilityPass, m: Record<string, { value: any }> | null, wind: number) => {
     const skyU = (s.getObjectByName('ashfoxWorldSky') as THREE.Mesh & { material: THREE.ShaderMaterial }).material.uniforms;
     const dl = s.getObjectByName('ashfoxWorldAtmosphere')!.children.find((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight)!;
@@ -60,9 +73,12 @@ export async function run(arg: { fixture: any; worldState: any; atmosphere: any;
     atmosphere: { ...atmo, clouds: { altitude: 420, coverage: 0.6 } },
   });
   const worldA = a.world;
+  const warm = [prewarmed(worldA)];
   worldA.attachAtmosphere(renderer, expCam);
   worldA.setWeather('rain'); worldA.setWetness({ rainIntensity: 1, surfaceWetness: 0.5 });
-  worldA.update(0.75, expCam); worldA.updateFlora(3.5); worldA.update(0.5, expCam); renderer.render(sceneA, expCam);
+  worldA.update(0.75, expCam); worldA.updateFlora(3.5); worldA.update(0.5, expCam); draw(sceneA);
+  // The compiled uniforms follow without another draw.
+  worldA.update(0.25, expCam);
   const passA = worldA.producers!.sunVisibility as SunVisibilityPass;
   const afterUpdate = readSun(sceneA, passA, mirrorOf(worldA), 3);
   await worldA.updateStill(expCam, 2.25);
@@ -77,16 +93,20 @@ export async function run(arg: { fixture: any; worldState: any; atmosphere: any;
   const alone = (worldB.producers!.sunVisibility as SunVisibilityPass).uniforms;
   const standalone = [...alone.uAshfoxCloudShadow.value.toArray(), ...alone.uAshfoxCloudWind.value.toArray(), ...alone.uAshfoxSunVisSunColor.value.toArray()];
   worldB.setTimeStage('noon');
-  worldB.attachAtmosphere(renderer, expCam); renderer.render(sceneB, expCam);
+  warm.push(prewarmed(worldB));
+  worldB.attachAtmosphere(renderer, expCam); draw(sceneB);
   const passB = worldB.producers!.sunVisibility as SunVisibilityPass;
   const lateAttach = readSun(sceneB, passB, mirrorOf(worldB), 1);
+  const worldAAfterB = readSun(sceneA, passA, mirrorOf(worldA), 3);
   const stageExposures = ([['golden_hour', 21600], ['night', -43200], ['noon', 86400]] as const).map(([stage, seconds]) => {
     const key = worldB.setWorldTime(seconds, 'noon');
     if (worldB.activeTimeStage !== stage) throw new Error('Expected active time key ' + stage);
     return Math.log2(1.2 * renderer.toneMappingExposure) + key.photometry.ev100;
   });
   // Last, so that the links of the new tier do not hold up the mount of the other world.
-  worldA.setQuality('high'); worldA.update(0.25, expCam); renderer.render(sceneA, expCam);
+  // The new tier also links and draws the shell of the hall.
+  lit.push('kiln_hall_opaque');
+  worldA.setQuality('high'); worldA.update(0.25, expCam); draw(sceneA);
   const passA2 = worldA.producers!.sunVisibility as SunVisibilityPass;
   const afterTier = { ...readSun(sceneA, passA2, mirrorOf(worldA), 3), swapped: passA2 !== passA };
   const worldBAfterA = readSun(sceneB, passB, mirrorOf(worldB), 1);
@@ -95,8 +115,8 @@ export async function run(arg: { fixture: any; worldState: any; atmosphere: any;
   worldB.dispose(); a.rt.dispose(); b.rt.dispose();
   renderer.dispose();
   return {
-    atmoSync: { afterUpdate, afterStill, afterTier, lateAttach, worldBAfterA, disposedCleared },
-    stageExposures, standalone,
+    atmoSync: { afterUpdate, afterStill, afterTier, lateAttach, worldAAfterB, worldBAfterA, disposedCleared },
+    warm, stageExposures, standalone,
     glErr: gl.getError(),
   };
 }
@@ -110,9 +130,11 @@ registerTest(
         afterStill: { pass: number[]; mirror: number[] | null; sky: number[] };
         afterTier: { pass: number[]; mirror: number[] | null; sky: number[]; swapped: boolean };
         lateAttach: { pass: number[]; mirror: number[] | null; sky: number[] };
+        worldAAfterB: { pass: number[]; mirror: number[] | null; sky: number[] };
         worldBAfterA: { pass: number[]; mirror: number[] | null; sky: number[] };
         disposedCleared: boolean;
       };
+      warm: boolean[];
       stageExposures: number[];
       standalone: number[];
       glErr: number;
@@ -123,6 +145,7 @@ registerTest(
       cameraSpawn: testCamera(126.75, { preset: 'fixed_exposure', ev_compensation: 0.25 }),
     });
     const { atmoSync: a } = res;
+    assert.deepEqual(res.warm, [true, true], 'both worlds prewarm without an atmosphere');
     for (const [k, s] of [
       ['afterUpdate', a.afterUpdate],
       ['afterStill', a.afterStill],
@@ -139,6 +162,7 @@ registerTest(
     assert.equal(a.afterTier.swapped, true);
     assert.equal(a.afterTier.sky[7], STOCK_QUALITY.high.cloudLayers);
     assert.equal(a.lateAttach.sky[0], 310);
+    assert.deepEqual(a.worldAAfterB, a.afterStill);
     assert.deepEqual(a.worldBAfterA.pass, a.lateAttach.pass);
     assert.equal(a.disposedCleared, true);
     eqVec(res.stageExposures, [127, 127, 127], 'stage compensation');
