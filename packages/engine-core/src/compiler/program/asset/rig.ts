@@ -63,7 +63,6 @@ import {
   type TypedMotion,
   type TypedMotionTrack,
   type TypedRigContract,
-  type TypedSkeleton,
 } from './ir';
 import {
   lowerExpressionSchedule,
@@ -193,7 +192,7 @@ const toVec3 = (
 
 const lowerBones = (
   rig: TypedRigContract,
-  skeleton: TypedSkeleton,
+  binds: InstantiatedAssetIr['binds'],
   boneLayouts: ReadonlyMap<string, AssetExactFrame>,
   rigPath: string,
   diagnostics: AssetDiagnostic[],
@@ -223,7 +222,7 @@ const lowerBones = (
       );
       continue;
     }
-    const f = skeleton.binds[id]!;
+    const f = binds[id]!;
     const parentId =
       joint.parent !== null && rig.joints[joint.parent] !== undefined ? joint.parent : null;
     const node: BoneNode = {
@@ -773,7 +772,7 @@ export const lowerAssetRigAndMotions = (
   try {
     const plan = lowerBones(
       rig,
-      skeleton,
+      ir.binds,
       ir.boneLayouts,
       rigPath,
       diagnostics,
@@ -801,7 +800,7 @@ export const lowerAssetRigAndMotions = (
           id,
           limb,
           role,
-          offset: offset(skeleton.binds[id]!),
+          offset: offset(ir.binds[id]!),
           reference: offset(reference.binds[id]!),
         })),
         Object.values(rig.chains).map((chain) => chain.joints),

@@ -1,5 +1,6 @@
 ashfox 1
 model fishing_rod {
+  import "std/core/hook/combat" as combat;
   import "std/core/palette/ramps" as ramps;
   import "std/model/prop/weapon" as arms;
   import "std/core/material/finish" as finish;
@@ -32,16 +33,17 @@ model fishing_rod {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube cork { at = (-1u, 0, -1u); size = (2u, 5u, 2u); surface = skin.cork; }
-        cube rod { at = (-0.5u, 5u, -0.5u); size = (1u, 17u, 1u); surface = skin.rod; }
-        cube reel { at = (-2u, 4u, -3u); size = (3u, 3u, 2u); surface = skin.reel; }
-        cube crank { at = (-3u, 5u, -3u); size = (1u, 1u, 3u); surface = skin.crank; }
-        cube guide { at = (-0.5u, 21u, -2.5u); size = (1u, 1u, 2u); surface = skin.guide; }
-        cube line { at = (-0.5u, 7u, -2.5u); size = (1u, 14u, 1u); surface = skin.line; }
+        cube cork { at = (-1u, -1.5u, -1u); size = (2u, 5u, 2u); surface = skin.cork; }
+        cube rod { at = (-0.5u, 3.5u, -0.5u); size = (1u, 17u, 1u); surface = skin.rod; }
+        cube reel { at = (-2u, 2.5u, -3u); size = (3u, 3u, 2u); surface = skin.reel; }
+        cube crank { at = (-3u, 3.5u, -3u); size = (1u, 1u, 3u); surface = skin.crank; }
+        cube guide { at = (-0.5u, 19.5u, -2.5u); size = (1u, 1u, 2u); surface = skin.guide; }
+        cube line { at = (-0.5u, 5.5u, -2.5u); size = (1u, 14u, 1u); surface = skin.line; }
       }
     }
   }
 
+  anchor held_grip : combat.WeaponGripAnchor { at = (0u, 0u, 0u); facing = down; }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = arms.SpearSkeleton;
   use item : FishingRod { frame = arms.TwoHandRig; skin = Tempered; }

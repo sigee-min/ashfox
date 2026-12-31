@@ -540,7 +540,7 @@ frames(31);
 actor.play('walk', { layer: 'base' });
 ```
 
-Expect one opening each of `cut`, `return_cut` and `cleave`. Waiting 18 frames before the first press misses the link. Start `thrust` alone for `pierce`. For each hit window, test the swept weapon against targets and record each victim once per generation and event ID. Use the current equipment length. The fencer's point is 14 units from the grip.
+Expect one opening each of `cut`, `return_cut` and `cleave`. Waiting 18 frames before the first press misses the link. Start `thrust` alone for `pierce`. For each hit window, test the swept weapon against targets and record each victim once per generation and event ID. Use the current equipment length. The fencer's point is 13.5 units from the grip.
 
 The clips carry the sounds of the movement itself, such as the swing, a cry, a footstep or a pickup. Declare those sounds from `std/sound` in the workspace to hear them. The host plays the contact sound when its own test reports a hit or a parry.
 
@@ -637,7 +637,7 @@ Use the file stems under `std/asset/folk/shooter/` as game pack IDs. Select a ro
 | `ranger` with `kestrel` pistol or `osprey` rifle | Start `fire` from `ads` or `hip_fire` from `hip_ready`. Start `cycle` on the item. Expect `muzzle` on frame 1 and `eject` at the item's `port` on frame 2. Play `reload` then `chamber` on both for an empty change.             |
 | `breacher` with `breaker` pump shotgun           | Fire once, then `pump` on both. Expect `eject` on frame 9 and `chambered` on 14. Play `insert_shell` once per accepted input. Expect one `shell` at frame 12. Stop after the current round or cancel before seating it.          |
 | `marksman` with `spire` precision rifle          | Fire once, then play `bolt_cycle` on both. Expect `eject` on frame 13 and `chambered` on 20. Use `reload` for a magazine change.                                                                                                 |
-| `responder` with `signal_charge`                 | Set the item's root Y to −1.5/16 m in the hand. Play `pull_pin` until `pin`, finish the reach and loop `hold`. On button up start `throw` over `lunge`. Detach at `release` on frame 11 and spawn the projectile at `main_hand`. |
+| `responder` with `signal_charge`                 | Play `pull_pin` until `pin`, finish the reach and loop `hold`. On button up start `throw` over `lunge`. Detach at `release` on frame 11 and spawn the projectile at `main_hand`. |
 | Empty-handed `responder` or shorter `sapper`     | Play `self_care` or face a nearby ally and play `aid_ally`. Check the target again on `care` at frame 21 or 24 respectively. Return to movement.                                                                                 |
 
 The following Three.js example starts a moving reload. Run `runtime.update(dt, camera)` once per frame. Keep the off hand free. Listen on the weapon for self-loading ejection and on the actor for manual ejection. Include the sound assets for the selected cues in your pack.

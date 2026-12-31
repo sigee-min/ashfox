@@ -29,13 +29,20 @@ socket muzzle:biped.EffectPoint{joint=tip;capacity=many;}
 }
 export skeleton SpearSkeleton : TwoHandRig{
 bind root{parent_origin=(0,0,0);}
-bind support{parent_origin=(0,6u,0);}
-bind tip{parent_origin=(0,22u,0);}
+bind support{parent_origin=(0,4.5u,0);}
+bind tip{parent_origin=(0,20.5u,0);}
 }
+// The guard sits on the leading fist; the support fist closes below it.
 export skeleton GreatswordSkeleton : TwoHandRig{
 bind root{parent_origin=(0,0,0);}
+bind support{parent_origin=(0,-3u,0);}
+bind tip{parent_origin=(0,15.5u,0);}
+}
+// Unguarded two-hand hafts: the support fist closes above the leading one.
+export skeleton HaftSkeleton : TwoHandRig{
+bind root{parent_origin=(0,0,0);}
 bind support{parent_origin=(0,3u,0);}
-bind tip{parent_origin=(0,19u,0);}
+bind tip{parent_origin=(0,17.5u,0);}
 }
 export skeleton StaffSkeleton : TwoHandRig{
 bind root{parent_origin=(0,0,0);}
@@ -44,8 +51,8 @@ bind tip{parent_origin=(0,17u,0);}
 }
 export skeleton BowStringSkeleton : TwoHandRig{
 bind root{parent_origin=(0,0,0);}
-bind support{parent_origin=(0,0,2.25u);}
-bind tip{parent_origin=(0,0,-15.75u);}
+bind support{parent_origin=(0,2u,2.25u);}
+bind tip{parent_origin=(0,2u,-15.75u);}
 }
 export skeleton RifleSkeleton : TwoHandRig{
 bind root{parent_origin=(0,0,0);}
@@ -59,7 +66,7 @@ socket tip:BladeTipSocket{joint=blade;capacity=one;}
 }
 export skeleton WeaponSkeleton : WeaponRig{
 bind root{parent_origin=(0,0,0);}
-bind blade{parent_origin=(0,6u,0);}
+bind blade{parent_origin=(0,1.5u,0);}
 }
 export resource WeaponSurface : surface_contract{
 chart pommel { layout = box;}
@@ -76,12 +83,12 @@ bind bone root to skeleton.root;
 bind bone blade to skeleton.blade;
 geometry{
 bone root{
-cube pommel{at=(-1u,0,-1u);size=(2u,2u,2u);surface=skin.pommel;}
-cube grip{at=(-1u,2u,-1u);size=(2u,4u,2u);surface=skin.grip;}
-cube crossguard{at=(-3u,6u,-1u);size=(6u,2u,2u);surface=skin.guard;}
+cube pommel{at=(-1u, -4.5u, -1u);size=(2u,2u,2u);surface=skin.pommel;}
+cube grip{at=(-1u, -2.5u, -1u);size=(2u,4u,2u);surface=skin.grip;}
+cube crossguard{at=(-3u, 1.5u, -1u);size=(6u,2u,2u);surface=skin.guard;}
 bone blade{
-cube fuller{at=(-1u,7.5u,-0.5u);size=(2u,11u,1u);surface=skin.blade;}
-taper point{at=(-1u,18u,-0.5u);size=(2u,3u,1u);top_scale=(0.2,0.4);axis=y;surface=skin.point;}
+cube fuller{at=(-1u, 3u, -0.5u);size=(2u,11u,1u);surface=skin.blade;}
+taper point{at=(-1u, 13.5u, -0.5u);size=(2u,3u,1u);top_scale=(0.2,0.4);axis=y;surface=skin.point;}
 }
 }
 }

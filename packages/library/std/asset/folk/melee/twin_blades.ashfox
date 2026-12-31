@@ -37,14 +37,14 @@ model twin_blades {
     bind bone second to frame.left_hand;
     geometry {
       bone main {
-        cube handle { at = (5u, 10u, -2.5u); size = (1u, 1u, 5u); surface = skin.wrap; }
-        cube crossbar { at = (3.5u, 10u, -3.5u); size = (4u, 1u, 1u); surface = skin.bar; }
-        cube blade { at = (4.5u, 10u, -10.5u); size = (2u, 1u, 7u); surface = skin.blade; }
+        cube handle { at = (5u, 10u, -2u); size = (1u, 1u, 5u); surface = skin.wrap; }
+        cube crossbar { at = (3.5u, 10u, -3u); size = (4u, 1u, 1u); surface = skin.bar; }
+        cube blade { at = (4.5u, 10u, -10u); size = (2u, 1u, 7u); surface = skin.blade; }
       }
       bone second {
-        cube grip { at = (-6u, 8u, -0.5u); size = (1u, 5u, 1u); surface = skin.left_wrap; }
-        cube guard { at = (-7.5u, 7u, -0.5u); size = (4u, 1u, 1u); surface = skin.left_bar; }
-        cube blade_l { at = (-6.5u, 0u, -0.5u); size = (2u, 7u, 1u); surface = skin.left_edge; }
+        cube grip { at = (-6u, 10.2u, -0.5u); size = (1u, 5u, 1u); surface = skin.left_wrap; }
+        cube guard { at = (-7.5u, 9.2u, -0.5u); size = (4u, 1u, 1u); surface = skin.left_bar; }
+        cube blade_l { at = (-6.5u, 2.2u, -0.5u); size = (2u, 7u, 1u); surface = skin.left_edge; }
       }
     }
   }

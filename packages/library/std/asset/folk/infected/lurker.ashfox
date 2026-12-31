@@ -113,7 +113,7 @@ model lurker {
                   cube wrist_l { at = (-6.83u, 12.6u, -1.77u); size = (2u, 3u, 2u); surface = skin.wrist_l; }
                   cube binding_l { at = (-5.83u, 16.3u, -1.6u); size = (2u, 1u, 2u); surface = skin.binding_l; }
                   bone left_hand {
-                    cube claw_l { at = (-7.1u, 10.2u, -0.6u); size = (3u, 3u, 2u); surface = skin.claw_l; }
+                    cube claw_l { grasp = true; at = (-7.1u, 10.2u, -0.6u); size = (3u, 3u, 2u); surface = skin.claw_l; }
                     cube nail_0_l { at = (-4.2895u, 10.4u, -2.17645u); size = (1u, 1u, 2u); surface = skin.nail_0_l; }
                     cube nail_1_l { at = (-6.8u, 10.4u, -2.17645u); size = (1u, 1u, 2u); surface = skin.nail_0_l; }
                   }
@@ -128,7 +128,7 @@ model lurker {
                   cube wrist_r { at = (4.83u, 12.6u, -1.77u); size = (2u, 3u, 2u); surface = skin.wrist_l; }
                   cube binding_r { at = (3.83u, 16.3u, -1.6u); size = (2u, 1u, 2u); surface = skin.binding_l; }
                   bone right_hand {
-                    cube claw_r { at = (4.1u, 10.2u, -0.6u); size = (3u, 3u, 2u); surface = skin.claw_l; }
+                    cube claw_r { grasp = true; at = (4.1u, 10.2u, -0.6u); size = (3u, 3u, 2u); surface = skin.claw_l; }
                     cube nail_0_r { at = (3.2895u, 10.4u, -2.17645u); size = (1u, 1u, 2u); surface = skin.nail_0_l; }
                     cube nail_1_r { at = (5.8u, 10.4u, -2.17645u); size = (1u, 1u, 2u); surface = skin.nail_0_l; }
                     bone weapon {

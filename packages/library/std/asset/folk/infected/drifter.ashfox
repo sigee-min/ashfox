@@ -114,7 +114,7 @@ model drifter {
                   cube wrist_l { at = (-6.83u, 12.6u, -1.77u); size = (2u, 3u, 3u); surface = skin.wrist_l; }
                   cube binding_l { at = (-5.83u, 16.3u, -1.6u); size = (2u, 1u, 2u); surface = skin.binding_l; }
                   bone left_hand {
-                    cube palm_l { at = (-7.1u, 10.2u, -0.6u); size = (3u, 3u, 2u); surface = skin.palm_l; }
+                    cube palm_l { grasp = true; at = (-7.1u, 10.2u, -0.6u); size = (3u, 3u, 2u); surface = skin.palm_l; }
                     cube thumb_l { at = (-5.2895u, 10.8u, -2.17645u); size = (2u, 1u, 2u); surface = skin.thumb_l; }
                   }
                 }
@@ -127,7 +127,7 @@ model drifter {
                   cube wrist_r { at = (4.83u, 12.6u, -1.77u); size = (2u, 3u, 3u); surface = skin.wrist_l; }
                   cube binding_r { at = (3.83u, 16.3u, -1.6u); size = (2u, 1u, 2u); surface = skin.binding_l; }
                   bone right_hand {
-                    cube palm_r { at = (4.1u, 10.2u, -0.6u); size = (3u, 3u, 2u); surface = skin.palm_l; }
+                    cube palm_r { grasp = true; at = (4.1u, 10.2u, -0.6u); size = (3u, 3u, 2u); surface = skin.palm_l; }
                     cube thumb_r { at = (3.2895u, 10.8u, -2.17645u); size = (2u, 1u, 2u); surface = skin.thumb_l; }
                     bone weapon {
                     }

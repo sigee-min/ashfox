@@ -40,6 +40,7 @@ import {
   type TypedRigSocket,
   type TypedPort,
 } from './ir';
+import { seatGrasps } from './grasp';
 import {
   addExact,
   assetExactNumber,
@@ -380,9 +381,9 @@ const endpointId = (owner: string, port: string) =>
 const resolveEndpoints = (
   session: InstantiationSession,
   instances: readonly InstantiatedComponentInstance[],
-  rig: TypedRigContract,
+  sockets: TypedRigContract['sockets'],
 ) => {
-  const providers = new Map(Object.entries(rig.sockets));
+  const providers = new Map(Object.entries(sockets));
   const required = new Map<string, TypedRigSocket>();
   for (const instance of instances) {
     const binding = session.componentBindings.get(instance.component.key)!;
@@ -409,9 +410,9 @@ const placeConnections = (
   asset: TypedAssetAssembly,
   instances: readonly InstantiatedComponentInstance[],
   skeletonWorld: ReadonlyMap<string, AssetExactFrame>,
+  sockets: TypedRigContract['sockets'],
 ) => {
-  const rig = session.hir.skeletons[asset.skeleton.key]!.rig;
-  const { providers, required } = resolveEndpoints(session, instances, rig);
+  const { providers, required } = resolveEndpoints(session, instances, sockets);
   const placements = new Map(
     instances.filter((i) => i.placementAuthority === 'rig').map((i) => [i.id, i.placement]),
   );
@@ -766,7 +767,21 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
     };
     for (const id of Object.keys(rig.joints).sort(compareText)) addBone(id, boneCtx);
     const rawInstances = asset.uses.map((use) => buildInstance(session, use));
-    const placed = placeConnections(session, asset, rawInstances, boneCtx.world);
+    const seated = seatGrasps({
+      rig,
+      skeleton,
+      world: boneCtx.world,
+      layouts: boneCtx.layouts,
+      instances: rawInstances,
+      issue: session.issue,
+    });
+    const placed = placeConnections(
+      session,
+      asset,
+      seated.instances,
+      boneCtx.world,
+      seated.sockets,
+    );
     const ir: InstantiatedAssetIr = {
       asset: asset.symbol,
       settings: {
@@ -778,6 +793,7 @@ export const instantiateAsset = (hir: TypedAssetHir): AssetInstantiationResult =
           : {}),
       },
       skeleton: skeleton.symbol,
+      binds: seated.binds,
       boneLayouts: boneCtx.layouts,
       instances: placed.instances,
       surfaces: collectSelectedSurfaces(hir, asset),

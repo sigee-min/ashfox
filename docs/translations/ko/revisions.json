@@ -3,7 +3,7 @@
   "agent.md": "cad6bf50a599fa7c7e983fbbea06ed9df9b0b9c22a8354cd8075a85ce6efba75",
   "guides/agent-workflow.md": "909f5a9bb0b0ce6dfb80c7fc140efa8c14ea8f972e1a4d29e040aa11238ef9cb",
   "guides/ai-agent-quick-start.md": "097e929af00dfa10bfd5efbe9b7720acbd79fc605251adbb0098c8a911b0484c",
-  "guides/animation.md": "4e63edf8659ce9416dfc91e8f486769beb11e815b609cb1036ab752c9ee60724",
+  "guides/animation.md": "5a1364d169985bd4717eb73b6a718f6e502f7abfb5cbf97561506695e4c4a7ba",
   "guides/assets-as-code.md": "7222f7686017beef220759d11e216ac48d7c987adb02db901aafd906f0245053",
   "guides/authoring-and-review.md": "5d1fe058e6feacebfe621a19344700c3a15d93dad76ebfe0f794e4be3698d9c9",
   "guides/automation.md": "d340a4bcf0aa3f2770782995dbaf730538622c35d51277eef8926532bf96ba6c",
@@ -29,7 +29,7 @@
   "language/README.md": "5a9719c0dad8df5472abfd9a7d654c4d68dca1b1480c3833f0a1040210dfc64d",
   "language/components.md": "8a36833250779458d24bd3aa7379187581ae24a66015712f6f6cfdd1d46fbdc2",
   "language/hooks.md": "42e0d02758fa147d6af4843929d50db10721d7873dffe8e113eaa94180866369",
-  "language/model.md": "91d3a2bf394258904ef86358c22dc644a999e6e46f76a41215886b9d6bbcc51b",
+  "language/model.md": "42205598c1c4dfb79619c2fbde8c548163a3f897213bdc6df83fd9afbd5f1c59",
   "language/sounds.md": "a2eef7aa2cae06df9168fe632729ebc9729dbaaec8a982fbc71268b3402603fb",
   "language/sprites.md": "3cf110d0de2b6318c1606faff6a8ba562a21d6539652863945674b298c9bb318",
   "language/structures.md": "1251a99437a70c3abf608eeae05fee09a576369dbafccbcb76b8b027138062d2",
@@ -37,5 +37,5 @@
   "language/values.md": "e061e20ff4cef5f092ba82237b66de8f50c1c4782ff99c740e7eb57b6bcb8b06",
   "language/vfx.md": "2c3b85b693c1c78a4c28b07b6597af5d61d1587e4ca8f3b81d06b615546d1ffa",
   "language/worlds.md": "75696649a81bf0119927a98192b4f93609c99048c6db641aab59e612d0c258eb",
-  "skills/ashfox/SKILL.md": "4a82f67fbefe8bb4dd4ee9d2a6c04c9048ead15eed345db6184de5fe315cacac"
+  "skills/ashfox/SKILL.md": "f62f8c9f538817e99d94aa6d12462b98e95c4e9cacb22121abdbc30a21056dc6"
 }

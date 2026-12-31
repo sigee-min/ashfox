@@ -32,18 +32,19 @@ model long_axe {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube shaft { at = (-0.5u, 0u, -0.5u); size = (1u, 19u, 1u); surface = skin.long_axe_shaft; }
-        cube collar { at = (-1u, 12u, -1u); size = (2u, 2u, 2u); surface = skin.long_axe_collar; }
-        cube poll { at = (-2u, 14u, -1u); size = (4u, 4u, 2u); surface = skin.long_axe_poll; }
-        cube beard { at = (-2u, 13u, -3u); size = (4u, 6u, 2u); surface = skin.long_axe_beard; }
-        cube edge { at = (-2u, 12u, -4u); size = (4u, 7u, 1u); surface = skin.long_axe_edge; }
+        cube shaft { at = (-0.5u, -1.5u, -0.5u); size = (1u, 19u, 1u); surface = skin.long_axe_shaft; }
+        cube collar { at = (-1u, 10.5u, -1u); size = (2u, 2u, 2u); surface = skin.long_axe_collar; }
+        cube poll { at = (-2u, 12.5u, -1u); size = (4u, 4u, 2u); surface = skin.long_axe_poll; }
+        cube beard { at = (-2u, 11.5u, -3u); size = (4u, 6u, 2u); surface = skin.long_axe_beard; }
+        cube edge { at = (-2u, 10.5u, -4u); size = (4u, 7u, 1u); surface = skin.long_axe_edge; }
       }
     }
   }
 
 
+  anchor held_grip : combat.WeaponGripAnchor { at = (0u, 0u, 0u); facing = down; }
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = arms.GreatswordSkeleton;
+  skeleton = arms.HaftSkeleton;
   use item : LongAxe { frame = arms.TwoHandRig; skin = Tempered; }
   meta weapon : combat.WeaponMeta { weapon_id = "long_axe"; kind = twohand_melee; hands = 2; motion_set = "twohand_melee"; }
 }
