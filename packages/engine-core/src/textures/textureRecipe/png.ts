@@ -210,65 +210,48 @@ const encodePngRaw = (raster: CanonicalTextureRaster): Uint8Array => {
   return best!;
 };
 
-interface CachedPngEntry {
+interface PngEntry {
   readonly bytes: Uint8Array;
-  digest: string | undefined;
+  digest?: string;
 }
 
-const pngCache = new WeakMap<CanonicalTextureRaster, CachedPngEntry>();
+const pngCache = new WeakMap<CanonicalTextureRaster, PngEntry>();
 
-const encodeEntry = (
-  raster: CanonicalTextureRaster,
-  withDigest: boolean,
-): { readonly bytes: Uint8Array; readonly cached: boolean; readonly digest?: string } => {
-  const cacheable =
-    raster !== null &&
-    typeof raster === 'object' &&
-    Object.isFrozen(raster) &&
-    Number.isSafeInteger(raster.width) &&
-    Number.isSafeInteger(raster.height) &&
-    raster.width > 0 &&
-    raster.height > 0 &&
-    raster.rgba !== null &&
-    typeof raster.rgba === 'object' &&
-    isCanonicalByteView(raster.rgba) &&
-    raster.rgba.length === raster.width * raster.height * 4;
-  if (cacheable) {
-    let entry = pngCache.get(raster);
-    if (entry === undefined) {
-      assertCanonicalTextureRaster(raster);
-      entry = { bytes: encodePngRaw(raster), digest: undefined };
-      pngCache.set(raster, entry);
-    }
-    if (withDigest && entry.digest === undefined) entry.digest = sha256ByteDigest(entry.bytes);
-    return { bytes: entry.bytes, cached: true, ...(withDigest ? { digest: entry.digest } : {}) };
-  }
+/** Only a frozen raster over private bytes cannot change, so only its entry is retained. */
+const encodeEntry = (raster: CanonicalTextureRaster): PngEntry => {
   assertCanonicalTextureRaster(raster);
-  const bytes = encodePngRaw(raster);
-  return { bytes, cached: false, ...(withDigest ? { digest: sha256ByteDigest(bytes) } : {}) };
+  let entry = pngCache.get(raster);
+  if (entry === undefined) {
+    entry = { bytes: encodePngRaw(raster) };
+    if (Object.isFrozen(raster) && isCanonicalByteView(raster.rgba)) pngCache.set(raster, entry);
+  }
+  return entry;
 };
+
+const callerBytes = (raster: CanonicalTextureRaster, { bytes }: PngEntry): Uint8Array =>
+  pngCache.has(raster) ? bytes.slice() : bytes;
+
+const entryDigest = (entry: PngEntry): string => (entry.digest ??= sha256ByteDigest(entry.bytes));
 
 /** Emits a deterministic Filter-1 (Sub) DEFLATE PNG in the smallest lossless layout:
  * 1/2/4/8-bit indexed PLTE (+tRNS) for <=256 colors, RGB-24 when opaque, else RGBA-32. */
-export const encodeCanonicalPng = (raster: CanonicalTextureRaster): Uint8Array => {
-  const { bytes, cached } = encodeEntry(raster, false);
-  return cached ? bytes.slice() : bytes;
-};
+export const encodeCanonicalPng = (raster: CanonicalTextureRaster): Uint8Array =>
+  callerBytes(raster, encodeEntry(raster));
 
 /** Encode canonical PNG once and return non-aliasing bytes + SHA-256 digest. */
 export const encodeCanonicalPngWithDigest = (
   raster: CanonicalTextureRaster,
 ): Readonly<{ readonly bytes: Uint8Array; readonly digest: string }> => {
-  const { bytes, cached, digest } = encodeEntry(raster, true);
-  return { bytes: cached ? bytes.slice() : bytes, digest: digest! };
+  const entry = encodeEntry(raster);
+  return { bytes: callerBytes(raster, entry), digest: entryDigest(entry) };
 };
 
 /** Encode canonical PNG once and return byte length + SHA-256 digest without copying bytes. */
 export const encodeCanonicalPngSummary = (
   raster: CanonicalTextureRaster,
 ): Readonly<{ readonly byteLength: number; readonly contentHash: string }> => {
-  const { bytes, digest } = encodeEntry(raster, true);
-  return { byteLength: bytes.length, contentHash: digest! };
+  const entry = encodeEntry(raster);
+  return { byteLength: entry.bytes.length, contentHash: entryDigest(entry) };
 };
 
 type PbrPngErrorCode = 'png.header' | 'png.crc' | 'png.budget' | 'png.format' | 'png.corrupt';
