@@ -87,6 +87,7 @@ export const normalizeTerrain = (spec: RegionTerrainSpec): NormalizedTerrain => 
   return Object.freeze({
     id: spec.id,
     riverWidths,
+    ...(spec.rivers && { rivers: spec.rivers }),
     sources: spec.sources,
     sourceIndex: spec.sourceIndex,
     blockMeters: bm,

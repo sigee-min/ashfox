@@ -415,6 +415,26 @@ const WORLD_FIELD_TABLE = deepFreeze({
 const { source: _, priority: __, ...sourceFields } = WORLD_FIELD_TABLE.terrain;
 export const TERRAIN_SOURCE_TABLE = deepFreeze(sourceFields);
 
+const riverAxis = (help: string) =>
+  field(
+    { valueKind: 'numberList', units: ['block'], min: -65536, max: 65536, required: true },
+    help,
+  );
+const riverLength = (help: string) =>
+  field({ valueKind: 'number', units: METRE, min: 0, minExclusive: true, required: true }, help);
+export const WORLD_RIVER_TABLE = deepFreeze({
+  axis_x: riverAxis('Local X cells in downstream order.'),
+  axis_z: riverAxis('Local Z cells in downstream order.'),
+  levels: field(
+    { valueKind: 'numberList', units: METRE, required: true },
+    'Absolute water elevations in metres, never rising.',
+  ),
+  width: riverLength('Full wet width in metres.'),
+  depth: riverLength('Minimum bed depth below the local water surface in metres.'),
+  outlet: enumField(['sea', 'lake', 'river'], 'Receiving water at the last cell.', true),
+  receiver: field({ valueKind: 'ref' }, 'Name of the receiving river for a river outlet.'),
+});
+
 const coverAxis = (needs: string[], help: string) =>
   field({ valueKind: 'numberList', units: METRE, min: -262144, max: 262144, needs }, help);
 export const WORLD_COVER_TABLE = deepFreeze({
@@ -649,6 +669,11 @@ export type WorldBlockIntent<K extends WorldNamedBlockKind> = WorldBlockFields<K
   readonly span: SourceSpan;
 } & (K extends 'terrain'
     ? {
+        readonly rivers?: readonly (Fields<typeof WORLD_RIVER_TABLE> & {
+          readonly name: string;
+          readonly span: SourceSpan;
+          readonly fieldSpans: readonly SourceSpan[];
+        })[];
         readonly volumes?: readonly TerrainVolume[];
         readonly ring?: ReturnType<typeof closedRing>;
       }

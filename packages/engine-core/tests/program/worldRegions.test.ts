@@ -358,6 +358,93 @@ for (const [width, right, bend, dams] of [
   }
 }
 
+{
+  const route = `river main { axis_x = [-17b,9b,-13b,22b,11b]; axis_z = [-83b,-37b,5b,51b,97b];
+ levels = [8m,6m,4m,2m,0m]; width = 4m; depth = 1m; outlet = sea; }`;
+  const coast =
+    'terrain coast { preset = k.sea; size = (256m,30m); priority = 16; at = (0m,0m,113m); frame = world; }';
+  const plan = (r: string, strip = coast) =>
+    readRegionalWorld(
+      regionalSource({
+        'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 7; block = 1m; eye_above = 180m;
+ travel = (256m,256m); projection_scale = 1200; preview map { at = (0m,156m,100m); target = (0m,4m,0m); }
+ terrain domain { preset = k.plain; size = (256m,256m); river_widths = [4m,8m,14m]; }
+ terrain valley { preset = k.plain; priority = 12; size = (256m,256m); frame = world; at = (0m,0m,0m);
+ axis_x = [-17b,9b,-13b,22b,11b]; axis_z = [-83b,-37b,5b,51b,97b]; width = [32b,35b,41b,48b,54b];
+ relief = [-3b,-5b,-7b,-9b,-12b]; falloff = [1,1,1,1,1]; ${r} } ${strip} }`,
+        'a/kit.ashfox': `ashfox 1 module kit {import "std/world/surface/terrain" as g;
+ export terrain gravel {base = 0m; relief = 0m; sea = 0m; top = g.RiverbedPebbleSurface;}
+ export terrain plain {base = 10m; relief = 0m; sea = 0m; top = g.GrassTopSurface;}
+ export terrain sea {base = -4m; relief = 0m; sea = 0m; top = g.GrassTopSurface;} }`,
+      }),
+    ).layOut();
+  assert.throws(() => plan(route, ''), /main.*point 5.*sea/);
+  assert.throws(() => plan(route.replace('sea;', 'river; receiver = main;')), /main.*point 5/);
+  plan(route.replace('sea;', 'lake;').replace('8m,6m,4m,2m,0m', '10m,10m,10m,10m,10m'), '');
+  assert.throws(() => plan(route.replace('2m,0m', '2m,1m')), /main.*point 5/);
+  assert.throws(
+    () =>
+      plan(
+        route,
+        coast +
+          'terrain patch {preset = k.plain; size = (2m,2m); at = (-17m,0m,-83m); frame = world; priority = 1; runoff = dry; }',
+      ),
+    /main.*dry/,
+  );
+  assert.throws(() => plan(route + route.replace('main', 'parallel')), /parallel.*crosses/);
+  const network =
+    route +
+    `river west { axis_x = [-60b,-13b]; axis_z = [-12b,5b]; levels = [6m,4m]; width = 1m; depth = 1m; outlet = river; receiver = main; }
+ river east { axis_x = [64b,22b]; axis_z = [29b,51b]; levels = [4m,2m]; width = 1m; depth = 1m; outlet = river; receiver = main; }`;
+  const p = plan(network);
+  const painted = plan(network + 'cover gravel {preset = k.gravel; water_depth = (1m,1.5m);}');
+  const wide = R.region(7, { ...p.terrain, widthMeters: 4224 }, { tx: -1, tz: -2 }, r0);
+  assert.equal(wide.waterLevelTicks[45 * 64 + 47], 16);
+  const dry = new Map<number, number>();
+  const cells = new Map<number, number>();
+  for (let tx = -2; tx < 2; tx++)
+    for (let tz = -2; tz < 2; tz++) {
+      const t = regionalTile(p, { tx, tz });
+      const color = regionalTile(painted, { tx, tz });
+      assert.deepEqual(color.terrain, t.terrain);
+      assert.deepEqual(color.media, t.media);
+      assert.deepEqual(color.solids, t.solids);
+      t.media.forEach((runs, i) => {
+        const w = runs?.[0];
+        const k = t.terrain.minX + (i % 64) + 512 * (t.terrain.minZ + (i >> 6));
+        const depth = w ? w.surface - t.heights[i]! : 0;
+        assert.equal(color.columns.surface[i] !== t.columns.surface[i], depth === 2);
+        if (!w) dry.set(k, t.heights[i]!);
+        else if (depth >= 2) cells.set(k, w.surface);
+      });
+    }
+  for (const [k, l] of cells)
+    for (const j of [k - 1, k + 1, k - 512, k + 512]) assert.ok((dry.get(j) ?? l) >= l);
+  const controls = [
+    [-17, -83, 16],
+    [9, -37, 12],
+    [-13, 5, 8],
+    [22, 51, 4],
+    [11, 97, 0],
+  ] as const;
+  for (const path of [
+    controls,
+    [[-60, -12, 12], controls[2]],
+    [[64, 29, 8], controls[3]],
+  ] as const) {
+    let seen = new Set<number>();
+    for (const [x, z, level] of path) {
+      const k = x + 512 * z;
+      assert.equal(cells.get(k), level);
+      assert.ok(!seen.size || seen.has(k));
+      seen = new Set([k]);
+      for (const i of seen)
+        for (const j of [i - 1, i + 1, i - 512, i + 512])
+          if (cells.get(j)! <= cells.get(i)!) seen.add(j);
+    }
+  }
+}
+
 // The step budget grows with the domain to its ceiling; every counter stops at its limit.
 for (const [cells, steps] of [
   [0, 2 ** 26],

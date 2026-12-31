@@ -1095,6 +1095,20 @@ ring name { } in an export square.
 | `edges` | `{"kind":"ref","target":"export"}` | true | — | What the ring carries. |
 | `opening` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":16}` | true | — | Least width of the gaps where streets and doors cross what it carries. When written, needs edges. |
 
+### `river`
+
+Named channel in a terrain or terrain_source.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `axis_x` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | false | — | Local X cells in downstream order. |
+| `axis_z` | `{"kind":"list","of":{"kind":"number","unit":"block","min":-65536,"max":65536},"maxItems":9007199254740991}` | false | — | Local Z cells in downstream order. |
+| `levels` | `{"kind":"list","of":{"kind":"number","unit":"metre"},"maxItems":9007199254740991}` | false | — | Absolute water elevations in metres, never rising. |
+| `width` | `{"kind":"number","unit":"metre","min":0}` | false | — | Full wet width in metres. |
+| `depth` | `{"kind":"number","unit":"metre","min":0}` | false | — | Minimum bed depth below the local water surface in metres. |
+| `outlet` | `{"kind":"enum","values":["sea","lake","river"]}` | false | — | Receiving water at the last cell. |
+| `receiver` | `{"kind":"tag"}` | true | — | Name of the receiving river for a river outlet. |
+
 ### `room_finish`
 
 Surface selectors

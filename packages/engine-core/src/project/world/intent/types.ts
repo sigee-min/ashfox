@@ -105,7 +105,7 @@ export interface WorldPackExport {
   readonly district?: readonly ParsedStatement<DistrictStatement>[];
   /** Of a terrain_source: a terrain block without name and priority. */
   readonly terrain?: ParsedStatement<'terrain'> & {
-    readonly body?: readonly ParsedStatement<'volume' | 'district' | 'cover'>[];
+    readonly body?: readonly ParsedStatement<'volume' | 'district' | 'cover' | 'river'>[];
   };
   /** The export that this one forwards, as written: `alias.name`, or a bare name of this pack. */
   readonly ref?: string;

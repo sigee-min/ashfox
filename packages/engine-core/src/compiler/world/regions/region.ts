@@ -6,9 +6,9 @@
  * digest with no revision number or global digest.
  */
 
+import { walkSpan } from '../../../math/channels';
 import { oceanAt } from './ocean';
-import { channelAt } from './channel';
-import { channelWidth } from '../../../math/channels';
+import { evalSquareRim, type SquareState } from './contour';
 import { buildCatchmentSummary, lakeAt, sampleBaseTicks } from './catchment';
 import {
   assertTileInDomain,
@@ -25,7 +25,6 @@ import { NO_WATER_IN_BAND, waterDistances } from './shore';
 import {
   WATER_LAKE,
   WATER_NONE,
-  WATER_OCEAN,
   WATER_STREAM,
   type TerrainWork,
   type CatchmentSummary,
@@ -80,6 +79,8 @@ export type StreamBuffer = {
   mouth: Int32Array;
   axis: Int8Array;
   flow: Float64Array;
+  /** Signed bed clearance. Negative sections carry an authored surface through contours. */
+  depth: Int32Array;
 };
 type PaddedTile = {
   gaps?: Map<number, Gap>;
@@ -119,6 +120,26 @@ function hashOcean(
         add((z - ez0) * extent + x - ex0);
     }
   }
+}
+
+function hashReach(
+  c: Channel,
+  tile: SignedTile,
+  s: CatchmentSummary,
+  band: number,
+  add: (text: string) => void,
+) {
+  const { stations, mouth, flow } = c;
+  // A generated section's depth is already determined by its flow and the domain knots.
+  if (!c.axis) return add(JSON.stringify({ stations, mouth, flow }));
+  const side = s.tileBlocks,
+    reach = bankWidth(s) + Math.max(1, band);
+  const [x, z] = stations[0]!;
+  if (
+    !misses(x - tile.tx * side, stations[1]![0] - tile.tx * side, reach, side) &&
+    !misses(z - tile.tz * side, z - tile.tz * side, reach, side)
+  )
+    add(JSON.stringify(c));
 }
 
 const footprintFor = (
@@ -169,8 +190,7 @@ const footprintFor = (
       const i = gz * s.nx + gx;
       const lr = s.lakeRoot[i]!;
       if (lr >= 0) waterRoots.add(lr);
-      const offset = s.channels.offsets[i]!;
-      if (offset >= 0) h.addString(JSON.stringify(channelAt(s, s.channels.curves, offset)));
+      for (const c of s.channels.get(i) ?? []) hashReach(c, tile, s, band, h.addString);
       h.addInt(s.rawTicks[i]!);
       h.addInt(s.levelTicks[i]!);
       h.addInt(s.parent[i]!);
@@ -227,8 +247,7 @@ function stampStrip(
   width: number,
   move: number,
   level: number,
-  flowM2: number,
-  mouth: number,
+  { flow: flowM2, mouth, depth, axis: fixed }: Channel,
   axis: number,
 ) {
   const vertical = Math.abs(move) === 2;
@@ -246,23 +265,22 @@ function stampStrip(
     const last = Math.min(buffer.size - 1, move < 0 ? left : right);
     for (let k = first; k <= last; k++) {
       const i = vertical ? k * buffer.size + j : j * buffer.size + k;
-      if (level < buffer.level[i]! || (level === buffer.level[i]! && flowM2 > buffer.flow[i]!)) {
+      if (
+        fixed ||
+        (buffer.depth[i]! >= 0 &&
+          (level < buffer.level[i]! || (level === buffer.level[i]! && flowM2 > buffer.flow[i]!)))
+      ) {
+        buffer.depth[i] = fixed ? -depth : depth;
         buffer.level[i] = level;
         buffer.flow[i] = flowM2;
         buffer.mouth[i] = mouth;
-        buffer.axis[i] = axis;
+        buffer.axis[i] = fixed ?? axis;
       }
     }
   }
 }
 
-const stampSpan = (
-  buffer: StreamBuffer,
-  from: Station,
-  to: Station,
-  flowM2: number,
-  mouth: number,
-): void => {
+const stampSpan = (buffer: StreamBuffer, from: Station, to: Station, channel: Channel): void => {
   const { originX, originZ, stride } = buffer;
   const [x0, z0, x1, z1] = [
     floorDiv(from[0] - originX, stride),
@@ -279,11 +297,7 @@ const stampSpan = (
   const hw = Math.ceil(Math.max(from[3], to[3]) / (2 * stride));
   if (misses(x0, x1, hw, buffer.size) || misses(z0, z1, hw, buffer.size)) return;
   let prior = 0;
-  let x = x1,
-    z = z1,
-    err = dx - dz,
-    move = 0;
-  for (let step = total; step >= 0; step--) {
+  walkSpan(x0, z0, x1, z1, (x, z, step, move) => {
     const lv = total ? l0 - Math.floor(((l0 - l1) * step) / total) : l1;
     const width = Math.max(
       1,
@@ -296,33 +310,23 @@ const stampSpan = (
       width,
       prior === width ? move : 0,
       lv,
-      flowM2,
-      mouth,
+      channel,
       dx >= dz ? sx : 2 * sz,
     );
     prior = width;
-    const e2 = err * 2;
-    if (e2 > -dz && (e2 >= dx || dx >= dz)) {
-      err -= dz;
-      x -= sx;
-      move = -sx;
-    } else {
-      err += dx;
-      z -= sz;
-      move = -2 * sz;
-    }
-  }
+  });
 };
 
 export function stampChannel(
   buffer: StreamBuffer,
-  { stations, flow, mouth }: Channel,
+  channel: Channel,
   bank?: (a: Station, b: Station) => void,
 ) {
+  const { stations } = channel;
   for (let j = 1; j < stations.length; j++) {
     const a = stations[j - 1]!,
       b = stations[j]!;
-    stampSpan(buffer, a, b, flow, mouth);
+    stampSpan(buffer, a, b, channel);
     bank?.(a, b);
   }
 }
@@ -347,11 +351,11 @@ const rasterizeStreams = (
     mouth: new Int32Array(size * size),
     axis: new Int8Array(size * size),
     flow: new Float64Array(size * size),
+    depth: new Int32Array(size * size),
   };
   for (let gz = window.minGz; gz <= window.maxGz; gz++)
     for (let gx = window.minGx; gx <= window.maxGx; gx++) {
-      const offset = s.channels.offsets[gz * s.nx + gx]!;
-      if (offset >= 0) stampChannel(buffer, channelAt(s, s.channels.curves, offset));
+      for (const c of s.channels.get(gz * s.nx + gx) ?? []) stampChannel(buffer, c);
     }
   return buffer;
 };
@@ -390,86 +394,6 @@ const computeBanks = (streamLevel: Int32Array, size: number, reach: number) => {
     [fl, nf, ce, nc] = [nf, fl, nc, ce];
   }
   return { floor: fl, ceil: ce };
-};
-
-interface SquareState {
-  kind: WaterKind;
-  level: number;
-  root: number;
-  rim: number;
-}
-
-// The drainage grid still owns the half-tick lake contour and its bank.
-const lakeContour = (
-  s: CatchmentSummary,
-  gx: number,
-  gz: number,
-  u: number,
-  v: number,
-  out: SquareState,
-) => {
-  if (gx < 0 || gz < 0 || gx >= s.nx - 1 || gz >= s.nz - 1) return;
-  const a = gz * s.nx + gx,
-    b = a + s.nx;
-  let root = -1;
-  for (const c of [a, a + 1, b, b + 1]) {
-    if (s.lakeRoot[c]! >= 0) root = s.lakeRoot[c]!;
-  }
-  if (root < 0) return;
-  const level = s.levelTicks[root]!;
-  const S = s.stepBlocks;
-  const num =
-    s.rawTicks[a]! * (S - u) * (S - v) +
-    s.rawTicks[a + 1]! * u * (S - v) +
-    s.rawTicks[b]! * (S - u) * v +
-    s.rawTicks[b + 1]! * u * v;
-  if (num * 2 < (level * 2 - 1) * S * S) {
-    out.kind = WATER_LAKE;
-    out.level = level;
-    out.root = root;
-  } else out.rim = Math.max(level, out.rim);
-};
-
-export const evalSquareRim = (
-  s: CatchmentSummary,
-  wx: number,
-  wz: number,
-  out: SquareState,
-  ground: (x: number, z: number) => number,
-): void => {
-  const { ocean, tileBlocks: side, stepBlocks: step } = s;
-  const x = wx - s.originX,
-    z = wz - s.originZ;
-  out.kind = WATER_NONE;
-  out.level = 0;
-  out.root = -1;
-  out.rim = -INF;
-  if (x < 0 || z < 0 || x >= ocean.width || z >= ocean.depth) {
-    if (ground(wx, wz) < ocean.level) out.kind = WATER_OCEAN;
-    out.level = ocean.level;
-    return;
-  }
-  if (oceanAt(ocean, side, x, z)) {
-    out.kind = WATER_OCEAN;
-    out.level = ocean.level;
-    return;
-  }
-  if (
-    oceanAt(ocean, side, x - 1, z) ||
-    oceanAt(ocean, side, x + 1, z) ||
-    oceanAt(ocean, side, x, z - 1) ||
-    oceanAt(ocean, side, x, z + 1)
-  )
-    out.rim = ocean.level;
-  if (!s.lakes.length) return;
-  const gx = floorDiv(x, step),
-    gz = floorDiv(z, step);
-  for (let iz = gz - (z % step === 0 ? 1 : 0); iz <= gz; iz++) {
-    for (let ix = gx - (x % step === 0 ? 1 : 0); ix <= gx; ix++) {
-      lakeContour(s, ix, iz, x - ix * step, z - iz * step, out);
-      if (out.kind !== WATER_NONE) return;
-    }
-  }
 };
 
 /** A square of samples: `margin` of them on every side of the `side` that are wanted. */
@@ -524,7 +448,29 @@ function bankSampler(
   };
 }
 
-/** Assigns one sample of a padded square from lake/sea contours first, then rasterized streams, else base ground clamped between the lake rim and 1-tick/block bank bounds. */
+// A receiving sea or lake keeps its identity. Along the approach an authored
+// section fixes the local surface, even inside a coarse lake contour.
+function waterAt(
+  buffer: StreamBuffer,
+  i: number,
+  square: SquareState,
+  terrain: NormalizedTerrain,
+  x: number,
+  z: number,
+): WaterSpan | undefined {
+  const { kind, level, root } = square;
+  const s = buffer.summary;
+  if (kind !== WATER_NONE && (buffer.depth[i]! >= 0 || buffer.level[i] === level))
+    return { kind, level, root, flow: root < 0 ? 0 : s.flowM2[root]! };
+  if (buffer.level[i]! < INF && !dryAt(terrain, x, z, s.seed))
+    return {
+      kind: WATER_STREAM,
+      root: buffer.mouth[i]!,
+      level: buffer.level[i]!,
+      flow: buffer.flow[i]!,
+    };
+}
+
 const paddedColumns = (
   s: CatchmentSummary,
   terrain: NormalizedTerrain,
@@ -563,21 +509,17 @@ const paddedColumns = (
     work?.charge(1);
     const base = sampleBaseTicks(wx, wz, s.seed, terrain, edits, column ?? stride, work);
     contour(s, wx, wz, square, () => base);
-    if (square.kind === WATER_OCEAN || square.kind === WATER_LAKE) {
-      out.heights[pi] = Math.min(base, square.level - 1);
-      out.waterKinds[pi] = square.kind;
-      out.waterLevels[pi] = square.level;
-      out.flows[pi] = square.root >= 0 ? s.flowM2[square.root]! : 0;
-      out.waterRoots[pi] = square.root;
-    } else if (buffer.level[bi]! < INF && !dryAt(terrain, wx, wz, s.seed)) {
-      const fl = buffer.flow[bi]!;
-      const lv = buffer.level[bi]!;
-      out.heights[pi] = lv - Math.ceil(Math.sqrt(channelWidth(s, fl)));
-      out.waterKinds[pi] = WATER_STREAM;
-      out.waterLevels[pi] = lv;
-      out.flows[pi] = fl;
-      out.waterRoots[pi] = buffer.mouth[bi]!;
-      out.streamAxis[pi] = buffer.axis[bi]!;
+    const water = waterAt(buffer, bi, square, terrain, wx, wz);
+    if (water) {
+      const depth = buffer.depth[bi]!;
+      if (water.kind === WATER_STREAM) {
+        out.heights[pi] = water.level - Math.abs(depth);
+        out.streamAxis[pi] = buffer.axis[bi]!;
+      } else out.heights[pi] = Math.min(base, water.level + Math.min(-1, depth));
+      out.waterKinds[pi] = water.kind;
+      out.waterLevels[pi] = water.level;
+      out.flows[pi] = water.flow;
+      out.waterRoots[pi] = water.root;
     } else {
       const h = bank(out, pi, bi, wx, wz, base, square.rim);
       out.heights[pi] = h;
@@ -774,16 +716,7 @@ function waterSampler(
   const ground = (x: number, z: number) => sampleBaseTicks(x, z, s.seed, terrain, edits);
   return (x: number, z: number): WaterSpan | undefined => {
     evalSquareRim(s, x, z, square, ground);
-    const { kind, level, root } = square;
-    if (kind !== WATER_NONE) return { kind, level, root, flow: root < 0 ? 0 : s.flowM2[root]! };
-    const i = (z - oz) * size + x - ox;
-    if (streams.level[i]! < INF && !dryAt(terrain, x, z, s.seed))
-      return {
-        kind: WATER_STREAM,
-        root: streams.mouth[i]!,
-        level: streams.level[i]!,
-        flow: streams.flow[i]!,
-      };
+    return waterAt(streams, (z - oz) * size + x - ox, square, terrain, x, z);
   };
 }
 

@@ -43,7 +43,10 @@ const waterKindsOf = ({ spec, summary, field }: ReturnType<typeof resolveTerrain
   const found: [number, boolean][] = [
     [WATER_OCEAN, lowest < terrain.seaLevelTicks || summary.isSea.some((sea) => sea === 1)],
     [WATER_LAKE, summary.lakes.length > 0],
-    [WATER_STREAM, summary.flowM2.some((flow) => flow >= STREAM_FLOW_THRESHOLD_M2)],
+    [
+      WATER_STREAM,
+      !!spec.rivers?.length || summary.flowM2.some((flow) => flow >= STREAM_FLOW_THRESHOLD_M2),
+    ],
   ];
   const profiles = profilesOf(field.fills);
   return [
@@ -138,7 +141,7 @@ function planExterior(input: RegionalInput, domain: WorldTerrain, shore: number)
     0,
     0,
     0,
-    (33 + (rivers.rings.length ? 128 : 0)) * padded ** 2 + 22 * side ** 2,
+    (37 + (rivers.rings.length ? 128 : 0)) * padded ** 2 + 22 * side ** 2,
   );
   return { rootLevel, rivers };
 }

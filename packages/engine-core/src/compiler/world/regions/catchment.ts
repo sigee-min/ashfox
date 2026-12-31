@@ -14,6 +14,7 @@ import {
   MAX_NODE_DIM,
   type TerrainWork,
   type CatchmentSummary,
+  type DrainageGrid,
   type LakeSummary,
   type NormalizedTerrain,
   type RegionEdit,
@@ -189,10 +190,7 @@ const drain = (grid: FloodGrid, order: Int32Array, drained: Uint8Array, seaTicks
   }
 };
 
-export const lakeAt = (
-  summary: Omit<CatchmentSummary, 'channels' | 'channelReach'>,
-  rootIndex: number,
-): LakeSummary => {
+export const lakeAt = (summary: DrainageGrid, rootIndex: number): LakeSummary => {
   const rx = summary.originX + (rootIndex % summary.nx) * summary.stepBlocks;
   const rz = summary.originZ + ((rootIndex / summary.nx) | 0) * summary.stepBlocks;
   return Object.freeze({
@@ -225,7 +223,7 @@ export const buildCatchmentSummary = (
   const nx = Math.ceil(spanX / stepBlocks) + 1;
   const nz = Math.ceil(spanZ / stepBlocks) + 1;
   const count = nx * nz;
-  // Flood grid, order, mouths, flow, offsets and temporary drainage arrays.
+  // Flood grid, order, mouths, flow and temporary drainage arrays.
   work?.charge(count, 0, 48 * count);
   const grid: FloodGrid = {
     nx,
@@ -308,11 +306,8 @@ export const buildCatchmentSummary = (
     flowM2,
     lakes: [] as readonly LakeSummary[],
   };
-  return Object.freeze({
-    ...base,
-    ...streams(base, terrain, work),
-    lakes: Object.freeze([...roots].sort((a, b) => a - b).map((r) => lakeAt(base, r))),
-  });
+  base.lakes = Object.freeze([...roots].sort((a, b) => a - b).map((r) => lakeAt(base, r)));
+  return Object.freeze({ ...base, ...streams(base, terrain, work) });
 };
 export function sampleBaseTicks(
   x: number,

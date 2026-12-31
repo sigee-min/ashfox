@@ -213,8 +213,7 @@ place skywalk {
   0.25~128m 범위에서 앞 값 이상인 값 세 개를 씁니다. 상류 집수 면적의 제곱근이 64, 512,
   1024m일 때의 폭을 선형 보간하고 그 뒤에는 하구 폭을 유지합니다. 칸 단위로 표시하며
   굽이와 합류점에서는 단면이 더 넓어질 수 있습니다. 물길은 다른 물길과의 여유 공간 안에서
-  휘어집니다. 강폭은 굽이를 따라 달라지고 바다로 나가는 곳에서 넓어집니다. 합류점과
-  호수 출구, 하구의 위치는 배수망에서 정한 대로 유지합니다.
+  휘어집니다. 강폭은 굽이를 따라 달라지고 바다로 나가는 곳에서 넓어집니다. 이 폭은 자동으로 생성한 하천에 적용됩니다.
 - `profile = spine`은 뾰족한 능선에서 양쪽으로 이차 곡선을 따라 낮아집니다. 소스를 겹쳐 축을
   이어 지맥을 만들고 음수 높이로 골짜기를 팝니다. `profile = scarp`에서 `width`는 절벽의
   아래끝부터 위끝까지의 폭입니다. 동쪽으로 향하는 축에서 높이 변화량이 양수이면 남쪽이
@@ -245,6 +244,60 @@ place skywalk {
   양의 단차 `terrace`와 0 이상 단차 미만인 시작 높이 `phase`로 계단을 만듭니다.
   둘 다 반 블록 단위입니다. 밀도를 먼저 섞은 뒤 반 블록마다 채울지 정합니다.
   드러난 각 층의 윗면에서 지표와 흙층이 새로 시작합니다.
+
+#### 강의 물길 지정하기
+
+지형이나 모듈에서 내보내는 `terrain_source`에 월드 안에서 고유한 이름으로 강을 선언합니다.
+하류 방향으로 소스 기준 X와 Z 좌표를 2~16쌍 씁니다. `levels`에는 각 지점의 절대 수면
+높이를 미터로 씁니다. 소스의 기준 높이와 배치 위치는 수면 높이에 더하지 않습니다.
+높이는 같거나 낮아져야 합니다. 두 지점 사이의 직선 거리에 비례해 높이를 구한 뒤
+반 블록 단위로 반올림합니다. 대각선 구간에서도 물이 든 칸이 면으로 이어집니다.
+
+전체 폭 `width`와 최소 수심 `depth`는 미터 단위의 양수입니다. 폭은 한 칸 이상으로
+반올림하고 수심은 각 칸의 수면에서 아래로 반 블록 단위로 올림합니다.
+`water_depth` 지표 규칙은 이 수심을 읽습니다. 강둑은 주변 지형으로 점차 이어집니다.
+
+`outlet = sea` 또는 `outlet = lake`를 쓰면 끝 칸에 이미 마지막 수면 높이와 같은 바다나
+호수가 있어야 합니다. `outlet = river`를 쓰면 `receiver`에 합류할 강의 이름을 쓰고 그 강에
+물이 있는 칸에서 같은 높이로 끝냅니다. 아래 예에서는 서쪽 지류가 높이 4m에서 본류와
+만납니다. 물길은 월드 안에 두고 배수 제외 구역과 교차, 순환을 피합니다.
+
+```ashfox
+ashfox 1
+world valley {
+  import "std/world/terrain/landscapes" as land;
+  seed = 7; block = 1m;
+  eye_above = 180m; travel = (256m, 256m); projection_scale = 1200;
+  terrain plain {
+    preset = land.open_plain; size = (256m, 256m);
+    river main {
+      axis_x = [-17b, 9b, -13b, 22b, 11b];
+      axis_z = [-83b, -37b, 5b, 51b, 97b];
+      levels = [8m, 6m, 4m, 2m, 0m];
+      width = 4m; depth = 1m; outlet = sea;
+    }
+    river west {
+      axis_x = [-60b, -13b]; axis_z = [-12b, 5b];
+      levels = [6m, 4m]; width = 3m; depth = 1m;
+      outlet = river; receiver = main;
+    }
+  }
+  terrain slope {
+    preset = land.open_plain; size = (256m, 256m);
+    at = (0m, 2m, 0m); frame = world; priority = 12;
+    axis_x = [-17b, 9b, -13b, 22b, 11b];
+    axis_z = [-83b, -37b, 5b, 51b, 97b];
+    width = [32b, 35b, 41b, 48b, 54b];
+    relief = [-3b, -5b, -7b, -9b, -12b];
+    falloff = [1, 1, 1, 1, 1];
+  }
+  terrain coast {
+    preset = land.open_plain; size = (256m, 30m);
+    at = (0m, -12m, 113m); frame = world; priority = 16;
+  }
+  preview map { at = (0m, 156m, 100m); target = (0m, 4m, 0m); }
+}
+```
 
 #### 드러난 지표 바꾸기
 
@@ -295,7 +348,7 @@ world shelf {
 #### 모듈의 지형 소스
 
 파일 하나는 UTF-16 코드 단위 20,000개까지 담습니다. 모듈은 `export terrain_source`로 월드의
-지형을 담을 수 있습니다. 본문은 `cover`, `volume`과 `district` 블록을 포함한 `terrain` 블록과 같지만
+지형을 담을 수 있습니다. 본문은 `river`, `cover`, `volume`과 `district` 블록을 포함한 `terrain` 블록과 같지만
 `priority`는 쓰지 않습니다. 월드의 행은 `source`로 하나를 가져옵니다.
 
 `assets/module/shapes.ashfox`는 지형 두 개를 이름 붙여 담습니다.
