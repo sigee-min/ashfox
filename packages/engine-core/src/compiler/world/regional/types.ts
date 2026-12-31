@@ -20,7 +20,13 @@ import type {
 } from '../../../project/world/intent';
 import type { AccessFailureReason, CardinalDir, WalkCell, WalkSurfaceKind } from '../access';
 import type { Band, Bounds2, QuarterTurn, SurfaceKind } from '../frontage';
-import type { CatchmentSummary, RegionGround, RegionTerrainSpec, SignedTile } from '../regions';
+import type {
+  riversBeyond,
+  CatchmentSummary,
+  RegionGround,
+  RegionTerrainSpec,
+  SignedTile,
+} from '../regions';
 import type { StructureGrid } from '../../structure/contract';
 
 export type StructureShapeGrid = Pick<
@@ -291,6 +297,10 @@ export interface RegionalPlan {
   readonly seed: number;
   readonly terrain: RegionTerrainSpec;
   readonly summary: CatchmentSummary;
+  readonly exterior?: {
+    readonly rootLevel: number;
+    readonly rivers: ReturnType<typeof riversBeyond>;
+  };
   readonly surfaces: readonly PlanSurface[];
   readonly ground: PlanGround;
   /** What the author should hear about; none of it stops the build. */

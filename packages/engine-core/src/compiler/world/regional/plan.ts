@@ -1,6 +1,7 @@
 /** The macro plan of a world: its terrain, surfaces and every zone, solved once. */
 import {
   normalizeTerrain,
+  riversBeyond,
   STREAM_FLOW_THRESHOLD_M2,
   WATER_LAKE,
   WATER_OCEAN,
@@ -13,7 +14,7 @@ import { planGround } from './columns';
 import { planFlights, type Flyer } from './flights';
 import { contentOf } from './lookup';
 import { planStart } from './startView';
-import { resolveTerrain } from './terrain';
+import { resolveTerrain, type WorldTerrain } from './terrain';
 import { indexTiles } from './tiles';
 import {
   RegionalFailure,
@@ -92,6 +93,56 @@ export function structureSources({ intent, packs }: RegionalInput) {
   );
 }
 
+/** The declaration in metres. The world block is read before its `block`, in millimetres. */
+export const declaredOf = ({ intent }: RegionalInput) => ({
+  above: intent.eye_above! / 1000,
+  width: intent.travel![0] / 1000,
+  depth: intent.travel![1] / 1000,
+});
+
+/** How far from the terrain centre the ground has to go on, in blocks, for a covered world. */
+function planExterior(input: RegionalInput, domain: WorldTerrain, shore: number) {
+  // Scene resolution diagnoses incomplete declarations with the resolved haze.
+  if (!input.intent.travel) return;
+  const terrain = normalizeTerrain(domain.spec);
+  const { baseElevationTicks: base, reliefTicks: relief, seaLevelTicks: sea } = terrain;
+  const ridges = terrain.landforms.filter((landform) => landform.kind === 'ridge');
+  // Ridges that share a column have discs that meet, so no column rises above this.
+  const ridge = Math.max(
+    0,
+    ...ridges.map((one) =>
+      ridges
+        .filter((o) => Math.hypot(o.x - one.x, o.z - one.z) < o.radiusBlocks + one.radiusBlocks)
+        .reduce((sum, o) => sum + o.deltaTicks, 0),
+    ),
+  );
+  const top = Math.max(sea, base + relief + ridge, domain.field.top) / 2;
+  // Beyond the landforms the ground is the base and its relief, and water lies at the sea or above.
+  const far = Math.min(sea, base - relief) / 2;
+  const { above, width, depth } = declaredOf(input);
+  const rise = top + above / terrain.blockMeters - far;
+  const travel = Math.max(width, depth) / 2 / terrain.blockMeters;
+  const features = terrain.landforms.map(
+    (l) => Math.max(Math.abs(l.x), Math.abs(l.z)) + l.radiusBlocks,
+  );
+  const reach = Math.max(travel + input.intent.projection_scale! * rise, ...features);
+  const { minTx, maxTx, minTz, maxTz, tileBlocks } = terrain;
+  const rootLevel = Math.ceil(
+    Math.log2(Math.max(-minTx, maxTx, -minTz, maxTz, reach / tileBlocks)),
+  );
+  const rivers = riversBeyond(terrain, domain.summary, 2 ** rootLevel * tileBlocks, domain.work);
+  // One padded raster and bank pass at a time. Exterior bank sections share this window.
+  const side = tileBlocks + 2 * Math.max(1, shore);
+  const padded = side + 2 * Math.ceil(6 / terrain.blockMeters);
+  domain.work.charge(
+    0,
+    0,
+    0,
+    (33 + (rivers.rings.length ? 128 : 0)) * padded ** 2 + 22 * side ** 2,
+  );
+  return { rootLevel, rivers };
+}
+
 export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
   try {
     const terrain = resolveTerrain(input.intent, input.packs);
@@ -120,6 +171,7 @@ export const planRegionalWorld = (input: RegionalInput): RegionalResult => {
       terrain: terrain.spec,
       field: { ...terrain.field, ...factsOf(input) },
       summary: terrain.summary,
+      exterior: planExterior(input, terrain, ground.shoreBlocks),
       ground,
       surfaces: scaledPlants(surfaces, input.floraDensity),
       zones,

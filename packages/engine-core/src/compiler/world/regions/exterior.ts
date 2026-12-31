@@ -8,7 +8,6 @@
  * gives no straight channel. Samples every `stride` blocks.
  */
 import { projectSegment } from '../../../math/terrainAxis';
-import { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import { binSpan, CHANNEL_SIZE, channelAt, curveChannels, type Reach } from './channel';
 import { CREST_WIDTH, openGap, rimReach } from './fields';
 import { sampleBaseTicks } from './catchment';
@@ -27,6 +26,7 @@ import {
   STREAM_FLOW_THRESHOLD_M2,
   WATER_NONE,
   WATER_OCEAN,
+  type TerrainWork,
   type CatchmentSummary,
   type Station,
   type NormalizedTerrain,
@@ -64,11 +64,12 @@ function* river(
   s: CatchmentSummary,
   reach: number,
   mouth: number,
+  work?: TerrainWork,
 ): Generator<Reach> {
   const S = s.stepBlocks;
 
   const raw = (gx: number, gz: number) =>
-    sampleBaseTicks(s.originX + gx * S, s.originZ + gz * S, s.seed, terrain, []);
+    sampleBaseTicks(s.originX + gx * S, s.originZ + gz * S, s.seed, terrain, [], 1, work);
   const point = (gx: number, gz: number, level: number, sea = false) => ({
     x: s.originX + gx * S,
     z: s.originZ + gz * S,
@@ -84,6 +85,7 @@ function* river(
     let best: readonly [number, number, number, number] | undefined;
     for (const [dx, dz] of AROUND) {
       if (outside(s, gx + dx, gz + dz) !== out) continue;
+      work?.charge(1);
       const height = raw(gx + dx, gz + dz);
       const draw = hashCoords(s.seed, gx + dx, gz + dz, 3);
       if (!best || height < best[2] || (height === best[2] && draw < best[3])) {
@@ -99,17 +101,21 @@ function* river(
   }
 }
 
-const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: number) => {
+export const riversBeyond = (
+  terrain: NormalizedTerrain,
+  s: CatchmentSummary,
+  reach: number,
+  work?: TerrainWork,
+) => {
   // Every river advances one ring per step. A knot needs the incident
   // reaches (one ring) and their neighbouring clearance bins (two spans).
   // Keep that much on either side and emit the middle band in ring order.
-  const rivers = mouths(s).map((mouth) => river(terrain, s, reach, mouth));
+  const rivers = mouths(s).map((mouth) => river(terrain, s, reach, mouth, work));
   const depth = 1 + Math.ceil((2 * binSpan(s)) / s.stepBlocks);
-  const offsets = new GrowableUint32();
-  const data = new GrowableFloat64();
-  offsets.push(0);
+  const rings: Float64Array[] = [];
   function band() {
     const rows: Reach[] = [];
+    const ends: number[] = [];
     for (let i = 0; i < depth; i++) {
       const start = rows.length;
       for (const stream of rivers) {
@@ -117,28 +123,34 @@ const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: nu
         if (!step.done) rows.push(step.value);
       }
       if (start === rows.length) break;
-      offsets.push(offsets.at(offsets.length - 1) + (rows.length - start) * CHANNEL_SIZE);
+      ends.push(rows.length * CHANNEL_SIZE);
     }
-    return rows;
+    return { rows, ends };
   }
   let before: Reach[] = [],
     current = band(),
     channelReach = 0;
-  while (current.length) {
+  while (current.rows.length) {
     const after = band();
-    const width = curveChannels(
+    work?.charge(0, 0, current.ends.length * 128);
+    const bandCurves = curveChannels(
       s,
-      before.concat(current, after),
+      before.concat(current.rows, after.rows),
       terrain,
-      data,
+      work,
       before.length,
-      before.length + current.length,
+      before.length + current.rows.length,
     );
-    channelReach = Math.max(width, channelReach);
-    before = current;
+    channelReach = Math.max(bandCurves.channelReach, channelReach);
+    let start = 0;
+    for (const end of current.ends) {
+      rings.push(bandCurves.curves.subarray(start, end));
+      start = end;
+    }
+    before = current.rows;
     current = after;
   }
-  return { stations: data.subarray(), offsets: offsets.subarray(), channelReach };
+  return { rings, channelReach };
 };
 
 // The rock follows the nearest part of the wetted route. Projecting along
@@ -205,16 +217,18 @@ const stampRivers = (
     z + span - s.originZ - (s.nz - 1) * step,
   );
   const first = Math.max(0, Math.ceil((far - span - reach) / step) - 1);
-  const last = Math.min(rivers.offsets.length - 2, Math.floor((far + reach) / step));
-  for (let i = first; i <= last; i++)
-    for (let offset = rivers.offsets[i]!; offset < rivers.offsets[i + 1]!; offset += CHANNEL_SIZE) {
-      const ax = rivers.stations[offset + 2]!,
-        az = rivers.stations[offset + 3]!;
+  const last = Math.min(rivers.rings.length - 1, Math.floor((far + reach) / step));
+  for (let i = first; i <= last; i++) {
+    const ringData = rivers.rings[i]!;
+    for (let offset = 0; offset < ringData.length; offset += CHANNEL_SIZE) {
+      const ax = ringData[offset]!,
+        az = ringData[offset + 1]!;
       if (Math.max(x - ax, z - az, ax - x - span, az - z - span) > reach + 2 * step) continue;
-      stampChannel(buffer, channelAt(rivers.stations, offset), (a, b) =>
+      stampChannel(buffer, channelAt(s, ringData, offset), (a, b) =>
         projectBank(sections, buffer, a, b, reach, ring),
       );
     }
+  }
   return sections;
 };
 
@@ -238,8 +252,11 @@ const contourOf =
  * width; each column is read at the middle of the blocks it stands for. The columns drawn from a
  * sample stand `column` blocks apart, and its ground holds no noise finer than two of them.
  */
-export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: number) => {
-  const rivers = riversBeyond(terrain, s, reach);
+export const exteriorSampler = (
+  terrain: NormalizedTerrain,
+  s: CatchmentSummary,
+  rivers: ReturnType<typeof riversBeyond>,
+) => {
   const side = terrain.tileBlocks;
   const paddedAtScale = (
     minX: number,

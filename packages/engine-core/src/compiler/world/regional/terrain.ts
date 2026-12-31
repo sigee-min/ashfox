@@ -33,6 +33,7 @@ import { RegionalFailure, type RegionalPack } from './types';
 export const NO_EDITS: RegionRevision = Object.freeze({ number: 0, edits: [] });
 
 export interface WorldTerrain {
+  readonly work: FieldWork;
   readonly field: TerrainField;
   readonly seed: number;
   readonly spec: RegionTerrainSpec;
@@ -307,6 +308,7 @@ export const resolveTerrain = (
     projectTerrain(field, intent.blocksPerTile)?.runs,
   );
   return {
+    work,
     field: { ...field, fills },
     seed: intent.seed,
     spec,

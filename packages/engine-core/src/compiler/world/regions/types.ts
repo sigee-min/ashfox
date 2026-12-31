@@ -18,6 +18,10 @@ export const WATER_OCEAN = 3;
 export type WaterKind =
   typeof WATER_NONE | typeof WATER_STREAM | typeof WATER_LAKE | typeof WATER_OCEAN;
 
+export interface TerrainWork {
+  charge(steps: number, ticks?: number, bytes?: number, scratch?: number): void;
+}
+
 export interface SignedTile {
   readonly tx: number;
   readonly tz: number;
@@ -152,7 +156,7 @@ export type Channel = { flow: number; mouth: number; stations: Station[] };
 export interface CatchmentSummary {
   readonly riverWidths: readonly number[];
   readonly blockMeters: number;
-  readonly channels: { offsets: Int32Array; stations: Float64Array };
+  readonly channels: { offsets: Int32Array; curves: Float64Array };
   readonly channelReach: number;
   readonly seed: number;
   readonly terrainId: string;

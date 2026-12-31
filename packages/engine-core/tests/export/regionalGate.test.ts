@@ -316,7 +316,7 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
       landforms: [],
     };
     const summary = buildCatchmentSummary(plan.seed, normalizeTerrain(terrain), []);
-    const flat = exteriorOf({ ...plan, terrain, summary }, context, 512);
+    const flat = exteriorOf({ ...plan, terrain, summary }, context);
     const input = cutLeaf([-2, -4], flat.slice, context);
     const tile = delivery.runRegionalJob(
       { kind: 'leaf', input },
@@ -334,11 +334,7 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
   const terrain = normalizeTerrain(spec);
   const [side, cell, bm] = [terrain.tileBlocks, 2 ** 9, terrain.blockMeters];
   const floor = -912;
-  const ring = exteriorOf(
-    { ...plan, terrain: spec, field: { ...plan.field, floor } },
-    context,
-    2 * side * cell,
-  );
+  const ring = exteriorOf({ ...plan, terrain: spec, field: { ...plan.field, floor } }, context);
   // A cliff with one half-block of soil and partial bricks at both ends.
   const input = { ...cutLeaf([0, 0], ring.slice, context), bare: false };
   const { ground, pad, lip, soil, rock, surface } = input.columns;

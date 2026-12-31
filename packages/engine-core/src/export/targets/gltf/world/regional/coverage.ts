@@ -14,18 +14,12 @@ import type {
   RegionalInput,
   RegionalPlan,
 } from '../../../../../compiler/world/regional';
+import { declaredOf } from '../../../../../compiler/world/regional/plan';
 import { projectTerrain } from '../../../../../compiler/world/regional/volume';
 import { normalizeTerrain, sampleBaseTicks } from '../../../../../compiler/world/regions';
 import { EYE_METRES, type ResolvedRegionalScene } from './scene';
 
 const metres = (value: number) => `${Math.round(value * 10) / 10}m`;
-
-/** The declaration in metres. The world block is read before its `block`, in millimetres. */
-const declaredOf = ({ intent }: RegionalInput) => ({
-  above: intent.eye_above! / 1000,
-  width: intent.travel![0] / 1000,
-  depth: intent.travel![1] / 1000,
-});
 
 /** Why a declared view is not covered, or nothing when it is. */
 const viewProblem = (
@@ -107,30 +101,4 @@ export const coverageRefusal = (
     return tooSmall(`${who} above the ground, over eye_above = ${metres(above)}.`);
   }
   return undefined;
-};
-
-/** How far from the terrain centre the ground has to go on, in blocks, for a covered world. */
-export const coverageReach = (input: RegionalInput, plan: RegionalPlan): number => {
-  const terrain = normalizeTerrain(plan.terrain);
-  const { baseElevationTicks: base, reliefTicks: relief, seaLevelTicks: sea } = terrain;
-  const ridges = terrain.landforms.filter((landform) => landform.kind === 'ridge');
-  // Ridges that share a column have discs that meet, so no column rises above this.
-  const ridge = Math.max(
-    0,
-    ...ridges.map((one) =>
-      ridges
-        .filter((o) => Math.hypot(o.x - one.x, o.z - one.z) < o.radiusBlocks + one.radiusBlocks)
-        .reduce((sum, o) => sum + o.deltaTicks, 0),
-    ),
-  );
-  const top = Math.max(sea, base + relief + ridge, plan.field.top) / 2;
-  // Beyond the landforms the ground is the base and its relief, and water lies at the sea or above.
-  const far = Math.min(sea, base - relief) / 2;
-  const { above, width, depth } = declaredOf(input);
-  const rise = top + above / terrain.blockMeters - far;
-  const travel = Math.max(width, depth) / 2 / terrain.blockMeters;
-  const features = terrain.landforms.map(
-    (l) => Math.max(Math.abs(l.x), Math.abs(l.z)) + l.radiusBlocks,
-  );
-  return Math.max(travel + input.intent.projection_scale! * rise, ...features);
 };

@@ -40,11 +40,15 @@ export class FieldWork {
     for (const { preset, profile } of sources)
       this.charge(1 + preset.landforms.length + profile.axis.length);
   }
-  charge(steps: number, ticks = 0, bytes = 0) {
+  charge(steps: number, ticks = 0, bytes = 0, scratch = 0) {
     this.remaining -= steps;
     this.ticks -= ticks;
     this.bytes -= bytes;
-    if (![this.remaining, this.ticks, this.bytes].every((n) => Number.isSafeInteger(n) && n >= 0))
+    if (
+      ![this.remaining, this.ticks, this.bytes - scratch].every(
+        (n) => Number.isSafeInteger(n) && n >= 0,
+      )
+    )
       this.refuse();
   }
   retain(spans: readonly Run[]) {
@@ -477,8 +481,8 @@ function layersOf(
   if (!binLayers(spec, bins, side)) return;
   const domain = normalizeTerrain(spec);
   return (x: number, z: number, top: number) => {
-    const samples = contributors(sources, x, z, seed);
-    bins.work.charge(sources.length + samples.length ** 2);
+    const samples = contributors(sources, x, z, seed, bins.work);
+    bins.work.charge(samples.length ** 2);
     if (!samples.some((s) => s.gap || s.source.altitude || s.source.depth)) return [];
     const cuts = new Set([floor, 32767]);
     for (const s of samples) {
@@ -541,9 +545,18 @@ export function terrainField(
   const layers = layersOf(spec, seed, floor, bins, side);
   for (const [key, { stamps, bounds }] of bins.map) {
     const probes = stamps.reduce((n, s) => n + 1 + s.edges.length, 0);
-    work.charge((side + 2) ** 2 + side * side * probes);
+    work.charge(side * side * probes);
     const [tx, tz] = key.split(',').map(Number) as [number, number];
-    const tile = region(seed, spec, { tx, tz }, { number: 0, edits: [] }, summary);
+    const tile = region(
+      seed,
+      spec,
+      { tx, tz },
+      { number: 0, edits: [] },
+      summary,
+      0,
+      undefined,
+      work,
+    );
     const rows = new Map<number, readonly Run[]>();
     const guards = stamps.filter((s) => s.volume.op === 'protect');
     if (guards.length) protectedRock.set(key, guards);

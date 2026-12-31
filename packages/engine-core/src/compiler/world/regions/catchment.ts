@@ -11,6 +11,7 @@ import { dryAt, blendHeight, contributors, presetTicks } from './fields';
 import { formatId, tileOfBlock } from './coords';
 import {
   MAX_NODE_DIM,
+  type TerrainWork,
   type CatchmentSummary,
   type LakeSummary,
   type NormalizedTerrain,
@@ -207,7 +208,7 @@ export const buildCatchmentSummary = (
   seed: number,
   terrain: NormalizedTerrain,
   edits: readonly RegionEdit[],
-  work?: { charge(steps: number, ticks: number, bytes: number): void },
+  work?: TerrainWork,
 ): CatchmentSummary => {
   const originX = terrain.minTx * terrain.tileBlocks;
   const originZ = terrain.minTz * terrain.tileBlocks;
@@ -224,11 +225,7 @@ export const buildCatchmentSummary = (
   const nz = Math.ceil(spanZ / stepBlocks) + 1;
   const count = nx * nz;
   // Flood grid, order, mouths, flow, offsets and temporary drainage arrays.
-  // One padded stream raster and bank pass are live at a time. Gully
-  // incision samples neighbours in place and has no separate grid.
-  const side = terrain.tileBlocks + 2;
-  const padded = side + 2 * Math.ceil(6 / terrain.blockMeters);
-  work?.charge(count, 0, 48 * count + 33 * padded ** 2 + 22 * side ** 2);
+  work?.charge(count, 0, 48 * count);
   const grid: FloodGrid = {
     nx,
     nz,
@@ -250,6 +247,8 @@ export const buildCatchmentSummary = (
         seed,
         terrain,
         edits,
+        1,
+        work,
       );
     }
   }
@@ -314,11 +313,12 @@ export function sampleBaseTicks(
   terrain: NormalizedTerrain,
   edits: readonly RegionEdit[],
   step = 1,
+  work?: TerrainWork,
 ) {
   let h = presetTicks(x, z, seed, terrain, step);
   if (terrain.sources?.length)
     h = Math.round(
-      blendHeight(h, contributors(terrain.sources, x, z, seed), terrain.seaLevelTicks),
+      blendHeight(h, contributors(terrain.sources, x, z, seed, work), terrain.seaLevelTicks),
     );
   for (const e of edits) {
     if (e.deltaTicks === 0) continue;

@@ -1,7 +1,7 @@
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import { nearestSection } from '../../../math/terrainMask';
 import { fbm2d, valueNoise2d } from '../../../math/noise';
-import type { NormalizedTerrain, TerrainSource } from './types';
+import type { NormalizedTerrain, TerrainWork, TerrainSource } from './types';
 
 const CLIMATE_PERIOD = 96;
 const NOISE_SCALE = 1 / 128;
@@ -242,7 +242,7 @@ export function openGap(
 // One simultaneous step. Each edge reserves at most one quarter of its
 // donor's cover and one eighth of the excess drop. Even four incoming
 // transfers cannot overshoot the highest donor. The halo is one cell.
-function weather(s: TerrainSource, x: number, z: number, seed: number) {
+function weather(s: TerrainSource, x: number, z: number, seed: number, work?: TerrainWork) {
   const cell = geology(s, x, z, seed);
   if (!s.profile.erosion && !cell.gap) return cell;
   const adjacent = [];
@@ -251,6 +251,7 @@ function weather(s: TerrainSource, x: number, z: number, seed: number) {
     const u = x + dx,
       v = z + dz;
     if (!influence(s, u, v, seed)) continue;
+    work?.charge(1);
     const other = geology(s, u, v, seed);
     if (cell.gap)
       adjacent.push({
@@ -309,12 +310,14 @@ export function contributors(
   x: number,
   z: number,
   seed: number,
+  work?: TerrainWork,
 ) {
+  work?.charge(sources.length);
   const samples = [];
   for (const source of sources) {
     const fade = influence(source, x, z, seed);
     if (!fade) continue;
-    const cell = weather(source, x, z, seed);
+    const cell = weather(source, x, z, seed, work);
     const { terrace, phase } = source;
     const raw = surface(cell);
     const level = (h: number) =>

@@ -46,7 +46,6 @@ import {
 import { buildContext } from './context';
 import { planVoxelFaces, voxelStructure } from './voxelStructure';
 import { blockLights, fromPivot } from './designs';
-import { coverageReach } from './coverage';
 import { exteriorOf, type Exterior } from './exterior';
 import { externalModel, regionalClusterRuns, structureLayers, type ExternalModel } from './maps';
 import { PropPages } from './propPages';
@@ -666,7 +665,7 @@ export async function* writeRegional(
     numbers.get(placement ? (byPlacement.get(placement) ?? packId) : packId)!;
   const terrain = normalizeTerrain(plan.terrain);
   const bounds: TileRange = terrain;
-  const exterior = exteriorOf(plan, context, coverageReach(write.input, plan));
+  const exterior = exteriorOf(plan, context);
   const { rootLevel, roots } = exterior;
   const header: RegionalHeader = {
     format: REGIONAL_INDEX_FORMAT,
