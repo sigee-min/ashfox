@@ -141,11 +141,13 @@ function grounded(
 }
 
 /** Whether a crown with its underside at this tick may hang over a cell: clear, with walker room. */
-const roomUnder = ({ mask, level, room }: Reservations, at: number, underside: number): boolean =>
-  at < 0 ||
-  (!(mask[at]! & NEVER_UNDER_A_CROWN) &&
-    (!(mask[at]! & OPEN_TO_A_CROWN) ||
-      underside - level[at]! >= Math.max(WALKER_TICKS, room[at]!)));
+const roomUnder = (reserved: Reservations, x: number, z: number, underside: number): boolean => {
+  const { mask, level, room } = reserved.claimAt(x, z);
+  return (
+    !(mask & NEVER_UNDER_A_CROWN) &&
+    (!(mask & OPEN_TO_A_CROWN) || underside - level >= Math.max(WALKER_TICKS, room))
+  );
+};
 
 function hasRoom(
   reserved: Reservations,
@@ -197,7 +199,7 @@ export const objectAt = (
   if (!side) return null;
   const object = grounded(reserved, item, { x, z, facing: side }, y, size);
   const room = object.hanging?.every(([dx, dz, ticks]) =>
-    roomUnder(reserved, reserved.index(x + dx, z + dz), y + ticks),
+    roomUnder(reserved, x + dx, z + dz, y + ticks),
   );
   return room === false ? null : object;
 };
@@ -215,8 +217,7 @@ export const take = (reserved: Reservations, object: PlacedObject): PlacedObject
 export const apart = (reserved: Reservations, { footprint }: PlacedObject): boolean => {
   for (let z = footprint.minZ - 1; z <= footprint.maxZ + 1; z += 1) {
     for (let x = footprint.minX - 1; x <= footprint.maxX + 1; x += 1) {
-      const at = reserved.index(x, z);
-      if (at >= 0 && reserved.mask[at]! & RESERVED.taken) return false;
+      if (reserved.claimAt(x, z).mask & RESERVED.taken) return false;
     }
   }
   return true;
