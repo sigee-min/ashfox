@@ -1,7 +1,7 @@
 // One grasp point per hand: the centre of the palm a body marks `grasp = true`, otherwise the
 // skeleton's held-prop bind (mirrored for the other hand). The held joint, the geometry baked on it
 // and every grip socket of the hand derive from that point.
-import type { SourceSpan } from '../../../project/program/asset/contract';
+import type { SourceSpan } from '../../../project/source/contract';
 import {
   composeAssetFrames,
   type AssetExactFrame,
@@ -20,7 +20,7 @@ import {
   type AssetExactNumber,
 } from './value';
 
-export interface GraspInput {
+interface GraspInput {
   readonly rig: TypedRigContract;
   readonly skeleton: TypedSkeleton;
   readonly world: Map<string, AssetExactFrame>;

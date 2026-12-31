@@ -193,7 +193,6 @@ const toVec3 = (
 
 const lowerBones = (
   rig: TypedRigContract,
-  skeleton: TypedSkeleton,
   binds: InstantiatedAssetIr['binds'],
   boneLayouts: ReadonlyMap<string, AssetExactFrame>,
   rigPath: string,
@@ -774,7 +773,6 @@ export const lowerAssetRigAndMotions = (
   try {
     const plan = lowerBones(
       rig,
-      skeleton,
       ir.binds,
       ir.boneLayouts,
       rigPath,
