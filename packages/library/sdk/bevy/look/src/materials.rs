@@ -415,6 +415,7 @@ struct SurfaceLight {
     diffuse: vec3<f32>,
     glint: vec3<f32>,
     sun_visibility: f32,
+    cloud: f32,
 }
 
 fn surface_light(pixel: vec4<f32>, p: vec4<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32, f0: f32) -> SurfaceLight {
@@ -443,13 +444,26 @@ fn surface_light(pixel: vec4<f32>, p: vec4<f32>, n: vec3<f32>, v: vec3<f32>, rou
         result.glint += lighting::point_light(id, &light, false, true) * visibility;
     }
     result.sun_visibility = 1.0;
+    result.cloud = 1.0;
+    @if(LIGHT_TEXTURES) {
+        // The sun's own light texture, as `lighting::directional_light` reads it.
+        if scene::lights.n_directional_lights > 0u
+            && scene::lights.directional_lights[0].decal_index != 0xFFFFFFFFu {
+            let decal = scene::lights.directional_lights[0].decal_index;
+            let local = (scene::clustered_decals.decals[decal].local_from_world * vec4<f32>(p.xyz, 1.0)).xy;
+            let uv = local * vec2<f32>(-0.5, 0.5) + 0.5;
+            result.cloud = textureSampleLevel(
+                scene::clustered_decal_textures[scene::clustered_decals.decals[decal].base_color_texture_index],
+                scene::clustered_decal_sampler, fract(uv), 0.0).r;
+        }
+    }
     for (var i = 0u; i < scene::lights.n_directional_lights; i++) {
         var visibility = 1.0;
         if (scene::lights.directional_lights[i].flags & mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
             visibility = shadows::fetch_directional_shadow(i, p, n, z, pixel.xy);
         }
         result.glint += lighting::directional_light(i, &light, false) * visibility;
-        if i == 0u { result.sun_visibility = visibility; }
+        if i == 0u { result.sun_visibility = visibility * result.cloud; }
     }
     return result;
 }

@@ -425,7 +425,7 @@ fn fragment(in: WaterSurface) -> FragmentOutput {
         // the open hemisphere over 4π, including where the face is in shadow.
         let beam = water.sun_color * (view.exposure / 3.14159265);
         let air = select(max(in.channels.w, in.channels.y), 1.0, sheet) * optics.foam_strength;
-        let sky = (light.diffuse * view.exposure + beam * (0.25 * air)) * in.sky.x;
+        let sky = (light.diffuse * view.exposure + beam * (0.25 * air * light.cloud)) * in.sky.x;
         let incidence = select(water.sun_dir.y, dot(face, water.sun_dir), sheet);
         let sun = beam * (light.sun_visibility * max(0.0, incidence));
         let r = reflect(-v, n);

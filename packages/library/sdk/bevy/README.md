@@ -149,6 +149,9 @@ including projectile creation, damage, inventory and collision.
   (`Atmosphere` / `ScatteringMedium`), exponential fog (`DistanceFog`), camera exposure
   (`Exposure`), `Tonemapping::AcesFitted`, emissive scaling on owned `StandardMaterial`s, and
   exclusive camera IBL (`AtmosphereIbl` or caller-owned `EnvironmentMap`).
+- **Cloud shade**: each `AshfoxLookSun` under a cloud deck carries a `DirectionalLightTexture` of the
+  sky's own cloud transmittance, rewritten by one 512 x 512 compute pass a frame, so every lit
+  surface takes it on top of the shadow map. It needs the adapter's texture binding arrays.
 - **Diagnostics**: `AshfoxAssetTracker` reports structured `Pending/Ready/Failed/Cancelled`
   transitions; `AshfoxLookPlan::diagnostics` and `AshfoxLookDiagnostics` report missing atmosphere,
   stage fallbacks, missing environment maps, and unsupported fields: without `render`, `clouds`,
