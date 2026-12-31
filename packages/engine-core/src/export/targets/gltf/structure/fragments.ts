@@ -161,7 +161,7 @@ function split(
 export function partitionFaces(
   grid: StructureGrid,
   bricks: ReturnType<typeof occupiedBricks>,
-  roles: Record<'exterior' | 'interior', FaceGroup[]>,
+  roles: Record<Role, FaceGroup[]>,
   backings: readonly Backing[],
 ) {
   const origin = structureFrameOffset(grid);
@@ -197,9 +197,9 @@ export function partitionFaces(
       include(bin, corner(backing.positions, k, origin));
     bin.backings.push(backing);
   }
-  // Share the exterior at rest, with its original atlas.
+  // Distant crowns share the atlas and use only the merged shell.
   const distant = owner('distant', [0, 0, 0]);
-  for (const group of roles.exterior) addGroup(distant, group);
+  for (const group of roles.distant) addGroup(distant, group);
   distant.backings = [...backings];
   for (const bin of bins.values()) {
     if (bin.role !== 'exterior') continue;

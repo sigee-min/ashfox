@@ -16,21 +16,9 @@ export const CANOPY_DEFORM_SPEC = Object.freeze({
   flutterYScale: 0.12,
 });
 
-export const CANOPY_RETAINED_CONTACT_LAYERS = 2;
 export const CANOPY_MAX_DEPTH = 3;
 export const CANOPY_DEPTH_AO_STEP = 0.2;
 export const CANOPY_MIN_INTERIOR_AO = 0.4;
-
-/** Layer index of a contact plane between two neighbouring leaf cells (1 = outermost). */
-export const canopyContactLayer = (depthA: number, depthB: number): number => {
-  const a = depthA < 0 ? CANOPY_MAX_DEPTH : Math.min(depthA, CANOPY_MAX_DEPTH);
-  const b = depthB < 0 ? CANOPY_MAX_DEPTH : Math.min(depthB, CANOPY_MAX_DEPTH);
-  return 1 + Math.min(a, b);
-};
-
-/** True when a neighbouring leaf contact plane lies within the retained LOD0 canopy shell. */
-export const retainCanopyContact = (depthA: number, depthB: number): boolean =>
-  canopyContactLayer(depthA, depthB) <= CANOPY_RETAINED_CONTACT_LAYERS;
 
 /** Continuous macro sway + micro flutter displacement identical across main/depth/velocity/shadow. */
 export const evalCanopyDisp = (

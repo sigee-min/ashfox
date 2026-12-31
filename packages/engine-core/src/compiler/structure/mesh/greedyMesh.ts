@@ -731,21 +731,15 @@ export const buildStructureBakedMesh = (
   const packed = packGreedyMesh(catalog, g, grid, blockSettings, options.tileTextureCache);
   const maxY = Math.min(grid.size[1], options.cutawayY ?? grid.size[1]);
   const descriptors = options.descriptors ?? grid.states.map(describeBlockState);
-  const crown = emitVoxelFoliageBatch(
-    catalog,
-    grid,
-    lighting,
-    descriptors,
-    maxY,
-    blockSettings,
-    'struct_leaf_atlas',
-  );
-  if (!crown.batch) return { ...mesh, ...packed };
+  const crown = emitVoxelFoliageBatch(catalog, grid, lighting, descriptors, maxY, blockSettings);
+  if (!crown) return { ...mesh, ...packed };
+  const count = crown.near.indices.length / 6;
   return {
     ...mesh,
-    rawFaceCount: mesh.rawFaceCount + crown.faceCount,
-    mergedQuadCount: mesh.mergedQuadCount + crown.faceCount,
-    batches: [...packed.batches, crown.batch],
+    crownShell: crown.shell,
+    rawFaceCount: mesh.rawFaceCount + count,
+    mergedQuadCount: mesh.mergedQuadCount + count,
+    batches: [...packed.batches, crown.near],
     textures: { ...packed.textures, ...crown.textures },
   };
 };

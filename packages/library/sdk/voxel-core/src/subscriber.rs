@@ -481,23 +481,23 @@ impl<'a> Projection<'a> {
         self.mesher.target = Some((i, self.directory.tiles[i].index(), PageStage::Mesh));
         page.mesh(self.directory.blocks, halos, &mut self.mesher, extra)
     }
-    // Only the projected contact and occlusion rule affect the opposing
-    // mesh. In particular, replacing a full opaque material keeps it intact.
-    fn contact(&self, id: u16, d: usize) -> impl Iterator<Item = ([[f32; 2]; 2], u32)> + '_ {
+    // A flush slab and a full solid have the same contact but only the latter backs leaves.
+    fn contact(&self, id: u16, d: usize) -> impl Iterator<Item = ([[f32; 2]; 2], u32, bool)> + '_ {
         let shape = id.checked_sub(1).and_then(|index| {
             let block = self.blocks[index as usize];
             let p = block.palette?;
-            Some((p, p.state(block.state)?))
+            let state = p.state(block.state)?;
+            Some((p, state, state.opaque || block.crown(p, state)))
         });
         let axis = d / 2;
-        shape.into_iter().flat_map(move |(p, state)| {
+        shape.into_iter().flat_map(move |(p, state, backing)| {
             state.boxes().iter().filter_map(move |b| {
                 if [b.low, b.high][d % 2][axis] != 64 * (d % 2) as u8 {
                     return None;
                 }
                 let sides = [(axis + 1) % 3, (axis + 2) % 3];
                 let bounds = [b.low, b.high].map(|end| sides.map(|a| fraction(p, end[a])));
-                Some((bounds, p.faces[b.faces[d] as usize].rule))
+                Some((bounds, p.faces[b.faces[d] as usize].rule, backing))
             })
         })
     }

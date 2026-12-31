@@ -25,6 +25,8 @@ import { clamp01, clampByte, compareText } from '@ashfox/internal-contracts';
 import { layerMetadata } from '../../surface/layer';
 import { surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 import {
+  closedLeafTile,
+  isClosedLeaf,
   MASONRY_CAP_SUFFIX,
   baseTileId,
   isMasonryCapTile,
@@ -164,8 +166,12 @@ const packedCacheBoundary = readonlyByteCache<{
 
 const cloneTex = (asset: TextureAsset): TextureAsset => ({ ...asset, source: { ...asset.source } });
 
-const surfaceKeyOf = (catalog: SurfaceCatalog, id: string) =>
-  surfaceOf(catalog, baseTileId(id)).id + (isMasonryCapTile(id) ? MASONRY_CAP_SUFFIX : '');
+const surfaceKeyOf = (catalog: SurfaceCatalog, id: string) => {
+  const surface = surfaceOf(catalog, baseTileId(id)).id;
+  return isClosedLeaf(id)
+    ? closedLeafTile(surface)
+    : surface + (isMasonryCapTile(id) ? MASONRY_CAP_SUFFIX : '');
+};
 
 // Tile aliases and border references share the same raster and layer record.
 const atlasSlots = (tileIds: readonly string[], catalog: SurfaceCatalog) => {

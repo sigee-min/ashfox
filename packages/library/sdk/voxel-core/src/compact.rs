@@ -1,6 +1,15 @@
 use crate::{subscriber::Page, *};
 use alloc::vec::Vec;
 
+impl Block<'_> {
+    pub(crate) fn crown(&self, p: &Palette, state: &State) -> bool {
+        self.surface.flags & 4 != 0
+            && !p.crossed(state)
+            && matches!(state.boxes(), [b] if b.low == [0; 3] && b.high == [64; 3]
+                && b.faces.iter().all(|&key| p.faces[key as usize].rule == 1))
+    }
+}
+
 fn collect(out: &mut Vec<f32>, p: &Palette, s: &State) -> Result<(), Error> {
     for b in s.boxes() {
         for r in b.low.into_iter().chain(b.high) {
@@ -37,23 +46,34 @@ fn face_index(out: &mut Palette, row: Face) -> Result<u16, Error> {
     out.faces.push(row);
     Ok(i as u16)
 }
-fn intern(out: &mut Palette, p: &Palette, s: &State) -> Result<u16, Error> {
+fn intern(out: &mut Palette, p: &Palette, s: &State, crown: bool) -> Result<u16, Error> {
     let mut boxes = s.boxes.clone();
     boxes.sort_unstable_by_key(|b| (b.low, b.high));
     for b in &mut boxes {
         b.low = b.low.map(|r| rank(p, &out.fractions, r));
         b.high = b.high.map(|r| rank(p, &out.fractions, r));
         for key in &mut b.faces {
-            *key = face_index(out, p.faces[*key as usize])?;
+            let source = *key as usize;
+            *key = face_index(out, p.faces[source])?;
+            if crown {
+                let closed = *p.faces.get(source + 1).ok_or(Error::Palette)?;
+                if closed.rule != 0 || face_index(out, closed)? != *key + 1 {
+                    return Err(Error::Palette);
+                }
+            }
         }
     }
     if let Some(i) = out.states.iter().position(|o| {
-        o.collision == s.collision && o.transmission == s.transmission && o.boxes == boxes
+        o.crown == crown
+            && o.collision == s.collision
+            && o.transmission == s.transmission
+            && o.boxes == boxes
     }) {
         return Ok(i as u16 + 1);
     }
     out.states.push(State {
         boxes,
+        crown,
         collision: s.collision,
         transmission: s.transmission,
         opaque: s.opaque,
@@ -92,7 +112,8 @@ impl Page<'_> {
             if !self.mapping.iter().any(|p| p.0 == id) {
                 let b = blocks[id as usize - 1];
                 if let Some(palette) = b.palette {
-                    collect(&mut out.fractions, palette, palette.state(b.state).unwrap())?;
+                    let state = palette.state(b.state).unwrap();
+                    collect(&mut out.fractions, palette, state)?;
                 }
                 self.mapping.push((id, 0));
             }
@@ -118,7 +139,8 @@ impl Page<'_> {
         for (id, key) in self.mapping.iter_mut().skip(1) {
             let b = blocks[*id as usize - 1];
             if let Some(palette) = b.palette {
-                *key = intern(&mut out, palette, palette.state(b.state).unwrap())?;
+                let state = palette.state(b.state).unwrap();
+                *key = intern(&mut out, palette, state, b.crown(palette, state))?;
             }
         }
         self.brick = Brick::empty(Arc::new(out));

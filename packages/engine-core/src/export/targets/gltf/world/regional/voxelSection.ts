@@ -7,6 +7,7 @@ export interface CellBox {
   low: Point;
   high: Point;
   faces: readonly Face[];
+  closed?: readonly Face[];
 }
 export interface CellState {
   collision: number;
@@ -73,7 +74,12 @@ function encodeGrid(grid: Grid, fractions: number[], place: string) {
       state.boxes.sort(compareBox);
       id = states.intern(state) + 1;
       indices.set(state, id);
-      for (const box of state.boxes) box.faces.forEach(faces.intern);
+      for (const box of state.boxes)
+        box.faces.forEach((face, side) => {
+          const key = faces.intern(face);
+          if (box.closed && faces.intern(box.closed[side]!) !== key + 1)
+            throw new Error(`${place} has inconsistent crown materials`);
+        });
     }
     bytes[i >> 3] = bytes[i >> 3]! | (1 << (i & 7));
     view.setUint16(512 + i * 2, id, true);

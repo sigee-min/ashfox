@@ -849,14 +849,20 @@ ashfoxTransmission = ashfoxFoliage ? float(ashfoxSurfaceFlags >> 14u) / 1000.0 :
 #if ASHFOX_SURFACE_CLEARCOAT
 ashfoxCoat = vec2(ashfoxClassOptics.z, ashfoxLobe(ashfoxClassOptics.w, ashfoxSurface.kernel));
 #endif
-// Apply class F0 directly to the dielectric term and retain unit grazing reflectance.
+// Apply class F0 directly to the dielectric term.
 if (ashfoxArrLayer >= 0.0 && ashfoxClassOptics.x >= 0.0) {
 #ifdef USE_TRANSMISSION
   float ashfoxSqrtF0 = sqrt(ashfoxF0);
   material.ior = (1.0 + ashfoxSqrtF0) / (1.0 - ashfoxSqrtF0);
 #endif
-  material.specularColor = vec3(ashfoxF0);
-  material.specularF90 = 1.0;
+  // From inside a crown the reverse side receives diffuse and transmitted
+  // light. The reflective outer cuticle faces away from the viewer.
+  float exterior = 1.0;
+#if defined(ASHFOX_ARCHETYPE_ARRAY) && defined(DOUBLE_SIDED)
+  if (ashfoxFoliage && !gl_FrontFacing) exterior = 0.0;
+#endif
+  material.specularColor = vec3(ashfoxF0 * exterior);
+  material.specularF90 = exterior;
   material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, metalnessFactor);
 }
 

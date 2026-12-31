@@ -450,7 +450,12 @@ structure mini_oak {
         const cross =
           (uv[b]! - uv[a]!) * (uv[c + 1]! - uv[a + 1]!) -
           (uv[c]! - uv[a]!) * (uv[b + 1]! - uv[a + 1]!);
-        turns.add([Math.sign(cross), ...uv.slice(a, a + 2)].join());
+        turns.add(
+          [
+            Math.sign(cross),
+            ...[0, 1].map((i) => uv[a + i] === Math.min(...corners.map((j) => uv[j * 2 + i]!))),
+          ].join(),
+        );
         assert.equal(qCenters.has(k), false, `coplanar dup leaf face at ${k}`);
         qCenters.add(k);
       }
@@ -461,19 +466,23 @@ structure mini_oak {
         binBytes,
         leaf.pbrMetallicRoughness?.baseColorTexture?.index,
       );
-      const us = uv.filter((_, i) => i % 2 === 0);
-      const vs = uv.filter((_, i) => i % 2 === 1);
-      const x0 = Math.floor(Math.min(...us) * width);
-      const y0 = Math.floor(Math.min(...vs) * height);
-      assert.deepEqual(
-        [Math.ceil(Math.max(...us) * width) - x0, Math.ceil(Math.max(...vs) * height) - y0],
-        [128, 128],
-      );
-      let open = 0;
-      for (let y = y0; y < y0 + 128; y++)
-        for (let x = x0; x < x0 + 128; x++) if (rgba[(y * width + x) * 4 + 3]! < 128) open++;
-      const gaps = open / (128 * 128);
-      assert.ok(gaps >= 0.04 && gaps <= 0.1, String(gaps));
+      const gaps = new Map<string, number>();
+      for (let i = 0; i < indices.length; i += 6) {
+        const corners = indices.slice(i, i + 6);
+        const [x, y] = [0, 1].map((axis) =>
+          Math.floor(Math.min(...corners.map((k) => uv[2 * k + axis]!)) * (axis ? height : width)),
+        ) as [number, number];
+        const key = [x, y].join();
+        if (gaps.has(key)) continue;
+        let open = 0;
+        for (let v = y; v < y + 128; v++)
+          for (let u = x; u < x + 128; u++) if (rgba[(v * width + u) * 4 + 3]! < 128) open++;
+        gaps.set(key, open / (128 * 128));
+      }
+      const [closed, cutout] = [...gaps.values()].sort((a, b) => a - b);
+      assert.equal(gaps.size, 2);
+      assert.equal(closed, 0);
+      assert.ok(cutout! >= 0.04 && cutout! <= 0.1);
     }
     for (const [key, base, override] of [
       ['mini_oak_atlas_opaque', treeDefMats, inspectGlb(treeOvr)],
@@ -1116,13 +1125,27 @@ structure jamb_cut {
         expected.split(' ').flatMap((v) => Array(4).fill(v)),
       );
     }
-    const hedge = structureArchetype(
-      u(
-        'ashfox 1 structure hedge { size = (1b,1b,1b); palette { leaf = oak_leaves; } set { at = (0b,0b,0b); block = leaf; } }',
-      ),
-      {},
-    );
-    assert.ok((await delivered(hedge, 'distant')).doc.meshes.length);
+    for (const [front, near, far] of [
+      ['birch_leaves', 108, 84],
+      ['air', 116, 98],
+      ['oak_slab', 116, 98],
+    ] as const) {
+      const crown = structureArchetype(
+        u(`ashfox 1 structure crown {size=(3b,3b,3b);
+        box {from=(0b,0b,0b); to=(2b,2b,2b); block=oak_leaves;}
+        set {at=(1b,1b,1b);block=birch_leaves;} set {at=(1b,1b,0b);block=${front};} }`),
+        {},
+      );
+      for (const [role, count] of [
+        ['exterior', near],
+        ['distant', far],
+      ] as const) {
+        const { doc } = await delivered(crown, role);
+        const leaf = doc.nodes.find((n) => n.name?.endsWith('_leaves'))!;
+        const prim = doc.meshes[leaf.mesh!]!.primitives[0]!;
+        assert.equal(doc.accessors![prim.indices!]!.count, 3 * count, front + ' ' + role);
+      }
+    }
     const tower = (body: string) =>
       u(`ashfox 1 structure tower { size = (300b,250b,300b); origin_y = -16;
       palette { stone = stone_bricks; } ${body} }`);

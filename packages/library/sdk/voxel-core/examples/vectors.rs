@@ -300,6 +300,32 @@ fn main() -> Result<(), Error> {
         let cleared = edit_cell(&loaded, cell, 1, 0)?.snapshot;
         assert_eq!(cleared.cell(Cell(0, [0; 3]))?, 2);
         assert_eq!(cleared.delta().count(), 0);
+
+        // Pair the mask with a solid tile. Only another crown backs it here.
+        let mut paired = bytes.clone();
+        paired[5] += 1;
+        paired.splice(
+            7 + 4 * 12..7 + 4 * 12,
+            [4u32, 0, 0].map(u32::to_le_bytes).concat(),
+        );
+        let leaves = Palette::decode(&paired)?;
+        let surface = Surface {
+            flags: 4,
+            albedo: [0.; 3],
+        };
+        let leaf = Block::resolved("oak", &leaves, 4, 0, air, [63; 2], surface)?;
+        let rows = [plants[0], leaf];
+        let w = World::open(expected, &rows, &field, budget)?;
+        for (above, opaque, total) in [(1, 2, 8), (2, 2, 6)] {
+            let live = edit_cell(&w, cell, 0, above)?.snapshot;
+            let view = Projection::subscribe(&live, budget)?;
+            let (page, quads, ends) = view.geometry(0).unwrap();
+            assert_eq!((ends[5], quads.len()), (opaque, total));
+            for q in &quads[..opaque as usize] {
+                let face = page.palette().faces()[(q[1] >> 21) as usize];
+                assert_eq!(face.uv == Face::CROSSED, above == 1);
+            }
+        }
     }
     let mut lower = empty.clone();
     for i in 0..2724 {

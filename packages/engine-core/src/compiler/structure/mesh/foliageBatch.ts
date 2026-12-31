@@ -1,12 +1,14 @@
+import { CUBE_FACE_FRAMES } from '../../../model/scene';
+import { consumeGreedyRectangle } from '../../../math/greedyRectangle';
+import { closedLeafTile } from '../../../textures/surface/materials/shared';
+import { writeSliceBounds } from './greedyMask';
 import { cellIndices, readCell } from '../bricks';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
   computeCanopyVolumeField,
-  retainCanopyContact,
   CANOPY_MAX_DEPTH,
 } from '../../../../../library/sdk/spec/voxelGi';
 import { hash3d } from '../../../math/noise';
-import type { TextureAsset } from '../../../model/texture';
 import type { AshfoxBlockSettings } from '../../../settings/index';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 import type { StructureBakedBatch, StructureGrid, StructureLightingField } from '../contract';
@@ -17,23 +19,20 @@ import { BatchStore, pushQuad } from './batch';
 import { computeFaceShade, type MutableFaceShadeInfo } from './lightBake';
 import { FACE_BASIS } from './lighting';
 
-const isFoliageFaceNeighbor = (
+function backsLeaf(
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
   maxY: number,
-  nx: number,
-  ny: number,
-  nz: number,
-): 'air' | 'solid' | 'leaf' => {
+  x: number,
+  y: number,
+  z: number,
+) {
   const [w, , d] = grid.size;
-  if (nx < 0 || nx >= w || ny < 0 || ny >= maxY || nz < 0 || nz >= d) return 'air';
-  const nIdx = (ny * d + nz) * w + nx;
-  const nv = readCell(grid.voxels, nIdx);
-  if (nv <= 0 || grid.customTags.has(nIdx)) return 'air';
-  const nDesc = descriptors[nv]!;
-  if (nDesc.solidOpaque) return 'solid';
-  return nDesc.foliage && nDesc.shape === 'full' ? 'leaf' : 'air';
-};
+  if (x < 0 || x >= w || y < 0 || y >= maxY || z < 0 || z >= d) return false;
+  const i = (y * d + z) * w + x;
+  const desc = descriptors[readCell(grid.voxels, i)];
+  return !grid.customTags.has(i) && desc?.shape === 'full' && (desc.foliage || desc.solidOpaque);
+}
 
 const writeLeafSwayUv1 = (
   out: number[],
@@ -77,26 +76,15 @@ const leafOrientations = Array.from({ length: 8 }, (_, transform) => {
   return corners.flatMap((_, i) => corners[(transform + (transform < 4 ? i : -i)) & 3]!);
 });
 
-const leafUvs = (seed: number, x: number, y: number, z: number, dir: (typeof DIRS6)[number]) => {
+const leafTurn = (seed: number, x: number, y: number, z: number, dir: (typeof DIRS6)[number]) => {
   // Keep handedness constant across a plane so adjacent crowns cannot form mirror pairs.
   const [nx, ny, nz] = FACE_BASIS[dir].normal;
   const plane = x * nx + y * ny + z * nz;
   const faceSeed = seed ^ DIRS6.indexOf(dir);
   const mirror = hash3d(plane, 0, 0, faceSeed) < 0.5 ? 0 : 4;
   const offset = Math.floor(hash3d(x, y, z, faceSeed) * 4);
-  return leafOrientations[mirror + ((x + y + z + offset) & 3)]!;
+  return mirror + ((x + y + z + offset) & 3);
 };
-
-const COARSE_LEAF_THRESHOLD = 2;
-
-interface CoarseLeafCells {
-  readonly cw: number;
-  readonly ch: number;
-  readonly cd: number;
-  readonly factor: number;
-  /** Representative fine voxel index per coarse cell, or `-1` when below threshold. */
-  readonly repIdx: ReadonlyMap<number, number>;
-}
 
 function* foliageIndices(
   grid: StructureGrid,
@@ -109,93 +97,6 @@ function* foliageIndices(
     if (!grid.customTags.has(idx) && descriptors[readCell(grid.voxels, idx)]!.foliage) yield idx;
   }
 }
-
-/**
- * Downsamples fine foliage cells into `factor`-metre coarse cells using the canonical
- * world LOD threshold (`>= 2` occupied fine cells for `factor = 2`).
- * Shared by structure LOD1 cutout foliage and LOD2 horizon proxy foliage.
- */
-export const buildCoarseLeafCells = (
-  grid: StructureGrid,
-  descriptors: readonly BlockDescriptor[],
-  maxY: number,
-  factor: number,
-): CoarseLeafCells => {
-  const [w, , d] = grid.size;
-  const cw = Math.ceil(w / factor);
-  const ch = Math.ceil(maxY / factor);
-  const cd = Math.ceil(d / factor);
-  const hits = new Map<number, { count: number; first: number }>();
-  for (const i of foliageIndices(grid, descriptors, maxY)) {
-    const cx = Math.floor((i % w) / factor),
-      cz = Math.floor((Math.floor(i / w) % d) / factor),
-      cy = Math.floor(i / (w * d * factor));
-    const k = (cy * cd + cz) * cw + cx;
-    const old = hits.get(k);
-    if (old) old.count++;
-    else hits.set(k, { count: 1, first: i });
-  }
-  const repIdx = new Map<number, number>();
-  for (const i of [...hits.keys()].sort((a, b) => a - b)) {
-    const { count, first } = hits.get(i)!;
-    if (count >= COARSE_LEAF_THRESHOLD) repIdx.set(i, first);
-  }
-  return { cw, ch, cd, factor, repIdx };
-};
-
-export const isCoarseLeafOccupied = (
-  coarse: CoarseLeafCells,
-  cx: number,
-  cy: number,
-  cz: number,
-): boolean =>
-  cx >= 0 &&
-  cx < coarse.cw &&
-  cy >= 0 &&
-  cy < coarse.ch &&
-  cz >= 0 &&
-  cz < coarse.cd &&
-  coarse.repIdx.has((cy * coarse.cd + cz) * coarse.cw + cx);
-
-export const forEachCoarseLeafCell = (
-  grid: StructureGrid,
-  coarse: CoarseLeafCells,
-  maxY: number,
-  from: [number, number, number],
-  to: [number, number, number],
-  visit: (
-    cx: number,
-    cy: number,
-    cz: number,
-    rx: number,
-    ry: number,
-    rz: number,
-    repIdx: number,
-  ) => void,
-): void => {
-  const [w, , d] = grid.size;
-  const hw = w * 0.5;
-  const hd = d * 0.5;
-  const f = coarse.factor;
-  const layerSize = w * d;
-  const coarseLayer = coarse.cw * coarse.cd;
-  for (const [i, repIdx] of coarse.repIdx) {
-    const cx = i % coarse.cw;
-    const cy = Math.floor(i / coarseLayer);
-    const cz = Math.floor(i / coarse.cw) % coarse.cd;
-    const ry = Math.floor(repIdx / layerSize);
-    const rem = repIdx - ry * layerSize;
-    const rz = Math.floor(rem / w);
-    const rx = rem - rz * w;
-    from[0] = cx * f - hw;
-    from[1] = cy * f;
-    from[2] = cz * f - hd;
-    to[0] = Math.min(w, (cx + 1) * f) - hw;
-    to[1] = Math.min(maxY, (cy + 1) * f);
-    to[2] = Math.min(d, (cz + 1) * f) - hd;
-    visit(cx, cy, cz, rx, ry, rz, repIdx);
-  }
-};
 
 interface FoliageEmitCtx {
   readonly grid: StructureGrid;
@@ -212,35 +113,17 @@ interface FoliageEmitCtx {
   readonly from: [number, number, number];
   readonly to: [number, number, number];
   readonly uv1ByKey: Map<string, number[]>;
-  readonly requests: { readonly layer: 'cutout'; readonly tileId: string }[];
-  readonly seenTiles: Set<string>;
 }
-
-const resolveFoliageContact = (
-  ctx: FoliageEmitCtx,
-  cIdx: number,
-  nx: number,
-  ny: number,
-  nz: number,
-  n: readonly [number, number, number],
-  interiorAo: number,
-): number | null => {
-  if (n[0] + n[1] + n[2] < 0) return null;
-  const other = ctx.canopy(nx, ny, nz);
-  if (!retainCanopyContact(cIdx, other.depth)) return null;
-  return 0.5 * (interiorAo + other.ao);
-};
 
 const emitFoliageFace = (
   ctx: FoliageEmitCtx,
   dir: (typeof DIRS6)[number],
-  desc: BlockDescriptor,
+  tileId: string,
   sx: number,
   sy: number,
   sz: number,
-  interiorAo: number,
+  turn: number,
 ): void => {
-  const tileId = dir === 'up' ? desc.top : dir === 'down' ? desc.bottom : desc.side;
   const shade = computeFaceShade(
     ctx.grid,
     ctx.descriptors,
@@ -255,21 +138,10 @@ const emitFoliageFace = (
     ctx.colors,
     ctx.shadeScratch,
   );
+  const interiorAo = ctx.canopy(sx, sy, sz);
   for (let i = 0; i < 12; i += 1) ctx.colors[i] = ctx.colors[i]! * interiorAo;
   const draft = ctx.store.get('cutout', tileId);
-  if (!ctx.seenTiles.has(tileId)) {
-    ctx.seenTiles.add(tileId);
-    ctx.requests.push({ layer: 'cutout', tileId });
-  }
-  pushQuad(
-    draft,
-    dir,
-    ctx.from,
-    ctx.to,
-    leafUvs(ctx.grid.seed, sx, sy, sz, dir),
-    ctx.colors,
-    shade.flip,
-  );
+  pushQuad(draft, dir, ctx.from, ctx.to, leafOrientations[turn]!, ctx.colors, shade.flip);
   const key = tileLayerKey('cutout', tileId);
   let uv1 = ctx.uv1ByKey.get(key);
   if (!uv1) {
@@ -279,46 +151,89 @@ const emitFoliageFace = (
   writeLeafSwayUv1(uv1, ctx.from[1] + ctx.originY, ctx.to[1] + ctx.originY, dir, 0, ctx.grid.seed);
 };
 
-const emitFoliageCellFaces = (
-  ctx: FoliageEmitCtx,
-  x: number,
-  y: number,
-  z: number,
-  desc: BlockDescriptor,
-): number => {
-  ctx.from[0] = x - ctx.hw;
-  ctx.from[1] = y;
-  ctx.from[2] = z - ctx.hd;
-  ctx.to[0] = x + 1 - ctx.hw;
-  ctx.to[1] = y + 1;
-  ctx.to[2] = z + 1 - ctx.hd;
-  const { depth: cIdx, ao: interiorAo } = ctx.canopy(x, y, z);
-  let emitted = 0;
+// Build the two index streams from the same classified face keys. Only coplanar
+// faces of the same species, backing and UV orientation may form a distant rectangle.
+function emitCrown(near: FoliageEmitCtx, shell: FoliageEmitCtx) {
+  const { grid, descriptors, maxY, hw, hd } = near;
+  const [w, , d] = grid.size;
+  const leaves = Array.from(foliageIndices(grid, descriptors, maxY));
   for (const dir of DIRS6) {
-    const n = FACE_BASIS[dir].normal;
-    const [nx, ny, nz] = [x + n[0], y + n[1], z + n[2]];
-    const kind = isFoliageFaceNeighbor(ctx.grid, ctx.descriptors, ctx.maxY, nx, ny, nz);
-    if (kind === 'solid') continue;
-    // At LOD0 retain shell contact layers 1 and 2 with deterministic positive-axis ownership.
-    const faceInteriorAo =
-      kind === 'leaf' ? resolveFoliageContact(ctx, cIdx, nx, ny, nz, n, interiorAo) : interiorAo;
-    if (faceInteriorAo === null) continue;
-    emitFoliageFace(ctx, dir, desc, x, y, z, faceInteriorAo);
-    emitted += 1;
+    const [axis, u, v] = CUBE_FACE_FRAMES[dir].axes;
+    const width = grid.size[u];
+    const [dx, dy, dz] = FACE_BASIS[dir].normal;
+    const planes = new Map<number, Map<string, [number, number][]>>();
+    for (const i of leaves) {
+      const x = i % w,
+        y = Math.floor(i / (w * d)),
+        z = Math.floor(i / w) % d;
+      if (backsLeaf(grid, descriptors, maxY, x + dx, y + dy, z + dz)) continue;
+      const desc = descriptors[readCell(grid.voxels, i)]!;
+      const tile = dir === 'up' ? desc.top : dir === 'down' ? desc.bottom : desc.side;
+      const key = backsLeaf(grid, descriptors, maxY, x - dx, y - dy, z - dz)
+        ? closedLeafTile(tile)
+        : tile;
+      const pos = [x, y, z] as const;
+      let plane = planes.get(pos[axis]);
+      if (!plane) planes.set(pos[axis], (plane = new Map()));
+      let cells = plane.get(key);
+      if (!cells) plane.set(key, (cells = []));
+      const turn = leafTurn(grid.seed, x, y, z, dir);
+      cells.push([pos[v] * width + pos[u], turn]);
+      writeSliceBounds(axis, pos[axis], pos[u], pos[v], 1, 1, hw, hd, near.from, near.to);
+      emitFoliageFace(near, dir, key, x, y, z, turn);
+    }
+    mergeCrownPlanes(shell, dir, planes);
   }
-  return emitted;
-};
+}
+function mergeCrownPlanes(
+  shell: FoliageEmitCtx,
+  dir: (typeof DIRS6)[number],
+  planes: Map<number, Map<string, [number, number][]>>,
+) {
+  const { grid, hw, hd } = shell;
+  const [axis, u, v] = CUBE_FACE_FRAMES[dir].axes;
+  const width = grid.size[u],
+    height = grid.size[v];
+  if (!planes.size) return;
+  const mask = new Int32Array(width * height);
+  for (const [slice, plane] of planes)
+    for (const [tile, cells] of plane) {
+      for (const [i, turn] of cells) mask[i] = turn + 1;
+      for (const [i, turn] of cells.sort((a, b) => a[0] - b[0])) {
+        if (!mask[i]) continue;
+        const a = i % width,
+          b = Math.floor(i / width);
+        const span = consumeGreedyRectangle(
+          mask,
+          width,
+          i,
+          Math.min(255, width - a),
+          Math.min(255, height - b),
+        );
+        writeSliceBounds(
+          axis,
+          slice,
+          a,
+          b,
+          span >>> 16,
+          span & 65535,
+          hw,
+          hd,
+          shell.from,
+          shell.to,
+        );
+        const x = shell.from[0] + hw,
+          y = shell.from[1],
+          z = shell.from[2] + hd;
+        emitFoliageFace(shell, dir, tile, x, y, z, turn);
+      }
+    }
+}
 
 const packFoliageDrafts = (
-  catalog: SurfaceCatalog,
   ctx: FoliageEmitCtx,
-  blockSettings: AshfoxBlockSettings,
-  atlasPrefix: string,
-): {
-  readonly batch: StructureBakedBatch;
-  readonly textures: Readonly<Record<string, TextureAsset>>;
-} => {
-  const atlas = buildPackedStructureAtlases(ctx.requests, catalog, blockSettings, atlasPrefix);
+  atlas: ReturnType<typeof buildPackedStructureAtlases>,
+): StructureBakedBatch => {
   const positions: number[] = [];
   const normals: number[] = [];
   const outUvs: number[] = [];
@@ -351,19 +266,16 @@ const packFoliageDrafts = (
     for (let i = 0; i < idxArr.length; i += 1) indices.push(idxArr[i]! + baseVert);
   }
   return {
-    batch: {
-      layer: 'cutout',
-      isFoliage: true,
-      textureId,
-      pomBounds: [],
-      positions,
-      normals,
-      uvs: outUvs,
-      uv1: outUv1,
-      colors: outColors,
-      indices,
-    },
-    textures: atlas.textures,
+    layer: 'cutout',
+    isFoliage: true,
+    textureId,
+    pomBounds: [],
+    positions,
+    normals,
+    uvs: outUvs,
+    uv1: outUv1,
+    colors: outColors,
+    indices,
   };
 };
 
@@ -371,20 +283,18 @@ const buildFoliageCanopy = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
   maxY: number,
-  coarse: CoarseLeafCells | null,
 ) => {
-  const [w, h, d] = coarse
-    ? ([coarse.cw, coarse.ch, coarse.cd] as const)
-    : ([grid.size[0], maxY, grid.size[2]] as const);
+  const [w, , d] = grid.size,
+    h = maxY;
   const bins = new Map<string, number[]>();
-  const leaves = coarse ? coarse.repIdx.keys() : foliageIndices(grid, descriptors, maxY);
+  const leaves = foliageIndices(grid, descriptors, maxY);
   for (const i of leaves) {
     const k = [(i % w) >> 4, Math.floor(i / (w * d)) >> 4, (Math.floor(i / w) % d) >> 4].join();
     let list = bins.get(k);
     if (!list) bins.set(k, (list = []));
     list.push(i);
   }
-  const result = new Map<number, { depth: number; ao: number }>();
+  const result = new Map<number, number>();
   for (const list of bins.values()) {
     const first = list[0]!,
       r = CANOPY_MAX_DEPTH + 1;
@@ -401,62 +311,20 @@ const buildFoliageCanopy = (
       Math.min(w, ox + 16 + r) - x0,
       Math.min(h, oy + 16 + r) - y0,
       Math.min(d, oz + 16 + r) - z0,
-      (x, y, z) => (coarse ? coarse.repIdx.has(idx(x, y, z)) : !!desc(idx(x, y, z))?.foliage),
-      (x, y, z) => !coarse && !!desc(idx(x, y, z))?.solidOpaque,
+      (x, y, z) => !!desc(idx(x, y, z))?.foliage,
+      (x, y, z) => !!desc(idx(x, y, z))?.solidOpaque,
     );
     for (const i of list) {
       const x = (i % w) - x0,
         z = (Math.floor(i / w) % d) - z0,
         y = Math.floor(i / (w * d)) - y0;
       const j = (z * window.strideX + x) * window.height + y;
-      result.set(i, { depth: window.depth[j]!, ao: window.interiorAo[j]! });
+      result.set(i, window.interiorAo[j]!);
     }
   }
   return (x: number, y: number, z: number) => result.get((y * d + z) * w + x)!;
 };
 
-const emitAllCoarseFoliageFaces = (ctx: FoliageEmitCtx, coarse: CoarseLeafCells) => {
-  let count = 0;
-  forEachCoarseLeafCell(
-    ctx.grid,
-    coarse,
-    ctx.maxY,
-    ctx.from,
-    ctx.to,
-    (cx, cy, cz, rx, ry, rz, repIdx) => {
-      const desc = ctx.descriptors[readCell(ctx.grid.voxels, repIdx)]!;
-      const { ao: interiorAo } = ctx.canopy(cx, cy, cz);
-      for (const dir of DIRS6) {
-        const n = FACE_BASIS[dir].normal;
-        if (isCoarseLeafOccupied(coarse, cx + n[0], cy + n[1], cz + n[2])) continue;
-        emitFoliageFace(ctx, dir, desc, rx, ry, rz, interiorAo);
-        count += 1;
-      }
-    },
-  );
-  return count;
-};
-const emitAllFineFoliageFaces = (ctx: FoliageEmitCtx) => {
-  const [w, , d] = ctx.grid.size;
-  let count = 0;
-  for (const i of foliageIndices(ctx.grid, ctx.descriptors, ctx.maxY))
-    count += emitFoliageCellFaces(
-      ctx,
-      i % w,
-      Math.floor(i / (w * d)),
-      Math.floor(i / w) % d,
-      ctx.descriptors[readCell(ctx.grid.voxels, i)]!,
-    );
-  return count;
-};
-
-/**
- * Emits voxel leaf-block faces (`form=foliage`) with opaque-neighbor culling, per-vertex voxel
- * AO and skylight, crisp 1:1 tile atlas UVs, and height-anchored wind sway. Shared canonically
- * by LOD0 (`greedyMesh.ts`, `coarseFactor = 1`, one-sided internal leaf contacts for porous
- * see-through) and LOD1 (`lod.ts`, `coarseFactor = 2`, coarse cells with internal leaf faces
- * culled to match coarse world leaf culling).
- */
 export const emitVoxelFoliageBatch = (
   catalog: SurfaceCatalog,
   grid: StructureGrid,
@@ -464,17 +332,9 @@ export const emitVoxelFoliageBatch = (
   descriptors: readonly BlockDescriptor[],
   maxY: number,
   blockSettings: AshfoxBlockSettings,
-  atlasPrefix: string,
-  coarseFactor = 1,
-): {
-  readonly batch: StructureBakedBatch | null;
-  readonly textures: Readonly<Record<string, TextureAsset>>;
-  readonly faceCount: number;
-} => {
+) => {
   const [w, , d] = grid.size;
-  const coarse =
-    coarseFactor > 1 ? buildCoarseLeafCells(grid, descriptors, maxY, coarseFactor) : null;
-  const canopy = buildFoliageCanopy(grid, descriptors, maxY, coarse);
+  const canopy = buildFoliageCanopy(grid, descriptors, maxY);
   const colors = new Array<number>(12);
   const ctx: FoliageEmitCtx = {
     grid,
@@ -491,10 +351,18 @@ export const emitVoxelFoliageBatch = (
     from: [0, 0, 0],
     to: [0, 0, 0],
     uv1ByKey: new Map<string, number[]>(),
-    requests: [],
-    seenTiles: new Set<string>(),
   };
-  const faceCount = coarse ? emitAllCoarseFoliageFaces(ctx, coarse) : emitAllFineFoliageFaces(ctx);
-  if (faceCount === 0) return { batch: null, textures: {}, faceCount: 0 };
-  return { ...packFoliageDrafts(catalog, ctx, blockSettings, atlasPrefix), faceCount };
+  const shell: FoliageEmitCtx = { ...ctx, store: new BatchStore(), uv1ByKey: new Map() };
+  emitCrown(ctx, shell);
+  if (!ctx.store.batches.size) return;
+  const requests = Array.from(ctx.store.batches.values(), ({ tileId }) => ({
+    layer: 'cutout' as const,
+    tileId,
+  }));
+  const atlas = buildPackedStructureAtlases(requests, catalog, blockSettings, 'struct_leaf_atlas');
+  return {
+    near: packFoliageDrafts(ctx, atlas),
+    shell: packFoliageDrafts(shell, atlas),
+    textures: atlas.textures,
+  };
 };

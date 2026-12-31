@@ -457,7 +457,14 @@ const compileEvaluatedStructure = (
   const surfaceCatalog = { id: rootPath, surfaces: catalog.surfaces };
   const options = { descriptors, tileTextureCache, blockSettings };
   const bakedMesh = buildStructureBakedMesh(surfaceCatalog, grid, lighting, customModels, options);
-  const lodLevels = buildStructureLodLevels(surfaceCatalog, grid, lighting, customModels, options);
+  const lodLevels = buildStructureLodLevels(
+    surfaceCatalog,
+    grid,
+    lighting,
+    customModels,
+    bakedMesh,
+    options,
+  );
   const { playableMeta, walkable, colliders } = buildPlayableStructureMeta(
     surfaceCatalog,
     grid,
