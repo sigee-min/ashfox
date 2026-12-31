@@ -28,6 +28,7 @@ import {
   joinSpans,
   parseFields,
   parseDistrict,
+  parseTerrainSource,
   readRef,
   skipStatement,
   type Cursor,
@@ -99,6 +100,7 @@ interface OwnExport {
   readonly ref?: string;
   readonly body?: ParsedBody;
   readonly district?: WorldPackExport['district'];
+  readonly terrain?: WorldPackExport['terrain'];
 }
 
 export const OUTWARD: Readonly<Record<string, CardinalDir>> = deepFreeze({
@@ -185,6 +187,10 @@ const readOwnExport = (cursor: Cursor): OwnExport | null => {
     if (kind.value === 'district') {
       const { body, span } = parseDistrict(cursor, name, start);
       return { kind, name, span, district: body };
+    }
+    if (kind.value === 'terrain_source') {
+      const terrain = parseTerrainSource(cursor, name, start);
+      return { kind, name, span: terrain.span, terrain };
     }
     const body = readBody(cursor, kind.value, name, start);
     return { kind, name, span: body.span, file, body };
@@ -288,7 +294,10 @@ const addExport = <G extends WorldSolvedStructure>(
   name: string,
   span: SourceSpan,
   content: WorldPackContent<G> | null,
-  extra?: Pick<WorldPackExport, 'district' | 'ref' | 'ports' | 'flightClearance' | 'thresholds'>,
+  extra?: Pick<
+    WorldPackExport,
+    'district' | 'terrain' | 'ref' | 'ports' | 'flightClearance' | 'thresholds'
+  >,
 ) => {
   if (state.names.has(name)) {
     const msg = `Pack "${state.path}" exports "${name}" more than once.`;
@@ -711,10 +720,11 @@ const readOwn = <G extends WorldSolvedStructure>(state: ReadState<G>, own: OwnEx
   }
   const kind = own.kind.value as WorldPackKind;
   const rule = WORLD_PACK_KINDS[kind];
-  if (own.district) {
+  if (own.district || own.terrain) {
+    const { district, terrain } = own;
     for (const path of Object.values(state.imports))
       if (programTopKind(state.host.read(path) ?? '') === 'module') state.refers.add(path);
-    addExport(state, kind, own.name, span, null, { district: own.district });
+    addExport(state, kind, own.name, span, null, { district, terrain });
   } else if (body && kind === 'surface') {
     addSurface(state, body);
   } else if (body && kind === 'audio') {

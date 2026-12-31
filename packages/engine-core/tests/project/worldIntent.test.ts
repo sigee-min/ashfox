@@ -365,9 +365,49 @@ const run = async (): Promise<void> => {
   const joined = { join: 'bridge', start: 'h.gate', end: 'cap.gate', clearance: 4 };
   assert.partialDeepStrictEqual(cap, fixed);
   assert.partialDeepStrictEqual(span, joined);
+  // The same two terrains, declared by a module: B's blocks with their fields moved into exports.
+  const blocks = [...B.matchAll(/terrain (g2?) \{([^}]*)\}/g)];
+  const shapes = (from: string | RegExp = '', to = '') => {
+    const rows = blocks.map(
+      ([, name, body]) => `export terrain_source ${name} {${body!.replace(' priority = 1;', '')}}`,
+    );
+    const head = 'ashfox 1 module s { import "./kit.ashfox" as k;';
+    return load('s.ashfox', `${head} ${rows.join(' ')} }`.replace(from, to));
+  };
+  const modules = blocks.reduce(
+    (world, [text, name]) =>
+      world.replace(
+        text,
+        `terrain ${name} { source = s.${name};${name === 'g' ? '' : ' priority = 1;'} }`,
+      ),
+    B.replace('seed =', 'import "./s.ashfox" as s; seed ='),
+  );
+  const ground = (src: string, ps: readonly wi.WorldPackModule[]) =>
+    JSON.stringify(go(src, ps).intent?.terrains, drop);
+  const S5 = shapes().pack!.module;
+  assert.equal(ground(modules, [P, A, S5]), ground(B, [P, A]));
+  for (const [world, code, from, to] of [
+    [modules.replace('s.g2', 's.none'), 'world.pack-missing-export'],
+    [modules.replace('s.g2', 'k.surface'), 'world.wrong-export-kind'],
+    [modules.replace('s.g2;', 's.g2; weight = 1;'), 'world.mixed-terrain'],
+    [modules.replace('s.g2; priority = 1;', 's.g;'), 'world.terrain-domain'],
+    [modules.replace('s.g;', 's.g; priority = 1;'), 'world.terrain-domain'],
+    [modules.replace('terrain g2', 'terrain g'), 'world.duplicate-block'],
+    [modules, 'world.invalid-terrain', '-8b, 8b, 0b', '-8b, 8b'],
+    [modules, 'world.unknown-field', 'boundary =', 'priority = 1; boundary ='],
+    [modules, 'world.unknown-field', 'boundary =', 'source = k.surface; boundary ='],
+    [modules, 'world.pack-cyclic-export', /source g2 \{[^}]*\}/, 'source g2 = g2;'],
+  ] as [string, string, (string | RegExp)?, string?][]) {
+    const read = shapes(from, to);
+    const found = read.pack ? go(world, [P, A, read.pack.module]).diagnostics : read.diagnostics;
+    assert.ok(
+      found.some((d) => d.code === code && d.hint),
+      code,
+    );
+  }
   for (const blk of ['world', ...wi.WORLD_BLOCK_KINDS] as const) {
     for (const [n, sp] of Object.entries(fieldsForBlock(blk))) {
-      if (blk === 'place' && (n in fixed || n in joined)) continue;
+      if ((blk === 'place' && (n in fixed || n in joined)) || n === 'source') continue;
       if (blk === 'terrain' && n === 'runoff') {
         const dry = B.replace('altitude = (-5b, 20b); depth = (0b, 10b);', 'runoff = dry;');
         assert.equal(go(dry, [P, A]).intent?.terrains[1]?.runoff, 'dry');
@@ -448,11 +488,16 @@ const run = async (): Promise<void> => {
   for (const n of [15, 16, 63, 64]) {
     const rows = Array.from(
       { length: n },
-      (_, i) => `terrain patch${n - i} { preset = k.surface; size = (4m,4m);
-      at = (${(i % 8) * 8}m,0m,${Math.floor(i / 8) * 8}m); frame = world; priority = 1; }`,
+      (_, i) =>
+        `terrain patch${n - i} { ${
+          i % 2
+            ? 'source = s.g2;'
+            : `preset = k.surface; size = (4m,4m);
+      at = (${(i % 8) * 8}m,0m,${Math.floor(i / 8) * 8}m); frame = world;`
+        } priority = 1; }`,
     );
-    const input = B.replace(/terrain g2 [^}]+}/, rows.join('\n'));
-    const result = go(input, [P, A]);
+    const input = modules.replace(/terrain g2 [^}]+}/, rows.join('\n'));
+    const result = go(input, [P, A, S5]);
     if (n < 64) assert.equal(result.intent?.terrains.length, n + 1);
     else {
       const [error] = result.diagnostics;

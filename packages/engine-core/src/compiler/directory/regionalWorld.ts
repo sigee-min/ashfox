@@ -151,7 +151,7 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
     const origin = resolved.originOf?.(span);
     const file = origin?.path ?? entryPath;
     const location = sourceLocation(file, span);
-    if (origin) message = `[${origin.chain.slice(0, -1)}] ${message}`;
+    if (origin) message = `[${origin.label}] ${message}`;
     throw new SourceFailureError([{ code, message, file, location }]);
   };
   const layOut = () => {

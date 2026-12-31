@@ -334,6 +334,62 @@ Exact ties follow the domain and then source name order.
   set horizontal ledges. Both accept half-block steps. The compiler blends density before
   choosing solid half-blocks. Each exposed span starts its own surface and soil layers.
 
+#### Terrain sources from modules
+
+Each file holds 20,000 UTF-16 code units. A module can hold terrains for the world with
+`export terrain_source`. Its body is that of a `terrain` block, with the `volume` and `district`
+blocks, but without `priority`. A world row takes one with `source`.
+
+`assets/module/shapes.ashfox` names two terrains:
+
+```text
+ashfox 1
+module shapes {
+  import "std/world/terrain/landscapes" as land;
+
+  export terrain_source base {
+    preset = land.open_plain;
+    size = (256m, 128m);
+    at = (0m, 0m, 0m); frame = world;
+    volume ledge { op = union; low = (10b, 17.5b, -4b); high = (19b, 20b, 4b); }
+  }
+  export terrain_source ridge {
+    preset = land.open_plain;
+    size = (128m, 128m);
+    at = (32m, 0m, 0m); frame = world;
+    profile = scarp;
+    axis_x = [-56b, 0b, 48b]; axis_z = [-24b, 8b, 20b];
+    width = [8b, 14b, 20b]; relief = [4b, 20b, 12b];
+  }
+}
+```
+
+The world names them:
+
+```text
+ashfox 1
+world pass {
+  import "../module/shapes.ashfox" as shapes;
+  seed = 7;
+  block = 1m;
+  eye_above = 64m;
+  travel = (256m, 128m);
+  projection_scale = 1273;
+  terrain ground { source = shapes.base; }
+  terrain spine { source = shapes.ridge; priority = 1; }
+  preview pass_view {
+    camera = perspective; at = (0m, 34m, 45m); target = (0m, 12m, 0m);
+    size = (1280, 720);
+  }
+}
+```
+
+The world row gives the name, the order and `priority`. Only the domain leaves `priority` out.
+Write no other field or block beside `source`. A source cannot name another source, and one
+source may serve several rows. A preset or district in the module resolves through the imports
+of the module. Coordinates and lengths are read in the world, with its block size, as in a block
+written there. The limit of 64 terrains counts every row.
+
 ### district
 
 The [waterfront example](https://github.com/sigee-min/ashfox/tree/main/docs/examples/districts) places a quay and a ridge.
@@ -455,33 +511,34 @@ A pack is a module with one named export per definition.
 A world writes a reference as `alias.name`.
 Inside a pack, `alias.name` is from an import and a bare name is from the same pack: `top = lawn;`.
 
-| Export      | What it is                                        | Used by                 |
-| ----------- | ------------------------------------------------- | ----------------------- |
-| `terrain`   | ground height, sea, landforms and ground surfaces | `terrain.preset`        |
-| `surface`   | a mix of blocks for paving or ground              | paths, streets, terrain |
-| `curve`     | built frontage by distance from the centre        | `zone.density`          |
-| `street`    | a class of streets: section, climb, steps, ends   | `path.street`           |
-| `edge`      | what stands along a street or a square            | streets, squares        |
-| `square`    | the field, rings and centre of a square           | `plaza.style`, streets  |
-| `structure` | a voxel building                                  | `place.use`             |
-| `prop`      | a still object: a lamp, a boat, a tree            | `populate.use`          |
-| `actor`     | a moving thing: a person, an animal, a vehicle    | `populate.use`          |
-| `look`      | sky, sun, fog, clouds and weather                 | `world.look`            |
-| `audio`     | ambient sound rules                               | `world.audio`           |
+| Export           | What it is                                        | Used by                 |
+| ---------------- | ------------------------------------------------- | ----------------------- |
+| `terrain`        | ground height, sea, landforms and ground surfaces | `terrain.preset`        |
+| `terrain_source` | one terrain of a world, without priority          | `terrain.source`        |
+| `surface`        | a mix of blocks for paving or ground              | paths, streets, terrain |
+| `curve`          | built frontage by distance from the centre        | `zone.density`          |
+| `street`         | a class of streets: section, climb, steps, ends   | `path.street`           |
+| `edge`           | what stands along a street or a square            | streets, squares        |
+| `square`         | the field, rings and centre of a square           | `plaza.style`, streets  |
+| `structure`      | a voxel building                                  | `place.use`             |
+| `prop`           | a still object: a lamp, a boat, a tree            | `populate.use`          |
+| `actor`          | a moving thing: a person, an animal, a vehicle    | `populate.use`          |
+| `look`           | sky, sun, fog, clouds and weather                 | `world.look`            |
+| `audio`          | ambient sound rules                               | `world.audio`           |
 
 A pack can pass on an export of another pack: `export <kind> <name> = alias.name;`.
 
 The std packs are under `std/world/`.
 
-| Pack                 | Exports                                                                                                                      |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed`                                                |
-| `surface/paths`      | `country_lane`, `paved_street`, `stone_quay`                                                                                 |
-| `surface/terrain`    | ground textures such as `GrassTopSurface`, `DirtSurface`, `BeachSandSurface`                                                 |
-| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce` |
+| Pack                 | Exports                                                                                                                    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed`                                              |
+| `surface/paths`      | `country_lane`, `paved_street`, `stone_quay`                                                                               |
+| `surface/terrain`    | ground textures such as `GrassTopSurface`, `DirtSurface`, `BeachSandSurface`                                               |
+| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce`                  |
 | `block/vegetation`   | `short_grass`, `tall_grass`, `wildflowers`, `flower_border`, `silver_grass`, `ferns`, `reeds`, `dry_grass`, `alpine_grass` |
-| `actor/folk`         | `villager`, `sheep`, `seabirds`                                                                                              |
-| `audio/beds`         | `sea_coast`                                                                                                                  |
+| `actor/folk`         | `villager`, `sheep`, `seabirds`                                                                                            |
+| `audio/beds`         | `sea_coast`                                                                                                                |
 
 ## World props and kits
 

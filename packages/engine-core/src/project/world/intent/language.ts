@@ -127,7 +127,16 @@ export const worldDeclarations = (): readonly RegisteredSchema[] => {
   const camera = 'camera { } in a preview: at most one, not with camera = top.';
   // Exports with no block of their own show the form to write.
   const exports = (
-    ['structure', 'prop', 'actor', 'look', 'quality', 'audio', 'district'] as const
+    [
+      'structure',
+      'prop',
+      'actor',
+      'look',
+      'quality',
+      'audio',
+      'district',
+      'terrain_source',
+    ] as const
   ).map((kind) => {
     const { forms, help } = WORLD_PACK_KINDS[kind];
     // Without angle brackets, which a Markdown page would read as tags.

@@ -11,6 +11,7 @@ import type { SourceSpan } from '../../source/contract';
 import { formatAllowedUnits, formatUnitSuffix } from './packSchema';
 import {
   DISTRICT_TABLE,
+  TERRAIN_SOURCE_TABLE,
   WORLD_BLOCK_KINDS,
   WORLD_LENS_TABLE,
   WORLD_VOLUME_TABLE,
@@ -481,6 +482,14 @@ export const parseDistrict = (cursor: Cursor, name: string, start: SourceSpan) =
   const { body, read } = children(cursor, DISTRICT_KINDS);
   const { close } = parseFields(cursor, {}, 'district', name, read);
   return { body, span: joinSpans(start, close?.span ?? start) };
+};
+
+export const parseTerrainSource = (cursor: Cursor, name: string, start: SourceSpan) => {
+  const { body, read } = children(cursor, OPERATIONS);
+  const table = TERRAIN_SOURCE_TABLE;
+  const { fields, close } = parseFields(cursor, table, 'terrain_source', name, read);
+  const span = joinSpans(start, close?.span ?? start);
+  return { kind: 'terrain' as const, name, fields, ...(body.length && { body }), span };
 };
 
 export const statementFields = (kind: WorldStatement) =>

@@ -28,6 +28,10 @@ export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>
     forms: ['export terrain <name> { ... }'],
     help: 'Heights, sea level, landforms, and ground surfaces for terrain.preset.',
   },
+  terrain_source: {
+    forms: ['export terrain_source <name> { preset = alias.name; size = (256m, 256m); ... }'],
+    help: 'One terrain of a world, for terrain.source: the fields of a terrain block except priority, with its volume and district blocks.',
+  },
   surface: {
     designs: ['surface'],
     forms: [
@@ -100,6 +104,7 @@ export const WORLD_PACK_KINDS: Readonly<Record<WorldPackKind, WorldPackKindRule>
 export const WORLD_PACK_BODIES = deepFreeze({
   district: {},
   terrain: { landform: 'any' },
+  terrain_source: {},
   surface: { layer: 'some', decoration: 'optional' },
   audio: { rule: 'some' },
   curve: {},
