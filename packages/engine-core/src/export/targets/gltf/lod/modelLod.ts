@@ -1807,6 +1807,68 @@ const omitInterior = (
   return plan;
 };
 
+interface FigureSearch {
+  ordered: Region[];
+  required: Set<string>;
+  source: ReturnType<ReturnType<typeof figureMeasure>>;
+  surfaces: FigureSurfaces;
+  owners: ReadonlySet<string>;
+  islands: ReadonlyMap<string, string>;
+  contacts: ReturnType<typeof figureContacts>;
+  measure: ReturnType<typeof figureMeasure>;
+  covers: (plan: FigureSearch['source']) => boolean;
+  valid: (plan: FigureSearch['source']) => boolean;
+  budget: number;
+  worlds: ModelBoundsAnalysis['worlds'];
+}
+
+// The tier for a triangle count to reach by further search; Infinity searches no further.
+const figureTier = (input: FigureSearch, reach: number) => {
+  const { ordered, required, source, surfaces, owners, islands } = input;
+  const { contacts, measure, covers, valid, budget, worlds } = input;
+  const compact = (keep: Set<string>, fixed = owners) =>
+    compactFigure(
+      ordered,
+      islands,
+      surfaces,
+      fixed,
+      budget,
+      reach,
+      worlds,
+      measure,
+      covers,
+      contacts.reserve(keep),
+      valid,
+    );
+  let { keep, alternatives } = reserveEndpoints(required, source);
+  const fixed = new Set(owners);
+  reserveOutline(ordered, contacts.reserve(keep), surfaces, fixed);
+  let plan = compact(keep, fixed);
+  // Bound exchanges to one exclusion per discretionary provider.
+  for (const skip of [undefined, ...alternatives]) {
+    if (plan.cost <= budget && valid(plan)) break;
+    const candidate = reserveEndpoints(required, source, skip).keep;
+    const next = compact(candidate);
+    if ((next.cost <= budget || next.cost < plan.cost) && valid(next)) {
+      keep = candidate;
+      plan = next;
+    }
+  }
+  const mandatory = plan;
+  const extras = ordered
+    .filter((p) => !keep.has(p.node.id))
+    .map((p) => ({ p, score: detailPriority(surfaces, p) }));
+  for (const { p } of extras.sort((a, b) => b.score - a.score)) {
+    if (plan.cost + 2 > budget) break;
+    const next = measure(new Map(plan.selected).set(p.node.id, p.node));
+    if (next.cost <= budget && covers(next)) plan = next;
+  }
+  if (!valid(plan)) plan = mandatory;
+  return plan.cost > reach
+    ? omitInterior(plan, ordered, owners, surfaces, measure, valid, reach)
+    : plan;
+};
+
 const middleFigure = (
   doc: ProjectDocument,
   figure: ProjectedFigure,
@@ -1838,46 +1900,26 @@ const middleFigure = (
     return true;
   };
   for (const id of peaks) owners.add(id);
-  const compact = (keep: Set<string>, fixed = owners) =>
-    compactFigure(
-      ordered,
-      islands,
-      surfaces,
-      fixed,
-      budget,
-      limit,
-      worlds,
-      measure,
-      covers,
-      contacts.reserve(keep),
-      valid,
-    );
-  let { keep, alternatives } = reserveEndpoints(required, source);
-  const fixed = new Set(owners);
-  reserveOutline(ordered, contacts.reserve(keep), surfaces, fixed);
-  let plan = compact(keep, fixed);
-  // Bound exchanges to one exclusion per discretionary provider.
-  for (const skip of [undefined, ...alternatives]) {
-    if (plan.cost <= budget && valid(plan)) break;
-    const candidate = reserveEndpoints(required, source, skip).keep;
-    const next = compact(candidate);
-    if ((next.cost <= budget || next.cost < plan.cost) && valid(next)) {
-      keep = candidate;
-      plan = next;
-    }
+  const input = {
+    ordered,
+    required,
+    source,
+    surfaces,
+    owners,
+    islands,
+    contacts,
+    measure,
+    covers,
+    valid,
+    budget,
+    worlds,
+  };
+  let plan = figureTier(input, Infinity);
+  // Another merge or omission counts only when it brings the tier within the limit.
+  if (plan.cost > limit) {
+    const further = figureTier(input, limit);
+    if (further.cost <= limit && valid(further)) plan = further;
   }
-  const mandatory = plan;
-  const extras = ordered
-    .filter((p) => !keep.has(p.node.id))
-    .map((p) => ({ p, score: detailPriority(surfaces, p) }));
-  for (const { p } of extras.sort((a, b) => b.score - a.score)) {
-    if (plan.cost + 2 > budget) break;
-    const next = measure(new Map(plan.selected).set(p.node.id, p.node));
-    if (next.cost <= budget && covers(next)) plan = next;
-  }
-  if (!valid(plan)) plan = mandatory;
-  if (plan.cost > limit)
-    plan = omitInterior(plan, ordered, owners, surfaces, measure, valid, limit);
   if (valid(plan)) return { ...plan, mandatory: needed };
   throw new Error(
     `Model "${doc.name}" LOD1 cannot preserve sampled connections in ${Math.floor(budget)} triangles.`,

@@ -211,18 +211,18 @@ registerTest(
   }),
 );
 
-// Limb chains, a list of boxes per joint. A forearm reaching no endpoint of its own is still
-// mandatory, and a merge the sampled connections refuse gives way to the next one.
-for (const [limb, boxes] of [
-  [['0,0,0 8,8,8', '8,4,3 4,2,2', '12,4,3 4,2,2', '16,3,2 4,4,4'], 4],
+// Limb chains, joints split by '/'. A forearm reaching no endpoint of its own is mandatory, a
+// refused merge gives way to the next, and a search ending above the limit (58) changes nothing.
+for (const [joined, boxes, tier] of [
+  ['0,0,0 8,8,8/8,4,3 4,2,2/12,4,3 4,2,2/16,3,2 4,4,4', 4, true],
   [
-    [
-      '0,0,0 8,8,8|10,6,-1 2,3,1',
-      '8,3,3 3,2,2|8,0,3 3,3,2|8,0,1 4,3,2|8,-1,0 3,1,3|8,5,2 1,1,3|8,-2,0 2,1,2',
-    ],
+    '0,0,0 8,8,8|10,6,-1 2,3,1/8,3,3 3,2,2|8,0,3 3,3,2|8,0,1 4,3,2|8,-1,0 3,1,3|8,5,2 1,1,3|8,-2,0 2,1,2',
     3,
+    true,
   ],
+  ['0,0,0 8,8,8|9,6,4 2,1,1/8,3,3 2,2,2|8,3,1 2,4,2|8,-1,3 2,4,2|8,-3,3 1,2,1', 3, 58],
 ] as const) {
+  const limb = joined.split('/');
   const chain = ['root', 'upper', 'fore', 'hand'].slice(0, limb.length);
   const cubes = limb.map((list, i) =>
     list.split('|').map((box, k) => ({
@@ -249,8 +249,9 @@ for (const [limb, boxes] of [
   });
   registerTest(
     exportModelProductToGlb(figure!).then(({ bytes }) => {
-      const { budget, passed } = evaluateGlbPerformance(bytes, figure!.budget);
-      assert.deepEqual([passed, budget.lod1Mandatory?.boxes], [true, boxes]);
+      const { budget, metrics, passed } = evaluateGlbPerformance(bytes, figure!.budget);
+      const found = [passed || metrics.lod1Triangles, budget.lod1Mandatory?.boxes];
+      assert.deepEqual(found, [tier, boxes]);
     }),
   );
 }
