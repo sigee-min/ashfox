@@ -1,6 +1,7 @@
 ashfox 1
 model raider {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -110,14 +111,16 @@ model raider {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#8aa34a, ramps.warm); trace = #b74029; blush = ramp(#928e3c, ramps.warm);
-        x = #1a1322; y = #1a1322;
-        b = #1a1322; t = #1a1322; h = #1a1322; d = #757c2d;
-        a = #ffffff; u = #fff5de; e = #dd6e14;
-        v = #241a29; j = #8aa34a;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #dd6e14; c = #fff241; m = #361724; l = #473521;
+        skin = ramp(#8aa34a, ramps.warm); blush = #928e3c; warm = #8e9843;
+        ivory = #ffe4a2;
+        trace = #b74029;
+        h = #1a1322; b = #1a1322; c = #1a1322; r = #1a1322; t = #8aa34a; k = #241a29;
+        f = #8aa34a; w = #fff6e6; u = #dbcac5; q = #a8551a; i = #dd6e14; v = #efb52c;
+        j = #fff241; p = #18152a; x = #ffffff; a = #7d8c39; d = #829540; l = #b9bf79;
+        z = #a2b162; m = #54332e; n = #552039; y = #be8d54;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
+      stamp tusks = portrait.tusks(ivory);
       stamp warpaint {
         size = (4px, 4px);
         dot fleck0 { at = (0px, 0px); fill = trace; }
@@ -127,11 +130,9 @@ model raider {
         dot fleck4 { at = (2px, 2px); fill = trace; }
         dot fleck5 { at = (3px, 2px); fill = trace; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; face north { stamp warpaint { at = (0px, 0px); protect = true; } } }
-      chart other_cheek : portrait.relief { fill = blush; face north { stamp warpaint { at = (0px, 0px); protect = true; } } }
-      chart chin : portrait.relief { fill = skin; }
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } stamp tusks { at = (12px, 28px); } stamp warpaint { at = (25px, 23px); } stamp warpaint { at = (3px, 23px); } }
+      }
     }
   }
   surface Skin : human.Complexion {
@@ -142,7 +143,6 @@ model raider {
         skin = ramp(#8aa34a, ramps.warm); hair = ramp(#342132, ramps.warm); shade = ramp(#261a2b, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
-      chart head : finish.skin_finish { fill = skin; }
       chart jaw : portrait.relief { fill = skin; }
       chart fringe : finish.skin_finish { fill = hair; }
       chart ear : portrait.relief { fill = skin; }
@@ -161,7 +161,7 @@ model raider {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.GoblinBipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_lively,
     idle = travel.biped_idle,
     walk = travel.biped_walk,
     barricade_bash = horde.barricade_bash,
@@ -170,6 +170,5 @@ model raider {
   use body : human.HumanBody { skeleton = rig.BipedRig; skin = Breach; complexion = Skin; }
   use kit : BreachKit { frame = rig.BipedRig; finish_map = Equipment; }
   use hair : portrait.Haircut { part = -2.125u; sweep = 0.625u; crop = 2u; length = 3u; drop = 1u; frame = rig.BipedRig; paint = Skin; }
-  use tusks : portrait.Fangs { frame = rig.BipedRig; paint = portrait.ivory; }
   use look : portrait.Face { frame = rig.BipedRig; paint = Portrait; }
 }

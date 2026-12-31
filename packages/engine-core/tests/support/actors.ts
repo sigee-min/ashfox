@@ -52,13 +52,14 @@ export const quadrupedSource = (
 ) => `ashfox 1
 model ${name} {
  import "std/model/rig/quadruped" as rig;
- import "std/model/anatomy/quadruped_body" as coat;
+ import "std/model/anatomy/quadruped_body" as coat; import "std/model/face/creature" as creature;
  ${kit === 'quadruped' ? '' : `import "std/model/anatomy/${kit}_body" as build;`}
 ${motions ? '' : ` import "std/model/motion/quadruped" as moves;`}
  settings { density = 16; forward = north; profile = creature; }
  skeleton = rig.QuadrupedSkeleton;
  ${motions ?? 'motions = [quad_walk = moves.quad_walk, quad_trot = moves.quad_trot, quad_run = moves.quad_run, quad_bite = moves.quad_bite, quad_death = moves.quad_death];'}
  use body : ${kit === 'quadruped' ? 'coat' : 'build'}.${component} { skeleton = rig.QuadrupedRig; skin = coat.wolf_coat; }
+ use head : creature.Hound { frame = rig.QuadrupedRig; paint = coat.wolf_head; }
 }`;
 
 const sources = {

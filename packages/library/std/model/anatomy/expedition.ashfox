@@ -8,7 +8,7 @@ module expedition {
   export surface uniform : body.HumanBodySurface {
     material = double;
     texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      density = 2; background = void; background_alpha = 255;
       palette {
         void = #151e2c; coat = ramp(#236375, ramps.cool); canvas = ramp(#496473, ramps.cool);
         hide = ramp(#744331, ramps.warm); gold = ramp(#db9e4a, ramps.warm);
@@ -33,16 +33,16 @@ module expedition {
   export surface duelist_face : portrait.Features {
     material = double;
     texture atlas {
-      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#bc7b58, ramps.warm); trace = #efaf85; blush = ramp(#c37855, ramps.warm);
-        x = #1d1221; y = #1d1221;
-        b = #1d1221; t = #1d1221; h = #bc7b58; d = #954b3a;
-        a = #ffffff; u = #fff5de; e = #237e83;
-        v = #bc7b58; j = #bc7b58;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #237e83; c = #5ce5c9; m = #361724; l = #652a29;
+        skin = ramp(#bc7b58, ramps.warm); blush = #c37855; warm = #c07a56;
+        trace = #efaf85;
+        h = #1d1221; b = #bc7b58; c = #1d1221; r = #bc7b58; t = #1d1221; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #22616a; i = #237e83; v = #42b6a9;
+        j = #5ce5c9; p = #18152a; x = #ffffff; a = #a55e46; d = #ae6a4d; l = #d7a782;
+        z = #ca916d; m = #5f2732; n = #552039; y = #db8063;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
       stamp nick {
         size = (4px, 4px);
         dot fleck0 { at = (3px, 0px); fill = trace; }
@@ -50,23 +50,20 @@ module expedition {
         dot fleck2 { at = (2px, 2px); fill = trace; }
         dot fleck3 { at = (1px, 3px); fill = trace; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; face north { stamp nick { at = (0px, 0px); protect = true; } } }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } stamp nick { at = (25px, 23px); } }
+      }
     }
   }
   export design Duelist { skin: color = #bc7b58; hair: color = #40252a; shade: color = #241724; }
   export surface complexion : body.Complexion {
     material = double;
     texture atlas {
-      density = 2; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 2; background = skin; background_alpha = 255;
       palette {
         skin = ramp(skin, ramps.warm); hair = ramp(hair, ramps.warm); shade = ramp(shade, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
-      chart head : finish.skin_finish { fill = skin; }
       chart jaw : portrait.relief { fill = skin; }
       chart fringe : finish.skin_finish { fill = hair; }
       chart ear : portrait.relief { fill = skin; }

@@ -1,6 +1,7 @@
 ashfox 1
 model trail_scout {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -106,25 +107,23 @@ model trail_scout {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#d59b6e, ramps.warm); accent = #914130; blush = ramp(#dd8660, ramps.warm);
-        x = #4d2827; y = #d59b6e;
-        b = #4d2827; t = #d59b6e; h = #d59b6e; d = #c07451;
-        a = #ffffff; u = #fff5de; e = #238366;
-        v = #d59b6e; j = #361724;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #238366; c = #92e472; m = #361724; l = #c07451;
+        skin = ramp(#d59b6e, ramps.warm); blush = #dd8660; warm = #d99067;
+        accent = #914130;
+        h = #4d2827; b = #d59b6e; c = #d59b6e; r = #d59b6e; t = #d59b6e; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #226455; i = #238366; v = #5fb76c;
+        j = #92e472; p = #18152a; x = #ffffff; a = #c8845d; d = #cd8d64; l = #e6ba8f;
+        z = #deaa7e; m = #683138; n = #552039; y = #eb886a;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
       stamp scratch {
         size = (4px, 4px);
         dot spot0 { at = (2px, 0px); fill = accent; }
         dot spot1 { at = (1px, 1px); fill = accent; }
         dot spot2 { at = (0px, 2px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; face north { stamp scratch { at = (0px, 0px); protect = true; } } }
-      chart chin : portrait.relief { fill = skin; }
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } stamp scratch { at = (3px, 23px); } }
+      }
     }
   }
   surface Skin : human.Complexion {
@@ -135,7 +134,6 @@ model trail_scout {
         skin = ramp(#d59b6e, ramps.warm); hair = ramp(#4b3130, ramps.warm); shade = ramp(#4d2827, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
-      chart head : finish.skin_finish { fill = skin; }
       chart jaw : portrait.relief { fill = skin; }
       chart fringe : finish.skin_finish { fill = hair; }
       chart ear : portrait.relief { fill = skin; }
@@ -154,7 +152,7 @@ model trail_scout {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_calm,
     idle = locomotion.biped_idle,
     walk = locomotion.biped_walk,
     run = locomotion.biped_run,

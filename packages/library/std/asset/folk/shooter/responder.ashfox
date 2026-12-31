@@ -1,6 +1,7 @@
 ashfox 1
 model responder {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -15,7 +16,7 @@ model responder {
   surface Lifeline : human.HumanBodySurface {
     material = double;
     texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      density = 2; background = void; background_alpha = 255;
       palette {
         void = #151e2c; coat = ramp(#e8e0ca, ramps.cool); canvas = ramp(#305761, ramps.cool);
         hide = ramp(#c74733, ramps.warm); gold = ramp(#42acaa, ramps.warm);
@@ -40,7 +41,7 @@ model responder {
   surface LifelineGear {
     material opaque { edge_wear = 0; }
     texture trim {
-      density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
+      density = 2; background = boot; background_alpha = 255;
       palette {
         coat = ramp(#e8e0ca, ramps.cool);
         hide = ramp(#c74733, ramps.warm);
@@ -91,16 +92,16 @@ model responder {
   surface Portrait : portrait.Features {
     material = double;
     texture atlas {
-      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#864631, ramps.warm); accent = #eed8b0; blush = ramp(#8e3123, ramps.warm);
-        x = #2e1f31; y = #864631;
-        b = #2e1f31; t = #864631; h = #864631; d = #711f14;
-        a = #ffffff; u = #fff5de; e = #704896;
-        v = #864631; j = #361724;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #704896; c = #e2a9ee; m = #361724; l = #711f14;
+        skin = ramp(#864631, ramps.warm); blush = #8e3123; warm = #8a3c2a;
+        accent = #eed8b0;
+        h = #2e1f31; b = #864631; c = #864631; r = #864631; t = #864631; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #5a3a78; i = #704896; v = #ae7cc6;
+        j = #e2a9ee; p = #18152a; x = #ffffff; a = #792f20; d = #7e3827; l = #b6876a;
+        z = #9e664e; m = #531a27; n = #552039; y = #bb5545;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
       stamp dressing {
         size = (4px, 4px);
         dot spot0 { at = (1px, 0px); fill = accent; }
@@ -112,18 +113,16 @@ model responder {
         dot spot6 { at = (1px, 2px); fill = accent; }
         dot spot7 { at = (2px, 2px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; face north { stamp dressing { at = (0px, 0px); protect = true; } } }
-      chart chin : portrait.relief { fill = skin; }
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } stamp dressing { at = (3px, 23px); } }
+      }
     }
   }
   design Dyes { skin: color = #864631; hair: color = #49333c; shade: color = #2e1f31; }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_lively,
     pull_pin = throwing.pull_pin,
     hold = throwing.hold,
     throw = throwing.throw,

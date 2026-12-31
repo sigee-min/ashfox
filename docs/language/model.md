@@ -229,7 +229,8 @@ underlying paint intact. Rotate the box after choosing these coordinates. The
 compiler paints the chart before it extends the edge pixels into atlas gutters.
 
 Use nonempty rows of equal width. The rectangle must fit on the face, with no
-overlap even at transparent cells. For a changing patch, leave room in the atlas for each alternative. Give all variants the same dimensions and choose one as
+overlap even at transparent cells. `at` also accepts component parameters, so one
+component can fit its drawing to heads of different sizes. For a changing patch, leave room in the atlas for each alternative. Give all variants the same dimensions and choose one as
 `initial`. Use `expression` with the patch name in a motion. To delay the second
 side of a lateral pair, give both patches the same name and variant keys, then
 add `paired = second;` to the second patch and set `stagger` on the sweep.
@@ -896,12 +897,13 @@ model courier {
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
   import "std/model/anatomy/expedition" as kit;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/motion/humanoid/locomotion" as travel;
 
   settings { density = 16; forward = north; profile = creature; budget_profile = rigged_medium; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids, walk = travel.biped_walk, run = travel.biped_run];
+  motions = [ambient = rest.biped_rest, walk = travel.biped_walk, run = travel.biped_run];
   use body : human.HumanBody {
     skeleton = rig.BipedRig; skin = kit.uniform; complexion = bind(kit.complexion, kit.Duelist);
   }
@@ -915,14 +917,17 @@ ashfox 1
 model tracker {
   import "std/model/rig/quadruped" as rig;
   import "std/model/anatomy/quadruped_body" as coat;
+  import "std/model/face/creature" as creature;
+  import "std/model/face/expressions" as rest;
   import "std/model/motion/quadruped" as travel;
 
   settings { density = 16; forward = north; profile = creature; budget_profile = rigged_large; }
   skeleton = rig.QuadrupedSkeleton;
-  motions = [ambient = coat.rest_lids, walk = travel.quad_walk, sniff = travel.quad_sniff];
+  motions = [ambient = rest.quadruped_rest, walk = travel.quad_walk, sniff = travel.quad_sniff];
   use body : coat.CanineBody {
     skeleton = rig.QuadrupedRig; skin = coat.wolf_coat;
     ear_height = 1.25; tail_fluff = 1.25;
   }
+  use head : creature.Hound { frame = rig.QuadrupedRig; paint = coat.wolf_head; }
 }
 ```

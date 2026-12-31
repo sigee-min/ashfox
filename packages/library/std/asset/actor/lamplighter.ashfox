@@ -1,6 +1,7 @@
 ashfox 1
 model lamplighter {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -12,7 +13,7 @@ model lamplighter {
   surface Brass {
     material opaque { edge_wear = 0; }
     texture lamp {
-      density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
+      density = 2; background = iron; background_alpha = 255;
       palette { iron = ramp(#252038, ramps.warm); light = ramp(#ffdf78, ramps.warm); brass = ramp(#c47239, ramps.warm); }
       chart shaft : finish.shaded_leather { fill = iron; }
       chart cap : finish.shaded_leather { fill = brass; }
@@ -35,28 +36,27 @@ model lamplighter {
   surface Portrait : portrait.Features {
     material = double;
     texture atlas {
-      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 4; background = skin; background_alpha = 255;
       palette {
-        stubble = ramp(#867678, ramps.warm);
-        skin = ramp(#d19a74, ramps.warm); accent = #985d45; blush = ramp(#d3785d, ramps.warm);
-        x = #433140; y = #433140;
-        b = #433140; t = #433140; h = #d19a74; d = #9c523f;
-        a = #ffffff; u = #fff5de; e = #a96224;
-        v = #d19a74; j = #361724;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #a96224; c = #f8cc65; m = #361724; l = #9c523f;
+        skin = ramp(#d19a74, ramps.warm); blush = #d3785d; warm = #d28968;
+        stubble = #b38c76; shadow = #ab7863;
+        accent = #985d45;
+        h = #433140; b = #d19a74; c = #433140; r = #d19a74; t = #433140; k = #241a29;
+        f = #d19a74; w = #fff6e6; u = #dbcac5; q = #834d26; i = #a96224; v = #d49b47;
+        j = #f8cc65; p = #18152a; x = #ffffff; a = #b16f54; d = #be8061; l = #e3b992;
+        z = #daaa83; m = #622b35; n = #552039; y = #e58068;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
+      stamp beard = portrait.beard(stubble, shadow, shadow);
       stamp crease {
         size = (4px, 4px);
         dot spot0 { at = (1px, 0px); fill = accent; }
         dot spot1 { at = (2px, 1px); fill = accent; }
         dot spot2 { at = (2px, 2px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; face north { stamp crease { at = (0px, 0px); protect = true; } } }
-      chart other_cheek : portrait.relief { fill = blush; face north { stamp crease { at = (0px, 0px); protect = true; } } }
-      chart chin : portrait.relief { fill = stubble; }
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp beard { at = (4px, 25px); } stamp cheeks { at = (5px, 24px); } stamp crease { at = (25px, 23px); } stamp crease { at = (3px, 23px); } }
+      }
     }
   }
   design Dyes { skin: color = #d19a74; hair: color = #867678; shade: color = #433140; }
@@ -64,7 +64,7 @@ model lamplighter {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
   hitzone hand_left { bone = left_hand; }
-  motions = [ambient = human.rest_lids, walk = travel.biped_walk, sweep = sword.slash];
+  motions = [ambient = rest.biped_rest_lively, walk = travel.biped_walk, sweep = sword.slash];
   use body : human.HumanBody { skeleton = rig.BipedRig; skin = kit.uniform; complexion = bind(kit.complexion, Dyes); }
   use light : Lantern { frame = rig.BipedRig; skin = Brass; }
   use hair : portrait.Haircut { sweep = -3.625u; crest = 1u; part = 0.75u; crop = 3u; length = 5u; frame = rig.BipedRig; paint = bind(kit.complexion, Dyes); }

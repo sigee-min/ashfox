@@ -1,5 +1,6 @@
 import { faceTexelToLocal } from '../../../../model/faceTexel';
-import { MODEL_LOD } from '../../../../model/compiled';
+import { lod1TriangleTarget } from '../../../../audit/model/performance';
+import { MODEL_LOD, type ModelBudget } from '../../../../model/compiled';
 import { projectCardinalBasis } from '../../../../model/identity';
 import { CUBE_FACE_FRAMES } from '../../../../model/scene';
 import { compareText } from '@ashfox/internal-contracts';
@@ -911,7 +912,11 @@ const buriedFace = (face: RestFace, bodies: RestFace[][]) =>
     ),
   );
 
-type RestPart = { node: SceneNode; faces: RestFace[]; solid: boolean };
+type RestPart = {
+  node: SceneNode;
+  faces: RestFace[];
+  solid: RestFace[] | undefined;
+};
 const nearbyBodies = (parts: RestPart[]) => {
   const bodies = new Map<string, RestFace[][]>();
   const addBody = (i: number, j: number) => {
@@ -919,7 +924,7 @@ const nearbyBodies = (parts: RestPart[]) => {
       other = parts[j]!;
     if (!other.solid || node.parentId !== other.node.parentId) return;
     const row = bodies.get(node.id) ?? [];
-    row.push(other.faces);
+    row.push(other.solid);
     bodies.set(node.id, row);
   };
   for (const [i, j] of neighbours(
@@ -1006,11 +1011,18 @@ const prepareFigurePart = (
 ) => {
   return (node: SceneNode, opts: GltfGeometryOptions) => {
     const prims = primitiveDataForGltfNode(doc, node, opts);
-    const faces = prims.map((p, i) => restFace(p, worlds.get(node.id)!, node.id, i));
+    const face = (p: GltfPrimitiveData, i: number) => restFace(p, worlds.get(node.id)!, node.id, i);
+    const faces = prims.map(face);
+    // An occluded cube still encloses its full volume on this joint.
+    const hull = opts.cubeFaceOcclusion?.has(node.id)
+      ? primitiveDataForGltfNode(doc, node, lodGeometryOptions()).map(face)
+      : faces;
     const solid =
-      faces.length === 6 &&
+      hull.length === 6 &&
       (node.kind === 'cube' || node.kind === 'taper') &&
-      CUBE_FACE_DIRECTIONS.every((d) => isOpaque(node.faces[d]));
+      CUBE_FACE_DIRECTIONS.every((d) => isOpaque(node.faces[d]))
+        ? hull
+        : undefined;
     // Many proposals change only a neighbouring part. Pose a cut again
     // only when its referenced vertices or triangle count change.
     const measured = new Map<string, ReturnType<typeof geometry>>();
@@ -1573,11 +1585,41 @@ const reserveOutline = (
     }
 };
 
+// A reserved part can become redundant after refitting its neighbours.
+// Recompute occlusion, endpoints and contacts after each proposed omission.
+const omitInterior = (
+  plan: ReturnType<ReturnType<typeof figureMeasure>>,
+  ordered: Region[],
+  owners: ReadonlySet<string>,
+  surfaces: FigureSurfaces,
+  measure: ReturnType<typeof figureMeasure>,
+  valid: (plan: ReturnType<typeof measure>) => boolean,
+  limit: number,
+) => {
+  for (const p of ordered) {
+    const id = p.node.id;
+    if (!plan.selected.has(id) || owners.has(id) || detailPriority(surfaces, p)) continue;
+    const selected = new Map(plan.selected);
+    selected.delete(id);
+    if (
+      outlineGain(
+        p,
+        ordered.filter((q) => selected.has(q.node.id)),
+      )
+    )
+      continue;
+    const next = measure(selected);
+    if (next.cost <= limit && valid(next)) return next;
+  }
+  return plan;
+};
+
 const middleFigure = (
   doc: ProjectDocument,
   figure: ProjectedFigure,
   patches: LodAnalysis['patches'],
   budget: number,
+  limit: number,
   protectedBones: Set<string>,
   worlds: ModelBoundsAnalysis['worlds'],
 ) => {
@@ -1636,8 +1678,10 @@ const middleFigure = (
     const next = measure(new Map(plan.selected).set(p.node.id, p.node));
     if (next.cost <= budget && covers(next)) plan = next;
   }
+  if (!valid(plan)) plan = mandatory;
+  if (plan.cost > limit)
+    plan = omitInterior(plan, ordered, owners, surfaces, measure, valid, limit);
   if (valid(plan)) return plan;
-  if (plan !== mandatory && valid(mandatory)) return mandatory;
   throw new Error(
     `Model "${doc.name}" LOD1 cannot preserve sampled connections in ${Math.floor(budget)} triangles.`,
   );
@@ -1650,7 +1694,7 @@ const texturedParts = (
   document: ProjectDocument,
   analysis: LodAnalysis,
   protectedBones: Set<string>,
-  lod: typeof MODEL_LOD,
+  lod: typeof MODEL_LOD | ModelBudget,
   projection: Projection | undefined,
 ) => {
   const owners = new Set(analysis.patches.keys());
@@ -1666,6 +1710,9 @@ const texturedParts = (
       { parts: analysis.regions.parts, ...projection! },
       analysis.patches,
       budget,
+      'maxLod1Ratio' in lod && !('enforceLods' in lod)
+        ? lod1TriangleTarget(analysis.lod0TriCount, lod)
+        : budget,
       protectedBones,
       analysis.worlds,
     );
@@ -1679,7 +1726,7 @@ const texturedParts = (
 /** Produces a simplified LOD1 ProjectDocument by pruning small parts and flattening leaf bones. */
 export const buildModelLod1Document = (
   document: ProjectDocument,
-  lod: typeof MODEL_LOD,
+  lod: typeof MODEL_LOD | ModelBudget,
   analysis: LodAnalysis,
   projection: Projection | undefined,
 ) => {

@@ -1,6 +1,7 @@
 ashfox 1
 model lancer {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -12,7 +13,7 @@ model lancer {
   surface Gear {
     material opaque { edge_wear = 0; }
     texture gear {
-      density = 2; atlas = (128px, 128px); background = iron; background_alpha = 255;
+      density = 2; background = iron; background_alpha = 255;
       palette { wood = ramp(#935b38, ramps.warm); steel = ramp(#88aabb, ramps.warm); guard = ramp(#eeb755, ramps.warm); iron = ramp(#243548, ramps.warm); }
       chart wood_1x1x20 : finish.shaded_leather { fill = wood; }
       chart guard_2x2x2 : finish.shaded_leather { fill = guard; }
@@ -37,28 +38,25 @@ model lancer {
   surface Portrait : portrait.Features {
     material = double;
     texture atlas {
-      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#744337, ramps.warm); blush = ramp(#894f40, ramps.warm);
-        x = #744337; y = #744337;
-        b = #181724; t = #181724; h = #744337; d = #522936;
-        a = #ffffff; u = #fff5de; e = #8c481f;
-        v = #744337; j = #744337;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #8c481f; c = #f4a144; m = #361724; l = #522936;
+        skin = ramp(#744337, ramps.warm); blush = #894f40; warm = #7e493c;
+        h = #181724; b = #744337; c = #181724; r = #744337; t = #181724; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #6e3a22; i = #8c481f; v = #c47833;
+        j = #f4a144; p = #18152a; x = #ffffff; a = #603336; d = #683936; l = #ac856e;
+        z = #906452; m = #4c1b2d; n = #552039; y = #b86756;
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
+      stamp cheeks = portrait.cheeks(blush, warm);
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } }
+      }
     }
   }
   design Dyes { skin: color = #744337; hair: color = #241b2c; shade: color = #181724; }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_calm,
     walk = travel.biped_walk,
     twohand_idle = twohand_melee.twohand_idle,
     twohand_slash = twohand_melee.twohand_slash,

@@ -1,20 +1,96 @@
 ashfox 1
-module expressions{
-export design QuickLids {
-  close: second = 0.084s;
-  reopen: second = 0.156s;
-}
-export design SoftLids {
-  close: second = 0.112s;
-  reopen: second = 0.204s;
-}
-
-export resource bird_blink : stamp { params { eye = color; }
-size=(6px,4px);
-rect eye{at=(0px, 3px);size=(6px, 1px);fill=eye;}
-}
-export resource fox_blink : stamp { params { eye_dark = color; }
-size=(12px,4px);
-rect eye_dark{at=(0px, 3px);size=(3px, 1px);mirror=x;fill=eye_dark;}
-}
+module expressions {
+  import "std/model/rig/arthropod" as arthropod;
+  import "std/model/rig/biped" as biped;
+  import "std/model/rig/quadruped" as quadruped;
+  import "std/model/rig/slime" as slime;
+  import "std/model/rig/winged" as winged;
+  import "std/model/rig/winged_quadruped" as drake;
+  // Lid speeds, and one resting blink per rig and temper. Bind a rest as ambient: every instance starts it at its own
+  // phase, so a group of the same model never blinks in one beat, and an action that plays the slot takes it over.
+  export design QuickLids { close : second = 0.084s; reopen : second = 0.156s; }
+  export design SoftLids { close : second = 0.112s; reopen : second = 0.204s; }
+  export design SlowLids { close : second = 0.24s; reopen : second = 0.36s; }
+  export design BeadLids { close : second = 0.05s; reopen : second = 0.08s; }
+  export motion biped_rest : biped.BipedRig {
+    purpose = action; loop = loop; duration = 13s; fps = 20;
+    expression face {
+      at 0s = neutral;
+      at 2.14s..2.20s = blink via (lowered, half, slit) close QuickLids.close reopen QuickLids.reopen stagger 0s;
+      at 5.89s..5.95s = blink via (lowered, half, slit) close QuickLids.close reopen QuickLids.reopen stagger 0s;
+      at 6.31s..6.37s = blink via (lowered, half, slit) close QuickLids.close reopen QuickLids.reopen stagger 0s;
+      at 10.74s..10.80s = blink via (lowered, half, slit) close QuickLids.close reopen QuickLids.reopen stagger 0s;
+    }
+  }
+  export motion biped_rest_lively : biped.BipedRig {
+    purpose = action; loop = loop; duration = 13.5s; fps = 20;
+    expression face {
+      at 0s = neutral;
+      at 1.62s..1.68s = blink via (lowered, half, slit) close QuickLids.close reopen QuickLids.reopen stagger 0s;
+      at 4.71s..4.77s = blink via (lowered, half, slit) close QuickLids.close reopen QuickLids.reopen stagger 0s;
+      at 8.05s..8.11s = blink via (lowered, half, slit) close QuickLids.close reopen QuickLids.reopen stagger 0s;
+      at 8.43s..8.49s = blink via (lowered, half, slit) close QuickLids.close reopen QuickLids.reopen stagger 0s;
+      at 11.36s..11.42s = blink via (lowered, half, slit) close QuickLids.close reopen QuickLids.reopen stagger 0s;
+    }
+  }
+  export motion biped_rest_calm : biped.BipedRig {
+    purpose = action; loop = loop; duration = 14.5s; fps = 20;
+    expression face {
+      at 0s = neutral;
+      at 3.08s..3.14s = blink via (lowered, half, slit) close SoftLids.close reopen SoftLids.reopen stagger 0s;
+      at 8.52s..8.58s = blink via (lowered, half, slit) close SoftLids.close reopen SoftLids.reopen stagger 0s;
+      at 13.21s..13.27s = blink via (lowered, half, slit) close SoftLids.close reopen SoftLids.reopen stagger 0s;
+    }
+  }
+  export motion quadruped_rest : quadruped.QuadrupedRig {
+    purpose = action; loop = loop; duration = 13s; fps = 20;
+    expression face {
+      at 0s = neutral;
+      at 2.14s..2.20s = blink via (lowered, half, slit) close SoftLids.close reopen SoftLids.reopen stagger 0.012s;
+      at 5.89s..5.95s = blink via (lowered, half, slit) close SoftLids.close reopen SoftLids.reopen stagger 0.012s;
+      at 6.31s..6.37s = blink via (lowered, half, slit) close SoftLids.close reopen SoftLids.reopen stagger 0.012s;
+      at 10.74s..10.80s = blink via (lowered, half, slit) close SoftLids.close reopen SoftLids.reopen stagger 0.012s;
+    }
+  }
+  export motion bird_rest : winged.WingedRig {
+    purpose = action; loop = loop; duration = 12s; fps = 20;
+    expression face {
+      at 0s = neutral;
+      at 1.30s..1.36s = blink via (lowered, half, slit) close BeadLids.close reopen BeadLids.reopen stagger 0s;
+      at 4.60s..4.66s = blink via (lowered, half, slit) close BeadLids.close reopen BeadLids.reopen stagger 0s;
+      at 4.92s..4.98s = blink via (lowered, half, slit) close BeadLids.close reopen BeadLids.reopen stagger 0s;
+      at 9.70s..9.76s = blink via (lowered, half, slit) close BeadLids.close reopen BeadLids.reopen stagger 0s;
+    }
+  }
+  export motion drake_rest : drake.WingedQuadrupedRig {
+    purpose = action; loop = loop; duration = 14.5s; fps = 20;
+    expression face {
+      at 0s = neutral;
+      at 3.60s..3.66s = blink via (lowered, half, slit) close SlowLids.close reopen SlowLids.reopen stagger 0s;
+      at 10.20s..10.26s = blink via (lowered, half, slit) close SlowLids.close reopen SlowLids.reopen stagger 0s;
+    }
+    expression gaze {
+      at 0s = neutral;
+      at 3.60s..3.66s = blink via (lowered, half, slit) close SlowLids.close reopen SlowLids.reopen stagger 0s;
+      at 10.20s..10.26s = blink via (lowered, half, slit) close SlowLids.close reopen SlowLids.reopen stagger 0s;
+    }
+  }
+  export motion slime_rest : slime.SlimeRig {
+    purpose = action; loop = loop; duration = 13s; fps = 20;
+    expression face {
+      at 0s = neutral;
+      at 1.90s..1.96s = blink via (lowered, half, slit) close SlowLids.close reopen SlowLids.reopen stagger 0s;
+      at 5.80s..5.86s = blink via (lowered, half, slit) close SlowLids.close reopen SlowLids.reopen stagger 0s;
+      at 10.60s..10.66s = blink via (lowered, half, slit) close SlowLids.close reopen SlowLids.reopen stagger 0s;
+    }
+  }
+  export motion arthropod_rest : arthropod.ArthropodRig {
+    purpose = action; loop = loop; duration = 12s; fps = 20;
+    expression face {
+      at 0s = neutral;
+      at 2.60s..2.66s = blink via (lowered, half, slit) close BeadLids.close reopen BeadLids.reopen stagger 0s;
+      at 7.30s..7.36s = blink via (lowered, half, slit) close BeadLids.close reopen BeadLids.reopen stagger 0s;
+      at 7.75s..7.81s = blink via (lowered, half, slit) close BeadLids.close reopen BeadLids.reopen stagger 0s;
+    }
+  }
 }

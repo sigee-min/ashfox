@@ -1,6 +1,7 @@
 ashfox 1
 model breacher {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -18,7 +19,7 @@ model breacher {
   surface Bulwark : human.HumanBodySurface {
     material = double;
     texture atlas {
-      density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
+      density = 2; background = void; background_alpha = 255;
       palette {
         void = #151e2c; coat = ramp(#475465, ramps.cool); canvas = ramp(#343849, ramps.cool);
         hide = ramp(#893f2a, ramps.warm); gold = ramp(#f7993f, ramps.warm);
@@ -43,7 +44,7 @@ model breacher {
   surface BulwarkGear {
     material opaque { edge_wear = 0; }
     texture trim {
-      density = 2; atlas = (128px, 128px); background = boot; background_alpha = 255;
+      density = 2; background = boot; background_alpha = 255;
       palette {
         coat = ramp(#475465, ramps.cool);
         hide = ramp(#893f2a, ramps.warm);
@@ -89,28 +90,25 @@ model breacher {
   surface Portrait : portrait.Features {
     material = double;
     texture atlas {
-      density = 4; atlas = (128px, 128px); background = skin; background_alpha = 255;
+      density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#995638, ramps.warm); blush = ramp(#a1412a, ramps.warm);
-        x = #995638; y = #995638;
-        b = #2a1925; t = #2a1925; h = #995638; d = #842f1b;
-        a = #ffffff; u = #fff5de; e = #337691;
-        v = #995638; j = #995638;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #337691; c = #6fe2fe; m = #361724; l = #842f1b;
+        skin = ramp(#995638, ramps.warm); blush = #a1412a; warm = #9d4c31;
+        h = #2a1925; b = #995638; c = #2a1925; r = #995638; t = #2a1925; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #2e5b74; i = #337691; v = #53b0cc;
+        j = #6fe2fe; p = #18152a; x = #ffffff; a = #8c3f27; d = #91482e; l = #c2906e;
+        z = #ae7353; m = #581e29; n = #552039; y = #c75f49;
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
+      stamp cheeks = portrait.cheeks(blush, warm);
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } }
+      }
     }
   }
   design Dyes { skin: color = #995638; hair: color = #30313e; shade: color = #2a1925; }
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_lively,
     low_ready = stance.low_ready,
     shoulder = stance.shoulder,
     ads = stance.ads,
@@ -136,5 +134,5 @@ model breacher {
   use body : human.HumanBody { skeleton = rig.BipedRig; skin = Bulwark; complexion = bind(kit.complexion, Dyes); }
   use clothing : BulwarkKit { frame = rig.BipedRig; skin = BulwarkGear; }
   use hair : portrait.Haircut { sweep = 0.625u; crest = 1u; part = -3.25u; crop = 3u; length = 5u; frame = rig.BipedRig; paint = bind(kit.complexion, Dyes); }
-  use look : portrait.Face { base = 25.625u; front = -4.0625u; frame = rig.BipedRig; paint = Portrait; }
+  use look : portrait.Face { frame = rig.BipedRig; paint = Portrait; }
 }

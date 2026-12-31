@@ -1,6 +1,7 @@
 ashfox 1
 model outrider {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -113,14 +114,16 @@ model outrider {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#93b85b, ramps.warm); accent = #eade96; blush = ramp(#9ba34d, ramps.warm);
-        x = #42292c; y = #42292c;
-        b = #42292c; t = #42292c; h = #42292c; d = #7e913e;
-        a = #ffffff; u = #fff5de; e = #c87c11;
-        v = #241a29; j = #93b85b;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #c87c11; c = #fff879; m = #361724; l = #7e913e;
+        skin = ramp(#93b85b, ramps.warm); blush = #9ba34d; warm = #97ae54;
+        ivory = #ffe4a2;
+        accent = #eade96;
+        h = #42292c; b = #42292c; c = #42292c; r = #42292c; t = #93b85b; k = #241a29;
+        f = #93b85b; w = #fff6e6; u = #dbcac5; q = #995f18; i = #c87c11; v = #e6bf49;
+        j = #fff879; p = #18152a; x = #ffffff; a = #86a14a; d = #8baa51; l = #becb83;
+        z = #a8c26f; m = #573933; n = #552039; y = #c39a5e;
       }
+      stamp cheeks = portrait.cheeks(blush, warm);
+      stamp tusks = portrait.tusks(ivory);
       stamp slash {
         size = (4px, 4px);
         dot spot0 { at = (0px, 0px); fill = accent; }
@@ -130,11 +133,9 @@ model outrider {
         dot spot4 { at = (2px, 2px); fill = accent; }
         dot spot5 { at = (2px, 3px); fill = accent; }
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; face north { stamp slash { at = (0px, 0px); protect = true; } } }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } stamp tusks { at = (12px, 28px); } stamp slash { at = (25px, 23px); } }
+      }
     }
   }
   surface Skin : human.Complexion {
@@ -145,7 +146,6 @@ model outrider {
         skin = ramp(#93b85b, ramps.warm); hair = ramp(#382b2c, ramps.warm); shade = ramp(#42292c, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
-      chart head : finish.skin_finish { fill = skin; }
       chart jaw : portrait.relief { fill = skin; }
       chart fringe : finish.skin_finish { fill = hair; }
       chart ear : portrait.relief { fill = skin; }
@@ -164,7 +164,7 @@ model outrider {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.GoblinBipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_calm,
     walk = move.biped_walk,
     sprint = move.biped_sprint,
     strafe_left = move.biped_strafe_left,
@@ -174,6 +174,5 @@ model outrider {
   use body : human.HumanBody { skeleton = rig.BipedRig; skin = Courier; complexion = Skin; }
   use kit : CourierKit { frame = rig.BipedRig; finish_map = Equipment; }
   use hair : portrait.Haircut { sweep = -3.625u; crest = 1u; part = 0.75u; crop = 4u; length = 5u; frame = rig.BipedRig; paint = Skin; }
-  use tusks : portrait.Fangs { frame = rig.BipedRig; paint = portrait.ivory; }
   use look : portrait.Face { frame = rig.BipedRig; paint = Portrait; }
 }

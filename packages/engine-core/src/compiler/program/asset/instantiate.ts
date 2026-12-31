@@ -2,6 +2,8 @@ import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { dot3 } from '../../../math/vec3';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
+import type { AssetValueType } from '../../../project/program/asset/baseTypes';
+import type { ProgramExpr } from '../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../project/source/contract';
 import {
   ASSET_BUDGET,
@@ -269,6 +271,18 @@ const registerNodeId = (
   ctx.session.ledger.use(kind === 'face' ? 'faces' : 'nodes', ctx.path, span);
 };
 
+const evaluate = (
+  ctx: GeometryWalkContext,
+  expression: ProgramExpr,
+  type: AssetValueType,
+): AssetValue | null => {
+  const result = evaluateAssetExpression(expression, ctx.environment, type);
+  if (result.ok) return result.value;
+  for (const { span, code, message } of result.diagnostics)
+    ctx.session.issue(ctx.path, span, code, message);
+  return null;
+};
+
 const instantiateBlock = (
   ctx: GeometryWalkContext,
   stmt: TypedGeometryBlock,
@@ -300,11 +314,8 @@ const instantiateBlock = (
         span: childStmt.span,
       };
     else {
-      const res = evaluateAssetExpression(childStmt.expression, ctx.environment, childStmt.type);
-      if (res.ok) properties.push({ name: childStmt.name, value: res.value, span: childStmt.span });
-      else
-        for (const item of res.diagnostics)
-          ctx.session.issue(ctx.path, item.span, item.code, item.message);
+      const value = evaluate(ctx, childStmt.expression, childStmt.type);
+      if (value) properties.push({ name: childStmt.name, value, span: childStmt.span });
     }
   }
   const children: InstantiatedGeometryNode[] = [];
@@ -315,9 +326,13 @@ const instantiateBlock = (
     nextPath,
     children,
   );
+  const patches = stmt.patches?.flatMap((patch) => {
+    const at = evaluate(ctx, patch.at, 'vec2<texel>');
+    return at ? [{ ...patch, at }] : [];
+  });
   const node: InstantiatedGeometryNode = {
     collision: stmt.collision,
-    ...(stmt.patches ? { patches: stmt.patches } : {}),
+    ...(patches?.length ? { patches } : {}),
     kind: stmt.keyword,
     id,
     attachmentBoneId: attachment,

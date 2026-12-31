@@ -23,7 +23,6 @@ export interface StdExport {
   readonly spec: string;
   readonly kind: string;
   readonly name: string;
-  readonly requiredUnits?: readonly string[];
   readonly forRef?: StdRef;
   readonly implementsRef?: StdRef;
   readonly body: readonly StdToken[];
@@ -89,7 +88,6 @@ const parseExport = (
   let kind = tokens[i++]!.value;
 
   const name = tokens[i++]!.value;
-  const requiredUnits: string[] = [];
   let forRef: StdRef | undefined;
   let implementsRef: StdRef | undefined;
   if (tokens[i]?.value === ':') {
@@ -104,19 +102,10 @@ const parseExport = (
   const close = forwards
     ? tokens.findIndex((t, j) => j > i && t.value === ';')
     : matchClose(tokens, i);
-  for (let j = i + 1; j < close; j++) {
-    if (
-      tokens[j]!.value === 'param' &&
-      tokens[j + 3]?.value === 'unit' &&
-      tokens[j + 4]?.value !== '='
-    )
-      requiredUnits.push(tokens[j + 1]!.value);
-  }
   const decl: StdExport = {
     spec,
     kind,
     name,
-    requiredUnits,
     ...(forRef ? { forRef } : {}),
     ...(implementsRef ? { implementsRef } : {}),
     body: tokens.slice(i + 1, close),

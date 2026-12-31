@@ -17,6 +17,7 @@ import {
   properties,
   readRole,
   readTexelVector,
+  texelVector,
   type PaletteRole,
   type TextureExpressionContext,
   type TextureReporter,
@@ -379,7 +380,12 @@ const preparePaint = (
     };
     const region = chart.regions.find((r) => r.direction === patch.face);
     if (!region) return fail('Expected a box face direction.');
-    const at = readTexelVector(patch.at, context, 2, patch.span);
+    const at = texelVector(
+      patch.at.kind === 'vector' ? patch.at.values : [],
+      2,
+      patch.span,
+      context.report,
+    );
     if (!at) return null;
     const rows = patch.frames.find((f) => f.key === patch.initial)!.rows;
     const [width, height] = [rows[0]!.length, rows.length];

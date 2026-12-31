@@ -1,6 +1,7 @@
 ashfox 1
 model sentinel {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/expressions" as rest;
   import "std/model/face/portrait" as portrait;
   import "std/model/rig/biped" as rig;
   import "std/model/anatomy/human_body" as human;
@@ -113,19 +114,16 @@ model sentinel {
     texture atlas {
       density = 4; background = skin; background_alpha = 255;
       palette {
-        skin = ramp(#935837, ramps.warm); blush = ramp(#9b4329, ramps.warm);
-        x = #201f2a; y = #201f2a;
-        b = #201f2a; t = #201f2a; h = #935837; d = #7e311a;
-        a = #ffffff; u = #fff5de; e = #2671a4;
-        v = #935837; j = #935837;
-        k = #241a29; p = #151524; w = #fff5de; s = #d5bfae; g = #ffffff;
-        i = #2671a4; c = #78d2e5; m = #361724; l = #7e311a;
+        skin = ramp(#935837, ramps.warm); blush = #9b4329; warm = #974e30;
+        h = #201f2a; b = #935837; c = #201f2a; r = #935837; t = #201f2a; k = #241a29;
+        f = #241a29; w = #fff6e6; u = #dbcac5; q = #245882; i = #2671a4; v = #52a5c7;
+        j = #78d2e5; p = #18152a; x = #ffffff; a = #864126; d = #8b4a2d; l = #be926e;
+        z = #a87552; m = #571f29; n = #552039; y = #c36049;
       }
-      chart features : finish.skin_finish { fill = skin; }
-      chart nose : portrait.relief { fill = skin; }
-      chart cheek : portrait.relief { fill = blush; }
-      chart other_cheek : portrait.relief { fill = blush; }
-      chart chin : portrait.relief { fill = skin; }
+      stamp cheeks = portrait.cheeks(blush, warm);
+      chart skull : finish.skin_finish { fill = skin;
+        face north { stamp cheeks { at = (5px, 24px); } }
+      }
     }
   }
   surface Skin : human.Complexion {
@@ -136,7 +134,6 @@ model sentinel {
         skin = ramp(#935837, ramps.warm); silver = ramp(#948782, ramps.cool); hair = ramp(#202535, ramps.warm); shade = ramp(#201f2a, ramps.warm);
       }
       chart neck : portrait.relief { fill = skin; }
-      chart head : finish.skin_finish { fill = skin; }
       chart jaw : portrait.relief { fill = skin; }
       chart fringe : finish.skin_finish { fill = hair; }
       chart ear : portrait.relief { fill = skin; }
@@ -155,7 +152,7 @@ model sentinel {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.BipedSkeleton;
-  motions = [ambient = human.rest_lids,
+  motions = [ambient = rest.biped_rest_lively,
     idle = move.biped_idle,
     walk = move.biped_walk,
     run = move.biped_run,

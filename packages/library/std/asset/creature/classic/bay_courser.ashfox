@@ -1,6 +1,8 @@
 ashfox 1
 model bay_courser {
   import "std/core/palette/ramps" as ramps;
+  import "std/model/face/creature" as creature;
+  import "std/model/face/expressions" as rest;
   import "std/model/rig/quadruped" as rig;
   import "std/model/anatomy/quadruped_body" as coat;
   import "std/model/anatomy/equine_body" as anatomy;
@@ -9,7 +11,7 @@ model bay_courser {
   surface Bay : coat.EquineCoatSurface {
     material = double;
     texture coat_hair {
-      atlas = (124px, 124px); density = 2; background = black; background_alpha = 0;
+      density = 2; background = black; background_alpha = 0;
       palette { k = #241923; w = #ffe7bd; a = #754526;
         bay = ramp(#984426, ramps.warm);
         copper = ramp(#bb6530, ramps.warm);
@@ -21,7 +23,6 @@ model bay_courser {
       chart back { layout = box; fill = bay; }
       chart accent { layout = box; fill = black; }
       chart neck { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
-      chart head { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
       chart muzzle { layout = box; fill = white; }
       chart nose { layout = box; fill = black; }
       chart ear { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
@@ -39,10 +40,22 @@ model bay_courser {
     }
   }
 
+  surface Blaze : creature.Coat {
+    material = double;
+    texture atlas {
+      density = 2; background = bay; background_alpha = 255;
+      palette {
+        bay = ramp(#984426, ramps.warm); copper = ramp(#bb6530, ramps.warm);
+        k = #241923; g = #ffe7bd; m = #754526; d = #54261f;
+      }
+      chart skull { layout = box; fill = bay; pattern gradient { to = copper; axis = y; soft = 0.2; } }
+    }
+  }
+
   surface Leather {
     material = double;
     texture saddlery {
-      atlas = (124px, 124px); density = 2; background = hide; background_alpha = 255;
+      density = 2; background = hide; background_alpha = 255;
       palette {
         hide = ramp(#482632, ramps.warm);
         seat = ramp(#92472a, ramps.warm);
@@ -144,12 +157,16 @@ model bay_courser {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = rig.Courser;
-  motions = [ambient = coat.rest_lids, idle = listen, walk = move.quad_walk,
+  motions = [ambient = rest.quadruped_rest, idle = listen, walk = move.quad_walk,
     trot = move.quad_trot, gallop = move.quad_gallop, pounce = move.quad_pounce];
   use body : anatomy.EquineBody {
     skeleton = rig.QuadrupedRig;
     skin = Bay;
     leg_ext = 4u;
+  }
+  use head : creature.Horse {
+    at = (-2.5u, 26u, -17.5u); front = 1px; rear = 9px;
+    frame = rig.QuadrupedRig; paint = Blaze;
   }
   use saddle : Saddle { tack = Leather; }
   use harness : Tack { frame = rig.QuadrupedRig; tack = Leather; }

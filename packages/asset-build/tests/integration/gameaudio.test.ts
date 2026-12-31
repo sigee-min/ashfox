@@ -250,7 +250,7 @@ const main = async () => {
     bay_courser: horse.replace(
       'motion listen : rig.QuadrupedRig {',
       `motion listen : rig.QuadrupedRig { set = ears; cue 1s event "notice" id notice;
-        expression face { at 0.5s..1s = alert; at 1s..1.5s = blink; }`,
+        expression face { at 0.5s..1s = blink; at 1s..1.5s = half; }`,
     ),
   });
   const { rigContract, rigSockets } = actor!.telemetry!;
@@ -261,7 +261,7 @@ const main = async () => {
   assert.ok(set?.kind === 'binary');
   const { doc } = parseGlb(set.data);
   assert.equal(doc.meshes, undefined);
-  assert.doesNotMatch(JSON.stringify(doc.nodes), /ashfoxPatch|lowered|slit|half/);
+  assert.doesNotMatch(JSON.stringify(doc.nodes), /ashfoxPatch|lowered|slit/);
   assert.equal(doc.animations?.length, 1);
   assert.ok(
     !parseGlb(motion.bytes).doc.animations?.some((a) => a.name === doc.animations![0]!.name),
