@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { compareText } = require('../shared');
+const { isHeavy, isStandard } = require('../quality/ciTiers.mjs');
 
 const canonicalPath = (value) => value.replace(/\\/g, '/');
 const compareCodeUnits = (left, right) => compareText(canonicalPath(left), canonicalPath(right));
@@ -62,11 +63,9 @@ const POOL_SUBJECT_TESTS = new Set([
 
 const isPoolSubject = (file) => POOL_SUBJECT_TESTS.has(path.basename(file));
 
-const isHeavyEngine = (file, repoRoot) => {
-  const heavy = require('../config/ci-tiers.json').heavy;
-  const key = repoRoot ? canonicalPath(path.relative(repoRoot, file)) : canonicalPath(file);
-  return heavy.includes(key);
-};
+const unitId = (file, repoRoot) => canonicalPath(repoRoot ? path.relative(repoRoot, file) : file);
+
+const isHeavyEngine = (file, repoRoot) => isHeavy(unitId(file, repoRoot));
 
 // Stable repository order within each stratum. When `weight` is provided, assign each
 // stratum heaviest-first, carrying the load through all sequential phases.
@@ -138,12 +137,8 @@ const selectListedFiles = (filtered, listFile, repoRoot, label) => {
 
 const selectTests = (tests, options = {}) => {
   const filter = options.filter;
-  const id = (file) =>
-    options.repoRoot ? canonicalPath(path.relative(options.repoRoot, file)) : canonicalPath(file);
-  if (options.tier === 'standard')
-    tests = tests.filter(
-      (file) => !Object.hasOwn(require('../config/ci-tiers.json').nightly, id(file)),
-    );
+  const id = (file) => unitId(file, options.repoRoot);
+  if (options.tier === 'standard') tests = tests.filter((file) => isStandard(id(file)));
   const filtered = filter ? tests.filter((test) => test.includes(filter)) : tests;
   const shard = resolveShard(options.shard);
   let selected = filtered;

@@ -26,6 +26,7 @@ export const requirements = ({ engine, cli, capture }) => {
 };
 
 export const isStandard = (id) => !Object.hasOwn(tiers.nightly, id);
+export const isHeavy = (id) => tiers.heavy.includes(id);
 export const tierOf = (event) =>
   ['schedule', 'workflow_dispatch'].includes(event) ? 'nightly' : 'standard';
 
