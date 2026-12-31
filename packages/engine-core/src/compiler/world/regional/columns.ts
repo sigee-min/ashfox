@@ -9,7 +9,7 @@ import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldDecoration } from '../../../project/world/intent';
 import { freeVoxel } from '../support';
-import { contributors, weightsAt } from '../regions/fields';
+import { candidates, contributors, weightsAt } from '../regions/fields';
 import type { RegionGround } from '../regions';
 import { contentOf, sectionOf, squareOf, surfaceOf } from './lookup';
 import { measureObject } from './measure';
@@ -249,7 +249,8 @@ export const tileColumns = (
   solids: RegionalTile['solids'],
 ): TileColumns => {
   const { minX, minZ, tileBlocks, stride = 1 } = terrain;
-  const sources = plan.terrain.sources;
+  const reach = (tileBlocks - 1) * stride;
+  const sources = candidates(plan.terrain, minX, minZ, undefined, minX + reach, minZ + reach);
   const empty: ReturnType<typeof contributors> = [];
   const strata = new Map<number, Map<number, GroundChoice>>();
   const size = tileBlocks * tileBlocks;
@@ -267,7 +268,9 @@ export const tileColumns = (
   for (let at = 0; at < size; at += 1) {
     const x = minX + (at % tileBlocks) * stride;
     const z = minZ + Math.floor(at / tileBlocks) * stride;
-    const samples = sources?.length ? contributors(sources, x, z, plan.seed) : empty;
+    const samples = sources.length
+      ? contributors(candidates(plan.terrain, x, z), x, z, plan.seed)
+      : empty;
     const top = terrain.heights[at]!;
     const runs = solids[at];
     const low = Math.max(runs?.at(-1)?.low ?? plan.field.floor, top - terrain.slope[at]! * stride);

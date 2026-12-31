@@ -57,9 +57,17 @@ registerTest(
     assert.equal(sparse.field.top, 2408);
     assert.equal(bands(`volume a { ${sweep} } volume b { ${sweep} }`).field.top, sparse.field.top);
     assert.throws(() => bands(`volume ridge { op = union; ${extent} }`), /span.*budget/);
-    const presets = (n: number) => {
+    const presets = (n: number, mask = false) => {
       const ids = Array.from({ length: n }, (_, i) => 'p' + i);
-      const sources = ids.map((id) => source.replace('alpine', id).replace('k.coast', 'k.' + id));
+      const sources = ids.map((id, i) => {
+        const side = i % 2 ? 8 : -8;
+        const ring = `boundary = polygon; boundary_x = [${-side}b, ${side}b, ${side}b]; boundary_z = [${side}b, ${-side}b, ${side}b];`;
+        return source
+          .replace('alpine', id)
+          .replace('k.coast', 'k.' + id)
+          .replace('20b, 32b', `${i}b, ${i + 1}b`)
+          .replace('}', mask ? ring + ' }' : '}');
+      });
       const rows = ids.map(
         (id) =>
           `export terrain ${id} { base = 7m; relief = 0m; sea = 0m; top = ground.GrassTopSurface; }`,
@@ -69,10 +77,30 @@ registerTest(
           'a/w.ashfox': plain.replace('preview', sources.join(' ') + ' preview'),
           'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; ${COAST_TERRAIN} ${rows.join(' ')} }`,
         }),
-      ).intent.terrains.length;
+      ).layOut();
     };
-    assert.equal(presets(15), 16);
-    assert.throws(() => presets(16), /contributor limit/);
+    assert.equal(presets(15).terrain.sources?.length, 15);
+    assert.throws(() => presets(16), /"p9".*local limit of 16.*\(-8, -8\).*ground, p0, p1/);
+    assert.equal(presets(16, true).terrain.sources?.length, 16);
+    const patches = Array.from({ length: 63 }, (_, i) => ({
+      x: (i % 8) * 8 + 8,
+      z: Math.floor(i / 8) * 8 + 8,
+    }));
+    const rows = patches.map(
+      ({ x, z }, i) => `terrain p${i} { preset = k.coast; priority = 0;
+      at = (${x}m, 4m, ${z}m); frame = world; size = (4m,4m); transition = 0b; }`,
+    );
+    const many = deliveryWorld(plain.replace('preview', rows.join(' ') + ' preview'), flat).plan;
+    const t = normalizeTerrain(many.terrain);
+    for (let z = 0; z <= 66; z++)
+      for (let x = 0; x <= 66; x++) {
+        const inside = patches.filter(
+          (p) => x >= p.x - 2 && x < p.x + 2 && z >= p.z - 2 && z < p.z + 2,
+        );
+        assert.equal(sampleBaseTicks(x, z, 3, t, []), inside.length ? 18 : 14);
+      }
+    const bank = (tx: number) => regionalTile(many, { tx, tz: 0 });
+    assert.deepEqual([bank(0), bank(1)], [bank(1), bank(0)].reverse());
     const section = (erosion: number) => {
       const cut = `terrain layer { preset = k.coast; size = (64m, 32m);
         at = (0m, 0m, 0m); frame = world; priority = 12; erosion = ${erosion}; profile = canyon;

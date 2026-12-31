@@ -26,6 +26,7 @@ import {
   type Run,
   type TerrainField,
 } from './volume';
+import { indexSources, MAX_CONTRIBUTORS } from '../regions/fields';
 import { fillBasins } from './media';
 import { contentOf } from './lookup';
 import { RegionalFailure, type RegionalPack } from './types';
@@ -234,23 +235,32 @@ export const resolveTerrain = (
       span: intent.span,
     });
   const bm = intent.block / 1000;
-  const sources = intent.terrains
-    .filter((b) => b !== block)
-    .map((b) => sourceOf(b, block, packs, bm));
-  const spec = {
+  const patches = intent.terrains.filter((b) => b !== block);
+  const sources = patches.map((b) => sourceOf(b, block, packs, bm));
+  const domain = {
     ...presetOf(block, packs, bm),
     sources,
     riverWidths: block.river_widths,
   };
-  const work = new FieldWork(spec, () => {
+  const work = new FieldWork(domain, () => {
     throw new RegionalFailure({
       code: 'world.volume-work',
       span: block.span,
       message: 'Terrain field exceeds occupied span, sample or storage budget.',
     });
   });
-  const normalized = normalizeTerrain(spec);
   const [offsetX, , offsetZ] = block.at ?? [0, 0, 0];
+  const sourceIndex = indexSources(sources, intent.seed, work, (x, z, hits) => {
+    const conflicts = hits.map((s) => patches[sources.indexOf(s)]!);
+    const names = [block.name, ...conflicts.map((b) => b.name)];
+    const offender = conflicts[MAX_CONTRIBUTORS - 1]!;
+    failSource(
+      offender,
+      `Terrain "${offender.name}" exceeds the local limit of ${MAX_CONTRIBUTORS} contributors at X/Z (${x + offsetX}, ${z + offsetZ}) blocks including the domain. Contributors: ${names.join(', ')}.`,
+    );
+  });
+  const spec = { ...domain, sourceIndex };
+  const normalized = normalizeTerrain(spec);
   const minX = -Math.floor(block.size[0] / 2),
     minZ = -Math.floor(block.size[1] / 2);
   const bounds = {
@@ -291,7 +301,7 @@ export const resolveTerrain = (
     block,
     spec,
     intent.seed,
-    intent.terrains.filter((t) => t.priority !== undefined),
+    patches,
     field.water,
     work,
     projectTerrain(field, intent.blocksPerTile)?.runs,

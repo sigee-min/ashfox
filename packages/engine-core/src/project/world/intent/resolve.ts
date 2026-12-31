@@ -693,6 +693,17 @@ export const resolveWorldIntent = (
     failed: () => diags.length > 0,
   });
   if (diags.length) return deepFreeze({ intent: null, diagnostics: diags });
+  // Report the first excess declaration before canonical name ordering.
+  const excess = rows.filter(({ block }) => block.kind === 'terrain')[64];
+  if (excess) {
+    excess.fail(
+      'world.invalid-terrain',
+      `Terrain "${excess.block.name}" exceeds the total limit of 64 terrain sources.`,
+      excess.block.span,
+      'Count the domain as one source.',
+    );
+    return deepFreeze({ intent: null, diagnostics: diags });
+  }
   const symbol = `w:${seed}:${draft.name}`;
   const buckets = resolveBlocks(rows, symbol, { ...baseCtx, blockMm: block }, bySymbol);
   if (diags.length > 0) return deepFreeze({ intent: null, diagnostics: diags });
@@ -798,7 +809,7 @@ function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
       'Set priority and a world origin on each additional source.',
     );
   }
-  for (const [index, source] of terrains.entries()) {
+  for (const source of terrains) {
     const { span } = source;
     const invalid = (reason: string) =>
       fail(
@@ -807,7 +818,6 @@ function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
         span,
         'Check the source bounds and profile values.',
       );
-    if (index >= 16) return invalid('exceeds the 16 contributor limit');
     validateProfile(source, invalid, domains[0]);
   }
 }

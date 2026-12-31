@@ -7,7 +7,7 @@
  */
 
 import { streams } from './channel';
-import { dryAt, blendHeight, contributors, presetTicks } from './fields';
+import { candidates, dryAt, blendHeight, contributors, presetTicks } from './fields';
 import { formatId, tileOfBlock } from './coords';
 import {
   MAX_NODE_DIM,
@@ -239,7 +239,7 @@ export const buildCatchmentSummary = (
   for (let gz = 0; gz < nz; gz += 1) {
     for (let gx = 0; gx < nx; gx += 1) {
       const i = gz * nx + gx;
-      if (dryAt(terrain, originX + gx * stepBlocks, originZ + gz * stepBlocks, seed))
+      if (dryAt(terrain, originX + gx * stepBlocks, originZ + gz * stepBlocks, seed, work))
         grid.visited[i] = 1;
       grid.rawTicks[i] = grid.levelTicks[i] = sampleBaseTicks(
         originX + gx * stepBlocks,
@@ -318,7 +318,11 @@ export function sampleBaseTicks(
   let h = presetTicks(x, z, seed, terrain, step);
   if (terrain.sources?.length)
     h = Math.round(
-      blendHeight(h, contributors(terrain.sources, x, z, seed, work), terrain.seaLevelTicks),
+      blendHeight(
+        h,
+        contributors(candidates(terrain, x, z, work), x, z, seed, work),
+        terrain.seaLevelTicks,
+      ),
     );
   for (const e of edits) {
     if (e.deltaTicks === 0) continue;

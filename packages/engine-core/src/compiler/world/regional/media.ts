@@ -3,7 +3,7 @@ import { WATER_LAKE, WATER_STREAM, WATER_OCEAN } from '../regions';
 import { connectedRuns, type WetRun } from '../regions/region';
 import type { FieldWork, Run } from './volume';
 import type { RegionGround, RegionTerrainSpec } from '../regions';
-import { contributors, weightsAt } from '../regions/fields';
+import { candidates, contributors, weightsAt } from '../regions/fields';
 import { RegionalFailure, type MediumRun, type RegionalPlan } from './types';
 
 type Terrain = WorldBlockIntent<'terrain'>;
@@ -228,6 +228,7 @@ function chooseProfile(
   seed: number,
   biomes: readonly Terrain[],
   lift: number,
+  work: FieldWork,
 ) {
   const choices = new Map(
     biomes.flatMap((b) => {
@@ -244,7 +245,7 @@ function chooseProfile(
       const run = rows.get(`${x},${z}`)?.find((r) => r.owner === v.name);
       if (!run) continue;
       const { domain, active } = weightsAt(
-        contributors(spec.sources ?? [], x, z, seed),
+        contributors(candidates(spec, x, z, work), x, z, seed, work),
         run.high - 0.5,
       );
       add(v, domain);
@@ -290,5 +291,5 @@ export function fillBasins(
   for (const v of fills) resolveFill(v, lift, rows, runs, work);
   for (const v of fills)
     if (v.outlet && !reaches(v, rows, terrain)) reject(v, 'cannot reach its outlet');
-  return fills.map((v) => chooseProfile(v, rows, spec, seed, biomes, lift));
+  return fills.map((v) => chooseProfile(v, rows, spec, seed, biomes, lift, work));
 }
