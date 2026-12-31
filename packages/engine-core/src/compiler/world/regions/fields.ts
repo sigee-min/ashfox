@@ -52,8 +52,9 @@ interface Geology {
 export const surface = (cell: Geology) => cell.bedrock + cell.sediment;
 
 // The axis is sampled once at resolution. Keep the earlier segment on ties.
-function sectionAt({ profile: { axis, bins }, x, z }: TerrainSource, wx: number, wz: number) {
-  const { distance, index, t } = nearestSection(axis, bins, wx - x, wz - z);
+function sectionAt({ profile, x, z }: TerrainSource, wx: number, wz: number) {
+  const { distance, index, t } = nearestSection(profile, wx - x, wz - z);
+  const { axis } = profile;
   const a = axis[index]!,
     b = axis[index + 1]!;
   const mix = (key: keyof typeof a) => a[key] + (b[key] - a[key]) * t;
@@ -276,7 +277,7 @@ function weather(s: TerrainSource, x: number, z: number, seed: number, work?: Te
 
 function influence(s: TerrainSource, x: number, z: number, seed: number) {
   if (!s.weight || x < s.minX || x >= s.maxX || z < s.minZ || z >= s.maxZ) return 0;
-  const distance = nearestSection(s.ring, s.bins, x + 0.5, z + 0.5, true).distance;
+  const distance = nearestSection(s.ring, x + 0.5 - s.x, z + 0.5 - s.z).distance;
   if (distance <= 0) return 0;
   let margin = Infinity;
   if (s.climate) {

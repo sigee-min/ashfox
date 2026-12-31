@@ -318,6 +318,32 @@ const run = async (): Promise<void> => {
     const r = go(S.replace('./kit.ashfox', `./${g}.ashfox`), [pack(`${g}.ashfox`, kit(g))]);
     assert.ok(!r.diagnostics.length && r.intent!.places[0]!.use[0]!.id === `${g}.unit`, g);
   }
+  for (const shape of ['polygon', 'spline']) {
+    const outline = (xs: string, zs: string) =>
+      go(
+        B.replaceAll('128m', '256m')
+          .replace('(32m, 32m)', '(256m, 256m)')
+          .replace('polygon', shape)
+          .replace('-8b, 8b, 0b', xs)
+          .replace('-8b, -8b, 8b', zs),
+        [P, A],
+      );
+    for (const n of [3, 64, 65, 141, 256, 257]) {
+      const row = (f: (angle: number) => number) =>
+        Array.from({ length: n }, (_, i) => Math.round(100 * f((2 * Math.PI * i) / n)) + 'b').join(
+          ',',
+        );
+      const result = outline(row(Math.cos), row(Math.sin));
+      assert.equal(!!result.intent, n <= 256, JSON.stringify(result.diagnostics));
+    }
+    for (const xs of ['0b,8b', '0b,8.5b,4b', '8b,0b,4b', '0b,0b,4b'])
+      assert.equal(outline(xs, '0b,0b,8b').intent, null);
+    assert.equal(outline('0b,8b,0b,8b', '0b,8b,8b,0b').intent, null);
+    assert.equal(
+      !!outline('-20b,20b,20b,1b,1b,-1b,-1b,-20b', '-20b,-20b,20b,20b,-18b,-18b,20b,20b').intent,
+      shape === 'polygon',
+    );
+  }
   const exact = go(B, [P, A]);
   assert.deepEqual(
     exact.intent?.ats[0]?.position,

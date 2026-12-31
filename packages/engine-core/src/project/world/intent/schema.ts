@@ -7,6 +7,7 @@ import { wholeRegionalBricks } from '../../../../../library/sdk/spec/regionalInd
 import { WATER_BODY_KINDS } from '../../../../../library/sdk/spec/water';
 import { CAMERA_FOCUS_MODES } from '../../../../../library/sdk/spec/camera';
 import { STOCK_QUALITY, type LookQualityTier } from '../../../../../library/sdk/spec/look';
+import type { closedRing } from '../../../math/terrainMask';
 import { deepFreeze } from '../../../immutable';
 import { WORLD_BACKGROUNDS, type RawDeclaredPreview } from '../../directory/previewDecl';
 import type { SourceSpan } from '../../source/contract';
@@ -600,7 +601,7 @@ export type WorldBlockIntent<K extends WorldNamedBlockKind> = WorldBlockFields<K
 } & (K extends 'terrain'
     ? {
         readonly volumes?: readonly TerrainVolume[];
-        readonly ring?: readonly { readonly x: number; readonly z: number }[];
+        readonly ring?: ReturnType<typeof closedRing>;
       }
     : {});
 

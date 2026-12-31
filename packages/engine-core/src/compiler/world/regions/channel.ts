@@ -87,7 +87,7 @@ function clearance(s: Grid, reaches: readonly Reach[], terrain: NormalizedTerrai
     for (const source of protectedSources) {
       const x = (r.a.x + r.b.x + 1) / 2,
         z = (r.a.z + r.b.z + 1) / 2;
-      const gap = -nearestSection(source.ring, source.bins, x, z, true).distance;
+      const gap = -nearestSection(source.ring, x - source.x, z - source.z).distance;
       room = Math.min(room, gap - (Math.hypot(r.a.x - r.b.x, r.a.z - r.b.z) + width(r)) / 2 - 1.5);
     }
     const x = Math.floor(r.a.x / span),

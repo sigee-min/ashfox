@@ -1,7 +1,7 @@
 import { projectSegment, terrainAxis } from './terrainAxis';
 
 type Point = { readonly x: number; readonly z: number };
-type Ring = readonly Point[];
+type Path = readonly Point[];
 
 function turn(a: Point, b: Point, c: Point) {
   return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
@@ -18,7 +18,70 @@ function crosses(a: Point, b: Point, c: Point, d: Point) {
   );
 }
 
-function validate(ring: Ring) {
+type Bounds = {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+} & (
+  | { readonly left: Bounds; readonly right: Bounds }
+  | { readonly start: number; readonly end: number }
+);
+
+// Keep contiguous sections together so leaves need only their original range.
+export function segmentBounds(points: Path, start = 0, end = points.length - 1): Bounds {
+  if (!points.length) return { start: 0, end: 0, minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+  if (end - start <= 4) {
+    const part = points.slice(start, end + 1);
+    const xs = part.map((p) => p.x),
+      zs = part.map((p) => p.z);
+    return {
+      start,
+      end,
+      minX: Math.min(...xs),
+      maxX: Math.max(...xs),
+      minZ: Math.min(...zs),
+      maxZ: Math.max(...zs),
+    };
+  }
+  const mid = (start + end) >> 1;
+  const left = segmentBounds(points, start, mid),
+    right = segmentBounds(points, mid, end);
+  return {
+    left,
+    right,
+    minX: Math.min(left.minX, right.minX),
+    maxX: Math.max(left.maxX, right.maxX),
+    minZ: Math.min(left.minZ, right.minZ),
+    maxZ: Math.max(left.maxZ, right.maxZ),
+  };
+}
+
+export function closedRing(vertices: Path) {
+  const points = [...vertices, vertices[0]!];
+  return { points, bounds: segmentBounds(points) };
+}
+
+function intersects(points: Path, node: Bounds, i: number): boolean {
+  const a = points[i]!,
+    b = points[i + 1]!;
+  if (
+    Math.max(a.x, b.x) < node.minX ||
+    Math.min(a.x, b.x) > node.maxX ||
+    Math.max(a.z, b.z) < node.minZ ||
+    Math.min(a.z, b.z) > node.maxZ
+  )
+    return false;
+  if ('left' in node) return intersects(points, node.left, i) || intersects(points, node.right, i);
+  for (let j = Math.max(i + 2, node.start); j < node.end; j++) {
+    if (i === 0 && j === points.length - 2) continue;
+    if (crosses(a, b, points[j]!, points[j + 1]!)) return true;
+  }
+  return false;
+}
+
+function validate(ring: Path) {
+  const indexed = closedRing(ring);
   const n = ring.length;
   let area = 0;
   for (let i = 0; i < n; i++) {
@@ -29,78 +92,72 @@ function validate(ring: Ring) {
     if (turn(a, b, c) === 0 && (b.x - a.x) * (c.x - b.x) + (b.z - a.z) * (c.z - b.z) < 0)
       return 'has a folded edge';
     area += a.x * b.z - a.z * b.x;
-    for (let j = i + 2; j < n; j++) {
-      if (i === 0 && j === n - 1) continue;
-      if (crosses(a, b, ring[j]!, ring[(j + 1) % n]!)) return 'has crossing or touching edges';
-    }
+    if (intersects(indexed.points, indexed.bounds, i)) return 'has crossing or touching edges';
   }
-  if (!(area > 0)) return 'needs a clockwise ring on a north-up map';
+  return area > 0 ? indexed : 'needs a clockwise ring on a north-up map';
 }
 
-// Supply periodic neighbours to the same cubic used for open terrain axes.
+// Eight intervals per periodic Catmull–Rom span give at most 2,048 segments.
+const MAX_CONTROLS = 256;
 export function terrainRing(xs: readonly number[], zs: readonly number[], spline: boolean) {
   if (
     xs.length < 3 ||
-    xs.length > 64 ||
+    xs.length > MAX_CONTROLS ||
     xs.length !== zs.length ||
     !xs.every(Number.isFinite) ||
     !zs.every(Number.isFinite)
   )
-    return 'needs 3 to 64 paired finite boundary controls';
-  const points = xs.map((x, i) => ({ x, z: zs[i]! }));
-  const error = validate(points);
-  if (error || !spline) return error ?? points;
-  const ring = terrainAxis(xs, zs, () => ({}), true);
-  return validate(ring) ?? ring;
+    return `needs 3 to ${MAX_CONTROLS} paired finite boundary controls`;
+  const controls = validate(xs.map((x, i) => ({ x, z: zs[i]! })));
+  if (typeof controls === 'string' || !spline) return controls;
+  return validate(terrainAxis(xs, zs, () => ({}), true));
 }
 
-// Compact consecutive ranges survive structured cloning and keep authored tie order.
-export function segmentBounds(points: Ring) {
-  const bins = [];
-  for (let start = 0; start < points.length - 1; start += 8) {
-    const part = points.slice(start, start + 9);
-    const xs = part.map((p) => p.x),
-      zs = part.map((p) => p.z);
-    bins.push({
-      start,
-      end: start + part.length - 1,
-      minX: Math.min(...xs),
-      maxX: Math.max(...xs),
-      minZ: Math.min(...zs),
-      maxZ: Math.max(...zs),
-    });
-  }
-  return bins;
+function squaredGap(node: Bounds, x: number, z: number) {
+  const dx = Math.max(node.minX - x, 0, x - node.maxX),
+    dz = Math.max(node.minZ - z, 0, z - node.maxZ);
+  return dx * dx + dz * dz;
 }
 
-type Bins = ReturnType<typeof segmentBounds>;
-
-// A closed path counts crossings on a half-open ray. An open path uses
-// the same projections and retains the earlier section at a tie.
-export function nearestSection(points: Ring, bins: Bins, x: number, z: number, closed = false) {
+export function nearestSection(
+  path: ReturnType<typeof closedRing> | { readonly axis: Path; readonly bounds: Bounds },
+  x: number,
+  z: number,
+) {
+  const closed = 'points' in path;
+  const points = closed ? path.points : path.axis;
   let best = Infinity,
     inside = false,
     index = 0,
     t = 0;
-  for (const bin of bins) {
-    const cross = closed && bin.minZ <= z && z < bin.maxZ && x < bin.maxX;
-    const dx = Math.max(bin.minX - x, 0, x - bin.maxX),
-      dz = Math.max(bin.minZ - z, 0, z - bin.maxZ);
-    if (!cross && dx * dx + dz * dz >= best * best) continue;
-    for (let i = bin.start; i < bin.end; i++) {
+  function visit(node: Bounds, gap: number) {
+    // A distant box can still change parity anywhere along the half-open ray.
+    const cross = closed && node.minZ <= z && z < node.maxZ && x < node.maxX;
+    if (!cross && Math.sqrt(gap) > best) return;
+    if ('left' in node) {
+      const l = squaredGap(node.left, x, z),
+        r = squaredGap(node.right, x, z);
+      if (l <= r) {
+        visit(node.left, l);
+        visit(node.right, r);
+      } else {
+        visit(node.right, r);
+        visit(node.left, l);
+      }
+      return;
+    }
+    for (let i = node.start; i < node.end; i++) {
       const a = points[i]!,
         b = points[i + 1]!;
-      const u = x - a.x,
-        v = z - a.z,
-        s = b.x - a.x,
-        r = b.z - a.z;
-      if (cross && a.z > z !== b.z > z && u < (s * v) / r) inside = !inside;
+      if (cross && a.z > z !== b.z > z && x - a.x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z))
+        inside = !inside;
       const hit = projectSegment(a, b, x, z);
-      if (hit.distance >= best) continue;
+      if (hit.distance > best || (hit.distance === best && i >= index)) continue;
       best = hit.distance;
       t = hit.t;
       index = i;
     }
   }
+  visit(path.bounds, 0);
   return { index, t, distance: (closed && !inside ? -1 : 1) * best };
 }

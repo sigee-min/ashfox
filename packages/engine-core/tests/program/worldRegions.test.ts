@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { terrainRing, nearestSection } from '../../src/math/terrainMask';
+import { projectSegment } from '../../src/math/terrainAxis';
 import { readRegionalWorld } from '../../src/compiler/directory/regionalWorld';
 import { regionalSource } from '../../../sdk/tests/support/regionalworld';
 import * as R from '../../src/compiler/world/regions';
@@ -227,4 +229,46 @@ for (const kind of ['polygon', 'spline']) {
   const tile = R.region(17, terrain, { tx: 0, tz: 0 }, r0, summary);
   assert.equal(tile.waterKind[16 * 64], R.WATER_OCEAN);
   assert.equal(tile.waterKind[8 * 64 + 24], R.WATER_NONE);
+}
+
+for (const spline of [false, true]) {
+  for (const bad of [NaN, Infinity])
+    assert.equal(typeof terrainRing([0, 8, bad], [0, 0, 8], spline), 'string');
+  for (const n of [3, 64, 65, 141, 256, 257]) {
+    const row = (f: (angle: number) => number) =>
+      Array.from({ length: n }, (_, i) => Math.round(100 * f((i * 2 * Math.PI) / n)));
+    const ring = terrainRing(row(Math.cos), row(Math.sin), spline);
+    assert.equal(typeof ring === 'string', n === 257);
+    if (typeof ring === 'string') continue;
+    const { points } = ring;
+    assert.equal(points.length - 1, n * (spline ? 8 : 1));
+    for (const { x, z } of [
+      points[0]!,
+      points[1]!,
+      { x: 0, z: 100 },
+      { x: 16, z: 16 },
+      { x: 0, z: 0 },
+      { x: -112, z: 0 },
+      { x: 15.5, z: 64 },
+      { x: 16.5, z: 64 },
+    ]) {
+      let inside = false,
+        distance = Infinity,
+        index = 0,
+        t = 0;
+      for (let i = 0; i < points.length - 1; i++) {
+        const a = points[i]!,
+          b = points[i + 1]!;
+        if (a.z > z !== b.z > z && x < a.x + ((b.x - a.x) * (z - a.z)) / (b.z - a.z))
+          inside = !inside;
+        const hit = projectSegment(a, b, x, z);
+        if (hit.distance < distance) ({ distance, t, index } = { ...hit, index: i });
+      }
+      assert.deepEqual(nearestSection(ring, x, z), {
+        index,
+        t,
+        distance: inside ? distance : -distance,
+      });
+    }
+  }
 }
