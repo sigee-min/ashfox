@@ -211,6 +211,50 @@ registerTest(
   }),
 );
 
+// Limb chains, a list of boxes per joint. A forearm reaching no endpoint of its own is still
+// mandatory, and a merge the sampled connections refuse gives way to the next one.
+for (const [limb, boxes] of [
+  [['0,0,0 8,8,8', '8,4,3 4,2,2', '12,4,3 4,2,2', '16,3,2 4,4,4'], 4],
+  [
+    [
+      '0,0,0 8,8,8|10,6,-1 2,3,1',
+      '8,3,3 3,2,2|8,0,3 3,3,2|8,0,1 4,3,2|8,-1,0 3,1,3|8,5,2 1,1,3|8,-2,0 2,1,2',
+    ],
+    3,
+  ],
+] as const) {
+  const chain = ['root', 'upper', 'fore', 'hand'].slice(0, limb.length);
+  const cubes = limb.map((list, i) =>
+    list.split('|').map((box, k) => ({
+      chart: `c${i}_${k}`,
+      box: box.split(' ').map((v) => v.split(',').join('u,') + 'u'),
+    })),
+  );
+  const [figure] = compileActors({
+    b: `ashfox 1 model b { settings{density=16;forward=north;profile=creature;}
+      resource F:rig_contract{${chain.map((id, i) => `joint ${id}{parent=${chain[i - 1] ?? 'none'};role=${['root', 'upper_limb', 'lower_limb', 'end_limb'][i]};${i ? 'limb=arm;side=left;' : ''}channels=rotation;}`).join('')}}
+      skeleton B:F{${chain.map((id, i) => `bind ${id}{parent_origin=(${['0,0,0', '8u,4u,4u', '4u,0,0', '4u,0,0'][i]});}`).join('')}} skeleton=B;
+      surface C{material=opaque;texture atlas{background=bg;background_alpha=255;palette{bg=#101010;b=(#156979,#3CA4B1,#9ADBDA);}${cubes
+        .flat()
+        .map(({ chart }) => `chart ${chart}{layout=box;fill=b;}`)
+        .join('')}}}
+      component Body{requires rig sk:F;requires surface sf:C;${chain.map((id) => `bind bone ${id} to sk.${id};`).join('')}
+        geometry{${chain.map((id, i) => `bone ${id}{${cubes[i]!.map(({ chart, box }) => `cube ${chart}{at=(${box[0]});size=(${box[1]});surface=sf.${chart};}`).join('')}}`).join('')}}}
+      use body:Body{sk=F;sf=C;}
+      motion pose:F{purpose=action;duration=1s;fps=24;loop=hold_on_last_frame;rest_relative=true;${chain
+        .slice(1)
+        .map((id) => `track ${id}.rotation{key 0s=(0,0,0) linear;key 1s=(0,0,20deg) linear;}`)
+        .join('')}} motions=[pose=pose];
+    }`,
+  });
+  registerTest(
+    exportModelProductToGlb(figure!).then(({ bytes }) => {
+      const { budget, passed } = evaluateGlbPerformance(bytes, figure!.budget);
+      assert.deepEqual([passed, budget.lod1Mandatory?.boxes], [true, boxes]);
+    }),
+  );
+}
+
 const horse = loadStdLibsCached().get('std/asset/creature/classic/bay_courser')!;
 const empty = horse
   .replace(/locator rider [^}]*}/, '')
@@ -701,14 +745,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
   const emit = document
     ? compileModelGlbBytes(document, { includeLods: true }).then((bytes) => ({ bytes }))
     : exportModelProductToGlb(model);
-  if (variant === 'tight')
-    registerTest(
-      assert.rejects(
-        emit,
-        /LOD1 cannot fit coverage for root, wing in 72 triangles .*66 triangles/,
-      ),
-    );
-  else if (variant === 'overflow') registerTest(assert.rejects(emit, /LOD2 requires .*192/));
+  if (variant === 'overflow') registerTest(assert.rejects(emit, /LOD2 requires .*192/));
   else
     registerTest(
       emit.then(({ bytes }) => {
@@ -769,7 +806,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
         if (middle) {
           assert.deepEqual(
             [metrics.triangles, metrics.lod1Triangles, metrics.lod2Triangles],
-            separate ? [120, 60, 32] : [96, 48, 24],
+            separate ? [120, 60, variant === 'tight' ? 34 : 32] : [96, 48, 24],
           );
           const support = new Vector3(separate ? -6 : 0, 0, 0);
           for (const pitch of [0, -6, -12]) {
