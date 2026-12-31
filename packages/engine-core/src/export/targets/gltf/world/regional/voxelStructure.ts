@@ -21,7 +21,9 @@ import { gridOccupancyQuery } from '../../../../../compiler/structure/meta/physi
 import { resolveStructureTrimProfile } from '../../../../../compiler/structure/trim/context';
 import { sha256Digest } from '../../../../../provenance/digest';
 import { stateKey } from '../../../../../project/structure/block';
-import type { Vec3 } from '../../../../../model/identity';
+import type { CollisionBoxes, Vec3 } from '../../../../../model/identity';
+import { compareText } from '@ashfox/internal-contracts';
+import type { RegionalArchetype } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import { editableState, installedPoint } from '../../structure/fragments';
 import type { StructureArchetype } from '../../structure/structureArchetype';
 import { type Grid, type CellState, installedState, voxelSection } from './voxelSection';
@@ -184,9 +186,29 @@ function structureCells(
     return result;
   };
 }
+type Proxy = NonNullable<RegionalArchetype['proxy']>;
+/** The block variants of a world, by name. */
+export type BlockVariants = Map<string, Proxy>;
+
+/**
+ * The one resolution of the collision a mount takes: its model's block, or the variant of that
+ * block with the boxes of the palette key. Equal boxes are one variant.
+ */
+function mountBlock(block: string, collision: CollisionBoxes | undefined, variants: BlockVariants) {
+  if (!collision) return block;
+  // Authored from the model's origin, the middle of its cell floor.
+  const boxes = collision
+    .map(({ from: [x, y, z], to: [u, v, w] }) => [x + 8, y, z + 8, u + 8, v, w + 8] as const)
+    .sort((a, b) => compareText(a.join(), b.join()));
+  const name = block + '~' + sha256Digest(JSON.stringify(boxes)).slice(-16);
+  variants.set(name, { block, boxes });
+  return name;
+}
+
 function installedCells(
   model: StructureArchetype,
   definitions: ReadonlyMap<string, { id: string; state: number }>,
+  variants: BlockVariants,
 ) {
   const {
     grid: {
@@ -197,13 +219,14 @@ function installedCells(
   const entries = [...props, ...model.panels.cells].map((entry) => {
     const def = definitions.get(entry.source);
     if (!def) throw new Error('Missing block ' + entry.source);
-    return { entry, def };
+    const collision = 'collision' in entry ? entry.collision : undefined;
+    return { entry, def, block: mountBlock(def.id, collision, variants) };
   });
-  const blocks = [...new Set(entries.map(({ def }) => def.id))].sort();
+  const blocks = [...new Set(entries.map(({ block }) => block))].sort();
   const ids = new Map(blocks.map((id, i) => [id, i]));
   const installed = brickField(model.grid.size);
   const values: CellState[] = [];
-  for (const { entry, def } of entries) {
+  for (const { entry, def, block } of entries) {
     const { source, position, rotation } = entry;
     const [x, y, z] = installedPoint(model.grid, position);
     if (
@@ -223,7 +246,7 @@ function installedCells(
       installed,
       index,
       values.push(
-        installedState(ids.get(def.id)!, 'state' in entry ? entry.state : def.state, rotation / 90),
+        installedState(ids.get(block)!, 'state' in entry ? entry.state : def.state, rotation / 90),
       ),
     );
   }
@@ -265,8 +288,9 @@ export function voxelStructure(
   plan: ReturnType<typeof planVoxelFaces>,
   layers: readonly number[],
   definitions: ReadonlyMap<string, { id: string; state: number }>,
+  variants: BlockVariants,
 ) {
-  const entries = installedCells(model, definitions);
+  const entries = installedCells(model, definitions, variants);
   const { grid } = model;
   const { size, originY = 0 } = grid;
   const [w, h, d] = size;
@@ -298,5 +322,5 @@ export function checkVoxelStructure(
 ) {
   const placed = [...model.props, ...model.panels.cells];
   const stand = new Map(placed.map(({ source }) => [source, { id: source, state: 0 }]));
-  voxelStructure(model, plan, layers, stand);
+  voxelStructure(model, plan, layers, stand, new Map());
 }

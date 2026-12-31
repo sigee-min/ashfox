@@ -36,6 +36,9 @@ export function blockMasks(header: RegionalHeader, read: (file: RegionalFileRef)
     const { block } = asset as { block?: ModelBlock };
     if (block) masks.set(asset.id, block.mask);
   }
+  // A variant holds the poses of its block.
+  for (const { id, proxy } of header.archetypes)
+    if (proxy) masks.set(id, masks.get(proxy.block) ?? refuse('variant of no block ' + id));
   return masks;
 }
 

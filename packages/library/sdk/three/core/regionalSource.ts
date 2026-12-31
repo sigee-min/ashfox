@@ -874,6 +874,19 @@ function readRegionalGlbMetadata(bytes: Bytes, label: string) {
   return invalid('JSON root');
 }
 
+/** The blocks of a world: those of its packs and the variants its index defines. */
+export function installedBlocks<
+  Block extends { name: string; states?: ModelStates; block: ModelBlock },
+>(archetypes: readonly RegionalArchetype[], blocks: readonly Block[]): Block[] {
+  const variants = archetypes.flatMap(({ id, proxy }) => {
+    if (!proxy) return [];
+    const base = blocks.find((b) => b.name === proxy.block) ?? failSource('variant of no block');
+    const poses = base.states?.poses.length ?? 1;
+    const boxes = Array.from({ length: poses }, () => proxy.boxes).flat();
+    return [{ ...base, name: id, block: { ...base.block, boxes } }];
+  });
+  return [...blocks, ...variants];
+}
 export async function regionalBlocksFromPack(
   pack: RegionalPack | undefined,
   fetchFn: typeof fetch,

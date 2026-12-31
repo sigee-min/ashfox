@@ -451,7 +451,15 @@ fn follow_request(
                 found.name.clone(),
                 world.blocks.clone(),
                 found.pack.clone(),
+                &found.index.header,
             );
+            let source = match source {
+                Ok(source) => source,
+                Err(error) => {
+                    state.fail(&mut commands, error.to_string());
+                    return;
+                }
+            };
             #[cfg(feature = "render")]
             let look = match ashfox_bevy_look::LookManifestSection::from_regional_json(&found.scene)
             {

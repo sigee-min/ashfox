@@ -367,6 +367,26 @@ impl PackBlock {
 /// Immutable block definitions shared by the worlds of a pack.
 pub type PackBlocks = Arc<[PackBlock]>;
 
+impl RegionalHeader {
+    /// The blocks of a world: those of its packs and the variants its index defines.
+    pub fn installed_blocks(&self, blocks: PackBlocks) -> Result<PackBlocks, RegionalError> {
+        let mut all = blocks.to_vec();
+        for archetype in &self.archetypes {
+            let Some(proxy) = &archetype.proxy else {
+                continue;
+            };
+            let base = blocks.iter().find(|b| b.name == proxy.block);
+            let mut block = base.ok_or("variant of no block")?.clone();
+            let mut definition = (*block.definition).clone();
+            definition.boxes = proxy.boxes.repeat(definition.mask.count_ones() as usize);
+            block.definition = Arc::new(definition);
+            block.name.clone_from(&archetype.id);
+            all.push(block);
+        }
+        Ok(all.into())
+    }
+}
+
 /// Immutable model state definition.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

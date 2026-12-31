@@ -21,6 +21,7 @@ import {
   type RegionalSource,
   openRegionalSource,
   regionalPack,
+  installedBlocks,
   regionalBlocksFromPack,
 } from '../regionalSource';
 
@@ -356,7 +357,10 @@ export async function openVoxelWorld(
   };
   try {
     const pack = await regionalPack(source, url, signal);
-    const blocks = await regionalBlocksFromPack(pack, options.fetchFn, signal);
+    const blocks = installedBlocks(
+      source.index.header.archetypes,
+      await regionalBlocksFromPack(pack, options.fetchFn, signal),
+    );
     const data = await voxelResidents(source, signal);
     const { residents, decks } = data;
     const { generation, baseDigest: digest } = spatial.revision;

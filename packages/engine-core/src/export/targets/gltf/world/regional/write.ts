@@ -44,7 +44,12 @@ import {
   type RegionalEncoder,
 } from './arrays';
 import { buildContext } from './context';
-import { checkVoxelStructure, planVoxelFaces, voxelStructure } from './voxelStructure';
+import {
+  checkVoxelStructure,
+  planVoxelFaces,
+  voxelStructure,
+  type BlockVariants,
+} from './voxelStructure';
 import { blockLights, fromPivot } from './designs';
 import { exteriorOf, type Exterior } from './exterior';
 import { externalModel, regionalClusterRuns, structureLayers, type ExternalModel } from './maps';
@@ -421,6 +426,7 @@ async function* modelFiles(
   layers: readonly number[],
   definitions: ReadonlyMap<string, { id: string; state: number }>,
   authoredLayers: Set<string>,
+  variants: BlockVariants,
 ): AsyncGenerator<RegionalOutput, Pick<RegionalArchetype, 'files' | 'voxels'>> {
   if ('structure' in model && !body) throw new Error('Missing spatial grid');
 
@@ -452,7 +458,7 @@ async function* modelFiles(
   if (plan && 'structure' in model) {
     const packed = packVoxels(
       'archetypes/' + at + '_bricks',
-      voxelStructure(model.structure, plan, layers, definitions),
+      voxelStructure(model.structure, plan, layers, definitions, variants),
     );
     for (const file of packed.files) yield { kind: 'file', ...file };
     return { files: assets, voxels: packed.voxels };
@@ -589,6 +595,7 @@ async function* writeArchetypes(
   const moving = new Set(plan.flights.map((f) => f.packId));
   const authoredLayers = new Set<string>();
   const archetypes: RegionalArchetype[] = [];
+  const mounted: BlockVariants = new Map();
   for (const [at, kind] of kinds.entries()) {
     const { id, pivot, variant, model, faces } = await readKind(write, kind, structures);
     const layers = byKind.get(id) ?? [];
@@ -642,6 +649,7 @@ async function* writeArchetypes(
         layers,
         props.definitions,
         authoredLayers,
+        mounted,
       )),
       fragments,
       targets: targets?.length ? targets : undefined,
@@ -651,6 +659,9 @@ async function* writeArchetypes(
       ...(inside ? { interior: inside } : {}),
     });
   }
+  // A variant is its model's record with other boxes: the same files, maps and lamps.
+  for (const [id, proxy] of [...mounted].sort(([a], [b]) => compareText(a, b)))
+    archetypes.push({ ...archetypes.find((a) => a.id === proxy.block)!, id, proxy });
   const propPages = yield* pages.write(store);
   return {
     authoredLayers: [...authoredLayers].sort(),

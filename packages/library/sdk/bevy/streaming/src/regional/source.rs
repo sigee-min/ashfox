@@ -243,7 +243,8 @@ impl RegionalSource {
             bevy::asset::Handle<ashfox_bevy_foundation::AshfoxGameManifest>,
             ashfox_bevy_foundation::assets::game::PackBlocks,
         )>,
-    ) -> Self {
+        header: &ashfox_bevy_foundation::regional::RegionalHeader,
+    ) -> Result<Self, ashfox_bevy_foundation::regional::RegionalError> {
         let host = blocks;
         let (pack, blocks) = match pack {
             Some((handle, local)) if host.is_empty() => (Some(handle), local),
@@ -253,7 +254,8 @@ impl RegionalSource {
             ),
             None => (None, host.clone()),
         };
-        Self {
+        let blocks = header.installed_blocks(blocks)?;
+        Ok(Self {
             pack,
             host,
             blocks,
@@ -272,7 +274,7 @@ impl RegionalSource {
             server,
             current,
             generation,
-        }
+        })
     }
 
     /// In-flight work and resident results share a generation-local LRU. Results held by a
