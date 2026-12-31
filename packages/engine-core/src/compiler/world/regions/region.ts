@@ -524,8 +524,8 @@ function bankSampler(
   };
 }
 
-/** Assigns each sample of a padded square from lake/sea contours first, then rasterized streams, else base ground clamped between the lake rim and 1-tick/block bank bounds. */
-export const evalPadded = (
+/** Assigns one sample of a padded square from lake/sea contours first, then rasterized streams, else base ground clamped between the lake rim and 1-tick/block bank bounds. */
+const paddedColumns = (
   s: CatchmentSummary,
   terrain: NormalizedTerrain,
   edits: readonly RegionEdit[],
@@ -533,11 +533,10 @@ export const evalPadded = (
   contour: typeof evalSquareRim = evalSquareRim,
   extend?: (buffer: StreamBuffer) => ReadonlyMap<number, BankSection>,
   work?: TerrainWork,
-): PaddedTile => {
-  const { minX, minZ, side, margin, column, footprint, stride } = samples;
+) => {
+  const { minX, minZ, side, margin, column, stride } = samples;
   const size = side + margin * 2;
   const pad = stride === 1 ? bankWidth(s) : 0;
-  work?.charge(size * size);
   const buffer = rasterizeStreams(s, samples, pad);
   const bank = bankSampler(buffer, terrain, s.seed, extend);
   const out: PaddedTile = {
@@ -556,42 +555,85 @@ export const evalPadded = (
     root: -1,
     rim: -INF,
   };
-  for (let pz = 0; pz < size; pz += 1) {
-    const wz = minZ + (pz - margin) * stride;
-    const bRow = (pz + pad) * buffer.size + pad;
-    const pRow = pz * size;
+  const evaluate = (px: number, pz: number) => {
+    const wx = minX + (px - margin) * stride,
+      wz = minZ + (pz - margin) * stride;
+    const bi = (pz + pad) * buffer.size + pad + px;
+    const pi = pz * size + px;
+    work?.charge(1);
+    const base = sampleBaseTicks(wx, wz, s.seed, terrain, edits, column ?? stride, work);
+    contour(s, wx, wz, square, () => base);
+    if (square.kind === WATER_OCEAN || square.kind === WATER_LAKE) {
+      out.heights[pi] = Math.min(base, square.level - 1);
+      out.waterKinds[pi] = square.kind;
+      out.waterLevels[pi] = square.level;
+      out.flows[pi] = square.root >= 0 ? s.flowM2[square.root]! : 0;
+      out.waterRoots[pi] = square.root;
+    } else if (buffer.level[bi]! < INF && !dryAt(terrain, wx, wz, s.seed)) {
+      const fl = buffer.flow[bi]!;
+      const lv = buffer.level[bi]!;
+      out.heights[pi] = lv - Math.ceil(Math.sqrt(channelWidth(s, fl)));
+      out.waterKinds[pi] = WATER_STREAM;
+      out.waterLevels[pi] = lv;
+      out.flows[pi] = fl;
+      out.waterRoots[pi] = buffer.mouth[bi]!;
+      out.streamAxis[pi] = buffer.axis[bi]!;
+    } else {
+      const h = bank(out, pi, bi, wx, wz, base, square.rim);
+      out.heights[pi] = h;
+      out.waterLevels[pi] = h;
+    }
+    return pi;
+  };
+  return { out, evaluate };
+};
+
+/** Every sample of a padded square, or its rim alone. */
+export const evalPadded = (...args: Parameters<typeof paddedColumns>): PaddedTile => {
+  const { out, evaluate } = paddedColumns(...args);
+  const { footprint } = out.samples;
+  for (let pz = 0; pz < out.size; pz += 1) {
     // Each boundary vertex reads the columns immediately inside and outside the tile.
-    const skipMiddle = footprint === 'rim' && pz >= 2 && pz < size - 2;
-    for (let px = 0; px < size; px += 1) {
-      if (skipMiddle && px === 2) px = size - 2;
-      const wx = minX + (px - margin) * stride;
-      const bi = bRow + px;
-      const pi = pRow + px;
-      const base = sampleBaseTicks(wx, wz, s.seed, terrain, edits, column ?? stride, work);
-      contour(s, wx, wz, square, () => base);
-      if (square.kind === WATER_OCEAN || square.kind === WATER_LAKE) {
-        out.heights[pi] = Math.min(base, square.level - 1);
-        out.waterKinds[pi] = square.kind;
-        out.waterLevels[pi] = square.level;
-        out.flows[pi] = square.root >= 0 ? s.flowM2[square.root]! : 0;
-        out.waterRoots[pi] = square.root;
-      } else if (buffer.level[bi]! < INF && !dryAt(terrain, wx, wz, s.seed)) {
-        const fl = buffer.flow[bi]!;
-        const lv = buffer.level[bi]!;
-        out.heights[pi] = lv - Math.ceil(Math.sqrt(channelWidth(s, fl)));
-        out.waterKinds[pi] = WATER_STREAM;
-        out.waterLevels[pi] = lv;
-        out.flows[pi] = fl;
-        out.waterRoots[pi] = buffer.mouth[bi]!;
-        out.streamAxis[pi] = buffer.axis[bi]!;
-      } else {
-        const h = bank(out, pi, bi, wx, wz, base, square.rim);
-        out.heights[pi] = h;
-        out.waterLevels[pi] = h;
-      }
+    const skipMiddle = footprint === 'rim' && pz >= 2 && pz < out.size - 2;
+    for (let px = 0; px < out.size; px += 1) {
+      if (skipMiddle && px === 2) px = out.size - 2;
+      evaluate(px, pz);
     }
   }
   return out;
+};
+
+/**
+ * The ground and water of single columns of a tile, as `region` gives them without a projection.
+ * A column is evaluated and charged when it is first read.
+ */
+export const tileSampler = (
+  s: CatchmentSummary,
+  terrain: NormalizedTerrain,
+  tile: SignedTile,
+  work: TerrainWork,
+) => {
+  assertTileInDomain(tile, terrain);
+  const side = terrain.tileBlocks;
+  const [minX, minZ] = [tile.tx * side, tile.tz * side];
+  const square: SampleSquare = { tile, minX, minZ, side, margin: 1, stride: 1 };
+  const { out, evaluate } = paddedColumns(s, terrain, [], square, undefined, undefined, work);
+  const known = new Map<number, ReturnType<typeof read>>();
+  const read = (i: number) => {
+    const pi = evaluate((i % side) + 1, Math.floor(i / side) + 1);
+    return {
+      height: out.heights[pi]!,
+      kind: out.waterKinds[pi]! as WaterKind,
+      level: out.waterLevels[pi]!,
+      flow: out.flows[pi]!,
+      root: out.waterRoots[pi]!,
+    };
+  };
+  return (i: number) => {
+    let column = known.get(i);
+    if (!column) known.set(i, (column = read(i)));
+    return column;
+  };
 };
 
 const borderPair = (dir: number, t: number, T: number, size: number): [number, number] =>
@@ -1056,7 +1098,6 @@ export const region = (
   catchment?: CatchmentSummary,
   shoreBandBlocks = 0,
   projection?: Projection,
-  work?: TerrainWork,
 ): RegionTile => {
   if (!Number.isInteger(seed) || !Number.isInteger(revision.number) || revision.number < 0) {
     throw new RangeError('seed must be an integer and revision.number >= 0');
@@ -1071,22 +1112,7 @@ export const region = (
   const s = catchment ?? buildCatchmentSummary(seed, terrain, edits);
   const T = terrain.tileBlocks;
   const [minX, minZ] = [tile.tx * T, tile.tz * T];
-  const padded = evalPadded(
-    s,
-    terrain,
-    edits,
-    {
-      tile,
-      minX,
-      minZ,
-      side: T,
-      margin: 1,
-      stride: 1,
-    },
-    undefined,
-    undefined,
-    work,
-  );
+  const padded = evalPadded(s, terrain, edits, { tile, minX, minZ, side: T, margin: 1, stride: 1 });
   const surface = projectSurface(s, terrain, padded, band, edits, projection);
   const edgeExits: RegionEdgeExit[] = [];
   for (const d of CARDINAL_DIRS) scanBorder(edgeExits, padded, d, T, tile, s);

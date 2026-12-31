@@ -161,3 +161,52 @@ export function nearestSection(
   visit(path.bounds, 0);
   return { index, t, distance: (closed && !inside ? -1 : 1) * best };
 }
+
+type Interval = readonly [number, number];
+
+/** The x interval of row `z` within `r` of the segment `ab`; that area is convex. */
+export function capsuleRow(a: Point, b: Point, r: number, z: number): Interval | undefined {
+  let min = Infinity,
+    max = -Infinity;
+  const take = (x: number) => {
+    min = Math.min(min, x);
+    max = Math.max(max, x);
+  };
+  for (const p of [a, b]) {
+    const squared = r * r - (z - p.z) ** 2;
+    if (squared < 0) continue;
+    take(p.x - Math.sqrt(squared));
+    take(p.x + Math.sqrt(squared));
+  }
+  const dx = b.x - a.x,
+    dz = b.z - a.z;
+  if (dz)
+    for (const side of [-r / Math.hypot(dx, dz), r / Math.hypot(dx, dz)]) {
+      const t = (z - a.z - side * dx) / dz;
+      if (t >= 0 && t <= 1) take(a.x - side * dz + t * dx);
+    }
+  return min <= max ? [min, max] : undefined;
+}
+
+/** The x intervals of row `z` inside a ring, by the crossing rule of `nearestSection`. */
+export function ringRow({ points, bounds }: ReturnType<typeof closedRing>, z: number) {
+  const crossings: number[] = [];
+  function visit(node: Bounds) {
+    if (z < node.minZ || z >= node.maxZ) return;
+    if ('left' in node) {
+      visit(node.left);
+      visit(node.right);
+      return;
+    }
+    for (let i = node.start; i < node.end; i++) {
+      const a = points[i]!,
+        b = points[i + 1]!;
+      if (a.z > z !== b.z > z) crossings.push(a.x + ((b.x - a.x) * (z - a.z)) / (b.z - a.z));
+    }
+  }
+  visit(bounds);
+  crossings.sort((a, b) => a - b);
+  const inside: Interval[] = [];
+  for (let i = 1; i < crossings.length; i += 2) inside.push([crossings[i - 1]!, crossings[i]!]);
+  return inside;
+}
