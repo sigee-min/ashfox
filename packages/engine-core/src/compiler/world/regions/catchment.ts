@@ -6,6 +6,7 @@
  * basin without water retention holds water only below sea level, on the same drainage tree.
  */
 
+import { oceanOf } from './ocean';
 import { streams } from './channel';
 import { candidates, dryAt, blendHeight, contributors, presetTicks } from './fields';
 import { formatId, tileOfBlock } from './coords';
@@ -280,6 +281,13 @@ export const buildCatchmentSummary = (
   }
 
   const base = {
+    ocean: oceanOf(
+      terrain,
+      seed,
+      edits,
+      (x, z) => sampleBaseTicks(x, z, seed, terrain, edits, 1, work),
+      work,
+    ),
     riverWidths: terrain.riverWidths,
     blockMeters: terrain.blockMeters,
 
