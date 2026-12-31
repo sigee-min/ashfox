@@ -160,12 +160,12 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             let g = plant_hash(vec3<u32>(cell) + 1u);
             let bytes = vec4<f32>((vec4<u32>(g) >> vec4<u32>(0u,8u,16u,24u)) & vec4<u32>(255u)) / 255.;
             // Turns stay near the quarters, where the planes reach least and the shift has room.
-            let turned = f32((h >> 8u) & 3u) * 1.5707963 + (f32(h & 255u) / 255. - 0.5) * 0.418879;
+            let turned = f32((h >> 8u) & 3u) * 1.5707963 + (f32(h & 255u) / 255. - 0.5) * 0.2;
             let width = 0.72 + 0.04 * bytes.x;
             // The shift takes what the turned planes and the strongest wind leave of the cell.
             let reach = max(abs(cos(turned + 0.7853982)), abs(sin(turned + 0.7853982))) * width * 0.5;
             let sway_max = vec2<f32>(0.09,0.035);
-            let room = min(vec2<f32>((1. - width) * 0.5), vec2<f32>(0.5 - reach) - sway_max);
+            let room = vec2<f32>(0.5 - reach) - sway_max;
             // The square root moves most shifts toward the ends of the room.
             let pull = bytes.yz * 2. - 1.;
             let root = vec2<f32>(low.xz >> vec2<u32>(6u)) + 0.5 + sign(pull) * sqrt(abs(pull)) * room;

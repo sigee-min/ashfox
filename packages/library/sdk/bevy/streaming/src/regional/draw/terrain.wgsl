@@ -80,11 +80,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let pbr_input = terrain_input(in, is_front);
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);
-    // Root occlusion, once, on everything the surface returns: 0.70 at the root to 1 at the tip.
-    @if(MAY_DISCARD)
-    if in.uv_b.x < 0. {
-        out.color = vec4<f32>(out.color.rgb * mix(0.7, 1., smoothstep(0., 1., 1. - in.uv.y)), out.color.a);
-    }
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;
 }
@@ -105,7 +100,10 @@ fn terrain_input(in: VertexOutput, is_front: bool) -> PbrInput {
             let paint = textureSampleGrad(terrain_base, terrain_sampler, uv, physical_layer(layer), dpdx(uv), dpdy(uv));
             if paint.a < 0.5 { discard; }
             var plant = pbr_input_from_standard_material(in, is_front);
-            plant.material.base_color = vec4<f32>(paint.rgb, 1.);
+            // Height on the authored texture, before trim, wind and distance.
+            let v = 1. - in.uv.y;
+            // Root occlusion darkens the plant's own paint only; the ground it melts into carries none.
+            plant.material.base_color = vec4<f32>(paint.rgb * mix(0.7, 1., smoothstep(0., 1., v)), 1.);
             // The up normal of a card is at a glancing angle to a level eye: no mirrored sky on it.
             plant.material.perceptual_roughness = 1.;
             plant.material.reflectance = vec3<f32>(0.);
@@ -116,8 +114,6 @@ fn terrain_input(in: VertexOutput, is_front: bool) -> PbrInput {
             let sky = clamp(in.color.x,0.,1.);
             plant.diffuse_occlusion = vec3<f32>(sky);
             plant.specular_occlusion = sky;
-            // Height on the authored texture, before trim, wind and distance.
-            let v = 1. - in.uv.y;
             // The ground this pixel hides: the eye ray carried down to the block top
             // the plant stands on. Its footprint is taken outside the branch below.
             let top = in.world_tangent.x;
@@ -129,10 +125,10 @@ fn terrain_input(in: VertexOutput, is_front: bool) -> PbrInput {
             let st = hit.xz * pattern_uv_scale(terrain.tint.z, terrain.layers[below * 3u + 2u]);
             let dx = dpdx(st);
             let dy = dpdy(st);
-            if support == 0u || v >= 0.28 { return plant; }
+            if support == 0u || v >= 0.1 { return plant; }
             let petal = textureSampleGrad(terrain_mr, surface_sampler, uv, physical_layer(layer), dpdx(uv), dpdy(uv)).b;
-            let root = (1. - smoothstep(0.1, 0.28, v)) * (1. - petal);
-            // Near the root a plant shows that ground, shaded by the ground's own function.
+            let root = (1. - smoothstep(0., 0.1, v)) * (1. - petal);
+            // At the root a plant is that ground, shaded by the ground's own function.
             let ground = ground_at(
                 in, pbr_input_from_standard_material(in, is_front), below, hit, st, dx, dy,
                 Frame(vec3<f32>(1.,0.,0.), vec3<f32>(0.,0.,1.), wn),

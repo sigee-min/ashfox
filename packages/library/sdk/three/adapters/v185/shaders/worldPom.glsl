@@ -347,10 +347,12 @@ if (ashfoxPlant) {
   float ashfoxBelowScale = uAshfoxSurfaceLayers[int(ashfoxBelow)].w;
   vec2 ashfoxBelowUv = (voxelStand.xz + ashfoxRay.xz * ashfoxReach) * (ashfoxBelowScale > 0.0 ? ashfoxBelowScale : 1.0);
   vec2 ashfoxBelowDx = dFdx(ashfoxBelowUv), ashfoxBelowDy = dFdy(ashfoxBelowUv);
-  if (voxelGround > 0.5 && voxelRise < 0.28) {
-    // Near the root a plant shows that ground, with its own surface response. Petals keep theirs.
+  // Root occlusion darkens the plant's own paint only; the ground it melts into carries none.
+  paint.rgb *= mix(0.7, 1.0, smoothstep(0.0, 1.0, voxelRise));
+  if (voxelGround > 0.5 && voxelRise < 0.1) {
+    // At the root a plant is that ground, with its own surface response. Petals keep theirs.
     float petal = texture(uAshfoxTerrainOrmhArr, vec3(vAshfoxTerrainUv * (scale > 0.0 ? scale : 1.0), float(vAshfoxLayer))).b;
-    ashfoxRoot = (1.0 - smoothstep(0.1, 0.28, voxelRise)) * (1.0 - petal);
+    ashfoxRoot = (1.0 - smoothstep(0.0, 0.1, voxelRise)) * (1.0 - petal);
     ashfoxRootUv = ashfoxBelowUv;
     ashfoxRootDx = ashfoxBelowDx;
     ashfoxRootDy = ashfoxBelowDy;
@@ -929,16 +931,6 @@ if (uAshfoxHasOrmhArr > 0.5) {
   reflectedLight.indirectDiffuse *= ashfoxJointAo;
   reflectedLight.indirectSpecular *= ashfoxSpecOcc;
 }
-#ifdef ASHFOX_PLANTS
-if (ashfoxPlant) {
-  // Root occlusion, once, on everything the surface returns: 0.70 at the root to 1 at the tip.
-  float shade = mix(0.7, 1.0, smoothstep(0.0, 1.0, voxelRise));
-  reflectedLight.directDiffuse *= shade;
-  reflectedLight.directSpecular *= shade;
-  reflectedLight.indirectDiffuse *= shade;
-  reflectedLight.indirectSpecular *= shade;
-}
-#endif
 
 // @section arr_coat_frag
 #if ASHFOX_SURFACE_CLEARCOAT

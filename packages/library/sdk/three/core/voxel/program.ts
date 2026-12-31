@@ -203,11 +203,11 @@ if((face.y&64u)!=0u){
   uint h=plantHash(uvec3(cell)), g=plantHash(uvec3(cell)+1u);
   vec4 bytes=vec4(uvec4(g,g>>8u,g>>16u,g>>24u)&255u)/255.;
   // Turns stay near the quarters, where the planes reach least and the shift has room.
-  float turned=float((h>>8u)&3u)*1.5707963+(float(h&255u)/255.-.5)*.418879;
+  float turned=float((h>>8u)&3u)*1.5707963+(float(h&255u)/255.-.5)*.2;
   float width=.72+.04*bytes.x;
   // The shift takes what the turned planes and the strongest wind leave of the cell.
   float reach=max(abs(cos(turned+.7853982)),abs(sin(turned+.7853982)))*width*.5;
-  vec2 room=min(vec2((1.-width)*.5),vec2(.5-reach-.1));
+  vec2 room=vec2(.5-reach-.1);
   // The square root moves most shifts toward the ends of the room.
   vec2 pull=bytes.yz*2.-1.;
   vec2 root=origin.xz+.5+sign(pull)*sqrt(abs(pull))*room;
