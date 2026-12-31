@@ -56,19 +56,4 @@ sound gust {
 }
 ```
 
-## Continuous wind
-
-Use a loop for sustained air. Keep the loop inside the event so the overlap joins active audio.
-
-```ashfox
-ashfox 1
-sound wind {
-  preview inspect { sheet = inspect; }
-  profile = ambient; duration = 2s; seed = 79;
-  sfx { hardness = 0.24; size = 0.75; whoosh { duration = 2s; } }
-  loop { at = 100ms..1.9s; xfade = 80ms; }
-  master { target = -18lufs; peak = -1.5db; limit = true; }
-}
-```
-
-Run `ashfox check .ashfoxworkspace` and `ashfox build .ashfoxworkspace` with the examples registered as sound entries. Run `ashfox render hit.ashfox --view inspect --output hit.png` beside the entry. Check each loop seam and audition repeated playback.
+Run `ashfox check .ashfoxworkspace` and `ashfox build .ashfoxworkspace` with the examples registered as sound entries. Run `ashfox render hit.ashfox --view inspect --output hit.png` beside the entry.

@@ -56,19 +56,4 @@ sound gust {
 }
 ```
 
-## 계속 부는 바람
-
-지속되는 바람은 루프를 씁니다. 소리가 나는 구간끼리 겹치도록 이벤트 안에 루프를 두세요.
-
-```ashfox
-ashfox 1
-sound wind {
-  preview inspect { sheet = inspect; }
-  profile = ambient; duration = 2s; seed = 79;
-  sfx { hardness = 0.24; size = 0.75; whoosh { duration = 2s; } }
-  loop { at = 100ms..1.9s; xfade = 80ms; }
-  master { target = -18lufs; peak = -1.5db; limit = true; }
-}
-```
-
-예제들을 사운드 엔트리로 등록하고 `ashfox check .ashfoxworkspace`와 `ashfox build .ashfoxworkspace`를 실행하세요. 엔트리 폴더에서 `ashfox render hit.ashfox --view inspect --output hit.png`를 실행하세요. 각 루프의 연결 지점을 확인하고 반복 재생해 들어 보세요.
+예제들을 사운드 엔트리로 등록하고 `ashfox check .ashfoxworkspace`와 `ashfox build .ashfoxworkspace`를 실행하세요. 엔트리 폴더에서 `ashfox render hit.ashfox --view inspect --output hit.png`를 실행하세요.
