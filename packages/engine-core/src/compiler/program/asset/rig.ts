@@ -63,7 +63,6 @@ import {
   type TypedMotion,
   type TypedMotionTrack,
   type TypedRigContract,
-  type TypedSkeleton,
 } from './ir';
 import {
   lowerExpressionSchedule,
