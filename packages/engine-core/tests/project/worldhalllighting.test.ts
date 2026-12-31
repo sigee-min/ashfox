@@ -145,11 +145,11 @@ registerTest(
           const pose = new THREE.Matrix4();
           const skyward = cam.clone();
           skyward.position.set(mid.x, top + 10, mid.z);
-          const ground = new Map<THREE.Mesh, number>();
-          // Count ground submissions first, then rasterize both shadow and receiver passes.
+          const submitted = new Map<THREE.Mesh, number>(), tables = world.root.getObjectByName('spruce_dining_table')!.children[0] as THREE.InstancedMesh;
+          // Count submissions first, then rasterize both shadow and receiver passes.
           renderer.renderBufferDirect = function(camera, scene, geometry, material, object, group) {
-            if (camera === skyward && object.parent?.name.startsWith('tile_') && material.userData.ashfoxWater === undefined)
-              ground.set(object, Math.min(geometry.drawRange.count, geometry.index.count));
+            if (camera === skyward && (object === tables || object.parent?.name.startsWith('tile_') && material.userData.ashfoxWater === undefined))
+              submitted.set(object, Math.min(geometry.drawRange.count, geometry.index.count) * (object.count ?? 1));
             if (material.isMeshDepthMaterial && object.castShadow) sunlight++;
             if ((material.isMeshDepthMaterial || material.isMeshDistanceMaterial) &&
                 ['voxel_wall', 'voxel_ground'].includes(object.material.name)) {
@@ -193,20 +193,19 @@ registerTest(
           };
           skyward.lookAt(mid);
           renderer.render(scene, skyward);
-          const tiles = [...ground.keys()].filter(t => t.geometry.index!.count).sort((a, b) => a.geometry.index!.count - b.geometry.index!.count);
-          // Only a tile of 5120 triangles or more is worth its own test against the camera.
-          const [small, large] = [tiles[0]!, tiles.at(-1)!], culled = (t: THREE.Mesh) => t.geometry.index!.count >= 3 * 5120;
-          ok(!culled(small) && culled(large), 'ground tiles on both sides of the limit');
-          for (const tile of [small, large]) {
-            const count = Math.min(tile.geometry.drawRange.count, tile.geometry.index!.count);
-            const box = new THREE.Box3().setFromObject(tile);
+          // Only a batch of 5120 triangles or more is worth its own test against the camera.
+          const size = (m: THREE.Mesh) => m.geometry.index!.count * ((m as THREE.InstancedMesh).count ?? 1);
+          const tile = [...submitted.keys()].sort((a, b) => size(b) - size(a))[0]!;
+          ok(size(tables) < 3 * 5120 && size(tile) >= 3 * 5120, 'batches on both sides of the limit');
+          for (const mesh of [tables, tile]) {
+            const count = size(mesh), box = new THREE.Box3().setFromObject(mesh);
             box.getCenter(skyward.position);
             skyward.position.y = box.max.y + 1;
             for (const up of [true, false]) {
-              ground.clear();
+              submitted.clear();
               skyward.lookAt(skyward.position.clone().add(new THREE.Vector3(0, up ? 1 : -1, 0)));
               renderer.render(scene, skyward);
-              eq(ground.get(tile), up && tile === large ? 0 : count, 'ground submission follows the current camera');
+              eq(submitted.get(mesh), up && mesh === tile ? 0 : count, 'submission follows the current camera');
             }
           }
           drawing=true;
