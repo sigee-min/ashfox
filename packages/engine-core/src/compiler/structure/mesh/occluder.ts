@@ -51,7 +51,7 @@ export const voxelSky = createLazyValue(startSky);
 
 const air: Cover = { id: 0, closed: 0, halves: 0, filled: 0, cover: 0, transmission: 1 };
 const full: LocalBoxSpec[] = [{ from: [0, 0, 0], to: [16, 16, 16] }];
-const states = new WeakMap<GridState, Cover>();
+const states = new WeakMap<GridState, Cover & { roof: boolean }>();
 
 function measure(boxes: readonly LocalBoxSpec[]) {
   if (!boxes.length) return air;
@@ -84,19 +84,19 @@ export function lightCoverage(state: GridState) {
   const cached = states.get(state);
   if (cached) return cached;
   const { descriptor: desc } = state;
-  if (desc.shape === 'air') return air;
+  if (desc.shape === 'air') return { ...air, roof: false };
   const { parsed, facing } = cacheBlockState(state);
   const boxes = desc.shape === 'full' ? full : shapeBoxSpecs(desc, parsed, facing);
-  const body =
-    desc.foliage || desc.clinging
-      ? []
-      : partitionBoxes(boxes).filter((b) => (b.layer ?? desc.layer) !== 'cutout');
-  const geometry = measure(body);
+  const solid = desc.foliage || desc.clinging ? [] : partitionBoxes(boxes);
+  const opaque = solid.filter((b) => (b.layer ?? desc.layer) !== 'cutout');
+  const geometry = measure(opaque);
+  // Transparent material can close a column without blocking daylight.
+  const roof = (opaque.length === solid.length ? geometry : measure(solid)).cover !== 0;
   const halves = boxes.reduce(
     (mask, box) => mask | Number(box.from[1] < 8) | (Number(box.to[1] > 8) << 1),
     0,
   );
-  const coverage = halves === geometry.halves ? geometry : { ...geometry, halves };
+  const coverage = { ...geometry, halves, roof };
   states.set(state, coverage);
   return coverage;
 }

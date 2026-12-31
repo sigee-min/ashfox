@@ -1,4 +1,5 @@
-import { isRoofCapable, isWallBarrierBlock } from '../../compiler/structure/solver';
+import { lightCoverage } from '../../compiler/structure/mesh/occluder';
+import { isWallBarrierBlock } from '../../compiler/structure/solver';
 import { readCell, writeCell, type BrickField } from '../../compiler/structure/bricks';
 import type { StructureGrid, StructureRoomMeta } from '../../compiler/structure/contract';
 import { classifyRoomCell, voxelAt } from '../../compiler/structure/spatial';
@@ -152,7 +153,7 @@ export const buildPaletteMeta = (states: readonly GridState[]): readonly Palette
     const isLadder = descriptor.climbable;
     const isPassable = descriptor.passable;
     const canStandOn = descriptor.standable;
-    const isRoofCover = isRoofCapable(descriptor);
+    const isRoofCover = lightCoverage(state).roof;
     const isWallBarrier = isWallBarrierBlock(descriptor);
     const isOpening =
       isDoor || descriptor.shape === 'pane' || descriptor.boundary === 'transmitting';

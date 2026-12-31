@@ -1,3 +1,4 @@
+import { lightCoverage } from './mesh/occluder';
 import { readCell, writeCell, cellIndices, type BrickField } from './bricks';
 import { CUBE_FACE_FRAMES } from '../../model/scene';
 import { stateParts, toBlockState, type BlockState } from '../../project/structure/block';
@@ -232,13 +233,6 @@ export const solveBlockConnections = (
   for (const [idx, v] of changed) writeCell(voxels, idx, v);
 };
 
-export const isRoofCapable = (desc: BlockDescriptor): boolean => {
-  if (desc.solidOpaque || desc.shape === 'stair' || desc.shape === 'slab') return true;
-  if (desc.shape === 'trapdoor' || desc.shape === 'door') return true;
-  if (desc.shape === 'full' && desc.boundary === 'porous') return true;
-  return desc.shape === 'full' && desc.boundary === 'transmitting';
-};
-
 export const isWallBarrierBlock = (block: BlockDescriptor) =>
   !block.passable || ['door', 'pane', 'wall', 'fence'].includes(block.shape);
 
@@ -311,7 +305,7 @@ const wallBreaches = (
 
 export const solveRoomEnclosures = (state: EvalState): StructureRoomMeta[] => {
   if (!state.rooms.size) return [];
-  const roofs = state.states.map((s, i) => i > 0 && isRoofCapable(describeBlockState(s)));
+  const roofs = state.states.map((s, i) => i > 0 && lightCoverage(s).roof);
   const walls = state.states.map((s, i) => i > 0 && isWallBarrierBlock(describeBlockState(s)));
   const [w, , d] = state.size;
   const weathering = new Set(state.intentionalBreaches.map(([x, y, z]) => (y * d + z) * w + x));

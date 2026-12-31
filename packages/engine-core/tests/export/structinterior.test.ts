@@ -370,6 +370,7 @@ const testInteriorTargetValidation = (): void => {
   ).replace('ceiling = wall;', '');
   for (const [op, indoor] of [
     ['', true],
+    ['set { at = (4b,4b,4b); block = smithing_table; }', true],
     ['carve { from = (4b,1b,1b); to = (4b,2b,1b); }', false],
   ] as const) {
     const { playableMeta, grid, audit, bakedMesh } = compileUser(capped.replace(/}$/, op + '}'));

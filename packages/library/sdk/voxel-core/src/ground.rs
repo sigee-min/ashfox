@@ -345,6 +345,22 @@ impl Projection<'_> {
             .covered)
     }
 
+    pub(crate) fn terrain_solids(
+        &self,
+        point: Tick,
+        pending: bool,
+        left: &mut usize,
+    ) -> Result<u64, Error> {
+        if self.terrain.is_empty() || self.outside_ground(point) {
+            return Ok(0);
+        }
+        match self.sky_column(point, pending, left, false, None, None) {
+            Ok(column) => Ok(column.solid),
+            Err(Error::Unavailable) => Ok(u64::MAX),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Publish only overrides of the immutable layer data to a remote observer.
     pub fn environment_page(&self, i: usize, row: &mut Vec<u16>) -> Result<Cell, Error> {
         row.clear();
