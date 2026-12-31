@@ -214,11 +214,10 @@ test('a kiln lights its own room by day and night with no shadow slots', async (
       const world = await rt.loadWorld('current.json', {
         camera: expCam, transcoder, lighting: { maxLights: 1, shadowLights: 0 }
       });
-      const homes = await publishedHalls(fetchFn);
+      const { halls: homes } = await publishedHalls(fetchFn);
       eq(homes.length, 2, 'published kiln placements');
       const [here, other] = homes;
-      const pose = new THREE.Matrix4().makeRotationY(here.turn * Math.PI / 2);
-      pose.setPosition(here.x, here.y / 2, here.z);
+      const { pose } = here;
       expCam.position.set(7.5, 2.6, 8).applyMatrix4(pose);
       expCam.lookAt(new THREE.Vector3(3.5, 1.7, 8.5).applyMatrix4(pose));
       expCam.updateMatrixWorld();
@@ -226,9 +225,7 @@ test('a kiln lights its own room by day and night with no shadow slots', async (
       ok(stats.shown && !stats.failed && !stats.loading && !stats.uploads, JSON.stringify(stats));
       const draw = async (stage, lot, on) => {
         world.setTimeStage(stage);
-        const origin = new THREE.Vector3(3, 2.85, 8)
-          .applyAxisAngle(new THREE.Vector3(0, 1, 0), lot.turn * Math.PI / 2)
-          .add(new THREE.Vector3(lot.x, lot.y / 2, lot.z));
+        const origin = new THREE.Vector3(3, 2.85, 8).applyMatrix4(lot.pose);
         const hit = world.pickBlock(origin.toArray(), [0, -1.9, 0]);
         eq(hit?.blockId, world.blockId('fireplace'), 'hearth');
         const result = world.applyEdits(world.revision, [{ ...hit, state: Number(on) }]);

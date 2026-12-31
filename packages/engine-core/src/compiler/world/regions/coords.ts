@@ -1,3 +1,4 @@
+import { validRiverWidths } from '../../../math/channels';
 /**
  * Ownership: checked metric border conversion, signed tile math, safe-integer keys, and IDs (#3716).
  * Guarantees: floor division for negatives, zero -0, bijective safe-integer keys, stable hashing.
@@ -62,6 +63,9 @@ export const normalizeTerrain = (spec: RegionTerrainSpec): NormalizedTerrain => 
   if (widthBlocks < 1 || depthBlocks < 1 || !Number.isInteger(slope) || slope < 0) {
     throw new RangeError('invalid terrain extent or maxBuildSlopeTicks');
   }
+  const riverWidths = spec.riverWidths ?? [1, 8, 40];
+  if (!validRiverWidths(riverWidths))
+    throw new RangeError('Expected three nondecreasing channel widths from 0.25 to 128 metres');
   const minX = normalizeZero(-Math.floor(widthBlocks / 2));
   const minZ = normalizeZero(-Math.floor(depthBlocks / 2));
   const landforms = (spec.landforms ?? []).map((lf) => {
@@ -75,12 +79,14 @@ export const normalizeTerrain = (spec: RegionTerrainSpec): NormalizedTerrain => 
       x: toWholeBlocks('landform.xMeters', lf.xMeters, bm),
       z: toWholeBlocks('landform.zMeters', lf.zMeters, bm),
       radiusBlocks,
-      deltaTicks: toTicks('landform.deltaMeters', lf.deltaMeters, bm),
+      deltaTicks:
+        (lf.kind === 'basin' ? -1 : 1) * toTicks('landform.deltaMeters', lf.deltaMeters, bm),
       retainWater: lf.retainWater ?? true,
     });
   });
   return Object.freeze({
     id: spec.id,
+    riverWidths,
     sources: spec.sources,
     blockMeters: bm,
     tileBlocks,

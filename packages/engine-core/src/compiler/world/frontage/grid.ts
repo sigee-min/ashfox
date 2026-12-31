@@ -149,17 +149,20 @@ const forEachRunCell = (
 ): void => {
   const { dx, dz } = HEADINGS[heading]!;
   const side = ACROSS[lieOf(heading)]!;
-  const [one, unit] = [Math.hypot(dx, dz), Math.hypot(side.dx, side.dz)];
+  const lengthSquared = dx * dx + dz * dz;
+  const unit = Math.sqrt(lengthSquared);
+  // At a diagonal midpoint use the same cross section as the router, in either direction.
+  const stepOf = heading < 4 ? Math.floor : Math.ceil;
   const half = (hi - lo + 1) / 2;
   const shift = (lo + hi) / 2;
   const end = { x: from.x + dx * steps, z: from.z + dz * steps };
   const reach = Math.ceil(half) + 1;
   for (let z = Math.min(from.z, end.z) - reach; z <= Math.max(from.z, end.z) + reach; z += 1) {
     for (let x = Math.min(from.x, end.x) - reach; x <= Math.max(from.x, end.x) + reach; x += 1) {
-      const along = ((x - from.x) * dx + (z - from.z) * dz) / one;
+      const along = ((x - from.x) * dx + (z - from.z) * dz) / lengthSquared;
       const out = ((x - from.x) * side.dx + (z - from.z) * side.dz) / unit;
-      if (along < -0.5 || along > steps * one + 0.5 || Math.abs(out - shift) >= half) continue;
-      visit(x, z, Math.max(0, Math.min(steps, Math.round(along / one))));
+      if (along < 0 || along > steps || Math.abs(out - shift) >= half) continue;
+      visit(x, z, stepOf(along));
     }
   }
 };

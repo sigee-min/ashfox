@@ -361,7 +361,7 @@ const checkWater = (wet: Map<string, string>, scene: spec.RegionalScene) => {
     'O....OOO O....... OOO..... OOOOOOO. .OROOOO. .OLL.O.. OOOO.O.O OOOO...O',
     'O.OO OOOO OAOO OOOO',
     'OOOO OOOO OAOO OOOO',
-    'OOOO OOOO OAOO OOOO',
+    'OOOO OOOO OBOO OOOO',
     'OOOO OOOO OBOO OOOO',
     'OOOO OOOO OBOO OOOO',
     'OOOO OOOO OBOO OOOO',

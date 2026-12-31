@@ -231,9 +231,8 @@ Restoring a contact restores support. An unloaded cell is unknown.
 
 #### Blend terrain sources
 
-Place up to 15 more terrain rectangles inside the domain terrain. Give each one a world-space
-centre with `at` and `frame = world`. The lower X and Z edges belong to the rectangle and the
-upper edges fall outside it. Zones named with `on` use their source's footprint. Put all
+Place up to 15 more terrain sources inside the domain terrain. Give each one a world-space
+centre with `at` and `frame = world`. By default the source fills its rectangle. Zones named with `on` use their source's footprint. Put all
 `volume` operations on the world domain. They run in written order after blending.
 
 ```ashfox
@@ -248,6 +247,7 @@ world pass {
   terrain ground {
     preset = land.open_plain;
     size = (256m, 128m);
+    river_widths = [1m, 20m, 40m];
     at = (0m, 0m, 0m); frame = world;
   }
   terrain spine {
@@ -255,6 +255,9 @@ world pass {
     size = (128m, 128m);
     at = (32m, 0m, 0m); frame = world;
     priority = 1; weight = 2; transition = 16b;
+    boundary = spline;
+    boundary_x = [-52b, 0b, 52b, 36b, -32b];
+    boundary_z = [-28b, -40b, 0b, 42b, 22b];
     climate = (0, 80); altitude = (-12b, 36b); depth = (0b, 48b);
     erosion = 0.25; terrace = 3b; phase = 1b;
     axis_x = [-56b, 0b, 48b]; axis_z = [-24b, 8b, 20b];
@@ -271,14 +274,38 @@ The domain has weight 1. Each additional source contributes `weight` (0 to 16, d
 times two raised to `priority` (an integer from 0 to 16). Use zero weight to turn a source off.
 The compiler normalizes full weights before fading their shares. A `transition` of 20 blocks
 takes all 20 blocks to reach full strength, even at high priority. Seeded noise shifts the
-smooth step within that width. Both edges fade at corners. Climate limits fade inward too,
+smooth step within that width. The fade uses the shortest distance to the boundary. Climate limits fade inward too,
 using 100 climate units per 96 blocks. Zero width keeps a sharp boundary.
 Where fades overlap, each source covers a fraction of the sample from zero to its fade.
 The compiler mixes the sources covering each fraction in proportion to their full weights.
 The domain supplies the uncovered fraction. Surface families and their plants follow seeded
-three-dimensional patches sampled at the height of each skin, soil and rock band.
+three-dimensional patches sampled at the surface. Soil and rock inherit the same family
+unless an altitude or depth band changes the mix.
+The strongest family wins after a bounded variation of its combined weight. This keeps
+a weak contribution from scattering individual blocks across a dominant surface.
 Exact ties follow the domain and then source name order.
 
+- Use `boundary = polygon` for straight segments or `boundary = spline` for a closed
+  Catmull–Rom curve. Give 3 to 64 paired local X and Z controls in blocks, clockwise
+  with north at the top and positive Z south. Omit the repeated endpoint. Keep the
+  entire curve inside `size`. The ring cannot cross or touch itself. A column joins
+  the source when its centre lies inside. Set `runoff = dry` on a surface source to
+  keep channels out of a protected depression.
+- On the domain, `river_widths` gives the headwater, trunk and mouth widths. The defaults
+  are `[1m, 8m, 40m]`. Use three nondecreasing values from 0.25 to 128 m. Width grows
+  linearly with the square root of the upstream area between 64, 512 and 1024 m of
+  catchment length, then stays at the mouth width. Channels occupy whole cells. Bends
+  and joining channels can widen a measured cross-section. Channels curve within the
+  space between drainage routes. Banks vary along the curve and open at the sea.
+  Junctions, outlets and mouths stay on their drainage nodes.
+- `profile = spine` has a pointed crest and quadratic flanks. Join axes on overlapping
+  sources for spurs and use negative relief for valley cuts. For `profile = scarp`,
+  `width` spans the toe to the crest. With positive relief and an eastbound axis the
+  high side is south. Reverse the controls to swap sides. Omit `falloff` for both.
+  On either profile, `gullies = [18m, 6m];` spaces the main channels about 18 m apart
+  and cuts up to 6 m into the flank. Give two finite positive lengths in metres or
+  omit the pair for an uncut slope. Seeded branches merge downhill. The cuts fade
+  out at the crest, toe and shoreline.
 - `climate` selects a range on a seeded noise field from 0 to 100. `altitude` measures
   absolute height and `depth` measures down from the source surface, both in whole blocks.
   All three ranges include the low end and exclude the high end. They must overlap at the sample.
@@ -297,7 +324,7 @@ Exact ties follow the domain and then source name order.
   plants and boulders.
 - `erosion` (0 to 1, default 0) moves loose cover downhill to cardinal neighbours inside
   the source. Bedrock stays in place. Debris collects at the foot of a steep cut.
-  Both profiles accept terraces after erosion and before source blending.
+  All profiles accept terraces after erosion and before source blending.
   Positive `terrace` spacing and an optional `phase` from zero up to the spacing, exclusive,
   set horizontal ledges. Both accept half-block steps. The compiler blends density before
   choosing solid half-blocks. Each exposed span starts its own surface and soil layers.

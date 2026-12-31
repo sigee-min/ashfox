@@ -4,9 +4,11 @@
  * finite bank halo, and bounded node summary (<= MAX_NODE_DIM per axis).
  */
 
+import type { segmentBounds } from '../../../math/terrainMask';
+
 export const REGION_TILE_METERS = 64;
 export const MAX_NODE_DIM = 257;
-export const STREAM_FLOW_THRESHOLD_M2 = 4096;
+export { STREAM_FLOW_THRESHOLD_M2 } from '../../../math/channels';
 
 export const WATER_NONE = 0;
 export const WATER_STREAM = 1;
@@ -44,21 +46,28 @@ export interface RegionLandform {
 
 // Serializable: tile workers receive the same resolved strategy as drainage.
 export interface LandformProfile {
-  readonly section: 'slope' | 'canyon';
+  readonly section: 'slope' | 'canyon' | 'spine' | 'scarp';
+  readonly spacing: number;
+  readonly incision: number;
   readonly coverTicks: number;
   readonly reposeTicks: number;
   readonly resistance: number;
   readonly erosion: number;
+  readonly bins: ReturnType<typeof segmentBounds>;
   readonly axis: readonly {
     x: number;
     z: number;
     radius: number;
     relief: number;
     falloff: number;
+    along: number;
   }[];
 }
 
 export interface TerrainSource {
+  readonly bins: ReturnType<typeof segmentBounds>;
+  readonly ring: readonly SignedCell[];
+  readonly dry: boolean;
   readonly preset: NormalizedTerrain;
   readonly x: number;
   readonly z: number;
@@ -77,6 +86,7 @@ export interface TerrainSource {
 }
 
 export interface RegionTerrainSpec {
+  readonly riverWidths?: readonly number[];
   readonly sources?: readonly TerrainSource[];
   readonly id: string;
   readonly blockMeters: number;
@@ -104,6 +114,7 @@ export interface RegionRevision {
 }
 
 export interface NormalizedTerrain {
+  readonly riverWidths: readonly number[];
   readonly sources?: readonly TerrainSource[];
   readonly id: string;
   readonly blockMeters: number;
@@ -134,8 +145,15 @@ export interface LakeSummary {
   readonly flowM2: number;
 }
 
+export type Station = readonly [x: number, z: number, levelTicks: number, widthBlocks: number];
+export type Channel = { flow: number; mouth: number; stations: Station[] };
+
 /** Bounded regular node grid summary (<= MAX_NODE_DIM nodes per axis). */
 export interface CatchmentSummary {
+  readonly riverWidths: readonly number[];
+  readonly blockMeters: number;
+  readonly channels: { offsets: Int32Array; stations: Float64Array };
+  readonly channelReach: number;
   readonly seed: number;
   readonly terrainId: string;
   readonly originX: number;

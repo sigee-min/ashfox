@@ -94,6 +94,30 @@ const WORLD_FIELD_TABLE = deepFreeze({
     ),
   },
   terrain: {
+    boundary: field(
+      {
+        valueKind: 'enum',
+        enumValues: ['polygon', 'spline'],
+        needs: ['priority', 'boundary_x', 'boundary_z'],
+      },
+      'Clockwise closed boundary in the source frame.',
+    ),
+    boundary_x: field(
+      { valueKind: 'numberList', units: ['block'], min: -65536, max: 65536, needs: ['boundary'] },
+      'Local X controls of the boundary.',
+    ),
+    boundary_z: field(
+      { valueKind: 'numberList', units: ['block'], min: -65536, max: 65536, needs: ['boundary'] },
+      'Local Z controls of the boundary.',
+    ),
+    runoff: field(
+      { valueKind: 'enum', enumValues: ['dry'], needs: ['priority'] },
+      'Exclude the surface footprint from drainage.',
+    ),
+    river_widths: field(
+      { valueKind: 'numberList', units: METRE, min: 0.25, max: 128 },
+      'Nondecreasing headwater, trunk and mouth widths in metres on the domain.',
+    ),
     priority: field(
       { valueKind: 'int', units: ['plain'], min: 0, max: 16, needs: ['at'] },
       'Relative influence in powers of two. A scoped terrain needs a world origin.',
@@ -119,8 +143,12 @@ const WORLD_FIELD_TABLE = deepFreeze({
       'Half-open band below the local surface.',
     ),
     profile: field(
-      { valueKind: 'enum', enumValues: ['slope', 'canyon'], needs: ['priority'] },
-      'Spline cross-section. The default slope takes falloff. A canyon cuts negative relief at the width radius.',
+      { valueKind: 'enum', enumValues: ['slope', 'canyon', 'spine', 'scarp'], needs: ['priority'] },
+      'Spline cross-section. Slope takes falloff, canyon cuts, spine sharpens and scarp rises on the positive cross-product side.',
+    ),
+    gullies: field(
+      { valueKind: 'numberList', units: METRE, min: 0, minExclusive: true, needs: ['profile'] },
+      'Gully spacing and depth in metres on a spine or scarp. Omit for zero incision.',
     ),
     erosion: field(
       { valueKind: 'number', units: ['plain'], min: 0, max: 1, needs: ['priority'] },
@@ -567,7 +595,12 @@ export type WorldBlockIntent<K extends WorldNamedBlockKind> = WorldBlockFields<K
   readonly name: string;
   readonly symbol: string;
   readonly span: SourceSpan;
-} & (K extends 'terrain' ? { readonly volumes?: readonly TerrainVolume[] } : {});
+} & (K extends 'terrain'
+    ? {
+        readonly volumes?: readonly TerrainVolume[];
+        readonly ring?: readonly { readonly x: number; readonly z: number }[];
+      }
+    : {});
 
 export type WorldIntent = WorldBlockFields<'world'> & {
   /** Named views for capture. They are no part of the plan; see `worldGeometrySource`. */

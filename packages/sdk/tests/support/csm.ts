@@ -26,17 +26,6 @@ import {
   getWorldSunVisibilityPass,
 } from './packages/library/sdk/three/core/sunVisibility/index';
 
-import { openRegionalSource } from './packages/library/sdk/three/core/regionalSource';
-async function publishedHalls(fetchFn) {
-  const source = await openRegionalSource('current.json', { fetchFn });
-  const lots = [];
-  for (const tile of source.index.tiles.values()) {
-    if (tile.level || !tile.sections.placements) continue;
-    const sections = await source.sections(tile, ['placements']);
-    lots.push(...JSON.parse(new TextDecoder().decode(sections.get('placements'))));
-  }
-  return lots.filter(p => source.index.header.archetypes[p.archetype].id === 'kit.hall');
-}
 ${THREE_TEST_PRELUDE}
 `;
 

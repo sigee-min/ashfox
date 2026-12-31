@@ -3,6 +3,7 @@
  * tile by tile. The datum and `at` of the terrain are applied here, once: X and Z stay counted
  * from the terrain centre, and world-framed coordinates are shifted by `offsetX` and `offsetZ`.
  */
+import { segmentBounds } from '../../../math/terrainMask';
 import { terrainAxis } from '../../../math/terrainAxis';
 import type { LandformProfile, TerrainSource } from '../regions/types';
 import type { WorldIntent, WorldBlockIntent } from '../../../project/world/intent';
@@ -42,7 +43,11 @@ export interface ZoneGround {
 
 type Terrain = WorldBlockIntent<'terrain'>;
 function failSource(block: Terrain, message: string): never {
-  throw new RegionalFailure({ code: 'world.invalid-terrain', message, span: block.span });
+  throw new RegionalFailure({
+    code: 'world.invalid-terrain',
+    message,
+    span: block.span,
+  });
 }
 
 function presetOf(
@@ -63,19 +68,55 @@ function presetOf(
   };
 }
 
-function profileOf(block: Terrain): LandformProfile {
+function profileOf(block: Terrain, bm: number): LandformProfile {
+  let along = 0;
+  const axis = terrainAxis(block.axis_x ?? [], block.axis_z ?? [], (mix) => ({
+    radius: mix(block.width!),
+    relief: 2 * mix(block.relief!),
+    falloff: block.falloff ? mix(block.falloff) : 1,
+  })).map((p, i, points) => {
+    if (i) along += Math.hypot(p.x - points[i - 1]!.x, p.z - points[i - 1]!.z);
+    return { ...p, along };
+  });
   const section = block.profile ?? 'slope';
   return {
     section,
+    spacing: (block.gullies?.[0] ?? 1) / bm,
+    incision: (2 * (block.gullies?.[1] ?? 0)) / bm,
     ...(section === 'canyon'
       ? { coverTicks: 8, reposeTicks: 2, resistance: 1 }
       : { coverTicks: 4, reposeTicks: 1, resistance: 0.5 }),
     erosion: block.erosion ?? 0,
-    axis: terrainAxis(block.axis_x ?? [], block.axis_z ?? [], (mix) => ({
-      radius: mix(block.width!),
-      relief: 2 * mix(block.relief!),
-      falloff: block.falloff ? mix(block.falloff) : 1,
-    })),
+    axis,
+    bins: segmentBounds(axis),
+  };
+}
+
+function footprint(
+  block: Terrain,
+  x: number,
+  z: number,
+  minX: number,
+  minZ: number,
+  maxX: number,
+  maxZ: number,
+) {
+  const ring = block.ring?.map((p) => ({ x: p.x + x, z: p.z + z })) ?? [
+    { x: minX, z: minZ },
+    { x: maxX, z: minZ },
+    { x: maxX, z: maxZ },
+    { x: minX, z: maxZ },
+  ];
+  ring.push(ring[0]!);
+  const xs = ring.map((p) => p.x),
+    zs = ring.map((p) => p.z);
+  return {
+    ring,
+    bins: segmentBounds(ring),
+    minX: Math.floor(Math.min(...xs)),
+    maxX: Math.ceil(Math.max(...xs)),
+    minZ: Math.floor(Math.min(...zs)),
+    maxZ: Math.ceil(Math.max(...zs)),
   };
 }
 
@@ -109,16 +150,14 @@ function sourceOf(
     preset,
     x,
     z,
-    minX,
-    minZ,
-    maxX,
-    maxZ,
+    ...footprint(block, x, z, minX, minZ, maxX, maxZ),
+    dry: block.runoff === 'dry',
     weight: (block.weight ?? 1) * 2 ** block.priority!,
     transition: block.transition ?? 0,
     climate: block.climate,
     altitude: ticks(block.altitude),
     depth: ticks(block.depth),
-    profile: profileOf(block),
+    profile: profileOf(block, bm),
     terrace: block.terrace ?? 0,
     phase: block.phase ?? 0,
   };
@@ -129,10 +168,15 @@ function sourceOf(
 // where those individual peaks could beat a depth already sampled together.
 function peak(preset: TerrainSource['preset'], kind: 'basin' | 'ridge') {
   const forms = preset.landforms.filter((l) => l.kind === kind);
-  if (forms.length < 2) return forms[0]?.deltaTicks ?? 0;
-  const flat = { ...preset, reliefTicks: 0, baseElevationTicks: 0, sources: [] };
+  if (forms.length < 2) return Math.abs(forms[0]?.deltaTicks ?? 0);
+  const flat = {
+    ...preset,
+    reliefTicks: 0,
+    baseElevationTicks: 0,
+    sources: [],
+  };
   const samples = forms.map((form) => ({ ...flat, landforms: [form] }));
-  let best = Math.max(...forms.map((l) => l.deltaTicks));
+  let best = Math.max(...forms.map((l) => Math.abs(l.deltaTicks)));
   const search = (
     minX: number,
     maxX: number,
@@ -175,7 +219,10 @@ function limits(preset: TerrainSource['preset'], axis: LandformProfile['axis'] =
   const low = preset.baseElevationTicks - preset.reliefTicks - peak(preset, 'basin');
   const high = preset.baseElevationTicks + preset.reliefTicks + peak(preset, 'ridge');
   const delta = axis.map((point) => point.relief);
-  return { low: low + Math.min(0, ...delta) - terrace, high: high + Math.max(0, ...delta) };
+  return {
+    low: low + Math.min(0, ...delta) - terrace,
+    high: high + Math.max(0, ...delta),
+  };
 }
 
 export const resolveTerrain = (
@@ -193,12 +240,21 @@ export const resolveTerrain = (
   const sources = intent.terrains
     .filter((b) => b !== block)
     .map((b) => sourceOf(b, block, packs, bm));
-  const spec = { ...presetOf(block, packs, bm), sources };
+  const spec = {
+    ...presetOf(block, packs, bm),
+    sources,
+    riverWidths: block.river_widths,
+  };
   const normalized = normalizeTerrain(spec);
   const [offsetX, , offsetZ] = block.at ?? [0, 0, 0];
   const minX = -Math.floor(block.size[0] / 2),
     minZ = -Math.floor(block.size[1] / 2);
-  const bounds = { minX, minZ, maxX: minX + block.size[0] - 1, maxZ: minZ + block.size[1] - 1 };
+  const bounds = {
+    minX,
+    minZ,
+    maxX: minX + block.size[0] - 1,
+    maxZ: minZ + block.size[1] - 1,
+  };
   // Transport cannot raise a receiver above its highest donor or lower it below the lowest neighbour.
   const base = limits(normalized);
   let low = base.low,
@@ -262,7 +318,10 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
         NO_EDITS,
         summary,
         0,
-        projection && { ...projection, height: (x, z) => projection.height(x, z) },
+        projection && {
+          ...projection,
+          height: (x, z) => projection.height(x, z),
+        },
       );
       tiles += 1;
       const lastZ = Math.min(maxZ, tile.minZ + tileBlocks - 1);
@@ -284,6 +343,16 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
       }
     }
   }
-  const grid = { media, columns, minX, minZ, sizeX, sizeZ, usable, water, heightTicks };
+  const grid = {
+    media,
+    columns,
+    minX,
+    minZ,
+    sizeX,
+    sizeZ,
+    usable,
+    water,
+    heightTicks,
+  };
   return { grid, tiles };
 };

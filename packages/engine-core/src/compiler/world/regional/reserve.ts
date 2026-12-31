@@ -8,6 +8,7 @@ import type { Bounds2 } from '../frontage';
 import { contentOf } from './lookup';
 import type { LotPlan } from './lots';
 import type { Quay } from './quay';
+import { cellKey } from './surfaceMix';
 import type { ZoneGround } from './terrain';
 import type {
   GroundCell,
@@ -31,6 +32,12 @@ export const RESERVED = {
 } as const;
 const SIGHT_CELLS = 3;
 
+interface CellClaim {
+  readonly mask: number;
+  readonly level: number;
+  readonly room: number;
+}
+
 export interface Reservations {
   readonly ground: ZoneGround;
   readonly mask: Uint8Array;
@@ -38,8 +45,8 @@ export interface Reservations {
   readonly level: Int32Array;
   /** Tick of the lowest thing that hangs over a cell. */
   readonly overhead: Int32Array;
-  /** Ticks a street keeps free over a cell, 0 off the streets. */
-  readonly room: Uint8Array;
+  /** Crowns and gaps reach past the zone even though their supports cannot. */
+  claimAt(x: number, z: number): CellClaim;
   /** 1 inside a lot. */
   readonly yard: Uint8Array;
   /** -1 outside the zone. */
@@ -233,11 +240,28 @@ export const reserveZone = (
     const inside = x >= minX && x < minX + sizeX && z >= minZ && z < minZ + sizeZ;
     return inside ? (z - minZ) * sizeX + (x - minX) : -1;
   };
-  const claim = (x: number, z: number, flag: number, y?: number) => {
+  const room = new Uint8Array(mask.length);
+  const outside = new Map<string, CellClaim>();
+  const empty = { mask: 0, level: 0, room: 0 };
+  const claimAt = (x: number, z: number, at = index(x, z)) => {
+    return at < 0
+      ? (outside.get(cellKey(x, z)) ?? empty)
+      : { mask: mask[at]!, level: level[at]!, room: room[at]! };
+  };
+  const claim = (x: number, z: number, flag: number, y?: number, ticks = 0) => {
     const at = index(x, z);
-    if (at < 0) return;
-    mask[at]! |= flag;
-    if (y !== undefined) level[at] = y;
+    const prev = claimAt(x, z, at);
+    const next = {
+      mask: prev.mask | flag,
+      level: y ?? prev.level,
+      room: Math.max(prev.room, ticks),
+    };
+    if (at < 0) outside.set(cellKey(x, z), next);
+    else {
+      mask[at] = next.mask;
+      level[at] = next.level;
+      room[at] = next.room;
+    }
   };
   claimEarlier(earlier, claim);
   claimLots(lots, claim, (x, z) => {
@@ -249,12 +273,10 @@ export const reserveZone = (
   for (const cell of quay.values()) claim(cell.x, cell.z, RESERVED.side, cell.y);
   for (const { x, z, y } of lots.porches) claim(x, z, RESERVED.walk, y);
   claimDoorSights(lots.structures, claim);
-  const room = new Uint8Array(mask.length);
   for (const { x, z, ticks } of [headroom, ...earlier.map((zone) => zone.headroom)].flat()) {
-    const at = index(x, z);
-    if (at >= 0) room[at] = Math.max(room[at]!, ticks);
+    claim(x, z, 0, undefined, ticks);
   }
-  const reserved = { ground, mask, level, overhead, room, yard, index };
+  const reserved = { ground, mask, level, overhead, claimAt, yard, index };
   for (const object of earlier.flatMap((zone) => zone.objects)) hang(reserved, object);
   return reserved;
 };

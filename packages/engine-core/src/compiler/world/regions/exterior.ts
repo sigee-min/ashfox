@@ -7,9 +7,12 @@
  * rising, until the sea or the reach; the seed chooses among equally low nodes, so that flat ground
  * gives no straight channel. Samples every `stride` blocks.
  */
+import { projectSegment } from '../../../math/terrainAxis';
+import { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
+import { binSpan, CHANNEL_SIZE, channelAt, curveChannels, type Reach } from './channel';
 import { CREST_WIDTH, openGap, rimReach } from './fields';
 import { sampleBaseTicks } from './catchment';
-import { floorDiv, hashCoords } from './coords';
+import { hashCoords } from './coords';
 import {
   bankRadius,
   type BankSection,
@@ -17,8 +20,7 @@ import {
   evalPadded,
   evalSquareRim,
   type StreamBuffer,
-  stampLine,
-  type SquareState,
+  stampChannel,
 } from './region';
 import { waterDistances } from './shore';
 import {
@@ -26,15 +28,9 @@ import {
   WATER_NONE,
   WATER_OCEAN,
   type CatchmentSummary,
+  type Station,
   type NormalizedTerrain,
 } from './types';
-
-interface River {
-  readonly mouth: number;
-  /** Triples of block X, block Z and level, indexed by steps beyond the grid. */
-  readonly points: Float64Array;
-  readonly flow: number;
-}
 
 const AROUND: readonly (readonly [number, number])[] = [
   [1, 0],
@@ -63,57 +59,100 @@ const mouths = (s: CatchmentSummary): number[] => {
 const outside = ({ nx, nz }: CatchmentSummary, gx: number, gz: number): number =>
   Math.max(-gx, gx - nx + 1, -gz, gz - nz + 1, 0);
 
-const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: number): River[] => {
+function* river(
+  terrain: NormalizedTerrain,
+  s: CatchmentSummary,
+  reach: number,
+  mouth: number,
+): Generator<Reach> {
   const S = s.stepBlocks;
-  const jitter = Math.floor(S / 4);
+
   const raw = (gx: number, gz: number) =>
     sampleBaseTicks(s.originX + gx * S, s.originZ + gz * S, s.seed, terrain, []);
-  const points: number[] = [];
-  const append = (gx: number, gz: number, level: number) => {
-    const off = (salt: number) =>
-      outside(s, gx, gz) && jitter
-        ? (hashCoords(s.seed, gx, gz, salt) % (jitter * 2 + 1)) - jitter
-        : 0;
-    points.push(s.originX + gx * S + off(1), s.originZ + gz * S + off(2), level);
-  };
-  const rivers: River[] = [];
-  for (const mouth of mouths(s)) {
-    let [gx, gz] = [mouth % s.nx, Math.floor(mouth / s.nx)];
-    let level = s.levelTicks[mouth]!;
-    points.length = 0;
-    append(gx, gz, level);
-    // Every step leads one node further out, so a river ends.
-    while (outside(s, gx, gz) * S <= reach) {
-      const out = outside(s, gx, gz) + 1;
-      let best: readonly [number, number, number, number] | undefined;
-      for (const [dx, dz] of AROUND) {
-        if (outside(s, gx + dx, gz + dz) !== out) continue;
-        const height = raw(gx + dx, gz + dz);
-        const draw = hashCoords(s.seed, gx + dx, gz + dz, 3);
-        if (!best || height < best[2] || (height === best[2] && draw < best[3])) {
-          best = [gx + dx, gz + dz, height, draw];
-        }
+  const point = (gx: number, gz: number, level: number, sea = false) => ({
+    x: s.originX + gx * S,
+    z: s.originZ + gz * S,
+    level,
+    sea,
+  });
+  let [gx, gz] = [mouth % s.nx, Math.floor(mouth / s.nx)];
+  let level = s.levelTicks[mouth]!;
+  let a = point(gx, gz, level);
+  // Every step leads one node further out, so a river ends.
+  while (outside(s, gx, gz) * S <= reach) {
+    const out = outside(s, gx, gz) + 1;
+    let best: readonly [number, number, number, number] | undefined;
+    for (const [dx, dz] of AROUND) {
+      if (outside(s, gx + dx, gz + dz) !== out) continue;
+      const height = raw(gx + dx, gz + dz);
+      const draw = hashCoords(s.seed, gx + dx, gz + dz, 3);
+      if (!best || height < best[2] || (height === best[2] && draw < best[3])) {
+        best = [gx + dx, gz + dz, height, draw];
       }
-      [gx, gz] = [best![0], best![1]];
-      level = Math.max(terrain.seaLevelTicks, Math.min(level, best![2]));
-      append(gx, gz, level);
-      if (best![2] < terrain.seaLevelTicks) break;
     }
-    rivers.push({ mouth, points: Float64Array.from(points), flow: s.flowM2[mouth]! });
+    [gx, gz] = [best![0], best![1]];
+    level = Math.max(terrain.seaLevelTicks, Math.min(level, best![2]));
+    const b = point(gx, gz, level, best![2] < terrain.seaLevelTicks);
+    yield { a, b, mouth, flow: s.flowM2[mouth]! };
+    a = b;
+    if (best![2] < terrain.seaLevelTicks) break;
   }
-  return rivers;
+}
+
+const riversBeyond = (terrain: NormalizedTerrain, s: CatchmentSummary, reach: number) => {
+  // Every river advances one ring per step. A knot needs the incident
+  // reaches (one ring) and their neighbouring clearance bins (two spans).
+  // Keep that much on either side and emit the middle band in ring order.
+  const rivers = mouths(s).map((mouth) => river(terrain, s, reach, mouth));
+  const depth = 1 + Math.ceil((2 * binSpan(s)) / s.stepBlocks);
+  const offsets = new GrowableUint32();
+  const data = new GrowableFloat64();
+  offsets.push(0);
+  function band() {
+    const rows: Reach[] = [];
+    for (let i = 0; i < depth; i++) {
+      const start = rows.length;
+      for (const stream of rivers) {
+        const step = stream.next();
+        if (!step.done) rows.push(step.value);
+      }
+      if (start === rows.length) break;
+      offsets.push(offsets.at(offsets.length - 1) + (rows.length - start) * CHANNEL_SIZE);
+    }
+    return rows;
+  }
+  let before: Reach[] = [],
+    current = band(),
+    channelReach = 0;
+  while (current.length) {
+    const after = band();
+    const width = curveChannels(
+      s,
+      before.concat(current, after),
+      terrain,
+      data,
+      before.length,
+      before.length + current.length,
+    );
+    channelReach = Math.max(width, channelReach);
+    before = current;
+    current = after;
+  }
+  return { stations: data.subarray(), offsets: offsets.subarray(), channelReach };
 };
 
-// Each river crosses every outward ring once. Interpolate on that ring so
-// the next bend cannot cut back across the mouth or the preceding reach.
+// The rock follows the nearest part of the wetted route. Projecting along
+// an outward grid ring overestimates bank distance on oblique bends.
 function projectBank(
   sections: Map<number, BankSection>,
-  { originX, originZ, stride, size }: StreamBuffer,
-  a: readonly [number, number, number],
-  b: readonly [number, number, number],
+  buffer: StreamBuffer,
+  a: Station,
+  b: Station,
   reach: number,
+
   ring: (x: number, z: number) => number,
 ) {
+  const { originX, originZ, stride, size } = buffer;
   const first = (u: number, v: number, origin: number) =>
     Math.max(0, Math.ceil((Math.min(u, v) - reach - origin) / stride));
   const last = (u: number, v: number, origin: number) =>
@@ -121,33 +160,38 @@ function projectBank(
   const left = first(a[0], b[0], originX),
     right = last(a[0], b[0], originX);
   const bottom = last(a[1], b[1], originZ);
-  const start = ring(a[0], a[1]);
-  const span = ring(b[0], b[1]) - start;
+  const from = { x: a[0], z: a[1] },
+    to = { x: b[0], z: b[1] };
   for (let z = first(a[1], b[1], originZ); z <= bottom; z++) {
     const wz = originZ + z * stride;
     for (let x = left; x <= right; x++) {
       const wx = originX + x * stride;
-      const t = (ring(wx, wz) - start) / span;
-      if (t < 0 || t > 1) continue;
+      if (ring(wx, wz) <= 0) continue;
+      const { t, distance } = projectSegment(from, to, wx, wz);
       const u = a[0] + (b[0] - a[0]) * t;
       const v = a[1] + (b[1] - a[1]) * t;
-      const distance = Math.hypot(wx - u, wz - v);
       const i = z * size + x;
       if (distance > reach || distance >= (sections.get(i)?.distance ?? Infinity)) continue;
-      sections.set(i, { distance, x: u, z: v, level: a[2] + (b[2] - a[2]) * t });
+      sections.set(i, {
+        radius: bankRadius(buffer.summary, (a[3] + (b[3] - a[3]) * t) / 2),
+        distance,
+        x: u,
+        z: v,
+        level: a[2] + (b[2] - a[2]) * t,
+      });
     }
   }
 }
 
-/** Each segment advances one grid step outward. Its two ends can jitter across the window. */
+/** Each segment advances one grid step outward. The envelope includes the curve and both banks. */
 const stampRivers = (
-  rivers: readonly River[],
+  rivers: ReturnType<typeof riversBeyond>,
   s: CatchmentSummary,
   buffer: StreamBuffer,
   meters: number,
 ) => {
   const sections = new Map<number, BankSection>();
-  const radius = bankRadius(meters);
+  const radius = bankRadius(s, rivers.channelReach);
   const reach = radius + (rimReach(radius * meters) + CREST_WIDTH) / meters;
   const { originX: x, originZ: z, size, stride } = buffer;
   const step = s.stepBlocks;
@@ -160,78 +204,33 @@ const stampRivers = (
     x + span - s.originX - (s.nx - 1) * step,
     z + span - s.originZ - (s.nz - 1) * step,
   );
-  const jitter = Math.floor(step / 4);
-  const margin = jitter + reach;
-  const first = Math.max(0, Math.ceil((far - span - margin) / step) - 1);
-  const last = Math.floor((far + margin) / step);
-  for (const { points, flow, mouth } of rivers) {
-    const end = Math.min(last, points.length / 3 - 2);
-    let i = first;
-    while (i <= end) {
-      const at = i * 3;
-      const ax = points[at]!;
-      const az = points[at + 1]!;
-      // Skip steps that cannot get here even moving directly towards the square.
-      const gap = Math.max(x - ax, z - az, ax - x - span, az - z - span) - reach;
-      const steps = Math.ceil((gap - 2 * jitter) / step);
-      if (steps > 1) {
-        i += steps - 1;
-        continue;
-      }
-      const a = [ax, az, points[at + 2]!] as const;
-      const b = [points[at + 3]!, points[at + 4]!, points[at + 5]!] as const;
-      stampLine(buffer, a, b, flow, mouth);
-      projectBank(sections, buffer, a, b, reach, ring);
-      i += 1;
+  const first = Math.max(0, Math.ceil((far - span - reach) / step) - 1);
+  const last = Math.min(rivers.offsets.length - 2, Math.floor((far + reach) / step));
+  for (let i = first; i <= last; i++)
+    for (let offset = rivers.offsets[i]!; offset < rivers.offsets[i + 1]!; offset += CHANNEL_SIZE) {
+      const ax = rivers.stations[offset + 2]!,
+        az = rivers.stations[offset + 3]!;
+      if (Math.max(x - ax, z - az, ax - x - span, az - z - span) > reach + 2 * step) continue;
+      stampChannel(buffer, channelAt(rivers.stations, offset), (a, b) =>
+        projectBank(sections, buffer, a, b, reach, ring),
+      );
     }
-  }
   return sections;
 };
 
-/** Within the grid as the tiles see it; beyond it only the sea, on the bilinear node contour. */
-const contourOf = (
-  terrain: NormalizedTerrain,
-  summary: CatchmentSummary,
-  stride: number,
-): typeof evalSquareRim => {
-  const { stepBlocks: S, originX, originZ, seed } = summary;
-  // Neighbouring samples share grid nodes only while the stride fits a grid square.
-  const sample = (x: number, z: number) =>
-    sampleBaseTicks(originX + x * S, originZ + z * S, seed, terrain, []);
-  const rows = new Map<number, Map<number, number>>();
-  const node = (x: number, z: number) => {
-    if (stride > S) return sample(x, z);
-    let row = rows.get(z);
-    if (!row) rows.set(z, (row = new Map()));
-    let height = row.get(x);
-    if (height === undefined) row.set(x, (height = sample(x, z)));
-    return height;
-  };
-  return (s, wx, wz, out: SquareState) => {
+// The grid decides ocean connectivity. Beyond it all submerged ground meets the sea.
+const contourOf =
+  (terrain: NormalizedTerrain): typeof evalSquareRim =>
+  (s, wx, wz, out, ground) => {
     const [dx, dz] = [wx - s.originX, wz - s.originZ];
-    if (dx >= 0 && dz >= 0 && dx < (s.nx - 1) * S && dz < (s.nz - 1) * S) {
-      evalSquareRim(s, wx, wz, out);
-      return;
-    }
-    const [gx, gz] = [floorDiv(dx, S), floorDiv(dz, S)];
-    const [u, v] = [dx - gx * S, dz - gz * S];
+    if (dx >= 0 && dz >= 0 && dx < (s.nx - 1) * s.stepBlocks && dz < (s.nz - 1) * s.stepBlocks)
+      return evalSquareRim(s, wx, wz, out, ground);
     const sea = terrain.seaLevelTicks;
-    const a = node(gx, gz);
-    const b = node(gx + 1, gz);
-    const c = node(gx, gz + 1);
-    const d = node(gx + 1, gz + 1);
-    Object.assign(out, {
-      kind: WATER_NONE,
-      level: 0,
-      root: -1,
-      rim: -0x3fffffff,
-    });
-    if (Math.min(a, b, c, d) >= sea) return;
-    const num = a * (S - u) * (S - v) + b * u * (S - v) + c * (S - u) * v + d * u * v;
-    if (num * 2 < (sea * 2 - 1) * S * S) Object.assign(out, { kind: WATER_OCEAN, level: sea });
-    else out.rim = sea;
+    out.kind = ground(wx, wz) < sea ? WATER_OCEAN : WATER_NONE;
+    out.level = sea;
+    out.root = -1;
+    out.rim = sea;
   };
-};
 
 /**
  * A sampler of the ground out to `reach` blocks from the grid. A sample is a square of
@@ -255,7 +254,16 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
     const [x0, z0] = [minX + (stride >> 1), minZ + (stride >> 1)];
     const band = Math.floor(shoreBlocks / stride);
     const margin = Math.max(1, band);
-    const square = { tile, stride, minX: x0, minZ: z0, side, margin, column, footprint };
+    const square = {
+      tile,
+      stride,
+      minX: x0,
+      minZ: z0,
+      side,
+      margin,
+      column,
+      footprint,
+    };
     // Include the padded samples and the grid nodes on both sides of each contour.
     const edge = margin * stride + s.stepBlocks;
     const landforms = terrain.landforms.filter(({ x, z, radiusBlocks }) => {
@@ -263,7 +271,7 @@ export const exteriorSampler = (terrain: NormalizedTerrain, s: CatchmentSummary,
       return x >= x0 - reach && x < x0 + span + reach && z >= z0 - reach && z < z0 + span + reach;
     });
     const local = { ...terrain, landforms };
-    const padded = evalPadded(s, local, [], square, contourOf(local, s, stride), (buffer) =>
+    const padded = evalPadded(s, local, [], square, contourOf(local), (buffer) =>
       stampRivers(rivers, s, buffer, terrain.blockMeters),
     );
     return { band, padded };

@@ -6,7 +6,8 @@
  * basin without water retention holds water only below sea level, on the same drainage tree.
  */
 
-import { blendHeight, contributors, presetTicks } from './fields';
+import { streams } from './channel';
+import { dryAt, blendHeight, contributors, presetTicks } from './fields';
 import { formatId, tileOfBlock } from './coords';
 import {
   MAX_NODE_DIM,
@@ -88,7 +89,7 @@ const seedEdges = (grid: FloodGrid, seaTicks: number): number[] => {
       if (gx === 0 || gz === 0 || gx === nx - 1 || gz === nz - 1) edges.push(gz * nx + gx);
     }
   }
-  for (const idx of edges) if (rawTicks[idx]! < seaTicks) addSea(idx);
+  for (const idx of edges) if (!visited[idx] && rawTicks[idx]! < seaTicks) addSea(idx);
   for (let head = 0; head < queue.length; head += 1) {
     const cur = queue[head]!;
     const [cx, cz] = [cur % nx, (cur / nx) | 0];
@@ -186,7 +187,10 @@ const drain = (grid: FloodGrid, order: Int32Array, drained: Uint8Array, seaTicks
   }
 };
 
-export const lakeAt = (summary: CatchmentSummary, rootIndex: number): LakeSummary => {
+export const lakeAt = (
+  summary: Omit<CatchmentSummary, 'channels' | 'channelReach'>,
+  rootIndex: number,
+): LakeSummary => {
   const rx = summary.originX + (rootIndex % summary.nx) * summary.stepBlocks;
   const rz = summary.originZ + ((rootIndex / summary.nx) | 0) * summary.stepBlocks;
   return Object.freeze({
@@ -231,6 +235,8 @@ export const buildCatchmentSummary = (
   for (let gz = 0; gz < nz; gz += 1) {
     for (let gx = 0; gx < nx; gx += 1) {
       const i = gz * nx + gx;
+      if (dryAt(terrain, originX + gx * stepBlocks, originZ + gz * stepBlocks, seed))
+        grid.visited[i] = 1;
       grid.rawTicks[i] = grid.levelTicks[i] = sampleBaseTicks(
         originX + gx * stepBlocks,
         originZ + gz * stepBlocks,
@@ -266,7 +272,11 @@ export const buildCatchmentSummary = (
     }
     if (grid.lakeRoot[idx]! >= 0) roots.add(grid.lakeRoot[idx]!);
   }
+
   const base = {
+    riverWidths: terrain.riverWidths,
+    blockMeters: terrain.blockMeters,
+
     seed,
     terrainId: terrain.id,
     originX,
@@ -286,6 +296,7 @@ export const buildCatchmentSummary = (
   };
   return Object.freeze({
     ...base,
+    ...streams(base, terrain),
     lakes: Object.freeze([...roots].sort((a, b) => a - b).map((r) => lakeAt(base, r))),
   });
 };
@@ -299,7 +310,9 @@ export function sampleBaseTicks(
 ) {
   let h = presetTicks(x, z, seed, terrain, step);
   if (terrain.sources?.length)
-    h = Math.round(blendHeight(h, contributors(terrain.sources, x, z, seed)));
+    h = Math.round(
+      blendHeight(h, contributors(terrain.sources, x, z, seed), terrain.seaLevelTicks),
+    );
   for (const e of edits) {
     if (e.deltaTicks === 0) continue;
     const dist = Math.max(Math.abs(x - e.x), Math.abs(z - e.z));

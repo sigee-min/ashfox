@@ -301,10 +301,18 @@ const wideTile = (plan: regional.RegionalPlan, context: delivery.RegionalContext
       'joined quads retain their triangle pairs',
     );
   }
-  const terrain = normalizeTerrain(plan.terrain);
+  // Noise is filtered out at this scale. A ridge on the rim exposes both lip heights.
+  const rim = { xMeters: 32768, zMeters: 49152, radiusMeters: 8192 };
+  const ridge = { ...rim, kind: 'ridge' as const, deltaMeters: 0.5 };
+  const spec = { ...plan.terrain, landforms: [ridge] };
+  const terrain = normalizeTerrain(spec);
   const [side, cell, bm] = [terrain.tileBlocks, 2 ** 9, terrain.blockMeters];
   const floor = -912;
-  const ring = exteriorOf({ ...plan, field: { ...plan.field, floor } }, context, 2 * side * cell);
+  const ring = exteriorOf(
+    { ...plan, terrain: spec, field: { ...plan.field, floor } },
+    context,
+    2 * side * cell,
+  );
   // A cliff with one half-block of soil and partial bricks at both ends.
   const input = { ...cutLeaf([0, 0], ring.slice, context), bare: false };
   const { ground, pad, lip, soil, rock, surface } = input.columns;
