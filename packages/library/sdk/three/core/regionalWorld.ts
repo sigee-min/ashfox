@@ -1736,6 +1736,8 @@ class RegionalWorld {
     this.actors.reset();
     this.particles?.reset();
     this.frame(time, camera, true);
+    // Still lighting belongs to the settled observer and weather, independent of earlier views.
+    if (this.atmosphere?.isActive()) this.applyAtmo(true);
   }
 
   private dispose(): void {

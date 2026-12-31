@@ -1202,7 +1202,6 @@ const envBakeKey = (
         ([name]) =>
           name !== 'uTime' &&
           name !== 'uSkyLut' &&
-          name !== 'uCloudCamPos' &&
           name !== 'uCloudWindSpeed' &&
           name !== 'uAerialFogDensity' &&
           name !== 'uAerialHeightFalloff' &&

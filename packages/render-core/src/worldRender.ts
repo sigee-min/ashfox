@@ -149,10 +149,10 @@ class ObservationWorld {
     }
   }
 
-  private selectLook(payload: WorldObservationPayload): boolean {
+  private selectLook(payload: WorldObservationPayload): void {
     const look = payload.resolvedLook;
     const key = JSON.stringify(look);
-    if (this.activeLook === key) return false;
+    if (this.activeLook === key) return;
     this.activeLook = key;
     const staged = captureWorldState(this.originalMeta.worldState as AshfoxWorldStateMeta, look);
     this.activeState = {
@@ -165,15 +165,13 @@ class ObservationWorld {
       worldState: this.activeState,
     };
     if (this.attached) this.handle.atmosphere?.resetStage();
-    return true;
   }
 
-  private applyStageAndWeather(payload: WorldObservationPayload, lookChanged: boolean): void {
+  private applyStageAndWeather(payload: WorldObservationPayload): void {
     const targetStage = payload.stage ?? this.activeState?.defaultStage ?? '';
     if (targetStage) {
       const stage = this.handle.setTimeStage(targetStage);
       if (!stage) throw new Error('Unknown stage in the selected look: ' + targetStage);
-      if (lookChanged) this.handle.atmosphere?.setStage(stage, { bake: true });
     }
     const { look } = payload;
     this.handle.setWeather(look.weather);
@@ -190,7 +188,7 @@ class ObservationWorld {
     hooks?: CaptureHooks,
   ): Promise<void> {
     const onPrepared = hooks?.onPrepared;
-    const lookChanged = this.selectLook(payload);
+    this.selectLook(payload);
     const camera = buildObservationCamera(this.host.sdk, this.handle.root, payload, aspect);
     this.handle.setCamera(payload.resolvedCamera);
     this.host.sdk.setWorldCamera(this.handle.root, payload.resolvedCamera, camera, payload.lookAt);
@@ -199,7 +197,7 @@ class ObservationWorld {
       this.handle.attachAtmosphere(undefined, camera);
       this.attached = true;
     }
-    this.applyStageAndWeather(payload, lookChanged);
+    this.applyStageAndWeather(payload);
     // A still holds the whole view or nothing: a tile that failed would leave a hole in it.
     const { failed, lastError } = await this.handle.streamAround(camera);
     if (failed > 0) throw new Error(`World view did not load: ${lastError}`);
