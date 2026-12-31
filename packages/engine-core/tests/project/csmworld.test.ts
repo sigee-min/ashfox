@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { STOCK_QUALITY } from '../../../library/sdk/spec/look';
-import { baseAtmosphere } from '../../../sdk/tests/support/worldatmo';
+import { baseAtmosphere, testCamera } from '../../../sdk/tests/support/worldatmo';
 import { regionalFixture, REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
@@ -22,7 +22,7 @@ const atmosphere = baseAtmosphere({
 const BROWSER_CSM_STREAM = `
 ${CSM_PAGE}
 ${REGIONAL_PAGE}
-export async function run(arg: { fixture: any; worldState: any; atmosphere: any }) {
+export async function run(arg: { fixture: any; worldState: any; atmosphere: any; cameraSpawn: any }) {
   const { fetchFn, transcoder } = await regionalPage(arg.fixture);
   ${CSM_RENDERER}
   ${CSM_MOUNT}
@@ -67,19 +67,28 @@ export async function run(arg: { fixture: any; worldState: any; atmosphere: any 
   const afterUpdate = readSun(sceneA, passA, mirrorOf(worldA), 3);
   await worldA.updateStill(expCam, 2.25);
   const afterStill = readSun(sceneA, passA, mirrorOf(worldA), 3);
-  worldA.setQuality('high'); worldA.update(0.25, expCam); renderer.render(sceneA, expCam);
-  const passA2 = worldA.producers!.sunVisibility as SunVisibilityPass;
-  const afterTier = { ...readSun(sceneA, passA2, mirrorOf(worldA), 3), swapped: passA2 !== passA };
   const b = await mount(sceneB, {
-    worldState: { ...ws, defaultStage: 'noon' },
     atmosphere: { ...atmo, clouds: { altitude: 310, coverage: 0.25 } },
+    cameraSpawn: arg.cameraSpawn,
   });
   const worldB = b.world;
+  // Without an atmosphere the host hands its own clouds and sun to the pass.
+  worldB.producers!.updateAtmosphere(null, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 0.5, 0.25), 2.5, { altitudeM: 512, coverage: 0.4, density: 0.5, storm: 0.2, clockS: 9, windScaleX: 2, windScaleZ: 4, cloudLayers: 3 }, renderer);
+  const alone = (worldB.producers!.sunVisibility as SunVisibilityPass).uniforms;
+  const standalone = [...alone.uAshfoxCloudShadow.value.toArray(), ...alone.uAshfoxCloudWind.value.toArray(), ...alone.uAshfoxSunVisSunColor.value.toArray()];
   worldB.setTimeStage('noon');
   worldB.attachAtmosphere(renderer, expCam); renderer.render(sceneB, expCam);
   const passB = worldB.producers!.sunVisibility as SunVisibilityPass;
   const lateAttach = readSun(sceneB, passB, mirrorOf(worldB), 1);
-  worldA.update(0.25, expCam);
+  const stageExposures = ([['golden_hour', 21600], ['night', -43200], ['noon', 86400]] as const).map(([stage, seconds]) => {
+    const key = worldB.setWorldTime(seconds, 'noon');
+    if (worldB.activeTimeStage !== stage) throw new Error('Expected active time key ' + stage);
+    return Math.log2(1.2 * renderer.toneMappingExposure) + key.photometry.ev100;
+  });
+  // Last, so that the links of the new tier do not hold up the mount of the other world.
+  worldA.setQuality('high'); worldA.update(0.25, expCam); renderer.render(sceneA, expCam);
+  const passA2 = worldA.producers!.sunVisibility as SunVisibilityPass;
+  const afterTier = { ...readSun(sceneA, passA2, mirrorOf(worldA), 3), swapped: passA2 !== passA };
   const worldBAfterA = readSun(sceneB, passB, mirrorOf(worldB), 1);
   worldA.dispose();
   const disposedCleared = getWorldSunVisibilityPass(worldA.root) === undefined && passA2.isDisposed();
@@ -87,6 +96,7 @@ export async function run(arg: { fixture: any; worldState: any; atmosphere: any 
   renderer.dispose();
   return {
     atmoSync: { afterUpdate, afterStill, afterTier, lateAttach, worldBAfterA, disposedCleared },
+    stageExposures, standalone,
     glErr: gl.getError(),
   };
 }
@@ -103,11 +113,14 @@ registerTest(
         worldBAfterA: { pass: number[]; mirror: number[] | null; sky: number[] };
         disposedCleared: boolean;
       };
+      stageExposures: number[];
+      standalone: number[];
       glErr: number;
     }>(BROWSER_CSM_STREAM, {
       fixture: await regionalFixture(),
       worldState,
       atmosphere,
+      cameraSpawn: testCamera(126.75, { preset: 'fixed_exposure', ev_compensation: 0.25 }),
     });
     const { atmoSync: a } = res;
     for (const [k, s] of [
@@ -128,6 +141,8 @@ registerTest(
     assert.equal(a.lateAttach.sky[0], 310);
     assert.deepEqual(a.worldBAfterA.pass, a.lateAttach.pass);
     assert.equal(a.disposedCleared, true);
+    eqVec(res.stageExposures, [127, 127, 127], 'stage compensation');
+    eqVec(res.standalone, [512, 0.4, 0.5, 9, 2, 4, 0.2, 3, 2.5, 1.25, 0.625], 'standalone');
     assert.equal(res.glErr, 0);
   })(),
 );
