@@ -12,6 +12,8 @@ const BROWSER_CSM_TIERS = `
 ${CSM_PAGE}
 export async function run(arg: { worldState: any }) {
   ${CSM_RENDERER}
+  // Skip the dome draw while keeping sky.visible for the sun pass and the environment for reflections.
+  const startSky = (sky: THREE.Mesh) => sky.layers.disableAll();
   {
     const warmScene = new THREE.Scene(), warmRoot = new THREE.Group();
     warmRoot.userData.worldMeta = arg;
@@ -21,7 +23,7 @@ export async function run(arg: { worldState: any }) {
     let field;
     const pool = createWorldLighting(warmRoot, arg.worldState, { maxLights: 1, shadowLights: 1, environment: () => field });
     expCam.position.set(0, 0, 5); expCam.lookAt(0, 0, 0);
-    const warmAtmo = createAshfoxWorldAtmosphere(warmScene, renderer, { quality: 'mobile' });
+    const warmAtmo = createAshfoxWorldAtmosphere(warmScene, renderer, { quality: 'mobile', startSky });
     warmAtmo.attach(warmRoot, expCam); warmAtmo.setEnabled(true); warmAtmo.update(expCam, 0.1);
     renderer.render(warmScene, expCam);
     // Keep the eye outside. Only the enclosure of the same lamp changes around the receiver.
@@ -199,7 +201,7 @@ export async function run(arg: { worldState: any }) {
     });
     const lighting = createWorldLighting(root, { ...arg.worldState, defaultStage: 'night' }, { quality: tier });
     // Only the sun-caster row needs cascades. The point-shadow pool owns its own tier.
-    const atmo = tier === 'balanced' ? createAshfoxWorldAtmosphere(scene, renderer, { quality: tier }) : undefined;
+    const atmo = tier === 'balanced' ? createAshfoxWorldAtmosphere(scene, renderer, { quality: tier, startSky }) : undefined;
     const update = (dt: number) => atmo ? atmo.update(camera, dt) : lighting.update(camera, dt);
     let incompleteZeroShadow = true, incompleteLit = true, completedFullShadow = true, reassignedSlot = true, activeMapsAfterMove = 0, sunVisOk = true;
     try {
