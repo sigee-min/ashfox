@@ -29,12 +29,14 @@ const geometryBone = (
   return undefined;
 };
 
+export type HookedFile = WorkspaceCompilationFile & { readonly hooks: HookSourceUnit };
+
 /**
  * Places one copy of each component volume per use, on the bone that carries the geometry of
  * that use. A bone name is checked at the declaration, whether or not a model uses it.
  */
 export const placeComponentVolumes = (
-  files: readonly (WorkspaceCompilationFile & { readonly hooks: HookSourceUnit })[],
+  files: readonly HookedFile[],
   hir: TypedAssetHir,
   ir: InstantiatedAssetIr,
 ) => {

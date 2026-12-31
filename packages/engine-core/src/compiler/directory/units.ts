@@ -88,10 +88,20 @@ export const createStructureCache = (modules: PreparedAssetModules = []): Struct
 });
 
 const unitSources = new WeakMap<object, string>();
-const edgeCacheByPackages = new WeakMap<
-  DirectoryWorkspace['packages'],
-  Map<string, string | null>
->();
+interface WorkspaceEdges {
+  readonly imports: Map<string, string | null>;
+  /** The files each source reaches, with its defaults. */
+  readonly targets: Map<string, readonly (string | null)[]>;
+}
+const edgeCacheByPackages = new WeakMap<DirectoryWorkspace['packages'], WorkspaceEdges>();
+const edgesOf = (packages: DirectoryWorkspace['packages']): WorkspaceEdges => {
+  let edges = edgeCacheByPackages.get(packages);
+  if (!edges) {
+    edges = { imports: new Map(), targets: new Map() };
+    edgeCacheByPackages.set(packages, edges);
+  }
+  return edges;
+};
 export const readUnit = <T extends object>(
   units: Map<string, T> | undefined,
   parse: (source: string, path: string) => T,
@@ -134,11 +144,7 @@ export const resolveCachedImport = (
   owner: string,
   specifier: string,
 ): string | null => {
-  let edges = edgeCacheByPackages.get(packages);
-  if (!edges) {
-    edges = new Map();
-    edgeCacheByPackages.set(packages, edges);
-  }
+  const edges = edgesOf(packages).imports;
   const key = `${owner}\u0000${specifier}`;
   const hit = edges.get(key);
   if (hit !== undefined) return hit;
@@ -171,12 +177,16 @@ export const collectHookModuleClosure = (
   filesByPath: FilesByPath,
   packages: DirectoryWorkspace['packages'],
 ): ReadonlySet<string> =>
-  walkFileClosure(filesByPath, entryPaths, (cur, file) => {
-    const { kind, imports } = sourceEdges(file.source);
-    return [
+  walkFileClosure(filesByPath, entryPaths, (cur, { source }) => {
+    const { targets } = edgesOf(packages);
+    const cached = readProvenanceEntry(targets, cur, (prev) => prev === source);
+    if (cached.hit) return cached.value;
+    const { kind, imports } = sourceEdges(source);
+    const reached = [
       ...defaultPaths(packages, kind, cur),
       ...imports.map((spec) => resolveCachedImport(packages, cur, spec)),
     ];
+    return writeProvenanceEntry(targets, cur, reached, source);
   });
 
 export const hookSourceFailure = (d: HookDiagnostic): SourceFailure => {

@@ -21,18 +21,23 @@ import {
 } from '@ashfox/engine-core/exports/regional';
 import { BuildFailure } from '../bundle/contract';
 import { publishWorld } from './regionalBuild';
+import { sharedReader } from './sharedInput';
 import { resolveWorkerCount } from './workerPool';
 import type {
   PrepareStructures,
   PreparedStructures,
+  StructureWorkspace,
   BuildWorldTaskInput,
   NonWorldWorkerTaskResult,
 } from './workerCore';
 
 // The pack reader owns diagnostic order and locations, even when a sibling
 // has already solved a referenced structure.
+const openStructures = sharedReader((source: StructureWorkspace) =>
+  openWorkspace({ ...source, evaluateStructureAudit: evaluateStructureQuality }),
+);
 export const prepareStructures = (task: PrepareStructures): PreparedStructures => {
-  const { compile } = openWorkspace({ ...task, evaluateStructureAudit: evaluateStructureQuality });
+  const { compile } = openStructures(task.workspace);
   let value: CompiledObject | { issues: readonly SourceFailure[] };
   try {
     value = compile(task.path);

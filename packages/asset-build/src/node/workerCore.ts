@@ -41,6 +41,7 @@ import { checkNonWorldSnapshot } from '../bundle/compileCore';
 import './nodeHash';
 import type { GroundReply, GroundTask } from '../bundle/regional/gate';
 import type { TerrainEncodeRequest, TerrainEncodeResponse } from './terrainEncodeWorker';
+import type { SharedInput } from './sharedInput';
 import type { RegionalTileReply, RegionalTileTask } from './regionalTileTask';
 
 export type TargetExportSpec = DeliveryTarget & Readonly<{ directory: string }>;
@@ -96,11 +97,15 @@ export type NonWorldWorkerTaskInput =
       readonly targets: readonly TargetExportSpec[];
     };
 
-export interface PrepareStructures extends SnapshotTaskBase {
+/** What the structures of one world are solved in. */
+export interface StructureWorkspace extends SnapshotTaskBase {
+  readonly settings?: AshfoxSettingsOverride;
+}
+export interface PrepareStructures {
   readonly kind: 'prepare-structures';
   readonly path: string;
   readonly destination: string;
-  readonly settings?: AshfoxSettingsOverride;
+  readonly workspace: SharedInput;
 }
 export interface PreparedStructures {
   readonly kind: 'prepare-structures';

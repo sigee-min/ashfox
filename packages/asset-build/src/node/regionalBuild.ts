@@ -14,10 +14,8 @@
  * - The caller holds the output lock of the root it publishes into.
  */
 import { worldContent } from '../../../library/sdk/content/worldLife';
-import { randomUUID } from 'node:crypto';
 import { generationFiles, materialize, withWorldDirectory } from './regionalFiles';
 import * as path from 'node:path';
-import { serialize } from 'node:v8';
 import { isMainThread, workerData } from 'node:worker_threads';
 import {
   waitForMeshoptEncoder,
@@ -58,6 +56,7 @@ import { regionalModel, regionalBlockModels } from './regionalArchetype';
 import { encodeTerrainLayer } from './terrainEncodeWorker';
 import { createRegionalEncoder } from './regionalTextures';
 import { type RegionalTileReply, type RegionalTileTask } from './regionalTileTask';
+import { shareInput } from './sharedInput';
 import { assertSnapshot } from './snapshot';
 import { loadLibraryCatalog } from './stdlib';
 import {
@@ -118,16 +117,12 @@ const regionalJobs = (requested: number, signal?: AbortSignal) => {
 const tilePool =
   (jobs: ReturnType<typeof regionalJobs>) =>
   (context: RegionalContext): RegionalPool => {
-    const bytes = serialize(context);
-    const shared = new SharedArrayBuffer(bytes.length);
-    new Uint8Array(shared).set(bytes);
-    const key = randomUUID();
+    const shared = shareInput(context);
     return {
       size: jobs.size,
       run: async (job) => {
         const task: RegionalTileTask = {
           kind: 'build-regional-tile',
-          key,
           context: shared,
           job,
         };
