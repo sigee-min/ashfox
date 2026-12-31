@@ -164,29 +164,10 @@ export const normalizeWetnessState = (
 };
 
 /**
- * Advances the wetness state by `dt` seconds toward `targetRainIntensity`.
- *
- * Pure and frame-rate independent: rain ramps in closed form, and surface
- * wetness and puddle coverage integrate their moving targets over the whole
- * interval (fixed-size internal sub-steps, exact for linearly moving targets,
- * split at puddle-threshold crossings), so one long step and many short steps
- * over the same elapsed time agree. Surfaces wet quickly and dry slowly, while
- * puddles only fill once wetness exceeds the puddle threshold and lag behind it.
+ * Advances rain, surface wetness and puddles by `dt` seconds, frame-rate independent:
+ * rain ramps in closed form, wetness and puddles integrate their moving targets in
+ * fixed-size sub-steps split at puddle-threshold crossings.
  */
-export const stepWetnessState = (
-  state: AshfoxWetnessState,
-  targetRainIntensity: number,
-  dt: number,
-  dynamics: WetnessDynamicsSpec = WETNESS_DYNAMICS,
-  puddleTarget?: number,
-): AshfoxWetnessState => {
-  const current = normalizeWetnessState(state);
-  if (!Number.isFinite(dt) || dt <= 0) return current;
-  const target = toUnit(targetRainIntensity, 0);
-  return advanceWetness(current, target, current.rainIntensity, target, dt, dynamics, puddleTarget)
-    .state;
-};
-
 const advanceWetness = (
   current: AshfoxWetnessState,
   targetRain: number,

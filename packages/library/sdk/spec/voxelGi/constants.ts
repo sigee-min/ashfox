@@ -3,8 +3,6 @@
  * Imported by both `lpvSolver.ts` and `index.ts` so the spec stays acyclic.
  */
 
-export const VOXEL_GI_SCHEMA_VERSION = 1;
-
 export type VoxelGiTier = 'balanced' | 'high' | 'ultra';
 
 export interface VoxelGiTierConfig {
@@ -39,8 +37,6 @@ export const VOXEL_GI_VOL_MIP_LEVELS = 5;
 export const VOXEL_GI_VOL_BYTE_CEILING = 8 * 1024 * 1024;
 export const VOXEL_GI_MAX_RADIANCE = 64;
 export const VOXEL_GI_BOUNCE_REFLECT = 0.78;
-export const VOXEL_GI_MIN_BOUNCE_ALBEDO = 0.04;
-export const VOXEL_GI_MAX_BOUNCE_ALBEDO = 0.85;
 export const VOXEL_GI_MAX_BOUNCES = 4;
 
 /** Supported GPU volume formats in priority order (mobile disables volume allocation entirely). */
@@ -62,22 +58,6 @@ export const VOXEL_GI_ATLAS_COLS = 8;
 export const VOXEL_GI_ATLAS_ROWS = 8;
 export const VOXEL_GI_ATLAS_WIDTH = VOXEL_GI_ATLAS_COLS * VOXEL_GI_SLICE_WIDTH;
 export const VOXEL_GI_ATLAS_HEIGHT = VOXEL_GI_ATLAS_ROWS * VOXEL_GI_SLICE_HEIGHT;
-
-export interface VoxelGiSample {
-  readonly r: number;
-  readonly g: number;
-  readonly b: number;
-  readonly skyVisibility: number;
-  readonly valid: boolean;
-}
-
-export const VOXEL_GI_NEUTRAL_SAMPLE: VoxelGiSample = Object.freeze({
-  r: 0,
-  g: 0,
-  b: 0,
-  skyVisibility: 1,
-  valid: false,
-});
 
 /** Canonical brick key safe for negative integer chunk coordinates (no sign collisions). */
 export const voxelGiBrickKey = (cx: number, cy: number, cz: number): string =>

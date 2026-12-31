@@ -7,21 +7,16 @@ import { STOCK_QUALITY } from '../quality';
 
 import {
   VOXEL_GI_BRICK_CORE,
-  VOXEL_GI_BRICK_HALO,
   VOXEL_GI_BRICK_STRIDE,
   VOXEL_GI_CELL_COUNT,
   VOXEL_GI_DIRS6,
-  VOXEL_GI_NEUTRAL_SAMPLE,
-  voxelGiBrickKey,
   voxelGiCellIndex,
-  type VoxelGiSample,
   type VoxelGiTier,
 } from './constants';
 
 export const LPV_SH_C0 = 0.28209479;
 export const LPV_SH_C1 = 0.48860251;
 export const LPV_COS_C0 = 0.88622693;
-export const LPV_COS_C1 = 1.02332671;
 /** Energy-conserving propagation weights (self + distributed flux strictly contracts < 1). */
 export const LPV_SELF_RETAIN = 0.58;
 export const LPV_DIRECT_WEIGHT = 0.25;
@@ -98,27 +93,6 @@ export const createVoxelGiBrick = (
     dirty: true,
     valid: true,
   };
-};
-
-/** Validates brick array lengths and numeric metadata (fail-closed). */
-export const validateVoxelGiBrick = (brick: VoxelGiBrick): string | null => {
-  if (!Number.isFinite(brick.cellScaleM) || brick.cellScaleM <= 0) {
-    return 'Brick cellScaleM must be positive finite';
-  }
-  const n = VOXEL_GI_CELL_COUNT;
-  for (const [k, len, msg] of [
-    ['opacity', n, 'Invalid opacity length'],
-    ['transmittance', n, 'Invalid transmittance length'],
-    ['skyVisibility', n, 'Invalid skyVisibility length'],
-    ['albedo', n * 3, 'Invalid albedo length'],
-    ['emissive', n * 3, 'Invalid emissive length'],
-    ['shR', n * 4, 'Invalid SH buffer length'],
-    ['shG', n * 4, 'Invalid SH buffer length'],
-    ['shB', n * 4, 'Invalid SH buffer length'],
-  ] as const) {
-    if (brick[k].length !== len) return msg;
-  }
-  return null;
 };
 
 const addShDir = (
@@ -341,186 +315,3 @@ export const solveVoxelGiBrick = (
   brick.generation += 1;
   brick.dirty = false;
 };
-
-/**
- * Evaluates directional indirect RGB irradiance at cell `(px, py, pz)` for surface normal `n`.
- * Applies cosine-lobe SH projection clamped to non-negative linear radiance.
- */
-export const evalBrickIndirect = (
-  brick: VoxelGiBrick | null | undefined,
-  px: number,
-  py: number,
-  pz: number,
-  nx: number,
-  ny: number,
-  nz: number,
-  staticBounceAlreadyApplied = false,
-): VoxelGiSample => {
-  if (!brick || !brick.valid) return VOXEL_GI_NEUTRAL_SAMPLE;
-  const stride = VOXEL_GI_BRICK_STRIDE;
-  if (px < 0 || px >= stride || py < 0 || py >= stride || pz < 0 || pz >= stride) {
-    return VOXEL_GI_NEUTRAL_SAMPLE;
-  }
-  const idx = voxelGiCellIndex(px, py, pz);
-  const skyVisibility = brick.skyVisibility[idx]!;
-  // Prevent double-counting when caller already applied static bounce from the same brick.
-  if (staticBounceAlreadyApplied && !brick.staticBounceExcluded) {
-    return { r: 0, g: 0, b: 0, skyVisibility, valid: true };
-  }
-  const nLen = Math.hypot(nx, ny, nz);
-  const unx = nLen > 1e-5 ? nx / nLen : 0;
-  const uny = nLen > 1e-5 ? ny / nLen : 1;
-  const unz = nLen > 1e-5 ? nz / nLen : 0;
-  const off = idx * 4;
-  const evalCh = (buf: Float32Array): number => {
-    const v =
-      buf[off]! * LPV_COS_C0 +
-      (buf[off + 1]! * unx + buf[off + 2]! * uny + buf[off + 3]! * unz) * LPV_COS_C1;
-    return v > 0 ? v : 0;
-  };
-  return {
-    r: evalCh(brick.shR),
-    g: evalCh(brick.shG),
-    b: evalCh(brick.shB),
-    skyVisibility,
-    valid: true,
-  };
-};
-
-const copyShBorder = (
-  a: VoxelGiBrick,
-  aIdx: number,
-  b: VoxelGiBrick,
-  bIdx: number,
-  blend: boolean,
-): void => {
-  const [ao, bo] = [aIdx * 4, bIdx * 4];
-  for (let c = 0; c < 4; c += 1) {
-    for (const k of ['shR', 'shG', 'shB'] as const) {
-      a[k][ao + c] = blend ? 0.5 * (a[k][ao + c]! + b[k][bo + c]!) : b[k][bo + c]!;
-    }
-  }
-};
-
-type BorderAxis = readonly [
-  dx: number,
-  dy: number,
-  dz: number,
-  cellAt: (coord: number, u: number, v: number) => number,
-];
-
-const BORDER_AXES: readonly BorderAxis[] = [
-  [1, 0, 0, (c, u, v) => voxelGiCellIndex(c, u, v)],
-  [0, 1, 0, (c, u, v) => voxelGiCellIndex(u, c, v)],
-  [0, 0, 1, (c, u, v) => voxelGiCellIndex(u, v, c)],
-];
-
-/**
- * Exchanges 1-voxel halo SH data across adjacent bricks along +/-X, +/-Y, +/-Z so chunk borders
- * (including negative-to-positive coordinates like `cx=-1` <-> `cx=0`) stay seamless.
- */
-export const exchangeBrickBorders = (pool: ReadonlyMap<string, VoxelGiBrick>): void => {
-  const core = VOXEL_GI_BRICK_CORE;
-  const halo = VOXEL_GI_BRICK_HALO;
-  const last = halo + core - 1;
-  const max = VOXEL_GI_BRICK_STRIDE - 1;
-  for (const brick of pool.values()) {
-    if (!brick.valid) continue;
-    for (const [dx, dy, dz, cellAt] of BORDER_AXES) {
-      const nb = pool.get(voxelGiBrickKey(brick.cx + dx, brick.cy + dy, brick.cz + dz));
-      if (!nb || !nb.valid) continue;
-      for (let u = 0; u < VOXEL_GI_BRICK_STRIDE; u += 1) {
-        for (let v = 0; v < VOXEL_GI_BRICK_STRIDE; v += 1) {
-          copyShBorder(brick, cellAt(max, u, v), nb, cellAt(halo, u, v), false);
-          copyShBorder(nb, cellAt(0, u, v), brick, cellAt(last, u, v), false);
-          // Blend shared seam face symmetrically for zero discontinuity.
-          copyShBorder(brick, cellAt(last, u, v), nb, cellAt(halo, u, v), true);
-          copyShBorder(nb, cellAt(halo, u, v), brick, cellAt(last, u, v), false);
-        }
-      }
-    }
-  }
-};
-
-/** Bounded brick pool supporting negative coords, dirty budgets, border exchange and eviction. */
-export class VoxelGiBrickPool {
-  readonly bricks = new Map<string, VoxelGiBrick>();
-  private readonly dirtyQueue: string[] = [];
-
-  set(brick: VoxelGiBrick): void {
-    const key = voxelGiBrickKey(brick.cx, brick.cy, brick.cz);
-    this.bricks.set(key, brick);
-    brick.dirty = true;
-    if (!this.dirtyQueue.includes(key)) this.dirtyQueue.push(key);
-  }
-
-  get(cx: number, cy: number, cz: number): VoxelGiBrick | undefined {
-    return this.bricks.get(voxelGiBrickKey(cx, cy, cz));
-  }
-
-  /** Evicts a brick immediately, clearing SH buffers and scrubbing neighbour halo faces. */
-  evict(cx: number, cy: number, cz: number): boolean {
-    const key = voxelGiBrickKey(cx, cy, cz);
-    const brick = this.bricks.get(key);
-    if (!brick) return false;
-    brick.valid = false;
-    clearBrickSh(brick);
-    brick.emissive.fill(0);
-    this.bricks.delete(key);
-    const qIdx = this.dirtyQueue.indexOf(key);
-    if (qIdx >= 0) this.dirtyQueue.splice(qIdx, 1);
-    const max = VOXEL_GI_BRICK_STRIDE - 1;
-    const clearPlane = (
-      nb: VoxelGiBrick | undefined,
-      cellAt: BorderAxis[3],
-      coord: number,
-    ): void => {
-      if (!nb || !nb.valid) return;
-      for (let u = 0; u < VOXEL_GI_BRICK_STRIDE; u += 1) {
-        for (let v = 0; v < VOXEL_GI_BRICK_STRIDE; v += 1) {
-          const off = cellAt(coord, u, v) * 4;
-          nb.shR.fill(0, off, off + 4);
-          nb.shG.fill(0, off, off + 4);
-          nb.shB.fill(0, off, off + 4);
-        }
-      }
-      nb.dirty = true;
-      const nKey = voxelGiBrickKey(nb.cx, nb.cy, nb.cz);
-      if (!this.dirtyQueue.includes(nKey)) this.dirtyQueue.push(nKey);
-    };
-    for (const [dx, dy, dz, cellAt] of BORDER_AXES) {
-      clearPlane(this.get(cx + dx, cy + dy, cz + dz), cellAt, 0);
-      clearPlane(this.get(cx - dx, cy - dy, cz - dz), cellAt, max);
-    }
-    return true;
-  }
-
-  /** Updates up to `STOCK_QUALITY[tier].gi.dirtyBricksPerFrame` dirty bricks and exchanges borders. */
-  step(
-    tier: VoxelGiTier,
-    sunDir: readonly [number, number, number],
-    sunRgb: readonly [number, number, number],
-    emissiveScale = 1,
-  ): number {
-    const budget = STOCK_QUALITY[tier].gi.dirtyBricksPerFrame;
-    let updated = 0;
-    while (updated < budget && this.dirtyQueue.length > 0) {
-      const key = this.dirtyQueue.shift()!;
-      const brick = this.bricks.get(key);
-      if (!brick || !brick.valid) continue;
-      solveVoxelGiBrick(brick, tier, sunDir, sunRgb, emissiveScale);
-      updated += 1;
-    }
-    if (updated > 0) exchangeBrickBorders(this.bricks);
-    return updated;
-  }
-
-  pendingDirtyCount(): number {
-    return this.dirtyQueue.length;
-  }
-
-  dispose(): void {
-    this.bricks.clear();
-    this.dirtyQueue.length = 0;
-  }
-}

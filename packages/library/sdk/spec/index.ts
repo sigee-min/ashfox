@@ -51,7 +51,6 @@ export {
   WETNESS_TUNING,
   WetnessController,
   normalizeWetnessState,
-  stepWetnessState,
   weatherRainTarget,
   weatherSnowTarget,
   type AshfoxWetnessState,
@@ -59,17 +58,7 @@ export {
   type WetnessTuningSpec,
   type WorldPrecipKind,
 } from './wetness.ts';
-export {
-  ANIM_CULL_DISTANCE,
-  DEFAULT_LOD_DISTANCES,
-  EQUIP_ALIGNMENT_ANCHORS,
-  type AshfoxActorHost,
-  type AshfoxAtmosphereHost,
-  type AshfoxLodPolicy,
-  type AshfoxWaterOpticalHost,
-  type AshfoxWetnessHost,
-  type AshfoxWorldStreamHost,
-} from './runtime.ts';
+export { ANIM_CULL_DISTANCE, DEFAULT_LOD_DISTANCES, EQUIP_ALIGNMENT_ANCHORS } from './runtime.ts';
 export { VFX_RUNTIME_BLEND, type VfxRuntimeBlend, type VfxRuntimeBlendMode } from './vfx.ts';
 export {
   WORLD_DELIVERY_MAX_FILES,

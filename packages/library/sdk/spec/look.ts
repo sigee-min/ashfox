@@ -16,43 +16,6 @@ import type { TimeKey, WorldTimeStage } from './timeStages.ts';
 
 export type LookPresetId = string;
 
-/** Reference physical viewport height (px) for serialized LOD distance metadata. */
-export const LOD_REFERENCE_VIEWPORT_HEIGHT_PX = 720;
-/** Reference vertical FOV (deg) for serialized LOD distance metadata. */
-export const LOD_REFERENCE_FOV_DEG = 60;
-/** Reference perspective projection scale |Pyy| = 1 / tan(fov / 2). */
-export const LOD_REFERENCE_PYY = 1 / Math.tan((LOD_REFERENCE_FOV_DEG * Math.PI) / 360);
-/** Reference pixel projection scale H * |Pyy| / 2 at 720p, 60 deg vertical FOV. */
-export const LOD_REFERENCE_SCALE_PX = (LOD_REFERENCE_VIEWPORT_HEIGHT_PX * LOD_REFERENCE_PYY) / 2;
-/** Quality tier whose pixel tolerances anchor serialized reference LOD distances. */
-export const LOD_REFERENCE_QUALITY: LookQualityTier = 'balanced';
-
-/** Projects geometric error (metres) to its reference switch distance at 720p, 60 deg FOV. */
-export const projectLodReferenceDistance = (
-  errorM: number,
-  tierIndex: number,
-  quality: LookQualityTier = LOD_REFERENCE_QUALITY,
-): number => {
-  if (!(errorM > 0)) return 0;
-  if (!Number.isFinite(errorM)) return Infinity;
-  const tols = STOCK_QUALITY[quality].lodPixelErrors;
-  const tol = tols[Math.min(tols.length - 1, Math.max(0, tierIndex - 1))]!;
-  return (errorM * LOD_REFERENCE_SCALE_PX) / tol;
-};
-
-/** Inverts a serialized reference switch distance back to geometric error (metres). */
-export const lodErrorFromReferenceDistance = (
-  distanceM: number,
-  tierIndex: number,
-  quality: LookQualityTier = LOD_REFERENCE_QUALITY,
-): number => {
-  if (!(distanceM > 0)) return 0;
-  if (!Number.isFinite(distanceM)) return Infinity;
-  const tols = STOCK_QUALITY[quality].lodPixelErrors;
-  const tol = tols[Math.min(tols.length - 1, Math.max(0, tierIndex - 1))]!;
-  return (distanceM * tol) / LOD_REFERENCE_SCALE_PX;
-};
-
 /** Linear RGB multiplier triple. */
 export type LookRgb = readonly [number, number, number];
 /** sRGB byte triple (0..255). */
