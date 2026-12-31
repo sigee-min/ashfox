@@ -15,7 +15,7 @@ module textures {
   }
   export design snow_top_texture : surface_texture {
     seed = 9; relief = 0.02;
-    ramp = [#82878c, #878c91, #8c9197];
+    ramp = [#9eabb8, #b9c3cc, #cdd2d3];
     layers = [{ kernel = speckle; scale = 48; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.89; from_height = -0.04; };
   }
