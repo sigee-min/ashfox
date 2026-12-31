@@ -92,22 +92,6 @@ export const ART_DIRECTION_COMBINATION_ORDER = Object.freeze([
   'exposure_ev100',
 ] as const);
 
-export const ART_DIRECTION_WIRE_NAMES = Object.freeze({
-  schemaVersion: 'schemaVersion',
-  colorSpace: 'colorSpace',
-  units: 'units',
-  precedence: 'precedence',
-  combinationOrder: 'combinationOrder',
-  luminanceTolerance: 'luminanceTolerance',
-  luminanceBands: 'luminanceBands',
-  areaMasks: 'areaMasks',
-  mipSemantics: 'mipSemantics',
-  palette: 'palette',
-  atmosphere: 'atmosphere',
-  contact: 'contact',
-  moisture: 'moisture',
-} as const);
-
 export const ART_DIRECTION_BOUNDS = Object.freeze({
   dryCoatMax: 0,
   wetRoughnessFloor: 0.04,

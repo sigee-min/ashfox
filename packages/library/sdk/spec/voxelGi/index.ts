@@ -3,85 +3,14 @@
  * Shared across engine-core, Three.js and Bevy 0.20.1 with zero special-case branches.
  */
 import {
-  VOXEL_GI_ATLAS_COLS,
   VOXEL_GI_BRICK_CORE,
   VOXEL_GI_BRICK_HALO,
   VOXEL_GI_BRICK_STRIDE,
   VOXEL_GI_CELL_COUNT,
-  VOXEL_GI_SCHEMA_VERSION,
-  VOXEL_GI_SLICE_HEIGHT,
-  VOXEL_GI_SLICE_WIDTH,
   voxelGiBrickKey,
 } from './constants';
 
 export * from './constants';
-
-export interface VoxelGiChunkMeta {
-  readonly schemaVersion: typeof VOXEL_GI_SCHEMA_VERSION;
-  readonly cx: number;
-  readonly cz: number;
-  readonly cellScaleM: number;
-  readonly boundsMin: readonly [number, number, number];
-  readonly boundsMax: readonly [number, number, number];
-  readonly valid: boolean;
-  readonly brickCore: number;
-  readonly brickHalo: number;
-  readonly staticBounceExcluded: boolean;
-}
-
-/** Atlas texel coordinates for a padded brick cell `(px, py, pz)` in slot `slotIndex`. */
-export const voxelGiAtlasTexel = (
-  slotIndex: number,
-  px: number,
-  py: number,
-  pz: number,
-): readonly [number, number] => [
-  (slotIndex % VOXEL_GI_ATLAS_COLS) * VOXEL_GI_SLICE_WIDTH + py * VOXEL_GI_BRICK_STRIDE + px,
-  Math.floor(slotIndex / VOXEL_GI_ATLAS_COLS) * VOXEL_GI_SLICE_HEIGHT + pz,
-];
-
-const SUBVOXEL_KIND_COVERAGE: Readonly<Record<string, number>> = Object.freeze({
-  slab: 0.5,
-  stair: 0.75,
-  wall: 0.375,
-  fence: 0.125,
-  pane: 0.0625,
-  door: 0.1875,
-  trapdoor: 0.1875,
-  lantern: 0.15,
-  carpet: 0.0625,
-  vine: 0.08,
-  curb: 0.35,
-  drain: 0.25,
-});
-
-export interface SubVoxelBoxLike {
-  readonly from: readonly [number, number, number];
-  readonly to: readonly [number, number, number];
-}
-
-/** Physical subvoxel occupancy fraction in `[0, 1]` derived from kind and box geometry. */
-export const subVoxelCoverage = (
-  kind: string,
-  boxes?: readonly SubVoxelBoxLike[],
-  curbHeightM?: number,
-): number => {
-  if (kind === 'boxes' && boxes && boxes.length > 0) {
-    let volume = 0;
-    for (let i = 0; i < boxes.length; i += 1) {
-      const box = boxes[i]!;
-      volume +=
-        Math.max(0, box.to[0] - box.from[0]) *
-        Math.max(0, box.to[1] - box.from[1]) *
-        Math.max(0, box.to[2] - box.from[2]);
-    }
-    return Math.min(1, Math.max(0, volume));
-  }
-  if (kind === 'curb' && curbHeightM !== undefined && Number.isFinite(curbHeightM)) {
-    return Math.min(1, Math.max(0, curbHeightM));
-  }
-  return SUBVOXEL_KIND_COVERAGE[kind] ?? 0;
-};
 
 const isFiniteVec3 = (v: readonly [number, number, number]): boolean =>
   Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]);
@@ -101,25 +30,6 @@ const validateBounds = (
 };
 
 const isBadScale = (s: number): boolean => !Number.isFinite(s) || s <= 0;
-
-/** Fail-closed validation for chunk GI metadata. */
-export const validateVoxelGiChunkMeta = (meta: VoxelGiChunkMeta): string | null => {
-  if (meta.schemaVersion !== VOXEL_GI_SCHEMA_VERSION) {
-    return `Unsupported voxelGi schemaVersion: ${meta.schemaVersion}`;
-  }
-  if (!Number.isInteger(meta.cx) || !Number.isInteger(meta.cz)) {
-    return 'voxelGi chunk coordinates must be integers';
-  }
-  if (isBadScale(meta.cellScaleM)) {
-    return `voxelGi cellScaleM must be positive finite, got ${meta.cellScaleM}`;
-  }
-  return (
-    validateBounds('voxelGi', meta.boundsMin, meta.boundsMax) ??
-    (meta.brickCore !== VOXEL_GI_BRICK_CORE || meta.brickHalo !== VOXEL_GI_BRICK_HALO
-      ? 'voxelGi brick dimensions mismatch canonical spec'
-      : null)
-  );
-};
 
 /** Canonical `AGIB` v1 binary chunk payload constants. */
 export const VOXEL_GI_PAYLOAD_MAGIC = Object.freeze([65, 71, 73, 66] as const);

@@ -1,53 +1,9 @@
-/** Canopy wind and distance from exposed leaf faces. */
+/** Canopy distance from exposed leaf faces. */
 import { VOXEL_GI_DIRS6 } from './constants';
-
-export const CANOPY_DEFORM_SPEC = Object.freeze({
-  swayMaxWeight: 0.75,
-  gustDirX: 0.82,
-  gustDirZ: 0.57,
-  macroFreqXZ: [0.29, 0.21] as readonly [number, number],
-  macroFreqY: 0.14,
-  macroSecondaryXZ: [-0.17, 0.26] as readonly [number, number],
-  macroSecondaryY: 0.09,
-  macroSecondarySpeed: 0.43,
-  flutterAmp: 0.22,
-  flutterSpeed: 1.85,
-  flutterFreq: [0.71, 0.53, -0.61] as readonly [number, number, number],
-  flutterYScale: 0.12,
-});
 
 export const CANOPY_MAX_DEPTH = 3;
 export const CANOPY_DEPTH_AO_STEP = 0.2;
 export const CANOPY_MIN_INTERIOR_AO = 0.4;
-
-/** Continuous macro sway + micro flutter displacement identical across main/depth/velocity/shadow. */
-export const evalCanopyDisp = (
-  wx: number,
-  wy: number,
-  wz: number,
-  swayW: number,
-  time: number,
-  amp: number,
-  freq: number,
-): readonly [number, number, number] => {
-  if (swayW <= 0 || amp <= 0) return [0, 0, 0];
-  const s = CANOPY_DEFORM_SPEC;
-  const t = time * freq;
-  const p1 = wx * s.macroFreqXZ[0] + wz * s.macroFreqXZ[1] + wy * s.macroFreqY;
-  const p2 = wx * s.macroSecondaryXZ[0] + wz * s.macroSecondaryXZ[1] + wy * s.macroSecondaryY;
-  const gust = Math.sin(t + p1) * (0.68 + 0.32 * Math.sin(t * s.macroSecondarySpeed + p2));
-  const fl =
-    s.flutterAmp *
-    Math.sin(
-      t * s.flutterSpeed + wx * s.flutterFreq[0] + wy * s.flutterFreq[1] + wz * s.flutterFreq[2],
-    );
-  const w = Math.min(Math.max(swayW, 0), s.swayMaxWeight) * amp;
-  return [
-    (s.gustDirX * gust - s.gustDirZ * fl) * w,
-    s.flutterYScale * fl * w,
-    (s.gustDirZ * gust + s.gustDirX * fl) * w,
-  ];
-};
 
 export interface CanopyVolumeField {
   readonly strideX: number;

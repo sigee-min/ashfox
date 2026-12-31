@@ -71,18 +71,6 @@ function rgbLuma(r: number, g: number, b: number): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-export function computeGradeTint(rgb: readonly [number, number, number], out: Vec3Mut): void {
-  const lin = (c: number) => {
-    const v = c / 255;
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  };
-  const [r, g, b] = [lin(rgb[0]), lin(rgb[1]), lin(rgb[2])];
-  const w = 0.35 / Math.max(rgbLuma(r, g, b), 0.001);
-  out.x = 0.65 + r * w;
-  out.y = 0.65 + g * w;
-  out.z = 0.65 + b * w;
-}
-
 export function blendRainMistInto(target: Vec3Mut, mistMix: number): void {
   const targetLuma = rgbLuma(target.x, target.y, target.z);
   target.x = lerpNum(target.x, targetLuma, mistMix);

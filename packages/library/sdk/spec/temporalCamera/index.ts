@@ -2,12 +2,9 @@
  * Canonical Phase 2 temporal camera & auto-exposure contract (Layer 1 spec SSOT).
  *
  * Defines Halton (2,3) jitter sequences (8/16/32 by tier), asymmetric
- * frame-rate-independent auto-exposure metering & EV clamping, current-to-previous
- * unjittered UV motion vectors, history invalidation rules, and Phase 2 extra
- * resident memory budgets matching epic #3032.
+ * frame-rate-independent auto-exposure adaptation & EV clamping, and history
+ * invalidation rules.
  */
-
-export const TEMPORAL_CAMERA_CONTRACT_VERSION = 1 as const;
 
 export type ExposureMode = 'manual' | 'auto';
 
@@ -95,21 +92,6 @@ export const validateAutoExposureConfig = (config: AutoExposureConfig): readonly
   return errors;
 };
 
-/** Computes clamped target exposure EV from average natural-log scene luminance. */
-export const targetEvFromLogLuminance = (
-  avgLogLum: number,
-  config: AutoExposureConfig = DEFAULT_AUTO_EXPOSURE,
-): number => {
-  const clampedLog = clamp(
-    Number.isFinite(avgLogLum) ? avgLogLum : Math.log(config.keyValue),
-    Math.log(config.minLuminance),
-    Math.log(config.maxLuminance),
-  );
-  const lum = Math.max(Math.exp(clampedLog), config.minLuminance);
-  const rawEv = Math.log2(config.keyValue / lum) + config.compensationEv;
-  return clamp(rawEv, config.minEv, config.maxEv);
-};
-
 /** Frame-rate-independent asymmetric exponential exposure adaptation. */
 export const adaptExposureEv = (
   currentEv: number,
@@ -123,20 +105,6 @@ export const adaptExposureEv = (
   const speed = tgt < cur ? config.adaptBrightSpeed : config.adaptDarkSpeed;
   const alpha = 1 - Math.exp(-speed * dt);
   return clamp(cur + (tgt - cur) * alpha, config.minEv, config.maxEv);
-};
-
-/** Current-to-previous unjittered UV motion vector from clip-space positions. */
-export const computeUnjitteredUvMotion = (
-  currClip: readonly [number, number, number, number],
-  prevClip: readonly [number, number, number, number],
-): readonly [number, number] => {
-  const cw = Math.abs(currClip[3]) > 1e-6 ? currClip[3] : 1;
-  const pw = Math.abs(prevClip[3]) > 1e-6 ? prevClip[3] : 1;
-  const currNdcX = currClip[0] / cw;
-  const currNdcY = currClip[1] / cw;
-  const prevNdcX = prevClip[0] / pw;
-  const prevNdcY = prevClip[1] / pw;
-  return [(prevNdcX - currNdcX) * 0.5, (prevNdcY - currNdcY) * 0.5];
 };
 
 /** True whenever temporal history must be discarded and reset cleanly. */

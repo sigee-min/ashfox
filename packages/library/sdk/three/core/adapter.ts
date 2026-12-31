@@ -250,21 +250,6 @@ export interface ThreeShaderBridge {
 /** Shader dialect of the Three.js material programs. */
 export type AshfoxShaderDialect = 'glsl';
 
-/** Uniform payload for Three.js shader hooks. */
-export type AshfoxUniformValue = number | readonly number[];
-
-/** Renderer uniforms for Three.js material hooks. */
-export interface AshfoxRendererAdapter {
-  readonly dialect: AshfoxShaderDialect;
-  setGlobalUniform(name: string, value: AshfoxUniformValue): void;
-}
-
-/** Splices shader-core modules into engine materials without owning engine I/O. */
-export interface AshfoxMaterialHookAdapter<TMaterial> {
-  attach(material: TMaterial, modules: readonly string[]): TMaterial;
-  detach(material: TMaterial): void;
-}
-
 /**
  * Revision bridge a Layer 3 Three.js adapter (`packages/library/sdk/three/adapters/v<rev>/`) implements.
  * The version-agnostic Layer 2 runtime (`packages/library/sdk/three/core/`) reaches renderer, material

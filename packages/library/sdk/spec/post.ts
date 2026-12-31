@@ -9,13 +9,10 @@ import { STOCK_QUALITY, type LookQualityTier } from './look.ts';
 import {
   DEFAULT_AUTO_EXPOSURE,
   LUMA_PYRAMID_SIZES,
-  TEMPORAL_CAMERA_CONTRACT_VERSION,
   adaptExposureEv,
-  computeUnjitteredUvMotion,
   halton,
   jitterOffsetPx,
   shouldResetTemporalCamera,
-  targetEvFromLogLuminance,
   validateAutoExposureConfig,
   type AutoExposureConfig,
   type ExposureMode,
@@ -24,13 +21,10 @@ import {
 export {
   DEFAULT_AUTO_EXPOSURE,
   LUMA_PYRAMID_SIZES,
-  TEMPORAL_CAMERA_CONTRACT_VERSION,
   adaptExposureEv,
-  computeUnjitteredUvMotion,
   halton,
   jitterOffsetPx,
   shouldResetTemporalCamera,
-  targetEvFromLogLuminance,
   validateAutoExposureConfig,
   type AutoExposureConfig,
   type ExposureMode,
@@ -334,26 +328,6 @@ export const validatePostFrameInput = (input: PostFrameContractInput): PostValid
     }
   }
   return { ok: diagnostics.length === 0, diagnostics };
-};
-
-/** Linearizes a normalized device depth sample into positive view-space metres. */
-export const linearizePostDepth = (
-  ndcDepth: number,
-  nearM: number,
-  farM: number,
-  convention: PostDepthConvention,
-): number => {
-  if (!Number.isFinite(ndcDepth) || !Number.isFinite(nearM) || !Number.isFinite(farM)) return 0;
-  if (convention === 'view-positive-m') return Math.max(0, ndcDepth);
-  if (convention === 'ndc-dx-reversed') {
-    const z = Math.max(1e-6, Math.min(1, ndcDepth));
-    return (nearM * farM) / (nearM + z * (farM - nearM));
-  }
-  const z = convention === 'ndc-gl' ? ndcDepth * 2 - 1 : ndcDepth;
-  const denom =
-    convention === 'ndc-gl' ? farM + nearM - z * (farM - nearM) : farM - z * (farM - nearM);
-  if (Math.abs(denom) < 1e-6) return farM;
-  return convention === 'ndc-gl' ? (2 * nearM * farM) / denom : (nearM * farM) / denom;
 };
 
 /** Returns true when temporal history must be discarded (resize, tier, world, cut, or invalid history). */
