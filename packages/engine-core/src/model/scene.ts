@@ -240,7 +240,7 @@ type PlaneFaces = {
 
 interface CubeNodeBase extends NodeBase {
   kind: 'cube';
-  inflate: number;
+  inflate: Vec3;
   mirror: boolean;
   boxUv: boolean;
   uvOffset?: Vec2;
@@ -337,7 +337,7 @@ export interface TaperNode extends NodeBase {
   /** `topScale` applies at the `bounds.from` end of `axis` instead of `bounds.to` (set by the
    * x-mirror of an `axis = x` taper). */
   reversed?: true;
-  inflate: number;
+  inflate: Vec3;
   mirror: boolean;
   faces: CubeFaces;
 }
@@ -349,7 +349,7 @@ export interface WedgeNode extends NodeBase {
     to: Vec3;
   };
   slope: 'north' | 'south' | 'east' | 'west';
-  inflate: number;
+  inflate: Vec3;
   mirror: boolean;
   faces: CubeFaces;
 }

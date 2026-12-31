@@ -367,7 +367,7 @@ const texturedGroups = (groups: Detail[][], worlds: ModelBoundsAnalysis['worlds'
       }),
     );
     const { min: from, max: to } = partBounds(points);
-    selected.set(node.id, { ...node, bounds: { from, to }, inflate: 0 });
+    selected.set(node.id, { ...node, bounds: { from, to }, inflate: [0, 0, 0] });
   }
   return selected;
 };

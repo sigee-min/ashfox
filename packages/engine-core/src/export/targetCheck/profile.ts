@@ -271,8 +271,8 @@ const validateJavaCube = (r: NodeReporter, node: CubeNode): void => {
     'Java block export requires cube scale to be baked into bounds.',
   );
   requireUnmirroredCube(r, node.mirror, 'Java block export');
-  const from = node.bounds.from.map((v, i) => v + node.transform.position[i]! - node.inflate);
-  const to = node.bounds.to.map((v, i) => v + node.transform.position[i]! + node.inflate);
+  const from = node.bounds.from.map((v, i) => v + node.transform.position[i]! - node.inflate[i]!);
+  const to = node.bounds.to.map((v, i) => v + node.transform.position[i]! + node.inflate[i]!);
   if (from.some((v, i) => v > to[i]!)) {
     r.err(
       'inflate',

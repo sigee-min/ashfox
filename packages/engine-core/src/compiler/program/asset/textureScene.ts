@@ -210,7 +210,7 @@ const buildNodeObb = (
   if (isBoxGeometryKind(node.kind) || node.kind === 'cylinder') {
     const at = add3(v3('at'), offset);
     let size: Vec3;
-    let inflate = 0;
+    let inflate: Vec3 = [0, 0, 0];
     if (node.kind === 'cylinder') {
       const radius = sc('radius', 1);
       const radiusTop = sc('radius_top', radius);
@@ -223,7 +223,8 @@ const buildNodeObb = (
     } else {
       origin = at;
       size = v3('size', [1, 1, 1]);
-      inflate = sc('inflate', 0);
+      const all = sc('inflate', 0);
+      inflate = v3('inflate', [all, all, all]);
     }
     pivot = add3(v3('pivot'), offset);
     position = v3('offset');
@@ -231,7 +232,7 @@ const buildNodeObb = (
       [origin[0] + size[0] / 2, origin[1] + size[1] / 2, origin[2] + size[2] / 2],
       pivot,
     );
-    half = [size[0] / 2 + inflate, size[1] / 2 + inflate, size[2] / 2 + inflate];
+    half = add3(scale3(size, 0.5), inflate);
   } else if (node.kind === 'plane') {
     const size2 = vecProp(node.properties, 'size', 2);
     if (size2 === null) return null;

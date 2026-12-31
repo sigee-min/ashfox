@@ -42,14 +42,14 @@ const toOcclusionEntry = (
   const { from, to } = cube.bounds;
   const inf = cube.inflate;
   const min: Vec3 = [
-    from[0] + position[0] - inf,
-    from[1] + position[1] - inf,
-    from[2] + position[2] - inf,
+    from[0] + position[0] - inf[0],
+    from[1] + position[1] - inf[1],
+    from[2] + position[2] - inf[2],
   ];
   const max: Vec3 = [
-    to[0] + position[0] + inf,
-    to[1] + position[1] + inf,
-    to[2] + position[2] + inf,
+    to[0] + position[0] + inf[0],
+    to[1] + position[1] + inf[1],
+    to[2] + position[2] + inf[2],
   ];
   const dx = max[0] - min[0];
   const dy = max[1] - min[1];

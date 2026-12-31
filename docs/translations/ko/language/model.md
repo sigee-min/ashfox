@@ -96,11 +96,16 @@ component는 재사용 형상 트리를 소유합니다. 보통 rig contract·su
 | `bone`         | 없음                                                 | `at`, `rotate`, `pivot`, `visible`                                                                                                                   |
 | `cube`         | `at`, `size`, surface chart 하나                     | `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                              |
 | `plane`        | `at`, `size`, `u_axis`, `v_axis`, surface chart 하나 | `rotate`, `pivot`, `visible`, `mirror_x`                                                                                                             |
-| `taper`        | `at`, `size`, `top_scale`, surface chart 하나        | `axis` (`x\|y\|z`, 기본값 `y`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x`                                                                   |
-| `wedge`        | `at`, `size`, surface chart 하나                     | `slope` (`north\|south\|east\|west`, 기본값 `north`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x`                                             |
+| `taper`        | `at`, `size`, `top_scale`, surface chart 하나        | `axis` (`x\|y\|z`, 기본값 `y`), `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror_x`                                                        |
+| `wedge`        | `at`, `size`, surface chart 하나                     | `slope` (`north\|south\|east\|west`, 기본값 `north`), `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror_x`                                  |
 | `cylinder`     | `at`, `radius`, `height`, surface chart 하나         | `sides` (`6\|8\|12`, 기본값 `8`), `axis` (`x\|y\|z`, 기본값 `y`), `radius_top` (기본값 `radius`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x` |
 | `locator`      | 없음                                                 | `at`, `rotate`, `visible`                                                                                                                            |
 | cube 안 `face` | 없음                                                 | `enabled`, `rotate`                                                                                                                                  |
+
+`inflate`는 한 축의 양쪽 면을 바깥으로, 음수면 안으로 옮깁니다. 숫자 하나는 세 축에 모두 적용되고
+`(x, y, z)`는 축마다 정합니다. 크기, UV, 차트는 정수 단위 그대로이므로
+`size = (1u, 9u, 1u); inflate = (-0.25u, 0u, -0.25u);`는 반 단위 굵기의 막대를 그립니다. 어느 축도
+뒤집힐 수 없고, 납작해지는 축은 최대 하나입니다.
 
 큐브의 바깥쪽 면이 같은 평면에서 조금이라도 겹치면 관절이나 회전 각도가 달라도 컴파일과 모델 감사에서 오류가 발생합니다. 겹친 부분을 잘라 내거나 이음매를 따라 부품을 나누세요. 서로 반대 방향을 향하는 내부 면이 맞닿거나 모서리끼리만 닿는 경우는 허용됩니다.
 
@@ -489,13 +494,13 @@ module wing_beats {
 빈 관절과 소켓은 제외하며 같은 관절에 부품을 반복해도 개수가 늘지 않습니다.
 유효한 스켈레톤에서 두 최솟값을 모두 만족해야 하며 내보낸 메시에는 스킨이 있어야 합니다.
 
-| 선택 | 최소 길이 | 최소 관절 수 | 근거리 삼각형 | 인코딩된 GLB | 근거리 드로 호출(스킨 적용 시) | 중거리 / 근거리 삼각형 | 원거리 삼각형 | 원거리 드로 호출 | 예상 GPU 메모리 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 생략, prop 또는 block | — | — | 2,000 | 192 KiB | 4 (2) | 65% | 목표 60 | 1 | — |
-| 생략, creature | — | — | 1,500 | 320 KiB | 4 (3) | 55% | 목표 60 | 1 | — |
-| `rigged_medium` | 1.5 m | 8 | 2,304 | 384 KiB | 3 | 55% | 60 | 1 | — |
-| `rigged_large` | 2 m | 20 | 3,456 | 512 KiB | 3 | 55% | 60 | 1 | — |
-| `vehicle` | — | — | 24,576 | 768 KiB | 4 (4) | 55% | 512 | 1 | 96 MiB |
+| 선택                  | 최소 길이 | 최소 관절 수 | 근거리 삼각형 | 인코딩된 GLB | 근거리 드로 호출(스킨 적용 시) | 중거리 / 근거리 삼각형 | 원거리 삼각형 | 원거리 드로 호출 | 예상 GPU 메모리 |
+| --------------------- | --------: | -----------: | ------------: | -----------: | -----------------------------: | ---------------------: | ------------: | ---------------: | --------------: |
+| 생략, prop 또는 block |         — |            — |         2,000 |      192 KiB |                          4 (2) |                    65% |       목표 60 |                1 |               — |
+| 생략, creature        |         — |            — |         1,500 |      320 KiB |                          4 (3) |                    55% |       목표 60 |                1 |               — |
+| `rigged_medium`       |     1.5 m |            8 |         2,304 |      384 KiB |                              3 |                    55% |            60 |                1 |               — |
+| `rigged_large`        |       2 m |           20 |         3,456 |      512 KiB |                              3 |                    55% |            60 |                1 |               — |
+| `vehicle`             |         — |            — |        24,576 |      768 KiB |                          4 (4) |                    55% |           512 |                1 |          96 MiB |
 
 애니메이션, 내장 텍스처와 모든 상세 단계를 합친 GLB 전체에 파일 크기 한도를 적용합니다.
 프로필을 명시하면 원거리 삼각형 한도를 지켜야 합니다. 생략하면 근거리 삼각형이 60개

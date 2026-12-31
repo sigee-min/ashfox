@@ -47,12 +47,12 @@ export const compileGltfCubePrimitiveData = (
 ): GltfPrimitiveData[] => {
   const pivot = cubeGeometryPivot(cube);
   const bounds = cubeUnrotatedBounds(cube);
-  const from = bounds.from.map((value, index) => value - pivot[index] - cube.inflate) as [
+  const from = bounds.from.map((value, index) => value - pivot[index] - cube.inflate[index]!) as [
     number,
     number,
     number,
   ];
-  const to = bounds.to.map((value, index) => value - pivot[index] + cube.inflate) as [
+  const to = bounds.to.map((value, index) => value - pivot[index] + cube.inflate[index]!) as [
     number,
     number,
     number,

@@ -1,3 +1,5 @@
+import { add3 } from '../../math/vec3';
+import { inflatedBoxBounds } from '../../model/boxExtent';
 type Triple = readonly [number, number, number];
 
 interface BoundsCube {
@@ -53,11 +55,10 @@ const radiusAbout = (extent: Extent, pivot: Point): number =>
     : Math.max(0, ...extent.points.map((point) => distance(point, pivot)));
 
 const cubeCorners = (origin: Point, size: Point, inflate: number): Point[] => {
-  const from = origin.map((value) => value - inflate);
-  const to = origin.map((value, axis) => value + size[axis]! + inflate);
+  const [from, to] = inflatedBoxBounds(origin, add3(origin, size), [inflate, inflate, inflate]);
   const corners: Point[] = [];
-  for (const x of [from[0]!, to[0]!])
-    for (const y of [from[1]!, to[1]!]) for (const z of [from[2]!, to[2]!]) corners.push([x, y, z]);
+  for (const x of [from[0], to[0]])
+    for (const y of [from[1], to[1]]) for (const z of [from[2], to[2]]) corners.push([x, y, z]);
   return corners;
 };
 

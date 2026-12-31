@@ -62,14 +62,14 @@ const frameOrigin = (cube: AxisCubeNode): readonly number[] => {
 const cubeOccluderShape = (cube: CubeNode): AxisCubeNode | null => {
   if (
     cube.geometryMode !== 'axis-box' ||
-    !Number.isFinite(cube.inflate) ||
+    !cube.inflate.every(Number.isFinite) ||
     cube.transform.scale.some((value) => Math.abs(value - 1) > EPSILON)
   ) {
     return null;
   }
   // Rotated and inflated boxes are emitted as `from - inflate .. to + inflate`
   // without endpoint sorting, so reversed endpoints never qualify there.
-  const extended = cube.inflate !== 0 || hasFrameRotation(cube);
+  const extended = cube.inflate.some((v) => v !== 0) || hasFrameRotation(cube);
   if (extended && cube.bounds.from.some((value, axis) => value > cube.bounds.to[axis]!)) {
     return null;
   }
@@ -83,16 +83,12 @@ const axisAlignedBounds = (node: CubeNode): CubeBounds | null => {
   const points = [cube.bounds.from, cube.bounds.to].map(
     (point) => point.map((value, axis) => value + origin[axis]!) as [number, number, number],
   );
-  const min = points[0].map((value, axis) => Math.min(value, points[1][axis]) - cube.inflate) as [
-    number,
-    number,
-    number,
-  ];
-  const max = points[0].map((value, axis) => Math.max(value, points[1][axis]) + cube.inflate) as [
-    number,
-    number,
-    number,
-  ];
+  const min = points[0].map(
+    (value, axis) => Math.min(value, points[1][axis]) - cube.inflate[axis]!,
+  ) as [number, number, number];
+  const max = points[0].map(
+    (value, axis) => Math.max(value, points[1][axis]) + cube.inflate[axis]!,
+  ) as [number, number, number];
   return min.every((value, axis) => Number.isFinite(value) && max[axis] - value > EPSILON)
     ? { cube, min, max }
     : null;
