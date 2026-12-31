@@ -1003,6 +1003,19 @@ pub struct RegionalArchetype {
     /// Its inside, loaded only near a placement.
     #[serde(default)]
     pub interior: Option<RegionalInterior>,
+    /// For a variant of a block model: what it collides with.
+    #[serde(default)]
+    pub proxy: Option<RegionalProxy>,
+}
+
+/// The collision boxes of a variant of a pack block.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalProxy {
+    /// The pack block whose model and states it shares.
+    pub block: String,
+    /// Local boxes in cell sixteenths, the same in every pose.
+    pub boxes: Vec<[f64; 6]>,
 }
 
 /// A point in blocks of X and Z.

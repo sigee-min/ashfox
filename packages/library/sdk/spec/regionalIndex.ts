@@ -833,6 +833,8 @@ export interface RegionalArchetype extends RegionalDesign {
   readonly maps?: readonly RegionalMaps[];
   /** Its inside, loaded only near a placement. */
   readonly interior?: RegionalInterior;
+  /** A variant of a block model: its collision boxes in cell sixteenths, the same in every pose. */
+  readonly proxy?: { readonly block: string; readonly boxes: readonly Box16[] };
 }
 
 export interface RegionalFlight {

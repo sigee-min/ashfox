@@ -13,7 +13,7 @@ import {
   type RegionalPlacement,
   type RegionalFragment,
 } from '../../../spec/regionalIndex';
-import { readRegionalInputs, type RegionalSource } from '../regionalSource';
+import { installedBlocks, readRegionalInputs, type RegionalSource } from '../regionalSource';
 import type { createRegionalModels, RegionalFragmentCover } from '../regionalDraw';
 import type { ThreeGltf } from '../adapter';
 import type { regionalGeometry } from '../regionalGeometry';
@@ -353,6 +353,7 @@ async function loadRegionalVoxels(
   blocks?: readonly VoxelModelBlock[],
 ) {
   const panes = palette.filter((m) => m.surfaceState === 'glass');
+  const installed = installedBlocks(source.index.header.archetypes, blocks ?? []);
   const spawn = sight();
   await loadPoseModule(fetchFn);
   signal.throwIfAborted();
@@ -399,7 +400,7 @@ async function loadRegionalVoxels(
           world,
           digest,
           generation,
-          blocks,
+          blocks: installed,
           decks,
           ...VOXEL_BUDGET,
         },

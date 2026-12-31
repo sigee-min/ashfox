@@ -289,7 +289,7 @@ pub async fn open(
         generation: epoch,
         revision: 0,
     };
-    reader.blocks = reader.blocks(h)?;
+    reader.blocks = h.installed_blocks(reader.blocks(h)?)?;
     let frames = Instances::read(&reader, index.clone()).await?;
     let mut rows = BTreeMap::new();
     let mut terrain = BTreeMap::new();

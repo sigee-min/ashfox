@@ -135,10 +135,7 @@ impl<'a> Block<'a> {
         boxes: &'a [[f64; 6]],
     ) -> Result<impl Iterator<Item = Self> + 'a, Error> {
         let count = codes.count_ones() as usize;
-        if name.is_empty()
-            || name.len() > 1024
-            || count == 0
-            || !(boxes.len() == count || boxes.len() == 2 * count)
+        if name.is_empty() || name.len() > 1024 || count == 0 || !boxes.len().is_multiple_of(count)
         {
             return Err(Error::Palette);
         }
@@ -163,8 +160,9 @@ impl<'a> Block<'a> {
         let width = boxes.len() / count;
         Ok((0..16)
             .filter(move |i| codes & (1 << i) != 0)
-            .zip(boxes.chunks_exact(width))
-            .flat_map(move |(code, boxes)| {
+            .enumerate()
+            .flat_map(move |(pose, code)| {
+                let boxes = &boxes[pose * width..][..width];
                 (0..4).map(move |turn| {
                     let mut b = Self {
                         state: code * 4 + turn,
