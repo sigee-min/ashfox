@@ -3,11 +3,14 @@ import { createBody } from './body';
 import { createChirp } from './chirp';
 import type { MasterSpec, SoundRecipe, SoundVariant } from './contract';
 import { evaluate, frame } from './curve';
+import { LAYERS, type Layer } from './effectSchema';
 import { evaluateGain } from './envelope';
 import { createStereoFilterBank, updateFilterCoeffs } from './filter';
 import { createFm } from './fm';
 import { createVoiceFxRack } from './fx';
 import { createGranular } from './granular';
+import { bakeLoop } from './loop';
+import { encodeWav } from './wav';
 import { applyMasterBus } from './master';
 import { createMaterial } from './material';
 import {
@@ -183,7 +186,51 @@ const createVoiceSampler = (
   };
 };
 
+interface Preview {
+  readonly variant: string;
+  readonly capture: (
+    stems: readonly { layer: Layer; wav: Uint8Array; startFrame: number | null; gain: number }[],
+    maxSumError: number,
+  ) => void;
+}
+
+const captureLayers = (
+  recipe: SoundRecipe,
+  layers: Map<Layer, Float64Array>,
+  bus: Float64Array,
+  preview: Preview,
+) => {
+  const channels = recipe.channels ?? 2;
+  const [a, b, c] = LAYERS.map((layer) => layers.get(layer)!);
+  let maxSumError = 0;
+  for (let i = 0; i < bus.length; i++) {
+    const error = Math.abs(a![i]! + b![i]! + c![i]! - bus[i]!);
+    maxSumError = Math.max(maxSumError, error);
+  }
+  // At most six contributions, regrouped in Float64 before any PCM16 rounding.
+  if (!(maxSumError <= 1e-10)) fail('recipe.sfx', 'layer sum differs from shared bus');
+  const baked = LAYERS.map((layer) => {
+    const sequence = recipe.sequences.find((s) => s.layer === layer);
+    const pcm = bakeLoop(layers.get(layer)!, recipe.playback, channels, bus);
+    return { layer, pcm, startFrame: sequence ? frame(sequence.start) : null };
+  });
+  // Preserve relative levels for pre-master peaks outside PCM16 headroom.
+  const gain = 1 / Math.max(1, ...baked.map(({ pcm }) => measure(pcm, channels).peak));
+  preview.capture(
+    baked.map(({ layer, pcm, startFrame }) => {
+      if (gain < 1) for (let i = 0; i < pcm.length; i++) pcm[i] = pcm[i]! * gain;
+      return { layer, startFrame, gain, wav: encodeWav(pcm, recipe.sample_rate, channels) };
+    }),
+    maxSumError,
+  );
+};
+
+const accumulate = (target: Float64Array, source: Float64Array, offset = 0) => {
+  for (let i = 0; i < source.length; i++) target[offset + i] = target[offset + i]! + source[i]!;
+};
+
 interface VoiceBuffer {
+  readonly parts?: ReadonlyMap<Layer, Float64Array>;
   readonly start: number;
   readonly pcm: Float64Array;
 }
@@ -273,10 +320,59 @@ const renderEventIntoVoice = (
   }
 };
 
+const voiceDucking = (
+  plan: VoicePlan,
+  trigger: VoiceBuffer | undefined,
+  channels: 1 | 2,
+  rate: number,
+) => {
+  const duck = plan.events[0]!.voice.duck;
+  if (!duck || !trigger) return;
+  const start = Math.max(plan.start, trigger.start);
+  return {
+    envelope: computeDuckEnvelope(
+      trigger.pcm,
+      channels,
+      rate,
+      duck.releaseMs,
+      start - trigger.start,
+      plan.end - trigger.start,
+    ),
+    offset: (start - plan.start) * channels,
+    amount: duck.amount,
+  };
+};
+
+const renderVoiceEvents = (
+  events: VoicePlan['events'],
+  pcm: Float64Array,
+  capture: Preview | undefined,
+  renderEvent: (event: Event, part: Float64Array) => void,
+) => {
+  // An accent voice may be shared by several layers. Synthesize each event once,
+  // preserving the production sum and the same linear rack and duck envelope for its parts.
+  const parts =
+    capture && events.some((e) => e.layer !== events[0]!.layer)
+      ? new Map<Layer, Float64Array>()
+      : undefined;
+  for (const event of events) {
+    const part = parts ? new Float64Array(pcm.length) : pcm;
+    renderEvent(event, part);
+    if (parts) {
+      accumulate(pcm, part);
+      const prior = parts.get(event.layer!);
+      if (prior) accumulate(prior, part);
+      else parts.set(event.layer!, part);
+    }
+  }
+  return parts;
+};
+
 export const renderValidatedRecipe = (
   recipe: SoundRecipe,
   variantId?: string,
   impulses: ImpulseStats = { peak: 0, overflow: 0 },
+  capture?: Preview,
 ): Float64Array => {
   const variant =
     variantId === undefined ? recipe.variants[0] : recipe.variants.find((v) => v.id === variantId);
@@ -304,55 +400,51 @@ export const renderValidatedRecipe = (
     totalFrames,
     (plan, trigger, retain) => {
       // Compute the envelope before overwriting the trigger's potentially shared scratch.
-      const duck = plan.events[0]!.voice.duck;
-      const duckInfo =
-        duck && trigger
-          ? {
-              envelope: computeDuckEnvelope(
-                trigger.pcm,
-                channels,
-                rate,
-                duck.releaseMs,
-                Math.max(plan.start, trigger.start) - trigger.start,
-                plan.end - trigger.start,
-              ),
-              offset: (Math.max(plan.start, trigger.start) - plan.start) * channels,
-              amount: duck.amount,
-            }
-          : undefined;
+      const duckInfo = voiceDucking(plan, trigger, channels, rate);
       const { start, end, events, fx } = plan;
       const samples = (end - start) * channels;
       const pcm = retain ? new Float64Array(samples) : scratch.subarray(0, samples);
       if (!retain) pcm.fill(0);
-      const buffer = { start, pcm };
-      for (const event of events)
+      const parts = renderVoiceEvents(events, pcm, capture, (event, part) => {
         renderEventIntoVoice(
           event,
           rate,
           channels,
           totalFrames,
           loopFrames,
-          buffer,
+          { start, pcm: part },
           driftSeeds.get(event.voice.id)!,
           impulses,
         );
-      fx?.applyStereoFx(pcm, channels, start);
-      if (duckInfo)
-        applyDuckEnvelope(
-          pcm.subarray(duckInfo.offset),
-          channels,
-          duckInfo.envelope,
-          duckInfo.amount,
-        );
-      return buffer;
+      });
+      const process = (pcm: Float64Array) => {
+        fx?.applyStereoFx(pcm, channels, start);
+        if (duckInfo)
+          applyDuckEnvelope(
+            pcm.subarray(duckInfo.offset),
+            channels,
+            duckInfo.envelope,
+            duckInfo.amount,
+          );
+      };
+      process(pcm);
+      parts?.forEach(process);
+      return { start, pcm, parts };
     },
   );
   const result = new Float64Array(totalFrames * channels);
-  for (const id of plans.keys()) {
-    const { start, pcm } = renderVoice(id);
+  const layers =
+    capture && new Map(LAYERS.map((layer) => [layer, new Float64Array(result.length)]));
+  for (const [id, plan] of plans) {
+    const { start, pcm, parts } = renderVoice(id);
     const offset = start * channels;
-    for (let i = 0; i < pcm.length; i++) result[offset + i] = result[offset + i]! + pcm[i]!;
+    accumulate(result, pcm, offset);
+    if (layers) {
+      if (parts) parts.forEach((part, layer) => accumulate(layers.get(layer)!, part, offset));
+      else accumulate(layers.get(plan.events[0]!.layer!)!, pcm, offset);
+    }
   }
+  if (layers && capture) captureLayers(recipe, layers, result, capture);
   const spaced = applySpace(result, channels, rate, recipe.space);
   for (let i = 0; i < spaced.length; i++)
     if (!Number.isFinite(spaced[i])) throw new Error('sound.nonfinite: non-finite PCM');

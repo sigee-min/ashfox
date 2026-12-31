@@ -34,6 +34,7 @@ export const bakeLoop = (
   pcm: Float64Array,
   playback: SoundRecipe['playback'],
   channels: 1 | 2 = 1,
+  reference = pcm,
 ): Float64Array => {
   if (playback.kind === 'oneshot') return pcm;
   const s = frame(playback.start),
@@ -42,7 +43,7 @@ export const bakeLoop = (
   const result = new Float64Array((e - s - x) * channels);
   result.set(pcm.subarray((s + x) * channels, (e - x) * channels));
   const tailStart = (e - s - 2 * x) * channels;
-  const rho = overlapCorrelation(pcm, (e - x) * channels, s * channels, x * channels);
+  const rho = overlapCorrelation(reference, (e - x) * channels, s * channels, x * channels);
   for (let k = 0; k < x; k += 1) {
     const u = k / (x - 1),
       w = smoothstep01(u),

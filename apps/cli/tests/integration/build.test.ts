@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { publishSoundPreview } from '@ashfox/asset-build';
+import { decodeCanonicalPcm16Samples } from '@ashfox/audio-core';
 import { spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,6 +12,7 @@ import {
   exportSpec,
   pkgSpec,
   spawnCli,
+  runCliBin,
   withTempDir,
   writeAssetFixture,
   writeWorkspace,
@@ -156,6 +159,55 @@ withTempDir('ashfox-cli-', async (temp) => {
   const waves = allFiles.filter((f: { path: string }) => f.path.endsWith('.wav'));
   assert.equal(waves.length, 2);
   assert.notEqual(waves[0].sha256, waves[1].sha256);
+
+  const kit =
+    'ashfox 1 module kit { export voice tap : noise { color = pink; gain { env = ad; attack = 0ms; peak = 0.2; } } }';
+  const strike = writeAssetFixture(
+    path.join(temp, 'layers'),
+    'sounds',
+    'strike',
+    `ashfox 1
+sound strike {
+  import "./kit.ashfox" as kit;
+  profile = foley; seed = 123; duration = 400ms; outputs = [wav];
+  sfx { whoosh { duration = 350ms; sweetener = kit.tap; } transient { at = 10ms; duration = 80ms; sweetener = kit.tap; } }
+  master { gain = -6db; peak = -1db; limit = true; }
+}`,
+    kit,
+  );
+  const out = path.join(temp, 'preview');
+  const preview = (variant = 'base') =>
+    runCliBin(['sound', 'preview', strike, '--variant', variant, '--seed', '123', '--out', out]);
+  const read = (file: string) => fs.readFileSync(path.join(out, file));
+  const [delivery] = success(await run('build', strike)).exports;
+  for (const variant of ['base', 'alternate']) {
+    const result = preview(variant);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      read('mix.wav'),
+      fs.readFileSync(path.join(delivery.directory, 'strike', variant + '.wav')),
+    );
+  }
+  const receipt = () => JSON.parse(read('manifest.json').toString());
+  const before = receipt();
+  assert.equal(before.taps[1].startFrame, 480);
+  assert.ok(before.maxSumError <= 1e-10);
+  assert.equal(read('body.wav').length, read('mix.wav').length);
+  assert.ok(decodeCanonicalPcm16Samples(read('body.wav')).pcm.every((v) => v === 0));
+  const stop = new AbortController();
+  const writing = publishSoundPreview(strike, 'base', 123, out, stop.signal);
+  stop.abort();
+  await assert.rejects(writing, /cancelled/);
+  assert.ok(!fs.existsSync(out));
+  fs.writeFileSync(path.join(path.dirname(strike), 'kit.ashfox'), kit.replace('pink', 'white'));
+  assert.equal(preview('alternate').status, 0);
+  assert.notDeepEqual(receipt().inputs, before.inputs);
+  assert.notEqual(preview('missing').status, 0);
+  assert.ok(!fs.existsSync(out));
+  assert.equal(preview().status, 0);
+  fs.writeFileSync(strike, 'invalid');
+  assert.notEqual(preview().status, 0);
+  assert.ok(!fs.existsSync(out));
 
   // 3. Fail-closed durability: bad source, active lock, SIGINT cancellation, corrupt output, symlink, unowned dir.
   const soundPath = path.join(project, 'assets/sounds/leaf_steps.ashfox');

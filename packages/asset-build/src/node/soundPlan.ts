@@ -1,11 +1,13 @@
 import {
   soundRecipeBudget,
+  SoundError,
   type SoundBudget,
   type SoundOutputRaw,
   type SoundPreviewRaw,
 } from '@ashfox/audio-core';
 import {
   compileHooksForWorkspaceFile,
+  prepareDirectorySound,
   hookSourceFailure,
   validateAssetDeclarations,
   type DirectoryFile,
@@ -16,6 +18,7 @@ import type { LineTableSpan } from '@ashfox/internal-contracts';
 import { serializeHooksDocument } from '../bundle/delivery/contract';
 import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
+import { readSoundInputs } from './snapshot';
 import { cacheMetadata } from './cacheSchema';
 import { cacheShape, type Guard } from './cacheShape';
 import { isCanonicalSoundHooksJson } from './hookCache';
@@ -106,10 +109,7 @@ export const prepareNodeSound = (
   readSource?: WorkspaceHookSourceReader,
 ): PreparedNodeSound => {
   const prepared = modules.sound(entryPath);
-  if (prepared.unit.id !== entryName) {
-    throw new Error('Entry name must match sound id: ' + entryPath);
-  }
-  validateAssetDeclarations('sound', prepared.unit.outputs, prepared.unit.previews, entryPath);
+  checkSoundEntry(prepared, entryName, entryPath);
   const hooksJson = resolveSoundEntryHooksJson(entryPath, files, readSource);
   return {
     entryId: prepared.unit.id,
@@ -121,4 +121,44 @@ export const prepareNodeSound = (
     hooksJson,
     hooksHash: soundHooksHash(hooksJson),
   };
+};
+
+const checkSoundEntry = (
+  prepared: ReturnType<typeof prepareDirectorySound>,
+  entryName: string,
+  entryPath: string,
+) => {
+  if (prepared.unit.id !== entryName) {
+    throw new Error('Entry name must match sound id: ' + entryPath);
+  }
+  validateAssetDeclarations('sound', prepared.unit.outputs, prepared.unit.previews, entryPath);
+};
+
+export const previewFiles = (input: string, variant: string, seed: number) => {
+  const { files, path, entry } = readSoundInputs(input);
+  const prepared = prepareDirectorySound(files, path, undefined, undefined, seed);
+  checkSoundEntry(prepared, entry.entryName, path);
+  if (!prepared.unit.body.sfx)
+    return prepared.unit.report(new SoundError('recipe.id', 'sound preview requires sfx layers'));
+  const inputs = prepared.soundPaths.map((path) => ({
+    path,
+    sha256: digest(files.get(path)!.source),
+  }));
+  const output: { path: string; bytes: Uint8Array }[] = [];
+  const taps: { file: string; location: string; startFrame: number | null; gain: number }[] = [];
+  let maxSumError = 0;
+  const { wav, ...metadata } = prepared.recipe.compile(path, {
+    variant,
+    capture(stems, error) {
+      maxSumError = error;
+      for (const { layer, wav, startFrame, gain } of stems) {
+        const file = layer + '.wav';
+        output.push({ path: file, bytes: wav });
+        taps.push({ file, location: 'post-voice-fx-duck-pre-space', startFrame, gain });
+      }
+    },
+  })[0]!;
+  output.push({ path: 'mix.wav', bytes: wav });
+  taps.push({ file: 'mix.wav', location: 'production-master', startFrame: 0, gain: 1 });
+  return { output, manifest: { ...metadata, seed, inputs, taps, maxSumError } };
 };

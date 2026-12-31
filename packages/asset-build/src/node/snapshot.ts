@@ -4,6 +4,12 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  declaredFiles,
+  libraryPackages,
+  virtualLibraryLogicalPath,
+  joinPackagePath,
+  workspaceEntryDeclarations,
+  type DirectoryFile,
   assertSourceBudget,
   isDeliveryPath,
   isSourcePath,
@@ -27,7 +33,7 @@ import {
   type WorkspaceExclusions,
 } from '../shared/exclusions';
 import './nodeHash';
-import { contained, noLinks } from './paths';
+import { assertExactPathCase, contained, noLinks } from './paths';
 import { readStandalone, selectFileScope } from './standalone';
 import { loadLibraryCatalog } from './stdlib';
 
@@ -151,17 +157,9 @@ export const loadWorkspaceConfig = (
   }
 };
 
-const assertEntryIncluded = (
-  config: Snapshot['config'],
-  root: string,
-  selectedFile: string,
-): void => {
+const assertEntryIncluded = (config: Snapshot['config'], root: string, selectedFile: string) => {
   const relative = path.relative(root, selectedFile).split(path.sep).join('/');
-  const declared = config.packages.some((pkg) =>
-    pkg.manifest.entries.some(
-      (entry) => [pkg.root, entry.path].filter(Boolean).join('/') === relative,
-    ),
-  );
+  const declared = workspaceEntryDeclarations(config).find((e) => e.path === relative);
   if (!declared || !isDirectorySource(config, relative)) {
     throw new BuildFailure(
       'source.entry',
@@ -169,6 +167,7 @@ const assertEntryIncluded = (
       2,
     );
   }
+  return declared;
 };
 
 interface WorkspaceScanState {
@@ -275,4 +274,43 @@ export const assertSnapshot = (snapshot: Snapshot): void => {
   if (readSnapshot(snapshot.input).hash !== snapshot.hash) {
     throw new BuildFailure('source.changed', 'Source changed during compilation');
   }
+};
+
+// Materialize only files the directory sound resolver actually visits.
+export const readSoundInputs = (input: string) => {
+  const resolved = resolveWorkspaceConfigFile(input);
+  if (resolved.kind === 'standalone') {
+    const { config, files } = resolved.snapshot;
+    return { ...workspaceEntryDeclarations(config)[0]!, files: declaredFiles(config, files) };
+  }
+  const { root, config } = loadWorkspaceConfig(resolved.file);
+  const selected = assertEntryIncluded(config, root, input);
+  const catalog = loadLibraryCatalog(config);
+  const packages = libraryPackages(config, Array.from(catalog.keys(), virtualLibraryLogicalPath));
+  const files = new Map<string, DirectoryFile>();
+  const budget = new DirectorySourceBudget();
+  for (const pkg of packages) {
+    for (const item of [...pkg.manifest.entries, ...pkg.manifest.modules]) {
+      const name = joinPackagePath(pkg.root, item.path);
+      const spec = virtualLibrarySpecifierFromPath(name);
+      const bundled = spec ? catalog.get(spec) : undefined;
+      if (bundled === undefined && !isDirectorySource(config, name)) continue;
+      let text: string | undefined;
+      files.set(name, {
+        path: name,
+        get source() {
+          if (text !== undefined) return text;
+          const file = contained(root, name);
+          assertExactPathCase(root, name, 'source.import');
+          text =
+            bundled !== undefined && !fs.existsSync(file)
+              ? bundled
+              : readText(file, MAX_DIRECTORY_FILE_BYTES);
+          budget.charge(name, text, text === bundled);
+          return text;
+        },
+      });
+    }
+  }
+  return { ...selected, files: Object.assign(files, { packages }) };
 };

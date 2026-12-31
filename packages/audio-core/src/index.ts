@@ -125,18 +125,30 @@ const productFromPcm = (
 };
 
 /** Masters target variants together, or streams fixed-gain variants individually. */
-const renderProducts = (recipe: SoundRecipe): readonly SoundProduct[] => {
+const renderProducts = (
+  recipe: SoundRecipe,
+  preview?: Parameters<typeof renderValidatedRecipe>[3],
+): readonly SoundProduct[] => {
+  if (preview && recipe.sequences.some((s) => !s.layer))
+    fail('recipe.sfx', 'sound preview requires sfx layers');
   const channels = recipe.channels ?? 2;
   const rate = recipe.sample_rate;
   const loop = recipe.playback.kind === 'loop';
   const hasTarget = recipe.output.targetLufs !== undefined;
   const sorted = [...recipe.variants].sort((a, b) => compareText(a.id, b.id));
+  const selected = preview ? sorted.filter((v) => v.id === preview.variant) : sorted;
+  if (!selected.length) fail('recipe.variants', 'renderer variant must be declared');
   const stats = new Map(sorted.map((v) => [v, { peak: 0, overflow: 0 }]));
   const condition = (variant: SoundVariant) =>
     tagVariant(variant, () =>
       conditionMaster(
         bakeLoop(
-          renderValidatedRecipe(recipe, variant.id, stats.get(variant)),
+          renderValidatedRecipe(
+            recipe,
+            variant.id,
+            stats.get(variant),
+            preview?.variant === variant.id ? preview : undefined,
+          ),
           recipe.playback,
           channels,
         ),
@@ -162,9 +174,11 @@ const renderProducts = (recipe: SoundRecipe): readonly SoundProduct[] => {
       ),
     );
   if (!hasTarget)
-    return Object.freeze(sorted.map((variant) => toProduct(variant, master([variant])[0]!)));
+    return Object.freeze(selected.map((variant) => toProduct(variant, master([variant])[0]!)));
   const mastered = master(sorted);
-  return Object.freeze(sorted.map((variant, i) => toProduct(variant, mastered[i]!)));
+  return Object.freeze(
+    selected.map((variant) => toProduct(variant, mastered[sorted.indexOf(variant)]!)),
+  );
 };
 
 class PreparedSoundRecipe {
@@ -178,9 +192,12 @@ class PreparedSoundRecipe {
     Object.freeze(this);
   }
 
-  compile(file: string): readonly SoundProduct[] {
+  compile(
+    file: string,
+    preview?: Parameters<typeof renderValidatedRecipe>[3],
+  ): readonly SoundProduct[] {
     try {
-      return renderProducts(this.#recipe);
+      return renderProducts(this.#recipe, preview);
     } catch (error) {
       if (error instanceof SoundError)
         throw new SoundError(error.path, `${file}: ${error.detail}`, error.hint);

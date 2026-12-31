@@ -91,6 +91,27 @@ candidate phase; no partial model or partially updated workspace is returned.
 The compiler receives bytes and records in memory and performs no filesystem,
 registry, or network access.
 
+## Sound preview
+
+Run `ashfox sound preview <recipe.ashfox> --variant <id> --seed <n> --out <dir>` with an
+output directory outside the source tree. The command follows the selected entry’s imports
+and default sound bank. The seed replaces the recipe seed before default variants are
+derived. A recipe without `sfx` has no layer identities and fails at its declaration.
+
+The preview writes four aligned PCM16 WAVs and `manifest.json`. The whoosh, transient and
+body taps include voice effects, tails and ducking. Only the mix includes shared space,
+mastering and the one-shot release. Target loudness uses the full variant group once.
+Missing layers are silent. The manifest records the inspected mix metadata, SHA-256 hashes
+of normalized inputs, tap positions and layer starts in source frames (null when absent).
+Loop taps use the same cycle bounds and the dry bus crossfade weights. If a tap exceeds
+PCM16 range, all stems share the recorded linear gain to preserve their relative levels.
+
+Before loop baking or quantization the renderer compares the sum of the three taps with
+the shared bus input. An absolute tolerance of 1e-10 allows Float64 addition in a different
+order and roundoff through linear effects on shared accents. The production mix is checked
+separately against the built WAV. The publisher retires an earlier preview of this source
+before compilation, then renames a complete staged directory into place.
+
 ## Build identities and cache reuse
 
 The model workspace hash covers canonical `{ files, manifest }`. Graph ingress orders

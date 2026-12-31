@@ -6,6 +6,7 @@ import { runLibraryCommand } from '../library/cli';
 import { runMediaCommand } from '../observe/cli';
 import { runDoctorCommand, runHelpOrVersion, runInitCommand } from '../onboarding/cli';
 import { runUpgrade } from '../upgrade/cli';
+import { runSoundCommand } from './sound';
 import { runBakeCommand } from './bake';
 import { runBuildCommand } from './build';
 import { runCheckCommand } from './check';
@@ -27,6 +28,7 @@ const CLI_COMMANDS: Readonly<Record<CliVerb, CliCommandHandler>> = Object.freeze
   doctor: ({ args }) => runDoctorCommand(args),
   check: ({ args, executable, signal }) => runCheckCommand(args, executable, signal),
   render: ({ args, executable, signal }) => runMediaCommand(args, executable, signal),
+  sound: ({ args, signal }) => runSoundCommand(args, signal),
   bake: ({ args, signal }) => runBakeCommand(args, signal),
   build: ({ args, executable, signal }) => runBuildCommand(args, executable, signal),
   dev: ({ args, executable, signal }) => runDevCommand(args, executable, signal),

@@ -7,7 +7,8 @@ import { digest, json } from '../shared/digest';
 import { acquireWriterLock, isWriterLockEntry } from './outputLock';
 import { contained, noLinks, listFiles } from './paths';
 import { createBuildStage, type BuildStage } from './regionalFiles';
-import { assertSnapshot } from './snapshot';
+import { previewFiles } from './soundPlan';
+import { findAncestorWorkspaceConfig, assertSnapshot } from './snapshot';
 import { assertNotAborted, resolveWorkerCount } from './workerPool';
 import { verifyBundle, type VerifyBundleOptions } from './verify';
 
@@ -262,5 +263,73 @@ export const publishBundle = async (
     };
   } finally {
     if (fs.existsSync(temp)) fs.rmSync(temp, { recursive: true });
+  }
+};
+
+const previewFormat = 'ashfox-sound-preview';
+
+const retirePreview = (target: string, owner: string, stage: string) => {
+  if (!fs.existsSync(target)) return;
+  const entries = fs.readdirSync(target, { withFileTypes: true });
+  if (!entries.length) return;
+  const expected = ['manifest.json', 'whoosh.wav', 'transient.wav', 'body.wav', 'mix.wav'];
+  if (
+    entries.length !== expected.length ||
+    entries.some((e) => !e.isFile() || !expected.includes(e.name))
+  )
+    throw new BuildFailure('output.unowned', target, 3);
+  const manifest = JSON.parse(fs.readFileSync(path.join(target, 'manifest.json'), 'utf8'));
+  if (manifest.format !== previewFormat || manifest.owner !== owner)
+    throw new BuildFailure('output.collision', target, 3);
+  const retired = path.join(stage, 'previous');
+  fs.renameSync(target, retired);
+  fs.rmSync(retired, { recursive: true });
+};
+
+export const publishSoundPreview = async (
+  source: string,
+  variant: string,
+  seed: number,
+  out: string,
+  signal: AbortSignal,
+) => {
+  const directory = fs.realpathSync(path.dirname(source));
+  const input = path.join(directory, path.basename(source));
+  const workspace = findAncestorWorkspaceConfig(directory);
+  const root = workspace ? path.dirname(workspace) : directory;
+  const requested = path.resolve(out);
+  let ancestor = path.dirname(requested);
+  while (!fs.existsSync(ancestor)) ancestor = path.dirname(ancestor);
+  const target = path.join(fs.realpathSync(ancestor), path.relative(ancestor, requested));
+  const parent = path.dirname(target);
+  noLinks(target);
+  const relative = path.relative(root, target);
+  if (!relative.startsWith('..' + path.sep) && relative !== '..')
+    throw new BuildFailure(
+      'output.source',
+      'Choose a preview directory outside the source tree',
+      2,
+    );
+  const owner = digest(input);
+  const release = acquireWriterLock(parent);
+  try {
+    const stage = fs.mkdtempSync(path.join(parent, '.pending-sound-'));
+    try {
+      retirePreview(target, owner, stage);
+      const { output, manifest } = previewFiles(input, variant, seed);
+      const receipt = { format: previewFormat, version: 1, owner, ...manifest };
+      await writeFiles(
+        stage,
+        [...output, { path: 'manifest.json', bytes: json(receipt) }],
+        5,
+        signal,
+      );
+      assertNotAborted(signal, 'Sound preview cancelled');
+      fs.renameSync(stage, target);
+    } finally {
+      fs.rmSync(stage, { recursive: true, force: true });
+    }
+  } finally {
+    release();
   }
 };

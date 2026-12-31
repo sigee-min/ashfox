@@ -369,7 +369,7 @@ const resolveLayerProgram = (state: SoundGraphState, scope: SoundScope, layer: L
   };
 };
 
-const resolveRecipeGraph = (state: SoundGraphState, layer?: LayerProgram) => {
+const resolveRecipeGraph = (state: SoundGraphState, layer?: LayerProgram, seed?: number) => {
   const root = state.units.get(state.entryPath)!;
   const scope: SoundScope = {
     owner: state.entryPath,
@@ -380,7 +380,7 @@ const resolveRecipeGraph = (state: SoundGraphState, layer?: LayerProgram) => {
   const { owner, body, sequences } = layer
     ? resolveLayerProgram(state, scope, layer)
     : { owner: scope, body: root.body, sequences: resolveSequences(state, root, scope) };
-  return finishRecipe(state, layer?.voice ?? root.id, body, sequences, owner);
+  return finishRecipe(state, layer?.voice ?? root.id, body, sequences, owner, seed);
 };
 
 const resolveSequences = (state: SoundGraphState, root: SoundSourceUnit, scope: SoundScope) => {
@@ -414,6 +414,7 @@ const finishRecipe = (
   body: SoundSourceUnit['body'],
   sequences: readonly Record<string, unknown>[],
   { owner, params }: SoundScope,
+  seed?: number,
 ) => {
   const resolvedBody = resolveDesignRefsInSound(state, owner, body) as Record<string, unknown>;
   const fail = (msg: string): never => {
@@ -438,6 +439,7 @@ const finishRecipe = (
     },
     params,
     fail,
+    seed,
   );
 };
 
@@ -482,6 +484,7 @@ export const prepareDirectorySound = (
   entryPath: string,
   cache?: SoundModuleCache,
   layer?: LayerProgram,
+  seed?: number,
 ) => {
   const state: SoundGraphState = {
     files,
@@ -517,7 +520,7 @@ export const prepareDirectorySound = (
   const root = state.units.get(entryPath)!;
   if (root.kind !== (layer ? 'module' : 'sound'))
     throw new Error(`${entryPath}: Expected sound entry`);
-  const input = resolveRecipeGraph(state, layer);
+  const input = resolveRecipeGraph(state, layer, seed);
   checkSoundHygiene(state);
   let recipe;
   try {
