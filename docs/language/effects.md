@@ -9,13 +9,13 @@ sound hit {
   profile = foley; duration = 780ms; seed = 4;
   space { preset = timber_room; mix = 24%; }
   modal plank {
-    ratios = [1.14, 1.51, 1.97, 2.39, 3.18, 4.21, 5.32, 7.13, 9.4, 12.8];
-    q = 27; high_damping = 0.25; inharmonicity = 0.02;
+    ratios = [2.08, 2.61, 3.91, 5.94, 7.68, 9.8, 12.3, 16.5];
+    q = 34; high_damping = 0.14; inharmonicity = 0.02;
     strike_noise = 0.72; scrape_noise = 0.48; compression = 0; mode_spacing = 3;
   }
   voice tick : particles {
     texture = wood; pitch = 1850hz; density = 410; burst = 6;
-    gain { env = ad; attack = 0ms; peak = 0.52; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 0.88; curve = exp; }
   }
   voice scuff : noise {
     color = pink; lowpass = 1350hz;
@@ -50,8 +50,15 @@ Layer and step names keep each random stream stable when other layers change. Th
 ashfox 1
 sound gust {
   preview inspect { sheet = inspect; }
-  profile = whoosh; duration = 450ms; seed = 42;
-  sfx { size = 0.85; hardness = 0.48; variation = 0.9; whoosh { duration = 400ms; } }
+  profile = whoosh; duration = 600ms; seed = 42;
+  voice wake : noise {
+    color = pink; lowpass = 1280hz;
+    gain = smooth(0: 0 -> 0.28: 0.08 -> 0.51: 0.34 -> 0.74: 0.16 -> 1: 0);
+  }
+  sfx {
+    size = 0.85; hardness = 0.62; variation = 0.9;
+    whoosh { duration = 540ms; sweetener = wake; }
+  }
   master { target = -18lufs; peak = -1.5db; limit = true; }
 }
 ```
