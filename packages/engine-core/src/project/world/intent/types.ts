@@ -11,6 +11,7 @@ import type { CardinalFacing } from '../../structure/facings';
 export type WorldPackKind =
   | 'district'
   | 'terrain'
+  | 'terrain_source'
   | 'surface'
   | 'structure'
   | 'prop'
@@ -102,6 +103,10 @@ export interface WorldPackExport {
   readonly name: string;
   readonly id: string;
   readonly district?: readonly ParsedStatement<DistrictStatement>[];
+  /** Of a terrain_source: a terrain block without name and priority. */
+  readonly terrain?: ParsedStatement<'terrain'> & {
+    readonly body?: readonly ParsedStatement<'volume' | 'district'>[];
+  };
   /** The export that this one forwards, as written: `alias.name`, or a bare name of this pack. */
   readonly ref?: string;
   readonly ports?: readonly WorldExteriorPort[];

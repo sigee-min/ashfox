@@ -10,7 +10,7 @@ import { deepFreeze } from '../../../immutable';
 import { resolveImportPath } from '../../stdlib/resolve';
 import type { SourceSpan } from '../../source/contract';
 import { compareStrings, indexPackClosure, lookupPackExport } from './packs';
-import { normalizeWorld, type Volume } from './district';
+import { normalizeWorld, scopeLabel, type Scope, type Volume } from './district';
 import { checkAxis, sweepOf } from './sweep';
 import { worldPreview } from './preview';
 import {
@@ -49,7 +49,7 @@ import type {
 } from './types';
 
 interface WorldResolveResult {
-  readonly originOf?: (span: SourceSpan) => { path: string; chain: string } | undefined;
+  readonly originOf?: (span: SourceSpan) => { path: string; label: string } | undefined;
   readonly intent: WorldIntent | null;
   readonly diagnostics: readonly WorldIntentDiagnostic[];
 }
@@ -673,11 +673,13 @@ export const resolveWorldIntent = (
   if (typeof seed !== 'number' || typeof block !== 'number' || !validWorldBlock(block)) {
     return deepFreeze({ intent: null, diagnostics: diags });
   }
-  const report = ({ path, chain }: { path: string; chain: string }): DiagSink => {
-    if (!chain) return fail;
-    const sink = createDiagSink(path, diags);
+  const fileOf = ({ path, use }: Scope, span: SourceSpan) =>
+    use?.spans.has(span) ? draft.sourcePath : path;
+  const report = (scope: Scope): DiagSink => {
+    const label = scopeLabel(scope);
+    if (!label) return fail;
     return (code, message, span, hint) =>
-      sink(code, `[${chain.slice(0, -1)}] ${message}`, span, hint);
+      createDiagSink(fileOf(scope, span), diags)(code, `[${label}] ${message}`, span, hint);
   };
   const { rows, origins } = normalizeWorld(draft.blocks, draft.sourcePath, {
     packs: packsClosed,
@@ -689,6 +691,13 @@ export const resolveWorldIntent = (
         imports: mod ? (mod.imports ?? {}) : imports,
       }),
     report,
+    source: (value, fail) =>
+      READERS.ref(
+        { ...baseCtx, fail },
+        value,
+        fieldsForBlock('terrain').source!,
+        'terrain.source',
+      ) as WorldResolvedRef | undefined,
     cell,
     failed: () => diags.length > 0,
   });
@@ -717,9 +726,12 @@ export const resolveWorldIntent = (
     ...buckets,
     span: draft.span,
   } as WorldIntent;
-  const originOf = (span: SourceSpan) => origins.get(span);
+  const originOf = (span: SourceSpan) => {
+    const scope = origins.get(span);
+    return scope && { path: fileOf(scope, span), label: scopeLabel(scope) };
+  };
   const located: DiagSink = (code, msg, span, hint) => {
-    const scope = originOf(span);
+    const scope = origins.get(span);
     (scope ? report(scope) : fail)(code, msg, span, hint);
   };
   checkTerrainSources(intent, located);

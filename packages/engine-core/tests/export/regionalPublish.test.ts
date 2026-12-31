@@ -101,6 +101,52 @@ registerTest(
       }
     const bank = (tx: number) => regionalTile(many, { tx, tz: 0 });
     assert.deepEqual([bank(0), bank(1)], [bank(1), bank(0)].reverse());
+    // The same terrains from two modules, with a volume and a channel axis, give the same tiles.
+    const channel = `terrain p0 { preset = k.coast; priority = 0; size = (16m, 16m); frame = world;
+      at = (8m, 0m, 8m); profile = canyon; axis_x = [-4b,0b]; axis_z = [-4b,4b]; width = [2b,2b];
+      relief = [-6b,-6b]; }`;
+    const inline = plain
+      .replace(
+        'terrain ground {',
+        'terrain ground { volume cave { op = subtract; low = (2b,0b,2b); high = (6b,4b,6b); }',
+      )
+      .replace('preview', [channel, ...rows.slice(1)].join(' ') + ' preview');
+    const split = (cut: number, order = ['a', 'b'], edit = (text: string) => text) => {
+      const found = [...inline.matchAll(/terrain (\w+) \{((?:[^{}]|\{[^}]*\})*)\}/g)];
+      let world = inline;
+      const modules = { a: [] as string[], b: [] as string[] };
+      found.forEach(([block, name, body], i) => {
+        const priority = /priority = \d+;/.exec(body!)?.[0] ?? '';
+        const home = i < cut ? 'a' : 'b';
+        modules[home].push(`export terrain_source ${name} {${body!.replace(priority, '')}}`);
+        world = world.replace(block, `terrain ${name} { source = ${home}.${name}; ${priority} }`);
+      });
+      const imports = order.map((id) => `import "./${id}.ashfox" as ${id};`).join(' ');
+      const module = (id: 'a' | 'b') =>
+        edit(`ashfox 1 module ${id} { import "./kit.ashfox" as k; ${modules[id].join(' ')} }`);
+      return readRegionalWorld(
+        regionalSource({
+          'a/w.ashfox': world.replace('seed =', imports + ' seed ='),
+          'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; ${COAST_TERRAIN} }`,
+          'a/a.ashfox': module('a'),
+          'a/b.ashfox': module('b'),
+        }),
+      );
+    };
+    const whole = readRegionalWorld(
+      regionalSource({
+        'a/w.ashfox': inline,
+        'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; ${COAST_TERRAIN} }`,
+      }),
+    ).layOut();
+    const tilesOf = (plan: typeof whole) =>
+      [0, 1].map((tx) => [plan.terrain, regionalTile(plan, { tx, tz: 0 })]);
+    const parts = split(20);
+    assert.deepEqual(tilesOf(parts.layOut()), tilesOf(whole));
+    assert.deepEqual(tilesOf(split(40, ['b', 'a']).layOut()), tilesOf(whole));
+    const moved = split(20, ['a', 'b'], (text) => text.replace('[-6b,-6b]', '[-8b,-8b]'));
+    assert.notEqual(moved.inputDigest, parts.inputDigest);
+    assert.notDeepEqual(tilesOf(moved.layOut()), tilesOf(whole));
     const section = (erosion: number) => {
       const cut = `terrain layer { preset = k.coast; size = (64m, 32m);
         at = (0m, 0m, 0m); frame = world; priority = 12; erosion = ${erosion}; profile = canyon;

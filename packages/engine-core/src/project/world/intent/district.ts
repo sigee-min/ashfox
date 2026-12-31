@@ -3,7 +3,7 @@ import type { SourceSpan } from '../../source/contract';
 import { DEFAULT_WORKSPACE_LIMITS as limits } from '../../workspace/limits';
 import type { ParsedWorldBlock, WorldStatement } from './parse';
 import { statementFields } from './parse';
-import type { DiagSink, WorldPackModule, WorldResolvedRef } from './types';
+import type { DiagSink, ParsedWorldValue, WorldPackModule, WorldResolvedRef } from './types';
 import { fieldsForBlock } from './schema';
 
 type Values = Record<string, unknown>;
@@ -11,13 +11,17 @@ type Statement = ParsedWorldBlock<WorldStatement>;
 type Extent = readonly [number, number];
 export const zoneExtent = (size: Extent | undefined, host: Extent) => size ?? host;
 
-type Scope = {
+export type Scope = {
   path: string;
   chain: string;
   terrain?: { name: string; size: Extent };
   frame: Frame;
   module?: WorldPackModule;
+  /** Of a terrain that names a source: both places, and the spans written in the world. */
+  use?: { label: string; spans: ReadonlySet<SourceSpan> };
 };
+export const scopeLabel = ({ chain, use }: Scope) =>
+  [chain.slice(0, -1), use?.label].filter(Boolean).join(' ');
 type Frame = { x: number; y: number; z: number; turn: number };
 type Prepared = { values: Values; module?: WorldPackModule; body?: readonly Statement[] };
 type Row = { block: ParsedWorldBlock; values: Values; fail: DiagSink };
@@ -185,6 +189,7 @@ interface Reader {
   packs: ReadonlyMap<string, WorldPackModule>;
   read: (b: Statement, mod: WorldPackModule | undefined, fail: DiagSink) => Values;
   report: (scope: Scope) => DiagSink;
+  source: (value: ParsedWorldValue, fail: DiagSink) => WorldResolvedRef | undefined;
   failed: () => boolean;
   cell?: (ref: WorldResolvedRef) => boolean;
 }
@@ -197,7 +202,35 @@ class Expansion {
   readonly names = new Set<string>();
   readonly centers: Centers = new Map();
   readonly origins = new Map<SourceSpan, Scope>();
+  readonly declared = new Map<Statement, Scope>();
   constructor(readonly reader: Reader) {}
+
+  /** Swaps a row that names a source for the terrain it declares, before any check of it. */
+  declare(b: Statement, root: Scope): Statement {
+    const { source, priority, ...inline } = b.fields;
+    if (b.kind !== 'terrain' || !source) return b;
+    const fail = this.reader.report(root);
+    const mixed = Object.values(inline)[0] ?? b.body?.[0];
+    if (mixed)
+      fail(
+        'world.mixed-terrain',
+        `Terrain "${b.name}" names a source and also defines itself.`,
+        mixed.span,
+        'Beside source write only priority.',
+      );
+    const ref = this.reader.source(source.value, fail);
+    if (!ref) return b;
+    const module = this.reader.packs.get(ref.packPath)!;
+    const terrain = module.exports.find((e) => e.name === ref.name)!.terrain!;
+    const fields = { ...terrain.fields, ...(priority && { priority }) };
+    const block = { ...terrain, name: b.name, fields, span: b.span };
+    const at = (path: string, span: SourceSpan) =>
+      `${path}:${span.start.line}:${span.start.column}`;
+    const label = `${b.name} at ${at(root.path, b.span)} from ${ref.alias}.${ref.name} at ${at(ref.packPath, terrain.span)}`;
+    const spans = new Set([b.span, ...(priority ? [priority.span, priority.value.span] : [])]);
+    this.declared.set(block, { ...root, path: ref.packPath, module, use: { label, spans } });
+    return block;
+  }
 
   prepare(b: Statement, scope: Scope, fail: DiagSink) {
     const values = this.reader.read(b, scope.module, fail);
@@ -244,14 +277,16 @@ class Expansion {
       path: entry.module!.path,
       frame,
       module: entry.module,
+      use: scope.use,
     };
     this.instances.set(name, child);
     this.check(entry.body!, child, depth + 1);
   }
 
-  check(body: readonly Statement[], scope: Scope, depth: number) {
-    const fail = this.reader.report(scope);
+  check(body: readonly Statement[], outer: Scope, depth: number) {
     for (const b of body) {
+      const scope = this.declared.get(b) ?? outer;
+      const fail = this.reader.report(scope);
       const entry = this.prepared.get(b) ?? this.prepare(b, scope, fail);
       if (this.reader.failed()) return;
       this.charge(b, entry.values, scope, fail);
@@ -274,17 +309,20 @@ class Expansion {
     }
   }
 
-  expand(body: readonly Statement[], scope: Scope, volumes: Map<string, Volume>) {
-    const fail = this.reader.report(scope);
+  expand(body: readonly Statement[], outer: Scope, volumes: Map<string, Volume>) {
     for (const b of body) {
+      const scope = this.declared.get(b) ?? outer;
+      const fail = this.reader.report(scope);
       const entry = this.prepared.get(b)!;
       const name = nameOf(scope, b);
       if (b.kind === 'district') {
         this.expand(entry.body!, this.instances.get(name)!, volumes);
         continue;
       }
-      const span = scope.chain ? { ...b.span } : b.span;
-      if (scope.chain) this.origins.set(span, scope);
+      // A district or source body is shared by its uses, so each use has spans of its own.
+      const shared = scope.chain || (scope.use && !scope.use.spans.has(b.span));
+      const span = shared ? { ...b.span } : b.span;
+      if (scope.chain || scope.use) this.origins.set(span, scope);
       const values = { ...entry.values };
       qualify(b, scope, values, this.instances, fail);
       if (scope.chain) transform(scope.frame, b.kind, name, values, this.centers, this.reader.cell);
@@ -309,8 +347,9 @@ class Expansion {
 export function normalizeWorld(blocks: readonly ParsedWorldBlock[], path: string, reader: Reader) {
   const plan = new Expansion(reader);
   const root = { path, chain: '', frame: { x: 0, y: 0, z: 0, turn: 0 } };
-  plan.check(blocks, root, 0);
-  if (!reader.failed()) plan.expand(blocks, root, new Map());
+  const declared = blocks.map((block) => plan.declare(block, root));
+  if (!reader.failed()) plan.check(declared, root, 0);
+  if (!reader.failed()) plan.expand(declared, root, new Map());
   // Forward zone references resolve after all transformed centers are known.
   for (const { block, values } of plan.rows) {
     if (values.frame !== 'zone' || !Array.isArray(values.at) || !plan.origins.has(block.span))

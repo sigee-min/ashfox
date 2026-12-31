@@ -246,6 +246,57 @@ place skywalk {
   둘 다 반 블록 단위입니다. 밀도를 먼저 섞은 뒤 반 블록마다 채울지 정합니다.
   드러난 각 층의 윗면에서 지표와 흙층이 새로 시작합니다.
 
+#### 모듈의 지형 소스
+
+파일 하나는 UTF-16 코드 단위 20,000개까지 담습니다. 모듈은 `export terrain_source`로 월드의
+지형을 담을 수 있습니다. 본문은 `volume`과 `district` 블록을 포함한 `terrain` 블록과 같지만
+`priority`는 쓰지 않습니다. 월드의 행은 `source`로 하나를 가져옵니다.
+
+`assets/module/shapes.ashfox`는 지형 두 개를 이름 붙여 담습니다.
+
+```text
+ashfox 1
+module shapes {
+  import "std/world/terrain/landscapes" as land;
+
+  export terrain_source base {
+    preset = land.open_plain;
+    size = (256m, 128m);
+    at = (0m, 0m, 0m); frame = world;
+    volume ledge { op = union; low = (10b, 17.5b, -4b); high = (19b, 20b, 4b); }
+  }
+  export terrain_source ridge {
+    preset = land.open_plain;
+    size = (128m, 128m);
+    at = (32m, 0m, 0m); frame = world;
+    profile = scarp;
+    axis_x = [-56b, 0b, 48b]; axis_z = [-24b, 8b, 20b];
+    width = [8b, 14b, 20b]; relief = [4b, 20b, 12b];
+  }
+}
+```
+
+월드는 이름으로 가져옵니다.
+
+```text
+ashfox 1
+world pass {
+  import "../module/shapes.ashfox" as shapes;
+  seed = 7;
+  block = 1m;
+  eye_above = 64m;
+  travel = (256m, 128m);
+  projection_scale = 1273;
+  terrain ground { source = shapes.base; }
+  terrain spine { source = shapes.ridge; priority = 1; }
+}
+```
+
+이름, 순서, `priority`는 월드의 행이 정합니다. 도메인만 `priority`를 생략합니다. `source` 옆에는
+다른 필드나 블록을 쓰지 않습니다. 소스는 다른 소스를 가리킬 수 없고, 한 소스를 여러 행이 쓸 수
+있습니다. 모듈에 적은 프리셋과 district는 그 모듈의 import로 찾습니다. 좌표와 길이는 월드에
+직접 쓴 블록처럼 월드의 블록 크기로 읽습니다. 지형 64개 제한은 모든 행을 셉니다.
+
 ### district
 
 [물가 예제](https://github.com/sigee-min/ashfox/tree/main/docs/examples/districts)는 부두와 능선을 배치합니다.
@@ -361,33 +412,34 @@ path는 길입니다.
 월드는 참조를 `별칭.이름`으로 적습니다.
 팩 안에서 `별칭.이름`은 가져온 것이고, 이름만 적으면 같은 팩의 것입니다: `top = lawn;`.
 
-| 내보내기    | 내용                             | 쓰는 곳           |
-| ----------- | -------------------------------- | ----------------- |
-| `terrain`   | 땅 높이, 바다, landform, 지표    | `terrain.preset`  |
-| `surface`   | 포장과 땅에 쓰는 블록 배합       | path, 길, 지형    |
-| `curve`     | 거리별로 채우는 길가의 비율      | `zone.density`    |
-| `street`    | 길 등급: 단면, 오르막, 계단, 끝  | `path.street`     |
-| `edge`      | 길이나 광장 가장자리에 서는 것   | 길, 광장          |
-| `square`    | 광장의 바닥, 테두리, 가운데      | `plaza.style`, 길 |
-| `structure` | 복셀 건물                        | `place.use`       |
-| `prop`      | 움직이지 않는 사물: 등, 배, 나무 | `populate.use`    |
-| `actor`     | 움직이는 것: 사람, 동물, 탈것    | `populate.use`    |
-| `look`      | 하늘, 해, 안개, 구름, 날씨       | `world.look`      |
-| `audio`     | 환경음 규칙                      | `world.audio`     |
+| 내보내기         | 내용                             | 쓰는 곳           |
+| ---------------- | -------------------------------- | ----------------- |
+| `terrain`        | 땅 높이, 바다, landform, 지표    | `terrain.preset`  |
+| `terrain_source` | priority 없는 월드의 지형 하나   | `terrain.source`  |
+| `surface`        | 포장과 땅에 쓰는 블록 배합       | path, 길, 지형    |
+| `curve`          | 거리별로 채우는 길가의 비율      | `zone.density`    |
+| `street`         | 길 등급: 단면, 오르막, 계단, 끝  | `path.street`     |
+| `edge`           | 길이나 광장 가장자리에 서는 것   | 길, 광장          |
+| `square`         | 광장의 바닥, 테두리, 가운데      | `plaza.style`, 길 |
+| `structure`      | 복셀 건물                        | `place.use`       |
+| `prop`           | 움직이지 않는 사물: 등, 배, 나무 | `populate.use`    |
+| `actor`          | 움직이는 것: 사람, 동물, 탈것    | `populate.use`    |
+| `look`           | 하늘, 해, 안개, 구름, 날씨       | `world.look`      |
+| `audio`          | 환경음 규칙                      | `world.audio`     |
 
 팩은 다른 팩의 내보내기를 그대로 다시 내보낼 수 있습니다: `export <kind> <name> = alias.name;`.
 
 std 팩은 `std/world/` 아래에 있습니다.
 
-| 팩                   | 내보내기                                                                                                                     |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed`                                                |
-| `surface/paths`      | `country_lane`, `paved_street`, `stone_quay`                                                                                 |
-| `surface/terrain`    | `GrassTopSurface`, `DirtSurface`, `BeachSandSurface` 같은 지표 텍스처                                                        |
-| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce` |
+| 팩                   | 내보내기                                                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `terrain/landscapes` | `green_coast`, `open_plain`, `meadow`, `earth`, `rock`, `beach`, `pebble_bed`                                              |
+| `surface/paths`      | `country_lane`, `paved_street`, `stone_quay`                                                                               |
+| `surface/terrain`    | `GrassTopSurface`, `DirtSurface`, `BeachSandSurface` 같은 지표 텍스처                                                      |
+| `prop/countryside`   | `lantern`, `bench`, `crate`, `barrel`, `sacks`, `boulder`, `oak`, `birch`, `fruit_tree`, `pine`, `spruce`                  |
 | `block/vegetation`   | `short_grass`, `tall_grass`, `wildflowers`, `flower_border`, `silver_grass`, `ferns`, `reeds`, `dry_grass`, `alpine_grass` |
-| `actor/folk`         | `villager`, `sheep`, `seabirds`                                                                                              |
-| `audio/beds`         | `sea_coast`                                                                                                                  |
+| `actor/folk`         | `villager`, `sheep`, `seabirds`                                                                                            |
+| `audio/beds`         | `sea_coast`                                                                                                                |
 
 ## 월드 소품과 키트
 

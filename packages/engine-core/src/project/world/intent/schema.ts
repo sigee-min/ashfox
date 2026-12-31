@@ -97,6 +97,10 @@ const WORLD_FIELD_TABLE = deepFreeze({
     ),
   },
   terrain: {
+    source: packRef(
+      ['terrain_source'],
+      'A terrain_source export that defines this terrain; write only priority beside it.',
+    ),
     boundary: field(
       {
         valueKind: 'enum',
@@ -406,6 +410,10 @@ const WORLD_FIELD_TABLE = deepFreeze({
     background: enumField(WORLD_BACKGROUNDS, 'transparent leaves out the sky and keeps its light.'),
   },
 } as const satisfies WorldSchema);
+
+// The world row owns the priority of a source, and a source never names another.
+const { source: _, priority: __, ...sourceFields } = WORLD_FIELD_TABLE.terrain;
+export const TERRAIN_SOURCE_TABLE = deepFreeze(sourceFields);
 
 export const DISTRICT_TABLE = deepFreeze({
   use: packRef(['district'], 'District export in an imported module.', true),
