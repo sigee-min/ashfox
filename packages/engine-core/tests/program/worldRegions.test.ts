@@ -3,6 +3,8 @@ import { terrainRing, nearestSection } from '../../src/math/terrainMask';
 import { projectSegment } from '../../src/math/terrainAxis';
 import { regionalTile } from '../../src/compiler/world/regional';
 import { resolveTerrain, sampleZone } from '../../src/compiler/world/regional/terrain';
+import { FieldWork } from '../../src/compiler/world/regional/volume';
+import { candidates, contributors } from '../../src/compiler/world/regions/fields';
 import { readRegionalWorld } from '../../src/compiler/directory/regionalWorld';
 import { regionalSource } from '../../../sdk/tests/support/regionalworld';
 import * as R from '../../src/compiler/world/regions';
@@ -354,4 +356,55 @@ for (const [width, right, bend, dams] of [
       assert.equal(t.waterLevelTicks[i], wet[j] ? 16 : t.heights[i]);
     }
   }
+}
+
+// The step budget grows with the domain to its ceiling; every counter stops at its limit.
+for (const [cells, steps] of [
+  [0, 2 ** 26],
+  [2 ** 20, 2 ** 26 + 8 * 2 ** 20],
+  [2 ** 40, 2 ** 28],
+] as const) {
+  const work = new FieldWork(bs, cells, ({ budget }) => assert.fail(budget));
+  work.charge(steps - 2);
+  assert.throws(() => work.charge(1), /sample step/);
+  work.charge(0, 2 ** 26, 256 * 2 ** 20);
+  assert.throws(() => work.charge(0, 1), /occupied span/);
+  assert.throws(() => work.charge(0, 0, 0, 1), /storage/);
+}
+assert.throws(() => new FieldWork(bs, 2 ** 60, ({ budget }) => assert.fail(budget)), /sample/);
+
+// Bent, polygon-clipped canyons at tile seams and both domain edges keep exactly the columns an exhaustive walk undercuts.
+for (const block of [1, 2]) {
+  const b = (list: number[]) => `[${list.map((n) => n / block + 'b').join(',')}]`;
+  const cut = (name: string, x: number, axisZ: number[], erosion: number) =>
+    `terrain ${name} { preset = k.floor; priority = 10; frame = world; at = (${x}m,0m,0m);
+    size = (128m,128m); boundary = polygon; boundary_x = ${b([-64, 64, 64, 0, -64])};
+    boundary_z = ${b([-64, -64, 64, -8, 64])}; profile = canyon; erosion = ${erosion};
+    axis_x = ${b([-60, -12, 16, 64])}; axis_z = ${b(axisZ)}; width = ${b([12, 18, 10, 14])};
+    relief = ${b([-30, -34, -28, -32])}; }`;
+  const world = readRegionalWorld(
+    regionalSource({
+      'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 17; block = ${block}m;
+    eye_above = 32m; travel = (128m,128m); projection_scale = 1;
+    preview map { at = (0m,50m,10m); target = (0m,40m,0m); }
+    terrain ground { preset = k.floor; size = (256m,256m); }
+    ${cut('one', -64, [-40, 24, -20, 36], 0)} ${cut('two', 64, [30, -28, 16, -44], 1)} }`,
+      'a/kit.ashfox': `ashfox 1 module kit {import "std/world/surface/terrain" as g;
+    export terrain floor {base = 40m; relief = 6m; sea = 0m; top = g.GrassTopSurface;} }`,
+    }),
+  );
+  const { field, spec, bounds, tileBlocks: side } = resolveTerrain(world.intent, world.input.packs);
+  const drawn = [...field.tiles].flatMap(([key, rows]) => {
+    const [tx, tz] = key.split(',').map(Number) as [number, number];
+    return [...rows.keys()].map(
+      (i) => `${tx * side + (i % side)},${tz * side + Math.floor(i / side)}`,
+    );
+  });
+  const undercut = [];
+  for (let z = bounds.minZ; z <= bounds.maxZ; z++)
+    for (let x = bounds.minX; x <= bounds.maxX; x++)
+      if (contributors(candidates(spec, x, z), x, z, 17).some((s) => s.gap))
+        undercut.push(`${x},${z}`);
+  assert.ok(undercut.length > 40, `${undercut.length}`);
+  assert.deepEqual(drawn.sort(), undercut.sort());
 }

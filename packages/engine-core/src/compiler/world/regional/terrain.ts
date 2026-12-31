@@ -242,11 +242,12 @@ export const resolveTerrain = (
     sources,
     riverWidths: block.river_widths,
   };
-  const work = new FieldWork(domain, () => {
+  const cells = block.size[0] * block.size[1];
+  const work = new FieldWork(domain, cells, ({ budget, asked, left }) => {
     throw new RegionalFailure({
       code: 'world.volume-work',
       span: block.span,
-      message: 'Terrain field exceeds occupied span, sample or storage budget.',
+      message: `Terrain field exceeds its ${budget} budget: ${asked} asked, ${left} left.`,
     });
   });
   const [offsetX, , offsetZ] = block.at ?? [0, 0, 0];
