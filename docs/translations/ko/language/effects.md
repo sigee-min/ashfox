@@ -9,13 +9,13 @@ sound hit {
   profile = foley; duration = 780ms; seed = 4;
   space { preset = timber_room; mix = 24%; }
   modal plank {
-    ratios = [2.08, 2.61, 3.91, 5.94, 7.68, 9.8, 12.3, 16.5];
-    q = 34; high_damping = 0.14; inharmonicity = 0.02;
+    ratios = [2.24, 3.12, 4.35, 5.94, 7.68, 9.8, 12.3, 16.5];
+    q = 38; high_damping = 0.14; inharmonicity = 0.02;
     strike_noise = 0.72; scrape_noise = 0.48; compression = 0; mode_spacing = 3;
   }
   voice tick : particles {
     texture = wood; pitch = 1850hz; density = 410; burst = 6;
-    gain { env = ad; attack = 0ms; peak = 0.88; curve = exp; }
+    gain { env = ad; attack = 0ms; peak = 1.05; curve = exp; }
   }
   voice scuff : noise {
     color = pink; lowpass = 1350hz;
@@ -56,7 +56,7 @@ sound gust {
     gain = smooth(0: 0 -> 0.28: 0.08 -> 0.51: 0.34 -> 0.74: 0.16 -> 1: 0);
   }
   sfx {
-    size = 0.85; hardness = 0.62; variation = 0.9;
+    size = 0.2; hardness = 0.76; variation = 0.9;
     whoosh { duration = 540ms; sweetener = wake; }
   }
   master { target = -18lufs; peak = -1.5db; limit = true; }
