@@ -1,25 +1,18 @@
 /**
- * One regional world through two lost and restored GPU contexts, under a night lamp. A suite of its
- * own holds each kind of world: every restore compiles each program anew, and three of them in one
- * file did not fit the file limit of the runner.
+ * One regional world through three lost and restored GPU contexts. Every restore compiles each
+ * program anew, so a night and a day world do not fit the file limit of the runner together.
  */
 import assert from 'node:assert/strict';
 import { generateAllRuntimeSdks } from '../../src';
 import { runBrowserModule, THREE_TEST_PRELUDE } from './chromeHarness';
 import { regionalFixture, REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
 
-export interface RestoredWorld {
-  readonly id: string;
-  readonly night: boolean;
-  /** Whether the atmosphere is switched off while the context is away. */
-  readonly detach: boolean;
-  /** Whether the restored picture is compared with the one before the loss. */
-  readonly compare: boolean;
-  /** Draws once, after the restores, one mesh of each kind the restores leave out. */
-  readonly rest?: boolean;
-}
-
-export const contextRestore = async (world: RestoredWorld): Promise<void> => {
+/**
+ * The night world keeps its lamp shadows, also when its atmosphere is off during the second loss.
+ * The day world, whose lamp pool is idle, is edited during each loss and at last draws one mesh of
+ * each kind the restores leave out.
+ */
+export const contextRestore = async (id: 'night' | 'day'): Promise<void> => {
   const began = Date.now();
   const fixture = await regionalFixture();
   const published = (Date.now() - began) / 1000;
@@ -31,7 +24,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
     `${threeTs}\n${THREE_TEST_PRELUDE}\n${REGIONAL_PAGE}
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     export async function run(p: any) {
-      const { id, night, detach, compare, rest } = p.world;
+      const { id } = p, night = id === 'night', rest = !night;
       const seconds: number[] = [];
       let since = performance.now();
       const lap = () => { const now = performance.now(); seconds.push((now - since) / 1000); since = now; };
@@ -101,6 +94,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
           const lost = ev(r.domElement, 'webglcontextlost'), restored = ev(r.domElement, 'webglcontextrestored'), ext = gl.getExtension('WEBGL_lose_context')!;
           // The last loss falls between the still update and its draw.
           if (cyc === 3) await w.updateStill(c, 1);
+          const detach = night && cyc === 2;
           if (detach) w.atmosphere?.setEnabled(false); ext.loseContext(); await lost;
           const revision = w.revision.revision; if (rest) eq(edit(0).revision?.revision, revision + 1, 'edit during loss');
           await wait(10); ext.restoreContext(); await restored;
@@ -122,7 +116,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
           eq(drawErrs, 0, id + ' c' + cyc + ' drawErrs (td=' + tdErrs + ')'); eq(gl.getError(), 0, id + ' c' + cyc + ' postErr');
           const oS2 = gl.texSubImage2D.bind(gl), oS3 = gl.texSubImage3D.bind(gl); gl.texSubImage2D = (...a: any[]) => (uploads++, oS2(...a)); gl.texSubImage3D = (...a: any[]) => (uploads++, oS3(...a));
           const px2 = draw(); gl.texSubImage2D = oS2; gl.texSubImage3D = oS3; eq(uploads, 0, id + ' c' + cyc + ' uploads'); eq(gl.getError(), 0, id + ' c' + cyc + ' nextErr');
-          if (compare && cyc < 3) for (const [l, g, e] of [...spots.map((at: number[], i: number) => ['spot ' + i, patch(px, at), refP[i]] as const), ['next', patch(px2, spots[0]!), refP[0]] as const]) ok(Math.abs(g - e!) < 18, id + ' c' + cyc + ' ' + l + ' ' + g + ' vs ' + e);
+          if (cyc < 3) for (const [l, g, e] of [...spots.map((at: number[], i: number) => ['spot ' + i, patch(px, at), refP[i]] as const), ['next', patch(px2, spots[0]!), refP[0]] as const]) ok(Math.abs(g - e!) < 18, id + ' c' + cyc + ' ' + l + ' ' + g + ' vs ' + e);
           if (night) ok(patch(px, spots[0]!) > patch(px, spots[1]!) + 10, id + ' c' + cyc + ' restored occ');
           if (rest) {
             const edited = column();
@@ -148,7 +142,7 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         }
         r.domElement.removeEventListener('webglcontextlost', releaseTextures);
         releaseTextures(); props.traverse((o: any) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); w.dispose(); rt.dispose();
-        eq(snap().g, base.g, 'geometries released');
+        eq(snap().g, base.g, 'geometries released'); eq(r.toneMappingExposure, 1, 'host exposure returned');
         // Restored sky materials remain live until their links settle, without another draw.
         const released = () => (r.info.programs ?? []).every((pr: any) => String(pr.cacheKey).startsWith('depth,'));
         const deadline = performance.now() + 5000;
@@ -158,12 +152,12 @@ export const contextRestore = async (world: RestoredWorld): Promise<void> => {
         return { seconds };
       } finally { r.dispose(); r.forceContextLoss(); }
     }`,
-    { fixture, world },
+    { fixture, id },
   );
-  assert.equal(seconds.length, world.rest ? 5 : 4);
+  assert.equal(seconds.length, id === 'day' ? 5 : 4);
   const [first, one, two, three, more] = seconds.map((s) => s.toFixed(1));
   console.log(
-    `context restore ${world.id}: publication ${published.toFixed(1)}s, first draw ${first}s,` +
+    `context restore ${id}: publication ${published.toFixed(1)}s, first draw ${first}s,` +
       ` restores ${one}s, ${two}s and ${three}s${more ? `, the rest ${more}s` : ''}`,
   );
 };

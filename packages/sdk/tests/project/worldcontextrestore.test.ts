@@ -138,10 +138,9 @@ const simulation = regionalFixture().then(async (fixture) => {
   assert.deepEqual(worker, [node, node]);
 });
 
-/** A night world whose atmosphere is switched off while the context is away. */
 registerTest(
   simulation
-    .then(() => contextRestore({ id: 'disabled_lit', night: true, detach: true, compare: false }))
+    .then(() => contextRestore('night'))
     .then(async () =>
       browser.runBrowserModule(
         `
@@ -255,7 +254,9 @@ registerTest(
         globalThis.reportError = failure.resolve;
         ext.restoreContext(); await restored; await hold.started.promise;
         eq(w.stats().readyForView, false, 'replacement pending');
+        renderer.toneMappingExposure = 3;
         ok(w.render(cam), 'restored GL');
+        eq(renderer.toneMappingExposure, 3, 'draw returns the exposure');
         eq(primary, 0, 'no retired primary');
         eq(pick(), block, 'committed during loss');
         hold.gate.reject(Error('recovery interrupted')); hold = undefined;
