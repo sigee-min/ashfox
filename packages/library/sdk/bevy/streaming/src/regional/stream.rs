@@ -481,7 +481,17 @@ impl RegionalStream {
                 keys.extend(self.ancestor(key, |up| self.target.contains(&up)));
             }
         }
+        // Staged detail from the previous view can fill the read queue. Until the
+        // new cover arrives, keep only swaps at or above the minimum cut.
+        if !recovering && !self.cover_present() {
+            keys.retain(|&key| self.ancestor(key, |up| self.roots.contains(&up)).is_none());
+        }
         keys
+    }
+
+    fn cover_present(&self) -> bool {
+        self.ring.iter().all(|k| self.shown.contains(k))
+            && self.entry.iter().all(|&key| self.covered(key))
     }
 
     pub(super) fn coverage(&self) -> std::collections::BTreeSet<TileKey> {
@@ -1009,8 +1019,7 @@ impl RegionalStream {
             way_tiles_over_limit: over,
             ready_for_view: verified
                 && !self.shown.is_empty()
-                && self.ring.iter().all(|k| self.shown.contains(k))
-                && self.entry.iter().all(|&key| self.covered(key))
+                && self.cover_present()
                 && over == 0
                 && failed == 0
                 && self.blocked.is_none(),
