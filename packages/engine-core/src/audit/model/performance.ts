@@ -1,7 +1,12 @@
 import { readPngBytesDimensions } from '../raster/pngDecode';
 import { parseGlbContainer } from '../../export/targets/gltf/mesh/glb';
 import type { StructureAuditProfile } from '../../compiler/structure/contract';
-import { MODEL_LOD, type ModelBudget } from '../../model/compiled';
+import {
+  describeLodMandatory,
+  lod1Allowance,
+  type LodMandatory,
+  type ModelBudget,
+} from '../../model/compiled';
 import type { AuditSuggestedFix } from '@ashfox/internal-contracts';
 
 type GlbPerformanceKind = ModelBudget['kind'] | 'structure' | 'tree';
@@ -64,6 +69,8 @@ export interface GlbPerformanceReport {
     readonly minExtent?: number;
     readonly minJoints?: number;
     readonly maxLod2Triangles?: number;
+    readonly maxLod1Triangles?: number;
+    readonly lod1Mandatory?: LodMandatory;
   };
   readonly violations: readonly GlbPerformanceViolation[];
 }
@@ -82,6 +89,7 @@ interface ParsedGltf {
     readonly extras?: {
       readonly ashfoxTier?: number;
       readonly ashfoxRole?: string;
+      readonly ashfoxMandatory?: LodMandatory;
     };
     readonly mesh?: number;
     readonly skin?: number;
@@ -339,7 +347,8 @@ const readPerformance = (bytes: Uint8Array, options?: GlbPerformanceOptions) => 
     unquantizedPrimitives: countUnquantizedPrimitives(gltf),
     extensionsUsed: [...(gltf.extensionsUsed ?? [])],
   };
-  return { metrics, unresolvedImages, geometry: stats.lod1Geometry };
+  const mandatory = gltf.nodes?.find((n) => n.extras?.ashfoxTier === 1)?.extras?.ashfoxMandatory;
+  return { metrics, unresolvedImages, geometry: stats.lod1Geometry, mandatory };
 };
 
 export const structurePerformanceBudget = (
@@ -408,20 +417,15 @@ const buildPerfSuggestedFix = (
   };
 };
 
-/** Models already at or below the 60-triangle LOD2 proxy floor cannot be part-pruned further. */
-const MIN_LOD1_DECIMATION_TRIS = MODEL_LOD.maxLod2Triangles;
-
-export const lod1TriangleTarget = (triangles: number, budget: GlbPerformanceBudget): number =>
-  triangles > MIN_LOD1_DECIMATION_TRIS ? Math.floor(triangles * budget.maxLod1Ratio) : Infinity;
-
 const checkLodViolations = (
   m: GlbPerformanceMetrics,
   b: GlbPerformanceBudget,
   geometry: ReadonlyMap<string, number>,
+  mandatory: LodMandatory | undefined,
 ): GlbPerformanceViolation[] => {
   const { kind } = b;
   const out: GlbPerformanceViolation[] = [];
-  const target = lod1TriangleTarget(m.triangles, b);
+  const allowed = lod1Allowance(m.triangles, b, mandatory);
   const ratio = m.triangles > 0 ? m.lod1Triangles / m.triangles : m.lod1Triangles > 0 ? 1 : 0;
   const structure = ['structure', 'tree'].includes(kind);
   if (kind === 'vehicle') {
@@ -435,17 +439,19 @@ const checkLodViolations = (
         });
     }
   }
-  if (m.hasLod1 && ('enforceLods' in b ? ratio > b.maxLod1Ratio : m.lod1Triangles > target)) {
+  if (m.hasLod1 && m.lod1Triangles > allowed) {
     const retained = [...geometry].map(([role, n]) => `${role} ${n}`).join(', ');
     const detail = structure
-      ? ` Automatic LOD1 retains ${m.lod1Triangles} triangles (${retained}) for a target of ${target}.`
+      ? ` Automatic LOD1 retains ${m.lod1Triangles} triangles (${retained}) for a target of ${allowed}.`
       : '';
+    const basis = describeLodMandatory(mandatory);
     const actual = Math.round(ratio * 1000) / 1000;
+    const limit = Math.round((allowed / Math.max(1, m.triangles)) * 1000) / 1000;
     out.push({
       metric: 'lod1Ratio',
       actual,
-      limit: b.maxLod1Ratio,
-      message: `LOD1 ratio ${ratio.toFixed(3)} exceeds ${b.maxLod1Ratio} for ${kind}.${detail}`,
+      limit,
+      message: `LOD1 ratio ${ratio.toFixed(3)} exceeds ${b.maxLod1Ratio} for ${kind}: ${m.lod1Triangles} triangles, ${allowed} allowed.${basis}${detail}`,
       suggestedFix: structure
         ? {
             target: `${kind}_LOD1`,
@@ -456,7 +462,7 @@ const checkLodViolations = (
                 ? 'Group scattered leaf blocks into contiguous crowns.'
                 : 'Join isolated exterior runs, simplify stepped trim or use fewer alternating block materials while keeping openings clear.',
           }
-        : buildPerfSuggestedFix('lod1Ratio', actual, b.maxLod1Ratio, kind),
+        : buildPerfSuggestedFix('lod1Ratio', actual, limit, kind),
     });
   }
   if (m.hasLod2 && m.lod2DrawCalls !== b.requiredLod2DrawCalls) {
@@ -482,7 +488,7 @@ export const evaluateGlbPerformance = (
   budget: GlbPerformanceBudget,
   options?: GlbPerformanceOptions,
 ): GlbPerformanceReport => {
-  const { metrics: m, unresolvedImages, geometry } = readPerformance(bytes, options);
+  const { metrics: m, unresolvedImages, geometry, mandatory } = readPerformance(bytes, options);
   const { kind, maxTriangles, maxGlbBytes, maxLod1Ratio, requiredLod2DrawCalls } = budget;
   const maxDrawCalls =
     m.skinned && 'maxSkinnedDrawCalls' in budget ? budget.maxSkinnedDrawCalls : budget.maxDrawCalls;
@@ -544,12 +550,18 @@ export const evaluateGlbPerformance = (
         message: `LOD2 triangles ${m.lod2Triangles} exceed ${budget.maxLod2Triangles} for ${kind}.`,
       });
   }
-  violations.push(...checkLodViolations(m, budget, geometry));
+  violations.push(...checkLodViolations(m, budget, geometry, mandatory));
   return {
     kind,
     passed: violations.length === 0,
     metrics: m,
-    budget: b,
+    budget: {
+      ...b,
+      ...(m.hasLod1 && {
+        maxLod1Triangles: lod1Allowance(m.triangles, budget, mandatory),
+      }),
+      ...(mandatory && { lod1Mandatory: mandatory }),
+    },
     violations,
   };
 };

@@ -1,10 +1,12 @@
-import { MODEL_LOD, type ModelBudget } from '../../../../model/compiled';
-import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
 import {
-  collectLodStats,
-  lod1TriangleTarget,
-  structurePerformanceBudget,
-} from '../../../../audit/model/performance';
+  describeLodMandatory,
+  lod1Allowance,
+  MODEL_LOD,
+  type LodMandatory,
+  type ModelBudget,
+} from '../../../../model/compiled';
+import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
+import { collectLodStats, structurePerformanceBudget } from '../../../../audit/model/performance';
 import { countMultiQuadSavings } from '../../../../compiler/structure/mesh/atlasDemote';
 import type {
   StructureBakedBatch,
@@ -556,7 +558,9 @@ export const attachStructureLods = (
   compiled: CompiledGltf,
   product: StructureProduct,
   options: AttachLodOptions & { readonly sampleLight: StructureBatchLight },
-): CompiledGltfWithLod & { readonly additionalTextures: ReadonlyMap<number, TextureAsset> } => {
+): CompiledGltfWithLod & {
+  readonly additionalTextures: ReadonlyMap<number, TextureAsset>;
+} => {
   const additionalTextures = new Map<number, TextureAsset>();
   const lods = product.lodLevels!;
   const baseTextures = new Map(
@@ -585,7 +589,7 @@ export const attachStructureLods = (
     accessors: st.writer.state.accessors,
     scenes: [{ nodes: l1Kids }],
   }).triangles[0]!;
-  const target = lod1TriangleTarget(base, structurePerformanceBudget(product.grid.auditProfile));
+  const target = lod1Allowance(base, structurePerformanceBudget(product.grid.auditProfile));
   const l1Voxel = buildStructLod1(product, st, sampleLight, target - fixed);
   if (l1Voxel) {
     l1Kids.unshift(
@@ -834,6 +838,7 @@ const checkProjection = (
   budget: ModelBudget | undefined,
   analysis: LodAnalysis,
   projection: ReturnType<typeof outlineProjection> | undefined,
+  mandatory: LodMandatory | undefined,
 ) => {
   const { regions } = analysis;
   if (!budget || !('enforceLods' in budget) || (budget.kind !== 'vehicle' && !regions)) return;
@@ -841,10 +846,11 @@ const checkProjection = (
   const proxies = [middle, far].map((root) => meshVertices(compiled, root));
   const chains = regions?.chains;
   const stats = collectLodStats(compiled.document);
-  const limits = [Math.floor(stats.triangles[0]! * budget.maxLod1Ratio), budget.maxLod2Triangles];
+  const limits = [lod1Allowance(stats.triangles[0]!, budget, mandatory), budget.maxLod2Triangles];
+  const basis = [describeLodMandatory(mandatory)];
   const problem = (tier: number, part: string) =>
     new Error(
-      `Model "${doc.name}" LOD${tier + 1} ${part} (${budget.kind} budget of ${limits[tier]} triangles).`,
+      `Model "${doc.name}" LOD${tier + 1} ${part} (${budget.kind} budget of ${limits[tier]} triangles).${basis[tier] ?? ''}`,
     );
   for (const [tier, proxy] of proxies.entries()) {
     const missing = chains ? undefined : missingFrame(source, proxy, analysis);
@@ -1039,6 +1045,7 @@ export const attachModelLods = (
       options.budget,
       analysis,
       projection,
+      middle.mandatory,
     );
     if (!loss)
       return {
@@ -1071,6 +1078,7 @@ const assembleModelLods = (
   st.nodes[l1Idx]!.extras = {
     ...(st.nodes[l1Idx]!.extras ?? {}),
     ashfoxTier: 1,
+    ...(middle.mandatory && { ashfoxMandatory: middle.mandatory }),
   };
   // Rigid poses share LOD1 meshes and joint indices at distance. A static proxy would reset the pose.
   const l2Res = !l2

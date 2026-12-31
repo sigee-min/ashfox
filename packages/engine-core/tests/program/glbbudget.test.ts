@@ -61,11 +61,21 @@ const sample = ({
   skinned = true,
   missing = false,
   farDraws = 1,
+  mandatory = 0,
 } = {}) =>
   encodeGlbContainer(
     {
       nodes: tiers
-        .map((_, mesh) => ({ mesh, ...(skinned ? { skin: 0 } : {}), extras: { ashfoxTier: mesh } }))
+        .map((_, mesh) => ({
+          mesh,
+          ...(skinned ? { skin: 0 } : {}),
+          extras: {
+            ashfoxTier: mesh,
+            ...(mandatory && {
+              ashfoxMandatory: { triangles: mandatory, boxes: mandatory / 12 },
+            }),
+          },
+        }))
         .slice(0, missing ? 2 : 3),
       meshes: tiers.map((_, indices) => ({
         primitives: Array([draws, 1, farDraws][indices]!).fill({ indices }),
@@ -113,6 +123,27 @@ for (const [metric, limit] of [
       !extra,
     );
 
+// [near, mandatory, limit]: the ratio target, raised only to a proven cost, never above near.
+for (const [near, mandatory, limit, budget = b] of [
+  [250, 192, 192],
+  [250, 24, 137],
+  [48, 36, 36],
+  [60, 36, 36],
+  [72, 36, 39],
+  [48, 96, 48],
+  [48, 0, 48, tram.budget],
+  [62, 0, 40, tram.budget],
+] as const)
+  for (const extra of [0, 1]) {
+    const tiers = [near, limit + extra, 1];
+    const report = evaluateGlbPerformance(sample({ tiers, mandatory }), budget);
+    assert.equal(report.budget.maxLod1Triangles, limit);
+    assert.equal(
+      report.violations.some((v) => v.metric === 'lod1Ratio'),
+      !!extra,
+      `${near}/${mandatory}/${extra}`,
+    );
+  }
 for (const roof of [true, false]) {
   const file = 'shell.ashfox';
   const source = `ashfox 1
@@ -149,6 +180,80 @@ structure shell {
   );
   if (roof) assert.deepEqual(buildStructureGlbBytes(product), bytes);
   else assert.match(report.violations[0]!.message, /exterior shell.*target/);
+}
+
+// Sixteen boxes that move apart are all required. An empty helper joint and studs within a
+// pixel of a face, sharing the root's motion, add nothing.
+const moving = Array.from({ length: 16 }, (_, i) => (i ? 'p' + i : 'root'));
+const studs = ['.5u,.5u', '2.5u,.5u', '.5u,2.5u', '2.5u,2.5u'];
+const joints = [...moving, ...studs.map((_, i) => 's' + i)];
+const rigged = [...joints, 'helper'];
+const box = (name: string, i: number, at: string, size: number) =>
+  `cube ${name}{at=(${i * 8}${at});size=(${size}u,${size}u,${size}u);surface=sf.s${size};}`;
+const [mannequin] = compileActors({
+  b: `ashfox 1 model b {
+    settings{density=16;forward=north;profile=creature;budget_profile=rigged_large;}
+    resource F:rig_contract{${rigged.map((id, i) => `joint ${id}{parent=${i ? 'root' : 'none'};role=${i ? 'prop' : 'root'};channels=rotation;}`).join('')}}
+    skeleton B:F{${rigged.map((id) => `bind ${id}{parent_origin=(0,0,0);}`).join('')}} skeleton=B;
+    surface C{material=opaque;texture atlas{background=bg;background_alpha=255;palette{bg=#101010;b=(#156979,#3CA4B1,#9ADBDA);}chart s4{layout=box;fill=b;}chart s1{layout=box;fill=b;}}}
+    component Body{requires rig sk:F;requires surface sf:C;${joints.map((id) => `bind bone ${id} to sk.${id};`).join('')}
+      geometry{${moving.map((id, i) => `bone ${id}{${box('main', i, 'u,0,0', 4)}}`).join('')}${studs.map((at, i) => `bone s${i}{cube main{at=(${at},-.25u);size=(1u,1u,1u);surface=sf.s1;}}`).join('')}}}
+    use body:Body{sk=F;sf=C;}
+    motion pose:F{purpose=action;duration=1s;fps=24;loop=hold_on_last_frame;rest_relative=true;${moving.map((id, i) => `track ${id}.rotation{key 0s=(0,0,0) linear;key 1s=(${i * 5 + 5}deg,0,0) linear;}`).join('')}} motions=[pose=pose];
+  }`,
+});
+registerTest(
+  exportModelProductToGlb(mannequin!).then(({ bytes }) => {
+    const { metrics, budget, passed } = evaluateGlbPerformance(bytes, mannequin!.budget);
+    assert.ok(passed);
+    assert.deepEqual(budget.lod1Mandatory, { triangles: 192, boxes: 16 });
+    assert.deepEqual([metrics.triangles, metrics.lod1Triangles], [240, 192]);
+  }),
+);
+
+// Limb chains, joints split by '/'. A forearm reaching no endpoint of its own is mandatory, a
+// refused merge gives way to the next, and a search ending above the limit (58) changes nothing.
+for (const [joined, boxes, tier] of [
+  ['0,0,0 8,8,8/8,4,3 4,2,2/12,4,3 4,2,2/16,3,2 4,4,4', 4, true],
+  [
+    '0,0,0 8,8,8|10,6,-1 2,3,1/8,3,3 3,2,2|8,0,3 3,3,2|8,0,1 4,3,2|8,-1,0 3,1,3|8,5,2 1,1,3|8,-2,0 2,1,2',
+    3,
+    true,
+  ],
+  ['0,0,0 8,8,8|9,6,4 2,1,1/8,3,3 2,2,2|8,3,1 2,4,2|8,-1,3 2,4,2|8,-3,3 1,2,1', 3, 58],
+] as const) {
+  const limb = joined.split('/');
+  const chain = ['root', 'upper', 'fore', 'hand'].slice(0, limb.length);
+  const cubes = limb.map((list, i) =>
+    list.split('|').map((box, k) => ({
+      chart: `c${i}_${k}`,
+      box: box.split(' ').map((v) => v.split(',').join('u,') + 'u'),
+    })),
+  );
+  const [figure] = compileActors({
+    b: `ashfox 1 model b { settings{density=16;forward=north;profile=creature;}
+      resource F:rig_contract{${chain.map((id, i) => `joint ${id}{parent=${chain[i - 1] ?? 'none'};role=${['root', 'upper_limb', 'lower_limb', 'end_limb'][i]};${i ? 'limb=arm;side=left;' : ''}channels=rotation;}`).join('')}}
+      skeleton B:F{${chain.map((id, i) => `bind ${id}{parent_origin=(${['0,0,0', '8u,4u,4u', '4u,0,0', '4u,0,0'][i]});}`).join('')}} skeleton=B;
+      surface C{material=opaque;texture atlas{background=bg;background_alpha=255;palette{bg=#101010;b=(#156979,#3CA4B1,#9ADBDA);}${cubes
+        .flat()
+        .map(({ chart }) => `chart ${chart}{layout=box;fill=b;}`)
+        .join('')}}}
+      component Body{requires rig sk:F;requires surface sf:C;${chain.map((id) => `bind bone ${id} to sk.${id};`).join('')}
+        geometry{${chain.map((id, i) => `bone ${id}{${cubes[i]!.map(({ chart, box }) => `cube ${chart}{at=(${box[0]});size=(${box[1]});surface=sf.${chart};}`).join('')}}`).join('')}}}
+      use body:Body{sk=F;sf=C;}
+      motion pose:F{purpose=action;duration=1s;fps=24;loop=hold_on_last_frame;rest_relative=true;${chain
+        .slice(1)
+        .map((id) => `track ${id}.rotation{key 0s=(0,0,0) linear;key 1s=(0,0,20deg) linear;}`)
+        .join('')}} motions=[pose=pose];
+    }`,
+  });
+  registerTest(
+    exportModelProductToGlb(figure!).then(({ bytes }) => {
+      const { budget, metrics, passed } = evaluateGlbPerformance(bytes, figure!.budget);
+      const found = [passed || metrics.lod1Triangles, budget.lod1Mandatory?.boxes];
+      assert.deepEqual(found, [tier, boxes]);
+    }),
+  );
 }
 
 const horse = loadStdLibsCached().get('std/asset/creature/classic/bay_courser')!;
@@ -641,14 +746,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
   const emit = document
     ? compileModelGlbBytes(document, { includeLods: true }).then((bytes) => ({ bytes }))
     : exportModelProductToGlb(model);
-  if (variant === 'tight')
-    registerTest(
-      assert.rejects(
-        emit,
-        /LOD1 cannot fit coverage for root, wing in 72 triangles .*66 triangles/,
-      ),
-    );
-  else if (variant === 'overflow') registerTest(assert.rejects(emit, /LOD2 requires .*192/));
+  if (variant === 'overflow') registerTest(assert.rejects(emit, /LOD2 requires .*192/));
   else
     registerTest(
       emit.then(({ bytes }) => {
@@ -709,7 +807,7 @@ for (const variant of [...cases, 'paws', 'tail', 'held', 'meter']) {
         if (middle) {
           assert.deepEqual(
             [metrics.triangles, metrics.lod1Triangles, metrics.lod2Triangles],
-            separate ? [120, 60, 32] : [96, 48, 24],
+            separate ? [120, 60, variant === 'tight' ? 34 : 32] : [96, 48, 24],
           );
           const support = new Vector3(separate ? -6 : 0, 0, 0);
           for (const pitch of [0, -6, -12]) {

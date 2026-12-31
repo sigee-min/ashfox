@@ -10,6 +10,31 @@ export const MODEL_LOD: Readonly<{
   targetLod1Ratio: number;
   maxLod2Triangles: number;
 }> = Object.freeze({ targetLod1Ratio: 0.55, maxLod2Triangles: 60 });
+/** Geometry an articulated figure's middle tier cannot lose, stated by the planner. */
+export interface LodMandatory {
+  readonly triangles: number;
+  readonly boxes: number;
+}
+
+/**
+ * The one LOD1 triangle limit: the ratio target, raised to the mandatory cost only where
+ * that exceeds it, never above the near tier. A model without a stated cost that is already
+ * at the LOD2 proxy floor, outside the enforced profiles, has no part to prune.
+ */
+export const lod1Allowance = (
+  near: number,
+  budget: { readonly maxLod1Ratio: number; readonly enforceLods?: boolean },
+  mandatory?: LodMandatory,
+): number => {
+  const unpruned = !budget.enforceLods && near <= MODEL_LOD.maxLod2Triangles;
+  const required = mandatory?.triangles ?? (unpruned ? near : 0);
+  return Math.min(near, Math.max(Math.floor(near * budget.maxLod1Ratio), required));
+};
+
+/** The basis of a raised limit, as the audit and the exporter report it. */
+export const describeLodMandatory = (mandatory: LodMandatory | undefined): string =>
+  mandatory ? ` ${mandatory.boxes} required boxes need ${mandatory.triangles}.` : '';
+
 const modelBudget = <K extends string>(
   kind: K,
   maxTriangles: number,

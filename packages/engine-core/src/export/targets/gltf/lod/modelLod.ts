@@ -1,6 +1,10 @@
 import { faceTexelToLocal } from '../../../../model/faceTexel';
-import { lod1TriangleTarget } from '../../../../audit/model/performance';
-import { MODEL_LOD, type ModelBudget } from '../../../../model/compiled';
+import {
+  lod1Allowance,
+  MODEL_LOD,
+  type LodMandatory,
+  type ModelBudget,
+} from '../../../../model/compiled';
 import { projectCardinalBasis } from '../../../../model/identity';
 import { CUBE_FACE_FRAMES } from '../../../../model/scene';
 import { compareText } from '@ashfox/internal-contracts';
@@ -747,7 +751,11 @@ const joinComponents = (links: Links, labels: Map<string, string>, keep: Set<str
 };
 
 interface ContactSample {
-  constraints: { internal: boolean; links: Links; labels: Map<string, string> }[];
+  constraints: {
+    internal: boolean;
+    links: Links;
+    labels: Map<string, string>;
+  }[];
   poses: number[];
 }
 const matchesPose = (
@@ -810,7 +818,85 @@ const figureContacts = (shapes: Map<string, ContactShape>, samples: Projection['
     for (const sample of graphs.values()) if (!matchesPose(kept, sample, changed)) return false;
     return true;
   };
-  return { reserve, matches, rigid: original.rigid };
+  return { reserve, matches, rigid: original.rigid, graphs, samples };
+};
+
+// Whether two boxes carrying one source label end up in different components.
+const splits = (
+  reduced: ReadonlyMap<string, string>,
+  labelOf: (id: string) => string | undefined,
+) => {
+  const roots = new Map<string, string>();
+  for (const [id, root] of reduced) {
+    const label = labelOf(id);
+    if (label === undefined) continue;
+    if ((roots.get(label) ?? root) !== root) return true;
+    roots.set(label, root);
+  }
+  return false;
+};
+
+// Whether these boxes come apart in some pose where the source holds them together.
+const comesApart = (
+  shapes: ContactShape[],
+  { graphs, samples }: ReturnType<typeof figureContacts>,
+  touching: ReturnType<typeof sampledContacts>,
+  labelOf: (id: string, labels: ReadonlyMap<string, string>) => string | undefined,
+) => {
+  const changed = contactGraph(shapes, samples, touching);
+  const all = new Set(shapes.map((s) => s.id));
+  for (const { poses, constraints } of graphs.values()) {
+    const seen = new Set<string>();
+    for (const pose of poses) {
+      const pairs = changed.edges(pose);
+      if (seen.has(pairs.join())) continue;
+      seen.add(pairs.join());
+      const lost = constraints.some(({ internal, labels }) =>
+        splits(components(changed.adjacency(pairs, internal), all), (id) => labelOf(id, labels)),
+      );
+      if (lost) return true;
+    }
+  }
+  return false;
+};
+
+// Groups without which two needed groups come apart, although every other group offers
+// its widest boxes. No merge of the remaining parts can do better.
+const linkingGroups = (
+  groups: ReadonlyMap<string, Region[]>,
+  widest: ReadonlyMap<string, ContactShape[]>,
+  contacts: ReturnType<typeof figureContacts>,
+  needed: ReadonlySet<string>,
+) => {
+  const owner = new Map<string, string>();
+  const boxes = new Map(
+    [...widest].map(([key, shapes]) => [
+      key,
+      shapes.map((shape, i) => {
+        const id = key + '\n' + i;
+        owner.set(id, key);
+        return { ...shape, id };
+      }),
+    ]),
+  );
+  const wanted = new Set(needed);
+  // A group has a source label only when all its parts agree on one.
+  const labelOf = (id: string, labels: ReadonlyMap<string, string>) => {
+    const key = owner.get(id)!;
+    const found = new Set(groups.get(key)!.map((p) => labels.get(p.node.id)!));
+    return wanted.has(key) && found.size === 1 ? [...found][0] : undefined;
+  };
+  const touching = sampledContacts(contacts.samples);
+  const essential = (without: string) => {
+    const rest = [...boxes].flatMap(([key, shapes]) => (key === without ? [] : shapes));
+    return comesApart(rest, contacts, touching, labelOf);
+  };
+  let size;
+  do {
+    size = wanted.size;
+    for (const key of boxes.keys()) if (!wanted.has(key) && essential(key)) wanted.add(key);
+  } while (size !== wanted.size);
+  return wanted;
 };
 
 // A primitive is one convex chart. Carry its corner weights through the
@@ -1034,7 +1120,7 @@ const prepareFigurePart = (
       measured.set(key, shape);
       return shape;
     };
-    return { node, faces, solid, measure };
+    return { node, faces, solid, measure, prims };
   };
 };
 
@@ -1080,7 +1166,7 @@ const figureMeasure = (
       providers.set(node.id, shape.ends);
       for (const end of shape.ends) covered[end] = 1;
     }
-    return { selected, cost, covered, providers, shapesById, clip };
+    return { selected, cost, covered, providers, shapesById, clip, prepared };
   };
 };
 
@@ -1326,7 +1412,7 @@ const outlineProjections = outlineViews.map(([x, z]) => {
 });
 
 // Count only the part of the projected box outside the retained silhouette.
-const outlineGain = (p: ModelAabb, retained: Region[]) => {
+const outlineGain = (p: ModelAabb, retained: ModelAabb[]) => {
   let total = 0;
   for (const { project, weight } of outlineProjections) {
     let gaps = [project(p)];
@@ -1406,29 +1492,118 @@ const fitChartRuns = (
   return next.cost < plan.cost && valid(next) ? next : plan;
 };
 
+const wallDirection = ({ normals }: GltfPrimitiveData) => {
+  const normal: Vec3 = [normals[0]!, normals[1]!, normals[2]!];
+  const alignment = (d: CubeFaceDirection) => dot3(CUBE_FACE_FRAMES[d].normal, normal);
+  return CUBE_FACE_DIRECTIONS.reduce((a, b) => (alignment(a) > alignment(b) ? a : b));
+};
+
+// Parts that may share one fitted box: a rigid island, joined by any chart run across it.
+const shareGroups = (
+  ordered: Region[],
+  owners: ReadonlySet<string>,
+  islands: ReadonlyMap<string, string>,
+) => {
+  const fitted = new Set(ordered.filter((p) => canFit(p, owners)));
+  const shared = new Map(islands);
+  for (const run of visibleMasses([...fitted], 1, 1).filter(canShareChart)) {
+    const joined = new Set(run.map((p) => shared.get(p.node.id)));
+    const into = shared.get(run[0]!.node.id)!;
+    for (const [id, group] of shared) if (joined.has(group)) shared.set(id, into);
+  }
+  const groups = new Map<string, Region[]>();
+  for (const p of ordered) {
+    const key = fitted.has(p) ? shared.get(p.node.id)! : p.node.id;
+    const group = groups.get(key);
+    if (group) group.push(p);
+    else groups.set(key, [p]);
+  }
+  return groups;
+};
+
+// A box is mandatory only when no plan can lose it: it carries paint, it alone reaches a
+// sampled endpoint, or it alone links two such boxes. Parts that may share a box count once.
+const mandatoryGeometry = (
+  ordered: Region[],
+  owners: ReadonlySet<string>,
+  islands: ReadonlyMap<string, string>,
+  source: ReturnType<ReturnType<typeof figureMeasure>>,
+  contacts: ReturnType<typeof figureContacts>,
+  measure: ReturnType<typeof figureMeasure>,
+  worlds: ModelBoundsAnalysis['worlds'],
+): LodMandatory => {
+  const groups = shareGroups(ordered, owners, islands);
+  const sole = new Set(uncoveredEndpoints(new Set(owners), source).values());
+  // Every box a merge could fit a group to: all its parts, in each part's own frame.
+  const widest = new Map(
+    [...groups].map(([key, group]) => [
+      key,
+      group.map((lead) =>
+        group.length === 1
+          ? new Map<string, SceneNode>([[lead.node.id, lead.node]])
+          : texturedGroups([[lead, ...group.filter((p) => p !== lead)]], worlds),
+      ),
+    ]),
+  );
+  // Walls a box keeps when every other group covers as much of it as a merge ever could.
+  const boxWalls = (key: string, box: ReadonlyMap<string, SceneNode>) => {
+    const scene = [...widest].flatMap(([other, boxes]) => (other === key ? [] : [...boxes[0]!]));
+    const plan = measure(new Map([...scene, ...box]));
+    // A wall clipped down to one triangle costs one.
+    const { node, prims, measure: shape } = plan.prepared.find((p) => box.has(p.node.id))!;
+    const walls = 2 * new Set(plan.clip(node.id, prims).map(wallDirection)).size;
+    return Math.min(walls, shape(plan.clip).triangles);
+  };
+  const owned = (p: Region) => owners.has(p.node.id) || sole.has(p.node.id);
+  // The cheaper of one shared box and the parts kept as they are.
+  const cost = (key: string) => {
+    const group = groups.get(key)!;
+    const alone = (p: Region) => boxWalls(key, new Map([[p.node.id, p.node]]));
+    const own = group.filter(owned);
+    const apart = own.length
+      ? own.reduce((n, p) => n + alone(p), 0)
+      : Math.min(...group.map(alone));
+    if (group.length === 1) return apart;
+    return Math.min(apart, ...widest.get(key)!.map((box) => boxWalls(key, box)));
+  };
+  const needed = new Set([...groups].flatMap(([key, group]) => (group.some(owned) ? [key] : [])));
+  const shapes = new Map(
+    [...widest].map(([key, boxes]) => [
+      key,
+      boxes.map((box) => [...measure(box, true).shapesById.values()][0]!),
+    ]),
+  );
+  const boxes = linkingGroups(groups, shapes, contacts, needed);
+  return {
+    triangles: [...boxes].reduce((n, key) => n + cost(key), 0),
+    boxes: boxes.size,
+  };
+};
+
+const canFit = ({ node }: Region, owners: ReadonlySet<string>) =>
+  !owners.has(node.id) &&
+  canResize(node) &&
+  CUBE_FACE_DIRECTIONS.every((d) => node.faces[d].enabled);
+
 const compactFigure = (
   ordered: Region[],
   islands: ReadonlyMap<string, string>,
   surfaces: FigureSurfaces,
   owners: ReadonlySet<string>,
   budget: number,
+  limit: number,
   worlds: ModelBoundsAnalysis['worlds'],
   measure: ReturnType<typeof figureMeasure>,
   covers: (plan: ReturnType<typeof measure>) => boolean,
   keep: Set<string>,
   valid: (plan: ReturnType<typeof measure>) => boolean,
 ) => {
-  const canFit = ({ node }: Region) =>
-    !owners.has(node.id) &&
-    canResize(node) &&
-    CUBE_FACE_DIRECTIONS.every((d) => node.faces[d].enabled);
-
   const canJoin = (a: Region[], b: Region[]) => {
     const first = a[0]!,
       second = b[0]!;
     return (
       islands.get(first.node.id) === islands.get(second.node.id) &&
-      canFit(first) &&
+      canFit(first, owners) &&
       !owners.has(second.node.id) &&
       a.some((p) => b.some((q) => touches(p, q)))
     );
@@ -1461,21 +1636,42 @@ const compactFigure = (
   const mandatory = ordered.filter((p) => keep.has(p.node.id));
   let groups = mandatory.map((p) => [p]);
   let plan = measure(texturedGroups(groups, worlds));
-  const fits = [];
-  while (plan.cost > budget) {
-    const next = groups.slice();
-    if (!mergeContact(next, canJoin, score)) break;
-    const proposal = measure(texturedGroups(next, worlds));
-    if (!covers(proposal)) break;
-    fits.push(plan.selected);
-    groups = next;
-    plan = proposal;
+  // Merge toward the budget, then walk back to the last state that keeps every endpoint and
+  // sampled connection. While that tier is over its limit, refuse the merge and go again.
+  const refused = new Set<string>();
+  const members = (group: Region[]) =>
+    group
+      .map((p) => p.node.id)
+      .sort()
+      .join();
+  const allow = (a: Region[], b: Region[]) => canJoin(a, b) && !refused.has(members([...a, ...b]));
+  for (;;) {
+    const trail: { groups: Region[][]; plan: typeof plan }[] = [];
+    while (plan.cost > budget) {
+      const next = groups.slice();
+      if (!mergeContact(next, allow, score)) break;
+      trail.push({ groups, plan });
+      groups = next;
+      plan = measure(texturedGroups(next, worlds));
+      if (!covers(plan)) break;
+    }
+    let lost: Region[] | undefined;
+    while (trail.length && !valid(plan)) {
+      const state = trail.pop()!;
+      lost = groups.find((g) => !state.groups.includes(g));
+      ({ groups, plan } = state);
+    }
+    if (!lost || plan.cost <= limit) break;
+    refused.add(members(lost));
   }
-  // Check the cheapest fit first, including post-occlusion face masks.
-  // A merged wall can have created a contact in just one sampled pose.
-  while (fits.length && !valid(plan)) plan = measure(fits.pop()!);
   return plan.cost > budget
-    ? fitChartRuns(mandatory.filter(canFit), plan, worlds, measure, valid)
+    ? fitChartRuns(
+        mandatory.filter((p) => canFit(p, owners)),
+        plan,
+        worlds,
+        measure,
+        valid,
+      )
     : plan;
 };
 
@@ -1585,8 +1781,8 @@ const reserveOutline = (
     }
 };
 
-// A reserved part can become redundant after refitting its neighbours.
-// Recompute occlusion, endpoints and contacts after each proposed omission.
+// A reserved part can become redundant after refitting its neighbours. Omit the least
+// telling first, recomputing occlusion, endpoints and contacts after each proposal.
 const omitInterior = (
   plan: ReturnType<ReturnType<typeof figureMeasure>>,
   ordered: Region[],
@@ -1596,52 +1792,40 @@ const omitInterior = (
   valid: (plan: ReturnType<typeof measure>) => boolean,
   limit: number,
 ) => {
-  for (const p of ordered) {
+  const scores = new Map(ordered.map((p) => [p, detailPriority(surfaces, p)]));
+  for (const p of [...ordered].sort((a, b) => scores.get(a)! - scores.get(b)!)) {
+    if (plan.cost <= limit) break;
     const id = p.node.id;
-    if (!plan.selected.has(id) || owners.has(id) || detailPriority(surfaces, p)) continue;
+    if (!plan.selected.has(id) || owners.has(id)) continue;
     const selected = new Map(plan.selected);
     selected.delete(id);
-    if (
-      outlineGain(
-        p,
-        ordered.filter((q) => selected.has(q.node.id)),
-      )
-    )
-      continue;
     const next = measure(selected);
-    if (next.cost <= limit && valid(next)) return next;
+    // The remaining boxes, as fitted: a merged one covers more than its surviving part.
+    const rest = [...next.shapesById.values()].map(contactBox);
+    if (next.cost < plan.cost && !outlineGain(p, rest) && valid(next)) plan = next;
   }
   return plan;
 };
 
-const middleFigure = (
-  doc: ProjectDocument,
-  figure: ProjectedFigure,
-  patches: LodAnalysis['patches'],
-  budget: number,
-  limit: number,
-  protectedBones: Set<string>,
-  worlds: ModelBoundsAnalysis['worlds'],
-) => {
-  const owners = new Set(patches.keys());
-  const surfaces = figureSurfaces(doc, figure.parts, patches);
-  const { ordered, required, peaks } = figureOutline(figure.parts, owners, protectedBones);
-  const measure = figureMeasure(doc, worlds, figure);
-  const source = measure(new Map(ordered.map((p) => [p.node.id, p.node])), true);
-  const contacts = figureContacts(source.shapesById, figure.samples);
-  const islands = components(
-    contacts.rigid,
-    new Set([...source.shapesById.keys()].filter((id) => !owners.has(id))),
-  );
-  const covers = (plan: typeof source) => coversEndpoints(source.covered, plan.covered);
-  let accepted: typeof source | undefined;
-  const valid = (plan: typeof source) => {
-    if (plan === accepted) return true;
-    if (!covers(plan) || !contacts.matches(plan.shapesById)) return false;
-    accepted = plan;
-    return true;
-  };
-  for (const id of peaks) owners.add(id);
+interface FigureSearch {
+  ordered: Region[];
+  required: Set<string>;
+  source: ReturnType<ReturnType<typeof figureMeasure>>;
+  surfaces: FigureSurfaces;
+  owners: ReadonlySet<string>;
+  islands: ReadonlyMap<string, string>;
+  contacts: ReturnType<typeof figureContacts>;
+  measure: ReturnType<typeof figureMeasure>;
+  covers: (plan: FigureSearch['source']) => boolean;
+  valid: (plan: FigureSearch['source']) => boolean;
+  budget: number;
+  worlds: ModelBoundsAnalysis['worlds'];
+}
+
+// The tier for a triangle count to reach by further search; Infinity searches no further.
+const figureTier = (input: FigureSearch, reach: number) => {
+  const { ordered, required, source, surfaces, owners, islands } = input;
+  const { contacts, measure, covers, valid, budget, worlds } = input;
   const compact = (keep: Set<string>, fixed = owners) =>
     compactFigure(
       ordered,
@@ -1649,6 +1833,7 @@ const middleFigure = (
       surfaces,
       fixed,
       budget,
+      reach,
       worlds,
       measure,
       covers,
@@ -1679,9 +1864,63 @@ const middleFigure = (
     if (next.cost <= budget && covers(next)) plan = next;
   }
   if (!valid(plan)) plan = mandatory;
-  if (plan.cost > limit)
-    plan = omitInterior(plan, ordered, owners, surfaces, measure, valid, limit);
-  if (valid(plan)) return plan;
+  return plan.cost > reach
+    ? omitInterior(plan, ordered, owners, surfaces, measure, valid, reach)
+    : plan;
+};
+
+const middleFigure = (
+  doc: ProjectDocument,
+  figure: ProjectedFigure,
+  patches: LodAnalysis['patches'],
+  budget: number,
+  lod: Parameters<typeof lod1Allowance>[1],
+  protectedBones: Set<string>,
+  worlds: ModelBoundsAnalysis['worlds'],
+) => {
+  const owners = new Set(patches.keys());
+  const surfaces = figureSurfaces(doc, figure.parts, patches);
+  const { ordered, required, peaks } = figureOutline(figure.parts, owners, protectedBones);
+  const measure = figureMeasure(doc, worlds, figure);
+  const source = measure(new Map(ordered.map((p) => [p.node.id, p.node])), true);
+  const contacts = figureContacts(source.shapesById, figure.samples);
+  const islands = components(
+    contacts.rigid,
+    new Set([...source.shapesById.keys()].filter((id) => !owners.has(id))),
+  );
+  // Read before peaks join the owners: a reserved tip is a preference, not a proof.
+  const needed = mandatoryGeometry(ordered, owners, islands, source, contacts, measure, worlds);
+  const limit = lod1Allowance(source.cost, lod, needed);
+  const covers = (plan: typeof source) => coversEndpoints(source.covered, plan.covered);
+  let accepted: typeof source | undefined;
+  const valid = (plan: typeof source) => {
+    if (plan === accepted) return true;
+    if (!covers(plan) || !contacts.matches(plan.shapesById)) return false;
+    accepted = plan;
+    return true;
+  };
+  for (const id of peaks) owners.add(id);
+  const input = {
+    ordered,
+    required,
+    source,
+    surfaces,
+    owners,
+    islands,
+    contacts,
+    measure,
+    covers,
+    valid,
+    budget,
+    worlds,
+  };
+  let plan = figureTier(input, Infinity);
+  // Another merge or omission counts only when it brings the tier within the limit.
+  if (plan.cost > limit) {
+    const further = figureTier(input, limit);
+    if (further.cost <= limit && valid(further)) plan = further;
+  }
+  if (valid(plan)) return { ...plan, mandatory: needed };
   throw new Error(
     `Model "${doc.name}" LOD1 cannot preserve sampled connections in ${Math.floor(budget)} triangles.`,
   );
@@ -1703,6 +1942,7 @@ const texturedParts = (
     return {
       selected: middleVehicle(document, analysis, owners, budget, projection!),
       clip: undefined,
+      mandatory: undefined,
     };
   if (analysis.regions)
     return middleFigure(
@@ -1710,9 +1950,7 @@ const texturedParts = (
       { parts: analysis.regions.parts, ...projection! },
       analysis.patches,
       budget,
-      'maxLod1Ratio' in lod && !('enforceLods' in lod)
-        ? lod1TriangleTarget(analysis.lod0TriCount, lod)
-        : budget,
+      'maxLod1Ratio' in lod ? lod : { maxLod1Ratio: lod.targetLod1Ratio },
       protectedBones,
       analysis.worlds,
     );
@@ -1720,6 +1958,7 @@ const texturedParts = (
   return {
     selected: new Map([...kept].map((id) => [id, document.scene.nodes[id]!])),
     clip: undefined,
+    mandatory: undefined,
   };
 };
 
@@ -1734,7 +1973,13 @@ export const buildModelLod1Document = (
   const protectedBones = collectProtectedBones(document, analysis.animated);
   if (analysis.anchors.size)
     for (const p of analysis.details) if (p.binding) protectedBones.add(p.binding);
-  const { selected, clip } = texturedParts(document, analysis, protectedBones, lod, projection);
+  const { selected, clip, mandatory } = texturedParts(
+    document,
+    analysis,
+    protectedBones,
+    lod,
+    projection,
+  );
   const kept = new Set(selected.keys());
   const flat = isVehicle(lod)
     ? new Map<string, string>()
@@ -1746,6 +1991,7 @@ export const buildModelLod1Document = (
   }
   return {
     clip,
+    mandatory,
     document: {
       ...document,
       scene: {
@@ -2660,7 +2906,10 @@ interface Solid extends ModelAabb {
 
 const solidParts = (
   a: LodAnalysis,
-  textured?: { owners: ReadonlySet<string>; frame: (node: LodPartNode) => string },
+  textured?: {
+    owners: ReadonlySet<string>;
+    frame: (node: LodPartNode) => string;
+  },
   groups?: Detail[][],
 ) => {
   const boxes: Solid[] = [];
