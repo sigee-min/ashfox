@@ -818,6 +818,7 @@ export class PostGbufferPass {
     rippleTime = 0,
   ): number {
     const renderer = this.renderer;
+    const { autoUpdate, needsUpdate } = renderer.shadowMap;
     const prevClearAlpha = renderer.getClearAlpha();
     renderer.getClearColor(this.clearColorTmp);
 
@@ -854,8 +855,12 @@ export class PostGbufferPass {
           try {
             renderer.setClearColor(0x000000, 0);
             renderer.clear(true, true, false);
+            // Surface proxies must never redraw shadows with their own cutout state.
+            renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
             renderer.render(scene, camera);
           } finally {
+            renderer.shadowMap.autoUpdate = autoUpdate;
+            renderer.shadowMap.needsUpdate = needsUpdate;
             renderer.setClearColor(this.clearColorTmp, prevClearAlpha);
           }
           return this.swappedMeshes.length;

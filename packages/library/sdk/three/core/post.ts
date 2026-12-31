@@ -238,31 +238,20 @@ export class AshfoxPostGraph {
       };
       const opaqueTex = ds.getTexture();
       if (useSsr && opaqueTex) {
-        const prevShadowAuto = this.renderer.shadowMap.autoUpdate;
-        const prevShadowNeeds = this.renderer.shadowMap.needsUpdate;
-        let prepass: ReturnType<PostPipeline['runWaterSsrPrepass']>;
-        try {
-          // ds.capture already refreshed shadow maps for this frame; G-buffer proxies must not overwrite them.
-          this.renderer.shadowMap.autoUpdate = false;
-          this.renderer.shadowMap.needsUpdate = false;
-          prepass = this.pipe.runWaterSsrPrepass(
-            scene,
-            camera,
-            this.tier,
-            width,
-            height,
-            this.savedCameraProj,
-            this.savedCameraInvProj,
-            ssrReset,
-            resetMotion,
-            opaqueTex,
-            options,
-            producers,
-          );
-        } finally {
-          this.renderer.shadowMap.autoUpdate = prevShadowAuto;
-          this.renderer.shadowMap.needsUpdate = prevShadowNeeds;
-        }
+        const prepass = this.pipe.runWaterSsrPrepass(
+          scene,
+          camera,
+          this.tier,
+          width,
+          height,
+          this.savedCameraProj,
+          this.savedCameraInvProj,
+          ssrReset,
+          resetMotion,
+          opaqueTex,
+          options,
+          producers,
+        );
         precomputedSsrSwaps = prepass.gbufferSwaps;
         handoff = { texture: prepass.texture, weight: options?.effectWeight ?? 1 };
       }
