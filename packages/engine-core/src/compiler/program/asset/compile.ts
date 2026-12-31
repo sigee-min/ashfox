@@ -40,7 +40,7 @@ import type {
 } from '../../../project/workspace/graph/visit';
 import { joinLogicalPath } from '../../../project/workspace/path';
 import { sha256Digest } from '../../../provenance/digest';
-import { placeComponentVolumes } from './componentVolumes';
+import { placeComponentVolumes, type HookedFile } from './componentVolumes';
 import { socketMetadata, spaceIssue } from './spaces';
 import { finalizeCompiledModel, lowerIndexedAssetGeometry } from './geometry';
 import { buildAssetHir } from './hir';
@@ -260,15 +260,15 @@ const readHooks = ({ source, identity }: WorkspaceCompilationFile) =>
   parseHooksSource(source, identity.path, { allowHostStatements: true }).unit;
 
 const indexHygieneReferences = (
-  closure: WorkspaceCompilationClosure,
+  files: readonly HookedFile[],
   hir: TypedAssetHir,
   { aliases }: HirReferences,
 ) => {
   const roots = new Set<string>();
   const armorMetas: ParsedArmorPieceMeta[] = [];
   const twoHanded = new Map<string, SourceSpan>();
-  for (const file of closure.files) {
-    const { unit, identity } = file;
+  for (const file of files) {
+    const { unit, identity, hooks } = file;
     const used = aliases.get(identity.key)!;
     const imports = hir.modules[identity.key]!.imports;
     for (const decl of unit.declarations)
@@ -286,7 +286,6 @@ const indexHygieneReferences = (
         if (target) roots.add(declarationKey(target, 'design', preset.design));
       }
     }
-    const hooks = readHooks(file);
     for (const alias of collectUsedHookAliases(hooks)) used.add(alias);
     collectEquipment(file, hooks.meta, armorMetas, twoHanded);
   }
@@ -347,11 +346,12 @@ const reportUnusedInFile = (
 
 const checkAssetHygiene = (
   closure: WorkspaceCompilationClosure,
+  files: readonly HookedFile[],
   hir: TypedAssetHir,
   references: HirReferences,
 ): readonly AssetDiagnostic[] => {
   const out: AssetDiagnostic[] = [];
-  const index = indexHygieneReferences(closure, hir, references);
+  const index = indexHygieneReferences(files, hir, references);
   for (const asset of Object.values(hir.assets)) {
     const span = index.twoHanded.get(asset.symbol.modulePath);
     if (!span) continue;
@@ -457,15 +457,12 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   });
   const hir = buildAssetHir(closure);
   if (!hir.ok) return failWith(hir.diagnostics);
-  const hygiene = checkAssetHygiene(closure, hir.hir, hir.references);
+  const files = closure.files.map((file) => ({ ...file, hooks: readHooks(file) }));
+  const hygiene = checkAssetHygiene(closure, files, hir.hir, hir.references);
   if (hygiene.length > 0) return failWith(hygiene);
   const instantiated = instantiateAsset(hir.hir);
   if (!instantiated.ok) return failWith(instantiated.diagnostics);
-  const volumes = placeComponentVolumes(
-    closure.files.map((file) => ({ ...file, hooks: readHooks(file) })),
-    hir.hir,
-    instantiated.ir,
-  );
+  const volumes = placeComponentVolumes(files, hir.hir, instantiated.ir);
   if (volumes.issues.length > 0) return failWith(volumes.issues);
   const textures = lowerAssetTextures(hir.hir, instantiated.ir);
   if (!textures.ok) return failWith(textures.diagnostics);

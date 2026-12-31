@@ -5,7 +5,6 @@ import {
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { join } from 'node:path';
-import { serialize } from 'node:v8';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { type BuildStage, generationFiles, withWorldDirectory } from './regionalFiles';
@@ -22,6 +21,7 @@ import { loadDomainBuildExecutor } from './domainEntries';
 import type { AssetBuildKind } from '../entries/table';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import { entrySelectorKey } from './planLayout';
+import { shareInput, type SharedInput } from './sharedInput';
 import { resolveUncachedSoundBuilds } from './soundCompile';
 import {
   assertNotAborted,
@@ -31,6 +31,7 @@ import {
 } from './workerPool';
 import type {
   PrepareStructures,
+  StructureWorkspace,
   DomainBuildExecutor,
   EntryWorkerTaskInput,
   NonWorldWorkerTaskInput,
@@ -335,9 +336,14 @@ const stageStructures = async (
   signal: AbortSignal,
   settings?: AshfoxSettingsOverride,
 ) => {
-  const paths = new Map<string, PlannedEntry>();
-  for (const entry of entries)
-    for (const path of entry.worldStructures ?? []) if (!paths.has(path)) paths.set(path, entry);
+  const paths = new Map<string, SharedInput>();
+  for (const entry of entries) {
+    const unsolved = entry.worldStructures?.filter((path) => !paths.has(path)) ?? [];
+    if (!unsolved.length) continue;
+    const source: StructureWorkspace = { ...entrySnapshot(entry), settings };
+    const workspace = shareInput(source);
+    for (const path of unsolved) paths.set(path, workspace);
+  }
   const products = new Map<string, string>();
   const tasks: PrepareStructures[] = [];
   const workers = resolveWorkerCount(paths.size);
@@ -361,18 +367,15 @@ const stageStructures = async (
     held = 0;
   };
   try {
-    for (const [path, entry] of paths) {
+    for (const [path, workspace] of paths) {
       assertNotAborted(signal);
       const task: PrepareStructures = {
         kind: 'prepare-structures',
-        settings,
         path,
         destination: join(root, String(products.size + tasks.length)),
-        configuration: entry.subConfigJson,
-        files: entry.files,
-        assetModules: entry.modules.assets(entry.files),
+        workspace,
       };
-      const input = serialize(task).length;
+      const input = workspace.bytes.byteLength;
       // Snapshot, decoded geometry and texture data, and the serialization buffer.
       if (tasks.length && (tasks.length === workers || held + input + 3 * peak > budget))
         await flush();
