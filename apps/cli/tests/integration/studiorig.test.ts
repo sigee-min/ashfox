@@ -221,41 +221,40 @@ test('render CLI arguments and preservePartNodes contract', async () => {
 // 3. Real Chrome WebGL2+Canvas2D model sheets: determinism, failure & remount.
 const BROWSER_MODEL_SHEETS = `
 import { waitForMeshoptEncoder } from '@ashfox/engine-core';
-import { capture, load } from '../../../../packages/render-core/src/observation/browser';
-import { DEFAULT_VIEW, type StudioOptions } from '../../../../packages/render-core/src/observation/contract';
-export async function run(p: { document: any; studio: any }) {
+import { capture, load } from './packages/render-core/src/observation/browser';
+import { captureStudio, DEFAULT_VIEW } from './packages/render-core/src/observation/contract';
+export async function run({ document, look }) {
   await waitForMeshoptEncoder();
-  load({ document: p.document, studio: p.studio });
-  const sheets: Record<string, { mime: string; data: string }> = {};
+  // Exercise the tiles without redrawing the lighting rig's sky and ground on every frame.
+  const view = { ...DEFAULT_VIEW, background: 'transparent', textures: false, width: 128, height: 96 } as const;
+  const payload = { document, studio: captureStudio(view, look) };
+  const captureSheet = (sheet: 'flipbook' | 'turnaround' | 'inspect') =>
+    capture({ ...view, sheet }, false);
+  load(payload);
   try {
-    for (const sheet of ['flipbook', 'turnaround', 'inspect'] as const) sheets[sheet] = await capture({ ...DEFAULT_VIEW, sheet, textures: false, width: 128, height: 96 }, false);
-    const repeat = await capture({ ...DEFAULT_VIEW, sheet: 'turnaround', textures: false, width: 128, height: 96 }, false);
+    const sheets: Record<string, { mime: string; data: string }> = {};
+    for (const sheet of ['flipbook', 'turnaround', 'inspect'] as const) sheets[sheet] = await captureSheet(sheet);
+    const repeat = await captureSheet('turnaround');
     load({});
     let emptyFailed = false;
-    try { await capture({ ...DEFAULT_VIEW, sheet: 'turnaround', width: 128, height: 96 }, false); } catch (e) { emptyFailed = /No renderable asset loaded/.test(String(e)); }
-    load({ document: p.document, studio: p.studio });
-    const remount = await capture({ ...DEFAULT_VIEW, sheet: 'turnaround', textures: false, width: 128, height: 96 }, false);
+    try { await captureSheet('turnaround'); } catch (e) { emptyFailed = /No renderable asset loaded/.test(String(e)); }
+    load(payload);
+    const remount = await captureSheet('turnaround');
     return { sheets, repeatData: repeat.data, emptyFailed, remountData: remount.data };
   } finally { load({}); }
 }
 `;
 
 test('model sheets render real WebGL2+Canvas2D tiles, deterministic PNGs, failure & remount', async () => {
-  const studio = {
-    look: presetLook('sunlit_voxel'),
-    quality: 'high',
-    backdrop: 'sky',
-  } as const;
   const res = await runBrowserModule<{
     sheets: Record<string, { mime: string; data: string }>;
     repeatData: string;
     emptyFailed: boolean;
     remountData: string;
-  }>(
-    BROWSER_MODEL_SHEETS,
-    { document: exportProject().document, studio },
-    path.resolve(__dirname, '../../../../packages/engine-core/tests/support'),
-  );
+  }>(BROWSER_MODEL_SHEETS, {
+    document: exportProject().document,
+    look: noon,
+  });
   assert.equal(res.emptyFailed, true);
   assert.equal(res.repeatData, res.sheets.turnaround!.data);
   assert.equal(res.remountData, res.sheets.turnaround!.data);
