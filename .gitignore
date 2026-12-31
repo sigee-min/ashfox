@@ -10,6 +10,17 @@ lerna-debug.log*
 .ashfox/
 .ashfox-cache/
 
+# Local build, capture and scratch output
+/target/
+/target-*/
+/packages/library/sdk/bevy/target/
+/captures/
+/tmp/
+/scratch/
+/.scratch/
+/test-results/
+/.metadata_never_index
+
 # Operating system and editor state
 .DS_Store
 Thumbs.db

@@ -3,24 +3,48 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { discoveredIds, shardUnits } from './ciInventory.mjs';
-import { requirements, tierInventory, uniqueAssignments } from './ciTiers.mjs';
+import { discoverUnits, shardUnits } from './ciInventory.mjs';
+import { assertTiers, requirements, uniqueAssignments } from './ciTiers.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { runPhase } from './ciTestJob.mjs';
 import tiers from '../config/ci-tiers.json' with { type: 'json' };
 import { runUnit } from './ciUnit.mjs';
 
-const units = ['fast', 'soak'].map((id) => ({ kind: 'engine', id }));
-const mapping = { soak: ['fast'] };
+const units = new Map(
+  Object.entries({ fast: 'engine', soak: 'engine', tool: 'cli', shot: 'capture' }).map(
+    ([id, kind]) => [id, { kind, id }],
+  ),
+);
+const valid = {
+  nightly: { soak: ['fast'], shot: ['tool'] },
+  heavy: ['fast'],
+  tools: { cli: ['tool', 'shot'] },
+  weights: { shot: 2 },
+};
+assertTiers(units, valid);
+for (const [section, value, message] of [
+  ['nightly', { soak: ['fast', 'fast'] }, /Missing scale case or contract: soak/],
+  ['nightly', { soak: [] }, /Missing scale case or contract: soak/],
+  ['nightly', { removed: ['fast'] }, /Missing scale case or contract: removed/],
+  ['nightly', { soak: ['missing'] }, /Missing standard contract: missing/],
+  ['nightly', { soak: ['shot'], shot: ['fast'] }, /Missing standard contract: shot/],
+  ['heavy', ['fast', 'fast'], /Invalid heavy/],
+  ['heavy', ['tool'], /Invalid heavy/],
+  ['tools', { cli: ['tool', 'tool'] }, /Invalid tool consumers: cli/],
+  ['tools', { cli: ['missing'] }, /Invalid tool consumers: cli/],
+  ['weights', [], /Invalid shard weights/],
+  ['weights', { missing: 2 }, /Invalid shard weight: missing/],
+  ['weights', { fast: 0 }, /Invalid shard weight: fast/],
+])
+  assert.throws(() => assertTiers(units, { ...valid, [section]: value }), message);
 assert.throws(
   () => uniqueAssignments('{"nightly":{"a":["smoke"],"a":["different"]}}'),
   /Duplicate tier/,
 );
-assert.throws(() => tierInventory(units, false, { soak: ['fast', 'fast'] }), /Missing scale/);
 const members = (tier) => {
   const { engine, cli, capture } = shardUnits('1/1', tier);
-  return new Set([...engine, ...cli, ...capture.map((id) => '#' + id)]);
+  return new Set([...engine, ...cli, ...capture]);
 };
 const standard = members('standard');
 const nightly = members('nightly');
@@ -49,16 +73,10 @@ try {
     requirements({ engine: [], cli: ['apps/cli/tests/new/newTool.test.ts'], capture: [] }),
     { native: false, cli: false, chrome: false },
   );
-  const discovered = discoveredIds(root, {}).map((id) => ({ kind: 'engine', id }));
-  assert.deepEqual(tierInventory(discovered, false, {}), [{ kind: 'engine', id: file }]);
+  assert.deepEqual([...discoverUnits(root, {}).values()], [{ kind: 'engine', id: file }]);
+  assert.throws(() => discoverUnits(root, { [file]: 'x.test.ts' }), /Duplicate discovered unit/);
 } finally {
   rmSync(root, { recursive: true, force: true });
-}
-assert.throws(() => tierInventory(units, false, { soak: ['missing'] }), /Missing standard/);
-assert.throws(() => tierInventory(units, false, { removed: ['fast'] }), /Missing scale/);
-for (const nightly of [false, true]) {
-  const inventory = tierInventory(units, nightly, mapping);
-  assert.deepEqual(inventory, nightly ? units : [units[0]]);
 }
 
 const dir = mkdtempSync(path.join(tmpdir(), 'deadline-'));
