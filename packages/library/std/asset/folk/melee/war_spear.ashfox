@@ -32,11 +32,11 @@ model war_spear {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube butt { at = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.war_spear_butt; }
-        cube haft { at = (-0.5u, 2u, -0.5u); size = (1u, 13u, 1u); surface = skin.war_spear_haft; }
-        cube socket { at = (-1u, 15u, -1u); size = (2u, 2u, 2u); surface = skin.war_spear_socket; }
-        cube head { at = (-1.5u, 17u, -0.5u); size = (3u, 3u, 1u); surface = skin.war_spear_head; }
-        cube tip { at = (-0.5u, 20u, -0.5u); size = (1u, 2u, 1u); surface = skin.war_spear_tip; }
+        cube butt { at = (-1u, -1.5u, -1u); size = (2u, 2u, 2u); surface = skin.war_spear_butt; }
+        cube haft { at = (-0.5u, 0.5u, -0.5u); size = (1u, 13u, 1u); surface = skin.war_spear_haft; }
+        cube socket { at = (-1u, 13.5u, -1u); size = (2u, 2u, 2u); surface = skin.war_spear_socket; }
+        cube head { at = (-1.5u, 15.5u, -0.5u); size = (3u, 3u, 1u); surface = skin.war_spear_head; }
+        cube tip { at = (-0.5u, 18.5u, -0.5u); size = (1u, 2u, 1u); surface = skin.war_spear_tip; }
       }
     }
   }

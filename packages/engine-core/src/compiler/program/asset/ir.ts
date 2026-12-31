@@ -810,6 +810,8 @@ export type InstantiatedAssetIr = Readonly<{
   }>;
   skeleton: AssetSymbolId;
   providers: ReadonlyMap<string, TypedRigSocket>;
+  /** Skeleton binds with each held joint seated on its grasp. */
+  binds: Readonly<Record<string, AssetExactFrame>>;
   boneLayouts: ReadonlyMap<string, AssetExactFrame>;
   instances: readonly InstantiatedComponentInstance[];
   surfaces: readonly InstantiatedSurfaceBinding[];

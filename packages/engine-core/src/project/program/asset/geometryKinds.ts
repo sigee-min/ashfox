@@ -21,6 +21,7 @@ const pivoted = { ...transform, pivot: 'vec3<unit>' } as const;
 const solid = {
   ...pivoted,
   offset: 'vec3<unit>',
+  grasp: 'bool',
   grip_contact: 'bool',
   size: 'vec3<unit>',
   inflate: 'unit',

@@ -108,7 +108,7 @@ model villager {
         cube cuff_l { at = (-7u, 14u, -2u); size = (3u, 2u, 4u); surface = paint.linen_3x2x4; }
       }
       bone left_hand {
-        cube hand_l { at = (-7u, 11u, -1u); size = (3u, 3u, 3u); surface = paint.skin_3x3x3; }
+        cube hand_l { grasp = true; at = (-7u, 11u, -1u); size = (3u, 3u, 3u); surface = paint.skin_3x3x3; }
         cube thumb_l { at = (-6u, 12u, -2u); size = (2u, 1u, 1u); surface = paint.skin_2x1x1; }
       }
       bone left_foot {
@@ -124,7 +124,7 @@ model villager {
         cube cuff_r { at = (4u, 14u, -2u); size = (3u, 2u, 4u); surface = paint.linen_3x2x4; }
       }
       bone right_hand {
-        cube hand_r { at = (4u, 11u, -1u); size = (3u, 3u, 3u); surface = paint.skin_3x3x3; }
+        cube hand_r { grasp = true; at = (4u, 11u, -1u); size = (3u, 3u, 3u); surface = paint.skin_3x3x3; }
         cube thumb_r { at = (4u, 12u, -2u); size = (2u, 1u, 1u); surface = paint.skin_2x1x1; }
       }
       bone right_foot {

@@ -31,16 +31,16 @@ model pickaxe {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube shaft { at = (-0.5u, 0, -0.5u); size = (1u, 14u, 1u); surface = skin.shaft; }
-        cube collar { at = (-1u, 14u, -1u); size = (2u, 2u, 2u); surface = skin.collar; }
-        cube head { at = (-1u, 16u, -3u); size = (2u, 3u, 6u); surface = skin.head; }
-        cube tooth { at = (-0.5u, 15u, -5u); size = (1u, 2u, 2u); surface = skin.tooth; }
-        cube spur { at = (-0.5u, 15u, 3u); size = (1u, 2u, 2u); surface = skin.spur; }
+        cube shaft { at = (-0.5u, -1.5u, -0.5u); size = (1u, 14u, 1u); surface = skin.shaft; }
+        cube collar { at = (-1u, 12.5u, -1u); size = (2u, 2u, 2u); surface = skin.collar; }
+        cube head { at = (-1u, 14.5u, -3u); size = (2u, 3u, 6u); surface = skin.head; }
+        cube tooth { at = (-0.5u, 13.5u, -5u); size = (1u, 2u, 2u); surface = skin.tooth; }
+        cube spur { at = (-0.5u, 13.5u, 3u); size = (1u, 2u, 2u); surface = skin.spur; }
       }
     }
   }
 
   settings { density = 16; forward = north; profile = prop; }
-  skeleton = arms.GreatswordSkeleton;
+  skeleton = arms.HaftSkeleton;
   use item : Pickaxe { frame = arms.TwoHandRig; skin = Tempered; }
 }

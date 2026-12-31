@@ -463,6 +463,77 @@ registerTest(
       const hand = result.socket(mounts.find((s) => s.id === 'off_hand')!).pos;
       assert.ok(hand.every((x, i) => Math.abs(x - point[i]!) < 1e-6));
     }
+    {
+      // A body's own palm seats both sockets and the baked staff on the standard Biped joints.
+      const palm = (side: string, x: number) => `bone ${side}_hand { cube palm_${side} {
+        grasp = true; at = (${x}u, 9.75u, -1.25u); size = (2u, 2u, 2u); inflate = 0.25u;
+        surface = skin.plate; } }`;
+      const charts = ['shaft', 'wrap', 'ferrule', 'cradle', 'orb', 'ring']
+        .map((id) => `chart ${id} { layout = box; fill = steel; }`)
+        .join(' ');
+      const body = armorPieceSource('', '', 0)
+        .replace(
+          /component Shell[\s\S]*(?=settings)/,
+          `component Palms {
+          requires rig rig: biped.BipedRig; requires surface skin: PieceSurface;
+          bind bone left_hand to rig.left_hand; bind bone right_hand to rig.right_hand;
+          geometry { ${palm('left', -6.25)} ${palm('right', 4.75)} } }
+        surface rod_skin: staff.MageStaffSurface { material = double; texture atlas {
+          density = 2; background = steel; background_alpha = 255;
+          palette { steel = (#606a78, #8c98a8, #c4d0df); } ${charts} } }`,
+        )
+        .replace('profile = prop', 'profile = creature')
+        .replace('import "std/model/armor/slots" as armor_slots;', '')
+        .replace(
+          /skeleton = armor_slots[\s\S]*/,
+          `skeleton = biped.BipedSkeleton;
+          motions = [onehand_idle = m1.onehand_idle];
+          use body : Palms { rig = biped.BipedRig; skin = plate_skin; }
+          use rod : staff.ChannelStaff { frame = biped.BipedRig; skin = rod_skin; } }`,
+        )
+        .replace(
+          'import "std/model/grain" as grains;',
+          `$& import "std/model/rig/biped" as biped;
+          import "std/model/weapon/staff" as staff;
+          import "std/model/motion/humanoid/onehand_melee" as m1;`,
+        );
+      const [own] = compileActors({ test_piece: body });
+      const { gltf, bytes } = await exportModelProductToGlb(own!);
+      const seat = (name: string) =>
+        gltf.nodes.find((n) => n.name === name)!.translation!.map((v) => v * 16);
+      assert.deepEqual(seat('weapon'), [0.25, -1.25, -0.25]);
+      assert.deepEqual(seat('anchor_off_hand'), [-0.25, -1.25, -0.25]);
+      const weapon = gltf.nodes.findIndex((n) => n.name === 'weapon');
+      // The held joint only rotates, so what crosses its origin at rest does so in every clip.
+      const turned = gltf.animations![0]!.channels.filter((c) => c.target.node === weapon);
+      assert.deepEqual(
+        turned.map((c) => c.target.path),
+        ['rotation'],
+      );
+      const [blade] = compileActors({
+        greatblade: loadStdLibsCached().get('std/asset/folk/melee/greatblade')!,
+      });
+      const points = (glb: Uint8Array) => {
+        const { doc, bin } = parseGlb(glb);
+        const tier = doc.nodes.find((n) => n.extras?.ashfoxTier === 0)!;
+        return doc.meshes[tier.mesh!]!.primitives.flatMap((_, i) => {
+          const p = decodePrimitive(doc, bin, tier, i).positions;
+          return Array.from({ length: p.length / 3 }, (_, v) =>
+            [0, 1, 2].map((k) => p[3 * v + k]! * 16),
+          );
+        });
+      };
+      // Staff shaft and grip run along Z through the right palm middle (5.75, 10.75).
+      const rod = points(bytes).filter((p) => p[2]! > 2);
+      for (const [axis, mid] of [5.75, 10.75].entries()) {
+        const side = rod.map((p) => p[axis]!);
+        assert.ok(Math.min(...side) < mid && Math.max(...side) > mid);
+      }
+      // The guard of a socketed blade rests on the upper face of a 3u fist at the origin.
+      const guard = points((await exportModelProductToGlb(blade!)).bytes);
+      const quillon = guard.filter((p) => Math.abs(p[0]!) > 3);
+      assert.ok(Math.abs(Math.min(...quillon.map((p) => p[1]!)) - 1.5) < 1e-3);
+    }
     assert.deepEqual(readGlbAshfoxMeta(footman.bytes).rig, footmanRig);
     await validateGlb(footman.bytes, 'bipedskeleton', {
       ...SELF_CONTAINED_GLB_OPTIONS,

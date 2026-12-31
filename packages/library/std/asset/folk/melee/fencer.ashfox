@@ -47,19 +47,19 @@ model fencer {
     bind bone shield_arm to frame.left_hand;
     geometry {
       bone sword {
-        cube haft { at = (5u, 10u, -2.5u); size = (1u, 1u, 5u); surface = skin.haft; }
-        cube quillon { at = (3.5u, 10u, -3.5u); size = (5u, 1u, 1u); surface = skin.rail; }
-        cube knuckle { at = (7.5u, 10u, -2.5u); size = (1u, 1u, 5u); surface = skin.bow; }
-        cube heel { at = (3.5u, 10u, 2.5u); size = (5u, 1u, 1u); surface = skin.rail; }
-        cube spine { at = (4.5u, 10u, -12.5u); size = (1u, 1u, 9u); surface = skin.spine; }
-        cube edge { at = (5.5u, 10u, -12.5u); size = (1u, 1u, 9u); surface = skin.bevel; }
-        cube point { at = (5u, 10u, -14.5u); size = (1u, 1u, 2u); surface = skin.point; }
+        cube haft { at = (5u, 10u, -2u); size = (1u, 1u, 5u); surface = skin.haft; }
+        cube quillon { at = (3.5u, 10u, -3u); size = (5u, 1u, 1u); surface = skin.rail; }
+        cube knuckle { at = (7.5u, 10u, -2u); size = (1u, 1u, 5u); surface = skin.bow; }
+        cube heel { at = (3.5u, 10u, 3u); size = (5u, 1u, 1u); surface = skin.rail; }
+        cube spine { at = (4.5u, 10u, -12u); size = (1u, 1u, 9u); surface = skin.spine; }
+        cube edge { at = (5.5u, 10u, -12u); size = (1u, 1u, 9u); surface = skin.bevel; }
+        cube point { at = (5u, 10u, -14u); size = (1u, 1u, 2u); surface = skin.point; }
       }
       bone shield_arm {
-        cube handle { at = (-6u, 9.5u, -2.5u); size = (1u, 1u, 5u); surface = skin.haft; }
-        cube rim { at = (-9u, 8.5u, -3.5u); size = (7u, 1u, 7u); surface = skin.rim; }
-        cube field { at = (-8u, 7.5u, -2.5u); size = (5u, 1u, 5u); surface = skin.field; }
-        cube boss { at = (-7u, 6.5u, -1.5u); size = (3u, 1u, 3u); surface = skin.boss; }
+        cube handle { at = (-6u, 11.2u, -2.5u); size = (1u, 1u, 5u); surface = skin.haft; }
+        cube rim { at = (-9u, 10.2u, -3.5u); size = (7u, 1u, 7u); surface = skin.rim; }
+        cube field { at = (-8u, 9.2u, -2.5u); size = (5u, 1u, 5u); surface = skin.field; }
+        cube boss { at = (-7u, 8.2u, -1.5u); size = (3u, 1u, 3u); surface = skin.boss; }
       }
     }
   }

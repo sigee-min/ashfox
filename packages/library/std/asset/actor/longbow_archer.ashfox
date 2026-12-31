@@ -26,11 +26,11 @@ model longbow_archer {
     bind bone gear to frame.left_hand;
     geometry {
       bone gear {
-        cube grip { at = (-7u, 7.5u, -2.4u); size = (1u, 6u, 1u); surface = skin.leather_1x6x1; }
-        cube top { at = (-7u, 13.5u, -2.4u); size = (1u, 6u, 1u); surface = skin.wood_1x6x1; }
-        cube base { at = (-7u, 1.5u, -2.4u); size = (1u, 6u, 1u); surface = skin.wood_1x6x1; }
-        cube tip_t { at = (-7u, 19.5u, -2.4u); size = (1u, 1u, 3u); surface = skin.guard_1x1x3; }
-        cube tip_b { at = (-7u, 0.5u, -2.4u); size = (1u, 1u, 3u); surface = skin.guard_1x1x3; }
+        cube grip { at = (-6.1u, 8.7u, -0.6u); size = (1u, 6u, 1u); surface = skin.leather_1x6x1; }
+        cube top { at = (-6.1u, 14.7u, -0.6u); size = (1u, 6u, 1u); surface = skin.wood_1x6x1; }
+        cube base { at = (-6.1u, 2.7u, -0.6u); size = (1u, 6u, 1u); surface = skin.wood_1x6x1; }
+        cube tip_t { at = (-6.1u, 20.7u, -0.6u); size = (1u, 1u, 3u); surface = skin.guard_1x1x3; }
+        cube tip_b { at = (-6.1u, 1.7u, -0.6u); size = (1u, 1u, 3u); surface = skin.guard_1x1x3; }
       }
     }
   }
