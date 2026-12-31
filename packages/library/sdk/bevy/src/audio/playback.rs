@@ -9,7 +9,7 @@ use crate::foundation::regional::{
 };
 use crate::gameplay::entities::EntityTick;
 use crate::{AshfoxAnimationCue, AshfoxGameManifest, CueKind};
-use ashfox_bevy_foundation::GameAssetEntry;
+use ashfox_bevy_foundation::{AshfoxSoundSet, GameAssetEntry, configure_ashfox_sets};
 use bevy::{
     asset::LoadState,
     audio::{AddAudioSource, AudioPlugin, DefaultSpatialScale},
@@ -47,11 +47,23 @@ impl Plugin for AshfoxAudioPlugin {
                 }
             },
         );
+        configure_ashfox_sets(app);
         #[cfg(feature = "client")]
-        app.add_systems(Last, bind_beds.after(sample_room).before(advance));
+        app.add_systems(
+            PostUpdate,
+            bind_beds
+                .in_set(AshfoxSoundSet::Intake)
+                .after(sample_room)
+                .before(advance),
+        );
         app.init_resource::<EntityTick>()
             .add_observer(cue)
-            .add_systems(Last, (sample_room, advance, admit, mix).chain());
+            .add_systems(
+                PostUpdate,
+                (sample_room, advance, admit, mix)
+                    .chain()
+                    .in_set(AshfoxSoundSet::Intake),
+            );
     }
 }
 

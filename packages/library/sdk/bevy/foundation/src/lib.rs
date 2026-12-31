@@ -16,6 +16,7 @@ pub mod regional;
 use bevy::app::App;
 use bevy::ecs::schedule::{ApplyDeferred, IntoScheduleConfigs, SystemSet};
 use bevy::state::state::States;
+use bevy::transform::{TransformSystems, systems};
 use core::fmt;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -62,6 +63,16 @@ pub enum AshfoxSet {
     SocketSync,
 }
 
+/// Inside [`TransformSystems::Propagate`], so before Bevy's private audio pass. A sound starts
+/// this frame if requested before [`Self::Intake`], else in the next one.
+#[derive(Debug, Hash, PartialEq, Eq, Clone, Copy, SystemSet)]
+pub enum AshfoxSoundSet {
+    /// Producers that need this frame's final transforms.
+    Request,
+    /// Admits and mixes. Audio players are committed before Bevy's audio pass.
+    Intake,
+}
+
 /// Top-level world lifecycle phase for [`bevy::state::state_scoped::DespawnOnExit`] cleanup.
 #[derive(States, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum AshfoxWorldPhase {
@@ -77,7 +88,15 @@ pub enum AshfoxWorldPhase {
 ///
 /// Safe to call from multiple Ashfox plugins; duplicate chain edges are idempotent in Bevy.
 pub fn configure_ashfox_sets(app: &mut App) {
-    use bevy::app::Update;
+    use bevy::app::{PostUpdate, Update};
+    app.configure_sets(
+        PostUpdate,
+        (AshfoxSoundSet::Request, AshfoxSoundSet::Intake)
+            .chain()
+            .in_set(TransformSystems::Propagate)
+            .after(systems::propagate_parent_transforms)
+            .after(systems::sync_simple_transforms),
+    );
     app.configure_sets(
         Update,
         (

@@ -97,7 +97,7 @@ type RegionalView<'w> = (
     Res<'w, crate::regional::AshfoxRegionalGround>,
 );
 
-/// Sample after propagation, before metering and the listener mix.
+/// Sample after propagation, before metering and the sound intake.
 pub(crate) fn observe(
     (state, look, ground): RegionalView,
     spatial: Option<Res<SpatialWorld>>,
