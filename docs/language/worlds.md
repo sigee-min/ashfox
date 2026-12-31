@@ -286,7 +286,7 @@ a weak contribution from scattering individual blocks across a dominant surface.
 Exact ties follow the domain and then source name order.
 
 - Use `boundary = polygon` for straight segments or `boundary = spline` for a closed
-  Catmull–Rom curve. Give 3 to 64 paired local X and Z controls in blocks, clockwise
+  Catmull–Rom curve. Give 3 to 256 paired local X and Z controls in blocks, clockwise
   with north at the top and positive Z south. Omit the repeated endpoint. Keep the
   entire curve inside `size`. The ring cannot cross or touch itself. A column joins
   the source when its centre lies inside. Set `runoff = dry` on a surface source to

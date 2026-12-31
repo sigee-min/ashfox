@@ -558,7 +558,10 @@ function resolveBoundary(fields: Record<string, unknown>, fail: DiagSink, span: 
     back = -Math.floor(d / 2);
   if (
     typeof ring === 'string' ||
-    ring.some((p) => p.x < left || p.x > left + w || p.z < back || p.z > back + d)
+    ring.bounds.minX < left ||
+    ring.bounds.maxX > left + w ||
+    ring.bounds.minZ < back ||
+    ring.bounds.maxZ > back + d
   ) {
     const reason = typeof ring === 'string' ? ring : 'extends outside the source';
     return fail(

@@ -4,7 +4,7 @@
  * finite bank halo, and bounded node summary (<= MAX_NODE_DIM per axis).
  */
 
-import type { segmentBounds } from '../../../math/terrainMask';
+import type { closedRing, segmentBounds } from '../../../math/terrainMask';
 
 export const REGION_TILE_METERS = 64;
 export const MAX_NODE_DIM = 257;
@@ -57,7 +57,7 @@ export interface LandformProfile {
   readonly reposeTicks: number;
   readonly resistance: number;
   readonly erosion: number;
-  readonly bins: ReturnType<typeof segmentBounds>;
+  readonly bounds: ReturnType<typeof segmentBounds>;
   readonly axis: readonly {
     x: number;
     z: number;
@@ -69,8 +69,7 @@ export interface LandformProfile {
 }
 
 export interface TerrainSource {
-  readonly bins: ReturnType<typeof segmentBounds>;
-  readonly ring: readonly SignedCell[];
+  readonly ring: ReturnType<typeof closedRing>;
   readonly dry: boolean;
   readonly preset: NormalizedTerrain;
   readonly x: number;

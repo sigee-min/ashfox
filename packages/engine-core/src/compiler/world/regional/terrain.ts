@@ -3,7 +3,7 @@
  * tile by tile. The datum and `at` of the terrain are applied here, once: X and Z stay counted
  * from the terrain centre, and world-framed coordinates are shifted by `offsetX` and `offsetZ`.
  */
-import { segmentBounds } from '../../../math/terrainMask';
+import { closedRing, segmentBounds } from '../../../math/terrainMask';
 import { terrainAxis } from '../../../math/terrainAxis';
 import type { LandformProfile, TerrainSource } from '../regions/types';
 import type { WorldIntent, WorldBlockIntent } from '../../../project/world/intent';
@@ -96,35 +96,7 @@ function profileOf(block: Terrain, bm: number): LandformProfile {
       : { coverTicks: 4, reposeTicks: 1, resistance: 0.5 }),
     erosion: block.erosion ?? 0,
     axis,
-    bins: segmentBounds(axis),
-  };
-}
-
-function footprint(
-  block: Terrain,
-  x: number,
-  z: number,
-  minX: number,
-  minZ: number,
-  maxX: number,
-  maxZ: number,
-) {
-  const ring = block.ring?.map((p) => ({ x: p.x + x, z: p.z + z })) ?? [
-    { x: minX, z: minZ },
-    { x: maxX, z: minZ },
-    { x: maxX, z: maxZ },
-    { x: minX, z: maxZ },
-  ];
-  ring.push(ring[0]!);
-  const xs = ring.map((p) => p.x),
-    zs = ring.map((p) => p.z);
-  return {
-    ring,
-    bins: segmentBounds(ring),
-    minX: Math.floor(Math.min(...xs)),
-    maxX: Math.ceil(Math.max(...xs)),
-    minZ: Math.floor(Math.min(...zs)),
-    maxZ: Math.ceil(Math.max(...zs)),
+    bounds: segmentBounds(axis),
   };
 }
 
@@ -136,14 +108,27 @@ function sourceOf(
 ): TerrainSource {
   const x = block.at![0] - (domain.at?.[0] ?? 0),
     z = block.at![2] - (domain.at?.[2] ?? 0);
-  const minX = x - Math.floor(block.size[0] / 2),
-    minZ = z - Math.floor(block.size[1] / 2);
+  const minX = -Math.floor(block.size[0] / 2),
+    minZ = -Math.floor(block.size[1] / 2);
   const maxX = minX + block.size[0],
     maxZ = minZ + block.size[1];
   const left = -Math.floor(domain.size[0] / 2),
     back = -Math.floor(domain.size[1] / 2);
-  if (minX < left || minZ < back || maxX > left + domain.size[0] || maxZ > back + domain.size[1])
+  if (
+    x + minX < left ||
+    z + minZ < back ||
+    x + maxX > left + domain.size[0] ||
+    z + maxZ > back + domain.size[1]
+  )
     failSource(block, 'Terrain source extends outside the world domain.');
+  const ring =
+    block.ring ??
+    closedRing([
+      { x: minX, z: minZ },
+      { x: maxX, z: minZ },
+      { x: maxX, z: maxZ },
+      { x: minX, z: maxZ },
+    ]);
   const spec = presetOf(block, packs, bm);
   const preset = normalizeTerrain({
     ...spec,
@@ -158,7 +143,11 @@ function sourceOf(
     preset,
     x,
     z,
-    ...footprint(block, x, z, minX, minZ, maxX, maxZ),
+    ring,
+    minX: Math.floor(x + ring.bounds.minX),
+    maxX: Math.ceil(x + ring.bounds.maxX),
+    minZ: Math.floor(z + ring.bounds.minZ),
+    maxZ: Math.ceil(z + ring.bounds.maxZ),
     dry: block.runoff === 'dry',
     weight: (block.weight ?? 1) * 2 ** block.priority!,
     transition: block.transition ?? 0,
