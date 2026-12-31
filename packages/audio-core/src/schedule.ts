@@ -3,6 +3,7 @@ import { frame } from './curve';
 import { streams, type Domain } from './random';
 
 export interface Event {
+  readonly layer?: SoundRecipe['sequences'][number]['layer'];
   readonly voice: SoundVoice;
   readonly start: number;
   readonly frames: number;
@@ -38,6 +39,7 @@ const buildScheduledEvent = (
   const durR = vary.duration ?? [1, 1];
   const period = sequence.repeat?.period ?? 0;
   return {
+    layer: sequence.layer,
     voice: voices.get(step.voice)!,
     start: frame(sequence.start + iteration * period + step.at + sample(timing, 'timing')),
     frames: frame(step.duration * sample(durR, 'duration')),

@@ -3,6 +3,7 @@ import {
   SoundSyntaxError,
   compileSoundSource,
   compileSoundRecipe,
+  prepareSoundRecipe,
   parseSoundUnit,
   resolveCrossModuleSoundDesigns,
 } from '../../src';
@@ -44,6 +45,21 @@ assert.deepEqual(
   effect(contact).map((p) => p.wav),
   explicit.map((p) => p.wav),
 );
+const grouped = prepareSoundRecipe({
+  ...fixture(),
+  sequences: [{ ...fixture().sequences[0], layer: 'body' }],
+  output: { gainDb: 0, peakDb: -1, targetLufs: -14, limit: true },
+});
+const ordinary = grouped.compile('tone');
+let captures = 0;
+for (const product of ordinary) {
+  const variant = product.variant;
+  const capture = () => ++captures;
+  assert.throws(() => grouped.compile('tone', { variant: 'missing', capture }), /variant/);
+  assert.deepEqual(grouped.compile('tone', { variant, capture }), [product]);
+}
+assert.equal(captures, ordinary.length);
+assert.deepEqual(grouped.compile('tone'), ordinary);
 const motion = 'whoosh { duration = 150ms; }';
 const solid = 'material = metal; bank = steel; body { duration = 300ms; }';
 assert.deepEqual(effect(motion + solid + contact), effect(contact + solid + motion));

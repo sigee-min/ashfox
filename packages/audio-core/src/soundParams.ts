@@ -1,3 +1,4 @@
+import { recipeSeed } from './validate';
 import { isSoundDecimal, roundedScalar, type SoundScalar } from './scalar';
 import { type SoundParser, readNumberAndUnit } from './sourceBlock';
 import { convertUnitValue, isParamRef, type ParamValue, type UnitDim } from './soundUnits';
@@ -103,12 +104,17 @@ export const applySoundDefaults = (
   body: Record<string, unknown>,
   params: Readonly<Record<string, SoundParameter>>,
   fail: (msg: string) => never,
+  seedOverride?: number,
 ) => {
   const r = { ...(resolveParamValue(body, params, fail) as Record<string, unknown>) };
   r.sample_rate ??= 48000;
   r.channels ??= 2;
   r.playback ??= { kind: 'oneshot' };
   r.playback = withLoopCrossfade(r.playback);
+  if (seedOverride !== undefined) {
+    recipeSeed(r.seed);
+    r.seed = seedOverride;
+  }
   const seed = roundedScalar(r.seed);
   if (r.variants === undefined && typeof seed === 'number') {
     const s = seed >>> 0;

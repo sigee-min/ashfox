@@ -120,6 +120,8 @@ export const number = (
   integer = false,
 ): number => roundedScalar(scalar(value, min, max, path, integer));
 
+export const recipeSeed = (value: unknown) => number(value, 1, 0xffffffff, 'recipe.seed', true);
+
 export const bool = (value: unknown, path: string): boolean => {
   if (typeof value !== 'boolean') return fail(path, `expected boolean; received ${String(value)}`);
   return value;

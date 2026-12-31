@@ -32,6 +32,7 @@ import {
   id,
   list,
   number,
+  recipeSeed,
   ordered,
   scalar,
 } from './validate';
@@ -303,7 +304,7 @@ export const readRecipeWithBudget = (
     root.channels === undefined
       ? 2
       : (number(root.channels, 1, 2, 'recipe.channels', true) as 1 | 2);
-  const seed = number(root.seed, 1, 0xffffffff, 'recipe.seed', true);
+  const seed = recipeSeed(root.seed);
   const space = readSpace(root.space);
   const voiceIds = new Set<string>();
   const rawVoices = list(root.voices, 1, 16, 'recipe.voices');

@@ -96,6 +96,15 @@ export const CLI_USAGE = Object.freeze({
       '--input-json': { ...SOURCE_OPTIONS['--input-json'], parse: 'b*' },
     },
   },
+  sound: {
+    synopsis: 'preview <recipe> --variant <id> --seed <n> --out <dir>',
+    summary: 'Write aligned sfx layers before shared space and mastering, plus the production mix',
+    options: {
+      '--variant': { parse: 's', help: ['Declared variant', '<id>'] },
+      '--seed': { parse: 's', help: ['Recipe seed', '<n>'] },
+      '--out': { parse: 's', help: ['Preview directory outside the source tree', '<dir>'] },
+    },
+  },
   bake: {
     synopsis: '<model> <options>',
     summary: 'Bake an authored model clip into a directional game sprite atlas',

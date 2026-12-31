@@ -22,7 +22,7 @@ export {
 export { checkSnapshot } from './bundle/compile';
 export { threeRuntimeFiles } from './bundle/sdk';
 export { verifyBundle, verifyCurrent, type VerifyBundleOptions } from './node/verify';
-export { publishBundle, withOutputLocks } from './node/publish';
+export { publishBundle, publishSoundPreview, withOutputLocks } from './node/publish';
 export type { Snapshot, CompiledBundle, FailureDiagnostic } from './bundle/contract';
 
 export { checkNodeSnapshot } from './node/compile';

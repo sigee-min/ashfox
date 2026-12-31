@@ -123,6 +123,21 @@ const buildCli = (output = distOutPath, version = productVersion) => {
     write: false,
     minify: true,
   });
+  // Keep the installed file self-contained. Parse the SDK and browser payloads only
+  // on first access, so source-only commands never initialize them.
+  const assets = {
+    ASHFOX_OBSERVER_BUNDLE: observerBundle(),
+    ASHFOX_DEV_VIEWER_BUNDLE: devViewer.outputFiles[0].text,
+    ASHFOX_SDK_LIBRARY: loadPublishedLibraryBundle(repoRoot),
+  };
+  const loaders = Object.entries(assets).map(([key, value]) => {
+    const bytes = zlib.deflateRawSync(JSON.stringify(value)).toString('base64');
+    return `get ${key}() {
+      const value = JSON.parse(require('node:zlib').inflateRawSync(Buffer.from('${bytes}', 'base64')));
+      Object.defineProperty(this, '${key}', {value});
+      return value;
+    }`;
+  });
   const tempOutPath = `${output}.tmp.${process.pid}`;
   fs.mkdirSync(path.dirname(output), { recursive: true });
   esbuild.buildSync({
@@ -137,9 +152,7 @@ const buildCli = (output = distOutPath, version = productVersion) => {
       ...Object.fromEntries(
         Object.entries(commandGlobals(version)).map(([key, value]) => [key, JSON.stringify(value)]),
       ),
-      ASHFOX_OBSERVER_BUNDLE: JSON.stringify(observerBundle()),
-      ASHFOX_DEV_VIEWER_BUNDLE: JSON.stringify(devViewer.outputFiles[0].text),
-      ASHFOX_SDK_LIBRARY: JSON.stringify(loadPublishedLibraryBundle(repoRoot)),
+      ...Object.fromEntries(Object.keys(assets).map((key) => [key, '__ashfoxAssets.' + key])),
       ASHFOX_LOAD_KTX2_ENCODER: '__ashfoxLoadKtx2Encoder',
       ASHFOX_LOAD_VOXEL_MODULE: '__ashfoxLoadVoxelModule',
       ASHFOX_LOAD_THREE_TRANSCODER: '__ashfoxLoadThreeTranscoder',
@@ -147,7 +160,8 @@ const buildCli = (output = distOutPath, version = productVersion) => {
     banner: {
       js:
         `#!/usr/bin/env node\n/*\n${ktx2.notice.replaceAll('*/', '* /')}\n*/\n` +
-        `const __ashfoxLoadVoxelModule = () => require('node:zlib').inflateRawSync(new Uint8Array([${zlib.deflateRawSync(voxel).join(',')}]));\n` +
+        `const __ashfoxAssets = {${loaders.join(',')}};\n` +
+        `const __ashfoxLoadVoxelModule = () => require('node:zlib').inflateRawSync(Buffer.from('${zlib.deflateRawSync(voxel).toString('base64')}', 'base64'));\n` +
         `const __ashfoxLoadKtx2Encoder = ${ktx2.lazyLoaderExpr};\n` +
         `const __ashfoxLoadThreeTranscoder = ${ktx2.lazyTranscoderExpr};\n`,
     },
