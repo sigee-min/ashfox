@@ -302,7 +302,7 @@ Exact ties follow the domain and then source name order.
   catchment length, then stays at the mouth width. Channels occupy whole cells. Bends
   and joining channels can widen a measured cross-section. Channels curve within the
   space between drainage routes. Banks vary along the curve and open at the sea.
-  Junctions, outlets and mouths stay on their drainage nodes.
+  These widths apply to automatically routed streams.
 - `profile = spine` has a pointed crest and quadratic flanks. Join axes on overlapping
   sources for spurs and use negative relief for valley cuts. For `profile = scarp`,
   `width` spans the toe to the crest. With positive relief and an eastbound axis the
@@ -333,6 +333,60 @@ Exact ties follow the domain and then source name order.
   Positive `terrace` spacing and an optional `phase` from zero up to the spacing, exclusive,
   set horizontal ledges. Both accept half-block steps. The compiler blends density before
   choosing solid half-blocks. Each exposed span starts its own surface and soil layers.
+
+#### Route a river
+
+In a terrain or an exported `terrain_source`, name each river once across the world.
+Give 2 to 16 pairs of local X and Z cells in downstream order. Each `levels` entry is
+an absolute water elevation in metres, independent of the source datum and placement.
+Levels may stay flat or fall. Between controls the surface follows distance along each
+straight reach, rounded to half-block steps. Diagonal steps share a face.
+
+Use a positive full `width` and minimum bed `depth` in metres. Width rounds to whole
+cells, at least one. Depth rounds up to half blocks below the local surface. A
+`water_depth` cover rule reads that depth. Banks grade into the surrounding ground.
+
+The last cell must already hold sea or lake water at the final level for `outlet = sea`
+or `outlet = lake`. For `outlet = river`, name the `receiver` and end on its wet
+channel at the same level. Here the west branch meets the main river at 4 m.
+Keep channels within the domain, clear of dry exclusions, crossings and cycles.
+
+```ashfox
+ashfox 1
+world valley {
+  import "std/world/terrain/landscapes" as land;
+  seed = 7; block = 1m;
+  eye_above = 180m; travel = (256m, 256m); projection_scale = 1200;
+  terrain plain {
+    preset = land.open_plain; size = (256m, 256m);
+    river main {
+      axis_x = [-17b, 9b, -13b, 22b, 11b];
+      axis_z = [-83b, -37b, 5b, 51b, 97b];
+      levels = [8m, 6m, 4m, 2m, 0m];
+      width = 4m; depth = 1m; outlet = sea;
+    }
+    river west {
+      axis_x = [-60b, -13b]; axis_z = [-12b, 5b];
+      levels = [6m, 4m]; width = 3m; depth = 1m;
+      outlet = river; receiver = main;
+    }
+  }
+  terrain slope {
+    preset = land.open_plain; size = (256m, 256m);
+    at = (0m, 2m, 0m); frame = world; priority = 12;
+    axis_x = [-17b, 9b, -13b, 22b, 11b];
+    axis_z = [-83b, -37b, 5b, 51b, 97b];
+    width = [32b, 35b, 41b, 48b, 54b];
+    relief = [-3b, -5b, -7b, -9b, -12b];
+    falloff = [1, 1, 1, 1, 1];
+  }
+  terrain coast {
+    preset = land.open_plain; size = (256m, 30m);
+    at = (0m, -12m, 113m); frame = world; priority = 16;
+  }
+  preview map { at = (0m, 156m, 100m); target = (0m, 4m, 0m); }
+}
+```
 
 #### Changing the exposed ground
 
@@ -384,7 +438,7 @@ world shelf {
 #### Terrain sources from modules
 
 Each file holds 20,000 UTF-16 code units. A module can hold terrains for the world with
-`export terrain_source`. Its body is that of a `terrain` block, with the `cover`, `volume` and `district`
+`export terrain_source`. Its body is that of a `terrain` block, with the `river`, `cover`, `volume` and `district`
 blocks, but without `priority`. A world row takes one with `source`.
 
 `assets/module/shapes.ashfox` names two terrains:

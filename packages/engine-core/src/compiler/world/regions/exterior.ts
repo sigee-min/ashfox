@@ -8,6 +8,7 @@
  * gives no straight channel. Samples every `stride` blocks.
  */
 import { projectSegment } from '../../../math/terrainAxis';
+import { evalSquareRim } from './contour';
 import { binSpan, CHANNEL_SIZE, channelAt, curveChannels, type Reach } from './channel';
 import { CREST_WIDTH, openGap, rimReach } from './fields';
 import { sampleBaseTicks } from './catchment';
@@ -17,13 +18,11 @@ import {
   type BankSection,
   groundCells,
   evalPadded,
-  evalSquareRim,
   type StreamBuffer,
   stampChannel,
 } from './region';
 import { waterDistances } from './shore';
 import {
-  STREAM_FLOW_THRESHOLD_M2,
   WATER_NONE,
   WATER_OCEAN,
   type TerrainWork,
@@ -46,12 +45,17 @@ const AROUND: readonly (readonly [number, number])[] = [
 /** The grid edge nodes where a stream ends. */
 const mouths = (s: CatchmentSummary): number[] => {
   const found = new Set<number>();
-  for (let i = 0; i < s.parent.length; i += 1) {
-    const p = s.parent[i]!;
-    if (p < 0 || s.isSea[p] || s.parent[p]! >= 0) continue;
-    const lake = s.lakeRoot[i]! >= 0;
-    if (s.flowM2[lake ? p : i]! >= STREAM_FLOW_THRESHOLD_M2) found.add(p);
-  }
+  for (const bin of s.channels.values())
+    for (const channel of bin) {
+      const p = channel.mouth;
+      if (channel.axis || p < 0 || s.isSea[p] || s.parent[p]! >= 0) continue;
+      const end = channel.stations.at(-1)!;
+      if (
+        end[0] === s.originX + (p % s.nx) * s.stepBlocks &&
+        end[1] === s.originZ + Math.floor(p / s.nx) * s.stepBlocks
+      )
+        found.add(p);
+    }
   return [...found];
 };
 

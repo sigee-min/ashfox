@@ -108,7 +108,8 @@ registerTest(
     const inline = plain
       .replace(
         'terrain ground {',
-        'terrain ground { volume cave { op = subtract; low = (2b,0b,2b); high = (6b,4b,6b); }',
+        `terrain ground { volume cave { op = subtract; low = (2b,0b,2b); high = (6b,4b,6b); }
+        river inlet { axis_x = [38b,90b]; axis_z = [14b,0b]; levels = [7m,4m]; width = 2m; depth = 1m; outlet = sea; }`,
       )
       .replace('preview', [channel, ...rows.slice(1)].join(' ') + ' preview');
     const split = (cut: number, order = ['a', 'b'], edit = (text: string) => text) => {

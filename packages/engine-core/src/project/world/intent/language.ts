@@ -9,6 +9,7 @@ import {
   WORLD_BLOCK_KINDS,
   WORLD_BLOCK_RULES,
   WORLD_COVER_TABLE,
+  WORLD_RIVER_TABLE,
   WORLD_LENS_TABLE,
   WORLD_VOLUME_TABLE,
   fieldsForBlock,
@@ -169,6 +170,12 @@ export const worldDeclarations = (): readonly RegisteredSchema[] => {
       'Ordered density operation in a terrain.',
       WORLD_VOLUME_TABLE,
       written('volume name', WORLD_VOLUME_TABLE),
+    ),
+    declaration(
+      'river',
+      'Named channel in a terrain or terrain_source.',
+      WORLD_RIVER_TABLE,
+      written('river name', WORLD_RIVER_TABLE),
     ),
     declaration(
       'cover',

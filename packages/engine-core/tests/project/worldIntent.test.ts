@@ -433,6 +433,17 @@ const run = async (): Promise<void> => {
   );
   const ground = (src: string, ps: readonly wi.WorldPackModule[]) =>
     JSON.stringify(go(src, ps).intent?.terrains, drop);
+  const river = `river brook { axis_x = [-1b, 2b]; axis_z = [0b, 4b];
+    levels = [1m, 0m]; width = 1m; depth = 0.75m; outlet = sea; }`;
+  const inline = B.replace('terrain g {', '$&' + river);
+  const source = shapes('source g {', '$&' + river);
+  assert.deepEqual(source.diagnostics, []);
+  assert.equal(ground(modules, [P, A, source.pack!.module]), ground(inline, [P, A]));
+  for (const levels of ['[1m]', '[0m, 0.01m]'])
+    assert.equal(
+      go(inline.replace('[1m, 0m]', levels), [P, A]).diagnostics[0]?.code,
+      'world.invalid-terrain',
+    );
   const snowRule =
     'cover snowRule { preset = k.surface; elevation = (-1.25m, 4m); fade = 1m; patch = 2b; }';
   const withCap = shapes('source g {', 'source g { ' + snowRule).pack!.module;

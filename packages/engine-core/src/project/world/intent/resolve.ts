@@ -655,6 +655,22 @@ function readStatement(b: ParsedWorldBlock<WorldStatement>, ctx: ResolveCtx) {
     checkNeeds(b.kind, schema, b.fields, ctx.fail);
   const values = resolveFields(ctx, readers, schema, b.kind, b.fields, b.span);
   if (b.kind === 'cover' && !ctx.diags.length) checkCover(values, ctx.fail, b.span);
+  if (b.kind === 'river' && !ctx.diags.length) {
+    const levels = b.fields.levels!.value;
+    const metres = values.levels as number[];
+    const blocks = (length: number) => (1000 * length) / ctx.blockMm;
+    const rise = metres.findIndex((level, i) => i > 0 && level > metres[i - 1]!);
+    if (rise >= 0 && levels.kind === 'numbers')
+      ctx.fail(
+        'world.invalid-terrain',
+        `River "${b.name}" rises at point ${rise + 1}.`,
+        levels.items[rise]!.span,
+        'Keep levels flat or descending.',
+      );
+    values.levels = metres.map((m) => Math.round(2 * blocks(m)));
+    values.depth = Math.ceil(2 * blocks(Number(values.depth)));
+    values.width = Math.max(1, Math.round(blocks(Number(values.width))));
+  }
   return values;
 }
 
@@ -838,7 +854,38 @@ function checkConnections(volumes: readonly TerrainVolume[], intent: WorldIntent
   for (const v of volumes) visit(v, new Set());
 }
 
-function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
+function checkRivers(source: WorldIntent['terrains'][number], rivers: Set<string>, fail: DiagSink) {
+  for (const r of source.rivers ?? []) {
+    const invalid = (reason: string, i = 0) =>
+      fail(
+        'world.invalid-terrain',
+        `River "${r.name}" in "${source.name}" at point ${i + 1} ${reason}.`,
+        r.fieldSpans[i] ?? r.span,
+        'Check the river controls and outlet.',
+      );
+    if (rivers.has(r.name)) return invalid('has a duplicate name');
+    rivers.add(r.name);
+    if ((r.outlet === 'river') !== !!r.receiver)
+      return invalid('needs a receiver exactly for a river outlet', r.levels.length - 1);
+    const error = checkAxis(r.axis_x, r.axis_z, [r.levels]);
+    if (error) return invalid(error);
+    if (!Number.isSafeInteger(r.width)) return invalid('exceeds the source width');
+    let prior = Infinity;
+    for (const [i, ticks] of r.levels.entries()) {
+      if (!Number.isSafeInteger(ticks) || ticks - r.depth < -32766 || ticks > 32766)
+        return invalid('exceeds signed heights', i);
+      if (ticks > prior) return invalid('rises downstream', i);
+      prior = ticks;
+      const outside = (x: number, n: number) => x < -Math.floor(n / 2) || x >= Math.ceil(n / 2);
+      if (outside(r.axis_x[i]!, source.size[0]) || outside(r.axis_z[i]!, source.size[1]))
+        return invalid('lies outside the source', i);
+    }
+  }
+}
+
+function checkTerrainSources(intent: WorldIntent, fail: DiagSink) {
+  const { terrains } = intent;
+  const rivers = new Set<string>();
   const domains = terrains.filter((s) => s.priority === undefined);
   if (terrains.length && domains.length !== 1) {
     const at = domains[1] ?? terrains.at(-1)!;
@@ -858,6 +905,7 @@ function checkTerrainSources({ terrains }: WorldIntent, fail: DiagSink) {
         span,
         'Check the source bounds and profile values.',
       );
+    checkRivers(source, rivers, fail);
     validateProfile(source, invalid, domains[0]);
   }
 }

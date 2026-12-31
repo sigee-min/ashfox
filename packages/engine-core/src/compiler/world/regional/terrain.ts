@@ -3,6 +3,7 @@
  * tile by tile. The datum and `at` of the terrain are applied here, once: X and Z stay counted
  * from the terrain centre, and world-framed coordinates are shifted by `offsetX` and `offsetZ`.
  */
+import { RiverError } from '../regions/rivers';
 import { closedRing, segmentBounds } from '../../../math/terrainMask';
 import { terrainAxis } from '../../../math/terrainAxis';
 import type { LandformProfile, TerrainSource } from '../regions/types';
@@ -260,7 +261,26 @@ export const resolveTerrain = (
       `Terrain "${offender.name}" exceeds the local limit of ${MAX_CONTRIBUTORS} contributors at X/Z (${x + offsetX}, ${z + offsetZ}) blocks including the domain. Contributors: ${names.join(', ')}.`,
     );
   });
-  const spec = { ...domain, sourceIndex };
+  const declarations = intent.terrains.flatMap((source) =>
+    (source.rivers ?? []).map((r) => ({ source, r })),
+  );
+  const rivers = declarations.map(({ source, r }) => {
+    const [x, , z] = source.at ?? [0, 0, 0];
+    work.charge(r.levels.length, 0, 128 + r.levels.length * 64);
+    return {
+      name: r.name,
+      outlet: r.outlet,
+      receiver: r.receiver,
+      width: r.width,
+      depth: r.depth,
+      points: r.levels.map((level, i) => ({
+        x: x - offsetX + r.axis_x[i]!,
+        z: z - offsetZ + r.axis_z[i]!,
+        level,
+      })),
+    };
+  });
+  const spec = { ...domain, sourceIndex, ...(rivers.length && { rivers }) };
   const normalized = normalizeTerrain(spec);
   const minX = -Math.floor(block.size[0] / 2),
     minZ = -Math.floor(block.size[1] / 2);
@@ -283,11 +303,26 @@ export const resolveTerrain = (
   // Keep sixteen blocks below the surface. A deeper volume needs at least
   // one solid tick below its lowest cut so the column still has a base.
   let floor = low - 32;
+  for (const river of rivers) {
+    floor = Math.min(floor, river.points.at(-1)!.level - river.depth - 1);
+    top = Math.max(top, river.points[0]!.level + 1);
+  }
   const lift = block.datum + (block.at?.[1] ?? 0);
   for (const volume of block.volumes ?? []) floor = Math.min(floor, lift + volume.low[1] - 1);
   if (floor < -32767 || top > 32767)
     failSource(block, 'Terrain profile exceeds signed height limits.');
-  const summary = buildCatchmentSummary(intent.seed, normalized, [], work);
+  let summary;
+  try {
+    summary = buildCatchmentSummary(intent.seed, normalized, [], work);
+  } catch (error) {
+    if (!(error instanceof RiverError)) throw error;
+    const { r, source } = declarations.find((d) => d.r.name === error.river.name)!;
+    throw new RegionalFailure({
+      code: 'world.invalid-terrain',
+      message: `Terrain "${source.name}": ${error.message}`,
+      span: r.fieldSpans[error.index]!,
+    });
+  }
   const field = terrainField(
     block,
     spec,

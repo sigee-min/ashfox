@@ -94,7 +94,16 @@ export interface SourceSpanMask {
   readonly b: number;
 }
 
+export interface River {
+  readonly name: string;
+  readonly points: readonly (SignedCell & { level: number })[];
+  readonly width: number;
+  readonly depth: number;
+  readonly outlet: 'sea' | 'lake' | 'river';
+  readonly receiver?: string;
+}
 export interface TerrainSelection {
+  readonly rivers?: readonly River[];
   readonly sources?: readonly TerrainSource[];
   readonly sourceIndex?: {
     readonly x: readonly SourceSpanMask[];
@@ -161,7 +170,13 @@ export interface LakeSummary {
 }
 
 export type Station = readonly [x: number, z: number, levelTicks: number, widthBlocks: number];
-export type Channel = { flow: number; mouth: number; stations: Station[] };
+export type Channel = {
+  flow: number;
+  mouth: number;
+  stations: Station[];
+  depth: number;
+  axis?: number;
+};
 
 export interface Ocean {
   readonly level: number;
@@ -171,12 +186,15 @@ export interface Ocean {
 }
 
 /** Drainage grid (<= MAX_NODE_DIM nodes per axis) and connected sea tiles. */
-export interface CatchmentSummary {
+export interface CatchmentSummary extends DrainageGrid {
+  readonly channels: ReadonlyMap<number, readonly Channel[]>;
+  readonly channelReach: number;
+}
+export interface DrainageGrid {
   readonly ocean: Ocean;
   readonly riverWidths: readonly number[];
   readonly blockMeters: number;
-  readonly channels: { offsets: Int32Array; curves: Float64Array };
-  readonly channelReach: number;
+
   readonly seed: number;
   readonly terrainId: string;
   readonly originX: number;

@@ -312,7 +312,7 @@ class Expansion {
     }
   }
 
-  origin(scope: Scope, b: Statement) {
+  origin(scope: Scope, b: Pick<Statement, 'span'>) {
     // A district or source body is shared by its uses, so each use has spans of its own.
     const shared = scope.chain || (scope.use && !scope.use.spans.has(b.span));
     const span = shared ? { ...b.span } : b.span;
@@ -320,7 +320,20 @@ class Expansion {
     return span;
   }
 
-  expand(body: readonly Statement[], outer: Scope, volumes: Map<string, Volume>) {
+  terrain(body: readonly Statement[], scope: Scope, values: Values) {
+    const children = new Map<string, Volume>();
+    const rivers: Values[] = [];
+    this.expand(body, scope, children, rivers);
+    if (rivers.length) values.rivers = rivers;
+    if (children.size) values.volumes = [...children.values()];
+  }
+
+  expand(
+    body: readonly Statement[],
+    outer: Scope,
+    volumes: Map<string, Volume>,
+    rivers: Values[] = [],
+  ) {
     const covers = new Set<string>();
     for (const b of body) {
       const scope = this.declared.get(b) ?? outer;
@@ -335,6 +348,17 @@ class Expansion {
       const values = { ...entry.values };
       qualify(b, scope, values, this.instances, fail);
       if (scope.chain) transform(scope.frame, b.kind, name, values, this.centers, this.reader.cell);
+      if (b.kind === 'river') {
+        const levels = b.fields.levels!.value;
+        if (levels.kind === 'numbers')
+          rivers.push({
+            ...values,
+            name,
+            span,
+            fieldSpans: levels.items.map((item) => this.origin(scope, item)),
+          });
+        continue;
+      }
       const names = b.kind === 'volume' ? volumes : b.kind === 'cover' ? covers : this.names;
       if (names.has(name) || this.instances.has(name))
         fail('world.duplicate-block', `Duplicate name "${name}".`, span, 'Rename it.');
@@ -348,11 +372,7 @@ class Expansion {
         continue;
       }
       this.names.add(name);
-      if (b.body) {
-        const children = new Map<string, Volume>();
-        this.expand(b.body, scope, children);
-        if (children.size) values.volumes = [...children.values()];
-      }
+      if (b.body) this.terrain(b.body, scope, values);
       this.rows.push({ block: { ...b, kind: b.kind, name, span }, values, fail });
     }
   }

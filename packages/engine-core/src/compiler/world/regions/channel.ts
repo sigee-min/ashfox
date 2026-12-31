@@ -1,26 +1,32 @@
+import { riverPlan } from './rivers';
 import { channelWidth, STREAM_FLOW_THRESHOLD_M2 } from '../../../math/channels';
 import { nearestSection } from '../../../math/terrainMask';
 import { projectSegment } from '../../../math/terrainAxis';
 import { hash2d } from '../../../math/noise';
-import type { TerrainWork, CatchmentSummary, NormalizedTerrain, Channel, Station } from './types';
+import type { TerrainWork, DrainageGrid, NormalizedTerrain, Channel, Station } from './types';
 
 type Point = { x: number; z: number; level: number; sea: boolean; fixed?: boolean };
 export type Reach = { a: Point; b: Point; flow: number; mouth: number };
-type Grid = Omit<CatchmentSummary, 'channels' | 'channelReach'>;
 
-// Preserve the exact cubic controls instead of retaining seven full stations per reach.
+// The exterior keeps compact cubic controls and samples them only for the visible ring.
 // Each endpoint takes seven doubles (grid x/z, level, control x/z and tangent x/z).
 // A negative flow marks an outlet into the sea. Only the downstream point can be sea.
 const STEPS = 6;
 export const CHANNEL_SIZE = 17;
 
-export function channelAt(s: Grid, data: Float64Array, offset: number): Channel {
+export function channelAt(s: DrainageGrid, data: Float64Array, offset: number): Channel {
   const stations: Station[] = [];
   sampleCurve(s, data, offset, stations);
-  return { stations, mouth: data[offset + 14]!, flow: Math.abs(data[offset + 15]!) };
+  const flow = Math.abs(data[offset + 15]!);
+  return {
+    stations,
+    mouth: data[offset + 14]!,
+    flow,
+    depth: Math.ceil(Math.sqrt(channelWidth(s, flow))),
+  };
 }
 
-export function streams(s: Grid, terrain: NormalizedTerrain, work?: TerrainWork) {
+export function streams(s: DrainageGrid, terrain: NormalizedTerrain, work?: TerrainWork) {
   const point = (i: number) => ({
     x: s.originX + (i % s.nx) * s.stepBlocks,
     z: s.originZ + Math.floor(i / s.nx) * s.stepBlocks,
@@ -43,15 +49,15 @@ export function streams(s: Grid, terrain: NormalizedTerrain, work?: TerrainWork)
     }
     reaches.set(i, { a: point(i), b: { ...point(p), fixed: lake }, mouth: s.mouths[p]!, flow });
   }
-  const offsets = new Int32Array(s.parent.length).fill(-1);
-
+  const { curves, channelReach } = curveChannels(s, [...reaches.values()], terrain, work);
+  const generated = new Map<number, Channel>();
+  work?.charge(reaches.size, 0, 0, reaches.size * 1024);
   let offset = 0;
   for (const id of reaches.keys()) {
-    offsets[id] = offset;
+    generated.set(id, channelAt(s, curves, offset));
     offset += CHANNEL_SIZE;
   }
-  const { curves, channelReach } = curveChannels(s, [...reaches.values()], terrain, work);
-  return { channels: { offsets, curves }, channelReach };
+  return { channels: riverPlan(s, terrain, generated, work), channelReach };
 }
 
 function separation(a: Reach, b: Reach) {
@@ -59,11 +65,12 @@ function separation(a: Reach, b: Reach) {
   return Math.min(gap(a.a, b), gap(a.b, b), gap(b.a, a), gap(b.b, a));
 }
 
-export const binSpan = (s: Grid) => 3 * s.stepBlocks + Math.ceil(s.riverWidths[2]! / s.blockMeters);
+export const binSpan = (s: DrainageGrid) =>
+  3 * s.stepBlocks + Math.ceil(s.riverWidths[2]! / s.blockMeters);
 
 // Nonincident flood edges cannot cross. Reserve half their free distance
 // for each bend, including the two voxel staircases and both wet radii.
-function clearance(s: Grid, reaches: readonly Reach[], terrain: NormalizedTerrain) {
+function clearance(s: DrainageGrid, reaches: readonly Reach[], terrain: NormalizedTerrain) {
   const protectedSources = terrain.sources?.filter((q) => q.weight && q.dry) ?? [];
   const bins = new Map<string, Reach[]>();
   const width = (r: Reach) => channelWidth(s, r.flow);
@@ -117,7 +124,7 @@ function control(p: Point, k: Knot, seed: number) {
 }
 
 export function curveChannels(
-  s: Grid,
+  s: DrainageGrid,
   reaches: readonly Reach[],
   terrain: NormalizedTerrain,
   work?: TerrainWork,
@@ -186,7 +193,7 @@ export function curveChannels(
   return { curves, channelReach };
 }
 
-function sampleCurve(s: Grid, data: Float64Array, o: number, stations?: Station[]) {
+function sampleCurve(s: DrainageGrid, data: Float64Array, o: number, stations?: Station[]) {
   const ax = data[o]!,
     az = data[o + 1]!,
     levelA = data[o + 2]!;
