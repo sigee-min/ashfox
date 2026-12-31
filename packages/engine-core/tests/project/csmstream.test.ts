@@ -198,10 +198,14 @@ export async function run(arg: { worldState: any }) {
       root.add(mesh); return mesh;
     });
     const lighting = createWorldLighting(root, { ...arg.worldState, defaultStage: 'night' }, { quality: tier });
-    const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality: tier });
+    // Only the sun-caster row needs cascades. The point-shadow pool owns its own tier.
+    const atmo = tier === 'balanced' ? createAshfoxWorldAtmosphere(scene, renderer, { quality: tier }) : undefined;
+    const update = (dt: number) => atmo ? atmo.update(camera, dt) : lighting.update(camera, dt);
     let incompleteZeroShadow = true, incompleteLit = true, completedFullShadow = true, reassignedSlot = true, activeMapsAfterMove = 0, sunVisOk = true;
     try {
-      atmo.attach(root, camera); atmo.setEnabled(true); atmo.update(camera, 0.1);
+      if (atmo) { atmo.attach(root, camera); atmo.setEnabled(true); }
+      else lighting.attachPointShadows(scene);
+      update(0.1);
       lighting.renderPointShadows(renderer, scene, camera); renderer.render(scene, camera);
       const slots = root.getObjectByName('ashfoxWorldLights')!.children.filter((obj): obj is THREE.PointLight => obj instanceof THREE.PointLight);
       const previouslyShadowed = slots.filter((l) => l.castShadow);
@@ -210,7 +214,7 @@ export async function run(arg: { worldState: any }) {
         incompleteLit = previouslyShadowed.every((l) => l.intensity > 0);
       }
       for (let frame = 1; frame <= 6; frame++) {
-        atmo.update(camera, 1 / 60); lighting.renderPointShadows(renderer, scene, camera); renderer.render(scene, camera);
+        update(1 / 60); lighting.renderPointShadows(renderer, scene, camera); renderer.render(scene, camera);
       }
       completedFullShadow = previouslyShadowed.every((l) => l.shadow.intensity === 1 && !l.shadow.needsUpdate);
       if (tier === 'balanced') {
@@ -221,7 +225,7 @@ export async function run(arg: { worldState: any }) {
         for (const [x, fixed, moving] of [[2,1,1], [3,2,2], [4,1,2], [5,1,2]]) {
           casters[1].position.x = x;
           draws.fill(0);
-          atmo.update(camera, 1/60); renderer.render(scene, camera);
+          update(1/60); renderer.render(scene, camera);
           ok(draws[0] === fixed && draws[1] === moving, 'sun caster draws ' + [x,...draws]);
         }
       }
@@ -229,7 +233,7 @@ export async function run(arg: { worldState: any }) {
       const priorMaps = previouslyShadowed.map((l) => l.shadow.map);
       camera.position.z = 25; camera.lookAt(0, 0, 0);
       for (let frame = 0; frame < 8; frame++) {
-        atmo.update(camera, .15);
+        update(.15);
         lighting.renderPointShadows(renderer, scene, camera);
       }
       if (spec.shadowedPointLights > 0) {
@@ -260,7 +264,7 @@ export async function run(arg: { worldState: any }) {
         sv.dispose();
       }
     } finally {
-      atmo.dispose(); lighting.dispose();
+      atmo?.dispose(); lighting.dispose();
       for (const c of casters) { c.geometry.dispose(); c.material.dispose(); }
     }
     tierResults[tier] = {

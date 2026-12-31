@@ -284,16 +284,30 @@ const isolateLampLight = (materials: readonly THREE.Material[], override: Overri
   }
 };
 
-// A rebake replaces the sky texture. Only panes sample it directly, since probes light the room.
+// An explicit map bypasses Three's scene intensity. Keep the gain with the map across frames.
+const enclosedSky = (scene: THREE.Scene) => ({
+  map: scene.environment,
+  intensity: scene.environmentIntensity,
+});
+
+type PaneBinding = Pick<THREE.MeshStandardMaterial, 'envMap' | 'envMapIntensity'>;
+
 const bindEnclosedSky = (
   scene: THREE.Scene,
   subject: EnclosedSubject,
-  previous: THREE.Texture | null,
+  previous: ReturnType<typeof enclosedSky>,
+  panes: Map<THREE.MeshStandardMaterial, PaneBinding>,
 ) => {
-  const sky = scene.environment ?? previous;
+  const sky = scene.environment ? enclosedSky(scene) : previous;
   scene.environment = null;
   for (const material of subject.materials) {
-    if (material.userData.ashfoxPane && isThreeStandardMaterial(material)) material.envMap = sky;
+    if (!material.userData.ashfoxPane || !isThreeStandardMaterial(material)) continue;
+    if (!panes.has(material)) {
+      const { envMap, envMapIntensity } = material;
+      panes.set(material, { envMap, envMapIntensity });
+    }
+    material.envMap = sky.map;
+    material.envMapIntensity = panes.get(material)!.envMapIntensity * sky.intensity;
   }
   const aerial = scene.userData.__ashfoxAerial as AshfoxAerialUniforms;
   aerial.uAerialFogDensity.value = aerial.uAerialMistDensity.value = 0;
@@ -322,7 +336,8 @@ const createEnclosedRig = (
   const unlit = new THREE.Data3DTexture(new Uint8Array(4), 1, 1, 1);
   unlit.needsUpdate = true;
   const subjects = new WeakMap<THREE.Object3D, EnclosedSubject>();
-  let probeSky = scene.environment;
+  const panes = new Map<THREE.MeshStandardMaterial, PaneBinding>();
+  let probeSky = enclosedSky(scene);
   // One probe volume lives in the scene, so no earlier subject lights the next bake.
   let baked: { subject: EnclosedSubject; key: string; grid: LightProbeGrid } | undefined;
   const discardProbes = (): void => {
@@ -345,9 +360,9 @@ const createEnclosedRig = (
     const background = scene.background;
     const intensity = scene.backgroundIntensity;
     sky.visible = false;
-    scene.background = probeSky;
+    scene.background = probeSky.map;
     // Match the dome on linear targets. The shared sky itself stays unexposed.
-    scene.backgroundIntensity = renderer.toneMappingExposure;
+    scene.backgroundIntensity = renderer.toneMappingExposure * probeSky.intensity;
     add.visible = false;
     try {
       withDiffuseStandIns(subject.root, () =>
@@ -421,16 +436,18 @@ const createEnclosedRig = (
       const sun = atmosphere.getObjectByName('ashfoxWorldSunLight') as THREE.DirectionalLight;
       if (!subject) throw new Error('Enclosed rendering needs a prepared subject in the scene');
       fitSunShadow(sun, subject.bounds, STOCK_QUALITY[quality].csmMapSize);
-      probeSky = bindEnclosedSky(scene, subject, probeSky);
+      probeSky = bindEnclosedSky(scene, subject, probeSky, panes);
       // A build replay moves its cut; the occluders are baked again every four blocks of it.
       const plane = subject.materials[0]?.clippingPlanes?.[0];
       const cut = plane ? Math.floor(plane.constant / 4) : '';
-      const key = `${probeSky?.id}/${scene.userData.__ashfoxStage}/${cut}`;
+      const key = `${probeSky.map?.id}/${probeSky.intensity}/${scene.userData.__ashfoxStage}/${cut}`;
       if (baked?.subject !== subject || baked.key !== key) bake(subject, key);
       addOverflow(subject, sun, view);
     },
     dispose(): void {
       discardProbes();
+      for (const [material, binding] of panes) Object.assign(material, binding);
+      panes.clear();
       add.removeFromParent();
       add.geometry.dispose();
       add.material.dispose();

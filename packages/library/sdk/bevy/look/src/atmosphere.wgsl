@@ -175,19 +175,28 @@ fn ashfoxCloudShellAlt(worldP: vec3<f32>, camPos: vec3<f32>) -> f32 {
 // Analytic concentric spherical-shell intersection [tEnter, tExit] eliminating flat 2D horizon rings.
 fn ashfoxCloudShellSpan(dirY: f32, camY: f32, baseAlt: f32, slabThick: f32) -> vec2<f32> {
   var rPlanet: f32 = 18000.0;
-  // Sky transport only follows upward rays. Inside the deck the eye is the entry.
-  if (camY >= baseAlt + slabThick) { return vec2<f32>(0.0, 0.0); }
-  var rOrigin: f32 = rPlanet + camY;
-  var rInner: f32 = rPlanet + baseAlt;
-  var rOuter: f32 = rInner + slabThick;
-  var mu: f32 = clamp(dirY, -1.0, 1.0);
-  var along: f32 = rOrigin * mu;
-  var tEnter: f32 = 0.0;
-  if (camY < baseAlt) {
-    tEnter = sqrt(along * along + (rInner - rOrigin) * (rInner + rOrigin)) - along;
+  var origin: f32 = rPlanet + camY;
+  var inner: f32 = rPlanet + baseAlt;
+  var outer: f32 = inner + slabThick;
+  var along: f32 = origin * clamp(dirY, -1.0, 1.0);
+  // Form the squared-radius differences before adding the planet radius to the heights.
+  var innerGap: f32 = (baseAlt - camY) * (inner + origin);
+  var outerGap: f32 = (baseAlt + slabThick - camY) * (outer + origin);
+  var innerDisc: f32 = along * along + innerGap;
+  var outerDisc: f32 = along * along + outerGap;
+  if (outerDisc <= 0.0 || (outerGap <= 0.0 && along >= 0.0)) { return vec2<f32>(0.0, 0.0); }
+  // Rationalize the near root to avoid cancellation at either shell boundary.
+  var entry: f32 = 0.0;
+  var leave: f32 = sqrt(outerDisc) - along;
+  if (outerGap < 0.0) { entry = -outerGap / leave; }
+  if (along > 0.0) { leave = outerGap / (sqrt(outerDisc) + along); }
+  if (innerGap > 0.0) {
+    if (along < 0.0) { return vec2<f32>(0.0, 0.0); }
+    entry = innerGap / (sqrt(innerDisc) + along);
+  } else if (along < 0.0 && innerDisc > 0.0) {
+    leave = -innerGap / (sqrt(innerDisc) - along);
   }
-  var tOuter: f32 = sqrt(along * along + (rOuter - rOrigin) * (rOuter + rOrigin)) - along;
-  return vec2<f32>(tEnter, min(tOuter, tEnter + 1800.0));
+  return vec2<f32>(entry, min(leave, entry + 1800.0));
 }
 
 // Shared effective cloud deck parameters: (effCover, effDensity, effContrast, slabThickM).
@@ -551,6 +560,28 @@ fn ashfoxEvalSunDisc(dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>, dis
 
 // @ashfox:generated-start skyClouds
 // Generated from packages/library/sdk/shader-core/skyClouds.core.glsl (wgsl); do not edit.
+// Put the horizon on texel axes so filtering the shell boundary cannot staircase.
+// Fold the extra texel on each side through its paired edge.
+fn ashfoxSkyFold(p: vec2<f32>) -> vec2<f32> {
+  var side: vec2<f32> = vec2<f32>(select(1.0, -1.0, p.x < 0.0), select(1.0, -1.0, p.y < 0.0));
+  return (vec2<f32>(1.0, 1.0) - abs(p.yx)) * side;
+}
+
+fn ashfoxSkyUv(dir: vec3<f32>) -> vec2<f32> {
+  var p: vec2<f32> = dir.yx / (abs(dir.x) + abs(dir.y) + abs(dir.z));
+  if (dir.z < 0.0) { p = ashfoxSkyFold(p); }
+  return (p * 512.0 + vec2<f32>(513.0, 513.0)) / 1026.0;
+}
+
+fn ashfoxSkyDirection(pixel: vec2<f32>) -> vec3<f32> {
+  var p: vec2<f32> = (pixel - vec2<f32>(513.0, 513.0)) / 512.0;
+  if (abs(p.x) > 1.0) { p = vec2<f32>(2.0 * sign(p.x) - p.x, -p.y); }
+  if (abs(p.y) > 1.0) { p = vec2<f32>(-p.x, 2.0 * sign(p.y) - p.y); }
+  var h: f32 = 1.0 - abs(p.x) - abs(p.y);
+  if (h < 0.0) { p = ashfoxSkyFold(p); }
+  return normalize(vec3<f32>(p.y, p.x, h));
+}
+
 // Normalized Henyey-Greenstein phase function (integrates to 1 over 4*pi sr).
 fn ashfoxCloudHg(cosTheta: f32, g: f32) -> f32 {
   var gg: f32 = clamp(g, -0.92, 0.92);
@@ -564,16 +595,15 @@ fn ashfoxCloudDualHg(cosTheta: f32, gFwd: f32, gBack: f32, fwdWeight: f32) -> f3
   return mix(ashfoxCloudHg(cosTheta, gBack), ashfoxCloudHg(cosTheta, gFwd), clamp(fwdWeight, 0.0, 1.0));
 }
 
-// Evaluates hoisted closed-form exponential height-fog transmittance for upward cloud rays (dir.y > 0).
-fn ashfoxCloudAerialTrans(segT: f32, fogRho: f32, fogTCross: f32, fogKd: f32, fogInvKd: f32, fogExpH0: f32) -> f32 {
+// Integrate from the lower endpoint so the exponential never grows on descending rays.
+fn ashfoxCloudAerialTrans(segT: f32, fogRho: f32, fogLo: f32, fogK: f32, mu: f32) -> f32 {
   if (fogRho <= 0.0) { return 1.0; }
-  var od: f32 = fogRho * min(segT, fogTCross);
-  var s: f32 = segT - fogTCross;
-  if (s > 0.0) {
-    var x: f32 = fogKd * s;
-    var hTerm: f32 = select(s * (1.0 - 0.5 * x + x * x * 0.1666667), (1.0 - exp(-x)) * fogInvKd, x > 0.001);
-    od += fogExpH0 * hTerm;
-  }
+  var bottom: f32 = fogLo + min(mu, 0.0) * segT;
+  var levelDistance: f32 = clamp(-bottom / max(abs(mu), 0.000001), 0.0, segT);
+  var slope: f32 = segT - levelDistance;
+  var x: f32 = fogK * abs(mu) * slope;
+  var mean: f32 = select(1.0 - 0.5 * x + x * x * 0.1666667, (1.0 - exp(-x)) / max(x, 0.001), x > 0.001);
+  var od: f32 = fogRho * (levelDistance + slope * exp(-fogK * max(bottom, 0.0)) * mean);
   return exp(-min(od, 40.0));
 }
 
@@ -616,7 +646,7 @@ const ASHFOX_CLOUD_STOP_ERROR: f32 = 0.002;
 // Shared volumetric cloud march using precomputed slab solar visibility.
 fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f32>, dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>, skyDiffuse: vec3<f32>, skyScatter: vec3<f32>, coverage: f32, density: f32, contrast: f32, altitude: f32, time: f32, windDir: vec2<f32>, windSpeed: f32, aerialDensity: f32, aerialFalloff: f32, aerialRefY: f32, sunVisParams: vec3<f32>, sunDisc: vec3<f32>) -> vec4<f32> {
   var optDensity: f32 = max(density, 0.0);
-  if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
+  if (coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
     return vec4<f32>(0.0);
   }
   var steps: i32 = min(viewSteps, 128);
@@ -639,7 +669,7 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
   // at each ray's slab entry drags the samples sideways across thin cloud rims.
   // Below the deck the flat slab bounds the exit/entry ratio. Limit spacing
   // growth within one cell of entry without moving the ray origin.
-  var clearance: f32 = max(baseAlt - camPos.y, cell);
+  var clearance: f32 = max(max(baseAlt - camPos.y, camPos.y - baseAlt - slabThick), cell);
   var logStep: f32 = log(1.0 + slabThick / clearance) / f32(steps);
   var growth: f32 = exp(logStep);
   var pivot: f32 = cell / (growth - 1.0);
@@ -675,14 +705,9 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
   var rCam2: f32 = rCam * rCam;
   var twoRCamMu: f32 = 2.0 * rCam * dir.y;
   var twoRCamLightY: f32 = 2.0 * rCam * lightDir.y;
-  // Hoist closed-form aerial height-fog invariants (dir.y > 0.008 guarantees upward rays).
   var fogRho: f32 = max(aerialDensity, 0.0);
   var fogK: f32 = max(aerialFalloff, 0.0);
   var fogLo: f32 = camPos.y - aerialRefY;
-  var fogTCross: f32 = select(0.0, -fogLo / dir.y, fogLo < 0.0);
-  var fogKd: f32 = fogK * dir.y;
-  var fogInvKd: f32 = select(0.0, 1.0 / max(fogKd, 0.000001), fogKd > 0.000001);
-  var fogExpH0: f32 = select(0.0, fogRho * exp(-fogK * max(fogLo, 0.0)), fogRho > 0.0);
   // Single density and light call sites keep shader IR compact for software LLVM JIT without altering output.
   var trans: f32 = 1.0;
   // The transmittance at which light is no longer gathered; past it only the density is read, and
@@ -711,7 +736,7 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
     if (d <= 0.002) { continue; }
     var stepTrans: f32 = exp(-d * width * sigmaEff);
     if (cut == 1.0) {
-      var tAtmo: f32 = ashfoxCloudAerialTrans(t, fogRho, fogTCross, fogKd, fogInvKd, fogExpH0);
+      var tAtmo: f32 = ashfoxCloudAerialTrans(t, fogRho, fogLo, fogK, dir.y);
       var sampleCol: vec3<f32> = skyScatter;
       if (tAtmo > 0.0001) {
         sampleCol = ashfoxEvalCloudLit(sampleP, stepSampleP, relR2, twoCosTheta * t + twoRCamLightY, hM, detailWeight * 0.55, lightDir.y, baseAlt, slabThick, invSlabThick, cov, optDensity, stormDeck, sigmaEff, lSteps, p0, p1, p2, skyDiffuse, sunActive, sunColor, sunVisParams);
@@ -733,7 +758,7 @@ fn ashfoxEvalCloudTransportSlab(viewSteps: i32, lightSteps: i32, camPos: vec3<f3
 // resolved sky diffuse scatter, and per-sample aerial transmittance independent of cloud opacity.
 fn ashfoxEvalCloudTransport(viewSteps: i32, lightSteps: i32, camPos: vec3<f32>, dir: vec3<f32>, sunDir: vec3<f32>, sunColor: vec3<f32>, skyDiffuse: vec3<f32>, skyScatter: vec3<f32>, coverage: f32, density: f32, contrast: f32, altitude: f32, time: f32, windDir: vec2<f32>, windSpeed: f32, mieHalo: f32, aerialDensity: f32, aerialFalloff: f32, aerialRefY: f32, sunSamples: i32) -> vec4<f32> {
   var optDensity: f32 = max(density, 0.0);
-  if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
+  if (coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
     return vec4<f32>(0.0);
   }
   var layer: vec4<f32> = ashfoxCloudLayerState(coverage, density, contrast, 0.0);

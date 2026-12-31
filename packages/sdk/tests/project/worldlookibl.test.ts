@@ -66,6 +66,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
       renderer.setSize(16, 16, false); renderer.toneMapping = THREE.LinearToneMapping;
       const gl = renderer.getContext();
       let detachRestoredExposure = true, rainEnvReused = true, restoreErr = 0, preRestoreErr = 0;
+      let goldenSkySunB, noonSkySunB, switchExposure;
       const rainCycle: number[][] = [];
       let rainFirst = { reused: false, rgb: [0, 0, 0] }, rainRestore = { rebuilt: false, envRgb: [0, 0, 0], opaqueRgb: [0, 0, 0] };
       const px = new Uint8Array(4);
@@ -84,11 +85,14 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         root.userData.worldMeta = { size: 256, worldState: { defaultStage: stage.stage, timeStages }, atmosphere, cameraSpawn };
         atmo.attach(root, cam);
       };
-      const runLook = async (mode: 'noon' | 'rainFirst' | 'overcast' | 'golden', atmosphere: any, stage: any, cameraSpawn: any) => {
+      const runLook = async (mode: 'noon' | 'overcast' | 'golden', atmosphere: any, stage: any, cameraSpawn: any) => {
         if(mode==='overcast') stage={...stage,sunKeyRgb:atmosphere.sunKeyRgb,photometry:{...stage.photometry,sunLux:stage.photometry.sunLux/2}};
-        attach(atmosphere, stage, cameraSpawn);
-        if (mode === 'rainFirst') atmo.setStage(stage, { weatherMultiplier: 1.8 });
+        if (mode === 'noon') cam.position.set(0, 4, 0);
+        attach(atmosphere, stage, cameraSpawn, mode === 'golden' ? [p.NOON, stage, p.NIGHT] : [stage]);
+        if (mode === 'noon') atmo.setStage(stage, { weatherMultiplier: 1.8 });
         atmo.setEnabled(true);
+        const envRain = scene.environment;
+        if (mode === 'noon') atmo.setStage(stage, { weatherMultiplier: 1, bake: true });
         const sun = scene.getObjectByName('ashfoxWorldSunLight') as THREE.DirectionalLight;
         const probeScene = new THREE.Scene(), probeCam = new THREE.PerspectiveCamera(40, 1, 0.1, 20);
         probeCam.position.set(0, -3.5, 0.01); probeCam.lookAt(0, 0, 0);
@@ -96,9 +100,11 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         probeScene.add(sphere); probeScene.environment = scene.environment;
         const sphereRgb = mode === 'noon' || mode === 'golden' ? readCenter(probeScene, probeCam) : [];
         const out = { sunIntensity: sun.intensity, sunColor: sun.color.toArray(), exposure: renderer.toneMappingExposure, iblWarmth: sphereRgb.length && (sphereRgb[0] + 1) / (sphereRgb[2] + 1), sphereRgb, envPresent: scene.environment instanceof THREE.Texture };
-        if (mode === 'rainFirst') {
-          const envRain = scene.environment; atmo.setStage(stage, { weatherMultiplier: 1, bake: true });
-          probeScene.environment = scene.environment; rainFirst = { reused: scene.environment === envRain, rgb: readCenter(probeScene, probeCam) };
+        if (mode === 'golden') {
+          goldenSkySunB = atmo.getSunColor().b;
+          atmo.setStage(p.NOON);
+          noonSkySunB = atmo.getSunColor().b;
+          switchExposure = renderer.toneMappingExposure;
         } else if (mode === 'noon') {
           const opaque = new THREE.Mesh(sphere.geometry, new THREE.MeshStandardMaterial({ color: 0x3377ee, metalness: 0, roughness: 0.5 }));
           probeScene.remove(sphere); probeScene.add(opaque); atmo.prepareRoot(probeScene);
@@ -106,9 +112,10 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
           const farCam = new THREE.PerspectiveCamera(40, 1, 0.1, 400), farO = new THREE.Scene(), farR = new THREE.Scene();
           const fGeo = new THREE.PlaneGeometry(160, 160), fOM = new THREE.Mesh(fGeo, opaque.material), fRM = new THREE.Mesh(fGeo, sphere.material);
           fOM.position.z = fRM.position.z = -150; farO.add(fOM); farR.add(fRM); farO.fog = farR.fog = scene.fog; atmo.prepareRoot(farO); atmo.prepareRoot(farR);
-          cam.position.set(0, 4, 0);
           const sky = (tx: number, ty: number, tz: number) => { cam.lookAt(tx, ty, tz); cam.updateMatrixWorld(true); atmo.updateStill(cam); renderer.toneMapping = THREE.AgXToneMapping; const r = readCenter(scene, cam); renderer.toneMapping = THREE.LinearToneMapping; return [r[0] + r[1] + r[2], Math.max(...r)] as const; };
           const env0 = scene.environment;
+          const mirror = new THREE.Scene(), rawSph = new THREE.Mesh(sphere.geometry, new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.25 }));
+          mirror.add(rawSph);
           const surfaces = () => {
             probeScene.environment = reflScene.environment = farO.environment = farR.environment = scene.environment;
             farO.fog = farR.fog = scene.fog; atmo.updateStill(farCam);
@@ -122,7 +129,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
           // Night reads sky and fog only. Overcast reads just the two fog densities.
           for (const [id, time] of [stage, p.defaultNight].entries()) for (const w of [1, 1.25, 1.8, 1]) {
             const rain = Math.min(1, (w - 1) / 0.8), reflect = id === 0 && w !== 1.25;
-            atmo.setStage(time, { weatherMultiplier: w, bake: reflect });
+            if (rainCycle.length) atmo.setStage(time, { weatherMultiplier: w, bake: reflect });
             if (scene.environment !== env0) rainEnvReused = false;
             atmo.setWetness({ rainIntensity: rain, surfaceWetness: 0 });
             const rgb = reflect ? surfaces() : [];
@@ -131,6 +138,10 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
             if (w !== 1.25) row.push(sky(0, 40, -60)[0], sky(0, 6, -60)[0]);
             const sd = atmo.getSunDirection();
             if (reflect) row.push(sky(sd.x * 60, Math.max(10, sd.y * 60), sd.z * 60)[1], ...rgb);
+            if (reflect && w === 1 && rainCycle.length) {
+              mirror.environment = scene.environment;
+              rainFirst = { reused: env0 === envRain, rgb: readCenter(mirror, probeCam) };
+            }
             rainCycle.push(row);
           }
           fGeo.dispose();
@@ -139,9 +150,10 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
           atmo.setWetness({ rainIntensity: 1, surfaceWetness: 0 });
           preRestoreErr = gl.getError(); await loseRestore(); atmo.updateStill(cam);
           while (gl.getError()); // Three disposes pre-loss handles on the restored context.
-          const rawProbe = new THREE.Scene(), rawSph = new THREE.Mesh(sphere.geometry, new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.25 }));
-          rawProbe.add(rawSph); rawProbe.environment = scene.environment; probeScene.environment = scene.environment;
-          rainRestore = { rebuilt: scene.environment !== env0 && scene.environment instanceof THREE.Texture, envRgb: readCenter(rawProbe, probeCam), opaqueRgb: readCenter(probeScene, probeCam) };
+          mirror.environment = scene.environment; probeScene.environment = scene.environment;
+          rainRestore = { rebuilt: scene.environment !== env0 && scene.environment instanceof THREE.Texture, envRgb: readCenter(mirror, probeCam), opaqueRgb: readCenter(probeScene, probeCam) };
+          atmo.setStage({ ...stage, fogDensity: 0 }, { weatherMultiplier: 1.8 });
+          if (scene.fog?.density !== 0) throw new Error('Zero fog must remain clear in rain');
           restoreErr = gl.getError(); rawSph.material.dispose(); opaque.material.dispose();
         }
         sphere.geometry.dispose(); sphere.material.dispose();
@@ -149,15 +161,8 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         return out;
       };
       try {
-        await runLook('rainFirst', p.sunlit, p.defaultNoon, p.cams[0]);
         const overcast = await runLook('overcast', p.overcast, p.NOON, p.cams[1]);
         const golden = await runLook('golden', p.golden, p.GOLDEN, p.cams[2]);
-        attach(p.sw, p.GOLDEN, p.cams[3], [p.NOON, p.GOLDEN, p.NIGHT]);
-        atmo.setEnabled(true);
-        const goldenSkySunB = atmo.getSunColor().b;
-        atmo.setStage(p.NOON);
-        const noonSkySunB = atmo.getSunColor().b, switchExposure = renderer.toneMappingExposure;
-        atmo.detach();
         const sunlit = await runLook('noon', p.sunlit, p.defaultNoon, p.cams[0]);
         attach(p.sunlit, p.defaultNoon, undefined, p.defaultStages);
         let ground: () => number;
@@ -192,9 +197,6 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         const ambRain = [[0.9, 0.3, 0.2], [0.2, 0.3, 0.9]].map((a) => pUnsh({ ...p.defaultNoon, ambientRgb: a }, 1.8));
         pUnsh(p.defaultNight, 1);
         const ambRec = pUnsh({ ...p.defaultNoon, ambientRgb: [0.88, 0.91, 0.96] }, 1);
-        pUnsh({ ...p.defaultNoon, fogDensity: 0 }, 1.8);
-        atmo.setEnabled(true);
-        if (scene.fog?.density !== 0) throw new Error('Zero fog must remain clear in rain');
         shadowAtmo.dispose();
         return { sunlit, overcast, golden, detachRestoredExposure, goldenSkySunB, noonSkySunB, switchExposure, rainCycle, rainEnvReused, rainFirst, rainRestore, twSteps, ambClear, ambRain, ambRec, glErr: preRestoreErr || restoreErr };
       } finally { atmo.dispose(); renderer.dispose(); renderer.forceContextLoss(); }
@@ -223,14 +225,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         groundBounceRgb: [180, 90, 40],
         exposureEv: -0.5,
       }),
-      sw: baseAtmosphere({
-        preset: 'golden_hour',
-        sunElevationDeg: 16,
-        sunKeyRgb: [1.08, 0.837, 0.449],
-        groundBounceRgb: [138, 111, 79],
-        exposureEv: -0.5,
-      }),
-      cams: [testCamera(0.1), testCamera(0.3), testCamera(-0.4), testCamera(-0.5)],
+      cams: [testCamera(0.1), testCamera(0.3), testCamera(-0.4)],
     },
   );
   assert.equal(result.glErr, 0, 'zero WebGL2 errors during real PMREM IBL baking');
@@ -249,7 +244,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
   assert.ok(g.iblWarmth > s.iblWarmth * 1.15);
   assert.ok(result.goldenSkySunB < 0.5 && result.noonSkySunB > 0.7);
   assert.ok(
-    Math.abs(result.switchExposure / (2 ** -NOON.photometry.ev100 / 1.2) - 2 ** -0.5) < 1e-6,
+    Math.abs(result.switchExposure / (2 ** -NOON.photometry.ev100 / 1.2) - 2 ** -0.4) < 1e-6,
   );
   assert.equal(result.rainEnvReused, false, 'weather reaches scene.environment');
   const near = (a: readonly number[], b: readonly number[]) =>

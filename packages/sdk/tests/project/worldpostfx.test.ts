@@ -35,7 +35,7 @@ import { createWaterSurfaceRegistry } from './packages/library/sdk/three/core/wo
 import { renderSky, skyModes } from './packages/sdk/tests/support/skypixels';
 import { registerWorldSunVisibilityPass } from './packages/library/sdk/three/core/sunVisibility';
 import { ThreeWaterSnapshotPool } from './packages/library/sdk/three/core/depthSurface';
-import { AshfoxPostGraph, createCrowdGroup, loadPoseModule, createWorldWeatherController, withRenderState } from './packages/library/sdk/three/adapters/v185';
+import { createAshfoxWorldAtmosphere, AshfoxPostGraph, createCrowdGroup, loadPoseModule, createWorldWeatherController, withRenderState } from './packages/library/sdk/three/adapters/v185';
 import { createWorldPointShadows } from './packages/library/sdk/three/core/worldPointShadows';
 import { WetnessController } from './packages/library/sdk/spec/wetness';
 import { PostTargetPool } from './packages/library/sdk/three/core/postTargets';
@@ -837,6 +837,18 @@ export async function run({ worldMeta, weatherTint }) {
     const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: bNorm, roughnessMap: bOrm, userData: { ashfoxTerrainArray: { ...bMeta, layers: bMeta.layers.map(l => ({ ...l, wetRoughnessFloor: floor })) } } }), mesh = new THREE.Mesh(bGeo(0, 1), m);
     const out = bReadMat(mesh, 0.9, 0.9); mesh.geometry.dispose(); m.dispose(); return [out[0]![0]!, out[1]![0]!];
   });
+  const noonRoot = new THREE.Group(), noonScene = new THREE.Scene().add(noonRoot, bM0, bMV);
+  noonRoot.userData.worldMeta = worldMeta;
+  bMV.position.set(0, 2, -2); bMat.roughness = .16;
+  const daylight = createAshfoxWorldAtmosphere(noonScene, renderer);
+  daylight.attach(noonRoot, cam); daylight.setEnabled(true); daylight.updateStill(cam);
+  graph.render(noonScene, cam, { surfaceWetness: 1, puddleCoverage: 1, cameraCut: true, exposureEv: -3,
+    taa: false, passes: { gtao: false, ssr: true, bloom: false, agx: false } });
+  // Same daylight and reflected wall, with a pooled film only on the left half of the tile.
+  const film = mRead(12, 12)[0]!, reflection = mRead(22, 12)[0]!;
+  daylight.dispose();
+  ok(Math.abs(film - 124) <= 1 && Math.abs(reflection - 145) <= 1,
+    'Noon floor red channel, film and screen reflection: ' + [film, reflection]);
   const bTexBeforeDisp = renderer.info.memory.textures;
   bPass.dispose();
   const bTexAfterDisp = renderer.info.memory.textures;

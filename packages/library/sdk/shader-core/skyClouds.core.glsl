@@ -1,3 +1,25 @@
+// Put the horizon on texel axes so filtering the shell boundary cannot staircase.
+// Fold the extra texel on each side through its paired edge.
+vec2 ashfoxSkyFold(vec2 p) {
+  vec2 side = vec2(ashfoxSelect(p.x < 0.0, -1.0, 1.0), ashfoxSelect(p.y < 0.0, -1.0, 1.0));
+  return (vec2(1.0, 1.0) - abs(p.yx)) * side;
+}
+
+vec2 ashfoxSkyUv(vec3 dir) {
+  vec2 p = dir.yx / (abs(dir.x) + abs(dir.y) + abs(dir.z));
+  if (dir.z < 0.0) p = ashfoxSkyFold(p);
+  return (p * 512.0 + vec2(513.0, 513.0)) / 1026.0;
+}
+
+vec3 ashfoxSkyDirection(vec2 pixel) {
+  vec2 p = (pixel - vec2(513.0, 513.0)) / 512.0;
+  if (abs(p.x) > 1.0) p = vec2(2.0 * sign(p.x) - p.x, -p.y);
+  if (abs(p.y) > 1.0) p = vec2(-p.x, 2.0 * sign(p.y) - p.y);
+  float h = 1.0 - abs(p.x) - abs(p.y);
+  if (h < 0.0) p = ashfoxSkyFold(p);
+  return normalize(vec3(p.y, p.x, h));
+}
+
 // Normalized Henyey-Greenstein phase function (integrates to 1 over 4*pi sr).
 float ashfoxCloudHg(float cosTheta, float g) {
   float gg = clamp(g, -0.92, 0.92);
@@ -11,16 +33,15 @@ float ashfoxCloudDualHg(float cosTheta, float gFwd, float gBack, float fwdWeight
   return mix(ashfoxCloudHg(cosTheta, gBack), ashfoxCloudHg(cosTheta, gFwd), clamp(fwdWeight, 0.0, 1.0));
 }
 
-// Evaluates hoisted closed-form exponential height-fog transmittance for upward cloud rays (dir.y > 0).
-float ashfoxCloudAerialTrans(float segT, float fogRho, float fogTCross, float fogKd, float fogInvKd, float fogExpH0) {
+// Integrate from the lower endpoint so the exponential never grows on descending rays.
+float ashfoxCloudAerialTrans(float segT, float fogRho, float fogLo, float fogK, float mu) {
   if (fogRho <= 0.0) return 1.0;
-  float od = fogRho * min(segT, fogTCross);
-  float s = segT - fogTCross;
-  if (s > 0.0) {
-    float x = fogKd * s;
-    float hTerm = ashfoxSelect(x > 0.001, (1.0 - exp(-x)) * fogInvKd, s * (1.0 - 0.5 * x + x * x * 0.1666667));
-    od += fogExpH0 * hTerm;
-  }
+  float bottom = fogLo + min(mu, 0.0) * segT;
+  float levelDistance = clamp(-bottom / max(abs(mu), 0.000001), 0.0, segT);
+  float slope = segT - levelDistance;
+  float x = fogK * abs(mu) * slope;
+  float mean = ashfoxSelect(x > 0.001, (1.0 - exp(-x)) / max(x, 0.001), 1.0 - 0.5 * x + x * x * 0.1666667);
+  float od = fogRho * (levelDistance + slope * exp(-fogK * max(bottom, 0.0)) * mean);
   return exp(-min(od, 40.0));
 }
 
@@ -107,7 +128,7 @@ vec4 ashfoxEvalCloudTransportSlab(
   vec3 sunDisc
 ) {
   float optDensity = max(density, 0.0);
-  if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
+  if (coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
     return vec4(0.0);
   }
   int steps = min(viewSteps, 128);
@@ -130,7 +151,7 @@ vec4 ashfoxEvalCloudTransportSlab(
   // at each ray's slab entry drags the samples sideways across thin cloud rims.
   // Below the deck the flat slab bounds the exit/entry ratio. Limit spacing
   // growth within one cell of entry without moving the ray origin.
-  float clearance = max(baseAlt - camPos.y, cell);
+  float clearance = max(max(baseAlt - camPos.y, camPos.y - baseAlt - slabThick), cell);
   float logStep = log(1.0 + slabThick / clearance) / float(steps);
   float growth = exp(logStep);
   float pivot = cell / (growth - 1.0);
@@ -166,14 +187,9 @@ vec4 ashfoxEvalCloudTransportSlab(
   float rCam2 = rCam * rCam;
   float twoRCamMu = 2.0 * rCam * dir.y;
   float twoRCamLightY = 2.0 * rCam * lightDir.y;
-  // Hoist closed-form aerial height-fog invariants (dir.y > 0.008 guarantees upward rays).
   float fogRho = max(aerialDensity, 0.0);
   float fogK = max(aerialFalloff, 0.0);
   float fogLo = camPos.y - aerialRefY;
-  float fogTCross = ashfoxSelect(fogLo < 0.0, -fogLo / dir.y, 0.0);
-  float fogKd = fogK * dir.y;
-  float fogInvKd = ashfoxSelect(fogKd > 0.000001, 1.0 / max(fogKd, 0.000001), 0.0);
-  float fogExpH0 = ashfoxSelect(fogRho > 0.0, fogRho * exp(-fogK * max(fogLo, 0.0)), 0.0);
   // Single density and light call sites keep shader IR compact for software LLVM JIT without altering output.
   float trans = 1.0;
   // The transmittance at which light is no longer gathered; past it only the density is read, and
@@ -202,7 +218,7 @@ vec4 ashfoxEvalCloudTransportSlab(
     if (d <= 0.002) continue;
     float stepTrans = exp(-d * width * sigmaEff);
     if (cut == 1.0) {
-      float tAtmo = ashfoxCloudAerialTrans(t, fogRho, fogTCross, fogKd, fogInvKd, fogExpH0);
+      float tAtmo = ashfoxCloudAerialTrans(t, fogRho, fogLo, fogK, dir.y);
       vec3 sampleCol = skyScatter;
       if (tAtmo > 0.0001) {
         sampleCol = ashfoxEvalCloudLit(sampleP, stepSampleP, relR2, twoCosTheta * t + twoRCamLightY, hM, detailWeight * 0.55, lightDir.y, baseAlt, slabThick, invSlabThick, cov, optDensity, stormDeck, sigmaEff, lSteps, p0, p1, p2, skyDiffuse, sunActive, sunColor, sunVisParams);
@@ -245,7 +261,7 @@ vec4 ashfoxEvalCloudTransport(
   int sunSamples
 ) {
   float optDensity = max(density, 0.0);
-  if (dir.y <= 0.008 || coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
+  if (coverage <= 0.001 || optDensity <= 0.001 || viewSteps <= 0) {
     return vec4(0.0);
   }
   vec4 layer = ashfoxCloudLayerState(coverage, density, contrast, 0.0);

@@ -155,13 +155,14 @@ const run = async (): Promise<void> => {
           ok(/open a new world/i.test(error), 'foreign renderer refused');
           eq(state(), before, 'lights, diagnostics and resources unchanged'); eq(w.atmosphere, atmo, 'same atmosphere'); eq(w.producers, producers, 'same producers'); eq(w.postStats, post, 'same post');
         };
-        const spare = cA.clone(); eq(wR.attachAtmosphere(rA, spare), wR.attachAtmosphere(), 'same renderer');
+        const beforeCamera = envBakes, spare = cA.clone(); eq(wR.attachAtmosphere(rA, spare), wR.attachAtmosphere(), 'same renderer');
         rB.shadowMap.enabled = true;
         const pending = wR.streamAround(spare); refuse(wR, rB, cB); refuse(wB, rA, spare);
         rB.shadowMap.enabled = false;
         wR.setCamera(p.lens); eq(spare.fov, p.lens.fov, 'changed camera retained'); eq(cB.fov, 46, 'other lens untouched');
         eq((await pending).failed, 0, 'pending preparation completed');
         wR.attachAtmosphere(undefined, cA);
+        eq(envBakes, beforeCamera, 'camera remount reuses the probe');
         draw(rA, glA, sA, cA);
         const groundCam = cA.clone(); groundCam.position.set(4, 14, 6); groundCam.lookAt(0, 7, 0);
         await siblingWorld.updateStill(groundCam, 0); rA.render(siblingScene, groundCam);

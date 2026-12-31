@@ -13,11 +13,8 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::{Image, ImageSampler};
 #[cfg(feature = "render")]
 use bevy::render::render_resource::{
-    Extent3d, TexelCopyBufferLayout, Texture, TextureDimension, TextureFormat,
-    TextureViewDescriptor, TextureViewDimension,
+    Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
 };
-#[cfg(feature = "render")]
-use bevy::render::renderer::RenderQueue;
 
 /// WGSL counterpart of [`eval_physical_sky`] and [`eval_sun_disc`].
 pub const ASHFOX_ATMOSPHERE_WGSL: &str = include_str!("atmosphere.wgsl");
@@ -616,93 +613,9 @@ pub fn eval_sun_disc(dir: [f32; 3], params: &SkyParams) -> [f32; 3] {
     sun_disc(norm3(dir), params, sun_disc_terms(params))
 }
 
-/// Converts IEEE 754 `f32` to `f16` bits for `Rgba16Float` cubemap baking (no extra crate).
-pub fn f32_to_f16_bits(value: f32) -> u16 {
-    let bits = value.to_bits();
-    let sign = ((bits >> 16) & 0x8000) as u16;
-    let exp = ((bits >> 23) & 0xff) as i32;
-    let mant = bits & 0x007f_ffff;
-    if exp == 0xff {
-        return sign | 0x7c00 | if mant != 0 { 0x0200 } else { 0 };
-    }
-    let new_exp = exp - 127 + 15;
-    if new_exp >= 31 {
-        return sign | 0x7c00;
-    }
-    if new_exp <= 0 {
-        if new_exp < -10 {
-            return sign;
-        }
-        let m = (mant | 0x0080_0000) >> (1 - new_exp + 13);
-        return sign | m as u16;
-    }
-    sign | ((new_exp as u16) << 10) | ((mant >> 13) as u16)
-}
-
-/// Matches Bevy `bevy_pbr::render::utils::sample_cube_dir` with `dir.z = -dir.z` convention.
+/// The renderer fills these images in place before drawing each lit view.
 #[cfg(feature = "render")]
-fn cube_face_world_dir(face: usize, u: f32, v: f32) -> [f32; 3] {
-    let x = 2.0 * u - 1.0;
-    let y = 2.0 * v - 1.0;
-    let mut d = match face {
-        0 => [1.0, -y, -x],  // +X
-        1 => [-1.0, -y, x],  // -X
-        2 => [x, 1.0, y],    // +Y
-        3 => [x, -1.0, -y],  // -Y
-        4 => [x, -y, 1.0],   // +Z
-        _ => [-x, -y, -1.0], // -Z
-    };
-    // Invert Z to match `environment_map.wesl` left-handed cubemap lookup.
-    d[2] = -d[2];
-    norm3(d)
-}
-
-#[cfg(feature = "render")]
-fn pack_rgba16f(dst: &mut Vec<u8>, rgb: [f32; 3]) {
-    for c in [
-        rgb[0].clamp(0.0, 65504.0),
-        rgb[1].clamp(0.0, 65504.0),
-        rgb[2].clamp(0.0, 65504.0),
-        1.0,
-    ] {
-        dst.extend_from_slice(&f32_to_f16_bits(c).to_le_bytes());
-    }
-}
-
-#[cfg(feature = "render")]
-fn sky_cubemap(size: u32, mip_levels: u32, sample: impl Fn([f32; 3]) -> [f32; 3]) -> Image {
-    let texels: usize = (0..mip_levels)
-        .map(|level| ((size >> level) as usize).pow(2))
-        .sum();
-    let mut bytes = Vec::with_capacity(6 * texels * 8);
-    let mut pixels = Vec::with_capacity((size as usize).pow(2));
-    let center = |i: u32| (i as f32 + 0.5) / size as f32;
-    // LayerMajor stores each face with all its mips. Filter in f32 before half conversion.
-    for face in 0..6 {
-        pixels.clear();
-        for y in 0..size {
-            for x in 0..size {
-                let rgb = sample(cube_face_world_dir(face, center(x), center(y)));
-                pixels.push(rgb);
-                pack_rgba16f(&mut bytes, rgb);
-            }
-        }
-        let mut stride = size as usize;
-        for _ in 1..mip_levels {
-            let half = stride / 2;
-            // Each output precedes the next unread 2x2 block, so the face can shrink in place.
-            for y in 0..half {
-                for x in 0..half {
-                    let i = 2 * (y * stride + x);
-                    let [a, b, c, d] = [i, i + 1, i + stride, i + stride + 1].map(|j| pixels[j]);
-                    let rgb = std::array::from_fn(|k| (a[k] + b[k] + c[k] + d[k]) * 0.25);
-                    pixels[y * half + x] = rgb;
-                    pack_rgba16f(&mut bytes, rgb);
-                }
-            }
-            stride = half;
-        }
-    }
+pub(crate) fn sky_cubemap(size: u32, mip_levels: u32) -> Image {
     let mut image = Image::new_uninit(
         Extent3d {
             width: size,
@@ -714,85 +627,11 @@ fn sky_cubemap(size: u32, mip_levels: u32, sample: impl Fn([f32; 3]) -> [f32; 3]
         RenderAssetUsages::RENDER_WORLD,
     );
     image.texture_descriptor.mip_level_count = mip_levels;
-    image.data = Some(bytes);
+    image.texture_descriptor.usage |= bevy::render::render_resource::TextureUsages::STORAGE_BINDING;
     image.texture_view_descriptor = Some(TextureViewDescriptor {
         dimension: Some(TextureViewDimension::Cube),
         ..Default::default()
     });
     image.sampler = ImageSampler::linear();
     image
-}
-
-/// Writes every face and mip of [`sky_cubemap`] data into an existing texture of the same shape.
-#[cfg(feature = "render")]
-pub(crate) fn write_sky_cubemap(queue: &RenderQueue, texture: &Texture, mut data: &[u8]) {
-    const TEXEL_BYTES: u32 = 8;
-    for face in 0..6 {
-        for mip in 0..texture.mip_level_count() {
-            let side = texture.width() >> mip;
-            let (level, rest) = data.split_at((side * side * TEXEL_BYTES) as usize);
-            let mut target = texture.as_image_copy();
-            target.mip_level = mip;
-            target.origin.z = face;
-            let layout = TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(side * TEXEL_BYTES),
-                rows_per_image: None,
-            };
-            let size = Extent3d {
-                width: side,
-                height: side,
-                depth_or_array_layers: 1,
-            };
-            queue.write_texture(target, level, layout, size);
-            data = rest;
-        }
-    }
-}
-
-/// Builds matching Bevy `EnvironmentMapLight` diffuse and specular `Rgba16Float` cubemaps
-/// directly from [`eval_sky_sphere`].
-///
-/// The diffuse map stores cosine-weighted average radiance `(1/pi) * integral(L * max(n.w, 0) dw)`
-/// matching Bevy's `environment_map.wesl` (`out.diffuse = (FmsEms + kD) * radiances.irradiance`).
-#[cfg(feature = "render")]
-pub(crate) fn build_sky_cubemap_images(
-    table: &SkyTable,
-    spec_size: u32,
-    diff_size: u32,
-) -> (Image, Image) {
-    let spec_s = spec_size.max(4).next_power_of_two();
-    let diff_s = diff_size.max(4).next_power_of_two();
-    let mip_levels = (spec_s.ilog2() + 1).min(5);
-    let mut specular = sky_cubemap(spec_s, mip_levels, |dir| {
-        eval_sky_sphere(dir, table, false).map(|c| c.min(65504.))
-    });
-    specular.texture_descriptor.usage |=
-        bevy::render::render_resource::TextureUsages::STORAGE_BINDING;
-
-    // Pre-sample the Fibonacci sphere once for cosine convolution.
-    const SAMPLES: usize = 128;
-    let golden = PI * (3.0 - 5.0_f32.sqrt());
-    let samples = std::array::from_fn::<_, SAMPLES, _>(|i| {
-        let y = 1.0 - ((i as f32 + 0.5) / SAMPLES as f32) * 2.0;
-        let rad = (1.0 - y * y).max(0.0).sqrt();
-        let phi = golden * i as f32;
-        let dir = [phi.cos() * rad, y, phi.sin() * rad];
-        (dir, eval_sky_sphere(dir, table, false))
-    });
-    let diffuse = sky_cubemap(diff_s, 1, |n| {
-        let mut acc = [0.0_f32; 3];
-        let mut wsum = 0.0_f32;
-        for &(dir, radiance) in &samples {
-            let w = dot3(n, dir).max(0.0);
-            if w > 0.0 {
-                for k in 0..3 {
-                    acc[k] += radiance[k] * w;
-                }
-                wsum += w;
-            }
-        }
-        acc.map(|v| v / wsum)
-    });
-    (diffuse, specular)
 }

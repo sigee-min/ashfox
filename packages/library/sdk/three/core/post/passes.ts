@@ -64,7 +64,7 @@ const syncLiveEnvUniforms = (
   scene: THREE.Scene | undefined,
   scale: number,
   options: PostRenderOptions | undefined,
-): void => {
+): number => {
   const skyObj = scene?.getObjectByName('ashfoxWorldSky');
   const skyMat = skyObj instanceof THREE.Mesh ? skyObj.material : undefined;
   const su = skyMat instanceof THREE.ShaderMaterial ? skyMat.uniforms : undefined;
@@ -80,6 +80,8 @@ const syncLiveEnvUniforms = (
   zen.multiplyScalar(scale);
   u.uEnvStorm!.value = options?.envStorm ?? Number(su?.uRainHaze?.value ?? 0);
   u.uEnvCloudCover!.value = options?.envCloudCover ?? Number(su?.uCloudCover?.value ?? 0);
+  // The analytic sky already carries physical radiance. Only the baked map needs this gain.
+  return su?.uSkyUnit?.value ?? 1;
 };
 
 export const resolveUiObjects = (scene: THREE.Scene, uiRoots: Set<THREE.Object3D>): void => {
@@ -728,8 +730,10 @@ export class PostPipeline {
     cu.uUseBloom!.value = useBloom ? 1 : 0;
     cu.uUseAgx!.value = useAgx ? 1 : 0;
     this.invViewTmp.copy(camera.matrixWorld);
-    syncLiveEnvUniforms(cu, scene, this.renderer.toneMappingExposure, options);
-    cu.uEnvIntensity!.value = scene.environment ? Math.max(0, scene.environmentIntensity) : 0;
+    const skyUnit = syncLiveEnvUniforms(cu, scene, this.renderer.toneMappingExposure, options);
+    cu.uEnvIntensity!.value = scene.environment
+      ? Math.max(0, scene.environmentIntensity) / skyUnit
+      : 0;
     cu.uDebugView!.value = DEBUG_VIEW_INDEX[options?.debugView ?? 'final'];
     this.drawQuad(this.mats.composite, null);
     return passes + bloom.passes;
