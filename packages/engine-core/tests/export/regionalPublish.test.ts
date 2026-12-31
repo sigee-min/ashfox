@@ -256,6 +256,27 @@ registerTest(
       ],
     ] as const)
       assert.throws(() => deliveryWorld(route.replace(before, after), flat), /mine.*west.*east/);
+    const grass = `export design tuft : crossed_block { base = grass.vegetation; }
+      export edge row { at = [verge]; side = both; spacing = (3b, 4b); order = even;
+        attach = ground; clear = 0b; item fern { use = tuft; weight = 1; } }
+      export surface gravel { decoration { use = tuft; density = 1; }`;
+    const planted = (kit: string) =>
+      kit
+        .replace('module kit {', 'module kit { import "std/world/block/plant" as grass;')
+        .replace(/top = ground\.\w+Surface/, 'top = gravel')
+        .replace('export surface gravel {', grass);
+    const field = 'populate field { in = core; use = k.tuft; count = 5; }';
+    const { plan } = deliveryWorld(
+      COMPACT.replace('seed = 3', 'seed = 1')
+        .replace('k.post;', 'k.tuft;')
+        .replace('preview', field + ' preview'),
+      planted(KIT).replace('shoulder {', 'edges = row; verge {'),
+    );
+    const plants = plan.zones[0]!.objects;
+    assert.equal(new Set(plants.map((o) => o.blockSymbol)).size, 3);
+    assert.ok(plants.every((o) => o.origin.y % 2 === 0));
+    const { heights, decorations } = regionalTile(plan, { tx: -1, tz: -1 });
+    for (const { cells } of decorations) assert.ok(cells.every((i) => heights[i]! % 2 === 0));
     const carved = deliveryWorld(
       plain.replace(
         'terrain ground {',
@@ -268,14 +289,7 @@ registerTest(
         floor = [1b, 1b, 1b]; headroom = [3b, 3b, 3b]; }
       volume shaft { op = subtract; shape = shaft; low = (6b, 4b, -1b); high = (9b, 8b, 2b); }`,
       ),
-      BANDED.replace('relief = 10m', 'relief = 0m')
-        .replace('module kit {', 'module kit { import "std/world/block/plant" as grass;')
-        .replace(/landform bay [^}]+}/, '')
-        .replace('top = ground.MossSurface', 'top = gravel')
-        .replace(
-          'export surface gravel {',
-          'export design tuft : crossed_block { base = grass.vegetation; } export surface gravel { decoration { use = tuft; density = 1; }',
-        ),
+      planted(BANDED.replace('relief = 10m', 'relief = 0m').replace(/landform bay [^}]+}/, '')),
     );
     for await (const record of delivery.writeRegional(carved.world)) {
       if (record.kind !== 'index') continue;

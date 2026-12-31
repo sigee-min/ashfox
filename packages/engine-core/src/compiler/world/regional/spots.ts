@@ -1,5 +1,5 @@
 /** Whether a prop or actor fits at a place, and putting it there. */
-import { binding, groundLine } from '../support';
+import { binding, freeVoxel, groundLine } from '../support';
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { MIN_VANILLA_HEADROOM_BLOCKS } from '../../structure/interior/contract';
 import type { WorldActorBehaviour } from '../../../project/world/intent';
@@ -153,23 +153,26 @@ const roomUnder = (reserved: Reservations, x: number, z: number, underside: numb
   );
 };
 
-function hasRoom(
+/** The finished grade, if the entire footprint has support and clearance. */
+export function standingLevel(
   reserved: Reservations,
-  { x, z }: Spot,
-  support: Support,
+  item: Setting,
+  { x, z }: Pick<Spot, 'x' | 'z'>,
   open: number,
   size: Sides,
-  y: number,
-  needs: number,
 ) {
-  for (let dz = 0; dz < size.sizeZ; dz += 1) {
-    for (let dx = 0; dx < size.sizeX; dx += 1) {
-      const at = reserved.index(x + dx, z + dz);
-      if (reservedPatch(reserved, x + dx, z + dz, support, open, needs) !== y) return false;
-      if (reserved.overhead[at]! - y < needs) return false;
+  const needs =
+    item.kind === 'actor' ? Math.max(WALKER_TICKS, item.size.heightTicks) : item.size.heightTicks;
+  let level: number | null = null;
+  for (let dz = 0; dz < size.sizeZ; dz++) {
+    for (let dx = 0; dx < size.sizeX; dx++) {
+      const y = reservedPatch(reserved, x + dx, z + dz, item.support, open, needs);
+      if (y === null || (level !== null && level !== y)) return null;
+      if (reserved.overhead[reserved.index(x + dx, z + dz)]! - y < needs) return null;
+      level = y;
     }
   }
-  return true;
+  return level !== null && item.size.cell && !freeVoxel(level) ? null : level;
 }
 
 /**
@@ -194,10 +197,8 @@ export const objectAt = (
     };
   }
   const size = turned(item.size, facing);
-  const y = reservedPatch(reserved, x, z, item.support, open);
-  if (y === null || (size.cell && y % 2)) return null;
-  const needs = item.kind === 'actor' ? Math.max(WALKER_TICKS, size.heightTicks) : size.heightTicks;
-  if (!hasRoom(reserved, spot, item.support, open, size, y, needs)) return null;
+  const y = standingLevel(reserved, item, spot, open, size);
+  if (y === null) return null;
   // A thing of the shore is delivered facing the water, whatever way it was tried.
   const side = item.support === 'shore' ? waterSide(reserved, boxAt(size, x, z)) : facing;
   if (!side) return null;

@@ -172,7 +172,7 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
     terrain,
     heights,
     columns,
-    decorations: tileDecorations(plan, terrain, columns, content),
+    decorations: tileDecorations(plan, terrain, heights, columns, content),
     ground: content?.ground ?? [],
     contacts: content?.contacts ?? [],
     structures: content?.structures.filter(owned) ?? [],

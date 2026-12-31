@@ -8,6 +8,7 @@
 import { blockSalt, worldBlockHash } from '../../../math/blockHash';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldDecoration } from '../../../project/world/intent';
+import { freeVoxel } from '../support';
 import { contributors, weightsAt } from '../regions/fields';
 import type { RegionGround } from '../regions';
 import { contentOf, sectionOf, squareOf, surfaceOf } from './lookup';
@@ -308,6 +309,7 @@ export const tileColumns = (
 export const tileDecorations = (
   plan: RegionalPlan,
   terrain: RegionGround,
+  heights: RegionalTile['heights'],
   columns: TileColumns,
   content: TileContent | undefined,
 ): DecorationGroup[] => {
@@ -331,14 +333,13 @@ export const tileDecorations = (
   const groups = new Map<WorldDecoration, { cells: number[]; turns: number[] }>();
   for (let at = 0; at < taken.length; at += 1) {
     const { decoration } = plan.surfaces[columns.surface[at]!]!;
-    const y = terrain.heights[at]!;
+    const y = heights[at]!;
     if (
       y === plan.field.floor ||
       terrain.skin?.cut[at] ||
       taken[at] ||
       !decoration ||
-      (decoration.block &&
-        (y % 2 !== 0 || content?.cuts.get(at)?.some(({ low, high }) => low < y + 2 && high > y)))
+      (decoration.block && !freeVoxel(y, content?.cuts.get(at)))
     )
       continue;
     const x = minX + (at % tileBlocks);

@@ -10,7 +10,7 @@ import type { PublicCell } from '../frontage';
 import { alongRoute, type AlongContext } from './along';
 import { bankSpots, hullOf, type Spot } from './berths';
 import { RESERVED, type Reservations } from './reserve';
-import { apart, objectAt, take, type PopulateItem } from './spots';
+import { apart, objectAt, standingLevel, take, type PopulateItem } from './spots';
 import { RegionalFailure, type PlacedObject } from './types';
 
 interface PopulateContext extends AlongContext {
@@ -51,6 +51,8 @@ const freeSpots = ({ reserved, seed }: AlongContext, item: PopulateItem, open: n
   const steps = item.support === 'land' ? null : settlementSteps(reserved);
   const free: (Spot & { rank: number; hash: number })[] = [];
   const offer = (x: number, z: number, at: number, facing?: CardinalDir) => {
+    if (item.kind === 'block' && standingLevel(reserved, item, { x, z }, open, item.size) === null)
+      return;
     const hash = worldBlockHash(x, 0, z, salt);
     const rank = steps ? Math.floor((steps[at] ?? mask.length) / NEAR_STEP) : 1 - yard[at]!;
     free.push({ x, z, facing: facing ?? CARDINAL_DIRS[hash & 3]!, rank, hash });

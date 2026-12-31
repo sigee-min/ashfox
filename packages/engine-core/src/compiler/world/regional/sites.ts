@@ -2,7 +2,7 @@ import type { WorldBlockIntent } from '../../../project/world/intent';
 import { OUTWARD } from '../../../project/world/intent/packRead';
 import type { Bounds2, QuarterTurn } from '../frontage';
 import type { WalkCell } from '../access';
-import { binding, patch, type SupportCell } from '../support';
+import { binding, freeVoxel, patch, type SupportCell } from '../support';
 import {
   turnedCell,
   structureColumns,
@@ -404,7 +404,7 @@ function exactObject(
   const { item } = objectItem(input, block, 'land');
   const facing = OUTWARD[block.facing]!;
   const size = turned(item.size, facing);
-  if (size.cell && (mount === 'floating' || ![x, y / 2, z].every(Number.isSafeInteger)))
+  if (size.cell && (mount === 'floating' || ![x, z].every(Number.isSafeInteger) || !freeVoxel(y)))
     reject(block, 'requires an integral supported grid cell');
   const anchor = size.cell ? ([x + 0.5, z + 0.5] as const) : ([x, z] as const);
   const left = Math.floor(anchor[0] - size.sizeX / 2),
@@ -480,7 +480,7 @@ export function exactSites(input: RegionalInput, terrain: WorldTerrain) {
       zones.push({ ...common, bounds: object.footprint, objects: [object], structures: [] });
       continue;
     }
-    if (![x, y / 2, z].every(Number.isSafeInteger))
+    if (![x, z].every(Number.isSafeInteger) || !freeVoxel(y))
       reject(block, 'requires whole grid coordinates');
     const house = contentOf(input.packs, use, 'structure', block.span);
     const site = {
