@@ -7,10 +7,10 @@ ashfox 1
 sound hit {
   preview inspect { sheet = inspect; }
   profile = foley; duration = 780ms; seed = 4;
-  space { preset = timber_room; mix = 13%; }
+  space { preset = timber_room; mix = 24%; }
   modal plank {
-    ratios = [2.8, 3.65, 4.9, 5.96, 7.68, 9.8, 12.3, 16.5];
-    q = 16; high_damping = 0; inharmonicity = 0.02;
+    ratios = [4.3, 5.05, 5.85, 6.8, 7.68, 9.8, 12.3, 16.5];
+    q = 28; high_damping = 0; inharmonicity = 0.02;
     strike_noise = 0.72; scrape_noise = 0.48; compression = 0; mode_spacing = 3;
   }
   voice tick : particles {
