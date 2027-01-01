@@ -261,6 +261,7 @@ export function groundCells(
   const streamAxis = new Int8Array(cells);
   const waterLevelTicks = new Int32Array(cells);
   const slope = new Uint16Array(cells);
+  const outcrop = padded.outcrop && new Uint8Array(cells);
   for (let z = 0; z < side; z++) {
     const row = (z + margin) * padded.size + margin;
     for (let x = 0; x < side; x++) {
@@ -271,6 +272,7 @@ export function groundCells(
       waterRoots[i] = padded.waterRoots[pi]!;
       streamAxis[i] = padded.streamAxis[pi]!;
       waterLevelTicks[i] = padded.waterLevels[pi]!;
+      if (outcrop) outcrop[i] = padded.outcrop![pi]!;
       const step = stepAt(padded.heights, pi, padded.size);
       slope[i] = Math.min(65535, Math.round(step / stride));
       visit?.(i, pi, step);
@@ -284,6 +286,7 @@ export function groundCells(
     waterLevelTicks,
     waterDistance,
     slope,
+    ...(outcrop && { outcrop }),
   };
 }
 
@@ -306,10 +309,8 @@ function projectSurface(
   };
   const buildable = new Uint8Array(n);
   const flow = new Float64Array(n);
-  const { heights, waterKind, waterLevelTicks, slope, waterRoots, streamAxis } = groundCells(
-    padded,
-    waterDistance,
-    (i, pi, step) => {
+  const { waterKind, heights, waterLevelTicks, slope, waterRoots, streamAxis, outcrop } =
+    groundCells(padded, waterDistance, (i, pi, step) => {
       const h = padded.heights[pi]!;
       const kind = padded.waterKinds[pi]!;
       flow[i] = padded.flows[pi]!;
@@ -321,8 +322,7 @@ function projectSurface(
       skin.slope[i] = original && prior === h ? stepAt(original, pi, padded.size) : step;
       if (shore && prior !== h) shore[i] = waterDistance[i]!;
       if (prior > h) skin.cut[i] = 1;
-    },
-  );
+    });
   return {
     heights,
     waterKind,
@@ -334,6 +334,7 @@ function projectSurface(
     flow,
     waterRoots,
     streamAxis,
+    ...(outcrop && { outcrop }),
   };
 }
 

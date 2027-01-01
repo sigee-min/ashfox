@@ -31,6 +31,7 @@ import { columnScratch } from '../regions/column';
 import { terrainField } from './field';
 import { indexSources, MAX_CONTRIBUTORS } from '../regions/fields';
 import { fillBasins } from './media';
+import { STORED_CHUNKS } from '../regions/outcrop';
 import { contentOf } from './lookup';
 import { RegionalFailure, type RegionalPack } from './types';
 
@@ -240,8 +241,22 @@ export const resolveTerrain = (
   const bm = intent.block / 1000;
   const patches = intent.terrains.filter((b) => b !== block);
   const sources = patches.map((b) => sourceOf(b, block, packs, bm));
+  const { outcrop_slope: slope, outcrop_span, outcrop_mass, outcrop_relief } = block;
+  const lift = block.datum + (block.at?.[1] ?? 0);
+  const raised = ([x, y, z]: readonly [number, number, number]) => [x, y + lift, z] as const;
+  const outcrop = slope !== undefined && {
+    slope,
+    // Lengths are read in millimetres.
+    spanMeters: outcrop_span! / 1000,
+    massMeters: outcrop_mass! / 1000,
+    reliefMeters: outcrop_relief! / 1000,
+    forms: (block.volumes ?? [])
+      .filter((v) => v.op === 'fill' || v.op === 'subtract')
+      .map((v) => ({ low: raised(v.low), high: raised(v.high) })),
+  };
   const domain = {
     ...presetOf(block, packs, bm),
+    ...(outcrop && { outcrop }),
     sources,
     riverWidths: block.river_widths,
     waterPolicy: block.water_policy,
@@ -303,6 +318,9 @@ export const resolveTerrain = (
     low = Math.min(low, range.low);
     top = Math.max(top, range.high);
   }
+  const relief = 2 * (normalized.outcrop?.relief ?? 0);
+  low -= relief;
+  top += relief;
   // Keep sixteen blocks below the surface. A deeper volume needs at least
   // one solid tick below its lowest cut so the column still has a base.
   let floor = low - 32;
@@ -310,7 +328,6 @@ export const resolveTerrain = (
     floor = Math.min(floor, river.points.at(-1)!.level - river.depth - 1);
     top = Math.max(top, river.points[0]!.level + 1);
   }
-  const lift = block.datum + (block.at?.[1] ?? 0);
   for (const volume of block.volumes ?? []) floor = Math.min(floor, lift + volume.low[1] - 1);
   if (floor < -32767 || top > 32767)
     failSource(block, 'Terrain profile exceeds signed height limits.');
@@ -335,7 +352,15 @@ export const resolveTerrain = (
     columnScratch(sources.length) +
     37 * padded ** 2 +
     22 * (side + 2) ** 2 +
-    8 * Math.ceil(side ** 2 / 32);
+    8 * Math.ceil(side ** 2 / 32) +
+    // The outcrop pass keeps two heights by column, and the slope lattice over them.
+    (normalized.outcrop
+      ? Math.min(
+          STORED_CHUNKS,
+          block.size.reduce((n, w) => n * (Math.ceil(w / 64) + 2), 1),
+        ) *
+        (2 * 2 * 4096 + (96 * 4096) / normalized.outcrop.reach ** 2)
+      : 0);
   const field = work.during(scratch, () =>
     terrainField(block, spec, summary, intent.seed, floor, intent.blocksPerTile, top, work),
   );

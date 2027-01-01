@@ -349,6 +349,50 @@ blocks. A `terrain_source` that serves as the domain can carry it.
   set horizontal ledges. Both accept half-block steps. The compiler blends density before
   choosing solid half-blocks. Each exposed span starts its own surface and soil layers.
 
+#### Rock ledges on steep ground
+
+Two flat sources at different heights blend into a smooth ramp, which whole blocks turn into rows
+of equal steps. Write the four `outcrop_` fields together on the domain terrain to break such a
+slope into rock masses.
+
+```ashfox
+ashfox 1
+world bluff {
+  import "std/world/terrain/landscapes" as land;
+  seed = 7; block = 1m; eye_above = 96m;
+  travel = (192m, 192m); projection_scale = 1000;
+  terrain low {
+    preset = land.open_plain; size = (192m, 192m);
+    outcrop_slope = 0.75; outcrop_span = 8m; outcrop_mass = 14m; outcrop_relief = 8m;
+  }
+  terrain high {
+    preset = land.open_plain; size = (96m, 192m);
+    at = (48m, 48m, 0m); frame = world; priority = 12; transition = 24b;
+  }
+  preview foot { at = (-26m, 14m, 20m); target = (14m, 34m, -6m); }
+}
+```
+
+- `outcrop_slope` (0.25 to 8) is rise over run, without a unit: 1 is 45 degrees. Nothing changes
+  at or below it. Above it the effect grows smoothly and is complete at twice the value.
+- `outcrop_span` (2 to 64 m) is the distance across which that slope is measured on the blended
+  surface, from half a span on one side of a column to half a span on the other.
+- `outcrop_mass` (4 to 256 m) is the width of one rock mass. Each mass has its own ledge height,
+  from half the relief to 1.4 times it, and its own start height.
+- `outcrop_relief` (2 to 32 m) is the greatest distance that a column moves up or down.
+
+Lengths round to whole blocks. The world `seed` fixes the masses, so the same source always gives
+the same rock. Ledges are cut after sources blend, with their terraces, and before the terrain
+volumes. Water, wet cells, banks, shores and graded river sections keep their height, and drainage
+is computed from the blended surface. A ledge adds no part narrower than three
+columns: such a remnant or tower is lowered, also on gentle ground beside a ledge, while narrow
+summits of the declared ground stay. Next to water and inside a spared volume extent a narrow lip
+can remain, because that ground keeps its height. Inside the X and Z extent of a `fill` or `subtract` volume, a column
+whose surface comes within `outcrop_relief` of the volume's span, from its lower to its upper
+bound, is not cut either. A ledge shows bare rock on its top and sides, in one surface
+family per mass; a `cover` rule still applies. Ground routes are laid over the resulting ledges.
+A `terrain_source` that serves as the domain can carry the fields.
+
 #### Route a river
 
 In a terrain or an exported `terrain_source`, name each river once across the world.

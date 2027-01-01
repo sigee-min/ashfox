@@ -111,7 +111,30 @@ export interface TerrainSelection {
   readonly sourceIndex?: ReadonlyMap<number, ReadonlyMap<number, SourceGroup>>;
 }
 
+/** The box of a declared fill or cut: X and Z in columns, height in half-block ticks. */
+export interface FormBox {
+  readonly low: readonly [number, number, number];
+  readonly high: readonly [number, number, number];
+}
+
+/** Ledges on steep dry ground: rise over run, then three lengths in blocks. */
+export interface Outcrop {
+  readonly forms: readonly FormBox[];
+  readonly slope: number;
+  /** Half of the span that the slope is measured over. */
+  readonly reach: number;
+  readonly mass: number;
+  readonly relief: number;
+}
+
 export interface RegionTerrainSpec extends TerrainSelection {
+  readonly outcrop?: {
+    readonly slope: number;
+    readonly spanMeters: number;
+    readonly massMeters: number;
+    readonly reliefMeters: number;
+    readonly forms: readonly FormBox[];
+  };
   readonly riverWidths?: readonly number[];
   readonly id: string;
   readonly blockMeters: number;
@@ -139,6 +162,7 @@ export interface RegionRevision {
 }
 
 export interface NormalizedTerrain extends TerrainSelection {
+  readonly outcrop?: Outcrop;
   readonly riverWidths: readonly number[];
   readonly id: string;
   readonly blockMeters: number;
@@ -238,6 +262,8 @@ export interface RegionTile {
     readonly waterDistance: Uint16Array;
     readonly cut: Uint8Array;
   };
+  /** 1 where the column is part of a steep outcrop; absent without one. */
+  readonly outcrop?: Uint8Array;
   readonly buildable: Uint8Array;
   readonly flow: Float64Array;
 }
@@ -257,6 +283,7 @@ export type RegionGround = Pick<
   | 'waterDistance'
   | 'slope'
   | 'skin'
+  | 'outcrop'
 > & {
   /** Blocks from one column to the next; 1 when left out. */
   readonly stride?: number;

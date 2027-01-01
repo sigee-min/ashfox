@@ -137,6 +137,28 @@ const WORLD_FIELD_TABLE = deepFreeze({
       { valueKind: 'dist', units: ['block'], min: 1, max: 1024 },
       'On the domain: noise lattice spacing in whole blocks for mixing ground covers; default 9b.',
     ),
+    outcrop_slope: field(
+      {
+        valueKind: 'number',
+        units: ['plain'],
+        min: 0.25,
+        max: 8,
+        needs: ['outcrop_span', 'outcrop_mass', 'outcrop_relief'],
+      },
+      'On the domain: rise over run above which dry ground breaks into rock ledges.',
+    ),
+    outcrop_span: field(
+      { valueKind: 'length', units: METRE, min: 2, max: 64, needs: ['outcrop_slope'] },
+      'Distance across which the slope of the blended surface is measured.',
+    ),
+    outcrop_mass: field(
+      { valueKind: 'length', units: METRE, min: 4, max: 256, needs: ['outcrop_slope'] },
+      'Width of one rock mass, which has its own ledge height and start, from the world seed.',
+    ),
+    outcrop_relief: field(
+      { valueKind: 'length', units: METRE, min: 2, max: 32, needs: ['outcrop_slope'] },
+      'Greatest distance that a column moves up or down from the blended surface.',
+    ),
     priority: field(
       { valueKind: 'int', units: ['plain'], min: 0, max: 16, needs: ['at'] },
       'Relative influence in powers of two. A scoped terrain needs a world origin.',

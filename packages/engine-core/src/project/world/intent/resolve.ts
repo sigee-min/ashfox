@@ -927,6 +927,8 @@ function checkTerrainSources(intent: WorldIntent, fail: DiagSink) {
       invalid('can only set a water policy on the domain');
     if (source.cover_patch_period !== undefined && source !== domains[0])
       invalid('can only set a cover patch period on the domain');
+    if (source.outcrop_slope !== undefined && source !== domains[0])
+      invalid('can only shape outcrops on the domain');
     validateProfile(source, invalid, domains[0]);
   }
 }

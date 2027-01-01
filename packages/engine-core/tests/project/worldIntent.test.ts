@@ -516,6 +516,13 @@ const run = async (): Promise<void> => {
         assert.equal(go(own, [P, A]).intent?.terrains[0]?.water_policy, 'declared');
         continue;
       }
+      if (blk === 'terrain' && n.startsWith('outcrop_')) {
+        const fields =
+          'outcrop_slope = 1; outcrop_span = 8m; outcrop_mass = 14m; outcrop_relief = 8m;';
+        const own = B.replace('terrain g {', `$& ${fields}`);
+        assert.notEqual(go(own, [P, A]).intent?.terrains[0]?.[n as 'outcrop_slope'], undefined);
+        continue;
+      }
       if (blk === 'terrain' && n === 'gullies') {
         const ridge = B.replace('falloff = [1, 2]', 'profile = scarp; gullies = [8m, 2m]');
         assert.deepEqual(go(ridge, [P, A]).intent?.terrains[1]?.gullies, [8, 2]);

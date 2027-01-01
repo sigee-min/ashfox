@@ -126,6 +126,50 @@ for (const [e, cut, downstream, apart] of [
   assert.deepEqual(d0!.heights, d1!.heights);
   assert.ok(Math.max(...d1!.flow) > Math.max(...d0!.flow));
 }
+// Steep dry ground breaks into ledges. check() holds their tile order and the water's containment.
+{
+  const lake = { ...lf('basin', 24, 8), xMeters: 48 };
+  const smooth = mk(['crag', 1, 256, 8, 0, lf('ridge', 40, 48), lake]);
+  const outcrop = { slope: 0.75, spanMeters: 8, massMeters: 14, reliefMeters: 8, forms: [] };
+  const pin = { id: 'pin', x: -36, z: 20, radiusBlocks: 1, deltaTicks: 24 };
+  const edits = [{ id: 'cut', x: -16, z: 0, radiusBlocks: 6, deltaTicks: -20 }, pin];
+  for (const rev of [r0, { number: 1, edits }]) {
+    const pair = [check(17, smooth, rev), check(17, { ...smooth, outcrop }, rev)] as const;
+    const repeated = [0, 0];
+    pair[1].forEach((tile, t) => {
+      const was = pair[0][t]!;
+      assert.deepEqual([tile.waterKind, tile.waterRoots], [was.waterKind, was.waterRoots]);
+      tile.heights.forEach((h, i) => {
+        const [x, z] = [i % 64, i >> 6];
+        const rise = (d: number) => was.heights[i + 4 * d]! - was.heights[i - 4 * d]!;
+        const gentle = x > 3 && x < 60 && z > 3 && z < 60 && Math.hypot(rise(1), rise(64)) <= 12;
+        const free = Math.hypot(was.minX + x - pin.x, was.minZ + z - pin.z) >= 12; // of the pin
+        if ((gentle && free) || tile.waterKind[i]) assert.equal(h, was.heights[i]);
+        assert.ok(Math.abs(h - was.heights[i]!) <= 2 * outcrop.reliefMeters);
+        if (i % 64 > 61 || ![i, i + 1, i + 2].every((j) => tile.outcrop![j])) return;
+        [was, tile].forEach(({ heights }, side) => {
+          const rise = heights[i + 1]! - heights[i]!;
+          if (rise && rise === heights[i + 2]! - heights[i + 1]!) repeated[side]!++;
+        });
+      });
+    });
+    assert.ok(repeated[1]! * 2 < repeated[0]!, `${repeated}`);
+    // Stitched over all tiles, the pass adds nothing narrower than three columns.
+    const near = [0, 1, 2, 256, 257, 258, 512, 513, 514];
+    const [was, now] = pair.map((tiles) => {
+      const h = new Int32Array(2 ** 16);
+      for (const t of tiles)
+        t.heights.forEach((v, i) => (h[(t.minZ + (i >> 6)) * 256 + t.minX + (i % 64) + 32896] = v));
+      const low = (at: number) => Math.min(...near.map((d) => h[at + d]!));
+      return { h, over: (at: number) => h[at]! - Math.max(...near.map((d) => low(at - d))) };
+    });
+    for (let at = 514; at < 2 ** 16 - 514; at++)
+      if (at % 256 > 1 && at % 256 < 254)
+        assert.ok(now!.over(at) <= Math.max(0, was!.over(at)), `${at % 256},${at >> 8}`);
+    const at = (pin.z + 128) * 256 + pin.x + 128;
+    if (rev !== r0) assert.deepEqual([now!.h[at], now!.over(at)], [was!.h[at], was!.over(at)]);
+  }
+}
 const central = (tiles: R.RegionTile[], kind: R.WaterKind, over: number) =>
   tiles.flatMap((t) =>
     [...t.waterLevelTicks].filter(
@@ -661,6 +705,55 @@ assert.throws(
     assert.deepEqual(left, right);
     assert.ok(left!.every((surface) => surface === want));
   }
+}
+
+// Ground that a declared fill may hold, or that roofs a declared cut, takes no ledge.
+{
+  const ledges =
+    'outcrop_slope = 0.75; outcrop_span = 8m; outcrop_mass = 26m; outcrop_relief = 10m;';
+  const pond = (outcrop: string, right = -2) =>
+    readRegionalWorld(
+      regionalSource({
+        'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 71; block = 1m; eye_above = 64m;
+    travel = (64m,64m); projection_scale = 1; preview map { at = (0m,50m,21m); target = (0m,20m,0m); }
+    terrain ground { preset = k.bowls; size = (64m,64m); water_policy = declared; ${outcrop}
+    volume pool { op = fill; body = lake; low = (-30b,8b,-22b); high = (${right}b,21b,22b); }
+    volume adit { op = subtract; low = (18b,12b,-3b); high = (30b,16b,3b); } } }`,
+        'a/kit.ashfox': `ashfox 1 module kit {import "std/world/surface/terrain" as g;
+    export terrain bowls {base = 36m; relief = 0m; sea = 0m; top = g.AlpineRockSurface;
+    landform west { kind = basin; at = (-16m,0m); radius = 12m; delta = 28m; retain_water = false; }
+    landform east { kind = basin; at = (16m,0m); radius = 12m; delta = 28m; retain_water = false; } } }`,
+      }),
+    ).layOut();
+  const [plain, ledged] = [pond(''), pond(ledges)];
+  const wet = (p: typeof plain) => [...p.field.water].filter(([, rows]) => rows.length).sort();
+  assert.deepEqual(wet(ledged), wet(plain));
+  let [dry, beside] = [0, 0];
+  for (const tx of [-1, 0])
+    for (const tz of [-1, 0]) {
+      const [was, t] = [plain, ledged].map((plan) => regionalTile(plan, { tx, tz }));
+      assert.deepEqual(t!.media, was!.media);
+      t!.terrain.outcrop!.forEach((mark, i) => {
+        const [x, z] = [t!.terrain.minX + (i % 64), t!.terrain.minZ + (i >> 6)];
+        if (x >= -2) dry += mark;
+        const runs = ({ solids }: typeof was) =>
+          solids[i]?.map((r) => [Math.max(r.low, 0), r.high]); // not the field floor
+        const along = x >= 18 && x < 30;
+        if (along && ((z >= -7 && z < -3) || (z >= 3 && z < 7))) beside += mark;
+        // The cut spans ticks 24 to 32: its roof stays closed, and up to tick 52 nothing moves.
+        if (along && z >= -3 && z < 3) {
+          const [h, before] = [t!.heights[i]!, was!.heights[i]!];
+          assert.ok(before <= 32 || h > 32, `a hole in the roof at ${x},${z}`);
+          if (before <= 52)
+            assert.deepEqual([mark, h, runs(t!)], [0, before, runs(was!)], `${x},${z}`);
+        }
+        // The fill ends at tick 42 and the relief is 20 ticks, so ground up to tick 62 stays.
+        if (x >= -30 && x < -2 && z >= -22 && z < 22 && was!.heights[i]! <= 62)
+          assert.deepEqual([mark, t!.heights[i]], [0, was!.heights[i]], `${x},${z}`);
+      });
+    }
+  assert.ok(dry > 0 && beside > 0, `${dry} ${beside}`);
+  assert.throws(() => pond(ledges, 30), /no single connected extent/);
 }
 
 // Canonical tile readback before changing the sweep, including polygon-clipped gaps at seams.

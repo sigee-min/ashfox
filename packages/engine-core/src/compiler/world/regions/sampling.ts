@@ -3,6 +3,7 @@ import { walkSpan } from '../../../math/channels';
 import { evalSquareRim, type SquareState } from './contour';
 
 import { assertTileInDomain, floorDiv } from './coords';
+import { outcropper } from './outcrop';
 import { dryAt, canyon, MAX_RIM_SHIFT, surface } from './fields';
 
 import {
@@ -62,6 +63,7 @@ export type PaddedTile = {
   flows: Float64Array;
   waterRoots: Int32Array;
   streamAxis: Int8Array;
+  outcrop?: Uint8Array;
 };
 
 /** The nodes that can reach the tile, or water within `band` cells of it. */
@@ -261,6 +263,7 @@ function bankSampler(
   terrain: NormalizedTerrain,
   seed: number,
   extend?: (buffer: StreamBuffer) => ReadonlyMap<number, BankSection>,
+  ledged?: ReturnType<typeof outcropper>,
 ) {
   const route = extend?.(buffer);
   const limits =
@@ -287,6 +290,14 @@ function bankSampler(
       section && base > grade
         ? canyon(m, { ...section, relief: grade - base }, x, z, seed, base, BEDROCK)
         : undefined;
+    // Only free ground is cut into ledges: a bank, a shore or a graded section stays.
+    if (ledged && !section && lower === -INF && upper === INF) {
+      const cut = ledged.cut(x, z, base);
+      if (cut !== undefined) {
+        out.outcrop![pi] = 1;
+        return cut;
+      }
+    }
     const height = Math.max(lower, Math.min(upper, rock ? surface(rock) : base));
     if (rock?.gap && height === rock.bedrock) (out.gaps ??= new Map()).set(pi, rock.gap);
     return height;
@@ -317,6 +328,24 @@ function waterAt(
     };
 }
 
+/** The outcrop pass of a terrain that has one, with its own sampler of the original surface:
+ * the slope reads neighbours while a column's layers are still unread. */
+export const outcropOf = (
+  terrain: NormalizedTerrain,
+  seed: number,
+  edits: readonly RegionEdit[],
+  step: number,
+  work?: TerrainWork,
+) =>
+  terrain.outcrop &&
+  outcropper(
+    terrain.outcrop,
+    seed,
+    terrain.seaLevelTicks,
+    columnSampler(terrain, seed, edits, step, work).height,
+    work,
+  );
+
 const paddedColumns = (
   s: CatchmentSummary,
   terrain: NormalizedTerrain,
@@ -325,12 +354,14 @@ const paddedColumns = (
   contour: typeof evalSquareRim = evalSquareRim,
   extend?: (buffer: StreamBuffer) => ReadonlyMap<number, BankSection>,
   work?: TerrainWork,
+  shared?: ReturnType<typeof outcropOf>,
 ) => {
   const { minX, minZ, side, margin, column, stride } = samples;
   const size = side + margin * 2;
   const pad = stride === 1 ? bankWidth(s) : 0;
   const buffer = rasterizeStreams(s, samples, pad);
-  const bank = bankSampler(buffer, terrain, s.seed, extend);
+  const ledged = shared ?? outcropOf(terrain, s.seed, edits, column ?? stride, work);
+  const bank = bankSampler(buffer, terrain, s.seed, extend, ledged);
   const out: PaddedTile = {
     samples,
     size,
@@ -340,6 +371,7 @@ const paddedColumns = (
     flows: new Float64Array(size * size),
     waterRoots: new Int32Array(size * size).fill(-1),
     streamAxis: new Int8Array(size * size),
+    ...(ledged && { outcrop: new Uint8Array(size * size) }),
   };
   const square: SquareState = {
     kind: WATER_NONE,
@@ -355,8 +387,16 @@ const paddedColumns = (
       wz = minZ + (pz - margin) * stride;
     const bi = (pz + pad) * buffer.size + pad + px;
     const pi = pz * size + px;
+    const own = () => sample.height(wx, wz, floor);
     work?.charge(1);
-    base = sample.height(wx, wz, floor);
+    // Layers are read from the sampler, so a layered column is always sampled by it. The pass
+    // keeps that height too, and reads a column of its own only where no tile has been.
+    if (!ledged) base = own();
+    else if (floor === undefined) base = ledged.ground(wx, wz, own);
+    else {
+      base = own();
+      ledged.ground(wx, wz, () => base);
+    }
     contour(s, wx, wz, square, ground);
     const water = waterAt(buffer, bi, square, terrain, wx, wz, work);
     if (water) {
@@ -403,6 +443,7 @@ export const tileSampler = (
   terrain: NormalizedTerrain,
   tile: SignedTile,
   work: TerrainWork,
+  ledged?: ReturnType<typeof outcropOf>,
 ) => {
   assertTileInDomain(tile, terrain);
   const side = terrain.tileBlocks;
@@ -416,11 +457,12 @@ export const tileSampler = (
     undefined,
     undefined,
     work,
+    ledged,
   );
   return (i: number, floor?: number) => {
     const pi = evaluate((i % side) + 1, Math.floor(i / side) + 1, floor);
     return {
-      layers: layers?.(out.heights[pi]!),
+      layers: floor === undefined ? undefined : layers?.(out.heights[pi]!),
       height: out.heights[pi]!,
       kind: out.waterKinds[pi]! as WaterKind,
       level: out.waterLevels[pi]!,

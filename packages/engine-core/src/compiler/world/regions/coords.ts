@@ -82,8 +82,19 @@ export const normalizeTerrain = (spec: RegionTerrainSpec): NormalizedTerrain => 
       retainWater: lf.retainWater ?? true,
     });
   });
+  const { outcrop } = spec;
+  const blocks = (meters: number) => Math.max(1, Math.round(meters / bm));
   return Object.freeze({
     id: spec.id,
+    ...(outcrop && {
+      outcrop: Object.freeze({
+        slope: outcrop.slope,
+        forms: outcrop.forms,
+        reach: blocks(outcrop.spanMeters / 2),
+        mass: blocks(outcrop.massMeters),
+        relief: blocks(outcrop.reliefMeters),
+      }),
+    }),
     riverWidths,
     ...(spec.rivers && { rivers: spec.rivers }),
     ...(spec.waterPolicy && { waterPolicy: spec.waterPolicy }),
