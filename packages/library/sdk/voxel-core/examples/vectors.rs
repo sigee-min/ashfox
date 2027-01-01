@@ -326,6 +326,66 @@ fn main() -> Result<(), Error> {
                 assert_eq!(face.uv == Face::CROSSED, above == 1);
             }
         }
+        let patched = |at: usize, v: u8| {
+            let mut bytes = paired.clone();
+            bytes[at] = v;
+            Palette::decode(&bytes)
+        };
+        let (closed_first, other) = (patched(7, 4)?, patched(7 + 4 * 12, 9)?);
+        let single = |p, id| Block::resolved("bud", p, id, 0, air, [63; 2], Surface::default());
+        let twin = Block::resolved("bud", &other, 4, 0, air, [63; 2], surface)?;
+        let pair = [leaves.faces()[3], leaves.faces()[4]];
+        let shut = single(&closed_first, 1)?;
+        let open = [single(&leaves, 4)?, single(&leaves, 2)?];
+        for [a, b] in [[shut; 2], open, [twin; 2]] {
+            let mut cells = [0; CELLS];
+            (cells[0], cells[1]) = (1, 2);
+            for edited in [false, true] {
+                cells[256] = if edited { 0 } else { 3 };
+                let (rows, mut field) = ([a, b, leaf], field);
+                field[0].base = Some(&cells);
+                let mut w = Arc::new(World::open(expected, &rows, &field, budget)?);
+                if edited {
+                    w = edit_cell(&w, cell, 0, 3)?.snapshot;
+                }
+                let view = Projection::subscribe(&w, budget)?;
+                let page = view.geometry(0).unwrap().0;
+                let state = page.palette().state(page.cells()[256]).unwrap();
+                let k = state.boxes()[0].faces[0] as usize;
+                assert_eq!(page.palette().faces()[k..k + 2], pair);
+            }
+        }
+        for broken in [Palette::decode(&bytes)?, patched(7 + 4 * 12 + 8, 1)?] {
+            let oak = Block::resolved("oak", &broken, 4, 0, air, [63; 2], surface)?;
+            let rows = [plants[0], oak];
+            let w = World::open(expected, &rows, &field, budget)?;
+            assert!(Projection::subscribe(&w, budget).is_err_and(|e| e == Error::Palette));
+        }
+        // 2,046 single faces, a closed one first, leave room for one pair which two crowns share.
+        for n in [2046u16, 2047] {
+            let mut full = vec![0];
+            full.extend(n.to_le_bytes());
+            full.extend([4u32, 0, 0].map(u32::to_le_bytes).concat());
+            for i in 1..u32::from(n) {
+                full.extend([100 + i, 0, 0].map(u32::to_le_bytes).concat());
+            }
+            full.extend(n.div_ceil(6).to_le_bytes());
+            for s in 0..n.div_ceil(6) {
+                full.extend([0; 8]);
+                full.extend([1, 0, 0, 0, 64, 64, 64]);
+                (0..6).for_each(|d| full.extend((s * 6 + d).min(n - 1).to_le_bytes()));
+            }
+            let full = Palette::decode(&full)?;
+            let mut rows = (1..=n.div_ceil(6))
+                .map(|id| Block::resolved("bud", &full, id, 0, air, [63; 2], Surface::default()))
+                .collect::<Result<Vec<_>, _>>()?;
+            rows.extend([leaf, leaf]);
+            let cells = std::array::from_fn(|i| if i < rows.len() { i as u16 + 1 } else { 0 });
+            let mut field = field;
+            field[0].base = Some(&cells);
+            let w = World::open(expected, &rows, &field, budget)?;
+            assert_eq!(Projection::subscribe(&w, budget).is_ok(), n == 2046);
+        }
     }
     let mut lower = empty.clone();
     for i in 0..2724 {
