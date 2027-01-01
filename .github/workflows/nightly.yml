@@ -24,6 +24,14 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - id: tools
         run: node scripts/quality/ciInventory.mjs --shard "${{ matrix.shard }}/3"
+      # The verified shard plan alone decides whether capture evidence is due.
+      - id: plan
+        run: |
+          node --input-type=module -e '
+            import { shardUnits } from "./scripts/quality/ciInventory.mjs";
+            const { capture } = shardUnits(process.argv[1], "nightly");
+            console.log(`captures=${capture.length}\ngroups=${capture.join(" ")}`);
+          ' "${{ matrix.shard }}/3" >> "$GITHUB_OUTPUT"
       - if: steps.tools.outputs.cli == 'true'
         run: npm run build:cli
       - if: steps.tools.outputs.native == 'true'
@@ -34,13 +42,22 @@ jobs:
         env:
           ASHFOX_CAPTURE_EVIDENCE: ${{ runner.temp }}/ashfox-frames
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.plan.outputs.captures != '0' }}
         with:
           name: nightly-results-${{ github.sha }}-${{ matrix.shard }}-a${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/ashfox-frames
           if-no-files-found: error
           retention-days: 14
+      - name: Require evidence from every assigned capture group
+        if: ${{ !cancelled() && steps.plan.outputs.captures != '0' }}
+        env:
+          CAPTURE_GROUPS: ${{ steps.plan.outputs.groups }}
+        run: |
+          test -n "$CAPTURE_GROUPS"
+          for group in $CAPTURE_GROUPS; do
+            ls "$RUNNER_TEMP/ashfox-frames/$group"-[0-9]*.png
+          done
 
   sound-platforms:
     strategy:

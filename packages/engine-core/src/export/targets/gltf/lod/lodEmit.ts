@@ -6,6 +6,7 @@ import {
   type ModelBudget,
 } from '../../../../model/compiled';
 import { structureFaceSampler } from '../../../../compiler/structure/mesh/lighting';
+import { crownShellTriangles } from './crownShell';
 import { collectLodStats, structurePerformanceBudget } from '../../../../audit/model/performance';
 import { countMultiQuadSavings } from '../../../../compiler/structure/mesh/atlasDemote';
 import type {
@@ -522,6 +523,7 @@ const assembleStructureHierarchy = (
   st: LodEmitState,
   product: StructureProduct,
   l1Kids: number[],
+  mandatory: LodMandatory | undefined,
   l2Mesh: QMesh | undefined,
   l2Role: 'structure_shell' | 'leaf_block',
   meta: AshfoxLodMetadata,
@@ -537,7 +539,12 @@ const assembleStructureHierarchy = (
     st.nodes.push({
       name: `${product.id}_LOD1`,
       ...(l1Kids.length ? { children: l1Kids } : {}),
-      extras: { ashfoxTier: 1, ashfoxRole: 'structure_shell', ashfoxCastShadow: true },
+      extras: {
+        ashfoxTier: 1,
+        ashfoxRole: 'structure_shell',
+        ashfoxCastShadow: true,
+        ...(mandatory && { ashfoxMandatory: mandatory }),
+      },
     }) - 1;
   const l2Idx =
     st.nodes.push({
@@ -589,7 +596,20 @@ export const attachStructureLods = (
     accessors: st.writer.state.accessors,
     scenes: [{ nodes: l1Kids }],
   }).triangles[0]!;
-  const target = lod1Allowance(base, structurePerformanceBudget(product.grid.auditProfile));
+  // Only a tree's crown, the one shell both tiers draw, is counted outside the ratio.
+  const shell = product.grid.auditProfile === 'tree' ? product.bakedMesh.crownShell : undefined;
+  const crown =
+    shell &&
+    crownShellTriangles(
+      product.bakedMesh.batches.find((b) => b.isFoliage && b.textureId === shell.textureId)!,
+      shell,
+    );
+  const mandatory: LodMandatory | undefined = crown
+    ? { triangles: crown, crown: true, reducible: base - crown }
+    : undefined;
+  const budget = structurePerformanceBudget(product.grid.auditProfile);
+  // The builder still prunes toward the ratio alone: the record changes the verdict, not the mesh.
+  const target = lod1Allowance(base, budget);
   const l1Voxel = buildStructLod1(product, st, sampleLight, target - fixed);
   if (l1Voxel) {
     l1Kids.unshift(
@@ -629,7 +649,7 @@ export const attachStructureLods = (
     Math.hypot(w, h, d) * 0.5,
   ]);
   return {
-    ...assembleStructureHierarchy(compiled, st, product, l1Kids, l2Mesh, l2Role, meta),
+    ...assembleStructureHierarchy(compiled, st, product, l1Kids, mandatory, l2Mesh, l2Role, meta),
     additionalTextures,
   };
 };

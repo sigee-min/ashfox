@@ -123,6 +123,38 @@ for (const [metric, limit] of [
       !extra,
     );
 
+// A tree with the orchard's shell: 302 + 60 % of the other 198 is 420. One more, or a false M, fails.
+const crowned = (wood: number, claim = 302) =>
+  encodeGlbContainer(
+    {
+      nodes: [152, 348, wood, 302, 60].map((_, mesh) => ({
+        mesh,
+        ...(mesh % 2 ? { extras: { ashfoxRole: 'leaf_block' } } : {}),
+        ...(mesh % 2 ? {} : { children: mesh < 4 ? [mesh + 1] : [] }),
+        ...(mesh === 0 && { extras: { ashfoxTier: 0 } }),
+        ...(mesh === 4 && { extras: { ashfoxTier: 2 } }),
+        ...(mesh === 2 && {
+          extras: {
+            ashfoxTier: 1,
+            ashfoxMandatory: { triangles: claim, crown: true, reducible: 500 - claim },
+          },
+        }),
+      })),
+      meshes: [152, 348, wood, 302, 60].map((_, indices) => ({ primitives: [{ indices }] })),
+      accessors: [152, 348, wood, 302, 60].map((n) => ({ count: n * 3 })),
+    },
+    png,
+  );
+const tree = structurePerformanceBudget('tree');
+assert.equal(evaluateGlbPerformance(crowned(118), tree).budget.maxLod1Triangles, 420);
+assert.ok(evaluateGlbPerformance(crowned(118), tree).passed);
+for (const glb of [crowned(119), crowned(118, 303)])
+  assert.deepEqual(
+    evaluateGlbPerformance(glb, tree)
+      .violations.map((v) => v.metric)
+      .slice(0, 1),
+    ['lod1Ratio'],
+  );
 // [near, mandatory, limit]: the ratio target, raised only to a proven cost, never above near.
 for (const [near, mandatory, limit, budget = b] of [
   [250, 192, 192],

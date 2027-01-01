@@ -5,4 +5,9 @@ joint root{parent=none;role=root;channels=(rotation,scale);}
 joint trunk{parent=root;role=chest;channels=rotation;}
 joint canopy{parent=trunk;role=prop;channels=rotation;}
 }
+export skeleton FoliageSkeleton : FoliageRig{
+bind root{parent_origin=(0,0,0);}
+bind trunk{parent_origin=(0,8u,0);}
+bind canopy{parent_origin=(0,16u,0);}
+}
 }
