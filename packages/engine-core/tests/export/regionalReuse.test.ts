@@ -77,7 +77,7 @@ const ownWater = () =>
     assert.deepEqual(edited.foam, [0.321, 0.321, 0.321, 0.321]);
     for (const [extra, source, reason] of [
       [named('./own.ashfox', 'water = sea;'), std, /world\.water names .*sea/],
-      [named('./gone.ashfox'), std, /gone/],
+      [named('./gone.ashfox'), std, /missing-source".*gone.*"line":1/],
       [named('p/hidden'), std, /p\/hidden/],
       [named('./kit.ashfox'), std, /water derivation rules/],
       [named('./own.ashfox'), std.replace('clarity', 'murk'), /murk/],
