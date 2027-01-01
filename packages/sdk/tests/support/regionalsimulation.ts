@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { buildSync } from 'esbuild';
+import { generateRuntimeSdk } from '../../../engine-core/src';
+import * as browser from '../../../engine-core/tests/support/chromeHarness';
+import { regionalFixture, REGIONAL_PAGE } from './regionalworld';
+
+// The same delivered files and trace run in Node and a browser Worker without a renderer.
+export const regionalSimulation = async (): Promise<void> => {
+  const fixture = await regionalFixture();
+  const sdk = generateRuntimeSdk('three');
+  const entry = sdk.find((f) => f.fileName === 'ashfox-simulation.mjs')!.content;
+  const test = buildSync({
+    stdin: {
+      loader: 'ts',
+      resolveDir: process.cwd(),
+      contents: `
+ ${REGIONAL_PAGE}
+ export async function replay(url,fixture){
+   const s=await import(url), {files,fetchFn}=await regionalPage(fixture);
+   const bytes=files.get('ashfox-voxel.wasm'), module=new WebAssembly.Module(bytes);
+   const cold=new s.SpatialWorld({world:'w',generation:1,revision:0,baseDigest:''},1,64);
+   const q={origin:[1,1,1],probe:{kind:'point'},path:{kind:'overlap'},limit:1};
+   try{cold.query(q);throw Error('cold read')}catch(e){if(!String(e).includes('installSimulationModule'))throw e}
+   s.installSimulationModule(module);
+   if(cold.query(q).status!=='unknown')throw Error('missing terrain');
+   const model=[...files].find(([key])=>key.includes('_exterior/')&&key.endsWith('.glb'))[1];
+   const pose=s.readPoseRig(model).sample([]).world;
+   let reads=0, pause;
+   const open=(options={})=>s.openVoxelWorld('current.json','w',module,{...options,fetchFn:async(...args)=>{
+     reads++;await pause?.();return fetchFn(...args);
+   }});
+   let a=await open();
+   const left=a.pinSet(),right=a.pinSet();
+   const west=[-2,-2],east=[1,1],both=[west,east];
+   for(const [user,ids,count,expected='ready'] of [
+     [left,[west],4],[right,both,8],[left,[east,west,west],8],[right,[],8],
+     [left,[[9,9]],8,'unavailable'],[left,[east],4],[left,both,8],
+   ]){
+     const prior=reads, size=a.spatial.resident;
+     if(await user.keep_loaded(ids)!==expected||a.spatial.resident!==count||size===count&&reads!==prior)
+       throw Error('regional union '+user.status+' '+a.spatial.resident);
+   }
+   const snapshot=a.runtime.pin();
+   for(const x of [-94,94]){
+     const start={tile:0,x,y:14,z:x}, edit={cell:[x,14,x],blockId:a.operations.blockId('terrain.GrassTopSurface'),facing:0,state:0};
+     if(!a.runtime.route(start,{...start,x:x+1})||!('revision' in a.operations.submit(a.spatial.revision,[edit]))||
+       a.operations.pick([x+.5,14.5,x-1.5],[0,0,3])?.blockId!==edit.blockId)throw Error('distant simulation '+x);
+   }
+   await left.release();
+   if(a.spatial.resident||snapshot.sample({tile:0,x:94,y:14,z:94})!==0)throw Error('snapshot lifetime');
+   snapshot.release();
+   let resume,started;
+   const began=new Promise(resolve=>started=resolve),gate=new Promise(resolve=>resume=resolve);
+   pause=()=>{started();return gate};
+   const late=right.keep_loaded([east]);
+   await began;
+   const retired=right.release();
+   pause=undefined;resume();
+   if(await late!=='unavailable'||await retired!=='ready'||a.spatial.resident)throw Error('late load');
+   const capped=await open({residentBytes:a.runtime.memoryBytes}), one=capped.pinSet();
+   if(await one.keep_loaded([east])!=='ready'||await one.keep_loaded(both)!=='over-budget'||
+     capped.spatial.resident!==4||capped.runtime.sample({tile:0,x:94,y:14,z:94})!==0)throw Error('lost accepted pin');
+   capped.dispose();
+   const limited=await open({concurrency:0});
+   if(await limited.pinSet().keep_loaded(both)!=='over-budget'||limited.spatial.resident)throw Error('saturation');
+   limited.dispose();
+   a.dispose();a=await open();const b=await open();
+   await b.pinSet().keep_loaded([[0,0]]);
+   await a.pinSet().keep_loaded([[0,0]]);
+   const {runtime:r,operations:o,spatial}=a;
+   const at={tile:0,x:2,y:14,z:2}, cell=[2,14,2], origin=[2.5,14.5,.5], travel=[0,0,3];
+   const pin=r.pin(), old=spatial.revision, first=r.abi.memory.buffer;
+   const ports=[new MessageChannel(),new MessageChannel()];
+   for(const {port2} of ports)s.serveSimulation(port2);
+   const dispatch=ports[0].port2.postMessage.bind(ports[0].port2);
+   ports[0].port2.postMessage=(...args)=>setTimeout(()=>dispatch(...args),10);
+   const pool=n=>new s.SimulationWorkers(ports.slice(0,n).map(p=>p.port1),new s.SimulationBudget(n));
+   const batch={kind:'ray',min:new Float64Array([...origin,-94,-3,2]),mask:new Uint32Array([1,1]),
+     displacement:new Float64Array([...travel,...travel])};
+   const before=r.pinQueries(), parallel=pool(2), expected=await parallel.run(before,batch);
+   const reader=spatial.pin(), frozen=reader.workers(), probe={...q,origin,path:{kind:'cast',direction:[0,0,1],travel:3}};
+   const initial=reader.query(probe).status, pending=parallel.run(before,batch);
+   before.release();
+   r.abi.memory.grow(1);
+   const edit={cell,blockId:o.blockId('terrain.GrassTopSurface'),facing:0,state:0};
+   const change=o.submit(old,[edit]), cut=o.save();
+   const held=pin.sample(at), after=r.pinQueries(), equal=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
+   if(!equal(await pending,expected)||batch.min[0]!==origin[0])throw Error('mixed revision');
+   const contacts=await parallel.run(frozen,{kind:'contacts',origins:new Float64Array(origin),directions:new Float64Array([0,0,1]),
+     travel:new Float64Array([3]),shapes:new Float64Array(3),radii:new Float64Array(1),limit:1});
+   if(reader.query(probe).status!==initial||initial!=='miss'||contacts[0]!==0||spatial.query(probe).status!=='hit')throw Error('mixed spatial revision');
+   reader.release();frozen.release();
+   const current=await parallel.run(after,batch);
+   const stop=new AbortController(), cancelled=parallel.run(after,batch,stop.signal);
+   stop.abort();
+   if(await cancelled.then(()=>true,()=>false))throw Error('accepted cancellation');
+   if(await parallel.run(before,batch).then(()=>true,()=>false))throw Error('released revision');
+   if(!equal(await pool(1).run(after,batch),current)||current[0]!==r.trace(origin,undefined,travel,1)
+      ||current[0]===expected[0]||current[9]!==-8)throw Error('parallel ray mismatch');
+   after.release();
+   for(const {port1,port2} of ports){port1.close();port2.close()}
+   pin.release();
+   const rejected=fn=>{try{fn();return false}catch{return true}};
+   const results=[spatial instanceof s.SpatialWorld,spatial.resident===9,r instanceof s.VoxelRuntime,
+     pose.length>0,first.byteLength===0,held===0,rejected(()=>pin.sample(at)),
+     'revision' in change,o.submit(old,[edit]).failure==='stale',r.sample({...at,x:-94,y:-3})===undefined,
+     o.pick(origin,travel)?.blockId===edit.blockId,r.trace(origin,[2.6,14.6,.6],travel,1)>0,
+     b.runtime.sample(at)===0,b.operations.submit(b.spatial.revision,cut.slice(1)).failure==='invalid',
+     'revision' in b.operations.submit(b.spatial.revision,cut),b.operations.pick(origin,travel)?.blockId===edit.blockId];
+   const last=r.abi.memory.buffer;
+   a.dispose();b.dispose();
+   if(!results.every(Boolean)||last.byteLength||!rejected(()=>r.sample(at)))throw Error('simulation: '+results);
+   return [[...cut],[...pose]];
+ }
+ `,
+    },
+    write: false,
+    bundle: true,
+    format: 'esm',
+  }).outputFiles[0]!.text;
+  const url = (source: string) =>
+    'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
+  const inputs = [url(test), url(entry), fixture] as const;
+  const node = await (await import(inputs[0])).replay(inputs[1], fixture);
+  const worker = await browser.getSharedChrome().withPage((page) =>
+    page.evaluate(`
+      (async inputs=>{
+        const blob=text=>URL.createObjectURL(new Blob([text],{type:'text/javascript'}));
+        const worker=new Worker(blob('self.onmessage=({data:[test,...args]})=>import(test).then(m=>m.replay(...args)).then(v=>postMessage(v),e=>postMessage(String(e)))'));
+        const page=await (await import(inputs[0])).replay(...inputs.slice(1));
+        try{return [page,await new Promise((resolve,reject)=>{
+          worker.onmessage=e=>resolve(e.data);worker.onerror=e=>reject(Error(e.message));worker.postMessage(inputs);
+        })]} finally {worker.terminate()}
+      })(${JSON.stringify(inputs)})
+    `),
+  );
+  assert.deepEqual(worker, [node, node]);
+};
