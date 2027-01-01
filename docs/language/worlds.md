@@ -290,6 +290,12 @@ The strongest family wins after a bounded variation of its combined weight. This
 a weak contribution from scattering individual blocks across a dominant surface.
 Exact ties follow the domain and then source name order.
 
+`cover_patch_period` on the domain terrain sets the spacing of the noise lattice behind those
+patches, from 1b to 1024b in whole blocks; without it the spacing is 9b. It is one value for
+all families at all heights, and it is a spacing, not the diameter of a patch. The value counts
+blocks, so 36b in a world of 1 m blocks keeps the nominal spacing of 9b in a world of 4 m
+blocks. A `terrain_source` that serves as the domain can carry it.
+
 - Use `boundary = polygon` for straight segments or `boundary = spline` for a closed
   Catmull–Rom curve. Give 3 to 256 paired local X and Z controls in blocks, clockwise
   with north at the top and positive Z south. Omit the repeated endpoint. Keep the

@@ -86,10 +86,12 @@ function groundFamilies(
   }
   for (const block of intent.terrains) families.set(block.symbol, resolve(block));
   const shoreBlocks = Math.max(...[...unique.values()].map((f) => f.shoreBlocks));
+  const { cover_patch_period } = intent.terrains.find((block) => block.symbol === domainId)!;
   return {
     domain: families.get(domainId)!,
     families,
     shoreBlocks,
+    patchBlocks: cover_patch_period ?? 9,
     resolve,
   };
 }
@@ -147,7 +149,7 @@ function familyAt(
   y: number,
   samples: ReturnType<typeof contributors>,
 ) {
-  const { domain, families } = plan.ground;
+  const { domain, families, patchBlocks } = plan.ground;
   const mix = weightsAt(samples, y);
   const weights = new Map([[domain, mix.domain]]);
   let exposure = 0;
@@ -162,7 +164,7 @@ function familyAt(
     best = 0;
   for (const [candidate, weight] of weights) {
     const patch = volumeNoise(x, y - 0.5, z, {
-      period: 9,
+      period: patchBlocks,
       salt: plan.seed ^ candidate.surfaceOf.top,
     });
     const score = weight * (1 + 0.55 * patch);
