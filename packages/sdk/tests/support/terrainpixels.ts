@@ -2,9 +2,144 @@ import * as THREE from 'three';
 import { WORLD_FACE_EDGE as edge } from '../../../library/sdk/spec/lightBake';
 import { STOCK_QUALITY } from '../../../library/sdk/spec/look';
 import {
+  bindWorldRootPom,
   injectAshfoxTerrainArrayShader,
   packTerrainSurfaceLayerUniforms,
 } from '../../../library/sdk/three/adapters/v185';
+import { registerArrayMaterials } from '../../../library/sdk/three/core/worldWaterPom';
+import { packTerrainLayerEmission } from '../../../library/sdk/three/core/worldWaterMath';
+import { packSurfaceResponse } from '../../../library/sdk/three/core/worldSurface';
+import type { SurfaceLayer } from '../../../library/sdk/spec/surface';
+
+type GroundLayer = SurfaceLayer & {
+  readonly wet: boolean;
+  readonly snow: boolean;
+  readonly triplanar: boolean;
+  readonly emissive?: {
+    readonly rgb: readonly [number, number, number];
+    readonly intensity: number;
+  };
+};
+type Maps = Record<'base' | 'mr' | 'normal', THREE.DataArrayTexture>;
+
+/** One RGBA texel per layer, or `size` x `size` of them, sampled without filter. */
+export function texelArray(texels: readonly number[], size = 1, srgb = false) {
+  const tex = new THREE.DataArrayTexture(
+    new Uint8Array(texels),
+    size,
+    size,
+    texels.length / (4 * size * size),
+  );
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Registers named arrays below `root` the way a world does, and returns a material that names them.
+ * `glowFrom` makes them archetype arrays; without it they are the ground.
+ */
+export function namedArrayMaterial(
+  root: THREE.Object3D,
+  layers: readonly GroundLayer[],
+  { base, mr, normal }: Maps,
+  glowFrom?: number,
+) {
+  const name = glowFrom === undefined ? 'terrain' : 'archetype';
+  const emissiveLayers = layers.flatMap(({ emissive }, layer) =>
+    emissive ? [{ layer, ...emissive }] : [],
+  );
+  registerArrayMaterials(root, name, {
+    bundle: {
+      key: base.uuid,
+      pomDepthM: layers.map((layer) => layer.reliefDepthM ?? 0),
+      base,
+      ormh: mr,
+      normal,
+      uvScale: 1,
+      emissiveLayers,
+      response: packSurfaceResponse(layers, layers.length),
+      surfaceLayers: packTerrainSurfaceLayerUniforms(layers),
+    },
+    defines: {
+      ASHFOX_SURFACE_LAYER_CAPACITY: layers.length,
+      ...(glowFrom === undefined
+        ? { ASHFOX_GROUND_ARRAY: 'vec2(1.0, 0.0)' }
+        : { ASHFOX_ARCHETYPE_ARRAY: glowFrom }),
+    },
+    surface: {
+      base,
+      mr,
+      normal,
+      uvScale: 1,
+      layers,
+      glowFrom: glowFrom ?? 0,
+      emission: packTerrainLayerEmission(emissiveLayers, layers.length),
+    },
+  });
+  return new THREE.MeshStandardMaterial({ userData: { ashfoxArray: name } });
+}
+
+/** Gives every vertex the layer it samples. */
+export function withLayer<T extends THREE.BufferGeometry>(geometry: T, layer: number): T {
+  const ids = new THREE.Uint8BufferAttribute(
+    new Uint8Array(geometry.getAttribute('position').count).fill(layer),
+    1,
+  );
+  ids.gpuType = THREE.IntType;
+  geometry.setAttribute('ashfoxLayer', ids);
+  return geometry;
+}
+
+/** The middle pixel of a plane of each layer: flat and tilted normals, and what the layers emit. */
+export function namedArrayPixels(renderer: THREE.WebGLRenderer, layers: readonly GroundLayer[]) {
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 10);
+  camera.position.z = 3;
+  const gl = renderer.getContext();
+  const size = renderer.getSize(new THREE.Vector2());
+  const shade = (normal: number, glowFrom: number | undefined, intensity: number, lit: boolean) => {
+    const maps = {
+      base: texelArray([88, 88, 88, 255, 88, 88, 88, 255], 1, true),
+      mr: texelArray([255, 200, 0, 255, 255, 200, 0, 255]),
+      normal: texelArray([normal, 128, 255, 255, normal, 128, 255, 255]),
+    };
+    const root = new THREE.Group();
+    const glowing = layers.map((layer, i) =>
+      i === 0 || glowFrom !== undefined
+        ? { ...layer, emissive: undefined }
+        : { ...layer, emissive: { rgb: [1, 0, 0] as const, intensity: 0.5 } },
+    );
+    const material = namedArrayMaterial(root, glowing, maps, glowFrom);
+    material.emissive.set(0xffffff);
+    material.emissiveIntensity = intensity;
+    const scene = new THREE.Scene().add(root);
+    if (lit) {
+      const sun = new THREE.DirectionalLight(0xffffff, 3);
+      sun.position.set(2, 0, 1);
+      scene.add(sun);
+    }
+    const out = [0, 1].map((layer) => {
+      const mesh = new THREE.Mesh(withLayer(new THREE.PlaneGeometry(2, 2), layer), material);
+      root.clear().add(mesh);
+      bindWorldRootPom(root, root, { quality: 'high' });
+      renderer.render(scene, camera);
+      const px = new Uint8Array(4);
+      gl.readPixels(size.x / 2, size.y / 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+      return [...px.subarray(0, 3)];
+    });
+    for (const map of Object.values(maps)) map.dispose();
+    return out;
+  };
+  return {
+    flat: shade(128, undefined, 0, true),
+    tilted: shade(220, undefined, 0, true),
+    ground: shade(128, undefined, 0, false),
+    glow: shade(128, 1, 1, false),
+    dark: shade(128, 1, 0, false),
+  };
+}
 
 const classes = [
   ['brick', 'grime', 0.1],
