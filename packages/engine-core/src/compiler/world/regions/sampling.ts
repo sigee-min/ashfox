@@ -295,8 +295,7 @@ function bankSampler(
       const cut = ledged.cut(x, z, base);
       if (cut !== undefined) {
         out.outcrop![pi] = 1;
-        // A dry column does not sink under the sea.
-        return Math.max(cut, Math.min(base, terrain.seaLevelTicks));
+        return cut;
       }
     }
     const height = Math.max(lower, Math.min(upper, rock ? surface(rock) : base));
@@ -344,7 +343,8 @@ const paddedColumns = (
   const buffer = rasterizeStreams(s, samples, pad);
   // Its own sampler: the slope reads neighbours while a column's layers are still unread.
   const original = terrain.outcrop && columnSampler(terrain, s.seed, edits, column ?? stride, work);
-  const ledged = original && outcropper(terrain.outcrop!, s.seed, original.height, work);
+  const ledged =
+    original && outcropper(terrain.outcrop!, s.seed, terrain.seaLevelTicks, original.height, work);
   const bank = bankSampler(buffer, terrain, s.seed, extend, ledged);
   const out: PaddedTile = {
     samples,
@@ -372,7 +372,9 @@ const paddedColumns = (
     const bi = (pz + pad) * buffer.size + pad + px;
     const pi = pz * size + px;
     work?.charge(1);
-    base = sample.height(wx, wz, floor);
+    const own = () => sample.height(wx, wz, floor);
+    // Layers are read from the sampler, so a layered column is always sampled by it.
+    base = ledged && floor === undefined ? ledged.ground(wx, wz, own) : own();
     contour(s, wx, wz, square, ground);
     const water = waterAt(buffer, bi, square, terrain, wx, wz, work);
     if (water) {

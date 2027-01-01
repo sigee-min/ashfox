@@ -131,7 +131,8 @@ for (const [e, cut, downstream, apart] of [
   const lake = { ...lf('basin', 24, 8), xMeters: 48 };
   const smooth = mk(['crag', 1, 256, 8, 0, lf('ridge', 40, 48), lake]);
   const outcrop = { slope: 0.75, spanMeters: 8, massMeters: 14, reliefMeters: 8, forms: [] };
-  const edits = [{ id: 'cut', x: -16, z: 0, radiusBlocks: 6, deltaTicks: -20 }];
+  const pin = { id: 'pin', x: -36, z: 20, radiusBlocks: 1, deltaTicks: 24 };
+  const edits = [{ id: 'cut', x: -16, z: 0, radiusBlocks: 6, deltaTicks: -20 }, pin];
   for (const rev of [r0, { number: 1, edits }]) {
     const pair = [check(17, smooth, rev), check(17, { ...smooth, outcrop }, rev)] as const;
     const repeated = [0, 0];
@@ -139,11 +140,11 @@ for (const [e, cut, downstream, apart] of [
       const was = pair[0][t]!;
       assert.deepEqual([tile.waterKind, tile.waterRoots], [was.waterKind, was.waterRoots]);
       tile.heights.forEach((h, i) => {
-        // Gentle ground, measured here on the untouched tile, and wet cells keep their height.
         const [x, z] = [i % 64, i >> 6];
         const rise = (d: number) => was.heights[i + 4 * d]! - was.heights[i - 4 * d]!;
         const gentle = x > 3 && x < 60 && z > 3 && z < 60 && Math.hypot(rise(1), rise(64)) <= 12;
-        if (gentle || tile.waterKind[i]) assert.equal(h, was.heights[i]);
+        const free = Math.hypot(was.minX + x - pin.x, was.minZ + z - pin.z) >= 12; // of the pin
+        if ((gentle && free) || tile.waterKind[i]) assert.equal(h, was.heights[i]);
         assert.ok(Math.abs(h - was.heights[i]!) <= 2 * outcrop.reliefMeters);
         if (i % 64 > 61 || ![i, i + 1, i + 2].every((j) => tile.outcrop![j])) return;
         [was, tile].forEach(({ heights }, side) => {
@@ -153,6 +154,20 @@ for (const [e, cut, downstream, apart] of [
       });
     });
     assert.ok(repeated[1]! * 2 < repeated[0]!, `${repeated}`);
+    // Stitched over all tiles, the pass adds nothing narrower than three columns.
+    const near = [0, 1, 2, 256, 257, 258, 512, 513, 514];
+    const [was, now] = pair.map((tiles) => {
+      const h = new Int32Array(2 ** 16);
+      for (const t of tiles)
+        t.heights.forEach((v, i) => (h[(t.minZ + (i >> 6)) * 256 + t.minX + (i % 64) + 32896] = v));
+      const low = (at: number) => Math.min(...near.map((d) => h[at + d]!));
+      return { h, over: (at: number) => h[at]! - Math.max(...near.map((d) => low(at - d))) };
+    });
+    for (let at = 514; at < 2 ** 16 - 514; at++)
+      if (at % 256 > 1 && at % 256 < 254)
+        assert.ok(now!.over(at) <= Math.max(0, was!.over(at)), `${at % 256},${at >> 8}`);
+    const at = (pin.z + 128) * 256 + pin.x + 128;
+    if (rev !== r0) assert.deepEqual([now!.h[at], now!.over(at)], [was!.h[at], was!.over(at)]);
   }
 }
 const central = (tiles: R.RegionTile[], kind: R.WaterKind, over: number) =>
@@ -721,9 +736,8 @@ assert.throws(
       t!.terrain.outcrop!.forEach((mark, i) => {
         const [x, z] = [t!.terrain.minX + (i % 64), t!.terrain.minZ + (i >> 6)];
         if (x >= -2) dry += mark;
-        // Runs above tick 0: the policy also lowers the field's floor.
         const runs = ({ solids }: typeof was) =>
-          solids[i]?.map((r) => [Math.max(r.low, 0), r.high]);
+          solids[i]?.map((r) => [Math.max(r.low, 0), r.high]); // not the field floor
         const along = x >= 18 && x < 30;
         if (along && ((z >= -7 && z < -3) || (z >= 3 && z < 7))) beside += mark;
         // The cut spans ticks 24 to 32: its roof stays closed, and up to tick 52 nothing moves.

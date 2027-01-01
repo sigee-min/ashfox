@@ -352,8 +352,10 @@ export const resolveTerrain = (
     37 * padded ** 2 +
     22 * (side + 2) ** 2 +
     8 * Math.ceil(side ** 2 / 32) +
-    // The lattice that one tile's slopes are measured on: heights and rises.
-    (normalized.outcrop ? 96 * (Math.ceil((side + 2) / normalized.outcrop.reach) + 4) ** 2 : 0);
+    // The lattice that one tile's slopes are measured on, and the heights of its columns.
+    (normalized.outcrop
+      ? 96 * (Math.ceil((side + 2) / normalized.outcrop.reach) + 4) ** 2 + 64 * (side + 6) ** 2
+      : 0);
   const field = work.during(scratch, () =>
     terrainField(block, spec, summary, intent.seed, floor, intent.blocksPerTile, top, work),
   );

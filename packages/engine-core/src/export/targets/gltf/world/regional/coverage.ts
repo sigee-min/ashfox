@@ -74,7 +74,8 @@ export const coverageRefusal = (
   const terrain = normalizeTerrain(plan.terrain);
   const bm = terrain.blockMeters;
   const original = (x: number, z: number) => sampleBaseTicks(x, z, plan.seed, terrain, []);
-  const ledged = terrain.outcrop && outcropper(terrain.outcrop, plan.seed, original);
+  const ledged =
+    terrain.outcrop && outcropper(terrain.outcrop, plan.seed, terrain.seaLevelTicks, original);
   const blended = (x: number, z: number) => {
     const height = original(x, z);
     return ledged?.cut(x, z, height) ?? height;

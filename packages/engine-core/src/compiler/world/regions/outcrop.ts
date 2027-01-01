@@ -1,8 +1,10 @@
 /**
  * Ownership: rock ledges on steep dry ground, cut from the blended surface (#5222).
  * Guarantees: a function of world column, seed and original surface alone; nothing changes at or
- * below the slope threshold, and no column moves further than the declared relief. Ground within
- * that relief of a declared fill or cut is left alone.
+ * below the slope threshold unless a ledge beside it leaves it narrower than three columns, and
+ * no column moves further than the declared relief. The pass adds no height narrower than three
+ * columns that the ground did not have. Ground within the relief of a declared fill or cut is
+ * left alone.
  */
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import { valueNoise2d } from '../../../math/noise';
@@ -49,36 +51,34 @@ function ledge(outcrop: Outcrop, seed: number, x: number, z: number, height: num
   return clamp(tread + rough, height - 2 * relief, height + 2 * relief);
 }
 
-/**
- * `ground` gives the original surface and `cut` the ledged height of an outcrop column. The slope is
- * measured on a world lattice as wide as half the span and blended between its points, so a tile
- * samples few columns beside its own. One instance serves one tile.
- */
-export function outcropper(
-  outcrop: Outcrop,
-  seed: number,
-  ground: (x: number, z: number) => number,
-  work?: TerrainWork,
-) {
-  const { reach, slope, relief, forms } = outcrop;
-  const lattice = <T>(sample: (i: number, j: number) => T) => {
-    const cache = new Map<number, T>();
-    return (i: number, j: number) => {
-      const key = (j + 2 ** 20) * 2 ** 21 + i + 2 ** 20;
-      let value = cache.get(key);
-      if (value === undefined) cache.set(key, (value = sample(i, j)));
-      return value;
-    };
+type Columns = (x: number, z: number) => number;
+
+// The opening at one column: the highest minimum of the 3x3 windows that hold it.
+function open(height: Columns, x: number, z: number) {
+  const top = height(x, z);
+  let best = -Infinity;
+  for (let n = 0; n < 9 && best < top; n++) {
+    let low = top;
+    for (let k = 0; k < 9 && low > best; k++)
+      low = Math.min(low, height(x - (n % 3) + (k % 3), z - Math.floor(n / 3) + Math.floor(k / 3)));
+    best = Math.max(best, low);
+  }
+  return best;
+}
+
+// One value per grid point, made on first use; a caller may hand in the way to make it.
+function lattice<T>(sample: (i: number, j: number) => T) {
+  const cache = new Map<number, T>();
+  return (i: number, j: number, known?: () => T) => {
+    const key = (j + 2 ** 20) * 2 ** 21 + i + 2 ** 20;
+    let value = cache.get(key);
+    if (value === undefined) cache.set(key, (value = known ? known() : sample(i, j)));
+    return value;
   };
-  const read = lattice((i, j) => {
-    work?.charge(1);
-    return ground(i * reach, j * reach);
-  });
-  // Rise over run, in blocks per block, between lattice points a span apart.
-  const rise = lattice(
-    (i, j) =>
-      Math.hypot(read(i + 1, j) - read(i - 1, j), read(i, j + 1) - read(i, j - 1)) / (4 * reach),
-  );
+}
+
+// Whether the greatest displacement, in ticks, could touch a declared form over a column.
+function spared({ reach, relief, forms }: Outcrop, work?: TerrainWork) {
   // The declared forms over one lattice cell.
   const over = lattice((i, j) => {
     work?.charge(forms.length);
@@ -90,8 +90,7 @@ export function outcropper(
         high[2] > j * reach,
     );
   });
-  // Whether the greatest displacement, in ticks, could touch one of them over this column.
-  const held = (x: number, z: number, height: number) => {
+  return (x: number, z: number, height: number) => {
     const near = over(Math.floor(x / reach), Math.floor(z / reach));
     work?.charge(near.length);
     return near.some(
@@ -104,18 +103,69 @@ export function outcropper(
         high[1] >= height - 2 * relief,
     );
   };
-  const cut = (x: number, z: number, height: number) => {
+}
+
+/**
+ * `ground` gives the original surface and `cut` the final height of a column that the pass marks or
+ * moves. The slope is measured on a world lattice as wide as half the span and blended between its
+ * points. Heights are kept by column, so each is sampled once. One instance serves one tile.
+ */
+export function outcropper(
+  outcrop: Outcrop,
+  seed: number,
+  sea: number,
+  sample: Columns,
+  work?: TerrainWork,
+) {
+  const { reach, slope } = outcrop;
+  // The original surface; a caller that samples a column itself hands its way in.
+  const ground = lattice((x, z) => {
+    work?.charge(1);
+    return sample(x, z);
+  });
+  const read = (i: number, j: number) => ground(i * reach, j * reach);
+  // Rise over run, in blocks per block, between lattice points a span apart.
+  const rise = lattice(
+    (i, j) =>
+      Math.hypot(read(i + 1, j) - read(i - 1, j), read(i, j + 1) - read(i, j - 1)) / (4 * reach),
+  );
+  const held = spared(outcrop, work);
+  const steepness = (x: number, z: number) => {
     const i = Math.floor(x / reach),
       j = Math.floor(z / reach);
     const u = x / reach - i,
       v = z / reach - j;
     const near = rise(i, j) * (1 - u) + rise(i + 1, j) * u;
     const far = rise(i, j + 1) * (1 - u) + rise(i + 1, j + 1) * u;
-    const steep = near * (1 - v) + far * v;
-    if (steep <= slope || held(x, z, height)) return;
+    return near * (1 - v) + far * v;
+  };
+  // Every height that the opening at a column reads lies two columns around it.
+  const stirred = (x: number, z: number) => {
+    for (let j = Math.floor((z - 2) / reach); j <= Math.floor((z + 2) / reach) + 1; j++)
+      for (let i = Math.floor((x - 2) / reach); i <= Math.floor((x + 2) / reach) + 1; i++)
+        if (rise(i, j) > slope) return true;
+    return false;
+  };
+  const ledged = lattice((x, z) => {
+    const height = ground(x, z);
+    const steep = steepness(x, z);
+    if (steep <= slope || held(x, z, height)) return height;
     const t = clamp01(steep / slope - 1);
     const weight = t * t * (3 - 2 * t);
-    return Math.round(height + weight * (ledge(outcrop, seed, x, z, height) - height));
+    const moved = height + weight * (ledge(outcrop, seed, x, z, height) - height);
+    // A dry column does not sink under the sea.
+    return Math.max(Math.round(moved), Math.min(height, sea));
+  });
+  const cut = (x: number, z: number, height: number) => {
+    ground(x, z, () => height);
+    if (!stirred(x, z) || held(x, z, height)) return;
+    const raised = ledged(x, z);
+    const wide = open(ledged, x, z);
+    // What was narrow before the pass stays; what the pass left or made narrow goes.
+    const kept =
+      wide === raised ? raised : Math.min(raised, wide + Math.max(0, height - open(ground, x, z)));
+    const final = Math.max(kept, Math.min(height, sea));
+    if (final !== height || steepness(x, z) > slope) return final;
   };
-  return { cut };
+  return { ground, cut };
 }
