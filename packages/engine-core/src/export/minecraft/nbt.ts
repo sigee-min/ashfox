@@ -9,15 +9,11 @@ import { javaBlockState } from './block';
 import { toBlockState, type BlockState } from '../../project/structure/block';
 import type { BlockCatalog } from '../../compiler/structure/tiles';
 
-import {
-  TAG_END,
-  TAG_INT,
-  TAG_STRING,
-  TAG_LIST,
-  TAG_COMPOUND,
-} from '../../compiler/structure/meta/nbtRead';
-
-export { decodeStructureNbt } from '../../compiler/structure';
+const TAG_END = 0;
+const TAG_INT = 3;
+const TAG_STRING = 8;
+const TAG_LIST = 9;
+const TAG_COMPOUND = 10;
 const MAX_STRING_BYTES = 0xffff;
 
 class NbtWriter {

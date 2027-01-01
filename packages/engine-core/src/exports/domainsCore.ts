@@ -54,7 +54,6 @@ export type { StructureAuditReport } from '../compiler/structure/contract';
 export {
   buildStructureBakedMesh,
   collectStructureCutBands,
-  decodeStructureNbt,
   type StructureBakedMesh,
   type StructureGrid,
   type StructureLightingField,

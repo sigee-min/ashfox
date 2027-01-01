@@ -168,16 +168,6 @@ export interface StructureGrid {
   readonly roomRecords?: readonly StructureRoomRecord[];
 }
 
-export interface DecodedStructureNbt {
-  readonly dataVersion: number;
-  readonly size: IntVec3;
-  readonly palette: readonly {
-    readonly Name: string;
-    readonly Properties?: Readonly<Record<string, string>>;
-  }[];
-  readonly blocks: readonly { readonly pos: IntVec3; readonly state: number }[];
-}
-
 /** Per-cell sky visibility (0..255); block and interior light are runtime light descriptors. */
 export interface StructureLightingField {
   readonly size: IntVec3;
