@@ -127,16 +127,39 @@ export const columnAt = (columns: Columns, x: number, z: number): number =>
   (z + columns.pad) * (columns.side + 2 * columns.pad) + x + columns.pad;
 
 /** Depth in ticks from the exposed top, including partial blocks of soil. */
-export function groundBand(skin: ColumnSkin, high: number, tick: number, lip = skin.lip) {
+export function groundBand(
+  skin: ColumnSkin,
+  high: number,
+  tick: number,
+  top = false,
+): { layer: number; owner: number } {
+  if (skin.native && tick < skin.native.high)
+    return groundBand(skin.native.skin, skin.native.high, tick, top);
   const depth = high - tick;
-  if (depth <= LIP_TICKS) return { layer: lip, owner: skin.surfaceId };
+  if (depth <= LIP_TICKS) return { layer: top ? skin.surface : skin.lip, owner: skin.surfaceId };
   if (depth <= LIP_TICKS + skin.soilDepth) return { layer: skin.soil, owner: skin.soilId };
   const bed = rockAt(skin, tick);
   return { layer: bed.rock, owner: bed.rockId };
 }
 
 export function skinAt(c: Columns, i: number, high: number): ColumnSkin {
-  const strata = c.strata.get(i)?.get(high);
+  const row = c.strata.get(i);
+  const fill = row?.fill;
+  if (fill && high > fill.low && high <= fill.high) {
+    const { low, id, top, side } = fill;
+    return {
+      native: { high: low, skin: skinAt(c, i, low) },
+      surface: top,
+      surfaceId: id,
+      lip: side,
+      soil: side,
+      soilId: id,
+      rock: side,
+      rockId: id,
+      soilDepth: 0,
+    };
+  }
+  const strata = row?.layers?.get(high);
   if (strata && high !== c.ground[i]) return strata;
   return {
     surface: c.surface[i]!,
@@ -151,7 +174,21 @@ export function skinAt(c: Columns, i: number, high: number): ColumnSkin {
   };
 }
 
+/** Material intervals of a solid. Their shared boundary is never a geometric face. */
+export function eachSkin(
+  c: Columns,
+  at: number,
+  visit: (low: number, high: number, skin: ColumnSkin) => void,
+) {
+  for (const { low, high } of c.solids[at]!) {
+    const skin = skinAt(c, at, high);
+    if (skin.native) visit(low, skin.native.high, skin.native.skin);
+    visit(skin.native?.high ?? low, high, skin);
+  }
+}
+
 export function rockAt(skin: ColumnSkin, tick: number) {
+  if (skin.native && tick < skin.native.high) skin = skin.native.skin;
   const beds = skin.beds;
   if (!beds) return skin;
   let start = 0,

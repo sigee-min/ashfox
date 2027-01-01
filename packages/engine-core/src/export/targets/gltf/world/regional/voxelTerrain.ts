@@ -1,7 +1,7 @@
 import { sha256Digest } from '../../../../../provenance/digest';
 import { windowAt, type LocalVolume } from './volume';
 import { rockAt, skinAt, columnAt, groundBand, turned } from './columns';
-import type { Columns, LeafInput, Placement, RegionalContext } from './types';
+import type { ColumnSkin, Columns, LeafInput, Placement, RegionalContext } from './types';
 import { installedState, voxelSection, type CellState, type CellBox } from './voxelSection';
 
 function transform(p: Placement, originY: number) {
@@ -33,22 +33,26 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
     return [material, 0, 0] as const;
   };
   const transmission = section.transmission(0);
-  return (
-    low: number,
-    high: number,
-    bottom: number,
-    upper: number,
-    top: number,
-    owner: number,
-    underside: number,
-  ) => {
+  return (skin: ColumnSkin, floor: number, height: number, y: number) => {
+    const low = Math.max(floor - 2 * y, 0);
+    const high = Math.min(height - 2 * y, 2);
+    const { layer: bottom, owner: lower } = groundBand(skin, height, 2 * y + low);
+    const { layer: upper, owner } = groundBand(skin, height, 2 * y + high - 1);
+    const top = 2 * y + high === height ? skin.surface : upper;
+    const underside =
+      2 * y + low === floor && floor !== context.floorTick ? rockAt(skin, floor).rock : bottom;
+    // A half-block boundary may put native ground and fill in the same voxel.
+    const lowerOwner = skin.native ? lower : owner;
+    const owners = owner + 256 * lowerOwner;
     const key =
-      low + 2 * high + 8 * (bottom + 256 * (upper + 256 * (top + 256 * (owner + 256 * underside))));
+      low +
+      2 * high +
+      8 * (bottom + 256 * (upper + 256 * (top + 256 * (underside + 256 * owners))));
     const seen = states.get(key);
     if (seen) return seen;
     const block = context.ground.ids[owner]!;
     const box = (lo: number, hi: number, side: number): CellBox => {
-      const wall = face(side, block);
+      const wall = face(side, lo === low ? context.ground.ids[lowerOwner]! : block);
       return {
         low: [0, lo / 2, 0],
         high: [1, hi / 2, 1],
@@ -63,7 +67,9 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
       };
     };
     const boxes =
-      bottom === upper ? [box(low, high, bottom)] : [box(0, 1, bottom), box(1, 2, upper)];
+      bottom === upper && lowerOwner === owner
+        ? [box(low, high, bottom)]
+        : [box(0, 1, bottom), box(1, 2, upper)];
     const collision = section.collision({ material: block, flags: 1 | 2 | 16, standable: true });
     const state = { collision, transmission, boxes };
     states.set(key, state);
@@ -163,24 +169,7 @@ export function voxelTerrain(
           Math.floor(floor / 2),
           Math.ceil(height / 2),
           stack,
-          (y) => {
-            const low = Math.max(floor - 2 * y, 0),
-              high = Math.min(height - 2 * y, 2);
-            const bottom = groundBand(skin, height, 2 * y + low).layer;
-            const { layer: upper, owner } = groundBand(skin, height, 2 * y + high - 1);
-            const top = 2 * y + high === height ? skin.surface : upper;
-            return state(
-              low,
-              high,
-              bottom,
-              upper,
-              top,
-              owner,
-              2 * y + low === floor && floor !== context.floorTick
-                ? rockAt(skin, floor).rock
-                : bottom,
-            );
-          },
+          (y) => state(skin, floor, height, y),
         );
       }
     }

@@ -5,7 +5,7 @@ import type {
   SpatialBox,
   SpatialMedium,
 } from '../../../../../../../library/sdk/spec/spatial';
-import { skinAt, columnAt } from './columns';
+import { eachSkin, columnAt } from './columns';
 import { COLUMN_FLAG, type Columns, type Sidecar } from './types';
 
 export function spatialTerrain(view: Columns, kinds: readonly number[]): Sidecar {
@@ -39,8 +39,7 @@ export function spatialTerrain(view: Columns, kinds: readonly number[]): Sidecar
             (z + 1) * 16,
           ]);
       };
-      for (const { low, high } of view.solids[i]!)
-        add('terrain', skinAt(view, i, high).surface, low, high);
+      eachSkin(view, i, (low, high, skin) => add('terrain', skin.surface, low, high));
       if (view.flags[i]! & COLUMN_FLAG.bridge)
         add('bridge', view.roof[i]!, view.base[i]!, view.top[i]!);
       for (const { low, high, kind, ...fields } of view.media[i] ?? []) {

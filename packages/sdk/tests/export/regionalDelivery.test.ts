@@ -46,6 +46,7 @@ import {
   post,
   propCache,
   scope,
+  slopeHalls,
   structureOf,
 } from '../support/regionaldelivery';
 import { insides, withDelivery } from '../../../engine-core/tests/support/regionalfaces';
@@ -899,4 +900,33 @@ const checkCrowns = async (): Promise<void> => {
   reloaded.dispose();
 };
 
-registerTest(withDelivery(run).then(checkCrowns));
+/** An edit beside a filled foundation course leaves its materials, also after a saved reload. */
+const checkFilledCourse = async (): Promise<void> => {
+  const { files } = await worldGenerationFiles(slopeHalls(), { jobs: 1 });
+  const read = (name: string) => Buffer.from(files.find((f) => f.path.endsWith(name))!.bytes);
+  const open = async () => {
+    const web = await openVoxelWorld('current.json', 'w', loadVoxelModule(), {
+      fetchFn: async (url) => new Response(read(String(url))),
+    });
+    assert.equal(await web.pinSet().keep_loaded([[0, -1]]), 'ready');
+    return web;
+  };
+  const live = await open();
+  const reloaded = await open();
+  const stone = live.operations.blockId('terrain.AlpineRockSurface')!;
+  const sand = live.operations.blockId('kit.gravel')!;
+  const course = ({ operations }: typeof live) =>
+    [7.75, 8.75, 9.25].map((y) => operations.pick([17.5, y, -7.5], [2, 0, 0])?.blockId);
+  assert.deepEqual(course(live), [stone, sand, sand]);
+  const beside = [18, 8, -7] as const;
+  const edit = [{ cell: beside, blockId: stone, facing: 0, state: 0 }];
+  assert.ok(!('failure' in live.operations.submit(live.spatial.revision, edit)));
+  const saved = live.operations.save();
+  assert.ok(!('failure' in reloaded.operations.submit(reloaded.spatial.revision, saved)));
+  assert.deepEqual(reloaded.operations.pick([17.5, 8.75, -6.5], [2, 0, 0])?.cell, beside);
+  assert.deepEqual(course(reloaded), [stone, sand, sand]);
+  live.dispose();
+  reloaded.dispose();
+};
+
+registerTest(withDelivery(run).then(checkCrowns).then(checkFilledCourse));
