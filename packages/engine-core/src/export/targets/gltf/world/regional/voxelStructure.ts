@@ -14,7 +14,7 @@ import {
   tileForBoxFace,
 } from '../../../../../compiler/structure/mesh/atlasTiles';
 import { buildWindowCoverage } from '../../../../../compiler/structure/interior/glazing';
-import { isGlazedPane } from '../../../../../compiler/structure/tiles';
+import { isGlazedPane, type BlockDescriptor } from '../../../../../compiler/structure/tiles';
 import { createShapeLookup } from '../../../../../compiler/structure/mesh/greedyMask';
 import { partitionBoxes, type LocalBoxSpec } from '../../../../../compiler/structure/mesh/shapes';
 import { gridOccupancyQuery } from '../../../../../compiler/structure/meta/physics';
@@ -38,6 +38,12 @@ const directions = ['west', 'east', 'down', 'up', 'north', 'south'] as const;
 const full: LocalBoxSpec = { from: [0, 0, 0], to: [16, 16, 16] };
 const fraction = (n: number) => Math.fround(n / 16);
 const point = ([x, y, z]: Vec3): Vec3 => [fraction(x), fraction(y), fraction(z)];
+
+/** The UV word of a face: an overhanging side, a turned pillar side, or neither. */
+function faceUv(desc: BlockDescriptor, dir: (typeof directions)[number], axis: 'x' | 'y' | 'z') {
+  if (desc.capped && dir !== 'up' && dir !== 'down') return VOXEL_CAPPED;
+  return Number(isPillarSideRotated(desc, dir, axis));
+}
 
 /** Shape lookup interns each local trim and lighting variant. Resolve it once, before
  * the shared array assigns indices, even if the static mesh culled every face. */
@@ -68,8 +74,7 @@ export function planVoxelFaces(id: string, model: StructureArchetype) {
           caps && (dir === 'up' || dir === 'down'),
           desc.foliage,
         );
-        const overhangs = desc.capped && dir !== 'up' && dir !== 'down';
-        const uv = overhangs ? VOXEL_CAPPED : Number(isPillarSideRotated(desc, dir, parsed.axis));
+        const uv = faceUv(desc, dir, parsed.axis);
         const rule = tint
           ? 2 + parseInt(tint.slice(1), 16)
           : Number(mode === 'cutout' || desc.foliage);

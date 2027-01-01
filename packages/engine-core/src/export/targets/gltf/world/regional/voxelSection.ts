@@ -237,8 +237,9 @@ export function voxelSection(place: string) {
     // Transforms and trim already occupy the prefix. Keep dictionaries next
     // so a remote leaf needs only one contiguous palette read.
     const shared = new Set(slices.keys());
-    const bricks = Array.from(pages(), (grid, i) => {
-      const { palette, bytes, solid } = encodeGrid(grid, fractions, place, i ? [] : lead);
+    const bricks = Array.from(pages(), (grid) => {
+      // The first brick takes them all.
+      const { palette, bytes, solid } = encodeGrid(grid, fractions, place, lead.splice(0));
       const id = slice(palette);
       shared.add(id);
       return {
