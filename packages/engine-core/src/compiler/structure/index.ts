@@ -4,7 +4,6 @@ export {
   compileStructureUnits,
 } from './compile';
 export { buildStructureBakedMesh } from './mesh/greedyMesh';
-export { decodeStructureNbt } from './meta/nbtRead';
 export { resolveStructureLayerMaterial } from './spatial';
 export type {
   PlayableStructureMeta,

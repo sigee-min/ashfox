@@ -19,7 +19,6 @@ import {
   buildStructureGlbBytes,
   collectStructureCutBands,
   decodePngBytesRgba,
-  decodeStructureNbt,
   type AshfoxSettings,
 } from '@ashfox/engine-core';
 import { reviveTransportBytes } from '@ashfox/internal-contracts';
@@ -34,6 +33,7 @@ import {
   type BufferViewCache,
 } from '../../../../packages/engine-core/tests/support/glb';
 import { inlineBoxSource } from './support/studiocapture';
+import { readStructureNbt } from './support/structurenbt';
 import {
   assertSlicesPartitionShowcase,
   showcaseCheckSlices,
@@ -109,7 +109,7 @@ interface Output {
   directory: string;
 }
 const assertStructureOutputs = (nbtExp: Output, glbExp: Output): void => {
-  const decoded = decodeStructureNbt(
+  const decoded = readStructureNbt(
     fs.readFileSync(path.join(nbtExp.directory, `${nbtExp.id}.nbt`)),
   );
   assert.equal(decoded.dataVersion, 3955);
