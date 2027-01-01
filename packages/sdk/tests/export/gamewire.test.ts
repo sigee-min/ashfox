@@ -34,7 +34,7 @@ import {
 import { readGameAssetsManifest, readSpriteAtlas } from '../../../engine-core/src/sdk/gameManifest';
 import { readGameAssetManifest, packGameSpriteAtlas } from '@ashfox/asset-build';
 import { encodePackPng } from '../../../asset-build/src/packs/game/raster';
-import { createAshfoxRuntime, EntitySimulation } from '../../../library/sdk/three/adapters/v185';
+import { createAshfoxRuntime } from '../../../library/sdk/three/adapters/v185';
 import { SpatialWorld } from '../../../library/sdk/three/core/spatial/world';
 import * as regionalSpec from '../../../library/sdk/spec/regionalIndex';
 import { answerRegionalCase } from '../../../library/sdk/spec/regionalMovement';
@@ -912,8 +912,8 @@ const testGameplayAndUxContracts = (): void => {
   const { boxes, trace } = vectors.control;
   const course = spatialOf({ boxes });
   lane.publish(0, 0, [{ ...entity, body: course }]);
-  const sim = new EntitySimulation(1, lane);
-  const instance = sim.spawn('scout');
+  const named = (id: string, generation: number) => ({ id, generation });
+  const instance = named('scout', 1);
   const combat = new Combat();
   const cue = {
     instance,
@@ -951,9 +951,9 @@ const testGameplayAndUxContracts = (): void => {
   const diagonal = { ...grip, pos: [1 + Math.SQRT1_2, 1, 0.5 + Math.SQRT1_2] } as const;
   const bodies = [
     { instance, attacks: [blade, edge], hurt: [zone] },
-    { instance: sim.spawn('dummy'), attacks: [], hurt: [zone, zone] },
+    { instance: named('dummy', 2), attacks: [], hurt: [zone, zone] },
     {
-      instance: sim.spawn('thin'),
+      instance: named('thin', 3),
       attacks: [],
       hurt: [{ ...zone, previous: diagonal, current: diagonal }],
     },
@@ -1026,20 +1026,21 @@ const testGameplayAndUxContracts = (): void => {
   assert.equal(followers.velocity(0)[0], 0);
   lane.publish(0, 0, [{ ...entity, body: course }]);
   const motor = new CapsuleMotor(profile, instance);
-  sim.ready(instance, { move: motor.move });
-  sim.command({ kind: 'place', instance, frame: { ...entity.root, pos: [0.5, 0, 0.5] } });
+  let previous: SpatialInstance['root'] = { ...entity.root, pos: [0.5, 0, 0.5] };
   for (const [dx = 0, x = 0, y = 0, id] of trace) {
     motor.velocity = [dx, 0, 0];
-    sim.advance(1);
+    lane.frame();
+    const next = motor.move({ instance, previous, dt: 1, epoch: lane.epoch, world: lane });
+    if (next) previous = structuredClone(next);
     const actor = motor.motion!;
-    assert.deepEqual(sim.state(instance)?.current.pos, actor.position);
+    assert.deepEqual(previous.pos, actor.position);
     assert.ok(Math.hypot(actor.position[0] - x, actor.position[1] - y) < 1e-9);
     assert.equal(actor.groundId, JSON.stringify(['e', id]));
     assert.ok(Math.abs(actor.actual[0] + actor.rejected[0] - dx) < 1e-9);
     assert.equal(actor.status, dx === 100 ? 'unknown' : 'ok');
     if (!dx) assert.equal(lane.stats.calls, 0);
   }
-  const carrier = sim.spawn('e');
+  const carrier = named('e', 4);
   const size = [0.25, 0.25, 0.25] as const;
   const bone = { ...entity.root, pos: [0, 0, 0] as [number, number, number] };
   const port: MountPort = {
@@ -1078,7 +1079,7 @@ const testGameplayAndUxContracts = (): void => {
   assert.ok(mounts.cancel(claim()));
   const token = claim();
   assert.equal(
-    mounts.reserve({ ...rider, instance: sim.spawn('other') }, carrier, 'ride'),
+    mounts.reserve({ ...rider, instance: named('other', 5) }, carrier, 'ride'),
     undefined,
   );
   lane.frame();
@@ -1282,7 +1283,7 @@ const testGameplayAndUxContracts = (): void => {
     assert.equal(pose?.occluded, mode === 'overhead');
     assert.ok(Math.abs(lens.position.x - x) < 0.02);
   }
-  sim.dispose();
+  motor.move.reset();
   assert.equal(motor.motion, undefined);
   for (const { count, trace } of vectors.timeline) {
     const clock = worldClock(

@@ -351,7 +351,7 @@ export class CapsuleControl {
   }
 }
 
-/** Bind move through EntitySimulation.ready once per generation. Set velocity in
+/** Call move once per tick, before the actor updates. Set velocity in
  * world m/s before each tick. Extracted root travel takes precedence. */
 export class CapsuleMotor {
   velocity: SpatialPoint = capsuleZero;

@@ -4,7 +4,7 @@ import { loadPoseModule } from './actorPose';
 import { actorRigPlugin } from './actorPose';
 import type * as THREE from 'three';
 import { registerFeedback } from './gameplay/feedback';
-import { bindModelStates, actorEngines, createActorInstance, updateUnmanagedActor } from './actor';
+import { bindModelStates, actorEngines, createActorInstance } from './actor';
 import { threeAdapter, type AshfoxGltfLoaderLike } from './adapter';
 import { cloneAshfoxScene, createInstancedGroup, createTemplateCache } from './assets';
 import { createCrowdGroup } from './crowd';
@@ -270,7 +270,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const crowds = new Set<AshfoxCrowdHandle>();
   const worlds = new Set<AshfoxRegionalWorldHandle>();
   const entityBindings = new Map<THREE.Object3D, ReturnType<typeof bindWorldEntity>>();
-  const services = registerFeedback(playback, actorEngines, entityBindings);
+  const services = registerFeedback(playback, actorEngines);
   const hotReloadHandles = new Set<AshfoxHotReloadHandle>();
   const bindEntity = (root: THREE.Object3D, world: AshfoxEntityWorld): void => {
     entityBindings.set(root, bindWorldEntity(world, root));
@@ -300,6 +300,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
       if (disposed) throw new Error('Ashfox runtime disposed');
       const created = createActorInstance(id, instance, asset, hooks, {
         services,
+        world: spawnOpts.world,
         getManifest,
         baseUrl: base,
         spawnChild: (assetId) => spawnActor(assetId, { world: spawnOpts.world }, false),
@@ -422,6 +423,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
             const root = cloneAshfoxScene(template.scene);
             const actor = createActorInstance(id, { template, root }, asset, template.hooks, {
               services,
+              world: crowdOpts.world,
               getManifest,
               baseUrl: base,
               spawnChild: (assetId) => spawnActor(assetId, { world: crowdOpts.world }, false),
@@ -465,12 +467,12 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     ...services.feedback.impacts.register(loadImpacts),
     update(dt, cameraOrPos) {
       const camPos = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
-      for (const actor of actors) updateUnmanagedActor(actor, dt, camPos);
+      services.feedback.update(dt);
+      for (const actor of actors) actor.update(dt, camPos);
       for (const crowd of crowds) crowd.update(dt);
       for (const [root, binding] of entityBindings) {
         syncDynamicEntityWetExposure(root, binding.world.queryWetExposureAt);
       }
-      services.feedback.update(dt);
       services.updateVfx(dt);
     },
     getManifest,

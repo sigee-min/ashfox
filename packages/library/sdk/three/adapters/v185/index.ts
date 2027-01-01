@@ -56,7 +56,6 @@ export {
 export { regionalChunkKey, type RegionalRevision } from '../../../spec/regionalIndex';
 export * from '../../core/gameplay/control';
 export * from '../../../spec/gameplay/entities';
-export * from '../../core/gameplay/entities';
 export * from '../../core/runtime';
 export * from '../../core/soundPool';
 export * from '../../core/sprite';

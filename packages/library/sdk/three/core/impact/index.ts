@@ -6,8 +6,8 @@ import {
   type ImpactMatrix,
   type PlayImpact,
 } from '../../../spec/impact';
-import type { SpatialWorld } from '../spatial/world';
-import type { EntityCue, EntityState } from '../../../spec/gameplay/entities';
+import type { AshfoxCueEvent } from '../types';
+import type { CueSource } from '../gameplay/feedback';
 import type { FeedbackHandle, FeedbackRequest } from '../../../spec/gameplay/feedback';
 
 type ImpactRoute = Pick<PlayImpact, 'weapon' | 'surface' | 'speed' | 'intensity' | 'seed'> & {
@@ -82,6 +82,7 @@ export class AshfoxImpacts<ImpactOwner extends object> {
   >();
   private tick = 0;
   private paused = false;
+  private hosted = false;
   private hz = 120;
   private matrix?: ImpactMatrix;
   private disposed = false;
@@ -117,17 +118,22 @@ export class AshfoxImpacts<ImpactOwner extends object> {
     this.streams.clear();
     this.matrix = matrix;
   }
+  /** From the first call on, the host owns the clock. Until then it follows runtime.update. */
   advance(tick: number, hz = 120, paused = false) {
     if (!Number.isSafeInteger(tick) || tick < 0 || !(Number.isFinite(hz) && hz > 0))
       throw new RangeError('Invalid impact clock');
+    this.hosted = true;
+    this.step(tick, hz, paused);
+  }
+  follow(seconds: number) {
+    if (!this.hosted) this.step(Math.floor(seconds * this.hz + 1e-6), this.hz, false);
+  }
+  private step(tick: number, hz: number, paused: boolean) {
     if (tick < this.tick) for (const item of this.active.values()) item.handle.stop();
     this.tick = tick;
     this.hz = hz;
     this.paused = paused;
     for (const item of this.active.values()) item.start();
-  }
-  follow(tick: number, period: number) {
-    if (this.active.size && tick > this.tick) this.advance(tick, 1 / period, this.paused);
   }
   release(instance: string, generation: number) {
     const stream = this.streams.get(instance);
@@ -146,32 +152,26 @@ export class AshfoxImpacts<ImpactOwner extends object> {
   }
   /** A missing world or incomplete cast never authorizes playback. */
   onFootstep?: (
-    cue: EntityCue,
+    cue: AshfoxCueEvent,
     status: 'unknown' | 'unbound' | 'airborne' | 'silent' | 'contact',
     hit?: PlayImpact,
   ) => void;
-  footstep(
-    cue: EntityCue,
-    anchor: THREE.Object3D,
-    actor: ImpactOwner,
-    period: number,
-    motion: EntityState,
-    world?: SpatialWorld,
-  ) {
+  footstep(cue: AshfoxCueEvent, source: ImpactOwner & CueSource, seconds: number) {
     const policy = this.matrix?.footsteps;
     const drop = (status: 'unknown' | 'airborne' | 'unbound') => {
       this.onFootstep?.(cue, status);
       return { status };
     };
     if (!policy) return drop('unbound');
-    if (!world || !cue.anchor) return drop('unknown');
+    const { velocity, world } = source;
+    if (!world?.ground || !velocity || !cue.anchor) return drop('unknown');
     const { reach, action: weapon, intensity, slack, seed } = policy;
-    const [x, y, z] = cue.transform.pos;
-    const { hits, status } = world.query({
+    const [x, y, z] = cue.worldPosition;
+    const { hits, status } = world.ground.query({
       origin: [x, y + reach, z],
       probe: { kind: 'point' },
       path: { kind: 'cast', direction: [0, -1, 0], travel: 2 * reach },
-      exclude: cue.instance.id,
+      exclude: cue.instance,
       limit: 16,
     });
     if (status !== 'hit' && status !== 'miss') return drop('unknown');
@@ -181,18 +181,12 @@ export class AshfoxImpacts<ImpactOwner extends object> {
     const surface = wet ? policy.water : String(floor.surface);
     if (!this.matrix?.bindings.some((b) => b.weapon === weapon && b.surface === surface))
       return drop('unbound');
-    const speed = new THREE.Vector3()
-      .fromArray(motion.current.pos)
-      .sub(new THREE.Vector3().fromArray(motion.previous.pos))
-      .divideScalar(period)
-      .sub(new THREE.Vector3().fromArray(floor.velocity))
-      .length();
+    const speed = velocity.distanceTo(new THREE.Vector3().fromArray(floor.velocity));
+    const varied = (seed + Math.round(seconds * 120)) >>> 0;
     const handle = this.posed(
       cue,
-      anchor,
-      actor,
-      period,
-      { weapon, surface, speed, intensity, slack, seed: (seed + cue.tick) >>> 0 },
+      source,
+      { weapon, surface, speed, intensity, slack, seed: varied },
       [...floor.normal],
     );
     if ('event' in handle)
@@ -200,36 +194,31 @@ export class AshfoxImpacts<ImpactOwner extends object> {
     return handle;
   }
   posed(
-    cue: EntityCue,
-    anchor: THREE.Object3D,
-    actor: ImpactOwner,
-    period: number,
+    cue: AshfoxCueEvent,
+    source: ImpactOwner,
     route: ImpactRoute,
     support?: PlayImpact['normal'],
   ) {
     const { slack, ...input } = route;
-    if (cue.tick > this.tick || this.hz !== 1 / period)
-      this.advance(Math.max(this.tick, cue.tick), 1 / period, this.paused);
     return this.playImpact(
       {
         ...input,
-        instance: cue.instance.id,
-        generation: cue.instance.generation,
+        instance: cue.instance,
+        generation: 0,
         eventId: cue.eventId,
         occurrence: cue.generation,
-        tick: cue.tick,
-        deadline: cue.tick + slack,
-        cue: { clip: cue.clip, cycle: cue.cycle, edge: cue.edge },
+        tick: this.tick,
+        deadline: this.tick + slack,
+        cue: cue.cue,
         attachment: 'world',
-        point: cue.transform.pos,
+        point: cue.worldPosition,
         normal:
           support ??
           new THREE.Vector3(0, 1, 0)
-            .applyQuaternion(anchor.getWorldQuaternion(new THREE.Quaternion()))
+            .applyQuaternion(new THREE.Quaternion().fromArray(cue.worldQuaternion))
             .toArray(),
       },
-      actor,
-      anchor,
+      source,
     );
   }
   private claim(

@@ -211,7 +211,6 @@ const THREE_CORE_MODULES: readonly string[] = [
   'regionalShore.ts',
   'regionalSound.ts',
   'gameplay/control/index.ts',
-  'gameplay/entities/index.ts',
   'gameplay/feedback/index.ts',
   'regionalWorld.ts',
   'runtime.ts',

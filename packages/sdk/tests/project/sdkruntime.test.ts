@@ -434,6 +434,53 @@ export async function run(manifest: Record<string, unknown>) {
     game.dispose();
   }
   if (replays.length) throw Error(JSON.stringify(replays));
+  const basis = [[1,0,0],[0,1,0],[0,0,1]];
+  const ground = new SpatialWorld({ world: 'w', baseDigest: 'a'.repeat(64), generation: 0, revision: 0 }, 1, 64);
+  ground.publish(0, 0, [{ id: 'floor', root: { pos: [0,0,0], basis }, body: {
+    ports: [], frames: {}, solids: [], sockets: [], boxes: [['terrain','oak',0,-16,0,512,0,512],['terrain','ice',512,-16,0,1024,0,512]] } }]);
+  const stepBytes = new TextEncoder().encode(JSON.stringify({ budgets: { Impact: 24 },
+    footsteps: { action: 'boot', water: 'oak', seed: 5, intensity: .7, slack: 8, reach: .06 },
+    bindings: [{ weapon: 'boot', surface: 'oak', bands: [{ ...bands[0], sounds: [{ ...sounds[0], concurrency: 4 }] }] }] }));
+  const stepHash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', stepBytes)), n => n.toString(16).padStart(2,'0')).join('');
+  const walk = async (ground, dt, at = [1,0,1], before = (actor) => {}) => {
+    const tpl = makeTemplate(), foot = new THREE.Group(), steps = [];
+    let heard = 0;
+    foot.userData.ashfox = { hook: { kind: 'anchor', id: 'foot' } };
+    tpl.scene.add(foot);
+    const cue = tpl.animations[0].userData.ashfoxCues[1];
+    tpl.animations[0].userData.ashfoxCues = [.25,.5,.75].map((phase, i) => ({ ...cue, eventId: 'f' + i, phase, anchor: 'foot' }));
+    const game = createAshfoxRuntime({ scene, audioListener: listener, fetchFn: async (url) => url.endsWith('.wasm') ? fetchFn(url) : new Response(stepBytes),
+      manifest: { ...manifest, assets, impacts: { path: 'impacts.json', sha256: stepHash, byteLength: stepBytes.length } },
+      loader: { ...loader, loadAsync: async () => tpl }, decodeAudio: async () => ctx.createBuffer(1, 64, RATE), onSoundPlay: () => heard++ });
+    await game.loadImpacts();
+    const actor = await game.spawn('crowd.knight', { world: { ...dryWorld, ground }, position: at });
+    game.impacts.onFootstep = (e, status, hit) => steps.push([e.eventId, status, hit && Math.round(hit.speed * 1e6) / 1e6, hit?.seed].join());
+    game.update(0);
+    actor.play('attack', { layer: 'full', loop: false });
+    before(actor, game);
+    for (let t = 0; t < .99; t += dt) { actor.root.position.x += 2 * dt; game.update(dt); for (let i = 0; i < 8; i++) await nextMacrotask(); }
+    const voices = game.getStats().sounds.active;
+    actor.dispose();
+    if (game.getStats().sounds.active) throw Error('Steps outlive their actor');
+    game.dispose();
+    startedSources.length = 0;
+    return [...steps, heard, voices].join(' ');
+  };
+  const contact = 'f0,contact,2,35 f1,contact,2,65 f2,contact,2,95 3 3';
+  const silent = (status) => ['f0','f1','f2'].map(f => f + ',' + status + ',,').join(' ') + ' 0 0';
+  const away = (actor) => { actor.root.position.x += 20; };
+  for (const [name, seen, expected] of [
+    ...await Promise.all([1/64, 1/16, 1/4].map(async dt => ['rate ' + dt, await walk(ground, dt), contact])),
+    // Three steps in one update are three results. The cooldown of the sound admits one voice.
+    ['one update', await walk(ground, 1), contact.replace('3 3', '1 1')],
+    ['airborne', await walk(ground, 1/16, [1,1,1]), silent('airborne')],
+    ['no row', await walk(ground, 1/16, [40,0,1]), silent('unbound')],
+    ['no cell', await walk(ground, 1/16, [-9,0,1]), silent('unknown')],
+    ['no ground', await walk(undefined, 1/16), silent('unknown')],
+    ['placed', await walk(ground, 1/4, [1,0,1], (actor, game) => { away(actor); game.update(0); }), contact],
+    ['seek', await walk(ground, 1/4, [1,0,1], actor => { away(actor); actor.seekLayer('full', 0); }), contact.replace('contact,2', 'contact,0')],
+    ['parent', await walk(ground, 1/4, [1,0,1], actor => { const cart = new THREE.Group(); cart.position.x = 20; scene.add(cart); cart.add(actor.root); }), contact.replace('contact,2', 'contact,0')],
+  ]) if (seen !== expected) throw Error(name + ': ' + seen);
   const root = new THREE.Group(), camera = new THREE.PerspectiveCamera();
   const lights = createWorldLighting(root, {
     defaultStage: 'night', timeStages: [], weatherPresets: [], nightLights: [],
@@ -455,24 +502,21 @@ export async function run(manifest: Record<string, unknown>) {
   const s3 = ctx.suspend(0.85);
   const rendering = ctx.startRendering();
 
-  const sim = new EntitySimulation(0.05);
-  const instance = sim.spawn('shooter');
-  sim.ready(instance, { actor: a0 });
   let delivered = 0, unbound = 0;
   runtime.impacts.onFootstep = (_, status) => { if(status === 'unbound') unbound++ };
-  sim.onCue(() => delivered++);
-  sim.onCue(() => delivered++);
+  a0.onCue('*', () => delivered++);
+  a0.onCue('*', () => delivered++);
   const shoot = () => {
-    sim.command({ instance, kind: 'play', action: { clip: 'attack', priority: 1 } });
-    sim.advance(0.05);
-    sim.advance(0);
+    a0.play('attack', { layer: 'full', phaseMatch: false });
+    a0.update(0.05);
+    a0.update(0);
   };
   await s1;
   shoot();
   await runtime.getManifest();
   checkFlash(120);
-  sim.command({ instance, kind: 'cancel' });
-  sim.advance(0.05);
+  if (runtime.getStats().sounds.active !== 1) throw new Error('One voice per shot');
+  a0.stop();
   checkFlash(0);
   if (runtime.getStats().sounds.active) throw new Error('Cancelled shot still reserved');
   shoot();
@@ -487,8 +531,7 @@ export async function run(manifest: Record<string, unknown>) {
   shoot();
   runtime.update(0.05);
   const shot2 = await drainBufferStart('oneshot #2');
-  sim.command({ instance, kind: 'remove' });
-  sim.advance(0.05);
+  a0.dispose();
   await ctx.resume();
 
   await s3;
@@ -496,7 +539,6 @@ export async function run(manifest: Record<string, unknown>) {
   lights.dispose();
   await expectEnded(shot2, 'oneshot #2');
   if (delivered !== 12 || unbound !== 3 || startedSources.length) throw new Error('Duplicate or missing shot');
-  sim.dispose();
   const soundStatsAfterOneshot = { ...runtime.getStats().sounds };
   await ctx.resume();
 

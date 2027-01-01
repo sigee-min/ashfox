@@ -96,11 +96,21 @@ Three.js에서는 `await runtime.loadImpacts()`로 표를 읽습니다. Bevy에�
 `impact footstep { surface = cork; speeds_mps = [(0..2, quiet, knock)]; }`로 지정할 수 있습니다.
 걷기 반응에는 히트스톱과 화면 흔들림을 넣지 마세요.
 
-고정 스텝에서 움직이는 액터의 발 앵커에 소리가 연결된 Footstep 지점을 사용하세요.
-이벤트 전용 지점은 소리가 나지 않습니다. 시뮬레이션의 `SpatialWorld`를 `EntitySimulation`에
-전달하거나 Bevy에서 쿼리 예산과 함께 등록합니다. 발이 닿는 시점마다 앵커 위아래의
+액터의 발 앵커에 소리가 연결된 Footstep 지점을 사용하세요. 이벤트 전용 지점은 소리가
+나지 않습니다. Three.js에서는 직접 관리하는 충돌 데이터를 월드에 전달하고 런타임을
+갱신합니다. Bevy에서는 고정 스텝 액터를 쓰고 `SpatialWorld`를 쿼리 예산과 함께 등록합니다.
+
+{{source-code:1}}
+
+`ground`는 호스트가 `frame()`으로 갱신하고 직접 해제하는 `SpatialWorld`입니다. 액터 자신의
+충돌체는 `actor.root.uuid`로 등록해야 발 검사에서 제외됩니다. 발이 닿는 시점마다 앵커 위아래의
 허용 거리 안에 받침면이 있는지 확인합니다. 그 위에 물이 있으면 물 행을 선택합니다.
-속도는 접촉 지점의 받침면을 기준으로 한 루트의 초당 이동량입니다. 시드에 고정 틱을 더합니다.
+속도는 접촉 지점의 받침면을 기준으로 한 루트의 초당 이동량입니다. 시드는 Three.js에서
+클립 시각에 따라, Bevy에서 고정 틱에 따라 바뀝니다.
+
+Three.js는 두 갱신 사이의 이동량을 잽니다. 탐색, 정지, 부모 변경 뒤에는 새로 재기
+시작합니다. 순간 이동한 뒤에는 `actor.update(0)`을 호출해 그 거리가 이동량에 포함되지
+않게 하세요.
 
 Three.js의 `runtime.impacts.onFootstep`은 `contact`, `silent`, `airborne`, `unbound`, `unknown`을
 보고합니다. Bevy에서는 확인된 접촉은 `Add<PlayImpact>`로 관찰하고 재생 시 `ImpactPlayback.silent`로 무음 여부를 확인합니다. 공중에 뜬 발,
@@ -110,6 +120,7 @@ Three.js의 `runtime.impacts.onFootstep`은 `contact`, `silent`, `airborne`, `un
 
 준비 단계에서 반응 표를 읽습니다. UI에서 소비한 입력을 제외하고 전투 판정이 끝난 뒤
 확정된 타격만 전달합니다. 타격이 없어도 고정 스텝마다 이벤트 시계를 갱신합니다.
+Three.js의 시계는 `runtime.impacts.advance`를 처음 호출할 때까지 `runtime.update`를 따라 초당 120틱으로 움직입니다.
 표준 물리 반응은 초당 120틱을 기준으로 합니다. 중간 타격은 42~58ms, 강한 타격은
 75~90ms 동안 동작을 멈추며 약한 타격은 멈추지 않습니다. 표가 없으면 타격을 건너뜁니다.
 즉시 재생하려면 주변 미디어를 미리 불러 두세요. 마지막 허용 틱까지 시작하지 못한
@@ -118,7 +129,7 @@ Three.js의 `runtime.impacts.onFootstep`은 `contact`, `silent`, `airborne`, `un
 Three.js에서는 조명을 위해 불러온 월드를 전달합니다. 조준을 계산한 뒤 매번 새로 구한
 카메라 자세를 사용합니다. 충격이 끝날 때까지 핸들을 보관하고 스텝마다 값을 읽습니다.
 
-{{source-code:1}}
+{{source-code:2}}
 
 한 타격에는 바인딩한 포인트와 직접 호출 중 하나만 사용합니다. 바인딩한 포인트는
 기본 큐 재생을 대신하고 같은 중지 핸들을 `runtime.feedback.onPlay`에 전달합니다.
@@ -132,7 +143,7 @@ Bevy에서는 같은 매니페스트로 `AshfoxEffects`와 선택 사항인 `aud
 Update에서 전달이 끝나면 `ImpactPlayback`를 읽습니다. 반환된 엔티티를 제거하면 취소됩니다.
 늦게 도착한 레이어는 `ImpactExpired`로 확인합니다.
 
-{{source-code:2}}
+{{source-code:3}}
 
 포즈 기반 타격은 `Impacts.bindings`의 `(CueKind::Sound, "contact".into())`에
 등록합니다. `examples/combat/mod.rs`의 `sample_impact(playback, tick as f64, true, 0.7, reduced_motion)`으로 참여자의

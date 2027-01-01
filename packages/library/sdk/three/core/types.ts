@@ -324,7 +324,7 @@ interface AshfoxCrowdPlayOptions {
 
 export type AshfoxEntityWorld = Pick<
   AshfoxRegionalWorldHandle,
-  'bindDynamicEntity' | 'queryWetExposureAt' | 'impacts'
+  'bindDynamicEntity' | 'queryWetExposureAt' | 'impacts' | 'ground'
 >;
 
 export interface AshfoxCrowdOptions {
@@ -461,7 +461,13 @@ export interface AshfoxRuntime {
    * resident files, each up to 512 KiB and 2 MiB of decoded samples. Attach before calling
    * actor.play. On reload, existing attachments keep playing until detached. */
   loadMotionSet(id: string, signal?: AbortSignal): Promise<AshfoxMotionSet>;
-  readonly feedback: FeedbackController<THREE.Object3D, AshfoxActor, AshfoxEntityWorld, THREE.Box3>;
+  readonly feedback: FeedbackController<
+    THREE.Object3D,
+    AshfoxActor,
+    AshfoxEntityWorld,
+    THREE.Box3,
+    AshfoxCueEvent
+  >;
   bindStates(id: string, root: THREE.Object3D): Promise<AshfoxStateHandle>;
   spawn(id: string, opts: AshfoxSpawnOptions): Promise<AshfoxActor>;
   spawnInstanced(

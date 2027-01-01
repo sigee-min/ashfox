@@ -1,10 +1,8 @@
 import { AshfoxImpacts, type ImpactPlayback } from '../../impact';
 import * as THREE from 'three';
 import type { FeedbackHandle, FeedbackRequest } from '../../../../spec/gameplay/feedback';
-import type { SpatialWorld } from '../../spatial/world';
-import type { EntityCue, EntityState } from '../../../../spec/gameplay/entities';
 import type { AshfoxServices } from '../../vfx';
-import type { AshfoxActor, AshfoxEntityWorld, AshfoxVfxHandle } from '../../types';
+import type { AshfoxActor, AshfoxCueEvent, AshfoxEntityWorld, AshfoxVfxHandle } from '../../types';
 
 // The effect owner accepts the normal and the remaining twist about +Y.
 function feedbackOrientation(pose?: THREE.Quaternion) {
@@ -15,17 +13,21 @@ function feedbackOrientation(pose?: THREE.Quaternion) {
   return { normal, rotation: 2 * Math.atan2(twist.y, twist.w) };
 }
 
+/** What delivers a cue. Without a measured root velocity its footsteps stay unknown. */
+export interface CueSource {
+  readonly cueOwner: object;
+  readonly world?: AshfoxEntityWorld;
+  readonly velocity?: THREE.Vector3;
+}
+type FeedbackSource = AshfoxActor | AshfoxEntityWorld | CueSource;
+
 export type ActorServices = ReturnType<typeof registerFeedback>;
 
 export function registerFeedback(
   playback: AshfoxServices,
-  actors: WeakMap<AshfoxActor, { cueOwner: object }>,
-  bindings: ReadonlyMap<THREE.Object3D, { world: AshfoxEntityWorld }>,
+  actors: WeakMap<AshfoxActor, CueSource>,
 ) {
-  const feedback = new ActorFeedback(playback, (actor) => ({
-    owner: actors.get(actor)?.cueOwner,
-    world: bindings.get(actor.root)?.world,
-  }));
+  const feedback = new ActorFeedback(playback, actors);
   return {
     ...playback,
     feedback,
@@ -51,31 +53,42 @@ type LiveFeedback = FeedbackHandle & {
   world?: AshfoxEntityWorld;
 };
 
-/** One per runtime. Bind by delivery kind and cue name, before advancing the simulation.
+export function playAssetCue(
+  playback: Pick<AshfoxServices, 'spawnVfx' | 'playSound'>,
+  cue: Pick<AshfoxCueEvent, 'kind' | 'name'>,
+  target: THREE.Object3D,
+  owner: object,
+) {
+  if (cue.kind === 'vfx') void playback.spawnVfx(cue.name, target, owner);
+  if (cue.kind === 'sound') void playback.playSound(cue.name, target, owner);
+}
+
+/** One per runtime. Bind by delivery kind and cue name, before updating the actors.
  * const flash = { color: [1, 0.35, 0.08] as const, lumens: 140, ticks: 6 };
  * runtime.feedback.bindings.set('sound:shot', { sound: 'shot', flash });
  * const shot = runtime.feedback.play({ sound: 'shot', flash }, muzzle, actor);
  * shot.stop();
  */
 class ActorFeedback {
-  readonly impacts = new AshfoxImpacts(this.play.bind(this), this.ownership.bind(this));
+  readonly impacts = new AshfoxImpacts<FeedbackSource>(
+    this.play.bind(this),
+    this.ownership.bind(this),
+  );
   readonly bindings = new Map<string, FeedbackRequest>();
   opaqueBounds?: (anchor: THREE.Object3D, world: AshfoxEntityWorld) => readonly THREE.Box3[];
-  onPlay?: (cue: EntityCue, handle: FeedbackHandle) => void;
+  onPlay?: (cue: AshfoxCueEvent, handle: FeedbackHandle) => void;
   private readonly active = new Set<LiveFeedback>();
   private time = 0;
   constructor(
     private readonly playback: AshfoxServices,
-    private readonly ownerOf: (actor: AshfoxActor) => {
-      owner?: object;
-      world?: AshfoxEntityWorld;
-    },
+    private readonly actors: WeakMap<AshfoxActor, CueSource>,
   ) {}
 
-  private ownership(source?: AshfoxActor | AshfoxEntityWorld) {
+  private ownership(source?: FeedbackSource) {
     if (!source) return {};
     if ('bindDynamicEntity' in source) return { world: source };
-    return this.ownerOf(source);
+    const from = 'cueOwner' in source ? source : this.actors.get(source);
+    return { owner: from?.cueOwner, world: from?.world };
   }
 
   /** The anchor supplies the current world pose. Pass the owning actor or world
@@ -83,7 +96,7 @@ class ActorFeedback {
   play(
     request: FeedbackRequest,
     anchor: THREE.Object3D,
-    source?: AshfoxActor | AshfoxEntityWorld,
+    source?: FeedbackSource,
     tick = 0,
     ticksPerSecond = 60,
     impact?: ImpactPlayback,
@@ -223,28 +236,23 @@ class ActorFeedback {
     return () => lights.cancel(key);
   }
 
-  dispatch(
-    cue: EntityCue,
-    anchor: THREE.Object3D,
-    actor: AshfoxActor,
-    period: number,
-    motion: EntityState,
-    world?: SpatialWorld,
-  ) {
-    if (cue.edge !== 'point' || cue.reason) return;
-    const route = this.impacts.bindings.get(cue.kind + ':' + cue.name);
+  /** Each cue comes here once, after its pose and socket are sampled. `seconds` is the
+   * moment of the crossing on the clock of its clip. */
+  deliver(cue: AshfoxCueEvent, anchor: THREE.Object3D, source: CueSource, seconds: number) {
+    if (cue.kind === 'event' || cue.cue?.edge !== 'point') return;
+    const key = cue.kind + ':' + cue.name;
+    const route = this.impacts.bindings.get(key);
     const impact =
       cue.semantic === 'footstep'
-        ? this.impacts.footstep(cue, anchor, actor, period, motion, world)
-        : route && this.impacts.posed(cue, anchor, actor, period, route);
+        ? this.impacts.footstep(cue, source, seconds)
+        : route && this.impacts.posed(cue, source, route);
     if (impact) {
       if ('stop' in impact) this.onPlay?.(cue, impact);
       return;
     }
-    const request =
-      this.bindings.get(cue.kind + ':' + cue.name) ??
-      (cue.kind === 'sound' ? { sound: cue.name } : { effect: cue.name });
-    const handle = this.play(request, anchor, actor, cue.tick, 1 / period);
+    const request = this.bindings.get(key);
+    if (!request) return playAssetCue(this.playback, cue, anchor, source.cueOwner);
+    const handle = this.play(request, anchor, source);
     this.onPlay?.(cue, handle);
   }
 
@@ -267,6 +275,7 @@ class ActorFeedback {
 
   update(seconds: number) {
     this.time += seconds;
+    this.impacts.follow(this.time);
     for (const handle of this.active) if (handle.until <= this.time) handle.stop();
   }
 }

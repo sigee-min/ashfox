@@ -18,8 +18,7 @@
  *
  * Process lifecycle changes with maintain before commands. A commit consumes the
  * claim even on failure. The previous attachment survives a failed transfer or
- * exit. In EntitySimulation's move callback, return the accepted root exactly
- * once. Suspend the free motor while attached. Call drive before proposing carrier
+ * exit. Apply the accepted root exactly once per step. Suspend the free motor while attached. Call drive before proposing carrier
  * motion, follow on the posed bone and view on the presentation bone. A blocked
  * follow vetoes the carrier move. Feed the release velocity to the free motor
  * as a one-shot impulse. The host chooses landings and holds displaced actors

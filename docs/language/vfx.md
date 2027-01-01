@@ -96,12 +96,24 @@ for an indexed terrain layer. For example, a cork floor can use
 `impact footstep { surface = cork; speeds_mps = [(0..2, quiet, knock)]; }`
 with the responses above. Keep hitstop and shake off walking responses.
 
-Use a fixed actor with a foot anchor and a sound-bearing Footstep point. Event-only
-contacts stay silent. Pass the simulation’s `SpatialWorld` to `EntitySimulation`
-or insert it with its allowance in Bevy. Each crossing checks for a solid top
-within the sole tolerance above or below the anchor. Water over that top selects
-the water row. Speed is resolved root travel per second relative to the support
-at the contact. The seed advances by the fixed tick.
+Use an actor with a foot anchor and a sound-bearing Footstep point. Event-only
+contacts stay silent. In Three.js, give the world your own collision and update the
+runtime. In Bevy, use a fixed actor and insert `SpatialWorld` with its allowance.
+
+```ts
+const harbor = await runtime.loadWorld('harbor', { ground });
+```
+
+Here `ground` is a `SpatialWorld` that you step with `frame()` and dispose yourself.
+Bind an actor’s own collider there under `actor.root.uuid`, so its feet ignore it.
+Each crossing checks for a solid top within the sole tolerance above or below the
+anchor. Water over that top selects the water row. Speed is resolved root travel per
+second relative to the support at the contact. The seed advances with the clip in
+Three.js and by the fixed tick in Bevy.
+
+Three.js measures the travel between two updates. Seeking, stopping or a new parent
+starts a new measurement. After a teleport call `actor.update(0)`, so the distance
+does not count as travel.
 
 In Three.js, `runtime.impacts.onFootstep` reports `contact`, `silent`, `airborne`,
 `unbound` or `unknown`. In Bevy observe `Add<PlayImpact>` for accepted contacts,
@@ -112,7 +124,8 @@ or incomplete collision data. No extra sound binding is needed.
 
 Load the response table during setup. Submit accepted hits after UI input consumption
 and combat resolution. Advance the event clock once per fixed step, including steps
-with no hits. The standard physical responses use 120 ticks per second. At that rate
+with no hits. In Three.js the clock follows `runtime.update` at 120 ticks per second
+until your first `runtime.impacts.advance`. The standard physical responses use 120 ticks per second. At that rate
 the medium pause lasts 42–58 ms and the heavy pause lasts 75–90 ms. Light hits
 leave motion alone. A missing table drops the hit. Keep nearby media resident for
 immediate onset. Loads may start through the deadline tick, then expire.
