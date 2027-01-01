@@ -2,13 +2,10 @@ import { compareText, declFailure } from '@ashfox/internal-contracts';
 import { deepFreeze, freeze } from '../../../immutable';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import type { WorkspaceCompilationClosure } from '../../../project/workspace/closure';
-import {
-  buildModulePose,
-  buildMotion,
-  buildTrackGroup,
-  type ModulePose,
-  type TypedTrackGroup,
-} from './hir/motion';
+import { buildMotion } from './hir/motion';
+import { buildTrackGroup } from './hir/motion/channels';
+import { buildModulePose } from './hir/motion/poses';
+import type { ModulePose, TypedTrackGroup } from './hir/motion/scope';
 import {
   buildAssetAssembly,
   buildRigContract,

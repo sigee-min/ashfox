@@ -372,6 +372,8 @@ model diag_order {
   export skeleton S : R { bind ghost { parent_origin = (0u, 0u, 0u); ${F} } }
   export motion m : R { purpose = action;
     duration = 1s; fps = 10; loop = loop; rest_relative = false;
+    cue 1s event "end";
+    cue 1.001s event "late";
     track root.position { key 2s = (0u, 0u, 0u) linear; }
     track missing.rotation { key 0s = (0deg, 0deg, 0deg) linear; }
     track root.rotation {
@@ -391,6 +393,7 @@ model diag_order {
       'asset.missing-skeleton-bind',
       'asset.unknown-skeleton-joint',
       'asset.motion-space',
+      'asset.invalid-motion-key',
       'asset.motion-channel',
       'asset.invalid-motion-key',
       'asset.motion-target',
