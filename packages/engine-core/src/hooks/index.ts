@@ -8,7 +8,7 @@ export {
 export { parseHooksSource } from './parse';
 export type { ModelArmorMeta, ModelRigMeta } from './armor/contract';
 export { checkWorkspaceModularity } from './modularityGuard';
-export { summarizeSourceModularity, type SourceModularitySummary } from './modularityScan';
+export { analyzeModularityFile, summarizeSourceModularity } from './modularityScan';
 export {
   collectWorkspaceHookSchemas,
   compileHooksForWorkspaceFile,

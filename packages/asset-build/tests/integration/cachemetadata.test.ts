@@ -9,6 +9,7 @@ import {
   publishBundle,
   verifyCurrent,
   withOutputLocks,
+  type BuildFailure,
   type CompiledBundle,
 } from '@ashfox/asset-build';
 import { executeWorkerTask as executeModel } from '@ashfox/asset-build/entries/model';
@@ -202,6 +203,61 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
   assert.notEqual(planB.buildKey, planA1.buildKey);
   assert.equal(planB.sourceHash, planA1.sourceHash);
   assert.deepEqual(JSON.parse(fs.readFileSync(unrelatedPath, 'utf8')), { keep: true });
+
+  // One guard decides: no cache, cold, warm, damaged and earlier entries give the same answer.
+  const lone = (id: string) => `volume ${id} : std.hitbox { from = (0u,0u,0u); to = (1u,1u,1u); }`;
+  const owned = `component Hull { ${lone('a')} } room hall { ${lone('b')} }`;
+  const unbound = 'hooks.unbound-volume';
+  const schema = 'schema Idle : anchor { field label : string; }';
+  for (const [own, parts, codes] of [
+    [schema, lone('b') + lone('a'), ['hooks.inline-schema-forbidden', unbound, unbound]],
+    ['', owned + schema, []],
+    ['', lone('a'), [unbound]],
+    ['', owned, []],
+  ] as const) {
+    const pkg = pkgSpec(
+      'worlds',
+      'assets/worlds',
+      ['mist'],
+      [{ subpath: './parts', path: 'parts.ashfox' }],
+    );
+    const config = writeWorkspace(path.join(temp, 'verdict'), workspaceConfig('verdict', [pkg]), {
+      'assets/worlds/mist.ashfox': `ashfox 1 world mist { import "./parts.ashfox" as parts; ${own}
+        seed = 5; block = 1m; eye_above = 32m; travel = (64m, 64m); projection_scale = 107;
+        terrain ground { preset = parts.land; size = (64m, 64m); }
+        preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
+      'assets/worlds/parts.ashfox': `ashfox 1 module parts {
+        import "std/world/surface/terrain" as ground; ${parts}
+        export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`,
+    });
+    const snap = readSnapshot(config);
+    const verdict = async (run: () => unknown) => {
+      try {
+        await run();
+        return [];
+      } catch (error) {
+        return (error as BuildFailure).diagnostics ?? [];
+      }
+    };
+    const expected = await verdict(() => checkNodeSnapshot(snap, undefined, { noCache: true }));
+    assert.deepEqual(
+      expected.map((d) => d.code),
+      codes,
+    );
+    assert.ok(expected.every((d) => d.location?.span));
+    const cached = { cacheDir: path.join(temp, 'verdict-cache') };
+    for (let run = 0; run < 2; run += 1)
+      assert.deepEqual(await verdict(() => checkNodeSnapshot(snap, undefined, cached)), expected);
+    const set = digest(json(snap.files.map((f) => [f.path, digest(f.source)] as const)));
+    for (const [version, entry] of [
+      ['mod-v4', '{"ok":true}'],
+      ['mod-v5', '{"ok":false}'],
+      ['mod-v5', 'BAD'],
+    ]) {
+      fs.writeFileSync(path.join(planDir, `${version}-${set}-fixed-fp.json`), entry!);
+      assert.deepEqual(await verdict(() => planWorkspaceExecution(snap, fixedCache)), expected);
+    }
+  }
 
   // Workspace vs caller precedence in the planner.
   const wsSnap = makeSnap('struct-ws', 'structures', 'kiln_hall', kilnSrc, {

@@ -53,8 +53,18 @@ const {
   literal,
   optional,
   union,
-  boolean,
 } = cacheShape;
+
+const position = record({ offset: count, line: count, column: count });
+const at = { span: record({ file: text, start: position, end: position }) };
+const fileFacts = record({
+  ...fields(text, 'file', 'unitKind', 'unitId'),
+  imports: array(record({ path: text, alias: text, ...at })),
+  schemas: array(record({ name: text, ns: text, inline: cacheShape.boolean, ...at })),
+  blocks: array(record({ ...fields(text, 'kind', 'id', 'hash'), ...at })),
+  ...fields(array(text), 'usedAliases', 'qualRefs', 'localRefs'),
+  freeVolumes: array(record({ id: text, ...at })),
+});
 
 const sourceMetadata = record({
   kind: union(cacheShape.kind, literal('module')),
@@ -78,11 +88,10 @@ const validSourceMetadata = (value: unknown): value is NativeSourceMetadata => {
 
 export const cacheJson = {
   sourceMetadata: dictionary(validSourceMetadata),
-  modularityIndex: dictionary(record({ inlineSchema: boolean, blocks: array(text) })),
+  fileFacts: dictionary(fileFacts),
   buildIdentity: record({ sourceHash: sha256Digest, buildKey: sha256Digest }),
 };
 
-const position = record({ offset: count, line: count, column: count });
 const cueSummary: Guard<WorkspaceCueModelTarget> = record({
   modelId: text,
   filePath: text,

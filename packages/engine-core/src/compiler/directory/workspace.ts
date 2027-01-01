@@ -261,6 +261,17 @@ export const computeDirectoryBuildIdentity = (
   return { sourceHash, buildKey };
 };
 
+/** The one modularity verdict of a source set: its errors in guard order, or null. */
+export const modularityFailure = (
+  ...input: Parameters<typeof checkWorkspaceModularity>
+): DirectoryFailure | null => {
+  const diagnostics = checkWorkspaceModularity(...input)
+    .diagnostics.filter((d) => d.severity === 'error')
+    .slice(0, DEFAULT_WORKSPACE_LIMITS.maxDiagnostics)
+    .map(hookSourceFailure);
+  return diagnostics.length ? { ok: false, diagnostics } : null;
+};
+
 export const prepareWorkspaceInputs = (
   configuration: string,
   files: readonly DirectoryFile[],
@@ -297,18 +308,8 @@ export const prepareWorkspaceInputs = (
       );
     if (violation) throw new Error(`${violation.path}: ${violation.code}: ${violation.message}`);
   }
-  const modRes = checkWorkspaceModularity(effectiveFiles);
-  const failure = modRes.ok
-    ? null
-    : {
-        ok: false as const,
-        diagnostics: modRes.diagnostics
-          .filter((d) => d.severity === 'error')
-          .slice(0, DEFAULT_WORKSPACE_LIMITS.maxDiagnostics)
-          .map(hookSourceFailure),
-      };
   return {
-    failure,
+    failure: modularityFailure(effectiveFiles),
     authored: raw,
     config,
     effectiveSettings,

@@ -3,16 +3,11 @@ import { compareText } from '@ashfox/internal-contracts';
 import { createHookDiagnostic, type HookDiagnostic, type HookSourceSpan } from './contract';
 import {
   analyzeModularityFile,
-  normalizeWorkspacePath,
+  resolveImport,
   type FileFacts,
+  type ModularityFileInput,
   type SchemaRec,
 } from './modularityScan';
-import { parseHooksSource } from './parse';
-
-interface ModularityFileInput {
-  readonly path: string;
-  readonly source: string;
-}
 
 interface BoilerplateOccurrence {
   readonly file: string;
@@ -108,6 +103,7 @@ const collectDuplicates = (facts: readonly FileFacts[]) => {
 };
 
 const indexSchemaUses = (facts: readonly FileFacts[]) => {
+  const known = new Set(facts.map((f) => f.file));
   const qualified = new Set<string>();
   const importedByModule = new Map<string, Set<string>>();
   for (const f of facts) {
@@ -123,9 +119,10 @@ const indexSchemaUses = (facts: readonly FileFacts[]) => {
     for (const i of f.imports) {
       const names = byAlias.get(i.alias);
       if (!names) continue;
-      const used = importedByModule.get(i.resolved) ?? new Set<string>();
+      const resolved = resolveImport(f.file, i.path, known);
+      const used = importedByModule.get(resolved) ?? new Set<string>();
       for (const name of names) used.add(name);
-      importedByModule.set(i.resolved, used);
+      importedByModule.set(resolved, used);
     }
   }
   return { qualified, importedByModule };
@@ -156,7 +153,7 @@ const fileHygiene = (
     } else if (
       !isStdLib &&
       !(
-        f.localRefs.has(s.name) ||
+        f.localRefs.includes(s.name) ||
         uses.qualified.has(schemaQualifiedName(s)) ||
         (uses.importedByModule.get(f.file)?.has(s.name) ?? false)
       )
@@ -174,7 +171,7 @@ const fileHygiene = (
     }
   }
   for (const i of f.imports) {
-    if (!f.usedAliases.has(i.alias)) {
+    if (!f.usedAliases.includes(i.alias)) {
       out.push(
         createHookDiagnostic(
           'modular.unused-import',
@@ -186,23 +183,18 @@ const fileHygiene = (
       );
     }
   }
+  for (const v of f.freeVolumes) {
+    out.push(
+      createHookDiagnostic(
+        'hooks.unbound-volume',
+        `Volume "${v.id}" in module "${f.file}" has no spatial owner; declare it in a component or a model.`,
+        v.span,
+        `${f.file}#volume:${v.id}`,
+      ),
+    );
+  }
   return out;
 };
-
-/** A module has no model frame: only a component, room or floor can own its volumes. */
-const freeVolumes = (file: ModularityFileInput, facts: FileFacts): readonly HookDiagnostic[] =>
-  facts.unitKind !== 'module' || !file.source.includes('volume')
-    ? []
-    : parseHooksSource(file.source, facts.file, { allowHostStatements: true })
-        .unit.volumes.filter((v) => v.parent?.kind !== 'room' && v.parent?.kind !== 'floor')
-        .map((v) =>
-          createHookDiagnostic(
-            'hooks.unbound-volume',
-            `Volume "${v.id}" in module "${facts.file}" has no spatial owner; declare it in a component or a model.`,
-            v.span,
-            `${facts.file}#volume:${v.id}`,
-          ),
-        );
 
 const cmpDiag = (a: HookDiagnostic, b: HookDiagnostic): number =>
   compareText(a.file, b.file) ||
@@ -210,16 +202,15 @@ const cmpDiag = (a: HookDiagnostic, b: HookDiagnostic): number =>
   a.column - b.column ||
   compareText(a.code, b.code);
 
+/** Decides over the whole source set. A caller may pass facts it kept of unchanged files. */
 export const checkWorkspaceModularity = (
   files: readonly ModularityFileInput[],
+  facts: readonly FileFacts[] = files.map(analyzeModularityFile),
 ): ModularityGuardResult => {
-  const known = new Set(files.map((f) => normalizeWorkspacePath(f.path)));
-  const facts = files.map((file) => analyzeModularityFile(file, known));
   const dup = collectDuplicates(facts);
   const uses = indexSchemaUses(facts);
   const hygiene = facts.flatMap((f) => fileHygiene(f, uses));
-  const unbound = files.flatMap((file, i) => freeVolumes(file, facts[i]!));
-  const diagnostics = Object.freeze([...dup.diagnostics, ...hygiene, ...unbound].sort(cmpDiag));
+  const diagnostics = Object.freeze([...dup.diagnostics, ...hygiene].sort(cmpDiag));
   return Object.freeze({
     ok: !diagnostics.some((d) => d.severity === 'error'),
     diagnostics,
