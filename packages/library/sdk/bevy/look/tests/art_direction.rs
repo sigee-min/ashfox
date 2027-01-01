@@ -20,22 +20,8 @@ fn art_direction_wire_parity_physics_and_rejections() {
     let raw = String::from_utf8(o.stdout).unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let c = read_art_direction_contract(raw.as_bytes()).unwrap();
-    let eq = |x: f64, y: f64| assert!((x - y).abs() < 1e-12, "{x} {y}");
     assert_eq!(serialize_art_direction_contract(&c).unwrap(), raw);
     assert!((srgb_byte_to_linear(128) - 0.215_860_5).abs() < 1e-7);
-    let st = &c.palette[11];
-    let dry =
-        evaluate_surface_response(&c.moisture, st, 1., c.moisture.shelter_dry_cutoff).unwrap();
-    let wet = evaluate_surface_response(&c.moisture, st, 1., 1.).unwrap();
-    assert!(
-        (dry.effective_wetness, dry.coat, dry.roughness) == (0., 0., st.roughness)
-            && (wet.roughness - 0.2975).abs() < 1e-12
-            && (wet.coat - c.moisture.wet_coat_max).abs() < 1e-12
-    );
-    wet.albedo_linear
-        .iter()
-        .zip([0.2436, 0.2436, 0.232])
-        .for_each(|(g, w)| eq(*g, w));
     let (doc, k) = (
         serde_json::to_vec(&json!({ "artDirection": c })).unwrap(),
         AssetKey::new("w").unwrap(),

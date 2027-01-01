@@ -47,8 +47,8 @@ pub use art_direction::{
     ArtDirectionAtmosphere, ArtDirectionAtmosphereLayer, ArtDirectionBand, ArtDirectionBandId,
     ArtDirectionColorSpace, ArtDirectionContact, ArtDirectionContract, ArtDirectionMaterialSpec,
     ArtDirectionMediaKind, ArtDirectionMipSemantics, ArtDirectionMoisture,
-    ArtDirectionSurfaceSample, ArtDirectionSurfaceState, evaluate_surface_response,
-    read_art_direction_contract, serialize_art_direction_contract, validate_art_direction_contract,
+    ArtDirectionSurfaceState, read_art_direction_contract, serialize_art_direction_contract,
+    validate_art_direction_contract,
 };
 pub use atmosphere::{
     ASHFOX_ATMOSPHERE_WGSL, PlanetProfile, SkyParams, SkyTable, eval_physical_sky, sun_od_trans_at,
@@ -58,11 +58,9 @@ pub use glass_material::{
     AshfoxGlassExtension, AshfoxGlassMaterial, AshfoxGlassParams, GLASS_EXT_SHADER_HANDLE,
 };
 pub use materials::{
-    BrdfSample, GLASS_IOR, GLASS_PANE_ALPHA, GLASS_ROUGHNESS, GLASS_SHADER_WGSL,
-    ResolvedPhysicalMaterial, WATER_IOR, WATER_SHADER_WGSL, WET_SHADER_WGSL,
-    bevy_reflectance_from_ior, crevice_dirt, crevice_factor, crevice_water, dielectric_f0_from_ior,
-    evaluate_brdf_angles, micro_shadow, resolve_physical_material, schlick_fresnel,
-    specular_occlusion,
+    GLASS_IOR, GLASS_PANE_ALPHA, GLASS_ROUGHNESS, GLASS_SHADER_WGSL, WATER_IOR, WATER_SHADER_WGSL,
+    WET_SHADER_WGSL, bevy_reflectance_from_ior, crevice_dirt, crevice_factor, crevice_water,
+    dielectric_f0_from_ior, micro_shadow, schlick_fresnel, specular_occlusion,
 };
 #[cfg(feature = "render")]
 pub use water_material::{
