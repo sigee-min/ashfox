@@ -363,12 +363,13 @@ for (const [width, right, bend, dams] of [
  levels = [8m,6m,4m,2m,0m]; width = 4m; depth = 1m; outlet = sea; }`;
   const coast =
     'terrain coast { preset = k.sea; size = (256m,30m); priority = 16; at = (0m,0m,113m); frame = world; }';
-  const plan = (r: string, strip = coast) =>
+  const declared = 'water_policy = declared;';
+  const plan = (r: string, strip = coast, policy = '') =>
     readRegionalWorld(
       regionalSource({
         'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 7; block = 1m; eye_above = 180m;
  travel = (256m,256m); projection_scale = 1200; preview map { at = (0m,156m,100m); target = (0m,4m,0m); }
- terrain domain { preset = k.plain; size = (256m,256m); river_widths = [4m,8m,14m]; }
+ terrain domain { preset = k.plain; size = (256m,256m); river_widths = [4m,8m,14m]; ${policy} }
  terrain valley { preset = k.plain; priority = 12; size = (256m,256m); frame = world; at = (0m,0m,0m);
  axis_x = [-17b,9b,-13b,22b,11b]; axis_z = [-83b,-37b,5b,51b,97b]; width = [32b,35b,41b,48b,54b];
  relief = [-3b,-5b,-7b,-9b,-12b]; falloff = [1,1,1,1,1]; ${r} } ${strip} }`,
@@ -397,6 +398,25 @@ for (const [width, right, bend, dams] of [
     `river west { axis_x = [-60b,-13b]; axis_z = [-12b,5b]; levels = [6m,4m]; width = 1m; depth = 1m; outlet = river; receiver = main; }
  river east { axis_x = [64b,22b]; axis_z = [29b,51b]; levels = [4m,2m]; width = 1m; depth = 1m; outlet = river; receiver = main; }`;
   const p = plan(network);
+  // Declared water: the tributary still joins over the tile seam, and the diagnostics stay.
+  const own = plan(network, coast, declared);
+  // The head and the join of the tributary, on either side of a tile seam.
+  for (const [x, z, level] of [
+    [-60, -12, 12],
+    [-13, 5, 8],
+  ] as const) {
+    const i = (z - Math.floor(z / 64) * 64) * 64 + x - Math.floor(x / 64) * 64;
+    const media = regionalTile(own, R.tileOfBlock(x, z, 64)).media[i];
+    assert.equal(media?.[0]?.surface, level);
+  }
+  assert.throws(() => plan(route, '', declared), /main.*point 5.*sea/);
+  assert.throws(() => plan(route.replace('sea;', 'lake;'), '', declared), /main.*point 5.*lake/);
+  const drought = `terrain patch {preset = k.plain; size = (2m,2m); at = (-17m,0m,-83m); frame = world; priority = 1; runoff = dry; }`;
+  assert.throws(() => plan(route, coast + drought, declared), /main.*dry/);
+  assert.throws(
+    () => plan(route, coast.replace('priority = 16;', `priority = 16; ${declared}`)),
+    /water policy on the domain/,
+  );
   const painted = plan(network + 'cover gravel {preset = k.gravel; water_depth = (1m,1.5m);}');
   const wide = R.region(7, { ...p.terrain, widthMeters: 4224 }, { tx: -1, tz: -2 }, r0);
   assert.equal(wide.waterLevelTicks[45 * 64 + 47], 16);
@@ -444,6 +464,62 @@ for (const [width, right, bend, dams] of [
     }
   }
 }
+
+// Two equal hollows, a basin of the domain and one of a source, all on flat ground by a coast.
+{
+  const spring = `river spring { axis_x = [-56b,-56b]; axis_z = [-8b,-56b]; levels = [4m,4m];
+    width = 3m; depth = 1m; outlet = lake; }`;
+  const patch = (name: string, preset: string, x: number, z: number) =>
+    `terrain ${name} { preset = k.${preset}; size = (40m,88m); at = (${x}m,0m,${z}m); frame = world; priority = 12; }`;
+  const pools = (policy: string, river: string) =>
+    readRegionalWorld(
+      regionalSource({
+        'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 7; block = 1m; eye_above = 180m;
+ travel = (256m,256m); projection_scale = 1200; preview map { at = (0m,156m,100m); target = (0m,4m,0m); }
+ terrain domain { preset = k.plain; size = (256m,256m); ${policy} ${river} }
+ ${patch('a', 'hollow', -56, -60)} ${patch('b', 'hollow', 24, -60)} ${patch('c', 'tarn', 60, 40)}
+ terrain sea { preset = k.sea; size = (256m,30m); at = (0m,0m,113m); frame = world; priority = 16; } }`,
+        'a/kit.ashfox': `ashfox 1 module kit {import "std/world/surface/terrain" as g;
+ export terrain plain {base = 4m; relief = 0m; sea = 0m; top = g.GrassTopSurface;
+  landform pond { kind = basin; at = (88m,-64m); radius = 28m; delta = 3m; } }
+ export terrain tarn {base = 4m; relief = 0m; sea = 0m; top = g.GrassTopSurface;
+  landform cup { kind = basin; at = (0m,0m); radius = 18m; delta = 3m; } }
+ export terrain hollow {base = 1m; relief = 0m; sea = 0m; top = g.GrassTopSurface;}
+ export terrain sea {base = -4m; relief = 0m; sea = 0m; top = g.GrassTopSurface;} }`,
+      }),
+    ).layOut();
+  for (const [policy, river, lakes, streams] of [
+    ['', '', [1, 1, 1, 1], true],
+    ['water_policy = declared;', '', [1, 1, 0, 0], false],
+    ['water_policy = declared;', spring, [1, 1, 1, 0], true],
+  ] as const) {
+    const world = pools(policy, river);
+    const at = (x: number, z: number) => {
+      const t = R.region(7, world.terrain, R.tileOfBlock(x, z, 64), r0, world.summary);
+      return t.waterKind[(z - t.minZ) * 64 + x - t.minX];
+    };
+    // The pond, the source basin, the far end of the hollow that the spring ends in, and the other.
+    const found = [at(88, -64), at(60, 40), at(-56, -92), at(24, -60)];
+    assert.deepEqual(
+      found.map((kind) => +(kind === R.WATER_LAKE)),
+      lakes,
+    );
+    assert.equal(at(0, 113), R.WATER_OCEAN);
+    assert.equal(world.waterKinds.includes(R.WATER_STREAM), streams);
+    const carved = Array.from({ length: 16 }, (_, i) =>
+      R.region(7, world.terrain, { tx: (i % 4) - 2, tz: (i >> 2) - 2 }, r0, world.summary),
+    ).some((t) => t.waterKind.includes(R.WATER_STREAM));
+    assert.equal(carved, streams);
+  }
+}
+
+// The policy is part of a tile's identity, also where it changes no column.
+const tiny = mk(['t', 1, 32, -20, 0]);
+const [left, right] = [tiny, { ...tiny, waterPolicy: 'declared' as const }].map((spec) =>
+  R.region(17, spec, { tx: -1, tz: -1 }, r0),
+);
+assert.deepEqual(left!.heights, right!.heights);
+assert.notEqual(left!.footprint.digest, right!.footprint.digest);
 
 // The step budget grows with the domain to its ceiling; every counter stops at its limit.
 for (const [cells, steps] of [

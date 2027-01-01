@@ -202,6 +202,56 @@ export const lakeAt = (summary: DrainageGrid, rootIndex: number): LakeSummary =>
   });
 };
 
+/** Dries every lake but the depressions that reach one of `seeds`. */
+const keepOnly = (grid: FloodGrid, seeds: readonly number[]): void => {
+  const kept = depressionsOf(grid, seeds);
+  for (let i = 0; i < kept.length; i += 1) if (!kept[i]) grid.lakeRoot[i] = -1;
+};
+
+/**
+ * The candidate lake nodes that an author asked for: those inside a basin that retains water, and
+ * those under the end of a river that runs into a lake. Only their depressions keep their water.
+ */
+const declaredSeeds = (
+  grid: FloodGrid,
+  terrain: NormalizedTerrain,
+  seed: number,
+  originX: number,
+  originZ: number,
+  stepBlocks: number,
+  work?: TerrainWork,
+): number[] => {
+  const { nx, nz, lakeRoot } = grid;
+  const seeds: number[] = [];
+  for (let i = 0; i < nx * nz; i += 1) {
+    if (lakeRoot[i]! < 0) continue;
+    const x = originX + (i % nx) * stepBlocks;
+    const z = originZ + ((i / nx) | 0) * stepBlocks;
+    const local = contributors(candidates(terrain, x, z, work), x, z, seed, work);
+    const retained = [terrain, ...local.map((sample) => sample.source.preset)].some((preset) =>
+      preset.landforms.some(
+        (lf) =>
+          lf.kind === 'basin' && lf.retainWater && Math.hypot(x - lf.x, z - lf.z) < lf.radiusBlocks,
+      ),
+    );
+    if (retained) seeds.push(i);
+  }
+  for (const river of terrain.rivers ?? []) {
+    if (river.outlet !== 'lake') continue;
+    const end = river.points.at(-1)!;
+    const u = (end.x - originX) / stepBlocks;
+    const v = (end.z - originZ) / stepBlocks;
+    // The nodes that the ground under the end is interpolated from.
+    for (const gz of [Math.floor(v), Math.ceil(v)]) {
+      for (const gx of [Math.floor(u), Math.ceil(u)]) {
+        const i = gz * nx + gx;
+        if (gx >= 0 && gz >= 0 && gx < nx && gz < nz && lakeRoot[i]! >= 0) seeds.push(i);
+      }
+    }
+  }
+  return seeds;
+};
+
 /** Computes the deterministic bounded node-grid catchment summary. */
 export const buildCatchmentSummary = (
   seed: number,
@@ -261,6 +311,8 @@ export const buildCatchmentSummary = (
     if (inside && grid.lakeRoot[i]! >= 0) seeds.push(i);
   }
   if (seeds.length > 0) drain(grid, order, depressionsOf(grid, seeds), terrain.seaLevelTicks);
+  if (terrain.waterPolicy)
+    keepOnly(grid, declaredSeeds(grid, terrain, seed, originX, originZ, stepBlocks, work));
   // Flood order visits receivers first. Tributaries share one mouth up to
   // the next lake, open edge or sea, independently of tile traversal order.
   const mouths = new Int32Array(count);

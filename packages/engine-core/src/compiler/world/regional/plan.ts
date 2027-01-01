@@ -32,7 +32,7 @@ const factsOf = ({ intent: { look, audio, span }, packs }: RegionalInput) => ({
 
 /**
  * The sea where ground can lie under its level, also beyond the grid, a lake where the catchment
- * holds one and a stream where enough water gathers.
+ * holds one and a stream where a river is declared or enough water gathers to carve one.
  */
 const waterKindsOf = ({ spec, summary, field }: ReturnType<typeof resolveTerrain>): number[] => {
   const terrain = normalizeTerrain(spec);
@@ -45,7 +45,8 @@ const waterKindsOf = ({ spec, summary, field }: ReturnType<typeof resolveTerrain
     [WATER_LAKE, summary.lakes.length > 0],
     [
       WATER_STREAM,
-      !!spec.rivers?.length || summary.flowM2.some((flow) => flow >= STREAM_FLOW_THRESHOLD_M2),
+      !!spec.rivers?.length ||
+        (!spec.waterPolicy && summary.flowM2.some((flow) => flow >= STREAM_FLOW_THRESHOLD_M2)),
     ],
   ];
   const profiles = profilesOf(field.fills);

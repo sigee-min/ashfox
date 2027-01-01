@@ -242,6 +242,7 @@ export const resolveTerrain = (
     ...presetOf(block, packs, bm),
     sources,
     riverWidths: block.river_widths,
+    waterPolicy: block.water_policy,
   };
   const cells = block.size[0] * block.size[1];
   const work = new FieldWork(domain, cells, ({ budget, asked, left }) => {

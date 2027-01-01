@@ -35,7 +35,9 @@ export function streams(s: DrainageGrid, terrain: NormalizedTerrain, work?: Terr
   });
   const reaches = new Map<number, Reach>();
   const outlets = new Map<number, number>();
-  for (let i = 0; i < s.parent.length; i++) {
+  // Declared water offers no flood edge, so the plan holds the authored rivers alone.
+  const edges = terrain.waterPolicy ? 0 : s.parent.length;
+  for (let i = 0; i < edges; i++) {
     const p = s.parent[i]!;
     if (p < 0 || s.isSea[i]) continue;
     const lake = s.lakeRoot[i]! >= 0;

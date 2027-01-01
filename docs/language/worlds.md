@@ -302,7 +302,11 @@ Exact ties follow the domain and then source name order.
   catchment length, then stays at the mouth width. Channels occupy whole cells. Bends
   and joining channels can widen a measured cross-section. Channels curve within the
   space between drainage routes. Banks vary along the curve and open at the sea.
-  These widths apply to automatically routed streams.
+  These widths govern automatic reaches only.
+- `water_policy = declared` on the domain keeps only the water that the sources ask for:
+  the connected sea, water volumes, the water in a basin that retains it, your rivers and the
+  lake that a river with `outlet = lake` runs into. No other stream or lake is carved, even
+  in a depression of the same level. Leave the field out to keep automatic drainage.
 - `profile = spine` has a pointed crest and quadratic flanks. Join axes on overlapping
   sources for spurs and use negative relief for valley cuts. For `profile = scarp`,
   `width` spans the toe to the crest. With positive relief and an eastbound axis the

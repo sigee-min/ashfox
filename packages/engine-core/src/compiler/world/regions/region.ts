@@ -161,7 +161,8 @@ const footprintFor = (
   h.addInt(t.reliefTicks);
   h.addInt(t.maxBuildSlopeTicks);
   h.addInt(band);
-  h.addString(JSON.stringify(t.riverWidths));
+  // An absent policy adds nothing, so the identity of such a tile does not change.
+  h.addString([JSON.stringify(t.riverWidths), t.waterPolicy].join(''));
   h.addInt(s.originX);
   h.addInt(s.originZ);
   h.addInt(s.stepBlocks);
