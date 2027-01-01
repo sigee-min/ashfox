@@ -11,9 +11,9 @@ import { installTestPoseModule } from '../support/pose';
 import timeline from '../../../library/sdk/spec/timeline.json';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createActorInstance } from '../../../library/sdk/three/core/actor';
+import { actorEngines, createActorInstance } from '../../../library/sdk/three/core/actor';
 import type { AshfoxCueEvent } from '../../../library/sdk/three/core/types';
-import { EntitySimulation } from '../../../library/sdk/three/adapters/v185';
+import { registerFeedback } from '../../../library/sdk/three/core/gameplay/feedback';
 import { DeltaSession } from '../../../library/sdk/three/examples/gameplay/delta';
 
 installTestPoseModule();
@@ -117,7 +117,8 @@ const clips = ROWS.map((row) => {
 });
 const nop = async () => null;
 const templates = { release() {}, instantiate: nop };
-const services = { templates, spawnVfx: nop, playSound: nop, retireOwner() {} };
+const playback = { templates, spawnVfx: nop, playSound: nop, retireOwner() {} };
+const services = registerFeedback(playback as never, actorEngines);
 const ctx = { services, getManifest: nop, baseUrl: undefined, spawnChild: nop, onDispose() {} };
 const template = { scene: root, animations: clips };
 const model = { id: 'b', kind: 'model', files: [], colliders } as const;
@@ -224,45 +225,59 @@ registerTest(
     owner.dispose();
   })(),
 );
-const { frames, period, events, toolX } = timeline.entities;
-for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).fill(1 / hz))]) {
-  const sim = new EntitySimulation(period),
-    seen: string[] = [],
-    samples: (number | null)[] = [];
-  let a = sim.spawn('A'),
-    late = a;
-  const b = sim.spawn('B'),
-    tool = sim.spawn('tool');
-  const runner = spawn(root.clone()),
-    action = { clip: 'timeline', priority: 1 };
-  runner.root.position.x = 2;
-  for (const instance of [a, b, tool])
-    sim.ready(instance, { actor: instance === b ? runner : spawn(root.clone()) });
-  sim.onCue(({ tick, instance, eventId, edge, reason }) => {
-    seen.push([tick, instance.id, eventId, edge, reason].filter(Boolean).join(':'));
-    if (tick === 2 && instance === a) sim.command({ kind: 'resident', instance, value: false });
-  });
-  sim.onOutcome(({ resident, instance }) => {
-    if (!resident && instance === a) sim.command({ kind: 'resident', instance, value: true });
-  });
-  const sample = () => samples.push(sim.resident(tool) ? sim.state(tool)!.current.pos[0] : null);
-  for (const dt of sequence)
-    sim.advance(dt, (t) => {
-      if (t > 1) sample();
-      if (t === 5) late = sim.spawn('A');
-      if (t === 6) {
-        a = sim.spawn('A');
-        sim.command({ kind: 'ready', instance: late });
+{
+  const { period, events, toolX } = timeline.entities;
+  const a = spawn(root.clone(), { ...ctx, spawnChild: async () => spawn(root.clone()) }),
+    b = spawn(root.clone());
+  const full = { layer: 'full', phaseMatch: false } as const;
+  const x = (node: THREE.Object3D) => node.getWorldPosition(new THREE.Vector3()).x;
+  const seen: string[] = [],
+    held: number[] = [],
+    own: number[] = [];
+  registerTest(
+    a.equip('grasp', 'tool').then((tool) => {
+      let step = 1;
+      for (const [id, actor] of Object.entries({ A: a, B: b }))
+        actor.onCue('*', ({ eventId, cue, reason }) => {
+          if (actor === a) held.push(x(tool!.root));
+          seen.push([step, id, eventId, cue!.edge, reason].filter(Boolean).join(':'));
+        });
+      tool!.onCue('blade', (e) => own.push(e.worldPosition[0]));
+      a.play('timeline', full);
+      tool!.play('timeline', full);
+      a.update(period);
+      assert.equal(x(tool!.root), toolX[0]);
+      step = 2;
+      a.update(period);
+      b.play('timeline', full);
+      b.update(period);
+      step = 3;
+      a.stopLayer('full');
+      b.update(period);
+      step = 4;
+      b.stopLayer('full');
+      assert.deepEqual([seen, held, own], [events.slice(0, 6), [1, 1.25, 1.25], [1.25]]);
+      b.play('timeline', { ...full, loop: false });
+      b.update(9 * period);
+      assert.equal(x(b.getAnchor('grasp')!), 2);
+      b.stopLayer('full');
+      assert.equal(x(b.getAnchor('grasp')!), 0);
+      const joint = b.root.getObjectByName('pivot')!.quaternion;
+      for (const next of ['slash', 'stop'] as const) {
+        b.play('finish', full);
+        b.update(5 * period);
+        const [count, end] = [seen.length, joint.y];
+        assert.ok(end > 0.49);
+        b.update(16);
+        assert.deepEqual([joint.y, seen.length], [end, count]);
+        if (next === 'slash') b.play(next, full);
+        else b.stopLayer('full');
+        b.update(period);
+        assert.equal(joint.y, 0);
       }
-      if (t === 7) sim.ready(a, { actor: spawn(root.clone()) });
-      if ([1, 2, 7].includes(t)) sim.command({ kind: 'play', instance: t === 2 ? b : a, action });
-      if (t === 1) sim.command({ kind: 'equip', instance: tool, parent: a, socket: 'grasp' });
-      if (t === 1) sim.command({ kind: 'equip', instance: a, parent: tool, socket: 'grasp' });
-      if (t === 4) sim.command({ kind: 'cancel', instance: b });
-    });
-  sample();
-  assert.deepEqual(seen, events);
-  assert.deepEqual(samples, toolX);
+      for (const actor of [a, b]) actor.dispose();
+    }),
+  );
   const head = { world: 'lane', baseDigest: 'a'.repeat(64), revision: 1 };
   const base: DeltaBase = {
     ...head,
@@ -272,11 +287,18 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
     interaction: () => true,
     window: () => false,
   };
-  const entities = sim.settled(() => model.id)!;
+  const basis = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ] as const;
+  const entities = ['A', 'B'].map(
+    (id) => ({ id, asset: 'b', frame: { pos: [1, 0, 0], basis } }) as const,
+  );
   const cut: DeltaDocument = {
     ...head,
     period,
-    tick: sim.tick,
+    tick: 8,
     entities,
     cells: [
       { cell: [-1, 0, 0], blockId: 0, facing: 0, state: 0 },
@@ -290,20 +312,11 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
   const bytes = serializeDelta(cut);
   const validate = (doc: DeltaDocument) => validateDelta(serializeDelta(doc), base);
   assert.deepEqual(serializeDelta({ ...cut, entities: [...entities].reverse() }), bytes);
-  const saved = validateDelta(bytes, base),
-    restored = new EntitySimulation(period),
-    trace: string[] = [];
+  const saved = validateDelta(bytes, base);
   assert.deepEqual(saved.cells, cut.cells);
   assert.deepEqual(serializeDelta({ ...cut, cells: [...cut.cells].reverse() }), bytes);
-  for (const { id } of saved.entities)
-    restored.ready(restored.spawn(id), { actor: spawn(root.clone()) });
-  restored.onCue(({ eventId, edge }) => trace.push(eventId + ':' + edge));
-  assert.ok(restored.hydrate(saved.entities, saved.tick));
-  restored.advance(2 * period);
-  assert.deepEqual([restored.tick, ...trace], [sim.tick + 2, 'a:close', 'b:open', 'p:point']);
-  restored.dispose();
   assert.throws(() => validateDelta(bytes.slice(0, -1), base));
-  assert.throws(() => new DeltaSession(sim, () => undefined).snapshot(base), /busy/);
+  assert.throws(() => new DeltaSession({}, () => undefined).snapshot(base), /busy/);
   const linked = (parent: string) => ({
     ...entities[0]!,
     link: { parent, socket: 'grasp', role: 'equipment' as const, velocity: [0, 0, 0] as const },
@@ -321,28 +334,6 @@ for (const sequence of [...frames, ...[30, 60, 120, 144].map((hz) => Array(hz).f
     { period: NaN },
   ])
     assert.throws(() => validate({ ...cut, ...bad }));
-  sim.command({ kind: 'play', instance: b, action: { ...action, loop: false } });
-  sim.advance(9 * period);
-  const x = runner.getAnchor('grasp')!.getWorldPosition(new THREE.Vector3()).x;
-  assert.deepEqual([sim.state(b)?.action ?? null, x], timeline.entities.released);
-  sim.command({ kind: 'cancel', instance: a });
-  const play = (clip: string) =>
-    sim.command({ kind: 'play', instance: b, action: { ...action, clip } });
-  const joint = runner.root.getObjectByName('pivot')!.quaternion;
-  for (const next of ['slash', 'cancel', 'remove'] as const) {
-    play('finish');
-    sim.advance(5 * period);
-    const [count, end] = [seen.length, joint.y];
-    assert.ok(end > 0.49);
-    play('unknown');
-    sim.advance(16);
-    assert.deepEqual([joint.y, seen.length], [end, count]);
-    if (next === 'slash') play(next);
-    else sim.command({ kind: next, instance: b });
-    sim.advance(period);
-    assert.equal(sim.state(b) && joint.y, next === 'remove' ? undefined : 0);
-  }
-  sim.dispose();
 }
 const phases: string[] = [];
 let moved = 0;

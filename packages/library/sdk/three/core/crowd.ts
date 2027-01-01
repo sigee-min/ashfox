@@ -14,7 +14,7 @@ import {
 } from './actor';
 import { animationActions } from './glbPrepare';
 import { createTravelScratch } from './travel';
-import type { AshfoxServices } from './vfx';
+import type { ActorServices, CueSource } from './gameplay/feedback';
 import type { AshfoxActor, AshfoxCueRecord, AshfoxCueCallback } from './types';
 import * as THREE from 'three';
 import {
@@ -193,15 +193,14 @@ function partitionCrowdMesh(mesh: THREE.Mesh, binding: CrowdSkinBinding, hasSkin
 }
 
 interface CrowdHost {
-  readonly services: AshfoxServices;
+  readonly services: ActorServices;
   mount(): AshfoxActor;
 }
 
-interface CrowdMember {
+interface CrowdMember extends CueSource {
   root: THREE.Object3D;
   listeners: Map<string, Set<AshfoxCueCallback>>;
-  cueOwner: object;
-  services?: AshfoxServices;
+  services?: ActorServices;
   vPos: THREE.Vector3;
   vDir: THREE.Vector3;
   slot: ReturnType<typeof createCrowdLayer>;
@@ -325,10 +324,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     crowd: AshfoxCrowdMeta,
     batWords: Uint16Array,
     readonly capacity: number,
-    private readonly options?: Pick<
-      AshfoxCrowdOptions,
-      'defaultClip' | 'individualCapacity' | 'onCue'
-    >,
+    private readonly options?: Partial<AshfoxCrowdOptions>,
     private readonly host?: CrowdHost,
   ) {
     this.binding = createCrowdBinding(id, crowd, batWords);
@@ -489,6 +485,7 @@ class BatCrowd implements AshfoxCrowdHandle {
       ambient: this.paint && ambientLayer(this.actions, seed ?? index + 1),
       listeners,
       cueOwner: {},
+      world: this.options?.world,
       services: this.host?.services,
       vPos: this.vPos,
       vDir: this.vDir,
@@ -652,6 +649,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     this.stop(index, member);
     this.unmount(member);
     member.services?.retireOwner(member.cueOwner);
+    member.services?.feedback.impacts.release(member.root.uuid, 0);
     this.writeMatrix(index, this.hidden);
     this.writeSample(index);
     this.setInstanceColor(index, 1, 1, 1);
@@ -791,7 +789,7 @@ export function createCrowdGroup(
   batWords: Uint16Array,
   maxCount: number,
   parent: THREE.Object3D,
-  opts?: Pick<AshfoxCrowdOptions, 'defaultClip' | 'individualCapacity' | 'onCue'>,
+  opts?: Partial<AshfoxCrowdOptions>,
   host?: CrowdHost,
 ): AshfoxCrowdHandle {
   requireSimulationModule();

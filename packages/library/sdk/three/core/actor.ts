@@ -46,18 +46,20 @@ import type {
   AshfoxActorLayerState,
   AshfoxActorLifecycleState,
   AshfoxActorMotionPurpose,
+  AshfoxCameraTarget,
   AshfoxCueCallback,
   AshfoxCueEvent,
   AshfoxCueRecord,
   AshfoxDamageStateKind,
   AshfoxDeathOptions,
+  AshfoxEntityWorld,
   AshfoxHooksDoc,
   AshfoxManifest,
   AshfoxManifestAsset,
   AshfoxPlayOptions,
   AshfoxRigMeta,
 } from './types';
-import type { ActorServices } from './gameplay/feedback';
+import { playAssetCue, type ActorServices } from './gameplay/feedback';
 import type { AshfoxServices } from './vfx';
 
 const MAX_LOOP_WRAPS = 1_000_000;
@@ -221,13 +223,6 @@ function actorMotionBindings(
 }
 /** Gameplay borrows the existing mixer, joints and equipment bindings. */
 export const actorEngines = new WeakMap<AshfoxActor, LayerEngine>();
-/** Both the world and equipped subtrees leave fixed clocks to the simulation. */
-export function updateUnmanagedActor(actor: AshfoxActor, dt: number, eye?: THREE.Vector3) {
-  if (!actorEngines.get(actor)?.fixed) actor.update(dt, eye);
-}
-function releaseEquipment(child: AshfoxActor) {
-  if (!actorEngines.get(child)?.fixed) child.dispose();
-}
 type PaintTrack = {
   mask: number;
   value: number;
@@ -321,13 +316,29 @@ function applyPaint(eng: LayerEngine) {
   for (const mesh of eng.paint) mesh.userData.ashfoxChoice = word;
 }
 
+interface ActorDeath {
+  readonly opts?: AshfoxDeathOptions;
+  readonly baseY: number;
+  seconds: number;
+  despawned: boolean;
+}
 interface LayerEngine {
   lifecycle: AshfoxActorLifecycleState;
+  /** Set by `die`, read once the collapse has played. */
+  death?: ActorDeath;
   motions?: ReturnType<typeof actorMotionBindings>;
   hostRig?: AshfoxRigMeta;
   paint?: THREE.Mesh[];
   ambient?: ReturnType<typeof ambientLayer>;
-  fixed?: () => void;
+  world?: AshfoxEntityWorld;
+  /** World velocity of the root between its last two samples, in m/s. */
+  readonly velocity: THREE.Vector3;
+  readonly sampled: THREE.Vector3;
+  /** Parent of the root at the last sample. Undefined until there is one. */
+  carrier?: THREE.Object3D | null;
+  /** Clocks and pose. An equipped child delivers its cues only after its host is posed. */
+  step(dt: number, eye?: AshfoxCameraTarget): boolean;
+  deliver(dt: number): void;
   readonly travelScratch: ReturnType<typeof createTravelScratch>;
   readonly root: THREE.Object3D;
   readonly services: ActorServices;
@@ -716,7 +727,8 @@ function poseActorFrame(
   animFrame: number,
 ) {
   const interval = animLodInterval(eng.root, eye);
-  if (eng.equipped.size) for (const child of eng.equipped.values()) updateUnmanagedActor(child, dt);
+  if (eng.equipped.size)
+    for (const child of eng.equipped.values()) actorEngines.get(child)!.step(dt);
   if (
     (interval > 0 && animFrame % interval === 0) ||
     eng.equipped.size ||
@@ -781,20 +793,10 @@ function applyPose(eng: LayerEngine) {
 
 type CueContext = Pick<
   LayerEngine,
-  'root' | 'fixed' | 'listeners' | 'cueOwner' | 'vPos' | 'vDir'
-> & { services?: Pick<AshfoxServices, 'spawnVfx' | 'playSound'> };
+  'root' | 'world' | 'listeners' | 'cueOwner' | 'vPos' | 'vDir'
+> & { services?: Pick<ActorServices, 'feedback'>; velocity?: THREE.Vector3 };
 
 type StateCue = ModelStates['transitions'][number]['cues'][number];
-
-function playAssetCue(
-  services: CueContext['services'],
-  cue: Pick<BoundCue, 'kind' | 'name'>,
-  target: THREE.Object3D,
-  owner: object,
-) {
-  if (cue.kind === 'vfx') void services?.spawnVfx(cue.name, target, owner);
-  if (cue.kind === 'sound') void services?.playSound(cue.name, target, owner);
-}
 
 const stateRest = Symbol.for('ashfox.stateRest');
 type StateJoint = THREE.Object3D & {
@@ -889,7 +891,7 @@ export class AshfoxStateBinding {
 export function bindModelStates(
   root: THREE.Object3D,
   table: ModelStates,
-  services: AshfoxServices,
+  services: Pick<AshfoxServices, 'spawnVfx' | 'playSound'>,
 ) {
   return new AshfoxStateBinding(root, table, (cue) => playAssetCue(services, cue, root, root));
 }
@@ -910,8 +912,6 @@ const emitEngineCue = (
   const revision = slot?.revision;
   cue.sampleAnchor?.();
   const anchorObj = cue.target ?? eng.root;
-  if (!eng.fixed && (cue.kind !== 'sound' || cue.semantic !== 'footstep'))
-    playAssetCue(eng.services, cue, anchorObj, eng.cueOwner);
   anchorObj.updateWorldMatrix(true, false);
   anchorObj.getWorldPosition(eng.vPos);
   anchorObj.getWorldDirection(eng.vDir);
@@ -935,6 +935,7 @@ const emitEngineCue = (
     worldDirection: [eng.vDir.x, eng.vDir.y, eng.vDir.z],
     data: cue.payload ?? {},
   };
+  eng.services?.feedback.deliver(ev, anchorObj, eng, (cycle + cue.phase) * (slot?.duration ?? 0));
   for (const key of [cue.name, '*']) {
     const callbacks = eng.listeners.get(key);
     if (!callbacks) continue;
@@ -977,22 +978,26 @@ const reconcile = (
   }
 };
 
-export function retireActorCues(eng: LayerEngine, stop: boolean) {
+function retireActorCues(eng: LayerEngine, stop: boolean) {
   eng.services.retireOwner(eng.cueOwner, stop);
   eng.cueOwner = {};
 }
 
-/** Retire open effects on eviction without rewinding or reopening a window on resume. */
-export function suspendActor(actor: AshfoxActor, removed = false) {
-  const eng = actorEngines.get(actor)!;
-  for (const layer of eng.order) {
-    const slot = eng.layers[layer]!;
-    if (!slot.open.size) continue;
-    const owns = slot.ownsCues;
-    interrupt(eng, slot);
-    slot.ownsCues = owns;
-  }
-  retireActorCues(eng, !removed);
+function dropRootSample(eng: LayerEngine) {
+  eng.carrier = undefined;
+  eng.velocity.setScalar(0);
+}
+
+/** Only footsteps on the host's ground read the travel. A new parent starts over, and a
+ * move in no time is a placement. */
+function sampleRoot(eng: LayerEngine, dt: number) {
+  const { root, sampled, velocity, vPos } = eng;
+  if (!eng.world?.ground || eng.carrier !== root.parent) dropRootSample(eng);
+  if (!eng.world?.ground) return;
+  root.getWorldPosition(vPos);
+  if (dt && eng.carrier !== undefined) velocity.subVectors(vPos, sampled).divideScalar(dt);
+  sampled.copy(vPos);
+  eng.carrier = root.parent;
 }
 
 function interrupt(eng: CueContext, slot: LayerSlot) {
@@ -1010,10 +1015,40 @@ function loopCount(slot: LayerSlot, delta: number) {
   return wraps <= MAX_LOOP_WRAPS && Number.isSafeInteger(slot.cycle + wraps) ? wraps : -1;
 }
 
-function canUpdateActor(eng: LayerEngine, deathTimer: number, dt: number) {
+/** Ends what the actor does and remembers where its body lies. */
+function beginDeath(eng: LayerEngine, opts?: AshfoxDeathOptions) {
+  eng.lifecycle = 'dying';
+  eng.gripRequested = false;
+  eng.pose.clear();
+  eng.death = { opts, baseY: eng.root.position.y, seconds: 0, despawned: false };
+  retireActorCues(eng, false);
+  for (const key of eng.skeletonMasks.masks.keys()) clearLayerSlot(eng, eng.layers[key]!);
+}
+
+/** Holds the body, then sinks it. True once, when the sunken body is to be disposed. */
+function advanceDeath(eng: LayerEngine, death: ActorDeath, dt: number): boolean {
+  const { opts } = death;
+  death.seconds += dt;
+  if (eng.lifecycle === 'dead') {
+    if (opts?.holdSeconds !== undefined && death.seconds >= opts.holdSeconds) {
+      eng.lifecycle = 'despawning';
+      death.seconds = 0;
+    }
+    return false;
+  }
+  const u = Math.min(1, death.seconds / Math.max(0.01, opts?.fadeSeconds ?? 1));
+  eng.root.position.y = death.baseY - (opts?.sinkMeters ?? 0.6) * u;
+  if (u < 1 || death.despawned) return false;
+  death.despawned = true;
+  eng.root.visible = false;
+  opts?.onDespawn?.();
+  return opts?.autoDispose !== false;
+}
+
+function canUpdateActor(eng: LayerEngine, dt: number) {
   if (!Number.isFinite(dt) || dt <= 0) return false;
   if (eng.lifecycle === 'dead' || eng.lifecycle === 'despawning')
-    return Number.isFinite(deathTimer + dt);
+    return Number.isFinite(eng.death!.seconds + dt);
   for (const layer of eng.order) {
     const slot = eng.layers[layer]!;
     if (!slot.action) continue;
@@ -1156,6 +1191,7 @@ const seekLayer = (eng: LayerEngine, slot: LayerSlot, seconds: number) => {
   const cycle = clock[0]!;
   if (!Number.isSafeInteger(cycle)) throw new RangeError('Seek cycle overflow');
   retireActorCues(eng, true);
+  dropRootSample(eng);
   const time = clock[1]!;
   slot.queued = false;
   slot.revision++;
@@ -1499,6 +1535,7 @@ function structurePlayback(root: THREE.Object3D, clips: readonly THREE.Animation
 
 interface AshfoxActorContext {
   readonly services: ActorServices;
+  readonly world: AshfoxEntityWorld;
   readonly getManifest: () => Promise<AshfoxManifest>;
   readonly baseUrl: string | undefined;
   readonly spawnChild: (assetId: string) => Promise<AshfoxActor>;
@@ -1582,7 +1619,7 @@ function actorPlayback(
   };
 }
 
-export const validateChild = (
+const validateChild = (
   eng: Pick<LayerEngine, 'offhand' | 'anchors' | 'hostRig'>,
   socket: string,
   child: AshfoxActor,
@@ -1597,7 +1634,7 @@ export const validateChild = (
   );
 };
 
-export const commitEquippedChild = (
+const commitEquippedChild = (
   eng: LayerEngine,
   socket: string,
   mount: THREE.Object3D,
@@ -1609,7 +1646,7 @@ export const commitEquippedChild = (
     eng.gripRequested = child !== null;
   }
   const previous = equipped.get(socket);
-  if (previous) releaseEquipment(previous);
+  if (previous) previous.dispose();
   equipped.delete(socket);
   if (!child) return;
   mount.add(child.root);
@@ -1627,7 +1664,7 @@ export function createActorInstance(
   instance: AshfoxInstance,
   asset: AshfoxManifestAsset,
   hooks: AshfoxHooksDoc | undefined,
-  { services, getManifest, baseUrl, spawnChild, onDispose }: AshfoxActorContext,
+  { services, world, getManifest, baseUrl, spawnChild, onDispose }: AshfoxActorContext,
 ): AshfoxActor {
   requireSimulationModule();
   const root = instance.root;
@@ -1637,6 +1674,11 @@ export function createActorInstance(
     travelScratch: createTravelScratch(),
     root,
     services,
+    world,
+    velocity: new THREE.Vector3(),
+    sampled: new THREE.Vector3(),
+    step: () => false,
+    deliver: () => {},
     listeners: new Map(),
     clipCache: new Map(),
     vPos: new THREE.Vector3(),
@@ -1658,10 +1700,6 @@ export function createActorInstance(
   let activeTemplate = instance.template;
   eng.motions = actorMotionBindings(eng, activeTemplate, asset);
   let furniture = structurePlayback(root, activeTemplate.animations);
-  let deathOpts: AshfoxDeathOptions | undefined;
-  let deathTimer = 0;
-  let deathBaseY = 0;
-  let despawnDone = false;
   let animFrame = 0;
 
   const holdLodForLayers = (): void => {
@@ -1673,8 +1711,6 @@ export function createActorInstance(
 
   const enterDead = (): void => {
     eng.lifecycle = 'dead';
-    deathTimer = 0;
-
     holdPosedLod(lod, true);
   };
 
@@ -1724,7 +1760,7 @@ export function createActorInstance(
         survivingMount.add(ch.root);
         alignEquipNodeToMount(ch.root, ch.anchors);
       } else {
-        releaseEquipment(ch);
+        ch.dispose();
         equipped.delete(s);
       }
     }
@@ -1732,6 +1768,33 @@ export function createActorInstance(
     bumpMotionEpoch(root);
   };
 
+  eng.step = (dt, cameraOrPos) => {
+    if (!eng.motions || !canUpdateActor(eng, dt)) return false;
+    if (eng.lifecycle === 'dead' || eng.lifecycle === 'despawning') {
+      if (advanceDeath(eng, eng.death!, dt)) actor.dispose();
+      return false;
+    }
+    eng.actorTime += dt;
+    const eye = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
+    furniture?.(eng.actorTime, eye);
+    advanceLayers(eng, dt);
+    poseActorFrame(eng, dt, eye, animFrame);
+    animFrame++;
+    return true;
+  };
+  eng.deliver = (dt) => {
+    sampleRoot(eng, dt);
+    drainActorCues(eng);
+    for (const child of equipped.values()) actorEngines.get(child)!.deliver(dt);
+    if (
+      eng.lifecycle === 'dying' &&
+      (!eng.layers.full.sourceClip ||
+        (eng.layers.full.duration > 0 && eng.layers.full.time >= eng.layers.full.duration))
+    ) {
+      applyPose(eng);
+      enterDead();
+    }
+  };
   const { colliders } = asset;
   const actor: AshfoxActor = {
     id,
@@ -1929,15 +1992,7 @@ export function createActorInstance(
       const { actions } = eng.motions!;
       const name = clipName ?? collapseAction(actions);
       const clip = name && requiredAction(actions, name, id);
-      eng.lifecycle = 'dying';
-      eng.gripRequested = false;
-      eng.pose.clear();
-      deathOpts = opts;
-      deathTimer = 0;
-      deathBaseY = root.position.y;
-      despawnDone = false;
-      retireActorCues(eng, false);
-      for (const key of eng.skeletonMasks.masks.keys()) clearLayerSlot(eng, eng.layers[key]!);
+      beginDeath(eng, opts);
       if (!clip) {
         clearLayerSlot(eng, eng.layers.full);
         enterDead();
@@ -1953,6 +2008,7 @@ export function createActorInstance(
     },
     stop() {
       retireActorCues(eng, true);
+      dropRootSample(eng);
       eng.pose.clear();
       furniture?.(null);
       furniture = undefined;
@@ -1963,42 +2019,7 @@ export function createActorInstance(
       bumpMotionEpoch(root);
     },
     update(dt, cameraOrPos) {
-      if (!eng.motions || !canUpdateActor(eng, deathTimer, dt)) return;
-      if (eng.lifecycle === 'dead') {
-        deathTimer += dt;
-        if (deathOpts?.holdSeconds !== undefined && deathTimer >= deathOpts.holdSeconds) {
-          eng.lifecycle = 'despawning';
-          deathTimer = 0;
-        }
-        return;
-      }
-      if (eng.lifecycle === 'despawning') {
-        deathTimer += dt;
-        const u = Math.min(1, deathTimer / Math.max(0.01, deathOpts?.fadeSeconds ?? 1));
-        root.position.y = deathBaseY - (deathOpts?.sinkMeters ?? 0.6) * u;
-        if (u >= 1 && !despawnDone) {
-          despawnDone = true;
-          root.visible = false;
-          deathOpts?.onDespawn?.();
-          if (deathOpts?.autoDispose !== false) actor.dispose();
-        }
-        return;
-      }
-      eng.actorTime += dt;
-      const eye = cameraOrPos ? resolveWorldPos(cameraOrPos, CAM_SCRATCH) : undefined;
-      furniture?.(eng.actorTime, eye);
-      advanceLayers(eng, dt);
-      poseActorFrame(eng, dt, eye, animFrame);
-      animFrame++;
-      drainActorCues(eng);
-      if (
-        eng.lifecycle === 'dying' &&
-        (!eng.layers.full.sourceClip ||
-          (eng.layers.full.duration > 0 && eng.layers.full.time >= eng.layers.full.duration))
-      ) {
-        applyPose(eng);
-        enterDead();
-      }
+      if (dt === 0 || eng.step(dt, cameraOrPos)) eng.deliver(dt);
     },
     onCue(name, cb) {
       let set = eng.listeners.get(name);
@@ -2016,15 +2037,16 @@ export function createActorInstance(
       const { motions } = eng;
       if (!motions) return;
       eng.motions = undefined;
-      eng.fixed?.();
       eng.pose.clear();
       equipGen.invalidateAll();
       damageGen.invalidateAll();
-      for (const ch of equipped.values()) releaseEquipment(ch);
+      for (const ch of equipped.values()) ch.dispose();
       equipped.clear();
       clearActorLayers(eng);
       motions.clear();
       services.retireOwner(eng.cueOwner);
+      services.feedback.impacts.release(root.uuid, 0);
+      eng.world = undefined;
       disposeClonedSkeletons(root);
       services.templates.release(activeTemplate);
       root.removeFromParent();

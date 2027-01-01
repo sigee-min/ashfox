@@ -1,7 +1,9 @@
 # Fixed gameplay steps
 
-The host chooses the fixed period in seconds. A tick starts at one. Three.js
-`EntitySimulation.advance(seconds)` retains the remainder. Bevy runs one
+This page describes Bevy. A Three.js host schedules its own steps and calls
+`actor.play`, moves `actor.root` and then calls `runtime.update(seconds)`.
+
+The host chooses the fixed period in seconds. A tick starts at one. Bevy runs one
 `FixedUpdate` per period. Catch-up repeats the entire sequence below, including
 callbacks, before the next tick. Never drive a managed player from a render update.
 
@@ -48,67 +50,12 @@ callbacks, before the next tick. Never drive a managed player from a render upda
 
 Simulation owns previous and current world frames. Copy borrowed values before
 retaining them. Interpolate only presentation copies using the remainder fraction.
-In Bevy order systems with `EntityStep` sets Commands, Movement, Pose, Publish,
+Order systems with `EntityStep` sets Commands, Movement, Pose, Publish,
 Dispatch. Reserve with `AshfoxInstanceMap::spawn` and enqueue with `command`.
 The returned `AshfoxInstance` key and owner are the logical ID and generation.
 Read `EntityOutcome` and `EntityCue` messages in Dispatch. A system can issue
 commands from either reader. A suspended generation retains its clock. On
 resume the cursor continues after any boundary that was already delivered.
-
-## Three.js
-
-These example IDs refer to a host pack with a walk and slash selection on a
-scout and a sword with a grip. The regional Harbor handle supplies `spatial`.
-Use the same units and coordinate system for actors and the query world.
-
-```ts
-const sim = new EntitySimulation(1 / 60, harbor.spatial);
-async function load(id: string, model: string, x: number, z = -53) {
-  const instance = sim.spawn(id);
-  try {
-    const actor = await runtime.spawn(model, { world: harbor, position: [x, 10, z] });
-    sim.ready(instance, {
-      actor,
-      move({ dt }) {
-        if (model === 'scout' && sim.tick <= 42) actor.root.position.z -= 0.72 * dt;
-      },
-    });
-    return instance;
-  } catch (error) {
-    sim.command({ instance, kind: 'remove' });
-    throw error;
-  }
-}
-const a = await load('A', 'scout', -29.4);
-const b = await load('B', 'scout', -27.6);
-const sword = await load('tool', 'sword', -29.4, -53.55);
-const play = (instance: InstanceId, clip: string) =>
-  sim.command({ kind: 'play', instance, action: { clip, priority: 1 } });
-play(a, 'walk');
-play(b, 'walk');
-function frame(seconds: number) {
-  sim.advance(seconds, tick => {
-    if (tick === 42) {
-      sim.command({ kind: 'equip', instance: sword, parent: a, socket: 'main_hand' });
-      play(a, 'slash');
-    }
-    if (tick === 50 || tick === 74)
-      sim.command({ kind: 'resident', instance: b, value: tick === 74 });
-    if (tick === 96) play(a, 'walk');
-  });
-  runtime.update(seconds);
-}
-```
-
-Pass a decoded `body` to `ready` to register collision. Supply `velocityAt`
-for moving supports and call `spatial.invalidateMotion()` after external velocity
-changes. Inside `move`, read the pinned world and return an accepted absolute
-frame, or update the free root directly. For extraction set `extractTravel` and
-consume `travel` once. Separate presentation objects can use `sim.view(id, copy)`.
-Subscribe via `sim.onCue` and `sim.onOutcome`. Each returns an unsubscribe function.
-`ready` transfers ownership even on late delivery. Call `sim.dispose()` before
-disposing the world. The optional release callback on `spawn` is for other owned
-resources such as a pending request.
 
 ## Bevy
 
@@ -149,7 +96,7 @@ motor, borrow `Res<SpatialWorld>`, `Local<SpatialScratch>` and
 scratch and shares split in stable actor order from the same frame allowance.
 Join before the next refit. `EntityPose::view` takes the fixed
 overstep fraction. Apply the result only to a separate presentation copy.
-For both engines the host owns decisions about damage, support and persistence.
+The host owns decisions about damage, support and persistence.
 
 ## Shared trace
 

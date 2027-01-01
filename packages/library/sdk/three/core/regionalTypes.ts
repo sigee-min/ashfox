@@ -42,6 +42,9 @@ import type {
 /** A host's own choices for a world. */
 export interface AshfoxRegionalWorldLoadOptions {
   readonly spatialBudget?: SpatialBudget;
+  /** The host's own collision, asked at each footstep of an actor in this world. The host
+   * steps and disposes it. Without it the ground under a foot is unknown. */
+  readonly ground?: Pick<SpatialWorld, 'query'>;
   readonly parent?: THREE.Object3D;
   /** Picks the compressed format of the textures and takes their upload. */
   readonly renderer?: THREE.WebGLRenderer;
@@ -111,6 +114,7 @@ export interface AshfoxRegionalWorldHandle {
   /** What holds for the whole world, from the scene file. */
   readonly world: RegionalScene;
   readonly impacts?: AshfoxImpactLights;
+  readonly ground?: AshfoxRegionalWorldLoadOptions['ground'];
   /** Load logical cells before querying. Only miss certifies free space. */
   readonly spatial: AshfoxRegionalSpatial;
   setCamera(camera: ResolvedCamera): void;
