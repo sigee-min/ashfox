@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { mock } from 'node:test';
 import * as THREE from 'three';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import { checkWorldFiles } from '../../../asset-build/src/bundle/regional/files';
@@ -39,6 +40,7 @@ import {
   COMPACT_KIT,
   deliveryWorld,
   gridOf,
+  hosted,
   KIT,
   MAST_LAMPS,
   post,
@@ -346,6 +348,13 @@ const readBack = async (root: string): Promise<void> => {
       groundTile.deckIndices,
     );
     assert.ok(bare.bytes > 0 && !bare.height);
+    const other = [...source.index.tiles.values()].find((t) => t !== groundTile)!;
+    const beside = await tileReader.read(other, new AbortController().signal);
+    for (const { material } of [...bare.meshes, ...beside.meshes]) {
+      const { ashfoxArray } = (material as THREE.Material).userData;
+      const same = material === terrainMeshes[0]!.material;
+      assert.equal(same, ashfoxArray === 'terrain', 'tiles share equal surfaces');
+    }
     const walk = await read({ ...mesh, nav: nav! });
     assert.equal(walk.bytes - bare.bytes, nav!.length);
     const full = await read(groundTile.sections);
@@ -682,6 +691,20 @@ const run = async (root: string): Promise<void> => {
   for (const model of insides(first.directory, header))
     assert.ok(model.files.some((f) => f.role === 'exterior.glb'));
   await readBack(root);
+  const { add } = THREE.Group.prototype;
+  const [used, held] = [new Set<THREE.Material>(), new Set<THREE.Material>()];
+  mock.method(THREE.Group.prototype, 'add', function (this: THREE.Group, ...parts: THREE.Mesh[]) {
+    for (const { material } of this.name.startsWith('tile_') ? parts : []) {
+      const shared = material as THREE.Material;
+      if (!used.has(shared)) shared.addEventListener('dispose', () => held.delete(shared));
+      used.add(shared);
+      held.add(shared);
+    }
+    return add.apply(this, parts);
+  });
+  await hosted(root);
+  mock.restoreAll();
+  assert.ok(used.size && !held.size, 'a released world keeps a tile material');
 };
 
 type Bed = readonly [palette: string, floor: string, body: string, imports?: string];

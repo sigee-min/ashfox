@@ -39,7 +39,6 @@ import { bindWorldRootPom } from '../../../library/sdk/three/adapters/v185';
 import { POM_BOUNDS_ATTRIBUTE } from '../../../library/sdk/spec/surface';
 import {
   bindChunkFloraMeshes,
-  deduplicateWorldMaterials,
   releaseFloraDepthMaterials,
 } from '../../../library/sdk/three/core/worldFlora';
 import { binaryFiles, exportProject } from '../../../engine-core/tests/export/fixture';
@@ -1239,7 +1238,7 @@ structure jamb_cut {
     );
     assert.ok(hD.keys.includes('hanging') && sD.keys.includes('hanging'));
     {
-      // V3 #3344: cutout depth parity, cache separation, dedup keys, point-caster & CSM dirtyMask.
+      // V3 #3344: cutout depth parity, cache separation, point-caster & CSM dirtyMask.
       const tex = new THREE.DataTexture(new Uint8Array(4), 1, 1);
       const [geo, clk] = [new THREE.BoxGeometry(), { value: 0 }];
       const mk = (
@@ -1280,123 +1279,6 @@ structure jamb_cut {
       ms[0]!.material = mk('leaf_block', false, 0, 0.3, null);
       bindChunkFloraMeshes(ms[0]!, clk, new Map());
       assert.equal(ms[0]!.customDepthMaterial, undefined);
-      const [wRoot, pRoot] = [new THREE.Group(), new THREE.Group()];
-      const dm = (
-        [
-          [0.2, THREE.FrontSide],
-          [0.8, THREE.FrontSide],
-          [0.2, THREE.BackSide],
-        ] as const
-      ).map(([s, side]) => new THREE.Mesh(geo, mk('leaf_block', false, 0.5, s, side)));
-      pRoot.add(...dm);
-      deduplicateWorldMaterials(pRoot, wRoot);
-      assert.ok(dm[0]!.material !== dm[1]!.material && dm[0]!.material !== dm[2]!.material);
-      const mkCut = (alpha: number, all: boolean, off: number, pad: number) => {
-        const buf = new Uint8Array(off + 1024).fill(pad);
-        const view = buf.subarray(off, off + 1024).fill(255);
-        for (let i = 3; i < (all ? 1024 : 4); i += 4) view[i] = alpha;
-        const map = new THREE.DataTexture(view, 16, 16);
-        const mat = mk('leaf_block', false, 0.5, 0.3, THREE.FrontSide);
-        mat.map = map;
-        const disp = { mat: 0, map: 0 };
-        mat.addEventListener('dispose', () => (disp.mat += 1));
-        map.addEventListener('dispose', () => (disp.map += 1));
-        return { mesh: new THREE.Mesh(geo, mat), mat, map, disp };
-      };
-      for (const [a, b, all, off] of [
-        [255, 0, false, 0],
-        [255, 0, true, 0],
-        [0, 255, true, 0],
-        [255, 0, false, 16],
-      ] as const) {
-        const wr = new THREE.Group();
-        const items = [
-          mkCut(a, all, off, 1),
-          mkCut(b, all, off, 1),
-          mkCut(b, all, off ? off + 16 : 0, 7),
-        ];
-        for (const it of items) deduplicateWorldMaterials(new THREE.Group().add(it.mesh), wr);
-        const [m0, m1, m2] = items.map((it) => it.mesh.material as THREE.MeshStandardMaterial);
-        assert.notEqual(m0, m1);
-        assert.equal(m2, m1);
-        const prevKey = m1!.customProgramCacheKey;
-        m1!.customProgramCacheKey = () => `${prevKey.call(m1)}|aerial`;
-        const b3 = mkCut(b, all, off ? off + 16 : 0, 9);
-        deduplicateWorldMaterials(new THREE.Group().add(b3.mesh), wr);
-        assert.equal(b3.mesh.material, m1);
-        assert.deepEqual([b3.disp.mat, b3.disp.map], [1, 1]);
-        assert.equal(((m0!.map as THREE.DataTexture).image.data as Uint8Array)[3], a);
-        assert.equal(((m1!.map as THREE.DataTexture).image.data as Uint8Array)[3], b);
-        assert.deepEqual(
-          items.map((it) => [it.disp.mat, it.disp.map]),
-          [
-            [0, 0],
-            [0, 0],
-            [1, 1],
-          ],
-        );
-        const shared = wr.userData.__ashfoxSharedWorldMats as Map<string, THREE.Material>;
-        assert.equal(shared.size, 2);
-        for (const m of shared.values()) m.dispose();
-        assert.deepEqual([items[0]!.disp.mat, items[1]!.disp.mat], [1, 1]);
-        items[0]!.map.dispose();
-        items[1]!.map.dispose();
-      }
-      // #3357: exact linear base/emissive RGB and HDR dedup across attach and reload.
-      for (const [kind, slot, x, y] of [
-        ['std', 'color', 0.5, 0.5001],
-        ['std', 'color', 1, 2],
-        ['std', 'emissive', 0.5, 0.5001],
-        ['std', 'emissive', 1, 2],
-        ['phys', 'color', 1, 2],
-        ['phys', 'emissive', 0.5, 0.5001],
-        ['basic', 'color', 0, 1],
-      ] as const) {
-        const pick = (m: THREE.Material) =>
-          slot === 'color'
-            ? (m as THREE.MeshBasicMaterial).color
-            : (m as THREE.MeshStandardMaterial).emissive;
-        const mkC = (r: number, tv: number) => {
-          const map = new THREE.DataTexture(new Uint8Array([tv, 255, 255, 255]), 1, 1);
-          const m = new (
-            kind === 'basic'
-              ? THREE.MeshBasicMaterial
-              : kind === 'phys'
-                ? THREE.MeshPhysicalMaterial
-                : THREE.MeshStandardMaterial
-          )({ name: 'world_color_probe', map });
-          pick(m).setRGB(r, 0, 0);
-          const d = { m: 0, t: 0 };
-          m.addEventListener('dispose', () => (d.m += 1));
-          map.addEventListener('dispose', () => (d.t += 1));
-          return { mesh: new THREE.Mesh(geo, m), m, map, d };
-        };
-        for (const [r0, r1] of [
-          [x, y],
-          [y, x],
-        ] as const) {
-          const wr = new THREE.Group();
-          const all = [mkC(r0, 10), mkC(r1, 10), mkC(r1, 10), mkC(r1, 20)];
-          const [c0, c1, dup, alt] = all;
-          const gs = all.map((c) => new THREE.Group().add(c.mesh));
-          for (const g of [gs[0]!, gs[1]!, gs[3]!]) {
-            deduplicateWorldMaterials(g, wr);
-            wr.add(g);
-          }
-          wr.remove(gs[1]!);
-          deduplicateWorldMaterials(gs[2]!, wr);
-          wr.add(gs[2]!);
-          assert.notEqual(c0!.mesh.material, c1!.mesh.material, `${kind}.${slot} ${r0} vs ${r1}`);
-          assert.notEqual(c1!.mesh.material, alt!.mesh.material, `${kind}.${slot} distinct map`);
-          assert.equal(dup!.mesh.material, c1!.mesh.material, `${kind}.${slot} reload ${r1}`);
-          assert.equal(
-            all.map((c) => pick(c.mesh.material).r).join(','),
-            `${r0},${r1},${r1},${r1}`,
-          );
-          assert.equal(all.map((c) => `${c.d.m}:${c.d.t}`).join(' '), '0:0 0:0 1:1 0:0');
-          for (const c of [c0!, c1!, alt!]) [c.m, c.map].forEach((r) => r.dispose());
-        }
-      }
       releaseFloraDepthMaterials(clk);
       geo.dispose();
       tex.dispose();
