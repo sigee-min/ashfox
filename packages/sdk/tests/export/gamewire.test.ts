@@ -45,7 +45,11 @@ import {
   type SpatialHit,
   type SpatialInstance,
 } from '../../../library/sdk/spec/spatial';
-import { measureAcousticRoom, roomObstruction } from '../../../library/sdk/spec/acoustics';
+import {
+  measureAcousticRoom,
+  roomObstruction,
+  surfaceLight,
+} from '../../../library/sdk/spec/acoustics';
 import { worldClock } from '../../../library/sdk/spec/timeStages';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { propagateBlockLight } from '../../../engine-core/src/lighting/voxelLight';
@@ -816,6 +820,12 @@ const testGameplayAndUxContracts = (): void => {
       );
       assert.equal(room.confidence, row.name === 'ray' ? 1 : 0);
       if (room.confidence) assert.equal(room.reflections[0], 2 / 343);
+      // The eye's own air is dark; exposure reads the light at the surface it sees.
+      const lit = surfaceLight(native, query.origin, ([x]) => ({
+        sky: x > query.origin[0] + 0.5 ? 0.5 : 0,
+        block: 0,
+      }));
+      if (room.confidence) assert((lit?.sky ?? 0) > 0);
       assert.equal(
         roomObstruction(native, query.origin, [1.5, 0.5, 0.5]),
         room.confidence ? 1 : undefined,

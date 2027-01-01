@@ -563,6 +563,13 @@ fn regional_vectors_select_and_walk_alike() {
             assert_eq!(state.confidence, if known { 1. } else { 0. });
             if known {
                 assert_eq!(state.reflections[0], 2. / 343.);
+                // The eye's own air is dark; exposure reads the light at the surface it sees.
+                let lit =
+                    probe.surface_light(&world, &mut credit, ear, |p| acoustics::LocalField {
+                        sky: if p.x > ear.x + 0.5 { 0.5 } else { 0. },
+                        ..Default::default()
+                    });
+                assert!(lit.unwrap()[0] > 0.);
             }
             assert_eq!(
                 probe.obstructed(&world, &mut credit, ear, DVec3::new(1.5, 0.5, 0.5)),

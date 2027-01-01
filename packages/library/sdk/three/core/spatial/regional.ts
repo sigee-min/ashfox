@@ -2,7 +2,7 @@ import type { SimulationModule } from '../../../spec/simulation';
 import { voxelInput, voxelResult } from '../../../spec/voxelRecords';
 import type { VoxelRuntime } from '../voxel/runtime';
 import type { VoxelContacts } from '../voxel/contacts';
-import { connectedWater, measureAcousticRoom } from '../../../spec/acoustics';
+import { connectedWater, measureAcousticRoom, surfaceLight } from '../../../spec/acoustics';
 import type { SpatialInstance, SpatialPoint } from '../../../spec/spatial';
 import {
   regionalChunkKey,
@@ -478,8 +478,9 @@ function readEnvironment(
   point: SpatialPoint,
   camera: boolean,
   reach: number,
-  field: { sky: number; block: number; rain: number } | undefined,
+  light: (p: SpatialPoint) => { sky: number; block: number; rain: number } | undefined,
 ) {
+  const field = light(point);
   const medium = camera ? spatial.observeEnvironment(point) : spatial.mediumAt(point);
   const room = measureAcousticRoom(spatial, scene.soundscape.acoustics, point);
   const rain = field?.rain ?? 0;
@@ -492,6 +493,11 @@ function readEnvironment(
     waterMeters,
     sky,
     block: field?.block ?? 0,
+    // Exposure reads the surfaces in view; open air needs no casts.
+    lit: (camera && !(rain && sky >= 1) && surfaceLight(spatial, point, light)) || {
+      sky,
+      block: field?.block ?? 0,
+    },
     rain,
     openness,
     inside: !rain,
@@ -527,13 +533,14 @@ export function regionalEnvironment(
         old?.revision !== spatial.revision ||
         now < last;
       if (!reset && old?.epoch === spatial.epoch && distance === 0 && now - last < 0.1) return old;
-      const next = readEnvironment(spatial, scene, point, camera, reach, light(point));
+      const next = readEnvironment(spatial, scene, point, camera, reach, light);
       next.reset = reset;
       if (next.confidence < 1) next.send = 0;
       if (!reset && old) {
         const w = Math.exp(-(now - last) / 0.12);
         for (const k of ['openness', 'rt60', 'damping', 'send', 'sky', 'block'] as const)
           next[k] += (old[k] - next[k]) * w;
+        for (const k of ['sky', 'block'] as const) next.lit[k] += (old.lit[k] - next.lit[k]) * w;
         next.size = next.size.map((v, i) => v + (old.size[i]! - v) * w);
         next.reflections = next.reflections.map((v, i) => v + (old.reflections[i]! - v) * w);
       }

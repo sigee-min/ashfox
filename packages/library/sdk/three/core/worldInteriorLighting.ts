@@ -661,7 +661,7 @@ interface EyeField {
   openness: number;
   floor: number;
   sky: number;
-  block: number;
+  lit: { sky: number; block: number };
   rain: number;
   reset: boolean;
 }
@@ -683,8 +683,8 @@ const meter = (
         energy += 4 * Math.PI * light.intensity * luma(light.color);
     energy *= room.returnGain / room.surface;
   } else {
-    energy = incidentAt(eye, slots) + (schedule.room?.horizontalLux ?? 0) * field!.sky;
-    energy += 1.2 * Math.PI * field!.block;
+    energy = incidentAt(eye, slots) + (schedule.room?.horizontalLux ?? 0) * field!.lit.sky;
+    energy += 1.2 * Math.PI * field!.lit.block;
   }
   const max = floor === undefined ? schedule.maxShift : schedule.stageEv - floor;
   const shift = THREE.MathUtils.clamp(

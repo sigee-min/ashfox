@@ -1048,7 +1048,8 @@ impl RoomBindings<'_, '_> {
                     // Only unmodelled shelter relies on the voxel estimate.
                     let horizontal = plan.sky.hemi_intensity
                         + plan.sun.illuminance_lux * plan.sun.direction_to_sun.y.max(0.) as f32;
-                    lux + horizontal * eye.field.sky as f32 + 1.2 * PI * eye.field.block as f32
+                    let [sky, block] = eye.lit.map(|v| v as f32);
+                    lux + horizontal * sky + 1.2 * PI * block
                 });
                 let [lo, hi] = exposure.limits;
                 let lo = sheltered.map_or(lo, |limit| {

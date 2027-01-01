@@ -121,6 +121,8 @@ pub struct Observation {
     pub revision: super::RegionalRevision,
     /// Precipitation and light.
     pub field: LocalField,
+    /// Sky and block light on the surfaces around the observer, for exposure.
+    pub lit: [f64; 2],
     /// Connected liquid at the observer.
     pub body: Option<usize>,
     /// Distance to reachable surface water in metres.
@@ -141,6 +143,9 @@ impl Observation {
             let w = (-dt / 0.12).exp();
             self.field.sky += (old.field.sky - self.field.sky) * w;
             self.field.block += (old.field.block - self.field.block) * w;
+            for (a, b) in self.lit.iter_mut().zip(old.lit) {
+                *a += (b - *a) * w;
+            }
         }
     }
     /// A cut severs all temporal links with the previous position.
@@ -244,6 +249,45 @@ impl RoomProbe {
         f64::INFINITY
     }
 
+    /// Mean committed sky and block light on the surfaces around `at`, weighted by the
+    /// area each of fourteen casts stands for. None where no surface is within reach.
+    pub fn surface_light(
+        &mut self,
+        world: &SpatialWorld,
+        credit: &mut SpatialAllowance,
+        at: DVec3,
+        light: impl Fn(DVec3) -> LocalField,
+    ) -> Option<[f64; 2]> {
+        let (mut area, mut sum) = (0., [0.; 2]);
+        // Six axes and eight corners.
+        for i in 0..14 {
+            let direction = if i < 6 {
+                let mut axis = DVec3::ZERO;
+                axis[i / 2] = if i % 2 == 0 { 1. } else { -1. };
+                axis
+            } else {
+                let side = |bit: usize| if (i - 6) & bit != 0 { 1. } else { -1. };
+                DVec3::new(side(1), side(2), side(4)).normalize()
+            };
+            self.query.origin = at.into();
+            self.query.path = Path::Cast {
+                direction: direction.into(),
+                travel: 8.,
+            };
+            let answer = world.query(&self.query, &mut self.scratch, credit);
+            let Some(hit) = answer.hits.first() else {
+                continue;
+            };
+            // The air just before the contact holds the light that reaches the surface.
+            let found = light(at + direction * (hit.distance - 0.01).max(0.));
+            let weight = hit.distance * hit.distance;
+            area += weight;
+            sum[0] += found.sky * weight;
+            sum[1] += found.block * weight;
+        }
+        (area > 0.).then(|| sum.map(|v| v / area))
+    }
+
     /// Six axial casts, one medium query and at most two water queries.
     pub fn observe(
         &mut self,
@@ -273,6 +317,7 @@ impl RoomProbe {
             at,
             revision: world.revision().clone(),
             field,
+            lit: [field.sky, field.block],
             body,
             water,
             room,

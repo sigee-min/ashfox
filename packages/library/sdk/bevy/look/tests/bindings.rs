@@ -851,8 +851,36 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         a.update();
         assert_eq!(a.world().get::<Taa>(cam).unwrap().reset, reset);
     }
+    // The eye cell losing its last direct sky light leaves the metered exposure alone.
+    use ashfox_bevy_foundation::regional::{RegionalRevision, acoustics::*};
+    // A dark eye cell among lit walls reads the walls, unlike the same cell among dark ones.
+    let [dark_eye, ray_eye, dark_walls] =
+        [(0., 0.2), (1. / 255., 0.2), (0., 0.)].map(|(sky, walls)| {
+            a.world_mut().entity_mut(cam).insert(Observation {
+                at: Default::default(),
+                revision: RegionalRevision {
+                    world: "w".into(),
+                    base_digest: String::new(),
+                    generation: 0,
+                    revision: 0,
+                },
+                field: LocalField {
+                    sky,
+                    ..Default::default()
+                },
+                lit: [walls, 0.],
+                body: None,
+                water: 0.,
+                room: Default::default(),
+                reset: true,
+            });
+            a.update();
+            a.world().get::<Exposure>(cam).unwrap().ev100
+        });
+    assert!((dark_eye - ray_eye).abs() < 0.5, "{dark_eye} {ray_eye}");
+    assert!(dark_eye > dark_walls + 0.5, "{dark_eye} {dark_walls}");
     let w = a.world_mut();
-    w.entity_mut(cam).remove::<Taa>();
+    w.entity_mut(cam).remove::<(Taa, Observation)>();
     let meshes = w
         .spawn_batch(vec![Mesh3d::default(); 512])
         .collect::<Vec<_>>();

@@ -71,6 +71,44 @@ function composeRoom(
   return { rt60, damping, send, impulse };
 }
 
+// Six axes and eight corners cover the view sphere evenly enough for an exposure reading.
+const litRays: readonly SpatialPoint[] = [
+  ...roomAxes,
+  ...Array.from({ length: 8 }, (_, i): SpatialPoint => {
+    const side = (bit: number) => (i & bit ? 1 : -1) / Math.sqrt(3);
+    return [side(1), side(2), side(4)];
+  }),
+];
+
+/** Mean committed sky and block light on the surfaces around a point, weighted by the
+ * area each ray stands for. Undefined where no surface is within reach. */
+export function surfaceLight(
+  reader: RoomReader,
+  point: SpatialPoint,
+  light: (p: SpatialPoint) => { sky: number; block: number } | undefined,
+) {
+  let area = 0,
+    sky = 0,
+    block = 0;
+  for (const direction of litRays) {
+    const hit = roomRay(reader, point, direction, 8);
+    if (!hit) continue;
+    // The air just before the contact holds the light that reaches the surface.
+    const reach = Math.max(0, hit.distance - 0.01);
+    const found = light([
+      point[0] + direction[0] * reach,
+      point[1] + direction[1] * reach,
+      point[2] + direction[2] * reach,
+    ]);
+    if (!found) continue;
+    const weight = hit.distance ** 2;
+    area += weight;
+    sky += found.sky * weight;
+    block += found.block * weight;
+  }
+  return area > 0 ? { sky: sky / area, block: block / area } : undefined;
+}
+
 export function measureAcousticRoom(reader: RoomReader, program: RoomProgram, point: SpatialPoint) {
   let known = 0,
     hits = 0,
