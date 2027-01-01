@@ -34,7 +34,9 @@ function uniform(t: NormalizedTerrain, edits: readonly RegionEdit[], x: number, 
   for (const s of t.sources ?? []) {
     if (!s.weight || s.maxX <= x || s.maxZ <= z || s.minX >= x + side || s.minZ >= z + side)
       continue;
-    if (s.dry || s.profile.axis.length || s.profile.erosion) return;
+    if (s.dry) return;
+    if (s.altitude || s.depth) continue;
+    if (s.profile.axis.length || s.profile.erosion) return;
     const bounds = range(s.preset, x, z, side);
     low = Math.min(low, bounds.low - s.terrace);
     high = Math.max(high, bounds.high);
@@ -87,7 +89,7 @@ export function oceanOf(
   terrain: NormalizedTerrain,
   seed: number,
   edits: readonly RegionEdit[],
-  ground: (x: number, z: number) => number,
+  belowSea: (x: number, z: number) => boolean,
   work?: TerrainWork,
 ): Ocean {
   const { minTx, minTz, maxTx, maxTz, tileBlocks: side, seaLevelTicks: level } = terrain;
@@ -117,7 +119,7 @@ export function oceanOf(
     work?.charge(1);
     const wx = minTx * side + x,
       wz = minTz * side + z;
-    return !dryAt(terrain, wx, wz, seed) && ground(wx, wz) < level;
+    return !dryAt(terrain, wx, wz, seed, work) && belowSea(wx, wz);
   };
   edges(0, 0, width, depth, 0);
   while (pending.length) {

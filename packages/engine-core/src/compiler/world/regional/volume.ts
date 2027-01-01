@@ -363,16 +363,7 @@ function sweep(ops: Operand[], stamp: Stamp, x: number, z: number) {
     });
 }
 
-export function column(
-  stamps: readonly Stamp[],
-  x: number,
-  z: number,
-  floor: number,
-  top: number,
-  epoch: number,
-  layers: TerrainRow | undefined,
-  work: FieldWork,
-) {
+function operandsAt(stamps: readonly Stamp[], x: number, z: number, epoch: number) {
   const ops: Operand[] = [];
   // A missing intersection resets the preceding density to -Infinity.
   for (let i = stamps.length - 1; i >= 0; i--) {
@@ -389,7 +380,21 @@ export function column(
     }
     if (span) ops.push({ ...stamp, ...span });
   }
-  if (!epoch) {
+  return { ops, clipped: epoch > 0 };
+}
+
+export function column(
+  stamps: readonly Stamp[],
+  x: number,
+  z: number,
+  floor: number,
+  top: number,
+  epoch: number,
+  layers: TerrainRow | undefined,
+  work: FieldWork,
+) {
+  const { ops, clipped } = operandsAt(stamps, x, z, epoch);
+  if (!clipped) {
     const base = layers ?? top;
     if (!ops.length) return base;
     if (typeof base === 'number') ops.push(surfaceOperand(floor, base));

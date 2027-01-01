@@ -302,12 +302,13 @@ function waterAt(
   terrain: NormalizedTerrain,
   x: number,
   z: number,
+  work?: TerrainWork,
 ): WaterSpan | undefined {
   const { kind, level, root } = square;
   const s = buffer.summary;
   if (kind !== WATER_NONE && (buffer.depth[i]! >= 0 || buffer.level[i] === level))
     return { kind, level, root, flow: root < 0 ? 0 : s.flowM2[root]! };
-  if (buffer.level[i]! < INF && !dryAt(terrain, x, z, s.seed))
+  if (buffer.level[i]! < INF && !dryAt(terrain, x, z, s.seed, work))
     return {
       kind: WATER_STREAM,
       root: buffer.mouth[i]!,
@@ -355,7 +356,7 @@ const paddedColumns = (
     work?.charge(1);
     const { height: base, layers } = sample(wx, wz, floor);
     contour(s, wx, wz, square, () => base);
-    const water = waterAt(buffer, bi, square, terrain, wx, wz);
+    const water = waterAt(buffer, bi, square, terrain, wx, wz, work);
     if (water) {
       const depth = buffer.depth[bi]!;
       if (water.kind === WATER_STREAM) {
@@ -393,7 +394,7 @@ export const evalPadded = (...args: Parameters<typeof paddedColumns>): PaddedTil
 
 /**
  * The ground and water of single columns of a tile, as `region` gives them without a projection.
- * A column is evaluated and charged when it is first read.
+ * The field visits each marked column once, including any vertical bands.
  */
 export const tileSampler = (
   s: CatchmentSummary,

@@ -164,14 +164,18 @@ function binUndercut(source: TerrainSource, bins: FieldBins, side: number) {
   }
 }
 
-// Vertical bands can reach their whole source; a canyon only its undercut.
+// The index combines band footprints per cell. A canyon needs only its rim.
 function binLayers(spec: RegionTerrainSpec, bins: FieldBins, side: number) {
   const sources = spec.sources ?? [];
-  const bands = sources.filter((s) => s.weight && (s.altitude || s.depth));
   const canyons = sources.filter(
     (s) => s.weight && s.profile.section === 'canyon' && !s.altitude && !s.depth,
   );
-  for (const band of bands) binFootprint(bins, side, band, VISIT | LAYERED);
+  const index = spec.sourceIndex!;
+  bins.work.charge(index.size);
+  for (const line of index.values()) {
+    bins.work.charge(line.size);
+    for (const { band } of line.values()) if (band) binFootprint(bins, side, band, VISIT | LAYERED);
+  }
   for (const canyon of canyons) binUndercut(canyon, bins, side);
 }
 
@@ -206,6 +210,55 @@ function protection(bins: ReadonlyMap<string, Bin>) {
   return new Map(guards.filter(([, stamps]) => stamps.length));
 }
 
+function needsFill(
+  fills: Volume[],
+  x: number,
+  z: number,
+  lift: number,
+  ground: number | undefined,
+  height: number,
+) {
+  return fills.some(
+    ({ low, high, body }) =>
+      x >= low[0] &&
+      x < high[0] &&
+      z >= low[2] &&
+      z < high[2] &&
+      (body === 'waterfall' ||
+        ground !== height ||
+        (ground >= low[1] + lift && ground < high[1] + lift)),
+  );
+}
+
+interface FieldOutput {
+  work: FieldWork;
+  floor: number;
+  lift: number;
+  water: Map<string, WetRun[]>;
+  cuts: SignedCell[];
+}
+function store(
+  { work, floor, lift, water, cuts }: FieldOutput,
+  rows: Map<number, TerrainRow>,
+  fills: Volume[],
+  i: number,
+  x: number,
+  z: number,
+  cell: ReturnType<ReturnType<typeof tileSampler>>,
+  result: TerrainRow,
+) {
+  const ground =
+    typeof result === 'number' ? result : result[0]?.low === floor ? result[0].high : undefined;
+  const single = typeof result === 'number' || result.length === 1;
+  const fill = needsFill(fills, x, z, lift, ground, cell.height);
+  if (single && ground === cell.height && !fill) return;
+  const row = fill && typeof result === 'number' ? [{ low: floor, high: result }] : result;
+  work.retain(row);
+  rows.set(i, row);
+  seedGap(cell, row, water, x, z);
+  if (ground !== undefined && ground < cell.height) cuts.push({ x, z });
+}
+
 export function terrainField(
   block: Terrain,
   spec: RegionTerrainSpec,
@@ -221,58 +274,11 @@ export function terrainField(
   const tiles = new Map<string, Map<number, TerrainRow>>();
   const cuts: SignedCell[] = [];
   const water = new Map<string, WetRun[]>();
+  const output = { work, floor, lift, water, cuts };
   const protectedRock = protection(bins.map);
   binLayers(spec, bins, side);
   const domain = normalizeTerrain(spec);
-  for (const [key, bin] of bins.map) {
-    const { stamps, fills } = bin;
-    const [tx, tz] = key.split(',').map(Number) as [number, number];
-    const [minX, minZ] = [tx * side, tz * side];
-    const mask = footprint(bin, minX, minZ, side);
-    const visited = mask.filter(Boolean).length;
-    work.charge(visited * stamps.reduce((n, s) => n + 1 + s.edges.length, fills.length));
-    const sample = tileSampler(summary, domain, { tx, tz }, work);
-    const rows = new Map<number, TerrainRow>();
-    function store(
-      i: number,
-      x: number,
-      z: number,
-      cell: ReturnType<typeof sample>,
-      result: TerrainRow,
-    ) {
-      const ground =
-        typeof result === 'number' ? result : result[0]?.low === floor ? result[0].high : undefined;
-      const single = typeof result === 'number' || result.length === 1;
-      const fill = fills.some(
-        ({ low, high, body }) =>
-          x >= low[0] &&
-          x < high[0] &&
-          z >= low[2] &&
-          z < high[2] &&
-          (body === 'waterfall' ||
-            ground !== cell.height ||
-            (ground >= low[1] + lift && ground < high[1] + lift)),
-      );
-      if (single && ground === cell.height && !fill) return;
-      const row = fill && typeof result === 'number' ? [{ low: floor, high: result }] : result;
-      work.retain(row);
-      rows.set(i, row);
-      seedGap(cell, row, water, x, z);
-      if (ground !== undefined && ground < cell.height) cuts.push({ x, z });
-    }
-    for (let i = 0; i < mask.length; i++) {
-      const flags = mask[i]!;
-      if (!flags) continue;
-      const x = minX + (i % side),
-        z = minZ + Math.floor(i / side);
-      const cell = sample(i, flags & LAYERED ? floor : undefined);
-      if (!(flags & VISIT) && cell.layers === undefined && !intersections) continue;
-      const result = column(stamps, x, z, floor, cell.height, intersections, cell.layers, work);
-      top = Math.max(top, typeof result === 'number' ? result : (result.at(-1)?.high ?? -Infinity));
-      store(i, x, z, cell, result);
-    }
-    if (rows.size || intersections) tiles.set(key, rows);
-  }
+  for (const [key, bin] of bins.map) evaluateTile(key, bin);
   const field = {
     floor,
     top,
@@ -283,4 +289,26 @@ export function terrainField(
   };
   if (cuts.length) floodCuts(summary, spec, projectTerrain(field, side)!, cuts, water);
   return field;
+  function evaluateTile(key: string, bin: Bin) {
+    const { stamps, fills } = bin;
+    const [tx, tz] = key.split(',').map(Number) as [number, number];
+    const [minX, minZ] = [tx * side, tz * side];
+    const mask = footprint(bin, minX, minZ, side);
+    const visited = mask.filter(Boolean).length;
+    work.charge(visited * stamps.reduce((n, s) => n + 1 + s.edges.length, fills.length));
+    const sample = tileSampler(summary, domain, { tx, tz }, work);
+    const rows = new Map<number, TerrainRow>();
+    for (let i = 0; i < mask.length; i++) {
+      const flags = mask[i]!;
+      if (!flags) continue;
+      const x = minX + (i % side),
+        z = minZ + Math.floor(i / side);
+      const cell = sample(i, flags & LAYERED ? floor : undefined);
+      if (!(flags & VISIT) && cell.layers === undefined && !intersections) continue;
+      const result = column(stamps, x, z, floor, cell.height, intersections, cell.layers, work);
+      top = Math.max(top, typeof result === 'number' ? result : (result.at(-1)?.high ?? -Infinity));
+      store(output, rows, fills, i, x, z, cell, result);
+    }
+    if (rows.size || intersections) tiles.set(key, rows);
+  }
 }

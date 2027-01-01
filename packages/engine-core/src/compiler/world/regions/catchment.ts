@@ -329,7 +329,7 @@ export const buildCatchmentSummary = (
   }
 
   const base = {
-    ocean: oceanOf(terrain, seed, edits, ground, work),
+    ocean: oceanOf(terrain, seed, edits, (x, z) => sample(x, z).submerged(), work),
     riverWidths: terrain.riverWidths,
     blockMeters: terrain.blockMeters,
 

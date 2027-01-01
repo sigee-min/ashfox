@@ -88,15 +88,11 @@ export interface TerrainSource {
   readonly phase: number;
 }
 
-interface SourceAxis {
-  readonly start: number;
-  readonly intervals: Uint8Array;
-}
-
 export interface SourceGroup {
-  readonly all: readonly TerrainSource[];
-  readonly surface: readonly TerrainSource[];
-  readonly dry: readonly TerrainSource[];
+  band?: { minX: number; minZ: number; maxX: number; maxZ: number };
+  readonly all: TerrainSource[];
+  readonly surface: TerrainSource[];
+  readonly dry: TerrainSource[];
 }
 
 export interface River {
@@ -112,11 +108,7 @@ export interface TerrainSelection {
   readonly waterPolicy?: 'declared';
   readonly rivers?: readonly River[];
   readonly sources?: readonly TerrainSource[];
-  readonly sourceIndex?: {
-    readonly x: SourceAxis;
-    readonly z: SourceAxis;
-    readonly groups: readonly (readonly SourceGroup[])[];
-  };
+  readonly sourceIndex?: ReadonlyMap<number, ReadonlyMap<number, SourceGroup>>;
 }
 
 export interface RegionTerrainSpec extends TerrainSelection {

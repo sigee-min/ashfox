@@ -308,37 +308,65 @@ function influence(s: TerrainSource, x: number, z: number, seed: number) {
   return fade(distance) * fade(margin);
 }
 
-// Split each axis only at source edges. A byte per coordinate addresses at
-// most 125 intervals. All rows in an interval share the same ordered lists.
-function axis(
-  rows: readonly TerrainSource[],
-  low: 'minX' | 'minZ',
-  high: 'maxX' | 'maxZ',
-  work: TerrainWork,
-) {
-  work.charge(rows.length, 0, 0, rows.length * 128);
-  const edges = [...new Set(rows.flatMap((s) => (s.weight ? [s[low], s[high]] : [])))];
-  edges.sort((a, b) => {
-    work.charge(1);
-    return a - b;
-  });
-  const start = edges[0] ?? 0;
-  const length = (edges.at(-1) ?? start) - start;
-  work.charge(length + edges.length, 0, length + 96, edges.length * 64);
-  const intervals = new Uint8Array(length);
-  for (let i = 1; i < edges.length; i++)
-    intervals.fill(i - 1, edges[i - 1]! - start, edges[i]! - start);
-  return { edges, index: { start, intervals } };
-}
-
+// The signed polygon distance at a cell centre excludes the entire cell
+// only when it is farther outside than the farthest corner. Exact influence
+// still decides membership at each block centre.
+const CELL = 32;
+const cellIndex = (x: number) => Math.floor(x / CELL);
 const empty: SourceGroup = { all: [], surface: [], dry: [] };
 export function groupAt({ sourceIndex }: TerrainSelection, x: number, z: number) {
-  if (!sourceIndex) return empty;
-  const { x: u, z: v, groups } = sourceIndex;
-  return groups[v.intervals[z - v.start]!]?.[u.intervals[x - u.start]!] ?? empty;
+  return sourceIndex?.get(cellIndex(z))?.get(cellIndex(x)) ?? empty;
 }
 
 export const MAX_CONTRIBUTORS = 16;
+
+function insert(
+  line: Map<number, SourceGroup>,
+  i: number,
+  j: number,
+  s: TerrainSource,
+  work: TerrainWork,
+) {
+  const x = i * CELL,
+    z = j * CELL;
+  const { distance } = nearestSection(s.ring, x + CELL / 2 - s.x, z + CELL / 2 - s.z);
+  if (distance < -Math.SQRT1_2 * CELL) return;
+  let group = line.get(i);
+  if (!group) {
+    work.charge(1, 0, 384);
+    line.set(i, (group = { all: [], surface: [], dry: [] }));
+  }
+  work.charge(1, 0, 48);
+  group.all.push(s);
+  if (s.dry) group.dry.push(s);
+  if (!s.altitude && !s.depth) group.surface.push(s);
+  else {
+    const b = group.band ?? s;
+    group.band = {
+      minX: Math.max(x, Math.min(b.minX, s.minX)),
+      maxX: Math.min(x + CELL, Math.max(b.maxX, s.maxX)),
+      minZ: Math.max(z, Math.min(b.minZ, s.minZ)),
+      maxZ: Math.min(z + CELL, Math.max(b.maxZ, s.maxZ)),
+    };
+  }
+}
+
+function checkOverlap(
+  all: readonly TerrainSource[],
+  left: number,
+  back: number,
+  seed: number,
+  work: TerrainWork,
+  conflict: (x: number, z: number, hits: TerrainSource[]) => never,
+) {
+  if (all.length < MAX_CONTRIBUTORS) return;
+  for (let v = back; v < back + CELL; v++)
+    for (let u = left; u < left + CELL; u++) {
+      work.charge(all.length, 0, 0, all.length * 16);
+      const hits = all.filter((s) => influence(s, u, v, seed) > 0);
+      if (hits.length >= MAX_CONTRIBUTORS) conflict(u, v, hits);
+    }
+}
 
 export function indexSources(
   rows: readonly TerrainSource[],
@@ -346,39 +374,30 @@ export function indexSources(
   work: TerrainWork,
   conflict: (x: number, z: number, hits: TerrainSource[]) => never,
 ) {
-  const x = axis(rows, 'minX', 'maxX', work),
-    z = axis(rows, 'minZ', 'maxZ', work);
-  const groups: SourceGroup[][] = [];
-  work.charge(z.edges.length, 0, z.edges.length * 96, (x.edges.length + z.edges.length) * 64);
-  for (let j = 1; j < z.edges.length; j++) {
-    const line: SourceGroup[] = [];
-    groups.push(line);
-    for (let i = 1; i < x.edges.length; i++) {
-      const left = x.edges[i - 1]!,
-        back = z.edges[j - 1]!;
-      work.charge(1 + rows.length, 0, 256);
-      const all: TerrainSource[] = [],
-        surface: TerrainSource[] = [],
-        dry: TerrainSource[] = [];
-      for (const s of rows) {
-        if (!s.weight || left < s.minX || left >= s.maxX || back < s.minZ || back >= s.maxZ)
-          continue;
-        work.charge(1, 0, 48);
-        all.push(s);
-        if (!s.altitude && !s.depth) surface.push(s);
-        if (s.dry) dry.push(s);
+  const groups = new Map<number, Map<number, SourceGroup>>();
+  for (const s of rows) {
+    if (!s.weight) continue;
+    const first = cellIndex(s.minX),
+      last = cellIndex(s.maxX - 1);
+    const back = cellIndex(s.minZ),
+      front = cellIndex(s.maxZ - 1);
+    work.charge((front - back + 1) * (last - first + 2));
+    for (let j = back; j <= front; j++) {
+      let line = groups.get(j);
+      if (!line) {
+        work.charge(0, 0, 128);
+        groups.set(j, (line = new Map()));
       }
-      line.push({ all, surface, dry });
-      if (all.length < MAX_CONTRIBUTORS) continue;
-      for (let v = back; v < z.edges[j]!; v++)
-        for (let u = left; u < x.edges[i]!; u++) {
-          work.charge(all.length, 0, 0, all.length * 16);
-          const hits = all.filter((s) => influence(s, u, v, seed) > 0);
-          if (hits.length >= MAX_CONTRIBUTORS) conflict(u, v, hits);
-        }
+      for (let i = first; i <= last; i++) insert(line, i, j, s, work);
     }
   }
-  return { x: x.index, z: z.index, groups };
+  work.charge(groups.size);
+  for (const [j, line] of groups) {
+    work.charge(line.size);
+    for (const [i, group] of line)
+      checkOverlap(group.all, i * CELL, j * CELL, seed, work, conflict);
+  }
+  return groups;
 }
 
 export function dryAt(
@@ -412,10 +431,10 @@ export function contributors(
   z: number,
   seed: number,
   work?: TerrainWork,
-  visit?: (sample: Sample, index: number) => void,
+  visit?: (sample: Sample, previous: readonly Sample[]) => void,
 ) {
   work?.charge(sources.length, 0, 0, sources.length * 192);
-  const samples = [];
+  const samples: Sample[] = [];
   for (const source of sources) {
     const fade = influence(source, x, z, seed);
     if (!fade) continue;
@@ -447,7 +466,7 @@ export function contributors(
         exposed: cell.exposed,
         gap: cell.gap,
       };
-      visit?.(sample, samples.length);
+      visit?.(sample, samples);
       samples.push(sample);
     }
   }
