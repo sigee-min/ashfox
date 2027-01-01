@@ -2,6 +2,7 @@ import { motionLoader } from './motionSet';
 import { resolveRelUrl } from './assetUrl';
 import { loadPoseModule } from './actorPose';
 import { actorRigPlugin } from './actorPose';
+import { channelPlugin } from './channels';
 import type * as THREE from 'three';
 import { registerFeedback } from './gameplay/feedback';
 import { bindModelStates, actorEngines, createActorInstance } from './actor';
@@ -249,6 +250,7 @@ function createRuntimeTemplates(loader: AshfoxGltfLoaderLike | undefined, fetchF
       ? actorRigPlugin(parser, fetchFn)
       : { name: 'ASHFOX_actor_pose' },
   );
+  gltfLoader.register?.(channelPlugin);
   return createTemplateCache(gltfLoader);
 }
 

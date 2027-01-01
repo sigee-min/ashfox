@@ -1,4 +1,5 @@
 import type { RegionalMaterialExtras } from '../../../../../../packages/library/sdk/spec/regionalIndex';
+import { CHANNEL_ENTRY_ATTRIBUTE } from '../../../../../library/sdk/spec/channels';
 import type { ResolvedCamera } from '../../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../../packages/library/sdk/spec/look';
 import { POM_BOUNDS_ATTRIBUTE } from '../../../../../../packages/library/sdk/spec/surface';
@@ -102,6 +103,7 @@ export interface GltfPrimitive {
     _WATER_DEPTH?: number;
     _WATER_CASCADE?: number;
     COLOR_0?: number;
+    [CHANNEL_ENTRY_ATTRIBUTE]?: number;
     JOINTS_0?: number;
     WEIGHTS_0?: number;
   };
@@ -266,6 +268,7 @@ export interface GltfMaterial {
       offset: readonly number[];
     }[];
     ashfoxBlendMode?: 'additive' | 'blend';
+    ashfoxChannels?: { index: number; size: readonly [number, number] };
   } & RegionalMaterialExtras &
     Readonly<Record<string, unknown>>;
 }
@@ -329,6 +332,7 @@ export interface GltfDocument {
   extras?: {
     readonly ashfox?: {
       readonly states?: import('../../../model/compiled').CompiledModel['states'];
+      readonly channels?: import('../../../../../library/sdk/spec/channels').ChannelLayout;
       readonly camera?: ResolvedCamera;
       readonly look?: ResolvedLook;
       readonly hooks?: HooksDocument;

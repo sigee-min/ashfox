@@ -3,6 +3,7 @@ import {
   type MaterialPreset,
 } from '../../../../library/sdk/spec/materialEffects';
 import { PBR_MAP_KEYS } from '../../model/texture';
+import { CHANNEL_TONES } from '../../../../library/sdk/spec/channels';
 import { validPomDepth } from '../../../../../packages/library/sdk/spec/surface';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import { exactByteLength, isTextureDimension, TEXTURE_MAX_RESOLUTION } from '../../textures/limits';
@@ -116,6 +117,33 @@ const validateAlphaMask = (
   }
 };
 
+const validateChannelTones = (value: unknown, path: string, context: ContractContext): void => {
+  const tones = expectArray(value, path, context);
+  if (tones && tones.length !== CHANNEL_TONES)
+    reject(context, path, `${path} must hold ${CHANNEL_TONES} colours.`);
+  tones?.forEach((tone, i) => expectString(tone, `${path}[${i}]`, context));
+};
+
+/** The channel and tone step of a painted detail, the channel one the raster declares. */
+const validatePaint = (
+  value: unknown,
+  path: string,
+  channels: unknown,
+  context: ContractContext,
+): void => {
+  const paint = closedRecord(value, path, ['channel', 'tone'], [], context);
+  if (!paint) return;
+  const { channel, tone } = paint;
+  if (
+    typeof channel !== 'string' ||
+    !isClosedContractRecord(channels) ||
+    !hasOwn(channels, channel)
+  )
+    reject(context, `${path}.channel`, `${path}.channel must name a channel of its raster.`);
+  if (typeof tone !== 'number' || !Number.isInteger(tone) || tone < 0 || tone >= CHANNEL_TONES)
+    reject(context, `${path}.tone`, `${path}.tone must be an integer 0..${CHANNEL_TONES - 1}.`);
+};
+
 const validateTextureRaster = (
   value: unknown,
   path: string,
@@ -127,7 +155,7 @@ const validateTextureRaster = (
     value,
     path,
     ['background', 'backgroundAlpha', 'canvasDetails'],
-    ['alphaMode', 'alphaMasks'],
+    ['alphaMode', 'alphaMasks', 'channels'],
     context,
   );
   if (!record) return;
@@ -143,7 +171,7 @@ const validateTextureRaster = (
       entry,
       dp,
       ['id', 'color', 'alpha', 'x', 'y', 'width', 'height'],
-      [],
+      ['paint'],
       context,
     );
     if (!d) return;
@@ -152,7 +180,12 @@ const validateTextureRaster = (
     validateRasterAlpha(d.alpha, `${dp}.alpha`, soft, context);
     for (const k of ['x', 'y', 'width', 'height'] as const)
       expectFiniteNumber(d[k], `${dp}.${k}`, context);
+    if (hasOwn(d, 'paint')) validatePaint(d.paint, `${dp}.paint`, record.channels, context);
   });
+  if (hasOwn(record, 'channels'))
+    validateRecordMap(record.channels, `${path}.channels`, context, (tones, at) =>
+      validateChannelTones(tones, at, context),
+    );
   if (!hasOwn(record, 'alphaMasks')) return;
   expectArray(record.alphaMasks, `${path}.alphaMasks`, context)?.forEach((entry, i) =>
     validateAlphaMask(entry, `${path}.alphaMasks[${i}]`, textureWidth, textureHeight, context),

@@ -19,6 +19,8 @@ export interface TextureCanvasDetail {
   y: number;
   width: number;
   height: number;
+  /** The colour channel and tone step that painted these texels; absent texels are fixed. */
+  paint?: Readonly<{ channel: string; tone: number }>;
 }
 
 /**
@@ -43,6 +45,8 @@ export interface TextureRaster {
   canvasDetails: readonly TextureCanvasDetail[];
   /** Final alpha-only operations, applied after all color paint. */
   alphaMasks?: readonly TextureAlphaMask[];
+  /** The five authored tones of each colour channel painted here. */
+  channels?: Readonly<Record<string, readonly string[]>>;
 }
 
 const sealedCanonicalTextureRasters = new WeakSet<object>();
@@ -66,6 +70,7 @@ export const sealCanonicalTextureRaster = (raster: TextureRaster): TextureRaster
           y: detail.y,
           width: detail.width,
           height: detail.height,
+          ...(detail.paint && { paint: Object.freeze({ ...detail.paint }) }),
         }),
       ),
     ),
@@ -85,6 +90,7 @@ export const sealCanonicalTextureRaster = (raster: TextureRaster): TextureRaster
           ),
         }
       : {}),
+    ...(raster.channels && { channels: Object.freeze({ ...raster.channels }) }),
   });
   sealedCanonicalTextureRasters.add(sealed);
   return sealed;

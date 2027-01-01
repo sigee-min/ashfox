@@ -332,6 +332,8 @@ export interface AshfoxCrowdHandle extends AshfoxInstancedGroup {
    * the same draw call; cut-out materials stay untinted. `(1, 1, 1)` restores the authored look.
    */
   setInstanceColor(index: number, r: number, g: number, b: number): void;
+  /** The named colour channels of one member, kept while it is promoted. */
+  colors(index: number): AshfoxColors;
   setCount(count: number): void;
   update(dt: number): void;
 }
@@ -353,9 +355,19 @@ export interface AshfoxSpawnOptions {
   readonly parent?: THREE.Object3D;
 }
 
+/** The named colour channels of one instance. */
+export interface AshfoxColors {
+  readonly names: readonly string[];
+  /** Sets channels to `#rrggbb` values. The whole update is checked first. */
+  set(update: Readonly<Record<string, string>>): void;
+  /** Back to the authored colours. */
+  reset(): void;
+}
+
 export interface AshfoxActor {
   readonly id: string;
   readonly root: THREE.Object3D;
+  readonly colors: AshfoxColors;
   readonly anchors: Readonly<Record<string, THREE.Object3D>>;
   readonly rig?: AshfoxRigMeta;
   readonly armor?: AshfoxArmorMeta;

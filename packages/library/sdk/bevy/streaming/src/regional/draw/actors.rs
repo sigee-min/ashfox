@@ -20,7 +20,7 @@ use ashfox_bevy_foundation::regional::{
     regional_flight_at, regional_life_share, regional_pose_at,
 };
 use ashfox_bevy_foundation::{AshfoxWorldPhase, FloatingOriginRoot};
-use ashfox_bevy_look::{ASHFOX_SHELTER_TAG, AshfoxLookRegistry};
+use ashfox_bevy_look::{AshfoxLookRegistry, AshfoxTag};
 use bevy::animation::AnimationPlayer;
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
@@ -165,7 +165,7 @@ pub(crate) struct Stage<'w, 's> {
             &'static mut AnimationPlayer,
         ),
     >,
-    shapes: Query<'w, 's, (), With<Mesh3d>>,
+    shapes: Query<'w, 's, Option<&'static MeshTag>, With<Mesh3d>>,
 }
 
 /// Puts everyone of the world on screen where they are now.
@@ -424,9 +424,10 @@ impl Stage<'_, '_> {
             return;
         }
         actor.shelter = shelter;
-        let tag = MeshTag::new(ASHFOX_SHELTER_TAG | u32::from(shelter));
         for &mesh in &actor.meshes {
-            commands.entity(mesh).insert(tag.clone());
+            let old = self.shapes.get(mesh).ok().flatten().map_or(0, |t| t.value);
+            let tag = AshfoxTag(old).sheltered(shelter).0;
+            commands.entity(mesh).insert(MeshTag::new(tag));
         }
     }
 }

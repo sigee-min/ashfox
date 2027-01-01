@@ -628,6 +628,163 @@ class SkyPmrem extends THREE.PMREMGenerator implements ThreeSkyEnvironmentBaker 
   }
 }
 
+/** A uniform that follows the object being drawn, on a material many objects share. */
+function bindObjectUniform(
+  material: THREE.Material,
+  uniform: string,
+  field: string,
+): { value: number } {
+  const held = { value: 0 };
+  const before = material.onBeforeRender;
+  material.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
+    before.call(this, renderer, scene, camera, geometry, object, group);
+    const value = object.userData[field] ?? 0;
+    if (value === held.value) return;
+    held.value = value;
+    // Adjacent skinned meshes can share a material. r185 skips the uniform
+    // upload on a repeated program, so update its cached uniform in that case.
+    const current = (
+      renderer.properties.get(this) as {
+        currentProgram?: {
+          program: WebGLProgram;
+          getUniforms(): {
+            setValue(gl: WebGLRenderingContext, name: string, value: number): void;
+          };
+        };
+      }
+    ).currentProgram;
+    if (!current) return;
+    if (renderer.state.useProgram(current.program)) renderer.state.useProgram(null!);
+    else current.getUniforms().setValue(renderer.getContext(), uniform, value);
+  };
+  return held;
+}
+
+// The index image is data. A minified footprint resolves up to 4 x 4 texels in linear light,
+// and only of the chart under its centre; w is 0 when no channel texel is there.
+const CHANNEL_TEXEL = `
+uniform sampler2D ashfoxIndex;
+uniform sampler2D ashfoxRows;
+vec4 ashfoxChannelTexel(vec2 uv, vec2 dx, vec2 dy, int row) {
+  ivec2 size = textureSize(ashfoxIndex, 0);
+  ivec2 last = size - 1;
+  int n = int(clamp(ceil(max(length(dx * vec2(size)), length(dy * vec2(size)))), 1.0, 4.0));
+  float chart = texelFetch(ashfoxIndex, clamp(ivec2(floor(uv * vec2(size))), ivec2(0), last), 0).g;
+  vec3 sum = vec3(0.0);
+  float count = 0.0;
+  float painted = 0.0;
+  for (int i = 0; i < n; i++) {
+    for (int j = 0; j < n; j++) {
+      vec2 at = (vec2(i, j) + 0.5) / float(n) - 0.5;
+      ivec2 p = clamp(ivec2(floor((uv + dx * at.x + dy * at.y) * vec2(size))), ivec2(0), last);
+      vec2 id = texelFetch(ashfoxIndex, p, 0).rg;
+      if (id.g != chart) continue;
+      int entry = int(id.r * 255.0 + 0.5);
+      if (entry == 0) sum += texelFetch(map, p, 0).rgb;
+      else {
+        sum += texelFetch(ashfoxRows, ivec2(entry, row), 0).rgb;
+        painted = 1.0;
+      }
+      count += 1.0;
+    }
+  }
+  return vec4(sum / max(count, 1.0), painted);
+}
+`;
+
+// A named channel replaces the authored albedo, and what it gives off, with its row colour.
+// The textured tiers read the entry from the index image, a far tier from its corners.
+function bindChannels(
+  material: THREE.Material,
+  rows: { value: THREE.DataTexture },
+  index?: THREE.Texture,
+) {
+  const code = bindObjectUniform(material, 'ashfoxRow', 'ashfoxRow');
+  const before = material.onBeforeRender;
+  material.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
+    before.call(this, renderer, scene, camera, geometry, object, group);
+    // With no GPU copy (new, grown, disposed, context lost) the upload must take every row.
+    const held = renderer.properties.get(rows.value) as { __webglTexture?: WebGLTexture };
+    if (!held.__webglTexture) rows.value.clearUpdateRanges();
+  };
+  const previous = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
+  const mode = index ? '|channels:index' : '|channels';
+  material.customProgramCacheKey = () => key + mode;
+  material.onBeforeCompile = function (shader, renderer) {
+    previous.call(this, shader, renderer);
+    shader.uniforms.ashfoxRows = rows;
+    if (index) shader.uniforms.ashfoxIndex = { value: index };
+    const row = shader.instancing ? 'vAshfoxRow' : 'ashfoxRow';
+    if (!shader.instancing) shader.uniforms.ashfoxRow = code;
+    const rowDeclared = shader.instancing
+      ? 'flat varying int vAshfoxRow;'
+      : 'uniform int ashfoxRow;';
+    shader.vertexShader =
+      `attribute float _ashfox_entry;
+uniform sampler2D ashfoxRows;
+varying vec4 vAshfoxAuthored;
+${rowDeclared}
+${shader.instancing ? 'attribute float aRow;' : ''}
+` +
+      shader.vertexShader.replace(
+        '#include <color_vertex>',
+        `#include <color_vertex>
+vAshfoxAuthored = vec4(0.0);
+${shader.instancing ? 'vAshfoxRow = int(aRow + 0.5);' : ''}
+#ifdef USE_COLOR
+if (_ashfox_entry > 0.5) {
+  vAshfoxAuthored = vec4(vColor.rgb, 1.0);
+  vColor.rgb = texelFetch(ashfoxRows, ivec2(int(_ashfox_entry + 0.5), ${row}), 0).rgb;
+}
+#endif`,
+      );
+    const textured = index
+      ? `#ifdef USE_MAP
+{
+  vec2 ashfoxUv = ${shader.fragmentShader.includes('ashfoxAtlasUv') ? 'ashfoxAtlasUv' : 'vMapUv'};
+  vec4 texel = ashfoxChannelTexel(ashfoxUv, dFdx(vMapUv), dFdy(vMapUv), ${row});
+  if (texel.w > 0.0) {
+    ashfoxChosen = vec4(texel.rgb, 1.0);
+    ashfoxAuthored = sampledDiffuseColor.rgb;
+    diffuseColor.rgb = diffuse * texel.rgb;
+  }
+}
+#endif`
+      : '';
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        'void main() {',
+        `varying vec4 vAshfoxAuthored;
+${rowDeclared}
+${index ? '#ifdef USE_MAP' + CHANNEL_TEXEL + '#endif' : ''}
+void main() {`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `vec4 ashfoxChosen = vec4(0.0);
+vec3 ashfoxAuthored = vec3(0.0);
+${textured}
+#include <color_fragment>
+#ifdef USE_COLOR
+if (vAshfoxAuthored.a > 0.5) {
+  ashfoxChosen = vec4(vColor.rgb, 1.0);
+  ashfoxAuthored = vAshfoxAuthored.rgb;
+}
+#endif`,
+      )
+      .replace(
+        '#include <lights_physical_fragment>',
+        `if (ashfoxChosen.w > 0.0) {
+  float ashfoxGlow = max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b));
+  float ashfoxMost = max(ashfoxAuthored.r, max(ashfoxAuthored.g, ashfoxAuthored.b));
+  totalEmissiveRadiance = ashfoxChosen.rgb * (ashfoxGlow / max(ashfoxMost, 0.001));
+}
+#include <lights_physical_fragment>`,
+      );
+  };
+}
+
 // Shared atlas rectangles come from the compiler, in final glTF UV space.
 function bindPaint(material: THREE.Material) {
   const tiles = material.userData.ashfoxPatches as {
@@ -649,31 +806,9 @@ function bindPaint(material: THREE.Material) {
       return `if ((choice & ${mask}u) == ${value}u && all(greaterThanEqual(uv,vec2(${rect.slice(0, 2)}))) && all(lessThan(uv,vec2(${rect.slice(2)})))) return uv+vec2(${offset});`;
     })
     .join('\n');
-  const code = { value: 0 };
+  const code = bindObjectUniform(material, 'ashfoxChoice', 'ashfoxChoice');
   const previous = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
-  const before = material.onBeforeRender;
-  material.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
-    before.call(this, renderer, scene, camera, geometry, object, group);
-    const value = object.userData.ashfoxChoice ?? 0;
-    if (value === code.value) return;
-    code.value = value;
-    // Adjacent skinned meshes can share a material. r185 skips the uniform
-    // upload on a repeated program, so update its cached uniform in that case.
-    const current = (
-      renderer.properties.get(this) as {
-        currentProgram?: {
-          program: WebGLProgram;
-          getUniforms(): {
-            setValue(gl: WebGLRenderingContext, name: string, value: number): void;
-          };
-        };
-      }
-    ).currentProgram;
-    if (!current) return;
-    if (renderer.state.useProgram(current.program)) renderer.state.useProgram(null!);
-    else current.getUniforms().setValue(renderer.getContext(), 'ashfoxChoice', value);
-  };
   material.customProgramCacheKey = () => key + '|' + uv;
   material.onBeforeCompile = function (shader, renderer) {
     previous.call(this, shader, renderer);
@@ -743,6 +878,7 @@ export const THREE_V185_MATERIAL_HOOKS: ThreeMaterialHookBridge = Object.freeze(
   }),
   install: installProgramHook,
   bindPaint,
+  bindChannels,
   createSkyEnvironmentBaker: (renderer: THREE.WebGLRenderer) => new SkyPmrem(renderer),
   createCsm,
   createArrayTexture,

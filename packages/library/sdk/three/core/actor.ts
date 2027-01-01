@@ -20,6 +20,7 @@ import {
   type AshfoxPoseLayer,
 } from './pose';
 import { createOffhandIk } from './armIk';
+import { ChannelColors, channelTargets } from './channels';
 import {
   AshfoxEquipError,
   alignEquipNodeToMount,
@@ -358,6 +359,7 @@ interface LayerEngine {
   gripRequested: boolean;
   pose: ReturnType<typeof createActorPose>;
   readonly equipped: Map<string, AshfoxActor>;
+  readonly colors: ChannelColors;
 }
 
 const createLayerSlot = (layer: AshfoxActorLayer): LayerSlot => ({
@@ -1648,11 +1650,27 @@ const commitEquippedChild = (
   const previous = equipped.get(socket);
   if (previous) previous.dispose();
   equipped.delete(socket);
-  if (!child) return;
-  mount.add(child.root);
-  alignEquipNodeToMount(child.root, child.anchors);
-  equipped.set(socket, child);
+  if (child) {
+    mount.add(child.root);
+    alignEquipNodeToMount(child.root, child.anchors);
+    equipped.set(socket, child);
+  }
+  eng.colors.refresh();
 };
+
+/** Puts attached pieces back on the mounts the new template still has. */
+function remountEquipped(eng: LayerEngine, saved: readonly [string, AshfoxActor][]): void {
+  for (const [s, ch] of saved) {
+    const survivingMount = Object.hasOwn(eng.anchors, s) ? eng.anchors[s] : undefined;
+    if (survivingMount) {
+      survivingMount.add(ch.root);
+      alignEquipNodeToMount(ch.root, ch.anchors);
+    } else {
+      ch.dispose();
+      eng.equipped.delete(s);
+    }
+  }
+}
 
 function uniqueDamageTemplate(matches: readonly AshfoxManifestAsset[]) {
   if (matches.length > 1) throw new Error('Ambiguous damage template');
@@ -1690,6 +1708,7 @@ export function createActorInstance(
     actorTime: 0,
     gripRequested: false,
     equipped: new Map(),
+    colors: new ChannelColors(() => channelTargets(root)),
   };
   const { equipped } = eng;
   const equipGen = createGenerationTracker();
@@ -1754,18 +1773,10 @@ export function createActorInstance(
     animFrame = 0;
     lod = buildLodGroup(root);
     holdLodForLayers();
-    for (const [s, ch] of saved) {
-      const survivingMount = Object.hasOwn(eng.anchors, s) ? eng.anchors[s] : undefined;
-      if (survivingMount) {
-        survivingMount.add(ch.root);
-        alignEquipNodeToMount(ch.root, ch.anchors);
-      } else {
-        ch.dispose();
-        equipped.delete(s);
-      }
-    }
+    remountEquipped(eng, saved);
     applyPose(eng);
     bumpMotionEpoch(root);
+    eng.colors.refresh();
   };
 
   eng.step = (dt, cameraOrPos) => {
@@ -1799,6 +1810,7 @@ export function createActorInstance(
   const actor: AshfoxActor = {
     id,
     root,
+    colors: eng.colors,
     get anchors() {
       return eng.anchors;
     },
@@ -2038,6 +2050,7 @@ export function createActorInstance(
       if (!motions) return;
       eng.motions = undefined;
       eng.pose.clear();
+      eng.colors.dispose();
       equipGen.invalidateAll();
       damageGen.invalidateAll();
       for (const ch of equipped.values()) ch.dispose();

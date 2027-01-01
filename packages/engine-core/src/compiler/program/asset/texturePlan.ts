@@ -127,6 +127,18 @@ const readExplicitAtlas = (
   return [val[0]!, val[1]!] as const;
 };
 
+/** The authored tones of every palette role declared as a colour channel. */
+const paintChannels = (palette: PreparedTexture['palette']) => {
+  const channels = Object.fromEntries(
+    [...palette].flatMap(([name, role]) =>
+      role.channel === name
+        ? [[name, role.kind === 'color' ? Array(5).fill(role.color) : [...role.tones]]]
+        : [],
+    ),
+  );
+  return Object.keys(channels).length ? { channels } : {};
+};
+
 const prepareTexture = (
   payload: ProgramTextureDecl,
   context: TextureExpressionContext,
@@ -205,6 +217,12 @@ const prepareTexture = (
   const palette = readPalette(palettes[0]!, context);
   if (!palette) return null;
   const bgRole = readRole(background.value, palette, false, report, background.span);
+  if (bgRole?.role.channel)
+    return report.fail(
+      background.span,
+      'asset.texture.invalid-role',
+      'The background is fixed; it cannot name a colour channel.',
+    );
   const stamps = bgRole ? prepareStamps(stampDecls, palette, report) : null;
   if (!bgRole || !stamps) return null;
   const inline = lowerInlinePaint(payload, palette, context);
@@ -350,6 +368,7 @@ const materializeSurface = (
       backgroundAlpha: prepared.backgroundAlpha,
       canvasDetails: composed.details,
       alphaMasks: composed.masks,
+      ...paintChannels(prepared.palette),
     });
     const { byteLength, contentHash } = encodeCanonicalPngSummary(
       rasterizeTextureSpec(width, height, raster),

@@ -1,4 +1,5 @@
 import { encodeUtf8 } from '@ashfox/internal-contracts';
+import { CHANNEL_ENTRY_ATTRIBUTE } from '../../../../../../library/sdk/spec/channels';
 import { TRIANGLE_OWNERS, type TriangleOwners } from '../contract';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import { canonicalJsonString } from '../../../../canonicalJson';
@@ -63,6 +64,7 @@ const AUX_LAYOUTS = new Map<
     [{ componentType: 5121, byteStride: WORLD_FACE_EDGE.viewByteStride, normalized: true }],
   ],
   [POM_BOUNDS_ATTRIBUTE, [POM_BOUNDS_LAYOUT, POM_BOUNDS_REPEAT_LAYOUT]],
+  [CHANNEL_ENTRY_ATTRIBUTE, [{ componentType: 5121, byteStride: 4, normalized: false }]],
 ]);
 
 const layoutForBufferView = ({ view, accessors, triangles }: ViewPlan): MeshoptViewSpec | null => {

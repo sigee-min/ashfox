@@ -19,9 +19,15 @@ pub mod art_direction;
 pub mod atmosphere;
 mod bloom;
 #[cfg(feature = "render")]
+mod channel_bind;
+pub mod channels;
+#[cfg(feature = "render")]
 mod cloud_shade;
 mod stock;
 pub use bloom::BloomPlan;
+#[cfg(feature = "render")]
+pub use channel_bind::AshfoxChannelSet;
+pub use channels::{ASHFOX_SHELTER_TAG, AshfoxColors, AshfoxTag, ChannelError, ChannelLayout};
 #[cfg(feature = "render")]
 pub mod effects;
 #[cfg(feature = "render")]
@@ -68,7 +74,7 @@ pub use water_material::{
 };
 #[cfg(feature = "render")]
 pub use wet_material::{
-    ASHFOX_SHELTER_TAG, AshfoxWetExtension, AshfoxWetMaterial, AshfoxWetParams, AshfoxWetnessState,
+    AshfoxWetExtension, AshfoxWetMaterial, AshfoxWetParams, AshfoxWetnessState,
     WET_EXT_SHADER_HANDLE,
 };
 

@@ -323,15 +323,18 @@ export const readBoundedRatio = <T extends number | undefined>(
 
 // ── Palette roles & inline paint lowering ────────────────────────────────────────────────────
 
-export type PaletteRole =
-  | Readonly<{ readonly kind: 'color'; readonly color: string }>
-  | Readonly<{
-      readonly kind: 'ramp';
-      readonly shadow: string;
-      readonly base: string;
-      readonly light: string;
-      readonly tones: readonly [string, string, string, string, string];
-    }>;
+/** `channel` names the runtime colour that paints this role; `pinned` fixes its tone. */
+export type PaletteRole = Readonly<{ channel?: string; pinned?: 0 | 2 | 4 }> &
+  (
+    | Readonly<{ readonly kind: 'color'; readonly color: string }>
+    | Readonly<{
+        readonly kind: 'ramp';
+        readonly shadow: string;
+        readonly base: string;
+        readonly light: string;
+        readonly tones: readonly [string, string, string, string, string];
+      }>
+  );
 
 const COLOR_LITERAL = /^#[0-9a-f]{6}$/iu;
 
@@ -352,39 +355,56 @@ export type ResolvedDesignExpr = ProgramExpr & {
   readonly fields?: ReadonlyMap<string, AssetValue | null>;
 };
 
+const readRampRole = (
+  expr: Extract<ProgramProperty['value'], { kind: 'call' }>,
+  context: TextureExpressionContext,
+): PaletteRole | null => {
+  const { report } = context;
+  if (expr.args.length !== 2)
+    return report.fail(
+      expr.span,
+      'asset.texture.invalid-color',
+      'ramp() requires (baseColor, profile).',
+    );
+  const baseVal = context.evaluate(expr.args[0]!, 'color');
+  const profileExpr: ResolvedDesignExpr = expr.args[1]!;
+  if (baseVal?.kind !== 'color' || !COLOR_LITERAL.test(baseVal.value))
+    return report.fail(
+      expr.args[0]!.span,
+      'asset.texture.invalid-color',
+      'ramp() base must be #RRGGBB.',
+    );
+  if (profileExpr.kind !== 'name' || profileExpr.design?.schema !== 'ramp_profile')
+    return report.fail(
+      profileExpr.span,
+      'asset.texture.invalid-ramp',
+      'ramp() requires a local or imported ramp_profile.',
+    );
+  const [shadow, base, light] = rampFromProfile(
+    baseVal.value.toLowerCase(),
+    profileExpr.design.value,
+  );
+  return rampRole(shadow, base, light);
+};
+
 const readPaletteRole = (
   entry: ProgramProperty,
   context: TextureExpressionContext,
 ): PaletteRole | null => {
   const { report } = context;
-  if (entry.value.kind === 'call' && entry.value.name === 'ramp') {
-    const expr = entry.value;
-    if (expr.args.length !== 2)
+  if (entry.value.kind === 'call' && entry.value.name === 'channel') {
+    const [inner, extra] = entry.value.args;
+    if (!inner || extra || (inner.kind === 'call' && inner.name !== 'ramp'))
       return report.fail(
-        expr.span,
+        entry.value.span,
         'asset.texture.invalid-color',
-        'ramp() requires (baseColor, profile).',
+        'channel() takes one colour or ramp.',
       );
-    const baseVal = context.evaluate(expr.args[0]!, 'color');
-    const profileExpr: ResolvedDesignExpr = expr.args[1]!;
-    if (baseVal?.kind !== 'color' || !COLOR_LITERAL.test(baseVal.value))
-      return report.fail(
-        expr.args[0]!.span,
-        'asset.texture.invalid-color',
-        'ramp() base must be #RRGGBB.',
-      );
-    if (profileExpr.kind !== 'name' || profileExpr.design?.schema !== 'ramp_profile')
-      return report.fail(
-        profileExpr.span,
-        'asset.texture.invalid-ramp',
-        'ramp() requires a local or imported ramp_profile.',
-      );
-    const [shadow, base, light] = rampFromProfile(
-      baseVal.value.toLowerCase(),
-      profileExpr.design.value,
-    );
-    return rampRole(shadow, base, light);
+    const role = readPaletteRole({ ...entry, value: inner }, context);
+    return role && { ...role, channel: entry.name };
   }
+  if (entry.value.kind === 'call' && entry.value.name === 'ramp')
+    return readRampRole(entry.value, context);
   const exprs =
     entry.value.kind === 'vector' && entry.value.values.length === 3
       ? entry.value.values
@@ -525,12 +545,13 @@ const resolveInlineRole = (
       return { ...prop, value: { ...value, value: fillName! }, fillTone: tone };
     const color = baseFill.tones[tone];
     role = rampRole(color, color, color);
+    if (baseFill.channel) role = { ...role, channel: baseFill.channel, pinned: tone };
   } else if (value.kind === 'color' || value.kind === 'call' || value.kind === 'vector') {
     role = readPaletteRole(prop, resources.context);
   } else return prop;
   if (!role) return prop;
   if (role.kind !== 'ramp') role = rampRole(role.color, role.color, role.color);
-  const name = `${role.shadow}/${role.base}/${role.light}`;
+  const name = `${role.shadow}/${role.base}/${role.light}/${role.channel}/${role.pinned}`;
   resources.roles.set(name, role);
   return { ...prop, value: { kind: 'name', value: name, span: value.span } };
 };

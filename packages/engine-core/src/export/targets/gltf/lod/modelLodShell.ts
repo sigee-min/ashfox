@@ -1,3 +1,4 @@
+import type { TextureCanvasDetail } from '../../../../model/texture';
 import { partBounds, type ModelAabb } from '../../../../model/collider';
 import type { GltfAshfoxLodExtras } from '../contract';
 import { compareText } from '@ashfox/internal-contracts';
@@ -64,6 +65,8 @@ export interface ModelLod2Mesh {
   readonly normals: readonly number[];
   readonly colors: readonly number[];
   readonly emission: readonly number[];
+  /** Per vertex: the colour channel that paints it, if any. */
+  readonly paint: readonly TextureCanvasDetail['paint'][];
   readonly indices: readonly number[];
 }
 interface BoundsCtx {

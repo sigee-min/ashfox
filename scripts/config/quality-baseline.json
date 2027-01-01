@@ -215,8 +215,8 @@
       "cognitive": 28
     },
     "packages/library/sdk/three/core/actor.ts::createActorInstance": {
-      "lines": 398,
-      "cognitive": 151
+      "lines": 393,
+      "cognitive": 142
     },
     "packages/library/sdk/three/core/hotReload.ts::createHotReloadHandle": {
       "cognitive": 33

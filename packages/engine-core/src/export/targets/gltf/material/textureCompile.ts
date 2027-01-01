@@ -23,6 +23,9 @@ import type {
 } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { ensureGltfSampler, pushGltfImageTexture, type MegaAtlasRect } from './atlasPack';
+import { bindChannelIndex } from './channelIndex';
+import { channelImage, channelLayout } from '../../../../textures/channels';
+import type { ChannelLayout } from '../../../../../../library/sdk/spec/channels';
 import { createGltfMaterial } from './material';
 import { collectNodeTextureUsage, packModelMegaAtlases, type NodeTextureUsage } from './megaAtlas';
 import { requireResolvedTexture } from './textures';
@@ -123,6 +126,7 @@ interface CompiledGltfTextures
   extends TextureTables, Pick<BoundGltf, 'materialByTextureId' | 'imageBindings'> {
   readonly singleSidedMaterialByTextureId: ReadonlyMap<string, number>;
   readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;
+  readonly channels: ChannelLayout | undefined;
 }
 
 const resolveBaseBytes = (
@@ -219,6 +223,7 @@ export const compileGltfTextures = (
     images: [],
     gltfTextures: [],
   };
+  const channels = channelLayout(textures);
   const usage = collectNodeTextureUsage(document, options.budget?.kind === 'vehicle');
   const packed = packModelMegaAtlases(
     document,
@@ -229,6 +234,7 @@ export const compileGltfTextures = (
     acc,
     materialByTextureId,
     singleSidedMaterialByTextureId,
+    channels,
   );
   for (const texture of textures) {
     if (packed.packedTextureIds.has(texture.id)) continue;
@@ -243,6 +249,14 @@ export const compileGltfTextures = (
       materialByTextureId,
       singleSidedMaterialByTextureId,
     );
+    if (channels && texture.raster?.channels) {
+      const { width, height } = texture;
+      const png = encodeCanonicalPng(
+        createCanonicalTextureRaster(width, height, channelImage(texture, channels)),
+      );
+      const base = acc.materials[first]!.pbrMetallicRoughness.baseColorTexture!.index;
+      bindChannelIndex(png, [width, height], base, writer, acc);
+    }
     if (texture.materialEffects) {
       const rects = [...(usage.effectRects.get(texture.id)?.values() ?? [])];
       if (!rects.length) throw new Error('Missing material effect face binding');
@@ -253,6 +267,7 @@ export const compileGltfTextures = (
   }
   return {
     ...acc,
+    channels,
     ...bindMaterialImages(
       { materials: acc.materials, textures: acc.gltfTextures, images: acc.images },
       materialByTextureId,

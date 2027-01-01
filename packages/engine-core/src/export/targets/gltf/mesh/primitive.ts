@@ -1,4 +1,5 @@
 import type { LinearVertexColors } from '../../../../textures/vertexColor';
+import { CHANNEL_ENTRY_ATTRIBUTE } from '../../../../../../library/sdk/spec/channels';
 import {
   classifyUvEncoding,
   computeUvTransform,
@@ -38,6 +39,7 @@ interface PrimitiveStreams {
   readonly lightBake?: ArrayLike<number> | undefined;
   readonly faceEdge?: ArrayLike<number> | undefined;
   readonly faceSt?: ArrayLike<number> | undefined;
+  readonly entries?: ArrayLike<number> | undefined;
   readonly joints?: ArrayLike<number> | undefined;
   readonly colors?: ArrayLike<number> | undefined;
   readonly tangents?: ArrayLike<number> | undefined;
@@ -60,6 +62,7 @@ const OPTIONAL_STREAM_KEYS: readonly OptionalPrimitiveStreamKey[] = [
   'lightBake',
   'faceEdge',
   'faceSt',
+  'entries',
   'joints',
   'colors',
   'tangents',
@@ -150,6 +153,22 @@ const addPomBounds = (writer: GltfBinaryWriter, bounds: ArrayLike<number>): numb
   });
 };
 
+const addChannelEntries = (
+  writer: GltfBinaryWriter,
+  out: GltfPrimitive['attributes'],
+  entries: ArrayLike<number> | undefined,
+  vCount: number,
+): void => {
+  if (!entries) return;
+  const bytes = new Uint8Array(vCount * 4);
+  for (let i = 0; i < vCount; i += 1) bytes[4 * i] = entries[i]!;
+  out[CHANNEL_ENTRY_ATTRIBUTE] = writer.addPackedAccessor(bytes, 'VEC4', 5121, {
+    normalized: false,
+    target: 34962,
+    byteStride: 4,
+  });
+};
+
 const buildPrimitiveAttributes = (
   writer: GltfBinaryWriter,
   s: PrimitiveStreams,
@@ -189,6 +208,7 @@ const buildPrimitiveAttributes = (
   if (s.pomBounds) out[POM_BOUNDS_ATTRIBUTE] = addPomBounds(writer, s.pomBounds);
   const { viewByteStride: stride, tintBits } = WORLD_FACE_EDGE;
   const vCount = s.positions.length / 3;
+  addChannelEntries(writer, out, s.entries, vCount);
   if (s.lightBake || s.faceSt) {
     const light = new Uint8Array(vCount * stride);
     for (let i = 0, j = 0; j < light.length; i += 1, j += stride) {
@@ -230,7 +250,13 @@ export const compileGltfPrimitive = (
   uvs: ArrayLike<number> | undefined,
   joints: ArrayLike<number> | undefined,
   material: number | undefined,
-  elements: ArrayLike<number> | { indices: ArrayLike<number>; owners?: TriangleOwners },
+  elements:
+    | ArrayLike<number>
+    | {
+        indices: ArrayLike<number>;
+        owners?: TriangleOwners;
+        entries?: ArrayLike<number>;
+      },
   colors?: LinearVertexColors,
   tangents?: ArrayLike<number>,
   uv1?: ArrayLike<number>,
@@ -245,8 +271,8 @@ export const compileGltfPrimitive = (
   uvScale = 1,
   uvEncoding?: UvEncoding,
 ): GltfPrimitive => {
-  const { indices, owners } =
-    'indices' in elements ? elements : { indices: elements, owners: undefined };
+  const { indices, owners, entries } =
+    'indices' in elements ? elements : { indices: elements, owners: undefined, entries: undefined };
   const streams = preparePrimitiveStreams(
     {
       positions,
@@ -262,6 +288,7 @@ export const compileGltfPrimitive = (
       faceEdge,
       faceSt,
       joints,
+      entries,
       colors: colors?.values,
       tangents,
       indices,

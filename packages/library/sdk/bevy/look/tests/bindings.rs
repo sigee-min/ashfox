@@ -1960,3 +1960,22 @@ fn offscreen_water_fixtures_and_room_lighting() {
     a.world_mut().entity_mut(pane).insert(at(72.));
     assert!(shot(&mut a).z > near.z);
 }
+
+#[test]
+fn colour_channels_share_the_law_and_one_instance_tag() {
+    let rows: Vec<Value> =
+        serde_json::from_str(include_str!("../../../spec/channels.vectors.json")).unwrap();
+    let rgb = |hex: &Value| {
+        let n = u32::from_str_radix(&hex.as_str().unwrap()[1..], 16).unwrap();
+        [(n >> 16) as u8, (n >> 8) as u8, n as u8]
+    };
+    for row in rows {
+        let five = |key: &str| std::array::from_fn(|i| rgb(&row[key][i]));
+        assert_eq!(
+            channels::recolor(five("from"), rgb(&row["to"])),
+            five("tones")
+        );
+    }
+    let tag = AshfoxTag::default().painted(7).coloured(3).sheltered(200);
+    assert_eq!(tag.0, 1 << 31 | 3 << 20 | 7 << 8 | 200);
+}

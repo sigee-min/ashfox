@@ -144,31 +144,35 @@ const emitRowBleed = (
         targetY,
         span.width + extL + extR,
         1,
+        span.paint,
       ),
     );
   });
+
+const samePaint = (a: TextureCanvasDetail, b: TextureCanvasDetail | undefined): boolean =>
+  b !== undefined &&
+  a.color === b.color &&
+  a.paint?.channel === b.paint?.channel &&
+  a.paint?.tone === b.paint?.tone;
 
 const emitColBleed = (
   emit: EmitDetail,
   owner: string,
   oy: number,
-  colors: readonly (string | undefined)[],
+  edge: readonly (TextureCanvasDetail | undefined)[],
   targetX: number,
   tag: string,
 ): boolean => {
-  for (let row = 0; row < colors.length;) {
-    const color = colors[row];
-    if (color === undefined) {
+  for (let row = 0; row < edge.length;) {
+    const source = edge[row];
+    if (source === undefined) {
       row += 1;
       continue;
     }
     let end = row + 1;
-    while (end < colors.length && colors[end] === color) end += 1;
-    if (
-      !emit(
-        freezeDetailSpan(`${owner}:bleed:${tag}:${row}`, color, targetX, oy + row, 1, end - row),
-      )
-    )
+    while (end < edge.length && samePaint(source, edge[end])) end += 1;
+    const id = `${owner}:bleed:${tag}:${row}`;
+    if (!emit(freezeDetailSpan(id, source.color, targetX, oy + row, 1, end - row, source.paint)))
       return false;
     row = end;
   }
@@ -193,23 +197,23 @@ const createChartDetailEmitter = (
     return { emitDetail: emit, emitGutter: () => true };
   const topRow: TextureCanvasDetail[] = [];
   const bottomRow: TextureCanvasDetail[] = [];
-  const leftColors = new Array<string | undefined>(h);
-  const rightColors = new Array<string | undefined>(h);
+  const left = new Array<TextureCanvasDetail | undefined>(h);
+  const right = new Array<TextureCanvasDetail | undefined>(h);
   return {
     emitDetail: (detail) => {
       if (!emit(detail)) return false;
       if (detail.y === oy) topRow.push(detail);
       if (detail.y === oy + h - 1) bottomRow.push(detail);
       const row = detail.y - oy;
-      if (detail.x === ox) leftColors[row] = detail.color;
-      if (detail.x + detail.width === ox + w) rightColors[row] = detail.color;
+      if (detail.x === ox) left[row] = detail;
+      if (detail.x + detail.width === ox + w) right[row] = detail;
       return true;
     },
     emitGutter: () =>
       emitRowBleed(emit, owner, ox, w, topRow, oy - 1, 'top') &&
       emitRowBleed(emit, owner, ox, w, bottomRow, oy + h, 'bottom') &&
-      emitColBleed(emit, owner, oy, leftColors, ox - 1, 'left') &&
-      emitColBleed(emit, owner, oy, rightColors, ox + w, 'right'),
+      emitColBleed(emit, owner, oy, left, ox - 1, 'left') &&
+      emitColBleed(emit, owner, oy, right, ox + w, 'right'),
   };
 };
 

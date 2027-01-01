@@ -38,6 +38,7 @@ import type {
   AshfoxCrowdMeta,
   AshfoxCrowdOptions,
 } from './types';
+import { ChannelColors, channelGeometries, channelTargets, type ChannelRows } from './channels';
 
 const CROWD_SKIN_KEY = 'ashfox-crowd-bat-v7';
 const CROWD_RIGID_KEY = 'ashfox-crowd-rigid-v1';
@@ -303,6 +304,9 @@ class BatCrowd implements AshfoxCrowdHandle {
 
   private readonly frame: THREE.InstancedBufferAttribute;
   private readonly paint?: THREE.InstancedBufferAttribute;
+  private readonly rows?: THREE.InstancedBufferAttribute;
+  private readonly rowsOf = new Set<ChannelRows>();
+  private readonly coloured = new Map<number, ChannelColors>();
   private readonly members: (CrowdMember | undefined)[] = [];
   private readonly actions: Map<string, THREE.AnimationClip>;
   private readonly anchors = new Map<string, CrowdAnchor>();
@@ -349,6 +353,14 @@ class BatCrowd implements AshfoxCrowdHandle {
         THREE.DynamicDrawUsage,
       );
     }
+    visitTemplateMeshes(template.scene, (mesh) => {
+      const rows = channelGeometries.get(mesh.geometry);
+      if (rows) this.rowsOf.add(rows);
+    });
+    if (this.rowsOf.size)
+      this.rows = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(
+        THREE.DynamicDrawUsage,
+      );
     this.root.name = id + '_crowd';
     const rig = loaded?.rig;
     visitTemplateMeshes(template.scene, (mesh, offset) => {
@@ -380,6 +392,7 @@ class BatCrowd implements AshfoxCrowdHandle {
     for (const { geometry, materials } of partitionCrowdMesh(mesh, this.binding, hasSkin)) {
       geometry.setAttribute('aBatFrame', this.frame);
       if (this.paint) geometry.setAttribute('aPaint', this.paint);
+      if (this.rows) geometry.setAttribute('aRow', this.rows);
       const surface = materials[0]!;
       const material = Array.isArray(mesh.material) ? materials : surface;
       this.materials.push(...materials);
@@ -594,7 +607,28 @@ class BatCrowd implements AshfoxCrowdHandle {
     this.mount(index, member, actor);
     apply(member.slot, member.ambient);
     this.commit();
+    this.coloured.get(index)?.refresh();
     return actor;
+  }
+
+  colors(index: number): ChannelColors {
+    if (!validCrowdSlot(index, this.capacity)) throw new RangeError('Missing crowd slot ' + index);
+    let colors = this.coloured.get(index);
+    if (!colors) {
+      colors = new ChannelColors(() => {
+        const actor = this.members[index]?.actor;
+        const shared = [...this.rowsOf].map((rows) => ({
+          rows,
+          assign: (row: number) => {
+            this.rows!.setX(index, row);
+            this.rows!.needsUpdate = true;
+          },
+        }));
+        return actor ? [...shared, ...channelTargets(actor.root)] : shared;
+      });
+      this.coloured.set(index, colors);
+    }
+    return colors;
   }
 
   demote(index: number) {
@@ -643,6 +677,8 @@ class BatCrowd implements AshfoxCrowdHandle {
   }
 
   remove(index: number) {
+    // Colours go with the member; the next one in the slot starts from the defaults.
+    this.coloured.get(index)?.reset();
     const member = this.members[index];
     if (!member) return;
     this.members[index] = undefined;

@@ -27,6 +27,9 @@ import {
   type MegaAtlasRect,
 } from './atlasPack';
 import { createGltfMaterial } from './material';
+import { bindChannelIndex } from './channelIndex';
+import { channelImage } from '../../../../textures/channels';
+import type { ChannelLayout } from '../../../../../../library/sdk/spec/channels';
 
 type Extent = { width: number; height: number };
 export interface NodeTextureUsage {
@@ -239,6 +242,8 @@ const crop = (item: ResolvedTexRgba) => {
   };
 };
 
+const withoutPbr = ({ pbr: _pbr, ...texture }: TextureAsset): TextureAsset => texture;
+
 const collectBuckets = (
   document: ExportAdaptedDocument,
   textures: readonly TextureAsset[],
@@ -268,6 +273,31 @@ const collectBuckets = (
   return buckets;
 };
 
+/** The channel index page: the same placement and gutter padding as the colour page. */
+const publishChannelIndex = (
+  layout: Parameters<typeof assembleAtlasPage>[0],
+  items: readonly ResolvedTexRgba[],
+  channels: ChannelLayout | undefined,
+  baseTexIdx: number,
+  writer: GltfBinaryWriter,
+  acc: MegaAtlasTables,
+): void => {
+  if (!channels || !items.some((e) => e.tex.raster?.channels)) return;
+  const index = assembleAtlasPage(
+    layout,
+    items.map((e) => ({
+      id: e.id,
+      width: e.width,
+      height: e.height,
+      base: crop({ ...e, base: channelImage(e.tex, channels), tex: withoutPbr(e.tex) }).base,
+      roughness: 0,
+      metallic: 0,
+    })),
+    ATLAS_PAD_PX,
+  );
+  bindChannelIndex(index.basePng, [layout.width, layout.height], baseTexIdx, writer, acc);
+};
+
 /** Pack multi-texture render-state buckets into padded mega-atlases (BaseColor + MR + Normal). */
 export const packModelMegaAtlases = (
   document: ExportAdaptedDocument,
@@ -278,6 +308,7 @@ export const packModelMegaAtlases = (
   acc: MegaAtlasTables,
   materialByTextureId: Map<string, number>,
   singleSidedMaterialByTextureId: Map<string, number>,
+  channels: ChannelLayout | undefined,
 ): {
   readonly packedTextureIds: ReadonlySet<string>;
   readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;
@@ -342,6 +373,14 @@ export const packModelMegaAtlases = (
         acc.materials,
         materialByTextureId,
         singleSidedMaterialByTextureId,
+      );
+      publishChannelIndex(
+        { ...layout, width, height },
+        items,
+        channels,
+        texIds.baseTexIdx,
+        writer,
+        acc,
       );
     }
   }

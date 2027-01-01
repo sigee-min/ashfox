@@ -202,6 +202,7 @@ pub(crate) fn layered_material(
                 surfaces: arrays.surfaces,
                 ..Default::default()
             },
+            ..Default::default()
         },
     }
 }

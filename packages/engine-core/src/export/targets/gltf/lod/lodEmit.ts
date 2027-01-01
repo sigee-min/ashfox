@@ -35,6 +35,7 @@ import type {
   GltfSkin,
 } from '../contract';
 import { compileGltfPrimitive, compileQuantizedGltfPrimitive } from '../mesh/primitive';
+import { CHANNEL_TONES, type ChannelLayout } from '../../../../../../library/sdk/spec/channels';
 import { linearToSrgbByte } from '../../../../textures/colorSpace';
 import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
 import { computeOrthogonalTangents } from '../mesh/tangent';
@@ -197,6 +198,7 @@ const wallPaint = (
   if (!first) return;
   const material = st.materials[atlas.materialByTextureId.get(first.texture)!]!;
   const colors = model.colors.slice();
+  const textured = new Set<number>();
   const uvs = new Array<number>((model.positions.length / 3) * 2).fill(0);
   for (const chart of model.charts) {
     const source = st.materials[atlas.materialByTextureId.get(chart.texture)!]!;
@@ -208,8 +210,24 @@ const wallPaint = (
     const mapped = remapUvsByRect(chart.uvs, atlas.uvRectByTextureId?.get(chart.texture))!;
     uvs.splice(2 * chart.start, 8, ...mapped);
     colors.fill(1, chart.start * 3, (chart.start + 4) * 3);
+    // These corners read the atlas, which has its own index image.
+    for (let i = 0; i < 4; i += 1) textured.add(chart.start + i);
   }
-  return { material, uvs, colors };
+  return { material, uvs, colors, textured };
+};
+
+/** The layout entry of each far corner, or nothing when no corner takes a runtime colour. */
+const channelEntries = (
+  layout: ChannelLayout | undefined,
+  { paint }: ModelLod2Mesh,
+  textured: ReadonlySet<number> | undefined,
+) => {
+  if (!layout) return;
+  const first = new Map(layout.channels.map((c, i) => [c.name, 1 + i * CHANNEL_TONES]));
+  const entries = paint.map((p, i) =>
+    p && !textured?.has(i) ? first.get(p.channel)! + p.tone : 0,
+  );
+  return entries.some(Boolean) ? entries : undefined;
 };
 
 // A black swatch prevents ordinary walls from emitting in the same draw.
@@ -249,10 +267,12 @@ const buildColorLodMesh = (
   twoSided = false,
   model?: ModelLod2Mesh,
   atlas?: BoundGltf['atlasMeta'],
+  channels?: ChannelLayout,
 ): QMesh | undefined => {
   if (idx.length === 0 || p.length === 0) return undefined;
   const paint = model && atlas ? wallPaint(st, model, atlas) : undefined;
   const glow = model && emissionPalette(st, matName, model);
+  const entries = model && channelEntries(channels, model, paint?.textured);
   const mid = dedupGltfMaterial(st.materials, buildLod1BaseMatMap(st.materials), {
     pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.88 },
     ...paint?.material,
@@ -273,7 +293,7 @@ const buildColorLodMesh = (
     paint?.uvs ?? glow?.uvs,
     joints,
     mid,
-    idx,
+    { indices: idx, entries },
     optionalLinearVertexColors(paint?.colors ?? col, 3),
     paint?.material.normalTexture ? computeOrthogonalTangents(p, n, paint.uvs, idx) : undefined,
     paint ? glow?.uvs : undefined,
@@ -1116,6 +1136,7 @@ const assembleModelLods = (
         l2.twoSided,
         l2,
         compiled.atlasMeta,
+        compiled.document.extras?.ashfox?.channels,
       );
   const farSkin =
     l2Res && l2?.skin

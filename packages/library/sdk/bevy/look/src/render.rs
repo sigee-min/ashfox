@@ -794,6 +794,7 @@ fn apply_gain_if_changed(
 }
 
 pub(crate) fn install_render_plugin(app: &mut App, manage_global_ambient: bool) {
+    crate::channel_bind::install(app);
     app.init_resource::<crate::interiors::RoomWrites>()
         .init_resource::<crate::interiors::RoomFields>();
     install_post_plugin(app);
@@ -946,6 +947,16 @@ pub(crate) fn finish_render_plugin(app: &mut App) {
     register_material_plugin::<AshfoxGlassMaterial>(app);
     register_material_plugin::<AshfoxAirMaterial>(app);
     register_material_plugin::<AshfoxWetMaterial>(app);
+    app.sub_app_mut(RenderApp)
+        .init_resource::<crate::channel_bind::PendingRows>()
+        .add_systems(
+            bevy::render::ExtractSchedule,
+            crate::channel_bind::extract_rows,
+        )
+        .add_systems(
+            bevy::render::Render,
+            crate::channel_bind::upload_rows.in_set(bevy::render::RenderSystems::PrepareResources),
+        );
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]

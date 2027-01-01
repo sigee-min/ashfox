@@ -90,7 +90,16 @@ export const buildGltf = (
     name: document.name,
     version: profile.version,
     copyright: profile.copyright,
-    ...(document.states ? { extras: { ashfox: { states: document.states } } } : {}),
+    ...(document.states || compiledTex.channels
+      ? {
+          extras: {
+            ashfox: {
+              ...(document.states && { states: document.states }),
+              ...(compiledTex.channels && { channels: compiledTex.channels }),
+            },
+          },
+        }
+      : {}),
     rootNodes: scene.rootNodeIndices,
     nodes: scene.nodes,
     meshes: scene.meshes,

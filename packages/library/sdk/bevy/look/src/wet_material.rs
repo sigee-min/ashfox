@@ -18,10 +18,6 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::{Shader, ShaderRef};
 
-/// A `MeshTag` with this bit holds in its low byte how far a roof shelters the mesh, 255 for
-/// wholly; the wet material keeps that much of the weather off it.
-pub const ASHFOX_SHELTER_TAG: u32 = 1 << 31;
-
 /// Fixed internal handle for the Bevy `MaterialExtension` shader built from `wet.wgsl`.
 pub const WET_EXT_SHADER_HANDLE: Handle<Shader> =
     uuid_handle!("4a7d93c1-2e8b-4f10-b5d4-9e0c6a21f408");
@@ -155,6 +151,17 @@ pub struct AshfoxWetExtension {
     /// Shared world-space room records, read by integer address without a sampler.
     #[texture(106, filterable = false, visibility(fragment))]
     pub rooms: Option<Handle<Image>>,
+    /// Entry id and chart of each atlas texel of a model with colour channels.
+    #[texture(113, filterable = false, visibility(fragment))]
+    pub channel_index: Option<Handle<Image>>,
+    /// The authored atlas, for the fixed texels of a minified footprint.
+    #[texture(114, filterable = false, visibility(fragment))]
+    pub channel_atlas: Option<Handle<Image>>,
+    /// One row of colours per instance; row 0 holds the defaults.
+    #[texture(115, filterable = false, visibility(fragment))]
+    pub channel_rows: Option<Handle<Image>>,
+    /// Whether vertex alpha names the entry, as on a far tier.
+    pub channel_entries: bool,
 }
 
 /// What a material knows of the arrays it samples.
@@ -192,6 +199,16 @@ impl MaterialExtension for AshfoxWetExtension {
         let Some(fragment) = &mut descriptor.fragment else {
             return Ok(());
         };
+        let bound = key.bind_group_data;
+        for (on, def) in [
+            (bound.channels, "ASHFOX_CHANNELS"),
+            (bound.channel_index, "ASHFOX_CHANNEL_INDEX"),
+            (bound.channel_entries, "ASHFOX_CHANNEL_ENTRIES"),
+        ] {
+            if on {
+                fragment.shader_defs.push(def.into());
+            }
+        }
         let defs = &mut descriptor.vertex.shader_defs;
         let discard = fragment.shader_defs.contains(&"MAY_DISCARD".into());
         if !defs.contains(&"PREPASS_PIPELINE".into()) {
@@ -248,12 +265,18 @@ impl MaterialExtension for AshfoxWetExtension {
 pub struct AshfoxWetKey {
     cutout: bool,
     sway: bool,
+    channels: bool,
+    channel_index: bool,
+    channel_entries: bool,
 }
 
 impl From<&AshfoxWetExtension> for AshfoxWetKey {
     fn from(extension: &AshfoxWetExtension) -> Self {
         Self {
             sway: extension.layers.flora.x > 0.,
+            channels: extension.channel_rows.is_some(),
+            channel_index: extension.channel_index.is_some(),
+            channel_entries: extension.channel_entries,
             cutout: extension.layers.uv_scale > 0.0 || extension.layers.emission_gain > 0.0,
         }
     }
@@ -428,7 +451,9 @@ fn depth_alpha(in: VertexOutput) -> f32 {
 }
 
 fn cut(input: VertexOutput) {
-    var in = input;{BEFORE_SAMPLE}
+    var in = input;
+    // A channel entry sits in vertex alpha; the cutoff must not read it as coverage.
+    @if(ASHFOX_CHANNEL_ENTRIES && VERTEX_COLORS) { in.color.a = 1.0; }{BEFORE_SAMPLE}
     @if(MAY_DISCARD) {
         if layers.uv_scale == 0.0 && !is_mask() {
             prepass_sample_color_and_alpha_discard(in);
@@ -487,13 +512,62 @@ var<uniform> wet: AshfoxWetParams;
 
 "#;
 
+// The index image is data: never filtered. A minified footprint resolves up to 4 x 4 texels in
+// linear light, and only of the chart under its centre.
+const CHANNELS: &str = r#"
+@if(ASHFOX_CHANNELS)
+@group(3) @binding(115) var channel_rows: texture_2d<f32>;
+@if(ASHFOX_CHANNEL_INDEX)
+@group(3) @binding(113) var channel_index: texture_2d<f32>;
+@if(ASHFOX_CHANNEL_INDEX)
+@group(3) @binding(114) var channel_atlas: texture_2d<f32>;
+
+@if(ASHFOX_CHANNEL_INDEX)
+fn channel_centre(uv: vec2<f32>) -> vec2<i32> {
+    let size = vec2<i32>(textureDimensions(channel_index));
+    return clamp(vec2<i32>(floor(uv * vec2<f32>(size))), vec2<i32>(0), size - 1);
+}
+
+// The resolved albedo under the footprint; w is 0 when no channel texel is there.
+@if(ASHFOX_CHANNEL_INDEX)
+fn channel_texel(uv: vec2<f32>, row: i32) -> vec4<f32> {
+    let size = vec2<f32>(textureDimensions(channel_index));
+    let dx = dpdx(uv * size);
+    let dy = dpdy(uv * size);
+    let n = clamp(u32(ceil(max(length(dx), length(dy)))), 1u, 4u);
+    let chart = textureLoad(channel_index, channel_centre(uv), 0).g;
+    var sum = vec3<f32>(0.0);
+    var count = 0.0;
+    var painted = 0.0;
+    for (var i = 0u; i < n; i++) {
+        for (var j = 0u; j < n; j++) {
+            let step = (vec2<f32>(f32(i), f32(j)) + 0.5) / f32(n) - 0.5;
+            let p = channel_centre(uv + (dx * step.x + dy * step.y) / size);
+            let id = textureLoad(channel_index, p, 0).rg;
+            if id.y != chart { continue; }
+            let entry = i32(id.x * 255.0 + 0.5);
+            if entry == 0 {
+                sum += textureLoad(channel_atlas, p, 0).rgb;
+            } else {
+                sum += textureLoad(channel_rows, vec2<i32>(entry, row), 0).rgb;
+                painted = 1.0;
+            }
+            count += 1.0;
+        }
+    }
+    return vec4<f32>(sum / max(count, 1.0), painted);
+}
+"#;
+
 const WET_EXT_ENTRY: &str = r#"
 @fragment
 fn fragment(
     vertex_output: VertexOutput,
     @builtin(front_facing) is_front: bool,
 ) -> FragmentOutput {
-    var in = vertex_output;{BEFORE_SAMPLE}
+    var in = vertex_output;
+    @if(ASHFOX_CHANNEL_ENTRIES && VERTEX_COLORS) let channel_entry = u32(in.color.a * 255.0 + 0.5);
+    @if(ASHFOX_CHANNEL_ENTRIES && VERTEX_COLORS) { in.color.a = 1.0; }{BEFORE_SAMPLE}
     var here = wet;
     var sky = 1.;
     let room = room_at(in.world_position.xyz, in.world_normal);
@@ -515,6 +589,39 @@ fn fragment(
         here.rain_intensity *= visibility.y;
     }
     var pbr_input = pbr_input_from_standard_material(in, is_front);
+    // A named channel replaces the authored albedo, and what it gives off, with its row colour.
+    @if(ASHFOX_CHANNELS) {
+        let row = i32((get_tag(in.instance_index) >> 20u) & 0x7ffu);
+        var authored = vec3<f32>(0.0);
+        var chosen = vec3<f32>(0.0);
+        var painted = false;
+        var tint = material.base_color.rgb;
+        @if(ASHFOX_CHANNEL_INDEX && VERTEX_UVS_A) {
+            let texel = channel_texel(in.uv, row);
+            if texel.w > 0.0 {
+                chosen = texel.rgb;
+                authored = textureLoad(channel_atlas, channel_centre(in.uv), 0).rgb;
+                painted = true;
+                @if(VERTEX_COLORS) { tint *= in.color.rgb; }
+            }
+        }
+        @if(ASHFOX_CHANNEL_ENTRIES && VERTEX_COLORS) {
+            if channel_entry > 0u {
+                chosen = textureLoad(channel_rows, vec2<i32>(i32(channel_entry), row), 0).rgb;
+                authored = in.color.rgb;
+                painted = true;
+            }
+        }
+        if painted {
+            pbr_input.material.base_color = vec4<f32>(tint * chosen, pbr_input.material.base_color.a);
+            let glow = pbr_input.material.emissive.rgb;
+            let most = max(authored.r, max(authored.g, authored.b));
+            pbr_input.material.emissive = vec4<f32>(
+                chosen * (max(glow.r, max(glow.g, glow.b)) / max(most, 0.001)),
+                pbr_input.material.emissive.a,
+            );
+        }
+    }
     var basin = 0.0;
     var leaf_transmission = 0.0;
     let tag = get_tag(in.instance_index);
@@ -689,7 +796,7 @@ pub(crate) fn wet_surface_source(before_sample: &str, after_lighting: &str) -> S
         .replace("{BEFORE_SAMPLE}", before_sample)
         .replace("{AFTER_LIGHTING}", after_lighting);
     format!(
-        "{WET_EXT_HEADER}\n{}\n{}\n{}\n{entry}",
+        "{WET_EXT_HEADER}\n{}\n{}\n{}\n{CHANNELS}\n{entry}",
         wet_layers(),
         include_str!("interiors.wgsl"),
         include_str!("voxel_shade.wgsl")

@@ -146,6 +146,8 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   'look/src/aerial_agx.wgsl',
   'look/src/agx.wgsl',
   'look/src/bloom.rs',
+  'look/src/channel_bind.rs',
+  'look/src/channels.rs',
   'look/src/art_direction.rs',
   'look/src/art_direction/validation.rs',
   'look/src/atmosphere.rs',

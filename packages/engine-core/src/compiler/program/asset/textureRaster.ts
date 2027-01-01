@@ -320,13 +320,10 @@ export const gridDetails = (
         grid.tones[rowBase + end] === tone
       )
         end += 1;
+      const role = grid.roles[selected]!;
       const key = selected * 5 + tone;
-      let color = colorCache[key];
-      if (color === undefined) {
-        const role = grid.roles[selected]!;
-        color = colorCache[key] =
-          role.kind === 'color' ? role.color : role.tones[tone as PaintTone];
-      }
+      const color = (colorCache[key] ??=
+        role.kind === 'color' ? role.color : role.tones[tone as PaintTone]);
       if (
         !emit(
           freezeDetailSpan(
@@ -336,6 +333,12 @@ export const gridDetails = (
             originY + row,
             end - col,
             1,
+            role.channel === undefined
+              ? undefined
+              : {
+                  channel: role.channel,
+                  tone: role.kind === 'color' ? 2 : (role.pinned ?? tone),
+                },
           ),
         )
       )
