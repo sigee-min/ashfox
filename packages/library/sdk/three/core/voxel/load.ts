@@ -255,6 +255,10 @@ function stageVoxelCover(
   };
 }
 
+interface VoxelGround {
+  shown(): readonly RegionalTileRecord[];
+  mountedOf(key: string): RegionalTileData | undefined;
+}
 function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
   type Entry = ReturnType<VoxelMount['terrain']> & {
     owners: number;
@@ -320,7 +324,27 @@ function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
     entry.owners++;
     return entry;
   };
-  return { groups, terrain, shown, feet };
+  /** Draws the ground of the shown tiles, and moves the plants of the rest onto theirs. */
+  function show(stream: VoxelGround) {
+    shown.clear();
+    feet.clear();
+    for (const { group } of groups.values()) group.visible = false;
+    for (const tile of stream.shown())
+      if (!tile.level) {
+        const key = regionalTileKey(0, tile.x, tile.z);
+        shown.add(key);
+        const group = groups.get(key)?.group;
+        if (group) group.visible = true;
+      } else if (tile.level === 1) stand(stream.mountedOf(regionalTileKey(1, tile.x, tile.z))!);
+    for (const [key, entry] of groups) entry.stand(feet.get(key));
+  }
+  function stand({ tile, feet: tables }: RegionalTileData) {
+    tables?.forEach((table, i) => {
+      const key = regionalTileKey(0, 2 * tile.x + (i & 1), 2 * tile.z + (i >> 1));
+      if (table) feet.set(key, table);
+    });
+  }
+  return { groups, terrain, show };
 }
 
 function voxelPrimary(linked: VoxelView, operations: VoxelOperations, meters: number) {
@@ -414,7 +438,7 @@ async function loadRegionalVoxels(
   const buildings = new THREE.Group();
   buildings.visible = false;
   root.add(buildings);
-  const { groups, terrain, shown, feet } = voxelTerrainGroups(root, tileBlocks);
+  const { groups, terrain, show } = voxelTerrainGroups(root, tileBlocks);
   const select = (keys: Set<string>, pins: ReadonlySet<string>) =>
     voxelCover(residents, keys, sight(), source.index.header, pins, reach);
   let initialPins: ReadonlySet<string> = new Set();
@@ -530,26 +554,9 @@ async function loadRegionalVoxels(
       }
       return batch;
     },
-    show(
-      tiles: readonly RegionalTileRecord[],
-      mounted: (key: string) => RegionalTileData | undefined,
-    ) {
+    show(stream: VoxelGround) {
       buildings.visible = true;
-      shown.clear();
-      feet.clear();
-      for (const { group } of groups.values()) group.visible = false;
-      for (const tile of tiles)
-        if (!tile.level) {
-          const key = regionalTileKey(0, tile.x, tile.z);
-          shown.add(key);
-          const group = groups.get(key)?.group;
-          if (group) group.visible = true;
-        } else if (tile.level === 1)
-          mounted(regionalTileKey(1, tile.x, tile.z))?.feet?.forEach((table, i) => {
-            const key = regionalTileKey(0, 2 * tile.x + (i & 1), 2 * tile.z + (i >> 1));
-            if (table) feet.set(key, table);
-          });
-      for (const [key, entry] of groups) entry.stand(feet.get(key));
+      show(stream);
     },
   };
 }

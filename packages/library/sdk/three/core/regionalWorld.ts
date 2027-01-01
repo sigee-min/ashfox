@@ -721,7 +721,7 @@ class RegionalWorld {
       ]);
       this.draw.attachments(this.voxels.contacts.lost);
       this.stream.pages = this.voxels;
-      this.voxels.show(this.stream.shown(), (key) => this.stream.mountedOf(key));
+      this.voxels.show(this.stream);
       this.compile(this.voxels.entryMeshes());
       this.voxels.operations.subscribe((_, cues) => this.playBlockCues(cues));
       this.skyReady = undefined;
@@ -1193,7 +1193,7 @@ class RegionalWorld {
 
   /** Hands what is shown now to everything that reads it. */
   private syncShown(): void {
-    this.voxels?.show(this.stream.shown(), (key) => this.stream.mountedOf(key));
+    this.voxels?.show(this.stream);
     this.shelters.invalidate();
     this.syncFixtures();
     this.bricks.sync(this.stream.shown());
