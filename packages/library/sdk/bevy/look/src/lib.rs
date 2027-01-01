@@ -1389,7 +1389,7 @@ pub struct AerialFogSample {
     pub alpha: f32,
 }
 
-/// Closed-form exponential height-fog optical depth matching `aerial.core.glsl` and `lookAtmosphere.ts`.
+/// Closed-form exponential height-fog optical depth matching `aerial.core.glsl`.
 pub fn height_fog_optical_depth(
     dist: f32,
     cam_y: f32,

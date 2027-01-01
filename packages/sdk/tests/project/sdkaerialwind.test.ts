@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { WEATHER_TUNING } from '../../../library/sdk/spec/ambient';
-import { evalAerialFog } from '../../../library/sdk/spec/lookAtmosphere';
 import { SKY_SAMPLES } from '../../../library/sdk/three/core/worldAtmo';
 import {
   emitGlslCore,
@@ -229,17 +228,33 @@ registerTest(
     );
     assert.ok(Math.abs(east![3]! - west![3]!) > 1e-4, 'wind changes cloud opacity');
     assert.ok(lum(caveAir!) < lum(dryAir!) * 0.2);
+    // Each layer is uniform up to its reference height and thins exponentially above it.
+    const layers = [
+      { rho: 0.0024, k: 0.01, top: 0 },
+      { rho: 0.00036, k: 0.04, top: 11 }, // k is the mist's floor
+    ];
+    const fogAlpha = (d: number, cy: number, wy: number, steps: number): number => {
+      const ds = (d - 40) / steps;
+      let depth = 0;
+      for (let i = 0; i < steps; i++) {
+        const y = cy + ((wy - cy) * (40 + (i + 0.5) * ds)) / d;
+        for (const { rho, k, top } of layers)
+          depth += rho * Math.exp(-k * Math.max(y - top, 0)) * ds;
+      }
+      return 1 - Math.exp(-depth);
+    };
+    let stepError = 0;
     oracleRays.forEach(([cy, wy], ri) => {
       clearDists.forEach((d, di) => {
         const g = skyRows![oracleBase + ri * clearDists.length + di]!;
-        const ref = evalAerialFog(d, cy, wy, 0, 0.0024, 0.01, 11, 0.00036, [0.4, 0.5, 0.7], 1, 0);
-        const ok =
-          Math.abs(g[3]! - ref.alpha) <= 1e-4 &&
-          ref.inScatter.every((v, c) => Math.abs(g[c]! - v) <= 1e-4);
-        assert.ok(ok, `d=${d} y=${cy}->${wy} g=${g} ref=${ref.alpha}`);
-        if (d <= 40) assert.deepEqual([...g], [0, 0, 0, 0], `clear near air d=${d}`);
+        if (d <= 40) return assert.deepEqual([...g], [0, 0, 0, 0], `clear near air d=${d}`);
+        const ref = [0.4, 0.5, 0.7, fogAlpha(d, cy, wy, 1024)];
+        stepError = Math.max(stepError, Math.abs(ref[3]! - fogAlpha(d, cy, wy, 2048)));
+        const ok = ref.every((v, c) => Math.abs(g[c]! - v) <= 1e-4);
+        assert.ok(ok, `d=${d} y=${cy}->${wy} g=${g} ref=${ref}`);
       });
     });
+    assert.ok(stepError < 1e-6, `fog integral converges across the mist's kink: ${stepError}`);
 
     assert.deepEqual([floraRows![0]![0], floraRows![1]![0], floraRows![2]![0]], [1, 0.5, 0]);
     assert.deepEqual(floraRows![3]!.slice(0, 3), [0, 0, 0]);
