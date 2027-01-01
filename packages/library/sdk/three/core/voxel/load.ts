@@ -255,55 +255,56 @@ function stageVoxelCover(
   };
 }
 
+/** One tile's meshes and the table its plants stand by. `dropped` runs when the last owner goes. */
+function voxelTileEntry(tileBlocks: number, root: THREE.Group, dropped: () => void) {
+  const group = new THREE.Group(),
+    plants = new THREE.Group();
+  root.add(group, plants);
+  let held: Uint32Array | undefined;
+  // How far the table moves a plant, in blocks down and up.
+  let reach = [0, 0];
+  const entry = {
+    group,
+    plants,
+    feet: { value: voxelUnmoved },
+    owners: 0,
+    bound(geometry: THREE.BufferGeometry) {
+      const box = geometry.boundingBox!;
+      box.min.y = Math.min(box.min.y, reach[0]!);
+      box.max.y = Math.max(box.max.y, 16 + reach[1]!);
+      box.getBoundingSphere(geometry.boundingSphere!);
+    },
+    stand(table: Uint32Array | undefined) {
+      if (table === held) return;
+      if (held) this.feet.value.dispose();
+      held = table;
+      this.feet.value = table ? voxelFeet(table, tileBlocks) : voxelUnmoved;
+      reach = [0, 0];
+      for (const word of table ?? []) {
+        const moved = ((word >> 16) - ((((word << 16) >> 16) + 1) & ~1)) / 2;
+        reach = [Math.min(reach[0]!, moved), Math.max(reach[1]!, moved)];
+      }
+      for (const child of [...group.children, ...plants.children])
+        this.bound((child as THREE.Mesh).geometry);
+    },
+    release() {
+      if (--this.owners) return;
+      this.stand(undefined);
+      dropped();
+      group.removeFromParent();
+      plants.removeFromParent();
+    },
+  };
+  return entry;
+}
 interface VoxelGround {
   shown(): readonly RegionalTileRecord[];
   mountedOf(key: string): RegionalTileData | undefined;
 }
 function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
-  type Entry = ReturnType<VoxelMount['terrain']> & {
-    owners: number;
-    stand(table: Uint32Array | undefined): void;
-  };
-  const groups = new Map<string, Entry>();
+  const groups = new Map<string, ReturnType<typeof voxelTileEntry>>();
   const shown = new Set<string>();
   const feet = new Map<string, Uint32Array>();
-  const entryOf = (group: THREE.Group, plants: THREE.Group, key: string): Entry => {
-    let held: Uint32Array | undefined;
-    // How far the table moves a plant, in blocks down and up.
-    let reach = [0, 0];
-    return {
-      group,
-      plants,
-      feet: { value: voxelUnmoved },
-      owners: 0,
-      bound(geometry) {
-        const box = geometry.boundingBox!;
-        box.min.y = Math.min(box.min.y, reach[0]!);
-        box.max.y = Math.max(box.max.y, 16 + reach[1]!);
-        box.getBoundingSphere(geometry.boundingSphere!);
-      },
-      stand(table) {
-        if (table === held) return;
-        if (held) this.feet.value.dispose();
-        held = table;
-        this.feet.value = table ? voxelFeet(table, tileBlocks) : voxelUnmoved;
-        reach = [0, 0];
-        for (const word of table ?? []) {
-          const moved = ((word >> 16) - ((((word << 16) >> 16) + 1) & ~1)) / 2;
-          reach = [Math.min(reach[0]!, moved), Math.max(reach[1]!, moved)];
-        }
-        for (const child of [...group.children, ...plants.children])
-          this.bound((child as THREE.Mesh).geometry);
-      },
-      release() {
-        if (--this.owners) return;
-        this.stand(undefined);
-        groups.delete(key);
-        group.removeFromParent();
-        plants.removeFromParent();
-      },
-    };
-  };
   const terrain: VoxelMount['terrain'] = (at) => {
     const key = regionalTileKey(
       0,
@@ -312,11 +313,8 @@ function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
     );
     let entry = groups.get(key);
     if (!entry) {
-      const group = new THREE.Group(),
-        plants = new THREE.Group();
-      group.visible = shown.has(key);
-      root.add(group, plants);
-      entry = entryOf(group, plants, key);
+      entry = voxelTileEntry(tileBlocks, root, () => groups.delete(key));
+      entry.group.visible = shown.has(key);
       entry.stand(feet.get(key));
       groups.set(key, entry);
     }
@@ -427,10 +425,7 @@ async function loadRegionalVoxels(
   const { residents, sources, decks } = data;
   const { world, baseDigest: digest, generation } = spatial.revision;
   const { blockMeters: meters, tileBlocks } = source.index.header;
-  const plants = {
-    ...wind,
-    voxelFade: { value: new THREE.Vector2(...regionalPlantFade(reach)) },
-  };
+  const plants = { ...wind, voxelFade: { value: new THREE.Vector2(...regionalPlantFade(reach)) } };
   const current = () =>
     !signal.aborted && source.generation === digest && spatial.revision.generation === generation;
   checkVoxel(current());

@@ -569,9 +569,7 @@ class VoxelArena implements VoxelPageSink {
     private readonly faces: readonly VoxelFace[],
   ) {
     this.gl = mount.renderer.getContext() as WebGL2RenderingContext;
-    mount.signal.addEventListener('abort', () => this.lifetime.abort(), {
-      once: true,
-    });
+    mount.signal.addEventListener('abort', () => this.lifetime.abort(), { once: true });
   }
   set primary(view: VoxelPrimaryView | undefined) {
     this.mount.primary = view;
