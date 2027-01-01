@@ -5,7 +5,11 @@
  */
 import type { RegionalMaterialExtras } from '../../../../../../../../packages/library/sdk/spec/regionalIndex';
 import { blockForRole } from '../../../../../compiler/structure/tiles';
-import { resolveSurfaces, surfaceBinding } from '../../../../../compiler/surface/surfaces';
+import {
+  blockFaces,
+  resolveSurfaces,
+  surfaceBinding,
+} from '../../../../../compiler/surface/surfaces';
 import { surfaceOf, type SurfaceCatalog } from '../../../../../compiler/surface/surfaceLookup';
 import type { RegionalPlan, RegionalInput } from '../../../../../compiler/world/regional';
 import type { RecordRegistry } from '../../../../../project/stdlib/records';
@@ -30,23 +34,17 @@ interface SharedSurfaces {
   readonly kinds: readonly CellKind[];
 }
 
-interface SkinNames {
-  readonly top: string;
-  readonly side: string;
-}
-
-/** The surfaces of a layer's block: a surface names itself, a full block names the one it shows. */
-const skinNames = (
-  catalog: SurfaceCatalog,
-  records: RecordRegistry,
-  ref: WorldBlockRef,
-): SkinNames => {
+/** The faces of a layer's block. A surface stands for a block that declares nothing else. */
+const skinNames = (catalog: SurfaceCatalog, records: RecordRegistry, ref: WorldBlockRef) => {
   const target = { file: ref.path, id: ref.name, target: ref.path };
   const block = ref.schema === 'block' ? records.get('block', target) : undefined;
-  const name = block
-    ? surfaceBinding(records, block, block.value.surface)
-    : records.binding(records.get('surface', target));
-  return { top: name, side: surfaceOf(catalog, name).value.side ?? name };
+  if (!block)
+    return blockFaces(catalog, { surface: records.binding(records.get('surface', target)) });
+  const { surface, top = surface } = block.value;
+  return blockFaces(catalog, {
+    surface: surfaceBinding(records, block, surface),
+    top: surfaceBinding(records, block, top),
+  });
 };
 
 /** The ground, which shows the terrain array of the header, and the water of every body. */
@@ -112,7 +110,7 @@ export const shareSurfaces = (
   const skins = plan.surfaces.map((surface) =>
     surface.layers.map(({ block }) => skinNames(catalog, records, block)),
   );
-  const named = skins.flat().flatMap(({ top, side }) => [top, side]);
+  const named = skins.flat().flatMap(({ top, side, under = side }) => [top, side, under]);
   const registry = buildSurfaceRegistry(catalog, [bridge, lamp, ...named]);
   const table = sourceTable(catalog);
   const layerOf = (name: string): number => registry.remap(table.index(name));
@@ -133,6 +131,9 @@ export const shareSurfaces = (
       extent: 0,
     };
   });
+  const under = registry.records.map((_, layer) => layer);
+  for (const faces of skins.flat())
+    if (faces.under) under[layerOf(faces.side)] = layerOf(faces.under);
   const ids = plan.surfaces.map((surface) => surface.id);
   const roles = plan.ground.domain.surfaceOf;
   const { plants, tiles } = plantLayers(input, plan, catalog, records, registry.records.length);
@@ -141,6 +142,7 @@ export const shareSurfaces = (
     skins: skins.map((layers) =>
       layers.map(({ top, side }) => ({ top: layerOf(top), side: layerOf(side) })),
     ),
+    under,
     ids,
   };
   return {
@@ -148,7 +150,7 @@ export const shareSurfaces = (
     kinds,
     ground,
     layers: {
-      rock: ground.skins[roles.rock]![0]!.side,
+      rock: under[ground.skins[roles.rock]![0]!.side]!,
       bridge: layerOf(bridge),
       lamp: layerOf(lamp),
     },

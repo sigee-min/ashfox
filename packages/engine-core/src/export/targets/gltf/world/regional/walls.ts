@@ -105,11 +105,11 @@ const coverOf = (columns: Columns, at: number): Range | null => {
 };
 
 /** The upright surface of a column from the floor up: rock, soil and lip, then what covers it. */
-const bandsOf = (mesh: TileMesh, columns: Columns, at: number, steps: boolean): Band[] => {
+const bandsOf = (mesh: TileMesh, columns: Columns, at: number): Band[] => {
   const { cell } = mesh.spec;
   const bands: Band[] = [];
   eachSkin(columns, at, (floorTick, ground, skin) => {
-    const lip = ground - LIP_TICKS * (steps ? cell : 1);
+    const lip = ground - LIP_TICKS;
     const soil = lip - skin.soilDepth;
     let high = soil,
       layer = skin.rock;
@@ -124,8 +124,8 @@ const bandsOf = (mesh: TileMesh, columns: Columns, at: number, steps: boolean): 
       {
         low: Math.max(floorTick, lip),
         high: ground,
-        layer: steps ? skin.surface : skin.lip,
-        top: steps || Number.isInteger((ground * mesh.spec.blockMeters) / 2) ? undefined : ground,
+        layer: skin.lip,
+        top: Number.isInteger((ground * mesh.spec.blockMeters) / 2) ? undefined : ground,
       },
     );
   });
@@ -177,15 +177,7 @@ const sideOf = (mesh: TileMesh, columns: Columns, x: number, z: number, side: Si
   const deck: number[] = [];
   const shown: number[] = [];
   const under: number[] = [];
-  // Surface-only rises can collapse into one drop. Keep an isolated
-  // half-step's lip, and never stretch the surface through a real cliff.
-  const steps =
-    inside &&
-    !contact &&
-    columns.surface[at] !== columns.lip[at] &&
-    !((columns.flags[at]! | columns.flags[next]!) & (COLUMN_FLAG.steep | COLUMN_FLAG.paved)) &&
-    columns.ground[at]! - foot > 1;
-  for (const band of bandsOf(mesh, columns, at, steps)) {
+  for (const band of bandsOf(mesh, columns, at)) {
     const seen = uncovered(band, beside);
     const target = contact && band.deck ? deck : shown;
     for (const { low, high } of seen) {

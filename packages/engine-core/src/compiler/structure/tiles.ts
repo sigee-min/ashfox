@@ -20,7 +20,7 @@ import {
   type SurfaceCatalog,
   type WorldSurface,
 } from '../surface/surfaceLookup';
-import { resolveSurfaces, surfaceBinding } from '../surface/surfaces';
+import { blockFaces, resolveSurfaces, surfaceBinding } from '../surface/surfaces';
 import type {
   ResolvedBlock,
   BlockCatalog,
@@ -93,6 +93,7 @@ const EMPTY_DESCRIPTOR: BlockDescriptor = Object.freeze({
   bottom: '',
   side: '',
   front: '',
+  capped: false,
   paneGlow: '',
   passable: true,
   climbable: false,
@@ -143,14 +144,6 @@ const doorPartsOf = (v: Definition): DoorParts | null =>
       }
     : null;
 
-const surfaceFacesOf = (v: Definition, lit: boolean) => ({
-  top: v.top ?? v.surface,
-  bottom: v.bottom ?? v.surface,
-  side: v.surface,
-  front: lit ? v.lit_front! : (v.front ?? v.surface),
-  paneGlow: v.window ?? v.surface,
-});
-
 const FULL_BODY: NonNullable<BlockDescriptor['collision']> = [
   { from: [0, 0, 0], to: [16, 16, 16] },
 ];
@@ -191,7 +184,7 @@ const furnitureBody = (
 };
 
 const descriptorFor = (
-  { value: v, contact, boundary, litEmission }: ResolvedBlock,
+  { value: v, contact, boundary, litEmission, faces }: ResolvedBlock,
   state: BlockState,
 ): BlockDescriptor => {
   const has = (key: string) => v.tags.includes(key);
@@ -223,7 +216,12 @@ const descriptorFor = (
     framing: has('framing'),
     glazed: has('glazed'),
     pillar: v.pillar,
-    ...surfaceFacesOf(v, lit),
+    top: faces.top,
+    bottom: faces.bottom,
+    side: faces.side,
+    front: lit ? v.lit_front! : (v.front ?? faces.side),
+    capped: faces.under !== undefined,
+    paneGlow: v.window ?? v.surface,
     passable,
     collision: state.collision ?? body,
     climbable: !state.collision && v.climbable,
@@ -596,6 +594,7 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
       contact: surface.contact,
       boundary,
       litEmission,
+      faces: blockFaces(catalog, bound),
       value: { ...bound, emissive },
     });
   }

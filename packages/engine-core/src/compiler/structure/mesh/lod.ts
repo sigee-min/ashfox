@@ -19,7 +19,13 @@ import {
 import { computeFaceShade, type MutableFaceShadeInfo } from './lightBake';
 import { type LocalBoxSpec, slabBoxSpec } from './shapes';
 import { packStructureBatches } from './atlasPack';
-import { isBoxBoundaryOccluded, isOpaqueCube, writeSliceBounds, type P3 } from './greedyMask';
+import {
+  isBoxBoundaryOccluded,
+  isOpaqueCube,
+  shownFace,
+  writeSliceBounds,
+  type P3,
+} from './greedyMask';
 import type { CompiledModel } from '../../../model/compiled';
 import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import type { TextureAsset } from '../../../model/texture';
@@ -225,7 +231,8 @@ const pushLodQuad = (ctx: LodCtx, b: BatchDraft, dir: CubeFaceDirection, flip: b
   if (ctx.horizon) b.uvs.truncate(prev);
 };
 
-const resolveKeyId = (ctx: LodCtx, vox: number, dir: CubeFaceDirection, dirIdx: number): number => {
+const resolveKeyId = (ctx: LodCtx, vox: number, dirIdx: number): number => {
+  const dir = DIRS6[dirIdx]!;
   const slot = vox * 6 + dirIdx;
   const cached = ctx.voxDirKey[slot]!;
   if (cached !== 0) return cached;
@@ -309,7 +316,9 @@ const fillSlice = (
         const idx = rowIdx + u * uS;
         const vox = readCell(voxels, idx);
         const k =
-          vox > 0 && (tags.get(idx) ?? null) === null ? resolveKeyId(ctx, vox, dir, dirIdx) : 0;
+          vox > 0 && (tags.get(idx) ?? null) === null
+            ? resolveKeyId(ctx, vox, shownFace(ctx.grid, descs, vox, dirIdx, ...pos))
+            : 0;
         const slab = ctx.slabs[k];
         const ok = slab
           ? visibleSlabFace(ctx, slab, vox, dir)

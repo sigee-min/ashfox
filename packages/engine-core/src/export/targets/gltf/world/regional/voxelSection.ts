@@ -1,6 +1,9 @@
 import type { RegionalVoxelDirectory as Directory } from '../../../../../../../library/sdk/spec/regionalIndex';
 import { sha256ByteDigest } from '../../../../../provenance/digest';
 
+/** UV word of a side that overhangs: under an opaque cube it shows the bottom face instead. */
+export const VOXEL_CAPPED = 2;
+
 type Point = readonly [number, number, number];
 type Face = readonly [number, number, number];
 export interface CellBox {
@@ -79,14 +82,14 @@ function compareBox(a: CellBox, b: CellBox) {
   return 0;
 }
 
-function encodeGrid(grid: Grid, fractions: number[], place: string) {
+function encodeGrid(grid: Grid, fractions: number[], place: string, lead: CellState[]) {
   const faces = facePalette();
   const slots = new Map<CellBox, number[]>();
   const states = dictionary<CellState>();
   const indices = new Map<CellState, number>();
   const bytes = new Uint8Array(512 + 4096 * 2);
   const view = new DataView(bytes.buffer);
-  grid.cells.forEach((state, i) => {
+  const stateId = (state: CellState) => {
     let id = indices.get(state);
     if (id === undefined) {
       state.boxes.sort(compareBox);
@@ -98,8 +101,12 @@ function encodeGrid(grid: Grid, fractions: number[], place: string) {
           box.faces.map((face, side) => faces.slot(face, box.closed?.[side])),
         );
     }
+    return id;
+  };
+  lead.forEach(stateId);
+  grid.cells.forEach((state, i) => {
     bytes[i >> 3] = bytes[i >> 3]! | (1 << (i & 7));
-    view.setUint16(512 + i * 2, id, true);
+    view.setUint16(512 + i * 2, stateId(state), true);
   });
   const count = states.rows.reduce((n, s) => n + s.boxes.length, 0);
   if (
@@ -216,7 +223,13 @@ export function voxelSection(place: string) {
   }
   function finish(
     lightPage: (at: Point) => Uint8Array,
-    metadata: Pick<Directory, 'blocks' | 'originY' | 'size' | 'placements' | 'supportLoss'>,
+    {
+      lead = [],
+      ...metadata
+    }: Pick<Directory, 'blocks' | 'originY' | 'size' | 'placements' | 'supportLoss'> & {
+      /** States the first palette opens with, whether or not a cell holds them. */
+      lead?: CellState[];
+    },
     pages: () => Iterable<Grid> = () => grids.values(),
   ) {
     // All ground leaves share the world tick lattice, even across unloaded borders.
@@ -225,7 +238,8 @@ export function voxelSection(place: string) {
     // so a remote leaf needs only one contiguous palette read.
     const shared = new Set(slices.keys());
     const bricks = Array.from(pages(), (grid) => {
-      const { palette, bytes, solid } = encodeGrid(grid, fractions, place);
+      // The first brick takes them all.
+      const { palette, bytes, solid } = encodeGrid(grid, fractions, place, lead.splice(0));
       const id = slice(palette);
       shared.add(id);
       return {

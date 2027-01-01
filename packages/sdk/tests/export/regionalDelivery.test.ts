@@ -824,6 +824,12 @@ const checkCrowns = async (): Promise<void> => {
             const slot = word();
             const [material, uv, rule] = faces[slot]!;
             const open = materials[material!]!;
+            if (open.block === 'structure:grass_block') {
+              // Grass on top, soil below, and sides that turn to soil under another block.
+              const face = ['GrassTopSurface', 'DirtSurface', 'GrassSideSurface'];
+              const shown = side === 3 ? 0 : side === 2 ? 1 : 2;
+              assert.deepEqual([open.surface, uv], [face[shown], shown === 2 ? 2 : 0]);
+            }
             if (!open.block.includes('Bush')) {
               assert.equal(rule, 0);
               continue;

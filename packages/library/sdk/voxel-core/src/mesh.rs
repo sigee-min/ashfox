@@ -577,7 +577,8 @@ impl Mesher {
                 candidates &= candidates - 1;
                 let i = w * 64 + bit as usize;
                 if exposed & (1 << bit) != 0 {
-                    self.keys[i] = brick.at(i).expect("occupied").boxes[0].faces[d.face];
+                    let state = brick.at(i).expect("occupied");
+                    self.keys[i] = state.boxes[0].faces[shown(brick, neighbors, state, d, i)];
                     *word |= 1 << bit;
                 } else if let Some(key) = self.cell(brick, neighbors, d, i)? {
                     self.keys[i] = key;
@@ -640,7 +641,7 @@ impl Mesher {
             };
             let plane = if d.high { b.high } else { b.low }[d.axis];
             let outer = plane == if d.high { 64 } else { 0 };
-            let mut key = b.faces[d.face];
+            let mut key = b.faces[shown(brick, neighbors, own.state, d, i)];
             if own.state.crown {
                 if other.as_ref().is_some_and(|s| s.state.crown) {
                     continue;
@@ -798,6 +799,26 @@ impl Mesher {
             }
         }
         Ok(())
+    }
+}
+
+/// The face a cuboid shows in a direction, against the live cell above.
+fn shown(
+    brick: &Brick,
+    neighbors: &[Option<&Brick>; 6],
+    state: &State,
+    d: Direction,
+    i: usize,
+) -> usize {
+    if !state.capped || d.axis == 1 {
+        return d.face;
+    }
+    let (border, j) = Direction::new(3).neighbor(i);
+    let above = if border { neighbors[3] } else { Some(brick) };
+    if above.and_then(|b| b.at(j)).is_some_and(|s| s.opaque) {
+        2
+    } else {
+        d.face
     }
 }
 

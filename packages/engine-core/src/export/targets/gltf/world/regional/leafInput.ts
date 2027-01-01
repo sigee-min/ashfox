@@ -85,7 +85,7 @@ const objectPlacement = (object: PlacedObject, context: RegionalContext): Placem
 };
 
 const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): void => {
-  const { skins } = context.ground;
+  const { skins, under } = context.ground;
   const planned = tile.columns;
   function layers(choice: GroundChoice) {
     const { surface: surfaceId, soilId: soil, rockId: rock, soilDepth, layer } = choice;
@@ -94,15 +94,15 @@ const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): v
       beds: choice.beds?.map(({ high, rockId, rock }) => ({
         high,
         rockId,
-        rock: skins[rockId]![rock]!.side,
+        rock: under[skins[rockId]![rock]!.side]!,
       })),
       surfaceId,
       surface: top.top,
       lip: top.side,
       soilId: soil,
-      soil: skins[soil]![choice.soil]!.side,
+      soil: under[skins[soil]![choice.soil]!.side]!,
       rockId: rock,
-      rock: skins[rock]![choice.rock]!.side,
+      rock: under[skins[rock]![choice.rock]!.side]!,
       soilDepth,
     };
   }
@@ -155,21 +155,23 @@ const fillFoundation = (
   const high = supportedTop(tile, at, context.floorTick);
   if (high <= low || high > y) return;
   const id = context.ground.ids.indexOf(face.paving);
-  const { top, side } = context.ground.skins[id]![face.material]!;
+  const { skins, under } = context.ground;
+  const { top, side } = skins[id]![face.material]!;
+  columns.lip[at] = under[columns.lip[at]!]!;
   columns.strata.set(at, { ...columns.strata.get(at), fill: { low, high, id, top, side } });
 };
 
 /** Constructed cells: what counts as street or walk further up, and the decks of bridges. */
 const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): void => {
   const { minX, minZ } = tile.terrain;
-  const { skins, ids } = context.ground;
+  const { skins, ids, under } = context.ground;
   const facing = (at: number, face: NonNullable<RegionalTile['ground'][number]['face']>) => {
     const id = ids.indexOf(face.paving);
     columns.soilId[at] = id;
     columns.rockId[at] = id;
     const side = skins[id]![face.material]!.side;
-    columns.soil[at] = side;
-    columns.rock[at] = side;
+    columns.soil[at] = under[side]!;
+    columns.rock[at] = under[side]!;
     return side;
   };
   // Bound paving and quay faces take priority over a bearing surface.
@@ -180,7 +182,7 @@ const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): 
     if (cell.surface === 'bridge' || cell.paving === undefined) continue;
     built.add(at);
     columns.soilId[at] = columns.surfaceId[at]!;
-    columns.soil[at] = columns.lip[at]!;
+    columns.soil[at] = under[columns.lip[at]!]!;
   }
   for (const cell of tile.contacts) {
     if (!cell.face) continue;

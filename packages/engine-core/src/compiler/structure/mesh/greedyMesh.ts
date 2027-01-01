@@ -24,6 +24,7 @@ import {
   sliceScratch,
   samePerpNeighbors,
   shiftInstanceOriginY,
+  shownFace,
   type SliceDims,
   sliceDimsFor,
   sliceRowStart,
@@ -228,7 +229,8 @@ const fillSliceRow = (
       g.shadeScratch,
     );
     const cellIdx = rowBase + u;
-    const tileIdx = g.tiles.stateDirTileIdx[voxel * 6 + dirIdx]!;
+    const tileIdx =
+      g.tiles.stateDirTileIdx[voxel * 6 + shownFace(grid, descriptors, voxel, dirIdx, x, y, z)]!;
     // A negative key keeps this emitter's faces local to its voxel. Ordinary keys
     // match AO exactly and limit sky variation to 31/255 across the interpolated span.
     slice.keys[cellIdx] = emitter ? ~vIdx : (shade.aoCode << 3) | (shade.skyByte >>> 5);

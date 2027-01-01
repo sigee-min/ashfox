@@ -2,7 +2,13 @@ import { sha256Digest } from '../../../../../provenance/digest';
 import { windowAt, type LocalVolume } from './volume';
 import { rockAt, skinAt, columnAt, groundBand, turned } from './columns';
 import type { ColumnSkin, Columns, LeafInput, Placement, RegionalContext } from './types';
-import { installedState, voxelSection, type CellState, type CellBox } from './voxelSection';
+import {
+  installedState,
+  VOXEL_CAPPED,
+  voxelSection,
+  type CellState,
+  type CellBox,
+} from './voxelSection';
 
 function transform(p: Placement, originY: number) {
   const record = new Uint8Array(21);
@@ -22,7 +28,8 @@ function transform(p: Placement, originY: number) {
 
 function terrainStates(section: ReturnType<typeof voxelSection>, context: RegionalContext) {
   const states = new Map<number, CellState>();
-  const face = (layer: number, block: string) => {
+  const { ids, skins, under } = context.ground;
+  const face = (layer: number, block: string, uv = 0) => {
     const { albedo } = context.cells;
     const i = layer * 3;
     const material = section.material({
@@ -30,17 +37,26 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
       layer,
       albedo: [albedo[i]!, albedo[i + 1]!, albedo[i + 2]!],
     });
-    return [material, 0, 0] as const;
+    return [material, uv, 0] as const;
   };
   const transmission = section.transmission(0);
-  return (skin: ColumnSkin, floor: number, height: number, y: number) => {
+  const named = new Set<number>();
+  const at = (skin: ColumnSkin, floor: number, height: number, y: number) => {
     const low = Math.max(floor - 2 * y, 0);
     const high = Math.min(height - 2 * y, 2);
-    const { layer: bottom, owner: lower } = groundBand(skin, height, 2 * y + low);
-    const { layer: upper, owner } = groundBand(skin, height, 2 * y + high - 1);
-    const top = 2 * y + high === height ? skin.surface : upper;
+    const cap = 2 * y + high === height;
+    const band = (tick: number) => {
+      const { layer, owner } = groundBand(skin, height, tick);
+      named.add(owner);
+      return { layer: cap ? layer : under[layer]!, owner };
+    };
+    const { layer: bottom, owner: lower } = band(2 * y + low);
+    const { layer: upper, owner } = band(2 * y + high - 1);
+    const top = cap ? skin.surface : upper;
     const underside =
-      2 * y + low === floor && floor !== context.floorTick ? rockAt(skin, floor).rock : bottom;
+      2 * y + low === floor && floor !== context.floorTick
+        ? rockAt(skin, floor).rock
+        : under[bottom]!;
     // A half-block boundary may put native ground and fill in the same voxel.
     const lowerOwner = skin.native ? lower : owner;
     const owners = owner + 256 * lowerOwner;
@@ -50,9 +66,13 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
       8 * (bottom + 256 * (upper + 256 * (top + 256 * (underside + 256 * owners))));
     const seen = states.get(key);
     if (seen) return seen;
-    const block = context.ground.ids[owner]!;
+    const block = ids[owner]!;
     const box = (lo: number, hi: number, side: number): CellBox => {
-      const wall = face(side, lo === low ? context.ground.ids[lowerOwner]! : block);
+      const wall = face(
+        side,
+        lo === low ? ids[lowerOwner]! : block,
+        side === under[side] ? 0 : VOXEL_CAPPED,
+      );
       return {
         low: [0, lo / 2, 0],
         high: [1, hi / 2, 1],
@@ -75,6 +95,14 @@ function terrainStates(section: ReturnType<typeof voxelSection>, context: Region
     states.set(key, state);
     return state;
   };
+  /** A whole exposed block for each name, which a placement takes before any buried one. */
+  const whole = () =>
+    [...named].map((id) => {
+      const { top, side } = skins[id]![0]!;
+      const soil = { soil: side, soilId: id, rock: side, rockId: id, soilDepth: 0 };
+      return at({ surface: top, surfaceId: id, lip: side, ...soil }, -2, 2, 0);
+    });
+  return { at, whole };
 }
 
 function installPlants(
@@ -150,7 +178,7 @@ export function voxelTerrain(
   const { side } = view;
 
   const section = voxelSection(`tile ${tx},${tz}`);
-  const state = terrainStates(section, context);
+  const states = terrainStates(section, context);
   // Equal vertical profiles share a stack within this tile. Resolve cells in
   // traversal order so the first occurrence still assigns each palette entry.
   const stacks = new Map<string, CellState[]>();
@@ -169,7 +197,7 @@ export function voxelTerrain(
           Math.floor(floor / 2),
           Math.ceil(height / 2),
           stack,
-          (y) => state(skin, floor, height, y),
+          (y) => states.at(skin, floor, height, y),
         );
       }
     }
@@ -186,5 +214,6 @@ export function voxelTerrain(
     ...(blocks.size && { blocks: [...blocks.keys()] }),
     placements,
     supportLoss: { prop: 'detach', actor: 'release' },
+    lead: states.whole(),
   });
 }

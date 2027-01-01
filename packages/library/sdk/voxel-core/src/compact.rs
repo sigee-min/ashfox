@@ -72,6 +72,7 @@ fn intern(out: &mut Palette, p: &Palette, s: &State, crown: bool) -> Result<u16,
     }
     if let Some(i) = out.states.iter().position(|o| {
         o.crown == crown
+            && o.capped == s.capped
             && o.collision == s.collision
             && o.transmission == s.transmission
             && o.boxes == boxes
@@ -81,6 +82,7 @@ fn intern(out: &mut Palette, p: &Palette, s: &State, crown: bool) -> Result<u16,
     out.states.push(State {
         boxes,
         crown,
+        capped: s.capped,
         collision: s.collision,
         transmission: s.transmission,
         opaque: s.opaque,

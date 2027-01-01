@@ -22,7 +22,7 @@ import {
 } from '../../../../../compiler/world/regions';
 import { packColumns } from './columns';
 import { sliceOf, type TileSlice } from './leafInput';
-import { COLUMN_FLAG, LIP_TICKS, type RegionalContext, type RegionalJob } from './types';
+import { type RegionalContext, type RegionalJob } from './types';
 
 /** Whether the tile `(level, x, z)` covers a finest tile of the authored bounds. */
 export const inBounds = (bounds: TileRange, level: number, x: number, z: number): boolean => {
@@ -79,13 +79,6 @@ export const exteriorOf = (plan: RegionalPlan, context: RegionalContext) => {
     const ground = sample(tx * span, tz * span, stride, plan.ground.shoreBlocks, column);
     const seen = level ? seenFrom(plan, column) : plan;
     const tile = sliceOf(exteriorTile(seen, ground), context);
-    // Beyond the leaves the sampler already measures padded slope in ticks per block.
-    if (level) {
-      const { flags } = tile.columns;
-      ground.slope.forEach((slope, at) => {
-        if (slope > LIP_TICKS) flags[at] = flags[at]! | COLUMN_FLAG.steep;
-      });
-    }
     return { ...tile, bare: true };
   };
   // A parent has no neighbouring reductions. Sample the same world-space terrain

@@ -1196,6 +1196,24 @@ structure jamb_cut {
     const [a, b, bare] = [s(true), s(true), s(false)].map((m) => u(m));
     const tc = (r: StructureProduct) =>
       r.lodLevels!.lod1.batches.reduce((n, t) => n + t.indices.length / 3, 0);
+    // A stack of grass keeps one fringe, and a block on top takes that away as well.
+    for (const cap of ['grass_block', 'cobblestone']) {
+      const stack = `ashfox 1 structure s { size = (1b,4b,1b); palette { g = grass_block; c = ${cap}; }
+        box { from = (0b,0b,0b); to = (0b,2b,0b); block = g; } set { at = (0b,3b,0b); block = c; } }`;
+      const { positions, normals, uvs } = u(stack).bakedMesh.batches[0]!;
+      // The middle of a quad's texture names its tile. Faces with one tile as the underside are soil.
+      const quads = Array.from({ length: positions.length / 12 }, (_, q) => {
+        const [x, y] = [0, 1].map((k) => [0, 2, 4, 6].reduce((n, i) => n + uvs[8 * q + i + k]!, 0));
+        const low = Math.min(...[1, 4, 7, 10].map((i) => positions[12 * q + i]!));
+        return { up: normals[12 * q + 1]!, low, tile: `${x!.toFixed(4)},${y!.toFixed(4)}` };
+      });
+      const soil = quads.find(({ up }) => up < 0)!.tile;
+      const sides = quads.filter(({ up, tile }) => !up && tile === soil);
+      assert.deepEqual(
+        sides.map(({ low }) => low).sort(),
+        [0, 1, 2].flatMap((y) => [y, y, y, y]),
+      );
+    }
     const n = a.playableMeta.navigation;
     assert.deepEqual(a.playableMeta.bounds, b.playableMeta.bounds);
     const stepped = buildStructureGlbBytes(a);

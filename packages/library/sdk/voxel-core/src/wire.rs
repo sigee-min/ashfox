@@ -84,6 +84,8 @@ impl Face {
     /// A resident crossed row also names its support material, plus one, above
     /// the low byte.
     pub const CROSSED: u32 = 64;
+    /// Wire only: a side that overhangs the bottom face.
+    const CAPPED: u32 = 2;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +127,8 @@ pub struct State {
     pub(crate) boxes: Vec<Cuboid>,
     pub(crate) opaque: bool,
     pub(crate) crown: bool,
+    /// Under an opaque cube the sides show the bottom face.
+    pub(crate) capped: bool,
     pub(crate) covered: bool,
 }
 
@@ -147,6 +151,7 @@ impl State {
                 boxes: Vec::new(),
                 opaque: false,
                 crown: false,
+                capped: false,
                 covered: false,
             });
         }
@@ -180,6 +185,7 @@ impl State {
             boxes,
             opaque,
             crown: false,
+            capped: opaque && faces[b.faces[0] as usize].uv == Face::CAPPED,
             covered,
         })
     }
@@ -263,6 +269,9 @@ impl Palette {
             states.push(State::read(&mut r, count, &faces)?);
         }
         r.finish()?;
+        for f in faces.iter_mut().filter(|f| f.uv == Face::CAPPED) {
+            f.uv = 0;
+        }
         Ok(Self {
             fractions,
             faces,
