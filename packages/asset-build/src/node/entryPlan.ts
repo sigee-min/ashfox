@@ -1,19 +1,17 @@
 import { SoundError } from '@ashfox/audio-core';
 import {
   SoundWorkspaceBudget,
-  DEFAULT_WORKSPACE_LIMITS,
+  analyzeModularityFile,
   createBuildModuleGraph,
   compileImpactModule,
   workspaceTarget,
   type BuildModuleGraph,
-  checkWorkspaceModularity,
+  modularityFailure,
   computeDirectoryBuildIdentity,
   readDirectoryWorkspace,
   resolveSettings,
   type AshfoxSettings,
   type AshfoxSettingsOverride,
-  isLibraryLogicalPath,
-  summarizeSourceModularity,
   supportsDeliveryFormat,
   type DirectoryFile,
   type GameAssetPack,
@@ -21,7 +19,6 @@ import {
   type HookSchemaDecl,
   type ModelDamageStateMeta,
   type SdkTarget,
-  type SourceModularitySummary,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
@@ -36,6 +33,7 @@ import {
   assertAllSourcesReachable,
   assertWorkspaceLayout,
   entrySelectorKey,
+  indexFiles,
   loadSourceMetadata,
   requireEntryClosure,
   requireWorkspaceEntries,
@@ -46,45 +44,6 @@ import {
   type NativeSourceMetadata,
 } from './planLayout';
 import { prepareNodeSound, validPreparedSound, type PreparedNodeSound } from './soundPlan';
-
-const MODULARITY_CACHE = 'mod-v4';
-
-const checkModularityIncremental = (
-  files: readonly DirectoryFile[],
-  fileHashByPath: ReadonlyMap<string, string>,
-  cache: DiskCacheContext,
-): boolean => {
-  if (!cache.enabled) return false;
-  const indexKey = `${MODULARITY_CACHE}-files-${cache.fingerprint}`;
-  const cached = readCacheJson(cache, indexKey, cacheJson.modularityIndex) ?? {};
-  const nextIndex: Record<string, SourceModularitySummary> = {};
-  const seenBlocks = new Map<string, string>();
-  let dirty = false;
-  let potentialError = false;
-  for (const file of files) {
-    const fileKey = digest(
-      `${file.path}\u0000${fileHashByPath.get(file.path) ?? digest(file.source)}`,
-    );
-    let summary = Object.hasOwn(cached, fileKey) ? cached[fileKey] : undefined;
-    if (!summary) {
-      summary = summarizeSourceModularity(file.source);
-      dirty = true;
-    }
-    nextIndex[fileKey] = summary;
-    if (summary.inlineSchema) potentialError = true;
-    const isLibrary = isLibraryLogicalPath(file.path);
-    for (const block of summary.blocks) {
-      const prev = seenBlocks.get(block);
-      if (!prev) seenBlocks.set(block, file.path);
-      else if (prev !== file.path && (!isLibrary || !isLibraryLogicalPath(prev)))
-        potentialError = true;
-    }
-  }
-  if (dirty || Object.keys(cached).length !== Object.keys(nextIndex).length) {
-    writeCacheJson(cache, indexKey, nextIndex);
-  }
-  return !potentialError;
-};
 
 export interface PlannedEntry {
   readonly modules: BuildModuleGraph;
@@ -341,28 +300,17 @@ const computeFilesDigest = (
     ),
   );
 
+/** The core guard owns the verdict; Node keeps its success for one exact source set. */
 const assertModularityCached = (
   files: readonly DirectoryFile[],
-  fileHashByPath: ReadonlyMap<string, string>,
   filesDigest: string,
   cache: DiskCacheContext,
 ): void => {
-  const key = `${MODULARITY_CACHE}-${filesDigest}-${cache.fingerprint}`;
-  if (readCacheJson(cache, key, cacheShape.success)?.ok) return;
-  if (!checkModularityIncremental(files, fileHashByPath, cache)) {
-    const result = checkWorkspaceModularity(files);
-    const errors = result.diagnostics
-      .filter((d) => d.severity === 'error')
-      .slice(0, DEFAULT_WORKSPACE_LIMITS.maxDiagnostics)
-      .map((d) => ({
-        code: d.code,
-        file: d.file,
-        message: d.message,
-        ...(d.hint !== undefined ? { hint: d.hint } : {}),
-        location: { file: d.file, line: d.span.start.line, column: d.span.start.column },
-      }));
-    if (errors.length) throw failureFromDiagnostics(errors);
-  }
+  const key = `mod-v5-${filesDigest}-${cache.fingerprint}`;
+  if (readCacheJson(cache, key, cacheShape.success)) return;
+  const facts = indexFiles(files, cache, 'facts', cacheJson.fileFacts, analyzeModularityFile);
+  const failure = modularityFailure(files, [...facts.values()]);
+  if (failure) throw failureFromDiagnostics(failure.diagnostics);
   writeCacheJson(cache, key, { ok: true });
 };
 
@@ -396,7 +344,7 @@ export const planWorkspaceExecution = (
   const filesByPath = validateDeclaredSnapshotFiles(config, files);
   const fileHashByPath = new Map(files.map((f) => [f.path, digest(f.source)]));
   const filesDigest = computeFilesDigest(files, fileHashByPath);
-  assertModularityCached(files, fileHashByPath, filesDigest, cache);
+  assertModularityCached(files, filesDigest, cache);
   const rawEntries = requireWorkspaceEntries(config);
   const modules = createBuildModuleGraph(filesByPath, filesByPath.packages!);
   const metaByPath = loadSourceMetadata(files, cache, modules.inspect);

@@ -29,6 +29,7 @@ import { BuildFailure, type Snapshot, type DiskCacheContext } from '../bundle/co
 import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import { cacheJson } from './cacheSchema';
+import type { Guard } from './cacheShape';
 import { createDiskCache, readCacheJson, writeCacheJson, type NodeBuildOptions } from './diskCache';
 import { loadLibraryCatalog } from './stdlib';
 
@@ -54,9 +55,35 @@ export const resolveBuildOptions = (
 };
 
 /**
- * Per-file source metadata, indexed by content key. The index is rebuilt from the current
+ * Immutable per-file results, indexed by content key. The index is rebuilt from the current
  * snapshot's keys only, so it stays bounded by the workspace instead of growing per edit.
  */
+export const indexFiles = <T>(
+  files: readonly DirectoryFile[],
+  cache: DiskCacheContext | undefined,
+  name: string,
+  valid: Guard<Record<string, T>>,
+  compute: (file: DirectoryFile) => T | undefined,
+): ReadonlyMap<string, T> => {
+  const indexKey = `${name}-${cache?.fingerprint}`;
+  const cached = (cache && readCacheJson(cache, indexKey, valid)) ?? {};
+  const nextIndex: Record<string, T> = {};
+  const values = new Map<string, T>();
+  let dirty = false;
+  for (const file of files) {
+    const fileKey = cache?.enabled ? digest(`${file.path}\u0000${file.source}`) : file.path;
+    const hit = Object.hasOwn(cached, fileKey) ? cached[fileKey] : undefined;
+    const value = hit ?? compute(file);
+    if (value === undefined) continue;
+    dirty ||= hit === undefined;
+    nextIndex[fileKey] = value;
+    values.set(file.path, value);
+  }
+  dirty ||= Object.keys(cached).length !== values.size;
+  if (dirty && cache) writeCacheJson(cache, indexKey, nextIndex);
+  return values;
+};
+
 const inspectFile = (
   file: DirectoryFile,
   errors: SourceFailure[],
@@ -76,29 +103,12 @@ export const loadSourceMetadata = (
   cache?: DiskCacheContext,
   inspect = inspectNativeSource,
 ): ReadonlyMap<string, NativeSourceMetadata> => {
-  const indexKey = cache ? `meta-${cache.fingerprint}` : '';
-  const cached = cache?.enabled
-    ? (readCacheJson(cache, indexKey, cacheJson.sourceMetadata) ?? {})
-    : {};
-  const nextIndex: Record<string, NativeSourceMetadata> = {};
-  const result = new Map<string, NativeSourceMetadata>();
   const errors: SourceFailure[] = [];
-  let dirty = false;
-  for (const file of files) {
-    const fileKey = digest(`${file.path}\u0000${file.source}`);
-    let meta = Object.hasOwn(cached, fileKey) ? cached[fileKey] : undefined;
-    if (!meta) {
-      meta = inspectFile(file, errors, inspect);
-      if (!meta) continue;
-      dirty = true;
-    }
-    nextIndex[fileKey] = meta;
-    result.set(file.path, meta);
-  }
+  const metadata = indexFiles(files, cache, 'meta', cacheJson.sourceMetadata, (file) =>
+    inspectFile(file, errors, inspect),
+  );
   if (errors.length) throw failureFromDiagnostics(errors);
-  dirty ||= Object.keys(cached).length !== Object.keys(nextIndex).length;
-  if (dirty && cache?.enabled) writeCacheJson(cache, indexKey, nextIndex);
-  return result;
+  return metadata;
 };
 
 export const assertWorkspaceLayout = (

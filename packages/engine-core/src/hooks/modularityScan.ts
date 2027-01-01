@@ -2,8 +2,14 @@ import { compareText } from '@ashfox/internal-contracts';
 import { lexProgramSource, type ProgramToken } from '../project/program/syntax/lex';
 import { sha256Digest } from '../provenance/digest';
 import type { HookSourceSpan } from './contract';
+import { parseHooksSource } from './parse';
 
-type ImportRec = { path: string; resolved: string; alias: string; span: HookSourceSpan };
+export interface ModularityFileInput {
+  readonly path: string;
+  readonly source: string;
+}
+
+type ImportRec = { path: string; alias: string; span: HookSourceSpan };
 export type SchemaRec = { name: string; ns: string; inline: boolean; span: HookSourceSpan };
 type BlockRec = {
   kind: string;
@@ -11,19 +17,21 @@ type BlockRec = {
   hash: string;
   span: HookSourceSpan;
 };
-export type FileFacts = {
+type FileScan = {
   file: string;
   unitKind: string;
   unitId: string;
   imports: ImportRec[];
   schemas: SchemaRec[];
   blocks: BlockRec[];
-  usedAliases: Set<string>;
-  qualRefs: Set<string>;
-  localRefs: Set<string>;
-  known: ReadonlySet<string>;
-  importOffsets: Set<number>;
+  usedAliases: string[];
+  qualRefs: string[];
+  localRefs: string[];
+  /** Volumes of a module, which has no model frame, outside a component, room or floor. */
+  freeVolumes: { id: string; span: HookSourceSpan }[];
 };
+/** All the guard reads of one file: plain data that depends on its path and source alone. */
+export type FileFacts = { readonly [K in keyof FileScan]: Readonly<FileScan[K]> };
 
 const UNIT_KINDS = new Set('module model sprite sound structure vfx hooks'.split(' '));
 const HOOK_KINDS = new Set('anchor volume cue meta zone'.split(' '));
@@ -49,7 +57,11 @@ export const normalizeWorkspacePath = (rawPath: string): string => {
   return segs.join('/');
 };
 
-const resolveImport = (importer: string, spec: string, known: ReadonlySet<string>): string => {
+export const resolveImport = (
+  importer: string,
+  spec: string,
+  known: ReadonlySet<string>,
+): string => {
   const dir = importer.includes('/') ? importer.slice(0, importer.lastIndexOf('/')) : '';
   const norm = normalizeWorkspacePath(dir ? `${dir}/${spec}` : spec);
   if (known.has(norm)) return norm;
@@ -126,21 +138,19 @@ const stmtEnd = (tokens: readonly ProgramToken[], start: number, limit: number):
   return Math.max(start, limit - 1);
 };
 
-const readImport = (tokens: readonly ProgramToken[], idx: number, f: FileFacts): number | null => {
+const readImport = (tokens: readonly ProgramToken[], idx: number, f: FileScan): number | null => {
   const [p, asTok, alias] = [tokens[idx + 1], tokens[idx + 2], tokens[idx + 3]];
   if (p?.kind !== 'string' || asTok?.value !== 'as' || alias?.kind !== 'identifier') return null;
   const end = tokens[idx + 4]?.value === ';' ? idx + 4 : idx + 3;
-  for (let pos = idx; pos <= end; pos += 1) f.importOffsets.add(tokens[pos]!.span.start.offset);
   f.imports.push({
     path: p.value,
-    resolved: resolveImport(f.file, p.value, f.known),
     alias: alias.value,
     span: spanOf(f.file, tokens[idx]!, tokens[end]!),
   });
   return end;
 };
 
-const readSchema = (tokens: readonly ProgramToken[], idx: number, f: FileFacts): number | null => {
+const readSchema = (tokens: readonly ProgramToken[], idx: number, f: FileScan): number | null => {
   const name = tokens[idx + 1];
   if (name?.kind !== 'identifier') return null;
   const end = stmtEnd(tokens, idx, tokens.length);
@@ -159,7 +169,7 @@ const scanBlockStmt = (
   tokens: readonly ProgramToken[],
   kwIdx: number,
   blockEnd: number,
-  f: FileFacts,
+  f: FileScan,
   previous: BlockRec | undefined,
 ): BlockRec | undefined => {
   const head = tokens[kwIdx]!.value;
@@ -208,7 +218,7 @@ const scanKeyword = (
   tokens: readonly ProgramToken[],
   kwIdx: number,
   end: number,
-  f: FileFacts,
+  f: FileScan,
 ): number => {
   const kw = tokens[kwIdx]!;
   if (kw.value === 'import') return (readImport(tokens, kwIdx, f) ?? kwIdx) + 1;
@@ -229,7 +239,7 @@ const scanRange = (
   tokens: readonly ProgramToken[],
   start: number,
   end: number,
-  f: FileFacts,
+  f: FileScan,
 ): void => {
   let idx = start;
   let previous: BlockRec | undefined;
@@ -253,85 +263,78 @@ const scanRange = (
   }
 };
 
+const note = (names: string[], name: string): void => {
+  if (!names.includes(name)) names.push(name);
+};
+
 const checkIdentRef = (
   tokens: readonly ProgramToken[],
   idx: number,
   aliases: ReadonlySet<string>,
   schemas: ReadonlySet<string>,
-  f: FileFacts,
+  f: FileScan,
 ): void => {
   const tok = tokens[idx]!;
   const [prev, next, member] = [tokens[idx - 1], tokens[idx + 1], tokens[idx + 2]];
   if (next?.kind === 'symbol' && next.value === '.' && member?.kind === 'identifier') {
     if (aliases.has(tok.value)) {
-      f.usedAliases.add(tok.value);
-      f.qualRefs.add(`${tok.value}.${member.value}`);
+      note(f.usedAliases, tok.value);
+      note(f.qualRefs, `${tok.value}.${member.value}`);
     }
     return;
   }
   const isLhs = next?.kind === 'symbol' && (next.value === '=' || next.value === ':');
   const isVal = prev && VALUE_PREV.has(prev.value) && !isLhs && !DECL_KW.has(prev.value);
-  if (aliases.has(tok.value) && isVal) f.usedAliases.add(tok.value);
+  if (aliases.has(tok.value) && isVal) note(f.usedAliases, tok.value);
   if (prev?.kind === 'symbol' && prev.value === ':' && schemas.has(tok.value))
-    f.localRefs.add(tok.value);
+    note(f.localRefs, tok.value);
 };
 
-const collectRefs = (tokens: readonly ProgramToken[], f: FileFacts): void => {
+const collectRefs = (tokens: readonly ProgramToken[], f: FileScan): void => {
   const aliases = new Set(f.imports.map((i) => i.alias));
   const schemas = new Set(f.schemas.map((s) => s.name));
   for (let idx = 0; idx < tokens.length; idx += 1) {
-    if (
-      !f.importOffsets.has(tokens[idx]!.span.start.offset) &&
-      tokens[idx]!.kind === 'identifier'
-    ) {
-      checkIdentRef(tokens, idx, aliases, schemas, f);
-    }
+    if (tokens[idx]!.kind === 'identifier') checkIdentRef(tokens, idx, aliases, schemas, f);
   }
 };
 
-export interface SourceModularitySummary {
-  readonly inlineSchema: boolean;
-  readonly blocks: readonly string[];
-}
-
 const scanModularityTokens = (
-  input: { readonly path: string; readonly source: string },
-  known: ReadonlySet<string>,
-): { readonly tokens: readonly ProgramToken[]; readonly facts: FileFacts } => {
+  input: ModularityFileInput,
+): { readonly tokens: readonly ProgramToken[]; readonly facts: FileScan } => {
   const file = normalizeWorkspacePath(input.path);
   const tokens = lexProgramSource(input.source).tokens.filter((tok) => tok.kind !== 'eof');
   const hdr = unitHeader(tokens);
-  const f: FileFacts = {
+  const f: FileScan = {
     file,
     unitKind: hdr.unitKind,
     unitId: hdr.unitId,
     imports: [],
     schemas: [],
     blocks: [],
-    usedAliases: new Set(),
-    qualRefs: new Set(),
-    localRefs: new Set(),
-    known,
-    importOffsets: new Set(),
+    usedAliases: [],
+    qualRefs: [],
+    localRefs: [],
+    freeVolumes: [],
   };
   scanRange(tokens, hdr.bodyStart, hdr.bodyEnd, f);
   return { tokens, facts: f };
 };
 
 /** Summarizes inline schemas and canonical block hashes for one source file using the program lexer. */
-export const summarizeSourceModularity = (source: string): SourceModularitySummary => {
-  const { facts } = scanModularityTokens({ path: '', source }, new Set());
+export const summarizeSourceModularity = (source: string) => {
+  const { facts } = scanModularityTokens({ path: '', source });
   return Object.freeze({
     inlineSchema: facts.schemas.some((s) => s.inline),
     blocks: Object.freeze(facts.blocks.map((b) => b.hash)),
   });
 };
 
-export const analyzeModularityFile = (
-  input: { readonly path: string; readonly source: string },
-  known: ReadonlySet<string>,
-): FileFacts => {
-  const { tokens, facts } = scanModularityTokens(input, known);
+export const analyzeModularityFile = (input: ModularityFileInput): FileFacts => {
+  const { tokens, facts } = scanModularityTokens(input);
   collectRefs(tokens, facts);
+  if (facts.unitKind === 'module' && input.source.includes('volume'))
+    facts.freeVolumes = parseHooksSource(input.source, facts.file, { allowHostStatements: true })
+      .unit.volumes.filter((v) => v.parent?.kind !== 'room' && v.parent?.kind !== 'floor')
+      .map(({ id, span }) => ({ id, span }));
   return facts;
 };

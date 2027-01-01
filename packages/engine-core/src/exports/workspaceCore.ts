@@ -142,7 +142,7 @@ export {
   SOUND_WORK_LIMITS,
   SOUND_BATCH_LIMITS,
 } from '../project/workspace/limits';
-export { SoundWorkspaceBudget } from '../compiler/directory/workspace';
+export { modularityFailure, SoundWorkspaceBudget } from '../compiler/directory/workspace';
 export { hookSourceFailure } from '../compiler/directory/units';
 
 export { collectInspectRefs } from '../project/source/inspect';
