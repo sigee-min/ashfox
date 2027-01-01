@@ -129,6 +129,12 @@ export interface ThreeArrayTextureHandle {
 export interface ThreeMaterialHookBridge {
   voxelPane(material: ArtDirectionMaterialSpec): THREE.Material;
   bindPaint(material: THREE.Material): void;
+  /** Colour channels: the index texture of a textured surface, vertex entries of a far tier. */
+  bindChannels(
+    material: THREE.Material,
+    rows: { value: THREE.DataTexture },
+    index?: THREE.Texture,
+  ): void;
   read(material: THREE.Material): ThreeProgramHook;
   readDefaults(): ThreeProgramHook;
   install(material: THREE.Material, hook: ThreeProgramHook): void;

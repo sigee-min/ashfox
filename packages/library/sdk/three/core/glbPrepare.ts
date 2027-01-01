@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { applyWorldInitialLod0 } from './helpers';
 import { threeAdapter } from './adapter';
 import { VFX_RUNTIME_BLEND, type VfxRuntimeBlendMode } from '../../spec/vfx';
+import { channelMaterials } from './channels';
 
 const blendTypes = {
   CustomBlending: THREE.CustomBlending,
@@ -41,6 +42,9 @@ function prepareMaterial(mat: THREE.Material): void {
     { ashfoxBlendMode?: VfxRuntimeBlendMode; KHR_materials_unlit?: unknown } | undefined;
   if (preparedMaterials.has(mat)) return;
   if (mat.userData.ashfoxPatches) threeAdapter().materialHooks.bindPaint(mat);
+  const channel = channelMaterials.get(mat);
+  // After the expression patch, whose atlas selection the channel lookup follows.
+  if (channel) threeAdapter().materialHooks.bindChannels(mat, channel.rows, channel.index);
   const mode = ud?.ashfoxBlendMode;
   if (mode !== undefined) {
     if (!Object.hasOwn(ASHFOX_VFX_BLENDING, mode)) {
@@ -55,7 +59,7 @@ function prepareMaterial(mat: THREE.Material): void {
     mat.depthWrite = false;
     mat.needsUpdate = true;
   }
-  if (mode !== undefined || mat.userData.ashfoxPatches) preparedMaterials.add(mat);
+  if (mode !== undefined || mat.userData.ashfoxPatches || channel) preparedMaterials.add(mat);
   if (ud?.KHR_materials_unlit !== undefined || mat.type === 'MeshBasicMaterial') {
     mat.toneMapped = false;
   }

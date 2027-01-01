@@ -167,6 +167,30 @@ must fit the face. Center placement that falls on half a texel fails rather than
 rounding. A flip changes contents, not placement. Later explicit stamps can still
 overpaint protected pixels.
 
+## Colour channels
+
+A palette role declared with `channel` takes a colour per instance at run time:
+
+```text
+palette { shirt = channel(ramp(#c94f2a, ramps.warm)); trim = channel(#c94f2a); }
+```
+
+The role name is the channel name, and every paint that names the role belongs to
+it. Two roles with the same default stay two channels, and roles without `channel`
+are fixed. Surfaces of one model that declare the same name share the channel, so
+their defaults must match. A model holds at most 51 channels. A new colour keeps
+the authored shade steps in OKLCH, and the default keeps the authored colours
+exactly.
+
+In Three.js, an actor and each crowd member have `colors`:
+`actor.colors.set({ shirt: '#2a6fc9' })`, `crowd.colors(3).reset()`. In Bevy, the
+`AshfoxColors` component appears on the model root once the model is there:
+`colors.set(&[("shirt", "#2a6fc9")])?`. An update with an unknown name or a value
+other than `#rrggbb` changes nothing. A colour reaches every attached piece that
+has the name, and does not depend on pose, expression or tier. Instances with
+different colours share geometry, materials and textures. Bevy crowd batches draw
+the authored colours.
+
 ## Surface effects
 
 A reusable surface can declare effects in its material block. Supply plain numbers in the order shown. Tints use linear sRGB. Decode each sRGB component c as c / 12.92 up to 0.04045 and ((c + 0.055) / 1.055) raised to 2.4 above it.

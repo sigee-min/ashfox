@@ -1,9 +1,7 @@
 import { sha256Digest } from '../provenance/digest';
 import type { TextureAsset } from '../model/texture';
-import { CHANNEL_TONES, recolorTone, type ChannelLayout } from '../../../library/sdk/spec/channels';
-import { hexToOklch, oklchToHex } from './oklch';
+import { CHANNEL_TONES, type ChannelLayout } from '../../../library/sdk/spec/channels';
 
-const BASE_TONE = 2;
 /** An entry id is one byte. */
 const MAX_CHANNELS = 255 / CHANNEL_TONES;
 
@@ -46,15 +44,4 @@ export const channelImage = (texture: TextureAsset, { channels }: ChannelLayout)
       }
   }
   return rgba;
-};
-
-/** The five steps of a channel for another colour. The default keeps its authored hexes. */
-export const channelTones = (authored: readonly string[], color: string): readonly string[] => {
-  const next = color.toLowerCase();
-  if (next === authored[BASE_TONE]) return authored;
-  const base = hexToOklch(authored[BASE_TONE]!);
-  const to = hexToOklch(next);
-  return authored.map((hex, step) =>
-    step === BASE_TONE ? next : oklchToHex(recolorTone(hexToOklch(hex), base, to)),
-  );
 };

@@ -22,6 +22,7 @@ render = [
     "bevy/bevy_world_serialization",
     "bevy/bevy_image",
     "bevy/bevy_color",
+    "bevy/bevy_log",
     "bevy/png",
 ]
 

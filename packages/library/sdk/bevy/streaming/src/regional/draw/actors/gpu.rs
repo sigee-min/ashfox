@@ -3,7 +3,7 @@
 use super::bat::Bat;
 use ashfox_bevy_animation::gltf::CrowdRig;
 use ashfox_bevy_foundation::assets::game::BatMetadata;
-use ashfox_bevy_look::{ASHFOX_SHELTER_TAG, AshfoxWetMaterial, AshfoxWetnessState};
+use ashfox_bevy_look::{AshfoxChannelSet, AshfoxTag, AshfoxWetMaterial, AshfoxWetnessState};
 use bevy::{
     asset::{RenderAssetUsages, uuid_handle},
     camera::primitives::Aabb,
@@ -39,7 +39,10 @@ pub(in crate::regional::draw) fn install(app: &mut App) {
     let wet = ashfox_bevy_look::wet_material::build_wet_extension_shader();
     let fragment=wet.source.as_str().replace("var pbr_input = pbr_input_from_standard_material",r#"
         @if(VERTEX_UVS_A) {
+            @if(ASHFOX_CROWD)
             let index=(get_tag(in.instance_index)&0x7fffffffu)>>8u;
+            @if(!ASHFOX_CROWD)
+            let index=(get_tag(in.instance_index)>>8u)&0xfffu;
             @if(ASHFOX_CROWD)
             let word=actor_frames[3u*index+2u];
             @else
@@ -73,6 +76,7 @@ struct Tile {{rect:vec4<f32>,offset:vec2<f32>,mask:u32,value:u32}}
     app.add_systems(
         PostUpdate,
         paint_actors
+            .after(AshfoxChannelSet)
             .after(bevy::transform::TransformSystems::Propagate)
             .before(bevy::asset::AssetEventSystems),
     );
@@ -338,9 +342,7 @@ impl Batch {
             }
             return;
         }
-        let tag = MeshTag::new(
-            ASHFOX_SHELTER_TAG | ((self.states.len() as u32) << 8) | u32::from(shelter),
-        );
+        let tag = MeshTag::new(AshfoxTag::crowd(self.states.len() as u32, shelter).0);
         self.states.push(frames);
         if meshes.is_empty() {
             for part in &self.parts {
@@ -459,6 +461,10 @@ fn paint_actors(mut commands: Commands, mut sources: PaintSources, mut batch: Lo
             continue;
         };
         let index = batch.states.len() as u32;
+        if index == AshfoxTag::STATES {
+            error!("no expression state is left for {root}");
+            break;
+        }
         batch.states.push(word);
         let frames = batch
             .frames
@@ -523,7 +529,7 @@ fn paint_actors(mut commands: Commands, mut sources: PaintSources, mut batch: Lo
                     )>()
                     .insert((PaintedBy(root, key), MeshMaterial3d(h.clone())));
             }
-            let value = (tag.map_or(0, |t| t.value) & 0x800000ff) | (index << 8);
+            let value = AshfoxTag(tag.map_or(0, |t| t.value)).painted(index).0;
             if tag.is_none_or(|t| t.value != value) {
                 commands.entity(entity).insert(MeshTag::new(value));
             }

@@ -95,3 +95,37 @@ export const recolorTone = (tone: OklchColor, base: OklchColor, to: OklchColor):
   const turn = tone.c < NEUTRAL_CHROMA || base.c < NEUTRAL_CHROMA ? 0 : tone.h - base.h;
   return { l, c, h: (to.h + turn + 360) % 360 };
 };
+
+const channelLinear = (hex: string): LinearTriple => {
+  const value = Number.parseInt(hex.slice(1), 16);
+  const decode = (byte: number) => {
+    const c = byte / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return [decode(value >> 16), decode((value >> 8) & 255), decode(value & 255)];
+};
+
+const channelHex = (rgb: LinearTriple): string =>
+  '#' +
+  rgb
+    .map((linear) => {
+      const v = Math.max(0, Math.min(1, linear));
+      const s = v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055;
+      return Math.round(s * 255)
+        .toString(16)
+        .padStart(2, '0');
+    })
+    .join('');
+
+/** The five steps of a channel for another `#rrggbb` colour. The default keeps its authored steps. */
+export const channelTones = (authored: readonly string[], color: string): readonly string[] => {
+  const next = color.toLowerCase();
+  if (next === authored[2]) return authored;
+  const base = linearToOklch(channelLinear(authored[2]!));
+  const to = linearToOklch(channelLinear(next));
+  return authored.map((hex, step) =>
+    step === 2
+      ? next
+      : channelHex(oklchToLinear(recolorTone(linearToOklch(channelLinear(hex)), base, to))),
+  );
+};

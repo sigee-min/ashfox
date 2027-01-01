@@ -1,4 +1,6 @@
 import { Quaternion, Ray, Vector3 } from 'three';
+import { channelTones } from '../../../library/sdk/spec/channels';
+import vectors from '../../../library/sdk/spec/channels.vectors.json';
 import { bipedSource, compileActors } from '../support/actors';
 import { decodePrimitive, parseGlb, readAccessor, type GlbDoc } from '../support/glb';
 import assert from 'node:assert/strict';
@@ -1009,6 +1011,9 @@ for (const [code, count, module, lonely, models = { red: solo } as Record<string
   const found = result.diagnostics.filter((d) => d.code === code && d.location);
   assert.equal(found.length, count, JSON.stringify(result.diagnostics));
 }
+
+// The Rust law reads the same vectors.
+for (const { from, to, tones } of vectors) assert.deepEqual(channelTones(from, to), tones);
 
 // Two channels with one default colour stay two, in the atlas index and on far-tier corners.
 const [tinted] = compileActors({

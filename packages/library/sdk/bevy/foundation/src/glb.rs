@@ -569,14 +569,13 @@ impl ExpandCtx<'_> {
         ctx: &str,
         convert: impl Fn([f64; 4], &mut [f32]),
     ) -> Result<usize, GlbNormalizeError> {
-        let components = layout.components;
-        if !(1..=4).contains(&components) {
+        let Some(components) = type_component_count(type_name).filter(|n| *n <= 4) else {
             return Err(ext_err(
                 self.path,
                 self.extension,
-                format!("{ctx}: unsupported float component count {components}"),
+                format!("{ctx}: unsupported float type {type_name}"),
             ));
-        }
+        };
         let expected = layout.count.checked_mul(components).ok_or_else(|| {
             limit_err(
                 self.path,
@@ -994,6 +993,7 @@ pub fn normalize_glb(
 
     let dequantized_accessors =
         mesh::dequantize_vertex_attributes(&mut doc, &mut bin, path, limits, &mut peak)?;
+    mesh::fold_channel_entries(&mut doc, &mut bin, path, limits, &mut peak)?;
     mesh::validate_primitive_indices(&doc, &bin, path)?;
     let (baked_uv_channels, any_remaining_tx) =
         uv.apply(&mut doc, &mut bin, path, limits, &mut peak)?;

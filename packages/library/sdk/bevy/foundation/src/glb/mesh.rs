@@ -481,6 +481,52 @@ pub(crate) fn dequantize_vertex_attributes(
     })
 }
 
+/// A far tier names the colour channel entry of each corner in `_ASHFOX_ENTRY`. Stock Bevy drops
+/// unknown attributes, so the entry moves into vertex alpha, which a model proxy does not use.
+pub(crate) fn fold_channel_entries(
+    doc: &mut Value,
+    bin: &mut Vec<u8>,
+    path: &str,
+    limits: &GlbDecodeLimits,
+    peak: &mut PeakTracker,
+) -> Result<(), GlbNormalizeError> {
+    const ENTRY: &str = "_ASHFOX_ENTRY";
+    with_meshes(doc, |doc, meshes| {
+        let mut expand = ExpandCtx {
+            doc,
+            bin,
+            limits,
+            peak,
+            path,
+            extension: ENTRY,
+        };
+        for (_, _, prim) in primitives_mut(meshes) {
+            let attribute = |name: &str| prim["attributes"][name].as_u64().map(|i| i as usize);
+            let (Some(entry), Some(color)) = (attribute(ENTRY), attribute("COLOR_0")) else {
+                continue;
+            };
+            let layout = |i| accessor_layout(expand.doc, expand.bin, i, path, ENTRY, ENTRY);
+            let (entry, color) = (layout(entry)?, layout(color)?);
+            if entry.component_type != 5121 || entry.count != color.count {
+                return Err(ext_err(path, ENTRY, "one u8 entry per colour is expected"));
+            }
+            let entries: Vec<u8> = entry.elements(expand.bin).map(|e| e[0]).collect();
+            let next = std::cell::Cell::new(0);
+            let folded =
+                expand.emit_f32_accessor(&color, "VEC4", false, ENTRY, |rgb, out| {
+                    out[..3].copy_from_slice(&[rgb[0] as f32, rgb[1] as f32, rgb[2] as f32]);
+                    out[3] = f32::from(entries[next.replace(next.get() + 1)]) / 255.0;
+                })?;
+            prim["attributes"]["COLOR_0"] = Value::from(folded);
+            if let Some(attributes) = prim["attributes"].as_object_mut() {
+                attributes.remove(ENTRY);
+            }
+            prim["extras"]["ashfoxEntries"] = Value::Bool(true);
+        }
+        Ok(())
+    })
+}
+
 /// Validates index accessor layouts and confirms every index is within `POSITION` vertex count.
 pub(crate) fn validate_primitive_indices(
     doc: &Value,
