@@ -21,12 +21,14 @@ import {
 } from '../regions';
 import {
   FieldWork,
-  terrainField,
+  explicitRuns,
   projectTerrain,
   surfaceRuns,
   type Run,
   type TerrainField,
 } from './volume';
+import { columnScratch } from '../regions/column';
+import { terrainField } from './field';
 import { indexSources, MAX_CONTRIBUTORS } from '../regions/fields';
 import { fillBasins } from './media';
 import { contentOf } from './lookup';
@@ -314,7 +316,9 @@ export const resolveTerrain = (
     failSource(block, 'Terrain profile exceeds signed height limits.');
   let summary;
   try {
-    summary = buildCatchmentSummary(intent.seed, normalized, [], work);
+    summary = work.during(columnScratch(sources.length), () =>
+      buildCatchmentSummary(intent.seed, normalized, [], work),
+    );
   } catch (error) {
     if (!(error instanceof RiverError)) throw error;
     const { r, source } = declarations.find((d) => d.r.name === error.river.name)!;
@@ -324,15 +328,13 @@ export const resolveTerrain = (
       span: r.fieldSpans[error.index]!,
     });
   }
-  const field = terrainField(
-    block,
-    spec,
-    summary,
-    intent.seed,
-    floor,
-    intent.blocksPerTile,
-    top,
-    work,
+  // One mask, a padded stream and bank raster, and the current column.
+  const side = intent.blocksPerTile;
+  const padded = side + 2 + 2 * Math.ceil(6 / bm);
+  const scratch =
+    columnScratch(sources.length) + 37 * padded ** 2 + 22 * (side + 2) ** 2 + 2 * side ** 2;
+  const field = work.during(scratch, () =>
+    terrainField(block, spec, summary, intent.seed, floor, intent.blocksPerTile, top, work),
   );
   const fills = fillBasins(
     block,
@@ -366,9 +368,9 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
   const heightTicks = new Int32Array(sizeX * sizeZ);
   const media = new Array<readonly Run[] | undefined>(sizeX * sizeZ);
   const columns = new Array<readonly Run[]>(sizeX * sizeZ);
-  const surface = surfaceRuns(terrain.field.floor);
+  const surface = surfaceRuns(terrain.field.floor, terrain.work);
   const projection = projectTerrain(terrain.field, tileBlocks);
-  const missing = terrain.field.clipped ? [] : undefined;
+
   let tiles = 0;
   for (let tz = floorDiv(minZ, tileBlocks); tz <= floorDiv(maxZ, tileBlocks); tz += 1) {
     for (let tx = floorDiv(minX, tileBlocks); tx <= floorDiv(maxX, tileBlocks); tx += 1) {
@@ -392,7 +394,7 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
         for (let x = Math.max(minX, tile.minX); x <= lastX; x += 1) {
           const from = (z - tile.minZ) * tileBlocks + (x - tile.minX);
           const to = (z - minZ) * sizeX + (x - minX);
-          const runs = rows?.get(from) ?? missing;
+          const runs = explicitRuns(rows?.get(from), terrain.field.clipped);
           columns[to] = runs ?? surface(tile.heights[from]!);
           usable[to] = tile.heights[from]! > terrain.field.floor ? tile.buildable[from]! : 0;
           water[to] = tile.waterKind[from]!;

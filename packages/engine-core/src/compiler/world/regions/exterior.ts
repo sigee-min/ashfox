@@ -16,11 +16,11 @@ import { hashCoords } from './coords';
 import {
   bankRadius,
   type BankSection,
-  groundCells,
   evalPadded,
   type StreamBuffer,
   stampChannel,
-} from './region';
+} from './sampling';
+import { groundCells } from './region';
 import { waterDistances } from './shore';
 import {
   WATER_NONE,

@@ -10,7 +10,8 @@ import { nearestSection } from '../../../math/terrainMask';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldDecoration, WorldIntent } from '../../../project/world/intent';
 import { freeVoxel } from '../support';
-import { candidates, contributors, weightsAt } from '../regions/fields';
+import { groupAt, contributors } from '../regions/fields';
+import { weightsAt } from '../regions/column';
 import type { RegionGround } from '../regions';
 import { contentOf, sectionOf, squareOf, surfaceOf } from './lookup';
 import { measureObject } from './measure';
@@ -413,9 +414,6 @@ export const tileColumns = (
   media: RegionalTile['media'],
 ): TileColumns => {
   const { minX, minZ, tileBlocks, stride = 1 } = terrain;
-  const reach = (tileBlocks - 1) * stride;
-  const sources = candidates(plan.terrain, minX, minZ, undefined, minX + reach, minZ + reach);
-  const empty: ReturnType<typeof contributors> = [];
   const strata = new Map<number, Map<number, GroundChoice>>();
   const size = tileBlocks * tileBlocks;
   const planting = plan.ground.cover ? new Uint8Array(size) : undefined;
@@ -435,9 +433,7 @@ export const tileColumns = (
   for (let at = 0; at < size; at += 1) {
     const x = minX + (at % tileBlocks) * stride;
     const z = minZ + Math.floor(at / tileBlocks) * stride;
-    const samples = sources.length
-      ? contributors(candidates(plan.terrain, x, z), x, z, plan.seed)
-      : empty;
+    const samples = contributors(groupAt(plan.terrain, x, z).all, x, z, plan.seed);
     const top = terrain.heights[at]!;
     const runs = solids[at];
     const low = Math.max(runs?.at(-1)?.low ?? plan.field.floor, top - terrain.slope[at]! * stride);

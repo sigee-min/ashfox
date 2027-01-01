@@ -9,7 +9,7 @@ import { tileColumns, tileDecorations } from './columns';
 import { solidColumns } from '../../structure/bricks';
 import { worldCell } from './shape';
 import type { PlacedStructure, StructureShapeGrid } from './types';
-import { placedRuns, projectTerrain, type Run } from './volume';
+import { explicitRuns, placedRuns, projectTerrain, type Run } from './volume';
 import { NO_EDITS } from './terrain';
 import type { FlightGroup, RegionalPlan, RegionalTile, TileContent, ZonePlan } from './types';
 
@@ -112,7 +112,7 @@ function gradedRuns(plan: RegionalPlan, terrain: RegionGround, heights: Int32Arr
   const cuts = plan.tiles.get(key)?.cuts;
   if (!rows && !clipped && !cuts?.size) return [];
   return Array.from(heights, (height, i) => {
-    const runs = rows?.get(i) ?? (clipped ? [] : undefined);
+    const runs = explicitRuns(rows?.get(i), clipped);
     const spans = cuts?.get(i);
     const cut = spans?.filter((s) => s.low < (runs?.at(-1)?.high ?? height));
     if (!cut?.length && (!runs || height === terrain.heights[i])) return runs;

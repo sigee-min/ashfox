@@ -88,10 +88,15 @@ export interface TerrainSource {
   readonly phase: number;
 }
 
-export interface SourceSpanMask {
-  readonly at: number;
-  readonly a: number;
-  readonly b: number;
+interface SourceAxis {
+  readonly start: number;
+  readonly intervals: Uint8Array;
+}
+
+export interface SourceGroup {
+  readonly all: readonly TerrainSource[];
+  readonly surface: readonly TerrainSource[];
+  readonly dry: readonly TerrainSource[];
 }
 
 export interface River {
@@ -108,8 +113,9 @@ export interface TerrainSelection {
   readonly rivers?: readonly River[];
   readonly sources?: readonly TerrainSource[];
   readonly sourceIndex?: {
-    readonly x: readonly SourceSpanMask[];
-    readonly z: readonly SourceSpanMask[];
+    readonly x: SourceAxis;
+    readonly z: SourceAxis;
+    readonly groups: readonly (readonly SourceGroup[])[];
   };
 }
 
