@@ -1,8 +1,6 @@
-import { MeshBasicMaterial, Quaternion, Ray, Vector3 } from 'three';
+import { Quaternion, Ray, Vector3 } from 'three';
 import { channelTones } from '../../../library/sdk/spec/channels';
 import vectors from '../../../library/sdk/spec/channels.vectors.json';
-import { THREE_V185_MATERIAL_HOOKS } from '../../../library/sdk/three/adapters/v185/materialHookAdapter';
-import { ChannelRows } from '../../../library/sdk/three/core/channels';
 import { bipedSource, compileActors } from '../support/actors';
 import { decodePrimitive, parseGlb, readAccessor, type GlbDoc } from '../support/glb';
 import assert from 'node:assert/strict';
@@ -1074,15 +1072,3 @@ assert.equal(
   validateProjectDocumentContract(forged, () => {}),
   false,
 );
-
-// A row texture with no GPU copy (disposed, context lost) takes every row, not the one written.
-const dropped = new ChannelRows({ revision: 'r', channels: [] });
-const drawn = new MeshBasicMaterial();
-THREE_V185_MATERIAL_HOOKS.bindChannels(drawn, dropped.uniform);
-const uploaded = dropped.uniform.value;
-uploaded.onUpdate?.(uploaded);
-uploaded.dispose();
-dropped.write(1, new Map());
-const gpu = { properties: { get: () => ({}) } } as never;
-drawn.onBeforeRender(gpu, null!, null!, null!, { userData: {} } as never, null!);
-assert.equal(dropped.uniform.value.updateRanges.length, 0);

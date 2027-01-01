@@ -44,6 +44,18 @@ const run = async (): Promise<void> => {
           warmMesh.material.dispose();
         }
 
+        // A row texture with no GPU copy (disposed, context lost) takes every row, not the one written.
+        {
+          const rows = new ChannelRows({ revision: 'r', channels: [] }), bound = new THREE.MeshBasicMaterial();
+          THREE_V185_MATERIAL_HOOKS.bindChannels(bound, rows.uniform);
+          const first = rows.uniform.value;
+          first.onUpdate?.(first);
+          first.dispose();
+          rows.write(1, new Map());
+          bound.onBeforeRender(renderer, null!, null!, null!, { userData: {} } as any, null!);
+          ok(first.updateRanges.length === 0, 'a dropped row texture uploads whole');
+        }
+
         // A supplied loader must distinguish panes from otherwise identical BLEND props.
         {
           const loader = new GLTFLoader(), scene = new THREE.Scene();
