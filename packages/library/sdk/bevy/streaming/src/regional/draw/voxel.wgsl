@@ -142,13 +142,14 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             // Turns stay near the quarters, where the planes reach least and the shift has room.
             let turned = f32((h >> 8u) & 3u) * 1.5707963 + (f32(h & 255u) / 255. - 0.5) * 0.2;
             let width = 0.72 + 0.04 * bytes.x;
-            // The shift takes what the turned planes and the strongest wind leave of the cell.
+            // The shift takes what the turned planes leave of the cell.
             let reach = max(abs(cos(turned + 0.7853982)), abs(sin(turned + 0.7853982))) * width * 0.5;
             let sway_max = vec2<f32>(0.09,0.035);
-            let room = vec2<f32>(0.5 - reach) - sway_max;
+            let room = vec2<f32>(0.5 - reach);
             // The square root moves most shifts toward the ends of the room.
             let pull = bytes.yz * 2. - 1.;
-            let root = vec2<f32>(low.xz >> vec2<u32>(6u)) + 0.5 + sign(pull) * sqrt(abs(pull)) * room;
+            let shift = sign(pull) * sqrt(abs(pull)) * room;
+            let root = vec2<f32>(low.xz >> vec2<u32>(6u)) + 0.5 + shift;
             let angle = turned + select(-0.7853982,0.7853982,axis == 0u);
             let dir = vec2<f32>(cos(angle),sin(angle));
             let bounds = plant_bounds[material & 255u];
@@ -168,9 +169,13 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             let phase = dot(vec2<f32>(cell.xz) + 0.5,vec2<f32>(0.53,0.37));
             let time = vec2<f32>(globals.time,globals.time-globals.delta_time);
             let wave = 0.65*sin(vec2<f32>(phase)-2.*time)+0.35*sin(vec2<f32>(3.*phase)+3.*time);
-            let sway = sway_max*clamp(plants.x,0.,1.)*v*kept;
+            // Where one side has less room than the swing, the whole swing moves inward: the
+            // tip stays in its cell and sways as far as every other.
+            let swing = sway_max*clamp(plants.x,0.,1.);
+            let lean = max(swing-room-shift,vec2<f32>(0.))-max(swing-room+shift,vec2<f32>(0.));
+            let sway = swing*v*kept;
             let mirror = select(1.,-1.,(h & 0x40000u) != 0u);
-            let base = root + dir*(along_u-0.5)*width*mirror*kept;
+            let base = root + (dir*(along_u-0.5)*width*mirror + lean*v)*kept;
             let now = base+sway*wave.x;
             let last = base+sway*wave.y;
             stand = f32(low.y >> 6u);

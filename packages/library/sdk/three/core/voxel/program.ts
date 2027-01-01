@@ -185,12 +185,13 @@ if((face.y&64u)!=0u){
   // Turns stay near the quarters, where the planes reach least and the shift has room.
   float turned=float((h>>8u)&3u)*1.5707963+(float(h&255u)/255.-.5)*.2;
   float width=.72+.04*bytes.x;
-  // The shift takes what the turned planes and the strongest wind leave of the cell.
+  // The shift takes what the turned planes leave of the cell.
   float reach=max(abs(cos(turned+.7853982)),abs(sin(turned+.7853982)))*width*.5;
-  vec2 room=vec2(.5-reach-.1);
+  vec2 room=vec2(.5-reach);
   // The square root moves most shifts toward the ends of the room.
   vec2 pull=bytes.yz*2.-1.;
-  vec2 root=origin.xz+.5+sign(pull)*sqrt(abs(pull))*room;
+  vec2 shift=sign(pull)*sqrt(abs(pull))*room;
+  vec2 root=origin.xz+.5+shift;
   float angle=turned+(axis==0?.7853982:-.7853982);
   vec2 dir=vec2(cos(angle),sin(angle));
   float v=1.-st.y;
@@ -211,7 +212,11 @@ if((face.y&64u)!=0u){
   float wave=.65*sin(phase-voxelTime*2.)+.35*sin(phase*3.+voxelTime*3.);
   vec2 sway=voxelWind.xz/max(4.,length(voxelWind.xz));
   float mirror=(h&0x40000u)!=0u?-1.:1.;
-  position.xz=root+(dir*(st.x-.5)*width*mirror+.1*sway*wave*v)*kept;
+  // Where one side has less room than the swing, the whole swing moves inward: the tip
+  // stays in its cell and sways as far as every other.
+  vec2 swing=.1*abs(sway);
+  vec2 lean=max(swing-room-shift,0.)-max(swing-room+shift,0.);
+  position.xz=root+(dir*(st.x-.5)*width*mirror+(.1*sway*wave+lean)*v)*kept;
   uv=st;
   voxelRise=v;
   voxelGround=float(face.z>>24u);
