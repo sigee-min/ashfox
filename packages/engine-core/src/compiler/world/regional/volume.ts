@@ -661,13 +661,10 @@ export function terrainField(
       if (!runs && !(flags & VISIT)) continue;
       const spans = runs ?? [{ low: floor, high: height() }];
       top = Math.max(top, spans.at(-1)?.high ?? -Infinity);
-      // A missing row means the preset surface, or nothing once the field is clipped.
-      const implicit =
-        !intersections &&
-        spans.length === 1 &&
-        spans[0]!.low === floor &&
-        spans[0]!.high === height();
-      if (implicit && !poured(fills, x, z, lift, height)) continue;
+      // A missing row means the preset surface, or nothing once the field is clipped. No
+      // clipped column equals that surface: the floor lies below every volume.
+      const unmoved = spans.length === 1 && spans[0]!.low === floor && spans[0]!.high === height();
+      if (unmoved && !poured(fills, x, z, lift, height)) continue;
       work.retain(spans);
       rows.set(i, spans);
       seedGap(sample(i), spans, water, x, z);
