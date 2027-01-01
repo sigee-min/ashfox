@@ -285,7 +285,12 @@ function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
     entry.owners++;
     return entry;
   };
-  return { groups, terrain, shown };
+  /** Shrinks each tile's plants as its fine page nears giving way. */
+  const fade = (slack: (x: number, z: number) => number) => {
+    for (const { at, kept } of groups.values())
+      kept.value = Math.min(1, Math.max(0, slack(...at) / 16));
+  };
+  return { groups, terrain, shown, fade };
 }
 
 function voxelPrimary(linked: VoxelView, operations: VoxelOperations, meters: number) {
@@ -373,7 +378,7 @@ async function loadRegionalVoxels(
   const buildings = new THREE.Group();
   buildings.visible = false;
   root.add(buildings);
-  const { groups, terrain, shown } = voxelTerrainGroups(root, tileBlocks);
+  const { groups, terrain, shown, fade } = voxelTerrainGroups(root, tileBlocks);
   const select = (keys: Set<string>, pins: ReadonlySet<string>) =>
     voxelCover(residents, keys, sight(), source.index.header, pins);
   let initialPins: ReadonlySet<string> = new Set();
@@ -487,11 +492,7 @@ async function loadRegionalVoxels(
       for (const { group } of groups.values()) include(group);
       return batch;
     },
-    /** Shrinks each tile's plants as its fine page nears giving way. */
-    fade(slack: (x: number, z: number) => number) {
-      for (const { at, kept } of groups.values())
-        kept.value = Math.min(1, Math.max(0, slack(...at) / 16));
-    },
+    fade,
     show(tiles: readonly RegionalTileRecord[]) {
       buildings.visible = true;
       shown.clear();
