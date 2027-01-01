@@ -24,10 +24,6 @@ use crate::{LookError, check_range};
 use std::f64::consts::PI;
 
 #[cfg(feature = "render")]
-use bevy::color::{Color, LinearRgba};
-#[cfg(feature = "render")]
-use bevy::material::AlphaMode;
-#[cfg(feature = "render")]
 use bevy::pbr::StandardMaterial;
 
 /// Canonical water WGSL kernels mirrored from `waterOptics.core.glsl` and `worldWater.frag.glsl`.
@@ -38,14 +34,6 @@ pub const GLASS_SHADER_WGSL: &str = include_str!("glass.wgsl");
 pub const WET_SHADER_WGSL: &str = include_str!("wet.wgsl");
 /// Air/water index of refraction shared with Three.js (`WORLD_WATER_TUNING.ior`).
 pub const WATER_IOR: f64 = 1.333;
-/// Lekner & Dorf (1988) hemispherical air->water reflectance (`n = 1.333`).
-const WATER_EXT_REFLECTANCE: f64 = 0.066;
-/// Lekner & Dorf (1988) hemispherical water->air total-internal reflectance (`n = 1.333`).
-const WATER_INT_REFLECTANCE: f64 = 0.474;
-/// Thin rain-film roughness matching `surfaceFilm.glsl` / `worldAerial.glsl` / `post.glsl`.
-pub const WET_FILM_ROUGHNESS: f64 = 0.16;
-/// Standing puddle roughness matching `WETNESS_TUNING.wetRoughnessFloor`.
-pub const WET_POOL_ROUGHNESS: f64 = 0.04;
 /// Architectural pane dielectric index of refraction shared with `glass_clear`.
 pub const GLASS_IOR: f64 = 1.5;
 /// Clear dielectric glass roughness shared with `glass_clear`.
@@ -182,30 +170,6 @@ fn smith_ggx_correlated_v(n_dot_v: f64, n_dot_l: f64, alpha2: f64) -> f64 {
     0.5 / (g_v + g_l).max(MIN_NDOT)
 }
 
-/// Exact Lekner & Dorf (1988) diffuse reflectance under a thin water film (`n = 1.333`),
-/// matching `ashfoxLeknerDorfWetAlbedo` in `surfaceFilm.glsl`.
-pub fn lekner_dorf_wet_albedo(albedo_linear: [f64; 3], wet_amt: f64, porosity: f64) -> [f64; 3] {
-    let por = porosity.clamp(0.0, 1.0);
-    let w = (wet_amt * (1.0 - (1.0 - por).powi(3))).clamp(0.0, 1.0);
-    if w <= 0.001 {
-        return albedo_linear;
-    }
-    let scale = (1.0 - WATER_EXT_REFLECTANCE) * (1.0 - WATER_INT_REFLECTANCE);
-    albedo_linear.map(|c| {
-        let safe = c.clamp(0.0, 1.0);
-        let ld = safe * scale / (1.0 - WATER_INT_REFLECTANCE * safe);
-        (safe + (ld.min(safe) - safe) * w).clamp(0.0, 1.0)
-    })
-}
-
-/// Resolves wet-film roughness matching `worldAerial.glsl` and `post.glsl`.
-pub fn wet_film_roughness(dry_rough: f64, film_cov: f64, pool_mask: f64) -> f64 {
-    let film_r =
-        WET_FILM_ROUGHNESS + (WET_POOL_ROUGHNESS - WET_FILM_ROUGHNESS) * pool_mask.clamp(0.0, 1.0);
-    let mixed = dry_rough + (film_r - dry_rough) * film_cov.clamp(0.0, 1.0);
-    dry_rough.min(mixed).clamp(0.0, 1.0)
-}
-
 /// Resolves one canonical physical material state using [`evaluate_surface_response`] once.
 pub fn resolve_physical_material(
     moisture: &ArtDirectionMoisture,
@@ -322,79 +286,6 @@ pub fn calibrate_standard_material(mat: &mut StandardMaterial) {
     {
         mat.reflectance = r;
     }
-}
-
-/// Writes one [`ResolvedPhysicalMaterial`] directly onto a native Bevy [`StandardMaterial`].
-///
-/// Bind blended results as [`crate::post::AshfoxAirMaterial`] to evaluate height fog before blending.
-/// Contact visibility is not multiplied into `base_color` or `emissive`; bind baked contact AO
-/// through `StandardMaterial::occlusion_texture` so Bevy applies it strictly to indirect light.
-#[cfg(feature = "render")]
-pub fn apply_physical_material_to_standard(
-    mat: &mut StandardMaterial,
-    resolved: &ResolvedPhysicalMaterial,
-) {
-    let [r, g, b] = resolved.albedo_linear;
-    let [er, eg, eb] = resolved.emission_linear;
-    mat.base_color = Color::LinearRgba(LinearRgba::new(
-        r as f32,
-        g as f32,
-        b as f32,
-        resolved.alpha as f32,
-    ));
-    mat.perceptual_roughness = if mat.metallic_roughness_texture.is_some() {
-        1.0
-    } else {
-        resolved.roughness as f32
-    };
-    mat.metallic = if mat.metallic_roughness_texture.is_some() {
-        1.0
-    } else {
-        resolved.metallic as f32
-    };
-    mat.ior = resolved.ior as f32;
-    mat.reflectance = bevy_reflectance_from_ior(resolved.ior).unwrap_or(BEVY_DEFAULT_REFLECTANCE);
-    mat.clearcoat = resolved.coat as f32;
-    mat.clearcoat_perceptual_roughness = resolved.coat_roughness as f32;
-    mat.specular_transmission = resolved.transmission as f32;
-    mat.emissive = LinearRgba::rgb(er as f32, eg as f32, eb as f32);
-    if resolved.alpha < 1.0 && resolved.transmission == 0.0 {
-        mat.alpha_mode = AlphaMode::Blend;
-    }
-}
-
-/// Applies the canonical Lekner-Dorf wet darkening, smooth water-film roughness, and water `F0`
-/// onto a native Bevy [`StandardMaterial`] matching `worldAerial.glsl` and `post.glsl`.
-#[cfg(feature = "render")]
-pub fn apply_wet_film_to_standard(
-    mat: &mut StandardMaterial,
-    absorb_wet: f64,
-    pool_mask: f64,
-    porosity: f64,
-) {
-    let wet_amt = absorb_wet.max(pool_mask).clamp(0.0, 1.0);
-    if wet_amt <= 0.001 || mat.metallic >= 0.5 {
-        return;
-    }
-    let lin = mat.base_color.to_linear();
-    let [r, g, b] = lekner_dorf_wet_albedo(
-        [
-            f64::from(lin.red),
-            f64::from(lin.green),
-            f64::from(lin.blue),
-        ],
-        wet_amt,
-        porosity.max(pool_mask),
-    );
-    mat.base_color = Color::LinearRgba(LinearRgba::new(r as f32, g as f32, b as f32, lin.alpha));
-    let film_cov = wet_amt;
-    let pool = pool_mask.clamp(0.0, 1.0);
-    mat.perceptual_roughness =
-        wet_film_roughness(f64::from(mat.perceptual_roughness), film_cov, pool) as f32;
-    let f0 = 0.04 + (0.020_373_2 - 0.04) * film_cov;
-    let blend = if pool > 0.001 { pool } else { film_cov * 0.5 };
-    let target_r = (f0 / 0.16).sqrt() as f32;
-    mat.reflectance += (target_r - mat.reflectance) * blend as f32;
 }
 
 /// Both dielectric surfaces use the camera's clustered lights and reflection probes.

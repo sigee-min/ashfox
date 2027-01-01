@@ -68,10 +68,10 @@ pub use ashfox_bevy_foundation::{
     configure_ashfox_sets,
 };
 pub use ashfox_bevy_look::{
-    AshfoxLookBinding, AshfoxLookPlan, AshfoxLookPlugin, AshfoxLookRegistry, BrdfSample,
-    EnvironmentEnergySource, LookDiagnostic, LookError, ResolvedPhysicalMaterial,
-    bevy_reflectance_from_ior, dielectric_f0_from_ior, evaluate_brdf_angles, plan_world_look,
-    plan_world_look_from_json, plan_world_time, resolve_physical_material, schlick_fresnel,
+    AshfoxLookPlan, AshfoxLookPlugin, AshfoxLookRegistry, BrdfSample, EnvironmentEnergySource,
+    LookDiagnostic, LookError, ResolvedPhysicalMaterial, bevy_reflectance_from_ior,
+    dielectric_f0_from_ior, evaluate_brdf_angles, plan_world_look, plan_world_look_from_json,
+    plan_world_time, resolve_physical_material, schlick_fresnel,
 };
 
 #[cfg(feature = "client")]
@@ -80,14 +80,12 @@ pub use ashfox_bevy_foundation::{
     normalize_glb, register_ashfox_glb_source,
 };
 #[cfg(feature = "client")]
-pub use ashfox_bevy_look::materials::{
-    apply_physical_material_to_standard, calibrate_standard_material,
-};
+pub use ashfox_bevy_look::materials::calibrate_standard_material;
 #[cfg(feature = "client")]
 pub use ashfox_bevy_look::render::{
     AshfoxBoundMaterial, AshfoxGltfMaterialSource, AshfoxLookCamera, AshfoxLookDiagnostics,
     AshfoxLookEnvironmentMaps, AshfoxLookRenderStats, AshfoxLookSceneRoot, AshfoxLookSun,
-    AshfoxMaterialCache, resolve_gltf_materials,
+    AshfoxMaterialCache,
 };
 
 use bevy::MinimalPlugins;

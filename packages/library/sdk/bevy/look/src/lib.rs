@@ -44,18 +44,14 @@ pub mod wet_material;
 
 pub use art_direction::{
     ART_DIRECTION_SCHEMA_VERSION, ArtDirectionAreaClass, ArtDirectionAreaMasks,
-    ArtDirectionAtmosphere, ArtDirectionAtmosphereLayer, ArtDirectionAtmosphereSample,
-    ArtDirectionBand, ArtDirectionBandId, ArtDirectionColorSpace, ArtDirectionContact,
-    ArtDirectionContract, ArtDirectionMaterialSpec, ArtDirectionMediaKind,
-    ArtDirectionMipSemantics, ArtDirectionMoisture, ArtDirectionSurfaceSample,
-    ArtDirectionSurfaceState, area_mask_at, evaluate_atmosphere_segment,
-    evaluate_contact_visibility, evaluate_surface_response, linear_luminance,
-    read_art_direction_contract, serialize_art_direction_contract, srgb_to_linear,
-    validate_art_direction_contract,
+    ArtDirectionAtmosphere, ArtDirectionAtmosphereLayer, ArtDirectionBand, ArtDirectionBandId,
+    ArtDirectionColorSpace, ArtDirectionContact, ArtDirectionContract, ArtDirectionMaterialSpec,
+    ArtDirectionMediaKind, ArtDirectionMipSemantics, ArtDirectionMoisture,
+    ArtDirectionSurfaceSample, ArtDirectionSurfaceState, evaluate_surface_response,
+    read_art_direction_contract, serialize_art_direction_contract, validate_art_direction_contract,
 };
 pub use atmosphere::{
-    ASHFOX_ATMOSPHERE_WGSL, PlanetProfile, SkyParams, SkyTable, eval_physical_sky, eval_sky_sphere,
-    eval_sun_disc, sun_od_trans_at,
+    ASHFOX_ATMOSPHERE_WGSL, PlanetProfile, SkyParams, SkyTable, eval_physical_sky, sun_od_trans_at,
 };
 #[cfg(feature = "render")]
 pub use glass_material::{
@@ -80,7 +76,6 @@ pub use wet_material::{
 
 use ashfox_bevy_foundation::{AssetKey, configure_ashfox_sets};
 use bevy::app::{App, Plugin};
-use bevy::ecs::component::Component;
 use bevy::ecs::resource::Resource;
 use bevy::math::{DVec3, Vec3, Vec4};
 use bevy::platform::collections::HashMap;
@@ -99,9 +94,6 @@ const SUN_NIGHT_HEX: &str = "#bcc4d0";
 const FOG_HORIZON_MIX: f64 = 0.32;
 const FALLBACK_SKY_HEX: &str = "#3560a3";
 const FALLBACK_HORIZON_HEX: &str = "#d8e2ec";
-
-/// Canonical shared AgX WGSL source matching `packages/library/sdk/shader-core/post.core.glsl`.
-pub const ASHFOX_AGX_WGSL: &str = include_str!("agx.wgsl");
 
 /// Canonical Ashfox AgX display transform in linear Rec.709 / sRGB.
 ///
@@ -1723,15 +1715,6 @@ impl AshfoxLookRegistry {
     pub fn remove(&mut self, key: &AssetKey) -> Option<AshfoxLookPlan> {
         self.plans.remove(key).map(|(plan, _)| plan)
     }
-}
-
-/// Instance component binding an entity to a registered look plan by typed [`AssetKey`].
-#[derive(Component, Debug, Clone, PartialEq, Eq)]
-pub struct AshfoxLookBinding {
-    /// Typed world asset identity.
-    pub key: AssetKey,
-    /// Active diurnal stage.
-    pub stage: String,
 }
 
 /// Registers Ashfox look planning in `AshfoxSet::LookBind` (and native render binding under

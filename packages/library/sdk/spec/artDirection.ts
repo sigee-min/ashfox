@@ -156,12 +156,6 @@ export interface ArtDirectionAtmosphere {
   readonly layers: readonly ArtDirectionAtmosphereLayer[];
 }
 
-export interface ArtDirectionAtmosphereSample {
-  readonly opticalDepth: number;
-  readonly transmittance: number;
-  readonly inScatterWeight: number;
-}
-
 export interface ArtDirectionContact {
   readonly minVisibility: number;
   readonly maxDistanceM: number;
@@ -175,13 +169,6 @@ export interface ArtDirectionMoisture {
   readonly wetRoughnessFloor: number;
   readonly wetCoatMax: number;
   readonly shelterDryCutoff: number;
-}
-
-export interface ArtDirectionSurfaceSample {
-  readonly effectiveWetness: number;
-  readonly albedoLinear: ArtDirectionRgb;
-  readonly roughness: number;
-  readonly coat: number;
 }
 
 export interface ArtDirectionContract {
@@ -404,157 +391,11 @@ const checkOptics = (
     failLook(`${id}.coat must be 0 on dry dielectric`);
 };
 
-/** Decodes one IEC 61966-2-1 sRGB channel in [0, 1] to linear light exactly once. */
-export const srgbToLinear = (value: number): number => {
-  checkRange(value, 0, 1, 'srgb');
-  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-};
-
 /** Rec.709 relative linear luminance for a linear RGB triple. */
 export const linearLuminance = (rgb: ArtDirectionRgb): number => {
   checkVec3Range(rgb, 0, Number.MAX_VALUE, 'rgb');
   const [wr, wg, wb] = ART_DIRECTION_COLOR_SPACE.lumaWeights;
   return wr * rgb[0] + wg * rgb[1] + wb * rgb[2];
-};
-
-const AREA_SLOTS = ART_DIRECTION_AREA_MASKS.tileSpan ** 2;
-const AREA_PRIMARY_END = Math.round(ART_DIRECTION_AREA_MASKS.primary * AREA_SLOTS);
-const AREA_SECONDARY_END =
-  AREA_PRIMARY_END + Math.round(ART_DIRECTION_AREA_MASKS.secondary * AREA_SLOTS);
-
-/** Deterministic 70/20/10 mask class derived from `ART_DIRECTION_AREA_MASKS` (zero seed/RNG). */
-export const artDirectionAreaMaskAt = (x: number, y: number): ArtDirectionAreaClass => {
-  if (!Number.isInteger(x) || !Number.isInteger(y))
-    failLook('area mask coordinates must be integers');
-  const span = ART_DIRECTION_AREA_MASKS.tileSpan;
-  const slot = (((y * span + x) % AREA_SLOTS) + AREA_SLOTS) % AREA_SLOTS;
-  return slot < AREA_PRIMARY_END ? 'primary' : slot < AREA_SECONDARY_END ? 'secondary' : 'accent';
-};
-
-const smoothstep01 = (t: number): number => {
-  const c = t < 0 ? 0 : t > 1 ? 1 : t;
-  return c * c * (3 - 2 * c);
-};
-
-const hgPhase = (cosTheta: number, g: number): number => {
-  const g2 = g * g;
-  return (1 - g2) / (4 * Math.PI * (1 + g2 - 2 * g * cosTheta) ** 1.5);
-};
-
-const layerPathLengthM = (
-  layer: ArtDirectionAtmosphereLayer,
-  clearAirM: number,
-  distanceM: number,
-  startHeightM: number,
-  endHeightM: number,
-): number => {
-  const dh = endHeightM - startHeightM;
-  if (dh === 0) {
-    return startHeightM >= layer.baseHeightM && startHeightM <= layer.topHeightM
-      ? Math.min(distanceM - clearAirM, layer.rangeM)
-      : 0;
-  }
-  const t0 = (layer.baseHeightM - startHeightM) / dh;
-  const t1 = (layer.topHeightM - startHeightM) / dh;
-  const lo = Math.max(clearAirM, Math.min(t0, t1) * distanceM);
-  const hi = Math.min(distanceM, Math.max(t0, t1) * distanceM);
-  return hi > lo ? Math.min(hi - lo, layer.rangeM) : 0;
-};
-
-/** Exact piecewise integrated extinction and Henyey-Greenstein in-scatter with clear near air. */
-export const evaluateAtmosphereSegment = (
-  atmo: ArtDirectionAtmosphere,
-  distanceM: number,
-  startHeightM: number,
-  endHeightM: number = startHeightM,
-  cosTheta: number = 1,
-): ArtDirectionAtmosphereSample => {
-  checkRange(distanceM, 0, Number.MAX_VALUE, 'distanceM');
-  if (!Number.isFinite(startHeightM) || !Number.isFinite(endHeightM)) {
-    failLook('heights must be finite');
-  }
-  checkRange(cosTheta, -1, 1, 'cosTheta');
-  if (atmo.mediaKind === 'clear' || distanceM <= atmo.clearAirM) {
-    return { opticalDepth: 0, transmittance: 1, inScatterWeight: 0 };
-  }
-  let opticalDepth = 0;
-  let scatterSum = 0;
-  for (const layer of atmo.layers) {
-    const segM = layerPathLengthM(layer, atmo.clearAirM, distanceM, startHeightM, endHeightM);
-    const tau = segM * layer.extinctionPerM;
-    if (tau > 0) {
-      opticalDepth += tau;
-      scatterSum += tau * layer.scatterAlbedo * hgPhase(cosTheta, layer.phaseG);
-    }
-  }
-  if (opticalDepth === 0) return { opticalDepth: 0, transmittance: 1, inScatterWeight: 0 };
-  const transmittance = Math.exp(-opticalDepth);
-  return {
-    opticalDepth,
-    transmittance,
-    inScatterWeight: (scatterSum / opticalDepth) * (1 - transmittance),
-  };
-};
-
-/** Smooth contact visibility attenuation vs distance and resolved feature scale. */
-export const evaluateContactVisibility = (
-  contact: ArtDirectionContact,
-  distanceM: number,
-  scaleM: number,
-): number => {
-  checkRange(distanceM, 0, Number.MAX_VALUE, 'distanceM');
-  if (!Number.isFinite(scaleM) || scaleM <= 0) failLook('scaleM must be finite and > 0');
-  const distFade = 1 - smoothstep01(distanceM / contact.maxDistanceM);
-  const scaleSpan = contact.referenceScaleM - contact.minScaleM;
-  const scaleWeight = smoothstep01((scaleM - contact.minScaleM) / scaleSpan);
-  return 1 - (1 - contact.minVisibility) * distFade * scaleWeight;
-};
-
-/** Applies shelter-attenuated moisture response on a material following combinationOrder. */
-export const evaluateSurfaceResponse = (
-  moisture: ArtDirectionMoisture,
-  mat: ArtDirectionMaterialSpec,
-  localMoisture: number,
-  skyExposure: number,
-): ArtDirectionSurfaceSample => {
-  checkRange(localMoisture, 0, 1, 'localMoisture');
-  checkRange(skyExposure, 0, 1, 'skyExposure');
-  if (skyExposure <= moisture.shelterDryCutoff || localMoisture === 0) {
-    return {
-      effectiveWetness: 0,
-      albedoLinear: [mat.albedoLinear[0], mat.albedoLinear[1], mat.albedoLinear[2]],
-      roughness: mat.roughness,
-      coat: mat.coat,
-    };
-  }
-  const shelterFactor = (skyExposure - moisture.shelterDryCutoff) / (1 - moisture.shelterDryCutoff);
-  const effectiveWetness = localMoisture * shelterFactor;
-  if (mat.surfaceState === 'glass' || mat.surfaceState === 'water') {
-    return {
-      effectiveWetness,
-      albedoLinear: [mat.albedoLinear[0], mat.albedoLinear[1], mat.albedoLinear[2]],
-      roughness: mat.roughness,
-      coat: mat.coat,
-    };
-  }
-  const darken = 1 - effectiveWetness * moisture.albedoDarkening * (1 - mat.metallic);
-  const wetRough = Math.max(
-    moisture.wetRoughnessFloor,
-    mat.roughness * (1 - moisture.roughnessDrop),
-  );
-  const roughness = mat.roughness + (wetRough - mat.roughness) * effectiveWetness;
-  const coatTarget = Math.max(mat.coat, moisture.wetCoatMax * (1 - mat.metallic));
-  const coat = mat.coat + (coatTarget - mat.coat) * effectiveWetness;
-  return {
-    effectiveWetness,
-    albedoLinear: [
-      mat.albedoLinear[0] * darken,
-      mat.albedoLinear[1] * darken,
-      mat.albedoLinear[2] * darken,
-    ],
-    roughness,
-    coat,
-  };
 };
 
 const checkExactTable = (
