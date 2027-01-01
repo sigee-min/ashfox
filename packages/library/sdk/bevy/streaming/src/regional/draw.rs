@@ -151,7 +151,7 @@ impl Plugin for RegionalDrawPlugin {
             .add_systems(
                 bevy::app::PostUpdate,
                 look::observe
-                    .after(bevy::transform::TransformSystems::Propagate)
+                    .in_set(ashfox_bevy_foundation::AshfoxSoundSet::Request)
                     .before(ashfox_bevy_look::interiors::SyncRoomFields),
             )
             .add_systems(

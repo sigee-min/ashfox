@@ -10,7 +10,7 @@
 //! - [`AshfoxSet::SocketSync`] parents equipment before animation. Live controls and grip IK
 //!   precede transform propagation. Observers read the resulting global socket frames.
 
-use ashfox_bevy_foundation::{AshfoxSet, configure_ashfox_sets};
+use ashfox_bevy_foundation::{AshfoxSet, AshfoxSoundSet, configure_ashfox_sets};
 pub use ashfox_pose as evaluation;
 use bevy::animation::AnimationPlugin;
 use bevy::app::{AnimationSystems, App, Plugin, PostUpdate, Update};
@@ -67,7 +67,7 @@ impl Plugin for AshfoxAnimationPlugin {
             )
             .add_systems(
                 PostUpdate,
-                cues::dispatch_cues.after(TransformSystems::Propagate),
+                cues::dispatch_cues.in_set(AshfoxSoundSet::Request),
             )
             .add_systems(
                 Update,

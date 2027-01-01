@@ -17,6 +17,11 @@ fn go(a: &mut App, p: AshfoxWorldPhase, n: usize) {
     a.world_mut().resource_mut::<NextState<_>>().set(p);
     tk(a, n);
 }
+fn step_pack() -> AshfoxGameManifest {
+    foundation::assets::game::parse_game_manifest(br#"{"format":"ashfox-game-assets","version":1,"assets":[
+      {"kind":"sound","id":"step","codec":"wav","files":[{"path":"step.wav","byteLength":4844,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}],
+      "variants":[{"id":"left","file":"step.wav","frames":2400,"channels":1,"sampleRate":48000,"durationSeconds":0.05,"stream":true,"playback":{"kind":"loop","startFrame":0,"endFrame":2400}}]}]}"#, &"manifest.json".into()).unwrap()
+}
 #[test]
 fn plugin_group_schedule_lifecycle_actors_origin() {
     use S::*;
@@ -33,10 +38,8 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
     assert!(ok && a.is_plugin_added::<Rt>() && a.is_plugin_added::<St>());
     assert!(a.is_plugin_added::<An>());
     a.add_observer(|e: On<AshfoxChangeDispatched>, mut t: ResMut<Log>| t.1.push(e.label.clone()));
-    use foundation::assets::game::{GameSoundPlayback, parse_game_manifest};
-    let pack = parse_game_manifest(br#"{"format":"ashfox-game-assets","version":1,"assets":[
-      {"kind":"sound","id":"step","codec":"wav","files":[{"path":"step.wav","byteLength":4844,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}],
-      "variants":[{"id":"left","file":"step.wav","frames":2400,"channels":1,"sampleRate":48000,"durationSeconds":0.05,"stream":true,"playback":{"kind":"loop","startFrame":0,"endFrame":2400}}]}]}"#, &"manifest.json".into()).unwrap();
+    use foundation::assets::game::GameSoundPlayback;
+    let pack = step_pack();
     let st = [AssetSync, OriginShift, StreamDiff, SpawnBudget];
     let s2 = [LookBind, AnimationSync, SocketSync];
     for (i, s) in st.into_iter().chain(s2).enumerate() {
@@ -376,7 +379,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
             };
             let old = (before == 100).then(|| play_impact(w, event(past, before)).unwrap());
             w.run_schedule(Update);
-            w.run_schedule(Last);
+            w.run_schedule(PostUpdate);
             if old.is_some() {
                 assert_eq!(w.resource_mut::<Log>().1.pop().as_deref(), Some("step"));
             }
@@ -393,19 +396,19 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
             let start = w.resource::<Log>().1.len();
             if reuse {
                 w.resource_mut::<Time<Virtual>>().pause();
-                w.run_schedule(Last);
+                w.run_schedule(PostUpdate);
                 assert_eq!(w.resource::<Log>().1.len(), start);
                 w.resource_mut::<Time<Virtual>>().unpause();
                 let pack = w.resource_mut::<Manifests>().remove(handle.id()).unwrap();
-                w.run_schedule(Last);
+                w.run_schedule(PostUpdate);
                 w.resource_mut::<EntityTick>().0 = ready;
                 w.resource_mut::<Manifests>()
                     .insert(handle.id(), pack)
                     .unwrap();
             }
             w.run_schedule(Update);
-            w.run_schedule(Last);
-            w.run_schedule(Last);
+            w.run_schedule(PostUpdate);
+            w.run_schedule(PostUpdate);
             assert_eq!(
                 &w.resource::<Log>().1[start..],
                 [if ready > 12 { "expired" } else { "step" }]
@@ -457,7 +460,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
                 play_impact(w, event).unwrap();
                 w.run_schedule(Update);
             }
-            w.run_schedule(Last);
+            w.run_schedule(PostUpdate);
             for _ in 0..=usize::from(exact) {
                 assert_eq!(w.resource_mut::<Log>().1.pop().unwrap(), cue);
             }
@@ -508,7 +511,7 @@ fn plugin_group_schedule_lifecycle_actors_origin() {
                     });
                     w.resource_mut::<EntityTick>().0 = if tick == 0 { 100 } else { 10 };
                     w.run_schedule(Update);
-                    w.run_schedule(Last);
+                    w.run_schedule(PostUpdate);
                     assert_eq!(w.resource_mut::<Log>().1.pop().unwrap(), expected);
                     let active = w.resource::<AshfoxSounds>().pool.voices();
                     assert_eq!(active[0].id, other);
@@ -1280,6 +1283,61 @@ fn physical_material_response_angles_and_iod_parity() {
         };
         calibrate_standard_material(&mut sm);
         eq(f64::from(sm.reflectance), 0.35683668);
+    }
+}
+
+/// Bevy opens sinks after `TransformSystems::Propagate`, so a probe there sees what it sees.
+#[cfg(feature = "audio")]
+#[test]
+fn sound_starts_in_its_request_frame() {
+    use audio::{AshfoxSounds, SoundSource as Source};
+    use bevy::audio::{AudioPlayer, AudioPlugin, AudioSource, SpatialAudioSink};
+    use bevy::transform::{TransformPlugin, TransformSystems::Propagate};
+    #[derive(Resource)]
+    struct Row(u8, Entity, Vec<f32>);
+    fn ask<const WHO: u8>(row: Res<Row>, mut at: Query<&mut Transform>, mut c: Commands) {
+        if row.0 != WHO {
+            return;
+        }
+        at.get_mut(row.1).unwrap().translation.x = if WHO == 1 { 1. } else { 3. };
+        let mut sound = gameplay::feedback::Feedback::at(default());
+        (sound.target, sound.request.follow) = (Some(row.1), true);
+        sound.request.sound = Some("step".into());
+        c.spawn(sound);
+    }
+    let mut a = App::new();
+    a.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default()));
+    a.add_plugins((AudioPlugin::default(), AshfoxPlugins));
+    a.add_systems(Update, ask::<1>)
+        .add_systems(PostUpdate, ask::<2>.before(Propagate));
+    a.add_systems(PostUpdate, ask::<3>.in_set(AshfoxSoundSet::Request));
+    type Fresh<'w, 's> = Query<'w, 's, &'static GlobalTransform, Added<AudioPlayer<Source>>>;
+    let probe = |mut r: ResMut<Row>, p: Fresh| r.2 = p.iter().map(|t| t.translation().x).collect();
+    a.add_systems(PostUpdate, probe.after(Propagate));
+    let mut packs = a.world_mut().resource_mut::<Assets<AshfoxGameManifest>>();
+    let pack = packs.add(step_pack());
+    a.insert_resource(AshfoxSounds::new(pack));
+    let emitter = a.world_mut().spawn(Transform::default()).id();
+    a.insert_resource(Row(0, emitter, vec![]));
+    let held: Handle<AudioSource> = a.world().resource::<AssetServer>().load("step.wav");
+    let mut wav =
+        b"RIFF\xe4\x12\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\xbb\0\0\0w\x01\0\x02\0\x10\0data"
+            .to_vec();
+    wav.extend(4800u32.to_le_bytes().into_iter().chain([0; 4800]));
+    let mut sources = a.world_mut().resource_mut::<Assets<AudioSource>>();
+    let bytes = wav.into();
+    sources.insert(held.id(), AudioSource { bytes }).unwrap();
+    let mut sinks = a.world_mut().query::<&SpatialAudioSink>();
+    for (who, x) in [(1, 1.), (2, 3.), (3, 3.)] {
+        a.world_mut().resource_mut::<Row>().0 = who;
+        a.update();
+        let opened = sinks.iter(a.world()).count();
+        assert_eq!(rs::<Row>(&a).2, [x], "producer {who} missed its frame");
+        a.world_mut().resource_mut::<Row>().0 = 0;
+        a.update();
+        assert!(rs::<Row>(&a).2.is_empty());
+        let late = "a sink opened a frame late";
+        assert_eq!(sinks.iter(a.world()).count(), opened, "{late}");
     }
 }
 
