@@ -78,13 +78,13 @@ registerTest(
             .replace(
               'room gallery {',
               `room wing {
-            from = (12b, 2b); size = (4b, 7b); kind = storage;
+            from = (10b, 2b); size = (6b, 7b); kind = storage;
             plinth = wall; wall = wall; floor = wall; ceiling = boards; frame = post;
           } room gallery {`,
             )
             .replace(
               'palette {',
-              'palette { upright = trees.block_oak_log; across = trees.block_dark_oak_log(axis = x);',
+              'palette { shared = solids.block_sea_lantern; upright = trees.block_oak_log; across = trees.block_dark_oak_log(axis = x);',
             )
             .replace(
               '  anchor entrance',
@@ -92,6 +92,7 @@ registerTest(
             box { from = (7b, 1b, 16b); to = (9b, 1b, 16b); block = wall; }
             box { from = (8b, 1b, 15b); to = (8b, 1b, 17b); block = wall; }
             set { at = (8b, 1b, 16b); block = across; }
+            set { at = (10b, 2b, 4b); block = shared; }
             anchor entrance`,
             )
             .replace('solids.block_deepslate_bricks', 'solids.block_terracotta')
@@ -155,6 +156,9 @@ registerTest(
     assert.notDeepEqual(few.arrays.terrain.base, road.arrays.terrain.base);
     const archive = road.archetypes.find(({ id }) => id === 'kit.hall')!;
     const { materials, bricks } = archive.voxels!;
+    // A lamp in the wall of two rooms lights the smaller one.
+    const shared = archive.lights!.find((l) => l.members.some((m) => m.id === 'light_10_2_4'))!;
+    assert.match(shared.room!, /\/wing$/);
     const occupied = new Set(bricks.map((b) => b.at.join('/')));
     const { exterior, interior } = archive.fragments!;
     for (const { id } of [...exterior, ...interior])
