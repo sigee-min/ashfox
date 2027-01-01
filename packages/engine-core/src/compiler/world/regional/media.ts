@@ -282,9 +282,9 @@ export function fillBasins(
   biomes: readonly Terrain[],
   rows: Map<string, WetRun[]>,
   work: FieldWork,
-  runs?: (x: number, z: number) => readonly Run[] | undefined,
+  // Without a projection no column has a row: each is the preset surface.
+  runs: (x: number, z: number) => readonly Run[] | undefined = () => undefined,
 ) {
-  if (!runs) return [];
   const fills = terrain.volumes?.filter((v) => v.op === 'fill') ?? [];
   const lift = terrain.datum + (terrain.at?.[1] ?? 0);
   fills.sort((a, b) => a.high[1] - b.high[1] || (a.name < b.name ? -1 : 1));

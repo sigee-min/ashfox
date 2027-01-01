@@ -563,6 +563,18 @@ assert.deepEqual(held('union', '-8b,-8b,-8b', '8b,-4b,8b'), [0, 0]);
 assert.deepEqual(held('intersection', '-8b,-16000b,-8b', '8b,40b,8b'), [16384, 256]);
 assert.deepEqual(held('intersection', '-8b,20b,-8b', '8b,40b,8b'), [16384, 0]);
 assert.deepEqual(held('fill', '-8b,4b,-8b', '8b,6b,8b', 'body = lake;'), [256, 256]);
+// A fill that no column holds, above the ground or buried, is still judged and refused.
+for (const [low, high] of [
+  [20, 22],
+  [-8, -6],
+]) {
+  assert.throws(
+    () => held('fill', `-8b,${low}b,-8b`, `8b,${high}b,8b`, 'body = lake;'),
+    ({ detail }: { detail: { code: string; message: string } }) =>
+      detail.code === 'world.invalid-volume' &&
+      detail.message === 'Fill "v" has no single connected extent.',
+  );
+}
 assert.throws(
   () => held('subtract', '-64b,0b,-64b', '64b,16b,64b'),
   /exceeds its occupied span budget: \d+ asked, \d+ left/,
