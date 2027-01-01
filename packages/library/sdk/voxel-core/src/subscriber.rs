@@ -473,10 +473,6 @@ impl<'a> Projection<'a> {
             *n = self.lookup(key)?;
         }
         let halos = neighbors.map(|n| n.map(|t| self.page(t).brick.clone()));
-        // Ground that no shown leaf owns is drawn for its plants only.
-        self.mesher.plants_only = self
-            .air_owner(self.tiles[i].index())
-            .is_some_and(|d| d != Demand::Draw);
         let page = if initial {
             &mut self.live[i]
         } else {

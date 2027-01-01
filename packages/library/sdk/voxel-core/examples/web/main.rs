@@ -37,7 +37,6 @@ struct Runtime {
     fields: std::collections::BTreeMap<Cell, Vec<u16>>,
     field_changes: Vec<usize>,
     field_data: Vec<u16>,
-    feet: Vec<u32>,
     cues: Vec<CueRef>,
     budget: Option<Budget>,
     held: usize,
@@ -148,41 +147,6 @@ pub extern "C" fn reserve(bytes: usize) -> i32 {
         }
         s.input.resize(bytes, 0);
         Ok(s.input.as_mut_ptr() as usize)
-    })
-}
-
-/// Input: a finest tile's `side * side` fine tops, then the ground and the water triangles of the
-/// shown tile, nine words each. The finest tile starts at column `(x, z)` of the shown one.
-#[unsafe(no_mangle)]
-pub extern "C" fn feet(side: usize, x: i32, z: i32, ground: usize) -> i32 {
-    run(|s| {
-        let (fine, rest) = s
-            .input
-            .split_at_checked(2 * side * side)
-            .ok_or(Error::Length)?;
-        let (fine, _) = fine.as_chunks::<2>();
-        let fine: Vec<i16> = fine.iter().map(|&b| i16::from_le_bytes(b)).collect();
-        let (rows, tail) = rest.as_chunks::<36>();
-        if !tail.is_empty() || ground > rows.len() {
-            return Err(Error::Length);
-        }
-        let triangle = |row: &[u8; 36]| {
-            let word = |i: usize| i32::from_le_bytes(row[4 * i..4 * i + 4].try_into().unwrap());
-            [0, 3, 6].map(|c| [word(c), word(c + 1), word(c + 2)])
-        };
-        let (ground, water) = rows.split_at(ground);
-        s.feet = shown_feet(
-            side,
-            [x, z],
-            &fine,
-            ground.iter().map(triangle),
-            water.iter().map(triangle),
-        )?;
-        Ok(if s.feet.is_empty() {
-            0
-        } else {
-            s.feet.as_ptr() as usize
-        })
     })
 }
 
@@ -684,8 +648,10 @@ pub extern "C" fn page(slot: usize) -> i32 {
             Lighting::Ground(_) => {
                 s.terrain.resize(4 * quads.len(), [0; 4]);
                 let faces = b.palette().faces();
-                ground_vertices(&mut s.terrain, quads, faces, |at, face| w.corner(i, at, face))?
-                    .as_flattened()
+                ground_vertices(&mut s.terrain, quads, faces, |at, face| {
+                    w.corner(i, at, face)
+                })?
+                .as_flattened()
             }
             Lighting::Structure { .. } => {
                 w.shade(i, &mut s.shade)?;

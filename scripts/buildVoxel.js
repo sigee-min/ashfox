@@ -110,7 +110,6 @@ function instantiate(bytes) {
     route: 9,
     visit: 1,
     save: 2,
-    feet: 4,
   };
   assert.deepEqual(Object.keys(api).sort(), [...Object.keys(arity), 'memory'].sort());
   for (const [key, n] of Object.entries(arity)) assert.equal(api[key]?.length, n, key);

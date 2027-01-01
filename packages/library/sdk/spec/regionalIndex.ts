@@ -2373,6 +2373,39 @@ const gap = (
   return Math.max(axis(x * side, eye[0]), axis(z * side, eye[1]));
 };
 
+/** Blocks the eye can move away before a tile stops giving way to its children. */
+const slack = (
+  tileBlocks: number,
+  tile: Pick<RegionalTileRecord, 'errorTicks' | 'wayEdgeErrorBlocks'>,
+  [level, x, z]: readonly [number, number, number],
+  eye: readonly [number, number],
+  reach: number,
+  pixelsPerBlock?: () => number,
+): number => {
+  const error = tile.wayEdgeErrorBlocks;
+  if (error < 0 || (error > 0 && !(error * (pixelsPerBlock?.() ?? Infinity) <= 1))) return Infinity;
+  return tile.errorTicks * reach - gap(tileBlocks, level, x, z, eye);
+};
+
+/** The least of that over the tiles above the finest tile `(x, z)`: how near it is to going. */
+export const regionalFineSlack = (
+  { header, tiles }: Parameters<typeof selectRegionalTiles>[0],
+  x: number,
+  z: number,
+  eye: readonly [number, number],
+  reach: number,
+  pixelsPerBlock?: (key: string) => number,
+): number => {
+  let least = Infinity;
+  for (let level = 1; level <= header.rootLevel; level += 1) {
+    const at = [level, Math.floor(x / 2 ** level), Math.floor(z / 2 ** level)] as const;
+    const key = regionalTileKey(...at);
+    const ppb = pixelsPerBlock && (() => pixelsPerBlock(key));
+    least = Math.min(least, slack(header.tileBlocks, tiles.get(key)!, at, eye, reach, ppb));
+  }
+  return least;
+};
+
 /**
  * The tiles to show from `eye`, in whole blocks: a tile gives way to its children while it stands
  * closer than `reach` blocks per tick or if its way edges cannot be shown within one physical pixel.
@@ -2394,11 +2427,8 @@ export const selectRegionalTiles = (
   const visit = (level: number, x: number, z: number): void => {
     const key = regionalTileKey(level, x, z);
     const tile = tiles.get(key) ?? fail(`misses ${key}`);
-    const error = tile.wayEdgeErrorBlocks;
-    const near =
-      gap(header.tileBlocks, level, x, z, eye) < tile.errorTicks * reach ||
-      error < 0 ||
-      (error > 0 && !(error * (pixelsPerBlock?.(key) ?? Infinity) <= 1));
+    const ppb = pixelsPerBlock && (() => pixelsPerBlock(key));
+    const near = slack(header.tileBlocks, tile, [level, x, z], eye, reach, ppb) > 0;
     if (level === 0 || tile.children === 0 || !near) {
       shown.push(key);
       return;
@@ -2412,10 +2442,6 @@ export const selectRegionalTiles = (
   for (const [x, z] of header.roots) visit(header.rootLevel, x, z);
   return shown;
 };
-
-/** Plants keep full height to the first distance and are gone at the second, in
- * blocks: the floor under a finest parent's switch, and half again. */
-export const regionalPlantFade = (reach: number) => [4 * reach, 6 * reach] as const;
 
 /** The baked visibility and light halo read by cutLeaf, in blocks. */
 export const REGIONAL_LEAF_PAD = 16;

@@ -706,7 +706,6 @@ class RegionalWorld {
             this.models,
             (cover) => this.draw.publishFragments(cover),
             { voxelTime: this.clock, voxelWind: { value: this.wind } },
-            STOCK_QUALITY[this.quality].reach,
             blocks.flat(),
           ),
         ),
@@ -716,7 +715,7 @@ class RegionalWorld {
       ]);
       this.draw.attachments(this.voxels.contacts.lost);
       this.stream.pages = this.voxels;
-      this.voxels.show(this.stream);
+      this.voxels.show(this.stream.shown());
       this.compile(this.voxels.entryMeshes());
       this.voxels.operations.subscribe((_, cues) => this.playBlockCues(cues));
       this.skyReady = undefined;
@@ -976,6 +975,10 @@ class RegionalWorld {
     this.root.worldToLocal(this.eyePoint);
     this.eye[0] = Math.floor(this.eyePoint.x / this.extent.bm);
     this.eye[1] = Math.floor(this.eyePoint.z / this.extent.bm);
+    const { bm } = this.extent;
+    const eye = [this.eyePoint.x / bm, this.eyePoint.z / bm] as const;
+    const { reach } = STOCK_QUALITY[this.quality];
+    this.voxels?.fade((x, z) => this.stream.fineSlack(x, z, eye, reach));
   }
 
   /** Bound the derivative of clip.xy / clip.w over the displaced tile. Linear
@@ -1183,7 +1186,7 @@ class RegionalWorld {
 
   /** Hands what is shown now to everything that reads it. */
   private syncShown(): void {
-    this.voxels?.show(this.stream);
+    this.voxels?.show(this.stream.shown());
     this.shelters.invalidate();
     this.syncFixtures();
     this.bricks.sync(this.stream.shown());

@@ -19,15 +19,14 @@ interface VoxelTables {
   voxelWind: { value: { x: number; y: number; z: number } };
   /** Brick origin in blocks. */
   voxelPage: { value: THREE.Vector3 };
-  /** Blocks from the eye where plants start to shrink and where all are gone. */
-  voxelFade: { value: THREE.Vector2 };
+  /** How far the plants stand, from none to all, while their fine page is shown. */
+  voxelKept: { value: number };
   voxelCount: { value: number };
   voxelGaps: { value: Int32Array };
   voxelTrim?: { value: THREE.DataTexture };
   voxelSupport?: { value: THREE.DataTexture };
   voxelRows: { value: THREE.DataTexture };
   voxelLight: { value: THREE.DataTexture };
-  voxelFeet: { value: THREE.DataTexture };
 }
 const voxelDeclarations = `
 #define ASHFOX_VOXEL_CORNERS
@@ -35,10 +34,8 @@ uniform float voxelUvScale;
 #ifdef ASHFOX_PLANTS
 uniform float voxelTime;
 uniform vec3 voxelPage;
-uniform vec2 voxelFade;
+uniform float voxelKept;
 uniform vec3 voxelWind;
-// A column's fine top and root tick while a coarser tile shows the ground, or one zero.
-uniform highp usampler2D voxelFeet;
 out float voxelRise;
 flat out float voxelGround;
 // The eye in brick space and the block top the plant stands on.
@@ -195,18 +192,15 @@ if((face.y&64u)!=0u){
   float angle=turned+(axis==0?.7853982:-.7853982);
   vec2 dir=vec2(cos(angle),sin(angle));
   float v=1.-st.y;
-  // The column seed only spreads where each tuft ends, past the common start.
   float meters=length(modelMatrix[0].xyz);
   vec3 foot=(modelMatrix*vec4(origin+.5,1.)).xyz;
   // The ID pass is a raw shader: take the eye from the view matrix every pass declares.
   vec3 view=(-viewMatrix[3].xyz*mat3(viewMatrix)-foot)/meters;
-  uint column=texelFetch(voxelFeet,cell.xz&(textureSize(voxelFeet,0)-1),0).r;
-  // A plant of another height, of an edit or a floor above, is not the table's.
-  float lift=((int(column<<16u)>>16)+1)>>1==cell.y?float((int(column)>>16)-2*cell.y)*.5:0.;
-  voxelStand=vec4(origin+.5+view,origin.y+lift);
-  float kept=1.-smoothstep(voxelFade.x,mix(voxelFade.x,voxelFade.y,.5+.5*bytes.w),length(view));
+  voxelStand=vec4(origin+.5+view,origin.y);
+  // The column seed only spreads where each tuft ends, before its page gives way.
+  float kept=smoothstep(0.,.5+.5*bytes.w,voxelKept);
   float rise=v*min(.85+.3*float((h>>10u)&255u)/255.,1./max(1.-crop.y,.001));
-  position.y=origin.y+lift+rise*kept;
+  position.y=origin.y+rise*kept;
   uv1.y=1.;
   float phase=dot(vec2(cell.xz)+.5,vec2(.53,.37));
   float wave=.65*sin(phase-voxelTime*2.)+.35*sin(phase*3.+voxelTime*3.);

@@ -24,7 +24,7 @@ interface VoxelDraw {
   trim?: VoxelTrimPlacement;
 }
 interface VoxelMount {
-  wind: Pick<VoxelTables, 'voxelTime' | 'voxelWind' | 'voxelFade'>;
+  wind: Pick<VoxelTables, 'voxelTime' | 'voxelWind' | 'voxelKept'>;
   uploads: RegionalUploads;
   signal: AbortSignal;
   primary?: VoxelPrimaryView;
@@ -42,33 +42,13 @@ interface VoxelMount {
     bind: () => void,
     kind: 'pane' | 'plants' | 'solid',
   ): ((reach: number) => void) | undefined;
-  /** A tile's meshes. Its plants stay in view while a coarser tile shows its ground. */
-  terrain(at: VoxelPoint): VoxelTileGroup;
+  /** A tile's meshes and how far its plants stand. */
+  terrain(at: VoxelPoint): {
+    group: THREE.Group;
+    kept: VoxelTables['voxelKept'];
+    release(): void;
+  };
 }
-interface VoxelTileGroup {
-  group: THREE.Group;
-  plants: THREE.Group;
-  /** Where the tile's plants stand on the ground shown now. */
-  feet: VoxelTables['voxelFeet'];
-  /** Widens a page's bounds by as far as its plants are moved. */
-  bound(geometry: THREE.BufferGeometry): void;
-  release(): void;
-}
-/** One word a column, in the order of a tile's heights. */
-function voxelFeet(words: Uint32Array, side: number) {
-  const texture = new THREE.DataTexture(
-    words,
-    side,
-    side,
-    THREE.RedIntegerFormat,
-    THREE.UnsignedIntType,
-  );
-  texture.internalFormat = 'R32UI';
-  texture.needsUpdate = true;
-  return texture;
-}
-/** Every plant stands where its cell puts it. */
-const voxelUnmoved = voxelFeet(new Uint32Array(1), 1);
 function voxelTexture(renderer: THREE.WebGLRenderer, table: boolean, height: number) {
   const tex = table
     ? new THREE.DataTexture(
@@ -327,8 +307,8 @@ class VoxelSlot {
   }
   geometry = false;
   private readonly terrain?: ReturnType<VoxelMount['terrain']>;
-  private root(surface: number) {
-    return (surface === 4 ? this.terrain?.plants : this.terrain?.group) ?? this.mount.root;
+  private get root() {
+    return this.terrain?.group ?? this.mount.root;
   }
   constructor(
     private readonly mount: VoxelMount,
@@ -348,7 +328,6 @@ class VoxelSlot {
       voxelGaps: { value: new Int32Array(14) },
       voxelRows: { value: this.live.rows },
       voxelLight: { value: this.live.light },
-      voxelFeet: { value: voxelUnmoved },
     };
     if (draw.trim) {
       this.tables.voxelTrim = { value: draw.trim.source.points };
@@ -362,7 +341,7 @@ class VoxelSlot {
       };
     if (draw.terrain) {
       this.terrain = mount.terrain(draw.at);
-      this.tables.voxelFeet = this.terrain.feet;
+      this.tables.voxelKept = this.terrain.kept;
     }
   }
   prepare() {
@@ -415,7 +394,6 @@ class VoxelSlot {
           mount.sources.get(frame.id),
         );
         this.bindRanges(mesh.material as THREE.Material, ground ? 0 : surface);
-        if (surface === 4) this.bindUnshownRange(mesh.material as THREE.Material);
       },
       pane ? 'pane' : surface === 4 ? 'plants' : 'solid',
     );
@@ -433,8 +411,7 @@ class VoxelSlot {
     const before = mesh.onBeforeShadow;
     mesh.onBeforeShadow = (...args) => {
       before.call(mesh, ...args);
-      const shown = this.terrain?.group.visible ?? true;
-      const ground = shown ? this.live.ends[5]! - this.live.plants : 0;
+      const ground = this.live.ends[5]! - this.live.plants;
       const geometry = mesh.geometry;
       geometry.setDrawRange(ground ? 0 : geometry.index!.count + 1, ground * 6);
     };
@@ -442,17 +419,6 @@ class VoxelSlot {
     mesh.onAfterShadow = (...args) => {
       mesh.geometry.setDrawRange(0, this.live.count * 6);
       after.call(mesh, ...args);
-    };
-  }
-  /** While a coarser tile shows the ground, the plants draw alone. */
-  private bindUnshownRange(material: THREE.Material) {
-    const ranged = material.onBeforeRender;
-    material.onBeforeRender = (...args) => {
-      ranged.apply(material, args);
-      const geometry = args[3],
-        { ends, plants } = this.live;
-      if (this.terrain?.group.visible === false && geometry.drawRange.count)
-        geometry.setDrawRange((ends[5]! - plants) * 6, plants * 6);
     };
   }
   private bindRanges(material: THREE.Material, surface: number) {
@@ -509,8 +475,7 @@ class VoxelSlot {
       this.live = this.spare;
       for (const [surface, { mesh, publish }] of this.meshes) {
         mesh.geometry = this.live.geometry;
-        this.terrain?.bound(mesh.geometry);
-        if (!mesh.parent) this.root(surface).add(mesh);
+        if (!mesh.parent) this.root.add(mesh);
         publish?.(surface === 0 || surface === 4 ? this.live.groundReach : this.live.blockReach);
         if (mesh.castShadow) publishPageCaster(mesh, brickCasterBounds);
       }
@@ -864,5 +829,5 @@ class VoxelArena implements VoxelPageSink {
     this.bytes = new Uint8Array(0);
   }
 }
-export { voxelFeet, voxelUnmoved, VoxelArena };
+export { VoxelArena };
 export type { VoxelMount, VoxelFace };

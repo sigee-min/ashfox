@@ -10,12 +10,7 @@ import {
   type RegionalSpot,
   type RegionalPlacement,
   type RegionalTileRecord,
-  regionalTileKey,
 } from '../../spec/regionalIndex';
-import { requireSimulationModule } from '../../spec/simulation';
-import { loadPoseModule } from './actorPose';
-import { voxelInput } from '../../spec/voxelRecords';
-import type { VoxelRuntime } from './voxel/runtime';
 import { matNonTexKey } from './worldFlora';
 import { regionalGeometry } from './regionalGeometry';
 import { regionalPlacements, type RegionalSource } from './regionalSource';
@@ -43,11 +38,6 @@ export interface RegionalTileData {
   readonly placements: readonly RegionalPlacement[];
   /** The small plants of the tile, placed like the rest; they shelter nothing. */
   readonly plants: readonly RegionalSpot[];
-  /**
-   * Where the plants of each finest child stand while this tile shows their ground, by
-   * `z * 2 + x`. A child with nothing to move has none.
-   */
-  readonly feet?: readonly (Uint32Array | undefined)[];
   /** Bytes of the vertex and index buffers, and of the grids kept for queries. */
   readonly bytes: number;
 }
@@ -184,80 +174,6 @@ async function contents(
   };
 }
 
-/** Corners of the triangles of `meshes`, as columns from the tile's corner and ticks. */
-function shownTriangles(
-  meshes: readonly THREE.Mesh[],
-  corner: readonly [number, number],
-  meters: number,
-) {
-  const out: number[] = [];
-  const point = new THREE.Vector3();
-  for (const mesh of meshes) {
-    const { geometry } = mesh;
-    const position = geometry.getAttribute('position');
-    for (let i = 0; i < geometry.index!.count; i++) {
-      point.fromBufferAttribute(position, geometry.index!.getX(i)).applyMatrix4(mesh.matrix);
-      out.push(
-        Math.round(point.x / meters) - corner[0],
-        Math.round((2 * point.y) / meters),
-        Math.round(point.z / meters) - corner[1],
-      );
-    }
-  }
-  return out;
-}
-
-/** The shared voxel core settles where plants stand on the ground of a level-one tile. */
-async function shownFeet(
-  source: RegionalSource,
-  tile: RegionalTileRecord,
-  meshes: readonly THREE.Mesh[],
-  signal: AbortSignal,
-) {
-  const { tileBlocks: side, blockMeters } = source.index.header;
-  // Plants are gone before a coarser level than the first shows their ground.
-  const children = [0, 1, 2, 3].map((i) =>
-    tile.level === 1
-      ? source.index.tiles.get(regionalTileKey(0, 2 * tile.x + (i & 1), 2 * tile.z + (i >> 1)))
-      : undefined,
-  );
-  if (!children.some((child) => child?.voxels)) return undefined;
-  const heights = await Promise.all(
-    children.map(async (child) =>
-      child?.voxels ? (await source.sections(child, ['height'], signal)).get('height') : undefined,
-    ),
-  );
-  await loadPoseModule();
-  const abi = new WebAssembly.Instance(requireSimulationModule()).exports as WebAssembly.Exports &
-    VoxelRuntime['abi'];
-  const corner = [2 * tile.x * side, 2 * tile.z * side] as const;
-  const water = (mesh: THREE.Mesh) =>
-    (mesh.material as THREE.Material).userData.ashfoxArray !== 'terrain';
-  const ground = shownTriangles(
-    meshes.filter((m) => !water(m)),
-    corner,
-    blockMeters,
-  );
-  const words = new Int32Array([
-    ...ground,
-    ...shownTriangles(meshes.filter(water), corner, blockMeters),
-  ]);
-  return heights.map((height, i) => {
-    if (!height) return undefined;
-    const input = new Uint8Array(height.byteLength + words.byteLength);
-    input.set(height);
-    input.set(new Uint8Array(words.buffer), height.byteLength);
-    const at = voxelInput(abi, input).feet(
-      side,
-      (i & 1) * side,
-      (i >> 1) * side,
-      ground.length / 9,
-    );
-    if (at < 0) throw new Error('Voxel feet refused (' + at + ')');
-    return at ? new Uint32Array(abi.memory.buffer, at, side * side).slice() : undefined;
-  });
-}
-
 export const createRegionalTileReader = (source: RegionalSource, waterBodies: number) => {
   const materials = new Map<string, THREE.Material>();
   const loader = regionalGeometry(source.index.header.arrays);
@@ -271,12 +187,7 @@ export const createRegionalTileReader = (source: RegionalSource, waterBodies: nu
       ),
       regionalPlacements(source, tile, signal),
     ]);
-    const built = await geometry(tile, sections, signal);
-    const feet = await shownFeet(source, tile, built.meshes, signal);
-    const data = await contents(source, signal, tile, sections, built, owned);
-    if (!feet) return data;
-    const held = feet.reduce((sum, table) => sum + (table?.byteLength ?? 0), 0);
-    return { ...data, feet, bytes: data.bytes + held };
+    return contents(source, signal, tile, sections, await geometry(tile, sections, signal), owned);
   };
 
   const geometry = async (

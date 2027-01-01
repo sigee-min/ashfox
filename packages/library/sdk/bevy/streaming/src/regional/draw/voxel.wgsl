@@ -15,9 +15,8 @@ import bevy_pbr::render::forward_io::VertexOutput;
 
 @if(ASHFOX_GROUND && MAY_DISCARD && PREPASS_PIPELINE)
 @group(0) @binding(1) var<uniform> globals: Globals;
-// x: wind strength, y: blocks along a finest tile.
 @if(ASHFOX_GROUND && MAY_DISCARD)
-@group(3) @binding(110) var<uniform> plants: vec4<f32>;
+@group(3) @binding(110) var<uniform> wind: f32;
 @if(ASHFOX_GROUND && MAY_DISCARD)
 @group(3) @binding(111) var<uniform> plant_bounds: array<vec4<f32>,255>;
 
@@ -125,7 +124,7 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     var prior = local;
     @if(ASHFOX_GROUND && MAY_DISCARD)
     var plant_uv = vec2<f32>(0.);
-    // The block top the plant stands on, moved with the ground a coarser tile shows.
+    // The block top the plant stands on.
     @if(ASHFOX_GROUND && MAY_DISCARD)
     var stand = 0.;
     @if(ASHFOX_GROUND && MAY_DISCARD)
@@ -156,13 +155,9 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             let v = select(0.,1.-bounds.y,corner >= 2u);
             let along_u = select(bounds.x,bounds.z,corner == 1u || corner == 2u);
             plant_uv = vec2<f32>(along_u,1.-v);
-            // Shrink to nothing where the parent tile takes this page over.
             let model = mesh_functions::get_world_from_local(instance);
-            let meters = length(model[0].xyz);
-            let foot = mesh_functions::mesh_position_local_to_world(model,vec4<f32>(vec3<f32>(low >> vec3<u32>(6u)) + 0.5,1.));
-            // The column seed only spreads where each tuft ends, past the common start.
-            let end = mix(plants.y, plants.z, 0.5 + 0.5 * bytes.w);
-            let kept = 1. - smoothstep(plants.y, end, distance(view.world_position.xyz, foot.xyz) / meters);
+            // The column seed only spreads where each tuft ends, before its page gives way.
+            let kept = smoothstep(0., 0.5 + 0.5 * bytes.w, bitcast<f32>(pages[table - 5u]));
             let rise = v * min(0.85 + 0.3 * f32((h >> 10u) & 255u) / 255., 1. / max(1. - bounds.y, 0.001));
             tangent = vec3<f32>(dir.x,0.,dir.y);
             normal = vec3<f32>(0.,1.,0.);
@@ -171,7 +166,7 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             let wave = 0.65*sin(vec2<f32>(phase)-2.*time)+0.35*sin(vec2<f32>(3.*phase)+3.*time);
             // Where one side has less room than the swing, the whole swing moves inward: the
             // tip stays in its cell and sways as far as every other.
-            let swing = sway_max*clamp(plants.x,0.,1.);
+            let swing = sway_max*clamp(wind,0.,1.);
             let lean = max(swing-room-shift,vec2<f32>(0.))-max(swing-room+shift,vec2<f32>(0.));
             let sway = swing*v*kept;
             let mirror = select(1.,-1.,(h & 0x40000u) != 0u);
@@ -179,15 +174,6 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             let now = base+sway*wave.x;
             let last = base+sway*wave.y;
             stand = f32(low.y >> 6u);
-            let feet = pages[table - 5u];
-            if feet != 0u {
-                let column = low.xz >> vec2<u32>(6u);
-                let word = bitcast<i32>(pages[feet + column.x + 16u * column.y]);
-                // A plant of another height, of an edit or a floor above, is not the table's.
-                if ((((word << 16u) >> 16u) + 1) >> 1u) == cell.y {
-                    stand += f32((word >> 16u) - 2 * cell.y) * 0.5;
-                }
-            }
             let y = stand + rise*kept;
             local = vec4<f32>(now.x,y,now.y,1.);
             prior = vec4<f32>(last.x,y,last.y,1.);

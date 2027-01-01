@@ -5,7 +5,6 @@ import {
   type RegionalFragment,
   type RegionalPlacement,
   type RegionalHeader,
-  regionalPlantFade,
 } from '../../../spec/regionalIndex';
 import { checkVoxel } from '../../../spec/regionalVoxels';
 import { regionalFragmentView } from '../regionalSource';
@@ -108,32 +107,13 @@ function voxelTerrainCover(
   }
   return signature;
 }
-/** A finest tile under a coarser one still grows the plants near the eye. */
-function voxelPlantCover(
-  directory: VoxelResident['directory'],
-  sight: VoxelSight,
-  far: number,
-  visible: Set<VoxelPoint>,
-) {
-  let signature = '';
-  for (const [index, { at, solid }] of directory.bricks.entries()) {
-    // Whole bricks between the two, so the set changes only with the eye's brick.
-    const [x, z] = [0, 2].map((a) => Math.max(0, Math.abs(at[a]! - sight.eye[a]!) - 1));
-    if (solid || 16 * Math.hypot(x!, z!) >= far || !sight.sees(at)) continue;
-    visible.add(at);
-    signature += 'p' + index;
-  }
-  return signature;
-}
 function voxelCover(
   residents: readonly VoxelResident[],
   keys: Set<string>,
   sight: VoxelSight,
   header: RegionalHeader,
   pins: ReadonlySet<string>,
-  reach: number,
 ) {
-  const [, far] = regionalPlantFade(reach);
   const visible = new Set<VoxelPoint>();
   const shadowOnly = new Set<VoxelPoint>();
   const views = new Map<
@@ -152,7 +132,7 @@ function voxelCover(
     if (tile && keys.has(regionalTileKey(0, tile.x, tile.z))) {
       signature += '|' + tile.x + ',' + tile.z;
       signature += voxelTerrainCover(directory, sight, visible, shadowOnly);
-    } else if (tile) signature += voxelPlantCover(directory, sight, far, visible);
+    }
     for (const [slot, transform] of (placements ?? []).entries()) {
       const { eye, ahead, world } = voxelLocalView(transform, sight);
       const seen = new Set<VoxelPoint>();

@@ -62,7 +62,7 @@ pub struct RegionalTerrain {
     #[uniform(111)]
     bounds: [Vec4; 255],
     #[uniform(110)]
-    plants: Vec4,
+    wind: f32,
     #[uniform(112)]
     physical: ashfox_bevy_look::layers::LayerMap,
     #[uniform(100)]
@@ -167,7 +167,7 @@ pub(crate) fn terrain_material(
                     },
                 )
             }),
-            plants: Vec4::ZERO,
+            wind: 0.,
             physical: Default::default(),
             params: TerrainParams {
                 lamp: Vec4::ZERO,
@@ -288,11 +288,6 @@ pub(crate) fn sync_surfaces(
     let (Some(plan), Some(surfaces)) = (plan, surfaces) else {
         return;
     };
-    let [near, far] = state
-        .open
-        .as_ref()
-        .map_or([0, 0], |o| crate::regional::stream::plant_fade(o.reach))
-        .map(|v| v as f32);
     let seconds = time.map_or(0.0, |t| t.elapsed_secs());
     let weather = weather.map_or_else(|| AshfoxWetnessState::from_plan(plan), |w| *w);
     let rooms = assets
@@ -347,12 +342,12 @@ pub(crate) fn sync_surfaces(
         tint.x = 1.0 - plan.emissive.emission_level;
         tint.y = gain;
         let params = wet(material.extension.wet);
-        let plants = Vec4::new(plan.wind, near, far, 0.);
+        let wind = plan.wind;
         let changed = |e: &RegionalTerrain| {
-            e.plants != plants || e.params.lamp != lamp || e.params.tint != tint || e.wet != params
+            e.wind != wind || e.params.lamp != lamp || e.params.tint != tint || e.wet != params
         };
         let bind = |e: &mut RegionalTerrain| {
-            e.plants = plants;
+            e.wind = wind;
             e.params.lamp = lamp;
             e.params.tint = tint;
             e.wet = params;

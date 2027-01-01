@@ -12,7 +12,6 @@ import {
   type RegionalScene,
   type RegionalPlacement,
   type RegionalFragment,
-  regionalPlantFade,
 } from '../../../spec/regionalIndex';
 import { installedBlocks, readRegionalInputs, type RegionalSource } from '../regionalSource';
 import type { createRegionalModels, RegionalFragmentCover } from '../regionalDraw';
@@ -25,8 +24,6 @@ import { DeltaError } from '../gameplay/delta/codec';
 import { voxelCover, type VoxelCover, type VoxelSight } from './region';
 import { type VoxelOperations, bindVoxelOperations, VOXEL_BUDGET } from './operations';
 import type { VoxelMount } from './arena';
-import type { RegionalTileData } from '../regionalTile';
-import { voxelFeet, voxelUnmoved } from './arena';
 
 type VoxelReader = ReturnType<typeof regionalGeometry>;
 
@@ -255,94 +252,40 @@ function stageVoxelCover(
   };
 }
 
-/** One tile's meshes and the table its plants stand by. `dropped` runs when the last owner goes. */
-function voxelTileEntry(tileBlocks: number, root: THREE.Group, dropped: () => void) {
-  const group = new THREE.Group(),
-    plants = new THREE.Group();
-  root.add(group, plants);
-  let held: Uint32Array | undefined;
-  // How far the table moves a plant, in blocks down and up.
-  let reach = [0, 0];
-  const entry = {
-    group,
-    plants,
-    feet: { value: voxelUnmoved },
-    owners: 0,
-    bound(geometry: THREE.BufferGeometry) {
-      const box = geometry.boundingBox!;
-      box.min.y = Math.min(box.min.y, reach[0]!);
-      box.max.y = Math.max(box.max.y, 16 + reach[1]!);
-      box.getBoundingSphere(geometry.boundingSphere!);
-    },
-    stand(table: Uint32Array | undefined) {
-      if (table === held) return;
-      if (held) this.feet.value.dispose();
-      held = table;
-      this.feet.value = table ? voxelFeet(table, tileBlocks) : voxelUnmoved;
-      reach = [0, 0];
-      for (const word of table ?? []) {
-        const moved = ((word >> 16) - ((((word << 16) >> 16) + 1) & ~1)) / 2;
-        reach = [Math.min(reach[0]!, moved), Math.max(reach[1]!, moved)];
-      }
-      for (const child of [...group.children, ...plants.children])
-        this.bound((child as THREE.Mesh).geometry);
-    },
-    release() {
-      if (--this.owners) return;
-      this.stand(undefined);
-      dropped();
-      group.removeFromParent();
-      plants.removeFromParent();
-    },
-  };
-  return entry;
-}
-interface VoxelGround {
-  shown(): readonly RegionalTileRecord[];
-  mountedOf(key: string): RegionalTileData | undefined;
-}
 function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
-  const groups = new Map<string, ReturnType<typeof voxelTileEntry>>();
+  type Entry = ReturnType<VoxelMount['terrain']> & {
+    at: [number, number];
+    owners: number;
+  };
+  const groups = new Map<string, Entry>();
   const shown = new Set<string>();
-  const feet = new Map<string, Uint32Array>();
   const terrain: VoxelMount['terrain'] = (at) => {
-    const key = regionalTileKey(
-      0,
-      Math.floor((at[0] * 16) / tileBlocks),
-      Math.floor((at[2] * 16) / tileBlocks),
-    );
+    const x = Math.floor((at[0] * 16) / tileBlocks),
+      z = Math.floor((at[2] * 16) / tileBlocks),
+      key = regionalTileKey(0, x, z);
     let entry = groups.get(key);
     if (!entry) {
-      entry = voxelTileEntry(tileBlocks, root, () => groups.delete(key));
-      entry.group.visible = shown.has(key);
-      entry.stand(feet.get(key));
+      const group = new THREE.Group();
+      group.visible = shown.has(key);
+      root.add(group);
+      entry = {
+        group,
+        kept: { value: 1 },
+        at: [x, z],
+        owners: 0,
+        release() {
+          if (--this.owners) return;
+          groups.delete(key);
+          group.removeFromParent();
+        },
+      };
       groups.set(key, entry);
     }
     // Staged slots share the displayed group before their meshes attach.
     entry.owners++;
     return entry;
   };
-  /** Draws the ground of the shown tiles, and moves the plants of the rest onto theirs. */
-  function show(stream: VoxelGround) {
-    shown.clear();
-    feet.clear();
-    for (const { group } of groups.values()) group.visible = false;
-    for (const tile of stream.shown())
-      if (!tile.level) {
-        const key = regionalTileKey(0, tile.x, tile.z);
-        shown.add(key);
-        const group = groups.get(key)?.group;
-        if (group) group.visible = true;
-      } else if (tile.level === 1) stand(stream.mountedOf(regionalTileKey(1, tile.x, tile.z))!);
-    for (const [key, entry] of groups) entry.stand(feet.get(key));
-  }
-  function stand({ tile, feet: tables }: RegionalTileData) {
-    tables?.forEach((table, i) => {
-      const key = regionalTileKey(0, 2 * tile.x + (i & 1), 2 * tile.z + (i >> 1));
-      if (table) feet.set(key, table);
-    });
-  }
-  return { groups, terrain, show };
+  return { groups, terrain, shown };
 }
 
 function voxelPrimary(linked: VoxelView, operations: VoxelOperations, meters: number) {
@@ -411,8 +354,6 @@ async function loadRegionalVoxels(
   models: FragmentModels,
   publish: (cover: RegionalFragmentCover) => void,
   wind: Pick<VoxelMount['wind'], 'voxelTime' | 'voxelWind'>,
-  /** Blocks per error tick at which a tile gives way to finer ones. */
-  reach: number,
   blocks?: readonly VoxelModelBlock[],
 ) {
   const panes = palette.filter((m) => m.surfaceState === 'glass');
@@ -425,7 +366,6 @@ async function loadRegionalVoxels(
   const { residents, sources, decks } = data;
   const { world, baseDigest: digest, generation } = spatial.revision;
   const { blockMeters: meters, tileBlocks } = source.index.header;
-  const plants = { ...wind, voxelFade: { value: new THREE.Vector2(...regionalPlantFade(reach)) } };
   const current = () =>
     !signal.aborted && source.generation === digest && spatial.revision.generation === generation;
   checkVoxel(current());
@@ -433,9 +373,9 @@ async function loadRegionalVoxels(
   const buildings = new THREE.Group();
   buildings.visible = false;
   root.add(buildings);
-  const { groups, terrain, show } = voxelTerrainGroups(root, tileBlocks);
+  const { groups, terrain, shown } = voxelTerrainGroups(root, tileBlocks);
   const select = (keys: Set<string>, pins: ReadonlySet<string>) =>
-    voxelCover(residents, keys, sight(), source.index.header, pins, reach);
+    voxelCover(residents, keys, sight(), source.index.header, pins);
   let initialPins: ReadonlySet<string> = new Set();
   let stream: ReturnType<typeof stageVoxelCover> | undefined;
   spatial.bindRegions(module, async (pins, scope) =>
@@ -447,7 +387,7 @@ async function loadRegionalVoxels(
   );
   const observe = voxelObserver(source, spatial, tileBlocks);
   checkVoxel((await observe(spawn)) === 'ready');
-  const active = select(initial(), initialPins);
+  const active = voxelCover(residents, initial(), spawn, source.index.header, initialPins);
   const open = async (
     cover: VoxelCover,
     valid: () => boolean,
@@ -470,7 +410,8 @@ async function loadRegionalVoxels(
         },
         {
           root: buildings,
-          wind: plants,
+          // A building stands at every level, and so do its plants.
+          wind: { ...wind, voxelKept: { value: 1 } },
           uploads,
           signal: pin,
           shadowOnly: cover.shadowOnly,
@@ -543,15 +484,25 @@ async function loadRegionalVoxels(
         if (group.visible) batch.children.push(...group.children.filter((mesh) => mesh.visible));
       };
       include(buildings);
-      for (const { group, plants } of groups.values()) {
-        include(group);
-        include(plants);
-      }
+      for (const { group } of groups.values()) include(group);
       return batch;
     },
-    show(stream: VoxelGround) {
+    /** Shrinks each tile's plants as its fine page nears giving way. */
+    fade(slack: (x: number, z: number) => number) {
+      for (const { at, kept } of groups.values())
+        kept.value = Math.min(1, Math.max(0, slack(...at) / 16));
+    },
+    show(tiles: readonly RegionalTileRecord[]) {
       buildings.visible = true;
-      show(stream);
+      shown.clear();
+      for (const { group } of groups.values()) group.visible = false;
+      for (const tile of tiles)
+        if (!tile.level) {
+          const key = regionalTileKey(0, tile.x, tile.z);
+          shown.add(key);
+          const group = groups.get(key)?.group;
+          if (group) group.visible = true;
+        }
     },
   };
 }

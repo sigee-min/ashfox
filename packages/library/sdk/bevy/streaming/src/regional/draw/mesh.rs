@@ -29,62 +29,6 @@ pub(super) fn bounds(mesh: &Mesh, scale: Vec3) -> Aabb {
     Aabb::enclosing(points).unwrap_or_default()
 }
 
-/// Where the plants of each finest child stand while a level-one tile shows their ground, by
-/// `z * 2 + x`. A child with nothing to move has no table.
-pub(crate) type Feet = [Option<std::sync::Arc<[u32]>>; 4];
-
-/// The shared voxel core settles the tables. `heights` are the fine tops of the children.
-pub(super) fn shown_feet(
-    picture: &TileMeshes,
-    side: usize,
-    meters: f64,
-    heights: &[Option<Vec<i16>>; 4],
-) -> Result<Feet, ashfox_voxel_core::Error> {
-    let mut feet = Feet::default();
-    // A parent of level one: one position step across is a column, and one up is a tick.
-    let half = side as i32;
-    let mut ground = Vec::new();
-    for (_, mesh) in &picture.terrain {
-        let (Some(Values::Sint16x4(grid)), Some(indices)) = (mesh.attribute(GRID), mesh.indices())
-        else {
-            unreachable!()
-        };
-        ground.extend(indices.iter().map(|i| {
-            let [x, y, z, _] = grid[i].map(i32::from);
-            [x + half, y, z + half]
-        }));
-    }
-    let mut water = Vec::new();
-    if let Some(mesh) = &picture.water {
-        let (Some(Values::Float32x3(points)), Some(indices)) =
-            (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.indices())
-        else {
-            unreachable!()
-        };
-        let column = |v: f32| (f64::from(v) / meters).round() as i32;
-        water.extend(indices.iter().map(|i| {
-            let [x, y, z] = points[i];
-            [column(x) + half, column(2. * y), column(z) + half]
-        }));
-    }
-    let (ground, water) = (ground.as_chunks::<3>().0, water.as_chunks::<3>().0);
-    for (i, fine) in heights.iter().enumerate() {
-        let Some(fine) = fine else {
-            continue;
-        };
-        let at = [i % 2, i / 2].map(|n| (n * side) as i32);
-        let table = ashfox_voxel_core::shown_feet(
-            side,
-            at,
-            fine,
-            ground.iter().copied(),
-            water.iter().copied(),
-        )?;
-        feet[i] = (!table.is_empty()).then(|| table.into());
-    }
-    Ok(feet)
-}
-
 /// The meshes of one tile.
 pub(crate) struct TileMeshes {
     /// Where the vertices are measured from, in metres.

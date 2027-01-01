@@ -17,24 +17,18 @@ use std::sync::{
 };
 pub(super) const GLASS: usize = 18;
 const CASTERS: usize = GLASS + 1;
-/// The crossed records alone, for a tile whose ground a coarser one shows.
-const PLANTS: usize = CASTERS + 3;
-const GROUPS: usize = PLANTS + 1;
+const GROUPS: usize = CASTERS + 3;
 
 fn material(group: usize) -> usize {
-    if group == PLANTS {
-        0
-    } else if group >= CASTERS {
+    if group >= CASTERS {
         group - CASTERS
     } else {
         group / 6
     }
 }
 const SHORE: usize = 17 * 17;
-// Brick key and shore offset follow the group rows.
+// How far the plants stand, the brick key and the shore offset follow the group rows.
 const HEADER: usize = GROUPS * 4 + 5;
-/// A brick's sixteen by sixteen words of the ground shown under its plants.
-const FEET: usize = 256;
 const FACES: usize = HEADER + 64;
 const SHELL_WORDS: usize = 6 * CELLS / 2;
 
@@ -44,8 +38,8 @@ pub(super) struct Draw {
     /// Index into the arena banks, fixed for the lifetime of this tile.
     pub bank: usize,
     pub crossed: bool,
-    /// Where a terrain page with plants holds its `FEET`, or zero.
-    feet: u32,
+    /// Where a terrain page with plants holds how far they stand, and the value it holds.
+    kept: Option<(u32, f32)>,
     shore: u32,
     end: usize,
     address: u32,
@@ -66,19 +60,11 @@ impl Draw {
     }
 }
 
-fn words(faces: usize, count: usize, ground: bool, crossed: bool) -> usize {
+fn words(faces: usize, count: usize, ground: bool) -> usize {
     if count == 0 {
         return 0;
     }
-    let feet = if ground && crossed { FEET } else { 0 };
-    FACES + faces + 2 * count + feet + if ground { 4 * count } else { SHELL_WORDS }
-}
-
-fn grows(brick: &ashfox_voxel_core::Brick) -> bool {
-    let faces = brick.palette().faces();
-    faces
-        .iter()
-        .any(|f| f.uv & 255 == ashfox_voxel_core::Face::CROSSED)
+    FACES + faces + 2 * count + if ground { 4 * count } else { SHELL_WORDS }
 }
 
 const TERRAIN: u32 = 1 << 16;
@@ -167,7 +153,7 @@ impl Arena {
             / 4;
         // Pool the existing edit allowance per bank. Admission of a live
         // page depends on its actual packed length, including edge records.
-        let edit = words(2048, 2 * CELLS, true, true);
+        let edit = words(2048, 2 * CELLS, true);
         let mut active = vec![Draw::default(); tiles];
         let mut banks = Vec::new();
         let mut drawable = (0..tiles)
@@ -184,12 +170,7 @@ impl Arena {
             while let Some(&(i, tile)) = drawable.peek() {
                 let (brick, quads, _) = world.geometry(i).ok_or(Error::Unavailable)?;
                 let ground = matches!(tile.lighting, Lighting::Ground(_));
-                let record = words(
-                    brick.palette().faces().len(),
-                    quads.len(),
-                    ground,
-                    grows(brick),
-                );
+                let record = words(brick.palette().faces().len(), quads.len(), ground);
                 let extra = record
                     + if ground { SHORE } else { 0 }
                     + if count < budget.pages { edit } else { 0 };
@@ -274,12 +255,8 @@ impl Arena {
             put(HEADER - 4 + i, *k as u32);
         }
         put(HEADER - 1, draw.shore);
-        draw.feet = 0;
-        if ground && grows(brick) {
-            // After the light words, and zero until the tile is shown or hidden.
-            draw.feet = (at + FACES + palette.faces().len() + 6 * quads.len()) as u32;
-        }
-        put(HEADER - 5, draw.feet);
+        // Plants stand in full until their page is about to give way.
+        put(HEADER - 5, 1f32.to_bits());
         put(HEADER, 0);
         for (i, f) in palette.fractions().iter().enumerate() {
             put(HEADER + 1 + i, f.to_bits())
@@ -313,6 +290,7 @@ impl Arena {
             .iter()
             .position(|q| q[0] >> 30 != 3 && crossed(palette.faces()[(q[1] >> 21) as usize].uv))
             .map_or(0, |first| ends[5] - first as u32);
+        draw.kept = (ground && plants > 0).then_some(((at + HEADER - 5) as u32, 1.));
         let (mut ends, order) = ranges((brick, quads, ends), rows);
         if draw.crossed {
             // The two diagonals have no rejecting axis. Submit the contiguous terrain once.
@@ -321,17 +299,13 @@ impl Arena {
         }
         draw.counts = std::array::from_fn(|g| {
             // Shadow cascades use the entire contiguous material, never a camera subset.
-            let (first_span, last_span) = if g == PLANTS {
-                (5, 5)
-            } else if g >= CASTERS {
+            let (first_span, last_span) = if g >= CASTERS {
                 let base = material(g) * 6;
                 (base, base + 5)
             } else {
                 (g, g)
             };
-            let start = if g == PLANTS {
-                ends[5] - plants
-            } else if first_span == 0 {
+            let start = if first_span == 0 {
                 0
             } else {
                 ends[first_span - 1]
@@ -351,9 +325,6 @@ impl Arena {
             put(first + i * 2 + 1, hi);
         }
         self.write(draw.bank, at, &self.scratch);
-        if draw.feet != 0 {
-            self.write(draw.bank, draw.feet as usize, &[0; 4 * FEET]);
-        }
         if ground && !order.is_empty() {
             self.scratch.clear();
             for q in order {
@@ -420,25 +391,6 @@ pub(crate) struct Picture {
     pub(super) details: Vec<DetailSet>,
     pub(super) retained: super::trim::Retained,
     bindings: super::trim::Bindings,
-}
-
-type Tiles = std::collections::HashMap<TileKey, crate::regional::tile::RegionalTile>;
-
-fn parent_of(key: TileKey) -> TileKey {
-    TileKey::new(1, key.x.div_euclid(2), key.z.div_euclid(2))
-}
-
-/// The table a shown level-one tile holds for the finest tile under it. Plants are gone before
-/// a coarser level shows their ground.
-fn shown_feet(
-    key: TileKey,
-    stream: &crate::regional::RegionalStream,
-    tiles: &Tiles,
-) -> Option<Arc<[u32]>> {
-    let parent = parent_of(key);
-    stream.is_shown(parent).then_some(())?;
-    let child = (key.x.rem_euclid(2) + 2 * key.z.rem_euclid(2)) as usize;
-    tiles.get(&parent)?.feet[child].clone()
 }
 
 pub(super) fn terrain_owner(tile: &Tile, side: i32) -> TileKey {
@@ -601,7 +553,6 @@ impl Picture {
                     page.0.palette().faces().len(),
                     page.1.len(),
                     matches!(tile.lighting, Lighting::Ground(_)),
-                    grows(page.0),
                 );
                 let cost = 4 * size as u64;
                 if spent > 0 && cost > limit.saturating_sub(spent) {
@@ -654,14 +605,12 @@ impl Picture {
         i: usize,
         meters: f64,
         shown: bool,
-        feet: Option<&[u32]>,
     ) -> Result<(), Error> {
         let shown = shown && !self.detached.contains(&tile.placement.id);
         let draw = self.arena.active[i];
         if tile.demand != ashfox_voxel_core::Demand::Draw {
             return Ok(());
         }
-        let lift = self.stand(tile, draw, if shown { None } else { feet });
         let surface = &self.surfaces[draw.bank];
 
         let first = if tile.placement.id == 0 && self.shadow_only.contains(&tile.key) {
@@ -669,15 +618,8 @@ impl Picture {
         } else {
             0
         };
-        let casting = self.shadow_only.contains(&tile.key);
         for (group, entity) in self.draws[i].iter_mut().enumerate().skip(first) {
-            // The ground and its plants as one, or the plants of a ground not shown.
-            let shown = if group == PLANTS {
-                !shown && !casting
-            } else {
-                shown
-            };
-            let split = (group > CASTERS && group < PLANTS)
+            let split = (group > CASTERS)
                 .then(|| self.casters.get(&i))
                 .flatten()
                 .filter(|s| !s.groups[group - CASTERS - 1].is_empty());
@@ -743,37 +685,23 @@ impl Picture {
                 }
             }
         }
-        if let Some(id) = self.draws[i][PLANTS].filter(|_| draw.feet != 0) {
-            ecs.get_mut::<Aabb>(id)
-                .unwrap()
-                .set_if_neq(Aabb::from_min_max(
-                    bevy::math::Vec3::new(0., lift[0], 0.),
-                    bevy::math::Vec3::new(16., 16. + lift[1], 16.),
-                ));
-        }
         Ok(())
     }
 
-    /// Gives the brick its part of the table of the ground shown under it, and answers how far
-    /// that moves a plant, in blocks down and up.
-    fn stand(&self, tile: &Tile, draw: Draw, feet: Option<&[u32]>) -> [f32; 2] {
-        if draw.feet == 0 {
-            return [0.; 2];
-        }
-        let columns = self.side as usize * 16;
-        let [x, z] = [tile.key[0], tile.key[2]].map(|n| n.rem_euclid(self.side) as usize * 16);
-        let mut bytes = [0; 4 * FEET];
-        let mut lift = [0f32; 2];
-        if let Some(table) = feet {
-            for (i, out) in bytes.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                let word = table[(z + i / 16) * columns + x + i % 16];
-                let moved = f32::from((word >> 16) as i16 - ((word as i16 + 1) & !1)) * 0.5;
-                lift = [lift[0].min(moved), lift[1].max(moved)];
-                *out = word.to_le_bytes();
+    /// Shrinks the plants of each finest page as it nears giving way to its parent.
+    pub(super) fn fade(&mut self, kept: impl Fn(TileKey) -> f32) {
+        for i in 0..self.arena.active.len() {
+            let draw = self.arena.active[i];
+            let (Some((at, held)), Some(key)) = (draw.kept, self.owners[i]) else {
+                continue;
+            };
+            let next = kept(key);
+            if next != held {
+                self.arena.active[i].kept = Some((at, next));
+                let word = next.to_bits().to_le_bytes();
+                self.arena.write(draw.bank, at as usize, &word);
             }
         }
-        self.arena.write(draw.bank, draw.feet as usize, &bytes);
-        lift
     }
     pub(crate) fn close(self, commands: &mut Commands) {
         for id in self.draws.into_iter().flatten().flatten() {
@@ -789,7 +717,6 @@ impl Picture {
         diff: &WorldDiff,
         meters: f64,
         stream: &crate::regional::RegionalStream,
-        tiles: &Tiles,
     ) -> Result<(), Error> {
         // Bevy owns device loss and recovery. Never submit to the old
         // generation after the renderer removes or replaces its device.
@@ -840,7 +767,6 @@ impl Picture {
                 }
             }
             let tile = tile.expect("an allocated draw has a tile");
-            let feet = self.owners[i].and_then(|k| shown_feet(k, stream, tiles));
             self.show(
                 ecs,
                 tile,
@@ -851,7 +777,6 @@ impl Picture {
                 } else {
                     stream.shown().next().is_some()
                 },
-                feet.as_deref(),
             )
             .expect("validated brick origin");
         }
@@ -864,7 +789,6 @@ impl Picture {
         ecs: &mut Ecs,
         snapshot: &crate::regional::voxels::Published,
         stream: &crate::regional::RegionalStream,
-        tiles: &Tiles,
         meters: f64,
         step: Option<&crate::regional::RegionalStep>,
     ) -> Result<(), Error> {
@@ -878,18 +802,14 @@ impl Picture {
                 continue;
             };
             let shown = if tile.placement.id == 0 {
-                let parent = parent_of(key);
-                if step.is_some_and(|s| {
-                    !s.show.contains(&key) && !s.hide.contains(&key) && !s.show.contains(&parent)
-                }) {
+                if step.is_some_and(|s| !s.show.contains(&key) && !s.hide.contains(&key)) {
                     continue;
                 }
                 stream.is_shown(key)
             } else {
                 stream.shown().next().is_some()
             };
-            let feet = shown_feet(key, stream, tiles);
-            self.show(ecs, tile, i, meters, shown, feet.as_deref())?;
+            self.show(ecs, tile, i, meters, shown)?;
         }
         Ok(())
     }
@@ -1028,7 +948,6 @@ fn advance_projection(
                     diff,
                     open.index.header.block_meters,
                     &open.stream,
-                    &open.tiles,
                 )?;
                 return Ok(Activation::Edited);
             }
@@ -1038,7 +957,6 @@ fn advance_projection(
                 ecs,
                 &live.snapshot(),
                 &open.stream,
-                &open.tiles,
                 open.index.header.block_meters,
                 None,
             ) {
@@ -1245,12 +1163,18 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     ecs,
                     &snapshot,
                     &open.stream,
-                    &open.tiles,
                     open.index.header.block_meters,
                     Some(&open.step),
                 )
             {
                 open.failure = Some(format!("voxel draw: {why:?}"));
+            }
+        }
+        // After every swap and upload, and also while a cover is still waiting.
+        for open in state.open.iter_mut().chain(&mut state.next) {
+            if let Some(mut pages) = open.picture.pages.take() {
+                pages.fade(|tile| open.plants_kept(tile));
+                open.picture.pages = Some(pages);
             }
         }
     });

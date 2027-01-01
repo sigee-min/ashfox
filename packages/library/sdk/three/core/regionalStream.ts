@@ -16,6 +16,7 @@
 import { RegionalLinkError } from './regionalPrograms';
 import {
   regionalTileKey,
+  regionalFineSlack,
   selectRegionalTiles,
   type RegionalIndex,
   type RegionalTileRecord,
@@ -207,7 +208,11 @@ class RegionalStream<Loaded, Mounted> {
     has(key: string): boolean;
     settled(): boolean;
   };
-  private staging?: { source: Promise<void>; done: Promise<void>; error?: string };
+  private staging?: {
+    source: Promise<void>;
+    done: Promise<void>;
+    error?: string;
+  };
   get pageError() {
     return this.pages?.settled() === false ? this.staging?.error : undefined;
   }
@@ -252,6 +257,13 @@ class RegionalStream<Loaded, Mounted> {
     this.unseen.clear();
     for (const key of this.visible) if (!cover.has(key)) this.show(key, false);
     for (const key of cover) if (!this.visible.has(key)) this.show(key, true);
+  }
+
+  /** How near the finest tile `(x, z)` is to giving way, in blocks of travel. */
+  fineSlack(x: number, z: number, eye: readonly [number, number], reach: number): number {
+    return regionalFineSlack(this.index, x, z, eye, reach, (key) =>
+      this.scale ? this.scale(this.index.tiles.get(key)!) : Infinity,
+    );
   }
 
   retarget(

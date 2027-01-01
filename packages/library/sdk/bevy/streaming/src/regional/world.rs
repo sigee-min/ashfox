@@ -226,6 +226,9 @@ pub(crate) struct OpenWorld {
     pub(crate) stream: RegionalStream,
     pub(crate) prospective: Option<Eye>,
     pub(crate) reach: u32,
+    /// Every eye of the last step.
+    #[cfg(feature = "render")]
+    views: Vec<Eye>,
     /// The eye of the last step, in blocks.
     pub(crate) eye: DVec3,
     pub(crate) tiles: HashMap<TileKey, RegionalTile>,
@@ -256,15 +259,14 @@ pub(super) fn decode(
     record: &RegionalTileRecord,
     sections: RegionalSections,
     bodies: Option<usize>,
-    heights: &[Option<Vec<i16>>; 4],
 ) -> Result<RegionalTile, String> {
     let tile = read_tile(header, record, &sections)?;
     #[cfg(feature = "render")]
     if let Some(count) = bodies {
-        return super::draw::with_picture(header, record, &sections, tile, count, heights);
+        return super::draw::with_picture(header, record, &sections, tile, count);
     }
     #[cfg(not(feature = "render"))]
-    let _ = (bodies, heights);
+    let _ = bodies;
     Ok(tile)
 }
 
@@ -312,6 +314,8 @@ impl OpenWorld {
             look,
             stream: RegionalStream::new(generation.index.clone(), config.budget),
             prospective: None,
+            #[cfg(feature = "render")]
+            views: Vec::new(),
             reach: 0,
             eye: DVec3::ZERO,
             tiles: HashMap::new(),
@@ -326,6 +330,19 @@ impl OpenWorld {
     }
 
     /// A query-only host can publish its first collision cover without a view.
+    /// How far the plants of a finest tile stand: none as its page gives way.
+    #[cfg(feature = "render")]
+    pub(crate) fn plants_kept(&self, tile: TileKey) -> f32 {
+        let header = &self.index.header;
+        let slack = self.views.iter().map(|view| {
+            let eye = [view.at.x, view.at.z];
+            self.stream
+                .fine_slack(tile, eye, self.reach, |t| view.way_scale(header, t))
+        });
+        // A page is 16 blocks: the plants shrink over the last one before theirs goes.
+        (slack.fold(0., f64::max) / 16.).min(1.) as f32
+    }
+
     pub(crate) fn covers(&self) -> bool {
         self.stream.shown().next().is_some()
             || (self.stream.query_only && self.stream.no_views() && self.collision.ready)
@@ -346,31 +363,8 @@ impl OpenWorld {
         let bodies = self.water_count(draw);
         IoTaskPool::get().spawn(async move {
             let sections = source.sections(&index.tiles[&key], &names).await?;
-            let mut heights = <[Option<Vec<i16>>; 4]>::default();
-            // Plants are gone before a coarser level than the first shows their ground.
-            if draw && key.level == 1 {
-                for (i, out) in heights.iter_mut().enumerate() {
-                    let [x, z] = [(key.x, i % 2), (key.z, i / 2)].map(|(k, n)| 2 * k + n as i32);
-                    let child = index.tiles.get(&TileKey::new(0, x, z));
-                    let Some(child) = child.filter(|t| t.voxels.is_some()) else {
-                        continue;
-                    };
-                    let found = source.sections(child, &["height"]).await?;
-                    let bytes = found.get("height").ok_or("a finest tile needs a height")?;
-                    let pairs = bytes.as_chunks::<2>().0.iter();
-                    *out = Some(pairs.map(|&p| i16::from_le_bytes(p)).collect());
-                }
-            }
             AsyncComputeTaskPool::get()
-                .spawn(async move {
-                    decode(
-                        &index.header,
-                        &index.tiles[&key],
-                        sections,
-                        bodies,
-                        &heights,
-                    )
-                })
+                .spawn(async move { decode(&index.header, &index.tiles[&key], sections, bodies) })
                 .await
         })
     }
@@ -475,40 +469,6 @@ impl OpenWorld {
                     })
                 {
                     shadow_only.insert(row.at);
-                }
-            }
-        }
-        // A finest tile under a coarser one still grows the plants near an eye.
-        let far = i64::from(super::stream::plant_fade(by.reach)[1]);
-        let side = f64::from(self.index.header.tile_blocks);
-        for view in by.eyes.iter().copied().chain(predicted).filter(|_| by.draw) {
-            let eye = (view.at / 16.).floor().as_ivec3();
-            // Whole bricks between the two, so the set changes only with the eye's brick.
-            let [low, high] = [-1., 1.].map(|way| {
-                let edge = eye.as_dvec3() * 16. + way * (far as f64 + 32.);
-                [edge.x, edge.z].map(|v| (v / side).floor() as i32)
-            });
-            for x in low[0]..=high[0] {
-                for z in low[1]..=high[1] {
-                    let key = TileKey::new(0, x, z);
-                    let Some(directory) =
-                        self.index.tiles.get(&key).and_then(|t| t.voxels.as_ref())
-                    else {
-                        continue;
-                    };
-                    if keys.contains(&key) {
-                        continue;
-                    }
-                    for row in directory.bricks.iter().filter(|row| !row.solid) {
-                        let [x, z] = [(row.at[0], eye.x), (row.at[2], eye.z)]
-                            .map(|(a, b)| 16 * i64::from((a.abs_diff(b)).saturating_sub(1)));
-                        let low = DVec3::from_array(row.at.map(|n| f64::from(n) * 16.)) - view.at;
-                        if x * x + z * z < far * far
-                            && view.intersects(&self.index.header, low, low + DVec3::splat(16.))
-                        {
-                            visible.insert(row.at);
-                        }
-                    }
                 }
             }
         }
@@ -679,6 +639,8 @@ impl OpenWorld {
             }
         }
         self.reach = by.reach;
+        #[cfg(feature = "render")]
+        self.views.clone_from(&by.eyes);
         self.stream.query_only = !by.draw;
         self.stream.projected = by.draw
             && by

@@ -289,8 +289,6 @@ pub struct Mesher {
     limit: usize,
     pub(super) target: Option<(usize, Cell, PageStage)>,
     pub(super) fractions: Vec<f32>,
-    /// The next page keeps its crossed records and no other face.
-    pub(super) plants_only: bool,
     keys: [u16; CELLS],
 }
 
@@ -307,7 +305,6 @@ impl Mesher {
             limit: capacity,
             target: None,
             fractions: Vec::with_capacity(63),
-            plants_only: false,
             keys: [0; CELLS],
         })
     }
@@ -351,12 +348,6 @@ impl Mesher {
         out: &mut Vec<Quad>,
     ) -> Result<[u32; 13], Error> {
         self.build(brick, neighbors)?;
-        if self.plants_only {
-            self.staged.retain(|&[_, hi]| {
-                let face = brick.palette.faces[(hi >> 21) as usize];
-                face.rule == 1 && face.uv == crate::Face::CROSSED
-            });
-        }
         self.reserve(out, self.staged.len())?;
         let quads = &self.staged;
         let bucket = |[lo, hi]: Quad| {

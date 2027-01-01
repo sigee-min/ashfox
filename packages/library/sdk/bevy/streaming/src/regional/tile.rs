@@ -14,9 +14,6 @@ pub(crate) struct RegionalTile {
     pub(crate) ground: Arc<RegionalGroundData>,
     #[cfg(feature = "render")]
     pub(crate) picture: Option<super::draw::TilePicture>,
-    /// The ground shown under the plants of the finest children, for as long as the tile.
-    #[cfg(feature = "render")]
-    pub(crate) feet: super::draw::Feet,
     /// Bytes the tile holds once uploaded.
     pub(crate) bytes: u64,
 }
@@ -104,8 +101,6 @@ pub(crate) fn read_tile(
         ground: Arc::new(ground),
         #[cfg(feature = "render")]
         picture: None,
-        #[cfg(feature = "render")]
-        feet: Default::default(),
         bytes: bytes as u64,
     })
 }
