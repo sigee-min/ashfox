@@ -316,8 +316,16 @@ function applyPaint(eng: LayerEngine) {
   for (const mesh of eng.paint) mesh.userData.ashfoxChoice = word;
 }
 
+interface ActorDeath {
+  readonly opts?: AshfoxDeathOptions;
+  readonly baseY: number;
+  seconds: number;
+  despawned: boolean;
+}
 interface LayerEngine {
   lifecycle: AshfoxActorLifecycleState;
+  /** Set by `die`, read once the collapse has played. */
+  death?: ActorDeath;
   motions?: ReturnType<typeof actorMotionBindings>;
   hostRig?: AshfoxRigMeta;
   paint?: THREE.Mesh[];
@@ -1007,10 +1015,40 @@ function loopCount(slot: LayerSlot, delta: number) {
   return wraps <= MAX_LOOP_WRAPS && Number.isSafeInteger(slot.cycle + wraps) ? wraps : -1;
 }
 
-function canUpdateActor(eng: LayerEngine, deathTimer: number, dt: number) {
+/** Ends what the actor does and remembers where its body lies. */
+function beginDeath(eng: LayerEngine, opts?: AshfoxDeathOptions) {
+  eng.lifecycle = 'dying';
+  eng.gripRequested = false;
+  eng.pose.clear();
+  eng.death = { opts, baseY: eng.root.position.y, seconds: 0, despawned: false };
+  retireActorCues(eng, false);
+  for (const key of eng.skeletonMasks.masks.keys()) clearLayerSlot(eng, eng.layers[key]!);
+}
+
+/** Holds the body, then sinks it. True once, when the sunken body is to be disposed. */
+function advanceDeath(eng: LayerEngine, death: ActorDeath, dt: number): boolean {
+  const { opts } = death;
+  death.seconds += dt;
+  if (eng.lifecycle === 'dead') {
+    if (opts?.holdSeconds !== undefined && death.seconds >= opts.holdSeconds) {
+      eng.lifecycle = 'despawning';
+      death.seconds = 0;
+    }
+    return false;
+  }
+  const u = Math.min(1, death.seconds / Math.max(0.01, opts?.fadeSeconds ?? 1));
+  eng.root.position.y = death.baseY - (opts?.sinkMeters ?? 0.6) * u;
+  if (u < 1 || death.despawned) return false;
+  death.despawned = true;
+  eng.root.visible = false;
+  opts?.onDespawn?.();
+  return opts?.autoDispose !== false;
+}
+
+function canUpdateActor(eng: LayerEngine, dt: number) {
   if (!Number.isFinite(dt) || dt <= 0) return false;
   if (eng.lifecycle === 'dead' || eng.lifecycle === 'despawning')
-    return Number.isFinite(deathTimer + dt);
+    return Number.isFinite(eng.death!.seconds + dt);
   for (const layer of eng.order) {
     const slot = eng.layers[layer]!;
     if (!slot.action) continue;
@@ -1662,10 +1700,6 @@ export function createActorInstance(
   let activeTemplate = instance.template;
   eng.motions = actorMotionBindings(eng, activeTemplate, asset);
   let furniture = structurePlayback(root, activeTemplate.animations);
-  let deathOpts: AshfoxDeathOptions | undefined;
-  let deathTimer = 0;
-  let deathBaseY = 0;
-  let despawnDone = false;
   let animFrame = 0;
 
   const holdLodForLayers = (): void => {
@@ -1677,8 +1711,6 @@ export function createActorInstance(
 
   const enterDead = (): void => {
     eng.lifecycle = 'dead';
-    deathTimer = 0;
-
     holdPosedLod(lod, true);
   };
 
@@ -1737,25 +1769,9 @@ export function createActorInstance(
   };
 
   eng.step = (dt, cameraOrPos) => {
-    if (!eng.motions || !canUpdateActor(eng, deathTimer, dt)) return false;
-    if (eng.lifecycle === 'dead') {
-      deathTimer += dt;
-      if (deathOpts?.holdSeconds !== undefined && deathTimer >= deathOpts.holdSeconds) {
-        eng.lifecycle = 'despawning';
-        deathTimer = 0;
-      }
-      return false;
-    }
-    if (eng.lifecycle === 'despawning') {
-      deathTimer += dt;
-      const u = Math.min(1, deathTimer / Math.max(0.01, deathOpts?.fadeSeconds ?? 1));
-      root.position.y = deathBaseY - (deathOpts?.sinkMeters ?? 0.6) * u;
-      if (u >= 1 && !despawnDone) {
-        despawnDone = true;
-        root.visible = false;
-        deathOpts?.onDespawn?.();
-        if (deathOpts?.autoDispose !== false) actor.dispose();
-      }
+    if (!eng.motions || !canUpdateActor(eng, dt)) return false;
+    if (eng.lifecycle === 'dead' || eng.lifecycle === 'despawning') {
+      if (advanceDeath(eng, eng.death!, dt)) actor.dispose();
       return false;
     }
     eng.actorTime += dt;
@@ -1976,15 +1992,7 @@ export function createActorInstance(
       const { actions } = eng.motions!;
       const name = clipName ?? collapseAction(actions);
       const clip = name && requiredAction(actions, name, id);
-      eng.lifecycle = 'dying';
-      eng.gripRequested = false;
-      eng.pose.clear();
-      deathOpts = opts;
-      deathTimer = 0;
-      deathBaseY = root.position.y;
-      despawnDone = false;
-      retireActorCues(eng, false);
-      for (const key of eng.skeletonMasks.masks.keys()) clearLayerSlot(eng, eng.layers[key]!);
+      beginDeath(eng, opts);
       if (!clip) {
         clearLayerSlot(eng, eng.layers.full);
         enterDead();

@@ -6,12 +6,20 @@ import {
   type ImpactMatrix,
   type PlayImpact,
 } from '../../../spec/impact';
-import type { AshfoxCueEvent } from '../types';
-import type { CueSource } from '../gameplay/feedback';
-import type { FeedbackHandle, FeedbackRequest } from '../../../spec/gameplay/feedback';
+import type { SpatialWorld } from '../spatial/world';
+import type {
+  AshfoxCueEvent,
+  FeedbackHandle,
+  FeedbackRequest,
+} from '../../../spec/gameplay/feedback';
 
 type ImpactRoute = Pick<PlayImpact, 'weapon' | 'surface' | 'speed' | 'intensity' | 'seed'> & {
   slack: number;
+};
+/** The measured root travel and the collision a footstep lands on. */
+type FootstepSource = {
+  readonly velocity?: THREE.Vector3;
+  readonly world?: { readonly ground?: Pick<SpatialWorld, 'query'> };
 };
 type ImpactStream = {
   generation: number;
@@ -156,7 +164,7 @@ export class AshfoxImpacts<ImpactOwner extends object> {
     status: 'unknown' | 'unbound' | 'airborne' | 'silent' | 'contact',
     hit?: PlayImpact,
   ) => void;
-  footstep(cue: AshfoxCueEvent, source: ImpactOwner & CueSource, seconds: number) {
+  footstep(cue: AshfoxCueEvent, source: ImpactOwner & FootstepSource, seconds: number) {
     const policy = this.matrix?.footsteps;
     const drop = (status: 'unknown' | 'airborne' | 'unbound') => {
       this.onFootstep?.(cue, status);

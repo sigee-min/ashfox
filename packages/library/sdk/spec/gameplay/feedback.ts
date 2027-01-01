@@ -1,3 +1,4 @@
+import type { CueBoundary, TimelineSemantic } from '../../language/motion';
 import type { ImpactResponse } from '../impact';
 
 /**
@@ -29,13 +30,38 @@ export interface FeedbackRequest {
   readonly seed?: number;
 }
 
+/** One crossing of an actor's timeline with the pose of its socket at that moment. */
+export interface AshfoxCueEvent {
+  readonly semantic: TimelineSemantic;
+  readonly instance: string;
+  readonly generation: number;
+  readonly eventId: string;
+  readonly cue?: Readonly<{
+    clip: string;
+    cycle: number;
+    phase: number;
+    edge: CueBoundary['edge'];
+  }>;
+  readonly reason?: 'seek' | 'interrupt';
+  readonly foot?: string;
+  readonly name: string;
+  readonly kind: CueBoundary['kind'];
+  readonly time: number;
+  readonly layer: string;
+  readonly anchor?: string;
+  readonly worldPosition: readonly [number, number, number];
+  readonly worldQuaternion: readonly [number, number, number, number];
+  readonly worldDirection: readonly [number, number, number];
+  readonly data: Readonly<Record<string, string | number | boolean>>;
+}
+
 /** The host observes a bound point, as its actor's `onCue` gets it, and the stop handle. */
-export interface FeedbackController<Anchor, Actor, World, Bounds, Cue> {
+export interface FeedbackController<Anchor, Actor, World, Bounds> {
   readonly bindings: Map<string, FeedbackRequest>;
   /** Supply nearby opaque boxes in world metres. Without them the unshadowed
    * pulse reaches up to three metres and can illuminate through walls. */
   opaqueBounds?: (anchor: Anchor, world: World) => readonly Bounds[];
-  onPlay?: (cue: Cue, handle: FeedbackHandle) => void;
+  onPlay?: (cue: AshfoxCueEvent, handle: FeedbackHandle) => void;
   /** Pass the owning actor or world to route a flash to its light pool. Without
    * a pool the other outputs still play. Ticks default to 60 Hz, also for bound points. */
   play(

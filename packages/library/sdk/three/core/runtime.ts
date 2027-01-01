@@ -295,10 +295,9 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     const instance = await templates.instantiate(url);
     let actor: AshfoxActor | undefined;
     try {
-      const hooks = instance.template.hooks;
       await loadPoseModule(fetchFn);
       if (disposed) throw new Error('Ashfox runtime disposed');
-      const created = createActorInstance(id, instance, asset, hooks, {
+      actor = createActorInstance(id, instance, asset, instance.template.hooks, {
         services,
         world: spawnOpts.world,
         getManifest,
@@ -311,7 +310,6 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
           }
         },
       });
-      actor = created;
       if (attach) {
         applySpawnTransform(instance.root, spawnOpts);
         (spawnOpts?.parent ?? opts.scene).add(instance.root);

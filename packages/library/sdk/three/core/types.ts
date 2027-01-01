@@ -1,14 +1,9 @@
 import type { AshfoxUi } from './bitmap';
-import type { FeedbackController } from '../../spec/gameplay/feedback';
+import type { AshfoxCueEvent, FeedbackController } from '../../spec/gameplay/feedback';
+export type { AshfoxCueEvent };
 import type { PoseOwner } from '../../language/poseBindings';
 import type * as THREE from 'three';
-import type {
-  CueBoundary,
-  LocalTravel,
-  MotionPurpose,
-  TimelineSemantic,
-  TravelCurve,
-} from '../../language/motion';
+import type { CueBoundary, LocalTravel, MotionPurpose, TravelCurve } from '../../language/motion';
 import type { AshfoxGltfLoaderLike } from './adapter';
 import type {
   AshfoxSprite,
@@ -80,30 +75,6 @@ export interface AshfoxActorLayerState {
   readonly fadeDuration: number;
   readonly cueAuthority: AshfoxCueAuthority;
   readonly travel?: TravelCurve;
-}
-
-export interface AshfoxCueEvent {
-  readonly semantic: TimelineSemantic;
-  readonly instance: string;
-  readonly generation: number;
-  readonly eventId: string;
-  readonly cue?: Readonly<{
-    clip: string;
-    cycle: number;
-    phase: number;
-    edge: CueBoundary['edge'];
-  }>;
-  readonly reason?: 'seek' | 'interrupt';
-  readonly foot?: string;
-  readonly name: string;
-  readonly kind: CueBoundary['kind'];
-  readonly time: number;
-  readonly layer: AshfoxActorLayer;
-  readonly anchor?: string;
-  readonly worldPosition: readonly [number, number, number];
-  readonly worldQuaternion: readonly [number, number, number, number];
-  readonly worldDirection: readonly [number, number, number];
-  readonly data: Readonly<Record<string, string | number | boolean>>;
 }
 
 export type AshfoxCueCallback = (cue: AshfoxCueEvent) => void;
@@ -461,13 +432,7 @@ export interface AshfoxRuntime {
    * resident files, each up to 512 KiB and 2 MiB of decoded samples. Attach before calling
    * actor.play. On reload, existing attachments keep playing until detached. */
   loadMotionSet(id: string, signal?: AbortSignal): Promise<AshfoxMotionSet>;
-  readonly feedback: FeedbackController<
-    THREE.Object3D,
-    AshfoxActor,
-    AshfoxEntityWorld,
-    THREE.Box3,
-    AshfoxCueEvent
-  >;
+  readonly feedback: FeedbackController<THREE.Object3D, AshfoxActor, AshfoxEntityWorld, THREE.Box3>;
   bindStates(id: string, root: THREE.Object3D): Promise<AshfoxStateHandle>;
   spawn(id: string, opts: AshfoxSpawnOptions): Promise<AshfoxActor>;
   spawnInstanced(
