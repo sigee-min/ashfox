@@ -1658,6 +1658,20 @@ const commitEquippedChild = (
   eng.colors.refresh();
 };
 
+/** Puts attached pieces back on the mounts the new template still has. */
+function remountEquipped(eng: LayerEngine, saved: readonly [string, AshfoxActor][]): void {
+  for (const [s, ch] of saved) {
+    const survivingMount = Object.hasOwn(eng.anchors, s) ? eng.anchors[s] : undefined;
+    if (survivingMount) {
+      survivingMount.add(ch.root);
+      alignEquipNodeToMount(ch.root, ch.anchors);
+    } else {
+      ch.dispose();
+      eng.equipped.delete(s);
+    }
+  }
+}
+
 function uniqueDamageTemplate(matches: readonly AshfoxManifestAsset[]) {
   if (matches.length > 1) throw new Error('Ambiguous damage template');
   return matches[0];
@@ -1759,16 +1773,7 @@ export function createActorInstance(
     animFrame = 0;
     lod = buildLodGroup(root);
     holdLodForLayers();
-    for (const [s, ch] of saved) {
-      const survivingMount = Object.hasOwn(eng.anchors, s) ? eng.anchors[s] : undefined;
-      if (survivingMount) {
-        survivingMount.add(ch.root);
-        alignEquipNodeToMount(ch.root, ch.anchors);
-      } else {
-        ch.dispose();
-        equipped.delete(s);
-      }
-    }
+    remountEquipped(eng, saved);
     applyPose(eng);
     bumpMotionEpoch(root);
     eng.colors.refresh();

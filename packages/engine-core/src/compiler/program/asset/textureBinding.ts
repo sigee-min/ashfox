@@ -355,6 +355,38 @@ export type ResolvedDesignExpr = ProgramExpr & {
   readonly fields?: ReadonlyMap<string, AssetValue | null>;
 };
 
+const readRampRole = (
+  expr: Extract<ProgramProperty['value'], { kind: 'call' }>,
+  context: TextureExpressionContext,
+): PaletteRole | null => {
+  const { report } = context;
+  if (expr.args.length !== 2)
+    return report.fail(
+      expr.span,
+      'asset.texture.invalid-color',
+      'ramp() requires (baseColor, profile).',
+    );
+  const baseVal = context.evaluate(expr.args[0]!, 'color');
+  const profileExpr: ResolvedDesignExpr = expr.args[1]!;
+  if (baseVal?.kind !== 'color' || !COLOR_LITERAL.test(baseVal.value))
+    return report.fail(
+      expr.args[0]!.span,
+      'asset.texture.invalid-color',
+      'ramp() base must be #RRGGBB.',
+    );
+  if (profileExpr.kind !== 'name' || profileExpr.design?.schema !== 'ramp_profile')
+    return report.fail(
+      profileExpr.span,
+      'asset.texture.invalid-ramp',
+      'ramp() requires a local or imported ramp_profile.',
+    );
+  const [shadow, base, light] = rampFromProfile(
+    baseVal.value.toLowerCase(),
+    profileExpr.design.value,
+  );
+  return rampRole(shadow, base, light);
+};
+
 const readPaletteRole = (
   entry: ProgramProperty,
   context: TextureExpressionContext,
@@ -371,34 +403,8 @@ const readPaletteRole = (
     const role = readPaletteRole({ ...entry, value: inner }, context);
     return role && { ...role, channel: entry.name };
   }
-  if (entry.value.kind === 'call' && entry.value.name === 'ramp') {
-    const expr = entry.value;
-    if (expr.args.length !== 2)
-      return report.fail(
-        expr.span,
-        'asset.texture.invalid-color',
-        'ramp() requires (baseColor, profile).',
-      );
-    const baseVal = context.evaluate(expr.args[0]!, 'color');
-    const profileExpr: ResolvedDesignExpr = expr.args[1]!;
-    if (baseVal?.kind !== 'color' || !COLOR_LITERAL.test(baseVal.value))
-      return report.fail(
-        expr.args[0]!.span,
-        'asset.texture.invalid-color',
-        'ramp() base must be #RRGGBB.',
-      );
-    if (profileExpr.kind !== 'name' || profileExpr.design?.schema !== 'ramp_profile')
-      return report.fail(
-        profileExpr.span,
-        'asset.texture.invalid-ramp',
-        'ramp() requires a local or imported ramp_profile.',
-      );
-    const [shadow, base, light] = rampFromProfile(
-      baseVal.value.toLowerCase(),
-      profileExpr.design.value,
-    );
-    return rampRole(shadow, base, light);
-  }
+  if (entry.value.kind === 'call' && entry.value.name === 'ramp')
+    return readRampRole(entry.value, context);
   const exprs =
     entry.value.kind === 'vector' && entry.value.values.length === 3
       ? entry.value.values

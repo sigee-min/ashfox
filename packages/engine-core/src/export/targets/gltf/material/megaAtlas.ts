@@ -274,6 +274,31 @@ const collectBuckets = (
 };
 
 /** Pack multi-texture render-state buckets into padded mega-atlases (BaseColor + MR + Normal). */
+/** The channel index page: the same placement and gutter padding as the colour page. */
+const publishChannelIndex = (
+  layout: Parameters<typeof assembleAtlasPage>[0],
+  items: readonly ResolvedTexRgba[],
+  channels: ChannelLayout | undefined,
+  baseTexIdx: number,
+  writer: GltfBinaryWriter,
+  acc: MegaAtlasTables,
+): void => {
+  if (!channels || !items.some((e) => e.tex.raster?.channels)) return;
+  const index = assembleAtlasPage(
+    layout,
+    items.map((e) => ({
+      id: e.id,
+      width: e.width,
+      height: e.height,
+      base: crop({ ...e, base: channelImage(e.tex, channels), tex: withoutPbr(e.tex) }).base,
+      roughness: 0,
+      metallic: 0,
+    })),
+    ATLAS_PAD_PX,
+  );
+  bindChannelIndex(index.basePng, [layout.width, layout.height], baseTexIdx, writer, acc);
+};
+
 export const packModelMegaAtlases = (
   document: ExportAdaptedDocument,
   textures: readonly TextureAsset[],
@@ -349,26 +374,14 @@ export const packModelMegaAtlases = (
         materialByTextureId,
         singleSidedMaterialByTextureId,
       );
-      if (channels && items.some((e) => e.tex.raster?.channels)) {
-        // The same placement and gutter padding as the colour page.
-        const index = assembleAtlasPage(
-          { ...layout, width, height },
-          items.map((e) => ({
-            id: e.id,
-            width: e.width,
-            height: e.height,
-            base: crop({
-              ...e,
-              base: channelImage(e.tex, channels),
-              tex: withoutPbr(e.tex),
-            }).base,
-            roughness: 0,
-            metallic: 0,
-          })),
-          ATLAS_PAD_PX,
-        );
-        bindChannelIndex(index.basePng, [width, height], texIds.baseTexIdx, writer, acc);
-      }
+      publishChannelIndex(
+        { ...layout, width, height },
+        items,
+        channels,
+        texIds.baseTexIdx,
+        writer,
+        acc,
+      );
     }
   }
   return { packedTextureIds, uvRectByTextureId };

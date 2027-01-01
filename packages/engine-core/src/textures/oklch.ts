@@ -18,7 +18,7 @@ export const hexToOklch = (hex: string): OklchColor => {
   return linearToOklch([srgbChannelToLinear(r), srgbChannelToLinear(g), srgbChannelToLinear(b)]);
 };
 
-export const oklchToHex = (color: OklchColor): string => linearRgbToHex(oklchToLinear(color));
+const oklchToHex = (color: OklchColor): string => linearRgbToHex(oklchToLinear(color));
 
 /**
  * Rotate `hue` toward `target` along the shortest arc. The rotation is

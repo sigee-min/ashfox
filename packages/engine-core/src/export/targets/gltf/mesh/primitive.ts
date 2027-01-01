@@ -153,6 +153,22 @@ const addPomBounds = (writer: GltfBinaryWriter, bounds: ArrayLike<number>): numb
   });
 };
 
+const addChannelEntries = (
+  writer: GltfBinaryWriter,
+  out: GltfPrimitive['attributes'],
+  entries: ArrayLike<number> | undefined,
+  vCount: number,
+): void => {
+  if (!entries) return;
+  const bytes = new Uint8Array(vCount * 4);
+  for (let i = 0; i < vCount; i += 1) bytes[4 * i] = entries[i]!;
+  out[CHANNEL_ENTRY_ATTRIBUTE] = writer.addPackedAccessor(bytes, 'VEC4', 5121, {
+    normalized: false,
+    target: 34962,
+    byteStride: 4,
+  });
+};
+
 const buildPrimitiveAttributes = (
   writer: GltfBinaryWriter,
   s: PrimitiveStreams,
@@ -192,15 +208,7 @@ const buildPrimitiveAttributes = (
   if (s.pomBounds) out[POM_BOUNDS_ATTRIBUTE] = addPomBounds(writer, s.pomBounds);
   const { viewByteStride: stride, tintBits } = WORLD_FACE_EDGE;
   const vCount = s.positions.length / 3;
-  if (s.entries) {
-    const bytes = new Uint8Array(vCount * 4);
-    for (let i = 0; i < vCount; i += 1) bytes[4 * i] = s.entries[i]!;
-    out[CHANNEL_ENTRY_ATTRIBUTE] = writer.addPackedAccessor(bytes, 'VEC4', 5121, {
-      normalized: false,
-      target: 34962,
-      byteStride: 4,
-    });
-  }
+  addChannelEntries(writer, out, s.entries, vCount);
   if (s.lightBake || s.faceSt) {
     const light = new Uint8Array(vCount * stride);
     for (let i = 0, j = 0; j < light.length; i += 1, j += stride) {

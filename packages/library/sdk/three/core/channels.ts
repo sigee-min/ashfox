@@ -70,6 +70,24 @@ export const channelMaterials: WeakMap<
   { rows: ChannelRows['uniform']; index?: THREE.Texture }
 > = new WeakMap();
 
+async function loadChannelIndex(
+  parser: ThreeGltfParser,
+  bound: { index: number; size: readonly [number, number] },
+  revision: string,
+): Promise<THREE.Texture> {
+  const index = (await parser.getDependency('texture', bound.index)) as THREE.Texture;
+  const image = index.image as { width: number; height: number };
+  if (image.width !== bound.size[0] || image.height !== bound.size[1])
+    throw new Error(
+      `Channel index is ${image.width}x${image.height}; layout ${revision} names ${bound.size.join('x')}`,
+    );
+  // Ids are data: never filtered, never decoded.
+  index.colorSpace = THREE.NoColorSpace;
+  index.magFilter = index.minFilter = THREE.NearestFilter;
+  index.generateMipmaps = false;
+  return index;
+}
+
 /** Binds the colour channels of a glTF model while it loads. */
 export function channelPlugin(parser: ThreeGltfParser): ThreeGltfLoaderPlugin {
   return {
@@ -93,20 +111,7 @@ export function channelPlugin(parser: ThreeGltfParser): ThreeGltfLoaderPlugin {
         materials.set(
           material,
           (async () => {
-            const index = bound
-              ? ((await parser.getDependency('texture', bound.index)) as THREE.Texture)
-              : undefined;
-            if (index && bound) {
-              const image = index.image as { width: number; height: number };
-              if (image.width !== bound.size[0] || image.height !== bound.size[1])
-                throw new Error(
-                  `Channel index is ${image.width}x${image.height}; layout ${layout.revision} names ${bound.size.join('x')}`,
-                );
-              // Ids are data: never filtered, never decoded.
-              index.colorSpace = THREE.NoColorSpace;
-              index.magFilter = index.minFilter = THREE.NearestFilter;
-              index.generateMipmaps = false;
-            }
+            const index = bound && (await loadChannelIndex(parser, bound, layout.revision));
             channelMaterials.set(material, { rows: rows.uniform, index });
             material.addEventListener('dispose', () => {
               index?.dispose();
