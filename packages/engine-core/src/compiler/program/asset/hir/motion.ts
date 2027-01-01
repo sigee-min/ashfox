@@ -1,1067 +1,23 @@
-import { GAIT_PROFILES } from '../../../../animation/gaitProfiles';
-import type { AssetRigContractDecl } from '../../../../project/program/asset/contract';
 import { readMotionSource } from './travel';
-import { choices, compareText } from '@ashfox/internal-contracts';
-import {
-  GAIT_FOOT_ROLES,
-  GAIT_JOINT_ROLES,
-  LAYER_MODES,
-  type CombatOps,
-  type CueEvent,
-  type CurveSpec,
-  type GaitFootRole,
-  type GaitFoot,
-  type GaitJointRole,
-  type GaitSpec,
-  type SecondarySpec,
-  type WaveKind,
-} from '../../../../animation/contract';
-import {
-  GAIT_INPUT_FIELDS,
-  inactiveGaitProperties,
-  inactiveGaitPropertyMessage,
-  resolveGaitContactSchedule,
-} from '../../../../animation/gait';
-import { IkConstraintError } from '../../../../animation/footLock';
-import { resolveRootPositionJointId } from '../../../../animation/layerSample';
-import { flapComLiftAmp } from '../../../../animation/wave';
-import type {
-  AssetCombatOpDecl,
-  AssetCueDecl,
-  AssetCurveDecl,
-  AssetMotionChannel,
-  AssetMotionDecl,
-  AssetMotionLayerDecl,
-  AssetPoseKeyDecl,
-  AssetPoseDecl,
-  AssetPropertyDecl,
-  AssetTrackBindingDecl,
-  AssetTrackBindingEntryDecl,
-  AssetTrackDecl,
-  AssetWaveArgDecl,
-  AssetWaveBindingDecl,
-} from '../../../../project/program/asset/contract';
+import { choices } from '@ashfox/internal-contracts';
+import type { SecondarySpec } from '../../../../animation/contract';
+import type * as Decl from '../../../../project/program/asset/contract';
 import { modelSchemas } from '../../../../project/program/syntax/modelSchema';
-import type { ProgramExpr } from '../../../../project/program/syntax/contract';
-import type { SourceSpan } from '../../../../project/source/contract';
 import { docsHint } from '../../../../project/source/suggest';
-import {
-  ASSET_BUDGET,
-  CHANNEL_UNITS,
-  exactLess,
-  fractionToFloat,
-  toFloat,
-  withinFrameBudget,
-  type AssetIntegerValue,
-  type AssetSymbolId,
-  type Fraction,
-  type TypedExpressionEntry,
-  type TypedMotion,
-  type TypedMotionExpression,
-  type TypedMotionIk,
-  type TypedMotionKey,
-  type TypedMotionLayer,
-  type TypedMotionTrack,
-  type TypedPose,
-  type TypedPoseEntry,
-  type TypedPoseKey,
-  type TypedRigContract,
-  type TypedWaveBinding,
-} from '../ir';
-import {
-  NUMBER_BOUNDARY,
-  evaluateAssetExpression,
-  toAssetCanonicalNumber,
-  type AssetNumberValue,
-} from '../value';
-import {
-  EMPTY_ENV,
-  exactInt,
-  matchName,
-  nameValue,
-  collectRecord,
-  propMap,
-  readProps,
-  readRigContract,
-  reportValueDiags,
-  type AssemblyEntry,
-  type LowerScope,
-  type PropFieldSpec,
-} from './scope';
+import * as IR from '../ir';
+import * as scope from './scope';
+import * as motion from './motion/scope';
+import { validateGaitBindings } from './motion/gait';
+import { buildCombatOps, buildCues } from './motion/combat';
+import { buildWaves, collectMotionTracks } from './motion/channels';
+import { buildPoseKeys, buildLayers, buildMotionExpressions, buildPose } from './motion/poses';
 
-interface MotionScope {
-  readonly s: LowerScope;
-  readonly rig: TypedRigContract;
-  readonly duration: AssetNumberValue;
-  readonly loop: boolean;
-  readonly poses: Record<string, TypedPose>;
-  readonly modulePoses: Readonly<Record<string, ModulePose>>;
-  readonly trackGroups: Readonly<Record<string, TypedTrackGroup>>;
-}
+export { buildProfiles } from './motion/gait';
+export { buildModulePose } from './motion/poses';
+export { buildTrackGroup } from './motion/channels';
+export type { ModulePose, TypedTrackGroup } from './motion/scope';
 
-const withinDuration = (start: Fraction, duration: Fraction | null, end = start): boolean =>
-  start.numerator >= 0n &&
-  (start === end || !exactLess(end, start)) &&
-  (!duration || !exactLess(duration, end));
-
-const checkJointChannel = (
-  s: LowerScope,
-  rig: TypedRigContract,
-  target: string,
-  prop: AssetMotionChannel,
-  span: SourceSpan,
-  track = false,
-): boolean => {
-  const joint = rig.joints[target];
-  if ((track && target.includes('/')) || !Object.hasOwn(rig.joints, target) || !joint) {
-    s.issue(
-      span,
-      'asset.motion-target',
-      track
-        ? 'Reusable motions target one semantic joint in their nominal rig.'
-        : `Unknown rig joint "${target}".`,
-    );
-    return false;
-  }
-  if (!joint.channels.includes(prop))
-    s.issue(span, 'asset.motion-channel', `Rig joint "${target}" does not expose ${prop}.`);
-  return true;
-};
-
-const requireRootPositionJoint = (
-  s: LowerScope,
-  rig: TypedRigContract,
-  span: SourceSpan,
-  message: string,
-): void => {
-  if (resolveRootPositionJointId(Object.values(rig.joints)) === undefined)
-    s.issue(span, 'asset.motion-channel', message);
-};
-
-const badKey = (s: LowerScope, span: SourceSpan, msg: string) =>
-  s.fail(span, 'asset.invalid-motion-key', msg);
-
-const lowerTimeWindow = (
-  m: MotionScope,
-  span: SourceSpan,
-  start: Fraction | undefined,
-  end: Fraction | undefined,
-  message: string,
-) => {
-  if (!start || !end) return null;
-  if (!withinDuration(start, m.duration.value, end)) return badKey(m.s, span, message);
-  return { start: fractionToFloat(start), end: fractionToFloat(end) };
-};
-
-const rigTargetGroups = (rig: TypedRigContract) => [rig.anchors, rig.sockets, rig.joints];
-
-const uniqueCueTarget = (rig: TypedRigContract, id: string): boolean =>
-  rigTargetGroups(rig).filter((group) => Object.hasOwn(group, id)).length === 1;
-
-const checkIkLimb = (
-  s: LowerScope,
-  rig: TypedRigContract,
-  limbId: string,
-  span: SourceSpan,
-): void => {
-  const limb = rig.ikLimbs[limbId];
-  if (!limb) {
-    s.badProp(
-      span,
-      `Unknown ik_limb "${limbId}" on rig.`,
-      choices(limbId, Object.keys(rig.ikLimbs).sort(compareText)),
-    );
-    return;
-  }
-  for (const joint of limb.chain) checkJointChannel(s, rig, joint, 'rotation', span);
-};
-
-// ── Gait, combat ops & cues ──────────────────────────────────────────────────────────────────
-
-const GAIT_FIELDS: readonly PropFieldSpec[] = [
-  ['turn', 'turn', ['degree']],
-  ['stride', GAIT_INPUT_FIELDS.stride, ['unit', 'ratio']],
-  ['lift', GAIT_INPUT_FIELDS.lift, ['unit', 'ratio']],
-  ['bounce', GAIT_INPUT_FIELDS.bounce, ['unit', 'ratio']],
-  ['hip_sway', GAIT_INPUT_FIELDS.hip_sway, ['unit', 'ratio']],
-  ['counter_twist', GAIT_INPUT_FIELDS.counter_twist, ['degree', 'ratio']],
-  ['lean', GAIT_INPUT_FIELDS.lean, ['degree', 'ratio']],
-  ['arm_swing', GAIT_INPUT_FIELDS.arm_swing, ['degree', 'ratio']],
-  ['stance_duty', GAIT_INPUT_FIELDS.stance_duty, ['ratio']],
-  ['phase_offset', GAIT_INPUT_FIELDS.phase_offset, ['ratio']],
-  ['speed', GAIT_INPUT_FIELDS.speed, ['unit', 'ratio']],
-  ['direction', GAIT_INPUT_FIELDS.direction, 'vec3', 'vec3<ratio>'],
-];
-
-const gaitBinding = (rig: TypedRigContract, slot: GaitJointRole | GaitFootRole): string | null => {
-  const side = slot.endsWith('_l') ? 'left' : 'right';
-  if (slot === 'foot_l' || slot === 'foot_r') {
-    const m = Object.values(rig.ikLimbs).filter((l) => {
-      const end = rig.joints[l.endEffector];
-      return end?.role === 'end_limb' && end.limb === 'leg' && end.side === side;
-    });
-    return m.length === 1 ? m[0]!.id : null;
-  }
-  const limb = slot === 'arm_l' || slot === 'arm_r' ? 'arm' : 'leg';
-  const jRole = slot === 'shin_l' || slot === 'shin_r' ? 'lower_limb' : 'upper_limb';
-  const m = Object.values(rig.joints).filter((j) =>
-    slot === 'pelvis'
-      ? j.role === 'hips'
-      : slot === 'torso'
-        ? j.role === 'chest'
-        : j.role === jRole && j.limb === limb && j.side === side,
-  );
-  return m.length === 1 ? m[0]!.id : null;
-};
-
-const resolveGaitId = (
-  s: LowerScope,
-  p: ReadonlyMap<string, AssetPropertyDecl>,
-  role: GaitJointRole | GaitFootRole,
-  rig: TypedRigContract,
-  kind: 'joint' | 'ik_limb',
-  span: SourceSpan,
-): string | null => {
-  const prop = p.get(role);
-  const known = kind === 'joint' ? rig.joints : rig.ikLimbs;
-  const id = prop === undefined ? gaitBinding(rig, role) : nameValue(prop.value);
-  if (id === null)
-    return s.fail(
-      prop?.span ?? span,
-      !prop && kind === 'joint' ? 'asset.motion-target' : 'asset.invalid-property',
-      `Gait role ${role} must name a rig ${kind} or none.`,
-    );
-  if (id === 'none') return null;
-  if (!known[id])
-    return s.fail(
-      prop?.span ?? span,
-      kind === 'joint' ? 'asset.motion-target' : 'asset.invalid-property',
-      `Gait role ${role} maps to unknown rig ${kind} "${id}"; set ${role} = <${kind}>; or ${role} = none;.`,
-      undefined,
-      choices(id, Object.keys(known).sort()),
-    );
-  return id;
-};
-
-const gaitConflict = <K extends string>(
-  props: ReadonlyMap<string, AssetPropertyDecl>,
-  first: K,
-  second: K,
-): readonly [K, K] => {
-  const a = props.get(first);
-  const b = props.get(second);
-  return b && (!a || b.span.start.offset > a.span.start.offset) ? [second, first] : [first, second];
-};
-
-const readGaitFields = (
-  s: LowerScope,
-  p: ReadonlyMap<string, AssetPropertyDecl>,
-  kind: string,
-  profile: GaitSpec['profile'],
-) => {
-  const inactive = new Set<string>();
-  for (const key of inactiveGaitProperties(profile)) {
-    inactive.add(key);
-    const prop = p.get(key);
-    if (prop) s.badProp(prop.span, inactiveGaitPropertyMessage(kind, key));
-  }
-  if (p.has('speed') && p.has('stride') && !inactive.has('speed') && !inactive.has('stride')) {
-    const [later, earlier] = gaitConflict(p, 'stride', 'speed');
-    s.badProp(
-      p.get(later)!.span,
-      `Gait property "${later}" conflicts with "${earlier}"; specify only one of "speed" or "stride".`,
-    );
-    inactive.add(later);
-  }
-  return readProps(
-    s,
-    p,
-    GAIT_FIELDS.filter(([key]) => !inactive.has(key)),
-  );
-};
-
-const standardProfile = (id: string): GaitSpec['profile'] | undefined =>
-  Object.hasOwn(GAIT_PROFILES, id) ? GAIT_PROFILES[id as keyof typeof GAIT_PROFILES] : undefined;
-
-export const buildProfiles = (s: LowerScope, profiles: AssetRigContractDecl['profiles']) =>
-  collectRecord(
-    s,
-    profiles,
-    'asset.duplicate-profile',
-    'Gait profile',
-    ({ source, id, properties, span }) => {
-      const base = standardProfile(source);
-      if (!base || standardProfile(id))
-        return s.badProp(span, 'Name a distinct profile derived from a standard gait.');
-      const props = propMap(properties);
-      const referenceLength = s.scalar(props.get('reference_length')?.value, ['unit']) ?? undefined;
-      if (referenceLength !== undefined && !(referenceLength > 0))
-        s.badProp(span, 'Expected a positive reference length.');
-      return { ...base, referenceLength, ...readGaitFields(s, props, id, base) };
-    },
-  );
-
-const resolveGaitFeet = (
-  s: LowerScope,
-  p: ReadonlyMap<string, AssetPropertyDecl>,
-  rig: TypedRigContract,
-  gaitSpan: SourceSpan,
-): GaitFoot[] => {
-  const feet = {} as Record<GaitFootRole, string | null>;
-  for (const role of GAIT_FOOT_ROLES) {
-    const id = resolveGaitId(s, p, role, rig, 'ik_limb', gaitSpan);
-    feet[role] = id;
-    if (id !== null) checkIkLimb(s, rig, id, p.get(role)?.span ?? gaitSpan);
-  }
-  if (feet.foot_l !== null && feet.foot_l === feet.foot_r) {
-    const [offendingRole, otherRole] = gaitConflict(p, 'foot_l', 'foot_r');
-    s.issue(
-      p.get(offendingRole)?.span ?? gaitSpan,
-      'asset.duplicate-ik-limb',
-      `Gait role "${offendingRole}" aliases "${otherRole}" on ik_limb "${feet[offendingRole]}"; bind distinct limbs or set one role to none.`,
-    );
-    feet[offendingRole] = null;
-  }
-  return GAIT_FOOT_ROLES.flatMap((role, i): GaitFoot | [] => {
-    const limb = feet[role];
-    if (!limb) return [];
-    return {
-      pair: 0,
-      side: i === 0 ? 'left' : 'right',
-      limb,
-      anchor: rig.ikLimbs[limb]!.endEffector,
-      phase: 0,
-    };
-  });
-};
-
-const readGaitCueFields = (
-  m: MotionScope,
-  p: ReadonlyMap<string, AssetPropertyDecl>,
-  span: SourceSpan,
-  spec: GaitSpec,
-): GaitSpec => {
-  let sides: Set<GaitFoot['side']>;
-  try {
-    const schedule = resolveGaitContactSchedule(spec, toFloat(m.duration), m.loop);
-    sides = new Set(schedule.contacts.map((contact) => contact.side));
-  } catch (error) {
-    if (!(error instanceof IkConstraintError)) throw error;
-    m.s.issue(span, error.code, error.message);
-    return spec;
-  }
-  const read = (
-    key: 'footstep_sound' | 'left_foot_anchor' | 'right_foot_anchor',
-    active: boolean,
-  ) => {
-    const prop = p.get(key);
-    if (!active) {
-      if (prop) m.s.badProp(prop.span, inactiveGaitPropertyMessage(spec.kind, key));
-      return null;
-    }
-    if (!prop) return undefined;
-    const { value } = prop;
-    return value.kind === 'string' || (value.kind === 'name' && value.value !== 'none')
-      ? value.value
-      : m.s.badProp(
-          prop.span,
-          `Gait ${prop.name} requires a name or string. Only joint and limb roles support none.`,
-        );
-  };
-  const footstepSound = read('footstep_sound', sides.size > 0) ?? undefined;
-  if (spec.profile.operation === 'indexed') return { ...spec, footstepSound };
-  const anchors = new Map<GaitFoot['side'], string>();
-  for (const side of ['left', 'right'] as const) {
-    const key = `${side}_foot_anchor` as const;
-    const text = read(key, sides.has(side));
-    if (text === null) continue;
-    const anchor = text ?? spec.feet.find((foot) => foot.side === side)!.anchor;
-    if (!uniqueCueTarget(m.rig, anchor))
-      m.s.badProp(
-        p.get(key)?.span ?? span,
-        `Gait ${key} "${anchor}" must resolve to one anchor, socket or joint.`,
-      );
-    anchors.set(side, anchor);
-  }
-  const feet = spec.feet.map((foot) => ({
-    ...foot,
-    anchor: anchors.get(foot.side) ?? foot.anchor,
-  }));
-  return { ...spec, footstepSound, feet };
-};
-
-const contactRows = (s: LowerScope, prop: AssetPropertyDecl | undefined) => {
-  if (!prop) return [];
-  if (prop.value.kind !== 'vector') {
-    s.badProp(prop.span, 'Expected a list of contact groups.');
-    return [];
-  }
-  return prop.value.values.flatMap((row) => {
-    if (row.kind === 'vector' && row.values.length >= 2) return [row.values];
-    s.badProp(row.span, 'Expected a contact tuple.');
-    return [];
-  });
-};
-
-const contactPhases = (s: LowerScope, groups: AssetPropertyDecl | undefined) => {
-  const phases = new Map<string, number>();
-  for (const row of contactRows(s, groups)) {
-    const phase = s.scalar(row[0]!, 'ratio');
-    if (phase === null) continue;
-    for (const item of row.slice(1)) {
-      const id = nameValue(item);
-      if (!id || phases.has(id))
-        s.badProp(item.span, 'Expected a unique contact in a phase group.');
-      else phases.set(id, phase);
-    }
-  }
-  return phases;
-};
-
-const contactUnderBody = (rig: TypedRigContract, limb: string, body: string | null) => {
-  const ik = rig.ikLimbs[limb]!;
-  const foot = rig.joints[ik.endEffector];
-  if (
-    !body ||
-    foot?.limb !== 'leg' ||
-    foot.role !== 'end_limb' ||
-    !uniqueCueTarget(rig, ik.endEffector)
-  )
-    return false;
-  let id = rig.joints[ik.chain[0]]?.parent;
-  const visited = new Set<string>();
-  while (id && !visited.has(id)) {
-    if (id === body) return true;
-    visited.add(id);
-    id = rig.joints[id]?.parent;
-  }
-  return false;
-};
-
-const indexedFeet = (
-  body: string | null,
-  m: MotionScope,
-  p: ReadonlyMap<string, AssetPropertyDecl>,
-  span: SourceSpan,
-) => {
-  const { s, rig } = m;
-  const phases = contactPhases(s, p.get('groups'));
-  const feet: GaitFoot[] = [];
-  const joints = new Set<string>();
-  contactRows(s, p.get('pairs')).forEach((row, pair) => {
-    if (row.length !== 2) s.badProp(span, 'A pair requires one left and one right IK limb.');
-    row.forEach((item, i) => {
-      const limb = nameValue(item);
-      const ik = limb && rig.ikLimbs[limb];
-      const side = i === 0 ? 'left' : 'right';
-      const phase = limb ? phases.get(limb) : undefined;
-      if (
-        !limb ||
-        !ik ||
-        phase === undefined ||
-        rig.joints[ik.endEffector]?.side !== side ||
-        !contactUnderBody(rig, limb, body)
-      ) {
-        s.badProp(
-          item.span,
-          'Each contact needs a distinct leg on the declared side below the gait pelvis and one phase group.',
-        );
-        return;
-      }
-      checkIkLimb(s, rig, limb, item.span);
-      for (const joint of [...ik.chain, ik.endEffector]) {
-        if (joints.has(joint)) s.badProp(item.span, 'Contact chains must be independent.');
-        joints.add(joint);
-      }
-      phases.delete(limb);
-      feet.push({ limb, pair, side, phase, anchor: ik.endEffector });
-    });
-  });
-  if (phases.size) s.badProp(span, 'Unknown contact in phase group.');
-  const neighbors = contactRows(s, p.get('neighbors')).map((row) => {
-    if (row.length !== 2) s.badProp(span, 'Expected a pair of neighboring contacts.');
-    return [nameValue(row[0]!) ?? '', nameValue(row[1]!) ?? ''] as const;
-  });
-  return { feet, neighbors };
-};
-
-const buildGaitSpec = (
-  m: MotionScope,
-  gait: NonNullable<AssetMotionLayerDecl['gait']>,
-): GaitSpec | null => {
-  const { s, rig } = m;
-  const p = propMap(gait.properties);
-  const profile = rig.profiles[gait.kind] ?? standardProfile(gait.kind);
-  if (!profile)
-    return s.fail(gait.span, 'asset.unknown-profile', 'Unknown gait profile ' + gait.kind);
-  const indexed = profile.operation === 'indexed';
-  const inactive: string[] = indexed
-    ? [
-        ...GAIT_FOOT_ROLES,
-        'left_foot_anchor',
-        'right_foot_anchor',
-        ...GAIT_JOINT_ROLES.filter((k) => k !== 'pelvis' && k !== 'torso'),
-      ]
-    : ['pairs', 'groups', 'neighbors', 'turn'];
-  for (const key of inactive) {
-    const prop = p.get(key);
-    if (prop) s.badProp(prop.span, `Inactive ${key} on gait ${gait.kind}.`);
-  }
-  const joints = {} as Record<GaitJointRole, string | null>;
-  for (const role of GAIT_JOINT_ROLES) {
-    const id = inactive.includes(role) ? null : resolveGaitId(s, p, role, rig, 'joint', gait.span);
-    joints[role] = id;
-    if (id !== null) {
-      const span = p.get(role)?.span ?? gait.span;
-      checkJointChannel(s, rig, id, 'rotation', span);
-      if (role === 'pelvis') checkJointChannel(s, rig, id, 'position', span);
-    }
-  }
-  const contacts = indexed
-    ? indexedFeet(joints.pelvis, m, p, gait.span)
-    : { feet: resolveGaitFeet(s, p, rig, gait.span) };
-  const fields = readGaitFields(s, p, gait.kind, profile);
-  const baseSpec = {
-    kind: gait.kind,
-    profile,
-    ...fields,
-    joints,
-    ...contacts,
-  } as GaitSpec;
-  return readGaitCueFields(m, p, gait.span, baseSpec);
-};
-
-type CombatOp = NonNullable<CombatOps[keyof CombatOps]>[number];
-const combatSpec = (
-  bucket: keyof CombatOps,
-  channel: AssetMotionChannel | null,
-  fields: readonly PropFieldSpec[],
-) => ({ bucket, channel, fields });
-
-const COMBAT_SPECS = {
-  hitstop: combatSpec('hitstops', null, [
-    ['hold', 'hold', ['second'], 0.06],
-    ['shake', 'shake', ['unit'], 0.25],
-  ]),
-  smear: combatSpec('smears', 'scale', [
-    ['stretch', 'stretch', ['ratio'], 1.5],
-    ['axis', 'axis', 'axis'],
-  ]),
-  recoil: combatSpec('recoils', 'rotation', [
-    ['impulse', 'impulseDeg', 'vec3', 'vec3<degree>', [-10, 0, 0]],
-    ['decay', 'decay', ['second'], 0.18],
-  ]),
-  squash: combatSpec('squashes', 'scale', [
-    ['duration', 'duration', ['second']],
-    ['axis', 'axis', 'axis', 'y'],
-    ['amount', 'amount', ['ratio'], -0.15],
-    ['pivot', 'pivotHeight', ['unit']],
-  ]),
-};
-
-const resolveCombatWindow = (
-  m: MotionScope,
-  op: AssetCombatOpDecl,
-  p: ReadonlyMap<string, AssetPropertyDecl>,
-  before: number,
-) => {
-  const at = p.get('at');
-  const range = op.timeRange;
-  if (p.has('range') || (op.kind === 'smear' ? at : range))
-    return badKey(
-      m.s,
-      op.span,
-      `${op.kind} requires ${op.kind === 'smear' ? 'a time range' : 'a scalar at time'} when timed.`,
-    );
-  const first = range?.[0] ?? at?.value;
-  const startTime = first ? m.s.num(first, 'second')?.value : { numerator: 0n, denominator: 1n };
-  const endTime = range
-    ? m.s.num(range[1], 'second')?.value
-    : op.kind === 'smear'
-      ? { numerator: 1n, denominator: 20n }
-      : startTime;
-  if (m.s.context.errorCount() > before) return null;
-  const window = lowerTimeWindow(
-    m,
-    op.span,
-    startTime,
-    endTime,
-    `${op.kind} times must be ordered and within the motion duration.`,
-  );
-  if (window && (!Number.isFinite(window.start) || !Number.isFinite(window.end)))
-    return badKey(m.s, op.span, 'Combat times must be finite.');
-  return window;
-};
-
-const buildSingleCombatOp = (
-  m: MotionScope,
-  before: number,
-  op: AssetCombatOpDecl,
-): CombatOp | null => {
-  const spec = COMBAT_SPECS[op.kind];
-  const p = propMap(op.properties);
-  const joint = op.target ?? nameValue(p.get('joint')?.value);
-  if (joint !== null && !Object.hasOwn(m.rig.joints, joint))
-    return m.s.fail(op.span, 'asset.motion-target', `Unknown rig joint "${joint}".`);
-  const window = resolveCombatWindow(m, op, p, before);
-  if (!window) return null;
-  if (joint === null && (spec.channel || p.has('joint')))
-    return m.s.fail(op.span, 'asset.motion-target', `${op.kind} requires a joint name.`);
-  if (spec.channel) {
-    checkJointChannel(m.s, m.rig, joint!, spec.channel, op.span);
-    if (m.s.context.errorCount() > before) return null;
-  }
-  const fields = readProps(m.s, p, spec.fields);
-  if (op.kind === 'hitstop' && fields.shake !== 0) {
-    if (joint !== null) checkJointChannel(m.s, m.rig, joint, 'position', op.span);
-    else
-      requireRootPositionJoint(
-        m.s,
-        m.rig,
-        op.span,
-        'Hitstop shake lands on root/pelvis-role joints, but none exposes position; name a joint with position or set shake = 0u.',
-      );
-  } else if (op.kind === 'squash' && fields.axis === 'y' && fields.pivotHeight)
-    checkJointChannel(m.s, m.rig, joint!, 'position', op.span);
-  return {
-    kind: op.kind,
-    ...(joint ? { jointId: joint } : {}),
-    ...(op.kind === 'smear' ? window : { at: window.start }),
-    ...fields,
-  } as CombatOp;
-};
-
-const buildCombatOps = (m: MotionScope, ops: readonly AssetCombatOpDecl[]): CombatOps => {
-  const out: Partial<Record<keyof CombatOps, CombatOp[]>> = {};
-  for (const op of ops) {
-    const before = m.s.context.errorCount();
-    const effect = buildSingleCombatOp(m, before, op);
-    if (effect && m.s.context.errorCount() === before)
-      (out[COMBAT_SPECS[effect.kind].bucket] ??= []).push(effect);
-  }
-  return out as CombatOps;
-};
-
-type CueScalar = NonNullable<CueEvent['payload']>[string];
-
-const evalCueProp = (s: LowerScope, expr: ProgramExpr): CueScalar | null => {
-  if (expr.kind === 'name') return expr.value;
-  const res = evaluateAssetExpression(expr, EMPTY_ENV, undefined, 'ratio');
-  if (!res.ok) return (reportValueDiags(res.diagnostics, s.path, s.context.issue, expr.span), null);
-  if (res.value.kind === 'vector')
-    return s.badProp(expr.span, 'Cue payloads require scalar values.');
-  if (res.value.kind !== 'number') return res.value.value;
-  const conv = toAssetCanonicalNumber(res.value.value, NUMBER_BOUNDARY, expr.span);
-  if (conv.ok) return conv.value;
-  reportValueDiags(conv.diagnostics, s.path, s.context.issue, expr.span);
-  return null;
-};
-
-const buildCues = (m: MotionScope, cues: readonly AssetCueDecl[]) => {
-  const ids = new Set<string>();
-  const occurrences = new Map<string, number>();
-  return cues.flatMap((cue) => {
-    let id = cue.eventId;
-    if (id === undefined) {
-      const key = JSON.stringify([cue.cueKind, cue.semantic, cue.name, cue.anchor]);
-      const occurrence = occurrences.get(key) ?? 0;
-      occurrences.set(key, occurrence + 1);
-      id = `cue:${key}:${occurrence}`;
-    }
-    if (ids.has(id)) m.s.badProp(cue.span, `Duplicate cue ID "${id}".`);
-    ids.add(id);
-    return buildSingleCue(m, cue, id) ?? [];
-  });
-};
-
-const validateCueShape = (m: MotionScope, cue: AssetCueDecl) => {
-  if (cue.semantic === 'grip_window' && !Object.values(m.rig.sockets).some((s) => s.assist))
-    return m.s.badProp(cue.span, 'A grip window requires an assisting grip binding.');
-  const window =
-    cue.semantic === 'grip_window' ||
-    cue.semantic === 'hit_window' ||
-    cue.semantic === 'cancel_window' ||
-    cue.semantic === 'i_frame';
-  if (!cue.name.trim() || (cue.semantic && cue.cueKind !== 'event'))
-    return m.s.badProp(
-      cue.span,
-      'Use a nonempty name and declare gameplay semantics on event cues.',
-    );
-  if ((cue.semantic || cue.cueKind !== 'event') && window !== Boolean(cue.endTime))
-    return m.s.badProp(cue.span, 'Gameplay windows require a range. Use one time for point cues.');
-  return true;
-};
-
-const buildSingleCue = (m: MotionScope, cue: AssetCueDecl, eventId: string): CueEvent | null => {
-  if (!validateCueShape(m, cue)) return null;
-  const start = m.s.num(cue.time, 'second');
-  const end = cue.endTime ? m.s.num(cue.endTime, 'second') : start;
-  if (start && end && cue.endTime && !(toFloat(start) < toFloat(end)))
-    return m.s.badProp(
-      cue.span,
-      'Cue windows require start < end. Split windows at the loop seam.',
-    );
-  const window = lowerTimeWindow(
-    m,
-    cue.span,
-    start?.value,
-    end?.value,
-    `Cue "${cue.name}" times must satisfy 0s <= start <= end <= duration.`,
-  );
-  if (cue.anchor !== null && !uniqueCueTarget(m.rig, cue.anchor)) {
-    const cands = rigTargetGroups(m.rig)
-      .flatMap((group) => Object.keys(group))
-      .sort(compareText);
-    m.s.badProp(
-      cue.span,
-      `Unknown or ambiguous cue anchor, socket or joint "${cue.anchor}".`,
-      choices(cue.anchor, cands, 'reference', 3),
-    );
-  }
-  let payload: CueEvent['payload'];
-  if (cue.payload.length) {
-    const entries: Record<string, CueScalar> = {};
-    let ok = true;
-    for (const prop of cue.payload) {
-      const val = evalCueProp(m.s, prop.value);
-      if (val === null) ok = false;
-      else entries[prop.name] = val;
-    }
-    if (ok) payload = entries;
-  }
-  return window
-    ? {
-        kind: cue.cueKind,
-        eventId,
-        semantic:
-          cue.semantic ??
-          ({ sound: 'sound_cue', vfx: 'vfx_trigger', event: 'event' } as const)[cue.cueKind],
-        time: window.start,
-        ...(cue.endTime ? { endTime: window.end } : {}),
-        name: cue.name,
-        ...(cue.anchor !== null ? { anchor: cue.anchor } : {}),
-        ...(payload ? { payload } : {}),
-      }
-    : null;
-};
-
-// ── Curves, waves, tracks, poses, layers, expressions & builder ──────────────────────────────
-
-const evaluateChannelValue = (
-  s: LowerScope,
-  prop: AssetMotionChannel,
-  expr: ProgramExpr,
-): TypedPoseEntry['value'] | null => {
-  const expected: TypedPoseEntry['value']['type'] = `vec3<${CHANNEL_UNITS[prop]}>`;
-  const val = s.eval(expr, expected);
-  if (val?.kind !== 'vector' || val.type !== expected) return null;
-  if (prop === 'scale' && val.values.some((c) => c.value.numerator <= 0n))
-    return s.fail(
-      expr.span,
-      'asset.invalid-motion-scale',
-      'Motion scale values require strictly positive ratio components.',
-    );
-  return val as TypedPoseEntry['value'];
-};
-
-const lowerCurveSpec = (s: LowerScope, curve: AssetCurveDecl): CurveSpec => {
-  const { name, args } = curve;
-  const limit = name === 'cubic' ? 4 : name === 'anticipate' || name === 'overshoot' ? 1 : 0;
-  const params: number[] = [];
-  for (const [index, arg] of args.entries()) {
-    if (index >= limit) {
-      s.badProp(
-        arg.span,
-        `Unexpected argument for curve "${name}". Maximum argument count is ${limit}.`,
-      );
-      continue;
-    }
-    const value = s.scalar(arg, 'ratio');
-    if (value !== null) params.push(value);
-  }
-  const kind = name === 'catmullrom' ? 'smooth' : name;
-  return params.length > 0 ? { kind, params } : { kind };
-};
-
-const waveFields = (kind: WaveKind, channel: AssetMotionChannel): readonly PropFieldSpec[] => {
-  switch (kind) {
-    case 'breath':
-      return [
-        ['period', 'period', 'second', 2.5],
-        ['inhale', 'inhale', 'ratio', 0.42],
-      ];
-    case 'flap':
-      return [
-        ['period', 'period', 'second', 0.42],
-        ['down_ratio', 'downRatio', 'ratio', 0.38],
-        ['com_lift', 'comLiftAmp', 'unit'],
-      ];
-    case 'simplex':
-      return [
-        ['freq', 'freq', 'ratio', 1.5],
-        ['amp', 'amp', CHANNEL_UNITS[channel], 1],
-        ['seed', 'seed', 'integer', 1],
-        ['period', 'period', 'second', 1],
-      ];
-  }
-};
-
-const readWaveSpec = (s: LowerScope, { waveKind: kind, property, args }: AssetWaveBindingDecl) => {
-  const fields = waveFields(kind, property);
-  const bound = new Map<string, AssetWaveArgDecl>();
-  let pos = 0;
-  for (const arg of args) {
-    const field = arg.name === null ? fields[pos++] : fields.find(([name]) => name === arg.name);
-    const name = field?.[0];
-    if (name === undefined)
-      s.badProp(
-        arg.span,
-        arg.name === null
-          ? `Too many positional arguments for ${kind}. Expected at most ${fields.length}.`
-          : `Unknown ${kind} argument "${arg.name}". Expected one of ${fields.map(([key]) => key).join(', ')}.`,
-      );
-    else if (bound.has(name))
-      s.issue(arg.span, 'asset.duplicate-property', `Duplicate ${kind} argument "${name}".`);
-    else bound.set(name, arg);
-  }
-  return bound.size === args.length ? { kind, period: 0, ...readProps(s, bound, fields) } : null;
-};
-
-const buildWaves = (
-  s: LowerScope,
-  rig: TypedRigContract,
-  waves: readonly AssetWaveBindingDecl[],
-): readonly TypedWaveBinding[] => {
-  const result: TypedWaveBinding[] = [];
-  for (const decl of waves) {
-    if (!checkJointChannel(s, rig, decl.target, decl.property, decl.span)) continue;
-    const scale = s.scalar(decl.scale, CHANNEL_UNITS[decl.property]) ?? 1;
-    const spec = readWaveSpec(s, decl);
-    if (!spec) continue;
-    if (flapComLiftAmp(spec) !== 0)
-      requireRootPositionJoint(
-        s,
-        rig,
-        decl.span,
-        'Flap com_lift lands on root/hips-role joints, but none exposes position; add position to a root/hips joint or set com_lift = 0u.',
-      );
-    const { target, property, axis } = decl;
-    result.push({ target, property, axis, spec, scale });
-  }
-  return result;
-};
-
-type Channel = Pick<AssetTrackDecl, 'target' | 'property' | 'span'>;
-
-const channelClaims = (s: LowerScope, rig?: TypedRigContract, track = false) => {
-  const seen = new Set<string>();
-  return ({ target, property, span }: Channel) =>
-    s.unique(
-      seen,
-      `${target}\u0000${property}`,
-      span,
-      'asset.duplicate-motion-track',
-      `Channel "${target}.${property}" can be declared only once per motion, layer or pose.`,
-    ) &&
-    (!rig || checkJointChannel(s, rig, target, property, span, track));
-};
-
-const KEY_OUTSIDE_DURATION = 'Motion key time must lie within the declared duration.';
-
-const lowerTrack = (
-  s: LowerScope,
-  track: AssetTrackDecl,
-  duration: Fraction | null,
-): TypedMotionTrack => {
-  const keys: TypedMotionKey[] = [];
-  let prev: Fraction | undefined;
-  for (const key of track.keyframes) {
-    const time = s.num(key.time, 'second');
-    const val = evaluateChannelValue(s, track.property, key.value);
-    if (!time || !val) continue;
-    if (!withinDuration(time.value, duration))
-      badKey(
-        s,
-        key.time.span,
-        duration ? KEY_OUTSIDE_DURATION : 'Track key time must be non-negative.',
-      );
-    if (prev && !exactLess(prev, time.value))
-      badKey(s, key.time.span, 'Motion key times must be strictly increasing.');
-    prev = time.value;
-    keys.push({
-      time: time as TypedMotionKey['time'],
-      value: val,
-      curve: lowerCurveSpec(s, key.curve),
-      span: key.span,
-    });
-  }
-  if (keys.length === 0)
-    badKey(s, track.span, 'Every motion track requires at least one valid key.');
-  return { target: track.target, property: track.property, keyframes: keys, span: track.span };
-};
-
-const bindSlotTargets = (s: LowerScope, binding: AssetTrackBindingDecl, group: TypedTrackGroup) => {
-  const targets = new Map<string, AssetTrackBindingEntryDecl | undefined>();
-  for (const slot of group.slots) targets.set(slot, undefined);
-  for (const entry of binding.entries) {
-    const { slot, span } = entry;
-    if (!targets.has(slot)) {
-      s.badProp(
-        span,
-        `Unknown track slot "${slot}" in tracks "${group.symbol.name}".`,
-        choices(slot, group.slots),
-      );
-    } else if (targets.get(slot)) {
-      s.issue(span, 'asset.duplicate-property', `Duplicate track binding for slot "${slot}".`);
-    } else targets.set(slot, entry);
-  }
-  for (const [slot, target] of targets)
-    if (!target)
-      s.issue(
-        binding.span,
-        'asset.motion-target',
-        `Missing target binding for track slot "${slot}" in tracks "${group.symbol.name}".`,
-      );
-  return targets;
-};
-
-const collectMotionTracks = (
-  m: MotionScope,
-  { tracks, trackBindings }: AssetMotionDecl | AssetMotionLayerDecl,
-): readonly TypedMotionTrack[] => {
-  const claim = channelClaims(m.s, m.rig, true);
-  const result: TypedMotionTrack[] = [];
-  for (const binding of trackBindings ?? []) {
-    const group = m.s.resolveIn(
-      binding.tracks,
-      'tracks',
-      m.trackGroups,
-      'Referenced tracks group was not lowered.',
-    )?.value;
-    if (!group) continue;
-    const targets = bindSlotTargets(m.s, binding, group);
-    for (const track of group.tracks) {
-      const bound = targets.get(track.target);
-      if (!bound) continue;
-      const resolved = { ...track, target: bound.target, span: bound.span };
-      if (!claim(resolved)) continue;
-      if (track.keyframes.some((k) => !withinDuration(k.time.value, m.duration.value)))
-        badKey(m.s, bound.span, KEY_OUTSIDE_DURATION);
-      result.push(resolved);
-    }
-  }
-  for (const track of tracks)
-    if (claim(track)) result.push(lowerTrack(m.s, track, m.duration.value));
-  return result;
-};
-
-const readDurationTime = (
-  m: MotionScope,
-  expr: ProgramExpr,
-  msg: string,
-): TypedMotionKey['time'] | null => {
-  const sec = m.s.num(expr, 'second');
-  if (sec && !withinDuration(sec.value, m.duration.value)) badKey(m.s, expr.span, msg);
-  return sec as TypedMotionKey['time'] | null;
-};
-
-const resolvePose = (
-  { s, rig, poses, modulePoses }: MotionScope,
-  key: AssetPoseKeyDecl,
-): string => {
-  const poseId = key.pose.segments.join('.');
-  const local = key.pose.segments.length === 1 && !s.state.direct.has(poseId);
-  const known = !local || s.state.symbols.get(poseId)?.symbol.kind === 'pose';
-  const symbol = known
-    ? s.resolve(key.pose, poses[poseId] ? undefined : 'pose')?.symbol
-    : undefined;
-  if (poses[poseId]) return poseId;
-  const shared = symbol && modulePoses[symbol.key];
-  if (!shared) {
-    if (local) s.badProp(key.span, `Unknown pose "${poseId}" in motion or module.`);
-  } else if (shared.rig !== rig.symbol.key) {
-    s.badProp(key.span, `Pose "${poseId}" belongs to a different rig.`);
-  } else {
-    poses[poseId] = shared.pose.id === poseId ? shared.pose : { ...shared.pose, id: poseId };
-  }
-  return poseId;
-};
-
-const buildPoseKeys = (
-  m: MotionScope,
-  keys: readonly AssetPoseKeyDecl[],
-): readonly TypedPoseKey[] =>
-  keys.flatMap((key) => {
-    const poseId = resolvePose(m, key);
-    const time = readDurationTime(m, key.time, 'Pose key time must lie within duration.');
-    return time?.type === 'second'
-      ? { time, poseId, curve: lowerCurveSpec(m.s, key.curve), span: key.span }
-      : [];
-  });
-
-const readLayerMask = (
-  s: LowerScope,
-  rig: TypedRigContract,
-  prop: AssetPropertyDecl,
-): readonly string[] => {
-  const items: string[] = [];
-  for (const entry of prop.value.kind === 'vector' ? prop.value.values : [prop.value]) {
-    const id = nameValue(entry);
-    if (id === null || !rig.joints[id])
-      s.issue(
-        entry.span,
-        'asset.motion-target',
-        `Layer mask lists ${id === null ? 'a non-name entry' : `"${id}"`}; every mask entry must be a rig joint.`,
-        undefined,
-        id === null ? undefined : choices(id, Object.keys(rig.joints).sort()),
-      );
-    else items.push(id);
-  }
-  return items;
-};
-
-const MIRROR_MODES = ['antiphase', 'sync'] as const;
-
-const buildLayers = (
-  m: MotionScope,
-  layers: readonly AssetMotionLayerDecl[],
-): readonly TypedMotionLayer[] =>
-  layers.map((layer) => {
-    const { s, rig } = m;
-    const p = propMap(layer.properties);
-    const [modeProp, maskProp, mirrorProp] = [p.get('mode'), p.get('mask'), p.get('mirror')];
-    const weight = s.scalar(p.get('weight')?.value, ['ratio']) ?? 1;
-    if (weight < 0 || weight > 1)
-      s.badProp(p.get('weight')?.span ?? layer.span, 'Layer weight must lie in 0..1.');
-    let mode = layer.mode;
-    if (modeProp) {
-      const val = matchName(modeProp.value, LAYER_MODES);
-      if (!val) s.badProp(modeProp.span, 'Layer mode must be base, override, or additive.');
-      else if (layer.mode !== 'base' && layer.mode !== val)
-        s.badProp(
-          modeProp.span,
-          `Layer "${layer.id}" header mode ${layer.mode} conflicts with mode = ${val}.`,
-        );
-      else mode = val;
-    }
-    const mirrorMode = !mirrorProp
-      ? null
-      : (matchName(mirrorProp.value, MIRROR_MODES) ??
-        s.badProp(mirrorProp.span, 'Layer mirror must be antiphase or sync.'));
-    return {
-      id: layer.id,
-      mode,
-      weight,
-      mask: maskProp ? readLayerMask(s, rig, maskProp) : null,
-      mirrorMode,
-      gait: layer.gait ? buildGaitSpec(m, layer.gait) : null,
-      tracks: collectMotionTracks(m, layer),
-      waves: buildWaves(s, rig, layer.waves),
-      poseKeys: buildPoseKeys(m, layer.poseKeys),
-    };
-  });
-
-const SECONDARY_FIELDS: readonly PropFieldSpec[] = [
+const SECONDARY_FIELDS: readonly scope.PropFieldSpec[] = [
   ['stiffness', 'stiffness', ['ratio'], 16],
   ['damping', 'damping', ['ratio'], 0.35],
   ['gravity', 'gravity', ['ratio']],
@@ -1070,9 +26,9 @@ const SECONDARY_FIELDS: readonly PropFieldSpec[] = [
 ];
 
 const validateMotionHeader = (
-  s: LowerScope,
-  decl: AssetMotionDecl,
-  p: ReadonlyMap<string, AssetPropertyDecl>,
+  s: scope.LowerScope,
+  decl: Decl.AssetMotionDecl,
+  p: ReadonlyMap<string, Decl.AssetPropertyDecl>,
 ) => {
   const requiredNumber = (name: 'duration' | 'fps', type: 'second' | 'integer') => {
     const prop = p.get(name);
@@ -1091,12 +47,12 @@ const validateMotionHeader = (
   const rest = restField && s.eval(restField.value, 'bool');
   if (!duration || duration.value.numerator <= 0n)
     s.issue(decl.span, 'asset.invalid-motion-duration', 'Motion duration must be positive.');
-  const fpsInt = exactInt(fps);
-  if (fpsInt === null || fpsInt <= 0n || fpsInt > BigInt(ASSET_BUDGET.motionFps))
+  const fpsInt = scope.exactInt(fps);
+  if (fpsInt === null || fpsInt <= 0n || fpsInt > BigInt(IR.ASSET_BUDGET.motionFps))
     s.issue(
       decl.span,
       'asset.invalid-motion-fps',
-      `Motion fps must be an integer from 1 through ${ASSET_BUDGET.motionFps}.`,
+      `Motion fps must be an integer from 1 through ${IR.ASSET_BUDGET.motionFps}.`,
     );
   if (restField && (rest?.kind !== 'boolean' || !rest.value))
     s.issue(
@@ -1105,12 +61,13 @@ const validateMotionHeader = (
       'Reusable rig motion must explicitly be rest-space relative.',
     );
   const purpose =
-    matchName(p.get('purpose')?.value, modelSchemas.motion.fields.purpose.type.values) ?? undefined;
+    scope.matchName(p.get('purpose')?.value, modelSchemas.motion.fields.purpose.type.values) ??
+    undefined;
   const allowed = modelSchemas.motion.fields.loop.type.values;
   const loopExpr = p.get('loop')?.value;
-  const loop = matchName(loopExpr, allowed);
+  const loop = scope.matchName(loopExpr, allowed);
   if (!loop) {
-    const loopName = nameValue(loopExpr);
+    const loopName = scope.nameValue(loopExpr);
     s.issue(
       loopExpr?.span ?? decl.span,
       'asset.invalid-motion-loop',
@@ -1120,80 +77,20 @@ const validateMotionHeader = (
     );
   }
   if (!duration || !fps || (restField && rest?.kind !== 'boolean') || !loop) return null;
-  if (!withinFrameBudget(duration.value, fps.value))
+  if (!IR.withinFrameBudget(duration.value, fps.value))
     return s.fail(
       p.get('duration')?.span ?? decl.span,
       'asset.motion-frame-limit',
-      `Motion duration at its fps must not exceed ${ASSET_BUDGET.motionFrames} frames.`,
+      `Motion duration at its fps must not exceed ${IR.ASSET_BUDGET.motionFrames} frames.`,
     );
-  return { duration, fps: fps as AssetIntegerValue, loop, purpose };
+  return { duration, fps: fps as IR.AssetIntegerValue, loop, purpose };
 };
 
-const readExpressionEntry = (
-  m: MotionScope,
-  entry: NonNullable<AssetMotionDecl['expressions']>[number]['entries'][number],
-): TypedExpressionEntry | null => {
-  const msg = 'Expression key time must lie within the declared duration.';
-  const startTime = readDurationTime(m, entry.startTime, msg);
-  const endTime = entry.endTime ? readDurationTime(m, entry.endTime, msg) : null;
-  if (!startTime || (entry.endTime && !endTime)) return null;
-  if (endTime && !exactLess(startTime.value, endTime.value))
-    return badKey(m.s, entry.span, 'Expression time range start must precede end.');
-  let aperture: TypedExpressionEntry['aperture'] = null;
-  if (entry.aperture) {
-    const [close, reopen, stagger] = [
-      entry.aperture.close,
-      entry.aperture.reopen,
-      entry.aperture.stagger,
-    ].map((expr) => readDurationTime(m, expr, msg));
-    if (!close || !reopen || !stagger) return null;
-    aperture = { stages: entry.aperture.stages, close, reopen, stagger };
-  }
-  return { aperture, startTime, endTime, variant: entry.variant, span: entry.span };
-};
-
-const buildMotionExpressions = (
-  m: MotionScope,
-  decl: AssetMotionDecl,
-): readonly TypedMotionExpression[] => {
-  const slots = new Set<string>();
-  return (decl.expressions ?? []).flatMap(({ slot, entries, span }) => {
-    if (
-      !m.s.unique(
-        slots,
-        slot,
-        span,
-        'asset.duplicate-expression-schedule',
-        `A motion may define only one expression schedule for slot "${slot}".`,
-      )
-    )
-      return [];
-    return { slot, entries: entries.flatMap((entry) => readExpressionEntry(m, entry) ?? []), span };
-  });
-};
-
-const validateGaitBindings = (
-  s: LowerScope,
-  layers: readonly TypedMotionLayer[],
-  declLayers: readonly AssetMotionLayerDecl[],
-  iks: readonly TypedMotionIk[],
-) => {
-  const claimed = new Set(iks.map((ik) => ik.limb));
-  layers.forEach((layer, i) => {
-    if (!layer.gait || !layer.weight) return;
-    for (const { limb } of layer.gait.feet) {
-      s.unique(
-        claimed,
-        limb,
-        declLayers[i]!.span,
-        'asset.duplicate-ik-limb',
-        `Gait layer "${layer.id}" duplicates a contact lock for "${limb}".`,
-      );
-    }
-  });
-};
-
-const requiredJoints = (s: LowerScope, rig: TypedRigContract, decl: AssetMotionDecl) =>
+const requiredJoints = (
+  s: scope.LowerScope,
+  rig: IR.TypedRigContract,
+  decl: Decl.AssetMotionDecl,
+) =>
   decl.requiredJoints?.map((ref) => {
     const id = ref.segments.join('.');
     if (!rig.joints[id])
@@ -1201,83 +98,29 @@ const requiredJoints = (s: LowerScope, rig: TypedRigContract, decl: AssetMotionD
     return id;
   });
 
-const buildPose = (s: LowerScope, rig: TypedRigContract, pose: AssetPoseDecl): TypedPose => {
-  const entries: TypedPoseEntry[] = [];
-  const claim = channelClaims(s, rig);
-  for (const e of pose.entries) {
-    if (!claim(e)) continue;
-    const val = evaluateChannelValue(s, e.property, e.value);
-    if (val) entries.push({ target: e.target, property: e.property, value: val, span: e.span });
-  }
-  return { id: pose.id, entries };
-};
-
-export type ModulePose = {
-  rig: string;
-  pose: TypedPose;
-};
-
-export const buildModulePose = (s: LowerScope, entry: AssemblyEntry): ModulePose | null => {
-  const decl = entry.declaration;
-  if (decl.kind !== 'pose') return null;
-  const rig = readRigContract(s, decl.rig)?.value;
-  if (!rig) return null;
-  return { rig: rig.symbol.key, pose: buildPose(s, rig, decl) };
-};
-
-export interface TypedTrackGroup {
-  readonly symbol: AssetSymbolId;
-  readonly slots: readonly string[];
-  readonly tracks: readonly TypedMotionTrack[];
-}
-
-export const buildTrackGroup = (s: LowerScope, entry: AssemblyEntry): TypedTrackGroup | null => {
-  const decl = entry.declaration;
-  if (decl.kind !== 'tracks') return null;
-  const claim = channelClaims(s);
-  const slots = new Set<string>();
-  const tracks: TypedMotionTrack[] = [];
-  for (const track of decl.tracks) {
-    if (!claim(track)) continue;
-    if (track.target.includes('/')) {
-      s.issue(track.span, 'asset.motion-target', 'Shared track slots must be simple identifiers.');
-      continue;
-    }
-    slots.add(track.target);
-    tracks.push(lowerTrack(s, track, null));
-  }
-  if (tracks.length === 0)
-    s.issue(
-      decl.span,
-      'asset.motion-channels',
-      'A tracks declaration requires at least one track.',
-    );
-  return { symbol: entry.symbol, slots: [...slots].sort(compareText), tracks };
-};
-
 export const buildMotion = (
-  s: LowerScope,
-  entry: AssemblyEntry,
-  modulePoses: Readonly<Record<string, ModulePose>>,
-  trackGroups: Readonly<Record<string, TypedTrackGroup>>,
-): TypedMotion | null => {
-  const decl = entry.declaration as AssetMotionDecl;
-  const resolved = readRigContract(s, decl.rig);
+  s: scope.LowerScope,
+  entry: scope.AssemblyEntry,
+  modulePoses: Readonly<Record<string, motion.ModulePose>>,
+  trackGroups: Readonly<Record<string, motion.TypedTrackGroup>>,
+): IR.TypedMotion | null => {
+  const decl = entry.declaration as Decl.AssetMotionDecl;
+  const resolved = scope.readRigContract(s, decl.rig);
   if (!resolved) return null;
   const rig = resolved.value;
-  const props = propMap(decl.properties);
+  const props = scope.propMap(decl.properties);
   const owner = props.get('set');
-  const motionSet = nameValue(owner?.value);
+  const motionSet = scope.nameValue(owner?.value);
   if (owner && (!motionSet || !/^[a-z][a-z0-9_]{0,63}$/u.test(motionSet)))
     return s.fail(owner.span, 'asset.motion-set', 'Expected a lowercase motion set identifier.');
   const header = validateMotionHeader(s, decl, props);
   if (!header) return null;
-  const poses = collectRecord(s, decl.poses, 'asset.duplicate-property', 'Pose', (pose) => {
+  const poses = scope.collectRecord(s, decl.poses, 'asset.duplicate-property', 'Pose', (pose) => {
     if (s.state.symbols.get(pose.id)?.symbol.kind === 'pose')
       s.badProp(pose.span, `Duplicate pose "${pose.id}" in motion and module.`);
     return buildPose(s, rig, pose);
   });
-  const m: MotionScope = {
+  const m: motion.MotionScope = {
     s,
     rig,
     poses,
@@ -1288,11 +131,11 @@ export const buildMotion = (
   };
   const poseKeys = buildPoseKeys(m, decl.poseKeys);
   const expressions = buildMotionExpressions(m, decl);
-  const iks: TypedMotionIk[] = decl.iks.map((ik) => {
-    checkIkLimb(s, rig, ik.limb, ik.span);
+  const iks: IR.TypedMotionIk[] = decl.iks.map((ik) => {
+    motion.checkIkLimb(s, rig, ik.limb, ik.span);
     const footLocks = ik.footLocks.flatMap(
       ([start, end]) =>
-        lowerTimeWindow(
+        motion.lowerTimeWindow(
           m,
           { ...start.span, end: end.span.end },
           s.num(start, 'second')?.value,
@@ -1305,23 +148,24 @@ export const buildMotion = (
   const layers = buildLayers(m, decl.layers);
   validateGaitBindings(s, layers, decl.layers, iks);
   const secondaries: SecondarySpec[] = decl.secondaries.map((sec) => {
-    if (sec.targetKind === 'joint') checkJointChannel(s, rig, sec.targetId, 'rotation', sec.span);
+    if (sec.targetKind === 'joint')
+      motion.checkJointChannel(s, rig, sec.targetId, 'rotation', sec.span);
     else if (!Object.hasOwn(rig.chains, sec.targetId))
       s.badProp(sec.span, `Unknown rig chain "${sec.targetId}".`);
     else
       for (const j of rig.chains[sec.targetId]!.joints)
-        checkJointChannel(s, rig, j, 'rotation', sec.span);
+        motion.checkJointChannel(s, rig, j, 'rotation', sec.span);
     return {
       id: `${sec.targetKind}:${sec.targetId}`,
       targetKind: sec.targetKind,
       targetId: sec.targetId,
-      ...readProps(s, propMap(sec.properties), SECONDARY_FIELDS),
+      ...scope.readProps(s, scope.propMap(sec.properties), SECONDARY_FIELDS),
     } as SecondarySpec;
   });
   return {
     symbol: entry.symbol,
     rig: rig.symbol,
-    duration: header.duration as TypedMotion['duration'],
+    duration: header.duration as IR.TypedMotion['duration'],
     fps: header.fps,
     loop: header.loop,
     ...(motionSet && { motionSet }),
