@@ -3,7 +3,7 @@ import { terrainRing, nearestSection } from '../../src/math/terrainMask';
 import { projectSegment } from '../../src/math/terrainAxis';
 import { regionalTile } from '../../src/compiler/world/regional';
 import { resolveTerrain, sampleZone } from '../../src/compiler/world/regional/terrain';
-import { FieldWork } from '../../src/compiler/world/regional/volume';
+import { FieldWork, volumeNoise } from '../../src/compiler/world/regional/volume';
 import { createHash } from 'node:crypto';
 import { readRegionalWorld } from '../../src/compiler/directory/regionalWorld';
 import { regionalSource } from '../../../sdk/tests/support/regionalworld';
@@ -602,6 +602,66 @@ assert.throws(
   () => held('subtract', '-64b,0b,-64b', '64b,16b,64b'),
   /exceeds its occupied span budget: \d+ asked, \d+ left/,
 );
+
+// The patch period sets only the scale of the mottling between two equal ground families. The
+// second source covers the negative half, so the other half has one source.
+{
+  const mixed = (period = '', priority = 0) =>
+    readRegionalWorld(
+      regionalSource({
+        'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 7; block = 1m; eye_above = 32m;
+    travel = (128m,128m); projection_scale = 1; preview map { at = (0m,20m,10m); target = (0m,4m,0m); }
+    terrain ground { preset = k.grass; size = (256m,256m); ${period} }
+    terrain other { preset = k.sand; size = (128m,256m); at = (-64m,0m,0m); frame = world; priority = ${priority}; } }`,
+        'a/kit.ashfox': `ashfox 1 module kit {import "std/world/surface/terrain" as g;
+    export terrain grass {base = 4m; relief = 0m; sea = 0m; top = g.GrassTopSurface;}
+    export terrain sand {base = 4m; relief = 0m; sea = 0m; top = g.BeachSandSurface;} }`,
+      }),
+    ).layOut();
+  const tiles = Array.from({ length: 16 }, (_, i) => ({ tx: (i % 4) - 2, tz: (i >> 2) - 2 }));
+  const omitted = mixed();
+  const [fine, coarse] = [mixed('cover_patch_period = 9b;'), mixed('cover_patch_period = 36b;')];
+  for (const tile of tiles) assert.deepEqual(regionalTile(fine, tile), regionalTile(omitted, tile));
+  const [grass, sand] = [...fine.ground.families.values()].map((f) => f.surfaceOf.top);
+  const measure = [fine, coarse].map((plan) => {
+    let [sandy, turns, cells] = [0, 0, 0];
+    for (let seed = 1; seed <= 32; seed++)
+      for (const tile of tiles.filter(({ tx }) => tx < 0)) {
+        const { columns, terrain, heights } = regionalTile({ ...plan, seed }, tile);
+        columns.surface.forEach((surface, i) => {
+          const [x, z] = [terrain.minX + (i % 64), terrain.minZ + (i >> 6)];
+          const noise = (top: number) =>
+            volumeNoise(x, heights[i]! - 1, z, {
+              period: plan.ground.patchBlocks,
+              salt: seed ^ top,
+            });
+          assert.equal(surface, noise(sand!) > noise(grass!) ? sand : grass, `${x},${z}`);
+          cells++;
+          sandy += Number(surface === sand);
+          if (i % 64) turns += Number(surface !== columns.surface[i - 1]);
+        });
+      }
+    return [sandy / cells, turns / cells];
+  });
+  const [[share9, turns9], [share36, turns36]] = measure as [number[], number[]];
+  assert.ok(Math.abs(share9! - share36!) <= 0.02, `${share9} ${share36}`);
+  assert.ok(turns36! < turns9! / 2, `${turns9} ${turns36}`);
+  const reversed = [...tiles].reverse().map((tile) => regionalTile(structuredClone(coarse), tile));
+  assert.deepEqual(
+    reversed.reverse(),
+    tiles.map((tile) => regionalTile(coarse, tile)),
+  );
+  // One source and a source four times as heavy look the same at both periods.
+  for (const [a, b, want] of [
+    [fine, coarse, grass],
+    [mixed('', 2), mixed('cover_patch_period = 36b;', 2), sand],
+  ] as const) {
+    const tx = want === grass ? 0 : -1;
+    const [left, right] = [a, b].map((plan) => regionalTile(plan, { tx, tz: 0 }).columns.surface);
+    assert.deepEqual(left, right);
+    assert.ok(left!.every((surface) => surface === want));
+  }
+}
 
 // Canonical tile readback before changing the sweep, including polygon-clipped gaps at seams.
 for (const [block, base, relief, sea, expected] of [

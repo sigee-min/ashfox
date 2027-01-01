@@ -177,6 +177,8 @@ export interface PlanGround {
   readonly domain: GroundFamily;
   readonly families: ReadonlyMap<string, GroundFamily>;
   readonly shoreBlocks: number;
+  /** Lattice spacing in blocks of the noise that mixes the families. */
+  readonly patchBlocks: number;
 }
 export interface GroundFamily {
   /** Index in `surfaces` of each role and of the soil under the skin. */
