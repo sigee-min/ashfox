@@ -113,6 +113,8 @@ registerTest(
     }
     const streetWorld = openStreet(street);
     const town = streetWorld.layOut();
+    // Each kind is modelled once; the header passes below write the same immutable models.
+    const models = new Map<string, ReturnType<typeof regionalModel>>();
     const world = {
       encode: rd.encode,
       ...town,
@@ -123,7 +125,12 @@ registerTest(
       ...regionalBlockModels(streetWorld, town.modelAt, (_, model) =>
         regionalModel(rd.propCache, model, false),
       ),
-      archetypeOf: (id: string) => regionalModel(rd.propCache, town.objectOf(id).object, false),
+      archetypeOf: (id: string) => {
+        let model = models.get(id);
+        if (!model)
+          models.set(id, (model = regionalModel(rd.propCache, town.objectOf(id).object, false)));
+        return model;
+      },
     };
     const { directory } = await publishRegional(
       join(root, 'street'),
