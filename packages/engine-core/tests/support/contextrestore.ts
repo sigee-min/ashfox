@@ -2,23 +2,19 @@
  * One regional world through three lost and restored GPU contexts. Every restore compiles each
  * program anew, so a night and a day world do not fit the file limit of the runner together.
  */
-import assert from "node:assert/strict";
-import { generateAllRuntimeSdks } from "../../src";
-import { runBrowserModule, THREE_TEST_PRELUDE } from "./chromeHarness";
-import {
-  regionalFixture,
-  REGIONAL_PAGE,
-} from "../../../sdk/tests/support/regionalworld";
+import assert from 'node:assert/strict';
+import { generateAllRuntimeSdks } from '../../src';
+import { runBrowserModule, THREE_TEST_PRELUDE } from './chromeHarness';
+import { regionalFixture, REGIONAL_PAGE } from '../../../sdk/tests/support/regionalworld';
 
 /**
  * The night world keeps its lamp shadows, also when its atmosphere is off during the second loss.
  * The day world, whose lamp pool is idle, is edited during each loss and at last draws one mesh of
  * each kind the restores leave out.
  */
-export const contextRestore = async (id: "night" | "day"): Promise<void> => {
+export const contextRestore = async (id: 'night' | 'day'): Promise<void> => {
   const fixture = await regionalFixture();
-  const threeTs = generateAllRuntimeSdks(["world.restore_fx"]).three[0]!
-    .content;
+  const threeTs = generateAllRuntimeSdks(['world.restore_fx']).three[0]!.content;
   // Point-shadow cubes (active and idle), sun visibility, GI, uploads and disposal.
   const { seconds } = await runBrowserModule<{
     readonly seconds: readonly number[];
@@ -158,10 +154,10 @@ export const contextRestore = async (id: "night" | "day"): Promise<void> => {
     }`,
     { fixture, id },
   );
-  assert.equal(seconds.length, id === "day" ? 5 : 4);
+  assert.equal(seconds.length, id === 'day' ? 5 : 4);
   const [first, one, two, three, more] = seconds.map((s) => s.toFixed(1));
   console.log(
     `context restore ${id}: first draw ${first}s,` +
-      ` restores ${one}s, ${two}s and ${three}s${more ? `, the rest ${more}s` : ""}`,
+      ` restores ${one}s, ${two}s and ${three}s${more ? `, the rest ${more}s` : ''}`,
   );
 };

@@ -1,10 +1,10 @@
-import { contextRestore } from "../../../engine-core/tests/support/contextrestore";
-import * as browser from "../../../engine-core/tests/support/chromeHarness";
-import { regionalFixture, REGIONAL_PAGE } from "../support/regionalworld";
-import { registerTest } from "../../../engine-core/tests/support/pending";
+import { contextRestore } from '../../../engine-core/tests/support/contextrestore';
+import * as browser from '../../../engine-core/tests/support/chromeHarness';
+import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
+import { registerTest } from '../../../engine-core/tests/support/pending';
 
 registerTest(
-  contextRestore("night").then(async () =>
+  contextRestore('night').then(async () =>
     browser.runBrowserModule(
       `
     import * as THREE from 'three';

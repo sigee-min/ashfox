@@ -1,19 +1,17 @@
-import assert from "node:assert/strict";
-import { buildSync } from "esbuild";
-import { generateRuntimeSdk } from "../../../engine-core/src";
-import * as browser from "../../../engine-core/tests/support/chromeHarness";
-import { regionalFixture, REGIONAL_PAGE } from "./regionalworld";
+import assert from 'node:assert/strict';
+import { buildSync } from 'esbuild';
+import { generateRuntimeSdk } from '../../../engine-core/src';
+import * as browser from '../../../engine-core/tests/support/chromeHarness';
+import { regionalFixture, REGIONAL_PAGE } from './regionalworld';
 
 // The same delivered files and trace run in Node and a browser Worker without a renderer.
 export const regionalSimulation = async (): Promise<void> => {
   const fixture = await regionalFixture();
-  const sdk = generateRuntimeSdk("three");
-  const entry = sdk.find(
-    (f) => f.fileName === "ashfox-simulation.mjs",
-  )!.content;
+  const sdk = generateRuntimeSdk('three');
+  const entry = sdk.find((f) => f.fileName === 'ashfox-simulation.mjs')!.content;
   const test = buildSync({
     stdin: {
-      loader: "ts",
+      loader: 'ts',
       resolveDir: process.cwd(),
       contents: `
  ${REGIONAL_PAGE}
@@ -118,10 +116,10 @@ export const regionalSimulation = async (): Promise<void> => {
     },
     write: false,
     bundle: true,
-    format: "esm",
+    format: 'esm',
   }).outputFiles[0]!.text;
   const url = (source: string) =>
-    "data:text/javascript;base64," + Buffer.from(source).toString("base64");
+    'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
   const inputs = [url(test), url(entry), fixture] as const;
   const node = await (await import(inputs[0])).replay(inputs[1], fixture);
   const worker = await browser.getSharedChrome().withPage((page) =>
