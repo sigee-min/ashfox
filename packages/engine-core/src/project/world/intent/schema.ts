@@ -76,6 +76,10 @@ const WORLD_FIELD_TABLE = deepFreeze({
     quality: packRef(['quality'], 'Named rendering profile and optional art policy.'),
     look: packRef(['look'], 'Optional pack export for sky, sun, fog, clouds, and weather.'),
     audio: packRef(['audio'], 'Optional pack export for ambient sound.'),
+    water: field(
+      { valueKind: 'ref' },
+      'Alias of an imported water module; its presets and derive rules replace the default ones.',
+    ),
     eye_above: field(
       { valueKind: 'length', units: METRE, min: 0, minExclusive: true, needs: ['travel'] },
       'Greatest height of a camera over the ground or water under it; a build needs it.',
@@ -692,7 +696,9 @@ type Cover = Fields<typeof WORLD_COVER_TABLE> & {
   readonly ring?: ReturnType<typeof closedRing>;
   readonly exclude?: ReturnType<typeof closedRing>;
 };
-export type WorldIntent = WorldBlockFields<'world'> & {
+export type WorldIntent = Omit<WorldBlockFields<'world'>, 'water'> & {
+  /** The water module that the world names, and the field that names it. */
+  readonly water?: { readonly path: string; readonly span: SourceSpan };
   readonly covers?: readonly Cover[];
   /** Named views for capture. They are no part of the plan; see `worldGeometrySource`. */
   readonly previews: readonly RawDeclaredPreview[];

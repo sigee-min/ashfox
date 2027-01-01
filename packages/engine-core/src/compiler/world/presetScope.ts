@@ -16,11 +16,17 @@ export const presetScope = (
   entry: string,
   read: (path: string) => string | undefined,
   input?: RecordScope | Iterable<string>,
+  chosen?: { readonly path: string; readonly span: typeof ZERO_SPAN },
 ) => {
-  const modulePath = capabilityPath(read, kind, entry);
+  const modulePath = chosen?.path ?? capabilityPath(read, kind, entry);
   const source = read(modulePath);
   if (source === undefined)
-    return failWorldImport(entry, ZERO_SPAN, 'workspace ' + kind + ' module', modulePath);
+    return failWorldImport(
+      entry,
+      chosen?.span ?? ZERO_SPAN,
+      'workspace ' + kind + ' module',
+      modulePath,
+    );
   if (input && 'records' in input && (kind !== 'water' || input.module(modulePath)))
     return { scope: input, modulePath };
   const paths =

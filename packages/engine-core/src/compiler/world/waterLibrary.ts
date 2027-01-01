@@ -3,6 +3,7 @@ import type { WaterBodyKind, WaterPresetId } from '../../../../../packages/libra
 import type { ResolvedWater } from '../../../../../packages/library/sdk/spec/waterWire';
 import { type RecordEntry, type RecordScope } from '../../project/stdlib/records';
 import { failWorld } from '../../project/world/failure';
+import type { SourceSpan } from '../../project/source/contract';
 import { presetLabel } from '../look/resolve';
 import { presetScope, ZERO_SPAN } from './presetScope';
 
@@ -54,37 +55,52 @@ const projectWater = ({ id: design, value: v }: RecordEntry<'water_preset'>): Wa
   });
 };
 
+type Refuse = (expected: string, received: string) => never;
+
 const bindWaterRules = (
   rules: Map<WaterBodyKind, WaterPresetId>,
   entry: RecordEntry<'water_preset'>,
   preset: WaterPresetId,
+  refuse: Refuse,
 ) => {
   for (const kind of entry.value.derive) {
-    if (rules.has(kind)) failWorld(entry.file, ZERO_SPAN, 'one preset for a water body', kind);
+    if (rules.has(kind)) refuse('one preset for a water body', kind);
     rules.set(kind, preset);
   }
 };
 
-const parseWaterModule = (scope: RecordScope, modulePath: string): ResolvedWorldWaterLibrary => {
+const parseWaterModule = (
+  scope: RecordScope,
+  modulePath: string,
+  refuse: Refuse,
+): ResolvedWorldWaterLibrary => {
   const rules = new Map<WaterBodyKind, WaterPresetId>();
   const presets = Object.create(null) as Record<string, WaterPreset>;
   for (const entry of scope.records.all('water_preset')) {
     if (entry.file !== modulePath) continue;
     const row = projectWater(entry);
     presets[row.preset] = row;
-    bindWaterRules(rules, entry, row.preset);
+    bindWaterRules(rules, entry, row.preset, refuse);
   }
-  if (!rules.size)
-    return failWorld(modulePath, ZERO_SPAN, 'exported water derivation rules', 'missing');
+  if (!rules.size) return refuse('exported water derivation rules', 'missing');
   return Object.freeze({ presets: Object.freeze(presets), rules });
 };
 
-/** Resolves the selected water module into presets + derivation rules. */
+/**
+ * Resolves one water module into presets + derivation rules: the one that the world names, else
+ * the workspace default. Only this function chooses.
+ */
 export const resolveWorldWaterModule = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
   workspace?: RecordScope,
+  chosen?: { readonly path: string; readonly span: SourceSpan },
 ): { readonly water: ResolvedWorldWaterLibrary; readonly modulePath: string } => {
-  const { scope, modulePath } = presetScope('water', entryPath, readSource, workspace);
-  return { water: parseWaterModule(scope, modulePath), modulePath };
+  const { scope, modulePath } = presetScope('water', entryPath, readSource, workspace, chosen);
+  /** A named module is refused at the field that names it. */
+  const refuse: Refuse = (expected, received) =>
+    chosen
+      ? failWorld(entryPath, chosen.span, expected, received + ' in ' + modulePath)
+      : failWorld(modulePath, ZERO_SPAN, expected, received);
+  return { water: parseWaterModule(scope, modulePath, refuse), modulePath };
 };
