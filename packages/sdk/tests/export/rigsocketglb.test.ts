@@ -5,12 +5,7 @@ import * as sampler from '../../../library/sdk/three/core/pose';
 import assert from 'node:assert/strict';
 import vectors from '../../../engine-core/tests/fixtures/pose.json';
 import {
-  bindAim,
-  bindGrip,
-  bindReaction,
-  buildRigJointIndex,
   evaluateAssetQuality,
-  evaluatePose,
   emptyHooksDocument,
   readGlbAshfoxMeta,
   type CrowdBatMetadata,
@@ -264,55 +259,44 @@ registerTest(
       side: 'left',
     });
     assert.equal(joint(footman.gltf, 'weapon')?.attachment, 'held');
-    const rest = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } as const;
-    const bones = footman.gltf.nodes.filter((n) => n.extras?.ashfox?.role);
-    const base = Object.fromEntries(
-      bones.map(({ name, translation: [x, y, z] = rest.position }) => [
-        name!,
-        { ...rest, position: [16 * x, 16 * y, 16 * z] as const },
-      ]),
-    );
-    const rig = buildRigJointIndex(
-      bones.map((n) => ({
-        ...n.extras!.ashfox,
-        id: n.name!,
-        parentId: n.extras!.ashfox!.parentId!,
-        channels: ['rotation', 'position'],
-        restRotation: rest.rotation,
-        restScale: rest.scale,
-        restPosition: base[n.name!]!.position,
-      })),
-    );
-    const aim = { ...vectors.aim, apply: bindAim(rig) };
-    const posed = evaluatePose(rig, { base, aim });
+    const row = (id: string) => model.joints.findIndex((j) => j.id === id);
+    const { aim, reaction: r } = vectors;
+    const aimed = { aim: [aim.yaw, aim.pitch], look: [aim.lookYaw, aim.lookPitch] };
+    const posed = model.sample([], aimed);
     for (const [id, xy] of Object.entries(aim.degreesXY)) {
-      const [x, y, , w] = posed.local[id]!.rotation;
-      const k = (360 * Math.acos(w)) / Math.PI / Math.hypot(x, y);
-      assert.ok(Math.hypot(x * k - xy[0]!, y * k - xy[1]!) < 1e-5);
+      const [x, y, , w] = posed.local.slice(row(id) * 10 + 3);
+      const h = Math.hypot(x!, y!);
+      const k = (360 * Math.atan2(h, w!)) / Math.PI / h;
+      assert.ok(Math.hypot(x! * k - xy[0]!, y! * k - xy[1]!) < 1e-5, `aim ${id}`);
     }
-    const r = vectors.reaction;
-    const head = (x: number, deg: number, yaw = false) => {
+    const head = (x: number, deg: number, axis = 0) => {
       const a = (deg * Math.PI) / 360;
-      return {
-        head: {
-          ...rest,
-          position: [x, 0, 0] as const,
-          rotation: [yaw ? 0 : Math.sin(a), yaw ? Math.sin(a) : 0, 0, Math.cos(a)] as const,
-        },
-      };
+      const rotation = [0, 0, 0, Math.cos(a)];
+      rotation[axis] = Math.sin(a);
+      return { translation: [x, 0, 0], rotation };
     };
-    const apply = bindReaction(
-      rig,
-      head(r.referenceX, r.referencePitch),
-      head(r.sampleX, r.samplePitch),
-    );
+    const at = row('head');
     for (const { weight, x, xyzw } of r.samples) {
-      const { local } = evaluatePose(rig, {
-        base: head(0, r.baseYaw, true),
-        reactions: new Map([['impact', { apply, weight }]]),
+      const { local } = model.sample([], {
+        reactions: [
+          [at, head(0, 0), head(0, r.baseYaw, 1), 1],
+          [at, head(r.referenceX, r.referencePitch), head(r.sampleX, r.samplePitch), weight],
+        ],
       });
-      assert.equal(local.head!.position[0], x);
-      assert.ok(local.head!.rotation.every((v, i) => Math.abs(v - xyzw[i]!) < 1e-7));
+      const got = local.subarray(at * 10);
+      assert.equal(got[0]! - model.joints[at]!.rest.translation[0]!, x, 'reaction position');
+      assert.ok(
+        xyzw.every((v, i) => Math.abs(v - got[3 + i]!) < 1e-7),
+        'reaction rotation',
+      );
+    }
+    const { main_hand: main, off_hand: off } = model.sockets;
+    const support = [-0.375, 0.375, 0];
+    const matrix = posed.world.subarray(main! * 16);
+    const gripped = model.sample([], { ...aimed, grips: [[main!, support]] });
+    for (const i of [0, 1, 2]) {
+      const point = support.reduce((sum, v, k) => sum + v * matrix[4 * k + i]!, matrix[12 + i]!);
+      assert.ok(Math.abs(gripped.world[off! * 16 + 12 + i]! - point) < 1e-6, 'two-hand grip');
     }
     const walk = footman.gltf.animations?.find((a) =>
       a.extras?.ashfoxActions?.includes('biped_walk'),
@@ -448,21 +432,6 @@ registerTest(
       assertBoneParentedAnchor(exported.gltf, 'support_rail', 'support', 'rig.socket', name);
       assertBoneParentedAnchor(exported.gltf, 'muzzle', 'tip', 'rig.socket', name);
       assert.deepEqual(exported.gltf.scenes[0]!.extras!.ashfox!.rig!.slots, []);
-      const mounts = actors.get('bipedskeleton')!.telemetry!.rigSockets!;
-      const solve = bindGrip(rig, mounts, 'main_hand', item!.telemetry!.rigSockets!)!;
-      const pos = [-6, 6, 0] as const;
-      const point = posed.socket({ ...mounts.find((s) => s.id === 'main_hand')!, origin: pos }).pos;
-      const target = { pos, linear: [1, 0, 0, 0, 1, 0, 0, 0, 1] as const };
-      const grip = {
-        apply: solve,
-        item: new Map([['support', target]]),
-        phase: 0,
-        timeline: [],
-        occupied: new Set<string>(),
-      };
-      const result = evaluatePose(rig, { base, aim, grip });
-      const hand = result.socket(mounts.find((s) => s.id === 'off_hand')!).pos;
-      assert.ok(hand.every((x, i) => Math.abs(x - point[i]!) < 1e-6));
     }
     {
       // A body's own palm seats both sockets and the baked staff on the standard Biped joints.

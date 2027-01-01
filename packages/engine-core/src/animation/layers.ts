@@ -46,7 +46,7 @@ export interface SampledFrame {
   readonly pose: Record<string, EvaluatedJointTransform>;
 }
 
-export type LocalPose = Readonly<Record<string, EvaluatedJointTransform>>;
+type LocalPose = Readonly<Record<string, EvaluatedJointTransform>>;
 
 interface PreparedJointLayerBinding {
   readonly lookAhead?: Quat;
