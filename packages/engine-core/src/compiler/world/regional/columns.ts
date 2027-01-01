@@ -6,7 +6,7 @@
  * nothing per cell.
  */
 import { blockSalt, worldBlockHash } from '../../../math/blockHash';
-import { nearestSection } from '../../../math/terrainMask';
+import { covering, indexCover } from './cover';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldDecoration, WorldIntent } from '../../../project/world/intent';
 import { freeVoxel } from '../support';
@@ -17,7 +17,7 @@ import { contentOf, sectionOf, squareOf, surfaceOf } from './lookup';
 import { measureObject } from './measure';
 import { volumeNoise } from './volume';
 import type { WorldTerrain } from './terrain';
-import { mixLayer, patchValue } from './surfaceMix';
+import { mixLayer } from './surfaceMix';
 import {
   GROUND_ROLES,
   RegionalFailure,
@@ -56,72 +56,6 @@ const foundationsOf = ({ intent, packs }: RegionalInput): PlanSurface[] =>
       return foundation ? [surfaceOf(packs, foundation, span)] : [];
     }),
   );
-
-// The same ordered list serves every sample of a tile, including coarse passes.
-// Charge the complete candidate rectangle before allocating any of its buckets.
-function indexCover(
-  terrain: WorldTerrain,
-  rules: NonNullable<WorldIntent['covers']>,
-  resolve: (rule: (typeof rules)[number]) => GroundFamily,
-) {
-  const {
-    bounds,
-    offsetX: x,
-    offsetZ: z,
-    work,
-    tileBlocks: side,
-    spec: { blockMeters: bm },
-  } = terrain;
-  const rows = new Map<number, Map<number, SurfaceCover[]>>();
-  for (const [i, rule] of rules.entries()) {
-    const { ring, exclude, elevation, water_depth, fade } = rule;
-    const box = ring?.bounds ?? {
-      minX: -Infinity,
-      minZ: -Infinity,
-      maxX: Infinity,
-      maxZ: Infinity,
-    };
-    const left = Math.floor(Math.max(bounds.minX, box.minX / bm - x) / side);
-    const right = Math.floor(Math.min(bounds.maxX, box.maxX / bm - x) / side);
-    const back = Math.floor(Math.max(bounds.minZ, box.minZ / bm - z) / side);
-    const front = Math.floor(Math.min(bounds.maxZ, box.maxZ / bm - z) / side);
-    const tiles = Math.max(0, right - left + 1) * Math.max(0, front - back + 1);
-    if (!tiles) continue;
-    const points = (ring?.points.length ?? 0) + (exclude?.points.length ?? 0);
-    try {
-      work.charge(
-        tiles * (1 + side * side) + points,
-        0,
-        tiles * 192 + points * 128 + 256,
-        side * side,
-      );
-    } catch (error) {
-      if (error instanceof RegionalFailure)
-        throw new RegionalFailure({ ...error.detail, span: rule.span });
-      throw error;
-    }
-    const entry = {
-      ring,
-      exclude,
-      elevation,
-      water_depth,
-      fade,
-      family: resolve(rule),
-      patch: rule.patch ?? 4,
-      salt: blockSalt('cover', terrain.seed) ^ i,
-    };
-    for (let tz = back; tz <= front; tz++) {
-      const row = rows.get(tz) ?? new Map<number, SurfaceCover[]>();
-      rows.set(tz, row);
-      for (let tx = left; tx <= right; tx++) {
-        const list = row.get(tx) ?? [];
-        list.push(entry);
-        row.set(tx, list);
-      }
-    }
-  }
-  return { rows, x, z };
-}
 
 function groundFamilies(
   input: RegionalInput,
@@ -273,53 +207,6 @@ function rockBeds(
     beds.push({ high: y, rockId, rock });
   }
   return beds.length ? beds : undefined;
-}
-
-// Signed distance, in millimetres, to the nearest included or excluded outline.
-function marginOf(rule: SurfaceCover, x: number, z: number) {
-  if (!rule.ring) return Infinity;
-  const edge = nearestSection(rule.ring, x, z).distance;
-  return (
-    1000 * (rule.exclude ? Math.min(edge, -nearestSection(rule.exclude, x, z).distance) : edge)
-  );
-}
-
-function covering(
-  plan: RegionalPlan,
-  x: number,
-  z: number,
-  high: number,
-  water: RegionalTile['media'][number],
-) {
-  const index = plan.ground.cover;
-  if (!index || high <= plan.field.floor) return;
-  const { blockMeters: bm } = plan.terrain;
-  const side = plan.summary.tileBlocks;
-  const rules = index.rows.get(Math.floor(z / side))?.get(Math.floor(x / side));
-  if (!rules) return;
-  const wet = water?.find((run) => run.low === high);
-  const depth = wet ? wet.surface - high : 0;
-  const u = x + index.x,
-    v = z + index.z;
-  const mm = Math.round(1000 * bm);
-  const submerged = depth > 0;
-  const value = submerged
-    ? (depth * mm) / 2
-    : (high * mm) / 2 - Math.round(plan.terrain.seaLevelMeters * 1000);
-  for (const rule of rules) {
-    if (Boolean(rule.water_depth) !== submerged) continue;
-    const band = rule.water_depth ?? rule.elevation;
-    if (band && (value < band[0] || value >= band[1])) continue;
-    const margin = marginOf(rule, (u + 0.5) * bm, (v + 0.5) * bm);
-    if (margin <= 0) continue;
-    const edge = band ? Math.min(margin, value - band[0], band[1] - value) : margin;
-    if (
-      !rule.fade ||
-      edge >= rule.fade ||
-      patchValue(rule.salt, rule.patch, u, v) < edge / rule.fade
-    )
-      return rule;
-  }
 }
 
 // Only the visible role follows the cover. The original outcrop continues

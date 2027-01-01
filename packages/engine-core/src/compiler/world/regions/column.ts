@@ -7,7 +7,7 @@ import type { NormalizedTerrain, RegionEdit, TerrainWork } from './types';
 // samples, sorted events, lookups, intermediate runs and per-set weights.
 export function columnScratch(count: number) {
   const n = Math.min(count, MAX_CONTRIBUTORS - 1);
-  return 2 * (n * 320 + (4 * n + 2) * (512 + n * (128 + 64 * n)));
+  return 2 * (n * 320 + (4 * n + 2) * (512 + n * (128 + 96 * n)));
 }
 
 // Only the endpoints move while the fade order (including ties) stays fixed.
@@ -35,10 +35,17 @@ function fadeOrder(samples: readonly Sample[], work?: TerrainWork) {
 }
 
 type Order = ReturnType<typeof fadeOrder>;
+interface Term {
+  previous?: Term;
+  end: number;
+  factor: number;
+  dependencies: number;
+  revision: number;
+  value: number;
+}
 interface Part {
   index: number;
-  terms: { start: number; end: number; factor: number }[];
-  weight: number;
+  term?: Term;
 }
 
 // Priority denominators depend only on the surviving set. Walk low bits
@@ -50,12 +57,14 @@ function shares(samples: readonly Sample[], mask: number, order: Order, work?: T
   for (let bits = mask; bits; bits &= bits - 1) {
     work?.charge(1);
     const index = 31 - Math.clz32(bits & -bits);
-    const part = { index, terms: [], weight: 0 };
+    const part = { index };
     parts.push(part);
     byIndex[index] = part;
     total += samples[index]!.source.weight;
   }
-  let start = -1;
+  // At a given fade all surviving sources with the same priority
+  // have exactly the same prefix, including its floating-point history.
+  const prefixes = new Map<number, Term>();
   for (const end of order.indices) {
     if (!mask) break;
     work?.charge(1);
@@ -67,43 +76,62 @@ function shares(samples: readonly Sample[], mask: number, order: Order, work?: T
       work?.charge(1);
       const index = 31 - Math.clz32(bits & -bits);
       const s = samples[index]!;
-      byIndex[index]!.terms.push({
-        start,
-        end,
-        factor: s.source.weight / total,
-      });
+      const w = s.source.weight;
+      let term = prefixes.get(w);
+      if (term?.end !== end) {
+        term = {
+          previous: term,
+          end,
+          factor: w / total,
+          dependencies: (term?.dependencies ?? 0) | (1 << end),
+          revision: -1,
+          value: 0,
+        };
+        prefixes.set(w, term);
+      }
+      byIndex[index]!.term = term;
       if (s.fade === samples[end]!.fade) mask ^= 1 << index;
       else next += s.source.weight;
     }
     total = next;
-    start = end;
   }
   return parts;
 }
 
-function coverage(part: Part, samples: readonly Sample[], work?: TerrainWork) {
-  const first = part.terms[0]!;
-  let weight = first.factor * samples[first.end]!.fade;
-  for (let i = 1; i < part.terms.length; i++) {
-    work?.charge(1);
-    const { start, end, factor } = part.terms[i]!;
-    weight += factor * (samples[end]!.fade - samples[start]!.fade);
+interface Fades {
+  samples: readonly Sample[];
+  work?: TerrainWork;
+  revision: number;
+  changed: number;
+}
+
+function coverage(term: Term, p: Fades): number {
+  if (term.revision === p.revision) return term.value;
+  if (term.revision !== p.revision - 1 || p.changed & term.dependencies) {
+    const { previous, end, factor } = term;
+    const fade = p.samples[end]!.fade;
+    if (previous) {
+      if (previous.revision !== p.revision) p.work?.charge(1);
+      term.value = coverage(previous, p) + factor * (fade - p.samples[previous.end]!.fade);
+    } else term.value = factor * fade;
   }
-  return weight;
+  term.revision = p.revision;
+  return term.value;
 }
 
 export function weightsAt(samples: readonly Sample[], y: number, work?: TerrainWork) {
   const n = samples.length;
-  work?.charge(n, 0, 0, n * (640 + 64 * n));
+  work?.charge(n, 0, 0, n * (640 + 96 * n));
   const mask = samples.reduce(
     (bits, s, i) => (y >= s.low && y < s.high ? bits | (1 << i) : bits),
     0,
   );
   const parts = shares(samples, mask, fadeOrder(samples, work), work);
   work?.charge(parts.length);
+  const p = { samples, work, revision: 1, changed: mask };
   let domain = 1;
   const active = parts.map((part) => {
-    const weight = coverage(part, samples, work);
+    const weight = coverage(part.term!, p);
     domain -= weight;
     return { ...samples[part.index]!, weight };
   });
@@ -114,26 +142,28 @@ interface Blend {
   mask: number;
   gaps: number;
   parts?: Part[];
-  weights?: number;
   revision?: number;
   height: number;
 }
 
-interface Position {
+interface Position extends Fades {
   base: number;
-  samples: readonly Sample[];
   sea: number;
-  work?: TerrainWork;
   order?: Order;
-  weights: number;
-  revision: number;
+  dirty: number;
   low: number;
   high: number;
 }
 
 function blendHeight(p: Position, blend: Blend) {
   if (!blend.mask) return p.base;
-  if (blend.revision === p.revision) return blend.height;
+  if (
+    blend.revision === p.revision ||
+    (blend.revision === p.revision - 1 && !(p.dirty & blend.mask))
+  ) {
+    blend.revision = p.revision;
+    return blend.height;
+  }
   const { samples, base, work } = p;
   p.order ??= fadeOrder(samples, work);
   const parts = (blend.parts ??= shares(samples, blend.mask, p.order, work));
@@ -141,15 +171,15 @@ function blendHeight(p: Position, blend: Blend) {
   let height = base,
     loss = 0;
   for (const part of parts) {
-    if (blend.weights !== p.weights) part.weight = coverage(part, samples, work);
-    const { index, weight } = part;
+    const index = part.index;
+    const weight = coverage(part.term!, p);
     const s = samples[index]!;
     loss += s.incision * weight;
     const h = blend.gaps & (1 << index) ? s.gap!.low : s.height;
     height += (h - base) * weight;
   }
   const above = height + loss - p.sea;
-  blend.weights = p.weights;
+
   blend.revision = p.revision;
   blend.height = height + loss * (1 - clamp01(above / Math.max(1, Math.abs(loss) * 2)));
   return blend.height;
@@ -200,12 +230,31 @@ function sweep(samples: readonly Sample[], floor: number | undefined, work?: Ter
       bands.push({ low, high: cuts[i]!, blend: use(bits) });
     }
   }
-  return { surface, bands };
+  return { surface, bands, first: 0 };
 }
 
 type Sweep = ReturnType<typeof sweep>;
 
-function layersOf({ surface, bands }: Sweep, top: number, p: Position) {
+// Cuts before the first uncertain band form one solid interval. Reuse
+// the previous insertion point only while it still brackets the lower bound.
+function firstBand(schedule: Sweep, solid: number, work?: TerrainWork) {
+  const { bands, first } = schedule;
+  const last = bands[first];
+  if (last && last.low <= solid && solid < last.high) return first;
+  let left = 0,
+    right = bands.length;
+  while (left < right) {
+    work?.charge(1);
+    const middle = (left + right) >>> 1;
+    if (bands[middle]!.high <= solid) left = middle + 1;
+    else right = middle;
+  }
+  schedule.first = left;
+  return left;
+}
+
+function layersOf(schedule: Sweep, top: number, p: Position) {
+  const { surface, bands } = schedule;
   if (!bands.length) return;
 
   // Drainage moves all blends by the same integer. Shift both bounds
@@ -213,17 +262,14 @@ function layersOf({ surface, bands }: Sweep, top: number, p: Position) {
   const shift = top - Math.round(blendHeight(p, surface));
   const solid = Math.round(p.low + shift),
     empty = Math.round(p.high + shift);
-  let topOnly: number | undefined;
+  const first = firstBand(schedule, solid, p.work);
   const floor = bands[0]!.low;
+  let topOnly = first ? bands[first - 1]!.high : undefined;
   const runs: { low: number; high: number }[] = [];
-  for (const band of bands) {
+  for (let i = first; i < bands.length && bands[i]!.low < empty; i++) {
     p.work?.charge(1);
-    const { low } = band;
-    if (low >= empty) break;
-    const high =
-      band.high <= solid
-        ? band.high
-        : Math.min(band.high, Math.round(blendHeight(p, band.blend) + shift));
+    const { low, high: end, blend } = bands[i]!;
+    const high = Math.min(end, Math.round(blendHeight(p, blend) + shift));
     if (high <= low) continue;
     if (low === floor || low === topOnly) {
       topOnly = high;
@@ -288,18 +334,16 @@ function collect(
   z: number,
   seed: number,
 ) {
-  let reusable = true,
-    weights = true,
-    heights = p.base === prior?.base;
+  let reusable = true;
   p.samples = contributors(sources, x, z, seed, p.work, (s, previous) => {
     const i = previous.length;
     const last = prior?.samples[i];
     reusable &&= sameBand(last, s) && (!p.order || ordered(p.order, i, s.fade, previous));
-    weights &&= last?.fade === s.fade;
-    heights &&= last?.height === s.height && last.incision === s.incision;
+    if (last?.fade !== s.fade) p.changed |= 1 << i;
+    if (last?.height !== s.height || last.incision !== s.incision) p.dirty |= 1 << i;
     include(p, s);
   });
-  return { reusable, weights, heights };
+  return reusable;
 }
 
 function submerged(p: Position, edits: readonly RegionEdit[], height: () => number) {
@@ -331,28 +375,27 @@ export function columnSampler(
       sea: terrain.seaLevelTicks,
       work,
       order: prior?.order,
-      weights: prior?.weights ?? 0,
-      revision: prior?.revision ?? 0,
+      changed: 0,
+      dirty: base === prior?.base ? 0 : -1,
+      revision: (prior?.revision ?? 0) + 1,
       low: base - 1,
       high: base + 1,
     };
-    const match = collect(p, prior, floor === undefined ? group.surface : group.all, x, z, seed);
-    let weights = match.weights;
+    const reusable = collect(p, prior, floor === undefined ? group.surface : group.all, x, z, seed);
+
     if (
       !schedule ||
       floor !== priorFloor ||
-      !match.reusable ||
+      !reusable ||
       p.samples.length !== prior?.samples.length
     ) {
       schedule = sweep(p.samples, floor, work);
       p.order = undefined;
-      weights = false;
+      p.changed = -1;
     }
-    if (!weights) p.weights++;
-    if (!weights || !match.heights) {
-      p.revision++;
-      priorTop = undefined;
-    }
+
+    p.dirty |= p.changed;
+    if (p.dirty) priorTop = undefined;
     prior = p;
     priorFloor = floor;
     const current = schedule;
