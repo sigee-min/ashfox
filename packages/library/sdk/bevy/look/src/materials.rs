@@ -1,27 +1,12 @@
-//! Canonical physical material response and Bevy 0.20.1 `StandardMaterial` binding.
+//! Dielectric constants, shader kernels and the Bevy 0.20.1 `StandardMaterial` calibration.
 //!
-//! Consumes the exact portable [`ArtDirectionContract`] material palette, moisture,
-//! and contact parameters with zero parallel material table or copied shader stack.
+//! Bevy's PBR pipeline and the WGSL kernels own the shading.
 //!
-//! ## Physical Equations (shared with Three.js)
 //! - Dielectric normal-incidence reflectance: `F0 = ((ior - 1) / (ior + 1))^2`.
 //! - Bevy `StandardMaterial::reflectance` inverse of `0.16 * r^2 = F0`:
 //!   `r = 2.5 * |ior - 1| / (ior + 1)`.
-//! - Conductor tint: `F0_rgb = lerp(vec3(F0_dielectric), albedo_linear, metallic)`.
-//! - Energy-conserving specular/diffuse with grazing `F90 = 1.0`:
-//!   `F = F0 + (1 - F0) * (1 - cos_theta)^5`,
-//!   `diffuse = (1 - F) * (1 - metallic) * albedo_linear / PI`.
-//! - GGX/Trowbridge-Reitz NDF (`alpha = r^2`, `alpha^2 = r^4`) + height-correlated Smith visibility.
-//! - Wetness uses [`evaluate_surface_response`] once (shelter-attenuated albedo and roughness).
-//! - Contact visibility applies strictly to indirect/ambient illumination via Bevy's native
-//!   `StandardMaterial::occlusion_texture` — never to direct lighting or emission.
 
-use crate::art_direction::{
-    ArtDirectionMaterialSpec, ArtDirectionMoisture, ArtDirectionSurfaceState,
-    evaluate_surface_response,
-};
 use crate::{LookError, check_range};
-use std::f64::consts::PI;
 
 #[cfg(feature = "render")]
 use bevy::pbr::StandardMaterial;
@@ -43,60 +28,10 @@ pub const GLASS_PANE_ALPHA: f64 = 0.0784;
 
 #[cfg(feature = "render")]
 const DEFAULT_DIELECTRIC_IOR: f64 = GLASS_IOR;
-const CLEARCOAT_DIELECTRIC_F0: f64 = 0.04;
-const CLEARCOAT_GLOSS_ROUGHNESS: f64 = 0.04;
-const MIN_ALPHA_SQ: f64 = 1e-6;
-const MIN_NDOT: f64 = 1e-6;
 #[cfg(feature = "render")]
 const IOR_EPS: f32 = 1e-4;
 #[cfg(feature = "render")]
 const BEVY_DEFAULT_REFLECTANCE: f32 = 0.5;
-
-/// Validated physical material state derived once from [`ArtDirectionMaterialSpec`] and moisture.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ResolvedPhysicalMaterial {
-    /// Effective shelter-attenuated wetness in `[0, 1]`.
-    pub effective_wetness: f64,
-    /// Resulting linear Rec.709 base albedo.
-    pub albedo_linear: [f64; 3],
-    /// Resulting perceptual roughness in `[0, 1]`.
-    pub roughness: f64,
-    /// Metallic fraction in `[0, 1]`.
-    pub metallic: f64,
-    /// Dielectric clearcoat weight in `[0, 1]`.
-    pub coat: f64,
-    /// Perceptual roughness of the dielectric clearcoat film in `[0, 1]`.
-    pub coat_roughness: f64,
-    /// Index of refraction (`>= 1.0`).
-    pub ior: f64,
-    /// Scalar dielectric normal-incidence reflectance derived from `ior`.
-    pub dielectric_f0: f64,
-    /// Metallic-blended normal-incidence reflectance (`lerp(dielectric_f0, albedo, metallic)`).
-    pub f0_rgb: [f64; 3],
-    /// Specular transmission fraction in `[0, 1]`.
-    pub transmission: f64,
-    /// Coverage alpha in `[0, 1]`.
-    pub alpha: f64,
-    /// Linear HDR emission in `cd/m²` (never attenuated by contact visibility).
-    pub emission_linear: [f64; 3],
-    /// Ambient-only contact visibility multiplier in `[0, 1]`.
-    pub contact_visibility: f64,
-}
-
-/// Result of evaluating the canonical energy-conserving GGX + Schlick BRDF at one angle tuple.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BrdfSample {
-    /// Fresnel reflectance at `v_dot_h` with `F90 = 1.0`.
-    pub fresnel_rgb: [f64; 3],
-    /// Clearcoat dielectric Fresnel reflectance at `v_dot_h` (`F0 = 0.04`, `F90 = 1.0`).
-    pub coat_fresnel: f64,
-    /// Energy-conserving Lambertian diffuse contribution (`f_d * n_dot_l`).
-    pub diffuse_rgb: [f64; 3],
-    /// GGX specular contribution including base and clearcoat lobes (`f_s * n_dot_l`).
-    pub specular_rgb: [f64; 3],
-    /// Total reflected radiance ratio (`diffuse_rgb + specular_rgb`).
-    pub total_rgb: [f64; 3],
-}
 
 /// Exact dielectric normal-incidence Fresnel reflectance `F0 = ((ior - 1) / (ior + 1))^2`.
 pub fn dielectric_f0_from_ior(ior: f64) -> Result<f64, LookError> {
@@ -157,113 +92,6 @@ pub fn crevice_water(wetness: f64, ao: f64, height_norm: f64) -> f64 {
         return 0.0;
     }
     (w + (1.0 - w) * crevice_factor(ao, height_norm) * w).clamp(0.0, 1.0)
-}
-
-fn ggx_ndf(n_dot_h: f64, alpha2: f64) -> f64 {
-    let denom = n_dot_h * n_dot_h * (alpha2 - 1.0) + 1.0;
-    alpha2 / (PI * denom * denom)
-}
-
-fn smith_ggx_correlated_v(n_dot_v: f64, n_dot_l: f64, alpha2: f64) -> f64 {
-    let g_v = n_dot_l * (n_dot_v * n_dot_v * (1.0 - alpha2) + alpha2).sqrt();
-    let g_l = n_dot_v * (n_dot_l * n_dot_l * (1.0 - alpha2) + alpha2).sqrt();
-    0.5 / (g_v + g_l).max(MIN_NDOT)
-}
-
-/// Resolves one canonical physical material state using [`evaluate_surface_response`] once.
-pub fn resolve_physical_material(
-    moisture: &ArtDirectionMoisture,
-    spec: &ArtDirectionMaterialSpec,
-    local_moisture: f64,
-    sky_exposure: f64,
-    contact_visibility: f64,
-) -> Result<ResolvedPhysicalMaterial, LookError> {
-    check_range(contact_visibility, 0.0, 1.0, "contactVisibility")?;
-    let wet = evaluate_surface_response(moisture, spec, local_moisture, sky_exposure)?;
-    let dielectric_f0 = dielectric_f0_from_ior(spec.ior)?;
-    let m = spec.metallic;
-    let f0_rgb = wet
-        .albedo_linear
-        .map(|a| dielectric_f0 + (a - dielectric_f0) * m);
-    let coat_roughness = if matches!(
-        spec.surface_state,
-        ArtDirectionSurfaceState::Glass | ArtDirectionSurfaceState::Water
-    ) {
-        CLEARCOAT_GLOSS_ROUGHNESS
-    } else {
-        moisture.wet_roughness_floor
-    };
-    Ok(ResolvedPhysicalMaterial {
-        effective_wetness: wet.effective_wetness,
-        albedo_linear: wet.albedo_linear,
-        roughness: wet.roughness,
-        metallic: m,
-        coat: wet.coat,
-        coat_roughness,
-        ior: spec.ior,
-        dielectric_f0,
-        f0_rgb,
-        transmission: spec.transmission,
-        alpha: spec.alpha,
-        emission_linear: spec.emission_linear,
-        contact_visibility,
-    })
-}
-
-/// Evaluates the shared GGX + Schlick (`F90 = 1.0`) BRDF for direct light angle comparisons.
-///
-/// Contact visibility is intentionally absent: contact darkening applies strictly to ambient light.
-pub fn evaluate_brdf_angles(
-    mat: &ResolvedPhysicalMaterial,
-    n_dot_v: f64,
-    n_dot_l: f64,
-    n_dot_h: f64,
-    v_dot_h: f64,
-) -> BrdfSample {
-    let nv = n_dot_v.clamp(0.0, 1.0);
-    let nl = n_dot_l.clamp(0.0, 1.0);
-    let nh = n_dot_h.clamp(0.0, 1.0);
-    let vh = v_dot_h.clamp(0.0, 1.0);
-    let fresnel_rgb = mat.f0_rgb.map(|f0| schlick_fresnel(vh, f0, 1.0));
-    let coat_fresnel = schlick_fresnel(vh, CLEARCOAT_DIELECTRIC_F0, 1.0) * mat.coat;
-    if nl <= 0.0 || nv <= 0.0 {
-        return BrdfSample {
-            fresnel_rgb,
-            coat_fresnel,
-            diffuse_rgb: [0.0; 3],
-            specular_rgb: [0.0; 3],
-            total_rgb: [0.0; 3],
-        };
-    }
-    let a = mat.roughness * mat.roughness;
-    let a2 = (a * a).max(MIN_ALPHA_SQ);
-    let dv = ggx_ndf(nh, a2) * smith_ggx_correlated_v(nv, nl, a2);
-    let base_coat_atten = 1.0 - coat_fresnel;
-    let coat_spec = if mat.coat > 0.0 {
-        let ca = mat.coat_roughness * mat.coat_roughness;
-        let ca2 = (ca * ca).max(MIN_ALPHA_SQ);
-        coat_fresnel * ggx_ndf(nh, ca2) * smith_ggx_correlated_v(nv, nl, ca2)
-    } else {
-        0.0
-    };
-    let mut diffuse_rgb = [0.0; 3];
-    let mut specular_rgb = [0.0; 3];
-    let mut total_rgb = [0.0; 3];
-    for i in 0..3 {
-        let f = fresnel_rgb[i];
-        let diff = base_coat_atten * (1.0 - f) * (1.0 - mat.metallic) * mat.albedo_linear[i] / PI;
-        let spec = base_coat_atten * f * dv + coat_spec;
-        diffuse_rgb[i] = diff * nl;
-        specular_rgb[i] = spec * nl;
-        total_rgb[i] = (diff + spec) * nl;
-    }
-    BrdfSample {
-        fresnel_rgb,
-        coat_fresnel,
-        diffuse_rgb,
-        specular_rgb,
-        total_rgb,
-    }
 }
 
 /// Applies calibrated dielectric `F0` from `ior` onto a converted glTF [`StandardMaterial`].

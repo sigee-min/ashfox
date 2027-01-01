@@ -4,10 +4,8 @@
 //! `packages/library/sdk/spec/artDirection.ts` with zero native default palette,
 //! stage, or atmosphere table.
 
-mod evaluation;
 mod validation;
 
-pub use evaluation::evaluate_surface_response;
 pub use validation::validate_art_direction_contract;
 
 use crate::{LookError, check_finite};
@@ -223,19 +221,6 @@ pub struct ArtDirectionMoisture {
     pub wet_coat_max: f64,
     /// Sky-exposure cutoff at or below which surfaces stay strictly dry.
     pub shelter_dry_cutoff: f64,
-}
-
-/// Result of applying shelter-attenuated moisture to a material.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ArtDirectionSurfaceSample {
-    /// Effective wetness after shelter attenuation.
-    pub effective_wetness: f64,
-    /// Resulting linear Rec.709 albedo.
-    pub albedo_linear: [f64; 3],
-    /// Resulting perceptual roughness.
-    pub roughness: f64,
-    /// Resulting clearcoat weight.
-    pub coat: f64,
 }
 
 /// Canonical portable Color Script contract parsed from wire JSON bytes.
