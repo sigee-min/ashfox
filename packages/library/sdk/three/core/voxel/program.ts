@@ -211,7 +211,7 @@ if((face.y&64u)!=0u){
   float wave=.65*sin(phase-voxelTime*2.)+.35*sin(phase*3.+voxelTime*3.);
   vec2 sway=voxelWind.xz/max(4.,length(voxelWind.xz));
   float mirror=(h&0x40000u)!=0u?-1.:1.;
-  position.xz=root+dir*(st.x-.5)*width*mirror+.1*sway*wave*v*kept;
+  position.xz=root+(dir*(st.x-.5)*width*mirror+.1*sway*wave*v)*kept;
   uv=st;
   voxelRise=v;
   voxelGround=float(face.z>>24u);

@@ -170,7 +170,7 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             let wave = 0.65*sin(vec2<f32>(phase)-2.*time)+0.35*sin(vec2<f32>(3.*phase)+3.*time);
             let sway = sway_max*clamp(plants.x,0.,1.)*v*kept;
             let mirror = select(1.,-1.,(h & 0x40000u) != 0u);
-            let base = root + dir*(along_u-0.5)*width*mirror;
+            let base = root + dir*(along_u-0.5)*width*mirror*kept;
             let now = base+sway*wave.x;
             let last = base+sway*wave.y;
             stand = f32(low.y >> 6u);

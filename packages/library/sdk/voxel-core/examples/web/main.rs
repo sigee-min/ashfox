@@ -683,7 +683,8 @@ pub extern "C" fn page(slot: usize) -> i32 {
         let shade = match tile.lighting {
             Lighting::Ground(_) => {
                 s.terrain.resize(4 * quads.len(), [0; 4]);
-                ground_vertices(&mut s.terrain, quads, |at, face| w.corner(i, at, face))?
+                let faces = b.palette().faces();
+                ground_vertices(&mut s.terrain, quads, faces, |at, face| w.corner(i, at, face))?
                     .as_flattened()
             }
             Lighting::Structure { .. } => {

@@ -772,7 +772,6 @@ impl Picture {
                 *out = word.to_le_bytes();
             }
         }
-        if lift != [0.; 2] {}
         self.arena.write(draw.bank, draw.feet as usize, &bytes);
         lift
     }
