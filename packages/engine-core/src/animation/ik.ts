@@ -749,7 +749,7 @@ const markLockedAncestors = (
     lockedJoints.add(joint.id);
 };
 
-export const rotationViolation = (joint: RigJoint, local: Quat) => {
+const rotationViolation = (joint: RigJoint, local: Quat) => {
   if (!joint.limits) return;
   const rotation = quatToRotVec(mulQuat(conjugateQuat(joint.restRotation), local));
   for (const [axis, key] of (['pitch', 'yaw', 'roll'] as const).entries()) {

@@ -1,6 +1,5 @@
-import { validAimJoint } from '../../../../animation/aim';
 import { choices, compareText } from '@ashfox/internal-contracts';
-import type { JointLimits } from '../../../../animation/contract';
+import type { JointLimits, RigJoint } from '../../../../animation/contract';
 import { isMountRole, jointBinding } from '../../../../model/joint';
 import type { MotionPurpose } from '../../../../model/motion';
 import type {
@@ -134,6 +133,16 @@ const readRigJoint = (
   s.issue(ref.span, code, msg);
   return null;
 };
+
+const validAimJoint = (
+  joint: Pick<RigJoint, 'lookWeight' | 'aimWeight' | 'channels'>,
+  limits?: JointLimits | null,
+) =>
+  joint.channels.includes('rotation') &&
+  [joint.aimWeight, joint.lookWeight].every((w) => w === undefined || (w > 0 && w <= 1)) &&
+  [limits?.pitch, limits?.yaw].every(
+    (r) => r && r[0] >= -180 && r[0] <= 0 && r[1] >= 0 && r[1] <= 180,
+  );
 
 const validateJointChannels = (s: LowerScope, j: AssetRigContractDecl['joints'][number]) => {
   if (
