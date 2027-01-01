@@ -348,14 +348,16 @@ const paddedColumns = (
     rim: -INF,
   };
   const sample = columnSampler(terrain, s.seed, edits, column ?? stride, work);
+  let base: number;
+  const ground = () => base;
   const evaluate = (px: number, pz: number, floor?: number) => {
     const wx = minX + (px - margin) * stride,
       wz = minZ + (pz - margin) * stride;
     const bi = (pz + pad) * buffer.size + pad + px;
     const pi = pz * size + px;
     work?.charge(1);
-    const { height: base, layers } = sample(wx, wz, floor);
-    contour(s, wx, wz, square, () => base);
+    base = sample.height(wx, wz, floor);
+    contour(s, wx, wz, square, ground);
     const water = waterAt(buffer, bi, square, terrain, wx, wz, work);
     if (water) {
       const depth = buffer.depth[bi]!;
@@ -372,9 +374,9 @@ const paddedColumns = (
       out.heights[pi] = h;
       out.waterLevels[pi] = h;
     }
-    return { pi, layers: layers(out.heights[pi]!) };
+    return pi;
   };
-  return { out, evaluate };
+  return { out, evaluate, layers: sample.layers };
 };
 
 /** Every sample of a padded square, or its rim alone. */
@@ -406,11 +408,19 @@ export const tileSampler = (
   const side = terrain.tileBlocks;
   const [minX, minZ] = [tile.tx * side, tile.tz * side];
   const square: SampleSquare = { tile, minX, minZ, side, margin: 1, stride: 1 };
-  const { out, evaluate } = paddedColumns(s, terrain, [], square, undefined, undefined, work);
+  const { out, evaluate, layers } = paddedColumns(
+    s,
+    terrain,
+    [],
+    square,
+    undefined,
+    undefined,
+    work,
+  );
   return (i: number, floor?: number) => {
-    const { pi, layers } = evaluate((i % side) + 1, Math.floor(i / side) + 1, floor);
+    const pi = evaluate((i % side) + 1, Math.floor(i / side) + 1, floor);
     return {
-      layers,
+      layers: layers?.(out.heights[pi]!),
       height: out.heights[pi]!,
       kind: out.waterKinds[pi]! as WaterKind,
       level: out.waterLevels[pi]!,
@@ -450,8 +460,7 @@ export function waterSampler(
     root: -1,
     rim: -INF,
   };
-  const sample = columnSampler(terrain, s.seed, edits, 1);
-  const ground = (x: number, z: number) => sample(x, z).height;
+  const { height: ground } = columnSampler(terrain, s.seed, edits, 1);
   return (x: number, z: number): WaterSpan | undefined => {
     evalSquareRim(s, x, z, square, ground);
     return waterAt(streams, (z - oz) * size + x - ox, square, terrain, x, z);

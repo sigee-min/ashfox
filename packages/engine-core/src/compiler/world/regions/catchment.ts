@@ -6,7 +6,7 @@
  * basin without water retention holds water only below sea level, on the same drainage tree.
  */
 
-import { columnSampler } from './column';
+import { columnHeight, columnSampler } from './column';
 import { oceanOf } from './ocean';
 import { streams } from './channel';
 import { groupAt, dryAt, contributors } from './fields';
@@ -286,8 +286,7 @@ export const buildCatchmentSummary = (
     isSea: new Uint8Array(count),
     visited: new Uint8Array(count),
   };
-  const sample = columnSampler(terrain, seed, edits, 1, work);
-  const ground = (x: number, z: number) => sample(x, z).height;
+  const { height: ground, submerged } = columnSampler(terrain, seed, edits, 1, work);
   for (let gz = 0; gz < nz; gz += 1) {
     for (let gx = 0; gx < nx; gx += 1) {
       const i = gz * nx + gx;
@@ -329,7 +328,7 @@ export const buildCatchmentSummary = (
   }
 
   const base = {
-    ocean: oceanOf(terrain, seed, edits, (x, z) => sample(x, z).submerged(), work),
+    ocean: oceanOf(terrain, seed, edits, submerged, work),
     riverWidths: terrain.riverWidths,
     blockMeters: terrain.blockMeters,
 
@@ -362,5 +361,5 @@ export function sampleBaseTicks(
   step = 1,
   work?: TerrainWork,
 ) {
-  return columnSampler(terrain, seed, edits, step, work)(x, z).height;
+  return columnHeight(x, z, seed, terrain, edits, step, work);
 }

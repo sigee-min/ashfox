@@ -260,7 +260,6 @@ function firstBand(schedule: Sweep, solid: number, work?: TerrainWork) {
 
 function layersOf(schedule: Sweep, top: number, p: Position) {
   const { surface, bands } = schedule;
-  if (!bands.length) return;
 
   // Drainage moves all blends by the same integer. Shift both bounds
   // before rounding, just like the exact height at a half-tick tie.
@@ -357,35 +356,116 @@ function surfaceTicks(p: Position, surface: Blend) {
 
 function collect(
   p: Position,
-  prior: Position | undefined,
+  base: number,
   sources: readonly Sample['source'][],
   x: number,
   z: number,
   seed: number,
 ) {
+  p.revision++;
+  p.dirty = base === p.base ? 0 : -1;
+  p.changed = 0;
+  p.base = p.low = p.high = base;
+  p.total = 1;
+  p.covered = p.reach = p.surfaceLow = p.surfaceHigh = 0;
+  const prior = p.samples;
   let reusable = true;
   p.samples = contributors(sources, x, z, seed, p.work, (s, previous) => {
     const i = previous.length;
-    const last = prior?.samples[i];
+    const last = prior[i];
     reusable &&= sameBand(last, s) && (!p.order || ordered(p.order, i, s.fade, previous));
     if (last?.fade !== s.fade) p.changed |= 1 << i;
     if (last?.height !== s.height || last.incision !== s.incision) p.dirty |= 1 << i;
     include(p, s);
   });
   boundSurface(p);
-  return reusable;
+  return reusable && prior.length === p.samples.length;
 }
 
-function submerged(p: Position, edits: readonly RegionEdit[], height: () => number) {
-  if (!edits.length) {
-    if (Math.round(p.surfaceHigh) < p.sea) return true;
-    if (Math.round(p.surfaceLow) >= p.sea) return false;
+// A schedule and its position belong to one traversal. Only the samples
+// from the previous column need to survive while collecting the next.
+function layerSampler(sea: number, seed: number, work?: TerrainWork) {
+  const p: Position = {
+    sea,
+    work,
+    samples: [],
+    base: 0,
+    revision: 0,
+    changed: 0,
+    dirty: 0,
+    low: 0,
+    high: 0,
+    total: 1,
+    covered: 0,
+    reach: 0,
+    surfaceLow: 0,
+    surfaceHigh: 0,
+  };
+  let schedule: Sweep | undefined, priorFloor: number | undefined;
+  let priorTop: number | undefined, priorLayers: ReturnType<typeof layersOf>;
+  return {
+    reset() {
+      schedule = undefined;
+    },
+    surface(
+      sources: readonly Sample['source'][],
+      base: number,
+      x: number,
+      z: number,
+      floor: number | undefined,
+      seaOnly: boolean,
+    ) {
+      const reusable = collect(p, base, sources, x, z, seed);
+      if (!schedule || floor !== priorFloor || !reusable) {
+        schedule = sweep(p.samples, floor, work);
+        p.order = undefined;
+        p.changed = -1;
+      }
+      p.dirty |= p.changed;
+      if (p.dirty) priorTop = undefined;
+      priorFloor = floor;
+      // Ocean flood only needs a bound when the whole interval agrees.
+      if (seaOnly) {
+        if (Math.round(p.surfaceHigh) < sea) return Math.round(p.surfaceHigh);
+        if (Math.round(p.surfaceLow) >= sea) return Math.round(p.surfaceLow);
+      }
+      return surfaceTicks(p, schedule.surface);
+    },
+    layers(top: number) {
+      if (!schedule?.bands.length) return;
+      if (top !== priorTop) {
+        priorLayers = layersOf(schedule, top, p);
+        priorTop = top;
+      }
+      return priorLayers;
+    },
+  };
+}
+
+export function columnHeight(
+  x: number,
+  z: number,
+  seed: number,
+  terrain: NormalizedTerrain,
+  edits: readonly RegionEdit[],
+  step: number,
+  work?: TerrainWork,
+  sampler?: ReturnType<typeof layerSampler>,
+  floor?: number,
+  seaOnly = false,
+) {
+  let height = presetTicks(x, z, seed, terrain, step);
+  if (terrain.sourceIndex?.size) {
+    const group = groupAt(terrain, x, z);
+    const sources = floor === undefined ? group.surface : group.all;
+    if (sources.length) {
+      const layers = sampler ?? layerSampler(terrain.seaLevelTicks, seed, work);
+      height = layers.surface(sources, height, x, z, floor, seaOnly && !edits.length);
+    } else sampler?.reset();
   }
-  return height() < p.sea;
+  return edits.length ? editHeight(height, x, z, edits) : height;
 }
 
-// Keep one schedule in the sampler. A blend may be skipped for several
-// columns, so compare its own weight and height revisions on the next use.
 export function columnSampler(
   terrain: NormalizedTerrain,
   seed: number,
@@ -393,60 +473,16 @@ export function columnSampler(
   step: number,
   work?: TerrainWork,
 ) {
-  let prior: Position | undefined, priorFloor: number | undefined;
-  let schedule: Sweep | undefined;
-  let priorTop: number | undefined, priorLayers: ReturnType<typeof layersOf>;
-  return (x: number, z: number, floor?: number) => {
-    const base = presetTicks(x, z, seed, terrain, step);
-    const group = groupAt(terrain, x, z);
-    const p: Position = {
-      base,
-      samples: [],
-      sea: terrain.seaLevelTicks,
-      work,
-      order: prior?.order,
-      changed: 0,
-      dirty: base === prior?.base ? 0 : -1,
-      revision: (prior?.revision ?? 0) + 1,
-      low: base,
-      high: base,
-      total: 1,
-      covered: 0,
-      reach: 0,
-      surfaceLow: 0,
-      surfaceHigh: 0,
-    };
-    const reusable = collect(p, prior, floor === undefined ? group.surface : group.all, x, z, seed);
-
-    if (
-      !schedule ||
-      floor !== priorFloor ||
-      !reusable ||
-      p.samples.length !== prior?.samples.length
-    ) {
-      schedule = sweep(p.samples, floor, work);
-      p.order = undefined;
-      p.changed = -1;
-    }
-
-    p.dirty |= p.changed;
-    if (p.dirty) priorTop = undefined;
-    prior = p;
-    priorFloor = floor;
-    const current = schedule;
-    const height = () => editHeight(surfaceTicks(p, current.surface), x, z, edits);
-    return {
-      get height() {
-        return height();
-      },
-      submerged: () => submerged(p, edits, height),
-      layers: (top: number) => {
-        if (top !== priorTop) {
-          priorLayers = layersOf(current, top, p);
-          priorTop = top;
-        }
-        return priorLayers;
-      },
-    };
+  const sampler = terrain.sourceIndex?.size
+    ? layerSampler(terrain.seaLevelTicks, seed, work)
+    : undefined;
+  return {
+    height: (x: number, z: number, floor?: number) =>
+      columnHeight(x, z, seed, terrain, edits, step, work, sampler, floor),
+    submerged: (x: number, z: number) =>
+      columnHeight(x, z, seed, terrain, edits, step, work, sampler, undefined, true) <
+      terrain.seaLevelTicks,
+    // Read the drained layers before advancing to the next column.
+    layers: sampler?.layers,
   };
 }

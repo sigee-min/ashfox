@@ -101,6 +101,15 @@ const se = mk(['s', 1, 256, 8, 12]);
 const fl = mk(['f', 1, 128, -20, 0]);
 const cs = [bs, bs, rg, se, fl, hf];
 [17, 3, 99, 17, 3, 17].forEach((s, i) => check(s, cs[i]!, r0, [16, 4, 0, 16, 1, 16][i]!));
+// A plain column raised exactly to sea level leaves the ocean. Its neighbour stays wet.
+{
+  const flat = mk(['shore', 1, 128, 11, 0]);
+  const edits = [{ id: 'bank', x: 8, z: 8, radiusBlocks: 1, deltaTicks: 2 }];
+  const tile = R.region(17, flat, { tx: 0, tz: 0 }, { number: 1, edits });
+  const i = 8 * 64 + 8;
+  assert.deepEqual([tile.heights[i], tile.heights[i + 1]], [22, 21]);
+  assert.deepEqual([tile.waterKind[i], tile.waterKind[i + 1]], [R.WATER_NONE, R.WATER_OCEAN]);
+}
 // Each edit cuts the ground of its own tiles. The second one also feeds the river down to its mouth.
 for (const [e, cut, downstream, apart] of [
   [{ id: 'ch', x: -208, z: 32, radiusBlocks: 32, deltaTicks: 30 }, [-3, 1], [], [2, 0]],
