@@ -261,7 +261,7 @@ impl Layers {
         limit: u32,
         mut publish: impl FnMut(&Handle<Image>, &Binding),
     ) -> Result<(), String> {
-        // The spawn deadline measures stalls, including paced texture transfers.
+        // Paced transfers advance spawn only when more bytes reach the GPU.
         let transferred = self.uploads.load(Ordering::Relaxed);
         stream.progressed |= transferred != self.uploaded;
         self.uploaded = transferred;

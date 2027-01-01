@@ -237,7 +237,7 @@ pub(crate) struct OpenWorld {
     pub(crate) picture: super::draw::WorldPicture,
     reads: HashMap<TileKey, (u64, Task<Result<RegionalTile, String>>)>,
     since: Instant,
-    pub(super) deadline: Option<Instant>,
+    pub(super) stall: super::plugin::Stall,
 }
 
 /// What is read of a tile; `draw` adds what only a renderer needs.
@@ -320,7 +320,7 @@ impl OpenWorld {
             picture: Default::default(),
             reads: HashMap::new(),
             since,
-            deadline: since.checked_add(config.timeout),
+            stall: super::plugin::Stall::new(config.timeout),
         }
     }
 
