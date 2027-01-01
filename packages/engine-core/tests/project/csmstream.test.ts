@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { assertPureKernel } from '../../../../packages/library/sdk/shader-core/emit';
 import { STOCK_QUALITY, type LookQualityTier } from '../../../../packages/library/sdk/spec/look';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
@@ -313,6 +316,11 @@ registerTest(
         tier,
       );
     }
+    const kernel = path.resolve(
+      __dirname,
+      '../../../../packages/library/sdk/three/adapters/v185/shaders/sunVisibility/sunVisibility.glsl',
+    );
+    assertPureKernel('sunVisibility', fs.readFileSync(kernel, 'utf8'));
     console.log('csmstream: real WebGL2 multi-tier shadows & post verified');
   })(),
 );
