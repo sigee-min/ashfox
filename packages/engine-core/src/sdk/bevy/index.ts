@@ -58,6 +58,7 @@ export const BEVY_WORKSPACE_FILES: readonly string[] = Object.freeze([
   '../voxel-core/src/compact.rs',
   '../voxel-core/src/contact.rs',
   '../voxel-core/src/delta.rs',
+  '../voxel-core/src/feet.rs',
   '../voxel-core/src/ground.rs',
   '../voxel-core/src/lattice.rs',
   '../voxel-core/src/lib.rs',
