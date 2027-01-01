@@ -150,6 +150,7 @@ interface VoxelAbi extends VoxelRecordAbi {
   clear_fields(): void;
   environment_light(x: number, y: number, z: number): number;
   model_page(tile: number): number;
+  feet(side: number, x: number, z: number, ground: number): number;
 }
 
 interface VoxelCell {

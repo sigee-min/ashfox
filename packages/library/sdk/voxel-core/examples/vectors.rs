@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 #[cfg_attr(test, test)]
 fn main() -> Result<(), Error> {
+    shown_ground()?;
     let mut bytes = vec![1, 0, 0, 0, 63, 4, 0];
     for (id, rule) in [0u32, 0, 2, 1].into_iter().enumerate() {
         bytes.extend([id as u32, 0, rule].map(u32::to_le_bytes).concat());
@@ -1210,6 +1211,27 @@ fn main() -> Result<(), Error> {
     assert_eq!(back.ray(min, v, 1)?, w.ray(min, v, 1)?);
     assert_eq!(back.sweep(bounds, v, 1)?, w.sweep(bounds, v, 1)?);
     assert_eq!(back.revision(), expected);
+    Ok(())
+}
+
+/// A finest tile of one row: a step down, a cliff of three blocks, two floors, a shore with
+/// the water over the foot, and a half-block top. An edit is told apart by the fine top kept.
+fn shown_ground() -> Result<(), Error> {
+    let quad = |x: i32, top: i32| {
+        let [a, b, c, d] = [[x, 0], [x, 1], [x + 1, 1], [x + 1, 0]].map(|[x, z]| [x, top, z]);
+        [[a, b, c], [a, c, d]]
+    };
+    let mut fine = [8i16; 36];
+    fine[5] = 5;
+    let tops = [(0, 8), (1, 7), (2, 2), (3, 8), (3, 12), (3, 10), (4, 6), (5, 5)];
+    let ground = tops.into_iter().flat_map(|(x, top)| quad(x, top));
+    let table = shown_feet(6, [0, 0], &fine, ground, quad(4, 8))?;
+    let roots: Vec<_> = table[..6].iter().map(|w| w >> 16).collect();
+    // The fine height stays beside the root, so a plant of an edited cell is not taken.
+    assert_eq!(roots, [8, 7, 2, 8, 8, 5]);
+    assert!(table[..6].iter().zip(fine).all(|(w, f)| w & 0xffff == f as u32));
+    let flat = shown_feet(1, [2, 0], &[8], quad(2, 8), [])?;
+    assert!(flat.is_empty(), "nothing to move, nothing held");
     Ok(())
 }
 

@@ -14,6 +14,7 @@ pub use batch::*;
 #[cfg(feature = "projection")]
 mod compact;
 mod delta;
+mod feet;
 #[cfg(feature = "projection")]
 mod ground;
 #[cfg(feature = "projection")]
@@ -45,6 +46,7 @@ pub use visibility::RoomView;
 
 use alloc::sync::Arc;
 pub use delta::*;
+pub use feet::{Triangle, shown_feet};
 #[cfg(feature = "projection")]
 pub use ground::diffuse_sky;
 #[cfg(feature = "projection")]

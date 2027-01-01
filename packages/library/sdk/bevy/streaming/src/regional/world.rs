@@ -256,14 +256,15 @@ pub(super) fn decode(
     record: &RegionalTileRecord,
     sections: RegionalSections,
     bodies: Option<usize>,
+    heights: &[Option<Vec<i16>>; 4],
 ) -> Result<RegionalTile, String> {
     let tile = read_tile(header, record, &sections)?;
     #[cfg(feature = "render")]
     if let Some(count) = bodies {
-        return super::draw::with_picture(header, record, &sections, tile, count);
+        return super::draw::with_picture(header, record, &sections, tile, count, heights);
     }
     #[cfg(not(feature = "render"))]
-    let _ = bodies;
+    let _ = (bodies, heights);
     Ok(tile)
 }
 
@@ -345,8 +346,31 @@ impl OpenWorld {
         let bodies = self.water_count(draw);
         IoTaskPool::get().spawn(async move {
             let sections = source.sections(&index.tiles[&key], &names).await?;
+            let mut heights = <[Option<Vec<i16>>; 4]>::default();
+            // Plants are gone before a coarser level than the first shows their ground.
+            if draw && key.level == 1 {
+                for (i, out) in heights.iter_mut().enumerate() {
+                    let [x, z] = [(key.x, i % 2), (key.z, i / 2)].map(|(k, n)| 2 * k + n as i32);
+                    let child = index.tiles.get(&TileKey::new(0, x, z));
+                    let Some(child) = child.filter(|t| t.voxels.is_some()) else {
+                        continue;
+                    };
+                    let found = source.sections(child, &["height"]).await?;
+                    let bytes = found.get("height").ok_or("a finest tile needs a height")?;
+                    let pairs = bytes.as_chunks::<2>().0.iter();
+                    *out = Some(pairs.map(|&p| i16::from_le_bytes(p)).collect());
+                }
+            }
             AsyncComputeTaskPool::get()
-                .spawn(async move { decode(&index.header, &index.tiles[&key], sections, bodies) })
+                .spawn(async move {
+                    decode(
+                        &index.header,
+                        &index.tiles[&key],
+                        sections,
+                        bodies,
+                        &heights,
+                    )
+                })
                 .await
         })
     }

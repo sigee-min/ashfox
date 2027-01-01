@@ -358,7 +358,12 @@ class RegionalWorld {
     const { start } = world;
     const [position, target] = [start.position, start.target].map((at) => at.map((v) => v * bm));
     this.root.userData.worldMeta = {
-      cameraSpawn: { position, target, fovDeg: start.camera.fov, camera: start.camera },
+      cameraSpawn: {
+        position,
+        target,
+        fovDeg: start.camera.fov,
+        camera: start.camera,
+      },
       size: Math.max(max[0] - min[0], max[2] - min[2]),
       heightMin,
       heightMax,
@@ -716,12 +721,14 @@ class RegionalWorld {
       ]);
       this.draw.attachments(this.voxels.contacts.lost);
       this.stream.pages = this.voxels;
-      this.voxels.show(this.stream.shown());
+      this.voxels.show(this.stream.shown(), (key) => this.stream.mountedOf(key));
       this.compile(this.voxels.entryMeshes());
       this.voxels.operations.subscribe((_, cues) => this.playBlockCues(cues));
       this.skyReady = undefined;
       if (this.post && options.camera instanceof THREE.PerspectiveCamera)
-        this.preparation = this.post.prewarm(scene, options.camera, { producers: this.producers });
+        this.preparation = this.post.prewarm(scene, options.camera, {
+          producers: this.producers,
+        });
       this.entered = true;
       await this.appear();
       signal?.throwIfAborted();
@@ -763,7 +770,10 @@ class RegionalWorld {
         waterMeshes: water.meshes,
         adoptWaterConfig: water.adoptExportedConfig,
         atmosphere: () => this.atmosphere,
-        pomOptions: () => ({ quality: this.quality, sunElevation: this.sunElevation }),
+        pomOptions: () => ({
+          quality: this.quality,
+          sunElevation: this.sunElevation,
+        }),
         bindFlora: (holder, meshes) =>
           bindChunkFloraMeshes(
             holder,
@@ -1183,7 +1193,7 @@ class RegionalWorld {
 
   /** Hands what is shown now to everything that reads it. */
   private syncShown(): void {
-    this.voxels?.show(this.stream.shown());
+    this.voxels?.show(this.stream.shown(), (key) => this.stream.mountedOf(key));
     this.shelters.invalidate();
     this.syncFixtures();
     this.bricks.sync(this.stream.shown());
@@ -1235,7 +1245,12 @@ class RegionalWorld {
       await this.programs.linked();
       return this.stats();
     } catch (error) {
-      return { ...settled, readyForView: false, failed: 1, lastError: String(error) };
+      return {
+        ...settled,
+        readyForView: false,
+        failed: 1,
+        lastError: String(error),
+      };
     }
   }
 
@@ -1357,7 +1372,10 @@ class RegionalWorld {
     const stage = this.activeTime;
     this.appliedFogMult = this.fogMultAt();
     if (this.atmosphere) {
-      this.atmosphere.setStage(stage, { weatherMultiplier: this.appliedFogMult, bake });
+      this.atmosphere.setStage(stage, {
+        weatherMultiplier: this.appliedFogMult,
+        bake,
+      });
       this.syncWaterAtmo();
       return;
     }

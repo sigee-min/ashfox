@@ -125,6 +125,9 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     var prior = local;
     @if(ASHFOX_GROUND && MAY_DISCARD)
     var plant_uv = vec2<f32>(0.);
+    // The block top the plant stands on, moved with the ground a coarser tile shows.
+    @if(ASHFOX_GROUND && MAY_DISCARD)
+    var stand = 0.;
     @if(ASHFOX_GROUND && MAY_DISCARD)
     let crossed = (material & 16384u) != 0u;
     @if(ASHFOX_GROUND && !MAY_DISCARD)
@@ -170,7 +173,17 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             let base = root + dir*(along_u-0.5)*width*mirror;
             let now = base+sway*wave.x;
             let last = base+sway*wave.y;
-            let y = f32(low.y >> 6u) + rise*kept;
+            stand = f32(low.y >> 6u);
+            let feet = pages[table - 5u];
+            if feet != 0u {
+                let column = low.xz >> vec2<u32>(6u);
+                let word = bitcast<i32>(pages[feet + column.x + 16u * column.y]);
+                // A plant of another height, of an edit or a floor above, is not the table's.
+                if ((((word << 16u) >> 16u) + 1) >> 1u) == cell.y {
+                    stand += f32((word >> 16u) - 2 * cell.y) * 0.5;
+                }
+            }
+            let y = stand + rise*kept;
             local = vec4<f32>(now.x,y,now.y,1.);
             prior = vec4<f32>(last.x,y,last.y,1.);
         }
@@ -231,7 +244,7 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
                 out.uv_b = vec2<f32>(-1.,f32((layer << 8u) | ((material >> 16u) & 255u)));
                 // The block top it stands on, where the ground bank height is otherwise.
                 @if(!PREPASS_PIPELINE)
-                { out.world_tangent = vec4<f32>(mesh_functions::mesh_position_local_to_world(model,vec4<f32>(local.x,f32(low.y >> 6u),local.z,1.)).y,0.,0.,0.); }
+                { out.world_tangent = vec4<f32>(mesh_functions::mesh_position_local_to_world(model,vec4<f32>(local.x,stand,local.z,1.)).y,0.,0.,0.); }
             }
         }
     }

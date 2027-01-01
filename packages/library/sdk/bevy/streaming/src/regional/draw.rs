@@ -41,7 +41,7 @@ use bevy::shader::Shader;
 use std::any::TypeId;
 
 pub use look::AshfoxRegionalLook;
-pub(crate) use mesh::TileMeshes as TilePicture;
+pub(crate) use mesh::{Feet, TileMeshes as TilePicture};
 pub(crate) use spawn::WorldPicture;
 
 /// Sections only a picture needs.
@@ -54,11 +54,21 @@ pub(crate) fn with_picture(
     sections: &RegionalSections,
     mut tile: RegionalTile,
     bodies: usize,
+    heights: &[Option<Vec<i16>>; 4],
 ) -> Result<RegionalTile, String> {
     let bytes = sections.get("mesh").ok_or("a tile needs a mesh")?;
     // Point lights reach the finest tiles; the baked lamp light stands in for them beyond.
     let mut picture = mesh::read_meshes(bytes, record, bodies)?;
     picture.plants = read_list(sections.get("decoration"))?;
+    tile.feet = mesh::shown_feet(
+        &picture,
+        header.tile_blocks as usize,
+        header.block_meters,
+        heights,
+    )
+    .map_err(|why| format!("plant feet: {why:?}"))?;
+    let tables = tile.feet.iter().flatten();
+    tile.bytes += tables.map(|t| size_of_val(&**t) as u64).sum::<u64>();
     let cells = (header.tile_blocks as usize).pow(2);
     let held = |p: &RegionalDecoration| {
         p.archetype < header.archetypes.len()

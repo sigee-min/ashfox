@@ -386,7 +386,11 @@ impl Buckets {
             classes.clear();
             classes.push(std::any::TypeId::of::<FacePlane>());
             world.entity_mut(id).insert((
-                FacePlane::new(if plants { 0 } else { group }, yaw, plants || group == 0 && draw.crossed),
+                FacePlane::new(
+                    if plants { 0 } else { group },
+                    yaw,
+                    plants || group == 0 && draw.crossed,
+                ),
                 bevy::light::NotShadowCaster,
             ));
         } else if group == GLASS {
