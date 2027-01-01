@@ -241,8 +241,11 @@ impl OpenWorld {
         if self.voxels.is_none() && self.index.tiles.values().any(|t| t.voxels.is_some()) {
             return Ok(());
         }
+        let ready = self.collision.ready;
+        let prepared = self.collision.prepared.len();
         let mut collision = std::mem::take(&mut self.collision);
         let result = collision.advance(self, current);
+        self.stream.progressed |= collision.ready && !ready || collision.prepared.len() > prepared;
         self.collision = collision;
         result
     }

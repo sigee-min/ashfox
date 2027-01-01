@@ -15,6 +15,9 @@ static READS: AtomicUsize = AtomicUsize::new(0);
 struct Delay<R>(R);
 impl<R: AssetReader> AssetReader for Delay<R> {
     async fn read<'a>(&'a self, p: &'a Path) -> Result<impl Reader + 'a, Error> {
+        if p.ends_with("blocked/current.json") {
+            std::future::pending::<()>().await;
+        }
         if p.ends_with("retry") {
             let first = READS.fetch_add(1, Relaxed) == 0;
             let file = if first { "wrong" } else { "correct" };
@@ -568,8 +571,16 @@ fn regional_vectors_take_memory_in_one_order() {
     // Hold back refinement until collision has failed.
     let mut config = a.world_mut().resource_mut::<AshfoxRegionalConfig>();
     config.reach = 0;
-    let timeout = std::time::Duration::from_millis(150);
-    config.timeout = timeout;
+    use {bevy::time::TimeUpdateStrategy::ManualDuration, std::time::Duration};
+    let tiny = Duration::from_nanos(1);
+    config.timeout = tiny;
+    config.budget.uploads = 0;
+    let gaps = |a: &mut App, n| {
+        a.insert_resource(ManualDuration(Duration::from_secs(1)));
+        tick(a, n);
+        a.insert_resource(ManualDuration(Duration::ZERO));
+    };
+    a.insert_resource(ManualDuration(Duration::ZERO));
     let key = AssetKey::new("w").unwrap();
     let mut world = AshfoxRegionalWorld {
         blocks: Default::default(),
@@ -588,15 +599,27 @@ fn regional_vectors_take_memory_in_one_order() {
         assert!(stats.failed > 0 && !stats.ready_for_view);
         assert_eq!(stats.last_error.as_deref(), Some(error));
     };
-    // A slow cover keeps its deadline alive, then the absent collision ring stalls.
-    until(&mut a, &|a| regional(a).stats().is_some());
-    std::thread::sleep(timeout * 2 / 3);
-    until(&mut a, &|a| regional(a).stats().unwrap().ready > 0);
-    std::thread::sleep(timeout * 2 / 3);
+    let index_ready = |a: &App| {
+        matches!(
+            rs::<Tr>(a).state(&key),
+            Some(AshfoxAssetState::Ready { .. })
+        )
+    };
+    // On the eighth drive the queued uploads win. Only the missing collision ring stalls.
     tick(&mut a, 1);
+    gaps(&mut a, 1);
+    until(&mut a, &index_ready);
+    until(&mut a, &|a| regional(a).stats().unwrap().loading == 0);
+    gaps(&mut a, 7);
+    a.world_mut().resource_mut::<AshfoxRegionalConfig>().still = true;
+    gaps(&mut a, 8);
+    assert_eq!(regional(&a).stats().unwrap().ready, 2);
     assert_eq!(regional(&a).error(), None);
-    std::thread::sleep(timeout);
+    gaps(&mut a, 1);
     expect_failure(&mut a, "collision: spawn deadline");
+    let mut config = a.world_mut().resource_mut::<AshfoxRegionalConfig>();
+    config.still = false;
+    config.budget.uploads = 2;
     a.world_mut().remove_resource::<AshfoxRegionalWorld>();
     tick(&mut a, 1);
     a.insert_resource(world.clone());
@@ -617,15 +640,11 @@ fn regional_vectors_take_memory_in_one_order() {
         .entity_mut(eye)
         .insert(CellLocalOffset(-bevy::math::DVec3::X));
     // The original request has expired. A reload gets its own spawn interval.
-    let expires = std::time::Instant::now() + timeout;
-    while std::time::Instant::now() < expires {
-        tick(&mut a, 1);
-    }
-    a.world_mut().resource_mut::<AshfoxRegionalConfig>().timeout =
-        AshfoxRegionalConfig::default().timeout;
     publish("second", &header, &lines);
     let server = rs::<AssetServer>(&a).clone();
     a.world_mut().resource_mut::<Tr>().reload(&server, &key);
+    until(&mut a, &index_ready);
+    gaps(&mut a, 1);
     until(&mut a, &|a| {
         assert_eq!(regional(a).shown_tiles().len(), 2, "a hole");
         revision(a).as_deref() == Some("second")
@@ -673,6 +692,8 @@ fn regional_vectors_take_memory_in_one_order() {
         a.world_mut().resource_mut::<Log>().0.clear();
         publish(name, &header, &lines);
         a.world_mut().resource_mut::<Tr>().reload(&server, &key);
+        until(&mut a, &index_ready);
+        gaps(&mut a, 2);
         until(&mut a, &|a| {
             revision(a).as_deref() == Some(name)
                 && regional(a)
@@ -695,6 +716,41 @@ fn regional_vectors_take_memory_in_one_order() {
         }
         if name == "live" {
             until(&mut a, &|a| rs::<Log>(a).1);
+            a.world_mut().remove_resource::<AshfoxRegionalWorld>();
+            tick(&mut a, 1);
+            a.insert_resource(Log::default());
+            a.insert_resource(world.clone());
+            until(&mut a, &index_ready);
+            gaps(&mut a, 3);
+            until(&mut a, &|a| rs::<Log>(a).1);
+            publish("stalled", &header, &lines);
+            let mut config = a.world_mut().resource_mut::<AshfoxRegionalConfig>();
+            config.budget.uploads = 0;
+            for (path, timeout, reason) in [
+                ("blocked/current.json", tiny, "regional index deadline"),
+                (
+                    "blocked/current.json",
+                    Duration::ZERO,
+                    "regional index deadline",
+                ),
+                ("missing/current.json", Duration::MAX, "Path not found"),
+                ("w/current.json", tiny, "replacement spawn deadline"),
+            ] {
+                a.world_mut().resource_mut::<AshfoxRegionalConfig>().timeout = timeout;
+                world.current = path.into();
+                a.insert_resource(world.clone());
+                tick(&mut a, 1);
+                if path == "w/current.json" {
+                    until(&mut a, &index_ready);
+                }
+                a.insert_resource(ManualDuration(Duration::from_secs(1)));
+                expect_failure(&mut a, reason);
+                a.insert_resource(ManualDuration(Duration::ZERO));
+                assert_eq!(revision(&a).as_deref(), Some("live"));
+            }
+            let mut config = a.world_mut().resource_mut::<AshfoxRegionalConfig>();
+            config.budget.uploads = 2;
+            config.timeout = Duration::MAX;
             let mut spatial = a
                 .world_mut()
                 .resource_mut::<regional::spatial::SpatialWorld>();
