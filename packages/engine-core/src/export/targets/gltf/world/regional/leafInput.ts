@@ -142,6 +142,23 @@ function supportedTop(tile: RegionalTile, at: number, floor: number) {
   return runs[0]?.low === floor ? runs[0].high : floor;
 }
 
+/** The course a bearing foundation fills, from the terrain up to what holds it. */
+const fillFoundation = (
+  columns: Columns,
+  tile: RegionalTile,
+  context: RegionalContext,
+  at: number,
+  y: number,
+  face: NonNullable<RegionalTile['ground'][number]['face']>,
+): void => {
+  const low = tile.terrain.heights[at]!;
+  const high = supportedTop(tile, at, context.floorTick);
+  if (high <= low || high > y) return;
+  const id = context.ground.ids.indexOf(face.paving);
+  const { top, side } = context.ground.skins[id]![face.material]!;
+  columns.strata.set(at, { ...columns.strata.get(at), fill: { low, high, id, top, side } });
+};
+
 /** Constructed cells: what counts as street or walk further up, and the decks of bridges. */
 const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): void => {
   const { minX, minZ } = tile.terrain;
@@ -173,14 +190,7 @@ const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): 
       columns.lip[at] = facing(at, cell.face);
       continue;
     }
-    const high = supportedTop(tile, at, context.floorTick);
-    if (high <= low || high > cell.y) continue;
-    const id = ids.indexOf(cell.face.paving);
-    const { top, side } = skins[id]![cell.face.material]!;
-    columns.strata.set(at, {
-      ...columns.strata.get(at),
-      fill: { low, high, id, top, side },
-    });
+    fillFoundation(columns, tile, context, at, cell.y, cell.face);
   }
   for (const cell of tile.ground) {
     const at = columnAt(columns, cell.x - minX, cell.z - minZ);

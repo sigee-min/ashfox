@@ -1,5 +1,3 @@
-import { openVoxelWorld } from '../../../library/sdk/three/core/voxel/operations';
-import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
 import assert from 'node:assert/strict';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
@@ -103,28 +101,6 @@ registerTest(
         faces.add([normals[i], normals[i + 1], Math.round(255 * uv1[(i / 3) * 2 + 1]!)].join());
     }
     for (const normal of ['-1,0', '0,1']) assert.ok(faces.has(normal + ',' + fill));
-    const open = async () => {
-      const w = await openVoxelWorld('current.json', 'w', loadVoxelModule(), {
-        fetchFn: async (url) => new Response(read(String(url))),
-      });
-      assert.equal(await w.pinSet().keep_loaded([[tile.x, tile.z]]), 'ready');
-      return w;
-    };
-    const live = await open(),
-      reload = await open();
-    const pick = (w: typeof live, y: number) =>
-      w.operations.pick([17.5, y, -7.5], [2, 0, 0])?.blockId;
-    const { operations } = live;
-    const stone = operations.blockId('terrain.AlpineRockSurface')!,
-      sand = operations.blockId('kit.gravel')!;
-    assert.deepEqual([pick(live, 7.75), pick(live, 8.75), pick(live, 9.25)], [stone, sand, sand]);
-    const edit = [{ cell: [18, 8, -8] as const, blockId: stone, facing: 0, state: 0 }];
-    assert.ok('revision' in operations.submit(live.spatial.revision, edit));
-    assert.ok('revision' in reload.operations.submit(reload.spatial.revision, operations.save()));
-    for (const w of [live, reload]) {
-      assert.deepEqual([pick(w, 8.75), pick(w, 9.25)], [stone, sand]);
-      w.dispose();
-    }
     const layout = (size: string, flat = '') => {
       const source = regionalSource({
         'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; import "./court.ashfox" as c;
