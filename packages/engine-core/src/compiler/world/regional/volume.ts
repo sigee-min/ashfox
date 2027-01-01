@@ -370,8 +370,12 @@ function column(
   }
   if (!epoch) {
     if (!ops.length && !layers.length) return;
-    if (layers.length) ops.push(...layers);
-    else ops.push(surfaceOperand(floor, top()));
+    const under = layers.length ? layers : [surfaceOperand(floor, top())];
+    // One support with whole faces and no volume over it is its own run.
+    const { low, high } = under[0]!;
+    if (!ops.length && under.length === 1 && Number.isInteger(low) && Number.isInteger(high))
+      return high > low ? [{ low, high }] : [];
+    ops.push(...under);
   } else {
     while (ops.length && ops.at(-1)!.op !== 'union') ops.pop();
     if (!ops.length) return [];
@@ -379,17 +383,22 @@ function column(
   return evaluate(x, z, ops.reverse(), work);
 }
 
-// Why a column is visited. A cut column keeps a row even where nothing moves it;
-// a layered one only where a band or an undercut does.
-const CUT = 1,
+// Why a column is visited: a volume or a band lies over it, and its layers are evaluated
+// where a band or an undercut can reach.
+const VISIT = 1,
   LAYERED = 2;
 type Bounds = Pick<Edge, 'minX' | 'maxX' | 'minZ' | 'maxZ'>;
-type Bin = { stamps: Stamp[]; bounds: (Bounds & { flags: number })[]; under?: Uint8Array };
+type Bin = {
+  stamps: Stamp[];
+  fills: Volume[];
+  bounds: (Bounds & { flags: number })[];
+  under?: Uint8Array;
+};
 type FieldBins = { map: Map<string, Bin>; work: FieldWork };
 
 function binOf(bins: FieldBins, key: string): Bin {
   let bin = bins.map.get(key);
-  if (!bin) bins.map.set(key, (bin = { stamps: [], bounds: [] }));
+  if (!bin) bins.map.set(key, (bin = { stamps: [], fills: [], bounds: [] }));
   return bin;
 }
 
@@ -398,7 +407,7 @@ function binFootprint(
   side: number,
   b: Bounds,
   flags: number,
-  add?: (bin: Stamp[]) => void,
+  add?: (bin: Bin) => void,
 ) {
   const width = floorDiv(b.maxX - 1, side) - floorDiv(b.minX, side) + 1;
   const depth = floorDiv(b.maxZ - 1, side) - floorDiv(b.minZ, side) + 1;
@@ -407,7 +416,7 @@ function binFootprint(
     for (let x = floorDiv(b.minX, side); x <= floorDiv(b.maxX - 1, side); x++) {
       const bin = binOf(bins, `${x},${z}`);
       bin.bounds.push({ ...b, flags });
-      add?.(bin.stamps);
+      add?.(bin);
     }
 }
 
@@ -434,7 +443,7 @@ function binVolumes(block: Terrain, seed: number, side: number, work: FieldWork)
     if (v.op === 'fill') {
       const [minX, , minZ] = v.low,
         [maxX, , maxZ] = v.high;
-      binFootprint(bins, side, { minX, maxX, minZ, maxZ }, CUT);
+      binFootprint(bins, side, { minX, maxX, minZ, maxZ }, VISIT, (bin) => bin.fills.push(v));
       continue;
     }
     if (v.op === 'intersection') intersections++;
@@ -454,9 +463,9 @@ function binVolumes(block: Terrain, seed: number, side: number, work: FieldWork)
       maxZ: v.high[2],
     };
     for (const edge of v.sweep?.edges ?? [undefined]) {
-      binFootprint(bins, side, edge ?? bounds, CUT, (bin) => {
-        if (bin.at(-1)?.volume !== v) bin.push({ ...stamp, edges: [] });
-        if (edge) bin.at(-1)!.edges.push(edge);
+      binFootprint(bins, side, edge ?? bounds, VISIT, ({ stamps }) => {
+        if (stamps.at(-1)?.volume !== v) stamps.push({ ...stamp, edges: [] });
+        if (edge) stamps.at(-1)!.edges.push(edge);
       });
     }
   }
@@ -527,7 +536,7 @@ function binLayers(spec: RegionTerrainSpec, bins: FieldBins, side: number) {
   const canyons = sources.filter(
     (s) => s.weight && s.profile.section === 'canyon' && !s.altitude && !s.depth,
   );
-  for (const band of bands) binFootprint(bins, side, band, CUT | LAYERED);
+  for (const band of bands) binFootprint(bins, side, band, VISIT | LAYERED);
   for (const canyon of canyons) binUndercut(canyon, bins, side);
   return bands.length + canyons.length;
 }
@@ -544,8 +553,16 @@ function layersOf(
 ) {
   if (!binLayers(spec, bins, side)) return;
   const domain = normalizeTerrain(spec);
+  // One lookup of the sources that reach a tile serves all its columns.
+  let key = '',
+    near: ReturnType<typeof candidates> = [];
   return (x: number, z: number, top: () => number) => {
-    const samples = contributors(candidates(spec, x, z, bins.work), x, z, seed, bins.work);
+    const [minX, minZ] = [floorDiv(x, side) * side, floorDiv(z, side) * side];
+    if (key !== `${minX},${minZ}`) {
+      key = `${minX},${minZ}`;
+      near = candidates(spec, minX, minZ, bins.work, minX + side - 1, minZ + side - 1);
+    }
+    const samples = contributors(near, x, z, seed, bins.work);
     if (!samples.some((s) => s.gap || s.source.altitude || s.source.depth)) return [];
     bins.work.charge(samples.length ** 2);
     const cuts = new Set([floor, 32767]);
@@ -562,7 +579,12 @@ function layersOf(
       const low = sorted[i - 1]!;
       const height = blendHeight(base, samples, domain.seaLevelTicks, low + 0.5) + shift;
       const high = Math.min(sorted[i]!, Math.round(height));
-      if (high > low) layers.push(surfaceOperand(low, high));
+      if (high <= low) continue;
+      // Pieces that touch on a whole face are one support and one operand.
+      const last = layers.at(-1);
+      if (last?.high === low && Number.isInteger(low))
+        layers[layers.length - 1] = surfaceOperand(last.low, high);
+      else layers.push(surfaceOperand(low, high));
     }
     return layers.length ? layers : [surfaceOperand(floor, floor)];
   };
@@ -586,10 +608,17 @@ function seedGap(
   if (high > low) water.set(`${x},${z}`, [{ low, high, kind, level, flow, root }]);
 }
 
-// An unmoved column has its own row only where the source cuts, and nothing clipped it.
-function wholeColumn(flags: number, intersections: number, floor: number, top: () => number) {
-  if (intersections || !(flags & CUT)) return;
-  return [{ low: floor, high: top() }];
+// Fill placement reads the ground under it from the row: a fall everywhere, a basin
+// only where it pours onto that ground.
+function poured(fills: readonly Volume[], x: number, z: number, lift: number, top: () => number) {
+  return fills.some(
+    ({ body, low, high }) =>
+      x >= low[0] &&
+      x < high[0] &&
+      z >= low[2] &&
+      z < high[2] &&
+      (body === 'waterfall' || (top() >= low[1] + lift && top() < high[1] + lift)),
+  );
 }
 
 export function terrainField(
@@ -603,6 +632,7 @@ export function terrainField(
   work: FieldWork,
 ) {
   const { bins, intersections } = binVolumes(block, seed, side, work);
+  const lift = block.datum + (block.at?.[1] ?? 0);
   const tiles = new Map<string, Map<number, readonly Run[]>>();
   const cuts: SignedCell[] = [];
   const water = new Map<string, WetRun[]>();
@@ -610,12 +640,12 @@ export function terrainField(
   const layers = layersOf(spec, seed, floor, bins, side);
   const domain = normalizeTerrain(spec);
   for (const [key, bin] of bins.map) {
-    const { stamps } = bin;
+    const { stamps, fills } = bin;
     const [tx, tz] = key.split(',').map(Number) as [number, number];
     const [minX, minZ] = [tx * side, tz * side];
     const mask = footprint(bin, minX, minZ, side);
     const visited = mask.filter(Boolean).length;
-    work.charge(visited * stamps.reduce((n, s) => n + 1 + s.edges.length, 0));
+    work.charge(visited * stamps.reduce((n, s) => n + 1 + s.edges.length, fills.length));
     const sample = tileSampler(summary, domain, { tx, tz }, work);
     const rows = new Map<number, readonly Run[]>();
     const guards = stamps.filter((s) => s.volume.op === 'protect');
@@ -628,14 +658,21 @@ export function terrainField(
       const height = () => sample(i).height;
       const under = flags & LAYERED ? layers?.(x, z, height) : undefined;
       const runs = column(stamps, x, z, floor, height, intersections, under ?? [], work);
-      const spans = runs ?? wholeColumn(flags, intersections, floor, height);
-      if (!spans) continue;
+      if (!runs && !(flags & VISIT)) continue;
+      const spans = runs ?? [{ low: floor, high: height() }];
+      top = Math.max(top, spans.at(-1)?.high ?? -Infinity);
+      // A missing row means the preset surface, or nothing once the field is clipped.
+      const implicit =
+        !intersections &&
+        spans.length === 1 &&
+        spans[0]!.low === floor &&
+        spans[0]!.high === height();
+      if (implicit && !poured(fills, x, z, lift, height)) continue;
       work.retain(spans);
       rows.set(i, spans);
       seedGap(sample(i), spans, water, x, z);
       const base = spans[0];
       if (base?.low === floor && base.high < height()) cuts.push({ x, z });
-      top = Math.max(top, spans.at(-1)?.high ?? -Infinity);
     }
     if (rows.size || intersections) tiles.set(key, rows);
   }

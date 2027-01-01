@@ -4,7 +4,12 @@ import { projectSegment } from '../../src/math/terrainAxis';
 import { regionalTile } from '../../src/compiler/world/regional';
 import { resolveTerrain, sampleZone } from '../../src/compiler/world/regional/terrain';
 import { FieldWork } from '../../src/compiler/world/regional/volume';
-import { candidates, contributors } from '../../src/compiler/world/regions/fields';
+import {
+  blendHeight,
+  candidates,
+  contributors,
+  presetTicks,
+} from '../../src/compiler/world/regions/fields';
 import { readRegionalWorld } from '../../src/compiler/directory/regionalWorld';
 import { regionalSource } from '../../../sdk/tests/support/regionalworld';
 import * as R from '../../src/compiler/world/regions';
@@ -536,7 +541,34 @@ for (const [cells, steps] of [
 }
 assert.throws(() => new FieldWork(bs, 2 ** 60, ({ budget }) => assert.fail(budget)), /sample/);
 
-// Bent, polygon-clipped canyons at tile seams and both domain edges keep exactly the columns an exhaustive walk undercuts.
+// A row is kept only where a missing one would say something else: none over a solid buried
+// 16 km down, every one once clipped, also when emptied, and those a basin pours onto.
+const held = (op: string, low: string, high: string, body = '') => {
+  const world = readRegionalWorld(
+    regionalSource({
+      'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 7; block = 1m; eye_above = 32m;
+    travel = (128m,128m); projection_scale = 1; preview map { at = (0m,20m,10m); target = (0m,4m,0m); }
+    terrain ground { preset = k.flat; size = (128m,128m); volume floor { op = union;
+    low = (-64b,-16000b,-64b); high = (64b,-15999b,64b); } volume v { op = ${op}; ${body}
+    low = (${low}); high = (${high}); } } }`,
+      'a/kit.ashfox': `ashfox 1 module kit {import "std/world/surface/terrain" as g;
+    export terrain flat {base = 4m; relief = 0m; sea = 0m; top = g.GrassTopSurface;} }`,
+    }),
+  );
+  const { field } = resolveTerrain(world.intent, world.input.packs);
+  const rows = [...field.tiles.values()].flatMap((tile) => [...tile.values()]);
+  return [rows.length, rows.flat().length];
+};
+assert.deepEqual(held('union', '-8b,-8b,-8b', '8b,-4b,8b'), [0, 0]);
+assert.deepEqual(held('intersection', '-8b,-16000b,-8b', '8b,40b,8b'), [16384, 256]);
+assert.deepEqual(held('intersection', '-8b,20b,-8b', '8b,40b,8b'), [16384, 0]);
+assert.deepEqual(held('fill', '-8b,4b,-8b', '8b,6b,8b', 'body = lake;'), [256, 256]);
+assert.throws(
+  () => held('subtract', '-64b,0b,-64b', '64b,16b,64b'),
+  /exceeds its occupied span budget: \d+ asked, \d+ left/,
+);
+
+// Bent, polygon-clipped canyons at tile seams and both domain edges keep exactly the columns an exhaustive walk opens.
 for (const block of [1, 2]) {
   const b = (list: number[]) => `[${list.map((n) => n / block + 'b').join(',')}]`;
   const cut = (name: string, x: number, axisZ: number[], erosion: number) =>
@@ -563,11 +595,27 @@ for (const block of [1, 2]) {
       (i) => `${tx * side + (i % side)},${tz * side + Math.floor(i / side)}`,
     );
   });
+  const domain = R.normalizeTerrain(spec);
+  const tiles = new Map<string, R.RegionTile>();
+  const surface = (x: number, z: number) => {
+    const tile = R.tileOfBlock(x, z, side);
+    const key = `${tile.tx},${tile.tz}`;
+    const t = tiles.get(key) ?? R.region(17, spec, tile, r0);
+    tiles.set(key, t);
+    return t.heights[(z - t.minZ) * side + x - t.minX]!;
+  };
   const undercut = [];
   for (let z = bounds.minZ; z <= bounds.maxZ; z++)
-    for (let x = bounds.minX; x <= bounds.maxX; x++)
-      if (contributors(candidates(spec, x, z), x, z, 17).some((s) => s.gap))
-        undercut.push(`${x},${z}`);
+    for (let x = bounds.minX; x <= bounds.maxX; x++) {
+      const samples = contributors(candidates(spec, x, z), x, z, 17);
+      const base = presetTicks(x, z, 17, domain, 1);
+      const at = (y?: number) => Math.round(blendHeight(base, samples, domain.seaLevelTicks, y));
+      const top = surface(x, z);
+      // A bank or the blend may leave a gap shut; only a column it opens has a row.
+      const opens = ({ gap }: (typeof samples)[number]) =>
+        gap && Math.max(gap.low, at(gap.low + 0.5) + top - at()) < Math.min(gap.high, top);
+      if (samples.some(opens)) undercut.push(`${x},${z}`);
+    }
   assert.ok(undercut.length > 40, `${undercut.length}`);
   assert.deepEqual(drawn.sort(), undercut.sort());
 }
