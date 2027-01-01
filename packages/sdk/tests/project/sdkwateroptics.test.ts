@@ -179,7 +179,7 @@ vec4 ashfoxTestWaveSurface() {
       };
     }>(
       `
-      import { createAerialUniforms } from './packages/library/sdk/three/core/worldAtmo';
+      import { createAerialUniforms } from './packages/library/sdk/three/core/worldAtmoUniforms';
       import { WORLD_ATMO_TUNING } from './packages/library/sdk/spec/atmo';
       import * as THREE from 'three';
       import { mountWater } from './packages/sdk/tests/support/watermount';

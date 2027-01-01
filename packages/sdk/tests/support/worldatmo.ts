@@ -1,5 +1,5 @@
 import { THREE_V185_SHADERS } from '../../../library/sdk/three/adapters/v185';
-import { planetUniform } from '../../../library/sdk/three/core/worldAtmo';
+import { planetUniform } from '../../../library/sdk/three/core/worldAtmoStage';
 import { resolveLook } from '../../../engine-core/src/compiler/look/resolve';
 import { repoSource } from '../../../engine-core/tests/support/look';
 import { cameraSpec } from '../../../engine-core/tests/support/defaults';
