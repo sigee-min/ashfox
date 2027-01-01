@@ -10,7 +10,7 @@ import {
   type SignedCell,
 } from '../regions';
 import type { TerrainSource } from '../regions/types';
-import { tileSampler } from '../regions/sampling';
+import { outcropOf, tileSampler } from '../regions/sampling';
 import { floodCuts, type WetRun } from '../regions/region';
 import { column, projectTerrain, type FieldWork, type Stamp, type TerrainRow } from './volume';
 
@@ -306,8 +306,10 @@ export function terrainField(
   const protectedRock = protection(bins.map);
   binLayers(spec, bins, side);
   const domain = normalizeTerrain(spec);
+  // One pass for all tiles, so that what one read the next does not read again.
+  const ledged = outcropOf(domain, summary.seed, [], 1, work);
   for (const [key, bin] of bins.map)
-    evaluateTile(output, key, bin, side, intersections, summary, domain);
+    evaluateTile(output, key, bin, side, intersections, summary, domain, ledged);
   const field = {
     floor,
     top: output.top,
@@ -328,6 +330,7 @@ function evaluateTile(
   intersections: number,
   summary: CatchmentSummary,
   domain: ReturnType<typeof normalizeTerrain>,
+  ledged: ReturnType<typeof outcropOf>,
 ) {
   const { work, floor, tiles } = output;
   const { stamps, fills } = bin;
@@ -335,7 +338,7 @@ function evaluateTile(
   const [minX, minZ] = [tx * side, tz * side];
 
   const cost = stamps.reduce((n, s) => n + 1 + s.edges.length, fills.length);
-  const sample = tileSampler(summary, domain, { tx, tz }, work);
+  const sample = tileSampler(summary, domain, { tx, tz }, work, ledged);
   const rows = new Map<number, TerrainRow>();
   for (const { i, volume, band, layered } of footprint(bin, minX, minZ, side, work)) {
     const x = minX + (i % side),

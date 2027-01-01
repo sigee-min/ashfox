@@ -328,6 +328,24 @@ function waterAt(
     };
 }
 
+/** The outcrop pass of a terrain that has one, with its own sampler of the original surface:
+ * the slope reads neighbours while a column's layers are still unread. */
+export const outcropOf = (
+  terrain: NormalizedTerrain,
+  seed: number,
+  edits: readonly RegionEdit[],
+  step: number,
+  work?: TerrainWork,
+) =>
+  terrain.outcrop &&
+  outcropper(
+    terrain.outcrop,
+    seed,
+    terrain.seaLevelTicks,
+    columnSampler(terrain, seed, edits, step, work).height,
+    work,
+  );
+
 const paddedColumns = (
   s: CatchmentSummary,
   terrain: NormalizedTerrain,
@@ -336,15 +354,13 @@ const paddedColumns = (
   contour: typeof evalSquareRim = evalSquareRim,
   extend?: (buffer: StreamBuffer) => ReadonlyMap<number, BankSection>,
   work?: TerrainWork,
+  shared?: ReturnType<typeof outcropOf>,
 ) => {
   const { minX, minZ, side, margin, column, stride } = samples;
   const size = side + margin * 2;
   const pad = stride === 1 ? bankWidth(s) : 0;
   const buffer = rasterizeStreams(s, samples, pad);
-  // Its own sampler: the slope reads neighbours while a column's layers are still unread.
-  const original = terrain.outcrop && columnSampler(terrain, s.seed, edits, column ?? stride, work);
-  const ledged =
-    original && outcropper(terrain.outcrop!, s.seed, terrain.seaLevelTicks, original.height, work);
+  const ledged = shared ?? outcropOf(terrain, s.seed, edits, column ?? stride, work);
   const bank = bankSampler(buffer, terrain, s.seed, extend, ledged);
   const out: PaddedTile = {
     samples,
@@ -372,11 +388,15 @@ const paddedColumns = (
     const bi = (pz + pad) * buffer.size + pad + px;
     const pi = pz * size + px;
     const own = () => sample.height(wx, wz, floor);
-    // Layers are read from the sampler, so a layered column is always sampled by it.
-    const shared = floor === undefined ? ledged?.ground : undefined;
-    // A column is charged once: the outcrop pass has charged what it read ahead.
-    if (!shared?.has(wx, wz)) work?.charge(1);
-    base = shared ? shared(wx, wz, own) : own();
+    work?.charge(1);
+    // Layers are read from the sampler, so a layered column is always sampled by it. The pass
+    // keeps that height too, and reads a column of its own only where no tile has been.
+    if (!ledged) base = own();
+    else if (floor === undefined) base = ledged.ground(wx, wz, own);
+    else {
+      base = own();
+      ledged.ground(wx, wz, () => base);
+    }
     contour(s, wx, wz, square, ground);
     const water = waterAt(buffer, bi, square, terrain, wx, wz, work);
     if (water) {
@@ -423,6 +443,7 @@ export const tileSampler = (
   terrain: NormalizedTerrain,
   tile: SignedTile,
   work: TerrainWork,
+  ledged?: ReturnType<typeof outcropOf>,
 ) => {
   assertTileInDomain(tile, terrain);
   const side = terrain.tileBlocks;
@@ -436,6 +457,7 @@ export const tileSampler = (
     undefined,
     undefined,
     work,
+    ledged,
   );
   return (i: number, floor?: number) => {
     const pi = evaluate((i % side) + 1, Math.floor(i / side) + 1, floor);

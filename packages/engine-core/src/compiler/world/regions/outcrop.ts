@@ -9,7 +9,7 @@
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import { valueNoise2d } from '../../../math/noise';
 import { hashCoords } from './coords';
-import type { Outcrop, TerrainWork } from './types';
+import type { FormBox, Outcrop, TerrainWork } from './types';
 
 const noise = (x: number, z: number, period: number, seed: number) =>
   valueNoise2d(x / period, z / period, seed, { signed: true });
@@ -81,33 +81,57 @@ function open(height: Columns, x: number, z: number, uphill: readonly [number, n
   return best;
 }
 
-// One value per grid point, made on first use; a caller may hand in the way to make it.
-function lattice<T>(sample: (i: number, j: number) => T) {
-  const cache = new Map<number, T>();
-  const key = (i: number, j: number) => (j + 2 ** 20) * 2 ** 21 + i + 2 ** 20;
-  const at = (i: number, j: number, known?: () => T) => {
-    let value = cache.get(key(i, j));
-    if (value === undefined) cache.set(key(i, j), (value = known ? known() : sample(i, j)));
-    return value;
+/** Square chunks of column heights that one store holds before the oldest leaves it. */
+export const STORED_CHUNKS = 1024;
+const NONE = -32768;
+
+// Ticks by world column. Tiles of one plan share them; a column that left is read again.
+function columns(sample: Columns) {
+  const chunks = new Map<number, Int16Array>();
+  const read = (x: number, z: number, known?: () => number) => {
+    const key = (z >> 6) * 2 ** 20 + (x >> 6);
+    let chunk = chunks.get(key);
+    if (!chunk) {
+      if (chunks.size >= STORED_CHUNKS) chunks.delete(chunks.keys().next().value!);
+      chunks.set(key, (chunk = new Int16Array(4096).fill(NONE)));
+    }
+    const at = (z & 63) * 64 + (x & 63);
+    if (chunk[at] === NONE) chunk[at] = known ? known() : sample(x, z);
+    return chunk[at]!;
   };
-  return Object.assign(at, { has: (i: number, j: number) => cache.has(key(i, j)) });
+  return read;
 }
 
-// Whether the greatest displacement, in ticks, could touch a declared form over a column.
-function spared({ reach, relief, forms }: Outcrop, work?: TerrainWork) {
-  // The declared forms over one lattice cell.
-  const over = lattice((i, j) => {
-    work?.charge(forms.length);
-    return forms.filter(
-      ({ low, high }) =>
-        low[0] < (i + 1) * reach &&
-        high[0] > i * reach &&
-        low[2] < (j + 1) * reach &&
-        high[2] > j * reach,
-    );
-  });
+// One value per point of the slope lattice.
+function lattice(sample: Columns) {
+  const cache = new Map<number, number>();
+  return (i: number, j: number) => {
+    const key = (j + 2 ** 20) * 2 ** 21 + i + 2 ** 20;
+    let value = cache.get(key);
+    if (value === undefined) cache.set(key, (value = sample(i, j)));
+    return value;
+  };
+}
+
+// Whether the greatest displacement, in ticks, could touch a declared form over a column. The
+// forms are filed once by the squares of columns that they cover.
+function spared({ relief, forms }: Outcrop, work?: TerrainWork) {
+  const filed = new Map<number, FormBox[]>();
+  const square = (x: number, z: number) => (z >> 4) * 2 ** 20 + (x >> 4);
+  for (const form of forms) {
+    const { low, high } = form;
+    for (let z = low[2] >> 4; z <= (high[2] - 1) >> 4; z++)
+      for (let x = low[0] >> 4; x <= (high[0] - 1) >> 4; x++) {
+        work?.charge(1);
+        const key = square(x * 16, z * 16);
+        const held = filed.get(key);
+        if (held) held.push(form);
+        else filed.set(key, [form]);
+      }
+  }
   return (x: number, z: number, height: number) => {
-    const near = over(Math.floor(x / reach), Math.floor(z / reach));
+    const near = filed.get(square(x, z));
+    if (!near) return false;
     work?.charge(near.length);
     return near.some(
       ({ low, high }) =>
@@ -124,7 +148,8 @@ function spared({ reach, relief, forms }: Outcrop, work?: TerrainWork) {
 /**
  * `ground` gives the original surface and `cut` the final height of a column that the pass marks or
  * moves. The slope is measured on a world lattice as wide as half the span and blended between its
- * points. Heights are kept by column, so each is sampled once. One instance serves one tile.
+ * points. Heights are kept by column, so one instance serves all tiles of a field and reads each
+ * column once.
  */
 export function outcropper(
   outcrop: Outcrop,
@@ -135,7 +160,7 @@ export function outcropper(
 ) {
   const { reach, slope } = outcrop;
   // The original surface; a caller that samples a column itself hands its way in.
-  const ground = lattice((x, z) => {
+  const ground = columns((x, z) => {
     work?.charge(1);
     return sample(x, z);
   });
@@ -155,16 +180,15 @@ export function outcropper(
     const far = rise(i, j + 1) * (1 - u) + rise(i + 1, j + 1) * u;
     return near * (1 - v) + far * v;
   };
-  // Every height that the opening at a column reads lies two columns around it. The column's own
-  // cell is read first, and no lattice point is read that none of those columns weighs.
+  // A column can change only if it or one of those that its opening reads may move: a steep one
+  // within two columns. The column itself is asked first.
   const stirred = (x: number, z: number) => {
     if (steepness(x, z) > slope) return true;
-    for (let j = Math.floor((z - 2) / reach); j <= Math.ceil((z + 2) / reach); j++)
-      for (let i = Math.floor((x - 2) / reach); i <= Math.ceil((x + 2) / reach); i++)
-        if (rise(i, j) > slope) return true;
+    for (let dz = -2; dz <= 2; dz++)
+      for (let dx = -2; dx <= 2; dx++) if (steepness(x + dx, z + dz) > slope) return true;
     return false;
   };
-  const ledged = lattice((x, z) => {
+  const ledged = columns((x, z) => {
     const height = ground(x, z);
     const steep = steepness(x, z);
     if (steep <= slope || held(x, z, height)) return height;

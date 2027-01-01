@@ -31,6 +31,7 @@ import { columnScratch } from '../regions/column';
 import { terrainField } from './field';
 import { indexSources, MAX_CONTRIBUTORS } from '../regions/fields';
 import { fillBasins } from './media';
+import { STORED_CHUNKS } from '../regions/outcrop';
 import { contentOf } from './lookup';
 import { RegionalFailure, type RegionalPack } from './types';
 
@@ -352,9 +353,13 @@ export const resolveTerrain = (
     37 * padded ** 2 +
     22 * (side + 2) ** 2 +
     8 * Math.ceil(side ** 2 / 32) +
-    // The lattice that one tile's slopes are measured on, and the heights of its columns.
+    // The outcrop pass keeps two heights by column, and the slope lattice over them.
     (normalized.outcrop
-      ? 96 * (Math.ceil((side + 2) / normalized.outcrop.reach) + 4) ** 2 + 64 * (side + 6) ** 2
+      ? Math.min(
+          STORED_CHUNKS,
+          block.size.reduce((n, w) => n * (Math.ceil(w / 64) + 2), 1),
+        ) *
+        (2 * 2 * 4096 + (96 * 4096) / normalized.outcrop.reach ** 2)
       : 0);
   const field = work.during(scratch, () =>
     terrainField(block, spec, summary, intent.seed, floor, intent.blocksPerTile, top, work),
