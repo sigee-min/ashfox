@@ -36,14 +36,19 @@ pub(super) fn rank(p: &Palette, dict: &[f32], r: u8) -> u8 {
         .unwrap() as u8
 }
 fn face_index(out: &mut Palette, row: Face) -> Result<u16, Error> {
-    if let Some(i) = out.faces.iter().position(|f| *f == row) {
+    face_slot(out, &[row])
+}
+/// The only owner of resident face slots. The key is one face, or a crown's
+/// adjacent pair, open then closed. A missing key is appended whole.
+fn face_slot(out: &mut Palette, rows: &[Face]) -> Result<u16, Error> {
+    if let Some(i) = out.faces.windows(rows.len()).position(|w| w == rows) {
         return Ok(i as u16);
     }
     let i = out.faces.len();
-    if i == 2048 {
+    if i + rows.len() > 2048 {
         return Err(Error::Palette);
     }
-    out.faces.push(row);
+    out.faces.extend_from_slice(rows);
     Ok(i as u16)
 }
 fn intern(out: &mut Palette, p: &Palette, s: &State, crown: bool) -> Result<u16, Error> {
@@ -54,13 +59,15 @@ fn intern(out: &mut Palette, p: &Palette, s: &State, crown: bool) -> Result<u16,
         b.high = b.high.map(|r| rank(p, &out.fractions, r));
         for key in &mut b.faces {
             let source = *key as usize;
-            *key = face_index(out, p.faces[source])?;
-            if crown {
+            *key = if crown {
                 let closed = *p.faces.get(source + 1).ok_or(Error::Palette)?;
-                if closed.rule != 0 || face_index(out, closed)? != *key + 1 {
+                if closed.rule != 0 {
                     return Err(Error::Palette);
                 }
-            }
+                face_slot(out, &[p.faces[source], closed])?
+            } else {
+                face_index(out, p.faces[source])?
+            };
         }
     }
     if let Some(i) = out.states.iter().position(|o| {
