@@ -190,7 +190,7 @@ const drain = (grid: FloodGrid, order: Int32Array, drained: Uint8Array, seaTicks
   }
 };
 
-export const lakeAt = (summary: DrainageGrid, rootIndex: number): LakeSummary => {
+const lakeAt = (summary: DrainageGrid, rootIndex: number): LakeSummary => {
   const rx = summary.originX + (rootIndex % summary.nx) * summary.stepBlocks;
   const rz = summary.originZ + ((rootIndex / summary.nx) | 0) * summary.stepBlocks;
   return Object.freeze({
