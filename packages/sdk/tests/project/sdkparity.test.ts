@@ -42,8 +42,15 @@ import { registerTest } from '../../../engine-core/tests/support/pending';
 import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
 import { readEmbeddedSource } from '../../../engine-core/src/sdk/library';
 import { readRepo } from '../../../engine-core/tests/project/harness';
+import vectors from '../../../library/sdk/spec/regionalVectors.json';
 
 import { testSurfaceCatalog } from '../../../engine-core/tests/support/look';
+const { loadSpecContract } = require('../../../../scripts/quality/sdkParityBindings') as {
+  readonly loadSpecContract: () => Record<
+    string,
+    { values: Record<string, number>; engines: { three: Record<string, string> } }
+  >;
+};
 // 1. Terrain POM shader contract & texture validation.
 const { fragmentShader: threePom } = patchThreeTerrainArrayShaderSource(
   THREE.ShaderLib.standard.vertexShader,
@@ -416,6 +423,97 @@ const producerSubsets: [string, string][] = [];
   }
 }
 
+const runEsmModule = async <T, P = unknown>(source: string, payload: P): Promise<T> => {
+  const code = await bundleBrowserModule(source);
+  return getSharedChrome().withPage(
+    async (page) => (
+      await page.evaluate(code),
+      page.evaluate<T>(`globalThis.__ashfoxRun(${JSON.stringify(payload)})`)
+    ),
+  );
+};
+
+// 1f. The emitted Three.js light decoder on the shared samples, then once per changed spec field.
+const checkLightDecoder = async (sdk: string): Promise<void> => {
+  const fields = Object.values(loadSpecContract()).flatMap(({ values, engines }) =>
+    Object.entries(values).map(([field, value]) => {
+      const lines = sdk.match(new RegExp(`^ +${field}: .+,$`, 'gmu')) ?? [];
+      assert.equal(lines.length, 1, `${field} needs one emitted definition`);
+      return {
+        field,
+        edit: [lines[0], `${field}: ${value + 1},`],
+        capability: engines.three[field],
+      };
+    }),
+  );
+  const decoded = await runEsmModule<{ shader: string; rows: number[][] }[]>(
+    `
+    import * as THREE from 'three';
+    export async function run({ sdk, edits, samples }) {
+      globalThis.__ashfoxT = THREE;
+      const renderer = new THREE.WebGLRenderer();
+      renderer.debug.onShaderError = (gl, _p, vs, fs) => { throw new Error('Light decoder: ' + gl.getShaderInfoLog(vs) + gl.getShaderInfoLog(fs)); };
+      const target = new THREE.WebGLRenderTarget(samples.length, 1, { type: THREE.FloatType });
+      renderer.setRenderTarget(target);
+      const decode = async (js) => {
+        const url = URL.createObjectURL(new Blob([js], { type: 'text/javascript' }));
+        const { shaders } = (await import(url)).threeAdapter();
+        URL.revokeObjectURL(url);
+        const { bakeVertPars, bakeVertBody, bakeFragPars, bakeFragBody } = shaders.shadowBake;
+        const vertexShader = bakeVertPars + '\\nconst float voxelWeight = 1.0; void main() {\\n' + bakeVertBody +
+          '\\ngl_Position = vec4(position, 1.0); gl_PointSize = 1.0; }';
+        const fragmentShader = shaders.lightBakeHeader() + bakeFragPars +
+          '\\nstruct Surface { vec3 diffuseColor; }; void main() { Surface material = Surface(vec3(1.0));\\n' +
+          bakeFragBody + '\\ngl_FragColor = vec4(material.diffuseColor, 1.0); }';
+        const rows = [];
+        // The second corner takes the same tint bytes from its own channel.
+        for (const corner of [false, true]) {
+          const geometry = new THREE.BufferGeometry();
+          geometry.setAttribute('position', new THREE.Float32BufferAttribute(samples.flatMap((_, i) => [(2 * i + 1) / samples.length - 1, 0, 0]), 3));
+          geometry.setAttribute('_light_st', new THREE.Uint8BufferAttribute(samples.flatMap(([tint, ...rest]) => corner ? [0, tint, 0, 0] : [tint, ...rest]), 4));
+          const defines = { ASHFOX_HAS_LIGHT_BAKE: 1, ...(corner && { ASHFOX_VOXEL_CORNERS: 1 }) };
+          const material = new THREE.ShaderMaterial({ vertexShader, fragmentShader, defines, uniforms: { uAshfoxStageLightScale: { value: 1 } } });
+          const points = new THREE.Points(geometry, material);
+          points.frustumCulled = false;
+          renderer.render(points, new THREE.Camera());
+          const pixels = new Float32Array(samples.length * 4);
+          renderer.readRenderTargetPixels(target, 0, 0, samples.length, 1, pixels);
+          for (let i = 0; i < pixels.length; i += 4) rows.push([...pixels.subarray(i, i + 3)]);
+          geometry.dispose(); material.dispose();
+        }
+        return { shader: vertexShader + fragmentShader, rows };
+      };
+      try { const out = []; for (const [from, to] of [['', ''], ...edits]) out.push(await decode(sdk.replace(from, to))); return out; }
+      finally { target.dispose(); renderer.dispose(); renderer.forceContextLoss(); }
+    }`,
+    {
+      sdk: sdk
+        .replace(/^import \* as THREE from 'three';$/mu, 'const THREE = globalThis.__ashfoxT;')
+        .replace(/^import (?:\* as )?(\{?[^'{}]+\}?) from 'three\/[^']+';$/gmu, 'const $1 = {};'),
+      edits: fields.map(({ edit }) => edit),
+      samples: vectors.light.map(([bytes]) => bytes),
+    },
+  );
+  // Bevy refuses the three invalid samples. Three.js masks their bits and clamps the multiplier.
+  const invalid = [
+    [1, 1, 1],
+    [1, 1, 1],
+    [1.35, 1, 1],
+  ][Symbol.iterator]();
+  const tints = vectors.light.map(([, levels]) => levels?.slice(0, 3) ?? invalid.next().value!);
+  const expected = [...tints, ...tints];
+  const correct = ({ rows }: { rows: number[][] }) =>
+    rows.length === expected.length &&
+    rows.every((row, i) => row.every((v, c) => Math.abs(v - expected[i]![c]!) < 1e-5));
+  const [base, ...changed] = decoded;
+  assert.ok(correct(base!), `light samples decode to ${JSON.stringify(base!.rows)}`);
+  for (const [i, { field, capability }] of fields.entries()) {
+    if (capability === 'unsupported')
+      assert.deepEqual(changed[i], base, `${field} is unsupported but changes the decoder`);
+    else assert.ok(!correct(changed[i]!), `${field} does not reach the decoded light`);
+  }
+};
+
 // 2. Real Chrome WebGL2 execution of shipped terrainPom.core.glsl + Three.js POM & flora binding.
 registerTest(
   (async () => {
@@ -781,15 +879,7 @@ registerTest(
     assert.ok(Math.abs(p5![0]! - 0.1) < 1e-5 && Math.abs(p5![1]! + 0.2) < 1e-5);
     assert.ok(Math.abs(p5![2]!) < 1e-4 && p5![3] === -4);
 
-    const runEsmModule = async <T, P = unknown>(source: string, payload: P): Promise<T> => {
-      const code = await bundleBrowserModule(source);
-      return getSharedChrome().withPage(
-        async (page) => (
-          await page.evaluate(code),
-          page.evaluate<T>(`globalThis.__ashfoxRun(${JSON.stringify(payload)})`)
-        ),
-      );
-    };
+    await checkLightDecoder(giNoneJs);
     const giRes = await runEsmModule<{
       maxUnits: number;
       emptySamplers: number;

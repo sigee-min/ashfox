@@ -13,13 +13,13 @@ const { tintLevels, tintStep } =
   require('../../packages/library/sdk/spec/lightBake.ts').WORLD_LIGHT_BAKE;
 const contract = {
   lightBake: {
-    engines: { three: 'required', bevy: 'unsupported' },
-    source: 'WORLD_LIGHT_BAKE',
-    specType: 'WorldLightBakeSpec',
+    engines: {
+      three: { tintLevels: 'required', tintStep: 'required' },
+      bevy: { tintLevels: 'unsupported', tintStep: 'unsupported' },
+    },
     values: { tintLevels, tintStep },
   },
 };
-const LIGHT_GENERATOR = 'const B = WORLD_LIGHT_BAKE;\nB.tintLevels; B.tintStep;\n';
 const writeFile = (root, rel, text) => {
   const file = path.join(root, rel);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -45,7 +45,6 @@ const makeFixture = () => {
     'packages/engine-core/src/sdk/public.ts',
     'export const generateRuntimeSdk = (_target: string) => [];\n',
   );
-  writeFile(root, 'packages/engine-core/src/sdk/three/index.ts', LIGHT_GENERATOR);
   return root;
 };
 const template = 'packages/library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl';
@@ -72,7 +71,7 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   assert.match(run(root).errors[0], /world\.wgsl: generated shader-core block drifted/);
 }
 
-// 2. Malformed markers & missing spec bindings fail closed.
+// 2. Malformed markers & undeclared spec fields fail closed.
 {
   const root = makeFixture();
   writeFile(
@@ -82,17 +81,13 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   );
   assert.match(run(root).errors.join('\n'), /requires an earlier 'noise' block/);
 
-  const root2 = makeFixture();
-  for (const source of [
-    'const B = WORLD_LIGHT_BAKE;\nB.tintLevels;\n',
-    'const B = WORLD_LIGHT_BAKE;\nB.tintLevels; // B.tintStep\n',
-    'const label = "WORLD_LIGHT_BAKE.tintStep"; WORLD_LIGHT_BAKE.tintLevels;\n',
-  ]) {
-    writeFile(root2, 'packages/engine-core/src/sdk/three/index.ts', source);
-    assert.deepEqual(run(root2).errors, [
-      "three: spec lightBake key 'tintStep' is not bound by the SDK",
-    ]);
-  }
+  const { values, engines } = contract.lightBake;
+  const undeclared = {
+    lightBake: { values, engines: { ...engines, three: { tintStep: 'required' } } },
+  };
+  assert.deepEqual(run(makeFixture(), { contract: undeclared }).errors, [
+    "three: spec lightBake key 'tintLevels' missing capability declaration",
+  ]);
 }
 
 // 3. Three.js templates hold only markers: the source boundary refuses each broken block.

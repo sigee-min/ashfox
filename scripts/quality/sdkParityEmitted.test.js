@@ -87,14 +87,14 @@ assert.deepEqual(
   [],
 );
 
-const { WORLD_LIGHT_BINDINGS } = require('../../packages/library/sdk/spec/lightBake.ts');
+const lightContract = require('./sdkParityBindings').loadSpecContract();
 const { generateRuntimeSdk } = require('../../packages/engine-core/src');
 const light = generateRuntimeSdk('bevy').filter((f) => /\/light(_spec)?\.rs$/.test(f.fileName));
 const step = 'LIGHT_BAKE_TINT_STEP';
 const declaration = light
   .flatMap((f) => f.content.split('\n'))
   .find((line) => line.includes(`const ${step}:`));
-const value = WORLD_LIGHT_BINDINGS.lightBake.values.tintStep;
+const value = lightContract.lightBake.values.tintStep;
 for (const [from, to, diagnostic] of [
   [declaration, '// $&', /cannot find/],
   [declaration, 'const _: &str = "$&";', /cannot find/],
@@ -104,7 +104,7 @@ for (const [from, to, diagnostic] of [
   [`* ${step}`, `* ${value}; let _ = ${step}`, /ignored lightBake/],
 ]) {
   const bevy = light.map((f) => ({ ...f, content: f.content.replace(from, to) }));
-  const error = runInterfaceFixture({ bevy }, {}, WORLD_LIGHT_BINDINGS).errors.find((e) =>
+  const error = runInterfaceFixture({ bevy }, {}, lightContract).errors.find((e) =>
     e.startsWith('bevy:'),
   );
   assert.match(error, /lightBake key 'tintStep'/);

@@ -14,12 +14,9 @@ const path = require('node:path');
 const {
   ENGINES,
   REPO_ROOT,
-  boundTuningKeys,
   checkRustBindings,
   lightVectors,
-  createSourceReader,
   emittedSdkOutputs,
-  engineSources,
   loadSpecContract,
   requireViaTsRegister,
 } = require('./sdkParityBindings');
@@ -107,25 +104,21 @@ const checkEmittedShaders = (ctx, files) => {
   return errors;
 };
 
-const checkSpecContract = ({ ctx, contract, read, output }) => {
+const checkSpecContract = ({ contract, output }) => {
   const errors = [...output.errors];
   const unsupported = [];
   const native = [];
-  const sources = engineSources(ctx, 'three', read);
   for (const [group, entry] of Object.entries(contract)) {
-    const keys = boundTuningKeys(sources, entry);
-    for (const field of Object.keys(entry.values)) {
+    for (const [field, value] of Object.entries(entry.values)) {
       const name = `${group} key '${field}'`;
-      for (const engine of Object.keys(ENGINES)) {
-        const capability = entry.engines?.[engine];
+      for (const engine of ENGINES) {
+        const capability = entry.engines?.[engine]?.[field];
         if (capability === 'unsupported') {
           unsupported.push(`${engine}: spec ${name} explicitly unsupported`);
         } else if (capability !== 'required') {
           errors.push(`${engine}: spec ${name} missing capability declaration`);
         } else if (engine === 'bevy') {
-          native.push({ name, group, field, value: entry.values[field] });
-        } else if (!keys.has(field)) {
-          errors.push(`${engine}: spec ${name} is not bound by the SDK`);
+          native.push({ name, group, field, value });
         }
       }
     }
@@ -173,7 +166,7 @@ const checkGeneratedEnvironment = ({ root, write }) => {
   return done([], [AMBIENT_SPEC_PATH], 1);
 };
 
-/** Runs all conformance checks; `sourceReads` counts distinct engine host files scanned. */
+/** Runs all conformance checks. */
 const runSdkParity = (options = {}) => {
   const root = options.root ?? REPO_ROOT;
   const ctx = options.ctx ?? createWorkspaceContext(root);
@@ -206,14 +199,12 @@ const runSdkParity = (options = {}) => {
       }
     }
   }
-  const read = createSourceReader(ctx);
-  const spec = checkSpecContract({ ctx, contract, read, output });
+  const spec = checkSpecContract({ contract, output });
   const iface = checkInterfaceMethods({ emittedFiles: output.files, requiredInterface });
   return {
     errors: [...envBlock.errors, ...blocks.errors, ...spec.errors, ...iface.errors],
     written: [...envBlock.written, ...blocks.written],
     blockFiles: envBlock.blockFiles + blocks.blockFiles,
-    sourceReads: read.reads(),
     unsupported: spec.unsupported,
   };
 };
