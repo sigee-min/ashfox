@@ -182,8 +182,8 @@ if((face.y&64u)!=0u){
   ivec3 cell=ivec3(voxelPage.xyz)+ivec3(origin+.5);
   uint h=plantHash(uvec3(cell)), g=plantHash(uvec3(cell)+1u);
   vec4 bytes=vec4(uvec4(g,g>>8u,g>>16u,g>>24u)&255u)/255.;
-  // Turns stay near the quarters, where the planes reach least and the shift has room.
-  float turned=float((h>>8u)&3u)*1.5707963+(float(h&255u)/255.-.5)*.2;
+  // Any angle of the whole turn is equally likely.
+  float turned=float(h&1023u)*(6.2831853/1024.);
   float width=.72+.04*bytes.x;
   // The shift takes what the turned planes leave of the cell.
   float reach=max(abs(cos(turned+.7853982)),abs(sin(turned+.7853982)))*width*.5;

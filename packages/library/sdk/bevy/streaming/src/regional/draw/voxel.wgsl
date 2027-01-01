@@ -139,8 +139,8 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             let h = plant_hash(vec3<u32>(cell));
             let g = plant_hash(vec3<u32>(cell) + 1u);
             let bytes = vec4<f32>((vec4<u32>(g) >> vec4<u32>(0u,8u,16u,24u)) & vec4<u32>(255u)) / 255.;
-            // Turns stay near the quarters, where the planes reach least and the shift has room.
-            let turned = f32((h >> 8u) & 3u) * 1.5707963 + (f32(h & 255u) / 255. - 0.5) * 0.2;
+            // Any angle of the whole turn is equally likely.
+            let turned = f32(h & 1023u) * (6.2831853 / 1024.);
             let width = 0.72 + 0.04 * bytes.x;
             // The shift takes what the turned planes leave of the cell.
             let reach = max(abs(cos(turned + 0.7853982)), abs(sin(turned + 0.7853982))) * width * 0.5;
