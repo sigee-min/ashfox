@@ -89,7 +89,7 @@ export const normalizeTerrain = (spec: RegionTerrainSpec): NormalizedTerrain => 
     ...(outcrop && {
       outcrop: Object.freeze({
         slope: outcrop.slope,
-        fills: outcrop.fills,
+        forms: outcrop.forms,
         reach: blocks(outcrop.spanMeters / 2),
         mass: blocks(outcrop.massMeters),
         relief: blocks(outcrop.reliefMeters),

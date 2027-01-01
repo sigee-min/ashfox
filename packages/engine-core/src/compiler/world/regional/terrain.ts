@@ -249,8 +249,8 @@ export const resolveTerrain = (
     spanMeters: outcrop_span! / 1000,
     massMeters: outcrop_mass! / 1000,
     reliefMeters: outcrop_relief! / 1000,
-    fills: (block.volumes ?? [])
-      .filter((v) => v.op === 'fill')
+    forms: (block.volumes ?? [])
+      .filter((v) => v.op === 'fill' || v.op === 'subtract')
       .map((v) => ({ low: raised(v.low), high: raised(v.high) })),
   };
   const domain = {

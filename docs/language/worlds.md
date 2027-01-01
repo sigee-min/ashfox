@@ -384,9 +384,9 @@ world bluff {
 Lengths round to whole blocks. The world `seed` fixes the masses, so the same source always gives
 the same rock. Ledges are cut after sources blend, with their terraces, and before the terrain
 volumes. Water, wet cells, banks, shores and graded river sections keep their height, and drainage
-is computed from the blended surface. Inside the X and Z extent of a `fill` volume, a column whose
-surface comes within `outcrop_relief` of the fill's span, from its lower to its upper bound, is not
-cut either. A ledge shows bare rock on its top and sides, in one surface
+is computed from the blended surface. Inside the X and Z extent of a `fill` or `subtract` volume, a column
+whose surface comes within `outcrop_relief` of the volume's span, from its lower to its upper
+bound, is not cut either. A ledge shows bare rock on its top and sides, in one surface
 family per mass; a `cover` rule still applies. Ground routes are laid over the resulting ledges.
 A `terrain_source` that serves as the domain can carry the fields.
 

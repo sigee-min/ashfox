@@ -1,8 +1,8 @@
 /**
  * Ownership: rock ledges on steep dry ground, cut from the blended surface (#5222).
  * Guarantees: a function of world column, seed and original surface alone; nothing changes at or
- * below the slope threshold, and no column moves further than the declared relief. Ground that a
- * declared fill may hold is never cut.
+ * below the slope threshold, and no column moves further than the declared relief. Ground within
+ * that relief of a declared fill or cut is left alone.
  */
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import { valueNoise2d } from '../../../math/noise';
@@ -60,20 +60,9 @@ export function outcropper(
   ground: (x: number, z: number) => number,
   work?: TerrainWork,
 ) {
-  const { reach, slope, relief, fills } = outcrop;
-  // Whether the greatest displacement, in ticks, could touch a fill over this column.
-  const held = (x: number, z: number, height: number) =>
-    fills.some(
-      ({ low, high }) =>
-        low[0] <= x &&
-        x < high[0] &&
-        low[2] <= z &&
-        z < high[2] &&
-        low[1] <= height + 2 * relief &&
-        high[1] >= height - 2 * relief,
-    );
-  const lattice = (sample: (i: number, j: number) => number) => {
-    const cache = new Map<number, number>();
+  const { reach, slope, relief, forms } = outcrop;
+  const lattice = <T>(sample: (i: number, j: number) => T) => {
+    const cache = new Map<number, T>();
     return (i: number, j: number) => {
       const key = (j + 2 ** 20) * 2 ** 21 + i + 2 ** 20;
       let value = cache.get(key);
@@ -90,6 +79,31 @@ export function outcropper(
     (i, j) =>
       Math.hypot(read(i + 1, j) - read(i - 1, j), read(i, j + 1) - read(i, j - 1)) / (4 * reach),
   );
+  // The declared forms over one lattice cell.
+  const over = lattice((i, j) => {
+    work?.charge(forms.length);
+    return forms.filter(
+      ({ low, high }) =>
+        low[0] < (i + 1) * reach &&
+        high[0] > i * reach &&
+        low[2] < (j + 1) * reach &&
+        high[2] > j * reach,
+    );
+  });
+  // Whether the greatest displacement, in ticks, could touch one of them over this column.
+  const held = (x: number, z: number, height: number) => {
+    const near = over(Math.floor(x / reach), Math.floor(z / reach));
+    work?.charge(near.length);
+    return near.some(
+      ({ low, high }) =>
+        low[0] <= x &&
+        x < high[0] &&
+        low[2] <= z &&
+        z < high[2] &&
+        low[1] <= height + 2 * relief &&
+        high[1] >= height - 2 * relief,
+    );
+  };
   const cut = (x: number, z: number, height: number) => {
     const i = Math.floor(x / reach),
       j = Math.floor(z / reach);

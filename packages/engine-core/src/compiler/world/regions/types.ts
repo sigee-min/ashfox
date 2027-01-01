@@ -111,15 +111,15 @@ export interface TerrainSelection {
   readonly sourceIndex?: ReadonlyMap<number, ReadonlyMap<number, SourceGroup>>;
 }
 
-/** A box that a declared fill may hold: X and Z in columns, height in half-block ticks. */
-export interface FillSpan {
+/** The box of a declared fill or cut: X and Z in columns, height in half-block ticks. */
+export interface FormBox {
   readonly low: readonly [number, number, number];
   readonly high: readonly [number, number, number];
 }
 
 /** Ledges on steep dry ground: rise over run, then three lengths in blocks. */
 export interface Outcrop {
-  readonly fills: readonly FillSpan[];
+  readonly forms: readonly FormBox[];
   readonly slope: number;
   /** Half of the span that the slope is measured over. */
   readonly reach: number;
@@ -133,7 +133,7 @@ export interface RegionTerrainSpec extends TerrainSelection {
     readonly spanMeters: number;
     readonly massMeters: number;
     readonly reliefMeters: number;
-    readonly fills: readonly FillSpan[];
+    readonly forms: readonly FormBox[];
   };
   readonly riverWidths?: readonly number[];
   readonly id: string;
