@@ -266,16 +266,6 @@ export function atlasMaterialKey(material: THREE.Material): string {
   return `${atlasUses.has(material) ? 1 : 0}:${validPomDepth(depth) ? depth : ''}`;
 }
 
-// Deduplication can reuse a cached material whose last chunk already left.
-export function shareWorldAtlas(
-  source: THREE.Material,
-  target: THREE.Material,
-  part: THREE.Object3D,
-): void {
-  const use = atlasUses.get(source);
-  if (use) bindWorldAtlas(target, part, use.world, use.options);
-}
-
 export function updateAtlasQuality(world: THREE.Object3D, quality: LookQualityTier): void {
   liveAtlases.get(world)?.forEach((use) => {
     use.options.quality = quality;

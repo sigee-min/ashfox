@@ -1339,6 +1339,7 @@ Ground and water from a terrain export. Set at and frame together so the terrain
 | `runoff` | `{"kind":"enum","values":["dry"]}` | true | — | Exclude the surface footprint from drainage. When written, needs priority. |
 | `water_policy` | `{"kind":"enum","values":["declared"]}` | true | — | On the domain: no automatic streams, and only the water that the sources ask for. |
 | `river_widths` | `{"kind":"list","of":{"kind":"number","unit":"metre","min":0.25,"max":128},"maxItems":9007199254740991}` | true | — | Nondecreasing headwater, trunk and mouth widths of automatic reaches on the domain. |
+| `cover_patch_period` | `{"kind":"number","unit":"block","min":1,"max":1024}` | true | — | On the domain: noise lattice spacing in whole blocks for mixing ground covers; default 9b. |
 | `priority` | `{"kind":"number","integer":true,"unit":"plain","min":0,"max":16}` | true | — | Relative influence in powers of two. A scoped terrain needs a world origin. When written, needs at. |
 | `weight` | `{"kind":"number","unit":"plain","min":0,"max":16}` | true | — | Nonnegative source multiplier. Zero disables the source. When written, needs priority. |
 | `transition` | `{"kind":"number","unit":"block","min":0,"max":32767}` | true | — | Inward fade width at each horizontal edge. When written, needs priority. |

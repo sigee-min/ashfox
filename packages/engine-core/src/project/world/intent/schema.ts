@@ -129,6 +129,10 @@ const WORLD_FIELD_TABLE = deepFreeze({
       { valueKind: 'numberList', units: METRE, min: 0.25, max: 128 },
       'Nondecreasing headwater, trunk and mouth widths of automatic reaches on the domain.',
     ),
+    cover_patch_period: field(
+      { valueKind: 'dist', units: ['block'], min: 1, max: 1024 },
+      'On the domain: noise lattice spacing in whole blocks for mixing ground covers; default 9b.',
+    ),
     priority: field(
       { valueKind: 'int', units: ['plain'], min: 0, max: 16, needs: ['at'] },
       'Relative influence in powers of two. A scoped terrain needs a world origin.',
