@@ -84,6 +84,13 @@ const IMPURE_KERNEL_PATTERNS: readonly RegExp[] = [
   /[`$]/,
 ];
 
+/** Throws when a kernel leaves the pure GLSL subset. */
+export const assertPureKernel = (name: string, source: string): void => {
+  const impure = IMPURE_KERNEL_PATTERNS.find((pattern) => pattern.test(source));
+  if (impure)
+    throw new Error(`shader-core: ${name} kernel violates the pure subset (${impure.source})`);
+};
+
 const isShaderCoreModule = (value: string): value is ShaderCoreModule =>
   Object.prototype.hasOwnProperty.call(DEPENDENCIES, value);
 
@@ -355,9 +362,7 @@ export const emitShaderCore = (
 ): string => {
   const translate = TRANSLATORS[dialect];
   if (!translate) throw new Error(`shader-core: dialect '${dialect}' has no registered translator`);
-  const impure = IMPURE_KERNEL_PATTERNS.find((pattern) => pattern.test(source));
-  if (impure)
-    throw new Error(`shader-core: ${module} kernel violates the pure subset (${impure.source})`);
+  assertPureKernel(module, source);
   const header = `// Generated from packages/library/sdk/shader-core/${module}.core.glsl (${dialect}); do not edit.`;
   const projected = module === 'surface' ? projectSurfaceTuning(source) : source;
   const tile = declarations(module, dialect);

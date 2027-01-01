@@ -1,4 +1,3 @@
-// Emitted from packages/library/sdk/shader-core/sunVisibility/sunVisibility.core.glsl (glsl); do not edit.
 // Pure GLSL kernel for #3048 sun visibility: per-cascade PCSS, projected #3036 cloud shadows,
 // volumetric single-scattering shafts, and bilateral depth-rejecting upsample.
 // Pure engine-neutral subset: math kernels only, no I/O declarations or preprocessor directives.
