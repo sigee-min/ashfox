@@ -205,7 +205,18 @@ type Tick = [i32; 3];
 pub(crate) struct Boundary {
     pub covered: u64,
     pub closed: u64,
-    pub parts: Vec<(usize, aperture::Part)>,
+    pub shapes: Vec<(usize, aperture::Part)>,
+}
+impl Boundary {
+    /// A half-filled cell keeps the air of its open half, beside any real shape.
+    pub fn parts(self) -> impl Iterator<Item = (usize, aperture::Part)> {
+        let halves = (0..32).filter_map(move |row| match self.closed >> (2 * row) & 3 {
+            1 => Some((row, (0, 0, -1))),
+            2 => Some((row, (0, 0, 1))),
+            _ => None,
+        });
+        halves.chain(self.shapes)
+    }
 }
 
 fn shift(mut p: Tick, d: usize) -> Result<Tick, Error> {
@@ -318,19 +329,19 @@ impl Projection<'_> {
         if self.outside_ground(point) {
             return Ok(Boundary::default());
         }
-        let mut parts = Vec::new();
-        let column = self.sky_column(point, pending, left, true, None, Some(&mut parts))?;
+        let mut shapes = Vec::new();
+        let column = self.sky_column(point, pending, left, true, None, Some(&mut shapes))?;
         let cold = Column::below(column.missing);
         Ok(Boundary {
             covered: column.covered
                 | cold
                 | Column::below(
-                    parts
+                    shapes
                         .iter()
                         .fold(0, |bits, &(row, _)| bits | (3 << (row * 2))),
                 ),
             closed: column.solid | cold,
-            parts,
+            shapes,
         })
     }
 

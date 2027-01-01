@@ -208,13 +208,17 @@ impl Block<'_> {
 }
 
 // State, quarter-turn relative to the receiver and vertical offset in half ticks.
+// State zero is a solid cell, so its offset names the filled half.
 pub(crate) type Part = (u16, u8, i8);
 
 impl Aperture {
     pub fn combine(blocks: &[Block], parts: &[Part], budget: &mut usize) -> Result<Self, Error> {
         let mut boxes = Vec::new();
         for &(id, yaw, shift) in parts {
-            for [mut lo, mut hi] in blocks[id as usize - 1].sky_boxes() {
+            let block = id.checked_sub(1).map(|i| &blocks[i as usize]);
+            let solid = block.is_none().then_some([[0.; 3], [1.; 3]]);
+            let shape = block.into_iter().flat_map(Block::sky_boxes);
+            for [mut lo, mut hi] in solid.into_iter().chain(shape) {
                 for _ in 0..yaw {
                     [lo, hi] = [[1. - hi[2], lo[1], lo[0]], [1. - lo[2], hi[1], hi[0]]];
                 }

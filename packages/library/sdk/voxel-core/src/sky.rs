@@ -147,7 +147,14 @@ impl<'a> Sky<'a> {
         })
     }
 
-    fn partial(&mut self, i: usize, shape: &'a Aperture, top: u8) -> Result<(), Error> {
+    // Only the top layer has no cell above it to hand its light down.
+    fn partial(&mut self, i: usize, shape: &'a Aperture, above: u8) -> Result<(), Error> {
+        let [w, _, d] = self.graph.size;
+        let top = if i + w * d < self.graph.cells {
+            0
+        } else {
+            above
+        };
         let start = self.area.len();
         if shape.openings.len() > self.limit - start {
             return Err(Error::Capacity);
@@ -184,7 +191,7 @@ impl<'a> Sky<'a> {
                 &[(id, yaw, 0)] => world.apertures.get(id, yaw).ok_or(Error::Palette)?,
                 _ => &cache[row],
             };
-            self.partial(at, shape, 0)?;
+            self.partial(at, shape, self.values[at])?;
         }
         Ok(())
     }
@@ -259,12 +266,12 @@ impl<'a> Sky<'a> {
     }
     fn seed(
         &mut self,
-        world: &Projection,
-        shapes: &'a aperture::Apertures,
+        world: &'a Projection,
         id: u64,
         origin: [i32; 3],
         levels: &BTreeSet<i32>,
         sides: &[(bool, u64)],
+        parts: &mut BTreeMap<usize, Vec<Part>>,
     ) -> Result<(), Error> {
         let [w, h, d] = self.graph.size;
         // Skip absent storeys above the solve window. Within it, air still
@@ -306,7 +313,7 @@ impl<'a> Sky<'a> {
                     }
                     Err(e) => return Err(e),
                 };
-                let shape = shapes.get(id, 0);
+                let shape = world.apertures.get(id, 0);
                 let flags = world.flags(id);
                 let above = light;
                 if shape.is_some() || flags & 2 != 0 {
@@ -319,8 +326,20 @@ impl<'a> Sky<'a> {
                     continue;
                 }
                 let i = column + row * w * d;
+                // Terrain fills half of this cell. Its own shape shares the rest.
+                if let Some(part) = parts.get_mut(&i) {
+                    light = 0;
+                    if shape.is_some() {
+                        part.push((id, 0, 0));
+                    } else if flags & 2 != 0 {
+                        parts.remove(&i);
+                        continue;
+                    }
+                    self.values[i] = above;
+                    continue;
+                }
                 if let Some(shape) = shape {
-                    self.partial(i, shape, if row + 1 == h { above } else { 0 })?;
+                    self.partial(i, shape, above)?;
                     continue;
                 }
                 self.area[i] = u8::from(flags & 2 == 0);
@@ -376,10 +395,10 @@ impl Projection<'_> {
                 for row in 0..32.min(h - start) {
                     let pair = 3 << (2 * row);
                     let i = column + (start + row) * w * d;
-                    light.area[i] = u8::from(mask.closed & pair == 0);
-                    light.values[i] = 255 * u8::from(mask.covered & pair == 0);
+                    light.area[i] = u8::from(mask.closed & pair != pair);
+                    light.values[i] = 255 * u8::from(mask.covered & pair != pair);
                 }
-                for (row, (id, turn, shift)) in mask.parts {
+                for (row, (id, turn, shift)) in mask.parts() {
                     let i = column + (start + row) * w * d;
                     if start + row < h && light.area[i] != 0 {
                         let yaw = turn.wrapping_sub(tile.placement.yaw()) & 3;
@@ -514,14 +533,16 @@ impl Projection<'_> {
                     let boundary = if exterior {
                         self.boundary_mask(point, !initial, &mut left)?
                     } else {
+                        let solid = self.terrain_solids(point, !initial, &mut left)?;
                         crate::ground::Boundary {
-                            covered: self.terrain_solids(point, !initial, &mut left)?,
+                            covered: solid,
+                            closed: solid,
                             ..Default::default()
                         }
                     };
-                    let mask = boundary.covered;
-                    for (j, (id, turn, shift)) in boundary.parts {
-                        if row + j < h && boundary.closed & (3 << (j * 2)) == 0 {
+                    let (mask, full) = (boundary.covered, boundary.closed);
+                    for (j, (id, turn, shift)) in boundary.parts() {
+                        if row + j < h && full >> (j * 2) & 3 != 3 {
                             let at = col + (row + j) * w * d;
                             parts.entry(at).or_default().push((
                                 id,
@@ -531,12 +552,11 @@ impl Projection<'_> {
                         }
                     }
                     for j in 0..32.min(h - row) {
-                        if mask & (3 << (j * 2)) != 0 {
-                            closed |= 1 << (row + j);
-                        }
+                        let pair = mask >> (j * 2) & 3;
+                        closed |= u64::from(pair == 3) << (row + j);
+                        blocked |= pair != 0;
                     }
                 }
-                blocked |= closed != 0;
                 *side = (exterior, closed);
             }
             if initial
@@ -561,7 +581,7 @@ impl Projection<'_> {
                 .map(|p| p.key[1])
                 .collect();
             let mut s = Sky::new(dim, self.budget.steps)?;
-            s.seed(self, &self.apertures, id, origin, &levels, &sides)?;
+            s.seed(self, id, origin, &levels, &sides, &mut parts)?;
             let mut cache = BTreeMap::new();
             s.exterior(self, &mut parts, &mut cache, &mut left)?;
             s.solve(cancel)?;

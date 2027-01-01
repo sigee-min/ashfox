@@ -13,9 +13,7 @@ import { regionalFixture, REGIONAL_PAGE } from '../../../sdk/tests/support/regio
  * each kind the restores leave out.
  */
 export const contextRestore = async (id: 'night' | 'day'): Promise<void> => {
-  const began = Date.now();
   const fixture = await regionalFixture();
-  const published = (Date.now() - began) / 1000;
   const threeTs = generateAllRuntimeSdks(['world.restore_fx']).three[0]!.content;
   // Point-shadow cubes (active and idle), sun visibility, GI, uploads and disposal.
   const { seconds } = await runBrowserModule<{
@@ -60,7 +58,7 @@ export const contextRestore = async (id: 'night' | 'day'): Promise<void> => {
         };
         // Every restore compiles each program anew, so of the world only its ground is drawn.
         const hidden: any[] = [];
-        const isolate = () => w.root.traverse((o: any) => { if (o.parent !== props && o.isMesh && !o.name.startsWith('ashfox') && o.material.name !== 'voxel_ground') { o.visible = false; hidden.push(o); } });
+        const isolate = () => { hidden.length = 0; w.root.traverse((o: any) => { if (o.parent !== props && o.isMesh && !o.name.startsWith('ashfox') && o.material.name !== 'voxel_ground') { o.visible = false; hidden.push(o); } }); };
         const props = new THREE.Group(), tP = tex([220,180,140,255,235,200,160,255,210,170,130,255,225,190,150,255]), tL = tex([40,160,50,255,40,160,50,255,40,160,50,255,40,160,50,255]);
         const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, cs = false, rs = false, rx = 0) => { const o = new THREE.Mesh(g, m); o.position.set(lamp.x + x, lamp.y + y, lamp.z + z); o.rotation.x = rx; o.castShadow = cs; o.receiveShadow = rs; props.add(o); };
         add(new THREE.PlaneGeometry(6, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, map: tP, roughness: 0.9 }), 0, -2.5, 0, false, true, -Math.PI / 2);
@@ -78,7 +76,7 @@ export const contextRestore = async (id: 'night' | 'day'): Promise<void> => {
         });
         // Bright lamps can give different readings across the plane even without a shadow.
         const capture = () => {
-          hidden.length = 0; isolate();
+          isolate();
           const px = draw();
           if (night) eq(s.getObjectByProperty('isPointLight', true)?.shadow.intensity, 1, id + ' complete point shadow');
           return px;
@@ -131,6 +129,8 @@ export const contextRestore = async (id: 'night' | 'day'): Promise<void> => {
         }
         if (rest) {
           // A building of the shared texture arrays, water with its body index and a model placed by instance.
+          // The last publication showed its meshes again.
+          isolate();
           const drawn = new Set<number>();
           [(o: any) => o.material.name === 'kiln_hall_opaque', (o: any) => o.material.userData.ashfoxWater !== undefined, (o: any) => o.isInstancedMesh && o.count > 0 && o.material.type === 'MeshStandardMaterial'].forEach((kind, i) => {
             const mesh = hidden.find(kind); ok(mesh, 'no mesh of kind ' + i);
@@ -157,7 +157,7 @@ export const contextRestore = async (id: 'night' | 'day'): Promise<void> => {
   assert.equal(seconds.length, id === 'day' ? 5 : 4);
   const [first, one, two, three, more] = seconds.map((s) => s.toFixed(1));
   console.log(
-    `context restore ${id}: publication ${published.toFixed(1)}s, first draw ${first}s,` +
+    `context restore ${id}: first draw ${first}s,` +
       ` restores ${one}s, ${two}s and ${three}s${more ? `, the rest ${more}s` : ''}`,
   );
 };
