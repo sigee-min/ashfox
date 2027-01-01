@@ -6,15 +6,15 @@
  * glTF exporters, asset-build game/preview paths, manifest defaults, shader-core
  * sources, generated shaders, Three.js SDK, Render Core, Bevy Rust/WGSL SDK,
  * and read-only client files. Folds arithmetic expressions through one canonical
- * parenthesis-safe evaluator, verifies emitted shader-core blocks for drift,
- * detects dead shader bindings and unconsumed look wire keys with reachability
+ * parenthesis-safe evaluator, detects dead shader bindings and unconsumed look wire keys with reachability
  * evidence, partitions findings by #3502 workstreams, and flags uncovered paths.
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertPureKernel, emitShaderCore } from '../../packages/library/sdk/shader-core/emit.ts';
+import { assertPureKernel } from '../../packages/library/sdk/shader-core/emit.ts';
+import sdkLibrary from '../shared/sdkLibrary.js';
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -74,10 +74,6 @@ const DOMAIN_STAGE = {
   bevy_sdk: 'runtime_bind',
   preview: 'client_preview',
   client_readonly: 'client_preview',
-};
-
-const ENGINE_DIALECTS = {
-  three: 'glsl',
 };
 
 // Ordered #3502 workstream and deletion ownership (most specific rules first).
@@ -342,8 +338,6 @@ const STANDARD_HELPER_RE =
 
 const DEFAULT_RE = /\bDEFAULT_[A-Z0-9_]+\b|\?\?\s*[-+]?\d/;
 
-const GENERATED_START_RE = /^\s*\/\/\s*@ashfox:generated-start\s+(\S+)\s*$/;
-const GENERATED_END_RE = /^\s*\/\/\s*@ashfox:generated-end\s+(\S+)\s*$/;
 const SHADER_CORE_EMITTER = 'packages/library/sdk/shader-core/emit.ts';
 const SUN_VISIBILITY_KERNEL =
   'packages/library/sdk/three/adapters/v185/shaders/sunVisibility/sunVisibility.glsl';
@@ -1064,73 +1058,11 @@ const scanSourceLines = (rel, domain, text) => {
   return findings;
 };
 
-const normalizeShaderText = (text) =>
-  text
-    .split('\n')
-    .map((l) => l.replace(/^\s+/, '').replace(/\s+$/, ''))
-    .join('\n')
-    .trim();
-
 /** The Three.js sun visibility file is its own source, so the pure subset is checked on it. */
 const checkSunVisibilityKernel = (fileTexts) => {
   const kernel = fileTexts.get(SUN_VISIBILITY_KERNEL);
   if (kernel !== undefined) assertPureKernel('sunVisibility', kernel);
   else if (fileTexts.has(SHADER_CORE_EMITTER)) throw new Error(`missing ${SUN_VISIBILITY_KERNEL}`);
-};
-
-const scanGeneratedShaderBlocks = (root, rel, text) => {
-  const mEngine = /^packages\/library\/sdk\/(three)\//.exec(rel);
-  if (!mEngine) return [];
-  const dialect = ENGINE_DIALECTS[mEngine[1]];
-  const findings = [];
-
-  const lines = text.split('\n');
-  let active = null;
-  for (let i = 0; i < lines.length; i += 1) {
-    const start = GENERATED_START_RE.exec(lines[i]);
-    if (start) {
-      active = { module: start[1], line: i + 1, body: [] };
-      continue;
-    }
-    const end = GENERATED_END_RE.exec(lines[i]);
-    if (end && active) {
-      const coreRel = `packages/library/sdk/shader-core/${active.module}.core.glsl`;
-      const coreAbs = path.join(root, coreRel);
-      const exists = fs.existsSync(coreAbs);
-      const drifted =
-        !exists ||
-        normalizeShaderText(active.body.join('\n')) !==
-          normalizeShaderText(
-            emitShaderCore(active.module, fs.readFileSync(coreAbs, 'utf8'), dialect),
-          );
-      if (drifted) {
-        findings.push(
-          makeFinding({
-            rel,
-            line: active.line,
-            symbol: `@ashfox:generated:${active.module}`,
-            category: active.module === 'aerial' ? 'fog' : 'tone_response',
-            domain: 'generated_shader',
-            expression: exists ? `drifted from ${coreRel} (${dialect})` : `missing ${coreRel}`,
-            inputUnit: 'glsl_module',
-            outputUnit: dialect,
-            colorSpace: 'linear',
-            provenance: 'generated_shader',
-            aliasChain: [coreRel],
-            consumers: [rel],
-            disposition: 'fix_drift',
-            evidence: exists
-              ? `emitShaderCore mismatch against ${coreRel} (${dialect})`
-              : `source module ${coreRel} not found`,
-          }),
-        );
-      }
-      active = null;
-      continue;
-    }
-    if (active) active.body.push(lines[i]);
-  }
-  return findings;
 };
 
 const GLSL_QUALIFIER_RE =
@@ -1627,7 +1559,9 @@ export const auditArtDirection = (root = DEFAULT_ROOT) => {
   const allFiles = listRepoFiles(absRoot);
   const fileTexts = new Map();
   for (const rel of allFiles) {
-    fileTexts.set(rel, fs.readFileSync(path.join(absRoot, rel), 'utf8'));
+    const file = path.join(absRoot, rel);
+    const expand = rel.endsWith('.glsl');
+    fileTexts.set(rel, expand ? sdkLibrary.readSdkText(file) : fs.readFileSync(file, 'utf8'));
   }
   checkSunVisibilityKernel(fileTexts);
 
@@ -1648,9 +1582,6 @@ export const auditArtDirection = (root = DEFAULT_ROOT) => {
     const text = fileTexts.get(rel);
     if (/\.(glsl|wgsl)$/.test(rel)) shaderFiles.push(rel);
     findings.push(...scanSourceLines(rel, domain, text));
-    if (domain === 'generated_shader') {
-      findings.push(...scanGeneratedShaderBlocks(absRoot, rel, text));
-    }
   }
 
   const shaderIndex = buildShaderIndex(fileTexts, shaderFiles);
@@ -1685,7 +1616,6 @@ export const auditArtDirection = (root = DEFAULT_ROOT) => {
     Object.fromEntries(Object.entries(obj).sort(([a], [b]) => a.localeCompare(b)));
 
   const unexplainedCount = findings.filter((f) => f.disposition !== 'keep_standard').length;
-  const generatedMismatchCount = findings.filter((f) => f.disposition === 'fix_drift').length;
   const deadBindingCount = findings.filter((f) => f.provenance === 'dead_binding').length;
   const unconsumedWireCount = findings.filter((f) => f.provenance === 'unconsumed_wire').length;
   const verifyReachabilityCount = findings.filter(
@@ -1701,7 +1631,6 @@ export const auditArtDirection = (root = DEFAULT_ROOT) => {
     summary: {
       totalFindings: findings.length,
       unexplainedCount,
-      generatedMismatchCount,
       deadBindingCount,
       unconsumedWireCount,
       verifyReachabilityCount,
@@ -1725,7 +1654,6 @@ export const formatMarkdownReport = (report) => {
     `- Scanned files: ${report.scannedFileCount}`,
     `- Total findings: ${report.summary.totalFindings}`,
     `- Unexplained / open findings: ${report.summary.unexplainedCount}`,
-    `- Generated shader mismatches: ${report.summary.generatedMismatchCount}`,
     `- Dead shader bindings: ${report.summary.deadBindingCount}`,
     `- Unconsumed wire fields: ${report.summary.unconsumedWireCount}`,
     `- Verify reachability: ${report.summary.verifyReachabilityCount}`,
@@ -1777,7 +1705,6 @@ const parseCliArgs = (argv) => {
 
 const hasStrictFailure = (report) =>
   report.summary.unexplainedCount > 0 ||
-  report.summary.generatedMismatchCount > 0 ||
   report.summary.deadBindingCount > 0 ||
   report.summary.unconsumedWireCount > 0 ||
   report.unresolvedPaths.length > 0 ||

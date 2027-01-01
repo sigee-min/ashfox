@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { build } = require('esbuild');
 const { ASSET_CATALOG } = require('./catalog.js');
-const { SDK_TEXT_LOADERS } = require('../../scripts/shared/sdkLibrary');
+const { sdkShaders } = require('../../scripts/shared/sdkLibrary');
 const { applyRenderedThumbnails, buildEntryRecord } = require('./build/catalog');
 const { compileAllAssets } = require('./build/compile');
 const { renderBuildTimeThumbs } = require('./build/thumbs');
@@ -23,7 +23,7 @@ const bundleScript = async (entryFile, outfile) => {
     format: 'iife',
     platform: 'browser',
     target: 'es2022',
-    loader: SDK_TEXT_LOADERS,
+    plugins: [sdkShaders],
   });
   return true;
 };

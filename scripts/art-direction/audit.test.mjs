@@ -36,21 +36,9 @@ const CASES = [
     1,
   ],
   [
-    'generated shader mismatch',
-    {
-      'packages/library/sdk/shader-core/aerial.core.glsl': 'float x = 0.5;\n',
-      'packages/library/sdk/three/adapters/v185/shaders/worldAerial.glsl':
-        '// @ashfox:generated-start aerial\n// Generated from packages/library/sdk/shader-core/aerial.core.glsl (glsl); do not edit.\nfloat x = 0.99;\n// @ashfox:generated-end aerial\n',
-    },
-    (r) =>
-      r.findings.some((f) => f.provenance === 'generated_shader' && f.disposition === 'fix_drift'),
-    1,
-  ],
-  [
     'GLSL plain dead binding',
     {
-      'packages/library/sdk/three/adapters/v185/shaders/effect.vert.glsl':
-        'uniform sampler2D uKeys;\n',
+      'packages/library/sdk/three/adapters/v185/shaders/a.glsl': 'uniform sampler2D uKeys;\n',
     },
     (r) => r.summary.deadBindingCount === 1 && r.findings.some((f) => f.symbol === 'uKeys'),
     1,
@@ -58,7 +46,7 @@ const CASES = [
   [
     'GLSL highp dead binding',
     {
-      'packages/library/sdk/three/adapters/v185/shaders/effect.vert.glsl':
+      'packages/library/sdk/three/adapters/v185/shaders/a.glsl':
         '/* c */\nuniform highp sampler2D uKeys;\n',
     },
     (r) =>
@@ -301,7 +289,6 @@ test('foldExpr respects parentheses, Rust typed arithmetic and refuses unknown o
 test('repo audit is deterministic and keeps workstream buckets consistent', () => {
   const first = auditArtDirection();
   assert.equal(JSON.stringify(first), JSON.stringify(auditArtDirection()));
-  assert.equal(first.summary.generatedMismatchCount, 0);
   assert.equal(first.unresolvedPaths.length, 0);
   assert.equal(first.uncoveredPaths.length, 0);
   assert.equal(first.summary.nonLookCount, 0);

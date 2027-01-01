@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import * as lookWire from '../../../library/sdk/spec/lookWire';
 import { POST_BLOOM } from '../../../library/sdk/spec/post';
 import { resolveLook } from '../../../engine-core/src/compiler/look/resolve';
 import { presetSchemas } from '../../../engine-core/src/project/world/presetSchema';
+import { readEmbeddedSource } from '../../../engine-core/src/sdk/library';
 import * as browser from '../../../engine-core/tests/support/chromeHarness';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 
-const read = (p: string) => fs.readFileSync(path.resolve(__dirname, '../../../..', p), 'utf8');
-const postGlsl = read('packages/library/sdk/three/adapters/v185/shaders/post.glsl');
+const postGlsl = readEmbeddedSource('three/adapters/v185/shaders/post.glsl');
 // Real Chrome WebGL2 table-driven probe: neutral AgX shoulder, determinism, and bloom separation.
 const BROWSER_PROBE = `
 import * as THREE from 'three';
@@ -138,7 +136,7 @@ registerTest(
   browser
     .runBrowserModule<{ comp: number[][]; bloom: number[][]; glErr: number }>(BROWSER_PROBE, {
       postGlsl,
-      dda: read('packages/library/sdk/three/adapters/v185/shaders/voxelDda.glsl'),
+      dda: readEmbeddedSource('three/adapters/v185/shaders/voxelDda.glsl'),
     })
     .then(({ comp, bloom: [bL, bW, bS, split], glErr }) => {
       const [z, , mid, , , , detA, detB, lin1, lin2] = comp;

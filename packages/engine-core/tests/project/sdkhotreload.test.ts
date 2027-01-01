@@ -302,7 +302,6 @@ const buildClientBundle = (sdkSource: string): string =>
     write: false,
     format: 'iife',
     platform: 'browser',
-    loader: { '.glsl': 'text' },
   }).outputFiles[0]!.text;
 
 const run = async (): Promise<void> => {

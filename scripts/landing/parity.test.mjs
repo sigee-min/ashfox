@@ -6,20 +6,20 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { buildSync } = require('esbuild');
+const { build } = require('esbuild');
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
+const { sdkShaders } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
 const src = (rel) => JSON.stringify(path.join(repoRoot, rel));
 
 const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-parity-test-'));
 try {
-  const viewer = buildSync({
+  const viewer = await build({
     entryPoints: ['scripts/landing/viewer.js'],
     absWorkingDir: repoRoot,
     bundle: true,
     write: false,
     metafile: true,
-    loader: SDK_TEXT_LOADERS,
+    plugins: [sdkShaders],
   });
   for (const { inputs } of Object.values(viewer.metafile.outputs)) {
     for (const [file, { bytesInOutput }] of Object.entries(inputs)) {
@@ -40,7 +40,7 @@ try {
     assert.doesNotMatch(viewer.outputFiles[0].text, new RegExp(id.replaceAll('_', '[-_]'), 'iu'));
   }
   const outfile = path.join(tempDir, 'parity.bundle.mjs');
-  buildSync({
+  await build({
     stdin: {
       contents: `
         import * as THREE from 'three';
@@ -62,7 +62,7 @@ try {
     platform: 'node',
     target: 'node24',
     absWorkingDir: repoRoot,
-    loader: SDK_TEXT_LOADERS,
+    plugins: [sdkShaders],
     logLevel: 'error',
   });
   const P = await import(pathToFileURL(outfile).href);

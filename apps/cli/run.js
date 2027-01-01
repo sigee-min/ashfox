@@ -129,21 +129,13 @@ const runWorkerTestFile = (file) =>
     }
   });
 
-const runChildWorker = () => {
+const runChildWorker = async () => {
   process.chdir(__dirname);
   register();
   const { commandGlobals, observerBundle, threeTranscoderFiles } = require('./build');
   Object.assign(globalThis, commandGlobals());
   globalThis.ASHFOX_LOAD_THREE_TRANSCODER = threeTranscoderFiles;
-  let browser;
-  Object.defineProperty(globalThis, 'ASHFOX_OBSERVER_BUNDLE', {
-    configurable: true,
-    enumerable: true,
-    get: () => (browser ??= observerBundle()),
-    set: (value) => {
-      browser = value;
-    },
-  });
+  globalThis.ASHFOX_OBSERVER_BUNDLE = await observerBundle();
   serve(runWorkerTestFile);
 };
 
@@ -177,11 +169,11 @@ const createPoolWorker = (state, compileCacheDir) => {
   return monitor(child, state, flush);
 };
 
-const ensureCli = () => {
+const ensureCli = async () => {
   const exists = fs.existsSync(path.join(__dirname, 'dist/ashfox.cjs'));
   if (process.env.ASHFOX_CLI_REQUIRED === '0') return;
   if (process.env.ASHFOX_CLI_REQUIRED === '1' && !exists) throw new Error('Missing CLI artifact');
-  if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !exists) require('./build').buildCli();
+  if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !exists) await require('./build').buildCli();
 };
 
 const main = async () => {
@@ -213,7 +205,7 @@ const main = async () => {
     process.stdout.write(`${JSON.stringify(relative)}\n`);
     return;
   }
-  ensureCli();
+  await ensureCli();
   const compileCacheDir =
     process.env.NODE_COMPILE_CACHE || path.join(os.tmpdir(), 'ashfox-v8-compile-cache');
   if (tests.length > 0) {

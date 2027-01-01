@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { enableCompileCache } = require('node:module');
 const { transform, transformSync } = require('esbuild');
-const { SDK_TEXT_EXTENSIONS, loadPublishedLibraryBundle } = require('../shared/sdkLibrary');
+const { registerSdkTextExtensions } = require('../shared/sdkLibrary');
 
 const REGISTERED_FLAG = Symbol.for('ashfox.tsRegister.installed');
 
@@ -83,21 +83,9 @@ const register = () => {
   };
   extensions['.ts'] = compileTs;
   extensions['.tsx'] = compileTs;
-  const compileTextAsset = (module, filename) => {
-    module._compile(
-      `module.exports = ${JSON.stringify(fs.readFileSync(filename, 'utf8'))};`,
-      filename,
-    );
-  };
-  for (const ext of SDK_TEXT_EXTENSIONS) {
-    extensions[ext] = compileTextAsset;
-  }
   // Some suites compile structures directly through engine-core.
   require('../../packages/asset-build/src/bundle/voxelModule');
-  if (globalThis.ASHFOX_SDK_LIBRARY === undefined) {
-    const repoRoot = path.resolve(__dirname, '../..');
-    globalThis.ASHFOX_SDK_LIBRARY = loadPublishedLibraryBundle(repoRoot);
-  }
+  registerSdkTextExtensions(path.resolve(__dirname, '../..'));
 };
 
 register();

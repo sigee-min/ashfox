@@ -3,16 +3,16 @@
 /**
  * SDK conformance and generated-block parity gate.
  *
- * Each backend owns its opted-in generated blocks. The shared checks cover
- * portable wire data, required readers and public interfaces. Rendering choices
- * and outputs are independent.
+ * Bevy keeps its generated blocks in the tree. Three.js templates are expanded
+ * when they are read, so the emitted SDK is compared with the kernels instead.
+ * The shared checks cover portable wire data, required readers and public
+ * interfaces. Rendering choices and outputs are independent.
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
 const {
   ENGINES,
-  ENGINE_FILE_EXTENSIONS,
   REPO_ROOT,
   boundTuningKeys,
   checkRustBindings,
@@ -25,13 +25,15 @@ const {
 } = require('./sdkParityBindings');
 const { REQUIRED_INTERFACE_METHODS, checkInterfaceMethods } = require('./sdkParityInterface');
 const { createWorkspaceContext } = require('./workspaceContext');
+const { SHADER_KERNELS } = require('../shared/sdkLibrary');
+const emitter = require('../../packages/library/sdk/shader-core/emit.ts');
 
 const MARKER_PROBE = '@ashfox:generated-';
 const AMBIENT_SPEC_PATH = 'packages/library/sdk/spec/ambient.ts';
 const ENV_START = '// @ashfox:generated-start environment';
 const ENV_END = '// @ashfox:generated-end environment';
 
-const createKernelEmitter = (ctx, emitter, dialect) => {
+const createKernelEmitter = (ctx, dialect) => {
   const cache = new Map();
   return (module) => {
     if (!cache.has(module)) {
@@ -46,40 +48,63 @@ const createKernelEmitter = (ctx, emitter, dialect) => {
   };
 };
 
-const checkGeneratedBlocks = ({ ctx, write, emitter }) => {
+const checkGeneratedBlocks = ({ ctx, write }) => {
   const errors = [];
   const written = [];
   let blockFiles = 0;
-  for (const [engine, { dialect }] of Object.entries(ENGINES)) {
-    if (!dialect) continue;
-    const emit = createKernelEmitter(ctx, emitter, dialect);
-    const files = ctx.listFiles(`packages/library/sdk/${engine}`, {
-      extensions: ENGINE_FILE_EXTENSIONS,
-      ignoredDirs: [],
-    });
-    for (const { abs, rel } of files) {
-      const text = ctx.readSource(abs);
-      if (!text.includes(MARKER_PROBE)) continue;
-      blockFiles += 1;
-      let next;
-      try {
-        next = emitter.spliceGeneratedBlocks(text, emit);
-      } catch (error) {
-        errors.push(`${rel}: ${error.message}`);
-        continue;
-      }
-      if (next === text) continue;
-      if (write) {
-        fs.writeFileSync(abs, next);
-        written.push(rel);
-      } else {
-        errors.push(
-          `${rel}: generated shader-core block drifted; run npm run check:sdk-parity -- --write`,
-        );
-      }
+  const emit = createKernelEmitter(ctx, 'wgsl');
+  const files = ctx.listFiles('packages/library/sdk/bevy', {
+    extensions: ['.wgsl', '.rs'],
+    ignoredDirs: [],
+  });
+  for (const { abs, rel } of files) {
+    const text = ctx.readSource(abs);
+    if (!text.includes(MARKER_PROBE)) continue;
+    blockFiles += 1;
+    let next;
+    try {
+      next = emitter.spliceGeneratedBlocks(text, emit);
+    } catch (error) {
+      errors.push(`${rel}: ${error.message}`);
+      continue;
+    }
+    if (next === text) continue;
+    if (write) {
+      fs.writeFileSync(abs, next);
+      written.push(rel);
+    } else {
+      errors.push(
+        `${rel}: generated shader-core block drifted; run npm run check:sdk-parity -- --write`,
+      );
     }
   }
   return { errors, written, blockFiles };
+};
+
+/** Each block that reached the emitted Three.js SDK must hold exactly its canonical kernel. */
+const checkEmittedShaders = (ctx, files) => {
+  const errors = [];
+  const emit = createKernelEmitter(ctx, 'glsl');
+  const sdk = files.find((file) => file.fileName === 'ashfox-three.ts')?.content ?? '';
+  for (const [name, modules] of Object.entries(SHADER_KERNELS)) {
+    const symbol = `__ashfoxShader_${name.replace(/[^A-Za-z0-9]+/gu, '_')}`;
+    const payload = new RegExp(`^const ${symbol} = (".*");$`, 'mu').exec(sdk);
+    const text = payload ? JSON.parse(payload[1]) : '';
+    let cursor = 0;
+    for (const module of modules.split(' ')) {
+      const marker = `// @ashfox:generated-start ${module}\n`;
+      const start = text.indexOf(marker, cursor);
+      const end = text.indexOf(`\n// @ashfox:generated-end ${module}\n`, start);
+      const body = text.slice(start + marker.length, end);
+      let fault;
+      if (start < 0 || end < 0) fault = 'is missing';
+      else if (!body.trim()) fault = 'is empty';
+      else if (body !== emit(module)) fault = 'differs from its kernel';
+      if (fault) errors.push(`three: emitted ${name} block '${module}' ${fault}`);
+      else cursor = end;
+    }
+  }
+  return errors;
 };
 
 const checkSpecContract = ({ ctx, contract, read, output }) => {
@@ -153,14 +178,13 @@ const runSdkParity = (options = {}) => {
   const root = options.root ?? REPO_ROOT;
   const ctx = options.ctx ?? createWorkspaceContext(root);
   const envBlock = checkGeneratedEnvironment({ root, write: options.write === true });
-  const emitter =
-    options.emitter ?? require(path.join(REPO_ROOT, 'packages/library/sdk/shader-core/emit.ts'));
   const contract = options.contract ?? loadSpecContract();
-  const blocks = checkGeneratedBlocks({ ctx, write: options.write === true, emitter });
+  const blocks = checkGeneratedBlocks({ ctx, write: options.write === true });
   const requiredInterface =
     options.requiredInterface ?? (root === REPO_ROOT ? REQUIRED_INTERFACE_METHODS : {});
   const output = emittedSdkOutputs(root);
   if (root === REPO_ROOT) {
+    output.errors.push(...checkEmittedShaders(ctx, output.files.three));
     const vectors = require('../../packages/library/sdk/spec/regionalVectors.json');
     if (JSON.stringify(vectors.light) !== JSON.stringify(lightVectors(contract))) {
       output.errors.push('bevy: spec lightBake and lightTint regional vectors drifted');
@@ -206,10 +230,10 @@ const main = () => {
     return;
   }
   process.stdout.write(
-    `sdk-parity: ok (${result.blockFiles} generated-block files, ${ms.toFixed(0)}ms)\n`,
+    `sdk-parity: ok (${result.blockFiles} generated-block files, ${Object.keys(SHADER_KERNELS).length} emitted shaders, ${ms.toFixed(0)}ms)\n`,
   );
 };
 
 if (require.main === module) main();
 
-module.exports = Object.freeze({ runSdkParity, REQUIRED_INTERFACE_METHODS });
+module.exports = Object.freeze({ runSdkParity, checkEmittedShaders, REQUIRED_INTERFACE_METHODS });

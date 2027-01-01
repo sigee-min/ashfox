@@ -1,4 +1,4 @@
-import { buildSync } from 'esbuild';
+import { build } from 'esbuild';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createRequire } from 'node:module';
@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 require('../tests/tsRegister.js');
+const { sdkShaders } = require('../shared/sdkLibrary.js');
 const { acquireGlbBuffer } = require('../../packages/render-core/src/glbBuffers.ts');
 const sharedChrome = globalThis.__ashfoxSiteChrome;
 const {
@@ -132,11 +133,11 @@ try {
         write: false,
         format: 'iife',
         platform: 'browser',
-        loader: { '.glsl': 'text' },
+        plugins: [sdkShaders],
       };
       await p.navigate(`http://127.0.0.1:${srv.address().port}/`);
       return (
-        await p.evaluate(buildSync(bundle).outputFiles[0].text),
+        await p.evaluate((await build(bundle)).outputFiles[0].text),
         p.evaluate('globalThis.__r()')
       );
     });

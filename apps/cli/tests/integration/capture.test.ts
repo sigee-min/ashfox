@@ -10,7 +10,7 @@ import {
 } from '@ashfox/engine-core';
 import { encodeTransportJson } from '@ashfox/internal-contracts';
 import { captureStudio, DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
-import { build as esbuild, type BuildOptions } from 'esbuild';
+import { build as esbuild, type Plugin } from 'esbuild';
 import { CHROME_COMMAND_TIMEOUT_SECONDS, ChromeRenderer } from '../../src/observe/chrome';
 import { projectStructurePayload } from '@ashfox/render-core/build';
 import { renderMedia } from '../../src/observe/operations';
@@ -26,8 +26,8 @@ import { REPO_ROOT, SHOWCASE_ROOT, assertPng, runCliAsync, spawnCli } from './su
 import { inlineBoxSource, testStudioLooks } from './support/studiocapture';
 import { testWorldHarbor } from './support/worldharbor';
 
-const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary') as {
-  readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
+const { sdkShaders } = require('../../../../scripts/shared/sdkLibrary') as {
+  readonly sdkShaders: Plugin;
 };
 const showcase = (rel: string) => path.join(SHOWCASE_ROOT, 'assets', rel);
 const heron = showcase('models/tideline_heron.ashfox');
@@ -44,7 +44,7 @@ const bundleInline = async (contents: string, globalName?: string): Promise<stri
       platform: 'browser',
       format: 'iife',
       ...(globalName ? { globalName } : {}),
-      loader: SDK_TEXT_LOADERS,
+      plugins: [sdkShaders],
       write: false,
     })
   ).outputFiles[0]!.text;

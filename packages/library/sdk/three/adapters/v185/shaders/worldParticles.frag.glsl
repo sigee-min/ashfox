@@ -20,29 +20,8 @@ varying vec3 vWaterView;
 #include <fog_pars_fragment>
 
 // @ashfox:generated-start particleIds
-// Generated from packages/library/sdk/shader-core/particleIds.core.glsl (glsl); do not edit.
-const int ASHFOX_EMITTER_POINT = 0;
-const int ASHFOX_EMITTER_BOX = 1;
-const int ASHFOX_EMITTER_SURFACE = 2;
-const int ASHFOX_SPRITE_PUFF = 0;
-const int ASHFOX_SPRITE_VOXEL_CUBE = 1;
-const int ASHFOX_SPRITE_CROSS_CARD = 2;
-const int ASHFOX_SPRITE_SHARD = 3;
-
-// Emitter shapes are packed as exact integer values in the origin texel.
-bool ashfoxParticlePoint(float shape) {
-  return int(shape) == ASHFOX_EMITTER_POINT;
-}
 // @ashfox:generated-end particleIds
 // @ashfox:generated-start particleMask
-// Generated from packages/library/sdk/shader-core/particleMask.core.glsl (glsl); do not edit.
-vec2 ashfoxParticleUv(int spriteId, vec2 p) {
-  return (vec2(0.5) + p * 0.46875 + vec2(0.0, float(spriteId))) * vec2(1.0, 0.25);
-}
-
-float ashfoxParticleGain(bool isAdditive, float emissive, float y) {
-  return isAdditive ? max(emissive, 0.25) : 0.88 + 0.12 * y + emissive;
-}
 // @ashfox:generated-end particleMask
 
 float ashfoxParticleSceneDepthM(vec2 screenUv) {

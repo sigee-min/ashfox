@@ -1,4 +1,4 @@
-import { buildSync } from 'esbuild';
+import { build } from 'esbuild';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -17,6 +17,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 const siteDist = path.join(repoRoot, 'apps/site/dist');
 const siteSrc = path.join(repoRoot, 'apps/site/src');
 require('../tests/tsRegister.js');
+const { sdkShaders } = require('../shared/sdkLibrary.js');
 const sharedChrome = globalThis.__ashfoxSiteChrome;
 const {
   getSharedChrome,
@@ -293,16 +294,16 @@ try {
       return { ok: true, glErr };
     }
     globalThis.__ashfoxRun = run;`;
-  const gpuBundle = buildSync({
+  const gpuBuild = await build({
     stdin: { contents: gpuSrc, loader: 'ts', resolveDir: repoRoot },
     bundle: true,
     write: false,
     format: 'iife',
     platform: 'browser',
-    loader: { '.glsl': 'text' },
-  }).outputFiles[0].text;
+    plugins: [sdkShaders],
+  });
   const gpuRes = await chrome.runPage(
-    [gpuBundle],
+    [gpuBuild.outputFiles[0].text],
     `globalThis.__ashfoxRun(${JSON.stringify(look)})`,
   );
   assert.deepEqual([gpuRes.ok, gpuRes.glErr], [true, 0]);
