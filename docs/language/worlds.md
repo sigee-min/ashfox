@@ -54,6 +54,11 @@ Now change `count`, `spacing` or `seed` and draw again.
 A world needs `seed` and `block`. Each 64 m tile must fit a whole number of 16-block bricks along each side. For example, a 4 m block gives one brick per side and a 2 m block gives two.
 `look` and `audio` take a pack export each. Every block needs its own name.
 
+`water` takes the alias of an imported module of water presets: `import "./bay.ashfox" as bay;`
+with `water = bay;`. The world then takes that whole module, presets and `derive` rules, and nothing
+from the default one. Preset names belong to the module, and it must derive a preset for every body
+of water that does not name one. Other worlds keep the workspace default.
+
 A world that you build or render also states which views it serves. The ground goes on far enough
 that no such view shows where it ends.
 

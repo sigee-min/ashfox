@@ -84,7 +84,8 @@ const BODY_KINDS = {
 } as const;
 
 const waterOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSources) => {
-  const { water } = resolveWorldWaterModule(input.intent.sourcePath, sources.read, sources.scope);
+  const { sourcePath, water: chosen } = input.intent;
+  const { water } = resolveWorldWaterModule(sourcePath, sources.read, sources.scope, chosen);
   const stated = input.water ?? {};
   // A stated speed is a factor on the flow of the preset and on the clock of its waves.
   const speed = stated.flowSpeed ?? 1;
@@ -101,6 +102,13 @@ const waterOf = (input: RegionalInput, plan: RegionalPlan, sources: RegionalSour
     const fill = profiles[column - 4];
     const kind = fill?.body ?? BODY_KINDS[column as keyof typeof BODY_KINDS];
     const preset = fill?.preset ?? water.rules.get(kind)!;
+    if (!preset)
+      return failWorld(
+        sourcePath,
+        chosen?.span ?? input.intent.span,
+        'a water preset that derives ' + kind,
+        'none',
+      );
     const fields = water.presets[preset];
     if (!fields)
       return failWorld(

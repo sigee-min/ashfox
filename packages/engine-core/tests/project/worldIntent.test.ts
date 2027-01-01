@@ -506,6 +506,11 @@ const run = async (): Promise<void> => {
         assert.equal(go(dry, [P, A]).intent?.terrains[1]?.runoff, 'dry');
         continue;
       }
+      if (blk === 'world' && n === 'water') {
+        const own = B.replace('audio = k.audio;', '$& water = a;');
+        assert.equal(go(own, [P, A]).intent?.water?.path, 'alt.ashfox');
+        continue;
+      }
       if (blk === 'terrain' && n === 'water_policy') {
         const own = B.replace('terrain g {', '$& water_policy = declared;');
         assert.equal(go(own, [P, A]).intent?.terrains[0]?.water_policy, 'declared');

@@ -32,7 +32,8 @@ export const collectWorldDependencies = (
     const source = readSource(path);
     if (source === undefined) {
       const message = `"${owner}" needs "${path}", which is missing.`;
-      throw new RegionalFailure({ code: 'world.missing-source', message, span: intent.span });
+      const span = path === intent.water?.path ? intent.water.span : intent.span;
+      throw new RegionalFailure({ code: 'world.missing-source', message, span });
     }
     const entry = path === intent.sourcePath;
     hashes.set(path, sha256Digest(entry ? worldGeometrySource(source) : source));

@@ -22,6 +22,7 @@ import {
   type RegionalInput,
   type RegionalPack,
 } from '../world/regional';
+import { RegionalFailure } from '../world/regional/types';
 import {
   openWorkspace,
   reject,
@@ -89,6 +90,29 @@ function blockIdOf(object: CompiledObject) {
   const { model, entry } = object.product;
   return model.states || model.profile === 'block' ? entry.entryName : undefined;
 }
+/** Fails the build at the place in the world source that an error of the plan names. */
+const refusalAt =
+  (entryPath: string, originOf: ReturnType<typeof resolveWorldIntent>['originOf']) =>
+  ({ code, message, span }: RegionalError): never => {
+    const origin = originOf?.(span);
+    const file = origin?.path ?? entryPath;
+    const location = sourceLocation(file, span);
+    if (origin) message = `[${origin.label}] ${message}`;
+    throw new SourceFailureError([{ code, message, file, location }]);
+  };
+
+const dependenciesOf = (
+  input: Parameters<typeof collectWorldDependencies>[0],
+  refuse: (error: RegionalError) => never,
+) => {
+  try {
+    return collectWorldDependencies(input);
+  } catch (error) {
+    if (error instanceof RegionalFailure) return refuse(error.detail);
+    throw error;
+  }
+};
+
 export const readRegionalWorld = (source: RegionalWorldSource) => {
   const { entryPath } = source;
   const workspace = openWorkspace(source);
@@ -121,12 +145,11 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
     },
   );
   const intent = resolved.intent ?? reject(entryPath, resolved.diagnostics);
-  const dependencies = collectWorldDependencies({
-    intent,
-    packs: loaded,
-    packages,
-    readSource: read,
-  });
+  const refuse = refusalAt(entryPath, resolved.originOf);
+  const dependencies = dependenciesOf(
+    { intent, packs: loaded, packages, readSource: read },
+    refuse,
+  );
   const settings = resolveSettings(config.settings, source.settings);
   const input: RegionalInput = {
     water: settings.water,
@@ -145,14 +168,6 @@ export const readRegionalWorld = (source: RegionalWorldSource) => {
         blockId: blockIdOf(object),
       };
     },
-  };
-  /** Fails the build at the place in the world source that an error of the plan names. */
-  const refuse = ({ code, message, span }: RegionalError): never => {
-    const origin = resolved.originOf?.(span);
-    const file = origin?.path ?? entryPath;
-    const location = sourceLocation(file, span);
-    if (origin) message = `[${origin.label}] ${message}`;
-    throw new SourceFailureError([{ code, message, file, location }]);
   };
   const layOut = () => {
     const result = planRegionalWorld(input);
