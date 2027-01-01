@@ -15,6 +15,7 @@ execFileSync(
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { digest } = require('../../../asset-build/src/shared/digest');
+const { encodeUtf8Chunks, sha256Utf8Summary } = require('../../src/provenance/digest');
 const { withBoundedNodeHashGuard, withSha256Hashers } = require('./hashguard');
 
 const samples = ['ashfox-한글-😀-'.repeat(4096), Uint8Array.of(1, 2, 3)];
@@ -36,6 +37,35 @@ assert.throws(() => withSha256Hashers(
   () => digest(samples[0]),
 ), error => error === failure);
 assertBoundedDigests();
+
+const nestedText = text => {
+  const hash = createHash('sha256');
+  const scratch = new Uint8Array(4096);
+  const byteLength = encodeUtf8Chunks(text, scratch, filled => {
+    withSha256Hashers(null, null, () => sha256Utf8Summary('z'.repeat(2000)));
+    hash.update(scratch.subarray(0, filled));
+    return 0;
+  });
+  return { hex: hash.digest('hex'), byteLength };
+};
+const fill = count => 'a'.repeat(count);
+for (const text of [
+  '', 'ashfox', '한글', samples[0], fill(5000),
+  // 63 carried bytes before full three-byte pieces; then the longest piece of 1025 characters.
+  'é' + '한'.repeat(4096), '한'.repeat(1023) + '😀' + '한'.repeat(2048),
+  ...[1022, 1023, 1024, 1025].flatMap(count =>
+    ['😀', '\\ud83d', '\\ude00'].flatMap(edge => [fill(count) + edge, fill(count) + edge + fill(1100)])),
+]) {
+  const expected = {
+    sha256: 'sha256:' + createHash('sha256').update(text, 'utf8').digest('hex'),
+    byteLength: Buffer.byteLength(text),
+  };
+  const node = withBoundedNodeHashGuard(4096, () => sha256Utf8Summary(text));
+  assert.deepEqual(node.result, expected);
+  assert.ok(text ? node.updateCalls >= text.length / 1025 : node.updateCalls === 0);
+  for (const hook of [null, nestedText])
+    assert.deepEqual(withSha256Hashers(null, hook, () => sha256Utf8Summary(text)), expected);
+}
 `,
   ],
   { cwd: __dirname, timeout: 30_000 },
