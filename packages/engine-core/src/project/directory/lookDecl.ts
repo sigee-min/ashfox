@@ -1,5 +1,5 @@
 import { normalizeLookColor, opaqueLookColor } from '../program/syntax/lookFields';
-import { type LookPresetId } from '../../../../../packages/library/sdk/spec/look';
+import type { LookPresetId, ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import type {
   AshfoxBlock,
   AshfoxExpr,
@@ -17,25 +17,6 @@ import type { ProgramToken } from '../program/syntax/lex';
 import type { SourceSpan } from '../source/contract';
 import { SourceInputError } from '../source/failure';
 
-export interface LookCloudsSpec {
-  readonly altitude: number;
-  readonly coverage: number;
-  readonly density?: number;
-  readonly contrast?: number;
-}
-
-export interface LookWeatherSpec {
-  readonly rain: number;
-  readonly wetness: number;
-  readonly puddleLevel: number;
-  readonly rippleRate: number;
-}
-
-export interface LookValleyMistSpec {
-  readonly altitude: number;
-  readonly density: number;
-}
-
 /** `look { preset = ... }` target: a std `presets` design id or an imported user design. */
 export type LookPresetRef =
   | { readonly kind: 'default'; readonly id?: LookPresetId }
@@ -48,7 +29,9 @@ export type LookPresetRef =
     };
 
 /** Authored `look` block: one preset plus overrides (absent = preset value). */
-export interface LookBlockSpec {
+export interface LookBlockSpec extends Partial<
+  Pick<ResolvedLook, 'clouds' | 'valleyMist' | 'weather'>
+> {
   readonly preset: LookPresetRef;
   /** `preset` value span (unit header when `look` is omitted), for resolution diagnostics. */
   readonly span: SourceSpan;
@@ -57,9 +40,6 @@ export interface LookBlockSpec {
   readonly fogColor?: string;
   readonly fogDensity?: number;
   readonly fogHeightFalloff?: number;
-  readonly clouds?: LookCloudsSpec;
-  readonly valleyMist?: LookValleyMistSpec;
-  readonly weather?: LookWeatherSpec;
 }
 
 /** Look preset reference before a unit's imports bind a design alias to its module. */
@@ -191,13 +171,7 @@ const readLookSubBlocks = (
   const fogBlock = subs.get('fog');
   const mistBlock = subs.get('valley_mist');
   const weatherBlock = subs.get('weather');
-  const out: {
-    clouds?: LookCloudsSpec;
-    fogDensity?: number;
-    fogHeightFalloff?: number;
-    valleyMist?: LookValleyMistSpec;
-    weather?: LookWeatherSpec;
-  } = {};
+  const out: { -readonly [K in keyof LookBlockSpec]?: LookBlockSpec[K] } = {};
   if (cloudsBlock) {
     const { exprs: ce } = collectLookProps(cloudsBlock, file, CLOUDS_KEYS, fail);
     out.clouds = {

@@ -245,7 +245,10 @@ export const readResolvedLook = (value: unknown): ResolvedLook => {
 };
 
 /** Typed `atmosphere` record of a world scene. */
-export interface WorldAtmosphereWire {
+export interface WorldAtmosphereWire extends Pick<
+  ResolvedLook,
+  'clouds' | 'valleyMist' | 'weather'
+> {
   readonly planet: PlanetProfile;
   readonly preset: string;
   readonly sunElevationDeg: number;
@@ -259,19 +262,6 @@ export interface WorldAtmosphereWire {
   readonly fogColor: string;
   readonly fogDensity: number;
   readonly fogHeightFalloff: number;
-  readonly clouds: {
-    readonly altitude: number;
-    readonly coverage: number;
-    readonly density?: number;
-    readonly contrast?: number;
-  };
-  readonly valleyMist?: { readonly altitude: number; readonly density: number };
-  readonly weather?: {
-    readonly rain: number;
-    readonly wetness: number;
-    readonly puddleLevel: number;
-    readonly rippleRate: number;
-  };
   /** Sky-dome alpenglow strength. */
   readonly alpenglow: number;
   /** Sky-dome Mie sun-halo strength. */

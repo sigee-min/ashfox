@@ -7,7 +7,7 @@ import type { Run, TerrainField } from './volume';
 import type { AshfoxSettings } from '../../../settings';
 import type { CompiledModel } from '../../../model/compiled';
 import type { SourceSpan } from '../../../project/source/contract';
-import type { LookWeatherSpec } from '../../../project/directory/lookDecl';
+import type { LookBlockSpec } from '../../../project/directory/lookDecl';
 import type {
   WorldActorBehaviour,
   WorldAmbienceRule,
@@ -298,12 +298,11 @@ export interface TileContent {
 
 export interface RegionalPlan {
   /** Weather and ambience apply to every contributor with their full combined weight. */
-  readonly field: TerrainField & {
-    /** Of the look, as written there. */
-    readonly weather?: LookWeatherSpec;
-    /** The rules of the world audio, as written there. */
-    readonly ambience: readonly WorldAmbienceRule[];
-  };
+  readonly field: TerrainField &
+    Pick<LookBlockSpec, 'weather'> & {
+      /** The rules of the world audio, as written there. */
+      readonly ambience: readonly WorldAmbienceRule[];
+    };
   readonly seed: number;
   readonly terrain: RegionTerrainSpec;
   readonly summary: CatchmentSummary;

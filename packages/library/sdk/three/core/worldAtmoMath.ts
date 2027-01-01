@@ -1,4 +1,4 @@
-import type { StagePhotometry } from '../../spec/look';
+import type { ResolvedLook, StagePhotometry } from '../../spec/look';
 import { readLookHex } from '../../spec/lookWire';
 import {
   INSPECTION_PLANET,
@@ -12,7 +12,8 @@ import type { AshfoxWorldTimeStage } from './worldTypes';
 const CLEAR_DAY_REF_ELEVATION_DEG = 48;
 type Vec3Mut = { x: number; y: number; z: number };
 
-export interface ResolvedWorldAtmoStage extends AshfoxWorldTimeStage {
+export interface ResolvedWorldAtmoStage
+  extends AshfoxWorldTimeStage, Pick<ResolvedLook, 'weather'> {
   readonly planet: PlanetProfile;
   readonly cloudCoverage: number;
   readonly cloudAltitude: number;
@@ -23,12 +24,6 @@ export interface ResolvedWorldAtmoStage extends AshfoxWorldTimeStage {
   readonly fogHeightFalloff: number;
   readonly valleyMistAltitude: number;
   readonly valleyMistDensity: number;
-  readonly weather?: {
-    readonly rain: number;
-    readonly wetness: number;
-    readonly puddleLevel: number;
-    readonly rippleRate: number;
-  };
 }
 
 export interface ComputedWorldSunParams {
