@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 
 import type { Phase2AreaLightInput, Phase2ProducerBundle } from './temporalCamera/frame/contracts';
-import type { SkyBounce } from './worldAtmo';
+import type { SkyBounce } from './worldAtmoStage';
 import type { createWorldLighting } from './worldLights';
 import { applyWaterRayUniforms } from './worldWater';
 

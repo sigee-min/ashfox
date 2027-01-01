@@ -1,4 +1,4 @@
-import { createAerialUniforms } from './worldAtmo';
+import { createAerialUniforms } from './worldAtmoUniforms';
 import * as THREE from 'three';
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
 import { STOCK_QUALITY, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
