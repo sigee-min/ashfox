@@ -51,16 +51,15 @@ export const indexLightEnclosures = (grid: StructureGrid) => {
   zones.sort((a, b) => frameBoxVolume(a.box) - frameBoxVolume(b.box));
   for (const zone of zones) {
     const { from, to } = zone.box;
-    bins.add({ minX: from[0], maxX: to[0], minZ: from[2], maxZ: to[2] }, zone);
+    bins.add(from, to, zone);
   }
   return ([x, y, z]: Vec3): FrameBox | undefined => {
-    const zone = bins.at(x, z)?.find(
-      ({
-        value: {
-          box: { from, to },
-        },
-      }) => x >= from[0] && x <= to[0] && y >= from[1] && y <= to[1] && z >= from[2] && z <= to[2],
-    )?.value;
+    const zone = bins
+      .at(x, z)
+      ?.find(
+        ({ box: { from, to } }) =>
+          x >= from[0] && x <= to[0] && y >= from[1] && y <= to[1] && z >= from[2] && z <= to[2],
+      );
     return zone && !zone.enclosed ? undefined : (zone?.box ?? shell);
   };
 };
