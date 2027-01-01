@@ -7,17 +7,13 @@ import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuil
 import { readSpatial } from '../../../library/sdk/spec/spatial';
 import { readRegionalIndex, REGIONAL_INDEX_FILE } from '../../../library/sdk/spec/regionalIndex';
 import { parseGlb, decodePrimitive } from '../support/glb';
-import {
-  openWorld,
-  regionalSource,
-  STREETS,
-  COAST_TERRAIN,
-} from '../../../sdk/tests/support/regionalworld';
+import { regionalSource, STREETS, COAST_TERRAIN } from '../../../sdk/tests/support/regionalworld';
 import { registerTest } from '../support/pending';
 import {
   COMPACT,
   KIT,
   deliveryWorld,
+  slopeHalls,
   tileSection,
 } from '../../../sdk/tests/support/regionaldelivery';
 import { inParts } from '../../../sdk/tests/support/regionalparts';
@@ -46,26 +42,7 @@ registerTest(
       await publish(`volume quay__channel { ${volume} low = (-2b, 2b, -8b); high = (2b, 11b, 8b);
       axis_x = [0b, 0b]; axis_z = [6b, -6b]; floor = [2b, 3b]; }`),
     );
-    // Two houses on a slope. The course below their floors ends at ticks 19 and 16.
-    const { files } = await worldGenerationFiles(
-      openWorld({
-        'a/w.ashfox': COMPACT.replace('count = 1', 'count = 2').replace(/populate lamps[^}]+}/, ''),
-        'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground;
-        export terrain coast { base = 20m; relief = 28m; sea = 0m; top = ground.GrassTopSurface;
-          rock = ground.AlpineRockSurface; rock_slope = 0.5; soil = ground.DirtSurface; soil_depth = 1m; }
-        export surface gravel { layer a { block = ground.BeachSandSurface; weight = 1; } }
-        export structure hall = "./house.ashfox" { plinth = 6b; foundation = gravel; vines = []; } ${STREETS} }`,
-        'a/house.ashfox': `ashfox 1 structure house { import "std/structure/block/solids" as s;
-        import "std/structure/block/shapes" as shapes; size = (7b,7b,7b); origin_y = -1b;
-        palette { p = s.block_oak_planks; door = shapes.block_oak_door(facing = south, half = lower, hinge = left, open = false); }
-        box { from = (0b,-1b,0b); to = (6b,-1b,6b); block = p; }
-        floor ground { at = 0b; height = 5b;
-          room hall { from = (0b,0b); size = (7b,7b); kind = hall; wall = p; floor = p; ceiling = p; interior { dna { arch = rustic; } } }
-          facade hall.south { door { at = center; size = (1b,2b); block = door; hinge = left; } } }
-        anchor gate : std.entry { at = (3b,1b,6b); normal = south; } }`,
-      }),
-      { jobs: 1 },
-    );
+    const { files } = await worldGenerationFiles(slopeHalls(), { jobs: 1 });
     const read = (name: string) => Buffer.from(files.find((f) => f.path.endsWith(name))!.bytes);
     const { header, tiles } = readRegionalIndex(read(REGIONAL_INDEX_FILE).toString());
     const tile = [...tiles.values()].find((t) => !t.level && t.x === 0 && t.z === -1)!;
