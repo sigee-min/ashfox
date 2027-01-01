@@ -40,6 +40,8 @@ pub(super) struct Draw {
     pub crossed: bool,
     /// Where a terrain page with plants holds how far they stand, and the value it holds.
     kept: Option<(u32, f32)>,
+    /// Plant quads of the terrain span, which its shadow caster does not draw.
+    plants: u32,
     shore: u32,
     end: usize,
     address: u32,
@@ -48,6 +50,11 @@ pub(super) struct Draw {
     shell: Option<[Aabb; 2]>,
 }
 impl Draw {
+    /// Quads the mesh of a group is sized for. Ground casters keep the size of the whole terrain
+    /// span: Bevy draws once for each mesh, and bricks of ground alone would scatter over many.
+    pub fn mesh_quads(&self, group: usize) -> u32 {
+        self.counts[group] + if group == CASTERS { self.plants } else { 0 }
+    }
     pub(super) fn bounds(&self, group: usize) -> Option<Aabb> {
         self.shell
             .as_ref()?
@@ -290,6 +297,7 @@ impl Arena {
             .iter()
             .position(|q| q[0] >> 30 != 3 && crossed(palette.faces()[(q[1] >> 21) as usize].uv))
             .map_or(0, |first| ends[5] - first as u32);
+        draw.plants = plants;
         draw.kept = (ground && plants > 0).then_some(((at + HEADER - 5) as u32, 1.));
         let (mut ends, order) = ranges((brick, quads, ends), rows);
         if draw.crossed {

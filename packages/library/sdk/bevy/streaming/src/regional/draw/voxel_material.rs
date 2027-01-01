@@ -360,8 +360,7 @@ impl Buckets {
             super::spawn::place(at, world.resource(), anchor).ok_or(Error::Coordinate)?;
         transform.scale = Vec3::splat(meters as f32);
         let min = Vec3::new(if sx { -16. } else { 0. }, 0., if sz { -16. } else { 0. });
-        let count = draw.counts[group];
-        let bucket = self.select(world, count);
+        let bucket = self.select(world, draw.mesh_quads(group));
         let id = world
             .spawn((
                 cell,
@@ -404,7 +403,7 @@ impl Buckets {
         shown: bool,
     ) {
         let count = draw.counts[group];
-        let bucket = self.select(world, count);
+        let bucket = self.select(world, draw.mesh_quads(group));
         let mut row = world.entity_mut(entity);
         if group == 0 {
             row.get_mut::<FacePlane>().unwrap().crossed = draw.crossed;
