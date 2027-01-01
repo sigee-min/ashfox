@@ -226,6 +226,9 @@ pub(crate) struct OpenWorld {
     pub(crate) stream: RegionalStream,
     pub(crate) prospective: Option<Eye>,
     pub(crate) reach: u32,
+    /// Every eye of the last step.
+    #[cfg(feature = "render")]
+    views: Vec<Eye>,
     /// The eye of the last step, in blocks.
     pub(crate) eye: DVec3,
     pub(crate) tiles: HashMap<TileKey, RegionalTile>,
@@ -311,6 +314,8 @@ impl OpenWorld {
             look,
             stream: RegionalStream::new(generation.index.clone(), config.budget),
             prospective: None,
+            #[cfg(feature = "render")]
+            views: Vec::new(),
             reach: 0,
             eye: DVec3::ZERO,
             tiles: HashMap::new(),
@@ -322,6 +327,19 @@ impl OpenWorld {
             since,
             stall: super::plugin::Stall::new(config.timeout),
         }
+    }
+
+    /// How far the plants of a finest tile stand: none as its page gives way.
+    #[cfg(feature = "render")]
+    pub(crate) fn plants_kept(&self, tile: TileKey) -> f32 {
+        let header = &self.index.header;
+        let slack = self.views.iter().map(|view| {
+            let eye = [view.at.x, view.at.z];
+            self.stream
+                .fine_slack(tile, eye, self.reach, |t| view.way_scale(header, t))
+        });
+        // A page is 16 blocks: the plants shrink over the last one before theirs goes.
+        (slack.fold(0., f64::max) / 16.).min(1.) as f32
     }
 
     /// A query-only host can publish its first collision cover without a view.
@@ -621,6 +639,8 @@ impl OpenWorld {
             }
         }
         self.reach = by.reach;
+        #[cfg(feature = "render")]
+        self.views.clone_from(&by.eyes);
         self.stream.query_only = !by.draw;
         self.stream.projected = by.draw
             && by

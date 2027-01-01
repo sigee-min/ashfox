@@ -4,6 +4,9 @@
 import bevy_render::globals::Globals;
 @if(ASHFOX_GROUND && MAY_DISCARD && !PREPASS_PIPELINE)
 import bevy_pbr::render::mesh_view_bindings::globals;
+// The view the clip transform already binds, in the prepass as well.
+@if(ASHFOX_GROUND && MAY_DISCARD)
+import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::{mesh_bindings::mesh, mesh_functions, view_transformations::position_world_to_clip};
 @if(PREPASS_PIPELINE)
 import bevy_pbr::prepass::io::VertexOutput;
@@ -14,8 +17,6 @@ import bevy_pbr::render::forward_io::VertexOutput;
 @group(0) @binding(1) var<uniform> globals: Globals;
 @if(ASHFOX_GROUND && MAY_DISCARD)
 @group(3) @binding(110) var<uniform> wind: f32;
-@if(ASHFOX_SUN && MAY_DISCARD)
-@group(1) @binding(0) var<uniform> near_cascade: u32;
 @if(ASHFOX_GROUND && MAY_DISCARD)
 @group(3) @binding(111) var<uniform> plant_bounds: array<vec4<f32>,255>;
 
@@ -28,6 +29,15 @@ fn unpack_rank(rank: u32, table: u32) -> f32 {
 fn turn(p: vec3<f32>, yaw: u32) -> vec3<f32> {
     let q = select(p, vec3<f32>(-p.z,p.y,p.x), (yaw & 1u) != 0u);
     return select(q, vec3<f32>(-q.x,q.y,-q.z), yaw >= 2u);
+}
+
+// One integer mix of the world cell, shared with the other renderer.
+@if(ASHFOX_GROUND && MAY_DISCARD)
+fn plant_hash(c: vec3<u32>) -> u32 {
+    var h = (c.x * 0x8da6b343u) ^ (c.y * 0xd8163841u) ^ (c.z * 0xcb1ab31fu);
+    h = (h ^ (h >> 16u)) * 0x7feb352du;
+    h = (h ^ (h >> 15u)) * 0x846ca68bu;
+    return h ^ (h >> 16u);
 }
 
 fn voxel_tint(sample: u32) -> vec3<f32> {
@@ -114,32 +124,57 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     var prior = local;
     @if(ASHFOX_GROUND && MAY_DISCARD)
     var plant_uv = vec2<f32>(0.);
+    // The block top the plant stands on.
+    @if(ASHFOX_GROUND && MAY_DISCARD)
+    var stand = 0.;
     @if(ASHFOX_GROUND && MAY_DISCARD)
     let crossed = (material & 16384u) != 0u;
     @if(ASHFOX_GROUND && !MAY_DISCARD)
     const crossed = false;
     @if(ASHFOX_GROUND && MAY_DISCARD) {
         if crossed {
-            let root = vec2<f32>(low.xz >> vec2<u32>(6u)) + 0.5;
-            let dir = vec2<f32>(1.,select(-1.,1.,axis == 0u));
+            let cell = vec3<i32>(vec3<u32>(pages[table-4u], pages[table-3u], pages[table-2u])) * 16
+                + vec3<i32>(low >> vec3<u32>(6u));
+            let h = plant_hash(vec3<u32>(cell));
+            let g = plant_hash(vec3<u32>(cell) + 1u);
+            let bytes = vec4<f32>((vec4<u32>(g) >> vec4<u32>(0u,8u,16u,24u)) & vec4<u32>(255u)) / 255.;
+            // Any angle of the whole turn is equally likely.
+            let turned = f32(h & 1023u) * (6.2831853 / 1024.);
+            let width = 0.72 + 0.04 * bytes.x;
+            // The shift takes what the turned planes leave of the cell.
+            let reach = max(abs(cos(turned + 0.7853982)), abs(sin(turned + 0.7853982))) * width * 0.5;
+            let sway_max = vec2<f32>(0.09,0.035);
+            let room = vec2<f32>(0.5 - reach);
+            // The square root moves most shifts toward the ends of the room.
+            let pull = bytes.yz * 2. - 1.;
+            let shift = sign(pull) * sqrt(abs(pull)) * room;
+            let root = vec2<f32>(low.xz >> vec2<u32>(6u)) + 0.5 + shift;
+            let angle = turned + select(-0.7853982,0.7853982,axis == 0u);
+            let dir = vec2<f32>(cos(angle),sin(angle));
             let bounds = plant_bounds[material & 255u];
-            let height = select(0.,1.-bounds.y,corner >= 2u);
+            let v = select(0.,1.-bounds.y,corner >= 2u);
             let along_u = select(bounds.x,bounds.z,corner == 1u || corner == 2u);
-            plant_uv = vec2<f32>(along_u,1.-height);
-            let y = f32(low.y >> 6u) + height;
-            tangent = normalize(vec3<f32>(dir.x,0.,dir.y));
-            normal = cross(tangent,vec3<f32>(0.,1.,0.));
-            let phase = f32(material >> 16u) / 2048. + dot(root,vec2<f32>(0.53,0.37));
+            plant_uv = vec2<f32>(along_u,1.-v);
+            let model = mesh_functions::get_world_from_local(instance);
+            // The column seed only spreads where each tuft ends, before its page gives way.
+            let kept = smoothstep(0., 0.5 + 0.5 * bytes.w, bitcast<f32>(pages[table - 5u]));
+            let rise = v * min(0.85 + 0.3 * f32((h >> 10u) & 255u) / 255., 1. / max(1. - bounds.y, 0.001));
+            tangent = vec3<f32>(dir.x,0.,dir.y);
+            normal = vec3<f32>(0.,1.,0.);
+            let phase = dot(vec2<f32>(cell.xz) + 0.5,vec2<f32>(0.53,0.37));
             let time = vec2<f32>(globals.time,globals.time-globals.delta_time);
             let wave = 0.65*sin(vec2<f32>(phase)-2.*time)+0.35*sin(vec2<f32>(3.*phase)+3.*time);
-            var strength = clamp(wind,0.,1.);
-            @if(ASHFOX_SUN && MAY_DISCARD) {
-                if near_cascade == 0u { strength = 0.; }
-            }
-            let sway = vec2<f32>(0.09,0.035)*strength*height;
-            let base = root + dir*(along_u-0.5)*0.8;
+            // Where one side has less room than the swing, the whole swing moves inward: the
+            // tip stays in its cell and sways as far as every other.
+            let swing = sway_max*clamp(wind,0.,1.);
+            let lean = max(swing-room-shift,vec2<f32>(0.))-max(swing-room+shift,vec2<f32>(0.));
+            let sway = swing*v*kept;
+            let mirror = select(1.,-1.,(h & 0x40000u) != 0u);
+            let base = root + (dir*(along_u-0.5)*width*mirror + lean*v)*kept;
             let now = base+sway*wave.x;
             let last = base+sway*wave.y;
+            stand = f32(low.y >> 6u);
+            let y = stand + rise*kept;
             local = vec4<f32>(now.x,y,now.y,1.);
             prior = vec4<f32>(last.x,y,last.y,1.);
         }
@@ -194,9 +229,13 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             out.color = vec4<f32>(1. + tint*0.175,0.);
             @if(MAY_DISCARD)
             if crossed {
-                out.color = vec4<f32>(out.uv,0.,0.);
+                // Sky access and baked tint; the layer and the support it stands on.
+                out.color = vec4<f32>(out.uv.x,out.color.rgb);
                 out.uv = plant_uv;
-                out.uv_b.x = -out.uv_b.x;
+                out.uv_b = vec2<f32>(-1.,f32((layer << 8u) | ((material >> 16u) & 255u)));
+                // The block top it stands on and a block's height, where the ground bank is otherwise.
+                @if(!PREPASS_PIPELINE)
+                { out.world_tangent = vec4<f32>(mesh_functions::mesh_position_local_to_world(model,vec4<f32>(local.x,stand,local.z,1.)).y,model[1].y,0.,0.); }
             }
         }
     }

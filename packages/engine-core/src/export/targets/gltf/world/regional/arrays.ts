@@ -147,7 +147,7 @@ function plantBounds(base: Uint8Array, size: number): [number, number, number] {
   ];
 }
 
-function paintPlant({ size, strokes, ramp }: PlantLayer['texture']) {
+function paintPlant({ size, strokes, ramp, petals }: PlantLayer['texture']) {
   const base = new Uint8Array(size * size * 4);
   const mr = new Uint8Array(base.length);
   const normal = new Uint8Array(base.length);
@@ -181,12 +181,17 @@ function paintPlant({ size, strokes, ramp }: PlantLayer['texture']) {
         const at = 4 * (j * size + i);
         base.set(colors[ink]!, at);
         base[at + 3] = 255;
+        // A plant has no metal. That channel marks the petals instead.
+        mr[at + 2] = ink >= petals ? 255 : 0;
       }
   }
   visitNearest(
     size,
     (i) => base[i * 4 + 3] !== 0,
-    (i, nearest) => base.copyWithin(i * 4, nearest * 4, nearest * 4 + 3),
+    (i, nearest) => {
+      base.copyWithin(i * 4, nearest * 4, nearest * 4 + 3);
+      mr[i * 4 + 2] = mr[nearest * 4 + 2]!;
+    },
   );
   return { base, mr, normal };
 }

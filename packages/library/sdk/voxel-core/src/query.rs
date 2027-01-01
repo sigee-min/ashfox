@@ -97,7 +97,34 @@ impl Block<'_> {
         })
     }
 }
+impl Block<'_> {
+    pub(crate) fn plant(&self) -> bool {
+        self.palette
+            .is_some_and(|p| p.crossed(p.state(self.state).unwrap()))
+    }
+    /// The solid boxes that reach the top of the cell: what a plant above stands on.
+    fn tops(&self) -> impl Iterator<Item = Bounds> {
+        let count = if self.mask == 0 { 0 } else { usize::MAX };
+        (0..count)
+            .map_while(|i| self.bounds(i))
+            .filter(|b| b.max[1] == 1.)
+    }
+}
 impl World<'_> {
+    /// Whether `after` still covers all of the top face that `before` offers.
+    pub(crate) fn holds(&self, before: u16, after: u16) -> bool {
+        let block = |id: u16| id.checked_sub(1).map(|i| &self.blocks[i as usize]);
+        block(before).into_iter().flat_map(Block::tops).all(|a| {
+            let shared =
+                |b: &Bounds, i: usize| (a.max[i].min(b.max[i]) - a.min[i].max(b.min[i])).max(0.);
+            let kept: f64 = block(after)
+                .into_iter()
+                .flat_map(Block::tops)
+                .map(|b| shared(&b, 0) * shared(&b, 2))
+                .sum();
+            kept >= shared(&a, 0) * shared(&a, 2) - 1e-9
+        })
+    }
     /// Local solid bounds for exact shape queries in an engine's spatial index.
     pub fn cell_box(&self, cell: Cell, index: usize) -> Result<Option<Bounds>, Error> {
         let Some(i) = self.cell(cell)?.checked_sub(1) else {
@@ -124,12 +151,7 @@ impl World<'_> {
         let b = self.blocks[id as usize - 1];
         // The full selection ray includes passable crossed blocks. A sweep
         // or collision ray still sees only the requested physical masks.
-        if b.mask & mask == 0
-            && !(mask == u32::MAX
-                && bounds.min == bounds.max
-                && b.palette
-                    .is_some_and(|p| p.crossed(p.state(b.state).unwrap())))
-        {
+        if b.mask & mask == 0 && !(mask == u32::MAX && bounds.min == bounds.max && b.plant()) {
             return;
         }
         let mut index = 0;

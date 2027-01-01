@@ -253,14 +253,16 @@ function stageVoxelCover(
 }
 
 function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
-  const groups = new Map<string, { group: THREE.Group; owners: number; release(): void }>();
+  type Entry = ReturnType<VoxelMount['terrain']> & {
+    at: [number, number];
+    owners: number;
+  };
+  const groups = new Map<string, Entry>();
   const shown = new Set<string>();
   const terrain: VoxelMount['terrain'] = (at) => {
-    const key = regionalTileKey(
-      0,
-      Math.floor((at[0] * 16) / tileBlocks),
-      Math.floor((at[2] * 16) / tileBlocks),
-    );
+    const x = Math.floor((at[0] * 16) / tileBlocks),
+      z = Math.floor((at[2] * 16) / tileBlocks),
+      key = regionalTileKey(0, x, z);
     let entry = groups.get(key);
     if (!entry) {
       const group = new THREE.Group();
@@ -268,6 +270,8 @@ function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
       root.add(group);
       entry = {
         group,
+        kept: { value: 1 },
+        at: [x, z],
         owners: 0,
         release() {
           if (--this.owners) return;
@@ -281,7 +285,12 @@ function voxelTerrainGroups(root: THREE.Group, tileBlocks: number) {
     entry.owners++;
     return entry;
   };
-  return { groups, terrain, shown };
+  /** Shrinks each tile's plants as its fine page nears giving way. */
+  const fade = (slack: (x: number, z: number) => number) => {
+    for (const { at, kept } of groups.values())
+      kept.value = Math.min(1, Math.max(0, slack(...at) / 16));
+  };
+  return { groups, terrain, shown, fade };
 }
 
 function voxelPrimary(linked: VoxelView, operations: VoxelOperations, meters: number) {
@@ -349,7 +358,7 @@ async function loadRegionalVoxels(
   initial: () => Set<string>,
   models: FragmentModels,
   publish: (cover: RegionalFragmentCover) => void,
-  wind: VoxelMount['wind'],
+  wind: Pick<VoxelMount['wind'], 'voxelTime' | 'voxelWind'>,
   blocks?: readonly VoxelModelBlock[],
 ) {
   const panes = palette.filter((m) => m.surfaceState === 'glass');
@@ -369,7 +378,7 @@ async function loadRegionalVoxels(
   const buildings = new THREE.Group();
   buildings.visible = false;
   root.add(buildings);
-  const { groups, terrain, shown } = voxelTerrainGroups(root, tileBlocks);
+  const { groups, terrain, shown, fade } = voxelTerrainGroups(root, tileBlocks);
   const select = (keys: Set<string>, pins: ReadonlySet<string>) =>
     voxelCover(residents, keys, sight(), source.index.header, pins);
   let initialPins: ReadonlySet<string> = new Set();
@@ -406,7 +415,8 @@ async function loadRegionalVoxels(
         },
         {
           root: buildings,
-          wind,
+          // A building stands at every level, and so do its plants.
+          wind: { ...wind, voxelKept: { value: 1 } },
           uploads,
           signal: pin,
           shadowOnly: cover.shadowOnly,
@@ -482,6 +492,7 @@ async function loadRegionalVoxels(
       for (const { group } of groups.values()) include(group);
       return batch;
     },
+    fade,
     show(tiles: readonly RegionalTileRecord[]) {
       buildings.visible = true;
       shown.clear();

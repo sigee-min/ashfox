@@ -84,7 +84,7 @@ function plantLayers(
       const { file, texture } = item;
       const binding = records.binding(records.get('surface', { file, id: texture.surface }));
       const { family, porosity } = surfaceOf(catalog, binding);
-      const key = JSON.stringify([family, porosity, texture.ramp, texture.strokes]);
+      const key = JSON.stringify([family, porosity, texture.ramp, texture.strokes, texture.petals]);
       if (!keys.has(key)) {
         keys.set(key, first + tiles.length);
         tiles.push({ family, porosity, texture });

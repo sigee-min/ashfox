@@ -794,6 +794,26 @@ fn regional_vectors_select_and_walk_alike() {
         });
         let found: Vec<_> = found.iter().map(ToString::to_string).collect();
         assert_eq!(json!(found), case["shown"], "{}", case["name"]);
+        // Plants stand exactly while their finest tile is shown by the same rule.
+        for tile in list(&set["tiles"]) {
+            let key: Vec<i32> = tile["key"]
+                .as_str()
+                .unwrap()
+                .split('/')
+                .filter_map(|n| n.parse().ok())
+                .collect();
+            if let [0, x, z] = key[..] {
+                let (key, eye) = (TileKey::new(0, x, z), pair(&case["eye"]).map(|v| v as f64));
+                let pixels = case["pixels"].as_f64().unwrap_or(1.0);
+                let slack = regional_fine_slack(start, node, key, eye, reach, |_| pixels);
+                assert_eq!(
+                    slack > 0.,
+                    found.contains(&key.to_string()),
+                    "{}",
+                    case["name"]
+                );
+            }
+        }
     }
     let (movement, actor) = (&vectors["movement"], &vectors["movement"]["actor"]);
     for case in [list(&movement["ways"]), list(&movement["poses"])].concat() {

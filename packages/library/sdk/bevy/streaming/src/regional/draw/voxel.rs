@@ -27,7 +27,8 @@ fn material(group: usize) -> usize {
     }
 }
 const SHORE: usize = 17 * 17;
-const HEADER: usize = GROUPS * 4 + 1;
+// How far the plants stand, the brick key and the shore offset follow the group rows.
+const HEADER: usize = GROUPS * 4 + 5;
 const FACES: usize = HEADER + 64;
 const SHELL_WORDS: usize = 6 * CELLS / 2;
 
@@ -37,6 +38,10 @@ pub(super) struct Draw {
     /// Index into the arena banks, fixed for the lifetime of this tile.
     pub bank: usize,
     pub crossed: bool,
+    /// Where a terrain page with plants holds how far they stand, and the value it holds.
+    kept: Option<(u32, f32)>,
+    /// Plant quads of the terrain span, which its shadow caster does not draw.
+    plants: u32,
     shore: u32,
     end: usize,
     address: u32,
@@ -45,6 +50,11 @@ pub(super) struct Draw {
     shell: Option<[Aabb; 2]>,
 }
 impl Draw {
+    /// Quads the mesh of a group is sized for. Ground casters keep the size of the whole terrain
+    /// span: Bevy draws once for each mesh, and bricks of ground alone would scatter over many.
+    pub fn mesh_quads(&self, group: usize) -> u32 {
+        self.counts[group] + if group == CASTERS { self.plants } else { 0 }
+    }
     pub(super) fn bounds(&self, group: usize) -> Option<Aabb> {
         self.shell
             .as_ref()?
@@ -65,6 +75,8 @@ fn words(faces: usize, count: usize, ground: bool) -> usize {
 }
 
 const TERRAIN: u32 = 1 << 16;
+/// A terrain layer whose colour a plant takes at its root.
+const SUPPORT: u32 = 1 << 17;
 
 // Only opaque faces can mix arrays within a signed span. Keep a permutation
 // just for that prefix so the very same order addresses the four light samples.
@@ -246,15 +258,21 @@ impl Arena {
             (!ground).then(|| super::voxel_material::shell_bounds((brick, quads, ends), yaw));
         let mut put =
             |i: usize, n: u32| self.scratch[4 * i..4 * i + 4].copy_from_slice(&n.to_le_bytes());
+        for (i, k) in record.key.iter().enumerate() {
+            put(HEADER - 4 + i, *k as u32);
+        }
         put(HEADER - 1, draw.shore);
+        // Plants stand in full until their page is about to give way.
+        put(HEADER - 5, 1f32.to_bits());
         put(HEADER, 0);
         for (i, f) in palette.fractions().iter().enumerate() {
             put(HEADER + 1 + i, f.to_bits())
         }
         draw.crossed = false;
+        let crossed = |uv: u32| uv & 255 == ashfox_voxel_core::Face::CROSSED;
         for (i, f) in palette.faces().iter().enumerate() {
             let material = *rows.get(f.material as usize).ok_or(Error::Palette)?;
-            if f.uv == ashfox_voxel_core::Face::CROSSED {
+            if crossed(f.uv) {
                 draw.crossed = true;
             } else if !matches!(f.uv, 0 | 1 | 128) {
                 return Err(Error::Palette);
@@ -264,19 +282,23 @@ impl Arena {
             } else {
                 material & 255
             };
-            // Anchor phase to the absolute brick, independent of floating-origin shifts.
-            let phase = if f.uv == ashfox_voxel_core::Face::CROSSED {
-                let [x, _, z] = record.key;
-                let radians = (x as f64 * 0.53 + z as f64 * 0.37) * 16.;
-                (radians.rem_euclid(std::f64::consts::TAU) * 2048.) as u32
-            } else {
-                0
-            };
+            let support = (f.uv >> 8)
+                .checked_sub(1)
+                .and_then(|m| rows.get(m as usize))
+                .filter(|&&row| row & SUPPORT != 0)
+                .map_or(0, |&row| (row & 255) + 1);
             put(
                 FACES + i,
-                surface | f.uv << 31 | (f.uv & 192) << 8 | phase << 16,
+                surface | f.uv << 31 | (f.uv & 192) << 8 | support << 16,
             );
         }
+        // Crossed records end the terrain span. Shadows leave them out.
+        let plants = quads[..ends[5] as usize]
+            .iter()
+            .position(|q| q[0] >> 30 != 3 && crossed(palette.faces()[(q[1] >> 21) as usize].uv))
+            .map_or(0, |first| ends[5] - first as u32);
+        draw.plants = plants;
+        draw.kept = (ground && plants > 0).then_some(((at + HEADER - 5) as u32, 1.));
         let (mut ends, order) = ranges((brick, quads, ends), rows);
         if draw.crossed {
             // The two diagonals have no rejecting axis. Submit the contiguous terrain once.
@@ -296,7 +318,8 @@ impl Arena {
             } else {
                 ends[first_span - 1]
             };
-            let count = ends[last_span] - start;
+            let shaded = if g == CASTERS { plants } else { 0 };
+            let count = ends[last_span] - start - shaded;
             let samples = light as u32 + if ground { 4 * start } else { 0 };
             put(4 * g, count);
             put(4 * g + 1, (at + first) as u32 + 2 * start);
@@ -410,7 +433,17 @@ impl Picture {
             .iter()
             .enumerate()
             .map(|(i, m)| match m.layer {
-                Some(layer) if i >= linked.block_materials => Ok(TERRAIN | u32::from(layer)),
+                Some(layer) if i >= linked.block_materials => {
+                    let support = open
+                        .index
+                        .header
+                        .arrays
+                        .terrain
+                        .layers
+                        .get(usize::from(layer))
+                        .is_some_and(|l| l.plant_bounds.is_none() && l.family.foliage);
+                    Ok(TERRAIN | u32::from(layer) | if support { SUPPORT } else { 0 })
+                }
                 Some(layer) if open.picture.arrays.is_some() => Ok(u32::from(layer)),
                 None if m.tint.is_some() => Ok(0),
                 _ => Err(Error::Palette),
@@ -608,10 +641,11 @@ impl Picture {
                     continue;
                 }
                 if material(group) == 0 {
+                    // Ground casters have no plants, so they keep the plain surface.
                     ecs.get_mut::<MeshMaterial3d<super::voxel_material::Ground>>(id)
                         .unwrap()
                         .set_if_neq(MeshMaterial3d(
-                            surface.terrain[draw.crossed as usize].clone(),
+                            surface.terrain[usize::from(draw.crossed && group != CASTERS)].clone(),
                         ));
                 }
                 self.buckets.update(ecs, id, draw, group, shown);
@@ -621,7 +655,7 @@ impl Picture {
                 *entity = Some(if material(group) == 0 {
                     b.spawn(
                         ecs,
-                        surface.terrain[draw.crossed as usize].clone(),
+                        surface.terrain[usize::from(draw.crossed && group != CASTERS)].clone(),
                         tile,
                         draw,
                         group,
@@ -660,6 +694,22 @@ impl Picture {
             }
         }
         Ok(())
+    }
+
+    /// Shrinks the plants of each finest page as it nears giving way to its parent.
+    pub(super) fn fade(&mut self, kept: impl Fn(TileKey) -> f32) {
+        for i in 0..self.arena.active.len() {
+            let draw = self.arena.active[i];
+            let (Some((at, held)), Some(key)) = (draw.kept, self.owners[i]) else {
+                continue;
+            };
+            let next = kept(key);
+            if next != held {
+                self.arena.active[i].kept = Some((at, next));
+                let word = next.to_bits().to_le_bytes();
+                self.arena.write(draw.bank, at as usize, &word);
+            }
+        }
     }
     pub(crate) fn close(self, commands: &mut Commands) {
         for id in self.draws.into_iter().flatten().flatten() {
@@ -1126,6 +1176,13 @@ pub(super) fn sync(ecs: &mut Ecs) {
                 )
             {
                 open.failure = Some(format!("voxel draw: {why:?}"));
+            }
+        }
+        // After every swap and upload, and also while a cover is still waiting.
+        for open in state.open.iter_mut().chain(&mut state.next) {
+            if let Some(mut pages) = open.picture.pages.take() {
+                pages.fade(|tile| open.plants_kept(tile));
+                open.picture.pages = Some(pages);
             }
         }
     });

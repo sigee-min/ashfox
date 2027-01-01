@@ -432,6 +432,7 @@ Walk-through, wind-blown voxel block
 | `base` | `{"kind":"ref","target":"export"}` | false | — | Imported crossed_base design. |
 | `ramp` | `{"kind":"list","of":{"kind":"color"},"minItems":1,"maxItems":16}` | true | — | Replace the inherited pigments. |
 | `strokes` | `{"kind":"list","of":{"kind":"record","schema":"paint_stroke"},"minItems":1,"maxItems":512}` | true | — | Replace the inherited silhouette. |
+| `petals` | `{"kind":"number","unit":"none","min":1,"max":16,"integer":true}` | true | `16` | Inks from this ramp index are petals and keep their authored colour. |
 
 ### `decoration`
 

@@ -332,11 +332,35 @@ vec3 ashfoxRefinedTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, 
 #ifdef ASHFOX_PLANTS
 bool ashfoxPlant = vAshfoxTerrainUv1.y > 0.5;
 if (!ashfoxPlant && !gl_FrontFacing) discard;
+// How much of a plant pixel is the ground below it, and where that ground is sampled.
+float ashfoxRoot = 0.0, ashfoxRootLayer = 0.0;
+vec2 ashfoxRootUv = vec2(0.0), ashfoxRootDx = vec2(0.0), ashfoxRootDy = vec2(0.0);
 #ifndef ASHFOX_GBUF_SURFACE
 if (ashfoxPlant) {
   float scale = uAshfoxSurfaceLayers[int(vAshfoxLayer)].w;
   vec4 paint = texture(uAshfoxTerrainBaseArr, vec3(vAshfoxTerrainUv * (scale > 0.0 ? scale : 1.0), float(vAshfoxLayer)));
   if (paint.a < alphaTest) discard;
+  // The ground this pixel hides: the eye ray carried down to the block top the plant stands on.
+  vec3 ashfoxRay = voxelLocal - voxelStand.xyz;
+  float ashfoxReach = clamp((voxelStand.w - voxelStand.y) / min(ashfoxRay.y, -0.001), 1.0, 4.0);
+  float ashfoxBelow = max(voxelGround - 1.0, 0.0);
+  float ashfoxBelowScale = uAshfoxSurfaceLayers[int(ashfoxBelow)].w;
+  vec2 ashfoxBelowUv = (voxelStand.xz + ashfoxRay.xz * ashfoxReach) * (ashfoxBelowScale > 0.0 ? ashfoxBelowScale : 1.0);
+  vec2 ashfoxBelowDx = dFdx(ashfoxBelowUv), ashfoxBelowDy = dFdy(ashfoxBelowUv);
+  // Root occlusion darkens the plant's own paint only; the ground it melts into carries none.
+  paint.rgb *= mix(0.7, 1.0, smoothstep(0.0, 1.0, voxelRise));
+  if (voxelGround > 0.5 && voxelRise < 0.1) {
+    // At the root a plant is that ground, with its own surface response. Petals keep theirs.
+    // Only an eye above the block top sees that face: none of it at the plane, all half a block up.
+    float petal = texture(uAshfoxTerrainOrmhArr, vec3(vAshfoxTerrainUv * (scale > 0.0 ? scale : 1.0), float(vAshfoxLayer))).b;
+    ashfoxRoot = (1.0 - smoothstep(0.0, 0.1, voxelRise)) * (1.0 - petal)
+      * smoothstep(0.0, 0.5, voxelStand.y - voxelStand.w);
+    ashfoxRootUv = ashfoxBelowUv;
+    ashfoxRootDx = ashfoxBelowDx;
+    ashfoxRootDy = ashfoxBelowDy;
+    ashfoxRootLayer = ashfoxBelow;
+    paint.rgb = mix(paint.rgb, textureGrad(uAshfoxTerrainBaseArr, vec3(ashfoxRootUv, ashfoxBelow), ashfoxRootDx, ashfoxRootDy).rgb, ashfoxRoot);
+  }
   diffuseColor *= paint;
 }
 #endif
@@ -359,15 +383,28 @@ if (ashfoxPlant) {
     gl_FragDepth = gl_FragCoord.z;
   #endif
   // @ashfox:frag-depth-end
-  ashfoxOrmh = vec4(1.0, 214.0 / 255.0, 0.0, 0.0);
-  roughnessFactor = roughness * ashfoxOrmh.g;
-  metalnessFactor = 0.0;
-  normal = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+  ashfoxOrmh = vec4(1.0, 214.0 / 255.0, 0.0, 1.0);
+  normal = normalize(vNormal);
   nonPerturbedNormal = normal;
+  if (ashfoxRoot > 0.0) {
+    vec4 below = ashfoxTerrainOrmh(ashfoxRootUv, ashfoxRootLayer, ashfoxRootDx, ashfoxRootDy, false);
+    ashfoxOrmh = mix(ashfoxOrmh, below, ashfoxRoot);
+    ashfoxMaterialAo = ashfoxOrmh.r;
+    #ifdef USE_NORMALMAP_TANGENTSPACE
+    if (uAshfoxHasNormArr > 0.5) {
+      // The top face of the block: east, and north for image up.
+      vec3 mapN = ashfoxDecodeTerrainNormal(textureGrad(uAshfoxTerrainNormArr, vec3(ashfoxRootUv, ashfoxRootLayer), ashfoxRootDx, ashfoxRootDy).xyz, normalScale);
+      normal = normalize(mix(normal, normalize(mat3(mat3(viewMatrix)[0], -mat3(viewMatrix)[2], normal) * mapN), ashfoxRoot));
+    }
+    #endif
+  }
+  roughnessFactor = mix(1.0, clamp(ashfoxOrmh.g, 0.12, 0.98), ashfoxRoot);
+  metalnessFactor = 0.0;
   ashfoxSurfaceFlags = uint(layer.x) | 24u;
   ashfoxFoliage = (ASHFOX_FOLIAGE_MASK & (1u << uint(layer.y))) != 0u;
   ashfoxClassOptics = uAshfoxSurfaceClasses[int(layer.y)];
-  ashfoxF0 = ashfoxClassOptics.x;
+  float belowF0 = uAshfoxSurfaceClasses[int(uAshfoxSurfaceLayers[int(ashfoxRootLayer)].y)].x;
+  ashfoxF0 = belowF0 >= 0.0 ? belowF0 : 0.04;
   ashfoxRelief = vec4(0.0);
   ashfoxRainResponse = vec4(0.0);
   ashfoxNormAlpha = 0.0;
@@ -865,6 +902,14 @@ if (ashfoxArrLayer >= 0.0 && ashfoxClassOptics.x >= 0.0) {
   material.specularF90 = exterior;
   material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, metalnessFactor);
 }
+#ifdef ASHFOX_PLANTS
+// The up normal of a card is at a glancing angle to a level eye: the sky is
+// mirrored only as far as the card is the ground below.
+if (ashfoxPlant) {
+  material.specularColor = material.specularColorBlended = vec3(ashfoxF0 * ashfoxRoot);
+  material.specularF90 = ashfoxRoot;
+}
+#endif
 
 vec3 ashfoxViewDir = isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition);
 ashfoxViewDfg = texture2D(dfgLUT, vec2(material.roughness, saturate(dot(normal, ashfoxViewDir)))).rg;
@@ -881,9 +926,6 @@ reflectedLight.indirectDiffuse *= ashfoxContactAo;
 reflectedLight.indirectSpecular *= computeSpecularOcclusion(saturate(dot(geometryNormal, geometryViewDir)), ashfoxContactAo, material.roughness);
 #endif
 // Terrain USE_AOMAP binds macro block-corner terrain_ao_lut (uv1), distinct from per-texel ashfoxOrmh.r.
-#ifdef ASHFOX_PLANTS
-if (!ashfoxPlant)
-#endif
 if (uAshfoxHasOrmhArr > 0.5) {
   float ashfoxJointAo = ashfoxPomCavityAmbient(ashfoxOrmh.r, ashfoxOrmh.a, ashfoxSunTransmission);
   float ashfoxSpecAo = mix(ashfoxOrmh.r, 1.0, ashfoxFilmCov);

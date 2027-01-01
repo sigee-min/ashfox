@@ -833,7 +833,7 @@ function readCrossedBlock<G extends WorldSolvedStructure>(
   span: SourceSpan,
   typedDesign: Extract<AshfoxNamedBlock['typedDesign'], { schema: 'crossed_block' }>,
 ) {
-  const { base, strokes, ramp } = typedDesign.value;
+  const { base, strokes, ramp, petals } = typedDesign.value;
   const opened = openRef(state, { parts: base.split('.'), span });
   if (!opened) return;
   const design = opened.declarations[0]?.typedDesign;
@@ -850,6 +850,7 @@ function readCrossedBlock<G extends WorldSolvedStructure>(
     ...design.value,
     strokes: strokes ?? design.value.strokes,
     ramp: ramp ?? design.value.ramp,
+    petals,
   };
   if (texture.strokes.some((s) => s.ink >= texture.ramp.length)) {
     state.fail(

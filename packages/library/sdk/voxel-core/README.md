@@ -171,6 +171,11 @@ emission and loss on entry, with air losing one and fully opaque material losing
 the canonical addition. Restoring that name at an original cell recovers its
 exact baked variant. AFXD never carries a physical index.
 
+An edit that leaves less of the top face under a crossed plant removes that plant
+in the same commit, so the diff and the saved cut name both cells. Editing the
+ground back does not return the plant; restoring an earlier cut does. A restore
+applies its cut as written.
+
 `World::open` borrows that catalogue and a tile directory sorted by placement ID
 then signed local brick XYZ. Each resident base is a flat array of one-based
 catalogue IDs with zero for air. Resolve the product's local indices when linking.

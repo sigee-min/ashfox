@@ -975,6 +975,10 @@ class RegionalWorld {
     this.root.worldToLocal(this.eyePoint);
     this.eye[0] = Math.floor(this.eyePoint.x / this.extent.bm);
     this.eye[1] = Math.floor(this.eyePoint.z / this.extent.bm);
+    const { bm } = this.extent;
+    const eye = [this.eyePoint.x / bm, this.eyePoint.z / bm] as const;
+    const { reach } = STOCK_QUALITY[this.quality];
+    this.voxels?.fade((x, z) => this.stream.fineSlack(x, z, eye, reach));
   }
 
   /** Bound the derivative of clip.xy / clip.w over the displaced tile. Linear

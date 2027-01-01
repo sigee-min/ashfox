@@ -9,7 +9,8 @@
 //! - Requests, bytes in flight, uploads per step and resident bytes are bounded.
 
 use ashfox_bevy_foundation::regional::{
-    RegionalIndex, RegionalRoots, RegionalTileRecord, TileKey, select_regional_tiles,
+    RegionalIndex, RegionalRoots, RegionalTileRecord, TileKey, regional_fine_slack,
+    select_regional_tiles,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -238,6 +239,28 @@ impl RegionalStream {
             })
         };
         select_regional_tiles(start, node, eye, reach, |key| scale(record(key).unwrap()))
+    }
+
+    /// How near the finest `tile` is to giving way, in blocks of travel.
+    #[cfg(feature = "render")]
+    pub(crate) fn fine_slack(
+        &self,
+        tile: TileKey,
+        eye: [f64; 2],
+        reach: u32,
+        scale: impl Fn(&RegionalTileRecord) -> f64,
+    ) -> f64 {
+        let header = &self.index.header;
+        let start = RegionalRoots {
+            tile_blocks: header.tile_blocks,
+            root_level: header.root_level,
+            roots: &header.roots,
+        };
+        let record = |key| self.index.tiles.get(&key);
+        let node = |key| record(key).map(|t| (t.children, t.error_ticks, t.way_edge_error_blocks));
+        regional_fine_slack(start, node, tile, eye, reach, |key| {
+            scale(record(key).unwrap())
+        })
     }
 
     /// Pick the finest requested level per branch across all client views.

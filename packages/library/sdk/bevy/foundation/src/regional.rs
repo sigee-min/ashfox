@@ -27,4 +27,4 @@ pub use movement::{
     regional_life_share, regional_pose_at,
 };
 pub use ray::{RayBrick, RaySection, read_ray_section};
-pub use select::{RegionalRoots, select_regional_tiles};
+pub use select::{RegionalRoots, regional_fine_slack, select_regional_tiles};
