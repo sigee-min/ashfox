@@ -7,7 +7,7 @@
  * crack.
  */
 import { CLASSES } from './bake';
-import { skinAt, columnAt } from './columns';
+import { eachSkin, columnAt } from './columns';
 import { lightClass, maxRunOf, solidFace, waterFace } from './faces';
 import type { TileMesh } from './faces';
 import { COLUMN_FLAG, LIP_TICKS } from './types';
@@ -108,9 +108,8 @@ const coverOf = (columns: Columns, at: number): Range | null => {
 const bandsOf = (mesh: TileMesh, columns: Columns, at: number, steps: boolean): Band[] => {
   const { cell } = mesh.spec;
   const bands: Band[] = [];
-  for (const { low: floorTick, high: ground } of columns.solids[at]!) {
+  eachSkin(columns, at, (floorTick, ground, skin) => {
     const lip = ground - LIP_TICKS * (steps ? cell : 1);
-    const skin = skinAt(columns, at, ground);
     const soil = lip - skin.soilDepth;
     let high = soil,
       layer = skin.rock;
@@ -129,7 +128,7 @@ const bandsOf = (mesh: TileMesh, columns: Columns, at: number, steps: boolean): 
         top: steps || Number.isInteger((ground * mesh.spec.blockMeters) / 2) ? undefined : ground,
       },
     );
-  }
+  });
   const cover = coverOf(columns, at);
   if (cover) {
     // The upright side of a roof step is roof: one block of it for each block across the column.

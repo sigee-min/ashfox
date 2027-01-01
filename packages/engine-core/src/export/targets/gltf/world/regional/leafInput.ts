@@ -130,8 +130,17 @@ const skin = (columns: Columns, tile: RegionalTile, context: RegionalContext): v
       columns[key][at] = skin[key];
   }
   for (const [at, row] of planned.strata)
-    columns.strata.set(at, new Map([...row].map(([high, choice]) => [high, layers(choice)])));
+    columns.strata.set(at, {
+      layers: new Map([...row].map(([high, choice]) => [high, layers(choice)])),
+    });
 };
+
+/** Only the floor-connected solid can carry fill. A cellar may remove it entirely. */
+function supportedTop(tile: RegionalTile, at: number, floor: number) {
+  const runs = tile.solids[at];
+  if (!runs) return tile.heights[at]!;
+  return runs[0]?.low === floor ? runs[0].high : floor;
+}
 
 /** Constructed cells: what counts as street or walk further up, and the decks of bridges. */
 const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): void => {
@@ -146,18 +155,32 @@ const build = (columns: Columns, tile: RegionalTile, context: RegionalContext): 
     columns.rock[at] = side;
     return side;
   };
-  // Only a bound paving replaces soil. A bridge carries its paving on the deck.
+  // Bound paving and quay faces take priority over a bearing surface.
+  const built = new Set<number>();
   for (const cell of tile.ground) {
-    if (cell.surface === 'bridge' || cell.paving === undefined) continue;
     const at = columnAt(columns, cell.x - minX, cell.z - minZ);
+    if (cell.face) built.add(at);
+    if (cell.surface === 'bridge' || cell.paving === undefined) continue;
+    built.add(at);
     columns.soilId[at] = columns.surfaceId[at]!;
     columns.soil[at] = columns.lip[at]!;
   }
-  // A foundation shows from the top edge of its column; a quay face may take over below that.
   for (const cell of tile.contacts) {
     if (!cell.face) continue;
     const at = columnAt(columns, cell.x - minX, cell.z - minZ);
-    columns.lip[at] = facing(at, cell.face);
+    const low = tile.terrain.heights[at]!;
+    if (!cell.bearing || low >= cell.y || built.has(at)) {
+      columns.lip[at] = facing(at, cell.face);
+      continue;
+    }
+    const high = supportedTop(tile, at, context.floorTick);
+    if (high <= low || high > cell.y) continue;
+    const id = ids.indexOf(cell.face.paving);
+    const { top, side } = skins[id]![cell.face.material]!;
+    columns.strata.set(at, {
+      ...columns.strata.get(at),
+      fill: { low, high, id, top, side },
+    });
   }
   for (const cell of tile.ground) {
     const at = columnAt(columns, cell.x - minX, cell.z - minZ);

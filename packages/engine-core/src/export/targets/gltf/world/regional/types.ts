@@ -134,6 +134,8 @@ export interface CellKinds {
  * ground. `side` columns per tile side, plus `pad` columns around it.
  */
 export interface ColumnSkin {
+  /** Supported fill ends at the original terrain, whose layers keep their own depth origin. */
+  readonly native?: { readonly high: number; readonly skin: ColumnSkin };
   readonly beds?: GroundChoice['beds'];
   readonly surface: number;
   readonly surfaceId: number;
@@ -146,7 +148,13 @@ export interface ColumnSkin {
 }
 
 export interface Columns {
-  readonly strata: Map<number, ReadonlyMap<number, ColumnSkin>>;
+  readonly strata: Map<
+    number,
+    {
+      readonly layers?: ReadonlyMap<number, ColumnSkin>;
+      readonly fill?: Run & GroundSkin & { readonly id: number };
+    }
+  >;
   readonly soilDepth: Uint16Array;
   readonly side: number;
   readonly pad: number;
