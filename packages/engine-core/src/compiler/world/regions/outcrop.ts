@@ -1,7 +1,8 @@
 /**
  * Ownership: rock ledges on steep dry ground, cut from the blended surface (#5222).
  * Guarantees: a function of world column, seed and original surface alone; nothing changes at or
- * below the slope threshold, and no column moves further than the declared relief.
+ * below the slope threshold, and no column moves further than the declared relief. Ground that a
+ * declared fill may hold is never cut.
  */
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import { valueNoise2d } from '../../../math/noise';
@@ -59,7 +60,18 @@ export function outcropper(
   ground: (x: number, z: number) => number,
   work?: TerrainWork,
 ) {
-  const { reach, slope } = outcrop;
+  const { reach, slope, relief, fills } = outcrop;
+  // Whether the greatest displacement, in ticks, could touch a fill over this column.
+  const held = (x: number, z: number, height: number) =>
+    fills.some(
+      ({ low, high }) =>
+        low[0] <= x &&
+        x < high[0] &&
+        low[2] <= z &&
+        z < high[2] &&
+        low[1] <= height + 2 * relief &&
+        high[1] >= height - 2 * relief,
+    );
   const lattice = (sample: (i: number, j: number) => number) => {
     const cache = new Map<number, number>();
     return (i: number, j: number) => {
@@ -86,7 +98,7 @@ export function outcropper(
     const near = rise(i, j) * (1 - u) + rise(i + 1, j) * u;
     const far = rise(i, j + 1) * (1 - u) + rise(i + 1, j + 1) * u;
     const steep = near * (1 - v) + far * v;
-    if (steep <= slope) return;
+    if (steep <= slope || held(x, z, height)) return;
     const t = clamp01(steep / slope - 1);
     const weight = t * t * (3 - 2 * t);
     return Math.round(height + weight * (ledge(outcrop, seed, x, z, height) - height));

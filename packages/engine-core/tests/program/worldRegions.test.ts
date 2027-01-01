@@ -130,7 +130,7 @@ for (const [e, cut, downstream, apart] of [
 {
   const lake = { ...lf('basin', 24, 8), xMeters: 48 };
   const smooth = mk(['crag', 1, 256, 8, 0, lf('ridge', 40, 48), lake]);
-  const outcrop = { slope: 0.75, spanMeters: 8, massMeters: 14, reliefMeters: 8 };
+  const outcrop = { slope: 0.75, spanMeters: 8, massMeters: 14, reliefMeters: 8, fills: [] };
   const edits = [{ id: 'cut', x: -16, z: 0, radiusBlocks: 6, deltaTicks: -20 }];
   for (const rev of [r0, { number: 1, edits }]) {
     const pair = [check(17, smooth, rev), check(17, { ...smooth, outcrop }, rev)] as const;
@@ -690,6 +690,42 @@ assert.throws(
     assert.deepEqual(left, right);
     assert.ok(left!.every((surface) => surface === want));
   }
+}
+
+// Ground that a declared fill may hold is not cut, down to its floor; a dry hollow beside it is.
+{
+  const ledges =
+    'outcrop_slope = 0.75; outcrop_span = 8m; outcrop_mass = 26m; outcrop_relief = 10m;';
+  const pond = (outcrop: string, right = -2) =>
+    readRegionalWorld(
+      regionalSource({
+        'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 71; block = 1m; eye_above = 64m;
+    travel = (64m,64m); projection_scale = 1; preview map { at = (0m,50m,21m); target = (0m,20m,0m); }
+    terrain ground { preset = k.bowls; size = (64m,64m); water_policy = declared; ${outcrop}
+    volume pool { op = fill; body = lake; low = (-30b,8b,-22b); high = (${right}b,21b,22b); } } }`,
+        'a/kit.ashfox': `ashfox 1 module kit {import "std/world/surface/terrain" as g;
+    export terrain bowls {base = 36m; relief = 0m; sea = 0m; top = g.AlpineRockSurface;
+    landform west { kind = basin; at = (-16m,0m); radius = 12m; delta = 28m; retain_water = false; }
+    landform east { kind = basin; at = (16m,0m); radius = 12m; delta = 28m; retain_water = false; } } }`,
+      }),
+    ).layOut();
+  const [plain, ledged] = [pond(''), pond(ledges)];
+  assert.deepEqual(ledged.field.water, plain.field.water);
+  let dry = 0;
+  for (const tx of [-1, 0])
+    for (const tz of [-1, 0]) {
+      const [was, t] = [plain, ledged].map((plan) => regionalTile(plan, { tx, tz }));
+      assert.deepEqual(t!.media, was!.media);
+      t!.terrain.outcrop!.forEach((mark, i) => {
+        const [x, z] = [t!.terrain.minX + (i % 64), t!.terrain.minZ + (i >> 6)];
+        if (x >= -2) dry += mark;
+        // The fill ends at tick 42 and the relief is 20 ticks, so ground up to tick 62 stays.
+        else if (x >= -30 && z >= -22 && z < 22 && was!.heights[i]! <= 62)
+          assert.deepEqual([mark, t!.heights[i]], [0, was!.heights[i]], `${x},${z}`);
+      });
+    }
+  assert.ok(dry > 0);
+  assert.throws(() => pond(ledges, 30), /no single connected extent/);
 }
 
 // Canonical tile readback before changing the sweep, including polygon-clipped gaps at seams.

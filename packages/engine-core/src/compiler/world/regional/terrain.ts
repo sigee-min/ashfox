@@ -241,12 +241,17 @@ export const resolveTerrain = (
   const patches = intent.terrains.filter((b) => b !== block);
   const sources = patches.map((b) => sourceOf(b, block, packs, bm));
   const { outcrop_slope: slope, outcrop_span, outcrop_mass, outcrop_relief } = block;
+  const lift = block.datum + (block.at?.[1] ?? 0);
+  const raised = ([x, y, z]: readonly [number, number, number]) => [x, y + lift, z] as const;
   const outcrop = slope !== undefined && {
     slope,
     // Lengths are read in millimetres.
     spanMeters: outcrop_span! / 1000,
     massMeters: outcrop_mass! / 1000,
     reliefMeters: outcrop_relief! / 1000,
+    fills: (block.volumes ?? [])
+      .filter((v) => v.op === 'fill')
+      .map((v) => ({ low: raised(v.low), high: raised(v.high) })),
   };
   const domain = {
     ...presetOf(block, packs, bm),
@@ -322,7 +327,6 @@ export const resolveTerrain = (
     floor = Math.min(floor, river.points.at(-1)!.level - river.depth - 1);
     top = Math.max(top, river.points[0]!.level + 1);
   }
-  const lift = block.datum + (block.at?.[1] ?? 0);
   for (const volume of block.volumes ?? []) floor = Math.min(floor, lift + volume.low[1] - 1);
   if (floor < -32767 || top > 32767)
     failSource(block, 'Terrain profile exceeds signed height limits.');
