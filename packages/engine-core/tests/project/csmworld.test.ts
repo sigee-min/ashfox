@@ -80,8 +80,10 @@ export async function run(arg: { fixture: any; worldState: any; atmosphere: any;
   // The compiled uniforms follow without another draw.
   worldA.update(0.25, expCam);
   const passA = worldA.producers!.sunVisibility as SunVisibilityPass;
+  const mirrorDir = mirrorOf(worldA)!.uAshfoxSunVisDir!.value;
   const afterUpdate = readSun(sceneA, passA, mirrorOf(worldA), 3);
   await worldA.updateStill(expCam, 2.25);
+  const reusedDirection = mirrorDir === mirrorOf(worldA)!.uAshfoxSunVisDir!.value;
   const afterStill = readSun(sceneA, passA, mirrorOf(worldA), 3);
   const b = await mount(sceneB, {
     atmosphere: { ...atmo, clouds: { altitude: 310, coverage: 0.25 } },
@@ -115,7 +117,7 @@ export async function run(arg: { fixture: any; worldState: any; atmosphere: any;
   worldB.dispose(); a.rt.dispose(); b.rt.dispose();
   renderer.dispose();
   return {
-    atmoSync: { afterUpdate, afterStill, afterTier, lateAttach, worldAAfterB, worldBAfterA, disposedCleared },
+    atmoSync: { reusedDirection, afterUpdate, afterStill, afterTier, lateAttach, worldAAfterB, worldBAfterA, disposedCleared },
     warm, stageExposures, standalone,
     glErr: gl.getError(),
   };
@@ -126,6 +128,7 @@ registerTest(
   (async () => {
     const res = await runBrowserModule<{
       atmoSync: {
+        reusedDirection: boolean;
         afterUpdate: { pass: number[]; mirror: number[] | null; sky: number[] };
         afterStill: { pass: number[]; mirror: number[] | null; sky: number[] };
         afterTier: { pass: number[]; mirror: number[] | null; sky: number[]; swapped: boolean };
@@ -156,6 +159,7 @@ registerTest(
       eqVec(s.pass, s.sky, `${k}.pass`);
       eqVec(s.mirror, s.sky, `${k}.mirror`);
     }
+    assert.equal(a.reusedDirection, true);
     assert.equal(a.afterUpdate.sky[0], 420);
     assert.equal(a.afterUpdate.sky[4], 3);
     assert.equal(a.afterStill.sky[3], a.afterUpdate.sky[3]);
