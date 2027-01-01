@@ -329,7 +329,6 @@ impl OpenWorld {
         }
     }
 
-    /// A query-only host can publish its first collision cover without a view.
     /// How far the plants of a finest tile stand: none as its page gives way.
     #[cfg(feature = "render")]
     pub(crate) fn plants_kept(&self, tile: TileKey) -> f32 {
@@ -343,6 +342,7 @@ impl OpenWorld {
         (slack.fold(0., f64::max) / 16.).min(1.) as f32
     }
 
+    /// A query-only host can publish its first collision cover without a view.
     pub(crate) fn covers(&self) -> bool {
         self.stream.shown().next().is_some()
             || (self.stream.query_only && self.stream.no_views() && self.collision.ready)
