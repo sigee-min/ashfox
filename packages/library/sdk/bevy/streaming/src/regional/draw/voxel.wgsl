@@ -233,9 +233,9 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
                 out.color = vec4<f32>(out.uv.x,out.color.rgb);
                 out.uv = plant_uv;
                 out.uv_b = vec2<f32>(-1.,f32((layer << 8u) | ((material >> 16u) & 255u)));
-                // The block top it stands on, where the ground bank height is otherwise.
+                // The block top it stands on and a block's height, where the ground bank is otherwise.
                 @if(!PREPASS_PIPELINE)
-                { out.world_tangent = vec4<f32>(mesh_functions::mesh_position_local_to_world(model,vec4<f32>(local.x,stand,local.z,1.)).y,0.,0.,0.); }
+                { out.world_tangent = vec4<f32>(mesh_functions::mesh_position_local_to_world(model,vec4<f32>(local.x,stand,local.z,1.)).y,model[1].y,0.,0.); }
             }
         }
     }

@@ -351,8 +351,10 @@ if (ashfoxPlant) {
   paint.rgb *= mix(0.7, 1.0, smoothstep(0.0, 1.0, voxelRise));
   if (voxelGround > 0.5 && voxelRise < 0.1) {
     // At the root a plant is that ground, with its own surface response. Petals keep theirs.
+    // Only an eye above the block top sees that face: none of it at the plane, all half a block up.
     float petal = texture(uAshfoxTerrainOrmhArr, vec3(vAshfoxTerrainUv * (scale > 0.0 ? scale : 1.0), float(vAshfoxLayer))).b;
-    ashfoxRoot = (1.0 - smoothstep(0.0, 0.1, voxelRise)) * (1.0 - petal);
+    ashfoxRoot = (1.0 - smoothstep(0.0, 0.1, voxelRise)) * (1.0 - petal)
+      * smoothstep(0.0, 0.5, voxelStand.y - voxelStand.w);
     ashfoxRootUv = ashfoxBelowUv;
     ashfoxRootDx = ashfoxBelowDx;
     ashfoxRootDy = ashfoxBelowDy;

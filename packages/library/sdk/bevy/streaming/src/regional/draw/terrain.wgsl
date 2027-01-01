@@ -127,7 +127,10 @@ fn terrain_input(in: VertexOutput, is_front: bool) -> PbrInput {
             let dy = dpdy(st);
             if support == 0u || v >= 0.1 { return plant; }
             let petal = textureSampleGrad(terrain_mr, surface_sampler, uv, physical_layer(layer), dpdx(uv), dpdy(uv)).b;
-            let root = (1. - smoothstep(0., 0.1, v)) * (1. - petal);
+            // Only an eye above the block top sees that face: none of it at the plane, all half a
+            // block up.
+            let seen = smoothstep(0., 0.5 * in.world_tangent.y, view.world_position.y - top);
+            let root = (1. - smoothstep(0., 0.1, v)) * (1. - petal) * seen;
             // At the root a plant is that ground, shaded by the ground's own function.
             let ground = ground_at(
                 in, pbr_input_from_standard_material(in, is_front), below, hit, st, dx, dy,
