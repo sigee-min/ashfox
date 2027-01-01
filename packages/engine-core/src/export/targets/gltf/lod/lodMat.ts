@@ -2,6 +2,8 @@ import type { StructureBakedBatch } from '../../../../compiler/structure/contrac
 import { resolveStructureLayerMaterial } from '../../../../compiler/structure';
 import type { ProjectDocument } from '../../../../model';
 import { srgb, toLinear, type LinearRgb } from '../../../../textures/colorSpace';
+import { CHANNEL_TONES, type ChannelLayout } from '../../../../../../library/sdk/spec/channels';
+import { channelImage, channelLayout } from '../../../../textures/channels';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import {
   createCanonicalTextureRaster,
@@ -9,7 +11,11 @@ import {
   rasterizeTextureSpec,
   type CanonicalTextureRaster,
 } from '../../../../textures/textureRecipe/raster';
-import type { TextureAsset, TexturePbrMapRaster } from '../../../../model/texture';
+import type {
+  TextureAsset,
+  TextureCanvasDetail,
+  TexturePbrMapRaster,
+} from '../../../../model/texture';
 import { resolveAssetTextureFilter } from '../../../../model/textureFilter';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contract';
 import type { GltfBinaryWriter, UvTransform } from '../mesh/binary';
@@ -135,10 +141,30 @@ export const resolveLodFoliageMaterial = (
 
 const LOD2_FALLBACK_ALBEDO = toLinear(srgb(0.65, 0.65, 0.65));
 
+/** A face's vertex colour and, for a channel texel, the channel and tone that painted it. */
+export interface FaceColor {
+  readonly rgb: LinearRgb;
+  readonly paint?: TextureCanvasDetail['paint'];
+}
+
+export interface FaceSource {
+  readonly raster: CanonicalTextureRaster;
+  readonly layout?: ChannelLayout;
+  readonly index?: Uint8Array;
+}
+
+const faceSource = (doc: ProjectDocument, tex: TextureAsset): FaceSource => {
+  const layout = channelLayout([tex]);
+  return {
+    raster: rasterizeTexture(doc, tex),
+    ...(layout && { layout, index: channelImage(tex, layout) }),
+  };
+};
+
 const dominantTexel = (
-  r: CanonicalTextureRaster,
+  { raster: r, layout, index }: FaceSource,
   uv: readonly [number, number, number, number],
-) => {
+): FaceColor => {
   const u0 = Math.max(0, Math.min(r.width - 1, Math.floor(Math.min(uv[0], uv[2]))));
   const v0 = Math.max(0, Math.min(r.height - 1, Math.floor(Math.min(uv[1], uv[3]))));
   const u1 = Math.max(u0 + 1, Math.min(r.width, Math.ceil(Math.max(uv[0], uv[2]))));
@@ -154,37 +180,45 @@ const dominantTexel = (
           ((r.rgba.at(off) ?? 0) << 16) |
           ((r.rgba.at(off + 1) ?? 0) << 8) |
           (r.rgba.at(off + 2) ?? 0);
-        const count = (counts.get(rgb) ?? 0) + 1;
-        counts.set(rgb, count);
-        if (count > most || (count === most && rgb < chosen)) {
+        // Two channels with one default must not share a vote.
+        const key = (index?.[off] ?? 0) * 0x1000000 + rgb;
+        const count = (counts.get(key) ?? 0) + 1;
+        counts.set(key, count);
+        if (count > most || (count === most && key < chosen)) {
           most = count;
-          chosen = rgb;
+          chosen = key;
         }
       }
     }
   }
-  if (!most) return LOD2_FALLBACK_ALBEDO;
-  return toLinear(srgb((chosen >> 16) / 255, ((chosen >> 8) & 255) / 255, (chosen & 255) / 255));
+  if (!most) return { rgb: LOD2_FALLBACK_ALBEDO };
+  const entry = Math.floor(chosen / 0x1000000);
+  const rgb = toLinear(
+    srgb(((chosen >> 16) & 255) / 255, ((chosen >> 8) & 255) / 255, (chosen & 255) / 255),
+  );
+  if (!entry) return { rgb };
+  const channel = layout!.channels[Math.floor((entry - 1) / CHANNEL_TONES)]!.name;
+  return { rgb, paint: { channel, tone: (entry - 1) % CHANNEL_TONES } };
 };
 
 /** Linear albedo for one model LOD2 face (vertex color), most frequent opaque texel, ties by ascending packed RGB. */
 export const resolveLod2FaceColor = (
   doc: ProjectDocument,
-  rasters: Map<string, CanonicalTextureRaster | null>,
-  colorsCache: Map<string, LinearRgb>,
+  rasters: Map<string, FaceSource | null>,
+  colorsCache: Map<string, FaceColor>,
   tid: string | null,
   uv?: readonly [number, number, number, number],
-): LinearRgb => {
-  if (!tid || !uv) return LOD2_FALLBACK_ALBEDO;
+): FaceColor => {
+  if (!tid || !uv) return { rgb: LOD2_FALLBACK_ALBEDO };
   const key = `${tid}:${uv.join(',')}`;
   const cached = colorsCache.get(key);
   if (cached) return cached;
   let r = rasters.get(tid);
   if (r === undefined) {
     const tex = doc.textures[tid];
-    rasters.set(tid, (r = tex?.raster ? rasterizeTexture(doc, tex) : null));
+    rasters.set(tid, (r = tex?.raster ? faceSource(doc, tex) : null));
   }
-  const base = r ? dominantTexel(r, uv) : LOD2_FALLBACK_ALBEDO;
+  const base = r ? dominantTexel(r, uv) : { rgb: LOD2_FALLBACK_ALBEDO };
   colorsCache.set(key, base);
   return base;
 };

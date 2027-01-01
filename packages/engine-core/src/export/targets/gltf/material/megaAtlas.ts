@@ -27,6 +27,9 @@ import {
   type MegaAtlasRect,
 } from './atlasPack';
 import { createGltfMaterial } from './material';
+import { bindChannelIndex } from './channelIndex';
+import { channelImage } from '../../../../textures/channels';
+import type { ChannelLayout } from '../../../../../../library/sdk/spec/channels';
 
 type Extent = { width: number; height: number };
 export interface NodeTextureUsage {
@@ -239,6 +242,8 @@ const crop = (item: ResolvedTexRgba) => {
   };
 };
 
+const withoutPbr = ({ pbr: _pbr, ...texture }: TextureAsset): TextureAsset => texture;
+
 const collectBuckets = (
   document: ExportAdaptedDocument,
   textures: readonly TextureAsset[],
@@ -278,6 +283,7 @@ export const packModelMegaAtlases = (
   acc: MegaAtlasTables,
   materialByTextureId: Map<string, number>,
   singleSidedMaterialByTextureId: Map<string, number>,
+  channels: ChannelLayout | undefined,
 ): {
   readonly packedTextureIds: ReadonlySet<string>;
   readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;
@@ -343,6 +349,26 @@ export const packModelMegaAtlases = (
         materialByTextureId,
         singleSidedMaterialByTextureId,
       );
+      if (channels && items.some((e) => e.tex.raster?.channels)) {
+        // The same placement and gutter padding as the colour page.
+        const index = assembleAtlasPage(
+          { ...layout, width, height },
+          items.map((e) => ({
+            id: e.id,
+            width: e.width,
+            height: e.height,
+            base: crop({
+              ...e,
+              base: channelImage(e.tex, channels),
+              tex: withoutPbr(e.tex),
+            }).base,
+            roughness: 0,
+            metallic: 0,
+          })),
+          ATLAS_PAD_PX,
+        );
+        bindChannelIndex(index.basePng, [width, height], texIds.baseTexIdx, writer, acc);
+      }
     }
   }
   return { packedTextureIds, uvRectByTextureId };

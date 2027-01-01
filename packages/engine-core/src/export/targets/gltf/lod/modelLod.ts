@@ -28,13 +28,12 @@ import {
 } from '../../../../model';
 import { localCorners } from '../../../../model/measurement/geometry';
 import { partBounds, type ModelAabb } from '../../../../model/collider';
-import type { CanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { compileOpaqueCubeFaceOcclusion } from '../../../occlusion/cube';
 import { createFaceOpacityCheck } from '../../../../textures/faceOpacity';
 import type { GltfPrimitiveData } from '../contract';
 import type { GltfGeometryOptions } from '../mesh/binary';
-import { linearToSrgbByte, type LinearRgb } from '../../../../textures/colorSpace';
-import { resolveLod2FaceColor } from './lodMat';
+import { linearToSrgbByte } from '../../../../textures/colorSpace';
+import { resolveLod2FaceColor, type FaceColor, type FaceSource } from './lodMat';
 import {
   computeModelBoundsAndPartSizes,
   collectLodTextures,
@@ -68,7 +67,7 @@ import {
 
 const BONE_DROP = 0.55;
 
-interface SurfaceSample {
+interface SurfaceSample extends Pick<FaceColor, 'paint'> {
   rgb: Vec3;
   emits: boolean;
   chart?: Omit<LodChart, 'start'>;
@@ -77,14 +76,15 @@ interface Lod2Ctx {
   doc: ProjectDocument;
   worlds: ReadonlyMap<string, Mat4>;
   opts: GltfGeometryOptions;
-  rasters: Map<string, CanonicalTextureRaster | null>;
-  colorsCache: Map<string, LinearRgb>;
+  rasters: Map<string, FaceSource | null>;
+  colorsCache: Map<string, FaceColor>;
   positions: number[];
   normals: number[];
   colors: number[];
   charts: LodChart[];
   patches: LodAnalysis['patches'];
   emission: number[];
+  paint: FaceColor['paint'][];
   surfaces: Map<string, ReturnType<typeof lod2PartPrims>>;
   indices: number[];
   missing?: string;
@@ -1360,8 +1360,8 @@ const figureSurfaces = (doc: ProjectDocument, parts: Region[], patches: LodAnaly
   const ctx = {
     doc,
     patches,
-    rasters: new Map<string, CanonicalTextureRaster | null>(),
-    colorsCache: new Map<string, LinearRgb>(),
+    rasters: new Map<string, FaceSource | null>(),
+    colorsCache: new Map<string, FaceColor>(),
   };
   const sample = (p: Region, face: CubeFaceDirection) => {
     const source = p.node.kind === 'plane' ? undefined : p.node.faces[face];
@@ -2063,7 +2063,7 @@ const faceColor = (
   id?: string,
   uvs?: ArrayLike<number>,
 ): SurfaceSample => ({
-  rgb: resolveLod2FaceColor(ctx.doc, ctx.rasters, ctx.colorsCache, tid, uv),
+  ...resolveLod2FaceColor(ctx.doc, ctx.rasters, ctx.colorsCache, tid, uv),
   chart:
     ctx.patches.size && id && tid && uv && uvs?.length === 8
       ? {
@@ -2107,8 +2107,9 @@ const lod2PartPrims = (
   };
 };
 
-const appendSurface = (ctx: Lod2Ctx, { rgb, emits }: SurfaceSample) => {
+const appendSurface = (ctx: Lod2Ctx, { rgb, emits, paint }: SurfaceSample) => {
   ctx.colors.push(...rgb);
+  ctx.paint.push(paint);
   if (emits) ctx.emission.push(ctx.colors.length / 3 - 1);
 };
 const appendLod2Prims = (ctx: Lod2Ctx, node: LodPartNode, world: Mat4): void => {
@@ -2142,7 +2143,7 @@ const regionColor = (ctx: Lod2Ctx, parts: Detail[], wall?: Wall): SurfaceSample 
       if (!weight) continue;
       const sample = data.rgbs[index]!;
       if (wall && sample.chart?.painted) return sample;
-      const key = sample.rgb.join() + sample.emits;
+      const key = `${sample.rgb.join()}/${sample.emits}/${sample.paint?.channel}/${sample.paint?.tone}`;
       const vote = votes.get(key) ?? { sample, weight: 0 };
       vote.weight += weight;
       votes.set(key, vote);
@@ -3631,6 +3632,7 @@ export function* modelLod2Candidates(
       colors: [],
       surfaces: new Map(),
       emission: [],
+      paint: [],
       charts: [],
       patches: a.patches,
       indices: [],
@@ -3650,6 +3652,7 @@ export function* modelLod2Candidates(
       indices,
       charts: ctx.charts,
       emission: ctx.emission,
+      paint: ctx.paint,
       twoSided: !!plan,
     };
     if (!figure) return;

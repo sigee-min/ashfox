@@ -127,7 +127,7 @@ const validateTextureRaster = (
     value,
     path,
     ['background', 'backgroundAlpha', 'canvasDetails'],
-    ['alphaMode', 'alphaMasks'],
+    ['alphaMode', 'alphaMasks', 'channels'],
     context,
   );
   if (!record) return;
@@ -143,7 +143,7 @@ const validateTextureRaster = (
       entry,
       dp,
       ['id', 'color', 'alpha', 'x', 'y', 'width', 'height'],
-      [],
+      ['paint'],
       context,
     );
     if (!d) return;

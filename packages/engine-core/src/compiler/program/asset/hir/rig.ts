@@ -758,6 +758,8 @@ const bindSurface = (
   const resolve = (expr: ProgramExpr): ProgramExpr => {
     if (expr.kind === 'call' && expr.name === 'ramp' && expr.args.length === 2)
       return { ...expr, args: [color(expr.args[0]!), expr.args[1]!] };
+    if (expr.kind === 'call' && expr.name === 'channel' && expr.args.length === 1)
+      return { ...expr, args: [resolve(expr.args[0]!)] };
     if (expr.kind === 'vector') return { ...expr, values: expr.values.map(color) };
     return color(expr);
   };

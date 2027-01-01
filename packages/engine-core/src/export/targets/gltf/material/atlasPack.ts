@@ -372,7 +372,7 @@ export const packShelfGroups = <T extends ShelfPackItem>(
   return { packed, unpacked };
 };
 
-interface GltfImageTextureSink {
+export interface GltfImageTextureSink {
   readonly images: GltfImage[];
   readonly gltfTextures: GltfTexture[];
 }

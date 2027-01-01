@@ -26,6 +26,7 @@ import {
   evaluateGlbPerformance,
   structurePerformanceBudget,
 } from '../../src/index';
+import { decodePbrPngMap } from '../../src/textures/textureRecipe/png';
 const { cfg, files } = loadSlicedShowcaseWorkspace({
   models: ['clockwork_tram'],
 });
@@ -1008,3 +1009,46 @@ for (const [code, count, module, lonely, models = { red: solo } as Record<string
   const found = result.diagnostics.filter((d) => d.code === code && d.location);
   assert.equal(found.length, count, JSON.stringify(result.diagnostics));
 }
+
+// Two channels with one default colour stay two, in the atlas index and on far-tier corners.
+const [tinted] = compileActors({
+  tinted: `ashfox 1 model tinted{settings{density=16;forward=north;profile=prop;} resource F:rig_contract{joint root{parent=none;role=root;channels=rotation;}} skeleton B:F{bind root{parent_origin=(0,0,0);}} skeleton=B; surface C{material=opaque;texture atlas{background=a;background_alpha=255;palette{a=#101010;shirt=channel((#803018,#c94f2a,#e89070));trim=channel((#803018,#c94f2a,#e89070));}chart s{layout=box;fill=shirt;}chart t{layout=box;fill=trim;}}} component P{requires rig sk:F;requires surface sf:C;bind bone root to sk.root;geometry{bone root{cube s{at=(0,0,0);size=(8u,8u,8u);surface=sf.s;}cube t{at=(8u,0,0);size=(8u,8u,8u);surface=sf.t;}}}} use p:P{sk=F;sf=C;}}`,
+});
+registerTest(
+  exportModelProductToGlb(tinted!).then(({ bytes }) => {
+    const { doc, bin } = parseGlb<Required<GltfDocument>>(bytes);
+    const { channels } = doc.extras!.ashfox!.channels!;
+    assert.deepEqual(
+      channels.map((c) => c.name),
+      ['shirt', 'trim'],
+    );
+    const pixels = (texture: number) => {
+      const image = doc.images[doc.textures[texture]!.source!]!;
+      assert.ok('bufferView' in image);
+      const view = doc.bufferViews[image.bufferView]!;
+      const start = bin.byteOffset + (view.byteOffset ?? 0);
+      return decodePbrPngMap(new Uint8Array(bin.buffer, start, view.byteLength)).rgba;
+    };
+    const material = doc.materials.find((m) => m.extras?.ashfoxChannels)!;
+    const index = pixels(material.extras!.ashfoxChannels!.index);
+    const atlas = pixels(material.pbrMetallicRoughness.baseColorTexture!.index);
+    const painted = new Set<number>();
+    for (let at = 0; at < index.length; at += 4) {
+      const entry = index[at]!;
+      if (!entry) continue;
+      painted.add(entry);
+      const hex = channels[Math.floor((entry - 1) / 5)]!.tones[(entry - 1) % 5]!;
+      const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      assert.deepEqual([atlas.at(at), atlas.at(at + 1), atlas.at(at + 2)], rgb);
+    }
+    assert.deepEqual([...painted].sort(), [3, 8]);
+    const far = doc.meshes.find((m) => String(m.name).endsWith('_lod2'))!.primitives[0]!;
+    const entries = readAccessor(
+      doc as unknown as GlbDoc,
+      bin,
+      far.attributes._ASHFOX_ENTRY!,
+      new Map(),
+    );
+    assert.deepEqual([...new Set(entries.filter((_, i) => i % 4 === 0))].sort(), [3, 8]);
+  }),
+);

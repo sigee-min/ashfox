@@ -78,4 +78,15 @@ export const freezeDetailSpan = (
   y: number,
   width: number,
   height: number,
-): TextureCanvasDetail => Object.freeze({ id, color, alpha: 255, x, y, width, height });
+  paint?: TextureCanvasDetail['paint'],
+): TextureCanvasDetail =>
+  Object.freeze({
+    id,
+    color,
+    alpha: 255,
+    x,
+    y,
+    width,
+    height,
+    ...(paint && { paint }),
+  });

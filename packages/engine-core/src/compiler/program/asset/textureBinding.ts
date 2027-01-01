@@ -323,15 +323,18 @@ export const readBoundedRatio = <T extends number | undefined>(
 
 // ── Palette roles & inline paint lowering ────────────────────────────────────────────────────
 
-export type PaletteRole =
-  | Readonly<{ readonly kind: 'color'; readonly color: string }>
-  | Readonly<{
-      readonly kind: 'ramp';
-      readonly shadow: string;
-      readonly base: string;
-      readonly light: string;
-      readonly tones: readonly [string, string, string, string, string];
-    }>;
+/** `channel` names the runtime colour that paints this role; `pinned` fixes its tone. */
+export type PaletteRole = Readonly<{ channel?: string; pinned?: 0 | 2 | 4 }> &
+  (
+    | Readonly<{ readonly kind: 'color'; readonly color: string }>
+    | Readonly<{
+        readonly kind: 'ramp';
+        readonly shadow: string;
+        readonly base: string;
+        readonly light: string;
+        readonly tones: readonly [string, string, string, string, string];
+      }>
+  );
 
 const COLOR_LITERAL = /^#[0-9a-f]{6}$/iu;
 
@@ -357,6 +360,17 @@ const readPaletteRole = (
   context: TextureExpressionContext,
 ): PaletteRole | null => {
   const { report } = context;
+  if (entry.value.kind === 'call' && entry.value.name === 'channel') {
+    const [inner, extra] = entry.value.args;
+    if (!inner || extra || (inner.kind === 'call' && inner.name !== 'ramp'))
+      return report.fail(
+        entry.value.span,
+        'asset.texture.invalid-color',
+        'channel() takes one colour or ramp.',
+      );
+    const role = readPaletteRole({ ...entry, value: inner }, context);
+    return role && { ...role, channel: entry.name };
+  }
   if (entry.value.kind === 'call' && entry.value.name === 'ramp') {
     const expr = entry.value;
     if (expr.args.length !== 2)
@@ -525,12 +539,13 @@ const resolveInlineRole = (
       return { ...prop, value: { ...value, value: fillName! }, fillTone: tone };
     const color = baseFill.tones[tone];
     role = rampRole(color, color, color);
+    if (baseFill.channel) role = { ...role, channel: baseFill.channel, pinned: tone };
   } else if (value.kind === 'color' || value.kind === 'call' || value.kind === 'vector') {
     role = readPaletteRole(prop, resources.context);
   } else return prop;
   if (!role) return prop;
   if (role.kind !== 'ramp') role = rampRole(role.color, role.color, role.color);
-  const name = `${role.shadow}/${role.base}/${role.light}`;
+  const name = `${role.shadow}/${role.base}/${role.light}/${role.channel}/${role.pinned}`;
   resources.roles.set(name, role);
   return { ...prop, value: { kind: 'name', value: name, span: value.span } };
 };

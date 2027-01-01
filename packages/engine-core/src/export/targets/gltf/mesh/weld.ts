@@ -10,6 +10,7 @@ type OptionalStreamKey =
   | 'skyExposure'
   | 'pomBounds'
   | 'lightBake'
+  | 'entries'
   | 'faceEdge'
   | 'faceSt'
   | 'colors'
@@ -28,6 +29,8 @@ interface WeldPrimitiveInput {
   /** `_LIGHT_ST` bytes (`0..255`, 4 per vertex), derived from position and normal; does not change the weld key. */
   readonly lightBake?: ArrayLike<number>;
   readonly pomBounds?: ArrayLike<number>;
+  /** `_ASHFOX_ENTRY`, one id per vertex; two channels with one colour must not weld together. */
+  readonly entries?: ArrayLike<number>;
   /** `_FACE_EDGE` bytes (`0..255`, 2 per vertex); distinct edge metadata must not weld together. */
   readonly faceEdge?: ArrayLike<number>;
   /** `_LIGHT_ST.zw` bytes (`1..255`, 2 per vertex); distinct quad extents must not weld together. */
@@ -60,6 +63,7 @@ const FIXED_STREAMS: readonly (readonly [OptionalStreamKey, number, StreamKind, 
   ['lightBake', 4, 'noWeld', 'VEC4'],
   ['tangents', 4, 'float', 'VEC4'],
   ['joints', 1, 'uint', 'SCALAR'],
+  ['entries', 1, 'uint', 'SCALAR'],
 ];
 
 const HASH_F64 = new Float64Array(1);
