@@ -222,6 +222,7 @@ function sweep(samples: readonly Sample[], floor: number | undefined, work?: Ter
   }
   const surface = use(reference);
   const bands = [];
+  let whole = true;
   if (events.size && floor !== undefined) {
     work?.charge(events.size + 2);
     const cuts = [...new Set([floor, ...events.keys(), 32767])].sort((a, b) => {
@@ -231,11 +232,12 @@ function sweep(samples: readonly Sample[], floor: number | undefined, work?: Ter
     let bits = reference;
     for (let i = 1; i < cuts.length; i++) {
       const low = cuts[i - 1]!;
+      whole &&= Number.isInteger(low);
       bits ^= events.get(low) ?? 0;
       bands.push({ low, high: cuts[i]!, blend: use(bits) });
     }
   }
-  return { surface, bands, first: 0 };
+  return { surface, bands, whole, first: 0 };
 }
 
 type Sweep = ReturnType<typeof sweep>;
@@ -259,14 +261,15 @@ function firstBand(schedule: Sweep, solid: number, work?: TerrainWork) {
 }
 
 function layersOf(schedule: Sweep, top: number, p: Position) {
-  const { surface, bands } = schedule;
+  const { surface, bands, whole } = schedule;
 
   // Drainage moves all blends by the same integer. Shift both bounds
   // before rounding, just like the exact height at a half-tick tie.
   const shift = top - surfaceTicks(p, surface);
   const solid = Math.round(p.low + shift),
     empty = Math.round(p.high + shift);
-  const first = firstBand(schedule, solid, p.work);
+  // A fractional face can leave a tick empty even between two solid bands.
+  const first = whole ? firstBand(schedule, solid, p.work) : 0;
   const floor = bands[0]!.low;
   let topOnly = first ? bands[first - 1]!.high : undefined;
   const runs: { low: number; high: number }[] = [];
@@ -275,7 +278,7 @@ function layersOf(schedule: Sweep, top: number, p: Position) {
     const { low, high: end, blend } = bands[i]!;
     const high = Math.min(end, Math.round(blendHeight(p, blend) + shift));
     if (high <= low) continue;
-    if (low === floor || low === topOnly) {
+    if (whole && (low === floor || low === topOnly)) {
       topOnly = high;
       continue;
     }

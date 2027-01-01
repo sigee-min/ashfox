@@ -182,12 +182,18 @@ export function surfaceRuns(low: number, work?: FieldWork) {
   };
 }
 
+function wholeFaces({ low, high }: Run) {
+  return Number.isInteger(low) && Number.isInteger(high);
+}
+
 function evaluate(x: number, z: number, ops: readonly Operand[], work?: FieldWork): Run[] {
   // A lone union with whole faces and no edge or noise is its own run.
-  const { op, edge, amplitude, low, high } = ops[0] ?? surfaceOperand(0, 0);
-  const plain = op === 'union' && edge === Infinity && !amplitude;
-  if (ops.length === 1 && plain && Number.isInteger(low) && Number.isInteger(high))
-    return high > low ? [{ low, high }] : [];
+  if (ops.length === 1) {
+    const face = ops[0]!;
+    const { op, edge, amplitude, low, high } = face;
+    if (op === 'union' && edge === Infinity && !amplitude && wholeFaces(face))
+      return high > low ? [{ low, high }] : [];
+  }
   work?.charge(ops.length);
   const cuts = [
     ...new Set(
@@ -396,7 +402,8 @@ export function column(
   const { ops, clipped } = operandsAt(stamps, x, z, epoch);
   if (!clipped) {
     const base = layers ?? top;
-    if (!ops.length) return base;
+    if (!ops.length && (typeof base === 'number' ? Number.isInteger(base) : base.every(wholeFaces)))
+      return base;
     if (typeof base === 'number') ops.push(surfaceOperand(floor, base));
     else for (const r of base) ops.push(surfaceOperand(r.low, r.high));
   } else {

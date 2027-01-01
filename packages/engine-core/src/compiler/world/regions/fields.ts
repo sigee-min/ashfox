@@ -121,17 +121,15 @@ export function canyon(
   const rock = (p: number, salt: number) =>
     valueNoise2d((x * m) / p, (z * m) / p, seed ^ salt, { signed: true });
   const loss = 0.36 + 0.85 * rock(37, 0x511) + 0.39 * rock(11, 0xaff) + 0.18 * rock(4, 0x17a);
-  const relief =
-    depth -
-    Math.round(
-      Math.min(depth * 0.66, 23 * ticksPerMeter) *
-        clamp01(loss) *
-        clamp01(1 + (offset + reach) / CREST_WIDTH),
-    );
+  const crestLoss = Math.round(
+    Math.min(depth * 0.66, 23 * ticksPerMeter) *
+      clamp01(loss) *
+      clamp01(1 + (offset + reach) / CREST_WIDTH),
+  );
   // Recess the crest within the authored cut. Each patch can lose either
   // shelf entirely. Neither shelf changes the elevation of a rock bed.
   const cap = Math.round((9 + 3 * field(9, 0xac1)) * ticksPerMeter);
-  const upper = Math.max(0, relief - cap);
+  const upper = Math.max(0, depth - crestLoss - cap);
   const shelf = width * clamp(1 + 4 * field(13, 0xe31), 0, 3);
   const apron = width * clamp(0.5 + 3 * field(8, 0x38b), 0, 2);
   const talus = Math.max(
@@ -156,7 +154,7 @@ export function canyon(
   }
   const hardness = fracture < 0.2 && upper >= coverTicks ? 0 : resistance;
   const sediment = coverTicks * (1 - hardness);
-  const crest = floor + relief;
+  const crest = base - crestLoss;
   const gap =
     inset > -m && fracture > 0.45 && upper >= 5 * ticksPerMeter
       ? {

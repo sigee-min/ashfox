@@ -604,9 +604,10 @@ assert.throws(
 );
 
 // Canonical tile readback before changing the sweep, including polygon-clipped gaps at seams.
-for (const [block, expected] of [
-  [1, '9594ed9f34e36532c3735d0791efd3f23e6428577bb1110f553ee8c437e67891'],
-  [2, '85e33609dd1beb6ea33a3fd96de2e3370a97420b7c29a9c8f4a608eea5351c08'],
+for (const [block, base, relief, sea, expected] of [
+  [1, -50, 0, -100, undefined],
+  [1, 40, 6, 0, '9594ed9f34e36532c3735d0791efd3f23e6428577bb1110f553ee8c437e67891'],
+  [2, 40, 6, 0, '85e33609dd1beb6ea33a3fd96de2e3370a97420b7c29a9c8f4a608eea5351c08'],
 ] as const) {
   const b = (list: number[]) => `[${list.map((n) => n / block + 'b').join(',')}]`;
   const cut = (name: string, x: number, axisZ: number[], erosion: number) =>
@@ -623,10 +624,28 @@ for (const [block, expected] of [
     terrain ground { preset = k.floor; size = (256m,256m); }
     ${cut('one', -64, [-40, 24, -20, 36], 0)} ${cut('two', 64, [30, -28, 16, -44], 1)} }`,
       'a/kit.ashfox': `ashfox 1 module kit {import "std/world/surface/terrain" as g;
-    export terrain floor {base = 40m; relief = 6m; sea = 0m; top = g.GrassTopSurface;} }`,
+    export terrain floor {base = ${base}m; relief = ${relief}m; sea = ${sea}m;
+    top = g.GrassTopSurface;} }`,
     }),
   );
   const plan = world.layOut();
+  if (!expected) {
+    // Interpolated relief used to shift both faces together, or just the upper face.
+    const tile = regionalTile(plan, { tx: -1, tz: 0 });
+    for (const [x, z, bottom, cap, top] of [
+      [-27, 23, -127, -120, -100],
+      [-25, 28, -129, -122, -105],
+    ] as const) {
+      const runs = tile.solids[z * 64 + x + 64]!;
+      for (const { low, high } of runs) assert.ok(Number.isInteger(low) && Number.isInteger(high));
+      for (let t = -200; t <= top; t++)
+        assert.equal(
+          runs.some(({ low, high }) => low <= t && t < high),
+          t < bottom || (t >= cap && t < top),
+        );
+    }
+    continue;
+  }
   const hash = createHash('sha256');
   for (let tz = -2; tz < 2; tz++)
     for (let tx = -2; tx < 2; tx++) {
