@@ -451,7 +451,9 @@ fn depth_alpha(in: VertexOutput) -> f32 {
 }
 
 fn cut(input: VertexOutput) {
-    var in = input;{BEFORE_SAMPLE}
+    var in = input;
+    // A channel entry sits in vertex alpha; the cutoff must not read it as coverage.
+    @if(ASHFOX_CHANNEL_ENTRIES && VERTEX_COLORS) { in.color.a = 1.0; }{BEFORE_SAMPLE}
     @if(MAY_DISCARD) {
         if layers.uv_scale == 0.0 && !is_mask() {
             prepass_sample_color_and_alpha_discard(in);

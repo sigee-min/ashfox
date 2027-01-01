@@ -273,7 +273,6 @@ const collectBuckets = (
   return buckets;
 };
 
-/** Pack multi-texture render-state buckets into padded mega-atlases (BaseColor + MR + Normal). */
 /** The channel index page: the same placement and gutter padding as the colour page. */
 const publishChannelIndex = (
   layout: Parameters<typeof assembleAtlasPage>[0],
@@ -299,6 +298,7 @@ const publishChannelIndex = (
   bindChannelIndex(index.basePng, [layout.width, layout.height], baseTexIdx, writer, acc);
 };
 
+/** Pack multi-texture render-state buckets into padded mega-atlases (BaseColor + MR + Normal). */
 export const packModelMegaAtlases = (
   document: ExportAdaptedDocument,
   textures: readonly TextureAsset[],

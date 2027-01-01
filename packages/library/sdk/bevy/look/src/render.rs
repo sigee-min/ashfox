@@ -955,8 +955,7 @@ pub(crate) fn finish_render_plugin(app: &mut App) {
         )
         .add_systems(
             bevy::render::Render,
-            crate::channel_bind::upload_rows
-                .in_set(bevy::render::RenderSystems::PrepareResources),
+            crate::channel_bind::upload_rows.in_set(bevy::render::RenderSystems::PrepareResources),
         );
 }
 

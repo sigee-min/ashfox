@@ -700,6 +700,13 @@ function bindChannels(
   index?: THREE.Texture,
 ) {
   const code = bindObjectUniform(material, 'ashfoxRow', 'ashfoxRow');
+  const before = material.onBeforeRender;
+  material.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
+    before.call(this, renderer, scene, camera, geometry, object, group);
+    // With no GPU copy (new, grown, disposed, context lost) the upload must take every row.
+    const held = renderer.properties.get(rows.value) as { __webglTexture?: WebGLTexture };
+    if (!held.__webglTexture) rows.value.clearUpdateRanges();
+  };
   const previous = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   const mode = index ? '|channels:index' : '|channels';

@@ -8,8 +8,6 @@ export class ChannelRows {
   readonly uniform: { value: THREE.DataTexture };
   private readonly width: number;
   private capacity = 4;
-  /** A texture not yet on the GPU takes every row with its first upload, so no ranges. */
-  private readonly uploaded = new WeakSet<THREE.Texture>();
   private readonly free = [3, 2, 1];
 
   constructor(readonly layout: ChannelLayout) {
@@ -21,7 +19,6 @@ export class ChannelRows {
   private texture(data: Uint8Array): THREE.DataTexture {
     const texture = new THREE.DataTexture(data, this.width, data.length / 4 / this.width);
     texture.colorSpace = THREE.SRGBColorSpace;
-    texture.onUpdate = () => this.uploaded.add(texture);
     texture.needsUpdate = true;
     return texture;
   }
@@ -56,7 +53,8 @@ export class ChannelRows {
       const value = Number.parseInt(hex.slice(1), 16);
       data.set([value >> 16, (value >> 8) & 255, value & 255, 255], at + entry * 4);
     });
-    if (this.uploaded.has(texture)) texture.addUpdateRange(at, this.width * 4);
+    if (!texture.updateRanges.some((range) => range.start === at))
+      texture.addUpdateRange(at, this.width * 4);
     texture.needsUpdate = true;
   }
 }

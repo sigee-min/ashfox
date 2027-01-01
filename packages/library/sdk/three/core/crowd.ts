@@ -677,6 +677,8 @@ class BatCrowd implements AshfoxCrowdHandle {
   }
 
   remove(index: number) {
+    // Colours go with the member; the next one in the slot starts from the defaults.
+    this.coloured.get(index)?.reset();
     const member = this.members[index];
     if (!member) return;
     this.members[index] = undefined;

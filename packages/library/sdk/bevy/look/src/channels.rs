@@ -47,8 +47,9 @@ impl AshfoxTag {
 pub struct ColorChannel {
     /// The palette role that declared it.
     pub name: String,
-    /// Five `#rrggbb` steps.
-    pub tones: [String; CHANNEL_TONES],
+    /// Five steps, `#rrggbb` in the file.
+    #[serde(deserialize_with = "tones")]
+    pub tones: [[u8; 3]; CHANNEL_TONES],
 }
 
 /// The channels of one exported model.
@@ -65,10 +66,9 @@ impl ChannelLayout {
     pub fn row(&self, values: &BTreeMap<String, [u8; 3]>) -> Vec<u8> {
         let mut out = vec![0, 0, 0, 255];
         for channel in &self.channels {
-            let tones = channel.tones.each_ref().map(|t| parse(t).unwrap_or_default());
             let tones = values
                 .get(&channel.name)
-                .map_or(tones, |&to| recolor(tones, to));
+                .map_or(channel.tones, |&to| recolor(channel.tones, to));
             out.extend(tones.iter().flat_map(|&[r, g, b]| [r, g, b, 255]));
         }
         out
@@ -134,6 +134,16 @@ fn parse(hex: &str) -> Option<[u8; 3]> {
     }
     let value = u32::from_str_radix(digits, 16).ok()?;
     Some([(value >> 16) as u8, (value >> 8) as u8, value as u8])
+}
+
+fn tones<'de, D: serde::Deserializer<'de>>(from: D) -> Result<[[u8; 3]; CHANNEL_TONES], D::Error> {
+    let hexes = <[String; CHANNEL_TONES] as serde::Deserialize>::deserialize(from)?;
+    let mut out = [[0; 3]; CHANNEL_TONES];
+    for (tone, hex) in out.iter_mut().zip(&hexes) {
+        *tone = parse(hex)
+            .ok_or_else(|| serde::de::Error::custom(format!("{hex} is not a #rrggbb colour")))?;
+    }
+    Ok(out)
 }
 
 // Below this OKLCH chroma a hue carries no meaning.

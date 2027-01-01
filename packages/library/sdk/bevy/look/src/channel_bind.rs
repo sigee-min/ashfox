@@ -7,8 +7,9 @@ use bevy::asset::{AssetId, Assets, Handle, RenderAssetUsages};
 use bevy::ecs::prelude::*;
 use bevy::ecs::reflect::ReflectComponent;
 use bevy::gltf::{
-    GltfLoaderSettings, gltf as native,
+    GltfLoaderSettings,
     extensions::{ErasedGltfExtensionHandler, GltfExtensionHandler, GltfExtensionHandlers},
+    gltf as native,
 };
 use bevy::image::{Image, ImageSampler};
 use bevy::mesh::MeshTag;
@@ -99,8 +100,9 @@ impl GltfExtensionHandler for Loader {
     }
 }
 
+/// A bound mesh and what it keeps alive.
 #[derive(Component)]
-struct ChannelBound;
+struct ChannelBound(MaterialKey);
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct MaterialKey {
@@ -160,6 +162,14 @@ struct Channels {
     materials: HashMap<MaterialKey, Bound>,
     indexes: HashMap<AssetId<Image>, Handle<Image>>,
     tables: HashMap<String, Table>,
+    reported: HashSet<String>,
+}
+
+/// An error that holds for many meshes or frames is said once.
+fn report(reported: &mut HashSet<String>, message: String) {
+    if reported.insert(message.clone()) {
+        bevy::log::error!("{message}");
+    }
 }
 
 /// One row of a row texture, written without touching the rest.
@@ -173,7 +183,7 @@ pub(crate) fn install(app: &mut bevy::app::App) {
         .register_type::<ChannelSurface>()
         .add_systems(
             bevy::app::PostUpdate,
-            (bind_materials, bind_rows)
+            (bind_materials, bind_rows.run_if(rows_stale), sync_weather)
                 .chain()
                 .in_set(AshfoxChannelSet)
                 .before(bevy::asset::AssetEventSystems),
@@ -215,23 +225,34 @@ fn bind_materials(
             entries: surface.entries,
         };
         if !channels.materials.contains_key(&key) {
-            let Some(mut material) = wet
-                .and_then(|h| materials.get(&h.0).cloned())
-                .or_else(|| {
-                    plain
-                        .and_then(|h| standard.get(&h.0))
-                        .map(|base| AshfoxWetMaterial {
-                            base: base.clone(),
-                            extension: Default::default(),
-                        })
-                })
-            else {
+            let Some(mut material) = wet.and_then(|h| materials.get(&h.0).cloned()).or_else(|| {
+                plain
+                    .and_then(|h| standard.get(&h.0))
+                    .map(|base| AshfoxWetMaterial {
+                        base: base.clone(),
+                        extension: Default::default(),
+                    })
+            }) else {
                 continue;
             };
             if let Some(index) = &surface.index {
                 let Some(atlas) = material.base.base_color_texture.clone() else {
                     continue;
                 };
+                let (Some(page), Some(ids)) = (images.get(&atlas), images.get(index)) else {
+                    continue;
+                };
+                let (page, ids) = (page.size(), ids.size());
+                if page != ids {
+                    let message = format!(
+                        "channel index is {}x{} and its atlas {}x{} (layout {})",
+                        ids.x, ids.y, page.x, page.y, key.revision,
+                    );
+                    report(&mut channels.reported, message);
+                    // The mesh keeps its authored material.
+                    commands.entity(entity).remove::<ChannelSurface>();
+                    continue;
+                }
                 // Ids are data, and the loader read their image as a colour.
                 let data = match channels.indexes.get(&index.id()) {
                     Some(data) => data.clone(),
@@ -278,15 +299,32 @@ fn bind_materials(
             .entity(entity)
             .remove::<MeshMaterial3d<StandardMaterial>>()
             .insert((
-                ChannelBound,
                 MeshMaterial3d(channels.materials[&key].handle.clone()),
+                ChannelBound(key),
             ));
     }
 }
 
+type Restless = Or<(
+    Changed<AshfoxColors>,
+    Changed<ChildOf>,
+    Added<ChannelBound>,
+    (With<ChannelBound>, Changed<MeshTag>),
+)>;
+
+/// Rows and tags only move when colours, bound meshes, their parents or their tags do.
+fn rows_stale(
+    changed: Query<(), Restless>,
+    mut unbound: RemovedComponents<ChannelBound>,
+    mut orphaned: RemovedComponents<ChildOf>,
+) -> bool {
+    let removed = unbound.read().count() + orphaned.read().count();
+    removed > 0 || !changed.is_empty()
+}
+
 fn bind_rows(
     mut commands: Commands,
-    surfaces: Query<(Entity, &ChannelSurface, Option<&MeshTag>), With<ChannelBound>>,
+    surfaces: Query<(Entity, &ChannelSurface, &ChannelBound, Option<&MeshTag>)>,
     parents: Query<&ChildOf>,
     roots: Query<(), With<WorldAssetRoot>>,
     mut colors: Query<&mut AshfoxColors>,
@@ -297,7 +335,7 @@ fn bind_rows(
 ) {
     // The outermost model root of a mesh is its actor.
     let mut actors: HashMap<Entity, Vec<(Entity, &ChannelSurface, u32)>> = HashMap::new();
-    for (entity, surface, tag) in &surfaces {
+    for (entity, surface, _, tag) in &surfaces {
         let Some(root) = std::iter::once(entity)
             .chain(parents.iter_ancestors(entity))
             .filter(|&e| roots.contains(e))
@@ -364,7 +402,8 @@ fn bind_rows(
                     }
                 };
                 if row == 0 {
-                    bevy::log::error!("{root}: no colour row is left for {revision}");
+                    let message = format!("no colour row is left for layout {revision}");
+                    report(&mut channels.reported, message);
                 } else if held.is_none_or(|(_, prior)| *prior != values) {
                     let at = (row * table.width * 4) as usize;
                     let data = surface.layout.row(&values);
@@ -383,6 +422,15 @@ fn bind_rows(
     for (entity, tag) in tags {
         commands.entity(entity).try_insert(MeshTag::new(tag));
     }
+    // What no bound mesh uses any more is let go with its last actor.
+    let used: HashSet<&MaterialKey> = surfaces.iter().map(|(_, _, bound, _)| &bound.0).collect();
+    channels.materials.retain(|key, _| used.contains(key));
+    channels
+        .indexes
+        .retain(|&id, _| used.iter().any(|key| key.index == Some(id)));
+    channels
+        .tables
+        .retain(|revision, _| used.iter().any(|key| &key.revision == revision));
     // A freed row is written again only through the queue, after the frames that read it.
     for (revision, table) in &mut channels.tables {
         table.held.retain(|&root, &mut (row, _)| {
@@ -414,6 +462,9 @@ fn bind_rows(
             }
         }
     }
+}
+
+fn sync_weather(channels: Res<Channels>, mut materials: ResMut<Assets<AshfoxWetMaterial>>) {
     for bound in channels.materials.values() {
         let Some(params) = bound
             .source
