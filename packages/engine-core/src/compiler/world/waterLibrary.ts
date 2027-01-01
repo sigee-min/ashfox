@@ -1,45 +1,20 @@
 /** The water presets of the std world and the rules that derive one for a body of water. */
-import {
-  type WaterBodyKind,
-  type WaterFoamStyle,
-  type WaterPresetId,
-} from '../../../../../packages/library/sdk/spec/water';
+import type { WaterBodyKind, WaterPresetId } from '../../../../../packages/library/sdk/spec/water';
+import type { ResolvedWater } from '../../../../../packages/library/sdk/spec/waterWire';
 import { type RecordEntry, type RecordScope } from '../../project/stdlib/records';
 import { failWorld } from '../../project/world/failure';
 import { presetLabel } from '../look/resolve';
 import { presetScope, ZERO_SPAN } from './presetScope';
 
-export interface WaterPresetFields {
-  readonly preset: WaterPresetId;
-  readonly extinctionPerMeter: readonly [number, number, number];
-  readonly shoreExtinctionPerMeter: readonly [number, number, number];
-  readonly scatterAlbedo: readonly [number, number, number];
-  readonly minSurfaceAlpha: number;
-  readonly ggxRoughness: number;
-  readonly toksvigDistMeters: number;
-  readonly toksvigRoughnessGain: number;
-  readonly refractionStrength: number;
-  readonly causticStrength: number;
-  readonly foamStyle: WaterFoamStyle;
-  readonly foamStrength: number;
-  readonly foamBandWidthM: number;
-  readonly foamPersistenceS: number;
-  readonly waveLengthM: number;
-  readonly waveAmplitudeM: number;
-  readonly waveSteepness: number;
-  readonly rippleSlope: number;
-  readonly flowSpeedMps: number;
-  readonly clarity: number;
-  readonly foamColor: readonly [number, number, number];
-  readonly godRayStrength: number;
-}
+/** One water look before a body of water takes it. */
+type WaterPreset = Omit<ResolvedWater, 'id' | 'kind' | 'emission'>;
 
 interface ResolvedWorldWaterLibrary {
-  readonly presets: Readonly<Record<WaterPresetId, WaterPresetFields>>;
+  readonly presets: Readonly<Record<WaterPresetId, WaterPreset>>;
   readonly rules: ReadonlyMap<WaterBodyKind, WaterPresetId>;
 }
 
-const projectWater = ({ id: design, value: v }: RecordEntry<'water_preset'>): WaterPresetFields => {
+const projectWater = ({ id: design, value: v }: RecordEntry<'water_preset'>): WaterPreset => {
   const id = presetLabel(design);
   const extinctionPerMeter = Object.freeze([
     v.extinction_r,
@@ -92,7 +67,7 @@ const bindWaterRules = (
 
 const parseWaterModule = (scope: RecordScope, modulePath: string): ResolvedWorldWaterLibrary => {
   const rules = new Map<WaterBodyKind, WaterPresetId>();
-  const presets = Object.create(null) as Record<string, WaterPresetFields>;
+  const presets = Object.create(null) as Record<string, WaterPreset>;
   for (const entry of scope.records.all('water_preset')) {
     if (entry.file !== modulePath) continue;
     const row = projectWater(entry);
