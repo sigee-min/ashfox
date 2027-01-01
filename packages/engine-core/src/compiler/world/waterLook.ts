@@ -1,6 +1,5 @@
 import { type AshfoxSettingsOverride, type AshfoxWaterSettings } from '../../settings';
 import type { ResolvedWater } from '../../../../../packages/library/sdk/spec/waterWire';
-import { type WorldWaterOverrideSpec } from '../../project/world/contract';
 
 const round4 = (v: number): number => Math.round(v * 10000) / 10000;
 
@@ -18,10 +17,7 @@ const scaleExtinction = (
   ];
 };
 
-const WATER_SETTING_MAP: readonly (readonly [
-  keyof AshfoxWaterSettings,
-  keyof WorldWaterOverrideSpec & keyof ResolvedWater,
-])[] = [
+const WATER_SETTING_MAP: readonly (readonly [keyof AshfoxWaterSettings, keyof ResolvedWater])[] = [
   ['clarity', 'clarity'],
   ['waveAmplitude', 'waveAmplitudeM'],
   ['refraction', 'refractionStrength'],
@@ -29,20 +25,16 @@ const WATER_SETTING_MAP: readonly (readonly [
   ['causticsStrength', 'causticStrength'],
 ];
 
-/** One body with the settings an author states, except where its world wrote the field itself. */
+/** One body with the settings an author states. */
 export const applyBodyWaterSettings = (
   body: ResolvedWater,
   ov: NonNullable<AshfoxSettingsOverride['water']>,
-  worldOv?: WorldWaterOverrideSpec,
-  bodyOv?: WorldWaterOverrideSpec,
 ): ResolvedWater => {
-  const isExplicit = (key: keyof WorldWaterOverrideSpec): boolean =>
-    bodyOv?.[key] !== undefined || worldOv?.[key] !== undefined;
   const patch: { -readonly [K in keyof ResolvedWater]?: ResolvedWater[K] } = {};
   let changed = false;
   for (const [settingKey, bodyKey] of WATER_SETTING_MAP) {
     const val = ov[settingKey];
-    if (val === undefined || isExplicit(bodyKey) || val === body[bodyKey]) continue;
+    if (val === undefined || val === body[bodyKey]) continue;
     (patch as Record<string, number>)[bodyKey] = val;
     changed = true;
     if (bodyKey === 'clarity') {

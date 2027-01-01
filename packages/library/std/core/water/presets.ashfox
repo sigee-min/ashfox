@@ -1,7 +1,7 @@
 ashfox 1
 // Std water presets and kind x biome x setting derivation rules: the single authority for water
-// optics and surface style across every world and engine SDK. Every world depends on this module
-// implicitly; a world or water body may override preset or fields via `water { ... }`.
+// optics and surface style across every world and engine SDK. A world takes this module unless it
+// names its own with `water`.
 module presets {
   export design Magma : water_preset {
     extinction_r = 7;

@@ -674,6 +674,22 @@ function readStatement(b: ParsedWorldBlock<WorldStatement>, ctx: ResolveCtx) {
   return values;
 }
 
+/** Replaces the written alias of the water module by its path. */
+const readWater = (
+  { imports, fail }: ResolveCtx,
+  fields: ParsedWorldDraft['fields'],
+  values: Record<string, unknown>,
+) => {
+  const alias = values.water as string | undefined;
+  if (alias === undefined) return;
+  const { span } = fields.water!;
+  if (Object.hasOwn(imports, alias)) values.water = { path: imports[alias], span };
+  else {
+    const msg = `Field world.water names "${alias}", which imports no visible module.`;
+    fail('world.unknown-pack', msg, span, `Add import "./water.ashfox" as ${alias};.`);
+  }
+};
+
 /** Resolves a parsed world draft and loaded packs into an immutable WorldIntent. */
 export const resolveWorldIntent = (
   draft: ParsedWorldDraft,
@@ -710,6 +726,7 @@ export const resolveWorldIntent = (
     draft.fields,
     draft.span,
   );
+  readWater(baseCtx, draft.fields, worldFields);
   const bySymbol = new Map<string, Readonly<Record<string, unknown>>>();
   runRules('world', draft.name, draft.fields, worldFields, bySymbol, draft.span, fail);
   const { seed, block } = worldFields;
