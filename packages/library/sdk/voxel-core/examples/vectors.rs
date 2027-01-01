@@ -717,6 +717,106 @@ fn main() -> Result<(), Error> {
             assert_eq!(faces[3 * CELLS + 31][0], 0);
         }
     }
+    // A house of two bricks across four ground tiles, with terrain in a door over a cellar.
+    let mut field = [255, 16].repeat(2 * CELLS);
+    field[1024..1536].fill(0); // The lower half tick is solid in the door.
+    let mut ground = Palette::decode(&bytes)?;
+    ground.link_ground()?;
+    let clear = Light { loss: 1, ..rock };
+    gates.push(Block::link("zinnia", &ground, 4, &[0], &[clear], [63; 2])?);
+    (cap.pages, cap.resident) = (6, 6);
+    let corners = [[-1, 0, -1], [-1, 0, 0], [0, 0, -1], [0; 3]];
+    let country = |cell: &dyn Fn([i32; 3]) -> u16| {
+        corners.map(|key| {
+            core::array::from_fn::<_, CELLS, _>(|j| {
+                let p = [j % 16, j / 256, j / 16 % 16];
+                cell([0, 1, 2].map(|a| 16 * key[a] + p[a] as i32))
+            })
+        })
+    };
+    let mut house = [[0; CELLS]; 2];
+    for i in (0..144).filter(|i| i % 72 != 8) {
+        house[i % 18 / 16][i % 18 % 16 + 16 * (i / 18 % 4) + 256 * (i / 72)] = 1;
+    }
+    let (size, sky, mask) = ([18, 2, 4], &[255][..], None);
+    let walls = Lighting::Structure { size, sky, mask };
+    for yaw in 0..4 {
+        placement[20] = yaw;
+        let mut frame = Placement::decode(&placement)?;
+        frame.id = 1;
+        frame.translation = [[-9, 0, -2], [2, 0, -9], [9, 0, 2], [-2, 0, 9]][yaw as usize];
+        let door = frame.world_cell([8, 0, 0])?;
+        let [x, _, z] = frame.world_cell([15, 0, -1])?;
+        // Beside the wall, farther out, in the outer ring, and the height of a roof.
+        for (near, far, rim, roof, low, high) in [
+            (0, 0, 0, 0, 255, 255),
+            (2, 2, 2, 0, 255, 255),
+            (5, 1, 1, 0, 255, 255), // Plants between the house and a bank,
+            (0, 5, 1, 0, 255, 255), // and at it and one cell away.
+            (0, 0, 0, 3, 2, 254),
+            (2, 2, 2, 3, 2, 254),
+            (3, 3, 3, 0, 2, 254),
+            (2, 2, 1, 2, 0, 0),
+            (3, 3, 1, 0, 0, 0),
+            (3, 2, 2, 2, 0, 0), // Opposite halves do not touch.
+        ] {
+            let land = country(&|[x, y, z]| {
+                let (u, v) = if yaw % 2 == 0 { (x, z) } else { (z, x) };
+                let gap = (-9 - u).max(u - 8).max(-2 - v).max(v - 1);
+                match (y, gap) {
+                    (0 | 1, _) if [x, z] == [door[0], door[2]] => near * y as u16,
+                    (1, 1..5) => [near, far, far, rim][gap as usize - 1],
+                    _ => u16::from(y == 0 || (y == roof && gap < 5)),
+                }
+            });
+            let mut tiles = [flat[0]; 6];
+            for (i, t) in tiles.iter_mut().enumerate() {
+                if i < 4 {
+                    (t.key, t.base) = (corners[i], Some(&land[i]));
+                    t.lighting = Lighting::Ground(if near == 2 { &field } else { &[255, 16] });
+                } else {
+                    (t.key[0], t.base) = (i as i32 - 4, Some(&house[i - 4]));
+                    (t.placement, t.lighting) = (frame, walls);
+                }
+            }
+            let mut w = Arc::new(World::open(expected, &gates, &tiles, cap)?);
+            let mut view = Projection::subscribe(&w, cap)?;
+            let side = Cell(0, [x, 1, z]);
+            let steps = if high == 255 { 4 } else { 1 };
+            for state in [near, 1, 0, near].into_iter().take(steps) {
+                let next = edit_cell(&w, side, w.cell(side)?, state)?;
+                w = next.snapshot;
+                view.consume(&w, &next.diff)?.publish();
+                for p in [&view, &Projection::subscribe(&w, cap)?] {
+                    let mut out = [vec![[0; 2]; 6 * CELLS], faces.clone()];
+                    p.shade(4, &mut out[0])?;
+                    p.shade(5, &mut out[1])?;
+                    let at = |f: usize, x: usize, z: usize| {
+                        out[x / 16][f * CELLS + 256 + x % 16 + 16 * z][0]
+                    };
+                    let (door, cellar) = (at(4, 8, 1), out[0][4 * CELLS + 24][0]);
+                    assert!(near == 3 || door >= low / 2 && (near != 2 || cellar == 0));
+                    let ends = (0..4).flat_map(|z| [at(0, 0, z), at(1, 17, z)]);
+                    let long = (0..18).flat_map(|x| [at(4, x, 0), at(5, x, 3)]);
+                    for (i, light) in ends.chain(long).enumerate() {
+                        let high = if (i, state) == (38, 1) { 0 } else { high };
+                        let lit = low.min(high)..=high;
+                        assert!(i == 24 || lit.contains(&light), "{yaw} {i} {light}");
+                    }
+                    for i in 0..4 {
+                        let (page, quads, _) = p.geometry(i).unwrap();
+                        let faces = page.palette().faces();
+                        let plant = |q: &Quad| faces[(q[1] >> 21) as usize].uv & 64 != 0;
+                        for q in quads.iter().filter(|q| q[0] >> 30 < 3 && plant(q)) {
+                            let mut row = [[0; 4]; 4];
+                            ground_vertices(&mut row, &[*q], faces, |at, f| p.corner(i, at, f))?;
+                            assert!(row.iter().all(|light| light[0] > 32), "{row:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
     tunnel[1][272] = 4;
     let mask = SkyMask::new(&gates, &tunnel[1])?;
     for (pose, offset, lit) in [
