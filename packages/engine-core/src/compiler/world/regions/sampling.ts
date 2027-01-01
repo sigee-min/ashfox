@@ -371,12 +371,8 @@ const paddedColumns = (
       wz = minZ + (pz - margin) * stride;
     const bi = (pz + pad) * buffer.size + pad + px;
     const pi = pz * size + px;
-    // Without bands, the column is the one that the slopes around it read too, charged once there.
-    if (ledged && floor === undefined) base = ledged.read(wx, wz);
-    else {
-      work?.charge(1);
-      base = sample.height(wx, wz, floor);
-    }
+    work?.charge(1);
+    base = sample.height(wx, wz, floor);
     contour(s, wx, wz, square, ground);
     const water = waterAt(buffer, bi, square, terrain, wx, wz, work);
     if (water) {

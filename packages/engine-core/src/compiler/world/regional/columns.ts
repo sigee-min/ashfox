@@ -250,11 +250,11 @@ function choose(
   built = false,
   planting?: Uint8Array,
   cover?: SurfaceCover,
-  bare?: GroundFamily,
+  bare?: ReturnType<typeof massFamilies>,
 ): GroundChoice {
   const base = high === terrain.heights[at];
   // Treads and risers of a ledge are bare rock of one family.
-  const ledge = base ? bare : undefined;
+  const ledge = base && !built ? bare?.(at, x, z) : undefined;
   const { family, exposed } = ledge
     ? { family: ledge, exposed: true }
     : samples.length
@@ -295,10 +295,11 @@ function choose(
 }
 
 // One rock mass shows the family that lies at its heart, on every ledge of it.
-function massFamilies(plan: RegionalPlan) {
+function massFamilies(plan: RegionalPlan, outcrop: Uint8Array) {
   const { mass } = normalizeTerrain(plan.terrain).outcrop!;
   const found = new Map<number, GroundFamily>();
-  return (x: number, z: number) => {
+  return (at: number, x: number, z: number) => {
+    if (!outcrop[at]) return;
     const heart = massAt(mass, plan.seed, x, z);
     let family = found.get(heart.hash);
     if (family) return family;
@@ -348,7 +349,7 @@ export const tileColumns = (
     rock: new Uint8Array(size),
   };
   const built = construction(content, minX, minZ, tileBlocks);
-  const massFamily = terrain.outcrop && massFamilies(plan);
+  const massFamily = terrain.outcrop && massFamilies(plan, terrain.outcrop);
   for (let at = 0; at < size; at += 1) {
     const x = minX + (at % tileBlocks) * stride;
     const z = minZ + Math.floor(at / tileBlocks) * stride;
@@ -369,7 +370,7 @@ export const tileColumns = (
       constructed,
       planting,
       constructed ? undefined : covering(plan, x, z, top, media[at]),
-      terrain.outcrop?.[at] && !constructed ? massFamily!(x, z) : undefined,
+      massFamily,
     );
     if (choice.beds) strata.set(at, new Map([[top, choice]]));
     for (const key of [

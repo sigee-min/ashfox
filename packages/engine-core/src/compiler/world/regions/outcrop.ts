@@ -49,9 +49,9 @@ function ledge(outcrop: Outcrop, seed: number, x: number, z: number, height: num
 }
 
 /**
- * `read` gives the original surface, sampled through `ground` once per column however many
- * neighbours measure their slope from it; `cut` gives the ledged height of an outcrop column.
- * One instance serves one tile.
+ * `ground` gives the original surface and `cut` the ledged height of an outcrop column. The slope is
+ * measured on a world lattice as wide as half the span and blended between its points, so a tile
+ * samples few columns beside its own. One instance serves one tile.
  */
 export function outcropper(
   outcrop: Outcrop,
@@ -59,26 +59,37 @@ export function outcropper(
   ground: (x: number, z: number) => number,
   work?: TerrainWork,
 ) {
-  const cache = new Map<number, number>();
-  const read = (x: number, z: number) => {
-    const key = (z + 2 ** 20) * 2 ** 21 + x + 2 ** 20;
-    let height = cache.get(key);
-    if (height === undefined) {
-      work?.charge(1);
-      cache.set(key, (height = ground(x, z)));
-    }
-    return height;
-  };
   const { reach, slope } = outcrop;
+  const lattice = (sample: (i: number, j: number) => number) => {
+    const cache = new Map<number, number>();
+    return (i: number, j: number) => {
+      const key = (j + 2 ** 20) * 2 ** 21 + i + 2 ** 20;
+      let value = cache.get(key);
+      if (value === undefined) cache.set(key, (value = sample(i, j)));
+      return value;
+    };
+  };
+  const read = lattice((i, j) => {
+    work?.charge(1);
+    return ground(i * reach, j * reach);
+  });
+  // Rise over run, in blocks per block, between lattice points a span apart.
+  const rise = lattice(
+    (i, j) =>
+      Math.hypot(read(i + 1, j) - read(i - 1, j), read(i, j + 1) - read(i, j - 1)) / (4 * reach),
+  );
   const cut = (x: number, z: number, height: number) => {
-    // Rise over run, in blocks per block, between columns a span apart.
-    const rise =
-      Math.hypot(read(x + reach, z) - read(x - reach, z), read(x, z + reach) - read(x, z - reach)) /
-      (4 * reach);
-    if (rise <= slope) return;
-    const t = clamp01(rise / slope - 1);
+    const i = Math.floor(x / reach),
+      j = Math.floor(z / reach);
+    const u = x / reach - i,
+      v = z / reach - j;
+    const near = rise(i, j) * (1 - u) + rise(i + 1, j) * u;
+    const far = rise(i, j + 1) * (1 - u) + rise(i + 1, j + 1) * u;
+    const steep = near * (1 - v) + far * v;
+    if (steep <= slope) return;
+    const t = clamp01(steep / slope - 1);
     const weight = t * t * (3 - 2 * t);
     return Math.round(height + weight * (ledge(outcrop, seed, x, z, height) - height));
   };
-  return { read, cut };
+  return { cut };
 }
