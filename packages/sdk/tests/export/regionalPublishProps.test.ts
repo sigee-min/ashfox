@@ -286,8 +286,8 @@ registerTest(
     }
   }),
 );
-type Bed = readonly [palette: string, floor: string, body: string];
-const crownWorld = (beds: Readonly<Record<string, Bed>>, imports = '', ids = Object.keys(beds)) =>
+type Bed = readonly [palette: string, floor: string, body: string, imports?: string];
+const crownWorld = (beds: Readonly<Record<string, Bed>>, ids = Object.keys(beds)) =>
   openWorld({
     'a/kit.ashfox': `ashfox 1 module kit { import "std/world/terrain/landscapes" as land; export terrain flat { base = 8m; relief = 0m; sea = 0m; top = land.meadow; soil = land.earth; soil_depth = 2m; }
       ${ids.map((id) => `export structure ${id} = "./${id}.ashfox" { plinth = 0b; vines = []; }`).join(' ')} }`,
@@ -297,7 +297,7 @@ const crownWorld = (beds: Readonly<Record<string, Bed>>, imports = '', ids = Obj
       export design Lamp : block { form = full; surface = stone_bricks; minecraft = "stone_bricks";
         layer = emissive; emissive = { kind = lantern; intensity = 1; color = (1,1,1); radius = 1m; }; } }`,
     ...Object.fromEntries(
-      Object.entries(beds).map(([id, [palette, floor, body]]) => [
+      Object.entries(beds).map(([id, [palette, floor, body, imports = '']]) => [
         `a/${id}.ashfox`,
         `ashfox 1 structure ${id} { import "std/structure/block/solids" as solids;
       import "./plants.ashfox" as plants; ${imports} enclosure = open; size = (20b, 10b, 16b); palette { ${palette} }
@@ -307,11 +307,12 @@ const crownWorld = (beds: Readonly<Record<string, Bed>>, imports = '', ids = Obj
     'a/w.ashfox': `ashfox 1 world w { import "std/world/surface/paths" as paths; import "./kit.ashfox" as kit; seed = 7; block = 1m;
       eye_above = 40m; travel = (96m, 96m); projection_scale = 1; terrain ground { preset = kit.flat; size = (96m, 96m); }
       zone meadow { on = ground; scale = medium; density = paths.woodland; walk_width = 2;
-        walk_surface = paths.country_lane; size = (80b, 80b); at = (0b, 0b); frame = terrain; loops = 0; }
+        walk_surface = paths.country_lane; size = (96b, 96b); at = (0b, 0b); frame = terrain; loops = 0; }
       path lane { in = meadow; rank = local; street = paths.lane; surface = paths.country_lane; }
       ${ids.map((id) => `place ${id} { in = meadow; use = kit.${id}; count = 1; }`).join(' ')} preview start { at = (0m, 30m, 40m); target = (0m, 10m, 0m); } }`,
   });
 // #5127: two open tiles share one closed tile; 1022 two-faced lit cells plus a pair fill 2048 slots.
+// #5116: mounts of one model under different palette keys keep their own collision.
 registerTest(
   withDelivery(async () => {
     const cache = createDiskCache('.', 'memory', { noCache: true });
@@ -334,13 +335,54 @@ registerTest(
         box('lamp', '14b, 1b, 0b', '14b, 8b, 14b') +
         box('lamp', '14b, 1b, 15b', last),
     ];
+    const part = (from: string, to: string) => `box { from = (${from}); to = (${to}); }`;
+    const low = part('-0.5b,0b,-0.5b', '0.5b,0.25b,0.5b');
+    const post =
+      part('-0.125b,0b,-0.125b', '0.125b,2b,0.125b') +
+      part('-0.5b,0b,-0.5b', '-0.375b,0.125b,-0.375b') +
+      part('0.375b,1.75b,0.375b', '0.5b,2b,0.5b');
+    const collisions = `collision bare { mode = exclude; } collision blend { mode = exclude; }
+      collision low { mode = proxy; ${low} } collision again { mode = proxy; ${low} }
+      collision post { mode = proxy; ${post} }
+      collision turned { mode = proxy; ${part('0.25b,0b,-0.5b', '1b,0.25b,-0.25b')} }`;
+    // key, cell, then [x, z, top of the solid there] from the middle of the cell floor
+    const mounts = [
+      ['plain', 2, 3, [0, 0, 0.5], [0, 0.3125, 1.0625]],
+      ['bare', 5, 3, [0, 0, 0], [0, 0.3125, 0]],
+      ['low', 8, 3, [0, 0, 0.25], [0, 0.3125, 0.25]],
+      ['again', 11, 3, [0, 0, 0.25]],
+      ['post', 14, 3, [0, 0, 2], [0, 0.3125, 0], [-0.44, -0.44, 0.125]],
+      ['turned', 17, 3, [0, 0, 0], [0.375, 0.75, 0.25], [0.75, -0.375, 0]],
+      ['plain', 2, 11, [0, 0, 0.5]],
+      ['low', 5, 11, [0, 0, 0.25]],
+      ['blend', 8, 11, [0, 0, 0]],
+    ] as const;
+    const seats = 'plain bare low again post'
+      .split(' ')
+      .map((k) => `${k} = asset(chair, oak_planks);`);
+    const palette = `${seats.join(' ')} turned = asset(chair, oak_stairs(facing = east));
+      blend = mix(oak_planks, stone_bricks); bush = plants.Bush; turf = solids.block_grass_block;`;
+    const cells = mounts.map(([key, x, z]) => `set { at = (${x}b,1b,${z}b); block = ${key}; }`);
+    const planting = `${collisions} box { from = (0b,0b,0b); to = (19b,0b,15b); block = turf; }
+      set { at = (19b,1b,15b); block = bush; } ${cells.join(' ')}`;
+    const planted: Bed = [
+      palette,
+      'turf',
+      planting,
+      'import "std/asset/furniture/oak_chair" as chair;',
+    ];
     const beds = () =>
-      crownWorld({ a: bed('sprout', 'bush'), b: bed('bush', 'sprout'), full: lit('14b, 6b, 15b') });
+      crownWorld({
+        a: bed('sprout', 'bush'),
+        b: bed('bush', 'sprout'),
+        full: lit('14b, 6b, 15b'),
+        planter: planted,
+      });
     await checkWorld(beds(), { cache });
     const { files } = await worldGenerationFiles(beds(), { jobs: 1 });
     assert.deepEqual((await worldGenerationFiles(beds(), { jobs: 1 })).files, files);
     const read = (path: string) => Buffer.from(files.find((f) => f.path.endsWith(path))!.bytes);
-    const { header } = spec.readRegionalIndex(read(spec.REGIONAL_INDEX_FILE).toString());
+    const { header, tiles } = spec.readRegionalIndex(read(spec.REGIONAL_INDEX_FILE).toString());
     for (const id of ['kit.a', 'kit.b']) {
       const { materials, bricks, packs } = header.archetypes.find((a) => a.id === id)!.voxels!;
       const slices = packs.flatMap(({ file, ranges }) =>
@@ -381,51 +423,9 @@ registerTest(
     const refused = /kit\.full brick 0,0,0 exceeds .* 2050 faces/;
     await assert.rejects(checkWorld(over, { cache }), refused);
     await assert.rejects(worldGenerationFiles(over, { jobs: 1 }), refused);
-  }),
-);
-// #5116: mounts of one model under different palette keys keep their own collision.
-registerTest(
-  withDelivery(async () => {
-    const box = (from: string, to: string) => `box { from = (${from}); to = (${to}); }`;
-    const low = box('-0.5b,0b,-0.5b', '0.5b,0.25b,0.5b');
-    const post =
-      box('-0.125b,0b,-0.125b', '0.125b,2b,0.125b') +
-      box('-0.5b,0b,-0.5b', '-0.375b,0.125b,-0.375b') +
-      box('0.375b,1.75b,0.375b', '0.5b,2b,0.5b');
-    const collisions = `collision bare { mode = exclude; } collision blend { mode = exclude; }
-      collision low { mode = proxy; ${low} } collision again { mode = proxy; ${low} }
-      collision post { mode = proxy; ${post} }
-      collision turned { mode = proxy; ${box('0.25b,0b,-0.5b', '1b,0.25b,-0.25b')} }`;
-    // key, cell, then [x, z, top of the solid there] from the middle of the cell floor
-    const mounts = [
-      ['plain', 2, 3, [0, 0, 0.5], [0, 0.3125, 1.0625]],
-      ['bare', 5, 3, [0, 0, 0], [0, 0.3125, 0]],
-      ['low', 8, 3, [0, 0, 0.25], [0, 0.3125, 0.25]],
-      ['again', 11, 3, [0, 0, 0.25]],
-      ['post', 14, 3, [0, 0, 2], [0, 0.3125, 0], [-0.44, -0.44, 0.125]],
-      ['turned', 17, 3, [0, 0, 0], [0.375, 0.75, 0.25], [0.75, -0.375, 0]],
-      ['plain', 2, 11, [0, 0, 0.5]],
-      ['low', 5, 11, [0, 0, 0.25]],
-      ['blend', 8, 11, [0, 0, 0]],
-    ] as const;
-    const seats = 'plain bare low again post'
-      .split(' ')
-      .map((k) => `${k} = asset(chair, oak_planks);`);
-    const palette = `${seats.join(' ')} turned = asset(chair, oak_stairs(facing = east));
-      blend = mix(oak_planks, stone_bricks); bush = plants.Bush; turf = solids.block_grass_block;`;
-    const cells = mounts.map(([key, x, z]) => `set { at = (${x}b,1b,${z}b); block = ${key}; }`);
-    const body = `${collisions} box { from = (0b,0b,0b); to = (19b,0b,15b); block = turf; }
-      set { at = (19b,1b,15b); block = bush; } ${cells.join(' ')}`;
-    const chairs = 'import "std/asset/furniture/oak_chair" as chair;';
-    const world = () =>
-      worldGenerationFiles(crownWorld({ planter: [palette, 'turf', body] }, chairs), { jobs: 1 });
-    const { files } = await world();
-    assert.deepEqual((await world()).files, files);
-    const read = (path: string) => Buffer.from(files.find((f) => f.path === path)!.bytes);
     const paths = files.map((f) => f.path);
     checkWorldFiles(paths, read);
     const index = paths.find((path) => path.endsWith(spec.REGIONAL_INDEX_FILE))!;
-    const { header, tiles } = spec.readRegionalIndex(read(index).toString());
     const planter = header.archetypes.findIndex(({ id }) => id === 'kit.planter');
     const { originY, blocks } = header.archetypes[planter]!.voxels!;
     const placed = [...tiles.values()]
