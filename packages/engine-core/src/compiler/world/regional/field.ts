@@ -18,16 +18,13 @@ type Terrain = WorldBlockIntent<'terrain'>;
 type Volume = NonNullable<Terrain['volumes']>[number];
 type Edge = NonNullable<Volume['sweep']>['edges'][number];
 
-// Why a column is visited: a volume or a band lies over it, and its layers are evaluated
-// where a band or an undercut can reach.
-const VISIT = 1,
-  LAYERED = 2;
+// A volume needs its stamps. A band or an undercut needs a vertical sample.
 type Bounds = Pick<Edge, 'minX' | 'maxX' | 'minZ' | 'maxZ'>;
 type Bin = {
   stamps: Stamp[];
   fills: Volume[];
-  bounds: (Bounds & { flags: number })[];
-  under?: Uint8Array;
+  bounds: (Bounds & { volume: boolean })[];
+  under?: Uint32Array;
 };
 type FieldBins = { map: Map<string, Bin>; work: FieldWork };
 
@@ -37,34 +34,61 @@ function binOf(bins: FieldBins, key: string): Bin {
   return bin;
 }
 
-function binFootprint(
-  bins: FieldBins,
-  side: number,
-  b: Bounds,
-  flags: number,
-  add?: (bin: Bin) => void,
-) {
+function binFootprint(bins: FieldBins, side: number, b: Bounds, add?: (bin: Bin) => void) {
   const width = floorDiv(b.maxX - 1, side) - floorDiv(b.minX, side) + 1;
   const depth = floorDiv(b.maxZ - 1, side) - floorDiv(b.minZ, side) + 1;
-  bins.work.charge((b.maxX - b.minX) * (b.maxZ - b.minZ) + width * depth, 0, width * depth * 128);
+  bins.work.charge(width * depth, 0, width * depth * 128);
   for (let z = floorDiv(b.minZ, side); z <= floorDiv(b.maxZ - 1, side); z++)
     for (let x = floorDiv(b.minX, side); x <= floorDiv(b.maxX - 1, side); x++) {
       const bin = binOf(bins, `${x},${z}`);
-      bin.bounds.push({ ...b, flags });
+      bin.bounds.push({ ...b, volume: !!add });
       add?.(bin);
     }
 }
 
-// Clip each segment and band separately. The terrain sampler supplies its own halo.
-function footprint({ bounds, under }: Bin, x: number, z: number, side: number) {
-  const mask = under?.slice() ?? new Uint8Array(side * side);
+// Paint the closed interval [left,right] in words, one bit per column.
+function mark(mask: Uint32Array, left: number, right: number, work: FieldWork) {
+  const start = left >>> 5,
+    end = right >>> 5;
+  work.charge(end - start + 1);
+  for (let word = start; word <= end; word++) {
+    const from = Math.max(0, left - word * 32),
+      to = Math.min(31, right - word * 32);
+    mask[word]! |= (-1 << from) & (0xffffffff >>> (31 - to));
+  }
+}
+
+// Clip each rectangle to this tile. Outside volume footprints there are
+// no stamps to test, even when a band marks the rest of the tile.
+function* footprint({ bounds, under }: Bin, x: number, z: number, side: number, work: FieldWork) {
+  const size = Math.ceil((side * side) / 32);
+  work.charge(bounds.length + 3 * size);
+  const volumes = new Uint32Array(size),
+    bands = new Uint32Array(size);
   for (const b of bounds) {
+    const mask = b.volume ? volumes : bands;
     const left = Math.max(0, b.minX - x),
       right = Math.min(side, b.maxX - x);
-    for (let row = Math.max(0, b.minZ - z); row < Math.min(side, b.maxZ - z); row++)
-      for (let at = row * side + left; at < row * side + right; at++) mask[at]! |= b.flags;
+    const back = Math.max(0, b.minZ - z),
+      front = Math.min(side, b.maxZ - z);
+    work.charge(front - back);
+    for (let row = back; row < front; row++)
+      mark(mask, row * side + left, row * side + right - 1, work);
   }
-  return mask;
+  for (let word = 0; word < size; word++) {
+    const v = volumes[word]!,
+      b = bands[word]!,
+      u = under?.[word] ?? 0;
+    for (let bits = v | b | u; bits; bits &= bits - 1) {
+      const bit = bits & -bits;
+      yield {
+        i: 32 * word + 31 - Math.clz32(bit),
+        volume: v & bit,
+        band: b & bit,
+        layered: (b | u) & bit,
+      };
+    }
+  }
 }
 
 function binVolumes(block: Terrain, seed: number, side: number, work: FieldWork) {
@@ -78,7 +102,7 @@ function binVolumes(block: Terrain, seed: number, side: number, work: FieldWork)
     if (v.op === 'fill') {
       const [minX, , minZ] = v.low,
         [maxX, , maxZ] = v.high;
-      binFootprint(bins, side, { minX, maxX, minZ, maxZ }, VISIT, (bin) => bin.fills.push(v));
+      binFootprint(bins, side, { minX, maxX, minZ, maxZ }, (bin) => bin.fills.push(v));
       continue;
     }
     if (v.op === 'intersection') intersections++;
@@ -98,7 +122,7 @@ function binVolumes(block: Terrain, seed: number, side: number, work: FieldWork)
       maxZ: v.high[2],
     };
     for (const edge of v.sweep?.edges ?? [undefined]) {
-      binFootprint(bins, side, edge ?? bounds, VISIT, ({ stamps }) => {
+      binFootprint(bins, side, edge ?? bounds, ({ stamps }) => {
         if (stamps.at(-1)?.volume !== v) stamps.push({ ...stamp, edges: [] });
         if (edge) stamps.at(-1)!.edges.push(edge);
       });
@@ -110,16 +134,17 @@ function binVolumes(block: Terrain, seed: number, side: number, work: FieldWork)
 // Columns [first, last] of one world row, marked in the tiles that hold them.
 function markRow(bins: FieldBins, side: number, z: number, first: number, last: number) {
   if (last < first) return;
-  bins.work.charge(last - first + 1);
+  bins.work.charge(floorDiv(last, side) - floorDiv(first, side) + 1);
+  const size = Math.ceil((side * side) / 32);
   const tz = floorDiv(z, side);
   for (let tx = floorDiv(first, side); tx <= floorDiv(last, side); tx++) {
     const key = `${tx},${tz}`;
-    if (!bins.map.get(key)?.under) bins.work.charge(0, 0, 128 + side * side);
+    if (!bins.map.get(key)?.under) bins.work.charge(0, 0, 128 + 4 * size);
     const bin = binOf(bins, key);
-    bin.under ??= new Uint8Array(side * side);
+    bin.under ??= new Uint32Array(size);
     const row = (z - tz * side) * side - tx * side;
     const end = Math.min(last, tx * side + side - 1);
-    bin.under.fill(LAYERED, row + Math.max(first, tx * side), row + end + 1);
+    mark(bin.under, row + Math.max(first, tx * side), row + end, bins.work);
   }
 }
 
@@ -174,7 +199,7 @@ function binLayers(spec: RegionTerrainSpec, bins: FieldBins, side: number) {
   bins.work.charge(index.size);
   for (const line of index.values()) {
     bins.work.charge(line.size);
-    for (const { band } of line.values()) if (band) binFootprint(bins, side, band, VISIT | LAYERED);
+    for (const { band } of line.values()) if (band) binFootprint(bins, side, band);
   }
   for (const canyon of canyons) binUndercut(canyon, bins, side);
 }
@@ -231,12 +256,15 @@ function needsFill(
 }
 
 interface FieldOutput {
+  top: number;
+  tiles: Map<string, Map<number, TerrainRow>>;
   work: FieldWork;
   floor: number;
   lift: number;
   water: Map<string, WetRun[]>;
   cuts: SignedCell[];
 }
+
 function store(
   { work, floor, lift, water, cuts }: FieldOutput,
   rows: Map<number, TerrainRow>,
@@ -274,14 +302,15 @@ export function terrainField(
   const tiles = new Map<string, Map<number, TerrainRow>>();
   const cuts: SignedCell[] = [];
   const water = new Map<string, WetRun[]>();
-  const output = { work, floor, lift, water, cuts };
+  const output = { work, floor, lift, water, cuts, top, tiles };
   const protectedRock = protection(bins.map);
   binLayers(spec, bins, side);
   const domain = normalizeTerrain(spec);
-  for (const [key, bin] of bins.map) evaluateTile(key, bin);
+  for (const [key, bin] of bins.map)
+    evaluateTile(output, key, bin, side, intersections, summary, domain);
   const field = {
     floor,
-    top,
+    top: output.top,
     tiles,
     protectedRock,
     clipped: intersections > 0,
@@ -289,26 +318,46 @@ export function terrainField(
   };
   if (cuts.length) floodCuts(summary, spec, projectTerrain(field, side)!, cuts, water);
   return field;
-  function evaluateTile(key: string, bin: Bin) {
-    const { stamps, fills } = bin;
-    const [tx, tz] = key.split(',').map(Number) as [number, number];
-    const [minX, minZ] = [tx * side, tz * side];
-    const mask = footprint(bin, minX, minZ, side);
-    const visited = mask.filter(Boolean).length;
-    work.charge(visited * stamps.reduce((n, s) => n + 1 + s.edges.length, fills.length));
-    const sample = tileSampler(summary, domain, { tx, tz }, work);
-    const rows = new Map<number, TerrainRow>();
-    for (let i = 0; i < mask.length; i++) {
-      const flags = mask[i]!;
-      if (!flags) continue;
-      const x = minX + (i % side),
-        z = minZ + Math.floor(i / side);
-      const cell = sample(i, flags & LAYERED ? floor : undefined);
-      if (!(flags & VISIT) && cell.layers === undefined && !intersections) continue;
-      const result = column(stamps, x, z, floor, cell.height, intersections, cell.layers, work);
-      top = Math.max(top, typeof result === 'number' ? result : (result.at(-1)?.high ?? -Infinity));
-      store(output, rows, fills, i, x, z, cell, result);
-    }
-    if (rows.size || intersections) tiles.set(key, rows);
+}
+
+function evaluateTile(
+  output: FieldOutput,
+  key: string,
+  bin: Bin,
+  side: number,
+  intersections: number,
+  summary: CatchmentSummary,
+  domain: ReturnType<typeof normalizeTerrain>,
+) {
+  const { work, floor, tiles } = output;
+  const { stamps, fills } = bin;
+  const [tx, tz] = key.split(',').map(Number) as [number, number];
+  const [minX, minZ] = [tx * side, tz * side];
+
+  const cost = stamps.reduce((n, s) => n + 1 + s.edges.length, fills.length);
+  const sample = tileSampler(summary, domain, { tx, tz }, work);
+  const rows = new Map<number, TerrainRow>();
+  for (const { i, volume, band, layered } of footprint(bin, minX, minZ, side, work)) {
+    const x = minX + (i % side),
+      z = minZ + Math.floor(i / side);
+    const cell = sample(i, layered ? floor : undefined);
+    if (!volume && !band && cell.layers === undefined && !intersections) continue;
+    if (volume) work.charge(cost);
+    const result = column(
+      volume ? stamps : [],
+      x,
+      z,
+      floor,
+      cell.height,
+      intersections,
+      cell.layers,
+      work,
+    );
+    output.top = Math.max(
+      output.top,
+      typeof result === 'number' ? result : (result.at(-1)?.high ?? -Infinity),
+    );
+    store(output, rows, volume ? fills : [], i, x, z, cell, result);
   }
+  if (rows.size || intersections) tiles.set(key, rows);
 }

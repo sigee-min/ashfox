@@ -328,11 +328,14 @@ export const resolveTerrain = (
       span: r.fieldSpans[error.index]!,
     });
   }
-  // One mask, a padded stream and bank raster, and the current column.
+  // Two bit masks, a padded stream and bank raster, and the current column.
   const side = intent.blocksPerTile;
   const padded = side + 2 + 2 * Math.ceil(6 / bm);
   const scratch =
-    columnScratch(sources.length) + 37 * padded ** 2 + 22 * (side + 2) ** 2 + 2 * side ** 2;
+    columnScratch(sources.length) +
+    37 * padded ** 2 +
+    22 * (side + 2) ** 2 +
+    8 * Math.ceil(side ** 2 / 32);
   const field = work.during(scratch, () =>
     terrainField(block, spec, summary, intent.seed, floor, intent.blocksPerTile, top, work),
   );

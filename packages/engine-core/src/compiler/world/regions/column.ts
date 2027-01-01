@@ -151,6 +151,11 @@ interface Position extends Fades {
   sea: number;
   order?: Order;
   dirty: number;
+  total: number;
+  covered: number;
+  reach: number;
+  surfaceLow: number;
+  surfaceHigh: number;
   low: number;
   high: number;
 }
@@ -259,7 +264,7 @@ function layersOf(schedule: Sweep, top: number, p: Position) {
 
   // Drainage moves all blends by the same integer. Shift both bounds
   // before rounding, just like the exact height at a half-tick tie.
-  const shift = top - Math.round(blendHeight(p, surface));
+  const shift = top - surfaceTicks(p, surface);
   const solid = Math.round(p.low + shift),
     empty = Math.round(p.high + shift);
   const first = firstBand(schedule, solid, p.work);
@@ -318,12 +323,36 @@ function editHeight(height: number, x: number, z: number, edits: readonly Region
 // Each fade interval divides its width among positive priorities plus the
 // domain. The widths sum to at most one. Shore correction restores a fraction
 // of the weighted incisions, so include both endpoints for each gap and crest.
-// A tick of slack covers floating error (15 sources, signed tick magnitudes).
 function include(p: Position, s: Sample) {
-  const low = Math.min(s.height, s.gap?.low ?? s.height);
-  const high = Math.max(s.height, s.gap?.low ?? s.height);
-  p.low = Math.min(p.low, low + Math.min(0, s.incision) - 1);
-  p.high = Math.max(p.high, high + Math.max(0, s.incision) + 1);
+  const low = Math.min(0, s.incision),
+    high = Math.max(0, s.incision);
+  p.low = Math.min(p.low, Math.min(s.height, s.gap?.low ?? s.height) + low);
+  p.high = Math.max(p.high, Math.max(s.height, s.gap?.low ?? s.height) + high);
+  if (s.source.altitude || s.source.depth) return;
+  const w = s.source.weight * s.fade;
+  p.total += s.source.weight;
+  p.reach = Math.max(p.reach, s.fade);
+  p.covered += w;
+  p.surfaceLow += w * (s.height + low - p.base);
+  p.surfaceHigh += w * (s.height + high - p.base);
+}
+
+// Until its fade, each surface source gets at least its priority divided
+// by the full denominator. The rest of that interval stays in the hull.
+// Beyond the largest fade only the domain remains. The slack exceeds
+// roundoff from 15 positive priorities and signed 16-bit tick differences.
+function boundSurface(p: Position) {
+  const spare = Math.max(0, p.reach * (p.total - 1) - p.covered);
+  const slack = 1 / 65536;
+  p.surfaceLow = p.base + (p.surfaceLow + spare * (p.low - p.base)) / p.total - slack;
+  p.surfaceHigh = p.base + (p.surfaceHigh + spare * (p.high - p.base)) / p.total + slack;
+  p.low -= slack;
+  p.high += slack;
+}
+
+function surfaceTicks(p: Position, surface: Blend) {
+  const low = Math.round(p.surfaceLow);
+  return Object.is(low, Math.round(p.surfaceHigh)) ? low : Math.round(blendHeight(p, surface));
 }
 
 function collect(
@@ -343,13 +372,14 @@ function collect(
     if (last?.height !== s.height || last.incision !== s.incision) p.dirty |= 1 << i;
     include(p, s);
   });
+  boundSurface(p);
   return reusable;
 }
 
 function submerged(p: Position, edits: readonly RegionEdit[], height: () => number) {
   if (!edits.length) {
-    if (p.high < p.sea) return true;
-    if (p.low >= p.sea) return false;
+    if (Math.round(p.surfaceHigh) < p.sea) return true;
+    if (Math.round(p.surfaceLow) >= p.sea) return false;
   }
   return height() < p.sea;
 }
@@ -378,8 +408,13 @@ export function columnSampler(
       changed: 0,
       dirty: base === prior?.base ? 0 : -1,
       revision: (prior?.revision ?? 0) + 1,
-      low: base - 1,
-      high: base + 1,
+      low: base,
+      high: base,
+      total: 1,
+      covered: 0,
+      reach: 0,
+      surfaceLow: 0,
+      surfaceHigh: 0,
     };
     const reusable = collect(p, prior, floor === undefined ? group.surface : group.all, x, z, seed);
 
@@ -399,7 +434,7 @@ export function columnSampler(
     prior = p;
     priorFloor = floor;
     const current = schedule;
-    const height = () => editHeight(Math.round(blendHeight(p, current.surface)), x, z, edits);
+    const height = () => editHeight(surfaceTicks(p, current.surface), x, z, edits);
     return {
       get height() {
         return height();
