@@ -8,8 +8,8 @@ const { buildCatalogue } = require('../../scripts/skill/build');
 const { version: productVersion } = require('../../package.json');
 const { collectDirectoryFiles } = require('../../scripts/shared');
 const {
-  SDK_TEXT_LOADERS,
   loadPublishedLibraryBundle,
+  sdkShaders,
   threeRuntimePaths,
 } = require('../../scripts/shared/sdkLibrary');
 
@@ -40,18 +40,20 @@ const commandGlobals = (version = productVersion) => ({
   ASHFOX_LIBRARY_CATALOG: loadLibraryCatalog(),
 });
 
-const observerBundle = () =>
-  esbuild.buildSync({
+const observerBundle = async () => {
+  const result = await esbuild.build({
     entryPoints: [path.resolve(__dirname, '../../packages/render-core/src/observation/browser.ts')],
     bundle: true,
     platform: 'browser',
     target: 'es2020',
     format: 'iife',
     globalName: 'AshfoxObserver',
-    loader: SDK_TEXT_LOADERS,
+    plugins: [sdkShaders],
     write: false,
     minify: true,
-  }).outputFiles[0].text;
+  });
+  return result.outputFiles[0].text;
+};
 
 /** The Basis transcoder of the installed Three.js, with its notice. */
 const threeTranscoderFiles = () => {
@@ -98,7 +100,7 @@ const loadKtx2EncoderBundle = () => {
   return { lazyLoaderExpr, lazyTranscoderExpr, notice };
 };
 
-const buildCli = (output = distOutPath, version = productVersion) => {
+const buildCli = async (output = distOutPath, version = productVersion) => {
   if (
     output === distOutPath &&
     process.env.ASHFOX_CLI_PREBUILT === '1' &&
@@ -108,7 +110,7 @@ const buildCli = (output = distOutPath, version = productVersion) => {
   }
   const ktx2 = loadKtx2EncoderBundle();
   const voxel = fs.readFileSync(threeRuntimePaths(repoRoot)['ashfox-voxel.wasm']);
-  const devViewer = esbuild.buildSync({
+  const devViewer = await esbuild.build({
     stdin: {
       contents: "import { mountDevViewer } from '@ashfox/render-core'; mountDevViewer();",
       resolveDir: path.resolve(__dirname, '../../packages/render-core'),
@@ -119,14 +121,14 @@ const buildCli = (output = distOutPath, version = productVersion) => {
     target: 'es2020',
     format: 'iife',
     globalName: 'AshfoxDevViewer',
-    loader: SDK_TEXT_LOADERS,
+    plugins: [sdkShaders],
     write: false,
     minify: true,
   });
   // Keep the installed file self-contained. Parse the SDK and browser payloads only
   // on first access, so source-only commands never initialize them.
   const assets = {
-    ASHFOX_OBSERVER_BUNDLE: observerBundle(),
+    ASHFOX_OBSERVER_BUNDLE: await observerBundle(),
     ASHFOX_DEV_VIEWER_BUNDLE: devViewer.outputFiles[0].text,
     ASHFOX_SDK_LIBRARY: loadPublishedLibraryBundle(repoRoot),
   };
@@ -147,7 +149,6 @@ const buildCli = (output = distOutPath, version = productVersion) => {
     platform: 'node',
     target: 'node24',
     format: 'cjs',
-    loader: SDK_TEXT_LOADERS,
     define: {
       ...Object.fromEntries(
         Object.entries(commandGlobals(version)).map(([key, value]) => [key, JSON.stringify(value)]),

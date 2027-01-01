@@ -54,7 +54,7 @@ for (const file of tracked.filter((name) => /\.[cm]?[jt]sx?$/.test(name))) {
 }
 
 // Check the same relative names the CLI, docs archives and installer ship.
-const { loadSdkLibraryBundle, SDK_TEXT_EXTENSIONS } = require('../../shared/sdkLibrary');
+const { loadSdkLibraryBundle, SDK_BUNDLE_EXTENSIONS } = require('../../shared/sdkLibrary');
 const { collectDirectoryFiles } = require('../../shared');
 const { releaseFiles } = require('../../skill/build');
 const { starterFiles } = require('../../release/starter');
@@ -64,8 +64,7 @@ const namesUnder = (root) =>
     .map((file) => file.slice(root.length + 1))
     .sort();
 const sdk = namesUnder('packages/library/sdk').filter(
-  (file) =>
-    !file.startsWith('bevy/') && ['.ts', ...SDK_TEXT_EXTENSIONS].includes(path.extname(file)),
+  (file) => !file.startsWith('bevy/') && SDK_BUNDLE_EXTENSIONS.includes(path.extname(file)),
 );
 assert.deepEqual(Object.keys(loadSdkLibraryBundle(repoRoot)).sort(), sdk);
 assert.deepEqual(namesUnder('docs/skills/ashfox'), [...releaseFiles].sort());

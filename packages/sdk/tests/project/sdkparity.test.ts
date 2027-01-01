@@ -27,8 +27,8 @@ import type {
   Phase2VoxelGiProducer,
 } from '../../../library/sdk/three/core/temporalCamera/frame/contracts';
 import { GiResidencyStore } from '../../../library/sdk/three/core/temporalCamera/frame/giResidency';
-import { buildSync } from 'esbuild';
 import {
+  bundleBrowserModule,
   emitGlslCore,
   getSharedChrome,
   gf,
@@ -40,6 +40,7 @@ import {
 import { checkLayerDecoder } from '../../../engine-core/tests/support/layerdecoder';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 import { regionalFixture, REGIONAL_PAGE } from '../support/regionalworld';
+import { readEmbeddedSource } from '../../../engine-core/src/sdk/library';
 import { readRepo } from '../../../engine-core/tests/project/harness';
 
 import { testSurfaceCatalog } from '../../../engine-core/tests/support/look';
@@ -150,7 +151,7 @@ const producerSubsets: [string, string][] = [];
       post.validateAutoExposureConfig({ ...post.DEFAULT_AUTO_EXPOSURE, maxEv: -8 }).length > 0 &&
       post.jitterOffsetPx(3, 16).every((v) => v >= -0.5 && v <= 0.5),
   );
-  const three = readRepo('packages/library/sdk/three/adapters/v185/shaders/post.glsl');
+  const three = readEmbeddedSource('three/adapters/v185/shaders/post.glsl');
   const syms =
     'AgxLinear BloomThreshold SsrWeight SsrHitValid ClipAabb BilateralWeight GtaoSliceOccl LinearToSrgb LogLum TargetEv AdaptEv MotionUv ReliefMotionUv RgbToYCoCg TaaAlpha TaaResolve'.split(
       ' ',
@@ -643,7 +644,7 @@ registerTest(
       `vec4(ashfoxPostStormEnvRadiance(vec3(0.0, 0.5, 0.866), vec3(0.001), vec3(0.0004), 0.78, 0.36, 0.02).b, ashfoxPostStormEnvRadiance(vec3(0.0, -0.5, 0.866), vec3(2.0), vec3(2.0), 0.0, 0.0, 0.02).r, 0.0, 1.0)`,
     ];
     const pomGlsl = emitGlslCore('noise', 'surface', 'terrainCrevice', 'terrainPom');
-    const deformFn = readRepo('packages/library/sdk/three/adapters/v185/shaders/post.glsl').match(
+    const deformFn = readEmbeddedSource('three/adapters/v185/shaders/post.glsl').match(
       /vec3 ashfoxDeformOffset[\s\S]*?\n\}/,
     )![0];
     const [sRows, cRows, pRows, wRows] = await runWebgl2Probes([
@@ -781,18 +782,7 @@ registerTest(
     assert.ok(Math.abs(p5![2]!) < 1e-4 && p5![3] === -4);
 
     const runEsmModule = async <T, P = unknown>(source: string, payload: P): Promise<T> => {
-      const code = buildSync({
-        stdin: {
-          contents: `${source}\nglobalThis.__ashfoxRun = run;`,
-          loader: 'ts',
-          resolveDir: path.resolve(__dirname, '../../../..'),
-        },
-        bundle: true,
-        write: false,
-        format: 'iife',
-        platform: 'browser',
-        loader: { '.glsl': 'text' },
-      }).outputFiles[0]!.text;
+      const code = await bundleBrowserModule(source);
       return getSharedChrome().withPage(
         async (page) => (
           await page.evaluate(code),

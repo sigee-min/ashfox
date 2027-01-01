@@ -5,9 +5,9 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { buildSync } = require('esbuild');
+const { build } = require('esbuild');
 const { MIME_BY_EXT } = require('@ashfox/internal-contracts');
-const { SDK_TEXT_LOADERS, threeRuntimePaths } = require('../../shared/sdkLibrary');
+const { sdkShaders, threeRuntimePaths } = require('../../shared/sdkLibrary');
 const { chromeLaunchArgs, findChromeExecutable } = require('../../shared/chrome');
 const { serveStaticFile } = require('../../shared/staticServer');
 const { catalogFileStem } = require('./compile');
@@ -15,8 +15,8 @@ const { createThumbSpec } = require('../viewer/thumbSpec');
 
 const { is3dDomain } = require('../domains');
 
-const bundleThumbRuntime = (root) =>
-  buildSync({
+const bundleThumbRuntime = async (root) => {
+  const result = await build({
     stdin: {
       contents: `
         import { createThumbnailController } from './scripts/landing/viewer/thumbs.js';
@@ -31,8 +31,10 @@ const bundleThumbRuntime = (root) =>
     format: 'iife',
     platform: 'browser',
     target: 'es2022',
-    loader: SDK_TEXT_LOADERS,
-  }).outputFiles[0].text;
+    plugins: [sdkShaders],
+  });
+  return result.outputFiles[0].text;
+};
 
 const buildRenderHtml = (items, shardIndex) => `<!doctype html>
 <html><head><meta charset="utf-8"></head><body>
@@ -155,7 +157,7 @@ const renderBuildTimeThumbs = async ({ root, outDir, catalog }) => {
   let server;
   const browsers = [];
   try {
-    const runtimeJs = bundleThumbRuntime(root);
+    const runtimeJs = await bundleThumbRuntime(root);
     const workerCount = Math.min(4, Math.max(1, items.length));
     const shards = Array.from({ length: workerCount }, () => []);
     items.forEach((item, index) => shards[index % workerCount].push(item));

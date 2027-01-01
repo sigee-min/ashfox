@@ -15,10 +15,9 @@ const { loadSdkLibraryBundle } = require('../shared/sdkLibrary');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const THREE_PRODUCER_REGISTRY_REL = 'packages/library/sdk/three/core/temporalCamera/producers.ts';
 const ENGINES = Object.freeze({
-  three: { dialect: 'glsl', generators: 'packages/engine-core/src/sdk/three' },
-  bevy: { dialect: 'wgsl' },
+  three: { generators: 'packages/engine-core/src/sdk/three' },
+  bevy: {},
 });
-const ENGINE_FILE_EXTENSIONS = Object.freeze(['.ts', '.glsl', '.wgsl', '.rs']);
 const HOST_FILE_EXTENSIONS = Object.freeze(['.ts', '.rs']);
 const HOST_EXT_SET = new Set(HOST_FILE_EXTENSIONS);
 const GENERATOR_ENTRYPOINT = 'packages/engine-core/src/sdk/public.ts';
@@ -487,7 +486,6 @@ if (require.main === module) {
 
 module.exports = Object.freeze({
   ENGINES,
-  ENGINE_FILE_EXTENSIONS,
   REPO_ROOT,
   boundTuningKeys,
   checkRustBindings,

@@ -1,8 +1,8 @@
-import { build, type BuildOptions } from 'esbuild';
+import { build, type Plugin } from 'esbuild';
 import { ChromeRenderer } from '../../../src/observe/chrome';
 
-const { SDK_TEXT_LOADERS } = require('../../../../../scripts/shared/sdkLibrary') as {
-  readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
+const { sdkShaders } = require('../../../../../scripts/shared/sdkLibrary') as {
+  readonly sdkShaders: Plugin;
 };
 
 /** Runs `run` with a fresh ChromeRenderer loaded with the world observation harness. */
@@ -18,7 +18,7 @@ export const withWorldHarness = async <T>(
       platform: 'browser',
       format: 'iife',
       globalName: 'WorldTextureTest',
-      loader: SDK_TEXT_LOADERS,
+      plugins: [sdkShaders],
       write: false,
     })
   ).outputFiles[0]!.text;

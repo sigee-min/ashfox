@@ -2,13 +2,16 @@ import { readEmbeddedSource } from '../../src/sdk/library';
 import { loadVoxelModule } from '../../../asset-build/src/bundle/sdk';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildSync } from 'esbuild';
+import { build, type Plugin } from 'esbuild';
 import { ChromeRenderer } from '../../../../apps/cli/src/observe/chrome';
 import {
   emitShaderCore,
   type ShaderCoreModule,
 } from '../../../../packages/library/sdk/shader-core/emit';
 
+const { sdkShaders } = require('../../../../scripts/shared/sdkLibrary') as {
+  readonly sdkShaders: Plugin;
+};
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 export const voxelModuleUrl = () =>
@@ -85,9 +88,31 @@ export const resolveSimulationModule = (source: string) =>
       Buffer.from(readEmbeddedSource('ashfox-simulation.mjs')).toString('base64'),
   );
 
+/** Bundles a browser module (with real `three`, SDK modules and shaders) that exports `run`. */
+export const bundleBrowserModule = async (
+  source: string,
+  resolveDir = REPO_ROOT,
+  define?: Record<string, string>,
+): Promise<string> => {
+  const bundle = await build({
+    stdin: {
+      contents: resolveSimulationModule(`${source}\nglobalThis.__ashfoxRun = run;`),
+      loader: 'ts',
+      resolveDir,
+    },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    platform: 'browser',
+    plugins: [sdkShaders],
+    ...(define ? { define } : {}),
+  });
+  return bundle.outputFiles[0]!.text;
+};
+
 /**
- * Bundles a browser module (with real `three`, SDK modules, WebGL2, or `OfflineAudioContext`)
- * and runs its exported `run(payload)` inside an isolated tab of the shared headless Chrome.
+ * Runs the exported `run(payload)` of a browser module inside an isolated tab of the shared
+ * headless Chrome, with WebGL2 and `OfflineAudioContext`.
  * Fails loudly when Chrome or WebGL2 is unavailable (never skips).
  */
 export async function runBrowserModule<TResult, TPayload = unknown>(
@@ -96,20 +121,7 @@ export async function runBrowserModule<TResult, TPayload = unknown>(
   resolveDir = REPO_ROOT,
   define?: Record<string, string>,
 ): Promise<TResult> {
-  const entry = `${source}\nglobalThis.__ashfoxRun = run;`;
-  const bundle = buildSync({
-    stdin: {
-      contents: resolveSimulationModule(entry),
-      loader: 'ts',
-      resolveDir,
-    },
-    bundle: true,
-    write: false,
-    format: 'iife',
-    platform: 'browser',
-    loader: { '.glsl': 'text' },
-    ...(define ? { define } : {}),
-  }).outputFiles[0]!.text;
+  const bundle = await bundleBrowserModule(source, resolveDir, define);
   const arg = payload === undefined ? 'undefined' : JSON.stringify(payload);
   return getSharedChrome().runPage<TResult>([bundle], `globalThis.__ashfoxRun(${arg})`);
 }

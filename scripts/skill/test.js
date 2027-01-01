@@ -6,7 +6,6 @@ const path = require('node:path');
 const { spawnSync, execFileSync } = require('node:child_process');
 const { DOCS_TOPICS, SKILL_INSTALL_TARGETS } = require('@ashfox/internal-contracts');
 const { packageCli } = require('../release/package');
-const { buildCli } = require('../../apps/cli/build');
 const { version } = require('../../package.json');
 
 const root = path.resolve(__dirname, '../..');
@@ -114,7 +113,8 @@ if(process.env.FAIL_WRITE){
   assert.equal(read(path.join(home, '.cursor/skills/ashfox/SKILL.md')), skill);
   const next = local('next.cjs');
   const release = version + '-offline';
-  buildCli(next, release);
+  const build = 'require("./apps/cli/build").buildCli(...process.argv.slice(1))';
+  execFileSync(process.execPath, ['-e', build, next, release], { cwd: root });
   assert.ok(run(next, 'docs agent').includes('/v' + release + '/ashfox-cli.tgz'));
   assert.match(run(next, install, true), /--replace/);
   fs.writeFileSync(path.join(path.dirname(file), 'notes'), 'keep');

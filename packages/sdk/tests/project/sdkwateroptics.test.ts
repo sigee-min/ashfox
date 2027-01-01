@@ -14,7 +14,7 @@ import {
   evalWaterGerstner,
   WATER_MOTION_REFERENCE,
 } from '../../../engine-core/tests/support/winding';
-import { readRepo } from '../../../engine-core/tests/project/harness';
+import { readEmbeddedSource } from '../../../engine-core/src/sdk/library';
 
 const near = (a: number, b: number, eps = 1e-4, label = ''): void => {
   assert.ok(Number.isFinite(a) && Math.abs(a - b) <= eps, `${label}: ${a} vs ${b} (eps=${eps})`);
@@ -26,9 +26,7 @@ const waterLib = testWorldWater('sdkwateroptics.ashfox');
 registerTest(
   (async () => {
     const opticsGlsl = emitGlslCore('noise', 'waterOptics', 'waterSurface', 'waterMotion');
-    const vertSrc = readRepo(
-      'packages/library/sdk/three/adapters/v185/shaders/worldWater.vert.glsl',
-    );
+    const vertSrc = readEmbeddedSource('three/adapters/v185/shaders/worldWater.vert.glsl');
     const waveFadeFn = vertSrc.match(/float waveFade\(float meters\)\s*\{[^}]+\}/)![0];
 
     const norm = (v: readonly number[]) => {
@@ -689,9 +687,7 @@ vec4 ashfoxTestWaveSurface() {
       g3.occWater[1]! > g3.occWater[0]! && g3.occWater[2]! > 20,
       `water blends over bed: ${g3.occWater}`,
     );
-    const waterFrag = readRepo(
-      'packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl',
-    );
+    const waterFrag = readEmbeddedSource('three/adapters/v185/shaders/worldWater.frag.glsl');
     assert.ok(
       waterFrag.includes('// @ashfox:hook waterReflectionMiss'),
       'water reflection miss composition hook exposed',

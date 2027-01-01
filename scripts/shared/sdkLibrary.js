@@ -6,9 +6,7 @@ const { collectDirectoryFiles } = require('./index');
 
 const BEVY_EMITTER_PATH = 'packages/engine-core/src/sdk/bevy/index.ts';
 
-const SDK_TEXT_EXTENSIONS = Object.freeze(['.glsl']);
-const SDK_BUNDLE_EXTENSIONS = Object.freeze(['.ts', ...SDK_TEXT_EXTENSIONS]);
-const SDK_TEXT_LOADERS = Object.freeze({ '.glsl': 'text' });
+const SDK_BUNDLE_EXTENSIONS = Object.freeze(['.ts', '.glsl']);
 const PUBLIC_SDK_DIRS = Object.freeze(['content', 'language', 'shader-core', 'spec', 'three']);
 
 /** Sibling files a bundled Three.js world player fetches at runtime. */
@@ -25,6 +23,63 @@ const threeRuntimePaths = (root) => {
 };
 
 const readText = (filename) => fs.readFileSync(filename, 'utf8').replace(/\r\n/g, '\n');
+
+/** The shader-core kernels that each Three.js template marks, in the order of their blocks. */
+const SHADER_KERNELS = Object.freeze({
+  'cloudDensity.glsl': 'cloudDensity',
+  'effect.frag.glsl': 'erosion',
+  'effect.vert.glsl': 'effect',
+  'post.glsl': 'post filmGrade',
+  'worldAerial.glsl': 'noise surface terrainCrevice terrainPom aerial wetness',
+  'worldFlora.glsl': 'flora flora',
+  'worldParticles.frag.glsl': 'particleIds particleMask',
+  'worldParticles.vert.glsl': 'noise particles particleIds particleQuad',
+  'worldSky.frag.glsl': 'noise skyPhysical skyClouds',
+  'worldWater.frag.glsl': 'noise waterOptics waterSurface wetness',
+  'worldWater.vert.glsl': 'waterMotion',
+  'worldWeather.frag.glsl': 'weatherMask',
+  'worldWeather.vert.glsl': 'particleSurface noise weather',
+});
+const SHADER_TEMPLATE = /^(.*\/library\/sdk\/)three\/adapters\/[^/]+\/shaders\/(.+\.glsl)$/u;
+
+/** Reads SDK source. Templates hold only markers, so their kernels are filled in here. */
+const readSdkText = (filename) => {
+  const text = readText(filename);
+  const [, sdkRoot, name] = SHADER_TEMPLATE.exec(filename.replaceAll('\\', '/')) ?? [];
+  if (!name) return text;
+  const {
+    emitShaderCore,
+    spliceGeneratedBlocks,
+  } = require('../../packages/library/sdk/shader-core/emit.ts');
+  const modules = [];
+  try {
+    const expanded = spliceGeneratedBlocks(text, (module) => {
+      modules.push(module);
+      const kernel = readText(`${sdkRoot}shader-core/${module}.core.glsl`);
+      if (!kernel.trim()) throw new Error(`kernel '${module}' is empty`);
+      return emitShaderCore(module, kernel, 'glsl');
+    });
+    const filled = /@ashfox:generated-start (\S+)\n(?!\s*\/\/ @ashfox:generated-end )/u.exec(text);
+    if (filled) throw new Error(`block '${filled[1]}' must hold no text of its own`);
+    const expected = SHADER_KERNELS[name] ?? '';
+    if (modules.join(' ') !== expected)
+      throw new Error(`expected kernel blocks '${expected}', found '${modules.join(' ')}'`);
+    return expanded;
+  } catch (error) {
+    throw new Error(`${filename}: ${error.message}`, { cause: error });
+  }
+};
+
+/** Bundles SDK shaders as text. esbuild has no other loader for them, so none is read raw. */
+const sdkShaders = Object.freeze({
+  name: 'ashfox-sdk-shaders',
+  setup(build) {
+    build.onLoad({ filter: /\.glsl$/ }, ({ path: file }) => ({
+      contents: readSdkText(file),
+      loader: 'text',
+    }));
+  },
+});
 
 const readBevyAllowlist = (repoRoot) => {
   const source = readText(path.join(repoRoot, BEVY_EMITTER_PATH));
@@ -46,7 +101,7 @@ const loadSdkLibraryBundle = (repoRoot) => {
     for (const { relative, fullPath } of collectDirectoryFiles(dir, {
       extensions: SDK_BUNDLE_EXTENSIONS,
     })) {
-      entries[`${dirName}/${relative.replace(/\\/g, '/')}`] = readText(fullPath);
+      entries[`${dirName}/${relative.replace(/\\/g, '/')}`] = readSdkText(fullPath);
     }
   }
   return entries;
@@ -158,14 +213,9 @@ const loadPublishedLibraryBundle = (repoRoot) => {
 };
 
 const registerSdkTextExtensions = (repoRoot) => {
-  const extensions = require.extensions;
-  for (const ext of SDK_TEXT_EXTENSIONS) {
-    if (!extensions[ext]) {
-      extensions[ext] = (mod, filename) => {
-        mod.exports = readText(filename);
-      };
-    }
-  }
+  require.extensions['.glsl'] = (mod, filename) => {
+    mod.exports = readSdkText(filename);
+  };
   if (!globalThis.ASHFOX_SDK_LIBRARY && repoRoot) {
     globalThis.ASHFOX_SDK_LIBRARY = loadPublishedLibraryBundle(repoRoot);
   }
@@ -173,8 +223,10 @@ const registerSdkTextExtensions = (repoRoot) => {
 
 module.exports = Object.freeze({
   threeRuntimePaths,
-  SDK_TEXT_EXTENSIONS,
-  SDK_TEXT_LOADERS,
+  SDK_BUNDLE_EXTENSIONS,
+  SHADER_KERNELS,
+  readSdkText,
+  sdkShaders,
   loadSdkLibraryBundle,
   loadPublishedLibraryBundle,
   registerSdkTextExtensions,
