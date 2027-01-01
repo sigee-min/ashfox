@@ -1022,7 +1022,8 @@ const [tinted] = compileActors({
   tinted: `ashfox 1 model tinted{settings{density=16;forward=north;profile=prop;} resource F:rig_contract{joint root{parent=none;role=root;channels=rotation;}} skeleton B:F{bind root{parent_origin=(0,0,0);}} skeleton=B; surface C{material=opaque;texture atlas{background=a;background_alpha=255;palette{a=#101010;shirt=channel((#803018,#c94f2a,#e89070));trim=channel((#803018,#c94f2a,#e89070));}chart s{layout=box;fill=shirt;}chart t{layout=box;fill=trim;}}} component P{requires rig sk:F;requires surface sf:C;bind bone root to sk.root;geometry{bone root{cube s{at=(0,0,0);size=(8u,8u,8u);surface=sf.s;}cube t{at=(8u,0,0);size=(8u,8u,8u);surface=sf.t;}}}} use p:P{sk=F;sf=C;}}`,
 });
 registerTest(
-  exportModelProductToGlb(tinted!).then(({ bytes }) => {
+  exportModelProductToGlb(tinted!).then(async ({ bytes }) => {
+    assert.deepEqual((await exportModelProductToGlb(tinted!)).bytes, bytes);
     const { doc, bin } = parseGlb<Required<GltfDocument>>(bytes);
     const { channels } = doc.extras!.ashfox!.channels!;
     const pixels = (texture: number) => {
