@@ -215,22 +215,6 @@ export interface DrainageGrid {
   readonly lakes: readonly LakeSummary[];
 }
 
-export interface RegionEdgeExit {
-  readonly id: string;
-  readonly fromCell: SignedCell;
-  readonly toCell: SignedCell;
-  readonly dx: -1 | 0 | 1;
-  readonly dz: -1 | 0 | 1;
-  readonly dirIndex: number;
-  readonly ownerTile: SignedTile;
-  readonly targetTile: SignedTile;
-  readonly heightTicks: number;
-  readonly waterLevelTicks: number;
-  readonly waterKind: WaterKind;
-  readonly flow: number;
-  readonly lakeId: string | null;
-}
-
 export interface RegionTile {
   readonly id: string;
   readonly seed: number;
@@ -258,17 +242,6 @@ export interface RegionTile {
   };
   readonly buildable: Uint8Array;
   readonly flow: Float64Array;
-  readonly lakeOwners: readonly LakeSummary[];
-  readonly edgeExits: readonly RegionEdgeExit[];
-  readonly footprint: {
-    readonly tile: SignedTile;
-    readonly minGx: number;
-    readonly minGz: number;
-    readonly maxGx: number;
-    readonly maxGz: number;
-    readonly editIds: readonly string[];
-    readonly digest: string;
-  };
 }
 
 /** What the columns of one tile are read from. */

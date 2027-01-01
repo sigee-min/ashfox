@@ -13,8 +13,7 @@ import {
 } from './types';
 
 const EPS = 1e-9;
-const FNV_LO = 0x84222325;
-const FNV_HI = 0xcbf29ce4;
+const FNV_OFFSET = 0x84222325;
 const FNV_PRIME = 0x01000193;
 
 const normalizeZero = (value: number): number => (value === 0 ? 0 : value);
@@ -23,7 +22,6 @@ export const tileOfBlock = (x: number, z: number, tileBlocks: number): SignedTil
   tx: floorDiv(x, tileBlocks),
   tz: floorDiv(z, tileBlocks),
 });
-export const compareTiles = (a: SignedTile, b: SignedTile): number => a.tx - b.tx || a.tz - b.tz;
 
 const requireFinite = (name: string, value: number): number => {
   if (!Number.isFinite(value)) throw new RangeError(`${name} must be finite`);
@@ -149,24 +147,7 @@ const mix = (s: number, v: number): number => {
 };
 
 export const hashCoords = (seed: number, a: number, b: number, c: number): number =>
-  mix(mix(mix(mix(FNV_LO, seed), a), b), c);
-
-export const createHasher = () => {
-  let [lo, hi] = [FNV_LO, FNV_HI];
-  const addInt = (v: number): void => {
-    lo = mix(lo, v | 0);
-    hi = mix(hi, (v | 0) ^ lo);
-  };
-  const addString = (s: string): void => {
-    addInt(s.length);
-    for (let i = 0; i < s.length; i += 1) addInt(s.charCodeAt(i));
-  };
-  return {
-    addInt,
-    addString,
-    hex: () => hi.toString(16).padStart(8, '0') + lo.toString(16).padStart(8, '0'),
-  };
-};
+  mix(mix(mix(mix(FNV_OFFSET, seed), a), b), c);
 
 export const formatId = (
   terrainId: string,

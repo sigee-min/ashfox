@@ -27,17 +27,17 @@ const bs = mk(['b', 1, 512, -20, 12, lf('basin', 140, 16)]);
 const rg = mk(['r', 1, 256, -20, 10, lf('ridge', 64, 12)]);
 const hf = mk(['h', 0.5, 128, -20, 10, lf('basin', 40, 12)]);
 const eq = (a: R.RegionTile, b: R.RegionTile) => {
-  assert.equal(a.footprint.digest, b.footprint.digest);
-  assert.deepEqual(a.edgeExits, b.edgeExits);
   assert.deepEqual([a.heights, a.waterLevelTicks, a.flow], [b.heights, b.waterLevelTicks, b.flow]);
   assert.deepEqual([a.waterDistance, a.slope], [b.waterDistance, b.slope]);
+  assert.deepEqual([a.waterKind, a.waterRoots], [b.waterKind, b.waterRoots]);
+  assert.deepEqual([a.streamAxis, a.buildable], [b.streamAxis, b.buildable]);
 };
 for (const blockMeters of [0, -1, 3, 7, 128, Number.NaN])
   assert.throws(() => R.normalizeTerrain({ ...mk(['f', 1, 128, -20, 0]), blockMeters }));
 assert.deepEqual(R.tileOfBlock(-65, -1, 64), { tx: -2, tz: -1 });
 assert.throws(() => R.region(17, mk(['f', 1, 128, -20, 0]), { tx: 10, tz: 0 }, r0));
-const d0 = R.region(17, bs, { tx: -1, tz: -1 }, r0).footprint.digest;
-assert.equal(d0, R.region(17, bs, { tx: -1, tz: -1 }, { number: 9, edits: [] }).footprint.digest);
+const corner = (rev: R.RegionRevision) => R.region(17, bs, { tx: -1, tz: -1 }, rev);
+eq(corner(r0), corner({ number: 9, edits: [] }));
 const check = (seed: number, spec: R.RegionTerrainSpec, rev: R.RegionRevision, band = 16) => {
   const n = R.normalizeTerrain(spec);
   const T = n.tileBlocks;
@@ -52,15 +52,19 @@ const check = (seed: number, spec: R.RegionTerrainSpec, rev: R.RegionRevision, b
   const rv = [...un].reverse().map((t) => one(t.tile));
   const [S, N] = [new Uint16Array(W * D), new Uint16Array(W * D)];
   const [H, K, L] = [new Int32Array(W * D), new Uint8Array(W * D), new Int32Array(W * D)];
-  const lks = new Map<string, R.LakeSummary>();
+  const lakes = new Map(summary.lakes.map((l) => [`${l.outletCell.x},${l.outletCell.z}`, l]));
   un.forEach((t, i) => {
     eq(one(t.tile), t);
     eq(rv[un.length - 1 - i]!, t);
-    t.lakeOwners.forEach((l) => assert.deepEqual(l, lks.get(l.id) ?? (lks.set(l.id, l), l)));
     for (let j = 0; j < T * T; j += 1) {
       const g = (t.minZ + ((j / T) | 0) - n.minTz * T) * W + t.minX + (j % T) - n.minTx * T;
       [H[g], K[g], L[g]] = [t.heights[j]!, t.waterKind[j]!, t.waterLevelTicks[j]!];
       [S[g], N[g]] = [t.slope[j]!, t.waterDistance[j]!];
+      if (K[g] !== R.WATER_LAKE) continue;
+      const [root, { nx, stepBlocks }] = [t.waterRoots[j]!, summary];
+      const x = summary.originX + (root % nx) * stepBlocks;
+      const z = summary.originZ + Math.floor(root / nx) * stepBlocks;
+      assert.equal(L[g], lakes.get(`${x},${z}`)?.levelTicks);
     }
   });
   const ds = [1, -1, W, -W];
@@ -102,19 +106,21 @@ const se = mk(['s', 1, 256, 8, 12]);
 const fl = mk(['f', 1, 128, -20, 0]);
 const cs = [bs, bs, rg, se, fl, hf];
 [17, 3, 99, 17, 3, 17].forEach((s, i) => check(s, cs[i]!, r0, [16, 4, 0, 16, 1, 16][i]!));
-for (const e of [
-  { id: 'ch', x: -208, z: 32, radiusBlocks: 32, deltaTicks: 30 },
-  { id: 'lo', x: 112, z: 0, radiusBlocks: 32, deltaTicks: -30 },
-]) {
+// Each edit cuts the ground of its own tiles. The second one also feeds the river down to its mouth.
+for (const [e, cut, downstream, apart] of [
+  [{ id: 'ch', x: -208, z: 32, radiusBlocks: 32, deltaTicks: 30 }, [-3, 1], [], [2, 0]],
+  [{ id: 'lo', x: 112, z: 0, radiusBlocks: 32, deltaTicks: -30 }, [1, 0], [-4, 1], [-1, 2]],
+] as const) {
   const [a, b] = [check(17, bs, r0), check(17, bs, { number: 1, edits: [e] })];
-  const same = a.map((t, i) => t.footprint.digest === b[i]!.footprint.digest);
-  assert.ok(same.includes(true) && same.includes(false));
-  a.forEach((t, i) => {
-    assert.ok(
-      !same[i] || t.heights.every((v, j) => v === b[i]!.heights[j] && t.flow[j] === b[i]!.flow[j]),
-    );
-    assert.ok(!same[i] || t.waterDistance.every((v, j) => v === b[i]!.waterDistance[j]));
-  });
+  const at = ([tx, tz]: readonly number[]) => [a, b].map((t) => t[(tz! + 4) * 8 + tx! + 4]!);
+  const [c0, c1] = at(cut);
+  assert.notDeepEqual(c0!.heights, c1!.heights);
+  const [u0, u1] = at(apart);
+  eq(u0!, u1!);
+  if (!downstream.length) continue;
+  const [d0, d1] = at(downstream);
+  assert.deepEqual(d0!.heights, d1!.heights);
+  assert.ok(Math.max(...d1!.flow) > Math.max(...d0!.flow));
 }
 const central = (tiles: R.RegionTile[], kind: R.WaterKind, over: number) =>
   tiles.flatMap((t) =>
@@ -132,7 +138,6 @@ for (const [[wet, dry], sea, flooded] of [
   assert.ok(central(wet!, R.WATER_LAKE, sea) && !central(dry!, R.WATER_LAKE, sea));
   assert.ok(central(dry!, R.WATER_STREAM, sea));
   assert.equal(central(dry!, R.WATER_LAKE, sea - 1) > 0, flooded);
-  assert.notEqual(wet![0]!.footprint.digest, dry![0]!.footprint.digest);
 }
 const [o1, o2] = basins('o', 256, 8, 6, 70, 12); // Open to the sea: wet and dry are one.
 o1!.forEach((tile, i) => assert.deepEqual(tile.waterKind, o2![i]!.waterKind));
@@ -517,14 +522,6 @@ for (const [width, right, bend, dams] of [
     assert.equal(carved, streams);
   }
 }
-
-// The policy is part of a tile's identity, also where it changes no column.
-const tiny = mk(['t', 1, 32, -20, 0]);
-const [left, right] = [tiny, { ...tiny, waterPolicy: 'declared' as const }].map((spec) =>
-  R.region(17, spec, { tx: -1, tz: -1 }, r0),
-);
-assert.deepEqual(left!.heights, right!.heights);
-assert.notEqual(left!.footprint.digest, right!.footprint.digest);
 
 // The step budget grows with the domain to its ceiling; every counter stops at its limit.
 for (const [cells, steps] of [

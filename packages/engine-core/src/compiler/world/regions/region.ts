@@ -1,29 +1,17 @@
 /**
  * Ownership: signed regional tile synthesis from the bounded node summary (#3716).
  * Guarantees: closed bilinear lake and field-sampled sea contours across tiles, monotone stepped
- * streams with 1 tick/block bank erosion over a metric bank, one stable owner per
- * border crossing, water distances within the requested shore band, and exact footprint
- * digest with no revision number or global digest.
+ * streams with 1 tick/block bank erosion over a metric bank, and water distances within the
+ * requested shore band.
  */
 
 import { walkSpan } from '../../../math/channels';
-import { oceanAt } from './ocean';
 import { evalSquareRim, type SquareState } from './contour';
-import { buildCatchmentSummary, lakeAt, sampleBaseTicks } from './catchment';
-import {
-  assertTileInDomain,
-  compareTiles,
-  createHasher,
-  editOverlaps,
-  floorDiv,
-  formatId,
-  normalizeTerrain,
-  sortEdits,
-} from './coords';
+import { buildCatchmentSummary, sampleBaseTicks } from './catchment';
+import { assertTileInDomain, floorDiv, formatId, normalizeTerrain, sortEdits } from './coords';
 import { dryAt, canyon, MAX_RIM_SHIFT, surface } from './fields';
 import { NO_WATER_IN_BAND, waterDistances } from './shore';
 import {
-  WATER_LAKE,
   WATER_NONE,
   WATER_STREAM,
   type TerrainWork,
@@ -31,7 +19,6 @@ import {
   type Station,
   type Channel,
   type NormalizedTerrain,
-  type RegionEdgeExit,
   type RegionEdit,
   type RegionRevision,
   type RegionTerrainSpec,
@@ -55,11 +42,11 @@ export interface BankSection {
 type Gap = NonNullable<ReturnType<typeof canyon>['gap']>;
 const BEDROCK = { resistance: 1, coverTicks: 0 };
 const INF = 0x3fffffff;
-const CARDINAL_DIRS: readonly (readonly [number, -1 | 0 | 1, -1 | 0 | 1])[] = [
-  [0, 1, 0],
-  [1, -1, 0],
-  [2, 0, 1],
-  [3, 0, -1],
+const CARDINAL_DIRS: readonly (readonly [dx: number, dz: number])[] = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
 ];
 
 type NodeWindow = {
@@ -104,132 +91,6 @@ const nodeWindow = (t: SignedTile, T: number, s: CatchmentSummary, band: number)
     maxGx: Math.min(s.nx - 1, floorDiv(mx + T - 1 + reach - s.originX, s.stepBlocks) + 1),
     maxGz: Math.min(s.nz - 1, floorDiv(mz + T - 1 + reach - s.originZ, s.stepBlocks) + 1),
   };
-};
-
-function hashOcean(
-  s: CatchmentSummary,
-  ex0: number,
-  ez0: number,
-  extent: number,
-  add: (v: number) => void,
-) {
-  // An inlet can open far outside the edit window.
-  for (let z = ez0; z < ez0 + extent; z++) {
-    for (let x = ex0; x < ex0 + extent; x++) {
-      if (oceanAt(s.ocean, s.tileBlocks, x - s.originX, z - s.originZ))
-        add((z - ez0) * extent + x - ex0);
-    }
-  }
-}
-
-function hashReach(
-  c: Channel,
-  tile: SignedTile,
-  s: CatchmentSummary,
-  band: number,
-  add: (text: string) => void,
-) {
-  const { stations, mouth, flow } = c;
-  // A generated section's depth is already determined by its flow and the domain knots.
-  if (!c.axis) return add(JSON.stringify({ stations, mouth, flow }));
-  const side = s.tileBlocks,
-    reach = bankWidth(s) + Math.max(1, band);
-  const [x, z] = stations[0]!;
-  if (
-    !misses(x - tile.tx * side, stations[1]![0] - tile.tx * side, reach, side) &&
-    !misses(z - tile.tz * side, z - tile.tz * side, reach, side)
-  )
-    add(JSON.stringify(c));
-}
-
-const footprintFor = (
-  seed: number,
-  t: NormalizedTerrain,
-  tile: SignedTile,
-  s: CatchmentSummary,
-  edits: readonly RegionEdit[],
-  band: number,
-) => {
-  const w = nodeWindow(tile, t.tileBlocks, s, band);
-  const h = createHasher();
-  h.addInt(seed);
-  h.addInt(tile.tx);
-  h.addInt(tile.tz);
-  h.addInt(t.tileBlocks);
-  h.addInt(t.seaLevelTicks);
-  h.addInt(t.baseElevationTicks);
-  h.addInt(t.reliefTicks);
-  h.addInt(t.maxBuildSlopeTicks);
-  h.addInt(band);
-  // An absent policy adds nothing, so the identity of such a tile does not change.
-  h.addString([JSON.stringify(t.riverWidths), t.waterPolicy].join(''));
-  h.addInt(s.originX);
-  h.addInt(s.originZ);
-  h.addInt(s.stepBlocks);
-  h.addString(t.id);
-  for (const lf of t.landforms) {
-    h.addInt(lf.kind === 'basin' ? 0 : 1);
-    h.addInt(lf.x);
-    h.addInt(lf.z);
-    h.addInt(lf.radiusBlocks);
-    h.addInt(lf.deltaTicks);
-    h.addInt(lf.retainWater ? 1 : 0);
-  }
-  for (const source of t.sources ?? []) {
-    if (
-      source.weight &&
-      source.minX <= (tile.tx + 1) * t.tileBlocks + band &&
-      source.maxX >= tile.tx * t.tileBlocks - band &&
-      source.minZ <= (tile.tz + 1) * t.tileBlocks + band &&
-      source.maxZ >= tile.tz * t.tileBlocks - band
-    )
-      h.addString(JSON.stringify(source));
-  }
-  const waterRoots = new Set<number>();
-  for (let gz = w.minGz; gz <= w.maxGz; gz += 1) {
-    for (let gx = w.minGx; gx <= w.maxGx; gx += 1) {
-      const i = gz * s.nx + gx;
-      const lr = s.lakeRoot[i]!;
-      if (lr >= 0) waterRoots.add(lr);
-      for (const c of s.channels.get(i) ?? []) hashReach(c, tile, s, band, h.addString);
-      h.addInt(s.rawTicks[i]!);
-      h.addInt(s.levelTicks[i]!);
-      h.addInt(s.parent[i]!);
-      h.addInt(s.mouths[i]!);
-      h.addInt(lr);
-      h.addInt(s.isSea[i]!);
-      h.addInt(Math.round(s.flowM2[i]!));
-    }
-  }
-  for (const r of [...waterRoots].sort((a, b) => a - b)) {
-    h.addInt(r);
-    h.addInt(s.levelTicks[r]!);
-    h.addInt(Math.round(s.flowM2[r]!));
-  }
-  // A shore query can read edited ground in the next tile.
-  const halo = Math.max(1, band);
-  const ex0 = tile.tx * t.tileBlocks - halo,
-    ez0 = tile.tz * t.tileBlocks - halo;
-  const extent = t.tileBlocks + 2 * halo;
-  hashOcean(s, ex0, ez0, extent, h.addInt);
-  const editIds: string[] = [];
-  for (const e of edits) {
-    if (e.deltaTicks === 0 || !editOverlaps(e, ex0, ez0, ex0 + extent, ez0 + extent)) {
-      continue;
-    }
-    editIds.push(e.id);
-    h.addString(e.id);
-    h.addInt(e.x);
-    h.addInt(e.z);
-    h.addInt(e.radiusBlocks);
-    h.addInt(e.deltaTicks);
-  }
-  return Object.freeze({
-    tile: Object.freeze({ ...tile }),
-    ...w,
-    editIds: Object.freeze(editIds),
-    digest: h.hex(),
-  });
 };
 
 /**
@@ -579,99 +440,6 @@ export const tileSampler = (
   };
 };
 
-const borderPair = (dir: number, t: number, T: number, size: number): [number, number] =>
-  dir === 0
-    ? [(t + 1) * size + T, (t + 1) * size + T + 1]
-    : dir === 1
-      ? [(t + 1) * size + 1, (t + 1) * size]
-      : dir === 2
-        ? [T * size + t + 1, (T + 1) * size + t + 1]
-        : [size + t + 1, t + 1];
-
-const sameCrossing = (padded: PaddedTile, a0: number, aj: number, bj: number): boolean =>
-  padded.waterKinds[a0] === WATER_STREAM
-    ? padded.waterKinds[aj] === WATER_STREAM && padded.waterKinds[bj]! !== WATER_NONE
-    : padded.waterKinds[aj] === WATER_LAKE &&
-      padded.waterKinds[bj] === WATER_LAKE &&
-      padded.waterRoots[aj] === padded.waterRoots[a0] &&
-      padded.waterRoots[bj] === padded.waterRoots[a0];
-
-const ownsExit = (
-  padded: PaddedTile,
-  a: number,
-  b: number,
-  tile: SignedTile,
-  nb: SignedTile,
-): boolean => {
-  if (padded.waterKinds[a] === WATER_LAKE) return compareTiles(tile, nb) < 0;
-  if (padded.waterKinds[b] !== WATER_STREAM) return true;
-  return padded.waterLevels[a]! !== padded.waterLevels[b]!
-    ? padded.waterLevels[a]! > padded.waterLevels[b]!
-    : padded.flows[a]! !== padded.flows[b]!
-      ? padded.flows[a]! < padded.flows[b]!
-      : compareTiles(tile, nb) < 0;
-};
-
-/** Merges contiguous stream or same-lake border crossings into one exit record at the maximum-flow cell, owned by the upstream or lexicographically smaller tile. */
-const scanBorder = (
-  exits: RegionEdgeExit[],
-  padded: PaddedTile,
-  dir: readonly [number, -1 | 0 | 1, -1 | 0 | 1],
-  T: number,
-  tile: SignedTile,
-  s: CatchmentSummary,
-): void => {
-  const [dIdx, dx, dz] = dir;
-  const nb: SignedTile = { tx: tile.tx + dx, tz: tile.tz + dz };
-  const [minX, minZ] = [tile.tx * T, tile.tz * T];
-  for (let t = 0; t < T;) {
-    const [a0, b0] = borderPair(dIdx, t, T, padded.size);
-    const k = padded.waterKinds[a0]!;
-    const valid =
-      (k === WATER_STREAM && padded.waterKinds[b0]! !== WATER_NONE) ||
-      (k === WATER_LAKE &&
-        padded.waterKinds[b0] === WATER_LAKE &&
-        padded.waterRoots[a0] === padded.waterRoots[b0]);
-    if (!valid) {
-      t += 1;
-      continue;
-    }
-    let [best, bestFl, j] = [t, Math.max(padded.flows[a0]!, padded.flows[b0]!), t + 1];
-    while (j < T) {
-      const [aj, bj] = borderPair(dIdx, j, T, padded.size);
-      if (!sameCrossing(padded, a0, aj, bj)) break;
-      const fl = Math.max(padded.flows[aj]!, padded.flows[bj]!);
-      if (k === WATER_STREAM && fl > bestFl) [best, bestFl] = [j, fl];
-      j += 1;
-    }
-    const [a, b] = borderPair(dIdx, best, T, padded.size);
-    if (ownsExit(padded, a, b, tile, nb)) {
-      const [ax, az] = [minX + (a % padded.size) - 1, minZ + ((a / padded.size) | 0) - 1];
-      exits.push(
-        Object.freeze({
-          id: `${formatId(s.terrainId, s.seed, 'e', ax, az)}:${dIdx}`,
-          fromCell: Object.freeze({ x: ax, z: az }),
-          toCell: Object.freeze({ x: ax + dx, z: az + dz }),
-          dx,
-          dz,
-          dirIndex: dIdx,
-          ownerTile: Object.freeze({ ...tile }),
-          targetTile: Object.freeze(nb),
-          heightTicks: padded.heights[a]!,
-          waterLevelTicks: padded.waterLevels[a]!,
-          waterKind: k as WaterKind,
-          flow: padded.flows[a]!,
-          lakeId:
-            k === WATER_LAKE && padded.waterRoots[a]! >= 0
-              ? lakeAt(s, padded.waterRoots[a]!).id
-              : null,
-        }),
-      );
-    }
-    t = j;
-  }
-};
-
 interface WaterSpan {
   readonly level: number;
   readonly kind: WaterKind;
@@ -799,7 +567,7 @@ export function connectedRuns(
   };
   visit(start.x, start.z, source);
   for (const cell of queue)
-    for (const [, dx, dz] of CARDINAL_DIRS) visit(cell.x + dx, cell.z + dz, cell);
+    for (const [dx, dz] of CARDINAL_DIRS) visit(cell.x + dx, cell.z + dz, cell);
   return queue.length;
 }
 
@@ -833,7 +601,7 @@ export function floodCuts(
       cell?.stream ? [{ ...cell.stream, low: cell.h, high: cell.stream.level }] : [],
     );
     if (!cell || cell.water) continue;
-    for (const [, dx, dz] of CARDINAL_DIRS) {
+    for (const [dx, dz] of CARDINAL_DIRS) {
       const peer = sample(x + dx, z + dz);
       if (peer?.water)
         sources.push({
@@ -985,16 +753,13 @@ function projectSurface(
   };
   const buildable = new Uint8Array(n);
   const flow = new Float64Array(n);
-  const roots = new Set<number>();
   const { heights, waterKind, waterLevelTicks, slope, waterRoots, streamAxis } = groundCells(
     padded,
     waterDistance,
     (i, pi, step) => {
       const h = padded.heights[pi]!;
       const kind = padded.waterKinds[pi]!;
-      const root = padded.waterRoots[pi]!;
       flow[i] = padded.flows[pi]!;
-      if (kind === WATER_LAKE && root >= 0) roots.add(root);
       if (h !== projection?.floor && kind === WATER_NONE && step <= terrain.maxBuildSlopeTicks)
         buildable[i] = 1;
       // Intact ground keeps its material even beside a new cliff or inlet.
@@ -1016,7 +781,6 @@ function projectSurface(
     flow,
     waterRoots,
     streamAxis,
-    lakeOwners: Object.freeze([...roots].sort((a, b) => a - b).map((r) => lakeAt(s, r))),
   };
 }
 
@@ -1048,8 +812,6 @@ export const region = (
   const [minX, minZ] = [tile.tx * T, tile.tz * T];
   const padded = evalPadded(s, terrain, edits, { tile, minX, minZ, side: T, margin: 1, stride: 1 });
   const surface = projectSurface(s, terrain, padded, band, edits, projection);
-  const edgeExits: RegionEdgeExit[] = [];
-  for (const d of CARDINAL_DIRS) scanBorder(edgeExits, padded, d, T, tile, s);
   return Object.freeze({
     id: formatId(terrain.id, seed, 't', tile.tx, tile.tz),
     seed,
@@ -1060,7 +822,5 @@ export const region = (
     minX,
     minZ,
     ...surface,
-    edgeExits: Object.freeze(edgeExits),
-    footprint: footprintFor(seed, terrain, tile, s, edits, band),
   });
 };
