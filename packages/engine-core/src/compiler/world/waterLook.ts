@@ -1,15 +1,14 @@
 import { type AshfoxSettingsOverride, type AshfoxWaterSettings } from '../../settings';
 import type { ResolvedWater } from '../../../../../packages/library/sdk/spec/waterWire';
 import { type WorldWaterOverrideSpec } from '../../project/world/contract';
-import { type WaterPresetFields } from './waterLibrary';
 
 const round4 = (v: number): number => Math.round(v * 10000) / 10000;
 
 const scaleExtinction = (
-  extinction: WaterPresetFields['extinctionPerMeter'],
+  extinction: ResolvedWater['extinctionPerMeter'],
   baseClarity: number,
   clarity: number | undefined,
-): WaterPresetFields['extinctionPerMeter'] => {
+): ResolvedWater['extinctionPerMeter'] => {
   if (clarity === undefined || clarity === baseClarity) return extinction;
   const scale = (1.15 - clarity) / (1.15 - baseClarity);
   return [
