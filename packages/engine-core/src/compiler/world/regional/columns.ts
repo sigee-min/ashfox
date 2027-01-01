@@ -12,7 +12,8 @@ import type { WorldDecoration, WorldIntent } from '../../../project/world/intent
 import { freeVoxel } from '../support';
 import { groupAt, contributors } from '../regions/fields';
 import { weightsAt } from '../regions/column';
-import type { RegionGround } from '../regions';
+import { massAt } from '../regions/outcrop';
+import { normalizeTerrain, type RegionGround } from '../regions';
 import { contentOf, sectionOf, squareOf, surfaceOf } from './lookup';
 import { measureObject } from './measure';
 import { volumeNoise } from './volume';
@@ -148,6 +149,7 @@ function familyAt(
   z: number,
   y: number,
   samples: ReturnType<typeof contributors>,
+  patchY = y - 0.5,
 ) {
   const { domain, families, patchBlocks } = plan.ground;
   const mix = weightsAt(samples, y);
@@ -163,7 +165,7 @@ function familyAt(
   let family = domain,
     best = 0;
   for (const [candidate, weight] of weights) {
-    const patch = volumeNoise(x, y - 0.5, z, {
+    const patch = volumeNoise(x, patchY, z, {
       period: patchBlocks,
       salt: plan.seed ^ candidate.surfaceOf.top,
     });
@@ -248,11 +250,16 @@ function choose(
   built = false,
   planting?: Uint8Array,
   cover?: SurfaceCover,
+  bare?: GroundFamily,
 ): GroundChoice {
   const base = high === terrain.heights[at];
-  const { family, exposed } = samples.length
-    ? familyAt(plan, x, z, high - 0.5, samples)
-    : { family: plan.ground.domain, exposed: false };
+  // Treads and risers of a ledge are bare rock of one family.
+  const ledge = base ? bare : undefined;
+  const { family, exposed } = ledge
+    ? { family: ledge, exposed: true }
+    : samples.length
+      ? familyAt(plan, x, z, high - 0.5, samples)
+      : { family: plan.ground.domain, exposed: false };
   const { surfaceOf } = family;
   // Only the sky-facing skin grows topsoil. A buried cut exposes its own bed.
   const soilDepth = base && !exposed ? family.soilDepthTicks : 0;
@@ -284,6 +291,28 @@ function choose(
     layer,
     soil: rockFace ? (cover ? bedLayer(plan, surfaceOf.rock, x, high, z) : layer) : pick(soilId),
     rock,
+  };
+}
+
+// One rock mass shows the family that lies at its heart, on every ledge of it.
+function massFamilies(plan: RegionalPlan) {
+  const { mass } = normalizeTerrain(plan.terrain).outcrop!;
+  const found = new Map<number, GroundFamily>();
+  return (x: number, z: number) => {
+    const heart = massAt(mass, plan.seed, x, z);
+    let family = found.get(heart.hash);
+    if (family) return family;
+    const samples = contributors(
+      groupAt(plan.terrain, heart.x, heart.z).all,
+      heart.x,
+      heart.z,
+      plan.seed,
+    );
+    family = samples.length
+      ? familyAt(plan, heart.x, heart.z, samples[0]!.height - 0.5, samples, 0).family
+      : plan.ground.domain;
+    found.set(heart.hash, family);
+    return family;
   };
 }
 
@@ -319,6 +348,7 @@ export const tileColumns = (
     rock: new Uint8Array(size),
   };
   const built = construction(content, minX, minZ, tileBlocks);
+  const massFamily = terrain.outcrop && massFamilies(plan);
   for (let at = 0; at < size; at += 1) {
     const x = minX + (at % tileBlocks) * stride;
     const z = minZ + Math.floor(at / tileBlocks) * stride;
@@ -339,6 +369,7 @@ export const tileColumns = (
       constructed,
       planting,
       constructed ? undefined : covering(plan, x, z, top, media[at]),
+      terrain.outcrop?.[at] && !constructed ? massFamily!(x, z) : undefined,
     );
     if (choice.beds) strata.set(at, new Map([[top, choice]]));
     for (const key of [

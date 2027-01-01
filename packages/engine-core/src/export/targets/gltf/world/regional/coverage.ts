@@ -17,6 +17,7 @@ import type {
 import { declaredOf } from '../../../../../compiler/world/regional/plan';
 import { projectTerrain } from '../../../../../compiler/world/regional/volume';
 import { normalizeTerrain, sampleBaseTicks } from '../../../../../compiler/world/regions';
+import { outcropper } from '../../../../../compiler/world/regions/outcrop';
 import { EYE_METRES, type ResolvedRegionalScene } from './scene';
 
 const metres = (value: number) => `${Math.round(value * 10) / 10}m`;
@@ -72,6 +73,12 @@ export const coverageRefusal = (
   }
   const terrain = normalizeTerrain(plan.terrain);
   const bm = terrain.blockMeters;
+  const original = (x: number, z: number) => sampleBaseTicks(x, z, plan.seed, terrain, []);
+  const ledged = terrain.outcrop && outcropper(terrain.outcrop, plan.seed, original);
+  const blended = (x: number, z: number) => {
+    const height = original(x, z);
+    return ledged?.cut(x, z, height) ?? height;
+  };
   /** Why an eye at `point`, in blocks, is not covered. */
   const outside = (point: readonly number[]): string | undefined => {
     const [x, y, z] = point as [number, number, number];
@@ -81,8 +88,7 @@ export const coverageRefusal = (
     const bx = Math.floor(x),
       bz = Math.floor(z);
     const ground =
-      projectTerrain(plan.field, terrain.tileBlocks)?.height(bx, bz, y * 2) ??
-      sampleBaseTicks(bx, bz, plan.seed, terrain, []);
+      projectTerrain(plan.field, terrain.tileBlocks)?.height(bx, bz, y * 2) ?? blended(bx, bz);
     const height = (y - Math.max(ground, terrain.seaLevelTicks) / 2) * bm;
     if (height <= above) return undefined;
     return `stands ${metres(height)} above the ground or water, over eye_above = ${metres(above)}`;

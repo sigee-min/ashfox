@@ -126,6 +126,35 @@ for (const [e, cut, downstream, apart] of [
   assert.deepEqual(d0!.heights, d1!.heights);
   assert.ok(Math.max(...d1!.flow) > Math.max(...d0!.flow));
 }
+// Steep dry ground breaks into ledges. check() holds their tile order and the water's containment.
+{
+  const lake = { ...lf('basin', 24, 8), xMeters: 48 };
+  const smooth = mk(['crag', 1, 256, 8, 0, lf('ridge', 40, 48), lake]);
+  const outcrop = { slope: 0.75, spanMeters: 8, massMeters: 14, reliefMeters: 8 };
+  const edits = [{ id: 'cut', x: -16, z: 0, radiusBlocks: 6, deltaTicks: -20 }];
+  for (const rev of [r0, { number: 1, edits }]) {
+    const pair = [check(17, smooth, rev), check(17, { ...smooth, outcrop }, rev)] as const;
+    const repeated = [0, 0];
+    pair[1].forEach((tile, t) => {
+      const was = pair[0][t]!;
+      assert.deepEqual([tile.waterKind, tile.waterRoots], [was.waterKind, was.waterRoots]);
+      tile.heights.forEach((h, i) => {
+        // Gentle ground, measured here on the untouched tile, and wet cells keep their height.
+        const [x, z] = [i % 64, i >> 6];
+        const rise = (d: number) => was.heights[i + 4 * d]! - was.heights[i - 4 * d]!;
+        const gentle = x > 3 && x < 60 && z > 3 && z < 60 && Math.hypot(rise(1), rise(64)) <= 12;
+        if (gentle || tile.waterKind[i]) assert.equal(h, was.heights[i]);
+        assert.ok(Math.abs(h - was.heights[i]!) <= 2 * outcrop.reliefMeters);
+        if (i % 64 > 61 || ![i, i + 1, i + 2].every((j) => tile.outcrop![j])) return;
+        [was, tile].forEach(({ heights }, side) => {
+          const rise = heights[i + 1]! - heights[i]!;
+          if (rise && rise === heights[i + 2]! - heights[i + 1]!) repeated[side]!++;
+        });
+      });
+    });
+    assert.ok(repeated[1]! * 2 < repeated[0]!, `${repeated}`);
+  }
+}
 const central = (tiles: R.RegionTile[], kind: R.WaterKind, over: number) =>
   tiles.flatMap((t) =>
     [...t.waterLevelTicks].filter(

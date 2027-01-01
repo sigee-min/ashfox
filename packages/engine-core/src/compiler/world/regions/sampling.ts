@@ -3,6 +3,7 @@ import { walkSpan } from '../../../math/channels';
 import { evalSquareRim, type SquareState } from './contour';
 
 import { assertTileInDomain, floorDiv } from './coords';
+import { outcropper } from './outcrop';
 import { dryAt, canyon, MAX_RIM_SHIFT, surface } from './fields';
 
 import {
@@ -62,6 +63,7 @@ export type PaddedTile = {
   flows: Float64Array;
   waterRoots: Int32Array;
   streamAxis: Int8Array;
+  outcrop?: Uint8Array;
 };
 
 /** The nodes that can reach the tile, or water within `band` cells of it. */
@@ -261,6 +263,7 @@ function bankSampler(
   terrain: NormalizedTerrain,
   seed: number,
   extend?: (buffer: StreamBuffer) => ReadonlyMap<number, BankSection>,
+  ledged?: ReturnType<typeof outcropper>,
 ) {
   const route = extend?.(buffer);
   const limits =
@@ -287,6 +290,15 @@ function bankSampler(
       section && base > grade
         ? canyon(m, { ...section, relief: grade - base }, x, z, seed, base, BEDROCK)
         : undefined;
+    // Only free ground is cut into ledges: a bank, a shore or a graded section stays.
+    if (ledged && !section && lower === -INF && upper === INF) {
+      const cut = ledged.cut(x, z, base);
+      if (cut !== undefined) {
+        out.outcrop![pi] = 1;
+        // A dry column does not sink under the sea.
+        return Math.max(cut, Math.min(base, terrain.seaLevelTicks));
+      }
+    }
     const height = Math.max(lower, Math.min(upper, rock ? surface(rock) : base));
     if (rock?.gap && height === rock.bedrock) (out.gaps ??= new Map()).set(pi, rock.gap);
     return height;
@@ -330,7 +342,10 @@ const paddedColumns = (
   const size = side + margin * 2;
   const pad = stride === 1 ? bankWidth(s) : 0;
   const buffer = rasterizeStreams(s, samples, pad);
-  const bank = bankSampler(buffer, terrain, s.seed, extend);
+  // Its own sampler: the slope reads neighbours while a column's layers are still unread.
+  const original = terrain.outcrop && columnSampler(terrain, s.seed, edits, column ?? stride, work);
+  const ledged = original && outcropper(terrain.outcrop!, s.seed, original.height, work);
+  const bank = bankSampler(buffer, terrain, s.seed, extend, ledged);
   const out: PaddedTile = {
     samples,
     size,
@@ -340,6 +355,7 @@ const paddedColumns = (
     flows: new Float64Array(size * size),
     waterRoots: new Int32Array(size * size).fill(-1),
     streamAxis: new Int8Array(size * size),
+    ...(ledged && { outcrop: new Uint8Array(size * size) }),
   };
   const square: SquareState = {
     kind: WATER_NONE,
@@ -355,8 +371,12 @@ const paddedColumns = (
       wz = minZ + (pz - margin) * stride;
     const bi = (pz + pad) * buffer.size + pad + px;
     const pi = pz * size + px;
-    work?.charge(1);
-    base = sample.height(wx, wz, floor);
+    // Without bands, the column is the one that the slopes around it read too, charged once there.
+    if (ledged && floor === undefined) base = ledged.read(wx, wz);
+    else {
+      work?.charge(1);
+      base = sample.height(wx, wz, floor);
+    }
     contour(s, wx, wz, square, ground);
     const water = waterAt(buffer, bi, square, terrain, wx, wz, work);
     if (water) {
@@ -420,7 +440,7 @@ export const tileSampler = (
   return (i: number, floor?: number) => {
     const pi = evaluate((i % side) + 1, Math.floor(i / side) + 1, floor);
     return {
-      layers: layers?.(out.heights[pi]!),
+      layers: floor === undefined ? undefined : layers?.(out.heights[pi]!),
       height: out.heights[pi]!,
       kind: out.waterKinds[pi]! as WaterKind,
       level: out.waterLevels[pi]!,

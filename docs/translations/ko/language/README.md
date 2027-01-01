@@ -1339,6 +1339,10 @@ Ground and water from a terrain export. Set at and frame together so the terrain
 | `water_policy` | `{"kind":"enum","values":["declared"]}` | true | — | On the domain: no automatic streams, and only the water that the sources ask for. |
 | `river_widths` | `{"kind":"list","of":{"kind":"number","unit":"metre","min":0.25,"max":128},"maxItems":9007199254740991}` | true | — | Nondecreasing headwater, trunk and mouth widths of automatic reaches on the domain. |
 | `cover_patch_period` | `{"kind":"number","unit":"block","min":1,"max":1024}` | true | — | On the domain: noise lattice spacing in whole blocks for mixing ground covers; default 9b. |
+| `outcrop_slope` | `{"kind":"number","unit":"plain","min":0.25,"max":8}` | true | — | On the domain: rise over run above which dry ground breaks into rock ledges. When written, needs outcrop_span and outcrop_mass and outcrop_relief. |
+| `outcrop_span` | `{"kind":"number","unit":"metre","min":2,"max":64}` | true | — | Distance across which the slope of the blended surface is measured. When written, needs outcrop_slope. |
+| `outcrop_mass` | `{"kind":"number","unit":"metre","min":4,"max":256}` | true | — | Width of one rock mass, which has its own ledge height and start, from the world seed. When written, needs outcrop_slope. |
+| `outcrop_relief` | `{"kind":"number","unit":"metre","min":2,"max":32}` | true | — | Greatest distance that a column moves up or down from the blended surface. When written, needs outcrop_slope. |
 | `priority` | `{"kind":"number","integer":true,"unit":"plain","min":0,"max":16}` | true | — | Relative influence in powers of two. A scoped terrain needs a world origin. When written, needs at. |
 | `weight` | `{"kind":"number","unit":"plain","min":0,"max":16}` | true | — | Nonnegative source multiplier. Zero disables the source. When written, needs priority. |
 | `transition` | `{"kind":"number","unit":"block","min":0,"max":32767}` | true | — | Inward fade width at each horizontal edge. When written, needs priority. |
