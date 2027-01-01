@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { assertPureKernel } from '../../../../packages/library/sdk/shader-core/emit';
 import { STOCK_QUALITY, type LookQualityTier } from '../../../../packages/library/sdk/spec/look';
-import { emitSunVisibilityShader } from '../../../../packages/library/sdk/shader-core/sunVisibility/emit';
 import { runBrowserModule } from '../support/chromeHarness';
 import { registerTest } from '../support/pending';
 import { baseAtmosphere } from '../../../sdk/tests/support/worldatmo';
@@ -316,19 +316,11 @@ registerTest(
         tier,
       );
     }
-    const sdk = path.resolve(__dirname, '../../../../packages/library/sdk');
-    const core = fs.readFileSync(
-      path.join(sdk, 'shader-core/sunVisibility/sunVisibility.core.glsl'),
-      'utf8',
+    const kernel = path.resolve(
+      __dirname,
+      '../../../../packages/library/sdk/three/adapters/v185/shaders/sunVisibility/sunVisibility.glsl',
     );
-    for (const [d, rel] of [
-      ['glsl', 'three/adapters/v185/shaders/sunVisibility/sunVisibility.glsl'],
-    ] as const)
-      assert.equal(
-        fs.readFileSync(path.join(sdk, rel), 'utf8'),
-        emitSunVisibilityShader(core, d),
-        rel,
-      );
+    assertPureKernel('sunVisibility', fs.readFileSync(kernel, 'utf8'));
     console.log('csmstream: real WebGL2 multi-tier shadows & post verified');
   })(),
 );

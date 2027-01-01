@@ -14,8 +14,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { emitShaderCore } from '../../packages/library/sdk/shader-core/emit.ts';
-import { emitSunVisibilityShader } from '../../packages/library/sdk/shader-core/sunVisibility/emit.ts';
+import { assertPureKernel, emitShaderCore } from '../../packages/library/sdk/shader-core/emit.ts';
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -345,8 +344,9 @@ const DEFAULT_RE = /\bDEFAULT_[A-Z0-9_]+\b|\?\?\s*[-+]?\d/;
 
 const GENERATED_START_RE = /^\s*\/\/\s*@ashfox:generated-start\s+(\S+)\s*$/;
 const GENERATED_END_RE = /^\s*\/\/\s*@ashfox:generated-end\s+(\S+)\s*$/;
-const SUN_VIS_EMITTED_RE =
-  /^\s*\/\/\s*Emitted from packages\/library\/sdk\/shader-core\/sunVisibility\/sunVisibility\.core\.glsl \(glsl\);/;
+const SHADER_CORE_EMITTER = 'packages/library/sdk/shader-core/emit.ts';
+const SUN_VISIBILITY_KERNEL =
+  'packages/library/sdk/three/adapters/v185/shaders/sunVisibility/sunVisibility.glsl';
 
 const DYNAMIC_BINDING_RE = /\bgetUniformLocation\b|uniforms\s*\[|##|\breflect\b/;
 const WIRE_SPEC_RE = /^packages\/library\/sdk\/spec\/(artDirection|lookWire|waterWire)\.ts$/;
@@ -1071,43 +1071,18 @@ const normalizeShaderText = (text) =>
     .join('\n')
     .trim();
 
+/** The Three.js sun visibility file is its own source, so the pure subset is checked on it. */
+const checkSunVisibilityKernel = (fileTexts) => {
+  const kernel = fileTexts.get(SUN_VISIBILITY_KERNEL);
+  if (kernel !== undefined) assertPureKernel('sunVisibility', kernel);
+  else if (fileTexts.has(SHADER_CORE_EMITTER)) throw new Error(`missing ${SUN_VISIBILITY_KERNEL}`);
+};
+
 const scanGeneratedShaderBlocks = (root, rel, text) => {
   const mEngine = /^packages\/library\/sdk\/(three)\//.exec(rel);
   if (!mEngine) return [];
   const dialect = ENGINE_DIALECTS[mEngine[1]];
   const findings = [];
-
-  const sunMatch = SUN_VIS_EMITTED_RE.exec(text);
-  if (sunMatch) {
-    const coreRel = 'packages/library/sdk/shader-core/sunVisibility/sunVisibility.core.glsl';
-    const coreAbs = path.join(root, coreRel);
-    const drifted =
-      !fs.existsSync(coreAbs) ||
-      normalizeShaderText(text) !==
-        normalizeShaderText(emitSunVisibilityShader(fs.readFileSync(coreAbs, 'utf8'), dialect));
-    if (drifted) {
-      findings.push(
-        makeFinding({
-          rel,
-          line: 1,
-          symbol: '@ashfox:emitted:sunVisibility',
-          category: 'tone_response',
-          domain: 'generated_shader',
-          expression: fs.existsSync(coreAbs)
-            ? `drifted from ${coreRel} (${dialect})`
-            : `missing ${coreRel}`,
-          inputUnit: 'glsl_module',
-          outputUnit: dialect,
-          colorSpace: 'linear',
-          provenance: 'generated_shader',
-          aliasChain: [coreRel],
-          consumers: [rel],
-          disposition: 'fix_drift',
-          evidence: `emitSunVisibilityShader mismatch against ${coreRel}`,
-        }),
-      );
-    }
-  }
 
   const lines = text.split('\n');
   let active = null;
@@ -1654,6 +1629,7 @@ export const auditArtDirection = (root = DEFAULT_ROOT) => {
   for (const rel of allFiles) {
     fileTexts.set(rel, fs.readFileSync(path.join(absRoot, rel), 'utf8'));
   }
+  checkSunVisibilityKernel(fileTexts);
 
   const scannedFiles = [];
   const shaderFiles = [];
