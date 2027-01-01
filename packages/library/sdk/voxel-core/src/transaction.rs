@@ -838,6 +838,29 @@ impl<'a> World<'a> {
         {
             return Err(Error::Invalid);
         }
+        // A saved cut already names what fell; an edit takes the plant with its ground.
+        if restore.is_none() {
+            let mut fallen = Vec::new();
+            for e in &cells {
+                let above = adjacent(e.cell, 3)?;
+                if self.holds(e.before, e.after)
+                    || cells.binary_search_by_key(&above, |e| e.cell).is_ok()
+                {
+                    continue;
+                }
+                let before = self.cell(above)?;
+                if before != 0 && self.blocks[before as usize - 1].plant() {
+                    bricks.push(above.address().0);
+                    fallen.push(Edit {
+                        cell: above,
+                        before,
+                        after: 0,
+                    });
+                }
+            }
+            cells.append(&mut fallen);
+            cells.sort_unstable_by_key(|e| e.cell);
+        }
         self.clear(&cells, occupants)?;
         bricks.sort_unstable();
         bricks.dedup();

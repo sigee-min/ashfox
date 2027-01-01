@@ -216,17 +216,12 @@ fn main() -> Result<(), Error> {
     let cell = Cell(0, [10, 8, 8]);
     for after in [0, 1, 3, 2, 1] {
         let before = room.cell(cell)?;
-        let expected = room.revision();
-        let cmd = Command {
-            expected,
-            sequence: expected.revision + 1,
-        };
         let edits = [Edit {
             cell,
             before,
             after,
         }];
-        let commit = room.commit(cmd, &edits, &[], &[], &mut || false)?;
+        let commit = room.commit(next(&room), &edits, &[], &[], &mut || false)?;
         room = commit.snapshot;
         let sight = room.room_view(0, [-8.5, 17., 8.5]).unwrap();
         for z in [32., -32.] {
@@ -295,35 +290,55 @@ fn main() -> Result<(), Error> {
         let unshown = edit_cell(&unshown, cell, 0, 1)?.snapshot;
         let view = Projection::subscribe(&unshown, budget)?;
         assert_eq!(view.geometry(0).unwrap().1.len(), 2);
-        // An edit of the support refreshes the plant above it.
-        let bare = edit_cell(&live, Cell(0, [0; 3]), 2, 0)?.snapshot;
-        let view = Projection::subscribe(&bare, budget)?;
-        let (page, quads, _) = view.geometry(0).unwrap();
-        assert_eq!(quads.len(), 2);
-        for q in quads {
-            assert_eq!(page.palette().faces()[(q[1] >> 21) as usize].uv, Face::CROSSED);
+        // An edit that ends the contact takes the plant along, across a brick border too:
+        // removed, bottom slab, stair, block without collision, then top slab and full block.
+        let solid =
+            |name, state, mask| Block::link(name, &ground, state, &[mask], &[light], [0, 0]);
+        let top = Block::resolved("s4", &ground, 1, 1, light, [0, 0], Surface::default())?
+            .with_boxes(&[[0., 8., 0., 16., 16., 16.]])?;
+        let kinds = [
+            plants[0],
+            solid("s0", 2, 1)?,
+            solid("s1", 5, 1)?,
+            solid("s2", 6, 1)?,
+            solid("s3", 1, 0)?,
+            top,
+            solid("s5", 3, 1)?,
+        ];
+        let mut high = [0; CELLS];
+        high[3840] = 2;
+        let mut deep = field;
+        deep[0].base = Some(&high);
+        let leaf = GroundLeaf {
+            at: [0; 2],
+            side: 16,
+            demand: Demand::Simulation,
+        };
+        let deep = World::open(expected, &kinds, &deep, budget)?.with_ground(vec![leaf])?;
+        let (foot, root) = (Cell(0, [0, 15, 0]), Cell(0, [0, 16, 0]));
+        let planted = edit_cell(&deep, root, 0, 1)?.snapshot;
+        for (after, kept) in [(0, 0), (3, 0), (4, 0), (5, 0), (6, 1), (7, 1)] {
+            let edited = edit_cell(&planted, foot, 2, after)?.snapshot;
+            assert_eq!(edited.cell(root)?, kept, "ground {after}");
+            // The saved cut carries the removal, and the cut before the edit returns both.
+            for (from, cut) in [(&deep, &edited), (&edited, &planted)] {
+                let loaded = reload(from, cut)?;
+                assert_eq!(loaded.cell(root)?, cut.cell(root)?);
+                assert_eq!(loaded.cell(foot)?, cut.cell(foot)?);
+            }
         }
+        let both = [(foot, 2), (root, 1)].map(|(cell, before)| Edit {
+            cell,
+            before,
+            after: 0,
+        });
+        let commit = planted.commit(next(&planted), &both, &[], &[], &mut || false)?;
+        assert_eq!(commit.diff.cells, both);
         let eye = [0.5, 2.5, 0.5];
         let down = [0., -2., 0.];
         assert_eq!(live.ray(eye, down, u32::MAX)?.unwrap().cell, cell);
         assert_eq!(live.ray(eye, down, 1)?.unwrap().cell, Cell(0, [0; 3]));
-        let saved = Delta {
-            world: "w",
-            digest: "d",
-            revision: 1,
-            cells: &live.delta().collect::<Vec<_>>(),
-        };
-        let loaded = w
-            .restore(
-                Command {
-                    expected,
-                    sequence: 1,
-                },
-                saved,
-                &[],
-                &mut || false,
-            )?
-            .snapshot;
+        let loaded = reload(&w, &live)?;
         assert_eq!(loaded.cell(cell)?, 1);
         let cleared = edit_cell(&loaded, cell, 1, 0)?.snapshot;
         assert_eq!(cleared.cell(Cell(0, [0; 3]))?, 2);
@@ -1231,7 +1246,16 @@ fn shown_ground() -> Result<(), Error> {
     };
     let mut fine = [8i16; 49];
     fine[5] = 5;
-    let tops = [(0, 8), (1, 7), (2, 2), (3, 8), (3, 12), (3, 10), (4, 6), (5, 5)];
+    let tops = [
+        (0, 8),
+        (1, 7),
+        (2, 2),
+        (3, 8),
+        (3, 12),
+        (3, 10),
+        (4, 6),
+        (5, 5),
+    ];
     let overhang = quad(6, 12).map(|[a, b, c]| [a, c, b]);
     let ground = tops.into_iter().chain([(6, 7), (6, 14)]);
     let ground = ground.flat_map(|(x, top)| quad(x, top)).chain(overhang);
@@ -1239,22 +1263,44 @@ fn shown_ground() -> Result<(), Error> {
     let roots: Vec<_> = table[..7].iter().map(|w| w >> 16).collect();
     // The fine height stays beside the root, so a plant of an edited cell is not taken.
     assert_eq!(roots, [8, 7, 2, 8, 8, 5, 7]);
-    assert!(table[..7].iter().zip(fine).all(|(w, f)| w & 0xffff == f as u32));
+    assert!(
+        table[..7]
+            .iter()
+            .zip(fine)
+            .all(|(w, f)| w & 0xffff == f as u32)
+    );
     let flat = shown_feet(1, [2, 0], &[8], quad(2, 8), [])?;
     assert!(flat.is_empty(), "nothing to move, nothing held");
     Ok(())
 }
 
 fn edit_cell<'a>(w: &World<'a>, cell: Cell, before: u16, after: u16) -> Result<Commit<'a>, Error> {
-    let expected = w.revision();
-    let sequence = expected.revision + 1;
-    let cmd = Command { expected, sequence };
     let edit = Edit {
         cell,
         before,
         after,
     };
-    w.commit(cmd, &[edit], &[], &[], &mut || false)
+    w.commit(next(w), &[edit], &[], &[], &mut || false)
+}
+
+fn next<'a>(w: &World<'a>) -> Command<'a> {
+    let expected = w.revision();
+    let sequence = expected.revision + 1;
+    Command { expected, sequence }
+}
+
+// A new reader of `from` takes the saved cut of `cut`.
+fn reload<'a>(from: &World<'a>, cut: &World<'a>) -> Result<Arc<World<'a>>, Error> {
+    let cells = cut.delta().collect::<Vec<_>>();
+    let saved = Delta {
+        world: "w",
+        digest: "d",
+        revision: cut.cut(),
+        cells: &cells,
+    };
+    Ok(from
+        .restore(next(from), saved, &[], &mut || false)?
+        .snapshot)
 }
 
 // Expand both sides independently onto the fixture's half-block lattice.
