@@ -174,6 +174,11 @@ export function surfaceRuns(low: number) {
 }
 
 function evaluate(x: number, z: number, ops: readonly Operand[], work?: FieldWork): Run[] {
+  // A lone union with whole faces and no edge or noise is its own run.
+  const { op, edge, amplitude, low, high } = ops[0] ?? surfaceOperand(0, 0);
+  const plain = op === 'union' && edge === Infinity && !amplitude;
+  if (ops.length === 1 && plain && Number.isInteger(low) && Number.isInteger(high))
+    return high > low ? [{ low, high }] : [];
   work?.charge(ops.length);
   const cuts = [
     ...new Set(
@@ -370,12 +375,8 @@ function column(
   }
   if (!epoch) {
     if (!ops.length && !layers.length) return;
-    const under = layers.length ? layers : [surfaceOperand(floor, top())];
-    // One support with whole faces and no volume over it is its own run.
-    const { low, high } = under[0]!;
-    if (!ops.length && under.length === 1 && Number.isInteger(low) && Number.isInteger(high))
-      return high > low ? [{ low, high }] : [];
-    ops.push(...under);
+    if (layers.length) ops.push(...layers);
+    else ops.push(surfaceOperand(floor, top()));
   } else {
     while (ops.length && ops.at(-1)!.op !== 'union') ops.pop();
     if (!ops.length) return [];
@@ -608,17 +609,40 @@ function seedGap(
   if (high > low) water.set(`${x},${z}`, [{ low, high, kind, level, flow, root }]);
 }
 
-// Fill placement reads the ground under it from the row: a fall everywhere, a basin
-// only where it pours onto that ground.
-function poured(fills: readonly Volume[], x: number, z: number, lift: number, top: () => number) {
-  return fills.some(
+// Where nothing is evaluated, a volume or band still leaves the surface to be read.
+function untouched(flags: number, floor: number, top: () => number) {
+  if (flags & VISIT) return [{ low: floor, high: top() }];
+}
+
+// A missing row means the preset surface, or nothing once the field is clipped; no clipped
+// column equals that surface, because the floor lies below every volume. Fill placement
+// reads the ground from the row: a fall everywhere, a basin only where it pours onto it.
+function implied(
+  spans: readonly Run[],
+  ground: Run,
+  fills: readonly Volume[],
+  x: number,
+  z: number,
+  lift: number,
+) {
+  const [only] = spans;
+  if (spans.length !== 1 || only!.low !== ground.low || only!.high !== ground.high) return false;
+  return !fills.some(
     ({ body, low, high }) =>
       x >= low[0] &&
       x < high[0] &&
       z >= low[2] &&
       z < high[2] &&
-      (body === 'waterfall' || (top() >= low[1] + lift && top() < high[1] + lift)),
+      (body === 'waterfall' || (ground.high >= low[1] + lift && ground.high < high[1] + lift)),
   );
+}
+
+// Protection guards its tile whether or not a column there has a row.
+function protection(bins: ReadonlyMap<string, Bin>) {
+  const guards = [...bins].map(
+    ([key, { stamps }]) => [key, stamps.filter((s) => s.volume.op === 'protect')] as const,
+  );
+  return new Map(guards.filter(([, stamps]) => stamps.length));
 }
 
 export function terrainField(
@@ -636,7 +660,7 @@ export function terrainField(
   const tiles = new Map<string, Map<number, readonly Run[]>>();
   const cuts: SignedCell[] = [];
   const water = new Map<string, WetRun[]>();
-  const protectedRock = new Map<string, Stamp[]>();
+  const protectedRock = protection(bins.map);
   const layers = layersOf(spec, seed, floor, bins, side);
   const domain = normalizeTerrain(spec);
   for (const [key, bin] of bins.map) {
@@ -648,8 +672,6 @@ export function terrainField(
     work.charge(visited * stamps.reduce((n, s) => n + 1 + s.edges.length, fills.length));
     const sample = tileSampler(summary, domain, { tx, tz }, work);
     const rows = new Map<number, readonly Run[]>();
-    const guards = stamps.filter((s) => s.volume.op === 'protect');
-    if (guards.length) protectedRock.set(key, guards);
     for (let i = 0; i < mask.length; i++) {
       const flags = mask[i]!;
       if (!flags) continue;
@@ -657,14 +679,11 @@ export function terrainField(
         z = minZ + Math.floor(i / side);
       const height = () => sample(i).height;
       const under = flags & LAYERED ? layers?.(x, z, height) : undefined;
-      const runs = column(stamps, x, z, floor, height, intersections, under ?? [], work);
-      if (!runs && !(flags & VISIT)) continue;
-      const spans = runs ?? [{ low: floor, high: height() }];
-      top = Math.max(top, spans.at(-1)?.high ?? -Infinity);
-      // A missing row means the preset surface, or nothing once the field is clipped. No
-      // clipped column equals that surface: the floor lies below every volume.
-      const unmoved = spans.length === 1 && spans[0]!.low === floor && spans[0]!.high === height();
-      if (unmoved && !poured(fills, x, z, lift, height)) continue;
+      const spans =
+        column(stamps, x, z, floor, height, intersections, under ?? [], work) ??
+        untouched(flags, floor, height);
+      top = Math.max(top, spans?.at(-1)?.high ?? -Infinity);
+      if (!spans || implied(spans, { low: floor, high: height() }, fills, x, z, lift)) continue;
       work.retain(spans);
       rows.set(i, spans);
       seedGap(sample(i), spans, water, x, z);
