@@ -53,28 +53,44 @@ function ledge(outcrop: Outcrop, seed: number, x: number, z: number, height: num
 
 type Columns = (x: number, z: number) => number;
 
-// The opening at one column: the highest minimum of the 3x3 windows that hold it.
-function open(height: Columns, x: number, z: number) {
+// The three places of a window along one axis, the one that reaches uphill first.
+const toward = (rise: number) => (rise > 0 ? [0, -1, -2] : [-2, -1, 0]);
+
+// Whether a 3x3 window holds nothing below `top`; the read stops at the first lower column.
+function level(height: Columns, left: number, back: number, top: number) {
+  for (let k = 0; k < 9; k++)
+    if (height(left + (k % 3), back + Math.floor(k / 3)) < top) return false;
+  return true;
+}
+
+// The opening at one column: the highest minimum of the 3x3 windows that hold it. On a slope an
+// uphill window already holds nothing lower, so only a narrow column reads all of them.
+function open(height: Columns, x: number, z: number, uphill: readonly [number, number]) {
   const top = height(x, z);
+  const [across, along] = [toward(uphill[0]), toward(uphill[1])];
+  for (const dz of along)
+    for (const dx of across) if (level(height, x + dx, z + dz, top)) return top;
   let best = -Infinity;
-  for (let n = 0; n < 9 && best < top; n++) {
-    let low = top;
-    for (let k = 0; k < 9 && low > best; k++)
-      low = Math.min(low, height(x - (n % 3) + (k % 3), z - Math.floor(n / 3) + Math.floor(k / 3)));
-    best = Math.max(best, low);
-  }
+  for (const dz of along)
+    for (const dx of across) {
+      let low = top;
+      for (let k = 0; k < 9 && low > best; k++)
+        low = Math.min(low, height(x + dx + (k % 3), z + dz + Math.floor(k / 3)));
+      best = Math.max(best, low);
+    }
   return best;
 }
 
 // One value per grid point, made on first use; a caller may hand in the way to make it.
 function lattice<T>(sample: (i: number, j: number) => T) {
   const cache = new Map<number, T>();
-  return (i: number, j: number, known?: () => T) => {
-    const key = (j + 2 ** 20) * 2 ** 21 + i + 2 ** 20;
-    let value = cache.get(key);
-    if (value === undefined) cache.set(key, (value = known ? known() : sample(i, j)));
+  const key = (i: number, j: number) => (j + 2 ** 20) * 2 ** 21 + i + 2 ** 20;
+  const at = (i: number, j: number, known?: () => T) => {
+    let value = cache.get(key(i, j));
+    if (value === undefined) cache.set(key(i, j), (value = known ? known() : sample(i, j)));
     return value;
   };
+  return Object.assign(at, { has: (i: number, j: number) => cache.has(key(i, j)) });
 }
 
 // Whether the greatest displacement, in ticks, could touch a declared form over a column.
@@ -139,10 +155,12 @@ export function outcropper(
     const far = rise(i, j + 1) * (1 - u) + rise(i + 1, j + 1) * u;
     return near * (1 - v) + far * v;
   };
-  // Every height that the opening at a column reads lies two columns around it.
+  // Every height that the opening at a column reads lies two columns around it. The column's own
+  // cell is read first, and no lattice point is read that none of those columns weighs.
   const stirred = (x: number, z: number) => {
-    for (let j = Math.floor((z - 2) / reach); j <= Math.floor((z + 2) / reach) + 1; j++)
-      for (let i = Math.floor((x - 2) / reach); i <= Math.floor((x + 2) / reach) + 1; i++)
+    if (steepness(x, z) > slope) return true;
+    for (let j = Math.floor((z - 2) / reach); j <= Math.ceil((z + 2) / reach); j++)
+      for (let i = Math.floor((x - 2) / reach); i <= Math.ceil((x + 2) / reach); i++)
         if (rise(i, j) > slope) return true;
     return false;
   };
@@ -158,12 +176,19 @@ export function outcropper(
   });
   const cut = (x: number, z: number, height: number) => {
     ground(x, z, () => height);
-    if (!stirred(x, z) || held(x, z, height)) return;
+    // Spared ground is settled before any slope or neighbour is read.
+    if (held(x, z, height) || !stirred(x, z)) return;
     const raised = ledged(x, z);
-    const wide = open(ledged, x, z);
+    // Which way the ground rises, from lattice heights that the slope already holds.
+    const i = Math.floor(x / reach),
+      j = Math.floor(z / reach);
+    const uphill = [read(i + 1, j) - read(i, j), read(i, j + 1) - read(i, j)] as const;
+    const wide = open(ledged, x, z, uphill);
     // What was narrow before the pass stays; what the pass left or made narrow goes.
     const kept =
-      wide === raised ? raised : Math.min(raised, wide + Math.max(0, height - open(ground, x, z)));
+      wide === raised
+        ? raised
+        : Math.min(raised, wide + Math.max(0, height - open(ground, x, z, uphill)));
     const final = Math.max(kept, Math.min(height, sea));
     if (final !== height || steepness(x, z) > slope) return final;
   };

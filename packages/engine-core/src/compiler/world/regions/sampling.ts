@@ -371,10 +371,12 @@ const paddedColumns = (
       wz = minZ + (pz - margin) * stride;
     const bi = (pz + pad) * buffer.size + pad + px;
     const pi = pz * size + px;
-    work?.charge(1);
     const own = () => sample.height(wx, wz, floor);
     // Layers are read from the sampler, so a layered column is always sampled by it.
-    base = ledged && floor === undefined ? ledged.ground(wx, wz, own) : own();
+    const shared = floor === undefined ? ledged?.ground : undefined;
+    // A column is charged once: the outcrop pass has charged what it read ahead.
+    if (!shared?.has(wx, wz)) work?.charge(1);
+    base = shared ? shared(wx, wz, own) : own();
     contour(s, wx, wz, square, ground);
     const water = waterAt(buffer, bi, square, terrain, wx, wz, work);
     if (water) {
