@@ -4,12 +4,7 @@ import { projectSegment } from '../../src/math/terrainAxis';
 import { regionalTile } from '../../src/compiler/world/regional';
 import { resolveTerrain, sampleZone } from '../../src/compiler/world/regional/terrain';
 import { FieldWork } from '../../src/compiler/world/regional/volume';
-import {
-  blendHeight,
-  candidates,
-  contributors,
-  presetTicks,
-} from '../../src/compiler/world/regions/fields';
+import { createHash } from 'node:crypto';
 import { readRegionalWorld } from '../../src/compiler/directory/regionalWorld';
 import { regionalSource } from '../../../sdk/tests/support/regionalworld';
 import * as R from '../../src/compiler/world/regions';
@@ -106,6 +101,15 @@ const se = mk(['s', 1, 256, 8, 12]);
 const fl = mk(['f', 1, 128, -20, 0]);
 const cs = [bs, bs, rg, se, fl, hf];
 [17, 3, 99, 17, 3, 17].forEach((s, i) => check(s, cs[i]!, r0, [16, 4, 0, 16, 1, 16][i]!));
+// A plain column raised exactly to sea level leaves the ocean. Its neighbour stays wet.
+{
+  const flat = mk(['shore', 1, 128, 11, 0]);
+  const edits = [{ id: 'bank', x: 8, z: 8, radiusBlocks: 1, deltaTicks: 2 }];
+  const tile = R.region(17, flat, { tx: 0, tz: 0 }, { number: 1, edits });
+  const i = 8 * 64 + 8;
+  assert.deepEqual([tile.heights[i], tile.heights[i + 1]], [22, 21]);
+  assert.deepEqual([tile.waterKind[i], tile.waterKind[i + 1]], [R.WATER_NONE, R.WATER_OCEAN]);
+}
 // Each edit cuts the ground of its own tiles. The second one also feeds the river down to its mouth.
 for (const [e, cut, downstream, apart] of [
   [{ id: 'ch', x: -208, z: 32, radiusBlocks: 32, deltaTicks: 30 }, [-3, 1], [], [2, 0]],
@@ -389,6 +393,28 @@ for (const [width, right, bend, dams] of [
  export terrain sea {base = -4m; relief = 0m; sea = 0m; top = g.GrassTopSurface;} }`,
       }),
     ).layOut();
+  // The same layered surface crosses tile seams, independent of the buried floor.
+  const bands = Array.from(
+    { length: 14 },
+    (_, i) =>
+      `terrain band${i} { preset = k.plain; priority = 12; weight = ${1 + (i % 2)};
+    size = (256m,256m); frame = world; at = (0m,8m,0m); transition = 4b;
+    altitude = (${-50 - i}b,40b); depth = (0b,100b); }`,
+  ).join(' ');
+  for (const depth of [80, 8000]) {
+    const layered = plan(
+      '',
+      bands,
+      `volume anchor { op = union;
+      low = (-128b,-${depth}b,-128b); high = (-127b,-60b,-127b); }`,
+    );
+    for (const tx of [-1, 0]) {
+      const t = regionalTile(layered, { tx, tz: -2 });
+      const at = 16 * 64 + (tx < 0 ? 0 : 63);
+      assert.equal(t.heights[at], 35);
+      assert.equal(t.terrain.heights[at], 35);
+    }
+  }
   assert.throws(() => plan(route, ''), /main.*point 5.*sea/);
   assert.throws(() => plan(route.replace('sea;', 'river; receiver = main;')), /main.*point 5/);
   plan(route.replace('sea;', 'lake;').replace('8m,6m,4m,2m,0m', '10m,10m,10m,10m,10m'), '');
@@ -577,8 +603,12 @@ assert.throws(
   /exceeds its occupied span budget: \d+ asked, \d+ left/,
 );
 
-// Bent, polygon-clipped canyons at tile seams and both domain edges keep exactly the columns an exhaustive walk opens.
-for (const block of [1, 2]) {
+// Canonical tile readback before changing the sweep, including polygon-clipped gaps at seams.
+for (const [block, base, relief, sea, expected] of [
+  [1, -50, 0, -100, undefined],
+  [1, 40, 6, 0, '9594ed9f34e36532c3735d0791efd3f23e6428577bb1110f553ee8c437e67891'],
+  [2, 40, 6, 0, '85e33609dd1beb6ea33a3fd96de2e3370a97420b7c29a9c8f4a608eea5351c08'],
+] as const) {
   const b = (list: number[]) => `[${list.map((n) => n / block + 'b').join(',')}]`;
   const cut = (name: string, x: number, axisZ: number[], erosion: number) =>
     `terrain ${name} { preset = k.floor; priority = 10; frame = world; at = (${x}m,0m,0m);
@@ -594,37 +624,40 @@ for (const block of [1, 2]) {
     terrain ground { preset = k.floor; size = (256m,256m); }
     ${cut('one', -64, [-40, 24, -20, 36], 0)} ${cut('two', 64, [30, -28, 16, -44], 1)} }`,
       'a/kit.ashfox': `ashfox 1 module kit {import "std/world/surface/terrain" as g;
-    export terrain floor {base = 40m; relief = 6m; sea = 0m; top = g.GrassTopSurface;} }`,
+    export terrain floor {base = ${base}m; relief = ${relief}m; sea = ${sea}m;
+    top = g.GrassTopSurface;} }`,
     }),
   );
-  const { field, spec, bounds, tileBlocks: side } = resolveTerrain(world.intent, world.input.packs);
-  const drawn = [...field.tiles].flatMap(([key, rows]) => {
-    const [tx, tz] = key.split(',').map(Number) as [number, number];
-    return [...rows.keys()].map(
-      (i) => `${tx * side + (i % side)},${tz * side + Math.floor(i / side)}`,
-    );
-  });
-  const domain = R.normalizeTerrain(spec);
-  const tiles = new Map<string, R.RegionTile>();
-  const surface = (x: number, z: number) => {
-    const tile = R.tileOfBlock(x, z, side);
-    const key = `${tile.tx},${tile.tz}`;
-    const t = tiles.get(key) ?? R.region(17, spec, tile, r0);
-    tiles.set(key, t);
-    return t.heights[(z - t.minZ) * side + x - t.minX]!;
-  };
-  const undercut = [];
-  for (let z = bounds.minZ; z <= bounds.maxZ; z++)
-    for (let x = bounds.minX; x <= bounds.maxX; x++) {
-      const samples = contributors(candidates(spec, x, z), x, z, 17);
-      const base = presetTicks(x, z, 17, domain, 1);
-      const at = (y?: number) => Math.round(blendHeight(base, samples, domain.seaLevelTicks, y));
-      const top = surface(x, z);
-      // A bank or the blend may leave a gap shut; only a column it opens has a row.
-      const opens = ({ gap }: (typeof samples)[number]) =>
-        gap && Math.max(gap.low, at(gap.low + 0.5) + top - at()) < Math.min(gap.high, top);
-      if (samples.some(opens)) undercut.push(`${x},${z}`);
+  const plan = world.layOut();
+  if (!expected) {
+    // Interpolated relief used to shift both faces together, or just the upper face.
+    const tile = regionalTile(plan, { tx: -1, tz: 0 });
+    for (const [x, z, bottom, cap, top] of [
+      [-27, 23, -127, -120, -100],
+      [-25, 28, -129, -122, -105],
+    ] as const) {
+      const runs = tile.solids[z * 64 + x + 64]!;
+      for (const { low, high } of runs) assert.ok(Number.isInteger(low) && Number.isInteger(high));
+      for (let t = -200; t <= top; t++)
+        assert.equal(
+          runs.some(({ low, high }) => low <= t && t < high),
+          t < bottom || (t >= cap && t < top),
+        );
     }
-  assert.ok(undercut.length > 40, `${undercut.length}`);
-  assert.deepEqual(drawn.sort(), undercut.sort());
+    continue;
+  }
+  const hash = createHash('sha256');
+  for (let tz = -2; tz < 2; tz++)
+    for (let tx = -2; tx < 2; tx++) {
+      const t = regionalTile(plan, { tx, tz });
+      const solids = Array.from(
+        t.heights,
+        (high, i) => t.solids[i] ?? [{ low: plan.field.floor, high }],
+      );
+      assert.ok('flow' in t.terrain);
+      hash.update(
+        JSON.stringify([t.heights, t.terrain.flow, t.terrain.waterDistance, t.media, solids]),
+      );
+    }
+  assert.equal(hash.digest('hex'), expected);
 }

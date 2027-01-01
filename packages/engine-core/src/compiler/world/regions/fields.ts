@@ -3,7 +3,7 @@ import { nearestSection } from '../../../math/terrainMask';
 import { fbm2d, valueNoise2d } from '../../../math/noise';
 import type {
   NormalizedTerrain,
-  SourceSpanMask,
+  SourceGroup,
   TerrainSelection,
   TerrainWork,
   TerrainSource,
@@ -121,17 +121,15 @@ export function canyon(
   const rock = (p: number, salt: number) =>
     valueNoise2d((x * m) / p, (z * m) / p, seed ^ salt, { signed: true });
   const loss = 0.36 + 0.85 * rock(37, 0x511) + 0.39 * rock(11, 0xaff) + 0.18 * rock(4, 0x17a);
-  const relief =
-    depth -
-    Math.round(
-      Math.min(depth * 0.66, 23 * ticksPerMeter) *
-        clamp01(loss) *
-        clamp01(1 + (offset + reach) / CREST_WIDTH),
-    );
+  const crestLoss = Math.round(
+    Math.min(depth * 0.66, 23 * ticksPerMeter) *
+      clamp01(loss) *
+      clamp01(1 + (offset + reach) / CREST_WIDTH),
+  );
   // Recess the crest within the authored cut. Each patch can lose either
   // shelf entirely. Neither shelf changes the elevation of a rock bed.
   const cap = Math.round((9 + 3 * field(9, 0xac1)) * ticksPerMeter);
-  const upper = Math.max(0, relief - cap);
+  const upper = Math.max(0, depth - crestLoss - cap);
   const shelf = width * clamp(1 + 4 * field(13, 0xe31), 0, 3);
   const apron = width * clamp(0.5 + 3 * field(8, 0x38b), 0, 2);
   const talus = Math.max(
@@ -156,7 +154,7 @@ export function canyon(
   }
   const hardness = fracture < 0.2 && upper >= coverTicks ? 0 : resistance;
   const sediment = coverTicks * (1 - hardness);
-  const crest = floor + relief;
+  const crest = base - crestLoss;
   const gap =
     inset > -m && fracture > 0.45 && upper >= 5 * ticksPerMeter
       ? {
@@ -308,116 +306,96 @@ function influence(s: TerrainSource, x: number, z: number, seed: number) {
   return fade(distance) * fade(margin);
 }
 
-// Two words cover the 63 patches in canonical order. Only source edges split
-// an axis, so even a continent-sized rectangle needs just two events per axis.
-function spans(
-  rows: readonly TerrainSource[],
-  low: 'minX' | 'minZ',
-  high: 'maxX' | 'maxZ',
-  work: TerrainWork,
-) {
-  const edges = rows.flatMap((s, i) =>
-    s.weight
-      ? [
-          { at: s[low], i },
-          { at: s[high], i },
-        ]
-      : [],
-  );
-  work.charge(rows.length + edges.length, 0, edges.length * 48);
-  edges.sort((a, b) => {
-    work.charge(1);
-    return a.at - b.at;
-  });
-  const spans: SourceSpanMask[] = [];
-  let a = 0,
-    b = 0;
-  for (const { at, i } of edges) {
-    if (i < 32) a ^= 1 << i;
-    else b ^= 1 << (i - 32);
-    if (spans.at(-1)?.at === at) spans.pop();
-    spans.push({ at, a, b });
-  }
-  return spans;
-}
-
-function along(axis: readonly SourceSpanMask[], start: number, end: number, work?: TerrainWork) {
-  let lo = 0,
-    hi = axis.length,
-    steps = 0;
-  while (lo < hi) {
-    steps++;
-    const mid = (lo + hi) >>> 1;
-    if (axis[mid]!.at <= start) lo = mid + 1;
-    else hi = mid;
-  }
-  let a = 0,
-    b = 0;
-  for (let i = Math.max(0, lo - 1); i < axis.length && axis[i]!.at <= end; i++) {
-    steps++;
-    a |= axis[i]!.a;
-    b |= axis[i]!.b;
-  }
-  work?.charge(steps);
-  return { a, b };
-}
-
-function intersect(
-  rows: readonly TerrainSource[],
-  x: Pick<SourceSpanMask, 'a' | 'b'>,
-  z: Pick<SourceSpanMask, 'a' | 'b'>,
-) {
-  const found: TerrainSource[] = [];
-  for (let offset = 0; offset < 64; offset += 32) {
-    let bits = offset ? x.b & z.b : x.a & z.a;
-    while (bits) {
-      found.push(rows[offset + 31 - Math.clz32(bits & -bits)]!);
-      bits &= bits - 1;
-    }
-  }
-  return found;
-}
-
-export function candidates(
-  { sources, sourceIndex }: TerrainSelection,
-  x: number,
-  z: number,
-  work?: TerrainWork,
-  maxX = x,
-  maxZ = z,
-) {
-  if (!sources?.length) return [];
-  const index = sourceIndex!;
-  return intersect(sources, along(index.x, x, maxX, work), along(index.z, z, maxZ, work));
+// The signed polygon distance at a cell centre excludes the entire cell
+// only when it is farther outside than the farthest corner. Exact influence
+// still decides membership at each block centre.
+const CELL = 32;
+const cellIndex = (x: number) => Math.floor(x / CELL);
+const empty: SourceGroup = { all: [], surface: [], dry: [] };
+export function groupAt({ sourceIndex }: TerrainSelection, x: number, z: number) {
+  return sourceIndex?.get(cellIndex(z))?.get(cellIndex(x)) ?? empty;
 }
 
 export const MAX_CONTRIBUTORS = 16;
 
-// Preflight in coordinate order, independent of drainage and worker schedules.
-// The domain always contributes, even where a patch is vertically clipped.
+function insert(
+  line: Map<number, SourceGroup>,
+  i: number,
+  j: number,
+  s: TerrainSource,
+  work: TerrainWork,
+) {
+  const x = i * CELL,
+    z = j * CELL;
+  const { distance } = nearestSection(s.ring, x + CELL / 2 - s.x, z + CELL / 2 - s.z);
+  if (distance < -Math.SQRT1_2 * CELL) return;
+  let group = line.get(i);
+  if (!group) {
+    work.charge(1, 0, 384);
+    line.set(i, (group = { all: [], surface: [], dry: [] }));
+  }
+  work.charge(1, 0, 48);
+  group.all.push(s);
+  if (s.dry) group.dry.push(s);
+  if (!s.altitude && !s.depth) group.surface.push(s);
+  else {
+    const b = group.band ?? s;
+    group.band = {
+      minX: Math.max(x, Math.min(b.minX, s.minX)),
+      maxX: Math.min(x + CELL, Math.max(b.maxX, s.maxX)),
+      minZ: Math.max(z, Math.min(b.minZ, s.minZ)),
+      maxZ: Math.min(z + CELL, Math.max(b.maxZ, s.maxZ)),
+    };
+  }
+}
+
+function checkOverlap(
+  all: readonly TerrainSource[],
+  left: number,
+  back: number,
+  seed: number,
+  work: TerrainWork,
+  conflict: (x: number, z: number, hits: TerrainSource[]) => never,
+) {
+  if (all.length < MAX_CONTRIBUTORS) return;
+  for (let v = back; v < back + CELL; v++)
+    for (let u = left; u < left + CELL; u++) {
+      work.charge(all.length, 0, 0, all.length * 16);
+      const hits = all.filter((s) => influence(s, u, v, seed) > 0);
+      if (hits.length >= MAX_CONTRIBUTORS) conflict(u, v, hits);
+    }
+}
+
 export function indexSources(
   rows: readonly TerrainSource[],
   seed: number,
   work: TerrainWork,
   conflict: (x: number, z: number, hits: TerrainSource[]) => never,
 ) {
-  const x = spans(rows, 'minX', 'maxX', work),
-    z = spans(rows, 'minZ', 'maxZ', work);
-  const index = { x, z };
-  if (rows.length < MAX_CONTRIBUTORS) return index;
-  for (let j = 0; j + 1 < z.length; j++)
-    for (let i = 0; i + 1 < x.length; i++) {
-      const possible = intersect(rows, x[i]!, z[j]!);
-      work.charge(1 + possible.length);
-      if (possible.length < MAX_CONTRIBUTORS) continue;
-      for (let v = z[j]!.at; v < z[j + 1]!.at; v++)
-        for (let u = x[i]!.at; u < x[i + 1]!.at; u++) {
-          work.charge(possible.length);
-          const hits = possible.filter((s) => influence(s, u, v, seed) > 0);
-          if (hits.length >= MAX_CONTRIBUTORS) conflict(u, v, hits);
-        }
+  const groups = new Map<number, Map<number, SourceGroup>>();
+  for (const s of rows) {
+    if (!s.weight) continue;
+    const first = cellIndex(s.minX),
+      last = cellIndex(s.maxX - 1);
+    const back = cellIndex(s.minZ),
+      front = cellIndex(s.maxZ - 1);
+    work.charge((front - back + 1) * (last - first + 2));
+    for (let j = back; j <= front; j++) {
+      let line = groups.get(j);
+      if (!line) {
+        work.charge(0, 0, 128);
+        groups.set(j, (line = new Map()));
+      }
+      for (let i = first; i <= last; i++) insert(line, i, j, s, work);
     }
-  return index;
+  }
+  work.charge(groups.size);
+  for (const [j, line] of groups) {
+    work.charge(line.size);
+    for (const [i, group] of line)
+      checkOverlap(group.all, i * CELL, j * CELL, seed, work, conflict);
+  }
+  return groups;
 }
 
 export function dryAt(
@@ -427,11 +405,22 @@ export function dryAt(
   seed: number,
   work?: TerrainWork,
 ) {
-  for (const s of candidates(terrain, x, z, work)) {
+  for (const s of groupAt(terrain, x, z).dry) {
     work?.charge(1);
-    if (s.dry && influence(s, x, z, seed) > 0) return true;
+    if (influence(s, x, z, seed) > 0) return true;
   }
   return false;
+}
+
+export interface Sample {
+  source: TerrainSource;
+  fade: number;
+  height: number;
+  incision: number;
+  low: number;
+  high: number;
+  exposed: boolean;
+  gap: Geology['gap'];
 }
 
 export function contributors(
@@ -440,9 +429,10 @@ export function contributors(
   z: number,
   seed: number,
   work?: TerrainWork,
+  visit?: (sample: Sample, previous: readonly Sample[]) => void,
 ) {
-  work?.charge(sources.length);
-  const samples = [];
+  work?.charge(sources.length, 0, 0, sources.length * 192);
+  const samples: Sample[] = [];
   for (const source of sources) {
     const fade = influence(source, x, z, seed);
     if (!fade) continue;
@@ -463,8 +453,8 @@ export function contributors(
       source.altitude?.[1] ?? Infinity,
       source.depth ? Math.floor(height - source.depth[0] + 0.5) : Infinity,
     );
-    if (low < high)
-      samples.push({
+    if (low < high) {
+      const sample = {
         source,
         fade,
         height,
@@ -473,50 +463,10 @@ export function contributors(
         high,
         exposed: cell.exposed,
         gap: cell.gap,
-      });
+      };
+      visit?.(sample, samples);
+      samples.push(sample);
+    }
   }
   return samples;
-}
-
-type Sample = ReturnType<typeof contributors>[number];
-
-// The domain contributes one unit everywhere. Unbounded surface contributors
-// determine drainage. Vertical bands enter only at a specified cell centre.
-export function weightsAt(samples: readonly Sample[], y?: number) {
-  const active = samples.filter((s) =>
-    y === undefined ? !s.source.altitude && !s.source.depth : y >= s.low && y < s.high,
-  );
-  // Each fade covers [0, fade] of the sample. Normalize full priority weights
-  // within each overlap before applying its coverage. A source entering at zero
-  // must not take weight from an existing neighbour along its entire boundary.
-  const shares = active.map((s) => ({ ...s, weight: 0 }));
-  let start = 0;
-  for (const end of active.map((s) => s.fade).sort((a, b) => a - b)) {
-    if (end === start) continue;
-    let total = 1;
-    for (const s of active) if (s.fade >= end) total += s.source.weight;
-    for (const s of shares)
-      if (s.fade >= end) s.weight += (s.source.weight / total) * (end - start);
-    start = end;
-  }
-  return {
-    domain: shares.reduce((rest, s) => rest - s.weight, 1),
-    active: shares,
-  };
-}
-
-// Density is height minus sample elevation. Subtract the domain before mixing
-// so identical sources preserve the exact base even on a rounding boundary.
-export function blendHeight(base: number, samples: readonly Sample[], sea: number, y?: number) {
-  const { active } = weightsAt(samples, y);
-  let loss = 0;
-  const height = active.reduce((h, s) => {
-    loss += s.incision * s.weight;
-    const gap = s.gap;
-    const height = gap && y !== undefined && y >= gap.low && y < gap.high ? gap.low : s.height;
-    return h + (height - base) * s.weight;
-  }, base);
-  // The uncut mixed surface owns the shoreline, including fractional fades.
-  const above = height + loss - sea;
-  return height + loss * (1 - clamp01(above / Math.max(1, Math.abs(loss) * 2)));
 }

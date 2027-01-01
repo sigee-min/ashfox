@@ -3,7 +3,8 @@ import { WATER_LAKE, WATER_STREAM, WATER_OCEAN } from '../regions';
 import { connectedRuns, type WetRun } from '../regions/region';
 import type { FieldWork, Run } from './volume';
 import type { RegionGround, RegionTerrainSpec } from '../regions';
-import { candidates, contributors, weightsAt } from '../regions/fields';
+import { groupAt, contributors } from '../regions/fields';
+import { weightsAt } from '../regions/column';
 import { RegionalFailure, type MediumRun, type RegionalPlan } from './types';
 
 type Terrain = WorldBlockIntent<'terrain'>;
@@ -245,8 +246,9 @@ function chooseProfile(
       const run = rows.get(`${x},${z}`)?.find((r) => r.owner === v.name);
       if (!run) continue;
       const { domain, active } = weightsAt(
-        contributors(candidates(spec, x, z, work), x, z, seed, work),
+        contributors(groupAt(spec, x, z).all, x, z, seed, work),
         run.high - 0.5,
+        work,
       );
       add(v, domain);
       for (const { source, weight } of active) {

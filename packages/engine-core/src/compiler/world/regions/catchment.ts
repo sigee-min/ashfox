@@ -6,9 +6,10 @@
  * basin without water retention holds water only below sea level, on the same drainage tree.
  */
 
+import { columnHeight, columnSampler } from './column';
 import { oceanOf } from './ocean';
 import { streams } from './channel';
-import { candidates, dryAt, blendHeight, contributors, presetTicks } from './fields';
+import { groupAt, dryAt, contributors } from './fields';
 import { formatId, tileOfBlock } from './coords';
 import {
   MAX_NODE_DIM,
@@ -227,7 +228,7 @@ const declaredSeeds = (
     if (lakeRoot[i]! < 0) continue;
     const x = originX + (i % nx) * stepBlocks;
     const z = originZ + ((i / nx) | 0) * stepBlocks;
-    const local = contributors(candidates(terrain, x, z, work), x, z, seed, work);
+    const local = contributors(groupAt(terrain, x, z).all, x, z, seed, work);
     const retained = [terrain, ...local.map((sample) => sample.source.preset)].some((preset) =>
       preset.landforms.some(
         (lf) =>
@@ -285,19 +286,15 @@ export const buildCatchmentSummary = (
     isSea: new Uint8Array(count),
     visited: new Uint8Array(count),
   };
+  const { height: ground, submerged } = columnSampler(terrain, seed, edits, 1, work);
   for (let gz = 0; gz < nz; gz += 1) {
     for (let gx = 0; gx < nx; gx += 1) {
       const i = gz * nx + gx;
       if (dryAt(terrain, originX + gx * stepBlocks, originZ + gz * stepBlocks, seed, work))
         grid.visited[i] = 1;
-      grid.rawTicks[i] = grid.levelTicks[i] = sampleBaseTicks(
+      grid.rawTicks[i] = grid.levelTicks[i] = ground(
         originX + gx * stepBlocks,
         originZ + gz * stepBlocks,
-        seed,
-        terrain,
-        edits,
-        1,
-        work,
       );
     }
   }
@@ -331,13 +328,7 @@ export const buildCatchmentSummary = (
   }
 
   const base = {
-    ocean: oceanOf(
-      terrain,
-      seed,
-      edits,
-      (x, z) => sampleBaseTicks(x, z, seed, terrain, edits, 1, work),
-      work,
-    ),
+    ocean: oceanOf(terrain, seed, edits, submerged, work),
     riverWidths: terrain.riverWidths,
     blockMeters: terrain.blockMeters,
 
@@ -370,21 +361,5 @@ export function sampleBaseTicks(
   step = 1,
   work?: TerrainWork,
 ) {
-  let h = presetTicks(x, z, seed, terrain, step);
-  if (terrain.sources?.length)
-    h = Math.round(
-      blendHeight(
-        h,
-        contributors(candidates(terrain, x, z, work), x, z, seed, work),
-        terrain.seaLevelTicks,
-      ),
-    );
-  for (const e of edits) {
-    if (e.deltaTicks === 0) continue;
-    const dist = Math.max(Math.abs(x - e.x), Math.abs(z - e.z));
-    if (dist <= e.radiusBlocks) {
-      h += Math.trunc((e.deltaTicks * (e.radiusBlocks + 1 - dist)) / (e.radiusBlocks + 1));
-    }
-  }
-  return h;
+  return columnHeight(x, z, seed, terrain, edits, step, work);
 }

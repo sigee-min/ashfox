@@ -164,11 +164,15 @@ export type SurfaceCover = Pick<
   readonly patch: number;
   readonly salt: number;
 };
+export interface CoverCell {
+  readonly wet: SurfaceCover[];
+  readonly dry: SurfaceCover[];
+}
 export interface PlanGround {
   readonly cover?: {
     readonly x: number;
     readonly z: number;
-    readonly rows: ReadonlyMap<number, ReadonlyMap<number, readonly SurfaceCover[]>>;
+    readonly rows: ReadonlyMap<number, ReadonlyMap<number, CoverCell>>;
   };
   readonly domain: GroundFamily;
   readonly families: ReadonlyMap<string, GroundFamily>;

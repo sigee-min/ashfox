@@ -88,10 +88,11 @@ export interface TerrainSource {
   readonly phase: number;
 }
 
-export interface SourceSpanMask {
-  readonly at: number;
-  readonly a: number;
-  readonly b: number;
+export interface SourceGroup {
+  band?: { minX: number; minZ: number; maxX: number; maxZ: number };
+  readonly all: TerrainSource[];
+  readonly surface: TerrainSource[];
+  readonly dry: TerrainSource[];
 }
 
 export interface River {
@@ -107,10 +108,7 @@ export interface TerrainSelection {
   readonly waterPolicy?: 'declared';
   readonly rivers?: readonly River[];
   readonly sources?: readonly TerrainSource[];
-  readonly sourceIndex?: {
-    readonly x: readonly SourceSpanMask[];
-    readonly z: readonly SourceSpanMask[];
-  };
+  readonly sourceIndex?: ReadonlyMap<number, ReadonlyMap<number, SourceGroup>>;
 }
 
 export interface RegionTerrainSpec extends TerrainSelection {

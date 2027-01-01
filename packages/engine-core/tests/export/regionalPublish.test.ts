@@ -286,6 +286,29 @@ registerTest(
     );
     assert.equal(again.generation, first.generation, 'four workers wrote other bytes');
     assert.equal(again.written, 0, 'an unchanged file was written again');
+    // Fifteen equal weights lift the bed by 7.5 ticks. A buried union forces
+    // the same surface through explicit runs on both sides of the seam.
+    const bandsAtSeam = Array.from(
+      { length: 15 },
+      (_, i) => `terrain band${i} {
+      preset = k.coast; size = (16m,16m); at = (0m,4m,0m); frame = world;
+      priority = 0; altitude = (0b,16b); depth = (0b,24b); }`,
+    ).join(' ');
+    const buried = 'volume bed { op = union; low = (-8b,-1b,-8b); high = (8b,0b,8b); }';
+    let generation;
+    for (const edit of ['', buried]) {
+      const { world } = deliveryWorld(
+        plain
+          .replace('terrain ground {', `terrain ground { ${edit}`)
+          .replace('preview', bandsAtSeam + ' preview'),
+        flat,
+      );
+      for (const tx of [-1, 0])
+        assert.equal(regionalTile(world.plan, { tx, tz: 0 }).heights[tx ? 63 : 0], 22);
+      const output = await publishRegional(root, delivery.writeRegional(world));
+      generation ??= output.generation;
+      assert.equal(output.generation, generation);
+    }
     // Removing the stream bed at x=63 exposes the lower outlet across the tile edge.
     const reach = 'volume reach { op = subtract; low = (60b, 0b, -2b); high = (97b, 22b, 35b); }';
     const flooded = deliveryWorld(
