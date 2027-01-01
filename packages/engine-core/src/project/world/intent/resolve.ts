@@ -68,6 +68,9 @@ interface ResolveCtx {
 }
 type NumberConverter = (ctx: ResolveCtx, value: ParsedWorldNumber, label: string) => number | null;
 
+/** Terrain declarations of one world, the domain included. */
+const MAX_TERRAINS = 256;
+
 const toFloat = (value: ParsedWorldNumber) => Number(value.numerator) / Number(value.denominator);
 const failNull = (
   ctx: ResolveCtx,
@@ -763,11 +766,11 @@ export const resolveWorldIntent = (
   });
   if (diags.length) return deepFreeze({ intent: null, diagnostics: diags });
   // Report the first excess declaration before canonical name ordering.
-  const excess = rows.filter(({ block }) => block.kind === 'terrain')[64];
+  const excess = rows.filter(({ block }) => block.kind === 'terrain')[MAX_TERRAINS];
   if (excess) {
     excess.fail(
       'world.invalid-terrain',
-      `Terrain "${excess.block.name}" exceeds the total limit of 64 terrain sources.`,
+      `Terrain "${excess.block.name}" exceeds the total limit of ${MAX_TERRAINS} terrain sources.`,
       excess.block.span,
       'Count the domain as one source.',
     );

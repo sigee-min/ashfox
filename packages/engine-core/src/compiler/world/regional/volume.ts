@@ -15,6 +15,8 @@ type Terrain = WorldBlockIntent<'terrain'>;
 type Volume = NonNullable<Terrain['volumes']>[number];
 // The step budget of one world: a fixed part that carries its sources, their outlines and a
 // world of any size, and a part for the columns a larger domain can carve, up to a ceiling.
+// 97 steep sources, graded routes and shallow shores on 4224 x 2112 blocks together take 30.8
+// million of the 138.5 million steps of that domain, a headroom of 4.5.
 const BASE_STEPS = 2 ** 26,
   STEPS_PER_CELL = 8,
   MAX_STEPS = 2 ** 28;

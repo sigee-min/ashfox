@@ -5,7 +5,7 @@
  * requested shore band.
  */
 
-import { evalPadded, waterSampler, type WaterSpan, type PaddedTile } from './sampling';
+import { evalPadded, tileSampler, waterSampler, type WaterSpan, type PaddedTile } from './sampling';
 import { buildCatchmentSummary } from './catchment';
 import { assertTileInDomain, floorDiv, formatId, normalizeTerrain, sortEdits } from './coords';
 import { NO_WATER_IN_BAND, waterDistances } from './shore';
@@ -18,6 +18,7 @@ import {
   type RegionRevision,
   type RegionTerrainSpec,
   type RegionTile,
+  type TerrainWork,
   type SignedTile,
   type SignedCell,
   type WaterKind,
@@ -57,42 +58,57 @@ function held(
   return water && (h === undefined || h < water.level) ? water : undefined;
 }
 
+/** A lowered column as it was evaluated before its cut, so that the flood does not repeat it. */
+export type CutColumn = SignedCell &
+  Pick<ReturnType<ReturnType<typeof tileSampler>>, 'height' | 'kind' | 'level' | 'flow' | 'root'>;
+
 // A breach can expose an existing low pocket beyond the footprint of the cut.
 // Visit only tiles the water reaches and stop at the signed domain boundary.
-function groundAt(s: CatchmentSummary, spec: RegionTerrainSpec, projection: Projection) {
+
+function groundAt(
+  s: CatchmentSummary,
+  spec: RegionTerrainSpec,
+  projection: Projection,
+  cuts: readonly CutColumn[],
+  work: TerrainWork,
+) {
   const terrain = normalizeTerrain(spec);
-  const tiles = new Map<string, RegionTile>();
+  const tiles = new Map<string, ReturnType<typeof tileSampler>>();
+  const columns = new Map<string, Omit<CutColumn, 'x' | 'z'>>(
+    cuts.map((cut) => [`${cut.x},${cut.z}`, cut]),
+  );
   const side = s.tileBlocks;
+  // The flood reads a column many times and few columns of a tile: evaluate each at most once.
+  const columnAt = (x: number, z: number) => {
+    const key = `${x},${z}`;
+    let column = columns.get(key);
+    if (column) return column;
+    const tx = floorDiv(x, side),
+      tz = floorDiv(z, side);
+    let tile = tiles.get(`${tx},${tz}`);
+    if (!tile) tiles.set(`${tx},${tz}`, (tile = tileSampler(s, terrain, { tx, tz }, work)));
+    column = tile((z - tz * side) * side + x - tx * side);
+    columns.set(key, column);
+    return column;
+  };
   return (x: number, z: number) => {
     const tx = floorDiv(x, side),
       tz = floorDiv(z, side);
     if (tx < terrain.minTx || tx >= terrain.maxTx || tz < terrain.minTz || tz >= terrain.maxTz)
       return;
-    const key = `${tx},${tz}`;
-    let tile = tiles.get(key);
-    if (!tile) {
-      tile = region(s.seed, spec, { tx, tz }, { number: 0, edits: [] }, s);
-      tiles.set(key, tile);
-    }
-    const i = (z - tile.minZ) * side + x - tile.minX;
-    const bed = tile.heights[i]!;
+    const column = columnAt(x, z);
+    const bed = column.height;
     const h = projection.height(x, z) ?? bed;
     if (h <= projection.floor) return;
-    const kind = tile.waterKind[i]! as WaterKind;
-    const level = tile.waterLevelTicks[i]!;
+    const { kind, level, flow, root } = column;
     if (!kind || h >= level) return { h };
-    const flow = tile.flow[i]!;
     // Lowered beds can receive water but cannot seed a flood from their old surface.
     if (h < bed) {
       if (kind !== WATER_STREAM || (projection.runs(x, z)?.[1]?.low ?? Infinity) < bed)
         return { h };
       const surface = Math.min(h + (level - bed), projection.runs(x, z)?.[1]?.low ?? Infinity);
-      return {
-        h,
-        stream: { kind, level: surface, flow, root: tile.waterRoots[i]! },
-      };
+      return { h, stream: { kind, level: surface, flow, root } };
     }
-    const root = tile.waterRoots[i]!;
     return { h, water: { kind, level, flow, root } };
   };
 }
@@ -128,10 +144,11 @@ export function floodCuts(
   s: CatchmentSummary,
   spec: RegionTerrainSpec,
   projection: Projection,
-  cuts: readonly SignedCell[],
+  cuts: readonly CutColumn[],
   filled: Map<string, WetRun[]>,
+  work: TerrainWork,
 ) {
-  const sample = groundAt(s, spec, projection);
+  const sample = groundAt(s, spec, projection, cuts, work);
   const gaps = (x: number, z: number) => {
     const cell = sample(x, z);
     if (!cell || cell.water) return [];

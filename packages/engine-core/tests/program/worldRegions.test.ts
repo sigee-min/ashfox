@@ -553,6 +553,8 @@ for (const [width, right, bend, dams] of [
 for (const [cells, steps] of [
   [0, 2 ** 26],
   [2 ** 20, 2 ** 26 + 8 * 2 ** 20],
+  [4224 * 2112, 138477568],
+  [2 ** 22 * 6, 2 ** 28],
   [2 ** 40, 2 ** 28],
 ] as const) {
   const work = new FieldWork(bs, cells, ({ budget }) => assert.fail(budget));
