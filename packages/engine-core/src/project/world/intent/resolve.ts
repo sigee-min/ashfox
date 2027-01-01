@@ -906,6 +906,8 @@ function checkTerrainSources(intent: WorldIntent, fail: DiagSink) {
         'Check the source bounds and profile values.',
       );
     checkRivers(source, rivers, fail);
+    if (source.water_policy && source !== domains[0])
+      invalid('can only set a water policy on the domain');
     validateProfile(source, invalid, domains[0]);
   }
 }

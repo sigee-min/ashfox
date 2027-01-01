@@ -103,6 +103,8 @@ export interface River {
   readonly receiver?: string;
 }
 export interface TerrainSelection {
+  /** `declared`: no automatic streams, and only the lakes that an author asked for. */
+  readonly waterPolicy?: 'declared';
   readonly rivers?: readonly River[];
   readonly sources?: readonly TerrainSource[];
   readonly sourceIndex?: {

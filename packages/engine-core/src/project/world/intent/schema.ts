@@ -121,9 +121,13 @@ const WORLD_FIELD_TABLE = deepFreeze({
       { valueKind: 'enum', enumValues: ['dry'], needs: ['priority'] },
       'Exclude the surface footprint from drainage.',
     ),
+    water_policy: field(
+      { valueKind: 'enum', enumValues: ['declared'] },
+      'On the domain: no automatic streams, and only the water that the sources ask for.',
+    ),
     river_widths: field(
       { valueKind: 'numberList', units: METRE, min: 0.25, max: 128 },
-      'Nondecreasing headwater, trunk and mouth widths in metres on the domain.',
+      'Nondecreasing headwater, trunk and mouth widths of automatic reaches on the domain.',
     ),
     priority: field(
       { valueKind: 'int', units: ['plain'], min: 0, max: 16, needs: ['at'] },

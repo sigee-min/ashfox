@@ -88,6 +88,7 @@ export const normalizeTerrain = (spec: RegionTerrainSpec): NormalizedTerrain => 
     id: spec.id,
     riverWidths,
     ...(spec.rivers && { rivers: spec.rivers }),
+    ...(spec.waterPolicy && { waterPolicy: spec.waterPolicy }),
     sources: spec.sources,
     sourceIndex: spec.sourceIndex,
     blockMeters: bm,
