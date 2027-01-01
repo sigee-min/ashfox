@@ -1,4 +1,4 @@
-use crate::{CELLS, Error, Lighting, Quad, Projection};
+use crate::{CELLS, Error, Face, Lighting, Projection, Quad};
 
 struct Span {
     face: usize,
@@ -44,9 +44,11 @@ fn span([a, b]: Quad) -> Result<Span, Error> {
 }
 
 /// Vertex pulling only needs the four endpoints, in low/high U and then V order.
+/// A plant's card stands inside its cell, so it takes the light of the cell's own side.
 pub fn ground_vertices<'a>(
     out: &'a mut [[u8; 4]],
     quads: &[Quad],
+    faces: &[Face],
     mut corner: impl FnMut([i32; 3], usize) -> Result<[u8; 4], Error>,
 ) -> Result<&'a [[u8; 4]], Error> {
     let rows = out.get_mut(..4 * quads.len()).ok_or(Error::Capacity)?;
@@ -64,6 +66,7 @@ pub fn ground_vertices<'a>(
             at,
             end,
         } = span(quad)?;
+        let plant = faces[(quad[1] >> 21) as usize].uv & 255 == Face::CROSSED;
         for (i, sample) in vertices.iter_mut().enumerate() {
             let mut p = at;
             if i & 1 != 0 {
@@ -72,7 +75,7 @@ pub fn ground_vertices<'a>(
             if i & 2 != 0 {
                 p[v] = end[v];
             }
-            *sample = corner(p, face)?;
+            *sample = corner(p, face ^ usize::from(plant))?;
         }
     }
     Ok(rows)
@@ -89,7 +92,7 @@ impl Projection<'_> {
         mut emit: impl FnMut(usize, &[u8]) -> Result<(), Error>,
     ) -> Result<(), Error> {
         for &i in indices {
-            let Some((_, quads, _)) = self.geometry(i) else {
+            let Some((page, quads, _)) = self.geometry(i) else {
                 continue;
             };
             if quads.is_empty() {
@@ -97,7 +100,8 @@ impl Projection<'_> {
             }
             let bytes = match self.tiles[i].lighting {
                 Lighting::Ground(_) => {
-                    ground_vertices(terrain, quads, |at, face| self.corner(i, at, face))?
+                    let faces = page.palette().faces();
+                    ground_vertices(terrain, quads, faces, |at, face| self.corner(i, at, face))?
                         .as_flattened()
                 }
                 Lighting::Structure { .. } => {

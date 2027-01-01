@@ -172,10 +172,10 @@ impl Projection<'_> {
                 let mask = self.boundary_mask(point, pending, &mut left)?;
                 for (row, seed) in column.enumerate() {
                     let pair = 3 << (2 * row);
-                    if mask.covered & pair != 0 {
+                    if mask.covered & pair == pair {
                         *seed = 0;
                         let sample = k + 324 * row;
-                        if mask.closed & pair == 0
+                        if mask.closed & pair != pair
                             && (1..=16).contains(&row)
                             && owned
                             && flags[u + 18 * v + 324 * row] & (128 | 64 | 8) == 128
@@ -204,13 +204,19 @@ impl Projection<'_> {
             };
             sheltered[k] = (64 - cover.leading_zeros()).div_ceil(2) as u8;
             for seed in column {
-                if cover == 0 {
+                // Cover that ends in the lower half leaves the upper one open.
+                if cover <= 1 {
                     break;
                 }
-                if *seed > 1
-                    && let Some((word, _)) = self.near_tick(point, pending, usize::MAX)?
-                {
-                    *seed = ((*seed).min(word as u8) & 254) | (*seed & 1);
+                if *seed > 1 {
+                    let mut air = self.near_tick(point, pending, usize::MAX)?;
+                    if air.is_some_and(|(_, solid)| solid != 0) {
+                        let upper = point[1].checked_add(1).ok_or(Error::Coordinate)?;
+                        air = self.near_tick([point[0], upper, point[2]], pending, usize::MAX)?;
+                    }
+                    if let Some((word, _)) = air {
+                        *seed = ((*seed).min(word as u8) & 254) | (*seed & 1);
+                    }
                 }
                 cover >>= 2;
                 point[1] = point[1].checked_add(2).ok_or(Error::Coordinate)?;
