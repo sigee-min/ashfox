@@ -31,6 +31,7 @@ import type {
   AuditReportShape,
 } from '@ashfox/internal-contracts';
 import type { AssetProfile } from '../assets/contract';
+import type { blockFaces } from '../surface/surfaces';
 import type { WorldSurface } from '../surface/surfaceLookup';
 import type {
   CompiledInteriorRoom,
@@ -428,6 +429,7 @@ export type ResolvedBlock = BlockRecord & {
   readonly contact: SurfaceMaterial;
   readonly boundary: WorldSurface['boundary'];
   readonly litEmission?: EmissionRecord;
+  readonly faces: ReturnType<typeof blockFaces>;
 };
 export type BlockCatalog = ReadonlyMap<BlockId, ResolvedBlock>;
 
@@ -483,5 +485,7 @@ export interface BlockDescriptor extends BlockPhysicsFlags {
   readonly bottom: string;
   readonly side: string;
   readonly front: string;
+  /** The sides overhang the bottom, which is what an opaque block on top leaves of them. */
+  readonly capped: boolean;
   readonly paneGlow: string;
 }

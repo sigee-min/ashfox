@@ -102,7 +102,7 @@ const reduceGround = (cells: readonly Cell[], out: Columns, at: number): number 
   ] as const) {
     out[skin][at] = chosen.from[skin][chosen.at]!;
   }
-  out.flags[at] = flags | (flagged(cells, COLUMN_FLAG.steep).length ? COLUMN_FLAG.steep : 0);
+  out.flags[at] = flags;
   if (wet.length > 0) {
     const selected = wet.find((c) => c.from.ground[c.at] === ground)!;
     out.media[at] = selected.from.media[selected.at];

@@ -123,7 +123,9 @@ minimum projections onto signed U and V and visit 00, 10, 11, 01. Triangles
 (dot(P,U), −dot(P,V)), interpolate unwrapped, then repeat modulo one and apply
 the row's atlas transform. On linked ground pages the UV word carries the
 side's vertical phase in 1/256 units. A lip ending halfway up a block has phase
-128 on both halves, including the portion below the cell boundary. These frames match the compiler's cube face convention.
+128 on both halves, including the portion below the cell boundary. A wire UV of 2
+marks the sides of a whole block that overhang its bottom face. Under an opaque cube
+they show the bottom face row. Decoding clears the mark. These frames match the compiler's cube face convention.
 
 Axis 3 adds cuts to one rectangle edge. Each record immediately follows its
 owner or another record of that owner in the same signed material range.

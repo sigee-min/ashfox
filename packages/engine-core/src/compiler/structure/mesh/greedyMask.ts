@@ -309,6 +309,21 @@ const isRectCoveredByBoxes = (
 
 export const isOpaqueCube = (desc: BlockDescriptor) => desc.shape === 'full' && desc.solidOpaque;
 
+/** The face whose tile a full block shows. Under an opaque cube a capped side has no overhang. */
+export const shownFace = (
+  grid: StructureGrid,
+  descriptors: readonly (BlockDescriptor | undefined)[],
+  voxel: number,
+  dirIdx: number,
+  x: number,
+  y: number,
+  z: number,
+): number => {
+  if (!descriptors[voxel]?.capped || CUBE_FACE_FRAMES[DIRS6[dirIdx]!].axes[0] === 1) return dirIdx;
+  const above = descriptors[nativeVoxelAt(grid, x, y + 1, z)];
+  return above && isOpaqueCube(above) ? DIRS6.indexOf('down') : dirIdx;
+};
+
 /** Shared box-face occlusion for detailed and simplified sub-block meshes. */
 export const isBoxBoundaryOccluded = (
   grid: StructureGrid,

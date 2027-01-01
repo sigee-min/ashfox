@@ -13,7 +13,7 @@ import {
   type ResolvedPbrMapSet,
 } from '../../textures/surface/pbrPack';
 import { resolveSurfaceDescriptor } from './layer';
-import { surfaceIndex } from './surfaceLookup';
+import { surfaceIndex, surfaceOf, type SurfaceCatalog } from './surfaceLookup';
 import type { WorldSurface } from './surfaceLookup';
 export type { WorldSurface };
 
@@ -193,6 +193,16 @@ const bindFamilies = (records: RecordRegistry) => {
   };
 };
 
+/** The one reading of a block's faces. An overhang on the side names what shows below it. */
+export const blockFaces = (
+  catalog: SurfaceCatalog,
+  { surface, top = surface, bottom }: { surface: string; top?: string; bottom?: string },
+) => {
+  const side = surfaceOf(catalog, surface).value.side ?? surface;
+  const under = surfaceOf(catalog, side).value.substrate;
+  return { top, side, bottom: bottom ?? under ?? side, under };
+};
+
 type TextureRecord = RecordEntry<'surface_texture' | 'leaf_cluster'>;
 
 const bindSubstrate = (
@@ -229,7 +239,7 @@ const bindSurface = (
   record: RecordEntry<'surface'>,
   family: WorldSurface['family'],
 ) => {
-  const { side, border, finish, relief_pattern, contact } = record.value;
+  const { side, border, substrate, finish, relief_pattern, contact } = record.value;
   const ref = (id: string) => ({ file: record.file, span: record.span, id });
   const coating = finish ? records.get('surface_finish', ref(finish)) : undefined;
   const pattern = relief_pattern ? records.get('relief_pattern', ref(relief_pattern)) : undefined;
@@ -247,6 +257,7 @@ const bindSurface = (
       relief_depth: record.value.relief_depth ?? pattern?.value.depth,
       material: record.value.material && family.id,
       ...(side && { side: surfaceBinding(records, record, side) }),
+      ...(substrate && { substrate: surfaceBinding(records, record, substrate) }),
       ...(border && { border: surfaceBinding(records, record, border) }),
     },
   };

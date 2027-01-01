@@ -47,6 +47,8 @@ export interface RegionalGround {
   readonly plants: ReadonlyMap<string, number>;
   /** By index of `plan.surfaces` and of its layer. */
   readonly skins: readonly (readonly GroundSkin[])[];
+  /** What a texture layer shows below its exposed upper edge: itself, or what it overhangs. */
+  readonly under: readonly number[];
   /** Ids of `plan.surfaces`, which paving cells name. */
   readonly ids: readonly string[];
 }
@@ -104,8 +106,6 @@ export const LIP_TICKS = 2;
 /** `empty`: a column of a parent outside the world. */
 export const COLUMN_FLAG = {
   paved: 1,
-  /** A fine step exposes material below its surface block. */
-  steep: 2,
   bridge: 4,
   empty: 8,
   way: 16,
