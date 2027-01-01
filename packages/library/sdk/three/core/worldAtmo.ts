@@ -11,12 +11,11 @@ import {
 import { threeAdapter, type ThreeCsm } from './adapter';
 import { getWorldLighting, worldCameraCompensation } from './worldLights';
 import {
-  createSunVisUniforms,
   getWorldSunVisibilityPass,
   registerWorldSunVisibilityPass,
   SunVisibilityPass,
-  syncSunVisUniformValues,
 } from './sunVisibility/index';
+import { createSunVisUniforms, syncSunVisUniformValues } from './sunVisibility/uniforms';
 import { WorldCascades } from './worldCascades';
 import { resolveCameraWorldPosition } from './worldFrame';
 import {
