@@ -33,10 +33,6 @@ import { DEFAULT_ASHFOX_SETTINGS } from '../../../engine-core/src/settings';
 import { bakeProceduralSurface, wrapIdx } from '../../../engine-core/src/textures/procedural/noise';
 import { tileSurfaceNormals } from '../../../engine-core/src/textures/surface/normals';
 import { surfaceSampler } from '../../../engine-core/src/textures/surface/surfaceField';
-import {
-  checkTerrainAtlasGrid,
-  sliceAtlasToArrayBuffer,
-} from '../../../library/sdk/three/core/worldWaterMath';
 import { terrainAtlasSpec } from '../../../engine-core/src/export/targets/gltf/world/worldAtlasSpec';
 import {
   emitGlslCore,
@@ -493,15 +489,6 @@ registerTest(
     [4096, 4608, 4608, 4608],
   );
   assert.throws(() => terrainAtlasSpec(512, 73), /4608/);
-  assert.throws(() => checkTerrainAtlasGrid(4608, 4608, 9, 9, 512, 72));
-  assert.throws(() => checkTerrainAtlasGrid(4096, 4608, 8, 9, 512, 73));
-  const atlas67 = new Uint8Array(4096 * 4608 * 4);
-  atlas67.set([0xde, 0xad, 0xbe, 0xef], (8 * 512 * 4096 + 2 * 512) * 4);
-  const sliced67 = sliceAtlasToArrayBuffer(atlas67, 4096, 4608, 8, 512, 67);
-  assert.deepEqual(
-    [...sliced67.subarray(66 * 1048576, 66 * 1048576 + 4)],
-    [0xde, 0xad, 0xbe, 0xef],
-  );
   const mkPng = (
     w: number,
     h: number,

@@ -17,13 +17,11 @@ const projectMetadata = (records: readonly Surface[], indices: ReadonlyMap<strin
   );
   return {
     layers,
-    pomDepthM: layers.map((layer) => layer.reliefDepthM),
-    emissiveLayers: records.flatMap(({ value: { emissive, tiles }, id }, layer) =>
+    emissiveLayers: records.flatMap(({ value: { emissive } }, layer) =>
       emissive && emissive.intensity > 0
         ? [
             {
               layer,
-              role: tiles[0] ?? id,
               rgb: emissive.color,
               intensity: emissive.intensity,
             },
@@ -134,10 +132,7 @@ export const buildSurfaceRegistry = (world: SurfaceCatalog, used: Iterable<strin
   return {
     records,
     remap: (slot: number) => resolveLayer(indices, table.id(slot)),
-    metadata: {
-      layerCount: ids.length,
-      ...projectMetadata(records, indices),
-    },
+    metadata: projectMetadata(records, indices),
   };
 };
 export type SurfaceRegistry = ReturnType<typeof buildSurfaceRegistry>;

@@ -180,7 +180,6 @@ function bindAerialWorldMaterial(
   surfaceWeather.set(std, uniforms.wetness);
   const ud = aerialMaterialState(std);
   const hooks = threeAdapter().materialHooks;
-  const scatter = std.userData.ashfoxScatterGrid;
   const sig = `${usePcss ? 'pcss' : 'pcf'}|${std.defines?.ASHFOX_HAS_LIGHT_BAKE ? 'bake' : 'nobake'}`;
   if (
     ud.__ashfoxAerialBound &&
@@ -202,12 +201,11 @@ function bindAerialWorldMaterial(
   const csmCompile = csm ? hooks.read(std).compile : undefined;
   hooks.install(std, {
     cacheKey: () =>
-      `${baseKey ? baseKey.call(std) : ''}|wet:${WET_MODE_DEFINES.find(([, key]) => std.defines?.[key])?.[0] ?? 'none'}|samplers:${samplerKey(std)}|${csm ? 'csm' : ''}${std.defines?.ASHFOX_CSM_PCSS ? '|pcss' : ''}|${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 'sky' : 'nosky'}${std.defines?.ASHFOX_HAS_LIGHT_BAKE ? '|lightbake' : ''}|aerial${scatter ? JSON.stringify(scatter) : ''}`,
+      `${baseKey ? baseKey.call(std) : ''}|wet:${WET_MODE_DEFINES.find(([, key]) => std.defines?.[key])?.[0] ?? 'none'}|samplers:${samplerKey(std)}|${csm ? 'csm' : ''}${std.defines?.ASHFOX_CSM_PCSS ? '|pcss' : ''}|${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 'sky' : 'nosky'}${std.defines?.ASHFOX_HAS_LIGHT_BAKE ? '|lightbake' : ''}|aerial`,
     compile: (shader, r) => {
       if (baseCompile && baseCompile !== csmCompile) baseCompile.call(std, shader, r);
       if (csmCompile) csmCompile.call(std, shader, r);
       const shaders = threeAdapter().shaders;
-      if (scatter) shaders.patchScatterGrid(shader, scatter);
       Object.assign(shader.uniforms, uniforms.aerial, uniforms.wetness);
       shader.uniforms.uAshfoxOpenAir = {
         get value() {

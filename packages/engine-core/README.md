@@ -36,8 +36,8 @@ implementations.
 
 ## Procedural relief
 
-Each procedural tile declares its relief depth in metres. World materials carry
-one depth per texture-array layer in `extras.ashfoxTerrainArray.pomDepthM`.
+Each procedural tile declares its relief depth in metres. A world states one
+depth per layer of its named texture arrays, in `reliefDepthM` of its header.
 Structure materials carry a single `extras.pomDepthM` for their atlas. The
 Three.js SDK uses the normalized unsigned-short `_POM_BOUNDS` VEC4 on each
 vertex (minimum U/V and maximum U/V) to confine displacement and sun shadows

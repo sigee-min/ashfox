@@ -57,18 +57,12 @@ export function installPomMaterialHook(
 // Replay the material's surface program at the screen pass resolution.
 export function bindScreenSurface(source: THREE.Material, proxy: THREE.ShaderMaterial) {
   if (!(source instanceof THREE.MeshStandardMaterial)) return;
-  if (source.normalMap && !proxy.defines.ASHFOX_GBUF_ARR_NORM)
+  if (source.normalMap && !proxy.defines.ASHFOX_GBUF_SURFACE)
     proxy.defines.USE_NORMALMAP_TANGENTSPACE = 1;
   proxy.uniforms.normalScale = { value: source.normalScale };
   const binding = pomBindings.get(source);
   if (!binding) return;
-  for (const key of [
-    'ASHFOX_POM_BEYOND_FADE',
-    'ASHFOX_GROUND_ARRAY',
-    'ASHFOX_ARCHETYPE_ARRAY',
-    'ASHFOX_SCATTER_COLS',
-    'ASHFOX_SCATTER_ROWS',
-  ]) {
+  for (const key of ['ASHFOX_POM_BEYOND_FADE', 'ASHFOX_GROUND_ARRAY', 'ASHFOX_ARCHETYPE_ARRAY']) {
     if (source.defines?.[key] !== undefined) proxy.defines[key] = source.defines[key];
   }
   binding.inject(proxy);

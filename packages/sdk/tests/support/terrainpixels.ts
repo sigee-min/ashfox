@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { WORLD_FACE_EDGE as edge } from '../../../library/sdk/spec/lightBake';
-import { STOCK_QUALITY } from '../../../library/sdk/spec/look';
 import {
   bindWorldRootPom,
-  injectAshfoxTerrainArrayShader,
   packTerrainSurfaceLayerUniforms,
 } from '../../../library/sdk/three/adapters/v185';
 import { registerArrayMaterials } from '../../../library/sdk/three/core/worldWaterPom';
@@ -51,7 +49,6 @@ export function namedArrayMaterial(
   );
   registerArrayMaterials(root, name, {
     bundle: {
-      key: base.uuid,
       pomDepthM: layers.map((layer) => layer.reliefDepthM ?? 0),
       base,
       ormh: mr,
@@ -80,10 +77,15 @@ export function namedArrayMaterial(
   return new THREE.MeshStandardMaterial({ userData: { ashfoxArray: name } });
 }
 
-/** Gives every vertex the layer it samples. */
-export function withLayer<T extends THREE.BufferGeometry>(geometry: T, layer: number): T {
+/** Gives the vertices the layer they sample: one for all, or one each. */
+export function withLayer<T extends THREE.BufferGeometry>(
+  geometry: T,
+  layer: number | readonly number[],
+): T {
   const ids = new THREE.Uint8BufferAttribute(
-    new Uint8Array(geometry.getAttribute('position').count).fill(layer),
+    typeof layer === 'number'
+      ? new Uint8Array(geometry.getAttribute('position').count).fill(layer)
+      : new Uint8Array(layer),
     1,
   );
   ids.gpuType = THREE.IntType;
@@ -148,26 +150,25 @@ const classes = [
   ['ceramic_tile', 'dust', 0.12],
   ['glass', 'none', 0],
 ] as const;
-const layers = packTerrainSurfaceLayerUniforms(
-  classes.map(([id, weatheringClass, roughness], i) => ({
-    family: {
-      id,
-      f0: 0.04,
-      clearcoat: 0,
-      clearcoatRoughness: 0.8,
-      microRoughnessAmp: 0.1,
-      foliage: false,
-      weatheringClass,
-      response: [0, 0, 0, roughness],
-    },
-    wet: true,
-    snow: true,
-    triplanar: false,
-    variation: 'none',
-    borderLayer: i === 0 ? 4 : -1,
-    connectClass: 0,
-  })),
-);
+const layers: readonly GroundLayer[] = classes.map(([id, weatheringClass, roughness], i) => ({
+  reliefDepthM: 0.01,
+  family: {
+    id,
+    f0: 0.04,
+    clearcoat: 0,
+    clearcoatRoughness: 0.8,
+    microRoughnessAmp: 0.1,
+    foliage: false,
+    weatheringClass,
+    response: [0, 0, 0, roughness],
+  },
+  wet: true,
+  snow: true,
+  triplanar: false,
+  variation: 'none',
+  borderLayer: i === 0 ? 4 : -1,
+  connectClass: 0,
+}));
 
 const scale = 64;
 const width = 12 * scale;
@@ -178,7 +179,7 @@ const height = 6 * scale;
 function fixtureBuffers() {
   const positions: number[] = [],
     uv: number[] = [],
-    uv1: number[] = [],
+    layerIds: number[] = [],
     sky: number[] = [],
     light: number[] = [],
     normals: number[] = [];
@@ -203,17 +204,17 @@ function fixtureBuffers() {
     ] as const) {
       positions.push(x + u, y + v, 0);
       normals.push(0, Number(up), Number(!up));
-      uv.push(u * 256, v * 256);
-      uv1.push(1, layer / 255);
+      uv.push(u, v);
+      layerIds.push(layer);
       sky.push(skyAccess, 255, word & 255, word >> 8);
       light.push(0, 0, w, h);
     }
   }
-  return { positions, normals, uv, uv1, sky, light, quad };
+  return { positions, normals, uv, layerIds, sky, light, quad };
 }
 
 function fixture() {
-  const { positions, normals, uv, uv1, sky, light, quad } = fixtureBuffers();
+  const { positions, normals, uv, layerIds, sky, light, quad } = fixtureBuffers();
   const {
     kindConvex: c,
     kindOpen: o,
@@ -236,13 +237,15 @@ function fixture() {
   quad(8, 0, 2, 3, 0, [b, 0, 0, 0]);
   quad(10, 0, 1, 3, 0, [0, 0, 0, 0], 16);
   quad(11, 0, 1, 3, 1, [0, 0, 0, 0], 16);
-  return new THREE.BufferGeometry()
-    .setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-    .setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-    .setAttribute('uv', new THREE.Uint16BufferAttribute(uv, 2))
-    .setAttribute('uv1', new THREE.Float32BufferAttribute(uv1, 2))
-    .setAttribute('_sky_edge', new THREE.Uint8BufferAttribute(sky, 4, true))
-    .setAttribute('_light_st', new THREE.Uint8BufferAttribute(light, 4));
+  return withLayer(
+    new THREE.BufferGeometry()
+      .setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+      .setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+      .setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+      .setAttribute('_sky_edge', new THREE.Uint8BufferAttribute(sky, 4, true))
+      .setAttribute('_light_st', new THREE.Uint8BufferAttribute(light, 4)),
+    layerIds,
+  );
 }
 
 function checkMasks(pixels: Uint8Array) {
@@ -279,31 +282,19 @@ export function verifyTerrainPixels() {
   const renderer = new THREE.WebGLRenderer();
   renderer.setSize(width, height, false);
   const geometry = fixture();
-  const base = new THREE.DataArrayTexture(
-    new Uint8Array(classes.length * 4).fill(255),
-    1,
-    1,
-    classes.length,
+  const plain = classes.flatMap(() => [255, 255, 255, 255]);
+  const maps = { base: texelArray(plain), mr: texelArray(plain), normal: texelArray(plain) };
+  const scene = new THREE.Scene();
+  const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(
+    geometry,
+    namedArrayMaterial(scene, layers, maps),
   );
-  base.needsUpdate = true;
-  const map = new THREE.DataTexture(new Uint8Array(4).fill(255), 1, 1);
-  const material = new THREE.MeshPhysicalMaterial({ map });
-  material.defines = { ...material.defines, USE_UV1: 1 };
-  material.onBeforeCompile = (shader) => {
-    injectAshfoxTerrainArrayShader(
-      shader,
-      {
-        base,
-        ormh: null,
-        normal: null,
-        uvScale: 1 / 256,
-        emissiveLayers: [],
-        surfaceLayers: layers,
-        pomDepthM: classes.map(() => 0.01),
-      },
-      undefined,
-      STOCK_QUALITY.high,
-    );
+  scene.add(mesh);
+  bindWorldRootPom(scene, scene, { quality: 'high' });
+  const { material } = mesh;
+  const compile = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, owner) => {
+    compile.call(material, shader, owner);
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       'gl_FragColor = vec4(float(ashfoxLayerIdx == 4), ashfoxBevel.z, abs(ashfoxWeather.a), 1.0); return;',
@@ -312,7 +303,6 @@ export function verifyTerrainPixels() {
   const camera = new THREE.OrthographicCamera(0, 12, 6, 0, 0.1, 10);
   camera.position.z = 2;
   try {
-    const scene = new THREE.Scene().add(new THREE.Mesh(geometry, material));
     renderer.render(scene, camera);
     const gl = renderer.getContext();
     const pixels = new Uint8Array(width * height * 4);
@@ -321,8 +311,7 @@ export function verifyTerrainPixels() {
     return true;
   } finally {
     material.dispose();
-    map.dispose();
-    base.dispose();
+    for (const map of Object.values(maps)) map.dispose();
     geometry.dispose();
     renderer.dispose();
   }

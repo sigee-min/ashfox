@@ -1,14 +1,9 @@
 /**
- * Spatial tile partitioning and per-tile POM depth-variant packing for large terrain meshes.
+ * Spatial tile partitioning and per-tile POM depth-variant packing for large meshes.
  */
 import * as THREE from 'three';
 import { selectPomDepthVariant } from '../../../spec/depthSurface';
-import {
-  readFadeUniformRange,
-  type PomDepthPair,
-  type PomDepthUserData,
-  type PomLayerMeta,
-} from './pomMaterials';
+import type { PomDepthPair } from './pomMaterials';
 
 export interface PomTileEntry {
   readonly minX: number;
@@ -17,7 +12,6 @@ export interface PomTileEntry {
   readonly maxX: number;
   readonly maxY: number;
   readonly maxZ: number;
-  readonly maxReliefDepthM: number;
   readonly indices: Uint16Array | Uint32Array;
 }
 
@@ -48,31 +42,6 @@ export function nearestMeshDistanceM(
   if (!mesh.geometry.boundingBox) return 0;
   scratchBox.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
   return scratchBox.clampPoint(cameraPos, scratchPoint).distanceTo(cameraPos);
-}
-
-function readVertexReliefDepthM(
-  vi: number,
-  depths: readonly number[],
-  layers: readonly PomLayerMeta[] | undefined,
-  atlasLayer: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined,
-  fallbackMax: number,
-): number {
-  let layerIdx: number;
-  if (atlasLayer) {
-    const raw = Math.round(atlasLayer.getX(vi));
-    if (raw < 0) return 0;
-    layerIdx = raw;
-  } else {
-    return fallbackMax;
-  }
-  const primary = depths[layerIdx];
-  let maxD = typeof primary === 'number' && Number.isFinite(primary) && primary > 0 ? primary : 0;
-  const borderIdx = layers?.[layerIdx]?.borderLayer;
-  if (typeof borderIdx === 'number' && Number.isInteger(borderIdx) && borderIdx >= 0) {
-    const borderD = depths[borderIdx];
-    if (typeof borderD === 'number' && Number.isFinite(borderD) && borderD > maxD) maxD = borderD;
-  }
-  return maxD;
 }
 
 function bucketTriangles(
@@ -107,23 +76,16 @@ function buildTileEntries(
   buckets: Map<number, number[]>,
   pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
   isU32: boolean,
-  pair: PomDepthPair,
-  geo: THREE.BufferGeometry,
 ): PomTileEntry[] {
-  const ud = pair.nearMat.userData as PomDepthUserData | undefined;
-  const depths = ud?.ashfoxTerrainArray?.pomDepthM ?? [];
-  const layers = ud?.ashfoxTerrainArray?.layers;
-  const atlasLayer = geo.attributes.ashfoxAtlasLayer ?? geo.attributes.ashfoxLayer;
   const tiles: PomTileEntry[] = [];
   for (const list of buckets.values()) {
-    let [minX, minY, minZ, maxX, maxY, maxZ, maxReliefDepthM] = [
+    let [minX, minY, minZ, maxX, maxY, maxZ] = [
       Infinity,
       Infinity,
       Infinity,
       -Infinity,
       -Infinity,
       -Infinity,
-      0,
     ];
     for (let i = 0; i < list.length; i += 1) {
       const vi = list[i]!;
@@ -134,11 +96,6 @@ function buildTileEntries(
       maxX = Math.max(maxX, vx);
       maxY = Math.max(maxY, vy);
       maxZ = Math.max(maxZ, vz);
-      const d =
-        depths.length > 0
-          ? readVertexReliefDepthM(vi, depths, layers, atlasLayer, pair.maxReliefDepthM)
-          : pair.maxReliefDepthM;
-      if (d > maxReliefDepthM) maxReliefDepthM = d;
     }
     tiles.push({
       minX,
@@ -147,7 +104,6 @@ function buildTileEntries(
       maxX,
       maxY,
       maxZ,
-      maxReliefDepthM,
       indices: isU32 ? new Uint32Array(list) : new Uint16Array(list),
     });
   }
@@ -156,7 +112,6 @@ function buildTileEntries(
 
 export function getOrBuildPomTiles(
   mesh: THREE.Mesh,
-  pair: PomDepthPair,
   scratchBox: THREE.Box3,
 ): PomTilePartition | null {
   if (mesh instanceof THREE.InstancedMesh || !mesh.geometry) return null;
@@ -188,7 +143,7 @@ export function getOrBuildPomTiles(
     pomTilesByGeo.set(geo, null);
     return null;
   }
-  const tiles = buildTileEntries(buckets, pos, srcArr instanceof Uint32Array, pair, geo);
+  const tiles = buildTileEntries(buckets, pos, srcArr instanceof Uint32Array);
   const partition: PomTilePartition = {
     tiles,
     variantFlags: new Uint8Array(tiles.length),
@@ -238,7 +193,6 @@ export function updateMeshPomTiles(
   scratchPoint: THREE.Vector3,
 ): void {
   let changed = !partition.hasPacked;
-  const { start: fadeStart, end: fadeEnd } = readFadeUniformRange(pair);
   for (let i = 0; i < partition.tiles.length; i += 1) {
     const tile = partition.tiles[i]!;
     scratchTileBox.min.set(tile.minX, tile.minY, tile.minZ);
@@ -247,11 +201,11 @@ export function updateMeshPomTiles(
     const dist = scratchTileBox.clampPoint(cameraPos, scratchPoint).distanceTo(cameraPos);
     const v = selectPomDepthVariant(
       dist,
-      tile.maxReliefDepthM,
+      pair.maxReliefDepthM,
       heightPx,
       proj11,
-      fadeStart,
-      fadeEnd,
+      pair.fade.start,
+      pair.fade.end,
       isOrtho,
     );
     const code = v === 'near' ? VARIANT_NEAR : v === 'mid' ? VARIANT_MID : VARIANT_FAR;

@@ -95,7 +95,6 @@ export interface GlbDoc {
     };
     readonly extras?: {
       readonly ashfoxTerrainArray?: {
-        readonly uvScale?: number;
         readonly rects?: readonly (readonly [number, number, number, number])[];
       };
       readonly ashfoxFlora?: { readonly windSway?: boolean };
@@ -379,13 +378,12 @@ export const decodePrimitive = (
       ? new Float64Array(0)
       : readAccessor(doc, bin, attr.TEXCOORD_0, bvCache);
   const material = doc.materials?.[prim.material ?? -1];
-  const arrayScale = material?.extras?.ashfoxTerrainArray?.uvScale;
   const uvTx = material?.pbrMetallicRoughness?.baseColorTexture?.extensions?.KHR_texture_transform;
-  if (arrayScale !== undefined || uvTx) {
-    const ox = arrayScale !== undefined ? 0 : (uvTx?.offset?.[0] ?? 0);
-    const oy = arrayScale !== undefined ? 0 : (uvTx?.offset?.[1] ?? 0);
-    const sx = arrayScale ?? uvTx?.scale?.[0] ?? 1;
-    const sy = arrayScale ?? uvTx?.scale?.[1] ?? 1;
+  if (uvTx) {
+    const ox = uvTx.offset?.[0] ?? 0;
+    const oy = uvTx.offset?.[1] ?? 0;
+    const sx = uvTx.scale?.[0] ?? 1;
+    const sy = uvTx.scale?.[1] ?? 1;
     for (let i = 0; i < uvs.length; i += 2) {
       uvs[i] = uvs[i]! * sx + ox;
       uvs[i + 1] = uvs[i + 1]! * sy + oy;

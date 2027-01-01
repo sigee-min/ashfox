@@ -117,11 +117,6 @@ export const disposeMaterialWithTextures = (
       tex.dispose();
     }
   }
-  const extraNormal = Reflect.get(mat.userData ?? {}, '__ashfoxNormalTex');
-  if (isThreeTexture(extraNormal) && !seen?.has(extraNormal) && !isSharedTexture(extraNormal)) {
-    seen?.add(extraNormal);
-    extraNormal.dispose();
-  }
   mat.dispose();
 };
 
