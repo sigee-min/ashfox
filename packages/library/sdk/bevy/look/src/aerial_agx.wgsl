@@ -100,16 +100,16 @@ fn ashfoxHeightFogOpticalDepth(dist: f32, camY: f32, worldY: f32, refY: f32, den
   var hi: f32 = max(camY, worldY) - refY;
   if (hi <= 0.0) { return rho * d; }
   var k: f32 = max(heightFalloff, 0.0);
-  var below: f32 = lo < 0.0 ? -lo / (hi - lo) : 0.0;
+  var below: f32 = select(0.0, -lo / (hi - lo), lo < 0.0);
   var h0: f32 = max(lo, 0.0);
   var x: f32 = k * (hi - h0);
-  var hTerm: f32 = x > 0.001 ? (1.0 - exp(-x)) / x : 1.0 - 0.5 * x + x * x * 0.1666667;
+  var hTerm: f32 = select(1.0 - 0.5 * x + x * x * 0.1666667, (1.0 - exp(-x)) / x, x > 0.001);
   return rho * d * (below + (1.0 - below) * exp(-k * h0) * hTerm);
 }
 
 // Share of a sight line past the clear air. It starts at zero.
 fn ashfoxAerialOnset(clearAirM: f32, dist: f32) -> f32 {
-  return dist > clearAirM ? 1.0 - clearAirM / dist : 0.0;
+  return select(0.0, 1.0 - clearAirM / dist, dist > clearAirM);
 }
 
 // Opacity of height fog and valley mist beyond the clear air, in metres. The onset
@@ -138,7 +138,7 @@ fn ashfoxEvalNativeAerial(clearAirM: f32, camPos: vec3<f32>, worldPos: vec3<f32>
   var dist: f32 = length(ray);
   var dir: vec3<f32> = ray / max(dist, 0.0001);
   var sunLen: f32 = length(sunDir);
-  var sDir: vec3<f32> = sunLen > 0.0001 ? sunDir / sunLen : vec3<f32>(0.0, 1.0, 0.0);
+  var sDir: vec3<f32> = select(vec3<f32>(0.0, 1.0, 0.0), sunDir / sunLen, sunLen > 0.0001);
   var cosTheta: f32 = clamp(dot(dir, sDir), -1.0, 1.0);
   var dm: f32 = max(clamp(dir.y, 0.001, 1.0) - 0.001, 0.0);
   var phaseR: f32 = 0.0596831 * (1.0 + cosTheta * cosTheta);

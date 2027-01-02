@@ -18,16 +18,16 @@ float ashfoxHeightFogOpticalDepth(float dist, float camY, float worldY, float re
   float hi = max(camY, worldY) - refY;
   if (hi <= 0.0) { return rho * d; }
   float k = max(heightFalloff, 0.0);
-  float below = lo < 0.0 ? -lo / (hi - lo) : 0.0;
+  float below = ashfoxSelect(lo < 0.0, -lo / (hi - lo), 0.0);
   float h0 = max(lo, 0.0);
   float x = k * (hi - h0);
-  float hTerm = x > 0.001 ? (1.0 - exp(-x)) / x : 1.0 - 0.5 * x + x * x * 0.1666667;
+  float hTerm = ashfoxSelect(x > 0.001, (1.0 - exp(-x)) / x, 1.0 - 0.5 * x + x * x * 0.1666667);
   return rho * d * (below + (1.0 - below) * exp(-k * h0) * hTerm);
 }
 
 // Share of a sight line past the clear air. It starts at zero.
 float ashfoxAerialOnset(float clearAirM, float dist) {
-  return dist > clearAirM ? 1.0 - clearAirM / dist : 0.0;
+  return ashfoxSelect(dist > clearAirM, 1.0 - clearAirM / dist, 0.0);
 }
 
 // Opacity of height fog and valley mist beyond the clear air, in metres. The onset
@@ -56,7 +56,7 @@ vec4 ashfoxEvalNativeAerial(float clearAirM, vec3 camPos, vec3 worldPos, float r
   float dist = length(ray);
   vec3 dir = ray / max(dist, 0.0001);
   float sunLen = length(sunDir);
-  vec3 sDir = sunLen > 0.0001 ? sunDir / sunLen : vec3(0.0, 1.0, 0.0);
+  vec3 sDir = ashfoxSelect(sunLen > 0.0001, sunDir / sunLen, vec3(0.0, 1.0, 0.0));
   float cosTheta = clamp(dot(dir, sDir), -1.0, 1.0);
   float dm = max(clamp(dir.y, 0.001, 1.0) - 0.001, 0.0);
   float phaseR = 0.0596831 * (1.0 + cosTheta * cosTheta);
