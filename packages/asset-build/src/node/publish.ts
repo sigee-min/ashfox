@@ -83,7 +83,10 @@ const write = async (directory: string, file: OutputFile): Promise<void> => {
   noLinks(target);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const bytes = file.bytes;
-  if (typeof bytes !== 'string') assertBundleFileSize(bytes.byteLength, file.path);
+  assertBundleFileSize(
+    typeof bytes === 'string' ? Buffer.byteLength(bytes) : bytes.byteLength,
+    file.path,
+  );
   await fs.promises.writeFile(target, bytes, { flag: 'wx', flush: true });
 };
 

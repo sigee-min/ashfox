@@ -3,7 +3,6 @@ import {
   type DirectoryFile,
   type GameAssetPack,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { WORLD_DELIVERY_MAX_FILES } from '../../../../library/sdk/spec/worldDelivery';
 import { BuildFailure, type Artifact } from '../../bundle/contract';
 import { fontError, readFace } from './bitmap';
 import { encodePackPng } from './raster';
@@ -93,12 +92,15 @@ function pageOf(rows: Glyph[], start: number, edge: number, path: string, at: st
   return fontError(at + '/pageSize', 'glyph does not fit page');
 }
 
+/** Glyph pages of all fonts of one pack. */
+const FONT_MAX_PAGES = 8192;
+
 function packFont(id: string, rows: Glyph[], edge: number, at: string, files: Artifact[]) {
   const pages: string[] = [];
   const glyphs = [];
   let start = 0;
   while (start < rows.length) {
-    if (files.length >= WORLD_DELIVERY_MAX_FILES) fontError(at, 'font page budget exceeded');
+    if (files.length >= FONT_MAX_PAGES) fontError(at, 'font page budget exceeded');
     const page = pages.length,
       path = 'shared/fonts/' + id + '-' + page + '.png';
     const { packed, end } = pageOf(rows, start, edge, path, at);

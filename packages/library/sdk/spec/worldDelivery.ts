@@ -5,7 +5,10 @@
 
 export const WORLD_PART_MAX_BYTES = 16 * 1024 * 1024;
 export const WORLD_HOSTED_MAX_FILE_BYTES = 25 * 1024 * 1024;
-export const WORLD_DELIVERY_MAX_FILES = 8192;
+/** Published files of one bundle, its archives, `catalog.json` and `receipt.json` included. */
+export const BUNDLE_MAX_FILES = 2 ** 17;
+/** Containers of one regional world; the Rust reader holds the same limit. */
+export const REGIONAL_MAX_CONTAINERS = 8192;
 export const WORLD_DELIVERY_MAX_FILE_BYTES = 128 * 1024 * 1024;
 
 const DRIVE_PREFIX_RE = /^[A-Za-z]:/u;

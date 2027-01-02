@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { WORLD_DELIVERY_MAX_FILE_BYTES } from '../../../../packages/library/sdk/spec/worldDelivery';
 import {
   BUNDLE_CATALOG,
   BUNDLE_RECEIPT,
@@ -63,14 +64,13 @@ try {
   fs.writeFileSync(file, JSON.stringify(value));
   assert.throws(readUncached, { code: 'output.integrity' });
 
-  const limit = 4 * 1024 * 1024;
   const cache = new Map<string, Buffer>();
-  const exact = { text: 'a'.repeat(limit - Buffer.byteLength(json({ text: '' }))) };
-  fs.writeFileSync(file, json(exact));
-  assert.equal(fs.statSync(file).size, limit);
-  assert.deepEqual(readJson(file, cache), exact);
+  // A receipt of a full bundle is far over 4 MiB: the read limit is the one of any published file.
+  const large = { text: 'a'.repeat(5 * 1024 * 1024) };
+  fs.writeFileSync(file, json(large));
+  assert.deepEqual(readJson(file, cache), large);
   assert.equal(cache.size, 1);
-  fs.writeFileSync(file, json({ text: exact.text + 'a' }));
+  fs.truncateSync(file, WORLD_DELIVERY_MAX_FILE_BYTES + 1);
   assert.throws(() => readJson(file, cache), {
     code: 'output.integrity',
     message: 'Oversized metadata',
