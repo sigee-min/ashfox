@@ -111,6 +111,8 @@ export const WORLD_PACK_BODIES = deepFreeze({
   street: {
     shoulder: 'optional',
     verge: 'optional',
+    profile: 'optional',
+    band: 'any',
     sidewalk: 'optional',
     waterfront: 'optional',
     steps: 'one',
@@ -299,7 +301,10 @@ export const WORLD_PACK_TABLE = deepFreeze({
     between: choice(['linear', 'step'], 'How the cover runs from one distance to the next.'),
   },
   street: {
-    width: count(1, 64, 'Width of the travel way.'),
+    width: {
+      ...count(1, 64, 'Constant width of the travel way; state it or a profile.'),
+      required: false,
+    },
     bend: count(1, 64, 'Radius of the tightest turn.'),
     grade: {
       ...ratio(0, 1, 'Steepest climb, rise over run: 0.5 is a half step in each block, 1 a stair.'),
@@ -332,6 +337,36 @@ export const WORLD_PACK_TABLE = deepFreeze({
       help: 'What stands along the street.',
     },
     lot_edge: linked('edge', 'What closes the front of a lot, such as a hedge or a wall.', false),
+  },
+  profile: {
+    distance: {
+      valueKind: 'numberList',
+      units: ['block'],
+      min: 0,
+      max: 65536,
+      required: true,
+      help: 'Distances along the street, rising, from its end with the lesser x, then z.',
+    },
+    width: {
+      valueKind: 'numberList',
+      units: ['block'],
+      min: 1,
+      max: 64,
+      required: true,
+      help: 'Width of the travel way at each distance.',
+    },
+  },
+  band: {
+    offset: {
+      valueKind: 'int',
+      units: ['block'],
+      min: -32,
+      max: 32,
+      required: true,
+      help: 'Centre of the band from the centre line; positive is +z where the street runs +x.',
+    },
+    width: count(1, 64, 'Width of the band.'),
+    surface: paved('Surface of the band.'),
   },
   shoulder: {
     width: count(1, 8, 'Width of the shoulder on each side of the travel way.'),

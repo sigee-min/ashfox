@@ -4,6 +4,7 @@
  * one; only zones that overlap can influence each other. The symbol holds the zone name, so
  * renaming one of two overlapping zones may move houses.
  */
+import { widthProfile } from '../frontage';
 import type { WorldBlockIntent, WorldStreet } from '../../../project/world/intent';
 import { zoneExtent } from '../../../project/world/intent/district';
 import { CARDINAL_DIRS } from '../access';
@@ -114,7 +115,7 @@ const streetClass = (
   const street = contentOf(input.packs, path.street, 'street', path.span);
   const { sidewalk, junction_square: hub } = street;
   return {
-    width: street.width,
+    profile: widthProfile(street.profile ?? street.width!),
     bend: street.bend,
     grade: street.grade,
     flight: street.steps.flight,

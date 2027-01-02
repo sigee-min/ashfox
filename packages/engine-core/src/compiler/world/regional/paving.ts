@@ -2,7 +2,8 @@
  * The ground cells of a zone, one per column, and their paving. The travel way takes the surface
  * of its path; junctions, crossings, bridges and the bands beside a way take those of its street
  * class; a square takes its rings from the outside in and its field. Where the way climbs, it takes
- * the class's stair surface across its whole width, and the verge beside it the bank surface.
+ * the class's stair surface across its whole width, and the verge beside it the bank surface. A
+ * band of the class paves the plain cells of the way that lie its offset from the centre line.
  * Surfaces mix their `edge` shares in a shoulder only, so every other border is one clean line. A
  * walk takes the walk surface of the zone and replaces a band; a public cell stays as it is. Where
  * routes overlap, one of them decides the paving. A street that a link adds takes the way surface
@@ -12,6 +13,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldBlockIntent, WorldResolvedRef } from '../../../project/world/intent';
 import { CARDINAL_DIRS } from '../access';
+import { forEachStreetCell, lateralOf } from '../frontage';
 import { contentOf, sectionOf, squareOf } from './lookup';
 import type { LotPlan } from './lots';
 import type { Quay } from './quay';
@@ -104,6 +106,27 @@ const level = (y: number) => ({
   facing: null,
 });
 
+const bandKey = (route: string, x: number, z: number) => `${route} ${cellKey(x, z)}`;
+
+/** The surface of each band cell, by route and cell. */
+const stripsOf = (
+  edges: LotPlan['frontage']['edges'],
+  sections: ReadonlyMap<string, Section>,
+): ReadonlyMap<string, SurfaceMix> => {
+  const out = new Map<string, SurfaceMix>();
+  for (const { pathId, centerline: line, along, profile } of edges) {
+    const { bands } = sections.get(pathId)!;
+    if (bands.length === 0) continue;
+    const way = { line, along, street: { profile } };
+    forEachStreetCell(way, 0, (x, z, _at, _lie, index) => {
+      const off = lateralOf(way, index, x, z);
+      const band = bands.find((b) => off >= b.offset - b.width / 2 && off < b.offset + b.width / 2);
+      if (band) out.set(bandKey(pathId, x, z), band.surface);
+    });
+  }
+  return out;
+};
+
 /** A cell with the paving of a mix, if it has one; a shoulder is a border and takes `edge`. */
 const paver =
   (seed: number) =>
@@ -181,6 +204,7 @@ export const groundCells = (
   const frames = framesOf(input, plazas, lots.frontage, sections);
   const routes = routeOf(publicCells, edges);
   const flights = climbing(lots.frontage);
+  const strips = stripsOf(edges, sections);
   const paved = paver(input.intent.seed);
   const laying = { seed: input.intent.seed, paved, sections };
   const cells = new Map<string, GroundCell>();
@@ -209,7 +233,7 @@ export const groundCells = (
       put(paved(cell, ringAt(x, z) ?? field));
     } else if (surface === 'street') {
       const stair = flights.has(cellKey(x, z)) && sections.get(route)!.surfaces.stair;
-      put(paved(cell, stair || ways.get(route)));
+      put(paved(cell, stair || strips.get(bandKey(route, x, z)) || ways.get(route)));
     } else {
       put(paved(cell, sections.get(route)!.surfaces[surface]));
     }

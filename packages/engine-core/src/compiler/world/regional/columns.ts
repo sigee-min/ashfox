@@ -117,8 +117,9 @@ export const planGround = (
     squareOf(packs, { path: style.packPath, name: style.name }, span),
   );
   for (const path of intent.paths) {
-    const { surfaces: section, end, junction } = sectionOf(packs, path);
+    const { surfaces: section, bands, end, junction } = sectionOf(packs, path);
     for (const surface of Object.values(section)) if (surface) indexOf(surface);
+    for (const { surface } of bands) indexOf(surface);
     squares.push(end, ...(junction ? [junction] : []));
   }
   for (const { field, rings } of squares) {

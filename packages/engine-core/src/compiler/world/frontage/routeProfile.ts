@@ -2,16 +2,8 @@
  * Post-search street geometry and elevation rules: corner 1-tick clamping, stair flights and
  * level landings, self-doubling checks, and bank coasting checks.
  */
-import {
-  cellAt,
-  crossOffsets,
-  forEachStreetCell,
-  gridIndex,
-  headingOf,
-  lieOf,
-  relaxBoundedTicks,
-  straightRuns,
-} from './grid';
+import { cellAt, gridIndex, headingOf, lieOf, relaxBoundedTicks, straightRuns } from './grid';
+import { arcOf, forEachStreetCell, widthProfile } from './crossSection';
 import {
   DIAGONAL,
   TURN,
@@ -71,9 +63,10 @@ export const ownCells = (
   behind?: readonly (readonly WalkCell[])[],
 ): Set<number> => {
   const out = new Set<number>();
-  const { lo, hi } = crossOffsets(width);
-  for (const piece of behind ?? []) {
-    forEachStreetCell(piece, lo, hi, (x, z) => {
+  const street = { profile: widthProfile(width) };
+  for (const line of behind ?? []) {
+    if (line.length === 0) continue;
+    forEachStreetCell({ line, along: arcOf(line), street }, 0, (x, z) => {
       if (Math.max(Math.abs(x - start.x), Math.abs(z - start.z)) >= width)
         out.add(gridIndex(ws.grid, x, z));
     });

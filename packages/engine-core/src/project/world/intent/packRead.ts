@@ -657,7 +657,26 @@ const KIT_CHECKS: Readonly<
       return 'has distances that do not rise';
     return undefined;
   },
-  street: ({ shore_limit, shore_wish, sidewalk }) => {
+  street: ({ shore_limit, shore_wish, sidewalk, width, profile, bands }) => {
+    if ((width === undefined) === (profile === undefined))
+      return 'needs width or profile, one of them';
+    const samples = (profile ?? { distance: [0], width: [width] }) as {
+      readonly distance: readonly number[];
+      readonly width: readonly number[];
+    };
+    const { distance = [], width: widths = [] } = samples;
+    if (distance.length === 0 || distance.length !== widths.length)
+      return 'needs one width for each distance, and at least one';
+    if (distance.some((at, index) => index > 0 && at <= distance[index - 1]!))
+      return 'has distances that do not rise';
+    // The side without the extra cell of an even width is the shorter one.
+    const half = Math.floor((Math.min(...widths) - 1) / 2) + 0.5;
+    const placed = bands as readonly {
+      readonly offset: number;
+      readonly width: number;
+    }[];
+    if (placed.some((band) => Math.abs(band.offset) + band.width / 2 > half))
+      return 'has a band outside its narrowest travel way';
     if ((shore_wish as number) < (shore_limit as number))
       return 'wishes to be nearer to the shore than its limit';
     const { rise = 0 } = (sidewalk ?? {}) as { rise?: number };

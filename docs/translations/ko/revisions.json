@@ -26,7 +26,7 @@
   "guides/vfx.md": "e35ec53c0c041c1e20dec3eb18f98ccc3c46866f1dbbe4d70a0209b7d4d88856",
   "guides/web-game.md": "226844208907dd4f273b6ef09efe5906b19076a6acf8216034089f0cc08d032e",
   "guides/workspace.md": "9100b808ee451b3957b66bb93db74a864ab81261764deeb84313770c274a48b4",
-  "language/README.md": "d16385edb39d2262280ba0b87da6999d97065495190bc8a44ad4c9c63c46722d",
+  "language/README.md": "f8f271b72e8d082276949562d1c1b7dd5da43da6f76052498125d4b0369a2c89",
   "language/components.md": "8a36833250779458d24bd3aa7379187581ae24a66015712f6f6cfdd1d46fbdc2",
   "language/effects.md": "203bdc8b5cbf0809c8d68aa3f6d11bc4c194f0d4e109be9f53e64936113bf828",
   "language/hooks.md": "e05100f28b7b408426896d5e8da15048adce667457f11906e4e5845568825023",
@@ -37,6 +37,6 @@
   "language/textures.md": "40b88c48150e3ac46a705b32d13e8f82b9b576bac596d3b175e7c30c33769a09",
   "language/values.md": "e061e20ff4cef5f092ba82237b66de8f50c1c4782ff99c740e7eb57b6bcb8b06",
   "language/vfx.md": "a809901eb28f7f69f25d77d774a756fa5099e31247b43bee1c652b83ce03b95b",
-  "language/worlds.md": "b44a7a966723fb8a5ce6cdba2fa807707e1af517642fdcd7319fdf3b8d7db07e",
+  "language/worlds.md": "79c06aaf22a4afcc28dc06d65fbc0dd6a219c12d2490cd497b5cb4331045c40c",
   "skills/ashfox/SKILL.md": "f62f8c9f538817e99d94aa6d12462b98e95c4e9cacb22121abdbc30a21056dc6"
 }

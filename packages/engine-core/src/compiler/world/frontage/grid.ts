@@ -16,7 +16,6 @@ import type {
   QuarterTurn,
   StreetClass,
   UsableGrid,
-  WalkCell,
   Waterline,
 } from './types';
 
@@ -136,15 +135,15 @@ export const lieOf = (heading: number): number => heading % 4;
 const ACROSS: readonly Cardinal[] = [HEADINGS[2]!, HEADINGS[3]!, HEADINGS[0]!, HEADINGS[1]!];
 
 /**
- * The cells of a straight run of `steps` steps that lie within half the width `lo..hi` of its
- * line, each with the step of the run abreast of it.
+ * The cells of a straight run of `steps` steps that lie within half the width of its line, each
+ * with the step of the run abreast of it. `widthOn` gives the width at a step, `widest` or less.
  */
-const forEachRunCell = (
+export const forEachRunCell = (
   from: Cell2,
   heading: number,
   steps: number,
-  lo: number,
-  hi: number,
+  widest: number,
+  widthOn: (step: number) => number,
   visit: (x: number, z: number, step: number) => void,
 ): void => {
   const { dx, dz } = HEADINGS[heading]!;
@@ -153,15 +152,16 @@ const forEachRunCell = (
   const unit = Math.sqrt(lengthSquared);
   // At a diagonal midpoint use the same cross section as the router, in either direction.
   const stepOf = heading < 4 ? Math.floor : Math.ceil;
-  const half = (hi - lo + 1) / 2;
-  const shift = (lo + hi) / 2;
   const end = { x: from.x + dx * steps, z: from.z + dz * steps };
-  const reach = Math.ceil(half) + 1;
+  const reach = Math.ceil(widest / 2) + 1;
   for (let z = Math.min(from.z, end.z) - reach; z <= Math.max(from.z, end.z) + reach; z += 1) {
     for (let x = Math.min(from.x, end.x) - reach; x <= Math.max(from.x, end.x) + reach; x += 1) {
       const along = ((x - from.x) * dx + (z - from.z) * dz) / lengthSquared;
       const out = ((x - from.x) * side.dx + (z - from.z) * side.dz) / unit;
-      if (along < 0 || along > steps || Math.abs(out - shift) >= half) continue;
+      if (along < 0 || along > steps) continue;
+      const width = widthOn(along);
+      const { lo, hi } = crossOffsets(width);
+      if (Math.abs(out - (lo + hi) / 2) >= width / 2) continue;
       visit(x, z, stepOf(along));
     }
   }
@@ -173,9 +173,9 @@ export const crossCells = (width: number, lie: number): readonly Cell2[] => {
   const key = width * 4 + lie;
   let cells = crossCache.get(key);
   if (!cells) {
-    const { lo, hi } = crossOffsets(width);
     const found: Cell2[] = [];
-    forEachRunCell({ x: 0, z: 0 }, lie, 1, lo, hi, (x, z, step) => {
+    const constant = () => width;
+    forEachRunCell({ x: 0, z: 0 }, lie, 1, width, constant, (x, z, step) => {
       if (step === 0) found.push({ x, z });
     });
     crossCache.set(key, (cells = found));
@@ -184,7 +184,9 @@ export const crossCells = (width: number, lie: number): readonly Cell2[] => {
 };
 
 /** The pieces of a centerline that keep one heading, as indices of their first and last cell. */
-const runsOf = (line: readonly Cell2[]): { first: number; last: number; heading: number }[] => {
+export const runsOf = (
+  line: readonly Cell2[],
+): { first: number; last: number; heading: number }[] => {
   const out: { first: number; last: number; heading: number }[] = [];
   let first = 0;
   for (let i = 1; i < line.length; i += 1) {
@@ -194,44 +196,6 @@ const runsOf = (line: readonly Cell2[]): { first: number; last: number; heading:
     first = i;
   }
   return out;
-};
-
-/**
- * Visits the cells of a street once each, in the order of its line, each with the line cell
- * nearest it: every run as wide as `lo..hi` says on its heading, and a round corner where the
- * line turns.
- */
-export const forEachStreetCell = (
-  line: readonly WalkCell[],
-  lo: number,
-  hi: number,
-  visit: (x: number, z: number, at: WalkCell, lie: number) => void,
-): void => {
-  if (line.length === 1) {
-    forEachCrossCell(line[0]!.x, line[0]!.z, 0, true, lo, hi, (x, z) => visit(x, z, line[0]!, 0));
-    return;
-  }
-  const half = (hi - lo + 1) / 2;
-  const shift = (lo + hi) / 2;
-  const cells = new Map<string, { x: number; z: number; at: number; lie: number; off: number }>();
-  runsOf(line).forEach(({ first, last, heading }, run) => {
-    const lie = lieOf(heading);
-    const add = (x: number, z: number, at: number) => {
-      const off = (x - line[at]!.x) ** 2 + (z - line[at]!.z) ** 2;
-      const key = `${x},${z}`;
-      if (off < (cells.get(key)?.off ?? Infinity)) cells.set(key, { x, z, at, lie, off });
-    };
-    forEachRunCell(line[first]!, heading, last - first, lo, hi, (x, z, step) =>
-      add(x, z, first + step),
-    );
-    if (run === 0) return;
-    const { x, z } = line[first]!;
-    forEachCrossCell(x, z, 0, true, lo, hi, (cx, cz) => {
-      if (Math.hypot(cx - x - shift, cz - z - shift) < half) add(cx, cz, first);
-    });
-  });
-  for (const { x, z, at, lie } of [...cells.values()].sort((a, b) => a.at - b.at))
-    visit(x, z, line[at]!, lie);
 };
 
 /** A straight stretch of a centerline: `lat` says which parallel it is on, `from..to` how far. */

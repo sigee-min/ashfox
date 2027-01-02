@@ -7,6 +7,7 @@ import { CARDINALS, RANK_ORDER, fillBounds, manhattan, sideOf } from './grid';
 import type { Opening, Places } from './places';
 import { routeSegment } from './router';
 import { createRouterWorkspace, stampPlaza, stampStreet, type RouteTerrain } from './routerState';
+import { arcOf, widthProfile } from './crossSection';
 import type { PlacedPlaza, Site } from './topology';
 import type { Bounds2, Cardinal, Cell2, PathInput, StreetClass, UsableGrid } from './types';
 
@@ -25,7 +26,7 @@ interface Zone {
 /** A house stands on a square as beside the main street, without that street's bands. */
 export const squareFace = (street: StreetClass): StreetClass => ({
   ...street,
-  width: 1,
+  profile: widthProfile(1),
   curb: 0,
   shoulder: 0,
   sidewalk: 0,
@@ -148,7 +149,7 @@ const waysLength = (
     const { id, street } = path;
     const ends = { startY: to.y, goalY: plaza.y };
     const r = routeSegment(ws, id, to.center, plaza.center, street, ends);
-    if (!r.ok || !stampStreet(ws, r.cells, street.width)) return null;
+    if (!r.ok || !stampStreet(ws, { line: r.cells, along: arcOf(r.cells), street })) return null;
     length += r.cells.length;
   }
   return length;

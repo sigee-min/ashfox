@@ -21,7 +21,14 @@ type Ok = Extract<F.FrontageResult, { ok: true }>;
 type In = Omit<F.FrontageInput, 'grid'>;
 /** A street class of the given width; `more` states what a row is about. */
 const cls = (width: number, more: Partial<F.StreetClass> = {}): F.StreetClass => {
-  const run = { width, bend: 2, grade: 0.5, flight: 8, turnCost: 2, span: 32 };
+  const run = {
+    profile: F.widthProfile(width),
+    bend: 2,
+    grade: 0.5,
+    flight: 8,
+    turnCost: 2,
+    span: 32,
+  };
   const sizes = { landing: [2, 4], setback: [1, 1], end: [3, 3] } as const;
   const bands = { curb: 0, shoulder: width > 2 ? 1 : 0, sidewalk: 0, verge: 0 };
   return { ...run, ...sizes, ...bands, shoreLimit: 0, shoreWish: 0, ...more };
@@ -85,21 +92,31 @@ const sound = (r: Ok, input: In, { water, minX, minZ, sizeX }: F.UsableGrid) => 
       const t = cells.map((c) => (along ? c.x : c.z));
       const cell = (u: number, k = 0) => at.get(along ? `${u},${lat + k}` : `${lat + k},${u}`);
       const open = (u: number) => /street|bridge/.test(cell(u)?.surface ?? '');
-      const run = { e, along, lat, t, cell, open, ...F.crossOffsets(e.width) };
-      return cells.length > e.width ? [run] : [];
+      const run = {
+        e,
+        along,
+        lat,
+        t,
+        cell,
+        open,
+        ...F.crossOffsets(e.profile.widest),
+      };
+      return cells.length > e.profile.widest ? [run] : [];
     });
   });
   for (const [i, a] of runs.entries()) {
-    for (const t of a.t.slice(a.e.width, -a.e.width).filter(a.open)) {
-      const strip = Array.from({ length: a.e.width + 2 }, (_, k) => a.cell(t, a.lo - 1 + k));
+    for (const t of a.t.slice(a.e.profile.widest, -a.e.profile.widest).filter(a.open)) {
+      const strip = Array.from({ length: a.e.profile.widest + 2 }, (_, k) =>
+        a.cell(t, a.lo - 1 + k),
+      );
       if (strip.some((s) => s?.surface === 'junction' || s?.surface === 'plaza')) continue;
       // A stretch that forks off shares ground for a few cells.
       const [px, pz] = a.along ? [t, a.lat] : [a.lat, t];
       const forked = (c: F.WalkCell) =>
-        Math.max(Math.abs(c.x - px), Math.abs(c.z - pz)) <= a.e.width;
+        Math.max(Math.abs(c.x - px), Math.abs(c.z - pz)) <= a.e.profile.widest;
       if (r.edges.some((o) => o !== a.e && o.centerline.some(forked))) continue;
       const wide = strip.filter((s) => s?.routeIds.includes(a.e.pathId));
-      assert.equal(wide.length, a.e.width, `width ${a.e.pathId}`);
+      assert.equal(wide.length, a.e.profile.widest, `width ${a.e.pathId}`);
     }
     for (const b of runs.slice(0, i)) {
       const gap = Math.max(b.lat + b.lo - a.lat - a.hi, a.lat + a.lo - b.lat - b.hi) - 1;
@@ -129,7 +146,10 @@ const sound = (r: Ok, input: In, { water, minX, minZ, sizeX }: F.UsableGrid) => 
       for (const c of a.centerline) {
         const plaza = at.get(`${c.x},${c.z}`)!.surface === 'plaza';
         run = !plaza && own.has(`${c.x},${c.z}`) ? run + 1 : 0;
-        assert.ok(run <= Math.max(a.width, b.width), `shared ${a.pathId} ${b.pathId}`);
+        assert.ok(
+          run <= Math.max(a.profile.widest, b.profile.widest),
+          `shared ${a.pathId} ${b.pathId}`,
+        );
       }
     }
   assert.equal(r.lots.length, input.placements?.[0]?.count ?? 0, 'lot count');

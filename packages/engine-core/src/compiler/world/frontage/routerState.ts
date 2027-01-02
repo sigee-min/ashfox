@@ -10,13 +10,13 @@ import {
   crossOffsets,
   distanceFrom,
   forEachCrossCell,
-  forEachStreetCell,
   gridIndex,
   inGrid,
   lowerMedianBuf,
   straightRuns,
   waterBeside,
 } from './grid';
+import { forEachStreetCell, type Way } from './crossSection';
 import type { Bounds2, Cell2, StreetClass, UsableGrid, WalkCell } from './types';
 
 const BRIDGE_LIMIT = 1_000_000;
@@ -247,15 +247,11 @@ const markRuns = (ws: RouterWorkspace, line: readonly WalkCell[], width: number)
   }
 };
 /** Publishes a routed piece to later searches; false (and nothing stamped) on unusable ground. */
-export const stampStreet = (
-  ws: RouterWorkspace,
-  line: readonly WalkCell[],
-  width: number,
-): boolean => {
+export const stampStreet = (ws: RouterWorkspace, way: Way): boolean => {
   const { grid, pubState, marks } = ws;
-  const { lo, hi } = crossOffsets(width);
+  const { line } = way;
   let usable = true;
-  forEachStreetCell(line, lo, hi, (x, z) => {
+  forEachStreetCell(way, 0, (x, z) => {
     if (!inGrid(grid, x, z)) usable = false;
     else {
       const i = gridIndex(grid, x, z);
@@ -264,7 +260,7 @@ export const stampStreet = (
   });
   if (!usable) return false;
   let decked = false;
-  forEachStreetCell(line, lo, hi, (x, z, at) => {
+  forEachStreetCell(way, 0, (x, z, at) => {
     const i = gridIndex(grid, x, z);
     if (pubState[i] !== 0) return;
     decked ||= grid.water[i] !== 0;
@@ -278,7 +274,8 @@ export const stampStreet = (
     );
   for (const c of line) marks[gridIndex(grid, c.x, c.z)]! |= CENTRE;
   ws.approach = undefined;
-  markRuns(ws, line, width);
+  // Candidates keep clear of the widest cross-section.
+  markRuns(ws, line, way.street.profile.widest);
   return true;
 };
 export const stampPlaza = (ws: RouterWorkspace, bounds: Bounds2, y: number): void => {
@@ -346,7 +343,7 @@ export const canStep = (ws: RouterWorkspace, width: number, c: Cell2, lie: numbe
 export const tooNear = (
   grid: UsableGrid,
   shore: Int32Array,
-  { width, shoreLimit }: StreetClass,
+  { profile: { widest: width }, shoreLimit }: StreetClass,
   { x, z }: Cell2,
   lie: number,
 ): boolean =>

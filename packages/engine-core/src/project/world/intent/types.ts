@@ -228,7 +228,18 @@ export type WorldPropRef = WorldContentRef & { readonly source: string };
 /** A street class; lengths are whole blocks and surfaces are those of each role of its cells. */
 export interface WorldStreet {
   readonly kind: 'street';
-  readonly width: number;
+  /** One of `width` and `profile`. */
+  readonly width?: number;
+  readonly profile?: {
+    readonly distance: readonly number[];
+    readonly width: readonly number[];
+  };
+  readonly bands: readonly {
+    readonly name: string;
+    readonly offset: number;
+    readonly width: number;
+    readonly surface: WorldContentRef;
+  }[];
   readonly bend: number;
   readonly grade: number;
   readonly headroom: number;

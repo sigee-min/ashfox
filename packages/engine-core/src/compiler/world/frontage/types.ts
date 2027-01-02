@@ -58,10 +58,17 @@ export interface ZoneSpec {
   /** The plaza network distance, which the density curve reads, starts at; else the first by ID. */
   readonly civic?: string;
 }
+/** Widths at rising distances along a street; one sample for a constant width. */
+export interface WidthProfile {
+  readonly distance: readonly number[];
+  readonly width: readonly number[];
+  readonly widest: number;
+  readonly narrowest: number;
+}
 /** What the solver reads of a street class, in whole blocks (source: #3715). */
 export interface StreetClass {
   /** Cells across the travel way. */
-  readonly width: number;
+  readonly profile: WidthProfile;
   /** Shortest straight run between two turns. */
   readonly bend: number;
   /** Steepest climb, rise over run. */
@@ -208,8 +215,10 @@ export interface PublicEdge {
   /** The path whose class gives the street its section. */
   readonly classPathId: string;
   readonly rank: PathRank;
-  readonly width: number;
+  readonly profile: WidthProfile;
   readonly centerline: readonly WalkCell[];
+  /** The distance of each cell of the centre line along the way. */
+  readonly along: readonly number[];
   readonly crossings: readonly Cell2[];
 }
 interface LotBase {

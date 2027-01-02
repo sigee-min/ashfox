@@ -319,6 +319,16 @@ rule name { } in an export audio.
 | `stages` | `{"kind":"list","of":{"kind":"tag"},"maxItems":256}` | true | — | Only at these times of day. |
 | `space` | `{"kind":"enum","values":["inside","outside"]}` | true | — | Only inside buildings, or only outside them. |
 
+### `band`
+
+band name { } in an export street.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `offset` | `{"kind":"number","integer":true,"unit":"block","min":-32,"max":32}` | false | — | Centre of the band from the centre line; positive is +z where the street runs +x. |
+| `width` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":64}` | false | — | Width of the band. |
+| `surface` | `{"kind":"ref","target":"export"}` | false | — | Surface of the band. |
+
 ### `block`
 
 Surface and Java ID
@@ -572,7 +582,7 @@ A class of streets for path.street: widths, section, steps, ends and edges.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `width` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":64}` | false | — | Width of the travel way. |
+| `width` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":64}` | true | — | Constant width of the travel way; state it or a profile. |
 | `bend` | `{"kind":"number","integer":true,"unit":"block","min":1,"max":64}` | false | — | Radius of the tightest turn. |
 | `grade` | `{"kind":"number","unit":"plain","min":0,"max":1}` | false | — | Steepest climb, rise over run: 0.5 is a half step in each block, 1 a stair. |
 | `headroom` | `{"kind":"number","integer":true,"unit":"block","min":2,"max":32}` | false | — | Height kept free over the way. |
@@ -1004,6 +1014,15 @@ A named camera view. at and target come together and are two different points.
 | `look` | `{"kind":"tag"}` | true | — | A look preset such as golden_hour; replaces that of the world. |
 | `quality` | `{"kind":"enum","values":["ultra","high","balanced","mobile"]}` | true | — | Quality tier. |
 | `background` | `{"kind":"enum","values":["environment","transparent"]}` | true | — | transparent leaves out the sky and keeps its light. |
+
+### `profile`
+
+profile { } in an export street.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `distance` | `{"kind":"list","of":{"kind":"number","unit":"block","min":0,"max":65536},"maxItems":9007199254740991}` | false | — | Distances along the street, rising, from its end with the lesser x, then z. |
+| `width` | `{"kind":"list","of":{"kind":"number","unit":"block","min":1,"max":64},"maxItems":9007199254740991}` | false | — | Width of the travel way at each distance. |
 
 ### `profile_part`
 

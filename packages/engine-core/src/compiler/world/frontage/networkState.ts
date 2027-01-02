@@ -12,6 +12,7 @@ import {
   overlaps,
   sideOf,
 } from './grid';
+import { arcOf } from './crossSection';
 import type { Ground } from './growth';
 import { spaced, type Claims, type Opening, type Places } from './places';
 import type { RouteEnds } from './routeProfile';
@@ -43,10 +44,9 @@ export interface Street {
   readonly classPathId: string;
   readonly rank: PathRank;
   readonly street: StreetClass;
-  readonly width: number;
   readonly line: readonly WalkCell[];
-  /** The pieces the router laid; their cells are the street's cells. */
-  readonly pieces: readonly (readonly WalkCell[])[];
+  /** The distance of each cell of `line` along the way. */
+  readonly along: readonly number[];
   /** Grown for demand or a branch: it ends where its frontage does. */
   readonly open: boolean;
 }
@@ -185,7 +185,7 @@ const buildWorkspace = (
   const grid = barred(streetGround(ctx.input.grid, ctx.placed, margin), ctx.reserved);
   const ws = createRouterWorkspace(grid, ctx.input.maxCutFill, ctx.spacing, bend, ctx.terrain);
   for (const pl of ctx.placed) stampPlaza(ws, pl.bounds, pl.y);
-  for (const s of ctx.streets) stampStreet(ws, s.line, s.width);
+  for (const s of ctx.streets) stampStreet(ws, s);
   return ws;
 };
 export const createNetworkCtx = (
@@ -225,16 +225,16 @@ export const keep = (
   open = false,
   key = '',
 ): boolean => {
-  if (!stampStreet(ctx.ws, line, path.street.width)) return false;
+  const along = arcOf(line);
+  if (!stampStreet(ctx.ws, { line, along, street: path.street })) return false;
   const { id: classPathId, rank, street } = path;
   ctx.streets.push({
     pathId: id,
     classPathId,
     rank,
     street,
-    width: street.width,
     line,
-    pieces: [line],
+    along,
     open,
   });
   for (const i of ctx.ws.opened) ctx.claims.held[i] = 1;
@@ -242,9 +242,24 @@ export const keep = (
   const opened = ctx.places.open(ctx.claims, line, street, id);
   ctx.grown.push({ key, opened });
   take(ctx, opened);
-  const near = boundsOf(line, street.width + ctx.spacing);
+  const near = boundsOf(line, street.profile.widest + ctx.spacing);
   for (const [k, { bounds }] of ctx.routes) if (overlaps(bounds, near)) ctx.routes.delete(k);
   return true;
+};
+/** Two legs that leave one cell are one way: distance runs through from one end to the other. */
+export const joinLegs = (ctx: NetworkCtx): void => {
+  const [first, second] = ctx.streets.slice(-2) as [Street, Street];
+  if (!sameCell(first.line[0]!, second.line[0]!)) return;
+  const along = arcOf([...second.line.slice(1).reverse(), ...first.line]);
+  const joint = second.line.length - 1;
+  const legs = [
+    { ...first, along: along.slice(joint) },
+    { ...second, along: along.slice(0, joint + 1).reverse() },
+  ];
+  ctx.streets.splice(-2, 2, ...legs);
+  // The first leg was stamped by its own distances.
+  const { widest, narrowest } = first.street.profile;
+  if (widest !== narrowest) restamp(ctx);
 };
 /** The cells a street or a plaza can be joined at. */
 export const cellsOf = (ctx: NetworkCtx, id: string): readonly WalkCell[] => {
@@ -267,13 +282,16 @@ export const stations = (ctx: NetworkCtx, street: StreetClass): WalkCell[] => {
   const out = new Map<number, WalkCell>();
   const add = (cell: WalkCell) => out.set(gridIndex(ctx.ws.grid, cell.x, cell.z), cell);
   for (const s of ctx.streets) {
-    const step = Math.max(ctx.places.front, s.width);
+    const step = Math.max(ctx.places.front, s.street.profile.widest);
     for (let i = 0; i < s.line.length; i += step) add(s.line[i]!);
     add(s.line[s.line.length - 1]!);
   }
   for (const pl of ctx.placed)
     for (const dir of CARDINALS)
-      add({ ...plazaBorderCell(ctx.ws, pl, dir, street.width), y: pl.y });
+      add({
+        ...plazaBorderCell(ctx.ws, pl, dir, street.profile.widest),
+        y: pl.y,
+      });
   return [...out.values()];
 };
 const sameCell = (a: Cell2, b: Cell2): boolean => a.x === b.x && a.z === b.z;
@@ -330,7 +348,7 @@ export const touchesOther = (
   plazas: readonly PlacedPlaza[],
   own: Street,
 ): ((cell: Cell2) => boolean) => {
-  const reach = crossOffsets(own.width).hi + 1;
+  const reach = crossOffsets(own.street.profile.widest).hi + 1;
   const others = streets.filter((s) => s !== own);
   return (cell) =>
     plazas.some(({ bounds }) => inBounds(bounds, cell.x, cell.z, 1)) ||

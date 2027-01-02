@@ -4,12 +4,12 @@
  */
 import type { HeldWalks } from '../access';
 import { meetingsOf, type Assembly } from './assemble';
+import { forEachStreetCell } from './crossSection';
 import {
   CARDINALS,
   RANK_ORDER,
   cellAt,
   crossOffsets,
-  forEachStreetCell,
   gridIndex,
   headingOf,
   inBounds,
@@ -30,7 +30,8 @@ import type { Bounds2, Cell2, FrontageInput, StreetSquare, WalkCell } from './ty
 /** Whether a lot stands along the line cell `c` of a street, on either side. */
 const alongside = (lot: SolvedLot, c: Cell2, s: Street): boolean => {
   const b = lot.bounds;
-  const reach = crossOffsets(s.width).hi + sideOf(s.street) + s.street.setback[1] + 1;
+  const reach =
+    crossOffsets(s.street.profile.widest).hi + sideOf(s.street) + s.street.setback[1] + 1;
   const dx = Math.max(b.minX - c.x, c.x - b.maxX);
   const dz = Math.max(b.minZ - c.z, c.z - b.maxZ);
   return Math.min(dx, dz) <= 0 && Math.max(dx, dz) <= reach;
@@ -39,12 +40,19 @@ const alongside = (lot: SolvedLot, c: Cell2, s: Street): boolean => {
 /** Whether a house stands on the line cell `c` of `s`: the frontage of a lot, or a lot beside it. */
 const housed = (lots: readonly SolvedLot[], s: Street): ((c: Cell2) => boolean) => {
   // The frontage of a lot stays, with the cells its walks arrive on, whichever stretch it names.
-  const reach = crossOffsets(s.width).hi + 1;
+  const reach = crossOffsets(s.street.profile.widest).hi + 1;
   const fronts = lots.flatMap((lot) => lot.front);
   const own = lots.filter((lot) => lot.support !== 'water' && lot.frontPathId === s.pathId);
   return (c) =>
     fronts.some((front) => manhattan(front, c) <= reach) || own.some((lot) => alongside(lot, c, s));
 };
+
+/** The cells `from` up to `end` of a stretch, each at the distance it had. */
+const stretchOf = (s: Street, from: number, end: number): Street => ({
+  ...s,
+  line: s.line.slice(from, end),
+  along: s.along.slice(from, end),
+});
 
 /**
  * Cuts each open stretch behind the last cell a house or another street needs, on the side where
@@ -84,8 +92,7 @@ const cut = (
   };
   while (to > from && loose(to, to - 1) && !held(to)) to -= 1;
   while (from < to && loose(from, from + 1) && !held(from)) from += 1;
-  const line = s.line.slice(from, to + 1);
-  if (line.length > 1) return { ...s, line, pieces: [line] };
+  if (to > from) return stretchOf(s, from, to + 1);
   return others.some((o) => o.pathId === s.pathId) ? null : s;
 };
 
@@ -100,8 +107,7 @@ const withoutSection = (net: Network, lots: readonly SolvedLot[], s: Street): St
   return at.slice(1).flatMap((to, k) => {
     const from = at[k]!;
     if (to - from <= 4 * margin) return [];
-    const ends = [s.line.slice(0, from + margin + 1), s.line.slice(to - margin)];
-    return [ends.map((line) => ({ ...s, line, pieces: [line] }))];
+    return [[stretchOf(s, 0, from + margin + 1), stretchOf(s, to - margin, s.line.length)]];
   });
 };
 
@@ -172,8 +178,7 @@ const squaresOf = (
   const onFront = new Set(fronts.map(({ x, z }) => gridIndex(input.grid, x, z)));
   const abreast: Cell2[] = [];
   for (const s of net.streets) {
-    const { lo, hi } = crossOffsets(s.width);
-    forEachStreetCell(s.line, lo, hi, (x, z, at) => {
+    forEachStreetCell(s, 0, (x, z, at) => {
       if (inGrid(input.grid, x, z) && onFront.has(gridIndex(input.grid, x, z))) abreast.push(at);
     });
   }
@@ -208,7 +213,7 @@ const squaresOf = (
   for (const s of net.streets) {
     for (const tip of [s.line[0]!, s.line[s.line.length - 1]!]) {
       const here = meetings.get(gridIndex(input.grid, tip.x, tip.z));
-      const reach = crossOffsets(s.width).hi + 1;
+      const reach = crossOffsets(s.street.profile.widest).hi + 1;
       const free = !net.streets.some(
         (o) => o !== s && o.line.some((n) => manhattan(n, tip) <= reach),
       );
@@ -260,8 +265,7 @@ const pieceCounter = ({ grid }: FrontageInput) => {
     let cells = known.get(s);
     if (cells) return cells;
     const out: number[] = [];
-    const { lo, hi } = crossOffsets(s.width);
-    forEachStreetCell(s.line, lo, hi, (x, z, at) => {
+    forEachStreetCell(s, 0, (x, z, at) => {
       if (inGrid(grid, x, z)) out.push(gridIndex(grid, x, z), at.y);
     });
     known.set(s, out);
