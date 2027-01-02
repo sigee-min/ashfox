@@ -234,6 +234,30 @@ const propDraws = (
   return groups.size + Math.max(native, web + split.size);
 };
 
+function checkTilePlacements(
+  tile: RegionalTileRecord,
+  placements: readonly RegionalPlacement[],
+  owners: Map<string, RegionalPlacement>,
+) {
+  const name = tile.pack.path;
+  if (!Array.isArray(placements) || placements.length !== tile.placements) {
+    refuseWorld(name + ' has invalid placement count');
+  }
+  for (const p of placements) {
+    try {
+      checkRegionalSupport(p.support);
+    } catch {
+      refuseWorld(name + ' has invalid support for ' + p.id);
+    }
+    if (!tile.level) {
+      if (owners.has(p.id)) refuseWorld('duplicate placement ' + p.id);
+      owners.set(p.id, p);
+    } else if (JSON.stringify(owners.get(p.id)) !== JSON.stringify(p)) {
+      refuseWorld('inconsistent placement ' + p.id);
+    }
+  }
+}
+
 /** Bound color submissions even without indirect or multi draw. Shared geometry
  * bins draw once. Independent scenes can split per placement and per joint. */
 export const createWorldGate = (header: RegionalHeader, read: (path: string) => Uint8Array) => {
@@ -258,20 +282,7 @@ export const createWorldGate = (header: RegionalHeader, read: (path: string) => 
       return bytes ? (JSON.parse(decodeUtf8(bytes)) as T[]) : [];
     };
     const placements = list<RegionalPlacement>('placements');
-    if (!Array.isArray(placements) || placements.length !== tile.placements)
-      refuseWorld(name + ' has invalid placement count');
-    for (const p of placements) {
-      try {
-        checkRegionalSupport(p.support);
-      } catch {
-        refuseWorld(name + ' has invalid support for ' + p.id);
-      }
-      if (!tile.level) {
-        if (owners.has(p.id)) refuseWorld('duplicate placement ' + p.id);
-        owners.set(p.id, p);
-      } else if (JSON.stringify(owners.get(p.id)) !== JSON.stringify(p))
-        refuseWorld('inconsistent placement ' + p.id);
-    }
+    checkTilePlacements(tile, placements, owners);
     if (!voxels) return [];
     checkHeights(name, cut('height')!, header);
     checkVoxels(tile, voxels, placements);
