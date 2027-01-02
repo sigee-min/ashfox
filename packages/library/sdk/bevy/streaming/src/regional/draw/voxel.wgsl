@@ -44,14 +44,6 @@ fn voxel_tint(sample: u32) -> vec3<f32> {
     return vec3<f32>((vec3<u32>(sample) >> vec3<u32>(16u,18u,20u)) & vec3<u32>(3u));
 }
 
-fn voxel_bank(shore: u32, p: vec3<f32>, scale: f32, origin: f32) -> vec2<f32> {
-    let tick = vec2<u32>(round(p.xz));
-    let bank = pages[shore + tick.x + 17u * tick.y];
-    let coverage = f32(bank & 1u);
-    let height = f32(bitcast<i32>(bank) >> 1u) * 0.5 * scale + origin;
-    return vec2<f32>(height * coverage, coverage);
-}
-
 @vertex
 fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: u32,
           @location(0) packed: u32) -> VertexOutput {
@@ -133,7 +125,7 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
     const crossed = false;
     @if(ASHFOX_GROUND && MAY_DISCARD) {
         if crossed {
-            let cell = vec3<i32>(vec3<u32>(pages[table-4u], pages[table-3u], pages[table-2u])) * 16
+            let cell = vec3<i32>(vec3<u32>(pages[table-3u], pages[table-2u], pages[table-1u])) * 16
                 + vec3<i32>(low >> vec3<u32>(6u));
             let h = plant_hash(vec3<u32>(cell));
             let g = plant_hash(vec3<u32>(cell) + 1u);
@@ -157,7 +149,7 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
             plant_uv = vec2<f32>(along_u,1.-v);
             let model = mesh_functions::get_world_from_local(instance);
             // The column seed only spreads where each tuft ends, before its page gives way.
-            let kept = smoothstep(0., 0.5 + 0.5 * bytes.w, bitcast<f32>(pages[table - 5u]));
+            let kept = smoothstep(0., 0.5 + 0.5 * bytes.w, bitcast<f32>(pages[table - 4u]));
             let rise = v * min(0.85 + 0.3 * f32((h >> 10u) & 255u) / 255., 1. / max(1. - bounds.y, 0.001));
             tangent = vec3<f32>(dir.x,0.,dir.y);
             normal = vec3<f32>(0.,1.,0.);
@@ -211,17 +203,6 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
         let contact = 1. - vec2<f32>((samples >> vec2<u32>(22u)) & vec2<u32>(3u)) * 0.2;
         visibility = mix(contact.x*sky.x,contact.y*sky.y,weight);
         @if(ASHFOX_GROUND) {
-            @if(!PREPASS_PIPELINE) {
-                if !crossed {
-                    let shore = pages[table - 1u];
-                    let a_bank = voxel_bank(shore,left,model[1].y,model[3].y);
-                    var bank = a_bank;
-                    if weight != 0. {
-                        bank = mix(a_bank,voxel_bank(shore,right,model[1].y,model[3].y),weight);
-                    }
-                    out.world_tangent = vec4<f32>(bank,0.,0.);
-                }
-            }
             let exposure = vec2<f32>((samples >> vec2<u32>(8u)) & vec2<u32>(1u));
             out.uv = mix(vec2<f32>(sky.x,exposure.x),vec2<f32>(sky.y,exposure.y),weight);
             out.uv_b = vec2<f32>((0.5 + mix(contact.x,contact.y,weight) * 15.) / 16.,f32((layer << 8u) | ((material >> 8u) & 128u)));
@@ -233,7 +214,7 @@ fn vertex(@builtin(instance_index) instance: u32, @builtin(vertex_index) index: 
                 out.color = vec4<f32>(out.uv.x,out.color.rgb);
                 out.uv = plant_uv;
                 out.uv_b = vec2<f32>(-1.,f32((layer << 8u) | ((material >> 16u) & 255u)));
-                // The block top it stands on and a block's height, where the ground bank is otherwise.
+                // The block top it stands on and a block's height.
                 @if(!PREPASS_PIPELINE)
                 { out.world_tangent = vec4<f32>(mesh_functions::mesh_position_local_to_world(model,vec4<f32>(local.x,stand,local.z,1.)).y,model[1].y,0.,0.); }
             }
