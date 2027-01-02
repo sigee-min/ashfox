@@ -129,10 +129,10 @@ export const planGround = (
   for (const surface of foundationsOf(input)) indexOf(surface);
   // Append cover-only surfaces last so paths and foundations retain their existing indices.
   const cover = intent.covers && indexCover(terrain, intent.covers, (rule) => resolve(rule, true));
-  if (intent.covers && surfaces.size > 256)
+  if (surfaces.size > 256)
     throw new RegionalFailure({
       code: 'world.invalid-terrain',
-      span: intent.covers.at(-1)!.span,
+      span: (intent.covers ?? intent.terrains).at(-1)!.span,
       message: 'Ground exceeds 256 distinct surfaces.',
     });
   return {
