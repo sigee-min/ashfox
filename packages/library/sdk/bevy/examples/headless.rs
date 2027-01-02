@@ -5,7 +5,7 @@
 
 use ashfox_bevy::{
     AshfoxAssetState, AshfoxAssetTracker, AshfoxChangeQueue, AshfoxGameManifest,
-    AshfoxRegionalState, AshfoxRegionalWorld, AshfoxWorldPhase, AssetKey, FloatingOriginObserver,
+    AshfoxRegionalState, AshfoxRegionalWorlds, AshfoxWorldPhase, AssetKey, FloatingOriginObserver,
     build_server_app, foundation::regional::spatial::SpatialWorld,
 };
 use bevy::asset::{AssetPlugin, AssetServer, Assets};
@@ -53,7 +53,7 @@ fn main() {
             .resource::<Assets<AshfoxGameManifest>>()
             .get(&mh)
             .and_then(|m| m.worlds.iter().next())
-            .map(|(id, entry)| AshfoxRegionalWorld::of(id.clone(), entry));
+            .map(|(id, entry)| AshfoxRegionalWorlds::of(id.clone(), entry));
         if let Some(world) = world {
             app.insert_resource(world);
             let until = Instant::now() + Duration::from_secs(30);

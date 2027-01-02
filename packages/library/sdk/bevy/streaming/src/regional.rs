@@ -19,9 +19,9 @@ mod world;
 pub use draw::AshfoxRegionalLook;
 pub use light::read_light_st;
 pub use plugin::{
-    AshfoxRegionalConfig, AshfoxRegionalPlugin, AshfoxRegionalState, AshfoxRegionalWorld,
-    AshfoxRegionalWorldFailed, AshfoxRegionalWorldReady, AshfoxTileFailed, AshfoxTileLeft,
-    AshfoxTileShown,
+    AshfoxRegionalConfig, AshfoxRegionalPlugin, AshfoxRegionalState, AshfoxRegionalWorldFailed,
+    AshfoxRegionalWorldReady, AshfoxRegionalWorlds, AshfoxTileFailed, AshfoxTileLeft,
+    AshfoxTileShown, GridPlacement, RegionalRequest, RegionalSlot,
 };
 pub use query::{
     AshfoxRegionalGround, RegionalGroundData, RegionalPath, RegionalSubSpan, RegionalVerticalSpan,

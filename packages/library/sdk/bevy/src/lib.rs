@@ -54,8 +54,9 @@ pub use ashfox_bevy_animation::{
 pub use ashfox_bevy_streaming::regional::AshfoxRegionalLook;
 pub use ashfox_bevy_streaming::regional::{
     AshfoxRegionalConfig, AshfoxRegionalGround, AshfoxRegionalPlugin, AshfoxRegionalState,
-    AshfoxRegionalWorld, AshfoxRegionalWorldFailed, AshfoxRegionalWorldReady, AshfoxTile,
-    AshfoxTileFailed, AshfoxTileLeft, AshfoxTileShown, RegionalVoxels, VoxelError, VoxelRevision,
+    AshfoxRegionalWorldFailed, AshfoxRegionalWorldReady, AshfoxRegionalWorlds, AshfoxTile,
+    AshfoxTileFailed, AshfoxTileLeft, AshfoxTileShown, GridPlacement, RegionalRequest,
+    RegionalSlot, RegionalVoxels, VoxelError, VoxelRevision,
 };
 
 pub use ashfox_bevy_foundation::{

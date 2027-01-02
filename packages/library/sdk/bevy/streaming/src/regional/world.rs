@@ -23,8 +23,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 /// A tile of the regional world, on the entity that holds what is drawn of it.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct AshfoxTile {
+    /// Placement that owns this generation.
+    pub placement: ashfox_bevy_foundation::AssetKey,
+    /// Unique placement generation.
+    pub generation: u64,
     /// The level and the address of the tile.
     pub key: TileKey,
 }
@@ -122,6 +126,8 @@ impl Eye {
 pub(crate) struct Drive {
     pub sun: Option<DVec3>,
     pub(crate) eyes: Vec<Eye>,
+    pub(crate) approaching: bool,
+    pub(crate) bounded: bool,
     pub(crate) reach: u32,
     pub(crate) still: bool,
     /// Drain decoded tiles without changing the view or read limits.
@@ -201,6 +207,7 @@ pub(super) struct Rejection {
 }
 
 pub(crate) struct OpenWorld {
+    pub(crate) placement: super::GridPlacement,
     pub(super) base: RegionalRevision,
     pub(crate) scratch: super::voxels::Scratch,
     pub(crate) voxels: Option<Arc<super::spatial::Cells>>,
@@ -273,6 +280,7 @@ pub(super) fn decode(
 impl OpenWorld {
     pub(crate) fn new(
         serial: u64,
+        placement: super::GridPlacement,
         world: String,
         source: RegionalSource,
         generation: &AshfoxRegionalGeneration,
@@ -287,6 +295,7 @@ impl OpenWorld {
             base_digest: source.generation.clone(),
         };
         Self {
+            placement,
             interests: Arc::new(std::sync::Mutex::new(super::spatial::Interests::new(
                 &generation.index,
                 config.budget,
@@ -616,6 +625,13 @@ impl OpenWorld {
             .filter_map(|v| {
                 let cell = (v.at / f64::from(h.tile_blocks)).floor().as_ivec3();
                 let b = h.bounds;
+                // Keep the actual eye for culling. Only collision interest snaps to the frontier.
+                if by.approaching {
+                    return Some([
+                        cell.x.clamp(b.min_tx, b.max_tx - 1),
+                        cell.z.clamp(b.min_tz, b.max_tz - 1),
+                    ]);
+                }
                 ((b.min_tx..b.max_tx).contains(&cell.x) && (b.min_tz..b.max_tz).contains(&cell.z))
                     .then_some([cell.x, cell.z])
             })
@@ -669,6 +685,7 @@ impl OpenWorld {
                 .map(|v| v.way_scale(h, tile))
                 .fold(0., f64::max)
         };
+        self.stream.bounded = by.bounded;
         self.stream.retarget(&positions, by.reach, scale);
         if by.draw {
             self.stream.focus(
@@ -731,7 +748,16 @@ impl OpenWorld {
         }
         for &key in &step.upload {
             let scope = DespawnOnExit(AshfoxWorldPhase::Active);
-            let entity = commands.spawn((AshfoxTile { key }, scope)).id();
+            let entity = commands
+                .spawn((
+                    AshfoxTile {
+                        placement: self.source.key.clone(),
+                        generation: self.base.generation,
+                        key,
+                    },
+                    scope,
+                ))
+                .id();
             self.entities.insert(key, entity);
             if !by.draw {
                 self.stream.ready(key);
@@ -751,6 +777,7 @@ impl OpenWorld {
 
     /// Drops every entity of the world.
     pub(crate) fn close(self, commands: &mut Commands) {
+        self.source.retire();
         for entity in self.entities.into_values() {
             commands.entity(entity).try_despawn();
         }

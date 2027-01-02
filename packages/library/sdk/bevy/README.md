@@ -3,6 +3,25 @@
 Unified Bevy `=0.20.1` workspace composing the independent Ashfox SDK crates into one locked
 dependency graph with a renderer-free server profile and an optional native client.
 
+## Regional placements
+
+Insert `AshfoxRegionalWorlds::of(key, entry)` for one world. To approach another,
+call `request` with a second `RegionalRequest`. The key identifies the placement even
+when both use the same files. Reusing a key replaces only that generation. Set
+`GridPlacement.blocks` in local blocks and `turns` in positive quarter turns about Y.
+The SDK rotates first, then translates. Cameras stay in presentation space.
+
+Read `state.get(&key)` for each placement's readiness, error and displayed generation.
+Call `select(&key)` to request the query frame. Wait until `state.key()` reports that
+key before releasing the previous placement. Convert absolute metres with
+`state.local(point)` before querying the selected ground or spatial world.
+For camera-relative input use `SpatialWorld::world_point` once instead. Tile events
+carry both placement and generation, including departures.
+
+The first active scene supplies the shared sky throughout an overlap and after
+handover. The host controls the stage and elapsed seconds through `AshfoxRegionalLook`.
+Removing the last request clears the scene plan.
+
 ## Plugin Group & Profiles
 
 `AshfoxPlugins` registers each domain exactly once (no empty plugins):

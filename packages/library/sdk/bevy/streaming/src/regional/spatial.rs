@@ -282,7 +282,14 @@ impl Collision {
         let revision = &open.base;
         let wanted = &open.retained;
         let current = current.filter(|w| w.revision() == revision);
-        if self.ready && self.epoch == open.epoch && current.is_some() {
+        if self.ready
+            && self.epoch == open.epoch
+            && (current.is_some()
+                || self
+                    .staged
+                    .as_ref()
+                    .is_some_and(|(w, _)| w.revision() == revision))
+        {
             return Ok(());
         }
         self.ready = false;

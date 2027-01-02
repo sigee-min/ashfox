@@ -131,15 +131,12 @@ pub(crate) struct DrawAssets<'w> {
 
 /// Builds the materials of each open world as their inputs arrive.
 pub(crate) fn open_surfaces(
-    mut commands: Commands,
     mut state: ResMut<AshfoxRegionalState>,
     mut assets: DrawAssets,
     mut bindings: super::material::Bindings,
     changes: Res<Changes>,
 ) {
-    let state = &mut *state;
-    let mut failed = None;
-    for open in state.open.iter_mut().chain(&mut state.next) {
+    for open in state.worlds_mut() {
         let picture = &mut open.picture;
         if picture.surfaces.is_none() {
             picture.surfaces = Some(Surfaces {
@@ -242,12 +239,8 @@ pub(crate) fn open_surfaces(
             Ok(())
         })();
         if let Err(why) = result {
-            open.failure = Some(why.clone());
-            failed = Some(why);
+            open.failure = Some(why);
         }
-    }
-    if let Some(message) = failed {
-        state.fail(&mut commands, message);
     }
 }
 
@@ -280,13 +273,16 @@ fn dress(picture: &mut WorldPicture, header: &RegionalHeader, assets: &mut DrawA
 /// Where a point of the world stands for the floating origin.
 pub(crate) fn place(
     at: DVec3,
+    frame: (crate::regional::GridPlacement, f64),
     origin: &AshfoxOriginConfig,
     anchor: GridCell,
 ) -> Option<(GridCell, CellLocalOffset, Transform)> {
+    let at = frame.0.present(at, frame.1);
     let size = origin.cell_size_m;
     let (cell, local) = normalize_cell_local(GridCell::default(), at, size).ok()?;
     let translation = relative_f32(cell, local, anchor, DVec3::ZERO, size).ok()?;
-    let transform = Transform::from_translation(translation);
+    let transform =
+        Transform::from_translation(translation).with_rotation(quarter(frame.0.turns % 4));
     Some((cell, CellLocalOffset(local), transform))
 }
 
@@ -349,7 +345,7 @@ pub(crate) fn draw_tiles(
     changes: Res<Changes>,
 ) {
     let state = &mut *state;
-    for open in state.open.iter_mut().chain(&mut state.next) {
+    for open in state.worlds_mut() {
         follow(
             open,
             &mut commands,
@@ -360,17 +356,16 @@ pub(crate) fn draw_tiles(
         );
     }
     for (serial, key) in uploads.take() {
-        let mut worlds = state.open.iter_mut().chain(&mut state.next);
+        let mut worlds = state.worlds_mut();
         if let Some(open) = worlds.find(|o| o.base.generation == serial) {
             open.stream.ready(key);
         }
     }
-    let worlds = [&state.open, &state.next];
     uploads.keep(|serial| {
-        worlds
+        state
+            .slots
             .iter()
-            .copied()
-            .flatten()
+            .flat_map(|s| s.open.iter().chain(&s.next))
             .any(|o| o.base.generation == serial)
     });
 }
@@ -433,7 +428,12 @@ fn follow(
             meshes: Vec::new(),
             materials: Vec::new(),
         };
-        let Some(placed) = place(picture.origin, origin.config(), origin.anchor_cell()) else {
+        let Some(placed) = place(
+            picture.origin,
+            (open.placement, header.block_meters),
+            origin.config(),
+            origin.anchor_cell(),
+        ) else {
             open.failure = Some("tile outside the floating origin grid".into());
             return;
         };
@@ -662,16 +662,22 @@ pub(super) fn marker_visibility(
     markers: Query<&AshfoxTile>,
     mut removed: RemovedComponents<Visibility>,
 ) {
-    let Some(open) = &mut state.open else { return };
     let updates = changed
         .iter()
-        .map(|(e, t, v)| (e, t.key, *v == Visibility::Hidden))
+        .map(|(e, t, v)| (e, t, *v == Visibility::Hidden))
         .chain(
             removed
                 .read()
-                .filter_map(|e| Some((e, markers.get(e).ok()?.key, false))),
+                .filter_map(|e| Some((e, markers.get(e).ok()?, false))),
         );
-    for (entity, key, hidden) in updates {
+    for (entity, tile, hidden) in updates {
+        let Some(open) = state
+            .worlds_mut()
+            .find(|o| o.base.generation == tile.generation)
+        else {
+            continue;
+        };
+        let key = tile.key;
         if open
             .picture
             .resident

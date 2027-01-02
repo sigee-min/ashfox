@@ -69,11 +69,13 @@ const buildBevySnippet = (entry, format) => {
   if (format === 'world') {
     return `// Ashfox Bevy 0.20.1 SDK (ashfox build --sdk bevy)
 // Extract the world ZIP into assets/ and stream it from its current.json.
-commands.insert_resource(AshfoxRegionalWorld {
+commands.insert_resource(AshfoxRegionalWorlds::new(RegionalRequest {
+    placement: Default::default(),
     key: AssetKey::new("${entry.id}")?,
     current: "${file}".into(),
     sha256: None,
-});`;
+    blocks: Default::default(),
+}));`;
   }
   if (format === 'glb') {
     return `// Load the exported glTF 2.0 scene via Ashfox's Bevy 0.20.1 SDK.

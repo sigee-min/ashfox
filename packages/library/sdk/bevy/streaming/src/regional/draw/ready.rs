@@ -82,7 +82,7 @@ pub(crate) fn confirm(
     uploads.queue(|queue| {
         // Bevy keeps synchronously created pipelines on the retry list until
         // its next pass. Check their actual state after this frame's render.
-        if let Some(presented) = &pending.presentation {
+        for presented in &pending.presentation {
             let ready = pipelines.pipelines().all(|p| {
                 matches!(
                     p.state,
@@ -169,7 +169,7 @@ impl Changes {
 pub(super) struct Pending {
     transfers: Vec<Change>,
     extracted: Option<std::time::Instant>,
-    presentation: Option<Arc<AtomicBool>>,
+    presentation: Vec<Arc<AtomicBool>>,
 }
 
 impl Pending {
@@ -188,11 +188,13 @@ pub(super) fn extract(
     // With pipelined rendering, Cleanup can overlap the next main update.
     // Acknowledge only the generation carried by this extraction.
     pending.presentation = state
-        .open
-        .as_ref()
+        .slots
+        .iter()
+        .filter_map(|s| s.open.as_ref())
         .filter(|o| !o.announced && o.picture.voxel_ready && !o.picture.interiors.inside_pending)
         .filter(|o| o.stream.stats().ready_for_view)
-        .map(|open| open.picture.presented.clone());
+        .map(|open| open.picture.presented.clone())
+        .collect();
     pending.extracted = (!state.filling_spawn()).then(std::time::Instant::now);
     pending.transfers.append(&mut source.0.lock().unwrap());
 }

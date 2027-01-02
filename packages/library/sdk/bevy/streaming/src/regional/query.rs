@@ -72,6 +72,7 @@ pub enum RegionalPath {
 /// The ground of the shown finest tiles of the regional world.
 #[derive(Resource, Default)]
 pub struct AshfoxRegionalGround {
+    owner: Option<(ashfox_bevy_foundation::AssetKey, u64)>,
     block_meters: f64,
     tile_blocks: i64,
     floor_tick: i32,
@@ -85,11 +86,17 @@ pub struct AshfoxRegionalGround {
 }
 
 impl AshfoxRegionalGround {
+    /// Placement and generation of the local ground queries in this frame.
+    pub fn owner(&self) -> Option<(&ashfox_bevy_foundation::AssetKey, u64)> {
+        self.owner.as_ref().map(|(key, serial)| (key, *serial))
+    }
     pub(crate) fn open(
         &mut self,
+        owner: (ashfox_bevy_foundation::AssetKey, u64),
         header: &RegionalHeader,
         cells: Option<Arc<super::spatial::Cells>>,
     ) {
+        self.owner = Some(owner);
         self.cells = cells;
         self.changed.clear();
         let bounds = header.bounds;
@@ -116,6 +123,7 @@ impl AshfoxRegionalGround {
     }
 
     pub(crate) fn clear(&mut self) {
+        self.owner = None;
         self.cells = None;
         self.changed.clear();
         self.world = None;

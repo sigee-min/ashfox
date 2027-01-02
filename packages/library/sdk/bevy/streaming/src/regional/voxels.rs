@@ -107,6 +107,7 @@ pub(super) fn load(
     prior: Option<Arc<Cells>>,
 ) -> Task<Result<Cells, CoverFailure>> {
     IoTaskPool::get().spawn(async move {
+        let pool = source.pool.clone();
         let input = Input::prepare(
             source,
             index.clone(),
@@ -114,6 +115,7 @@ pub(super) fn load(
             cover,
             frames,
             prior.as_ref(),
+            pool,
         )
         .await?;
         AsyncComputeTaskPool::get()

@@ -327,7 +327,10 @@ fn select_faces(
 /// One native indexed mesh per size class, irrespective of the placement,
 /// palette and generation. Only terrain and glass keep full brick bounds.
 #[derive(Default)]
-pub(super) struct Buckets(std::collections::BTreeMap<u32, Handle<Mesh>>);
+pub(super) struct Buckets(
+    pub(super) std::collections::BTreeMap<u32, Handle<Mesh>>,
+    pub(super) crate::regional::GridPlacement,
+);
 impl Buckets {
     fn select(&mut self, world: &mut World, count: u32) -> Mesh3d {
         let size = count.next_power_of_two();
@@ -365,7 +368,8 @@ impl Buckets {
             .map(|o| o.cell)
             .unwrap_or_default();
         let (cell, local, mut transform) =
-            super::spawn::place(at, world.resource(), anchor).ok_or(Error::Coordinate)?;
+            super::spawn::place(at, (self.1, meters), world.resource(), anchor)
+                .ok_or(Error::Coordinate)?;
         transform.scale = Vec3::splat(meters as f32);
         let min = Vec3::new(if sx { -16. } else { 0. }, 0., if sz { -16. } else { 0. });
         let bucket = self.select(world, draw.mesh_quads(group));

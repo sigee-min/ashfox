@@ -435,6 +435,7 @@ impl Clusters {
         submission: Submission,
         commands: &mut Commands,
         origin: DVec3,
+        frame: (crate::regional::GridPlacement, f64),
         assets: &mut ClusterAssets,
         trees: Option<&AshfoxLayerArrays>,
         opening: bool,
@@ -645,6 +646,7 @@ impl Clusters {
                     let entity = page.entity.get_or_insert_with(|| {
                         let placed = place(
                             page.origin,
+                            frame,
                             assets.origin.config(),
                             assets.origin.anchor_cell(),
                         )

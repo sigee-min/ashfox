@@ -602,13 +602,14 @@ fn regional_vectors_take_memory_in_one_order() {
     };
     a.insert_resource(ManualDuration(Duration::ZERO));
     let key = AssetKey::new("w").unwrap();
-    let mut world = AshfoxRegionalWorld {
+    let mut world = RegionalRequest {
+        placement: Default::default(),
         blocks: Default::default(),
         key: key.clone(),
         current: "w/current.json".into(),
         sha256: None,
     };
-    a.insert_resource(world.clone());
+    a.insert_resource(AshfoxRegionalWorlds::new(world.clone()));
     let regional = rs::<AshfoxRegionalState>;
     let revision = |a: &App| regional(a).index().map(|i| i.header.revision.clone());
     let expect_failure = |a: &mut App, reason: &str| {
@@ -640,9 +641,9 @@ fn regional_vectors_take_memory_in_one_order() {
     let mut config = a.world_mut().resource_mut::<AshfoxRegionalConfig>();
     config.still = false;
     config.budget.uploads = 2;
-    a.world_mut().remove_resource::<AshfoxRegionalWorld>();
+    a.world_mut().remove_resource::<AshfoxRegionalWorlds>();
     tick(&mut a, 1);
-    a.insert_resource(world.clone());
+    a.insert_resource(AshfoxRegionalWorlds::new(world.clone()));
     a.world_mut()
         .entity_mut(eye)
         .insert(CellLocalOffset(bevy::math::DVec3::ZERO));
@@ -677,14 +678,14 @@ fn regional_vectors_take_memory_in_one_order() {
         .insert(CellLocalOffset(bevy::math::DVec3::ZERO));
     expect_failure(&mut a, "spatial");
     world.sha256 = Some(scene.clone());
-    a.insert_resource(world.clone());
+    a.insert_resource(AshfoxRegionalWorlds::new(world.clone()));
     expect_failure(&mut a, "manifest");
     assert_eq!(revision(&a).as_deref(), Some("second"));
     let held = a.world_mut().query::<&AshfoxTile>().iter(a.world()).count();
     assert_eq!(held, 2);
 
     world.sha256 = None;
-    a.insert_resource(world.clone());
+    a.insert_resource(AshfoxRegionalWorlds::new(world.clone()));
     // A single authored tile in either row puts all four edges and corners in the cut.
     a.world_mut().resource_mut::<AshfoxRegionalConfig>().reach =
         case["reach"].as_u64().unwrap() as u32;
@@ -738,13 +739,65 @@ fn regional_vectors_take_memory_in_one_order() {
         }
         if name == "live" {
             until(&mut a, &|a| rs::<Log>(a).1);
-            a.world_mut().remove_resource::<AshfoxRegionalWorld>();
+            a.world_mut().remove_resource::<AshfoxRegionalWorlds>();
             tick(&mut a, 1);
             a.insert_resource(Log::default());
-            a.insert_resource(world.clone());
+            a.insert_resource(AshfoxRegionalWorlds::new(world.clone()));
             until(&mut a, &index_ready);
             gaps(&mut a, 3);
             until(&mut a, &|a| rs::<Log>(a).1);
+            type Worlds = AshfoxRegionalWorlds;
+            let second = AssetKey::new("other").unwrap();
+            let placement = GridPlacement {
+                blocks: [-2, 1, 2],
+                turns: 1,
+            };
+            let first = regional(&a).serial();
+            let mut requests = rs::<Worlds>(&a).clone();
+            for path in ["blocked", "missing", "next/w"] {
+                assert!(requests.request(RegionalRequest {
+                    key: second.clone(),
+                    placement,
+                    current: format!("{path}/current.json").into(),
+                    ..world.clone()
+                }));
+                a.insert_resource(requests.clone());
+                tick(&mut a, 1);
+                if path == "blocked" {
+                    requests.release(&second);
+                    a.insert_resource(requests.clone());
+                    tick(&mut a, 1);
+                    assert!(regional(&a).get(&second).is_none());
+                    continue;
+                }
+                until(&mut a, &|a| {
+                    let active = regional(a);
+                    assert_eq!(active.serial(), first);
+                    assert!(!active.shown_tiles().is_empty());
+                    let peer = active.get(&second).unwrap();
+                    peer.ready() || (path == "missing" && peer.error().is_some())
+                });
+            }
+            let peer = regional(&a).get(&second).unwrap();
+            let meters = peer.index().unwrap().header.block_meters;
+            let probe = bevy::math::DVec3::new(-1., 1., 2.) * meters;
+            assert_eq!(peer.local(probe), Some(bevy::math::DVec3::Z * meters));
+            assert_ne!(peer.serial(), first);
+            assert!(!peer.shown_tiles().is_empty());
+            for target in [&second, &key] {
+                assert!(requests.select(target));
+                a.insert_resource(requests.clone());
+                tick(&mut a, 1);
+                assert_eq!(regional(&a).key(), Some(target));
+                assert_eq!(rs::<AshfoxRegionalGround>(&a).owner().unwrap().0, target);
+                let spatial = rs::<regional::spatial::SpatialWorld>(&a);
+                let local = regional(&a).local(probe).unwrap();
+                assert_eq!(spatial.world_point(probe), local);
+            }
+            requests.release(&second);
+            a.insert_resource(requests);
+            tick(&mut a, 1);
+            assert_eq!(regional(&a).serial(), first);
             publish("stalled", &header, &lines);
             let mut config = a.world_mut().resource_mut::<AshfoxRegionalConfig>();
             config.budget.uploads = 0;
@@ -760,7 +813,7 @@ fn regional_vectors_take_memory_in_one_order() {
             ] {
                 a.world_mut().resource_mut::<AshfoxRegionalConfig>().timeout = timeout;
                 world.current = path.into();
-                a.insert_resource(world.clone());
+                a.insert_resource(AshfoxRegionalWorlds::new(world.clone()));
                 tick(&mut a, 1);
                 if path == "w/current.json" {
                     until(&mut a, &index_ready);
@@ -797,7 +850,7 @@ fn regional_vectors_take_memory_in_one_order() {
         tick(&mut a, 1);
         assert_eq!(pins.status(), PinStatus::Ready);
         assert!(regional(&a).shown_tiles().is_empty());
-        a.world_mut().remove_resource::<AshfoxRegionalWorld>();
+        a.world_mut().remove_resource::<AshfoxRegionalWorlds>();
         tick(&mut a, 1);
         assert_eq!(pins.keep_loaded(&[[0, 0]]), PinStatus::Unavailable);
         // Two independent leaves fit the pin plan. The old decoded body stays pinned
@@ -828,7 +881,7 @@ fn regional_vectors_take_memory_in_one_order() {
                     &bytes,
                 );
             }
-            a.insert_resource(world.clone());
+            a.insert_resource(AshfoxRegionalWorlds::new(world.clone()));
             until(&mut a, &|a| revision(a).as_deref() == Some(name));
             let old = regional(&a).pin_set().unwrap();
             let changed = regional(&a).pin_set().unwrap();
@@ -856,7 +909,7 @@ fn regional_vectors_take_memory_in_one_order() {
                 assert_eq!(retry.keep_loaded(&[[3, 0]]), PinStatus::Requested);
                 until(&mut a, &|_| retry.status() == PinStatus::Ready);
             }
-            a.world_mut().remove_resource::<AshfoxRegionalWorld>();
+            a.world_mut().remove_resource::<AshfoxRegionalWorlds>();
             tick(&mut a, 1);
         }
         a.world_mut()
@@ -864,7 +917,7 @@ fn regional_vectors_take_memory_in_one_order() {
             .budget
             .resident_bytes = previous;
         a.world_mut().entity_mut(eye).insert(Fo);
-        a.insert_resource(world);
+        a.insert_resource(AshfoxRegionalWorlds::new(world));
         // Extend the fixture west. With one read in flight, failures expose request order.
         header["blockMeters"] = 0.5.into();
         header["rootLevel"] = 2.into();
@@ -969,12 +1022,13 @@ fn render_world(a: &mut App) -> bevy::prelude::Entity {
     let camera = AshfoxLookCamera { key: key.clone() };
     let eye = a.world_mut().spawn((Fo, camera, Transform::default())).id();
     a.world_mut().resource_mut::<NextState<_>>().set(Ph::Active);
-    a.insert_resource(AshfoxRegionalWorld {
+    a.insert_resource(AshfoxRegionalWorlds::new(RegionalRequest {
+        placement: Default::default(),
         blocks: Default::default(),
         key,
         current: "current.json".into(),
         sha256: None,
-    });
+    }));
     let step = std::time::Duration::from_millis(50);
     a.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(step));
     eye
@@ -1022,7 +1076,7 @@ fn harbor_cover() {
     assert!(water.iter(a.world()).any(|v| *v != Visibility::Hidden));
     let world = a
         .world_mut()
-        .remove_resource::<AshfoxRegionalWorld>()
+        .remove_resource::<AshfoxRegionalWorlds>()
         .unwrap();
     tick(&mut a, 1);
     assert!(state(&a).stats().is_none());
@@ -1070,7 +1124,8 @@ fn harbor_cover() {
     bank.free(inside);
     assert_eq!(bank.stats().resident_bytes, 0);
     let base = state(&a).revision().unwrap().clone();
-    a.world_mut().resource_mut::<AshfoxRegionalWorld>().current = "next/current.json".into();
+    let mut registry = a.world_mut().resource_mut::<AshfoxRegionalWorlds>();
+    registry.reload("next/current.json".into());
     until(&mut a, &|a| {
         paced(a);
         state(a).error().is_some()

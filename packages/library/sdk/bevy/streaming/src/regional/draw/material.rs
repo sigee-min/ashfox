@@ -282,21 +282,41 @@ pub(crate) fn sync_surfaces(
     registry: Option<Res<AshfoxLookRegistry>>,
     look: Res<AshfoxRegionalLook>,
     (weather, time): (Option<Res<AshfoxWetnessState>>, Option<Res<Time>>),
-    assets: Surfaces,
+    mut assets: Surfaces,
     mut state: ResMut<crate::regional::plugin::AshfoxRegionalState>,
     mut images: ResMut<Assets<Image>>,
     origin: super::spawn::Origin,
 ) {
     let plan = registry.as_ref().and_then(|r| r.get(&look.key));
-    let (Some(open), Some(plan)) = (state.open.as_mut(), plan) else {
-        return;
-    };
+    let Some(plan) = plan else { return };
+    for open in state.worlds_mut() {
+        bind_surfaces(
+            open,
+            plan,
+            &look,
+            &mut assets,
+            &mut images,
+            &origin,
+            (weather.as_deref(), time.as_deref()),
+        );
+    }
+}
+
+fn bind_surfaces(
+    open: &mut crate::regional::world::OpenWorld,
+    plan: &ashfox_bevy_look::AshfoxLookPlan,
+    look: &AshfoxRegionalLook,
+    assets: &mut Surfaces,
+    images: &mut Assets<Image>,
+    origin: &super::spawn::Origin,
+    (weather, time): (Option<&AshfoxWetnessState>, Option<&Time>),
+) {
     let header = &open.index.header;
     open.picture.publish_shore(
         header.tile_blocks as usize,
         header.block_meters as f32,
         plan,
-        &mut images,
+        images,
     );
     let shore = &open.picture.shore;
     let surfaces = open.picture.surfaces.as_ref();
@@ -313,7 +333,10 @@ pub(crate) fn sync_surfaces(
         .as_ref()
         .map(|r| r.binding(&look.key))
         .unwrap_or_default();
-    let anchor = origin.anchor_cell().0.as_dvec3() * origin.config().cell_size_m;
+    let anchor = open.placement.local(
+        origin.anchor_cell().0.as_dvec3() * origin.config().cell_size_m,
+        header.block_meters,
+    );
     // Only rain animates the wet shader's ripple phase. Water has its own clock.
     let wet = |mut params: AshfoxWetParams| {
         params.shore_grid = shore.grid;
@@ -339,6 +362,16 @@ pub(crate) fn sync_surfaces(
     let gain = plan.emissive.stage_gain;
     let changed = |m: &ashfox_bevy_look::AshfoxWetMaterial| {
         let e = &m.extension;
+        if let Some(base) = &e.layer_base
+            && !open
+                .picture
+                .arrays
+                .iter()
+                .chain(&open.picture.clusters.pages)
+                .any(|array| &array.base == base)
+        {
+            return false;
+        }
         e.shore != shore.image
             || e.layers.room_end != rooms.0
             || e.rooms != rooms.1
@@ -352,24 +385,27 @@ pub(crate) fn sync_surfaces(
         e.layers.glow_gain = gain;
         e.params = wet(e.params);
     };
-    if let Some(mut materials) = assets.clusters {
-        update(&mut materials, |m| changed(&m.base), |m| bind(&mut m.base));
+    if let Some(materials) = assets.clusters.as_mut() {
+        update(materials, |m| changed(&m.base), |m| bind(&mut m.base));
     }
-    if let Some(mut materials) = assets.shells {
+    if let Some(materials) = assets.shells.as_mut() {
         let sway = plan.wind * f32::from_bits(ashfox_voxel_core::SPRIGS[4]);
         update(
-            &mut materials,
+            materials,
             |m| changed(&m.base) || m.base.extension.layers.flora.x != sway,
             |m| {
-                bind(&mut m.base);
+                // The wind is common, the shore belongs to one placement.
+                if changed(&m.base) {
+                    bind(&mut m.base);
+                }
                 m.base.extension.layers.flora.x = sway;
             },
         );
     }
-    if let Some(mut materials) = assets.details {
-        update(&mut materials, |m| changed(&m.base), |m| bind(&mut m.base));
+    if let Some(materials) = assets.details.as_mut() {
+        update(materials, |m| changed(&m.base), |m| bind(&mut m.base));
     }
-    if let Some(mut materials) = assets.terrain
+    if let Some(materials) = assets.terrain.as_mut()
         && let Some(mut material) = materials.get_mut(&surfaces.terrain)
     {
         // A full baked pool is lit as by one candela at one metre, in the units of the lamps.
@@ -398,15 +434,15 @@ pub(crate) fn sync_surfaces(
         if changed(&material.extension) {
             bind(&mut material.extension);
         }
-        if let Some(mut pages) = assets.ground {
+        if let Some(pages) = assets.ground.as_mut() {
             update(
-                &mut pages,
-                |m| changed(&m.base.extension),
+                pages,
+                |m| m.base.extension.base == material.extension.base && changed(&m.base.extension),
                 |m| bind(&mut m.base.extension),
             );
         }
     }
-    if let Some(mut materials) = assets.water
+    if let Some(materials) = assets.water.as_mut()
         && let Some(mut material) = materials.get_mut(&surfaces.water)
     {
         let params = &mut material.extension.params;

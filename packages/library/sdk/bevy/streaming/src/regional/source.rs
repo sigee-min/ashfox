@@ -76,7 +76,7 @@ impl Payload for ashfox_bevy_foundation::regional::spatial::SpatialBody {
 }
 
 type Value = Arc<dyn Any + Send + Sync>;
-type Key = (TypeId, String);
+type Key = (u64, TypeId, String);
 
 #[derive(Default)]
 struct Shared {
@@ -95,6 +95,7 @@ struct Entry {
 type Job = std::pin::Pin<Box<dyn Future<Output = ()> + Send>>;
 
 struct Cache {
+    priority: u64,
     budget: RegionalBudget,
     waiting: VecDeque<(Key, Job)>,
     active: usize,
@@ -106,7 +107,44 @@ struct Cache {
     bytes: u64,
 }
 
+pub(super) struct Schedule {
+    pub(super) tiles: Arc<std::sync::atomic::AtomicU64>,
+    cache: Option<Arc<Mutex<Cache>>>,
+    pub(super) pool: Arc<ashfox_voxel_core::Pool>,
+}
+impl Default for Schedule {
+    fn default() -> Self {
+        Self {
+            tiles: Arc::default(),
+            cache: None,
+            pool: ashfox_voxel_core::Pool::new(Default::default()),
+        }
+    }
+}
+impl Schedule {
+    pub(super) fn clear(&mut self) {
+        self.cache = None;
+    }
+    pub(super) fn prioritize(&self, serial: u64) {
+        if let Some(cache) = &self.cache {
+            cache.lock().unwrap().priority = serial;
+        }
+    }
+}
 impl Cache {
+    fn new(budget: RegionalBudget) -> Arc<Mutex<Self>> {
+        Arc::new(Mutex::new(Cache {
+            priority: 0,
+            budget,
+            waiting: Default::default(),
+            entries: Default::default(),
+            rejected: Vec::new(),
+            active: 0,
+            in_flight: 0,
+            clock: 0,
+            bytes: 0,
+        }))
+    }
     fn release(&mut self, bytes: u64, running: bool) {
         self.bytes -= bytes;
         if running {
@@ -126,9 +164,15 @@ impl Cache {
 
     fn dispatch(&mut self) {
         while self.active < self.budget.requests {
-            let Some((key, _)) = self.waiting.front() else {
+            let Some(at) = self
+                .waiting
+                .iter()
+                .position(|(key, _)| key.0 == self.priority)
+                .or_else(|| (!self.waiting.is_empty()).then_some(0))
+            else {
                 break;
             };
+            let key = &self.waiting[at].0;
             let entry = self.entries.get_mut(key).unwrap();
             if self.active > 0
                 && entry.bytes > self.budget.request_bytes.saturating_sub(self.in_flight)
@@ -138,7 +182,7 @@ impl Cache {
             self.in_flight += entry.bytes;
             self.active += 1;
             entry.running = true;
-            let (_, job) = self.waiting.pop_front().unwrap();
+            let (_, job) = self.waiting.remove(at).unwrap();
             entry.task = Some(IoTaskPool::get().spawn(job));
         }
     }
@@ -167,8 +211,8 @@ impl Cache {
         Some(admitted)
     }
 
-    fn reject(&mut self, id: String, bytes: &Arc<Vec<u8>>) {
-        let key = (TypeId::of::<Vec<u8>>(), id);
+    fn reject(&mut self, serial: u64, id: String, bytes: &Arc<Vec<u8>>) {
+        let key = (serial, TypeId::of::<Vec<u8>>(), id);
         let Some(entry) = self.entries.get(&key) else {
             return;
         };
@@ -221,19 +265,28 @@ pub(crate) use ashfox_spatial::{RegionalSections, section_span};
 /// One generation of a world.
 #[derive(Clone)]
 pub(crate) struct RegionalSource {
+    pub(crate) key: ashfox_bevy_foundation::AssetKey,
+    retired: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) pack: Option<bevy::asset::Handle<ashfox_bevy_foundation::AshfoxGameManifest>>,
     pub(crate) host: ashfox_bevy_foundation::assets::game::PackBlocks,
     pub(crate) blocks: ashfox_bevy_foundation::assets::game::PackBlocks,
     #[cfg(feature = "render")]
     pub(crate) formats: bevy::image::CompressedImageFormats,
+    pub(super) pool: Arc<ashfox_voxel_core::Pool>,
+    serial: u64,
     cache: Arc<Mutex<Cache>>,
     server: AssetServer,
     current: AssetPath<'static>,
+    #[cfg(feature = "render")]
+    pub(crate) namespace: String,
     pub(crate) generation: String,
 }
 
 impl RegionalSource {
     pub(crate) fn new(
+        schedule: &mut Schedule,
+        key: ashfox_bevy_foundation::AssetKey,
+        serial: u64,
         budget: RegionalBudget,
         server: AssetServer,
         current: AssetPath<'static>,
@@ -256,28 +309,52 @@ impl RegionalSource {
         };
         let blocks = header.installed_blocks(blocks)?;
         Ok(Self {
+            key,
+            retired: Default::default(),
             pack,
             host,
             blocks,
             #[cfg(feature = "render")]
             formats: bevy::image::CompressedImageFormats::NONE,
-            cache: Arc::new(Mutex::new(Cache {
-                budget,
-                waiting: Default::default(),
-                entries: Default::default(),
-                rejected: Vec::new(),
-                active: 0,
-                in_flight: 0,
-                clock: 0,
-                bytes: 0,
-            })),
+            cache: schedule
+                .cache
+                .get_or_insert_with(|| Cache::new(budget))
+                .clone(),
+            serial,
+            pool: schedule.pool.clone(),
             server,
             current,
+            #[cfg(feature = "render")]
+            namespace: format!("{serial}-{generation}"),
             generation,
         })
     }
 
-    /// In-flight work and resident results share a generation-local LRU. Results held by a
+    pub(super) fn retire(&self) {
+        let mut cache = self.cache.lock().unwrap();
+        self.retired
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        let keys: Vec<_> = cache
+            .entries
+            .keys()
+            .filter(|k| k.0 == self.serial)
+            .cloned()
+            .collect();
+        for key in keys {
+            let shared = &cache.entries[&key].shared;
+            let mut waiting = shared.waiting.lock().unwrap();
+            let _ = shared
+                .result
+                .set(Err(CoverFailure::from(String::from("retired generation"))));
+            for wake in waiting.drain(..) {
+                wake.wake();
+            }
+            drop(waiting);
+            cache.remove(&key);
+        }
+        cache.dispatch();
+    }
+    /// In-flight work and resident results share one LRU. Results held by a
     /// decoder cannot be reclaimed. A dropped waiter never cancels another consumer.
     pub(super) async fn acquire<T: Payload>(
         &self,
@@ -285,9 +362,12 @@ impl RegionalSource {
         bytes: u64,
         work: impl Future<Output = Result<T, String>> + Send + 'static,
     ) -> Result<Arc<T>, CoverFailure> {
-        let key = (TypeId::of::<T>(), id);
+        let key = (self.serial, TypeId::of::<T>(), id);
         let shared = {
             let mut cache = self.cache.lock().unwrap();
+            if self.retired.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(CoverFailure::from(String::from("retired generation")));
+            }
             cache.clock += 1;
             let used = cache.clock;
             if let Some(hit) = cache.entries.get_mut(&key) {
@@ -366,11 +446,17 @@ impl RegionalSource {
 
     pub(super) fn usage(&self) -> (usize, u64, u64) {
         let cache = self.cache.lock().unwrap();
-        (
-            cache.active + cache.waiting.len(),
-            cache.in_flight,
-            cache.bytes,
-        )
+        cache
+            .entries
+            .iter()
+            .filter(|(k, _)| k.0 == self.serial)
+            .fold((0, 0, 0), |(n, r, b), (_, e)| {
+                (
+                    n + usize::from(e.shared.result.get().is_none()),
+                    r + if e.running { e.bytes } else { 0 },
+                    b + e.bytes,
+                )
+            })
     }
 
     /// Whether this is that generation of the world at `current`.
@@ -488,7 +574,7 @@ impl ashfox_spatial::Delivery for RegionalSource {
             })
             .await?;
         RegionalSections::verify(bytes.clone(), tile, names).map_err(|e| {
-            self.cache.lock().unwrap().reject(id, &bytes);
+            self.cache.lock().unwrap().reject(self.serial, id, &bytes);
             e.into()
         })
     }

@@ -427,21 +427,29 @@ pub(crate) fn furnish(
     origin: super::spawn::Origin,
 ) {
     let state = &mut *state;
-    for (world, staged) in [(&mut state.open, false), (&mut state.next, true)] {
-        let Some(open) = world else { continue };
-        for (key, message) in furnish_world(
-            open,
-            staged,
-            &mut commands,
-            (&scenes, &ground),
-            &mut assets,
-            &look.key,
-            &origin,
-        ) {
-            if staged {
-                open.failure = Some(message.clone());
+    for (i, state) in state.slots.iter_mut().enumerate() {
+        let ground = if i == 0 { &*ground } else { &state.ground };
+        for (world, staged) in [(&mut state.open, false), (&mut state.next, true)] {
+            let Some(open) = world else { continue };
+            for (key, message) in furnish_world(
+                open,
+                staged,
+                &mut commands,
+                (&scenes, ground),
+                &mut assets,
+                &look.key,
+                &origin,
+            ) {
+                if staged {
+                    open.failure = Some(message.clone());
+                }
+                commands.trigger(AshfoxTileFailed {
+                    placement: open.source.key.clone(),
+                    generation: open.base.generation,
+                    key,
+                    message,
+                });
             }
-            commands.trigger(AshfoxTileFailed { key, message });
         }
     }
 }
@@ -525,9 +533,12 @@ fn furnish_world(
         };
         let terrain = inside.batches.get(&(key, String::new()));
         if resident.root.is_none() && terrain.is_some() {
-            let Some(placed) =
-                super::spawn::place(resident.origin, anchor.config(), anchor.anchor_cell())
-            else {
+            let Some(placed) = super::spawn::place(
+                resident.origin,
+                (open.placement, header.block_meters),
+                anchor.config(),
+                anchor.anchor_cell(),
+            ) else {
                 return vec![(key, "tile outside the floating origin grid".into())];
             };
             let visible = if open.picture.visible.contains(&key) {
@@ -704,6 +715,7 @@ fn furnish_world(
                 Submission::Cells(root, &batch.models, header.block_meters, &inside.motions),
                 commands,
                 origin,
+                (open.placement, header.block_meters),
                 assets,
                 None,
                 false,

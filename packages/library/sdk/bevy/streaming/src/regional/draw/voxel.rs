@@ -542,7 +542,7 @@ impl Picture {
             side,
             retired: Arc::new(AtomicBool::new(true)),
             arena,
-            buckets: Buckets::default(),
+            buckets: Buckets(Default::default(), open.placement),
             casters,
             materials,
             surfaces,
@@ -556,7 +556,13 @@ impl Picture {
         })
     }
 
-    fn stage(&mut self, world: &Projection, pages: &LitPages, limit: u64) -> Result<bool, Error> {
+    fn stage(
+        &mut self,
+        world: &Projection,
+        pages: &LitPages,
+        limit: &mut u64,
+        full: u64,
+    ) -> Result<bool, Error> {
         let arena = &mut self.arena;
         if arena.next.is_empty() {
             for detail in &mut self.details {
@@ -566,7 +572,6 @@ impl Picture {
                 bank.reset();
             }
         }
-        let mut spent = 0;
         for (i, bytes) in &pages[arena.next.len()..] {
             let i = *i;
             let old = arena.active.get(i).copied().unwrap_or_default();
@@ -582,10 +587,10 @@ impl Picture {
                     matches!(tile.lighting, Lighting::Ground(_)),
                 );
                 let cost = 4 * size as u64;
-                if spent > 0 && cost > limit.saturating_sub(spent) {
+                if *limit < full && cost > *limit {
                     return Ok(false);
                 }
-                spent += cost;
+                *limit = limit.saturating_sub(cost);
                 if size != 0 {
                     let at = arena.banks[draw.bank].take(size)?;
                     draw.address = at as u32;
@@ -927,6 +932,7 @@ fn advance_projection(
     open: &mut OpenWorld,
     live: &Arc<Resident>,
     cover: &crate::regional::voxels::Cover,
+    limit: &mut u64,
 ) -> Result<Activation, Error> {
     let mut subscriber = std::mem::take(&mut open.picture.projection);
     let revision = open.base.revision;
@@ -946,11 +952,7 @@ fn advance_projection(
                 return Err(Error::Stale);
             }
             let config = ecs.resource::<crate::regional::AshfoxRegionalConfig>();
-            let limit = if config.still {
-                u64::MAX
-            } else {
-                config.budget.upload_bytes
-            };
+            let full = config.budget.upload_bytes;
             let picture = if job.diff.is_some() {
                 open.picture.pages.as_mut().ok_or(Error::Stale)?
             } else {
@@ -959,7 +961,7 @@ fn advance_projection(
                 }
                 job.cold.as_mut().unwrap()
             };
-            if !picture.stage(view, &job.pages, limit)? {
+            if !picture.stage(view, &job.pages, limit, full)? {
                 return Ok(Activation::Waiting);
             }
             if let Some(diff) = &job.diff {
@@ -997,7 +999,8 @@ fn advance_projection(
 pub(super) fn sync(ecs: &mut Ecs) {
     ecs.resource_scope(|ecs, mut state: Mut<AshfoxRegionalState>| {
         let state = &mut *state;
-        for open in state.open.iter_mut().chain(&mut state.next) {
+        let mut limit = state.upload_left;
+        for open in state.worlds_mut() {
             let Some(live) = open.voxels.clone() else {
                 continue;
             };
@@ -1032,7 +1035,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     open.incoming = Some((cover, candidate));
                     continue;
                 }
-                let mut next = match advance_projection(ecs, open, &candidate, &cover) {
+                let mut next = match advance_projection(ecs, open, &candidate, &cover, &mut limit) {
                     Ok(Activation::Replace(next)) => *next,
                     Ok(_) => {
                         open.incoming = Some((cover, candidate));
@@ -1091,7 +1094,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
                     open.incoming = Some((cover, Arc::clone(&live)));
                     continue;
                 }
-                match advance_projection(ecs, open, &live, &cover) {
+                match advance_projection(ecs, open, &live, &cover, &mut limit) {
                     Ok(Activation::Waiting) => continue,
                     Ok(Activation::Edited) => {}
                     Ok(Activation::Replace(picture)) => {
@@ -1145,7 +1148,7 @@ pub(super) fn sync(ecs: &mut Ecs) {
             }
         }
         // After every swap and upload, and also while a cover is still waiting.
-        for open in state.open.iter_mut().chain(&mut state.next) {
+        for open in state.worlds_mut() {
             if let Some(mut pages) = open.picture.pages.take() {
                 pages.fade(|tile| open.plants_kept(tile));
                 open.picture.pages = Some(pages);

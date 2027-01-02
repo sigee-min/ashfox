@@ -8,12 +8,47 @@ use bevy::prelude::{
 };
 use bevy::prelude::{Deref, DerefMut};
 
+/// Rigid placement in the shared block grid. One positive turn carries +Z to +X.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GridPlacement {
+    /// Offset in whole blocks of this region.
+    pub blocks: [i32; 3],
+    /// Yaw in quarter turns, modulo four.
+    pub turns: u8,
+}
+impl GridPlacement {
+    /// Rotate a region-local direction into presentation space.
+    pub fn rotate(self, mut v: V) -> V {
+        for _ in 0..self.turns % 4 {
+            v = V::new(v.z, v.y, -v.x);
+        }
+        v
+    }
+    /// Inverse rotation for directions.
+    pub fn inverse(self, v: V) -> V {
+        Self {
+            turns: self.turns.wrapping_neg(),
+            ..self
+        }
+        .rotate(v)
+    }
+    /// Map local metres to absolute presentation metres.
+    pub fn present(self, at: V, block_meters: f64) -> V {
+        self.rotate(at) + V::from_array(self.blocks.map(f64::from)) * block_meters
+    }
+    /// Map absolute presentation metres to local query metres.
+    pub fn local(self, at: V, block_meters: f64) -> V {
+        self.inverse(at - self.present(V::ZERO, block_meters))
+    }
+}
+
 /// Collision trees with the presentation origin of this ECS world.
 #[derive(Resource, Deref, DerefMut)]
 pub struct SpatialWorld {
     #[deref]
     inner: sdk::SpatialWorld,
     origin: V,
+    frame: (GridPlacement, f64),
 }
 /// Work credit for the current ECS frame.
 #[derive(Resource, Deref, DerefMut)]
@@ -36,13 +71,18 @@ impl SpatialWorld {
             Self {
                 inner,
                 origin: V::ZERO,
+                frame: Default::default(),
             },
             SpatialAllowance(credit),
         ))
     }
-    /// Convert a local probe or pose after OriginShift to absolute metres.
+    /// Bind the presentation transform before publishing a generation.
+    pub fn place(&mut self, placement: GridPlacement, meters: f64) {
+        self.frame = (placement, meters);
+    }
+    /// Convert a camera-relative pose after OriginShift to region-local metres.
     pub fn world_point(&self, local: V) -> V {
-        self.origin + local
+        self.frame.0.local(self.origin + local, self.frame.1)
     }
 }
 /// Replenish a shared frame budget on both server and client.
@@ -57,12 +97,7 @@ impl Plugin for SpatialPlugin {
                 }
             },
         );
-        app.add_systems(
-            Update,
-            sync_origin
-                .after(AshfoxSet::OriginShift)
-                .before(AshfoxSet::StreamDiff),
-        );
+        app.add_systems(Update, sync_origin.after(AshfoxSet::StreamDiff));
     }
 }
 fn sync_origin(

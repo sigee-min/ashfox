@@ -13,7 +13,10 @@ use ashfox_bevy_foundation::regional::{
     select_regional_tiles,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering::Relaxed},
+};
 use std::time::Duration;
 
 const RETRY_BASE: Duration = Duration::from_secs(1);
@@ -33,6 +36,21 @@ pub struct RegionalBudget {
     /// Bytes of uploaded tiles, arrays and interiors. While moving, refinements leave
     /// a quarter free for the next cover. Nearby interiors take priority over refinements.
     pub resident_bytes: u64,
+}
+
+impl RegionalBudget {
+    pub(super) fn deduct(&mut self, stream: &RegionalStream) {
+        let stats = stream.tile_stats();
+
+        self.requests = self.requests.saturating_sub(stats.loading);
+        self.request_bytes = self
+            .request_bytes
+            .saturating_sub(stats.request_bytes + stats.staging_bytes);
+    }
+    pub(super) fn spend(&mut self, stream: &RegionalStream) {
+        self.uploads = self.uploads.saturating_sub(stream.uploads);
+        self.upload_bytes = self.upload_bytes.saturating_sub(stream.uploaded_bytes);
+    }
 }
 
 /// What a stream holds now.
@@ -80,6 +98,10 @@ pub struct RegionalStreamStats {
     pub dependency_bytes: u64,
     /// Bytes of uploaded tiles and of what else is held.
     pub resident_bytes: u64,
+    /// Tile reads started since opening this generation.
+    pub tile_requests: u64,
+    /// Total tile bytes submitted by this generation.
+    pub tile_upload_bytes: u64,
     /// Tiles uploaded by the last step.
     pub uploads: usize,
 }
@@ -138,6 +160,10 @@ enum Blocked {
 pub struct RegionalStream {
     index: Arc<RegionalIndex>,
     budget: RegionalBudget,
+    ceiling: RegionalBudget,
+    uploaded_bytes: u64,
+    tile_requests: u64,
+    tile_upload_bytes: u64,
     nodes: HashMap<TileKey, Phase>,
     shown: BTreeSet<TileKey>,
     roots: HashSet<TileKey>,
@@ -149,6 +175,7 @@ pub struct RegionalStream {
     pixels: HashMap<TileKey, f64>,
     preparation: Option<HashSet<TileKey>>,
     pub(crate) projected: bool,
+    pub(crate) bounded: bool,
     pub(crate) query_only: bool,
     pub(crate) apply: bool,
     blocked: Option<Blocked>,
@@ -163,22 +190,49 @@ pub struct RegionalStream {
     clock: u64,
     /// Uploaded tiles, texture arrays and held interiors share one account.
     resident: u64,
+    combined: Arc<AtomicU64>,
     /// A room can evict a hidden tile between steps.
     release: Vec<TileKey>,
     uploads: usize,
     last_error: Option<String>,
 }
 
+impl Drop for RegionalStream {
+    fn drop(&mut self) {
+        self.combined.fetch_sub(self.resident, Relaxed);
+    }
+}
 impl RegionalStream {
+    pub(super) fn share(&mut self, counter: Arc<AtomicU64>) {
+        self.combined = counter;
+    }
+    fn capacity(&self) -> u64 {
+        self.budget
+            .resident_bytes
+            .saturating_sub(self.combined.load(Relaxed) - self.resident)
+    }
+    fn charge(&mut self, bytes: u64) {
+        self.combined.fetch_add(bytes, Relaxed);
+        self.resident += bytes;
+    }
+    pub(super) fn allow(&mut self, budget: RegionalBudget) {
+        self.budget = budget;
+        self.uploads = 0;
+        self.uploaded_bytes = 0;
+    }
     /// A stream that wants the roots until it is told where the eye is.
     pub fn new(index: Arc<RegionalIndex>, budget: RegionalBudget) -> Self {
         // Until a view arrives, only exact edges are proven.
-        let roots: HashSet<_> = Self::select(&index, [0, 0], 0, false, |_| f64::INFINITY)
+        let roots: HashSet<_> = Self::select(&index, [0, 0], 0, false, false, |_| f64::INFINITY)
             .into_iter()
             .collect();
         Self {
             index,
             budget,
+            ceiling: budget,
+            uploaded_bytes: 0,
+            tile_requests: 0,
+            tile_upload_bytes: 0,
             nodes: HashMap::new(),
             shown: BTreeSet::new(),
             target: roots.clone(),
@@ -191,6 +245,7 @@ impl RegionalStream {
             pixels: HashMap::new(),
             preparation: None,
             projected: false,
+            bounded: false,
             query_only: false,
             apply: false,
             blocked: None,
@@ -202,6 +257,7 @@ impl RegionalStream {
             wanted: Vec::new(),
             clock: 0,
             resident: 0,
+            combined: Arc::default(),
             release: Vec::new(),
             uploads: 0,
             last_error: None,
@@ -211,11 +267,31 @@ impl RegionalStream {
     pub(super) fn no_views(&self) -> bool {
         self.eyes.is_empty()
     }
+    // A region's horizon skirt can extend far into the next region. Split the
+    // edge of a shared presentation along the exact authored tile boundary.
+    fn clip(index: &RegionalIndex, key: TileKey, out: &mut Vec<TileKey>) {
+        let b = index.header.bounds;
+        let size = 1i64 << key.level;
+        let x = i64::from(key.x) * size;
+        let z = i64::from(key.z) * size;
+        let [a, c, u, v] = [b.min_tx, b.min_tz, b.max_tx, b.max_tz].map(i64::from);
+        if x >= u || x + size <= a || z >= v || z + size <= c {
+            return;
+        }
+        if x >= a && x + size <= u && z >= c && z + size <= v {
+            out.push(key);
+        } else {
+            for child in key.children(index.tiles[&key].children) {
+                Self::clip(index, child, out);
+            }
+        }
+    }
     fn select(
         index: &RegionalIndex,
         eye: [i64; 2],
         reach: u32,
         query_only: bool,
+        bounded: bool,
         scale: impl Fn(&RegionalTileRecord) -> f64,
     ) -> Vec<TileKey> {
         let header = &index.header;
@@ -238,7 +314,16 @@ impl RegionalStream {
                 )
             })
         };
-        select_regional_tiles(start, node, eye, reach, |key| scale(record(key).unwrap()))
+        let keys =
+            select_regional_tiles(start, node, eye, reach, |key| scale(record(key).unwrap()));
+        if !bounded {
+            return keys;
+        }
+        let mut out = Vec::new();
+        for key in keys {
+            Self::clip(index, key, &mut out);
+        }
+        out
     }
 
     /// How near the finest `tile` is to giving way, in blocks of travel.
@@ -281,6 +366,7 @@ impl RegionalStream {
                     eye,
                     reach,
                     self.query_only,
+                    self.bounded,
                     |tile| scale(tile) * multiplier,
                 ));
             }
@@ -377,14 +463,14 @@ impl RegionalStream {
 
     #[cfg(feature = "render")]
     pub(crate) fn reserve_array(&mut self, bytes: u64) -> Result<(), String> {
-        if bytes > self.budget.resident_bytes - self.resident {
+        if bytes > self.capacity().saturating_sub(self.resident) {
             return Err(format!(
                 "Regional texture array needs {} bytes, budget allows {} bytes",
                 u128::from(self.resident) + u128::from(bytes),
                 self.budget.resident_bytes
             ));
         }
-        self.resident += bytes;
+        self.charge(bytes);
         self.progressed = true;
         Ok(())
     }
@@ -430,7 +516,7 @@ impl RegionalStream {
         scale: impl Fn(&RegionalTileRecord) -> f64,
     ) {
         self.preparation = Some(
-            Self::select(&self.index, eye, reach, false, scale)
+            Self::select(&self.index, eye, reach, false, self.bounded, scale)
                 .into_iter()
                 .collect(),
         );
@@ -460,6 +546,8 @@ impl RegionalStream {
         for child in key.children(self.record(key).children) {
             if self.exceeds(child) {
                 out.extend(self.refinement(child));
+            } else if self.bounded {
+                Self::clip(&self.index, child, &mut out);
             } else {
                 out.push(child);
             }
@@ -589,6 +677,16 @@ impl RegionalStream {
         }
         // A newly admitted parent cannot also leave in the same presentation.
         let previous: Vec<_> = self.shown().collect();
+        if self.bounded {
+            for &key in &previous {
+                if !self.above.contains(&key)
+                    && !self.target.contains(&key)
+                    && self.ancestor(key, |p| self.target.contains(&p)).is_none()
+                {
+                    self.set_shown(key, false, step);
+                }
+            }
+        }
         for key in self.uncovered() {
             if self.is_ready(key) {
                 self.coarsen(key, step);
@@ -634,8 +732,8 @@ impl RegionalStream {
                 self.nodes.remove(&key);
             }
             Phase::Uploaded { resident, .. } => {
-                self.resident -= resident;
                 *phase = Phase::Evicted { resident };
+                self.free(resident);
             }
         }
         self.release.push(key);
@@ -722,7 +820,7 @@ impl RegionalStream {
         keep: &HashSet<TileKey>,
         behind: &[(bool, TileKey)],
     ) -> bool {
-        let mut limit = self.budget.resident_bytes;
+        let mut limit = self.capacity();
         if reserve {
             limit = Self::moving_limit(limit);
         }
@@ -748,7 +846,7 @@ impl RegionalStream {
             };
             // Entry and still frames can drain several tiles, but no individual
             // transfer may exceed the limit, even during a drain.
-            if resident > self.budget.upload_bytes {
+            if resident > self.ceiling.upload_bytes {
                 self.blocked = Some(Blocked::Upload(key, resident));
                 return;
             }
@@ -782,8 +880,10 @@ impl RegionalStream {
                     used: self.clock,
                 },
             );
-            self.resident += resident;
+            self.charge(resident);
             bytes += resident;
+            self.uploaded_bytes = bytes;
+            self.tile_upload_bytes += resident;
             self.uploads += 1;
             step.upload.push(key);
         }
@@ -901,7 +1001,10 @@ impl RegionalStream {
                     .saturating_sub(pending.request_bytes)
                     .saturating_sub(pending.staging_bytes);
             if (!queue_entry && pending.loading >= self.budget.requests)
-                || ((pending.loading > 0 || pending.staging_bytes > 0) && over)
+                || ((pending.loading > 0
+                    || pending.staging_bytes > 0
+                    || self.budget.request_bytes < self.ceiling.request_bytes)
+                    && over)
             {
                 break;
             }
@@ -919,6 +1022,7 @@ impl RegionalStream {
             pending.request_bytes += size;
             self.admissions += 1;
             self.age.remove(&key);
+            self.tile_requests += 1;
             step.request.push((key, ticket));
         }
         step.release = std::mem::take(&mut self.release);
@@ -994,12 +1098,13 @@ impl RegionalStream {
         if !self.make_room(bytes, true, &keep, &order[first..]) {
             return false;
         }
-        self.resident += bytes;
+        self.charge(bytes);
         true
     }
 
     /// Gives back what [`Self::hold`] took.
     pub fn free(&mut self, bytes: u64) {
+        self.combined.fetch_sub(bytes, Relaxed);
         self.resident -= bytes;
     }
 
@@ -1058,6 +1163,8 @@ impl RegionalStream {
             last_error: self.budget_error().or_else(|| self.last_error.clone()),
             resident_bytes: self.resident,
             uploads: self.uploads,
+            tile_requests: self.tile_requests,
+            tile_upload_bytes: self.tile_upload_bytes,
             ..self.tile_stats()
         }
     }

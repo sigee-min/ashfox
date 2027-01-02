@@ -174,14 +174,29 @@ pub(crate) fn move_actors(
     mut state: ResMut<AshfoxRegionalState>,
     mut stage: Stage,
 ) {
-    let Some(open) = state.open.as_mut().filter(|o| o.covers()) else {
-        return;
-    };
+    for (i, slot) in state.slots.iter_mut().enumerate() {
+        let Some(open) = slot.open.as_mut().filter(|o| o.covers()) else {
+            continue;
+        };
+        move_region(
+            open,
+            (i != 0).then_some(&slot.ground),
+            &mut commands,
+            &mut stage,
+        );
+    }
+}
+fn move_region(
+    open: &mut OpenWorld,
+    parked: Option<&AshfoxRegionalGround>,
+    commands: &mut Commands,
+    stage: &mut Stage,
+) {
     let step = stage.time.as_ref().map_or(0.0, |t| t.delta_secs_f64());
     open.picture.actors.seconds += step;
     let plan = stage.registry.as_ref().and_then(|r| r.get(&stage.look.key));
     let night = plan.is_some_and(|p| !p.daylight);
-    let everyone = where_now(open, &stage.ground, night);
+    let everyone = where_now(open, parked.unwrap_or(&stage.ground), night);
     let header = &open.index.header;
     let picture = &mut open.picture;
     let look = Dress {
@@ -221,7 +236,12 @@ pub(crate) fn move_actors(
             Who::Placed(_) => (now.turn * pivot.as_vec3()).as_dvec3(),
             Who::Flying(..) => DVec3::ZERO,
         };
-        let Some((cell, local, at)) = place(now.at - shift, stage.origin.config(), anchor) else {
+        let Some((cell, local, at)) = place(
+            now.at - shift,
+            (open.placement, header.block_meters),
+            stage.origin.config(),
+            anchor,
+        ) else {
             continue;
         };
         let mut actor = living.remove(&now.who).unwrap_or_else(|| {
@@ -246,7 +266,7 @@ pub(crate) fn move_actors(
                 crowd: Vec::new(),
             }
         });
-        let transform = at.with_rotation(now.turn);
+        let transform = at.with_rotation(at.rotation * now.turn);
         commands.entity(actor.root).insert((cell, local, transform));
         // Give the individual scene one metre of hysteresis as the eye moves.
         let close = eye.is_some_and(|eye| {
@@ -332,7 +352,7 @@ pub(crate) fn move_actors(
                         ashfox_bevy_look::layers::AshfoxLayerArrays,
                     )>();
             } else {
-                stage.shelter(&mut commands, &mut actor, now.shelter);
+                stage.shelter(commands, &mut actor, now.shelter);
                 actor.crowd.clear();
                 next.insert(now.who, actor);
                 continue;
@@ -382,7 +402,7 @@ pub(crate) fn move_actors(
             }
             let last = actor.frame.replace(frame).unwrap_or(frame);
             batch.draw(
-                &mut commands,
+                commands,
                 actor.root,
                 &mut actor.crowd,
                 [frame.to_bits(), last.to_bits(), cursor.paint_word()],
@@ -393,13 +413,13 @@ pub(crate) fn move_actors(
                     .anchor
                     .as_deref()
                     .map(|name| batch.anchor(&stage.upload, name, frame));
-                stage.pending.queue_crowd(&mut commands, cue, position);
+                stage.pending.queue_crowd(commands, cue, position);
             }
         }
         next.insert(now.who, actor);
     }
     for gone in living.into_values() {
-        gone.retire(&mut commands);
+        gone.retire(commands);
     }
     for batch in picture.actors.batches.values().flatten() {
         batch.commit(

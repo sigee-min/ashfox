@@ -36,14 +36,35 @@ pub(crate) fn bind_look(
     state: Res<AshfoxRegionalState>,
     look: Res<AshfoxRegionalLook>,
     registry: Option<ResMut<AshfoxLookRegistry>>,
-    mut planned: Local<Option<(String, AssetKey)>>,
+    mut planned: Local<Option<(u64, AssetKey)>>,
+    mut sky: Local<Option<(AssetKey, ashfox_bevy_look::LookManifestSection)>>,
 ) {
     let Some(mut registry) = registry else {
         return;
     };
-    let open = state
-        .generation()
-        .map(|of| (of.to_owned(), look.key.clone()));
+    // Query ownership can change without replacing the sky. Keep the last plan inputs
+    // when the original placement retires, until the presentation closes.
+    if state.slots.iter().all(|s| s.key().is_none()) {
+        *sky = None;
+    }
+    let owner = sky
+        .as_ref()
+        .and_then(|(key, _)| state.get(key))
+        .or_else(|| sky.is_none().then_some(&state.slots[0]));
+    if let Some(slot) = owner
+        && let Some(region) = &slot.open
+        && planned.as_ref().map(|p| p.0) != slot.serial()
+    {
+        *sky = Some((slot.key().unwrap().clone(), region.look.clone()));
+    }
+    let open = sky
+        .as_ref()
+        .and_then(|_| {
+            owner
+                .and_then(|s| s.serial())
+                .or_else(|| planned.as_ref().map(|p| p.0))
+        })
+        .map(|serial| (serial, look.key.clone()));
     if open == *planned && !look.is_changed() {
         return;
     }
@@ -52,7 +73,7 @@ pub(crate) fn bind_look(
     {
         registry.remove(old);
     }
-    if let (Some((_, key)), Some(scene)) = (&open, state.open.as_ref().map(|o| &o.look)) {
+    if let (Some((_, key)), Some((_, scene))) = (&open, sky.as_ref()) {
         let source = EnvironmentEnergySource::default();
         let plan = plan_world_time(
             key.clone(),

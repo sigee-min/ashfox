@@ -7,7 +7,7 @@
 
 use ashfox_bevy::{
     AshfoxAssetTracker, AshfoxGameManifest, AshfoxLookCamera, AshfoxLookSun, AshfoxPlugins,
-    AshfoxRegionalLook, AshfoxRegionalState, AshfoxRegionalWorld, AshfoxWorldPhase, AssetKey,
+    AshfoxRegionalLook, AshfoxRegionalState, AshfoxRegionalWorlds, AshfoxWorldPhase, AssetKey,
     CellLocalOffset, FloatingOriginObserver, GridCell,
 };
 use bevy::MinimalPlugins;
@@ -162,7 +162,7 @@ fn harbor() -> (SubApps, Handle<Image>, bevy::ecs::entity::Entity) {
         .resource::<Assets<AshfoxGameManifest>>()
         .get(&manifest)
         .and_then(|m| m.worlds.iter().next())
-        .map(|(id, entry)| AshfoxRegionalWorld::of(id.clone(), entry))
+        .map(|(id, entry)| AshfoxRegionalWorlds::of(id.clone(), entry))
         .expect("a world in manifest.json");
     #[cfg(feature = "audio")]
     world.insert_resource(ashfox_bevy::audio::AshfoxSounds::new(manifest));
@@ -353,7 +353,7 @@ fn actor_waits_for_the_root_across_cancellation() {
         assert!(!spawned(w));
         assert!(present());
         if cancel {
-            let request = w.remove_resource::<AshfoxRegionalWorld>().unwrap();
+            let request = w.remove_resource::<AshfoxRegionalWorlds>().unwrap();
             pump(&mut apps);
             assert!(!present());
             apps.main.world_mut().insert_resource(request);

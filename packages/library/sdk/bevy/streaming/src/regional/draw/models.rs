@@ -246,7 +246,7 @@ fn start(
     // Bevy can reuse an in-flight request by path even after its last handle was dropped.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let owner = NEXT.fetch_add(1, Ordering::Relaxed);
-    let path = format!("ashfox/regional/{}/{owner}-{name}.glb", source.generation);
+    let path = format!("ashfox/regional/{}/{owner}-{name}.glb", source.namespace);
     Model::Reading(IoTaskPool::get().spawn(read), path)
 }
 
@@ -700,7 +700,7 @@ pub(super) fn remember_switches(
     mut state: ResMut<AshfoxRegionalState>,
 ) {
     let state = &mut *state;
-    for open in state.open.iter_mut().chain(&mut state.next) {
+    for open in state.worlds_mut() {
         let switches = &mut open.picture.models.switches;
         let mut changed = HashSet::new();
         for (Exterior(id, serial), mut light) in &mut buildings {
@@ -838,7 +838,7 @@ pub(crate) fn raise_models(
     mut graphs: Option<ResMut<Assets<AnimationGraph>>>,
 ) {
     let state = &mut *state;
-    for open in state.open.iter_mut().chain(&mut state.next) {
+    for open in state.worlds_mut() {
         let serial = open.base.generation;
         let picture = &mut open.picture;
         // Tile replacements may share references with each other and with a room.
@@ -932,6 +932,7 @@ fn raise(
             super::clusters::Submission::Tile(tile),
             commands,
             resident.origin,
+            (open.placement, header.block_meters),
             assets,
             picture.arrays.as_ref(),
             !open.announced && open.stream.required(key),
@@ -961,7 +962,12 @@ fn raise(
                     {
                         let message = format!("exterior of {id}: {why}");
                         if picture.models.reported.insert(id) {
-                            commands.trigger(AshfoxTileFailed { key, message });
+                            commands.trigger(AshfoxTileFailed {
+                                placement: open.source.key.clone(),
+                                generation: open.base.generation,
+                                key,
+                                message,
+                            });
                         }
                     }
                     continue;

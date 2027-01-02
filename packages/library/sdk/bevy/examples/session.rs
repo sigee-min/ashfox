@@ -255,12 +255,13 @@ fn start(
         },
         AshfoxLookSun { key },
     ));
-    commands.insert_resource(AshfoxRegionalWorld {
+    commands.insert_resource(AshfoxRegionalWorlds::new(RegionalRequest {
+        placement: Default::default(),
         blocks: default(),
         key: AssetKey::new("harbor").unwrap(),
         current: "current.json".into(),
         sha256: None,
-    });
+    }));
     game.ui = server.load("ux/manifest.json");
 }
 fn main() {

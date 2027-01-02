@@ -27,6 +27,7 @@ pub(super) struct Primary<'w, 's> {
 
 pub(super) struct Aperture {
     view: RoomView,
+    placement: crate::regional::GridPlacement,
     offset: DVec3,
     meters: f64,
 }
@@ -54,7 +55,10 @@ impl Primary<'_, '_> {
         let offset = self.anchor.as_ref().map_or(DVec3::ZERO, |a| {
             a.cell.0.as_dvec3() * self.config.cell_size_m
         });
-        let eye = (offset + camera.translation().as_dvec3()) / meters;
+        let eye = open
+            .placement
+            .local(offset + camera.translation().as_dvec3(), meters)
+            / meters;
         if p.near_clip_plane.truncate() != Vec3::NEG_Z
             || f64::from(p.near_clip_plane.w.abs().max(p.near)) > meters / 8.
             || p.fov > 100f32.to_radians()
@@ -77,6 +81,7 @@ impl Primary<'_, '_> {
         let stats = self.state.stats()?;
         (stats.settled && stats.ready_for_view && stats.failed == 0).then_some(Aperture {
             view,
+            placement: open.placement,
             offset,
             meters,
         })
@@ -87,6 +92,8 @@ impl Aperture {
     fn sees(&self, transform: &GlobalTransform, bounds: &Aabb) -> bool {
         let center = self.offset + transform.transform_point(bounds.center.into()).as_dvec3();
         let radius = Vec3::from(transform.affine().matrix3.abs() * bounds.half_extents).as_dvec3();
+        let center = self.placement.local(center, self.meters);
+        let radius = self.placement.inverse(radius).abs();
         self.view.intersects(Bounds {
             min: ((center - radius) / self.meters).to_array(),
             max: ((center + radius) / self.meters).to_array(),
