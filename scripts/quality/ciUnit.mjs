@@ -29,6 +29,6 @@ if (import.meta.main) {
   await runUnit(
     id,
     [commands[id]],
-    { site: 9000, docs: 9000, oracle: 120000, products: 153825, voxel: 480000 }[id],
+    { site: 9000, docs: 9000, oracle: 120000, products: 180000, voxel: 480000 }[id],
   );
 }
