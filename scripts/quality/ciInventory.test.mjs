@@ -1,9 +1,10 @@
-import { globSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { needsSuites, affected, measuredTimes, shardUnits, spread } from './ciInventory.mjs';
+import { isTestedRun, NATIVE_STEP } from './ciInventory.mjs';
 import { isStandard, requirements } from './ciTiers.mjs';
 import discovery from '../tests/discovery.js';
 import groups from '../../apps/cli/tests/integration/captureGroups.json' with { type: 'json' };
@@ -149,6 +150,28 @@ assert.deepEqual(
   ),
   { weights: { 'apps/x.test.ts': 2 }, setupSeconds: { native: 540 } },
 );
+// A main push takes over a result only when nothing about it is in doubt.
+assert.ok(readFileSync('.github/workflows/ci.yml', 'utf8').includes('- name: ' + NATIVE_STEP));
+const run = { event: 'pull_request', conclusion: 'success', path: '.github/workflows/ci.yml' };
+Object.assign(run, { head_repository: { full_name: 'o/r' }, head_commit: { tree_id: 't' } });
+const step = { name: NATIVE_STEP, conclusion: 'success' };
+const job = { name: 'quality', conclusion: 'success', steps: [step] };
+const record = { run, behindBy: 0, jobs: [job] };
+const pushed = { repo: 'o/r', tree: 't', changed: ['apps/cli/x'], checks: ['quality'] };
+assert.equal(isTestedRun(record, pushed), true);
+for (const [changedRecord, changedPush] of [
+  [{ run: { ...run, event: 'push' } }],
+  [{ run: { ...run, conclusion: 'failure' } }],
+  [{ run: { ...run, path: '.github/workflows/nightly.yml' } }],
+  [{ run: { ...run, head_repository: { full_name: 'fork/r' } } }],
+  [{ run: { ...run, head_commit: { tree_id: 'other' } } }],
+  [{ behindBy: 1 }],
+  [{ jobs: [{ ...job, conclusion: 'skipped' }] }],
+  [{ jobs: [{ ...job, steps: [{ ...step, conclusion: 'skipped' }] }] }],
+  [{}, { checks: ['quality', 'static'] }],
+  [{}, { changed: ['.github/workflows/ci.yml'] }],
+])
+  assert.equal(isTestedRun({ ...record, ...changedRecord }, { ...pushed, ...changedPush }), false);
 try {
   verify('standard', 4);
   verify('nightly', 3);

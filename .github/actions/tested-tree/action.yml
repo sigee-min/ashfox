@@ -1,0 +1,22 @@
+name: Tested tree
+description: Record the green pull request run that tested the tree of this main push
+runs:
+  using: composite
+  steps:
+    - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        collect() {
+          set -o pipefail
+          local repo="repos/$GITHUB_REPOSITORY" tree run compare jobs
+          tree=$(git rev-parse "$GITHUB_SHA^{tree}") &&
+          run=$(gh api "$repo/actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=100" |
+            jq -ce --arg tree "$tree" 'first(.workflow_runs[] | select(.head_commit.tree_id == $tree))') &&
+          compare=$(gh api "$repo/compare/$ASHFOX_CI_BASE_SHA...$(jq -r .head_sha <<< "$run")") &&
+          jobs=$(gh api "$repo/actions/runs/$(jq -r .id <<< "$run")/jobs?per_page=100") &&
+          jq -n --argjson run "$run" --slurpfile compare <(echo "$compare") --slurpfile jobs <(echo "$jobs") \
+            '{run: $run, behindBy: $compare[0].behind_by, jobs: $jobs[0].jobs}' > "$RUNNER_TEMP/tested-run.json"
+        }
+        collect || { rm -f "$RUNNER_TEMP/tested-run.json"; echo 'No tested run recorded; the full suite runs.'; }
