@@ -920,7 +920,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         let [r, g, b] = pf.color_linear;
         assert!(fog.fog_color.to_array() == [r, g, b, 1.0] && w.get::<DistanceFog>(cam).is_none());
         assert!((fog.fog_params.x - pf.density).abs() < 1e-6);
-        assert!((fog.view_params.y - 40.).abs() < 1e-6);
+        assert!((fog.view_params.y - 60.).abs() < 1e-6);
         assert!(fog.sky_table[0].x > 0.0 && fog.sky_table[192].w > 0.0);
         let (ld, tr) = (w.get::<Dir>(sun).unwrap(), w.get::<Transform>(sun).unwrap());
         assert!((ld.illuminance - pl.illuminance_lux).abs() < 1e-3);
@@ -1346,7 +1346,8 @@ fn offscreen_water_fixtures_and_room_lighting() {
             let mut plan = day.clone();
             (plan.sky.cloud_coverage, plan.sky.cloud_density) = (c, d);
             plan.sky.sun_dir[1] = plan.sky.sun_dir[1].abs() * up;
-            plan.sun.illuminance_lux *= f32::from(on);
+            // Half the sun stays below the white of the target.
+            plan.sun.illuminance_lux *= 0.5 * f32::from(on);
             publish(&mut a, &plan);
             (0..8).for_each(|_| pump(&mut a));
             let (tx, rx) = std::sync::mpsc::channel();

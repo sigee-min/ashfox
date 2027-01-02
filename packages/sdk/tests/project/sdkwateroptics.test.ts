@@ -165,7 +165,7 @@ vec4 ashfoxTestWaveSurface() {
       poseStillOut: number[];
       under: [number, string, string][];
       aer: Record<string, unknown>;
-      cloudOpt: { p: number[][]; u: number[]; v: number[]; s: number[][] };
+      cloudOpt: { p: number[][]; sunShares: number[][][]; u: number[]; v: number[]; s: number[][] };
       cloudDetach: { states: unknown[]; px: number[][]; glErr: number; calls: number };
       glsl3Out: {
         linAces: number[];
@@ -427,11 +427,18 @@ vec4 ashfoxTestWaveSurface() {
         step({ cloudCoverage: 0.6, cloudContrast: 0 });
         step({ cloudContrast: 3 });
         step({ cloudCoverage: 0.9, cloudDensity: 0, cloudContrast: 1, aerial: ashAer });
+        // One dense deck whose baked field lets all, 156/255 and none of the direct sun through.
+        const sunShares = [255, 156, 0].map((level) => {
+          const cloudFieldTex = new THREE.DataTexture(new Uint8Array([level, level, level, 255]), 1, 1); cloudFieldTex.needsUpdate = true;
+          cw.update(0, { aerial: clearAer, cloudDensity: 1, cloudAltitude: 160, cloudFieldTex, cloudFieldWindow: new THREE.Vector4(0.3 * 160 / 0.85, -0.4 * 160 / 0.85, 0.001, 160), cloudFieldReady: 1 });
+          return [readMean(cwS, skyCam), readMean(cwS, bedCam)];
+        });
+        cw.update(0, { cloudFieldTex: null });
         const v: number[] = [];
         for (const e of [{ aerial: clearAer, cloudCoverage: 0.9, cloudDensity: 0, envMap: envTex }, { cloudDensity: 1 }, { cloudCoverage: 0.6, cloudDensity: 1, cloudContrast: 0, envMap: envTex2 }, { cloudContrast: 4 }]) { cw.update(0, e); v.push(cwM.material.uniforms.uEnvMapValidity.value); }
         const addBody = () => { const m = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, userData: { ashfoxWater: {} } })); cwR.add(m); cw.prepareCamera(cwS, bedCam); return [m.material.uniforms.uCloudCoverage.value, m.material.uniforms.uCloudDensity.value, m.material.uniforms.uCloudContrast.value]; };
         const s2 = addBody(); cw.update(0, { cloudDensity: 0, cloudContrast: 0 }); const s3 = addBody();
-        const cloudOpt = { p, u: cu, v, s: [s2, s3] };
+        const cloudOpt = { p, sunShares, u: cu, v, s: [s2, s3] };
         const cfTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); cfTex.needsUpdate = true;
         const cfTex2 = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); cfTex2.needsUpdate = true;
         const cfSun = new THREE.Vector3(0, 0.168, -0.986).normalize();
@@ -629,11 +636,18 @@ vec4 ashfoxTestWaveSurface() {
     const { p: cp, u: cu, v: cv, s: cs } = pixels.cloudOpt;
     const br = (x: number[]) => x[2]! / x[0]!;
     assert.deepEqual([cp[2], cp[3], cu], [cp[0], cp[1], [0.9, 0, 1]], 'dry zero-density = clear');
-    assert.ok(
-      luma(cp[4]!) < luma(cp[2]!) - 0.05 && br(cp[4]!) > br(cp[2]!),
-      `dense sky shadow cools water: ${JSON.stringify(cp)}`,
-    );
-    assert.ok(luma(cp[5]!) < luma(cp[3]!) - 0.01, 'dense bed');
+    // A cloud shadow takes its share of the direct sun in the water and leaves the sky light alone.
+    // Over a bed the focused light falls faster, so there only the order is exact.
+    const [open, shaded, dark] = pixels.cloudOpt.sunShares;
+    shaded![0]!.forEach((got, c) => {
+      const want = dark![0]![c]! + (open![0]![c]! - dark![0]![c]!) * (156 / 255);
+      assert.ok(Math.abs(got - want) < 1e-3, `sun share in water ${c}: ${got} vs ${want}`);
+    });
+    for (const [view, gap] of [0.05, 0.01].entries()) {
+      const [lit, part, none] = [open, shaded, dark].map((px) => luma(px![view]!));
+      assert.ok(none! < part! && part! < lit! && none! < lit! - gap, `${lit} > ${part} > ${none}`);
+    }
+    assert.ok(br(shaded![0]!) > br(open![0]!), 'cloud shadow cools water');
     assert.ok(luma(cp[8]!) < luma(cp[6]!) && luma(cp[9]!) < luma(cp[7]!), 'contrast');
     // With nearFade = 0 at 4.5 m, bedCam tests neutral ashfall reflection desaturation (no near cave fog).
     assert.ok(br(cp[10]!) < br(cp[2]!) * 0.9 && br(cp[11]!) < br(cp[3]!) * 0.95, 'ashfall');
