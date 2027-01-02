@@ -5,6 +5,7 @@ import { publishRegional } from '../../../asset-build/src/bundle/regional/publis
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { normalizeTerrain, sampleBaseTicks } from '../../src/compiler/world/regions';
 import { regionalTile } from '../../src/compiler/world/regional';
+import { FieldWork } from '../../src/compiler/world/regional/volume';
 import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { withDelivery } from '../support/regionalfaces';
@@ -32,7 +33,11 @@ const loseChild = (o: spec.RegionalOutput) => {
 };
 const truncate = (o: spec.RegionalOutput) =>
   o.kind === 'file' && o.path.startsWith('regions/') ? [{ ...o, bytes: o.bytes.subarray(1) }] : [o];
-type Fault = Partial<{ change: typeof truncate; diesAfter: number; cancelAfter: number }>;
+type Fault = Partial<{
+  change: typeof truncate;
+  diesAfter: number;
+  cancelAfter: number;
+}>;
 const CASES: readonly (readonly [string, RegExp, Fault])[] = [
   ['a missing child', /0\/0\/0 is missing|container range/, { change: loseChild }],
   ['a truncated file', /bytes/, { change: truncate }],
@@ -82,9 +87,10 @@ registerTest(
     assert.equal(presets(15).terrain.sources?.length, 15);
     assert.throws(() => presets(16), /"p9".*local limit of 16.*\(-8, -8\).*ground, p0, p1/);
     assert.equal(presets(16, true).terrain.sources?.length, 16);
-    const patches = Array.from({ length: 63 }, (_, i) => ({
-      x: (i % 8) * 8 + 8,
-      z: Math.floor(i / 8) * 8 + 8,
+    // Past the 64th declaration, on both sides of the signed tile edges.
+    const patches = Array.from({ length: 79 }, (_, i) => ({
+      x: (i % 8) * 8 - 32,
+      z: Math.floor(i / 8) * 8 - 40,
     }));
     const rows = patches.map(
       ({ x, z }, i) => `terrain p${i} { preset = k.coast; priority = 0;
@@ -92,8 +98,8 @@ registerTest(
     );
     const many = deliveryWorld(plain.replace('preview', rows.join(' ') + ' preview'), flat).plan;
     const t = normalizeTerrain(many.terrain);
-    for (let z = 0; z <= 66; z++)
-      for (let x = 0; x <= 66; x++) {
+    for (let z = -46; z <= 38; z++)
+      for (let x = -36; x <= 30; x++) {
         const inside = patches.filter(
           (p) => x >= p.x - 2 && x < p.x + 2 && z >= p.z - 2 && z < p.z + 2,
         );
@@ -101,6 +107,8 @@ registerTest(
       }
     const bank = (tx: number) => regionalTile(many, { tx, tz: 0 });
     assert.deepEqual([bank(0), bank(1)], [bank(1), bank(0)].reverse());
+    // A worker receives the plan as a structured clone.
+    assert.deepEqual(regionalTile(structuredClone(many), { tx: 0, tz: 0 }), bank(0));
     // The same terrains from two modules, with a volume and a channel axis, give the same tiles.
     const channel = `terrain p0 { preset = k.coast; priority = 0; size = (16m, 16m); frame = world;
       at = (8m, 0m, 8m); profile = canyon; axis_x = [-4b,0b]; axis_z = [-4b,4b]; width = [2b,2b];
@@ -167,9 +175,17 @@ registerTest(
         }
       }
       const t = normalizeTerrain(plan.terrain);
-      return Array.from({ length: 34 * 66 }, (_, i) =>
-        sampleBaseTicks((i % 66) - 33, Math.floor(i / 66) - 17, 3, t, []),
+      const heights = (work?: FieldWork) =>
+        Array.from({ length: 34 * 66 }, (_, i) =>
+          sampleBaseTicks((i % 66) - 33, Math.floor(i / 66) - 17, 3, t, [], 1, work),
+        );
+      const direct = heights();
+      // Work keeps the geology of eroded columns and answers the same.
+      assert.deepEqual(
+        heights(new FieldWork(plan.terrain, 2 ** 20, ({ budget }) => assert.fail(budget))),
+        direct,
       );
+      return direct;
     };
     const initial = section(0),
       settled = section(1);

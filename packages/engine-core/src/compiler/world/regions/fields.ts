@@ -2,6 +2,7 @@ import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import { nearestSection } from '../../../math/terrainMask';
 import { fbm2d, valueNoise2d } from '../../../math/noise';
 import type {
+  Geology,
   NormalizedTerrain,
   SourceGroup,
   TerrainSelection,
@@ -45,15 +46,6 @@ export const presetTicks = (
   terrain: NormalizedTerrain,
   step = 1,
 ) => substrate(x, z, seed, terrain, step).bedrock;
-
-interface Geology {
-  readonly bedrock: number;
-  readonly incision?: number;
-  readonly sediment: number;
-  readonly hardness: number;
-  readonly exposed: boolean;
-  readonly gap?: { readonly low: number; readonly high: number };
-}
 
 export const surface = (cell: Geology) => cell.bedrock + cell.sediment;
 
@@ -247,8 +239,37 @@ export function openGap(
 // One simultaneous step. Each edge reserves at most one quarter of its
 // donor's cover and one eighth of the excess drop. Even four incoming
 // transfers cannot overshoot the highest donor. The halo is one cell.
+// Erosion reads a column again as the neighbour of four others, and later passes read it again.
+// A few rows around the column are enough; a full cache starts over.
+const KEPT_CELLS = 2 ** 16;
+const CELL_BYTES = 128;
+export class GeologyCache {
+  private readonly sources = new Map<TerrainSource, Map<number, Geology>>();
+  private size = 0;
+  /** `hold` counts the kept bytes as scratch of the owning work; a negative count frees them. */
+  constructor(private readonly hold: (bytes: number) => void) {}
+  at(s: TerrainSource, x: number, z: number, seed: number) {
+    const key = x * 0x200000 + z;
+    let cell = this.sources.get(s)?.get(key);
+    if (cell) return cell;
+    if (this.size === KEPT_CELLS) this.clear();
+    this.hold(CELL_BYTES);
+    this.size++;
+    let cells = this.sources.get(s);
+    if (!cells) this.sources.set(s, (cells = new Map()));
+    cells.set(key, (cell = geology(s, x, z, seed)));
+    return cell;
+  }
+  clear() {
+    this.sources.clear();
+    this.hold(-this.size * CELL_BYTES);
+    this.size = 0;
+  }
+}
+
 function weather(s: TerrainSource, x: number, z: number, seed: number, work?: TerrainWork) {
-  const cell = geology(s, x, z, seed);
+  const at = (u: number, v: number) => work?.geology?.at(s, u, v, seed) ?? geology(s, u, v, seed);
+  const cell = s.profile.erosion ? at(x, z) : geology(s, x, z, seed);
   if (!s.profile.erosion && !cell.gap) return cell;
   const adjacent = [];
   let net = 0;
@@ -257,7 +278,7 @@ function weather(s: TerrainSource, x: number, z: number, seed: number, work?: Te
       v = z + dz;
     work?.charge(1);
     if (!influence(s, u, v, seed)) continue;
-    const other = geology(s, u, v, seed);
+    const other = at(u, v);
     if (cell.gap)
       adjacent.push({
         top: surface(other),

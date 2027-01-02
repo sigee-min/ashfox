@@ -18,8 +18,19 @@ export const WATER_OCEAN = 3;
 export type WaterKind =
   typeof WATER_NONE | typeof WATER_STREAM | typeof WATER_LAKE | typeof WATER_OCEAN;
 
+export interface Geology {
+  readonly bedrock: number;
+  readonly incision?: number;
+  readonly sediment: number;
+  readonly hardness: number;
+  readonly exposed: boolean;
+  readonly gap?: { readonly low: number; readonly high: number };
+}
+
 export interface TerrainWork {
   charge(steps: number, ticks?: number, bytes?: number, scratch?: number): void;
+  /** The kept geology of eroded columns. */
+  readonly geology?: { at(s: TerrainSource, x: number, z: number, seed: number): Geology };
 }
 
 export interface SignedTile {

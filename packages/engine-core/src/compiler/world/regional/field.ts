@@ -7,11 +7,10 @@ import {
   normalizeTerrain,
   type CatchmentSummary,
   type RegionTerrainSpec,
-  type SignedCell,
 } from '../regions';
 import type { TerrainSource } from '../regions/types';
 import { tileSampler } from '../regions/sampling';
-import { floodCuts, type WetRun } from '../regions/region';
+import { floodCuts, type CutColumn, type WetRun } from '../regions/region';
 import { column, projectTerrain, type FieldWork, type Stamp, type TerrainRow } from './volume';
 
 type Terrain = WorldBlockIntent<'terrain'>;
@@ -262,7 +261,7 @@ interface FieldOutput {
   floor: number;
   lift: number;
   water: Map<string, WetRun[]>;
-  cuts: SignedCell[];
+  cuts: CutColumn[];
 }
 
 function store(
@@ -284,7 +283,8 @@ function store(
   work.retain(row);
   rows.set(i, row);
   seedGap(cell, row, water, x, z);
-  if (ground !== undefined && ground < cell.height) cuts.push({ x, z });
+  const { height, kind, level, flow, root } = cell;
+  if (ground !== undefined && ground < height) cuts.push({ x, z, height, kind, level, flow, root });
 }
 
 export function terrainField(
@@ -300,7 +300,7 @@ export function terrainField(
   const { bins, intersections } = binVolumes(block, seed, side, work);
   const lift = block.datum + (block.at?.[1] ?? 0);
   const tiles = new Map<string, Map<number, TerrainRow>>();
-  const cuts: SignedCell[] = [];
+  const cuts: CutColumn[] = [];
   const water = new Map<string, WetRun[]>();
   const output = { work, floor, lift, water, cuts, top, tiles };
   const protectedRock = protection(bins.map);
@@ -316,7 +316,7 @@ export function terrainField(
     clipped: intersections > 0,
     water,
   };
-  if (cuts.length) floodCuts(summary, spec, projectTerrain(field, side)!, cuts, water);
+  if (cuts.length) floodCuts(summary, spec, projectTerrain(field, side)!, cuts, water, work);
   return field;
 }
 

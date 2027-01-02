@@ -588,12 +588,12 @@ const run = async (): Promise<void> => {
   assert.equal(error!.path, 'd.ashfox');
   assert.match(error!.message, /west.*missing/);
   const many = district('populate trees { in = base; use = k.light; count = 60000; }');
-  for (const n of [15, 16, 63, 64]) {
+  for (const n of [15, 16, 63, 64, 255, 256]) {
     const rows = Array.from(
       { length: n },
       (_, i) =>
         `terrain patch${n - i} { ${
-          i % 2
+          i % 2 || n > 64
             ? 'source = s.g2;'
             : `preset = k.surface; size = (4m,4m);
       at = (${(i % 8) * 8}m,0m,${Math.floor(i / 8) * 8}m); frame = world;`
@@ -601,11 +601,11 @@ const run = async (): Promise<void> => {
     );
     const input = modules.replace(/terrain g2 [^}]+}/, rows.join('\n'));
     const result = go(input, [P, A, withCap]);
-    if (n < 64) assert.equal(result.intent?.terrains.length, n + 1);
+    if (n < 256) assert.equal(result.intent?.terrains.length, n + 1);
     else {
       const [error] = result.diagnostics;
       assert.equal(error!.code, 'world.invalid-terrain');
-      assert.match(error!.message, /"patch1".*total.*64/);
+      assert.match(error!.message, /"patch1".*total.*256/);
       assert.equal(error!.span.start.offset, input.indexOf('terrain patch1 {'));
     }
   }
