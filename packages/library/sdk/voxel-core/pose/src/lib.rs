@@ -148,6 +148,20 @@ impl Rig {
         !self.patches.is_empty()
     }
 
+    /// Heap bytes of the expanded keys, counted once per channel that reads them.
+    pub fn sample_bytes(&self) -> usize {
+        self.clips
+            .iter()
+            .map(|c| {
+                let tracks = c.tracks.iter();
+                tracks
+                    .map(|t| size_of_val(&*t.times) + size_of_val(&*t.values))
+                    .sum::<usize>()
+                    + c.paint.iter().map(|p| size_of_val(&*p.2)).sum::<usize>()
+            })
+            .sum()
+    }
+
     /// Validate resolved joint frames and every used channel before publishing any clip.
     pub fn attach(&mut self, set: &Rig) -> Result<()> {
         // The exporter includes only rig joints in the motion skeleton. Component bones
