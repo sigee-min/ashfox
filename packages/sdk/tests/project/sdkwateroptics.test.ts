@@ -158,6 +158,7 @@ vec4 ashfoxTestWaveSurface() {
       snell: number[][];
       contact: number[];
       bent: [string, number[], number[]][];
+      edgeSweep: [string, number[]][];
       envValid: [number, number, number];
       poseWeather: number;
       underground: number;
@@ -403,6 +404,34 @@ vec4 ashfoxTestWaveSurface() {
           to2.dispose(); out.dispose(); still.dispose(); face.dispose();
           return [name, ...rows];
         });
+        // Calm water reflecting a high bank across all four viewport edges and one corner.
+        const W = 128, eScene = new THREE.Scene(), eCam = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+        const bedM = new THREE.Mesh(new THREE.PlaneGeometry(80, 80).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0 }));
+        const bankM = new THREE.Mesh(new THREE.BoxGeometry(30, 20, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+        bedM.position.y = -4; bankM.position.set(0, 10, -4); eScene.add(bedM, bankM);
+        const eFace = new THREE.PlaneGeometry(80, 80, 4, 4).rotateX(-Math.PI / 2); shore(eFace, 5);
+        eFace.setAttribute('_water_depth', new THREE.Float32BufferAttribute(new Float32Array(eFace.attributes.position.count).fill(256), 1));
+        const ePane = new THREE.Mesh(eFace), eMat = createAshfoxWaterMaterial(new Set([ePane])), ev = eMat.uniforms;
+        ePane.material = eMat; ev.uBodyMotion.value[0].z = 0; ev.uBodyWaves.value[0].set(0, 0, 0, 0);
+        ev.uHasSceneDepth.value = 1; ev.uHasExternalSsr.value = 1; ev.uSsrWeight.value = 1; ev.uResolution.value.set(W, W);
+        for (const k of ['uSunColor', 'uSkyColor', 'uHorizonColor', 'uSkyIrradiance']) ev[k].value.set(0, 0, 0);
+        const rtS = new THREE.WebGLRenderTarget(W, W, { type: THREE.FloatType, depthTexture: new THREE.DepthTexture(W, W, THREE.FloatType) });
+        const outRt = new THREE.WebGLRenderTarget(W, W, { type: THREE.FloatType }), ePx = new Float32Array(W * W * 4);
+        ev.uSceneColorMap.value = rtS.texture; ev.uSceneDepthMap.value = rtS.depthTexture;
+        const edgeSweep = [['top', 0], ['bottom', Math.PI], ['left', -Math.PI / 2], ['right', Math.PI / 2], ['corner', Math.PI / 4]].map(([name, roll]: any) => {
+          eCam.position.set(0, 1.5, 6); eCam.lookAt(0, 0.5, 0); eCam.rotateZ(roll); eCam.updateMatrixWorld();
+          eScene.remove(ePane); renderer.setRenderTarget(rtS); renderer.render(eScene, eCam);
+          ev.uSceneProjection.value.copy(eCam.projectionMatrix); ev.uSceneProjectionInverse.value.copy(eCam.projectionMatrixInverse);
+          eScene.add(ePane); renderer.setRenderTarget(outRt); renderer.render(eScene, eCam); renderer.readRenderTargetPixels(outRt, 0, 0, W, W, ePx);
+          const sc = Math.max(Math.abs(Math.sin(roll)), Math.abs(Math.cos(roll)));
+          return [name, Array.from({ length: 56 }, (_, k) => {
+            const x = Math.max(0, Math.min(W - 1, Math.round(W / 2 - (Math.sin(roll) / sc) * (k + 6))));
+            const y = Math.max(0, Math.min(W - 1, Math.round(W / 2 - (Math.cos(roll) / sc) * (k + 6))));
+            const i = (y * W + x) * 4;
+            return +(0.2126 * ePx[i]! + 0.7152 * ePx[i + 1]! + 0.0722 * ePx[i + 2]!).toFixed(4);
+          })];
+        });
+        rtS.dispose(); outRt.dispose(); eMat.dispose(); eFace.dispose(); bedM.geometry.dispose(); bankM.geometry.dispose();
         // Clear -> overcast -> clear stale env-map validity.
         const envTex = new THREE.DataTexture(new Uint8Array([40, 90, 240, 255]), 1, 1);
         envTex.mapping = THREE.EquirectangularReflectionMapping; envTex.needsUpdate = true;
@@ -601,7 +630,7 @@ vec4 ashfoxTestWaveSurface() {
         bed.geometry.dispose(); (bed.material as THREE.Material).dispose(); post.geometry.dispose(); (post.material as THREE.Material).dispose();
         for (const v of oVariants.values()) v.dispose(); oGeo.dispose();
         rt.dispose(); mat.dispose(); geo.dispose(); renderer.dispose();
-        return { underground, poseCellar, day, night, clearMiss, ash, ashReplay, glint, ssrDepth, foreground, snell, contact, bent, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, under, aer, cloudOpt, cloudDetach, glsl3Out };
+        return { underground, poseCellar, day, night, clearMiss, ash, ashReplay, glint, ssrDepth, foreground, snell, contact, bent, edgeSweep, envValid: [vClear1, vOvercast, vClear2], poseWeather, poseParentIn, poseDirectIn, poseStillIn, poseParentOut, poseStillOut, under, aer, cloudOpt, cloudDetach, glsl3Out };
       }
     `,
       await regionalFixture(),
@@ -641,6 +670,16 @@ vec4 ashfoxTestWaveSurface() {
         `jump to ${at}`,
       );
     });
+    for (const [name, line] of pixels.edgeSweep) {
+      const z = line.findIndex((v) => v < 0.002);
+      const pre = z >= 8 ? line[z - 8]! : 0;
+      const maxDrop =
+        z >= 8 ? Math.max(...line.slice(z - 7, z + 1).map((v, i) => line[z - 8 + i]! - v)) : 1;
+      assert.ok(
+        z >= 10 && pre > 0.02 && line.at(-1)! < 0.002 && maxDrop < pre * 0.45,
+        `reflection edge ${name}: z=${z} pre=${pre} tail=${line.at(-1)} maxDrop=${maxDrop} line=${line.join(',')}`,
+      );
+    }
     const [tirA, tirB, skyA, skyB] = pixels.snell;
     assert.deepEqual(tirA, tirB, 'sky cannot enter a totally reflected ray');
     assert.notDeepEqual(skyA, skyB, 'sky enters the Snell window');

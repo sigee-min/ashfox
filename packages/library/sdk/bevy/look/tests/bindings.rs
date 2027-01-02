@@ -1543,6 +1543,59 @@ fn offscreen_water_fixtures_and_room_lighting() {
         });
     }
 
+    // Calm water reflecting a high bank across all four viewport edges and one corner.
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, PI};
+    let w = a.world_mut();
+    let sq = Image::new_target_texture(128, 128, TextureFormat::Rgba8UnormSrgb, None);
+    let sq: Handle<Image> = w.add_asset(sq);
+    let flat = Mesh::from(Plane3d::new(Vec3::Y, Vec2::splat(40.)));
+    let n = flat.count_vertices();
+    let wat = flat
+        .clone()
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0., 0.]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[256., 0., 0., 0.]; n]);
+    let mut still = Ext::material(default(), default());
+    still.extension.params.sun_color = default();
+    let unlit = |c: LinearRgba| StandardMaterial { base_color: c.into(), unlit: true, ..default() };
+    let (m0, m1, m2) = (w.add_asset(flat), w.add_asset(Cuboid::new(30., 20., 1.)), w.add_asset(wat));
+    let (k0, k1, k2): (Handle<StandardMaterial>, Handle<StandardMaterial>, Handle<Water>) = (
+        w.add_asset(unlit(LinearRgba::BLACK)),
+        w.add_asset(unlit(LinearRgba::WHITE)),
+        w.add_asset(still),
+    );
+    let lens = PerspectiveProjection { fov: FRAC_PI_3, aspect_ratio: 1., ..default() };
+    let cam = (w.get::<Camera3d>(eye).unwrap().clone(), DepthPrepass, Sst::default(), Msaa::Off);
+    let cam_e = w.spawn((cam, RenderTarget::from(sq.clone()), Tonemapping::None, Projection::Perspective(lens))).id();
+    let at_x = |y, z| Transform::from_xyz(2000., y, z);
+    let stage = [
+        cam_e,
+        w.spawn((Mesh3d(m0), MeshMaterial3d(k0), at_x(-4., 0.))).id(),
+        w.spawn((Mesh3d(m1), MeshMaterial3d(k1), at_x(10., -4.))).id(),
+        w.spawn((Mesh3d(m2), MeshMaterial3d(k2), at_x(0., 0.))).id(),
+    ];
+    for (name, roll) in [("top", 0.0_f32), ("bottom", PI), ("left", -FRAC_PI_2), ("right", FRAC_PI_2), ("corner", FRAC_PI_4)] {
+        let pose = at_x(1.5, 6.).looking_at(Vec3::new(2000., 0.5, 0.), Vec3::Y) * Transform::from_rotation(Quat::from_rotation_z(roll));
+        a.world_mut().entity_mut(cam_e).insert(pose);
+        (0..8).for_each(|_| pump(&mut a));
+        let (tx, rx) = std::sync::mpsc::channel();
+        a.world_mut().spawn(Screenshot::image(sq.clone())).observe(move |s: On<ScreenshotCaptured>| {
+            let sc = roll.sin().abs().max(roll.cos().abs());
+            let line: Vec<f32> = (0..56).map(|k| {
+                let x = (64. - (roll.sin() / sc) * (k + 6) as f32).round().clamp(0., 127.) as u32;
+                let y = (64. + (roll.cos() / sc) * (k + 6) as f32).round().clamp(0., 127.) as u32;
+                let c = s.image.get_color_at(x, y).unwrap().to_linear();
+                0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue
+            }).collect();
+            let _ = tx.send(line);
+        });
+        let line = (0..8).map(|_| pump(&mut a)).find_map(|_| rx.try_recv().ok()).unwrap();
+        let z = line.iter().position(|&v| v < 0.002).unwrap_or(0);
+        let pre = if z >= 8 { line[z - 8] } else { 0. };
+        let drop = if z >= 8 { line[z - 8..=z].windows(2).map(|w| w[0] - w[1]).fold(0.0_f32, f32::max) } else { 1. };
+        assert!(z >= 10 && pre > 0.02 && *line.last().unwrap() < 0.002 && drop < pre * 0.45, "{name}: z={z} pre={pre:.4} drop={drop:.4}");
+    }
+    stage.into_iter().for_each(|id| { a.world_mut().despawn(id); });
+
     // Both the texel and tint exceed the cutoff, but their product leaves the bed visible.
     use bevy::render::render_resource::{Extent3d, TextureDimension};
     let w = a.world_mut();
