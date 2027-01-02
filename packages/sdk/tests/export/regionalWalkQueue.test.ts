@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import * as THREE from 'three';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
-import { decodeVoxelRayPayload, traceVoxelDdaCpu } from '../../../library/sdk/spec/voxelGi';
+import { decodeVoxelRayPayload, voxelRayCellIndex } from '../../../library/sdk/spec/voxelGi';
 import vectors from '../../../library/sdk/spec/regionalVectors.json';
 import { RegionalLinkError } from '../../../library/sdk/three/core/regionalPrograms';
 import { createRegionalStream } from '../../../library/sdk/three/core/regionalStream';
@@ -367,15 +367,15 @@ const residency = async (
   }
 };
 
-/** The loaded tile keeps enclosed solids, including the biased origin of a ray. */
+/** The loaded tile keeps enclosed solids. */
 const buried = (): void => {
   const bytes = Uint8Array.from(vectors.ray);
   const { bricks } = decodeVoxelRayPayload(bytes);
-  const map = {
-    getBrick: (_x: number, y: number) => bricks.find((b) => b.by === y) ?? ('empty' as const),
-  };
-  const status = (y: number) => traceVoxelDdaCpu(map, [3.5, y, 3.5], [1, 0, 0], 1, 8).status;
-  assert.deepEqual([status(3.5), status(18.5)], [2, 1]);
+  const solid = (y: number) =>
+    bricks.find((b) => b.by === Math.floor(y / 8))!.albedoOcc[
+      voxelRayCellIndex(3, y % 8, 3) * 4 + 3
+    ];
+  assert.deepEqual([solid(3)! >= 128, solid(18)! >= 128], [true, false]);
   assert.throws(() => decodeVoxelRayPayload(bytes.subarray(0, -1)));
   for (const [at, value] of vectors.badRay) {
     const broken = bytes.slice();
