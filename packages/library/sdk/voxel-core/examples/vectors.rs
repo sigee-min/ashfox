@@ -1255,6 +1255,9 @@ fn main() -> Result<(), Error> {
                 bytes: total,
                 ..limits
             });
+            #[cfg(target_arch = "wasm32")]
+            let pair = [open(pool.clone()), open(pool.clone())];
+            #[cfg(not(target_arch = "wasm32"))]
             let pair = std::thread::scope(|scope| {
                 let other = scope.spawn(|| open(pool.clone()));
                 [open(pool.clone()), other.join().unwrap()]
