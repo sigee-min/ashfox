@@ -310,6 +310,8 @@ pub struct Instance<'a> {
     pub root: Frame,
     /// World frames sampled at this step.
     pub poses: BTreeMap<String, Frame>,
+    /// Its boxes alone stop a moving body: it has no cells, and no host moves it.
+    pub solid: bool,
     placement: Option<super::RegionalPlacement>,
 }
 impl<'a> Instance<'a> {
@@ -320,6 +322,7 @@ impl<'a> Instance<'a> {
             body,
             root,
             poses: BTreeMap::new(),
+            solid: false,
             placement: None,
         }
     }
@@ -641,17 +644,19 @@ pub fn spatial_leaf<'a>(
     for neighbour in spatial_owners(tile, header) {
         for placement in placements(&neighbour.chunk_key(&revision.world))? {
             let index = placement.archetype;
+            let archetype = header.archetypes.get(index)?;
             let anchor = Frame::yaw(
                 V::new(placement.x, f64::from(placement.y) * 0.5, placement.z) * meters,
                 90. * f64::from(placement.turn),
             );
-            let [x, z] = header.archetypes.get(index)?.pivot;
+            let [x, z] = archetype.pivot;
             let root = Frame {
                 pos: anchor.point(V::new(-x, 0., -z) * meters).into(),
                 ..anchor
             };
             let mut item = Instance::new(placement.id.clone(), body_of(index)?, root);
-            if header.archetypes[index]
+            item.solid = archetype.voxels.is_none() && archetype.behaviour.is_none();
+            if archetype
                 .interior
                 .as_ref()
                 .is_some_and(|i| !i.rooms.is_empty())
