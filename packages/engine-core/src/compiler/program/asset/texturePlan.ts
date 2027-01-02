@@ -368,6 +368,7 @@ const materializeSurface = (
       backgroundAlpha: prepared.backgroundAlpha,
       canvasDetails: composed.details,
       alphaMasks: composed.masks,
+      used: composed.used,
       ...paintChannels(prepared.palette),
     });
     const { byteLength, contentHash } = encodeCanonicalPngSummary(

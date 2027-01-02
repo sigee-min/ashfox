@@ -91,6 +91,30 @@ const validateAlphaMask = (
   if (!mask) return;
   expectString(mask.id, `${mp}.id`, ctx);
   expectString(mask.bits, `${mp}.bits`, ctx);
+  validateArea(mask, mp, tw, th, ctx);
+};
+
+const validateUsedArea = (
+  entry: unknown,
+  mp: string,
+  tw: unknown,
+  th: unknown,
+  ctx: ContractContext,
+): void => {
+  const area = closedRecord(entry, mp, ['x', 'y', 'width', 'height'], ['bits'], ctx);
+  if (!area) return;
+  if (hasOwn(area, 'bits')) expectString(area.bits, `${mp}.bits`, ctx);
+  validateArea(area, mp, tw, th, ctx);
+};
+
+/** A rectangle inside the texture, and any bits that fill it. */
+const validateArea = (
+  mask: Readonly<Record<string, unknown>>,
+  mp: string,
+  tw: unknown,
+  th: unknown,
+  ctx: ContractContext,
+): void => {
   for (const k of ['x', 'y', 'width', 'height'] as const) {
     expectFiniteNumber(mask[k], `${mp}.${k}`, ctx);
     if (typeof mask[k] === 'number' && !Number.isSafeInteger(mask[k]))
@@ -155,7 +179,7 @@ const validateTextureRaster = (
     value,
     path,
     ['background', 'backgroundAlpha', 'canvasDetails'],
-    ['alphaMode', 'alphaMasks', 'channels'],
+    ['alphaMode', 'alphaMasks', 'used', 'channels'],
     context,
   );
   if (!record) return;
@@ -185,6 +209,10 @@ const validateTextureRaster = (
   if (hasOwn(record, 'channels'))
     validateRecordMap(record.channels, `${path}.channels`, context, (tones, at) =>
       validateChannelTones(tones, at, context),
+    );
+  if (hasOwn(record, 'used'))
+    expectArray(record.used, `${path}.used`, context)?.forEach((entry, i) =>
+      validateUsedArea(entry, `${path}.used[${i}]`, textureWidth, textureHeight, context),
     );
   if (!hasOwn(record, 'alphaMasks')) return;
   expectArray(record.alphaMasks, `${path}.alphaMasks`, context)?.forEach((entry, i) =>

@@ -8,12 +8,12 @@ to one texel per axis and phase zero.
 
 ## Contract and implementation
 
-| Scope                   | Declaration                        | Requirement                                                               |
-| ----------------------- | ---------------------------------- | ------------------------------------------------------------------------- |
+| Scope                              | Declaration                                  | Requirement                                                     |
+| ---------------------------------- | -------------------------------------------- | --------------------------------------------------------------- |
 | `resource Skin : surface_contract` | `chart name { layout = box; coverage = …; }` | Optional `size`; omitted sizes are inferred from bound geometry |
-| Contract                | `material = opaque;`               | `opaque`, `cutout` or `double`                                            |
-| `surface red: Skin`     | `material = opaque;`               | Must implement the contract's material                                    |
-| Surface                 | `texture atlas { … }`              | One explicit texture recipe                                               |
+| Contract                           | `material = opaque;`                         | `opaque`, `cutout` or `double`                                  |
+| `surface red: Skin`                | `material = opaque;`                         | Must implement the contract's material                          |
+| Surface                            | `texture atlas { … }`                        | One explicit texture recipe                                     |
 
 Use a concrete [complete model surface](model.md#complete-source) as a starting
 point. Widths, heights and origins can consume [design values](values.md).
@@ -22,20 +22,20 @@ bound; matching spelling alone does not make distinct contracts equal.
 
 ## Texture recipe fields
 
-| Statement                                                                                                                                                   | Meaning                                                                                                                                                                                                                                                                       |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `atlas = (16px, 8px);`                                                                                                                                      | Optional texture dimensions in whole texels, from 1 to 4,096 per axis. Omit for deterministic auto-packing.                                                                                                                                                                   |
-| `density = 2;`                                                                                                                                              | Optional atlas PPU multiplier (`1`, `2`, or `4`; defaults to `1`, `2` recommended for `creature`/`prop`)                                                                                                                                                                      |
-| `render_mode = emissive;`                                                                                                                                   | Optional surface shading (`default` or `emissive` for glowing solids that still reflect light)                                                                                                                                                                                 |
-| `emission_only = 12;` | Use in place of `render_mode` for flames. Three.js and Bevy multiply the linear RGB texel by this positive integer before tone mapping, without reflected light. When the fixture is off, these faces disappear from color, depth and shadows. Lamp power stays unchanged. |
-| `background = shade;`                                                                                                                                       | Palette role used outside charts                                                                                                                                                                                                                                              |
-| `background_alpha = 255;`                                                                                                                                   | Integer alpha in `[0,255]`                                                                                                                                                                                                                                                    |
-| `palette { shade = #2e2420; coat = ramp(#c94f2a, ramps.warm); }` | Use a single colour, a three-stop tuple or an imported OKLCH profile. The middle stop preserves the base colour. `import "std/core/palette/ramps" as ramps;` |
-| `chart body { layout = box; fill = coat; }`                                                                                                                           | Chart recipe; omit `at` to auto-pack, optionally set `grain` to a [grain resource](#grain-resources) or `none` |
+| Statement                                                                                                                                                             | Meaning                                                                                                                                                                                                                                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `atlas = (16px, 8px);`                                                                                                                                                | Optional texture dimensions in whole texels, from 1 to 4,096 per axis. Omit for deterministic auto-packing.                                                                                                                                                                   |
+| `density = 2;`                                                                                                                                                        | Optional atlas PPU multiplier (`1`, `2`, or `4`; defaults to `1`, `2` recommended for `creature`/`prop`)                                                                                                                                                                      |
+| `render_mode = emissive;`                                                                                                                                             | Optional surface shading (`default` or `emissive` for glowing solids that still reflect light)                                                                                                                                                                                |
+| `emission_only = 12;`                                                                                                                                                 | Use in place of `render_mode` for flames. Three.js and Bevy multiply the linear RGB texel by this positive integer before tone mapping, without reflected light. When the fixture is off, these faces disappear from color, depth and shadows. Lamp power stays unchanged.    |
+| `background = shade;`                                                                                                                                                 | Palette role of the ground; where charts are packed, ground colour repeats the nearest used pixel                                                                                                                                                                             |
+| `background_alpha = 255;`                                                                                                                                             | Integer alpha in `[0,255]`                                                                                                                                                                                                                                                    |
+| `palette { shade = #2e2420; coat = ramp(#c94f2a, ramps.warm); }`                                                                                                      | Use a single colour, a three-stop tuple or an imported OKLCH profile. The middle stop preserves the base colour. `import "std/core/palette/ramps" as ramps;`                                                                                                                  |
+| `chart body { layout = box; fill = coat; }`                                                                                                                           | Chart recipe; omit `at` to auto-pack, optionally set `grain` to a [grain resource](#grain-resources) or `none`                                                                                                                                                                |
 | `material opaque { roughness = 0.72; metallic = 0.15; }` / `chart body { layout = box; fill = coat; roughness = 0.25; metallic = 0.92; roughness_variation = 0.08; }` | Optional PBR parameters: `roughness` (`0..1`, default `0.88`), `metallic` (`0..1`, default `0.0`), `roughness_variation` (`0..0.3`). Uniform surfaces emit scalar glTF factors only; mixed PBR synthesizes one shared MetallicRoughness+AO PNG per atlas (0 extra draw calls) |
-| `grain grains.clustered { seed = 23; }`                                                                                                                     | Optional texture-level default grain: a resource or `none` (`seed` optional; `none` when omitted) |
-| `tone voxel\|painterly;`                                                                                                                                    | Optional shading mode for `render_mode = emissive` textures (`voxel` directional flat tones or `painterly` gentle form-following contour gradient); lit textures ignore it because the engine shades each face from its normal                                          |
-| `stamp eye { size = (2px, 2px); rect shade { at = (0px, 0px); size = (2px, 1px); fill = shade; } dot shade_2 { at = (0px, 1px); fill = shade; } }` | Reusable layered stamp                                                                                                                                                                                                                                                        |
+| `grain grains.clustered { seed = 23; }`                                                                                                                               | Optional texture-level default grain: a resource or `none` (`seed` optional; `none` when omitted)                                                                                                                                                                             |
+| `tone voxel\|painterly;`                                                                                                                                              | Optional shading mode for `render_mode = emissive` textures (`voxel` directional flat tones or `painterly` gentle form-following contour gradient); lit textures ignore it because the engine shades each face from its normal                                                |
+| `stamp eye { size = (2px, 2px); rect shade { at = (0px, 0px); size = (2px, 1px); fill = shade; } dot shade_2 { at = (0px, 1px); fill = shade; } }`                    | Reusable layered stamp                                                                                                                                                                                                                                                        |
 
 In a `surface_texture` or `leaf_cluster`, use `profile = ramps.cool; ramp = [#88aabb];` for three stops. Reference a local `ramp_profile` by name or qualify it with its import alias.
 
@@ -73,13 +73,13 @@ module finishes {
 }
 ```
 
-| Part | Fields |
-| --- | --- |
-| `tone cluster` | `cell` and `mid_cell`, `vec3` of 1–64 texels; `mid_cell` sizes the patches on middle-tone texels |
-| `tone blur` | `radius` (`vec3` of 0–2 texels), `salt`, `cut` (0–1); a longer axis streaks the noise along it |
-| `tone bands` | `cell` (`vec3` of 1–64 texels), `salt`, `cut` (0–0.5), optional `checker`; unequal axes give direction |
+| Part                                        | Fields                                                                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `tone cluster`                              | `cell` and `mid_cell`, `vec3` of 1–64 texels; `mid_cell` sizes the patches on middle-tone texels                                |
+| `tone blur`                                 | `radius` (`vec3` of 0–2 texels), `salt`, `cut` (0–1); a longer axis streaks the noise along it                                  |
+| `tone bands`                                | `cell` (`vec3` of 1–64 texels), `salt`, `cut` (0–0.5), optional `checker`; unequal axes give direction                          |
 | `relief fbm`, `voronoi`, `strata`, `fibers` | optional `scale` (1–64, default 1) and `axis` (`u`, `v` or `both`, default `u`). Only `fbm` accepts `octaves` (1–4, default 3). |
-| `normal_strength` | 0–1, default 0; a chart or material value overrides it |
+| `normal_strength`                           | 0–1, default 0; a chart or material value overrides it                                                                          |
 
 Each part is optional and `salt` picks the noise stream. Without a tone no ramp step
 changes. Without a relief, `roughness_variation` samples `fbm` at scale 3 with 2
@@ -206,31 +206,31 @@ material opaque {
 
 <!-- ashfox:effects:start -->
 
-| Slot | Control | Range | Neutral | Unit |
-| --- | --- | --- | --- | --- |
-| `dissolve` | `threshold` | 0–1 | 0 | ratio |
-| `dissolve` | `edge_width` | 0–1 | 0 | ratio |
-| `dissolve` | `red` | 0–1 | 0 | linear |
-| `dissolve` | `green` | 0–1 | 0 | linear |
-| `dissolve` | `blue` | 0–1 | 0 | linear |
-| `dissolve` | `mask` | 0–2 | 0 | 0 noise, 1 alpha, 2 linear luminance |
-| `hit_flash` | `red` | 0–1 | 0 | linear |
-| `hit_flash` | `green` | 0–1 | 0 | linear |
-| `hit_flash` | `blue` | 0–1 | 0 | linear |
-| `hit_flash` | `mix` | 0–1 | 0 | ratio |
-| `outline` | `width` | 0–16 | 0 | screen px |
-| `outline` | `red` | 0–1 | 0 | linear |
-| `outline` | `green` | 0–1 | 0 | linear |
-| `outline` | `blue` | 0–1 | 0 | linear |
-| `fresnel` | `exponent` | 0–64 | 0 | power (0 off) |
-| `fresnel` | `red` | 0–1 | 0 | linear |
-| `fresnel` | `green` | 0–1 | 0 | linear |
-| `fresnel` | `blue` | 0–1 | 0 | linear |
-| `uv_scroll` | `u` | -64–64 | 0 | tiles/s |
-| `uv_scroll` | `v` | -64–64 | 0 | tiles/s |
-| `emissive_pulse` | `intensity` | 0–64 | 0 | linear gain |
-| `emissive_pulse` | `frequency` | 0–64 | 0 | Hz |
-| `emissive_pulse` | `phase` | 0–1 | 0 | cycles |
+| Slot             | Control      | Range  | Neutral | Unit                                 |
+| ---------------- | ------------ | ------ | ------- | ------------------------------------ |
+| `dissolve`       | `threshold`  | 0–1    | 0       | ratio                                |
+| `dissolve`       | `edge_width` | 0–1    | 0       | ratio                                |
+| `dissolve`       | `red`        | 0–1    | 0       | linear                               |
+| `dissolve`       | `green`      | 0–1    | 0       | linear                               |
+| `dissolve`       | `blue`       | 0–1    | 0       | linear                               |
+| `dissolve`       | `mask`       | 0–2    | 0       | 0 noise, 1 alpha, 2 linear luminance |
+| `hit_flash`      | `red`        | 0–1    | 0       | linear                               |
+| `hit_flash`      | `green`      | 0–1    | 0       | linear                               |
+| `hit_flash`      | `blue`       | 0–1    | 0       | linear                               |
+| `hit_flash`      | `mix`        | 0–1    | 0       | ratio                                |
+| `outline`        | `width`      | 0–16   | 0       | screen px                            |
+| `outline`        | `red`        | 0–1    | 0       | linear                               |
+| `outline`        | `green`      | 0–1    | 0       | linear                               |
+| `outline`        | `blue`       | 0–1    | 0       | linear                               |
+| `fresnel`        | `exponent`   | 0–64   | 0       | power (0 off)                        |
+| `fresnel`        | `red`        | 0–1    | 0       | linear                               |
+| `fresnel`        | `green`      | 0–1    | 0       | linear                               |
+| `fresnel`        | `blue`       | 0–1    | 0       | linear                               |
+| `uv_scroll`      | `u`          | -64–64 | 0       | tiles/s                              |
+| `uv_scroll`      | `v`          | -64–64 | 0       | tiles/s                              |
+| `emissive_pulse` | `intensity`  | 0–64   | 0       | linear gain                          |
+| `emissive_pulse` | `frequency`  | 0–64   | 0       | Hz                                   |
+| `emissive_pulse` | `phase`      | 0–1    | 0       | cycles                               |
 
 <!-- ashfox:effects:end -->
 

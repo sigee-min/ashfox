@@ -1,3 +1,5 @@
+import { fillUnused } from './procedural/cutout';
+import type { TextureUsedArea } from '../model/texture';
 import { clamp01, clampByte } from '@ashfox/internal-contracts';
 import { publishReadonly } from '../readonlyBuffer';
 import type { TexturePbrMapRaster } from '../model/texture';
@@ -103,6 +105,7 @@ export const synthesizeNormalMapRgba = (
   height: number,
   heights: Float32Array,
   regions: readonly NormalRegionBounds[],
+  used: readonly TextureUsedArea[] = [],
 ): TexturePbrMapRaster | undefined => {
   if (width <= 0 || height <= 0 || regions.every((r) => r.strength <= 0)) return undefined;
   const rgba = new Uint8Array(width * height * 4);
@@ -116,5 +119,6 @@ export const synthesizeNormalMapRgba = (
   for (const region of regions) {
     if (applyRegionNormals(heights, width, height, region, rgba)) hasRelief = true;
   }
+  fillUnused(rgba, width, height, used, 4);
   return hasRelief ? { width, height, rgba: publishReadonly(rgba) } : undefined;
 };

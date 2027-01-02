@@ -28,6 +28,7 @@ import {
 } from '../../../src/compiler/program/asset/value';
 import type { ProgramExpr } from '../../../src/project/program/syntax/contract';
 import { workspaceFixture } from '../../project/workspace/fixtures';
+import { rasterizeCanonicalTexture } from '../../../src/textures/textureRecipe/raster';
 import { VALID_ASSET_SOURCE } from './fixture';
 
 const F = 'frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
@@ -1798,3 +1799,41 @@ const jumpApex = ['4.2u', '10u'].map((b) => {
   return Math.max(...ch.keys.map((k) => Number(k.value[1])));
 });
 assert.ok(Math.abs(jumpApex[1]! - jumpApex[0]! - 5.8) < 0.05, `${jumpApex}`);
+
+// Ground takes the nearest used pixel: [name, used areas, x, y, expected RGBA] on a 7x5 atlas.
+const GREEN = [0, 255, 0, 255];
+const island = (id: string, color: string, x: number) => ({
+  id,
+  color,
+  alpha: 255,
+  x,
+  y: 1,
+  width: 2,
+  height: 2,
+});
+const rect = (x: number, bits?: string) => ({ x, y: 1, width: 2, height: 2, bits });
+for (const [name, used, x, y, expected] of [
+  ['odd corner', [rect(1), rect(4)], 6, 4, [255, 0, 255, 255]],
+  ['one pixel gap takes the earlier island', [rect(1), rect(4)], 3, 1, GREEN],
+  ['painted magenta is used and kept', [rect(1), rect(4)], 4, 1, [255, 0, 255, 255]],
+  ['empty coverage', [], 0, 0, [16, 32, 48, 255]],
+  ['cut-out hole keeps its alpha', [rect(1, '1001')], 2, 1, [0, 255, 0, 0]],
+] as const) {
+  const { rgba } = rasterizeCanonicalTexture(7, 5, {
+    background: '#102030',
+    backgroundAlpha: 255,
+    canvasDetails: [island('a', '#00ff00', 1), island('b', '#ff00ff', 4)],
+    alphaMasks: name.startsWith('cut')
+      ? [{ id: 'm', x: 2, y: 1, width: 1, height: 1, bits: '0' }]
+      : [],
+    used,
+  });
+  assert.deepEqual([...rgba].slice((y * 7 + x) * 4, (y * 7 + x + 1) * 4), expected, name);
+}
+const odd = compile(
+  'wolf',
+  VALID_ASSET_SOURCE.replace('atlas = (16px, 8px)', 'atlas = (19px, 9px)'),
+);
+assert.ok(odd.ok && odd.products[0]?.kind === 'model');
+const wolfSkin = Object.values(odd.products[0].model.textures)[0]!;
+assert.deepEqual(wolfSkin.raster?.used, [{ x: 0, y: 0, width: 16, height: 8 }], 'packer coverage');

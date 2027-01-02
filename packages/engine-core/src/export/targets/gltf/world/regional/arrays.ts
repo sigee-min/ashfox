@@ -187,6 +187,7 @@ function paintPlant({ size, strokes, ramp, petals }: PlantLayer['texture']) {
   }
   visitNearest(
     size,
+    size,
     (i) => base[i * 4 + 3] !== 0,
     (i, nearest) => {
       base.copyWithin(i * 4, nearest * 4, nearest * 4 + 3);

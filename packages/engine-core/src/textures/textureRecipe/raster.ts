@@ -4,7 +4,8 @@ import type {
   TextureAsset,
   TextureCanvasDetail,
 } from '../../model';
-import type { TextureRaster } from '../../model/texture';
+import type { TextureRaster, TextureUsedArea } from '../../model/texture';
+import { fillUnused } from '../procedural/cutout';
 import { parseSurfaceColor, type RgbColor } from '../color';
 import {
   assertTextureDimensions,
@@ -20,6 +21,7 @@ interface TextureComposition {
   alphaMode?: 'binary' | 'soft';
   canvasDetails: readonly TextureCanvasDetail[];
   alphaMasks: readonly TextureAlphaMask[];
+  used?: readonly TextureUsedArea[];
 }
 
 /**
@@ -179,6 +181,12 @@ const assertTextureComposition = (
       throw new RangeError(`Texture alpha mask ${index} must exactly fill its binary rectangle.`);
     }
   }
+  for (const [index, area] of (composition.used ?? []).entries()) {
+    const { x, y, width: w, height: h, bits } = area;
+    assertTextureRect(x, y, w, h, width, height, `Texture used area ${index}`);
+    if (bits !== undefined && (bits.length !== w * h || !isBinaryBits(bits)))
+      throw new RangeError(`Texture used area ${index} must exactly fill its binary rectangle.`);
+  }
   return { background, detailColors };
 };
 
@@ -297,6 +305,7 @@ export const rasterizeCanonicalTexture = (
       detail.alpha,
     );
   }
+  if (composition.used) fillUnused(rgba, width, height, composition.used, 3);
   // Alpha is intentionally the final raster operation. Color paint cannot
   // overwrite a source-owned coverage decision.
   for (const mask of composition.alphaMasks) {
@@ -330,6 +339,7 @@ export const rasterizeTextureSpec = (
     ...(spec.alphaMode !== undefined ? { alphaMode: spec.alphaMode } : {}),
     canvasDetails: spec.canvasDetails,
     alphaMasks: spec.alphaMasks ?? [],
+    used: spec.used,
   });
   if (isFrozenTextureRaster(spec)) {
     textureRasterCache.set(spec, { width, height, raster });
