@@ -104,6 +104,18 @@ const isBinaryBits = (bits: string): boolean => {
   return true;
 };
 
+const assertUsedAreas = (
+  width: number,
+  height: number,
+  areas: readonly TextureUsedArea[] = [],
+): void => {
+  for (const [index, { x, y, width: w, height: h, bits }] of areas.entries()) {
+    assertTextureRect(x, y, w, h, width, height, `Texture used area ${index}`);
+    if (bits !== undefined && (bits.length !== w * h || !isBinaryBits(bits)))
+      throw new RangeError(`Texture used area ${index} must exactly fill its binary rectangle.`);
+  }
+};
+
 const assertTextureComposition = (
   width: number,
   height: number,
@@ -181,12 +193,7 @@ const assertTextureComposition = (
       throw new RangeError(`Texture alpha mask ${index} must exactly fill its binary rectangle.`);
     }
   }
-  for (const [index, area] of (composition.used ?? []).entries()) {
-    const { x, y, width: w, height: h, bits } = area;
-    assertTextureRect(x, y, w, h, width, height, `Texture used area ${index}`);
-    if (bits !== undefined && (bits.length !== w * h || !isBinaryBits(bits)))
-      throw new RangeError(`Texture used area ${index} must exactly fill its binary rectangle.`);
-  }
+  assertUsedAreas(width, height, composition.used);
   return { background, detailColors };
 };
 

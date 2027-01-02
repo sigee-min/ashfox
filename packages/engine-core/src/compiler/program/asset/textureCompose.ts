@@ -514,6 +514,22 @@ const applyChart = (chart: PreparedChart, compose: ComposeContext, detailKey: st
   return compose.report.bad ? null : finalizeChart(chart, state, baseRoleId, compose, detailKey);
 };
 
+/** What the packer placed for a chart: its net, and a tile for each paint variant. */
+const usedAreas = (chart: PreparedChart): TextureUsedArea[] => {
+  const { abiWidth: width, abiHeight: height, coverage } = chart;
+  const [x, y] = chart.origin;
+  const tiles = (chart.paints ?? []).flatMap((paint) => paint.alternatives);
+  return [
+    { x, y, width, height, ...(coverage !== null && { bits: coverage }) },
+    ...tiles.map(({ origin: [u, v], stamp }) => ({
+      x: u,
+      y: v,
+      width: stamp.width,
+      height: stamp.height,
+    })),
+  ];
+};
+
 export const composeTextureCharts = (
   prepared: PreparedTexture,
   context: TextureExpressionContext,
@@ -542,7 +558,6 @@ export const composeTextureCharts = (
     return true;
   };
   const chartTelemetry: ChartAuthoringTelemetry[] = [];
-  const used: TextureUsedArea[] = [];
   const pbrGrids: ChartPbrGridEntry[] = [];
   const charts = Object.create(null) as Record<string, AssetTextureChartPlan>;
   const compose: ComposeContext = {
@@ -575,12 +590,6 @@ export const composeTextureCharts = (
     const result = applyChart(chart, compose, detailKey);
     if (result === null) return null;
     chartTelemetry.push(result.telemetry);
-    const [x, y] = chart.origin;
-    const bits = chart.coverage ?? undefined;
-    used.push({ x, y, width: chart.abiWidth, height: chart.abiHeight, ...(bits && { bits }) });
-    for (const { alternatives } of chart.paints ?? [])
-      for (const { origin, stamp } of alternatives)
-        used.push({ x: origin[0], y: origin[1], width: stamp.width, height: stamp.height });
     pbrGrids.push(result.pbrGrid);
     const id = chart.usageId ?? chart.chart.id;
     charts[id] = {
@@ -604,6 +613,7 @@ export const composeTextureCharts = (
     unused = true;
   }
   if (unused) return null;
+  const used = prepared.charts.flatMap(usedAreas);
   const pbr = synthesizeAtlasPbr(
     prepared.width,
     prepared.height,
