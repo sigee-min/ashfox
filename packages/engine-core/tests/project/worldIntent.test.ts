@@ -145,6 +145,11 @@ const PACK_BAD: [string, string, string][] = [
   ['stair = lane;', '', 'world.missing-field'],
   ['end { square = nook;', 'end { square = paving;', 'world.wrong-export-kind'],
   ['plinth = 2b;', '', 'world.missing-field'],
+  ...['4.6b,4b,4b 16b', '4b,4.6b,4b 16b', '4b,4b,4.6b 16b', '4b,4b,4b 8.5b'].map((row) => {
+    const [width, end] = row.split(' ');
+    const to = `profile { distance = [0b, 4b, ${end}]; width = [${width}]; } bend`;
+    return ['width = 3b; bend', to, 'world.invalid-int'] as [string, string, string];
+  }),
 ];
 const PLACED_BAD: [string, string, string][] = [
   [
