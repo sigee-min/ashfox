@@ -127,11 +127,11 @@ const buildWorld = async () => {
     ),
     writeFile(
       path.join(worldRoot, 'kit.ashfox'),
-      'ashfox 1 module kit { import "std/world/surface/terrain" as g; export terrain land { base = 7m; relief = 0m; sea = 0m; top = g.GrassTopSurface; } }',
+      'ashfox 1 module kit { import "std/world/surface/terrain" as g; export design plain : quality_profile { base = mobile; post = balanced; } export terrain land { base = 7m; relief = 0m; sea = 0m; top = g.GrassTopSurface; } }',
     ),
     writeFile(
       path.join(worldRoot, 'w.ashfox'),
-      'ashfox 1 world hamlet { import "./kit.ashfox" as k; seed = 7; block = 1m; eye_above = 2m; travel = (16m, 16m); projection_scale = 1; terrain ground { preset = k.land; size = (16m, 16m); } preview gate { at = (6m, 9m, 6m); target = (0m, 7m, 0m); } }',
+      'ashfox 1 world hamlet { import "./kit.ashfox" as k; quality = k.plain; seed = 7; block = 1m; eye_above = 2m; travel = (16m, 16m); projection_scale = 1; terrain ground { preset = k.land; size = (16m, 16m); } preview gate { at = (6m, 9m, 6m); target = (0m, 7m, 0m); } }',
     ),
   ]);
   const cli = path.join(repoRoot, 'apps/cli/dist/ashfox.cjs');
@@ -141,6 +141,10 @@ const buildWorld = async () => {
   });
   return path.resolve(JSON.parse(stdout).result.directory, '../..');
 };
+// For pages that check state and submitted draws, never a pixel: programs still link and draws are
+// still validated, but software rendering does not compile and shade their fragments.
+const skipFragments = `{ const { prototype } = WebGL2RenderingContext, { useProgram } = prototype;
+  prototype.useProgram = function (p) { this.enable(this.RASTERIZER_DISCARD); useProgram.call(this, p); }; }`;
 const chrome = sharedChrome ?? getSharedChrome();
 const worldDirPromise = buildWorld();
 
@@ -259,6 +263,7 @@ try {
       ok(framesA > fBeforeOut && outSnap !== sharedDom && outPx[1]! > 100 && outPx[3]! > 200, 'scroll-out re-renders before fallback snapshot');
       vpA.setPaused(true); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       eq(getViewportLifecycleStats().rafActive, false, 'paused stops rAF loop');
+      ${skipFragments}
       const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
       const studio = createStudioEnvironment(vpA.renderer, scene, cam, { look, quality: 'balanced', backdrop: 'sky' });
       const texCanvas = Object.assign(document.createElement('canvas'), { width: 4, height: 4 });
@@ -400,6 +405,7 @@ try {
       const generic = locale.code === 'ko' ? '인터랙티브 3D 미리 보기' : 'Interactive 3D preview';
       assert.deepEqual([copy.previewLabel, copy.previewAssetLabel], [generic, `{title} ${suffix}`]);
       await chrome.withPage(async (page) => {
+        await page.cdp('Page.addScriptToEvaluateOnNewDocument', { source: skipFragments });
         await page.cdp('Emulation.setDeviceMetricsOverride', {
           width: 800,
           height: 600,
@@ -488,6 +494,7 @@ try {
     // 2c. Landing page: CDP prefers-reduced-motion, 404 sibling isolation, rAF timeline & held/aborted load.
     missingModel = true;
     await chrome.withPage(async (page) => {
+      await page.cdp('Page.addScriptToEvaluateOnNewDocument', { source: skipFragments });
       await setReduced(page, true);
       await page.navigate(`${baseUrl}/?fastLayout=1`);
       const m0 = await page.evaluate(`(async () => {
@@ -718,25 +725,15 @@ try {
       })()`);
       for (let i = 0; i < 250 && !held.has('slow.glb'); i += 1)
         await new Promise((r) => setTimeout(r, 20));
-      if (!held.has('slow.glb')) {
-        loadCheck.catch(() => {});
-        assert.fail('slow.glb never arrived');
-      }
+      if (!held.has('slow.glb')) loadCheck.catch(() => {});
+      assert.ok(held.has('slow.glb'), 'slow.glb never arrived');
       held.get('slow.glb').writeHead(200, { 'content-type': 'model/gltf-binary' }).end(plainGlb);
       held.delete('slow.glb');
       const r = await loadCheck;
+      const { ready, loading, renderedFrames } = r.midState;
       assert.deepEqual([r.settled, r.loading, r.replaced], [2, 0, 1]);
-      assert.deepEqual(
-        [
-          r.midState.ready,
-          r.midState.loading,
-          r.midState.renderedFrames,
-          r.slowReady,
-          r.abortedRes,
-          r.replaceReady,
-        ],
-        [false, true, 0, true, null, true],
-      );
+      assert.deepEqual([ready, loading, renderedFrames], [false, true, 0]);
+      assert.deepEqual([r.slowReady, r.abortedRes, r.replaceReady], [true, null, true]);
     });
 
     // 2d. Bundle failure fallback (404) on EN & KO Studio.
