@@ -107,6 +107,16 @@ const renderPages = async ({ assets, catalog, config, documents, docsByLocale })
 };
 
 const main = async () => {
+  const t0 = performance.now();
+  const timed = async (name, fn) => {
+    const start = performance.now();
+    const result = await fn();
+    const elapsed = ((performance.now() - start) / 1000).toFixed(2);
+    const total = ((performance.now() - t0) / 1000).toFixed(2);
+    console.log(`[site:build] ${name}: ${elapsed}s (t=${total}s)`);
+    return result;
+  };
+
   ensureCliBuilt();
   await rm(outputRoot, { recursive: true, force: true });
   await Promise.all([
@@ -119,29 +129,35 @@ const main = async () => {
   const usePrebuiltDocs = hasCompletePrebuiltDocs(repoRoot);
   const [, , , assets, documents] = await Promise.all([
     runNodeScript('scripts/docs/translations.mjs', ['--check']),
-    usePrebuiltDocs ? Promise.resolve() : runNodeScript('scripts/docs/build.js'),
-    buildLandingOutputs(repoRoot),
+    usePrebuiltDocs
+      ? Promise.resolve()
+      : timed('docs:build', () => runNodeScript('scripts/docs/build.js')),
+    timed('buildLandingOutputs', () => buildLandingOutputs(repoRoot)),
     buildBaseStaticAssets({ sourceRoot, outputRoot }),
     loadAllDocumentation(docsRoot),
     copyNativeSources(path.join(repoRoot, 'docs'), outputRoot, 'showcase'),
   ]);
 
   const [{ catalog }, docsByLocale] = await Promise.all([
-    bundleLandingAndStudio({ repoRoot, outputRoot, assets, landingBuilt: true }),
+    timed('bundleLandingAndStudio', () =>
+      bundleLandingAndStudio({ repoRoot, outputRoot, assets, landingBuilt: true }),
+    ),
     buildDocsSearch({ documents, locales: localeRegistry.locales, outputRoot, assets }),
   ]);
 
-  await Promise.all([
-    renderPages({ assets, catalog, config, documents, docsByLocale }),
-    cp(publicRoot, outputRoot, { recursive: true }),
-    cp(brandRoot, path.join(outputRoot, 'brand'), { recursive: true }),
-  ]);
-  await writeSiteControlFiles({
-    outputRoot,
-    siteOrigin,
-    locales: localeRegistry.locales,
-    documents,
-    stableCli: config.stable.cli,
+  await timed('renderAndFinalize', async () => {
+    await Promise.all([
+      renderPages({ assets, catalog, config, documents, docsByLocale }),
+      cp(publicRoot, outputRoot, { recursive: true }),
+      cp(brandRoot, path.join(outputRoot, 'brand'), { recursive: true }),
+    ]);
+    await writeSiteControlFiles({
+      outputRoot,
+      siteOrigin,
+      locales: localeRegistry.locales,
+      documents,
+      stableCli: config.stable.cli,
+    });
   });
   console.log(`ashfox static site built: ${documents.length} docs, ${outputRoot}`);
 };

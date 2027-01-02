@@ -1,18 +1,15 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { Script } from 'node:vm';
 import { WINDOWED_WORLDS } from '../../src/templates/landingData.mjs';
 import { buildStdlibCatalog } from '../stdlib.mjs';
 import { buildSocialCardPng } from './socialPng.mjs';
 
 const require = createRequire(import.meta.url);
-const execFileAsync = promisify(execFile);
 
 const CSS_FILES = [
   'tokens.css',
@@ -98,19 +95,21 @@ const linkWorlds = (catalog, assets) => {
   }
 };
 
-export const buildLandingOutputs = async (repoRoot) => {
-  const { stdout, stderr } = await execFileAsync(
-    process.execPath,
-    [path.join(repoRoot, 'scripts/landing/build.js')],
-    {
+export const buildLandingOutputs = (repoRoot) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(repoRoot, 'scripts/landing/build.js')], {
       cwd: repoRoot,
       env: { ...process.env, ASHFOX_CLI_PREBUILT: '1' },
-      maxBuffer: 16 * 1024 * 1024,
-    },
-  );
-  if (stdout) process.stdout.write(stdout);
-  if (stderr) process.stderr.write(stderr);
-};
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    child.stdout.on('data', (chunk) => process.stdout.write(chunk));
+    child.stderr.on('data', (chunk) => process.stderr.write(chunk));
+    child.on('error', reject);
+    child.on('close', (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(`scripts/landing/build.js exited with ${code ?? signal}`));
+    });
+  });
 
 const EXCLUDED_CATALOG_FILES = new Set([
   'viewer.js',
@@ -160,18 +159,10 @@ export const bundleLandingAndStudio = async ({
   linkWorlds(catalog, assets);
   const stdlibCatalog = await buildStdlibCatalog({ repoRoot, catalog });
   // Not served to pages: the catalog check reads it to prove every std module is in use.
-  const landingThumbsDir = path.join(repoRoot, 'dist/landing/thumbs');
-  await Promise.all([
-    writeFile(
-      path.join(outputRoot, 'media/catalog/stdlib-catalog.json'),
-      JSON.stringify(stdlibCatalog),
-    ),
-    existsSync(landingThumbsDir)
-      ? mkdir(path.join(outputRoot, 'media/catalog/thumbs'), { recursive: true }).then(() =>
-          cp(landingThumbsDir, path.join(outputRoot, 'media/catalog/thumbs'), { recursive: true }),
-        )
-      : Promise.resolve(),
-  ]);
+  await writeFile(
+    path.join(outputRoot, 'media/catalog/stdlib-catalog.json'),
+    JSON.stringify(stdlibCatalog),
+  );
   console.log(
     `Copied site catalog & docs delivery (${((performance.now() - tCopyStart) / 1000).toFixed(2)}s)`,
   );

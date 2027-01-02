@@ -23,10 +23,16 @@ const listShowcaseWorkspaces = () => ['docs/showcase/.ashfoxworkspace'];
 
 const buildWorkspace = (temp, rel, configPath) =>
   new Promise((resolve, reject) => {
+    const env = process.env.ASHFOX_CACHE_DIR
+      ? process.env
+      : {
+          ...process.env,
+          ASHFOX_CACHE_DIR: path.join(repoRoot, path.dirname(rel), '.ashfox-cache'),
+        };
     execFile(
       process.execPath,
       [cli, 'build', configPath || path.join(temp, rel), '--json'],
-      { cwd: temp, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+      { cwd: temp, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
       (error, stdout, stderr) => {
         if (error) {
           const detail = stderr || (stdout ? stdout.slice(-1000) : '') || error.message;
