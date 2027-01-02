@@ -157,7 +157,7 @@ vec4 ashfoxTestWaveSurface() {
       foreground: number[][];
       snell: number[][];
       contact: number[];
-      bent: [string, number, number, number][];
+      bent: [string, number[], number[]][];
       envValid: [number, number, number];
       poseWeather: number;
       underground: number;
@@ -356,15 +356,16 @@ vec4 ashfoxTestWaveSurface() {
         u.uHasExternalSsr.value = 0; u.uHasSceneDepth.value = 0;
         // One box seen through the surface, against Snell's law on the same meshes, in one line of pixels.
         const bent = [
-          // name, eye height, pitch, slope of the bottom, box from and to (ahead, height), post ahead
-          ['open water', 3, -0.45, 0, [6, 7, -1.6, -1.2]], ['bottom falls', 3, -0.45, -0.15, [6, 7, -1.6, -1.2]],
-          ['bottom rises', 3, -0.45, 0.2, [6, 7, -1.6, -1.2]], ['post in front', 3, -0.45, 0, [6, 7, -1.6, -1.2], 2.5],
+          // name, eye height, pitch, slope of the bottom, box from and to (ahead, height), post ahead, way of the eye
+          ['bottom falls', 3, -0.45, -0.15, [6, 7, -1.6, -1.2], 2.5], ['bottom rises', 3, -0.45, 0.2, [6, 7, -1.6, -1.2]],
           ['grazing', 1, -0.3, 0, [12, 15, -1.6, -1]], ['screen edge', 3, 0.02, 0, [6, 7, -1.6, -1.2]],
-          ['eye at the surface', 0.1, -0.3, 0, [6, 7, -1.6, -1.2]], ['eye below', -0.5, 0.6, 0, [2, 2.6, 1.2, 1.6]],
-          ['on the bottom', 3, -0.45, 0, [6, 7, -4, -3.2]], ['through the surface', 3, -0.45, 0, [6, 6.4, -4, 1]],
-        ].map(([name, eye, pitch, slope, [from, to, low, top], post]: any) => {
-          const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(60, 1 / 64, 0.1, 200);
-          c.position.y = eye; c.rotation.x = pitch; c.updateMatrixWorld();
+          ['eye below', -0.5, 0.6, 0, [2, 2.6, 1.2, 1.6]], ['on the bottom', 3, -0.45, 0, [6, 7, -4, -3.2]],
+          // The eye in steps of 2 cm: forward, then down through the surface.
+          ...Array.from({ length: 13 }, (_, i) => ['forward', 3, -0.45, 0, [6, 7, -1.6, -1.2], 0, i * 0.02]),
+          ...[5, 4, 3, 2, 1, -1, -2, -3, -4, -5].map(i => [i > 0 ? 'sinking' : 'sunk', i * 0.02, -0.35 * Math.sign(i), 0, [2, 2.6, -1.6, 1.6]]),
+        ].map(([name, eye, pitch, slope, [from, to, low, top], post, way = 0]: any) => {
+          const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(60, 1 / 64, 0.01, 200);
+          c.position.set(0, eye, -way); c.rotation.x = pitch; c.updateMatrixWorld();
           const add = (g: THREE.BufferGeometry, color: number, y: number, z: number) => {
             const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
             m.position.set(0, y, z); s.add(m); return m;
@@ -375,10 +376,11 @@ vec4 ashfoxTestWaveSurface() {
           if (post) add(new THREE.BoxGeometry(9, 0.3, 0.2), 0x0000ff, 0.3, -post);
           const to2 = new THREE.WebGLRenderTarget(4, 256, { type: THREE.FloatType, depthTexture: new THREE.DepthTexture(4, 256, THREE.FloatType) });
           s.updateMatrixWorld(); renderer.setRenderTarget(to2); renderer.render(s, c);
-          const face = new THREE.PlaneGeometry(80, 80).rotateX(-Math.PI / 2).translate(0, 0, -40.3); shore(face, 2.5);
+          // Small faces, as in a world: across one of 80 m the position is millimetres off at the eye.
+          const face = new THREE.PlaneGeometry(80, 80, 40, 40).rotateX(-Math.PI / 2); shore(face, 2.5);
           face.setAttribute('_water_depth', new THREE.Float32BufferAttribute([...face.attributes.position.array].filter((_, i) => i % 3 === 2).map(z => (4 + z * Math.tan(slope)) * 64), 1));
           const pane = new THREE.Mesh(face), still = createAshfoxWaterMaterial(new Set([pane])), v = still.uniforms;
-          pane.material = still; still.depthTest = false; v.uBodyMotion.value[0].z = 0; v.uHasSceneDepth.value = 1;
+          pane.material = still; still.depthTest = false; v.uBodyMotion.value[0].z = 0; v.uBodyWaves.value[0].set(0, 0, 0, 0); v.uHasSceneDepth.value = 1;
           for (const k of ['uSunColor', 'uSkyColor', 'uHorizonColor', 'uSkyIrradiance']) v[k].value.set(0, 0, 0);
           for (const k of ['uBodyAbsorb', 'uBodyShoreAbsorb']) v[k].value[0].set(0, 0, 0, v[k].value[0].w);
           v.uAshfoxUnderwater.value = eye < 0 ? 1 : 0; v.uResolution.value.set(4, 256);
@@ -397,9 +399,9 @@ vec4 ashfoxTestWaveSurface() {
             const i = (y * 4 + 1) * 4;
             return [ray.intersectObjects(s.children)[0]?.object === box, px[i] > 2 * px[i + 1] && px[i] > 0.02];
           });
-          const runs = (n: number) => line.filter((l, y) => l[n] && !line[y - 1]?.[n]).length;
+          const rows = [0, 1].map(n => line.flatMap((l, y) => (l[n] ? [y] : [])));
           to2.dispose(); out.dispose(); still.dispose(); face.dispose();
-          return [name, runs(0), runs(1), line.filter(([a, b]) => a !== b).length];
+          return [name, ...rows];
         });
         // Clear -> overcast -> clear stale env-map validity.
         const envTex = new THREE.DataTexture(new Uint8Array([40, 90, 240, 255]), 1, 1);
@@ -618,14 +620,27 @@ vec4 ashfoxTestWaveSurface() {
       foot! < partial! && partial! < clear!,
       `reflection fades at contact: ${pixels.contact}`,
     );
-    for (const [name, want, got, off] of pixels.bent) {
+    pixels.bent.forEach(([name, want, got], i) => {
+      const at = `${name} ${i}: rows ${got} for ${want}`;
       // At the screen edge the box itself is outside the picture: no second image stands in for it.
-      const seen = name === 'screen edge' ? 0 : want;
+      if (name === 'screen edge') return assert.equal(got.length, 0, at);
+      const ends = (rows: number[]) => [rows[0]!, rows.at(-1)!];
+      const apart = (a: number[], b: number[]) => ends(a).map((y, n) => Math.abs(y - ends(b)[n]!));
+      assert.equal(got.length, got.at(-1)! - got[0]! + 1, at);
+      // From just above the surface a ray can pass the lower edge of the box between two reads.
+      const most = name === 'sinking' ? 5 : 2;
       assert.ok(
-        want === 1 && got === seen && (!seen || off <= 4),
-        `${name}: ${got} boxes, ${off} px off`,
+        apart(got, want).every((rows) => rows <= most),
+        at,
       );
-    }
+      const last = pixels.bent[i - 1];
+      if (last?.[0] !== name) return;
+      const moved = apart(want, last[1]);
+      assert.ok(
+        apart(got, last[2]).every((rows, n) => rows <= moved[n]! + 2),
+        `jump to ${at}`,
+      );
+    });
     const [tirA, tirB, skyA, skyB] = pixels.snell;
     assert.deepEqual(tirA, tirB, 'sky cannot enter a totally reflected ray');
     assert.notDeepEqual(skyA, skyB, 'sky enters the Snell window');

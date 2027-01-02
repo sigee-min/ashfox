@@ -1453,17 +1453,22 @@ fn offscreen_water_fixtures_and_room_lighting() {
     // of a ray bent by Snell's law: eye, pitch, slope, box (height, distance), post, first and last.
     let line = Image::new_target_texture(4, 256, TextureFormat::Rgba8UnormSrgb, None);
     let line: Handle<Image> = a.world_mut().add_asset(line);
-    let fish = [-1.6, -1.2, 6., 7.];
-    for (height, pitch, slope, [low, high, from, to], post, rows) in [
-        (3., -0.45, 0., fish, 50., [132, 153]),
-        (3., -0.45, -0.15, fish, 50., [132, 153]),
-        (3., -0.45, 0., fish, -2.5, [132, 153]),
+    let fish = |step: f32| [-1.6, -1.2, 6. - step, 7. - step];
+    let mut before = ([0; 2], [0; 2]);
+    for (i, (height, pitch, slope, [low, high, from, to], post, rows)) in [
+        (3., -0.45, -0.15, fish(0.), -2.5, [132, 153]),
+        // The same after steps of 2 cm.
+        (3., -0.45, -0.15, fish(0.02), -2.5, [133, 154]),
+        (3., -0.45, -0.15, fish(0.04), -2.5, [133, 154]),
         (1., -0.3, 0., [-1.6, -1., 12., 15.], 50., [77, 82]),
-        (0.1, -0.3, 0., fish, 50., [64, 64]),
+        (0.1, -0.3, 0., fish(0.), 50., [64, 64]),
         (-0.5, 0.6, 0., [1.2, 1.6, 2., 2.6], 50., [35, 69]),
         (3., -0.45, 0., [-4., -3.2, 6., 7.], 50., [160, 192]),
         (3., -0.45, 0., [-4., 1., 6., 6.4], 50., [95, 192]),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let w = a.world_mut();
         let plane = |tilt| Mesh::from(Plane3d::new(Vec3::new(0., 1., tilt), Vec2::splat(40.)));
         let boxed = |y: f32, z: f32| Mesh::from(Cuboid::new(9., y, z));
@@ -1526,6 +1531,13 @@ fn offscreen_water_fixtures_and_room_lighting() {
             whole && first.abs_diff(rows[0]) <= 2 && last.abs_diff(rows[1]) <= 2,
             "{height} {slope} {low} {post}: {seen:?} for {rows:?}"
         );
+        let now = [first, last];
+        let jump = |n: usize| now[n].abs_diff(before.0[n]) <= rows[n].abs_diff(before.1[n]) + 2;
+        assert!(
+            !(1..3).contains(&i) || jump(0) && jump(1),
+            "{before:?} {now:?}"
+        );
+        before = (now, rows);
         all.into_iter().for_each(|id| {
             a.world_mut().despawn(id);
         });
