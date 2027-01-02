@@ -594,6 +594,7 @@ fn fragment(
     var sky = 1.;
     let room = room_at(in.world_position.xyz, in.world_normal);
     var covered_fixture = false;
+    var leaf = false;
     @if(ASHFOX_TRIM && VERTEX_UVS_B) {
         sky = in.uv_b.y;
     }
@@ -606,6 +607,7 @@ fn fragment(
         // A sprig and the wall behind it dim their light by what the face number lacks.
         let lit = 1. - abs(in.uv_b.y - round(in.uv_b.y)) / 0.49;
         in.color = vec4<f32>(vec3<f32>(visibility.x * lit), in.color.a);
+        leaf = lit < 0.99;
         sky = visibility.z;
         covered_fixture = visibility.w > 0.;
         here.surface_wetness *= visibility.y;
@@ -613,6 +615,8 @@ fn fragment(
         here.rain_intensity *= visibility.y;
     }
     var pbr_input = pbr_input_from_standard_material(in, is_front);
+    // Leaves reflect no sky, as in the meshes of the same crowns.
+    if leaf { pbr_input.material.reflectance = vec3<f32>(0.); }
     // A named channel replaces the authored albedo, and what it gives off, with its row colour.
     @if(ASHFOX_CHANNELS) {
         let row = i32((get_tag(in.instance_index) >> 20u) & 0x7ffu);

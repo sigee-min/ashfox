@@ -92,6 +92,7 @@ flat out int voxelFixture;
 out vec3 voxelLocal;
 flat out vec3 voxelOutward;
 flat out vec3 voxelAxis;
+// A negative sky for trim, one for a block, two for a sprig and the wall behind it.
 out vec4 voxelTint;
 `;
 const voxelVertex = `
@@ -239,9 +240,10 @@ if(!sprig && (face.y&1u)!=0u){
 // A partial box owns a cell edge only on a complete, grid-aligned side.
 voxelAxis=all(equal((low|high)&63,ivec3(0)))?tangentU:vec3(0.);
 tangent=vec4(tangentU,-1.);
-float lit=1.;
+float lit=1., leaf=1.;
 #ifdef ASHFOX_SPRIGS
 if(sprig || (face.y&32u)!=0u){
+  leaf=2.;
   vec4 shade=uintBitsToFloat(sprigTexel(0)), wind=uintBitsToFloat(sprigTexel(1));
   mat3 basis=mat3(modelMatrix);
   float scale=dot(basis[0],basis[0]);
@@ -294,7 +296,7 @@ if(VOXEL_TERRAIN){
   color*=1.-.2*mix(floor(a.z/64.),floor(b.z/64.),voxelWeight)*(1.-uv1.y*float((face.y>>6u)&1u));
   _light_st.xy=mod(vec2(a.z,b.z),64.);
 }
-voxelTint=vec4(vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/255.*lit,1.);
+voxelTint=vec4(vec3(uvec3(face.z,face.z>>8u,face.z>>16u)&255u)/255.*lit,leaf);
 #ifdef ASHFOX_PLANTS
 if((face.y&64u)!=0u){
   voxelAxis=vec3(0.);
@@ -498,13 +500,22 @@ function voxelPageProgram(
         shader.fragmentShader =
           plantDefine +
           lighting +
-          shader.fragmentShader.replace(
-            '#include <color_fragment>',
-            `
+          shader.fragmentShader
+            .replace(
+              '#include <color_fragment>',
+              `
           #include <color_fragment>
           diffuseColor.rgb*=voxelTint.rgb*${visibility};
         `,
-          );
+            )
+            .replace(
+              '#include <lights_fragment_begin>',
+              `
+          // Leaves reflect no sky, as in the meshes of the same crowns.
+          if(voxelTint.a>1.5){material.specularColor=material.specularColorBlended=vec3(0.);material.specularF90=0.;}
+          #include <lights_fragment_begin>
+        `,
+            );
       },
     });
   }

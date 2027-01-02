@@ -572,7 +572,7 @@ export class VoxelRuntime {
         if (
           this.instance &&
           result.revision === this.revision &&
-          !this.upload(new Int32Array(data, 0, 16))
+          !this.upload(new Int32Array(data, 0, 18))
         )
           throw new Error('Voxel page refused');
       });
