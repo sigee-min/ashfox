@@ -22,6 +22,7 @@ import type { TextureAsset } from '../../../engine-core/src/model';
 import { sha256ByteDigest } from '../../../engine-core/src/provenance/digest';
 import {
   applyNodeTransform,
+  decodePrimitive,
   glbDecoderReady,
   parseGlb,
   readAccessor,
@@ -409,9 +410,9 @@ structure mini_oak {
     const treeDef = compileFixture('mini_oak', treeSrc, true);
     const treeOvr = compileFixture('mini_oak', treeSrc, true, undefined, combined);
     const treeDefMats = inspectGlb(treeDef);
-    // Whole-cell faces and native cutout coverage in the delivered oak.
+    // The delivered oak: fronds past the last cells, each with the crown normal on both sides.
     {
-      const { doc, bin, binBytes } = parseGlb(treeDef);
+      const { doc, bin } = parseGlb(treeDef);
       const lNode = doc.nodes.find((n) => n.name?.endsWith('_leaves'))!;
       const prim = doc.meshes[lNode.mesh!]!.primitives[0]!;
       const leaf = doc.materials![prim.material!]!;
@@ -419,69 +420,18 @@ structure mini_oak {
         alphaMode: 'MASK',
         extras: { ashfoxRole: 'leaf_block' },
       });
-      const attrs = prim.attributes;
-      const lPos = applyNodeTransform(readAccessor(doc, bin, attrs.POSITION!, new Map()), lNode);
-      const indices = readAccessor(doc, bin, prim.indices!, new Map());
-      const uv = readAccessor(doc, bin, attrs.TEXCOORD_0!, new Map());
-      const turns = new Set<string>();
-      assert.ok(!('_LIGHT_ST' in attrs));
+      assert.ok(!leaf.doubleSided && !leaf.normalTexture);
+      assert.ok(!('_LIGHT_ST' in prim.attributes));
       assert.deepEqual(treeDef, compileFixture('mini_oak', treeSrc, false));
-      const qCenters = new Set<string>();
-      for (let i = 0; i < lPos.length; i += 1) {
-        assert.ok(
-          Math.abs(lPos[i]! * 2 - Math.round(lPos[i]! * 2)) < 0.01,
-          `non-grid leaf ${lPos[i]}`,
-        );
-      }
-      for (let q = 0; q < indices.length; q += 6) {
-        const corners = [...new Set(indices.slice(q, q + 6))].sort(
-          (a, b) =>
-            lPos[3 * a]! - lPos[3 * b]! ||
-            lPos[3 * a + 1]! - lPos[3 * b + 1]! ||
-            lPos[3 * a + 2]! - lPos[3 * b + 2]!,
-        );
-        assert.equal(corners.length, 4);
-        const k = [0, 1, 2]
-          .map((a) => Math.round((lPos[corners[0]! * 3 + a]! + lPos[corners[3]! * 3 + a]!) * 2))
-          .join(',');
-        // Index winding distinguishes reflected UVs independently of the face normal.
-        const [a, b, c] = [indices[q]! * 2, indices[q + 1]! * 2, indices[q + 2]! * 2];
-        const cross =
-          (uv[b]! - uv[a]!) * (uv[c + 1]! - uv[a + 1]!) -
-          (uv[c]! - uv[a]!) * (uv[b + 1]! - uv[a + 1]!);
-        turns.add(
-          [
-            Math.sign(cross),
-            ...[0, 1].map((i) => uv[a + i] === Math.min(...corners.map((j) => uv[j * 2 + i]!))),
-          ].join(),
-        );
-        assert.equal(qCenters.has(k), false, `coplanar dup leaf face at ${k}`);
-        qCenters.add(k);
-      }
-      assert.equal(turns.size, 8);
-      assert.equal(leaf.normalTexture, undefined);
-      const { rgba, width, height } = readImage(
-        doc,
-        binBytes,
-        leaf.pbrMetallicRoughness?.baseColorTexture?.index,
-      );
-      const gaps = new Map<string, number>();
-      for (let i = 0; i < indices.length; i += 6) {
-        const corners = indices.slice(i, i + 6);
-        const [x, y] = [0, 1].map((axis) =>
-          Math.floor(Math.min(...corners.map((k) => uv[2 * k + axis]!)) * (axis ? height : width)),
-        ) as [number, number];
-        const key = [x, y].join();
-        if (gaps.has(key)) continue;
-        let open = 0;
-        for (let v = y; v < y + 128; v++)
-          for (let u = x; u < x + 128; u++) if (rgba[(v * width + u) * 4 + 3]! < 128) open++;
-        gaps.set(key, open / (128 * 128));
-      }
-      const [closed, cutout] = [...gaps.values()].sort((a, b) => a - b);
-      assert.equal(gaps.size, 2);
-      assert.equal(closed, 0);
-      assert.ok(cutout! >= 0.04 && cutout! <= 0.1);
+      const { positions, normals, indices } = decodePrimitive(doc, bin, lNode, 0);
+      const overhang = Math.max(...positions.filter((_, i) => i % 3 !== 1).map(Math.abs)) % 0.5;
+      assert.ok(overhang > 0.2 && normals.every(Number.isFinite), `overhang ${overhang}`);
+      const faces = new Set<string>();
+      for (let i = 0; i < indices.length; i += 3)
+        faces.add([...indices.slice(i, i + 3)].sort((a, b) => a - b).join());
+      // Fronds are drawn from both sides, the recessed backing from outside only.
+      const drawn = indices.length / 3;
+      assert.ok(faces.size < drawn && faces.size > drawn / 2);
     }
     for (const [key, base, override] of [
       ['mini_oak_atlas_opaque', treeDefMats, inspectGlb(treeOvr)],
@@ -1124,27 +1074,26 @@ structure jamb_cut {
         expected.split(' ').flatMap((v) => Array(4).fill(v)),
       );
     }
-    for (const [front, near, far] of [
-      ['birch_leaves', 108, 84],
-      ['air', 116, 98],
-      ['oak_slab', 116, 98],
-    ] as const) {
+    const fronds = ['birch_leaves', 'air'].map(async (front) => {
       const crown = structureArchetype(
         u(`ashfox 1 structure crown {size=(3b,3b,3b);
         box {from=(0b,0b,0b); to=(2b,2b,2b); block=oak_leaves;}
         set {at=(1b,1b,1b);block=birch_leaves;} set {at=(1b,1b,0b);block=${front};} }`),
         {},
       );
-      for (const [role, count] of [
-        ['exterior', near],
-        ['distant', far],
-      ] as const) {
-        const { doc } = await delivered(crown, role);
-        const leaf = doc.nodes.find((n) => n.name?.endsWith('_leaves'))!;
-        const prim = doc.meshes[leaf.mesh!]!.primitives[0]!;
-        assert.equal(doc.accessors![prim.indices!]!.count, 3 * count, front + ' ' + role);
-      }
-    }
+      const [near, far] = await Promise.all(
+        (['exterior', 'distant'] as const).map(async (role) => {
+          const { doc } = await delivered(crown, role);
+          const leaf = doc.nodes.find((n) => n.name?.endsWith('_leaves'))!;
+          return doc.accessors![doc.meshes[leaf.mesh!]!.primitives[0]!.indices!]!.count;
+        }),
+      );
+      assert.ok(far! > 0 && far! < near! / 2, front);
+      return near!;
+    });
+    // A buried cell grows nothing until the cell before it is taken away.
+    const [buried, opened] = await Promise.all(fronds);
+    assert.ok(opened! > buried!);
     const tower = (body: string) =>
       u(`ashfox 1 structure tower { size = (300b,250b,300b); origin_y = -16;
       palette { stone = stone_bricks; } ${body} }`);

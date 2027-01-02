@@ -14,7 +14,6 @@ import type {
   StructureBakedBatch,
   RegionalStructure,
 } from '../../../../compiler/structure/contract';
-import { lightFace } from '../../../../lighting/voxelLight';
 import {
   buildStructureTileTextures,
   structureTileTextureId,
@@ -111,13 +110,11 @@ export interface StructureArchetype {
     readonly max: readonly [number, number, number];
   };
   readonly staticShell: boolean;
-  readonly leafCube: boolean;
   readonly fragments: readonly (Pick<RegionalFragment, 'id' | 'min' | 'max'> & {
     role: keyof RegionalFragments;
     encode: (
       layers: readonly number[],
       editable: boolean,
-      omitted?: number,
     ) => Promise<{ bytes: Uint8Array; targets: RegionalTarget[]; trim?: Uint8Array }>;
   })[];
   readonly panels: ReturnType<typeof panelBlocks>;
@@ -310,7 +307,6 @@ const fromZero = (uvs: readonly number[]): number[] => {
 const appendQuads = (
   faces: MaterialFaces,
   { batch, uvs: source, tile, own }: FaceGroup,
-  omitted: number,
   distant: boolean,
   relief: boolean,
   rawUvs: number[],
@@ -319,7 +315,6 @@ const appendQuads = (
   const uvs: number[] = [],
     uv1: number[] = [];
   for (const quad of own) {
-    if (omitted && omitted & quadSide(batch, quad)) continue;
     if (!distant && !faces.foliage) trackQuad(faces, batch, quad);
     const base = faces.positions.length / 3;
     for (let i = quad * 12; i < quad * 12 + 12; i++) {
@@ -331,8 +326,10 @@ const appendQuads = (
       uvs.push(source[i]!);
       if (batch.uv1) uv1.push(batch.uv1[i]!);
     }
-    for (let i = quad * 6; i < quad * 6 + 6; i++)
-      faces.indices.push(batch.indices[i]! - quad * 4 + base);
+    const corners = batch.indices.slice(quad * 6, quad * 6 + 6).map((i) => i - quad * 4 + base);
+    append(faces.indices, corners);
+    // Both sides of a frond keep its crown normal.
+    if (quad < (batch.frondCount ?? 0)) append(faces.indices, corners.reverse());
     faces.tiles.push(tile, tile, tile, tile);
   }
   const local = fromZero(uvs);
@@ -521,24 +518,6 @@ function voxelTiles(product: RegionalStructure, rendered: readonly ArrayTile[]) 
   return { tiles, resolve };
 }
 
-// Regional arrays repeat each block's texture even when a shell rectangle spans
-// several cells. The first two edges determine which dimension follows each UV.
-function repeatCrown(batch: StructureBakedBatch, uvs: Float64Array) {
-  const p = batch.positions;
-  for (let i = 0; i < p.length; i += 12) {
-    const start = (i / 12) * 8;
-    for (const edge of [1, 3]) {
-      const j = i + 3 * edge;
-      const span =
-        Math.abs(p[j]! - p[i]!) + Math.abs(p[j + 1]! - p[i + 1]!) + Math.abs(p[j + 2]! - p[i + 2]!);
-      if (span <= 1) continue;
-      const axis = Number(uvs[start] === uvs[start + 2 * edge]);
-      for (let k = start + axis; k < start + 8; k += 2)
-        if (uvs[k]! > 0.5) uvs[k] = span - (1 - uvs[k]!);
-    }
-  }
-}
-
 function* faceGroups(
   product: RegionalStructure,
   batch: StructureBakedBatch,
@@ -555,7 +534,6 @@ function* faceGroups(
   const material = [!!batch.isFoliage, alphaMode, doubleSided, opacity, color].join();
   const hidden = withinRooms(product, batch, policy);
   const { uvs, byTile } = quadsByTile(batch, texture, hidden);
-  if (batch === product.bakedMesh.crownShell) repeatCrown(batch, uvs);
   for (const [at, [outside, within]] of byTile) {
     const tile = policy.color
       ? -1
@@ -577,7 +555,9 @@ const planFaces = (product: RegionalStructure) => {
   const exterior: FaceGroup[] = [];
   const interior: FaceGroup[] = [];
   const distant: FaceGroup[] = [];
-  const batches = mesh.crownShell ? [...mesh.batches, mesh.crownShell] : mesh.batches;
+  // A crown has its own far step; everything else stands at every distance as it is.
+  const far = mesh.crownLods?.[1];
+  const batches = far ? [...mesh.batches, far] : mesh.batches;
   for (const batch of batches) {
     if (batch.indices.length === 0) continue;
     const texture = textures[batch.textureId];
@@ -586,37 +566,19 @@ const planFaces = (product: RegionalStructure) => {
       if (within.length) interior.push({ ...group, own: within });
       if (outside.length) {
         const visible = { ...group, own: outside };
-        if (batch !== mesh.crownShell) exterior.push(visible);
-        if (!batch.isFoliage || batch === mesh.crownShell) distant.push(visible);
+        if (batch !== far) exterior.push(visible);
+        if (!batch.isFoliage || batch === far) distant.push(visible);
       }
     }
   }
   return { tiles: tiles.tiles, exterior, interior, distant };
 };
 
-/** The foliage mesher emits one full quad per exposed cell side. */
-function leafCube(grid: RegionalStructure['grid'], groups: readonly FaceGroup[]) {
-  return (
-    !grid.originY &&
-    grid.size.every((n) => n === 1) &&
-    groups.length === 1 &&
-    !!groups[0]!.batch.isFoliage &&
-    groups[0]!.own.length === 6
-  );
-}
-
-function quadSide(batch: StructureBakedBatch, quad: number) {
-  const i = 12 * quad;
-  const axis = batch.normals[i] ? 0 : batch.normals[i + 1] ? 1 : 2;
-  return lightFace(axis, Number(batch.normals[i + axis]! > 0));
-}
-
 const expandFaces = (
   sampleLight: ReturnType<typeof prepareStructureLightBake>,
   sampleFaces: ReturnType<typeof structureFaceSampler>,
   { role, materials }: Bin,
   tiles: readonly ArrayTile[],
-  omitted: number,
 ) => {
   const draws: MaterialFaces[] = [];
   for (const groups of materials.values()) {
@@ -627,7 +589,7 @@ const expandFaces = (
     for (const group of groups) {
       const surface = tiles[group.tile];
       faces.glows ||= surface?.glows ?? false;
-      appendQuads(faces, group, omitted, role === 'distant', !!surface?.layer.reliefDepthM, rawUvs);
+      appendQuads(faces, group, role === 'distant', !!surface?.layer.reliefDepthM, rawUvs);
     }
     if (faces.foliage) continue;
     append(faces.light, sampleLight(faces));
@@ -696,7 +658,12 @@ const materialOf = (name: string, faces: MaterialFaces | Backing): GltfMaterial 
   const factors = { metallicFactor: 1, roughnessFactor: 1 };
   if (faces.foliage) {
     const leaf = buildTreeLeafBlockMaterial(0);
-    return { ...leaf, pbrMetallicRoughness: factors, extras: { ...leaf.extras, ...extras } };
+    return {
+      ...leaf,
+      doubleSided: false,
+      pbrMetallicRoughness: factors,
+      extras: { ...leaf.extras, ...extras },
+    };
   }
   const { alphaMode, alphaCutoff, doubleSided, opacity } = faces.policy;
   return {
@@ -883,13 +850,12 @@ export const structureArchetype = (
       max: [center[0] + halfExtent[0], center[1] + halfExtent[1], center[2] + halfExtent[2]],
     },
     staticShell,
-    leafCube: staticShell && leafCube(product.grid, exterior),
     fragments: bins.map((bin, index) => ({
       role: bin.role,
       id: bin.id,
       min: bin.min,
       max: bin.max,
-      encode: (layers, editable, omitted = 0) =>
+      encode: (layers, editable) =>
         writeGlb(
           index === 0 ? product : { id: product.id, grid: product.grid },
           expandFaces(
@@ -897,7 +863,6 @@ export const structureArchetype = (
             sampleFaces,
             bin,
             tiles,
-            omitted,
           ),
           layers,
           bin,

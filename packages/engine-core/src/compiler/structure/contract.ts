@@ -236,8 +236,8 @@ export interface StructurePropInstance {
 export type GableCellKey = `${CardinalFacing}:${number}:${number}:${number}`;
 
 export interface StructureBakedMesh {
+  /** The crown at the middle and the far step, for the batch of fronds in `batches`. */
   readonly crownLods?: readonly [StructureBakedBatch, StructureBakedBatch];
-  readonly crownShell?: StructureBakedBatch;
   readonly buriedLights?: readonly string[];
   readonly batches: readonly StructureBakedBatch[];
   readonly textures: Readonly<Record<string, TextureAsset>>;

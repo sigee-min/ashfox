@@ -1,5 +1,4 @@
 import { CUBE_FACE_FRAMES } from '../../../model/scene';
-import { consumeGreedyRectangle } from '../../../math/greedyRectangle';
 import { closedLeafTile, isClosedLeaf } from '../../../textures/surface/materials/shared';
 import { writeSliceBounds } from './greedyMask';
 import { cellIndices, readCell } from '../bricks';
@@ -102,7 +101,6 @@ const emitFoliageFace = (
   sy: number,
   sz: number,
   turn: number,
-  interior = false,
 ): void => {
   const draft = ctx.store.get('cutout', tileId);
   const base = draft.positions.length / 3;
@@ -122,7 +120,7 @@ const emitFoliageFace = (
     );
     const visibility = ao * sampleSkyVisibilitySmooth(ctx.lighting, px + ctx.hw, py, pz + ctx.hd);
     // The closed species tile already shades the second layer behind its blades.
-    const light = interior ? SHADE_LIGHT[0] + SHADE_LIGHT[1] * visibility : visibility;
+    const light = SHADE_LIGHT[0] + SHADE_LIGHT[1] * visibility;
     draft.positions.push3(px, py, pz);
     draft.normals.push3(...n);
     draft.colors.push3(light, light, light);
@@ -186,7 +184,7 @@ function emitBacking(
   if (adjacent && !strips) return;
   writeSliceBounds(axis, pos[axis], pos[u], pos[v], 1, 1, ctx.hw, ctx.hd, ctx.from, ctx.to);
   const turn = leafTurn(ctx.grid.seed, x, y, z, dir);
-  const emit = () => emitFoliageFace(ctx, dir, closedLeafTile(tile), x, y, z, turn, true);
+  const emit = () => emitFoliageFace(ctx, dir, closedLeafTile(tile), x, y, z, turn);
   for (const side of DIRS6) {
     const {
       bit,
@@ -231,91 +229,26 @@ function crownExposure({ grid, descriptors, maxY }: FoliageEmitCtx, [x, y, z]: V
   return { mask, solid };
 }
 
-type Planes = Map<number, Map<string, [number, number][]>>;
-function crownPlane(planes: Planes, slice: number, key: string) {
-  let plane = planes.get(slice);
-  if (!plane) planes.set(slice, (plane = new Map()));
-  let cells = plane.get(key);
-  if (!cells) plane.set(key, (cells = []));
-  return cells;
-}
-
-function emitCrown(near: FoliageEmitCtx, shell: FoliageEmitCtx) {
-  const { grid, descriptors, maxY } = near;
+function emitCrown(ctx: FoliageEmitCtx) {
+  const { grid, descriptors, maxY } = ctx;
   const [w, , d] = grid.size;
-  const plans = DIRS6.map((): Planes => new Map());
   for (const i of foliageIndices(grid, descriptors, maxY)) {
-    const x = i % w,
-      y = Math.floor(i / (w * d)),
-      z = Math.floor(i / w) % d;
-    const pos = [x, y, z] as const;
+    const pos = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d] as const;
     const desc = descriptors[readCell(grid.voxels, i)]!;
-    const { mask, solid } = crownExposure(near, pos);
-    if (mask) emitSprigs(near, pos, desc.side, solid, mask);
+    const { mask, solid } = crownExposure(ctx, pos);
+    if (mask) emitSprigs(ctx, pos, desc.side, solid, mask);
+    if (mask === 63) continue;
     for (const dir of DIRS6) {
-      const {
-        axes: [axis, u, v],
-        opposite,
-        bit,
-        index,
-      } = CUBE_FACE_FRAMES[dir];
       const tile = dir === 'up' ? desc.top : dir === 'down' ? desc.bottom : desc.side;
-      if (mask !== 63) emitBacking(near, pos, dir, tile, mask, solid);
-      if (!(mask & bit)) continue;
-      const planes = plans[index]!;
-      const backed = !(mask & CUBE_FACE_FRAMES[opposite].bit);
-      const key = backed ? closedLeafTile(tile) : tile;
-      const turn = leafTurn(grid.seed, x, y, z, dir);
-      crownPlane(planes, pos[axis], key).push([pos[v] * grid.size[u] + pos[u], turn]);
+      emitBacking(ctx, pos, dir, tile, mask, solid);
     }
   }
-  DIRS6.forEach((dir, index) => mergeCrownPlanes(shell, dir, plans[index]!));
-}
-function mergeCrownPlanes(shell: FoliageEmitCtx, dir: (typeof DIRS6)[number], planes: Planes) {
-  const { grid, hw, hd } = shell;
-  const [axis, u, v] = CUBE_FACE_FRAMES[dir].axes;
-  const width = grid.size[u],
-    height = grid.size[v];
-  if (!planes.size) return;
-  const mask = new Int32Array(width * height);
-  for (const [slice, plane] of planes)
-    for (const [tile, cells] of plane) {
-      for (const [i, turn] of cells) mask[i] = turn + 1;
-      for (const [i, turn] of cells.sort((a, b) => a[0] - b[0])) {
-        if (!mask[i]) continue;
-        const a = i % width,
-          b = Math.floor(i / width);
-        const span = consumeGreedyRectangle(
-          mask,
-          width,
-          i,
-          Math.min(255, width - a),
-          Math.min(255, height - b),
-        );
-        writeSliceBounds(
-          axis,
-          slice,
-          a,
-          b,
-          span >>> 16,
-          span & 65535,
-          hw,
-          hd,
-          shell.from,
-          shell.to,
-        );
-        const x = shell.from[0] + hw,
-          y = shell.from[1],
-          z = shell.from[2] + hd;
-        emitFoliageFace(shell, dir, tile, x, y, z, turn);
-      }
-    }
 }
 
 const packFoliageDrafts = (
   ctx: FoliageEmitCtx,
   atlas: ReturnType<typeof buildPackedStructureAtlases>,
-  keep?: number[],
+  keep: number[],
 ): StructureBakedBatch => {
   const positions: number[] = [];
   const normals: number[] = [];
@@ -326,9 +259,9 @@ const packFoliageDrafts = (
   let textureId = '';
   const drafts = [...ctx.store.batches.values()];
   let frondCount = 0;
-  if (keep) drafts.sort((a, b) => Number(isClosedLeaf(a.tileId)) - Number(isClosedLeaf(b.tileId)));
+  drafts.sort((a, b) => Number(isClosedLeaf(a.tileId)) - Number(isClosedLeaf(b.tileId)));
   for (const draft of drafts) {
-    if (keep && !isClosedLeaf(draft.tileId)) {
+    if (!isClosedLeaf(draft.tileId)) {
       for (const tier of ctx.tiers.get(draft.tileId)!) keep.push(tier);
       frondCount = keep.length;
     }
@@ -444,16 +377,12 @@ export const emitVoxelFoliageBatch = (
     tiers: new Map(),
     uv1ByKey: new Map(),
   };
-  const shell: FoliageEmitCtx = { ...ctx, store: new BatchStore(), uv1ByKey: new Map() };
-  emitCrown(ctx, shell);
+  emitCrown(ctx);
   if (!ctx.store.batches.size) return;
-  const requests = Array.from(
-    new Map([...ctx.store.batches, ...shell.store.batches]).values(),
-    ({ tileId }) => ({
-      layer: 'cutout' as const,
-      tileId,
-    }),
-  );
+  const requests = Array.from(ctx.store.batches.values(), ({ tileId }) => ({
+    layer: 'cutout' as const,
+    tileId,
+  }));
   const atlas = buildPackedStructureAtlases(requests, catalog, blockSettings, 'struct_leaf_atlas');
   const tiers: number[] = [];
   const near = packFoliageDrafts(ctx, atlas, tiers);
@@ -462,7 +391,6 @@ export const emitVoxelFoliageBatch = (
     near,
     middle: crownSubset(near, tiers, 1),
     far: crownSubset(near, tiers, 2),
-    shell: packFoliageDrafts(shell, atlas),
     textures: atlas.textures,
   };
 };
