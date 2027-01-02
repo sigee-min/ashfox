@@ -2,6 +2,7 @@ import type { TextureFilter } from '../../../../model/textureFilter';
 import type { PackedAtlasLayout } from '../../../../textures/atlas/contract';
 import { packShelfAtlas } from '../../../../textures/atlas/pack';
 import { exactByteLength } from '../../../../textures/limits';
+import { fillUnused } from '../../../../textures/procedural/cutout';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { sealCanonicalRgba } from '../../../../textures/textureRecipe/raster';
 import type { GltfImage, GltfSampler, GltfTexture, MegaAtlasRect } from '../contract';
@@ -319,11 +320,19 @@ export const assembleAtlasPage = (
     : undefined;
   const emissionRgba = hasEmission ? new Uint8Array(w * h * 4) : undefined;
   const rects = new Map<string, MegaAtlasRect>();
+  const used: AtlasPlacement[] = [];
   for (const entry of entries) {
     const p = layout.placements.get(entry.id)!;
+    const [x, y] = [p.x - pad, p.y - pad];
+    used.push({ x, y, width: p.width + pad * 2, height: p.height + pad * 2 });
     rects.set(entry.id, { u0: p.x / w, v0: p.y / h, uSpan: p.width / w, vSpan: p.height / h });
     blitPageEntry(entry, p, w, pad, baseRgba, mrRgba, normRgba, emissionRgba);
   }
+  // The ground between islands keeps its alpha in the colour pages.
+  fillUnused(baseRgba, w, h, used, 3);
+  if (emissionRgba) fillUnused(emissionRgba, w, h, used, 3);
+  if (mrRgba) fillUnused(mrRgba, w, h, used, 4);
+  if (normRgba) fillUnused(normRgba, w, h, used, 4);
   return {
     rects,
     basePng: encodeAtlasPng(w, h, baseRgba),

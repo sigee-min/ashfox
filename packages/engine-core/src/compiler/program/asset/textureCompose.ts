@@ -5,6 +5,7 @@ import type {
   TextureAlphaMask,
   TextureCanvasDetail,
   TexturePbrMaterial,
+  TextureUsedArea,
 } from '../../../model/texture';
 import type {
   GrainRecipe,
@@ -18,7 +19,7 @@ import {
   PRESERVE_RASTER_MAX_DETAILS,
   PRESERVE_RASTER_MAX_TOTAL_DETAILS,
 } from '../../../textures/limits';
-import { freezeDetailSpan, hasRectMargin } from '../../rasterKernel';
+import { hasRectMargin } from '../../rasterKernel';
 import {
   properties,
   readInteger,
@@ -91,11 +92,13 @@ export interface PreparedTexture {
   readonly defaultPbr: ChartPbrSettings;
 }
 
-// ── Gutter bleed & cutout masks ──────────────────────────────────────────────────────────────
+// ── Gutter & cutout masks ────────────────────────────────────────────────────────────────────
 
 const isCutoutChart = (chart: PreparedChart, backgroundAlpha: 0 | 255): boolean =>
   chart.chart.layout === 'flat' && (chart.coverage !== null || backgroundAlpha === 0);
 
+/** The coverage of a chart, and the alpha of the ring around a packed one: clear beside a
+ * cut-out, opaque beside a solid island in a clear atlas. */
 const emitGutterAlphaMasks = (
   id: string,
   chart: PreparedChart,
@@ -104,117 +107,26 @@ const emitGutterAlphaMasks = (
   backgroundAlpha: 0 | 255,
   emit: (mask: TextureAlphaMask) => boolean,
 ): boolean => {
-  if (chart.coverage === null) return true;
   const [ox, oy] = chart.origin;
-  const { abiWidth: w, abiHeight: h } = chart;
-  if (!emit(maskFor(id, chart.origin, w, h, chart.coverage))) return false;
+  const { abiWidth: w, abiHeight: h, coverage } = chart;
+  if (coverage !== null && !emit(maskFor(id, chart.origin, w, h, coverage))) return false;
+  const solid = !isCutoutChart(chart, backgroundAlpha);
+  // The ring already has the alpha it needs where the ground has it.
   if (
-    backgroundAlpha === 0 ||
+    solid !== (backgroundAlpha === 0) ||
+    (!solid && coverage === null) ||
     !chart.autoPacked ||
     !hasRectMargin(ox, oy, w, h, atlasWidth, atlasHeight)
   )
     return true;
-  const horiz = '0'.repeat(w + 2);
-  const vert = '0'.repeat(h);
+  const horiz = (solid ? '1' : '0').repeat(w + 2);
+  const vert = (solid ? '1' : '0').repeat(h);
   return (
     emit(maskFor(`${id}:gtop`, [ox - 1, oy - 1], w + 2, 1, horiz)) &&
     emit(maskFor(`${id}:gbot`, [ox - 1, oy + h], w + 2, 1, horiz)) &&
     emit(maskFor(`${id}:gl`, [ox - 1, oy], 1, h, vert)) &&
     emit(maskFor(`${id}:gr`, [ox + w, oy], 1, h, vert))
   );
-};
-
-const emitRowBleed = (
-  emit: EmitDetail,
-  owner: string,
-  ox: number,
-  w: number,
-  spans: readonly TextureCanvasDetail[],
-  targetY: number,
-  tag: string,
-): boolean =>
-  spans.every((span, i) => {
-    const extL = span.x === ox ? 1 : 0;
-    const extR = span.x + span.width === ox + w ? 1 : 0;
-    return emit(
-      freezeDetailSpan(
-        `${owner}:bleed:${tag}:${i}`,
-        span.color,
-        span.x - extL,
-        targetY,
-        span.width + extL + extR,
-        1,
-        span.paint,
-      ),
-    );
-  });
-
-const samePaint = (a: TextureCanvasDetail, b: TextureCanvasDetail | undefined): boolean =>
-  b !== undefined &&
-  a.color === b.color &&
-  a.paint?.channel === b.paint?.channel &&
-  a.paint?.tone === b.paint?.tone;
-
-const emitColBleed = (
-  emit: EmitDetail,
-  owner: string,
-  oy: number,
-  edge: readonly (TextureCanvasDetail | undefined)[],
-  targetX: number,
-  tag: string,
-): boolean => {
-  for (let row = 0; row < edge.length;) {
-    const source = edge[row];
-    if (source === undefined) {
-      row += 1;
-      continue;
-    }
-    let end = row + 1;
-    while (end < edge.length && samePaint(source, edge[end])) end += 1;
-    const id = `${owner}:bleed:${tag}:${row}`;
-    if (!emit(freezeDetailSpan(id, source.color, targetX, oy + row, 1, end - row, source.paint)))
-      return false;
-    row = end;
-  }
-  return true;
-};
-
-const createChartDetailEmitter = (
-  chart: PreparedChart,
-  atlasWidth: number,
-  atlasHeight: number,
-  backgroundAlpha: 0 | 255,
-  owner: string,
-  emit: EmitDetail,
-): Readonly<{ emitDetail: EmitDetail; emitGutter: () => boolean }> => {
-  const [ox, oy] = chart.origin;
-  const { abiWidth: w, abiHeight: h } = chart;
-  if (
-    isCutoutChart(chart, backgroundAlpha) ||
-    !chart.autoPacked ||
-    !hasRectMargin(ox, oy, w, h, atlasWidth, atlasHeight)
-  )
-    return { emitDetail: emit, emitGutter: () => true };
-  const topRow: TextureCanvasDetail[] = [];
-  const bottomRow: TextureCanvasDetail[] = [];
-  const left = new Array<TextureCanvasDetail | undefined>(h);
-  const right = new Array<TextureCanvasDetail | undefined>(h);
-  return {
-    emitDetail: (detail) => {
-      if (!emit(detail)) return false;
-      if (detail.y === oy) topRow.push(detail);
-      if (detail.y === oy + h - 1) bottomRow.push(detail);
-      const row = detail.y - oy;
-      if (detail.x === ox) left[row] = detail;
-      if (detail.x + detail.width === ox + w) right[row] = detail;
-      return true;
-    },
-    emitGutter: () =>
-      emitRowBleed(emit, owner, ox, w, topRow, oy - 1, 'top') &&
-      emitRowBleed(emit, owner, ox, w, bottomRow, oy + h, 'bottom') &&
-      emitColBleed(emit, owner, oy, left, ox - 1, 'left') &&
-      emitColBleed(emit, owner, oy, right, ox + w, 'right'),
-  };
 };
 
 // ── Chart composition ────────────────────────────────────────────────────────────────────────
@@ -424,15 +336,18 @@ const applyPatch = (
       abiHeight: height,
       origin: frame.origin,
     };
-    const { emitDetail, emitGutter } = createChartDetailEmitter(
-      tile,
-      compose.prepared.width,
-      compose.prepared.height,
-      compose.prepared.backgroundAlpha,
-      detailKey,
-      compose.emitDetail,
-    );
-    if (!gridDetails(output, detailKey, ...frame.origin, emitDetail) || !emitGutter()) return false;
+    const { width: atlasWidth, height: atlasHeight, backgroundAlpha } = compose.prepared;
+    const ringed =
+      gridDetails(output, detailKey, ...frame.origin, compose.emitDetail) &&
+      emitGutterAlphaMasks(
+        `${detailKey}:coverage`,
+        { ...tile, coverage: null },
+        atlasWidth,
+        atlasHeight,
+        backgroundAlpha,
+        compose.emitMask,
+      );
+    if (!ringed) return false;
   }
   paintStamp(grid, stamp, x, y);
   return true;
@@ -496,14 +411,6 @@ const finalizeChart = (
         'asset.texture-budget',
         'Patch variants exceed the texture detail budget.',
       );
-  const { emitDetail, emitGutter } = createChartDetailEmitter(
-    chart,
-    prepared.width,
-    prepared.height,
-    prepared.backgroundAlpha,
-    detailKey,
-    compose.emitDetail,
-  );
   const bentAo =
     prepared.renderMode === 'default' && compose.scene !== undefined
       ? computeBentAoForChart(
@@ -532,8 +439,7 @@ const finalizeChart = (
         )
       : undefined;
   const ok =
-    gridDetails(grid, detailKey, chart.origin[0], chart.origin[1], emitDetail) &&
-    emitGutter() &&
+    gridDetails(grid, detailKey, chart.origin[0], chart.origin[1], compose.emitDetail) &&
     emitGutterAlphaMasks(
       `${detailKey}:coverage`,
       chart,
@@ -559,8 +465,6 @@ const finalizeChart = (
       regions: chart.regions,
       regionGrains: chart.regions.map(grainFor),
       seed: (seed ^ fnv1a32(chart.seedKey ?? chart.paintKey)) >>> 0,
-      autoPacked: chart.autoPacked,
-      isCutout: isCutoutChart(chart, prepared.backgroundAlpha),
       ...(curvature ? { curvature } : {}),
     } satisfies ChartPbrGridEntry,
   };
@@ -610,6 +514,22 @@ const applyChart = (chart: PreparedChart, compose: ComposeContext, detailKey: st
   return compose.report.bad ? null : finalizeChart(chart, state, baseRoleId, compose, detailKey);
 };
 
+/** What the packer placed for a chart: its net, and a tile for each paint variant. */
+const usedAreas = (chart: PreparedChart): TextureUsedArea[] => {
+  const { abiWidth: width, abiHeight: height, coverage } = chart;
+  const [x, y] = chart.origin;
+  const tiles = (chart.paints ?? []).flatMap((paint) => paint.alternatives);
+  return [
+    { x, y, width, height, ...(coverage !== null && { bits: coverage }) },
+    ...tiles.map(({ origin: [u, v], stamp }) => ({
+      x: u,
+      y: v,
+      width: stamp.width,
+      height: stamp.height,
+    })),
+  ];
+};
+
 export const composeTextureCharts = (
   prepared: PreparedTexture,
   context: TextureExpressionContext,
@@ -620,6 +540,7 @@ export const composeTextureCharts = (
 ): Readonly<{
   readonly details: readonly TextureCanvasDetail[];
   readonly masks: readonly TextureAlphaMask[];
+  readonly used: readonly TextureUsedArea[];
   readonly charts: Readonly<Record<string, AssetTextureChartPlan>>;
   readonly chartTelemetry: readonly ChartAuthoringTelemetry[];
   readonly pbr?: TexturePbrMaterial;
@@ -692,16 +613,19 @@ export const composeTextureCharts = (
     unused = true;
   }
   if (unused) return null;
+  const used = prepared.charts.flatMap(usedAreas);
   const pbr = synthesizeAtlasPbr(
     prepared.width,
     prepared.height,
     pbrGrids,
+    used,
     prepared.defaultPbr,
     prepared.renderMode,
   );
   return {
     details,
     masks,
+    used,
     charts,
     chartTelemetry,
     ...(pbr ? { pbr } : {}),

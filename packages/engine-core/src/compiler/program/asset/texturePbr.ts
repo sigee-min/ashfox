@@ -10,9 +10,11 @@ import { publishReadonly } from '../../../readonlyBuffer';
 import { applyCurvaturePbr, type ChartCurvatureMask } from '../../../textures/curvature';
 import { synthesizeNormalMapRgba, type NormalRegionBounds } from '../../../textures/normalMap';
 import { surfaceKernels } from '../../../textures/surface/surfaceField';
-import { fillRgbaRect, forEachRect, hasRectMargin, writeRgba } from '../../rasterKernel';
+import { fillRgbaRect, forEachRect, writeRgba } from '../../rasterKernel';
 import { readBoundedRatio, type TextureExpressionContext } from './textureBinding';
 import type { PaintGrid, TextureRegion } from './textureRaster';
+import { fillUnused } from '../../../textures/procedural/cutout';
+import type { TextureUsedArea } from '../../../model/texture';
 
 export interface ChartPbrSettings {
   readonly roughness: number;
@@ -39,8 +41,6 @@ export interface ChartPbrGridEntry {
   readonly regions: readonly TextureRegion[];
   readonly regionGrains: readonly GrainRecipe[];
   readonly seed?: number;
-  readonly autoPacked?: boolean;
-  readonly isCutout?: boolean;
   readonly curvature?: ChartCurvatureMask;
 }
 
@@ -92,26 +92,6 @@ const fillOrmRect = (
     clampByte(pbr.metallic * 255),
     255,
   );
-
-const extrudePbrBorder = (
-  orm: Uint8Array,
-  width: number,
-  height: number,
-  entry: ChartPbrGridEntry,
-): void => {
-  const [ox, oy] = entry.origin;
-  const { width: w, height: h } = entry;
-  if (!entry.autoPacked || entry.isCutout || !hasRectMargin(ox, oy, w, h, width, height)) return;
-  for (let dy = -1; dy <= h; dy += 1) {
-    const sy = Math.max(0, Math.min(h - 1, dy));
-    for (let dx = -1; dx <= w; dx += 1) {
-      if (dy >= 0 && dy < h && dx >= 0 && dx < w) continue;
-      const sx = Math.max(0, Math.min(w - 1, dx));
-      const src = ((oy + sy) * width + (ox + sx)) * 4;
-      orm.copyWithin(((oy + dy) * width + (ox + dx)) * 4, src, src + 4);
-    }
-  }
-};
 
 const applyPbrRegion = (
   width: number,
@@ -198,7 +178,6 @@ const applyPbrEntry = (
     if (!orm && strength <= 0) continue;
     applyPbrRegion(width, entry, region, grain, strength, orm, ormAo, heights, metallicByte);
   }
-  if (orm) extrudePbrBorder(orm, width, height, entry);
   return heights;
 };
 
@@ -206,6 +185,7 @@ export const synthesizeAtlasPbr = (
   width: number,
   height: number,
   entries: readonly ChartPbrGridEntry[],
+  used: readonly TextureUsedArea[],
   defaults: ChartPbrSettings,
   renderMode: 'default' | 'emissive',
 ): TexturePbrMaterial | undefined => {
@@ -232,11 +212,12 @@ export const synthesizeAtlasPbr = (
   let heights: Float32Array | undefined;
   for (const entry of entries)
     heights = applyPbrEntry(width, height, entry, orm, ormAo, normalRegions, heights);
+  if (orm) fillUnused(orm, width, height, used, 4);
   const metallicRoughness: TexturePbrMapRaster | undefined = orm
     ? { width, height, rgba: publishReadonly(orm) }
     : undefined;
   const normal = heights
-    ? synthesizeNormalMapRgba(width, height, heights, normalRegions)
+    ? synthesizeNormalMapRgba(width, height, heights, normalRegions, used)
     : undefined;
   const sample = first ?? defaults;
   const roughness = metallicRoughness ? defaults.roughness : sample.roughness;

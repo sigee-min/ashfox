@@ -459,6 +459,7 @@ export const bakeLeafCluster = (cluster: LeafCluster, size: SurfaceTilePx) => {
   const gaps = c.blossom ? undefined : sprayGaps(c);
   const any = visitNearest(
     size,
+    size,
     (i) => c.rgba[i * 4 + 3]! > 0,
     (i, nearest) => {
       if (gaps && !gaps[i]) c.rgba[i * 4 + 3] = 255;

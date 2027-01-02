@@ -1,3 +1,4 @@
+import { fillUnused } from './procedural/cutout';
 import { sha256Digest } from '../provenance/digest';
 import type { TextureAsset } from '../model/texture';
 import { CHANNEL_TONES, type ChannelLayout } from '../../../library/sdk/spec/channels';
@@ -32,7 +33,7 @@ export const channelImage = (texture: TextureAsset, { channels }: ChannelLayout)
   const first = new Map(channels.map((c, i) => [c.name, 1 + i * CHANNEL_TONES]));
   const charts = new Map<string, number>();
   for (const { id, x, y, width, height, paint } of texture.raster?.canvasDetails ?? []) {
-    const chart = id.replace(/:(paint|bleed):.*$/, '');
+    const chart = id.replace(/:paint:.*$/, '');
     let ordinal = charts.get(chart);
     if (ordinal === undefined) charts.set(chart, (ordinal = 1 + (charts.size % 255)));
     const entry = paint ? first.get(paint.channel)! + paint.tone : 0;
@@ -43,5 +44,7 @@ export const channelImage = (texture: TextureAsset, { channels }: ChannelLayout)
         rgba[at + 1] = ordinal;
       }
   }
+  // Only the entry and the chart are repeated around an island; blue and alpha stay.
+  fillUnused(rgba, texture.width, texture.height, texture.raster?.used ?? [], 2);
   return rgba;
 };

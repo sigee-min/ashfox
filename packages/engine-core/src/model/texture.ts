@@ -37,6 +37,15 @@ export interface TextureAlphaMask {
   bits: string;
 }
 
+/** Pixels a packer gave to an island: a rectangle, or the set bits of it in row order. */
+export interface TextureUsedArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  bits?: string;
+}
+
 export interface TextureRaster {
   background: string;
   /** Explicit background alpha (0 or 255 in binary mode; 0..255 in soft mode). */
@@ -45,6 +54,8 @@ export interface TextureRaster {
   canvasDetails: readonly TextureCanvasDetail[];
   /** Final alpha-only operations, applied after all color paint. */
   alphaMasks?: readonly TextureAlphaMask[];
+  /** Where the atlas is used; colour outside repeats the nearest used pixel. */
+  used?: readonly TextureUsedArea[];
   /** The five authored tones of each colour channel painted here. */
   channels?: Readonly<Record<string, readonly string[]>>;
 }
@@ -90,6 +101,9 @@ export const sealCanonicalTextureRaster = (raster: TextureRaster): TextureRaster
           ),
         }
       : {}),
+    ...(raster.used && {
+      used: Object.freeze(raster.used.map((area) => Object.freeze({ ...area }))),
+    }),
     ...(raster.channels && { channels: Object.freeze({ ...raster.channels }) }),
   });
   sealedCanonicalTextureRasters.add(sealed);
