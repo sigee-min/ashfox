@@ -73,18 +73,6 @@ const collectWorldPackage = ({ directory, files }, outputRelDir) => {
   };
 };
 
-const syncWorkspaceCaches = (root, temp, workspaces) => {
-  if (process.env.ASHFOX_NO_CACHE === '1') return;
-  for (const rel of workspaces) {
-    const wsDir = path.dirname(rel);
-    const srcCache = path.join(temp, wsDir, '.ashfox-cache');
-    if (!fs.existsSync(srcCache)) continue;
-    const dstCache = path.join(root, wsDir, '.ashfox-cache');
-    fs.rmSync(dstCache, { recursive: true, force: true });
-    fs.cpSync(srcCache, dstCache, { recursive: true });
-  }
-};
-
 const buildCompiledRecord = (entry, built) => {
   const { directory: dir, kind, metadata, sourcePath } = built;
   const domain = kind === 'sprite' && metadata?.profile === 'tile' ? 'tile' : kind;
@@ -135,24 +123,38 @@ const buildCompiledRecord = (entry, built) => {
 };
 
 const compileAllAssets = async (root, temp) => {
+  const t0 = performance.now();
   ensureCliBuilt(root);
   const showcaseRoot = path.join(root, 'docs/showcase');
   fs.cpSync(showcaseRoot, path.join(temp, 'docs/showcase'), {
     recursive: true,
     filter: (src) => {
       const rel = path.relative(showcaseRoot, src).replace(/\\/g, '/');
-      return rel === '' || (rel !== 'dist' && !rel.startsWith('dist/'));
+      return (
+        rel === '' ||
+        (rel !== 'dist' &&
+          !rel.startsWith('dist/') &&
+          rel !== '.ashfox-cache' &&
+          !rel.startsWith('.ashfox-cache/'))
+      );
     },
   });
+  const tCopy = performance.now();
   const workspaces = listShowcaseWorkspaces(root);
   const byId = await collectExportDirectories(workspaces, temp);
-  syncWorkspaceCaches(root, temp, workspaces);
+  const tBuild = performance.now();
   const compiled = new Map();
   for (const entry of ASSET_CATALOG) {
     const built = byId.get(entry.id);
     if (!built) throw new Error(`Missing showcase export ${entry.id}`);
     compiled.set(entry.id, buildCompiledRecord(entry, built));
   }
+  const tRead = performance.now();
+  console.log(
+    `[landing:compile] stage=${((tCopy - t0) / 1000).toFixed(2)}s, ` +
+      `build=${((tBuild - tCopy) / 1000).toFixed(2)}s, ` +
+      `read=${((tRead - tBuild) / 1000).toFixed(2)}s`,
+  );
   return compiled;
 };
 
