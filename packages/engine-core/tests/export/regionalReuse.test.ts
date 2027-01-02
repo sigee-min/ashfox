@@ -1,3 +1,4 @@
+import { columnRows, setColumnRow } from '../../src/compiler/world/regions/columnRows';
 import assert from 'node:assert/strict';
 import {
   mkdirSync,
@@ -150,7 +151,7 @@ const reaches = () =>
     const seen = watch(plan, 'plan', {
       tiles: spied(plan.tiles, note('slice')),
       field: watch(field, 'graded', {
-        tiles: spied(field.tiles, note('field')),
+        tiles: watch(field.tiles, 'wet', { pages: spied(field.tiles.pages, note('field')) }),
         protectedRock: spied(field.protectedRock, note('slice')),
         water: watch(field.water, 'wet', {
           pages: spied(field.water.pages, note('field')),
@@ -177,7 +178,7 @@ const reaches = () =>
           ...[...reach.packsOf(tx, tz), ...files.anywhere].map((id) => `solid ${id}`),
           ...['tiles', 'field'].map((key) => `plan ${key}`),
           ...['tiles', 'water', 'protectedRock'].map((key) => `graded ${key}`),
-          ...['side', 'table', 'pages'].map((key) => `wet ${key}`),
+          ...['side', 'rows', 'ids', 'pages'].map((key) => `wet ${key}`),
         ]);
         for (const item of read) kinds.add(item.split(' ')[0]!);
         assert.deepEqual(
@@ -198,7 +199,9 @@ const reaches = () =>
           .map(({ read }) => read()),
         (_, value: unknown) => (value instanceof Map ? [...value] : value),
       );
-    assert.notEqual(parts(new Map([['0,0', new Map([[0, 5]])]])), parts(new Map()));
+    const graded = columnRows<number>(side);
+    setColumnRow(graded, 0, 0, 5);
+    assert.notEqual(parts(graded), parts(columnRows(side)));
 
     // A parent is kept by its rim, its children in order and what every tile shares.
     let built = 0;

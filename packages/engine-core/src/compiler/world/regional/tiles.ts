@@ -2,6 +2,7 @@
  * Region tiles of a plan. A structure or object belongs to the tile of its origin cell; a tile it
  * only reaches into names it by ID. A tile depends on the plan and its own coordinate alone.
  */
+import { rowInTile } from '../regions/columnRows';
 import { floorDiv, region, type RegionGround, type SignedTile } from '../regions';
 import type { Bounds2 } from '../frontage';
 import { tileMedia } from './media';
@@ -108,11 +109,11 @@ function gradedRuns(plan: RegionalPlan, terrain: RegionGround, heights: Int32Arr
   const { tiles, clipped, floor, protectedRock } = plan.field;
 
   const key = `${tile.tx},${tile.tz}`;
-  const rows = tiles.get(key);
+  const rows = tiles.pages.has(key);
   const cuts = plan.tiles.get(key)?.cuts;
   if (!rows && !clipped && !cuts?.size) return [];
   return Array.from(heights, (height, i) => {
-    const runs = explicitRuns(rows?.get(i), clipped);
+    const runs = explicitRuns(rowInTile(tiles, key, i), clipped);
     const spans = cuts?.get(i);
     const cut = spans?.filter((s) => s.low < (runs?.at(-1)?.high ?? height));
     if (!cut?.length && (!runs || height === terrain.heights[i])) return runs;
@@ -139,7 +140,7 @@ export const regionalTile = (plan: RegionalPlan, tile: SignedTile): RegionalTile
     NO_EDITS,
     plan.summary,
     shoreBlocks,
-    projectTerrain(plan.field, plan.summary.tileBlocks),
+    projectTerrain(plan.field),
   );
   const { minX, minZ, tileBlocks } = terrain;
   const content = plan.tiles.get(`${tile.tx},${tile.tz}`);

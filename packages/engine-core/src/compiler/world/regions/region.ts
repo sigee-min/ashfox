@@ -7,7 +7,7 @@
 
 import { evalPadded, tileSampler, waterSampler, type WaterSpan, type PaddedTile } from './sampling';
 import { buildCatchmentSummary } from './catchment';
-import { setWetRow, wetRow, type WetColumns } from './wetColumns';
+import { columnRow, setColumnRow, type ColumnRows } from './columnRows';
 import { assertTileInDomain, floorDiv, formatId, normalizeTerrain, sortEdits } from './coords';
 import { NO_WATER_IN_BAND, waterDistances } from './shore';
 import {
@@ -37,6 +37,8 @@ export interface WetRun extends WaterSpan {
   readonly low: number;
   readonly high: number;
 }
+/** The wet runs of each column. */
+export type WetColumns = ColumnRows<readonly WetRun[]>;
 interface Projection {
   readonly floor: number;
   readonly height: (x: number, z: number, eyeTick?: number) => number | undefined;
@@ -52,7 +54,7 @@ function held(
   original: WaterSpan | undefined,
 ) {
   if (h !== undefined && h <= projection.floor) return;
-  const resolved = wetRow(projection.water, x, z);
+  const resolved = columnRow(projection.water, x, z);
   const match = resolved?.find((r) => h === undefined || r.low === h);
   if (resolved && !match) return;
   const water = match ? { ...match, level: match.high } : original;
@@ -127,9 +129,9 @@ export function connectedRuns(
     for (const { low, high: ceiling } of sample(x, z)) {
       const high = Math.min(source.level, ceiling);
       if (Math.max(low, from.low) >= Math.min(high, from.high)) continue;
-      const row = wetRow(filled, x, z) ?? [];
+      const row = columnRow(filled, x, z) ?? [];
       if (row.some((r) => r.low < high && low < r.high)) continue;
-      setWetRow(filled, x, z, [...row, { ...source, low, high }]);
+      setColumnRow(filled, x, z, [...row, { ...source, low, high }]);
       queue.push({ x, z, low, high });
     }
   };
@@ -187,9 +189,9 @@ export function floodCuts(
   for (const { cut, water } of sources) connectedRuns(gaps, filled, cut, water);
   // An unreached cut stays dry unless it carries its own stream.
   for (const { x, z } of cuts) {
-    if (wetRow(filled, x, z)) continue;
+    if (columnRow(filled, x, z)) continue;
     const cell = sample(x, z);
-    setWetRow(
+    setColumnRow(
       filled,
       x,
       z,

@@ -10,23 +10,9 @@ import {
 } from '../regions';
 import type { TerrainSource } from '../regions/types';
 import { tileSampler } from '../regions/sampling';
-import { floodCuts, type CutColumn } from '../regions/region';
-import {
-  rowId,
-  rowTable,
-  setWetRow,
-  wetColumns,
-  type RowTable,
-  type WetColumns,
-} from '../regions/wetColumns';
-import {
-  column,
-  projectTerrain,
-  type FieldWork,
-  type Stamp,
-  type Run,
-  type TerrainRow,
-} from './volume';
+import { floodCuts, type CutColumn, type WetColumns } from '../regions/region';
+import { columnRows, openTile, setColumnRow, type ColumnRows } from '../regions/columnRows';
+import { column, projectTerrain, type FieldWork, type Stamp, type TerrainRow } from './volume';
 
 type Terrain = WorldBlockIntent<'terrain'>;
 type Volume = NonNullable<Terrain['volumes']>[number];
@@ -231,14 +217,14 @@ function seedGap(
   if (!kind) return;
   if (typeof runs === 'number') {
     if (runs >= height && runs < level)
-      setWetRow(water, x, z, [{ low: runs, high: level, kind, level, flow, root }]);
+      setColumnRow(water, x, z, [{ low: runs, high: level, kind, level, flow, root }]);
     return;
   }
   const bed = runs.findIndex((r) => r.high >= height && r.high < level);
   if (bed < 0) return;
   const low = runs[bed]!.high,
     high = Math.min(level, runs[bed + 1]?.low ?? level);
-  if (high > low) setWetRow(water, x, z, [{ low, high, kind, level, flow, root }]);
+  if (high > low) setColumnRow(water, x, z, [{ low, high, kind, level, flow, root }]);
 }
 
 // Protection guards its tile whether or not a column there has a row.
@@ -271,21 +257,18 @@ function needsFill(
 
 interface FieldOutput {
   top: number;
-  tiles: Map<string, Map<number, TerrainRow>>;
+  tiles: ColumnRows<TerrainRow>;
   work: FieldWork;
   floor: number;
   lift: number;
   water: WetColumns;
   /** Columns with the same runs hold one row. */
-  spans: RowTable<readonly Run[]>;
   cuts: CutColumn[];
 }
 
 function store(
-  { work, floor, lift, water, spans, cuts }: FieldOutput,
-  rows: Map<number, TerrainRow>,
+  { work, floor, lift, water, cuts, tiles }: FieldOutput,
   fills: Volume[],
-  i: number,
   x: number,
   z: number,
   cell: ReturnType<ReturnType<typeof tileSampler>>,
@@ -298,7 +281,7 @@ function store(
   if (single && ground === cell.height && !fill) return;
   const row = fill && typeof result === 'number' ? [{ low: floor, high: result }] : result;
   work.retain(row);
-  rows.set(i, typeof row === 'number' ? row : spans.rows[rowId(spans, row) - 1]!);
+  setColumnRow(tiles, x, z, row);
   seedGap(cell, row, water, x, z);
   const { height, kind, level, flow, root } = cell;
   if (ground !== undefined && ground < height) cuts.push({ x, z, height, kind, level, flow, root });
@@ -316,11 +299,10 @@ export function terrainField(
 ) {
   const { bins, intersections } = binVolumes(block, seed, side, work);
   const lift = block.datum + (block.at?.[1] ?? 0);
-  const tiles = new Map<string, Map<number, TerrainRow>>();
+  const tiles = columnRows<TerrainRow>(side);
   const cuts: CutColumn[] = [];
-  const water = wetColumns(side);
-  const spans = rowTable<readonly Run[]>();
-  const output = { work, floor, lift, water, spans, cuts, top, tiles };
+  const water: WetColumns = columnRows(side);
+  const output = { work, floor, lift, water, cuts, top, tiles };
   const protectedRock = protection(bins.map);
   binLayers(spec, bins, side);
   const domain = normalizeTerrain(spec);
@@ -334,7 +316,7 @@ export function terrainField(
     clipped: intersections > 0,
     water,
   };
-  if (cuts.length) floodCuts(summary, spec, projectTerrain(field, side)!, cuts, water, work);
+  if (cuts.length) floodCuts(summary, spec, projectTerrain(field)!, cuts, water, work);
   return field;
 }
 
@@ -354,7 +336,6 @@ function evaluateTile(
 
   const cost = stamps.reduce((n, s) => n + 1 + s.edges.length, fills.length);
   const sample = tileSampler(summary, domain, { tx, tz }, work);
-  const rows = new Map<number, TerrainRow>();
   for (const { i, volume, band, layered } of footprint(bin, minX, minZ, side, work)) {
     const x = minX + (i % side),
       z = minZ + Math.floor(i / side);
@@ -375,7 +356,7 @@ function evaluateTile(
       output.top,
       typeof result === 'number' ? result : (result.at(-1)?.high ?? -Infinity),
     );
-    store(output, rows, volume ? fills : [], i, x, z, cell, result);
+    store(output, volume ? fills : [], x, z, cell, result);
   }
-  if (rows.size || intersections) tiles.set(key, rows);
+  if (intersections) openTile(tiles, key);
 }

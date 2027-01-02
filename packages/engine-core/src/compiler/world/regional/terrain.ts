@@ -3,7 +3,7 @@
  * tile by tile. The datum and `at` of the terrain are applied here, once: X and Z stay counted
  * from the terrain centre, and world-framed coordinates are shifted by `offsetX` and `offsetZ`.
  */
-import { wetRow } from '../regions/wetColumns';
+import { columnRow, rowInTile } from '../regions/columnRows';
 import { RiverError } from '../regions/rivers';
 import { closedRing, segmentBounds } from '../../../math/terrainMask';
 import { terrainAxis } from '../../../math/terrainAxis';
@@ -347,7 +347,7 @@ export const resolveTerrain = (
     patches,
     field.water,
     work,
-    projectTerrain(field, intent.blocksPerTile)?.runs,
+    projectTerrain(field)?.runs,
   );
   work.geology.clear();
   return {
@@ -374,12 +374,11 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
   const media = new Array<readonly Run[] | undefined>(sizeX * sizeZ);
   const columns = new Array<readonly Run[]>(sizeX * sizeZ);
   const surface = surfaceRuns(terrain.field.floor, terrain.work);
-  const projection = projectTerrain(terrain.field, tileBlocks);
+  const projection = projectTerrain(terrain.field);
 
   let tiles = 0;
   for (let tz = floorDiv(minZ, tileBlocks); tz <= floorDiv(maxZ, tileBlocks); tz += 1) {
     for (let tx = floorDiv(minX, tileBlocks); tx <= floorDiv(maxX, tileBlocks); tx += 1) {
-      const rows = terrain.field.tiles.get(tx + ',' + tz);
       const tile = region(
         seed,
         spec,
@@ -399,12 +398,15 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
         for (let x = Math.max(minX, tile.minX); x <= lastX; x += 1) {
           const from = (z - tile.minZ) * tileBlocks + (x - tile.minX);
           const to = (z - minZ) * sizeX + (x - minX);
-          const runs = explicitRuns(rows?.get(from), terrain.field.clipped);
+          const runs = explicitRuns(
+            rowInTile(terrain.field.tiles, tx + ',' + tz, from),
+            terrain.field.clipped,
+          );
           columns[to] = runs ?? surface(tile.heights[from]!);
           usable[to] = tile.heights[from]! > terrain.field.floor ? tile.buildable[from]! : 0;
           water[to] = tile.waterKind[from]!;
           heightTicks[to] = tile.heights[from]!;
-          const row = wetRow(terrain.field.water, x, z);
+          const row = columnRow(terrain.field.water, x, z);
           if (row) media[to] = row;
           else if (water[to])
             media[to] = [{ low: heightTicks[to]!, high: tile.waterLevelTicks[from]! }];

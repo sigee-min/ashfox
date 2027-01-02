@@ -1,7 +1,7 @@
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { WATER_LAKE, WATER_STREAM, WATER_OCEAN } from '../regions';
-import { connectedRuns, type WetRun } from '../regions/region';
-import { setWetRow, wetRow, type WetColumns } from '../regions/wetColumns';
+import { connectedRuns, type WetColumns, type WetRun } from '../regions/region';
+import { columnRow, setColumnRow } from '../regions/columnRows';
 import type { FieldWork, Run } from './volume';
 import type { RegionGround, RegionTerrainSpec } from '../regions';
 import { groupAt, contributors } from '../regions/fields';
@@ -33,7 +33,7 @@ function reaches(v: Fill, rows: WetColumns, terrain: Terrain) {
     back = -Math.floor(terrain.size[1] / 2);
   for (let z = v.low[2]; z < v.high[2]; z++)
     for (let x = v.low[0]; x < v.high[0]; x++) {
-      const run = wetRow(rows, x, z)?.find((r) => r.owner === v.name);
+      const run = columnRow(rows, x, z)?.find((r) => r.owner === v.name);
       if (!run) continue;
       if (v.outlet === 'open') {
         if (
@@ -52,7 +52,7 @@ function reaches(v: Fill, rows: WetColumns, terrain: Terrain) {
         [0, 1],
         [0, -1],
       ] as const) {
-        const other = wetRow(rows, x + dx, z + dz)?.find((r) => r.owner === v.outlet);
+        const other = columnRow(rows, x + dx, z + dz)?.find((r) => r.owner === v.outlet);
         if (joined(run, other, !dx && !dz)) return true;
       }
     }
@@ -97,7 +97,7 @@ function resolveFill(
   const gaps = (x: number, z: number) => {
     if (x < left || x >= right || z < back || z >= front) return [];
     const solids = runs(x, z) ?? [];
-    const row = wetRow(rows, x, z) ?? [];
+    const row = columnRow(rows, x, z) ?? [];
     work.charge(1 + solids.length + row.length);
     return gapAt(solids, row, source, falling);
   };
@@ -110,9 +110,9 @@ function resolveFill(
       // Connected traversal visits a gap from several neighbours. Reserve
       // each wet run and its queue entry just once, before starting it.
       work.retain(gap);
-      const row = wetRow(rows, x, z);
+      const row = columnRow(rows, x, z);
       if (row)
-        setWetRow(
+        setColumnRow(
           rows,
           x,
           z,
@@ -192,7 +192,7 @@ export function tileMedia(
   for (let i = 0; i < heights.length; i++) {
     const x = terrain.minX + (i % terrain.tileBlocks),
       z = terrain.minZ + Math.floor(i / terrain.tileBlocks);
-    const runs = water.pages.size && !terrain.stride ? wetRow(water, x, z) : undefined;
+    const runs = water.pages.size && !terrain.stride ? columnRow(water, x, z) : undefined;
     const kind = terrain.waterKind[i]!,
       level = terrain.waterLevelTicks[i]!,
       bed = heights[i]!;
@@ -245,7 +245,7 @@ function chooseProfile(
     votes.set(profileKey(choice), (votes.get(profileKey(choice)) ?? 0) + weight);
   for (let z = v.low[2]; z < v.high[2]; z++)
     for (let x = v.low[0]; x < v.high[0]; x++) {
-      const run = wetRow(rows, x, z)?.find((r) => r.owner === v.name);
+      const run = columnRow(rows, x, z)?.find((r) => r.owner === v.name);
       if (!run) continue;
       const { domain, active } = weightsAt(
         contributors(groupAt(spec, x, z).all, x, z, seed, work),
