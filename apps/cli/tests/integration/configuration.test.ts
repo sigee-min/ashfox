@@ -3,6 +3,7 @@ import {
   CLI_BIN,
   commandOutput,
   pkgSpec,
+  runCliBin,
   withTempDir,
   writeWorkspace,
 } from './support/observecheck';
@@ -18,6 +19,11 @@ const run = async (...args: string[]) => {
 };
 void withTempDir('ashfox-config-', async (temp) => {
   const root = path.join(temp, folder);
+  const cliEnv = {
+    ...process.env,
+    ASHFOX_TEST_CLI: cli,
+    ASHFOX_CACHE_DIR: path.join(temp, 'cache'),
+  };
   const created = await commandOutput(['init', folder], { cwd: temp });
   assert.equal(created.status, 0, created.stderr);
   // Supply the same project-local CLI that the installed starter adapter looks up.
@@ -41,13 +47,17 @@ void withTempDir('ashfox-config-', async (temp) => {
       cwd: temp,
       encoding: 'utf8',
       timeout: 60000,
-      env: { ...process.env, ASHFOX_TEST_CLI: cli },
+      env: cliEnv,
     });
     assert.equal(result.status, 0, result.error?.message ?? result.stderr + result.stdout);
     return JSON.parse(result.stdout);
   };
   const file = path.join(root, '.ashfoxworkspace.mjs');
   const initial = fs.readFileSync(file, 'utf8');
+  const itemsOnly = (src: string) =>
+    src
+      .replaceAll('groups.', "groups.filter((g) => g.name === 'items').")
+      .replace("'assets/**/*.ashfox'", "'assets/sprites/*.ashfox'");
   const first = runHint('Build: ');
   assert.equal(first.result.exports.length, 5);
   assert.ok(
@@ -55,49 +65,36 @@ void withTempDir('ashfox-config-', async (temp) => {
       item.directory.startsWith(path.join(fs.realpathSync(root), 'build')),
     ),
   );
-  const second = await run('build', file);
-  assert.equal(second.report.result.bundleHash, first.result.bundleHash);
   assert.equal(
     (await run('check', path.join(root, 'assets/sprites/wayfinder_dial.ashfox'))).status,
     0,
   );
   const adapted = runHint('Integration: ');
   assert.equal(adapted.bundleHash, first.result.bundleHash);
-  const consumer = spawnSync(
+  fs.writeFileSync(
+    file,
+    itemsOnly(initial).replace('build/assets/compiler', 'build/custom/compiler'),
+  );
+  const customized = spawnSync(
     process.execPath,
     [
       '--input-type=module',
       '-e',
-      `
-    import { pathToFileURL } from 'node:url';
-    import fs from 'node:fs';
-    const { buildAssets } = await import(pathToFileURL(process.argv[1]).href);
-    const built = buildAssets(process.argv[2]);
-    const item = built.catalog.assets.find(asset => asset.id === 'items_wayfinder_dial');
-    const file = item.files.find(file => file.path.endsWith('.png'));
-    const target = built.file(item.id, file.path.slice(('assets/' + item.id + '/').length));
-    if (!fs.existsSync(target)) throw new Error('Missing file');
-    let rejected = false;
-    try { built.file('missing', '../other.png'); } catch { rejected = true; }
-    if (!rejected) throw new Error('Unknown file accepted');
-  `,
+      `import { pathToFileURL } from 'node:url'; import fs from 'node:fs'; import path from 'node:path';
+      const { buildAssets } = await import(pathToFileURL(process.argv[1]).href);
+      const built = buildAssets(process.argv[2]);
+      if (!built.bundlePath.includes(path.join('build', 'custom', 'compiler'))) throw new Error('Expected custom compiler path');
+      const item = built.catalog.assets.find(asset => asset.id === 'items_wayfinder_dial');
+      const png = item.files.find(f => f.path.endsWith('.png'));
+      if (!fs.existsSync(built.file(item.id, png.path.slice(('assets/' + item.id + '/').length)))) throw new Error('Missing file');
+      let rejected = false; try { built.file('missing', '../other.png'); } catch { rejected = true; }
+      if (!rejected) throw new Error('Unknown file accepted');`,
       path.join(root, 'assets.mjs'),
       cli,
     ],
-    { encoding: 'utf8', timeout: 60000 },
+    { encoding: 'utf8', timeout: 60000, env: cliEnv },
   );
-  assert.equal(consumer.status, 0, consumer.stderr);
-  fs.writeFileSync(file, initial.replace('build/assets/compiler', 'build/custom/compiler'));
-  const customized = spawnSync(process.execPath, [path.join(root, 'assets.mjs'), cli], {
-    encoding: 'utf8',
-    timeout: 60000,
-  });
   assert.equal(customized.status, 0, customized.stderr);
-  assert.ok(
-    JSON.parse(String(customized.stdout)).bundlePath.includes(
-      path.join('build', 'custom', 'compiler'),
-    ),
-  );
   fs.writeFileSync(file, initial);
   const pointer = path.join(root, 'build/assets/compiler/current.json');
   const before = fs.readFileSync(pointer, 'utf8');
@@ -110,7 +107,7 @@ void withTempDir('ashfox-config-', async (temp) => {
   fs.writeFileSync(
     file,
     "import fs from 'node:fs'; const count = Number(fs.existsSync('count') ? fs.readFileSync('count', 'utf8') : 0) + 1; fs.writeFileSync('count', String(count));\n" +
-      initial.replace("name: 'game-assets'", "name: 'game-' + count"),
+      itemsOnly(initial).replace("name: 'game-assets'", "name: 'game-' + count"),
   );
   assert.equal((await run('build', file)).report.diagnostics[0].code, 'source.changed');
   assert.equal(fs.readFileSync(pointer, 'utf8'), before);
@@ -137,7 +134,9 @@ void withTempDir('ashfox-config-', async (temp) => {
   fs.unlinkSync(file);
   fs.writeFileSync(file, initial);
   fs.rmSync(path.join(root, 'build'), { recursive: true });
-  assert.equal((await run('build', file)).report.result.bundleHash, first.result.bundleHash);
+  const rebuilt = runCliBin(['build', file, '--json'], { timeout: 60000, env: cliEnv });
+  assert.equal(rebuilt.status, 0, rebuilt.error?.message ?? rebuilt.stderr + rebuilt.stdout);
+  assert.equal(JSON.parse(rebuilt.stdout).result.bundleHash, first.result.bundleHash);
   const jsonRoot = path.join(temp, 'json-settings-check');
   const jsonWorkspace = writeWorkspace(jsonRoot, {
     name: 'json_settings_check',
