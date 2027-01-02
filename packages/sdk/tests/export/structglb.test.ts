@@ -15,6 +15,8 @@ import {
   type StructureProduct,
 } from '../../../engine-core/src/index';
 import { structureArchetype } from '../../../engine-core/src/exports/regional';
+import { lightCoverage } from '../../../engine-core/src/compiler/structure/mesh/occluder';
+import { spatialGrid } from '../../../engine-core/src/compiler/structure/meta/spatial';
 import { exportNonWorldDirectoryWorkspace } from '../../../engine-core/src/export/directoryCore';
 import { evaluateStructureQuality } from '../../../engine-core/src/audit/structure/evaluate';
 import { canonicalTextureBytes } from '../../../engine-core/src/export/bundle';
@@ -1073,6 +1075,76 @@ structure jamb_cut {
         runs.sort(),
         expected.split(' ').flatMap((v) => Array(4).fill(v)),
       );
+    }
+    {
+      // X, Y and Z chains, a default chain, an end rod and one quarter-turned X chain.
+      const run = (axis: string, x: number, y: number, z: number) =>
+        [0, 1, 2]
+          .map((i) => {
+            const at = [x, y, z].map((n, j) => `${n + (j === 'xyz'.indexOf(axis) ? i : 0)}b`);
+            return `set {at=(${at.join()});block=${axis};}`;
+          })
+          .join(' ');
+      const rods = u(`ashfox 1 structure rods {size=(14b,3b,3b);
+        palette {x=chain(axis=x);y=chain(axis=y);z=chain(axis=z);d=chain;r=end_rod;}
+        prefab turned { ${run('x', 0, 0, 0)} } place turned {at=(12b,0b,0b);rotate=90;}
+        ${run('x', 0, 0, 0)} ${run('y', 4, 0, 0)} ${run('z', 6, 0, 0)}
+        set {at=(8b,0b,0b);block=d;} set {at=(10b,0b,0b);block=r;}}`);
+      // Drawn and solid extents share one frame, in sixteenths of a cell.
+      const along = (axis: number, from: number, at: number[]) => {
+        const box = [...at, ...at.map((n) => n + 3)];
+        box[axis] = from;
+        box[axis + 3] = from + 16;
+        return box.join();
+      };
+      const links = (axis: number, from: number, at: number[]) =>
+        [0, 16, 32].map((step) => along(axis, from + step, at));
+      const drawn = rods.bakedMesh.batches.flatMap(({ positions }) =>
+        Array.from({ length: positions.length / 72 }, (_, quad) => {
+          const box = positions.slice(quad * 72, quad * 72 + 72);
+          const axes = [0, 1, 2].map((j) => [...box].filter((_n, i) => i % 3 === j));
+          return [...axes.map((v) => Math.min(...v)), ...axes.map((v) => Math.max(...v))]
+            .map((n) => n * 16)
+            .join();
+        }),
+      );
+      assert.deepEqual(
+        drawn.sort(),
+        [
+          ...links(0, -112, [-112, 6.5, -17.5]),
+          ...links(1, 0, [-41.5, 0, -17.5]),
+          ...links(2, -24, [-9.5, 6.5, -24]),
+          ...links(2, -24, [86.5, 6.5, -24]),
+          along(1, 0, [22.5, 0, -17.5]),
+          along(1, 0, [54.5, 0, -17.5]),
+        ].sort(),
+      );
+      assert.deepEqual(
+        spatialGrid(rods.grid, 1)
+          .boxes.map((box) => box.slice(2).join())
+          .sort(),
+        [
+          '-112,6.5,-17.5,-64,9.5,-14.5',
+          '-41.5,0,-17.5,-38.5,48,-14.5',
+          '-9.5,6.5,-24,-6.5,9.5,24',
+          '86.5,6.5,-24,89.5,9.5,24',
+          along(1, 0, [22.5, 0, -17.5]),
+          along(1, 0, [54.5, 0, -17.5]),
+        ].sort(),
+      );
+      // The cutout chain never occludes; an opaque rod occludes the cells its own axis fills.
+      const states = rods.grid.states.slice(1);
+      assert.ok(states.every((st) => lightCoverage(st).transmission === 1 || st.block !== 'chain'));
+      const occluders = new Map(
+        states.map((st) => {
+          const opaque = { ...st, descriptor: { ...st.descriptor, layer: 'opaque' as const } };
+          const name = st.block === 'chain' ? (st.axis ?? 'default') : st.block;
+          return [name, lightCoverage(opaque).id];
+        }),
+      );
+      assert.equal(new Set(['x', 'y', 'z'].map((axis) => occluders.get(axis))).size, 3);
+      for (const name of ['default', 'end_rod'])
+        assert.equal(occluders.get(name), occluders.get('y'), name);
     }
     const fronds = ['birch_leaves', 'air'].map(async (front) => {
       const crown = structureArchetype(

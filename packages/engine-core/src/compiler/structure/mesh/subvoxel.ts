@@ -4,7 +4,7 @@ import {
   fenceBoxes,
   ironBarsBoxes,
   panel,
-  post,
+  postBox,
   type ShapeBuilder,
   sheet,
   slabBoxSpec,
@@ -512,7 +512,7 @@ const DYNAMIC_SHAPES: Partial<Record<BlockDescriptor['shape'], ShapeRecipe>> = {
   sheet: recipe((d, p) => (d.clinging ? vineBoxes(p.properties) : sheet)),
   door: recipe((d, p, f, _g, t) => doorBoxes(d, p.properties, f, t), REQ_TRIM),
   boxes: recipe(declaredBoxes, (d) => (d.boxes.some((box) => box.trim) ? REQ_TRIM : REQ_NONE)),
-  post: recipe(() => post),
+  post: recipe((_d, p) => [postBox(p.properties.axis)]),
   panel: recipe((_d, _p, f) => panel.map((b) => rotateBox(b, f))),
   trapdoor: recipe((_d, p, f) => trapdoorBoxes(p.properties, f)),
 };
