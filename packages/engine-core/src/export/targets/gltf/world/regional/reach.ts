@@ -8,7 +8,8 @@
  * - A cell kind is named by what it is, never by its place in the shared table.
  */
 import type { RegionalPlan } from '../../../../../compiler/world/regional';
-import { floorDiv, normalizeTerrain } from '../../../../../compiler/world/regions';
+import { wetTile } from '../../../../../compiler/world/regions/wetColumns';
+import { normalizeTerrain } from '../../../../../compiler/world/regions';
 import { inBounds } from './exterior';
 import type { RegionalContext, Solid } from './types';
 
@@ -22,34 +23,15 @@ const everywhere = (plan: RegionalPlan) => {
   return { seed, terrain, summary, ground, surfaces, waterKinds, exterior, ...whole };
 };
 
-/** The wet cells of the plan, by the tile that holds them. */
-const waterByTile = ({ field }: RegionalPlan, tileBlocks: number) => {
-  const water = new Map<string, [string, unknown][]>();
-  for (const [cell, runs] of field.water) {
-    const key = cell
-      .split(',')
-      .map((at) => floorDiv(Number(at), tileBlocks))
-      .join(',');
-    const found = water.get(key);
-    if (found) found.push([cell, runs]);
-    else water.set(key, [[cell, runs]]);
-  }
-  return water;
-};
-
 /** One thing a tile reads; `name` is stable for one plan. */
 interface Part {
   readonly name: string;
   readonly read: () => unknown;
 }
 
-const fieldPart = (
-  { field }: RegionalPlan,
-  water: ReturnType<typeof waterByTile>,
-  key: string,
-): Part => ({
+const fieldPart = ({ field }: RegionalPlan, key: string): Part => ({
   name: `field ${key}`,
-  read: () => [field.tiles.get(key) ?? null, water.get(key) ?? null],
+  read: () => [field.tiles.get(key) ?? null, wetTile(field.water, key) ?? null],
 });
 
 const slicePart = ({ tiles, field }: RegionalPlan, key: string): Part => ({
@@ -63,7 +45,6 @@ export const leafReach = (plan: RegionalPlan) => {
   const { tileBlocks } = terrain;
   // Water and graded rows are read across the shore band around each of the nine slices.
   const ring = 1 + Math.ceil((plan.ground.shoreBlocks + 1) / tileBlocks);
-  const water = waterByTile(plan, tileBlocks);
   return {
     everywhere: everywhere(plan),
     /** One part per thing read, in a fixed order. */
@@ -72,7 +53,7 @@ export const leafReach = (plan: RegionalPlan) => {
       for (let dz = -ring; dz <= ring; dz += 1) {
         for (let dx = -ring; dx <= ring; dx += 1) {
           const [x, z] = [tx + dx, tz + dz];
-          parts.push(fieldPart(plan, water, `${x},${z}`));
+          parts.push(fieldPart(plan, `${x},${z}`));
           if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1 && inBounds(terrain, 0, x, z))
             parts.push(slicePart(plan, `${x},${z}`));
         }

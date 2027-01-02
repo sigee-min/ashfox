@@ -4,7 +4,7 @@ import { projectSegment } from '../../../math/terrainAxis';
 import { worldBlockHash } from '../../../math/blockHash';
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import { floorDiv, type RegionTerrainSpec } from '../regions';
-import type { WetRun } from '../regions/region';
+import type { WetColumns } from '../regions/wetColumns';
 import { GeologyCache } from '../regions/fields';
 
 export interface Run {
@@ -265,7 +265,7 @@ export interface TerrainField {
   readonly floor: number;
   readonly top: number;
   readonly clipped: boolean;
-  readonly water: ReadonlyMap<string, WetRun[]>;
+  readonly water: WetColumns;
   readonly tiles: ReadonlyMap<string, ReadonlyMap<number, TerrainRow>>;
 }
 

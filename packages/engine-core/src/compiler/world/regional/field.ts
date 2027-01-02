@@ -10,8 +10,23 @@ import {
 } from '../regions';
 import type { TerrainSource } from '../regions/types';
 import { tileSampler } from '../regions/sampling';
-import { floodCuts, type CutColumn, type WetRun } from '../regions/region';
-import { column, projectTerrain, type FieldWork, type Stamp, type TerrainRow } from './volume';
+import { floodCuts, type CutColumn } from '../regions/region';
+import {
+  rowId,
+  rowTable,
+  setWetRow,
+  wetColumns,
+  type RowTable,
+  type WetColumns,
+} from '../regions/wetColumns';
+import {
+  column,
+  projectTerrain,
+  type FieldWork,
+  type Stamp,
+  type Run,
+  type TerrainRow,
+} from './volume';
 
 type Terrain = WorldBlockIntent<'terrain'>;
 type Volume = NonNullable<Terrain['volumes']>[number];
@@ -208,7 +223,7 @@ function binLayers(spec: RegionTerrainSpec, bins: FieldBins, side: number) {
 function seedGap(
   column: ReturnType<ReturnType<typeof tileSampler>>,
   runs: TerrainRow,
-  water: Map<string, WetRun[]>,
+  water: WetColumns,
   x: number,
   z: number,
 ) {
@@ -216,14 +231,14 @@ function seedGap(
   if (!kind) return;
   if (typeof runs === 'number') {
     if (runs >= height && runs < level)
-      water.set(`${x},${z}`, [{ low: runs, high: level, kind, level, flow, root }]);
+      setWetRow(water, x, z, [{ low: runs, high: level, kind, level, flow, root }]);
     return;
   }
   const bed = runs.findIndex((r) => r.high >= height && r.high < level);
   if (bed < 0) return;
   const low = runs[bed]!.high,
     high = Math.min(level, runs[bed + 1]?.low ?? level);
-  if (high > low) water.set(`${x},${z}`, [{ low, high, kind, level, flow, root }]);
+  if (high > low) setWetRow(water, x, z, [{ low, high, kind, level, flow, root }]);
 }
 
 // Protection guards its tile whether or not a column there has a row.
@@ -260,12 +275,14 @@ interface FieldOutput {
   work: FieldWork;
   floor: number;
   lift: number;
-  water: Map<string, WetRun[]>;
+  water: WetColumns;
+  /** Columns with the same runs hold one row. */
+  spans: RowTable<readonly Run[]>;
   cuts: CutColumn[];
 }
 
 function store(
-  { work, floor, lift, water, cuts }: FieldOutput,
+  { work, floor, lift, water, spans, cuts }: FieldOutput,
   rows: Map<number, TerrainRow>,
   fills: Volume[],
   i: number,
@@ -281,7 +298,7 @@ function store(
   if (single && ground === cell.height && !fill) return;
   const row = fill && typeof result === 'number' ? [{ low: floor, high: result }] : result;
   work.retain(row);
-  rows.set(i, row);
+  rows.set(i, typeof row === 'number' ? row : spans.rows[rowId(spans, row) - 1]!);
   seedGap(cell, row, water, x, z);
   const { height, kind, level, flow, root } = cell;
   if (ground !== undefined && ground < height) cuts.push({ x, z, height, kind, level, flow, root });
@@ -301,8 +318,9 @@ export function terrainField(
   const lift = block.datum + (block.at?.[1] ?? 0);
   const tiles = new Map<string, Map<number, TerrainRow>>();
   const cuts: CutColumn[] = [];
-  const water = new Map<string, WetRun[]>();
-  const output = { work, floor, lift, water, cuts, top, tiles };
+  const water = wetColumns(side);
+  const spans = rowTable<readonly Run[]>();
+  const output = { work, floor, lift, water, spans, cuts, top, tiles };
   const protectedRock = protection(bins.map);
   binLayers(spec, bins, side);
   const domain = normalizeTerrain(spec);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { wetTile } from '../../src/compiler/world/regions/wetColumns';
 import { terrainRing, nearestSection } from '../../src/math/terrainMask';
 import { projectSegment } from '../../src/math/terrainAxis';
 import { regionalTile } from '../../src/compiler/world/regional';
@@ -586,12 +587,15 @@ const held = (op: string, low: string, high: string, body = '') => {
   );
   const { field } = resolveTerrain(world.intent, world.input.packs);
   const rows = [...field.tiles.values()].flatMap((tile) => [...tile.values()]);
-  return [rows.length, rows.flat().length];
+  const wet = [...field.tiles.keys()].flatMap((key) => wetTile(field.water, key) ?? []);
+  // Columns, their runs, and how many distinct terrain and water rows hold them all.
+  const distinct = (all: readonly unknown[]) => new Set(all.filter((row) => row !== null)).size;
+  return [rows.length, rows.flat().length, distinct(rows), distinct(wet)];
 };
-assert.deepEqual(held('union', '-8b,-8b,-8b', '8b,-4b,8b'), [0, 0]);
-assert.deepEqual(held('intersection', '-8b,-16000b,-8b', '8b,40b,8b'), [16384, 256]);
-assert.deepEqual(held('intersection', '-8b,20b,-8b', '8b,40b,8b'), [16384, 0]);
-assert.deepEqual(held('fill', '-8b,4b,-8b', '8b,6b,8b', 'body = lake;'), [256, 256]);
+assert.deepEqual(held('union', '-8b,-8b,-8b', '8b,-4b,8b'), [0, 0, 0, 0]);
+assert.deepEqual(held('intersection', '-8b,-16000b,-8b', '8b,40b,8b'), [16384, 256, 2, 0]);
+assert.deepEqual(held('intersection', '-8b,20b,-8b', '8b,40b,8b'), [16384, 0, 1, 0]);
+assert.deepEqual(held('fill', '-8b,4b,-8b', '8b,6b,8b', 'body = lake;'), [256, 256, 1, 1]);
 {
   const bed = (objects: string, extra = '', roof = '') =>
     regionalTile(

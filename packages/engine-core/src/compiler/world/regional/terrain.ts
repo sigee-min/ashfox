@@ -3,6 +3,7 @@
  * tile by tile. The datum and `at` of the terrain are applied here, once: X and Z stay counted
  * from the terrain centre, and world-framed coordinates are shifted by `offsetX` and `offsetZ`.
  */
+import { wetRow } from '../regions/wetColumns';
 import { RiverError } from '../regions/rivers';
 import { closedRing, segmentBounds } from '../../../math/terrainMask';
 import { terrainAxis } from '../../../math/terrainAxis';
@@ -403,7 +404,7 @@ export const sampleZone = (terrain: WorldTerrain, bounds: Bounds2): ZoneGround =
           usable[to] = tile.heights[from]! > terrain.field.floor ? tile.buildable[from]! : 0;
           water[to] = tile.waterKind[from]!;
           heightTicks[to] = tile.heights[from]!;
-          const row = terrain.field.water.get(`${x},${z}`);
+          const row = wetRow(terrain.field.water, x, z);
           if (row) media[to] = row;
           else if (water[to])
             media[to] = [{ low: heightTicks[to]!, high: tile.waterLevelTicks[from]! }];

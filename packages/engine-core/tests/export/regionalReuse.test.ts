@@ -147,17 +147,14 @@ const reaches = () =>
     const { field } = plan;
     const bounds = normalizeTerrain(plan.terrain);
     const side = bounds.tileBlocks;
-    const tileOf = (cell: string) =>
-      cell
-        .split(',')
-        .map((at) => Math.floor(Number(at) / side))
-        .join(',');
     const seen = watch(plan, 'plan', {
       tiles: spied(plan.tiles, note('slice')),
       field: watch(field, 'graded', {
         tiles: spied(field.tiles, note('field')),
         protectedRock: spied(field.protectedRock, note('slice')),
-        water: spied(field.water, (cell) => read.add(`field ${tileOf(cell)}`)),
+        water: watch(field.water, 'wet', {
+          pages: spied(field.water.pages, note('field')),
+        }),
       }),
     });
     const reach = delivery.leafReach(plan);
@@ -180,6 +177,7 @@ const reaches = () =>
           ...[...reach.packsOf(tx, tz), ...files.anywhere].map((id) => `solid ${id}`),
           ...['tiles', 'field'].map((key) => `plan ${key}`),
           ...['tiles', 'water', 'protectedRock'].map((key) => `graded ${key}`),
+          ...['side', 'table', 'pages'].map((key) => `wet ${key}`),
         ]);
         for (const item of read) kinds.add(item.split(' ')[0]!);
         assert.deepEqual(
@@ -190,7 +188,7 @@ const reaches = () =>
       }
     }
     // Every kind of read was seen, so none of them passes for lack of looking.
-    assert.deepEqual([...kinds].sort(), ['field', 'graded', 'plan', 'slice', 'solid']);
+    assert.deepEqual([...kinds].sort(), ['field', 'graded', 'plan', 'slice', 'solid', 'wet']);
     // A tile's only graded row, and its removal, both change what a diagonal neighbour reads.
     const parts = (tiles: typeof field.tiles) =>
       JSON.stringify(
