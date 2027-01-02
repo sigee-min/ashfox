@@ -1,4 +1,4 @@
-//! Cloud shade of the sun: one world-anchored transmittance map for each sun, which Bevy multiplies
+//! Cloud shade of the sun: one world-anchored light map for each sun, which Bevy multiplies
 //! into all direct sunlight as a light texture, on top of the shadow map.
 
 use crate::AshfoxLookRegistry;
@@ -72,10 +72,12 @@ pub(crate) fn sync_cloud_shade(
     };
     for (entity, marker, mut transform, map) in &mut suns {
         let toward = transform.back().as_vec3();
-        let sky = registry
-            .get(&marker.key)
-            .map(|p| p.sky)
-            .filter(|s| s.cloud_coverage > 0.001 && s.cloud_density > 0.001 && toward.y > 0.004);
+        // At night the same light is the moon, which the deck leaves alone.
+        let sky = registry.get(&marker.key).map(|p| p.sky).filter(|s| {
+            s.cloud_coverage > 0.001
+                && s.cloud_density > 0.001
+                && s.sun_dir[1].min(toward.y) > 0.004
+        });
         let Some(sky) = sky else {
             if map.is_some() {
                 commands

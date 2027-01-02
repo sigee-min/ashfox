@@ -5,7 +5,7 @@ use ashfox_bevy_look::*;
 use serde_json::json;
 use std::process::Command;
 
-const BAD: &str = r#""accent":0.1,"primary":0.7|"accent":0.7,"primary":0.1;"clearAirM":40|"clearAirM":-1;"mediaKind":"authored"|"mediaKind":"clear";"contact":{"maxDistanceM":80,"minScaleM":0.1,"minVisibility":0.35,"referenceScaleM":1},|;"band":"roofs",|"#;
+const BAD: &str = r#""accent":0.1,"primary":0.7|"accent":0.7,"primary":0.1;"clearAirM":60|"clearAirM":-1;"mediaKind":"authored"|"mediaKind":"clear";"contact":{"maxDistanceM":80,"minScaleM":0.1,"minVisibility":0.35,"referenceScaleM":1},|;"band":"roofs",|"#;
 
 #[test]
 fn art_direction_wire_parity_physics_and_rejections() {

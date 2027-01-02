@@ -281,20 +281,14 @@ float ashfoxCloudOpticalDepth(
     float t = tEnter + (float(i) + 0.5) * stepLen;
     vec3 wp = worldPos + rayDir * t;
     float h01 = clamp((wp.y - baseAlt) / slabThick, 0.0, 1.0);
-    od += ashfoxSampleCloudDensity(wp * invScale + windOffset, h01, effCover, effDensity, stormDeck, 0.55) * (stepLen * sigmaEff);
+    od += ashfoxSampleCloudDensity(wp * invScale + windOffset, h01, effCover, effDensity, stormDeck, 0.0) * (stepLen * sigmaEff);
   }
   return max(od, 0.0);
 }
 
-// Converts integrated solar optical depth (already contrast-weighted) into bounded direct transmittance.
-float ashfoxCloudTransmittanceFromDepth(float opticalDepth, float contrast, float sunY) {
-  if (opticalDepth <= 0.0001 || sunY <= 0.004) return 1.0;
-  float horizonFade = smoothstep(0.004, 0.10, sunY);
-  return mix(1.0, clamp(exp(-opticalDepth), 0.0, 1.0), horizonFade);
-}
-
-// Direct world-space cloud shadow transmittance toward sunDir (no 2D plane approximations).
-float ashfoxCloudTransmittance(
+// Share of the direct sun that reaches a world point under the deck: 1 in clear air and 0.61 in a
+// full shadow, as the deck scatters much of the beam forward.
+float ashfoxCloudSunlight(
   vec3 worldPos,
   vec3 sunDir,
   float altitude,
@@ -307,10 +301,6 @@ float ashfoxCloudTransmittance(
   float windSpeed,
   int lightSteps
 ) {
-  if (sunDir.y <= 0.004 || coverage <= 0.001 || density <= 0.001 || lightSteps <= 0) {
-    return 1.0;
-  }
-  vec4 layer = ashfoxCloudLayerState(coverage, density, contrast, storm);
   float od = ashfoxCloudOpticalDepth(
     worldPos,
     sunDir,
@@ -324,5 +314,5 @@ float ashfoxCloudTransmittance(
     windSpeed,
     lightSteps
   );
-  return ashfoxCloudTransmittanceFromDepth(od, layer.z, sunDir.y);
+  return 1.0 - 0.39 * (1.0 - exp(-od)) * smoothstep(0.004, 0.10, sunDir.y);
 }

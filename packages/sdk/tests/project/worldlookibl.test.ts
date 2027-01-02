@@ -276,7 +276,7 @@ const runWorldLookIblWebgl = async (): Promise<void> => {
         [dry!, heavy!, rec!].map((r) => r.slice(i, i + 3)),
       );
       assert.ok(heavy![6]! <= dry![6]!, 'heavy rain bounds solar clipping');
-      // Near probes (3.5 m) sit inside ASHFOX_AERIAL_CLEAR_AIR_M (40 m); far probes (150 m) show fog chroma reduction.
+      // Near probes (3.5 m) sit inside ASHFOX_AERIAL_CLEAR_AIR_M (60 m); far probes (150 m) show fog chroma reduction.
       assert.ok(
         near(sO![2]!, sO![0]!) && near(sR![2]!, sR![0]!) && !near(sR![1]!, sR![0]!),
         `near ${sO}/${sR}`,

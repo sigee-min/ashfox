@@ -4,21 +4,21 @@ const buildCloudFieldFragGlsl = (): string => `
 varying vec2 vUv;
 uniform vec4 uAshfoxCloudFieldWindow;
 uniform vec4 uAshfoxCloudShadow;
-uniform vec4 uAshfoxCloudWind;
+uniform float uAshfoxCloudStorm;
 uniform vec4 uAshfoxCloudAdvect;
 uniform vec4 uAshfoxSunVisDir;
 void main() {
   vec2 hitXZ = (vUv - 0.5) / max(uAshfoxCloudFieldWindow.z, 0.00001) + uAshfoxCloudFieldWindow.xy;
   vec3 worldPos = vec3(hitXZ.x, uAshfoxCloudFieldWindow.w, hitXZ.y);
   vec3 sunDir = normalize(uAshfoxSunVisDir.xyz);
-  float t = ashfoxCloudTransmittance(
+  float t = ashfoxCloudSunlight(
     worldPos,
     sunDir,
     uAshfoxCloudShadow.x,
     uAshfoxCloudShadow.y,
     uAshfoxCloudShadow.z,
     uAshfoxCloudAdvect.w,
-    uAshfoxCloudWind.z,
+    uAshfoxCloudStorm,
     uAshfoxCloudShadow.w,
     uAshfoxCloudAdvect.xy,
     uAshfoxCloudAdvect.z,

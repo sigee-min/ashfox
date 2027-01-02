@@ -37,13 +37,10 @@ interface SunVisibilityCloudInput {
   readonly contrast?: number;
   readonly storm: number;
   readonly clockS: number;
-  readonly windScaleX: number;
-  readonly windScaleZ: number;
   readonly windDirX?: number;
   readonly windDirZ?: number;
   readonly windSpeedMps?: number;
   readonly camPos?: THREE.Vector3;
-  readonly cloudLayers: number;
 }
 
 interface SunVisibilityShaftOptions {
@@ -378,7 +375,7 @@ export class SunVisibilityPass {
       uniforms: {
         uAshfoxCloudFieldWindow: this.uniforms.uAshfoxCloudFieldWindow,
         uAshfoxCloudShadow: this.uniforms.uAshfoxCloudShadow,
-        uAshfoxCloudWind: this.uniforms.uAshfoxCloudWind,
+        uAshfoxCloudStorm: this.uniforms.uAshfoxCloudStorm,
         uAshfoxCloudAdvect: this.uniforms.uAshfoxCloudAdvect,
         uAshfoxSunVisDir: this.uniforms.uAshfoxSunVisDir,
       },
@@ -392,14 +389,18 @@ export class SunVisibilityPass {
 
   private computeCloudFieldKey(): string {
     const s = this.uniforms.uAshfoxCloudShadow.value;
-    const w = this.uniforms.uAshfoxCloudWind.value;
+    const storm = this.uniforms.uAshfoxCloudStorm.value;
     const a = this.uniforms.uAshfoxCloudAdvect.value;
     const win = this.uniforms.uAshfoxCloudFieldWindow.value;
     const d = this.uniforms.uAshfoxSunVisDir.value;
-    // At rest, time alone never invalidates the field. In motion keep the lag below half a texel.
-    const step = CLOUD_VOLUME_CONFIG.fieldSpanM / (2 * CLOUD_VOLUME_CONFIG.fieldSize);
-    const travel = Math.floor((s.w * Math.max(0, a.z)) / step);
-    return [s.x, s.y, s.z, travel, w.z, ...a, ...win, d.x, d.y, d.z].join('|');
+    // The window glides with the clouds, so a bake holds until the view has left its texel of them.
+    // The deck also rises slowly as it travels, hence the coarse step of the whole way.
+    const travel = s.w * Math.max(0, a.z);
+    const perM = CLOUD_VOLUME_CONFIG.fieldSize / CLOUD_VOLUME_CONFIG.fieldSpanM;
+    const x = Math.round((win.x + a.x * travel) * perM);
+    const z = Math.round((win.y + a.y * travel) * perM);
+    const rise = Math.floor(travel / 64);
+    return [s.x, s.y, s.z, storm, a.w, win.w, x, z, rise, d.x, d.y, d.z].join('|');
   }
 
   private bindCloudField(texture?: THREE.Texture) {
@@ -473,12 +474,7 @@ export class SunVisibilityPass {
       clouds.density,
       clouds.clockS,
     );
-    this.uniforms.uAshfoxCloudWind.value.set(
-      clouds.windScaleX,
-      clouds.windScaleZ,
-      clouds.storm,
-      clouds.cloudLayers,
-    );
+    this.uniforms.uAshfoxCloudStorm.value = clouds.storm;
     const [defWindX, defWindZ] = defaultWindDir();
     const windDirX = clouds.windDirX ?? defWindX;
     const windDirZ = clouds.windDirZ ?? defWindZ;
@@ -486,10 +482,13 @@ export class SunVisibilityPass {
     const contrast = clouds.contrast ?? 1;
     this.uniforms.uAshfoxCloudAdvect.value.set(windDirX, windDirZ, windSpeed, contrast);
     const camPos = clouds.camPos ? this.cloudCamScratch.copy(clouds.camPos) : ZERO_CAM_POS;
+    const travel = clouds.clockS * Math.max(0, windSpeed);
     computeCloudFieldWindow(
       camPos,
       sunDir,
       clouds.altitudeM,
+      windDirX * travel,
+      windDirZ * travel,
       this.uniforms.uAshfoxCloudFieldWindow.value,
     );
     const daylightGate = Math.min(1, Math.max(0, (sunDir.y + 0.04) / 0.16));
@@ -669,7 +668,7 @@ export class SunVisibilityPass {
           uAshfoxCascadeSplits: this.uniforms.uAshfoxCascadeSplits,
           uAshfoxCascadeMatrices: { value: this.cascadeMatrices },
           uAshfoxCloudShadow: this.uniforms.uAshfoxCloudShadow,
-          uAshfoxCloudWind: this.uniforms.uAshfoxCloudWind,
+          uAshfoxCloudStorm: this.uniforms.uAshfoxCloudStorm,
           uAshfoxCloudAdvect: this.uniforms.uAshfoxCloudAdvect,
           uAshfoxCloudFieldWindow: this.uniforms.uAshfoxCloudFieldWindow,
           uAshfoxCloudFieldTex: this.uniforms.uAshfoxCloudFieldTex,
@@ -677,6 +676,7 @@ export class SunVisibilityPass {
           uAshfoxSunVisDir: this.uniforms.uAshfoxSunVisDir,
           uAshfoxSunVisSunColor: this.uniforms.uAshfoxSunVisSunColor,
           uAshfoxShaftParams: this.uniforms.uAshfoxShaftParams,
+          uAshfoxShaftClearAirM: this.uniforms.uAshfoxShaftClearAirM,
           uInvProjection: { value: this.invProjection },
           uCameraMatrixWorld: { value: new THREE.Matrix4() },
           uCameraNearFar: { value: this.nearFar },

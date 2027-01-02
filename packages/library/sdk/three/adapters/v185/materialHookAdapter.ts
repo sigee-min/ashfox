@@ -415,7 +415,7 @@ function replaceAnchor(
  *   so the tint modulates the material without adding light.
  */
 function patchCsmLightsChunkForPcss(chunk: string): string {
-  if (chunk.includes('ASHFOX_CSM_PCSS')) return chunk;
+  if (chunk.includes('ashfoxGetCsmShadowPcss')) return chunk;
   // Two cascaded loops and the plain directional loop CSM keeps for materials without cascades.
   return replaceAnchor(chunk, CSM_DIR_SHADOW_CALL, 3, 'CSM PCSS', () => CSM_DIR_SHADOW_PCSS_CALL);
 }
@@ -458,6 +458,11 @@ function patchTerrainSun(chunk: string, sites: number): string {
 #if defined(ASHFOX_POM_SHADOW_STEPS) && ASHFOX_POM_SHADOW_STEPS > 0
   if (dot(directLight.direction, directionalLights[0].direction) > 0.99999) {
     directLight.color = min(directLight.color, directionalLights[0].color * ashfoxSunTransmission);
+  }
+#endif
+#if defined( USE_SHADOWMAP ) && defined( ASHFOX_CSM_PCSS )
+  if (dot(directLight.direction, directionalLights[0].direction) > 0.99999) {
+    directLight.color *= ashfoxCloudSunAtSurface();
   }
 #endif
   ${call}

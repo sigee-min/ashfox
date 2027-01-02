@@ -24,7 +24,7 @@ export async function run() {
   const lamp = new THREE.PointLight(0xffffff, 1, 10); lamp.shadow.mapSize.set(32, 32);
   const [persp, scene, g] = [new THREE.PerspectiveCamera(45, 1, 0.25, 100), new THREE.Scene(), new THREE.Group()];
   sv.attachToGroup(g); scene.add(g);
-  sv.updateFromAtmosphere(csm as never, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 1, 1), 1, { altitudeM: 100, coverage: 0, density: 0, storm: 0, clockS: 0, windScaleX: 1, windScaleZ: 1, cloudLayers: 1 }, renderer);
+  sv.updateFromAtmosphere(csm as never, new THREE.Vector3(0, 1, 0), new THREE.Color(1, 1, 1), 1, { altitudeM: 100, coverage: 0, density: 0, storm: 0, clockS: 0 }, renderer);
   const mesh = g.getObjectByName('ashfoxSunShaftsComposite') as THREE.Mesh;
   const step = () => { sv.syncCascadeDepth(renderer, csm as never); dr.resolve(renderer, src, 32, 32); pt.copyStaticFace(renderer, lamp, 0); renderer.setRenderTarget(sc); mesh.onBeforeRender(renderer, scene, persp, mesh.geometry, mesh.material as THREE.Material, null as never); };
   pt.prepareCube(renderer, lamp); step();

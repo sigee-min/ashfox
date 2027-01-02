@@ -1,4 +1,4 @@
-// Cloud transmittance over the plane across the sun, written once a frame. Bevy multiplies it into
+// Cloud light over the plane across the sun, written once a frame. Bevy multiplies it into
 // every direct sunlight term as the light texture of the sun. The density is the sky's own.
 
 struct AshfoxCloudShade {
@@ -27,7 +27,7 @@ fn cloud_shade(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = shade.center.xyz + (shade.right.xyz * local.x + shade.up.xyz * local.y) * shade.center.w;
     // Every point of one sun ray below the deck has the same shade, so take it at height zero.
     let ground = p - shade.sun.xyz * (p.y / max(shade.sun.y, 0.08));
-    let through = ashfoxCloudTransmittance(
+    let through = ashfoxCloudSunlight(
         ground, shade.sun.xyz, shade.sun.w, shade.deck.x, shade.deck.y, shade.deck.z, shade.deck.w,
         shade.time.x, ASHFOX_CLOUD_WIND_DIR, ASHFOX_CLOUD_WIND_SPEED, 6,
     );

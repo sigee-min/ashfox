@@ -196,7 +196,7 @@ export const textureSchemas = {
   quality_profile: modSchema(
     'quality_profile',
     'Named rendering profile. Each omitted group uses the base recipe.',
-    'base = balanced; clear_air = 40m;',
+    'base = balanced; clear_air = 60m;',
     {
       base: req(recipe, 'Base rendering recipe.'),
       look: opt(recipe, 'Shadows, lighting and surface detail.'),

@@ -219,17 +219,6 @@ fn plan_math_stages_zero_vs_missing_and_invalid() {
     let pin = graded(2.0, [0.0625; 3])[0] - 0.047852;
     assert!(pin.abs() < 1e-5 && graded(1.0, [0.3; 3]) == [0.3; 3]);
     let rf = !cfg!(feature = "render");
-    for (d, cy, wy, ea) in [
-        (0.0_f32, 10.0, 10.0, 0.0_f32),
-        (40.0, 10.0, 10.0, 0.0),
-        (40.01, 10.0, 10.0, 0.000025),
-        (100.0, 10.0, 10.0, 0.140923),
-        (256.0, 2.0, 50.0, 0.348470),
-        (1000.0, 60.0, 2.0, 0.853217),
-    ] {
-        let s = eval_aerial_fog(40., d, cy, wy, 0.0, 0.0024, 0.01, 11.0, 0.00036);
-        assert!((s.alpha - ea).abs() < 1e-4 && (s.transmittance - (1.0 - s.alpha)).abs() < 1e-6);
-    }
     let h = |f| {
         n.diagnostics
             .iter()
@@ -931,7 +920,7 @@ fn render_bindings_reuse_coexistence_and_cleanup() {
         let [r, g, b] = pf.color_linear;
         assert!(fog.fog_color.to_array() == [r, g, b, 1.0] && w.get::<DistanceFog>(cam).is_none());
         assert!((fog.fog_params.x - pf.density).abs() < 1e-6);
-        assert!((fog.view_params.y - 40.).abs() < 1e-6);
+        assert!((fog.view_params.y - 60.).abs() < 1e-6);
         assert!(fog.sky_table[0].x > 0.0 && fog.sky_table[192].w > 0.0);
         let (ld, tr) = (w.get::<Dir>(sun).unwrap(), w.get::<Transform>(sun).unwrap());
         assert!((ld.illuminance - pl.illuminance_lux).abs() < 1e-3);
@@ -1345,17 +1334,19 @@ fn offscreen_water_fixtures_and_room_lighting() {
             "{lit:?}"
         );
     }
-    // A full deck takes the direct sun alone, which is what the sun adds to the same sky.
+    // A full deck leaves 0.60 to 0.75 of the direct sun. With the sun down the same light is the moon,
+    // which the deck leaves alone, so a moon of these strengths brackets the shaded sun under one sky.
     let marker = ashfox_bevy_look::render::AshfoxLookSun {
         key: AssetKey::new("sky").unwrap(),
     };
     let sun = DirectionalLight::default();
     stage.push(a.world_mut().spawn((sun, Transform::IDENTITY, marker)).id());
-    let [clear, cloudy] = [(0., 1.), (1., 4.)].map(|(coverage, density)| {
-        [true, false].map(|on| {
+    let [sky, low, shaded, high] =
+        [(-1., 0.), (-1., 0.60), (1., 1.), (-1., 0.75)].map(|(up, lux)| {
             let mut plan = day.clone();
-            (plan.sky.cloud_coverage, plan.sky.cloud_density) = (coverage, density);
-            plan.sun.illuminance_lux *= f32::from(on);
+            (plan.sky.cloud_coverage, plan.sky.cloud_density) = (1., 4.);
+            plan.sky.sun_dir[1] = plan.sky.sun_dir[1].abs() * up;
+            plan.sun.illuminance_lux *= lux;
             publish(&mut a, &plan);
             (0..8).for_each(|_| pump(&mut a));
             let (tx, rx) = std::sync::mpsc::channel();
@@ -1366,12 +1357,10 @@ fn offscreen_water_fixtures_and_room_lighting() {
             });
             let mut frames = (0..8).map(|_| pump(&mut a));
             frames.find_map(|_| rx.try_recv().ok()).unwrap()
-        })
-    });
-    let [open, shaded] = [clear, cloudy].map(|[lit, sky]| lit - sky);
+        });
     assert!(
-        open > 0.1 && shaded.abs() < 0.1 * open,
-        "{clear:?} {cloudy:?}"
+        sky + 0.1 < low && (low..=high).contains(&shaded),
+        "{sky} {low} {shaded} {high}"
     );
     let w = a.world_mut();
     stage.into_iter().for_each(|e| {

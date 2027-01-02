@@ -12,6 +12,8 @@ import {
   runWebgl2Probes,
   THREE_TEST_PRELUDE,
 } from '../../../engine-core/tests/support/chromeHarness';
+import * as THREE from 'three';
+import { computeCloudFieldWindow } from '../../../library/sdk/three/core/cloudVolume';
 import { registerTest } from '../../../engine-core/tests/support/pending';
 import { regionalSource } from '../support/regionalworld';
 
@@ -334,10 +336,10 @@ const run = async (): Promise<void> => {
         'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.2,0.45,0.87)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,0.5,1.0,220.0,0.0,vec2(0.92,0.39),7.5,3)',
         'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.2,0.45,0.87)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,2.5,1.0,220.0,0.0,vec2(0.92,0.39),7.5,3)',
         'vec4(ashfoxCloudShellSpan(0.0,10.0,220.0,200.0),ashfoxCloudShellSpan(0.05,10.0,220.0,200.0))',
-        'vec4(ashfoxCloudOpticalDepth(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.6,0.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.6,0.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,-0.2,0.98),220.0,0.9,2.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.95,1.5,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4))',
-        'vec4(ashfoxCloudWindOffset(10.0,vec2(1.0,0.0),10.0,200.0).x-ashfoxCloudWindOffset(0.0,vec2(1.0,0.0),10.0,200.0).x-100.0*ashfoxCloudInvScale(200.0),ashfoxCloudWindOffset(10.0,vec2(1.0,0.0),10.0,200.0).z,ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.95,1.5,0.5,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudTransmittance(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.95,1.5,2.5,0.0,0.0,vec2(0.92,0.39),7.5,4))',
+        'vec4(ashfoxCloudOpticalDepth(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.6,0.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudSunlight(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.6,0.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudSunlight(vec3(0.0),vec3(0.0,-0.2,0.98),220.0,0.9,2.0,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudSunlight(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.95,1.5,1.0,0.0,0.0,vec2(0.92,0.39),7.5,4))',
+        'vec4(ashfoxCloudWindOffset(10.0,vec2(1.0,0.0),10.0,200.0).x-ashfoxCloudWindOffset(0.0,vec2(1.0,0.0),10.0,200.0).x-100.0*ashfoxCloudInvScale(200.0),ashfoxCloudWindOffset(10.0,vec2(1.0,0.0),10.0,200.0).z,ashfoxCloudSunlight(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.95,1.5,0.5,0.0,0.0,vec2(0.92,0.39),7.5,4),ashfoxCloudSunlight(vec3(0.0),vec3(0.0,0.6,0.8),220.0,0.95,1.5,2.5,0.0,0.0,vec2(0.92,0.39),7.5,4))',
         'ashfoxEvalCloudVolume(26,4,vec3(0.0),normalize(vec3(0.0,0.5,0.86)),normalize(vec3(0.0,0.5,0.86)),vec3(1.0),vec3(0.45),vec3(0.1,0.2,0.4),0.98,6.0,1.5,180.0,0.0,vec2(0.92,0.39),7.5,3)',
-        'vec4(ashfoxCloudDualHg(1.0,0.78,-0.32,0.68),ashfoxCloudDualHg(0.0,0.78,-0.32,0.68),ashfoxCloudDualHg(-1.0,0.78,-0.32,0.68),ashfoxCloudTransmittance(vec3(0.0),normalize(vec3(0.0,0.5,0.86)),180.0,0.98,2.0,1.2,0.0,0.0,vec2(0.92,0.39),7.5,4)-exp(-ashfoxCloudOpticalDepth(vec3(0.0),normalize(vec3(0.0,0.5,0.86)),180.0,0.98,2.0,1.2,0.0,0.0,vec2(0.92,0.39),7.5,4)))',
+        'vec4(ashfoxCloudDualHg(1.0,0.78,-0.32,0.68),ashfoxCloudDualHg(0.0,0.78,-0.32,0.68),ashfoxCloudDualHg(-1.0,0.78,-0.32,0.68),ashfoxCloudSunlight(vec3(0.0),normalize(vec3(0.0,0.5,0.86)),180.0,0.98,2.0,1.2,0.0,0.0,vec2(0.92,0.39),7.5,4)-1.0+0.39*(1.0-exp(-ashfoxCloudOpticalDepth(vec3(0.0),normalize(vec3(0.0,0.5,0.86)),180.0,0.98,2.0,1.2,0.0,0.0,vec2(0.92,0.39),7.5,4))))',
         'vec4(ashfoxEvalSunDisc(normalize(vec3(0.0,0.2079,0.9781)),normalize(vec3(0.0,0.2079,0.9781)),vec3(1.0),ashfoxSunDiscTerms(normalize(vec3(0.0,0.2079,0.9781)),0.36,3)).r,ashfoxEvalSunDisc(normalize(vec3(0.0,-0.05,0.9987)),normalize(vec3(0.0,0.05,0.9987)),vec3(1.0),ashfoxSunDiscTerms(normalize(vec3(0.0,0.05,0.9987)),0.36,3)).r,ashfoxEvalSunDisc(normalize(vec3(0.0,0.5299,0.848)),normalize(vec3(0.0,0.2079,0.9781)),vec3(1.0),ashfoxSunDiscTerms(normalize(vec3(0.0,0.2079,0.9781)),0.36,3)).r,ashfoxEvalSunDisc(normalize(vec3(0.0,0.2079,0.9781)),normalize(vec3(0.0,-0.1,0.995)),vec3(1.0),ashfoxSunDiscTerms(normalize(vec3(0.0,-0.1,0.995)),0.36,3)).r)',
         'ashfoxEvalCloudLayers(2,normalize(vec3(0.200,0.450,0.870)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,1.5,1.2,185.0,0.0,3)',
         'ashfoxEvalCloudLayers(2,normalize(vec3(0.201,0.450,0.870)),vec3(0.0,0.5,0.86),vec3(1.0),vec3(0.5),vec3(0.1,0.3,0.7),0.8,1.5,1.2,185.0,0.0,3)',
@@ -378,12 +380,26 @@ const run = async (): Promise<void> => {
   assert.ok(spans![1]! - spans![0]! <= 1800.1 && spans![3]! - spans![2]! <= 1800.1);
   assert.ok(thick![3]! >= thin![3]!, 'monotonic cloud opacity with density');
   assert.deepEqual([cOpt![0], cOpt![1], cOpt![2]], [0, 1, 1], 'zero od, zero density, night');
-  assert.ok(cOpt![3]! >= 0 && cOpt![3]! < 1 && cDrift![3]! <= cDrift![2]!, 'bounded & contrast');
+  assert.ok(cOpt![3]! >= 0.6 && cOpt![3]! <= 0.75, `a full shadow keeps most sun: ${cOpt![3]}`);
+  assert.ok(cDrift![3]! <= cDrift![2]!, 'contrast');
+  // The sun field holds its texels to the clouds, wherever the view is and however far they went.
+  const grid = [
+    [0, 0, 0],
+    [37.3, -911.7, 0],
+    [37.3, -911.7, 123.4],
+  ].map(([x, z, travel]) => {
+    const eye = new THREE.Vector3(x, 40, z);
+    const sun = new THREE.Vector3(0.48, 0.6, 0.64);
+    const at = computeCloudFieldWindow(eye, sun, 220, travel!, -travel!, new THREE.Vector4());
+    assert.ok(Math.hypot(at.x - (x! + 144), at.y - (z! + 192)) < 8, 'the field follows the view');
+    return [at.x + travel!, at.y - travel!].map((v) => Math.abs(Math.sin((v * Math.PI) / 8)));
+  });
+  assert.ok(Math.max(...grid.flat()) < 1e-9, `field texels are fixed to the clouds: ${grid}`);
   assert.ok(Math.abs(cDrift![0]!) < 1e-4 && Math.abs(cDrift![1]!) < 1e-4, 'aligned wind offset');
   // Toward the sun the march reads on until what is left of the disc is within the stop error.
   assert.ok(deepOpt!.every(Number.isFinite) && 1 - deepOpt![3]! <= 2e-5, 'opaque cloud alpha');
   assert.ok(phaseSync![0]! > phaseSync![2]! && phaseSync![2]! > phaseSync![1]!, 'dual-HG lobes');
-  assert.ok(Math.abs(phaseSync![3]!) < 1e-5, 'transmittance shares optical depth sigma');
+  assert.ok(Math.abs(phaseSync![3]!) < 1e-5, 'cloud light follows the optical depth');
   assert.ok(
     adjA!.every((v, i) => Math.abs(v - adjB![i]!) < 0.02) &&
       Math.abs(adjA![3]! - ref32![3]!) < 0.04,

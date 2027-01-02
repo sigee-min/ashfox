@@ -13,7 +13,7 @@ export const STOCK_ART_TARGETS = Object.freeze({
   dryRoughnessMin: 0.78,
   dryRoughnessMax: 0.95,
   wetRoughnessMin: 0.04,
-  clearAirMinM: 40,
+  clearAirMinM: 60,
   luminanceToleranceMin: 0.08,
   luminanceToleranceMax: 0.12,
   defaultLuminanceTolerance: 0.1,
@@ -153,7 +153,6 @@ export interface SunVisibilityTierSpec {
   readonly shaftScale: number;
   readonly depthAtlasScale: number;
   readonly maxPenumbraTexels: number;
-  readonly cloudLayers: 1 | 2 | 3;
 }
 
 export interface TemporalCameraTierSpec {
@@ -213,7 +212,6 @@ export const STOCK_QUALITY: Readonly<Record<LookQualityTier, StockRecipe>> = Obj
       shaftScale: 0.25,
       depthAtlasScale: 0.25,
       maxPenumbraTexels: 12,
-      cloudLayers: 3,
     }),
     csmCascades: 4,
     csmMapSize: 2048,
@@ -290,7 +288,6 @@ export const STOCK_QUALITY: Readonly<Record<LookQualityTier, StockRecipe>> = Obj
       shaftScale: 0.25,
       depthAtlasScale: 0.25,
       maxPenumbraTexels: 8,
-      cloudLayers: 2,
     }),
     csmCascades: 3,
     csmMapSize: 2048,
@@ -367,7 +364,6 @@ export const STOCK_QUALITY: Readonly<Record<LookQualityTier, StockRecipe>> = Obj
       shaftScale: 0.25,
       depthAtlasScale: 0.25,
       maxPenumbraTexels: 6,
-      cloudLayers: 2,
     }),
     csmCascades: 2,
     csmMapSize: 1024,
@@ -444,7 +440,6 @@ export const STOCK_QUALITY: Readonly<Record<LookQualityTier, StockRecipe>> = Obj
       shaftScale: 0,
       depthAtlasScale: 0,
       maxPenumbraTexels: 0,
-      cloudLayers: 1,
     }),
     csmCascades: 1,
     csmMapSize: 1024,
