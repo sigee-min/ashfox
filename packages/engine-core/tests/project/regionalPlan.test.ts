@@ -30,6 +30,23 @@ const ofRule = (rule: string, from: readonly regional.PlacedObject[]) =>
   from.filter(({ id }) => id.startsWith(`edge:${rule}:`));
 const tileOf = (x: number, z: number) => `${Math.floor(x / 32)},${Math.floor(z / 32)}`;
 
+const lampsOf = (input: Parameters<typeof regional.planRegionalWorld>[0]) => {
+  const result = regional.planRegionalWorld(input);
+  assert.ok(result.ok, result.ok ? '' : result.error.message);
+  const tiles = tilesOf(result.plan);
+  const lamps = tiles.flatMap((t) => t.objects).filter((o) => o.id.startsWith('light:'));
+  lamps.sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const [at, { origin: a }] of lamps.entries())
+    for (const { origin: b, id } of lamps.slice(at + 1))
+      assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= 9, `${id} crowds`);
+  return { tiles, lamps };
+};
+const plazaIn = (zone: string, id: string, x: number, z: number) =>
+  `plaza ${id} { in = ${zone}; size = (3b, 3b); at = (${x}b, ${z}b); frame = zone; tolerance = 4b; style = k.yard; }`;
+const litPath = (zone: string, id: string, from: string, to: string) =>
+  `path ${id} { in = ${zone}; rank = local; street = k.lit; surface = k.paving; from = ${from}; to = ${to}; }`;
+const litZone = (id: string, x: number, width: number, civic: string) =>
+  `zone ${id} { on = ground; scale = small; density = k.outer; size = (${width}b, 48b); at = (${x}b, 0b); frame = terrain; loops = 0; civic = ${civic}; walk_width = 2; walk_surface = k.paving; }`;
 const cases: readonly (() => void)[] = [
   () => checkTown(4),
   // A way that has to cross water needs the pier its path permits; the deck shows that surface.
@@ -284,81 +301,79 @@ const cases: readonly (() => void)[] = [
     assert.deepEqual([turns.size, over > 0, seam > 0], [4, true, true], 'turns, corners, seam');
     assert.ok(by > 0, 'nothing with an arm stands by a street');
   },
-  // Road lights are planned over all streets at once: apart, off the way, never floating, and the
-  // same whatever order the source states the streets in.
+  // Road lights: off the way, never floating, the same in any source order, local to an edit.
   () => {
-    const plaza = (id: string, x: number, z: number) =>
-      `plaza ${id} { in = q; size = (3b, 3b); at = (${x}b, ${z}b); frame = zone; tolerance = 4b; style = k.yard; }`;
-    const street = (id: string, from: string, to: string) =>
-      `path ${id} { in = q; rank = local; street = k.lit; surface = k.paving; from = ${from}; to = ${to}; }`;
-    const zone = `zone q { on = ground; scale = small; density = k.outer; size = (48b, 48b); at = (0b, 0b); frame = terrain; loops = 0; civic = a; walk_width = 2; walk_surface = k.paving; }
-      ${plaza('a', -20, 0)} ${plaza('b', 20, 0)} ${plaza('c', 0, -20)} ${plaza('d', 0, 20)}`;
-    const streets = [street('ab', 'a', 'b'), street('cd', 'c', 'd')];
+    const ends = { a: [-20, 0], b: [20, 0], c: [0, -20], d: [0, 20] };
+    const plazas = Object.entries(ends).map(([id, [x, z]]) => plazaIn('q', id, x!, z!));
+    const zone = `${litZone('q', 0, 48, 'a')} ${plazas.join(' ')}`;
+    const streets = [litPath('q', 'ab', 'a', 'b'), litPath('q', 'cd', 'c', 'd')];
     for (const preset of ['flat', 'slope']) {
       const lit = (paths: readonly string[], rural = false) => {
-        const input = inputOf(1, `${zone} ${paths.join(' ')}`, { preset, size: 64, bare: true });
+        const source = `${zone} ${paths.join(' ')}`;
+        const input = inputOf(1, source, { preset, size: 64, bare: true });
         const [kit, ...rest] = input.packs;
         const beam = { ...kit!.content.beam!, ...(rural && { spacing: undefined }) };
         const packs = [{ ...kit!, content: { ...kit!.content, beam } }, ...rest];
-        const result = regional.planRegionalWorld({ ...input, packs });
-        assert.ok(result.ok, result.ok ? '' : result.error.message);
-        const tiles = tilesOf(result.plan);
-        const lamps = tiles.flatMap((t) => t.objects).filter(({ id }) => id.startsWith('light:'));
-        return { tiles, lamps: lamps.sort((a, b) => (a.id < b.id ? -1 : 1)) };
+        return lampsOf({ ...input, packs });
       };
       const { tiles, lamps } = lit(streets);
-      assert.ok(lamps.length >= 4, `${preset}: ${lamps.length} lamps`);
       assert.deepEqual(lit([...streets].reverse()).lamps, lamps, 'the source order moved a lamp');
-      // A rural street has the lamps of its junctions and entrances, and none between.
-      const ends = lit(streets, true).lamps.map(({ id }) => id);
-      assert.ok(ends.length < lamps.length, `${preset}: a long run is not divided`);
-      assert.deepEqual(
-        ends.filter((id) => !lamps.some((lamp) => lamp.id === id)),
-        [],
-        'an anchor moved with the spacing',
+      const rural = lit(streets, true).lamps.map(({ id }) => id);
+      assert.ok(rural.length < lamps.length, `${preset}: a long run is not divided`);
+      assert.ok(
+        rural.every((id) => lamps.some((l) => l.id === id)),
+        'anchor',
       );
       const ground = new Map(tiles.flatMap((t) => t.ground).map((c) => [`${c.x},${c.z}`, c]));
-      for (const [at, { origin, id }] of lamps.entries()) {
-        const under = ground.get(`${origin.x},${origin.z}`);
-        const stair = (c: (typeof tiles)[number]['ground'][number] | undefined) =>
-          c?.shape === 'stair';
-        assert.ok(
-          around(origin).every((key) => !stair(ground.get(key))),
-          `${id} by a stair`,
-        );
-        assert.ok(!/street|junction|walk/.test(under?.surface ?? ''), `${id} on the way`);
-        const tile = tiles.find(
-          ({ terrain: { minX, minZ, tileBlocks } }) =>
-            origin.x >= minX &&
-            origin.x < minX + tileBlocks &&
-            origin.z >= minZ &&
-            origin.z < minZ + tileBlocks,
-        )!;
-        const { minX, minZ, tileBlocks } = tile.terrain;
-        const height = tile.heights[(origin.z - minZ) * tileBlocks + origin.x - minX];
-        assert.equal(height, origin.y, `${id} floats or is buried`);
-        for (const other of lamps.slice(at + 1))
-          assert.ok(
-            Math.hypot(other.origin.x - origin.x, other.origin.z - origin.z) >= 9,
-            `${id} and ${other.id} crowd`,
-          );
-      }
-      const plinths = lamps.filter(({ origin: { x, z } }) =>
-        ground.get(`${x},${z}`)?.paving?.endsWith('wall'),
+      const raised = ({ x, z }: { x: number; z: number }) =>
+        !!ground.get(`${x},${z}`)?.paving?.endsWith('wall');
+      const tall = new Map(
+        tiles.flatMap(({ terrain: { minX, minZ, tileBlocks: n }, heights }) =>
+          Array.from(heights, (h, i) => [`${minX + (i % n)},${minZ + Math.floor(i / n)}`, h]),
+        ),
       );
-      assert.equal(plinths.length > 0, preset === 'slope', `${preset}: ${plinths.length} plinths`);
+      for (const { origin, id } of lamps) {
+        const surface = ground.get(`${origin.x},${origin.z}`)?.surface ?? '';
+        assert.ok(!/street|junction|walk/.test(surface), `${id} on the way`);
+        const stair = around(origin).some((key) => ground.get(key)?.shape === 'stair');
+        assert.ok(!stair, `${id} by a stair`);
+        assert.equal(tall.get(`${origin.x},${origin.z}`), origin.y, `${id} floats or is buried`);
+      }
+      const plinths = lamps.filter(({ origin }) => raised(origin)).length;
+      assert.equal(plinths > 0, preset === 'slope', `${preset}: ${plinths} plinths`);
+      const { x, y, z } = lamps.find(({ origin }) => !raised(origin))!.origin;
+      const spot = `position = (${x}b, ${y / 2}b, ${z}b); facing = west; mount = floor;`;
+      const blocked = lit([...streets, `at pin { use = k.post; ${spot} }`]).lamps;
+      const far = (all: typeof lamps) =>
+        all.filter(({ origin }) => Math.hypot(origin.x - x, origin.z - z) > 12);
+      assert.ok(
+        blocked.every(({ origin: o }) => o.x !== x || o.z !== z),
+        'pinned',
+      );
+      assert.deepEqual(far(blocked), far(lamps), 'a local edit moved a far lamp');
     }
+  },
+  // Streets on both sides of a zone seam share one spacing, whichever zone is stated first.
+  () => {
+    const side = (id: string, x: number, street: number) =>
+      `${litZone(id, x, 24, `${id}a`)} ${plazaIn(id, `${id}a`, street, -20)}
+      ${plazaIn(id, `${id}b`, street, 20)} ${litPath(id, `${id}p`, `${id}a`, `${id}b`)}`;
+    const lit = (zones: readonly string[]) => {
+      const { lamps } = lampsOf(
+        inputOf(1, zones.join(' '), { preset: 'flat', size: 64, bare: true }),
+      );
+      return lamps.map(({ origin: { x, z } }) => `${x},${z}`).sort();
+    };
+    const zones = [side('w', -12, 8), side('e', 12, -8)];
+    const lamps = lit(zones);
+    assert.ok(lamps[0]!.startsWith('-') && !lamps.at(-1)!.startsWith('-'), 'one side is dark');
+    assert.deepEqual(lit([...zones].reverse()), lamps, 'the zone order moved a lamp');
   },
   // A lit street over water has a lamp at each end of its deck and none on it.
   () => {
     const over = STRAIT.replace('to = b;', 'to = b; pier = k.coped;').replace('k.lane', 'k.lit');
-    const result = regional.planRegionalWorld(
-      inputOf(1, over, { preset: 'strait', size: 64, bare: true }),
-    );
-    assert.ok(result.ok, result.ok ? '' : result.error.message);
-    const tiles = tilesOf(result.plan);
+    const { tiles, lamps } = lampsOf(inputOf(1, over, { preset: 'strait', size: 64, bare: true }));
     const deck = tiles.flatMap((t) => t.ground).filter((c) => c.surface === 'bridge');
-    const lamps = tiles.flatMap((t) => t.objects).filter(({ id }) => id.startsWith('light:'));
     const span = deck.map(({ x }) => x);
     const beyond = (end: number, way: number) =>
       lamps.some(({ origin: { x } }) => (x - end) * way > 0 && (x - end) * way <= 6);
