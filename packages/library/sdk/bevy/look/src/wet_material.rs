@@ -226,7 +226,8 @@ impl MaterialExtension for AshfoxWetExtension {
         let defs = &mut descriptor.vertex.shader_defs;
         let discard = fragment.shader_defs.contains(&"MAY_DISCARD".into());
         if !defs.contains(&"PREPASS_PIPELINE".into()) {
-            if key.bind_group_data.cutout && discard {
+            // Opaque leaves pass light on as well: a crown's closed wall has no cutout.
+            if key.bind_group_data.cutout {
                 fragment
                     .shader_defs
                     .push("STANDARD_MATERIAL_DIFFUSE_TRANSMISSION".into());
