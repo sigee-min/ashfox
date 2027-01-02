@@ -9,6 +9,9 @@ import {
   writeWorkspace,
 } from './workspace';
 
+export const MINI_STRUCTURE =
+  'ashfox 1 structure kiln_hall { size = (4b, 3b, 4b); enclosure = open; box { from = (0b, 0b, 0b); to = (3b, 0b, 3b); block = oak_planks; } }';
+
 const fixtureSource = (group: string, name: string): string => {
   if (name === 'bedrock_actor') {
     return BEDROCK_ACTOR_SOURCE.replace(
@@ -19,14 +22,12 @@ const fixtureSource = (group: string, name: string): string => {
   if (name === 'mist_sky') {
     return `ashfox 1
 world mist_sky { import "./sky.ashfox" as sky; seed = 5; block = 1m;
-  eye_above = 32m; travel = (64m, 64m); projection_scale = 107;
-  terrain ground { preset = sky.land; size = (64m, 64m); }
-  preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`;
+  eye_above = 32m; travel = (16m, 16m); projection_scale = 0.25;
+  terrain ground { preset = sky.land; size = (16m, 16m); }
+  preview gate { at = (8m, 16m, 8m); target = (0m, 8m, 0m); } }`;
   }
-  return showcaseSource(`${group}/${name}.ashfox`).replace(
-    /  (?:import .* as quay;|place quay\.QuayBeacon .*})\n/g,
-    '',
-  );
+  if (name === 'kiln_hall') return MINI_STRUCTURE;
+  return showcaseSource(`${group}/${name}.ashfox`);
 };
 
 export const fixture = (directory: string, mode: 'build' | 'check') => {
@@ -43,9 +44,10 @@ export const fixture = (directory: string, mode: 'build' | 'check') => {
     'assets/module/shared/tints.ashfox':
       'ashfox 1\nmodule tints { export design CacheTint { tint: color = #755033; } }\n',
     ...(mode === 'build' && {
-      'assets/worlds/sky.ashfox': `ashfox 1
-module sky { import "std/world/surface/terrain" as ground;
-  export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`,
+      'assets/worlds/sky.ashfox': `ashfox 1 module sky {
+  export design ink : surface_texture { size = 16px; seed = 1; ramp = [#557744, #668855]; layers = [{ kernel = fbm; scale = 4; }]; roughness = { base = 0.9; }; }
+  export design top : surface { tiles = [top]; texture = ink; flags = { natural = true; }; }
+  export terrain land { base = 7m; relief = 2m; sea = 0m; top = top; } }`,
     }),
   };
   for (const g of groups) {

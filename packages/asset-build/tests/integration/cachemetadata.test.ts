@@ -25,7 +25,7 @@ import {
 } from '../../src/node/diskCache';
 import { planWorkspaceExecution } from '../../src/node/entryPlan';
 import { digest, json } from '../../src/shared/digest';
-import { fixture } from './support/cachefixture';
+import { fixture, MINI_STRUCTURE } from './support/cachefixture';
 import {
   exportSpec,
   pkgSpec,
@@ -237,11 +237,7 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
         { [`assets/${pkg}/${entry}.ashfox`]: source },
       ),
     );
-  const kilnSrc = showcaseSource('structures/kiln_hall.ashfox').replace(
-    /  (?:import .* as quay;|place quay\.QuayBeacon .*})\n/g,
-    '',
-  );
-  const structSnap = makeSnap('struct-id', 'structures', 'kiln_hall', kilnSrc);
+  const structSnap = makeSnap('struct-id', 'structures', 'kiln_hall', MINI_STRUCTURE);
   const planDir = path.join(temp, 'plan-cache');
   const fixedCache = { enabled: true, directory: planDir, since: 0, fingerprint: 'fixed-fp' };
   const filesDigest = digest(
@@ -301,9 +297,9 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
     );
     const config = writeWorkspace(path.join(temp, 'verdict'), workspaceConfig('verdict', [pkg]), {
       'assets/worlds/mist.ashfox': `ashfox 1 world mist { import "./parts.ashfox" as parts; ${own}
-        seed = 5; block = 1m; eye_above = 32m; travel = (64m, 64m); projection_scale = 107;
-        terrain ground { preset = parts.land; size = (64m, 64m); }
-        preview gate { at = (20m, 20m, 20m); target = (0m, 8m, 0m); } }`,
+        seed = 5; block = 1m; eye_above = 32m; travel = (16m, 16m); projection_scale = 0.25;
+        terrain ground { preset = parts.land; size = (16m, 16m); }
+        preview gate { at = (8m, 16m, 8m); target = (0m, 8m, 0m); } }`,
       'assets/worlds/parts.ashfox': `ashfox 1 module parts {
         import "std/world/surface/terrain" as ground; ${parts}
         export terrain land { base = 7m; relief = 2m; sea = 0m; top = ground.GrassTopSurface; } }`,
@@ -338,7 +334,7 @@ withTempDir('ashfox-cache-meta-', async (temp) => {
   }
 
   // Workspace vs caller precedence in the planner.
-  const wsSnap = makeSnap('struct-ws', 'structures', 'kiln_hall', kilnSrc, {
+  const wsSnap = makeSnap('struct-ws', 'structures', 'kiln_hall', MINI_STRUCTURE, {
     blocks: { maxColors: 4 },
   });
   const wsPlan = planWorkspaceExecution(wsSnap, fixedCache, []);
