@@ -6,6 +6,7 @@ import path from 'node:path';
 import { compileTestModels } from '../../../engine-core/tests/support/propmodel';
 import { exportModelProductToGlb } from '../../../engine-core/tests/project/harness';
 import { glbDecoderReady, parseGlb, readAccessor } from '../../../engine-core/tests/support/glb';
+import { BUNDLE_MAX_FILES } from '../../../library/sdk/spec/worldDelivery';
 import { readImpactMatrix, resolveImpact, type PlayImpact } from '../../../library/sdk/spec/impact';
 import { source } from '../../../engine-core/tests/support/impact/vectors.json';
 import assert from 'node:assert/strict';
@@ -185,7 +186,7 @@ const main = async () => {
   const tooMany = {
     ...pack,
     audio: 'ogg' as const,
-    assets: Array.from({ length: 2728 }, (_, i) => ({
+    assets: Array.from({ length: BUNDLE_MAX_FILES }, (_, i) => ({
       id: `sound.${i}`,
       source: 'first',
       path: `audio/${i}`,
