@@ -69,6 +69,35 @@ type Known =
   | { readonly ok: false; readonly block: DoorBlock };
 type Walks = Extract<Known, { ok: true }> | { readonly ok: false; readonly block?: DoorBlock };
 
+const CANONICAL_OWNER = '\0';
+const CANONICAL_PREFIX = `${CANONICAL_OWNER}/`;
+
+const remapPortId = (portId: string, owner: string): string =>
+  portId.startsWith(CANONICAL_PREFIX)
+    ? `${owner}/${portId.slice(CANONICAL_PREFIX.length)}`
+    : portId;
+
+const remapEntry = (entry: ReservationEntry, owner: string): ReservationEntry => {
+  const portIds: string[] = [];
+  for (const id of entry.portIds) {
+    const mapped = remapPortId(id, owner);
+    if (!portIds.includes(mapped)) portIds.push(mapped);
+  }
+  return { ...entry, portIds };
+};
+
+const withOwner = (known: Known, owner: string): Known => {
+  if (!known.ok) {
+    const { sourceId } = known.block;
+    if (!sourceId?.startsWith(CANONICAL_PREFIX)) return known;
+    return { ok: false, block: { ...known.block, sourceId: remapPortId(sourceId, owner) } };
+  }
+  return {
+    ...known,
+    added: known.added.map(([at, entry]) => [at, remapEntry(entry, owner)] as const),
+  };
+};
+
 const requestOf = (owner: string, door: PlacedDoor): AccessRequest => ({
   placement: { origin: { x: 0, y: 0, z: 0 }, rotation: 0 },
   port: {
@@ -192,19 +221,15 @@ export const walkDoors = (
     }
   }
   const around = expandBounds(own, walkWidth);
-  // Distance to the civic root and neighbouring route names can change without
-  // changing a walk. Only the ordered targets and the local ground enter the solver.
+  // Distance to the civic root, neighbouring route names and the requesting lot
+  // owner can change without changing a walk. Only the ordered targets, local
+  // ground and nearby reservations enter the solver.
   const targets = front.map(({ id, x, z, y }) => [id, x, z, y]);
-  const { key, nearby } = seenBy(
-    site,
-    [owner, maxCutFill, doors, targets, footprint],
-    around,
-    sample,
-  );
+  const { key, nearby } = seenBy(site, [maxCutFill, doors, targets, footprint], around, sample);
   let known = site.known.get(key);
   if (!known) {
-    known = findWalks(site, owner, doors, front, sample, own, nearby);
+    known = findWalks(site, CANONICAL_OWNER, doors, front, sample, own, nearby);
     site.known.set(key, known);
   }
-  return known;
+  return withOwner(known, owner);
 };

@@ -19,6 +19,7 @@ import {
   type LotBoundary,
   type QuarterTurn,
   type LotRequest,
+  type WalkMemo,
 } from '../frontage';
 import { contactCells, type StandingLot } from './contact';
 import { contentOf, surfaceOf } from './lookup';
@@ -320,10 +321,13 @@ export const solveLotsAndDoors = (context: LotContext): LotPlan => {
   const states = [...context.blocks]
     .sort((left, right) => (left.symbol < right.symbol ? -1 : 1))
     .map((block) => memberOf(context, block));
+  const walks: WalkMemo = new Map();
   for (;;) {
-    const placements = states.flatMap(requestsOf);
     context.stats.frontageSolves += 1;
-    const frontage = solveFrontage({ ...context.input, placements });
+    const frontage = solveFrontage(
+      { ...context.input, placements: states.flatMap(requestsOf) },
+      walks,
+    );
     if (!frontage.ok) {
       turnPort(context, states, frontage.error);
       continue;

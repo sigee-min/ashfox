@@ -14,7 +14,8 @@ import {
   placementsOf,
 } from '../../../sdk/tests/support/regionaldelivery';
 import { withDelivery } from '../support/regionalfaces';
-import { resolveAccessBatch, type AccessRequest } from '../../src/compiler/world/access';
+import { resolveAccessBatch, walkKey, type AccessRequest } from '../../src/compiler/world/access';
+import { walkDoors, type WalkSite } from '../../src/compiler/world/frontage/doors';
 import * as F from '../../src/compiler/world/frontage';
 
 type Ok = Extract<F.FrontageResult, { ok: true }>;
@@ -263,7 +264,10 @@ const short = (r: Ok) =>
   r.edges.find((e) => e.pathId === 'b')!.centerline.length < 24 &&
   r.squares.some((q) => q.kind === 'end' && q.pathId === 'b');
 const joined = (r: Ok, input: In) => {
-  assert.deepEqual(F.solveFrontage({ ...input, grid: g0, paths: [...input.paths].reverse() }), r);
+  const memo: F.WalkMemo = new Map();
+  const rev = F.solveFrontage({ ...input, grid: g0, paths: [...input.paths].reverse() }, memo);
+  assert.deepEqual(rev, r);
+  assert.deepEqual(F.solveFrontage({ ...input, grid: g0 }, memo), r);
   return r.publicCells.some((c) => c.surface === 'crossing');
 };
 /** A lane whose class may not come within `limit` blocks of the water at z > 3. */
@@ -681,6 +685,31 @@ for (const [said, doors, goals, volumes, sample, depth] of [
     return [[result.reason, ...new Set(by)].join(' ')];
   });
   assert.equal(refused.join(', '), said);
+}
+
+// Walk memo: owner remap, reservation invalidation, blocked lot + rollback.
+{
+  const grid = g(() => [1, 0, 0], 16);
+  const [blocked, held, known] = [new Set<number>(), new Map(), new Map()];
+  const [heights, taken] = [Int32Array.from(grid.heightTicks), (i: number) => blocked.has(i)];
+  const s: WalkSite = { grid, seed: 7, walkWidth: 1, maxCutFill: 4, heights, taken, held, known };
+  const [threshold, outward, surface] = [
+    { x: 0, y: 0, z: 0 },
+    { dx: 1, dz: 0 } as const,
+    'street' as const,
+  ];
+  const d = [{ portId: 'd', threshold, outward, width: 1, headroomTicks: 4, swings: false }];
+  const f = [{ id: 'p', x: 2, y: 0, z: 0, surface, routeIds: ['m'], networkDistance: 0 }];
+  const run = (o: string) => walkDoors(s, o, d, f, { minX: -1, maxX: 0, minZ: 0, maxZ: 0 }, true);
+  const [a, b] = [run('lotA'), run('lotB')];
+  assert.ok(a.ok && b.ok && b.added.every(([, e]) => e.portIds.join() === 'lotB/d'));
+  const [x, z, y, supportFromY, headroomTicks, level, portIds] = [1, 0, 4, 4, 4, true, ['o/d']];
+  held.set(walkKey(1, 0), { x, z, y, supportFromY, headroomTicks, level, portIds });
+  const c = run('lotC');
+  assert.ok(!c.ok && c.block?.reason === 'reservation-conflict' && c.block.sourceId === 'o/d');
+  held.clear();
+  blocked.add(-grid.minZ * grid.sizeX + (1 - grid.minX));
+  assert.ok(!run('lotC').ok && (blocked.clear(), run('lotC').ok));
 }
 
 // Only the kerb uses cobble. A cut through the band must leave a continuous approach.
