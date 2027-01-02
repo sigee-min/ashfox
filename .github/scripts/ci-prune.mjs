@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
 const { REPO, RUN_HEAD, FAMILIES, NM_KEY, NATIVE_KEY, SUITES, ORACLE_KEYS } = process.env;
+// One request per entry, about half a second each: a backlog is worked off over several runs.
+const LIMIT = Number(process.env.PRUNE_LIMIT ?? 500);
 const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 const live = gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim();
 if (live !== RUN_HEAD) process.exit(0);
@@ -75,12 +77,13 @@ for (const group of typeGroups.values()) {
 }
 if (gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim() !== RUN_HEAD)
   process.exit(0);
-for (const entry of doomed) {
+const removed = doomed.slice(0, LIMIT);
+for (const entry of removed) {
   gh(['api', '-X', 'DELETE', 'repos/' + REPO + '/actions/caches/' + entry.id]);
   console.log('Deleted ' + entry.key + ' (' + entry.ref + ')');
 }
 const size = (list) => list.reduce((sum, entry) => sum + entry.size_in_bytes, 0) / 1024 ** 3;
-const kept = entries.filter((entry) => !doomed.includes(entry));
+const kept = entries.filter((entry) => !removed.includes(entry));
 console.log(
   'Cache: ' +
     entries.length +
@@ -90,5 +93,7 @@ console.log(
     kept.length +
     ' entries ' +
     size(kept).toFixed(2) +
-    ' GiB',
+    ' GiB, ' +
+    (doomed.length - removed.length) +
+    ' left for the next run',
 );
