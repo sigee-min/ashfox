@@ -407,6 +407,16 @@ withController(({ setState, getState, execute }) => {
     getState().caches.map((cache) => cache.id),
     [1, 2, 3, 4, 5, 6, 7, 8, 9, 29, 32, 33],
   );
+  // A backlog ends at the limit; type entries wait, everything else goes first.
+  setState({ live: 'current', caches: cacheEntries.toReversed(), mutations: [] });
+  execute(prune, { ...env, PRUNE_LIMIT: '11' });
+  assert.equal(getState().mutations.length, 11);
+  assert.deepEqual(
+    getState()
+      .caches.filter((cache) => cache.id > 9)
+      .map((cache) => cache.id),
+    [34, 33, 32, 29],
+  );
   setState({ live: 'newer', caches: cacheEntries, mutations: [] });
   execute(prune, env);
   assert.deepEqual(getState().mutations, []);
