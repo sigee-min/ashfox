@@ -131,23 +131,18 @@ pub extern "C" fn inspect(tile: usize, x: i32, y: i32, z: i32) -> i32 {
         let cell = s.cell(tile, x, y, z)?;
         let w = s.world()?;
         let id = w.cell(cell)?;
-        let values = [
-            s.projection
-                .as_ref()
-                .and_then(|v| v.light(cell).ok())
-                .unwrap_or_default(),
-            w.links(cell, Network::Openings)?,
-            w.links(cell, Network::Navigation)?,
-        ];
-        let state = w.value(id)?.state;
-        let light = s
-            .projection
-            .as_ref()
+        // A read of one cell. Connections need its neighbours, which may not be resident.
+        let projection = s.projection.as_ref();
+        let block = projection
+            .and_then(|v| v.light(cell).ok())
+            .unwrap_or_default();
+        let model = projection
             .and_then(|v| v.model_light(cell).ok())
             .unwrap_or_default();
-        s.output[4] = f64::from(light);
+        let state = w.value(id)?.state;
+        s.output[0] = f64::from(block);
         s.output[3] = f64::from(state);
-        s.output[..3].copy_from_slice(&values.map(f64::from));
+        s.output[4] = f64::from(model);
         Ok(id as usize)
     })
 }
