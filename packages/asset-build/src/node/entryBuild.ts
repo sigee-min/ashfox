@@ -355,9 +355,11 @@ const stageStructures = async (
   // (about 12 MiB heap and 5 MiB typed storage per structure).
   let peak = 18 * 1024 * 1024;
   const inFlight = new Set<Promise<void>>();
+  const failed: { error?: unknown; set: boolean } = { set: false };
   try {
     for (const [path, workspace] of paths) {
       assertNotAborted(signal);
+      if (failed.set) throw failed.error;
       const destination = join(root, String(ordered.length));
       ordered.push([path, destination]);
       const task: PrepareStructures = { kind: 'prepare-structures', path, destination, workspace };
@@ -365,6 +367,7 @@ const stageStructures = async (
       // Snapshot, decoded geometry and texture data, and the serialization buffer.
       while (inFlight.size > 0 && (inFlight.size >= workers || held + input + 3 * peak > budget)) {
         await Promise.race(inFlight);
+        if (failed.set) throw failed.error;
         assertNotAborted(signal);
       }
       const reserve = input + 3 * peak;
@@ -377,9 +380,17 @@ const stageStructures = async (
       held += reserve;
       const run = pool
         .run([task], (one) => executor.executeWorkerTask(one), signal)
-        .then(([reply]) => {
-          peak = Math.max(peak, reply!.bytes);
-        })
+        .then(
+          ([reply]) => {
+            peak = Math.max(peak, reply!.bytes);
+          },
+          (error: unknown) => {
+            if (!failed.set) {
+              failed.set = true;
+              failed.error = error;
+            }
+          },
+        )
         .finally(() => {
           held -= reserve;
           inFlight.delete(run);
@@ -387,6 +398,7 @@ const stageStructures = async (
       inFlight.add(run);
     }
     await Promise.all(inFlight);
+    if (failed.set) throw failed.error;
     assertNotAborted(signal);
     return new Map(ordered);
   } finally {

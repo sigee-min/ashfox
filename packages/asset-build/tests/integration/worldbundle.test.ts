@@ -157,6 +157,50 @@ const run = async (): Promise<void> => {
     const twice = { ...receipt, files: [...receipt.files, file] };
     fs.writeFileSync(at('receipt.json'), json(twice));
     assert.throws(() => verifyBundle(published.bundlePath, bundleHashOf(twice)), /Duplicate/);
+    const badRoot = path.join(root, 'bad-struct');
+    const badCfg = ws.workspaceConfig(
+      'bad_struct',
+      [
+        ws.pkgSpec(
+          'w',
+          'assets',
+          ['broken'],
+          ['pack', 'good', 'bad'].map((n) => ({ subpath: `./${n}`, path: `${n}.ashfox` })),
+        ),
+      ],
+      { include: ['assets/*.ashfox'], exports: [ws.exportSpec('broken', 'w', 'broken', 'glb')] },
+    );
+    ws.writeFiles(badRoot, {
+      '.ashfoxworkspace': JSON.stringify(badCfg),
+      'assets/good.ashfox': `ashfox 1 structure good { block = 1m; grid = (1, 1, 1); palette { a = "std/world/surface/masonry.StoneBlock"; } fill a (0,0,0)..(0,0,0); }`,
+      'assets/bad.ashfox': `ashfox 1 structure bad { block = 1m; unknown_field = 1; }`,
+      'assets/pack.ashfox': `ashfox 1 module pack { import "std/world/surface/terrain" as g; import "./good.ashfox" as a; import "./bad.ashfox" as b; export terrain land { base = 7m; relief = 1m; sea = 0m; top = g.GrassTopSurface; } export structure s1 { source = a; } export structure s2 { source = b; } }`,
+      'assets/broken.ashfox': `ashfox 1 world broken { import "./pack.ashfox" as p; seed = 1; block = 1m; eye_above = 32m; travel = (64m, 64m); projection_scale = 107; terrain ground { preset = p.land; size = (64m, 64m); } at p1 { use = p.s1; at = (0b, 0b); } at p2 { use = p.s2; at = (4b, 0b); } }`,
+    });
+    const failWith = async (jobs: string) => {
+      const prev = process.env.ASHFOX_JOBS;
+      process.env.ASHFOX_JOBS = jobs;
+      try {
+        await compileNodeBundle(
+          readSnapshot(path.join(badRoot, '.ashfoxworkspace')),
+          'bad-struct',
+          undefined,
+          { noCache: true },
+        );
+        assert.fail(`expected failure for jobs=${jobs}`);
+      } catch (err: unknown) {
+        const { code, message, diagnostics } = err as {
+          code?: string;
+          message?: string;
+          diagnostics?: unknown;
+        };
+        return { code, message, diagnostics };
+      } finally {
+        if (prev === undefined) delete process.env.ASHFOX_JOBS;
+        else process.env.ASHFOX_JOBS = prev;
+      }
+    };
+    assert.deepEqual(await failWith('4'), await failWith('1'));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

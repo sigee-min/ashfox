@@ -230,9 +230,10 @@ async function* writeMaps(
 ): AsyncGenerator<RegionalOutput, RegionalMaps[]> {
   const maps: RegionalMaps[] = [];
   const refs: RegionalFileRef[] = [];
-  const encoded = external.images.map((image) => write.encode(image));
-  for (const [number, pending] of encoded.entries()) {
-    const ktx = await pending;
+  const encoded = await mapBounded(external.images, write.concurrency ?? 1, (image) =>
+    write.encode(image),
+  );
+  for (const [number, ktx] of encoded.entries()) {
     refs.push(yield* output(path(`map${number}.ktx2`), ktx, write.partBytes));
   }
   for (const { base, mr, normal } of external.maps)
