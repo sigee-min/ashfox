@@ -222,7 +222,7 @@ To toggle a picked chest, change only `hit.state ^ 1` in Three.js or use `hit.va
 
 Each session keeps one in-memory slot pairing a copy of the inventory with `world.save()` bytes. On load, publish the copy only after `world.restore` succeeds. For durable storage, persist both together and keep inventory outside AFXD.
 
-For a larger game, the optional `examples/session.ts` also exports `PlayerInput`, `InputFocus`, `TextEntry`, `Feedback`, `HoldSelector`, `ContainerPair` and `CraftQueue`. Their Bevy counterparts live in the example’s `view` and `ux` modules.
+For a larger game, the optional `examples/session.ts` also exports `PlayerInput`. The Bevy example keeps input in its `view` module, and focus, feedback and container code in `ux`.
 
 ## Save and restore a play session
 
