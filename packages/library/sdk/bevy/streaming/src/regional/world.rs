@@ -126,8 +126,7 @@ impl Eye {
 pub(crate) struct Drive {
     pub sun: Option<DVec3>,
     pub(crate) eyes: Vec<Eye>,
-    pub(crate) approaching: bool,
-    pub(crate) bounded: bool,
+    pub(crate) shared: bool,
     pub(crate) reach: u32,
     pub(crate) still: bool,
     /// Drain decoded tiles without changing the view or read limits.
@@ -626,7 +625,7 @@ impl OpenWorld {
                 let cell = (v.at / f64::from(h.tile_blocks)).floor().as_ivec3();
                 let b = h.bounds;
                 // Keep the actual eye for culling. Only collision interest snaps to the frontier.
-                if by.approaching {
+                if by.shared {
                     return Some([
                         cell.x.clamp(b.min_tx, b.max_tx - 1),
                         cell.z.clamp(b.min_tz, b.max_tz - 1),
@@ -685,7 +684,8 @@ impl OpenWorld {
                 .map(|v| v.way_scale(h, tile))
                 .fold(0., f64::max)
         };
-        self.stream.bounded = by.bounded;
+        // Only a drawn horizon skirt can reach into the other region.
+        self.stream.bounded = by.shared && by.draw;
         self.stream.retarget(&positions, by.reach, scale);
         if by.draw {
             self.stream.focus(

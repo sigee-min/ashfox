@@ -885,7 +885,8 @@ fn drive_regional_world(
     state
         .schedule
         .prioritize(state.serial().unwrap_or_default());
-    let shared = state.worlds_mut().count() > 1;
+    // A replacement loads beside its own placement, it is no second one.
+    let shared = state.slots.iter().all(|slot| slot.open.is_some());
     let mut frame = host.config.budget;
     for i in 0..2 {
         let (slot, other) = if i == 0 {
@@ -917,7 +918,6 @@ fn drive_regional_world(
             sun,
             selected,
             shared,
-            other.open.is_some(),
             &mut budget,
         );
         frame.uploads = budget.uploads;
@@ -944,7 +944,6 @@ fn drive_slot(
     sun: Option<DVec3>,
     selected: bool,
     shared: bool,
-    bounded: bool,
     budget: &mut RegionalBudget,
 ) {
     if let [
@@ -973,8 +972,7 @@ fn drive_slot(
     let flush = !shared && (host.config.still || state.filling_spawn());
     let by = |o: &OpenWorld| Drive {
         sun: sun.map(|v| o.placement.inverse(v)),
-        approaching: shared,
-        bounded,
+        shared,
         eyes: views.iter().map(|v| o.local_eye(*v)).collect(),
         reach: host.config.reach,
         still: host.config.still,
