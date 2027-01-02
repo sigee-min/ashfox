@@ -999,6 +999,11 @@ fn sync_look_cameras(
     let mut managed_any = false;
     for (entity, marker, last_binding, env_maps, cam_opt, camera_3d) in &mut cameras {
         let Some(plan) = registry.get(&marker.key) else {
+            if last_binding.is_some() {
+                commands
+                    .entity(entity)
+                    .try_remove::<(LastCameraBinding, SkyClock)>();
+            }
             continue;
         };
         managed_any = true;
@@ -1038,8 +1043,12 @@ fn sync_look_cameras(
         if !plan_unchanged {
             let sky = SkyTable::new(&plan.sky);
             cmd.insert(SkyClock {
-                stage: plan.stage.clone(),
+                key: plan.source_key.clone(),
+                preset: plan.preset.clone(),
+                timeline_hash: plan.timeline_hash,
                 seconds: plan.seconds,
+                period: plan.period,
+                held: plan.held,
             });
             if let Some(mut cam) = cam_opt {
                 cam.clear_color = ClearColorConfig::Custom(Color::BLACK);
