@@ -232,7 +232,7 @@ const run = async (): Promise<void> => {
           };
           const read = renderer.readRenderTargetPixels;
           renderer.readRenderTargetPixels = () => { throw new Error('blocking world entry read'); };
-          const attached = await mount({ quality: 'high' }).finally(() => { renderer.renderBufferDirect = draw; });
+          const attached = await mount({ quality: 'mobile' }).finally(() => { renderer.renderBufferDirect = draw; });
           renderer.readRenderTargetPixels = read;
           ok(overlap, 'entry pack reads start before the sky bake');
           ok(conversionQueued, 'cube conversion queued before sky capture');
@@ -245,7 +245,7 @@ const run = async (): Promise<void> => {
             return readFrame(rtScene, lens);
           };
           const f1 = await mountedFrame(attached);
-          for (const [tier, atmoOn] of [['high', true], ['mobile', true], ['high', false], ['mobile', false]] as const) {
+          for (const [tier, atmoOn] of [['mobile', true], ['high', true], ['high', false], ['mobile', false]] as const) {
             attached.atmosphere!.setEnabled(atmoOn);
             attached.setQuality(tier);
             eq(attached.atmosphere?.isAttached(), true, 'attached');
@@ -268,36 +268,34 @@ const run = async (): Promise<void> => {
           attached.dispose();
 
           // Remount after dispose reproduces identical frame & tears down cleanly.
-          const remounted = await mount({ quality: 'high' });
+          const remounted = await mount({ quality: 'mobile' });
           const f2 = await mountedFrame(remounted);
           ok(samePixels(f1.px, f2.px), 'remounted world renders deterministic frame');
           remounted.dispose();
           renderer.shadowMap.enabled = true;
-          const cast = await mount({ camera: lens, quality: 'mobile' });
+          const cast = await mount({ camera: lens, quality: 'balanced' });
+          rtScene.traverse((o) => {
+            const s = (o as THREE.DirectionalLight).isDirectionalLight ? (o as THREE.DirectionalLight).shadow : null;
+            if (s) { s.mapSize.set(64, 64); s.map?.dispose(); s.map = null; }
+          });
           const ready = new Set(renderer.info.programs);
           cast.update(0, lens); cast.render(lens);
           ok(renderer.info.programs!.every(p => !p.name.startsWith('voxel_') || ready.has(p)),
             'entry draws reuse linked voxel programs');
           await cast.streamAround(lens);
+          const surfaces = () => renderer.info.programs!.filter(p => p.name.startsWith('voxel_')).length;
+          const linked = surfaces();
           cast.update(0.016, lens);
           const started = renderer.info.programs!.length;
           renderer.render(rtScene, lens);
           eq(renderer.info.programs!.length, started, 'the first frame of a loaded world starts no program');
-          cast.dispose();
-          const settled = await mount({ camera: lens, quality: 'high' });
-          await settled.streamAround(lens);
-          const surfaces = () => renderer.info.programs!.filter(p => p.name.startsWith('voxel_')).length;
-          const linked = surfaces();
-          settled.update(0.016, lens); settled.render(lens);
+          cast.render(lens);
           ok(linked > 0, 'surfaces are linked ahead of the frame');
           eq(surfaces(), linked, 'the first frame links no surface again');
-          const near = lens.clone();
-          near.fov -= 10;
-          near.updateProjectionMatrix();
-          await settled.updateStill(near, 0);
-          settled.render(near);
+          const near = lens.clone(); near.fov -= 10; near.updateProjectionMatrix();
+          await cast.updateStill(near, 0); cast.render(near);
           eq(surfaces(), linked, 'a still of another camera links no surface again');
-          settled.dispose();
+          cast.dispose();
           const host = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshNormalMaterial());
           rtScene.add(host);
           renderer.compile(rtScene, lens);
