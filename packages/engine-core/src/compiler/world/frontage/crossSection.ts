@@ -4,15 +4,8 @@
  * takes is asked here; the width is rounded to whole cells only there.
  */
 import { crossOffsets, forEachCrossCell, forEachRunCell, lieOf, runsOf } from './grid';
-import type { Cell2, WalkCell } from './types';
+import type { Cell2, WalkCell, WidthProfile } from './types';
 
-/** Widths at rising distances along a street; one sample for a constant width. */
-export interface WidthProfile {
-  readonly distance: readonly number[];
-  readonly width: readonly number[];
-  readonly widest: number;
-  readonly narrowest: number;
-}
 export const widthProfile = (
   width: number | Pick<WidthProfile, 'distance' | 'width'>,
 ): WidthProfile => {

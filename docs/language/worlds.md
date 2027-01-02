@@ -743,8 +743,9 @@ blocks. Distance is counted from the end of the street with the lesser `x`, then
 
 A `band` block paves a strip of the way, flush with it. `offset` is the signed distance of its
 middle from the centre line, positive towards `+z` where the street runs towards `+x`, and `width` is
-how wide it is. A band stays inside the narrowest width. Junctions, crossings, bridges and stairs
-keep their own surfaces.
+how wide it is. A band has to fit on both sides of the centre line within the narrowest width; an
+even width has one block less on one side. Junctions, crossings, bridges and stairs keep their own
+surfaces. Lots keep the clearance of the widest part.
 
 ```text
 export street market_lane {

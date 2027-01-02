@@ -124,6 +124,11 @@ const PACK_BAD: [string, string, string][] = [
   ['width = 3b; bend', 'bend', 'world.invalid-street'],
   [
     'width = 3b; bend',
+    'width = 4b; band w { offset = 1b; width = 2b; surface = lane; } bend',
+    'world.invalid-street',
+  ],
+  [
+    'width = 3b; bend',
     'profile { distance = [8b, 8b]; width = [3b, 3b]; } bend',
     'world.invalid-street',
   ],

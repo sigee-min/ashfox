@@ -22,13 +22,7 @@ import type { Network } from './networkState';
 import { groundFor } from './places';
 import type { FrontageError, FrontageInput, FrontageResult, LotRequest, UsableGrid } from './types';
 
-export {
-  forEachStreetCell,
-  lateralOf,
-  widthAt,
-  widthProfile,
-  type WidthProfile,
-} from './crossSection';
+export { forEachStreetCell, lateralOf, widthAt, widthProfile } from './crossSection';
 export { coverAt, crossOffsets, sideOf } from './grid';
 export { toWater } from './waterfront';
 export type {
@@ -63,6 +57,7 @@ export type {
   UsableGrid,
   WalkCell,
   Waterline,
+  WidthProfile,
   ZoneScale,
   ZoneSpec,
 } from './types';

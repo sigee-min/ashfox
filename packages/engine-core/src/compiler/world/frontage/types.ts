@@ -7,7 +7,6 @@
 import type { WorldBlockIntent } from '../../../project/world/intent';
 import type { Run } from '../regional/volume';
 import type { AccessFailureReason, AccessReservation } from '../access';
-import type { WidthProfile } from './crossSection';
 
 export type ZoneScale = 'small' | 'medium' | 'large'; // source: #3715
 export type PathRank = 'access' | 'local' | 'central'; // source: #3715
@@ -58,6 +57,13 @@ export interface ZoneSpec {
   readonly loops: number;
   /** The plaza network distance, which the density curve reads, starts at; else the first by ID. */
   readonly civic?: string;
+}
+/** Widths at rising distances along a street; one sample for a constant width. */
+export interface WidthProfile {
+  readonly distance: readonly number[];
+  readonly width: readonly number[];
+  readonly widest: number;
+  readonly narrowest: number;
 }
 /** What the solver reads of a street class, in whole blocks (source: #3715). */
 export interface StreetClass {

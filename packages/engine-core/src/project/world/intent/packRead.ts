@@ -669,7 +669,8 @@ const KIT_CHECKS: Readonly<
       return 'needs one width for each distance, and at least one';
     if (distance.some((at, index) => index > 0 && at <= distance[index - 1]!))
       return 'has distances that do not rise';
-    const half = Math.min(...widths) / 2;
+    // The side without the extra cell of an even width is the shorter one.
+    const half = Math.floor((Math.min(...widths) - 1) / 2) + 0.5;
     const placed = bands as readonly {
       readonly offset: number;
       readonly width: number;
