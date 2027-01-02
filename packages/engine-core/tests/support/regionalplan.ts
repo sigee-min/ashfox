@@ -1,8 +1,7 @@
-import { brickField, fillBox } from '../../src/compiler/structure/bricks';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
+import { brickField, fillBox } from '../../src/compiler/structure/bricks';
 import { CARDINAL_DIRS } from '../../src/compiler/world/access';
 import * as regional from '../../src/compiler/world/regional';
 import { normalizeTerrain } from '../../src/compiler/world/regions';
@@ -10,41 +9,65 @@ import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import * as wi from '../../src/project/world/intent';
 import { loadStdLibsCached, standardFixture } from '../support/stdlibs';
 
-const files = new Map<string, { path: string; source: string }>();
-const put = (path: string, source: string) => files.set(path, { path, source });
-for (const [spec, source] of loadStdLibsCached()) put(virtualLibraryLogicalPath(spec), source);
-const { packages, read, resolve } = standardFixture(files);
-const showcase = (path: string) =>
-  readFileSync(require.resolve(`../../../../docs/showcase/assets/${path}.ashfox`), 'utf8');
-// The inn also has a back door, with a step down to the ground.
-const back = `door { at = center; size = (1b, 2b); block = door; hinge = left;
-  porch { depth = 1; floor = base; steps = step; } }`;
-const inn = showcase('structures/harbor/harbor_inn');
-put('a/inn.ashfox', inn.replace(/(facade hall\.north \{\s*)window \{[^}]*\}/u, `$1${back}`));
-// The hall has a cellar; walled is the same hall with a block before its only door.
-const cellar = `floor vault { at = -3b; height = 3b;
-  room pit { from = (2b, 2b); size = (13b, 9b); kind = storage; } }
-  floor ground {`;
-const kiln = showcase('structures/kiln_hall').replace('"../module/', '"./');
-put('a/kiln.ashfox', kiln.replace('floor ground {', cellar));
-const walled = 'set { at = (8b, 1b, 11b); block = highlight; } set {';
-// Its only door is one floor up, with nothing to walk from it.
-put(
-  'a/attic.ashfox',
-  `ashfox 1 structure attic { import "std/structure/block/solids" as solids;
-  import "std/structure/block/shapes" as shapes; size = (7b, 9b, 7b);
-  palette { wall = solids.block_cobblestone;
-    door = shapes.block_oak_door(facing = north, half = lower, hinge = left, open = false); }
-  floor ground { at = 0b; height = 4b;
-    room base { from = (1b, 1b); size = (5b, 5b); wall = wall; floor = wall; ceiling = wall; } }
-  floor upper { at = 4b; height = 4b;
-    room loft { from = (1b, 1b); size = (5b, 5b); wall = wall; floor = wall; ceiling = wall; }
-    facade loft.south { door { at = center; size = (1b, 2b); block = door; hinge = left; } } } }`,
-);
-put('a/walled.ashfox', kiln.replace('set {', walled));
-put('a/quay/quay.ashfox', showcase('module/quay/quay'));
-for (const name of 'gull post spare aside pier tree lowtree arm cat rail stone'.split(' '))
-  put(`a/${name}.ashfox`, `ashfox 1 model ${name} {}`);
+const st = (shape: string, passable = false, boundary = 'opaque') =>
+  Object.freeze({ descriptor: Object.freeze({ shape, passable, boundary }) });
+const STATES = Object.freeze([
+  st('air', true, 'transmitting'),
+  st('full'),
+  st('door'),
+  st('pane', false, 'transmitting'),
+]);
+type Side = 'north' | 'south' | 'east' | 'west';
+type OpenSpec = readonly ['door' | 'window', string, Side, number, number, number];
+const houseGrid = (
+  size: [number, number, number],
+  originY: number,
+  specs: readonly OpenSpec[],
+  block?: [number, number, number],
+) => {
+  const [w, h, d] = size;
+  const voxels = brickField(size);
+  fillBox(voxels, [1, 0, 1], [w - 2, h - 2, d - 2], 1);
+  fillBox(voxels, [0, h - 1, 0], [w - 1, h - 1, d - 1], 1);
+  const openings = specs.map(([kind, room, side, x, y, z]) => {
+    const to: [number, number, number] = [x, y + (kind === 'door' ? 1 : 0), z];
+    fillBox(voxels, [x, y, z], to, kind === 'door' ? 2 : 3);
+    if (kind === 'door' && originY < 0) {
+      const dx = side === 'east' ? 1 : side === 'west' ? -1 : 0;
+      const dz = side === 'south' ? 1 : side === 'north' ? -1 : 0;
+      fillBox(voxels, [x + dx, 0, z + dz], [x + dx, -originY - 1, z + dz], 1);
+    }
+    return Object.freeze({ kind, room, wall: side, side, from: [x, y, z], to });
+  });
+  if (block) fillBox(voxels, block, block, 1);
+  return Object.freeze({
+    size: voxels.size,
+    originY,
+    voxels,
+    states: STATES,
+    openings: Object.freeze(openings),
+    rooms: Object.freeze([]),
+    anchors: Object.freeze([]),
+  }) as never;
+};
+// Synthetic grids stand in for compiled showcase houses: inn (2 doors), kiln (cellar), walled, attic.
+const SYNTHETIC: Readonly<Record<string, never>> = Object.freeze({
+  'a/inn.ashfox': houseGrid([5, 5, 5], 0, [
+    ['door', 'hall', 'south', 2, 0, 3],
+    ['door', 'hall', 'north', 2, 0, 1],
+    ['window', 'hall', 'east', 3, 1, 2],
+    ['window', 'hall', 'west', 1, 1, 2],
+  ]),
+  'a/kiln.ashfox': houseGrid([7, 7, 7], -2, [
+    ['door', 'gallery', 'south', 3, 2, 5],
+    ['window', 'gallery', 'west', 1, 3, 3],
+    ['window', 'gallery', 'east', 5, 3, 3],
+    ['window', 'gallery', 'north', 3, 3, 1],
+  ]),
+  'a/walled.ashfox': houseGrid([5, 5, 5], 0, [['door', 'gallery', 'south', 2, 0, 3]], [2, 0, 4]),
+  'a/attic.ashfox': houseGrid([5, 8, 5], 0, [['door', 'loft', 'south', 2, 5, 3]]),
+});
+
 /** What a kit states for the density of its zones, its streets and its squares. */
 const STREETS = `
   export curve inner { distance = [0b]; cover = [0.6]; between = step; } export curve outer { distance = [0b]; cover = [0.4]; between = step; }
@@ -76,9 +99,19 @@ const STREETS = `
   export square court { field = paving; center = post; bypass = 1b;
     ring rim { width = 1b; surface = paving; edges = lamp_row; opening = 3b; }
     ring walk { width = 1b; surface = paving; } }`;
-put(
-  'a/kit.ashfox',
-  `ashfox 1 module kit {
+
+const BASE_FILES: ReadonlyMap<string, Readonly<{ path: string; source: string }>> = (() => {
+  const map = new Map<string, Readonly<{ path: string; source: string }>>();
+  const add = (path: string, source: string) => map.set(path, Object.freeze({ path, source }));
+  for (const [spec, source] of loadStdLibsCached()) add(virtualLibraryLogicalPath(spec), source);
+  add('a/quay/quay.ashfox', 'ashfox 1 module quay {}');
+  add('a/kiln.ashfox', 'ashfox 1 structure kiln { import "./quay/quay.ashfox" as q; }');
+  for (const n of ['inn', 'walled', 'attic']) add(`a/${n}.ashfox`, `ashfox 1 structure ${n} {}`);
+  for (const name of 'gull post spare aside pier tree lowtree arm cat rail stone'.split(' '))
+    add(`a/${name}.ashfox`, `ashfox 1 model ${name} {}`);
+  add(
+    'a/kit.ashfox',
+    `ashfox 1 module kit {
   import "std/structure/block/solids" as solids;
   import "./gull.ashfox" as gull; import "./cat.ashfox" as cat;
   import "std/world/surface/terrain" as ground;
@@ -86,10 +119,15 @@ put(
   export terrain coast { base = 7m; relief = 10m; sea = 4m; top = sward; rock = sward;
     soil_depth = 1m; rock_slope = 0.4; shore_width = 3b;
     landform bay { kind = basin; at = (90m, 0m); radius = 100m; delta = 16m; } }
+  export terrain flat { base = 6m; relief = 0m; sea = 1m; top = sward; rock = sward; soil_depth = 1m; rock_slope = 0.4; shore_width = 3b; }
+  export terrain cove { base = 7m; relief = 0m; sea = 5m; top = sward; rock = sward; soil_depth = 1m; rock_slope = 0.4; shore_width = 3b;
+    landform bay { kind = basin; at = (14m, 0m); radius = 8m; delta = 6m; retain_water = false; } }
   export terrain strait { base = 7m; relief = 1m; sea = 1m; top = sward;
     ${[-32, -24, -16, -8, 0, 8, 16, 24, 32]
       .map((z, i) => `landform l${i} { kind = basin; at = (0m, ${z}m); radius = 10m; delta = 1m; }`)
       .join(' ')} }
+  export terrain slope { base = 6m; relief = 0m; sea = 1m; top = sward; rock = sward; soil_depth = 1m; rock_slope = 0.4; shore_width = 3b;
+    landform hill { kind = ridge; at = (14m, 14m); radius = 24m; delta = 6m; } }
   export surface sward { layer a { block = ground.GrassTopSurface; weight = 1; }
     decoration { use = post; density = 1; } }
   export surface paving {
@@ -111,27 +149,21 @@ put(
     rule shelf { preset = beds.OceanSurf; above = 5m; below = 5m; } }
   export design gulls : animal {
     model = gull; speed = 1; flight_clearance = 4b; } }`,
-);
-const compile = (path: string) =>
-  compileDirectoryStructure(files, path, evaluateStructureQuality, packages).structure.grid;
-const kilnGrid = compile('a/kiln.ashfox');
-const solveStructure = (path: string) => (path === 'a/kiln.ashfox' ? kilnGrid : compile(path));
-const load = (path: string) =>
-  wi.readWorldPack(read(path)!, path, { read, resolve, solveStructure }).pack!;
-put(
-  'a/deck.ashfox',
-  `ashfox 1 structure deck { import "std/structure/block/solids" as s;
+  );
+  add(
+    'a/deck.ashfox',
+    `ashfox 1 structure deck { import "std/structure/block/solids" as s;
     size = (3b,2b,1b); palette { p = s.block_oak_planks; }
     box { from = (0b,0b,0b); to = (2b,0b,0b); block = p; } }`,
-);
-for (const [name, face, normal] of [
-  ['hall', 'hall.south', 'south'],
-  ['court', 'court.north', 'south'],
-  ['reversed', 'court.north', 'north'],
-])
-  put(
-    `a/${name}.ashfox`,
-    `ashfox 1 structure ${name} { import "std/structure/block/solids" as s;
+  );
+  for (const [name, face, normal] of [
+    ['hall', 'hall.south', 'south'],
+    ['court', 'court.north', 'south'],
+    ['reversed', 'court.north', 'north'],
+  ])
+    add(
+      `a/${name}.ashfox`,
+      `ashfox 1 structure ${name} { import "std/structure/block/solids" as s;
       import "std/structure/block/shapes" as shapes; size = (9b,6b,12b);
       palette { p = s.block_oak_planks; door = shapes.block_oak_door(facing = south, half = lower, hinge = left, open = false); }
       floor ground { at = 0b; height = 5b;
@@ -139,34 +171,59 @@ for (const [name, face, normal] of [
         room court { from = (1b,7b); size = (7b,5b); kind = courtyard; floor = p; }
         facade ${face} { door { at = center; size = (3b,2b); block = door; hinge = left; } } }
       anchor gate : std.entry { at = (4b,1b,7b); normal = ${normal}; } }`,
-  );
-put(
-  'a/more.ashfox',
-  `ashfox 1 module more { import "std/structure/block/solids" as solids;
-  export structure hall = "./hall.ashfox" { plinth = 0b; vines = []; }
-  export structure court = "./court.ashfox" { plinth = 0b; vines = []; }
-  export structure reversed = "./reversed.ashfox" { plinth = 0b; vines = []; }
-  export structure deck = "./deck.ashfox" { plinth = 0b; vines = []; }
+    );
+  const moreBase = `import "std/structure/block/solids" as solids;
   export surface rubble { layer a { block = solids.block_cobblestone; weight = 1; } }
-  export structure unit = "./kiln.ashfox" { plinth = 2b; foundation = rubble; vines = []; } }`,
-);
-const packs = [load('a/kit.ashfox'), load('a/more.ashfox')];
-const modules = packs.map((pack) => pack.module);
-const sizes: Record<string, number[]> = { spare: [3, 2, 3, -1], pier: [3, 3, 8, -2] };
-sizes.stone = [1, 1, 1];
-const grid = ([w = 1, h = 2, d = 1, originY = 0]: number[], stem?: number) => {
+  export structure unit = "./kiln.ashfox" { plinth = 2b; foundation = rubble; vines = []; }`;
+  add('a/more.ashfox', `ashfox 1 module more { ${moreBase} }`);
+  add(
+    'a/more_interiors.ashfox',
+    `ashfox 1 module more { ${moreBase} ${['hall', 'court', 'reversed', 'deck']
+      .map((n) => `export structure ${n} = "./${n}.ashfox" { plinth = 0b; vines = []; }`)
+      .join(' ')} }`,
+  );
+  return map;
+})();
+
+const BASE = standardFixture(BASE_FILES);
+const compileFrom = (
+  files: ReadonlyMap<string, { path: string; source: string }>,
+  packages: ReturnType<typeof standardFixture>['packages'],
+  path: string,
+) => compileDirectoryStructure(files, path, evaluateStructureQuality, packages).structure.grid;
+const loadPack = (path: string) => {
+  const res = wi.readWorldPack(BASE.read(path)!, path, {
+    read: BASE.read,
+    resolve: BASE.resolve,
+    solveStructure: (p) => SYNTHETIC[p] ?? compileFrom(BASE_FILES, BASE.packages, p),
+  });
+  assert.ok(res.pack, `${path}: ${JSON.stringify(res.diagnostics)}`);
+  return Object.freeze(res.pack);
+};
+const PLAN_PACKS = Object.freeze([loadPack('a/kit.ashfox'), loadPack('a/more.ashfox')]);
+const PLAN_MODULES = Object.freeze(PLAN_PACKS.map((pack) => pack.module));
+let cachedInteriorPacks: readonly (typeof PLAN_PACKS)[number][] | null = null;
+const interiorPacks = () =>
+  (cachedInteriorPacks ??= Object.freeze([PLAN_PACKS[0], loadPack('a/more_interiors.ashfox')]));
+
+const sizes: Readonly<Record<string, readonly number[]>> = Object.freeze({
+  spare: [3, 2, 3, -1],
+  pier: [3, 3, 8, -2],
+  stone: [1, 1, 1],
+});
+const grid = ([w = 1, h = 2, d = 1, originY = 0]: readonly number[], stem?: number) => {
   const voxels = brickField([w, h, d]);
   fillBox(voxels, [0, stem === undefined ? 0 : h - 1, 0], [w - 1, h - 1, d - 1], 1);
   if (stem !== undefined) fillBox(voxels, [stem, 0, stem], [stem, h - 1, stem], 1);
-  return { size: voxels.size, originY, voxels, states: [] } as never;
+  return Object.freeze({ size: voxels.size, originY, voxels, states: [] }) as never;
 };
-const crowned = (height: number) => grid([5, height, 5], 2);
-const trees: Record<string, never> = {
-  'a/tree.ashfox': crowned(3),
-  'a/lowtree.ashfox': crowned(2),
+const trees: Readonly<Record<string, never>> = Object.freeze({
+  'a/tree.ashfox': grid([5, 3, 5], 2),
+  'a/lowtree.ashfox': grid([5, 2, 5], 2),
   // A post with an arm one block up, on one side only.
   'a/arm.ashfox': grid([3, 2, 1], 0),
-};
+});
+const objectOf = (path: string) => trees[path] ?? grid(sizes[path.slice(2, -7)] ?? []);
 const cellsOf = ({ minX, minZ, maxX, maxZ }: regional.PlacedObject['footprint'], r = 0) =>
   [...Array(maxX - minX + 1 + 2 * r).keys()].flatMap((x) =>
     [...Array(maxZ - minZ + 1 + 2 * r).keys()].map((z) => [x + minX - r, z + minZ - r] as const),
@@ -175,23 +232,38 @@ const cellsOf = ({ minX, minZ, maxX, maxZ }: regional.PlacedObject['footprint'],
 const inputOf = (
   seed: number,
   blocks: string,
-  main = 'k.lane',
-  preset = 'coast',
-): regional.RegionalInput => {
+  opts: { main?: string; preset?: string; size?: number; interiors?: boolean; bare?: boolean } = {},
+): regional.RegionalInput & { readonly source: string } => {
+  const { main = 'k.lane', preset = 'coast', size = 192, interiors = false, bare = false } = opts;
+  const packs = interiors ? interiorPacks() : PLAN_PACKS;
+  const modules = interiors ? packs.map((p) => p.module) : PLAN_MODULES;
+  const core = bare
+    ? ''
+    : `zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.paving; }
+  path main { in = core; rank = local; street = ${main}; surface = k.paving; }`;
   const source = `ashfox 1 world w {
-  import "./kit.ashfox" as k; import "./more.ashfox" as m; seed = ${seed}; block = 1m;
-  terrain ground { preset = k.${preset}; size = (192m, 192m); }
-  zone core { on = ground; scale = medium; density = k.inner; loops = 0; walk_width = 2; walk_surface = k.paving; }
-  path main { in = core; rank = local; street = ${main}; surface = k.paving; }
+  import "./kit.ashfox" as k; import "${interiors ? './more_interiors.ashfox' : './more.ashfox'}" as m; seed = ${seed}; block = 1m;
+  terrain ground { preset = k.${preset}; size = (${size}m, ${size}m); }
+  ${core}
   preview gate { at = (0m, 30m, 90m); target = (0m, 8m, 0m); } ${blocks} }`;
-  put('a/world.ashfox', source);
   const { draft } = wi.parseWorldIntent(source, 'a/world.ashfox');
-  const { intent, diagnostics } = wi.resolveWorldIntent(draft!, modules, resolve);
+  const { intent, diagnostics } = wi.resolveWorldIntent(draft!, modules, BASE.resolve);
   assert.ok(intent, JSON.stringify(diagnostics));
+  return Object.freeze({ intent, packs, objectOf, source });
+};
+
+/** Fresh mutable virtual workspace cloned from the immutable fixture template. */
+export const createWorkspace = () => {
+  const files = new Map(BASE_FILES);
+  const put = (path: string, source: string) => files.set(path, { path, source });
+  const { packages, read, resolve } = standardFixture(files);
   return {
-    intent,
-    packs,
-    objectOf: (path: string) => trees[path] ?? grid(sizes[path.slice(2, -7)] ?? []),
+    files,
+    put,
+    read,
+    resolve,
+    packages,
+    compile: (p: string) => compileFrom(files, packages, p),
   };
 };
 
@@ -427,4 +499,4 @@ export const checkTown = (seed: number) => {
   }
   return tiles;
 };
-export { compile, inputOf, tilesOf, TOWN, room, cellsOf, read, grid, files, put };
+export { inputOf, tilesOf, TOWN, room, cellsOf, grid };
