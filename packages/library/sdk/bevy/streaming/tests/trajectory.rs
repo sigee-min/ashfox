@@ -131,6 +131,7 @@ fn regional_vectors_take_memory_in_one_order() {
         "arrays": { "terrain": array } });
     let shared = case["header"].as_object().unwrap().clone();
     header.as_object_mut().unwrap().extend(shared);
+    block_loaders_agree(&header);
     let none = serde_json::json!({ "first": 0, "count": 0 });
     let mut tiles = case["tiles"].as_array().unwrap().clone();
     tiles.sort_by_key(|tile| tile["level"].as_u64());
@@ -1115,5 +1116,127 @@ fn outdoor_placements_play_once() {
     tick(&mut a, 3);
     for (id, pose) in poses(&mut a) {
         assert_ne!(pose, before[&id]);
+    }
+}
+
+/// Eager open, the Bevy loader and a direct host bind one manifest alike.
+fn block_loaders_agree(shared: &serde_json::Value) {
+    use ashfox_spatial::{RangeSource, RegionalError, RegionalHeader, open};
+    use bevy::asset::LoadState;
+    struct Files(Dir);
+    impl Files {
+        fn get(&self, path: &str) -> Option<Vec<u8>> {
+            let data = self.0.get_asset(Path::new(&format!("w/{path}")));
+            data.map(|data| data.value().to_vec())
+        }
+    }
+    impl RangeSource for Files {
+        fn read(&mut self, path: &str, offset: u64, out: &mut [u8]) -> std::io::Result<u64> {
+            let data = self.get(path).ok_or(std::io::ErrorKind::NotFound)?;
+            out.copy_from_slice(&data[offset as usize..][..out.len()]);
+            Ok(data.len() as u64)
+        }
+    }
+    let hashed = |data: &[u8]| format!("sha256:{}", sha256_hex(data));
+    // A GLB of one JSON chunk with the light hook of a switch that starts off.
+    let glb = b"glTF\x02\0\0\0\x78\0\0\0\x64\0\0\0JSON{\"extras\":{\"ashfox\":{\"hooks\":{\"anchors\":[{\"capability\":{\"kind\":\"ownership\",\"initial\":false}}]}}}}   ";
+    let mut other = glb.to_vec();
+    other[119] = b'\t';
+    // An ordinary block and a switch whose model is a file of its own.
+    let pack = r#"{"format":"ashfox-game-assets","version":1,"assets":[
+{"id":"stone","kind":"model","files":[{"path":"stone.glb","sha256":"HASH","byteLength":120}],"model":"stone.glb","coordinateSystem":"gltf2","unitsPerMeter":1,"clips":[],"requiredExtensions":[],"colliders":{"profile":"block","aabb":{"min":[0,0,0],"max":[1,1,1]},"colliders":[]},"block":{"mask":1,"frames":[],"meshes":[[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]],"boxes":[[0,0,0,16,16,16]],"runs":[[0,0,0,3,0]],"cues":[]}},
+{"id":"lamp","kind":"model","files":[{"path":"lamp.glb","sha256":"HASH","byteLength":120}],"model":"lamp.glb","coordinateSystem":"gltf2","unitsPerMeter":1,"clips":[],"requiredExtensions":[],"colliders":{"profile":"block","aabb":{"min":[0,0,0],"max":[1,1,1]},"colliders":[]},"block":{"mask":3,"frames":[],"meshes":[[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]],"boxes":[[0,0,0,16,16,16],[0,0,0,16,16,16]],"runs":[[0,0,0,3,0]],"cues":[]},"states":{"initial":0,"parts":[],"transitions":[],"poses":[{"name":"off","code":0,"values":[]},{"name":"on","code":1,"values":[]}]}}]}"#
+        .replace("HASH", &sha256_hex(glb));
+    let escaping = pack.replace("\"lamp.glb\"", "\"../lamp.glb\"");
+    for (manifest, lamp, reason) in [
+        (pack.as_str(), Some(&glb[..]), ""),
+        ("{", Some(&glb[..]), "EOF while parsing"),
+        (&pack, None, "unavailable"),
+        (&pack, Some(&other), "model integrity"),
+        (&escaping, Some(&glb[..]), "leaves its generation"),
+    ] {
+        let listed = |path: &str, data: &[u8]| serde_json::json!({"role":path,"path":path,"bytes":data.len(),"sha256":hashed(data)});
+        let at = ["lamp.glb", "../lamp.glb"][usize::from(manifest == escaping)];
+        let files = [
+            listed("game-assets/manifest.json", manifest.as_bytes()),
+            listed("game-assets/stone.glb", glb),
+            listed(&format!("game-assets/{at}"), glb),
+        ];
+        let mut header = shared.clone();
+        header["roots"] = serde_json::json!([]);
+        header["bounds"] = serde_json::json!({"minTx":0,"minTz":0,"maxTx":1,"maxTz":1});
+        header["archetypes"] = serde_json::json!([{"id":"kit","pivot":[0,0],"bounds":{"min":[0,0,0],"max":[1,1,1]},"files":files}]);
+        header["scene"] =
+            serde_json::json!({"path":"s","bytes":10,"sha256":hashed(br#"{"id":"w"}"#)});
+        let slot = &mut header["arrays"]["terrain"];
+        for name in ["base", "mr", "normal"] {
+            slot[name]["files"][0]["path"] = format!("textures/{}.ktx2", sha256_hex(b"x")).into();
+        }
+        let text = format!("{header}\n{{\"tiles\":0}}");
+        let name = sha256_hex(text.as_bytes());
+        let current = serde_json::json!({"generation":name,"pages":[{"kind":"metadata","offset":0,"length":text.len(),"sha256":hashed(text.as_bytes())}]}).to_string();
+        let dir = Dir::default();
+        let put = |path: &str, data: &[u8]| {
+            let path = format!("w/generations/{name}/{path}");
+            dir.insert_asset(Path::new(&path), data.to_vec());
+        };
+        put("index.jsonl", text.as_bytes());
+        put("s", br#"{"id":"w"}"#);
+        put("game-assets/manifest.json", manifest.as_bytes());
+        lamp.into_iter()
+            .for_each(|data| put("game-assets/lamp.glb", data));
+        dir.insert_asset_text(Path::new("w/current.json"), &current);
+
+        let header: RegionalHeader = serde_json::from_value(header).unwrap();
+        let mut reads = vec![];
+        let direct = bevy::tasks::block_on(header.read_blocks(|file| {
+            let data = Files(dir.clone()).get(&format!("generations/{name}/{}", file.path));
+            reads.push(file.path.clone());
+            std::future::ready(data.ok_or(RegionalError::Unavailable(file.path)))
+        }));
+        let mut files = Files(dir.clone());
+        let eager = bevy::tasks::block_on(open(current.as_bytes(), &mut files, 1, u64::MAX));
+        let eager = eager.err().unwrap().to_string();
+        let mut a = App::new();
+        let root = dir.clone();
+        let source = move || Box::new(MemoryAssetReader { root: root.clone() }) as _;
+        a.register_asset_source(AssetSourceId::Default, AssetSourceBuilder::new(source));
+        a.add_plugins((MinimalPlugins, AssetPlugin::default(), AshfoxAssetsPlugin));
+        let server = rs::<AssetServer>(&a).clone();
+        let loaded = server.load::<AshfoxRegionalGeneration>("w/current.json");
+        let done = || server.get_load_state(&loaded);
+        until(&mut a, &|_| {
+            matches!(done(), Some(LoadState::Loaded | LoadState::Failed(_)))
+        });
+        if reason.is_empty() {
+            // No tile is published, so the eager open ends after its blocks are bound.
+            assert!(eager.contains("incomplete spatial coverage"), "{eager}");
+            let direct = direct.unwrap();
+            assert!(direct.len() == 2 && direct.iter().all(|block| block.ready()));
+            let worlds = a
+                .world()
+                .resource::<bevy::asset::Assets<AshfoxRegionalGeneration>>();
+            let bevy = &worlds.get(&loaded).unwrap().pack.as_ref().unwrap().1;
+            assert_eq!(format!("{direct:?}"), format!("{bevy:?}"));
+            assert_eq!(reads, ["game-assets/manifest.json", "game-assets/lamp.glb"]);
+            for (data, reason) in [
+                (&manifest.as_bytes()[1..], "incorrect file length"),
+                (
+                    &manifest.replace("stone", "shale").into_bytes(),
+                    "not the bytes",
+                ),
+            ] {
+                let read = header.read_blocks(|_| std::future::ready(Ok(data.to_vec())));
+                let error = bevy::tasks::block_on(read).unwrap_err().to_string();
+                assert!(error.contains(reason), "{error}");
+            }
+        } else {
+            let Some(LoadState::Failed(bevy)) = done() else {
+                panic!("{reason}")
+            };
+            for error in [eager, direct.unwrap_err().to_string(), bevy.to_string()] {
+                assert!(error.contains(reason), "{reason}: {error}");
+            }
+        }
     }
 }

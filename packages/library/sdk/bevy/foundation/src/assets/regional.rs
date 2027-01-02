@@ -3,7 +3,7 @@
 //! bytes whose digest is the generation and the scene the bytes the index names; anything else
 //! fails the load with its reason.
 
-use super::game::{AshfoxGameManifest, bind_switches, parse_game_manifest};
+use super::game::{AshfoxGameManifest, parse_game_manifest};
 use super::sha256_hex;
 use super::{AshfoxManifestError, invalid, resolve_manifest_relative};
 use crate::regional::{REGIONAL_INDEX_FILE, RegionalIndex};
@@ -14,7 +14,21 @@ use bevy::reflect::TypePath;
 use std::sync::Arc;
 use std::task::Poll;
 
-use ashfox_spatial::{RegionalDirectory, verify_regional_bytes};
+use ashfox_spatial::{RegionalDirectory, RegionalError, verify_regional_bytes};
+async fn read(
+    current: &AssetPath<'_>,
+    generation: &str,
+    path: &str,
+    context: &mut LoadContext<'_>,
+) -> Result<(AssetPath<'static>, Vec<u8>), RegionalError> {
+    let at = regional_file_path(current, generation, path)
+        .map_err(|e| RegionalError::Invalid(e.to_string()))?;
+    let bytes = context
+        .read_asset_bytes(at.clone())
+        .await
+        .map_err(|e| RegionalError::Unavailable(format!("{at}: {e}")))?;
+    Ok((at, bytes))
+}
 async fn open(
     named: &RegionalDirectory,
     current: &AssetPath<'_>,
@@ -128,21 +142,28 @@ impl AssetLoader for AshfoxRegionalGenerationLoader {
             .map_err(|e| invalid(format!("{at}: {e}")))?;
         verify_regional_bytes(&scene, &file.sha256, &file.path)?;
         let world = ashfox_spatial::scene_id(&scene)?;
-        let pack = if let Some(file) = index.header.game_manifest()? {
-            let at = regional_file_path(&current, name, &file.path)?;
-            let bytes = load_context
-                .read_asset_bytes(at.clone())
-                .await
-                .map_err(|e| invalid(format!("{at}: {e}")))?;
-            verify_regional_bytes(&bytes, &file.sha256, &file.path)?;
-            if bytes.len() as u64 != file.bytes {
-                return Err(invalid("game manifest length"));
-            }
-            let pack = bind_switches(parse_game_manifest(&bytes, &at)?, load_context).await?;
-            index
-                .header
-                .verify_pack_files(pack.assets.iter().flat_map(|entry| entry.files()))?;
-            let blocks = pack.blocks.clone();
+        let manifest = match index.header.game_manifest()? {
+            Some(file) => Some(read(&current, name, &file.path, load_context).await?),
+            None => None,
+        };
+        let blocks = index
+            .header
+            .read_blocks(|file| {
+                let context = load_context.begin_labeled_asset();
+                let (current, manifest) = (&current, &manifest);
+                async move {
+                    match manifest {
+                        Some((_, bytes)) if file.role == "game-assets/manifest.json" => {
+                            Ok(bytes.clone())
+                        }
+                        _ => Ok(read(current, name, &file.path, &mut { context }).await?.1),
+                    }
+                }
+            })
+            .await?;
+        let pack = if let Some((at, bytes)) = manifest {
+            let mut pack = parse_game_manifest(&bytes, &at)?;
+            pack.set_blocks(blocks.clone());
             Some((load_context.add_labeled_asset("blocks", pack), blocks))
         } else {
             None

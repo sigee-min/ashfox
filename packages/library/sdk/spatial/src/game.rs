@@ -1,4 +1,7 @@
-use crate::{RegionalError, RegionalHeader, fail, glb};
+use crate::{
+    RegionalArchetypeFile, RegionalError, RegionalHeader, fail, glb, index::records::check_path,
+    sha256_hex, verify_regional_bytes,
+};
 use serde::{Deserialize, Deserializer};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -297,7 +300,7 @@ pub struct PackBlock {
 }
 impl PackBlock {
     /// Resolve a model against the same ordered pack used by the compiler.
-    pub fn resolve(
+    fn resolve(
         name: &str,
         model: &str,
         profile: &ColliderProfile,
@@ -345,7 +348,7 @@ impl PackBlock {
             switch_bound: false,
         }))
     }
-    pub fn bind_switch(&mut self, bytes: &[u8]) -> Result<(), RegionalError> {
+    fn bind_switch(&mut self, bytes: &[u8]) -> Result<(), RegionalError> {
         self.switch_bound = false;
         let (doc, _) = glb::parse_glb(bytes, glb::MAX_INPUT_BYTES, glb::MAX_JSON_BYTES)
             .map_err(|e| RegionalError::Invalid(format!("{} ({}): {e}", self.name, self.model)))?;
@@ -488,9 +491,153 @@ pub enum ColliderProfile {
     Block,
 }
 
+/// The blocks one pack manifest defines, before any switch model is read.
+pub struct PackManifest {
+    files: Vec<GameFileRecord>,
+    blocks: Vec<(PackBlock, GameFileRecord)>,
+}
+impl PackManifest {
+    /// Apply the manifest rules that decide block definitions.
+    pub fn read(bytes: &[u8]) -> Result<Self, RegionalError> {
+        #[derive(Deserialize)]
+        struct Manifest {
+            format: String,
+            version: u32,
+            assets: Vec<Asset>,
+        }
+        #[derive(Deserialize)]
+        struct Collision {
+            profile: ColliderProfile,
+            #[serde(default)]
+            spaces: Vec<Space>,
+        }
+        #[derive(Deserialize)]
+        struct Space {
+            state: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct Asset {
+            id: String,
+            kind: String,
+            #[serde(rename = "loop")]
+            loop_mode: Option<String>,
+            #[serde(default)]
+            variants: Vec<Value>,
+            files: Vec<GameFileRecord>,
+            colliders: Option<Collision>,
+            model: Option<String>,
+            block: Option<Arc<ModelBlock>>,
+            states: Option<Arc<ModelStates>>,
+        }
+        let m: Manifest = serde_json::from_slice(bytes)?;
+        if m.format != GAME_ASSETS_FORMAT || m.version != GAME_ASSETS_VERSION {
+            return fail("invalid game manifest");
+        }
+        let mut ids = std::collections::HashMap::new();
+        for asset in &m.assets {
+            if asset.id.is_empty() || ids.insert(asset.id.as_str(), asset).is_some() {
+                return fail("invalid asset id");
+            }
+        }
+        let mut blocks = Vec::new();
+        for asset in &m.assets {
+            if asset.kind != "model" {
+                if asset.block.is_some() || asset.states.is_some() {
+                    return fail("unexpected block on non-model");
+                }
+                continue;
+            }
+            let model = asset.model.as_deref().ok_or("missing block model")?;
+            let file = asset.files.iter().find(|file| file.path == model);
+            let file = file.ok_or("missing model file")?;
+            let colliders = asset.colliders.as_ref().ok_or("missing model colliders")?;
+            let block = PackBlock::resolve(
+                &asset.id,
+                model,
+                &colliders.profile,
+                asset.block.as_ref(),
+                asset.states.as_ref(),
+                |i, n| m.assets.get(i).is_some_and(|a| a.id == n),
+                |cue| {
+                    ids.get(cue.name.as_str()).is_some_and(|a| match cue.kind {
+                        StateCueKind::Sound => {
+                            a.kind == "sound" && StateCueKind::one_shot(&a.variants)
+                        }
+                        StateCueKind::Vfx => {
+                            a.kind == "vfx" && a.loop_mode.as_deref() == Some("once")
+                        }
+                    })
+                },
+            )?;
+            let states = asset.states.as_ref();
+            if colliders
+                .spaces
+                .iter()
+                .filter_map(|s| s.state.as_ref())
+                .any(|name| !states.is_some_and(|t| t.poses.iter().any(|p| p.name == *name)))
+            {
+                return fail("Unknown access state");
+            }
+            blocks.extend(block.map(|block| (block, file.clone())));
+        }
+        Ok(Self {
+            files: m.assets.into_iter().flat_map(|a| a.files).collect(),
+            blocks,
+        })
+    }
+    /// The definitions so far. A switch stays unready until its model is bound.
+    pub fn blocks(&self) -> PackBlocks {
+        self.blocks.iter().map(|(block, _)| block.clone()).collect()
+    }
+    /// The model file of the next switch to bind.
+    pub fn pending(&self) -> Option<&GameFileRecord> {
+        let next = self.blocks.iter().find(|(block, _)| !block.ready());
+        next.map(|(_, file)| file)
+    }
+    /// Check and bind the bytes of the [`Self::pending`] file.
+    pub fn bind(&mut self, data: &[u8]) -> Result<(), RegionalError> {
+        let next = self.blocks.iter_mut().find(|(block, _)| !block.ready());
+        let (block, file) = next.ok_or("no switch to bind")?;
+        if data.len() as u64 != file.byte_length || sha256_hex(data) != file.sha256 {
+            let reason = format!("{}: model integrity", file.path);
+            return Err(RegionalError::Stale(reason));
+        }
+        block.bind_switch(data)
+    }
+}
+
 impl RegionalHeader {
+    /// The pack blocks of this world with every switch bound, empty without a game
+    /// manifest. `read` returns the whole bytes of the file it is given; only the
+    /// manifest and the switch models are asked for.
+    pub async fn read_blocks<F: Future<Output = Result<Vec<u8>, RegionalError>>>(
+        &self,
+        mut read: impl FnMut(RegionalArchetypeFile) -> F,
+    ) -> Result<PackBlocks, RegionalError> {
+        let Some(file) = self.game_manifest()? else {
+            return Ok(Arc::default());
+        };
+        check_path(&file.path)?;
+        let data = read(file.clone()).await?;
+        if data.len() as u64 != file.bytes {
+            return fail(format!("{}: incorrect file length", file.path));
+        }
+        verify_regional_bytes(&data, &file.sha256, &file.path)?;
+        let mut manifest = PackManifest::read(&data)?;
+        self.verify_pack_files(manifest.files.iter())?;
+        let files = || self.archetypes.iter().flat_map(|a| &a.files);
+        while let Some(record) = manifest.pending() {
+            let path = format!("game-assets/{}", record.path);
+            let file = files()
+                .find(|f| f.path == path)
+                .ok_or("missing switch model")?;
+            check_path(&file.path)?;
+            manifest.bind(&read(file.clone()).await?)?;
+        }
+        Ok(manifest.blocks())
+    }
     /// A bound manifest must name the exact files in this generation.
-    pub fn verify_pack_files<'a>(
+    fn verify_pack_files<'a>(
         &self,
         records: impl Iterator<Item = &'a GameFileRecord>,
     ) -> Result<(), RegionalError> {
