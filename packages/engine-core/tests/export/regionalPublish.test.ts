@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { publishRegional } from '../../../asset-build/src/bundle/regional/publish';
+import { worldGenerationFiles } from '../../../asset-build/src/node/regionalBuild';
 import * as spec from '../../../library/sdk/spec/regionalIndex';
 import { WORLD_DELIVERY_MAX_FILE_BYTES } from '../../../library/sdk/spec/worldDelivery';
 import { normalizeTerrain, sampleBaseTicks } from '../../src/compiler/world/regions';
@@ -11,7 +12,8 @@ import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import * as delivery from '../../src/export/targets/gltf/world/regional';
 import { withDelivery } from '../support/regionalfaces';
 import { readRegionalWorld } from '../../src/compiler/directory/regionalWorld';
-import { regionalSource, COAST_TERRAIN } from '../../../sdk/tests/support/regionalworld';
+import { openWorld, regionalSource, COAST_TERRAIN } from '../../../sdk/tests/support/regionalworld';
+import { decodePrimitive, parseGlb } from '../support/glb';
 import { registerTest } from '../support/pending';
 import {
   BANDED,
@@ -22,6 +24,7 @@ import {
   poolOf,
   readIndex,
   placementsOf,
+  tileSection,
   hosted,
   listFiles,
 } from '../../../sdk/tests/support/regionaldelivery';
@@ -697,5 +700,116 @@ registerTest(
       assert.deepEqual(a.columns, b.columns);
       assert.deepEqual(a.decorations, b.decorations);
     }
+    // Flush built square centre (#5285): single surface across tile seams, hollow/above/blocked intact.
+    const basin = (withBase: boolean) => {
+      const cells = Array.from({ length: 81 }, (_, i) => [i % 9, Math.floor(i / 9)] as const)
+        .filter(([x, z]) => Math.hypot(x - 4, z - 4) <= 4.2)
+        .flatMap(([x, z]) => [
+          ...(withBase ? [`set { at = (${x}b,-1b,${z}b); block = stone; }`] : []),
+          ...(Math.hypot(x - 4, z - 4) >= 3.2
+            ? [`set { at = (${x}b,0b,${z}b); block = rim; }`]
+            : []),
+        ]);
+      return `ashfox 1 structure basin { import "std/structure/block/solids" as s; size = (9b,2b,9b); origin_y = -1b;
+        palette { ${withBase ? 'stone = s.block_cobblestone; ' : ''}rim = s.block_stone_bricks; } ${cells.join(' ')} }`;
+    };
+    const sqWorld = (center: string, size = 15, extra = '') =>
+      openWorld({
+        'a/w.ashfox': `ashfox 1 world w { import "./kit.ashfox" as k; seed = 1; block = 1m; eye_above = 16m; travel = (48m,48m); projection_scale = 0.25;
+          terrain ground { preset = k.flat; size = (32m,32m); }
+          zone core { on = ground; scale = small; density = k.c; size = (24b,24b); at = (0b,0b); frame = terrain; loops = 0; civic = sq; walk_width = 2; walk_surface = k.paving; }
+          plaza sq { in = core; size = (${size}b,${size}b); at = (0b,0b); frame = zone; tolerance = 0b; style = k.sq; } ${extra}
+          preview p { at = (12m,16m,12m); target = (0m,6m,0m); } }`,
+        'a/kit.ashfox': `ashfox 1 module kit { import "std/world/surface/terrain" as ground; import "std/structure/block/solids" as s;
+          export terrain flat { base = 6m; relief = 0m; sea = 0m; top = sward; rock = sward; soil_depth = 1m; rock_slope = 0.4; shore_width = 3b; }
+          export surface sward { layer a { block = ground.GrassTopSurface; weight = 1; } }
+          export surface paving { layer a { block = s.block_cobblestone; weight = 1; } }
+          export curve c { distance = [0b]; cover = [0.2]; between = step; }
+          export square sq { field = paving; ${center} }
+          export prop basin = "./basin.ashfox"; export prop hollow = "./hollow.ashfox"; export prop post = "./post.ashfox"; }`,
+        'a/basin.ashfox': basin(true),
+        'a/hollow.ashfox': basin(false),
+        'a/post.ashfox':
+          'ashfox 1 structure post { import "std/structure/block/solids" as s; size = (1b,1b,1b); palette { p = s.block_oak_planks; } set { at = (0b,0b,0b); block = p; } }',
+      });
+    const topCells = (bytes: Uint8Array, ox = 0, oy = 0, oz = 0) => {
+      const { doc, bin } = parseGlb(bytes);
+      const out = new Set<string>();
+      for (const n of doc.nodes ?? []) {
+        if (n.mesh === undefined) continue;
+        for (let pi = 0; pi < (doc.meshes?.[n.mesh]?.primitives.length ?? 0); pi++) {
+          const { positions: p, indices: idx, normals: nm } = decodePrimitive(doc, bin, n, pi);
+          for (let i = 0; i < idx.length; i += 3) {
+            const [a, b, c] = [idx[i]!, idx[i + 1]!, idx[i + 2]!];
+            if (nm[a * 3 + 1]! + nm[b * 3 + 1]! + nm[c * 3 + 1]! < 1.5) continue;
+            const y = p[a * 3 + 1]! + oy;
+            if (Math.abs(p[b * 3 + 1]! + oy - y) > 1e-4 || Math.abs(p[c * 3 + 1]! + oy - y) > 1e-4)
+              continue;
+            const xs = [p[a * 3]! + ox, p[b * 3]! + ox, p[c * 3]! + ox];
+            const zs = [p[a * 3 + 2]! + oz, p[b * 3 + 2]! + oz, p[c * 3 + 2]! + oz];
+            const yTick = Math.round(y * 2);
+            for (
+              let x = Math.floor(Math.min(...xs) + 1e-4);
+              x < Math.ceil(Math.max(...xs) - 1e-4);
+              x++
+            )
+              for (
+                let z = Math.floor(Math.min(...zs) + 1e-4);
+                z < Math.ceil(Math.max(...zs) - 1e-4);
+                z++
+              )
+                out.add(`${x},${z},${yTick}`);
+          }
+        }
+      }
+      return out;
+    };
+    const full = sqWorld('center = basin; bypass = 1b;');
+    const laid = full.layOut();
+    // Tile seam across (0,0): occupied basin cell (0,0) cut to tick 10; adjacent square corner (4,4) stays uncut at 12.
+    const t00 = regionalTile(laid.plan, { tx: 0, tz: 0 });
+    assert.equal(t00.solids[0]?.at(-1)?.high, 10);
+    assert.deepEqual([t00.solids[4 * 64 + 4], t00.heights[4 * 64 + 4]], [undefined, 12]);
+    assert.equal(
+      regionalTile(laid.plan, { tx: -1, tz: -1 }).solids[63 * 64 + 63]?.at(-1)?.high,
+      10,
+    );
+    const pub1 = await worldGenerationFiles(full, { jobs: 1 });
+    const pub2 = await worldGenerationFiles(sqWorld('center = basin; bypass = 1b;'), { jobs: 1 });
+    assert.deepEqual(pub1.files, pub2.files);
+    const byPath = new Map(pub1.files.map((f) => [f.path, Buffer.from(f.bytes)]));
+    const idxKey = [...byPath.keys()].find((k) => k.endsWith(spec.REGIONAL_INDEX_FILE))!;
+    const prefix = idxKey.slice(0, idxKey.length - spec.REGIONAL_INDEX_FILE.length);
+    const idx = spec.readRegionalIndex(byPath.get(idxKey)!.toString('utf8'));
+    const groundTops = new Set<string>();
+    const modelTops = new Set<string>();
+    for (const tile of idx.tiles.values()) {
+      if (tile.level !== 0) continue;
+      const pack = byPath.get(prefix + tile.pack.path)!;
+      for (const c of topCells(tileSection(pack, tile, 'mesh'))) groundTops.add(c);
+      const placed = tile.sections.placements
+        ? (JSON.parse(
+            tileSection(pack, tile, 'placements').toString('utf8') || '[]',
+          ) as spec.RegionalPlacement[])
+        : [];
+      for (const p of placed)
+        for (const f of idx.header.archetypes[p.archetype]!.fragments?.exterior ?? [])
+          for (const c of topCells(byPath.get(prefix + f.file.path)!, p.x, p.y / 2, p.z))
+            modelTops.add(c);
+    }
+    assert.equal([...modelTops].filter((c) => groundTops.has(c)).length, 0);
+    assert.ok(modelTops.has('0,0,12') && !groundTops.has('0,0,12') && groundTops.has('4,4,12'));
+    // Hollow base and above-ground prop leave ground at (0,0) uncut; blocked centre is refused safely.
+    for (const [specStr, sz] of [
+      ['center = hollow; bypass = 1b;', 15],
+      ['center = post; bypass = 1b;', 15],
+    ] as const) {
+      const t = regionalTile(sqWorld(specStr, sz).layOut().plan, { tx: 0, tz: 0 });
+      assert.deepEqual([t.solids[0], t.heights[0]], [undefined, 12]);
+    }
+    assert.throws(
+      () => sqWorld('center = basin; bypass = 1b;', 9).layOut(),
+      /too small for its centre/,
+    );
   }),
 );

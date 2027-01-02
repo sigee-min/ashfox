@@ -9,7 +9,7 @@ import { cellIndices, readCell } from '../../structure/bricks';
 import type { WorldExteriorPort } from '../../../project/world/intent';
 import { CARDINAL_DIRS, transformExteriorPort, type CardinalDir, type WalkCell } from '../access';
 import type { DoorSocket, FootprintEnvelope, QuarterTurn, Waterline } from '../frontage';
-import type { PlacedStructure, StructureShapeGrid } from './types';
+import type { PlacedObject, PlacedStructure, StructureShapeGrid } from './types';
 
 export interface ShapePort {
   readonly portId: string;
@@ -60,6 +60,68 @@ export const worldCell = (
 ) => {
   const at = turnedCell(rotation, x, z);
   return { x: origin.x + at.x, z: origin.z + at.z };
+};
+
+/** Centre of the lowest occupied layer of a grid, which object delivery centres in the footprint. */
+export const gridPivot = (grid: StructureShapeGrid): readonly [number, number] => {
+  const [width, , depth] = grid.size;
+  let minX = width,
+    maxX = -1,
+    minZ = depth,
+    maxZ = -1,
+    limit = Infinity;
+  for (const i of cellIndices(grid.voxels, 1)) {
+    if (i >= limit) break;
+    const x = i % width,
+      z = Math.floor(i / width) % depth;
+    limit = (Math.floor(i / (width * depth)) + 1) * width * depth;
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
+  }
+  return maxX < 0 ? [width / 2, depth / 2] : [(minX + maxX + 1) / 2, (minZ + maxZ + 1) / 2];
+};
+
+/** Centre of the bounds of every filled cell of a grid. */
+export const gridMiddle = (grid: StructureShapeGrid): readonly [number, number] => {
+  const [width, , depth] = grid.size;
+  let minX = width,
+    maxX = -1,
+    minZ = depth,
+    maxZ = -1;
+  for (const i of cellIndices(grid.voxels, 1)) {
+    const x = i % width,
+      z = Math.floor(i / width) % depth;
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
+  }
+  return maxX < 0 ? [width / 2, depth / 2] : [(minX + maxX + 1) / 2, (minZ + maxZ + 1) / 2];
+};
+
+const turnStep = (dx: number, dz: number, turn: number): readonly [number, number] =>
+  turn === 0 ? [dx, dz] : turn === 1 ? [dz, -dx] : turn === 2 ? [-dx, -dz] : [-dz, dx];
+
+/** World column of cell `(sx, sz)` of a grid-backed placed object, matching delivery placement. */
+export const objectCell = (
+  object: Pick<PlacedObject, 'anchor' | 'facing' | 'waterline'>,
+  pivot: readonly [number, number],
+  middle: readonly [number, number],
+  sx: number,
+  sz: number,
+) => {
+  const { dx: fx, dz: fz } = object.facing;
+  const turn = fz > 0 ? 0 : fx > 0 ? 1 : fz < 0 ? 2 : 3;
+  const [ox, oz] = object.waterline
+    ? turnStep(pivot[0] - middle[0], pivot[1] - middle[1], turn)
+    : [0, 0];
+  const [rx, rz] = turnStep(sx + 0.5 - pivot[0], sz + 0.5 - pivot[1], turn);
+  return {
+    x: Math.floor(object.anchor[0] + ox + rx),
+    z: Math.floor(object.anchor[1] + oz + rz),
+  };
 };
 
 /** Columns with a block at or below the ground layer, and those that such columns wall in. */
