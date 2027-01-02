@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildRegionalWorld } from '../../../asset-build/src/node/regionalBuild';
 import { readSnapshot } from '../../../asset-build/src/node/snapshot';
@@ -196,7 +196,7 @@ const reaches = () =>
         return tile as never;
       },
     };
-    const kept = createDiskCache(root, 'test', { cacheDir: join(root, 'parents') });
+    const kept = createDiskCache(root, 'test', { cacheDir: join(realpathSync(root), 'parents') });
     const ask = async (rim: number, order: number[], sun = context.sun) => {
       const tiles = cachedTiles(regionalCache(kept), { ...context, sun }, plan, pool);
       const children = order.map((at) => ({ columns: { at }, lights: [], errorTicks: 0 }));
