@@ -10,6 +10,7 @@ use super::{
     AshfoxManifestError, check_non_empty, check_positive_finite, invalid, resolve_manifest_relative,
 };
 use crate::AssetKey;
+use ashfox_spatial::PackManifest;
 use bevy::asset::io::Reader;
 use bevy::asset::{Asset, AssetLoader, AssetPath, LoadContext};
 use bevy::platform::collections::{HashMap, HashSet, hash_map::Entry};
@@ -452,20 +453,20 @@ pub struct AshfoxGameManifest {
 impl AshfoxGameManifest {
     /// Look up a dependency by its manifest-relative name, including for labeled assets.
     pub fn file(&self, entry: &GameAssetEntry, name: &str) -> Option<AssetPath<'static>> {
-        self.resolved_file(entry, name)
-            .map(|(_, path)| path.clone())
-    }
-
-    fn resolved_file<'a>(
-        &'a self,
-        entry: &'a GameAssetEntry,
-        name: &str,
-    ) -> Option<(&'a GameFileRecord, &'a AssetPath<'static>)> {
         let (id, files) = entry.record();
         files
             .iter()
             .zip(self.resolved_dependencies.get(id)?)
             .find(|(file, _)| file.path == name)
+            .map(|(_, path)| path.clone())
+    }
+
+    /// The manifest and its worlds carry one block table.
+    pub(super) fn set_blocks(&mut self, blocks: PackBlocks) {
+        for entry in self.worlds.values_mut() {
+            entry.blocks = blocks.clone();
+        }
+        self.blocks = blocks;
     }
 }
 
@@ -865,51 +866,6 @@ fn validate_entry(
     Ok(())
 }
 
-fn check_state_links(assets: &[GameAssetEntry]) -> Result<PackBlocks, AshfoxManifestError> {
-    let mut blocks = Vec::new();
-    let mut bindings = HashMap::new();
-    for a in assets {
-        let kind = match a {
-            GameAssetEntry::Sound { variants, .. } if StateCueKind::one_shot(variants) => {
-                StateCueKind::Sound
-            }
-            GameAssetEntry::Vfx { loop_mode, .. } if loop_mode == "once" => StateCueKind::Vfx,
-            _ => continue,
-        };
-        bindings.insert(a.id().as_str(), kind);
-    }
-    for asset in assets {
-        let GameAssetEntry::Model {
-            states,
-            colliders,
-            block,
-            model,
-            ..
-        } = asset
-        else {
-            continue;
-        };
-        blocks.extend(PackBlock::resolve(
-            asset.id().as_str(),
-            model,
-            &colliders.profile,
-            block.as_ref(),
-            states.as_ref(),
-            |i, name| assets.get(i).is_some_and(|a| a.id().as_str() == name),
-            |c| bindings.get(c.name.as_str()) == Some(&c.kind),
-        )?);
-        for name in colliders.spaces.iter().filter_map(|s| s.state.as_ref()) {
-            if !states
-                .as_ref()
-                .is_some_and(|t| t.poses.iter().any(|p| p.name == *name))
-            {
-                return Err(invalid("Unknown access state"));
-            }
-        }
-    }
-    Ok(blocks.into())
-}
-
 /// Decode and validate a game product relative to its manifest path.
 pub fn parse_game_manifest(
     bytes: &[u8],
@@ -1005,12 +961,8 @@ pub fn parse_game_manifest(
     if let Some(motions) = &wire.motions {
         super::motion::validate(motions, &wire.assets, owner, owned)?;
     }
-    let blocks = check_state_links(&wire.assets)?;
-    for entry in worlds.values_mut() {
-        entry.blocks = blocks.clone();
-    }
-    Ok(AshfoxGameManifest {
-        blocks,
+    let mut pack = AshfoxGameManifest {
+        blocks: Default::default(),
         format: wire.format,
         version: wire.version,
         assets: wire.assets,
@@ -1022,7 +974,9 @@ pub fn parse_game_manifest(
         shared_texture_paths,
         resolved_dependencies,
         worlds,
-    })
+    };
+    pack.set_blocks(PackManifest::read(bytes)?.blocks());
+    Ok(pack)
 }
 
 async fn read_manifest(
@@ -1058,36 +1012,6 @@ fn verify_file(
     Ok(())
 }
 
-pub(super) async fn bind_switches(
-    mut pack: AshfoxGameManifest,
-    context: &mut LoadContext<'_>,
-) -> Result<AshfoxGameManifest, AshfoxManifestError> {
-    if pack.blocks.iter().all(PackBlock::ready) {
-        return Ok(pack);
-    }
-    let mut blocks = pack.blocks.to_vec();
-    let mut assets = pack.assets.iter();
-    for block in blocks.iter_mut().filter(|b| !b.ready()) {
-        let (file, path) = assets
-            .find(|a| a.id().as_str() == block.name)
-            .and_then(|entry| pack.resolved_file(entry, &block.model))
-            .ok_or_else(|| invalid(format!("invalid switch binding {}", block.name)))?;
-        let model = context
-            .read_asset_bytes(path.clone())
-            .await
-            .map_err(|e| invalid(format!("{path}: {e}")))?;
-        verify_file(file, &model, format_args!("{path}: model integrity"))?;
-        block
-            .bind_switch(&model)
-            .map_err(|e| invalid(e.to_string()))?;
-    }
-    pack.blocks = blocks.into();
-    for entry in pack.worlds.values_mut() {
-        entry.blocks = pack.blocks.clone();
-    }
-    Ok(pack)
-}
-
 /// Custom async [`AssetLoader`] for `manifest.json` (`ashfox-game-assets`).
 ///
 /// Registers no bare `.json` extension so unrelated JSON files are never captured.
@@ -1105,7 +1029,15 @@ impl AssetLoader for AshfoxGameManifestLoader {
         _settings: &Self::Settings,
         load_context: &mut LoadContext<'_>,
     ) -> Result<Self::Asset, Self::Error> {
-        let pack = read_manifest(reader, load_context.path()).await?;
-        bind_switches(pack, load_context).await
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        let mut pack = parse_game_manifest(&bytes, load_context.path())?;
+        let mut blocks = PackManifest::read(&bytes)?;
+        while let Some(file) = blocks.pending() {
+            let model = read_file(load_context, file).await?;
+            blocks.bind(&model)?;
+        }
+        pack.set_blocks(blocks.blocks());
+        Ok(pack)
     }
 }

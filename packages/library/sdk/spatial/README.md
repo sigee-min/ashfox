@@ -15,6 +15,20 @@ Call `open(pointer: &[u8], source: &mut dyn RangeSource, epoch: u64, max_bytes: 
 
 A missing read returns `Unavailable`, changed bytes return `Stale`, malformed records return `Invalid` or `Json`, and insufficient read credit returns `Budget`. An error publishes no snapshot.
 
+## Block definitions for a host that loads on demand
+
+`Delivery::blocks` of a host that loads regions on demand comes from the same loader that eager opening and the Bevy SDK use. `header.read_blocks(read)` asks `read` for the game manifest and for each switch model the manifest names. Every request is a `RegionalArchetypeFile` with its declared `path` (relative to the generation directory), `bytes` and `sha256`. `read` returns a future of the whole file. The loader checks path, length and digest itself, so a host only fetches, and keeps its own cache and byte budget inside `read`.
+
+```rust
+let blocks = index
+    .header
+    .read_blocks(|file| fetch(file.path, file.bytes)) // -> Result<Vec<u8>, RegionalError>
+    .await?;
+let blocks = index.header.installed_blocks(blocks)?; // return a clone from Delivery::blocks
+```
+
+A world without a game manifest gives an empty table. An error of `read` returns unchanged, and no partial table is ever returned. The call needs no spatial or collision residency.
+
 ## Query and edit
 
 - Use `snapshot.next_frame()` for work credit, `snapshot.spatial().scratch()` per lane and `snapshot.spatial().query(...)` in absolute metres. Only a complete `miss` certifies a clear path. An unknown, invalid or truncated answer cannot authorize motion. Verify ground support separately.

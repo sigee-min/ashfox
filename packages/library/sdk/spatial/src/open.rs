@@ -89,95 +89,6 @@ impl Reader<'_> {
         };
         dir.decode(&bytes)
     }
-    fn blocks(&self, h: &RegionalHeader) -> Result<PackBlocks, RegionalError> {
-        #[derive(serde::Deserialize)]
-        struct Manifest {
-            format: String,
-            version: u32,
-            assets: Vec<Asset>,
-        }
-        #[derive(serde::Deserialize)]
-        struct Collision {
-            profile: ColliderProfile,
-        }
-        #[derive(serde::Deserialize)]
-        struct Asset {
-            id: String,
-            kind: String,
-            #[serde(rename = "loop")]
-            loop_mode: Option<String>,
-            #[serde(default)]
-            variants: Vec<serde_json::Value>,
-            files: Vec<GameFileRecord>,
-            colliders: Option<Collision>,
-            model: Option<String>,
-            block: Option<Arc<ModelBlock>>,
-            states: Option<Arc<ModelStates>>,
-        }
-        let files = || h.archetypes.iter().flat_map(|a| &a.files);
-        let Some(file) = h.game_manifest()? else {
-            return Ok(Arc::default());
-        };
-        let m: Manifest =
-            serde_json::from_slice(&self.file(&file.path, file.bytes, &file.sha256)?)?;
-        if m.format != GAME_ASSETS_FORMAT || m.version != GAME_ASSETS_VERSION {
-            return fail("invalid game manifest");
-        }
-        h.verify_pack_files(m.assets.iter().flat_map(|a| &a.files))?;
-        let mut blocks = Vec::new();
-        let mut ids = std::collections::HashMap::new();
-        for asset in &m.assets {
-            if asset.id.is_empty() || ids.insert(asset.id.as_str(), asset).is_some() {
-                return fail("invalid asset id");
-            }
-        }
-        for asset in &m.assets {
-            if asset.kind != "model" {
-                if asset.block.is_some() || asset.states.is_some() {
-                    return fail("unexpected block on non-model");
-                }
-                continue;
-            }
-            let model = asset.model.as_deref().ok_or("missing block model")?;
-            if !asset.files.iter().any(|file| file.path == model) {
-                return fail("missing model file");
-            }
-            let Some(mut block) = PackBlock::resolve(
-                &asset.id,
-                model,
-                &asset
-                    .colliders
-                    .as_ref()
-                    .ok_or("missing model colliders")?
-                    .profile,
-                asset.block.as_ref(),
-                asset.states.as_ref(),
-                |i, n| m.assets.get(i).is_some_and(|a| a.id == n),
-                |cue| {
-                    ids.get(cue.name.as_str()).is_some_and(|a| match cue.kind {
-                        StateCueKind::Sound => {
-                            a.kind == "sound" && StateCueKind::one_shot(&a.variants)
-                        }
-                        StateCueKind::Vfx => {
-                            a.kind == "vfx" && a.loop_mode.as_deref() == Some("once")
-                        }
-                    })
-                },
-            )?
-            else {
-                continue;
-            };
-            if !block.ready() {
-                let path = format!("game-assets/{}", block.model);
-                let f = files()
-                    .find(|f| f.path == path)
-                    .ok_or("missing switch model")?;
-                block.bind_switch(&self.file(&path, f.bytes, &f.sha256)?)?;
-            }
-            blocks.push(block);
-        }
-        Ok(blocks.into())
-    }
 }
 impl Delivery for &Reader<'_> {
     type Failure = RegionalError;
@@ -289,7 +200,10 @@ pub async fn open(
         generation: epoch,
         revision: 0,
     };
-    reader.blocks = h.installed_blocks(reader.blocks(h)?)?;
+    let blocks = h
+        .read_blocks(|f| std::future::ready(reader.bytes(&f.path, f.bytes, 0, f.bytes)))
+        .await?;
+    reader.blocks = h.installed_blocks(blocks)?;
     let frames = Instances::read(&reader, index.clone()).await?;
     let mut rows = BTreeMap::new();
     let mut terrain = BTreeMap::new();
