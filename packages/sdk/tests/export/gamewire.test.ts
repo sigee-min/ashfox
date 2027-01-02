@@ -15,15 +15,6 @@ import {
 } from '../../../library/sdk/three/examples/gameplay/navigation';
 import { Mounts } from '../../../library/sdk/three/examples/gameplay/mount';
 import type { MountBody, MountPort } from '../../../library/sdk/three/examples/spec/gameplay/mount';
-import { InputFocus } from '../../../library/sdk/three/examples/ux/focus';
-import { type GridFrame } from '../../../library/sdk/three/examples/ux/grid';
-import { Feedback } from '../../../library/sdk/three/examples/ux/feedback';
-import {
-  ContainerPair,
-  CraftQueue,
-  HoldSelector,
-} from '../../../library/sdk/three/examples/ux/workflows';
-import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
@@ -691,7 +682,80 @@ const testManifestParity = async (): Promise<void> => {
   await checkThreeWaterCompile();
 };
 
-const testGameplayAndUxContracts = (): void => {
+/** What the browser lane promises a host: edges in order, and every loss of a device lets go. */
+const testPlayerInput = async (): Promise<void> => {
+  const input = new PlayerInput();
+  const win = new EventTarget();
+  const doc = Object.assign(new EventTarget(), {
+    defaultView: win,
+    pointerLockElement: null as EventTarget | null,
+    exitPointerLock: () => void (doc.pointerLockElement = null),
+  });
+  const view: EventTarget = Object.assign(new EventTarget(), {
+    ownerDocument: doc,
+    requestPointerLock: async () => void (doc.pointerLockElement = view),
+  });
+  const canvas = view as HTMLElement;
+  const fire = (target: EventTarget, type: string, fields = {}) =>
+    target.dispatchEvent(Object.assign(new Event(type), fields));
+  input.bind([
+    { control: 'KeyW', action: 'walk' },
+    { control: 'PadLeftStickY', action: 'walk', deadZone: 0.2 },
+    { control: 'Mouse0', action: 'fire' },
+    { control: 'MouseX', action: 'look', scale: 0.5 },
+    { control: 'Wheel', action: 'zoom' },
+  ]);
+  input.attach(canvas);
+  await input.lock(canvas);
+  assert.equal(doc.pointerLockElement, view);
+  fire(win, 'keydown', { code: 'KeyW' });
+  fire(win, 'keydown', { code: 'KeyW', repeat: true });
+  fire(view, 'mousedown', { button: 0 });
+  fire(win, 'keyup', { code: 'KeyW' });
+  fire(win, 'mouseup', { button: 0 });
+  assert.deepEqual(
+    input.drain().map((e) => [e.action, e.pressed]),
+    [
+      ['walk', true],
+      ['fire', true],
+      ['walk', false],
+      ['fire', false],
+    ],
+  );
+  fire(win, 'mousemove', { movementX: 4, movementY: 0 });
+  fire(view, 'wheel', { deltaY: 3 });
+  assert.deepEqual([input.take('look'), input.take('look'), input.take('zoom')], [2, 0, 3]);
+  for (const [target, type, locked] of [
+    [doc, 'pointerlockchange', true],
+    [win, 'blur', true],
+    [win, 'gamepaddisconnected', true],
+    [doc, 'pointerlockchange', false],
+  ] as const) {
+    fire(win, 'keydown', { code: 'KeyW' });
+    doc.pointerLockElement = locked ? view : null;
+    fire(target, type);
+    const kept = target === doc && locked;
+    assert.deepEqual([input.axis('walk'), input.drain().length], kept ? [1, 1] : [0, 0], type);
+    input.clear();
+  }
+  const pad = (connected: boolean, y: number) =>
+    input.poll({ connected, buttons: [], axes: [0, y] } as unknown as Gamepad);
+  for (const [connected, y, walk] of [
+    [true, -1, 1],
+    [true, 0.1, 0],
+    [true, -1, 1],
+    [false, -1, 0],
+  ] as const) {
+    pad(connected, y);
+    assert.equal(input.axis('walk'), walk);
+  }
+  await input.lock(canvas);
+  input.dispose();
+  fire(win, 'keydown', { code: 'KeyW' });
+  assert.deepEqual([doc.pointerLockElement, input.axis('walk')], [null, 0]);
+};
+
+const testGameplayContracts = (): void => {
   const { selection, movement } = vectors;
   const tiles = new Map(selection.tiles.map((tile) => [tile.key, tile]));
   const index = {
@@ -1152,135 +1216,6 @@ const testGameplayAndUxContracts = (): void => {
   controls.sample('PadSouth', 1);
   assert.equal(controls.usingPad, false);
   controls.clear();
-  const focus = new InputFocus('back', 'aim', 'toggle');
-  const tap = (action: string, edge: number) =>
-    focus.route({ kind: 'action', action, edge, phase: 'activate', device: 'pad' });
-  controls.inject('walk', 1);
-  controls.inject('aim', 1);
-  focus.drain(controls, 'pad', () => {});
-  assert.equal(focus.aiming, true);
-  focus.push({ kind: 'modal', control: 'bag' });
-  focus.push({ kind: 'radial', control: 'wheel' });
-  focus.push({ kind: 'text', control: 'name' });
-  focus.push({ kind: 'pause', control: 'pause' });
-  assert.equal(tap('back', 1), undefined);
-  assert.equal(tap('back', 3)?.effect, 'pop');
-  focus.capture('touch');
-  focus.composing = true;
-  for (const [i, effect] of ['composition', 'gesture', 'pop', 'pop', 'pop'].entries()) {
-    assert.equal(tap('back', i + 4)?.effect, effect);
-    assert.equal(tap('back', i + 4), undefined);
-  }
-  assert.equal(focus.aiming, false);
-  assert.equal(focus.axis(controls, 'walk'), 0);
-  controls.clear();
-  controls.inject('walk', 1);
-  controls.impulse('wheel', 1);
-  focus.drain(controls, 'pad', () => assert.fail('held pad repeated after unlock'));
-  assert.deepEqual(focus.finishFrame(controls, ['wheel']), [0]);
-  controls.inject('walk', 0);
-  controls.inject('walk', 1);
-  const routed: string[] = [];
-  focus.drain(controls, 'pad', (r) => routed.push(r.owner));
-  assert.deepEqual(routed, ['gameplay']);
-  focus.push({ kind: 'hud', control: 'map', actions: ['drag'] });
-  assert.equal(tap('fire', 12)?.owner, 'gameplay');
-  focus.capture('pad', 'drag');
-  assert.equal(tap('fire', 13)?.owner, 'map');
-  assert.equal(tap('back', 14)?.effect, 'gesture');
-  assert.equal(tap('fire', 15)?.owner, 'gameplay');
-  const wheel = new HoldSelector('tools', 5, 0.2, 0.1);
-  const sectors = ['pick', 'axe', 'bow', 'rod'].map((action) => ({
-    action,
-    enabled: action !== 'bow',
-  }));
-  for (const [time, x, y, expected] of [
-    [1, 1, 0, 'tools'],
-    [5, 1, -0.99, 'pick'],
-    [6, 1, 0, 'axe'],
-    [6, 0, 1, undefined],
-    [6, 0, 0, undefined],
-  ] as const) {
-    controls.inject('tools', 1);
-    focus.drain(controls, 'pad', (r) => wheel.update(focus, 0, [0, -1], sectors, r));
-    wheel.update(focus, time, [0, -1], sectors);
-    controls.inject('tools', 0);
-    focus.drain(controls, 'pad', (r) =>
-      assert.equal(wheel.update(focus, time, [x, y], sectors, r)?.action, expected),
-    );
-  }
-  const { frame: gridFrame, slots } = JSON.parse(
-    readFileSync('packages/library/sdk/bevy/examples/ux/grid/traces.json', 'utf8'),
-  );
-  const harbor: GridFrame = { ...gridFrame, snapshot: [slots['a-start'], slots['b-start']] };
-  const chest = { resource: 'chest', generation: 1 };
-  const stores = new ContainerPair('quay', { ...chest, resource: 'bag' }, chest);
-  for (const [tick, control, action] of [
-    [1, 'b', 'part'],
-    [2, 'a', 'take'],
-  ] as const) {
-    const step = stores.step(
-      {
-        ...harbor,
-        tick,
-        viewport: { ...harbor.viewport, scale: tick },
-        events: [
-          { kind: 'focus', control },
-          { kind: 'action', device: 'local', edge: tick, action, phase: 'activate' },
-        ],
-      },
-      chest,
-    );
-    assert.deepEqual(step.consumed, [action]);
-    assert.equal(step.presentation.focus, control);
-    if (tick === 1) assert.equal(step.presentation.ghost?.quantity, 3);
-    else
-      assert.deepEqual(step.requests, [
-        {
-          ...chest,
-          kind: 'commit',
-          view: 'quay',
-          requestId: 1,
-          slot: 'b',
-          expectedRevision: 1,
-          command: {
-            kind: 'transfer',
-            legs: [{ endpoint: harbor.snapshot[0]!.endpoint, operation: 'merge', quantity: 3 }],
-          },
-        },
-      ]);
-  }
-  const queue = new CraftQueue('forge');
-  const station = {
-    endpoint: { resource: 'kiln', generation: 1, slot: 'queue', revision: 3 },
-    recipes: [],
-    jobs: [{ id: 'j', recipe: 'pot', start: 10, finish: 30, cancellable: true }],
-  };
-  const cancel = { kind: 'cancel', job: 'j' } as const;
-  assert.equal(queue.step(1, station, 20, 1, [], cancel).jobs[0].remaining, 10);
-  const late = {
-    kind: 'result',
-    view: 'forge',
-    requestId: 1,
-    resource: 'kiln',
-    generation: 1,
-    status: 'refused',
-  } as const;
-  const done = queue.step(2, station, 40, 1, [late, late], cancel);
-  assert.deepEqual([done.results.length, done.requests.length, done.jobs[0].remaining], [1, 0, 0]);
-  const feedback = new Feedback(50);
-  const viewport = { width: 320, height: 480, scale: 1, insets: [8, 12, 8, 16] as const };
-  for (const id of [2, 1, 2]) feedback.pickup(id, 0, 'ore', 1);
-  feedback.hit(3, 0, [-1, 1], 1);
-  const alerts = [{ id: 'air', priority: 2, stack: 1, expires: 2 }];
-  const hud = (tick: number, yaw = 0) =>
-    feedback.present({ tick, viewport, yaw, status: alerts, health: 1, threshold: 0.2 });
-  assert.equal(hud(1).pickups[0].stack, 2);
-  assert.equal(hud(1).status.length, 1);
-  assert.equal(hud(2).status.length, 0);
-  assert.ok(hud(2).hits[0].x < 160 && hud(2, Math.PI).hits[0].x > 160);
-  feedback.dispose();
-  assert.equal(hud(3).pickups.length, 0);
   const rig = new GameplayView('scout', {
     minPitch: -1.5,
     maxPitch: 1.5,
@@ -1338,6 +1273,7 @@ registerTest(
   Promise.all([
     testThreeRejectsBeforeLoading(),
     testManifestParity(),
-    Promise.resolve().then(testGameplayAndUxContracts),
+    testPlayerInput(),
+    Promise.resolve().then(testGameplayContracts),
   ]),
 );

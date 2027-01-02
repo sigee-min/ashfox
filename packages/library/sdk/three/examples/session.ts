@@ -6,12 +6,8 @@ import {
   type AshfoxUi,
 } from '../adapters/v185';
 
-// Independent examples for hosts that need routed input or multi-slot transactions.
+// Independent example for hosts that need bound keys, pointer and gamepad.
 export { PlayerInput } from './gameplay/view/input';
-export { InputFocus } from './ux/focus';
-export { TextEntry } from './ux/feedback/entry';
-export { Feedback } from './ux/feedback';
-export { ContainerPair, CraftQueue, HoldSelector, type CraftCommand } from './ux/workflows';
 
 type Point = readonly [number, number, number];
 type Block = NonNullable<ReturnType<AshfoxRegionalWorldHandle['pickBlock']>>;

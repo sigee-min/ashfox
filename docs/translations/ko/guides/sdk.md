@@ -139,7 +139,7 @@ if let Some(mut hit) = state.pick_block([x + 0.5, y + 0.95, z + 0.5], [0., -1.95
 
 각 세션은 인벤토리 사본과 `world.save()` 바이트를 메모리 슬롯 하나에 함께 보관합니다. 불러올 때는 `world.restore`가 성공한 뒤에만 사본을 적용하세요. 영구 저장할 때도 두 데이터를 함께 기록하고 인벤토리는 AFXD 밖에 두세요.
 
-더 큰 게임에서는 선택 사항인 `examples/session.ts`에서 `PlayerInput`, `InputFocus`, `TextEntry`, `Feedback`, `HoldSelector`, `ContainerPair`, `CraftQueue`를 가져와 사용하세요. Bevy 예제에서는 `view`와 `ux` 모듈에 있습니다.
+더 큰 게임에서는 선택 사항인 `examples/session.ts`에서 `PlayerInput`을 가져와 사용하세요. Bevy 예제에서는 입력이 `view` 모듈에, 포커스와 피드백, 보관함 코드가 `ux` 모듈에 있습니다.
 
 ## 플레이 세션 저장과 복원
 
